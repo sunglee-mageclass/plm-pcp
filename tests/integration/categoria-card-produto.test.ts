@@ -577,8 +577,11 @@ describe.skipIf(!(hasDb && LOCAL))("P-137 categoria card → produto — banco (
       expect(await tax()).toEqual(intocados);
 
       // auditoria legível (Admin › Auditoria): nomes, formato {campo:{de,para}}, só os campos que mudaram
+      // `acao = 'editar'`: o produto criado na montagem do teste já deixa 1 registro `criar` (gatilho de produtos_acabados, auditoria global 630000); o backfill grava o SEU 'editar' e o gatilho NÃO duplica (WHEN ignora o espelho do card)
+      const nEditar = await um<any>(c, `SELECT count(*)::int AS n, jsonb_agg(jsonb_build_object('d', descricao, 'k', (SELECT array_agg(k) FROM jsonb_object_keys(dados) k))) AS q FROM public.audit_log WHERE registro_id = $1 AND acao = 'editar'`, [p1.pid]);
+      expect(nEditar.n, "o backfill deixa 1 registro de edição por produto (o gatilho não duplica): " + JSON.stringify(nEditar.q)).toBe(1);
       const aud = await um<any>(c, `SELECT user_nome, acao, entidade, tabela, descricao, dados FROM public.audit_log
-                                     WHERE registro_id = $1`, [p1.pid]);
+                                     WHERE registro_id = $1 AND acao = 'editar'`, [p1.pid]);
       expect(aud).toEqual({
         user_nome: "Sistema", acao: "editar", entidade: "Produto Acabado", tabela: "produtos_acabados",
         descricao: "Sistema: categoria alinhada ao card (P-137) — P137 Produto",
@@ -589,10 +592,10 @@ describe.skipIf(!(hasDb && LOCAL))("P-137 categoria card → produto — banco (
           subcategoria2_id: { de: null, para: "P137 Liso" },
         },
       });
-      const aud6 = await um<any>(c, "SELECT entidade, dados FROM public.audit_log WHERE registro_id = $1", [p6.pid]);
+      const aud6 = await um<any>(c, "SELECT entidade, dados FROM public.audit_log WHERE registro_id = $1 AND acao = 'editar'", [p6.pid]);
       expect(aud6).toEqual({ entidade: "Produto Importado", dados: {
         categoria_id: { de: "P137 Midi", para: "P137 Longo" }, subcategoria1_id: { de: "P137 Alça", para: null } } });
-      const aud8 = await um<any>(c, "SELECT dados FROM public.audit_log WHERE registro_id = $1", [p8.pid]);
+      const aud8 = await um<any>(c, "SELECT dados FROM public.audit_log WHERE registro_id = $1 AND acao = 'editar'", [p8.pid]);
       expect(aud8.dados).toEqual({ categoria_id: { de: "P137 Midi", para: "P137 Longo" } });
       const bkp = await um<any>(c, `SELECT tabela, grupo_de, categoria_de, sub1_de, sub2_de, grupo_para, categoria_para, sub1_para, sub2_para
                                       FROM public._bkp_p137_backfill WHERE produto_id = $1`, [p1.pid]);

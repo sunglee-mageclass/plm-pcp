@@ -1,0 +1,34 @@
+-- Volta da 20261231630000_auditoria_gatilhos: NAO HA O QUE DESFAZER no texto de nenhuma funcao - e so GUARDA. Os gatilhos ficam INERTES (com o fn_audit de antes eles gravam o registro simples de sempre
+-- em qualquer tabela; com a 620000 viva continuam gravando). Este arquivo existe para a volta ficar completa e na ordem: ele RECUSA (P0001 `audg630d_640_viva`, NADA muda) enquanto a 640000 estiver viva
+-- (as funcoes de acao set_user_permissions/salvar_papel calam o gatilho de user_permissions/papeis e gravam o proprio registro; sem a 630000 o excluir_papel perderia o registro).
+-- Para APAGAR de verdade os gatilhos: 20261231630000_auditoria_gatilhos_down_drop.sql (opcional, DEPOIS, horario calmo).
+-- Ordem LIFO: ... -> 640000_down -> ESTE -> 620000_down. NUNCA \i dentro de BEGIN...ROLLBACK (o COMMIT vaza).
+SET client_encoding = 'UTF8';
+BEGIN;
+SET LOCAL lock_timeout = '1500ms';
+
+DO $guarda$
+DECLARE
+  r record;
+BEGIN
+  FOR r IN SELECT * FROM (VALUES
+      ('public.set_user_permissions(uuid,uuid,jsonb)', '70169b8a893e7bf19ab0c4a6f19d6127'),
+      ('public.salvar_papel(uuid,uuid,text,text,jsonb)', '4bb5049a62c38f58b1ab47b325270049'),
+      ('public.aprovar_servico_mo(uuid,uuid,boolean,text)', 'a24f7bc06f94b9f5fbfa63ff9e33a822'),
+      ('public.reprocessar_faltas_corte(uuid)', '9040485ba243b3216c945366a193460c'),
+      ('public.integracao_gerar_json_confirmar(uuid,jsonb)', 'f2c7b948efd447c7a9ce8849327f5266'),
+      ('public.salvar_plan_tecido_cards(uuid,jsonb,integer,jsonb)', '9e71aba7c5cb8a06adc6614799c43144'),
+      ('public.excluir_loja(uuid)', 'b67e0568e8d5de6572ff0c38ec20796f'),
+      ('public._audit_perms_snap(text,uuid)', 'd0d6a1776f74b84002fb3cfd10dc0f0b'),
+      ('public._audit_perms_dif(jsonb,jsonb)', '0f087083b54bb3879ee4ac0419125c72')
+    ) AS x(sig, depois) LOOP
+    IF to_regprocedure(r.sig) IS NOT NULL AND md5(pg_get_functiondef(to_regprocedure(r.sig))) = r.depois THEN
+      RAISE EXCEPTION 'audg630d_640_viva: % ainda esta no texto da 640000 - rode o 20261231640000_auditoria_acoes_down antes; nada foi mudado', r.sig USING ERRCODE = 'P0001';
+    END IF;
+  END LOOP;
+  RAISE NOTICE 'audg630d: nada a desfazer (os gatilhos ficam inertes); para apagar use o _down_drop';
+END
+$guarda$;
+
+NOTIFY pgrst, 'reload schema';
+COMMIT;

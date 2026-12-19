@@ -281,12 +281,19 @@ export async function aplicaE1Deriva(c: Client): Promise<void> {
  */
 export async function voltaE1SePreciso(c: Client, ate?: string): Promise<void> {
   let mexeu = false;
+  let auditoriaVoltou = false;
   try {
     for (const m of [...E1_MIGS].reverse()) {
       if (ate !== undefined && m.id <= ate) break; // `ate`: volta só o que vem DEPOIS dele (ex.: "130000" deixa a conta única de pé)
       if (!existsSync(ROOT + m.down)) continue;
       if (!(await e1Viva(c, m))) continue;
       exigeBancoLocal();
+      // Sob `AUDG_TXN` a 640000 (auditoria global) já trocou `salvar_plan_tecido_cards` POR CIMA da E1 e o `_down` da 160000 recusa texto alheio (e1b4_down): LIFO, a auditoria sai ANTES (só uma vez; no-op sem o gancho).
+      if (!auditoriaVoltou && process.env.AUDG_TXN) {
+        auditoriaVoltou = true;
+        const { voltaAudgSePreciso } = await import("./audg-helpers");
+        await voltaAudgSePreciso(c);
+      }
       mexeu = true;
       await aplicarArquivo(c, m.down);
     }
