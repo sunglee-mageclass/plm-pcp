@@ -2,6 +2,9 @@
  * Frente LOSS GERAL (Deploy A3: Qtd necessária com perda + "a separar/a enviar" sem pré-preenchimento + % Loss padrão da loja): as migrations
  * `20261231400000` … `20261231450000` aplicadas DENTRO da transação do teste (mig-txn: sem BEGIN/COMMIT, nunca \i), SÓ na cópia local. Usado pelo gancho
  * `LOSSG_TXN=1` de `db.ts` — ensaio do estado "depois" na suíte inteira sem tocar a cópia — e por quem precisar do estado "depois"/"antes" num teste.
+ * ⚠️ CONTRATO DO GANCHO (Task 17): o deploy é em 2 tempos (spec 12.8): banco 1º tempo `400000 → 440000` (chave `_explosao_semente_vazia()` DESLIGADA) → SITE → banco 2º tempo
+ * `450000` (LIGA a chave). `LOSSG_ATE_PADRAO` = "440000": o padrão de `aplicaLossg`/`lossgViva` (e, portanto, do gancho `LOSSG_TXN=1`) é o estado do 1º tempo, com a chave DESLIGADA —
+ * é o que os testes que não falam da chave esperam. A 450000 entra SÓ por pedido explícito (`aplicaLossg(c, "450000")` e `lossgViva(c, "450000")`), nunca por padrão.
  * Mesmo molde do `loss-helpers.ts` (370000) e do `urg-a-dados.ts` (registro por bloco). Plano: docs/superpowers/plans/2026-12-18-loss-planejado-e-padrao.md (T7, Step 1).
  *
  * UM REGISTRO POR MIGRATION (`LOSSG_REG`), preenchido por quem cria a migration (Tasks 7, 10, 6, 14, 11, 17 — o registro nasce junto do arquivo):
@@ -33,6 +36,8 @@ const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 export type LossgId = "400000" | "410000" | "420000" | "430000" | "440000" | "450000";
 /** Ordem do deploy (banco 1º tempo: 400000 → 440000; SITE; banco 2º tempo: 450000). A volta é a inversa (LIFO). */
 export const LOSSG_ORDEM: readonly LossgId[] = ["400000", "410000", "420000", "430000", "440000", "450000"];
+/** Fim do 1º tempo do deploy (chave DESLIGADA): o padrão de `aplicaLossg`/`lossgViva`. A 450000 (que liga a chave) só entra pedida pelo nome. */
+export const LOSSG_ATE_PADRAO: LossgId = "440000";
 
 export interface LossgArquivos {
   mig: string;
@@ -116,6 +121,14 @@ export const LOSSG_REG: Partial<Record<LossgId, LossgBloco>> = {
       "public._estoque_aviamento_core(uuid)": { antes: "439093c8501001c17e71f283b1dcef92", depois: "aaa258d9ef7969bbdf9dba9e7ca293ba" },
       "public._estoque_extrato_aviamento_core(uuid,uuid)": { antes: "2c0a9988462d3889f91d6835b3af37e9", depois: "f4d65adbdb769512bb4fac5cce02c1ce" },
       "public.fn_estoque_mov_log()": { antes: "aa7c26935839b47e1b2afc9f0a764ef7", depois: "b3fb2a26751b8f08b277b4165211819c" },
+    },
+  },
+  // 450000 (Task 17): LIGA a chave `_explosao_semente_vazia()` (SELECT false -> SELECT true), DEPOIS do site. Uma função só, sem `drop` (nada é criado). O ANTES = o texto que a 420000 criou (c8ef4d93…, o
+  // mesmo que o `comChaveLigada` devolve); o DEPOIS = o texto que o `comChaveLigada` instala (`SELECT true`; receita do md5: texto da função + "\n", a mesma do `md5Func` dos testes de arquivo).
+  "450000": {
+    sentinela: "public._explosao_semente_vazia()",
+    MD5: {
+      "public._explosao_semente_vazia()": { antes: "c8ef4d938824285d432d758bc9187618", depois: "02c5769aace20e3f71f3a57d4c4f397e" },
     },
   },
 };
@@ -217,42 +230,49 @@ export async function voltaSucessorasSePreciso(
   }
 }
 
-/** Tudo o que existe no disco da frente (até `ate`, inclusive) está no DEPOIS? Sem nenhum bloco no disco = false. */
-export async function lossgViva(c: Client, ate: LossgId = "450000"): Promise<boolean> {
+/** Tudo o que existe no disco da frente (até `ate`, inclusive; padrão = o 1º tempo do deploy, SEM a chave) está no DEPOIS? Sem nenhum bloco no disco = false. */
+export async function lossgViva(c: Client, ate: LossgId = LOSSG_ATE_PADRAO): Promise<boolean> {
   const bs = lossgBlocos().filter((b) => b.id <= ate);
   if (bs.length === 0) return false;
   for (const b of bs) if (!(await blocoViva(c, b.reg))) return false;
   return true;
 }
 
-/** Aplica NESTA txn, na ordem, as migrations da frente (até `ate`) que ainda não estão vivas. No-op se vivas. A guarda md5 de cada arquivo recusa (P0001) texto estranho. */
+/**
+ * Aplica NESTA txn, na ordem do deploy, as migrations da frente (até `ate`) que ainda não estão vivas. No-op se vivas. A guarda md5 de cada arquivo recusa (P0001) texto estranho.
+ * PADRÃO = `LOSSG_ATE_PADRAO` (o 1º tempo, `…440000`, chave DESLIGADA); `"450000"` (que liga a chave) só quando pedida. Ordem aplicada = a do deploy: blocos do 1º tempo → as sucessoras de outra
+ * frente (ex.: o corvo, 460000; só quando o 1º tempo foi pedido por inteiro, `ate` ≥ `LOSSG_ATE_PADRAO`) → a chave (450000), por último, DEPOIS do "site".
+ */
 export async function aplicaLossg(
   c: Client,
-  ate: LossgId = "450000",
+  ate: LossgId = LOSSG_ATE_PADRAO,
   sucessoras: readonly LossgSucessora[] = LOSSG_SUCESSORAS,
   aplica: (c: Client, rel: string) => Promise<void> = aplicarArquivo,
 ): Promise<void> {
   const bs = lossgBlocos().filter((b) => b.id <= ate);
   if (bs.length === 0) return;
   exigeBancoLocal();
-  for (const b of bs) {
-    if (await blocoViva(c, b.reg, sucessoras)) continue;
+  const aplicaBloco = async (b: LossgBlocoNoDisco) => {
+    if (await blocoViva(c, b.reg, sucessoras)) return;
     try {
       await aplica(c, b.arq.mig);
     } finally {
       await zeraTravas(c);
     }
-  }
-  // as sucessoras registradas (outra frente por cima, ex.: o corvo) entram DEPOIS de todos os blocos — só quando se pediu a frente inteira (`ate` = o último bloco)
-  if (ate !== LOSSG_ORDEM[LOSSG_ORDEM.length - 1]) return;
-  for (const s of lossgSucessoras(undefined, sucessoras)) {
-    if (await blocoViva(c, s, [])) continue; // `[]`: viva = no texto DELA (a sucessora seguinte, se houver, entra no laço)
-    try {
-      await aplica(c, s.arq.mig);
-    } finally {
-      await zeraTravas(c);
+  };
+  for (const b of bs.filter((x) => x.id <= LOSSG_ATE_PADRAO)) await aplicaBloco(b); // 1º tempo do deploy
+  // as sucessoras registradas (outra frente por cima, ex.: o corvo) entram DEPOIS do 1º tempo e ANTES da chave — só quando se pediu o 1º tempo inteiro (`ate` ≥ o último dele)
+  if (ate >= LOSSG_ATE_PADRAO) {
+    for (const s of lossgSucessoras(undefined, sucessoras)) {
+      if (await blocoViva(c, s, [])) continue; // `[]`: viva = no texto DELA (a sucessora seguinte, se houver, entra no laço)
+      try {
+        await aplica(c, s.arq.mig);
+      } finally {
+        await zeraTravas(c);
+      }
     }
   }
+  for (const b of bs.filter((x) => x.id > LOSSG_ATE_PADRAO)) await aplicaBloco(b); // 2º tempo (450000: liga a chave), depois do "site"
 }
 
 /** Desfaz NESTA txn, em ordem inversa (LIFO), os blocos que têm alguma função no DEPOIS. No-op se nenhum. Colunas/chaves que o `_down` deixa inertes FICAM. */
@@ -342,12 +362,14 @@ const chaveSql = (corpo: string): string =>
   `CREATE OR REPLACE FUNCTION public._explosao_semente_vazia() RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path TO 'public' AS $function$ ${corpo} $function$`;
 
 /**
- * Liga a chave `_explosao_semente_vazia()` NESTA txn (só a cópia local), roda `fn` e, no `finally`, devolve o texto EXATO de antes (`SELECT false`) — senão o `420000_down` recusaria.
+ * Liga a chave `_explosao_semente_vazia()` NESTA txn (só a cópia local), roda `fn` e, no `finally`, devolve o texto EXATO de ANTES do bloco (`SELECT false` se estava desligada, `SELECT true` se já
+ * estava ligada — ex.: a 450000 aplicada por arquivo): senão o `420000_down`/`450000_down` recusaria (a guarda confere o md5) ou a chave de quem já a ligou seria desligada calada.
  * A 450000 faz a mesma troca de corpo em produção; aqui é só o ensaio da frente. Exige a 420000 viva (a função existe). `fn` roda DEPOIS de ligar (planos em cache de funções plpgsql
  * já chamadas na txn podem guardar `false`: chame a função DEPOIS, ou numa conexão nova — o `v_vazia` das 5 é lido no DECLARE, a cada chamada).
  */
 export async function comChaveLigada<T>(c: Client, fn: () => Promise<T>): Promise<T> {
   exigeBancoLocal();
+  const estavaLigada = (await c.query("SELECT public._explosao_semente_vazia() AS v")).rows[0]?.v === true;
   // SAVEPOINT: se `fn` falhar no meio da txn (erro de SQL aborta a txn), o `ROLLBACK TO` desfaz o que `fn` fez E o texto ligado da chave — nada fica ligado e o erro de verdade sobe como veio.
   await c.query("SAVEPOINT lossg_chave");
   await c.query(chaveSql(CHAVE_CORPO_LIGADA));
@@ -359,7 +381,7 @@ export async function comChaveLigada<T>(c: Client, fn: () => Promise<T>): Promis
     await c.query("RELEASE SAVEPOINT lossg_chave");
     throw e;
   }
-  await c.query(chaveSql(CHAVE_CORPO_DESLIGADA));
+  await c.query(chaveSql(estavaLigada ? CHAVE_CORPO_LIGADA : CHAVE_CORPO_DESLIGADA));
   await c.query("RELEASE SAVEPOINT lossg_chave");
   return r;
 }

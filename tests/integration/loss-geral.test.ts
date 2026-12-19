@@ -163,7 +163,7 @@ describe.skipIf(!RODA)("loss-geral T7 — harness lossg: SUCESSORAS dentro da tx
 
   it("`aplicaLossg`: a sucessora (arquivo no disco, ainda não viva) entra DEPOIS de todos os blocos e só na frente inteira; viva = não reaplica; bloco no texto da sucessora conta como vivo", async () => {
     await withTx(async (cx) => {
-      await aplicaLossg(cx); // os blocos de verdade
+      await aplicaLossg(cx, "450000"); // os blocos de verdade, até a chave (o padrão para no 1º tempo, 440000: Task 17)
       const nenhuma = fakeSuc("460000", SIG_SCL, LOSSG_REG["400000"]!.MD5[SIG_SCL].depois, M64("e")); // ninguém tem este md5 = ainda não aplicada
       const chamadas: string[] = [];
       const espia = async (_c: unknown, rel: string) => { chamadas.push(rel); };
