@@ -7,8 +7,10 @@ import { describe, it, expect } from "vitest";
 import { Client } from "pg";
 import { hasDb, ehBancoLocal, withTx, comoUsuario, semUsuario, um, dbUrl, TENANT_TESTE, USER_TESTE } from "./db";
 import { aplicarArquivo } from "./mig-txn";
+import { md5AudgSucessor } from "./audg-helpers";
 import {
   aplicaEntrada,
+  voltaAuditoriaSeGancho,
   voltaEntradaExportSePreciso,
   entradaViva,
   ENTRADA_MIG,
@@ -52,6 +54,7 @@ async function tenta(c: Client, sql: string, params: unknown[] = []): Promise<st
 /** aplicarArquivo que devolve "PASSOU" ou "<code> <message>" (o aplicarArquivo já volta ao savepoint dele) e zera as travas que a migration deixa na txn. */
 async function aplica(c: Client, rel: string): Promise<string> {
   try {
+    await voltaAuditoriaSeGancho(c); // sob AUDG_TXN=1 a guarda da 250000 (fn_audit 63e5855f) exige a auditoria desfeita nesta txn
     await aplicarArquivo(c, rel);
     return "PASSOU";
   } catch (e) {
@@ -593,7 +596,8 @@ describe.skipIf(!RODA)("OC Tecido › Entrada — T1 banco: colunas + _salvar_oc
       await c.query("RESET ROLE");
       expect(r).toMatch(/^42501 /);
       // as dependências que a guarda confere seguem intocadas
-      for (const [sig, m] of Object.entries(ENTRADA_DEPS)) expect(await md5De(c, sig), sig).toBe(m);
+      // (regra da casa md5…Sucessor: o pino do fn_audit aceita também o texto da 620000 quando o gancho AUDG_TXN está ligado)
+      for (const [sig, m] of Object.entries(ENTRADA_DEPS)) expect(md5AudgSucessor(sig, m), sig).toContain((await md5De(c, sig)) ?? "");
       // a RPC chama o helper do rótulo da coleção e o normalizador (nunca uma 4ª cópia da regra)
       const src = (await um<{ s: string }>(c, "SELECT prosrc AS s FROM pg_proc WHERE oid = to_regprocedure($1)", [ENTRADA_SIG_OPCOES])).s;
       expect(src).toMatch(/public\._modelo_colecao_rotulo\(m\.tenant_id, m\.colecao_id, m\.colecao\)/);

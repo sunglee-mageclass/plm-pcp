@@ -113,6 +113,13 @@ async function zeraTravas(c: Client): Promise<void> {
   await c.query("SET LOCAL check_function_bodies = on");
 }
 
+/** Sob `AUDG_TXN=1` a 620000 já trocou o `fn_audit`, e a guarda da 250000 confere o md5 ANTIGO (63e5855f): desfaz a auditoria NESTA txn antes de reaplicar a 250000 (LIFO, como em produção). No-op sem o gancho. */
+export async function voltaAuditoriaSeGancho(c: Client): Promise<void> {
+  if (!process.env.AUDG_TXN) return;
+  const { voltaAudgSePreciso } = await import("./audg-helpers");
+  await voltaAudgSePreciso(c);
+}
+
 /**
  * Aplica a ida DENTRO da txn do teste: a 250000 (pula se já viva) e, com `ate = "260000"` (padrão) e o arquivo da 260000 existindo (T2), a 260000 (pula se já viva). A guarda md5 de cada
  * arquivo recusa se outra frente mexeu nas funções. `ate = "250000"` aplica só a 250000.
@@ -120,7 +127,10 @@ async function zeraTravas(c: Client): Promise<void> {
 export async function aplicaEntrada(c: Client, ate: "250000" | "260000" = "260000"): Promise<void> {
   exigeBancoLocal();
   try {
-    if (!(await entradaViva(c))) await aplicarArquivo(c, ENTRADA_MIG);
+    if (!(await entradaViva(c))) {
+      await voltaAuditoriaSeGancho(c);
+      await aplicarArquivo(c, ENTRADA_MIG);
+    }
     if (ate === "260000" && temExp() && !(await entradaExpViva(c))) await aplicarArquivo(c, ENTRADA_EXP_MIG);
   } finally {
     await zeraTravas(c);

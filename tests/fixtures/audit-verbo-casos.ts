@@ -116,6 +116,7 @@ export const CASOS_VERBO: CasoVerbo[] = [
     caso(`${t}: encomendado→cancelado`, t, "editar", { status: d("encomendado", "cancelado") }, "cancelou"),
     caso(`${t}: recebido→encomendado (volta)`, t, "editar", { status: d("recebido", "encomendado") }, "desmarcou_recebimento"),
     caso(`${t}: cancelado→encomendado (sem regra)`, t, "editar", { status: d("cancelado", "encomendado") }, "editou"),
+    caso(`${t}: recebido→cancelado (cancelou ganha de desmarcou_recebimento)`, t, "editar", { status: d("recebido", "cancelado") }, "cancelou"),
   ]),
   caso("ocs_tecido: excluir com status na ficha NÃO vira desmarcou", "ocs_tecido", "excluir", { status: d("recebido", null), numero_pedido: d("OC-1", null) }, "excluiu"),
   // ── itens de OC (D6): só o item de produto acabado/importado recebe pelo status ──
