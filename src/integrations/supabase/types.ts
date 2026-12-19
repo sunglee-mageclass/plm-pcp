@@ -6849,6 +6849,7 @@ export type Database = {
           id: string
           kanban_requisitos: Json
           kanban_requisitos_excecoes: Json
+          kanban_transicoes: Json
           leadtime: Json | null
           markup_analise_faixa: boolean
           modo_baixa_estoque: string
@@ -6860,6 +6861,7 @@ export type Database = {
           revenda_campos: Json
           revenda_kanban_colunas: Json
           revenda_kanban_requisitos: Json
+          revenda_kanban_transicoes: Json
           status_kanban: Json | null
           tab_labels: Json
           tamanhos_grade: Json | null
@@ -6882,6 +6884,7 @@ export type Database = {
           id?: string
           kanban_requisitos?: Json
           kanban_requisitos_excecoes?: Json
+          kanban_transicoes?: Json
           leadtime?: Json | null
           markup_analise_faixa?: boolean
           modo_baixa_estoque?: string
@@ -6893,6 +6896,7 @@ export type Database = {
           revenda_campos?: Json
           revenda_kanban_colunas?: Json
           revenda_kanban_requisitos?: Json
+          revenda_kanban_transicoes?: Json
           status_kanban?: Json | null
           tab_labels?: Json
           tamanhos_grade?: Json | null
@@ -6915,6 +6919,7 @@ export type Database = {
           id?: string
           kanban_requisitos?: Json
           kanban_requisitos_excecoes?: Json
+          kanban_transicoes?: Json
           leadtime?: Json | null
           markup_analise_faixa?: boolean
           modo_baixa_estoque?: string
@@ -6926,6 +6931,7 @@ export type Database = {
           revenda_campos?: Json
           revenda_kanban_colunas?: Json
           revenda_kanban_requisitos?: Json
+          revenda_kanban_transicoes?: Json
           status_kanban?: Json | null
           tab_labels?: Json
           tamanhos_grade?: Json | null

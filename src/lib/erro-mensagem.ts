@@ -210,6 +210,12 @@ function mensagemConfigLoja(code: string, msg: string): string | null {
   return null;
 }
 
+// Corvo (fase 2): site novo + banco ainda sem a 460000 — o `salvar_config_loja` antigo recusa as 2 colunas do "pode ir para" com `O campo "<coluna>" não pode ser salvo pela
+// Configuração da Loja.` (P0001, já em PT, mas com o nome técnico da coluna). Só estas 2 colunas ganham o texto claro (outro campo segue passando direto); NADA foi gravado.
+const RE_TRANSICOES_BANCO_VELHO = /^O campo "(?:revenda_)?kanban_transicoes" não pode ser salvo pela Configuração da Loja\.$/;
+export const TEXTO_TRANSICOES_BANCO_VELHO =
+  'O "pode ir para" das colunas ainda não está liberado no servidor. Nada foi gravado — tente de novo daqui a pouco.';
+
 // F6 Fluxo 2 — recusa do Enviar à Explosão por requisito CONFIGURÁVEL da loja (P0001, prefixo ASCII +
 // keys do catálogo separadas por vírgula). Traduz as keys para os rótulos PT das condições.
 export function mensagemExplosao(code: string, msg: string): string | null {
@@ -1061,6 +1067,9 @@ export function mensagemErro(e: unknown, fallback?: string): string {
   // não é PT — traduz as keys para os rótulos das condições.
   const explosao = mensagemExplosao(code, msg);
   if (explosao) return explosao;
+
+  // Corvo (fase 2): antes do ramo "P0001 = já em PT" (senão o nome técnico da coluna chegaria à tela).
+  if (code === "P0001" && RE_TRANSICOES_BANCO_VELHO.test(msg.trim())) return TEXTO_TRANSICOES_BANCO_VELHO;
 
   // RAISE custom (P0001) das nossas funções → mensagem já está em PT.
   if (code === "P0001" && msg) return msg;

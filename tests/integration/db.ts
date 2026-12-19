@@ -390,6 +390,14 @@ export async function withTx(fn: TxFn): Promise<void> {
       await client.query("SET LOCAL lock_timeout = '3s'");
       await aplicaLossg(client);
     }
+    // CORVO Fase 2 ("pode ir para" por coluna do kanban): com CORVO2_TXN=1 a migration 20261231460000 (2 colunas jsonb em `tenant_config` + as 2 chaves em `salvar_config_loja`, por cima da 400000) é aplicada DENTRO
+    // desta txn, DEPOIS do `LOSSG_TXN` (corvo2-helpers: `aplicaCorvo2` aplica a 400000 pelo helper do loss se ainda não estiver viva e depois a 460000; viva = no-op; sem o arquivo no disco = erro claro). Ensaio do
+    // estado "depois" sem tocar a cópia. ⚠️ ALTER TABLE em `tenant_config`: AccessExclusive até o fim da txn — teste com 2ª conexão nela leva 55P03 FALSO só neste gancho (mesma classe do LOSSG_TXN): um arquivo por vez.
+    if (process.env.CORVO2_TXN === "1") {
+      const { aplicaCorvo2 } = await import("./corvo2-helpers");
+      await client.query("SET LOCAL lock_timeout = '3s'");
+      await aplicaCorvo2(client);
+    }
     // LACRADO (Fechar/Reabrir + trava da grade): com LACRADO_TXN=1 as migrations 20261231469000…510000 que existirem no disco (ou só até a nomeada: LACRADO_TXN=470000) ficam vivas DENTRO desta txn — ensaio do estado "depois" na suíte inteira sem tocar a cópia
     // (lacrado-helpers: `aplicaLacrado`, uma por vez, em ordem; as já vivas são puladas). A 470000 pega AccessExclusive em `modelos` (ALTER TABLE) até o fim da txn: rode com --no-file-parallelism. Teste que pina o md5 das funções
     // trocadas pela 490000/500000 usa `md5LacradoSucessor`/`voltaLacradoSePreciso` (lacrado-helpers).

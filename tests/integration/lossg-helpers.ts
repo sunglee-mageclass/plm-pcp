@@ -165,7 +165,24 @@ export interface LossgSucessora extends LossgBloco {
  * Ordem do deploy: 440000 → 460000 → SITE → 450000; a volta: 450000_down → SITE → 460000_down → 440000_down … → 400000_down (aqui a sucessora sai antes de TODOS os blocos: o `_down` dela
  * só mexe em `salvar_config_loja`, independente da 450000).
  */
-export const LOSSG_SUCESSORAS: LossgSucessora[] = [];
+export const LOSSG_SUCESSORAS: LossgSucessora[] = [
+  // 460000 (corvo, Fase 2, Task 3): "pode ir para" por coluna do kanban = 2 colunas novas em `tenant_config` + as 2 chaves em `salvar_config_loja` por cima da 400000. Gerador:
+  // .superpowers/sdd/2026-12-18-corvo-fase-2/mig/gerar.mjs (md5.txt); o teste "registro" de corvo-transicoes.test.ts confere estes números contra o cabeçalho ACCEPTED-MD5 do arquivo.
+  // O `_down_drop` NÃO fixa o md5 da função (só confirma pela GUC e recusa enquanto alguma função citar `kanban_transicoes`): roda com a função já no ANTES da 400000 ou da 400000_down.
+  {
+    id: "460000",
+    arq: {
+      mig: "supabase/migrations/20261231460000_corvo_transicoes.sql",
+      down: "supabase/rollback/20261231460000_corvo_transicoes_down.sql",
+      drop: "supabase/rollback/20261231460000_corvo_transicoes_down_drop.sql",
+    },
+    sentinela: SIG_SALVAR_CONFIG_LOJA,
+    MD5: {
+      [SIG_SALVAR_CONFIG_LOJA]: { antes: "163068aa89de84c98fd1192e1ca18f35", depois: "75dc8381110529fe3300f4d0e87c2c6f" },
+    },
+    dropGuc: "app.confirmo_apagar_kanban_transicoes",
+  },
+];
 
 /** As sucessoras cuja migration existe no disco, na ordem de aplicação. `existe`/`reg` injetáveis só para testar o próprio harness. */
 export function lossgSucessoras(

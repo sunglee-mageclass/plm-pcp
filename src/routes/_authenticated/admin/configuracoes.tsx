@@ -81,6 +81,8 @@ import { ModoColunaBadge } from "@/components/admin/ModoColunaBadge";
 import { KanbanAutomaticoBloco, KanbanSalvarDialog } from "@/components/admin/KanbanAutomaticoDialog";
 import { kanbanPreviaRecalculo } from "@/lib/kanban-auto-rpc";
 import { boardDaLoja, fluxoDoModelo, lerKanbanAutoConfig } from "@/lib/kanban-auto";
+import { lerTransicoesCru, normalizarTransicoes, removerColunaDasTransicoes } from "@/lib/corvo/transicoes";
+import { alternarDestinoSeguro, keyAceitaNoPodeIrPara, keysDoPodeIrPara } from "@/lib/corvo/transicoes-tela";
 import { modoColuna, motorKanbanDisponivel, MOTIVO_REPROVADO_MANUAL, type PreviaRecalculo } from "@/lib/kanban-auto-ui";
 import {
   conflitoKanban, descreverMudancasKanban, diffKanban, diffMudouDesdeAPrevia, jsonCanonico, juntarLista, KANBAN_COLS, mensagemConflitoKanban,
@@ -139,6 +141,9 @@ const DEFAULTS = {
   // CASCATA: exceções por etapa — herdados que o admin desligou naquela etapa (com alerta).
   // Vazio = cascata pura (cada etapa herda os requisitos das anteriores na ordem do board).
   kanban_requisitos_excecoes: {} as Record<string, string[]>,
+  // Corvo (fase 2): "pode ir para" por coluna do kanban normal — `{ coluna: [colunas] }`. Só ORIENTA o corvo (nenhuma trava de arraste). Lido CRU do banco
+  // (`lerTransicoesCru`): quem filtra pelo board de hoje é o leitor do corvo, não esta tela (filtrar aqui apagaria, no Salvar seguinte, as listas órfãs alheias).
+  kanban_transicoes: {} as Record<string, string[]>,
   // Etapa (KEY snake da coluna do kanban) A PARTIR da qual um modelo pode ser enviado à
   // Explosão. "" ⇒ ausente ⇒ 'aprovado' (histórico). Semântica "a partir da etapa": na
   // etapa escolhida OU em qualquer posterior. Ver kanban-status.ts `podeEnviarExplosao`.
@@ -173,6 +178,8 @@ const DEFAULTS = {
   // KEYS de coluna permitidas ([] = todas). Requisitos por coluna (keys de CONDICOES).
   revenda_kanban_colunas: [] as string[],
   revenda_kanban_requisitos: {} as Record<string, string[]>,
+  // Corvo (fase 2): o mesmo "pode ir para", só do Fluxo de Revenda (colunas do fluxo da revenda).
+  revenda_kanban_transicoes: {} as Record<string, string[]>,
   // Campo/seção key → visível p/ revenda. De fábrica semeia as 6 OFF (equipe + 2 datas de marco
   // + seções prova/s2/s-cad), p/ revenda já pular esses campos numa loja nova.
   revenda_campos: Object.fromEntries(REVENDA_CAMPOS_DEFAULT_OFF.map((k) => [k, false])) as Record<string, boolean>,
@@ -231,6 +238,9 @@ function normalizarConfig(row: Record<string, unknown> | null | undefined): Conf
       (r as any).kanban_requisitos_excecoes && typeof (r as any).kanban_requisitos_excecoes === "object" && !Array.isArray((r as any).kanban_requisitos_excecoes)
         ? ((r as any).kanban_requisitos_excecoes as Record<string, string[]>)
         : DEFAULTS.kanban_requisitos_excecoes,
+    // Corvo (fase 2): leitura CRU e tolerante (lista no lugar de objeto, número, null, destino não-texto → `{}` ou a parte boa) — a tela nunca quebra por valor ruim no banco.
+    kanban_transicoes: lerTransicoesCru(r.kanban_transicoes),
+    revenda_kanban_transicoes: lerTransicoesCru(r.revenda_kanban_transicoes),
     explosao_envio_status: (r as any).explosao_envio_status ?? DEFAULTS.explosao_envio_status,
     ref_exibir_status: (r as any).ref_exibir_status ?? DEFAULTS.ref_exibir_status,
     markup_analise_faixa: !!r.markup_analise_faixa,
@@ -323,6 +333,13 @@ function colunasCruas(row: Record<string, unknown> | null | undefined): Record<s
   return out;
 }
 
+// Corvo (fase 2): destinos MARCADOS de UMA coluna, já filtrados pelo fluxo de hoje (marcada que saiu do fluxo não aparece nem vale — [RF-1]). `Object.hasOwn`: num mapa
+// comum uma chave como `__proto__` devolveria o protótipo, não uma lista.
+function marcadasDaColuna(mapa: Record<string, string[]>, keys: readonly string[], key: string): string[] {
+  const norm = normalizarTransicoes(mapa, keys);
+  return Object.hasOwn(norm, key) ? norm[key] : [];
+}
+
 // T4: dois valores de uma coluna "são o mesmo" para o banco se serializam igual no payload da RPC
 // (keywords "  " ≡ "" ≡ NULL; ref_config {partes:[]} ≡ NULL; explosao "" ≡ NULL).
 function mesmoValorSalvo(k: string, a: unknown, b: unknown): boolean {
@@ -335,11 +352,15 @@ const BLOCO_DA_COLUNA: Record<string, string> = {
   status_kanban: "cfg:status_kanban",
   kanban_requisitos: "cfg:status_kanban",
   kanban_requisitos_excecoes: "cfg:status_kanban",
+  // Corvo (fase 2): o "pode ir para" mora no mesmo botão (diálogo) de cada coluna — o foco lá dentro anuncia `cfg:kanban_requisitos` / `cfg:revenda_kanban_requisitos`,
+  // que `BLOCO_DO_FOCO` já leva ao bloco certo; aqui só o anel de conflito (P0409/merge) por coluna.
+  kanban_transicoes: "cfg:status_kanban",
   explosao_envio_status: "cfg:status_kanban",
   ref_exibir_status: "cfg:status_kanban",
   ref_config: "cfg:ref_config",
   revenda_kanban_colunas: "cfg:revenda_kanban_colunas",
   revenda_kanban_requisitos: "cfg:revenda_kanban_colunas",
+  revenda_kanban_transicoes: "cfg:revenda_kanban_colunas",
   revenda_campos: "cfg:revenda_campos",
   leadtime: "cfg:leadtime",
   pcp_etapas: "cfg:pcp_etapas",
@@ -1168,7 +1189,12 @@ function ConfiguracoesLojaPage() {
   // Etiqueta Entrada/Automática/Manual por coluna (F2) — mesma regra do motor (`colunaManual`): sem requisito
   // PRÓPRIO = manual; Reprovado sempre manual; 1ª coluna = Entrada. Reflete o que está NA TELA (não salvo ainda).
   const kanbanCfgTela = lerKanbanAutoConfig(cfg);
-  const boardKeysTela = boardDaLoja(kanbanCfgTela).map((c) => c.key);
+  const boardTela = boardDaLoja(kanbanCfgTela);
+  const boardKeysTela = boardTela.map((c) => c.key);
+  // Corvo (fase 2, achado M3): só entra no "pode ir para" (como coluna que recebe o bloco E como destino) a coluna cuja key o servidor aceitaria — key vazia (rótulo só com
+  // símbolos) ou com mais de 80 letras faria o Salvar da página INTEIRA ser recusado.
+  const boardPip = boardTela.filter((c) => keyAceitaNoPodeIrPara(c.key));
+  const keysPip = boardPip.map((c) => c.key);
   // Kanban #9 — aviso âmbar (não bloqueia) + atalho p/ o card "Fluxo de Revenda".
   const avisoRevenda = revendaSemRequisitos(!!(modules as any).produto_acabado, cfg.revenda_kanban_requisitos);
   const irParaFluxoRevenda = () => {
@@ -1343,6 +1369,14 @@ function ConfiguracoesLojaPage() {
                 nomeEtapa={nomeDaEtapa}
                 condsModuloOff={condsModuloOff}
                 colabPath="cfg:kanban_requisitos"
+                // Corvo (fase 2): "Depois desta coluna, pode ir para…" — as colunas do board menos a própria. `setCfg` SEMPRE funcional; `original` = a base carregada
+                // (a mesma de `montarMudancas`/do selo "não salvo"): marcar e desmarcar volta EXATAMENTE ao valor salvo e a página não fica "suja".
+                podeIrPara={keysPip.includes(key) ? {
+                  opcoes: boardPip.filter((c) => c.key !== key).map((c) => ({ key: c.key, label: c.label })),
+                  marcadas: marcadasDaColuna(cfg.kanban_transicoes, keysPip, key),
+                  onChange: (destino, ligado) =>
+                    setCfg((c) => ({ ...c, kanban_transicoes: alternarDestinoSeguro(c.kanban_transicoes, key, destino, ligado, keysPip, cfgBaseRef.current?.kanban_transicoes) })),
+                } : undefined}
               />
               {blocos.envioExplosao && (
               <EnvioExplosaoToggle
@@ -1387,6 +1421,12 @@ function ConfiguracoesLojaPage() {
               'Etapa marcada para exibir a REF foi excluída — a marcação voltou ao padrão (Aprovado).',
             );
           }
+          // Corvo (fase 2): a coluna removida sai como origem e de todas as listas "pode ir para" (kanban e Fluxo de Revenda). Só ela: as listas órfãs alheias não são apagadas.
+          setCfg((c) => ({
+            ...c,
+            kanban_transicoes: removerColunaDasTransicoes(c.kanban_transicoes, removedKey),
+            revenda_kanban_transicoes: removerColunaDasTransicoes(c.revenda_kanban_transicoes, removedKey),
+          }));
         }}
         footer={
           <div className="space-y-1.5 border-t pt-3">
@@ -1488,11 +1528,14 @@ function ConfiguracoesLojaPage() {
           fluxoKeys={fluxoRevendaTela}
           colunas={cfg.revenda_kanban_colunas}
           requisitos={cfg.revenda_kanban_requisitos}
+          transicoes={cfg.revenda_kanban_transicoes}
           campos={cfg.revenda_campos}
           chaveLigada={kanbanChaveLigada}
           condsModuloOff={condsModuloOff}
           onColunasChange={(revenda_kanban_colunas) => setCfg((c) => ({ ...c, revenda_kanban_colunas }))}
           onRequisitosChange={(revenda_kanban_requisitos) => setCfg((c) => ({ ...c, revenda_kanban_requisitos }))}
+          onTransicoesChange={(origem, destino, ligado) =>
+            setCfg((c) => ({ ...c, revenda_kanban_transicoes: alternarDestinoSeguro(c.revenda_kanban_transicoes, origem, destino, ligado, fluxoRevendaTela, cfgBaseRef.current?.revenda_kanban_transicoes) }))}
           onCamposChange={(revenda_campos) => setCfg((c) => ({ ...c, revenda_campos }))}
           anelConflito={anelConflito}
         />
@@ -2209,11 +2252,13 @@ function FluxoRevendaCard({
   fluxoKeys,
   colunas,
   requisitos,
+  transicoes,
   campos,
   chaveLigada,
   condsModuloOff,
   onColunasChange,
   onRequisitosChange,
+  onTransicoesChange,
   onCamposChange,
   anelConflito,
 }: {
@@ -2222,6 +2267,9 @@ function FluxoRevendaCard({
   fluxoKeys: string[];
   colunas: string[];
   requisitos: Record<string, string[]>;
+  // Corvo (fase 2): o "pode ir para" da revenda (`{ coluna: [colunas do fluxo] }`, cru do estado da página) e quem o muda (marca/desmarca UM destino de UMA coluna;
+  // a página faz a conta com `alternarDestinoSeguro` e a base carregada).
+  transicoes: Record<string, string[]>;
   campos: Record<string, boolean>;
   // Baixo 3: chave `kanban_automatico` LIGADA no banco — sem ela as etiquetas Entrada/Automática/Manual
   // e o Reprovado travado mentiriam (nenhuma coluna anda sozinha de verdade).
@@ -2230,11 +2278,14 @@ function FluxoRevendaCard({
   condsModuloOff: Map<string, ModuleKey[]>;
   onColunasChange: (next: string[]) => void;
   onRequisitosChange: (next: Record<string, string[]>) => void;
+  onTransicoesChange: (origem: string, destino: string, ligado: boolean) => void;
   onCamposChange: (next: Record<string, boolean>) => void;
   // T4 (Config colaborativa): classe do anel âmbar do sub-bloco com conflito pendente ("" se não há).
   anelConflito?: (bloco: string) => string;
 }) {
   const colunasSet = new Set(colunas);
+  // Corvo (fase 2, achado M3): as colunas do fluxo que o servidor aceitaria no "pode ir para" (key não vazia, até 80 letras).
+  const keysPip = keysDoPodeIrPara(fluxoKeys);
   // [] = TODAS as colunas permitidas (fallback do plano) — refletido no rótulo do bloco.
   const semTrava = colunas.length === 0;
 
@@ -2289,6 +2340,18 @@ function FluxoRevendaCard({
             {statusKanban.map((label, idx) => {
               const key = resolveStatusKey(label);
               const on = colunasSet.has(key);
+              // Corvo (fase 2): o "pode ir para" desta coluna (null = key que o servidor não aceitaria: sem o bloco). Sem nenhuma coluna marcada acima (`semTrava`) a revenda passa
+              // por todas e ainda não há requisitos a definir: o botão abre só com o "pode ir para" (decisão 11b).
+              const podeIrPara = keysPip.includes(key)
+                ? {
+                  opcoes: statusKanban
+                    .map((l) => ({ key: resolveStatusKey(l), label: l }))
+                    .filter((o, i, todas) => keysPip.includes(o.key) && o.key !== key && todas.findIndex((x) => x.key === o.key) === i),
+                  marcadas: marcadasDaColuna(transicoes, keysPip, key),
+                  onChange: (destino: string, ligado: boolean) => onTransicoesChange(key, destino, ligado),
+                }
+                : undefined;
+              const mostrarBotao = on || (semTrava && !!podeIrPara);
               // Revisão Opus (fix round 1): a 360/390px, Switch + rótulo + badge + botão Requisitos
               // não cabem numa linha só (o rótulo ia a quase zero). Mesmo padrão 2-linhas do
               // SortableItem (Status do Kanban acima) — badge/texto/botão descem p/ 2ª linha no mobile.
@@ -2296,7 +2359,7 @@ function FluxoRevendaCard({
                 <>
                   {chaveLigada && (on || semTrava) && <ModoColunaBadge modo={modoColuna(key, fluxoKeys, requisitos)} />}
                   {!on && !semTrava && <span className="shrink-0 text-xs text-muted-foreground">revenda não passa</span>}
-                  {on && (
+                  {mostrarBotao && (
                     <RequisitosStatusButton
                       label={label}
                       requisitos={requisitos[key] ?? []}
@@ -2305,6 +2368,8 @@ function FluxoRevendaCard({
                       condsModuloOff={condsModuloOff}
                       colabPath="cfg:revenda_kanban_requisitos"
                       bloqueadoMotivo={chaveLigada && key === "reprovado" ? MOTIVO_REPROVADO_MANUAL : undefined}
+                      requisitosIndisponiveis={semTrava ? "Para definir requisitos, marque acima por quais colunas a revenda passa." : undefined}
+                      podeIrPara={podeIrPara}
                     />
                   )}
                 </>

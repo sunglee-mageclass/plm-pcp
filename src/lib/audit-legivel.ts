@@ -36,6 +36,8 @@ export const CAMPO_LABEL: Record<string, string> = {
   cor_base_id: "Cor base", empresa_id: "Fornecedor", representante_id: "Representante",
   material_aviamento_id: "Material", categoria_aviamento_id: "Categoria",
   modo_oc_rolo: "Modo OC/Rolo", modo_baixa_estoque: "Modo de baixa", timezone: "Fuso horário", loss_padrao: "% Loss padrão",
+  // Corvo (fase 2): o "pode ir para" por coluna da Configuração da Loja (o gatilho `audit_tenant_config` grava `{de, para}` do mapa inteiro). Mesmos rótulos de `rotuloColuna`.
+  kanban_transicoes: "Pode ir para (kanban)", revenda_kanban_transicoes: "Fluxo de Revenda — pode ir para",
   data_prevista_entrega: "Data prevista", data_entrega: "Data de entrega",
   // Entrada da OC de Tecido (dez/2026): o texto livre e o que foi ESCOLHIDO nas sugestões. O mês é gravado como a ORDEM 1..12 e sai pelo nome em português (ver `valLegivel`);
   // `entrada_colecao_id` (a FK do OTB) é OCULTO: o nome da coleção já aparece em `entrada_colecao`.

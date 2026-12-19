@@ -7,7 +7,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { hasDb, ehBancoLocal, withTx, um, comoUsuario, TENANT_TESTE, USER_TESTE } from "./db";
 import { aplicarArquivo } from "./mig-txn";
-import { LOSSG_ARQUIVOS, LOSSG_REG, aplicaLossg, blocoViva, dropLossgSePreciso } from "./lossg-helpers";
+import { LOSSG_ARQUIVOS, LOSSG_REG, aplicaLossg, blocoViva, dropLossgSePreciso, voltaSucessorasSePreciso } from "./lossg-helpers";
 
 const RODA = hasDb && ehBancoLocal();
 const SIG_SCL = "public.salvar_config_loja(uuid,jsonb,jsonb,boolean)";
@@ -103,10 +103,14 @@ async function estadoAntes(c: Client): Promise<void> {
   expect(await md5Scl(c), "salvar_config_loja devia estar no ANTES").toBe(ANTES400);
   expect(await temColuna(c), "a coluna devia ter sido apagada").toBe(false);
 }
-/** Estado "DEPOIS": a 400000 viva (no-op se o gancho LOSSG_TXN=1 ou a cópia já a trouxe). */
+/**
+ * Estado "DEPOIS": a 400000 viva (no-op se o gancho LOSSG_TXN=1 ou a cópia já a trouxe). A frente do corvo (460000, `LOSSG_SUCESSORAS`) redefine `salvar_config_loja` POR CIMA da 400000 e o
+ * `aplicaLossg` da frente inteira também a aplica: aqui ela sai de novo (LIFO) — este arquivo testa o texto/contrato da 400000, não o da sucessora (que tem o `corvo-transicoes.test.ts`).
+ */
 async function estadoDepois(c: Client): Promise<void> {
   await c.query("SET LOCAL lock_timeout = '3s'");
   await aplicaLossg(c);
+  await voltaSucessorasSePreciso(c);
   expect(await md5Scl(c), "a 400000 devia estar viva (md5 DEPOIS)").toBe(DEPOIS400);
 }
 

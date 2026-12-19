@@ -8,7 +8,7 @@ import type { Client } from "pg";
 import { hasDb, ehBancoLocal, withTx, um } from "./db";
 import { CASOS_QTD, CASOS_PAR } from "../fixtures/loss-qtd-casos";
 import {
-  LOSSG_ORDEM, LOSSG_ARQUIVOS, LOSSG_REG, lossgBlocos, lossgViva, aplicaLossg, voltaLossgSePreciso, md5LossgSucessor,
+  LOSSG_ORDEM, LOSSG_ARQUIVOS, LOSSG_REG, LOSSG_SUCESSORAS, lossgBlocos, lossgViva, aplicaLossg, voltaLossgSePreciso, md5LossgSucessor,
   lossgSucessoras, voltaSucessorasSePreciso, ordemDropLossg, blocoViva, type LossgSucessora,
 } from "./lossg-helpers";
 
@@ -96,14 +96,17 @@ describe("loss-geral T7 — harness lossg (puro, sem banco)", () => {
   it("`md5LossgSucessor`: pino ANTIGO do md5 de uma função da frente aceita também o DEPOIS; outra função ou outro md5 = só o pinado (nunca troca o pino)", () => {
     const antes = LOSSG_REG["400000"]!.MD5[SIG_SCL].antes!;
     const depois = LOSSG_REG["400000"]!.MD5[SIG_SCL].depois;
-    expect(md5LossgSucessor(SIG_SCL, antes)).toEqual([antes, depois]);
-    expect(md5LossgSucessor(SIG_SCL.replace("public.", ""), antes)).toEqual([antes, depois]); // com ou sem `public.`
+    // com as sucessoras REGISTRADAS (hoje só a 460000 do corvo, por cima da 400000) a cadeia continua: antes → depois da 400000 → depois de cada sucessora; sem elas, só o par da 400000
+    const naCadeia = LOSSG_SUCESSORAS.map((s) => s.MD5[SIG_SCL].depois);
+    expect(md5LossgSucessor(SIG_SCL, antes, [])).toEqual([antes, depois]);
+    expect(md5LossgSucessor(SIG_SCL, antes)).toEqual([antes, depois, ...naCadeia]);
+    expect(md5LossgSucessor(SIG_SCL.replace("public.", ""), antes)).toEqual([antes, depois, ...naCadeia]); // com ou sem `public.`
     expect(md5LossgSucessor(SIG_SCL, "0".repeat(32))).toEqual(["0".repeat(32)]);
     expect(md5LossgSucessor("public.outra_funcao()", antes)).toEqual([antes]);
   });
 });
 
-// ----- SUCESSORAS (outra frente que redefine, POR CIMA, uma função desta — ex.: o corvo, 460000, sobre `salvar_config_loja`). Registro vazio hoje: tudo abaixo usa sucessoras FALSAS injetadas. -----
+// ----- SUCESSORAS (outra frente que redefine, POR CIMA, uma função desta — ex.: o corvo, 460000, sobre `salvar_config_loja`). O registro de verdade tem hoje a 460000 do corvo: tudo abaixo usa sucessoras FALSAS injetadas (e tira a real do caminho). -----
 const M64 = (c: string) => c.repeat(32);
 const fakeSuc = (id: string, sig: string, antes: string, depois: string, mig = LOSSG_ARQUIVOS["400000"].mig): LossgSucessora => ({
   id, sentinela: sig, MD5: { [sig]: { antes, depois } },
@@ -128,7 +131,7 @@ describe("loss-geral T7 — harness lossg: SUCESSORAS (puro, sem banco)", () => 
     expect(lossgSucessoras(() => false, [a, b])).toEqual([]);
     expect(lossgSucessoras((rel) => rel === b.arq.mig, [a, b]).map((s) => s.id)).toEqual(["470000"]);
     expect(lossgSucessoras(() => true, [a, b]).map((s) => s.id)).toEqual(["460000", "470000"]);
-    expect(lossgSucessoras(() => true)).toEqual([]); // registro de verdade: vazio até alguém registrar
+    expect(lossgSucessoras(() => true).map((s) => s.id)).toEqual(["460000"]); // registro de verdade: hoje so a 460000 do corvo (Task 3 da Fase 2); quem registrar outra atualiza esta linha
   });
 
   it("`ordemDropLossg` (LIFO): a sucessora sai PRIMEIRO; depois os blocos, do último para o primeiro", () => {
@@ -163,7 +166,8 @@ describe.skipIf(!RODA)("loss-geral T7 — harness lossg: SUCESSORAS dentro da tx
 
   it("`aplicaLossg`: a sucessora (arquivo no disco, ainda não viva) entra DEPOIS de todos os blocos e só na frente inteira; viva = não reaplica; bloco no texto da sucessora conta como vivo", async () => {
     await withTx(async (cx) => {
-      await aplicaLossg(cx); // os blocos de verdade
+      await voltaSucessorasSePreciso(cx); // a 460000 REAL (registro de verdade) fora: aqui só as sucessoras falsas injetadas
+      await aplicaLossg(cx, "450000", []); // os blocos de verdade
       const nenhuma = fakeSuc("460000", SIG_SCL, LOSSG_REG["400000"]!.MD5[SIG_SCL].depois, M64("e")); // ninguém tem este md5 = ainda não aplicada
       const chamadas: string[] = [];
       const espia = async (_c: unknown, rel: string) => { chamadas.push(rel); };
