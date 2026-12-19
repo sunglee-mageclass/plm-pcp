@@ -1,0 +1,20 @@
+// GERADO por .superpowers/sdd/2026-12-18-deploy-b/mig/650-gera.py - NAO edite a mao (regere). md5 do pg_get_functiondef DEPOIS da 20261231650000 (Task 4 do deploy da Auditoria global).
+export const MD5_650: Record<string, string> = {
+  "public._auditoria_area(text)": "8ee7861b2df3a8b3aeadf4355534a1ea",
+  "public._auditoria_campo_sensivel(text,text)": "f354464a997b3d61a91b4ad4b52d4449",
+  "public._auditoria_sem_valor(text)": "098a59667acf8fedaa82908f99e1f161",
+  "public._auditoria_dados_mascarados(text,jsonb,integer)": "1b6c20791b51ec77ca9e88414dc88177",
+  "public._auditoria_rotulo_ef(text,text)": "1b7467e4f96ba1ab45b4db1f10dff00d",
+  "public._auditoria_descricao_segura(text,text,text,text)": "0f9a0dd8f9d97a4a864678f2b43d8163",
+  "public._auditoria_origem_ef(text,uuid)": "82c514c73786cc117e91f0d64434e027",
+  "public._auditoria_pessoa_nome(uuid,text,text,text,text)": "b17a9580cfcf02b8d059a731287f92bb",
+  "public._auditoria_chave(uuid,timestamp with time zone,uuid,text,uuid)": "866f573c94fe1fc939d60366fc0ccd9e",
+  "public._auditoria_verbo_ef(text,text,text,jsonb)": "8ad42d761e8daf02791b8a3bf6d21506",
+  "public._auditoria_verbo_grupo(text[])": "0831cf92981523ef65af49c43e82c4e7",
+  "public._auditoria_where(jsonb,boolean,uuid,boolean)": "1a6b4214ab7975150ad54f55bcf7112e",
+  "public._auditoria_sql_chaves(text,timestamp with time zone,timestamp with time zone,timestamp with time zone,text,integer)": "dd18aed86c4ea3ef86645d3a19228e9a",
+  "public._auditoria_sql_linhas(text,text[],timestamp with time zone,timestamp with time zone,boolean,integer)": "7307e976065fab5f53a30136e3148160",
+  "public.auditoria_listar(jsonb,jsonb,integer)": "b9505e5919b560d1fd48b3ce00a04fc7",
+  "public.auditoria_pessoas(uuid)": "9684d2518098168ee24ec61eafa6c875",
+  "public.auditoria_falhas_listar(integer,uuid)": "ab5c2139c88b80e1aee8c7a599f2a03d",
+};

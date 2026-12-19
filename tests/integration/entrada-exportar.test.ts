@@ -15,6 +15,7 @@ import {
   entradaExpViva,
   voltaEntradaExportSePreciso,
   voltaEntradaSePreciso,
+  voltaAuditoriaSeGancho,
   ENTRADA_EXP_MIG,
   ENTRADA_EXP_DOWN,
   ENTRADA_DOWN,
@@ -558,6 +559,7 @@ describe.skipIf(!RODA)("Exportar › Tecido — as 5 colunas da Entrada nas linh
   it("LIFO: com a 260000 viva, o _down_drop da 250000 e o 112000_down RECUSAM; o _down da 260000 libera o 112000_down e o _down_drop (sem Entrada gravada)", async () => {
     await withTx(async (c) => {
       await viva(c);
+      await voltaAuditoriaSeGancho(c); // sob AUDG_TXN=1 a leitura da Auditoria (650000) cita as colunas da Entrada no texto: sai ANTES do _down_drop da 250000 (LIFO, como em produção). No-op sem o gancho
       // a ordem inversa é recusada: os 2 antigos olham o texto (ou as colunas citadas) do core do Exportar
       expect(await aplica(c, ENTRADA_DOWN)).toBe("PASSOU"); // o _down NEUTRO da 250000 não olha o Exportar: colunas e core do Exportar ficam
       expect(await entradaExpViva(c), "250000_down não desfaz a 260000").toBe(true);

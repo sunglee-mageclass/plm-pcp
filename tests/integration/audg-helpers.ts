@@ -26,6 +26,7 @@ import { fileURLToPath } from "node:url";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
 import { MD5_610, MD5_620, MD5_690 } from "./audg-md5";
 import { MD5_640 } from "./audg3-md5";
+import { MD5_650 } from "./audg-leitura-md5";
 import { REG_670 } from "./audg-passado-md5";
 
 export const ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -113,6 +114,18 @@ export const AUDG_REG: Partial<Record<AudgId, AudgBloco>> = {
   "640000": {
     sentinela: "public._audit_perms_snap(text,uuid)",
     MD5: MD5_640,
+  },
+  // 650000 (Task 4, leitura da Auditoria): 17 funções NOVAS (ANTES ausente). Os md5 vêm de `audg-leitura-md5.ts`, que `650-gera.py` escreve junto com a migration (nunca à mão). Sem `drop`: o `_down` apaga as 17
+  // (o `_down_drop` da 610000 e o da 250000 recusam enquanto elas citam `_audit_verbo`/as colunas `entrada_*`: por isso o gancho precisa saber desfazê-la).
+  "650000": {
+    sentinela: "public.auditoria_listar(jsonb,jsonb,integer)",
+    MD5: Object.fromEntries(Object.entries(MD5_650).map(([sig, depois]) => [sig, { antes: null, depois }])),
+  },
+  // 660000 (Task 4, 3 índices CONCURRENTLY): nenhuma função (MD5 vazio) e fora de transação — o gancho nunca a aplica (`semTxn`) e `voltaAudgSePreciso`/`dropAudgSePreciso` a ignoram (sem função, sem `dropGuc`).
+  // O registro existe para o harness SABER dela (ordem do deploy); quem prova os índices é `audg-leitura.test.ts` (texto do arquivo + os mesmos índices sem CONCURRENTLY dentro da txn).
+  "660000": {
+    sentinela: "idx_audit_log_busca_trgm",
+    MD5: {},
   },
   "690000": {
     sentinela: SIG.exige,
@@ -236,6 +249,8 @@ export async function aplicaAudg(c: Client, ate?: AudgId, o: AplicaOpcoes = {}):
     if (b.arq.semTxn) continue;
     if (ate === undefined && AUDG_FORA_DO_GANCHO.includes(b.id)) continue;
     if (b.id === "600000" && o.pular600) continue;
+    // a leitura (650000) exige a `_auditoria_pode` da 600000 (a guarda dela recusa sem ela, `audg650_dep`): com a 600000 pulada pelo gancho (INTEGRACAO_MIG_TXN) a leitura também fica de fora
+    if (b.id === "650000" && o.pular600 && !(await c.query("SELECT to_regprocedure('public._auditoria_pode()') IS NOT NULL AS ok")).rows[0].ok) continue;
     if (b.reg && (await blocoViva(c, b.reg))) continue;
     try {
       await aplica(c, b.arq.mig);
