@@ -192,16 +192,18 @@ describe.skipIf(!RODA)("auditoria global — Task 5: preencher o passado (670000
       });
     });
 
-    it("anti-drift: toda tabela com gatilho de auditoria (ou presente no audit_log) que tem modelo_id/cad_id está na regra de produto da função; FOR UPDATE SKIP LOCKED e contagem simples de 'faltam'", async () => {
+    it("anti-drift: toda tabela que PODE ter linha antiga (tinha gatilho de auditoria no 64º, ou aparece no audit_log) e tem modelo_id/cad_id está na regra de produto da função; FOR UPDATE SKIP LOCKED e contagem simples de 'faltam'", async () => {
       await withTx(async (c) => {
         await aplica(c);
         const src = (await um<{ s: string }>(c, `SELECT prosrc AS s FROM pg_proc WHERE oid = to_regprocedure($1)`, [SIG_RODAR])).s;
+        // tabelas com gatilho de auditoria ANTES da 630000 (as raízes novas dela nunca têm linha antiga) + tudo o que já aparece no audit_log da cópia
+        const GATILHO_64 = ["cad", "controle_qualidade", "direcionamento", "direcionamento_lojas", "estoque_peca_teste_baixas", "estoque_tecido_baixas", "lancamentos", "modelo_peca_teste_mini", "modelo_peca_teste_tentativas", "producao_oficina", "producao_terceirizados"];
         const tabs = await c.query(
           `SELECT DISTINCT t.table_name FROM information_schema.columns t
             WHERE t.table_schema = 'public' AND t.column_name IN ('modelo_id', 'cad_id')
-              AND t.table_name IN (SELECT c.relname FROM pg_trigger g JOIN pg_class c ON c.oid = g.tgrelid WHERE g.tgfoid = 'public.fn_audit()'::regprocedure AND NOT g.tgisinternal
-                                   UNION SELECT tabela FROM public.audit_log)
+              AND t.table_name IN (SELECT unnest($1::text[]) UNION SELECT tabela FROM public.audit_log)
               AND t.table_name NOT IN ('modelos')`,
+          [GATILHO_64],
         );
         const faltando = tabs.rows.map((r) => r.table_name as string).filter((n) => !src.includes(`'${n}'`) && !src.includes(` ${n} `));
         // as tabelas de SEÇÃO (modelo_tecidos etc.) têm o produto pelo registro_id; cobertas pela regra de seção
@@ -650,7 +652,8 @@ describe.skipIf(!RODA)("auditoria global — Task 5: preencher o passado (670000
   });
 
   describe("ordem entre os _down_drop", () => {
-    it("com as funções da passagem vivas o _down_drop da 610000 recusa (audg610x_em_uso, só 1 função cita _audit_verbo); depois do _down_drop DESTA ele passa", async () => {
+    // Com o gancho AUDG_TXN os blocos das outras tasks já nascem vivos (e o _down da 620000 pode recusar por causa deles): este teste é da ORDEM entre a 670000 e a 610000, roda sem o gancho.
+    it.skipIf(!!process.env.AUDG_TXN)("com as funções da passagem vivas o _down_drop da 610000 recusa (audg610x_em_uso, só 1 função cita _audit_verbo); depois do _down_drop DESTA ele passa", async () => {
       await withTx(async (c) => {
         await aplica(c);
         const A610 = AUDG_ARQUIVOS["610000"];
