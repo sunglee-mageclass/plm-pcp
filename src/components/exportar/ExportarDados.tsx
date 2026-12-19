@@ -62,7 +62,7 @@ import { colunasDaPrevia } from "@/lib/exportar/grade-nivel";
 import { offsetDaPagina, totalPaginas } from "@/lib/exportar/paginacao";
 import { montarItens, salvarProdutos, textoResultadoExport, type ResultadoExport } from "@/lib/exportar/salvar-produtos";
 import { montarItensGrade, salvarGrades, separarSujas, somarResultados, ehChaveGradeSuja } from "@/lib/exportar/salvar-grades";
-import { restamMarcados, textoRecusas, tirarGradeRecusadaPorLacre } from "@/lib/exportar/recusas";
+import { lembrarRotulo, restamMarcados, rotuloDoProduto, textoRecusas, tirarGradeRecusadaPorLacre, type RotulosProdutos } from "@/lib/exportar/recusas";
 import { agruparShootingPorModelo, salvarShooting, ehChaveShootingSuja } from "@/lib/exportar/salvar-shooting";
 import { driverProduto } from "./drivers/produto";
 import { driverTecido } from "./drivers/tecido";
@@ -205,8 +205,8 @@ function ExportarCorpo({
   // Linhas de COR (nível 2) por produto, ACUMULADAS entre páginas/prévias: o Salvar da grade manda a grade COMPLETA do produto tocado
   // (a RPC é estado completo), então precisa das linhas mesmo se a pessoa mudou de página depois de editar.
   const coresVistasRef = useRef<Map<string, Record<string, unknown>[]>>(new Map());
-  // Nome (ou REF, ou SKU) de cada produto visto na prévia, ACUMULADO entre páginas: o aviso do Salvar diz QUAL produto o banco recusou, não só "N com erro".
-  const rotulosVistosRef = useRef<Map<string, string>>(new Map());
+  // Nome (ou REF/SKU) de cada produto visto na prévia, ACUMULADO entre páginas: o aviso do Salvar diz QUAL produto o banco recusou, não só "N com erro".
+  const rotulosVistosRef = useRef<RotulosProdutos>(new Map());
   const recorteChave = JSON.stringify(recorte.chave);
   useEffect(() => {
     setSujas(new Map());
@@ -389,8 +389,7 @@ function ExportarCorpo({
     for (const linhas of Object.values(previa.niveis)) {
       for (const l of linhas ?? []) {
         if (l._modelo_id == null) continue;
-        const rotulo = String(l.nome ?? l.ref ?? l.sku ?? "").trim(); // só se a coluna foi marcada na exportação
-        if (rotulo && !rotulosVistosRef.current.has(String(l._modelo_id))) rotulosVistosRef.current.set(String(l._modelo_id), rotulo);
+        lembrarRotulo(rotulosVistosRef.current, String(l._modelo_id), l); // só vale se a coluna Nome / REF-SKU foi marcada na exportação
       }
     }
     // Linhas de cor da prévia nova substituem as do mesmo produto (valor mais fresco); produtos de outras páginas ficam.
@@ -436,7 +435,7 @@ function ExportarCorpo({
       if (r.conflito === 0 && r.erro === 0) toast.success(`${texto}.`);
       else {
         // Diz QUAL produto o banco recusou e por quê (em português). Recusa da grade por lacre (produto fechado depois que a prévia abriu) não deixa célula marcada: ela volta ao valor salvo.
-        const recusas = textoRecusas([rp, rg, rs], (id) => rotulosVistosRef.current.get(id));
+        const recusas = textoRecusas([rp, rg, rs], (id) => rotuloDoProduto(rotulosVistosRef.current, id));
         const marcados = restamMarcados(rp, rg, rs) ? " Os que não salvaram continuam marcados." : "";
         toast.warning(`${texto}.${marcados}${recusas ? ` ${recusas}` : ""}`);
       }
