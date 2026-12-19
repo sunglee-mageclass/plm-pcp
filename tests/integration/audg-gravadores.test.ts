@@ -1074,6 +1074,7 @@ describe.skipIf(!RODA)("auditoria global — 610000 + 620000 (colunas, verbo, au
     it("M3: o _down_drop da 610000 também recusa se existir a RPC de leitura `auditoria_listar` ou outra função que LÊ as colunas novas de audit_log (audg610x_leitor); as funções de hoje (extratos, historico_modelo) não acusam", async () => {
       await withTx(async (c) => {
         await aplica(c);
+        await desfazAudgDepoisDe(c, "620000"); // com o gancho, os blocos seguintes (a passagem do passado lê as colunas novas) travariam o _down_drop: saem primeiro
         expect(await erroAoAplicar(c, MIG620.down)).toBeNull();
         await c.query("SELECT set_config($1, 'sim', false)", [GUC]);
         // as funções que já existem e citam `audit_log` com colunas de MESMO NOME de outra tabela (origem/motivo dos extratos) NÃO são leitoras das colunas novas: o drop passa
