@@ -11,7 +11,8 @@ const rpc = vi.fn();
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc: (...a: unknown[]) => rpc(...a) } }));
 
 import { salvarGrades } from "@/lib/exportar/salvar-grades";
-import { idsRecusadosPorLacre, restamMarcados, textoRecusas, tirarGradeRecusadaPorLacre } from "@/lib/exportar/recusas";
+import { idsRecusadosPorLacre, lembrarRotulo, restamMarcados, rotuloDoProduto, textoRecusas, tirarGradeRecusadaPorLacre, type RotulosProdutos } from "@/lib/exportar/recusas";
+import { TEXTO_PAYLOAD_INVALIDO } from "@/lib/erro-mensagem";
 import type { ResultadoExport } from "@/lib/exportar/salvar-produtos";
 import { textoGradeLacrada } from "@/lib/lacrado";
 import { PreviaTabela } from "@/components/exportar/PreviaTabela";
@@ -95,8 +96,9 @@ describe("textoRecusas: o produto e o motivo, em português", () => {
     const t = textoRecusas([res({ m2: { status: "erro", motivo: "Quantidade inválida" }, m3: { status: "erro", motivo: "sem_resposta" } })], nomeDe);
     expect(t).toBe("Saia Midi: Quantidade inválida. Calça: o servidor não respondeu.");
   });
-  it("sem nome conhecido, só o motivo; salvo e conflito não entram; sem recusa nenhuma = null", () => {
-    expect(textoRecusas([res({ mx: { status: "erro", motivo: "Falhou" } })], () => null)).toBe("Falhou.");
+  it("sem nome conhecido diz \"Um dos produtos\"; salvo e conflito não entram; sem recusa nenhuma = null", () => {
+    expect(textoRecusas([res({ mx: { status: "erro", motivo: "Falhou" } })], () => null)).toBe("Um dos produtos: Falhou.");
+    expect(textoRecusas([res({ mx: { status: "erro", motivo: "Falhou" } })], () => "   ")).toBe("Um dos produtos: Falhou.");
     expect(textoRecusas([res({ m1: { status: "salvo" }, m2: { status: "conflito" } })], nomeDe)).toBeNull();
     expect(textoRecusas([vazio], nomeDe)).toBeNull();
   });
@@ -104,6 +106,59 @@ describe("textoRecusas: o produto e o motivo, em português", () => {
     const cinco = res({ m1: { status: "erro", motivo: "A" }, m2: { status: "erro", motivo: "B" }, m3: { status: "erro", motivo: "C" }, m4: { status: "erro", motivo: "D" } });
     expect(textoRecusas([cinco], nomeDe)).toBe("Camisa Linho: A. Saia Midi: B. Calça: C. E mais 1 recusa.");
     expect(textoRecusas([res({ m1: { status: "erro", motivo: "A" } }), res({ m1: { status: "erro", motivo: "A" } })], nomeDe)).toBe("Camisa Linho: A.");
+  });
+});
+
+// ── motivos do banco em português simples (Menor 3 da re-revisão da 8A) ────────────────────────────────────────────────────────
+describe("textoRecusas: o código do banco nunca aparece cru", () => {
+  const nomeDe = (id: string) => ({ m1: "Camisa Linho" } as Record<string, string>)[id];
+  const um = (motivo: string) => textoRecusas([res({ m1: { status: "erro", motivo } })], nomeDe)!;
+  it("os 3 códigos fixos da grade viram frase curta", () => {
+    expect(um("nao_encontrado_nesta_loja")).toBe("Camisa Linho: Este produto não foi encontrado nesta loja.");
+    expect(um("grade_so_revenda")).toBe("Camisa Linho: A grade planejada só pode ser alterada aqui em produto de revenda.");
+    expect(um("variante_inexistente")).toBe("Camisa Linho: Uma das cores da grade não existe mais neste produto.");
+  });
+  it("código desconhecido (com ou sem detalhe depois dos dois pontos) vira uma frase geral, sem o código", () => {
+    for (const cru of ["codigo_que_ninguem_traduziu", "outro_codigo: detalhe 123", "integracao_travado: nome"]) {
+      const t = um(cru);
+      expect(t, cru).toBe("Camisa Linho: O sistema não aceitou a alteração deste produto.");
+      expect(t).not.toContain("_");
+    }
+  });
+  it("código que o front já sabe traduzir usa o texto dele, não a frase geral", () => {
+    expect(um("payload_invalido: x")).toBe(`Camisa Linho: ${TEXTO_PAYLOAD_INVALIDO}.`);
+  });
+  it("texto já em português passa como está (inclusive minúsculo com espaço)", () => {
+    expect(um("Quantidade inválida")).toBe("Camisa Linho: Quantidade inválida.");
+    expect(um("sem_resposta")).toBe("Camisa Linho: o servidor não respondeu.");
+  });
+  it("o mesmo produto com dois códigos cru diferentes não repete a frase geral", () => {
+    const t = textoRecusas([res({ m1: { status: "erro", motivo: "cod_a" } }), res({ m1: { status: "erro", motivo: "cod_b" } })], nomeDe)!;
+    expect(t).toBe("Camisa Linho: O sistema não aceitou a alteração deste produto.");
+  });
+});
+
+describe("rótulo do produto na prévia: Nome, senão REF/SKU, senão nada", () => {
+  const novo = (): RotulosProdutos => new Map();
+  it("usa o Nome; sem Nome (ou vazio), usa `ref_sku`; sem nenhum, null", () => {
+    const m = novo();
+    lembrarRotulo(m, "a", { nome: " Camisa Linho ", ref_sku: "CL123" });
+    lembrarRotulo(m, "b", { nome: "", ref_sku: " SK99 " });
+    lembrarRotulo(m, "c", { nome: null });
+    lembrarRotulo(m, "d", {});
+    expect(rotuloDoProduto(m, "a")).toBe("Camisa Linho");
+    expect(rotuloDoProduto(m, "b")).toBe("SK99");
+    expect(rotuloDoProduto(m, "c")).toBeNull();
+    expect(rotuloDoProduto(m, "d")).toBeNull();
+    expect(rotuloDoProduto(m, "nunca-visto")).toBeNull();
+  });
+  it("o Nome de outra linha/página vence a REF vista antes; o 1º de cada vale", () => {
+    const m = novo();
+    lembrarRotulo(m, "a", { ref_sku: "CL123" });
+    expect(rotuloDoProduto(m, "a")).toBe("CL123");
+    lembrarRotulo(m, "a", { nome: "Camisa Linho" });
+    lembrarRotulo(m, "a", { nome: "Outro Nome", ref_sku: "OUTRA" });
+    expect(rotuloDoProduto(m, "a")).toBe("Camisa Linho");
   });
 });
 
@@ -139,15 +194,16 @@ describe("PreviaTabela: `_lacrado` do meta trava a planejada sem a coluna Lacrad
 describe("ExportarDados: o Salvar usa os helpers de recusa", () => {
   const fonte = readFileSync("src/components/exportar/ExportarDados.tsx", "utf8");
   it("o aviso mostra as recusas (produto + motivo) e só diz 'continuam marcados' quando ficou marcada alguma célula", () => {
-    expect(fonte).toMatch(/textoRecusas\(\[rp, rg, rs\], \(id\) => rotulosVistosRef\.current\.get\(id\)\)/);
+    expect(fonte).toMatch(/textoRecusas\(\[rp, rg, rs\], \(id\) => rotuloDoProduto\(rotulosVistosRef\.current, id\)\)/);
     expect(fonte).toMatch(/restamMarcados\(rp, rg, rs\)/);
   });
   it("a célula de grade recusada por lacre sai de `sujas` (e a base de rev do produto limpo é solta)", () => {
     expect(fonte).toMatch(/tirarGradeRecusadaPorLacre\(/);
     expect(fonte).toMatch(/produtosLimpos/);
   });
-  it("o nome do produto vem das linhas da prévia (nome, depois REF, depois SKU)", () => {
+  it("o nome do produto vem das linhas da prévia pelo helper (Nome, senão `ref_sku`), não por chaves soltas", () => {
     expect(fonte).toMatch(/rotulosVistosRef/);
-    expect(fonte).toMatch(/l\.nome[\s\S]{0,80}l\.ref/);
+    expect(fonte).toMatch(/lembrarRotulo\(rotulosVistosRef\.current, String\(l\._modelo_id\), l\)/);
+    expect(fonte).not.toMatch(/l\.nome \?\? l\.ref \?\? l\.sku/);
   });
 });
