@@ -5,15 +5,17 @@
 //  - `@/lib/preco-permissao`: a chave nova entra no regime das chaves que o admin NÃO fura e na trava de delegação do editor.
 //  - `@/lib/audit-legivel`: "Lacrado em" (data e hora no fuso da loja) e "Lacrado por".
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import {
   CHAVE_FECHAR_LACRADO, MOTIVO_LACRADO_REPROVADO, MOTIVO_LACRADO_SALVE_ANTES, MOTIVO_LACRADO_SEM_GRADE, MOTIVO_LACRADO_SEM_PERMISSAO,
   TEXTO_FECHAR_LACRADO, TEXTO_REABRIR_LACRADO,
   algumaCorTemGrade, aplicarRetornoLacre, corTemGrade, ehConflitoVersaoLacrado, estadoBotaoLacrado, gradeCompradaTemPeca, importarMexeNaGradeLacrada, lacreDaLinha, linhaTemPeca,
   TEXTO_COR_COM_GRADE, TEXTO_COR_MUDARIA_ORDEM, algumaCorComGradeDepois, motivoCorLacrada, textoMotivoCorLacrada,
-  patchBlocoTravadoPeloLacre, rpcLacrado, substitutoTravadoPeloLacre, textoGradeLacrada, textoLacre, varianteTravadaPeloLacre, type BlocoTecidoLacre, type Lacre,
+  patchBlocoTravadoPeloLacre, rpcLacrado, substitutoTravadoPeloLacre, textoGradeLacrada, textoLacre, type BlocoTecidoLacre, type Lacre,
   MOTIVO_LACRADO_ATUALIZANDO, MOTIVO_LACRADO_SO_LE, blocoComCoresDoServidor, divergenciaTravadaPeloLacre, gradesDePecasIguais, proporcoesIguais, textoDesfeitoPeloLacre, textoGateOrdemLacrado,
 } from "@/lib/lacrado";
+import * as lacradoLib from "@/lib/lacrado";
+import * as gradeRevendaLib from "@/lib/produto-grade/grade-revenda";
 import { MENSAGENS_LACRADO, mensagemErro, mensagemLacrado } from "@/lib/erro-mensagem";
 import { ehChaveFechamento, ehChavePreco, podeFecharLacrado, precoTravadoNoEditor, textoDelegacaoTravada } from "@/lib/preco-permissao";
 import { ALL_PAGE_KEYS, PAGES_CATALOG } from "@/lib/permissions-catalog";
@@ -224,14 +226,11 @@ describe("lacrado — o que a trava da grade barra na ficha (puras)", () => {
     expect(gradeCompradaTemPeca({})).toBe(false);
     expect(gradeCompradaTemPeca(null)).toBe(false);
   });
-  it("cor do Tecido 1 com grade não troca nem sai; cor SEM grade e espaço vazio passam; só o Tecido 1 conta", () => {
-    expect(varianteTravadaPeloLacre({ bloco: t1(), vIdx: 0, value: "outra", grades })).toBe(true); // trocar
-    expect(varianteTravadaPeloLacre({ bloco: t1(), vIdx: 0, value: null, grades })).toBe(true); // tirar
-    expect(varianteTravadaPeloLacre({ bloco: t1(), vIdx: 0, value: "v1", grades })).toBe(false); // mesma cor
-    expect(varianteTravadaPeloLacre({ bloco: t1(), vIdx: 1, value: null, grades })).toBe(false); // cor 2 sem grade
-    expect(varianteTravadaPeloLacre({ bloco: t1(), vIdx: 3, value: "nova", grades })).toBe(false); // espaço vazio: acrescentar
-    expect(varianteTravadaPeloLacre({ bloco: t1({ tipo: "forro" }), vIdx: 0, value: null, grades })).toBe(false);
-    expect(varianteTravadaPeloLacre({ bloco: t1({ numero: 2 }), vIdx: 0, value: null, grades })).toBe(false);
+  it("M5 (revisão da T7): `varianteTravadaPeloLacre` saiu — a regra da cor é só `motivoCorLacrada` (grade + ordem), a que o banco segue", () => {
+    expect((lacradoLib as Record<string, unknown>).varianteTravadaPeloLacre).toBeUndefined();
+    const fonte = readFileSync("src/lib/lacrado.ts", "utf8");
+    expect(fonte).not.toContain("varianteTravadaPeloLacre");
+    expect(readdirSync("src", { recursive: true }).filter((f) => /\.tsx?$/.test(String(f))).filter((f) => readFileSync(`src/${f}`, "utf8").includes("varianteTravadaPeloLacre"))).toEqual([]);
   });
   describe("tirar a cor do Tecido 1 com o card lacrado: 3 casos (grade lacrada · muda a ordem · pode sair)", () => {
     // cores: 1 Azul (tem peça) · 2 Verde (sem peça, ANTES da 3) · 3 Rosa (tem peça) · 4 Preto (sem peça, DEPOIS de todas as que têm) · 5 vazio
@@ -461,5 +460,48 @@ describe("lacrado — I1: o que o lacre que chega devolve ao servidor", () => {
     expect(textoDesfeitoPeloLacre("Bia")).toBe("Este produto foi lacrado por Bia: as mudanças que você não tinha salvo na grade foram desfeitas. O resto do que você digitou continua.");
     expect(textoDesfeitoPeloLacre(null)).toBe("Este produto foi lacrado: as mudanças que você não tinha salvo na grade foram desfeitas. O resto do que você digitou continua.");
     expect(textoDesfeitoPeloLacre("  ")).toBe(textoDesfeitoPeloLacre(null));
+  });
+
+  // Texto ÚNICO do aviso de descarte (Sheet e lista Excel usam esta função; a da lista, `textoGradeDescartadaPeloLacre`, saiu) + M-a/M-b da revisão das telas.
+  describe("textoDesfeitoPeloLacre — um texto para as duas telas e fiel ao que aconteceu", () => {
+    it("a lista passa o nome do produto (ela tem vários): o resto do texto é o mesmo do Sheet", () => {
+      expect(textoDesfeitoPeloLacre("Bia", { nome: "Vestido Lia" })).toBe(
+        "Este produto (Vestido Lia) foi lacrado por Bia: as mudanças que você não tinha salvo na grade foram desfeitas. O resto do que você digitou continua.",
+      );
+      expect(textoDesfeitoPeloLacre(null, { nome: "Vestido Lia" })).toBe(
+        "Este produto (Vestido Lia) foi lacrado: as mudanças que você não tinha salvo na grade foram desfeitas. O resto do que você digitou continua.",
+      );
+      expect(textoDesfeitoPeloLacre("Bia", { nome: "  " })).toBe(textoDesfeitoPeloLacre("Bia")); // nome em branco = sem nome
+    });
+    it("M-a: quando as cores voltam, diz que as cores e a OC do Tecido 1 também voltaram (com a grade, ou sozinhas)", () => {
+      expect(textoDesfeitoPeloLacre("Bia", { cores: true })).toBe(
+        "Este produto foi lacrado por Bia: as mudanças que você não tinha salvo na grade, nas cores e na OC do Tecido 1 foram desfeitas. O resto do que você digitou continua.",
+      );
+      expect(textoDesfeitoPeloLacre("Bia", { grade: false, cores: true })).toBe(
+        "Este produto foi lacrado por Bia: as mudanças que você não tinha salvo nas cores e na OC do Tecido 1 foram desfeitas. O resto do que você digitou continua.",
+      );
+    });
+    it("M-a: só a grade voltou = fala só da grade (não cita cores nem OC)", () => {
+      expect(textoDesfeitoPeloLacre("Bia", { grade: true, cores: false })).not.toMatch(/cores|OC/);
+    });
+    it("M-b: nada digitado pela pessoa mudou (a tela só foi atualizada): não diz que desfez mudanças dela", () => {
+      const so = textoDesfeitoPeloLacre("Bia", { digitado: false });
+      expect(so).toBe("Este produto foi lacrado por Bia: a grade desta tela foi atualizada para o que está salvo.");
+      expect(so).not.toMatch(/desfeit|você não tinha salvo|digitou/);
+      expect(textoDesfeitoPeloLacre("Bia", { digitado: false, cores: true })).toBe(
+        "Este produto foi lacrado por Bia: a grade, as cores e a OC do Tecido 1 desta tela foram atualizadas para o que está salvo.",
+      );
+      expect(textoDesfeitoPeloLacre("Bia", { digitado: false, grade: false, cores: true })).toBe(
+        "Este produto foi lacrado por Bia: as cores e a OC do Tecido 1 desta tela foram atualizadas para o que está salvo.",
+      );
+    });
+    it("M-b: só havia um pedido de confirmação aberto (nada mudou na tela): diz que o pedido foi cancelado", () => {
+      const t = textoDesfeitoPeloLacre("Bia", { grade: false, cores: false });
+      expect(t).toBe("Este produto foi lacrado por Bia: o pedido de confirmação que estava aberto foi cancelado.");
+      expect(t).not.toMatch(/desfeit|atualizad/);
+    });
+    it("a função antiga da lista não existe mais (um texto só)", () => {
+      expect((gradeRevendaLib as Record<string, unknown>).textoGradeDescartadaPeloLacre).toBeUndefined();
+    });
   });
 });

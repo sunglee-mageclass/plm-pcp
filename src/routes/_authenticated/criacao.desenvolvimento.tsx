@@ -86,8 +86,6 @@ type Modelo = {
   // Status do Planejamento (4 opções; NULL = Em planejamento), Lacrado (Sim/Não; NULL = Não) e Molde (texto livre): só alimentam os filtros novos (dez/2026).
   status_planejamento: string | null;
   lacrado: boolean | null;
-  lacrado_em?: string | null;
-  lacrado_por_nome?: string | null;
   molde: string | null;
   fotos_modelo: string[] | null;
   desenho_tecnico_url: string | null;
@@ -315,7 +313,7 @@ function DesenvolvimentoPage() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("modelos")
-        .select("id, nome, ref, ref_auto, versao, estilista_id, modelista_id, piloteiro1_id, piloteiro2_id, piloteiro3_id, colecao, colecao_id, subcolecao, semana, mes_id, ano_id, categoria_principal_id, subcategoria1_id, linha_id, status_desenvolvimento, status_planejamento, lacrado, lacrado_em, lacrado_por_nome, molde, fotos_modelo, desenho_tecnico_url, croqui_url, fotos_referencia, enviado_cad, lancado, origem, revisao_pendente, cad(enviado_corte), created_at, colecoes(nome)")
+        .select("id, nome, ref, ref_auto, versao, estilista_id, modelista_id, piloteiro1_id, piloteiro2_id, piloteiro3_id, colecao, colecao_id, subcolecao, semana, mes_id, ano_id, categoria_principal_id, subcategoria1_id, linha_id, status_desenvolvimento, status_planejamento, lacrado, molde, fotos_modelo, desenho_tecnico_url, croqui_url, fotos_referencia, enviado_cad, lancado, origem, revisao_pendente, cad(enviado_corte), created_at, colecoes(nome)")
         .eq("ordem_criacao_enviada", true)
         .order("created_at", { ascending: false });
       if (error) throw error;

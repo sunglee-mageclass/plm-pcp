@@ -67,3 +67,27 @@ export function soDifereNaFatiaTravada(referencia: string | null, servidor: Esta
     return false;
   }
 }
+
+/** O que a ficha devolveu quando o lacre chegou (`useFichaTecnica.reverterPeloLacre`). */
+export type FichaDevolvidaPeloLacre = { grade: boolean; cores: boolean; dialogoCancelado: boolean; digitado: boolean };
+
+/**
+ * O que o aviso do Sheet conta quando o lacre chega: junta as 3 fontes (a proporção do rascunho, a ficha e a grade do comprado) e diz SÓ o que voltou
+ * (M-a/M-b da revisão). `null` = nada voltou e nada foi cancelado: nenhum aviso. `digitado` = a pessoa tinha mexido em algo que voltou (proporção e grade do
+ * comprado só voltam quando ela digitou; a ficha diz por si). Só o pedido de confirmação cancelado = `grade: false, cores: false`.
+ */
+export function oQueVoltouPeloLacre(a: { proporcaoDesfeita: boolean; ficha: FichaDevolvidaPeloLacre; compradoDesfeito: boolean }): { grade: boolean; cores: boolean; digitado: boolean } | null {
+  const grade = a.proporcaoDesfeita || a.ficha.grade || a.compradoDesfeito;
+  const cores = a.ficha.cores;
+  if (!grade && !cores && !a.ficha.dialogoCancelado) return null;
+  return { grade, cores, digitado: a.proporcaoDesfeita || a.compradoDesfeito || a.ficha.digitado };
+}
+
+/**
+ * Depois do desfazer limpo (a tela voltou a ser igual ao servidor), a marca "tocado" pode sair? Ela é COMPARTILHADA com o CAD e com o pré-preenchimento do BOM:
+ * só sai se o BOM igual ao servidor E o CAD igual ao que foi carregado (baseline conhecido) E nenhum pré-preenchimento pendente de gravar. Se sair com o CAD sujo, a
+ * próxima recarga sobrescreveria folhas/metragem digitadas (M-c). Na dúvida: não solta (o aviso falso de "Tecidos & BOM" é o mal menor).
+ */
+export function podeSoltarTocadoDepoisDoLacre(a: { bomIgualAoServidor: boolean; cadSnapshot: string; cadBaseline: string | null; prefillPendente: boolean }): boolean {
+  return a.bomIgualAoServidor && a.cadBaseline !== null && a.cadSnapshot === a.cadBaseline && !a.prefillPendente;
+}

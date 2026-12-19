@@ -503,6 +503,55 @@ describe("resumoSalvar — resultado PARCIAL", () => {
     expect(r.tom).toBe("erro");
     expect(r.detalhe).toMatch(/aviso vermelho na própria linha/);
   });
+  // Lacrado (junta, item 2): quando o banco recusa por causa do lacre o alerta vermelho da linha já saiu (o rascunho foi descartado):
+  // o resumo não pode mandar olhar "o aviso vermelho na própria linha". Diz que o produto foi fechado e que a grade voltou ao valor salvo.
+  it("recusa por LACRE sozinha: diz que o produto foi fechado e a grade voltou ao valor salvo — sem mandar olhar o aviso vermelho", () => {
+    const r = resumoSalvar([{ id: "A", nome: "Vestido Lia", tipo: "erro", lacrado: true }]);
+    expect(r.tom).toBe("erro");
+    expect(r.texto).toBe("O produto não foi salvo.");
+    expect(r.detalhe).toBe("1 produto foi fechado (lacrado) antes do Salvar e a grade voltou ao valor salvo: Vestido Lia.");
+    expect(r.detalhe).not.toMatch(/aviso vermelho/);
+  });
+  it("2 recusas por lacre: plural, a grade de CADA um voltou; sem 'aviso vermelho'", () => {
+    const r = resumoSalvar([
+      { id: "A", nome: "Vestido", tipo: "erro", lacrado: true },
+      { id: "B", nome: "Saia", tipo: "erro", lacrado: true },
+    ]);
+    expect(r.texto).toBe("2 produtos não foram salvos.");
+    expect(r.detalhe).toBe("2 produtos foram fechados (lacrados) antes do Salvar e a grade de cada um voltou ao valor salvo: Vestido; Saia.");
+    expect(r.detalhe).not.toMatch(/aviso vermelho/);
+  });
+  it("lote misto (1 lacre + 1 outro erro + 1 salvou): cada recusa tem o seu texto; só a OUTRA manda olhar o aviso vermelho", () => {
+    const r = resumoSalvar([
+      ok("A"),
+      { id: "B", nome: "Vestido", tipo: "erro", lacrado: true },
+      { id: "C", nome: "Saia", tipo: "erro" },
+    ]);
+    expect(r.tom).toBe("aviso");
+    expect(r.texto).toBe("1 produto salvo; 2 não salvaram.");
+    expect(r.detalhe).toContain("1 produto foi fechado (lacrado) antes do Salvar e a grade voltou ao valor salvo: Vestido.");
+    expect(r.detalhe).toContain("1 linha não salvou — veja o aviso vermelho na própria linha.");
+    // o nome do produto lacrado não vai para a frase do aviso vermelho e a conta do aviso não inclui o lacre
+    expect(r.detalhe).not.toMatch(/2 linhas não salvaram/);
+  });
+  it("recusa por lacre convive com conflito (P0409) e com campo travado pela Integração", () => {
+    const o = [{ key: "nome", rotulo: "Nome", motivo: "travada" as const }];
+    const r = resumoSalvar([
+      { id: "A", nome: "Vestido", tipo: "erro", lacrado: true },
+      { id: "B", nome: "Saia", tipo: "conflito" },
+      ok("C", { omitidas: o, nome: "Blusa" }),
+    ]);
+    expect(r.texto).toBe("1 produto salvo; 2 não salvaram.");
+    expect(r.detalhe).toMatch(/Vestido/);
+    expect(r.detalhe).toMatch(/salvo por outra pessoa antes/);
+    expect(r.detalhe).toMatch(/Travado pela Integração/);
+    expect(r.detalhe).not.toMatch(/aviso vermelho/);
+  });
+  it("`lacrado: false` (ou ausente) num erro continua como antes", () => {
+    const r = resumoSalvar([{ id: "A", nome: "A", tipo: "erro", lacrado: false }]);
+    expect(r.detalhe).toMatch(/aviso vermelho na própria linha/);
+    expect(r.detalhe).not.toMatch(/lacrad/);
+  });
   it("campo travado pela Integração não enviado é AVISADO (e não conta como salvo se nada foi)", () => {
     const o = [{ key: "nome", rotulo: "Nome", motivo: "travada" as const }];
     const r1 = resumoSalvar([{ id: "A", nome: "Vestido", tipo: "ok", enviou: false, omitidas: o }]);

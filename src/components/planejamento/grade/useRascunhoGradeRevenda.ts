@@ -16,7 +16,8 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useCardDraft } from "@/components/shared/card-drafts/useCardDraft";
 import { lerGradeServidorComprado } from "@/components/planejamento/planejamento-detail/ficha/persistir-bom";
-import type { Lacre } from "@/lib/lacrado";
+import { mensagemLacrado } from "@/lib/erro-mensagem";
+import { textoDesfeitoPeloLacre, type Lacre } from "@/lib/lacrado";
 import type { Origem } from "@/lib/origem";
 import {
   celulasDaGrade,
@@ -24,7 +25,6 @@ import {
   qtdValida,
   salvarGradeRevenda,
   TEXTO_CONFLITO_GRADE,
-  textoGradeDescartadaPeloLacre,
   type GradePorCor,
 } from "@/lib/produto-grade/grade-revenda";
 import { ehConflitoRev, textoErroSalvar } from "@/lib/produto-grade/salvar";
@@ -143,7 +143,8 @@ export function useRascunhoGradeRevenda({
         } else {
           sc.aoErro(e);
           setErro(textoErroSalvar(e));
-          sc.reportar({ id: modeloId, nome, tipo: "erro" });
+          // Recusa por LACRE: o rascunho desta grade sai sozinho quando a lista relê o lacre — o resumo do Salvar conta isso em vez de mandar olhar o alerta da linha.
+          sc.reportar({ id: modeloId, nome, tipo: "erro", lacrado: mensagemLacrado(e) != null });
         }
         throw e;
       }
@@ -157,7 +158,7 @@ export function useRascunhoGradeRevenda({
     salvarFn,
     onDescartar: () => setErro(null),
   });
-  const { valor: valorBruto, dirty, patch, descartar } = draft;
+  const { valor: valorBruto, dirty, patch, descartar, salvando } = draft;
   if (!dirty) {
     // Limpa: tudo acompanha o servidor (suja, FICA o de quando começou a editar).
     ancoraRef.current = salvoRef.current ?? base;
@@ -166,18 +167,18 @@ export function useRascunhoGradeRevenda({
       revBaseRef.current = rev;
   }
   // Lacre chegou com o rascunho sujo (I1): descarta SÓ esta grade e avisa. Depois do descarte `dirty` é false, então o aviso sai uma vez por chegada do lacre.
+  // N1: com um Salvar EM VOO espera ele terminar — descartar no meio dizia "desfeito" de um Salvar que ia dar certo e, se o banco recusasse, o rascunho voltava sujo e preso.
+  // Quando o Salvar acaba (`salvando` volta a false), o efeito roda de novo: deu certo = limpo (nada a descartar); foi recusado = o rascunho sai aqui, uma vez.
   const lacrado = lacre?.lacrado === true;
   const lacradoPorRef = useRef<string | null>(null);
   lacradoPorRef.current = lacre?.porNome ?? null;
   const nomeRef = useRef(nome);
   nomeRef.current = nome;
   useEffect(() => {
-    if (!lacrado || !dirty) return;
+    if (!lacrado || !dirty || salvando) return;
     descartar();
-    toast.warning(
-      textoGradeDescartadaPeloLacre({ nome: nomeRef.current, porNome: lacradoPorRef.current }),
-    );
-  }, [lacrado, dirty, descartar]);
+    toast.warning(textoDesfeitoPeloLacre(lacradoPorRef.current, { nome: nomeRef.current }));
+  }, [lacrado, dirty, salvando, descartar]);
   const ancora = ancoraRef.current;
   const editada = (k: string) => dirty && !Object.is(valorBruto[k], ancora[k]);
   useEffect(() => {

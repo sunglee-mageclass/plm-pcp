@@ -266,11 +266,12 @@ describe("fiação na lista do Planejamento (âncoras de fonte)", () => {
 describe("fiação no quadro do Desenvolvimento (âncoras de fonte)", () => {
   const fonte = readFileSync("src/routes/_authenticated/criacao.desenvolvimento.tsx", "utf8");
 
-  it("o select de modelos-desenvolvimento traz status_planejamento, lacrado e molde", () => {
+  it("o select de modelos-desenvolvimento traz status_planejamento, lacrado e molde — e NÃO lê quem/quando fechou (o quadro não usa; M4 da revisão)", () => {
     const sel = fonte.match(/\.select\("([^"]*)"\)\s*\.eq\("ordem_criacao_enviada", true\)/)?.[1] ?? "";
     expect(sel).not.toBe("");
-    for (const col of ["status_planejamento", "lacrado", "lacrado_em", "lacrado_por_nome", "molde"]) expect(sel, col).toMatch(new RegExp(`(^|, )${col}(,|$)`));
-    expect(sel).toContain("status_planejamento, lacrado, lacrado_em, lacrado_por_nome, molde,"); // as 2 novas logo depois de `lacrado`
+    for (const col of ["status_planejamento", "lacrado", "molde"]) expect(sel, col).toMatch(new RegExp(`(^|, )${col}(,|$)`));
+    expect(sel).toContain("status_planejamento, lacrado, molde,");
+    expect(sel).not.toMatch(/lacrado_em|lacrado_por_nome/);
     expect(sel).toMatch(/(^|, )status_desenvolvimento(,|$)/); // M2: Reprovado só no kanban vence o lacre
   });
 
@@ -298,12 +299,12 @@ describe("fiação no quadro do Desenvolvimento (âncoras de fonte)", () => {
     expect(bloco).toContain('{ label: "Molde", value: fMolde, onChange: setFMolde, options: opcoesMolde(modelos) }');
   });
 
-  it("o tipo do card traz status_planejamento, lacrado (+ quem/quando fechou) e molde; o filtro 'Modelista' antigo não foi mexido", () => {
+  it("o tipo do card traz status_planejamento, lacrado e molde (sem quem/quando fechou: ninguém lê no quadro); o filtro 'Modelista' antigo não foi mexido", () => {
     const tipo = trecho(fonte, "type Modelo = {", "\n};");
     expect(tipo).toMatch(/status_planejamento: string \| null;/);
     expect(tipo).toMatch(/lacrado: boolean \| null;/);
-    expect(tipo).toMatch(/lacrado_em\??: string \| null;/);
-    expect(tipo).toMatch(/lacrado_por_nome\??: string \| null;/);
+    expect(tipo).not.toMatch(/lacrado_em|lacrado_por_nome/);
+    expect(fonte).not.toMatch(/\.lacrado_em|\.lacrado_por_nome/); // nenhum uso no quadro
     expect(tipo).toMatch(/molde: string \| null;/);
     expect(fonte).toContain('useFilterState("desenvolvimento", "Modelista", [])');
     expect(fonte).toContain("fModelista.includes(m.modelista_id ?? \"\")");

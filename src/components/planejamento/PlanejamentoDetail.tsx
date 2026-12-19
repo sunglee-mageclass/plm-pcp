@@ -125,6 +125,7 @@ import { PecaTesteSecao } from "@/components/planejamento/planejamento-detail/Pe
 import { useMiniExplosao } from "@/components/planejamento/planejamento-detail/useMiniExplosao";
 import { requisitoDoEstado } from "@/lib/peca-teste";
 import { useFichaTecnica } from "@/components/planejamento/planejamento-detail/ficha/useFichaTecnica";
+import { oQueVoltouPeloLacre, type FichaDevolvidaPeloLacre } from "@/components/planejamento/planejamento-detail/ficha/lacre-desfazer";
 import { useFichaKanban } from "@/components/planejamento/planejamento-detail/ficha/useFichaKanban";
 import { opcoesMoverHoje } from "@/components/planejamento/planejamento-detail/ficha/etapa-kanban";
 import { opcoesMoverAuto, proximaEtapa } from "@/components/planejamento/planejamento-detail/ficha/etapa-mover";
@@ -1143,6 +1144,9 @@ function PlanejamentoDetailConteudo({
   // recusado pelo servidor (`lacrado_grade_travada`) e o Reabrir pede "salve antes". Devolve SÓ essa parte ao servidor; consumo, aviamentos e o resto do rascunho ficam. Declarado DEPOIS do efeito
   // do merge (acima: ele já adotou o `rev` novo e conferiu o BOM) e separado dele de propósito — o merge sai cedo quando o `rev` não mudou; esta volta olha só a virada aberto → lacrado.
   const lacreVistoRef = useRef<{ id: string | null; lacrado: boolean } | null>(null);
+  // O lacre de AGORA (M-f): a devolução espera releituras; se o produto foi reaberto no meio, as partes que ainda não voltaram desistem.
+  const lacreAgoraRef = useRef(lacre.lacrado);
+  lacreAgoraRef.current = lacre.lacrado;
   useEffect(() => {
     if (!isEdit || !semeado) return;
     const visto = lacreVistoRef.current;
@@ -1172,12 +1176,19 @@ function PlanejamentoDetailConteudo({
       if (touchedRef.current.size === 0) resetDraftBaseline({ ...draftLiveRef.current, proporcoes: servidorProp });
     }
     void (async () => {
-      let ficha1 = { grade: false, cores: false, dialogoCancelado: false };
-      if (!isComprado && (f0.tocado || f0.confirmGrade)) ficha1 = await f0.colab.reverterPeloLacre();
-      // A marca "grade mexida" do #Erro era desta proporção (a grade da ficha, quando mudou, já limpou a sua).
-      if (proporcaoDesfeita && !ficha1.grade) fichaRef.current.colab.limparMarcaGrade();
-      const compradoDesfeito = gradeCompradoMexida ? await gradeComprado.recarregarDoServidor() : false;
-      if (proporcaoDesfeita || ficha1.grade || ficha1.cores || ficha1.dialogoCancelado || compradoDesfeito) toast.warning(textoDesfeitoPeloLacre(porNome));
+      // M-i: uma falha aqui não pode virar rejeição sem tratamento (a tela já fez a parte síncrona e o resto continua como a pessoa digitou).
+      try {
+        let ficha1: FichaDevolvidaPeloLacre = { grade: false, cores: false, dialogoCancelado: false, digitado: false };
+        if (!isComprado && (f0.tocado || f0.confirmGrade)) ficha1 = await f0.colab.reverterPeloLacre();
+        // A marca "grade mexida" do #Erro era desta proporção (a grade da ficha, quando mudou, já limpou a sua).
+        if (proporcaoDesfeita && !ficha1.grade) fichaRef.current.colab.limparMarcaGrade();
+        // M-f: a grade do comprado só volta se o produto SEGUE fechado depois da espera (a ficha já confere o mesmo). A proporção, acima, é síncrona: não espera nada.
+        const compradoDesfeito = gradeCompradoMexida && lacreAgoraRef.current ? await gradeComprado.recarregarDoServidor(() => lacreAgoraRef.current) : false;
+        const voltou = oQueVoltouPeloLacre({ proporcaoDesfeita, ficha: ficha1, compradoDesfeito });
+        if (voltou) toast.warning(textoDesfeitoPeloLacre(porNome, voltou));
+      } catch (e) {
+        console.error("[lacrado] não deu para devolver o que estava na tela ao que está salvo", e);
+      }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lacre.lacrado, semeado, modeloId]);

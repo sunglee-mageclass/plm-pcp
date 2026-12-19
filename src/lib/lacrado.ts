@@ -192,16 +192,6 @@ export type BlocoTecidoLacre = {
 /** É o bloco do Tecido 1 (o das cores da grade)? */
 export const ehTecido1 = (b: Pick<BlocoTecidoLacre, "tipo" | "numero"> | null | undefined): boolean => !!b && b.tipo === "tecido" && b.numero === 1;
 
-/** Trocar ou tirar a cor do espaço `vIdx` (0 = Variante 1) do Tecido 1 muda a grade? Só se o espaço já tem cor E essa cor tem peça. Pôr cor num espaço vazio passa. */
-export function varianteTravadaPeloLacre(a: {
-  bloco: BlocoTecidoLacre | null | undefined; vIdx: number; value: string | null | undefined; grades: readonly LinhaGradeLacre[] | null | undefined;
-}): boolean {
-  if (!ehTecido1(a.bloco)) return false;
-  const atual = a.bloco!.variantes[a.vIdx] ?? null;
-  if (!atual || (a.value ?? null) === atual) return false;
-  return corTemGrade(a.grades, a.vIdx + 1);
-}
-
 /** Alguma cor DEPOIS da de número `numero` tem peça na grade planejada? (tirar a cor `numero` empurra as seguintes uma posição para cima.) */
 export function algumaCorComGradeDepois(grades: readonly LinhaGradeLacre[] | null | undefined, numero: number): boolean {
   return (grades ?? []).some((g) => g.variante_numero > numero && linhaTemPeca(g));
@@ -362,10 +352,30 @@ export function blocoComCoresDoServidor<B extends BlocoTecidoLacre>(local: B, se
   return out as B;
 }
 
-/** Aviso (toast) quando o lacre chega e a tela devolve a grade ao servidor. Com o nome de quem fechou, quando há. */
-export const textoDesfeitoPeloLacre = (porNome: string | null | undefined): string => {
+/**
+ * Aviso (toast) quando o lacre chega e a tela volta ao que está salvo. UM texto só para as duas telas (o Sheet e a lista Excel da grade da revenda).
+ * - `digitado` (padrão sim): a pessoa tinha mudado algo e isso foi desfeito. Sem `digitado`, a tela só foi atualizada (nada dela se perdeu).
+ * - `grade` (padrão sim) e `cores`: o que voltou. As cores e a OC do Tecido 1 só entram quando de fato voltaram.
+ * - `nome`: o produto, quando a tela mostra vários (a lista); o Sheet já está no produto e não precisa.
+ * - sem `grade` e sem `cores`: só havia um pedido de confirmação aberto, que foi cancelado.
+ */
+export const textoDesfeitoPeloLacre = (
+  porNome: string | null | undefined,
+  o?: { nome?: string | null; grade?: boolean; cores?: boolean; digitado?: boolean },
+): string => {
   const quem = texto(porNome);
-  return `Este produto foi lacrado${quem ? ` por ${quem}` : ""}: as mudanças que você não tinha salvo na grade foram desfeitas. O resto do que você digitou continua.`;
+  const nome = texto(o?.nome);
+  const grade = o?.grade ?? true;
+  const cores = o?.cores ?? false;
+  const digitado = o?.digitado ?? true;
+  const base = `Este produto${nome ? ` (${nome})` : ""} foi lacrado${quem ? ` por ${quem}` : ""}`;
+  if (!grade && !cores) return `${base}: o pedido de confirmação que estava aberto foi cancelado.`;
+  if (digitado) {
+    const partes = grade && cores ? "na grade, nas cores e na OC do Tecido 1" : cores ? "nas cores e na OC do Tecido 1" : "na grade";
+    return `${base}: as mudanças que você não tinha salvo ${partes} foram desfeitas. O resto do que você digitou continua.`;
+  }
+  const partes = grade && cores ? "a grade, as cores e a OC do Tecido 1 desta tela foram atualizadas" : cores ? "as cores e a OC do Tecido 1 desta tela foram atualizadas" : "a grade desta tela foi atualizada";
+  return `${base}: ${partes} para o que está salvo.`;
 };
 
 // ── Textos do pedido de confirmação (Fechar e Reabrir) ───────────────────────────────────────────────────────────────────

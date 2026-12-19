@@ -1,6 +1,6 @@
 // Lacrado — I1 (19/dez): a parte da ficha que o lacre trava volta ao servidor; o resto do rascunho fica. Função PURA de `ficha/lacre-desfazer.ts`.
 import { describe, it, expect } from "vitest";
-import { desfazerMudancasTravadasPeloLacre, soDifereNaFatiaTravada } from "@/components/planejamento/planejamento-detail/ficha/lacre-desfazer";
+import { desfazerMudancasTravadasPeloLacre, oQueVoltouPeloLacre, podeSoltarTocadoDepoisDoLacre, soDifereNaFatiaTravada } from "@/components/planejamento/planejamento-detail/ficha/lacre-desfazer";
 import { assinaturaBom } from "@/components/planejamento/planejamento-detail/ficha/ficha-calc";
 import type { EstadoBom } from "@/components/planejamento/planejamento-detail/ficha/ficha-calc";
 
@@ -150,5 +150,51 @@ describe("I-1 — devolveu só a grade: o conflito das cores/OC do Tecido 1 que 
     const r = desfazerMudancasTravadasPeloLacre({ local, servidor: servidorBia, varianteArtigoMap: { ...mapaI1, v8: "A1" } });
     expect(r).toMatchObject({ grade: true, cores: true });
     expect(soDifereNaFatiaTravada(referencia, servidorBia, r.cores)).toBe(true);
+  });
+});
+
+// M-b da revisão das telas: o aviso do Sheet junta 3 fontes (proporção do rascunho, ficha, grade do comprado) e só diz "desfiz o que você digitou" se algo digitado voltou.
+describe("oQueVoltouPeloLacre — o que o aviso do Sheet conta", () => {
+  const nada = { grade: false, cores: false, dialogoCancelado: false, digitado: false };
+  it("nada voltou e nada foi cancelado: sem aviso (null)", () => {
+    expect(oQueVoltouPeloLacre({ proporcaoDesfeita: false, ficha: nada, compradoDesfeito: false })).toBeNull();
+  });
+  it("proporção digitada voltou: grade, digitado", () => {
+    expect(oQueVoltouPeloLacre({ proporcaoDesfeita: true, ficha: nada, compradoDesfeito: false })).toEqual({ grade: true, cores: false, digitado: true });
+  });
+  it("grade do comprado digitada voltou: grade, digitado", () => {
+    expect(oQueVoltouPeloLacre({ proporcaoDesfeita: false, ficha: nada, compradoDesfeito: true })).toEqual({ grade: true, cores: false, digitado: true });
+  });
+  it("a ficha só ATUALIZOU a grade (a pessoa não a tocou): grade, NÃO digitado", () => {
+    expect(oQueVoltouPeloLacre({ proporcaoDesfeita: false, ficha: { ...nada, grade: true }, compradoDesfeito: false })).toEqual({ grade: true, cores: false, digitado: false });
+  });
+  it("a ficha só atualizou a grade, mas a proporção digitada também voltou: digitado vence", () => {
+    expect(oQueVoltouPeloLacre({ proporcaoDesfeita: true, ficha: { ...nada, grade: true }, compradoDesfeito: false })).toEqual({ grade: true, cores: false, digitado: true });
+  });
+  it("as cores do Tecido 1 voltaram (digitado): cores entram no aviso", () => {
+    expect(oQueVoltouPeloLacre({ proporcaoDesfeita: false, ficha: { ...nada, cores: true, digitado: true }, compradoDesfeito: false })).toEqual({ grade: false, cores: true, digitado: true });
+  });
+  it("só o pedido de confirmação foi cancelado: nem grade nem cores", () => {
+    expect(oQueVoltouPeloLacre({ proporcaoDesfeita: false, ficha: { ...nada, dialogoCancelado: true }, compradoDesfeito: false })).toEqual({ grade: false, cores: false, digitado: false });
+  });
+});
+
+// M-c: depois do desfazer limpo, o "tocado" só sai se NADA mais da ficha está sujo (o CAD usa o mesmo "tocado"; o pré-preenchimento pendente também mora nele).
+describe("podeSoltarTocadoDepoisDoLacre", () => {
+  const ok = { bomIgualAoServidor: true, cadSnapshot: "cad", cadBaseline: "cad", prefillPendente: false };
+  it("BOM igual ao servidor, CAD igual ao que foi carregado e nada pendente: pode soltar", () => {
+    expect(podeSoltarTocadoDepoisDoLacre(ok)).toBe(true);
+  });
+  it("o BOM ainda difere do servidor (consumo digitado etc.): não solta", () => {
+    expect(podeSoltarTocadoDepoisDoLacre({ ...ok, bomIgualAoServidor: false })).toBe(false);
+  });
+  it("o CAD tem folha/metragem digitada (snapshot ≠ baseline): não solta — a próxima recarga sobrescreveria o CAD", () => {
+    expect(podeSoltarTocadoDepoisDoLacre({ ...ok, cadSnapshot: "cad-editado" })).toBe(false);
+  });
+  it("CAD ainda sem baseline (não hidratou): não dá para afirmar que está limpo, não solta", () => {
+    expect(podeSoltarTocadoDepoisDoLacre({ ...ok, cadBaseline: null })).toBe(false);
+  });
+  it("pré-preenchimento do BOM pendente de gravar: não solta", () => {
+    expect(podeSoltarTocadoDepoisDoLacre({ ...ok, prefillPendente: true })).toBe(false);
   });
 });

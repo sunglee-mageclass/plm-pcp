@@ -26,7 +26,7 @@ import {
   type Montado,
 } from "./produto-grade-harness";
 import { invalidarListaSeLacrado } from "@/lib/produto-grade/salvar";
-import { textoGradeDescartadaPeloLacre } from "@/lib/produto-grade/grade-revenda";
+import { textoDesfeitoPeloLacre } from "@/lib/lacrado";
 
 beforeEach(() => resetar());
 
@@ -236,9 +236,43 @@ describe("M3 — a recusa do banco por lacre manda a lista reler o lacre", () =>
     const avisos = toast.warning.mock.calls.map(([t]) => String(t));
     expect(avisos.some((t) => t.includes("Modelo M1") && t.includes("lacrado por Bia"))).toBe(true);
     expect(avisos.some((t) => /1 produto salvo; 1 não salvou/.test(t))).toBe(true);
+    // O resumo do Salvar não manda olhar o "aviso vermelho" (que já saiu com o descarte): diz que fechou e que a grade voltou ao valor salvo.
+    const resumo = toast.warning.mock.calls.find(([t]) => /1 produto salvo; 1 não salvou/.test(String(t)))!;
+    const detalhe = String((resumo[1] as any)?.description ?? "");
+    expect(detalhe).toMatch(/fechado \(lacrado\)/);
+    expect(detalhe).toContain("Modelo M1");
+    expect(detalhe).toMatch(/voltou ao valor salvo/);
+    expect(detalhe).not.toMatch(/aviso vermelho/);
     expect(cel("M1", 1, "36|PP")).toBeNull();
     expect(qtdTravada("M1", 1, "36|PP")).toBe("6");
     expect(selos(t.container)).toBe(0);
+    await t.desmontar();
+  });
+
+  it("lote misto: M1 recusado pelo LACRE e M3 recusado por OUTRO motivo — cada um com o seu texto; só o do M3 manda olhar a linha", async () => {
+    revendas();
+    rpc.mockImplementation(async (nome: string, args: any) => {
+      if (nome !== "salvar_grade_revenda") return { data: null, error: null };
+      if (args._modelo_id === "M1") return { data: null, error: { code: "42501", message: "lacrado_grade_travada", details: "Bia" } };
+      return { data: null, error: { code: "42501", message: "sem permissao" } };
+    });
+    const t = await montar();
+    await abrir(t.container, "M1");
+    await abrir(t.container, "M3");
+    await digitar(cel("M1", 1, "36|PP")!, "99");
+    await digitar(cel("M3", 2, "38|P")!, "77");
+    Object.assign(estado.modelos.find((x) => x.id === "M1")!, { lacrado: true, lacrado_em: "2026-12-19T15:00:00.000Z", lacrado_por_nome: "Bia" });
+    await salvar();
+    await flush(100);
+
+    const resumo = toast.error.mock.calls.find(([t]) => /2 produtos não foram salvos/.test(String(t)))!;
+    expect(resumo).toBeTruthy();
+    const detalhe = String((resumo[1] as any)?.description ?? "");
+    expect(detalhe).toContain("1 produto foi fechado (lacrado) antes do Salvar e a grade voltou ao valor salvo: Modelo M1.");
+    expect(detalhe).toContain("1 linha não salvou — veja o aviso vermelho na própria linha.");
+    // o lacre não deixa alerta vermelho preso na grade do M1; a do M3 (outro erro) segue com o rascunho para a pessoa ver
+    expect(qtdTravada("M1", 1, "36|PP")).toBe("6");
+    expect(cel("M3", 2, "38|P")!.value).toBe("77");
     await t.desmontar();
   });
 
@@ -283,20 +317,111 @@ describe("invalidarListaSeLacrado (puro)", () => {
   });
 });
 
-describe("textoGradeDescartadaPeloLacre", () => {
-  it("diz o produto, quem fechou e que o resto da lista continua", () => {
-    const t = textoGradeDescartadaPeloLacre({ nome: "Vestido Lia", porNome: "Bia" });
+describe("o aviso da lista é o MESMO texto do Sheet (textoDesfeitoPeloLacre)", () => {
+  it("diz o produto, quem fechou e que o resto do que foi digitado continua", () => {
+    const t = textoDesfeitoPeloLacre("Bia", { nome: "Vestido Lia" });
     expect(t).toContain("Vestido Lia");
     expect(t).toContain("lacrado por Bia");
-    expect(t).toMatch(/descartad/);
-    expect(t).toMatch(/resto da lista/);
+    expect(t).toMatch(/foram desfeitas/);
+    expect(t).toMatch(/O resto do que você digitou continua/);
   });
   it("sem o nome de quem fechou (lacrado antigo ou nome em branco): sem 'por'", () => {
     for (const por of [null, undefined, "", "   "]) {
-      const t = textoGradeDescartadaPeloLacre({ nome: "Vestido Lia", porNome: por });
+      const t = textoDesfeitoPeloLacre(por, { nome: "Vestido Lia" });
       expect(t).toContain("lacrado");
       expect(t).not.toMatch(/lacrado por/);
       expect(t).not.toMatch(/null|undefined/);
     }
+  });
+  it("o aviso que a lista mostra é exatamente o da função (um texto só)", async () => {
+    revendas();
+    const t = await montar();
+    await abrir(t.container, "M1");
+    await digitar(cel("M1", 1, "36|PP")!, "99");
+    await lacrar(t, "M1", "Bia");
+    expect(toast.warning.mock.calls[0][0]).toBe(textoDesfeitoPeloLacre("Bia", { nome: "Modelo M1" }));
+    await t.desmontar();
+  });
+});
+
+// N1 (revisão da Task 7): o lacre chega com o Salvar da grade EM VOO. O descarte do rascunho tem de esperar o Salvar terminar:
+// descartar no meio contava como "desfeito" um Salvar que ia dar certo e, se o banco recusasse, deixava o rascunho voltar sujo e preso.
+describe("N1 — o lacre chega no meio do Salvar da grade", () => {
+  /** O Salvar da grade do M1 fica pendurado até `liberar()`; `aoResponder` diz o que o banco responde (e grava, se aceitar). */
+  function salvarEmVoo(aoResponder: (args: any) => { data: null; error: any }) {
+    let liberar!: () => void;
+    const segura = new Promise<void>((r) => {
+      liberar = r;
+    });
+    rpc.mockImplementation(async (nome: string, args: any) => {
+      if (nome !== "salvar_grade_revenda") return { data: null, error: null };
+      await segura;
+      return aoResponder(args);
+    });
+    return liberar;
+  }
+  /** Clica em Salvar SEM esperar o toast (o Salvar não termina até `liberar()`). */
+  async function clicarSalvarEEsperarORpc() {
+    await clicar(botaoSalvar(document.body)!);
+    for (let i = 0; i < 100 && chamadasGrade().length === 0; i++) await flush(25);
+    expect(chamadasGrade()).toHaveLength(1);
+  }
+
+  it("o Salvar DÁ CERTO: nada é descartado nem avisado como desfeito, a célula mostra o valor salvo e nada fica preso", async () => {
+    revendas();
+    const liberar = salvarEmVoo((args) => {
+      const l = estado.extra.modelo_grades.find((g) => g.modelo_id === args._modelo_id && g.variante_numero === 1)!;
+      l.grades = { ...l.grades, "36|PP": 99 };
+      l.grade_total = 99 + 4;
+      return { data: null, error: null };
+    });
+    const t = await montar();
+    await abrir(t.container, "M1");
+    await digitar(cel("M1", 1, "36|PP")!, "99");
+    await clicarSalvarEEsperarORpc();
+
+    await lacrar(t, "M1", "Bia"); // o lacre chega com o Salvar em voo
+    expect(toast.warning).not.toHaveBeenCalled(); // não descartou nada no meio
+
+    liberar();
+    await flush(200);
+
+    expect(toast.warning).not.toHaveBeenCalled(); // o Salvar deu certo: ninguém "desfez" nada
+    expect(qtdTravada("M1", 1, "36|PP")).toBe("99"); // travada, com o que foi salvo
+    expect(selos(t.container)).toBe(0);
+    expect(botaoSalvar(document.body)).toBeUndefined();
+    expect(expandidaDe("M1").querySelector("[data-testid=grade-nao-salva]")).toBeNull();
+    expect(chevron(t.container, "M1").disabled).toBe(false);
+    await t.desmontar();
+  });
+
+  it("o banco RECUSA por causa do lacre: o rascunho sai UMA vez, a célula volta ao valor salvo e nada fica preso nem em vermelho", async () => {
+    revendas();
+    const liberar = salvarEmVoo(() => ({
+      data: null,
+      error: { code: "42501", message: "lacrado_grade_travada", details: "Bia" },
+    }));
+    const t = await montar();
+    await abrir(t.container, "M1");
+    await digitar(cel("M1", 1, "36|PP")!, "99");
+    await clicarSalvarEEsperarORpc();
+
+    await lacrar(t, "M1", "Bia");
+    expect(toast.warning).not.toHaveBeenCalled(); // esperou o Salvar
+
+    liberar();
+    await flush(250);
+
+    const desfeito = textoDesfeitoPeloLacre("Bia", { nome: "Modelo M1" });
+    const avisosDesfeito = toast.warning.mock.calls.filter(([t]) => t === desfeito);
+    expect(avisosDesfeito).toHaveLength(1);
+    expect(qtdTravada("M1", 1, "36|PP")).toBe("6");
+    expect(selos(t.container)).toBe(0);
+    expect(botaoSalvar(document.body)).toBeUndefined();
+    // o alerta vermelho da linha ("não salvou") não fica preso na grade já travada
+    expect(expandidaDe("M1").querySelector("[data-testid=grade-nao-salva]")).toBeNull();
+    expect(expandidaDe("M1").textContent ?? "").not.toMatch(/n[aã]o salv/i);
+    expect(chevron(t.container, "M1").disabled).toBe(false);
+    await t.desmontar();
   });
 });

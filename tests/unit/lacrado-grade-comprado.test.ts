@@ -66,6 +66,33 @@ describe("useGradeComprado.recarregarDoServidor — o lacre chegou com a grade d
     desmontar();
   });
 
+  it("M-f: o produto foi REABERTO enquanto a releitura esperava — não devolve nada: a célula digitada fica e devolve false", async () => {
+    const { ref, desmontar } = montarHook();
+    await aguardar(() => ref.atual!.gradeSeeded && ref.atual!.gradeRevenda[1]?.[PPP] === 5, "grade semeada");
+    act(() => { ref.atual!.setCelulaGradeRevenda(1, PPP, 77); });
+    FAKE.linhas.modelo_grades[0].grades = { [PPP]: 9 };
+    FAKE.linhas.modelo_grades[0].grade_total = 9;
+    let mudou = true;
+    await act(async () => { mudou = await ref.atual!.recarregarDoServidor(() => false); });
+    expect(mudou).toBe(false);
+    expect(ref.atual!.gradeRevenda[1][PPP]).toBe(77);
+    expect(ref.atual!.gradeRevendaDirty).toBe(true);
+    desmontar();
+  });
+
+  it("M-f: o produto segue lacrado depois da espera — devolve como sempre", async () => {
+    const { ref, desmontar } = montarHook();
+    await aguardar(() => ref.atual!.gradeSeeded && ref.atual!.gradeRevenda[1]?.[PPP] === 5, "grade semeada");
+    act(() => { ref.atual!.setCelulaGradeRevenda(1, PPP, 77); });
+    FAKE.linhas.modelo_grades[0].grades = { [PPP]: 9 };
+    FAKE.linhas.modelo_grades[0].grade_total = 9;
+    let mudou = false;
+    await act(async () => { mudou = await ref.atual!.recarregarDoServidor(() => true); });
+    expect(mudou).toBe(true);
+    expect(ref.atual!.gradeRevenda[1][PPP]).toBe(9);
+    desmontar();
+  });
+
   it("nada diferente do servidor: devolve false (quem chama não avisa ninguém)", async () => {
     const { ref, desmontar } = montarHook();
     await aguardar(() => ref.atual!.gradeSeeded && ref.atual!.gradeRevenda[1]?.[PPP] === 5, "grade semeada");

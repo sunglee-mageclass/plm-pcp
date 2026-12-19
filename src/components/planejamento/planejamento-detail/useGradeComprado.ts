@@ -181,13 +181,15 @@ export function useGradeComprado({ modeloId, isEdit, origem, moduloOn, grupos, t
   const qc = useQueryClient();
   const gradeRevendaAgoraRef = useRef(gradeRevenda);
   gradeRevendaAgoraRef.current = gradeRevenda;
-  const recarregarDoServidor = async (): Promise<boolean> => {
+  // `aindaLacrado` (M-f): quem chama passa "o produto segue fechado?"; é conferido DEPOIS da espera da releitura (se foi reaberto no meio, a pessoa mantém o que digitou — nada é devolvido).
+  const recarregarDoServidor = async (aindaLacrado?: () => boolean): Promise<boolean> => {
     if (!on || !modeloId) return false;
     try {
       await qc.refetchQueries({ queryKey: ["modelo-grades-revenda", modeloId], exact: true });
     } catch {
       return false;
     }
+    if (aindaLacrado && !aindaLacrado()) return false;
     const rows = qc.getQueryData<{ variante_numero: number; grades: Record<string, number> | null; grade_total: number }[]>(["modelo-grades-revenda", modeloId]);
     if (!rows) return false;
     const seeded: Record<number, Record<string, number>> = {};

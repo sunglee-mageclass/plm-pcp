@@ -17,7 +17,7 @@ import type { CustoAdicional } from "@/components/desenvolvimento/modelo-detail/
 import type { MotivoTravaDev } from "./secoes/AvisoCamposDev";
 import { chavesBomServidor, invalidarCachesDaFicha, useFichaDados } from "./useFichaDados";
 import { useFichaBom } from "./useFichaBom";
-import { soDifereNaFatiaTravada } from "./lacre-desfazer";
+import { podeSoltarTocadoDepoisDoLacre, soDifereNaFatiaTravada, type FichaDevolvidaPeloLacre } from "./lacre-desfazer";
 import { useFichaGuarda } from "./useFichaGuarda";
 import { contadorVoo, deveLimparTocadoAposSalvar } from "../save-ficha";
 import {
@@ -595,8 +595,8 @@ export function useFichaTecnica(a: {
    * ficou igual ao servidor, a referência do "não salvo" da ficha vai para o servidor — senão a diferença que o servidor já tinha (a grade que a outra pessoa salvou) apareceria como
    * alteração nossa e o Reabrir continuaria pedindo "salve antes". Comprado: a grade é a cor × tamanho do produto (fora da ficha) — não passa por aqui. Nada a fazer = tudo `false`.
    */
-  const reverterPeloLacre = async (): Promise<{ grade: boolean; cores: boolean; dialogoCancelado: boolean }> => {
-    const nada = { grade: false, cores: false, dialogoCancelado: false };
+  const reverterPeloLacre = async (): Promise<FichaDevolvidaPeloLacre> => {
+    const nada = { grade: false, cores: false, dialogoCancelado: false, digitado: false };
     if (!habilitada || compradoRef.current || !gradeLacradaAgoraRef.current) return nada;
     await conferenciaPendenteRef.current.catch(() => undefined);
     const servidor = await lerEstadoBomDoServidor();
@@ -606,7 +606,17 @@ export function useFichaTecnica(a: {
     const r = b.desfazerPeloLacre(servidor);
     if (r.grade || r.cores) {
       const snapServidor = snapshotBom(servidor);
-      if (snapshotBom(b.estadoRef.current) === snapServidor) guardaAgoraRef.current.rebasear(snapServidor);
+      if (snapshotBom(b.estadoRef.current) === snapServidor) {
+        guardaAgoraRef.current.rebasear(snapServidor);
+        // M-c: a tela voltou a ser IGUAL ao servidor — solta o "tocado" para a referência e a conferência do servidor voltarem a acompanhar (senão, depois de a outra pessoa reabrir e mudar a grade,
+        // esta tela limpa acenderia "Tecidos & BOM" à toa). O "tocado" é COMPARTILHADO com o CAD e com o pré-preenchimento: só sai se eles também estão limpos.
+        if (podeSoltarTocadoDepoisDoLacre({
+          bomIgualAoServidor: true,
+          cadSnapshot: snapshotCad(cad.linhasRef.current),
+          cadBaseline: guardaCad.baselineRef.current,
+          prefillPendente: b.prefillPendenteRef.current,
+        })) b.limparTocado();
+      }
       // Se a outra pessoa salvou uma grade/cores diferentes ANTES de fechar, a conferência acendeu "Tecidos & BOM" (o que o servidor tem ≠ o que esta tela carregou). Agora a tela ADOTOU a grade e, SÓ se `r.cores`,
       // as cores/OC do Tecido 1: só segue conflito o que sobrar fora do que foi adotado (consumo, aviamentos, CAD… e, sem `r.cores`, as cores/OC do Tecido 1) — nesse caso o aviso fica aceso e a referência não anda (I-1).
       const cadSrv = qc.getQueryData<CadRowDb | null>(["plan-ficha-cad", a.modeloId]);

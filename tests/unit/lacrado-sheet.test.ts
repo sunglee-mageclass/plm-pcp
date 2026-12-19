@@ -764,6 +764,62 @@ describe("I1 — o lacre chega por tempo real com grade NÃO salva na tela", () 
     await salvarFoiBarradoPeloConflito();
   });
 
+  // M-b da revisão das telas: o aviso só diz "desfeitas" quando a pessoa digitou o que voltou. Aqui ela só mexeu no consumo e a grade que a OUTRA pessoa salvou foi adotada: a tela foi ATUALIZADA.
+  it("M-b — só o consumo foi mexido e a OUTRA pessoa salvou uma grade diferente: o aviso diz que a grade foi ATUALIZADA (não 'desfeitas') e o consumo fica", async () => {
+    await abrirSheet();
+    await abrirSecao("grade");
+    await abrirSecao("tecidos");
+    await aguardar(() => !!campo("grade-cell:1:34|PPP") && !!consumoTecido1(), "grade e consumo na tela");
+    await digitar(consumoTecido1(), "3.5");
+    await aguardar(() => botaoLacre()!.disabled, "card sujo");
+    Object.assign(FAKE.linhas.modelo_grades[0], { grades: { ...GRADE, "34|PPP": 15 }, grade_total: 95 });
+    await lacreChegaPorTempoReal("Bia");
+    await aguardar(() => campo("grade-cell:1:34|PPP")!.value === "15", "a célula adota a grade que a Bia salvou");
+    await aguardar(() => toastMock.warning.mock.calls.length > 0, "aviso do lacre");
+    expect(toastMock.warning).toHaveBeenCalledTimes(1);
+    const aviso = String(toastMock.warning.mock.calls[0][0]);
+    expect(aviso).toBe(textoDesfeitoPeloLacre("Bia", { grade: true, cores: false, digitado: false }));
+    expect(aviso).toContain("foi atualizada");
+    expect(aviso).not.toMatch(/desfeitas|não tinha salvo/);
+    expect(consumoTecido1().value).toBe("3,50");
+  });
+
+  it("M-a/M-b — a composição do aviso do Sheet vem de `oQueVoltouPeloLacre` e a devolução tem try/catch, como a ficha confere o lacre de AGORA (âncoras de fonte)", () => {
+    const fonte = ler("src/components/planejamento/PlanejamentoDetail.tsx");
+    const efeito = fonte.slice(fonte.indexOf("const lacreVistoRef"), fonte.indexOf("const uploadMutation"));
+    expect(efeito).toContain("oQueVoltouPeloLacre({ proporcaoDesfeita, ficha: ficha1, compradoDesfeito })");
+    expect(efeito).toContain("textoDesfeitoPeloLacre(porNome, voltou)");
+    // M-i: o corpo assíncrono não vira rejeição sem tratamento
+    expect(efeito).toMatch(/try \{[\s\S]*reverterPeloLacre\(\)[\s\S]*\} catch \(e\) \{\s*console\.error\(/);
+    // M-f: a grade do comprado só volta se o produto SEGUE fechado depois da espera
+    expect(efeito).toContain("lacreAgoraRef.current");
+    expect(efeito).toContain("gradeComprado.recarregarDoServidor(() => lacreAgoraRef.current)");
+  });
+
+  // M-c: depois do desfazer limpo, a tela está igual ao servidor — o "tocado" sai. Sem isto, quando a outra pessoa REABRE e muda a grade de novo, esta tela (limpa) acende o aviso falso de "Tecidos & BOM".
+  it("M-c — lacre devolve a grade digitada; a OUTRA pessoa reabre e muda a grade de novo: a tela limpa ADOTA a grade nova, sem o aviso falso de 'Tecidos & BOM'", async () => {
+    await abrirSheet();
+    await abrirSecao("grade");
+    await aguardar(() => !!campo("grade-cell:1:36|PP"), "grade na tela");
+    await digitar(campo("grade-cell:1:36|PP")!, "77");
+    await aguardar(() => botaoLacre()!.disabled, "card sujo");
+    await lacreChegaPorTempoReal("Bia");
+    await aguardar(() => campo("grade-cell:1:36|PP")!.value === "20", "a célula volta ao servidor");
+    await aguardar(() => (botaoLacre()!.textContent ?? "").trim() === "Reabrir" && !botaoLacre()!.disabled, "Reabrir habilitado", 5000);
+
+    // a Bia reabre e salva OUTRA grade (36|PP = 25, total 95): são 2 mudanças do servidor, como no Realtime
+    const linha = FAKE.linhas.modelos[0];
+    Object.assign(linha, { lacrado: false, lacrado_em: null, lacrado_por_nome: null, rev: Number(linha.rev) + 1 });
+    await act(async () => { await qcAtual!.invalidateQueries({ queryKey: ["modelo", "m1"] }); });
+    Object.assign(FAKE.linhas.modelo_grades[0], { grades: { ...GRADE, "36|PP": 25 }, grade_total: 90 + 5 });
+    linha.rev = Number(linha.rev) + 1;
+    await act(async () => { await qcAtual!.invalidateQueries({ queryKey: ["modelo", "m1"] }); });
+
+    await aguardar(() => campo("grade-cell:1:36|PP")?.value === "25", "a tela limpa adota a grade nova da Bia", 5000);
+    await esperar(150);
+    expect(document.body.textContent).not.toContain("minhas edições não salvas");
+  });
+
   it("proporção digitada (mora no rascunho do card): volta ao servidor, junto com a grade que ela refez", async () => {
     await abrirSheet();
     await abrirSecao("grade");
