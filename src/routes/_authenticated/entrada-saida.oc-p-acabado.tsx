@@ -5,7 +5,7 @@ import { ShoppingCart, Plus, Trash2 } from "lucide-react";
 import { OcDocumentoPrint, type OcDocModelo } from "@/components/shared/OcDocumentoPrint";
 import { OcImprimirLinhaButton } from "@/components/shared/OcImprimirLinhaButton";
 import { toast } from "sonner";
-import { mensagemErro, mensagemRecusaTirarDaOc } from "@/lib/erro-mensagem";
+import { mensagemErro, mensagemRecusaExcluirOc } from "@/lib/erro-mensagem";
 import { faltaNotaEntrada } from "@/lib/nota-entrada";
 import { BolinhaFaltaNota } from "@/components/shared/NotaEntrada";
 import { supabase } from "@/integrations/supabase/client";
@@ -18,7 +18,6 @@ import { MobileActionBar } from "@/components/shared/MobileActionBar";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { useConfirmacao } from "@/components/shared/ConfirmarAcaoDialog";
 import { varianteLabel } from "@/lib/variante";
-import { MOTIVO_LACRADO_NAO_EXCLUI_OC } from "@/lib/lacrado";
 import { resumoDeItemDaLista } from "@/lib/lacrado-oc";
 import { contarRecebidos, motivoNaoExcluirOc, produtosTexto, textoProdutosDaOc, textoRecebidos } from "@/lib/oc-multi-itens";
 import { textoExcluirOc } from "@/lib/confirmacoes-textos";
@@ -164,9 +163,13 @@ function OcPaPage() {
       qc.invalidateQueries({ queryKey: ["produtos-acabados"] }); // os produtos da OC voltam a ficar sem OC (chip do card)
     },
     onError: (e: any) => {
-      // Lista com o lacre velho (o produto foi lacrado agora): o banco recusa; a lista é refeita para o botão Excluir passar a vir desabilitado com o motivo.
-      const recusa = mensagemRecusaTirarDaOc(e, MOTIVO_LACRADO_NAO_EXCLUI_OC);
-      if (recusa) qc.invalidateQueries({ queryKey: ["ocs_p_acabado"] });
+      // Lista com o lacre velho (o produto foi lacrado agora): o banco recusa; a lista E a OC aberta (a que o Excluir saiu de dentro) são refeitas para o botão
+      // Excluir passar a vir desabilitado com o motivo. O texto nomeia o produto e quem lacrou.
+      const recusa = mensagemRecusaExcluirOc(e);
+      if (recusa) {
+        qc.invalidateQueries({ queryKey: ["ocs_p_acabado"] });
+        qc.invalidateQueries({ queryKey: ["oc-p-acabado"] });
+      }
       toast.error(recusa ?? mensagemErro(e, "Erro ao excluir."));
     },
   });

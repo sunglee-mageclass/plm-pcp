@@ -415,6 +415,18 @@ export function textoPedidoDifere(produto: string | null | undefined): string {
 export const MOTIVO_LACRADO_NAO_SAI_DA_OC = "Produto lacrado: reabra o lacrado para tirar da OC";
 /** Texto do botão "Excluir" da OC desabilitado: algum produto da OC está lacrado e tem peça pedida. */
 export const MOTIVO_LACRADO_NAO_EXCLUI_OC = "Há produto lacrado: reabra o lacrado para excluir a OC";
+/** Dica da marca (cadeado) numa cor com pedido de produto lacrado: sem lixinho, mesmo no item já recebido. */
+export const MOTIVO_LACRADO_VARIANTE_NAO_SAI = "Cor com pedido de produto lacrado: reabra o lacrado para tirar";
+
+/**
+ * Recusa de EXCLUIR a OC (o banco diz `lacrado_pedido_travado` porque tirar o item mexeria no pedido): nomeia o produto (HINT do banco) e, se houver, quem
+ * lacrou (DETAIL). Sem o nome do produto: "Há produto lacrado…". É o texto do toast; o botão desabilitado usa `MOTIVO_LACRADO_NAO_EXCLUI_OC`.
+ */
+export function textoLacradoNaoExcluiOc(l: { produto?: string | null; porNome?: string | null }): string {
+  const nome = texto(l.produto);
+  const quem = texto(l.porNome);
+  return `${nome ? `${nome} está lacrado` : "Há produto lacrado"}${quem ? ` por ${quem}` : ""}. Reabra o lacrado para excluir a OC.`;
+}
 
 /** Aviso (toast) quando o lacre chega com a OC aberta e a tela devolve só a pedida e a quantidade ao servidor (I1). Nomeia o produto e, se houver, quem fechou. */
 export function textoPedidoDesfeitoPeloLacre(produto: string | null | undefined, porNome: string | null | undefined): string {

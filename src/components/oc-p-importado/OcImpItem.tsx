@@ -7,7 +7,8 @@ import { InfoStrip } from "@/components/shared/InfoStrip";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ehGrupoAcessorio } from "@/lib/produto-acabado";
 import { varianteLabel } from "@/lib/variante";
-import { textoPedidoLacrado } from "@/lib/lacrado";
+import { MOTIVO_LACRADO_VARIANTE_NAO_SAI, textoPedidoLacrado } from "@/lib/lacrado";
+import { pedidaDaVariante } from "@/lib/lacrado-oc";
 import { fmtMoeda, m1ParaM2, simboloMoeda } from "@/lib/moeda";
 import { gravarUltimaMoeda, moedaDoItem, moedaPadraoDoSlot, type CampoMoedaEditavel, type MoedasOc } from "@/lib/moeda-campo";
 import { GradeDestrinchada } from "@/components/oc-p-acabado/GradeDestrinchada";
@@ -70,6 +71,8 @@ export function OcImpItem({
   const pedidoTravado = item.lacre.lacrado && !pendente && !recebido;
   const pedidaTravada = valoresTravados || pedidoTravado;   // qtd total e grade pedida
   const variantesTravadas = bloqueado || pedidoTravado;     // cor/apelido/peso/qtd das variantes, proporção e "Adicionar variante"
+  // Item já RECEBIDO de produto lacrado: a cor COM PEDIDO não sai (tirá-la mudaria o pedido, que o banco trava); a cor sem pedido ainda sai.
+  const corLacrada = (ordem: number) => item.lacre.lacrado && pedidaDaVariante(item.grade, ordem) > 0;
   const prefixo = `item:${item.id ?? item.tempId}:`;
   const cp = (campo: string) => `${prefixo}${campo}`;
   const { bruto, total, unitReal, desconto } = totaisDoItem(item);
@@ -218,7 +221,7 @@ export function OcImpItem({
         ) : (
           <div className="space-y-2">
             {item.variantes.map((v) => (
-              <div key={v.ordem} className="flex flex-wrap items-center gap-2 rounded-md border p-2 max-md:flex-col max-md:items-start">
+              <div key={v.ordem} data-testid="linha-variante" className="flex flex-wrap items-center gap-2 rounded-md border p-2 max-md:flex-col max-md:items-start">
                 <span className="w-6 shrink-0 text-center text-xs tabular-nums text-muted-foreground max-md:hidden">{v.ordem}</span>
                 <Select value={v.cor_id ?? ""} onValueChange={(cid) => setVariante(v.ordem, { cor_id: cid || null, cor_apelido_id: null })} disabled={variantesTravadas}>
                   <SelectTrigger className="w-40 max-md:w-full" data-colab-path={cp(`variante:${v.ordem}:cor`)}><SelectValue placeholder="Cor base" /></SelectTrigger>
@@ -243,11 +246,15 @@ export function OcImpItem({
                       data-colab-path={cp(`variante:${v.ordem}:qtd`)}
                       onChange={(e) => setVariante(v.ordem, { qtd: Math.max(0, Math.trunc(Number(e.target.value)) || 0) })} />
                   </div>
-                  {!variantesTravadas && (
+                  {!variantesTravadas && (corLacrada(v.ordem) ? (
+                    <span className="ml-auto inline-flex h-8 w-8 items-center justify-center text-muted-foreground" data-testid="variante-lacrada" title={MOTIVO_LACRADO_VARIANTE_NAO_SAI} aria-label={MOTIVO_LACRADO_VARIANTE_NAO_SAI}>
+                      <Lock className="h-4 w-4" />
+                    </span>
+                  ) : (
                     <Button type="button" size="iconSm" variant="ghost" className="ml-auto text-muted-foreground hover:text-destructive" aria-label="Remover variante" onClick={() => removeVariante(v.ordem)}>
                       <Trash2 className="h-4 w-4" />
                     </Button>
-                  )}
+                  ))}
                 </div>
               </div>
             ))}

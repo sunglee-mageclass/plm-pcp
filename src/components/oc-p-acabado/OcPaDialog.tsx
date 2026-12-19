@@ -3,8 +3,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Plus, Printer, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
-import { mensagemErro } from "@/lib/erro-mensagem";
-import { textoPedidoDesfeitoPeloLacre } from "@/lib/lacrado";
+import { mensagemErro, mensagemRecusaTirarDaOc } from "@/lib/erro-mensagem";
+import { MOTIVO_LACRADO_NAO_SAI_DA_OC, textoPedidoDesfeitoPeloLacre } from "@/lib/lacrado";
 import { semConflitosDaPedidaDeLacrados } from "@/lib/lacrado-oc";
 import { printWithImages } from "@/lib/print";
 import { faltaNotaEntrada, invalidarVencimentos, ROTULO_DATA_NOTA } from "@/lib/nota-entrada";
@@ -476,7 +476,9 @@ export function OcPaDialog({
       if (ocId && /^(item_recebido_nao_sai|oc_sem_produtos|oc_recebida_nao_adiciona|nao_encontrado|lacrado_pedido_travado)/.test(String(e?.message ?? ""))) {
         qc.invalidateQueries({ queryKey: ["oc-p-acabado", ocId] });
       }
-      toast.error(mensagemErro(e, acao.tipo === "receber" ? "Erro ao marcar recebido" : acao.tipo === "tirar" ? "Erro ao tirar da OC" : "Erro ao salvar"));
+      // "Tirar da OC" que o lacre recusou (a tela estava com o lacre velho): o texto é o de tirar, não o de mudar o pedido.
+      const recusaTirar = acao.tipo === "tirar" ? mensagemRecusaTirarDaOc(e, MOTIVO_LACRADO_NAO_SAI_DA_OC) : null;
+      toast.error(recusaTirar ?? mensagemErro(e, acao.tipo === "receber" ? "Erro ao marcar recebido" : acao.tipo === "tirar" ? "Erro ao tirar da OC" : "Erro ao salvar"));
     },
   });
 

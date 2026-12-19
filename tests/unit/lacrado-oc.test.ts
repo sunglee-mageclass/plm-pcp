@@ -749,15 +749,7 @@ describe("(e) a lista de OCs: Excluir com produto lacrado", () => {
     expect(mensagemRecusaTirarDaOc({ code: "P0001", message: "lacrado_pedido_travado" }, "MOTIVO")).toBeNull();
     expect(mensagemRecusaTirarDaOc(null, "MOTIVO")).toBeNull();
   });
-  it("(fix 8b M2/M4) as listas, ao excluir com a recusa do lacre, mostram o motivo de excluir a OC e refazem a lista", () => {
-    for (const [arq, tab] of [["entrada-saida.oc-p-acabado.tsx", "ocs_p_acabado"], ["entrada-saida.oc-p-importado.tsx", "ocs_importado"]] as const) {
-      const rota = ler(`src/routes/_authenticated/${arq}`);
-      const mut = rota.slice(rota.indexOf("const deleteMutation"), rota.indexOf("const pedirExcluir"));
-      expect(mut).toContain("mensagemRecusaTirarDaOc(e, MOTIVO_LACRADO_NAO_EXCLUI_OC)");
-      expect(mut).toMatch(new RegExp(`if \\(recusa\\) qc\\.invalidateQueries\\(\\{ queryKey: \\["${tab}"\\] \\}\\)`));
-      expect(mut).toContain('toast.error(recusa ?? mensagemErro(e, "Erro ao excluir."))');
-    }
-  });
+  // (as listas ao excluir com a recusa do lacre: ver "(M0 e M1)" no fim do arquivo — o texto agora nomeia o produto e quem lacrou)
   it("(fix 8b M6) erro-mensagem.ts importa de @/lib/lacrado numa linha só", () => {
     expect(ler("src/lib/erro-mensagem.ts").match(/from "@\/lib\/lacrado"/g)).toHaveLength(1);
   });
@@ -999,5 +991,277 @@ describe("fix 8b M1: o lacre chega com conflito pendente da pedida/quantidade", 
     await tick(40);
     expect((campo("item:A:grade:pedida:1:36|PP") as HTMLInputElement).value).toBe("6");
     expect(botao("Salvar")!.disabled).toBe(false);
+  });
+});
+
+// ════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+// 2ª rodada da 8B (re-revisão): em produto lacrado a cor COM PEDIDO não sai nem no item já recebido (lixinho escondido + rede de segurança no payload e na
+// releitura); "Adicionar variante" no recebido e lacrado vale o mesmo que sem lacre; Excluir/Tirar recusados pelo lacre dizem o certo.
+describe("fix 8b 2ª rodada: item lacrado já recebido — a cor com pedido não sai", () => {
+  const VAR1 = { ordem: 1, cor_id: "azul", cor_apelido_id: null, peso: 1, qtd: 10 };
+  const VAR2 = { ordem: 2, cor_id: "verde", cor_apelido_id: null, peso: 1, qtd: 5 };
+  const VAR3 = { ordem: 3, cor_id: "azul", cor_apelido_id: null, peso: 1, qtd: 0 };
+  const celulas = (ped: [number, number], rec = 5) => ({ "36|PP": { pedida: ped[0], recebida: rec, defeito: 0 }, "38|P": { pedida: ped[1], recebida: rec, defeito: 0 } });
+  const gradeDuas = (rec = 5) => ({ "1": celulas([5, 5], rec), "2": celulas([3, 2], rec) });
+  const RECEBIDO = { status: "recebido", data_entrega: "2026-10-05" };
+  /** Recebido com as cores 1 e 2, as duas com pedido. */
+  const recDuas = (lacre = true, over: Record<string, unknown> = {}) =>
+    itens.itemDeRow((lacre ? itemLacrado : itemRow)("A", "Vestido", 1, { ...RECEBIDO, variantes: [VAR1, VAR2], qtd_total: 15, grade_detalhe: gradeDuas(), ...over }));
+  /** Recebido com a cor 1 (pedido) e a 3 (sem pedido nenhum, e sem linha na grade). */
+  const recComSemPedido = (lacre = true, over: Record<string, unknown> = {}) =>
+    itens.itemDeRow((lacre ? itemLacrado : itemRow)("A", "Vestido", 1, { ...RECEBIDO, variantes: [VAR1, VAR3], grade_detalhe: grade(5), ...over }));
+
+  describe("contas puras", () => {
+    it("pedidaDaVariante: soma a pedida da linha da variante; sem linha ou sem pedida = 0", () => {
+      expect(ocLib.pedidaDaVariante(gradeDuas(), 2)).toBe(5);
+      expect(ocLib.pedidaDaVariante(gradeDuas(), 1)).toBe(10);
+      expect(ocLib.pedidaDaVariante(gradeDuas(), 3)).toBe(0);
+      expect(ocLib.pedidaDaVariante({ "3": celulas([0, 0], 4) }, 3)).toBe(0);
+      expect(ocLib.pedidaDaVariante(null, 1)).toBe(0);
+    });
+    it("comVariantesDePedida: a variante do servidor com pedida que sumiu volta (em ordem); a sem pedida que sumiu NÃO volta; nada a devolver = a mesma lista", () => {
+      const srv = [VAR1, VAR2, VAR3];
+      const gradeSrv = { ...gradeDuas(), "3": celulas([0, 0], 0) };
+      const meu = [VAR1];
+      expect(ocLib.comVariantesDePedida(meu, srv, gradeSrv)).toEqual([VAR1, VAR2]);
+      const mexida = { ...VAR1, peso: 3 };
+      expect(ocLib.comVariantesDePedida([mexida], srv, gradeSrv)).toEqual([mexida, VAR2]);
+      const completa = [VAR1, VAR2];
+      expect(ocLib.comVariantesDePedida(completa, srv, gradeSrv)).toBe(completa);
+      expect(ocLib.comVariantesDePedida(undefined, srv, gradeSrv)).toEqual([VAR1, VAR2]);
+      expect(ocLib.comVariantesDePedida(meu, undefined, gradeSrv)).toBe(meu);
+    });
+    it("gradeComPedidaDaBase com as variantes finais: a linha que a pessoa tirou e não tem pedida NÃO volta; com pedida, ou com variante, volta", () => {
+      const srv = { ...gradeDuas(), "3": celulas([0, 0], 4) };
+      const meu = { "1": celulas([5, 5], 5) };   // tirou a 2 (com pedida) e a 3 (sem pedida)
+      const sem = ocLib.gradeComPedidaDaBase(meu as any, srv as any, { ordensComVariante: new Set(["1"]) });
+      expect(Object.keys(sem).sort()).toEqual(["1", "2"]);
+      expect(sem["2"]).toEqual(celulas([3, 2], 5));
+      const comVar = ocLib.gradeComPedidaDaBase(meu as any, srv as any, { ordensComVariante: new Set(["1", "3"]) });
+      expect(Object.keys(comVar).sort()).toEqual(["1", "2", "3"]);
+      const antigo = ocLib.gradeComPedidaDaBase(meu as any, srv as any);   // sem a opção, o de sempre: tudo volta
+      expect(Object.keys(antigo).sort()).toEqual(["1", "2", "3"]);
+    });
+    it("devolverPedidaAoServidor { estrutura: false }: a variante com pedida que sumiu volta e conta como desfeito; a sem pedida fica fora, sem linha solta na grade", () => {
+      const srv = recComSemPedido();
+      const srvDuas = recDuas();
+      const meu: any = { ...srvDuas, variantes: [{ ...VAR1, peso: 3 }], grade: { "1": celulas([5, 5], 5) }, qtd_total: 10 };
+      const r = ocLib.devolverPedidaAoServidor(meu, srvDuas, { estrutura: false });
+      expect(r.desfeito).toBe(true);
+      expect(r.item.variantes).toEqual([{ ...VAR1, peso: 3 }, VAR2]);
+      expect(r.item.qtd_total).toBe(15);
+      expect(Object.keys(r.item.grade).sort()).toEqual(["1", "2"]);
+      // a cor SEM pedido que a pessoa tirou: continua fora, nada desfeito, nenhuma linha solta
+      const meu2: any = { ...srv, variantes: [VAR1], grade: grade(5) };
+      const r2 = ocLib.devolverPedidaAoServidor(meu2, srv, { estrutura: false });
+      expect(r2.desfeito).toBe(false);
+      expect(r2.item).toBe(meu2);
+    });
+  });
+
+  describe("payload (itemParaPayload)", () => {
+    it("rede de segurança: a cor com pedido que sumiu do rascunho volta no payload, com a linha da grade (recebida da base) — e as outras cores digitadas ficam", () => {
+      const meu: any = { ...recDuas(), variantes: [{ ...VAR1, peso: 3 }], grade: { "1": celulas([5, 5], 4) } };
+      const p: any = itens.itemParaPayload(meu, recDuas());
+      expect(p.variantes).toEqual([{ ...VAR1, peso: 3 }, VAR2]);
+      expect(p.grade_detalhe["1"]).toEqual(celulas([5, 5], 4));
+      expect(p.grade_detalhe["2"]).toEqual(celulas([3, 2], 5));
+      expect(p.qtd_total).toBe(15);
+    });
+    it("tirar a cor SEM pedido: sai das variantes e da grade, igual a um item sem lacre (o lacre não segura nem solta mais)", () => {
+      const rascunho = { variantes: [VAR1], grade: grade(5) } as any;
+      const lac: any = itens.itemParaPayload({ ...recComSemPedido(), ...rascunho }, recComSemPedido());
+      const aberto: any = itens.itemParaPayload({ ...recComSemPedido(false), ...rascunho }, recComSemPedido(false));
+      expect(lac.variantes).toEqual([VAR1]);
+      for (const k of ["variantes", "grade_detalhe", "qtd_total", "grade_proporcao"]) expect(lac[k], k).toEqual(aberto[k]);
+      expect(Object.keys(lac.grade_detalhe)).toEqual(["1"]);
+    });
+    it("tirar a cor sem pedido cuja linha da grade existe zerada: a linha também sai (sem linha solta sem variante); o banco decide, como sem lacre", () => {
+      const base = recComSemPedido(true, { grade_detalhe: { ...grade(5), "3": celulas([0, 0], 0) } });
+      const baseAberto = recComSemPedido(false, { grade_detalhe: { ...grade(5), "3": celulas([0, 0], 0) } });
+      const rascunho = { variantes: [VAR1], grade: grade(5) } as any;
+      const lac: any = itens.itemParaPayload({ ...base, ...rascunho }, base);
+      const aberto: any = itens.itemParaPayload({ ...baseAberto, ...rascunho }, baseAberto);
+      expect(Object.keys(lac.grade_detalhe)).toEqual(["1"]);
+      expect(lac.grade_detalhe).toEqual(aberto.grade_detalhe);
+    });
+    it("'Adicionar variante' no item recebido e lacrado: a cor nova vai sem pedida e sem linha na grade — o payload é igual ao do item sem lacre, e o pedido não muda", () => {
+      const rascunho = { variantes: [VAR1, VAR2, VAR3] } as any;
+      const lac: any = itens.itemParaPayload({ ...recDuas(), ...rascunho }, recDuas());
+      const aberto: any = itens.itemParaPayload({ ...recDuas(false), ...rascunho }, recDuas(false));
+      expect(lac.variantes).toEqual([VAR1, VAR2, VAR3]);
+      for (const k of ["variantes", "grade_detalhe", "qtd_total", "grade_proporcao"]) expect(lac[k], k).toEqual(aberto[k]);
+      expect(Object.keys(lac.grade_detalhe).sort()).toEqual(["1", "2"]);
+      expect(ocLib.pedidoDifere({ qtd_total: lac.qtd_total, grade: lac.grade_detalhe }, recDuas())).toBe(false);
+    });
+    it("o lacrado ainda ENCOMENDADO segue mandando as variantes do servidor (a rede de segurança não muda a outra metade)", () => {
+      const enc = itens.itemDeRow(itemLacrado("A", "Vestido", 1, { variantes: [VAR1, VAR2], qtd_total: 15, grade_detalhe: gradeDuas(0) }));
+      const p: any = itens.itemParaPayload({ ...enc, variantes: [VAR1] } as any, enc);
+      expect(p.variantes).toEqual([VAR1, VAR2]);
+    });
+  });
+
+  describe("merge (mesclarOcItens): o servidor traz o item recebido e lacrado", () => {
+    const cab = { numero: "", empresa_id: "f1", representante_id: null, data_pedido: "2026-10-02", data_prevista: "", prazo_pagamento: "30", parcelas_entrega: 1, data_nota_entrada: "", anexo_pedido_url: null } as any;
+    const rodar = (live: any, over: { baseItem?: any; fresh?: any; lacrouAgora?: boolean } = {}) => {
+      const aberto = recDuas(false);
+      return colab.mesclarOcItens({
+        base: colab.baseDe(cab, [over.baseItem ?? aberto]), live: { draft: cab, items: [live] }, fresh: { draft: cab, items: [over.fresh ?? recDuas(true)] },
+        touched: new Set<string>(), touchedIds: new Set(["A"]), touchedGrade: new Set<string>(),
+      });
+    };
+    it("o lacre chega e a pessoa tinha tirado a cor com pedido: ela volta, a outra cor digitada fica, e conta como 'desfeito' (1 aviso)", () => {
+      const live: any = { ...recDuas(false), variantes: [{ ...VAR1, peso: 3 }], grade: { "1": celulas([5, 5], 5) } };
+      const r = rodar(live);
+      const a: any = r.items[0];
+      expect(a.variantes).toEqual([{ ...VAR1, peso: 3 }, VAR2]);
+      expect(a.grade["2"]).toEqual(celulas([3, 2], 5));
+      expect(r.desfeitos.map((d) => d.id)).toEqual(["A"]);
+      expect(r.pedidaDevolvidaIds).toEqual(["A"]);
+    });
+    it("a cor com pedido sumiu mas o lacre JÁ estava na tela: volta em silêncio (sem novo aviso)", () => {
+      const live: any = { ...recDuas(true), variantes: [VAR1], grade: { "1": celulas([5, 5], 5) } };
+      const r = rodar(live, { baseItem: recDuas(true) });
+      expect((r.items[0] as any).variantes).toEqual([VAR1, VAR2]);
+      expect(r.desfeitos).toEqual([]);
+    });
+    it("cor nova (sem pedido) que a pessoa adicionou no recebido e lacrado: fica, sem aviso", () => {
+      const live: any = { ...recDuas(true), variantes: [VAR1, VAR2, VAR3] };
+      const r = rodar(live, { baseItem: recDuas(true) });
+      expect((r.items[0] as any).variantes).toEqual([VAR1, VAR2, VAR3]);
+      expect(r.desfeitos).toEqual([]);
+    });
+  });
+
+  describe("a tela da OC", () => {
+    const lixos = () => Array.from(document.querySelectorAll('[aria-label="Remover variante"]'));
+    const abrirA = async (lacre: boolean, its: Record<string, unknown> = {}) => {
+      const item = (lacre ? itemLacrado : itemRow)("A", "Vestido Midi", 1, { ...RECEBIDO, ...its });
+      dados.tabelas.ocs_p_acabado = ocBase([item, itemRow("B", "Blusa Lia", 2)]);
+      const qc = await montarDialog();
+      await abrir("Vestido Midi");
+      return qc;
+    };
+    const DUAS = { variantes: [VAR1, VAR2], qtd_total: 15, grade_detalhe: gradeDuas() };
+    const COM_SEM = { variantes: [VAR1, VAR3], grade_detalhe: grade(5) };
+    it("recebido e lacrado: a cor COM pedido não tem lixinho (e diz por quê); a cor sem pedido tem", async () => {
+      await abrirA(true, COM_SEM);
+      expect(lixos()).toHaveLength(1);
+      expect(campo("item:A:variante:3:peso")!.closest("[data-testid=linha-variante]")!.querySelector('[aria-label="Remover variante"]')).not.toBeNull();
+      const marca = document.querySelectorAll('[data-testid="variante-lacrada"]');
+      expect(marca).toHaveLength(1);
+      expect(campo("item:A:variante:1:peso")!.closest("[data-testid=linha-variante]")!.contains(marca[0])).toBe(true);
+      expect((marca[0] as HTMLElement).title).toBe(lacrado.MOTIVO_LACRADO_VARIANTE_NAO_SAI);
+    });
+    it("recebido e lacrado com as DUAS cores com pedido: nenhum lixinho; os campos de cor/peso seguem habilitados como hoje", async () => {
+      await abrirA(true, DUAS);
+      expect(lixos()).toHaveLength(0);
+      expect(document.querySelectorAll('[data-testid="variante-lacrada"]')).toHaveLength(2);
+      expect((campo("item:A:variante:2:peso") as HTMLInputElement).disabled).toBe(false);
+    });
+    it("recebido SEM lacre: lixinho em todas as cores, sem a marca (nada muda sem lacre)", async () => {
+      await abrirA(false, DUAS);
+      expect(lixos()).toHaveLength(2);
+      expect(document.querySelectorAll('[data-testid="variante-lacrada"]')).toHaveLength(0);
+    });
+    it("lacrado e ainda encomendado: sem lixinho (tudo cinza, como já era) e sem a marca extra", async () => {
+      await abrirA(true, { ...DUAS, status: "encomendado", data_entrega: null, grade_detalhe: gradeDuas(0) });
+      expect(lixos()).toHaveLength(0);
+      expect(document.querySelectorAll('[data-testid="variante-lacrada"]')).toHaveLength(0);
+    });
+    it("tirar a cor sem pedido e Salvar: sai das variantes e da grade; a cor com pedido, a quantidade e a pedida seguem como o servidor tem", async () => {
+      await abrirA(true, COM_SEM);
+      await clicar(campo("item:A:variante:3:peso")!.closest("[data-testid=linha-variante]")!.querySelector('[aria-label="Remover variante"]'));
+      expect(campo("item:A:variante:3:peso")).toBeNull();
+      await clicar(botao("Salvar"));
+      await tick(20);
+      const a = chamadas("salvar_oc_p_acabado_itens")[0][1]._itens[0];
+      expect(a.variantes.map((v: any) => v.ordem)).toEqual([1]);
+      expect(Object.keys(a.grade_detalhe)).toEqual(["1"]);
+      expect(a.qtd_total).toBe(10);
+    });
+    it("'Adicionar variante' no recebido e lacrado: habilitado como sem lacre; a cor nova entra sem pedido e o Salvar não muda o pedido", async () => {
+      await abrirA(true, DUAS);
+      expect(botao("Adicionar variante")!.disabled).toBe(false);
+      await clicar(botao("Adicionar variante"));
+      expect(campo("item:A:variante:3:peso")).not.toBeNull();
+      expect((campo("item:A:variante:3:peso") as HTMLInputElement).disabled).toBe(false);
+      // a cor nova ainda não tem pedido: pode sair
+      expect(campo("item:A:variante:3:peso")!.closest("[data-testid=linha-variante]")!.querySelector('[aria-label="Remover variante"]')).not.toBeNull();
+      await clicar(botao("Salvar"));
+      await tick(20);
+      const a = chamadas("salvar_oc_p_acabado_itens")[0][1]._itens[0];
+      expect(a.variantes.map((v: any) => v.ordem)).toEqual([1, 2, 3]);
+      expect(a.qtd_total).toBe(15);
+      expect(a.grade_detalhe["2"]).toEqual(celulas([3, 2], 5));
+      expect(Object.keys(a.grade_detalhe).sort()).toEqual(["1", "2"]);
+    });
+    it("o lacre chega com a cor com pedido já tirada (recebido): a cor volta na tela, a outra cor digitada fica e 1 aviso diz que o pedido foi desfeito", async () => {
+      const qc = await abrirA(false, DUAS);
+      await clicar(campo("item:A:variante:2:peso")!.closest("[data-testid=linha-variante]")!.querySelector('[aria-label="Remover variante"]'));
+      await digitar(campo("item:A:variante:1:peso") as HTMLInputElement, "3");
+      expect(campo("item:A:variante:2:peso")).toBeNull();
+      dados.tabelas.ocs_p_acabado = ocBase([itemLacrado("A", "Vestido Midi", 1, { ...RECEBIDO, ...DUAS }), itemRow("B", "Blusa Lia", 2)], { rev: 6 });
+      await act(async () => { await qc.invalidateQueries({ queryKey: ["oc-p-acabado", "oc1"] }); });
+      await tick(40);
+      expect(campo("item:A:variante:2:peso")).not.toBeNull();
+      expect((campo("item:A:variante:1:peso") as HTMLInputElement).value).toBe("3");
+      expect(toastMock.warning).toHaveBeenCalledTimes(1);
+      expect(toastMock.warning).toHaveBeenCalledWith("Vestido Midi foi lacrado por Ana: as mudanças no pedido dele foram desfeitas.");
+      expect(lixos()).toHaveLength(0);
+    });
+  });
+});
+
+describe("fix 8b 2ª rodada: textos de Excluir OC e de Tirar da OC recusados pelo lacre", () => {
+  const ERRO = { code: "42501", message: "lacrado_pedido_travado", details: "Ana", hint: "Vestido Midi" };
+  it("textoLacradoNaoExcluiOc: com produto e quem lacrou, só o produto, só quem lacrou, nenhum", () => {
+    expect(lacrado.textoLacradoNaoExcluiOc({ produto: "Vestido Midi", porNome: "Ana" })).toBe("Vestido Midi está lacrado por Ana. Reabra o lacrado para excluir a OC.");
+    expect(lacrado.textoLacradoNaoExcluiOc({ produto: "Vestido Midi" })).toBe("Vestido Midi está lacrado. Reabra o lacrado para excluir a OC.");
+    expect(lacrado.textoLacradoNaoExcluiOc({ porNome: "Ana" })).toBe("Há produto lacrado por Ana. Reabra o lacrado para excluir a OC.");
+    expect(lacrado.textoLacradoNaoExcluiOc({ produto: " ", porNome: "" })).toBe("Há produto lacrado. Reabra o lacrado para excluir a OC.");
+  });
+  it("mensagemRecusaExcluirOc: a recusa do pedido travado vira o texto de excluir com o nome do produto (HINT) e de quem lacrou (DETAIL); lacrado antigo sem DETAIL; outro erro = null", async () => {
+    const { mensagemRecusaExcluirOc } = await import("@/lib/erro-mensagem");
+    expect(mensagemRecusaExcluirOc(ERRO)).toBe("Vestido Midi está lacrado por Ana. Reabra o lacrado para excluir a OC.");
+    expect(mensagemRecusaExcluirOc({ ...ERRO, details: "" })).toBe("Vestido Midi está lacrado. Reabra o lacrado para excluir a OC.");
+    expect(mensagemRecusaExcluirOc({ code: "42501", message: "lacrado_pedido_travado" })).toBe("Há produto lacrado. Reabra o lacrado para excluir a OC.");
+    expect(mensagemRecusaExcluirOc({ error: { ...ERRO } })).toBe("Vestido Midi está lacrado por Ana. Reabra o lacrado para excluir a OC.");
+    expect(mensagemRecusaExcluirOc({ code: "42501", message: "lacrado_card_excluir" })).toBeNull();
+    expect(mensagemRecusaExcluirOc({ code: "P0001", message: "lacrado_pedido_travado" })).toBeNull();
+    expect(mensagemRecusaExcluirOc(null)).toBeNull();
+  });
+  it("(M0 e M1) as listas, ao excluir com a recusa do lacre, usam o texto com produto e quem lacrou e refazem a lista E a consulta da OC aberta", () => {
+    for (const [arq, lista, oc] of [["entrada-saida.oc-p-acabado.tsx", "ocs_p_acabado", "oc-p-acabado"], ["entrada-saida.oc-p-importado.tsx", "ocs_importado", "oc-importado"]] as const) {
+      const rota = ler(`src/routes/_authenticated/${arq}`);
+      const mut = rota.slice(rota.indexOf("const deleteMutation"), rota.indexOf("const pedirExcluir"));
+      expect(mut).toContain("mensagemRecusaExcluirOc(e)");
+      expect(mut).toMatch(new RegExp(`if \\(recusa\\) \\{[\\s\\S]*?queryKey: \\["${lista}"\\][\\s\\S]*?queryKey: \\["${oc}"\\]`));
+      expect(mut).toContain('toast.error(recusa ?? mensagemErro(e, "Erro ao excluir."))');
+    }
+  });
+  it("(M2) 'Tirar da OC' recusado pelo lacre (a tela estava com o lacre velho): o toast é o de tirar, não o de mudar o pedido; a OC é relida", async () => {
+    dados.tabelas.ocs_p_acabado = ocBase([itemRow("A", "Vestido Midi", 1), itemRow("B", "Blusa Lia", 2)]);
+    const qc = await montarDialog();
+    const invalida = vi.spyOn(qc, "invalidateQueries");
+    await abrir("Vestido Midi");
+    await clicar(botao("Tirar da OC"));
+    const confirmar = botoes().filter((b) => b.textContent?.trim() === "Tirar da OC").pop()!;
+    rpcMock.mockImplementationOnce(async () => ({ data: null, error: ERRO }));
+    await clicar(confirmar);
+    await tick(40);
+    expect(toastMock.error).toHaveBeenCalledTimes(1);
+    expect(toastMock.error).toHaveBeenCalledWith(lacrado.MOTIVO_LACRADO_NAO_SAI_DA_OC);
+    expect(invalida.mock.calls.some((c) => JSON.stringify((c[0] as any)?.queryKey) === JSON.stringify(["oc-p-acabado", "oc1"]))).toBe(true);
+  });
+  it("(M2) o mesmo erro no Salvar comum segue com o texto de mudar o pedido", async () => {
+    dados.tabelas.ocs_p_acabado = ocBase([itemRow("A", "Vestido Midi", 1), itemRow("B", "Blusa Lia", 2)]);
+    await montarDialog();
+    await abrir("Vestido Midi");
+    await digitar(campo("item:A:valor_unitario") as HTMLInputElement, "60");
+    rpcMock.mockImplementationOnce(async () => ({ data: null, error: ERRO }));
+    await clicar(botao("Salvar"));
+    await tick(40);
+    expect(toastMock.error).toHaveBeenCalledWith("Vestido Midi: Pedido travado: produto lacrado por Ana. Para mudar o pedido, reabra o lacrado.");
   });
 });
