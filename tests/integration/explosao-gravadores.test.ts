@@ -15,7 +15,7 @@ import { isDeepStrictEqual } from "node:util";
 import { hasDb, ehBancoLocal, withTx, um, semJwt, comoUsuario, TENANT_TESTE, USER_TESTE } from "./db";
 import { aplicarArquivo } from "./mig-txn";
 import { kanbanChaveDesligada } from "./loja-fixture";
-import { LOSSG_ARQUIVOS, LOSSG_REG, comChaveLigada } from "./lossg-helpers";
+import { LOSSG_ARQUIVOS, LOSSG_ORDEM, LOSSG_ATE_PADRAO, LOSSG_REG, aplicaLossg, blocoViva, comChaveLigada, lossgViva, voltaLossgSePreciso, voltaSucessorasSePreciso } from "./lossg-helpers";
 
 const RODA = hasDb && ehBancoLocal();
 const T = TENANT_TESTE;
@@ -1447,4 +1447,484 @@ describe.skipIf(!RODA)("430000 explosao_gravadores — par repetido, chave LIGAD
       });
     });
   }
+});
+
+// ======================================================================================================================================
+// 450000 explosao_semente_vazia_liga (Task 17; spec 12.8) — o 2º TEMPO do deploy: DEPOIS do site, `_explosao_semente_vazia()` passa de `SELECT false` para `SELECT true` (uma função só).
+//   • guarda `lossg450_dep`: a frente toda viva (420000: 4 funções + 2 helpers por md5; 430000: as 5 funções CITAM a chave; 440000: `_estoque_aviamento_core` com a baixa só do informado) — senão recusa dizendo QUAL migration aplicar;
+//   • `_down` volta `SELECT false` SEM apagar dado e avisa por NOTICE quantas linhas NULL ficam; a volta é LIFO (450000_down ANTES de qualquer _down da 420000/430000/440000, que recusam com a chave ligada);
+//   • ponta a ponta: banco (1º tempo, chave desligada) → site (fmt 2) → chave: card novo chega vazio, o envio bloqueia, conferido envia e a baixa é só o digitado; a aba velha é recusada/inofensiva.
+// Os md5 vêm de LOSSG_REG (nada digitado aqui). Tudo em BEGIN…ROLLBACK, SÓ na cópia local; a 400000 (que trava `tenant_config`) só entra no teste "ordem completa".
+// ======================================================================================================================================
+const A440 = LOSSG_ARQUIVOS["440000"];
+const R440 = LOSSG_REG["440000"]!;
+const A450 = LOSSG_ARQUIVOS["450000"];
+const R450 = LOSSG_REG["450000"]!;
+const SIG_CHAVE = "public._explosao_semente_vazia()";
+const SIG_CORE_AVI = "public._estoque_aviamento_core(uuid)";
+const CHAVE_DESLIGADA = R450.MD5[SIG_CHAVE].antes!;
+const CHAVE_LIGADA = R450.MD5[SIG_CHAVE].depois;
+
+describe("450000 explosao_semente_vazia_liga — arquivos e registro (sem banco)", () => {
+  it("existem a ida e o `_down` (sem `_down_drop`: nada foi criado), cada um com 1 BEGIN e 1 COMMIT em linha própria; a 450000 é a ÚLTIMA da ordem e o padrão do harness para antes dela", () => {
+    for (const rel of [A450.mig, A450.down]) {
+      expect(existsSync(ROOT + rel), rel).toBe(true);
+      const txt = lerArq(rel);
+      expect((txt.match(/^BEGIN;$/gm) ?? []).length, `${rel} BEGIN`).toBe(1);
+      expect((txt.match(/^COMMIT;$/gm) ?? []).length, `${rel} COMMIT`).toBe(1);
+    }
+    expect(A450.drop).toBeUndefined();
+    expect(R450.dropGuc).toBeUndefined();
+    expect(Object.keys(R450.MD5)).toEqual([SIG_CHAVE]);
+    expect(R450.sentinela).toBe(SIG_CHAVE);
+    expect(LOSSG_ORDEM[LOSSG_ORDEM.length - 1]).toBe("450000");
+    expect(LOSSG_ATE_PADRAO).toBe("440000"); // o padrão (e o gancho LOSSG_TXN=1) para na 440000: a chave só liga pedida pelo nome
+    expect(R450.MD5[SIG_CHAVE].antes).toBe(HELPERS_420[SIG_CHAVE]); // o ANTES da 450000 = o texto que a 420000 criou
+  });
+
+  it("registro: o cabeçalho ACCEPTED-MD5 diz o MESMO ANTES/DEPOIS de LOSSG_REG; o texto embutido hasheia no DEPOIS (ida) e no ANTES (`_down`); 1 só CREATE OR REPLACE em cada", () => {
+    const txt = lerArq(A450.mig);
+    const cab = txt.slice(txt.indexOf("ACCEPTED-MD5"), txt.indexOf("SET client_encoding"));
+    const m = cab.match(/public\._explosao_semente_vazia\(\)\n--\s+ANTES\s+([0-9a-f]{32})\n--\s+DEPOIS\s+([0-9a-f]{32})/);
+    expect(m, "cabeçalho").not.toBeNull();
+    expect(m![1]).toBe(CHAVE_DESLIGADA);
+    expect(m![2]).toBe(CHAVE_LIGADA);
+    const ida = secoes(txt);
+    const volta = secoes(lerArq(A450.down));
+    expect(Object.keys(ida)).toEqual(["_explosao_semente_vazia"]);
+    expect(Object.keys(volta)).toEqual(["_explosao_semente_vazia"]);
+    expect(md5Func(ida["_explosao_semente_vazia"])).toContain(CHAVE_LIGADA);
+    expect(md5Func(volta["_explosao_semente_vazia"])).toContain(CHAVE_DESLIGADA);
+    expect(ida["_explosao_semente_vazia"]).toContain("SELECT true");
+    expect(volta["_explosao_semente_vazia"]).toContain("SELECT false");
+    // a guarda e a pós-condição da ida pinam os md5 do que NÃO foi corrigido por outra frente (a 420000), lidos de LOSSG_REG
+    const R420md5 = Object.values(LOSSG_REG["420000"]!.MD5).flatMap((x) => [x.antes!, x.depois]);
+    for (const h of [...R420md5, HELPERS_420["public._explosao_exige_conferencia(uuid)"], HELPERS_420["public._explosao_foto(uuid)"]]) expect(txt, h).toContain(h);
+    for (const x of [CHAVE_DESLIGADA, CHAVE_LIGADA]) expect(lerArq(A450.down), x).toContain(x);
+    // 430000/440000: reconhecidas pelo que elas FAZEM (a chamada à chave no corpo; a baixa só do informado), não pelo md5 inteiro (as 2 estão sendo corrigidas em outra branch)
+    expect(txt).toContain("_explosao_semente_vazia");
+    for (const x of Object.values(R440.MD5).concat(Object.values(LOSSG_REG["430000"]!.MD5))) expect(txt, "não fixa o md5 da 430000/440000").not.toContain(x.depois);
+  });
+
+  it("RAISE de P0001 em ASCII (lossg450_*), a ordem de volta e a causa certa da 430000 estão ditas no cabeçalho; o `_down` diz que a volta é inteira, sem pausa", () => {
+    for (const rel of [A450.mig, A450.down]) {
+      const txt = lerArq(rel);
+      for (const m of txt.matchAll(/RAISE (EXCEPTION|NOTICE) '(lossg450[^']*)'/g)) expect(m[2], m[0]).toMatch(/^[\x20-\x7e]*$/);
+      expect(txt, rel).not.toMatch(/^\s*(CREATE TABLE|ALTER TABLE|DROP |CREATE (UNIQUE )?INDEX|CREATE TRIGGER|INSERT |UPDATE |DELETE )/m);
+      expect((txt.match(/^CREATE OR REPLACE FUNCTION /gm) ?? []).length, rel).toBe(1);
+    }
+    const ida = lerArq(A450.mig);
+    expect(ida).toMatch(/ORDEM DE VOLTA[\s\S]*450000_down[\s\S]*ANTES de voltar o SITE/);
+    expect(ida).toMatch(/430000_down/);
+    expect(ida).toMatch(/reaplicar a 430000 com a chave ligada recusa com "aplique a 420000"/);
+    expect(ida).toMatch(/lossg450_dep/);
+    const volta = lerArq(A450.down);
+    expect(volta).toMatch(/sem pausa/);
+    expect(volta).toMatch(/site antigo n[aã]o salva a Explosao/i);
+    expect(volta).toMatch(/NOTICE/);
+  });
+});
+
+// ───────────────────────────────────────────────── harness da 450000 (por arquivo, sem `tenant_config`) ─────────────────────────────────────────────────
+const chaveValor = async (c: Client) => (await um<{ v: boolean }>(c, `select public._explosao_semente_vazia() v`)).v;
+async function aplica440(c: Client) {
+  await aplica430(c);
+  if (await todasEm(c, R440, "depois")) return;
+  try {
+    await aplicarArquivo(c, A440.mig);
+  } finally {
+    await zeraTravas(c);
+  }
+}
+async function aplica450(c: Client) {
+  await aplica440(c);
+  if ((await md5De(c, SIG_CHAVE)) === CHAVE_LIGADA) return;
+  try {
+    await aplicarArquivo(c, A450.mig);
+  } finally {
+    await zeraTravas(c);
+  }
+}
+async function desfaz450(c: Client) {
+  if ((await md5De(c, SIG_CHAVE)) !== CHAVE_LIGADA) return;
+  try {
+    await aplicarArquivo(c, A450.down);
+  } finally {
+    await zeraTravas(c);
+  }
+}
+async function desfaz440(c: Client) {
+  let viva = false;
+  for (const [sig, m] of Object.entries(R440.MD5)) if ((await md5De(c, sig)) === m.depois) viva = true;
+  if (!viva) return;
+  try {
+    await aplicarArquivo(c, A440.down);
+  } finally {
+    await zeraTravas(c);
+  }
+}
+/** Roda `fn` e devolve também os NOTICE que o servidor mandou enquanto ela rodava. */
+async function comAvisos<R>(c: Client, fn: () => Promise<R>): Promise<{ r: R; avisos: string[] }> {
+  const avisos: string[] = [];
+  const h = (n: { message?: string }) => { avisos.push(String(n.message ?? "")); };
+  c.on("notice", h);
+  try {
+    const r = await fn();
+    return { r, avisos };
+  } finally {
+    c.off("notice", h);
+  }
+}
+const SQL_SALVAR_EXP = `select public.salvar_explosao($1::uuid, '[]'::jsonb, $2::jsonb, $3::jsonb, null::integer, $4::boolean) as r`;
+/** `salvar_explosao` COMO `authenticated` (o papel do PostgREST), num SAVEPOINT: o erro vira dado e o papel volta com o savepoint. */
+const salvarExplosao = (c: Client, cad: string, avi: any[], etq: any[], enviarAoPcp: boolean) =>
+  tenta(c, async () => {
+    await c.query("SET LOCAL ROLE authenticated");
+    const r = await c.query(SQL_SALVAR_EXP, [cad, JSON.stringify(avi), JSON.stringify(etq), enviarAoPcp]);
+    await c.query("RESET ROLE");
+    return r.rows[0].r;
+  });
+/** Baixa de aviamento (a MESMA do core do estoque) de UM aviamento, somando as variantes. */
+const baixaAviamento = async (c: Client, avi: string) =>
+  Number((await um<{ b: string }>(c, `select coalesce(sum(baixa), 0)::text b from public._estoque_aviamento_core($1::uuid) where id = $2`, [T, avi])).b);
+const cadDe = async (c: Client, modelo: string) => (await um<{ id: string }>(c, `select id from public.cad where modelo_id = $1`, [modelo])).id;
+const qAviLinhas = async (c: Client, cad: string) => (await linhas(c, cad)).avi.map((r) => r.q);
+
+describe.skipIf(!RODA)("450000 explosao_semente_vazia_liga — ida/volta no harness (txn revertida, cópia local)", () => {
+  it("ida: só a chave muda (`SELECT false` → `SELECT true`, md5 do registro), com a MESMA ACL/atributos e sem EXECUTE de anon/authenticated/PUBLIC; as 12 dependências não mudam; idempotente; `_down` devolve o texto EXATO da 420000", async () => {
+    await withTx(async (c) => {
+      await aplica440(c);
+      expect(await md5De(c, SIG_CHAVE)).toBe(CHAVE_DESLIGADA);
+      expect(await chaveValor(c)).toBe(false);
+      const atributos = async () =>
+        (await c.query(
+          `select p.oid::regprocedure::text sig, coalesce(p.proacl::text,'') acl, p.prosecdef, p.provolatile, coalesce(p.proconfig::text,'') cfg, p.prorettype::regtype::text ret, p.proowner::regrole::text dono
+             from pg_proc p where p.oid = $1::regprocedure`, [SIG_CHAVE])).rows;
+      const deps = [...Object.keys(LOSSG_REG["420000"]!.MD5), ...Object.keys(LOSSG_REG["430000"]!.MD5), ...Object.keys(R440.MD5)];
+      const mds = async () => Promise.all(deps.map((sig) => md5De(c, sig)));
+      const attrAntes = await atributos();
+      const mdAntes = await mds();
+      await aplicarArquivo(c, A450.mig);
+      await zeraTravas(c);
+      expect(await md5De(c, SIG_CHAVE)).toBe(CHAVE_LIGADA);
+      expect(await chaveValor(c)).toBe(true);
+      expect(await atributos()).toEqual(attrAntes);
+      expect(await mds()).toEqual(mdAntes);
+      const priv = await um<{ a: boolean; u: boolean; p: boolean }>(
+        c, `select has_function_privilege('anon', $1::regprocedure, 'EXECUTE') a, has_function_privilege('authenticated', $1::regprocedure, 'EXECUTE') u,
+                   exists (select 1 from pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) x where p.oid = $1::regprocedure and x.grantee = 0) p`, [SIG_CHAVE]);
+      expect(priv).toEqual({ a: false, u: false, p: false });
+      // idempotente: reaplicar com a chave ligada é no-op
+      await aplicarArquivo(c, A450.mig);
+      await zeraTravas(c);
+      expect(await md5De(c, SIG_CHAVE)).toBe(CHAVE_LIGADA);
+      // `_down`: texto EXATO de antes (o `420000_down` confere esse md5), mesma ACL; idempotente também
+      await aplicarArquivo(c, A450.down);
+      await zeraTravas(c);
+      expect(await md5De(c, SIG_CHAVE)).toBe(CHAVE_DESLIGADA);
+      expect(await chaveValor(c)).toBe(false);
+      expect(await atributos()).toEqual(attrAntes);
+      expect(await mds()).toEqual(mdAntes);
+      await aplicarArquivo(c, A450.down);
+      await zeraTravas(c);
+      expect(await md5De(c, SIG_CHAVE)).toBe(CHAVE_DESLIGADA);
+    });
+  });
+
+  it("guardas da ida (P0001, nada muda): a chave ausente ou com texto estranho; 420000 (as 4 funções, mesmo com os helpers no catálogo), 430000 e 440000 ainda não aplicadas — cada recusa diz QUAL migration aplicar", async () => {
+    await withTx(async (c) => {
+      await aplica440(c);
+      const intacta = async () => {
+        expect(await md5De(c, SIG_CHAVE)).toBe(CHAVE_DESLIGADA);
+        expect(await chaveValor(c)).toBe(false);
+      };
+      // 1) chave ausente (420000 nem rodou)
+      await c.query("SAVEPOINT gv_450a");
+      await c.query("DROP FUNCTION public._explosao_semente_vazia()");
+      const e1 = await recusa(c, () => aplicarArquivo(c, A450.mig));
+      expect(e1.message).toMatch(/lossg450_dep: public\._explosao_semente_vazia\(\) nao existe - aplique a 420000/);
+      expect((e1 as any).code).toBe("P0001");
+      await c.query("ROLLBACK TO SAVEPOINT gv_450a");
+      await c.query("RELEASE SAVEPOINT gv_450a");
+      // 2) chave com texto que nao e nem o da 420000 nem o da 450000
+      await c.query("SAVEPOINT gv_450b");
+      await c.query("CREATE OR REPLACE FUNCTION public._explosao_semente_vazia() RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path TO 'public' AS $f$ SELECT false AND true $f$");
+      const e2 = await recusa(c, () => aplicarArquivo(c, A450.mig));
+      expect(e2.message).toMatch(/lossg450_fn: a chave _explosao_semente_vazia\(\) com texto inesperado/);
+      await c.query("ROLLBACK TO SAVEPOINT gv_450b");
+      await c.query("RELEASE SAVEPOINT gv_450b");
+      // 3) texto estranho numa das 4 funcoes da 420000 (outra frente mexeu por cima)
+      const def = (await um<{ d: string }>(c, `select pg_get_functiondef($1::regprocedure) d`, [LOSSG_REG["420000"]!.sentinela])).d;
+      await c.query("SAVEPOINT gv_450c");
+      await c.query(def.replace("  IF auth.uid() IS NULL THEN", "  -- alterado por outra frente\n  IF auth.uid() IS NULL THEN"));
+      const e3 = await recusa(c, () => aplicarArquivo(c, A450.mig));
+      expect(e3.message).toMatch(/lossg450_dep: public\.salvar_explosao\(.*\) com texto inesperado .*420000/);
+      await c.query("ROLLBACK TO SAVEPOINT gv_450c");
+      await c.query("RELEASE SAVEPOINT gv_450c");
+      await intacta();
+
+      // 4) 440000 desfeita (o `_down` dela passa com a chave desligada): o core volta a baixar a planejada
+      await desfaz440(c);
+      const e4 = await recusa(c, () => aplicarArquivo(c, A450.mig));
+      expect(e4.message).toMatch(/lossg450_dep: public\._estoque_aviamento_core\(uuid\) ainda esta no texto de antes \(a baixa cairia na planejada\) - aplique a 440000 antes/);
+      await intacta();
+      // 5) 430000 desfeita: as 5 funcoes voltam a nao citar a chave
+      await desfaz430(c);
+      const e5 = await recusa(c, () => aplicarArquivo(c, A450.mig));
+      expect(e5.message).toMatch(/lossg450_dep: public\._salvar_cad_completo_core\(.*\) .*aplique a 430000/);
+      await intacta();
+      // 6) 420000 desfeita: os 3 helpers FICAM no catalogo (a chave existe com o texto dela), mas as 4 funcoes voltam ao texto de antes - so o helper nao prova a 420000
+      await desfaz420(c);
+      expect(await md5De(c, SIG_CHAVE)).toBe(CHAVE_DESLIGADA);
+      const e6 = await recusa(c, () => aplicarArquivo(c, A450.mig));
+      expect(e6.message).toMatch(/lossg450_dep: public\._salvar_explosao_aviamento_separar_core\(.*\) ainda esta no texto de antes - aplique a 420000/);
+      expect(await md5De(c, SIG_CHAVE)).toBe(CHAVE_DESLIGADA);
+      // e com a frente toda no lugar a ida passa
+      await aplica450(c);
+      expect(await md5De(c, SIG_CHAVE)).toBe(CHAVE_LIGADA);
+    });
+  });
+
+  it("guardas do `_down`: a chave ausente ou com texto estranho recusa (P0001 lossg450_down, nada muda); a chave já desligada é no-op; o `_down` NÃO tem guarda de dependência (é o primeiro freio)", async () => {
+    await withTx(async (c) => {
+      await aplica450(c);
+      await c.query("SAVEPOINT gv_450d");
+      await c.query("CREATE OR REPLACE FUNCTION public._explosao_semente_vazia() RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path TO 'public' AS $f$ SELECT true AND true $f$");
+      const e1 = await recusa(c, () => aplicarArquivo(c, A450.down));
+      expect(e1.message).toMatch(/lossg450_down: a chave _explosao_semente_vazia\(\) com texto inesperado/);
+      expect((e1 as any).code).toBe("P0001");
+      await c.query("ROLLBACK TO SAVEPOINT gv_450d");
+      await c.query("RELEASE SAVEPOINT gv_450d");
+      await c.query("SAVEPOINT gv_450e");
+      await c.query("DROP FUNCTION public._explosao_semente_vazia()");
+      const e2 = await recusa(c, () => aplicarArquivo(c, A450.down));
+      expect(e2.message).toMatch(/lossg450_down: public\._explosao_semente_vazia\(\) nao existe/);
+      await c.query("ROLLBACK TO SAVEPOINT gv_450e");
+      await c.query("RELEASE SAVEPOINT gv_450e");
+      expect(await md5De(c, SIG_CHAVE)).toBe(CHAVE_LIGADA);
+      // sem guarda de dependencia: com uma funcao da 430000/440000 alterada por outra frente o freio ainda funciona
+      const def = (await um<{ d: string }>(c, `select pg_get_functiondef($1::regprocedure) d`, [SIG_CORE_AVI])).d;
+      await c.query("SAVEPOINT gv_450f");
+      await c.query(def.replace("  WITH", "  -- alterado por outra frente\n  WITH"));
+      await aplicarArquivo(c, A450.down);
+      await zeraTravas(c);
+      expect(await chaveValor(c)).toBe(false);
+      await c.query("ROLLBACK TO SAVEPOINT gv_450f");
+      await c.query("RELEASE SAVEPOINT gv_450f");
+      // desligada de novo: no-op
+      await desfaz450(c);
+      await aplicarArquivo(c, A450.down);
+      await zeraTravas(c);
+      expect(await md5De(c, SIG_CHAVE)).toBe(CHAVE_DESLIGADA);
+    });
+  });
+
+  it("`_down` conta as linhas NULL que ficam e avisa por NOTICE (separando CAD já cortado); não apaga nem muda NENHUMA linha", async () => {
+    await withTx(async (c) => {
+      await aplica450(c);
+      // A: CAD não cortado — grupo A (2 linhas) vazio, B = 7, insumo X vazio, Y = 3. B: CAD cortado — A (2 linhas) e B vazios, X vazio, Y vazio mas com "por tamanho" (NÃO conta como vazio)
+      const fa = await fixture(c, { a: [null, null], b: 7, x: null, y: 3 });
+      const fb = await fixture(c, { a: [null, null], b: null, x: null, y: null, yPorTam: true, cortado: true });
+      const cont = async () =>
+        um<{ lin: string; lin_c: string; grp: string; etq: string; etq_c: string }>(
+          c, `select
+                (select count(*) from public.cad_aviamentos where aviamento_id is not null and quantidade_separar is null)::text lin,
+                (select count(*) from public.cad_aviamentos ca join public.cad k on k.id = ca.cad_id where ca.aviamento_id is not null and ca.quantidade_separar is null and k.enviado_corte)::text lin_c,
+                (select count(*) from (select 1 from public.cad_aviamentos where aviamento_id is not null group by cad_id, aviamento_id, variante_aviamento_id having count(quantidade_separar) = 0) g)::text grp,
+                (select count(*) from public.cad_etiquetas where quantidade_enviar is null and coalesce(enviar_por_tamanho, '{}'::jsonb) = '{}'::jsonb)::text etq,
+                (select count(*) from public.cad_etiquetas ce join public.cad k on k.id = ce.cad_id where ce.quantidade_enviar is null and coalesce(ce.enviar_por_tamanho, '{}'::jsonb) = '{}'::jsonb and k.enviado_corte)::text etq_c`);
+      const antes = await cont();
+      const n = (x: string) => Number(x);
+      expect(n(antes.lin)).toBeGreaterThanOrEqual(5);   // A: 2 + B: 3
+      expect(n(antes.lin_c)).toBeGreaterThanOrEqual(3); // só as do CAD cortado
+      expect(n(antes.grp)).toBeGreaterThanOrEqual(3);   // A: 1 grupo; B: 2 grupos
+      expect(n(antes.etq)).toBeGreaterThanOrEqual(2);   // X de A e X de B (Y de B tem "por tamanho")
+      expect(n(antes.etq_c)).toBeGreaterThanOrEqual(1);
+      const retrato = async () => ({
+        avi: (await c.query(`select id, quantidade_separar::text q, quantidade_enviar::text p from public.cad_aviamentos where cad_id = any ($1::uuid[]) order by id`, [[fa.cad, fb.cad]])).rows,
+        etq: (await c.query(`select id, quantidade_enviar::text q, enviar_por_tamanho::text t from public.cad_etiquetas where cad_id = any ($1::uuid[]) order by id`, [[fa.cad, fb.cad]])).rows,
+      });
+      const rAntes = await retrato();
+      const { avisos } = await comAvisos(c, async () => {
+        await aplicarArquivo(c, A450.down);
+        await zeraTravas(c);
+      });
+      const aviso = avisos.find((a) => a.includes("lossg450_down"));
+      expect(aviso, JSON.stringify(avisos)).toBeDefined();
+      expect(aviso).toMatch(/^[\x20-\x7e]*$/);
+      const m = aviso!.match(/aviamento=(\d+) linha\(s\) em (\d+) grupo\(s\) \[(\d+) em CAD ja cortado\], insumo=(\d+) linha\(s\) \[(\d+) em CAD ja cortado\]/);
+      expect(m, aviso).not.toBeNull();
+      expect(m!.slice(1).map(Number)).toEqual([n(antes.lin), n(antes.grp), n(antes.lin_c), n(antes.etq), n(antes.etq_c)]);
+      expect(await retrato()).toEqual(rAntes);          // nada apagado, nada mudado: as linhas seguem NULL
+      expect(await cont()).toEqual(antes);
+      expect(await chaveValor(c)).toBe(false);
+    });
+  });
+});
+
+describe.skipIf(!RODA)("450000 explosao_semente_vazia_liga — a ordem do deploy e a VOLTA LIFO (txn revertida, cópia local)", () => {
+  it("com a chave LIGADA a 440000_down, a 430000_down e a 420000_down RECUSAM (nada muda); reaplicar a 430000 recusa (a causa real é a 450000 por cima); a 450000 reaplicada é no-op; 450000_down → 440000_down → 430000_down → 420000_down passa", async () => {
+    await withTx(async (c) => {
+      await aplica450(c);
+      const depoisTodas = async () => {
+        for (const reg of [LOSSG_REG["420000"]!, LOSSG_REG["430000"]!, R440]) expect(await todasEm(c, reg, "depois")).toBe(true);
+        expect(await md5De(c, SIG_CHAVE)).toBe(CHAVE_LIGADA);
+      };
+      const e440 = await recusa(c, () => aplicarArquivo(c, A440.down));
+      expect(e440.message).toMatch(/lossg440_down: a chave _explosao_semente_vazia\(\) esta LIGADA .*desfaca a 450000 antes/);
+      const e430 = await recusa(c, () => aplicarArquivo(c, A430.down));
+      expect(e430.message).toMatch(/lossg430_down: a chave _explosao_semente_vazia\(\) esta LIGADA .*desfaca a 450000 antes/);
+      const e420 = await recusa(c, () => aplicarArquivo(c, A420.down));
+      expect(e420.message).toMatch(/lossg420_down: a chave _explosao_semente_vazia\(\) esta LIGADA .*desfaca a 450000 antes/);
+      for (const e of [e440, e430, e420]) expect((e as any).code).toBe("P0001");
+      await depoisTodas();
+      // reaplicar a 430000 por cima da chave ligada: recusa (P0001, nada muda). A mensagem dela fala da 420000 (compara o texto da chave com o da 420000): e a causa ERRADA — a causa real é a 450000
+      // por cima. Fica documentado aqui (a 450000 não edita a 430000); se a 430000 passar a dizer a causa certa, este teste continua valendo (só olha o prefixo e a chave).
+      const r430 = await recusa(c, () => aplicarArquivo(c, A430.mig));
+      expect((r430 as any).code).toBe("P0001");
+      expect(r430.message).toMatch(/lossg430_fn: .*_explosao_semente_vazia\(\)/);
+      await depoisTodas();
+      // a 450000 reaplicada: no-op
+      await aplicarArquivo(c, A450.mig);
+      await zeraTravas(c);
+      await depoisTodas();
+      // a volta certa: LIFO
+      await aplicarArquivo(c, A450.down);
+      await zeraTravas(c);
+      expect(await md5De(c, SIG_CHAVE)).toBe(CHAVE_DESLIGADA);
+      await aplicarArquivo(c, A440.down);
+      await zeraTravas(c);
+      expect(await todasEm(c, R440, "antes")).toBe(true);
+      await aplicarArquivo(c, A430.down);
+      await zeraTravas(c);
+      expect(await todasEm(c, LOSSG_REG["430000"]!, "antes")).toBe(true);
+      await aplicarArquivo(c, A420.down);
+      await zeraTravas(c);
+      expect(await todasEm(c, LOSSG_REG["420000"]!, "antes")).toBe(true);
+      expect(await md5De(c, SIG_CHAVE)).toBe(CHAVE_DESLIGADA); // os 3 helpers FICAM (inertes), com o texto da 420000
+    });
+  });
+
+  it("ordem COMPLETA do deploy 400000 → 410000 → 420000 → 430000 → 440000 → 450000 e a volta 450000 → … → 400000 (harness `aplicaLossg`; a chave só liga na 450000)", async () => {
+    await withTx(async (c) => {
+      await voltaLossgSePreciso(c); // sem o gancho LOSSG_TXN=1: no-op (a cópia está no "antes")
+      expect(await lossgViva(c, "450000")).toBe(false);
+      for (const id of ["400000", "410000", "420000", "430000", "440000"] as const) {
+        await aplicaLossg(c, id);
+        expect(await blocoViva(c, LOSSG_REG[id]!), `${id} viva`).toBe(true);
+        if (id >= "420000") expect(await chaveValor(c), `a chave segue desligada depois da ${id}`).toBe(false);
+      }
+      expect(await lossgViva(c)).toBe(true); // o padrão = o 1º tempo
+      expect(await lossgViva(c, "450000"), "a chave ainda não ligou").toBe(false);
+      await aplicaLossg(c, "450000");
+      expect(await lossgViva(c, "450000")).toBe(true);
+      expect(await chaveValor(c)).toBe(true);
+      // a volta, uma a uma e na ordem inversa: cada `_down` passa SÓ porque o de cima já saiu
+      await voltaSucessorasSePreciso(c);
+      for (const id of [...LOSSG_ORDEM].reverse()) {
+        try {
+          await aplicarArquivo(c, LOSSG_ARQUIVOS[id].down);
+        } finally {
+          await zeraTravas(c);
+        }
+        expect(await blocoViva(c, LOSSG_REG[id]!, []), `${id} desfeita`).toBe(false);
+        if (id === "450000") expect(await chaveValor(c)).toBe(false);
+      }
+      expect(await lossgViva(c, "450000")).toBe(false);
+    });
+  });
+});
+
+describe.skipIf(!RODA)("450000 explosao_semente_vazia_liga — ensaio do deploy: banco (1º tempo) → SITE → chave (txn revertida, cópia local)", () => {
+  it("ponta a ponta: 1º tempo semeia como hoje; depois da 450000 o card chega vazio, o envio ao PCP bloqueia (explosao_sem_conferencia), conferido envia e a baixa é SÓ o digitado (0 baixa 0); a aba velha é recusada; o `_down` volta a semear e não apaga as linhas NULL", async () => {
+    await withTx(async (c) => {
+      // ── 1º tempo do banco (…440000), chave DESLIGADA: o card chega SEMEADO, como hoje; o site novo (fmt 2) já grava vazio e número
+      await aplica440(c);
+      expect(await chaveValor(c)).toBe(false);
+      const f1 = await fixture(c, { semCad: true });
+      await comoUsuario(c);
+      expect(await enviar(c, f1.modelo)).toBe(true);
+      const cad1 = await cadDe(c, f1.modelo);
+      expect(await qAviLinhas(c, cad1), "chave desligada: a planejada vira o 'a separar' (o 1º tempo não muda nada)").toEqual([20, 30]);
+      ok(await salvarExplosao(c, cad1, [{ aviamento_id: f1.aviA, variante_aviamento_id: null, quantidade_separar: null, fmt: 2 }], [], false));
+      expect(await qAviLinhas(c, cad1), "o site novo já grava VAZIO no 1º tempo").toEqual([null, 30]);
+
+      // ── SITE novo no ar → 2º tempo: LIGA a chave
+      await aplica450(c);
+      expect(await chaveValor(c)).toBe(true);
+
+      // ── card NOVO: chega vazio (a planejada fica), o Sheet acrescenta um insumo (também vazio) e as "sementes" que a tela manda são ignoradas
+      const f2 = await fixture(c, { semCad: true });
+      await comoUsuario(c);
+      expect(await enviar(c, f2.modelo)).toBe(true);
+      const cad2 = await cadDe(c, f2.modelo);
+      expect((await linhas(c, cad2)).avi.map((r) => [r.avi, r.plan, r.q])).toEqual([[f2.aviA, 20, null], [f2.aviB, 30, null]]);
+      ok(await tenta(c, () => sheet(c, f2.modelo, [pAvi(f2.aviA, 1, { consumo: 2, quantidade_enviar: 20, quantidade_separar: 20 }), pAvi(f2.aviB, 2, { consumo: 3, quantidade_enviar: 30, quantidade_separar: 30 })],
+        [pEtq(f2.etqX, { quantidade_enviar: 5 })])));
+      const etq2 = (await linhas(c, cad2)).etq;
+      expect(etq2.map((r) => [r.etq, r.q])).toEqual([[f2.etqX, null]]);
+      expect(await qAviLinhas(c, cad2)).toEqual([null, null]);
+
+      // ── o envio ao PCP BLOQUEIA: nada grava, nada baixa
+      const baixaA0 = await baixaAviamento(c, f2.aviA);
+      const baixaB0 = await baixaAviamento(c, f2.aviB);
+      const cortadoAntes = (await um<{ e: boolean }>(c, `select coalesce(enviado_corte, false) e from public.cad where id = $1`, [cad2])).e;
+      expect(cortadoAntes).toBe(false);
+      const bloq = await salvarExplosao(c, cad2, [], [], true);
+      expect(bloq.ok).toBe(false);
+      if (!bloq.ok) {
+        expect(bloq.code).toBe("P0001");
+        expect(bloq.msg).toBe("explosao_sem_conferencia: aviamentos=2 insumos=1");
+      }
+      expect((await um<{ e: boolean }>(c, `select coalesce(enviado_corte, false) e from public.cad where id = $1`, [cad2])).e).toBe(false);
+      expect(await qAviLinhas(c, cad2)).toEqual([null, null]);
+      expect(await baixaAviamento(c, f2.aviA)).toBe(baixaA0);
+
+      // ── aba velha da Explosão (itens SEM fmt) com números em card novo: recusada, e NADA grava
+      const rev0 = (await um<{ r: number }>(c, `select rev r from public.cad where id = $1`, [cad2])).r;
+      const aud0 = (await auditoria(c, f2.modelo, "Explosão")).length;
+      const velhaAvi = await salvarExplosao(c, cad2, [{ aviamento_id: f2.aviA, variante_aviamento_id: null, quantidade_separar: 20 }], [], false);
+      expect(velhaAvi.ok).toBe(false);
+      if (!velhaAvi.ok) {
+        expect(velhaAvi.code).toBe("P0001");
+        expect(velhaAvi.msg).toMatch(/^explosao_versao_antiga: /);
+      }
+      const idEtq = (await um<{ id: string }>(c, `select id from public.cad_etiquetas where cad_id = $1`, [cad2])).id;
+      const velhaEtq = await salvarExplosao(c, cad2, [], [{ id: idEtq, quantidade_enviar: 5 }], false);
+      expect(velhaEtq.ok).toBe(false);
+      if (!velhaEtq.ok) expect(velhaEtq.msg).toMatch(/^explosao_versao_antiga: /);
+      expect(await qAviLinhas(c, cad2)).toEqual([null, null]);
+      expect((await linhas(c, cad2)).etq.map((r) => r.q)).toEqual([null]);
+      expect((await um<{ r: number }>(c, `select rev r from public.cad where id = $1`, [cad2])).r).toBe(rev0);
+      expect((await auditoria(c, f2.modelo, "Explosão")).length).toBe(aud0);
+
+      // ── o site NOVO confere tudo (o 0 vale: "conferi e não vai") e envia: baixa = só o digitado
+      ok(await salvarExplosao(c, cad2,
+        [{ aviamento_id: f2.aviA, variante_aviamento_id: null, quantidade_separar: 9, fmt: 2 }, { aviamento_id: f2.aviB, variante_aviamento_id: null, quantidade_separar: 0, fmt: 2 }],
+        [{ id: idEtq, quantidade_enviar: 0, fmt: 2 }], true));
+      const k = await um<{ enviado_corte: boolean; status_corte: string }>(c, `select enviado_corte, status_corte from public.cad where id = $1`, [cad2]);
+      expect(k).toEqual({ enviado_corte: true, status_corte: "enviado" });
+      expect(await qAviLinhas(c, cad2)).toEqual([9, 0]);
+      expect(await baixaAviamento(c, f2.aviA)).toBeCloseTo(baixaA0 + 9, 4);
+      expect(await baixaAviamento(c, f2.aviB), "0 digitado baixa 0 (a planejada era 30)").toBeCloseTo(baixaB0 + 0, 4);
+
+      // ── aba velha do SHEET (ainda aberta) num CAD conferido e já enviado: as sementes que ela manda NÃO trocam a conferência (nem a baixa)
+      ok(await tenta(c, () => sheet(c, f2.modelo, [pAvi(f2.aviA, 1, { consumo: 2, quantidade_enviar: 20, quantidade_separar: 20 }), pAvi(f2.aviB, 2, { consumo: 3, quantidade_enviar: 30, quantidade_separar: 30 })],
+        [pEtq(f2.etqX, { quantidade_enviar: 5, enviar_por_tamanho: { "40|M": 5 } })])));
+      expect(await qAviLinhas(c, cad2), "conferência intacta").toEqual([9, 0]);
+      expect((await linhas(c, cad2)).etq.map((r) => [r.q, r.tam])).toEqual([[0, {}]]);
+      expect(await baixaAviamento(c, f2.aviA)).toBeCloseTo(baixaA0 + 9, 4);
+      expect(await baixaAviamento(c, f2.aviB)).toBeCloseTo(baixaB0 + 0, 4);
+
+      // ── volta: 450000_down → o envio volta a semear; as linhas NULL que JÁ existem (card 1: a do aviamento A) ficam NULL
+      await aplicarArquivo(c, A450.down);
+      await zeraTravas(c);
+      expect(await chaveValor(c)).toBe(false);
+      expect((await linhas(c, cad1)).avi.map((r) => r.q), "o NULL do card 1 não foi apagado").toEqual([null, 30]);
+      const f3 = await fixture(c, { semCad: true });
+      await comoUsuario(c);
+      expect(await enviar(c, f3.modelo)).toBe(true);
+      expect(await qAviLinhas(c, await cadDe(c, f3.modelo)), "chave desligada: volta a semear").toEqual([20, 30]);
+    });
+  });
 });

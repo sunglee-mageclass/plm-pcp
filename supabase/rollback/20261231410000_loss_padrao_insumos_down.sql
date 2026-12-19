@@ -1,7 +1,9 @@
--- Inverso de supabase/migrations/20261231410000_loss_padrao_insumos.sql: devolve as 2 funcoes ao texto de antes (md5 21ef2312..., c174ac10...).
+-- Inverso de supabase/migrations/20261231410000_loss_padrao_insumos.sql: devolve as 2 funcoes ao texto OFICIAL (o das migrations 20261103175000, COM os comentarios da coluna 0; md5 8e51a47d..., 44da0427...).
+-- Por que o oficial e nao o da copia local: e o texto que PRODUCAO tem hoje e que os inversos antigos exigem (20261103175000_down aceita 8e51a47d... e 44da0427...). Devolver o da copia
+-- (md5 21ef2312... / c174ac10..., sem os comentarios) faria esses inversos recusarem em producao.
 -- Insumo criado pelo sistema volta a nascer com Loss 0. Nao mexe em linha ja gravada, nao cria nem apaga nada (sem _down_drop).
--- So catalogo, qualquer hora, idempotente (cada funcao aceita o DEPOIS ou o proprio ANTES). Guarda lossg410_down (P0001, ASCII, nada muda): texto diferente = outra frente
--- mexeu por cima: desfaca-a antes.
+-- So catalogo, qualquer hora, idempotente. Aceita na ENTRADA o DEPOIS, o oficial ou o da copia local (md5 21ef2312..., c174ac10...). Guarda lossg410_down (P0001, ASCII, nada muda): texto diferente de todos
+-- os 3 = outra frente mexeu por cima: desfaca-a antes.
 -- LIFO: ... -> este -> 400000_down -> 400000_down_drop (o _down_drop da 400000 recusa enquanto estas funcoes citarem loss_padrao).
 -- Aplicar fora de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>. NUNCA \i dentro de BEGIN...ROLLBACK.
 SET client_encoding = 'UTF8';
@@ -17,13 +19,13 @@ DECLARE
   v text;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-      ('public._insumos_padrao_aplicar(uuid)', '21ef2312ed1e7ac86c6fa931ae5b25d5', '228acfb9554b730969cffc2ddfa6ce85'),
-      ('public.salvar_insumos_iniciais(uuid,jsonb)', 'c174ac10e95c1902354d18a2ef80b5e7', '80d8d5086c2a43d77ac84586ea24d8d6')
-    ) AS t(sig, antes, depois)
+      ('public._insumos_padrao_aplicar(uuid)', '21ef2312ed1e7ac86c6fa931ae5b25d5', '8e51a47dadb9b56970e2903f2bf2624f', 'cb43e5a85e9c28487d446d1a8040c097'),
+      ('public.salvar_insumos_iniciais(uuid,jsonb)', 'c174ac10e95c1902354d18a2ef80b5e7', '44da042744bc302a7b129201de93aeac', 'fc4bfee5ccb47165b5d88116a6458c66')
+    ) AS t(sig, antes, antes_oficial, depois)
   LOOP
     i := i + 1;
     v := md5(pg_get_functiondef(to_regprocedure(r.sig)));
-    IF v IS DISTINCT FROM r.depois AND v IS DISTINCT FROM r.antes THEN
+    IF v IS DISTINCT FROM r.depois AND v IS DISTINCT FROM r.antes_oficial AND v IS DISTINCT FROM r.antes THEN
       RAISE EXCEPTION 'lossg410_down: % com texto inesperado (md5 %) - outra frente mexeu por cima; desfaca-a antes', r.sig, coalesce(v, 'ausente') USING ERRCODE = 'P0001';
     END IF;
     PERFORM set_config('app.lossg410_antes_' || i, (SELECT coalesce(p.proacl::text, '') || '|' || p.prosecdef::text || p.provolatile::text || coalesce(p.proconfig::text, '') || p.prorettype::regtype::text || p.proowner::regrole::text || '|' || pg_get_function_arguments(p.oid) FROM pg_proc p WHERE p.oid = to_regprocedure(r.sig)), true);
@@ -37,6 +39,20 @@ CREATE OR REPLACE FUNCTION public._insumos_padrao_aplicar(_modelo_id uuid)
  SECURITY DEFINER
  SET search_path TO 'public'
 AS $function$
+-- [urg R2] lista "Insumos padrao" da loja (tenant_config.insumos_padrao) vira o BOM de insumo (modelo_etiquetas) do card INTERNO
+-- recem-criado pelo SERVIDOR (P-306 B: Plan. Tecido "Criar card"/"Criar cards" e Importar dados), logo depois do INSERT do card,
+-- na mesma transacao. So age se o card e origem='interno' e ainda NAO tem nenhuma linha em modelo_etiquetas (nunca apaga nem soma).
+-- A coluna pode ter sido gravada CRUA (UPDATE direto do admin da loja, fora de salvar_config_loja): RE-VALIDA cada item e IGNORA o
+-- que nao serve - item que nao e objeto; insumo que nao e texto uuid ou nao e de etiquetas DA LOJA DO CARD (outra loja, apagado);
+-- consumo que nao e numero JSON de 0 a 9999 com no maximo 4 casas; par (insumo, cor) repetido (fica o 1o). Cor que nao e texto uuid de uma cor DA LOJA
+-- presente nas variantes do insumo entra como SEM cor (mesma regra do pre-preenchimento da tela). No maximo 20 linhas (limite do
+-- editor), na ordem da lista; numero = posicao, perda 0, custo 0 (a fila de custo calcula no COMMIT).
+-- NUNCA derruba a criacao do card: o laco + INSERT ficam num sub-bloco que engole qualquer erro, vira WARNING e devolve 0 (o card
+-- nasce sem os insumos; a pessoa adiciona na secao Insumos). Devolve quantas linhas gravou.
+-- Custo: as checagens so-leitura (card interno, lista da loja nao vazia, card sem linhas) vem ANTES do sub-bloco e SEM trava de
+-- linha - lista vazia (ou card que nao se aplica) = 3 SELECTs, sem subtransacao nem XID (um "Criar cards" de dezenas de vagas nao
+-- enche o cache de subtransacoes). Sem FOR UPDATE: os chamadores acabaram de inserir o card nesta transacao (invisivel as outras).
+-- Le no maximo 200 itens da lista (lista crua gigante gravada por UPDATE direto nao pesa em toda criacao de card).
 DECLARE
   v_tenant uuid;
   v_origem text;
@@ -124,6 +140,16 @@ CREATE OR REPLACE FUNCTION public.salvar_insumos_iniciais(_modelo_id uuid, _linh
  SECURITY DEFINER
  SET search_path TO 'public'
 AS $function$
+-- [urg R2] BOM INICIAL de insumo (modelo_etiquetas) do card INTERNO novo, gravado pelo CLIENTE logo depois do INSERT do card: o 1o
+-- Salvar do Dialog "Novo Modelo" (linhas pre-preenchidas pela lista "Insumos padrao" da loja e ajustadas na tela) e "Criar varios
+-- cards" (P-306 B). Portoes: login; modulo Criacao (_exige_modulos); pagina Planejamento OU Desenvolvimento (_seg_exige_pagina - BOM
+-- inicial, precedente M1 da S3c), ANTES de qualquer busca. So card DA LOJA (senao nao_encontrado), so interno, so SEM nenhuma linha
+-- de insumo (nunca apaga nem soma). Linhas: lista de ate 20 (limite do editor) de {etiqueta_id: insumo DA LOJA, cor_id: ausente,
+-- null, "" ou cor DA LOJA, consumo: numero JSON de 0 a 9999 com no maximo 4 casas, loss_percent (Perda %, opcional): ausente/null = 0,
+-- numero JSON de 0 a 100 com no maximo 2 casas (as casas das colunas de modelo_etiquetas)}; numero = posicao, custo 0 (a fila de custo
+-- calcula no COMMIT;
+-- o gatilho de pagina de modelo_etiquetas so morde o papel do cliente e o B3 dele confere a loja de novo). Recusas ASCII com prefixo
+-- (a tela traduz). Devolve quantas linhas gravou.
 DECLARE
   v_tenant uuid;
   v_origem text;
@@ -236,13 +262,13 @@ DECLARE
   i int := 0;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-      ('public._insumos_padrao_aplicar(uuid)', '21ef2312ed1e7ac86c6fa931ae5b25d5', '228acfb9554b730969cffc2ddfa6ce85'),
-      ('public.salvar_insumos_iniciais(uuid,jsonb)', 'c174ac10e95c1902354d18a2ef80b5e7', '80d8d5086c2a43d77ac84586ea24d8d6')
-    ) AS t(sig, antes, depois)
+      ('public._insumos_padrao_aplicar(uuid)', '21ef2312ed1e7ac86c6fa931ae5b25d5', '8e51a47dadb9b56970e2903f2bf2624f', 'cb43e5a85e9c28487d446d1a8040c097'),
+      ('public.salvar_insumos_iniciais(uuid,jsonb)', 'c174ac10e95c1902354d18a2ef80b5e7', '44da042744bc302a7b129201de93aeac', 'fc4bfee5ccb47165b5d88116a6458c66')
+    ) AS t(sig, antes, antes_oficial, depois)
   LOOP
     i := i + 1;
-    IF md5(pg_get_functiondef(to_regprocedure(r.sig))) IS DISTINCT FROM r.antes THEN
-      RAISE EXCEPTION 'lossg410_down_pos: % nao voltou ao texto de antes (%)', r.sig, r.antes USING ERRCODE = 'P0001';
+    IF md5(pg_get_functiondef(to_regprocedure(r.sig))) IS DISTINCT FROM r.antes_oficial THEN
+      RAISE EXCEPTION 'lossg410_down_pos: % nao voltou ao texto oficial (%)', r.sig, r.antes_oficial USING ERRCODE = 'P0001';
     END IF;
     IF (SELECT coalesce(p.proacl::text, '') || '|' || p.prosecdef::text || p.provolatile::text || coalesce(p.proconfig::text, '') || p.prorettype::regtype::text || p.proowner::regrole::text || '|' || pg_get_function_arguments(p.oid) FROM pg_proc p WHERE p.oid = to_regprocedure(r.sig)) IS DISTINCT FROM current_setting('app.lossg410_antes_' || i, true) THEN
       RAISE EXCEPTION 'lossg410_down_pos: ACL/atributos de % mudaram', r.sig USING ERRCODE = 'P0001';

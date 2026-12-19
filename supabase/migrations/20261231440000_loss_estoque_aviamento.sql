@@ -12,30 +12,41 @@
 --   public._estoque_tecido_core(uuid)  (espelhado; exigido) f0090afb2a8fb5dfedb7761f962e4d24
 --   public._estoque_aviamento_core(uuid)  (espelhado; exigido) aaa258d9ef7969bbdf9dba9e7ca293ba
 --   public._estoque_etiqueta_core(uuid)  (espelhado; exigido) de6eeb18e1e15cf8137a6560e451fa0f
--- GUARDA DE DADOS lossg_baixa_mudaria (P0001, nada muda): ANTES de trocar qualquer funcao, se alguma linha de aviamento de CAD CORTADO tem
---   COALESCE(NULLIF(quantidade_separar, 0), quantidade_enviar, 0) <> COALESCE(quantidade_separar, 0), a baixa real MUDARIA (estoque mudando sozinho): recusa e diz quantas linhas.
+-- DOIS ANTES (molde do commit 520da435, _modelo_eh_reprovado): a copia local foi recriada com `supabase db dump`, que apaga as linhas `--` da coluna 0 do corpo das funcoes; PRODUCAO tem o
+--   texto OFICIAL das migrations 20261103176000 e 20261103199200 (com esses comentarios). Mesma logica, md5 diferente no extrato e no log (o core e igual nos dois lados). A ida aceita os DOIS
+--   ANTES (ou o DEPOIS) e grava UM DEPOIS so. O comentario do topo do extrato e do log volta aqui com a regra nova, RECUADO (so sobrevive a uma copia do banco se nao estiver na coluna 0).
+-- GUARDA DE DADOS lossg_baixa_mudaria (P0001, nada muda): ANTES de trocar qualquer funcao, se alguma linha de aviamento (com aviamento_id: o estoque ignora a sem) de CAD CORTADO tem
+--   COALESCE(NULLIF(quantidade_separar, 0), quantidade_enviar, 0) <> COALESCE(quantidade_separar, 0), a baixa real MUDARIA (estoque mudando sozinho): recusa e diz quantas linhas e QUAL consulta rodar.
 --   So roda enquanto alguma das 3 funcoes ainda esta no ANTES (reaplicar com tudo no DEPOIS e no-op: um 0 digitado depois da ida nao pode travar a reaplicacao).
---   Copia (18/dez): 0 linhas; baixa dos CADs cortados = 28.663,92 nas 3 formulas. Em producao: supabase/consultas/lossg_passo0.sql (PARE o deploy se baixa_mudaria > 0).
+--   Copia (18/dez): 0 linhas; baixa dos CADs cortados = 28.663,92 nas 3 formulas. Em producao, DIAS ANTES (nao na hora): supabase/consultas/lossg_passo0.sql (os numeros; PARE se baixa_mudaria > 0)
+--   e supabase/consultas/lossg_passo0_linhas.sql (a LISTA: loja, REF, aviamento, cor, a separar, planejada, baixa de hoje, baixa nova). Caso tipico: o mesmo aviamento e cor em 2 linhas do card; a
+--   Explosao grava o total na 1a linha e 0 nas demais (planejadas 10 e 6, digitado 16 -> 16 e 0): hoje o 0 cai na planejada e o estoque baixa 22; com a regra nova baixa 16. A recusa e justa;
+--   quem decide e o DONO: (a) MANTER o estoque de hoje = supabase/consultas/lossg_manter_estoque.sql (UPDATE comentado: so com o OK dele, ANTES desta ida); (b) aceitar a mudanca = corrigir os dados.
+-- JANELA da guarda (M1): a contagem e a troca ficam na mesma transacao, mas sem trava em cad_aviamentos; um Salvar que termine entre as duas escapa (milissegundos). REPITA
+--   supabase/consultas/lossg_passo0.sql logo DEPOIS da ida: baixa_antiga tem de continuar igual a baixa_nova.
 -- GUARDA lossg440_fn (P0001, nada muda): funcao com texto inesperado (outra frente mexeu) ou sobrecarga duplicada.
--- TRAVA: so catalogo (CREATE OR REPLACE FUNCTION); nenhuma tabela e travada. Qualquer hora; idempotente (aceita o ANTES ou o DEPOIS de cada funcao).
+-- TRAVA: so catalogo (CREATE OR REPLACE FUNCTION); nenhuma tabela e travada. Qualquer hora; idempotente (aceita os 2 ANTES ou o DEPOIS de cada funcao).
 -- DEPLOY: banco ANTES do site. Ordem da frente: 400000 -> 410000 -> 420000 -> 430000 -> 440000 -> SITE -> 450000. Sem a 450000 nenhuma linha NULL nasce pelo sistema.
--- VOLTA: supabase/rollback/20261231440000_loss_estoque_aviamento_down.sql (devolve o texto de ANTES das 3 funcoes; sem _down_drop: a migration nao cria nada). O _down RECUSA (P0001 lossg440_down, nada muda)
---   se a chave _explosao_semente_vazia() estiver LIGADA (a 450000 esta por cima: o texto de ANTES baixaria a planejada das linhas vazias), se outra frente redefiniu
---   alguma das 3 funcoes por cima, ou se a volta mudaria a baixa real de algum CAD cortado (confirme com SET LOCAL app.confirmo_baixa_voltar_440000='sim'). LIFO: 450000_down -> SITE -> este.
+-- VOLTA: supabase/rollback/20261231440000_loss_estoque_aviamento_down.sql (devolve o texto OFICIAL das 3 funcoes - o das migrations 20261103176000/20261103199200 - que e o que os inversos antigos pinam; sem _down_drop: a
+--   migration nao cria nada). O _down RECUSA (P0001 lossg440_down, nada muda) se a chave _explosao_semente_vazia() estiver LIGADA (a 450000 esta por cima: o texto de ANTES baixaria a planejada
+--   das linhas vazias), se outra frente redefiniu alguma das 3 funcoes por cima, ou se a volta mudaria a baixa real de algum CAD cortado (confirme com um SET de SESSAO, nao SET LOCAL: o arquivo
+--   tem o proprio BEGIN e um SET LOCAL dado antes dele nao vale - ex.: psql -c "SET app.confirmo_baixa_voltar_440000='sim'" -f <arquivo>). LIFO: 450000_down -> SITE -> este.
 -- ATENCAO (LIFO): enquanto esta migration estiver viva, quem fixa o md5 439093c8... de _estoque_aviamento_core RECUSA:
 --   o inverso 20261103199200_down (urg_r11c_down) e reaplicar a ida 20261103199300 (urg_r11d: dependencia). Desfaca ESTA antes.
 --   (o 20261103199300_down e o seu _down_drop NAO conferem o core e passam.)
 -- Aplicar fora de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>. NUNCA \i dentro de BEGIN...ROLLBACK (o COMMIT vaza).
 -- ============================== ACCEPTED-MD5 (guarda) ==============================
 --   public._estoque_aviamento_core(uuid)
---     ANTES  439093c8501001c17e71f283b1dcef92
+--     ANTES  439093c8501001c17e71f283b1dcef92   - copia local E producao (texto igual: sem comentario de topo)
 --     DEPOIS aaa258d9ef7969bbdf9dba9e7ca293ba
 --   public._estoque_extrato_aviamento_core(uuid,uuid)
---     ANTES  2c0a9988462d3889f91d6835b3af37e9
---     DEPOIS f4d65adbdb769512bb4fac5cce02c1ce
+--     ANTES  2c0a9988462d3889f91d6835b3af37e9   - a copia local (texto SEM as linhas `--` da coluna 0 do corpo)
+--     ANTES  00759c836dd9ee40a4dcf1db427c9276   - producao: o texto OFICIAL da 20261103199200 (COM essas linhas)
+--     DEPOIS efff7ce7b58ec64a6eb9577440244319
 --   public.fn_estoque_mov_log()
---     ANTES  aa7c26935839b47e1b2afc9f0a764ef7
---     DEPOIS b3fb2a26751b8f08b277b4165211819c
+--     ANTES  aa7c26935839b47e1b2afc9f0a764ef7   - a copia local (texto SEM as linhas `--` da coluna 0 do corpo)
+--     ANTES  b50b96f26df262c55a4a9085e56bbb10   - producao: o texto OFICIAL da 20261103176000 (COM essas linhas)
+--     DEPOIS 332edc7b7c05041ae10639ceeb6ad1ba
 -- ====================================================================================
 SET client_encoding = 'UTF8';
 BEGIN;
@@ -51,17 +62,18 @@ DECLARE
   algum_antes boolean := false;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-      ('public._estoque_aviamento_core(uuid)', '439093c8501001c17e71f283b1dcef92', 'aaa258d9ef7969bbdf9dba9e7ca293ba'),
-      ('public._estoque_extrato_aviamento_core(uuid,uuid)', '2c0a9988462d3889f91d6835b3af37e9', 'f4d65adbdb769512bb4fac5cce02c1ce'),
-      ('public.fn_estoque_mov_log()', 'aa7c26935839b47e1b2afc9f0a764ef7', 'b3fb2a26751b8f08b277b4165211819c')
-    ) AS t(sig, antes, depois)
+      ('public._estoque_aviamento_core(uuid)', '439093c8501001c17e71f283b1dcef92', '439093c8501001c17e71f283b1dcef92', 'aaa258d9ef7969bbdf9dba9e7ca293ba'),
+      ('public._estoque_extrato_aviamento_core(uuid,uuid)', '2c0a9988462d3889f91d6835b3af37e9', '00759c836dd9ee40a4dcf1db427c9276', 'efff7ce7b58ec64a6eb9577440244319'),
+      ('public.fn_estoque_mov_log()', 'aa7c26935839b47e1b2afc9f0a764ef7', 'b50b96f26df262c55a4a9085e56bbb10', '332edc7b7c05041ae10639ceeb6ad1ba')
+    ) AS t(sig, antes, antes_oficial, depois)
   LOOP
     i := i + 1;
     v := md5(pg_get_functiondef(to_regprocedure(r.sig)));
-    IF v IS DISTINCT FROM r.antes AND v IS DISTINCT FROM r.depois THEN
+    IF v IS DISTINCT FROM r.antes AND v IS DISTINCT FROM r.antes_oficial AND v IS DISTINCT FROM r.depois THEN
       RAISE EXCEPTION 'lossg440_fn: % com texto inesperado (md5 %) - outra frente mexeu; gere de novo', r.sig, coalesce(v, 'ausente') USING ERRCODE = 'P0001';
     END IF;
-    IF v = r.antes THEN
+    -- "ainda vai trocar" = alguma funcao NAO esta no DEPOIS (vale para os 2 ANTES: copia local e producao)
+    IF v IS DISTINCT FROM r.depois THEN
       algum_antes := true;
     END IF;
     PERFORM set_config('app.lossg440_antes_' || i, (SELECT coalesce(p.proacl::text, '') || '|' || p.prosecdef::text || p.provolatile::text || coalesce(p.proconfig::text, '') || p.prorettype::regtype::text || p.proowner::regrole::text || '|' || pg_get_function_arguments(p.oid) FROM pg_proc p WHERE p.oid = to_regprocedure(r.sig)), true);
@@ -69,13 +81,14 @@ BEGIN
   IF (SELECT count(*) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname IN ('_estoque_aviamento_core', '_estoque_extrato_aviamento_core', 'fn_estoque_mov_log')) <> 3 THEN
     RAISE EXCEPTION 'lossg440_fn: sobrecarga inesperada de uma das 3 funcoes' USING ERRCODE = 'P0001';
   END IF;
-  -- a baixa real nao pode mudar na ida: so confere enquanto a troca ainda vai acontecer
+  -- a baixa real nao pode mudar na ida: so confere enquanto a troca ainda vai acontecer (a mesma conta de supabase/consultas/lossg_passo0_linhas.sql)
   IF algum_antes THEN
     SELECT count(*) INTO n
       FROM public.cad_aviamentos ca JOIN public.cad c ON c.id = ca.cad_id AND c.enviado_corte
-     WHERE COALESCE(NULLIF(ca.quantidade_separar, 0), ca.quantidade_enviar, 0) <> COALESCE(ca.quantidade_separar, 0);
+     WHERE ca.aviamento_id IS NOT NULL
+       AND COALESCE(NULLIF(ca.quantidade_separar, 0), ca.quantidade_enviar, 0) <> COALESCE(ca.quantidade_separar, 0);
     IF n > 0 THEN
-      RAISE EXCEPTION 'lossg_baixa_mudaria: % linhas', n USING ERRCODE = 'P0001';
+      RAISE EXCEPTION 'lossg_baixa_mudaria: % linhas - a baixa real de CAD cortado mudaria; rode supabase/consultas/lossg_passo0_linhas.sql para ver quais (o dono decide: manter o estoque de hoje = supabase/consultas/lossg_manter_estoque.sql); nada mudou', n USING ERRCODE = 'P0001';
     END IF;
   END IF;
 END
@@ -248,6 +261,15 @@ CREATE OR REPLACE FUNCTION public._estoque_extrato_aviamento_core(_tenant uuid, 
  SET search_path TO 'public'
 AS $function$
 #variable_conflict use_column
+  -- [urg R3 T14] Extrato ("Historico") de UM aviamento, por variante (bucket = COALESCE(variante, variante UNICA do aviamento), o
+  -- av_sole do _estoque_aviamento_core; "Sem variante" = bucket NULL), so leitura. Mesmas fontes e condicoes do core: item nao
+  -- cancelado de OC 'recebido' (quantidade_recebida, senao a pedida); CAD enviado ao PCP com a MESMA expressao do baixa_cad
+  -- (COALESCE(quantidade_separar, 0): so o numero informado, 0 e vazio baixam 0 - regra da 20261231440000); OS baixada. Saida por CAD: a contribuicao ATUAL C vira a linha-base
+  -- 'explosao' (C - Sigma ajustes, data/quem do envio) + uma linha 'explosao_ajuste' por transacao (txid) do estoque_mov_log gravada
+  -- DEPOIS do ultimo envio daquele CAD (hora/quem exatos; delta liquido <> 0). Sigma por bucket = recebido - baixa do core POR
+  -- CONSTRUCAO (Ruling A17); core_* repetidos. Envio = audit_log (ultima transicao enviado_corte -> true) senao data_enviado_corte (DIA =
+  -- meia-noite no fuso da loja) senao sem data; OC = audit (status -> recebido) senao data de entrega; OS = audit (baixado -> true)
+  -- senao data de corte/solicitacao. Quem = so o NOME (A21). Loja errada/item inexistente = conjunto vazio.
 DECLARE
   v_tz text;
 BEGIN
@@ -432,6 +454,16 @@ CREATE OR REPLACE FUNCTION public.fn_estoque_mov_log()
  SECURITY DEFINER
  SET search_path TO 'public'
 AS $function$
+  -- [urg R3 T13] Log das mudancas do "a separar" (cad_aviamentos) e do "a enviar" (cad_etiquetas) de CAD JA ENVIADO ao PCP
+  -- (cad.enviado_corte = true, join no cad - a loja vem dele), DAQUI EM DIANTE: guarda quando (created_at), quem (created_by =
+  -- auth.uid()) e a transacao (txid) de cada mudanca que o Extrato de estoque (T14) explica. Gatilhos de STATEMENT com tabelas de
+  -- transicao (novas/antigas), um por evento, nas 2 tabelas. Contribuicao do aviamento = a MESMA expressao do baixa_cad do
+  -- _estoque_aviamento_core; do insumo = quantidade_enviar e enviar_por_tamanho CRUS (o extrato aplica a regra do
+  -- _estoque_etiqueta_core). INSERT => antes 0; DELETE => depois 0; UPDATE casado por id: mesma chave (cad, item, variante, cor) =>
+  -- 1 linha so se a contribuicao mudou; chave mudou => sai da velha (depois 0) e entra na nova (antes 0). Linha sem contribuicao
+  -- (0 e enviar_por_tamanho vazio) nao entra nem sai. O DELETE+INSERT do Salvar do CAD na MESMA txn gera -X/+Y com o mesmo txid (o
+  -- leitor soma por txid). Cascata do cad excluido nao loga (o cad ja sumiu no join), como o core, que tambem o tira.
+  -- [loss 440000] Contribuicao do aviamento = COALESCE(quantidade_separar, 0): so o numero informado (0 e vazio contribuem 0; nunca caem na planejada), igual ao core e ao extrato.
 BEGIN
   -- [loss 440000] a baixa de aviamento e SO o numero informado em quantidade_separar (NULL e 0 = 0), a MESMA do core e do extrato de estoque.
   IF TG_TABLE_NAME = 'cad_aviamentos' THEN
@@ -635,10 +667,10 @@ DECLARE
   i int := 0;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-      ('public._estoque_aviamento_core(uuid)', '439093c8501001c17e71f283b1dcef92', 'aaa258d9ef7969bbdf9dba9e7ca293ba'),
-      ('public._estoque_extrato_aviamento_core(uuid,uuid)', '2c0a9988462d3889f91d6835b3af37e9', 'f4d65adbdb769512bb4fac5cce02c1ce'),
-      ('public.fn_estoque_mov_log()', 'aa7c26935839b47e1b2afc9f0a764ef7', 'b3fb2a26751b8f08b277b4165211819c')
-    ) AS t(sig, antes, depois)
+      ('public._estoque_aviamento_core(uuid)', '439093c8501001c17e71f283b1dcef92', '439093c8501001c17e71f283b1dcef92', 'aaa258d9ef7969bbdf9dba9e7ca293ba'),
+      ('public._estoque_extrato_aviamento_core(uuid,uuid)', '2c0a9988462d3889f91d6835b3af37e9', '00759c836dd9ee40a4dcf1db427c9276', 'efff7ce7b58ec64a6eb9577440244319'),
+      ('public.fn_estoque_mov_log()', 'aa7c26935839b47e1b2afc9f0a764ef7', 'b50b96f26df262c55a4a9085e56bbb10', '332edc7b7c05041ae10639ceeb6ad1ba')
+    ) AS t(sig, antes, antes_oficial, depois)
   LOOP
     i := i + 1;
     IF md5(pg_get_functiondef(to_regprocedure(r.sig))) IS DISTINCT FROM r.depois THEN
