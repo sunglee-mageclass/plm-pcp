@@ -1,4 +1,4 @@
-// Conteúdo do Manual — OTB, Integração, Exportar e Importar.
+// Conteúdo do Manual — OTB, Integração, Exportar, Importar e Auditoria.
 import { p, type ConteudoTelas, type SecaoConteudoManual } from "./tipos";
 
 const OTB: SecaoConteudoManual[] = [
@@ -469,10 +469,179 @@ const IMPORTAR: SecaoConteudoManual[] = [
   },
 ];
 
-/** Telas dos módulos OTB, Integração, Exportar e Importar documentadas à mão. */
+const AUDITORIA: SecaoConteudoManual[] = [
+  {
+    id: "para-que-serve",
+    titulo: "Para que serve, onde fica e quem vê",
+    intro: [
+      p("A Auditoria mostra quem fez o quê e quando em todo o sistema: cada gravação, confirmação, aprovação, exclusão, baixa de estoque, pagamento e até a própria exportação da Auditoria. É o histórico oficial da loja para conferir mudanças, tirar dúvidas e rastrear qualquer ação."),
+      p("Onde fica: no menu lateral, em Sistema › Auditoria (depois de Integração; não fica em Operação e o botão Admin não acende junto). O nome “Auditoria” não pode ser renomeado nas nomenclaturas da loja, para que o suporte e os administradores sempre a encontrem pelo mesmo nome."),
+      p("Quem pode ver: o super admin, o admin da loja e qualquer usuário que tenha recebido a permissão “Ver Auditoria”."),
+    ],
+    campos: [
+      { campo: "permissao", rotulo: "Permissão “Ver Auditoria” (só Leitor)", ajuda: [
+        p("Só o super admin pode conceder “Ver Auditoria”, sempre individualmente no usuário — um papel nunca carrega essa permissão."),
+        p("A permissão tem apenas Leitor (ver), sem opção de Editor, porque a Auditoria só consulta e exporta (não há nada para editar nela)."),
+        p("Atenção: o papel antigo “admin” (diferente do admin da loja) não vê a Auditoria nem o item no menu."),
+      ] },
+    ],
+  },
+  {
+    id: "como-usar",
+    titulo: "Como consultar a Auditoria",
+    intro: [
+      p("Você encontra o que precisa combinando a lupa com o painel de Filtros, abre qualquer gravação para ver campo por campo o que mudou e, se precisar, exporta o recorte em Excel."),
+    ],
+    campos: [
+      { campo: "consultar", rotulo: "Achar e abrir um registro", ajuda: [
+        { tipo: "passos", itens: [
+          "Abra o menu Sistema › Auditoria.",
+          "Para achar um item específico, clique na lupa e digite a REF, o nome, o SKU, o nº de OC ou um trecho do texto (a partir de 3 letras). A busca roda sozinha após uma pequena pausa ou na hora ao apertar Enter.",
+          "Clique em “Filtros” para estreitar por Pessoa, Período, Ação, Área, Loja (só super admin) ou ligar “Mostrar automáticos”.",
+          "Clique em qualquer linha da lista para abrir o detalhe e ver cada campo alterado (de → para) ou a “Ficha do que foi excluído”.",
+          "Dentro do detalhe, use “Ver tudo deste produto” ou “Ver tudo desta pessoa neste dia” para seguir o rastro sem preencher filtros à mão.",
+          "Para baixar o recorte que está na tela, clique em “Exportar Excel”.",
+        ] },
+      ] },
+    ],
+  },
+  {
+    id: "busca-filtros",
+    titulo: "Busca e filtros",
+    intro: [
+      p("Uma única lupa no cabeçalho e o painel recolhível “Filtros” controlam tudo o que entra na lista e no Excel. “Limpar filtros” zera o painel (e a etiqueta de produto), mas mantém o que você digitou na lupa."),
+    ],
+    campos: [
+      { campo: "busca", rotulo: "Busca (lupa única)", ajuda: [
+        p("Procura por REF, nome, SKU, nº de OC ou texto livre. Começa a valer a partir de 3 letras (com 1 ou 2 letras aparece o aviso “Digite pelo menos 3 letras para buscar.” e nenhuma consulta é feita)."),
+        p("A busca espera uma pequena pausa depois de digitar — ou dispara na hora ao apertar Enter — para não recarregar a lista a cada letra."),
+        p("Quando a busca encontra muitos itens, ela para nos 200 primeiros produtos e mostra um aviso no topo para você refinar por nome mais completo, período ou pessoa."),
+      ] },
+      { campo: "pessoa", rotulo: "Pessoa", ajuda: [
+        p("Mostra quem já registrou ações na loja, incluindo pessoas que já saíram do cadastro — identificadas como “(removida)” — e a opção “Sistema (ações automáticas)”."),
+        p("Para o super admin, trocar a Loja limpa a Pessoa escolhida (já que cada loja tem sua equipe)."),
+      ] },
+      { campo: "periodo", rotulo: "Período", ajuda: [
+        p("Traz os atalhos “Hoje”, “7 dias” e “30 dias” e os campos “De” e “Até” para escolher datas livres (com “Limpar período” para tirar as datas)."),
+        p("O dia vale sempre no horário (fuso) da loja, nunca no relógio do seu computador. Data inválida ou período invertido (De depois de Até) mostra aviso e bloqueia a consulta até você ajustar."),
+      ] },
+      { campo: "acao", rotulo: "Ação (35 verbos)", ajuda: [
+        p("Permite marcar uma ou mais ações entre os 35 verbos do sistema (como Criou, Editou, Excluiu, Salvou, Enviou à Explosão, Enviou para PCP, Fechou o custo, Pagou, Confirmou o CQ, Exportou…)."),
+        p("Ações agrupadas em “Editou”: “Confirmou sobra” e “Regerou SKUs” não têm opção separada no filtro de Ação — elas entram sob “Editou”. Continuam fáceis de achar por Área, Pessoa, Período ou busca, e ao abrir o detalhe mostram o rótulo exato (“Confirmou sobra” ou “Regerou SKUs”)."),
+      ] },
+      { campo: "area", rotulo: "Área (13 áreas)", ajuda: [
+        p("Agrupa os registros nas 13 áreas do sistema: Planejamento e Desenvolvimento, Explosão, PCP e Serviços, CQ e Expedição, Estoque, Compras, Financeiro, Cadastros, Usuários e permissões, Configurações, Integração, Sistema e Outros."),
+      ] },
+      { campo: "loja", rotulo: "Loja", quando: "só super admin", ajuda: [
+        p("Filtra uma loja específica ou “Todas as lojas”. Para os demais perfis este filtro não aparece — a tela mostra sempre a loja ativa."),
+      ] },
+      { campo: "automaticos", rotulo: "Mostrar automáticos", ajuda: [
+        p("As ações automáticas do sistema (rotinas e manutenção) ficam ocultas por padrão para não poluir a lista do dia a dia."),
+        p("Quando existem ações automáticas escondidas no recorte atual, aparece um aviso no topo com o botão “Mostrar automáticos” para exibi-las na hora; você também pode ligar ou desligar a chave dentro do painel de Filtros."),
+      ] },
+      { campo: "produto", rotulo: "Etiqueta “Produto”", quando: "ao clicar em “Ver tudo deste produto”", ajuda: [
+        p("Quando você clica em “Ver tudo deste produto” dentro de um detalhe, aparece uma etiqueta “Produto: …” no topo da lista mostrando tudo o que aconteceu com aquele produto em qualquer área. Clique no “×” da etiqueta (ou em “Limpar filtros”) para voltar à lista geral."),
+      ] },
+    ],
+  },
+  {
+    id: "lista-detalhe",
+    titulo: "Lista em grupos e detalhe",
+    intro: [
+      p("Cada linha da lista representa 1 gravação (um grupo de alterações feitas juntas na mesma ação)."),
+    ],
+    campos: [
+      { campo: "linha_grupo", rotulo: "1 linha = 1 gravação", ajuda: [
+        p("Mostra o verbo (ação principal), o nome do produto ou registro, quem fez, a data e hora no fuso da loja, quantas alterações entraram naquela gravação e a área (e o nome da loja, para o super admin)."),
+      ] },
+      { campo: "detalhe", rotulo: "Abrir o detalhe (de → para e Ficha do que foi excluído)", ajuda: [
+        p("Clicar na linha abre cada alteração campo por campo, mostrando o valor anterior e o novo (antes → depois)."),
+        p("Quando um registro foi excluído, o detalhe mostra a “Ficha do que foi excluído” com os dados que ele tinha antes de sair."),
+        p("O sistema troca códigos internos pelos nomes legíveis de pessoas, cores, fornecedores e demais cadastros. Se a busca desses nomes falhar na hora de abrir, aparece um aviso com “Tentar de novo” — uma falha de rede nunca é tratada como cadastro removido."),
+      ] },
+      { campo: "atalhos", rotulo: "Atalhos do detalhe", ajuda: [
+        { tipo: "lista", itens: [
+          "“Ver tudo deste produto”: aplica o filtro direto daquele produto (mostrando a etiqueta “Produto” no topo) e limpa os demais filtros, mantendo só a loja e a chave dos automáticos.",
+          "“Ver tudo desta pessoa neste dia” (ou “Ver tudo do sistema neste dia” quando a ação foi automática): filtra tudo o que aquela pessoa (ou o sistema) fez naquele dia da loja.",
+        ] },
+      ] },
+      { campo: "carregar_mais", rotulo: "Carregar mais", ajuda: [
+        p("A lista carrega em páginas de 50 gravações. Quando há mais registros, o botão “Carregar mais” no fim da lista traz a página seguinte. Se houver erro ao carregar mais, tudo o que já estava na tela permanece visível com o botão “Tentar de novo”."),
+      ] },
+    ],
+  },
+  {
+    id: "avisos-privacidade",
+    titulo: "Avisos e privacidade de custo",
+    intro: [
+      p("A Auditoria nunca esconde um corte em silêncio e respeita o sigilo de custos e preços do seu perfil."),
+    ],
+    campos: [
+      { campo: "custos_ocultos", rotulo: "Valores de custo e preço escondidos", ajuda: [
+        p("Quem não tem permissão para ver custos continua vendo quem fez a ação e quando ela aconteceu, mas os valores de custo e preço ficam escondidos com o texto “sem permissão para ver valores” (nunca como traço ou campo vazio), e um aviso no topo explica isso."),
+      ] },
+      { campo: "texto_resumido", rotulo: "“(texto resumido)”", ajuda: [
+        p("Quando o sistema encurta a frase da descrição para não expor valores escondidos, aparece a marca “(texto resumido)” ao lado dela. Os campos que você tem permissão para ver continuam completos logo abaixo."),
+      ] },
+      { campo: "limite_grupo", rotulo: "Gravações com mais de 500 alterações", ajuda: [
+        p("O sistema mostra até 500 alterações por gravação. Se uma mesma gravação tiver mais do que isso, o detalhe avisa quantas de quantas estão sendo exibidas (“Mostrando N de M alterações”) para você refinar o filtro."),
+      ] },
+      { campo: "transacoes_longas", rotulo: "Operações muito longas", ajuda: [
+        p("Uma operação muito longa (como uma importação ou atualização em massa) só entra na Auditoria depois que termina de gravar; se você já estava com a tela aberta, recarregue a lista para vê-la."),
+      ] },
+    ],
+  },
+  {
+    id: "exportar-excel",
+    titulo: "Exportar Excel",
+    intro: [
+      p("O botão “Exportar Excel” gera uma planilha (.xlsx) com o recorte exato dos filtros atuais — busca, produto, pessoa, período, ação, área, loja e “Mostrar automáticos”. Enquanto houver algum filtro inválido, o botão fica desabilitado."),
+    ],
+    campos: [
+      { campo: "limites_abas", rotulo: "Teto de 5.000 linhas e as 2 abas do arquivo", ajuda: [
+        p("Cada exportação traz até 5.000 linhas da Auditoria. Se houver mais registros com os filtros atuais, o arquivo para nas 5.000 primeiras linhas e avisa na tela e na aba “Resumo” para você refinar o período, a pessoa ou a área e exportar de novo."),
+        { tipo: "lista", itens: [
+          "Aba “Auditoria”: 1 linha por alteração registrada, com 11 colunas (Quando, Quem, Origem, Loja, Ação, Área, Produto ou registro, Entidade, Descrição, Alterações e Avisos).",
+          "Aba “Resumo”: data e hora da geração, número de linhas, todos os filtros aplicados e os avisos de corte ou sigilo (teto de 5.000 linhas, gravações com mais de 500 alterações, busca nos 200 produtos, valores escondidos e automáticos de fora).",
+        ] },
+        p("O arquivo baixa com o nome auditoria-AAAA-MM-DD.xlsx (data no horário da loja). Os valores de custo e preço escondidos para o seu acesso continuam escondidos no Excel como “sem permissão para ver valores”."),
+      ] },
+      { campo: "registro_exportacao", rotulo: "A própria exportação fica registrada na Auditoria", ajuda: [
+        p("Toda exportação para Excel gera um registro na própria Auditoria com a ação “Exportou”, guardando quem exportou, a data e hora, os filtros usados e o número de linhas baixadas."),
+        p("Sem registro, sem download: se o registro da exportação falhar (ou se falhar a leitura de alguma página ou dos nomes), nenhum arquivo é baixado e aparece um aviso de erro com “Tentar de novo”."),
+      ] },
+    ],
+  },
+  {
+    id: "falhas-registro",
+    titulo: "Alerta de falhas de registro e ações críticas",
+    intro: [
+      p("O sistema monitora se alguma tentativa de gravar na Auditoria falhou e protege as ações críticas para que nenhuma delas aconteça sem rastro."),
+    ],
+    campos: [
+      { campo: "alerta_24h", rotulo: "Alerta de falhas nas últimas 24 horas", quando: "só super admin", ajuda: [
+        p("Quando houve alguma falha ao gravar na Auditoria nas últimas 24 horas, o super admin vê o alerta “N falhas de registro nas últimas 24 horas” no topo da tela, com o botão “Ver as falhas” para abrir os detalhes (horário, área/operação, mensagem, pessoa e loja)."),
+        p("Sem falhas nas últimas 24 horas, o alerta não aparece. Os demais perfis não veem esse alerta."),
+      ] },
+      { campo: "acoes_criticas", rotulo: "Ações críticas barradas se o registro falhar", ajuda: [
+        p("Nas ações mais sensíveis do sistema, se o registro na Auditoria falhar, a própria ação é barrada e não conclui — assim nada crítico fica sem histórico. Isso vale para:"),
+        { tipo: "lista", itens: [
+          "baixa de estoque;",
+          "pagar parcela;",
+          "fechar ou reabrir custo, preço e lacrado;",
+          "alterar permissões ou usuários;",
+          "exportar a Auditoria para Excel.",
+        ] },
+      ] },
+    ],
+  },
+];
+
+/** Telas dos módulos OTB, Integração, Exportar, Importar e Auditoria documentadas à mão. */
 export const OUTROS_CONTEUDO: ConteudoTelas = {
   otb: OTB,
   integracao: INTEGRACAO,
   exportar_dados: EXPORTAR_DADOS,
   importar: IMPORTAR,
+  auditoria: AUDITORIA,
 };

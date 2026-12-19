@@ -6,7 +6,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouterState } from "@tanstack/react-router";
 import { useAuth } from "@/hooks/useAuth";
+import { useAcessoAuditoria } from "@/hooks/useAcessoAuditoria";
 import { useTenantModules } from "@/hooks/useTenantModules";
+import { CHAVE_AUDITORIA } from "@/lib/auditoria/permissao";
 import { useSystemIdentity } from "@/hooks/useSystemIdentity";
 import { useTabLabels } from "@/hooks/useTabLabels";
 import { Breadcrumb } from "@/components/shared/Breadcrumb";
@@ -79,6 +81,7 @@ function secoesDaTela(tela: TelaManual): SecaoConteudo[] {
 
 export function ManualPage() {
   const { canView } = useAuth();
+  const { pode: podeVerAuditoria } = useAcessoAuditoria();
   const { modules, isStockOnly, isModuleEnabled, pronto, erro, tentando, tentarDeNovo } =
     useTenantModules();
   const { nome_sistema } = useSystemIdentity();
@@ -95,14 +98,14 @@ export function ManualPage() {
       modules,
       isStockOnly,
       criacaoLigada: isModuleEnabled("criacao"),
-      podeVer: (pageKey) => canView(pageKey),
+      podeVer: (pageKey) => (pageKey === CHAVE_AUDITORIA ? podeVerAuditoria : canView(pageKey)),
     }).filter((m) => m.moduleKey !== "manual");
     // Ordem do menu = a mesma da sidebar (Operação → Cadastro → Sistema), p/ a pessoa achar a tela
     // no Manual onde ela está no menu lateral.
     const guia = moduloGuiaGeral(conteudoDaTela("manual").length > 0);
     // "Guia geral" (conteúdo transversal, pageKey `manual`) vai no TOPO e vale p/ todos os logados.
     return [...(guia ? [guia] : []), ...ordenarComoSidebar(arvore)];
-  }, [pronto, modules, isStockOnly, isModuleEnabled, canView]);
+  }, [pronto, modules, isStockOnly, isModuleEnabled, canView, podeVerAuditoria]);
 
   // Lista achatada de telas (na ordem da árvore) p/ a seleção à direita.
   const telas = useMemo(() => estrutura.flatMap((m) => m.telas), [estrutura]);
