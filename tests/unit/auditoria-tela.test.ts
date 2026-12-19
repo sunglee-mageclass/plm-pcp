@@ -14,18 +14,25 @@ type Resp = { data: unknown; error: unknown };
 const h = vi.hoisted(() => ({
   auth: { loading: false, isSuperAdmin: false, isTenantAdmin: true, isAdmin: true, permissions: [] as { pagina: string; pode_ver: boolean; pode_editar: boolean }[], user: { id: "u1" } },
   mods: { erro: false, tentando: false, isLoading: false, tentarDeNovo: () => {} },
+  tenantId: "37889b78-fffb-404b-8c75-18b7e50a1d9b",
   mobile: false,
   chamadas: [] as { nome: string; args: any }[],
+  ordemEventos: [] as string[],
   rpc: ((_n: string, _a: any) => ({ data: null, error: null })) as (n: string, a: any) => { data: unknown; error: unknown } | Promise<{ data: unknown; error: unknown }>,
   lojas: [] as { id: string; nome: string }[],
   navegou: [] as string[],
   xlsx: null as null | { nome: string; abas: { nome: string; matriz: (string | number)[][] }[] },
+  xlsxCount: 0,
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
 }));
 
 vi.mock("@/integrations/supabase/client", () => ({
   supabase: {
-    rpc: (nome: string, args: any) => { h.chamadas.push({ nome, args }); return Promise.resolve().then(() => h.rpc(nome, args)); },
+    rpc: (nome: string, args: any) => {
+      h.chamadas.push({ nome, args });
+      if (nome === "auditoria_registrar_exportacao") h.ordemEventos.push("registrar");
+      return Promise.resolve().then(() => h.rpc(nome, args));
+    },
     from: (_t: string) => ({ select: () => ({ order: () => Promise.resolve({ data: h.lojas, error: null }) }) }),
   },
 }));
@@ -42,8 +49,8 @@ vi.mock("@/hooks/useTenantModules", () => ({
 }));
 vi.mock("@/hooks/useStoreTimezone", () => ({ useStoreTimezone: () => "America/Sao_Paulo" }));
 vi.mock("@/hooks/useActiveTenantId", () => ({
-  useActiveTenant: () => ({ tenantId: "37889b78-fffb-404b-8c75-18b7e50a1d9b", resolvido: true, erro: false, tentando: false, tentarDeNovo: () => {} }),
-  useActiveTenantId: () => "37889b78-fffb-404b-8c75-18b7e50a1d9b",
+  useActiveTenant: () => ({ tenantId: h.tenantId, resolvido: true, erro: false, tentando: false, tentarDeNovo: () => {} }),
+  useActiveTenantId: () => h.tenantId,
 }));
 vi.mock("@/hooks/useFilterUsage", () => ({ useFilterUsage: () => ({ counts: {}, record: vi.fn() }) }));
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => h.mobile }));
@@ -63,13 +70,19 @@ vi.mock("xlsx", () => ({
     aoa_to_sheet: (matriz: unknown[][]) => ({ matriz }),
     book_append_sheet: (wb: any, ws: any, nome: string) => { wb.abas.push({ nome, matriz: ws.matriz }); },
   },
-  writeFile: (wb: any, nome: string) => { h.xlsx = { nome, abas: wb.abas }; },
+  writeFile: (wb: any, nome: string) => {
+    h.ordemEventos.push("xlsx");
+    h.xlsxCount++;
+    h.xlsx = { nome, abas: wb.abas };
+  },
 }));
 
 import { createElement } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { montar, esperar, aguardar, clicar, digitar, botaoPorTexto } from "./_fix_hidratacao/dom-helpers";
 import { Route } from "@/routes/_authenticated/admin/auditoria";
+import { deveRepetirConsultaAuditoria } from "@/components/auditoria/useAuditoria";
+import { RespostaAuditoriaInvalida } from "@/lib/auditoria/leitor";
 import { AREAS_POR_TABELA } from "../fixtures/audit-campos-sensiveis";
 import { TEXTO_VALOR_OCULTO } from "@/lib/audit-legivel";
 
@@ -188,15 +201,17 @@ const campo = (rotulo: string) => {
 };
 
 let desmontar: (() => Promise<void>) | null = null;
-async function abrir() {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+async function abrir(qc?: QueryClient) {
+  const client = qc ?? new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const C = (Route as any).options.component;
-  const m = await montar(createElement(QueryClientProvider, { client: qc }, createElement(C)));
+  const m = await montar(createElement(QueryClientProvider, { client }, createElement(C)));
   desmontar = m.desmontar;
+  return client;
 }
-async function abrirELer() {
-  await abrir();
+async function abrirELer(qc?: QueryClient) {
+  const client = await abrir(qc);
   await aguardar(() => gruposNaTela().length > 0, "grupos na tela");
+  return client;
 }
 async function abrirFiltros() {
   await clicar(q('button[aria-label="Filtros"]')!);
@@ -228,12 +243,15 @@ const ABRIR_GRUPO = async (i: number) => { await clicar(gruposNaTela()[i].queryS
 beforeEach(() => {
   h.auth = { loading: false, isSuperAdmin: false, isTenantAdmin: true, isAdmin: true, permissions: [], user: { id: "u1" } };
   h.mods = { erro: false, tentando: false, isLoading: false, tentarDeNovo: () => {} };
+  h.tenantId = LOJA_A;
   h.mobile = false;
   h.chamadas = [];
+  h.ordemEventos = [];
   h.rpc = servidorPadrao;
   h.lojas = [{ id: LOJA_A, nome: "Loja Teste" }, { id: LOJA_B, nome: "Loja Dois" }];
   h.navegou = [];
   h.xlsx = null;
+  h.xlsxCount = 0;
   Object.values(h.toast).forEach((f) => f.mockClear());
 });
 afterEach(async () => { await desmontar?.(); desmontar = null; document.body.innerHTML = ""; });
@@ -515,7 +533,10 @@ describe("filtros", () => {
     await clicar(botaoPorTexto("7 dias")!);
     await aguardar(() => !!filtrosDa(ultimaListar()).de, "período aplicado");
     await clicar(botaoPorTexto("Limpar filtros")!);
-    await aguardar(() => filtrosDa(ultimaListar()).de === undefined, "filtros limpos");
+    await aguardar(() => botaoPorTexto("Limpar filtros") === null, "filtros limpos");
+    // com staleTime (M-5), voltar ao filtro vazio reaproveita o cache; a exportação confirma que `montados.filtros` voltou a `{}`
+    await clicar(botaoPorTexto("Exportar Excel")!);
+    await aguardar(() => h.xlsx !== null, "exportação sem filtros");
     expect(Object.keys(filtrosDa(ultimaListar()))).toEqual([]);
   });
 });
@@ -535,10 +556,12 @@ describe("atalhos do detalhe", () => {
     expect(f).toEqual({ modelo_id: MODELO }); // admin da loja: sem tenant_id, sem busca, sem período
     expect(listar().some((c) => filtrosDa(c).busca !== undefined)).toBe(false);
     expect(q('[data-testid="auditoria-etiqueta-produto"]')!.textContent).toContain("Produto: REF 4821");
-    // a pessoa tira a etiqueta: volta a lista sem produto
+    // a pessoa tira a etiqueta: volta a lista sem produto (reaproveita o cache de `{}` via staleTime e remove `modelo_id` dos filtros ativos)
     await clicar(q('button[aria-label="Tirar o filtro de produto"]')!);
-    await aguardar(() => filtrosDa(ultimaListar()).modelo_id === undefined, "lista sem o produto");
-    expect(q('[data-testid="auditoria-etiqueta-produto"]')).toBeNull();
+    await aguardar(() => q('[data-testid="auditoria-etiqueta-produto"]') === null, "etiqueta removida");
+    await clicar(botaoPorTexto("Exportar Excel")!);
+    await aguardar(() => h.xlsx !== null, "exportação sem o produto");
+    expect(filtrosDa(ultimaListar()).modelo_id).toBeUndefined();
   });
 
   it("I-1: o super admin manda `modelo_id` + `tenant_id` do GRUPO (nunca mistura lojas) e o Excel/Resumo diz \"Produto\"", async () => {
@@ -808,5 +831,286 @@ describe("celular (360 px) e teclado: o que dá para provar sem navegador", () =
     expect(campo("Pessoa")).toBeNull();
     await abrirFiltros();
     expect(campo("Pessoa")).toBeTruthy();
+  });
+});
+
+// ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+describe("Rodada 1 — I-2, auditoria_registrar_exportacao (§12.1), M-1, M-4, M-5, M-6, M-7, M-10, M-13", () => {
+  it("I-2: erro no Excel → digitar 2 letras bloqueia 'Tentar de novo' (disabled e nenhuma chamada nova)", async () => {
+    let n = 0;
+    h.rpc = (nome, a) => {
+      if (nome !== "auditoria_listar") return servidorPadrao(nome, a);
+      n++;
+      if (n === 1) return ok(pagina([G_ENVIO]));
+      return erro("timeout", "57014");
+    };
+    await abrirELer();
+    await clicar(botaoPorTexto("Exportar Excel")!);
+    await aguardar(() => /Não foi possível gerar o Excel/.test(texto()), "alerta de erro do Excel");
+
+    const inp = await abrirBusca();
+    await digitar(inp, "ab");
+    await esperar(700);
+    expect(texto()).toContain("Digite pelo menos 3 letras");
+
+    const btnTentar = botaoPorTexto("Tentar de novo") as HTMLButtonElement | null;
+    expect(btnTentar).toBeTruthy();
+    expect(btnTentar!.disabled).toBe(true);
+    const antes = h.chamadas.length;
+    await clicar(btnTentar!);
+    await esperar(50);
+    expect(h.chamadas.length).toBe(antes);
+    expect(h.xlsx).toBeNull();
+  });
+
+  it("§12.1: chama `auditoria_registrar_exportacao` ANTES de baixar o Excel, com os mesmos `_filtros` e `_linhas`", async () => {
+    await abrirELer();
+    await abrirFiltros();
+    await marcarNaLista("Área", "Explosão");
+    await aguardar(() => !!listar().find((c) => filtrosDa(c).areas?.includes("explosao")), "filtro de área aplicado");
+    h.ordemEventos = [];
+    await clicar(botaoPorTexto("Exportar Excel")!);
+    await aguardar(() => h.xlsx !== null, "arquivo gerado");
+
+    const reg = h.chamadas.filter((c) => c.nome === "auditoria_registrar_exportacao");
+    expect(reg).toHaveLength(1);
+    expect(reg[0].args).toEqual({ _filtros: { areas: ["explosao"] }, _linhas: 2 });
+    expect(h.ordemEventos).toEqual(["registrar", "xlsx"]);
+  });
+
+  it("§12.1 (sem registro, sem exportação): falha em `auditoria_registrar_exportacao` mostra erro em PT e NÃO baixa o arquivo", async () => {
+    h.rpc = (nome, a) => {
+      if (nome === "auditoria_registrar_exportacao") return erro("auditoria_obrigatoria: audit_log", "P0001");
+      return servidorPadrao(nome, a);
+    };
+    await abrirELer();
+    await clicar(botaoPorTexto("Exportar Excel")!);
+    await aguardar(() => /Não foi possível gerar o Excel/.test(texto()), "erro na tela");
+    expect(texto()).toContain("registrá-la na Auditoria");
+    expect(h.xlsx).toBeNull();
+    expect(h.xlsxCount).toBe(0);
+  });
+
+  it("§12.1: grupo com verbo `exportou` mostra 'Exportou' e formata 'Filtros usados' resolvendo nomes de pessoa e loja", async () => {
+    h.auth = { ...h.auth, isSuperAdmin: true, isTenantAdmin: false };
+    const G_EXP = grupo({
+      chave: `t:2026-12-19T14:00:00.000000|${ANA}|${LOJA_A}`,
+      verbo: "exportou",
+      area: "sistema",
+      rotulo: null,
+      modelo_id: null,
+      linhas: [linha({
+        id: "e1",
+        acao: "editar",
+        entidade: "Auditoria",
+        tabela: "audit_log",
+        verbo: "exportou",
+        area: "sistema",
+        rotulo: null,
+        modelo_id: null,
+        descricao: "Exportou a Auditoria para Excel",
+        dados: {
+          "Linhas exportadas": { de: null, para: 42 },
+          "Filtros usados": { de: null, para: { busca: "camisa", user_id: ANA, tenant_id: LOJA_A, areas: ["compras"] } },
+        },
+      })],
+    });
+    h.rpc = (n, a) => (n === "auditoria_listar" ? ok(pagina([G_EXP])) : servidorPadrao(n, a));
+    await abrirELer();
+    expect(gruposNaTela()[0].textContent).toContain("Exportou");
+    await ABRIR_GRUPO(0);
+    const det = q('[data-testid="auditoria-detalhe"]')!.textContent ?? "";
+    expect(det).toContain("42");
+    expect(det).toContain("Busca: camisa");
+    expect(det).toContain("Pessoa: Ana Admin");
+    expect(det).toContain("Loja: Loja Teste");
+    expect(det).toContain("Área: Compras");
+  });
+
+  it("M-1 (RF-4): cache separa por usuário (`user.id` na queryKey) — usuário B não vê cache sem máscara do usuário A", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    h.auth = { ...h.auth, user: { id: "usuario-A" } };
+    h.rpc = (n, a) => (n === "auditoria_listar" ? ok(pagina([G_ENVIO])) : servidorPadrao(n, a));
+    await abrirELer(qc);
+    expect(gruposNaTela()[0].textContent).toContain("REF 4821");
+    await desmontar!(); desmontar = null; document.body.innerHTML = "";
+
+    // Usuário B na MESMA loja, com RPC atrasada: NÃO pode enxergar o grupo em cache de A enquanto carrega
+    let resolverB!: (r: Resp) => void;
+    const pB = new Promise<Resp>((res) => { resolverB = res; });
+    h.auth = { ...h.auth, user: { id: "usuario-B" } };
+    h.rpc = (n, a) => (n === "auditoria_listar" ? pB : servidorPadrao(n, a));
+    await abrir(qc);
+    await esperar(40);
+    expect(gruposNaTela().length).toBe(0);
+    expect(texto()).not.toContain("REF 4821");
+
+    resolverB(ok(pagina([G_OCULTO], { mascarado: true })));
+    await aguardar(() => gruposNaTela().length === 1, "lista mascarada de B");
+    expect(gruposNaTela()[0].textContent).toContain("Parcela 1");
+  });
+
+  it("M-4: aviso de SUCESSO da exportação some ao mudar filtro e tem botão fechar; aviso de ERRO também tem botão fechar", async () => {
+    await abrirELer();
+    await clicar(botaoPorTexto("Exportar Excel")!);
+    await aguardar(() => /Excel gerado:/.test(texto()), "aviso de sucesso");
+
+    // botão fechar no sucesso
+    await clicar(q('button[aria-label="Fechar aviso"]')!);
+    await aguardar(() => !/Excel gerado:/.test(texto()), "sucesso fechado pelo botão");
+
+    // gera de novo e muda filtro → sucesso some sozinho
+    h.xlsx = null;
+    await clicar(botaoPorTexto("Exportar Excel")!);
+    await aguardar(() => /Excel gerado:/.test(texto()), "aviso de sucesso de novo");
+    await abrirFiltros();
+    await clicar(botaoPorTexto("7 dias")!);
+    await aguardar(() => !/Excel gerado:/.test(texto()), "sucesso sumiu ao mudar filtro");
+
+    // erro da exportação tem botão fechar
+    h.rpc = (nome, a) => (nome === "auditoria_registrar_exportacao" ? erro("auditoria_obrigatoria: audit_log", "P0001") : servidorPadrao(nome, a));
+    await clicar(botaoPorTexto("Exportar Excel")!);
+    await aguardar(() => /Não foi possível gerar o Excel/.test(texto()), "aviso de erro");
+    await clicar(q('button[aria-label="Fechar aviso"]')!);
+    await aguardar(() => !/Não foi possível gerar o Excel/.test(texto()), "erro fechado pelo botão");
+  });
+
+  it("M-5: staleTime de 30 s evita recarregar ao voltar logo; erro de recarga com dados já na tela mostra aviso sem apagar a lista", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    await abrirELer(qc);
+    const chamadasInicial = listar().length;
+    await desmontar!(); desmontar = null; document.body.innerHTML = "";
+
+    // voltar dentro de 30 s reaproveita o cache (0 novas chamadas)
+    await abrirELer(qc);
+    await esperar(50);
+    expect(listar().length).toBe(chamadasInicial);
+
+    // forçar invalidação com erro no servidor → lista anterior permanece + aviso de erro de recarga aparece
+    h.rpc = (n, a) => (n === "auditoria_listar" ? erro("timeout", "57014") : servidorPadrao(n, a));
+    void qc.invalidateQueries({ queryKey: ["auditoria", "lista"] });
+    await aguardar(() => /Não foi possível atualizar a lista/.test(texto()), "aviso de erro de recarga");
+    expect(gruposNaTela().length).toBe(5);
+    expect(botaoPorTexto("Tentar de novo")).toBeTruthy();
+  });
+
+  it("M-6: helper `deveRepetirConsultaAuditoria` respeita retry:false, bloqueia 42501/P0001/RespostaAuditoriaInvalida e limita transitórios a 2", () => {
+    const transitorio = { code: "57014", message: "timeout" };
+    expect(deveRepetirConsultaAuditoria(0, transitorio, false)).toBe(false);
+    expect(deveRepetirConsultaAuditoria(0, { code: "42501", message: "sem_permissao_ver: auditoria" }, 3)).toBe(false);
+    expect(deveRepetirConsultaAuditoria(0, { code: "P0001", message: "auditoria_filtro_invalido: de" }, 3)).toBe(false);
+    expect(deveRepetirConsultaAuditoria(0, new RespostaAuditoriaInvalida("auditoria_listar", "torta"), 3)).toBe(false);
+    expect(deveRepetirConsultaAuditoria(0, transitorio, 3)).toBe(true);
+    expect(deveRepetirConsultaAuditoria(1, transitorio, 3)).toBe(true);
+    expect(deveRepetirConsultaAuditoria(2, transitorio, 3)).toBe(false);
+  });
+
+  it("M-6: com QueryClient de produção (retry: 3), 42501 / P0001 / resposta inválida NÃO repetem (1 chamada só)", async () => {
+    for (const [rotulo, resp] of [
+      ["42501", erro("sem_permissao_ver: auditoria", "42501")],
+      ["P0001", erro("auditoria_filtro_invalido: de", "P0001")],
+      ["resposta inválida", ok({ grupos: "torta" })],
+    ] as const) {
+      h.chamadas = [];
+      h.rpc = (n, a) => (n === "auditoria_listar" ? resp : servidorPadrao(n, a));
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: 3, retryDelay: 5 } } });
+      await abrir(qc);
+      await aguardar(() => !!q('[role="alert"]'), `alerta imediato para ${rotulo}`);
+      await esperar(40);
+      expect(listar().length, rotulo).toBe(1);
+      await desmontar!(); desmontar = null; document.body.innerHTML = "";
+    }
+  });
+
+  it("M-7: super admin troca a Loja → zera a Pessoa escolhida (não manda user_id velho nem mostra 'Pessoa escolhida')", async () => {
+    h.auth = { ...h.auth, isSuperAdmin: true, isTenantAdmin: false };
+    await abrirELer();
+    await abrirFiltros();
+    await escolher("Pessoa", "Ana Admin");
+    await aguardar(() => filtrosDa(ultimaListar()).user_id === ANA, "Ana selecionada");
+
+    // agora troca a Loja para Loja Dois
+    await escolher("Loja", "Loja Dois");
+    await aguardar(() => filtrosDa(ultimaListar()).tenant_id === LOJA_B, "Loja Dois aplicada");
+    expect(filtrosDa(ultimaListar()).user_id).toBeUndefined();
+    expect(campo("Pessoa")!.textContent).toContain("Todas as pessoas");
+    expect(texto()).not.toContain("Pessoa escolhida");
+  });
+
+  it("M-10: resposta atrasada de filtro antigo NÃO sobrescreve o resultado do filtro novo", async () => {
+    let resolverLenta!: (r: Resp) => void;
+    const pLenta = new Promise<Resp>((res) => { resolverLenta = res; });
+    h.rpc = (n, a) => {
+      if (n !== "auditoria_listar") return servidorPadrao(n, a);
+      const areas: string[] = a?._filtros?.areas ?? [];
+      if (areas.length === 1 && areas[0] === "compras") return pLenta;
+      if (areas.includes("explosao")) return ok(pagina([G_CAD_REMOVIDA]));
+      return servidorPadrao(n, a);
+    };
+    await abrirELer();
+    await abrirFiltros();
+    // marca Compras (dispara chamada lenta) — o popover de Área continua aberto
+    await marcarNaLista("Área", "Compras");
+    await aguardar(() => listar().some((c) => filtrosDa(c).areas?.includes("compras")), "chamada lenta disparada");
+    // antes de Compras voltar, marca Explosão no MESMO popover já aberto (chega rápido com G_CAD_REMOVIDA)
+    const labelExplosao = qa<HTMLLabelElement>("label").find((x) => (x.textContent ?? "").trim() === "Explosão")!;
+    await clicar(labelExplosao.querySelector<HTMLElement>('button[role="checkbox"]')!);
+    await aguardar(() => gruposNaTela().length === 1 && (gruposNaTela()[0].textContent ?? "").includes("REF 4821"), "resultado novo na tela");
+
+    // agora a resposta atrasada de Compras chega depois: NÃO pode sobrescrever a tela!
+    resolverLenta(ok(pagina([G_EXCLUIU_OC])));
+    await esperar(80);
+    expect(gruposNaTela().length).toBe(1);
+    expect(gruposNaTela()[0].textContent).toContain("REF 4821");
+    expect(gruposNaTela()[0].textContent).not.toContain("OC 123");
+  });
+
+  it("M-10: troca da loja ativa separa o cache (não mostra dados da loja anterior)", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    h.tenantId = LOJA_A;
+    h.rpc = (n, a) => (n === "auditoria_listar" ? ok(pagina([G_ENVIO])) : servidorPadrao(n, a));
+    await abrirELer(qc);
+    expect(gruposNaTela()[0].textContent).toContain("REF 4821");
+    await desmontar!(); desmontar = null; document.body.innerHTML = "";
+
+    h.tenantId = LOJA_B;
+    h.rpc = (n, a) => (n === "auditoria_listar" ? ok(pagina([G_EXCLUIU_OC])) : servidorPadrao(n, a));
+    await abrirELer(qc);
+    expect(gruposNaTela().length).toBe(1);
+    expect(gruposNaTela()[0].textContent).toContain("OC 123");
+    expect(texto()).not.toContain("REF 4821");
+  });
+
+  it("M-10: clique duplo no mesmo instante em 'Exportar Excel' gera e registra apenas UMA exportação", async () => {
+    let resolverExport!: (r: Resp) => void;
+    const pExport = new Promise<Resp>((res) => { resolverExport = res; });
+    let chamouListaInicial = false;
+    h.rpc = (n, a) => {
+      if (n === "auditoria_listar") {
+        if (!chamouListaInicial) {
+          chamouListaInicial = true;
+          return ok(pagina([G_ENVIO]));
+        }
+        return pExport;
+      }
+      return servidorPadrao(n, a);
+    };
+    await abrirELer();
+    const btn = botaoPorTexto("Exportar Excel") as HTMLButtonElement;
+    // dois cliques síncronos antes do React re-renderizar `disabled`
+    btn.click();
+    btn.click();
+    await esperar(30);
+    resolverExport(ok(pagina([G_ENVIO])));
+    await aguardar(() => h.xlsxCount > 0, "arquivo gerado");
+    await esperar(50);
+    expect(h.chamadas.filter((c) => c.nome === "auditoria_registrar_exportacao")).toHaveLength(1);
+    expect(h.xlsxCount).toBe(1);
+  });
+
+  it("M-13: placeholder da lupa é curto ('REF, nome, SKU ou OC') para não cortar no campo w-56", async () => {
+    await abrirELer();
+    const inp = await abrirBusca();
+    expect(inp.placeholder).toBe("REF, nome, SKU ou OC");
   });
 });

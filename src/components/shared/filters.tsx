@@ -344,21 +344,28 @@ type SearchToggleProps = {
   ariaLabel?: string;
   /** Enter no campo (aplica a busca na hora, sem esperar a pausa na digitação). */
   onSubmit?: () => void;
+  /** Quando `true`, abre o campo sozinho se `value` chegar preenchido depois da montagem (sem roubar o foco). Padrão `false` (não altera as outras telas). */
+  expandOnValue?: boolean;
 };
 
-export function SearchToggle({ value, onChange, placeholder = "Buscar...", ariaLabel = "Buscar", onSubmit }: SearchToggleProps) {
+export function SearchToggle({ value, onChange, placeholder = "Buscar...", ariaLabel = "Buscar", onSubmit, expandOnValue = false }: SearchToggleProps) {
   const [expanded, setExpanded] = useState(Boolean(value));
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const focarAoAbrirRef = useRef(false);
   const isMobile = useIsMobile();
   const [dialogOpen, setDialogOpen] = useState(false);
 
+  // Só foca quando a PESSOA clicou na lupa: abrir por valor que chegou de fora nunca rouba o foco de outro elemento.
   useEffect(() => {
-    if (expanded) inputRef.current?.focus();
+    if (expanded && focarAoAbrirRef.current) {
+      focarAoAbrirRef.current = false;
+      inputRef.current?.focus();
+    }
   }, [expanded]);
-  // Um valor posto de fora (atalho "ver tudo deste produto") abre o campo: senão a busca ficaria ativa sem aparecer.
+  // Só abre sozinho quando a tela pede (`expandOnValue`), sem roubar o foco.
   useEffect(() => {
-    if (value) setExpanded(true);
-  }, [value]);
+    if (expandOnValue && value) setExpanded(true);
+  }, [expandOnValue, value]);
 
   // MOBILE: a lupa abre um Dialog para digitar (o input inline ficava espremido no header).
   // Um ponto no ícone sinaliza busca ativa. Desktop segue com o input inline expansível.
@@ -413,7 +420,10 @@ export function SearchToggle({ value, onChange, placeholder = "Buscar...", ariaL
         type="button"
         variant="ghost"
         size="icon"
-        onClick={() => setExpanded(true)}
+        onClick={() => {
+          focarAoAbrirRef.current = true;
+          setExpanded(true);
+        }}
         aria-label={ariaLabel}
       >
         <Search className="h-4 w-4" />

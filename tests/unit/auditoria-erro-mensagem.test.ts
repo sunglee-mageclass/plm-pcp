@@ -48,14 +48,19 @@ describe("mensagens da Auditoria (erro-mensagem)", () => {
     expect(mensagemErro({ code: "42501", message: "sem_permissao_ver: entrada_oc_aviamento" }, "fb")).toBe(antigo);
   });
 
-  it("busca curta, filtro inválido e cursor inválido (leitura)", () => {
+  it("busca curta, filtro inválido (inclusive modelo_id), cursor inválido e exportação inválida (§12)", () => {
     expect(mensagemErro({ code: "P0001", message: "auditoria_busca_curta: minimo 3 caracteres" }, "fb")).toBe("Digite pelo menos 3 letras para buscar.");
     expect(mensagemErro({ code: "P0001", message: "auditoria_filtro_invalido: de" }, "fb")).toBe("O filtro \"Período (de)\" não é válido. Mude o filtro e tente de novo.");
     expect(mensagemErro({ code: "P0001", message: "auditoria_filtro_invalido: user_id" }, "fb")).toBe("O filtro \"Pessoa\" não é válido. Mude o filtro e tente de novo.");
+    expect(mensagemErro({ code: "P0001", message: "auditoria_filtro_invalido: modelo_id" }, "fb")).toBe("O filtro \"Produto\" não é válido. Mude o filtro e tente de novo.");
     expect(mensagemErro({ code: "P0001", message: "auditoria_filtro_invalido: campo_novo" }, "fb")).toBe("Um dos filtros da Auditoria não é válido. Mude o filtro e tente de novo.");
     expect(mensagemErro({ code: "P0001", message: "auditoria_cursor_invalido" }, "fb")).toBe(
       "Não foi possível abrir a próxima parte da lista. Atualize a Auditoria e tente de novo.",
     );
+    const exp = mensagemErro({ code: "P0001", message: "auditoria_exportacao_invalida: linhas" }, "fb");
+    expect(exp).not.toBe("fb");
+    expect(exp).not.toContain("auditoria_exportacao_invalida");
+    expect(exp).toMatch(/exportação/i);
   });
 
   it("as 5 recusas da troca de acesso (680000)", () => {

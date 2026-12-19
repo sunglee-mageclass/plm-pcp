@@ -1,6 +1,7 @@
 // Textos e formatação da Auditoria global: título e resumo do grupo, nome da pessoa, aviso de linhas não mostradas, descrição e valores de cada campo.
 // Lê os tipos de `leitor.ts` (nunca o formato cru do banco). Puro: sem React, sem Supabase.
-import { TEXTO_VALOR_OCULTO, campoLabel, ehCampoOculto, valLegivel } from "@/lib/audit-legivel";
+import { TEXTO_VALOR_OCULTO, campoLabel, ehCampoOculto, fmtDataHoraFuso, valLegivel } from "@/lib/audit-legivel";
+import { rotuloArea } from "@/lib/auditoria/areas";
 import type { GrupoAuditoria, LinhaAuditoria, OrigemAuditoria, PessoaAuditoria } from "@/lib/auditoria/leitor";
 import { rotuloVerbo } from "@/lib/auditoria/verbos";
 
@@ -89,6 +90,28 @@ export interface ContextoDeValores {
   fuso: string;
 }
 
+/** Formata o objeto `Filtros usados` gravado por `auditoria_registrar_exportacao` (§12.1) em português legível, sem virar "N item(s)". */
+function formatarFiltrosExportacao(v: unknown, ctx: ContextoDeValores): string | null {
+  if (v === null || typeof v !== "object" || Array.isArray(v)) return null;
+  const o = v as Record<string, unknown>;
+  const chaves = Object.keys(o);
+  if (chaves.length === 0) return "Nenhum filtro";
+  const partes: string[] = [];
+  for (const [k, val] of Object.entries(o)) {
+    if (k === "busca" && typeof val === "string") partes.push(`Busca: ${val}`);
+    else if (k === "modelo_id" && typeof val === "string") partes.push(`Produto: ${ctx.nomes[val] ?? val}`);
+    else if (k === "user_id" && typeof val === "string") partes.push(`Pessoa: ${val === "sistema" ? "Sistema (ações automáticas)" : (ctx.nomes[val] ?? val)}`);
+    else if (k === "de" && typeof val === "string") partes.push(`De: ${fmtDataHoraFuso(val, ctx.fuso) || val}`);
+    else if (k === "ate" && typeof val === "string") partes.push(`Até: ${fmtDataHoraFuso(val, ctx.fuso) || val}`);
+    else if (k === "verbos" && Array.isArray(val)) partes.push(`Ação: ${val.map((x) => rotuloVerbo(String(x))).join(", ")}`);
+    else if (k === "areas" && Array.isArray(val)) partes.push(`Área: ${val.map((x) => rotuloArea(String(x))).join(", ")}`);
+    else if (k === "tenant_id" && typeof val === "string") partes.push(`Loja: ${ctx.nomes[val] ?? val}`);
+    else if (k === "mostrar_sistema" && typeof val === "boolean") partes.push(`Mostrar automáticos: ${val ? "Sim" : "Não"}`);
+    else partes.push(`${k}: ${typeof val === "object" ? JSON.stringify(val) : String(val)}`);
+  }
+  return partes.join(" · ");
+}
+
 /**
  * Os campos de uma linha prontos para a tela: nome legível + valor de antes/depois em texto. Esconde os campos técnicos (`rev`, `*_at`…). O campo que o banco
  * escondeu sai com `oculto: true` e o texto "sem permissão para ver valores" nos dois lados — nunca "—", que diria "vazio".
@@ -98,12 +121,16 @@ export function paresDaLinha(linha: Pick<LinhaAuditoria, "dados">, ctx: Contexto
   for (const [campo, dado] of Object.entries(linha.dados)) {
     if (ehCampoOculto(campo)) continue;
     const rotulo = campoLabel(campo);
+    const ehFiltros = campo === "Filtros usados";
     if (dado.tipo === "oculto") {
       out.push({ campo, rotulo, de: TEXTO_VALOR_OCULTO, para: TEXTO_VALOR_OCULTO, oculto: true });
     } else if (dado.tipo === "troca") {
-      out.push({ campo, rotulo, de: valLegivel(campo, dado.de, ctx.nomes, ctx.fuso), para: valLegivel(campo, dado.para, ctx.nomes, ctx.fuso), oculto: false });
+      const de = (ehFiltros ? formatarFiltrosExportacao(dado.de, ctx) : null) ?? valLegivel(campo, dado.de, ctx.nomes, ctx.fuso);
+      const para = (ehFiltros ? formatarFiltrosExportacao(dado.para, ctx) : null) ?? valLegivel(campo, dado.para, ctx.nomes, ctx.fuso);
+      out.push({ campo, rotulo, de, para, oculto: false });
     } else {
-      out.push({ campo, rotulo, de: null, para: valLegivel(campo, dado.valor, ctx.nomes, ctx.fuso), oculto: false });
+      const para = (ehFiltros ? formatarFiltrosExportacao(dado.valor, ctx) : null) ?? valLegivel(campo, dado.valor, ctx.nomes, ctx.fuso);
+      out.push({ campo, rotulo, de: null, para, oculto: false });
     }
   }
   return out;

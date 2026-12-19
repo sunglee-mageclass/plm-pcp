@@ -65,7 +65,7 @@ export function AuditoriaFiltros({ filtros, onChange, onLimpar, pessoas, lojas, 
     lista.push({
       label: "Loja", single: true, value: filtros.tenantId ?? TODOS, emptyValue: TODOS,
       options: [{ id: TODOS, nome: "Todas as lojas" }, ...lojas.dados.map((l) => ({ id: l.id, nome: l.nome }))],
-      onChange: (v) => onChange({ tenantId: v === TODOS ? null : v }),
+      onChange: (v) => onChange({ tenantId: v === TODOS ? null : v, pessoa: null }),
     });
   }
 

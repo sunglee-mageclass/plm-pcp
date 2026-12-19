@@ -1,5 +1,6 @@
 // O detalhe de um grupo da Auditoria: o que cada linha gravou (antes → depois), a ficha do que foi EXCLUÍDO, os avisos do banco (linhas cortadas, texto resumido,
 // valor escondido por falta de permissão) e os atalhos "ver tudo deste produto / desta pessoa neste dia". Valores sempre pelo texto legível de `paresDaLinha`.
+import { useMemo } from "react";
 import { Button } from "@/components/ui/button";
 import { StatusBadge, type StatusTone } from "@/components/shared/StatusBadge";
 import { ACAO_META, TEXTO_VALOR_OCULTO } from "@/lib/audit-legivel";
@@ -61,13 +62,15 @@ function Linha({ linha, nomes, fuso }: { linha: LinhaAuditoria; nomes: Record<st
   );
 }
 
-export function AuditoriaDetalhe({ grupo, fuso, onFiltrar }: {
+export function AuditoriaDetalhe({ grupo, fuso, nomesExtras, onFiltrar }: {
   grupo: GrupoAuditoria;
   fuso: string;
+  nomesExtras?: Record<string, string>;
   /** aplica o filtro do atalho (a tela zera os outros filtros) */
   onFiltrar: (parcial: Partial<FiltrosTela>) => void;
 }) {
-  const { nomes, carregando, erro, tentarDeNovo } = useNomesDasLinhas(grupo.linhas);
+  const { nomes: nomesRef, carregando, erro, tentarDeNovo } = useNomesDasLinhas(grupo.linhas);
+  const nomes = useMemo(() => (nomesExtras ? { ...nomesExtras, ...nomesRef } : nomesRef), [nomesExtras, nomesRef]);
   const aviso = avisoLinhasNaoMostradas(grupo);
   const produto = filtroVerTudoDoProduto(grupo);
   const pessoaNoDia = filtroPessoaNoDia(grupo, fuso);

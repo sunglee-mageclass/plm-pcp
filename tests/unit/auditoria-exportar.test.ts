@@ -355,3 +355,33 @@ describe("referências — nomes por trás dos UUIDs", () => {
     expect(emBlocos([1, 2, 3], 2)).toEqual([[1, 2], [3]]);
   });
 });
+
+describe("M-10b: escrita e leitura REAL com xlsx (sem mock)", () => {
+  it("gera um .xlsx válido com 2 abas (Auditoria e Resumo), 11 colunas, separador ' | ' e fórmula neutralizada como texto", async () => {
+    const XLSX = await import("xlsx");
+    const g = grupo("g1", 1);
+    g.linhas[0] = linha(1, {
+      descricao: "=SOMA(A1:A2)",
+      dados: { quantidade: { tipo: "troca", de: 10, para: 12 }, status: { tipo: "troca", de: "aberto", para: "pago" } },
+    });
+    const linhas = linhasDoExcel([g], CTX);
+    const coleta: ColetaExportar = { grupos: [g], totalLinhas: 1, parouNoTeto: false, mascarado: false, buscaTruncada: false, sistemaOcultas: false, gruposCortados: [] };
+    const resumo = resumoDoExcel({ coleta, filtros: [["Busca", "camisa"]], geradoEm: "19/12/2026 10:00" });
+
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([[...COLUNAS_EXCEL], ...linhas]), "Auditoria");
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(resumo), "Resumo");
+    const buf = XLSX.write(wb, { type: "buffer", bookType: "xlsx" }) as Buffer;
+    const lido = XLSX.read(buf, { type: "buffer" });
+
+    expect(lido.SheetNames).toEqual(["Auditoria", "Resumo"]);
+    const rows = XLSX.utils.sheet_to_json<string[]>(lido.Sheets.Auditoria, { header: 1 });
+    expect(rows[0]).toEqual([...COLUNAS_EXCEL]);
+    expect(rows[1]).toHaveLength(11);
+    expect(rows[1][8]).toBe("'=SOMA(A1:A2)");
+    expect(lido.Sheets.Auditoria["I2"]?.f).toBeUndefined(); // não é fórmula
+    expect(rows[1][9]).toContain(" | ");
+    const resRows = XLSX.utils.sheet_to_json<string[]>(lido.Sheets.Resumo, { header: 1 });
+    expect(resRows.flat().join(" ")).toContain("camisa");
+  });
+});

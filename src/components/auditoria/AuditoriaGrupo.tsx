@@ -18,11 +18,12 @@ function nomeDoRegistro(g: GrupoAuditoria): string {
   return g.rotulo?.trim() || g.linhas[0]?.entidade?.trim() || "Registro sem nome";
 }
 
-export function AuditoriaGrupo({ grupo, fuso, mostrarLoja, onFiltrar }: {
+export function AuditoriaGrupo({ grupo, fuso, mostrarLoja, nomesExtras, onFiltrar }: {
   grupo: GrupoAuditoria;
   fuso: string;
   /** o super admin vê de qual loja é cada gravação */
   mostrarLoja: boolean;
+  nomesExtras?: Record<string, string>;
   onFiltrar: (parcial: Partial<FiltrosTela>) => void;
 }) {
   const [aberto, setAberto] = useState(false);
@@ -51,7 +52,7 @@ export function AuditoriaGrupo({ grupo, fuso, mostrarLoja, onFiltrar }: {
         </span>
         <Seta className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
       </button>
-      <div id={detalheId}>{aberto && <AuditoriaDetalhe grupo={grupo} fuso={fuso} onFiltrar={onFiltrar} />}</div>
+      <div id={detalheId}>{aberto && <AuditoriaDetalhe grupo={grupo} fuso={fuso} nomesExtras={nomesExtras} onFiltrar={onFiltrar} />}</div>
     </Card>
   );
 }

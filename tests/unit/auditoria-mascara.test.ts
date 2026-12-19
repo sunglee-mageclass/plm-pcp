@@ -242,13 +242,20 @@ describe("2º crivo: número e JSON só passam se a chave está na lista permiti
     for (const d of NUMJSON_DINHEIRO) expect((NUMJSON_PERMITIDAS as readonly string[]).includes(d), d).toBe(false);
   });
 
-  it("anti-drift: os finais de rótulo, a expressão da versão da grade e a do SKU são os da função SQL", () => {
+  it("anti-drift: os finais de rótulo, a expressão da versão da grade e a do SKU são os da função SQL (com os 2 rótulos da exportação do §12)", () => {
     const corpo = corpoFuncaoNumjson();
     const iRet = corpo.indexOf("RETURN v_suf = ANY (ARRAY[");
     expect(iRet).toBeGreaterThan(-1);
     const [lista] = corpo.slice(iRet).split("]");
-    expect(literais(lista)).toEqual([...ROTULOS_SITE]);
-    expect([...ROTULOS_SITE]).toEqual([...ROTULOS_FIXTURE]);
+    const sql = literais(lista);
+    const EXTRAS_EXPORTACAO = new Set(["linhas exportadas", "filtros usados"]);
+    for (const r of sql) expect((ROTULOS_SITE as readonly string[]).includes(r), `SQL tem "${r}" e TS não`).toBe(true);
+    for (const r of ROTULOS_FIXTURE) expect((ROTULOS_SITE as readonly string[]).includes(r), `fixture tem "${r}" e TS não`).toBe(true);
+    for (const r of ROTULOS_SITE) {
+      if (!sql.includes(r)) expect(EXTRAS_EXPORTACAO.has(r), `só no TS: ${r}`).toBe(true);
+    }
+    expect(ROTULOS_SITE).toContain("linhas exportadas");
+    expect(ROTULOS_SITE).toContain("filtros usados");
     expect(corpo).toContain(`v_n ~ '${RE_ROTULO_VERSAO_GRADE.source}'`);
     expect(corpo).toContain(`v_k ~ '${RE_SKU_COM_HASH.source}'`);
     expect(corpo).toContain("v_k ~ '^[a-z_][a-z0-9_]*$'");
@@ -495,5 +502,13 @@ describe("valorEscondidoNaFicha: crivos 1 e 2 na linha do registro (2ª barreira
   it("permissões: a linha de user_permissions/papeis não esconde o nome da página (não é custo)", () => {
     expect(valorEscondidoNaFicha("Permissões de Usuário", "dashboard_custos", par(null, "ver"))).toBe(false);
     expect(valorEscondidoNaFicha("Papel", "nome", par("Gerente", null))).toBe(false);
+  });
+
+  it("§12.1 exportação da Auditoria: 'Linhas exportadas' e 'Filtros usados' em entidade 'Auditoria' (audit_log) ficam à vista", () => {
+    expect(tabelaDaEntidade("Auditoria")).toBe("audit_log");
+    expect(numeroOuJsonPermitido("audit_log", "Linhas exportadas")).toBe(true);
+    expect(numeroOuJsonPermitido("audit_log", "Filtros usados")).toBe(true);
+    expect(valorEscondidoNaFicha("Auditoria", "Linhas exportadas", par(null, 120))).toBe(false);
+    expect(valorEscondidoNaFicha("Auditoria", "Filtros usados", par(null, { busca: "camisa", areas: ["compras"] }))).toBe(false);
   });
 });

@@ -32,7 +32,13 @@ export function AuditoriaTela({ isSuperAdmin, podeVoltarAoAdmin }: { isSuperAdmi
   // o que está escrito na lupa; só vira filtro depois da pausa (ou do Enter)
   const [buscaDigitada, setBuscaDigitada] = useState("");
 
-  const mudar = useCallback((parcial: Partial<FiltrosTela>) => setFiltros((f) => ({ ...f, ...parcial })), []);
+  const mudar = useCallback((parcial: Partial<FiltrosTela>) => {
+    setFiltros((f) => {
+      // M-7: ao trocar a loja, a pessoa escolhida pode não existir na loja nova → zera `pessoa`
+      const trocouLoja = "tenantId" in parcial && parcial.tenantId !== f.tenantId;
+      return { ...f, ...parcial, ...(trocouLoja && !("pessoa" in parcial) ? { pessoa: null } : {}) };
+    });
+  }, []);
   const limpar = useCallback(() => setFiltros((f) => ({ ...FILTROS_TELA_VAZIOS, busca: f.busca })), []);
 
   useEffect(() => {
@@ -63,7 +69,27 @@ export function AuditoriaTela({ isSuperAdmin, podeVoltarAoAdmin }: { isSuperAdmi
 
   const nomePessoa = useCallback((id: string) => pessoas.data?.pessoas.find((p) => p.userId === id)?.nome ?? null, [pessoas.data]);
   const nomeLoja = useCallback((id: string) => lojas.data?.find((l) => l.id === id)?.nome ?? null, [lojas.data]);
-  const exportacao = useExportarAuditoria({ filtros: montados.filtros, filtrosTela: filtros, fuso, nomePessoa, nomeLoja });
+  const nomesExtras = useMemo(() => {
+    const mapa: Record<string, string> = {};
+    for (const p of pessoas.data?.pessoas ?? []) if (p.nome?.trim()) mapa[p.userId] = p.nome.trim();
+    for (const l of lojas.data ?? []) if (l.nome?.trim()) mapa[l.id] = l.nome.trim();
+    return mapa;
+  }, [pessoas.data, lojas.data]);
+  const exportacao = useExportarAuditoria({
+    filtros: montados.filtros,
+    filtrosTela: filtros,
+    podeConsultar: montados.podeConsultar,
+    fuso,
+    nomePessoa,
+    nomeLoja,
+    nomesExtras,
+  });
+
+  // M-4: ao mudar qualquer filtro, some o aviso de SUCESSO da exportação anterior (o de erro fica, com botão fechar, para o "Tentar de novo" travado seguir visível)
+  const { limparResultado } = exportacao;
+  useEffect(() => {
+    limparResultado();
+  }, [filtros, limparResultado]);
 
   // Filtro que bloqueia a consulta (ex.: 1–2 letras): a lista em cache da consulta anterior NÃO aparece como se fosse o resultado.
   const paginas = montados.podeConsultar ? (lista.data?.pages ?? []) : [];
@@ -73,6 +99,7 @@ export function AuditoriaTela({ isSuperAdmin, podeVoltarAoAdmin }: { isSuperAdmi
   const buscaTruncada = paginas.some((p) => p.buscaTruncada === true);
   const carregando = montados.podeConsultar && lista.isLoading;
   const erroDaLista = montados.podeConsultar && lista.isError && !lista.data;
+  const erroDeRecarga = montados.podeConsultar && lista.isError && Boolean(lista.data) && !lista.isFetchNextPageError;
   const semPermissao = erroDaLista && ehSemPermissao(lista.error);
 
   return (
@@ -96,7 +123,7 @@ export function AuditoriaTela({ isSuperAdmin, podeVoltarAoAdmin }: { isSuperAdmi
             onChange={setBuscaDigitada}
             onSubmit={() => setFiltros((f) => ({ ...f, busca: buscaDigitada }))}
             ariaLabel="Buscar na Auditoria"
-            placeholder="REF, nome, SKU, nº de OC ou texto"
+            placeholder="REF, nome, SKU ou OC"
           />
           <AuditoriaFiltros
             filtros={filtros}
@@ -174,23 +201,56 @@ export function AuditoriaTela({ isSuperAdmin, podeVoltarAoAdmin }: { isSuperAdmi
       {exportacao.erro && (
         <Alert variant="destructive" role="alert">
           <AlertTriangle className="h-4 w-4" />
-          <AlertDescription className="flex flex-wrap items-center gap-2">
-            <span>{exportacao.erro}</span>
-            <Button type="button" variant="outline" size="sm" onClick={() => void exportacao.exportar()} disabled={exportacao.gerando}>Tentar de novo</Button>
+          <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+            <span className="flex flex-wrap items-center gap-2">
+              <span>{exportacao.erro}</span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void exportacao.exportar()}
+                disabled={!montados.podeConsultar || exportacao.gerando}
+                title={montados.podeConsultar ? undefined : "Corrija os filtros para exportar"}
+              >
+                Tentar de novo
+              </Button>
+            </span>
+            <Button type="button" variant="ghost" size="icon" aria-label="Fechar aviso" className="h-7 w-7 shrink-0" onClick={exportacao.limparErro}>
+              <X className="h-4 w-4" />
+            </Button>
           </AlertDescription>
         </Alert>
       )}
       {exportacao.resultado && (
         <Alert role="status">
           <Download className="h-4 w-4" />
-          <AlertTitle>
-            Excel gerado: {exportacao.resultado.arquivo} ({exportacao.resultado.linhas.toLocaleString("pt-BR")} {exportacao.resultado.linhas === 1 ? "linha" : "linhas"})
+          <AlertTitle className="flex items-start justify-between gap-2">
+            <span>
+              Excel gerado: {exportacao.resultado.arquivo} ({exportacao.resultado.linhas.toLocaleString("pt-BR")} {exportacao.resultado.linhas === 1 ? "linha" : "linhas"})
+            </span>
+            <Button type="button" variant="ghost" size="icon" aria-label="Fechar aviso" className="h-6 w-6 shrink-0 -mr-1 -mt-1" onClick={exportacao.limparResultado}>
+              <X className="h-4 w-4" />
+            </Button>
           </AlertTitle>
           {exportacao.resultado.avisos.cortes.length > 0 && (
             <AlertDescription className="space-y-1">
               {exportacao.resultado.avisos.cortes.map((t) => <p key={t}>{t}</p>)}
             </AlertDescription>
           )}
+        </Alert>
+      )}
+
+      {erroDeRecarga && (
+        <Alert variant="destructive" role="alert">
+          <AlertTriangle className="h-4 w-4" />
+          <AlertDescription className="flex flex-wrap items-center gap-2">
+            <span>Não foi possível atualizar a lista (mostrando os dados anteriores). {textoDoErro(lista.error, "Tente de novo.")}</span>
+            {!ehSemPermissao(lista.error) && (
+              <Button type="button" variant="outline" size="sm" onClick={() => void lista.refetch()} disabled={lista.isFetching}>
+                {lista.isFetching ? "Tentando…" : "Tentar de novo"}
+              </Button>
+            )}
+          </AlertDescription>
         </Alert>
       )}
 
@@ -221,7 +281,7 @@ export function AuditoriaTela({ isSuperAdmin, podeVoltarAoAdmin }: { isSuperAdmi
               {grupos.length.toLocaleString("pt-BR")} {grupos.length === 1 ? "gravação" : "gravações"}{lista.hasNextPage ? " (há mais)" : ""}
             </p>
             {grupos.map((g, i) => (
-              <AuditoriaGrupo key={`${i}:${g.chave}`} grupo={g} fuso={fuso} mostrarLoja={isSuperAdmin} onFiltrar={atalho} />
+              <AuditoriaGrupo key={`${i}:${g.chave}`} grupo={g} fuso={fuso} mostrarLoja={isSuperAdmin} nomesExtras={nomesExtras} onFiltrar={atalho} />
             ))}
             {lista.isFetchNextPageError ? (
               <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">

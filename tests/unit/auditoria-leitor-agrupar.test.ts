@@ -395,4 +395,45 @@ describe("descrição e valores", () => {
   it("'Salvou' tem texto e tom próprios em ACAO_META (registro de seção, 1 por Salvar)", () => {
     expect(ACAO_META.salvar.label).toBe("Salvou");
   });
+
+  it("§12.1: 'Filtros usados' (registro de exportação) é formatado em português legível, não como '3 item(s)'", () => {
+    const l = lerListar({
+      grupos: [{
+        chave: "a",
+        linhas: [{
+          id: 1,
+          acao: "editar",
+          verbo: "exportou",
+          dados: {
+            "Linhas exportadas": { de: null, para: 42 },
+            "Filtros usados": {
+              de: null,
+              para: {
+                busca: "camisa",
+                user_id: UID,
+                de: "2026-12-10T00:00:00-03:00",
+                ate: "2026-12-13T00:00:00-03:00",
+                verbos: ["pagou", "exportou"],
+                areas: ["compras"],
+                mostrar_sistema: true,
+              },
+            },
+          },
+        }],
+      }],
+    }).grupos[0].linhas[0];
+    const pares = paresDaLinha(l, { nomes: { [UID]: "Ana Admin" }, fuso: "America/Sao_Paulo" });
+    const f = pares.find((p) => p.campo === "Filtros usados")!;
+    expect(f.para).not.toContain("item(s)");
+    expect(f.para).toContain("Busca: camisa");
+    expect(f.para).toContain("Pessoa: Ana Admin");
+    expect(f.para).toContain("Ação: Pagou, Exportou");
+    expect(f.para).toContain("Área: Compras");
+    expect(f.para).toContain("Mostrar automáticos: Sim");
+    // filtros vazios
+    const vazio = lerListar({
+      grupos: [{ chave: "b", linhas: [{ id: 2, dados: { "Filtros usados": { de: null, para: {} } } }] }],
+    }).grupos[0].linhas[0];
+    expect(paresDaLinha(vazio, { nomes: {}, fuso: "America/Sao_Paulo" })[0].para).toBe("Nenhum filtro");
+  });
 });

@@ -18,8 +18,11 @@ export const VERBOS_BANCO = [
 /** Os 2 verbos que o registro da baixa de estoque grava (migration 700000). O texto sai de `ROTULO_VERBO_BAIXA` (não se repete a frase). */
 export const VERBOS_DA_BAIXA = ["alterou_baixa", "refez_baixa"] as const;
 
-/** Todos os verbos que a tela sabe nomear (34). */
-export const VERBOS = [...VERBOS_BANCO, ...VERBOS_DA_BAIXA] as const;
+/** Verbo gravado pela própria Auditoria (migration 650000, `auditoria_registrar_exportacao`, §12.1). */
+export const VERBOS_DA_AUDITORIA = ["exportou"] as const;
+
+/** Todos os verbos que a tela sabe nomear (35). */
+export const VERBOS = [...VERBOS_BANCO, ...VERBOS_DA_BAIXA, ...VERBOS_DA_AUDITORIA] as const;
 
 export type VerboBanco = (typeof VERBOS_BANCO)[number];
 export type VerboDaBaixa = (typeof VERBOS_DA_BAIXA)[number];
@@ -38,6 +41,7 @@ export const ROTULO_VERBO: Record<VerboAuditoria, string> = {
   pagou: "Pagou", desfez_pagamento: "Desfez o pagamento", confirmou_cq: "Confirmou o CQ", desmarcou_cq: "Desmarcou o CQ",
   confirmou_direcionamento: "Confirmou o Direcionamento", confirmou_otb: "Confirmou o OTB", verificou: "Verificou", baixou_os: "Baixou a OS",
   alterou_baixa: ROTULO_VERBO_BAIXA.alterou_baixa, refez_baixa: ROTULO_VERBO_BAIXA.refez_baixa,
+  exportou: "Exportou",
 };
 
 const CONHECIDOS: ReadonlySet<string> = new Set(VERBOS);
@@ -60,7 +64,7 @@ const TOM_SUCCESS: ReadonlySet<string> = new Set([
   "criou", "enviou_explosao", "enviou_pcp", "lancou", "fechou_custo", "fechou_preco_varejo", "fechou_preco_atacado", "fechou_lacrado",
   "aprovou", "recebeu", "pagou", "confirmou_cq", "confirmou_direcionamento", "confirmou_otb", "verificou", "baixou_os",
 ]);
-const TOM_INFO: ReadonlySet<string> = new Set(["salvou", "mudou_etapa"]);
+const TOM_INFO: ReadonlySet<string> = new Set(["salvou", "mudou_etapa", "exportou"]);
 
 /** Cor do selo do verbo (os 5 tons do `StatusBadge`). Verbo desconhecido = neutro. */
 export function tomDoVerbo(v: string | null | undefined): StatusTone {
@@ -73,7 +77,7 @@ export function tomDoVerbo(v: string | null | undefined): StatusTone {
 }
 
 /**
- * Os verbos que o filtro "Ação" pode mandar à RPC: a lista COMPLETA que a `_auditoria_where` (650000, revisada) aceita — os 34, com `alterou_baixa` e `refez_baixa`.
+ * Os verbos que o filtro "Ação" pode mandar à RPC: a lista COMPLETA que a `_auditoria_where` (650000, §12.1) aceita — os 35, com `alterou_baixa`, `refez_baixa` e `exportou`.
  * Deriva de `VERBOS` (uma lista só); o teste anti-drift compara com o `ARRAY[...]` do SQL vigente e falha se o banco mudar.
  */
 export const VERBOS_NO_FILTRO: readonly VerboAuditoria[] = VERBOS;

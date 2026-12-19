@@ -513,6 +513,7 @@ export const TEXTOS_AUDITORIA = {
   sem_permissao_ver: "Você não tem permissão para ver a Auditoria. Peça a quem administra o sistema para liberar o \"Ver Auditoria\".",
   auditoria_busca_curta: "Digite pelo menos 3 letras para buscar.",
   auditoria_cursor_invalido: "Não foi possível abrir a próxima parte da lista. Atualize a Auditoria e tente de novo.",
+  auditoria_exportacao_invalida: "Não foi possível registrar a exportação do Excel (número de linhas inválido). Tente de novo; se continuar, avise o suporte.",
   auditoria_filtro_generico: "Um dos filtros da Auditoria não é válido. Mude o filtro e tente de novo.",
   acesso_dados_invalidos: "Os dados do acesso não estão completos. Confira a pessoa, o nome e o e-mail e tente de novo.",
   acesso_papel_invalido: "Esse papel não existe. Escolha outro papel e tente de novo.",
@@ -521,7 +522,7 @@ export const TEXTOS_AUDITORIA = {
   acesso_conferencia: "O acesso não ficou como foi pedido, por isso nada foi alterado. Confira o usuário e tente de novo.",
   acesso_funcao_ausente: "O banco ainda não recebeu a atualização desta tela. Avise o suporte: a atualização do banco está pendente.",
 } as const;
-/** Nome do filtro como a tela mostra (as 8 chaves do contrato de `auditoria_listar`). Chave fora da lista = texto genérico. */
+/** Nome do filtro como a tela mostra (as 9 chaves do contrato de `auditoria_listar`). Chave fora da lista = texto genérico. */
 export const ROTULO_FILTRO_AUDITORIA: Record<string, string> = {
   busca: "Busca",
   user_id: "Pessoa",
@@ -531,6 +532,7 @@ export const ROTULO_FILTRO_AUDITORIA: Record<string, string> = {
   areas: "Área",
   tenant_id: "Loja",
   mostrar_sistema: "Registros automáticos",
+  modelo_id: "Produto",
 };
 const PREFIXOS_ACESSO = [
   "acesso_dados_invalidos",
@@ -565,6 +567,7 @@ export function mensagemAuditoria(code: string, msg: string): string | null {
   if (comecaCom(m, "auditoria_sem_autor")) return comNotaDoServidor(TEXTOS_AUDITORIA.auditoria_sem_autor, m);
   if (comecaCom(m, "auditoria_busca_curta")) return TEXTOS_AUDITORIA.auditoria_busca_curta;
   if (comecaCom(m, "auditoria_cursor_invalido")) return TEXTOS_AUDITORIA.auditoria_cursor_invalido;
+  if (comecaCom(m, "auditoria_exportacao_invalida")) return TEXTOS_AUDITORIA.auditoria_exportacao_invalida;
   if (comecaCom(m, "auditoria_filtro_invalido")) {
     const campo = m.slice("auditoria_filtro_invalido".length).replace(/^[:\s]+/, "").split(/\s/)[0] ?? "";
     const rotulo = Object.prototype.hasOwnProperty.call(ROTULO_FILTRO_AUDITORIA, campo) ? ROTULO_FILTRO_AUDITORIA[campo] : null;

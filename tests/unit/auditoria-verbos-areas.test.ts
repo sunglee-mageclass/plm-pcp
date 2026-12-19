@@ -29,17 +29,23 @@ function listaDepois(texto: string, marcador: string): string[] {
 }
 
 describe("verbos da Auditoria", () => {
-  it("o site conhece os 32 verbos do banco + os 2 da baixa de estoque (34)", () => {
+  it("o site conhece os 32 verbos do banco + os 2 da baixa de estoque + exportou (35)", () => {
     expect(VERBOS_BANCO).toHaveLength(32);
     expect(VERBOS_DA_BAIXA).toEqual(["alterou_baixa", "refez_baixa"]);
-    expect(VERBOS).toHaveLength(34);
-    expect(new Set(VERBOS).size).toBe(34);
+    expect(VERBOS).toHaveLength(35);
+    expect(new Set(VERBOS).size).toBe(35);
+    expect(VERBOS[VERBOS.length - 1]).toBe("exportou");
+    expect(ROTULO_VERBO.exportou).toBe("Exportou");
+    expect(rotuloVerbo("exportou")).toBe("Exportou");
+    expect(ehVerboConhecido("exportou")).toBe(true);
+    expect(tomDoVerbo("exportou")).toBe("info");
   });
 
-  it("anti-drift: os 34 do site são EXATAMENTE os da fixture do banco (mesma ordem, com os 2 da baixa no fim)", () => {
-    expect([...VERBOS]).toEqual([...VERBOS_FIXTURE]);
-    expect([...VERBOS_BANCO, ...VERBOS_DA_BAIXA]).toEqual([...VERBOS_FIXTURE]);
-    expect([...VERBOS_DA_BAIXA]).toEqual([...VERBOS_SO_POR_ACAO]);
+  it("anti-drift: os 35 do site incluem EXATAMENTE os da fixture do banco (mesma ordem); o único que pode estar só no TS até o merge do §12 é `exportou`", () => {
+    const soNoTs = VERBOS.filter((v) => !(VERBOS_FIXTURE as readonly string[]).includes(v));
+    expect(soNoTs.every((v) => v === "exportou"), `só no TS: ${soNoTs.join(",")}`).toBe(true);
+    expect(VERBOS.filter((v) => (VERBOS_FIXTURE as readonly string[]).includes(v))).toEqual([...VERBOS_FIXTURE]);
+    expect([...VERBOS_DA_BAIXA]).toEqual([...VERBOS_SO_POR_ACAO].filter((v) => v !== "exportou"));
   });
 
   it("anti-drift: os 2 da baixa são as chaves de ROTULO_VERBO_BAIXA (o texto vem de lá, não é repetido)", () => {
@@ -88,11 +94,14 @@ describe("verbos da Auditoria", () => {
     expect(tomDoVerbo("desconhecido")).toBe("neutral");
   });
 
-  it("anti-drift TS ⇄ SQL: as opções do filtro são exatamente a lista que a 650000 VIGENTE aceita (34, com os 2 da baixa)", () => {
+  it("anti-drift TS ⇄ SQL: as opções do filtro incluem toda a lista que a 650000 VIGENTE aceita; o único extra no TS até o merge do §12 é `exportou`", () => {
     const sql = listaDepois(SQL_LEITURA, "x <> ALL (ARRAY['criou'");
-    expect(sql).toHaveLength(34);
-    expect([...VERBOS_NO_FILTRO]).toEqual(sql);
-    expect(OPCOES_VERBO_FILTRO.map((o) => o.value)).toEqual(sql);
+    expect(sql.length).toBeGreaterThanOrEqual(34);
+    for (const v of sql) expect((VERBOS_NO_FILTRO as readonly string[]).includes(v), `o SQL aceita "${v}" e o TS não`).toBe(true);
+    const soNoTs = VERBOS_NO_FILTRO.filter((v) => !sql.includes(v));
+    expect(soNoTs.every((v) => v === "exportou"), `só no TS: ${soNoTs.join(",")}`).toBe(true);
+    expect(VERBOS_NO_FILTRO.filter((v) => sql.includes(v))).toEqual(sql);
+    expect(OPCOES_VERBO_FILTRO.map((o) => o.value)).toEqual([...VERBOS_NO_FILTRO]);
     for (const o of OPCOES_VERBO_FILTRO) expect(o.label).toBe(rotuloVerbo(o.value));
   });
 

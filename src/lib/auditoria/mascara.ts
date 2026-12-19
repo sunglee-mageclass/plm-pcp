@@ -101,6 +101,7 @@ export const ROTULOS_NUMERICOS_SEGUROS = [
   "consumo", "perda (%)", "qtd folhas", "metragem planejada", "tamanho da folha", "a enviar", "a separar", "enviada (m)", "baixada (m)", "falta (m)",
   "variantes", "processadas", "cads", "metros", "adiadas", "erros", "cads com falta", "produtos novos", "produtos relidos", "fotos descartadas",
   "fotos ausentes", "cards enviados", "cards pulados", "avisos",
+  "linhas exportadas", "filtros usados",
 ] as const;
 
 /** Rótulo `v1 PP` / `Grade v1 PP` (versão da grade): número seguro. Mesma expressão da função SQL, sobre o rótulo já sem acento e em minúsculo. */
@@ -181,9 +182,9 @@ export const TABELA_POR_ENTIDADE: Record<string, string> = {
   "Subcategoria de Tecido": "subcategorias_tecido", "Subcategoria de Aviamento": "subcategorias_aviamento",
   "Subcategoria 1 de Produto": "subcategorias1_produto", "Subcategoria 2 de Produto": "subcategorias2_produto", "Tipo de Colaborador": "tipos_colaborador",
   "Tipo de Insumo": "tipos_insumo", "Grupo de Produto": "grupos_produto", "Linha": "linhas", "Material de Aviamento": "materiais_aviamento",
-  // ações com verbo (`_audit_acao`, 640000): o registro dos itens da OC é gravado no id da OC (que o histórico do produto alcança pelas OCs de tecido vinculadas)
+  // ações com verbo (`_audit_acao`, 640000/650000): o registro dos itens da OC é gravado no id da OC (que o histórico do produto alcança pelas OCs de tecido vinculadas)
   "Itens da OC de Tecido": "ocs_tecido", "Itens da OC de Aviamento": "ocs_aviamento", "Itens da OC de Insumo": "ocs_etiqueta", "Faltas do corte": "cad",
-  "Integração": "integracao_acessos", "Plan. Tecido": "plan_tecido",
+  "Integração": "integracao_acessos", "Plan. Tecido": "plan_tecido", "Auditoria": "audit_log",
 };
 
 /** A tabela da entidade; desconhecida = `null` (quem chama trata como tabela de dinheiro, falha fechado). */
