@@ -4,6 +4,7 @@
 // Desenho: docs/superpowers/specs/2026-12-18-lacrado-fechar-trava-grade-design.md. Quem lê o Manual é a equipe da loja (estilo, PCP, compras): português simples, sem termo de programação.
 import { describe, it, expect } from "vitest";
 import { conteudoDaTela } from "@/lib/manual/tipos-conteudo";
+import { ROTULO_PERMISSAO_LACRADO, textoGradeLacrada, textoPedidoLacrado } from "@/lib/lacrado";
 
 const txt = (pageKey: string) => JSON.stringify(conteudoDaTela(pageKey));
 const secao = (pageKey: string, id: string) => conteudoDaTela(pageKey).find((s) => s.id === id);
@@ -23,7 +24,9 @@ const OC_PI = "entrada_oc_p_importado";
 
 /** Nada de termo de programação nos verbetes novos (a equipe da loja não os conhece). */
 const JARGAO = /gatilho|trigger|RPC|migration|jsonb|deploy|banco de dados|booleano|payload|query|\bAPI\b/i;
-const FRASE_FAIXA = /Grade travada: produto lacrado por Fulano\. Para mudar a grade, reabra o lacrado\./;
+/** A faixa e o aviso de pedido são os MESMOS textos da tela (vêm de `@/lib/lacrado`): o Manual não se afasta deles. */
+const FAIXA_GRADE = textoGradeLacrada({ porNome: "Fulano" });
+const FAIXA_PEDIDO = textoPedidoLacrado({ porNome: "Fulano" });
 
 describe("Manual — Plan. Tecido × Produto lacrado", () => {
   it("existe o verbete 'lacrado' (fim de 'como-usar'): só a grade trava, o resto do card fica livre, com a faixa da tela", () => {
@@ -31,13 +34,14 @@ describe("Manual — Plan. Tecido × Produto lacrado", () => {
     expect(campos).toContain("lacrado");
     const t = ajuda(PT, "como-usar", "lacrado");
     expect(t).toMatch(/só a grade dele trava/);
-    expect(t).toMatch(FRASE_FAIXA);
+    expect(t).toContain(FAIXA_GRADE);
     expect(t).toMatch(/consumo/);
     expect(t).toMatch(/% loss/);
     expect(t).toMatch(/Distribuir por loja/);
     expect(t).toMatch(/só para leitura/);
     expect(t).toMatch(/pç de cada cor/);
     expect(t).toMatch(/proporção/);
+    expect(t).toMatch(/uma cor sem peças que vem antes de uma cor com peças[^.]*a grade lacrada mudaria de posição/);
     expect(t).not.toMatch(JARGAO);
   });
 
@@ -69,7 +73,7 @@ describe("Manual — Produto Acabado e Produto Importado × Produto lacrado", ()
     expect(t).toMatch(/nem tirada/);
     expect(t).toMatch(/menu ⋯ que reaplica a quantidade e as cores ao card/);
     expect(t).toMatch(/Distribuir por loja/);
-    expect(t).toMatch(FRASE_FAIXA);
+    expect(t).toContain(FAIXA_GRADE);
     expect(t).toMatch(/O botão “Fazer pedido” continua funcionando quando o pedido sai igual à grade lacrada/);
     expect(t).toMatch(/pede para reabrir/);
     expect(t).not.toMatch(JARGAO);
@@ -81,7 +85,7 @@ describe("Manual — Produto Acabado e Produto Importado × Produto lacrado", ()
     expect(t).toMatch(/Redistribuir por peso/);
     expect(t).toMatch(/nem tirada/);
     expect(t).toMatch(/Distribuir por loja/);
-    expect(t).toMatch(FRASE_FAIXA);
+    expect(t).toContain(FAIXA_GRADE);
     expect(t).toMatch(/O botão “Fazer pedido” continua funcionando quando o pedido sai igual à grade lacrada/);
     expect(t).not.toMatch(JARGAO);
   });
@@ -100,14 +104,18 @@ describe("Manual — OC de Produto Acabado e OC de Produto Importado × Produto 
       expect(geral).toMatch(/reabra/);
       const t = ajuda(pageKey, "como-usar", "lacrado");
       expect(t).toMatch(/Produto lacrado:/);
-      expect(t).toMatch(/a grade pedida, a quantidade total, a proporção e as cores desse produto aparecem em cinza, com o nome de quem lacrou/);
+      expect(t).toMatch(/[Aa] grade pedida, a quantidade total, a proporção e as cores desse produto aparecem em cinza, com o nome de quem lacrou/);
+      expect(t).toContain(FAIXA_PEDIDO); // o aviso que a tela mostra no item travado
       expect(t).toMatch(/a quantidade de cada cor/);
       expect(t).toMatch(/o peso/);
+      expect(t).toContain("“Redistribuir por peso” e “Adicionar variante” ficam em cinza, e o botão de tirar uma variante some.");
+      expect(t).not.toMatch(/botão de tirar uma variante também/);
       expect(t).toMatch(/Os outros produtos da mesma OC continuam editáveis/);
       expect(t).toMatch(/“Tirar da OC” e o “Excluir” da OC ficam bloqueados enquanto ele estiver lacrado/);
       expect(t).toMatch(/reabra o lacrado/);
       expect(t).toMatch(/O recebimento funciona normalmente/);
-      expect(t).toMatch(/valores, o desconto e a nota continuam livres|valor, o desconto e a nota continuam livres|os valores/);
+      expect(t).toMatch(/continuam livres os valores, o desconto, a nota/);
+      expect(t).toMatch(/Com mais de um produto na OC, o caminho é o “Tirar da OC”/);
       expect(t).not.toMatch(JARGAO);
     });
 
@@ -124,7 +132,7 @@ describe("Manual — OC de Produto Acabado e OC de Produto Importado × Produto 
   }
 
   it("OC de Produto Acabado: 'Desvincular OC' do produto também fica em cinza (é tirar o produto do pedido)", () => {
-    expect(ajuda(OC_PA, "como-usar", "lacrado")).toMatch(/Desvincular OC/);
+    expect(ajuda(OC_PA, "como-usar", "lacrado")).toMatch(/Quando a OC tem um produto só, o botão “Desvincular OC”/);
   });
 });
 
@@ -150,6 +158,7 @@ describe("Manual — Planejamento: Excluir, Importar dados · Armário · Export
     expect(t).toMatch(/Status que o produto tem guardado/);
     expect(t).toMatch(/não tem a opção “Lacrado”/);
     expect(t).toMatch(/no Status que tinha antes de ser fechado/);
+    expect(t).toMatch(/ou Reprovado se o Status foi mudado para Reprovado/);
   });
 
   it("Exportar: o produto de revenda fechado não muda a grade planejada pelo Exportar (o Salvar recusa e manda reabrir o lacrado), sem falar da coluna", () => {
@@ -163,5 +172,25 @@ describe("Manual — Planejamento: Excluir, Importar dados · Armário · Export
     for (const k of [PLAN, PT, PA, PI, OC_PA, OC_PI, "criacao_desenvolvimento", "exportar_dados", "dashboard_relatorios"]) {
       expect(txt(k), k).not.toMatch(/não trava nada/);
     }
+  });
+});
+
+describe("Manual — Lacrado: sem travessão (—) no texto dos verbetes do Lacrado", () => {
+  // Frases curtas, com dois-pontos, vírgula ou parênteses (pedido da revisão da Task 9).
+  const campo = (pageKey: string, id: string) => conteudoDaTela(pageKey).flatMap((s) => s.campos ?? []).find((c) => c.campo === id);
+  const VERBETES: Array<[string, string]> = [
+    [PLAN, "lacrado"], [PLAN, "status"], [PT, "lacrado"], [PA, "lacrado"], [PI, "lacrado"], [OC_PA, "lacrado"], [OC_PI, "lacrado"],
+    ["criacao_armario", "variantes"], ["criacao_desenvolvimento", "filtros"],
+  ];
+  for (const [pageKey, id] of VERBETES) {
+    it(`${pageKey} › ${id}: nenhum travessão`, () => {
+      const v = campo(pageKey, id);
+      expect(v, `${pageKey} › ${id}`).toBeTruthy();
+      expect(JSON.stringify(v!.ajuda)).not.toMatch(/—/);
+    });
+  }
+
+  it("a permissão do botão usa o nome da tela, “Fechar/reabrir lacrado”", () => {
+    expect(ROTULO_PERMISSAO_LACRADO).toBe("Fechar/reabrir lacrado");
   });
 });

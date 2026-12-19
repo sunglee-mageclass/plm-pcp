@@ -7,6 +7,7 @@
 // OCs estão em `manual-lacrado-trava-grade.test.ts`. Desenho: docs/superpowers/specs/2026-12-18-lacrado-fechar-trava-grade-design.md.
 import { describe, it, expect } from "vitest";
 import { conteudoDaTela } from "@/lib/manual/tipos-conteudo";
+import { ROTULO_PERMISSAO_LACRADO, textoGradeLacrada } from "@/lib/lacrado";
 
 const txt = (pageKey: string) => JSON.stringify(conteudoDaTela(pageKey));
 const secao = (pageKey: string, id: string) => conteudoDaTela(pageKey).find((s) => s.id === id);
@@ -41,7 +42,7 @@ describe("Manual — Planejamento › Informações Gerais: Status e Lacrado", (
     expect(v.rotulo).toBe("Lacrado");
     const t = JSON.stringify(v.ajuda);
     // Task 9: o que o teste passa a exigir no verbete
-    for (const f of ["Fechar", "Reabrir", "trava a grade", "grade real", "Fechar/reabrir lacrado", "pedido"]) expect(t, f).toContain(f);
+    for (const f of ["Fechar", "Reabrir", "trava a grade", "grade real", ROTULO_PERMISSAO_LACRADO, "pedido"]) expect(t, f).toContain(f);
     expect(t).not.toMatch(/não trava nada/);
     // o que continua valendo do verbete antigo
     expect(t).toMatch(/PCP/);
@@ -57,7 +58,9 @@ describe("Manual — Planejamento › Informações Gerais: Status e Lacrado", (
     expect(t).toMatch(/Fechar e Reabrir perguntam antes/);
     expect(t).toMatch(/Fechado por Fulano, dd\/mm hh:mm/);
     expect(t).toMatch(/só mostra “Fechado”|mostra só “Fechado”/); // lacrado antigo, sem nome
-    expect(t).toMatch(/permissão “Fechar\/reabrir lacrado”/);
+    expect(t).toContain(`permissão “${ROTULO_PERMISSAO_LACRADO}”`);
+    expect(t).toMatch(/o super admin e quem tem a permissão/); // o super admin sempre pode
+    expect(t).toMatch(/a cada pessoa ou a um papel/); // o editor de permissões também dá a chave a um papel
     expect(t).toMatch(/administrador da loja também precisa/);
     expect(t).toMatch(/Salve antes|salve antes/);
     expect(t).toMatch(/Produto reprovado não pode ser fechado|produto reprovado não pode ser fechado/);
@@ -74,7 +77,11 @@ describe("Manual — Planejamento › Informações Gerais: Status e Lacrado", (
     expect(t).toMatch(/trava a grade planejada/);
     expect(t).toMatch(/proporção/);
     expect(t).toMatch(/Tecido 1/);
-    expect(t).toMatch(/Grade travada: produto lacrado por Fulano\. Para mudar a grade, reabra o lacrado\./);
+    expect(t).toContain(textoGradeLacrada({ porNome: "Fulano" })); // a mesma frase da faixa da tela
+    expect(t).toMatch(/visão “Lista” do Planejamento/);
+    expect(t).not.toMatch(/lista tipo Excel/);
+    expect(t).toMatch(/uma cor sem peças que vem antes de uma cor com peças: a grade lacrada mudaria de posição/);
+    expect(t).toMatch(/as cores e a OC do tecido/);
     expect(t).toMatch(/Importar dados/);
     expect(t).toMatch(/Fica livre: a grade real/);
     expect(t).toMatch(/CQ/);
