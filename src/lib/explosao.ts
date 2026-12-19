@@ -20,7 +20,11 @@ export function situacaoExplosao(enviadoCorte: boolean, deficitCorte: unknown): 
 
 export const ROTULO_BAIXA_DIFERENTE = "Baixa diferente da metragem";
 
-export type BaixaDivergenciaCor = { variante: string; enviada: number; baixada: number; falta: number; diferenca: number };
+/**
+ * `variante` é o RÓTULO pronto do banco (nome, senão cor e apelido): a tela o imprime como veio, sem tradução própria. `variante_tecido_id` é OPCIONAL (o banco velho não manda) e só serve de CHAVE
+ * de lista — duas cores podem ter o mesmo rótulo.
+ */
+export type BaixaDivergenciaCor = { variante: string; variante_tecido_id?: string; enviada: number; baixada: number; falta: number; diferenca: number };
 export type BaixaDivergencia = { cad_id: string; modelo_id: string | null; cores: BaixaDivergenciaCor[] };
 
 const numeroOuNull = (v: unknown): number | null => {
@@ -61,7 +65,9 @@ export function lerBaixaDivergencias(json: unknown): BaixaDivergencia[] {
       const baixada = nulaVale0(k.baixada); // NULA = 0 (ver o contrato acima); texto que não é número = null → descarta
       const falta = nulaVale0(k.falta);
       if (typeof k.variante !== "string" || enviada === null || baixada === null || falta === null) continue;
-      cores.push({ variante: k.variante, enviada, baixada, falta, diferenca: numeroOuNull(k.diferenca) ?? enviada - (baixada + falta) });
+      const cor: BaixaDivergenciaCor = { variante: k.variante, enviada, baixada, falta, diferenca: numeroOuNull(k.diferenca) ?? enviada - (baixada + falta) };
+      if (typeof k.variante_tecido_id === "string" && k.variante_tecido_id !== "") cor.variante_tecido_id = k.variante_tecido_id; // ausente (banco velho) = sem a chave
+      cores.push(cor);
     }
     out.push({ cad_id: o.cad_id, modelo_id: typeof o.modelo_id === "string" ? o.modelo_id : null, cores });
   }
@@ -85,7 +91,15 @@ export function baixaDiferenteDoCad(lista: ReadonlyArray<BaixaDivergencia> | nul
   return temBaixaDiferente(d) ? d : null;
 }
 
+/** Uma linha por cor que difere, com a CHAVE da lista (o `variante_tecido_id` quando o banco manda; senão a posição + o texto): "Preto: metragem 100 m, baixada 80 m, falta 10 m". */
+export function linhasBaixaDiferente(d: BaixaDivergencia): { chave: string; texto: string }[] {
+  return d.cores.filter(corDifere).map((c, i) => {
+    const texto = `${c.variante}: metragem ${textoQtd(c.enviada, " m")}, baixada ${textoQtd(c.baixada, " m")}, falta ${textoQtd(c.falta, " m")}`;
+    return { chave: c.variante_tecido_id ? `${c.variante_tecido_id}-${i}` : `${i}-${texto}`, texto };
+  });
+}
+
 /** Uma linha por cor que difere: "Preto: metragem 100 m, baixada 80 m, falta 10 m". */
 export function textoBaixaDiferente(d: BaixaDivergencia): string[] {
-  return d.cores.filter(corDifere).map((c) => `${c.variante}: metragem ${textoQtd(c.enviada, " m")}, baixada ${textoQtd(c.baixada, " m")}, falta ${textoQtd(c.falta, " m")}`);
+  return linhasBaixaDiferente(d).map((l) => l.texto);
 }

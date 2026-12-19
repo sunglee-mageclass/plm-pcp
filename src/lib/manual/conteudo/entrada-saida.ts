@@ -32,10 +32,11 @@ const EXPLOSAO: SecaoConteudoManual[] = [
       ] },
       { campo: "conferencia", rotulo: "Vazio, 0 e conferido", ajuda: [
         p("Na Explosão, “A separar/enviar” de aviamento e de insumo chega vazio. Vazio quer dizer que ninguém conferiu. 0 quer dizer “conferi e não vai”. O sistema não preenche nada sozinho: só você (ou o botão “Usar planejada”) coloca o número."),
-        p("Dá para salvar com linhas vazias e voltar depois. Só o envio para o PCP exige tudo informado: com linha vazia, a janela de confirmação lista as linhas que faltam e o botão de enviar não aparece."),
+        p("Antes do envio, dá para salvar com linhas vazias e voltar depois. Só o envio para o PCP exige tudo informado: com linha vazia, a janela de confirmação lista as linhas que faltam e o botão de enviar não aparece. Depois do envio, o Salvar que muda a baixa exige o mesmo (veja “Salvar depois de enviado”)."),
         p("Em produto que já foi enviado para o PCP, não dá para trocar um número informado por vazio. Se o item não vai mais, digite 0."),
-        p("O estoque baixa só o que foi informado, quando o produto é enviado para o PCP. 0 baixa 0, e linha vazia não baixa nada. Exceção: o insumo de um produto de revenda ou importado sai do estoque pelas peças recebidas, sem contar a perda, até o envio para o PCP."),
-        p("Cada vez que o Salvar muda um “A separar/enviar”, a mudança vai para a Auditoria, com quem fez e quando."),
+        p("No tecido a regra é outra: metragem vazia vale 0. Por isso um tecido sem metragem não conta como mudança ao salvar, e digitar 5 nele aparece na janela como “de 0 m para 5 m”."),
+        p("O estoque baixa só o que foi informado, quando o produto é enviado para o PCP. 0 baixa 0, e linha vazia não baixa nada. Exceção: o insumo de um produto de revenda ou importado sai do estoque pelas peças recebidas, sem contar a perda, até o envio para o PCP. Depois do envio, uma mudança salva com confirmação também muda a baixa (veja “Salvar depois de enviado”)."),
+        p("Cada vez que o Salvar muda um “A separar/enviar”, a mudança vai para a Auditoria, com quem fez e quando (depois do envio, como “Alterou a baixa de estoque”)."),
         p("Só os produtos que chegam à Explosão vêm vazios. O que já estava preenchido continua como está."),
       ] },
       { campo: "usar_planejada", rotulo: "Usar planejada", ajuda: [
@@ -66,6 +67,43 @@ const EXPLOSAO: SecaoConteudoManual[] = [
         p("Quando um corte é enviado mas faltou tecido para alguma variante, o produto fica marcado “Faltou estoque” e o déficit é registrado. Assim que o tecido chega, o sistema completa a baixa sozinho."),
         p("Para forçar isso, o admin da loja usa o botão “Reprocessar faltas”: ele completa o déficit dos cortes mais antigos com o tecido que entrou desde então. O estoque nunca fica negativo."),
       ] },
+      { campo: "salvar_enviado", rotulo: "Salvar depois de enviado", quando: "produto já enviado para o PCP", ajuda: [
+        p("Para mudar um produto que já foi enviado para o PCP, clique em “Editar”, mude os números e clique em “Salvar”. Depois do envio o botão é “Salvar”, e não “Salvar rascunho” (que é o nome antes do envio), porque agora ele pode mexer no estoque. Só quem pode editar a Explosão consegue salvar ou reenviar; quem só pode ler vê a tela, sem mudar nada."),
+        p("O sistema compara o que você digitou com o que estava salvo. Só conta o que mexe no estoque: a metragem de cada cor de tecido, o “A separar/enviar” de cada aviamento e o “A separar/enviar” de cada insumo."),
+        p("Se nada disso mudou, o Salvar funciona como sempre: não pergunta nada, não mexe no estoque e não grava registro de baixa."),
+        p("Se algo mudou, abre a janela “Isto muda a baixa de estoque”. Ela mostra só o que mudou, em blocos (Tecido, Aviamentos e Insumos), com linhas “de … para …”. Quantidade vazia aparece escrita como “vazio”. Quando a metragem mudou, o bloco do tecido traz a frase “A baixa de tecido será refeita.” Sem esse bloco a baixa de tecido também é refeita."),
+        p("Para salvar, clique em “Salvar e mudar a baixa”. O sistema salva os números e refaz a baixa de tecido do zero. A baixa nova não soma com a anterior. Isso acontece sempre, até quando só um aviamento ou um insumo mudou: a metragem é a mesma, mas o tecido pode sair de outra OC e a falta é calculada de novo."),
+        p("A tela continua aberta, mas os campos voltam a ficar bloqueados. Para mudar de novo, clique em “Editar”. A mensagem de sucesso diz “baixa de estoque refeita”."),
+        p("Se o estoque não cobre a nova metragem de alguma cor, o sistema baixa o que há e anota a falta, como no envio. A mensagem diz “Salvo, mas faltou estoque” e quanto faltou de cada cor. Esse aviso só aparece depois de salvar. A falta é recalculada a cada vez: some se agora há tecido, diminui se a metragem diminuiu e aumenta se ela aumentou."),
+        p("Se clicar em “Cancelar”, nada é salvo e o estoque não muda. O que você digitou continua na tela: corrija e salve de novo."),
+        p("Se a tela não percebeu que o Salvar muda a baixa, o sistema recusa o Salvar com a mensagem “Esta Explosão já foi enviada e a mudança altera a baixa de estoque. Salve de novo para confirmar.” Nada é salvo. Salve de novo e a janela mostra os números atuais."),
+        p("Se outra pessoa salvou esta Explosão enquanto você editava, aparece o aviso “Alguém salvou esta Explosão agora”. Nada é salvo. Confira os itens em conflito e salve de novo. Se duas pessoas confirmam ao mesmo tempo, só a primeira é salva e a baixa é refeita uma vez só."),
+        p("Se a mensagem disser “Esta tela está desatualizada”, recarregue a página e salve de novo. Se disser “A conexão caiu na hora de salvar”, a mudança pode ter sido salva: recarregue a página e confira os números da Explosão antes de tentar de novo."),
+      ] },
+      { campo: "janela_confere", rotulo: "O que a janela confere antes de salvar", quando: "produto já enviado para o PCP", ajuda: [
+        p("Se o produto já passou do corte, a janela traz um aviso em destaque. Os avisos possíveis são:"),
+        { tipo: "lista", itens: [
+          "“Este produto já tem serviço lançado.”",
+          "“O CQ Pré deste produto já está confirmado.”",
+          "“O CQ Pós deste produto já está confirmado.”",
+          "“Este produto já foi lançado.”",
+        ] },
+        p("O aviso não impede de salvar. Serve para você saber que o produto já passou do corte."),
+        p("Enquanto o sistema confere isso, a janela diz “Conferindo se este produto já passou do corte…”. Se não conseguir conferir, diz “Não foi possível conferir se este produto já passou do corte” e o botão de confirmar não aparece. Feche a janela e salve de novo."),
+        p("A janela também confere as linhas vazias. Se alguma linha de aviamento ou de insumo ficaria vazia, mesmo uma que você nem tocou, ela diz “Falta conferir 1 linha” (ou “Faltam conferir 3 linhas”) e lista quais são. O botão de confirmar não aparece. Cancele, digite a quantidade de cada uma (0 se não vai) ou use “Usar planejada”, e salve de novo."),
+        p("Enquanto você não clica em “Editar”, a linha vazia aparece marcada como “falta conferir”. Se tecido, aviamento e insumo ficarem todos em 0, a janela mostra “Nada a separar” e também não deixa confirmar. Produto de revenda é a exceção."),
+        p("No Reenviar valem os mesmos avisos. Se não for possível conferir, dá para reenviar mesmo assim."),
+      ] },
+      { campo: "reenviar", rotulo: "Reenviar para PCP", quando: "produto já enviado para o PCP", ajuda: [
+        p("No produto já enviado, o botão do envio vira “Reenviar para PCP”. Ao confirmar a janela, a baixa de tecido é refeita com a metragem da tela. Se você não mexeu em nada, é a que está salva. Ela é refeita, não somada: o estoque não é descontado duas vezes."),
+        p("Se você mexeu nos números e ainda não salvou, a janela mostra “Mudanças que ainda não foram salvas e que este envio também grava:” com as linhas “de … para …”. Confirmar salva essas mudanças junto."),
+        p("O Reenviar também exige tudo informado: com linha vazia, a janela lista as que faltam e o botão não aparece."),
+      ] },
+      { campo: "registro_baixa", rotulo: "Onde fica o registro da mudança", quando: "produto já enviado para o PCP", ajuda: [
+        p("Cada Salvar confirmado depois do envio fica na Auditoria como “Alterou a baixa de estoque”. O registro mostra quem fez, quando e, em cada linha, o valor de antes e o de depois. Um Reenviar em que nenhum número mudou fica como “Refez a baixa de estoque”. Esse registro pode não trazer nenhuma linha."),
+        p("Só entram as linhas que mudaram. No tecido, cada linha é de uma cor e mostra o que estava enviado, o que foi baixado ou o que faltou, de antes e de depois. Em aviamento e insumo, mostram o “a separar” ou o “a enviar”. Vazio aparece como “vazio”, e 0 aparece como 0. Se o produto já tem serviço lançado, CQ confirmado ou já foi lançado, isso também fica no registro."),
+        p("Para achar, escolha a entidade “Explosão” na Auditoria. Se o registro não puder ser gravado, o Salvar é recusado, a baixa não muda e a tela diz “Não foi possível registrar quem fez esta mudança, então nada foi salvo.”"),
+      ] },
     ],
   },
   {
@@ -75,7 +113,14 @@ const EXPLOSAO: SecaoConteudoManual[] = [
     campos: [
       { campo: "aguardando", rotulo: "Aguardando", ajuda: [p("O produto ainda não foi enviado para o PCP (corte). É o que você precisa conferir e enviar.")] },
       { campo: "enviado", rotulo: "Enviado", ajuda: [p("O produto já foi cortado (enviado para o PCP) e o estoque já foi baixado. Continua na lista e pode ser reaberto para edição.")] },
-      { campo: "faltou_estoque", rotulo: "Faltou estoque", ajuda: [p("O produto foi enviado, mas no último envio faltou tecido para alguma variante. O déficit fica registrado e é completado quando o tecido chegar.")] },
+      { campo: "faltou_estoque", rotulo: "Faltou estoque", ajuda: [p("O produto foi enviado, mas no último envio, ou no último Salvar que mudou a baixa, faltou tecido para alguma variante. O déficit fica registrado e é completado quando o tecido chegar.")] },
+      { campo: "baixa_diferente", rotulo: "Baixa diferente da metragem", quando: "só produto já enviado", ajuda: [
+        p("É um aviso à parte da situação. Aparece na lista, ao lado da situação do produto, e no alto do produto aberto, quando, em alguma cor, a metragem enviada não é igual ao que foi baixado do estoque mais o que faltou."),
+        p("Dentro do produto, uma faixa traz uma linha por cor, assim: “Preto: metragem 100 m, baixada 80 m, falta 10 m”. O aviso só aparece com diferença de 0,01 m ou mais."),
+        p("Ele pode aparecer em produtos enviados antes desta regra, logo no primeiro dia: antes, salvar a Explosão mudava a metragem sem refazer a baixa. Também pode aparecer se o Sheet do produto for salvo a partir de uma tela que ficou aberta antes da mudança: ela devolve a metragem antiga."),
+        p("O sistema não corrige esta diferença sozinho. Confira a metragem. Se ela está certa, clique em “Reenviar para PCP” na faixa: a baixa de tecido é refeita com essa metragem, sem somar, e fica registrada na Auditoria."),
+        p("Quem só pode ler vê o aviso e a faixa, mas sem o botão. Se a conferência falhar, o aviso não aparece e a tela não mostra erro."),
+      ] },
     ],
   },
   {
@@ -83,7 +128,7 @@ const EXPLOSAO: SecaoConteudoManual[] = [
     titulo: "Os três blocos de consumo (referência)",
     intro: [p("Dentro do Sheet, três blocos mostram tudo o que o produto consome. Em aviamento e insumo, o sistema calcula a “Qtd necessária” já com a perda. No tecido, a “Metr. Planejada” vem do CAD. O que sai do estoque é o que você informa na coluna “A separar/enviar” (no tecido, “Metr. a Separar/Enviar”).")],
     campos: [
-      { campo: "metragem", rotulo: "Metragem", ajuda: [p("A metragem de tecido a enviar para o corte, por tecido. Confira a metragem de cada um: é dela que sai o total “Enviar para PCP · X m” do botão. A regra de linha vazia vale para aviamento e insumo, não para a metragem.")] },
+      { campo: "metragem", rotulo: "Metragem", ajuda: [p("A metragem de tecido a enviar para o corte, por tecido. Confira a metragem de cada um: é dela que sai o total “Enviar para PCP · X m” do botão. A regra de linha vazia vale para aviamento e insumo, não para a metragem: na metragem, vazio vale 0.")] },
       { campo: "aviamentos_separar", rotulo: "Aviamentos a separar", ajuda: [
         p("A quantidade de cada aviamento a separar, por cor. A “Qtd necessária” é consumo por peça × peças × (1 + perda), em que a perda é o “% Loss” do aviamento na ficha do produto."),
         p("Exemplo: consumo de 1,58 por peça e 104 peças dão 164,32 sem perda. Com 5 % de perda, a “Qtd necessária” é 172,54."),
@@ -236,6 +281,13 @@ const OC_TECIDO: SecaoConteudoManual[] = [
     intro: [p("A posição de estoque de cada tecido×variante (não lista OCs). Três números resumem a situação.")],
     campos: [
       { campo: "fisico", rotulo: "Físico Real", ajuda: [p("O estoque físico agora = Recebido − Baixa (consumo no corte/OS + ajustes). Nunca fica negativo.")] },
+      { campo: "baixa_corte", rotulo: "De onde vem a baixa do corte", ajuda: [
+        p("A baixa de tecido do corte vem da Explosão. Ela é feita quando o produto é enviado para o PCP, com a metragem informada em cada cor."),
+        p("Depois do envio, a baixa de tecido é refeita do zero toda vez que alguém confirma a janela “Isto muda a baixa de estoque” ou clica em “Reenviar para PCP”. Vale também quando só um aviamento ou um insumo mudou. Ela não soma com a anterior: o físico não é descontado duas vezes."),
+        p("Se o tecido não cobre a nova metragem, o sistema baixa o que há e anota a falta. O produto aparece como “Faltou estoque” na Explosão."),
+        p("Como a baixa é refeita, o tecido pode sair de outra OC que não a do primeiro envio, se o estoque mudou nesse meio tempo. O total baixado segue a metragem. Muda só de qual OC ele saiu."),
+        p("No Histórico, a linha “Corte (Explosão)” mostra a data da última vez em que a baixa foi feita ou refeita. Quem mudou a baixa fica na Auditoria."),
+      ] },
       { campo: "reservado", rotulo: "Reservado", ajuda: [p("A demanda que já reservou este tecido: produtos ainda não cortados (consumo × grade × perda) mais as Ordens de Saída abertas.")] },
       { campo: "previsto", rotulo: "Previsto", ajuda: [p("O saldo projetado = Físico Real + Previsto receber − Reservado. Pode ficar negativo (a reserva passou do disponível — um sinal legítimo).")] },
       { campo: "historico", rotulo: "Histórico", ajuda: [p("Por linha, abre um extrato só-leitura de toda a movimentação do item (recebimentos de OC, baixas de corte, separação de rolo, ajustes e OS).")] },
@@ -578,6 +630,7 @@ const OC_AVIAMENTO: SecaoConteudoManual[] = [
       { campo: "fisico", rotulo: "Físico Real", ajuda: [
         p("O estoque físico agora = Recebido − Baixa. Nunca fica negativo."),
         p("A saída pela Explosão é só a quantidade informada no “A separar/enviar”, e só conta quando o produto é enviado para o PCP. 0 baixa 0, e linha vazia não baixa nada. As Ordens de Saída baixadas e a peça teste também tiram do físico."),
+        p("Depois do envio, o físico acompanha o número que está na Explosão. Se alguém muda o “A separar/enviar” e salva, o físico muda junto. Na Explosão, essa mudança só é salva depois da janela “Isto muda a baixa de estoque” e fica registrada na Auditoria. No Histórico, a mudança aparece como “Ajuste depois do envio”."),
       ] },
       { campo: "reservado", rotulo: "Reservado", ajuda: [
         p("A demanda que já reservou este aviamento: produtos ainda não enviados ao corte, mais as Ordens de Saída abertas. Produto reprovado não reserva."),
@@ -662,6 +715,12 @@ const OC_INSUMO: SecaoConteudoManual[] = [
     id: "estoque",
     titulo: "Aba Estoque (referência)",
     intro: [p("A posição de estoque de insumo (não lista OCs).")],
+    campos: [
+      { campo: "baixa_explosao", rotulo: "De onde vem a baixa da Explosão", ajuda: [
+        p("O insumo baixa do estoque o que foi informado em “A separar/enviar” na Explosão, quando o produto é enviado para o PCP. 0 baixa 0, e linha vazia não baixa nada. A exceção é o insumo de revenda ou importado, que antes do envio sai pelas peças recebidas."),
+        p("Depois do envio, se alguém muda esse número e salva a Explosão, o físico muda junto. Na Explosão, essa mudança só é salva depois da janela “Isto muda a baixa de estoque” e fica registrada na Auditoria. No Histórico, a mudança aparece como “Ajuste depois do envio”."),
+      ] },
+    ],
   },
 ];
 

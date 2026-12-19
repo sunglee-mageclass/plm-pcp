@@ -213,6 +213,8 @@ export const BUSINESS_KEY_TOKENS: Record<BusinessTable, readonly string[]> = {
     "lancamentos-cards", "lanc-custo-unit", "lanc-custo-real-total",
     // Explosão (lista de modelos a enviar ao corte)
     "producao-explosao-list",
+    // Explosão › aviso "Baixa diferente da metragem" (Deploy B, plano D7): a baixa/metragem muda por outra pessoa → o chip da lista e do card acompanha ao vivo.
+    "producao-explosao-baixa-diferente",
     // OTB (poder de venda / links de modelo). [leves L4, P-209 A + P-213 A] "otb-orcamento": o Realizado do OTB agora
     // depende do status_desenvolvimento E do status_planejamento (reprovado em qualquer um sai; volta ao sair de
     // Reprovado) — mudar o kanban/status em outra tela atualiza as vagas. "sidebar-badges": o selo de divergência do OTB
