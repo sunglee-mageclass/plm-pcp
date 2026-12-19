@@ -76,7 +76,8 @@ export function ExplosaoInsumosSection({ linhas, gradeTotalGeral, editing, onEnv
 
   const totalEnviar = linhas.reduce((s, l) => s + (l.aEnviar ?? 0), 0);
   const tudoVazio = linhas.every((l) => l.aEnviar == null);
-  const haOQueUsar = linhas.some((l) => planejadaParaUsar(l.quantidade) !== null);
+  // "por tamanho" preenchido: o servidor não cobra o total e a baixa vale o mapa, então "Usar planejada" não age nessa linha (botão desabilitado, como o do aviamento sem linha no CAD)
+  const haOQueUsar = linhas.some((l) => !l.porTamanho && planejadaParaUsar(l.quantidade) !== null);
   // a linha que a tela cobra depois da 1ª tentativa de envio: vazia E conferível (o "por tamanho" preenchido o servidor deixa passar)
   const cobrar = (l: InsumoLinha) => destacarVazias && l.aEnviar == null && !l.porTamanho;
 
@@ -142,8 +143,8 @@ export function ExplosaoInsumosSection({ linhas, gradeTotalGeral, editing, onEnv
                   {editing ? (
                     <div className="flex flex-wrap items-center justify-end gap-1">
                       <BotaoUsarPlanejadaLinha
-                        disabled={planejadaParaUsar(l.quantidade) === null}
-                        motivo="A quantidade necessária ainda não foi calculada."
+                        disabled={l.porTamanho || planejadaParaUsar(l.quantidade) === null}
+                        motivo={l.porTamanho ? 'Esta linha vale pelo "por tamanho" da ficha.' : "A quantidade necessária ainda não foi calculada."}
                         onClick={() => onUsarPlanejadaLinha(l.id)}
                       />
                       <NumberInput

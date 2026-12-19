@@ -15,6 +15,7 @@ import { useIsFetching, useMutation, useQuery, useQueryClient } from "@tanstack/
 import { useDirtySnapshot } from "@/hooks/useDirtySnapshot";
 import { AlertTriangle, ArrowLeft, ImageIcon, Pencil, Printer, RotateCcw, Save, Send } from "lucide-react";
 import { toast } from "sonner";
+import { useReadOnly } from "@/components/RequirePermission";
 import {
   PREFIXO_EXPLOSAO_ESVAZIAR_ENVIADO,
   PREFIXO_EXPLOSAO_SEM_CONFERENCIA,
@@ -143,6 +144,7 @@ const ROTULO_SECAO_EXPLOSAO: Record<string, string> = {
 
 export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: Props) {
   const qc = useQueryClient();
+  const somenteLeitura = useReadOnly(); // quem só VÊ a página: o "Enviar" não liga a edição por ele (o Sheet já desabilita os controles)
   const tenantId = useActiveTenantId();
   const { lista: lancamentos } = useLancamentoOpcoes(); // Lançamento configurável: mostra o NOME do número gravado
   // Confirmação ANTES da baixa — mostrada em TODO envio/reenvio (não só quando há zeradas):
@@ -866,7 +868,10 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
   const aplicarPlanejadaInsumo = (soId?: string) => {
     if (!etiSeeded) return;
     const novos = planejadasParaPreencher(
-      insumosView.filter((l) => soId === undefined || l.id === soId).map((l) => ({ chave: l.id, necessaria: l.quantidade })),
+      // "por tamanho" preenchido: a baixa vale o mapa (o servidor não cobra o total), então um total copiado aqui seria um número que não é o que baixa
+      insumosView
+        .filter((l) => soId === undefined || l.id === soId)
+        .map((l) => ({ chave: l.id, necessaria: l.quantidade, conferivel: !l.porTamanho })),
     );
     if (Object.keys(novos).length === 0) return;
     tocouEtiRef.current = true;
@@ -899,6 +904,8 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
       // outra pessoa pode ter esvaziado uma linha depois que eu abri: relê as duas leituras (o 3-vias trata o que mudou)
       void qc.invalidateQueries({ queryKey: ["explosao-cad-aviamentos", cadRow?.id] });
       void qc.invalidateQueries({ queryKey: ["explosao-cad-etiquetas", cadRow?.id] });
+      // a lista de aviamentos da tela vem do BOM do card e o servidor cobra pelo CAD: se o BOM mudou depois que a tela abriu, a linha que falta não estaria na lista
+      void qc.invalidateQueries({ queryKey: ["explosao-modelo-aviamentos", modeloId] });
       return true;
     }
     if (msg.startsWith(PREFIXO_EXPLOSAO_ESVAZIAR_ENVIADO)) {
@@ -1138,6 +1145,9 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
   // Total zero é bloqueado no próprio dialog (sem botão de confirmar).
   const handleEnviar = () => {
     setTentouEnviar(true); // a partir da 1ª tentativa, as linhas vazias ficam âmbar
+    // Linha sem conferência e a tela travada (ex.: depois do Salvar): quem PODE editar já volta à edição, para as linhas ficarem âmbar e o botão "Usar planejada"
+    // estar lá quando o diálogo fechar (o diálogo manda usá-lo). NÃO liga em card já enviado (o lápis é o caminho), para quem só lê, sem o CAD carregado ou com envio em curso.
+    if (faltam.length > 0 && !editing && !somenteLeitura && (cadRow as any)?.enviado_corte !== true && podeGravar && !!cadRow?.id && !enviarCorte.isPending) setEditing(true);
     setConfirmEnviarOpen(true);
   };
 
@@ -1479,7 +1489,7 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
                 ))}
                 {faltamVisiveis.resto > 0 && <li className="list-none text-muted-foreground">e mais {faltamVisiveis.resto}</li>}
               </ul>
-              <p className="text-muted-foreground">Digite a quantidade de cada uma — 0 se não vai — ou use "Usar planejada".</p>
+              <p className="text-muted-foreground">Digite a quantidade de cada uma (0 se não vai) ou use "Usar planejada".</p>
             </div>
           ) : nadaASeparar ? (
             <p className="text-xs text-warning flex items-start gap-1.5">

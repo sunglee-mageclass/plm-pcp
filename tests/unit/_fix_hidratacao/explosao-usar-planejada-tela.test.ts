@@ -44,8 +44,9 @@ import { createElement } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { FAKE } from "./fake-supabase";
 import { CTL, resetCtl } from "./explosao-fake";
-import { montar, esperar, aguardar, digitar, clicar } from "./dom-helpers";
+import { montar, esperar, aguardar, digitar, clicar, botaoPorTexto } from "./dom-helpers";
 import { ExplosaoDetail } from "@/components/producao/explosao/ExplosaoDetail";
+import { ReadOnlyScope } from "@/components/RequirePermission";
 import { SidebarProvider } from "@/components/ui/sidebar";
 
 let desmontar: (() => Promise<void>) | null = null;
@@ -104,12 +105,27 @@ const botaoTudoDe = (tituloDoBloco: string) => {
 };
 const invalidos = () => Array.from(document.querySelectorAll<HTMLInputElement>('input[aria-invalid="true"]')).map((i) => i.getAttribute("data-colab-path"));
 
-async function abrir(primeiraEtiqueta = "ce1") {
+/** `somenteLeitura` monta a tela dentro do mesmo contexto que a página usa para quem só VÊ (`ReadOnlyScope`). */
+async function montarTela(somenteLeitura = false) {
+  const tela = createElement(ExplosaoDetail, { modeloId: "m1", onEnviado: () => {}, onClose: () => {} });
   const m = await montar(createElement(QueryClientProvider, { client: novoQc() }, createElement(SidebarProvider, null,
-    createElement(ExplosaoDetail, { modeloId: "m1", onEnviado: () => {}, onClose: () => {} }))));
+    somenteLeitura ? createElement(ReadOnlyScope, { value: true }, tela) : tela)));
   desmontar = m.desmontar;
+}
+async function abrir(primeiraEtiqueta = "ce1", somenteLeitura = false) {
+  await montarTela(somenteLeitura);
   await aguardar(() => !!avi("av1") && !!eti(primeiraEtiqueta) && !salvarBtn().every((b) => b.disabled), "Explosão carregada e editável", 5000);
 }
+const botaoEditar = () => botaoPorTexto("Editar");
+/** Card TRAVADO (já enviado): sem campos, com o lápis "Editar"; espera o carregamento acabar (Enviar liberado). */
+async function abrirTravado() {
+  await montarTela();
+  await aguardar(() => !!botaoEditar() && enviarBtn().some((b) => !b.disabled), "Explosão carregada e travada", 5000);
+}
+const cancelarDialogo = async () => {
+  await clicar(Array.from(document.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button')).find((b) => (b.textContent ?? "").trim() === "Cancelar")!);
+  await aguardar(() => !dialogo(), "diálogo fechado");
+};
 async function salvar() { await clicar(salvarBtn().find((b) => !b.disabled)!); await aguardar(() => rpcs("salvar_explosao").length > 0, "salvar_explosao chamado", 4000); }
 async function clicarEnviar() {
   await clicar(enviarBtn().find((b) => !b.disabled)!);
@@ -380,5 +396,156 @@ describe("[loss-geral T15] erro do servidor — texto em PT e as leituras do CAD
     await salvar();
     await aguardar(() => toastMock.error.mock.calls.length > 0, "toast de erro", 3000);
     expect(String(toastMock.error.mock.calls[0][0])).toContain("(1 aviamento)");
+  });
+});
+
+// ── Correções da revisão (task-15-review.md): I1, M1, M2, M3 e os testes de tela que faltavam (M5) ───────────────────────────────────────────────────────
+describe("[loss-geral T15 · revisão] texto do diálogo (I1)", () => {
+  it("a dica do diálogo é a frase simples, sem travessão", async () => {
+    await abrir();
+    await clicarEnviar();
+    expect(dialogo()!.textContent).toContain('Digite a quantidade de cada uma (0 se não vai) ou use "Usar planejada".');
+    const dica = Array.from(dialogo()!.querySelectorAll("p")).find((p) => (p.textContent ?? "").startsWith("Digite a quantidade"))!;
+    expect(dica.textContent).not.toMatch(/[—–]/);
+  });
+});
+
+describe("[loss-geral T15 · revisão] Enviar com linha vazia volta à edição, só quando dá (M1)", () => {
+  it("PODE editar (card não enviado, depois de Salvar a tela fica travada): o Enviar com linha vazia já religa a edição, com as linhas âmbar, e o botão 'Usar planejada' está lá quando o diálogo fecha", async () => {
+    await abrir();
+    await salvar();
+    await aguardar(() => !!botaoEditar(), "tela travada depois do Salvar", 3000);
+    expect(avi("av1")).toBeNull(); // travada: só texto, sem campo e sem botão
+    await clicarEnviar();
+    expect(botaoEditar()).toBeNull(); // já voltou à edição (o lápis sumiu, o Salvar voltou)
+    expect(salvarBtn().length).toBeGreaterThan(0);
+    expect(invalidos().sort()).toEqual(["expl-avi-sep:av1:__sem__", "expl-eti-env:ce1"]);
+    await cancelarDialogo();
+    expect(botaoDaLinha(avi("av1"))).not.toBeNull();
+    await clicar(botaoDaLinha(avi("av1"))!);
+    expect(avi("av1")!.value).toBe("105,00");
+  });
+
+  it("PODE editar mas NADA falta: Enviar não mexe no modo (a tela segue travada)", async () => {
+    FAKE.linhas.cad_aviamentos = FAKE.linhas.cad_aviamentos.map((r) => ({ ...r, quantidade_separar: 1 }));
+    FAKE.linhas.cad_etiquetas = FAKE.linhas.cad_etiquetas.map((r) => ({ ...r, quantidade_enviar: 1 }));
+    await abrir();
+    await salvar();
+    await aguardar(() => !!botaoEditar(), "tela travada depois do Salvar", 3000);
+    await clicarEnviar();
+    expect(botaoEditar()).not.toBeNull();
+    expect(confirmar()).not.toBeNull();
+  });
+
+  it("card JÁ ENVIADO (travado): Reenviar com linha vazia lista as linhas, mas NÃO liga a edição (o lápis segue sendo o caminho)", async () => {
+    FAKE.linhas.cad[0].enviado_corte = true;
+    await abrirTravado();
+    await clicarEnviar();
+    expect(dialogo()!.textContent).toContain("Faltam conferir 2 linhas");
+    expect(confirmar()).toBeNull();
+    expect(botaoEditar()).not.toBeNull();
+    expect(avi("av1")).toBeNull();
+    expect(invalidos()).toEqual([]);
+  });
+
+  it("quem SÓ LÊ: Enviar com linha vazia lista as linhas, mas NÃO liga a edição (o teste salva antes só para chegar à tela travada)", async () => {
+    await abrir("ce1", true);
+    await salvar();
+    await aguardar(() => !!botaoEditar(), "tela travada depois do Salvar", 3000);
+    await clicarEnviar();
+    expect(dialogo()!.textContent).toContain("Faltam conferir 2 linhas");
+    expect(botaoEditar()).not.toBeNull();
+    expect(avi("av1")).toBeNull();
+    expect(invalidos()).toEqual([]);
+  });
+});
+
+describe("[loss-geral T15 · revisão] insumo 'por tamanho' e necessária zero (M2)", () => {
+  beforeEach(() => {
+    FAKE.linhas.cad_etiquetas = [
+      { id: "ce1", cad_id: "c1", etiqueta_id: "e1", consumo: 1, quantidade_planejada: 100, quantidade_enviar: null, etiquetas: { nome: "Marca" } },
+      { id: "ce5", cad_id: "c1", etiqueta_id: "e5", consumo: 1, quantidade_planejada: 100, quantidade_enviar: null, enviar_por_tamanho: { P: 3 }, etiquetas: { nome: "Cartela P" } },
+      { id: "ce6", cad_id: "c1", etiqueta_id: "e6", consumo: 0, quantidade_planejada: 0, quantidade_enviar: null, etiquetas: { nome: "Zero" } },
+    ];
+  });
+
+  it("'em tudo' nos insumos preenche as linhas conferíveis (a de necessária 0 vira 0 conferido) e NÃO preenche a linha 'por tamanho' (a baixa vale o mapa)", async () => {
+    await abrir();
+    await clicar(botaoTudoDe("Insumos / Etiquetas")!);
+    expect(eti("ce1")!.value).toBe("100,00");
+    expect(eti("ce6")!.value).toBe("0,00");
+    expect(eti("ce5")!.value).toBe(""); // fica como estava
+    await salvar();
+    const p = ultimoPayload();
+    expect(doEti(p, "ce1")!.quantidade_enviar).toBe(100);
+    expect(doEti(p, "ce6")!.quantidade_enviar).toBe(0);
+    expect(doEti(p, "ce5")!.quantidade_enviar).toBeNull();
+  });
+
+  it("o botão da linha 'por tamanho' fica desabilitado (não promete o que não faz) e clicar nele não muda o campo", async () => {
+    await abrir();
+    const b = botaoDaLinha(eti("ce5"))!;
+    expect(b.disabled).toBe(true);
+    await clicar(b);
+    expect(eti("ce5")!.value).toBe("");
+    expect(botaoDaLinha(eti("ce1"))!.disabled).toBe(false);
+  });
+});
+
+describe("[loss-geral T15 · revisão] testes de tela que faltavam (M5)", () => {
+  it("'Usar planejada' do INSUMO também marca a seção como tocada: se outra pessoa grava na mesma seção depois, vira conflito (não é adotado)", async () => {
+    await abrir();
+    await clicar(botaoDaLinha(eti("ce1"))!);
+    FAKE.linhas.cad_etiquetas[1].quantidade_enviar = 9; // outra pessoa mexe na Lavagem
+    FAKE.linhas.cad[0].rev += 1;
+    FAKE.emitirRealtime("cad");
+    await esperar(200);
+    await aguardar(() => texto().includes("em conflito"), "banner de conflito na seção de insumos", 3000);
+    expect(eti("ce1")!.value).toBe("100,00"); // o meu valor fica
+  });
+
+  it("necessária ainda desconhecida (o BOM dos insumos ainda não chegou): o botão da linha e o 'em tudo' ficam desabilitados e nada é preenchido", async () => {
+    const soltar = FAKE.segurar("modelo_etiquetas");
+    try {
+      await abrir();
+      expect(botaoDaLinha(eti("ce1"))!.disabled).toBe(true);
+      expect(botaoTudoDe("Insumos / Etiquetas")!.disabled).toBe(true);
+      await clicar(botaoDaLinha(eti("ce1"))!);
+      await clicar(botaoTudoDe("Insumos / Etiquetas")!);
+      expect([eti("ce1")!.value, eti("ce2")!.value, eti("ce3")!.value]).toEqual(["", "5,00", "0,00"]);
+    } finally {
+      soltar();
+    }
+  });
+
+  it("nada grava antes do Salvar: clicar em 'Usar planejada' (linha e em tudo) só muda o rascunho", async () => {
+    await abrir();
+    const escritas = () => FAKE.chamadas.filter((c) => ["insert", "update", "upsert", "delete"].includes(c.op) || c.tabela.startsWith("rpc:salvar")).length;
+    const antes = escritas();
+    await clicar(botaoDaLinha(avi("av1"))!);
+    await clicar(botaoTudoDe("Aviamentos necessários")!);
+    await clicar(botaoDaLinha(eti("ce1"))!);
+    await clicar(botaoTudoDe("Insumos / Etiquetas")!);
+    expect(rpcs("salvar_explosao")).toHaveLength(0);
+    expect(escritas()).toBe(antes);
+    expect(FAKE.linhas.cad_aviamentos.find((r) => r.id === "ca1")!.quantidade_separar).toBeNull();
+    expect(FAKE.linhas.cad_etiquetas.find((r) => r.id === "ce1")!.quantidade_enviar).toBeNull();
+  });
+});
+
+describe("[loss-geral T15 · revisão] explosao_sem_conferencia também refaz a lista de aviamentos do produto (M3)", () => {
+  it("o erro refaz a leitura do BOM de aviamentos (a tela lista pelo BOM, o servidor cobra pelo CAD)", async () => {
+    await abrir();
+    CTL.falhas["salvar_explosao"] = {
+      code: "P0001", message: "explosao_sem_conferencia: aviamentos=1 insumos=0",
+      details: JSON.stringify({ aviamentos: [{ aviamento_id: "av1", variante_aviamento_id: null }], insumos: [] }),
+    };
+    const antes = leituras("modelo_aviamentos");
+    await clicar(botaoTudoDe("Aviamentos necessários")!);
+    await clicar(botaoTudoDe("Insumos / Etiquetas")!);
+    await clicarEnviar();
+    await clicar(confirmar()!);
+    await aguardar(() => toastMock.error.mock.calls.length > 0, "toast de erro", 3000);
+    await aguardar(() => leituras("modelo_aviamentos") > antes, "releitura do BOM de aviamentos", 3000);
   });
 });
