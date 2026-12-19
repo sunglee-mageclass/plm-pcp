@@ -67,8 +67,17 @@ fi
 # ---- as TRAVAS do 64º (cada uma manda PARAR) ----
 LOSSG="$(resultado "$OUT" lossg)"; GRANTS="$(resultado "$OUT" grants)"; CHAVE="$(resultado "$OUT" chave_lacrado)"
 PARES=""
-[ "$LOSSG" != "PARE" ]  || PARES="$PARES
-  - Loss geral: a baixa de aviamento MUDARIA para linha de produto que já foi ao corte (ou há linha de CAD cortado com a quantidade em branco): a 440000 recusaria. Resolva ANTES (lista de linhas acima)."
+if [ "$LOSSG" = "PARE" ]; then
+  _lg_nulos="$(resultado "$OUT" lossg_nulos_em_cad_cortado)"; _lg_mud="$(resultado "$OUT" lossg_baixa_mudaria)"; _lg_ant="$(resultado "$OUT" lossg_baixa_antiga)"; _lg_nov="$(resultado "$OUT" lossg_baixa_nova)"
+  PARES="$PARES
+  - Loss geral (a 440000 recusaria; o dono decide ANTES, nada disto é decidido pelo kit):"
+  case "$_lg_nulos" in ""|0) ;; *) PARES="$PARES
+      * $_lg_nulos linha(s) VAZIA(S) (NULL = ninguém conferiu) em CAD JÁ CORTADO (aviamento 'a separar' ou insumo 'a enviar'): a regra nova baixaria 0 nelas. Lista (b) do Passo 0. O DONO decide o que digitar (0 ou o número) e a equipe preenche na tela; o ./manter-estoque.sh NÃO resolve esta causa." ;; esac
+  case "$_lg_mud" in ""|0) ;; *) PARES="$PARES
+      * $_lg_mud linha(s) de aviamento de CAD cortado cuja BAIXA de estoque MUDARIA (lista (a) do Passo 0). ROTEIRO (README, PASSO 1b): (1) leve a lista ao dono ANTES — ./manter-estoque.sh --lista salva a lista completa e dá o CÓDIGO dela; o padrão é MANTER o estoque de hoje, mas ELE decide; (2) na janela do deploy, depois do ./backup.sh e com ninguém usando a Explosão: ./manter-estoque.sh --aplica <CÓDIGO> (só roda se a lista for a MESMA que o dono viu); (3) rode ./passo0.sh de novo (baixa_mudaria tem de ser 0) e então ./ida.sh." ;; esac
+  if [ "$_lg_ant" != "$_lg_nov" ] && { [ -z "$_lg_mud" ] || [ "$_lg_mud" = "0" ]; }; then PARES="$PARES
+      * a soma da baixa de aviamento de CAD cortado pela conta antiga ($_lg_ant) é diferente da conta nova ($_lg_nov), sem linha na lista: avise o controlador (não é coisa para forçar)."; fi
+fi
 [ "$GRANTS" != "PARE" ] || PARES="$PARES
   - porta direta de escrita aberta ($(resultado "$OUT" portas_abertas)): quem escreve nas tabelas do Lacrado/pedido SEM passar pelo sistema contornaria a trava: a 510000 recusaria."
 [ "$CHAVE" != "PARE" ]  || PARES="$PARES
@@ -100,6 +109,9 @@ esac
 echo "  OK    portas diretas de escrita nas tabelas travadas: $(n portas_abertas) (esperado 0)."
 if ge1 "$(n grants_outros_papeis)"; then
   echo "  AVISO $(n grants_outros_papeis) outro(s) papel(is) do banco (fora authenticated/anon/PUBLIC) têm escrita direta nas tabelas travadas: eles NÃO passam pela trava. Confira que são só postgres/service_role/serviço do sistema."
+fi
+if ge1 "$(n grants_coluna_authenticated)"; then
+  echo "  AVISO authenticated tem escrita direta SÓ POR COLUNA em $(n grants_coluna_authenticated) coluna(s) das tabelas da OC do comprado/grade (lista \"Colunas com escrita direta SÓ POR COLUNA\" acima; não é porta de tabela inteira). A trava dispara em qualquer UPDATE da linha, mas confira que NENHUMA dessas colunas é de grade/pedido (grade_proporcao, grade_detalhe...). anon por coluna já seria PARE (porta aberta)."
 fi
 case "$CHAVE" in
   OK)   echo "  OK    ninguém recebeu a chave de permissão criacao_planejamento:fechar_lacrado antes da hora." ;;

@@ -432,7 +432,7 @@ SELECT CASE WHEN :'estado_440000' = 'DEPOIS' THEN 'INFO'
             WHEN :'lg_nulos_em_cad_cortado'::numeric > 0 OR :'lg_baixa_mudaria'::numeric > 0 OR :'lg_baixa_antiga'::numeric <> :'lg_baixa_nova'::numeric THEN 'PARE'
             ELSE 'OK' END AS est_lossg
 \gset
-\echo '   Linhas de aviamento (CAD enviado ao corte) cuja baixa MUDARIA com a regra nova — vazio = nenhuma (é a lista que a guarda da 440000 usaria para recusar):'
+\echo '   (a) Linhas de aviamento (CAD enviado ao corte) cuja baixa MUDARIA com a regra nova (mostro até 40; o total vem na linha de baixo; a lista COMPLETA, em arquivo: ./manter-estoque.sh --lista). Vazio = nenhuma:'
 SELECT t.nome AS loja, m.ref AS ref, m.nome AS produto, av.codigo AS aviamento, ca.quantidade_separar AS a_separar, ca.quantidade_enviar AS planejada,
        COALESCE(NULLIF(ca.quantidade_separar, 0), ca.quantidade_enviar, 0) AS baixa_de_hoje, COALESCE(ca.quantidade_separar, 0) AS baixa_nova
   FROM public.cad_aviamentos ca
@@ -440,8 +440,28 @@ SELECT t.nome AS loja, m.ref AS ref, m.nome AS produto, av.codigo AS aviamento, 
   LEFT JOIN public.modelos m ON m.id = c.modelo_id
   LEFT JOIN public.tenants t ON t.id = c.tenant_id
   LEFT JOIN public.aviamentos av ON av.id = ca.aviamento_id
- WHERE COALESCE(NULLIF(ca.quantidade_separar, 0), ca.quantidade_enviar, 0) <> COALESCE(ca.quantidade_separar, 0)
+ WHERE ca.aviamento_id IS NOT NULL
+   AND COALESCE(NULLIF(ca.quantidade_separar, 0), ca.quantidade_enviar, 0) <> COALESCE(ca.quantidade_separar, 0)
  ORDER BY 1, 2, 4 LIMIT 40;
+SELECT :'lg_baixa_mudaria' AS total_de_linhas_que_mudariam, (:'lg_baixa_mudaria'::int > 40) AS mostrei_so_as_40_primeiras;
+\echo '   (b) Linhas VAZIAS (NULL = ninguém conferiu) em CAD JÁ CORTADO: aviamento ("a separar") e insumo ("a enviar"). Cada uma é motivo de PARE (com a regra nova a baixa dela seria 0). Mostro até 40; o total vem na linha de baixo. Vazio = nenhuma:'
+SELECT 'aviamento' AS tipo, t.nome AS loja, m.ref AS ref, m.nome AS produto, av.codigo AS item, ca.quantidade_enviar AS planejada
+  FROM public.cad_aviamentos ca
+  JOIN public.cad c ON c.id = ca.cad_id AND c.enviado_corte
+  LEFT JOIN public.modelos m ON m.id = c.modelo_id
+  LEFT JOIN public.tenants t ON t.id = c.tenant_id
+  LEFT JOIN public.aviamentos av ON av.id = ca.aviamento_id
+ WHERE ca.quantidade_separar IS NULL
+UNION ALL
+SELECT 'insumo', t.nome, m.ref, m.nome, e.nome, ce.quantidade_planejada
+  FROM public.cad_etiquetas ce
+  JOIN public.cad c ON c.id = ce.cad_id AND c.enviado_corte
+  LEFT JOIN public.modelos m ON m.id = c.modelo_id
+  LEFT JOIN public.tenants t ON t.id = c.tenant_id
+  LEFT JOIN public.etiquetas e ON e.id = ce.etiqueta_id
+ WHERE ce.quantidade_enviar IS NULL
+ ORDER BY 1, 2, 3, 5 LIMIT 40;
+SELECT :'lg_nulos_em_cad_cortado' AS total_de_linhas_vazias_em_cad_cortado, (:'lg_nulos_em_cad_cortado'::int > 40) AS mostrei_so_as_40_primeiras;
 \echo '   Linhas VAZIAS (nulas) que NÃO estão em CAD cortado (com a 450000 ligada, o envio à Explosão exige o preenchimento): aviamento + insumo'
 SELECT (:'lg_nulos_aviamento'::int + :'lg_nulos_insumo'::int - :'lg_nulos_em_cad_cortado'::int) AS vazias_fora_de_cad_cortado
 \gset
@@ -457,7 +477,7 @@ abertas AS (
   SELECT a.tab, pa.r AS papel, pr.p AS privilegio
     FROM alvo a CROSS JOIN papel pa CROSS JOIN priv pr
    WHERE to_regclass('public.' || a.tab) IS NOT NULL
-     AND has_table_privilege(pa.r, 'public.' || a.tab, pr.p)
+     AND (CASE WHEN pa.r = 'anon' AND pr.p <> 'DELETE' THEN has_any_column_privilege(pa.r, 'public.' || a.tab, pr.p) ELSE has_table_privilege(pa.r, 'public.' || a.tab, pr.p) END)   -- anon: QUALQUER coluna já é porta aberta (tabela inteira OU só uma coluna); authenticated: tabela inteira (por coluna = só AVISO, abaixo)
      AND (pa.r = 'anon' OR a.familia IN ('oc', 'grade'))   -- authenticated em `modelos` é NORMAL (o gatilho por auth.uid() barra a coluna lacrado e a exclusão do card lacrado)
   UNION ALL
   SELECT a.tab, 'PUBLIC', x.privilege_type
@@ -477,7 +497,7 @@ WITH alvo(tab, familia) AS (
 ), priv(p) AS (VALUES ('INSERT'), ('UPDATE'), ('DELETE')), papel(r) AS (VALUES ('authenticated'), ('anon'))
 SELECT a.tab AS tabela, pa.r AS papel, pr.p AS privilegio
   FROM alvo a CROSS JOIN papel pa CROSS JOIN priv pr
- WHERE to_regclass('public.' || a.tab) IS NOT NULL AND has_table_privilege(pa.r, 'public.' || a.tab, pr.p) AND (pa.r = 'anon' OR a.familia IN ('oc', 'grade'))
+ WHERE to_regclass('public.' || a.tab) IS NOT NULL AND (CASE WHEN pa.r = 'anon' AND pr.p <> 'DELETE' THEN has_any_column_privilege(pa.r, 'public.' || a.tab, pr.p) ELSE has_table_privilege(pa.r, 'public.' || a.tab, pr.p) END) AND (pa.r = 'anon' OR a.familia IN ('oc', 'grade'))
 UNION ALL
 SELECT a.tab, 'PUBLIC', x.privilege_type
   FROM alvo a JOIN pg_class c ON c.oid = to_regclass('public.' || a.tab) CROSS JOIN LATERAL aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) x
@@ -499,6 +519,23 @@ SELECT count(*) AS grants_outros_papeis
   CROSS JOIN LATERAL aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) x
  WHERE x.grantee <> 0 AND x.privilege_type IN ('INSERT', 'UPDATE', 'DELETE')
    AND pg_get_userbyid(x.grantee) NOT IN ('postgres', 'service_role', 'supabase_admin', 'authenticated', 'anon')
+\gset
+\echo '   Colunas com escrita direta SÓ POR COLUNA para authenticated nas tabelas da OC/grade (não é porta de tabela inteira; só AVISO, porque o gatilho da trava dispara em qualquer UPDATE da linha; confira que são só colunas que não são de grade/pedido):'
+SELECT c.relname AS tabela, string_agg(DISTINCT at.attname || ' (' || x.privilege_type || ')', ', ' ORDER BY at.attname || ' (' || x.privilege_type || ')') AS colunas
+  FROM (VALUES ('ocs_p_acabado_itens'), ('ocs_importado_itens'), ('ocs_p_acabado'), ('ocs_importado'), ('produto_acabado_variantes'), ('produto_importado_variantes'), ('produtos_acabados'), ('produtos_importados'),
+               ('modelo_grades'), ('cad_grades')) AS a(tab)
+  JOIN pg_class c ON c.oid = to_regclass('public.' || a.tab)
+  JOIN pg_attribute at ON at.attrelid = c.oid AND at.attnum > 0 AND NOT at.attisdropped AND at.attacl IS NOT NULL
+  CROSS JOIN LATERAL aclexplode(at.attacl) x
+ WHERE x.grantee = (SELECT oid FROM pg_roles WHERE rolname = 'authenticated') AND x.privilege_type IN ('INSERT', 'UPDATE')
+ GROUP BY 1 ORDER BY 1;
+SELECT count(*) AS grants_coluna_authenticated
+  FROM (VALUES ('ocs_p_acabado_itens'), ('ocs_importado_itens'), ('ocs_p_acabado'), ('ocs_importado'), ('produto_acabado_variantes'), ('produto_importado_variantes'), ('produtos_acabados'), ('produtos_importados'),
+               ('modelo_grades'), ('cad_grades')) AS a(tab)
+  JOIN pg_class c ON c.oid = to_regclass('public.' || a.tab)
+  JOIN pg_attribute at ON at.attrelid = c.oid AND at.attnum > 0 AND NOT at.attisdropped AND at.attacl IS NOT NULL
+  CROSS JOIN LATERAL aclexplode(at.attacl) x
+ WHERE x.grantee = (SELECT oid FROM pg_roles WHERE rolname = 'authenticated') AND x.privilege_type IN ('INSERT', 'UPDATE')
 \gset
 
 \echo
@@ -611,6 +648,7 @@ SELECT 'RESULTADO m' || o.k || ' ' || e.est FROM unnest(string_to_array(:'ordem'
 \echo RESULTADO grants :est_grants
 \echo RESULTADO portas_abertas :portas_abertas
 \echo RESULTADO grants_outros_papeis :grants_outros_papeis
+\echo RESULTADO grants_coluna_authenticated :grants_coluna_authenticated
 \echo RESULTADO chave_lacrado :est_chave469
 \echo RESULTADO chave_lacrado_linhas :chave_lacrado_linhas
 \echo RESULTADO lacrado_sim :lacrado_sim

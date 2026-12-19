@@ -10,6 +10,8 @@
 #   ./ida.sh [--aceito-sem-dump]
 # O BACKUP COMPLETO (OK-COMPLETO, com o pg_dump conferido) é EXIGIDO por padrão. Seguir só com o backup SEM dump (./backup.sh --sem-dump, OK-SEM-DUMP) é DECISÃO DO DONO (painel): só então ./ida.sh --aceito-sem-dump e digitar SEM-DUMP.
 #   (Desta vez a ida CRIA colunas, CHECKs e gatilhos — o que não volta sozinho por pg_dump parcial —: sem o dump completo, a volta só desfaz o que o _down desfaz.)
+# O DUMP do backup é conferido AQUI contra o marcador (existência, tamanho e md5: pega arquivo cortado/trocado/apagado depois do backup). A pasta usada fica registrada em backup-usado-na-ida.txt (a liga e a volta conferem a MESMA).
+# Só UMA execução que altera o banco por vez (trava em $BKP_RAIZ/trava-escrita-kit.lock; se uma queda deixar a trava, a mensagem diz o comando para soltá-la). Todo SQL aplicado leva idle_in_transaction_session_timeout = 15 s (transação presa é derrubada e desfeita).
 set -euo pipefail
 umask 077
 . "$(dirname "$0")/lib-kit.sh"
@@ -22,6 +24,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 db_init
+kit_trava_escrita "ida.sh"
 
 desc_mig() {
   case "$1" in
@@ -146,6 +149,9 @@ if [ -z "$BK" ]; then
   fi
   die "não achei backup CONFERIDO de menos de 6h, do MESMO modo ($(modo_atual)) e do MESMO alvo ($(alvo_para_marca)) desta ida, em $BKP_RAIZ (marcador OK-COMPLETO; backup de outro banco/modo não vale). Rode ./backup.sh e volte. Nada foi aplicado."
 fi
+echo; echo "Conferindo o arquivo do dump contra o marcador do backup (existência, tamanho e md5; pode levar alguns segundos)..."
+confere_dump_do_backup "$BK" || die "o backup $BK NÃO confere com o marcador dele (motivo acima): o dump está cortado, trocado ou sumiu, então NÃO serve de volta. Rode ./backup.sh de novo e depois ./ida.sh. Nada foi aplicado."
+echo "OK dump conferido."
 echo; echo "Backup usado (mais recente, conferido, < 6h, modo $(modo_atual), alvo $(alvo_para_marca)): $BK ($( [ -f "$BK/OK-COMPLETO" ] && echo "completo, com pg_dump" || echo "SEM dump completo: decisão do dono, SEM-DUMP digitado" ))"
 echo
 echo "VAI APLICAR (um passo por vez, NESTA ordem; o que já está DEPOIS é pulado):"
@@ -162,6 +168,16 @@ ok=""; read -r -p "Alvo $(db_alvo_seguro "$DB") | estado conferido, backup feito
 # Confere DE NOVO, depois da espera do SIM, que os SQL (e o pins.txt) ainda são os aprovados e relê o estado e as contagens de ANTES.
 pins_ok
 le_estado
+# Registra QUAL backup esta ida usou (a liga e a volta conferem o MESMO). Retomada (MEIO) mantém o registro se aquele backup ainda confere (o 1º backup é o ANTES verdadeiro); senão grava o de agora, com aviso.
+USADO="$BKP_RAIZ/backup-usado-na-ida.txt"
+GRAVA_USADO=1
+if [ "$SIT" = "MEIO" ] && [ -f "$USADO" ]; then
+  _pasta_antes="$(sed -n 's/^pasta //p' "$USADO" | head -1)"
+  if [ -n "$_pasta_antes" ] && [ -d "$_pasta_antes" ] && confere_dump_do_backup "$_pasta_antes" 2>/dev/null; then GRAVA_USADO=0; echo "(retomada: mantenho o registro do backup da 1ª rodada: $_pasta_antes)"; else echo "AVISO: o backup registrado na 1ª rodada ($_pasta_antes) não confere mais ou sumiu: passo a registrar o de agora ($BK) — ele pode já ter sido feito com a ida pela metade."; fi
+fi
+if [ "$GRAVA_USADO" = "1" ]; then
+  printf 'pasta %s\nsituacao_na_ida %s\nmodo %s\nalvo %s\ngravado em %s\n' "$BK" "$SIT" "$(modo_atual)" "$(alvo_para_marca)" "$(date '+%Y-%m-%d %H:%M:%S')" > "$USADO"
+fi
 CONT0="$(for c in modelos ocs_tecido kanban_hist audit_log tenant_config; do printf '%s=%s ' "$c" "$(resultado "$OUTV" "$c")"; done)"
 INFO0="$(for c in modelo_grades cad_aviamentos cad_etiquetas oc_pa_itens oc_pi_itens; do printf '%s=%s ' "$c" "$(resultado "$OUTV" "$c")"; done)"
 cont() { awk -v k="$1" '{ for (i = 1; i <= NF; i++) { split($i, a, "="); if (a[1] == k) { print a[2]; exit } } }' <<<"$2"; }

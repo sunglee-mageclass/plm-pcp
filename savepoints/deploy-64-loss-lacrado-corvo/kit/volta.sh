@@ -11,6 +11,8 @@
 #   a cair na planejada e o estoque MUDARIA sozinho. O script lista essas linhas (e salva a lista em CSV na pasta da volta), e só segue se você digitar as DUAS confirmações (uma por _down, como as migrations pedem; SET de SESSAO, passado só
 #   àquele psql). Corrigir os dados antes é a outra saída. Também salva a lista dos CONFERIDOS (supabase/consultas/lossg_conferidos_antes_da_volta.sql, se estiver neste checkout): depois da volta, um Salvar do Sheet troca o número conferido pelo planejado.
 #   ./volta.sh [--site-voltou-no-painel]    (a opção troca a leitura do Version ID no Cloudflare por você digitar SITE-VOLTOU: use só se o wrangler não funciona aí e você VIU no painel o 63º ativo)
+# Só UMA execução que altera o banco por vez (trava em $BKP_RAIZ/trava-escrita-kit.lock). Todo _down leva idle_in_transaction_session_timeout = 15 s. Confere o backup da ida (backup-usado-na-ida.txt) contra o marcador; se não confere/sumiu, AVISA e só segue se
+# você digitar SEM-BACKUP (a volta de EMERGÊNCIA nunca é bloqueada por isso: os _down não dependem do dump). Se a conexão cair no meio de um passo, rode ./volta.sh de novo: ele lê o estado real e retoma.
 set -euo pipefail
 umask 077
 . "$(dirname "$0")/lib-kit.sh"
@@ -23,6 +25,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 db_init
+kit_trava_escrita "volta.sh"
 
 descricao_down() {
   case "$1" in
@@ -86,6 +89,28 @@ echo "   - Funções: voltam ao texto de antes (as novas ficam neutralizadas/ine
 echo "   - NENHUM dado é apagado pelos _down. Produto que alguém FECHOU (Lacrado) depois da ida continua com lacrado = verdadeiro; só deixa de ter o autor/data visível e a trava de grade deixa de existir."
 echo "   - Linhas da Explosão que já ficaram VAZIAS (NULL) ficam vazias; o site antigo as mostra pré-preenchidas e o Salvar dele grava a planejada no lugar do conferido."
 echo "   - O estoque de aviamento volta a baixar pela regra de antes (veja a conferência de dado abaixo)."
+CHAVE_LAC="$(resultado "$SAIDA" chave_lacrado_linhas)"
+case "$CHAVE_LAC" in ""|*[!0-9]*) CHAVE_LAC=0 ;; esac
+if [ "$CHAVE_LAC" -gt 0 ]; then
+  echo "   - ⚠️ A chave de permissão criacao_planejamento:fechar_lacrado tem $CHAVE_LAC linha(s) (user_permissions/papel_permissoes: o uso normal da delegação do Lacrado). A volta NÃO as apaga e elas FICAM: a ida de novo PARA no Passo 0/469000 (\"alguém recebeu a chave antes da delegação existir\") enquanto elas existirem. Remover é DECISÃO DO DONO/controlador (o kit não apaga dado); anote quem tinha a chave para devolver depois da nova ida."
+fi
+
+# ---- o backup da ida: o dump ainda é o que o marcador diz? (a volta de emergência NÃO é bloqueada por isso: só avisa e pede SEM-BACKUP) ----
+USADO="$BKP_RAIZ/backup-usado-na-ida.txt"
+BK_USADO=""; [ ! -s "$USADO" ] || BK_USADO="$(sed -n 's/^pasta //p' "$USADO" | head -1)"
+BK_PROBLEMA=""
+if [ -z "$BK_USADO" ]; then BK_PROBLEMA="não achei o registro do backup da ida ($USADO)"
+elif [ ! -d "$BK_USADO" ]; then BK_PROBLEMA="a pasta do backup da ida ($BK_USADO) não existe mais"
+else BK_PROBLEMA="$(confere_dump_do_backup "$BK_USADO" 2>&1 >/dev/null || true)"; fi
+echo
+if [ -z "$BK_PROBLEMA" ]; then
+  echo "BACKUP DA IDA: $BK_USADO — dump conferido contra o marcador (existe, tamanho e md5 certos). Ele É a volta manual dos dados: não o apague."
+else
+  echo "⚠️ BACKUP DA IDA: $BK_PROBLEMA."
+  echo "   Os _down NÃO dependem do dump (eles desfazem funções/gatilhos; nenhum deles restaura dado), então a volta ainda é possível — mas se algo der errado DEPOIS, não haverá a rede de segurança do dump. A volta NÃO é bloqueada."
+  c=""; read -r -p "Digite SEM-BACKUP para seguir assim mesmo (qualquer outra coisa PARA; nada foi desfeito): " c || c=""
+  [ "$c" = "SEM-BACKUP" ] || { echo "parado por você. Nada foi desfeito."; exit 1; }
+fi
 
 # ---- conferência de dado (a baixa de aviamento) e listas a guardar ----
 N_BAIXA=0
@@ -119,10 +144,16 @@ if [ "$LIGA_DEPOIS" = "1" ] || [ "$(est 430000)" = "DEPOIS" ]; then
   fi
 fi
 
+JA_DESFEZ=0   # vira 1 depois do 1º _down aplicado: a mensagem de "parado por você" não pode dizer "nada foi desfeito" quando já houve passo desfeito (M1)
 pede() {   # $1 = palavra que tem de ser digitada, $2 = pergunta
-  local ok=""
-  read -r -p "$2 Digite $1 para continuar (qualquer outra coisa PARA; nada foi desfeito ainda): " ok || ok=""
-  [ "$ok" = "$1" ] || { echo "parado por você. Nada foi desfeito."; exit 1; }
+  local ok="" suf="nada foi desfeito ainda"
+  [ "$JA_DESFEZ" = "0" ] || suf="o que já foi desfeito continua desfeito"
+  read -r -p "$2 Digite $1 para continuar (qualquer outra coisa PARA; $suf): " ok || ok=""
+  if [ "$ok" != "$1" ]; then
+    if [ "$JA_DESFEZ" = "0" ]; then echo "parado por você. Nada foi desfeito."
+    else echo "parado por você. O que JÁ foi desfeito ANTES continua desfeito (o plano acima mostra quais passos); este passo e os seguintes NÃO foram feitos. Rode ./volta.sh de novo para retomar de onde parou: ele lê o estado real do banco e continua."; fi
+    exit 1
+  fi
 }
 echo
 echo "Alvo (sem senha): $(db_alvo_seguro "$DB")  |  modo: $(modo_atual)"
@@ -142,6 +173,7 @@ desfaz_mig() {   # $1 = chave, $2 = passo (texto), $3 = NOME da GUC de confirma�
   echo "   $k desfeita em ${DURACAO_ULTIMA} s"
   SAIDA="$("$KIT/passo0.sh" --volta 2>&1)" || { mostra_falha_passo0 "$SAIDA"; die "o Passo 0 depois de ${n}_down não conseguiu ler o banco. Avise. Log: $LOG"; }
   [ "$(est "$k")" != "DEPOIS" ] || die "$n continua DEPOIS depois do _down. Avise. Log: $LOG"
+  JA_DESFEZ=1
 }
 site_voltou() {   # o SITE velho (63º) tem de estar ativo ANTES de qualquer _down que não seja o da 450000
   echo; echo "── $1: SITE velho = o 63º ($VERSAO_63)"
@@ -178,5 +210,7 @@ done
 echo
 echo "BANCO VOLTOU (nenhuma migration do 64º está mais DEPOIS) e o SITE é o 63º. Nenhum dado foi apagado pelos _down. Log: $LOG | pasta da volta: $PASTA"
 echo "Colunas e funções neutralizadas FICAM (inertes). Os 6 _down_drop NÃO foram rodados (por desenho): rodá-los é decisão do dono, em horário calmo, só depois de tudo conferido."
-echo "Para aplicar de novo: cd \"$KIT\" && ./ida.sh   (a ida decide por md5 o que aplicar; a 450000 só depois do site)."
+echo "Para aplicar de novo: cd \"$KIT\" && ./ida.sh   (a ida decide por md5 o que aplicar; a 450000 só depois do site; ela EXIGE um backup NOVO de menos de 6 h: rode ./backup.sh antes)."
+CHAVE_LAC_FIM="$(resultado "$SAIDA" chave_lacrado_linhas)"; case "$CHAVE_LAC_FIM" in ""|*[!0-9]*) CHAVE_LAC_FIM=0 ;; esac
+if [ "$CHAVE_LAC_FIM" -gt 0 ]; then echo "⚠️ ATENÇÃO: $CHAVE_LAC_FIM linha(s) da chave criacao_planejamento:fechar_lacrado (user_permissions/papel_permissoes) FICARAM: a ida de novo vai PARAR no Passo 0 (a 469000 recusa) até o dono/controlador decidir remover (o kit não apaga dado)."; fi
 echo "Quem estiver com o sistema aberto precisa RECARREGAR (Cmd+Shift+R)."

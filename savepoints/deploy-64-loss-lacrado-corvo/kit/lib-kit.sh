@@ -22,6 +22,8 @@ BASE63="23ccc3e1"   # commit do CÓDIGO do 63º (Deploy A2, = SITE_REF do pins.t
                     # o HEAD só pode acrescentar a ele as migrations/inversos/consulta listadas em arqs_sql e os arquivos do site da lista EXPECT.
 # Version ID do 63º no ar = a VOLTA do site (informado pelo coordenador do projeto). O portão (passo 7/7) LÊ o ID ativo no Cloudflare e PARA se não for este.
 VERSAO_63="c7cb8e28-4eba-4d8a-bb4d-df5d7193ccd3"
+# Endereço do site no ar (o portão --no-ar baixa a página inicial dele e confere os arquivos servidos com os da cópia do portão). Vem do CLAUDE.md do projeto (domínio sistrama.sung-lee.workers.dev); o wrangler.jsonc não tem rota própria.
+SITE_URL="https://sistrama.sung-lee.workers.dev"
 # Onde o portão grava o ID lido (uma linha) para o volta.sh imprimir o comando de volta; se o arquivo faltar, o volta.sh usa VERSAO_63.
 VERSAO_ANTES_ARQ_NOME="versao-site-antes.txt"
 # Onde o portão grava, DEPOIS de publicar e conferir, "o site novo está no ar" (liga.sh exige; o volta.sh também usa para saber de que lado do site está).
@@ -118,7 +120,8 @@ LOSSG_SQL="$ROOT/$CONSULTA_LOSSG"
 # KIT_ENSAIO_PULA_DRYRUN: o portão para ANTES do "wrangler deploy --dry-run" (passo 6/7): no ensaio o binário de deploy do Cloudflare nem é chamado.
 # KIT_ENSAIO_SEM_ESPERA: no ensaio, as esperas entre tentativas de 55P03/40P01 viram 0 s.
 # KIT_ENSAIO_VERSAO_ATIVA_ARQ: arquivo com a saída SIMULADA de `wrangler deployments status --json` (o ensaio NUNCA consulta o Cloudflare de verdade; o portão em ensaio exige este gancho).
-KIT_ENSAIO_GANCHOS="KIT_ENSAIO_BUILD_DIR KIT_ENSAIO_DB_DOCKER KIT_ENSAIO_DBURL_FILE KIT_ENSAIO_BKP_RAIZ KIT_ENSAIO_ENV_ORIGEM KIT_ENSAIO_PULA_DRYRUN KIT_ENSAIO_SEM_ESPERA KIT_ENSAIO_VERSAO_ATIVA_ARQ"
+# KIT_ENSAIO_SITE_HTML_ARQ: arquivo com o HTML SIMULADO da página inicial do site no ar (o ensaio NUNCA baixa o site de verdade; o portão --no-ar em ensaio exige este gancho).
+KIT_ENSAIO_GANCHOS="KIT_ENSAIO_BUILD_DIR KIT_ENSAIO_DB_DOCKER KIT_ENSAIO_DBURL_FILE KIT_ENSAIO_BKP_RAIZ KIT_ENSAIO_ENV_ORIGEM KIT_ENSAIO_PULA_DRYRUN KIT_ENSAIO_SEM_ESPERA KIT_ENSAIO_VERSAO_ATIVA_ARQ KIT_ENSAIO_SITE_HTML_ARQ"
 
 BKP_RAIZ="${KIT_ENSAIO_BKP_RAIZ:-$HOME/backup-deploy-64}"
 # O BUILD NÃO É FEITO NA WORKTREE (a prévia 5190 fica no ar o tempo todo, vigiando src/ e o src/routeTree.gen.ts, que o build regera): o portão faz uma CÓPIA LIMPA do código no SITE_REF
@@ -227,7 +230,37 @@ KIT_TEMPS=""
 kit_temp_novo() { KIT_TEMP_NOVO="$(mktemp "${TMPDIR:-/tmp}/$1.XXXXXX")" || return 1; KIT_TEMPS="$KIT_TEMPS
 $KIT_TEMP_NOVO"; }
 kit_limpa_temps() { local f; while IFS= read -r f; do [ -z "$f" ] || rm -f "$f"; done <<<"$KIT_TEMPS"; KIT_TEMPS=""; }
-kit_limpa_pgpass() { if [ -n "${KIT_PGPASS_ARQ:-}" ]; then rm -f "$KIT_PGPASS_ARQ"; fi; KIT_PGPASS_ARQ=""; kit_limpa_temps; }
+# TRAVA DE ESCRITA (M8): só UMA execução que ALTERA o banco por vez (ida, liga, volta, manter-estoque --aplica). Duas ao mesmo tempo (dois terminais, ou a ida de uma pessoa e a volta de outra) se pisariam: cada uma lê o
+# "estado" no começo e age em cima dele. A trava é uma PASTA ($BKP_RAIZ/trava-escrita-kit.lock; `mkdir` é atômico), tomada logo DEPOIS do db_init e solta em QUALQUER saída (é solta dentro de kit_limpa_pgpass, que todo trap de
+# saída chama). Se o computador cair / o terminal for morto à força, ela SOBRA: o kit então recusa e diz o comando exato para soltá-la (depois de você conferir que nenhum script do kit está rodando).
+# KIT_TRAVA NÃO é exportada: um script filho (o passo0.sh que a ida chama) nunca solta a trava do pai.
+KIT_TRAVA=""
+kit_trava_solta() {
+  if [ -n "${KIT_TRAVA:-}" ]; then rm -f "$KIT_TRAVA/dono" 2>/dev/null || true; rmdir "$KIT_TRAVA" 2>/dev/null || true; fi
+  KIT_TRAVA=""
+}
+kit_limpa_pgpass() { if [ -n "${KIT_PGPASS_ARQ:-}" ]; then rm -f "$KIT_PGPASS_ARQ"; fi; KIT_PGPASS_ARQ=""; kit_limpa_temps; kit_trava_solta; }
+# $1 = nome do script (para a mensagem). Chamar logo depois do db_init, ANTES de ler o estado do banco e de aplicar qualquer coisa.
+kit_trava_escrita() {
+  local nome="$1" t="$BKP_RAIZ/trava-escrita-kit.lock" pid quem desde
+  mkdir -p "$BKP_RAIZ" 2>/dev/null && chmod 700 "$BKP_RAIZ" 2>/dev/null || die "não consegui criar a pasta $BKP_RAIZ (permissão?). NADA foi feito."
+  if mkdir "$t" 2>/dev/null; then
+    printf 'pid %s\nscript %s\ndesde %s\n' "$$" "$nome" "$(date '+%Y-%m-%d %H:%M:%S')" > "$t/dono"
+    KIT_TRAVA="$t"
+    return 0
+  fi
+  pid="$(sed -n 's/^pid //p' "$t/dono" 2>/dev/null | head -1)"; quem="$(sed -n 's/^script //p' "$t/dono" 2>/dev/null | head -1)"; desde="$(sed -n 's/^desde //p' "$t/dono" 2>/dev/null | head -1)"
+  if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+    die "OUTRA execução do kit que ALTERA o banco está em andamento (${quem:-?}, pid $pid, desde ${desde:-?}). Espere ela terminar (duas ao mesmo tempo se pisam). NADA foi feito por este script. (Se tem CERTEZA de que ela não existe mais, solte a trava com:  rm -r '$t'  e rode de novo.)"
+  fi
+  die "sobrou a TRAVA de uma execução anterior que caiu no meio (${quem:-?}, pid ${pid:-?}, desde ${desde:-?}; esse processo não existe mais). NADA foi feito por este script. Confira que NENHUM script do kit está rodando (ps aux | grep -E 'ida|liga|volta|manter-estoque') e solte a trava com:  rm -r '$t'  — depois rode o MESMO script de novo (ele lê o estado real do banco e continua de onde parou)."
+}
+# Esquece a conexão com o banco (PG*, PGPASSFILE e a senha): usado ANTES de rodar código de terceiros (npm ci / build no portão), que não precisa — e não deve herdar — nada do banco (M7).
+kit_esquece_conexao() {
+  kit_limpa_pgpass
+  unset PGHOST PGPORT PGUSER PGDATABASE PGPASSFILE PGPASSWORD PGSSLMODE PGCONNECT_TIMEOUT PGOPTIONS PGHOSTADDR PGSERVICE KPG_PASS
+  DB=""
+}
 # separa a URL em KPG_HOST/KPG_PORT/KPG_USER/KPG_PASS/KPG_DB/KPG_SSL (libpq: o userinfo vai até o ÚLTIMO "@"; %xx é decodificado). $1 = URL. 1 = formato inesperado.
 kit_pg_de_url() {
   local u="$1" rest query="" userinfo hostpath hostport db="" user pass="" host port
@@ -549,11 +582,15 @@ aplica_sql() {
     # (a tela esconde os avisos de rotina "já existe / não existe, skipping" e as linhas LOCATION; o LOG ($tmp, depois $log) guarda tudo)
     # APLICA_GUC (só o volta.sh define): NOME da GUC de CONFIRMAÇÃO da volta (app.confirmo_baixa_voltar_450000/440000). Entra como `-c "SET <guc> = 'sim'"` ANTES do `-f` no MESMO psql (sessão): é o
     # modo que os cabeçalhos dos _down prescrevem; não depende de o pooler repassar opções de startup (PGOPTIONS). O `SET LOCAL` antes do BEGIN do arquivo não valeria. Vale SÓ para este psql.
+    # I1 — TRANSAÇÃO PRESA: `idle_in_transaction_session_timeout = 15s` na sessão de TODA aplicação que ALTERA o banco (ida, liga, volta, manter-estoque). Se a conexão ficar parada DENTRO de um BEGIN (terminal travado, rede
+    # caída, o cliente morto sem o servidor perceber), o servidor derruba a sessão em 15 s e DESFAZ a transação — em vez de segurar as travas de tabela (ShareRowExclusive/AccessExclusive em modelos, tenant_config...) por minutos
+    # e deixar o app parado. Seguro para os passos legítimos: o `psql -f` manda o statement seguinte logo que termina o anterior (o tempo "parado dentro da txn" medido nos 14 passos é de décimos de segundo; um statement LONGO
+    # conta como ATIVO, não como parado) — mas NÃO ponha `\! sleep`, `\prompt` nem `\watch` dentro de BEGIN...COMMIT num arquivo aplicado por aqui. Tem de vir ANTES do SET da confirmação e do -f (cada -c é executado na ordem dada).
     if [ -n "${APLICA_GUC:-}" ]; then
       case "$APLICA_GUC" in app.confirmo_baixa_voltar_450000|app.confirmo_baixa_voltar_440000) ;; *) die "APLICA_GUC inesperada ($APLICA_GUC): não aplico." ;; esac
-      psql -X -q -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "SET $APLICA_GUC = 'sim'" -f "$arq" 2>&1 | tee "$tmp" | { grep -v -E '(already exists|does not exist), skipping|^LOCATION:' || true; }
+      psql -X -q -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "SET idle_in_transaction_session_timeout = '15s'" -c "SET $APLICA_GUC = 'sim'" -f "$arq" 2>&1 | tee "$tmp" | { grep -v -E '(already exists|does not exist), skipping|^LOCATION:' || true; }
     else
-      psql -X -q -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -f "$arq" 2>&1 | tee "$tmp" | { grep -v -E '(already exists|does not exist), skipping|^LOCATION:' || true; }
+      psql -X -q -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "SET idle_in_transaction_session_timeout = '15s'" -f "$arq" 2>&1 | tee "$tmp" | { grep -v -E '(already exists|does not exist), skipping|^LOCATION:' || true; }
     fi
     rc="${PIPESTATUS[0]}"
     set -e
@@ -572,6 +609,23 @@ aplica_sql() {
         tent=$((tent + 1)); sleep "$espera"; continue
       fi
       die "55P03/40P01 nas $TENTATIVAS_TRAVA tentativas em $nome = NADA mudou (a txn foi desfeita). Tente de novo em horário mais calmo: rode o script outra vez (ele pula o que já passou). Log: $log"
+    fi
+    # M6 — CONEXÃO PERDIDA NO MEIO (o servidor derrubou a sessão, p.ex. o limite de 15 s parado dentro da transação; ou a rede caiu; ou o servidor reiniciou): o passo é TUDO-OU-NADA, mas o kit NÃO sabe se o COMMIT chegou a valer
+    # (a queda pode ter vindo antes ou depois dele). Não é "erro do SQL": a resposta certa é rodar o MESMO script de novo — ele lê o estado REAL do banco (Passo 0) e continua de onde parou; nunca a volta, nunca o arquivo à mão.
+    if grep -q -E 'server closed the connection unexpectedly|terminating connection|idle-in-transaction|25P03|could not receive data from server|SSL SYSCALL|SSL connection has been closed unexpectedly|connection to (the )?server (on socket |at )?.*was lost|no connection to the server' "$tmp"; then
+      echo >&2; echo "============================================================" >&2
+      echo "A CONEXÃO COM O BANCO CAIU NO MEIO de $nome." >&2
+      echo "   O que isso quer dizer: este passo é TUDO-OU-NADA (uma transação só), mas o kit NÃO sabe se ele chegou a valer: pode ter concluído ou não." >&2
+      echo "   O que fazer: NÃO rode a volta e NÃO rode o arquivo SQL à mão. Rode o MESMO script de novo ($(basename "$0")): ele lê o estado REAL do banco e só faz o que falta (o que já passou, ele pula)." >&2
+      echo "   Se cair de novo, pare e avise (rede, ou algo derrubando a sessão). Log: $log" >&2
+      echo "============================================================" >&2
+      rm -f "$tmp"
+      die "conexão perdida no meio de $nome (pode ter concluído ou não): rode $(basename "$0") de novo — ele lê o estado real. Não rode a volta nem o SQL à mão."
+    fi
+    # não CONECTOU (antes de qualquer SQL): nada mudou
+    if grep -q -E 'could not connect to server|could not translate host name|timeout expired|Connection refused|connection to server at .* failed|connection to server on socket .* failed' "$tmp"; then
+      rm -f "$tmp"
+      die "não consegui conectar ao banco para aplicar $nome (rede? URL? banco fora do ar?): NADA mudou. Confira a conexão e rode $(basename "$0") de novo. Log: $log"
     fi
     GUARDA_VOLTA=0
     if grep -q -E 'lossg(450|440)_down:' "$tmp"; then
@@ -630,6 +684,27 @@ mesmo_banco() { [ -n "$1" ] && [ -n "$2" ] && [ "$1" = "$2" ]; }
 # Há backup recente SEM dump (OK-SEM-DUMP, < 6h) deste modo/alvo? 0 = sim (só para explicar por que a ida recusou: ela EXIGE o OK-COMPLETO).
 tem_backup_sem_dump() { local f modo alvo; [ -d "$BKP_RAIZ" ] || return 1; modo="$(modo_atual)"; alvo="$(alvo_para_marca)"
   while IFS= read -r f; do marcador_confere "$f" "$modo" "$alvo" && return 0; done < <(find "$BKP_RAIZ" -name 'OK-SEM-DUMP' -mmin -360 2>/dev/null); return 1; }
+# I2 — o DUMP do backup é o que o marcador diz que é? $1 = pasta do backup. O backup.sh lê o dump INTEIRO (pg_restore -f /dev/null: pega arquivo cortado, que o sumário `pg_restore -l` não pega) e grava no marcador
+# `dump_arquivo` + `dump_bytes` + `dump_md5`; a ida, a liga e a volta chamam esta função, que confere EXISTÊNCIA + TAMANHO + MD5 do arquivo contra o marcador (pega disco cheio, arquivo cortado/trocado/apagado depois).
+# 0 = confere (ou o marcador é OK-SEM-DUMP, "dump nenhum": a escolha explícita do dono); 1 = NÃO confere (o motivo vai para o stderr; quem chama decide se PARA ou se pede confirmação).
+confere_dump_do_backup() {
+  local pasta="$1" m arq tam md t
+  if [ -f "$pasta/OK-COMPLETO" ]; then m="$pasta/OK-COMPLETO"; elif [ -f "$pasta/OK-SEM-DUMP" ]; then m="$pasta/OK-SEM-DUMP"; else echo "a pasta $pasta não tem marcador de backup (OK-COMPLETO/OK-SEM-DUMP)" >&2; return 1; fi
+  arq="$(sed -n 's/^dump_arquivo //p' "$m" 2>/dev/null | head -1)"; tam="$(sed -n 's/^dump_bytes //p' "$m" 2>/dev/null | head -1)"; md="$(sed -n 's/^dump_md5 //p' "$m" 2>/dev/null | head -1)"
+  if [ "$m" = "$pasta/OK-SEM-DUMP" ]; then
+    [ "$arq" = "nenhum" ] && return 0
+    echo "o marcador OK-SEM-DUMP de $pasta não declara 'dump_arquivo nenhum' (backup feito por uma versão antiga do backup.sh): refaça o backup" >&2; return 1
+  fi
+  if [ -z "$arq" ] || [ -z "$tam" ] || [ -z "$md" ]; then echo "o marcador de $pasta não traz o tamanho e o md5 do dump (backup feito por uma versão antiga do backup.sh): refaça ./backup.sh" >&2; return 1; fi
+  case "$arq" in */*|.*|"") echo "o marcador de $pasta aponta para um nome de dump inesperado ($arq)" >&2; return 1 ;; esac
+  [ -f "$pasta/$arq" ] || { echo "o dump $pasta/$arq NÃO existe mais (foi apagado ou movido)" >&2; return 1; }
+  t="$(wc -c < "$pasta/$arq" | tr -d ' ')"
+  [ "$t" = "$tam" ] || { echo "o dump $pasta/$arq tem $t bytes e o marcador diz $tam (arquivo cortado ou trocado)" >&2; return 1; }
+  [ "$(md5f "$pasta/$arq")" = "$md" ] || { echo "o md5 do dump $pasta/$arq NÃO bate com o do marcador (arquivo alterado ou corrompido depois do backup)" >&2; return 1; }
+  return 0
+}
+# O md5 do pins.txt INTEIRO (todas as linhas: derivadas, FILE, EXPECT, SITE_REF): o marcador "site no ar" grava este valor e a liga só segue se o pins.txt de agora é BYTE A BYTE o mesmo da hora do portão (o repin muda o arquivo).
+pins_arquivo_md5() { md5f "$PINS_TXT"; }
 # Backup MAIS RECENTE (por mtime) com menos de 6h, com marcador de conferência OK-* E com o MESMO modo e o MESMO alvo desta execução (backup de outro banco/modo não vale); imprime a pasta (vazio se não houver)
 backup_recente() {
   local f best="" modo alvo ignorados=0
