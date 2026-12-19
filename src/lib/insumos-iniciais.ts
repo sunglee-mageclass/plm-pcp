@@ -77,22 +77,26 @@ export function payloadInsumosIniciais(rows: ModeloEtiquetaRow[]): PayloadInsumo
  * depois de o card existir). Linha totalmente vazia (sem insumo, consumo 0, perda 0) é descartada; sem insumo mas com valor pede para
  * escolher o insumo. Devolve as linhas do payload (quando não há problema) e a lista de problemas em PT-BR.
  * loss-geral T9: `lossPadrao` = a perda com que a linha "+ insumo" NASCE — perda igual a ela numa linha sem insumo e sem consumo é "linha vazia que ficou
- * como nasceu" (descartada em silêncio, como a de perda 0 era), não valor digitado. Ausente = 0 (a regra de sempre).
+ * como nasceu" (descartada em silêncio, como a de perda 0 era), não valor digitado. Pode ser UM número ou a LISTA de padrões que a tela viu
+ * (`vistos` de `useLossPadraoEstado`): se a Config da Loja mudou o padrão com a tela aberta, a linha nascida com o antigo continua sendo "como nasceu"
+ * (sem isso ela travava o Salvar). Ausente = 0 (a regra de sempre).
  */
-export function validarInsumosRascunho(rows: ModeloEtiquetaRow[], lossPadrao?: number): {
+export function validarInsumosRascunho(rows: ModeloEtiquetaRow[], lossPadrao?: number | readonly number[]): {
   linhas: PayloadInsumoInicial[];
   problemas: string[];
 } {
   const problemas: string[] = [];
   const linhas: PayloadInsumoInicial[] = [];
-  const perdaDeNascimento = lossInicial(lossPadrao);
+  const perdasDeNascimento = new Set<number>(
+    (typeof lossPadrao === "number" || lossPadrao === undefined ? [lossPadrao] : lossPadrao).map((v) => lossInicial(v)),
+  );
   let n = 0;
   rows.forEach((r, i) => {
     const consumo = Number(r.consumo) || 0;
     const perda = Number(r.loss_percent) || 0;
     const nome = `Insumo ${i + 1}`;
     if (!r.etiqueta_id) {
-      if (consumo !== 0 || (perda !== 0 && perda !== perdaDeNascimento))
+      if (consumo !== 0 || (perda !== 0 && !perdasDeNascimento.has(perda)))
         problemas.push(`${nome}: escolha o insumo (ou remova a linha).`);
       return;
     }

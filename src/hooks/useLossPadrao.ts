@@ -9,11 +9,12 @@
 // - `useLossPadraoEstado()` → número + "já resolveu?" + `garantir()`. Serve onde a linha nasce SEM a pessoa ver (semente do "+ Novo", "Criar
 //   vários cards", passo do Salvar): lá "carregando" NÃO pode virar 0 calado — espera a leitura terminar (sucesso OU erro) e só então decide.
 //   Em erro segue com `undefined` (0 como hoje, ou o padrão do servidor nos pontos que omitem a chave) e NÃO trava.
-import { useCallback } from "react";
+import { useCallback, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useActiveTenantId } from "@/hooks/useActiveTenantId";
 import { lossInicial } from "@/lib/loss-qtd";
+import { comTeto, TETO_LEITURA_PADRAO_MS } from "@/lib/loss-padrao-nascimento";
 
 const chaveLossPadrao = (tenantId: string) => ["tenant_config", "loss_padrao", tenantId] as const;
 
@@ -31,8 +32,13 @@ export type EstadoLossPadrao = {
   resolvido: boolean;
   /** A leitura falhou (rede/servidor). `valor` fica `undefined`; quem nasce sem ver segue com 0 como hoje e NÃO trava a tela. */
   erro: boolean;
-  /** Espera a leitura (cache, em andamento ou nova) e devolve o padrão; erro ou sem loja → `undefined`. NUNCA lança. Para o Salvar/Criar. */
+  /**
+   * Espera a leitura (cache, em andamento ou nova) e devolve o padrão; erro, sem loja OU leitura que passa de `TETO_LEITURA_PADRAO_MS` (~3 s) →
+   * `undefined` (tratado como erro de leitura: segue como hoje). NUNCA lança nem prende quem espera. Para o Salvar/Criar.
+   */
   garantir: () => Promise<number | undefined>;
+  /** Todos os padrões que esta tela já viu (ex.: [5, 7] se a Config da Loja mudou com a tela aberta). Para conferir linha vazia que nasceu com um padrão que mudou. */
+  vistos: readonly number[];
 };
 
 export function useLossPadraoEstado(): EstadoLossPadrao {
@@ -47,18 +53,22 @@ export function useLossPadraoEstado(): EstadoLossPadrao {
   });
   const garantir = useCallback(async (): Promise<number | undefined> => {
     if (!tenantId) return undefined;
-    try {
-      // Cache bom → na hora; leitura em andamento → espera a MESMA; sem nada → lê. Erro vira `undefined` (nunca trava o Salvar).
-      return await qc.ensureQueryData({ queryKey: chaveLossPadrao(tenantId), queryFn: () => lerLossPadrao(tenantId) });
-    } catch {
-      return undefined;
-    }
+    // Cache bom → na hora; leitura em andamento → espera a MESMA; sem nada → lê. Erro OU leitura pendurada (rede caída, pausa offline) vira `undefined`
+    // depois do teto — nunca trava o Salvar nem o lote (os cards/o card JÁ existem quando se espera aqui).
+    return comTeto<number | undefined>(
+      qc.ensureQueryData({ queryKey: chaveLossPadrao(tenantId), queryFn: () => lerLossPadrao(tenantId) }),
+      TETO_LEITURA_PADRAO_MS,
+      undefined,
+    );
   }, [qc, tenantId]);
+  const vistosRef = useRef<readonly number[]>([]);
+  if (typeof q.data === "number" && !vistosRef.current.includes(q.data)) vistosRef.current = [...vistosRef.current, q.data];
   return {
     valor: q.data,
     resolvido: !!tenantId && q.isFetchedAfterMount && (q.isSuccess || q.isError),
     erro: q.isError,
     garantir,
+    vistos: vistosRef.current,
   };
 }
 

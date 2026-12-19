@@ -17,6 +17,7 @@ import {
   type Opt,
 } from "@/components/desenvolvimento/modelo-detail/types";
 import { linhasParaRascunho } from "@/lib/insumos-iniciais";
+import type { SementeLoss } from "@/lib/loss-padrao-nascimento";
 import {
   normalizarInsumosPadraoParaCard,
   type InsumoPadraoLinhaCard,
@@ -125,8 +126,12 @@ export function useInsumosNovosRascunho(enabled: boolean, loss?: { valor: number
   const [semeado, setSemeado] = useState(false);
   const lossResolvido = loss ? loss.resolvido : true;
   const lossValor = loss?.valor;
+  // A resposta do padrão com que a semente nasceu (leitura que falhou = `valor` undefined). O Salvar a reusa nos tecidos iniciais: tecidos e insumos do
+  // mesmo card usam a MESMA resposta, nunca metade com o padrão e metade com 0 (`lossParaOSalvar`).
+  const lossSementeRef = useRef<SementeLoss>({ pronto: false, valor: undefined });
   useEffect(() => {
     if (!enabled || semeado || !padrao.carregado || !lossResolvido) return;
+    lossSementeRef.current = { pronto: true, valor: lossValor };
     // A pessoa já mexeu no rascunho (a base ainda é a vazia): nunca sobrescrever — a semente só fecha a semeadura.
     if (chaveLinhas(rowsRef.current) !== baseRef.current) {
       setSemeado(true);
@@ -145,5 +150,5 @@ export function useInsumosNovosRascunho(enabled: boolean, loss?: { valor: number
   // `carregando` também cobre "lista chegou mas a semente ainda não foi plantada" (esperando o padrão): a seção não mostra o editor vazio nem libera o Salvar.
   const aguardandoSemente = enabled && !semeado && !padrao.erro;
   const padraoVisto = padrao.carregando || !aguardandoSemente ? padrao : { ...padrao, carregando: true };
-  return { padrao: padraoVisto, rows, setRows, rowsRef, dirty, semeado, mudarLinha };
+  return { padrao: padraoVisto, rows, setRows, rowsRef, dirty, semeado, mudarLinha, lossSementeRef };
 }

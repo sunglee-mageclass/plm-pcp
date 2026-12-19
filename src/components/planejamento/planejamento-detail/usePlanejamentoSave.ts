@@ -29,6 +29,7 @@ import { invalidarEstadoSeTravado } from "@/lib/integracao/trava";
 import { STAGE_LABEL } from "@/components/desenvolvimento/DownstreamImpactAlert";
 import { gravarInsumosIniciaisDoCard, validarInsumosRascunho } from "@/lib/insumos-iniciais";
 import type { EstadoLossPadrao } from "@/hooks/useLossPadrao";
+import { lossParaOSalvar, type SementeLoss } from "@/lib/loss-padrao-nascimento";
 import { erroPosCriacao, executarPassosPosCriacao, falhasDoErro, garantirCardCriado, textoFalhasPosCriacao, type FalhaPosCriacao } from "@/lib/criacao-card-passos";
 import type { ModeloEtiquetaRow } from "@/components/desenvolvimento/modelo-detail/types";
 import { gravarColaboradoresIniciais, gravarTecidosIniciaisComPadrao, invalidarAposGravarCad, salvarCardPlanejamento } from "@/components/planejamento/planejamento-detail/ficha/persistir-bom";
@@ -216,7 +217,10 @@ export type UsePlanejamentoSaveArgs = {
   /** loss-geral T9 — estado do % Loss padrão da loja (`useLossPadraoEstado`; espelho SÍNCRONO, lido NA HORA do Salvar): o BOM inicial dos tecidos do card NOVO
    *  nasce com ele — com o padrão ainda carregando o passo ESPERA a leitura (`garantir`) em vez de gravar 0 calado (e sem travar o botão) — e o "+ insumo" vazio
    *  que nasceu com ele (`valor`) não conta como "valor digitado sem insumo" na conferência do rascunho. Ausente = 0 (como antes). Só o INSERT do card novo lê. */
-  lossPadraoRef?: RefObject<Pick<EstadoLossPadrao, "valor" | "garantir"> | undefined>;
+  lossPadraoRef?: RefObject<Pick<EstadoLossPadrao, "valor" | "garantir" | "vistos"> | undefined>;
+  /** loss-geral T9 (revisão M1) — a resposta do padrão com que a semente dos insumos do "+ Novo" nasceu (`useInsumosNovosRascunho`): os tecidos iniciais do MESMO Salvar
+   *  usam a MESMA resposta (nunca metade com o padrão e metade com 0). Sem semente, o passo espera a leitura (`garantir`, com teto de ~3 s). */
+  lossSementeRef?: RefObject<SementeLoss | undefined>;
   /** R9 (Peça Teste) — API da seção para o Salvar: etapa NOVA logo depois da M.O. (antes do `marcar_revisao_por_mudanca`). Ausente = inerte
    *  (o Salvar fica idêntico ao de antes). */
   pecaTeste?: PecaTesteSave;
@@ -255,7 +259,7 @@ export function usePlanejamentoSave({
   setEnviada, setLancado,
   moLinhasRef, moBaseRef, setMoLinhasBase,
   gradeRevenda, setGradeRevenda, gradeRevendaDirty, gradeRevendaBaseRef, gradeRevendaRevRef, buildLinhasGradeRevenda, gradeCompradoPeloBom,
-  qc, onSaved, onCreated, ficha, resetDraftBaseline, insumosIniciaisRef, lossPadraoRef, pecaTeste, somentePecaTeste, revendaSaveRef,
+  qc, onSaved, onCreated, ficha, resetDraftBaseline, insumosIniciaisRef, lossPadraoRef, lossSementeRef, pecaTeste, somentePecaTeste, revendaSaveRef,
 }: UsePlanejamentoSaveArgs) {
   // Permissão de preço (Task 5): atacado do IMPORTADO (grava como preço FIXO pela RPC) = chave de atacado E editar o Planejamento (espelho do `podeEditarPreco`).
   // Equipe por linha (Task 6): sem a ref (chamador antigo/teste) cai num conjunto próprio — o merge por linha simplesmente não vê toques.
@@ -761,7 +765,7 @@ export function usePlanejamentoSave({
             ...(await executarPassosPosCriacao([
               ...(ehOrigemComprada(d.origem)
                 ? []
-                : [{ etapa: "tecidos" as const, run: () => gravarTecidosIniciaisComPadrao(idCriado, d.tecidos_planejados, lossPadraoRef?.current?.garantir) }]),
+                : [{ etapa: "tecidos" as const, run: () => gravarTecidosIniciaisComPadrao(idCriado, d.tecidos_planejados, () => lossParaOSalvar(lossSementeRef?.current, lossPadraoRef?.current?.garantir)) }]),
               {
                 etapa: "insumos" as const,
                 run: () =>
@@ -1593,7 +1597,7 @@ export function usePlanejamentoSave({
     // M3 (fix round 1) — card NOVO interno: confere os insumos do rascunho ANTES do INSERT (valor que a RPC recusaria só seria
     // descoberto com o card já criado). Nenhum INSERT sai se algo estiver fora da faixa.
     if (!isEdit && !criadoIdRef.current && !ehOrigemComprada(draftLiveRef.current?.origem)) {
-      const { problemas } = validarInsumosRascunho(insumosIniciaisRef?.current ?? [], lossPadraoRef?.current?.valor);
+      const { problemas } = validarInsumosRascunho(insumosIniciaisRef?.current ?? [], lossPadraoRef?.current?.vistos);
       if (problemas.length > 0) {
         toast.error(problemas.length > 1 ? `${problemas[0]} (e mais ${problemas.length - 1} problema${problemas.length - 1 === 1 ? "" : "s"} nos insumos)` : problemas[0]);
         return;

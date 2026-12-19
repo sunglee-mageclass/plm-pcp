@@ -904,7 +904,7 @@ function PlanejamentoDetailConteudo({
   // H1 (fix round 1): o rascunho só nasce de uma leitura FEITA DEPOIS de abrir (nunca do cache da abertura anterior).
   const {
     padrao: insumosPadrao, rows: insumosNovos, setRows: setInsumosNovos, rowsRef: insumosNovosRef,
-    dirty: insumosNovosDirty0, mudarLinha: mudarInsumoNovo,
+    dirty: insumosNovosDirty0, mudarLinha: mudarInsumoNovo, lossSementeRef,
   } = useInsumosNovosRascunho(!isEdit, lossEstado);
   const secaoInsumosNovo = estadoSecaoInsumosNovo({
     isEdit, origem: draft.origem, carregando: insumosPadrao.carregando, erro: insumosPadrao.erro, lojaPronta: !!tenantIdAtivo,
@@ -1219,6 +1219,7 @@ function PlanejamentoDetailConteudo({
     qc, onSaved: aoSalvar, onCreated, ficha: ficha.save, resetDraftBaseline,
     insumosIniciaisRef: insumosNovosRef,
     lossPadraoRef,
+    lossSementeRef,
     // R9 — Peça Teste: etapa do Salvar logo DEPOIS da M.O.; `somentePecaTeste` = quem só edita a seção (grava SÓ ela, sem tocar o resto do card).
     pecaTeste: pt.pecaTesteSave,
     somentePecaTeste: perm.sheetSomenteLeitura && podeEditarPT,

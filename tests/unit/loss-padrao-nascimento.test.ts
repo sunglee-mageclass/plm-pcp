@@ -382,8 +382,8 @@ describe("ligação nas telas: um hook por tela, valor passado por parâmetro", 
     expect(det).toMatch(/useFichaTecnica\(\{[\s\S]{0,3500}?lossPadrao,/);
     expect(det).toContain("lossPadraoRef");
     const save = ler("src/components/planejamento/planejamento-detail/usePlanejamentoSave.ts");
-    expect(save).toContain("gravarTecidosIniciaisComPadrao(idCriado, d.tecidos_planejados, lossPadraoRef?.current?.garantir)");
-    expect(save).toContain("validarInsumosRascunho(insumosIniciaisRef?.current ?? [], lossPadraoRef?.current?.valor)");
+    expect(save).toContain("gravarTecidosIniciaisComPadrao(idCriado, d.tecidos_planejados, () => lossParaOSalvar(lossSementeRef?.current, lossPadraoRef?.current?.garantir))");
+    expect(save).toContain("validarInsumosRascunho(insumosIniciaisRef?.current ?? [], lossPadraoRef?.current?.vistos)");
     const fichaTec = ler("src/components/planejamento/planejamento-detail/ficha/useFichaTecnica.ts");
     expect(fichaTec).toContain("lossPadrao");
     expect(fichaTec).not.toContain("useLossPadrao()");
