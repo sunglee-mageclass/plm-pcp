@@ -2,7 +2,7 @@
 // Função PURA (estado da tela + estado do servidor → estado novo): só a parte que o lacre trava volta (a grade = células e total; o tecido, as cores e os
 // substitutos do Tecido 1 que o lacre barraria). Consumo, % loss, aviamentos, insumos e o resto do rascunho ficam como a pessoa digitou. Quem aplica é o `useFichaBom`.
 import { blocoComCoresDoServidor, divergenciaTravadaPeloLacre, ehTecido1 } from "@/lib/lacrado";
-import type { EstadoBom } from "./ficha-calc";
+import { assinaturaBom, type EstadoBom } from "./ficha-calc";
 
 export type DesfazerPeloLacre = {
   /** O estado da tela depois de devolver a parte travada (os blocos do Tecido 1 ainda SEM o custo refeito — quem aplica refaz). */
@@ -42,4 +42,26 @@ export function desfazerMudancasTravadasPeloLacre(a: {
     artigoMudou: d.cores && !!t1Local && !!t1Servidor && (t1Local.artigo_id ?? null) !== (t1Servidor.artigo_id ?? null),
     consumoIgualAoServidor,
   };
+}
+
+/**
+ * O BOM do servidor difere da referência (o que a tela carregou) SÓ na parte que o lacre trava — a grade e o tecido/as cores/os substitutos do Tecido 1? Então, depois que a tela adotou
+ * essa parte do servidor, o aviso de "Tecidos & BOM" que a mudança da outra pessoa acendeu não tem mais o que resolver. Consumo, % loss (inclusive os do Tecido 1), aviamentos, insumos e
+ * os outros tecidos continuam valendo: mudança da outra pessoa neles segue sendo conflito de verdade. Sem referência = não dá para afirmar nada (false).
+ */
+export function soDifereNaFatiaTravada(referencia: string | null, servidor: EstadoBom): boolean {
+  if (referencia === null) return false;
+  type Assinatura = { tecidos?: { tipo?: string; numero?: number }[]; aviamentos?: unknown; etiquetas?: unknown };
+  const semAFatia = (a: Assinatura) => JSON.stringify({
+    tecidos: (a.tecidos ?? []).map((t) => (t.tipo === "tecido" && t.numero === 1
+      ? { tipo: t.tipo, numero: t.numero, consumo: (t as { consumo?: unknown }).consumo, loss_percent: (t as { loss_percent?: unknown }).loss_percent }
+      : t)),
+    aviamentos: a.aviamentos,
+    etiquetas: a.etiquetas,
+  });
+  try {
+    return semAFatia(JSON.parse(referencia) as Assinatura) === semAFatia(JSON.parse(assinaturaBom(servidor)) as Assinatura);
+  } catch {
+    return false;
+  }
 }

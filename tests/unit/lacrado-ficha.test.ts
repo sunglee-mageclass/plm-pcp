@@ -1,6 +1,7 @@
 // Lacrado — I1 (19/dez): a parte da ficha que o lacre trava volta ao servidor; o resto do rascunho fica. Função PURA de `ficha/lacre-desfazer.ts`.
 import { describe, it, expect } from "vitest";
-import { desfazerMudancasTravadasPeloLacre } from "@/components/planejamento/planejamento-detail/ficha/lacre-desfazer";
+import { desfazerMudancasTravadasPeloLacre, soDifereNaFatiaTravada } from "@/components/planejamento/planejamento-detail/ficha/lacre-desfazer";
+import { assinaturaBom } from "@/components/planejamento/planejamento-detail/ficha/ficha-calc";
 import type { EstadoBom } from "@/components/planejamento/planejamento-detail/ficha/ficha-calc";
 
 const vazio = (n = 10) => Array.from({ length: n }, () => null);
@@ -73,5 +74,34 @@ describe("desfazerMudancasTravadasPeloLacre", () => {
     expect(r).toMatchObject({ grade: true, cores: true });
     expect(r.proximo.grades).toEqual(estado().grades);
     expect((r.proximo.blocks[0] as { variantes: unknown[] }).variantes.slice(0, 2)).toEqual(["v1", "v2"]);
+  });
+});
+
+describe("soDifereNaFatiaTravada — o aviso de 'Tecidos & BOM' que a mudança da outra pessoa acendeu ainda vale?", () => {
+  const ref = (e: EstadoBom) => assinaturaBom(e);
+  it("só a grade do servidor mudou em relação à referência: a diferença é da parte que o lacre trava (não é conflito)", () => {
+    const referencia = ref(estado());
+    expect(soDifereNaFatiaTravada(referencia, estado({ grades: [g(1, { "34|PPP": 15, "36|PP": 20 }, 35)] }))).toBe(true);
+  });
+  it("só as cores/o tecido do Tecido 1 do servidor mudaram: também é a parte travada", () => {
+    expect(soDifereNaFatiaTravada(ref(estado()), estado({ b: { variantes: ["v9", "v2", ...vazio(8)] } }))).toBe(true);
+    expect(soDifereNaFatiaTravada(ref(estado()), estado({ b: { artigo_id: "A9" } }))).toBe(true);
+  });
+  it("igual à referência: nada diferente, nada a conflitar", () => {
+    expect(soDifereNaFatiaTravada(ref(estado()), estado())).toBe(true);
+  });
+  it("a outra pessoa mexeu no CONSUMO do Tecido 1: conflito de verdade (continua aceso)", () => {
+    expect(soDifereNaFatiaTravada(ref(estado()), estado({ b: { consumo: 9 } }))).toBe(false);
+  });
+  it("a outra pessoa mexeu em aviamento ou no consumo de outro tecido: conflito de verdade", () => {
+    const av = estado();
+    av.aviamentos = [{ aviamento_id: "av1", consumo: 99, loss_percent: 0, custo_previsto: 0 }] as unknown as EstadoBom["aviamentos"];
+    expect(soDifereNaFatiaTravada(ref(estado()), av)).toBe(false);
+    const forro2 = estado();
+    (forro2.blocks[1] as unknown as { consumo: number }).consumo = 8;
+    expect(soDifereNaFatiaTravada(ref(estado()), forro2)).toBe(false);
+  });
+  it("sem referência (nunca carregou): não dá para dizer que só a parte travada difere", () => {
+    expect(soDifereNaFatiaTravada(null, estado())).toBe(false);
   });
 });

@@ -660,6 +660,66 @@ describe("I1 — o lacre chega por tempo real com grade NÃO salva na tela", () 
     await aguardar(() => chamadasRpc("reabrir_lacrado").length === 1, "RPC reabrir_lacrado");
   });
 
+  it("a OUTRA pessoa salvou uma grade diferente ANTES de fechar: a tela adota a grade dela, nenhum conflito sobra, o Salvar do consumo passa com a grade DELA e o Reabrir fica livre depois", async () => {
+    servidorQueRecusaGradeAlheia();
+    await abrirSheet();
+    await abrirSecao("grade");
+    await abrirSecao("tecidos");
+    await aguardar(() => !!campo("grade-cell:1:34|PPP") && !!consumoTecido1(), "grade e consumo na tela");
+    await digitar(campo("grade-cell:1:34|PPP")!, "99");
+    await digitar(consumoTecido1(), "3.5");
+    await aguardar(() => botaoLacre()!.disabled, "card sujo");
+    // Bia salvou OUTRA grade (34|PPP = 15, total 95) e só depois fechou o produto
+    Object.assign(FAKE.linhas.modelo_grades[0], { grades: { ...GRADE, "34|PPP": 15 }, grade_total: 95 });
+    await lacreChegaPorTempoReal("Bia");
+    await aguardar(() => !!porTestId("aviso-grade-lacrada"), "o lacre chegou na tela");
+    await aguardar(() => campo("grade-cell:1:34|PPP")!.value === "15", "a célula adota a grade que a Bia salvou");
+    expect(consumoTecido1().value).toBe("3,50");
+    await esperar(150);
+    expect(document.body.textContent).not.toContain("minhas edições não salvas"); // nenhum conflito de Tecidos & BOM sem o que resolver
+    expect(toastMock.warning).toHaveBeenCalledWith(textoDesfeitoPeloLacre("Bia"));
+    await aguardar(() => !botaoSalvar()!.disabled, "Salvar habilitado (o consumo ainda é alteração não salva)");
+    await clicar(botaoSalvar()!);
+    await aguardar(() => chamadasRpc("salvar_card_planejamento").length > 0, "RPC salvar_card_planejamento");
+    const bom = (chamadasRpc("salvar_card_planejamento").at(-1)!.payload as { _bom: { grades: GradePayload[]; tecidos: { consumo: number; numero: number; tipo: string }[] } })._bom;
+    expect(mesmaGrade(bom.grades, [{ variante_numero: 1, grades: { ...GRADE, "34|PPP": 15 }, grade_total: 95 }])).toBe(true);
+    expect(bom.tecidos.find((t) => t.tipo === "tecido" && t.numero === 1)!.consumo).toBe(3.5);
+    await esperar(60);
+    expect(toastMock.error).not.toHaveBeenCalled();
+    await aguardar(() => !botaoLacre()!.disabled && (botaoLacre()!.textContent ?? "").trim() === "Reabrir", "Reabrir habilitado depois do Salvar", 5000);
+  });
+
+  it("a OUTRA pessoa salvou uma grade diferente e só a grade foi mexida aqui: o Reabrir fica livre (sem 'Salve as alterações') e sem conflito", async () => {
+    await abrirSheet();
+    await abrirSecao("grade");
+    await aguardar(() => !!campo("grade-cell:1:34|PPP"), "grade na tela");
+    await digitar(campo("grade-cell:1:34|PPP")!, "99");
+    await aguardar(() => botaoLacre()!.disabled, "card sujo");
+    Object.assign(FAKE.linhas.modelo_grades[0], { grades: { ...GRADE, "34|PPP": 15 }, grade_total: 95 });
+    await lacreChegaPorTempoReal("Bia");
+    await aguardar(() => campo("grade-cell:1:34|PPP")!.value === "15", "a célula adota a grade que a Bia salvou");
+    await aguardar(() => (botaoLacre()!.textContent ?? "").trim() === "Reabrir" && !botaoLacre()!.disabled, "Reabrir habilitado", 5000);
+    expect(porTestId("lacrado-motivo")).toBeNull();
+    expect(document.body.textContent).not.toContain("minhas edições não salvas");
+  });
+
+  it("a OUTRA pessoa mexeu também no CONSUMO do Tecido 1 que EU alterei: o conflito de verdade continua aceso (a grade volta, o aviso não some)", async () => {
+    await abrirSheet();
+    await abrirSecao("grade");
+    await abrirSecao("tecidos");
+    await aguardar(() => !!campo("grade-cell:1:34|PPP") && !!consumoTecido1(), "grade e consumo na tela");
+    await digitar(campo("grade-cell:1:34|PPP")!, "99");
+    await digitar(consumoTecido1(), "3.5");
+    await aguardar(() => botaoLacre()!.disabled, "card sujo");
+    Object.assign(FAKE.linhas.modelo_grades[0], { grades: { ...GRADE, "34|PPP": 15 }, grade_total: 95 });
+    FAKE.linhas.modelo_tecidos[0].consumo = 2; // Bia também mudou o consumo (eu: 1,2 → 3,5)
+    await lacreChegaPorTempoReal("Bia");
+    await aguardar(() => campo("grade-cell:1:34|PPP")!.value === "15", "a célula adota a grade que a Bia salvou");
+    await esperar(150);
+    expect(document.body.textContent).toContain("minhas edições não salvas");
+    expect(consumoTecido1().value).toBe("3,50");
+  });
+
   it("proporção digitada (mora no rascunho do card): volta ao servidor, junto com a grade que ela refez", async () => {
     await abrirSheet();
     await abrirSecao("grade");
