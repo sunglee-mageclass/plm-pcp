@@ -15,7 +15,7 @@ const PODE_IR_PARA: CampoManual = {
   quando: "definido em Config da Loja, pelo administrador da loja",
   ajuda: [
     p("“Pode ir para” é uma lista que a loja monta para cada coluna: para onde o card pode ir depois dela. O corvo, o mascote do card aberto, usa essa lista para sugerir o destino."),
-    p("Fica na janela de cada coluna, em Config da Loja › Status do Kanban, no bloco “Depois desta coluna, pode ir para:”. A lista só vale depois do Salvar da página."),
+    p("Fica na janela do botão “Requisitos” de cada coluna, em Config da Loja › Status do Kanban, no bloco “Depois desta coluna, pode ir para:”. Quando a coluna não tem requisito a definir, o botão se chama “Pode ir para”. A lista só vale depois do Salvar da página."),
     { tipo: "lista", itens: [
       "Nenhuma marcada: tudo como antes. O corvo sugere as colunas à frente e as de mover à mão, como Ajuste, Stand By e Cancelado.",
       "Alguma marcada: o corvo sugere só as marcadas. Marque também as saídas feitas à mão que valem para essa coluna.",
@@ -25,7 +25,7 @@ const PODE_IR_PARA: CampoManual = {
       "Quem salvou fica na Auditoria, com o dia e a hora. A linha se chama “Pode ir para (kanban)”. A do Fluxo de Revenda leva o nome do fluxo na frente.",
     ] },
     p("Remover uma coluna do quadro tira essa coluna de todas as listas, no Status do Kanban e no Fluxo de Revenda, e apaga a lista dela. Quando uma lista só tinha essa coluna, ela some e a coluna dona da lista volta à regra de antes. Se outra linha do quadro tem o mesmo nome, nada é tirado."),
-    p("Renomear uma coluna conta como criar outra. O nome novo começa sem lista. A lista do nome antigo deixa de valer, e as outras listas que apontavam para ele também. Marque de novo depois de renomear. Trocar só maiúsculas, minúsculas ou acentos não muda a coluna."),
+    p("Renomear uma coluna conta como criar outra. O nome novo começa sem lista, e a lista do nome antigo deixa de valer. Nas outras listas, só a marca do nome antigo deixa de valer; as demais ficam. Se uma lista ficar sem nenhuma marca, a coluna dela volta à regra de antes. Marque de novo depois de renomear. Trocar só maiúsculas, minúsculas ou acentos não muda a coluna."),
   ],
 };
 
@@ -335,12 +335,13 @@ const PLANEJAMENTO: SecaoConteudoManual[] = [
     ],
     campos: [
       { campo: "onde", rotulo: "Onde ele fica", ajuda: [
-        p("Fica no canto inferior esquerdo do card aberto, logo acima dos botões de baixo. Ele não sai do lugar quando você rola o card. É um botão redondo com um número âmbar. O número diz quantos itens faltam para o passo que vem agora. Sem número, nada falta. No celular o botão é menor e o balão ocupa a largura da tela."),
+        p("Fica no canto inferior esquerdo do card aberto, logo acima dos botões de baixo. Ele não sai do lugar quando você rola o card. É um botão redondo com um número âmbar. O número diz quantos itens faltam para o passo que vem agora. Sem número, nada falta para esse passo. No celular o botão é menor e o balão ocupa a largura da tela."),
         p("O passo que vem agora é o que destrava o card. Antes de enviar a Ordem de Criação, são os itens dela. Depois, se ainda falta algo para enviar à Explosão, são os dessa etapa. Em seguida, são os da coluna para onde você quer levar o card. A janela mostra também o que falta para Lançar."),
       ] },
       { campo: "fala", rotulo: "O que ele diz sozinho", quando: "ao abrir o card e depois do Salvar", ajuda: [
-        p("Ao abrir o card, se faltar algo, o corvo mostra um balão curto. Por exemplo: “Faltam 2 para enviar à Explosão: Estilista e Categoria.” O balão some em uns 6 segundos. Se você clicar no corvo, o balão sai e a janela abre."),
-        p("Depois de cada Salvar, ele fala de novo só se o número de itens que faltam mudou. Quando nada mais falta, ele diz algo como “Pronto! Pode arrastar o card para Aprovado.” Com o Kanban automático ligado, diz “Pronto! O card já está indo para Aprovado.”"),
+        p("Ao abrir o card, o corvo mostra um balão curto. Se falta algo, ele diz o que é. Por exemplo: “Faltam 2 para enviar à Explosão: Estilista e Categoria.” O balão some em uns 6 segundos. Se você clicar no corvo, o balão sai e a janela abre."),
+        p("Se nada falta para a coluna escolhida, o balão diz “Pronto! Pode arrastar o card para Aprovado.” Com o Kanban automático ligado, diz “Pronto! O card já está indo para Aprovado.”"),
+        p("Depois de cada Salvar, ele fala de novo só se o número de itens que faltam mudou."),
         p("Se o card pode ir para mais de uma coluna, o balão faz a pergunta: “Este card pode seguir para 3 lugares. Toque em mim e me diga para onde vai!”"),
         p("Quando a REF passa a poder ser escrita e nada mais falta, ele avisa: “Agora é hora de escrever a REF.”"),
         p("Ele nunca fala enquanto você digita: se o cursor está num campo, o balão espera você sair. Ele nunca abre a janela sozinho."),

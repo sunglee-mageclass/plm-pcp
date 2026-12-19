@@ -81,6 +81,7 @@ describe("Manual: o corvo (card aberto do Planejamento)", () => {
     expect(t).toMatch(/canto inferior esquerdo/);
     expect(t).toMatch(/acima dos botões/);
     expect(t).toMatch(/número/);
+    expect(t).toMatch(/Sem número, nada falta para esse passo/); // o Lançar pode ter itens sem aparecer no número
     expect(t).toMatch(/celular/);
   });
 
@@ -89,6 +90,9 @@ describe("Manual: o corvo (card aberto do Planejamento)", () => {
     expect(v.quando).toMatch(/ao abrir/);
     expect(v.quando).toMatch(/Salvar/);
     const t = txtVerbete(PLAN, "corvo", "fala");
+    expect(t).toMatch(/Ao abrir o card, o corvo mostra um balão curto/);
+    expect(t).toMatch(/Se falta algo, ele diz o que é/);
+    expect(t).toMatch(/Se nada falta para a coluna escolhida, o balão diz “Pronto!/); // o código também fala "Pronto!" ao abrir (contador anterior vazio)
     expect(t).toMatch(/6 segundos/);
     expect(t).toMatch(/só se o número .* mudou/);
     expect(t).toMatch(/enquanto você digita/);
@@ -201,6 +205,8 @@ describe("Manual: 'pode ir para' (Config da Loja › Status do Kanban) na parte 
       expect(dialogo).toContain("Depois desta coluna, pode ir para:");
       expect(t).toContain("Depois desta coluna, pode ir para:");
       expect(t).toMatch(/Config da Loja › Status do Kanban/);
+      expect(t).toMatch(/botão “Requisitos”/);
+      expect(t).toMatch(/o botão se chama “Pode ir para”/);
       expect(t).toMatch(/depois do Salvar/);
       // regras
       expect(t).toMatch(/Nenhuma marcada: tudo como antes/);
@@ -218,6 +224,8 @@ describe("Manual: 'pode ir para' (Config da Loja › Status do Kanban) na parte 
       // remover / renomear
       expect(t).toMatch(/Remover uma coluna/);
       expect(t).toMatch(/Renomear uma coluna/);
+      expect(t).toMatch(/só a marca do nome antigo deixa de valer; as demais ficam/);
+      expect(t).toMatch(/Se uma lista ficar sem nenhuma marca, a coluna dela volta à regra de antes/);
       expect(t).toMatch(/Marque de novo/);
     });
   }
@@ -241,11 +249,13 @@ describe("Manual: o que o texto diz de remover, renomear e comprados é o que o 
     expect(removerColunaDasTransicoes({ prova: ["aprovado", "corte"] }, "corte")).toEqual({ prova: ["aprovado"] });
   });
 
-  it("RENOMEAR: o nome novo é outra coluna (começa sem lista) e o que apontava para o nome antigo deixa de valer", () => {
+  it("RENOMEAR: o nome novo é outra coluna (começa sem lista); nas outras listas só a marca do nome antigo cai (a lista só some se ficar vazia)", () => {
     expect(resolveStatusKey("Prova final")).not.toBe(resolveStatusKey("Prova"));
     const salvo = { prova: ["aprovado"], corte: ["prova"] };
     const fluxoDepois = ["prova_final", "aprovado", "corte"]; // "Prova" virou "Prova final"
-    expect(transicoesDoModelo({ kanban_transicoes: salvo }, "interno", fluxoDepois)).toEqual({}); // as 2 listas deixam de valer: regra de antes
+    expect(transicoesDoModelo({ kanban_transicoes: salvo }, "interno", fluxoDepois)).toEqual({}); // a lista do nome antigo e a de "corte" (que só tinha ele) deixam de valer: regra de antes
+    // a lista de "corte" tinha mais uma marca: só a do nome antigo cai, a outra fica
+    expect(transicoesDoModelo({ kanban_transicoes: { ...salvo, corte: ["prova", "aprovado"] } }, "interno", fluxoDepois)).toEqual({ corte: ["aprovado"] });
     // trocar só maiúscula, minúscula ou acento NÃO muda a coluna
     expect(resolveStatusKey("PROVA")).toBe(resolveStatusKey("prova"));
     expect(resolveStatusKey("Revisão")).toBe(resolveStatusKey("Revisao"));
