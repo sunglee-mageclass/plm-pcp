@@ -50,7 +50,8 @@
 -- calmo; o FREIO (_down) nao pega trava de tabela e basta para liberar a pedida.
 -- ============================== TRAVA / HORARIO ==============================
 -- CREATE TRIGGER pega SHARE ROW EXCLUSIVE em cada uma das 6 tabelas ate o COMMIT (bloqueia ESCRITA nelas, nao as leituras): HORARIO CALMO. lock_timeout 1500ms + ate 3
--- tentativas por gatilho dentro do proprio arquivo (1s entre elas): 55P03 = NADA mudou (um unico BEGIN...COMMIT), e so rodar de novo. Reaplicar com tudo no lugar NAO toma
+-- tentativas por gatilho dentro do proprio arquivo (1s entre elas), em 55P03 (lock_not_available) e em 40P01 (deadlock_detected): esgotadas as 3, o erro sobe e NADA muda (um unico
+-- BEGIN...COMMIT), e so rodar de novo. Ordem dos gatilhos = a ordem em que os gravadores tocam as tabelas (item da OC, depois produto, depois variantes), medida nas RPCs vivas. Reaplicar com tudo no lugar NAO toma
 -- trava nenhuma (cada passo so age se falta). Aplicar: psql -v ON_ERROR_STOP=1 -f <arquivo>. NUNCA \i dentro de BEGIN...ROLLBACK (o COMMIT vaza).
 -- ============================== ORDEM ==============================
 -- Aplicacao: 20261231469000 -> 470000 -> 480000 -> 500000 -> 510000 (esta). Volta LIFO: 510000_down (FREIO) -> 500000_down -> 480000_down -> 470000_down -> 469000_down. O
@@ -547,7 +548,7 @@ BEGIN
         EXECUTE r.ddl;
         PERFORM set_config('lock_timeout', coalesce(nullif(v_lt, ''), '0'), true);
         EXIT;
-      EXCEPTION WHEN lock_not_available THEN
+      EXCEPTION WHEN lock_not_available OR deadlock_detected THEN
         PERFORM set_config('lock_timeout', coalesce(nullif(v_lt, ''), '0'), true);
         IF v_tent >= 3 THEN
           RAISE;

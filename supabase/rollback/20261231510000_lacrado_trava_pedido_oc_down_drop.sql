@@ -2,7 +2,7 @@
 -- (trg_aab_lacrado_pedido nos 2 itens da OC, trg_aab_lacrado_produto nos 2 produtos, trg_aab_lacrado_var_antes e trg_zy_lacrado_var_depois nas 2 tabelas de variantes) e as 8
 -- funcoes (as 4 de gatilho e as 4 auxiliares). Nao mexe na _lacrado_grade_canon (470000) nem na _lacrado_card/fn_lacrado_grade (480000).
 -- DROP TRIGGER pega ACCESS EXCLUSIVE na tabela ate o COMMIT E, medido por pg_locks na copia, em 23 tabelas de auth (16), storage (5) e realtime (2) alem das 6 desta frente (login, upload e
--- realtime ficam na fila ate o COMMIT; o CREATE TRIGGER da ida NAO faz isso): HORARIO CALMO. lock_timeout 1500ms + 3 tentativas por gatilho dentro do arquivo (55P03 = nada mudou, rodar de novo).
+-- realtime ficam na fila ate o COMMIT; o CREATE TRIGGER da ida NAO faz isso): HORARIO CALMO. lock_timeout 1500ms + 3 tentativas por gatilho dentro do arquivo (55P03 ou 40P01 = esgotadas as 3, o erro sobe e nada muda: rodar de novo).
 -- O FREIO (_down) ja libera a pedida sem nenhuma dessas travas; este arquivo so serve para tirar os objetos do catalogo.
 -- Recusas (P0001, NADA muda): o _down (FREIO) nao foi rodado (alguma funcao de gatilho ainda tem a trava); funcao com texto desconhecido; gatilho de nome desta frente
 -- apontando para outra funcao. Idempotente. NUNCA \i dentro de BEGIN...ROLLBACK. Sem FREIO antes, a trava da pedida continuaria viva sem as RPCs de reabrir; por isso a recusa.
@@ -60,7 +60,7 @@ BEGIN
         EXECUTE format('DROP TRIGGER IF EXISTS %I ON public.%I', r.nome, r.tabela);
         PERFORM set_config('lock_timeout', coalesce(nullif(v_lt, ''), '0'), true);
         EXIT;
-      EXCEPTION WHEN lock_not_available THEN
+      EXCEPTION WHEN lock_not_available OR deadlock_detected THEN
         PERFORM set_config('lock_timeout', coalesce(nullif(v_lt, ''), '0'), true);
         IF v_tent >= 3 THEN
           RAISE;
