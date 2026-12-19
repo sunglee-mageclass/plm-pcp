@@ -41,6 +41,9 @@ const ENTIDADES = [
   "Grade", "Plan. Tecido",
   // Regerar todos os SKUs da loja (20261201120000): `audit_log.entidade` = "SKU" (de/para por produto, para reverter à mão).
   "SKU",
+  // Explosão (420000/430000, loss-geral): o Salvar da Explosão que muda "a separar/a enviar" e o que o envio/recebimento esvazia gravam `audit_log.entidade` = "Explosão"
+  // (com acento; tabela `cad`) — sem isto só apareciam em "Todas".
+  "Explosão",
 ];
 
 type AuditRow = {

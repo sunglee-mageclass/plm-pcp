@@ -9,6 +9,8 @@
  * O "a separar/enviar" NASCE VAZIO e vazio é diferente de 0 (decisões E1–E4 do dono, 18/dez; `src/lib/explosao-conferencia.ts`):
  * campo em branco = ninguém conferiu ("—" na leitura); "0" digitado = conferido (nada deste item). Grupo sem linha no CAD não tem
  * onde gravar: campo desabilitado com a explicação.
+ * "Usar planejada" (T15, decisões E2/E3): o ÚNICO jeito de o campo ganhar a necessária — por linha e "em tudo" (mesmo desenho do bloco do tecido). Depois da 1ª
+ * tentativa de envio (`destacarVazias`) a linha ainda vazia fica âmbar com `aria-invalid`.
  *
  * Fonte = `modelo_aviamentos` (BOM), pois é onde a variante do aviamento é preenchida.
  * A ÚNICA coluna editável é "A separar/enviar" (gate `editing`, mesmo lápis do painel) —
@@ -20,7 +22,8 @@ import { Package } from "lucide-react";
 import { VarianteSwatch } from "@/components/shared/VarianteSwatch";
 import { NumberInput } from "@/components/shared/NumberInput";
 import { InfoHover } from "@/components/shared/InfoHover";
-import { conferidoDeTexto, type Conferido } from "@/lib/explosao-conferencia";
+import { conferidoDeTexto, planejadaParaUsar, type Conferido } from "@/lib/explosao-conferencia";
+import { BotaoUsarPlanejadaLinha, BotaoUsarPlanejadaTudo, CAMPO_VAZIO_DESTACADO } from "@/components/producao/explosao/BotoesUsarPlanejada";
 import { focarProximoInput } from "@/lib/explosao-teclado";
 import { fmtNum, fmtNumEdit } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -34,9 +37,17 @@ type Props = {
   editing: boolean;
   /** Grava a nova "a separar" de um aviamento×variante (`null` = campo apagado: volta a "ninguém conferiu"; 0 = conferido). */
   onSepararChange: (aviamentoId: string, varianteId: string | null, valor: Conferido) => void;
+  /** "Usar planejada" de UMA linha: recebe a chave do grupo (`chaveVarianteAviamento`). Só em edição. */
+  onUsarPlanejadaLinha: (chave: string) => void;
+  /** "Usar planejada em tudo": todas as linhas conferíveis do bloco (sobrescreve, como o tecido). Só em edição. */
+  onUsarPlanejadaTudo: () => void;
+  /** Depois da 1ª tentativa de envio: a linha conferível ainda vazia fica âmbar com `aria-invalid`. */
+  destacarVazias?: boolean;
 };
 
-export function ExplosaoAviamentosSection({ grupos, gradeTotalGeral, editing, onSepararChange }: Props) {
+export function ExplosaoAviamentosSection({ grupos, gradeTotalGeral, editing, onSepararChange, onUsarPlanejadaLinha, onUsarPlanejadaTudo, destacarVazias = false }: Props) {
+  // Algo a preencher? (necessária conhecida em alguma linha com linha no CAD) — senão o botão do cabeçalho fica desabilitado.
+  const haOQueUsar = grupos.some((g) => g.linhas.some((l) => !l.semLinhaCad && planejadaParaUsar(l.quantidade) !== null));
   return (
     <div className="border rounded-[11px] overflow-hidden">
       <div className="flex items-center gap-2.5 flex-wrap px-3.5 py-2.5 border-b bg-muted/30">
@@ -45,6 +56,7 @@ export function ExplosaoAviamentosSection({ grupos, gradeTotalGeral, editing, on
         <span className="text-[11px] text-muted-foreground">
           necessária = consumo por peça × grade total ({fmtNum(gradeTotalGeral)}) × (1 + perda); só "a separar" é editável
         </span>
+        {editing && grupos.length > 0 && <BotaoUsarPlanejadaTudo className="ml-auto" onClick={onUsarPlanejadaTudo} disabled={!haOQueUsar} />}
       </div>
 
       {grupos.length === 0 && (
@@ -95,8 +107,8 @@ export function ExplosaoAviamentosSection({ grupos, gradeTotalGeral, editing, on
                     </td>
                     <td className="px-2 py-1 bg-primary/5" data-label="A separar/enviar">
                       {editing && l.semLinhaCad ? (
-                        // sem linha no CAD não há onde gravar: sem data-colab-path (o Enter/Tab pula este campo)
-                        <div className="flex items-center justify-end gap-1">
+                        // sem linha no CAD não há onde gravar: sem data-colab-path (o Enter/Tab pula este campo) e o "Usar planejada" também fica desabilitado
+                        <div className="flex flex-wrap items-center justify-end gap-1">
                           <InfoHover ariaLabel="Por que não dá para preencher">Salve o card no Planejamento para criar esta linha.</InfoHover>
                           <NumberInput
                             keepEmpty
@@ -106,23 +118,32 @@ export function ExplosaoAviamentosSection({ grupos, gradeTotalGeral, editing, on
                             value=""
                             onChange={() => {}}
                           />
+                          <BotaoUsarPlanejadaLinha disabled motivo="Salve o card no Planejamento para criar esta linha." onClick={() => {}} />
                         </div>
                       ) : editing ? (
-                        <NumberInput
-                          keepEmpty
-                          placeholder="—"
-                          className="ml-auto w-24 max-md:w-28 bg-card text-right font-semibold num"
-                          data-colab-path={`expl-avi-sep:${chaveVarianteAviamento(g.aviamento_id, l.variante_aviamento_id)}`}
-                          onKeyDown={(e) => {
-                            if ((e.key !== "Enter" && e.key !== "Tab") || e.ctrlKey || e.metaKey || e.altKey) return;
-                            const tabela = e.currentTarget.closest("table");
-                            if (!tabela) return;
-                            const foco = focarProximoInput(e.currentTarget, tabela, e.key as "Enter" | "Tab", e.shiftKey);
-                            if (foco || e.key === "Enter") e.preventDefault(); // Enter nunca "submete"; Tab só intercepta se achou alvo
-                          }}
-                          value={l.aSeparar ?? ""}
-                          onChange={(e) => onSepararChange(g.aviamento_id, l.variante_aviamento_id, conferidoDeTexto(e.target.value))}
-                        />
+                        <div className="flex flex-wrap items-center justify-end gap-1">
+                          <BotaoUsarPlanejadaLinha
+                            disabled={planejadaParaUsar(l.quantidade) === null}
+                            motivo="A quantidade necessária ainda não foi calculada."
+                            onClick={() => onUsarPlanejadaLinha(chaveVarianteAviamento(g.aviamento_id, l.variante_aviamento_id))}
+                          />
+                          <NumberInput
+                            keepEmpty
+                            placeholder="—"
+                            className={cn("w-24 max-md:w-28 bg-card text-right font-semibold num", destacarVazias && l.aSeparar == null && CAMPO_VAZIO_DESTACADO)}
+                            aria-invalid={destacarVazias && l.aSeparar == null ? true : undefined}
+                            data-colab-path={`expl-avi-sep:${chaveVarianteAviamento(g.aviamento_id, l.variante_aviamento_id)}`}
+                            onKeyDown={(e) => {
+                              if ((e.key !== "Enter" && e.key !== "Tab") || e.ctrlKey || e.metaKey || e.altKey) return;
+                              const tabela = e.currentTarget.closest("table");
+                              if (!tabela) return;
+                              const foco = focarProximoInput(e.currentTarget, tabela, e.key as "Enter" | "Tab", e.shiftKey);
+                              if (foco || e.key === "Enter") e.preventDefault(); // Enter nunca "submete"; Tab só intercepta se achou alvo
+                            }}
+                            value={l.aSeparar ?? ""}
+                            onChange={(e) => onSepararChange(g.aviamento_id, l.variante_aviamento_id, conferidoDeTexto(e.target.value))}
+                          />
+                        </div>
                       ) : (
                         <span className="block text-right num font-semibold">{l.aSeparar == null ? "—" : fmtNum(l.aSeparar)}</span>
                       )}
