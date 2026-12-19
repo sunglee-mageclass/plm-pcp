@@ -295,8 +295,10 @@ export function refChegouAgora(anterior: boolean | null, atual: boolean, refJaGr
 
 // ───────────────────────────────────────────── quando fala (PURO) ─────────────────────────────────────────────
 
-/** Sem ver a releitura das condições depois de um Salvar, espera isto antes de falar (a releitura pode ter acabado antes do render que viu o Salvar). */
+/** Sem ver a releitura depois de um Salvar, espera isto antes de falar (a releitura pode ter acabado antes do render que viu o Salvar). */
 export const ASSENTAR_MS = 1000;
+/** Vendo a releitura terminar, espera isto SEM nova leitura antes de falar (o card, a ficha e as condições são relidos em sequência, não juntos). */
+export const ASSENTAR_APOS_LEITURA_MS = 400;
 
 export type EstadoGatilho = {
   modeloId: string | null;
@@ -304,19 +306,21 @@ export type EstadoGatilho = {
   abriu: boolean;
   /** O último `salvouEm` visto. */
   salvouVisto: number;
-  /** Um Salvar espera a releitura das condições terminar. */
+  /** Um Salvar espera a releitura terminar e assentar. */
   pendente: boolean;
-  /** Durante essa espera a releitura apareceu (`buscando`). */
+  /** Durante essa espera a releitura apareceu (`buscando` ou `relendo`). */
   viuBusca: boolean;
 };
 export type EntradaGatilho = {
   modeloId: string | null;
-  /** O card está pronto para falar: semeado, ficha carregada e (no kanban) as condições carregadas. */
+  /** O card está pronto para falar: semeado, ficha carregada e (no kanban) as condições e a lista da Explosão resolvidas. */
   pronto: boolean;
   salvouEm: number;
   /** As condições do card estão sendo (re)lidas. */
   buscando: boolean;
-  /** O relógio de `ASSENTAR_MS` disparou. */
+  /** O card ou a ficha (tecidos, aviamentos, grade) estão sendo (re)lidos. Só segura a fala de DEPOIS do Salvar; ao abrir não conta. */
+  relendo?: boolean;
+  /** O relógio de espera (`esperarMs` do passo anterior) disparou. */
   assentou: boolean;
 };
 export type SaidaGatilho = { prox: EstadoGatilho; falar: boolean; esperarMs: number | null };
@@ -325,20 +329,22 @@ export const GATILHO_INICIAL: EstadoGatilho = { modeloId: null, abriu: false, sa
 
 /**
  * Decide, a cada passo, se o corvo fala AGORA. Fala (1) na 1ª vez em que o card está pronto e as condições não estão sendo relidas (abrir) e (2) quando um
- * Salvar (`salvouEm` mudou) teve as condições relidas — ou, sem ver a releitura, depois de `ASSENTAR_MS` sem ela. Re-render comum (nada mudou) = não fala.
+ * Salvar (`salvouEm` mudou) teve TUDO relido (condições, card e ficha) e assentou: depois de `ASSENTAR_APOS_LEITURA_MS` sem nova leitura — ou, sem ter
+ * visto leitura nenhuma, depois de `ASSENTAR_MS`. Uma leitura nova no meio da espera a reinicia (o hook troca o relógio). Re-render comum = não fala.
  */
 export function avancarGatilho(anterior: EstadoGatilho, i: EntradaGatilho): SaidaGatilho {
   const s: EstadoGatilho = anterior.modeloId !== i.modeloId ? { ...GATILHO_INICIAL, modeloId: i.modeloId, salvouVisto: i.salvouEm } : anterior;
   let { abriu, pendente, viuBusca } = s;
-  if (i.salvouEm !== s.salvouVisto) { pendente = true; viuBusca = i.buscando; }
-  else if (pendente && i.buscando) viuBusca = true;
+  const lendo = i.buscando || !!i.relendo;
+  if (i.salvouEm !== s.salvouVisto) { pendente = true; viuBusca = lendo; }
+  else if (pendente && lendo) viuBusca = true;
 
   let falar = false;
   let esperarMs: number | null = null;
   if (!abriu && i.pronto && !i.buscando) { abriu = true; falar = true; }
-  if (pendente && i.pronto && !i.buscando) {
-    if (viuBusca || i.assentou) { pendente = false; viuBusca = false; falar = true; }
-    else esperarMs = ASSENTAR_MS;
+  if (pendente && i.pronto && !lendo) {
+    if (i.assentou) { pendente = false; viuBusca = false; falar = true; }
+    else esperarMs = viuBusca ? ASSENTAR_APOS_LEITURA_MS : ASSENTAR_MS;
   }
   return { prox: { modeloId: i.modeloId, abriu, salvouVisto: i.salvouEm, pendente, viuBusca }, falar, esperarMs };
 }
@@ -351,8 +357,10 @@ export type EntradaCorvo = Omit<EntradaEstadoCorvo, "quemPode" | "silenciado" | 
   campoFocado: string | null;
   /** Sobe a cada Salvar (o `aoSalvar` do Sheet). */
   salvouEm: number;
-  /** O corvo está na tela: card existente, semeado e ficha carregada. */
+  /** O corvo está na tela (`corvoAtivoDe`): card existente, semeado e, para quem vê o Desenvolvimento, a ficha carregada (ou falhou). */
   ativo: boolean;
+  /** O card (`modelos`) ou a ficha (BOM) estão sendo relidos. Depois de um Salvar a fala espera isso terminar, junto com as condições. */
+  relendo?: boolean;
 };
 
 export type CorvoApi = {
@@ -380,6 +388,11 @@ export function useCorvo(i: EntradaCorvo): CorvoApi {
 
   const [janelaAberta, setJanelaAberta] = useState(false);
   const [balao, setBalao] = useState<string | null>(null);
+  const balaoRef = useRef(balao);
+  balaoRef.current = balao;
+  const segurar = i.campoFocado !== null;
+  const segurarRef = useRef(segurar);
+  segurarRef.current = segurar;
 
   // destino lembrado: só vale com o card na MESMA coluna da escolha e se ainda for um destino da lista [RF-4]
   const destinosDoMomento = destinosDoCard(i);
@@ -389,19 +402,22 @@ export function useCorvo(i: EntradaCorvo): CorvoApi {
   const refAnterior = useRef<boolean | null>(null);
   const refNaHora = i.ativo && refChegouAgora(refAnterior.current, i.kanban.refNaEtapa, i.refJaGravada);
 
-  // o contador da última fala, por card
+  // o contador da última fala, por card; `contadorAntes` guarda o de ANTES da fala que ainda está no balão (para refazer a conta se ele não chegar a ser lido)
   const contadores = useRef<Record<string, number>>({});
+  const contadorAntes = useRef<Record<string, number | null>>({});
   const contadorAnterior = modeloId != null && Object.hasOwn(contadores.current, modeloId) ? contadores.current[modeloId] : null;
 
   const entrada: EntradaEstadoCorvo = { ...i, destinoLembrado, silenciado, contadorAnterior, refNaHora, quemPode: SEM_NOMES };
 
   // quem pode no lugar do usuário: a RPC só com as chaves SEM permissão. A cópia local pode não ter a migration (380000): erro = ninguém citado, sem quebrar.
+  // Os nomes de antes ficam enquanto a pergunta nova não chega (não piscam) — mas só os do MESMO card: outro card começa sem nomes.
   const chaves = chavesQuemPode(entrada); // pura e barata; a chave da query já carrega a lista
   const { data: quemPode } = useQuery({
     queryKey: ["corvo-quem-pode", modeloId, chaves.join(",")],
     enabled: i.ativo && !!modeloId && chaves.length > 0,
     staleTime: 60_000,
     retry: false,
+    placeholderData: (anterior, consultaAnterior) => (consultaAnterior?.queryKey[1] === modeloId ? anterior : undefined),
     queryFn: async () => {
       const { data, error } = await supabase.rpc("corvo_quem_pode" as any, { _modelo_id: modeloId, _condicoes: chaves });
       if (error) throw error;
@@ -411,25 +427,52 @@ export function useCorvo(i: EntradaCorvo): CorvoApi {
 
   const estado = montarEstadoCorvo({ ...entrada, quemPode: quemPode ?? SEM_NOMES });
   const fala = falaDoCorvo(estado);
-  const falaRef = useRef(fala);
-  falaRef.current = fala;
+  const estadoRef = useRef(estado);
+  estadoRef.current = estado;
+  const refJaGravadaRef = useRef(i.refJaGravada);
+  refJaGravadaRef.current = i.refJaGravada;
+  const refPendente = useRef(false); // a REF ficou escrevível com o campo em foco: o aviso sai ao soltar
 
   // ── quando fala ──
   const buscando = useIsFetching({ queryKey: ["plan-kanban-cond", modeloId] }) > 0;
-  const pronto = i.ativo && !!modeloId && (estado.fase !== "kanban" || i.kanban.condProntas);
+  // sabe o que diz: as condições do quadro e a lista da Explosão já chegaram (com erro ou carregando o corvo fica calado: ver `conferenciaDoCorvo`)
+  const conferencia = estado.conferencia ?? "ok";
+  const pronto = i.ativo && !!modeloId && (conferencia === "ok" || conferencia === "parcial");
   const gatilho = useRef<EstadoGatilho>(GATILHO_INICIAL);
+  const pendente = useRef(false); // uma fala esperando a pessoa sair do campo
   const falarAgora = useCallback(() => {
-    const f = falaRef.current;
-    if (modeloId) contadores.current[modeloId] = f.contador;
-    if (f.balao) setBalao(f.balao);
+    if (!modeloId) return;
+    if (segurarRef.current) { pendente.current = true; return; } // digitando: o balão espera e, ao soltar, é calculado de novo com o que estiver na tela
+    // a conta é feita AGORA, contra o contador guardado agora (não o do último render): o contador pode ter voltado atrás ao soltar o campo
+    const base = Object.hasOwn(contadores.current, modeloId) ? contadores.current[modeloId] : null;
+    const refNaHora = (estadoRef.current.refNaHora || refPendente.current) && !refJaGravadaRef.current;
+    refPendente.current = false;
+    const f = falaDoCorvo({ ...estadoRef.current, refNaHora, contadorAnterior: base });
+    if (f.conferencia === "conferindo" || f.conferencia === "falhou") return; // sem saber, nada se registra: quando souber, fala
+    contadores.current[modeloId] = f.contador;
+    if (f.balao) {
+      contadorAntes.current[modeloId] = base;
+      setBalao(f.balao);
+    } else if (f.contador !== base) {
+      setBalao(null); // o número mudou e não há o que dizer (ex.: tudo resolvido): o balão antigo, ainda à vista, não vale mais
+    }
+  }, [modeloId]);
+
+  /** O balão à vista não foi lido por inteiro: desfaz o registro da fala (o contador volta ao de antes), para a próxima conta poder falar de novo. */
+  const desfazerFala = useCallback(() => {
+    if (!modeloId || !Object.hasOwn(contadorAntes.current, modeloId)) return;
+    const antes = contadorAntes.current[modeloId];
+    if (antes == null) delete contadores.current[modeloId];
+    else contadores.current[modeloId] = antes;
+    delete contadorAntes.current[modeloId];
   }, [modeloId]);
 
   const passo = useCallback((assentou: boolean): number | null => {
-    const r = avancarGatilho(gatilho.current, { modeloId, pronto, salvouEm: i.salvouEm, buscando, assentou });
+    const r = avancarGatilho(gatilho.current, { modeloId, pronto, salvouEm: i.salvouEm, buscando, relendo: i.relendo, assentou });
     gatilho.current = r.prox;
     if (r.falar) falarAgora();
     return r.esperarMs;
-  }, [modeloId, pronto, i.salvouEm, buscando, falarAgora]);
+  }, [modeloId, pronto, i.salvouEm, buscando, i.relendo, falarAgora]);
 
   useEffect(() => {
     const ms = passo(false);
@@ -438,19 +481,41 @@ export function useCorvo(i: EntradaCorvo): CorvoApi {
     return () => clearTimeout(t);
   }, [passo]);
 
+  // a pessoa foi digitar com um balão no ar: ele some sem ter sido lido (o relógio só roda à vista) e, ao soltar, o corvo refaz a conta
+  useEffect(() => {
+    if (!segurar || balaoRef.current === null) return;
+    setBalao(null);
+    desfazerFala();
+    pendente.current = true;
+  }, [segurar, desfazerFala]);
+  // ao soltar: fala o que estava esperando, com o texto de AGORA (nunca o de antes de digitar)
+  useEffect(() => {
+    if (segurar || !pendente.current || !pronto) return;
+    pendente.current = false;
+    falarAgora();
+  }, [segurar, pronto, falarAgora]);
+  // outro card: nada esperando do anterior
+  useEffect(() => { pendente.current = false; refPendente.current = false; }, [modeloId]);
+
   // a transição da REF fala por conta própria (o contador pode nem ter mudado) e só então guarda o valor de agora
   useEffect(() => {
     if (!i.ativo || !pronto) return;
-    if (refNaHora) falarAgora();
+    if (refNaHora) {
+      if (segurarRef.current) refPendente.current = true; // `falarAgora` espera o campo soltar; o aviso da REF não se perde
+      falarAgora();
+    }
     refAnterior.current = i.kanban.refNaEtapa;
   }, [i.ativo, pronto, refNaHora, i.kanban.refNaEtapa, falarAgora]);
 
-  const abrirJanela = useCallback(() => { setBalao(null); setJanelaAberta(true); }, []);
+  const abrirJanela = useCallback(() => { setBalao(null); pendente.current = false; setJanelaAberta(true); }, []);
   const fecharJanela = useCallback(() => setJanelaAberta(false), []);
-  const fecharBalao = useCallback(() => setBalao(null), []);
+  const fecharBalao = useCallback(() => {
+    setBalao(null);
+    if (modeloId) delete contadorAntes.current[modeloId]; // o balão foi lido (ou dispensado): a fala vale
+  }, [modeloId]);
   const setSilenciado = useCallback((v: boolean) => {
     setSilencioPref(v ? ["1"] : []);
-    if (v) setBalao(null);
+    if (v) { setBalao(null); pendente.current = false; }
   }, [setSilencioPref]);
   const escolherDestino = useCallback((key: string | null) => {
     if (!modeloId) return;
@@ -459,6 +524,6 @@ export function useCorvo(i: EntradaCorvo): CorvoApi {
 
   return {
     fala, estado, destinos: estado.destinos, janelaAberta, abrirJanela, fecharJanela, escolherDestino,
-    silenciado, setSilenciado, balaoVisivel: silenciado ? null : balao, fecharBalao, segurarBalao: i.campoFocado !== null,
+    silenciado, setSilenciado, balaoVisivel: silenciado ? null : balao, fecharBalao, segurarBalao: segurar,
   };
 }

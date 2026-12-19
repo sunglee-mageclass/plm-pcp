@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import {
-  ASSENTAR_MS, GATILHO_INICIAL, avancarGatilho, chavesQuemPode, destinoEscolhidoDe, montarEstadoCorvo, refChegouAgora,
+  ASSENTAR_APOS_LEITURA_MS, ASSENTAR_MS, GATILHO_INICIAL, avancarGatilho, chavesQuemPode, destinoEscolhidoDe, montarEstadoCorvo, refChegouAgora,
   type EntradaEstadoCorvo, type EntradaGatilho, type EstadoGatilho,
 } from "@/components/planejamento/planejamento-detail/corvo/useCorvo";
 import type { PendenciaEnvio } from "@/components/planejamento/planejamento-detail/ficha/envio-explosao";
@@ -371,8 +371,34 @@ describe("avancarGatilho — QUANDO o corvo fala (ao abrir e depois de um Salvar
     const meio = passo(salvou.prox, { salvouEm: 1, buscando: true });
     expect(meio.falar).toBe(false);
     const fim = passo(meio.prox, { salvouEm: 1, buscando: false });
-    expect(fim.falar).toBe(true);
-    expect(passo(fim.prox, { salvouEm: 1 }).falar).toBe(false); // e só uma vez
+    expect(fim.falar).toBe(false); // a leitura acabou, mas outra pode vir logo atrás: assenta antes de falar
+    expect(fim.esperarMs).toBe(ASSENTAR_APOS_LEITURA_MS);
+    const assentou = passo(fim.prox, { salvouEm: 1, assentou: true });
+    expect(assentou.falar).toBe(true);
+    expect(passo(assentou.prox, { salvouEm: 1 }).falar).toBe(false); // e só uma vez
+  });
+
+  it("depois de um Salvar também espera o card e a ficha serem relidos (`relendo`), não só as condições", () => {
+    const aberto = passo(GATILHO_INICIAL).prox;
+    const salvou = passo(aberto, { salvouEm: 1, relendo: true });
+    expect(salvou.falar).toBe(false);
+    expect(salvou.esperarMs).toBeNull();
+    const condicoes = passo(salvou.prox, { salvouEm: 1, relendo: true, buscando: true });
+    expect(condicoes.falar).toBe(false);
+    const solto = passo(condicoes.prox, { salvouEm: 1, relendo: false, buscando: false });
+    expect(solto.falar).toBe(false);
+    expect(solto.esperarMs).toBe(ASSENTAR_APOS_LEITURA_MS);
+    // uma leitura nova no meio da espera: não fala e não marca relógio (o hook troca o relógio quando a entrada muda)
+    const denovo = passo(solto.prox, { salvouEm: 1, relendo: true });
+    expect(denovo.falar).toBe(false);
+    expect(denovo.esperarMs).toBeNull();
+    const fim = passo(denovo.prox, { salvouEm: 1, relendo: false });
+    expect(fim.esperarMs).toBe(ASSENTAR_APOS_LEITURA_MS);
+    expect(passo(fim.prox, { salvouEm: 1, assentou: true }).falar).toBe(true);
+  });
+
+  it("ao ABRIR o card só as condições seguram a fala (`relendo` não): a leitura do card/ficha não atrasa a abertura", () => {
+    expect(passo(GATILHO_INICIAL, { relendo: true }).falar).toBe(true);
   });
 
   it("Salvar sem ver a releitura (ela terminou antes do render): agenda ASSENTAR_MS e fala quando o relógio dispara", () => {
@@ -392,8 +418,11 @@ describe("avancarGatilho — QUANDO o corvo fala (ao abrir e depois de um Salvar
     const s2 = passo(s1.prox, { salvouEm: 2, buscando: true });
     expect(s2.falar).toBe(false);
     const fim = passo(s2.prox, { salvouEm: 2, buscando: false });
-    expect(fim.falar).toBe(true);
-    expect(passo(fim.prox, { salvouEm: 2 }).falar).toBe(false);
+    expect(fim.falar).toBe(false);
+    expect(fim.esperarMs).toBe(ASSENTAR_APOS_LEITURA_MS);
+    const assentou = passo(fim.prox, { salvouEm: 2, assentou: true });
+    expect(assentou.falar).toBe(true);
+    expect(passo(assentou.prox, { salvouEm: 2 }).falar).toBe(false);
   });
 
   it("Salvar antes de o card ficar pronto: uma fala só, quando ficar pronto", () => {
