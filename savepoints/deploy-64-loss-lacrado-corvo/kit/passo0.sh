@@ -72,7 +72,7 @@ if [ "$LOSSG" = "PARE" ]; then
   PARES="$PARES
   - Loss geral (a 440000 recusaria; o dono decide ANTES, nada disto é decidido pelo kit):"
   case "$_lg_nulos" in ""|0) ;; *) PARES="$PARES
-      * $_lg_nulos linha(s) VAZIA(S) (NULL = ninguém conferiu) em CAD JÁ CORTADO (aviamento 'a separar' ou insumo 'a enviar'): a regra nova baixaria 0 nelas. Lista (b) do Passo 0. O DONO decide o que digitar (0 ou o número) e a equipe preenche na tela; o ./manter-estoque.sh NÃO resolve esta causa." ;; esac
+      * $_lg_nulos linha(s) VAZIA(S) (NULL = ninguém conferiu) em CAD JÁ CORTADO (aviamento 'a separar' ou insumo 'a enviar'): a regra nova baixaria 0 nelas. Lista (b) do Passo 0. O DONO decide o que digitar (0 ou o número) e a equipe preenche na tela. Se a linha é de aviamento COM planejada > 0, ela também está na lista (a) e o ./manter-estoque.sh a resolve (grava a planejada = mantém o estoque de hoje, se o dono decidir manter); se a planejada é 0, ou se é insumo, o script NÃO resolve: só a tela." ;; esac
   case "$_lg_mud" in ""|0) ;; *) PARES="$PARES
       * $_lg_mud linha(s) de aviamento de CAD cortado cuja BAIXA de estoque MUDARIA (lista (a) do Passo 0). ROTEIRO (README, PASSO 1b): (1) leve a lista ao dono ANTES — ./manter-estoque.sh --lista salva a lista completa e dá o CÓDIGO dela; o padrão é MANTER o estoque de hoje, mas ELE decide; (2) na janela do deploy, depois do ./backup.sh e com ninguém usando a Explosão: ./manter-estoque.sh --aplica <CÓDIGO> (só roda se a lista for a MESMA que o dono viu); (3) rode ./passo0.sh de novo (baixa_mudaria tem de ser 0) e então ./ida.sh." ;; esac
   if [ "$_lg_ant" != "$_lg_nov" ] && { [ -z "$_lg_mud" ] || [ "$_lg_mud" = "0" ]; }; then PARES="$PARES

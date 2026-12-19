@@ -15,7 +15,8 @@
 # (lista-antes.csv) e um desfazer.sql (que o kit NÃO roda) na pasta manter-estoque-<data>, e o backup do pg_dump é a rede de segurança.
 # Depois dele o Passo 0 tem de dar baixa_mudaria = 0 e a ida segue SEM afrouxar nenhuma parada: o Passo 0 e a guarda da 440000 continuam estritos (a ida só segue porque a lista ficou vazia).
 # ⚠️ Rode o ./ida.sh logo em seguida: enquanto a conta ANTIGA vale no banco, um Salvar da Explosão depois do UPDATE soma as linhas (16 e 6 viram 22 e 0) e a baixa sobe de 22 para 28.
-# ⚠️ NÃO resolve as linhas VAZIAS (NULL) de CAD cortado (a outra causa de PARE do Loss geral): essas são decisão do dono (digitar 0 ou o número), na tela.
+# ⚠️ As linhas VAZIAS (NULL) de aviamento em CAD cortado COM planejada > 0 entram na lista (situacao 'vazio') e este UPDATE as resolve (grava a planejada = mantém o estoque de hoje: é o que o arquivo
+# aprovado faz). NÃO resolve as VAZIAS com planejada 0 nem as de INSUMO ("a enviar" vazio): essas são decisão do dono (digitar 0 ou o número), na tela, e o Passo 0 continua parando por elas.
 set -euo pipefail
 umask 077
 . "$(dirname "$0")/lib-kit.sh"
@@ -43,8 +44,8 @@ EXPR_COD="left(md5(coalesce(string_agg(linha_id::text || ':' || coalesce(a_separ
 
 # lista_agora <pasta-de-saida> <arquivo-csv> [<arquivo-desfazer>]: UMA transação READ ONLY (REPEATABLE READ: CSV, resumo e desfazer saem da MESMA fotografia). Define N_AGORA e CODIGO_AGORA.
 lista_agora() {
-  local saida="$1" csv="$2" desf="${3:-}" sql resumo
-  kit_temp_novo kit64-mantem-lista; sql="$KIT_TEMP_NOVO"; kit_temp_novo kit64-mantem-resumo; resumo="$KIT_TEMP_NOVO"
+  local saida="$1" csv="$2" desf="${3:-}" sql resumo vz
+  kit_temp_novo kit64-mantem-lista; sql="$KIT_TEMP_NOVO"; kit_temp_novo kit64-mantem-resumo; resumo="$KIT_TEMP_NOVO"; kit_temp_novo kit64-mantem-vazias; vz="$KIT_TEMP_NOVO"
   {
     echo 'BEGIN TRANSACTION READ ONLY ISOLATION LEVEL REPEATABLE READ;'
     printf '\\pset format csv\n\\o %s\n' "'$csv'"
@@ -52,6 +53,9 @@ lista_agora() {
     printf '\\o\n\\pset format unaligned\n\\pset tuples_only on\n'
     printf '\\o %s\n' "'$resumo'"
     cte_lista; echo "SELECT count(*)::text || '|' || $EXPR_COD FROM l;"
+    printf '\\o\n'
+    printf '\\o %s\n' "'$vz'"
+    cte_lista; echo "SELECT count(*) FILTER (WHERE situacao = 'vazio')::text FROM l;"
     printf '\\o\n'
     if [ -n "$desf" ]; then
       printf '\\o %s\n' "'$desf'"
@@ -65,6 +69,8 @@ lista_agora() {
   local r; r="$(head -1 "$resumo" | tr -d ' \r')"
   printf '%s' "$r" | LC_ALL=C grep -Eq '^[0-9]+\|[0-9a-f]{12}$' || die "o resumo da lista veio em formato inesperado ('$r'). Nada foi gravado no banco."
   N_AGORA="${r%%|*}"; CODIGO_AGORA="${r##*|}"
+  VAZIAS_NA_LISTA="$(head -1 "$vz" | tr -d ' \r')"
+  printf '%s' "$VAZIAS_NA_LISTA" | LC_ALL=C grep -Eq '^[0-9]+$' || die "a contagem das linhas vazias da lista veio em formato inesperado ('$VAZIAS_NA_LISTA'). Nada foi gravado no banco."
 }
 
 # confere que o Passo 0 (consulta do Loss geral) concorda com a lista: o N da lista = baixa_mudaria (é a MESMA conta)
@@ -127,7 +133,8 @@ if [ "$MODO" = "lista" ]; then
   echo "   (b) aceitar que o estoque MUDE: corrigir os dados na tela ANTES (a lista tem de ficar vazia); então este script não é usado."
   echo "Se a decisão for (a): na JANELA do deploy, DEPOIS do ./backup.sh e com ninguém usando a Explosão:   ./manter-estoque.sh --aplica $CODIGO_AGORA   e logo depois ./passo0.sh e ./ida.sh."
   echo "   (se a lista mudar até lá — alguém salvou a Explosão — o código muda e o --aplica PARA sem gravar: mostre a lista nova ao dono.)"
-  echo "   Linhas VAZIAS (NULL) em CAD cortado, que este script NÃO resolve: $LG_NULOS_CORTADO."
+  echo "   Linhas VAZIAS (NULL) em CAD cortado: $LG_NULOS_CORTADO no total. $VAZIAS_NA_LISTA delas (as de aviamento com planejada > 0, situação 'vazio') ESTÃO na lista acima e este script as resolve do mesmo jeito (grava a planejada: mantém o estoque de hoje)."
+  echo "   As demais vazias (planejada 0, e toda de INSUMO 'a enviar') este script NÃO resolve: o dono digita 0 ou o número na tela, e o Passo 0 continua parando por elas."
   exit 0
 fi
 
@@ -221,5 +228,9 @@ echo "   baixa_mudaria = $d (tem de ser 0) | baixa_antiga = $e | baixa_nova = $f
 [ "$e" = "$f" ] || die "baixa_antiga ($e) ≠ baixa_nova ($f) depois do UPDATE: AVISE (não rode a ida). Log: $LOG"
 echo
 echo "FEITO: $N_AGORA linha(s) gravadas (a baixa de estoque não mudou). Lista de antes: $PASTA/lista-antes.csv | desfazer (NÃO rodado): $PASTA/desfazer.sql | log: $LOG"
-if [ "$c" != "0" ]; then echo "AVISO: ainda há $c linha(s) VAZIA(S) (NULL) em CAD cortado: o Passo 0 continua PARANDO por elas (decisão do dono: digitar 0 ou o número, na tela)."; fi
-echo "AGORA, sem demora:  ./passo0.sh   e depois   ./ida.sh   (a conta antiga ainda vale no banco: um Salvar da Explosão agora soma as linhas)."
+if [ "$c" != "0" ]; then
+  echo "AVISO: ainda há $c linha(s) VAZIA(S) (NULL) em CAD cortado que este script NÃO resolve (planejada 0, ou insumo): o Passo 0 continua PARANDO por elas até o dono decidir o que digitar (0 ou o número), na tela."
+  echo "   Resolva isso na tela e então rode ./passo0.sh e ./ida.sh, sem demora (a conta antiga ainda vale no banco: um Salvar da Explosão agora soma as linhas)."
+else
+  echo "AGORA, sem demora:  ./passo0.sh   e depois   ./ida.sh   (a conta antiga ainda vale no banco: um Salvar da Explosão agora soma as linhas)."
+fi
