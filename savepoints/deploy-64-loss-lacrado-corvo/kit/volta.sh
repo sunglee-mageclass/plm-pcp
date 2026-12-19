@@ -103,8 +103,12 @@ if [ -z "$BK_USADO" ]; then BK_PROBLEMA="não achei o registro do backup da ida 
 elif [ ! -d "$BK_USADO" ]; then BK_PROBLEMA="a pasta do backup da ida ($BK_USADO) não existe mais"
 else BK_PROBLEMA="$(confere_dump_do_backup "$BK_USADO" 2>&1 >/dev/null || true)"; fi
 echo
-if [ -z "$BK_PROBLEMA" ]; then
-  echo "BACKUP DA IDA: $BK_USADO — dump conferido contra o marcador (existe, tamanho e md5 certos). Ele É a volta manual dos dados: não o apague."
+if [ -z "$BK_PROBLEMA" ] && ! backup_da_pasta_confere_alvo "$BK_USADO"; then
+  # o dump existe e confere com o marcador, mas o marcador é de OUTRO banco/modo: só AVISO (a volta nunca fica bloqueada por isso; os _down não dependem do dump)
+  echo "⚠️ AVISO — BACKUP DA IDA: $(msg_backup_outro_alvo "$BK_USADO")."
+  echo "   Ele NÃO é a volta manual dos dados DESTE banco (não conte com ele). A volta SEGUE e NÃO é bloqueada por isso (os _down não dependem do dump); avise o controlador depois."
+elif [ -z "$BK_PROBLEMA" ]; then
+  echo "BACKUP DA IDA: $BK_USADO — dump conferido contra o marcador (existe, tamanho e md5 certos; mesmo modo e alvo). Ele É a volta manual dos dados: não o apague."
   if grep -q '^situacao_na_ida .*REFEITO' "$USADO" 2>/dev/null; then echo "   (o registro foi REFEITO depois da ida: o kit não sabe se este dump é de antes ou de depois dela; não conte com ele como o estado de antes. Os _down desta volta é que desfazem a ida.)"; fi
 else
   echo "⚠️ BACKUP DA IDA: $BK_PROBLEMA."

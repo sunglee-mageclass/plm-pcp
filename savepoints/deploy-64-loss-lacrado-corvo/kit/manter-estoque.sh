@@ -158,7 +158,11 @@ RODAPE
   } > "$dest"
 }
 
-# verdade_pasta <pasta>: RELÊ o banco (só leitura) e compara com os pares da execução. Define VERDADE = gravou (todas as N linhas têm o valor do kit) | nao_gravou (todas ainda têm o valor de antes) | incerto | ilegivel, e V_N/V_G/V_A.
+# verdade_pasta <pasta>: RELÊ o banco e compara com os pares da execução. Define VERDADE = gravou (todas as N linhas têm o valor do kit) | nao_gravou (todas ainda têm o valor de antes) | incerto | ilegivel, e V_N/V_G/V_A.
+# ANTES de ler ela ESPERA o COMMIT que ainda esteja pendente: a execução que caiu pode ter deixado no servidor uma transação ainda aberta (ela segura a trava SHARE ROW EXCLUSIVE da tabela até o COMMIT/ROLLBACK).
+# A releitura pega a trava SHARE da tabela (conflita com essa) com espera MÁXIMA CURTA ($ESPERA_COMMIT_S s): quando a trava vem, a transação anterior já terminou e a leitura vê o resultado FINAL. Se a espera estoura (a sessão
+# anterior segue viva e ainda segura a tabela), a releitura NÃO conclui nada: VERDADE = ilegivel (quem chama trata como "incerto": nunca "nada foi gravado", e o desfazer-NAO-USAR.sql NÃO é apagado). Só leitura de dado: a trava dura ms.
+ESPERA_COMMIT_S="${KIT_ESPERA_COMMIT_S:-8}"; case "$ESPERA_COMMIT_S" in ""|*[!0-9]*|0) ESPERA_COMMIT_S=8 ;; esac
 verdade_pasta() {
   local pasta="$1" sql out vals r
   VERDADE="ilegivel"; V_N=""; V_G=""; V_A=""
@@ -166,7 +170,9 @@ verdade_pasta() {
   kit_temp_novo kit64-mantem-verdade; sql="$KIT_TEMP_NOVO"; kit_temp_novo kit64-mantem-verdade-saida; out="$KIT_TEMP_NOVO"
   vals="$(sed '$!s/$/,/' "$pasta/pares-antes.txt")"
   {
-    echo 'BEGIN TRANSACTION READ ONLY ISOLATION LEVEL REPEATABLE READ;'
+    echo 'BEGIN;'
+    echo "SET LOCAL lock_timeout = '${ESPERA_COMMIT_S}s';"
+    echo 'LOCK TABLE public.cad_aviamentos IN SHARE MODE;'
     printf '\\pset format unaligned\n\\pset tuples_only on\n\\o %s\n' "'$out'"
     echo 'WITH v(id, antes, gravado) AS (VALUES'; echo "$vals"; echo ')'
     echo "SELECT 'N=' || (SELECT count(*) FROM v) || ' G=' || (SELECT count(*) FROM v JOIN public.cad_aviamentos ca ON ca.id = v.id WHERE ca.quantidade_separar IS NOT DISTINCT FROM v.gravado) || ' A=' || (SELECT count(*) FROM v JOIN public.cad_aviamentos ca ON ca.id = v.id WHERE ca.quantidade_separar IS NOT DISTINCT FROM v.antes);"
@@ -213,7 +219,7 @@ checa_pastas_pendentes() {
         echo "   => NÃO FECHA: das $V_N linha(s) daquela execução, $V_G têm o valor que o kit grava, $V_A têm o valor de antes e as outras têm outro valor (alguém mexeu depois, ou a linha sumiu)."
         echo "      NÃO rode a ida nem tente de novo: avise o controlador. O arquivo desfazer-NAO-USAR.sql dela fica na pasta, sem uso." ;;
       *)
-        echo "   => não consegui reler o banco agora (conexão?). Não conclua que 'nada foi gravado': tente de novo mais tarde ou avise o controlador." ;;
+        echo "   => não consegui reler o banco agora (conexão? ou a execução anterior ainda segura a tabela por mais de ${ESPERA_COMMIT_S}s, com o COMMIT por terminar). Não conclua que 'nada foi gravado': rode ./manter-estoque.sh --lista de novo daqui a um minuto ou avise o controlador." ;;
     esac
   done
 }
@@ -367,7 +373,7 @@ else
   verdade_pasta "$PASTA"
   case "$VERDADE" in
     gravou)
-      echo "   => GRAVOU: as $V_N linha(s) JÁ têm o valor que o kit grava (o COMMIT chegou ao banco antes da queda). Sigo para a conferência."
+      echo "   => GRAVOU: as $V_N linha(s) JÁ têm o valor que o kit grava (o COMMIT chegou ao banco: antes da queda, ou terminou durante a espera desta releitura). Sigo para a conferência."
       echo "KIT: COMMIT confirmado pela releitura do banco (a conexão caiu depois dele)" >> "$LOG" ;;
     nao_gravou)
       rm -f "$PASTA/desfazer-NAO-USAR.sql" "$PASTA/pares-antes.txt"; grava_status "$PASTA" nao-gravou
@@ -377,7 +383,7 @@ else
       die "RELI o banco e os números NÃO fecham: das $V_N linha(s), $V_G têm o valor que o kit grava, $V_A têm o valor de antes e as outras têm outro valor. NÃO rode a ida nem tente de novo: avise o controlador. O desfazer-NAO-USAR.sql fica em $PASTA, sem uso. Log: $LOG" ;;
     *)
       grava_status "$PASTA" incerto
-      die "não consegui reler o banco para saber se gravou (conexão?). NÃO conclua que 'nada foi gravado' e NÃO rode a ida: rode ./manter-estoque.sh --lista quando a conexão voltar (ele relê e diz a verdade sobre esta execução, pasta $PASTA) ou avise o controlador." ;;
+      die "não consegui reler o banco para saber se gravou (conexão? ou a execução que caiu ainda segura a tabela, com o COMMIT por terminar: esperei ${ESPERA_COMMIT_S}s). Resultado INCERTO: NÃO conclua que 'nada foi gravado', NÃO rode a ida e NÃO apague o desfazer-NAO-USAR.sql: rode ./manter-estoque.sh --lista daqui a um minuto (ele relê e diz a verdade sobre esta execução, pasta $PASTA) ou avise o controlador." ;;
   esac
 fi
 # COMMIT confirmado (pelo log ou pela releitura): AGORA o desfazer ganha o nome final

@@ -174,7 +174,7 @@ USADO="$BKP_RAIZ/backup-usado-na-ida.txt"
 GRAVA_USADO=1
 if [ "$SIT" = "MEIO" ] && [ -f "$USADO" ]; then
   _pasta_antes="$(sed -n 's/^pasta //p' "$USADO" | head -1)"
-  if [ -n "$_pasta_antes" ] && [ -d "$_pasta_antes" ] && confere_dump_do_backup "$_pasta_antes" 2>/dev/null; then GRAVA_USADO=0; echo "(retomada: mantenho o registro do backup da 1ª rodada: $_pasta_antes)"; else echo "AVISO: o backup registrado na 1ª rodada ($_pasta_antes) não confere mais ou sumiu: passo a registrar o de agora ($BK) — ele pode já ter sido feito com a ida pela metade."; fi
+  if [ -n "$_pasta_antes" ] && [ -d "$_pasta_antes" ] && confere_dump_do_backup "$_pasta_antes" 2>/dev/null && backup_da_pasta_confere_alvo "$_pasta_antes"; then GRAVA_USADO=0; echo "(retomada: mantenho o registro do backup da 1ª rodada: $_pasta_antes)"; else echo "AVISO: o backup registrado na 1ª rodada ($_pasta_antes) não confere mais, sumiu ou é de outro banco/modo: passo a registrar o de agora ($BK) — ele pode já ter sido feito com a ida pela metade."; fi
 fi
 if [ "$GRAVA_USADO" = "1" ]; then
   printf 'pasta %s\nsituacao_na_ida %s\nmodo %s\nalvo %s\ngravado em %s\n' "$BK" "$SIT" "$(modo_atual)" "$(alvo_para_marca)" "$(date '+%Y-%m-%d %H:%M:%S')" > "$USADO"

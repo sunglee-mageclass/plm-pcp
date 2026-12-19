@@ -38,7 +38,8 @@ SAIDA_REG="rode ./backup.sh (um backup NOVO, conferido) e depois ./ida.sh: com a
 BK_USADO="$(sed -n 's/^pasta //p' "$USADO" | head -1)"
 [ -n "$BK_USADO" ] && [ -d "$BK_USADO" ] || die "o backup registrado em $USADO ($BK_USADO) NÃO existe mais. Nada foi aplicado. SAÍDA: $SAIDA_REG. (Se a pasta ainda existir em outro lugar, não a apague: ela é a volta manual dos dados.)"
 confere_dump_do_backup "$BK_USADO" || die "o backup da ida ($BK_USADO) NÃO confere com o marcador dele (motivo acima). Nada foi aplicado. SAÍDA: $SAIDA_REG."
-echo "backup da ida: $BK_USADO — dump conferido (existe, tamanho e md5 = marcador)."
+backup_da_pasta_confere_alvo "$BK_USADO" || die "$(msg_backup_outro_alvo "$BK_USADO"). Registro: $USADO. Nada foi aplicado. PARE e avise o controlador (se o registro é de uma ida ANTIGA em outro banco: MOVER $USADO para outro lugar — não apagar —, rodar ./ida.sh de novo, que refaz o registro com um backup DESTE banco de menos de 6 h, e então ./liga.sh)."
+echo "backup da ida: $BK_USADO — dump conferido (existe, tamanho e md5 = marcador; mesmo modo e alvo)."
 if grep -q '^situacao_na_ida .*REFEITO' "$USADO"; then
   echo "AVISO: o registro do backup foi REFEITO depois da ida: o kit não sabe se este dump é de antes ou de depois dela (rede de segurança para a 450000; não conte com ele como o estado de antes da ida). A volta ao 63º é o ./volta.sh."
 fi

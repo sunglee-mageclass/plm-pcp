@@ -733,12 +733,29 @@ backup_recente() {
 # O registro do backup da ida (backup-usado-na-ida.txt) é EXIGIDO pela liga (e conferido pela volta). Se a ida JÁ está feita (POS-IDA) e o registro sumiu, a pasta foi apagada ou o dump deixou de conferir, a ida.sh chama esta
 # função (a ida não aplica nada nessa situação): ela REFAZ o registro com o backup CONFERIDO mais recente (< 6 h, mesmo modo e alvo) e o marca como REFEITO depois da ida (o kit não sabe se o dump é de antes ou de depois dela) — é a rede de segurança para a 450000, NÃO a volta ao 63º
 # (a volta ao 63º é sempre o ./volta.sh; o dump de ANTES da ida, se ainda existir na pasta, continua sendo o backup de dados de antes). Sem backup recente: PARA e manda rodar ./backup.sh e ./ida.sh.
+#
+# O backup registrado também tem de ser DESTE banco e DESTE modo (o marcador da pasta diz "modo" e "alvo"): registro que já existe e é de OUTRO alvo = PARE com mensagem clara (não se "refaz" por cima sem o controlador saber).
+# O marcador (OK-COMPLETO, ou OK-SEM-DUMP) da pasta de backup $1: imprime o caminho (vazio se a pasta não tem nenhum).
+marcador_do_backup() { if [ -f "$1/OK-COMPLETO" ]; then printf '%s' "$1/OK-COMPLETO"; elif [ -f "$1/OK-SEM-DUMP" ]; then printf '%s' "$1/OK-SEM-DUMP"; fi; }
+# 0 = o backup da pasta $1 foi feito para ESTE modo e ESTE alvo (marcador_confere no marcador da pasta); 1 = de outro banco/modo, ou o marcador não diz (backup.sh antigo).
+backup_da_pasta_confere_alvo() { local m; m="$(marcador_do_backup "$1")"; [ -n "$m" ] && marcador_confere "$m" "$(modo_atual)" "$(alvo_para_marca)"; }
+# "modo X, alvo Y" do marcador da pasta $1 (para as mensagens; alvo = host:porta/banco, sem usuário nem senha).
+backup_da_pasta_diz() {
+  local m mo al; m="$(marcador_do_backup "$1")"
+  if [ -z "$m" ]; then printf 'a pasta não tem marcador'; return 0; fi
+  mo="$(sed -n 's/^modo //p' "$m" 2>/dev/null | head -1)"; al="$(sed -n 's/^alvo //p' "$m" 2>/dev/null | head -1)"
+  printf 'marcador diz modo %s, alvo %s' "${mo:-(não diz)}" "${al:-(não diz)}"
+}
+# Texto único do PARE/AVISO de "backup registrado é de outro banco/modo" ($1 = pasta).
+msg_backup_outro_alvo() { printf 'o backup registrado para a ida (%s) NÃO é deste banco/modo: este é modo %s, alvo %s, e o %s' "$1" "$(modo_atual)" "$(alvo_para_marca)" "$(backup_da_pasta_diz "$1")"; }
+
 garante_registro_do_backup() {
   local usado="$BKP_RAIZ/backup-usado-na-ida.txt" pasta="" bk
   if [ -s "$usado" ]; then
     pasta="$(sed -n 's/^pasta //p' "$usado" | head -1)"
     if [ -n "$pasta" ] && [ -d "$pasta" ] && confere_dump_do_backup "$pasta" >/dev/null 2>&1; then
-      echo "Registro do backup da ida: OK ($pasta; dump confere com o marcador). Nada a refazer."
+      backup_da_pasta_confere_alvo "$pasta" || die "$(msg_backup_outro_alvo "$pasta"). Registro: $usado. Nada foi alterado. PARE e avise o controlador (ele decide; se o registro é de uma ida ANTIGA em outro banco, a saída é MOVER o arquivo $usado para outro lugar — não apagar — e rodar ./ida.sh de novo, que refaz o registro com um backup DESTE banco, se houver um de menos de 6 h)."
+      echo "Registro do backup da ida: OK ($pasta; dump confere com o marcador; mesmo modo e alvo). Nada a refazer."
       return 0
     fi
   fi
