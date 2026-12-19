@@ -7,7 +7,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { hasDb, ehBancoLocal, withTx, um, comoUsuario, TENANT_TESTE, USER_TESTE } from "./db";
 import { aplicarArquivo } from "./mig-txn";
-import { LOSSG_ARQUIVOS, LOSSG_REG, aplicaLossg, dropLossgSePreciso } from "./lossg-helpers";
+import { LOSSG_ARQUIVOS, LOSSG_REG, aplicaLossg, blocoViva, dropLossgSePreciso } from "./lossg-helpers";
 
 const RODA = hasDb && ehBancoLocal();
 const SIG_SCL = "public.salvar_config_loja(uuid,jsonb,jsonb,boolean)";
@@ -388,6 +388,9 @@ describe.skipIf(!RODA)("400000 config — coluna + salvar_config_loja (cópia lo
       expect(await temColuna(c)).toBe(true);
       // com o `_down` feito, mas outra função cita loss_padrao (ex.: a 410000 ainda viva)
       await aplicarArquivo(c, A400.down);
+      // a 410000 (insumos com o % Loss padrão) CITA `loss_padrao` e fica POR CIMA da 400000: desfaz ela antes (LIFO). Que o `_down_drop` recusa enquanto ela estiver viva é provado em loss-geral-410000.test.ts.
+      const R410 = LOSSG_REG["410000"];
+      if (R410 && (await blocoViva(c, R410))) await aplicarArquivo(c, LOSSG_ARQUIVOS["410000"].down);
       await c.query("CREATE FUNCTION public._t_cita_loss_padrao() RETURNS int LANGUAGE sql AS $f$ SELECT 1 /* loss_padrao */ $f$");
       await expect(aplicarArquivo(c, A400.drop!)).rejects.toThrow(/funcoes ainda citam loss_padrao \(_t_cita_loss_padrao\)/);
       expect(await temColuna(c)).toBe(true);

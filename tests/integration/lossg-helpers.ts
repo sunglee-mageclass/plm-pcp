@@ -75,6 +75,14 @@ export const LOSSG_REG: Partial<Record<LossgId, LossgBloco>> = {
     },
     dropGuc: "app.confirmo_apagar_loss_padrao",
   },
+  // 410000 (Task 10): o insumo criado pelo sistema (lista "Insumos padrão" da loja e linhas do "Criar card") nasce com o % Loss padrão da loja em vez de 0. SÓ 2 funções (sem `drop`: nada é criado). Gerador: .superpowers/sdd/2026-12-18-loss-geral/mig/gen_410000.py (md5_410000.txt).
+  "410000": {
+    sentinela: "public._insumos_padrao_aplicar(uuid)",
+    MD5: {
+      "public._insumos_padrao_aplicar(uuid)": { antes: "21ef2312ed1e7ac86c6fa931ae5b25d5", depois: "228acfb9554b730969cffc2ddfa6ce85" },
+      "public.salvar_insumos_iniciais(uuid,jsonb)": { antes: "c174ac10e95c1902354d18a2ef80b5e7", depois: "80d8d5086c2a43d77ac84586ea24d8d6" },
+    },
+  },
   // 420000 (Task 6): a Explosão aceita linha vazia, o envio sem conferência é bloqueado e o Salvar entra na Auditoria. Gerador: .superpowers/sdd/2026-12-18-loss-geral/mig/gen_420000.py
   // (md5.txt). SÓ as 4 funções REDEFINIDAS entram aqui: os 3 helpers NOVOS (`_explosao_semente_vazia`, `_explosao_exige_conferencia`, `_explosao_foto`) FICAM no catálogo depois do `_down`
   // (inertes), então registrá-los faria `voltaLossgSePreciso` achar o bloco "vivo" para sempre; o md5 deles é conferido pelo teste explosao-conferencia.test.ts (cabeçalho ACCEPTED-MD5).
