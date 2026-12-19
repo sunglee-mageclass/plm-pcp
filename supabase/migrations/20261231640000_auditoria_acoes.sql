@@ -1,4 +1,4 @@
--- Auditoria global (Deploy B, Task 3, parte 2 de 2): as ACOES gravadas pela PROPRIA funcao (as que o gatilho de campo nao enxerga ou enxergaria em pedacos). Troca EXATA de texto de 12 funcoes + 4 auxiliares NOVAS.
+-- Auditoria global (Deploy B, Task 3, parte 2 de 2): as ACOES gravadas pela PROPRIA funcao (as que o gatilho de campo nao enxerga ou enxergaria em pedacos). Troca EXATA de texto de 13 funcoes + 5 auxiliares NOVAS.
 --   set_user_permissions  - apaga e regrava as linhas do usuario: o gatilho de user_permissions fica calado SO ali dentro (app.audit_silencio) e a funcao grava UM registro CRITICO `editou`
 --                           "Alterou permissoes de <nome>: +N, -M[, ~K]" com {pagina:{de,para}} (de 'sem acesso' | 'ver' | 'editar' | 'ver e editar'). Sem mudanca = sem registro. Falha ao registrar = a funcao inteira volta.
 --   salvar_papel          - idem para papeis + papel_permissoes: UM registro CRITICO `criou`/`editou` (entidade Papel; Nome/Descricao de->para e as paginas). Sem mudanca = sem registro.
@@ -14,32 +14,40 @@
 --                           preco, cancelado...; item acrescentado; item tirado). Chaves "<material - cor> (ponto medio) <campo>": o PRECO sai sob a chave `Preco` (com cedilha; a mascara da 650000 o esconde de quem nao ve custo) e
 --                           NUNCA na descricao. Salvar sem mudar = sem registro. As sobrecargas de 3 args (`_salvar_oc_aviamento_core(uuid,jsonb,jsonb)` e `salvar_oc_etiqueta(uuid,jsonb,jsonb)`) sao
 --                           mortas (qualquer chamada da "is not unique" junto da de 4 args com DEFAULT) e NAO foram trocadas.
+--                           RODADA 2 (so o tecido): o gatilho dos itens da OC de tecido (630000, `audit_ocs_tecido_itens`) fica CALADO (app.audit_silencio = ocs_tecido_itens) do inicio do Salvar ate o bloco do CQ
+--                           dos rolos (`_cq_rolos`): os itens PROPRIOS da OC ja saem no registro acima, e o CQ de um rolo (item de OUTRA OC) grava a linha de item do gatilho, com a loja do rolo. A chave volta ao valor de antes.
+--                           As 2 auxiliares de item (`_audit_oc_itens_foto`, `_audit_oc_itens_registrar`) NUNCA derrubam o Salvar (revisao I3): erro = linha em audit_falhas; a foto que falha devolve NULO e NULO nao gera registro.
+--   excluir_papel         - (revisao I1) as paginas somem em cascata: a foto de ANTES, o gatilho de papel_permissoes calado so no DELETE e 1 registro CRITICO `excluiu` "Permissoes do Papel" com as paginas perdidas.
+--   _audit_oc_itens_excluida - NOVA (revisao I4): chamada pelo gatilho BEFORE DELETE do cabecalho da OC (630000); grava 1 registro `excluiu` com a ficha dos itens, sem uma linha por item.
 --   reset_loja, regerar_skus_loja_aplicar - o INSERT direto segue (o texto de `acao` - 'resetar' / 'regerar_skus_loja' - NAO muda, a tela e o leitor contam com ele) e ganha verbo `editou`, origem, motivo
 --                           e salvar_id; o autor (user_id e nome) vem de _audit_autor.
 --   NAO trocada: otb_confirmar. Com o gatilho de colecoes (630000) o UPDATE de status ja sai com o verbo `confirmou_otb`; trocar a funcao duplicaria o registro (1 linha hoje = 1 linha depois).
---   Auxiliares NOVAS (EXECUTE so service_role; quem as chama sao as RPCs DEFINER acima): _audit_perms_snap(text,uuid), _audit_perms_dif(jsonb,jsonb), _audit_oc_itens_foto(text,uuid) e
---                           _audit_oc_itens_registrar(text,uuid,jsonb).
+--   Auxiliares NOVAS (EXECUTE so service_role; quem as chama sao as RPCs DEFINER acima e os gatilhos da 630000): _audit_perms_snap(text,uuid), _audit_perms_dif(jsonb,jsonb), _audit_oc_itens_foto(text,uuid),
+--                           _audit_oc_itens_registrar(text,uuid,jsonb) e _audit_oc_itens_excluida(text,uuid).
 --   As RPCs que o navegador chama mantem a ACL de hoje (postgres, authenticated, service_role); os 2 _core de OC seguem so postgres + service_role. NAO se copia o REVOKE da 620000.
 -- ACCEPTED-MD5 (md5 do pg_get_functiondef):
 --   public.set_user_permissions(uuid,uuid,jsonb)  ANTES 9a0cc89cec2f843ab2a5bf408cafecdf  DEPOIS 70169b8a893e7bf19ab0c4a6f19d6127
 --   public.salvar_papel(uuid,uuid,text,text,jsonb)  ANTES ede0d4ad42c0f8f772207aae18e4b670  DEPOIS 4bb5049a62c38f58b1ab47b325270049
 --   public.aprovar_servico_mo(uuid,uuid,boolean,text)  ANTES 48667b282196830bcb132db561782b84  DEPOIS a24f7bc06f94b9f5fbfa63ff9e33a822
---   public.reprocessar_faltas_corte(uuid)  ANTES 37f6c5bd58a024be901140fc70907e3e  DEPOIS 9040485ba243b3216c945366a193460c
+--   public.reprocessar_faltas_corte(uuid)  ANTES 37f6c5bd58a024be901140fc70907e3e  DEPOIS 47a852b5ba5e19c9d654af85602aed3e
 --   public.integracao_gerar_json_confirmar(uuid,jsonb)  ANTES e53973ef946a10dded322143f036508d  DEPOIS f2c7b948efd447c7a9ce8849327f5266
 --   public.salvar_plan_tecido_cards(uuid,jsonb,integer,jsonb)  ANTES 0c73eaa77e731f0d92eec26795dace48  DEPOIS 9e71aba7c5cb8a06adc6614799c43144
 --   public.excluir_loja(uuid)  ANTES 59233923358161cf99c1733e3d118570  DEPOIS b67e0568e8d5de6572ff0c38ec20796f
---   public._salvar_oc_tecido_core(uuid,jsonb,jsonb,integer,jsonb)  ANTES f16794002460b3229e41bbb47c9e765a  DEPOIS 3622494631af3f6fac381aa1ace5b421
+--   public.excluir_papel(uuid,uuid)  ANTES 3b6376d53c933686047397b68885b4d8  DEPOIS 5b32820aeb6b3dc3a5373dd732414c39
+--   public._salvar_oc_tecido_core(uuid,jsonb,jsonb,integer,jsonb)  ANTES f16794002460b3229e41bbb47c9e765a  DEPOIS 9c0db62ca8417051100e8de3efeb3a93
 --   public._salvar_oc_aviamento_core(uuid,jsonb,jsonb,integer)  ANTES b00e6c195035f4588f492e306c4ca536  DEPOIS 464fc1048adf62c7f5724f4e13892dce
 --   public.salvar_oc_etiqueta(uuid,jsonb,jsonb,integer)  ANTES ad6c775a57fedcc38fb6711af63237c8  DEPOIS aaa03e0ff0f1f3128ed4ba59115afaf6
 --   public.reset_loja(uuid)  ANTES 32cebd6e81bf0ce0d2bd2235c3ac7e3b  DEPOIS 9273eca4b4db53175006da8e6d16e714
 --   public.regerar_skus_loja_aplicar(uuid,jsonb)  ANTES 90bed8b60f62326056025ec451a33ceb  DEPOIS f911af1bf50c83d5104be804abfc6ee0
 --   public._audit_perms_snap(text,uuid)  ANTES (ausente: funcao NOVA)  DEPOIS d0d6a1776f74b84002fb3cfd10dc0f0b
 --   public._audit_perms_dif(jsonb,jsonb)  ANTES (ausente: funcao NOVA)  DEPOIS 0f087083b54bb3879ee4ac0419125c72
---   public._audit_oc_itens_foto(text,uuid)  ANTES (ausente: funcao NOVA)  DEPOIS 8a0546cd2d0e5e4c4cd29a46a9a1d8f6
---   public._audit_oc_itens_registrar(text,uuid,jsonb)  ANTES (ausente: funcao NOVA)  DEPOIS dc7117fd53423084fbf164f91685c3e7
+--   public._audit_oc_itens_foto(text,uuid)  ANTES (ausente: funcao NOVA)  DEPOIS c21a0db94ef665e4fb7d3bd16d0d6139
+--   public._audit_oc_itens_registrar(text,uuid,jsonb)  ANTES (ausente: funcao NOVA)  DEPOIS ce862598467b450bce9a94c7ff877933
+--   public._audit_oc_itens_excluida(text,uuid)  ANTES (ausente: funcao NOVA)  DEPOIS a8d8ef077e92344a140dc224ca3559a0
 -- Guarda: a 620000 esta viva (fn_audit md5 2b907aa7457ce5b39c94fa80b5f56ce1 e a _audit_acao no texto da 610000); cada funcao esta no ANTES ou no DEPOIS desta migration (idempotente; texto desconhecido = P0001 `audg640_texto`, NADA muda;
 -- uma funcao nova que o 64o trocou = PARE e gere uma 645000). Aplicar com a 630000 viva (a ordem do deploy), mas ela nao e exigida. HORARIO LIVRE: so catalogo (CREATE OR REPLACE), sem lock de tabela.
--- ORDEM: depois da 630000. VOLTA (LIFO): 640000_down (devolve os 12 textos de antes e tira as 4 auxiliares) -> 630000_down. Com esta migration viva os _down ANTIGOS que fixam o md5 de uma destas 12 funcoes recusam
+-- ORDEM: depois da 630000. VOLTA (LIFO): 640000_down (devolve os 13 textos de antes e tira as 5 auxiliares) -> 630000_down_drop (os gatilhos proprios da 630000: sem o silencio deste Salvar o gatilho dos itens
+-- gravaria 1 linha por item mexido) -> 630000_down. Com esta migration viva os _down ANTIGOS que fixam o md5 de uma destas 12 funcoes recusam
 -- (20261211100000 preco_permissao_atacado_gate_backfill, 20261102100000 integracao_gerar_json, 20261231160000 e1_salvar_unico, 20261231250000 oc_tecido_entrada, 20261101250000 seg_s6_oc_status,
 -- 20261103160000 camada_estado_vazio, 20261201120000 regerar_skus_loja): rode o _down desta ANTES deles.
 -- PASSO 0 (producao): o md5 de cada funcao da lista ACCEPTED-MD5 tem de ser o ANTES (a guarda recusa texto desconhecido); as sobrecargas de 3 args das OCs nao entram, mas a guarda do $pos$ conta as assinaturas.
@@ -67,11 +75,12 @@ BEGIN
       ('public.set_user_permissions(uuid,uuid,jsonb)', '9a0cc89cec2f843ab2a5bf408cafecdf', '70169b8a893e7bf19ab0c4a6f19d6127'),
       ('public.salvar_papel(uuid,uuid,text,text,jsonb)', 'ede0d4ad42c0f8f772207aae18e4b670', '4bb5049a62c38f58b1ab47b325270049'),
       ('public.aprovar_servico_mo(uuid,uuid,boolean,text)', '48667b282196830bcb132db561782b84', 'a24f7bc06f94b9f5fbfa63ff9e33a822'),
-      ('public.reprocessar_faltas_corte(uuid)', '37f6c5bd58a024be901140fc70907e3e', '9040485ba243b3216c945366a193460c'),
+      ('public.reprocessar_faltas_corte(uuid)', '37f6c5bd58a024be901140fc70907e3e', '47a852b5ba5e19c9d654af85602aed3e'),
       ('public.integracao_gerar_json_confirmar(uuid,jsonb)', 'e53973ef946a10dded322143f036508d', 'f2c7b948efd447c7a9ce8849327f5266'),
       ('public.salvar_plan_tecido_cards(uuid,jsonb,integer,jsonb)', '0c73eaa77e731f0d92eec26795dace48', '9e71aba7c5cb8a06adc6614799c43144'),
       ('public.excluir_loja(uuid)', '59233923358161cf99c1733e3d118570', 'b67e0568e8d5de6572ff0c38ec20796f'),
-      ('public._salvar_oc_tecido_core(uuid,jsonb,jsonb,integer,jsonb)', 'f16794002460b3229e41bbb47c9e765a', '3622494631af3f6fac381aa1ace5b421'),
+      ('public.excluir_papel(uuid,uuid)', '3b6376d53c933686047397b68885b4d8', '5b32820aeb6b3dc3a5373dd732414c39'),
+      ('public._salvar_oc_tecido_core(uuid,jsonb,jsonb,integer,jsonb)', 'f16794002460b3229e41bbb47c9e765a', '9c0db62ca8417051100e8de3efeb3a93'),
       ('public._salvar_oc_aviamento_core(uuid,jsonb,jsonb,integer)', 'b00e6c195035f4588f492e306c4ca536', '464fc1048adf62c7f5724f4e13892dce'),
       ('public.salvar_oc_etiqueta(uuid,jsonb,jsonb,integer)', 'ad6c775a57fedcc38fb6711af63237c8', 'aaa03e0ff0f1f3128ed4ba59115afaf6'),
       ('public.reset_loja(uuid)', '32cebd6e81bf0ce0d2bd2235c3ac7e3b', '9273eca4b4db53175006da8e6d16e714'),
@@ -88,8 +97,9 @@ BEGIN
   FOR r IN SELECT * FROM (VALUES
       ('public._audit_perms_snap(text,uuid)', 'd0d6a1776f74b84002fb3cfd10dc0f0b'),
       ('public._audit_perms_dif(jsonb,jsonb)', '0f087083b54bb3879ee4ac0419125c72'),
-      ('public._audit_oc_itens_foto(text,uuid)', '8a0546cd2d0e5e4c4cd29a46a9a1d8f6'),
-      ('public._audit_oc_itens_registrar(text,uuid,jsonb)', 'dc7117fd53423084fbf164f91685c3e7')
+      ('public._audit_oc_itens_foto(text,uuid)', 'c21a0db94ef665e4fb7d3bd16d0d6139'),
+      ('public._audit_oc_itens_registrar(text,uuid,jsonb)', 'ce862598467b450bce9a94c7ff877933'),
+      ('public._audit_oc_itens_excluida(text,uuid)', 'a8d8ef077e92344a140dc224ca3559a0')
     ) AS x(sig, depois) LOOP
     IF to_regprocedure(r.sig) IS NOT NULL AND md5(pg_get_functiondef(to_regprocedure(r.sig))) <> r.depois THEN
       RAISE EXCEPTION 'audg640_texto: % ja existe com texto desconhecido - nada foi mudado', r.sig USING ERRCODE = 'P0001';
@@ -98,7 +108,7 @@ BEGIN
 END
 $guarda$;
 
--- as 4 auxiliares NOVAS
+-- as 5 auxiliares NOVAS
 CREATE OR REPLACE FUNCTION public._audit_perms_snap(_tipo text, _id uuid)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -151,6 +161,8 @@ CREATE OR REPLACE FUNCTION public._audit_oc_itens_foto(_tipo text, _oc_id uuid)
 AS $function$
 DECLARE
   v_out jsonb := '{}'::jsonb;
+  v_msg text;
+  v_sqlstate text;
 BEGIN
   -- Foto dos itens de UMA OC (tipo tecido, aviamento ou insumo) no formato {id_do_item: {nome, mat, var, qp, qr, preco, canc, ...}}. So a auditoria usa: tira a foto ANTES e DEPOIS do Salvar
   -- e a _audit_oc_itens_registrar compara. Texto vazio vale nulo; numero e boolean ficam como estao no banco (0 e nulo sao coisas diferentes). OC sem id (Salvar de OC nova) = foto vazia.
@@ -199,6 +211,17 @@ BEGIN
      WHERE i.oc_etiqueta_id = _oc_id;
   END IF;
   RETURN v_out;
+EXCEPTION WHEN OTHERS THEN
+  -- A foto que falha devolve NULO (NAO o vazio: vazio faria todos os itens sairem como "acrescentados"); o _audit_oc_itens_registrar sai sem gravar quando a foto de antes e nula. O Salvar da OC nunca cai
+  -- por causa do registro (a auditoria nao e critica aqui): a falha fica em audit_falhas.
+  GET STACKED DIAGNOSTICS v_sqlstate = RETURNED_SQLSTATE, v_msg = MESSAGE_TEXT;
+  BEGIN
+    INSERT INTO public.audit_falhas (tabela, operacao, sqlstate, mensagem, user_id)
+    VALUES ('oc_itens_' || coalesce(_tipo, '?'), 'FOTO', v_sqlstate, left(v_msg, 500), auth.uid());
+  EXCEPTION WHEN OTHERS THEN
+    NULL;
+  END;
+  RETURN NULL;
 END
 $function$;
 
@@ -225,13 +248,15 @@ DECLARE
   v_d jsonb;
   k record;
   f record;
+  v_msg text;
+  v_sqlstate text;
 BEGIN
   -- Compara a foto de ANTES (a que o Salvar tirou) com a de DEPOIS e grava UM registro `editou` por Salvar, so se algum item mudou de verdade: item acrescentado, tirado ou mudado,
   -- com de -> para por campo. A chave de cada campo e "<material - cor> · <campo>": o texto depois do ultimo "·" e o que a mascara da leitura (650000) reconhece - Preco (de verdade) fica
   -- mascarado para quem nao ve custo e quantidade, cancelado, status e variante seguem a vista. A descricao NUNCA leva preco/custo. Falha ao registrar = a linha vai para audit_falhas
   -- e o Salvar da OC segue (como o gatilho das outras tabelas): a auditoria nao e critica aqui.
-  IF _oc_id IS NULL THEN
-    RETURN;
+  IF _oc_id IS NULL OR _antes IS NULL THEN
+    RETURN;   -- foto de antes nula = a foto falhou (ver _audit_oc_itens_foto): nao grava nada (vazio valeria "todos acrescentados")
   END IF;
   IF _tipo = 'tecido' THEN
     v_ent := 'Itens da OC de Tecido'; v_tab := 'ocs_tecido';
@@ -243,7 +268,7 @@ BEGIN
     RETURN;
   END IF;
   v_depois := public._audit_oc_itens_foto(_tipo, _oc_id);
-  IF v_antes = v_depois THEN
+  IF v_depois IS NULL OR v_antes = v_depois THEN
     RETURN;
   END IF;
   FOR k IN
@@ -312,6 +337,87 @@ BEGIN
     v_partes := v_partes || (v_tirados::text || ' tirado' || CASE WHEN v_tirados > 1 THEN 's' ELSE '' END);
   END IF;
   PERFORM public._audit_acao('editou', v_ent, v_tab, _oc_id, v_tenant, 'Alterou os itens da OC ' || coalesce(v_num, '') || ': ' || array_to_string(v_partes, ', '), v_dados, false);
+EXCEPTION WHEN OTHERS THEN
+  -- a comparacao ou o registro falhou: o Salvar da OC segue e a falha fica em audit_falhas
+  GET STACKED DIAGNOSTICS v_sqlstate = RETURNED_SQLSTATE, v_msg = MESSAGE_TEXT;
+  BEGIN
+    INSERT INTO public.audit_falhas (tabela, operacao, sqlstate, mensagem, user_id, tenant_id)
+    VALUES (coalesce(v_tab, 'oc_itens'), 'ITENS', v_sqlstate, left(v_msg, 500), auth.uid(), v_tenant);
+  EXCEPTION WHEN OTHERS THEN
+    NULL;
+  END;
+  RETURN;
+END
+$function$;
+
+CREATE OR REPLACE FUNCTION public._audit_oc_itens_excluida(_tipo text, _oc_id uuid)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_ent text;
+  v_tab text;
+  v_foto jsonb;
+  v_dados jsonb := '{}'::jsonb;
+  v_tenant uuid;
+  v_num text;
+  v_n int := 0;
+  k record;
+  f record;
+  v_msg text;
+  v_sqlstate text;
+BEGIN
+  -- Chamada pelo gatilho BEFORE DELETE do cabecalho da OC (630000): os itens somem em cascata junto com a OC, e o registro do cabecalho (fn_audit) so tem o cabecalho. Aqui sai UM registro `excluiu`
+  -- com a ficha dos itens (material - cor, quantidade, preco... de -> vazio), SEM uma linha por item. Tem de ser ANTES do DELETE: depois da cascata os itens ja nao existem. Nao critico: se falhar, a
+  -- exclusao da OC segue e a falha vai para audit_falhas.
+  IF _oc_id IS NULL THEN
+    RETURN;
+  END IF;
+  IF _tipo = 'tecido' THEN
+    v_ent := 'Itens da OC de Tecido'; v_tab := 'ocs_tecido';
+    SELECT o.tenant_id, o.numero_pedido INTO v_tenant, v_num FROM public.ocs_tecido o WHERE o.id = _oc_id;
+  ELSIF _tipo = 'aviamento' THEN
+    v_ent := 'Itens da OC de Aviamento'; v_tab := 'ocs_aviamento';
+    SELECT o.tenant_id, o.numero_pedido INTO v_tenant, v_num FROM public.ocs_aviamento o WHERE o.id = _oc_id;
+  ELSIF _tipo = 'insumo' THEN
+    v_ent := 'Itens da OC de Insumo'; v_tab := 'ocs_etiqueta';
+    SELECT o.tenant_id, o.numero_pedido INTO v_tenant, v_num FROM public.ocs_etiqueta o WHERE o.id = _oc_id;
+  ELSE
+    RETURN;
+  END IF;
+  v_foto := public._audit_oc_itens_foto(_tipo, _oc_id);
+  IF v_foto IS NULL OR v_foto = '{}'::jsonb THEN
+    RETURN;
+  END IF;
+  FOR k IN
+    SELECT t.id,
+           CASE WHEN count(*) OVER (PARTITION BY t.rot) > 1 THEN t.rot || ' #' || row_number() OVER (PARTITION BY t.rot ORDER BY t.id) ELSE t.rot END AS rot,
+           v_foto -> t.id AS a
+      FROM (SELECT u AS id, replace(replace(replace(coalesce(nullif((v_foto -> u) ->> 'nome', ''), 'Item'), chr(183), '-'), chr(8212), '-'), '|', '/') AS rot
+              FROM jsonb_object_keys(v_foto) AS u) t
+     ORDER BY 2, 1
+  LOOP
+    v_n := v_n + 1;
+    v_dados := v_dados || jsonb_build_object(k.rot || ' · Status', jsonb_build_object('de', 'na OC', 'para', 'OC excluída'));
+    FOR f IN SELECT * FROM (VALUES ('qp', 'Quantidade pedida'), ('qr', 'Quantidade recebida'), ('preco', 'Preço'), ('canc', 'Cancelado'), ('rend', 'Rendimento'),
+                                  ('rolos', 'Rolos planejados'), ('cqok', 'CQ aprovado'), ('cqal', 'CQ alerta'), ('cqobs', 'CQ observação')) AS x(chave, rotulo) LOOP
+      IF f.chave = 'qp' OR coalesce(k.a -> f.chave, 'null'::jsonb) NOT IN ('null'::jsonb, 'false'::jsonb, '0'::jsonb, '[]'::jsonb, '""'::jsonb, '"sem_alerta"'::jsonb) THEN
+        v_dados := v_dados || jsonb_build_object(k.rot || ' · ' || f.rotulo, jsonb_build_object('de', coalesce(k.a -> f.chave, 'null'::jsonb), 'para', 'null'::jsonb));
+      END IF;
+    END LOOP;
+  END LOOP;
+  PERFORM public._audit_acao('excluiu', v_ent, v_tab, _oc_id, v_tenant, 'Excluiu a OC ' || coalesce(v_num, '') || ' com ' || v_n || CASE WHEN v_n > 1 THEN ' itens' ELSE ' item' END, v_dados, false);
+EXCEPTION WHEN OTHERS THEN
+  GET STACKED DIAGNOSTICS v_sqlstate = RETURNED_SQLSTATE, v_msg = MESSAGE_TEXT;
+  BEGIN
+    INSERT INTO public.audit_falhas (tabela, operacao, sqlstate, mensagem, user_id, tenant_id)
+    VALUES (coalesce(v_tab, 'oc_itens'), 'EXCLUIDA', v_sqlstate, left(v_msg, 500), auth.uid(), v_tenant);
+  EXCEPTION WHEN OTHERS THEN
+    NULL;
+  END;
+  RETURN;
 END
 $function$;
 
@@ -323,8 +429,10 @@ REVOKE EXECUTE ON FUNCTION public._audit_oc_itens_foto(text,uuid) FROM PUBLIC, a
 GRANT EXECUTE ON FUNCTION public._audit_oc_itens_foto(text,uuid) TO service_role;
 REVOKE EXECUTE ON FUNCTION public._audit_oc_itens_registrar(text,uuid,jsonb) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public._audit_oc_itens_registrar(text,uuid,jsonb) TO service_role;
+REVOKE EXECUTE ON FUNCTION public._audit_oc_itens_excluida(text,uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public._audit_oc_itens_excluida(text,uuid) TO service_role;
 
--- as 12 funcoes trocadas (CREATE OR REPLACE preserva a ACL de cada uma)
+-- as 13 funcoes trocadas (CREATE OR REPLACE preserva a ACL de cada uma)
 CREATE OR REPLACE FUNCTION public.set_user_permissions(_user_id uuid, _tenant_id uuid, _perms jsonb)
  RETURNS void
  LANGUAGE plpgsql
@@ -632,14 +740,17 @@ BEGIN
                                         WHERE ct.cad_id = cd.id AND ctv.variante_tecido_id = _variante));
 
   -- [auditoria global] 1 registro-resumo de quem reprocessou (as linhas de cad que o reprocesso mexer saem pelo gatilho de cad, como antes)
-  PERFORM public._audit_acao('editou', 'Faltas do corte', 'cad', NULL, v_tenant, 'Reprocessou as faltas do corte',
-    jsonb_build_object('Variantes', jsonb_build_object('para', COALESCE(array_length(v_lista, 1), 0)),
-                       'Processadas', jsonb_build_object('para', v_proc),
-                       'Cads', jsonb_build_object('para', v_cads),
-                       'Metros', jsonb_build_object('para', round(v_metros, 4)),
-                       'Adiadas', jsonb_build_object('para', v_adiadas),
-                       'Erros', jsonb_build_object('para', v_erros),
-                       'Cads com falta', jsonb_build_object('para', v_restam)));
+  -- (so quando mexeu em algo: tudo em zero nao deixa registro)
+  IF COALESCE(array_length(v_lista, 1), 0) > 0 OR v_proc > 0 OR v_cads > 0 OR v_metros <> 0 OR v_adiadas > 0 OR v_erros > 0 THEN
+    PERFORM public._audit_acao('editou', 'Faltas do corte', 'cad', NULL, v_tenant, 'Reprocessou as faltas do corte',
+      jsonb_build_object('Variantes', jsonb_build_object('para', COALESCE(array_length(v_lista, 1), 0)),
+                         'Processadas', jsonb_build_object('para', v_proc),
+                         'Cads', jsonb_build_object('para', v_cads),
+                         'Metros', jsonb_build_object('para', round(v_metros, 4)),
+                         'Adiadas', jsonb_build_object('para', v_adiadas),
+                         'Erros', jsonb_build_object('para', v_erros),
+                         'Cads com falta', jsonb_build_object('para', v_restam)));
+  END IF;
   RETURN jsonb_build_object(
     'variantes', COALESCE(array_length(v_lista, 1), 0),
     'processadas', v_proc,
@@ -828,6 +939,40 @@ BEGIN
 END;
 $function$;
 
+CREATE OR REPLACE FUNCTION public.excluir_papel(_id uuid, _tenant_id uuid)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE v_tenant uuid; v_usos int; v_antes jsonb; v_dif jsonb; v_nome text; v_sil text;
+BEGIN
+  v_tenant := public._papel_tenant_autorizado(_tenant_id);
+  IF NOT EXISTS (SELECT 1 FROM public.papeis WHERE id = _id AND tenant_id = v_tenant) THEN
+    RAISE EXCEPTION 'Papel não encontrado nesta loja';
+  END IF;
+  -- Guarda: não exclui papel EM USO (sem CASCADE silencioso p/ users.papel_id).
+  SELECT count(*) INTO v_usos FROM public.users WHERE papel_id = _id;
+  IF v_usos > 0 THEN
+    RAISE EXCEPTION '% usuário(s) usam este papel — troque o papel deles antes de excluir.', v_usos
+      USING ERRCODE = 'P0001';
+  END IF;
+  -- [auditoria global, I1] as paginas do papel somem em CASCATA junto com ele: a foto de ANTES, o gatilho de papel_permissoes calado so neste DELETE (nao vira 1 linha por pagina) e,
+  -- no fim, 1 registro CRITICO com as paginas que o papel tinha (de -> 'sem acesso'). O cabecalho (papeis) ja tem o registro dele pelo gatilho. Falha ao registrar = a exclusao e recusada.
+  v_antes := public._audit_perms_snap('papel', _id);
+  SELECT nome INTO v_nome FROM public.papeis WHERE id = _id;
+  v_sil := coalesce(current_setting('app.audit_silencio', true), '');
+  PERFORM set_config('app.audit_silencio', CASE WHEN v_sil = '' THEN 'papel_permissoes' ELSE v_sil || ',papel_permissoes' END, true);
+  DELETE FROM public.papeis WHERE id = _id AND tenant_id = v_tenant; -- papel_permissoes cascateia
+  PERFORM set_config('app.audit_silencio', v_sil, true);
+  v_dif := public._audit_perms_dif(v_antes, '{}'::jsonb);
+  IF v_dif <> '{}'::jsonb THEN
+    PERFORM public._audit_acao('excluiu', 'Permissões do Papel', 'papel_permissoes', _id, v_tenant,
+      'Excluiu as permissões do papel "' || coalesce(v_nome, '?') || '": -' || (SELECT count(*) FROM jsonb_object_keys(v_dif)), v_dif, true);
+  END IF;
+END;
+$function$;
+
 CREATE OR REPLACE FUNCTION public._salvar_oc_tecido_core(_oc_id uuid, _oc jsonb, _itens jsonb, _rev_base integer DEFAULT NULL::integer, _cq_rolos jsonb DEFAULT NULL::jsonb)
  RETURNS uuid
  LANGUAGE plpgsql
@@ -843,6 +988,7 @@ DECLARE
   v_num text;
   r jsonb;
   v_aud_itens jsonb := '{}'::jsonb;  -- [auditoria global] foto dos itens de ANTES do Salvar (so a auditoria usa)
+  v_sil text;  -- [auditoria global] chave de silencio de antes (so o tecido: o gatilho dos itens, 630000)
 BEGIN
   -- trava otimista (spec 2026-08-03)
   if _rev_base is not null then
@@ -865,6 +1011,10 @@ BEGIN
   END IF;
   -- [auditoria global] a foto dos itens ANTES de gravar qualquer coisa (OC nova = foto vazia); depois do Salvar a _audit_oc_itens_registrar compara e grava 1 registro so se algum item mudou
   v_aud_itens := public._audit_oc_itens_foto('tecido', _oc_id);
+  -- [auditoria global, rodada 2] os itens PROPRIOS desta OC ja saem no registro de secao (no fim): o gatilho dos itens (630000) fica calado so daqui ate o bloco do CQ dos rolos, que mexe em itens
+  -- de OUTRAS OCs (os rolos) e tem de deixar o proprio registro. A chave volta ao valor de antes (set_config local).
+  v_sil := coalesce(current_setting('app.audit_silencio', true), '');
+  PERFORM set_config('app.audit_silencio', CASE WHEN v_sil = '' THEN 'ocs_tecido_itens' ELSE v_sil || ',ocs_tecido_itens' END, true);
 
   IF EXISTS (
     SELECT 1 FROM jsonb_array_elements(COALESCE(_itens, '[]'::jsonb)) e
@@ -1026,6 +1176,9 @@ BEGIN
     ORDER BY oti.variante_tecido_id, oc.data_pedido DESC NULLS LAST, oc.created_at DESC
   ) latest
   WHERE vt.id = latest.variante_tecido_id AND vt.tenant_id = v_tenant AND vt.preco IS DISTINCT FROM latest.preco;
+
+  -- [auditoria global, rodada 2] fim do trecho calado: o CQ dos rolos abaixo grava 1 registro de item por rolo que mudou (loja do rolo, autor de quem salvou)
+  PERFORM set_config('app.audit_silencio', v_sil, true);
 
   -- [cq no salvar] CQ dos itens de ROLO existentes desta OC (modo rolo): chave presente = grava, ausente = mantem.
   -- Restrito a item de um rolo cuja origem e item DESTA OC e da mesma loja; id de outra OC/loja nao casa (silencioso). Nao mexe em parcelas.
@@ -1542,19 +1695,21 @@ BEGIN
       ('public.set_user_permissions(uuid,uuid,jsonb)', '70169b8a893e7bf19ab0c4a6f19d6127', 'set_user_permissions', true, 1),
       ('public.salvar_papel(uuid,uuid,text,text,jsonb)', '4bb5049a62c38f58b1ab47b325270049', 'salvar_papel', true, 1),
       ('public.aprovar_servico_mo(uuid,uuid,boolean,text)', 'a24f7bc06f94b9f5fbfa63ff9e33a822', 'aprovar_servico_mo', true, 1),
-      ('public.reprocessar_faltas_corte(uuid)', '9040485ba243b3216c945366a193460c', 'reprocessar_faltas_corte', true, 1),
+      ('public.reprocessar_faltas_corte(uuid)', '47a852b5ba5e19c9d654af85602aed3e', 'reprocessar_faltas_corte', true, 1),
       ('public.integracao_gerar_json_confirmar(uuid,jsonb)', 'f2c7b948efd447c7a9ce8849327f5266', 'integracao_gerar_json_confirmar', true, 1),
       ('public.salvar_plan_tecido_cards(uuid,jsonb,integer,jsonb)', '9e71aba7c5cb8a06adc6614799c43144', 'salvar_plan_tecido_cards', true, 1),
       ('public.excluir_loja(uuid)', 'b67e0568e8d5de6572ff0c38ec20796f', 'excluir_loja', true, 1),
-      ('public._salvar_oc_tecido_core(uuid,jsonb,jsonb,integer,jsonb)', '3622494631af3f6fac381aa1ace5b421', '_salvar_oc_tecido_core', false, 1),
+      ('public.excluir_papel(uuid,uuid)', '5b32820aeb6b3dc3a5373dd732414c39', 'excluir_papel', true, 1),
+      ('public._salvar_oc_tecido_core(uuid,jsonb,jsonb,integer,jsonb)', '9c0db62ca8417051100e8de3efeb3a93', '_salvar_oc_tecido_core', false, 1),
       ('public._salvar_oc_aviamento_core(uuid,jsonb,jsonb,integer)', '464fc1048adf62c7f5724f4e13892dce', '_salvar_oc_aviamento_core', false, 2),
       ('public.salvar_oc_etiqueta(uuid,jsonb,jsonb,integer)', 'aaa03e0ff0f1f3128ed4ba59115afaf6', 'salvar_oc_etiqueta', true, 2),
       ('public.reset_loja(uuid)', '9273eca4b4db53175006da8e6d16e714', 'reset_loja', true, 1),
       ('public.regerar_skus_loja_aplicar(uuid,jsonb)', 'f911af1bf50c83d5104be804abfc6ee0', 'regerar_skus_loja_aplicar', true, 1),
       ('public._audit_perms_snap(text,uuid)', 'd0d6a1776f74b84002fb3cfd10dc0f0b', '_audit_perms_snap', false, 1),
       ('public._audit_perms_dif(jsonb,jsonb)', '0f087083b54bb3879ee4ac0419125c72', '_audit_perms_dif', false, 1),
-      ('public._audit_oc_itens_foto(text,uuid)', '8a0546cd2d0e5e4c4cd29a46a9a1d8f6', '_audit_oc_itens_foto', false, 1),
-      ('public._audit_oc_itens_registrar(text,uuid,jsonb)', 'dc7117fd53423084fbf164f91685c3e7', '_audit_oc_itens_registrar', false, 1)
+      ('public._audit_oc_itens_foto(text,uuid)', 'c21a0db94ef665e4fb7d3bd16d0d6139', '_audit_oc_itens_foto', false, 1),
+      ('public._audit_oc_itens_registrar(text,uuid,jsonb)', 'ce862598467b450bce9a94c7ff877933', '_audit_oc_itens_registrar', false, 1),
+      ('public._audit_oc_itens_excluida(text,uuid)', 'a8d8ef077e92344a140dc224ca3559a0', '_audit_oc_itens_excluida', false, 1)
     ) AS x(sig, depois, nome, rpc, n) LOOP
     IF md5(pg_get_functiondef(to_regprocedure(r.sig))) <> r.depois THEN
       RAISE EXCEPTION 'audg640_pos: % ficou com md5 diferente do esperado', r.sig USING ERRCODE = 'P0001';

@@ -1,9 +1,10 @@
--- Volta da 20261231640000_auditoria_acoes: devolve os 12 textos de ANTES (set_user_permissions, salvar_papel, aprovar_servico_mo, reprocessar_faltas_corte, integracao_gerar_json_confirmar, salvar_plan_tecido_cards, excluir_loja,
--- _salvar_oc_tecido_core, _salvar_oc_aviamento_core, salvar_oc_etiqueta, reset_loja, regerar_skus_loja_aplicar) por CREATE OR REPLACE e APAGA as 4 auxiliares (_audit_perms_snap, _audit_perms_dif - so set_user_permissions e salvar_papel
--- as chamavam; _audit_oc_itens_foto, _audit_oc_itens_registrar - so os 3 savers de OC as chamavam). So catalogo, qualquer hora, sem lock de tabela. Os registros ja gravados ficam.
--- md5 de ANTES: set_user_permissions 9a0cc89cec2f843ab2a5bf408cafecdf; salvar_papel ede0d4ad42c0f8f772207aae18e4b670; aprovar_servico_mo 48667b282196830bcb132db561782b84; reprocessar_faltas_corte 37f6c5bd58a024be901140fc70907e3e; integracao_gerar_json_confirmar e53973ef946a10dded322143f036508d; salvar_plan_tecido_cards 0c73eaa77e731f0d92eec26795dace48; excluir_loja 59233923358161cf99c1733e3d118570; _salvar_oc_tecido_core f16794002460b3229e41bbb47c9e765a; _salvar_oc_aviamento_core b00e6c195035f4588f492e306c4ca536; salvar_oc_etiqueta ad6c775a57fedcc38fb6711af63237c8; reset_loja 32cebd6e81bf0ce0d2bd2235c3ac7e3b; regerar_skus_loja_aplicar 90bed8b60f62326056025ec451a33ceb
+-- Volta da 20261231640000_auditoria_acoes: devolve os 13 textos de ANTES (set_user_permissions, salvar_papel, excluir_papel, aprovar_servico_mo, reprocessar_faltas_corte, integracao_gerar_json_confirmar, salvar_plan_tecido_cards,
+-- excluir_loja, _salvar_oc_tecido_core, _salvar_oc_aviamento_core, salvar_oc_etiqueta, reset_loja, regerar_skus_loja_aplicar) por CREATE OR REPLACE e APAGA as 5 auxiliares (_audit_perms_snap, _audit_perms_dif - so
+-- set_user_permissions, salvar_papel e excluir_papel as chamavam; _audit_oc_itens_foto, _audit_oc_itens_registrar - os 3 savers de OC; _audit_oc_itens_excluida - o gatilho da exclusao da OC, 630000). So catalogo, qualquer hora, sem lock de tabela. Os registros ja gravados ficam.
+-- md5 de ANTES: set_user_permissions 9a0cc89cec2f843ab2a5bf408cafecdf; salvar_papel ede0d4ad42c0f8f772207aae18e4b670; aprovar_servico_mo 48667b282196830bcb132db561782b84; reprocessar_faltas_corte 37f6c5bd58a024be901140fc70907e3e; integracao_gerar_json_confirmar e53973ef946a10dded322143f036508d; salvar_plan_tecido_cards 0c73eaa77e731f0d92eec26795dace48; excluir_loja 59233923358161cf99c1733e3d118570; excluir_papel 3b6376d53c933686047397b68885b4d8; _salvar_oc_tecido_core f16794002460b3229e41bbb47c9e765a; _salvar_oc_aviamento_core b00e6c195035f4588f492e306c4ca536; salvar_oc_etiqueta ad6c775a57fedcc38fb6711af63237c8; reset_loja 32cebd6e81bf0ce0d2bd2235c3ac7e3b; regerar_skus_loja_aplicar 90bed8b60f62326056025ec451a33ceb
 -- Guarda: cada funcao no DEPOIS ou ja no ANTES (idempotente; texto desconhecido = P0001 `audg640d_texto`, NADA muda); outra funcao de public citando uma das 4 auxiliares = P0001 `audg640d_em_uso`.
--- Com a volta, os _down ANTIGOS que fixam o md5 de uma destas 7 funcoes voltam a poder rodar. Ordem LIFO: ... -> ESTE -> 630000_down -> 620000_down. NUNCA \i dentro de BEGIN...ROLLBACK (o COMMIT vaza).
+-- ATENCAO: o Salvar da OC de tecido volta ao texto SEM o silencio; os gatilhos proprios da 630000 seguem vivos ate o _down_drop dela e o dos itens passa a gravar 1 linha por item mexido no Salvar.
+-- Com a volta, os _down ANTIGOS que fixam o md5 de uma destas 13 funcoes voltam a poder rodar. Ordem LIFO: ... -> ESTE -> 630000_down -> 620000_down. NUNCA \i dentro de BEGIN...ROLLBACK (o COMMIT vaza).
 SET client_encoding = 'UTF8';
 BEGIN;
 SET LOCAL lock_timeout = '1500ms';
@@ -18,11 +19,12 @@ BEGIN
       ('public.set_user_permissions(uuid,uuid,jsonb)', '9a0cc89cec2f843ab2a5bf408cafecdf', '70169b8a893e7bf19ab0c4a6f19d6127'),
       ('public.salvar_papel(uuid,uuid,text,text,jsonb)', 'ede0d4ad42c0f8f772207aae18e4b670', '4bb5049a62c38f58b1ab47b325270049'),
       ('public.aprovar_servico_mo(uuid,uuid,boolean,text)', '48667b282196830bcb132db561782b84', 'a24f7bc06f94b9f5fbfa63ff9e33a822'),
-      ('public.reprocessar_faltas_corte(uuid)', '37f6c5bd58a024be901140fc70907e3e', '9040485ba243b3216c945366a193460c'),
+      ('public.reprocessar_faltas_corte(uuid)', '37f6c5bd58a024be901140fc70907e3e', '47a852b5ba5e19c9d654af85602aed3e'),
       ('public.integracao_gerar_json_confirmar(uuid,jsonb)', 'e53973ef946a10dded322143f036508d', 'f2c7b948efd447c7a9ce8849327f5266'),
       ('public.salvar_plan_tecido_cards(uuid,jsonb,integer,jsonb)', '0c73eaa77e731f0d92eec26795dace48', '9e71aba7c5cb8a06adc6614799c43144'),
       ('public.excluir_loja(uuid)', '59233923358161cf99c1733e3d118570', 'b67e0568e8d5de6572ff0c38ec20796f'),
-      ('public._salvar_oc_tecido_core(uuid,jsonb,jsonb,integer,jsonb)', 'f16794002460b3229e41bbb47c9e765a', '3622494631af3f6fac381aa1ace5b421'),
+      ('public.excluir_papel(uuid,uuid)', '3b6376d53c933686047397b68885b4d8', '5b32820aeb6b3dc3a5373dd732414c39'),
+      ('public._salvar_oc_tecido_core(uuid,jsonb,jsonb,integer,jsonb)', 'f16794002460b3229e41bbb47c9e765a', '9c0db62ca8417051100e8de3efeb3a93'),
       ('public._salvar_oc_aviamento_core(uuid,jsonb,jsonb,integer)', 'b00e6c195035f4588f492e306c4ca536', '464fc1048adf62c7f5724f4e13892dce'),
       ('public.salvar_oc_etiqueta(uuid,jsonb,jsonb,integer)', 'ad6c775a57fedcc38fb6711af63237c8', 'aaa03e0ff0f1f3128ed4ba59115afaf6'),
       ('public.reset_loja(uuid)', '32cebd6e81bf0ce0d2bd2235c3ac7e3b', '9273eca4b4db53175006da8e6d16e714'),
@@ -38,9 +40,9 @@ BEGIN
   END LOOP;
   SELECT count(*) INTO n FROM pg_proc p
    WHERE p.pronamespace = 'public'::regnamespace
-     AND p.proname NOT IN ('_audit_perms_snap', '_audit_perms_dif', '_audit_oc_itens_foto', '_audit_oc_itens_registrar', 'set_user_permissions', 'salvar_papel',
-                           '_salvar_oc_tecido_core', '_salvar_oc_aviamento_core', 'salvar_oc_etiqueta')
-     AND p.prosrc ~ '_audit_(perms_(snap|dif)|oc_itens_(foto|registrar))\y';
+     AND p.proname NOT IN ('_audit_perms_snap', '_audit_perms_dif', '_audit_oc_itens_foto', '_audit_oc_itens_registrar', '_audit_oc_itens_excluida', 'set_user_permissions', 'salvar_papel', 'excluir_papel',
+                           '_salvar_oc_tecido_core', '_salvar_oc_aviamento_core', 'salvar_oc_etiqueta', 'fn_audit_oc_excluida')
+     AND p.prosrc ~ '_audit_(perms_(snap|dif)|oc_itens_(foto|registrar|excluida))\y';
   IF n > 0 THEN
     RAISE EXCEPTION 'audg640d_em_uso: % funcao(oes) de public citam as auxiliares - desfaca-as antes; nada foi mudado', n USING ERRCODE = 'P0001';
   END IF;
@@ -447,6 +449,28 @@ BEGIN
   FROM public.tenants t WHERE t.id = _tenant_id;
   PERFORM public._wipe_tenant_core(_tenant_id, true);
   DELETE FROM public.tenants WHERE id = _tenant_id;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.excluir_papel(_id uuid, _tenant_id uuid)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE v_tenant uuid; v_usos int;
+BEGIN
+  v_tenant := public._papel_tenant_autorizado(_tenant_id);
+  IF NOT EXISTS (SELECT 1 FROM public.papeis WHERE id = _id AND tenant_id = v_tenant) THEN
+    RAISE EXCEPTION 'Papel não encontrado nesta loja';
+  END IF;
+  -- Guarda: não exclui papel EM USO (sem CASCADE silencioso p/ users.papel_id).
+  SELECT count(*) INTO v_usos FROM public.users WHERE papel_id = _id;
+  IF v_usos > 0 THEN
+    RAISE EXCEPTION '% usuário(s) usam este papel — troque o papel deles antes de excluir.', v_usos
+      USING ERRCODE = 'P0001';
+  END IF;
+  DELETE FROM public.papeis WHERE id = _id AND tenant_id = v_tenant; -- papel_permissoes cascateia
 END;
 $function$;
 
@@ -1134,6 +1158,7 @@ BEGIN
 END
 $function$;
 
+DROP FUNCTION IF EXISTS public._audit_oc_itens_excluida(text, uuid);
 DROP FUNCTION IF EXISTS public._audit_oc_itens_registrar(text, uuid, jsonb);
 DROP FUNCTION IF EXISTS public._audit_oc_itens_foto(text, uuid);
 DROP FUNCTION IF EXISTS public._audit_perms_dif(jsonb, jsonb);
@@ -1151,6 +1176,7 @@ BEGIN
       ('public.integracao_gerar_json_confirmar(uuid,jsonb)', 'e53973ef946a10dded322143f036508d'),
       ('public.salvar_plan_tecido_cards(uuid,jsonb,integer,jsonb)', '0c73eaa77e731f0d92eec26795dace48'),
       ('public.excluir_loja(uuid)', '59233923358161cf99c1733e3d118570'),
+      ('public.excluir_papel(uuid,uuid)', '3b6376d53c933686047397b68885b4d8'),
       ('public._salvar_oc_tecido_core(uuid,jsonb,jsonb,integer,jsonb)', 'f16794002460b3229e41bbb47c9e765a'),
       ('public._salvar_oc_aviamento_core(uuid,jsonb,jsonb,integer)', 'b00e6c195035f4588f492e306c4ca536'),
       ('public.salvar_oc_etiqueta(uuid,jsonb,jsonb,integer)', 'ad6c775a57fedcc38fb6711af63237c8'),
@@ -1162,7 +1188,8 @@ BEGIN
     END IF;
   END LOOP;
   IF to_regprocedure('public._audit_perms_snap(text,uuid)') IS NOT NULL OR to_regprocedure('public._audit_perms_dif(jsonb,jsonb)') IS NOT NULL
-     OR to_regprocedure('public._audit_oc_itens_foto(text,uuid)') IS NOT NULL OR to_regprocedure('public._audit_oc_itens_registrar(text,uuid,jsonb)') IS NOT NULL THEN
+     OR to_regprocedure('public._audit_oc_itens_foto(text,uuid)') IS NOT NULL OR to_regprocedure('public._audit_oc_itens_registrar(text,uuid,jsonb)') IS NOT NULL
+     OR to_regprocedure('public._audit_oc_itens_excluida(text,uuid)') IS NOT NULL THEN
     RAISE EXCEPTION 'audg640d_pos: as auxiliares continuam' USING ERRCODE = 'P0001';
   END IF;
 END

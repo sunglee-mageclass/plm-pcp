@@ -1,6 +1,8 @@
 -- Volta da 20261231630000_auditoria_gatilhos: NAO HA O QUE DESFAZER no texto de nenhuma funcao - e so GUARDA. Os gatilhos ficam INERTES (com o fn_audit de antes eles gravam o registro simples de sempre
 -- em qualquer tabela; com a 620000 viva continuam gravando). Este arquivo existe para a volta ficar completa e na ordem: ele RECUSA (P0001 `audg630d_640_viva`, NADA muda) enquanto a 640000 estiver viva
 -- (as funcoes de acao set_user_permissions/salvar_papel calam o gatilho de user_permissions/papeis e gravam o proprio registro; sem a 630000 o excluir_papel perderia o registro).
+-- ATENCAO: os gatilhos proprios da rodada 2 (itens da OC de tecido e exclusao das OCs) NAO ficam inertes como os do fn_audit: com a 640000 desfeita o Salvar da OC de tecido volta SEM o silencio e o gatilho dos itens
+-- passa a gravar 1 linha por item que o Salvar mexe; o gatilho da exclusao so grava se a auxiliar da 640000 existir. Para desligar de vez use o _down_drop (e ele nao apaga o que ja foi gravado).
 -- Para APAGAR de verdade os gatilhos: 20261231630000_auditoria_gatilhos_down_drop.sql (opcional, DEPOIS, horario calmo).
 -- Ordem LIFO: ... -> 640000_down -> ESTE -> 620000_down. NUNCA \i dentro de BEGIN...ROLLBACK (o COMMIT vaza).
 SET client_encoding = 'UTF8';
@@ -15,19 +17,21 @@ BEGIN
       ('public.set_user_permissions(uuid,uuid,jsonb)', '70169b8a893e7bf19ab0c4a6f19d6127'),
       ('public.salvar_papel(uuid,uuid,text,text,jsonb)', '4bb5049a62c38f58b1ab47b325270049'),
       ('public.aprovar_servico_mo(uuid,uuid,boolean,text)', 'a24f7bc06f94b9f5fbfa63ff9e33a822'),
-      ('public.reprocessar_faltas_corte(uuid)', '9040485ba243b3216c945366a193460c'),
+      ('public.reprocessar_faltas_corte(uuid)', '47a852b5ba5e19c9d654af85602aed3e'),
       ('public.integracao_gerar_json_confirmar(uuid,jsonb)', 'f2c7b948efd447c7a9ce8849327f5266'),
       ('public.salvar_plan_tecido_cards(uuid,jsonb,integer,jsonb)', '9e71aba7c5cb8a06adc6614799c43144'),
       ('public.excluir_loja(uuid)', 'b67e0568e8d5de6572ff0c38ec20796f'),
-      ('public._salvar_oc_tecido_core(uuid,jsonb,jsonb,integer,jsonb)', '3622494631af3f6fac381aa1ace5b421'),
+      ('public.excluir_papel(uuid,uuid)', '5b32820aeb6b3dc3a5373dd732414c39'),
+      ('public._salvar_oc_tecido_core(uuid,jsonb,jsonb,integer,jsonb)', '9c0db62ca8417051100e8de3efeb3a93'),
       ('public._salvar_oc_aviamento_core(uuid,jsonb,jsonb,integer)', '464fc1048adf62c7f5724f4e13892dce'),
       ('public.salvar_oc_etiqueta(uuid,jsonb,jsonb,integer)', 'aaa03e0ff0f1f3128ed4ba59115afaf6'),
       ('public.reset_loja(uuid)', '9273eca4b4db53175006da8e6d16e714'),
       ('public.regerar_skus_loja_aplicar(uuid,jsonb)', 'f911af1bf50c83d5104be804abfc6ee0'),
       ('public._audit_perms_snap(text,uuid)', 'd0d6a1776f74b84002fb3cfd10dc0f0b'),
       ('public._audit_perms_dif(jsonb,jsonb)', '0f087083b54bb3879ee4ac0419125c72'),
-      ('public._audit_oc_itens_foto(text,uuid)', '8a0546cd2d0e5e4c4cd29a46a9a1d8f6'),
-      ('public._audit_oc_itens_registrar(text,uuid,jsonb)', 'dc7117fd53423084fbf164f91685c3e7')
+      ('public._audit_oc_itens_foto(text,uuid)', 'c21a0db94ef665e4fb7d3bd16d0d6139'),
+      ('public._audit_oc_itens_registrar(text,uuid,jsonb)', 'ce862598467b450bce9a94c7ff877933'),
+      ('public._audit_oc_itens_excluida(text,uuid)', 'a8d8ef077e92344a140dc224ca3559a0')
     ) AS x(sig, depois) LOOP
     IF to_regprocedure(r.sig) IS NOT NULL AND md5(pg_get_functiondef(to_regprocedure(r.sig))) = r.depois THEN
       RAISE EXCEPTION 'audg630d_640_viva: % ainda esta no texto da 640000 - rode o 20261231640000_auditoria_acoes_down antes; nada foi mudado', r.sig USING ERRCODE = 'P0001';

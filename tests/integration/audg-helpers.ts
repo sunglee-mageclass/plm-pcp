@@ -25,7 +25,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
 import { MD5_610, MD5_620, MD5_690 } from "./audg-md5";
-import { MD5_640 } from "./audg3-md5";
+import { MD5_630, MD5_640 } from "./audg3-md5";
 import { MD5_650 } from "./audg-leitura-md5";
 import { REG_670 } from "./audg-passado-md5";
 
@@ -109,8 +109,14 @@ export const AUDG_REG: Partial<Record<AudgId, AudgBloco>> = {
     },
   },
   "670000": REG_670,
-  // 630000 (Task 3, gatilhos): SEM registro de propósito (só cria gatilhos, nenhuma função; reaplicar é idempotente — a guarda dela). A 640000 (acoes) troca 12 funcoes e cria 4 auxiliares:
-  // os md5 vêm de `audg3-md5.ts`, que `630-gera.py` escreve junto com as migrations (nunca à mão).
+  // 630000 (Task 3, gatilhos): desde a rodada 2 ela CRIA 2 funções de gatilho (`fn_audit_oc_tecido_item`, dos itens da OC de tecido, e `fn_audit_oc_excluida`, da exclusão das OCs), que citam `_audit_acao`/`_audit_verbo`/
+  // `_audit_ficha`/`audit_falhas`: sem registro o `_down_drop` da 610000 recusaria (`audg610x_em_uso`) no gancho. Por isso agora TEM registro (ANTES ausente) e `dropGuc`: o `_down` dela é só guarda (os gatilhos
+  // ficam); quem os apaga é o `_down_drop`. A 640000 (acoes) troca 13 funcoes e cria 5 auxiliares. Os md5 vêm de `audg3-md5.ts`, que `630-gera.py` escreve junto com as migrations (nunca à mão).
+  "630000": {
+    sentinela: "public.fn_audit_oc_tecido_item()",
+    MD5: MD5_630,
+    dropGuc: "app.confirmo_apagar_gatilhos_auditoria",
+  },
   "640000": {
     sentinela: "public._audit_perms_snap(text,uuid)",
     MD5: MD5_640,

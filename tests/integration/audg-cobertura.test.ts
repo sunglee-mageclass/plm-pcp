@@ -71,13 +71,16 @@ const CATALOGOS = [
   "papeis", "cores", "cores_apelido", "categorias_produto", "categorias_tecido", "categorias_aviamento", "categorias_fornecedor", "categorias_terceirizado",
   "subcategorias1_produto", "subcategorias2_produto", "subcategorias_tecido", "subcategorias_aviamento", "tipos_insumo", "tipos_colaborador",
   "variantes_tecido", "variantes_aviamento", "ocs_etiqueta", "ocs_p_acabado", "ocs_importado", "grupos_produto", "linhas", "materiais_aviamento",
+  // rodada 2 (revisão I1 + "a verificar"): permissões do papel e os cadastros/planejamento que gravavam sem registro
+  "papel_permissoes", "etiquetas", "variantes_etiqueta", "enderecamento_tecido", "destinos_saida", "modelo_observacoes", "modelo_variante_fotos",
+  "armarios", "colecao_subcolecoes", "colecao_mixes", "otb_simulacoes",
 ] as const;
 /** GATILHO dividido: INSERT/DELETE sem filtro + UPDATE só quando muda algo que NÃO é carimbo, contador ou espelho. */
-const DIVIDIDOS = ["colecoes", "ocs_p_acabado_itens", "ocs_importado_itens", "produtos_acabados", "produtos_importados"] as const;
+const DIVIDIDOS = ["colecoes", "ocs_p_acabado_itens", "ocs_importado_itens", "produtos_acabados", "produtos_importados", "mix_padroes", "modelo_etiquetas"] as const;
 /** SEM gatilho (decisão do coordenador, opção B): a linha não tem `tenant_id` e o `fn_audit` não acha a loja pela OC-mãe — com gatilho ela sairia sem loja e ninguém a veria. O registro de item vem da própria função de salvar a OC (foto de antes e de depois: `_audit_oc_itens_registrar`). */
 const SEGURADAS = ["ocs_tecido_itens", "ocs_aviamento_itens", "ocs_etiqueta_itens"] as const;
 /** SEÇÃO (apaga e regrava) ou fora: NENHUM gatilho novo. */
-const SEM_GATILHO = ["papel_permissoes", "variantes_etiqueta", "plan_tecido", "plan_tecido_snapshots"] as const;
+const SEM_GATILHO = ["plan_tecido", "plan_tecido_snapshots"] as const;
 const NOVOS = [...CATALOGOS, ...DIVIDIDOS];
 
 type Ins = (c: Client, nome: string) => Promise<string>;
@@ -118,10 +121,38 @@ const INSERE: Record<(typeof CATALOGOS)[number], Ins> = {
   grupos_produto: (c, n) => id1(c, `INSERT INTO public.grupos_produto (tenant_id, nome) VALUES ($1, $2) RETURNING id`, [T, n]),
   linhas: (c, n) => id1(c, `INSERT INTO public.linhas (tenant_id, nome) VALUES ($1, $2) RETURNING id`, [T, n]),
   materiais_aviamento: (c, n) => id1(c, `INSERT INTO public.materiais_aviamento (tenant_id, nome) VALUES ($1, $2) RETURNING id`, [T, n]),
+  papel_permissoes: async (c, n) =>
+    id1(c, `INSERT INTO public.papel_permissoes (papel_id, tenant_id, pagina, pode_ver) VALUES ($1, $2, $3, true) RETURNING id`, [await INSERE.papeis(c, n + " papel"), T, n]),
+  etiquetas: (c, n) => id1(c, `INSERT INTO public.etiquetas (tenant_id, nome) VALUES ($1, $2) RETURNING id`, [T, n]),
+  variantes_etiqueta: async (c, n) =>
+    id1(c, `INSERT INTO public.variantes_etiqueta (tenant_id, etiqueta_id, tamanho) VALUES ($1, $2, $3) RETURNING id`, [T, await INSERE.etiquetas(c, n + " etq"), n]),
+  enderecamento_tecido: async (c, n) =>
+    id1(c, `INSERT INTO public.enderecamento_tecido (tenant_id, variante_tecido_id, rua) VALUES ($1, $2, $3) RETURNING id`, [T, await INSERE.variantes_tecido(c, n + " vt"), n]),
+  destinos_saida: (c, n) => id1(c, `INSERT INTO public.destinos_saida (tenant_id, nome) VALUES ($1, $2) RETURNING id`, [T, n]),
+  modelo_observacoes: async (c, n) => id1(c, `INSERT INTO public.modelo_observacoes (tenant_id, modelo_id, descricao) VALUES ($1, $2, $3) RETURNING id`, [T, await modeloTeste(c, n + " mod"), n]),
+  modelo_variante_fotos: async (c, n) => id1(c, `INSERT INTO public.modelo_variante_fotos (tenant_id, modelo_id, foto_path) VALUES ($1, $2, $3) RETURNING id`, [T, await modeloTeste(c, n + " mod"), n]),
+  armarios: (c, n) => id1(c, `INSERT INTO public.armarios (tenant_id, nome) VALUES ($1, $2) RETURNING id`, [T, n]),
+  colecao_subcolecoes: async (c, n) => id1(c, `INSERT INTO public.colecao_subcolecoes (tenant_id, colecao_id, nome) VALUES ($1, $2, $3) RETURNING id`, [T, await colecaoTeste(c, n + " col"), n]),
+  colecao_mixes: (c, n) => id1(c, `INSERT INTO public.colecao_mixes (tenant_id, nome) VALUES ($1, $2) RETURNING id`, [T, n]),
+  otb_simulacoes: async (c, n) => id1(c, `INSERT INTO public.otb_simulacoes (tenant_id, colecao_id, nome) VALUES ($1, $2, $3) RETURNING id`, [T, await colecaoTeste(c, n + " col"), n]),
 };
+/** Um card (modelo) e uma coleção mínimos, para as tabelas que penduram neles. */
+const modeloTeste = (c: Client, n: string): Promise<string> => id1(c, `INSERT INTO public.modelos (tenant_id, nome, origem, status_planejamento) VALUES ($1, $2, 'interno', 'planejado') RETURNING id`, [T, n]);
+const colecaoTeste = (c: Client, n: string): Promise<string> => id1(c, `INSERT INTO public.colecoes (tenant_id, nome) VALUES ($1, $2) RETURNING id`, [T, n]);
 /** O campo de TEXTO que o teste altera em cada tabela (a regra de negócio dela). */
 const CAMPO: Record<(typeof CATALOGOS)[number], string> = Object.fromEntries(
-  CATALOGOS.map((t) => [t, t === "variantes_tecido" || t === "variantes_aviamento" ? "nome_variante" : t === "ocs_etiqueta" ? "numero_pedido" : t === "ocs_p_acabado" || t === "ocs_importado" ? "numero" : "nome"]),
+  CATALOGOS.map((t) => [
+    t,
+    t === "variantes_tecido" || t === "variantes_aviamento" ? "nome_variante"
+      : t === "ocs_etiqueta" ? "numero_pedido"
+      : t === "ocs_p_acabado" || t === "ocs_importado" ? "numero"
+      : t === "papel_permissoes" ? "pagina"
+      : t === "variantes_etiqueta" ? "tamanho"
+      : t === "enderecamento_tecido" ? "rua"
+      : t === "modelo_observacoes" ? "descricao"
+      : t === "modelo_variante_fotos" ? "foto_path"
+      : "nome",
+  ]),
 ) as Record<(typeof CATALOGOS)[number], string>;
 
 describe.skipIf(!RODA)("auditoria global — 630000 (gatilhos) e 640000 (ações gravadas pela função)", () => {
@@ -357,6 +388,114 @@ describe.skipIf(!RODA)("auditoria global — 630000 (gatilhos) e 640000 (ações
         const l = await rows(c, "produtos_acabados", produtoId);
         expect(l.length, "mudar o valor = 1 linha").toBe(n0 + 1);
         expect(l[l.length - 1].dados.valor_unitario.para).toBe(33);
+      });
+    });
+  });
+
+  // ───────────────────────── 630000: rodada 2 — os divididos novos, o grupo do produto (M2) e a guarda por definição inteira (M1) ─────────────────────────
+  describe("630000 — rodada 2: mix_padroes e modelo_etiquetas (divididos), grupo do produto comprado (M2) e a guarda confere a definição INTEIRA do gatilho (M1)", () => {
+    it("mix_padroes: o contador `rev` sozinho = 0 linhas (o Salvar sem mudança); renomear = 1; excluir = 1", async () => {
+      await withTx(async (c) => {
+        await aplica(c);
+        await comoUsuario(c);
+        const id = await id1(c, `INSERT INTO public.mix_padroes (tenant_id, nome) VALUES ($1, 'AUDG3 mix') RETURNING id`, [T]);
+        expect((await rows(c, "mix_padroes", id)).map((x) => x.verbo)).toEqual(["criou"]);
+        await c.query(`UPDATE public.mix_padroes SET rev = coalesce(rev, 0) + 1 WHERE id = $1`, [id]);
+        await c.query(`UPDATE public.mix_padroes SET nome = nome WHERE id = $1`, [id]);   // o gatilho de concorrência também soma 1 ao rev
+        expect(await total(c, "mix_padroes", id), "só o rev mudou = 0 linhas").toBe(1);
+        await c.query(`UPDATE public.mix_padroes SET nome = 'AUDG3 mix 2' WHERE id = $1`, [id]);
+        const l = await rows(c, "mix_padroes", id);
+        expect(l.length).toBe(2);
+        expect(l[1].dados).toEqual({ nome: { de: "AUDG3 mix", para: "AUDG3 mix 2" } });
+        await c.query(`DELETE FROM public.mix_padroes WHERE id = $1`, [id]);
+        expect((await rows(c, "mix_padroes", id)).map((x) => x.verbo)).toEqual(["criou", "editou", "excluiu"]);
+      });
+    });
+
+    it("modelo_etiquetas (o insumo do card): o custo previsto é DERIVADO = 0 linhas; mudar o consumo = 1 linha com a loja e o card", async () => {
+      await withTx(async (c) => {
+        await aplica(c);
+        await comoUsuario(c);
+        const modelo = await modeloTeste(c, "AUDG3 card insumo");
+        const etq = await INSERE.etiquetas(c, "AUDG3 etq do card");
+        const id = await id1(c, `INSERT INTO public.modelo_etiquetas (tenant_id, modelo_id, etiqueta_id, consumo) VALUES ($1, $2, $3, 1) RETURNING id`, [T, modelo, etq]);
+        let l = await rows(c, "modelo_etiquetas", id);
+        expect(l.map((x) => x.verbo)).toEqual(["criou"]);
+        expect(l[0]).toMatchObject({ tenant_id: T, user_id: UT, origem: "pessoa", modelo_id: modelo });
+        await c.query(`UPDATE public.modelo_etiquetas SET custo_previsto = 12.5 WHERE id = $1`, [id]);   // o que _custo_recalcular_modelos faz a cada preço novo
+        expect(await total(c, "modelo_etiquetas", id), "custo previsto derivado = 0 linhas").toBe(1);
+        await c.query(`UPDATE public.modelo_etiquetas SET consumo = 2 WHERE id = $1`, [id]);
+        l = await rows(c, "modelo_etiquetas", id);
+        expect(l.length).toBe(2);
+        expect(l[1].dados).toEqual({ consumo: { de: 1, para: 2 } });
+      });
+    });
+
+    it("M2: trocar SÓ o grupo de um produto comprado (acabado) = 1 linha (antes o grupo estava na lista de ignorados e ninguém via)", async () => {
+      await withTx(async (c) => {
+        await aplica(c);
+        await comoUsuario(c);
+        const { produtoId } = await produtoComCard(c, "AUDG3 PA grupo");
+        const g2 = await INSERE.grupos_produto(c, "AUDG3 outro grupo");
+        const n0 = await total(c, "produtos_acabados", produtoId);
+        await c.query(`UPDATE public.produtos_acabados SET grupo_id = $2 WHERE id = $1`, [produtoId, g2]);
+        const l = await rows(c, "produtos_acabados", produtoId);
+        expect(l.length, "trocar o grupo = 1 linha").toBe(n0 + 1);
+        expect(l[l.length - 1].dados.grupo_id.para).toBe(g2);
+        expect(l[l.length - 1]).toMatchObject({ tenant_id: T, user_id: UT, verbo: "editou" });
+      });
+    });
+
+    it("M1: o gatilho com o nome certo e a função certa, mas SÓ INSERT (audit_papeis) ou com WHEN falso (audit_produtos_acabados_upd) ou em outro momento = P0001 audg630_conflito (antes passava)", async () => {
+      await withTx(async (c) => {
+        await semClaims(c);
+        await aplica(c, "630000");
+        const recusa = async (msg: string) => {
+          const e = await erroDe(c, await corpoSemTxn(M630.mig));
+          expect(e.code, msg).toBe("P0001");
+          expect(e.message, msg).toMatch(/^audg630_conflito/);
+        };
+        const restaura = async () => {
+          await c.query(`DROP TRIGGER IF EXISTS audit_papeis ON public.papeis`);
+          await c.query(`CREATE TRIGGER audit_papeis AFTER INSERT OR UPDATE OR DELETE ON public.papeis FOR EACH ROW EXECUTE FUNCTION public.fn_audit()`);
+          await c.query(`DROP TRIGGER IF EXISTS audit_produtos_acabados_upd ON public.produtos_acabados`);
+          await aplicarArquivo(c, M630.mig);   // recria o que faltar (o gatilho certo)
+          await zeraTravas(c);
+        };
+        await c.query(`DROP TRIGGER audit_papeis ON public.papeis`);
+        await c.query(`CREATE TRIGGER audit_papeis AFTER INSERT ON public.papeis FOR EACH ROW EXECUTE FUNCTION public.fn_audit()`);
+        await recusa("só INSERT");
+        await c.query(`DROP TRIGGER audit_papeis ON public.papeis`);
+        await c.query(`CREATE TRIGGER audit_papeis BEFORE INSERT OR UPDATE OR DELETE ON public.papeis FOR EACH ROW EXECUTE FUNCTION public.fn_audit()`);
+        await recusa("BEFORE em vez de AFTER");
+        await c.query(`DROP TRIGGER audit_papeis ON public.papeis`);
+        await c.query(`CREATE TRIGGER audit_papeis AFTER INSERT OR UPDATE OR DELETE ON public.papeis FOR EACH ROW WHEN (false) EXECUTE FUNCTION public.fn_audit()`);
+        await recusa("WHEN onde não devia ter");
+        await restaura();
+        await c.query(`DROP TRIGGER audit_produtos_acabados_upd ON public.produtos_acabados`);
+        await c.query(`CREATE TRIGGER audit_produtos_acabados_upd AFTER UPDATE ON public.produtos_acabados FOR EACH ROW WHEN (false) EXECUTE FUNCTION public.fn_audit()`);
+        await recusa("WHEN falso no filtro do UPDATE");
+        await c.query(`DROP TRIGGER audit_produtos_acabados_upd ON public.produtos_acabados`);
+        await c.query(`CREATE TRIGGER audit_produtos_acabados_upd AFTER UPDATE ON public.produtos_acabados FOR EACH ROW WHEN (OLD.nome IS DISTINCT FROM NEW.nome) EXECUTE FUNCTION public.fn_audit()`);
+        await recusa("WHEN de outra lista de chaves");
+        await c.query(`DROP TRIGGER audit_produtos_acabados_upd ON public.produtos_acabados`);
+        await c.query(`CREATE TRIGGER audit_produtos_acabados_upd AFTER INSERT OR DELETE ON public.produtos_acabados FOR EACH ROW EXECUTE FUNCTION public.fn_audit()`);
+        await recusa("o gatilho do UPDATE com os eventos errados e sem WHEN");
+        await c.query(`DROP TRIGGER audit_produtos_acabados_upd ON public.produtos_acabados`);
+        await aplicarArquivo(c, M630.mig);   // o certo de volta: passa
+        await zeraTravas(c);
+        expect(await temGatilho(c, "papeis")).toBe(true);
+      });
+    });
+
+    it("a função própria da 630000 já existindo com OUTRO texto = P0001 audg630_texto (nada muda)", async () => {
+      await withTx(async (c) => {
+        await semClaims(c);
+        await aplica(c, "630000");
+        await c.query(`CREATE OR REPLACE FUNCTION public.fn_audit_oc_excluida() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN RETURN OLD; END $f$`);
+        const e = await erroDe(c, await corpoSemTxn(M630.mig));
+        expect(e.code).toBe("P0001");
+        expect(e.message).toMatch(/^audg630_texto/);
       });
     });
   });
@@ -637,6 +776,91 @@ describe.skipIf(!RODA)("auditoria global — 630000 (gatilhos) e 640000 (ações
       });
     }
 
+    for (const id of ["tecido", "aviamento", "insumo"] as const) {
+      it(`I3 (${id}): se a FOTO dos itens quebrar o Salvar da OC segue, a falha vai para audit_falhas e NENHUM registro enganoso sai (nada de "todos acrescentados")`, async () => {
+        await withTx(async (c) => {
+          await aplica(c);
+          await comoUsuario(c);
+          const f = await monta(c, id);
+          const [o1, o2] = f.ops;
+          const oc = await f.salva(c, null, [f.payload({ op: o1, qp: 10, preco: 5.5 }), f.payload({ op: o2, qp: 20 })]);
+          const n0 = (await doItens(c, f, oc)).length;
+          const falhas0 = (await c.query(`SELECT count(*)::int AS n FROM public.audit_falhas`)).rows[0].n;
+          await c.query(`ALTER TABLE public.cores RENAME COLUMN nome TO nome_quebrado`);   // a foto lê cores.nome; o Salvar da OC não lê
+          const est = await f.estado(c, oc);
+          deOp(f, est, o1).quantidade_pedida = 99;
+          const oc2 = await f.salva(c, oc, est);
+          expect(oc2).toBe(oc);
+          expect(Number(deOp(f, await f.estado(c, oc), o1).quantidade_pedida), "o Salvar gravou a quantidade").toBe(99);
+          expect((await doItens(c, f, oc)).length, "nenhum registro de item (nem enganoso)").toBe(n0);
+          expect((await c.query(`SELECT count(*)::int AS n FROM public.audit_falhas`)).rows[0].n - falhas0, "a falha da foto ficou em audit_falhas").toBeGreaterThanOrEqual(1);
+          await c.query(`ALTER TABLE public.cores RENAME COLUMN nome_quebrado TO nome`);
+        });
+      });
+
+      it(`I3 (${id}): se o REGISTRO dos itens quebrar depois da foto o Salvar da OC também segue (a falha vai para audit_falhas)`, async () => {
+        await withTx(async (c) => {
+          await aplica(c);
+          await comoUsuario(c);
+          const f = await monta(c, id);
+          const [o1, o2] = f.ops;
+          const oc = await f.salva(c, null, [f.payload({ op: o1, qp: 10 }), f.payload({ op: o2, qp: 20 })]);
+          const n0 = (await doItens(c, f, oc)).length;
+          const falhas0 = (await c.query(`SELECT count(*)::int AS n FROM public.audit_falhas`)).rows[0].n;
+          // o gravador que a auxiliar chama passa a ESTOURAR (nem a falha não crítica ele guarda): a auxiliar tem de aguentar
+          await c.query(`CREATE OR REPLACE FUNCTION public._audit_acao(_verbo text, _entidade text, _tabela text, _registro_id uuid, _tenant uuid, _descricao text, _dados jsonb, _critica boolean DEFAULT false)
+                         RETURNS void LANGUAGE plpgsql AS $f$ BEGIN RAISE EXCEPTION 'quebrou de proposito'; END $f$`);
+          const est = await f.estado(c, oc);
+          deOp(f, est, o1).quantidade_pedida = 77;
+          await f.salva(c, oc, est);
+          expect(Number(deOp(f, await f.estado(c, oc), o1).quantidade_pedida), "o Salvar gravou").toBe(77);
+          expect((await doItens(c, f, oc)).length).toBe(n0);
+          expect((await c.query(`SELECT count(*)::int AS n FROM public.audit_falhas`)).rows[0].n - falhas0, "a falha ficou em audit_falhas").toBeGreaterThanOrEqual(1);
+        });
+      });
+
+      it(`I4 (${id}): excluir a OC deixa 1 registro 'excluiu' com a ficha dos itens (material - cor, quantidade, preço) — ANTES de a cascata apagar — e nenhuma linha por item`, async () => {
+        await withTx(async (c) => {
+          await aplica(c);
+          await comoUsuario(c);
+          const f = await monta(c, id);
+          const [o1, o2] = f.ops;
+          const oc = await f.salva(c, null, [f.payload({ op: o1, qp: 10, preco: 5.5 }), f.payload({ op: o2, qp: 20 })]);
+          const antes = await rows(c, f.tabela, oc);
+          if (id === "tecido") await c.query(`SELECT public._excluir_oc_tecido_core($1)`, [oc]);
+          else await c.query(`DELETE FROM public.${f.tabela} WHERE id = $1`, [oc]);   // aviamento e insumo: o navegador apaga direto
+          expect((await c.query(`SELECT 1 FROM public.${f.tabela} WHERE id = $1`, [oc])).rows.length, "a OC foi excluída").toBe(0);
+          const l = (await rows(c, f.tabela, oc)).slice(antes.length);
+          expect(l.length, "o cabeçalho (excluiu) + 1 registro dos itens").toBe(2);
+          const cab = l.find((x) => x.entidade !== f.entidade)!;
+          const it = l.find((x) => x.entidade === f.entidade)!;
+          expect(cab.verbo).toBe("excluiu");
+          expect(it).toMatchObject({ verbo: "excluiu", acao: "excluir", tenant_id: T, user_id: UT, origem: "pessoa", registro_id: oc, tabela: f.tabela });
+          expect(it.descricao).toBe(`Excluiu a OC ${f.num} com 2 itens`);
+          expect(it.dados[`${o1.label} · Status`]).toEqual({ de: "na OC", para: "OC excluída" });
+          expect(it.dados[`${o1.label} · Quantidade pedida`]).toEqual({ de: 10, para: null });
+          expect(it.dados[`${o1.label} · Preço`]).toEqual({ de: 5.5, para: null });
+          expect(it.dados[`${o2.label} · Quantidade pedida`]).toEqual({ de: 20, para: null });
+          expect(it.dados[`${o2.label} · Preço`], "item sem preço = sem a chave").toBeUndefined();
+          expect(it.descricao).not.toMatch(/5[.,]5|R\$/);
+          const tabItens = id === "tecido" ? "ocs_tecido_itens" : id === "aviamento" ? "ocs_aviamento_itens" : "ocs_etiqueta_itens";
+          expect(await total(c, tabItens), "nenhuma linha por item na tabela de itens").toBe(0);
+        });
+      });
+    }
+
+    it("I4: OC SEM itens ou rolo (is_rolo) excluído = nenhum registro de itens; o item do rolo continua só com o registro do cabeçalho", async () => {
+      await withTx(async (c) => {
+        await aplica(c);
+        await comoUsuario(c);
+        const f = await monta(c, "aviamento");
+        const oc = await f.salva(c, null, []);
+        const n0 = (await doItens(c, f, oc)).length;
+        await c.query(`DELETE FROM public.ocs_aviamento WHERE id = $1`, [oc]);
+        expect((await rows(c, "ocs_aviamento", oc)).filter((x) => x.entidade === f.entidade).length - n0, "OC vazia: nenhum registro de itens").toBe(0);
+      });
+    });
+
     it("a máscara da 650000: as chaves de PREÇO são as que ela esconde de quem não vê custo; quantidade, cancelado, status e variante seguem à vista", async () => {
       await withTx(async (c) => {
         await aplicaAudg(c, "650000");
@@ -695,6 +919,363 @@ describe.skipIf(!RODA)("auditoria global — 630000 (gatilhos) e 640000 (ações
           // A quantidade (número) hoje também some para quem não vê custo: a lista de números da 650000 (`_auditoria_numjson_ok`) não tem "quantidade pedida/recebida". Não é vazamento (fecha para o lado seguro) e não é arquivo meu: fica no relatório da Task 3 para a Task 4 decidir; por isso o teste não trava esse comportamento.
           expect(m[`${o1.label} · Quantidade pedida`], `${id}: quantidade pedida (hoje oculta; sem asserção de propósito)`).toBeDefined();
         }
+      });
+    });
+  });
+
+  // ───────────────────────── Rodada 2: itens da OC de TECIDO mexidos FORA do Salvar da OC (gatilho próprio da 630000 + silêncio dentro do Salvar na 640000) ─────────────────────────
+  describe("630000/640000 — itens da OC de tecido mexidos FORA do Salvar (CQ direto, rolos, alertas, reposição, _cq_rolos): 1 registro por ação, com loja e autor, sem ruído", () => {
+    const TAB = "ocs_tecido_itens";
+    const ENT = "Item da OC de Tecido";
+    const WRAP = "public.fn_audit_oc_tecido_item()";
+    type Fx = { art: string; vt: string; oc: string; num: string; rot: string; item: (qtd: number, o?: { preco?: number | null; recebida?: number | null; cq?: string }) => Promise<string> };
+    /** Uma OC de tecido (como o teste de rolos faz: INSERT direto) com um tecido e uma cor; `item()` acrescenta itens. Nada disto passa pelo Salvar. */
+    async function fx(c: Client, tag: string, status = "recebido"): Promise<Fx> {
+      const art = await id1(c, `INSERT INTO public.artigos (tenant_id, nome, unidade_medida, preco) VALUES ($1, $2, 'metro', 10) RETURNING id`, [T, `AUDG3R2 Malha ${tag}`]);
+      const cor = await id1(c, `INSERT INTO public.cores (tenant_id, nome) VALUES ($1, $2) RETURNING id`, [T, `AUDG3R2 Azul ${tag}`]);
+      const vt = await id1(c, `INSERT INTO public.variantes_tecido (tenant_id, artigo_id, cor_id) VALUES ($1, $2, $3) RETURNING id`, [T, art, cor]);
+      const num = `AUDG3R2-${tag}`;
+      const oc = await id1(c, `INSERT INTO public.ocs_tecido (tenant_id, status, numero_pedido, data_pedido, data_entrega) VALUES ($1, $2, $3, current_date, current_date) RETURNING id`, [T, status, num]);
+      return {
+        art, vt, oc, num, rot: `AUDG3R2 Malha ${tag} - AUDG3R2 Azul ${tag}`,
+        item: (qtd, o = {}) =>
+          id1(c, `INSERT INTO public.ocs_tecido_itens (oc_tecido_id, artigo_id, variante_tecido_id, quantidade_pedida, quantidade_recebida, preco) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+            [oc, art, vt, qtd, o.recebida === undefined ? qtd : o.recebida, o.preco ?? null]),
+      };
+    }
+    const itemDoRolo = async (c: Client, rolo: string): Promise<string> => id1(c, `SELECT id FROM public.ocs_tecido_itens WHERE oc_tecido_id = $1`, [rolo]);
+    /** Tira a "data de criação" do item: dentro do mesmo instante (a txn do teste inteira) o gatilho trata o UPDATE do item de rolo como parte da criação dele. */
+    const envelhece = (c: Client, item: string) => c.query(`UPDATE public.ocs_tecido_itens SET created_at = created_at - interval '1 day' WHERE id = $1`, [item]);
+    const criaRolo = (c: Client, f: Fx, orig: string, cod: string, metros: number) =>
+      id1(c, `SELECT public._criar_rolo_core($1, $2::uuid, $3::jsonb, $4::uuid) AS id`, [cod, f.art, JSON.stringify([{ variante_tecido_id: f.vt, metragem: metros }]), orig]);
+    /** As linhas de item que surgiram DEPOIS de `ant` (o total visto antes da ação). */
+    const novas = async (c: Client, rid: string, ant: number): Promise<Linha[]> => (await rows(c, TAB, rid)).slice(ant);
+
+    it("a estrutura: 1 gatilho por linha (INSERT, UPDATE, DELETE) da função própria, que é DEFINER e fechada para quem faz login; o fn_audit segue no texto aprovado e as outras 2 tabelas de item seguem sem gatilho", async () => {
+      await withTx(async (c) => {
+        await semClaims(c);
+        await aplica(c, "630000");
+        const g = (await c.query(`SELECT t.tgname, t.tgtype, t.tgenabled, pg_get_triggerdef(t.oid) AS def FROM pg_trigger t WHERE NOT t.tgisinternal AND t.tgrelid = 'public.ocs_tecido_itens'::regclass AND t.tgfoid = $1::regprocedure`, [WRAP])).rows;
+        expect(g.length, "1 gatilho da função própria").toBe(1);
+        expect(g[0].tgname).toBe("audit_ocs_tecido_itens");
+        expect(g[0].tgenabled).toBe("O");
+        expect(g[0].def).toMatch(/AFTER INSERT OR DELETE OR UPDATE ON public\.ocs_tecido_itens FOR EACH ROW WHEN \(.*app\.audit_silencio.*\) EXECUTE FUNCTION fn_audit_oc_tecido_item\(\)/);
+        const f = (await c.query(`SELECT prosecdef, prorettype::regtype::text AS ret, proconfig FROM pg_proc WHERE oid = $1::regprocedure`, [WRAP])).rows[0];
+        expect(f.prosecdef, "SECURITY DEFINER").toBe(true);
+        expect(f.ret).toBe("trigger");
+        expect(f.proconfig).toEqual(["search_path=public"]);
+        for (const papel of ["anon", "authenticated"]) expect((await um<{ p: boolean }>(c, `SELECT has_function_privilege($1, $2::regprocedure, 'EXECUTE') AS p`, [papel, WRAP])).p, `${papel} sem EXECUTE`).toBe(false);
+        for (const t of ["ocs_aviamento_itens", "ocs_etiqueta_itens"]) {
+          expect((await c.query(`SELECT 1 FROM pg_trigger t WHERE NOT t.tgisinternal AND t.tgrelid = $1::regclass AND t.tgfoid = ANY (ARRAY['public.fn_audit()'::regprocedure, $2::regprocedure])`, ["public." + t, WRAP])).rows.length, `${t} sem gatilho de auditoria`).toBe(0);
+        }
+        expect(await temGatilho(c, "ocs_tecido_itens"), "o fn_audit NÃO é o gatilho desta tabela").toBe(false);
+        expect(await md5Vivo(c, "public.fn_audit()"), "fn_audit intocado (md5 da 620000)").toBe("2b907aa7457ce5b39c94fa80b5f56ce1");
+        const n = (await c.query(`SELECT count(*)::int AS n FROM pg_trigger WHERE NOT tgisinternal AND tgfoid = $1::regprocedure`, [WRAP])).rows[0].n;
+        await aplicarArquivo(c, M630.mig);
+        await zeraTravas(c);
+        expect((await c.query(`SELECT count(*)::int AS n FROM pg_trigger WHERE NOT tgisinternal AND tgfoid = $1::regprocedure`, [WRAP])).rows[0].n, "reaplicar é idempotente").toBe(n);
+      });
+    });
+
+    it("gatilho de mesmo nome com OUTRA função na tabela de itens = P0001 audg630_conflito (a 630000 não sobrescreve gatilho de terceiros)", async () => {
+      await withTx(async (c) => {
+        await semClaims(c);
+        await aplica(c, "630000");
+        await c.query("DROP TRIGGER audit_ocs_tecido_itens ON public.ocs_tecido_itens");
+        await c.query("CREATE OR REPLACE FUNCTION public._audg3_outra() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN RETURN NULL; END $f$");
+        await c.query("CREATE TRIGGER audit_ocs_tecido_itens AFTER INSERT ON public.ocs_tecido_itens FOR EACH ROW EXECUTE FUNCTION public._audg3_outra()");
+        const e = await erroDe(c, await corpoSemTxn(M630.mig));
+        expect(e.code).toBe("P0001");
+        expect(e.message).toMatch(/^audg630_conflito/);
+      });
+    });
+
+    it("CQ direto pelo navegador (papel REAL authenticated): 1 registro por clique que muda algo, com a loja, o autor, a OC e o material; o mesmo valor de novo = 0; só o carimbo created_at = 0", async () => {
+      await withTx(async (c) => {
+        await aplica(c);
+        await comoUsuario(c);
+        const f = await fx(c, "cq1");
+        const it = await f.item(40, { preco: 7.25 });
+        const ant = await total(c, TAB, it);
+        await c.query("SET LOCAL ROLE authenticated");
+        try {
+          await c.query(`UPDATE public.ocs_tecido_itens SET cq_observacao = 'tem mancha' WHERE id = $1`, [it]);
+          await c.query(`UPDATE public.ocs_tecido_itens SET cq_observacao = 'tem mancha' WHERE id = $1`, [it]);
+          await c.query(`UPDATE public.ocs_tecido_itens SET cq_ok = true WHERE id = $1`, [it]);
+        } finally {
+          await c.query("RESET ROLE");
+        }
+        const l = await novas(c, it, ant);
+        expect(l.length, "2 registros: a observação (a 2ª vez igual não conta) e o cq_ok").toBe(2);
+        expect(l[0]).toMatchObject({ acao: "editar", verbo: "editou", entidade: ENT, tabela: TAB, registro_id: it, tenant_id: T, user_id: UT, origem: "pessoa", salvar_id: null });
+        expect(l[0].user_nome).toBeTruthy();
+        expect(l[0].descricao).toBe(`Editou ${ENT} "${f.num} - ${f.rot}"`);
+        expect(l[0].dados).toEqual({ cq_observacao: { de: null, para: "tem mancha" } });
+        expect(l[1].dados).toEqual({ cq_ok: { de: false, para: true } });
+        expect(JSON.stringify(l)).not.toMatch(/7[.,]25/);
+        await envelhece(c, it);
+        expect((await novas(c, it, ant)).length, "mexer só no created_at não grava").toBe(2);
+      });
+    });
+
+    it("item de OC comum criado e excluído fora do Salvar: 'criou' (sem dados) e 'excluiu' (com a ficha); o preço da ficha é VALOR e sai mascarado para quem não vê custo (máscara da 650000)", async () => {
+      await withTx(async (c) => {
+        await aplicaAudg(c, "650000");
+        await zeraTravas(c);
+        await comoUsuario(c);
+        const f = await fx(c, "ins");
+        const it = await f.item(12, { preco: 9.5 });
+        let l = await rows(c, TAB, it);
+        expect(l.length).toBe(1);
+        expect(l[0]).toMatchObject({ acao: "criar", verbo: "criou", entidade: ENT, tabela: TAB, registro_id: it, tenant_id: T, user_id: UT, dados: null, descricao: `Criou ${ENT} "${f.num} - ${f.rot}"` });
+        await c.query(`DELETE FROM public.ocs_tecido_itens WHERE id = $1`, [it]);
+        l = await rows(c, TAB, it);
+        expect(l.length).toBe(2);
+        expect(l[1]).toMatchObject({ acao: "excluir", verbo: "excluiu", tenant_id: T, user_id: UT });
+        const ficha = l[1].dados as Record<string, { de: unknown; para: unknown }>;
+        expect(ficha.preco).toEqual({ de: 9.5, para: null });
+        expect(ficha.quantidade_pedida).toEqual({ de: 12, para: null });
+        expect(ficha.oc_tecido_id).toEqual({ de: f.oc, para: null });
+        const m = (await um<{ m: Record<string, { de: unknown; para: unknown; oculto?: boolean }> }>(c, `SELECT public._auditoria_dados_mascarados($1, $2::jsonb) AS m`, [TAB, JSON.stringify(ficha)])).m;
+        expect(m.preco, "preço oculto").toEqual({ de: null, para: null, oculto: true });
+        expect(m.oc_tecido_id, "o id da OC segue à vista").toEqual(ficha.oc_tecido_id);
+        expect(await (async () => (await um<{ s: boolean }>(c, `SELECT public._auditoria_campo_sensivel($1, 'preco') AS s`, [TAB])).s)(), "preco é sensível").toBe(true);
+      });
+    });
+
+    it("rolo: criar = só o registro do rolo (cabeçalho), nenhuma linha de item; ajustar, cancelar e reabrir = 1 registro do item cada, com a loja do rolo", async () => {
+      await withTx(async (c) => {
+        await aplica(c);
+        await comoUsuario(c);
+        const f = await fx(c, "rl1");
+        const orig = await f.item(100);
+        const ant = await total(c, TAB);
+        const rolo = await criaRolo(c, f, orig, "AUDG3R2-RL1", 30);
+        expect(await total(c, TAB), "criar o rolo (INSERT do item) não gera linha de item").toBe(ant);
+        expect((await rows(c, "ocs_tecido", rolo)).map((x) => x.verbo), "o cabeçalho do rolo tem o registro dele").toEqual(["criou"]);
+        const ri = await itemDoRolo(c, rolo);
+        await envelhece(c, ri);
+        const a1 = await total(c, TAB, ri);
+        await c.query(`SELECT public._ajustar_rolo_core($1, 25)`, [rolo]);
+        let l = await novas(c, ri, a1);
+        expect(l.length, "ajustar").toBe(1);
+        expect(l[0]).toMatchObject({ acao: "editar", verbo: "editou", entidade: ENT, tabela: TAB, registro_id: ri, tenant_id: T, user_id: UT, origem: "pessoa", descricao: `Editou ${ENT} "AUDG3R2-RL1 - ${f.rot}"` });
+        expect(l[0].dados).toEqual({ quantidade_pedida: { de: 30, para: 25 }, quantidade_recebida: { de: 30, para: 25 } });
+        const a2 = await total(c, TAB, ri);
+        await c.query(`SELECT public._cancelar_rolo_core($1)`, [rolo]);
+        l = await novas(c, ri, a2);
+        expect(l.length, "cancelar").toBe(1);
+        expect(l[0].dados).toMatchObject({ cancelado: { de: false, para: true }, cq_alerta_status: { para: "cancelado" } });
+        const a3 = await total(c, TAB, ri);
+        await c.query(`SELECT public._reabrir_rolo_core($1)`, [rolo]);
+        l = await novas(c, ri, a3);
+        expect(l.length, "reabrir").toBe(1);
+        expect(l[0].dados).toMatchObject({ cancelado: { de: true, para: false }, cq_alerta_status: { de: "cancelado", para: "alertado" } });
+        expect(l[0]).toMatchObject({ tenant_id: T, user_id: UT, verbo: "editou" });
+      });
+    });
+
+    it("rolo: trocar, excluir e reverter (o item sai antes do cabeçalho, ou junto na cascata) = só os registros dos CABEÇALHOS dos rolos; nenhuma linha de item", async () => {
+      await withTx(async (c) => {
+        await aplica(c);
+        await comoUsuario(c);
+        const f = await fx(c, "rl2");
+        const orig = await f.item(200);
+        const rolo = await criaRolo(c, f, orig, "AUDG3R2-RL2", 30);
+        const ri = await itemDoRolo(c, rolo);
+        await envelhece(c, ri);
+        const ant = await total(c, TAB);
+        const novo = await id1(c, `SELECT public._trocar_rolo_core($1, 20) AS id`, [rolo]);
+        expect(await total(c, TAB), "trocar: o DELETE e o INSERT do item do rolo não geram linha").toBe(ant);
+        expect((await rows(c, "ocs_tecido", rolo)).map((x) => x.verbo)).toEqual(["criou", "excluiu"]);
+        expect((await rows(c, "ocs_tecido", novo)).map((x) => x.verbo)).toEqual(["criou"]);
+        await c.query(`SELECT public._excluir_rolo_core($1)`, [novo]);
+        expect(await total(c, TAB), "excluir o rolo (cascata dos itens): nenhuma linha de item").toBe(ant);
+        expect((await rows(c, "ocs_tecido", novo)).map((x) => x.verbo)).toEqual(["criou", "excluiu"]);
+        const r1 = await criaRolo(c, f, orig, "AUDG3R2-RL3", 10);
+        const r2 = await criaRolo(c, f, orig, "AUDG3R2-RL4", 15);
+        const n = (await um<{ n: number }>(c, `SELECT public._reverter_rolos_oc_core($1) AS n`, [f.oc])).n;
+        expect(n, "2 rolos revertidos").toBe(2);
+        expect(await total(c, TAB), "reverter: itens apagados antes do cabeçalho do rolo, sem linha").toBe(ant);
+        for (const r of [r1, r2]) expect((await rows(c, "ocs_tecido", r)).map((x) => x.verbo)).toEqual(["criou", "excluiu"]);
+      });
+    });
+
+    it("gerar rolos no recebimento com CQ planejado: o UPDATE do CQ logo depois do INSERT do item faz parte da criação (mesmo instante) = só o registro do cabeçalho; 1 dia depois o mesmo UPDATE já é registrado", async () => {
+      await withTx(async (c) => {
+        await aplica(c);
+        await comoUsuario(c);
+        const f = await fx(c, "rl5");
+        const orig = await f.item(100);
+        const ant = await total(c, TAB);
+        const gerados = (await um<{ n: number }>(c, `SELECT public._gerar_rolos_recebimento_core($1, $2::jsonb) AS n`, [f.oc, JSON.stringify([
+          { origem_item_id: orig, artigo_id: f.art, variante_tecido_id: f.vt, metragem: 20, obs: "veio com fio puxado", cq_ok: true, cq_alerta: true },
+          { origem_item_id: orig, artigo_id: f.art, variante_tecido_id: f.vt, metragem: 25 },
+        ])])).n;
+        expect(gerados).toBe(2);
+        expect(await total(c, TAB), "2 rolos gerados (1 com CQ planejado): nenhuma linha de item").toBe(ant);
+        const rolos = (await c.query(`SELECT r.id FROM public.ocs_tecido r WHERE r.is_rolo AND r.rolo_origem_item_id = $1`, [orig])).rows.map((x) => x.id as string);
+        expect(rolos.length).toBe(2);
+        for (const r of rolos) expect((await rows(c, "ocs_tecido", r)).map((x) => x.verbo), "cabeçalho do rolo").toEqual(["criou"]);
+        const comCq = (await um<{ id: string }>(c, `SELECT id FROM public.ocs_tecido_itens WHERE oc_tecido_id = ANY ($1::uuid[]) AND cq_observacao IS NOT NULL`, [rolos])).id;
+        await envelhece(c, comCq);
+        const a = await total(c, TAB, comCq);
+        await c.query(`UPDATE public.ocs_tecido_itens SET cq_observacao = 'fio puxado, mas aprovado' WHERE id = $1`, [comCq]);
+        expect((await novas(c, comCq, a)).length, "depois da criação o CQ do rolo conta").toBe(1);
+      });
+    });
+
+    it("resolver alerta de tecido (cancelar, estilo_ok, reabrir, troca com substituto e desfazer a troca): 1 registro por item que mudou; o substituto 'criou' e, ao desfazer, 'excluiu'", async () => {
+      await withTx(async (c) => {
+        await aplica(c);
+        await comoUsuario(c);
+        const f = await fx(c, "al1");
+        const it = await f.item(50);
+        const alerta = (id: string) => c.query(`UPDATE public.ocs_tecido_itens SET cq_alerta_status = 'alertado' WHERE id = $1`, [id]);
+        const res = (acao: string, rep?: [string, string, number]) =>
+          c.query(`SELECT public._aplicar_resolucao_alerta_tecido_core($1, $2, $3::uuid, $4::uuid, $5::numeric)`, [it, acao, rep?.[0] ?? null, rep?.[1] ?? null, rep?.[2] ?? null]);
+        await alerta(it);
+        let a = await total(c, TAB, it);
+        await res("cancelar");
+        let l = await novas(c, it, a);
+        expect(l.length, "cancelar").toBe(1);
+        expect(l[0]).toMatchObject({ verbo: "editou", tenant_id: T, user_id: UT, origem: "pessoa" });
+        expect(l[0].dados).toMatchObject({ cancelado: { de: false, para: true }, cq_alerta_status: { de: "alertado", para: "cancelado" } });
+        a = await total(c, TAB, it);
+        await res("reabrir");
+        l = await novas(c, it, a);
+        expect(l.length, "reabrir").toBe(1);
+        expect(l[0].dados).toMatchObject({ cancelado: { de: true, para: false }, cq_alerta_status: { de: "cancelado", para: "alertado" } });
+        a = await total(c, TAB, it);
+        await res("estilo_ok");
+        l = await novas(c, it, a);
+        expect(l.length, "estilo_ok").toBe(1);
+        expect(l[0].dados).toEqual({ cq_alerta_status: { de: "alertado", para: "estilo_ok" } });
+        await res("reabrir");
+        a = await total(c, TAB, it);
+        const antTodos = await total(c, TAB);
+        await res("troca", [f.art, f.vt, 18]);
+        expect((await novas(c, it, a)).length, "troca: o original muda 1x").toBe(1);
+        expect(await total(c, TAB) - antTodos, "troca: o original (editou) + o substituto (criou)").toBe(2);
+        const sub = (await um<{ id: string }>(c, `SELECT id FROM public.ocs_tecido_itens WHERE substitui_item_id = $1`, [it])).id;
+        const ls = await rows(c, TAB, sub);
+        expect(ls.length).toBe(1);
+        expect(ls[0]).toMatchObject({ verbo: "criou", tenant_id: T, user_id: UT });
+        await c.query(`SELECT public._receber_reposicao_troca_core($1, current_date, 17.5)`, [it]);
+        const dep = await rows(c, TAB, sub);
+        expect(dep.length, "reposição recebida: o substituto muda a quantidade recebida").toBe(2);
+        expect(dep[1].dados).toEqual({ quantidade_recebida: { de: null, para: 17.5 } });
+        expect((await rows(c, TAB, it)).slice(-1)[0].dados, "e o original vira 'trocado'").toMatchObject({ cq_alerta_status: { de: "troca_pendente", para: "trocado" } });
+      });
+    });
+
+    it("desfazer uma troca pendente (reabrir) apaga o substituto órfão: 1 registro 'excluiu' do item substituto", async () => {
+      await withTx(async (c) => {
+        await aplica(c);
+        await comoUsuario(c);
+        const f = await fx(c, "al2");
+        const it = await f.item(50);
+        await c.query(`UPDATE public.ocs_tecido_itens SET cq_alerta_status = 'alertado' WHERE id = $1`, [it]);
+        await c.query(`SELECT public._aplicar_resolucao_alerta_tecido_core($1, 'troca', $2::uuid, $3::uuid, 18)`, [it, f.art, f.vt]);
+        const sub = (await um<{ id: string }>(c, `SELECT id FROM public.ocs_tecido_itens WHERE substitui_item_id = $1`, [it])).id;
+        await c.query(`SELECT public._aplicar_resolucao_alerta_tecido_core($1, 'reabrir')`, [it]);
+        const ls = await rows(c, TAB, sub);
+        expect(ls.map((x) => x.verbo)).toEqual(["criou", "excluiu"]);
+        expect(ls[1]).toMatchObject({ tenant_id: T, user_id: UT, acao: "excluir" });
+      });
+    });
+
+    it("o Salvar da OC (CQ de rolo pelo _cq_rolos junto): os itens PRÓPRIOS da OC saem só no registro de seção (0 linhas de item, nada duplicado); o CQ do item do ROLO é registrado como linha de item com a loja do rolo", async () => {
+      await withTx(async (c) => {
+        await aplica(c);
+        await comoUsuario(c);
+        const emp = (await um<{ id: string }>(c, `SELECT id FROM public.empresas WHERE tenant_id = $1 ORDER BY id LIMIT 1`, [T])).id;
+        const num = "AUDG3R2-SV1";
+        const cab = { numero_pedido: num, responsavel_nome: null, empresa_id: emp, representante_id: null, data_pedido: "2026-12-01", data_prevista_entrega: "2026-12-30", data_entrega: null, prazo_pagamento: "30", quantidade_prazos: 1, nf_url: null, parcelas_recebimento: [], status: "encomendado" };
+        const art = await id1(c, `INSERT INTO public.artigos (tenant_id, nome, unidade_medida, preco) VALUES ($1, 'AUDG3R2 Linho sv', 'metro', 10) RETURNING id`, [T]);
+        const cor = await id1(c, `INSERT INTO public.cores (tenant_id, nome) VALUES ($1, 'AUDG3R2 Verde sv') RETURNING id`, [T]);
+        const vt = await id1(c, `INSERT INTO public.variantes_tecido (tenant_id, artigo_id, cor_id) VALUES ($1, $2, $3) RETURNING id`, [T, art, cor]);
+        const cor2 = await id1(c, `INSERT INTO public.cores (tenant_id, nome) VALUES ($1, 'AUDG3R2 Rosa sv') RETURNING id`, [T]);
+        const vt2 = await id1(c, `INSERT INTO public.variantes_tecido (tenant_id, artigo_id, cor_id) VALUES ($1, $2, $3) RETURNING id`, [T, art, cor2]);
+        const novo = (qp: number, v = vt) => ({ id: null, artigo_id: art, artigo_numero: 1, variante_tecido_id: v, quantidade_pedida: qp, quantidade_recebida: 0, rendimento: null, cancelado: false, preco: 4.5 });
+        const salva = (oc: string | null, itens: unknown[], cq: unknown = null, status = "encomendado") =>
+          id1(c, `SELECT public.salvar_oc_tecido($1::uuid, $2::jsonb, $3::jsonb, null::int, $4::jsonb) AS id`, [oc, JSON.stringify({ ...cab, status }), JSON.stringify(itens), cq == null ? null : JSON.stringify(cq)]);
+        const itensDe = async (oc: string) =>
+          (await c.query(`SELECT id, artigo_id, artigo_numero, variante_tecido_id, quantidade_pedida::float8 AS quantidade_pedida, quantidade_recebida::float8 AS quantidade_recebida, rendimento::float8 AS rendimento, cancelado, preco::float8 AS preco FROM public.ocs_tecido_itens WHERE oc_tecido_id = $1 ORDER BY created_at, id`, [oc])).rows;
+        const silencioAntes = (await c.query(`SELECT coalesce(current_setting('app.audit_silencio', true), '') AS s`)).rows[0].s;
+        const nTab0 = await total(c, TAB);
+        const oc = await salva(null, [novo(10), novo(20, vt2)]);
+        expect(await total(c, TAB) - nTab0, "OC nova com 2 itens: 0 linhas de item").toBe(0);
+        expect((await rows(c, "ocs_tecido", oc)).filter((x) => x.entidade === "Itens da OC de Tecido").length, "1 registro de seção").toBe(1);
+        expect((await c.query(`SELECT coalesce(current_setting('app.audit_silencio', true), '') AS s`)).rows[0].s, "a chave de silêncio volta ao valor de antes").toBe(silencioAntes);
+        // o rolo derivado do 1º item
+        const estado = await itensDe(oc);
+        const e1 = estado.find((e) => e.variante_tecido_id === vt)!;
+        const e2 = estado.find((e) => e.variante_tecido_id === vt2)!;
+        await c.query(`UPDATE public.ocs_tecido_itens SET quantidade_recebida = 100 WHERE id = $1`, [e1.id]);
+        await c.query(`UPDATE public.ocs_tecido SET status = 'recebido' WHERE id = $1`, [oc]);   // só OC recebida tem saldo para separar em rolo
+        const rolo = await criaRolo(c, { art, vt } as Fx, e1.id, "AUDG3R2-SV1R", 30);
+        const ri = await itemDoRolo(c, rolo);
+        await envelhece(c, ri);
+        const antRolo = await total(c, TAB, ri);
+        const antItens = await total(c, TAB);
+        const antSecao = (await rows(c, "ocs_tecido", oc)).filter((x) => x.entidade === "Itens da OC de Tecido").length;
+        const mexido = (await itensDe(oc)).map((e) => (e.id === e2.id ? { ...e, quantidade_pedida: 25 } : e));
+        await salva(oc, mexido, [{ item_id: ri, cq_ok: true, cq_observacao: "ok no corte" }], "recebido");
+        const lr = await novas(c, ri, antRolo);
+        expect(lr.length, "CQ do item do rolo: 1 linha de item").toBe(1);
+        expect(lr[0]).toMatchObject({ verbo: "editou", tenant_id: T, user_id: UT, origem: "pessoa", registro_id: ri });
+        expect(lr[0].dados).toEqual({ cq_ok: { de: false, para: true }, cq_observacao: { de: null, para: "ok no corte" } });
+        expect(await total(c, TAB) - antItens, "e nenhuma outra linha de item: os itens próprios (25 no 2º) ficam só na seção").toBe(1);
+        const sec = (await rows(c, "ocs_tecido", oc)).filter((x) => x.entidade === "Itens da OC de Tecido");
+        expect(sec.length - antSecao, "1 registro de seção a mais, sem duplicar").toBe(1);
+        expect(sec[sec.length - 1].dados).toMatchObject({ [`AUDG3R2 Linho sv - AUDG3R2 Rosa sv · Quantidade pedida`]: { de: 20, para: 25 } });
+        // a chave voltou: depois do Salvar um UPDATE direto num item da OC é registrado
+        const a0 = await total(c, TAB, e1.id);
+        await c.query(`UPDATE public.ocs_tecido_itens SET cq_observacao = 'depois do salvar' WHERE id = $1`, [e1.id]);
+        expect((await novas(c, e1.id, a0)).length, "silêncio não vazou do Salvar").toBe(1);
+      });
+    });
+
+    it("excluir a OC (cascata dos itens) e a chave de silêncio: o cabeçalho tem o registro dele, os itens NÃO viram uma linha cada; app.audit_silencio = ocs_tecido_itens cala o gatilho", async () => {
+      await withTx(async (c) => {
+        await aplica(c);
+        await comoUsuario(c);
+        const f = await fx(c, "ex1", "encomendado");
+        const itens: string[] = [];
+        for (const q of [10, 20, 30, 40, 50]) itens.push(await f.item(q, { recebida: null }));
+        const ant = await total(c, TAB);
+        await c.query(`SELECT public._excluir_oc_tecido_core($1)`, [f.oc]);
+        expect(await total(c, TAB) - ant, "5 itens apagados na cascata: 0 linhas de item").toBe(0);
+        const lc = await rows(c, "ocs_tecido", f.oc);
+        expect(lc.map((x) => x.verbo), "o cabeçalho tem o registro dele (criou, excluiu) e, ANTES da cascata, 1 registro com a ficha dos 5 itens (revisão I4)").toEqual(["criou", "excluiu", "excluiu"]);
+        expect(lc.filter((x) => x.entidade === "Itens da OC de Tecido").length, "1 registro de itens, não 5").toBe(1);
+        const g = await fx(c, "ex2");
+        const it = await g.item(5);
+        const a = await total(c, TAB, it);
+        await c.query(`SELECT set_config('app.audit_silencio', 'ocs_tecido_itens', true)`);
+        await c.query(`UPDATE public.ocs_tecido_itens SET cq_observacao = 'calado' WHERE id = $1`, [it]);
+        expect((await novas(c, it, a)).length, "calado").toBe(0);
+        await c.query(`SELECT set_config('app.audit_silencio', 'outra_tabela, ocs_tecido_itens', true)`);
+        await c.query(`UPDATE public.ocs_tecido_itens SET cq_observacao = 'calado de novo' WHERE id = $1`, [it]);
+        expect((await novas(c, it, a)).length, "lista com espaço também cala").toBe(0);
+        await c.query(`SELECT set_config('app.audit_silencio', 'outra_tabela', true)`);
+        await c.query(`UPDATE public.ocs_tecido_itens SET cq_observacao = 'falando' WHERE id = $1`, [it]);
+        expect((await novas(c, it, a)).length, "chave de outra tabela não cala esta").toBe(1);
+      });
+    });
+
+    it("se o registro falhar, o CQ e o resto SEGUEM (auditoria não crítica): a linha vai para audit_falhas e a gravação do item fica", async () => {
+      await withTx(async (c) => {
+        await aplica(c);
+        await comoUsuario(c);
+        const f = await fx(c, "fl1");
+        const it = await f.item(8);
+        const falhas0 = (await c.query(`SELECT count(*)::int AS n FROM public.audit_falhas WHERE tabela = $1`, [TAB])).rows[0].n;
+        await c.query(`ALTER TABLE public.audit_log ADD CONSTRAINT audg3r2_quebra CHECK (false) NOT VALID`);
+        await c.query(`UPDATE public.ocs_tecido_itens SET cq_observacao = 'segue' WHERE id = $1`, [it]);
+        expect((await um<{ o: string }>(c, `SELECT cq_observacao AS o FROM public.ocs_tecido_itens WHERE id = $1`, [it])).o, "o CQ gravou").toBe("segue");
+        expect((await c.query(`SELECT count(*)::int AS n FROM public.audit_falhas WHERE tabela = $1`, [TAB])).rows[0].n - falhas0, "a falha ficou registrada").toBe(1);
       });
     });
   });
@@ -897,6 +1478,70 @@ describe.skipIf(!RODA)("auditoria global — 630000 (gatilhos) e 640000 (ações
     });
   });
 
+  // ───────────────────────── 630000/640000: papel_permissoes (revisão I1) ─────────────────────────
+  describe("630000/640000 — papel_permissoes (revisão I1): gravação direta = 1 linha por página; salvar_papel não duplica; excluir_papel = 1 registro CRÍTICO com as páginas", () => {
+    const salvaP = (c: Client, id: string | null, nome: string, perms: unknown[]) =>
+      um<{ r: string }>(c, `SELECT public.salvar_papel($1, $2, $3, NULL, $4::jsonb) AS r`, [id, T, nome, JSON.stringify(perms)]).then((x) => x.r);
+    const pg = (pagina: string, ver: boolean, ed: boolean) => ({ pagina, pode_ver: ver, pode_editar: ed });
+
+    it("a API direta (sem a função): dar, mudar e tirar uma página = 1 linha cada (com a loja e o autor; é tabela crítica: a falha ao registrar recusa a gravação); salvar_papel (que cala a tabela) NÃO duplica", async () => {
+      await withTx(async (c) => {
+        await aplica(c);
+        await semClaims(c);
+        await comoUsuario(c);
+        const papel = await salvaP(c, null, "AUDG3 Papel direto", [pg("dashboard_colecao", true, false)]);
+        expect(await total(c, "papel_permissoes"), "salvar_papel cala a tabela: 0 linhas de página").toBe(0);
+        const n0 = await total(c, "papel_permissoes");
+        const id = await id1(c, `INSERT INTO public.papel_permissoes (papel_id, tenant_id, pagina, pode_ver, pode_editar) VALUES ($1, $2, 'planejamento', true, false) RETURNING id`, [papel, T]);
+        await c.query(`UPDATE public.papel_permissoes SET pode_editar = true WHERE id = $1`, [id]);
+        await c.query(`UPDATE public.papel_permissoes SET pode_editar = true WHERE id = $1`, [id]);
+        await c.query(`DELETE FROM public.papel_permissoes WHERE id = $1`, [id]);
+        const l = (await rows(c, "papel_permissoes")).slice(n0);
+        expect(l.map((x) => x.verbo), "criou, editou (o igual não conta), excluiu").toEqual(["criou", "editou", "excluiu"]);
+        for (const x of l) expect(x).toMatchObject({ tenant_id: T, user_id: UT, origem: "pessoa", registro_id: id, entidade: "Permissões do Papel" });
+      });
+    });
+
+    it("excluir_papel com 2 páginas: 1 registro crítico 'Permissões do Papel' (as páginas de → sem acesso), nenhuma linha por página; a chave de silêncio volta ao normal", async () => {
+      await withTx(async (c) => {
+        await aplica(c);
+        await semClaims(c);
+        await comoUsuario(c);
+        const papel = await salvaP(c, null, "AUDG3 Papel apaga", [pg("dashboard_colecao", true, false), pg("planejamento", true, true)]);
+        const n0 = await total(c, "papel_permissoes");
+        const sil0 = (await c.query(`SELECT coalesce(current_setting('app.audit_silencio', true), '') AS s`)).rows[0].s;
+        await c.query(`SELECT public.excluir_papel($1, $2)`, [papel, T]);
+        expect((await c.query(`SELECT 1 FROM public.papeis WHERE id = $1`, [papel])).rows.length, "o papel foi excluído").toBe(0);
+        const l = (await rows(c, "papel_permissoes")).slice(n0);
+        expect(l.length, "1 registro, não 1 por página").toBe(1);
+        expect(l[0]).toMatchObject({ verbo: "excluiu", acao: "excluir", entidade: "Permissões do Papel", tabela: "papel_permissoes", registro_id: papel, tenant_id: T, user_id: UT, origem: "pessoa" });
+        expect(l[0].descricao).toBe('Excluiu as permissões do papel "AUDG3 Papel apaga": -2');
+        expect(l[0].dados).toEqual({ dashboard_colecao: { de: "ver", para: "sem acesso" }, planejamento: { de: "ver e editar", para: "sem acesso" } });
+        expect((await c.query(`SELECT coalesce(current_setting('app.audit_silencio', true), '') AS s`)).rows[0].s, "o silêncio volta ao valor de antes").toBe(sil0);
+        // papel SEM páginas: só o registro do papel (nenhum de permissões)
+        const vazio = await salvaP(c, null, "AUDG3 Papel vazio", []);
+        const n1 = await total(c, "papel_permissoes");
+        await c.query(`SELECT public.excluir_papel($1, $2)`, [vazio, T]);
+        expect(await total(c, "papel_permissoes"), "sem páginas = 0 registros de permissões").toBe(n1);
+      });
+    });
+
+    it("falha ao registrar (CRÍTICA): excluir_papel volta inteiro — o papel e as páginas continuam — com auditoria_obrigatoria", async () => {
+      await withTx(async (c) => {
+        await aplica(c);
+        await semClaims(c);
+        await comoUsuario(c);
+        const papel = await salvaP(c, null, "AUDG3 Papel fica", [pg("dashboard_colecao", true, false)]);
+        await c.query(`ALTER TABLE public.audit_log ADD CONSTRAINT audg3_forca_pp CHECK (entidade <> 'Permissões do Papel') NOT VALID`);
+        const e = await erroDe(c, `SELECT public.excluir_papel('${papel}', '${T}')`);
+        expect(e.code).toBe("P0001");
+        expect(e.message).toBe("auditoria_obrigatoria: papel_permissoes");
+        expect((await c.query(`SELECT 1 FROM public.papeis WHERE id = $1`, [papel])).rows.length, "o papel ficou").toBe(1);
+        expect((await c.query(`SELECT 1 FROM public.papel_permissoes WHERE papel_id = $1`, [papel])).rows.length, "a página ficou").toBe(1);
+      });
+    });
+  });
+
   // ───────────────────────── 640000: aprovar M.O. ─────────────────────────
   describe("640000 — aprovar_servico_mo: o registro de seção vira 'Aprovou' / 'Reprovou' (1 linha, a mesma de hoje)", () => {
     async function cardComMo(c: Client): Promise<{ modelo: string; linha: string }> {
@@ -958,7 +1603,18 @@ describe.skipIf(!RODA)("auditoria global — 630000 (gatilhos) e 640000 (ações
         await aplica(c);
         await semClaims(c);
         await comoUsuario(c);
+        // nada a reprocessar (nenhuma loja de teste tem corte com falta): tudo em zero NÃO deixa registro (revisão M3)
+        const r0 = (await um<{ r: any }>(c, `SELECT public.reprocessar_faltas_corte(NULL) AS r`)).r;
+        expect(r0.variantes, "sem falta").toBe(0);
+        expect((await rows(c, "cad")).filter((x) => x.entidade === "Faltas do corte").length, "tudo em zero = 0 registros").toBe(0);
+        // com uma falta de corte de verdade (cad enviado ao corte com déficit e uma variante) o reprocesso mexe em algo = 1 registro
+        const vf = (await id1(c, `INSERT INTO public.artigos (tenant_id, nome, unidade_medida, preco) VALUES ($1, 'AUDG3 falta art', 'metro', 10) RETURNING id`, [T]));
+        const vtf = await id1(c, `INSERT INTO public.variantes_tecido (tenant_id, artigo_id, nome_variante) VALUES ($1, $2, 'AUDG3 falta') RETURNING id`, [T, vf]);
+        const cadf = await id1(c, `INSERT INTO public.cad (tenant_id, enviado_corte, deficit_corte) VALUES ($1, true, '[{"deficit": 5}]'::jsonb) RETURNING id`, [T]);
+        const ctf = await id1(c, `INSERT INTO public.cad_tecidos (cad_id, numero) VALUES ($1, 1) RETURNING id`, [cadf]);
+        await c.query(`INSERT INTO public.cad_tecido_variantes (cad_tecido_id, variante_tecido_id, ordem) VALUES ($1, $2, 1)`, [ctf, vtf]);
         const r = (await um<{ r: any }>(c, `SELECT public.reprocessar_faltas_corte(NULL) AS r`)).r;
+        expect(r.variantes, "a falta entrou na conta").toBeGreaterThanOrEqual(1);
         const l = (await rows(c, "cad")).filter((x) => x.entidade === "Faltas do corte");
         expect(l.length).toBe(1);
         expect(l[0].verbo).toBe("editou");
@@ -1072,7 +1728,7 @@ describe.skipIf(!RODA)("auditoria global — 630000 (gatilhos) e 640000 (ações
 
   // ───────────────────────── as voltas ─────────────────────────
   describe("as voltas", () => {
-    it("640000_down devolve os textos de ANTES das 12 funções (md5), tira as 4 auxiliares e mantém a ACL das RPCs; reaplicar a 640000 depois volta ao DEPOIS", async () => {
+    it("640000_down devolve os textos de ANTES das 13 funções (md5), tira as 5 auxiliares e mantém a ACL das RPCs; reaplicar a 640000 depois volta ao DEPOIS", async () => {
       await withTx(async (c) => {
         await semClaims(c);
         await aplica(c);
@@ -1113,6 +1769,9 @@ describe.skipIf(!RODA)("auditoria global — 630000 (gatilhos) e 640000 (ações
         await c.query(`SELECT set_config('app.confirmo_apagar_gatilhos_auditoria', '', false)`);
         for (const t of NOVOS) expect(await temGatilho(c, t), t).toBe(false);
         expect(await nGatilhos(c)).toBe(n0 - CATALOGOS.length - DIVIDIDOS.length * 2);
+        // rodada 2: o gatilho dos itens da OC de tecido, os 3 da exclusão das OCs e as 2 funções próprias saem; nada de terceiros
+        expect((await c.query(`SELECT count(*)::int AS n FROM pg_trigger WHERE NOT tgisinternal AND tgname IN ('audit_ocs_tecido_itens', 'audit_ocs_tecido_del_itens', 'audit_ocs_aviamento_del_itens', 'audit_ocs_etiqueta_del_itens')`)).rows[0].n, "os 4 gatilhos próprios saíram").toBe(0);
+        for (const sig of ["public.fn_audit_oc_tecido_item()", "public.fn_audit_oc_excluida()"]) expect(await md5Vivo(c, sig), `${sig} saiu`).toBeNull();
         expect(await temGatilho(c, "users"), "os 33 de antes ficam").toBe(true);
         await dropAudgSePreciso(c);
       });
