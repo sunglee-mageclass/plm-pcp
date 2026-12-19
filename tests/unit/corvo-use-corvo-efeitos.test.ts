@@ -60,7 +60,7 @@ function Harness({ p }: { p: EntradaCorvo }) {
   const c = useCorvo(p);
   api = c;
   return createElement(CorvoMascote, {
-    contador: c.fala.contador, balao: c.balaoVisivel, silenciado: c.silenciado, mobile: false, onAbrir: c.abrirJanela, onBalaoFechado: c.fecharBalao,
+    contador: c.fala.contador, balao: c.balaoVisivel, silenciado: c.silenciado, lugar: "fora", onAbrir: c.abrirJanela, onBalaoFechado: c.fecharBalao,
     segurarBalao: c.segurarBalao, conferencia: c.fala.conferencia,
   } as any);
 }

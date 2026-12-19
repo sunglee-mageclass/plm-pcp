@@ -105,7 +105,7 @@ import {
   TEXTO_REABRIR_LACRADO, type AcaoLacrado,
 } from "@/lib/lacrado";
 import { ehReprovadoNoGate } from "@/lib/reprovado";
-import { useIsMobile } from "@/hooks/use-mobile";
+import { useMediaQuery } from "@/hooks/use-media-query";
 import type { TravasSheet } from "@/lib/corvo/permissao";
 import { corvoAtivoDe, fonteExplosaoDe, useCorvo } from "@/components/planejamento/planejamento-detail/corvo/useCorvo";
 import { useVooDoCorvo } from "@/components/planejamento/planejamento-detail/corvo/useVooDoCorvo";
@@ -1951,7 +1951,9 @@ function PlanejamentoDetailConteudo({
     listaCalculada: ficha.carregado && gradeCompradoPronta && requisitosExplosaoProntos,
     falhou: gradeComprado.gradeModeloError || (kanbanCard.explosaoRequisitos.length > 0 && ficha.dados.condicoesErro) || fichaFalhou,
   });
-  const isMobile = useIsMobile();
+  // ONDE o corvo mora (pedido do dono: na área escura, para não poluir a ficha nem cobrir dados). O Sheet tem 70vw a partir de `sm` (40rem = 640 px) e deixa uma área escura à
+  // esquerda; abaixo disso a ficha ocupa a tela toda. A troca de lugar usa o MESMO corte do Sheet (não os 768 px do `useIsMobile`), com valor inicial síncrono (≥ 640 sem matchMedia).
+  const corvoLugar: "fora" | "cabecalho" = useMediaQuery("(min-width: 40rem)", true) ? "fora" : "cabecalho";
   // As travas do MOMENTO, espelho das que a tela aplica (`itemEditavelAgora`). `reprovado` = o CRU do banco (`ehReprovadoNoGate`, o mesmo do gate do servidor), NÃO o
   // "reprovado" do kanban (que olha o status EFETIVO e some com a etapa derivada). O lacre trava só a grade, com o texto que a própria tela mostra.
   const travasCorvo: TravasSheet = {
@@ -1996,6 +1998,21 @@ function PlanejamentoDetailConteudo({
   });
   // O voo só roda no CLIQUE de um item da janela (que já se fechou antes de chamar `onIrAte`).
   const { voarAte } = useVooDoCorvo({ scopeRef: colabScopeRef, abrirSecao });
+  // O mascote é UM elemento só, montado UMA vez e posto num de dois lugares do `conteudo` (`corvoLugar`): "fora" = irmão do rolador, na área escura à esquerda da ficha;
+  // "cabecalho" = na coluna da foto, abaixo dela. Nunca os dois ao mesmo tempo (o `foco.ts` conta com 1 botão). Fora de todo `fieldset` no "fora"; no "cabecalho" ele mora no
+  // fieldset do cabeçalho, e quem só VÊ o card segue clicando porque o botão é `BotaoNavegacao` (span role=button, `pointer-events-auto`), que nenhum fieldset desabilita.
+  const mascoteCorvo = corvoVisivel ? (
+    <CorvoMascote
+      lugar={corvoLugar}
+      contador={corvo.fala.contador}
+      balao={corvo.balaoVisivel}
+      silenciado={corvo.silenciado}
+      onAbrir={corvo.abrirJanela}
+      onBalaoFechado={corvo.fecharBalao}
+      segurarBalao={corvo.segurarBalao}
+      conferencia={corvo.fala.conferencia}
+    />
+  ) : null;
 
   // F3.6 (R16) — o editor de M.O. POR SERVIÇO (spec 2026-08-06) e a Obs. de M.O., montados UMA vez e encaixados: na tabela
   // de "Preço e Custos" (manufaturado e importado), no bloco de preço da revenda, ou na seção sem número do Dialog "Novo
@@ -2064,12 +2081,16 @@ function PlanejamentoDetailConteudo({
               Só no card existente (isEdit) — no "Novo Modelo" ainda não há foto. */}
           <div className="flex items-start gap-3">
             {isEdit && (
-              <ModeloResumoFoto
-                fonte={draft}
-                nome={draft.nome}
-                className="h-14 w-14"
-                zoom
-              />
+              // Coluna da esquerda: a foto e, abaixo dela, o corvo (só em tela < 640 px, onde não há área escura — ver `corvoLugar`). Centralizados, no fluxo: nada fica por cima.
+              <div className="flex shrink-0 flex-col items-center gap-2">
+                <ModeloResumoFoto
+                  fonte={draft}
+                  nome={draft.nome}
+                  className="h-14 w-14"
+                  zoom
+                />
+                {corvoLugar === "cabecalho" && mascoteCorvo}
+              </div>
             )}
             <div className="min-w-0 flex-1">
               <DialogTitle className="flex flex-wrap items-center gap-2">
@@ -2148,9 +2169,7 @@ function PlanejamentoDetailConteudo({
         <div
           ref={colabScopeRef}
           className={cn(
-            "flex-1 min-h-0 overflow-y-auto px-6",
-            // Corvo (T5): respiro embaixo para o mascote (canto inferior esquerdo) não cobrir o último campo.
-            corvoVisivel ? "pb-24" : "pb-4",
+            "flex-1 min-h-0 overflow-y-auto px-6 pb-4",
             // R1 (guardião): o `disabled` do fieldset não impede o Radix (Select/Combobox/Popover)
             // de abrir — ele abre no `pointerdown`, antes do React re-renderizar como bloqueado.
             // `pointer-events-none` no container barra esse pointerdown; o teclado já é coberto
@@ -2753,20 +2772,10 @@ function PlanejamentoDetailConteudo({
         </fieldset>
         )}
         </div>
-        {/* Corvo (T5): IRMÃO do container rolável, DENTRO do invólucro `relative` e ANTES do rodapé — fica acima da barra de ações e não rola com o conteúdo.
-            Fora de todo `fieldset`/`ReadOnlyScope`: quem só VÊ o card também clica o corvo. */}
-        {corvoVisivel && (
-          <CorvoMascote
-            contador={corvo.fala.contador}
-            balao={corvo.balaoVisivel}
-            silenciado={corvo.silenciado}
-            mobile={isMobile}
-            onAbrir={corvo.abrirJanela}
-            onBalaoFechado={corvo.fecharBalao}
-            segurarBalao={corvo.segurarBalao}
-            conferencia={corvo.fala.conferencia}
-          />
-        )}
+        {/* Corvo (T5), lugar "fora" (tela ≥ 640 px): IRMÃO do container rolável, DENTRO do invólucro `relative` e ANTES do rodapé — fica acima da barra de ações, não rola com o conteúdo e
+            mora FORA da borda esquerda da ficha, na área escura (continua dentro do Sheet no DOM: o Sheet é modal e um corvo de fora faria o clique FECHAR a ficha).
+            Fora de todo `fieldset`/`ReadOnlyScope`: quem só VÊ o card também clica o corvo. (O lugar "cabecalho" é o da coluna da foto, lá em cima.) */}
+        {corvoLugar === "fora" && mascoteCorvo}
         </div>
 
         {/* F3.3 — rodapé do mockup (gen_main.py:118-124): Voltar · Excluir · [Para enviar, falta…] · ⋯ · [Enviar Ordem de

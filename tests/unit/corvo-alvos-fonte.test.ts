@@ -5,8 +5,10 @@
  * em silêncio no cabeçalho da seção. Por isso a conta é conferida aqui, com a tabela `ALVO_DA_CONDICAO` (`src/lib/corvo/alvos.ts`) como fonte:
  *   • todo alvo `campo`/`botao` do catálogo tem a marca no JSX (menos as exceções DOCUMENTADAS abaixo) e nenhuma marca é órfã (chave que ninguém aponta);
  *   • as marcas do próprio hook (`status_planejamento`, `lacrado`, `ref`) e os 2 botões do rodapé existem;
- *   • a montagem: o mascote é IRMÃO do container rolável e vem ANTES do rodapé; a janela fica depois do rodapé, ao lado do `UnsavedChangesGuard`; os dois
- *     fora de qualquer `fieldset`; nunca no Dialog do card novo; o hook liga `salvouEm`, as travas (incl. o lacre) e o voo;
+ *   • a montagem: UM mascote só, montado num de dois lugares pelo MESMO corte do Sheet (`sm` = 40rem): FORA da borda esquerda da ficha (irmão do container rolável,
+ *     antes do rodapé; tela ≥ 640 px) ou no CABEÇALHO, abaixo da foto (tela < 640 px); a janela fica depois do rodapé, ao lado do `UnsavedChangesGuard`; o mascote
+ *     fora de qualquer `fieldset` no lugar "fora" e só no fieldset do cabeçalho no "cabecalho"; a janela fora de todos; nunca no Dialog do card novo; o hook liga
+ *     `salvouEm`, as travas (incl. o lacre) e o voo;
  *   • `foco.ts` nunca acha o corvo por `data-testid`.
  * Regex em IDENTIFICADORES e atributos, nunca em número de linha. Se uma âncora quebrar: a tela mudou — releia o JSX e ajuste a marca E este teste.
  */
@@ -143,25 +145,61 @@ describe("montagem no `PlanejamentoDetail` (ordem real, fora dos fieldsets, só 
     return (trecho.match(/<fieldset\b/g) ?? []).length - (trecho.match(/<\/fieldset>/g) ?? []).length;
   };
 
-  it("o mascote é IRMÃO do container rolável (ambos dentro do invólucro `relative`) e vem ANTES do rodapé; a janela vem DEPOIS do rodapé, junto do UnsavedChangesGuard", () => {
+  // Os dois lugares do MESMO elemento (`mascoteCorvo`, montado UMA vez antes do `conteudo`): `{corvoLugar === "fora" && mascoteCorvo}` e `{corvoLugar === "cabecalho" && mascoteCorvo}`.
+  const SLOT_FORA = '{corvoLugar === "fora" && mascoteCorvo}';
+  const SLOT_CABECALHO = '{corvoLugar === "cabecalho" && mascoteCorvo}';
+
+  it("UM só `<CorvoMascote>` no arquivo (nunca dois montados: o `foco.ts` conta com 1), posto em UM de dois lugares", () => {
+    const codigo = semComentarios(plan);
+    expect((codigo.match(/<CorvoMascote\b/g) ?? []).length).toBe(1);
+    expect((codigo.match(/\bmascoteCorvo\b/g) ?? []).length).toBe(3); // a const + os 2 lugares
+    expect(codigo).toContain(SLOT_FORA);
+    expect(codigo).toContain(SLOT_CABECALHO);
+    // o elemento nasce antes do `conteudo` e só existe com `corvoVisivel` (card existente, semeado, não lançado)
+    expect(idx("const mascoteCorvo = corvoVisivel ? (")).toBeLessThan(idx("const conteudo = ("));
+    expect(plan).toMatch(/const mascoteCorvo = corvoVisivel \? \(\s*<CorvoMascote\b[\s\S]*?\/>\s*\) : null;/);
+  });
+
+  it("lugar FORA: o mascote é IRMÃO do container rolável (ambos dentro do invólucro `relative`) e vem ANTES do rodapé, fechando o invólucro logo depois — não rola com o conteúdo; a janela vem DEPOIS do rodapé, junto do UnsavedChangesGuard", () => {
     // o plano dizia "depois do rodapé, antes do UnsavedChangesGuard" para o MASCOTE: errado (o mascote não pode ficar no rodapé nem rolar com o conteúdo); isso vale só para a JANELA
     expect(plan).toMatch(/<div className="relative flex-1 min-h-0 flex flex-col">\s*<div\s+ref=\{colabScopeRef\}/);
     const rolavel = idx("ref={colabScopeRef}");
-    const mascote = idx("<CorvoMascote");
+    const fora = idx(SLOT_FORA);
     const rodape = idx('<div className="shrink-0 border-t bg-background px-4 py-3 flex flex-wrap items-center gap-2">');
     const janela = idx("<CorvoJanela");
     const guarda = idx("<UnsavedChangesGuard confirm");
-    expect(rolavel).toBeLessThan(mascote);
-    expect(mascote).toBeLessThan(rodape);
+    expect(rolavel).toBeLessThan(fora);
+    expect(fora).toBeLessThan(rodape);
     expect(rodape).toBeLessThan(janela);
     expect(Math.abs(janela - guarda)).toBeLessThan(800);
-    // o mascote fecha o invólucro logo depois: `</div>` do invólucro antes do rodapé
-    expect(plan.slice(mascote, rodape)).toMatch(/\/>\s*\)\}\s*<\/div>\s*\{\/\*/);
+    // o lugar "fora" fecha o invólucro logo depois: `</div>` do invólucro antes do rodapé
+    expect(plan.slice(fora, rodape)).toMatch(/^\{corvoLugar === "fora" && mascoteCorvo\}\s*<\/div>\s*\{\/\*/);
   });
 
-  it("mascote e janela ficam FORA de todo `fieldset` (o `disabled` do fieldset mataria o clique de quem só VÊ o card)", () => {
-    expect(fieldsetsAbertosEm(idx("<CorvoMascote"))).toBe(0);
+  it("lugar CABEÇALHO: na coluna da esquerda do cabeçalho, logo DEPOIS da foto do modelo e antes do título — no fluxo, só no card existente (`isEdit`)", () => {
+    const foto = idx("<ModeloResumoFoto");
+    const cab = idx(SLOT_CABECALHO);
+    const titulo = idx('<div className="min-w-0 flex-1">');
+    expect(foto).toBeLessThan(cab);
+    expect(cab).toBeLessThan(titulo);
+    // a foto e o corvo dividem UMA coluna (foto em cima, corvo embaixo, centralizados): é a coluna que o `isEdit &&` já guardava
+    const coluna = plan.slice(plan.lastIndexOf("{isEdit && (", foto), titulo);
+    expect(coluna).toMatch(/\{isEdit && \(\s*(?:\/\/[^\n]*\n\s*)*<div className="flex shrink-0 flex-col items-center gap-2">\s*<ModeloResumoFoto/);
+    expect(coluna).toContain(SLOT_CABECALHO);
+  });
+
+  it("fora: o mascote e a janela ficam FORA de todo `fieldset` (o `disabled` do fieldset mataria o clique de quem só VÊ o card); no cabeçalho o mascote mora SÓ no fieldset do cabeçalho — onde o leitor segue clicando porque o botão é `BotaoNavegacao` (span role=button), nunca `<button>`", () => {
+    expect(fieldsetsAbertosEm(idx(SLOT_FORA))).toBe(0);
     expect(fieldsetsAbertosEm(idx("<CorvoJanela"))).toBe(0);
+    // cabeçalho: dentro do fieldset do cabeçalho (1 aberto) e esse é o `sheet-fora-peca-teste-cabecalho` (o que o `barraPonteiroFora` pode deixar com pointer-events-none)
+    const cab = idx(SLOT_CABECALHO);
+    expect(fieldsetsAbertosEm(cab)).toBe(1);
+    expect(plan.slice(plan.lastIndexOf("<fieldset", cab), cab)).toContain('data-testid="sheet-fora-peca-teste-cabecalho"');
+    // por isso o botão do corvo NÃO pode ser um <button> (morreria no fieldset disabled) e tem de reabilitar o mouse (`pointer-events-auto`, do BotaoNavegacao)
+    const mascote = ler(`${DET}/corvo/CorvoMascote.tsx`);
+    expect(semComentarios(mascote)).not.toMatch(/<button\b/);
+    expect(semComentarios(mascote)).toMatch(/<BotaoNavegacao\s+como="span"/);
+    expect(ler("src/components/shared/leitura-navegavel.tsx")).toContain("pointer-events-auto cursor-pointer");
   });
 
   it("só no card EXISTENTE e semeado (`corvoAtivoDe`: quem não vê o Desenvolvimento não espera a ficha); o card lançado não tem corvo; o Dialog do card novo nunca monta", () => {
@@ -170,7 +208,7 @@ describe("montagem no `PlanejamentoDetail` (ordem real, fora dos fieldsets, só 
     expect(plan).toMatch(/const fichaFalhou = ficha\.habilitada && !ficha\.carregado && ficha\.dados\.cargaErro;/);
     expect(ler(`${DET}/ficha/useFichaDados.ts`)).toMatch(/condicoesErro,\s[\s\S]*cargaErro,/);
     expect(plan).toMatch(/const corvoVisivel = corvoAtivo && !lancado;/);
-    expect(plan).toMatch(/\{corvoVisivel && \(\s*<CorvoMascote/);
+    expect(plan).toMatch(/const mascoteCorvo = corvoVisivel \? \(\s*<CorvoMascote/); // o mascote só existe com `corvoVisivel`, num lugar ou no outro
     expect(plan).toMatch(/\{corvoVisivel && modeloId && \(\s*<CorvoJanela/);
     // o hook recebe `ativo` (não fala nem pergunta nada à RPC fora disso)
     expect(plan).toMatch(/ativo: corvoAtivo,/);
@@ -178,8 +216,10 @@ describe("montagem no `PlanejamentoDetail` (ordem real, fora dos fieldsets, só 
     expect(plan).toMatch(/\) : \(\s*\/\/ Criar card NOVO/);
   });
 
-  it("o scroller ganha respiro embaixo quando o corvo aparece (`pb-24`), para o mascote não cobrir o último campo", () => {
-    expect(plan).toMatch(/corvoVisivel \? "pb-24" : "pb-4"/);
+  it("o scroller NÃO ganha mais respiro extra embaixo por causa do corvo (ele saiu de cima do conteúdo): `pb-4` sempre, sem `pb-24` condicional", () => {
+    expect(plan).not.toMatch(/corvoVisivel \? "pb-24"/);
+    expect(plan).not.toContain("pb-24");
+    expect(plan).toMatch(/"flex-1 min-h-0 overflow-y-auto px-6 pb-4",/);
   });
 
   it("o `salvouEm` sobe no INÍCIO do `aoSalvar` (antes de qualquer `await`)", () => {
@@ -252,8 +292,21 @@ describe("montagem no `PlanejamentoDetail` (ordem real, fora dos fieldsets, só 
     expect(plan).toMatch(/const \{ voarAte \} = useVooDoCorvo\(\{ scopeRef: colabScopeRef, abrirSecao \}\);/);
     expect(plan).toMatch(/onIrAte=\{\(item\) => voarAte\(item\.alvo\)\}/);
     expect((plan.match(/voarAte\(/g) ?? []).length).toBe(1);
-    expect(plan).toMatch(/mobile=\{isMobile\}/);
-    expect(plan).toMatch(/const isMobile = useIsMobile\(\);/);
+  });
+
+  it("o lugar do corvo segue o MESMO corte do Sheet: `sm` = 40rem (= 640 px), não os 768 px do `useIsMobile` — e o valor inicial é síncrono (≥ 640 enquanto não há matchMedia)", () => {
+    const codigo = semComentarios(plan);
+    expect(codigo).toMatch(/const corvoLugar: "fora" \| "cabecalho" = useMediaQuery\("\(min-width: 40rem\)", true\) \? "fora" : "cabecalho";/);
+    expect(codigo).toMatch(/<CorvoMascote\b[\s\S]*?lugar=\{corvoLugar\}/);
+    expect(codigo).not.toMatch(/mobile=\{/);
+    expect(codigo).not.toContain("useIsMobile"); // ele só servia ao corvo
+    expect(codigo).toContain('import { useMediaQuery } from "@/hooks/use-media-query";');
+    // o corte do Sheet: `size="editor"` = `sm:w-[70vw]` (Tailwind: `sm` = 40rem) e ninguém redefiniu o breakpoint
+    expect(ler("src/components/ui/sheet.tsx")).toMatch(/editor: "w-full sm:w-\[70vw\] sm:max-w-\[70vw\]"/);
+    expect(codigo).toMatch(/<SheetContentNavegavel[\s\S]*?size="editor"/);
+    expect(ler("src/styles.css")).not.toMatch(/--breakpoint-sm/);
+    // a cópia do corte NÃO mora no mascote: ele só recebe o `lugar` por prop
+    expect(ler(`${DET}/corvo/CorvoMascote.tsx`)).not.toMatch(/matchMedia|useMediaQuery|useIsMobile/);
   });
 
   it("os destinos seguem o 'pode ir para' da loja: o `useFichaKanban` expõe `transicoes` pela origem SALVA e o `useCorvo` as repassa a `destinosDoCorvo`", () => {

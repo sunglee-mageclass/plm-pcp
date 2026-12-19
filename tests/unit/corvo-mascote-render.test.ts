@@ -115,7 +115,7 @@ const emPasso2 = async (o: Partial<PropsJanela> = {}) => {
 
 type PropsMascote = Parameters<typeof CorvoMascote>[0];
 const propsMascote = (o: Partial<PropsMascote> = {}): PropsMascote => ({
-  contador: 3, balao: null, silenciado: false, mobile: false, onAbrir: vi.fn(), onBalaoFechado: vi.fn(), ...o,
+  contador: 3, balao: null, silenciado: false, lugar: "fora", onAbrir: vi.fn(), onBalaoFechado: vi.fn(), ...o,
 });
 const mascote = (o: Partial<PropsMascote> = {}) => createElement(CorvoMascote, propsMascote(o));
 const botaoCorvo = (c: ParentNode) => c.querySelector<HTMLElement>('[data-testid="corvo-botao"]')!;
@@ -216,32 +216,98 @@ describe("CorvoMascote — botão, contador e balão", () => {
     expect(c.querySelector('[data-testid="corvo-contador"]')!.textContent).toBe("2");
   });
 
-  it("canto inferior ESQUERDO, 64 px (desktop) / 48 px (mobile) e o balão usa a largura útil no celular", async () => {
-    const d = await montar(mascote({ balao: "Oi" }));
-    const raiz = d.c.querySelector('[data-testid="corvo"]')!.getAttribute("class")!;
-    expect(raiz).toMatch(/\babsolute\b/);
-    expect(raiz).toMatch(/\bleft-3\b/);
-    expect(raiz).toMatch(/\bbottom-3\b/);
+  // ── ONDE o corvo fica (pedido do dono: "na área escura, para não poluir a ficha e cobrir dados") ─────────────────────────────────────────────
+  // `lugar="fora"` (tela ≥ 640 px, onde o Sheet de 70vw deixa uma área escura à esquerda): FORA da borda esquerda da ficha, ainda DENTRO do DOM do Sheet
+  // (o Sheet é modal: um corvo fora dele faria o clique FECHAR a ficha). `lugar="cabecalho"` (< 640 px, a ficha ocupa a tela toda): NO FLUXO do cabeçalho.
+  // happy-dom não tem layout: aqui se prova o que o navegador usa para posicionar (as classes); as MEDIDAS reais (getBoundingClientRect) vão no relatório do navegador.
+  it('lugar="fora": à ESQUERDA da ficha (right-full + folga), fora da ficha, botão de 64 px; o balão sobe alinhado à DIREITA do corvo e cabe nos 30vw da área escura', async () => {
+    const d = await montar(mascote({ balao: "Oi", lugar: "fora" }));
+    const raiz = d.c.querySelector('[data-testid="corvo"]')!;
+    const cls = raiz.getAttribute("class")!;
+    expect(raiz.getAttribute("data-lugar")).toBe("fora");
+    for (const c of ["absolute", "right-full", "mr-4", "bottom-3"]) expect(cls, c).toMatch(new RegExp(`(^|\\s)${c}(\\s|$)`));
+    expect(cls).not.toMatch(/\bleft-3\b/); // o canto de DENTRO da ficha (cobria dados) não existe mais
     expect(botaoCorvo(d.c).getAttribute("class")).toMatch(/\bsize-16\b/);
-    expect(d.c.querySelector('[data-testid="corvo-balao"]')!.getAttribute("class")).not.toMatch(/100vw/);
-    await d.rerender(mascote({ balao: "Oi", mobile: true }));
-    expect(botaoCorvo(d.c).getAttribute("class")).toMatch(/\bsize-12\b/);
-    expect(botaoCorvo(d.c).getAttribute("class")).not.toMatch(/\bsize-16\b/);
-    expect(d.c.querySelector('[data-testid="corvo-balao"]')!.getAttribute("class")).toMatch(/max-w-\[calc\(100vw-2rem\)\]/);
+    expect(botaoCorvo(d.c).getAttribute("class")).not.toMatch(/\bsize-12\b/);
+    const balao = d.c.querySelector('[data-testid="corvo-balao"]')!.getAttribute("class")!;
+    // sobe (bottom-full), alinhado à DIREITA do corvo (right-0 left-auto): ele cresce para a ESQUERDA, para dentro da área escura, nunca para cima da ficha
+    for (const c of ["bottom-full", "right-0", "left-auto", "mb-3"]) expect(balao, c).toMatch(new RegExp(`(^|\\s)${c}(\\s|$)`));
+    expect(balao).not.toMatch(/\bleft-0\b/);
+    // largura: no máximo 236 px E no máximo o que sobra dos 30vw da área escura (a 640 px são 192 px: 30vw − 2rem de margem = 160 px)
+    expect(balao).toContain("max-w-[min(236px,calc(30vw_-_2rem))]");
+    expect(balao).not.toMatch(/100vw/);
+    // a seta acompanha o corvo: no canto DIREITO do balão, apontando para baixo
+    const seta = d.c.querySelector('[data-testid="corvo-balao"] > span[aria-hidden="true"]')!.getAttribute("class")!;
+    expect(seta).toMatch(/\bright-6\b/);
+    expect(seta).toMatch(/-bottom-1\.5/);
+    expect(seta).not.toMatch(/\bleft-6\b/);
+    expect(seta).toMatch(/border-r/);
+    expect(seta).toMatch(/border-b/);
   });
 
-  it("não cobre a barra de ações nem o que está embaixo: o invólucro e o BALÃO deixam o mouse/toque passar (SÓ o botão recebe clique) e fica abaixo do Dialog (z-50)", async () => {
-    const { c } = await montar(mascote({ balao: "Oi" }));
-    const raiz = c.querySelector('[data-testid="corvo"]')!.getAttribute("class")!;
-    expect(raiz).toMatch(/pointer-events-none/);
-    expect(raiz).toMatch(/\bz-10\b/);
-    expect(botaoCorvo(c).getAttribute("class")).toMatch(/pointer-events-auto/);
-    // revisão do desenho, item 5: o balão cobre campos e cabeçalhos por 6 s (no celular ocupa a largura toda) — não pode engolir o toque no que está embaixo
-    const balao = c.querySelector('[data-testid="corvo-balao"]')!.getAttribute("class")!;
-    expect(balao).toMatch(/\bpointer-events-none\b/);
-    expect(balao).not.toMatch(/pointer-events-auto/);
-    // e ele some sozinho / ao clicar no corvo: nada nele precisa receber clique (sem botão, link ou campo dentro)
-    expect(c.querySelector('[data-testid="corvo-balao"]')!.querySelector("button, a, input, select, textarea, [role=button], [tabindex]")).toBeNull();
+  it('lugar="cabecalho": NO FLUXO (sem absolute, sem right-full/left-3/bottom-3), botão de 48 px; o balão abre para BAIXO, alinhado à esquerda, na largura da tela menos as margens, com a seta para cima', async () => {
+    const d = await montar(mascote({ balao: "Oi", lugar: "cabecalho" }));
+    const raiz = d.c.querySelector('[data-testid="corvo"]')!;
+    const cls = raiz.getAttribute("class")!;
+    expect(raiz.getAttribute("data-lugar")).toBe("cabecalho");
+    expect(cls).not.toMatch(/\babsolute\b/); // ocupa o seu lugar no cabeçalho: não cobre dado nenhum
+    expect(cls).toMatch(/\brelative\b/); // só serve de âncora do balão
+    for (const c of ["right-full", "left-3", "bottom-3", "mr-4"]) expect(cls, c).not.toMatch(new RegExp(`(^|\\s)${c}(\\s|$)`));
+    expect(botaoCorvo(d.c).getAttribute("class")).toMatch(/\bsize-12\b/);
+    expect(botaoCorvo(d.c).getAttribute("class")).not.toMatch(/\bsize-16\b/);
+    const balao = d.c.querySelector('[data-testid="corvo-balao"]')!.getAttribute("class")!;
+    for (const c of ["top-full", "left-0", "mt-3"]) expect(balao, c).toMatch(new RegExp(`(^|\\s)${c}(\\s|$)`));
+    expect(balao).not.toMatch(/\bbottom-full\b/);
+    expect(balao).not.toMatch(/\bright-0\b/);
+    expect(balao).toContain("max-w-[calc(100vw-3rem)]"); // 24 px de cada lado (o px-6 do cabeçalho)
+    const seta = d.c.querySelector('[data-testid="corvo-balao"] > span[aria-hidden="true"]')!.getAttribute("class")!;
+    expect(seta).toMatch(/\bleft-6\b/);
+    expect(seta).toMatch(/-top-1\.5/);
+    expect(seta).not.toMatch(/-bottom-1\.5/);
+    expect(seta).toMatch(/border-l/);
+    expect(seta).toMatch(/border-t/);
+  });
+
+  it("é UM mascote só, que muda de lugar pela prop (nada de dois elementos: o `foco.ts` acha o botão por `querySelector` e conta com 1); o balão e o contador acompanham", async () => {
+    const d = await montar(mascote({ balao: "Oi", lugar: "fora", contador: 4 }));
+    for (const lugar of ["cabecalho", "fora", "cabecalho"] as const) {
+      await d.rerender(mascote({ balao: "Oi", lugar, contador: 4 }));
+      expect(d.c.querySelectorAll('[data-testid="corvo"]')).toHaveLength(1);
+      expect(d.c.querySelectorAll("[data-corvo-botao]")).toHaveLength(1);
+      expect(d.c.querySelectorAll('[data-testid="corvo-balao"]')).toHaveLength(1);
+      expect(d.c.querySelector('[data-testid="corvo-contador"]')!.textContent).toBe("4");
+    }
+  });
+
+  it("fica visível sobre o fundo escuro nos dois temas: o botão e o balão só usam tokens (nenhuma cor solta) e, no lugar 'fora', ganham contorno CLARO (sidebar-foreground) e foco claro", async () => {
+    const d = await montar(mascote({ balao: "Oi", lugar: "fora" }));
+    const botao = botaoCorvo(d.c).getAttribute("class")!;
+    const balao = d.c.querySelector('[data-testid="corvo-balao"]')!.getAttribute("class")!;
+    expect(botao).toMatch(/\bborder-sidebar-foreground\b/);
+    expect(botao).toMatch(/focus-visible:outline-sidebar-foreground/);
+    expect(balao).toMatch(/\bborder-sidebar-foreground\b/);
+    expect(d.c.querySelector('[data-testid="corvo-balao"] > span[aria-hidden="true"]')!.getAttribute("class")).toMatch(/\bborder-sidebar-foreground\b/);
+    // no cabeçalho (sobre a própria ficha, que já contrasta) o contorno é o de sempre e o foco é o padrão do sistema (--ring)
+    await d.rerender(mascote({ balao: "Oi", lugar: "cabecalho" }));
+    expect(botaoCorvo(d.c).getAttribute("class")).not.toMatch(/sidebar-foreground/);
+    expect(d.c.querySelector('[data-testid="corvo-balao"]')!.getAttribute("class")).not.toMatch(/sidebar-foreground/);
+  });
+
+  it("não cobre a barra de ações nem o que está embaixo: o invólucro e o BALÃO deixam o mouse/toque passar (SÓ o botão recebe clique) e fica abaixo do Dialog (z-50) — nos DOIS lugares", async () => {
+    for (const lugar of ["fora", "cabecalho"] as const) {
+      const { c } = await montar(mascote({ balao: "Oi", lugar }));
+      const raiz = c.querySelector('[data-testid="corvo"]')!.getAttribute("class")!;
+      expect(raiz, lugar).toMatch(/pointer-events-none/);
+      expect(raiz, lugar).toMatch(/\bz-10\b/);
+      expect(botaoCorvo(c).getAttribute("class"), lugar).toMatch(/pointer-events-auto/);
+      // revisão do desenho, item 5: o balão cobre campos e cabeçalhos por 6 s (no celular ocupa a largura toda) — não pode engolir o toque no que está embaixo
+      const balao = c.querySelector('[data-testid="corvo-balao"]')!.getAttribute("class")!;
+      expect(balao, lugar).toMatch(/\bpointer-events-none\b/);
+      expect(balao, lugar).not.toMatch(/pointer-events-auto/);
+      // e ele some sozinho / ao clicar no corvo: nada nele precisa receber clique (sem botão, link ou campo dentro)
+      expect(c.querySelector('[data-testid="corvo-balao"]')!.querySelector("button, a, input, select, textarea, [role=button], [tabindex]"), lugar).toBeNull();
+      await act(async () => root!.unmount()); el!.remove(); root = null;
+    }
   });
 
   it("className de fora é mesclado depois dos padrões (a T5 pode ajustar a posição)", async () => {
@@ -1315,6 +1381,29 @@ describe("fonte — tema, movimento reduzido e regras do repo", () => {
     it("o teste enxerga o problema de antes: o `--warning` cru NÃO chega a 3:1 no tema claro (senão o token novo seria à toa)", () => {
       const pior = Math.min(...SUPERFICIES.map((s) => razao(cor(temas.claro, "warning"), cor(temas.claro, s))));
       expect(pior).toBeLessThan(3);
+    });
+
+    // ── a ÁREA ESCURA onde o corvo mora (lugar="fora"): a cortina do Sheet, `bg-black/80`, sobre o que estiver atrás ───────────────────────────
+    // O que está atrás pode ser de qualquer cor, então vale o PIOR caso para tinta CLARA: fundo branco sob a cortina → 20% de luz (sRGB, mistura na gama) = cinza #333.
+    // Contra ele, o contorno do botão e do balão, o anel de foco (sidebar-foreground: clara nos dois temas, é a tinta da barra lateral escura) e o contador (warning) têm de dar ≥ 3:1.
+    const cinzaDaCortina = (opacidadePreto: number): Lab => {
+      const c = 1 - opacidadePreto; // sRGB do fundo branco depois da cortina
+      const linearC = c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+      return [Math.cbrt(linearC), 0, 0]; // cinza: em oklab a luz linear é L³
+    };
+    it("a cortina do Sheet é bg-black/80 (a premissa da conta abaixo): se mudar, a conta e o contorno do corvo precisam ser revistos", () => {
+      expect(ler("src/components/ui/sheet.tsx")).toMatch(/SheetOverlay[\s\S]*?fixed inset-0 z-50 bg-black\/80/);
+    });
+    for (const nome of ["claro", "escuro"] as const) {
+      for (const tinta of ["sidebar-foreground", "warning"]) {
+        it(`${nome}: ${tinta} tem ≥ 3:1 contra a cortina (pior caso: fundo branco sob bg-black/80)`, () => {
+          const r = razao(cor(temas[nome], tinta), cinzaDaCortina(0.8));
+          expect(r, `${nome} ${tinta} × cortina: ${r.toFixed(2)}:1`).toBeGreaterThanOrEqual(3);
+        });
+      }
+    }
+    it("o teste enxerga o problema: o `--foreground` do tema CLARO (tinta escura) NÃO chega a 3:1 na cortina — por isso o corvo de fora usa sidebar-foreground", () => {
+      expect(razao(cor(temas.claro, "foreground"), cinzaDaCortina(0.8))).toBeLessThan(3);
     });
   });
 });
