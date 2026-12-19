@@ -5,6 +5,7 @@ import { createElement, useMemo } from "react";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { colunasTravadas, lerEstados, textoExcluirTravado, textoSelo } from "@/lib/integracao/trava";
+import { textoNaoExcluidos } from "@/lib/lacrado-excluir";
 import { omitirColunasTravadas, resolverColunasTravadas, toastDescartadasPelaIntegracao } from "@/components/planejamento/planejamento-detail/usePlanejamentoSave";
 import { emptyDraft, type Draft } from "@/components/planejamento/modelo-shared";
 import { InfoGeraisSecao } from "@/components/planejamento/planejamento-detail/InfoGeraisSecao";
@@ -89,7 +90,7 @@ describe("F4 — Sheet do Planejamento espelha a trava", () => {
     expect(s).toMatch(/podeEditarSkus=\{podeEditarPlanejamento && !travaIntegracao\.has\("sku"\)\}/);
     expect(s).toMatch(/<fieldset disabled=\{travaIntegracao\.has\("fotos_modelo"\)\} className="contents">/);
     expect(s).toMatch(/<SeloIntegracao estado=\{estadoIntegracao\} \/>/);
-    expect(s).toMatch(/variant="destructive" disabled=\{!!estadoIntegracao\}/);
+    expect(s).toMatch(/variant="destructive" disabled=\{!!estadoIntegracao \|\| lacre\.lacrado\}/); // a Integração segue travando; o produto fechado (lacrado) é o outro motivo (junta, item 5)
     expect(s).toMatch(/travaIntegracao=\{travaIntegracao\}/);
   });
   it("D34/R8: preço trava SÓ o campo marcado — interno/importado por coluna; revenda: varejo + markup varejo; atacado livre", () => {
@@ -2101,18 +2102,16 @@ describe("Final-review m2 — Excluir travado no card da lista + bulk delete pul
     const ocorrencias = s.match(/onClick=\{onExcluir\} disabled=\{!!excluirTravado\} title=\{excluirTravado \?\? undefined\}/g) ?? [];
     expect(ocorrencias.length).toBe(2);
   });
-  it("a prop excluirTravado é calculada com textoExcluirTravado(estadosIntegracao[m.id].estado)", () => {
-    expect(s).toMatch(/excluirTravado=\{estadosIntegracao\[m\.id\] \? textoExcluirTravado\(estadosIntegracao\[m\.id\]\.estado\) : null\}/);
+  it("a prop excluirTravado é calculada com textoExcluirTravado(estadosIntegracao[m.id].estado) — a Integração vem PRIMEIRO; o lacre (junta, item 5) só entra depois dela", () => {
+    expect(s).toMatch(/excluirTravado=\{motivoExcluirTravado\(\{ integracao: estadosIntegracao\[m\.id\] \? textoExcluirTravado\(estadosIntegracao\[m\.id\]\.estado\) : null, fechado: m\.lacrado === true \}\)\}/);
   });
-  it("bulkDel filtra os ids travados ANTES do .delete(), e o toast nomeia quantos foram pulados (texto PT exato)", () => {
-    expect(s).toMatch(/const ids = idsSelecionados\.filter\(\(id\) => !estadosIntegracao\[id\]\);/);
-    expect(s).toMatch(/const travados = idsSelecionados\.length - ids\.length;/);
-    expect(s).toContain('toast.warning(`${travados} produto(s) integrável/integrado não foram excluídos (travados pela Integração).`);');
+  it("bulkDel separa os travados ANTES do .delete() (agora em `excluirCardsEmLote`, Integração primeiro) e o toast nomeia quantos foram pulados (texto PT exato)", () => {
+    expect(s).toContain("integracao: (id) => !!estadosIntegracao[id],");
+    expect(s).toContain("excluirCardsEmLote({");
+    expect(s).toContain("textoNaoExcluidos({ travadosIntegracao: travados, fechados })");
   });
-  it("prova PURA do texto exato do toast (mesma interpolação que o código de produção usa)", () => {
-    const travados = 2;
-    const texto = `${travados} produto(s) integrável/integrado não foram excluídos (travados pela Integração).`;
-    expect(texto).toBe("2 produto(s) integrável/integrado não foram excluídos (travados pela Integração).");
+  it("prova PURA do texto exato do toast (o mesmo que o código de produção usa)", () => {
+    expect(textoNaoExcluidos({ travadosIntegracao: ["a", "b"], fechados: [] })).toBe("2 produto(s) integrável/integrado não foram excluídos (travados pela Integração).");
   });
 });
 

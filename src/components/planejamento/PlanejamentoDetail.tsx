@@ -97,6 +97,7 @@ import { sugestaoInteligente } from "@/lib/markup/sugestao";
 import { FechamentoBarra, FechamentoResumoSelo } from "@/components/planejamento/planejamento-detail/FechamentoBarra";
 import { useFechamento } from "@/components/planejamento/planejamento-detail/useFechamento";
 import { LacradoBotao } from "@/components/planejamento/planejamento-detail/LacradoBotao";
+import { motivoExcluirTravado } from "@/lib/lacrado-excluir";
 import { useLacrado } from "@/components/planejamento/planejamento-detail/useLacrado";
 import {
   algumaCorTemGrade, estadoBotaoLacrado, gradeCompradaTemPeca, lacreDaLinha, proporcoesIguais, textoDesfeitoPeloLacre, textoGateOrdemLacrado, textoGradeLacrada, TEXTO_FECHAR_LACRADO,
@@ -1625,7 +1626,12 @@ function PlanejamentoDetailConteudo({
       if (error) throw error;
     },
     onSuccess: () => { toast.success("Modelo excluído"); qc.invalidateQueries({ queryKey: ["otb-orcamento"] }); onSaved(); onClose(); },
-    onError: (e: any) => toast.error(mensagemErro(e)),
+    // Recusou (ex.: o lacre chegou no meio e o banco barrou): relê o card e a lista — o Excluir passa a vir desabilitado com o motivo.
+    onError: (e: any) => {
+      toast.error(mensagemErro(e));
+      void qc.invalidateQueries({ queryKey: ["modelo", modeloId] });
+      void qc.invalidateQueries({ queryKey: ["modelos-planejamento"] });
+    },
   });
 
   // Condições que faltam p/ Enviar a Ordem de Criação (mostradas no tooltip do botão).
@@ -2672,13 +2678,14 @@ function PlanejamentoDetailConteudo({
           <fieldset disabled={perm.sheetSomenteLeitura} className={cn("contents", barraPonteiroFora)} data-testid="sheet-rodape-acoes">
           {/* Excluir: logo ao lado do Voltar (só no modo edição). P-53 A: ação de ciclo do Planejamento. */}
           {isEdit && perm.podeAcoesPlanejamento && (
-            <Button variant="destructive" disabled={!!estadoIntegracao} onClick={() => setConfirmDel(true)} aria-label="Excluir" className="shrink-0 max-sm:aspect-square max-sm:px-0">
+            <Button variant="destructive" disabled={!!estadoIntegracao || lacre.lacrado} onClick={() => setConfirmDel(true)} aria-label="Excluir" className="shrink-0 max-sm:aspect-square max-sm:px-0">
               <Trash2 className="h-4 w-4 sm:mr-1" />
               <span className="max-sm:sr-only">Excluir</span>
             </Button>
           )}
-          {isEdit && perm.podeAcoesPlanejamento && estadoIntegracao && (
-            <InfoHover ariaLabel="Por que não exclui">{textoExcluirTravado(estadoIntegracao.estado)}</InfoHover>
+          {/* Por que não exclui: a Integração vem PRIMEIRO; produto fechado (lacrado) é o outro motivo (o banco também recusa). */}
+          {isEdit && perm.podeAcoesPlanejamento && (estadoIntegracao || lacre.lacrado) && (
+            <InfoHover ariaLabel="Por que não exclui">{motivoExcluirTravado({ integracao: estadoIntegracao ? textoExcluirTravado(estadoIntegracao.estado) : null, fechado: lacre.lacrado })}</InfoHover>
           )}
           {/* "Para enviar, falta…" (Dev :3136-3147): cada item abre a seção onde se resolve. Trunca (1 linha). */}
           {mostraFaltas && (

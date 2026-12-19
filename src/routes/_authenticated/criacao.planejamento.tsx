@@ -54,6 +54,7 @@ import { opcoesLancamento, opcoesLancamentoComValores } from "@/lib/lancamentos-
 import { OPCOES_FILTRO_FECHAMENTO, passaFiltroFechamento } from "@/lib/fechamento";
 import { OPCOES_LACRADO, OPCOES_STATUS_FILTRO, opcoesMolde, passaStatusLacradoMolde } from "@/lib/filtros-status-lacrado-molde";
 import { lacreDaLinha, textoLacre } from "@/lib/lacrado";
+import { aoFalharExcluirEmLote, dividirParaExcluir, excluirCardsEmLote, motivoExcluirTravado, textoConfirmarExclusaoEmLote, textoNaoExcluidos } from "@/lib/lacrado-excluir";
 import { useStoreTimezone } from "@/hooks/useStoreTimezone";
 import { useUserPref } from "@/hooks/useUiPrefs";
 import { useGuardaTrocaLista } from "@/components/shared/useGuardaTrocaLista";
@@ -248,32 +249,26 @@ function PlanejamentoPage() {
     qc.invalidateQueries({ predicate: (q) => typeof q.queryKey?.[0] === "string" && (q.queryKey[0] as string).startsWith("plan-tecido") });
   const [confirmBulkDel, setConfirmBulkDel] = useState(false);
   const bulkDel = useMutation({
-    mutationFn: async () => {
-      const idsSelecionados = [...selected];
-      if (!idsSelecionados.length) return { excluidos: 0, travados: 0 };
-      // m2 (final-review) — antes o `.delete().in("id", ids)` incluía os travados: o banco (`fn_integracao_
-      // trava_modelos_del`) recusa a linha DELETE inteira quando 1 dos ids está travado (RLS/trigger operam
-      // por STATEMENT), então o lote inteiro falhava em silêncio pro usuário (só o toast genérico de erro).
-      // Filtra os travados ANTES do delete — os demais excluem normalmente; o toast final soma quantos
-      // ficaram de fora.
-      const ids = idsSelecionados.filter((id) => !estadosIntegracao[id]);
-      const travados = idsSelecionados.length - ids.length;
-      if (!ids.length) return { excluidos: 0, travados };
-      const { error } = await supabase.from("modelos").delete().in("id", ids);
-      if (error) throw error;
-      return { excluidos: ids.length, travados };
-    },
-    onSuccess: ({ excluidos, travados }) => {
+    mutationFn: () =>
+      // m2 (final-review) — o `.delete().in("id", ids)` incluindo os travados fazia o banco recusar o lote INTEIRO (a recusa vale por STATEMENT). Os travados pela Integração e os
+      // produtos FECHADOS (lacrado; o banco recusa `lacrado_card_excluir`) saem da lista ANTES do delete — os demais excluem normalmente; o toast final soma quantos ficaram de fora.
+      excluirCardsEmLote({
+        ids: selected,
+        integracao: (id) => !!estadosIntegracao[id],
+        fechado: (id) => lacradoPorId.get(id) === true,
+        deletar: (ids) => supabase.from("modelos").delete().in("id", ids),
+      }),
+    onSuccess: ({ excluidos, travados, fechados }) => {
       if (excluidos > 0) toast.success(`${excluidos} card(s) excluído(s)`);
-      if (travados > 0) {
-        toast.warning(`${travados} produto(s) integrável/integrado não foram excluídos (travados pela Integração).`);
-      }
+      const aviso = textoNaoExcluidos({ travadosIntegracao: travados, fechados });
+      if (aviso) toast.warning(aviso);
       clearSel(); setConfirmBulkDel(false);
       qc.invalidateQueries({ queryKey: ["modelos-planejamento"] });
       qc.invalidateQueries({ queryKey: ["otb-orcamento"] });
       invalidarPlanTecido();
     },
-    onError: (e: any) => { setConfirmBulkDel(false); toast.error(mensagemErro(e, "Erro ao excluir os cards")); },
+    // Falhou (ex.: o lacre chegou entre a leitura e o DELETE e o banco recusou o lote todo): mostra o erro, relê a lista e MANTÉM a seleção — na próxima tentativa o fechado já sai do lote.
+    onError: (e: any) => { setConfirmBulkDel(false); toast.error(mensagemErro(e, "Erro ao excluir os cards")); aoFalharExcluirEmLote(qc); },
   });
   // Mover a seleção para um mix (update direto via RLS — precedente BulkEditDialog).
   const bulkMoverMix = useMutation({
@@ -574,6 +569,10 @@ function PlanejamentoPage() {
     },
   });
   const estadosIntegracao = useIntegracaoEstados();
+  // Produto fechado (lacrado) por card: o Excluir em lote os separa antes do DELETE e o diálogo diz o que fica.
+  const lacradoPorId = useMemo(() => new Map(modelos.map((m) => [m.id, m.lacrado === true])), [modelos]);
+  const divisaoExclusao = dividirParaExcluir(selected, { integracao: (id) => !!estadosIntegracao[id], fechado: (id) => lacradoPorId.get(id) === true });
+  const confirmarExclusao = textoConfirmarExclusaoEmLote(divisaoExclusao);
   // Estado da MO por serviço (badge do card) — derivado do resumo (`modelo_mo_resumo.estado`):
   // sem_servico | pendente | reprovada | aprovada. Substitui o antigo badge do flag
   // `custo_terceirizados_aprovado` (2 estados) por 4 estados. Sem custo exposto: só `estado`.
@@ -890,7 +889,8 @@ function PlanejamentoPage() {
         precoTravado={colunasTravadas(estadosIntegracao[m.id]).has("preco_venda") ? TEXTO_PRECO_TRAVADO : null}
         // m2 (final-review) — a lista tinha `precoTravado` (T22) mas não travava o Excluir; mirror do
         // que PA/PI/Plan.Tecido já fazem: `disabled` + tooltip com `textoExcluirTravado`.
-        excluirTravado={estadosIntegracao[m.id] ? textoExcluirTravado(estadosIntegracao[m.id].estado) : null}
+        // Lacrado: o produto fechado também não exclui (o banco recusa) — o motivo da Integração vem primeiro.
+        excluirTravado={motivoExcluirTravado({ integracao: estadosIntegracao[m.id] ? textoExcluirTravado(estadosIntegracao[m.id].estado) : null, fechado: m.lacrado === true })}
         onPrecoVenda={(preco) => {
           if (m.origem === "importado") {
             // n2 (Integração, D14): importado grava pelo gravador PRÓPRIO — espelho do ramo revenda logo abaixo
@@ -1489,17 +1489,18 @@ function PlanejamentoPage() {
       <AlertDialog open={confirmBulkDel} onOpenChange={setConfirmBulkDel}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Excluir {selected.size} card(s)?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Exclui os cards selecionados do Planejamento. Esta ação não pode ser desfeita.
-            </AlertDialogDescription>
+            <AlertDialogTitle>{confirmarExclusao.titulo}</AlertDialogTitle>
+            <AlertDialogDescription>{confirmarExclusao.descricao}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancelar</AlertDialogCancel>
-            <AlertDialogAction variant="destructive"
-              onClick={(e) => { e.preventDefault(); bulkDel.mutate(); }} disabled={bulkDel.isPending}>
-              {bulkDel.isPending ? "Excluindo…" : "Excluir"}
-            </AlertDialogAction>
+            <AlertDialogCancel>{confirmarExclusao.cancelar}</AlertDialogCancel>
+            {/* Nada que possa ser excluído (todos fechados/travados): não oferece "Excluir". */}
+            {confirmarExclusao.podeExcluir && (
+              <AlertDialogAction variant="destructive"
+                onClick={(e) => { e.preventDefault(); bulkDel.mutate(); }} disabled={bulkDel.isPending}>
+                {bulkDel.isPending ? "Excluindo…" : "Excluir"}
+              </AlertDialogAction>
+            )}
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

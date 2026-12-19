@@ -48,6 +48,8 @@ import { ImportarDadosDialog } from "@/components/desenvolvimento/importar/Impor
 import { GradeRevendaSecao } from "@/components/planejamento/planejamento-detail/RevendaSetores";
 import { camposParaDuplicar } from "@/components/planejamento/planejamento-detail/helpers";
 import { draftFromModeloRow, emptyDraft } from "@/components/planejamento/modelo-shared";
+import { TEXTO_EXCLUIR_LACRADO } from "@/lib/lacrado-excluir";
+import { textoExcluirTravado } from "@/lib/integracao/trava";
 import {
   CHAVE_FECHAR_LACRADO, MOTIVO_LACRADO_ATUALIZANDO, MOTIVO_LACRADO_SALVE_ANTES, MOTIVO_LACRADO_SEM_PERMISSAO, MOTIVO_LACRADO_SO_LE, TEXTO_COR_COM_GRADE, TEXTO_COR_MUDARIA_ORDEM,
   TEXTO_LACRADO_OUTRA_PESSOA_SALVOU, textoDesfeitoPeloLacre, textoGateOrdemLacrado, textoGradeLacrada,
@@ -851,6 +853,103 @@ describe("I1 — o lacre chega por tempo real com grade NÃO salva na tela", () 
     await abrirSheet();
     await esperar(60);
     expect(toastMock.warning).not.toHaveBeenCalled();
+  });
+});
+
+// ── Excluir produto FECHADO (junta, item 5): o banco recusa `lacrado_card_excluir`; a tela deixa o botão desabilitado com o motivo (a Integração vem primeiro) ─────────────
+describe("Excluir com o produto fechado", () => {
+  const botaoExcluir = () => document.querySelector<HTMLButtonElement>('button[aria-label="Excluir"]');
+  const dicaExcluir = () => document.querySelector<HTMLElement>('[aria-label="Por que não exclui"]');
+  const textoDaDica = async () => {
+    await clicar(dicaExcluir()!);
+    await esperar(30);
+    return document.body.textContent ?? "";
+  };
+  /** A Integração trava o produto (integrado): a RPC do estado devolve o card `m1`. */
+  function integracaoTravaOCard() {
+    const anterior = FAKE.supabase.rpc;
+    FAKE.supabase.rpc = (nome: string, args?: unknown) => {
+      if (nome === "integracao_estado_modelos") {
+        anterior(nome, args);
+        return Promise.resolve({ data: { m1: { estado: "integrado", campos: [], marcado_em: null, integrado_em: QUANDO } }, error: null });
+      }
+      return anterior(nome, args);
+    };
+  }
+  beforeEach(() => { perfilEditor(); servidorLacrado(); });
+
+  it("fechado: o Excluir fica DESABILITADO e o 'i' diz 'Produto fechado: reabra o lacrado para excluir'", async () => {
+    semearCard(LACRADO_ANA);
+    await abrirSheet();
+    await aguardar(() => !!botaoExcluir(), "botão Excluir");
+    expect(botaoExcluir()!.disabled).toBe(true);
+    expect(dicaExcluir()).not.toBeNull();
+    expect(await textoDaDica()).toContain(TEXTO_EXCLUIR_LACRADO);
+  });
+
+  it("aberto (controle): o Excluir fica livre e não há 'i' de motivo", async () => {
+    semearCard();
+    await abrirSheet();
+    await aguardar(() => !!botaoExcluir(), "botão Excluir");
+    expect(botaoExcluir()!.disabled).toBe(false);
+    expect(dicaExcluir()).toBeNull();
+  });
+
+  it("o lacre chega por tempo real com o Sheet aberto: o Excluir passa a ficar desabilitado com o motivo", async () => {
+    semearCard();
+    await abrirSheet();
+    await aguardar(() => !!botaoExcluir() && !botaoExcluir()!.disabled, "Excluir livre");
+    await lacreChegaPorTempoReal("Bia");
+    await aguardar(() => botaoExcluir()!.disabled, "Excluir desabilitado");
+    expect(await textoDaDica()).toContain(TEXTO_EXCLUIR_LACRADO);
+  });
+
+  it("fechado E travado pela Integração: o motivo da Integração FICA (vem primeiro), sem o do lacre", async () => {
+    integracaoTravaOCard();
+    semearCard(LACRADO_ANA);
+    await abrirSheet();
+    await aguardar(() => !!dicaExcluir(), "'i' do Excluir");
+    expect(botaoExcluir()!.disabled).toBe(true);
+    const t = await textoDaDica();
+    expect(t).toContain(textoExcluirTravado("integrado"));
+    expect(t).not.toContain(TEXTO_EXCLUIR_LACRADO);
+  });
+
+  it("só a Integração trava (produto aberto): continua como antes — desabilitado, motivo da Integração", async () => {
+    integracaoTravaOCard();
+    semearCard();
+    await abrirSheet();
+    await aguardar(() => !!dicaExcluir(), "'i' do Excluir");
+    expect(botaoExcluir()!.disabled).toBe(true);
+    expect(await textoDaDica()).toContain(textoExcluirTravado("integrado"));
+  });
+
+  it("o banco recusa o Excluir (o lacre chegou no meio): mostra o erro, o card é lido de novo e o Excluir passa a vir desabilitado", async () => {
+    semearCard();
+    await abrirSheet();
+    await aguardar(() => !!botaoExcluir() && !botaoExcluir()!.disabled, "Excluir livre");
+    // o servidor fechou o produto e a tela ainda não sabe: o DELETE é recusado
+    Object.assign(FAKE.linhas.modelos[0], { lacrado: true, lacrado_em: QUANDO, lacrado_por_nome: "Bia", rev: Number(FAKE.linhas.modelos[0].rev) + 1 });
+    const recusa = { code: "42501", message: "lacrado_card_excluir", details: "Bia", hint: "Modelo QA" };
+    const fromOriginal = FAKE.supabase.from;
+    FAKE.supabase.from = (t: string) => {
+      const b = fromOriginal(t);
+      if (t !== "modelos") return b;
+      const apagar = b.delete;
+      b.delete = () => { apagar(); const r: any = { eq: () => r, then: (ok: any, err: any) => Promise.resolve({ data: null, error: recusa }).then(ok, err) }; return r; };
+      return b;
+    };
+    try {
+      await clicar(botaoExcluir()!);
+      await aguardar(() => !!Array.from(document.querySelectorAll<HTMLButtonElement>("[role=alertdialog] button")).find((b) => (b.textContent ?? "").trim() === "Excluir"), "diálogo de excluir");
+      const antes = getsModelo();
+      await clicar(Array.from(document.querySelectorAll<HTMLButtonElement>("[role=alertdialog] button")).find((b) => (b.textContent ?? "").trim() === "Excluir")!);
+      await aguardar(() => toastMock.error.mock.calls.length > 0, "toast de erro");
+      await aguardar(() => getsModelo() > antes, "o card foi lido de novo");
+      await aguardar(() => botaoExcluir()!.disabled, "Excluir desabilitado depois da releitura");
+    } finally {
+      FAKE.supabase.from = fromOriginal;
+    }
   });
 });
 
