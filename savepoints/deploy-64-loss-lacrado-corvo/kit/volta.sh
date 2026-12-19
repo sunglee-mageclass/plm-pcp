@@ -30,7 +30,7 @@ kit_trava_escrita "volta.sh"
 descricao_down() {
   case "$1" in
     450000) echo "DESLIGA a chave da Explosão vazia (o card novo volta a chegar pré-preenchido; linhas já vazias FICAM vazias; só catálogo)" ;;
-    510000) echo "deixa os 8 gatilhos da trava da grade pedida (OC do comprado) INERTES: as funções de gatilho viram passa-direto, a pedida volta a ser editável (os gatilhos FICAM; o _down_drop os remove)" ;;
+    510000) echo "deixa os 10 gatilhos da trava da grade pedida (OC do comprado) e da exclusão do produto comprado INERTES: as funções de gatilho viram passa-direto, a pedida volta a ser editável e o produto de card lacrado volta a poder ser excluído (os gatilhos FICAM; o _down_drop os remove)" ;;
     500000) echo "devolve o texto do Exportar/Relatório sem o status Lacrado (só catálogo)" ;;
     480000) echo "NEUTRALIZA os gatilhos da trava da grade planejada (as funções ficam, o _down_drop remove)" ;;
     470000) echo "NEUTRALIZA o botão Fechar/Reabrir por RPC e o gatilho 'lacrado só pela RPC' (as colunas lacrado_em/lacrado_por_nome e o CHECK FICAM; o _down_drop remove). Quem fechou depois da ida continua fechado, só sem o autor na tela" ;;

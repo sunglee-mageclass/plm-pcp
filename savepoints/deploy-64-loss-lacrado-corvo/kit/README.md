@@ -57,7 +57,7 @@ Um comando só: **`./volta.sh`**. Ele diz onde estamos, mostra os passos numerad
 470000  lacrado_colunas_rpcs        COLUNAS modelos.lacrado_em/lacrado_por_nome + CHECK + gatilho trg_aab_lacrado_so_rpc — ACCESS EXCLUSIVE em modelos — HORÁRIO CALMO
 480000  lacrado_trava_grade         gatilhos em modelo_grades e modelos — HORÁRIO CALMO
 500000  lacrado_status_exportar_relatorio   só catálogo
-510000  lacrado_trava_pedido_oc     8 gatilhos em 6 tabelas dos pedidos de OC (recusa se authenticated/anon tiverem escrita direta nas 8 tabelas de OC) — HORÁRIO CALMO
+510000  lacrado_trava_pedido_oc     10 gatilhos em 6 tabelas dos pedidos de OC, inclusive o que barra a exclusão do produto comprado de card lacrado (recusa se authenticated/anon tiverem escrita direta nas 8 tabelas de OC) — HORÁRIO CALMO
 → SITE   (./portao-site.sh → npx wrangler deploy → ./portao-site.sh --no-ar)           ← depois do banco, ANTES da 450000
 450000  explosao_semente_vazia_liga   LIGA a chave da Explosão vazia (só catálogo) — SÓ depois do site novo no ar e conferido (./liga.sh)
 ```

@@ -39,7 +39,7 @@ desc_mig() {
     470000) echo "Lacrado: botão Fechar/Reabrir por RPC: 2 colunas NOVAS em modelos (lacrado_em, lacrado_por_nome) + CHECK + gatilho \"a coluna lacrado só muda pela RPC\" + 6 funções. Nenhum dado muda (o Lacrado antigo fica sem autor, como 'Sistema')." ;;
     480000) echo "Lacrado: a grade PLANEJADA do produto lacrado fica TRAVADA no banco (gatilhos em modelo_grades e na exclusão do card) + 3 funções. Nenhum dado muda." ;;
     500000) echo "Lacrado aparece como STATUS no Exportar e no Relatório (só exibição): 2 funções trocadas. Nenhum dado muda." ;;
-    510000) echo "Lacrado: a grade PEDIDA da OC do produto COMPRADO (acabado e importado) fica travada quando o card está lacrado: 8 gatilhos em 6 tabelas + 8 funções. A guarda recusa se authenticated/anon têm escrita direta nessas tabelas. Nenhum dado muda." ;;
+    510000) echo "Lacrado: a grade PEDIDA da OC do produto COMPRADO (acabado e importado) fica travada quando o card está lacrado, e o produto comprado de card lacrado não se exclui pela tela dele: 10 gatilhos em 6 tabelas + 9 funções. A guarda recusa se authenticated/anon têm escrita direta nessas tabelas. Nenhum dado muda." ;;
     *) die "ida.sh: falta a descrição da migration $1 em desc_mig (acrescente a linha; a lista é CHAVES_IDA do lib-kit.sh)" ;;
   esac
 }
@@ -50,7 +50,7 @@ trava_mig() {
     460000) echo "HORÁRIO CALMO — ACCESS EXCLUSIVE em tenant_config por instantes (lock_timeout; 55P03 = nada mudou, o kit repete)" ;;
     470000) echo "HORÁRIO CALMO — ACCESS EXCLUSIVE em modelos por instantes (colunas + CHECK + gatilho; lock_timeout; 55P03 = nada mudou, o kit repete)" ;;
     480000) echo "HORÁRIO CALMO — trava curta em modelo_grades e modelos (2 gatilhos; lock_timeout; 55P03 = nada mudou, o kit repete)" ;;
-    510000) echo "HORÁRIO CALMO — trava curta em 6 tabelas dos pedidos de OC (8 gatilhos; lock_timeout; 55P03 = nada mudou, o kit repete)" ;;
+    510000) echo "HORÁRIO CALMO — trava curta em 6 tabelas dos pedidos de OC (10 gatilhos; lock_timeout; 55P03 = nada mudou, o kit repete)" ;;
     *) die "ida.sh: falta a trava da migration $1 em trava_mig (acrescente $1 à lista 'só catálogo' ou descreva a trava; a lista é CHAVES_IDA do lib-kit.sh)" ;;
   esac
 }
