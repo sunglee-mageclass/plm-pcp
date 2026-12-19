@@ -284,7 +284,9 @@ describe("useFichaData — a perda do BOM (anti-regressão por fonte)", () => {
       expect(s, arq).toMatch(/planejadaInsumo\(e\.consumo, (d\.gradeTotalGeral|totalGeral), e\.fatorLoss\)/);
       expect(s, arq).not.toMatch(/planejBase/);
       expect(s, arq).toMatch(/const planej = planejadaInsumo\(e\.consumo, gradeSumT\(t\), e\.fatorLoss\);/);
-      expect(s, arq).toMatch(/fmtOuVazio\(aEnviarInsumoPorTamanho\(e\.enviarPorTamanho\[t\]\)\)/);
+      // por tamanho: UMA função pura reparte o total conferido pela base (T16) — gravado vale, sem chave reparte, ninguém conferiu = branco
+      expect(s, arq).toMatch(/enviarInsumoPorTamanhoFicha\(e\.consumo, e\.quantidade_enviar, e\.enviarPorTamanho, /);
+      expect(s, arq).toMatch(/fmtOuVazio\(enviarTam\[j\]\)/);
       expect(s, arq).toMatch(/fmtOuVazio\(e\.quantidade_enviar\)/);
       expect(s, arq).toMatch(/fmtOuVazio\(v\.enviar\)/);
       expect(s, arq).toMatch(/fmtOuVazio\(a\.quantidade_separar\)/);

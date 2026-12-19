@@ -8,7 +8,7 @@ import { useFichaData } from "./useFichaData";
 import { fmtNum, fmtOuVazio } from "@/lib/format";
 import { somaGravada } from "@/lib/grade-proporcao";
 import { linhaImpressaoInsumoVinculado } from "@/lib/insumo-tamanho";
-import { aEnviarInsumoPorTamanho, planejadaInsumo } from "@/lib/loss-qtd";
+import { enviarInsumoPorTamanhoFicha, planejadaInsumo } from "@/lib/loss-qtd";
 import { PrintArea } from "@/components/shared/PrintArea";
 
 type Props = {
@@ -264,8 +264,10 @@ export function CadFichaCorte({ modelo, tecidos, grades, tamanhosAll, aviamentos
                         </tr>
                       )];
                     }
+                    // "a enviar" por tamanho: chave gravada = o gravado; sem chave = o total conferido repartido pela planejada BASE (ninguém conferiu = branco)
+                    const enviarTam = enviarInsumoPorTamanhoFicha(e.consumo, e.quantidade_enviar, e.enviarPorTamanho, gradeTams.map((t) => ({ tamanho: t, pecas: gradeSumT(t) })));
                     return gradeTams.map((t, j) => {
-                      // Planejada COM perda (fator do par no BOM); "a enviar" sem valor gravado fica em BRANCO (nem a planejada, nem 0).
+                      // Planejada COM perda (fator do par no BOM); a perda não entra no "a enviar".
                       const planej = planejadaInsumo(e.consumo, gradeSumT(t), e.fatorLoss);
                       return (
                         <tr key={`${i}-${j}`}>
@@ -273,7 +275,7 @@ export function CadFichaCorte({ modelo, tecidos, grades, tamanhosAll, aviamentos
                           <td style={cell}>{j === 0 ? (e.cor_nome ?? "—") : ""}</td>
                           <td style={cell}>{fmtTam(t)}</td>
                           <td style={cell}>{fmt2(planej)}</td>
-                          <td style={cell}>{fmtOuVazio(aEnviarInsumoPorTamanho(e.enviarPorTamanho[t]))}</td>
+                          <td style={cell}>{fmtOuVazio(enviarTam[j])}</td>
                         </tr>
                       );
                     });

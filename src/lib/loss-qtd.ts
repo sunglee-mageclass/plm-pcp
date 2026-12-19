@@ -64,6 +64,50 @@ export const planejadaInsumo = (consumo: number | null | undefined, pecas: numbe
 export const aEnviarInsumoPorTamanho = (gravado: number | null | undefined): number | null => gravado ?? null;
 
 /**
+ * "Qtd a Enviar" de TODOS os tamanhos de um insumo por tamanho (NÃO vinculado) na ficha impressa; devolve um valor por tamanho, na ordem de
+ * `tamanhos` (`{tamanho, pecas}` = peças do tamanho na grade; só os que a ficha imprime). `null` = branco.
+ *  1. chave gravada no tamanho (`gravado[t]` com número, inclusive 0) → o gravado;
+ *  2. sem nenhuma chave e `total` (o `quantidade_enviar` conferido) NULL → branco em todos;
+ *  3. sem nenhuma chave e `total` conferido → REPARTE o total na proporção da planejada BASE do tamanho (consumo × peças, sem perda):
+ *     total 0 → 0 em todos; total = Σ base (tolerância de 0,01) → exatamente a base de cada tamanho (os números da ficha de antes da T16);
+ *     Σ base 0 com total > 0 → o total na 1ª linha e branco nas outras; senão base × total ÷ Σ base;
+ *  4. fora do caso "total = Σ base", a soma das linhas IMPRESSAS (2 casas) fecha com o total: o que sobra/falta de centavo vai para o tamanho de
+ *     MAIOR base (empate: o primeiro) — nunca deixando linha negativa;
+ *  5. chaves PARCIAIS (algum tamanho com chave, outros sem): o que não tem chave fica em branco, não reparte (não inventa número ao lado de um digitado).
+ * Por quê (decisão do coordenador, 18/dez): na cópia 0 de 2.315 linhas têm chave em `enviar_por_tamanho`; sem a regra 3 a ficha por tamanho sairia
+ * em branco SEMPRE, mesmo conferida. A tela da Explosão só tem o total — a ficha mostra como esse total se reparte.
+ */
+export function enviarInsumoPorTamanhoFicha(
+  consumo: number | null | undefined,
+  total: number | null | undefined,
+  gravado: Record<string, number | null | undefined> | null | undefined,
+  tamanhos: readonly { tamanho: string; pecas: number }[],
+): (number | null)[] {
+  const mapa = gravado ?? {};
+  const temChave = Object.values(mapa).some((v) => v != null);
+  if (temChave) return tamanhos.map((t) => aEnviarInsumoPorTamanho(mapa[t.tamanho]));
+  if (total == null || !Number.isFinite(Number(total))) return tamanhos.map(() => null);
+  const tot = Number(total);
+  // negativo não existe (o campo não aceita); trata como 0
+  if (tot <= 0) return tamanhos.map(() => 0);
+  const base = tamanhos.map((t) => (Number(consumo) || 0) * (Number(t.pecas) || 0));
+  const somaBase = base.reduce((s, b) => s + b, 0);
+  if (somaBase <= 0) return tamanhos.map((_, i) => (i === 0 ? tot : null));
+  if (Math.abs(tot - somaBase) <= 0.01 + 1e-9) return base;
+  // reparte em CENTAVOS inteiros; o ajuste de fechamento vai para a maior base (empate: o 1º), sem passar de 0
+  const centavos = base.map((b) => Math.round((b * tot * 100) / somaBase));
+  let falta = Math.round(tot * 100) - centavos.reduce((s, c) => s + c, 0);
+  const ordem = base.map((_, i) => i).sort((a, b) => base[b] - base[a] || a - b);
+  for (const i of ordem) {
+    if (falta === 0) break;
+    const ajuste = falta > 0 ? falta : -Math.min(-falta, centavos[i]);
+    centavos[i] += ajuste;
+    falta -= ajuste;
+  }
+  return centavos.map((c) => c / 100);
+}
+
+/**
  * "Quantidade Planejada" do AVIAMENTO na ficha: a coluna gravada do CAD (BASE: consumo × grade, sem perda) × fator do par.
  * O "a enviar" (`quantidade_separar`) não passa por aqui — é do que a pessoa conferiu.
  */
