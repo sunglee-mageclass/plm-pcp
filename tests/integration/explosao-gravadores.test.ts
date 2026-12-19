@@ -168,8 +168,13 @@ async function zeraTravas(c: Client) {
   await c.query("SET LOCAL lock_timeout = '3s'");
   await c.query("SET LOCAL check_function_bodies = on");
 }
-const todasEm = async (c: Client, reg: { MD5: Record<string, { antes: string | null; depois: string }> }, qual: "antes" | "depois") => {
-  for (const [sig, m] of Object.entries(reg.MD5)) if ((await md5De(c, sig)) !== m[qual]) return false;
+const todasEm = async (c: Client, reg: { MD5: Record<string, { antes: string | null; depois: string; antesOficial?: string }> }, qual: "antes" | "depois") => {
+  // "antes" = o texto da CÓPIA ou o OFICIAL (o `_down` da 410000/440000 devolve o oficial, o de produção): os dois valem, lidos do registro — nunca um md5 digitado aqui
+  for (const [sig, m] of Object.entries(reg.MD5)) {
+    const v = await md5De(c, sig);
+    const ok = qual === "depois" ? v === m.depois : v === m.antes || (m.antesOficial !== undefined && v === m.antesOficial);
+    if (!ok) return false;
+  }
   return true;
 };
 /** Aplica SÓ a 420000 (a cópia não a tem; com LOSSG_TXN=1 já vem aplicada) — nunca toca `tenant_config`. */
@@ -942,6 +947,10 @@ describe.skipIf(!RODA)("430000 explosao_gravadores — chave LIGADA (txn reverti
   it("Sheet em CAD já ENVIADO ao corte: a Σ de \"a separar\" por aviamento e de \"a enviar\" por insumo é a MESMA antes e depois (a baixa do estoque não muda), e o estoque_mov_log líquido é 0 por item", async () => {
     await withTx(async (c) => {
       await aplica430(c);
+      // os 2 estados do core de aviamento no MESMO teste: SEM a 440000 (a linha com 0 baixa a planejada: A = 16) e COM ela (baixa só o informado: A = 12). O gancho LOSSG_TXN=1 já traz a 440000: aí só o 2º.
+      for (const com440 of (await todasEm(c, R440, "depois")) ? [true] : [false, true]) {
+      await c.query("SAVEPOINT gv_it440"); // cada rodada parte limpa: a ida da 440000 RECUSA (lossg_baixa_mudaria) com CAD cortado de linha 0 que a rodada anterior deixou
+      if (com440) await preparo(c, () => aplica440(c));
       const fx = await fixture(c, { a: [12, 0], b: 7, x: 40, y: 80, cortado: true });
       await comoUsuario(c);
       const somas = async () => ({
@@ -970,7 +979,9 @@ describe.skipIf(!RODA)("430000 explosao_gravadores — chave LIGADA (txn reverti
       const baixaSem = await baixas(true);
       const delta = (k: "avi" | "etq", id: string) =>
         baixaAntes[k].filter((r: any) => (r.id ?? r.etiqueta_id) === id).reduce((n: number, r: any) => n + r.b, 0) - baixaSem[k].filter((r: any) => (r.id ?? r.etiqueta_id) === id).reduce((n: number, r: any) => n + r.b, 0);
-      expect([delta("avi", fx.aviA), delta("avi", fx.aviB), delta("etq", fx.etqX), delta("etq", fx.etqY)], "este CAD cortado baixa 16 (A: 12 + a planejada 4 da linha com 0 — o core lê NULLIF(separar, 0)), 7 (B), 40 (X) e 80 (Y)").toEqual([16, 7, 40, 80]);
+      expect([delta("avi", fx.aviA), delta("avi", fx.aviB), delta("etq", fx.etqX), delta("etq", fx.etqY)], com440
+        ? "COM a 440000 este CAD cortado baixa 12 (A: só o informado; a linha com 0 baixa 0), 7 (B), 40 (X) e 80 (Y)"
+        : "SEM a 440000 este CAD cortado baixa 16 (A: 12 + a planejada 4 da linha com 0 — o core lê NULLIF(separar, 0)), 7 (B), 40 (X) e 80 (Y)").toEqual([com440 ? 12 : 16, 7, 40, 80]);
       const avi = [pAvi(fx.aviA, 1, { quantidade_separar: 1 }), pAvi(fx.aviA, 2, { quantidade_separar: 1 }), pAvi(fx.aviB, 3, { quantidade_separar: 999 })];
       const etq = [pEtq(fx.etqX, { quantidade_enviar: 999 }), pEtq(fx.etqY, { quantidade_enviar: 999 })];
       await comChaveLigada(c, async () => {
@@ -983,6 +994,9 @@ describe.skipIf(!RODA)("430000 explosao_gravadores — chave LIGADA (txn reverti
         `select familia, item_id::text, coalesce(variante_id::text,'') var, sum(depois - antes)::float8 liq from public.estoque_mov_log where cad_id = $1 group by 1,2,3`, [fx.cad])).rows;
       expect(mov.length, "o log tem de ter linhas (senão o laço abaixo passa vazio)").toBeGreaterThan(0);
       for (const m of mov) expect(m.liq, JSON.stringify(m)).toBe(0);
+      await c.query("ROLLBACK TO SAVEPOINT gv_it440");
+      await c.query("RELEASE SAVEPOINT gv_it440");
+      }
     });
   });
 
@@ -1282,7 +1296,7 @@ describe.skipIf(!RODA)("430000 explosao_gravadores — par repetido (I2/M3/M5), 
     });
   });
 
-  it("(c) × BAIXA do estoque, CAD cortado: no INSUMO a baixa não muda quando as linhas do par são juntadas ou desdobradas; no AVIAMENTO o core de hoje lê o 0 como \"cai na planejada\", então a baixa muda (resultado medido, não é bug da 430000)", async () => {
+  it("(c) × BAIXA do estoque, CAD cortado: no INSUMO a baixa não muda quando as linhas do par são juntadas ou desdobradas (COM \"por tamanho\" e SEM, 4 casos); no AVIAMENTO, SEM a 440000 o core lê o 0 como \"cai na planejada\" e a baixa muda (12 → 16, 16 → 12); COM a 440000 baixa só o informado e NÃO muda (12 → 12)", async () => {
     await withTx(async (c) => {
       await aplica430(c);
       const fx = await fixture(c, { cortado: true });
@@ -1299,18 +1313,37 @@ describe.skipIf(!RODA)("430000 explosao_gravadores — par repetido (I2/M3/M5), 
       depois = await baixaDoCad(c, fx);
       expect(antes.X).toBe(50);
       expect(depois.X, "desdobrar 1 linha do insumo em 3 não muda a baixa").toBe(antes.X);
-      // AVIAMENTO desdobra 1 linha em 2 (a 2ª fica com 0, jeito da Explosão): o core lê NULLIF(separar, 0) -> a linha com 0 baixa a PLANEJADA dela (4)
-      await semear(c, fx, { avi: [[fx.aviA, null, 1, 12]] });
-      antes = await baixaDoCad(c, fx);
-      await salva(c, fx, [pAvi(fx.aviA, 1), pAvi(fx.aviA, 2)], []);
-      depois = await baixaDoCad(c, fx);
-      expect([antes.A, depois.A], "aviamento que CRESCE de 1 para 2 linhas").toEqual([12, 16]);
-      // e ao contrário: junta [12, 0] em [12] e a baixa volta ao que o conferido diz
-      await semear(c, fx, { avi: [[fx.aviA, null, 1, 12], [fx.aviA, null, 1, 0]] });
-      antes = await baixaDoCad(c, fx);
-      await salva(c, fx, [pAvi(fx.aviA, 1)], []);
-      depois = await baixaDoCad(c, fx);
-      expect([antes.A, depois.A], "aviamento que ENCOLHE de 2 para 1 linha").toEqual([16, 12]);
+      // P2 da re-revisão da 430000: o caso REAL do insumo — SEM "por tamanho" (nenhuma tela o preenche hoje): a baixa é o "a enviar" e a soma do par não muda ao juntar/desdobrar
+      const semTam = async (rotulo: string, linhas: LE[], payload: any[], esperado: number) => {
+        await semear(c, fx, { etq: linhas });
+        const a = await baixaDoCad(c, fx);
+        await salva(c, fx, [], payload);
+        const d = await baixaDoCad(c, fx);
+        expect([a.X, d.X], rotulo).toEqual([esperado, esperado]);
+      };
+      await semTam("50 + 30 juntam em 80", [[fx.etqX, null, 1, 50], [fx.etqX, null, 1, 30]], [pEtq(fx.etqX, { consumo: 1 })], 80);
+      await semTam("10,5 + 10,5 juntam em 21", [[fx.etqX, null, 1, 10.5], [fx.etqX, null, 1, 10.5]], [pEtq(fx.etqX, { consumo: 1 })], 21);
+      await semTam("25,75 desdobrado em 3 linhas", [[fx.etqX, null, 1, 25.75]], [pEtq(fx.etqX, { consumo: 1 }), pEtq(fx.etqX, { consumo: 1 }), pEtq(fx.etqX, { consumo: 2 })], 25.75);
+      await semTam("30 + vazio juntam em 30 (o vazio não conta)", [[fx.etqX, null, 1, 30], [fx.etqX, null, 1, null]], [pEtq(fx.etqX, { consumo: 1 })], 30);
+      // AVIAMENTO: desdobra 1 linha em 2 (a 2ª fica com 0, jeito da Explosão) e junta [12, 0] em [12]. Sem a 440000 o core lê NULLIF(separar, 0): a linha com 0 baixa a PLANEJADA dela (4) e a baixa muda;
+      // com a 440000 baixa só o informado: não muda. Os dois estados no MESMO teste (o gancho LOSSG_TXN=1 já traz a 440000: aí só o 2º vale).
+      const cenarioAvi = async () => {
+        await semear(c, fx, { avi: [[fx.aviA, null, 1, 12]] });
+        const a1 = await baixaDoCad(c, fx);
+        await salva(c, fx, [pAvi(fx.aviA, 1), pAvi(fx.aviA, 2)], []);
+        const d1 = await baixaDoCad(c, fx);
+        await semear(c, fx, { avi: [[fx.aviA, null, 1, 12], [fx.aviA, null, 1, 0]] });
+        const a2 = await baixaDoCad(c, fx);
+        await salva(c, fx, [pAvi(fx.aviA, 1)], []);
+        const d2 = await baixaDoCad(c, fx);
+        return { cresce: [a1.A, d1.A], encolhe: [a2.A, d2.A] };
+      };
+      if (!(await todasEm(c, R440, "depois"))) {
+        expect(await cenarioAvi(), "SEM a 440000: o 0 baixa a planejada (resultado medido, não é bug da 430000)").toEqual({ cresce: [12, 16], encolhe: [16, 12] });
+        await preparo(c, () => aplica440(c));
+      }
+      expect(await todasEm(c, R440, "depois")).toBe(true);
+      expect(await cenarioAvi(), "COM a 440000: baixa só o informado — desdobrar ou juntar as linhas do par não muda a baixa").toEqual({ cresce: [12, 12], encolhe: [12, 12] });
     });
   });
 
@@ -1501,9 +1534,17 @@ describe("450000 explosao_semente_vazia_liga — arquivos e registro (sem banco)
     const R420md5 = Object.values(LOSSG_REG["420000"]!.MD5).flatMap((x) => [x.antes!, x.depois]);
     for (const h of [...R420md5, HELPERS_420["public._explosao_exige_conferencia(uuid)"], HELPERS_420["public._explosao_foto(uuid)"]]) expect(txt, h).toContain(h);
     for (const x of [CHAVE_DESLIGADA, CHAVE_LIGADA]) expect(lerArq(A450.down), x).toContain(x);
-    // 430000/440000: reconhecidas pelo que elas FAZEM (a chamada à chave no corpo; a baixa só do informado), não pelo md5 inteiro (as 2 estão sendo corrigidas em outra branch)
-    expect(txt).toContain("_explosao_semente_vazia");
-    for (const x of Object.values(R440.MD5).concat(Object.values(LOSSG_REG["430000"]!.MD5))) expect(txt, "não fixa o md5 da 430000/440000").not.toContain(x.depois);
+    // 430000: md5 EXATO das 5 funções (a versão fechada, c68132c4), lidos de LOSSG_REG: o ANTES (recusa "aplique a 430000") e o DEPOIS (exigido) estão na guarda, na pós-condição e no cabeçalho
+    for (const [sig, m] of Object.entries(R430.MD5)) {
+      expect(txt, `ANTES de ${sig}`).toContain(m.antes!);
+      expect(txt, `DEPOIS de ${sig}`).toContain(m.depois);
+    }
+    // 440000: reconhecida pelo que ela FAZ (a baixa só do informado, no core), NÃO pelo md5 (extrato e fn_estoque_mov_log ainda podem ser regerados): nenhum md5 dela entra
+    for (const x of Object.values(R440.MD5)) {
+      expect(txt, "não fixa o md5 da 440000").not.toContain(x.depois);
+      expect(txt, "não fixa o md5 da 440000").not.toContain(x.antes!);
+    }
+    expect(txt).toContain("SUM(COALESCE(ca.quantidade_separar, 0))");
   });
 
   it("RAISE de P0001 em ASCII (lossg450_*), a ordem de volta e a causa certa da 430000 estão ditas no cabeçalho; o `_down` diz que a volta é inteira, sem pausa", () => {
@@ -1513,6 +1554,7 @@ describe("450000 explosao_semente_vazia_liga — arquivos e registro (sem banco)
       expect(txt, rel).not.toMatch(/^\s*(CREATE TABLE|ALTER TABLE|DROP |CREATE (UNIQUE )?INDEX|CREATE TRIGGER|INSERT |UPDATE |DELETE )/m);
       expect((txt.match(/^CREATE OR REPLACE FUNCTION /gm) ?? []).length, rel).toBe(1);
     }
+    const plano = (rel: string) => lerArq(rel).replace(/\n--\s*/g, " "); // o cabeçalho com as quebras de linha dos comentários desfeitas
     const ida = lerArq(A450.mig);
     expect(ida).toMatch(/ORDEM DE VOLTA[\s\S]*450000_down[\s\S]*ANTES de voltar o SITE/);
     expect(ida).toMatch(/430000_down/);
@@ -1522,6 +1564,40 @@ describe("450000 explosao_semente_vazia_liga — arquivos e registro (sem banco)
     expect(volta).toMatch(/sem pausa/);
     expect(volta).toMatch(/site antigo n[aã]o salva a Explosao/i);
     expect(volta).toMatch(/NOTICE/);
+    // M2: a ordem COMPLETA da frente (a 450000 não segue a ordem do número) e a volta ao contrário, com a 450000_down primeiro e o SITE logo depois
+    const ORDEM_IDA = "380000 -> 400000 -> 410000 -> 420000 -> 430000 -> 440000 -> 460000 -> 469000 -> 470000 -> 480000 -> 500000 -> 510000 -> SITE -> 450000";
+    const ORDEM_VOLTA = "510000_down -> 500000_down -> 480000_down -> 470000_down -> 469000_down -> 460000_down -> 440000_down -> 430000_down -> 420000_down -> 410000_down -> 400000_down -> 380000_down";
+    expect(plano(A450.mig)).toContain(ORDEM_IDA);
+    expect(plano(A450.mig)).toContain(ORDEM_VOLTA);
+    expect(plano(A450.mig)).toMatch(/450000_down \(esta\) PRIMEIRO - ANTES de voltar o SITE/);
+    expect(plano(A450.down)).toContain(ORDEM_VOLTA);
+    expect(plano(A450.down)).toMatch(/450000_down \(este\) PRIMEIRO, o SITE logo depois/);
+    // 430000 por md5 exato: a mensagem de "texto inesperado" diz que as 2 versões anteriores NÃO servem
+    expect(plano(A450.mig)).toMatch(/versao FECHADA do commit c68132c4/);
+    expect(plano(A450.mig)).toMatch(/as 2 versoes anteriores da 430000/);
+    // I1: a volta decide a baixa ANTES do site; I2: o conferido também se perde; M1: card do Desenvolvimento
+    const dn = plano(A450.down);
+    expect(dn).toMatch(/DECIDA ANTES DE VOLTAR O SITE/);
+    expect(dn).toMatch(/MESMA CONTA da guarda \(c\) da 440000_down/);
+    expect(dn).toMatch(/SET de SESSAO com nome proprio \(NAO SET LOCAL/);
+    expect(dn).toContain("app.confirmo_baixa_voltar_450000");
+    expect(dn).not.toContain("SET LOCAL app.confirmo_baixa_voltar"); // SET LOCAL dado antes do arquivo (que tem o próprio BEGIN) chega vazio: só o SET de sessão vale
+    expect(dn).toMatch(/O NUMERO CONFERIDO TAMBEM SE PERDE/);
+    expect(dn).toContain("lossg_conferidos_antes_da_volta.sql");
+    expect(dn).toMatch(/CARD AINDA NO DESENVOLVIMENTO COM LINHA VAZIA[\s\S]*enviado_cad falso/);
+  });
+
+  it("consulta `lossg_conferidos_antes_da_volta.sql`: SÓ LEITURA, um único SELECT (sem ponto e vírgula, sem meta-comando), com as colunas loja, ref, produto, tipo, item, variante/cor, conferido, planejada e cortado", () => {
+    const q = lerArq("supabase/consultas/lossg_conferidos_antes_da_volta.sql");
+    const corpo = q.split("\n").filter((l) => !l.startsWith("--")).join("\n");
+    expect(corpo.trim().toLowerCase().startsWith("select")).toBe(true);
+    expect(corpo, "um único comando: sem ponto e vírgula").not.toContain(";");
+    expect(corpo, "sem meta-comando do psql").not.toMatch(/^\s*\\/m);
+    expect(corpo, "só leitura").not.toMatch(/\b(insert|update|delete|drop|alter|create|truncate|grant|revoke|copy)\b/i);
+    for (const col of ["loja", "ref", "produto", "card_na_explosao", "cad_cortado", "tipo", "item", "variante_ou_cor", "conferido", "planejada_gravada", "por_tamanho", "difere_da_planejada", "cad_id"]) {
+      expect(corpo, col).toMatch(new RegExp(`\\b${col}\\b`));
+    }
+    expect(q).toMatch(/GUARDAR ANTES de voltar/);
   });
 });
 
@@ -1589,6 +1665,17 @@ const baixaAviamento = async (c: Client, avi: string) =>
   Number((await um<{ b: string }>(c, `select coalesce(sum(baixa), 0)::text b from public._estoque_aviamento_core($1::uuid) where id = $2`, [T, avi])).b);
 const cadDe = async (c: Client, modelo: string) => (await um<{ id: string }>(c, `select id from public.cad where modelo_id = $1`, [modelo])).id;
 const qAviLinhas = async (c: Client, cad: string) => (await linhas(c, cad)).avi.map((r) => r.q);
+/**
+ * Quantas linhas de aviamento de CAD JÁ cortado fariam a 440000_down PARAR (conferido 0 ou vazio, com planejada diferente de 0). Escrita de OUTRO jeito que a da guarda (que usa
+ * `COALESCE(NULLIF(q,0), enviar, 0) <> COALESCE(q,0)`): linha com `q` vazio ou 0 e planejada ≠ 0 — a conta que os dois lados têm de dar igual.
+ */
+const nParam = async (c: Client) =>
+  Number((await um<{ n: string }>(c,
+    `select count(*)::text n from public.cad_aviamentos ca
+      where ca.aviamento_id is not null
+        and exists (select 1 from public.cad k where k.id = ca.cad_id and k.enviado_corte)
+        and coalesce(ca.quantidade_separar, 0) = 0
+        and coalesce(ca.quantidade_enviar, 0) <> 0`)).n);
 
 describe.skipIf(!RODA)("450000 explosao_semente_vazia_liga — ida/volta no harness (txn revertida, cópia local)", () => {
   it("ida: só a chave muda (`SELECT false` → `SELECT true`, md5 do registro), com a MESMA ACL/atributos e sem EXECUTE de anon/authenticated/PUBLIC; as 12 dependências não mudam; idempotente; `_down` devolve o texto EXATO da 420000", async () => {
@@ -1661,6 +1748,21 @@ describe.skipIf(!RODA)("450000 explosao_semente_vazia_liga — ida/volta no harn
       expect(e3.message).toMatch(/lossg450_dep: public\.salvar_explosao\(.*\) com texto inesperado .*420000/);
       await c.query("ROLLBACK TO SAVEPOINT gv_450c");
       await c.query("RELEASE SAVEPOINT gv_450c");
+      // 3b) texto que NAO e o de antes nem o da versao FECHADA da 430000 (uma das 2 versoes anteriores, ou outra frente por cima): recusa como inesperado e diz qual versao aplicar - em cada uma das 5
+      for (const sig of CINCO) {
+        const def430 = (await um<{ d: string }>(c, `select pg_get_functiondef($1::regprocedure) d`, [sig])).d;
+        const alterada = def430.replace("AS $function$\n", "AS $function$\n-- versao anterior da 430000\n");
+        expect(alterada, `${sig}: o texto de teste tem de diferir`).not.toBe(def430);
+        await c.query("SAVEPOINT gv_450g");
+        await c.query(alterada);
+        const e3b = await recusa(c, () => aplicarArquivo(c, A450.mig));
+        expect((e3b as any).code).toBe("P0001");
+        expect(e3b.message, sig).toContain(`lossg450_dep: ${sig} com texto inesperado (md5 `);
+        expect(e3b.message).toMatch(/pode ser uma versao ANTERIOR da 430000 .*aplique a versao fechada \(c68132c4\) da 430000 antes; nada mudou$/);
+        expect(e3b.message).toMatch(/^[\x20-\x7e]*$/);
+        await c.query("ROLLBACK TO SAVEPOINT gv_450g");
+        await c.query("RELEASE SAVEPOINT gv_450g");
+      }
       await intacta();
 
       // 4) 440000 desfeita (o `_down` dela passa com a chave desligada): o core volta a baixar a planejada
@@ -1719,20 +1821,30 @@ describe.skipIf(!RODA)("450000 explosao_semente_vazia_liga — ida/volta no harn
     });
   });
 
-  it("`_down` conta as linhas NULL que ficam e avisa por NOTICE (separando CAD já cortado); não apaga nem muda NENHUMA linha", async () => {
+  it("`_down` conta as linhas NULL que ficam e avisa por NOTICE (separando CAD já cortado e card ainda no Desenvolvimento, e dizendo o que fica CONFERIDO exposto); não apaga nem muda NENHUMA linha", async () => {
     await withTx(async (c) => {
       await aplica450(c);
-      // A: CAD não cortado — grupo A (2 linhas) vazio, B = 7, insumo X vazio, Y = 3. B: CAD cortado — A (2 linhas) e B vazios, X vazio, Y vazio mas com "por tamanho" (NÃO conta como vazio)
+      // A: card AINDA NO DESENVOLVIMENTO (modelos.enviado_cad falso), CAD não cortado — grupo A (2 linhas) vazio, B = 7 (conferido), insumo X vazio, Y = 3 (conferido).
+      // B: card na Explosão, CAD cortado — A (2 linhas) e B vazios, X vazio, Y vazio mas com "por tamanho" (NÃO conta como vazio; conta como conferido)
       const fa = await fixture(c, { a: [null, null], b: 7, x: null, y: 3 });
-      const fb = await fixture(c, { a: [null, null], b: null, x: null, y: null, yPorTam: true, cortado: true });
+      const fb = await fixture(c, { a: [null, null], b: null, x: null, y: null, yPorTam: true, cortado: true, enviadoCad: true });
       const cont = async () =>
-        um<{ lin: string; lin_c: string; grp: string; etq: string; etq_c: string }>(
+        um<Record<"lin" | "lin_c" | "grp" | "etq" | "etq_c" | "lin_d" | "etq_d" | "c_grp" | "c_grp_c" | "c_etq" | "c_etq_c", string>>(
           c, `select
                 (select count(*) from public.cad_aviamentos where aviamento_id is not null and quantidade_separar is null)::text lin,
                 (select count(*) from public.cad_aviamentos ca join public.cad k on k.id = ca.cad_id where ca.aviamento_id is not null and ca.quantidade_separar is null and k.enviado_corte)::text lin_c,
                 (select count(*) from (select 1 from public.cad_aviamentos where aviamento_id is not null group by cad_id, aviamento_id, variante_aviamento_id having count(quantidade_separar) = 0) g)::text grp,
                 (select count(*) from public.cad_etiquetas where quantidade_enviar is null and coalesce(enviar_por_tamanho, '{}'::jsonb) = '{}'::jsonb)::text etq,
-                (select count(*) from public.cad_etiquetas ce join public.cad k on k.id = ce.cad_id where ce.quantidade_enviar is null and coalesce(ce.enviar_por_tamanho, '{}'::jsonb) = '{}'::jsonb and k.enviado_corte)::text etq_c`);
+                (select count(*) from public.cad_etiquetas ce join public.cad k on k.id = ce.cad_id where ce.quantidade_enviar is null and coalesce(ce.enviar_por_tamanho, '{}'::jsonb) = '{}'::jsonb and k.enviado_corte)::text etq_c,
+                (select count(*) from public.cad_aviamentos ca where ca.aviamento_id is not null and ca.quantidade_separar is null
+                    and exists (select 1 from public.cad k join public.modelos m on m.id = k.modelo_id where k.id = ca.cad_id and m.enviado_cad is not true))::text lin_d,
+                (select count(*) from public.cad_etiquetas ce where ce.quantidade_enviar is null and coalesce(ce.enviar_por_tamanho, '{}'::jsonb) = '{}'::jsonb
+                    and exists (select 1 from public.cad k join public.modelos m on m.id = k.modelo_id where k.id = ce.cad_id and m.enviado_cad is not true))::text etq_d,
+                (select count(*) from (select 1 from public.cad_aviamentos where aviamento_id is not null group by cad_id, aviamento_id, variante_aviamento_id having count(quantidade_separar) > 0) g)::text c_grp,
+                (select count(*) from (select 1 from public.cad_aviamentos ca join public.cad k on k.id = ca.cad_id where ca.aviamento_id is not null
+                    group by ca.cad_id, ca.aviamento_id, ca.variante_aviamento_id having count(ca.quantidade_separar) > 0 and bool_or(k.enviado_corte)) g)::text c_grp_c,
+                (select count(*) from public.cad_etiquetas where quantidade_enviar is not null or coalesce(enviar_por_tamanho, '{}'::jsonb) <> '{}'::jsonb)::text c_etq,
+                (select count(*) from public.cad_etiquetas ce join public.cad k on k.id = ce.cad_id where (ce.quantidade_enviar is not null or coalesce(ce.enviar_por_tamanho, '{}'::jsonb) <> '{}'::jsonb) and k.enviado_corte)::text c_etq_c`);
       const antes = await cont();
       const n = (x: string) => Number(x);
       expect(n(antes.lin)).toBeGreaterThanOrEqual(5);   // A: 2 + B: 3
@@ -1740,24 +1852,205 @@ describe.skipIf(!RODA)("450000 explosao_semente_vazia_liga — ida/volta no harn
       expect(n(antes.grp)).toBeGreaterThanOrEqual(3);   // A: 1 grupo; B: 2 grupos
       expect(n(antes.etq)).toBeGreaterThanOrEqual(2);   // X de A e X de B (Y de B tem "por tamanho")
       expect(n(antes.etq_c)).toBeGreaterThanOrEqual(1);
+      expect(n(antes.lin_d)).toBeGreaterThanOrEqual(2); // só as do card A (Desenvolvimento)
+      expect(n(antes.etq_d)).toBeGreaterThanOrEqual(1);
+      expect(n(antes.c_grp)).toBeGreaterThanOrEqual(1); // o grupo B do card A (7)
+      expect(n(antes.c_etq)).toBeGreaterThanOrEqual(2); // Y de A (3) e Y de B ("por tamanho")
+      expect(n(antes.c_etq_c)).toBeGreaterThanOrEqual(1);
+      const nPara = await nParam(c);
+      expect(nPara).toBeGreaterThanOrEqual(3);          // as 3 linhas vazias do CAD cortado de B: a 440000_down pararia nelas
       const retrato = async () => ({
         avi: (await c.query(`select id, quantidade_separar::text q, quantidade_enviar::text p from public.cad_aviamentos where cad_id = any ($1::uuid[]) order by id`, [[fa.cad, fb.cad]])).rows,
         etq: (await c.query(`select id, quantidade_enviar::text q, enviar_por_tamanho::text t from public.cad_etiquetas where cad_id = any ($1::uuid[]) order by id`, [[fa.cad, fb.cad]])).rows,
       });
       const rAntes = await retrato();
+      // com linha que faz a 440000_down parar o `_down` só segue com a confirmação de SESSÃO (o teste da parada está logo abaixo)
+      await c.query("SET app.confirmo_baixa_voltar_450000 = 'sim'");
       const { avisos } = await comAvisos(c, async () => {
         await aplicarArquivo(c, A450.down);
         await zeraTravas(c);
       });
-      const aviso = avisos.find((a) => a.includes("lossg450_down"));
+      for (const a of avisos.filter((x) => x.includes("lossg450_down"))) expect(a).toMatch(/^[\x20-\x7e]*$/);
+      // NOTICE 1: as linhas vazias que FICAM (formato original)
+      const aviso = avisos.find((a) => a.includes("lossg450_down: chave DESLIGADA"));
       expect(aviso, JSON.stringify(avisos)).toBeDefined();
-      expect(aviso).toMatch(/^[\x20-\x7e]*$/);
       const m = aviso!.match(/aviamento=(\d+) linha\(s\) em (\d+) grupo\(s\) \[(\d+) em CAD ja cortado\], insumo=(\d+) linha\(s\) \[(\d+) em CAD ja cortado\]/);
       expect(m, aviso).not.toBeNull();
       expect(m!.slice(1).map(Number)).toEqual([n(antes.lin), n(antes.grp), n(antes.lin_c), n(antes.etq), n(antes.etq_c)]);
+      // NOTICE 2 (M1): as vazias de card que AINDA está no Desenvolvimento — o envio depois da volta não refaz o CAD, elas chegam vazias do mesmo jeito
+      const aviso2 = avisos.find((a) => a.includes("card do Desenvolvimento"));
+      expect(aviso2, JSON.stringify(avisos)).toBeDefined();
+      const m2 = aviso2!.match(/card do Desenvolvimento \(modelos\.enviado_cad falso\) com linha vazia: aviamento=(\d+) linha\(s\), insumo=(\d+) linha\(s\)/);
+      expect(m2, aviso2).not.toBeNull();
+      expect(m2!.slice(1).map(Number)).toEqual([n(antes.lin_d), n(antes.etq_d)]);
+      expect(aviso2).toMatch(/NAO o refaz/);
+      // NOTICE 3 (I2): o que está CONFERIDO e fica exposto à troca pelo planejado (grupos de aviamento, linhas de insumo, cada um com os de CAD cortado)
+      const aviso3 = avisos.find((a) => a.includes("CONFERIDO que fica exposto"));
+      expect(aviso3, JSON.stringify(avisos)).toBeDefined();
+      const m3 = aviso3!.match(/CONFERIDO que fica exposto: aviamento=(\d+) grupo\(s\) \[(\d+) em CAD ja cortado\], insumo=(\d+) linha\(s\) \[(\d+) em CAD ja cortado\]/);
+      expect(m3, aviso3).not.toBeNull();
+      expect(m3!.slice(1).map(Number)).toEqual([n(antes.c_grp), n(antes.c_grp_c), n(antes.c_etq), n(antes.c_etq_c)]);
+      expect(aviso3).toContain("supabase/consultas/lossg_conferidos_antes_da_volta.sql");
+      // NOTICE 4 (I1): passou com a confirmação, e diz quantas linhas a 440000_down vai parar
+      const aviso4 = avisos.find((a) => a.includes("a 440000_down vai parar em"));
+      expect(aviso4, JSON.stringify(avisos)).toBeDefined();
+      expect(Number(aviso4!.match(/vai parar em (\d+) linha\(s\)/)![1])).toBe(nPara);
       expect(await retrato()).toEqual(rAntes);          // nada apagado, nada mudado: as linhas seguem NULL
       expect(await cont()).toEqual(antes);
       expect(await chaveValor(c)).toBe(false);
+    });
+  });
+
+  it("I1: com a 440000 viva e linha de aviamento de CAD JÁ cortado com 0 digitado (ou vazio) e planejada > 0, a `450000_down` PARA antes de mudar qualquer coisa — o N é o MESMO da guarda (c) da 440000_down; só segue com o SET de SESSÃO; a 440000_down pede a confirmação DELA e a baixa então muda; sem linha que pare, passa sem confirmar", async () => {
+    await withTx(async (c) => {
+      await aplica450(c);
+      const n0 = await nParam(c); // o que a cópia já tem (0 na cópia limpa)
+      // (1) CAD cortado SEM linha que pare (conferido 5, 6 e 7 — nenhum zero) e CAD NÃO cortado com zeros: nenhum dos dois entra na conta
+      await fixture(c, { a: [5, 6], b: 7, cortado: true, enviadoCad: true });
+      await fixture(c, { a: [0, 0], b: 7, enviadoCad: true });
+      expect(await nParam(c)).toBe(n0);
+      // (2) CAD cortado conferido com 2 linhas em 0 (planejada 4): são 2 linhas a mais, e a baixa de aviamento A mudaria ao voltar
+      const fd = await fixture(c, { a: [0, 0], b: 7, cortado: true, enviadoCad: true });
+      const n1 = await nParam(c);
+      expect(n1).toBe(n0 + 2);
+      const estado = async () => ({
+        chave: await md5De(c, SIG_CHAVE),
+        core: await md5De(c, SIG_CORE_AVI),
+        avi: (await c.query(`select id, quantidade_separar::text q, quantidade_enviar::text p from public.cad_aviamentos where cad_id = $1 order by id`, [fd.cad])).rows,
+      });
+      const e0 = await estado();
+      expect(e0.chave).toBe(CHAVE_LIGADA);
+      // a 450000_down PARA: P0001, o N da mensagem = o N independente, e diz as 2 saídas + o SET de sessão + a confirmação da 440000_down; nada mudou
+      const parou = await recusa(c, () => aplicarArquivo(c, A450.down));
+      expect((parou as any).code).toBe("P0001");
+      expect(parou.message).toMatch(/^lossg450_down: (\d+) linha\(s\) de aviamento de CAD ja cortado/);
+      expect(Number(parou.message.match(/^lossg450_down: (\d+) linha/)![1])).toBe(n1);
+      expect(parou.message).toMatch(/decida ANTES de voltar o site: \(a\) .* ou \(b\) /);
+      expect(parou.message).toContain("SET de SESSAO (nao SET LOCAL)");
+      expect(parou.message).toContain("app.confirmo_baixa_voltar_450000='sim'");
+      expect(parou.message).toContain("app.confirmo_baixa_voltar_440000");
+      expect(parou.message).toMatch(/nada mudou$/);
+      expect(parou.message).toMatch(/^[\x20-\x7e]*$/);
+      expect(await estado()).toEqual(e0);
+      // com outro valor que não "sim" (inclusive a confirmação da 440000_down, que é de OUTRO nome) continua parando
+      await c.query("SET app.confirmo_baixa_voltar_450000 = 'nao'");
+      await c.query("SET app.confirmo_baixa_voltar_440000 = 'sim'");
+      expect((await recusa(c, () => aplicarArquivo(c, A450.down))).message).toMatch(/^lossg450_down: /);
+      expect(await estado()).toEqual(e0);
+      await c.query("RESET app.confirmo_baixa_voltar_440000");
+      // com a confirmação de SESSÃO passa: a chave desliga e o NOTICE diz que a 440000_down vai parar no MESMO N
+      await c.query("SET app.confirmo_baixa_voltar_450000 = 'sim'");
+      const { avisos } = await comAvisos(c, async () => {
+        await aplicarArquivo(c, A450.down);
+        await zeraTravas(c);
+      });
+      expect(await chaveValor(c)).toBe(false);
+      expect(await md5De(c, SIG_CORE_AVI), "a 450000_down não mexe na 440000").toBe(e0.core);
+      expect((await estado()).avi, "nenhuma linha mudou").toEqual(e0.avi);
+      expect(Number(avisos.find((a) => a.includes("a 440000_down vai parar em"))!.match(/vai parar em (\d+) linha\(s\)/)![1])).toBe(n1);
+      // a 440000_down PARA no MESMO N (a guarda dela e a desta são a mesma conta) e pede a confirmação dela
+      const e440 = await recusa(c, () => aplicarArquivo(c, A440.down));
+      expect((e440 as any).code).toBe("P0001");
+      expect(Number(e440.message.match(/^lossg440_down: (\d+) linhas de CAD cortado mudariam a baixa de aviamento ao voltar/)![1])).toBe(n1);
+      expect(e440.message).toContain("app.confirmo_baixa_voltar_440000");
+      expect(await todasEm(c, R440, "depois")).toBe(true);
+      // a baixa que mudaria: Σ (planejada trocando o 0) nas linhas de CAD cortado do aviamento A, a mesma que a guarda contou
+      const esperado = Number((await um<{ d: string | null }>(c,
+        `select coalesce(sum(coalesce(nullif(ca.quantidade_separar, 0), ca.quantidade_enviar, 0) - coalesce(ca.quantidade_separar, 0)), 0)::text d
+           from public.cad_aviamentos ca join public.cad k on k.id = ca.cad_id
+          where k.enviado_corte and k.tenant_id = $1 and ca.aviamento_id = $2`, [T, fd.aviA])).d);
+      expect(esperado).toBeGreaterThanOrEqual(8); // as 2 linhas de fd (4 + 4)
+      const baixaAntes = await baixaAviamento(c, fd.aviA);
+      await c.query("SET app.confirmo_baixa_voltar_440000 = 'sim'");
+      await aplicarArquivo(c, A440.down);
+      await zeraTravas(c);
+      expect(await todasEm(c, R440, "antes")).toBe(true);
+      expect(await baixaAviamento(c, fd.aviA) - baixaAntes, "a baixa do aviamento A subiu o que a guarda avisou").toBeCloseTo(esperado, 4);
+      expect((await estado()).avi, "os números conferidos seguem como estavam: só o núcleo da baixa voltou").toEqual(e0.avi);
+      // idempotente: com a chave desligada a 450000_down de novo é no-op (sem pedir confirmação)
+      await c.query("RESET app.confirmo_baixa_voltar_450000");
+      await aplicarArquivo(c, A450.down);
+      await zeraTravas(c);
+      expect(await chaveValor(c)).toBe(false);
+    });
+  });
+
+  it("I1, sem parada: se não há linha de aviamento de CAD cortado com 0/vazio e planejada > 0, a `450000_down` passa SEM confirmação; e com linha assim mas a 440000 NÃO viva (core no texto de antes) ela também passa — a parada só existe quando a 440000_down existe para parar", async () => {
+    await withTx(async (c) => {
+      await aplica450(c);
+      const n0 = await nParam(c);
+      await fixture(c, { a: [5, 6], b: 7, cortado: true, enviadoCad: true }); // cortado, tudo conferido com número: não entra na conta
+      expect(await nParam(c)).toBe(n0);
+      await c.query("RESET app.confirmo_baixa_voltar_450000");
+      // (a) sem linha que pare
+      await c.query("SAVEPOINT gv_i1a");
+      if (n0 === 0) {
+        const { avisos } = await comAvisos(c, async () => {
+          await aplicarArquivo(c, A450.down); // sem confirmação
+          await zeraTravas(c);
+        });
+        expect(await chaveValor(c)).toBe(false);
+        expect(avisos.some((a) => a.includes("a 440000_down vai parar em")), "nada a avisar").toBe(false);
+      } else {
+        // a cópia local tem linhas assim (de outro teste): o `_down` também para, no N delas — a conta é a mesma, só não dá para provar o "passa sem confirmar" aqui
+        const e = await recusa(c, () => aplicarArquivo(c, A450.down));
+        expect(Number(e.message.match(/^lossg450_down: (\d+) linha/)![1])).toBe(n0);
+      }
+      await c.query("ROLLBACK TO SAVEPOINT gv_i1a");
+      await c.query("RELEASE SAVEPOINT gv_i1a");
+      expect(await chaveValor(c)).toBe(true);
+      // (b) linha que pararia (cortado, 0 digitado, planejada 4) MAS o core de aviamento no texto de ANTES (a 440000 não está viva): não há 440000_down para parar, a 450000_down passa sem confirmar
+      await fixture(c, { a: [0, 0], b: 7, cortado: true, enviadoCad: true });
+      expect(await nParam(c)).toBe(n0 + 2);
+      const e440 = await recusa(c, () => aplicarArquivo(c, A450.down)); // com a 440000 viva ela PARA (a prova de que a linha conta)
+      expect(e440.message).toMatch(/^lossg450_down: /);
+      const def = (await um<{ d: string }>(c, `select pg_get_functiondef($1::regprocedure) d`, [SIG_CORE_AVI])).d;
+      const velho = def.split("SUM(COALESCE(ca.quantidade_separar, 0))").join("SUM(COALESCE(NULLIF(ca.quantidade_separar, 0), ca.quantidade_enviar, 0))");
+      expect(velho, "o core de teste tem de diferir (o texto de antes da 440000)").not.toBe(def);
+      await c.query("SAVEPOINT gv_i1b");
+      await c.query(velho);
+      const { avisos } = await comAvisos(c, async () => {
+        await aplicarArquivo(c, A450.down); // sem confirmação
+        await zeraTravas(c);
+      });
+      expect(await chaveValor(c)).toBe(false);
+      expect(avisos.some((a) => a.includes("a 440000_down vai parar em")), "sem 440000 viva não há o que avisar").toBe(false);
+      await c.query("ROLLBACK TO SAVEPOINT gv_i1b");
+      await c.query("RELEASE SAVEPOINT gv_i1b");
+      expect(await chaveValor(c)).toBe(true);
+    });
+  });
+
+  it("consulta `lossg_conferidos_antes_da_volta.sql` no banco: lista SÓ o que está conferido (loja, produto, item, conferido × planejada, cortado ou não, card na Explosão ou não) e não muda nada", async () => {
+    await withTx(async (c) => {
+      await aplica450(c);
+      // A: card no Desenvolvimento, CAD não cortado — grupo A vazio (FORA da lista), B = 7 (planejada 4), insumo X vazio (FORA), Y = 3 (planejada 5)
+      // B: card na Explosão, CAD cortado — grupo A conferido 9 + 0 (planejada 4 + 4), B vazio (FORA), X vazio (FORA), Y vazio mas COM "por tamanho" (conta como conferido)
+      const fa = await fixture(c, { a: [null, null], b: 7, x: null, y: 3 });
+      const fb = await fixture(c, { a: [9, 0], b: null, x: null, y: null, yPorTam: true, cortado: true, enviadoCad: true });
+      const sql = lerArq("supabase/consultas/lossg_conferidos_antes_da_volta.sql");
+      const antesEstado = await c.query(`select (select count(*) from public.cad_aviamentos) a, (select count(*) from public.cad_etiquetas) e`);
+      const r = (await c.query(`select * from (\n${sql}\n) q where q.cad_id = any ($1::uuid[])`, [[fa.cad, fb.cad]])).rows;
+      expect(Object.keys(r[0] ?? {}).sort()).toEqual(["cad_cortado", "cad_id", "card_na_explosao", "conferido", "difere_da_planejada", "item", "loja", "planejada_gravada", "por_tamanho", "produto", "ref", "tipo", "variante_ou_cor"]);
+      const chave = (x: any) => `${x.cad_id === fa.cad ? "A" : "B"}|${x.tipo}|${x.item}`;
+      const porChave = Object.fromEntries(r.map((x: any) => [chave(x), x]));
+      expect(Object.keys(porChave).sort(), "só o que está conferido").toEqual([`A|aviamento|${fa.aviBNome}`, `A|insumo|${fa.etqYNome}`, `B|aviamento|${fb.aviANome}`, `B|insumo|${fb.etqYNome}`].sort());
+      expect(r.length).toBe(4);
+      const aB = porChave[`A|aviamento|${fa.aviBNome}`];
+      expect([aB.card_na_explosao, aB.cad_cortado, Number(aB.conferido), Number(aB.planejada_gravada), aB.difere_da_planejada, aB.variante_ou_cor]).toEqual([false, false, 7, 4, true, null]);
+      const aY = porChave[`A|insumo|${fa.etqYNome}`];
+      expect([aY.card_na_explosao, aY.cad_cortado, Number(aY.conferido), Number(aY.planejada_gravada), aY.difere_da_planejada, aY.por_tamanho]).toEqual([false, false, 3, 5, true, null]);
+      const bA = porChave[`B|aviamento|${fb.aviANome}`];
+      expect([bA.card_na_explosao, bA.cad_cortado, Number(bA.conferido), Number(bA.planejada_gravada), bA.difere_da_planejada]).toEqual([true, true, 9, 8, true]);
+      const bY = porChave[`B|insumo|${fb.etqYNome}`];
+      expect([bY.card_na_explosao, bY.cad_cortado, bY.conferido, Number(bY.planejada_gravada), bY.difere_da_planejada]).toEqual([true, true, null, 5, true]);
+      expect(JSON.parse(bY.por_tamanho)).toEqual({ "40|M": 3 });
+      for (const x of r) {
+        expect(x.loja, "a loja aparece").toBeTruthy();
+        expect(x.produto).toBe("ITEST-GRAV card");
+      }
+      const depoisEstado = await c.query(`select (select count(*) from public.cad_aviamentos) a, (select count(*) from public.cad_etiquetas) e`);
+      expect(depoisEstado.rows).toEqual(antesEstado.rows); // só leitura
     });
   });
 });
@@ -1916,7 +2209,15 @@ describe.skipIf(!RODA)("450000 explosao_semente_vazia_liga — ensaio do deploy:
       expect(await baixaAviamento(c, f2.aviA)).toBeCloseTo(baixaA0 + 9, 4);
       expect(await baixaAviamento(c, f2.aviB)).toBeCloseTo(baixaB0 + 0, 4);
 
-      // ── volta: 450000_down → o envio volta a semear; as linhas NULL que JÁ existem (card 1: a do aviamento A) ficam NULL
+      // ── volta: o card 2 está CONFERIDO e JÁ CORTADO com o 0 digitado em B (planejada 30): a 440000_down pararia nessa linha, então a 450000_down PARA ANTES de mudar a chave (I1) — a decisão é antes do SITE
+      const nParaE2E = await nParam(c);
+      expect(nParaE2E, "a linha B do card 2 (0 digitado, planejada 30, CAD cortado)").toBeGreaterThanOrEqual(1);
+      const parou = await recusa(c, () => aplicarArquivo(c, A450.down));
+      expect(Number(parou.message.match(/^lossg450_down: (\d+) linha\(s\) de aviamento de CAD ja cortado/)![1])).toBe(nParaE2E);
+      expect(await chaveValor(c), "parou: a chave segue ligada").toBe(true);
+      expect(await qAviLinhas(c, cad2)).toEqual([9, 0]);
+      // quem decide aceitar confirma por SET de SESSAO (nome proprio): 450000_down → o envio volta a semear; as linhas NULL que JÁ existem (card 1: a do aviamento A) ficam NULL
+      await c.query("SET app.confirmo_baixa_voltar_450000 = 'sim'");
       await aplicarArquivo(c, A450.down);
       await zeraTravas(c);
       expect(await chaveValor(c)).toBe(false);

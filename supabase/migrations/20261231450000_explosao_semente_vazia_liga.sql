@@ -7,15 +7,20 @@
 -- GUARDA (P0001, nada muda; a causa certa e a migration a aplicar estao na mensagem):
 --   lossg450_dep: a chave so liga com a frente toda no texto de DEPOIS.
 --     420000 (md5 exato): as 4 funcoes que ela redefine + os 2 helpers _explosao_exige_conferencia/_explosao_foto. A 420000_down deixa os 3 helpers no catalogo: so o helper nao prova a 420000, por isso as 4 funcoes entram.
---     430000 (pelo que ela FAZ, nao pelo md5): cada uma das 5 funcoes tem de CITAR _explosao_semente_vazia no corpo (pg_proc.prosrc) - o texto de antes nao a cita. Sem md5 de proposito: a 430000 pode ser regerada.
+--     430000 (md5 exato das 5 funcoes, a versao FECHADA do commit c68132c4 do loss-geral): _salvar_cad_completo_core, _enviar_modelo_para_cad_core, _receber_oc_p_acabado_core, _receber_item_oc_p_acabado_core e
+--       _receber_item_oc_importado_core. O texto de antes recusa com "aplique a 430000"; qualquer outro texto recusa como inesperado. ATENCAO: as 2 versoes anteriores da 430000 (1a: Sheet e62dbcf7...; 2a: 6c9fc06f, Sheet 51c1ecc3...)
+--       NAO servem - sem a trava do CAD antes da foto e sem a regra do par repetido, voltam as perdas de conferencia. Aplique a versao fechada (Sheet bfdc3724...) e so entao esta.
 --     440000 (pelo que ela FAZ): _estoque_aviamento_core tem de baixar so o informado (SUM(COALESCE(ca.quantidade_separar, 0))) e reservar com a perda (_plan_tecido_metros_variante(ma.consumo, ma.loss_percent). O texto de antes
 --       baixa a planejada (NULLIF(ca.quantidade_separar, 0)). As outras 2 funcoes da 440000 (extrato e fn_estoque_mov_log) NAO sao conferidas aqui: mudam JUNTO com o core, na mesma migration.
 --   lossg450_fn: a propria chave com texto que nao e nem o da 420000 (`SELECT false`, md5 c8ef4d93...) nem o desta migration (`SELECT true`).
 -- IDEMPOTENTE: com a chave ja ligada (texto DEPOIS) e a frente no DEPOIS, reaplicar e no-op.
 -- TRAVA: so catalogo (CREATE OR REPLACE FUNCTION); nenhuma tabela e travada. Qualquer hora (mas so DEPOIS do site, ver ordem).
--- ORDEM DO DEPLOY: 400000 -> 410000 -> 420000 -> 430000 -> 440000 -> SITE -> 450000 (esta). Site novo + banco ANTES da 420000/430000/440000 e PROIBIDO. 450000 antes do SITE tambem: cards chegariam vazios a uma tela velha,
---   que os mostra pre-preenchidos com a necessaria e grava o numero que ninguem conferiu (a aba velha da Explosao recebe `explosao_versao_antiga` e nada grava, mas o Sheet velho nao avisa).
--- ORDEM DE VOLTA (LIFO): 450000_down (esta) ANTES de voltar o SITE e ANTES de qualquer _down da 430000/440000/420000; depois SITE -> 440000_down -> 430000_down -> 420000_down -> 410000_down -> 400000_down.
+-- ORDEM DO DEPLOY (a da frente toda; a 450000 NAO segue a ordem do numero: e SEMPRE a ultima, DEPOIS do SITE):
+--   380000 -> 400000 -> 410000 -> 420000 -> 430000 -> 440000 -> 460000 -> 469000 -> 470000 -> 480000 -> 500000 -> 510000 -> SITE -> 450000 (esta).
+--   Site novo + banco ANTES da 420000/430000/440000 e PROIBIDO. 450000 antes do SITE tambem: cards chegariam vazios a uma tela velha, que os mostra pre-preenchidos com a necessaria e grava o numero que ninguem conferiu
+--   (a aba velha da Explosao recebe `explosao_versao_antiga` e nada grava, mas o Sheet velho nao avisa).
+-- ORDEM DE VOLTA (LIFO, o inverso): 450000_down (esta) PRIMEIRO - ANTES de voltar o SITE e de qualquer outro _down - e o SITE logo depois; depois 510000_down -> 500000_down -> 480000_down -> 470000_down -> 469000_down -> 460000_down
+--   -> 440000_down -> 430000_down -> 420000_down -> 410000_down -> 400000_down -> 380000_down. A 450000_down para sozinha se a 440000_down fosse parar (baixa de CAD cortado que mudaria): decida ANTES de voltar o site.
 --   Com a chave LIGADA, a 420000_down, a 430000_down e a 440000_down RECUSAM (lossg420_down/lossg430_down/lossg440_down: "a chave _explosao_semente_vazia() esta LIGADA - desfaca a 450000 antes").
 -- ATENCAO: reaplicar a 430000 com a chave ligada recusa com "aplique a 420000" (a guarda dela compara o texto da chave com o da 420000): a causa REAL e esta migration por cima; desfaca-a (450000_down) e reaplique.
 --   Esta migration nao edita a 430000; o aviso fica aqui e no relatorio da tarefa.
@@ -43,6 +48,22 @@
 --     DEPOIS 70222ae64c9b27e090ddc01c9c5116ef
 --   public._explosao_foto(uuid)
 --     DEPOIS 52f69902910b991d225a346997f8cfb1
+-- Dependencias da 430000 (versao fechada c68132c4; a guarda exige o DEPOIS):
+--   public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)
+--     ANTES  7a44c25fd9c0dbc24f47ba6ac19b4647
+--     DEPOIS bfdc37242949bbdfe027edadad6bede9
+--   public._enviar_modelo_para_cad_core(uuid,text,text)
+--     ANTES  8127c96945953e4147af4687c051ddc6
+--     DEPOIS 104866f446b359076106a92c9235e08d
+--   public._receber_oc_p_acabado_core(uuid,jsonb,jsonb)
+--     ANTES  632059dd1005b5932e4490fb5ed11574
+--     DEPOIS 27f6ff6e3cfacc1cb4e8faf2f8ef9771
+--   public._receber_item_oc_p_acabado_core(uuid,uuid,jsonb,jsonb,integer)
+--     ANTES  61928b34ac82136a45eb04928cb309ed
+--     DEPOIS 280b9e268b2c6928862f9ad001d6f01d
+--   public._receber_item_oc_importado_core(uuid,uuid,jsonb,jsonb,jsonb,integer)
+--     ANTES  c7cc50cf15d81ef673b2422d4b0698dd
+--     DEPOIS 214fe15acd25bb6135e571d0918fed96
 -- ====================================================================================
 SET client_encoding = 'UTF8';
 BEGIN;
@@ -86,21 +107,24 @@ BEGIN
     END IF;
   END LOOP;
 
-  -- 430000 (pelo que ela FAZ): as 5 funcoes citam a chave no corpo
+  -- 430000 (md5 exato, versao FECHADA c68132c4): as 5 funcoes que ela redefine
   FOR r IN SELECT * FROM (VALUES
-      ('public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)'),
-      ('public._enviar_modelo_para_cad_core(uuid,text,text)'),
-      ('public._receber_oc_p_acabado_core(uuid,jsonb,jsonb)'),
-      ('public._receber_item_oc_p_acabado_core(uuid,uuid,jsonb,jsonb,integer)'),
-      ('public._receber_item_oc_importado_core(uuid,uuid,jsonb,jsonb,jsonb,integer)')
-    ) AS t(sig)
+      ('public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)', '7a44c25fd9c0dbc24f47ba6ac19b4647', 'bfdc37242949bbdfe027edadad6bede9'),
+      ('public._enviar_modelo_para_cad_core(uuid,text,text)', '8127c96945953e4147af4687c051ddc6', '104866f446b359076106a92c9235e08d'),
+      ('public._receber_oc_p_acabado_core(uuid,jsonb,jsonb)', '632059dd1005b5932e4490fb5ed11574', '27f6ff6e3cfacc1cb4e8faf2f8ef9771'),
+      ('public._receber_item_oc_p_acabado_core(uuid,uuid,jsonb,jsonb,integer)', '61928b34ac82136a45eb04928cb309ed', '280b9e268b2c6928862f9ad001d6f01d'),
+      ('public._receber_item_oc_importado_core(uuid,uuid,jsonb,jsonb,jsonb,integer)', 'c7cc50cf15d81ef673b2422d4b0698dd', '214fe15acd25bb6135e571d0918fed96')
+    ) AS t(sig, antes, depois)
   LOOP
-    IF to_regprocedure(r.sig) IS NULL THEN
+    v := md5(pg_get_functiondef(to_regprocedure(r.sig)));
+    IF v IS NOT DISTINCT FROM r.depois THEN
+      CONTINUE;
+    ELSIF v IS NULL THEN
       RAISE EXCEPTION 'lossg450_dep: % nao existe - aplique a 430000 antes (ordem: 420000 -> 430000 -> 440000 -> SITE -> 450000); nada mudou', r.sig USING ERRCODE = 'P0001';
-    END IF;
-    SELECT p.prosrc INTO src FROM pg_proc p WHERE p.oid = to_regprocedure(r.sig);
-    IF strpos(src, '_explosao_semente_vazia') = 0 THEN
-      RAISE EXCEPTION 'lossg450_dep: % nao cita a chave _explosao_semente_vazia() (ainda no texto de antes) - aplique a 430000 antes (ordem: 420000 -> 430000 -> 440000 -> SITE -> 450000); nada mudou', r.sig USING ERRCODE = 'P0001';
+    ELSIF v IS NOT DISTINCT FROM r.antes THEN
+      RAISE EXCEPTION 'lossg450_dep: % ainda esta no texto de antes - aplique a 430000 antes (ordem: 420000 -> 430000 -> 440000 -> SITE -> 450000); nada mudou', r.sig USING ERRCODE = 'P0001';
+    ELSE
+      RAISE EXCEPTION 'lossg450_dep: % com texto inesperado (md5 %) - pode ser uma versao ANTERIOR da 430000 (sem a trava do CAD antes da foto e sem a regra do par repetido) ou outra frente por cima; aplique a versao fechada (c68132c4) da 430000 antes; nada mudou', r.sig, v USING ERRCODE = 'P0001';
     END IF;
   END LOOP;
 
@@ -149,14 +173,19 @@ BEGIN
   IF (SELECT count(*) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = '_explosao_semente_vazia') <> 1 THEN
     RAISE EXCEPTION 'lossg450_pos: sobrecarga inesperada da chave' USING ERRCODE = 'P0001';
   END IF;
-  -- as 6 dependencias da 420000 seguem no DEPOIS (esta migration so troca a chave)
+  -- as 6 dependencias da 420000 e as 5 da 430000 seguem no DEPOIS (esta migration so troca a chave)
   FOR r IN SELECT * FROM (VALUES
       ('public._salvar_explosao_aviamento_separar_core(uuid,jsonb)', '45552a29b1fa999d3c2f0f9693928b5d'),
       ('public._salvar_explosao_etiqueta_enviar_core(uuid,jsonb)', 'efbd6567dff7f7d503bb1b0faa84aa45'),
       ('public.salvar_explosao(uuid,jsonb,jsonb,jsonb,integer,boolean)', 'd7849ee9f7515a4bce1fef719df8dde4'),
       ('public.baixar_estoque_tecido_corte(uuid,integer)', '479cdb6b622619c568872ec6de81f556'),
       ('public._explosao_exige_conferencia(uuid)', '70222ae64c9b27e090ddc01c9c5116ef'),
-      ('public._explosao_foto(uuid)', '52f69902910b991d225a346997f8cfb1')
+      ('public._explosao_foto(uuid)', '52f69902910b991d225a346997f8cfb1'),
+      ('public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)', 'bfdc37242949bbdfe027edadad6bede9'),
+      ('public._enviar_modelo_para_cad_core(uuid,text,text)', '104866f446b359076106a92c9235e08d'),
+      ('public._receber_oc_p_acabado_core(uuid,jsonb,jsonb)', '27f6ff6e3cfacc1cb4e8faf2f8ef9771'),
+      ('public._receber_item_oc_p_acabado_core(uuid,uuid,jsonb,jsonb,integer)', '280b9e268b2c6928862f9ad001d6f01d'),
+      ('public._receber_item_oc_importado_core(uuid,uuid,jsonb,jsonb,jsonb,integer)', '214fe15acd25bb6135e571d0918fed96')
     ) AS t(sig, depois)
   LOOP
     IF md5(pg_get_functiondef(to_regprocedure(r.sig))) IS DISTINCT FROM r.depois THEN
