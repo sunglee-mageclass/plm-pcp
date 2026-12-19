@@ -4,7 +4,7 @@
 import {
   BarChart3, ClipboardList, Package, Palette, Factory, DollarSign, Target,
   Tags, Users, Building2, Layers, Scissors, Boxes, ShoppingCart, AlertTriangle, Tag, MapPin,
-  Hammer, CheckCircle2, Split, Rocket, FileText, Truck, Store, ListChecks, Upload, Plug, Download, LayoutGrid, BookOpen, Table2, Calculator, type LucideIcon,
+  Hammer, CheckCircle2, Split, Rocket, FileText, Truck, Store, ListChecks, Upload, Plug, Download, LayoutGrid, BookOpen, Table2, Calculator, ScrollText, type LucideIcon,
 } from "lucide-react";
 // PAGE_ICONS de produto_acabado (revenda) usa Package (planejador) e ShoppingCart (OC) —
 // mesmo ícone de OC das demais entradas de compra (paridade visual com OC Tecido/Aviamento).
@@ -23,6 +23,8 @@ export const MODULE_META: Record<string, { title: string; icon: LucideIcon }> = 
   importar: { title: "Importar Dados", icon: Upload },
   integracao: { title: "Integração", icon: Plug },
   exportar_dados: { title: "Exportar dados", icon: Download },
+  // Auditoria global (dez/2026): quem fez o quê. Link direto (não entra em PAGE_URLS), como Exportar dados.
+  auditoria: { title: "Auditoria", icon: ScrollText },
   // Manual de uso: item de ajuda, visível a TODOS os logados (ver permissions-catalog). BookOpen = "livro de ajuda".
   manual: { title: "Manual", icon: BookOpen },
 };

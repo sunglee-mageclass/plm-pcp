@@ -15,8 +15,10 @@ import { InfoHover } from "@/components/shared/InfoHover";
 import { StatusBadge, type StatusTone } from "@/components/shared/StatusBadge";
 import { useKanbanConfig } from "@/hooks/useKanbanConfig";
 import { useStoreTimezone } from "@/hooks/useStoreTimezone";
+import { useAuth } from "@/hooks/useAuth";
 import { useHistoricoModelo, type DadosEtapa, type DiffHistorico, type EventoHistorico } from "@/hooks/useHistoricoModelo";
-import { ACAO_META, campoLabel, coletarPares, fmtDataHoraFuso, valLegivel } from "@/lib/audit-legivel";
+import { ACAO_META, TEXTO_VALOR_OCULTO, campoLabel, coletarPares, fmtDataHoraFuso, valLegivel } from "@/lib/audit-legivel";
+import { podeVerValoresDeCusto, valorSensivelNaFicha } from "@/lib/auditoria/mascara";
 import { mensagemErro } from "@/lib/erro-mensagem";
 import {
   FILTROS_HISTORICO_VAZIOS, camposVisiveis, filtrarHistorico, pessoasDe, quemDoEvento, secoesDe, type FiltrosHistorico,
@@ -55,13 +57,17 @@ export function rotuloEtapa(status: string | null | undefined, board: KanbanStat
   return colunas.some((c) => c.key === s) ? labelColunaKanban(s, colunas) : s;
 }
 
-type ItemProps = { e: EventoHistorico; fuso: string; nomes: Record<string, string>; board: KanbanStatus[] };
+type ItemProps = { e: EventoHistorico; fuso: string; nomes: Record<string, string>; board: KanbanStatus[]; podeVerCustos: boolean };
 
-function ItemTimeline({ e, fuso, nomes, board }: ItemProps) {
+function ItemTimeline({ e, fuso, nomes, board, podeVerCustos }: ItemProps) {
   const meta = e.tipo === "etapa" ? ACAO_ETAPA : ACAO_META[e.acao] ?? { label: e.acao, tone: "neutral" as StatusTone };
   const campos = camposVisiveis(e);
   const status = e.tipo === "etapa" ? (e.dados as DadosEtapa | null)?.status : null;
   const expansivel = campos.length > 0;
+  // Auditoria global (D4): a ficha do EXCLUÍDO guarda todos os campos do que sumiu (preço, custo, valores de OC…). Quem não vê custos não pode ler isso aqui
+  // (a RPC `historico_modelo` não filtra custo). Só a ficha de EXCLUSÃO é coberta (o resto do histórico segue como sempre); o NOME do campo continua à vista,
+  // só o valor vira "sem permissão para ver valores". A decisão é a MESMA lista do banco (`@/lib/auditoria/mascara`), entidade desconhecida = esconde.
+  const esconderCustoDaFicha = e.tipo === "audit" && e.acao === "excluir" && !podeVerCustos;
 
   const cabecalho = (
     <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 text-left">
@@ -98,10 +104,13 @@ function ItemTimeline({ e, fuso, nomes, board }: ItemProps) {
             <ul className="mx-2 mb-1 space-y-1.5 rounded-md border bg-card/40 p-3 text-sm">
               {campos.map(([campo, d]) => {
                 const temDePara = d !== null && typeof d === "object" && ("de" in d || "para" in d);
+                const valorEscondido = esconderCustoDaFicha && valorSensivelNaFicha(e.entidade, campo);
                 return (
                   <li key={campo} className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                     <span className="font-medium">{campoLabel(campo)}:</span>
-                    {temDePara ? (
+                    {valorEscondido ? (
+                      <span className="break-words italic text-muted-foreground">{TEXTO_VALOR_OCULTO}</span>
+                    ) : temDePara ? (
                       <>
                         <span className="break-words text-muted-foreground line-through">{valLegivel(campo, d.de, nomes, fuso)}</span>
                         <span aria-hidden className="text-muted-foreground">→</span>
@@ -196,6 +205,8 @@ export type HistoricoProdutoSheetProps = {
 
 export function HistoricoProdutoSheet({ modeloId, open, onOpenChange }: HistoricoProdutoSheetProps) {
   const fuso = useStoreTimezone();
+  const { canView } = useAuth();
+  const podeVerCustos = podeVerValoresDeCusto(canView);
   const q = useHistoricoModelo(modeloId);
   const eventos = useMemo(() => q.data ?? [], [q.data]);
   // Board da loja (rótulo da coluna de cada movimento). Falha/atraso ao ler a config cai no board padrão: só o rótulo muda, nunca some evento.
@@ -308,7 +319,7 @@ export function HistoricoProdutoSheet({ modeloId, open, onOpenChange }: Historic
                 ) : (
                   <ol className="list-none p-0" data-testid="historico-lista">
                     {visiveis.map((e) => (
-                      <ItemTimeline key={chaves.get(e)} e={e} fuso={fuso} nomes={nomes} board={board} />
+                      <ItemTimeline key={chaves.get(e)} e={e} fuso={fuso} nomes={nomes} board={board} podeVerCustos={podeVerCustos} />
                     ))}
                   </ol>
                 )}

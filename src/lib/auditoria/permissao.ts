@@ -1,0 +1,30 @@
+// Permissão "Ver Auditoria" (chave `auditoria`). Regra (migration 600000 + `_auditoria_pode`): SÓ o super admin concede a chave, o papel NUNCA a carrega, mas o admin da loja
+// (e o super admin) VÊ a tela pelo cargo, sem linha de permissão. Por isso ela é "só super" na hora de CONCEDER (editor de usuário/papel) e NÃO entra nas páginas
+// "sem bypass de admin" (a Integração e o Exportar dados, onde o admin da loja não passa sozinho). Puro: sem React, sem Supabase.
+
+/** A chave da página no catálogo de permissões. */
+export const CHAVE_AUDITORIA = "auditoria";
+
+/** `auditoria` e as futuras sub-chaves (`auditoria:…`). */
+export function ehChaveDaAuditoria(key: string): boolean {
+  return key === CHAVE_AUDITORIA || key.startsWith(`${CHAVE_AUDITORIA}:`);
+}
+
+/** Módulos cujas chaves só o SUPER ADMIN concede: somem do editor de papel e só aparecem no editor de usuário quando quem edita é o super admin. */
+export const MODULOS_SO_SUPER = ["integracao", "exportar_dados", "auditoria"] as const;
+
+export function ehChaveSoSuper(key: string): boolean {
+  return key === "integracao" || key.startsWith("integracao:") || key === "exportar_dados" || ehChaveDaAuditoria(key);
+}
+
+/** Módulos em que um admin ALVO não tem acesso pelo cargo (precisa da permissão dada): a Auditoria NÃO está aqui — o admin da loja a vê sozinho. */
+export const MODULOS_SEM_BYPASS_DO_ALVO = ["integracao", "exportar_dados"] as const;
+
+export function ehChaveSemBypassDeAdmin(key: string): boolean {
+  return key === "integracao" || key.startsWith("integracao:") || key === "exportar_dados";
+}
+
+/** Quem pode abrir a Auditoria: espelho de `_auditoria_pode()` (super admin, admin da loja, ou a permissão `auditoria` com VER). */
+export function podeVerAuditoria(a: { isSuperAdmin: boolean; isTenantAdmin: boolean; canView: (pagina: string) => boolean }): boolean {
+  return a.isSuperAdmin || a.isTenantAdmin || a.canView(CHAVE_AUDITORIA);
+}

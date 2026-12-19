@@ -10,7 +10,11 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 const rpc = vi.fn();
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc: (...a: unknown[]) => rpc(...a), from: vi.fn() } }));
 vi.mock("@/hooks/useStoreTimezone", () => ({ useStoreTimezone: () => "America/Sao_Paulo" }));
-vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ user: { id: "u1" } }) }));
+// Quem vê custos (D4 da Auditoria): `podeCustos` liga as 5 chaves que o banco confere em `_pode_ver_custos()`. O padrão é "vê" (como era antes).
+let podeCustos = true;
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: { id: "u1" }, canView: (k: string) => podeCustos && ["criacao_planejamento:custos", "dashboard_custos"].includes(k) }),
+}));
 // O Sheet lê o board da loja (rótulo da coluna). O hook de verdade chama `supabase.from(...)`, que aqui é um `vi.fn()` vazio:
 // mocka-se o hook INTEIRO, com um board EXPLÍCITO (uma coluna com rótulo igual ao padrão, outra com rótulo PRÓPRIO da loja).
 vi.mock("@/hooks/useKanbanConfig", async () => {
@@ -58,6 +62,7 @@ const corpo = () => document.body.textContent ?? "";
 const itens = () => Array.from(document.body.querySelectorAll('[data-testid="historico-item"]'));
 
 beforeEach(() => {
+  podeCustos = true;
   rpc.mockReset();
   qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 });
@@ -501,5 +506,73 @@ describe("HistoricoProdutoSheet — filtros (T12)", () => {
     await abrir(comCor);
     await clicarLabel(TEXTO_RECALCULO);
     expect(rpc).toHaveBeenCalledWith("audit_resolver_referencias", { _pares: [{ campo: "cor_id", id: UUID_COR }] });
+  });
+});
+
+describe("ficha do EXCLUÍDO sem permissão de custos (Auditoria global, D4)", () => {
+  const excluido = (entidade: string, dados: Record<string, { de: unknown; para: unknown }>): EventoHistorico => ({
+    tipo: "audit", entidade, acao: "excluir", quem: "Ana Souza", quando: "2026-03-14T15:00:00Z", dados,
+  });
+  const MAO_DE_OBRA = excluido("Mão de obra", { "Costura · adicionado": { de: 150.5, para: null }, "Costura · aprovado": { de: "sim", para: null } });
+  const MODELO = excluido("Modelo", { preco_venda: { de: 199.9, para: null }, nome: { de: "Camisa Linho", para: null }, custo_total: { de: 80.25, para: null } });
+  const OC = excluido("OC de Tecido", { valor_real_total: { de: 4321.5, para: null }, status: { de: "recebido", para: null } });
+
+  async function abrirEExpandir(ev: EventoHistorico) {
+    await abrir([ev]);
+    const gatilho = document.body.querySelector('[data-testid="historico-item"] button') as HTMLElement;
+    await act(async () => { gatilho.click(); });
+    return itens()[0].textContent ?? "";
+  }
+
+  it("quem NÃO vê custos: o valor sensível vira 'sem permissão para ver valores'; o nome do campo e o resto ficam", async () => {
+    podeCustos = false;
+    const li = await abrirEExpandir(MODELO);
+    expect(li).toContain("Excluiu");
+    expect(li).toContain("Preço de venda:");
+    expect(li).toContain("Custo total:"); // o NOME do campo segue visível
+    expect(li).toContain("sem permissão para ver valores");
+    expect(li).not.toContain("199.9");
+    expect(li).not.toContain("80.25");
+    expect(li).toContain("Camisa Linho"); // campo que não é de dinheiro aparece normal
+  });
+
+  it("quem VÊ custos (ou é admin): a ficha mostra os valores como sempre", async () => {
+    podeCustos = true;
+    const li = await abrirEExpandir(MODELO);
+    expect(li).toContain("199.9");
+    expect(li).toContain("80.25");
+    expect(li).not.toContain("sem permissão para ver valores");
+  });
+
+  it("linha de seção (rótulo em texto): decide pelo final do rótulo — 'adicionado' é valor, 'aprovado' não", async () => {
+    podeCustos = false;
+    const li = await abrirEExpandir(MAO_DE_OBRA);
+    expect(li).not.toContain("150.5");
+    expect(li).toContain("sem permissão para ver valores");
+    expect(li).toContain("sim"); // 'Costura · aprovado' não é valor
+  });
+
+  it("OC de Tecido: o total some, o status fica (tabela de dinheiro de lista fechada)", async () => {
+    podeCustos = false;
+    const li = await abrirEExpandir(OC);
+    expect(li).not.toContain("4321.5");
+    expect(li).toContain("recebido");
+  });
+
+  it("entidade que o site não conhece: falha fechado (esconde o que não está na lista segura)", async () => {
+    podeCustos = false;
+    const li = await abrirEExpandir(excluido("Coisa Nova", { nome: { de: "Segredo", para: null }, status: { de: "ativo", para: null } }));
+    expect(li).not.toContain("Segredo");
+    expect(li).toContain("ativo");
+    expect(li).toContain("sem permissão para ver valores");
+  });
+
+  it("só a ficha de EXCLUSÃO é mascarada: edições seguem como o histórico do produto sempre mostrou", async () => {
+    podeCustos = false;
+    const edicao: EventoHistorico = { tipo: "audit", entidade: "Modelo", acao: "editar", quem: "Bia", quando: "2026-03-10T15:00:00Z", dados: { preco_venda: { de: 10, para: 20 } } };
+    const li = await abrirEExpandir(edicao);
+    expect(li).toContain("10");
+    expect(li).toContain("20");
+    expect(li).not.toContain("sem permissão para ver valores");
   });
 });

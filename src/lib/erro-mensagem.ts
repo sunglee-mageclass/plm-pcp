@@ -501,7 +501,83 @@ export function textoSemPermissaoPagina(chaves: string[]): string {
   const partes = [...porModulo.entries()].map(([modulo, paginas]) => (modulo ? `${modulo} › ` : "") + paginas.join(" ou "));
   return MENSAGENS_SEG_S3.sem_permissao_pagina(partes.join(" ou "));
 }
+// ───────────── Auditoria global (dez/2026, migrations 20261231600000..690000 + servidor da Task 6) ─────────────
+// Recusas em ASCII com prefixo → texto PT, em simples. Duas regras que valem para TODAS daqui:
+// 1) casa pelo COMEÇO do texto e NÃO olha o `code`: o erro que vem das funções do servidor (`createServerFn`) chega como `Error` comum, sem
+//    SQLSTATE, e mesmo assim tem de ser traduzido;
+// 2) o texto depois do " — " é a NOTA do servidor (o que ficou gravado, qual e-mail vale para entrar…) e NUNCA se perde: vai no fim da frase.
+export const TEXTOS_AUDITORIA = {
+  auditoria_obrigatoria: "Esta ação não foi feita porque não foi possível registrá-la na Auditoria. Tente de novo; se continuar, avise o suporte.",
+  auditoria_sem_autor: "Esta ação não foi feita porque o sistema não soube quem a fez. Saia e entre de novo no sistema e tente outra vez.",
+  sem_permissao_ver: "Você não tem permissão para ver a Auditoria. Peça a quem administra o sistema para liberar o \"Ver Auditoria\".",
+  auditoria_busca_curta: "Digite pelo menos 3 letras para buscar.",
+  auditoria_cursor_invalido: "Não foi possível abrir a próxima parte da lista. Atualize a Auditoria e tente de novo.",
+  auditoria_filtro_generico: "Um dos filtros da Auditoria não é válido. Mude o filtro e tente de novo.",
+  acesso_dados_invalidos: "Os dados do acesso não estão completos. Confira a pessoa, o nome e o e-mail e tente de novo.",
+  acesso_papel_invalido: "Esse papel não existe. Escolha outro papel e tente de novo.",
+  acesso_usuario_ja_existe: "Esta pessoa já tem acesso cadastrado.",
+  acesso_usuario_nao_encontrado: "Não encontramos esta pessoa. Atualize a lista e tente de novo.",
+  acesso_conferencia: "O acesso não ficou como foi pedido, por isso nada foi alterado. Confira o usuário e tente de novo.",
+  acesso_funcao_ausente: "O banco ainda não recebeu a atualização desta tela. Avise o suporte: a atualização do banco está pendente.",
+} as const;
+/** Nome do filtro como a tela mostra (as 8 chaves do contrato de `auditoria_listar`). Chave fora da lista = texto genérico. */
+export const ROTULO_FILTRO_AUDITORIA: Record<string, string> = {
+  busca: "Busca",
+  user_id: "Pessoa",
+  de: "Período (de)",
+  ate: "Período (até)",
+  verbos: "Ação",
+  areas: "Área",
+  tenant_id: "Loja",
+  mostrar_sistema: "Registros automáticos",
+};
+const PREFIXOS_ACESSO = [
+  "acesso_dados_invalidos",
+  "acesso_papel_invalido",
+  "acesso_usuario_ja_existe",
+  "acesso_usuario_nao_encontrado",
+  "acesso_conferencia",
+  "acesso_funcao_ausente",
+] as const;
+/** O texto tem este prefixo no COMEÇO, seguido de fim, ":" ou espaço (`auditoria_x` não casa com `auditoria`). */
+function comecaCom(msg: string, prefixo: string): boolean {
+  return msg.startsWith(prefixo) && (msg.length === prefixo.length || /[:\s]/.test(msg[prefixo.length]));
+}
+/** Junta o texto em PT com a nota do servidor (o que vem depois do 1º " — "), com a 1ª letra maiúscula. */
+function comNotaDoServidor(texto: string, msg: string): string {
+  const i = msg.indexOf(" — ");
+  if (i < 0) return texto;
+  const nota = msg.slice(i + 3).trim();
+  if (!nota) return texto;
+  return `${texto} ${nota.charAt(0).toUpperCase()}${nota.slice(1)}`;
+}
+/** `sem_permissao_ver: auditoria` (42501): fala da Auditoria, não do estoque (o texto genérico da mesma recusa). */
+function ehSemPermissaoVerAuditoria(msg: string): boolean {
+  return /^sem_permissao_ver:\s*auditoria(?![\w])/.test(msg.trim());
+}
+export function mensagemAuditoria(code: string, msg: string): string | null {
+  void code; // de propósito: o erro do servidor chega sem código
+  const m = (msg ?? "").trim();
+  if (!m) return null;
+  if (ehSemPermissaoVerAuditoria(m)) return comNotaDoServidor(TEXTOS_AUDITORIA.sem_permissao_ver, m);
+  if (comecaCom(m, "auditoria_obrigatoria")) return comNotaDoServidor(TEXTOS_AUDITORIA.auditoria_obrigatoria, m);
+  if (comecaCom(m, "auditoria_sem_autor")) return comNotaDoServidor(TEXTOS_AUDITORIA.auditoria_sem_autor, m);
+  if (comecaCom(m, "auditoria_busca_curta")) return TEXTOS_AUDITORIA.auditoria_busca_curta;
+  if (comecaCom(m, "auditoria_cursor_invalido")) return TEXTOS_AUDITORIA.auditoria_cursor_invalido;
+  if (comecaCom(m, "auditoria_filtro_invalido")) {
+    const campo = m.slice("auditoria_filtro_invalido".length).replace(/^[:\s]+/, "").split(/\s/)[0] ?? "";
+    const rotulo = Object.prototype.hasOwnProperty.call(ROTULO_FILTRO_AUDITORIA, campo) ? ROTULO_FILTRO_AUDITORIA[campo] : null;
+    return rotulo ? `O filtro "${rotulo}" não é válido. Mude o filtro e tente de novo.` : TEXTOS_AUDITORIA.auditoria_filtro_generico;
+  }
+  for (const prefixo of PREFIXOS_ACESSO) {
+    if (comecaCom(m, prefixo)) return comNotaDoServidor(TEXTOS_AUDITORIA[prefixo], m);
+  }
+  return null;
+}
+
 export function mensagemSegS3(code: string, msg: string): string | null {
+  // Auditoria: `sem_permissao_ver: auditoria` tem texto próprio (ANTES do genérico de "estoque" logo abaixo).
+  if (code === "42501" && ehSemPermissaoVerAuditoria(msg)) return mensagemAuditoria(code, msg);
   if (code === "42501" && msg.startsWith("oc_numero_so_pela_rpc:")) return MENSAGENS_SEG_S3.oc_numero_so_pela_rpc;
   if (code === "42501" && msg.startsWith("mao_obra_sem_permissao:")) return MENSAGENS_SEG_S3.mao_obra_sem_permissao;
   if (code === "42501" && msg.startsWith("sem_permissao_ver:")) return MENSAGENS_SEG_S3.sem_permissao_ver;
@@ -1087,6 +1163,11 @@ export function mensagemErro(e: unknown, fallback?: string): string {
   if (code === "P0001" && msg.startsWith(PREFIXO_ETAPA_SEM_COTACAO)) return TEXTO_ETAPA_SEM_COTACAO; // P-207 A (L8)
   const versao = mensagemVersao(code, msg);
   if (versao) return versao;
+
+  // Auditoria global + troca de acesso (`auditoria_*`, `acesso_*`, `sem_permissao_ver: auditoria`): casa pelo começo do texto, com ou sem código,
+  // e guarda a nota depois do " — ". ANTES do `mensagemSegS3` (texto genérico de estoque) e do ramo "P0001 = já em PT".
+  const auditoria = mensagemAuditoria(code, msg);
+  if (auditoria) return auditoria;
 
   // P-137 A (20261017100000): produto com pedido não troca entre Acessórios e outro grupo pela Categoria do card —
   // recusa ASCII com prefixo (do gatilho fn_modelo_espelho_categoria OU da pré-checagem do front) → texto PT.

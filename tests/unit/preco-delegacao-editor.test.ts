@@ -205,12 +205,14 @@ describe("editor de permissões — delegação condicional do preço", () => {
 
   it("payload do alvo admin: o preço sai da DECISÃO da tela (state), não de `existing` preservado", () => {
     const f = ler("src/components/admin/PermissoesModal.tsx");
-    expect(f).toMatch(/const ehChaveSemBypassAlvo = \(key: string\) => ehChaveSoSuper\(key\) \|\| ehChavePreco\(key\)/);
+    expect(f).toMatch(/const ehChaveSemBypassAlvo = \(key: string\) => ehChaveSemBypassDeAdmin\(key\) \|\| ehChavePreco\(key\)/);
     expect(f).toMatch(/pageKeys\s*\.filter\(ehChaveSemBypassAlvo\)/);
     expect(f).toMatch(/\.filter\(\(p\) => !ehChaveSemBypassAlvo\(p\.pagina\)\)/);
     expect(f).toMatch(/const defaultAdmin = isAdminRole && !ehChaveSemBypassAlvo\(key\)/);
-    // "só-super de verdade" NÃO mudou: o filtro de módulo continua só integracao/exportar_dados
-    expect(f).toMatch(/KEYS_SO_SUPER = \["integracao", "exportar_dados"\] as const/);
+    // "só-super de verdade" NÃO mudou para a Integração/Exportar dados: o filtro de módulo vem da lista da Auditoria (`MODULOS_SO_SUPER`) e o preço NÃO entra nela
+    expect(f).toMatch(/KEYS_SO_SUPER: readonly string\[\] = MODULOS_SO_SUPER/);
+    const lib = ler("src/lib/auditoria/permissao.ts");
+    expect(lib).toMatch(/MODULOS_SO_SUPER = \["integracao", "exportar_dados", "auditoria"\] as const/);
   });
 
   it("a recusa preco_sem_delegacao do banco vira texto PT nas 2 server functions", () => {

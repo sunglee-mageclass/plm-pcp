@@ -300,6 +300,18 @@ export const PAGES_CATALOG: ModuleDef[] = [
     ],
   },
   {
+    // Auditoria global (dez/2026, Deploy B): "Ver Auditoria" = a tela /admin/auditoria (quem salvou/confirmou/aprovou o quê, com filtro por pessoa e período). Fica ANTES de `integracao`: os testes de ordem do catálogo exigem `exportar_dados` e `manual` como os 2 últimos. Página única cuja key = nome
+    // do módulo e basePath = a URL; como `auditoria` NÃO entra em PAGE_URLS, o sidebar a trata como LINK DIRETO. NÃO é módulo contratável (fora dos toggles de Gerenciar Lojas) e vale
+    // em qualquer perfil de loja (sem `modes`, sem `gate`). Regra da chave (banco: `_auditoria_pode`, migration 600000): SÓ o super admin concede (por usuário; papel NUNCA a carrega),
+    // mas o admin da loja e o super admin veem pelo cargo — por isso NÃO está em `MODULOS_SEM_BYPASS_ADMIN` (diferente da Integração e do Exportar dados).
+    module: "auditoria",
+    label: "Auditoria",
+    basePath: "/admin/auditoria",
+    pages: [
+      { key: "auditoria", label: "Ver Auditoria", description: "Vê quem fez cada ação no sistema (salvou, confirmou, aprovou…), com filtro por pessoa e período." },
+    ],
+  },
+  {
     // Integração + API (set/2026, P-65 A): página única, link direto no menu da loja (sem hub); NÃO é módulo contratável —
     // fica fora dos interruptores de Gerenciar Lojas (como o `importar`) e `tenant_module_enabled('integracao')` = ligado.
     // Super admin também a vê em "Admin Mestre" (app-sidebar). Editar = integrar/voltar/editar campos (o servidor confere).

@@ -8,6 +8,7 @@ import { PAGES_CATALOG, ALL_PAGE_KEYS, DASHBOARD_DADOS_ABAS, DASHBOARD_DADOS_INF
 import { useModulosDaLoja } from "@/hooks/useModulosDaLoja";
 import { useAuth } from "@/hooks/useAuth";
 import { precoTravadoNoEditor, ehChavePreco, textoDelegacaoTravada } from "@/lib/preco-permissao";
+import { MODULOS_SEM_BYPASS_DO_ALVO, MODULOS_SO_SUPER, ehChaveSemBypassDeAdmin, ehChaveSoSuper } from "@/lib/auditoria/permissao";
 import { marcarTodosNoModulo, montarPermsPayload, voltarAoPapelEstado } from "@/lib/permissoes-estado";
 import { savePermissions } from "@/lib/tenant-admin.functions";
 import { savePermissionsAsSuperAdmin } from "@/lib/admin.functions";
@@ -34,19 +35,19 @@ export type PermissoesModalProps = {
 
 const emptyPerm = { pode_ver: false, pode_editar: false };
 
-// P-107 A (set/2026, D7-tela) + Exportar dados (nov/2026): a Integração e o "Exportar dados" só
-// aparecem/editam com a permissão dada PELO SUPER ADMIN no próprio usuário. A linha dessas keys
-// no editor de USUÁRIO só aparece quando quem está editando é o super admin (mode="super"); no
-// editor de PAPEL ela NUNCA aparece (papéis nunca carregam essas keys — o banco também ignora
-// essa escrita em silêncio, mas o front não deve nem oferecer/enviar). `catalogoSemSoSuper`
-// filtra o módulo inteiro fora da grade.
-const KEYS_SO_SUPER = ["integracao", "exportar_dados"] as const;
-const ehChaveSoSuper = (key: string) => key === "integracao" || key.startsWith("integracao:") || key === "exportar_dados";
-const catalogoSemSoSuper = PAGES_CATALOG.filter((m) => !(KEYS_SO_SUPER as readonly string[]).includes(m.module));
-// Alvo ADMIN (admin/tenant_admin): o bypass de admin vale p/ TODAS as páginas, EXCETO as que ele NÃO fura — a Integração/Exportar dados (só-super) E o PREÇO
+// P-107 A (set/2026, D7-tela) + Exportar dados (nov/2026) + Auditoria (dez/2026): a Integração, o "Exportar dados" e a "Auditoria" só aparecem/editam com a
+// permissão dada PELO SUPER ADMIN no próprio usuário. A linha dessas keys no editor de USUÁRIO só aparece quando quem está editando é o super admin (mode="super");
+// no editor de PAPEL ela NUNCA aparece (papéis nunca carregam essas keys — o banco também ignora essa escrita em silêncio, mas o front não deve nem oferecer/enviar).
+// `catalogoSemSoSuper` filtra o módulo inteiro fora da grade. As regras puras moram em `@/lib/auditoria/permissao` (testadas lá).
+// DIFERENÇA da Auditoria: o admin da loja VÊ a Auditoria pelo cargo (como `_auditoria_pode` no banco) — então para um alvo ADMIN a linha dela fica marcada e travada
+// (bypass), como as outras páginas, enquanto a Integração/Exportar dados seguem desmarcadas e liberadas (`ehChaveSemBypassDeAdmin`).
+const KEYS_SO_SUPER: readonly string[] = MODULOS_SO_SUPER;
+const KEYS_SEM_BYPASS_DO_ALVO: readonly string[] = MODULOS_SEM_BYPASS_DO_ALVO;
+const catalogoSemSoSuper = PAGES_CATALOG.filter((m) => !KEYS_SO_SUPER.includes(m.module));
+// Alvo ADMIN (admin/tenant_admin): o bypass de admin vale p/ TODAS as páginas, EXCETO as que ele NÃO fura — a Integração/Exportar dados (só-super, sem bypass) E o PREÇO
 // de venda/atacado (admin não fura; a permissão vem de `existing`, o super admin concede/retira). Só os pontos do BYPASS DO ALVO usam este predicado;
 // "só-super de verdade" (filtro de módulo, KEYS_SO_SUPER, viewerESuperAdmin) segue em `ehChaveSoSuper` — preço NÃO é só-super (admin com preço concede).
-const ehChaveSemBypassAlvo = (key: string) => ehChaveSoSuper(key) || ehChavePreco(key);
+const ehChaveSemBypassAlvo = (key: string) => ehChaveSemBypassDeAdmin(key) || ehChavePreco(key);
 const paginasSemSoSuper = (keys: readonly string[]) => keys.filter((k) => !ehChaveSoSuper(k));
 // Pré-computado UMA vez (não a cada render) — `ALL_PAGE_KEYS_SEM_SO_SUPER` é usado como
 // dependência de useMemo/useEffect; uma nova array a cada render (ex.: chamar
@@ -330,7 +331,7 @@ export function PermissoesModal({ user, mode, onClose }: PermissoesModalProps) {
                     ) : (
                     <Checkbox
                       id={`${p.key}-ver`}
-                      disabled={(isAdminRole && !ehChaveSoSuper(p.key)) || travada(p.key)}
+                      disabled={(isAdminRole && !ehChaveSemBypassDeAdmin(p.key)) || travada(p.key)}
                       className={temPapel && !isAdminRole && herdadaDoPapel(p.key, "pode_ver") ? "opacity-40" : undefined}
                       checked={state[p.key]?.pode_ver ?? false}
                       onCheckedChange={(v) => toggle(p.key, "pode_ver", !!v)}
@@ -339,7 +340,7 @@ export function PermissoesModal({ user, mode, onClose }: PermissoesModalProps) {
                   </div>
                   <div className="flex justify-center">
                     <Checkbox
-                      disabled={(isAdminRole && !ehChaveSoSuper(p.key)) || travada(p.key)}
+                      disabled={(isAdminRole && !ehChaveSemBypassDeAdmin(p.key)) || travada(p.key)}
                       className={temPapel && !isAdminRole && herdadaDoPapel(p.key, "pode_editar") ? "opacity-40" : undefined}
                       checked={state[p.key]?.pode_editar ?? false}
                       onCheckedChange={(v) => toggle(p.key, "pode_editar", !!v)}
@@ -385,7 +386,7 @@ export function PermissoesModal({ user, mode, onClose }: PermissoesModalProps) {
                     <span>Página</span>
                     <div className="flex justify-center items-center gap-1">
                       <Checkbox
-                        disabled={(isAdminRole && !(KEYS_SO_SUPER as readonly string[]).includes(m.module)) || moduloTodoDesligado || semLeitor || carregandoModulos}
+                        disabled={(isAdminRole && !KEYS_SEM_BYPASS_DO_ALVO.includes(m.module)) || moduloTodoDesligado || semLeitor || carregandoModulos}
                         checked={allVer}
                         onCheckedChange={(v) => toggleAllInModule(m.module, "pode_ver", !!v)}
                         aria-label={`Marcar todos como leitor em ${m.label}`}
@@ -394,7 +395,7 @@ export function PermissoesModal({ user, mode, onClose }: PermissoesModalProps) {
                     </div>
                     <div className="flex justify-center items-center gap-1">
                       <Checkbox
-                        disabled={(isAdminRole && !(KEYS_SO_SUPER as readonly string[]).includes(m.module)) || moduloTodoDesligado || carregandoModulos}
+                        disabled={(isAdminRole && !KEYS_SEM_BYPASS_DO_ALVO.includes(m.module)) || moduloTodoDesligado || carregandoModulos}
                         checked={allEdit}
                         onCheckedChange={(v) => toggleAllInModule(m.module, "pode_editar", !!v)}
                         aria-label={`Marcar todos como editor em ${m.label}`}
@@ -427,7 +428,7 @@ export function PermissoesModal({ user, mode, onClose }: PermissoesModalProps) {
                           <div className="flex justify-center">
                             <Checkbox
                               id={`${p.key}-ver`}
-                              disabled={(isAdminRole && !ehChaveSoSuper(p.key)) || travada(p.key)}
+                              disabled={(isAdminRole && !ehChaveSemBypassDeAdmin(p.key)) || travada(p.key)}
                               className={temPapel && !isAdminRole && herdadaDoPapel(p.key, "pode_ver") ? "opacity-40" : undefined}
                               checked={state[p.key]?.pode_ver ?? false}
                               onCheckedChange={(v) => toggle(p.key, "pode_ver", !!v)}
@@ -435,7 +436,7 @@ export function PermissoesModal({ user, mode, onClose }: PermissoesModalProps) {
                           </div>
                           <div className="flex justify-center">
                             <Checkbox
-                              disabled={(isAdminRole && !ehChaveSoSuper(p.key)) || travada(p.key)}
+                              disabled={(isAdminRole && !ehChaveSemBypassDeAdmin(p.key)) || travada(p.key)}
                               className={temPapel && !isAdminRole && herdadaDoPapel(p.key, "pode_editar") ? "opacity-40" : undefined}
                               checked={state[p.key]?.pode_editar ?? false}
                               onCheckedChange={(v) => toggle(p.key, "pode_editar", !!v)}

@@ -213,7 +213,7 @@ describe("fechamento — editor de permissões (admin não fura as 2 chaves nova
   it("PermissoesModal usa o helper (nenhum texto fixo de preço sobrou nas 2 grades)", () => {
     const f = ler("src/components/admin/PermissoesModal.tsx");
     expect(f.match(/textoDelegacaoTravada\(s\.key\)/g)?.length).toBe(2);
-    expect(f).toMatch(/const ehChaveSemBypassAlvo = \(key: string\) => ehChaveSoSuper\(key\) \|\| ehChavePreco\(key\)/);
+    expect(f).toMatch(/const ehChaveSemBypassAlvo = \(key: string\) => ehChaveSemBypassDeAdmin\(key\) \|\| ehChavePreco\(key\)/);
   });
 });
 
