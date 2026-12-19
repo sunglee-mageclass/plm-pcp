@@ -3,7 +3,9 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { textoGradeLacrada } from "@/lib/lacrado";
-import { desfazerGradeCompradaLacrada, variantePodeSairNoLacrado } from "@/lib/lacrado-telas";
+import { desfazerGradeCompradaLacrada, ehRecusaExcluirCardLacrado, variantePodeSairNoLacrado } from "@/lib/lacrado-telas";
+import { motivoExcluirTravado, TEXTO_SO_LEITURA } from "@/lib/lacrado-excluir";
+import { useReadOnly } from "@/components/RequirePermission";
 import { ChevronRight, MoreHorizontal, ExternalLink, RefreshCw, Plus, Trash2, Eraser, ImagePlus, Loader2, Paperclip, X, Store, Lock } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { mensagemErro } from "@/lib/erro-mensagem";
@@ -181,6 +183,8 @@ export function ProdutoCard({
     onChangeProduto(next);
   };
   const { canView, canEdit } = useAuth();
+  // Quem só LÊ a página: o popover "Mais ações" abre num Portal, FORA do fieldset de leitura — os botões que gravam se desabilitam aqui (o servidor já recusa: `_seg_exige_pagina`).
+  const somenteLeitura = useReadOnly();
   // Mão de obra POR SERVIÇO — mesma fonte `modelo_servico_mo` do card do Planejamento (editar aqui
   // reflete lá). Só quando o produto já tem espelho (`modelo_id`). Ver `useMaoObraModelo`.
   // Reforço de segurança S3c (P-244 = B): VER os valores = ver custos (`_pode_ver_custos` do servidor, que também mascara o resumo);
@@ -472,7 +476,11 @@ export function ProdutoCard({
       if (error) throw error;
     },
     onSuccess: () => { toast.success("Produto excluído."); setConfirmExcluir(false); onExcluido(); invalidarVizinhos(); },
-    onError: (e: any) => toast.error(mensagemErro(e, "Erro ao excluir.")),
+    onError: (e: any) => {
+      toast.error(mensagemErro(e, "Erro ao excluir.")); // `erro-mensagem.ts` traduz `lacrado_card_excluir` (quem fechou + o produto)
+      // O lacre chegou DEPOIS de a tela abrir: fecha o diálogo e relê a lista (o lacre vem junto e "Excluir produto" passa a vir desabilitado); nada some.
+      if (ehRecusaExcluirCardLacrado(e)) { setConfirmExcluir(false); void qc.invalidateQueries({ queryKey: ["produtos-acabados"] }); }
+    },
   });
 
   // "Limpar card" (#4c): zera os campos do RASCUNHO (mantém o card vazio na lista). RPC dedicada
@@ -575,8 +583,8 @@ export function ProdutoCard({
             <PopoverClose asChild>
               <button
                 type="button"
-                disabled={!!produto.modelo_id || criandoCard || conflitoPendente}
-                title={produto.modelo_id ? "Este produto já tem card" : conflitoPendente ? "Há conflitos de edição pendentes nesta coleção" : undefined}
+                disabled={somenteLeitura || !!produto.modelo_id || criandoCard || conflitoPendente}
+                title={somenteLeitura ? TEXTO_SO_LEITURA : produto.modelo_id ? "Este produto já tem card" : conflitoPendente ? "Há conflitos de edição pendentes nesta coleção" : undefined}
                 onClick={() => criarCardMut.mutate()}
                 className="flex w-full items-center gap-2 rounded-sm px-2 py-2.5 text-left text-sm hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40"
               >
@@ -586,8 +594,8 @@ export function ProdutoCard({
             <PopoverClose asChild>
               <button
                 type="button"
-                disabled={!produto.modelo_id || aplicando || lacrado}
-                title={!produto.modelo_id ? "Crie o card primeiro" : lacrado ? "Produto lacrado: a grade não muda. Reabra o lacrado para reaplicar ao modelo." : "Reempurra qtd/variantes pro modelo espelho"}
+                disabled={somenteLeitura || !produto.modelo_id || aplicando || lacrado}
+                title={somenteLeitura ? TEXTO_SO_LEITURA : !produto.modelo_id ? "Crie o card primeiro" : lacrado ? "Produto lacrado: a grade não muda. Reabra o lacrado para reaplicar ao modelo." : "Reempurra qtd/variantes pro modelo espelho"}
                 onClick={() => aplicarMut.mutate()}
                 className="flex w-full items-center gap-2 rounded-sm px-2 py-2.5 text-left text-sm hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40"
               >
@@ -600,8 +608,8 @@ export function ProdutoCard({
             <PopoverClose asChild>
               <button
                 type="button"
-                disabled={!!produto.modelo_id || temOc}
-                title={produto.modelo_id ? "Este produto já tem card" : temOc ? "Desvincule a OC antes de limpar" : "Zera os campos, mantendo o card vazio"}
+                disabled={somenteLeitura || !!produto.modelo_id || temOc}
+                title={somenteLeitura ? TEXTO_SO_LEITURA : produto.modelo_id ? "Este produto já tem card" : temOc ? "Desvincule a OC antes de limpar" : "Zera os campos, mantendo o card vazio"}
                 onClick={() => setConfirmLimpar(true)}
                 className="flex w-full items-center gap-2 rounded-sm px-2 py-2.5 text-left text-sm hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40"
               >
@@ -611,8 +619,8 @@ export function ProdutoCard({
             <button
               type="button"
               onClick={() => setConfirmExcluir(true)}
-              disabled={!!estadoIntegracao}
-              title={estadoIntegracao ? textoExcluirTravado(estadoIntegracao.estado) : undefined}
+              disabled={!!estadoIntegracao || lacrado || somenteLeitura}
+              title={motivoExcluirTravado({ integracao: estadoIntegracao ? textoExcluirTravado(estadoIntegracao.estado) : null, fechado: lacrado, leitura: somenteLeitura }) ?? undefined}
               className="flex w-full items-center gap-2 rounded-sm px-2 py-2.5 text-left text-sm text-destructive hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-40"
             >
               <Trash2 className="h-4 w-4 shrink-0" /> Excluir produto

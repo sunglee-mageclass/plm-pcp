@@ -25,7 +25,7 @@ import { useOrcamento } from "@/components/otb/orcamento";
 import { DEFAULT_TAMANHOS } from "@/components/oc-p-acabado/shared";
 import { mensagemErro, mensagemLacrado } from "@/lib/erro-mensagem";
 import { lacreDaLinha } from "@/lib/lacrado";
-import { aplicarLacreNoMerge, falhasMistasDoLote, textoGradeDesfeitaPeloLacre } from "@/lib/lacrado-telas";
+import { aplicarLacreNoMerge, ehRecusaExcluirCardLacrado, falhasMistasDoLote, textoGradeDesfeitaPeloLacre } from "@/lib/lacrado-telas";
 import { erroValidacao, produtosParaSalvar, baselinePatchDoServidor, elegiveisParaCriarCard, textoAvisoReprovadosPulados } from "@/components/produto-acabado/shared";
 import type { EmpresaFornecedor } from "@/components/shared/FornecedorSelect";
 import type { Opt, CatOpt, SubOpt, CorApelidoOpt } from "@/components/produto-acabado/shared";
@@ -680,7 +680,11 @@ export function ProdutoImportadoSheet({ colecaoId, subInicial = null, focoProdut
       setDrafts((ds) => ds.filter((d) => d.id !== id));
       qc.invalidateQueries({ queryKey: ["produtos-importados", colecaoId] });
     },
-    onError: (e: any) => toast.error(mensagemErro(e, "Falha ao excluir.")),
+    onError: (e: any) => {
+      toast.error(mensagemErro(e, "Falha ao excluir.")); // `erro-mensagem.ts` traduz `lacrado_card_excluir` (quem fechou + o produto)
+      // O lacre chegou DEPOIS de a tela abrir: relê a lista (o lacre vem junto e "Excluir produto" passa a vir desabilitado); nada some.
+      if (ehRecusaExcluirCardLacrado(e)) void qc.invalidateQueries({ queryKey: ["produtos-importados", colecaoId] });
+    },
   });
   const removeDraft = (id: string) => excluirMut.mutate(id);
 
