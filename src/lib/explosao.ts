@@ -55,7 +55,11 @@ export function lerBaixaDivergencias(json: unknown): BaixaDivergencia[] {
   return out;
 }
 
-const corDifere = (c: BaixaDivergenciaCor): boolean => (emCentavos(c.diferenca, false) ?? 0) !== 0;
+// `diferenca` sempre chega como número finito (a leitura calcula quando falta); sem número válido NÃO é diferença (nunca `?? 0` numa comparação).
+const corDifere = (c: BaixaDivergenciaCor): boolean => {
+  const centavos = emCentavos(c.diferenca, false);
+  return centavos !== null && centavos !== 0;
+};
 
 /** Alguma cor com diferença de pelo menos 1 centavo (2 casas, a precisão da coluna; nunca `!== 0` em ponto flutuante). */
 export function temBaixaDiferente(d: BaixaDivergencia | null | undefined): boolean {
