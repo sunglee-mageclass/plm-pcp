@@ -547,9 +547,11 @@ aplica_sql() {
     t0="$(agora_s)"
     set +e
     # (a tela esconde os avisos de rotina "já existe / não existe, skipping" e as linhas LOCATION; o LOG ($tmp, depois $log) guarda tudo)
-    # APLICA_PGOPTIONS (só o volta.sh do 440000_down o define): GUC de CONFIRMAÇÃO da sessão (-c app.confirmo_...=sim), passado SÓ para este psql — o `SET LOCAL` antes do BEGIN do arquivo não valeria.
-    if [ -n "${APLICA_PGOPTIONS:-}" ]; then
-      PGOPTIONS="$APLICA_PGOPTIONS" psql -X -q -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -f "$arq" 2>&1 | tee "$tmp" | { grep -v -E '(already exists|does not exist), skipping|^LOCATION:' || true; }
+    # APLICA_GUC (só o volta.sh define): NOME da GUC de CONFIRMAÇÃO da volta (app.confirmo_baixa_voltar_450000/440000). Entra como `-c "SET <guc> = 'sim'"` ANTES do `-f` no MESMO psql (sessão): é o
+    # modo que os cabeçalhos dos _down prescrevem; não depende de o pooler repassar opções de startup (PGOPTIONS). O `SET LOCAL` antes do BEGIN do arquivo não valeria. Vale SÓ para este psql.
+    if [ -n "${APLICA_GUC:-}" ]; then
+      case "$APLICA_GUC" in app.confirmo_baixa_voltar_450000|app.confirmo_baixa_voltar_440000) ;; *) die "APLICA_GUC inesperada ($APLICA_GUC): não aplico." ;; esac
+      psql -X -q -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "SET $APLICA_GUC = 'sim'" -f "$arq" 2>&1 | tee "$tmp" | { grep -v -E '(already exists|does not exist), skipping|^LOCATION:' || true; }
     else
       psql -X -q -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -f "$arq" 2>&1 | tee "$tmp" | { grep -v -E '(already exists|does not exist), skipping|^LOCATION:' || true; }
     fi

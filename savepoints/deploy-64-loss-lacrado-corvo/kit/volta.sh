@@ -27,7 +27,7 @@ db_init
 descricao_down() {
   case "$1" in
     450000) echo "DESLIGA a chave da Explosão vazia (o card novo volta a chegar pré-preenchido; linhas já vazias FICAM vazias; só catálogo)" ;;
-    510000) echo "tira os 8 gatilhos da trava da grade pedida (OC do comprado) e devolve as funções (neutraliza; as 8 funções novas FICAM, o _down_drop as remove)" ;;
+    510000) echo "deixa os 8 gatilhos da trava da grade pedida (OC do comprado) INERTES: as funções de gatilho viram passa-direto, a pedida volta a ser editável (os gatilhos FICAM; o _down_drop os remove)" ;;
     500000) echo "devolve o texto do Exportar/Relatório sem o status Lacrado (só catálogo)" ;;
     480000) echo "NEUTRALIZA os gatilhos da trava da grade planejada (as funções ficam, o _down_drop remove)" ;;
     470000) echo "NEUTRALIZA o botão Fechar/Reabrir por RPC e o gatilho 'lacrado só pela RPC' (as colunas lacrado_em/lacrado_por_nome e o CHECK FICAM; o _down_drop remove). Quem fechou depois da ida continua fechado, só sem o autor na tela" ;;
@@ -38,7 +38,7 @@ descricao_down() {
     420000) echo "devolve o portão da Explosão, devolve o EXECUTE aos 2 gravadores antigos (authenticated) e neutraliza as funções novas (o _down_drop as remove)" ;;
     410000) echo "devolve o texto dos insumos iniciais (volta a nascer com Loss 0; só catálogo)" ;;
     400000) echo "devolve o salvar_config_loja sem o % Loss padrão (a coluna loss_padrao FICA; o _down_drop remove)" ;;
-    380000) echo "neutraliza as 2 funções do corvo (só catálogo)" ;;
+    380000) echo "REMOVE (DROP) as 2 funções novas do corvo (só catálogo; nenhum dado)" ;;
     *) die "volta.sh: falta a descrição do _down da migration $1 em descricao_down (acrescente a linha)" ;;
   esac
 }
@@ -82,7 +82,7 @@ for k in $PLANO; do I=$((I + 1)); echo "   passo $I de $NPASSOS: $(nome_mig "$k"
 echo "   (os _down_drop NÃO fazem parte: o kit nunca os roda.)"
 echo
 echo "O QUE VOLTA E O QUE NÃO VOLTA:"
-echo "   - Funções: voltam ao texto de antes (as novas ficam neutralizadas). Colunas (tenant_config.loss_padrao, kanban_transicoes, revenda_kanban_transicoes, modelos.lacrado_em/lacrado_por_nome) e CHECKs FICAM (inertes): só o _down_drop os remove."
+echo "   - Funções: voltam ao texto de antes (as novas ficam neutralizadas/inertes; só as 2 do corvo, da 380000, são removidas). Colunas (tenant_config.loss_padrao, kanban_transicoes, revenda_kanban_transicoes, modelos.lacrado_em/lacrado_por_nome) e CHECKs FICAM (inertes): só o _down_drop os remove."
 echo "   - NENHUM dado é apagado pelos _down. Produto que alguém FECHOU (Lacrado) depois da ida continua com lacrado = verdadeiro; só deixa de ter o autor/data visível e a trava de grade deixa de existir."
 echo "   - Linhas da Explosão que já ficaram VAZIAS (NULL) ficam vazias; o site antigo as mostra pré-preenchidas e o Salvar dele grava a planejada no lugar do conferido."
 echo "   - O estoque de aviamento volta a baixar pela regra de antes (veja a conferência de dado abaixo)."
@@ -91,14 +91,14 @@ echo "   - O estoque de aviamento volta a baixar pela regra de antes (veja a con
 N_BAIXA=0
 if [ "$(est 440000)" = "DEPOIS" ]; then
   SQL_BAIXA="FROM public.cad_aviamentos ca JOIN public.cad k ON k.id = ca.cad_id AND k.enviado_corte WHERE ca.aviamento_id IS NOT NULL AND COALESCE(NULLIF(ca.quantidade_separar, 0), ca.quantidade_enviar, 0) <> COALESCE(ca.quantidade_separar, 0)"
-  N_BAIXA="$(PGOPTIONS='-c default_transaction_read_only=on' psql -X -At -v ON_ERROR_STOP=1 -c "SELECT count(*) $SQL_BAIXA")" || die "não consegui contar as linhas que a volta faria mudar a baixa de aviamento: não desfaço no escuro."
+  N_BAIXA="$({ echo 'BEGIN TRANSACTION READ ONLY;'; echo "SELECT count(*) $SQL_BAIXA;"; echo 'ROLLBACK;'; } | psql -X -q -At -v ON_ERROR_STOP=1 -f -)" || die "não consegui contar as linhas que a volta faria mudar a baixa de aviamento: não desfaço no escuro."
   case "$N_BAIXA" in ""|*[!0-9]*) die "contagem inesperada da baixa de aviamento ('$N_BAIXA'): não desfaço no escuro." ;; esac
 fi
 CSV_BAIXA="$PASTA/linhas-baixa-mudaria.csv"
 if [ "$N_BAIXA" -gt 0 ]; then
   echo
   echo "⚠️ DADO: $N_BAIXA linha(s) de aviamento de CAD JÁ CORTADO (0 digitado ou vazio, com planejada > 0) MUDARIAM a baixa de estoque ao voltar (a baixa de hoje -> a baixa depois da volta):"
-  PGOPTIONS='-c default_transaction_read_only=on' psql -X -v ON_ERROR_STOP=1 --csv -c "SELECT t.nome AS loja, m.ref, m.nome AS produto, av.codigo AS aviamento, ca.quantidade_separar AS a_separar, ca.quantidade_enviar AS planejada, COALESCE(ca.quantidade_separar, 0) AS baixa_hoje, COALESCE(NULLIF(ca.quantidade_separar, 0), ca.quantidade_enviar, 0) AS baixa_depois_da_volta, k.id AS cad_id FROM public.cad_aviamentos ca JOIN public.cad k ON k.id = ca.cad_id AND k.enviado_corte JOIN public.modelos m ON m.id = k.modelo_id JOIN public.tenants t ON t.id = m.tenant_id LEFT JOIN public.aviamentos av ON av.id = ca.aviamento_id WHERE ca.aviamento_id IS NOT NULL AND COALESCE(NULLIF(ca.quantidade_separar, 0), ca.quantidade_enviar, 0) <> COALESCE(ca.quantidade_separar, 0) ORDER BY 1, 2, 4" > "$CSV_BAIXA" || die "não consegui salvar a lista das linhas em $CSV_BAIXA: não desfaço no escuro."
+  { echo 'BEGIN TRANSACTION READ ONLY;'; echo "SELECT t.nome AS loja, m.ref, m.nome AS produto, av.codigo AS aviamento, ca.quantidade_separar AS a_separar, ca.quantidade_enviar AS planejada, COALESCE(ca.quantidade_separar, 0) AS baixa_hoje, COALESCE(NULLIF(ca.quantidade_separar, 0), ca.quantidade_enviar, 0) AS baixa_depois_da_volta, k.id AS cad_id FROM public.cad_aviamentos ca JOIN public.cad k ON k.id = ca.cad_id AND k.enviado_corte JOIN public.modelos m ON m.id = k.modelo_id JOIN public.tenants t ON t.id = m.tenant_id LEFT JOIN public.aviamentos av ON av.id = ca.aviamento_id WHERE ca.aviamento_id IS NOT NULL AND COALESCE(NULLIF(ca.quantidade_separar, 0), ca.quantidade_enviar, 0) <> COALESCE(ca.quantidade_separar, 0) ORDER BY 1, 2, 4;"; echo 'ROLLBACK;'; } | psql -X -q -v ON_ERROR_STOP=1 --csv -f - > "$CSV_BAIXA" || die "não consegui salvar a lista das linhas em $CSV_BAIXA: não desfaço no escuro."
   head -41 "$CSV_BAIXA" | cut -c1-200
   [ "$N_BAIXA" -le 40 ] || echo "   ... (só as 40 primeiras; a lista COMPLETA com $N_BAIXA linhas está em $CSV_BAIXA)"
   echo "   Lista salva em: $CSV_BAIXA"
@@ -129,16 +129,16 @@ echo "Alvo (sem senha): $(db_alvo_seguro "$DB")  |  modo: $(modo_atual)"
 pede VOLTA "VOLTA INTEIRA, sem pausa, nos $NPASSOS passo(s) acima?"
 CONF450=""; CONF440=""
 if [ "$N_BAIXA" -gt 0 ]; then
-  [ "$LIGA_DEPOIS" = "0" ] || { pede ACEITO-BAIXA-450000 "Aceita que a baixa de $N_BAIXA linha(s) de aviamento volte a ser a PLANEJADA (confirmação da 450000_down)?"; CONF450="-c app.confirmo_baixa_voltar_450000=sim"; }
-  pede ACEITO-BAIXA-440000 "Aceita que a baixa de $N_BAIXA linha(s) de aviamento volte a ser a PLANEJADA (confirmação da 440000_down)?"; CONF440="-c app.confirmo_baixa_voltar_440000=sim"
+  [ "$LIGA_DEPOIS" = "0" ] || { pede ACEITO-BAIXA-450000 "Aceita que a baixa de $N_BAIXA linha(s) de aviamento volte a ser a PLANEJADA (confirmação da 450000_down)?"; CONF450="app.confirmo_baixa_voltar_450000"; }
+  pede ACEITO-BAIXA-440000 "Aceita que a baixa de $N_BAIXA linha(s) de aviamento volte a ser a PLANEJADA (confirmação da 440000_down)?"; CONF440="app.confirmo_baixa_voltar_440000"
 fi
 
 # ---- execução ----
-desfaz_mig() {   # $1 = chave, $2 = passo (texto), $3 = PGOPTIONS da confirmação (ou vazio); aplica o _down dela (pino + repetição em 55P03/40P01) e confere que NÃO ficou DEPOIS
+desfaz_mig() {   # $1 = chave, $2 = passo (texto), $3 = NOME da GUC de confirmação (ou vazio); aplica o _down dela (pino + repetição em 55P03/40P01) e confere que NÃO ficou DEPOIS
   local k="$1" n rel; n="$(nome_mig "$k")"; rel="supabase/rollback/${n}_down.sql"
   echo; echo "── $2: ${n}_down   — $(descricao_down "$k")"
   confere_file_pin "$rel"
-  APLICA_PGOPTIONS="${3:-}" aplica_sql "$ROLL/${n}_down.sql" "${n}_down" "$LOG"; rm -f "$LOG_ULTIMO"
+  APLICA_GUC="${3:-}" aplica_sql "$ROLL/${n}_down.sql" "${n}_down" "$LOG"; rm -f "$LOG_ULTIMO"
   echo "   $k desfeita em ${DURACAO_ULTIMA} s"
   SAIDA="$("$KIT/passo0.sh" --volta 2>&1)" || { mostra_falha_passo0 "$SAIDA"; die "o Passo 0 depois de ${n}_down não conseguiu ler o banco. Avise. Log: $LOG"; }
   [ "$(est "$k")" != "DEPOIS" ] || die "$n continua DEPOIS depois do _down. Avise. Log: $LOG"
