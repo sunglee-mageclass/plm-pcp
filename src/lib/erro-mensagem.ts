@@ -17,7 +17,7 @@ import { chavesDoModuloDesligado, textoAcaoPrecisaDeModulos } from "@/lib/modulo
 import { mensagemInsumosIniciais } from "@/lib/insumos-iniciais";
 import { rotuloEmQualquerCatalogo } from "@/lib/exportar/campos-por-tipo";
 import { MSG_NCM_INVALIDO } from "@/lib/ncm";
-import { MOTIVO_LACRADO_SEM_PERMISSAO, textoCardLacradoNaoExclui, textoGradeLacrada, textoLacradoNaoExcluiOc, textoPedidoDifere, textoPedidoLacrado } from "@/lib/lacrado";
+import { MOTIVO_LACRADO_SEM_PERMISSAO, textoCardLacradoNaoExclui, textoGradeLacrada, textoLacradoNaoExcluiOc, textoLacradoNaoSaiDaOc, textoPedidoDifere, textoPedidoLacrado } from "@/lib/lacrado";
 
 /** Texto ÚNICO de sessão expirada no app (JWT expirado do PostgREST, padrão "jwt" em inglês e a sessão ausente
  *  de `confirmarLojaAtiva` da Integração) — uma redação só para a mesma situação. */
@@ -908,11 +908,15 @@ export function textoRecusaLacradoDoProduto(code: string, msg: string, detalhe?:
 
 /**
  * A recusa `lacrado_pedido_travado` quando a AÇÃO era tirar o produto da OC (desvincular no card ou "Tirar da OC" na tela da OC): em vez do texto de
- * "mudar o pedido", devolve o `motivo` dessa ação (o mesmo que a tela já mostra com o botão desabilitado). Outro erro = `null` (quem chama usa `mensagemErro`).
+ * "mudar o pedido", diz QUAL produto está lacrado (HINT; pode ser outro da mesma OC) e quem lacrou (DETAIL); sem HINT, o `motivo` (o mesmo do botão desabilitado). Outro erro = `null` (quem chama usa `mensagemErro`).
  * Para EXCLUIR a OC, ver `mensagemRecusaExcluirOc`.
  */
 export function mensagemRecusaTirarDaOc(e: unknown, motivo: string): string | null {
-  return getCode(e) === "42501" && /^lacrado_pedido_travado\b/.test(getMessage(e).trim()) ? motivo : null;
+  if (getCode(e) !== "42501" || !/^lacrado_pedido_travado\b/.test(getMessage(e).trim())) return null;
+  const detalhe = (e as any)?.details ?? (e as any)?.error?.details;
+  const dica = (e as any)?.hint ?? (e as any)?.error?.hint;
+  if (typeof dica !== "string" || !dica.trim()) return motivo;
+  return textoLacradoNaoSaiDaOc({ produto: dica, porNome: typeof detalhe === "string" ? detalhe : null });
 }
 
 /**

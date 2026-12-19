@@ -703,7 +703,7 @@ describe("(j) card do produto: desvincular da OC", () => {
     const invalida = vi.spyOn(qc, "invalidateQueries");
     await clicar(botao("Desvincular OC"));
     await tick(20);
-    expect(toastMock.error).toHaveBeenCalledWith(lacrado.MOTIVO_LACRADO_NAO_SAI_DA_OC);
+    expect(toastMock.error).toHaveBeenCalledWith("Vestido está lacrado por Ana. Reabra o lacrado para tirar da OC.");
     expect(invalida.mock.calls.some((c) => JSON.stringify((c[0] as any)?.queryKey) === JSON.stringify(["ocs_p_acabado"]))).toBe(true);
   });
   it("(fix 8b M4) outro erro ao desvincular segue com a mensagem de sempre", async () => {
@@ -744,7 +744,9 @@ describe("(e) a lista de OCs: Excluir com produto lacrado", () => {
   });
   it("(fix 8b M2/M4) mensagemRecusaTirarDaOc: só a recusa do pedido travado vira o motivo da ação; qualquer outro erro = null", async () => {
     const { mensagemRecusaTirarDaOc } = await import("@/lib/erro-mensagem");
-    expect(mensagemRecusaTirarDaOc({ code: "42501", message: "lacrado_pedido_travado", details: "Ana", hint: "V" }, "MOTIVO")).toBe("MOTIVO");
+    expect(mensagemRecusaTirarDaOc({ code: "42501", message: "lacrado_pedido_travado", details: "Ana", hint: "V" }, "MOTIVO")).toBe("V está lacrado por Ana. Reabra o lacrado para tirar da OC.");
+    expect(mensagemRecusaTirarDaOc({ code: "42501", message: "lacrado_pedido_travado", details: "", hint: "V" }, "MOTIVO")).toBe("V está lacrado. Reabra o lacrado para tirar da OC.");
+    expect(mensagemRecusaTirarDaOc({ code: "42501", message: "lacrado_pedido_travado", details: "Ana", hint: " " }, "MOTIVO")).toBe("MOTIVO");
     expect(mensagemRecusaTirarDaOc({ code: "42501", message: "lacrado_card_excluir" }, "MOTIVO")).toBeNull();
     expect(mensagemRecusaTirarDaOc({ code: "P0001", message: "lacrado_pedido_travado" }, "MOTIVO")).toBeNull();
     expect(mensagemRecusaTirarDaOc(null, "MOTIVO")).toBeNull();
@@ -1251,7 +1253,7 @@ describe("fix 8b 2ª rodada: textos de Excluir OC e de Tirar da OC recusados pel
     await clicar(confirmar);
     await tick(40);
     expect(toastMock.error).toHaveBeenCalledTimes(1);
-    expect(toastMock.error).toHaveBeenCalledWith(lacrado.MOTIVO_LACRADO_NAO_SAI_DA_OC);
+    expect(toastMock.error).toHaveBeenCalledWith("Vestido Midi está lacrado por Ana. Reabra o lacrado para tirar da OC.");
     expect(invalida.mock.calls.some((c) => JSON.stringify((c[0] as any)?.queryKey) === JSON.stringify(["oc-p-acabado", "oc1"]))).toBe(true);
   });
   it("(M2) o mesmo erro no Salvar comum segue com o texto de mudar o pedido", async () => {

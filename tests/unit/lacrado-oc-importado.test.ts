@@ -522,7 +522,7 @@ describe("(j) card do produto Importado: desvincular da OC", () => {
     const invalida = vi.spyOn(qc, "invalidateQueries");
     await clicar(botao("Desvincular OC"));
     await tick(20);
-    expect(toastMock.error).toHaveBeenCalledWith(lacrado.MOTIVO_LACRADO_NAO_SAI_DA_OC);
+    expect(toastMock.error).toHaveBeenCalledWith("Vestido está lacrado por Ana. Reabra o lacrado para tirar da OC.");
     expect(invalida.mock.calls.some((c) => JSON.stringify((c[0] as any)?.queryKey) === JSON.stringify(["ocs_importado"]))).toBe(true);
   });
   it("produto aberto, ou lacrado sem peça pedida: desvincula como hoje; 'Vincular' e 'Fazer pedido' seguem habilitados", async () => {
@@ -859,7 +859,7 @@ describe("fix 8b 2ª rodada: textos de Excluir OC e de Tirar da OC recusados pel
     await clicar(confirmar);
     await tick(40);
     expect(toastMock.error).toHaveBeenCalledTimes(1);
-    expect(toastMock.error).toHaveBeenCalledWith(lacrado.MOTIVO_LACRADO_NAO_SAI_DA_OC);
+    expect(toastMock.error).toHaveBeenCalledWith("Vestido Midi está lacrado por Ana. Reabra o lacrado para tirar da OC.");
     expect(invalida.mock.calls.some((c) => JSON.stringify((c[0] as any)?.queryKey) === JSON.stringify(["oc-importado", "oc1"]))).toBe(true);
   });
   it("(M2) o mesmo erro no Salvar comum segue com o texto de mudar o pedido", async () => {

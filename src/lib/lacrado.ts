@@ -428,6 +428,12 @@ export function textoLacradoNaoExcluiOc(l: { produto?: string | null; porNome?: 
   return `${nome ? `${nome} está lacrado` : "Há produto lacrado"}${quem ? ` por ${quem}` : ""}. Reabra o lacrado para excluir a OC.`;
 }
 
+/** Recusa de TIRAR o produto da OC com o nome que o banco deu (HINT): tirar salva a OC inteira, então o lacrado pode ser OUTRO produto dela. Botão desabilitado = `MOTIVO_LACRADO_NAO_SAI_DA_OC`. */
+export function textoLacradoNaoSaiDaOc(l: { produto: string; porNome?: string | null }): string {
+  const quem = texto(l.porNome);
+  return `${l.produto.trim()} está lacrado${quem ? ` por ${quem}` : ""}. Reabra o lacrado para tirar da OC.`;
+}
+
 /** Aviso (toast) quando o lacre chega com a OC aberta e a tela devolve só a pedida e a quantidade ao servidor (I1). Nomeia o produto e, se houver, quem fechou. */
 export function textoPedidoDesfeitoPeloLacre(produto: string | null | undefined, porNome: string | null | undefined): string {
   const nome = texto(produto) ?? "O produto";
