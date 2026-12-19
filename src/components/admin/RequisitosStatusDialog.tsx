@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { ListChecks, ArrowDownToLine } from "lucide-react";
+import { useId, useState } from "react";
+import { ListChecks, ArrowDownToLine, ArrowRight } from "lucide-react";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger,
 } from "@/components/ui/dialog";
@@ -22,6 +22,45 @@ export type CatalogoRequisitos = {
   condicoes: { key: string; label: string; modulo: string; descricao?: string; aviso?: string }[];
 };
 const CATALOGO_DEV: CatalogoRequisitos = { modulos: MODULOS, condicoes: CONDICOES };
+
+/** Corvo (Fase 2): "Depois desta coluna, pode ir para:" — as colunas para onde o corvo sugere levar um card que está nesta. Só ORIENTA o corvo
+ *  (nenhuma trava de arraste nem do "Mover para…"; quem trava são os requisitos de entrada). Quem usa liga o bloco passando `podeIrPara`. */
+export type PodeIrParaProps = {
+  /** Colunas do fluxo, na ordem do board, SEM a própria. */
+  opcoes: { key: string; label: string }[];
+  /** Keys marcadas (já filtradas às opções). */
+  marcadas: string[];
+  onChange: (key: string, ligado: boolean) => void;
+};
+const PODE_IR_PARA_TITULO = "Depois desta coluna, pode ir para:";
+const PODE_IR_PARA_AJUDA =
+  "Nenhuma marcada = o corvo sugere todas as colunas à frente e as de mover à mão (Ajuste, Stand By, Cancelado…). " +
+  "Com alguma marcada, ele sugere só as marcadas: marque também as saídas à mão que valem aqui. " +
+  "Isto só orienta o corvo; não trava o arraste.";
+
+/** O bloco em si (componente à parte: o `useId` só existe quando o bloco é usado — sem a prop o diálogo fica byte a byte como era). */
+function PodeIrParaBloco({ opcoes, marcadas, onChange }: PodeIrParaProps) {
+  const tituloId = useId();
+  const marcadasSet = new Set(marcadas);
+  return (
+    <div role="group" aria-labelledby={tituloId} data-testid="pode-ir-para" className="space-y-2 border-t pt-3">
+      <div id={tituloId} className="text-sm font-medium">{PODE_IR_PARA_TITULO}</div>
+      <p className="text-xs text-muted-foreground">{PODE_IR_PARA_AJUDA}</p>
+      {opcoes.length === 0 ? (
+        <p className="text-xs text-muted-foreground">Não há outra coluna neste fluxo.</p>
+      ) : (
+        <div className="grid gap-x-3 gap-y-1 sm:grid-cols-2">
+          {opcoes.map((o) => (
+            <label key={o.key} className="flex min-h-[44px] cursor-pointer items-center gap-2 md:min-h-0">
+              <Checkbox checked={marcadasSet.has(o.key)} onCheckedChange={(v) => onChange(o.key, v === true)} />
+              <span className="text-sm leading-tight">{o.label || o.key}</span>
+            </label>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 /**
  * Botão "Requisitos" por status do kanban → dialog com as condições agrupadas por
@@ -48,6 +87,8 @@ export function RequisitosStatusButton({
   catalogo = CATALOGO_DEV,
   rotuloIndisponivel = "n/a revenda",
   motivoIndisponivel,
+  podeIrPara,
+  requisitosIndisponiveis,
 }: {
   label: string;
   requisitos: string[];
@@ -80,10 +121,17 @@ export function RequisitosStatusButton({
   // Selo das condições de `condsIndisponiveis` (default "n/a revenda", o uso do Fluxo de Revenda) e o `title` delas.
   rotuloIndisponivel?: string;
   motivoIndisponivel?: string;
+  // Corvo (Fase 2): liga o bloco "Depois desta coluna, pode ir para:" no fim do diálogo. Ausente = o componente é o de sempre
+  // (Etapas PL e o editor de requisitos da Explosão não passam). Com ela, `bloqueadoMotivo` deixa de desabilitar o botão: o diálogo abre
+  // só com o motivo no lugar da lista de requisitos (Reprovado é sempre manual, mas pode ter "pode ir para").
+  podeIrPara?: PodeIrParaProps;
+  // Só vale junto de `podeIrPara`: o diálogo abre com ESTE texto no lugar da lista de requisitos e o botão se chama "Pode ir para"
+  // (ex.: Fluxo de Revenda com nenhuma coluna marcada — ainda não há requisitos a definir). Vence `bloqueadoMotivo` se vierem os dois.
+  requisitosIndisponiveis?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [confirmarExcecao, setConfirmarExcecao] = useState<{ key: string; label: string } | null>(null);
-  if (bloqueadoMotivo) {
+  if (bloqueadoMotivo && !podeIrPara) {
     return (
       <span title={bloqueadoMotivo} className="inline-flex" data-testid="requisitos-bloqueado">
         <Button type="button" variant="outline" size="sm" disabled className="h-8 shrink-0 max-md:h-11 max-md:w-11 max-md:p-0" aria-label={`Requisitos — ${bloqueadoMotivo}`}>
@@ -132,116 +180,147 @@ export function RequisitosStatusButton({
   // contador do botão: só o que se aplica à loja (condição de módulo desligado não conta, mas continua gravada)
   const nAplicaveis = requisitos.filter((k) => !modOff.has(k)).length;
 
+  // Corvo (Fase 2): "só pode ir para" = sem lista de requisitos (Reprovado travado ou revenda sem colunas marcadas); só com `podeIrPara`.
+  const textoSemRequisitos = podeIrPara ? (requisitosIndisponiveis || bloqueadoMotivo) : undefined;
+  // `→ N` conta só as marcadas que são opção de verdade (marcada órfã não aparece no bloco nem vale para o corvo)
+  const nIrPara = podeIrPara ? podeIrPara.opcoes.filter((o) => podeIrPara.marcadas.includes(o.key)).length : 0;
+  // Os dois números dizem o que contam: `Requisitos (N)` = condições para o card ENTRAR nesta coluna; `Pode ir para (M)` = colunas liberadas DEPOIS dela
+  // (o `→ M` de antes não dizia o que o M contava). Sem `podeIrPara` o rótulo é o de sempre.
+  const rotuloBotao = textoSemRequisitos
+    ? `Pode ir para${nIrPara ? ` (${nIrPara})` : ""}`
+    : `Requisitos${nAplicaveis ? ` (${nAplicaveis})` : ""}${nIrPara ? ` · Pode ir para (${nIrPara})` : ""}`;
+  // Dica do botão: os mesmos números por extenso (só com `podeIrPara` e M > 0 — sem a prop o botão não ganha dica).
+  const dicaBotao = nIrPara
+    ? [
+      !textoSemRequisitos && nAplicaveis ? `${nAplicaveis} requisito${nAplicaveis > 1 ? "s" : ""} para entrar nesta coluna` : "",
+      `Depois desta coluna o card pode ir para ${nIrPara} coluna${nIrPara > 1 ? "s" : ""} marcada${nIrPara > 1 ? "s" : ""}`,
+    ].filter(Boolean).join(". ")
+    : undefined;
+
   return (
     <>
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button type="button" variant="outline" size="sm" className="h-8 shrink-0 max-md:h-11 max-md:w-11 max-md:p-0">
-          <ListChecks className="h-4 w-4 sm:mr-1" />
-          <span className="max-sm:sr-only">Requisitos{nAplicaveis ? ` (${nAplicaveis})` : ""}</span>
+        <Button
+          type="button" variant="outline" size="sm" className="h-8 shrink-0 max-md:h-11 max-md:w-11 max-md:p-0"
+          title={dicaBotao}
+        >
+          {textoSemRequisitos ? <ArrowRight className="h-4 w-4 sm:mr-1" /> : <ListChecks className="h-4 w-4 sm:mr-1" />}
+          <span className="max-sm:sr-only">{rotuloBotao}</span>
         </Button>
       </DialogTrigger>
       <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto" data-colab-path={colabPath}>
-        <DialogHeader>
-          <DialogTitle>Requisitos para entrar em “{label}”</DialogTitle>
+        {/* `pr-8`: o X do diálogo fica a 16 px da borda (16 px de largura); no celular um título de 2 linhas passava por baixo dele */}
+        <DialogHeader className="pr-8">
+          <DialogTitle>
+            {textoSemRequisitos ? `Para onde o card pode ir depois de “${label}”` : `Requisitos para entrar em “${label}”`}
+          </DialogTitle>
         </DialogHeader>
-        <p className="text-xs text-muted-foreground -mt-1">
-          Um card só entra neste status quando <strong>todas</strong> as condições marcadas
-          estiverem satisfeitas.
-          {herdMap.size > 0 && (
-            <> Os itens <span className="font-medium text-foreground">herdados</span> vêm das etapas
-            anteriores (cascata)
-            {onExcecoesChange
-              ? " — desmarcá-los aqui abre uma exceção."
-              : excSet.size > 0
-                ? ". Os marcados como “exceção” (configurada antes) não são exigidos aqui; os demais valem aqui também."
-                : " e valem aqui também."}</>
-          )}
-        </p>
-        {/* Grupo único (Etapas PL) abre já expandido; o catálogo do Dev (7 grupos) segue fechado como sempre. */}
-        <Accordion type="multiple" className="space-y-1" defaultValue={catalogo.modulos.length === 1 ? [catalogo.modulos[0].key] : undefined}>
-          {catalogo.modulos.map((m) => {
-            const conds = catalogo.condicoes.filter((c) => c.modulo === m.key);
-            if (conds.length === 0) return null;
-            const nSel = contaSel(conds.map((c) => c.key));
-            return (
-              <AccordionItem key={m.key} value={m.key} className="rounded-md border px-3">
-                <AccordionTrigger className="py-2 text-sm hover:no-underline">
-                  <span className="flex-1 text-left font-medium">{m.label}</span>
-                  {nSel > 0 && <span className="mr-2 text-xs font-semibold text-primary">{nSel}</span>}
-                </AccordionTrigger>
-                <AccordionContent className="space-y-2 pb-3">
-                  {conds.map((c) => {
-                    const na = naSet.has(c.key);
-                    // módulo desligado (o "n/a revenda" tem precedência: já esmaece e não toggla)
-                    const faltamMod = na ? undefined : modOff.get(c.key);
-                    const gravadaPropria = set.has(c.key);
-                    // fora de módulo e NÃO gravada como PRÓPRIA aqui (inclui o herdado: abrir exceção p/ o que não se aplica não faz sentido) → travada
-                    const semModulo = !!faltamMod && !gravadaPropria;
-                    const origem = herdMap.get(c.key);
-                    const ehHerdado = origem != null && !set.has(c.key); // herdado e não próprio
-                    // Leves L3 kanban #3 (P-210 A): sem `onExcecoesChange` (exceções ocultas) o herdado fica travado.
-                    const herdadoTravado = ehHerdado && !onExcecoesChange;
-                    const herdadoAtivo = ehHerdado && !excSet.has(c.key);
-                    const marcado = na ? false : (set.has(c.key) || herdadoAtivo);
-                    return (
-                      <label
-                        key={c.key}
-                        title={faltamMod ? motivoCondicaoNaoSeAplica(faltamMod) : na ? motivoIndisponivel : undefined}
-                        className={
-                          "flex items-start gap-2" +
-                          (na || semModulo ? " cursor-not-allowed opacity-50" : herdadoTravado ? " cursor-not-allowed" : " cursor-pointer")
-                        }
-                      >
-                        <Checkbox
-                          checked={marcado}
-                          disabled={na || herdadoTravado || semModulo}
-                          onCheckedChange={(v) => (ehHerdado ? toggleHerdado(c.key, !!v, c.label) : toggle(c.key, !!v))}
-                          className="mt-0.5"
-                        />
-                        <span className="inline-flex flex-wrap items-center gap-x-1 gap-y-0.5 text-sm leading-tight">
-                          {c.label}
-                          {/* "i" explicativo (hover no desktop) — substitui a parede de texto: a
-                              descrição e o aviso de armadilha vêm sob demanda, não empilhados. */}
-                          <CondicaoInfo descricao={c.descricao} aviso={c.aviso} />
-                          {na && (
-                            <span className="rounded bg-muted px-1.5 py-0.5 align-middle text-[10px] font-medium text-muted-foreground">
-                              {rotuloIndisponivel}
+        {/* Corvo (Fase 2): sem lista de requisitos (Reprovado travado / revenda sem colunas marcadas) o texto do motivo vem no lugar */}
+        {textoSemRequisitos ? (
+          <p data-testid="requisitos-indisponiveis" className="text-xs text-muted-foreground -mt-1">{textoSemRequisitos}</p>
+        ) : (
+          <>
+            <p className="text-xs text-muted-foreground -mt-1">
+              Um card só entra neste status quando <strong>todas</strong> as condições marcadas
+              estiverem satisfeitas.
+              {herdMap.size > 0 && (
+                <> Os itens <span className="font-medium text-foreground">herdados</span> vêm das etapas
+                anteriores (cascata)
+                {onExcecoesChange
+                  ? " — desmarcá-los aqui abre uma exceção."
+                  : excSet.size > 0
+                    ? ". Os marcados como “exceção” (configurada antes) não são exigidos aqui; os demais valem aqui também."
+                    : " e valem aqui também."}</>
+              )}
+            </p>
+            {/* Grupo único (Etapas PL) abre já expandido; o catálogo do Dev (7 grupos) segue fechado como sempre. */}
+            <Accordion type="multiple" className="space-y-1" defaultValue={catalogo.modulos.length === 1 ? [catalogo.modulos[0].key] : undefined}>
+              {catalogo.modulos.map((m) => {
+                const conds = catalogo.condicoes.filter((c) => c.modulo === m.key);
+                if (conds.length === 0) return null;
+                const nSel = contaSel(conds.map((c) => c.key));
+                return (
+                  <AccordionItem key={m.key} value={m.key} className="rounded-md border px-3">
+                    <AccordionTrigger className="py-2 text-sm hover:no-underline">
+                      <span className="flex-1 text-left font-medium">{m.label}</span>
+                      {nSel > 0 && <span className="mr-2 text-xs font-semibold text-primary">{nSel}</span>}
+                    </AccordionTrigger>
+                    <AccordionContent className="space-y-2 pb-3">
+                      {conds.map((c) => {
+                        const na = naSet.has(c.key);
+                        // módulo desligado (o "n/a revenda" tem precedência: já esmaece e não toggla)
+                        const faltamMod = na ? undefined : modOff.get(c.key);
+                        const gravadaPropria = set.has(c.key);
+                        // fora de módulo e NÃO gravada como PRÓPRIA aqui (inclui o herdado: abrir exceção p/ o que não se aplica não faz sentido) → travada
+                        const semModulo = !!faltamMod && !gravadaPropria;
+                        const origem = herdMap.get(c.key);
+                        const ehHerdado = origem != null && !set.has(c.key); // herdado e não próprio
+                        // Leves L3 kanban #3 (P-210 A): sem `onExcecoesChange` (exceções ocultas) o herdado fica travado.
+                        const herdadoTravado = ehHerdado && !onExcecoesChange;
+                        const herdadoAtivo = ehHerdado && !excSet.has(c.key);
+                        const marcado = na ? false : (set.has(c.key) || herdadoAtivo);
+                        return (
+                          <label
+                            key={c.key}
+                            title={faltamMod ? motivoCondicaoNaoSeAplica(faltamMod) : na ? motivoIndisponivel : undefined}
+                            className={
+                              "flex items-start gap-2" +
+                              (na || semModulo ? " cursor-not-allowed opacity-50" : herdadoTravado ? " cursor-not-allowed" : " cursor-pointer")
+                            }
+                          >
+                            <Checkbox
+                              checked={marcado}
+                              disabled={na || herdadoTravado || semModulo}
+                              onCheckedChange={(v) => (ehHerdado ? toggleHerdado(c.key, !!v, c.label) : toggle(c.key, !!v))}
+                              className="mt-0.5"
+                            />
+                            <span className="inline-flex flex-wrap items-center gap-x-1 gap-y-0.5 text-sm leading-tight">
+                              {c.label}
+                              {/* "i" explicativo (hover no desktop) — substitui a parede de texto: a
+                                  descrição e o aviso de armadilha vêm sob demanda, não empilhados. */}
+                              <CondicaoInfo descricao={c.descricao} aviso={c.aviso} />
+                              {na && (
+                                <span className="rounded bg-muted px-1.5 py-0.5 align-middle text-[10px] font-medium text-muted-foreground">
+                                  {rotuloIndisponivel}
+                                </span>
+                              )}
+                              {faltamMod && (
+                                <span
+                                  data-testid="cond-nao-se-aplica"
+                                  className={
+                                    "rounded px-1.5 py-0.5 align-middle text-[10px] font-medium " +
+                                    (gravadaPropria || (ehHerdado && !excSet.has(c.key))
+                                      ? "bg-amber-100 text-amber-800"
+                                      : "bg-muted text-muted-foreground")
+                                  }
+                                >
+                                  {seloCondicaoNaoSeAplica(faltamMod)}
+                                </span>
+                              )}
+                              {ehHerdado && (
+                                <span className="inline-flex items-center gap-0.5 rounded bg-muted px-1.5 py-0.5 align-middle text-[10px] font-medium text-muted-foreground">
+                                  <ArrowDownToLine className="h-3 w-3" />
+                                  herdado{nomeEtapa ? ` de ${nomeEtapa(origem!)}` : ""}
+                                </span>
+                              )}
+                              {ehHerdado && excSet.has(c.key) && (
+                                <span className="rounded bg-amber-100 px-1.5 py-0.5 align-middle text-[10px] font-medium text-amber-800">
+                                  exceção — não exigido aqui
+                                </span>
+                              )}
                             </span>
-                          )}
-                          {faltamMod && (
-                            <span
-                              data-testid="cond-nao-se-aplica"
-                              className={
-                                "rounded px-1.5 py-0.5 align-middle text-[10px] font-medium " +
-                                (gravadaPropria || (ehHerdado && !excSet.has(c.key))
-                                  ? "bg-amber-100 text-amber-800"
-                                  : "bg-muted text-muted-foreground")
-                              }
-                            >
-                              {seloCondicaoNaoSeAplica(faltamMod)}
-                            </span>
-                          )}
-                          {ehHerdado && (
-                            <span className="inline-flex items-center gap-0.5 rounded bg-muted px-1.5 py-0.5 align-middle text-[10px] font-medium text-muted-foreground">
-                              <ArrowDownToLine className="h-3 w-3" />
-                              herdado{nomeEtapa ? ` de ${nomeEtapa(origem!)}` : ""}
-                            </span>
-                          )}
-                          {ehHerdado && excSet.has(c.key) && (
-                            <span className="rounded bg-amber-100 px-1.5 py-0.5 align-middle text-[10px] font-medium text-amber-800">
-                              exceção — não exigido aqui
-                            </span>
-                          )}
-                        </span>
-                      </label>
-                    );
-                  })}
-                </AccordionContent>
-              </AccordionItem>
-            );
-          })}
-        </Accordion>
+                          </label>
+                        );
+                      })}
+                    </AccordionContent>
+                  </AccordionItem>
+                );
+              })}
+            </Accordion>
+          </>
+        )}
+        {podeIrPara && <PodeIrParaBloco {...podeIrPara} />}
         <div className="flex justify-end">
           <Button type="button" onClick={() => setOpen(false)}>Fechar</Button>
         </div>
