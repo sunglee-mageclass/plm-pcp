@@ -382,7 +382,7 @@ export async function withTx(fn: TxFn): Promise<void> {
     }
     // LACRADO (Fechar/Reabrir + trava da grade): com LACRADO_TXN=1 as migrations 20261231469000…510000 que existirem no disco (ou só até a nomeada: LACRADO_TXN=470000) ficam vivas DENTRO desta txn — ensaio do estado "depois" na suíte inteira sem tocar a cópia
     // (lacrado-helpers: `aplicaLacrado`, uma por vez, em ordem; as já vivas são puladas). A 470000 pega AccessExclusive em `modelos` (ALTER TABLE) até o fim da txn: rode com --no-file-parallelism. Teste que pina o md5 das funções
-    // trocadas pela 490000/500000 usa `md5LacradoSucessor`/`voltaLacradoSePreciso` (lacrado-helpers).
+    // trocadas pela 469000/500000 usa `md5LacradoSucessor`/`voltaLacradoSePreciso` (lacrado-helpers).
     if (process.env.LACRADO_TXN) {
       const { aplicaLacrado, LACRADO_ORDEM } = await import("./lacrado-helpers");
       const ate = LACRADO_ORDEM.find((id) => id === process.env.LACRADO_TXN); // LACRADO_TXN=470000 corta a cadeia nessa migration (ensaio por etapa)

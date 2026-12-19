@@ -76,8 +76,8 @@ export const CHAVE_FECHAR_LACRADO = "criacao_planejamento:fechar_lacrado";
 export const LACRADO_MD5: Record<string, { antes: string; depois: string }> = {
   "public._exige_delegacao_preco(jsonb,jsonb)": { antes: "fd8ea531be3a4a7d18ac8323885f3c66", depois: "412e90613670839906a5f2b71092f892" },
   "public.fn_preco_perm_so_rpc()": { antes: "9ed7aa996496d92b3d6d7b92965bc1c1", depois: "55fbb0240ee86c3d0f765a3a07826ba2" },
-  "public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer)": { antes: "894a159441e3bfad6049488c86a03575", depois: "8f1865eb5d823d6b7a28a0173c2e72d5" },
-  "public._relatorio_dim_sql(text)": { antes: "aee3188d0a3de18534c84d529df8e911", depois: "d3db7743eb4f0acd2b646a30015e1b59" },
+  "public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer)": { antes: "894a159441e3bfad6049488c86a03575", depois: "b111ed9fe460e5d4fb7fadc9c149ea9b" },
+  "public._relatorio_dim_sql(text)": { antes: "aee3188d0a3de18534c84d529df8e911", depois: "e9b91b8f360ac4cd5db72ee61e5492b1" },
 };
 
 /** `SET LOCAL` das migrations vale para a txn INTEIRA do teste: devolve ao normal da suíte. */

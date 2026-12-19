@@ -22,7 +22,7 @@ BEGIN
       ('public._lacrado_prop_canon(jsonb)',          'c012936393439464c2cf3ed70f0bf70b',   NULL::text),
       ('public._lacrado_card_grade_canon(uuid)',     'e51e12c49178453199b9e30cd022c8de',   NULL::text),
       ('public._lacrado_card_do_produto(text,uuid)', 'b06c5f4e7b8ad2e9d99687cb9aa4005e',    NULL::text),
-      ('public.fn_lacrado_oc_item()',                'e11f12a9fef3df8a99bca42db226efe7',      'd2b904e0ea639afa508c5ee856f02036'),
+      ('public.fn_lacrado_oc_item()',                'bbaadc0f2adb9300420e0699b2ff61a8',      'd2b904e0ea639afa508c5ee856f02036'),
       ('public.fn_lacrado_produto()',                'c10da222e1ac1b2ece6c3a526f289693',      'b2c6044a44f24773d2db8fdead9ed75c'),
       ('public.fn_lacrado_variantes_antes()',        '584d672e1d202e2c92197141134462ac',    '3628fbece10613bf3ed90e9590215750'),
       ('public.fn_lacrado_variantes_depois()',       '63aa0e08289361fae00d5b12ef9e391a',   '1a936a4bad501c4b54eaf4ab2ab3ebff')
