@@ -15,7 +15,7 @@
 -- TRAVA: ADD COLUMN + ADD CONSTRAINT pedem AccessExclusive em public.tenant_config por ms (a tabela que todo portao de modulo/RLS le): UMA tentativa ATOMICA (LOCK TABLE + 1 ALTER TABLE
 -- com as 2 colunas e os 2 CHECK) com lock_timeout 1500ms, ate 3x com 1s de pausa (padrao da 20261222100000 e da 400000); 55P03 = nada mudou, rodar de novo. Reaplicar com tudo ja criado
 -- NAO pega AccessExclusive. HORARIO CALMO; aplicar em seguida da 400000.
--- GUARDA corvo460_fn (idempotente: aceita o ANTES = DEPOIS da 400000, ou o DEPOIS desta; outro texto, inclusive a cópia sem a 400000 = P0001, nada muda) e corvo460_col (coluna existente com
+-- GUARDA corvo460_fn (idempotente: aceita o ANTES = DEPOIS da 400000, ou o DEPOIS desta; outro texto, inclusive a copia sem a 400000 = P0001, nada muda) e corvo460_col (coluna existente com
 -- outra forma, ou CHECK com outra definicao = P0001). Pos-condicao corvo460_pos.
 -- ATENCAO (LIFO): enquanto esta migration estiver viva, o _down e o _down_drop da 400000 (e os 3 inversos da Reforma do Direcionamento) RECUSAM: desfaca ESTA antes.
 --   Quem acrescentar outra coluna depois usa o DEPOIS abaixo como ANTES.
