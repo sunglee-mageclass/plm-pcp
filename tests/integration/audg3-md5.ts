@@ -7,6 +7,13 @@ export const MD5_640: Record<string, { antes: string | null; depois: string }> =
   "public.integracao_gerar_json_confirmar(uuid,jsonb)": { antes: "e53973ef946a10dded322143f036508d", depois: "f2c7b948efd447c7a9ce8849327f5266" },
   "public.salvar_plan_tecido_cards(uuid,jsonb,integer,jsonb)": { antes: "0c73eaa77e731f0d92eec26795dace48", depois: "9e71aba7c5cb8a06adc6614799c43144" },
   "public.excluir_loja(uuid)": { antes: "59233923358161cf99c1733e3d118570", depois: "b67e0568e8d5de6572ff0c38ec20796f" },
+  "public._salvar_oc_tecido_core(uuid,jsonb,jsonb,integer,jsonb)": { antes: "f16794002460b3229e41bbb47c9e765a", depois: "3622494631af3f6fac381aa1ace5b421" },
+  "public._salvar_oc_aviamento_core(uuid,jsonb,jsonb,integer)": { antes: "b00e6c195035f4588f492e306c4ca536", depois: "464fc1048adf62c7f5724f4e13892dce" },
+  "public.salvar_oc_etiqueta(uuid,jsonb,jsonb,integer)": { antes: "ad6c775a57fedcc38fb6711af63237c8", depois: "aaa03e0ff0f1f3128ed4ba59115afaf6" },
+  "public.reset_loja(uuid)": { antes: "32cebd6e81bf0ce0d2bd2235c3ac7e3b", depois: "9273eca4b4db53175006da8e6d16e714" },
+  "public.regerar_skus_loja_aplicar(uuid,jsonb)": { antes: "90bed8b60f62326056025ec451a33ceb", depois: "f911af1bf50c83d5104be804abfc6ee0" },
   "public._audit_perms_snap(text,uuid)": { antes: null, depois: "d0d6a1776f74b84002fb3cfd10dc0f0b" },
   "public._audit_perms_dif(jsonb,jsonb)": { antes: null, depois: "0f087083b54bb3879ee4ac0419125c72" },
+  "public._audit_oc_itens_foto(text,uuid)": { antes: null, depois: "8a0546cd2d0e5e4c4cd29a46a9a1d8f6" },
+  "public._audit_oc_itens_registrar(text,uuid,jsonb)": { antes: null, depois: "dc7117fd53423084fbf164f91685c3e7" },
 };

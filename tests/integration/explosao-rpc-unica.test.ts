@@ -14,6 +14,11 @@ import { hasDb, ehBancoLocal, withTx, comoUsuario, semUsuario, semJwt, um, dbUrl
 
 const RODA = hasDb && ehBancoLocal();
 const T = TENANT_TESTE;
+/** A migration 20261231700000 acrescenta `baixa: {refeita, mudou}` ao retorno de `salvar_explosao`; as 3 chaves de antes (`cad_id`, `rev`, `deficit`) seguem iguais. Vale antes e depois dela. */
+const semBaixa = (r: any) => {
+  const { baixa: _baixa, ...resto } = r;
+  return resto;
+};
 const U_COMUM = "e7a0c1d0-0000-4000-8000-0000000000c2"; // usuário comum (não-admin) da Loja Teste, criado na txn
 const RANDOM_CAD = "00000000-0000-4000-8000-0000000000ff";
 
@@ -178,7 +183,7 @@ describe.skipIf(!RODA)("salvar_explosao — RPC única atômica (txn revertida, 
       // sem _enviar: nenhuma baixa e o CAD não é marcado como enviado ao corte
       expect(depois.baixas).toBe(0);
       expect(depois.enviadoCorte).toBe(false);
-      expect(r).toEqual({ cad_id: fx.cad, rev: depois.rev, deficit: [] });
+      expect(semBaixa(r)).toEqual({ cad_id: fx.cad, rev: depois.rev, deficit: [] });
     });
   });
 
@@ -188,7 +193,7 @@ describe.skipIf(!RODA)("salvar_explosao — RPC única atômica (txn revertida, 
       const fx = await fixture(c);
       const s0 = await estado(c, fx);
       const r0 = (await c.query(`select public.salvar_explosao($1) as r`, [fx.cad])).rows[0].r; // só o cad
-      expect(r0).toEqual({ cad_id: fx.cad, rev: s0.rev, deficit: [] }); // nenhum UPDATE -> rev não mexe
+      expect(semBaixa(r0)).toEqual({ cad_id: fx.cad, rev: s0.rev, deficit: [] }); // nenhum UPDATE -> rev não mexe
       expect(await estado(c, fx)).toEqual(s0);
       // _rev_base NULL: grava mesmo com o contador "à frente" de qualquer base
       const r1 = await salvaTopo(c, fx.cad, { e: E_NOVO(fx), rev: null });

@@ -18,11 +18,16 @@ async function assertSuperAdmin(supabase: any, userId: string) {
 // Ações nomeadas na Auditoria que o gatilho de campo NÃO enxerga ("Entrou/Saiu da loja X", "Trocou a senha de X"; Auditoria global, Task 6).
 // Gravadas por `_audit_acao` (só a chave de serviço executa; sem migration nova), com o MESMO cliente da ação — mesmo autor, mesmo clique.
 // Ordem: a ação acontece (no Auth ou na troca de loja) e, SE DEU CERTO, registra. Melhor esforço: banco sem a função (antes da 610000),
-// recusa da auditoria ou erro de rede NUNCA fazem a pessoa ver "falhou" numa ação que aconteceu — o erro vai só para o log do servidor
+// recusa da auditoria ou erro de rede NUNCA fazem a pessoa ver "falhou" numa ação que aconteceu — o erro vai para o log do servidor
 // (a mensagem do banco, nunca a chave, a senha ou o texto do registro). O vocabulário de verbos é fechado (32): usa "editou" e a frase
 // vai na descrição. Nada de senha, tamanho ou pista dela: `_dados` é sempre nulo.
+// ATENÇÃO ao `_critica: false`: ele NÃO salva o registro da senha. `users` é tabela CRÍTICA no banco (`_audit_critica('users', …)` é
+// sempre verdadeira), então, se o registro falhar, o banco LEVANTA `auditoria_obrigatoria` (P0001) em vez de gravar a falha em
+// `audit_falhas`. Como a ação em si já aconteceu e a resposta segue "ok", é o SERVIDOR quem anota essa recusa em `audit_falhas`
+// (melhor esforço, sem nada da senha); se nem isso der (tabela ausente antes da 610000, rede), fica só no log do servidor.
 async function registrarAcao(
   db: any,
+  autor: string,
   oQue: string,
   a: { entidade: string; tabela: string; registroId: string; tenant: string | null; descricao: string },
 ) {
@@ -37,14 +42,42 @@ async function registrarAcao(
       _dados: null,
       _critica: false,
     });
-    if (error) console.error(`[auditoria] ${oQue} não foi registrado:`, error.message);
+    if (error) {
+      console.error(`[auditoria] ${oQue} não foi registrado:`, error.message);
+      await anotarRecusaDoRegistro(db, autor, oQue, a, error);
+    }
   } catch (e: any) {
     console.error(`[auditoria] ${oQue} não foi registrado:`, e?.message ?? "erro desconhecido");
   }
 }
 
+// A recusa do registro (`auditoria_obrigatoria` / `auditoria_sem_autor`, P0001) vira uma linha em `audit_falhas`, com o autor da ação.
+// Só a recusa da auditoria: banco sem a função, rede e afins ficam no log. Nunca lança.
+async function anotarRecusaDoRegistro(
+  db: any,
+  autor: string,
+  oQue: string,
+  a: { tabela: string; tenant: string | null },
+  erro: { code?: string; message?: string },
+) {
+  if (erro.code !== "P0001" || !/^auditoria_/.test(erro.message ?? "")) return;
+  try {
+    const { error } = await db.from("audit_falhas").insert({
+      tabela: a.tabela,
+      operacao: "ACAO",
+      sqlstate: "P0001",
+      mensagem: `${erro.message} (${oQue})`.slice(0, 500),
+      user_id: autor,
+      tenant_id: a.tenant,
+    });
+    if (error) console.error(`[auditoria] a recusa de ${oQue} não foi anotada em audit_falhas:`, error.message);
+  } catch (e: any) {
+    console.error(`[auditoria] a recusa de ${oQue} não foi anotada em audit_falhas:`, e?.message ?? "erro desconhecido");
+  }
+}
+
 /** "Entrou na loja X" / "Saiu da loja X" (a loja citada é a que a pessoa entrou ou deixou). */
-async function registrarLoja(db: any, tenantId: string, verbo: "Entrou" | "Saiu") {
+async function registrarLoja(db: any, autor: string, tenantId: string, verbo: "Entrou" | "Saiu") {
   let nome = "sem nome";
   try {
     const { data: loja } = await db.from("tenants").select("nome").eq("id", tenantId).maybeSingle();
@@ -52,7 +85,7 @@ async function registrarLoja(db: any, tenantId: string, verbo: "Entrou" | "Saiu"
   } catch {
     /* o nome é só enfeite da frase */
   }
-  await registrarAcao(db, `a ${verbo === "Entrou" ? "entrada na" : "saída da"} loja`, {
+  await registrarAcao(db, autor, `a ${verbo === "Entrou" ? "entrada na" : "saída da"} loja`, {
     entidade: "Loja",
     tabela: "tenants",
     registroId: tenantId,
@@ -62,7 +95,7 @@ async function registrarLoja(db: any, tenantId: string, verbo: "Entrou" | "Saiu"
 }
 
 /** "Trocou a senha de X": a senha só mexe no `auth.users` (nenhum gatilho enxerga), então o servidor registra a ação. */
-async function registrarTrocaDeSenha(db: any, userId: string) {
+async function registrarTrocaDeSenha(db: any, autor: string, userId: string) {
   let nome = "usuário sem nome";
   let tenant: string | null = null;
   try {
@@ -72,7 +105,7 @@ async function registrarTrocaDeSenha(db: any, userId: string) {
   } catch {
     /* sem o nome, ainda registra */
   }
-  await registrarAcao(db, "a troca de senha", {
+  await registrarAcao(db, autor, "a troca de senha", {
     entidade: "Usuário",
     tabela: "users",
     registroId: userId,
@@ -95,7 +128,7 @@ export const createTenantUser = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     await assertSuperAdmin(context.supabase, context.userId);
-    const { supabaseAdminComo, garantirPapelUnico, desfazerUsuarioCriado } = await import("@/integrations/supabase/client.server");
+    const { supabaseAdminComo, trocarAcesso, ErroDeAcesso, mensagemDaCriacaoRecusada } = await import("@/integrations/supabase/client.server");
     // Cliente de serviço COM AUTOR (Auditoria global, D1): o autor é quem está logado, o clique é um só neste handler.
     const db = supabaseAdminComo(context.userId, data.salvar_id);
 
@@ -108,30 +141,16 @@ export const createTenantUser = createServerFn({ method: "POST" })
     if (authErr || !created.user) throw new Error(authErr?.message ?? "Erro ao criar usuário");
 
     const uid = created.user.id;
-    const { error: uErr } = await db.from("users").insert({
-      id: uid,
-      // super_admin é global: tenant_id fica null (o TenantSwitcher/setActiveTenant
-      // define qual loja ele "vê"). Gravar um tenant fixo colidia com esse campo.
-      tenant_id: data.role === "super_admin" ? null : data.tenant_id,
-      nome: data.nome,
-      email: data.email,
-      role: data.role,
-      ativo: true,
-    });
-    if (uErr) {
-      // O banco recusou o cadastro: desfaz o login recém-criado COM autor (o papel que o Auth já gravou sai antes; a cascata do Auth não tem autor).
-      const sobra = await desfazerUsuarioCriado(db, uid, false);
-      throw new Error(`${uErr.message} — ${sobra ?? "o usuário não foi criado."}`);
-    }
-
-    // ensure user_roles row (handle_new_user already inserts 'user'): grava o papel certo ANTES de tirar o outro.
+    // O cadastro (users) e o papel entram JUNTOS, numa transação só, pela função do banco (o `handle_new_user` do Auth já pode ter
+    // gravado o papel "user"; a função deixa 1 só). super_admin é global: a loja fica null (o TenantSwitcher/setActiveTenant escolhe
+    // qual loja ele "vê"). Se a resposta se perder, o servidor relê e responde pelo que ficou gravado; só desfaz o login quando o
+    // cadastro NÃO foi gravado.
+    const pedido = { userId: uid, role: data.role, tenantId: data.tenant_id, nome: data.nome, email: data.email };
     try {
-      await garantirPapelUnico(db, uid, data.role);
+      await trocarAcesso(db, pedido, { criar: true });
     } catch (e: any) {
-      // Compensa: sem papel o usuário fica "sem acesso a nada". Desfaz papel + users + auth (com autor, nesta ordem).
-      const sobra = await desfazerUsuarioCriado(db, uid);
-      const bruto = e?.bruto ?? e?.message ?? "Erro ao gravar o papel.";
-      throw new Error(`${bruto} — ${sobra ?? "o usuário não foi criado."}`);
+      if (!(e instanceof ErroDeAcesso)) throw e;
+      throw new Error(await mensagemDaCriacaoRecusada(db, pedido, e));
     }
 
     return { id: uid };
@@ -157,14 +176,16 @@ export const updateUser = createServerFn({ method: "POST" })
     if (data.user_id === context.userId && data.role !== "super_admin") {
       throw new Error("Você não pode rebaixar a si mesmo. Peça a outro super admin.");
     }
-    const { supabaseAdminComo, garantirPapelUnico } = await import("@/integrations/supabase/client.server");
+    const { supabaseAdminComo, lerAcesso, trocarAcesso, ErroDeAcesso, mensagemDaEdicaoRecusada } = await import("@/integrations/supabase/client.server");
     // Cliente de serviço COM AUTOR (Auditoria global, D1): o autor é quem está logado, o clique é um só neste handler.
     const db = supabaseAdminComo(context.userId, data.salvar_id);
 
-    // Como a linha está hoje: se o papel novo não puder ser gravado, ela volta a ser isto (o papel antigo nunca é perdido).
-    const { data: antes, error: eAntes } = await db
-      .from("users").select("nome, email, role, tenant_id").eq("id", data.user_id).maybeSingle();
-    if (eAntes) throw new Error(eAntes.message);
+    // Como a pessoa está hoje (cadastro + papéis). Serve para reconhecer "nada foi gravado" se o banco recusar; sem cadastro, para aqui
+    // (antes de mexer no Auth).
+    const antes = await lerAcesso(db, data.user_id);
+    if (!antes) {
+      throw new Error(`acesso_usuario_nao_encontrado: ${data.user_id} — este usuário não está no cadastro (a lista pode estar desatualizada): recarregue a página.`);
+    }
 
     const { error: aErr } = await db.auth.admin.updateUserById(data.user_id, {
       email: data.email,
@@ -172,27 +193,14 @@ export const updateUser = createServerFn({ method: "POST" })
     });
     if (aErr) throw new Error(aErr.message);
 
-    const { error: uErr } = await db
-      .from("users")
-      .update({
-        nome: data.nome,
-        email: data.email,
-        role: data.role,
-        // super_admin é global: tenant_id null (igual ao create).
-        tenant_id: data.role === "super_admin" ? null : data.tenant_id,
-      })
-      .eq("id", data.user_id);
-    if (uErr) throw new Error(uErr.message);
-
-    // O papel novo é gravado ANTES de o antigo sair: a pessoa nunca fica sem papel. Se falhar, a linha de `users` volta ao que era.
+    // Cadastro (nome, e-mail, papel, loja — super_admin é global: loja null) e papel numa transação só, pela função do banco: ou
+    // grava tudo, ou nada. Recusado: o e-mail do Auth volta ao de antes (e, se nem isso der, a mensagem diz qual e-mail vale).
+    const pedido = { userId: data.user_id, role: data.role, tenantId: data.tenant_id, nome: data.nome, email: data.email };
     try {
-      await garantirPapelUnico(db, data.user_id, data.role);
+      await trocarAcesso(db, pedido, { antes });
     } catch (e: any) {
-      if (antes) {
-        const { error: dErr } = await db.from("users").update(antes).eq("id", data.user_id);
-        if (dErr) throw new Error(`${e.message} Além disso, a linha do usuário não voltou ao que era (${dErr.message}): confira o usuário.`);
-      }
-      throw e;
+      if (!(e instanceof ErroDeAcesso)) throw e;
+      throw new Error(await mensagemDaEdicaoRecusada(db, pedido, antes, e));
     }
     return { ok: true };
   });
@@ -209,13 +217,13 @@ export const deleteUser = createServerFn({ method: "POST" })
 
     // super_admins não são excluídos (mesma regra do wipe de loja).
     const { data: target, error: eAlvo } = await db
-      .from("users").select("role").eq("id", data.user_id).maybeSingle();
+      .from("users").select("role, email").eq("id", data.user_id).maybeSingle();
     if (eAlvo) throw new Error(eAlvo.message);
-    if (target?.role === "super_admin") throw new Error("Não é permitido excluir um super_admin.");
+    if (target?.role === "super_admin") throw new Error("Não é permitido excluir um super_admin. Para excluí-lo, primeiro troque o papel dele para Usuário (Editar) e só depois exclua.");
 
     // Limpa dependências e remove (audit_log NÃO tem FK → histórico preservado com user_nome).
     // Ordem: filhos antes do pai (users) antes do auth; para no primeiro erro e só apaga o login depois de tudo gravado.
-    await excluirUsuarioCompleto(db, data.user_id);
+    await excluirUsuarioCompleto(db, data.user_id, target?.email);
     return { ok: true };
   });
 
@@ -271,7 +279,7 @@ export const resetUserPassword = createServerFn({ method: "POST" })
     });
     if (error) throw new Error(error.message);
     // Só depois de a senha ter sido trocada; nunca derruba a resposta (ver `registrarAcao`).
-    await registrarTrocaDeSenha(db, data.user_id);
+    await registrarTrocaDeSenha(db, context.userId, data.user_id);
     return { ok: true };
   });
 
@@ -333,8 +341,8 @@ export const setActiveTenant = createServerFn({ method: "POST" })
       .eq("id", context.userId);
     if (error) throw new Error(error.message);
     // Só depois de a troca dar certo; nunca derruba a troca (ver `registrarAcao`).
-    if (data.tenant_id) await registrarLoja(db, data.tenant_id, "Entrou");
-    else if (lojaDeixada) await registrarLoja(db, lojaDeixada, "Saiu");
+    if (data.tenant_id) await registrarLoja(db, context.userId, data.tenant_id, "Entrou");
+    else if (lojaDeixada) await registrarLoja(db, context.userId, lojaDeixada, "Saiu");
     return { ok: true };
   });
 

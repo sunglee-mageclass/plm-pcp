@@ -613,6 +613,7 @@ describe.skipIf(!RODA)("OC Tecido › Entrada — T1 banco: colunas + _salvar_oc
   // =============================================================== a migration: trava, guarda, idempotência
   it("trava: AccessExclusive em ocs_tecido e ShareRowExclusive em colecoes; nada em auth/storage/realtime", async () => {
     await withTx(async (c) => {
+      await voltaAuditoriaSeGancho(c); // sob AUDG_TXN a 640000 troca o core do tecido (md5 novo): desfaz antes de medir o "estado da cópia"
       if (await entradaViva(c)) return; // gancho ENTRADA_TXN=1: a ida já está nesta txn (a diferença de travas não se mede)
       await c.query("SET LOCAL statement_timeout = '180s'");
       const pid = (await um<{ p: number }>(c, "SELECT pg_backend_pid() AS p")).p;
@@ -648,6 +649,7 @@ describe.skipIf(!RODA)("OC Tecido › Entrada — T1 banco: colunas + _salvar_oc
   it("guarda: recusa (P0001) com o core mexido, a dependência mexida, colunas pela metade; nada muda", async () => {
     await withTx(async (c) => {
       await c.query("SET LOCAL statement_timeout = '180s'");
+      await voltaAuditoriaSeGancho(c); // sob AUDG_TXN a 640000 troca o core do tecido (md5 novo): desfaz antes de ler o texto "da cópia"
       if (await entradaViva(c)) return; // gancho ENTRADA_TXN=1: o estado "antes" não existe nesta txn
       const antes = (await um<{ d: string }>(c, "SELECT pg_get_functiondef(to_regprocedure($1)) AS d", [ENTRADA_SIG_CORE])).d;
       // core com texto inesperado

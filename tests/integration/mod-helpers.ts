@@ -23,6 +23,7 @@ import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
 import { voltaImportarAlvoSePreciso } from "./importar-alvo-helpers";
 import { voltaEquipeKanbanSePreciso } from "./equipe-kanban-helpers";
 import { voltaSlmSePreciso } from "./slm-helpers"; // Status/Lacrado/Molde (20261230110000): redefine os 2 _core dos Dashboards por cima da T3 — sai antes (LIFO)
+import { voltaBxeSePreciso } from "./bxe-helpers"; // Salvar a Explosão enviada refaz a baixa (20261231700000): redefine `salvar_explosao`/`baixar_estoque_tecido_corte` e as 3 estreitas POR CIMA da T1 — sai antes (LIFO)
 import { voltaEntradaSePreciso } from "./entrada-helpers"; // OC Tecido › Entrada (20261231250000/260000): a RPC de opções e o core do Exportar CITAM `_modelo_colecao_rotulo` — o `_down_drop` da T3 (montado em código aqui) recusaria com elas vivas
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -139,6 +140,7 @@ export async function aplicaMod(c: Client, ate = 5): Promise<void> {
 /** Volta TODOS os blocos vivos, LIFO, pelos `_down` neutros (a T4 fica: o `_down` dela é no-op). */
 export async function voltaMod(c: Client): Promise<void> {
   exigeBancoLocal();
+  await voltaBxeSePreciso(c); // LIFO: a 700000 (a mais nova; redefine as 3 estreitas da T1) sai antes de todas — no-op sem ela
   await voltaEntradaSePreciso(c); // LIFO (E6): a Entrada da OC Tecido (250000/260000, a mais nova) sai antes de todas — mesmo padrão do `voltaSlmSePreciso` logo abaixo
   await voltaSlmSePreciso(c); // LIFO: Status/Lacrado/Molde (20261230110000, a mais nova) sai antes de todas
   await voltaImportarAlvoSePreciso(c); // LIFO: Importar dados (20261218, por cima de tudo) sai antes de todas
@@ -153,6 +155,7 @@ export async function voltaMod(c: Client): Promise<void> {
 
 /** LIFO: quem volta (ou reaplica) a S6 ou qualquer release anterior dentro da txn tira esta frente antes (voltaS6SePreciso). */
 export async function voltaModSePreciso(c: Client): Promise<void> {
+  await voltaBxeSePreciso(c); // LIFO: a 700000 sai antes de todas — no-op sem ela
   await voltaEntradaSePreciso(c); // LIFO (E6): a Entrada da OC Tecido (250000/260000, a mais nova) sai antes de todas — mesmo padrão do `voltaSlmSePreciso` logo abaixo
   await voltaSlmSePreciso(c); // LIFO: Status/Lacrado/Molde (20261230110000, a mais nova) sai antes de todas
   await voltaImportarAlvoSePreciso(c); // LIFO: Importar dados (20261218, por cima de tudo) sai antes de todas

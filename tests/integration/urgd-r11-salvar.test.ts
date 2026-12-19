@@ -529,12 +529,18 @@ describe.skipIf(!RODA)("urgd-r11-salvar: duas conexões (travas reais)", () => {
   async function abre(): Promise<{ x: Client; pid: number }> {
     const x = new Client({ connectionString: dbUrl()!, ssl: false });
     await x.connect();
-    await x.query("BEGIN");
-    await x.query("SET LOCAL lock_timeout = '15s'");
-    await x.query("SELECT set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: SUPER, role: "authenticated" })]);
-    await x.query("UPDATE public.users SET tenant_id = $1 WHERE id = $2 AND tenant_id IS DISTINCT FROM $1", [T, SUPER]);
-    const pid = (await um<{ p: number }>(x, "SELECT pg_backend_pid() AS p")).p;
-    return { x, pid };
+    try {
+      await x.query("BEGIN");
+      await x.query("SET LOCAL lock_timeout = '15s'");
+      await x.query("SELECT set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: SUPER, role: "authenticated" })]);
+      await x.query("UPDATE public.users SET tenant_id = $1 WHERE id = $2 AND tenant_id IS DISTINCT FROM $1", [T, SUPER]);
+      const pid = (await um<{ p: number }>(x, "SELECT pg_backend_pid() AS p")).p;
+      return { x, pid };
+    } catch (e) {
+      // (rodada 1 da baixa) falhou no meio do preparo: fecha ESTA conexao (senao ela segura travas da txn aberta e derruba os testes seguintes por lock_timeout)
+      await fecha(x);
+      throw e;
+    }
   }
   async function fecha(...xs: Client[]): Promise<void> {
     for (const x of xs) { await x.query("ROLLBACK").catch(() => {}); await x.end().catch(() => {}); }
@@ -616,9 +622,11 @@ describe.skipIf(!RODA)("urgd-r11-salvar: duas conexões (travas reais)", () => {
   it("(e) 2 Salvar da Peça Teste com baixa na MESMA loja: o 2o ESPERA no advisory corte_tenant, termina sem 40P01", async (ctx) => {
     if (!(await r11eVivaNaCopia())) ctx.skip();
     await comFixture(100, async (f) => {
-      const A = await abre();
-      const B = await abre();
+      let A: { x: Client; pid: number } | undefined;
+      let B: { x: Client; pid: number } | undefined;
       try {
+        A = await abre();
+        B = await abre();
         await salvarBaixa(A.x, f);                 // A pega corte_tenant e segura (txn aberta)
         const pb = salvarBaixa(B.x, f); pb.catch(() => {});
         const esperou = await esperaAdvisory(A.x, B.pid);  // B espera no advisory corte_tenant
@@ -626,7 +634,7 @@ describe.skipIf(!RODA)("urgd-r11-salvar: duas conexões (travas reais)", () => {
         const rb = (await Promise.allSettled([pb]))[0];
         expect({ esperou, b: codigo(rb) }).toEqual({ esperou: true, b: "ok" });  // sem 40P01
       } finally {
-        await fecha(A.x, B.x);
+        await fecha(...[A?.x, B?.x].filter((x): x is Client => !!x));
       }
     });
   }, 60000);
@@ -638,9 +646,11 @@ describe.skipIf(!RODA)("urgd-r11-salvar: duas conexões (travas reais)", () => {
     await comFixture(100, async (f) => {
       const corte = (x: Client) => x.query(`SELECT pg_advisory_xact_lock(hashtext('corte_tenant:' || $1::text))`, [T]);
       for (const [primeiro, segundo] of [[salvarBaixa, corte], [corte, salvarBaixa]] as const) {
-        const A = await abre();
-        const B = await abre();
+        let A: { x: Client; pid: number } | undefined;
+        let B: { x: Client; pid: number } | undefined;
         try {
+          A = await abre();
+          B = await abre();
           await primeiro(A.x, f);
           const pb = (segundo as any)(B.x, f); pb.catch(() => {});
           const esperou = await esperaAdvisory(A.x, B.pid);
@@ -648,7 +658,7 @@ describe.skipIf(!RODA)("urgd-r11-salvar: duas conexões (travas reais)", () => {
           const rb = (await Promise.allSettled([pb]))[0];
           expect({ esperou, b: codigo(rb) }).toEqual({ esperou: true, b: "ok" });
         } finally {
-          await fecha(A.x, B.x);
+          await fecha(...[A?.x, B?.x].filter((x): x is Client => !!x));
         }
       }
     });

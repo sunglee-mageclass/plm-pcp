@@ -19,8 +19,15 @@ BEGIN
       ('public.integracao_gerar_json_confirmar(uuid,jsonb)', 'f2c7b948efd447c7a9ce8849327f5266'),
       ('public.salvar_plan_tecido_cards(uuid,jsonb,integer,jsonb)', '9e71aba7c5cb8a06adc6614799c43144'),
       ('public.excluir_loja(uuid)', 'b67e0568e8d5de6572ff0c38ec20796f'),
+      ('public._salvar_oc_tecido_core(uuid,jsonb,jsonb,integer,jsonb)', '3622494631af3f6fac381aa1ace5b421'),
+      ('public._salvar_oc_aviamento_core(uuid,jsonb,jsonb,integer)', '464fc1048adf62c7f5724f4e13892dce'),
+      ('public.salvar_oc_etiqueta(uuid,jsonb,jsonb,integer)', 'aaa03e0ff0f1f3128ed4ba59115afaf6'),
+      ('public.reset_loja(uuid)', '9273eca4b4db53175006da8e6d16e714'),
+      ('public.regerar_skus_loja_aplicar(uuid,jsonb)', 'f911af1bf50c83d5104be804abfc6ee0'),
       ('public._audit_perms_snap(text,uuid)', 'd0d6a1776f74b84002fb3cfd10dc0f0b'),
-      ('public._audit_perms_dif(jsonb,jsonb)', '0f087083b54bb3879ee4ac0419125c72')
+      ('public._audit_perms_dif(jsonb,jsonb)', '0f087083b54bb3879ee4ac0419125c72'),
+      ('public._audit_oc_itens_foto(text,uuid)', '8a0546cd2d0e5e4c4cd29a46a9a1d8f6'),
+      ('public._audit_oc_itens_registrar(text,uuid,jsonb)', 'dc7117fd53423084fbf164f91685c3e7')
     ) AS x(sig, depois) LOOP
     IF to_regprocedure(r.sig) IS NOT NULL AND md5(pg_get_functiondef(to_regprocedure(r.sig))) = r.depois THEN
       RAISE EXCEPTION 'audg630d_640_viva: % ainda esta no texto da 640000 - rode o 20261231640000_auditoria_acoes_down antes; nada foi mudado', r.sig USING ERRCODE = 'P0001';

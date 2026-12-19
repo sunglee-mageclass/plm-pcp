@@ -9,9 +9,17 @@
  *   D. cada handler de verdade (createServerFn capturado): autor = quem está logado, nunca o que o navegador mandou;
  *      um clique = um salvar_id, mesmo com várias gravações; duas pessoas ao mesmo tempo não se misturam.
  * O lado do banco (autor e grupo gravados em `audit_log`) está em tests/integration/audg-servidor.test.ts.
+ *
+ * RODADA 1 (achados I1, I2, M1–M5 da revisão): criar e editar usuário/papel/loja passam por UMA função do banco (`admin_trocar_acesso`,
+ * migration 20261231680000: trava a pessoa e grava cadastro + papel numa transação só). Aqui o banco é um fake COM ESTADO (`h.acesso`):
+ *   E1. editar: caminho feliz; recusa → e-mail do Auth devolvido (e, se nem isso der, a mensagem diz qual e-mail vale); "gravou e devolveu
+ *       erro" (resposta perdida) = sucesso, SEM desfazer; releitura falhando = nada é desfeito; função ausente (banco sem a 680000);
+ *   E2. criar: o cadastro e o papel juntos; só desfaz o login quando o cadastro NÃO foi gravado; M3 (a saída do super admin criado errado);
+ *   E3. excluir: M4 (só o Auth falhou: a mensagem diz qual login ficou e quem resolve);
+ *   F.  M5 (a recusa do registro da senha chega a `audit_falhas`) e as ações nomeadas ("Saiu da loja", "Trocou a senha").
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync, statSync } from "node:fs";
 
 const UA = "a0d80000-0000-4000-8000-000000000001"; // quem está logado (super admin A)
 const UB = "a0d80000-0000-4000-8000-000000000002"; // outra pessoa logada ao mesmo tempo
@@ -23,7 +31,7 @@ const CHAVE = "chave-de-servico-SECRETA-123";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 const h = vi.hoisted(() => ({
-  clientes: [] as { url: string; chave: string; opts: any; chamadas: string[]; rpcs: { nome: string; args: any }[]; envios: { op: string; tab: string; arg: any }[] }[],
+  clientes: [] as { url: string; chave: string; opts: any; chamadas: string[]; rpcs: { nome: string; args: any }[]; envios: { op: string; tab: string; arg: any }[]; authArgs: { nome: string; args: any }[] }[],
   // O que falha: "insert:users" | "update:users" | "auth:updateUserById" …; "op:tabela@2" = só a 2ª vez que acontece; lista = várias.
   falha: null as string | string[] | null,
   erroMsg: "falha de teste", // texto do erro devolvido pelo banco (ex.: "auditoria_obrigatoria: user_roles")
@@ -31,11 +39,17 @@ const h = vi.hoisted(() => ({
   rpcLanca: false, // o `rpc` levanta exceção (rede caída) em vez de devolver { error }
   linhaUnica: null as any, // troca a linha que `.maybeSingle()` devolve (ex.: { tenant_id: null } = a pessoa não estava em loja nenhuma)
   espera: 0, // ms que `auth.admin.*` espera (para as chamadas de 2 pessoas se entrelaçarem)
+  // O ACESSO da pessoa mexida (users + papéis) como o banco o guarda; a função `admin_trocar_acesso` muda isto de verdade (tudo ou nada).
+  acesso: { users: null as null | { nome: string; email: string; role: string; tenant_id: string | null }, papeis: [] as string[] },
+  // Como a função `admin_trocar_acesso` se comporta: ok | recusa (nada gravado) | grava_e_erro / grava_e_lanca (gravou e a resposta se perdeu) | lanca (rede, nada gravado) | ausente (banco sem a migration)
+  rpcAcesso: "ok" as "ok" | "recusa" | "grava_e_erro" | "grava_e_lanca" | "lanca" | "ausente",
+  aoRecusar: null as null | (() => void), // o que "outra pessoa" muda no banco no instante da recusa (estado fica diferente do de antes)
+  apagouMesmoAssim: null as null | string, // `delete:users`: o banco APAGOU o cadastro mas devolveu erro (a resposta se perdeu)
 }));
 
 vi.mock("@supabase/supabase-js", () => ({
   createClient: (url: string, chave: string, opts: any) => {
-    const entrada = { url, chave, opts, chamadas: [] as string[], rpcs: [] as { nome: string; args: any }[], envios: [] as { op: string; tab: string; arg: any }[] };
+    const entrada = { url, chave, opts, chamadas: [] as string[], rpcs: [] as { nome: string; args: any }[], envios: [] as { op: string; tab: string; arg: any }[], authArgs: [] as { nome: string; args: any }[] };
     h.clientes.push(entrada);
     const vez: Record<string, number> = {};
     const deveFalhar = (chave: string) => {
@@ -56,15 +70,24 @@ vi.mock("@supabase/supabase-js", () => ({
         then: (res: any, rej: any) => {
           entrada.chamadas.push(`${st.op}:${tab}`);
           entrada.envios.push({ op: st.op, tab, arg: st.arg });
-          if (deveFalhar(`${st.op}:${tab}`)) return Promise.resolve({ data: null, error: { message: h.erroMsg } }).then(res, rej);
-          const data = st.op !== "select" ? null : st.single ? (h.linhaUnica ?? { role: "user", tenant_id: LOJA, nome: "Loja X" }) : [{ id: ALVO, role: "user" }];
+          if (deveFalhar(`${st.op}:${tab}`)) {
+            if (h.apagouMesmoAssim === `${st.op}:${tab}` && tab === "users") h.acesso.users = null; // gravou e devolveu erro
+            return Promise.resolve({ data: null, error: { message: h.erroMsg } }).then(res, rej);
+          }
+          let data: any = null;
+          if (st.op === "select") {
+            if (st.single) data = h.linhaUnica ?? (tab === "users" ? h.acesso.users : { role: "user", tenant_id: LOJA, nome: "Loja X" });
+            else if (tab === "user_roles") data = h.acesso.papeis.map((role, i) => ({ id: `r${i}`, role }));
+            else data = [{ id: ALVO, role: "user" }];
+          }
           return Promise.resolve({ data, error: null }).then(res, rej);
         },
       };
       return b;
     };
-    const auth = (nome: string, extra: any = {}) => async () => {
+    const auth = (nome: string, extra: any = {}) => async (...args: any[]) => {
       entrada.chamadas.push(`auth:${nome}`);
+      entrada.authArgs.push({ nome, args });
       await dorme();
       if (deveFalhar(`auth:${nome}`)) return { data: null, error: { message: h.erroMsg } };
       return { data: { user: { id: ALVO } }, error: null, ...extra };
@@ -74,6 +97,29 @@ vi.mock("@supabase/supabase-js", () => ({
       rpc: async (nome: string, args: any) => {
         entrada.chamadas.push(`rpc:${nome}`);
         entrada.rpcs.push({ nome, args });
+        if (nome === "admin_trocar_acesso") {
+          const grava = () => {
+            h.acesso.users = { nome: args._nome, email: args._email, role: args._role, tenant_id: args._role === "super_admin" ? null : args._tenant_id };
+            h.acesso.papeis = [args._role];
+          };
+          const modo = h.rpcAcesso;
+          if (modo === "ok") {
+            grava();
+            return { data: { ok: true }, error: null };
+          }
+          if (modo === "grava_e_erro") {
+            grava();
+            return { data: null, error: { message: h.erroMsg, code: "P0001" } };
+          }
+          if (modo === "grava_e_lanca") {
+            grava();
+            throw new Error("fetch failed");
+          }
+          if (modo === "lanca") throw new Error("fetch failed");
+          if (modo === "ausente") return { data: null, error: { code: "PGRST202", message: "Could not find the function public.admin_trocar_acesso(_criar, _email, _nome, _role, _tenant_id, _user_id) in the schema cache" } };
+          h.aoRecusar?.();
+          return { data: null, error: { message: h.erroMsg, code: "P0001" } };
+        }
         if (h.rpcLanca) throw new Error("rede caída no registro");
         return { data: null, error: h.rpcErro };
       },
@@ -108,7 +154,12 @@ beforeEach(() => {
   h.rpcErro = null;
   h.rpcLanca = false;
   h.linhaUnica = null;
+  h.apagouMesmoAssim = null;
   h.espera = 0;
+  h.rpcAcesso = "ok";
+  h.aoRecusar = null;
+  // a pessoa mexida: usuário comum da loja, 1 papel (o que a maioria dos testes espera)
+  h.acesso = { users: { nome: "Loja X", email: "antigo@x.com", role: "user", tenant_id: LOJA }, papeis: ["user"] };
   vi.stubEnv("SUPABASE_URL", "http://127.0.0.1:54321");
   vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", CHAVE);
 });
@@ -227,7 +278,8 @@ describe("C. anti-drift — nenhuma gravação do servidor escapa do cliente com
   it.each(arquivos)("%s: nenhum .from(...).insert/update/delete/upsert que não seja do cliente `db` (o com autor)", (arq) => {
     const t = semComentarios(ler(arq));
     const escritas = t.split(";").filter((s) => /\.from\(/.test(s) && /\.(insert|update|delete|upsert)\(/.test(s));
-    expect(escritas.length).toBeGreaterThan(0);
+    // o admin ainda grava direto (ativar/desativar, loja ativa); o do admin da loja só grava pelo servidor (função do banco + excluir), então pode não ter nenhuma
+    if (arq === ARQ_ADMIN) expect(escritas.length).toBeGreaterThan(0);
     for (const s of escritas) {
       expect(s, s.trim().slice(0, 120)).toMatch(/\bdb\s*\.from\(/);
       expect(s, s.trim().slice(0, 120)).not.toMatch(/\bsupabase\s*\.from\(|context\.supabase/);
@@ -265,6 +317,38 @@ describe("C. anti-drift — nenhuma gravação do servidor escapa do cliente com
     for (const v of comClique) expect(v).toBe("salvarIdSchema");
   });
 
+  it("o papel só muda pela função do banco: NADA em src/ grava (insert/update/upsert) em user_roles, nem grava `role` em users", () => {
+    const achados: string[] = [];
+    const visita = (dir: string) => {
+      for (const f of readdirSync(dir)) {
+        const caminho = `${dir}/${f}`;
+        if (statSync(caminho).isDirectory()) visita(caminho);
+        else if (/\.(ts|tsx)$/.test(f) && !caminho.endsWith("supabase/types.ts")) {
+          for (const stm of semComentarios(ler(caminho)).split(";")) {
+            if (/from\(\s*["']user_roles["']\s*\)/.test(stm) && /\.(insert|update|upsert)\(/.test(stm)) achados.push(`${caminho}: user_roles → ${stm.trim().slice(0, 80)}`);
+            if (/from\(\s*["']users["']\s*\)/.test(stm) && /\.(insert|update|upsert)\(\s*[\w.]*\{[^}]*\brole\b/.test(stm)) achados.push(`${caminho}: users.role → ${stm.trim().slice(0, 80)}`);
+          }
+        }
+      }
+    };
+    visita("src");
+    expect(achados).toEqual([]);
+  });
+
+  it.each(arquivos)("%s: não chama a função do banco direto (só por trocarAcesso) nem os helpers antigos de papel em passos", (arq) => {
+    const t = semComentarios(ler(arq));
+    expect(t).not.toMatch(/admin_trocar_acesso/);
+    expect(t).not.toMatch(/garantirPapelUnico|desfazerUsuarioCriado|ErroDePapel/);
+  });
+
+  it("client.server.ts: a função do banco é chamada num lugar só, com a loja já normalizada e o `_criar` explícito", () => {
+    const t = semComentarios(ler("src/integrations/supabase/client.server.ts"));
+    expect([...t.matchAll(/rpc\('admin_trocar_acesso'/g)]).toHaveLength(1);
+    expect(t).toMatch(/_tenant_id: tenantDoPapel\(p\.role, p\.tenantId\)/);
+    expect(t).toMatch(/_criar: !!o\.criar/);
+    expect(t).not.toMatch(/garantirPapelUnico|ErroDePapel/);
+  });
+
   it("client.server.ts: os 2 cabeçalhos, a fábrica exportada e nenhuma variável de módulo com cabeçalho de pessoa", () => {
     const t = semComentarios(ler("src/integrations/supabase/client.server.ts"));
     expect(t).toMatch(/x-sistrama-ator/);
@@ -297,14 +381,14 @@ async function roda(mod: Record<string, any>, nome: string, data: any, userId = 
 const clientesDoClique = () => h.clientes.map((c) => c.opts.global?.headers ?? {});
 
 const CASOS: { arq: string; nome: string; data: any; grava: string[] }[] = [
-  { arq: "admin", nome: "createTenantUser", data: { email: "novo@x.com", password: "123456", nome: "Novo", tenant_id: LOJA, role: "tenant_admin" }, grava: ["auth:createUser", "insert:users", "select:user_roles", "insert:user_roles", "delete:user_roles"] },
-  { arq: "admin", nome: "updateUser", data: { user_id: ALVO, nome: "Novo", email: "novo@x.com", tenant_id: LOJA, role: "tenant_admin" }, grava: ["select:users", "auth:updateUserById", "update:users", "select:user_roles", "insert:user_roles", "delete:user_roles"] },
+  { arq: "admin", nome: "createTenantUser", data: { email: "novo@x.com", password: "123456", nome: "Novo", tenant_id: LOJA, role: "tenant_admin" }, grava: ["auth:createUser", "rpc:admin_trocar_acesso"] },
+  { arq: "admin", nome: "updateUser", data: { user_id: ALVO, nome: "Novo", email: "novo@x.com", tenant_id: LOJA, role: "tenant_admin" }, grava: ["select:users", "select:user_roles", "auth:updateUserById", "rpc:admin_trocar_acesso"] },
   { arq: "admin", nome: "deleteUser", data: { user_id: ALVO }, grava: ["select:users", "delete:user_permissions", "delete:user_roles", "delete:users", "auth:deleteUser"] },
   { arq: "admin", nome: "excluirLoja", data: { tenant_id: LOJA }, grava: ["select:users", "auth:deleteUser"] },
   { arq: "admin", nome: "resetUserPassword", data: { user_id: ALVO, new_password: "abcdef" }, grava: ["auth:updateUserById"] },
   { arq: "admin", nome: "toggleUserAtivo", data: { user_id: ALVO, ativo: false }, grava: ["update:users", "auth:updateUserById"] },
   { arq: "admin", nome: "setActiveTenant", data: { tenant_id: LOJA }, grava: ["update:users", "rpc:_audit_acao"] },
-  { arq: "tenant", nome: "createStoreUser", data: { nome: "Novo", email: "novo@x.com", password: "123456" }, grava: ["auth:createUser", "insert:users", "select:user_roles"] },
+  { arq: "tenant", nome: "createStoreUser", data: { nome: "Novo", email: "novo@x.com", password: "123456" }, grava: ["auth:createUser", "rpc:admin_trocar_acesso"] },
   { arq: "tenant", nome: "deleteStoreUser", data: { user_id: ALVO }, grava: ["select:users", "delete:user_permissions", "delete:user_roles", "delete:users", "auth:deleteUser"] },
 ];
 const modulo = async (arq: string) => (arq === "admin" ? await import("@/lib/admin.functions") : await import("@/lib/tenant-admin.functions"));
@@ -373,21 +457,23 @@ describe("D. duas pessoas ao mesmo tempo (o Worker atende várias)", () => {
 });
 
 describe("D. compensações e falhas continuam no MESMO clique", () => {
-  it("createTenantUser: se gravar o papel falha, o desfazer (papel + users + auth) sai com o mesmo cliente, nesta ordem", async () => {
-    h.falha = "insert:user_roles";
+  it("createTenantUser: se o banco não gravou o cadastro, o desfazer (papel do Auth + login) sai com o mesmo cliente, nesta ordem", async () => {
+    h.rpcAcesso = "recusa";
+    h.acesso = { users: null, papeis: ["user"] };
     const mod = await modulo("admin");
     await expect(roda(mod, "createTenantUser", { email: "n@x.com", password: "123456", nome: "N", tenant_id: LOJA, role: "tenant_admin" })).rejects.toThrow(/falha de teste/);
     expect(h.clientes).toHaveLength(1);
     const c = h.clientes[0].chamadas;
-    expect(c.slice(c.indexOf("insert:user_roles"))).toEqual(["insert:user_roles", "delete:user_roles", "delete:users", "auth:deleteUser"]);
+    expect(c.slice(c.indexOf("rpc:admin_trocar_acesso"))).toEqual(["rpc:admin_trocar_acesso", "select:users", "select:user_roles", "delete:user_roles", "auth:deleteUser"]);
   });
-  it("createStoreUser: se o papel não pôde ser conferido, o mesmo desfazer, com o admin da loja", async () => {
-    h.falha = "select:user_roles";
+  it("createStoreUser: o mesmo desfazer, com o admin da loja", async () => {
+    h.rpcAcesso = "recusa";
+    h.acesso = { users: null, papeis: ["user"] };
     const mod = await modulo("tenant");
     await expect(roda(mod, "createStoreUser", { nome: "N", email: "n@x.com", password: "123456" })).rejects.toThrow(/falha de teste/);
     expect(h.clientes).toHaveLength(1);
     const c = h.clientes[0].chamadas;
-    expect(c.slice(c.indexOf("select:user_roles"))).toEqual(["select:user_roles", "delete:user_roles", "delete:users", "auth:deleteUser"]);
+    expect(c.slice(c.indexOf("rpc:admin_trocar_acesso"))).toEqual(["rpc:admin_trocar_acesso", "select:users", "select:user_roles", "delete:user_roles", "auth:deleteUser"]);
   });
   it("toggleUserAtivo: se o bloqueio no Auth falha, o desfazer do flag usa o mesmo cliente", async () => {
     h.falha = "auth:updateUserById";
@@ -403,144 +489,321 @@ describe("D. compensações e falhas continuam no MESMO clique", () => {
   });
 });
 
-// ───────── E. erro conferido em cada passo (achado da revisão da Task 2: com a auditoria obrigatória o banco pode RECUSAR) ─────────
-// Antes: a troca de papel apagava o papel antigo, não gravava o novo e respondia "ok"; a exclusão seguia até o Auth, e a cascata
-// do Auth (sem autor) entrava na Auditoria como "sistema". Agora cada passo para no primeiro erro, com mensagem legível, e o
-// usuário NUNCA fica sem papel.
-describe("E. troca de papel: o novo é gravado ANTES de o antigo sair (o usuário nunca fica sem papel)", () => {
-  const TROCA = { user_id: ALVO, nome: "N", email: "n@x.com", tenant_id: LOJA, role: "tenant_admin" };
-  const papelDe = (c: { envios: { op: string; tab: string; arg: any }[] }) => c.envios.filter((e) => e.tab === "user_roles").map((e) => e.op);
+// ───────── E. a troca de acesso (criar/editar usuário, papel e loja) é UMA chamada ao banco; o erro nunca é tratado como "não gravou" ─────────
+// Rodada 1 da revisão: antes eram passos soltos (gravar `users`, gravar o papel novo, apagar os antigos, "desfazer" às cegas). Erro não quer
+// dizer "não gravou" (a resposta pode se perder DEPOIS do COMMIT) e duas trocas ao mesmo tempo se cruzavam (I1, M1). Agora: uma chamada
+// (`admin_trocar_acesso`), e depois de QUALQUER erro o servidor RELÊ o que ficou gravado e responde por isso.
+const escritasDeAcesso = (c: { envios: { op: string; tab: string; arg: any }[] }) => c.envios.filter((e) => (e.tab === "user_roles" || e.tab === "users") && e.op !== "select");
+const authDe = (c: { authArgs: { nome: string; args: any }[] }, nome: string) => c.authArgs.filter((a) => a.nome === nome);
+const trocasDeAcesso = (c: { rpcs: { nome: string; args: any }[] }) => c.rpcs.filter((r) => r.nome === "admin_trocar_acesso");
 
-  it("caminho feliz: grava o papel novo e só depois apaga o antigo (por id, nunca 'apaga tudo e regrava')", async () => {
+describe("E1. editar usuário: papel, loja, nome e e-mail pela função do banco", () => {
+  const TROCA = { user_id: ALVO, nome: "Nome Novo", email: "novo@x.com", tenant_id: LOJA, role: "tenant_admin" };
+
+  it("caminho feliz: lê como está, troca o login e faz UMA chamada ao banco — nenhuma gravação solta em users/user_roles", async () => {
     const mod = await modulo("admin");
     await expect(roda(mod, "updateUser", TROCA)).resolves.toEqual({ ok: true });
-    expect(papelDe(h.clientes[0])).toEqual(["select", "insert", "delete"]);
-    const ins = h.clientes[0].envios.find((e) => e.op === "insert" && e.tab === "user_roles")!;
-    expect(ins.arg).toEqual({ user_id: ALVO, role: "tenant_admin" });
+    const c = h.clientes[0];
+    expect(c.chamadas).toEqual(["select:users", "select:user_roles", "auth:updateUserById", "rpc:admin_trocar_acesso"]);
+    expect(trocasDeAcesso(c)[0].args).toEqual({ _user_id: ALVO, _role: "tenant_admin", _tenant_id: LOJA, _nome: "Nome Novo", _email: "novo@x.com", _criar: false });
+    expect(escritasDeAcesso(c)).toEqual([]);
+    expect(h.acesso).toEqual({ users: { nome: "Nome Novo", email: "novo@x.com", role: "tenant_admin", tenant_id: LOJA }, papeis: ["tenant_admin"] });
   });
 
-  it("o papel novo recusado (ex.: auditoria obrigatória): NADA é apagado, a linha de users volta ao que era e o erro é o do banco", async () => {
-    h.falha = "insert:user_roles";
+  it("super admin é global: a loja vai nula, mesmo que a tela mande uma", async () => {
+    const mod = await modulo("admin");
+    await roda(mod, "updateUser", { ...TROCA, role: "super_admin" });
+    expect(trocasDeAcesso(h.clientes[0])[0].args).toMatchObject({ _role: "super_admin", _tenant_id: null });
+    expect(h.acesso.users).toMatchObject({ role: "super_admin", tenant_id: null });
+  });
+
+  it("a loja pode ser nula no pedido (como a tela aceitava): vai nula para o banco", async () => {
+    const mod = await modulo("admin");
+    await roda(mod, "updateUser", { ...TROCA, tenant_id: null, role: "user" });
+    expect(trocasDeAcesso(h.clientes[0])[0].args._tenant_id).toBeNull();
+  });
+
+  it("I2 — o banco RECUSOU: nada foi gravado, então o e-mail e o nome voltam ao que eram NO AUTH, com o mesmo cliente (mesmo autor e clique)", async () => {
+    h.rpcAcesso = "recusa";
     h.erroMsg = "auditoria_obrigatoria: user_roles";
     const mod = await modulo("admin");
     const e: any = await roda(mod, "updateUser", TROCA).catch((x) => x);
     expect(e).toBeInstanceOf(Error);
     expect(e.message.startsWith("auditoria_obrigatoria: user_roles")).toBe(true); // a tela traduz pelo começo do texto (Task 7)
-    expect(e.message).toMatch(/papel anterior foi mantido/);
+    expect(e.message).toMatch(/nada foi alterado: o cadastro e o papel continuam como estavam/);
+    expect(e.message).toMatch(/também voltaram ao que eram/);
     const c = h.clientes[0];
-    expect(papelDe(c)).toEqual(["select", "insert"]); // nenhum delete de papel
-    const ups = c.envios.filter((x) => x.op === "update" && x.tab === "users");
-    expect(ups).toHaveLength(2); // a troca e a volta
-    expect(ups[1].arg).toEqual({ role: "user", tenant_id: LOJA, nome: "Loja X" }); // exatamente a linha lida antes
-    expect(c.chamadas).not.toContain("delete:user_roles");
+    expect(h.clientes).toHaveLength(1);
+    const trocas = authDe(c, "updateUserById");
+    expect(trocas).toHaveLength(2);
+    expect(trocas[0].args).toEqual([ALVO, { email: "novo@x.com", user_metadata: { full_name: "Nome Novo" } }]);
+    expect(trocas[1].args).toEqual([ALVO, { email: "antigo@x.com", user_metadata: { full_name: "Loja X" } }]); // exatamente o que estava gravado
+    expect(escritasDeAcesso(c)).toEqual([]); // nenhum "desfazer" em users/user_roles: a função já desfez tudo
+    expect(h.acesso).toEqual({ users: { nome: "Loja X", email: "antigo@x.com", role: "user", tenant_id: LOJA }, papeis: ["user"] });
   });
 
-  it("apagar o papel antigo recusado: o papel novo que acabou de entrar é desfeito (senão ficariam dois) e a linha de users volta", async () => {
-    h.falha = "delete:user_roles@1";
-    h.erroMsg = "auditoria_obrigatoria: user_roles";
+  it("I2 — recusado E a devolução do e-mail no Auth também falha: a mensagem diz QUAL e-mail vale para entrar e o que fazer", async () => {
+    h.rpcAcesso = "recusa";
+    h.falha = "auth:updateUserById@2";
+    h.erroMsg = "auditoria_obrigatoria: users";
     const mod = await modulo("admin");
     const e: any = await roda(mod, "updateUser", TROCA).catch((x) => x);
-    expect(e.message.startsWith("auditoria_obrigatoria: user_roles")).toBe(true);
-    expect(e.message).toMatch(/papel novo foi desfeito e o anterior foi mantido/);
+    expect(e.message.startsWith("auditoria_obrigatoria: users")).toBe(true);
+    expect(e.message).toMatch(/o login já mudou para o e-mail NOVO \(novo@x\.com\)/);
+    expect(e.message).toMatch(/deve usar o e-mail novo@x\.com, mesmo que a lista mostre antigo@x\.com/);
+    expect(e.message).toMatch(/salve este usuário de novo com o e-mail novo@x\.com/);
+    expect(e.message).toMatch(/peça a um administrador do sistema para devolver o e-mail do login para antigo@x\.com/);
+    expect(escritasDeAcesso(h.clientes[0])).toEqual([]);
+  });
+
+  it("recusado, mas e-mail e nome NÃO mudaram: não há o que devolver no Auth (e a mensagem não promete isso)", async () => {
+    h.rpcAcesso = "recusa";
+    const mod = await modulo("admin");
+    const e: any = await roda(mod, "updateUser", { ...TROCA, nome: "Loja X", email: "antigo@x.com" }).catch((x) => x);
+    expect(authDe(h.clientes[0], "updateUserById")).toHaveLength(1);
+    expect(e.message).toMatch(/nada foi alterado/);
+    expect(e.message).not.toMatch(/voltaram/);
+  });
+
+  it("recusado com a pessoa tendo DOIS papéis hoje: relido igual ao de antes → mesma resposta (nada foi alterado)", async () => {
+    h.acesso.papeis = ["user", "tenant_admin"];
+    h.rpcAcesso = "recusa";
+    const mod = await modulo("admin");
+    const e: any = await roda(mod, "updateUser", { ...TROCA, role: "user" }).catch((x) => x);
+    expect(e.message).toMatch(/nada foi alterado/);
+    expect(h.acesso.papeis).toEqual(["user", "tenant_admin"]);
+  });
+
+  it("I1 — PROMOVER: o banco gravou e devolveu erro (resposta perdida): conta como sucesso; NADA é desfeito (nem no Auth, nem em users/user_roles)", async () => {
+    h.rpcAcesso = "grava_e_erro";
+    const mod = await modulo("admin");
+    await expect(roda(mod, "updateUser", TROCA)).resolves.toEqual({ ok: true });
     const c = h.clientes[0];
-    expect(papelDe(c)).toEqual(["select", "insert", "delete", "delete"]); // o 1º (antigo) recusado, o 2º desfaz o novo
-    expect(c.envios.filter((x) => x.op === "update" && x.tab === "users")).toHaveLength(2);
+    expect(authDe(c, "updateUserById")).toHaveLength(1); // o e-mail novo fica valendo: a gravação deu certo
+    expect(escritasDeAcesso(c)).toEqual([]);
+    expect(c.chamadas.filter((x) => x === "select:users")).toHaveLength(2); // releu o que ficou
+    expect(h.acesso).toEqual({ users: { nome: "Nome Novo", email: "novo@x.com", role: "tenant_admin", tenant_id: LOJA }, papeis: ["tenant_admin"] });
   });
 
-  it("apagar o antigo recusado E o desfazer também: a mensagem manda conferir o usuário (nunca diz 'ok')", async () => {
-    h.falha = "delete:user_roles";
+  it("I1 — REBAIXAR: o banco gravou e devolveu erro: conta como sucesso; o papel antigo NÃO é regravado nem o novo apagado", async () => {
+    h.acesso = { users: { nome: "Loja X", email: "antigo@x.com", role: "tenant_admin", tenant_id: LOJA }, papeis: ["tenant_admin"] };
+    h.rpcAcesso = "grava_e_erro";
     const mod = await modulo("admin");
-    await expect(roda(mod, "updateUser", TROCA)).rejects.toThrow(/papel novo ficou gravado junto com o anterior: confira o usuário/);
+    await expect(roda(mod, "updateUser", { ...TROCA, role: "user" })).resolves.toEqual({ ok: true });
+    expect(escritasDeAcesso(h.clientes[0])).toEqual([]);
+    expect(authDe(h.clientes[0], "updateUserById")).toHaveLength(1);
+    expect(h.acesso).toEqual({ users: { nome: "Nome Novo", email: "novo@x.com", role: "user", tenant_id: LOJA }, papeis: ["user"] });
   });
 
-  it("a linha de users não volta ao que era: a mensagem diz isso, junto com o erro de origem", async () => {
-    h.falha = ["insert:user_roles", "update:users@2"];
+  it("I1 — a resposta nem chegou (exceção de rede) mas o banco gravou: sucesso, sem desfazer", async () => {
+    h.rpcAcesso = "grava_e_lanca";
     const mod = await modulo("admin");
-    await expect(roda(mod, "updateUser", TROCA)).rejects.toThrow(/falha de teste[\s\S]*não voltou ao que era[\s\S]*confira o usuário/);
+    await expect(roda(mod, "updateUser", TROCA)).resolves.toEqual({ ok: true });
+    expect(authDe(h.clientes[0], "updateUserById")).toHaveLength(1);
+    expect(escritasDeAcesso(h.clientes[0])).toEqual([]);
   });
 
-  it("papel que o usuário JÁ tem: não grava de novo (UNIQUE user_id+role) nem apaga o que não precisa", async () => {
+  it("a rede caiu ANTES de gravar (exceção, nada gravado): o erro é o da rede, nada foi alterado e o e-mail do Auth volta", async () => {
+    h.rpcAcesso = "lanca";
     const mod = await modulo("admin");
-    await roda(mod, "updateUser", { ...TROCA, role: "user" }); // o fake devolve 'user' como papel atual
-    expect(papelDe(h.clientes[0])).toEqual(["select"]);
+    const e: any = await roda(mod, "updateUser", TROCA).catch((x) => x);
+    expect(e.message.startsWith("fetch failed")).toBe(true);
+    expect(e.message).toMatch(/nada foi alterado/);
+    expect(authDe(h.clientes[0], "updateUserById")).toHaveLength(2);
   });
 
-  it("não conseguir LER o papel atual: para antes de gravar qualquer papel", async () => {
-    h.falha = "select:user_roles";
+  it("a releitura também falha (rede): NÃO desfaz nada (nem o Auth) e manda conferir o usuário, dizendo qual e-mail vale no login", async () => {
+    h.rpcAcesso = "recusa";
+    h.falha = "select:users@2"; // 1ª = leitura de antes; 2ª = a releitura depois do erro
     const mod = await modulo("admin");
-    await expect(roda(mod, "updateUser", TROCA)).rejects.toThrow(/falha de teste — nenhum papel foi alterado/);
-    expect(h.clientes[0].chamadas).not.toContain("insert:user_roles");
-    expect(h.clientes[0].chamadas).not.toContain("delete:user_roles");
+    const e: any = await roda(mod, "updateUser", TROCA).catch((x) => x);
+    expect(e.message).toMatch(/não foi possível conferir o que ficou gravado/);
+    expect(e.message).toMatch(/confira o usuário na lista/);
+    expect(e.message).toMatch(/O e-mail do login já é novo@x\.com/);
+    const c = h.clientes[0];
+    expect(authDe(c, "updateUserById")).toHaveLength(1);
+    expect(escritasDeAcesso(c)).toEqual([]);
   });
 
-  it("não conseguir LER a linha atual do usuário: para antes de mexer no Auth", async () => {
+  it("o banco ficou DIFERENTE do pedido e do de antes (outra pessoa mexeu): não desfaz nada e diz como ficou", async () => {
+    h.rpcAcesso = "recusa";
+    h.aoRecusar = () => {
+      h.acesso = { users: { nome: "Loja X", email: "antigo@x.com", role: "super_admin", tenant_id: null }, papeis: ["super_admin"] };
+    };
+    const mod = await modulo("admin");
+    const e: any = await roda(mod, "updateUser", TROCA).catch((x) => x);
+    expect(e.message).toMatch(/ficou diferente do pedido: agora aparece como Super admin, com o\(s\) papel\(éis\) Super admin/);
+    expect(authDe(h.clientes[0], "updateUserById")).toHaveLength(1);
+    expect(escritasDeAcesso(h.clientes[0])).toEqual([]);
+    expect(h.acesso.users?.role).toBe("super_admin"); // o que a outra pessoa gravou continua lá
+  });
+
+  it("banco sem a migration 680000: erro claro de atualização pendente, nada foi alterado e o Auth volta", async () => {
+    h.rpcAcesso = "ausente";
+    const mod = await modulo("admin");
+    const e: any = await roda(mod, "updateUser", TROCA).catch((x) => x);
+    expect(e.message.startsWith("acesso_funcao_ausente:")).toBe(true);
+    expect(e.message).toMatch(/a atualização do banco está pendente/);
+    expect(e.message).toMatch(/nada foi alterado/);
+    expect(authDe(h.clientes[0], "updateUserById")).toHaveLength(2);
+  });
+
+  it("pessoa que não está em users: para ANTES de mexer no Auth, sem chamar o banco", async () => {
+    h.acesso = { users: null, papeis: [] };
+    const mod = await modulo("admin");
+    await expect(roda(mod, "updateUser", TROCA)).rejects.toThrow(/^acesso_usuario_nao_encontrado: /);
+    expect(h.clientes[0].chamadas).toEqual(["select:users", "select:user_roles"]);
+  });
+
+  it("não conseguir LER o cadastro ou os papéis: para antes de mexer no Auth", async () => {
     h.falha = "select:users";
     const mod = await modulo("admin");
     await expect(roda(mod, "updateUser", TROCA)).rejects.toThrow(/falha de teste/);
     expect(h.clientes[0].chamadas).toEqual(["select:users"]);
+    h.clientes.length = 0;
+    h.falha = "select:user_roles";
+    await expect(roda(mod, "updateUser", TROCA)).rejects.toThrow(/falha de teste/);
+    expect(h.clientes[0].chamadas).toEqual(["select:users", "select:user_roles"]);
+  });
+
+  it("o Auth recusar o e-mail novo: para ali, o banco nem é chamado", async () => {
+    h.falha = "auth:updateUserById";
+    const mod = await modulo("admin");
+    await expect(roda(mod, "updateUser", TROCA)).rejects.toThrow(/falha de teste/);
+    expect(h.clientes[0].chamadas).not.toContain("rpc:admin_trocar_acesso");
+  });
+
+  it("super admin não rebaixa a si mesmo (regra antiga): recusa ANTES de qualquer cliente de serviço", async () => {
+    const mod = await modulo("admin");
+    await expect(roda(mod, "updateUser", { ...TROCA, user_id: UA, role: "user" })).rejects.toThrow(/rebaixar a si mesmo/);
+    expect(h.clientes).toHaveLength(0);
   });
 });
 
-describe("E. criar usuário: o que ficou pela metade é desfeito COM autor, e o login do Auth só cai por último", () => {
-  it("papel recusado + desfazer completo: a mensagem diz que o usuário NÃO foi criado", async () => {
-    h.falha = "insert:user_roles";
-    h.erroMsg = "auditoria_obrigatoria: user_roles";
-    const mod = await modulo("admin");
-    const e: any = await roda(mod, "createTenantUser", { email: "n@x.com", password: "123456", nome: "N", tenant_id: LOJA, role: "tenant_admin" }).catch((x) => x);
-    expect(e.message.startsWith("auditoria_obrigatoria: user_roles")).toBe(true);
-    // na CRIAÇÃO não há "papel anterior": a nota da troca de papel não aparece
-    expect(e.message).toBe("auditoria_obrigatoria: user_roles — o usuário não foi criado.");
+describe("E2. criar usuário: o cadastro e o papel entram JUNTOS; o login só é desfeito se o cadastro NÃO foi gravado", () => {
+  const NOVO = { email: "n@x.com", password: "123456", nome: "N", tenant_id: LOJA, role: "tenant_admin" };
+  const NOVO_LOJA = { nome: "N", email: "n@x.com", password: "123456" };
+  beforeEach(() => {
+    h.acesso = { users: null, papeis: ["user"] }; // o login acabou de nascer: sem cadastro; o papel "user" é o que o Auth grava sozinho
   });
 
-  it("o desfazer também falha (users recusado): NÃO apaga o login do Auth (a cascata dele não tem autor) e avisa 'criado pela metade'", async () => {
-    h.falha = ["insert:user_roles", "delete:users"];
+  it("createTenantUser: uma chamada ao banco (criar) e mais nada — sem insert em users nem papel solto", async () => {
     const mod = await modulo("admin");
-    const e: any = await roda(mod, "createTenantUser", { email: "n@x.com", password: "123456", nome: "N", tenant_id: LOJA, role: "tenant_admin" }).catch((x) => x);
-    expect(e.message).toMatch(/criado pela metade/);
-    expect(h.clientes[0].chamadas).not.toContain("auth:deleteUser");
+    await expect(roda(mod, "createTenantUser", NOVO)).resolves.toEqual({ id: ALVO });
+    const c = h.clientes[0];
+    expect(c.chamadas).toEqual(["auth:createUser", "rpc:admin_trocar_acesso"]);
+    expect(trocasDeAcesso(c)[0].args).toEqual({ _user_id: ALVO, _role: "tenant_admin", _tenant_id: LOJA, _nome: "N", _email: "n@x.com", _criar: true });
+    expect(escritasDeAcesso(c)).toEqual([]);
+    expect(h.acesso).toEqual({ users: { nome: "N", email: "n@x.com", role: "tenant_admin", tenant_id: LOJA }, papeis: ["tenant_admin"] });
   });
-
-  it("o desfazer do papel recusado: para antes de apagar users e o Auth", async () => {
-    h.falha = ["select:user_roles", "delete:user_roles"];
+  it("createTenantUser super admin: a loja vai nula", async () => {
+    const mod = await modulo("admin");
+    await roda(mod, "createTenantUser", { ...NOVO, role: "super_admin" });
+    expect(trocasDeAcesso(h.clientes[0])[0].args).toMatchObject({ _role: "super_admin", _tenant_id: null, _criar: true });
+  });
+  it("createStoreUser: papel 'user' na loja do admin que está logado", async () => {
     const mod = await modulo("tenant");
-    const e: any = await roda(mod, "createStoreUser", { nome: "N", email: "n@x.com", password: "123456" }).catch((x) => x);
-    expect(e.message).toMatch(/criado pela metade/);
-    expect(h.clientes[0].chamadas).not.toContain("delete:users");
-    expect(h.clientes[0].chamadas).not.toContain("auth:deleteUser");
+    await expect(roda(mod, "createStoreUser", NOVO_LOJA)).resolves.toEqual({ id: ALVO });
+    const c = h.clientes[0];
+    expect(c.chamadas).toEqual(["auth:createUser", "rpc:admin_trocar_acesso"]);
+    expect(trocasDeAcesso(c)[0].args).toEqual({ _user_id: ALVO, _role: "user", _tenant_id: LOJA, _nome: "N", _email: "n@x.com", _criar: true });
   });
 
   for (const { arq, nome, data } of [
-    { arq: "admin", nome: "createTenantUser", data: { email: "n@x.com", password: "123456", nome: "N", tenant_id: LOJA, role: "user" } },
-    { arq: "tenant", nome: "createStoreUser", data: { nome: "N", email: "n@x.com", password: "123456" } },
+    { arq: "admin", nome: "createTenantUser", data: NOVO },
+    { arq: "tenant", nome: "createStoreUser", data: NOVO_LOJA },
   ]) {
-    it(`${nome}: cadastro (users) recusado → o papel que o Auth já gravou sai COM autor ANTES do login (a cascata do Auth não tem autor), e o erro é o do banco`, async () => {
-      h.falha = "insert:users";
+    it(`${nome}: o banco recusou e NADA foi gravado → desfaz o papel do Auth COM autor e SÓ DEPOIS o login (a cascata do Auth não tem autor)`, async () => {
+      h.rpcAcesso = "recusa";
       h.erroMsg = "auditoria_obrigatoria: users";
       const mod = await modulo(arq);
       const e: any = await roda(mod, nome, data).catch((x) => x);
       expect(e.message).toBe("auditoria_obrigatoria: users — o usuário não foi criado.");
-      expect(h.clientes[0].chamadas).toEqual(["auth:createUser", "insert:users", "delete:user_roles", "auth:deleteUser"]);
+      expect(h.clientes[0].chamadas).toEqual(["auth:createUser", "rpc:admin_trocar_acesso", "select:users", "select:user_roles", "delete:user_roles", "auth:deleteUser"]);
     });
-    it(`${nome}: cadastro recusado E o papel não pôde ser apagado → NÃO apaga o login e diz qual login ficou sem cadastro`, async () => {
-      h.falha = ["insert:users", "delete:user_roles"];
+    it(`${nome}: recusado E o papel não pôde ser apagado → NÃO apaga o login e diz qual login ficou sem cadastro`, async () => {
+      h.rpcAcesso = "recusa";
+      h.falha = "delete:user_roles";
       const mod = await modulo(arq);
       const e: any = await roda(mod, nome, data).catch((x) => x);
-      expect(e.message).toMatch(new RegExp(`falha de teste — falha de teste — o login \\(${ALVO}\\) ficou no Auth sem cadastro: peça a um administrador para removê-lo\\.`));
+      expect(e.message).toMatch(new RegExp(`falha de teste — o papel que o login recebeu ao nascer não pôde ser apagado \\(falha de teste\\), então o login \\(${ALVO}\\) ficou no Auth sem cadastro \\(não dá acesso a nada, mas segura o e-mail\\): peça a um administrador do sistema para removê-lo\\.`));
       expect(e.message).not.toMatch(/exclua-o na lista/); // não há linha de usuário na lista
       expect(h.clientes[0].chamadas).not.toContain("auth:deleteUser");
     });
-    it(`${nome}: cadastro recusado E o Auth não apagou o login → o aviso diz que o login ficou`, async () => {
-      h.falha = ["insert:users", "auth:deleteUser"];
+    it(`${nome}: recusado E o Auth não apagou o login → o aviso diz que o login ficou`, async () => {
+      h.rpcAcesso = "recusa";
+      h.falha = "auth:deleteUser";
       const mod = await modulo(arq);
       const e: any = await roda(mod, nome, data).catch((x) => x);
       expect(e.message).toMatch(/ficou no Auth sem cadastro/);
     });
+    it(`${nome}: I1 — o banco gravou e devolveu erro (ou a resposta nem chegou) → sucesso; NADA é apagado`, async () => {
+      for (const modo of ["grava_e_erro", "grava_e_lanca"] as const) {
+        h.clientes.length = 0;
+        h.acesso = { users: null, papeis: ["user"] };
+        h.rpcAcesso = modo;
+        const mod = await modulo(arq);
+        await expect(roda(mod, nome, data), modo).resolves.toEqual({ id: ALVO });
+        const c = h.clientes[0];
+        expect(c.chamadas.filter((x) => x.startsWith("delete:") || x === "auth:deleteUser"), modo).toEqual([]);
+        expect(h.acesso.users, modo).not.toBeNull();
+      }
+    });
+    it(`${nome}: banco sem a migration 680000 → atualização pendente; como nada foi gravado, o login criado é desfeito`, async () => {
+      h.rpcAcesso = "ausente";
+      const mod = await modulo(arq);
+      const e: any = await roda(mod, nome, data).catch((x) => x);
+      expect(e.message.startsWith("acesso_funcao_ausente:")).toBe(true);
+      expect(e.message).toMatch(/o usuário não foi criado\.$/);
+      expect(h.clientes[0].chamadas).toContain("auth:deleteUser");
+    });
+    it(`${nome}: o Auth recusa criar o login → o banco nem é chamado`, async () => {
+      h.falha = "auth:createUser";
+      const mod = await modulo(arq);
+      await expect(roda(mod, nome, data)).rejects.toThrow(/falha de teste/);
+      expect(h.clientes[0].chamadas).toEqual(["auth:createUser"]);
+    });
   }
-  it("o desfazer do papel recusado com o cadastro JÁ gravado: a mensagem manda excluir na lista (aí há linha na lista)", async () => {
-    h.falha = ["select:user_roles", "delete:user_roles"];
-    const mod = await modulo("tenant");
-    const e: any = await roda(mod, "createStoreUser", { nome: "N", email: "n@x.com", password: "123456" }).catch((x) => x);
-    expect(e.message).toMatch(/criado pela metade: exclua-o na lista/);
+
+  it("a releitura falha depois de um erro (não se sabe se gravou): NÃO apaga nada e manda procurar o e-mail na lista", async () => {
+    h.rpcAcesso = "recusa";
+    h.falha = "select:users";
+    const mod = await modulo("admin");
+    const e: any = await roda(mod, "createTenantUser", { ...NOVO, role: "user" }).catch((x) => x);
+    expect(e.message).toMatch(/não foi possível conferir o que ficou gravado/);
+    expect(e.message).toMatch(/procure esse e-mail na lista de usuários e confira o papel e a loja/);
+    expect(e.message).not.toMatch(/Usuário \(Editar\)/); // a dica de super admin só aparece quando o papel pedido era super admin
+    const c = h.clientes[0].chamadas;
+    expect(c).not.toContain("auth:deleteUser");
+    expect(c).not.toContain("delete:user_roles");
+  });
+
+  it("M3 — super admin que ficou criado de um jeito que não se confirma: a mensagem traz a saída que FUNCIONA (trocar o papel para Usuário e só então excluir)", async () => {
+    h.rpcAcesso = "recusa";
+    h.falha = "select:users";
+    const mod = await modulo("admin");
+    const e: any = await roda(mod, "createTenantUser", { ...NOVO, role: "super_admin" }).catch((x) => x);
+    expect(e.message).toMatch(/Para excluir um super admin é preciso, primeiro, trocar o papel dele para Usuário \(Editar\) e só depois excluir/);
+    expect(e.message).not.toMatch(/exclua-o na lista/); // era a frase que mandava para um botão que não existe
+    expect(h.clientes[0].chamadas).not.toContain("auth:deleteUser");
+  });
+
+  it("ficou um cadastro DIFERENTE do pedido: não apaga o login (já tem cadastro) e diz como ficou", async () => {
+    h.rpcAcesso = "recusa";
+    h.aoRecusar = () => {
+      h.acesso = { users: { nome: "N", email: "n@x.com", role: "user", tenant_id: LOJA }, papeis: ["user"] };
+    };
+    const mod = await modulo("admin");
+    const e: any = await roda(mod, "createTenantUser", NOVO).catch((x) => x);
+    expect(e.message).toMatch(/ficou diferente do pedido: agora aparece como Usuário/);
+    expect(h.clientes[0].chamadas).not.toContain("auth:deleteUser");
+  });
+
+  it("deleteUser de super admin: a recusa diz o caminho que funciona (rebaixar e depois excluir)", async () => {
+    h.acesso = { users: { nome: "S", email: "s@x.com", role: "super_admin", tenant_id: null }, papeis: ["super_admin"] };
+    const mod = await modulo("admin");
+    await expect(roda(mod, "deleteUser", { user_id: ALVO })).rejects.toThrow(/Não é permitido excluir um super_admin\. Para excluí-lo, primeiro troque o papel dele para Usuário \(Editar\) e só depois exclua/);
+    expect(h.clientes[0].chamadas).toEqual(["select:users"]);
   });
 });
 
@@ -585,6 +848,43 @@ describe("E. excluir usuário: para no primeiro erro e SÓ chama o Auth depois d
       h.falha = "auth:deleteUser";
       const mod = await modulo(arq);
       await expect(roda(mod, nome, data)).rejects.toThrow(/falha de teste/);
+    });
+    it(`${nome}: M4 — SÓ o Auth falhou: a mensagem diz que o cadastro já saiu, qual login ficou (id e e-mail), que "tentar de novo" não serve e quem resolve`, async () => {
+      h.falha = "auth:deleteUser";
+      const mod = await modulo(arq);
+      const e: any = await roda(mod, nome, data).catch((x) => x);
+      expect(e.message.startsWith("falha de teste — ")).toBe(true); // o texto do Auth continua no começo
+      expect(e.message).toMatch(/o cadastro, o papel e as permissões já foram apagados/);
+      expect(e.message).toContain(`o login (antigo@x.com) ficou no Auth (id ${ALVO})`);
+      expect(e.message).toMatch(/não dá acesso a nada, mas continua segurando o e-mail/);
+      expect(e.message).toMatch(/"Tentar de novo" não funciona por aqui \(a pessoa já saiu da lista\)/);
+      expect(e.message).toContain(`peça a um administrador do sistema para remover o login ${ALVO}`);
+    });
+    it(`${nome}: o banco APAGOU o cadastro mas a resposta se perdeu (erro sem a linha) → relê, vê que a pessoa já saiu e segue para o Auth: termina, sem pedir "tentar de novo"`, async () => {
+      h.falha = "delete:users";
+      h.apagouMesmoAssim = "delete:users";
+      h.erroMsg = "FetchError: a resposta do banco se perdeu";
+      const mod = await modulo(arq);
+      await expect(roda(mod, nome, data)).resolves.toEqual({ ok: true });
+      expect(h.clientes[0].chamadas.slice(-5)).toEqual(["delete:user_permissions", "delete:user_roles", "delete:users", "select:users", "auth:deleteUser"]);
+    });
+    it(`${nome}: o cadastro foi apagado (resposta perdida) E o Auth também falha → a mensagem do M4 (o login ficou; quem resolve)`, async () => {
+      h.falha = ["delete:users", "auth:deleteUser"];
+      h.apagouMesmoAssim = "delete:users";
+      const mod = await modulo(arq);
+      const e: any = await roda(mod, nome, data).catch((x) => x);
+      expect(e.message).toMatch(/o cadastro, o papel e as permissões já foram apagados/);
+      expect(e.message).toContain(`peça a um administrador do sistema para remover o login ${ALVO}`);
+    });
+    it(`${nome}: erro ao apagar o cadastro e a releitura NÃO confirma que sumiu (falha ou a linha ainda existe) → continua "tente de novo" e o Auth NÃO é chamado`, async () => {
+      for (const releitura of ["select:users@2", null] as const) {
+        h.clientes.length = 0;
+        h.falha = releitura ? ["delete:users", releitura] : "delete:users"; // 1ª leitura = o alvo; 2ª = a releitura depois do erro
+        const mod = await modulo(arq);
+        const e: any = await roda(mod, nome, data).catch((x) => x);
+        expect(e.message, String(releitura)).toMatch(/o usuário não foi excluído por completo; tente de novo/);
+        expect(h.clientes[0].chamadas, String(releitura)).not.toContain("auth:deleteUser");
+      }
     });
   }
   it("excluirLoja: não conseguir listar os usuários da loja → para ANTES de apagar a loja (senão as contas do Auth viram zumbi)", async () => {
@@ -706,7 +1006,7 @@ describe("F. 'Saiu da loja X' (simétrico ao entrar) e 'Trocou a senha de X': a 
     h.rpcErro = { message: "falha qualquer no registro" };
     const mod = await modulo("admin");
     const r = await roda(mod, "resetUserPassword", { user_id: ALVO, new_password: SENHA, salvar_id: SV });
-    const visto = JSON.stringify([h.clientes[0].rpcs, log.map((l) => l.mock.calls), r]);
+    const visto = JSON.stringify([h.clientes[0].rpcs, h.clientes[0].envios, log.map((l) => l.mock.calls), r]);
     expect(visto).not.toContain(SENHA);
     expect(visto).not.toContain(SENHA.slice(0, 5));
     expect(Object.keys(argsDe()).sort()).toEqual(["_critica", "_dados", "_descricao", "_entidade", "_registro_id", "_tabela", "_tenant", "_verbo"]);
@@ -726,6 +1026,52 @@ describe("F. 'Saiu da loja X' (simétrico ao entrar) e 'Trocou a senha de X': a 
     const mod = await modulo("admin");
     await expect(roda(mod, "resetUserPassword", { user_id: ALVO, new_password: SENHA })).resolves.toEqual({ ok: true });
     expect(JSON.stringify(log.mock.calls)).toContain("auditoria_obrigatoria: users");
+  });
+  it("M5 — a recusa do registro (P0001 auditoria_obrigatoria) chega a audit_falhas: autor, loja e tabela; nada da senha; a resposta segue ok", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    h.rpcErro = { message: "auditoria_obrigatoria: users", code: "P0001" };
+    const mod = await modulo("admin");
+    await expect(roda(mod, "resetUserPassword", { user_id: ALVO, new_password: SENHA, salvar_id: SV })).resolves.toEqual({ ok: true });
+    const c = h.clientes[0];
+    const ins = c.envios.filter((e) => e.op === "insert" && e.tab === "audit_falhas");
+    expect(ins).toHaveLength(1);
+    expect(ins[0].arg).toEqual({ tabela: "users", operacao: "ACAO", sqlstate: "P0001", mensagem: "auditoria_obrigatoria: users (a troca de senha)", user_id: UA, tenant_id: LOJA });
+    expect(c.chamadas.indexOf("rpc:_audit_acao")).toBeLessThan(c.chamadas.indexOf("insert:audit_falhas"));
+    expect(JSON.stringify(c.envios)).not.toContain(SENHA);
+    expect(c.opts.global.headers["x-sistrama-ator"]).toBe(UA); // a anotação sai pelo mesmo cliente (mesmo autor e clique)
+  });
+  it("M5 — só a recusa da auditoria vai para audit_falhas: banco sem a função (PGRST202), erro sem código e exceção de rede ficam só no log", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const mod = await modulo("admin");
+    for (const erro of [{ message: "Could not find the function public._audit_acao", code: "PGRST202" }, { message: "auditoria_obrigatoria: users" }, { message: "outra coisa", code: "P0001" }]) {
+      h.clientes.length = 0;
+      h.rpcErro = erro;
+      await expect(roda(mod, "resetUserPassword", { user_id: ALVO, new_password: SENHA })).resolves.toEqual({ ok: true });
+      expect(h.clientes[0].chamadas, JSON.stringify(erro)).not.toContain("insert:audit_falhas");
+    }
+    h.clientes.length = 0;
+    h.rpcErro = null;
+    h.rpcLanca = true;
+    await expect(roda(mod, "resetUserPassword", { user_id: ALVO, new_password: SENHA })).resolves.toEqual({ ok: true });
+    expect(h.clientes[0].chamadas).not.toContain("insert:audit_falhas");
+  });
+  it("M5 — nem a anotação em audit_falhas dá (tabela ausente antes da 610000, rede): a resposta segue ok e o log guarda o motivo", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    h.rpcErro = { message: "auditoria_obrigatoria: users", code: "P0001" };
+    h.falha = "insert:audit_falhas";
+    const mod = await modulo("admin");
+    await expect(roda(mod, "resetUserPassword", { user_id: ALVO, new_password: SENHA })).resolves.toEqual({ ok: true });
+    expect(JSON.stringify(log.mock.calls)).toContain("audit_falhas");
+    expect(JSON.stringify(log.mock.calls)).not.toContain(SENHA);
+    expect(JSON.stringify(log.mock.calls)).not.toContain(CHAVE);
+  });
+  it("M5 — a recusa de 'Saiu da loja' também é anotada, com a loja que a pessoa deixou", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    h.rpcErro = { message: "auditoria_obrigatoria: tenants", code: "P0001" };
+    const mod = await modulo("admin");
+    await expect(roda(mod, "setActiveTenant", { tenant_id: null })).resolves.toEqual({ ok: true });
+    const ins = h.clientes[0].envios.find((e) => e.op === "insert" && e.tab === "audit_falhas")!;
+    expect(ins.arg).toMatchObject({ tabela: "tenants", operacao: "ACAO", user_id: UA, tenant_id: LOJA });
   });
   it("a senha FOI trocada e o registro levantou exceção: resposta ok", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});

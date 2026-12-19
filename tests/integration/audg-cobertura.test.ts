@@ -17,6 +17,7 @@ import { aplicarArquivo } from "./mig-txn";
 import { ROOT, AUDG_ARQUIVOS, AUDG_REG, aplicaAudg, voltaAudgSePreciso, dropAudgSePreciso, zeraTravas, lerArquivo, UID, criaUsuario, comoServico, semClaims, erroDe, tentaSql } from "./audg-helpers";
 import { CAB_PA, ocPaSalvar, ocPaReceber, itensEstado } from "./oc-itens-helpers";
 import { camposLoja, keywordsLoja, modeloInterno, padraoVivo } from "./integracao-helpers";
+import { prepara as preparaRegerar, formatoSku, produto as produtoRegerar, geraSkus, comoSistema, rpc as rpcRegerar, tenta as tentaRegerar } from "./regerar-helpers";
 
 const RODA = hasDb && ehBancoLocal();
 const M630 = AUDG_ARQUIVOS["630000"];
@@ -34,7 +35,7 @@ async function aplica(c: Client, ate: "630000" | "640000" = "640000"): Promise<v
 
 type Linha = {
   acao: string; entidade: string; tabela: string; registro_id: string | null; descricao: string | null; dados: any; tenant_id: string | null; user_id: string | null; user_nome: string | null;
-  verbo: string | null; modelo_id: string | null; rotulo: string | null; origem: string | null; motivo: string | null;
+  verbo: string | null; modelo_id: string | null; rotulo: string | null; origem: string | null; motivo: string | null; salvar_id: string | null;
 };
 /**
  * As linhas de auditoria de uma tabela (e, se vier, de um registro), na ordem em que foram gravadas. O `audit_log` não tem sequência e o `created_at` é o início da txn (igual para todas): a ordem física (`ctid`)
@@ -44,7 +45,7 @@ type Linha = {
 const vistas = new Map<string, number>();
 async function rows(c: Client, tabela: string, rid: string | null = null): Promise<Linha[]> {
   const r = await c.query(
-    `SELECT id, acao, entidade, tabela, registro_id, descricao, dados, tenant_id, user_id, user_nome, verbo, modelo_id, rotulo, origem, motivo
+    `SELECT id, acao, entidade, tabela, registro_id, descricao, dados, tenant_id, user_id, user_nome, verbo, modelo_id, rotulo, origem, motivo, salvar_id
        FROM public.audit_log WHERE tabela = $1 AND ($2::uuid IS NULL OR registro_id = $2) ORDER BY ctid`,
     [tabela, rid],
   );
@@ -73,7 +74,7 @@ const CATALOGOS = [
 ] as const;
 /** GATILHO dividido: INSERT/DELETE sem filtro + UPDATE só quando muda algo que NÃO é carimbo, contador ou espelho. */
 const DIVIDIDOS = ["colecoes", "ocs_p_acabado_itens", "ocs_importado_itens", "produtos_acabados", "produtos_importados"] as const;
-/** SEGURADAS (NEEDS_CONTEXT): a linha não tem `tenant_id` e o `fn_audit` ainda não acha a loja pela OC-mãe — com gatilho a linha sairia sem loja e ninguém a veria. */
+/** SEM gatilho (decisão do coordenador, opção B): a linha não tem `tenant_id` e o `fn_audit` não acha a loja pela OC-mãe — com gatilho ela sairia sem loja e ninguém a veria. O registro de item vem da própria função de salvar a OC (foto de antes e de depois: `_audit_oc_itens_registrar`). */
 const SEGURADAS = ["ocs_tecido_itens", "ocs_aviamento_itens", "ocs_etiqueta_itens"] as const;
 /** SEÇÃO (apaga e regrava) ou fora: NENHUM gatilho novo. */
 const SEM_GATILHO = ["papel_permissoes", "variantes_etiqueta", "plan_tecido", "plan_tecido_snapshots"] as const;
@@ -423,9 +424,8 @@ describe.skipIf(!RODA)("auditoria global — 630000 (gatilhos) e 640000 (ações
   });
 
   // ───────────────────────── tabelas SEGURADAS ─────────────────────────
-  describe("itens da OC de tecido / aviamento / insumo (sem tenant_id na linha) — SEGURADOS até o fn_audit achar a loja pela OC-mãe", () => {
-    it.todo("salvar item de OC de tecido: 1 linha por item mexido, com a loja da OC-mãe (depende do fn_audit resolver o tenant por oc_tecido_id; NEEDS_CONTEXT no relatório)");
-    it("hoje essas 3 tabelas NÃO têm gatilho do fn_audit (a linha sairia sem loja = invisível para a loja e para quem tem Ver Auditoria)", async () => {
+  describe("itens da OC de tecido / aviamento / insumo (sem tenant_id na linha) — SEM gatilho: o registro vem da própria função (opção B, abaixo)", () => {
+    it("essas 3 tabelas NÃO têm gatilho do fn_audit (a linha sairia sem loja = invisível para a loja e para quem tem Ver Auditoria)", async () => {
       await withTx(async (c) => {
         await semClaims(c);
         await aplica(c, "630000");
@@ -433,6 +433,265 @@ describe.skipIf(!RODA)("auditoria global — 630000 (gatilhos) e 640000 (ações
           expect(await temGatilho(c, t), t).toBe(false);
           expect((await um<{ n: number }>(c, `SELECT count(*)::int AS n FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1 AND column_name = 'tenant_id'`, [t])).n, `${t} sem tenant_id`).toBe(0);
         }
+      });
+    });
+  });
+
+  // ───────────────────────── 640000: itens das OCs (foto de antes, foto de depois: 1 registro por Salvar) ─────────────────────────
+  describe("640000 — itens das OCs de tecido / aviamento / insumo: 1 registro por Salvar, só quando algum item mudou de verdade (opção B)", () => {
+    type FamId = "tecido" | "aviamento" | "insumo";
+    /** Uma opção de item: o material + a cor (a variante), com o texto que a auditoria escreve para ela. */
+    type Op = { mat: string; vid: string; label: string };
+    type It = { op: Op; qp: number; qr?: number; preco?: number | null; canc?: boolean };
+    type Fam = {
+      id: FamId; tabela: string; entidade: string; num: string; colVar: string; ops: [Op, Op, Op];
+      payload: (i: It) => any;
+      troca: (linha: any, op: Op) => any;
+      estado: (c: Client, oc: string) => Promise<any[]>;
+      salva: (c: Client, oc: string | null, itens: any[], extra?: Record<string, unknown>) => Promise<string>;
+    };
+    const cor = (c: Client, nome: string) => id1(c, `INSERT INTO public.cores (tenant_id, nome) VALUES ($1, $2) RETURNING id`, [T, nome]);
+    const NUMEROS = { tecido: "AUDG3-T-90001", aviamento: "AUDG3-A-90001", insumo: "AUDG3-I-90001" } as const;
+
+    /** A fábrica de cada família: cria o material, as cores e devolve como salvar (pela RPC que a tela chama) e reler os itens. Tudo morre no ROLLBACK. */
+    async function monta(c: Client, id: FamId, nomes: [string, string] = ["AUDG3 Azul", "AUDG3 Verde"]): Promise<Fam> {
+      const emp = (await um<{ id: string }>(c, `SELECT id FROM public.empresas WHERE tenant_id = $1 ORDER BY id LIMIT 1`, [T])).id;
+      const azul = await cor(c, nomes[0]);
+      const verde = await cor(c, nomes[1]);
+      const num = NUMEROS[id];
+      const cab = { numero_pedido: num, responsavel_nome: null, empresa_id: emp, representante_id: null, data_pedido: "2026-12-01", data_prevista_entrega: "2026-12-30", data_entrega: null, prazo_pagamento: "30", quantidade_prazos: 1, nf_url: null, parcelas_recebimento: [], status: "encomendado" };
+      const num2 = (k: string) => `${k}::float8 AS ${k}`;
+      if (id === "tecido") {
+        const art = (n: string) => id1(c, `INSERT INTO public.artigos (tenant_id, nome, unidade_medida, preco) VALUES ($1, $2, 'metro', 10) RETURNING id`, [T, n]);
+        const vt = (a: string, cr: string) => id1(c, `INSERT INTO public.variantes_tecido (tenant_id, artigo_id, cor_id) VALUES ($1, $2, $3) RETURNING id`, [T, a, cr]);
+        const malha = await art("AUDG3 Malha");
+        const linho = await art("AUDG3 Linho");
+        const ops: [Op, Op, Op] = [
+          { mat: malha, vid: await vt(malha, azul), label: `AUDG3 Malha - ${nomes[0]}` },
+          { mat: linho, vid: await vt(linho, azul), label: `AUDG3 Linho - ${nomes[0]}` },
+          { mat: malha, vid: await vt(malha, verde), label: `AUDG3 Malha - ${nomes[1]}` },
+        ];
+        return {
+          id, tabela: "ocs_tecido", entidade: "Itens da OC de Tecido", num, colVar: "variante_tecido_id", ops,
+          payload: (i) => ({ id: null, artigo_id: i.op.mat, artigo_numero: 1, variante_tecido_id: i.op.vid, quantidade_pedida: i.qp, quantidade_recebida: i.qr ?? 0, rendimento: null, cancelado: !!i.canc, preco: i.preco ?? null }),
+          troca: (l, op) => ({ ...l, artigo_id: op.mat, variante_tecido_id: op.vid }),
+          estado: async (c2, oc) => (await c2.query(`SELECT id, artigo_id, artigo_numero, variante_tecido_id, ${num2("quantidade_pedida")}, ${num2("quantidade_recebida")}, ${num2("rendimento")}, cancelado, ${num2("preco")} FROM public.ocs_tecido_itens WHERE oc_tecido_id = $1 ORDER BY created_at, id`, [oc])).rows,
+          salva: async (c2, oc, itens, extra = {}) => id1(c2, `SELECT public.salvar_oc_tecido($1::uuid, $2::jsonb, $3::jsonb, null::int, null::jsonb) AS id`, [oc, JSON.stringify({ ...cab, ...extra }), JSON.stringify(itens)]),
+        };
+      }
+      if (id === "aviamento") {
+        const avi = (n: string) => id1(c, `INSERT INTO public.aviamentos (tenant_id, codigo_nome) VALUES ($1, $2) RETURNING id`, [T, n]);
+        const va = (a: string, cr: string) => id1(c, `INSERT INTO public.variantes_aviamento (tenant_id, aviamento_id, cor_id) VALUES ($1, $2, $3) RETURNING id`, [T, a, cr]);
+        const botao = await avi("AUDG3 Botao");
+        const ziper = await avi("AUDG3 Ziper");
+        const ops: [Op, Op, Op] = [
+          { mat: botao, vid: await va(botao, azul), label: `AUDG3 Botao - ${nomes[0]}` },
+          { mat: ziper, vid: await va(ziper, azul), label: `AUDG3 Ziper - ${nomes[0]}` },
+          { mat: botao, vid: await va(botao, verde), label: `AUDG3 Botao - ${nomes[1]}` },
+        ];
+        return {
+          id, tabela: "ocs_aviamento", entidade: "Itens da OC de Aviamento", num, colVar: "variante_aviamento_id", ops,
+          payload: (i) => ({ id: null, aviamento_id: i.op.mat, variante_aviamento_id: i.op.vid, quantidade_pedida: i.qp, quantidade_recebida: i.qr ?? 0, cancelado: !!i.canc, preco: i.preco ?? null }),
+          troca: (l, op) => ({ ...l, aviamento_id: op.mat, variante_aviamento_id: op.vid }),
+          estado: async (c2, oc) => (await c2.query(`SELECT id, aviamento_id, variante_aviamento_id, ${num2("quantidade_pedida")}, ${num2("quantidade_recebida")}, cancelado, ${num2("preco")} FROM public.ocs_aviamento_itens WHERE oc_aviamento_id = $1 ORDER BY created_at, id`, [oc])).rows,
+          // 4 args explícitos: a de 3 args é uma sobrecarga morta (qualquer chamada dá "is not unique")
+          salva: async (c2, oc, itens, extra = {}) => id1(c2, `SELECT public.salvar_oc_aviamento($1::uuid, $2::jsonb, $3::jsonb, null::int) AS id`, [oc, JSON.stringify({ ...cab, ...extra }), JSON.stringify(itens)]),
+        };
+      }
+      const etq = (n: string) => id1(c, `INSERT INTO public.etiquetas (tenant_id, nome) VALUES ($1, $2) RETURNING id`, [T, n]);
+      const ve = (e: string, tam: string, cr: string) => id1(c, `INSERT INTO public.variantes_etiqueta (tenant_id, etiqueta_id, tamanho, cor_id) VALUES ($1, $2, $3, $4) RETURNING id`, [T, e, tam, cr]);
+      const etiqueta = await etq("AUDG3 Etiqueta");
+      const lacre = await etq("AUDG3 Lacre");
+      const ops: [Op, Op, Op] = [
+        { mat: etiqueta, vid: await ve(etiqueta, "P", azul), label: `AUDG3 Etiqueta - P ${nomes[0]}` },
+        { mat: lacre, vid: await ve(lacre, "G", azul), label: `AUDG3 Lacre - G ${nomes[0]}` },
+        { mat: etiqueta, vid: await ve(etiqueta, "M", verde), label: `AUDG3 Etiqueta - M ${nomes[1]}` },
+      ];
+      return {
+        id, tabela: "ocs_etiqueta", entidade: "Itens da OC de Insumo", num, colVar: "variante_etiqueta_id", ops,
+        payload: (i) => ({ id: null, etiqueta_id: i.op.mat, variante_etiqueta_id: i.op.vid, quantidade_pedida: i.qp, quantidade_recebida: i.qr ?? 0, preco: i.preco ?? null, cancelado: !!i.canc }),
+        troca: (l, op) => ({ ...l, etiqueta_id: op.mat, variante_etiqueta_id: op.vid }),
+        estado: async (c2, oc) => (await c2.query(`SELECT id, etiqueta_id, variante_etiqueta_id, ${num2("quantidade_pedida")}, ${num2("quantidade_recebida")}, ${num2("preco")}, cancelado FROM public.ocs_etiqueta_itens WHERE oc_etiqueta_id = $1 ORDER BY created_at, id`, [oc])).rows,
+        salva: async (c2, oc, itens, extra = {}) => id1(c2, `SELECT public.salvar_oc_etiqueta($1::uuid, $2::jsonb, $3::jsonb, null::int) AS id`, [oc, JSON.stringify({ ...cab, nfs: [], ...extra }), JSON.stringify(itens)]),
+      };
+    }
+    /** Os registros de ITEM desta OC (o cabeçalho tem os dele, do gatilho). */
+    const doItens = async (c: Client, f: Fam, oc: string): Promise<Linha[]> => (await rows(c, f.tabela, oc)).filter((x) => x.entidade === f.entidade);
+    /** A linha de item de uma opção (pela variante). */
+    const deOp = (f: Fam, est: any[], op: Op) => est.find((e) => e[f.colVar] === op.vid);
+    /** A máscara da 650000: a chave é de valor sensível (esconde de quem não vê custo)? */
+    const sensivel = async (c: Client, tabela: string, chave: string): Promise<boolean> => (await um<{ s: boolean }>(c, `SELECT public._auditoria_campo_sensivel($1, $2) AS s`, [tabela, chave])).s;
+
+    for (const id of ["tecido", "aviamento", "insumo"] as const) {
+      describe(`OC de ${id}`, () => {
+        it("criar a OC com 2 itens = 1 registro 'editou' (itens acrescentados) com loja, OC e autor; o preço só numa chave de preço, nunca na descrição", async () => {
+          await withTx(async (c) => {
+            await aplica(c);
+            await comoUsuario(c);
+            const f = await monta(c, id);
+            const [o1, o2] = f.ops;
+            const oc = await f.salva(c, null, [f.payload({ op: o1, qp: 10, preco: 5.5 }), f.payload({ op: o2, qp: 20 })]);
+            const l = await doItens(c, f, oc);
+            expect(l.length, "1 registro por Salvar").toBe(1);
+            expect(l[0]).toMatchObject({ acao: "editar", verbo: "editou", entidade: f.entidade, tabela: f.tabela, registro_id: oc, tenant_id: T, user_id: UT, origem: "pessoa", salvar_id: null });
+            expect(l[0].user_nome).toBeTruthy();
+            expect(l[0].descricao).toBe(`Alterou os itens da OC ${f.num}: 2 acrescentados`);
+            expect(l[0].descricao).not.toMatch(/5[.,]5|R\$/);
+            const d = l[0].dados;
+            expect(d[`${o1.label} · Status`]).toEqual({ de: null, para: "acrescentado" });
+            expect(d[`${o1.label} · Quantidade pedida`]).toEqual({ de: null, para: 10 });
+            expect(d[`${o1.label} · Preço`]).toEqual({ de: null, para: 5.5 });
+            expect(d[`${o2.label} · Quantidade pedida`]).toEqual({ de: null, para: 20 });
+            expect(d[`${o2.label} · Preço`], "item sem preço = sem a chave").toBeUndefined();
+          });
+        });
+
+        it("Salvar sem mudar nada = 0 registros; dois Salvar iguais seguidos = 0; o mesmo valor escrito de outro jeito ('10.00', 5.50) = 0; mexer só no cabeçalho = 0 de item", async () => {
+          await withTx(async (c) => {
+            await aplica(c);
+            await comoUsuario(c);
+            const f = await monta(c, id);
+            const [o1, o2] = f.ops;
+            const oc = await f.salva(c, null, [f.payload({ op: o1, qp: 10, preco: 5.5 }), f.payload({ op: o2, qp: 20 })]);
+            expect((await doItens(c, f, oc)).length).toBe(1);
+            await f.salva(c, oc, await f.estado(c, oc));
+            await f.salva(c, oc, await f.estado(c, oc));
+            expect((await doItens(c, f, oc)).length, "iguais, uma e outra vez").toBe(1);
+            const texto = (await f.estado(c, oc)).map((e) => ({ ...e, quantidade_pedida: Number(e.quantidade_pedida).toFixed(2), preco: e.preco == null ? null : Number(e.preco).toFixed(2) }));
+            await f.salva(c, oc, texto);
+            expect((await doItens(c, f, oc)).length, "mesmo número escrito de outro jeito").toBe(1);
+            await f.salva(c, oc, await f.estado(c, oc), { data_prevista_entrega: "2026-12-31" });
+            expect((await doItens(c, f, oc)).length, "só o cabeçalho mudou: o registro de item não sai").toBe(1);
+          });
+        });
+
+        it("mudar quantidade pedida/recebida, preço e cancelar = 1 registro com de→para POR ITEM (e só o que mudou); o item que não mexeu não aparece", async () => {
+          await withTx(async (c) => {
+            await aplica(c);
+            await comoUsuario(c);
+            const f = await monta(c, id);
+            const [o1, o2, o3] = f.ops;
+            const oc = await f.salva(c, null, [f.payload({ op: o1, qp: 10, preco: 5.5 }), f.payload({ op: o2, qp: 20 }), f.payload({ op: o3, qp: 30 })]);
+            const est = await f.estado(c, oc);
+            deOp(f, est, o1).quantidade_pedida = 12;
+            deOp(f, est, o1).quantidade_recebida = 8;
+            deOp(f, est, o1).preco = 6.5;
+            deOp(f, est, o2).cancelado = true;
+            await f.salva(c, oc, est);
+            const l = await doItens(c, f, oc);
+            expect(l.length, "criar (1) + este Salvar (1)").toBe(2);
+            expect(l[1]).toMatchObject({ acao: "editar", verbo: "editou", registro_id: oc, tenant_id: T, user_id: UT, origem: "pessoa", salvar_id: null });
+            expect(l[1].dados).toEqual({
+              [`${o1.label} · Quantidade pedida`]: { de: 10, para: 12 },
+              [`${o1.label} · Quantidade recebida`]: { de: 0, para: 8 },
+              [`${o1.label} · Preço`]: { de: 5.5, para: 6.5 },
+              [`${o2.label} · Cancelado`]: { de: false, para: true },
+            });
+            expect(l[1].descricao).toBe(`Alterou os itens da OC ${f.num}: 2 alterados`);
+            expect(l[1].descricao).not.toMatch(/6[.,]5|R\$/);
+          });
+        });
+
+        it("tirar um item e acrescentar outro no mesmo Salvar = 1 registro (tirado: o que tinha; acrescentado: o que entrou)", async () => {
+          await withTx(async (c) => {
+            await aplica(c);
+            await comoUsuario(c);
+            const f = await monta(c, id);
+            const [o1, o2, o3] = f.ops;
+            const oc = await f.salva(c, null, [f.payload({ op: o1, qp: 10, preco: 5 }), f.payload({ op: o2, qp: 20, preco: 7 })]);
+            const est = await f.estado(c, oc);
+            await f.salva(c, oc, [deOp(f, est, o1), f.payload({ op: o3, qp: 30 })]);
+            const l = await doItens(c, f, oc);
+            expect(l.length).toBe(2);
+            expect(l[1].dados).toEqual({
+              [`${o2.label} · Status`]: { de: "na OC", para: "tirado" },
+              [`${o2.label} · Quantidade pedida`]: { de: 20, para: null },
+              [`${o2.label} · Preço`]: { de: 7, para: null },
+              [`${o3.label} · Status`]: { de: null, para: "acrescentado" },
+              [`${o3.label} · Quantidade pedida`]: { de: null, para: 30 },
+            });
+            expect(l[1].descricao).toBe(`Alterou os itens da OC ${f.num}: 1 acrescentado, 1 tirado`);
+          });
+        });
+
+        it("trocar a cor e depois o material de um item = 1 registro cada, com a variante de→para (o texto do material + cor)", async () => {
+          await withTx(async (c) => {
+            await aplica(c);
+            await comoUsuario(c);
+            const f = await monta(c, id);
+            const [o1, o2, o3] = f.ops;
+            const oc = await f.salva(c, null, [f.payload({ op: o1, qp: 10 })]);
+            let est = await f.estado(c, oc);
+            await f.salva(c, oc, [f.troca(est[0], o3)]);
+            let l = await doItens(c, f, oc);
+            expect(l.length).toBe(2);
+            expect(l[1].dados).toEqual({ [`${o3.label} · Variante`]: { de: o1.label, para: o3.label } });
+            expect(l[1].descricao).toBe(`Alterou os itens da OC ${f.num}: 1 alterado`);
+            est = await f.estado(c, oc);
+            await f.salva(c, oc, [f.troca(est[0], o2)]);
+            l = await doItens(c, f, oc);
+            expect(l.length).toBe(3);
+            expect(l[2].dados).toEqual({ [`${o2.label} · Variante`]: { de: o3.label, para: o2.label } });
+          });
+        });
+      });
+    }
+
+    it("a máscara da 650000: as chaves de PREÇO são as que ela esconde de quem não vê custo; quantidade, cancelado, status e variante seguem à vista", async () => {
+      await withTx(async (c) => {
+        await aplicaAudg(c, "650000");
+        await zeraTravas(c);
+        await comoUsuario(c);
+        for (const id of ["tecido", "aviamento", "insumo"] as const) {
+          const f = await monta(c, id, [`AUDG3 Azul ${id}`, `AUDG3 Verde ${id}`]);
+          const [o1] = f.ops;
+          const oc = await f.salva(c, null, [f.payload({ op: o1, qp: 10, preco: 5.5 })]);
+          const dados = (await doItens(c, f, oc))[0].dados as Record<string, unknown>;
+          expect(Object.keys(dados).length, `${id}: chaves`).toBeGreaterThanOrEqual(3);
+          for (const k of Object.keys(dados)) {
+            const esperado = k.endsWith(" · Preço");
+            expect(await sensivel(c, f.tabela, k), `${id}: ${k}`).toBe(esperado);
+          }
+          for (const k of [`${o1.label} · Variante`, `${o1.label} · Cancelado`, `${o1.label} · Quantidade recebida`]) expect(await sensivel(c, f.tabela, k), `${id}: ${k}`).toBe(false);
+        }
+      });
+    });
+  });
+
+  // ───────────────────────── 640000: reset_loja e regerar_skus_loja_aplicar (opção A: o INSERT direto ganha verbo, origem e autor) ─────────────────────────
+  describe("640000 — reset_loja e regerar_skus_loja_aplicar: o texto da ação não muda ('resetar' / 'regerar_skus_loja'); a linha ganha verbo 'editou', origem e autor", () => {
+    it("reset_loja: 1 linha (acao 'resetar', entidade Loja, tabela tenants, sem loja), verbo editou, origem pessoa, autor e nome preenchidos", async () => {
+      await withTx(async (c) => {
+        await aplica(c);
+        await comoUsuario(c);
+        const loja = (await um<{ id: string }>(c, `INSERT INTO public.tenants (nome) VALUES ('AUDG3 Loja a resetar') RETURNING id`)).id;
+        await c.query(`SELECT public.reset_loja($1)`, [loja]);
+        const l = (await rows(c, "tenants", loja)).filter((x) => x.acao === "resetar");
+        expect(l.length, "1 registro do reset").toBe(1);
+        expect(l[0]).toMatchObject({ acao: "resetar", entidade: "Loja", tabela: "tenants", registro_id: loja, tenant_id: null, user_id: UT, verbo: "editou", origem: "pessoa", salvar_id: null, descricao: 'Resetou Loja "AUDG3 Loja a resetar"' });
+        expect(l[0].user_nome).toBeTruthy();
+      });
+    });
+
+    it("regerar_skus_loja_aplicar: a linha-resumo (acao 'regerar_skus_loja', SKU, modelo_skus, com a loja) ganha verbo editou, origem pessoa e o autor", async () => {
+      await withTx(async (c) => {
+        await aplica(c);
+        await preparaRegerar(c, null);
+        await formatoSku(c);
+        const k = await produtoRegerar(c, { ref: "AUDG3R1" });
+        await geraSkus(c, k.m);
+        await comoSistema(c, () => c.query("UPDATE public.modelos SET ref = $2 WHERE id = $1", [k.m, "AUDG3R1N"]));
+        const pg = await rpcRegerar(c, "public.regerar_skus_loja_previa($1::uuid, $2::uuid, $3::integer)", [T, null, 25]);
+        const item = (pg.itens as any[]).find((i) => i.modelo_id === k.m);
+        const r = await tentaRegerar(c, "SELECT public.regerar_skus_loja_aplicar($1::uuid, $2::jsonb) AS v", [T, JSON.stringify([{ modelo_id: item.modelo_id, assinatura: item.assinatura }])]);
+        expect(r.ok, JSON.stringify(r)).toBe(true);
+        // só os desta txn (a cópia já traz registros antigos com a mesma ação): o created_at de todas as linhas da txn é o início dela (now())
+        const l = (await c.query(
+          `SELECT acao, entidade, tabela, registro_id, descricao, tenant_id, user_id, user_nome, verbo, origem, salvar_id FROM public.audit_log WHERE acao = 'regerar_skus_loja' AND created_at = now()`,
+        )).rows as Linha[];
+        expect(l.length, "1 registro-resumo por página gravada").toBe(1);
+        expect(l[0]).toMatchObject({ acao: "regerar_skus_loja", entidade: "SKU", tabela: "modelo_skus", registro_id: null, tenant_id: T, user_id: UT, verbo: "editou", origem: "pessoa", salvar_id: null, descricao: "Regerou os SKUs de 1 produto(s) (lote da loja)" });
+        expect(l[0].user_nome).toBeTruthy();
       });
     });
   });
@@ -772,7 +1031,7 @@ describe.skipIf(!RODA)("auditoria global — 630000 (gatilhos) e 640000 (ações
 
   // ───────────────────────── as voltas ─────────────────────────
   describe("as voltas", () => {
-    it("640000_down devolve os textos de ANTES das 7 funções (md5), tira as 2 auxiliares e mantém a ACL das RPCs; reaplicar a 640000 depois volta ao DEPOIS", async () => {
+    it("640000_down devolve os textos de ANTES das 12 funções (md5), tira as 4 auxiliares e mantém a ACL das RPCs; reaplicar a 640000 depois volta ao DEPOIS", async () => {
       await withTx(async (c) => {
         await semClaims(c);
         await aplica(c);

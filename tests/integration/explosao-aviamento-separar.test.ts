@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { hasDb, withTx, comoUsuario, um, TENANT_TESTE } from "./db";
+import { hasDb, withTx, comoUsuario, semJwt, um, TENANT_TESTE } from "./db";
 import type { Client } from "pg";
 
 // "A separar/enviar" do AVIAMENTO editável por aviamento×variante (migration
@@ -22,6 +22,14 @@ async function cadComAviamentoRepetido(c: Client) {
       LIMIT 1`,
     [T],
   );
+}
+
+/**
+ * A migration 20261231700000 FECHA as 3 gravadores estreitos (`salvar_explosao_metragem`/`_aviamento_separar`/`_etiqueta_enviar`) em produto JÁ enviado (`explosao_use_salvar`: a Explosão salva
+ * por `salvar_explosao`, que confirma e registra). Estes testes são da função estreita (o gravador por grupo), então tratam o produto escolhido como NÃO enviado (só nesta txn): vale antes e depois da 700000.
+ */
+async function comoNaoEnviado(c: Client, cadId: string): Promise<void> {
+  await semJwt(c, () => c.query(`UPDATE public.cad SET enviado_corte = false WHERE id = $1`, [cadId]));
 }
 
 /** Cria uma variante de aviamento (cor qualquer do tenant) e retorna seu id. */
@@ -78,6 +86,7 @@ describe.skipIf(!hasDb)("Explosão — a-separar do aviamento por variante", () 
       await comoUsuario(c);
       const alvo = await cadComAviamentoRepetido(c);
       if (!alvo) return;
+      await comoNaoEnviado(c, alvo.cad_id);
       // zera a variante do grupo (legado sem variante).
       await c.query(
         `UPDATE public.cad_aviamentos SET variante_aviamento_id = NULL
@@ -103,6 +112,7 @@ describe.skipIf(!hasDb)("Explosão — a-separar do aviamento por variante", () 
       await comoUsuario(c);
       const alvo = await cadComAviamentoRepetido(c);
       if (!alvo) return;
+      await comoNaoEnviado(c, alvo.cad_id);
       const antes = await um<{ n: string }>(c, `SELECT count(*)::text AS n FROM public.cad_aviamentos WHERE cad_id = $1`, [alvo.cad_id]);
       await c.query(
         `SELECT public.salvar_explosao_aviamento_separar($1, $2::jsonb)`,

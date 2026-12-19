@@ -16,7 +16,7 @@ import {
   ROOT, AUDG_ARQUIVOS, AUDG_REG, AUDG_ORDEM, AUDG_FORA_DO_GANCHO, SIG, MD5_ANTES, aplicaAudg, voltaAudgSePreciso, dropAudgSePreciso, desfazAudgDepoisDe, blocoViva, audgBlocos, md5AudgSucessor, zeraTravas, lerArquivo,
   viva600, reaplica600SeFaltar, UID, criaUsuario, comoLogin, comoServico, semClaims, setClaims, setHeaders, erroDe, tentaSql,
 } from "./audg-helpers";
-import { CASOS_VERBO, VERBOS, TABELAS_CRITICAS_SEMPRE } from "../fixtures/audit-verbo-casos";
+import { CASOS_VERBO, VERBOS, VERBOS_SO_POR_ACAO, TABELAS_CRITICAS_SEMPRE } from "../fixtures/audit-verbo-casos";
 import { valLegivel, coletarPares, campoLabel, ACAO_META } from "@/lib/audit-legivel";
 
 const RODA = hasDb && ehBancoLocal();
@@ -250,7 +250,7 @@ describe.skipIf(!RODA)("auditoria global — 610000 + 620000 (colunas, verbo, au
         expect(erros).toEqual([]);
         // vocabulário FECHADO: nenhum verbo fora da lista, e todos os da lista são produzidos por algum caso
         for (const v of vistos) expect(VERBOS as readonly string[], `verbo fora do vocabulário: ${v}`).toContain(v);
-        expect([...VERBOS].filter((v) => !vistos.has(v)), "verbos sem nenhum caso na fixture").toEqual([]);
+        expect([...VERBOS].filter((v) => !vistos.has(v) && !VERBOS_SO_POR_ACAO.includes(v)), "verbos sem nenhum caso na fixture").toEqual([]);
       });
     });
 
