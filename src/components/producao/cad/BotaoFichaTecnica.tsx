@@ -6,8 +6,9 @@ import { useFichaData } from "@/components/producao/cad/useFichaData";
 /**
  * Botão "Ficha Técnica" do PCP › Serviços (imprime a `FichaTecnica` montada na própria tela, sem passar pelo `PrintFicha`).
  * Espera a MESMA prontidão do `PrintFicha` (Sheet/lista) — `useFichaData(modeloId)`, que compartilha o cache da ficha já montada: só
- * habilita com TODA leitura da ficha pronta E nenhuma em andamento (`isReady && !atualizando` — a releitura do dado velho também espera) (modelo → origem, CAD, grade, aviamentos/insumos/observações, tamanhos vinculados e, p/ comprado,
- * produto espelho + BOM). Antes só esperava os tamanhos vinculados e imprimia calado, com "Variante N" e sem Insumos, se a origem/o BOM ainda
+ * habilita com TODA leitura da ficha pronta (modelo → origem, CAD, grade, aviamentos/insumos/observações, tamanhos vinculados e, p/ comprado,
+ * produto espelho + BOM) E nenhuma em andamento (`isReady && !atualizando`: a releitura do dado velho também espera). Antes só esperava os
+ * tamanhos vinculados e imprimia calado, com "Variante N" e sem Insumos, se a origem/o BOM ainda
  * não tinha chegado ou tinha falhado. Enquanto carrega o botão fica desabilitado; se a leitura falhar aparece o erro com "Tentar de novo"
  * (nunca imprime sozinho ao recuperar: só no clique). Com `disabled` do chamador (a tela está sem CAD, carregando ou com erro do CAD e já
  * mostra o aviso DELA) o aviso do botão não aparece: um 2º "Tentar de novo" no topo só duplicaria — e quando a tela se recupera

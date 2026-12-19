@@ -107,13 +107,13 @@ export const LOSSG_REG: Partial<Record<LossgId, LossgBloco>> = {
   "430000": {
     sentinela: "public._enviar_modelo_para_cad_core(uuid,text,text)",
     MD5: {
-      "public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)": { antes: "7a44c25fd9c0dbc24f47ba6ac19b4647", depois: "e62dbcf7518df520db2aa6622d966c6d" },
+      "public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)": { antes: "7a44c25fd9c0dbc24f47ba6ac19b4647", depois: "bfdc37242949bbdfe027edadad6bede9" },
       "public._enviar_modelo_para_cad_core(uuid,text,text)": { antes: "8127c96945953e4147af4687c051ddc6", depois: "104866f446b359076106a92c9235e08d" },
-      "public._receber_oc_p_acabado_core(uuid,jsonb,jsonb)": { antes: "632059dd1005b5932e4490fb5ed11574", depois: "0bfa6c0f8a34e67ef822457c8f73a18d" },
-      "public._receber_item_oc_p_acabado_core(uuid,uuid,jsonb,jsonb,integer)": { antes: "61928b34ac82136a45eb04928cb309ed", depois: "472b5828cb59bc46aeb5e26dd22ff045" },
-      "public._receber_item_oc_importado_core(uuid,uuid,jsonb,jsonb,jsonb,integer)": { antes: "c7cc50cf15d81ef673b2422d4b0698dd", depois: "98bcfbdef473b1b6de1fa476719f4889" },
-      },
+      "public._receber_oc_p_acabado_core(uuid,jsonb,jsonb)": { antes: "632059dd1005b5932e4490fb5ed11574", depois: "27f6ff6e3cfacc1cb4e8faf2f8ef9771" },
+      "public._receber_item_oc_p_acabado_core(uuid,uuid,jsonb,jsonb,integer)": { antes: "61928b34ac82136a45eb04928cb309ed", depois: "280b9e268b2c6928862f9ad001d6f01d" },
+      "public._receber_item_oc_importado_core(uuid,uuid,jsonb,jsonb,jsonb,integer)": { antes: "c7cc50cf15d81ef673b2422d4b0698dd", depois: "214fe15acd25bb6135e571d0918fed96" },
     },
+  },
   // 440000 (Task 11): a baixa de aviamento é só o número informado ("a separar" 0/vazio baixa 0) e a reserva conta o % Loss. As 3 funções mudam JUNTAS. Gerador: .superpowers/sdd/2026-12-18-loss-geral/mig/gen_440000.py (md5_440000.txt). Sem `drop`.
   "440000": {
     sentinela: "public._estoque_aviamento_core(uuid)",

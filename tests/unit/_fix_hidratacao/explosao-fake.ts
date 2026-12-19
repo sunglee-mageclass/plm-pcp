@@ -10,7 +10,7 @@ import { FAKE } from "./fake-supabase";
 
 export const CTL = {
   gates: {} as Record<string, { promessa: Promise<void>; soltar: () => void } | null>,
-  falhas: {} as Record<string, { code?: string; message: string } | null>,
+  falhas: {} as Record<string, { code?: string; message: string; details?: string } | null>, // `details` = o DETAIL do RAISE (o PostgREST o devolve em `details`)
   /** O que a baixa do corte devolve em `deficit` quando `salvar_explosao` roda com `_enviar:true` (padrão: sem falta). */
   deficit: [] as Array<{ variante: string; deficit: number }>,
 };
