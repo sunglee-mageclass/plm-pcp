@@ -775,7 +775,7 @@ describe("linhas do registro sem permissão de custos (Auditoria global, D4: cri
     expect(li).toContain("sem permissão para ver valores");
   });
 
-  it("I-1 (espelho): texto com dinheiro esconde o CAMPO INTEIRO; texto comum e booleano passam", async () => {
+  it("I-1 (espelho): texto com dinheiro troca SÓ O TRECHO por [valor oculto]; o resto do texto, o texto comum e o booleano passam", async () => {
     podeCustos = false;
     const li = await abrirEExpandir(
       excluido("Modelo", {
@@ -785,11 +785,31 @@ describe("linhas do registro sem permissão de custos (Auditoria global, D4: cri
       }),
     );
     expect(li).not.toContain("12,50");
-    expect(li).not.toContain("Camisa linho, custo");
-    expect(li).toContain("sem permissão para ver valores");
+    expect(li).toContain("Camisa linho, [valor oculto] por peça");
+    expect(li).not.toContain("sem permissão para ver valores"); // o campo NÃO some inteiro
     expect(li).toContain("Cuidado ao lavar");
     expect(li).toContain("true"); // booleano passa, como no banco
-    expect(li.match(/sem permissão para ver valores/g)).toHaveLength(1);
+  });
+
+  it("I-1 (espelho): medida (cm, mm) fica; dinheiro some; texto que o banco já mascarou volta igual — em de e em para, em criar/editar/excluir", async () => {
+    podeCustos = false;
+    for (const acao of ["criar", "editar", "excluir"] as const) {
+      const li = await abrirEExpandir({
+        ...excluido("Modelo", {
+          descricao_produto: { de: "margem de costura 1,5cm", para: "margem 40, costura 1,5 cm" },
+          observacoes: { de: "custo [valor oculto], tamanho 38", para: "valor 12 mm e preço 12/m" },
+        }),
+        acao,
+      });
+      expect(li, acao).toContain("margem de costura 1,5cm");
+      expect(li, acao).toContain("[valor oculto] costura 1,5 cm"); // o número leva a vírgula junto, como no banco
+      expect(li, acao).not.toContain("margem 40");
+      expect(li, acao).toContain("custo [valor oculto], tamanho 38");
+      expect(li, acao).toContain("valor 12 mm e [valor oculto]");
+      expect(li, acao).not.toContain("12/m");
+      expect(li, acao).not.toContain("sem permissão para ver valores");
+      desmontar();
+    }
   });
 
   it("I-1 (espelho): chave de dinheiro dentro do JSON esconde o campo todo", async () => {

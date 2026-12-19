@@ -17,7 +17,9 @@ import {
   numeroOuJsonPermitido,
   podeVerValoresDeCusto,
   tabelaDaEntidade,
+  semValorNoTexto,
   textoComDinheiro,
+  textoDaFichaSemValor,
   valorEscondidoNaFicha,
   valorSensivelNaFicha,
 } from "@/lib/auditoria/mascara";
@@ -287,7 +289,7 @@ describe("2º crivo: número e JSON só passam se a chave está na lista permiti
   });
 });
 
-describe("3º crivo: texto com dinheiro (textoComDinheiro)", () => {
+describe("3º crivo: dinheiro dentro de texto (semValorNoTexto / textoComDinheiro): troca só o trecho", () => {
   it("detecta símbolo de moeda + número, palavra de dinheiro seguida de número e número + palavra de moeda", () => {
     for (const t of ["R$ 12,50", "r$12", "US$ 3", "$ 40", "€ 9", "custo 12,50", "Preço: 30", "valor de venda 99", "markup 2,5", "12 reais", "30 USD", "5 euros", "frete grátis até 100", "margem de 40%"]) {
       expect(textoComDinheiro(t), t).toBe(true);
@@ -326,9 +328,79 @@ describe("3º crivo: texto com dinheiro (textoComDinheiro)", () => {
     expect(textoComDinheiro("Preço 30")).toBe(true);
     expect(textoComDinheiro("PREÇO DE VENDA 30")).toBe(true);
   });
+
+  it("troca SÓ O TRECHO por [valor oculto] (o resto do texto fica), com o número inteiro e a /unidade junto", () => {
+    const casos: [string, string][] = [
+      ["Camisa linho, custo 12,50 por peça", "Camisa linho, [valor oculto] por peça"],
+      ["custo R$ 12", "custo [valor oculto]"],
+      ["preço 12/m", "[valor oculto]"],
+      ["custo 1.250,00/kg", "[valor oculto]"],
+      ["custo unitario 12,50", "[valor oculto]"],
+      ["valor total 1200", "[valor oculto]"],
+      ["Preço: 30", "[valor oculto]"],
+      ["30 USD de frete", "[valor oculto] de frete"],
+      ["R$ 12,50 e US$3", "[valor oculto] e [valor oculto]"],
+      ["margem 40", "[valor oculto]"],
+      ["margem 40%", "[valor oculto]%"],
+      ["custo 12 m", "[valor oculto] m"],
+      ["custo: 10/100", "[valor oculto]"], // na dúvida, esconde
+      ["margem 40, costura 1,5 cm", "[valor oculto] costura 1,5 cm"], // o número leva a vírgula/ponto junto, como no banco
+      ["valor 12 cm, preço 40, frete 1 mm", "valor 12 cm, [valor oculto] frete 1 mm"],
+    ];
+    for (const [entra, sai] of casos) expect(semValorNoTexto(entra), entra).toBe(sai);
+  });
+
+  it("MEDIDA não é dinheiro: número seguido de cm ou mm fica, em qualquer palavra da lista", () => {
+    for (const t of ["margem 1 cm", "margem de costura 1,5cm", "valor 12 mm", "Margem 1,5 CM", "preço 12mm", "custo 3.5 cm", "frete 40cm", "valor 12mm x 30"]) {
+      expect(semValorNoTexto(t), t).toBe(t);
+      expect(textoComDinheiro(t), t).toBe(false);
+    }
+  });
+
+  it("a guarda da medida não deixa o regex recuar e casar só um pedaço do número (\"1\" de \"12 cm\")", () => {
+    expect(semValorNoTexto("margem 12 cm")).toBe("margem 12 cm");
+    expect(semValorNoTexto("valor 125cm")).toBe("valor 125cm");
+    expect(semValorNoTexto("valor 125cm2")).toBe("[valor oculto]cm2"); // 'cm' colado em outro algarismo não é medida: esconde
+    expect(semValorNoTexto("custo 12 mmm")).toBe("[valor oculto] mmm");
+    expect(semValorNoTexto("preço 12cm, custo 30")).toBe("preço 12cm, [valor oculto]");
+    expect(semValorNoTexto("o valor 3 cm e preço 45")).toBe("o valor 3 cm e [valor oculto]");
+  });
+
+  it("data não é dinheiro; o que não tem forma de data some inteiro", () => {
+    expect(semValorNoTexto("valor de 12/05/2026")).toBe("valor de 12/05/2026");
+    expect(semValorNoTexto("preco de 12/05 a 13/05")).toBe("preco de 12/05 a 13/05");
+    expect(semValorNoTexto("custo 12/13")).toBe("[valor oculto]");
+    expect(semValorNoTexto("valor 12/05/2026,50")).toBe("[valor oculto]");
+  });
+
+  it("idempotente: texto que o banco JÁ mascarou fica igual (nada some duas vezes, nada vira outra coisa)", () => {
+    for (const t of ["custo [valor oculto], tamanho 38", "[valor oculto]", "preço [valor oculto]", "Camisa linho, [valor oculto] por peça", "valor [valor oculto] e margem 1 cm"]) {
+      expect(semValorNoTexto(t), t).toBe(t);
+      expect(semValorNoTexto(semValorNoTexto(t)), t).toBe(t);
+    }
+    const uma = semValorNoTexto("custo 12,50, R$ 30 e 5 euros");
+    expect(semValorNoTexto(uma)).toBe(uma);
+  });
+
+  it("número solto em nome, sem palavra de dinheiro, não é tocado", () => {
+    for (const t of ["Crinol 1,40m", "00001654/18.08", "tamanho 38 custo", "Lote 15", "10 peças"]) expect(semValorNoTexto(t), t).toBe(t);
+  });
+
+  it("textoDaFichaSemValor: troca o trecho em qualquer nível (de/para, lista, objeto); número, booleano e nulo passam como vieram", () => {
+    const entra = { de: "custo 12,50 por peça", para: ["ok", { x: "preço 3", y: "margem 1 cm" }], n: 5, b: true, z: null };
+    expect(textoDaFichaSemValor(entra)).toEqual({ de: "[valor oculto] por peça", para: ["ok", { x: "[valor oculto]", y: "margem 1 cm" }], n: 5, b: true, z: null });
+    expect(textoDaFichaSemValor("frete 12")).toBe("[valor oculto]");
+    expect(textoDaFichaSemValor(null)).toBeNull();
+    expect(textoDaFichaSemValor(7)).toBe(7);
+    // fundo demais para conferir: falha fechado
+    let fundo: unknown = "custo 5";
+    for (let i = 0; i < 12; i++) fundo = { a: fundo };
+    expect(JSON.stringify(textoDaFichaSemValor(fundo))).toContain("[valor oculto]");
+    expect(JSON.stringify(textoDaFichaSemValor(fundo))).not.toContain("custo");
+  });
 });
 
-describe("valorEscondidoNaFicha: os 3 crivos juntos na linha do registro (2ª barreira para banco velho)", () => {
+describe("valorEscondidoNaFicha: crivos 1 e 2 na linha do registro (2ª barreira para banco velho); o texto é tratado à parte", () => {
   const par = (de: unknown, para: unknown = null) => ({ de, para });
 
   it("crivo 1 (nome): campo com palavra de dinheiro some, qualquer que seja o valor", () => {
@@ -358,11 +430,17 @@ describe("valorEscondidoNaFicha: os 3 crivos juntos na linha do registro (2ª ba
     expect(valorEscondidoNaFicha("Modelo", "proporcoes", par(null, [{ a: [{ qtd: 1 }] }]))).toBe(false);
   });
 
-  it("crivo 3 (texto com dinheiro) esconde o campo INTEIRO, em qualquer lado e nível", () => {
-    expect(valorEscondidoNaFicha("Modelo", "observacoes", par("custo 12,50", "outro"))).toBe(true);
-    expect(valorEscondidoNaFicha("Modelo", "observacoes", par("ok", "R$ 30"))).toBe(true);
-    expect(valorEscondidoNaFicha("Modelo", "observacoes", par(null, ["ok", { x: "preço 3" }]))).toBe(true);
-    expect(valorEscondidoNaFicha("Modelo", "observacoes", "frete 12")).toBe(true);
+  it("crivo 3 (texto com dinheiro) NÃO esconde mais o campo: o trecho é trocado (textoDaFichaSemValor); campo de texto livre segue visível aqui", () => {
+    expect(valorEscondidoNaFicha("Modelo", "observacoes", par("custo 12,50", "outro"))).toBe(false);
+    expect(valorEscondidoNaFicha("Modelo", "observacoes", par("ok", "R$ 30"))).toBe(false);
+    expect(valorEscondidoNaFicha("Modelo", "observacoes", "frete 12")).toBe(false);
+    expect(valorEscondidoNaFicha("Modelo", "observacoes", par("margem 1 cm", null))).toBe(false);
+  });
+
+  it("o que NÃO é texto livre continua sumindo inteiro: nome de campo de dinheiro, número/JSON fora da lista", () => {
+    expect(valorEscondidoNaFicha("Modelo", "preco_venda", par("custo 12,50", "outro"))).toBe(true);
+    expect(valorEscondidoNaFicha("Modelo", "observacoes", par(null, ["ok", { x: "preço 3" }]))).toBe(true); // JSON fora da lista
+    expect(valorEscondidoNaFicha("Modelo", "observacoes", par(null, 12.5))).toBe(true); // número fora da lista
   });
 
   it("o que o banco deixa passar passa: booleano, texto sem dinheiro, nulo, data, uuid", () => {
