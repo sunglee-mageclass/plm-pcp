@@ -165,4 +165,41 @@ describe("[NAV-A1 S2] um envio só por confirmação", () => {
     await esperar(100);
     expect(rpcs("salvar_explosao")).toHaveLength(2); // 1 que falhou + 1 do clique duplo (não 3)
   });
+
+  it("erro RÁPIDO + 2º clique com a janela ainda na tela fechando (animação de saída): continua UM envio só e 1 aviso", async () => {
+    // O happy-dom não tem CSS: sem isto o Radix desmonta a janela NA HORA. Esta regra faz o navegador de mentira se comportar como o de verdade — a janela fechada tem animação de saída
+    // (`animation-name` ≠ none) e o Radix a mantém na tela até o `animationend` (que o teste dispara depois).
+    const css = document.createElement("style");
+    css.textContent = '[role="alertdialog"][data-state="closed"] { animation-name: sai; animation-duration: 150ms; }';
+    document.head.appendChild(css);
+    try {
+      await abrir();
+      CTL.falhas.salvar_explosao = { message: "falha de rede qualquer" };
+      await abrirConfirmacao();
+      const botao = confirmar()!;
+      // Tudo na MESMA tarefa do React: o 1º clique manda, o erro volta (onError/onSettled rodam) e o 2º clique cai no MESMO botão, que ainda está na tela (animação de saída de ~150 ms
+      // no navegador). A trava NÃO pode soltar no fim do envio; só uma NOVA confirmação (clicar em Enviar de novo) libera.
+      await act(async () => {
+        botao.click();
+        await new Promise((r) => setTimeout(r, 60));
+        expect(toastMock.error).toHaveBeenCalledTimes(1); // o erro JÁ voltou antes do 2º clique
+        expect(botao.isConnected, "a janela ainda está na tela (é a janela estreita que o teste existe para provar)").toBe(true);
+        botao.click();
+      });
+      await esperar(100);
+      expect(rpcs("salvar_explosao")).toHaveLength(1);
+      expect(toastMock.error).toHaveBeenCalledTimes(1);
+      // termina a animação de saída (some a janela) e a confirmação SEGUINTE (clicar em Enviar de novo) manda de novo
+      await act(async () => { dialogo()?.dispatchEvent(Object.assign(new Event("animationend", { bubbles: true }), { animationName: "sai" })); });
+      await aguardar(() => !dialogo(), "janela fechada depois da animação", 3000);
+      CTL.falhas.salvar_explosao = null;
+      await aguardar(() => enviarBtn().some((b) => !b.disabled), "Enviar liberado depois do erro", 3000);
+      await abrirConfirmacao();
+      await clicar(confirmar()!);
+      await aguardar(() => onEnviado.mock.calls.length > 0, "envio concluído na nova confirmação", 3000);
+      expect(rpcs("salvar_explosao")).toHaveLength(2);
+    } finally {
+      css.remove();
+    }
+  });
 });

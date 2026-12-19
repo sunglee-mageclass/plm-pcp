@@ -1077,8 +1077,8 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
   // Salva a tela inteira e baixa o estoque numa RPC só (salvar_explosao, _enviar: true).
   // Trava SÍNCRONA de envio em curso (Debugger 64º, NAV-A1 S2): clique duplo na janela de confirmação mandava 2 `salvar_explosao`; a 2ª voltava P0409 (o `_rev_base`
   // já era velho) e aparecia o aviso falso "Alguém salvou esta Explosão agora". O estado do React (`isPending`, `confirmEnviarOpen`) só chega depois do 2º clique,
-  // então a trava é um ref: liga ao confirmar e solta quando o envio TERMINA (`onSettled`, sucesso ou erro) — conflito de verdade com outra pessoa segue avisando
-  // e a confirmação seguinte manda de novo.
+  // então a trava é um ref: liga ao confirmar e só solta quando abre uma NOVA confirmação (`handleEnviar`) — não no fim do envio: se o erro voltar antes de a janela
+  // acabar de fechar (animação de saída), o 2º clique no mesmo botão ainda cairia aqui. Conflito de verdade com outra pessoa segue avisando e a confirmação seguinte manda de novo.
   const enviandoRef = useRef(false);
   const enviarCorte = useMutation({
     mutationFn: async () => {
@@ -1142,7 +1142,6 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
       if (tratarErroConferencia(e)) return;
       toast.error(mensagemErro(e, "Erro ao enviar para PCP"));
     },
-    onSettled: () => { enviandoRef.current = false; },
   });
 
   // --- voltar ao desenvolvimento ---
@@ -1170,6 +1169,7 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
   // Confirmação ANTES da baixa — sempre (Enviar E Reenviar), com o resumo do que vai baixar.
   // Total zero é bloqueado no próprio dialog (sem botão de confirmar).
   const handleEnviar = () => {
+    enviandoRef.current = false; // nova confirmação: libera a trava da anterior (o Enviar já fica desabilitado enquanto um envio está em curso)
     setTentouEnviar(true); // a partir da 1ª tentativa, as linhas vazias ficam âmbar
     // Linha sem conferência e a tela travada (ex.: depois do Salvar): quem PODE editar já volta à edição, para as linhas ficarem âmbar e o botão "Usar planejada"
     // estar lá quando o diálogo fechar (o diálogo manda usá-lo). NÃO liga em card já enviado (o lápis é o caminho), para quem só lê, sem o CAD carregado ou com envio em curso.
@@ -1283,9 +1283,16 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
         {falhaCarga && (
           <Card role="alert" className="p-5 space-y-3 border-destructive/50 bg-destructive/5 text-sm">
             <p className="text-destructive font-medium">Não foi possível carregar os dados.</p>
-            <Button type="button" variant="outline" size="sm" disabled={recarregando} onClick={tentarDeNovo}>
-              <RotateCcw className="h-4 w-4 mr-2" /> {recarregando ? "Tentando…" : "Tentar de novo"}
-            </Button>
+            {/* "Tentar de novo" só RELÊ (nenhuma gravação): quem só VÊ a página também precisa dele — `BotaoLeitura` vive dentro do fieldset de leitura do Sheet (C-056). */}
+            {somenteLeitura ? (
+              <BotaoLeitura variant="outline" size="sm" desabilitado={recarregando} onAtivar={tentarDeNovo}>
+                <RotateCcw className="h-4 w-4 mr-2" /> {recarregando ? "Tentando…" : "Tentar de novo"}
+              </BotaoLeitura>
+            ) : (
+              <Button type="button" variant="outline" size="sm" disabled={recarregando} onClick={tentarDeNovo}>
+                <RotateCcw className="h-4 w-4 mr-2" /> {recarregando ? "Tentando…" : "Tentar de novo"}
+              </Button>
+            )}
           </Card>
         )}
         {!falhaCarga && (<>

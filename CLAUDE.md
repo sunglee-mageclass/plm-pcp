@@ -1757,10 +1757,13 @@ perfis leitor / só Peça Teste / editor) e `tests/unit/leitura-navegavel.test.t
 **Estendido no 64º (Debugger NAV-A1 S3 / NAV-C2 S1; `sheet.tsx`/`dialog.tsx` NÃO mudam — o fieldset do Sheet segue travando tudo):** só para quem só VÊ,
 (a) **Explosão** (`ExplosaoDetail`): os 2 "Voltar" (desktop/celular, rótulo `Voltar`) são `BotaoLeitura` e "mais detalhes" é `BotaoNavegacao` (`data-testid="explosao-mais-detalhes"`);
 a rota esconde o × do Sheet em toda largura, então o Voltar é a saída; **"Ficha de Corte" fica DESABILITADA de propósito** (`|| somenteLeitura`; o dono ainda decide
-imprimir); (b) **OC de Produto Acabado e de Importado**: o cabeçalho do produto em `OcItemAcordeao` é `BotaoNavegacao` (o leitor lê o aviso "Pedido travado: produto lacrado por …") e o
-Voltar (`OcVoltarButton navegaNaLeitura`, opt-in — as OCs de Tecido/Aviamento/Insumo não passam a prop) é `BotaoLeitura`; "Imprimir pedido" segue desabilitado. Quem EDITA continua com
-`<button>` nativo. Varreduras (falham se o leitor ganhar qualquer controle habilitado além de Close/cabeçalhos/Voltar/"mais detalhes"): `tests/unit/oc-leitor-navega.test.ts` e
-`tests/unit/_fix_hidratacao/explosao-leitor-navega.test.ts`.
+imprimir); o "Tentar de novo" do aviso de falha de carga também é `BotaoLeitura` para o leitor (só RELÊ; `desabilitado` enquanto tenta); (b) **as 5 OCs** (Tecido, Aviamento, Insumo,
+Produto Acabado e Importado): o Voltar (`OcVoltarButton navegaNaLeitura`, opt-in — as 5 telas passam a prop) é `BotaoLeitura`, e nas OCs de Produto Acabado/Importado o cabeçalho do
+produto em `OcItemAcordeao` é `BotaoNavegacao` (o leitor lê o aviso "Pedido travado: produto lacrado por …"); "Imprimir pedido" segue desabilitado. Quem EDITA continua com
+`<button>` nativo. Varreduras (falham se o leitor ganhar qualquer controle habilitado além de Close/cabeçalhos/Voltar/"mais detalhes"/"Tentar de novo"): `tests/unit/oc-leitor-navega.test.ts`,
+`tests/unit/_fix_hidratacao/oc-tecido-aviamento-insumo-leitor.test.ts`, `tests/unit/_fix_hidratacao/explosao-leitor-navega.test.ts` e `tests/unit/_fix_hidratacao/explosao-tentar-de-novo-leitor.test.ts`.
+**Ainda aberto (sheets de Produto Acabado/Importado, correção maior, não feita):** o leitor não consegue sair do Sheet no celular nem abrir uma subcoleção (rodapé "Voltar"/"Subcoleções", breadcrumb, quadros de subcoleção,
+"Resumo" e cabeçalhos de faixa são `<button>` dentro do fieldset; o cabeçalho do card de produto já é `div role="button"`).
 Teclado igual ao de um `<button>`: Enter ativa no keydown, Espaço no keyup (só se o aperto começou no elemento), tecla segurada não repete.
 Dentro de `<p>`/`<h2>`/`span[role=alert]` use a forma inline (`BotaoLeitura como="span"`) — `div` ali é HTML inválido e dá aviso de DOM
 nesting. Os atalhos "Para enviar, falta…" do rodapé (`data-testid="para-enviar-falta"` / `-mobile`) também só navegam para a seção.
