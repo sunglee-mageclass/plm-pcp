@@ -223,6 +223,17 @@ describe.skipIf(!hasDb || !ehBancoLocal())("auditoria global T1 — a permissão
           const sai = await c.query(`UPDATE public.user_permissions SET pagina = 'outra_pagina' WHERE user_id = $1 AND pagina = $2`, [X, K]);
           expect(sai.rowCount).toBe(0);
           expect(await permsDe(c, X)).toEqual({ cadastro_tecidos: [true, false], [K]: [true, false] });
+          // 5) passar a linha do super para OUTRO usuário e upsert por cima dela (direto, como o admin da loja): ignorados
+          await criaUsuario(c, Y);
+          const r2 = await comoRole(c, "authenticated", async () => [
+            (await c.query(`UPDATE public.user_permissions SET user_id = $3 WHERE user_id = $1 AND pagina = $2`, [X, K, Y])).rowCount,
+            (await c.query(
+              `INSERT INTO public.user_permissions (user_id, tenant_id, pagina, pode_ver, pode_editar) VALUES ($1, $2, $3, true, true)
+               ON CONFLICT (user_id, pagina) DO UPDATE SET pode_editar = true`, [X, T, K])).rowCount,
+          ]);
+          expect(r2).toEqual([0, 0]);
+          expect(await permsDe(c, X)).toEqual({ cadastro_tecidos: [true, false], [K]: [true, false] });
+          expect(await permsDe(c, Y)).toEqual({});
         });
       });
 
@@ -346,7 +357,7 @@ describe.skipIf(!hasDb || !ehBancoLocal())("auditoria global T1 — a permissão
         });
       });
 
-      it("reset_loja/_wipe_tenant_core (session_replication_role = replica): o gatilho não dispara e a linha da chave é apagada", async () => {
+      it("excluir_loja (_wipe_tenant_core roda com session_replication_role = replica): o gatilho não dispara e a linha da chave é apagada", async () => {
         await withTx(async (c) => {
           await aplica600(c);
           const wipe = (await um<{ d: string }>(c, `SELECT pg_get_functiondef('public._wipe_tenant_core'::regproc) AS d`)).d;
