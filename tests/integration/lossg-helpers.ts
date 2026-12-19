@@ -196,24 +196,29 @@ export async function lossgViva(c: Client, ate: LossgId = "450000"): Promise<boo
 }
 
 /** Aplica NESTA txn, na ordem, as migrations da frente (até `ate`) que ainda não estão vivas. No-op se vivas. A guarda md5 de cada arquivo recusa (P0001) texto estranho. */
-export async function aplicaLossg(c: Client, ate: LossgId = "450000"): Promise<void> {
+export async function aplicaLossg(
+  c: Client,
+  ate: LossgId = "450000",
+  sucessoras: readonly LossgSucessora[] = LOSSG_SUCESSORAS,
+  aplica: (c: Client, rel: string) => Promise<void> = aplicarArquivo,
+): Promise<void> {
   const bs = lossgBlocos().filter((b) => b.id <= ate);
   if (bs.length === 0) return;
   exigeBancoLocal();
   for (const b of bs) {
-    if (await blocoViva(c, b.reg)) continue;
+    if (await blocoViva(c, b.reg, sucessoras)) continue;
     try {
-      await aplicarArquivo(c, b.arq.mig);
+      await aplica(c, b.arq.mig);
     } finally {
       await zeraTravas(c);
     }
   }
   // as sucessoras registradas (outra frente por cima, ex.: o corvo) entram DEPOIS de todos os blocos — só quando se pediu a frente inteira (`ate` = o último bloco)
   if (ate !== LOSSG_ORDEM[LOSSG_ORDEM.length - 1]) return;
-  for (const s of lossgSucessoras()) {
+  for (const s of lossgSucessoras(undefined, sucessoras)) {
     if (await blocoViva(c, s, [])) continue; // `[]`: viva = no texto DELA (a sucessora seguinte, se houver, entra no laço)
     try {
-      await aplicarArquivo(c, s.arq.mig);
+      await aplica(c, s.arq.mig);
     } finally {
       await zeraTravas(c);
     }
@@ -235,12 +240,22 @@ export async function voltaLossgSePreciso(c: Client): Promise<void> {
   }
 }
 
+/**
+ * Ordem (LIFO) dos `_down_drop`: o que foi aplicado POR ÚLTIMO sai primeiro. As sucessoras (outra frente por cima) entram depois dos blocos desta frente, então saem ANTES deles;
+ * dentro de cada grupo, a ordem inversa da aplicação. Pura: só junta `arq` + o registro de md5/GUC de cada um.
+ */
+export function ordemDropLossg(
+  sucessoras: readonly LossgSucessora[],
+  blocos: readonly { id: string; arq: LossgArquivos; reg: LossgBloco }[],
+): { id: string; arq: LossgArquivos; reg: LossgBloco }[] {
+  const aplicados = [...blocos, ...sucessoras.map((s) => ({ id: s.id, arq: s.arq, reg: s as LossgBloco }))]; // ordem de APLICAÇÃO: blocos, depois sucessoras
+  return aplicados.reverse();
+}
+
 /** `voltaLossgSePreciso` + os `_down_drop` (em ordem inversa): o estado "antes" SEM a coluna/CHECK da 400000. DDL na txn do teste — só na cópia local. */
 export async function dropLossgSePreciso(c: Client): Promise<void> {
   await voltaLossgSePreciso(c);
-  // LIFO: o `_down_drop` das sucessoras (se tiverem) vem antes dos desta frente
-  const todos: { arq: LossgArquivos; reg: LossgBloco }[] = [...lossgSucessoras().map((s) => ({ arq: s.arq, reg: s })), ...lossgBlocos().map((b) => ({ arq: b.arq, reg: b.reg }))].reverse();
-  for (const b of todos) {
+  for (const b of ordemDropLossg(lossgSucessoras(), lossgBlocos())) {
     if (!b.arq.drop || !b.reg.dropGuc) continue;
     exigeBancoLocal();
     await c.query("SELECT set_config($1, 'sim', true)", [b.reg.dropGuc]);
