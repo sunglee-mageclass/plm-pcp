@@ -33,13 +33,16 @@ BEGIN
       ('public.salvar_oc_etiqueta(uuid,jsonb,jsonb,integer)', 'aaa03e0ff0f1f3128ed4ba59115afaf6'),
       ('public.reset_loja(uuid)', '9273eca4b4db53175006da8e6d16e714'),
       ('public.regerar_skus_loja_aplicar(uuid,jsonb)', 'f911af1bf50c83d5104be804abfc6ee0'),
+      ('public.salvar_mix_padrao(uuid,text,jsonb,integer)', '9e0aa471e133594bb743b67cb3c92cf3'),
+      ('public.salvar_colecao_pv(uuid,jsonb,jsonb)', '9f08a7c014ea52915ea73c1faff1eb3c'),
+      ('public._salvar_etiquetas_modelo_core(uuid,jsonb)', 'a20ff847fb9d2b923d372c2c62f536d1'),
       ('public._audit_perms_snap(text,uuid)', 'd0d6a1776f74b84002fb3cfd10dc0f0b'),
       ('public._audit_perms_dif(jsonb,jsonb)', '0f087083b54bb3879ee4ac0419125c72'),
       ('public._audit_oc_itens_foto(text,uuid)', 'a2c60382a4ffceba2e27226fe8a14267'),
       ('public._audit_oc_itens_registrar(text,uuid,jsonb)', 'ce862598467b450bce9a94c7ff877933'),
       ('public._audit_oc_itens_excluida(text,uuid)', 'a8d8ef077e92344a140dc224ca3559a0'),
-      ('public._audit_secao_foto(text,jsonb)', 'a647b7ec8159db6f82a89bdf41d9da78'),
-      ('public._audit_secao_registrar(text,jsonb,jsonb)', 'd785213785fa1c534425dafe8c5c4cb3')
+      ('public._audit_secao_foto(text,jsonb)', '0deba8ed65728a939900f57505500de4'),
+      ('public._audit_secao_registrar(text,jsonb,jsonb)', 'c9f1039175509464381939f52c08b39d')
     ) AS x(sig, depois) LOOP
     IF to_regprocedure(r.sig) IS NOT NULL AND md5(pg_get_functiondef(to_regprocedure(r.sig))) = r.depois THEN
       RAISE EXCEPTION 'audg630d_640_viva: % ainda esta no texto da 640000 - rode o 20261231640000_auditoria_acoes_down antes; nada foi mudado', r.sig USING ERRCODE = 'P0001';

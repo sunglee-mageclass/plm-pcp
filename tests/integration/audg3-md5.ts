@@ -1,8 +1,9 @@
 // GERADO por .superpowers/sdd/2026-12-18-deploy-b/mig/630-gera.py - NAO edite a mao (regere). md5 do pg_get_functiondef ANTES e DEPOIS de cada funcao da 20261231630000 e da 20261231640000 (Task 3 do deploy da Auditoria global).
-/** As 2 funcoes de gatilho NOVAS que a 630000 cria (rodada 2): itens da OC de tecido e exclusao das OCs. */
+/** As 3 funcoes de gatilho NOVAS que a 630000 cria (rodadas 2 e 3): itens da OC de tecido, exclusao das OCs e papel_permissoes direto pela API. */
 export const MD5_630: Record<string, { antes: string | null; depois: string }> = {
   "public.fn_audit_oc_tecido_item()": { antes: null, depois: "e2ef43f575cb316e75614a18b13fd4f9" },
   "public.fn_audit_oc_excluida()": { antes: null, depois: "36c2884668ed231603346a80cf476408" },
+  "public.fn_audit_papel_permissao()": { antes: null, depois: "332b8f8ac09c9e5b509e48d9111b1d3a" },
 };
 export const MD5_640: Record<string, { antes: string | null; depois: string }> = {
   "public.set_user_permissions(uuid,uuid,jsonb)": { antes: "9a0cc89cec2f843ab2a5bf408cafecdf", depois: "7216399024d4fc2a01f726bf2f8a95cb" },
@@ -24,11 +25,14 @@ export const MD5_640: Record<string, { antes: string | null; depois: string }> =
   "public.salvar_oc_etiqueta(uuid,jsonb,jsonb,integer)": { antes: "ad6c775a57fedcc38fb6711af63237c8", depois: "aaa03e0ff0f1f3128ed4ba59115afaf6" },
   "public.reset_loja(uuid)": { antes: "32cebd6e81bf0ce0d2bd2235c3ac7e3b", depois: "9273eca4b4db53175006da8e6d16e714" },
   "public.regerar_skus_loja_aplicar(uuid,jsonb)": { antes: "90bed8b60f62326056025ec451a33ceb", depois: "f911af1bf50c83d5104be804abfc6ee0" },
+  "public.salvar_mix_padrao(uuid,text,jsonb,integer)": { antes: "91864b9eff8819912f73cb48cdd5a9bd", depois: "9e0aa471e133594bb743b67cb3c92cf3" },
+  "public.salvar_colecao_pv(uuid,jsonb,jsonb)": { antes: "1828b8580ab356f056afa4aebeda0ec7", depois: "9f08a7c014ea52915ea73c1faff1eb3c" },
+  "public._salvar_etiquetas_modelo_core(uuid,jsonb)": { antes: "9d4b01b372c560a4215c0fbb7eeea45a", depois: "a20ff847fb9d2b923d372c2c62f536d1" },
   "public._audit_perms_snap(text,uuid)": { antes: null, depois: "d0d6a1776f74b84002fb3cfd10dc0f0b" },
   "public._audit_perms_dif(jsonb,jsonb)": { antes: null, depois: "0f087083b54bb3879ee4ac0419125c72" },
   "public._audit_oc_itens_foto(text,uuid)": { antes: null, depois: "a2c60382a4ffceba2e27226fe8a14267" },
   "public._audit_oc_itens_registrar(text,uuid,jsonb)": { antes: null, depois: "ce862598467b450bce9a94c7ff877933" },
   "public._audit_oc_itens_excluida(text,uuid)": { antes: null, depois: "a8d8ef077e92344a140dc224ca3559a0" },
-  "public._audit_secao_foto(text,jsonb)": { antes: null, depois: "a647b7ec8159db6f82a89bdf41d9da78" },
-  "public._audit_secao_registrar(text,jsonb,jsonb)": { antes: null, depois: "d785213785fa1c534425dafe8c5c4cb3" },
+  "public._audit_secao_foto(text,jsonb)": { antes: null, depois: "0deba8ed65728a939900f57505500de4" },
+  "public._audit_secao_registrar(text,jsonb,jsonb)": { antes: null, depois: "c9f1039175509464381939f52c08b39d" },
 };

@@ -71,8 +71,8 @@ const CATALOGOS = [
   "papeis", "cores", "cores_apelido", "categorias_produto", "categorias_tecido", "categorias_aviamento", "categorias_fornecedor", "categorias_terceirizado",
   "subcategorias1_produto", "subcategorias2_produto", "subcategorias_tecido", "subcategorias_aviamento", "tipos_insumo", "tipos_colaborador",
   "variantes_tecido", "variantes_aviamento", "ocs_etiqueta", "ocs_p_acabado", "ocs_importado", "grupos_produto", "linhas", "materiais_aviamento",
-  // rodada 2 (revisão I1 + "a verificar"): permissões do papel e os cadastros/planejamento que gravavam sem registro
-  "papel_permissoes", "etiquetas", "variantes_etiqueta", "enderecamento_tecido", "destinos_saida", "modelo_observacoes", "modelo_variante_fotos",
+  // rodada 2/3 (revisão I1 + "a verificar"): cadastros/planejamento que gravavam sem registro (papel_permissoes usa gatilho próprio fn_audit_papel_permissao na rodada 3)
+  "etiquetas", "variantes_etiqueta", "enderecamento_tecido", "destinos_saida", "modelo_observacoes", "modelo_variante_fotos",
   "armarios", "colecao_subcolecoes", "colecao_mixes", "otb_simulacoes",
 ] as const;
 /** GATILHO dividido: INSERT/DELETE sem filtro + UPDATE só quando muda algo que NÃO é carimbo, contador ou espelho. */
@@ -121,8 +121,6 @@ const INSERE: Record<(typeof CATALOGOS)[number], Ins> = {
   grupos_produto: (c, n) => id1(c, `INSERT INTO public.grupos_produto (tenant_id, nome) VALUES ($1, $2) RETURNING id`, [T, n]),
   linhas: (c, n) => id1(c, `INSERT INTO public.linhas (tenant_id, nome) VALUES ($1, $2) RETURNING id`, [T, n]),
   materiais_aviamento: (c, n) => id1(c, `INSERT INTO public.materiais_aviamento (tenant_id, nome) VALUES ($1, $2) RETURNING id`, [T, n]),
-  papel_permissoes: async (c, n) =>
-    id1(c, `INSERT INTO public.papel_permissoes (papel_id, tenant_id, pagina, pode_ver) VALUES ($1, $2, $3, true) RETURNING id`, [await INSERE.papeis(c, n + " papel"), T, n]),
   etiquetas: (c, n) => id1(c, `INSERT INTO public.etiquetas (tenant_id, nome) VALUES ($1, $2) RETURNING id`, [T, n]),
   variantes_etiqueta: async (c, n) =>
     id1(c, `INSERT INTO public.variantes_etiqueta (tenant_id, etiqueta_id, tamanho) VALUES ($1, $2, $3) RETURNING id`, [T, await INSERE.etiquetas(c, n + " etq"), n]),
@@ -1614,7 +1612,14 @@ describe.skipIf(!RODA)("auditoria global — 630000 (gatilhos) e 640000 (ações
         await c.query(`DELETE FROM public.papel_permissoes WHERE id = $1`, [id]);
         const l = (await rows(c, "papel_permissoes")).slice(n0);
         expect(l.map((x) => x.verbo), "criou, editou (o igual não conta), excluiu").toEqual(["criou", "editou", "excluiu"]);
-        for (const x of l) expect(x).toMatchObject({ tenant_id: T, user_id: UT, origem: "pessoa", registro_id: id, entidade: "Permissões do Papel" });
+        for (const x of l) {
+          expect(x).toMatchObject({ tenant_id: T, user_id: UT, origem: "pessoa", registro_id: papel, entidade: "Permissões do Papel" });
+          expect(x.descricao).toContain("planejamento");
+          expect(x.descricao).toContain("AUDG3 Papel direto");
+        }
+        expect(l[0].dados).toEqual({ planejamento: { de: "sem acesso", para: "ver" } });
+        expect(l[1].dados).toEqual({ planejamento: { de: "ver", para: "ver e editar" } });
+        expect(l[2].dados).toEqual({ planejamento: { de: "ver e editar", para: "sem acesso" } });
       });
     });
 
@@ -2181,11 +2186,155 @@ describe.skipIf(!RODA)("auditoria global — 630000 (gatilhos) e 640000 (ações
         await c.query(`SELECT set_config('app.confirmo_apagar_gatilhos_auditoria', '', false)`);
         for (const t of NOVOS) expect(await temGatilho(c, t), t).toBe(false);
         expect(await nGatilhos(c)).toBe(n0 - CATALOGOS.length - DIVIDIDOS.length * 2);
-        // rodada 2: o gatilho dos itens da OC de tecido, os 3 da exclusão das OCs e as 2 funções próprias saem; nada de terceiros
-        expect((await c.query(`SELECT count(*)::int AS n FROM pg_trigger WHERE NOT tgisinternal AND tgname IN ('audit_ocs_tecido_itens', 'audit_ocs_tecido_del_itens', 'audit_ocs_aviamento_del_itens', 'audit_ocs_etiqueta_del_itens')`)).rows[0].n, "os 4 gatilhos próprios saíram").toBe(0);
-        for (const sig of ["public.fn_audit_oc_tecido_item()", "public.fn_audit_oc_excluida()"]) expect(await md5Vivo(c, sig), `${sig} saiu`).toBeNull();
+        // rodada 2/3: os 5 gatilhos próprios (itens OC tecido, 3 exclusão OC, papel_permissoes) e as 3 funções próprias saem; nada de terceiros
+        expect((await c.query(`SELECT count(*)::int AS n FROM pg_trigger WHERE NOT tgisinternal AND tgname IN ('audit_ocs_tecido_itens', 'audit_papel_permissoes', 'audit_ocs_tecido_del_itens', 'audit_ocs_aviamento_del_itens', 'audit_ocs_etiqueta_del_itens')`)).rows[0].n, "os 5 gatilhos próprios saíram").toBe(0);
+        for (const sig of ["public.fn_audit_oc_tecido_item()", "public.fn_audit_oc_excluida()", "public.fn_audit_papel_permissao()"]) expect(await md5Vivo(c, sig), `${sig} saiu`).toBeNull();
         expect(await temGatilho(c, "users"), "os 33 de antes ficam").toBe(true);
         await dropAudgSePreciso(c);
+      });
+    });
+  });
+
+  // ───────────────────────── rodada 3 (R2-I1, R2-M1, R2-M2, R2-M3) ─────────────────────────
+  describe("rodada 3 — salvar_mix_padrao / salvar_colecao_pv DEFINER + seção, markup #n estável, insumos do card sem duplicar + perda %, guarda _del_itens", () => {
+    it("R2-I1 salvar_mix_padrao: DEFINER + página OTB + isolamento de loja + P0409; mudar só preço de linha grava 1 registro com autor e Preço mínimo/máximo; salvar igual = 0", async () => {
+      await withTx(async (c) => {
+        await aplica(c);
+        await semClaims(c);
+        const viz = await lojaVizinha(c);
+        const linA = await id1(c, `INSERT INTO public.linhas (tenant_id, nome) VALUES ($1, 'AUDG3 Mix Linha A') RETURNING id`, [T]);
+        const linB = await id1(c, `INSERT INTO public.linhas (tenant_id, nome) VALUES ($1, 'AUDG3 Mix Linha B') RETURNING id`, [viz.loja]);
+        await c.query(`UPDATE public.tenant_config SET modules = jsonb_set(coalesce(modules, '{}'::jsonb), '{otb}', 'true'::jsonb) WHERE tenant_id = $1`, [T]);
+        await comoUsuario(c);
+        // linha de outra loja = 42501
+        const eOutra = await erroDe(c, `SELECT public.salvar_mix_padrao(NULL, 'AUDG3 Padrao', $1::jsonb, NULL)`, [JSON.stringify([{ linha_id: linB, num_modelos: 2, preco_min: 100, preco_max: 200 }])]);
+        expect(eOutra.code).toBe("42501");
+        // cria padrão com 1 linha
+        const pad = await id1(c, `SELECT public.salvar_mix_padrao(NULL, 'AUDG3 Padrao', $1::jsonb, NULL) AS id`, [JSON.stringify([{ linha_id: linA, num_modelos: 2, a_parte: false, prof_cor: 5, cores: 2, preco_min: 100, preco_max: 200 }])]);
+        const rev0 = (await um<{ rev: number }>(c, `SELECT rev FROM public.mix_padroes WHERE id = $1`, [pad])).rev;
+        // salvar igual = 0 registros novos de mix_padroes
+        const n0 = await total(c, "mix_padroes", pad);
+        await c.query(`SELECT public.salvar_mix_padrao($1, 'AUDG3 Padrao', $2::jsonb, $3)`, [pad, JSON.stringify([{ linha_id: linA, num_modelos: 2, a_parte: false, prof_cor: 5, cores: 2, preco_min: 100, preco_max: 200 }]), rev0]);
+        expect(await total(c, "mix_padroes", pad), "salvar igual = 0").toBe(n0);
+        // mudar só preço mínimo da linha (cabeçalho igual) = 1 registro com autor e rótulo Preço mínimo
+        const rev1 = (await um<{ rev: number }>(c, `SELECT rev FROM public.mix_padroes WHERE id = $1`, [pad])).rev;
+        await c.query(`SELECT public.salvar_mix_padrao($1, 'AUDG3 Padrao', $2::jsonb, $3)`, [pad, JSON.stringify([{ linha_id: linA, num_modelos: 2, a_parte: false, prof_cor: 5, cores: 2, preco_min: 150, preco_max: 200 }]), rev1]);
+        const l = (await rows(c, "mix_padroes", pad)).slice(n0);
+        expect(l.length).toBe(1);
+        expect(l[0]).toMatchObject({ verbo: "editou", entidade: "Linhas do Padrão do Mix", user_id: UT, tenant_id: T });
+        expect(l[0].dados).toEqual({ "AUDG3 Mix Linha A · Preço mínimo": { de: 100, para: 150 } });
+        // P0409 com rev velho
+        const eRev = await erroDe(c, `SELECT public.salvar_mix_padrao($1, 'AUDG3 Padrao', $2::jsonb, $3)`, [pad, JSON.stringify([]), rev0]);
+        expect(eRev.code).toBe("P0409");
+        // usuário de outra loja sem permissão OTB = 42501 sem_permissao_pagina: otb; COM permissão OTB = Padrão não encontrado (isolamento de loja)
+        await semClaims(c);
+        const uViz = UID(91);
+        await criaUsuario(c, uViz, viz.loja, "user", "Usuario Vizinha");
+        await c.query(`INSERT INTO public.tenant_config (tenant_id, modules) VALUES ($1, '{"otb": true}'::jsonb) ON CONFLICT (tenant_id) DO UPDATE SET modules = jsonb_set(coalesce(tenant_config.modules, '{}'::jsonb), '{otb}', 'true'::jsonb)`, [viz.loja]);
+        await comoUsuario(c, uViz);
+        const eSemPerm = await erroDe(c, `SELECT public.salvar_mix_padrao($1, 'Hack', '[]'::jsonb, NULL)`, [pad]);
+        expect(eSemPerm.code).toBe("42501");
+        expect(eSemPerm.message).toMatch(/sem_permissao_pagina:\s*otb/);
+        await semClaims(c);
+        await c.query(`INSERT INTO public.user_permissions (user_id, tenant_id, pagina, pode_ver, pode_editar) VALUES ($1, $2, 'otb', true, true)`, [uViz, viz.loja]);
+        await comoUsuario(c, uViz);
+        const eB = await erroDe(c, `SELECT public.salvar_mix_padrao($1, 'Hack', '[]'::jsonb, NULL)`, [pad]);
+        expect(eB.message).toMatch(/Padrão não encontrado/);
+      });
+    });
+
+    it("R2-I1 salvar_colecao_pv: DEFINER + isolamento de loja + mudar só preço/qtd de item grava 1 registro 'Poder de Venda' com autor; salvar igual = 0", async () => {
+      await withTx(async (c) => {
+        await aplica(c);
+        await semClaims(c);
+        const viz = await lojaVizinha(c);
+        const linA = await id1(c, `INSERT INTO public.linhas (tenant_id, nome) VALUES ($1, 'AUDG3 PV Linha A') RETURNING id`, [T]);
+        const linB = await id1(c, `INSERT INTO public.linhas (tenant_id, nome) VALUES ($1, 'AUDG3 PV Linha B') RETURNING id`, [viz.loja]);
+        await c.query(`UPDATE public.tenant_config SET modules = jsonb_set(coalesce(modules, '{}'::jsonb), '{otb}', 'true'::jsonb) WHERE tenant_id = $1`, [T]);
+        await comoUsuario(c);
+        const eOutra = await erroDe(c, `SELECT public.salvar_colecao_pv(NULL, $1::jsonb, $2::jsonb)`, [
+          JSON.stringify({ nome: "AUDG3 PV Col" }),
+          JSON.stringify([{ nome: "Sub 1", itens: [{ linha_id: linB, prof_cor: 4, cores: 2, preco_min: 100, preco_max: 200, qtd_semanas: { "1": 2 } }] }]),
+        ]);
+        expect(eOutra.code).toBe("42501");
+        const col = await id1(c, `SELECT public.salvar_colecao_pv(NULL, $1::jsonb, $2::jsonb) AS id`, [
+          JSON.stringify({ nome: "AUDG3 PV Col" }),
+          JSON.stringify([{ nome: "Sub 1", itens: [{ linha_id: linA, prof_cor: 4, cores: 2, preco_min: 100, preco_max: 200, qtd_semanas: { "1": 2 } }] }]),
+        ]);
+        const subId = (await um<{ id: string }>(c, `SELECT id FROM public.colecao_subcolecoes WHERE colecao_id = $1 LIMIT 1`, [col])).id;
+        const n0 = await total(c, "colecoes", col);
+        // salvar igual = 0 registros
+        await c.query(`SELECT public.salvar_colecao_pv($1, $2::jsonb, $3::jsonb)`, [
+          col,
+          JSON.stringify({ nome: "AUDG3 PV Col" }),
+          JSON.stringify([{ id: subId, nome: "Sub 1", itens: [{ linha_id: linA, prof_cor: 4, cores: 2, preco_min: 100, preco_max: 200, qtd_semanas: { "1": 2 } }] }]),
+        ]);
+        expect(await total(c, "colecoes", col), "salvar igual = 0").toBe(n0);
+        // mudar só preço mínimo do item = 1 registro Poder de Venda com autor
+        await c.query(`SELECT public.salvar_colecao_pv($1, $2::jsonb, $3::jsonb)`, [
+          col,
+          JSON.stringify({ nome: "AUDG3 PV Col" }),
+          JSON.stringify([{ id: subId, nome: "Sub 1", itens: [{ linha_id: linA, prof_cor: 4, cores: 2, preco_min: 150, preco_max: 200, qtd_semanas: { "1": 5 } }] }]),
+        ]);
+        const l = (await rows(c, "colecoes", col)).slice(n0);
+        expect(l.length).toBe(1);
+        expect(l[0]).toMatchObject({ verbo: "editou", entidade: "Poder de Venda", user_id: UT, tenant_id: T });
+        expect(l[0].dados["Sub 1 / AUDG3 PV Linha A · Preço mínimo"]).toEqual({ de: 100, para: 150 });
+        expect(l[0].dados["Sub 1 / AUDG3 PV Linha A · Semanas"]).toEqual({ de: { "1": 2 }, para: { "1": 5 } });
+      });
+    });
+
+    it("R2-M1 markup: Linha e Grupo com o MESMO nome ('Acessórios') — 12 Salvar iguais = 0 registro falso", async () => {
+      await withTx(async (c) => {
+        await aplica(c);
+        await semClaims(c);
+        const col = await colecaoTeste(c, "AUDG3 R2-M1 col");
+        const lin = await id1(c, `INSERT INTO public.linhas (tenant_id, nome) VALUES ($1, 'AUDG3 Igual') RETURNING id`, [T]);
+        const grp = await id1(c, `INSERT INTO public.grupos_produto (tenant_id, nome) VALUES ($1, 'AUDG3 Igual') RETURNING id`, [T]);
+        const combs = [
+          { linha_id: lin, markup: 3.0, preco_min: 100, preco_max: 200 },
+          { grupo_id: grp, markup: 2.0, preco_min: 50, preco_max: 90 },
+        ];
+        await comoUsuario(c);
+        await c.query(`SELECT public._markup_arquitetura_salvar_core($1, 'colecao', $2, NULL, NULL, NULL, ARRAY[2.0, 3.0]::numeric[], $3::jsonb)`, [T, col, JSON.stringify(combs)]);
+        const n0 = await total(c, "markup_arquitetura");
+        for (let i = 0; i < 12; i++) {
+          await c.query(`SELECT public._markup_arquitetura_salvar_core($1, 'colecao', $2, NULL, NULL, NULL, ARRAY[2.0, 3.0]::numeric[], $3::jsonb)`, [T, col, JSON.stringify(combs)]);
+        }
+        expect(await total(c, "markup_arquitetura"), "12 salvar iguais = 0 falso").toBe(n0);
+      });
+    });
+
+    it("R2-M2 _salvar_etiquetas_modelo_core: 1 Salvar = 1 registro (não duplica com gatilho modelo_etiquetas) e grava mudança de perda (%)", async () => {
+      await withTx(async (c) => {
+        await aplica(c);
+        await semClaims(c);
+        const etq = await id1(c, `INSERT INTO public.etiquetas (tenant_id, nome) VALUES ($1, 'AUDG3 Tag') RETURNING id`, [T]);
+        const m = await id1(c, `INSERT INTO public.modelos (tenant_id, nome, status_planejamento) VALUES ($1, 'AUDG3 Card Insumo', 'planejado') RETURNING id`, [T]);
+        await comoUsuario(c);
+        const n0 = await total(c, "modelo_etiquetas");
+        await c.query(`SELECT public._salvar_etiquetas_modelo_core($1, $2::jsonb)`, [m, JSON.stringify([{ etiqueta_id: etq, consumo: 1, loss_percent: 5, custo_previsto: 2 }])]);
+        const l1 = (await rows(c, "modelo_etiquetas")).slice(n0);
+        expect(l1.length, "1 registro de seção, sem duplicar pelo gatilho de linha").toBe(1);
+        expect(l1[0].dados).toMatchObject({ "Insumo AUDG3 Tag · consumo": { de: null, para: 1 }, "Insumo AUDG3 Tag · perda (%)": { de: null, para: 5 } });
+        const rowId = (await um<{ id: string }>(c, `SELECT id FROM public.modelo_etiquetas WHERE modelo_id = $1 LIMIT 1`, [m])).id;
+        const n1 = await total(c, "modelo_etiquetas");
+        await c.query(`SELECT public._salvar_etiquetas_modelo_core($1, $2::jsonb)`, [m, JSON.stringify([{ id: rowId, etiqueta_id: etq, consumo: 1, loss_percent: 8, custo_previsto: 2 }])]);
+        const l2 = (await rows(c, "modelo_etiquetas")).slice(n1);
+        expect(l2.length, "mudar só perda (%) = 1 registro").toBe(1);
+        expect(l2[0].dados).toEqual({ "Insumo AUDG3 Tag · perda (%)": { de: 5, para: 8 } });
+      });
+    });
+
+    it("R2-M3 guarda de _del_itens recusa WHEN (false)", async () => {
+      await withTx(async (c) => {
+        await semClaims(c);
+        await aplica(c, "630000");
+        await c.query(`DROP TRIGGER audit_ocs_tecido_del_itens ON public.ocs_tecido`);
+        await c.query(`CREATE TRIGGER audit_ocs_tecido_del_itens BEFORE DELETE ON public.ocs_tecido FOR EACH ROW WHEN (false) EXECUTE FUNCTION public.fn_audit_oc_excluida()`);
+        const e = await erroDe(c, await corpoSemTxn(M630.mig));
+        expect(e.code).toBe("P0001");
+        expect(e.message).toMatch(/^audg630_conflito/);
       });
     });
   });

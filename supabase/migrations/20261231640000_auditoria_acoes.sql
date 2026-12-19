@@ -53,13 +53,16 @@
 --   public.salvar_oc_etiqueta(uuid,jsonb,jsonb,integer)  ANTES ad6c775a57fedcc38fb6711af63237c8  DEPOIS aaa03e0ff0f1f3128ed4ba59115afaf6
 --   public.reset_loja(uuid)  ANTES 32cebd6e81bf0ce0d2bd2235c3ac7e3b  DEPOIS 9273eca4b4db53175006da8e6d16e714
 --   public.regerar_skus_loja_aplicar(uuid,jsonb)  ANTES 90bed8b60f62326056025ec451a33ceb  DEPOIS f911af1bf50c83d5104be804abfc6ee0
+--   public.salvar_mix_padrao(uuid,text,jsonb,integer)  ANTES 91864b9eff8819912f73cb48cdd5a9bd  DEPOIS 9e0aa471e133594bb743b67cb3c92cf3
+--   public.salvar_colecao_pv(uuid,jsonb,jsonb)  ANTES 1828b8580ab356f056afa4aebeda0ec7  DEPOIS 9f08a7c014ea52915ea73c1faff1eb3c
+--   public._salvar_etiquetas_modelo_core(uuid,jsonb)  ANTES 9d4b01b372c560a4215c0fbb7eeea45a  DEPOIS a20ff847fb9d2b923d372c2c62f536d1
 --   public._audit_perms_snap(text,uuid)  ANTES (ausente: funcao NOVA)  DEPOIS d0d6a1776f74b84002fb3cfd10dc0f0b
 --   public._audit_perms_dif(jsonb,jsonb)  ANTES (ausente: funcao NOVA)  DEPOIS 0f087083b54bb3879ee4ac0419125c72
 --   public._audit_oc_itens_foto(text,uuid)  ANTES (ausente: funcao NOVA)  DEPOIS a2c60382a4ffceba2e27226fe8a14267
 --   public._audit_oc_itens_registrar(text,uuid,jsonb)  ANTES (ausente: funcao NOVA)  DEPOIS ce862598467b450bce9a94c7ff877933
 --   public._audit_oc_itens_excluida(text,uuid)  ANTES (ausente: funcao NOVA)  DEPOIS a8d8ef077e92344a140dc224ca3559a0
---   public._audit_secao_foto(text,jsonb)  ANTES (ausente: funcao NOVA)  DEPOIS a647b7ec8159db6f82a89bdf41d9da78
---   public._audit_secao_registrar(text,jsonb,jsonb)  ANTES (ausente: funcao NOVA)  DEPOIS d785213785fa1c534425dafe8c5c4cb3
+--   public._audit_secao_foto(text,jsonb)  ANTES (ausente: funcao NOVA)  DEPOIS 0deba8ed65728a939900f57505500de4
+--   public._audit_secao_registrar(text,jsonb,jsonb)  ANTES (ausente: funcao NOVA)  DEPOIS c9f1039175509464381939f52c08b39d
 -- Guarda: a 620000 esta viva (fn_audit md5 2b907aa7457ce5b39c94fa80b5f56ce1 e a _audit_acao no texto da 610000); cada funcao esta no ANTES ou no DEPOIS desta migration (idempotente; texto desconhecido = P0001 `audg640_texto`, NADA muda;
 -- uma funcao nova que o 64o trocou = PARE e gere uma 645000). Aplicar com a 630000 viva (a ordem do deploy), mas ela nao e exigida. HORARIO LIVRE: so catalogo (CREATE OR REPLACE), sem lock de tabela.
 -- ORDEM: depois da 630000. VOLTA (LIFO): 640000_down (devolve os 19 textos de antes e tira as 7 auxiliares) -> 630000_down_drop (os gatilhos proprios da 630000: sem o silencio deste Salvar o gatilho dos itens
@@ -106,7 +109,10 @@ BEGIN
       ('public._salvar_oc_aviamento_core(uuid,jsonb,jsonb,integer)', 'b00e6c195035f4588f492e306c4ca536', '464fc1048adf62c7f5724f4e13892dce'),
       ('public.salvar_oc_etiqueta(uuid,jsonb,jsonb,integer)', 'ad6c775a57fedcc38fb6711af63237c8', 'aaa03e0ff0f1f3128ed4ba59115afaf6'),
       ('public.reset_loja(uuid)', '32cebd6e81bf0ce0d2bd2235c3ac7e3b', '9273eca4b4db53175006da8e6d16e714'),
-      ('public.regerar_skus_loja_aplicar(uuid,jsonb)', '90bed8b60f62326056025ec451a33ceb', 'f911af1bf50c83d5104be804abfc6ee0')
+      ('public.regerar_skus_loja_aplicar(uuid,jsonb)', '90bed8b60f62326056025ec451a33ceb', 'f911af1bf50c83d5104be804abfc6ee0'),
+      ('public.salvar_mix_padrao(uuid,text,jsonb,integer)', '91864b9eff8819912f73cb48cdd5a9bd', '9e0aa471e133594bb743b67cb3c92cf3'),
+      ('public.salvar_colecao_pv(uuid,jsonb,jsonb)', '1828b8580ab356f056afa4aebeda0ec7', '9f08a7c014ea52915ea73c1faff1eb3c'),
+      ('public._salvar_etiquetas_modelo_core(uuid,jsonb)', '9d4b01b372c560a4215c0fbb7eeea45a', 'a20ff847fb9d2b923d372c2c62f536d1')
     ) AS x(sig, antes, depois) LOOP
     IF to_regprocedure(r.sig) IS NULL THEN
       RAISE EXCEPTION 'audg640_texto: % nao existe - nada foi mudado', r.sig USING ERRCODE = 'P0001';
@@ -122,8 +128,8 @@ BEGIN
       ('public._audit_oc_itens_foto(text,uuid)', 'a2c60382a4ffceba2e27226fe8a14267'),
       ('public._audit_oc_itens_registrar(text,uuid,jsonb)', 'ce862598467b450bce9a94c7ff877933'),
       ('public._audit_oc_itens_excluida(text,uuid)', 'a8d8ef077e92344a140dc224ca3559a0'),
-      ('public._audit_secao_foto(text,jsonb)', 'a647b7ec8159db6f82a89bdf41d9da78'),
-      ('public._audit_secao_registrar(text,jsonb,jsonb)', 'd785213785fa1c534425dafe8c5c4cb3')
+      ('public._audit_secao_foto(text,jsonb)', '0deba8ed65728a939900f57505500de4'),
+      ('public._audit_secao_registrar(text,jsonb,jsonb)', 'c9f1039175509464381939f52c08b39d')
     ) AS x(sig, depois) LOOP
     IF to_regprocedure(r.sig) IS NOT NULL AND md5(pg_get_functiondef(to_regprocedure(r.sig))) <> r.depois THEN
       RAISE EXCEPTION 'audg640_texto: % ja existe com texto desconhecido - nada foi mudado', r.sig USING ERRCODE = 'P0001';
@@ -465,7 +471,7 @@ DECLARE
   v_msg text;
   v_sqlstate text;
 BEGIN
-  -- Os nomes (linha, grupo, categoria, cor, modelo, subcolecao...) vem SO de cadastro DA LOJA do registro-pai (o escopo do markup, o armario, a colecao, o artigo ou a empresa - nunca a loja de quem chama):
+  -- Os nomes (linha, grupo, categoria, cor, modelo, subcolecao...) vem SO de cadastro DA LOJA do registro-pai (o escopo do markup, o armario, a colecao, o padrao do mix, o artigo ou a empresa - nunca a loja de quem chama):
   -- o id que a tela manda e livre, e um id de outra loja nao pode botar o nome dela na Auditoria. Id que existe e nao e da loja (ou nao existe) sai com o rotulo fixo "(cadastro nao encontrado)" - nao some em
   -- silencio. Cadastro global (loja nula) continua valendo.
   v_tenant := CASE _tipo
@@ -474,8 +480,10 @@ BEGIN
                 WHEN 'otb_semanas' THEN (SELECT c.tenant_id FROM public.colecoes c WHERE c.id = v_id)
                 WHEN 'artigo_cat' THEN (SELECT a.tenant_id FROM public.artigos a WHERE a.id = v_id)
                 WHEN 'empresa_cat' THEN (SELECT e.tenant_id FROM public.empresas e WHERE e.id = v_id)
+                WHEN 'mix_padrao' THEN (SELECT mp.tenant_id FROM public.mix_padroes mp WHERE mp.id = v_id)
+                WHEN 'colecao_pv' THEN (SELECT c.tenant_id FROM public.colecoes c WHERE c.id = v_id)
               END;
-  -- Foto de uma SECAO que o servidor apaga e regrava (markup, itens do armario, semanas do OTB, categorias do tecido e da empresa), no formato {linha: {campo: valor}}: a chave e o rotulo legivel da linha
+  -- Foto de uma SECAO que o servidor apaga e regrava (markup, itens do armario, semanas do OTB, padrao do mix, poder de venda, categorias do tecido e da empresa), no formato {linha: {campo: valor}}: a chave e o rotulo legivel da linha
   -- (nomes, nunca ids). So a auditoria usa: o Salvar tira a foto ANTES, regrava, e a _audit_secao_registrar compara. Fechada para quem faz login (como as outras auxiliares: quem chama e a RPC DEFINER).
   -- Foto que falha = NULO (nunca vazio, que valeria "tudo acrescentado") e a falha vai para audit_falhas: o Salvar nunca cai por causa do registro.
   IF _tipo = 'markup' THEN
@@ -489,9 +497,10 @@ BEGIN
          AND coalesce(f.mes_id, v_nil) = coalesce(nullif(_chave ->> 'mes_id', '')::uuid, v_nil)
          AND coalesce(f.ano_id, v_nil) = coalesce(nullif(_chave ->> 'ano_id', '')::uuid, v_nil)
       UNION ALL
-      SELECT x.rot || CASE WHEN count(*) OVER (PARTITION BY x.rot) > 1 THEN ' #' || row_number() OVER (PARTITION BY x.rot ORDER BY x.id) ELSE '' END, x.v
+      -- R2-M1: ordenacao deterministica pelos ids das dimensoes (nunca m.id, que nasce novo a cada Salvar)
+      SELECT x.rot || CASE WHEN count(*) OVER (PARTITION BY x.rot) > 1 THEN ' #' || row_number() OVER (PARTITION BY x.rot ORDER BY x.ord) ELSE '' END, x.v
         FROM (
-          SELECT m.id,
+          SELECT coalesce(m.linha_id::text, '') || '|' || coalesce(m.grupo_id::text, '') || '|' || coalesce(m.categoria_id::text, '') || '|' || coalesce(m.subcategoria1_id::text, '') || '|' || coalesce(m.categoria_tecido_id::text, '') || '|' || coalesce(m.subcategoria_tecido_id::text, '') AS ord,
                  replace(replace(coalesce(nullif(concat_ws(' / ', CASE WHEN m.linha_id IS NOT NULL AND l.id IS NULL THEN '(cadastro não encontrado)' ELSE l.nome END, CASE WHEN m.grupo_id IS NOT NULL AND g.id IS NULL THEN '(cadastro não encontrado)' ELSE g.nome END, CASE WHEN m.categoria_id IS NOT NULL AND ca.id IS NULL THEN '(cadastro não encontrado)' ELSE ca.nome END, CASE WHEN m.subcategoria1_id IS NOT NULL AND s1.id IS NULL THEN '(cadastro não encontrado)' ELSE s1.nome END, CASE WHEN m.categoria_tecido_id IS NOT NULL AND ct.id IS NULL THEN '(cadastro não encontrado)' ELSE ct.nome END, CASE WHEN m.subcategoria_tecido_id IS NOT NULL AND st.id IS NULL THEN '(cadastro não encontrado)' ELSE st.nome END), ''), 'Todas'), chr(183), '-'), '|', '/') AS rot,
                  jsonb_build_object('Markup', m.markup::float8, 'Preço mínimo', m.preco_min::float8, 'Preço máximo', m.preco_max::float8, 'Modelos alvo', m.modelos_alvo, 'Ocasião', m.ocasiao) AS v
             FROM public.markup_arquitetura m
@@ -510,9 +519,10 @@ BEGIN
     ) q;
   ELSIF _tipo = 'armario' THEN
     SELECT coalesce(jsonb_object_agg(q.k, q.v), '{}'::jsonb) INTO v_out FROM (
-      SELECT x.rot || CASE WHEN count(*) OVER (PARTITION BY x.rot) > 1 THEN ' #' || row_number() OVER (PARTITION BY x.rot ORDER BY x.id) ELSE '' END AS k, x.v
+      -- R2-M1: ordenacao deterministica por modelo|cor|apelido|ordem (nunca ai.id, que muda a cada Salvar)
+      SELECT x.rot || CASE WHEN count(*) OVER (PARTITION BY x.rot) > 1 THEN ' #' || row_number() OVER (PARTITION BY x.rot ORDER BY x.ord) ELSE '' END AS k, x.v
         FROM (
-          SELECT ai.id,
+          SELECT coalesce(ai.modelo_id::text, '') || '|' || coalesce(ai.cor_id::text, '') || '|' || coalesce(ai.cor_apelido_id::text, '') || '|' || lpad(coalesce(ai.ordem, 0)::text, 9, '0') AS ord,
                  replace(replace(btrim(coalesce(CASE WHEN ai.modelo_id IS NOT NULL AND mo.id IS NULL THEN '(cadastro não encontrado)' ELSE mo.nome END, '') || CASE WHEN cc.cor <> '' THEN ' - ' || cc.cor ELSE '' END), chr(183), '-'), '|', '/') AS rot,
                  jsonb_build_object('Posição', ai.ordem) AS v
             FROM public.armario_itens ai
@@ -567,6 +577,31 @@ BEGIN
             FROM public.empresa_categorias_servico j
             LEFT JOIN public.categorias_terceirizado ct ON ct.id = j.categoria_terceirizado_id AND coalesce(ct.tenant_id, v_tenant) = v_tenant
            WHERE j.empresa_id = v_id
+        ) x
+    ) q;
+  ELSIF _tipo = 'mix_padrao' THEN
+    SELECT coalesce(jsonb_object_agg(q.k, q.v), '{}'::jsonb) INTO v_out FROM (
+      SELECT x.rot || CASE WHEN count(*) OVER (PARTITION BY x.rot) > 1 THEN ' #' || row_number() OVER (PARTITION BY x.rot ORDER BY x.ord) ELSE '' END AS k, x.v
+        FROM (
+          SELECT coalesce(ml.linha_id::text, '') || '|' || lpad(coalesce(ml.ordem, 0)::text, 9, '0') AS ord,
+                 replace(replace(coalesce(CASE WHEN ml.linha_id IS NOT NULL AND l.id IS NULL THEN '(cadastro não encontrado)' ELSE l.nome END, 'Sem linha'), chr(183), '-'), '|', '/') AS rot,
+                 jsonb_build_object('Modelos', ml.num_modelos, 'À parte', ml.a_parte, 'Prof./cor', ml.prof_cor, 'Cores', ml.cores, 'Preço mínimo', ml.preco_min::float8, 'Preço máximo', ml.preco_max::float8) AS v
+            FROM public.mix_padrao_linhas ml
+            LEFT JOIN public.linhas l ON l.id = ml.linha_id AND coalesce(l.tenant_id, v_tenant) = v_tenant
+           WHERE ml.padrao_id = v_id
+        ) x
+    ) q;
+  ELSIF _tipo = 'colecao_pv' THEN
+    SELECT coalesce(jsonb_object_agg(q.k, q.v), '{}'::jsonb) INTO v_out FROM (
+      SELECT x.rot || CASE WHEN count(*) OVER (PARTITION BY x.rot) > 1 THEN ' #' || row_number() OVER (PARTITION BY x.rot ORDER BY x.ord) ELSE '' END AS k, x.v
+        FROM (
+          SELECT coalesce(ci.subcolecao_id::text, '') || '|' || coalesce(ci.linha_id::text, '') || '|' || lpad(coalesce(ci.ordem, 0)::text, 9, '0') AS ord,
+                 replace(replace(coalesce(CASE WHEN ci.subcolecao_id IS NOT NULL AND cs.id IS NULL THEN '(cadastro não encontrado)' ELSE cs.nome END, 'Coleção') || ' / ' || coalesce(CASE WHEN ci.linha_id IS NOT NULL AND l.id IS NULL THEN '(cadastro não encontrado)' ELSE l.nome END, 'Sem linha'), chr(183), '-'), '|', '/') AS rot,
+                 jsonb_build_object('À parte', ci.a_parte, 'Prof./cor', ci.prof_cor, 'Cores', ci.cores, 'Preço mínimo', ci.preco_min::float8, 'Preço máximo', ci.preco_max::float8, 'Semanas', ci.qtd_semanas) AS v
+            FROM public.colecao_pv_itens ci
+            LEFT JOIN public.colecao_subcolecoes cs ON cs.id = ci.subcolecao_id AND coalesce(cs.tenant_id, v_tenant) = v_tenant
+            LEFT JOIN public.linhas l ON l.id = ci.linha_id AND coalesce(l.tenant_id, v_tenant) = v_tenant
+           WHERE ci.colecao_id = v_id
         ) x
     ) q;
   END IF;
@@ -638,6 +673,12 @@ BEGIN
   ELSIF _tipo = 'empresa_cat' THEN
     v_ent := 'Categorias da Empresa'; v_tab := 'empresas'; v_rid := v_id;
     SELECT e.tenant_id, 'as categorias da empresa "' || coalesce(e.nome_fantasia, '?') || '"' INTO v_tenant, v_tit FROM public.empresas e WHERE e.id = v_id;
+  ELSIF _tipo = 'mix_padrao' THEN
+    v_ent := 'Linhas do Padrão do Mix'; v_tab := 'mix_padroes'; v_rid := v_id;
+    SELECT mp.tenant_id, 'as linhas do padrão do mix "' || coalesce(mp.nome, '?') || '"' INTO v_tenant, v_tit FROM public.mix_padroes mp WHERE mp.id = v_id;
+  ELSIF _tipo = 'colecao_pv' THEN
+    v_ent := 'Poder de Venda'; v_tab := 'colecoes'; v_rid := v_id;
+    SELECT c.tenant_id, 'os itens de poder de venda da coleção "' || coalesce(c.nome, '?') || '"' INTO v_tenant, v_tit FROM public.colecoes c WHERE c.id = v_id;
   ELSE
     RETURN;
   END IF;
@@ -718,7 +759,7 @@ GRANT EXECUTE ON FUNCTION public._audit_secao_foto(text,jsonb) TO service_role;
 REVOKE EXECUTE ON FUNCTION public._audit_secao_registrar(text,jsonb,jsonb) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public._audit_secao_registrar(text,jsonb,jsonb) TO service_role;
 
--- as 19 funcoes trocadas (CREATE OR REPLACE preserva a ACL de cada uma)
+-- as 22 funcoes trocadas (CREATE OR REPLACE preserva a ACL; salvar_mix_padrao/salvar_colecao_pv ganham REVOKE PUBLIC/anon explicito)
 CREATE OR REPLACE FUNCTION public.set_user_permissions(_user_id uuid, _tenant_id uuid, _perms jsonb)
  RETURNS void
  LANGUAGE plpgsql
@@ -2581,6 +2622,324 @@ BEGIN
 END
 $function$;
 
+CREATE OR REPLACE FUNCTION public.salvar_mix_padrao(_id uuid, _nome text, _linhas jsonb, _rev_base integer DEFAULT NULL::integer)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare v_id uuid := _id; v_lin jsonb; v_i int := 0; v_rev int; v_tenant uuid; v_antes jsonb := '{}'::jsonb;
+begin
+  if auth.uid() is null then raise exception 'Não autenticado'; end if;
+  if not public.tenant_module_enabled('otb') then raise exception 'Módulo otb não habilitado' using errcode='42501'; end if;
+  -- [auditoria global, R2-I1] DEFINER: exige pagina OTB, trava loja e valida linhas da propria loja (ou globais)
+  perform public._seg_exige_pagina('otb');
+  v_tenant := public.get_user_tenant_id();
+  if v_tenant is null or v_tenant = '00000000-0000-0000-0000-000000000000'::uuid then
+    raise exception 'Sem tenant' using errcode='42501';
+  end if;
+  if exists (
+    select 1 from jsonb_array_elements(coalesce(_linhas,'[]'::jsonb)) v
+    where nullif(v->>'linha_id','') is not null
+      and not exists (select 1 from public.linhas l where l.id = (v->>'linha_id')::uuid and coalesce(l.tenant_id, v_tenant) = v_tenant)
+  ) then
+    raise exception 'Linha de outra loja no padrão do mix.' using errcode='42501';
+  end if;
+  if coalesce(btrim(_nome), '') = '' then raise exception 'Informe o nome do padrão.'; end if;
+
+  -- Cada linha só pode aparecer UMA vez no padrão.
+  if exists (
+    select 1 from (
+      select v->>'linha_id' lid, count(*) c
+      from jsonb_array_elements(coalesce(_linhas,'[]'::jsonb)) v
+      where nullif(v->>'linha_id','') is not null group by 1 having count(*) > 1
+    ) x
+  ) then raise exception 'Linha repetida no padrão — cada linha só pode aparecer uma vez.'; end if;
+
+  if v_id is null then
+    insert into public.mix_padroes (tenant_id, nome) values (v_tenant, _nome) returning id into v_id;
+  else
+    -- trava otimista (Fase 3) — P0409 se outra pessoa salvou no meio. _rev_base null = bypass.
+    if _rev_base is not null then
+      select rev into v_rev from public.mix_padroes where id = v_id and tenant_id = v_tenant for update;
+      if v_rev is distinct from _rev_base then
+        raise exception 'conflito_versao: o registro foi salvo por outra pessoa' using errcode='P0409';
+      end if;
+    end if;
+    update public.mix_padroes set nome = _nome where id = v_id and tenant_id = v_tenant;
+    if not found then raise exception 'Padrão não encontrado.'; end if;
+    -- [auditoria global, R2-I1] foto das linhas ANTES de apagar e regravar
+    v_antes := public._audit_secao_foto('mix_padrao', jsonb_build_object('id', v_id));
+    delete from public.mix_padrao_linhas where padrao_id = v_id;
+  end if;
+
+  for v_lin in select value from jsonb_array_elements(coalesce(_linhas, '[]'::jsonb)) loop
+    insert into public.mix_padrao_linhas (tenant_id, padrao_id, linha_id, num_modelos, a_parte, prof_cor, cores, preco_min, preco_max, ordem)
+    values (v_tenant, v_id, nullif(v_lin->>'linha_id','')::uuid,
+            greatest(0, coalesce((v_lin->>'num_modelos')::int, 0)),
+            coalesce((v_lin->>'a_parte')::boolean, false),
+            greatest(0, coalesce((v_lin->>'prof_cor')::int, 0)),
+            greatest(0, coalesce((v_lin->>'cores')::int, 0)),
+            greatest(0, coalesce((v_lin->>'preco_min')::numeric, 0)),
+            greatest(0, coalesce((v_lin->>'preco_max')::numeric, 0)),
+            v_i);
+    v_i := v_i + 1;
+  end loop;
+  perform public._audit_secao_registrar('mix_padrao', jsonb_build_object('id', v_id), v_antes);
+  return v_id;
+end $function$;
+
+CREATE OR REPLACE FUNCTION public.salvar_colecao_pv(_id uuid, _header jsonb, _subcolecoes jsonb)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  v_id uuid := _id; v_sub jsonb; v_item jsonb; v_sub_id uuid; v_pid uuid;
+  v_si int := 0; v_ii int;
+  v_n_sub int; v_n_distintos int;
+  v_claimed uuid[] := '{}';
+  v_orfa text;
+  v_rev_base int := nullif(_header->>'rev_base','')::int;
+  v_rev int;
+  v_tenant uuid;
+  v_antes jsonb := '{}'::jsonb;
+begin
+  if auth.uid() is null then raise exception 'Não autenticado'; end if;
+  if not public.tenant_module_enabled('otb') then raise exception 'Módulo otb não habilitado' using errcode='42501'; end if;
+  -- [auditoria global, R2-I1] DEFINER: exige pagina OTB, trava loja e valida cadastros da propria loja (mes/ano aceitam global)
+  perform public._seg_exige_pagina('otb');
+  v_tenant := public.get_user_tenant_id();
+  if v_tenant is null or v_tenant = '00000000-0000-0000-0000-000000000000'::uuid then
+    raise exception 'Sem tenant' using errcode='42501';
+  end if;
+  if nullif(_header->>'mes_id','') is not null
+     and not exists (select 1 from public.meses where id = (_header->>'mes_id')::uuid and coalesce(tenant_id, v_tenant) = v_tenant) then
+    raise exception 'Mês de outra loja na coleção.' using errcode='42501';
+  end if;
+  if nullif(_header->>'ano_id','') is not null
+     and not exists (select 1 from public.anos where id = (_header->>'ano_id')::uuid and coalesce(tenant_id, v_tenant) = v_tenant) then
+    raise exception 'Ano de outra loja na coleção.' using errcode='42501';
+  end if;
+  if exists (
+    select 1
+    from jsonb_array_elements(coalesce(_subcolecoes,'[]'::jsonb)) s
+    cross join lateral jsonb_array_elements(coalesce(s.value->'itens','[]'::jsonb)) it
+    where nullif(it.value->>'linha_id','') is not null
+      and not exists (select 1 from public.linhas l where l.id = (it.value->>'linha_id')::uuid and coalesce(l.tenant_id, v_tenant) = v_tenant)
+  ) then
+    raise exception 'Linha de outra loja na coleção.' using errcode='42501';
+  end if;
+  if coalesce(btrim(_header->>'nome'), '') = '' then raise exception 'Informe o nome da coleção.'; end if;
+
+  if exists (select 1 from jsonb_array_elements(coalesce(_subcolecoes,'[]'::jsonb)) e where coalesce(btrim(e.value->>'nome'),'') = '') then
+    raise exception 'Cada subcoleção precisa de um nome.';
+  end if;
+  select count(*), count(distinct lower(btrim(e.value->>'nome'))) into v_n_sub, v_n_distintos
+    from jsonb_array_elements(coalesce(_subcolecoes,'[]'::jsonb)) e;
+  if v_n_sub <> v_n_distintos then raise exception 'Há subcoleções com o mesmo nome — use nomes distintos.'; end if;
+  if nullif(_header->>'mix_padrao_id','') is not null
+     and not exists (select 1 from public.mix_padroes where id = (_header->>'mix_padrao_id')::uuid and tenant_id = public.get_user_tenant_id()) then
+    raise exception 'Padrão do mix inválido.';
+  end if;
+
+  if v_id is null then
+    insert into public.colecoes (tenant_id, nome, tipo, mes_id, ano_id, mix_padrao_id, poder_venda_meta, perda_markup, status)
+    values (v_tenant, _header->>'nome', 'poder_venda', nullif(_header->>'mes_id','')::uuid, nullif(_header->>'ano_id','')::uuid,
+            nullif(_header->>'mix_padrao_id','')::uuid, nullif(_header->>'poder_venda_meta','')::numeric,
+            greatest(0, coalesce((_header->>'perda_markup')::numeric, 25)), 'rascunho')
+    returning id into v_id;
+  else
+    -- trava otimista (Fase 3) — P0409 se outra pessoa salvou no meio. rev_base null = bypass.
+    if v_rev_base is not null then
+      select otb_rev into v_rev from public.colecoes where id = v_id and tipo = 'poder_venda' and tenant_id = v_tenant for update;
+      if v_rev is distinct from v_rev_base then
+        raise exception 'conflito_versao: o registro foi salvo por outra pessoa' using errcode='P0409';
+      end if;
+    end if;
+    update public.colecoes set
+      nome = _header->>'nome', mes_id = nullif(_header->>'mes_id','')::uuid, ano_id = nullif(_header->>'ano_id','')::uuid,
+      mix_padrao_id = nullif(_header->>'mix_padrao_id','')::uuid, poder_venda_meta = nullif(_header->>'poder_venda_meta','')::numeric,
+      perda_markup = greatest(0, coalesce((_header->>'perda_markup')::numeric, 25))
+    where id = v_id and tipo = 'poder_venda' and tenant_id = v_tenant;
+    if not found then raise exception 'Coleção não encontrada.'; end if;
+    -- [auditoria global, R2-I1] foto dos itens de poder de venda ANTES de apagar e regravar
+    v_antes := public._audit_secao_foto('colecao_pv', jsonb_build_object('id', v_id));
+    -- Itens (filhos das subcoleções) são derivados/baratos: regrava do zero.
+    delete from public.colecao_pv_itens where colecao_id = v_id;
+  end if;
+
+  -- UPSERT das subcoleções PRESERVANDO IDs (NÃO apaga+reinsere — isso cascateava plan_tecido).
+  for v_sub in select value from jsonb_array_elements(coalesce(_subcolecoes, '[]'::jsonb)) loop
+    v_pid := nullif(v_sub->>'id','')::uuid;
+    v_sub_id := null;
+    if v_pid is not null and exists (select 1 from public.colecao_subcolecoes where id = v_pid and colecao_id = v_id) then
+      v_sub_id := v_pid;                                  -- casa por id
+    else
+      select cs.id into v_sub_id from public.colecao_subcolecoes cs  -- na falta, casa por nome
+       where cs.colecao_id = v_id and lower(btrim(cs.nome)) = lower(btrim(v_sub->>'nome'))
+         and not (cs.id = any(v_claimed))
+       order by cs.ordem limit 1;
+    end if;
+
+    if v_sub_id is not null then
+      update public.colecao_subcolecoes set
+        nome = btrim(v_sub->>'nome'), ordem = v_si,
+        data_lancamento = nullif(v_sub->>'data_lancamento','')::date,
+        datas_semanas = coalesce(v_sub->'datas_semanas', '{}'::jsonb),
+        semanas = coalesce((select array_agg(x::int order by x::int) from jsonb_array_elements_text(coalesce(v_sub->'semanas','[]'::jsonb)) x), '{}'::int[])
+      where id = v_sub_id;
+    else
+      insert into public.colecao_subcolecoes (tenant_id, colecao_id, nome, ordem, data_lancamento, datas_semanas, semanas)
+      values (v_tenant, v_id, btrim(v_sub->>'nome'), v_si, nullif(v_sub->>'data_lancamento','')::date,
+              coalesce(v_sub->'datas_semanas', '{}'::jsonb),
+              coalesce((select array_agg(x::int order by x::int) from jsonb_array_elements_text(coalesce(v_sub->'semanas','[]'::jsonb)) x), '{}'::int[]))
+      returning id into v_sub_id;
+    end if;
+    v_claimed := v_claimed || v_sub_id;
+    v_si := v_si + 1;
+
+    v_ii := 0;
+    for v_item in select value from jsonb_array_elements(coalesce(v_sub->'itens', '[]'::jsonb)) loop
+      insert into public.colecao_pv_itens (tenant_id, colecao_id, subcolecao_id, linha_id, a_parte, prof_cor, cores,
+        preco_min, preco_max, qtd_semanas, ordem)
+      values (v_tenant, v_id, v_sub_id, nullif(v_item->>'linha_id','')::uuid,
+              coalesce((v_item->>'a_parte')::boolean, false),
+              greatest(0, coalesce((v_item->>'prof_cor')::int, 0)), greatest(0, coalesce((v_item->>'cores')::int, 0)),
+              greatest(0, coalesce((v_item->>'preco_min')::numeric, 0)), greatest(0, coalesce((v_item->>'preco_max')::numeric, 0)),
+              coalesce(v_item->'qtd_semanas', '{}'::jsonb), v_ii);
+      v_ii := v_ii + 1;
+    end loop;
+  end loop;
+
+  -- Remoções: subcoleção que existia e não foi reivindicada. Bloqueia se tem Plan. Tecido.
+  select cs.nome into v_orfa
+    from public.colecao_subcolecoes cs
+    join public.plan_tecido_subcolecoes pts on pts.subcolecao_id = cs.id
+   where cs.colecao_id = v_id and not (cs.id = any(v_claimed))
+   order by cs.ordem limit 1;
+  if v_orfa is not null then
+    raise exception 'A subcoleção "%" tem Planejamento de Tecido vinculado — remova o planejamento dela antes de excluí-la.', v_orfa using errcode='P0001';
+  end if;
+  delete from public.colecao_subcolecoes where colecao_id = v_id and not (id = any(v_claimed));
+
+  perform public._audit_secao_registrar('colecao_pv', jsonb_build_object('id', v_id), v_antes);
+  return v_id;
+end $function$;
+
+CREATE OR REPLACE FUNCTION public._salvar_etiquetas_modelo_core(_modelo_id uuid, _etiquetas jsonb)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_tenant uuid;
+  r record;
+  v_manter uuid[] := '{}';
+  v_novo uuid;
+  -- [auditoria global, R2-M2] estado ANTERIOR por etiqueta_id|cor_id -> {c: consumo, l: loss_percent}; cala o gatilho de linha modelo_etiquetas so aqui dentro
+  v_aud_antes jsonb;
+  v_aud_diff jsonb;
+  v_sil text;
+BEGIN
+  IF jsonb_typeof(_etiquetas) IS DISTINCT FROM 'array' THEN
+    RAISE EXCEPTION 'etiquetas_invalidas: esperado uma lista' USING ERRCODE = 'P0001';
+  END IF;
+
+  SELECT m.tenant_id INTO v_tenant FROM public.modelos m WHERE m.id = _modelo_id;
+  IF v_tenant IS NULL THEN
+    RAISE EXCEPTION 'nao_encontrado: modelo' USING ERRCODE = 'P0002';
+  END IF;
+
+  -- [fechamento Task 3] custo fechado trava a composicao do custo (RPC de ficha, DEFINER - a trava mora DENTRO).
+  -- Permite o aplicador de custo (GUC app.custo_sistema='on'); recusa escrita de usuario (auth.uid()) com custo fechado.
+  PERFORM public._custo_fechado_barra(_modelo_id, true);
+
+  -- [auditoria global, R2-M2] fotografa o estado ANTERIOR (consumo + loss_percent por etiqueta_id|cor_id) e cala o gatilho de linha modelo_etiquetas (evita registro em dobro)
+  SELECT jsonb_object_agg(etiqueta_id::text||'|'||COALESCE(cor_id::text,'-'), jsonb_build_object('c', consumo, 'l', loss_percent))
+    INTO v_aud_antes FROM public.modelo_etiquetas WHERE modelo_id = _modelo_id;
+  v_sil := coalesce(current_setting('app.audit_silencio', true), '');
+  PERFORM set_config('app.audit_silencio', CASE WHEN v_sil = '' THEN 'modelo_etiquetas' ELSE v_sil || ',modelo_etiquetas' END, true);
+
+  -- Linhas validas, com a posicao entre as validas (planoEtiquetas: numero = i + 1 sobre o filtro).
+  FOR r IN
+    SELECT
+      NULLIF(x.e->>'id', '')::uuid                                   AS id,
+      (x.e->>'etiqueta_id')::uuid                                    AS etiqueta_id,
+      NULLIF(x.e->>'cor_id', '')::uuid                               AS cor_id,
+      row_number() OVER (ORDER BY x.ord)::int                        AS numero,
+      round(COALESCE(NULLIF(x.e->>'consumo', '')::numeric, 0), 4)        AS consumo,
+      round(COALESCE(NULLIF(x.e->>'loss_percent', '')::numeric, 0), 2)   AS loss_percent,
+      round(COALESCE(NULLIF(x.e->>'custo_previsto', '')::numeric, 0), 2) AS custo_previsto
+    FROM jsonb_array_elements(_etiquetas) WITH ORDINALITY AS x(e, ord)
+    WHERE NULLIF(x.e->>'etiqueta_id', '') IS NOT NULL
+    ORDER BY x.ord
+  LOOP
+    IF r.id IS NOT NULL THEN
+      v_manter := v_manter || r.id;
+      UPDATE public.modelo_etiquetas me
+         SET etiqueta_id = r.etiqueta_id, cor_id = r.cor_id, numero = r.numero,
+             consumo = r.consumo, loss_percent = r.loss_percent, custo_previsto = r.custo_previsto
+       WHERE me.id = r.id AND me.modelo_id = _modelo_id
+         AND (me.etiqueta_id IS DISTINCT FROM r.etiqueta_id OR me.cor_id IS DISTINCT FROM r.cor_id
+              OR me.numero IS DISTINCT FROM r.numero OR me.consumo IS DISTINCT FROM r.consumo
+              OR me.loss_percent IS DISTINCT FROM r.loss_percent OR me.custo_previsto IS DISTINCT FROM r.custo_previsto);
+      IF NOT FOUND AND NOT EXISTS (SELECT 1 FROM public.modelo_etiquetas me WHERE me.id = r.id AND me.modelo_id = _modelo_id) THEN
+        -- id que nao e deste modelo (ou sumiu): nunca grava calado nem recria com outro id.
+        RAISE EXCEPTION 'nao_encontrado: etiqueta' USING ERRCODE = 'P0002';
+      END IF;
+    ELSE
+      INSERT INTO public.modelo_etiquetas (tenant_id, modelo_id, etiqueta_id, cor_id, numero, consumo, loss_percent, custo_previsto)
+      VALUES (v_tenant, _modelo_id, r.etiqueta_id, r.cor_id, r.numero, r.consumo, r.loss_percent, r.custo_previsto)
+      RETURNING id INTO v_novo;
+      -- a linha recem-criada tambem e "mantida" (senao o DELETE abaixo a apagaria).
+      v_manter := v_manter || v_novo;
+    END IF;
+  END LOOP;
+
+  -- Apaga so as linhas DESTE modelo que o estado completo nao manteve.
+  DELETE FROM public.modelo_etiquetas me
+   WHERE me.modelo_id = _modelo_id AND NOT (me.id = ANY (v_manter));
+  PERFORM set_config('app.audit_silencio', v_sil, true);
+
+  -- [auditoria global, R2-M2] DIFF RESUMIDO dos Insumos (consumo + perda % por etiqueta_id|cor_id; nomes so da loja do card). Protegido: nunca derruba o Salvar.
+  BEGIN
+    WITH antes AS (SELECT COALESCE(v_aud_antes, '{}'::jsonb) m),
+         depois AS (SELECT COALESCE(jsonb_object_agg(etiqueta_id::text||'|'||COALESCE(cor_id::text,'-'), jsonb_build_object('c', consumo, 'l', loss_percent)), '{}'::jsonb) m
+                    FROM public.modelo_etiquetas WHERE modelo_id = _modelo_id),
+         chaves AS (SELECT DISTINCT k FROM antes a, depois d, jsonb_object_keys(a.m || d.m) k),
+         rot AS (
+           SELECT k,
+                  'Insumo ' || COALESCE((SELECT e.nome FROM public.etiquetas e WHERE e.id = split_part(k,'|',1)::uuid AND coalesce(e.tenant_id, v_tenant) = v_tenant), '(cadastro não encontrado)')
+                    || CASE WHEN split_part(k,'|',2) <> '-'
+                            THEN ' (' || COALESCE((SELECT c.nome FROM public.cores c WHERE c.id = split_part(k,'|',2)::uuid AND coalesce(c.tenant_id, v_tenant) = v_tenant), '(cadastro não encontrado)') || ')'
+                            ELSE '' END AS base,
+                  (SELECT (m->k->'c')::numeric FROM antes) AS c_de,
+                  (SELECT (m->k->'c')::numeric FROM depois) AS c_para,
+                  (SELECT (m->k->'l')::numeric FROM antes) AS l_de,
+                  (SELECT (m->k->'l')::numeric FROM depois) AS l_para
+             FROM chaves
+         ),
+         linhas AS (
+           SELECT base || ' · consumo' AS chave, jsonb_build_object('de', c_de, 'para', c_para) AS val FROM rot WHERE c_de IS DISTINCT FROM c_para
+           UNION ALL
+           SELECT base || ' · perda (%)' AS chave, jsonb_build_object('de', l_de, 'para', l_para) AS val FROM rot WHERE l_de IS DISTINCT FROM l_para
+         )
+    SELECT jsonb_object_agg(chave, val) INTO v_aud_diff FROM linhas;
+    PERFORM public._audit_evento_secao(_modelo_id, v_tenant, 'Insumos', 'modelo_etiquetas', v_aud_diff);
+  EXCEPTION WHEN OTHERS THEN
+    NULL; -- a auditoria NUNCA derruba o Salvar
+  END;
+END
+$function$;
+
+REVOKE EXECUTE ON FUNCTION public.salvar_mix_padrao(uuid,text,jsonb,integer) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.salvar_mix_padrao(uuid,text,jsonb,integer) TO authenticated, service_role;
+REVOKE EXECUTE ON FUNCTION public.salvar_colecao_pv(uuid,jsonb,jsonb) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.salvar_colecao_pv(uuid,jsonb,jsonb) TO authenticated, service_role;
+
 DO $pos$
 DECLARE
   r record;
@@ -2605,13 +2964,16 @@ BEGIN
       ('public.salvar_oc_etiqueta(uuid,jsonb,jsonb,integer)', 'aaa03e0ff0f1f3128ed4ba59115afaf6', 'salvar_oc_etiqueta', true, 2),
       ('public.reset_loja(uuid)', '9273eca4b4db53175006da8e6d16e714', 'reset_loja', true, 1),
       ('public.regerar_skus_loja_aplicar(uuid,jsonb)', 'f911af1bf50c83d5104be804abfc6ee0', 'regerar_skus_loja_aplicar', true, 1),
+      ('public.salvar_mix_padrao(uuid,text,jsonb,integer)', '9e0aa471e133594bb743b67cb3c92cf3', 'salvar_mix_padrao', true, 1),
+      ('public.salvar_colecao_pv(uuid,jsonb,jsonb)', '9f08a7c014ea52915ea73c1faff1eb3c', 'salvar_colecao_pv', true, 1),
+      ('public._salvar_etiquetas_modelo_core(uuid,jsonb)', 'a20ff847fb9d2b923d372c2c62f536d1', '_salvar_etiquetas_modelo_core', false, 1),
       ('public._audit_perms_snap(text,uuid)', 'd0d6a1776f74b84002fb3cfd10dc0f0b', '_audit_perms_snap', false, 1),
       ('public._audit_perms_dif(jsonb,jsonb)', '0f087083b54bb3879ee4ac0419125c72', '_audit_perms_dif', false, 1),
       ('public._audit_oc_itens_foto(text,uuid)', 'a2c60382a4ffceba2e27226fe8a14267', '_audit_oc_itens_foto', false, 1),
       ('public._audit_oc_itens_registrar(text,uuid,jsonb)', 'ce862598467b450bce9a94c7ff877933', '_audit_oc_itens_registrar', false, 1),
       ('public._audit_oc_itens_excluida(text,uuid)', 'a8d8ef077e92344a140dc224ca3559a0', '_audit_oc_itens_excluida', false, 1),
-      ('public._audit_secao_foto(text,jsonb)', 'a647b7ec8159db6f82a89bdf41d9da78', '_audit_secao_foto', false, 1),
-      ('public._audit_secao_registrar(text,jsonb,jsonb)', 'd785213785fa1c534425dafe8c5c4cb3', '_audit_secao_registrar', false, 1)
+      ('public._audit_secao_foto(text,jsonb)', '0deba8ed65728a939900f57505500de4', '_audit_secao_foto', false, 1),
+      ('public._audit_secao_registrar(text,jsonb,jsonb)', 'c9f1039175509464381939f52c08b39d', '_audit_secao_registrar', false, 1)
     ) AS x(sig, depois, nome, rpc, n) LOOP
     IF md5(pg_get_functiondef(to_regprocedure(r.sig))) <> r.depois THEN
       RAISE EXCEPTION 'audg640_pos: % ficou com md5 diferente do esperado', r.sig USING ERRCODE = 'P0001';

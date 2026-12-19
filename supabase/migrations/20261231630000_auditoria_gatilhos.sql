@@ -1,10 +1,10 @@
 -- Auditoria global (Deploy B, Task 3, parte 1 de 2): os GATILHOS do fn_audit nas tabelas que ate hoje gravavam sem deixar registro (desenho 4.3 + D6) + os gatilhos PROPRIOS dos itens da OC de tecido e da
--- exclusao das OCs (rodada 2). SO acrescenta: 47 gatilhos do fn_audit, 2 funcoes de gatilho NOVAS (fn_audit_oc_tecido_item, fn_audit_oc_excluida) e os gatilhos delas; nenhuma funcao existente e trocada
+-- exclusao das OCs (rodada 2). SO acrescenta: 46 gatilhos do fn_audit, 2 funcoes de gatilho NOVAS (fn_audit_oc_tecido_item, fn_audit_oc_excluida) e os gatilhos delas; nenhuma funcao existente e trocada
 -- (a 640000 troca as de acao) e nenhuma tabela muda. Plano: docs/superpowers/plans/2026-12-18-auditoria-global.md (Task 3); relatorio: .superpowers/sdd/2026-12-18-auditoria-global/task-3-report.md.
 --   Regra da casa (D6): a escrita NO LUGAR (insert/update/delete de uma linha) = GATILHO; a que APAGA E REGRAVA tudo = SECAO (1 registro gravado pela funcao, na 640000).
---   40 tabelas, 47 gatilhos `AFTER ... FOR EACH ROW EXECUTE FUNCTION fn_audit()` (+ os gatilhos proprios, abaixo):
+--   39 tabelas, 46 gatilhos `AFTER ... FOR EACH ROW EXECUTE FUNCTION fn_audit()` (+ os gatilhos proprios, abaixo):
 --     simples (INSERT, UPDATE e DELETE; nome audit_<tabela>):
---       papeis, cores, cores_apelido, categorias_produto, categorias_tecido, categorias_aviamento, categorias_fornecedor, categorias_terceirizado, subcategorias1_produto, subcategorias2_produto, subcategorias_tecido, subcategorias_aviamento, tipos_insumo, tipos_colaborador, variantes_tecido, variantes_aviamento, ocs_etiqueta, ocs_p_acabado, ocs_importado, grupos_produto, linhas, materiais_aviamento, papel_permissoes, etiquetas, variantes_etiqueta, enderecamento_tecido, destinos_saida, modelo_observacoes, modelo_variante_fotos, armarios, colecao_subcolecoes, colecao_mixes, otb_simulacoes
+--       papeis, cores, cores_apelido, categorias_produto, categorias_tecido, categorias_aviamento, categorias_fornecedor, categorias_terceirizado, subcategorias1_produto, subcategorias2_produto, subcategorias_tecido, subcategorias_aviamento, tipos_insumo, tipos_colaborador, variantes_tecido, variantes_aviamento, ocs_etiqueta, ocs_p_acabado, ocs_importado, grupos_produto, linhas, materiais_aviamento, etiquetas, variantes_etiqueta, enderecamento_tecido, destinos_saida, modelo_observacoes, modelo_variante_fotos, armarios, colecao_subcolecoes, colecao_mixes, otb_simulacoes
 --     divididos em 2 (INSERT/DELETE sem filtro + UPDATE `audit_<tabela>_upd` com WHEN, porque o WHEN de um gatilho de varios eventos nao pode citar OLD; o UPDATE so grava quando muda algo que NAO e carimbo,
 --     contador ou espelho):
 --       colecoes (otb_rev soma 1 em todo UPDATE, inclusive o `set id = id` do Plan. Tecido), ocs_p_acabado_itens e ocs_importado_itens (a `ordem` e empurrada +1000000 e renumerada em todo Salvar da OC),
@@ -23,6 +23,7 @@
 -- ACCEPTED-MD5 (md5 do pg_get_functiondef; funcoes NOVAS, sem ANTES):
 --   fn_audit_oc_tecido_item()  DEPOIS e2ef43f575cb316e75614a18b13fd4f9
 --   fn_audit_oc_excluida()     DEPOIS 36c2884668ed231603346a80cf476408
+--   fn_audit_papel_permissao() DEPOIS 332b8f8ac09c9e5b509e48d9111b1d3a
 -- Guarda: a 620000 esta viva (fn_audit no texto dela, md5 2b907aa7457ce5b39c94fa80b5f56ce1, e a _audit_acao, _audit_verbo e _audit_ficha existem); todas as tabelas existem; gatilho de mesmo nome com OUTRA funcao, OUTROS eventos, outro
 -- momento ou outro filtro (a DEFINICAO inteira: eventos, AFTER por linha, WHEN e a lista de chaves dele) = P0001 `audg630_conflito`; uma das 2 funcoes novas ja existindo com texto desconhecido = P0001
 -- `audg630_texto` (NADA muda). Idempotente: reaplicar nao cria nada de novo. CREATE TRIGGER toma SHARE ROW EXCLUSIVE em cada tabela por um instante (escrita espera): HORARIO CALMO; lock_timeout 1500ms (55P03 = nada mudou, rode de novo).
@@ -50,7 +51,8 @@ BEGIN
   END IF;
   FOR r IN SELECT * FROM (VALUES
       ('public.fn_audit_oc_tecido_item()', 'e2ef43f575cb316e75614a18b13fd4f9'),
-      ('public.fn_audit_oc_excluida()', '36c2884668ed231603346a80cf476408')
+      ('public.fn_audit_oc_excluida()', '36c2884668ed231603346a80cf476408'),
+      ('public.fn_audit_papel_permissao()', '332b8f8ac09c9e5b509e48d9111b1d3a')
     ) AS x(sig, depois) LOOP
     IF to_regprocedure(r.sig) IS NOT NULL AND md5(pg_get_functiondef(to_regprocedure(r.sig))) <> r.depois THEN
       RAISE EXCEPTION 'audg630_texto: % ja existe com texto desconhecido - nada foi mudado', r.sig USING ERRCODE = 'P0001';
@@ -79,7 +81,6 @@ BEGIN
       ('grupos_produto'),
       ('linhas'),
       ('materiais_aviamento'),
-      ('papel_permissoes'),
       ('etiquetas'),
       ('variantes_etiqueta'),
       ('enderecamento_tecido'),
@@ -97,7 +98,7 @@ BEGIN
       ('produtos_importados'),
       ('modelo_etiquetas'),
       ('mix_padroes')
-      , ('ocs_tecido'), ('ocs_tecido_itens'), ('ocs_aviamento'), ('ocs_etiqueta')
+      , ('ocs_tecido'), ('ocs_tecido_itens'), ('ocs_aviamento'), ('ocs_etiqueta'), ('papel_permissoes')
     ) AS x(tabela) LOOP
     IF to_regclass('public.' || r.tabela) IS NULL THEN
       RAISE EXCEPTION 'audg630_tabela: public.% nao existe - nada foi mudado', r.tabela USING ERRCODE = 'P0001';
@@ -126,7 +127,6 @@ BEGIN
       ('grupos_produto', 'audit_grupos_produto', 'AFTER INSERT OR UPDATE OR DELETE', NULL::text, 28, NULL::text, false),
       ('linhas', 'audit_linhas', 'AFTER INSERT OR UPDATE OR DELETE', NULL::text, 28, NULL::text, false),
       ('materiais_aviamento', 'audit_materiais_aviamento', 'AFTER INSERT OR UPDATE OR DELETE', NULL::text, 28, NULL::text, false),
-      ('papel_permissoes', 'audit_papel_permissoes', 'AFTER INSERT OR UPDATE OR DELETE', NULL::text, 28, NULL::text, false),
       ('etiquetas', 'audit_etiquetas', 'AFTER INSERT OR UPDATE OR DELETE', NULL::text, 28, NULL::text, false),
       ('variantes_etiqueta', 'audit_variantes_etiqueta', 'AFTER INSERT OR UPDATE OR DELETE', NULL::text, 28, NULL::text, false),
       ('enderecamento_tecido', 'audit_enderecamento_tecido', 'AFTER INSERT OR UPDATE OR DELETE', NULL::text, 28, NULL::text, false),
@@ -160,24 +160,29 @@ BEGIN
       RAISE EXCEPTION 'audg630_conflito: ja existe o gatilho % em public.% com outra funcao, outros eventos ou outro filtro (%) - nada foi mudado', r.nome, r.tabela, v USING ERRCODE = 'P0001';
     END IF;
   END LOOP;
-  SELECT t.tgfoid::regprocedure::text INTO v FROM pg_trigger t
+  SELECT t.tgfoid::regprocedure::text, t.tgtype, pg_get_triggerdef(t.oid) INTO v, v_tipo, v_def FROM pg_trigger t
    WHERE NOT t.tgisinternal AND t.tgrelid = 'public.ocs_tecido_itens'::regclass AND t.tgname = 'audit_ocs_tecido_itens';
-  IF FOUND AND v <> 'fn_audit_oc_tecido_item()' THEN
-    RAISE EXCEPTION 'audg630_conflito: ja existe o gatilho audit_ocs_tecido_itens em public.ocs_tecido_itens com outra funcao (%) - nada foi mudado', v USING ERRCODE = 'P0001';
+  IF FOUND AND (v <> 'fn_audit_oc_tecido_item()' OR (v_tipo & 3) <> 1 OR (v_tipo & 28) <> 28 OR v_def NOT LIKE '%app.audit_silencio%') THEN
+    RAISE EXCEPTION 'audg630_conflito: ja existe o gatilho audit_ocs_tecido_itens em public.ocs_tecido_itens com outra funcao, eventos ou filtro (%) - nada foi mudado', v USING ERRCODE = 'P0001';
+  END IF;
+  SELECT t.tgfoid::regprocedure::text, t.tgtype, pg_get_triggerdef(t.oid) INTO v, v_tipo, v_def FROM pg_trigger t
+   WHERE NOT t.tgisinternal AND t.tgrelid = 'public.papel_permissoes'::regclass AND t.tgname = 'audit_papel_permissoes';
+  IF FOUND AND (v <> 'fn_audit_papel_permissao()' OR (v_tipo & 3) <> 1 OR (v_tipo & 28) <> 28 OR v_def NOT LIKE '%app.audit_silencio%') THEN
+    RAISE EXCEPTION 'audg630_conflito: ja existe o gatilho audit_papel_permissoes em public.papel_permissoes com outra funcao, eventos ou filtro (%) - nada foi mudado', v USING ERRCODE = 'P0001';
   END IF;
   FOR r IN SELECT * FROM (VALUES
       ('ocs_tecido', 'audit_ocs_tecido_del_itens'), ('ocs_aviamento', 'audit_ocs_aviamento_del_itens'), ('ocs_etiqueta', 'audit_ocs_etiqueta_del_itens')
     ) AS x(tabela, nome) LOOP
-    SELECT t.tgfoid::regprocedure::text INTO v FROM pg_trigger t
+    SELECT t.tgfoid::regprocedure::text, t.tgtype, pg_get_triggerdef(t.oid) INTO v, v_tipo, v_def FROM pg_trigger t
      WHERE NOT t.tgisinternal AND t.tgrelid = to_regclass('public.' || r.tabela) AND t.tgname = r.nome;
-    IF FOUND AND v <> 'fn_audit_oc_excluida()' THEN
-      RAISE EXCEPTION 'audg630_conflito: ja existe o gatilho % em public.% com outra funcao (%) - nada foi mudado', r.nome, r.tabela, v USING ERRCODE = 'P0001';
+    IF FOUND AND (v <> 'fn_audit_oc_excluida()' OR (v_tipo & 3) <> 3 OR (v_tipo & 28) <> 8 OR v_def LIKE '% WHEN (%') THEN
+      RAISE EXCEPTION 'audg630_conflito: ja existe o gatilho % em public.% com outra funcao, eventos ou WHEN (%) - nada foi mudado', r.nome, r.tabela, v USING ERRCODE = 'P0001';
     END IF;
   END LOOP;
 END
 $guarda$;
 
--- as 2 funcoes de gatilho NOVAS (CREATE OR REPLACE com o mesmo texto = idempotente). Fechadas para quem faz login, como o fn_audit: so o gatilho as chama.
+-- as 3 funcoes de gatilho NOVAS (CREATE OR REPLACE com o mesmo texto = idempotente). Fechadas para quem faz login, como o fn_audit: so o gatilho as chama.
 CREATE OR REPLACE FUNCTION public.fn_audit_oc_tecido_item()
  RETURNS trigger
  LANGUAGE plpgsql
@@ -321,8 +326,61 @@ EXCEPTION WHEN OTHERS THEN
 END
 $function$;
 
+CREATE OR REPLACE FUNCTION public.fn_audit_papel_permissao()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_papel_id uuid;
+  v_tenant uuid;
+  v_pagina text;
+  v_de text;
+  v_para text;
+  v_verbo text;
+  v_nome text;
+  v_desc text;
+BEGIN
+  -- Gravacao DIRETA em papel_permissoes (fora de salvar_papel/excluir_papel, que a calam por app.audit_silencio): diz qual papel, qual pagina e o nivel de -> para.
+  -- CRITICA (true em _audit_acao): permissao sem auditoria falha e cancela a gravacao.
+  IF TG_OP = 'INSERT' THEN
+    v_papel_id := NEW.papel_id;
+    v_tenant := NEW.tenant_id;
+    v_pagina := NEW.pagina;
+    v_de := 'sem acesso';
+    v_para := CASE WHEN NEW.pode_ver AND NEW.pode_editar THEN 'ver e editar' WHEN NEW.pode_editar THEN 'editar' WHEN NEW.pode_ver THEN 'ver' ELSE 'sem acesso' END;
+    v_verbo := 'criou';
+  ELSIF TG_OP = 'DELETE' THEN
+    v_papel_id := OLD.papel_id;
+    v_tenant := OLD.tenant_id;
+    v_pagina := OLD.pagina;
+    v_de := CASE WHEN OLD.pode_ver AND OLD.pode_editar THEN 'ver e editar' WHEN OLD.pode_editar THEN 'editar' WHEN OLD.pode_ver THEN 'ver' ELSE 'sem acesso' END;
+    v_para := 'sem acesso';
+    v_verbo := 'excluiu';
+  ELSE
+    v_papel_id := NEW.papel_id;
+    v_tenant := NEW.tenant_id;
+    v_pagina := NEW.pagina;
+    v_de := CASE WHEN OLD.pode_ver AND OLD.pode_editar THEN 'ver e editar' WHEN OLD.pode_editar THEN 'editar' WHEN OLD.pode_ver THEN 'ver' ELSE 'sem acesso' END;
+    v_para := CASE WHEN NEW.pode_ver AND NEW.pode_editar THEN 'ver e editar' WHEN NEW.pode_editar THEN 'editar' WHEN NEW.pode_ver THEN 'ver' ELSE 'sem acesso' END;
+    IF v_de = v_para AND OLD.pagina IS NOT DISTINCT FROM NEW.pagina THEN
+      RETURN NULL;
+    END IF;
+    v_verbo := 'editou';
+  END IF;
+  SELECT p.nome INTO v_nome FROM public.papeis p WHERE p.id = v_papel_id AND p.tenant_id = v_tenant;
+  v_desc := CASE v_verbo WHEN 'criou' THEN 'Incluiu' WHEN 'excluiu' THEN 'Removeu' ELSE 'Alterou' END
+            || ' permissão "' || coalesce(v_pagina, '?') || '" do papel "' || coalesce(v_nome, '(cadastro não encontrado)') || '"';
+  PERFORM public._audit_acao(v_verbo, 'Permissões do Papel', 'papel_permissoes', v_papel_id, v_tenant, v_desc,
+    jsonb_build_object(coalesce(v_pagina, '?'), jsonb_build_object('de', v_de, 'para', v_para)), true);
+  RETURN NULL;
+END
+$function$;
+
 REVOKE EXECUTE ON FUNCTION public.fn_audit_oc_tecido_item() FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.fn_audit_oc_excluida() FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.fn_audit_papel_permissao() FROM PUBLIC, anon, authenticated;
 
 DO $cria$
 DECLARE
@@ -351,7 +409,6 @@ BEGIN
       ('grupos_produto', 'audit_grupos_produto', 'AFTER INSERT OR UPDATE OR DELETE', NULL::text, 28, NULL::text, false),
       ('linhas', 'audit_linhas', 'AFTER INSERT OR UPDATE OR DELETE', NULL::text, 28, NULL::text, false),
       ('materiais_aviamento', 'audit_materiais_aviamento', 'AFTER INSERT OR UPDATE OR DELETE', NULL::text, 28, NULL::text, false),
-      ('papel_permissoes', 'audit_papel_permissoes', 'AFTER INSERT OR UPDATE OR DELETE', NULL::text, 28, NULL::text, false),
       ('etiquetas', 'audit_etiquetas', 'AFTER INSERT OR UPDATE OR DELETE', NULL::text, 28, NULL::text, false),
       ('variantes_etiqueta', 'audit_variantes_etiqueta', 'AFTER INSERT OR UPDATE OR DELETE', NULL::text, 28, NULL::text, false),
       ('enderecamento_tecido', 'audit_enderecamento_tecido', 'AFTER INSERT OR UPDATE OR DELETE', NULL::text, 28, NULL::text, false),
@@ -386,6 +443,11 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_trigger t WHERE NOT t.tgisinternal AND t.tgrelid = 'public.ocs_tecido_itens'::regclass AND t.tgname = 'audit_ocs_tecido_itens') THEN
     CREATE TRIGGER audit_ocs_tecido_itens AFTER INSERT OR UPDATE OR DELETE ON public.ocs_tecido_itens FOR EACH ROW
       WHEN (NOT ('ocs_tecido_itens' = ANY (string_to_array(replace(coalesce(current_setting('app.audit_silencio', true), ''), ' ', ''), ',')))) EXECUTE FUNCTION public.fn_audit_oc_tecido_item();
+  END IF;
+  -- papel_permissoes direto pela API (R2-M7): a funcao propria diz papel e pagina, calada por app.audit_silencio dentro de salvar_papel/excluir_papel
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger t WHERE NOT t.tgisinternal AND t.tgrelid = 'public.papel_permissoes'::regclass AND t.tgname = 'audit_papel_permissoes') THEN
+    CREATE TRIGGER audit_papel_permissoes AFTER INSERT OR UPDATE OR DELETE ON public.papel_permissoes FOR EACH ROW
+      WHEN (NOT ('papel_permissoes' = ANY (string_to_array(replace(coalesce(current_setting('app.audit_silencio', true), ''), ' ', ''), ',')))) EXECUTE FUNCTION public.fn_audit_papel_permissao();
   END IF;
   -- a exclusao das OCs: BEFORE DELETE no cabecalho (a foto dos itens tem de sair antes da cascata)
   FOR r IN SELECT * FROM (VALUES
@@ -426,7 +488,6 @@ BEGIN
       ('grupos_produto', 'audit_grupos_produto', 'AFTER INSERT OR UPDATE OR DELETE', NULL::text, 28, NULL::text, false),
       ('linhas', 'audit_linhas', 'AFTER INSERT OR UPDATE OR DELETE', NULL::text, 28, NULL::text, false),
       ('materiais_aviamento', 'audit_materiais_aviamento', 'AFTER INSERT OR UPDATE OR DELETE', NULL::text, 28, NULL::text, false),
-      ('papel_permissoes', 'audit_papel_permissoes', 'AFTER INSERT OR UPDATE OR DELETE', NULL::text, 28, NULL::text, false),
       ('etiquetas', 'audit_etiquetas', 'AFTER INSERT OR UPDATE OR DELETE', NULL::text, 28, NULL::text, false),
       ('variantes_etiqueta', 'audit_variantes_etiqueta', 'AFTER INSERT OR UPDATE OR DELETE', NULL::text, 28, NULL::text, false),
       ('enderecamento_tecido', 'audit_enderecamento_tecido', 'AFTER INSERT OR UPDATE OR DELETE', NULL::text, 28, NULL::text, false),
@@ -470,7 +531,8 @@ BEGIN
   END IF;
   FOR r IN SELECT * FROM (VALUES
       ('public.fn_audit_oc_tecido_item()', 'e2ef43f575cb316e75614a18b13fd4f9'),
-      ('public.fn_audit_oc_excluida()', '36c2884668ed231603346a80cf476408')
+      ('public.fn_audit_oc_excluida()', '36c2884668ed231603346a80cf476408'),
+      ('public.fn_audit_papel_permissao()', '332b8f8ac09c9e5b509e48d9111b1d3a')
     ) AS x(sig, depois) LOOP
     IF md5(pg_get_functiondef(to_regprocedure(r.sig))) <> r.depois
        OR has_function_privilege('anon', to_regprocedure(r.sig), 'EXECUTE') OR has_function_privilege('authenticated', to_regprocedure(r.sig), 'EXECUTE') THEN
@@ -483,12 +545,18 @@ BEGIN
   IF n <> 1 THEN
     RAISE EXCEPTION 'audg630_pos: o gatilho audit_ocs_tecido_itens de public.ocs_tecido_itens nao ficou como esperado' USING ERRCODE = 'P0001';
   END IF;
+  SELECT count(*) INTO n FROM pg_trigger t
+   WHERE NOT t.tgisinternal AND t.tgrelid = 'public.papel_permissoes'::regclass AND t.tgname = 'audit_papel_permissoes' AND t.tgfoid = 'public.fn_audit_papel_permissao()'::regprocedure
+     AND t.tgenabled = 'O' AND (t.tgtype & 3) = 1 AND (t.tgtype & 28) = 28 AND pg_get_triggerdef(t.oid) LIKE '%app.audit_silencio%';   -- por linha, AFTER, INSERT+UPDATE+DELETE, com o WHEN do silencio
+  IF n <> 1 THEN
+    RAISE EXCEPTION 'audg630_pos: o gatilho audit_papel_permissoes de public.papel_permissoes nao ficou como esperado' USING ERRCODE = 'P0001';
+  END IF;
   FOR r IN SELECT * FROM (VALUES
       ('ocs_tecido', 'audit_ocs_tecido_del_itens'), ('ocs_aviamento', 'audit_ocs_aviamento_del_itens'), ('ocs_etiqueta', 'audit_ocs_etiqueta_del_itens')
     ) AS x(tabela, nome) LOOP
     SELECT count(*) INTO n FROM pg_trigger t
      WHERE NOT t.tgisinternal AND t.tgrelid = to_regclass('public.' || r.tabela) AND t.tgname = r.nome AND t.tgfoid = 'public.fn_audit_oc_excluida()'::regprocedure
-       AND t.tgenabled = 'O' AND (t.tgtype & 3) = 3 AND (t.tgtype & 28) = 8;   -- por linha, BEFORE, so DELETE
+       AND t.tgenabled = 'O' AND (t.tgtype & 3) = 3 AND (t.tgtype & 28) = 8 AND t.tgqual IS NULL;   -- por linha, BEFORE, so DELETE, sem WHEN
     IF n <> 1 THEN
       RAISE EXCEPTION 'audg630_pos: o gatilho % de public.% nao ficou como esperado', r.nome, r.tabela USING ERRCODE = 'P0001';
     END IF;
