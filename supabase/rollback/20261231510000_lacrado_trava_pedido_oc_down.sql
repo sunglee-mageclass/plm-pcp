@@ -1,8 +1,10 @@
 -- Volta da 20261231510000_lacrado_trava_pedido_oc (Lacrado: trava da pedida da OC do comprado) = FREIO. NAO apaga dado, gatilho nem auxiliar:
---   * as 4 funcoes de gatilho (fn_lacrado_oc_item, fn_lacrado_produto, fn_lacrado_variantes_antes, fn_lacrado_variantes_depois) viram PASSA-DIRETO (CREATE OR REPLACE:
---     nenhuma trava de tabela, qualquer hora, sem fila atras de escrita nas 6 tabelas); os 8 gatilhos FICAM, inertes - a pedida da OC, a proporcao e a quantidade por cor
---     de produto lacrado voltam a ser editaveis por todas as RPCs. A GUC app.lacrado_var_antes deixa de ser lida (morre com a transacao);
---   * as 4 auxiliares ficam (o _down_drop, opcional e DEPOIS, apaga os 8 gatilhos e as 8 funcoes).
+--   * as 5 funcoes de gatilho (fn_lacrado_oc_item, fn_lacrado_produto, fn_lacrado_variantes_antes, fn_lacrado_variantes_depois, fn_lacrado_produto_excluir) viram PASSA-DIRETO (CREATE OR REPLACE:
+--     nenhuma trava de tabela, qualquer hora, sem fila atras de escrita nas 6 tabelas); os 10 gatilhos FICAM, inertes - a pedida da OC, a proporcao e a quantidade por cor
+--     de produto lacrado voltam a ser editaveis por todas as RPCs e o produto de card lacrado volta a poder ser excluido (o neutro do gatilho de DELETE devolve OLD, nunca NEW: NEW e nulo em DELETE
+--     e cancelaria a exclusao em silencio). A GUC app.lacrado_var_antes deixa de ser lida (morre com a transacao);
+--   * as 4 auxiliares ficam (o _down_drop, opcional e DEPOIS, apaga os 10 gatilhos e as 9 funcoes).
+--   * Idempotente tambem sobre um banco que tem a 510000 SEM o item (D) (a funcao fn_lacrado_produto_excluir ausente: so as outras 4 viram passa-direto).
 -- Ordem LIFO: SITE -> ESTE -> 20261231500000_down -> 20261231480000_down (FREIO) -> 20261231470000_down -> 20261231469000_down. Este FREIO tem de vir ANTES do _down da 480000
 -- e da 470000 (sem as RPCs de reabrir nao haveria como liberar um card com a pedida travada; o _down da 470000 so recusa enquanto fn_lacrado_produto/_variantes ainda citam a
 -- trava da grade, nao enxerga a da pedida). Guarda de texto: cada funcao tem de estar AUSENTE, no texto desta frente ou no NEUTRO; texto estranho = P0001
@@ -25,7 +27,8 @@ BEGIN
       ('public.fn_lacrado_oc_item()',                'bbaadc0f2adb9300420e0699b2ff61a8',      'd2b904e0ea639afa508c5ee856f02036'),
       ('public.fn_lacrado_produto()',                'c10da222e1ac1b2ece6c3a526f289693',      'b2c6044a44f24773d2db8fdead9ed75c'),
       ('public.fn_lacrado_variantes_antes()',        '584d672e1d202e2c92197141134462ac',    '3628fbece10613bf3ed90e9590215750'),
-      ('public.fn_lacrado_variantes_depois()',       '63aa0e08289361fae00d5b12ef9e391a',   '1a936a4bad501c4b54eaf4ab2ab3ebff')
+      ('public.fn_lacrado_variantes_depois()',       '63aa0e08289361fae00d5b12ef9e391a',   '1a936a4bad501c4b54eaf4ab2ab3ebff'),
+      ('public.fn_lacrado_produto_excluir()',        'cf18e6300f554cd8ddb96b5547bb23bc',    'd84f182ef564bdbb62c16d59d1df5249')
     ) AS x(sig, depois, neutro) LOOP
     IF to_regprocedure(r.sig) IS NOT NULL THEN
       v := md5(pg_get_functiondef(to_regprocedure(r.sig)));
@@ -88,6 +91,18 @@ END;
 $function$;
     REVOKE EXECUTE ON FUNCTION public.fn_lacrado_variantes_depois() FROM PUBLIC, anon, authenticated;
   END IF;
+  IF to_regprocedure('public.fn_lacrado_produto_excluir()') IS NOT NULL THEN
+    CREATE OR REPLACE FUNCTION public.fn_lacrado_produto_excluir()
+     RETURNS trigger
+     LANGUAGE plpgsql
+     SET search_path TO 'public'
+    AS $function$
+BEGIN
+  RETURN OLD;
+END;
+$function$;
+    REVOKE EXECUTE ON FUNCTION public.fn_lacrado_produto_excluir() FROM PUBLIC, anon, authenticated;
+  END IF;
 END
 $neutro$;
 
@@ -99,7 +114,8 @@ BEGIN
       ('public.fn_lacrado_oc_item()',          'd2b904e0ea639afa508c5ee856f02036'),
       ('public.fn_lacrado_produto()',          'b2c6044a44f24773d2db8fdead9ed75c'),
       ('public.fn_lacrado_variantes_antes()',  '3628fbece10613bf3ed90e9590215750'),
-      ('public.fn_lacrado_variantes_depois()', '1a936a4bad501c4b54eaf4ab2ab3ebff')
+      ('public.fn_lacrado_variantes_depois()', '1a936a4bad501c4b54eaf4ab2ab3ebff'),
+      ('public.fn_lacrado_produto_excluir()',  'd84f182ef564bdbb62c16d59d1df5249')
     ) AS x(sig, neutro) LOOP
     IF to_regprocedure(r.sig) IS NOT NULL AND md5(pg_get_functiondef(to_regprocedure(r.sig))) <> r.neutro THEN
       RAISE EXCEPTION 'lacrado510_down_pos: % nao ficou neutra', r.sig USING ERRCODE = 'P0001';

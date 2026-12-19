@@ -36,14 +36,15 @@ import {
   ANEL_MS, FOLGA_ANEL_PX, RESPIRO_TOPO_PX, anelSeriaCortado, ehMaisAltoQueORolador, useVooDoCorvo,
 } from "@/components/planejamento/planejamento-detail/corvo/useVooDoCorvo";
 import * as TextosDaJanela from "@/components/planejamento/planejamento-detail/corvo/CorvoJanela";
-import { focavelDe, focoEstaLivre } from "@/components/planejamento/planejamento-detail/corvo/foco";
+import { focarBotaoDoCorvo, focavelDe, focoEstaLivre } from "@/components/planejamento/planejamento-detail/corvo/foco";
 import { pathDoElemento } from "@/lib/colab/colab-field-path";
 import { CabecalhoSecao } from "@/components/planejamento/planejamento-detail/CabecalhoSecao";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { ReadOnlyScope } from "@/components/RequirePermission";
 import { PedidoSecaoContext, proximoPedido, usePedidoAbertura, type PedidoSecao } from "@/components/planejamento/planejamento-detail/secoes-abertas";
 import {
-  TEXTO_ESCOLHER, TEXTO_PERGUNTA, TEXTO_PERGUNTA_SUB, TEXTO_SILENCIAR, TEXTO_TROCAR_DESTINO, TEXTO_VOLTAR_FALAR,
+  TEXTO_CONFERINDO, TEXTO_ESCOLHER, TEXTO_NAO_CONSEGUI_CONFERIR, TEXTO_PERGUNTA, TEXTO_PERGUNTA_SUB, TEXTO_SEM_ACESSO_EXPLOSAO, TEXTO_SILENCIAR,
+  TEXTO_TROCAR_DESTINO, TEXTO_VOLTAR_FALAR,
   fraseItem, type BlocoFala, type FalaCorvo, type ItemFala,
 } from "@/lib/corvo/fala";
 import type { AlvoCorvo } from "@/lib/corvo/alvos";
@@ -114,7 +115,7 @@ const emPasso2 = async (o: Partial<PropsJanela> = {}) => {
 
 type PropsMascote = Parameters<typeof CorvoMascote>[0];
 const propsMascote = (o: Partial<PropsMascote> = {}): PropsMascote => ({
-  contador: 3, balao: null, silenciado: false, mobile: false, onAbrir: vi.fn(), onBalaoFechado: vi.fn(), ...o,
+  contador: 3, balao: null, silenciado: false, lugar: "fora", onAbrir: vi.fn(), onBalaoFechado: vi.fn(), ...o,
 });
 const mascote = (o: Partial<PropsMascote> = {}) => createElement(CorvoMascote, propsMascote(o));
 const botaoCorvo = (c: ParentNode) => c.querySelector<HTMLElement>('[data-testid="corvo-botao"]')!;
@@ -155,6 +156,21 @@ describe("CorvoMascote — botão, contador e balão", () => {
     await m.rerender(mascote({ contador: 0 }));
     expect(m.c.querySelector('[data-testid="corvo-contador"]')).toBeNull();
     expect(botaoCorvo(m.c).getAttribute("aria-label")).toBe("Corvo: nada falta");
+  });
+
+  it("[Menor 3] ainda conferindo / não conseguiu conferir: o botão NÃO diz 'nada falta' (nem mostra número); só vendo parte do card diz 'no que consigo conferir'", async () => {
+    const m = await montar(mascote({ contador: 0, conferencia: "conferindo" }));
+    expect(botaoCorvo(m.c).getAttribute("aria-label")).toBe("Corvo: conferindo o card");
+    expect(m.c.querySelector('[data-testid="corvo-contador"]')).toBeNull();
+    await m.rerender(mascote({ contador: 0, conferencia: "falhou" }));
+    expect(botaoCorvo(m.c).getAttribute("aria-label")).toBe("Corvo: não consegui conferir");
+    await m.rerender(mascote({ contador: 0, conferencia: "parcial" }));
+    expect(botaoCorvo(m.c).getAttribute("aria-label")).toBe("Corvo: nada falta no que consigo conferir");
+    await m.rerender(mascote({ contador: 2, conferencia: "parcial" }));
+    expect(botaoCorvo(m.c).getAttribute("aria-label")).toBe("Corvo: faltam 2 itens"); // com faltas conhecidas o número vale
+    await m.rerender(mascote({ contador: 0, conferencia: "ok" }));
+    expect(botaoCorvo(m.c).getAttribute("aria-label")).toBe("Corvo: nada falta");
+    for (const t of ["Corvo: conferindo o card", "Corvo: não consegui conferir", "Corvo: nada falta no que consigo conferir"]) expect(t).not.toMatch(/—|–|Sheet/);
   });
 
   it("o badge é âmbar com texto do token de contraste (nada de cor literal) e tabular-nums", async () => {
@@ -200,32 +216,104 @@ describe("CorvoMascote — botão, contador e balão", () => {
     expect(c.querySelector('[data-testid="corvo-contador"]')!.textContent).toBe("2");
   });
 
-  it("canto inferior ESQUERDO, 64 px (desktop) / 48 px (mobile) e o balão usa a largura útil no celular", async () => {
-    const d = await montar(mascote({ balao: "Oi" }));
-    const raiz = d.c.querySelector('[data-testid="corvo"]')!.getAttribute("class")!;
-    expect(raiz).toMatch(/\babsolute\b/);
-    expect(raiz).toMatch(/\bleft-3\b/);
-    expect(raiz).toMatch(/\bbottom-3\b/);
+  // ── ONDE o corvo fica (pedido do dono: "na área escura, para não poluir a ficha e cobrir dados") ─────────────────────────────────────────────
+  // `lugar="fora"` (tela ≥ 640 px, onde o Sheet de 70vw deixa uma área escura à esquerda): FORA da borda esquerda da ficha, ainda DENTRO do DOM do Sheet
+  // (o Sheet é modal: um corvo fora dele faria o clique FECHAR a ficha). `lugar="cabecalho"` (< 640 px, a ficha ocupa a tela toda): NO FLUXO do cabeçalho.
+  // happy-dom não tem layout: aqui se prova o que o navegador usa para posicionar (as classes); as MEDIDAS reais (getBoundingClientRect) vão no relatório do navegador.
+  it('lugar="fora": à ESQUERDA da ficha (right-full + folga), fora da ficha, botão de 64 px; o balão sobe alinhado à DIREITA do corvo e cabe nos 30vw da área escura', async () => {
+    const d = await montar(mascote({ balao: "Oi", lugar: "fora" }));
+    const raiz = d.c.querySelector('[data-testid="corvo"]')!;
+    const cls = raiz.getAttribute("class")!;
+    expect(raiz.getAttribute("data-lugar")).toBe("fora");
+    for (const c of ["absolute", "right-full", "mr-4", "bottom-3"]) expect(cls, c).toMatch(new RegExp(`(^|\\s)${c}(\\s|$)`));
+    expect(cls).not.toMatch(/\bleft-3\b/); // o canto de DENTRO da ficha (cobria dados) não existe mais
     expect(botaoCorvo(d.c).getAttribute("class")).toMatch(/\bsize-16\b/);
-    expect(d.c.querySelector('[data-testid="corvo-balao"]')!.getAttribute("class")).not.toMatch(/100vw/);
-    await d.rerender(mascote({ balao: "Oi", mobile: true }));
-    expect(botaoCorvo(d.c).getAttribute("class")).toMatch(/\bsize-12\b/);
-    expect(botaoCorvo(d.c).getAttribute("class")).not.toMatch(/\bsize-16\b/);
-    expect(d.c.querySelector('[data-testid="corvo-balao"]')!.getAttribute("class")).toMatch(/max-w-\[calc\(100vw-2rem\)\]/);
+    expect(botaoCorvo(d.c).getAttribute("class")).not.toMatch(/\bsize-12\b/);
+    const balao = d.c.querySelector('[data-testid="corvo-balao"]')!.getAttribute("class")!;
+    // sobe (bottom-full), alinhado à DIREITA do corvo (right-0 left-auto): ele cresce para a ESQUERDA, para dentro da área escura, nunca para cima da ficha
+    for (const c of ["bottom-full", "right-0", "left-auto", "mb-3"]) expect(balao, c).toMatch(new RegExp(`(^|\\s)${c}(\\s|$)`));
+    expect(balao).not.toMatch(/\bleft-0\b/);
+    // largura: no máximo 236 px E no máximo o que sobra dos 30vw da área escura (a 640 px são 192 px: 30vw − 2rem de margem = 160 px)
+    expect(balao).toContain("max-w-[min(236px,calc(30vw_-_2rem))]");
+    expect(balao).not.toMatch(/100vw/);
+    // a seta acompanha o corvo: no canto DIREITO do balão, apontando para baixo
+    const seta = d.c.querySelector('[data-testid="corvo-balao"] > span[aria-hidden="true"]')!.getAttribute("class")!;
+    expect(seta).toMatch(/\bright-6\b/);
+    expect(seta).toMatch(/-bottom-1\.5/);
+    expect(seta).not.toMatch(/\bleft-6\b/);
+    expect(seta).toMatch(/border-r/);
+    expect(seta).toMatch(/border-b/);
   });
 
-  it("não cobre a barra de ações nem o que está embaixo: o invólucro e o BALÃO deixam o mouse/toque passar (SÓ o botão recebe clique) e fica abaixo do Dialog (z-50)", async () => {
-    const { c } = await montar(mascote({ balao: "Oi" }));
-    const raiz = c.querySelector('[data-testid="corvo"]')!.getAttribute("class")!;
-    expect(raiz).toMatch(/pointer-events-none/);
-    expect(raiz).toMatch(/\bz-10\b/);
-    expect(botaoCorvo(c).getAttribute("class")).toMatch(/pointer-events-auto/);
-    // revisão do desenho, item 5: o balão cobre campos e cabeçalhos por 6 s (no celular ocupa a largura toda) — não pode engolir o toque no que está embaixo
-    const balao = c.querySelector('[data-testid="corvo-balao"]')!.getAttribute("class")!;
-    expect(balao).toMatch(/\bpointer-events-none\b/);
-    expect(balao).not.toMatch(/pointer-events-auto/);
-    // e ele some sozinho / ao clicar no corvo: nada nele precisa receber clique (sem botão, link ou campo dentro)
-    expect(c.querySelector('[data-testid="corvo-balao"]')!.querySelector("button, a, input, select, textarea, [role=button], [tabindex]")).toBeNull();
+  it('lugar="cabecalho": NO FLUXO (sem absolute, sem right-full/left-3/bottom-3), botão de 48 px; o balão abre para BAIXO, alinhado à esquerda, na largura da tela menos as margens, com a seta para cima', async () => {
+    const d = await montar(mascote({ balao: "Oi", lugar: "cabecalho" }));
+    const raiz = d.c.querySelector('[data-testid="corvo"]')!;
+    const cls = raiz.getAttribute("class")!;
+    expect(raiz.getAttribute("data-lugar")).toBe("cabecalho");
+    expect(cls).not.toMatch(/\babsolute\b/); // ocupa o seu lugar no cabeçalho: não cobre dado nenhum
+    expect(cls).toMatch(/\brelative\b/); // só serve de âncora do balão
+    for (const c of ["right-full", "left-3", "bottom-3", "mr-4"]) expect(cls, c).not.toMatch(new RegExp(`(^|\\s)${c}(\\s|$)`));
+    expect(botaoCorvo(d.c).getAttribute("class")).toMatch(/\bsize-12\b/);
+    expect(botaoCorvo(d.c).getAttribute("class")).not.toMatch(/\bsize-16\b/);
+    const balao = d.c.querySelector('[data-testid="corvo-balao"]')!.getAttribute("class")!;
+    for (const c of ["top-full", "left-0", "mt-3"]) expect(balao, c).toMatch(new RegExp(`(^|\\s)${c}(\\s|$)`));
+    expect(balao).not.toMatch(/\bbottom-full\b/);
+    expect(balao).not.toMatch(/\bright-0\b/);
+    expect(balao).toContain("max-w-[calc(100vw-3rem)]"); // 24 px de cada lado (o px-6 do cabeçalho)
+    const seta = d.c.querySelector('[data-testid="corvo-balao"] > span[aria-hidden="true"]')!.getAttribute("class")!;
+    expect(seta).toMatch(/\bleft-6\b/);
+    expect(seta).toMatch(/-top-1\.5/);
+    expect(seta).not.toMatch(/-bottom-1\.5/);
+    expect(seta).toMatch(/border-l/);
+    expect(seta).toMatch(/border-t/);
+  });
+
+  it("é UM mascote só, que muda de lugar pela prop (nada de dois elementos: o `foco.ts` acha o botão por `querySelector` e conta com 1); o balão e o contador acompanham", async () => {
+    const d = await montar(mascote({ balao: "Oi", lugar: "fora", contador: 4 }));
+    for (const lugar of ["cabecalho", "fora", "cabecalho"] as const) {
+      await d.rerender(mascote({ balao: "Oi", lugar, contador: 4 }));
+      expect(d.c.querySelectorAll('[data-testid="corvo"]')).toHaveLength(1);
+      expect(d.c.querySelectorAll("[data-corvo-botao]")).toHaveLength(1);
+      expect(d.c.querySelectorAll('[data-testid="corvo-balao"]')).toHaveLength(1);
+      expect(d.c.querySelector('[data-testid="corvo-contador"]')!.textContent).toBe("4");
+    }
+  });
+
+  it("fica visível sobre o fundo escuro nos dois temas: o botão e o balão só usam tokens (nenhuma cor solta) e, no lugar 'fora', ganham contorno CLARO (sidebar-foreground) e foco claro", async () => {
+    const d = await montar(mascote({ balao: "Oi", lugar: "fora" }));
+    const botao = botaoCorvo(d.c).getAttribute("class")!;
+    const balao = d.c.querySelector('[data-testid="corvo-balao"]')!.getAttribute("class")!;
+    expect(botao).toMatch(/\bborder-sidebar-foreground\b/);
+    expect(botao).toMatch(/focus-visible:outline-sidebar-foreground/);
+    expect(balao).toMatch(/\bborder-sidebar-foreground\b/);
+    expect(d.c.querySelector('[data-testid="corvo-balao"] > span[aria-hidden="true"]')!.getAttribute("class")).toMatch(/\bborder-sidebar-foreground\b/);
+    // no cabeçalho (sobre a própria ficha, que já contrasta) o contorno é o de sempre e o foco é o padrão do sistema (--ring)
+    await d.rerender(mascote({ balao: "Oi", lugar: "cabecalho" }));
+    expect(botaoCorvo(d.c).getAttribute("class")).not.toMatch(/sidebar-foreground/);
+    expect(d.c.querySelector('[data-testid="corvo-balao"]')!.getAttribute("class")).not.toMatch(/sidebar-foreground/);
+  });
+
+  it("não cobre a barra de ações nem o que está embaixo: invólucro sempre pointer-events-none e z-10; balão é pointer-events-none no cabeçalho (celular) e pointer-events-auto no lugar 'fora' (computador, para o clique não fechar o Sheet)", async () => {
+    for (const lugar of ["fora", "cabecalho"] as const) {
+      const { c } = await montar(mascote({ balao: "Oi", lugar }));
+      const raiz = c.querySelector('[data-testid="corvo"]')!.getAttribute("class")!;
+      expect(raiz, lugar).toMatch(/pointer-events-none/);
+      expect(raiz, lugar).toMatch(/\bz-10\b/);
+      expect(botaoCorvo(c).getAttribute("class"), lugar).toMatch(/pointer-events-auto/);
+      const balao = c.querySelector('[data-testid="corvo-balao"]')!.getAttribute("class")!;
+      if (lugar === "fora") {
+        expect(balao, lugar).toMatch(/\bpointer-events-auto\b/);
+        expect(balao, lugar).toMatch(/\bcursor-default\b/);
+        expect(balao, lugar).not.toMatch(/\bpointer-events-none\b/);
+      } else {
+        // celular: o balão cobre campos e cabeçalhos por 6 s — não pode engolir o toque no que está embaixo
+        expect(balao, lugar).toMatch(/\bpointer-events-none\b/);
+        expect(balao, lugar).not.toMatch(/pointer-events-auto/);
+      }
+      // sem botão, link ou campo dentro do balão
+      expect(c.querySelector('[data-testid="corvo-balao"]')!.querySelector("button, a, input, select, textarea, [role=button], [tabindex]"), lugar).toBeNull();
+      await act(async () => root!.unmount()); el!.remove(); root = null;
+    }
   });
 
   it("className de fora é mesclado depois dos padrões (a T5 pode ajustar a posição)", async () => {
@@ -321,6 +409,27 @@ describe("CorvoMascote — o balão (D3: aparece, fala, some sozinho)", () => {
     expect(onBalaoFechado).toHaveBeenCalledTimes(1);
   });
 
+  it("clicar no balão no lugar 'fora' apenas dispensa o balão (chama onBalaoFechado 1 vez e NÃO chama onAbrir); no 'cabecalho' não dispensa por clique", async () => {
+    const onAbrir = vi.fn();
+    const onBalaoFechado = vi.fn();
+    const { c } = await montar(mascote({ balao: "Oi", lugar: "fora", onAbrir, onBalaoFechado }));
+    await clicar(c.querySelector('[data-testid="corvo-balao"]')!);
+    expect(c.querySelector('[data-testid="corvo-balao"]')).toBeNull();
+    expect(onBalaoFechado).toHaveBeenCalledTimes(1);
+    expect(onAbrir).not.toHaveBeenCalled();
+    await avancar(BALAO_MS * 2);
+    expect(onBalaoFechado).toHaveBeenCalledTimes(1);
+
+    await act(async () => root!.unmount()); el!.remove(); root = null;
+    const onAbrirCab = vi.fn();
+    const onFechadoCab = vi.fn();
+    const m2 = await montar(mascote({ balao: "Oi", lugar: "cabecalho", onAbrir: onAbrirCab, onBalaoFechado: onFechadoCab }));
+    await clicar(m2.c.querySelector('[data-testid="corvo-balao"]')!);
+    expect(m2.c.querySelector('[data-testid="corvo-balao"]')).not.toBeNull();
+    expect(onFechadoCab).not.toHaveBeenCalled();
+    expect(onAbrirCab).not.toHaveBeenCalled();
+  });
+
   it("sem balão (null): nada renderizado e nenhum relógio", async () => {
     const onBalaoFechado = vi.fn();
     const { c } = await montar(mascote({ balao: null, onBalaoFechado }));
@@ -342,6 +451,19 @@ describe("CorvoJanela — passo 1 (D4: 'Precisa de ajuda?')", () => {
     expect(j.textContent).toContain(TEXTO_PERGUNTA_SUB);
     expect(botao(TEXTO_AGORA_NAO)).not.toBeNull();
     expect(botao(TEXTO_SIM)).not.toBeNull();
+  });
+
+  it("[T5/N2+N3] o `[role=dialog]` da janela carrega `data-corvo-janela` (o X do diálogo mora nele, fora do `div.contents`) e o botão do corvo, `data-corvo-botao`", async () => {
+    const m = await montar(createElement("div", null, janela({ aberta: true }), mascote()));
+    const dialogo = doc().querySelector<HTMLElement>('[role="dialog"]')!;
+    expect(dialogo.hasAttribute("data-corvo-janela")).toBe(true);
+    expect(doc().querySelectorAll("[data-corvo-janela]")).toHaveLength(1);
+    // o `div.contents` do conteúdo (que tem o testid e o passo) continua dentro dele
+    expect(dialogo.querySelector('[data-testid="corvo-janela"]')).not.toBeNull();
+    const x = Array.from(dialogo.querySelectorAll("button")).find((b) => b.textContent === "Close")!;
+    expect(x.closest('[data-testid="corvo-janela"]')).toBeNull(); // o X é irmão do conteúdo: só `[data-corvo-janela]` o cobre
+    expect(x.closest("[data-corvo-janela]")).toBe(dialogo);
+    expect(botaoCorvo(m.c).hasAttribute("data-corvo-botao")).toBe(true);
   });
 
   it("os textos do dono são literais", () => {
@@ -454,6 +576,36 @@ describe("CorvoJanela — passo 2: a lista do que falta", () => {
       await act(async () => root!.unmount()); el!.remove(); root = null; document.body.textContent = "";
     }
     expect(`${TEXTO_VAZIO} ${TEXTO_SEM_DESTINO}`).not.toMatch(/todas|qualquer/i);
+  });
+
+  it("[Menor 3] conferindo: a janela diz que está conferindo — NUNCA 'Não há nada pendente'", async () => {
+    await emPasso2({ fala: fala({ conferencia: "conferindo" }) });
+    const j = doc().querySelector('[data-testid="corvo-janela"]')!;
+    expect(j.querySelector('[data-testid="corvo-conferencia"]')!.textContent).toBe(TEXTO_CONFERINDO);
+    expect(j.querySelector('[data-testid="corvo-vazio"]')).toBeNull();
+    expect(j.textContent).not.toContain(TEXTO_VAZIO);
+  });
+
+  it("[Menor 3] deu erro: a janela diz que não conseguiu conferir agora, e mantém o que já se sabe", async () => {
+    await emPasso2({ fala: fala({ conferencia: "falhou", blocos: [bloco("lancar", [item("a")], "Para lançar", "1 item")] }) });
+    const j = doc().querySelector('[data-testid="corvo-janela"]')!;
+    expect(j.querySelector('[data-testid="corvo-conferencia"]')!.textContent).toBe(TEXTO_NAO_CONSEGUI_CONFERIR);
+    expect(j.querySelector('[data-testid="corvo-vazio"]')).toBeNull();
+    expect(j.querySelectorAll('[data-testid="corvo-item"]').length).toBeGreaterThan(0);
+  });
+
+  it("[I-3] sem ver o Desenvolvimento: avisa que a Explosão não pôde ser conferida, em vez de 'nada pendente'", async () => {
+    await emPasso2({ fala: fala({ conferencia: "parcial" }) });
+    const j = doc().querySelector('[data-testid="corvo-janela"]')!;
+    expect(j.querySelector('[data-testid="corvo-conferencia"]')!.textContent).toBe(TEXTO_SEM_ACESSO_EXPLOSAO);
+    expect(j.querySelector('[data-testid="corvo-vazio"]')).toBeNull();
+  });
+
+  it("[Menor 3] conferência 'ok' (ou sem a chave): nada do aviso e o vazio honesto de sempre", async () => {
+    await emPasso2({ fala: fala({ conferencia: "ok" }) });
+    const j = doc().querySelector('[data-testid="corvo-janela"]')!;
+    expect(j.querySelector('[data-testid="corvo-conferencia"]')).toBeNull();
+    expect(j.querySelector('[data-testid="corvo-vazio"]')!.textContent).toBe(TEXTO_VAZIO);
   });
 
   it("Silenciar também no passo 2 (rodapé com 'Fechar'); 'Fechar' fecha", async () => {
@@ -1016,8 +1168,11 @@ describe("useVooDoCorvo — abre a seção, rola e circula (D5)", () => {
         createElement("section", { "data-secao": "tecidos", "data-testid": "sec-tecidos" },
           createElement("button", { type: "button", "data-corvo-alvo": "enviar_ordem", "data-testid": "botao-marcado" }, "Enviar"))),
       // o que a janela do corvo deixa na tela enquanto fecha (o item clicado ainda tem o foco) e o botão do corvo
-      createElement("div", { "data-testid": "corvo-janela" }, createElement("button", { type: "button", "data-testid": "item-da-janela" }, "Data do desenho técnico")),
-      createElement("button", { type: "button", "data-testid": "corvo-botao" }, "corvo"));
+      // (T5/N3: o código acha a janela e o botão pelos atributos PRÓPRIOS `data-corvo-janela`/`data-corvo-botao`; o `data-testid` fica só para os testes)
+      createElement("div", { "data-testid": "corvo-janela", "data-corvo-janela": "", role: "dialog" },
+        createElement("button", { type: "button", "data-testid": "item-da-janela" }, "Data do desenho técnico"),
+        createElement("button", { type: "button", "data-testid": "x-da-janela" }, "Close")),
+      createElement("button", { type: "button", "data-testid": "corvo-botao", "data-corvo-botao": "" }, "corvo"));
   }
   const montarFoco = async (o: { desabilitado?: boolean; marca?: boolean } = {}) => {
     const api: { atual: Api | null } = { atual: null };
@@ -1062,12 +1217,31 @@ describe("useVooDoCorvo — abre a seção, rola e circula (D5)", () => {
     expect(document.activeElement).toBe(t.q("botao-marcado"));
   });
 
-  it("[foco] LEITOR (campo desabilitado): o foco vai ao TÍTULO da seção, não ao 'i' de ajuda (que abriria a dica sozinha) e não some no BODY", async () => {
+  it("[foco/N5] LEITOR (campo desabilitado): o voo rola e circula, mas NÃO move o foco — nem ao 'i' de ajuda (abriria a dica sozinha) nem ao TÍTULO (pode estar fora da tela)", async () => {
     const t = await montarFoco({ desabilitado: true });
+    await act(async () => { t.q("item-da-janela").focus(); }); // o item que a pessoa acabou de clicar (a janela ainda está fechando)
     await t.voar({ tipo: "campo", secao: "desenvolvimento", alvo: "data_desenho_tecnico" });
-    expect(document.activeElement).toBe(t.titulo());
+    expect(document.activeElement).toBe(t.q("item-da-janela")); // ficou onde estava (a janela, ao fechar, o devolve ao corvo)
+    expect(document.activeElement).not.toBe(t.titulo());
     expect(document.activeElement).not.toBe(t.q("ajuda"));
-    expect(t.anunciados.every((p) => p === null)).toBe(true);
+    expect(t.anunciados).toEqual([]); // e a coedição não viu campo nenhum
+    // o anel e a rolagem seguem
+    expect(t.c.querySelector('[data-testid="alvo"]')!.classList.contains("corvo-anel")).toBe(true);
+  });
+
+  it("[foco/N5] BOTÃO desabilitado (ex.: Enviar à Explosão travado) também só rola e circula: o foco não vai ao título", async () => {
+    const t = await montarFoco();
+    t.q("botao-marcado").setAttribute("disabled", "");
+    await act(async () => { t.q("item-da-janela").focus(); });
+    await t.voar({ tipo: "botao", secao: "tecidos", alvo: "enviar_ordem" });
+    expect(document.activeElement).toBe(t.q("item-da-janela"));
+    expect(t.q("botao-marcado").classList.contains("corvo-anel")).toBe(true);
+  });
+
+  it("[foco/N5] a SEÇÃO como alvo (sem marca própria) continua indo ao título: o título é o próprio alvo, está à vista", async () => {
+    const t = await montarFoco({ marca: false, desabilitado: true });
+    await t.voar(SECAO_SEM_MARCA);
+    expect(document.activeElement).toBe(t.titulo());
   });
 
   it("[foco/a] se a pessoa foi para OUTRO campo durante os 2 quadros de espera, o voo não toma o foco dela (campo, seção e leitor)", async () => {
@@ -1091,7 +1265,8 @@ describe("useVooDoCorvo — abre a seção, rola e circula (D5)", () => {
   it("[foco/a] o foco 'livre' que o voo pode tomar: BODY, o item da janela do corvo (ela ainda está fechando) e o botão do corvo — qualquer outro lugar não", async () => {
     const t = await montarFoco();
     expect(focoEstaLivre()).toBe(true); // BODY
-    for (const [id, livre] of [["item-da-janela", true], ["corvo-botao", true], ["outro", false], ["ajuda", false], ["campo", false]] as const) {
+    // N2: o X do diálogo mora no `[role=dialog]` da janela (o próprio `DialogContent` carrega `data-corvo-janela`), fora do `div.contents` do conteúdo
+    for (const [id, livre] of [["item-da-janela", true], ["x-da-janela", true], ["corvo-botao", true], ["outro", false], ["ajuda", false], ["campo", false]] as const) {
       await act(async () => { t.q(id).focus(); });
       expect(focoEstaLivre(), id).toBe(livre);
     }
@@ -1099,6 +1274,29 @@ describe("useVooDoCorvo — abre a seção, rola e circula (D5)", () => {
     await act(async () => { t.q("item-da-janela").focus(); });
     await t.voar({ tipo: "campo", secao: "desenvolvimento", alvo: "data_desenho_tecnico" });
     expect(document.activeElement).toBe(t.q("campo"));
+  });
+
+  it("[foco/N2+N3] o código acha a janela e o botão do corvo pelos atributos PRÓPRIOS (`data-corvo-janela`, `data-corvo-botao`), nunca pelo `data-testid`", () => {
+    const raiz = document.createElement("div");
+    raiz.innerHTML = [
+      '<div id="a" role="dialog" data-corvo-janela><button id="x-a">X</button></div>', // o `[role=dialog]` da própria janela, sem testid
+      '<div id="b" data-testid="corvo-janela"><button id="x-b">item</button></div>', // só o testid: não é contrato
+      '<button id="c" data-corvo-botao>corvo</button>',
+      '<button id="d" data-testid="corvo-botao">corvo de teste</button>',
+      '<button id="e">outro</button>',
+    ].join("");
+    document.body.appendChild(raiz);
+    try {
+      const q = (id: string) => raiz.querySelector<HTMLElement>(`#${id}`)!;
+      for (const [id, livre] of [["x-a", true], ["c", true], ["x-b", false], ["d", false], ["e", false]] as const) {
+        q(id).focus();
+        expect(focoEstaLivre(), id).toBe(livre);
+      }
+      // e o foco volta ao botão achado pelo atributo próprio
+      q("e").focus();
+      expect(focarBotaoDoCorvo(raiz)).toBe(true);
+      expect(document.activeElement).toBe(q("c"));
+    } finally { raiz.remove(); }
   });
 
   it("voarAte tem identidade estável entre renders (o Sheet re-renderiza a cada tecla)", async () => {
@@ -1210,6 +1408,29 @@ describe("fonte — tema, movimento reduzido e regras do repo", () => {
     it("o teste enxerga o problema de antes: o `--warning` cru NÃO chega a 3:1 no tema claro (senão o token novo seria à toa)", () => {
       const pior = Math.min(...SUPERFICIES.map((s) => razao(cor(temas.claro, "warning"), cor(temas.claro, s))));
       expect(pior).toBeLessThan(3);
+    });
+
+    // ── a ÁREA ESCURA onde o corvo mora (lugar="fora"): a cortina do Sheet, `bg-black/80`, sobre o que estiver atrás ───────────────────────────
+    // O que está atrás pode ser de qualquer cor, então vale o PIOR caso para tinta CLARA: fundo branco sob a cortina → 20% de luz (sRGB, mistura na gama) = cinza #333.
+    // Contra ele, o contorno do botão e do balão, o anel de foco (sidebar-foreground: clara nos dois temas, é a tinta da barra lateral escura) e o contador (warning) têm de dar ≥ 3:1.
+    const cinzaDaCortina = (opacidadePreto: number): Lab => {
+      const c = 1 - opacidadePreto; // sRGB do fundo branco depois da cortina
+      const linearC = c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+      return [Math.cbrt(linearC), 0, 0]; // cinza: em oklab a luz linear é L³
+    };
+    it("a cortina do Sheet é bg-black/80 (a premissa da conta abaixo): se mudar, a conta e o contorno do corvo precisam ser revistos", () => {
+      expect(ler("src/components/ui/sheet.tsx")).toMatch(/SheetOverlay[\s\S]*?fixed inset-0 z-50 bg-black\/80/);
+    });
+    for (const nome of ["claro", "escuro"] as const) {
+      for (const tinta of ["sidebar-foreground", "warning"]) {
+        it(`${nome}: ${tinta} tem ≥ 3:1 contra a cortina (pior caso: fundo branco sob bg-black/80)`, () => {
+          const r = razao(cor(temas[nome], tinta), cinzaDaCortina(0.8));
+          expect(r, `${nome} ${tinta} × cortina: ${r.toFixed(2)}:1`).toBeGreaterThanOrEqual(3);
+        });
+      }
+    }
+    it("o teste enxerga o problema: o `--foreground` do tema CLARO (tinta escura) NÃO chega a 3:1 na cortina — por isso o corvo de fora usa sidebar-foreground", () => {
+      expect(razao(cor(temas.claro, "foreground"), cinzaDaCortina(0.8))).toBeLessThan(3);
     });
   });
 });

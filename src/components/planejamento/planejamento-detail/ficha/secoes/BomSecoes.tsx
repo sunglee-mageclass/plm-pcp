@@ -232,7 +232,7 @@ export function BomSecoes({ ficha, modeloId, estoque, ordemEnviada, proporcoes, 
         {/* F5-2 (Task 5) — comparativo Programada | CAD | PCP | CQ. FORA do `corpo()`: a trava do BOM (`ficha.podeEditar`, que cai
             após a Explosão) não vale aqui — a Programada tem permissão própria (Planejamento OU Desenvolvimento, no servidor). Só
             aparece depois da Ordem de Criação; a grade planejada acima segue intocada. */}
-        <GradeComparativoBloco modeloId={modeloId} ordemEnviada={ordemEnviada} tamanhoTipo={tamanhoTipo} />
+        <GradeComparativoBloco modeloId={modeloId} ordemEnviada={ordemEnviada} tamanhoTipo={tamanhoTipo} gradeLacrada={ficha.gradeLacrada} />
       </SecaoBom>
 
       {/* F3.3 — seção CAD (Dev :2881-2912): o MESMO `CadTecidosSection` (reusado SEM modificar — decisão 8), sem a coluna

@@ -6,7 +6,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import {
-  TEXTO_EXCLUIR_LACRADO, aoFalharExcluirEmLote, dividirParaExcluir, excluirCardsEmLote, motivoExcluirTravado, textoConfirmarExclusaoEmLote, textoNaoExcluidos,
+  TEXTO_EXCLUIR_LACRADO, TEXTO_SO_LEITURA, aoFalharExcluirEmLote, dividirParaExcluir, excluirCardsEmLote, motivoExcluirTravado, textoConfirmarExclusaoEmLote, textoNaoExcluidos,
 } from "@/lib/lacrado-excluir";
 import { mensagemErro } from "@/lib/erro-mensagem";
 import { textoExcluirTravado } from "@/lib/integracao/trava";
@@ -49,6 +49,12 @@ describe("motivoExcluirTravado — o motivo de UM card (Integração primeiro)",
   it("só Integração: o texto da Integração", () => expect(motivoExcluirTravado({ integracao, fechado: false })).toBe(integracao));
   it("os dois: a Integração FICA (é o que vence)", () => expect(motivoExcluirTravado({ integracao, fechado: true })).toBe(integracao));
   it("nenhum: null (pode excluir)", () => expect(motivoExcluirTravado({ integracao: null, fechado: false })).toBeNull());
+  it("quem só LÊ vem primeiro: o texto da leitura vence o da Integração e o do lacre (o menu dos cards de produto comprado abre fora do fieldset)", () => {
+    expect(TEXTO_SO_LEITURA).toBe("Você só tem permissão para ver");
+    expect(motivoExcluirTravado({ integracao, fechado: true, leitura: true })).toBe(TEXTO_SO_LEITURA);
+    expect(motivoExcluirTravado({ integracao: null, fechado: false, leitura: true })).toBe(TEXTO_SO_LEITURA);
+    expect(motivoExcluirTravado({ integracao: null, fechado: true, leitura: false })).toBe(TEXTO_EXCLUIR_LACRADO);
+  });
 });
 
 describe("textoNaoExcluidos — o aviso do fim do lote", () => {
@@ -163,6 +169,15 @@ describe("a lista do Planejamento (âncoras de fonte)", () => {
     expect(fonte).toMatch(/excluirTravado=\{motivoExcluirTravado\(\{ integracao: estadosIntegracao\[m\.id\] \? textoExcluirTravado\(estadosIntegracao\[m\.id\]\.estado\) : null, fechado: m\.lacrado === true \}\)\}/);
     const ocorrencias = fonte.match(/onClick=\{onExcluir\} disabled=\{!!excluirTravado\} title=\{excluirTravado \?\? undefined\}/g) ?? [];
     expect(ocorrencias.length).toBe(2);
+  });
+});
+
+describe("o Sheet do Produto Importado (âncora de fonte)", () => {
+  const fonte = ler("src/components/produto-importado/ProdutoImportadoSheet.tsx");
+  it("a recusa `lacrado_card_excluir` ao excluir relê a lista de produtos (o lacre chega junto; o aviso em português vem do mensagemErro)", () => {
+    const i = fonte.indexOf("const excluirMut = useMutation({");
+    const bloco = fonte.slice(i, fonte.indexOf("const removeDraft", i));
+    expect(bloco).toMatch(/onError: \(e: any\) => \{[\s\S]*toast\.error\(mensagemErro\(e, "Falha ao excluir\."\)\)[\s\S]*ehRecusaExcluirCardLacrado\(e\)[\s\S]*queryKey: \["produtos-importados", colecaoId\]/);
   });
 });
 

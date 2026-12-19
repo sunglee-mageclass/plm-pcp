@@ -1,0 +1,685 @@
+# pins.txt — gerado por ./repin.sh (não editar à mão). Versão APROVADA do Deploy 64: commit do código revisado (SITE_REF) + md5 dos 38 SQL (13 migrations da ida + 1 da liga, os _down, os _down_drop, as consultas) + lista EXPECT (arquivos da ÁRVORE fora de savepoints/docs/.superpowers além do 63º) + pinos de função/objeto (FN antes->depois por migration, NEU, FICA, DEP, EXI, TRG, IDX, CHK, COL, XTRG, XCOL, XCHK, ACL, NOAR), tudo lido do TEXTO das migrations.
+SITE_REF b5e64dfa
+FILE supabase/migrations/20261231380000_corvo_quem_pode.sql ebbbc097fba4ef4ff2b619dc21e4a9fb
+FILE supabase/migrations/20261231400000_loss_padrao_config.sql abd16535c5f3f27c5467cac47ac27d1c
+FILE supabase/migrations/20261231410000_loss_padrao_insumos.sql 36c1a535f932b954dd2b550764ebffca
+FILE supabase/migrations/20261231420000_explosao_conferencia.sql a43ce0dd2767dda7bd8ee87b83e25c64
+FILE supabase/migrations/20261231430000_explosao_gravadores.sql fb29ff8fe0b989b296c671872497ccd5
+FILE supabase/migrations/20261231440000_loss_estoque_aviamento.sql 657517d04a809fd8b433a73533540558
+FILE supabase/migrations/20261231460000_corvo_transicoes.sql 710cd9a8befcebb5548398b0b0057d43
+FILE supabase/migrations/20261231469000_lacrado_permissao.sql 93028e05fb31def572fd9f3da80ead19
+FILE supabase/migrations/20261231470000_lacrado_colunas_rpcs.sql 95e81fb7c62c678c034030e2844e5965
+FILE supabase/migrations/20261231480000_lacrado_trava_grade.sql 793d5f1c805f72ec8a1e895ffcbc7f4f
+FILE supabase/migrations/20261231500000_lacrado_status_exportar_relatorio.sql b7d733c1da39b2fe4698780bff17cc10
+FILE supabase/migrations/20261231510000_lacrado_trava_pedido_oc.sql f7a10628b940e151458c9a4bea537005
+FILE supabase/migrations/20261231520000_lacrado_trava_programada.sql 538f65c0e83d1398060b763187e09b02
+FILE supabase/migrations/20261231450000_explosao_semente_vazia_liga.sql af8ea12c442ce89299eaa76db0a48cdb
+FILE supabase/rollback/20261231380000_corvo_quem_pode_down.sql e0b39f2a147f028cf47d6d001abd9b8c
+FILE supabase/rollback/20261231400000_loss_padrao_config_down.sql ec489f77a6baebceb84d653fa5104f5f
+FILE supabase/rollback/20261231410000_loss_padrao_insumos_down.sql 80ced2707e66aa5a406bf16f68782b01
+FILE supabase/rollback/20261231420000_explosao_conferencia_down.sql bc381548e954701d1d86e9e8aecb9e4e
+FILE supabase/rollback/20261231430000_explosao_gravadores_down.sql dadd0646f4ecec53170c2bb8279a59c6
+FILE supabase/rollback/20261231440000_loss_estoque_aviamento_down.sql fa1476af184ace304111fc9272ba8347
+FILE supabase/rollback/20261231460000_corvo_transicoes_down.sql 73f9ee96e9395c442b11a0e9f2d307dc
+FILE supabase/rollback/20261231469000_lacrado_permissao_down.sql 057b652cffd38fda454a9851309e46ca
+FILE supabase/rollback/20261231470000_lacrado_colunas_rpcs_down.sql 712a9bc5c159438323205643ee036fbe
+FILE supabase/rollback/20261231480000_lacrado_trava_grade_down.sql 669cfce19c0e9f7afe6d899a34081708
+FILE supabase/rollback/20261231500000_lacrado_status_exportar_relatorio_down.sql faa26eb1f471da736ae1c4393d51a210
+FILE supabase/rollback/20261231510000_lacrado_trava_pedido_oc_down.sql fa6865f2c467e924fb7704bd764882b8
+FILE supabase/rollback/20261231520000_lacrado_trava_programada_down.sql 03e4db306b02dd1a12943c8968de0275
+FILE supabase/rollback/20261231450000_explosao_semente_vazia_liga_down.sql ffcbc3eb6e8abd9015ef359b00397f7f
+FILE supabase/rollback/20261231400000_loss_padrao_config_down_drop.sql 13a97ade326c57660ba0d1bdd223988d
+FILE supabase/rollback/20261231420000_explosao_conferencia_down_drop.sql 1a068cef5628573748bac0eeff6eb01b
+FILE supabase/rollback/20261231460000_corvo_transicoes_down_drop.sql d6e1927a363b9c29059c2e32d6d22e3c
+FILE supabase/rollback/20261231470000_lacrado_colunas_rpcs_down_drop.sql d29103fb2401480712aac873bd03c455
+FILE supabase/rollback/20261231480000_lacrado_trava_grade_down_drop.sql 939ac9fb09b872a1918b575eaa3b4f43
+FILE supabase/rollback/20261231510000_lacrado_trava_pedido_oc_down_drop.sql 14ad0b8032f0e52d30f47ec1ddc13b8a
+FILE supabase/consultas/lossg_passo0.sql 0002c987c47b61512e3a6c7ecad33666
+FILE supabase/consultas/lossg_passo0_linhas.sql 67a16c9131287801e874ecc097953e70
+FILE supabase/consultas/lossg_conferidos_antes_da_volta.sql 6ba82d114c7589dbaa1e89d494fed396
+FILE supabase/consultas/lossg_manter_estoque.sql 9013ec359e9ec4c53c98cc47795cc433
+EXPECT CLAUDE.md
+EXPECT src/components/admin/RequisitosStatusDialog.tsx
+EXPECT src/components/cadastro/markup/MarkupProdutos.tsx
+EXPECT src/components/configuracoes/LossPadraoCard.tsx
+EXPECT src/components/desenvolvimento/importar/ImportarDadosDialog.tsx
+EXPECT src/components/exportar/ExportarDados.tsx
+EXPECT src/components/exportar/PreviaTabela.tsx
+EXPECT src/components/oc-p-acabado/OcPaDialog.tsx
+EXPECT src/components/oc-p-acabado/OcPaItem.tsx
+EXPECT src/components/oc-p-acabado/colab-itens.ts
+EXPECT src/components/oc-p-acabado/itens.ts
+EXPECT src/components/oc-p-acabado/queries.ts
+EXPECT src/components/oc-p-acabado/shared.ts
+EXPECT src/components/oc-p-importado/OcImpDialog.tsx
+EXPECT src/components/oc-p-importado/OcImpItem.tsx
+EXPECT src/components/oc-p-importado/colab-itens.ts
+EXPECT src/components/oc-p-importado/itens.ts
+EXPECT src/components/oc-p-importado/queries.ts
+EXPECT src/components/oc-p-importado/shared.ts
+EXPECT src/components/plan-tecido/MaterialBlock.tsx
+EXPECT src/components/plan-tecido/ModelCard.tsx
+EXPECT src/components/plan-tecido/PlanTecidoSheet.tsx
+EXPECT src/components/plan-tecido/useGradeLacradaQueChega.ts
+EXPECT src/components/planejamento/PlanejamentoDetail.tsx
+EXPECT src/components/planejamento/grade/ProdutoLinhaExpandida.tsx
+EXPECT src/components/planejamento/grade/ProdutosGradeAba.tsx
+EXPECT src/components/planejamento/grade/useProdutosGrade.ts
+EXPECT src/components/planejamento/grade/useRascunhoGradeRevenda.ts
+EXPECT src/components/planejamento/modelo-shared.ts
+EXPECT src/components/planejamento/planejamento-detail/CabecalhoSecao.tsx
+EXPECT src/components/planejamento/planejamento-detail/ColecaoCampos.tsx
+EXPECT src/components/planejamento/planejamento-detail/InfoGeraisSecao.tsx
+EXPECT src/components/planejamento/planejamento-detail/LacradoBotao.tsx
+EXPECT src/components/planejamento/planejamento-detail/PrecoTabela.tsx
+EXPECT src/components/planejamento/planejamento-detail/RevendaSetores.tsx
+EXPECT src/components/planejamento/planejamento-detail/campos.tsx
+EXPECT src/components/planejamento/planejamento-detail/codigos/CodigosSecao.tsx
+EXPECT src/components/planejamento/planejamento-detail/corvo/CorvoJanela.tsx
+EXPECT src/components/planejamento/planejamento-detail/corvo/CorvoMascote.tsx
+EXPECT src/components/planejamento/planejamento-detail/corvo/CorvoSvg.tsx
+EXPECT src/components/planejamento/planejamento-detail/corvo/foco.ts
+EXPECT src/components/planejamento/planejamento-detail/corvo/useCorvo.ts
+EXPECT src/components/planejamento/planejamento-detail/corvo/useVooDoCorvo.ts
+EXPECT src/components/planejamento/planejamento-detail/ficha/GradeComparativoBloco.tsx
+EXPECT src/components/planejamento/planejamento-detail/ficha/TecidosBomSecao.tsx
+EXPECT src/components/planejamento/planejamento-detail/ficha/ficha-calc.ts
+EXPECT src/components/planejamento/planejamento-detail/ficha/lacre-desfazer.ts
+EXPECT src/components/planejamento/planejamento-detail/ficha/persistir-bom.ts
+EXPECT src/components/planejamento/planejamento-detail/ficha/secoes/AnexosDevCampos.tsx
+EXPECT src/components/planejamento/planejamento-detail/ficha/secoes/BomSecoes.tsx
+EXPECT src/components/planejamento/planejamento-detail/ficha/secoes/DevEquipeSection.tsx
+EXPECT src/components/planejamento/planejamento-detail/ficha/secoes/ModelistaSecao.tsx
+EXPECT src/components/planejamento/planejamento-detail/ficha/useFichaBom.ts
+EXPECT src/components/planejamento/planejamento-detail/ficha/useFichaDados.ts
+EXPECT src/components/planejamento/planejamento-detail/ficha/useFichaKanban.ts
+EXPECT src/components/planejamento/planejamento-detail/ficha/useFichaTecnica.ts
+EXPECT src/components/planejamento/planejamento-detail/helpers.ts
+EXPECT src/components/planejamento/planejamento-detail/useGradeComprado.ts
+EXPECT src/components/planejamento/planejamento-detail/useImportarDados.ts
+EXPECT src/components/planejamento/planejamento-detail/useInsumosPadrao.ts
+EXPECT src/components/planejamento/planejamento-detail/useLacrado.ts
+EXPECT src/components/planejamento/planejamento-detail/usePlanejamentoSave.ts
+EXPECT src/components/producao/FichaTecnica.tsx
+EXPECT src/components/producao/cad/BotaoFichaTecnica.tsx
+EXPECT src/components/producao/cad/CadFichaCorte.tsx
+EXPECT src/components/producao/cad/types.ts
+EXPECT src/components/producao/cad/useFichaData.ts
+EXPECT src/components/producao/explosao/BotoesUsarPlanejada.tsx
+EXPECT src/components/producao/explosao/ExplosaoAviamentosSection.tsx
+EXPECT src/components/producao/explosao/ExplosaoDetail.tsx
+EXPECT src/components/producao/explosao/ExplosaoInsumosSection.tsx
+EXPECT src/components/produto-acabado/ProdutoAcabadoSheet.tsx
+EXPECT src/components/produto-acabado/ProdutoCard.tsx
+EXPECT src/components/produto-acabado/shared.ts
+EXPECT src/components/produto-importado/ProdutoImportadoCard.tsx
+EXPECT src/components/produto-importado/ProdutoImportadoSheet.tsx
+EXPECT src/components/produto-importado/shared.ts
+EXPECT src/components/shared/NumberInput.tsx
+EXPECT src/components/shared/OcItemAcordeao.tsx
+EXPECT src/components/shared/OcModalShell.tsx
+EXPECT src/components/shared/OcVinculadaProduto.tsx
+EXPECT src/hooks/use-media-query.ts
+EXPECT src/hooks/useAuth.tsx
+EXPECT src/hooks/useLossPadrao.ts
+EXPECT src/integrations/supabase/types.ts
+EXPECT src/lib/audit-legivel.ts
+EXPECT src/lib/config-loja-colab.ts
+EXPECT src/lib/corvo/alvos.ts
+EXPECT src/lib/corvo/destinos.ts
+EXPECT src/lib/corvo/fala.ts
+EXPECT src/lib/corvo/permissao.ts
+EXPECT src/lib/corvo/prefs.ts
+EXPECT src/lib/corvo/transicoes-tela.ts
+EXPECT src/lib/corvo/transicoes.ts
+EXPECT src/lib/erro-mensagem.ts
+EXPECT src/lib/explosao-aviamentos.ts
+EXPECT src/lib/explosao-conferencia.ts
+EXPECT src/lib/exportar/colunas-editaveis.ts
+EXPECT src/lib/exportar/recusas.ts
+EXPECT src/lib/exportar/salvar-grades.ts
+EXPECT src/lib/exportar/salvar-produtos.ts
+EXPECT src/lib/ficha-antes-explosao.ts
+EXPECT src/lib/ficha-comprado.ts
+EXPECT src/lib/filtros-status-lacrado-molde.ts
+EXPECT src/lib/format.ts
+EXPECT src/lib/insumo-tamanho.ts
+EXPECT src/lib/insumos-iniciais.ts
+EXPECT src/lib/integracao/campos-export.ts
+EXPECT src/lib/lacrado-excluir.ts
+EXPECT src/lib/lacrado-oc.ts
+EXPECT src/lib/lacrado-telas.ts
+EXPECT src/lib/lacrado.ts
+EXPECT src/lib/loss-padrao-nascimento.ts
+EXPECT src/lib/loss-padrao.ts
+EXPECT src/lib/loss-qtd.ts
+EXPECT src/lib/manual/conteudo/cadastro.ts
+EXPECT src/lib/manual/conteudo/criacao.ts
+EXPECT src/lib/manual/conteudo/entrada-saida.ts
+EXPECT src/lib/manual/conteudo/financeiro-dashboard.ts
+EXPECT src/lib/manual/conteudo/outros.ts
+EXPECT src/lib/oc-multi-itens.ts
+EXPECT src/lib/permissions-catalog.ts
+EXPECT src/lib/plan-tecido/aplicar-em-massa.ts
+EXPECT src/lib/plan-tecido/buscas-frescas.ts
+EXPECT src/lib/plan-tecido/grade-lacrada.ts
+EXPECT src/lib/plan-tecido/salvar-cards.ts
+EXPECT src/lib/preco-permissao.ts
+EXPECT src/lib/produto-grade/celulas.ts
+EXPECT src/lib/produto-grade/grade-revenda.ts
+EXPECT src/lib/produto-grade/linhas.ts
+EXPECT src/lib/produto-grade/resumo.ts
+EXPECT src/lib/produto-grade/salvar.ts
+EXPECT src/lib/realtime-invalidation-map.ts
+EXPECT src/lib/status-planejamento.ts
+EXPECT src/routes/_authenticated/admin/auditoria.tsx
+EXPECT src/routes/_authenticated/admin/configuracoes.tsx
+EXPECT src/routes/_authenticated/criacao.desenvolvimento.tsx
+EXPECT src/routes/_authenticated/criacao.planejamento.tsx
+EXPECT src/routes/_authenticated/entrada-saida.oc-aviamento.tsx
+EXPECT src/routes/_authenticated/entrada-saida.oc-insumo.tsx
+EXPECT src/routes/_authenticated/entrada-saida.oc-p-acabado.tsx
+EXPECT src/routes/_authenticated/entrada-saida.oc-p-importado.tsx
+EXPECT src/routes/_authenticated/entrada-saida.oc-tecido.tsx
+EXPECT src/styles.css
+EXPECT supabase/consultas/lossg_conferidos_antes_da_volta.sql
+EXPECT supabase/consultas/lossg_manter_estoque.sql
+EXPECT supabase/consultas/lossg_passo0.sql
+EXPECT supabase/consultas/lossg_passo0_linhas.sql
+EXPECT supabase/migrations/20261231380000_corvo_quem_pode.sql
+EXPECT supabase/migrations/20261231400000_loss_padrao_config.sql
+EXPECT supabase/migrations/20261231410000_loss_padrao_insumos.sql
+EXPECT supabase/migrations/20261231420000_explosao_conferencia.sql
+EXPECT supabase/migrations/20261231430000_explosao_gravadores.sql
+EXPECT supabase/migrations/20261231440000_loss_estoque_aviamento.sql
+EXPECT supabase/migrations/20261231450000_explosao_semente_vazia_liga.sql
+EXPECT supabase/migrations/20261231460000_corvo_transicoes.sql
+EXPECT supabase/migrations/20261231469000_lacrado_permissao.sql
+EXPECT supabase/migrations/20261231470000_lacrado_colunas_rpcs.sql
+EXPECT supabase/migrations/20261231480000_lacrado_trava_grade.sql
+EXPECT supabase/migrations/20261231500000_lacrado_status_exportar_relatorio.sql
+EXPECT supabase/migrations/20261231510000_lacrado_trava_pedido_oc.sql
+EXPECT supabase/migrations/20261231520000_lacrado_trava_programada.sql
+EXPECT supabase/rollback/20261231380000_corvo_quem_pode_down.sql
+EXPECT supabase/rollback/20261231400000_loss_padrao_config_down.sql
+EXPECT supabase/rollback/20261231400000_loss_padrao_config_down_drop.sql
+EXPECT supabase/rollback/20261231410000_loss_padrao_insumos_down.sql
+EXPECT supabase/rollback/20261231420000_explosao_conferencia_down.sql
+EXPECT supabase/rollback/20261231420000_explosao_conferencia_down_drop.sql
+EXPECT supabase/rollback/20261231430000_explosao_gravadores_down.sql
+EXPECT supabase/rollback/20261231440000_loss_estoque_aviamento_down.sql
+EXPECT supabase/rollback/20261231450000_explosao_semente_vazia_liga_down.sql
+EXPECT supabase/rollback/20261231460000_corvo_transicoes_down.sql
+EXPECT supabase/rollback/20261231460000_corvo_transicoes_down_drop.sql
+EXPECT supabase/rollback/20261231469000_lacrado_permissao_down.sql
+EXPECT supabase/rollback/20261231470000_lacrado_colunas_rpcs_down.sql
+EXPECT supabase/rollback/20261231470000_lacrado_colunas_rpcs_down_drop.sql
+EXPECT supabase/rollback/20261231480000_lacrado_trava_grade_down.sql
+EXPECT supabase/rollback/20261231480000_lacrado_trava_grade_down_drop.sql
+EXPECT supabase/rollback/20261231500000_lacrado_status_exportar_relatorio_down.sql
+EXPECT supabase/rollback/20261231510000_lacrado_trava_pedido_oc_down.sql
+EXPECT supabase/rollback/20261231510000_lacrado_trava_pedido_oc_down_drop.sql
+EXPECT supabase/rollback/20261231520000_lacrado_trava_programada_down.sql
+EXPECT tests/fixtures/corvo-destinos-casos.ts
+EXPECT tests/fixtures/explosao-conferencia-casos.ts
+EXPECT tests/fixtures/loss-qtd-casos.ts
+EXPECT tests/integration/config-loja-salvar.test.ts
+EXPECT tests/integration/corvo-quem-pode.test.ts
+EXPECT tests/integration/corvo-transicoes.test.ts
+EXPECT tests/integration/corvo2-helpers.ts
+EXPECT tests/integration/db.ts
+EXPECT tests/integration/e1-dados.ts
+EXPECT tests/integration/e1-gravar-grade.test.ts
+EXPECT tests/integration/e1-helpers.ts
+EXPECT tests/integration/e1-sobra-regra.test.ts
+EXPECT tests/integration/explosao-conferencia.test.ts
+EXPECT tests/integration/explosao-gravadores-corrida.test.ts
+EXPECT tests/integration/explosao-gravadores.test.ts
+EXPECT tests/integration/fechamento-colunas.test.ts
+EXPECT tests/integration/fechamento-delegacao.test.ts
+EXPECT tests/integration/fechamento-guarda-preco.test.ts
+EXPECT tests/integration/fechamento-rpcs.test.ts
+EXPECT tests/integration/fechamento-travas.test.ts
+EXPECT tests/integration/lacrado-corrida-excluir.test.ts
+EXPECT tests/integration/lacrado-corrida-helpers.ts
+EXPECT tests/integration/lacrado-corrida.test.ts
+EXPECT tests/integration/lacrado-excluir-comprado.test.ts
+EXPECT tests/integration/lacrado-helpers.ts
+EXPECT tests/integration/lacrado-pedido.test.ts
+EXPECT tests/integration/lacrado-permissao.test.ts
+EXPECT tests/integration/lacrado-rpcs.test.ts
+EXPECT tests/integration/lacrado-status.test.ts
+EXPECT tests/integration/lacrado-trava.test.ts
+EXPECT tests/integration/loss-geral-400000.test.ts
+EXPECT tests/integration/loss-geral-410000.test.ts
+EXPECT tests/integration/loss-geral-440000.test.ts
+EXPECT tests/integration/loss-geral.test.ts
+EXPECT tests/integration/loss-tecido.test.ts
+EXPECT tests/integration/lossg-helpers.ts
+EXPECT tests/integration/mod-1-gates.test.ts
+EXPECT tests/integration/mod-5-rev.test.ts
+EXPECT tests/integration/seg-s3b.test.ts
+EXPECT tests/integration/slm-helpers.ts
+EXPECT tests/integration/status-lacrado-molde.test.ts
+EXPECT tests/integration/urg-a3-extrato.test.ts
+EXPECT tests/integration/urg-a3-mov-log.test.ts
+EXPECT tests/integration/urg-r1b-enviar.test.ts
+EXPECT tests/integration/urgd-helpers.ts
+EXPECT tests/unit/__golden__/requisitos-dialog/etapas-pl-aberto.html
+EXPECT tests/unit/__golden__/requisitos-dialog/etapas-pl-fechado.html
+EXPECT tests/unit/__golden__/requisitos-dialog/explosao-aberto.html
+EXPECT tests/unit/__golden__/requisitos-dialog/explosao-fechado.html
+EXPECT tests/unit/__golden__/requisitos-dialog/kanban-aberto.html
+EXPECT tests/unit/__golden__/requisitos-dialog/kanban-fechado.html
+EXPECT tests/unit/__golden__/requisitos-dialog/reprovado-bloqueado.html
+EXPECT tests/unit/__golden__/requisitos-dialog/revenda-aberto.html
+EXPECT tests/unit/__golden__/requisitos-dialog/revenda-fechado.html
+EXPECT tests/unit/_fix_hidratacao/botao-ficha-prontidao.test.ts
+EXPECT tests/unit/_fix_hidratacao/camada-c4-explosao-tamanho-vinculado.test.ts
+EXPECT tests/unit/_fix_hidratacao/debugger-c032-voltar-oc.test.ts
+EXPECT tests/unit/_fix_hidratacao/explosao-envio-clique-duplo.test.ts
+EXPECT tests/unit/_fix_hidratacao/explosao-fake.ts
+EXPECT tests/unit/_fix_hidratacao/explosao-ficha-corte-vazio.test.ts
+EXPECT tests/unit/_fix_hidratacao/explosao-leitor-navega.test.ts
+EXPECT tests/unit/_fix_hidratacao/explosao-tentar-de-novo-leitor.test.ts
+EXPECT tests/unit/_fix_hidratacao/explosao-usar-planejada-tela.test.ts
+EXPECT tests/unit/_fix_hidratacao/explosao-vazio-vs-zero.test.ts
+EXPECT tests/unit/_fix_hidratacao/fake-supabase.ts
+EXPECT tests/unit/_fix_hidratacao/oc-tecido-aviamento-insumo-leitor.test.ts
+EXPECT tests/unit/_fix_hidratacao/planejamento-leitor-navega.test.ts
+EXPECT tests/unit/_fix_hidratacao/print-ficha-antes-explosao.test.ts
+EXPECT tests/unit/_fix_hidratacao/print-ficha-comprado.test.ts
+EXPECT tests/unit/armario-montagem.test.ts
+EXPECT tests/unit/cadastro-exige-peca-teste.test.ts
+EXPECT tests/unit/config-loja-colab.test.ts
+EXPECT tests/unit/config-loja-pode-ir-para-fonte.test.ts
+EXPECT tests/unit/corvo-ajustes-t5.test.ts
+EXPECT tests/unit/corvo-alvos-fonte.test.ts
+EXPECT tests/unit/corvo-alvos.test.ts
+EXPECT tests/unit/corvo-destinos.test.ts
+EXPECT tests/unit/corvo-fala.test.ts
+EXPECT tests/unit/corvo-mascote-render.test.ts
+EXPECT tests/unit/corvo-permissao-telas-fonte.test.ts
+EXPECT tests/unit/corvo-permissao.test.ts
+EXPECT tests/unit/corvo-prefs.test.ts
+EXPECT tests/unit/corvo-transicoes-tela.test.ts
+EXPECT tests/unit/corvo-transicoes.test.ts
+EXPECT tests/unit/corvo-use-corvo-destino-na-hora.test.ts
+EXPECT tests/unit/corvo-use-corvo-efeitos.test.ts
+EXPECT tests/unit/corvo-use-corvo.test.ts
+EXPECT tests/unit/erro-mensagem-config-loja.test.ts
+EXPECT tests/unit/erro-mensagem-explosao-conferencia.test.ts
+EXPECT tests/unit/explosao-aviamentos.test.ts
+EXPECT tests/unit/explosao-conferencia.test.ts
+EXPECT tests/unit/explosao-insumo-tamanho.test.ts
+EXPECT tests/unit/explosao-usar-planejada.test.ts
+EXPECT tests/unit/exportar-salvar-grades.test.ts
+EXPECT tests/unit/fechamento-ui.test.ts
+EXPECT tests/unit/ficha-a-enviar-vazio.test.ts
+EXPECT tests/unit/ficha-antes-explosao.test.ts
+EXPECT tests/unit/ficha-comprado.test.ts
+EXPECT tests/unit/ficha-loss.test.ts
+EXPECT tests/unit/filtros-status-lacrado-molde.test.ts
+EXPECT tests/unit/format.test.ts
+EXPECT tests/unit/grade-comparativo-bloco.test.ts
+EXPECT tests/unit/insumos-novo-dialog.test.ts
+EXPECT tests/unit/insumos-padrao.test.ts
+EXPECT tests/unit/integracao-tela-fonte.test.ts
+EXPECT tests/unit/integracao-trava-tela.test.ts
+EXPECT tests/unit/lacrado-comprado-fonte.test.ts
+EXPECT tests/unit/lacrado-comprado-lote.test.ts
+EXPECT tests/unit/lacrado-comprado-menu-render.test.ts
+EXPECT tests/unit/lacrado-comprado-p0409.test.ts
+EXPECT tests/unit/lacrado-comprado-puro.test.ts
+EXPECT tests/unit/lacrado-comprado-render.test.ts
+EXPECT tests/unit/lacrado-excluir.test.ts
+EXPECT tests/unit/lacrado-exportar-recusa.test.ts
+EXPECT tests/unit/lacrado-exportar.test.ts
+EXPECT tests/unit/lacrado-ficha-hook.test.ts
+EXPECT tests/unit/lacrado-ficha.test.ts
+EXPECT tests/unit/lacrado-grade-comprado.test.ts
+EXPECT tests/unit/lacrado-oc-importado.test.ts
+EXPECT tests/unit/lacrado-oc.test.ts
+EXPECT tests/unit/lacrado-plan-tecido-corrida.test.ts
+EXPECT tests/unit/lacrado-plan-tecido-render.test.ts
+EXPECT tests/unit/lacrado-plan-tecido-sobra.test.ts
+EXPECT tests/unit/lacrado-plan-tecido.test.ts
+EXPECT tests/unit/lacrado-sheet.test.ts
+EXPECT tests/unit/lacrado.test.ts
+EXPECT tests/unit/loss-padrao-aplicar-em-massa.test.ts
+EXPECT tests/unit/loss-padrao-card.test.ts
+EXPECT tests/unit/loss-padrao-corrida.test.ts
+EXPECT tests/unit/loss-padrao-nascimento.test.ts
+EXPECT tests/unit/loss-padrao-teto-semente.test.ts
+EXPECT tests/unit/loss-qtd.test.ts
+EXPECT tests/unit/manual-corvo.test.ts
+EXPECT tests/unit/manual-e1-grade.test.ts
+EXPECT tests/unit/manual-lacrado-trava-grade.test.ts
+EXPECT tests/unit/manual-loss-geral.test.ts
+EXPECT tests/unit/manual-status-lacrado-molde.test.ts
+EXPECT tests/unit/modularidade-f2-puras.test.ts
+EXPECT tests/unit/number-input-keep-empty.test.ts
+EXPECT tests/unit/number-input-padrao-identico.test.ts
+EXPECT tests/unit/oc-leitor-navega.test.ts
+EXPECT tests/unit/plan-tecido-distribuicao-fonte.test.ts
+EXPECT tests/unit/plan-tecido-lista-cards.test.ts
+EXPECT tests/unit/planejamento-detail-helpers.test.ts
+EXPECT tests/unit/planejamento-draft.test.ts
+EXPECT tests/unit/planejamento-info-gerais.test.ts
+EXPECT tests/unit/preco-delegacao-editor.test.ts
+EXPECT tests/unit/preco-permissao.test.ts
+EXPECT tests/unit/produto-grade-grade-revenda-lib.test.ts
+EXPECT tests/unit/produto-grade-lacre-ao-vivo.test.ts
+EXPECT tests/unit/produto-grade-linhas.test.ts
+EXPECT tests/unit/produto-grade-salvar.test.ts
+EXPECT tests/unit/produto-grade-toggle.test.ts
+EXPECT tests/unit/r13-t7-impressao-fonte.test.ts
+EXPECT tests/unit/r13-t8-fonte.test.ts
+EXPECT tests/unit/requisitos-pode-ir-para.test.ts
+EXPECT tests/unit/salvar-card-nucleo.test.ts
+EXPECT tests/unit/sobra-leitores.test.ts
+EXPECT tests/unit/status-planejamento.test.ts
+EXPECT tests/unit/use-media-query.test.ts
+FN|130000|public._e1_tamanhos_loja(uuid)|-|632c4eccc4624e3ab65946b70110f16e
+FN|130000|public._e1_peso_tamanho(jsonb,text)|-|f2dece7f4e6ba9a7210c6e27e5f09433
+FN|130000|public._e1_pesos(jsonb,text[],text)|-|6327b8144f1a61de94f9e86812582490
+FN|130000|public._e1_destrinchar(integer,jsonb,text[],text)|-|32ee7f8c4ca0441c36a48855cfe21f1a
+FN|130000|public._e1_fora_da_proporcao(jsonb,integer,jsonb,text[],text)|-|203f68c8dec6e1c0655571d7e9cfde03
+FN|130000|public._e1_atende_auto(jsonb,jsonb)|-|3823a1cc954f56ee862796d2054fe7fa
+FN|140000|public._salvar_modelo_bom_core(uuid,jsonb,jsonb,jsonb,integer)|b4a535dccfcdbe5d8875e42981a54806|d166aa65a0e997a852dc7e5c855a3b86
+FN|140000|public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)|85840bcf164eb3d5d0089e62e5db9cd3|8aed45445f9898c995809bc3820602d0
+FN|140000|public._salvar_grade_revenda_core(uuid,jsonb,integer)|32752fa9f75799b042773b0c44fd4029|5b28bacde0a2b66db319627430892206
+FN|140000|public._replicar_cards_plan_tecido_core(uuid,uuid,uuid,uuid[],integer)|243e4d913b2908d95159b509c88b6f84|8d000c08a05e8b90ba8c4f8bfcd423ab
+FN|140000|public.importar_modelo_linha(jsonb,jsonb,uuid,boolean)|11f11d747f9062fa5b6c44e5d4a6b34c|368d278e7baa9601c468095f742cf357
+FN|140000|public._aplicar_plan_tecido_grade_core(uuid,jsonb)|e072c6a27dafbd037a956620406e54ca|466c4d463c20021d5ac97f0c238f6990
+FN|140000|public._e1_plano_derivar(uuid)|-|876cc3bbc12acc51424be2c70e4169ea
+FN|140000|public._e1_card_ligar_forros(uuid)|-|7d24eb5bea1409b26673ba49bc16655f
+FN|140000|public._e1_t1_compactar(uuid)|-|9ec402b5a65a968562b5adb9524256da
+FN|140000|public._e1_grade_gravar(uuid,jsonb,jsonb,text)|-|21dd300904ed81742bc010efbcac2e79
+FN|150000|public._e1_plano_derivar(uuid)|876cc3bbc12acc51424be2c70e4169ea|51421a57ad568c6a70ff696119523e92
+FN|150000|public._e1_dist_refazer(jsonb,integer,jsonb,text[],text)|-|1febf8f90b3632f683bd3f660a69b8dc
+FN|160000|public._plan_tecido_gravar_bom_core(uuid,jsonb)|697a00b7f2bfc6083a08c315124a7f2b|965423c2f5d834f68510e6fdd0046584
+FN|160000|public._plan_tecido_aplicar_ao_modelo_core(uuid,jsonb,boolean)|b054524c2bd6cb6b9c538f889a9c5ae9|aa6d1139c016582b1d6a68c97a133847
+FN|160000|public._plan_tecido_criar_card_core(uuid,uuid,jsonb)|5814a5907981617a1b7c731941177143|ff6afba7f35eb10adf35764faac8587e
+FN|160000|public._e1_card_ligar_forros(uuid)|7d24eb5bea1409b26673ba49bc16655f|03dc4c21e20a586d4aeee609e067bad4
+FN|160000|public._e1_card_vinculos_oc(uuid,uuid)|-|ec04589c82b602d7a4819827d4c0f562
+FN|160000|public._e1_card_gravar_do_plano(uuid,jsonb,jsonb,boolean,uuid)|-|01acde33252b9c3a0d8e770c2bb3ae31
+FN|160000|public._salvar_plan_tecido_cards_core(uuid,jsonb,integer,jsonb)|-|4a754af6dc312728f812c27e409d6070
+FN|160000|public.salvar_plan_tecido_cards(uuid,jsonb,integer,jsonb)|-|0c73eaa77e731f0d92eec26795dace48
+FN|170000|public._e1_correcao_foto(uuid)|-|20fd422cca24ca9067c734eda583b735
+FN|170000|public._e1_correcao_prog_foto(uuid)|-|377199850f70cef655ccaa0833dfe58e
+FN|170000|public._e1_correcao_lista_core(uuid[])|-|27d807dee90c4af860fb4e6390ff6ecc
+FN|170000|public._e1_correcao_lista()|-|d1ca0459311b5fad65e69064f628f183
+FN|170000|public._e1_correcao_hash(jsonb)|-|16d4c904eb5d975ff3032e22cfcde80d
+FN|170000|public._e1_correcao_card(uuid)|-|475738eb5d40a2436a2d2ce227b39372
+FN|170000|public._e1_correcao_rodar(jsonb,text,integer)|-|a65594b6e2eb61165c231b68a0ad8589
+FN|170000|public._e1_correcao_desfazer(uuid[])|-|89cc19371d835b365caef783ff3e9807
+FN|175000|public._e1_destrinchar(integer,jsonb,text[],text)|32ee7f8c4ca0441c36a48855cfe21f1a|f963489c911634e3b316e1097ac06ace
+FN|175000|public._e1_dist_refazer(jsonb,integer,jsonb,text[],text)|1febf8f90b3632f683bd3f660a69b8dc|79282928bcfb1ae498fbfa1b7a0a04e0
+FN|175000|public._e1_correcao_card(uuid)|475738eb5d40a2436a2d2ce227b39372|1b1339f8e2f4f2c8eee5140387dfa263
+FN|175000|public._e1_correcao_lista_core(uuid[])|27d807dee90c4af860fb4e6390ff6ecc|2b81cadb4618310c5515933c88a2435f
+FN|175000|public._e1_destrinchar_mr(integer,jsonb,text[],text)|-|b36879da3e3403a430b234d9b9d0e479
+FN|175000|public._e1_pesos_reduzidos(jsonb,text[],text)|-|3f141a9120c2d79b424a62c486e3a80b
+FN|175000|public._e1_sobra(integer,jsonb,text[],text)|-|6a15a2cf4979ae306eb33ec90f4976bc
+FN|175000|public._e1_sobra_aceita(jsonb,integer,jsonb,text[],text)|-|c8f766f83413d91d398e3463182c3091
+FN|175000|public.fn_e1_grade_marcas()|-|607ce1eb114d0474ac9d48ec8fbe7f09
+FN|175000|public._e1_autor_preencher_rodar()|-|e1e7e01a38abcd010b142863752ee2e9
+FN|176000|public._e1_grade_gravar(uuid,jsonb,jsonb,text)|21dd300904ed81742bc010efbcac2e79|9c07d68e31e1fc3da93b35e2d02e8e14
+FN|176000|public._salvar_modelo_bom_core(uuid,jsonb,jsonb,jsonb,integer)|d166aa65a0e997a852dc7e5c855a3b86|75c452b668becb51a3e873c831ac8478
+FN|176000|public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)|8aed45445f9898c995809bc3820602d0|7a44c25fd9c0dbc24f47ba6ac19b4647
+FN|176000|public._enviar_modelo_para_cad_core(uuid,text,text)|6fd93864cf71bc4e6c1bda32415b6b90|8127c96945953e4147af4687c051ddc6
+FN|176000|public._e1_card_gravar_do_plano(uuid,jsonb,jsonb,boolean,uuid)|01acde33252b9c3a0d8e770c2bb3ae31|4c5437efbfb6093d947bffeb45e6e301
+FN|176000|public._salvar_plan_tecido_cards_core(uuid,jsonb,integer,jsonb)|4a754af6dc312728f812c27e409d6070|87a4c6db1c0680e9173a68677cb4e41a
+FN|176000|public._e1_plano_derivar(uuid)|51421a57ad568c6a70ff696119523e92|72688bd82af293ec076255ae41e08e23
+FN|176000|public._plan_tecido_arvore_core(uuid)|b65e0e3a242ba65d7dec4dc75d5288d1|9c899d3a007e0c277edf5611bb7a670f
+FN|176000|public._plan_tecido_criar_card_core(uuid,uuid,jsonb)|ff6afba7f35eb10adf35764faac8587e|4fc98f6c83c88103176530315e6e7c07
+FN|176000|public._replicar_cards_plan_tecido_core(uuid,uuid,uuid,uuid[],integer)|8d000c08a05e8b90ba8c4f8bfcd423ab|6fd606977d18c38253480fc8dc14080f
+FN|176000|public._e1_correcao_card(uuid)|1b1339f8e2f4f2c8eee5140387dfa263|ddb8a8d1c8ef4b8d78eb6ed83b4b3a1c
+FN|176000|public._e1_correcao_lista_core(uuid[])|2b81cadb4618310c5515933c88a2435f|582eb660081e67d8409a97a36533dff7
+FN|176000|public._e1_autor_preencher_rodar()|e1e7e01a38abcd010b142863752ee2e9|19c097088dc7598c46fef918c33c6651
+FN|176000|public.salvar_plan_tecido(uuid,jsonb,integer)|aa2d348e246d1f2c22a6605721a5d009|a61bc44ba90fe152254e8750e4499786
+FN|176000|public._e1_audit_sobra(uuid,text,text,uuid,integer,text,integer,integer,jsonb)|-|6eebb3053e965e6d4acaec1742bf43e8
+FN|176000|public._e1_plano_marcas_aplicar(uuid,jsonb,jsonb,boolean)|-|f236d2ac512b87960080a271deb02011
+FN|180000|public.fn_modelo_grade_fecha()|-|8397351af4e47187bfabe6f19ffd6554
+FN|250000|public._salvar_oc_tecido_core(uuid,jsonb,jsonb,integer,jsonb)|c2235ef685c27dfa21aea5dd0de8684a|f16794002460b3229e41bbb47c9e765a
+FN|250000|public.opcoes_entrada_oc_tecido()|-|b3636c3f6a6c4e365f5d5ecf015e430e
+FN|260000|public._exportar_tecidos_core(uuid,text,text[],text[],integer)|dd8baaa59a0e160195372b1447d6e2f4|0d5b68e68c586590ec1500196d2117f4
+FN|300000|public._sku_config_sem_tamanho(jsonb)|-|4646501ad93c70b32e4d91c20fdabe7b
+FN|310000|public._integracao_retrato_core(uuid,text[],jsonb)|6727ce082fb10711c43c146589c19b47|73cc7ed78c9d31b691cda8d46c58281b
+FN|310000|public.integracao_marcar(jsonb)|da016da49706117fce6e5fdfa715a293|cef15b541c4ebc10055911f4b9bfd079
+FN|310000|public._integracao_exemplo(text[],integer)|31cfcae703023ea37125fec08a712280|07f7da73cd4286fad428948fba3a6399
+FN|320000|public._integracao_ler(text,boolean,text,integer,text,text)|1ac58b343e992fefe0062dac512e11eb|adfa6a2b479043fb3084439a30c90571
+FN|320000|public.integracao_gerar_json_ler(uuid[],uuid)|5ba46a17792ddaba7a6e13e1cb1a101d|afd57bd3ad166f6203fe4c2f520d864f
+FN|320000|public.integracao_listar(text,jsonb,integer,integer)|5fd15e4b95fc5555e055935a67af62e8|de5de4e2b65950768a4f82e0a57de4ee
+FN|330000|public._replicar_cards_plan_tecido_core(uuid,uuid,uuid,uuid[],integer)|6fd606977d18c38253480fc8dc14080f|bda1494967535785ff5ee2e07ce09ad4
+FN|340000|public.fn_e1_proporcao_marca()|-|a7cce61d564136d48b088889004cd8f9
+FN|350000|public._e1_plano_marcas_aplicar(uuid,jsonb,jsonb,boolean)|f236d2ac512b87960080a271deb02011|defbeb0622777f2ba69b49590116074d
+FN|350000|public._salvar_plan_tecido_cards_core(uuid,jsonb,integer,jsonb)|87a4c6db1c0680e9173a68677cb4e41a|21f514d8aac690c1ca460e76a6f6adf7
+FN|370000|public._plan_tecido_metros_variante(numeric,numeric,numeric,numeric)|-|05c54db352c3d4551a3bd06f57bfb682
+FN|370000|public._plan_tecido_nec_variante_core(uuid,uuid,uuid[])|825a4b1b1cca8e3309f10b272fc8c76d|0e690be450a59e108ec95f8aacfac862
+FN|370000|public._plan_tecido_previa_pedido_core(uuid,uuid,uuid[])|149ccb37cd945baa9665fcb2217ecc51|8375b916d7d3eaba46449dca2aae33ab
+FN|375000|public._e1_card_gravar_do_plano(uuid,jsonb,jsonb,boolean,uuid)|4c5437efbfb6093d947bffeb45e6e301|90395f3894edba0ec222c08f6a01d009
+FN|380000|public._corvo_mapa_permissao()|-|1e5541f044a4a447f1e35181aeb24ffc
+FN|380000|public.corvo_quem_pode(uuid,text[])|-|fe75eb901bdd76bef069b2adc8a15177
+FN|400000|public.salvar_config_loja(uuid,jsonb,jsonb,boolean)|b8a42330d722be4bee5601be04b6507b|163068aa89de84c98fd1192e1ca18f35
+FN|410000|public._insumos_padrao_aplicar(uuid)|8e51a47dadb9b56970e2903f2bf2624f|cb43e5a85e9c28487d446d1a8040c097
+FN|410000|public.salvar_insumos_iniciais(uuid,jsonb)|44da042744bc302a7b129201de93aeac|fc4bfee5ccb47165b5d88116a6458c66
+FN|420000|public._salvar_explosao_aviamento_separar_core(uuid,jsonb)|8a80a182942dc55f5bdf46de7aa759a0|45552a29b1fa999d3c2f0f9693928b5d
+FN|420000|public._salvar_explosao_etiqueta_enviar_core(uuid,jsonb)|3eae6b9b7ef286e1eef9956895b1dd25|efbd6567dff7f7d503bb1b0faa84aa45
+FN|420000|public.salvar_explosao(uuid,jsonb,jsonb,jsonb,integer,boolean)|c64e79a7bb2fb8aafcf7e297fafa4940|d7849ee9f7515a4bce1fef719df8dde4
+FN|420000|public.baixar_estoque_tecido_corte(uuid,integer)|599d3e6fee1c6876aefdbec6777fbc4b|479cdb6b622619c568872ec6de81f556
+FN|420000|public._explosao_semente_vazia()|-|c8ef4d938824285d432d758bc9187618
+FN|420000|public._explosao_exige_conferencia(uuid)|-|70222ae64c9b27e090ddc01c9c5116ef
+FN|420000|public._explosao_foto(uuid)|-|52f69902910b991d225a346997f8cfb1
+FN|430000|public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)|7a44c25fd9c0dbc24f47ba6ac19b4647|bfdc37242949bbdfe027edadad6bede9
+FN|430000|public._enviar_modelo_para_cad_core(uuid,text,text)|8127c96945953e4147af4687c051ddc6|104866f446b359076106a92c9235e08d
+FN|430000|public._receber_oc_p_acabado_core(uuid,jsonb,jsonb)|632059dd1005b5932e4490fb5ed11574|27f6ff6e3cfacc1cb4e8faf2f8ef9771
+FN|430000|public._receber_item_oc_p_acabado_core(uuid,uuid,jsonb,jsonb,integer)|61928b34ac82136a45eb04928cb309ed|280b9e268b2c6928862f9ad001d6f01d
+FN|430000|public._receber_item_oc_importado_core(uuid,uuid,jsonb,jsonb,jsonb,integer)|c7cc50cf15d81ef673b2422d4b0698dd|214fe15acd25bb6135e571d0918fed96
+FN|440000|public._estoque_aviamento_core(uuid)|439093c8501001c17e71f283b1dcef92|aaa258d9ef7969bbdf9dba9e7ca293ba
+FN|440000|public._estoque_extrato_aviamento_core(uuid,uuid)|00759c836dd9ee40a4dcf1db427c9276|efff7ce7b58ec64a6eb9577440244319
+FN|440000|public.fn_estoque_mov_log()|b50b96f26df262c55a4a9085e56bbb10|332edc7b7c05041ae10639ceeb6ad1ba
+FN|460000|public.salvar_config_loja(uuid,jsonb,jsonb,boolean)|163068aa89de84c98fd1192e1ca18f35|75dc8381110529fe3300f4d0e87c2c6f
+FN|469000|public._exige_delegacao_preco(jsonb,jsonb)|fd8ea531be3a4a7d18ac8323885f3c66|412e90613670839906a5f2b71092f892
+FN|469000|public.fn_preco_perm_so_rpc()|9ed7aa996496d92b3d6d7b92965bc1c1|55fbb0240ee86c3d0f765a3a07826ba2
+FN|470000|public.fechar_lacrado(uuid,integer)|-|e276830b3ade04dd6a18d015e06bd767
+FN|470000|public.reabrir_lacrado(uuid)|-|90c406a80a3dec09778da40c6429c590
+FN|470000|public._fechar_lacrado_core(uuid,integer)|-|5a04984cfe186a004187b6fab3606fd4
+FN|470000|public._reabrir_lacrado_core(uuid)|-|f2264de02d78e2f97f0bde818ef93ba2
+FN|470000|public._lacrado_grade_canon(jsonb,integer)|-|6ad90cef6e158cd27496ed42264379b8
+FN|470000|public.fn_lacrado_so_rpc()|-|77cf7c8fc6649cddcabb3f873b834893
+FN|480000|public._lacrado_card(uuid)|-|144eb8d19aa4e433ce4e4f77921f7bac
+FN|480000|public.fn_lacrado_grade()|-|0ea8289d89327ca7be6f3959f9af042e
+FN|480000|public.fn_lacrado_card_excluir()|-|a701cdfdb5469ca313fca83bdf584087
+FN|500000|public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer)|894a159441e3bfad6049488c86a03575|7f0f4c48aefd69d9f6420fd5bf391bd1
+FN|500000|public._relatorio_dim_sql(text)|aee3188d0a3de18534c84d529df8e911|e9b91b8f360ac4cd5db72ee61e5492b1
+FN|510000|public._lacrado_pedida_canon(jsonb)|-|5220f525fe2eda04da7eb7369b0efb12
+FN|510000|public._lacrado_prop_canon(jsonb)|-|c012936393439464c2cf3ed70f0bf70b
+FN|510000|public._lacrado_card_grade_canon(uuid)|-|e51e12c49178453199b9e30cd022c8de
+FN|510000|public._lacrado_card_do_produto(text,uuid)|-|b06c5f4e7b8ad2e9d99687cb9aa4005e
+FN|510000|public.fn_lacrado_oc_item()|-|bbaadc0f2adb9300420e0699b2ff61a8
+FN|510000|public.fn_lacrado_produto()|-|c10da222e1ac1b2ece6c3a526f289693
+FN|510000|public.fn_lacrado_variantes_antes()|-|584d672e1d202e2c92197141134462ac
+FN|510000|public.fn_lacrado_variantes_depois()|-|63aa0e08289361fae00d5b12ef9e391a
+FN|510000|public.fn_lacrado_produto_excluir()|-|cf18e6300f554cd8ddb96b5547bb23bc
+FN|520000|public.salvar_grade_programada(uuid,jsonb,integer)|43ea4eb142c40cd49004073eb88bed97|c62e49dd48cda5bc7fb5a8fbe8663b5c
+FN|450000|public._explosao_semente_vazia()|c8ef4d938824285d432d758bc9187618|02c5769aace20e3f71f3a57d4c4f397e
+ALT|410000|public._insumos_padrao_aplicar(uuid)|21ef2312ed1e7ac86c6fa931ae5b25d5
+ALT|410000|public.salvar_insumos_iniciais(uuid,jsonb)|c174ac10e95c1902354d18a2ef80b5e7
+ALT|440000|public._estoque_extrato_aviamento_core(uuid,uuid)|2c0a9988462d3889f91d6835b3af37e9
+ALT|440000|public.fn_estoque_mov_log()|aa7c26935839b47e1b2afc9f0a764ef7
+NEU|175000|public.fn_e1_grade_marcas()|3b578c8299fa0d045d0a6edef94e4db6
+NEU|180000|public.fn_modelo_grade_fecha()|722e9a3f129aec2d6ecdf2b2c45bc8b0
+NEU|340000|public.fn_e1_proporcao_marca()|33c9ade76cf2189634f394f55a4ccff1
+NEU|470000|public.fn_lacrado_so_rpc()|63cf2b44b331577a374fff5e1b90e4c1
+NEU|480000|public.fn_lacrado_grade()|d92246640663c58c4aaf35056a02b5c3
+NEU|480000|public.fn_lacrado_card_excluir()|46ea2586f52bee9d2dd9900caa0f08a9
+NEU|510000|public.fn_lacrado_oc_item()|d2b904e0ea639afa508c5ee856f02036
+NEU|510000|public.fn_lacrado_produto()|b2c6044a44f24773d2db8fdead9ed75c
+NEU|510000|public.fn_lacrado_variantes_antes()|3628fbece10613bf3ed90e9590215750
+NEU|510000|public.fn_lacrado_variantes_depois()|1a936a4bad501c4b54eaf4ab2ab3ebff
+NEU|510000|public.fn_lacrado_produto_excluir()|d84f182ef564bdbb62c16d59d1df5249
+DEP|130000|public._split_maior_resto(integer,jsonb)|29e39014e3c099a2235452c9b8051524
+DEP|130000|public._sku_tamanho_lados(text)|5954698fe3c871589a3bbef15b638838
+DEP|140000|public._e1_tamanhos_loja(uuid)|632c4eccc4624e3ab65946b70110f16e
+DEP|140000|public._e1_destrinchar(integer,jsonb,text[],text)|32ee7f8c4ca0441c36a48855cfe21f1a
+DEP|140000|public._e1_fora_da_proporcao(jsonb,integer,jsonb,text[],text)|203f68c8dec6e1c0655571d7e9cfde03
+DEP|140000|public._e1_atende_auto(jsonb,jsonb)|3823a1cc954f56ee862796d2054fe7fa
+DEP|150000|public._e1_tamanhos_loja(uuid)|632c4eccc4624e3ab65946b70110f16e
+DEP|150000|public._e1_pesos(jsonb,text[],text)|6327b8144f1a61de94f9e86812582490
+DEP|150000|public._e1_destrinchar(integer,jsonb,text[],text)|32ee7f8c4ca0441c36a48855cfe21f1a
+DEP|150000|public._e1_atende_auto(jsonb,jsonb)|3823a1cc954f56ee862796d2054fe7fa
+DEP|150000|public._split_maior_resto(integer,jsonb)|29e39014e3c099a2235452c9b8051524
+DEP|150000|public._e1_grade_gravar(uuid,jsonb,jsonb,text)|21dd300904ed81742bc010efbcac2e79
+DEP|150000|public._replicar_cards_plan_tecido_core(uuid,uuid,uuid,uuid[],integer)|8d000c08a05e8b90ba8c4f8bfcd423ab
+DEP|160000|public._e1_tamanhos_loja(uuid)|632c4eccc4624e3ab65946b70110f16e
+DEP|160000|public._e1_destrinchar(integer,jsonb,text[],text)|32ee7f8c4ca0441c36a48855cfe21f1a
+DEP|160000|public._e1_atende_auto(jsonb,jsonb)|3823a1cc954f56ee862796d2054fe7fa
+DEP|160000|public._e1_grade_gravar(uuid,jsonb,jsonb,text)|21dd300904ed81742bc010efbcac2e79
+DEP|160000|public._e1_t1_compactar(uuid)|9ec402b5a65a968562b5adb9524256da
+DEP|160000|public._e1_plano_derivar(uuid)|51421a57ad568c6a70ff696119523e92
+DEP|160000|public._salvar_plan_tecido_core(uuid,jsonb,integer)|36c7e23f13c63474d32177d2226b9694
+DEP|160000|public.salvar_plan_tecido(uuid,jsonb,integer)|aa2d348e246d1f2c22a6605721a5d009
+DEP|160000|public._plan_tecido_arvore_core(uuid)|b65e0e3a242ba65d7dec4dc75d5288d1
+DEP|160000|public._modelo_bom_snapshot(uuid,text)|dc691c6cc28e5801a65c83d4031dfb4a
+DEP|170000|public._e1_grade_gravar(uuid,jsonb,jsonb,text)|21dd300904ed81742bc010efbcac2e79
+DEP|170000|public._e1_t1_compactar(uuid)|9ec402b5a65a968562b5adb9524256da
+DEP|170000|public._e1_card_ligar_forros(uuid)|03dc4c21e20a586d4aeee609e067bad4
+DEP|170000|public._e1_plano_derivar(uuid)|51421a57ad568c6a70ff696119523e92
+DEP|170000|public._e1_atende_auto(jsonb,jsonb)|3823a1cc954f56ee862796d2054fe7fa
+DEP|170000|public._e1_tamanhos_loja(uuid)|632c4eccc4624e3ab65946b70110f16e
+DEP|170000|public._e1_destrinchar(integer,jsonb,text[],text)|32ee7f8c4ca0441c36a48855cfe21f1a
+DEP|170000|public._modelo_eh_reprovado(text,text)|9e0f976a4b8c00d0102516f1c3e4b4de
+DEP|170000|public._modelo_eh_reprovado(text,text)|aa2a5c1672a70f0316660cb3c5f86f23
+DEP|175000|public._split_maior_resto(integer,jsonb)|29e39014e3c099a2235452c9b8051524
+DEP|175000|public._sku_tamanho_lados(text)|5954698fe3c871589a3bbef15b638838
+DEP|175000|public._e1_peso_tamanho(jsonb,text)|f2dece7f4e6ba9a7210c6e27e5f09433
+DEP|175000|public._e1_pesos(jsonb,text[],text)|6327b8144f1a61de94f9e86812582490
+DEP|175000|public._e1_tamanhos_loja(uuid)|632c4eccc4624e3ab65946b70110f16e
+DEP|175000|public._e1_fora_da_proporcao(jsonb,integer,jsonb,text[],text)|203f68c8dec6e1c0655571d7e9cfde03
+DEP|175000|public._e1_atende_auto(jsonb,jsonb)|3823a1cc954f56ee862796d2054fe7fa
+DEP|175000|public._e1_grade_gravar(uuid,jsonb,jsonb,text)|21dd300904ed81742bc010efbcac2e79
+DEP|175000|public._e1_t1_compactar(uuid)|9ec402b5a65a968562b5adb9524256da
+DEP|175000|public._e1_card_ligar_forros(uuid)|03dc4c21e20a586d4aeee609e067bad4
+DEP|175000|public._e1_plano_derivar(uuid)|51421a57ad568c6a70ff696119523e92
+DEP|175000|public._e1_correcao_foto(uuid)|20fd422cca24ca9067c734eda583b735
+DEP|175000|public._e1_correcao_prog_foto(uuid)|377199850f70cef655ccaa0833dfe58e
+DEP|175000|public._modelo_eh_reprovado(text,text)|9e0f976a4b8c00d0102516f1c3e4b4de
+DEP|175000|public._modelo_eh_reprovado(text,text)|aa2a5c1672a70f0316660cb3c5f86f23
+DEP|176000|public._split_maior_resto(integer,jsonb)|29e39014e3c099a2235452c9b8051524
+DEP|176000|public._sku_tamanho_lados(text)|5954698fe3c871589a3bbef15b638838
+DEP|176000|public._e1_peso_tamanho(jsonb,text)|f2dece7f4e6ba9a7210c6e27e5f09433
+DEP|176000|public._e1_pesos(jsonb,text[],text)|6327b8144f1a61de94f9e86812582490
+DEP|176000|public._e1_tamanhos_loja(uuid)|632c4eccc4624e3ab65946b70110f16e
+DEP|176000|public._e1_fora_da_proporcao(jsonb,integer,jsonb,text[],text)|203f68c8dec6e1c0655571d7e9cfde03
+DEP|176000|public._e1_atende_auto(jsonb,jsonb)|3823a1cc954f56ee862796d2054fe7fa
+DEP|176000|public._e1_t1_compactar(uuid)|9ec402b5a65a968562b5adb9524256da
+DEP|176000|public._e1_card_ligar_forros(uuid)|03dc4c21e20a586d4aeee609e067bad4
+DEP|176000|public._e1_card_vinculos_oc(uuid,uuid)|ec04589c82b602d7a4819827d4c0f562
+DEP|176000|public._e1_correcao_foto(uuid)|20fd422cca24ca9067c734eda583b735
+DEP|176000|public._e1_correcao_prog_foto(uuid)|377199850f70cef655ccaa0833dfe58e
+DEP|176000|public._modelo_eh_reprovado(text,text)|9e0f976a4b8c00d0102516f1c3e4b4de
+DEP|176000|public._modelo_eh_reprovado(text,text)|aa2a5c1672a70f0316660cb3c5f86f23
+DEP|176000|public._salvar_plan_tecido_core(uuid,jsonb,integer)|36c7e23f13c63474d32177d2226b9694
+DEP|176000|public.salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)|a0a165eb97f9503422ccc209778f6c7a
+DEP|176000|public._e1_destrinchar(integer,jsonb,text[],text)|f963489c911634e3b316e1097ac06ace
+DEP|176000|public._e1_dist_refazer(jsonb,integer,jsonb,text[],text)|79282928bcfb1ae498fbfa1b7a0a04e0
+DEP|176000|public._e1_destrinchar_mr(integer,jsonb,text[],text)|b36879da3e3403a430b234d9b9d0e479
+DEP|176000|public._e1_pesos_reduzidos(jsonb,text[],text)|3f141a9120c2d79b424a62c486e3a80b
+DEP|176000|public._e1_sobra(integer,jsonb,text[],text)|6a15a2cf4979ae306eb33ec90f4976bc
+DEP|176000|public._e1_sobra_aceita(jsonb,integer,jsonb,text[],text)|c8f766f83413d91d398e3463182c3091
+DEP|176000|public.fn_e1_grade_marcas()|607ce1eb114d0474ac9d48ec8fbe7f09
+DEP|180000|public._e1_correcao_rodar(jsonb,text,integer)|a65594b6e2eb61165c231b68a0ad8589
+DEP|180000|public._kanban_regredir_modelo(uuid)|77298f6a39fbd9de8954db7b961d83c9
+DEP|180000|public.fn_kanban_regredir_cad_grades()|a08c5fb9cd98573305fb86d4cc358508
+DEP|180000|public._e1_tamanhos_loja(uuid)|632c4eccc4624e3ab65946b70110f16e
+DEP|180000|public._e1_grade_gravar(uuid,jsonb,jsonb,text)|9c07d68e31e1fc3da93b35e2d02e8e14
+DEP|180000|public._e1_sobra_aceita(jsonb,integer,jsonb,text[],text)|c8f766f83413d91d398e3463182c3091
+DEP|180000|public.fn_e1_grade_marcas()|607ce1eb114d0474ac9d48ec8fbe7f09
+DEP|250000|public.salvar_oc_tecido(uuid,jsonb,jsonb,integer,jsonb)|7febb57d57abb6b48f2d779af7050cb8
+DEP|250000|public._modelo_colecao_rotulo(uuid,uuid,text)|e9220bc3a67b82ddcd768b8ad5a81a46
+DEP|250000|public._import_nome_norm(text)|1b9ea6b6754ef298c9bd7d2c24039ae8
+DEP|250000|public.fn_audit()|63e5855f24d17914aef609e35ffc499b
+DEP|250000|public._plan_tecido_fazer_pedido_core(uuid,uuid,jsonb,uuid[])|273ac83855fb291247738e4db20e1bfe
+DEP|260000|public.exportar_tecidos(text,text[],text[],integer)|d7f4b1829d6786716b3e467cb2da7bf8
+DEP|260000|public._modelo_colecao_rotulo(uuid,uuid,text)|e9220bc3a67b82ddcd768b8ad5a81a46
+DEP|260000|public._salvar_oc_tecido_core(uuid,jsonb,jsonb,integer,jsonb)|f16794002460b3229e41bbb47c9e765a
+DEP|300000|public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer)|894a159441e3bfad6049488c86a03575
+DEP|300000|public._sku_resolver(jsonb,text,jsonb,jsonb,text,text,jsonb)|390596838baf5a8855bb44a5146246a7
+DEP|310000|public._integracao_valores(integracao_linhas,text[],text[])|8548d443dd5cd65e6623f67c67bf945d
+DEP|310000|public._integracao_nome_sublinha(text,text,text,text,text)|9fdfb0472cce4118f17bbda459122ecc
+DEP|310000|public._integracao_titulo_sublinha(text,text,text,text)|a847a61f50f4b72608aa10edaa7ac0c9
+DEP|310000|public._sku_resolver(jsonb,text,jsonb,jsonb,text,text,jsonb)|390596838baf5a8855bb44a5146246a7
+DEP|310000|public._sku_variante_key(uuid,uuid)|c82de176f859ac0d9c2651c3ae741d3c
+DEP|310000|public._skus_calc_ref_tipo(uuid,text,text)|ff2e575909f83fc0355fe20a049fd906
+DEP|320000|public._integracao_valores(integracao_linhas,text[],text[])|8548d443dd5cd65e6623f67c67bf945d
+DEP|340000|public._e1_sobra_aceita(jsonb,integer,jsonb,text[],text)|c8f766f83413d91d398e3463182c3091
+DEP|340000|public._e1_tamanhos_loja(uuid)|632c4eccc4624e3ab65946b70110f16e
+DEP|340000|public.fn_modelo_grade_fecha()|8397351af4e47187bfabe6f19ffd6554
+DEP|350000|public._e1_plano_derivar(uuid)|72688bd82af293ec076255ae41e08e23
+DEP|350000|public._salvar_plan_tecido_core(uuid,jsonb,integer)|36c7e23f13c63474d32177d2226b9694
+DEP|470000|public._exige_delegacao_preco(jsonb,jsonb)|412e90613670839906a5f2b71092f892
+DEP|470000|public.fn_preco_perm_so_rpc()|55fbb0240ee86c3d0f765a3a07826ba2
+DEP|480000|public._lacrado_grade_canon(jsonb,integer)|6ad90cef6e158cd27496ed42264379b8
+DEP|500000|public._modelo_eh_reprovado(text,text)|9e0f976a4b8c00d0102516f1c3e4b4de
+DEP|500000|public._modelo_eh_reprovado(text,text)|aa2a5c1672a70f0316660cb3c5f86f23
+DEP|510000|public._lacrado_grade_canon(jsonb,integer)|6ad90cef6e158cd27496ed42264379b8
+DEP|510000|public._lacrado_card(uuid)|144eb8d19aa4e433ce4e4f77921f7bac
+DEP|510000|public.fn_lacrado_grade()|0ea8289d89327ca7be6f3959f9af042e
+DEP|510000|public.fn_lacrado_grade()|d92246640663c58c4aaf35056a02b5c3
+EXI|380000|public._avaliar_condicoes_kanban_core(uuid,uuid[])|jsonb
+EXI|380000|public._perm_efetiva(uuid)|TABLE(pagina text, pode_ver boolean, pode_editar boolean)
+EXI|380000|public._tenant_modulo_ligado(uuid,text)|boolean
+EXI|380000|public.get_user_tenant_id()|uuid
+FICA|420000|public._explosao_semente_vazia()
+FICA|420000|public._explosao_exige_conferencia(uuid)
+FICA|420000|public._explosao_foto(uuid)
+FICA|470000|public._lacrado_grade_canon(jsonb,integer)
+FICA|480000|public._lacrado_card(uuid)
+FICA|510000|public._lacrado_pedida_canon(jsonb)
+FICA|510000|public._lacrado_prop_canon(jsonb)
+FICA|510000|public._lacrado_card_grade_canon(uuid)
+FICA|510000|public._lacrado_card_do_produto(text,uuid)
+TRG|175000|PROPRIO|trg_aabz_grade_marcas|CREATE TRIGGER trg_aabz_grade_marcas BEFORE INSERT OR UPDATE OF grades, grade_total, grade_total_por, grade_total_em, sobra_confirmada_por, sobra_confirmada_em ON modelo_grades FOR EACH ROW EXECUTE FUNCTION fn_e1_grade_marcas()
+TRG|180000|PROPRIO|trg_aac_grade_fecha|CREATE TRIGGER trg_aac_grade_fecha BEFORE INSERT OR UPDATE OF grades, grade_total, sobra_confirmada_em ON modelo_grades FOR EACH ROW EXECUTE FUNCTION fn_modelo_grade_fecha()
+TRG|180000|PINADO|trg_kanban_regredir_cad_grades|CREATE TRIGGER trg_kanban_regredir_cad_grades AFTER UPDATE OF grades_reais ON cad_grades FOR EACH ROW EXECUTE FUNCTION fn_kanban_regredir_cad_grades()
+TRG|180000|PINADO|trg_aabz_grade_marcas|CREATE TRIGGER trg_aabz_grade_marcas BEFORE INSERT OR UPDATE OF grades, grade_total, grade_total_por, grade_total_em, sobra_confirmada_por, sobra_confirmada_em ON modelo_grades FOR EACH ROW EXECUTE FUNCTION fn_e1_grade_marcas()
+TRG|340000|PROPRIO|trg_e1_proporcao_marca|CREATE CONSTRAINT TRIGGER trg_e1_proporcao_marca AFTER UPDATE OF proporcoes ON modelos DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((old.proporcoes IS DISTINCT FROM new.proporcoes)) EXECUTE FUNCTION fn_e1_proporcao_marca()
+TRG|340000|PINADO|trg_aac_grade_fecha|CREATE TRIGGER trg_aac_grade_fecha BEFORE INSERT OR UPDATE OF grades, grade_total, sobra_confirmada_em ON modelo_grades FOR EACH ROW EXECUTE FUNCTION fn_modelo_grade_fecha()
+IDX|180000|modelo_tecidos_modelo_tipo_numero_uq|CREATE UNIQUE INDEX modelo_tecidos_modelo_tipo_numero_uq ON modelo_tecidos USING btree (modelo_id, tipo, numero)
+IDX|300000|integracao_linhas_pai_unico|CREATE UNIQUE INDEX integracao_linhas_pai_unico ON public.integracao_linhas USING btree (modelo_id, variante_key) WHERE (tipo = 'pai'::text)
+CHK|300000|integracao_linhas_tipo_chk|antes|CHECK ((tipo = ANY (ARRAY['produto'::text, 'variante'::text])))
+CHK|300000|integracao_linhas_tipo_chk|depois|CHECK ((tipo = ANY (ARRAY['produto'::text, 'pai'::text, 'variante'::text])))
+COL|175000|plan_tecido_variantes|sobra_confirmada_por|uuid
+COL|175000|plan_tecido_variantes|sobra_confirmada_em|timestamp with time zone
+COL|175000|plan_tecido_variantes|grade_total_por|uuid
+COL|175000|plan_tecido_variantes|grade_total_em|timestamp with time zone
+COL|175000|modelo_grades|sobra_confirmada_por|uuid
+COL|175000|modelo_grades|sobra_confirmada_em|timestamp with time zone
+COL|175000|modelo_grades|grade_total_por|uuid
+COL|175000|modelo_grades|grade_total_em|timestamp with time zone
+XTRG|470000|modelos|trg_aab_lacrado_so_rpc
+XTRG|480000|modelos|trg_aab_lacrado_card_excluir
+XTRG|480000|modelo_grades|trg_aab_lacrado_grade
+XTRG|510000|ocs_p_acabado_itens|trg_aab_lacrado_pedido
+XTRG|510000|ocs_importado_itens|trg_aab_lacrado_pedido
+XTRG|510000|produtos_acabados|trg_aab_lacrado_produto
+XTRG|510000|produtos_importados|trg_aab_lacrado_produto
+XTRG|510000|produtos_acabados|trg_aab_lacrado_produto_excluir
+XTRG|510000|produtos_importados|trg_aab_lacrado_produto_excluir
+XTRG|510000|produto_acabado_variantes|trg_aab_lacrado_var_antes
+XTRG|510000|produto_importado_variantes|trg_aab_lacrado_var_antes
+XTRG|510000|produto_acabado_variantes|trg_zy_lacrado_var_depois
+XTRG|510000|produto_importado_variantes|trg_zy_lacrado_var_depois
+XCOL|400000|tenant_config|loss_padrao|numeric(5,2)
+XCOL|460000|tenant_config|kanban_transicoes|jsonb
+XCOL|460000|tenant_config|revenda_kanban_transicoes|jsonb
+XCOL|470000|modelos|lacrado_em|timestamp with time zone
+XCOL|470000|modelos|lacrado_por_nome|text
+XCHK|400000|tenant_config|tenant_config_loss_padrao_chk
+XCHK|460000|tenant_config|tenant_config_kanban_transicoes_chk
+XCHK|460000|tenant_config|tenant_config_revenda_kanban_transicoes_chk
+XCHK|470000|modelos|modelos_lacrado_aberto_sem_autor_chk
+ACL|420000|public.salvar_explosao_aviamento_separar(uuid,jsonb,integer)|{postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}|{postgres=X/postgres,service_role=X/postgres}
+ACL|420000|public.salvar_explosao_etiqueta_enviar(uuid,jsonb,integer)|{postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}|{postgres=X/postgres,service_role=X/postgres}
+NOAR|public._integracao_confirmar(uuid,uuid,jsonb)|ede617dcdca6fb562a63ed06c31b9914|20261102100000_integracao_gerar_json

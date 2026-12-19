@@ -105,6 +105,12 @@ import {
   TEXTO_REABRIR_LACRADO, type AcaoLacrado,
 } from "@/lib/lacrado";
 import { ehReprovadoNoGate } from "@/lib/reprovado";
+import { useMediaQuery } from "@/hooks/use-media-query";
+import type { TravasSheet } from "@/lib/corvo/permissao";
+import { corvoAtivoDe, fonteExplosaoDe, useCorvo } from "@/components/planejamento/planejamento-detail/corvo/useCorvo";
+import { useVooDoCorvo } from "@/components/planejamento/planejamento-detail/corvo/useVooDoCorvo";
+import { CorvoMascote } from "@/components/planejamento/planejamento-detail/corvo/CorvoMascote";
+import { CorvoJanela } from "@/components/planejamento/planejamento-detail/corvo/CorvoJanela";
 import { useStoreTimezone } from "@/hooks/useStoreTimezone";
 import { estaFechado, fechamentoDaLinha, qtdPrecosFechados, type AcaoFechamento } from "@/lib/fechamento";
 import { rotuloConflitoPlan, invalidarAposAprovarMO, camposParaDuplicar } from "@/components/planejamento/planejamento-detail/helpers";
@@ -329,6 +335,8 @@ function PlanejamentoDetailConteudo({
   // "Carregando o card…" no lugar do corpo e trava o Salvar — sem isso, o usuário edita em
   // cima do `emptyDraft()` e o seed sobrescreve/zera o touched (investigação 26/set, §1.2).
   const [semeado, setSemeado] = useState(false);
+  // Corvo (T5): sobe a cada Salvar (início do `aoSalvar`); o corvo só volta a falar depois de um Salvar (e quando as condições do card foram relidas).
+  const [salvouEm, setSalvouEm] = useState(0);
   // MO por serviço (spec 2026-08-06): rascunho LOCAL das linhas (VALOR editável) — fora do
   // `draft` principal; persiste no Salvar da página via RPC `salvar_modelo_servico_mo`. O
   // baseline (`moLinhasBase`) é o estado do servidor semeado do resumo; a divergência acende
@@ -1249,6 +1257,7 @@ function PlanejamentoDetailConteudo({
   // (`"falhou"`) NÃO tenta a 1ª geração — evita rodar sobre um estado que a prévia não confirmou. Aguardado pelo
   // usePlanejamentoSave: o Salvar segue "salvando" até os dois passos terminarem.
   const aoSalvar = async () => {
+    setSalvouEm((n) => n + 1);
     setEditandoDev(false);
     onSaved();
     // P-146/P-155 B: a Versão (ou o preço/título que as versões seguintes herdam) pode ter mudado neste Salvar.
@@ -1926,6 +1935,85 @@ function PlanejamentoDetailConteudo({
   const podeEnviarExplosaoAgora = mostraEnviarExplosao && motivoEnvioBloqueado === null && ficha.podeEditar
     && !enviarExplosao.isPending && !save.isPending;
 
+  // ── CORVO (mascote do Sheet; plano fase 1 T5) ────────────────────────────────────────────────────────────────────────────────────────────────
+  // Só consome o que o Sheet JÁ calcula (pendências da Explosão, bloqueios da Ordem/Lançar, `vis`, permissões, travas): nenhum requisito é refeito aqui.
+  // `corvoAtivo`: card EXISTENTE e semeado (`enviada`/`lancado` são `false` até o seed) — o `isEdit &&` mantém o Dialog do card novo sem corvo.
+  // A permissão é por ITEM, não pelo card: quem NÃO vê o Desenvolvimento também tem o corvo (a ficha nunca carrega para essa pessoa, então não se espera por ela).
+  // Quem vê espera a ficha carregar — ou falhar: aí o corvo aparece dizendo que não conseguiu conferir (`fichaFalhou`), em vez de sumir calado.
+  // Card lançado: o `corvoVisivel` tira o mascote e a janela (o hook segue montado, sem falar).
+  const fichaFalhou = ficha.habilitada && !ficha.carregado && ficha.dados.cargaErro;
+  const corvoAtivo = corvoAtivoDe({ isEdit, modeloId: modeloId ?? null, semeado, fichaVisivel, fichaCarregada: ficha.carregado, fichaFalhou });
+  const corvoVisivel = corvoAtivo && !lancado;
+  // De onde vem a lista do "Para enviar à Explosão" e se ela é confiável: sem ficha (quem não vê o Desenvolvimento) a lista vazia NÃO prova que nada falta.
+  const fonteExplosao = fonteExplosaoDe({
+    enviada, enviadoCad, fichaVisivel,
+    gateOk: gateEnvio.ok, gateCarregando: gateEnvio.carregando,
+    listaCalculada: ficha.carregado && gradeCompradoPronta && requisitosExplosaoProntos,
+    falhou: gradeComprado.gradeModeloError || (kanbanCard.explosaoRequisitos.length > 0 && ficha.dados.condicoesErro) || fichaFalhou,
+  });
+  // ONDE o corvo mora (pedido do dono: na área escura, para não poluir a ficha nem cobrir dados). O Sheet tem 70vw a partir de `sm` (40rem = 640 px) e deixa uma área escura à
+  // esquerda; abaixo disso a ficha ocupa a tela toda. A troca de lugar usa o MESMO corte do Sheet (não os 768 px do `useIsMobile`), com valor inicial síncrono (≥ 640 sem matchMedia).
+  const corvoLugar: "fora" | "cabecalho" = useMediaQuery("(min-width: 40rem)", true) ? "fora" : "cabecalho";
+  // As travas do MOMENTO, espelho das que a tela aplica (`itemEditavelAgora`). `reprovado` = o CRU do banco (`ehReprovadoNoGate`, o mesmo do gate do servidor), NÃO o
+  // "reprovado" do kanban (que olha o status EFETIVO e some com a etapa derivada). O lacre trava só a grade, com o texto que a própria tela mostra.
+  const travasCorvo: TravasSheet = {
+    sheetSomenteLeitura: perm.sheetSomenteLeitura,
+    planBloqueado: perm.planBloqueado,
+    devBloqueado,
+    compartilhadoBloqueado: perm.compartilhadoBloqueado,
+    podeEditarDev,
+    enviadoCad,
+    reprovado: ehReprovadoNoGate((modeloData as any)?.status_desenvolvimento, (modeloData as any)?.status_planejamento),
+    custoFechado,
+    varejoFechado,
+    travaIntegracao,
+    motivoGradeLacrada: gradeLacrada ? textoGradeLacrada(lacre) : null,
+  };
+  const corvo = useCorvo({
+    modeloId: modeloId ?? null,
+    isEdit,
+    enviada,
+    lancado,
+    kanban: kanbanCard,
+    isComprado,
+    pendenciasEnvio,
+    enviarBloqueios,
+    lancarBloqueios,
+    mostraEnviarExplosao,
+    canEdit,
+    canView,
+    otb: otbOn,
+    travas: travasCorvo,
+    secaoVisivel: (s) => vis[s],
+    lacrado: lacre.lacrado,
+    refJaGravada: !!((modeloData as any)?.ref),
+    campoFocado,
+    salvouEm,
+    ativo: corvoAtivo,
+    fichaVisivel,
+    fonteExplosao,
+    gradeIndisponivel,
+    // depois do Salvar o corvo espera o card e a ficha serem relidos (além das condições, que o hook já observa)
+    relendo: modeloFetching || (ficha.habilitada && (ficha.dados.bomFetching || ficha.dados.condicoesFetching)),
+  });
+  // O voo só roda no CLIQUE de um item da janela (que já se fechou antes de chamar `onIrAte`).
+  const { voarAte } = useVooDoCorvo({ scopeRef: colabScopeRef, abrirSecao });
+  // O mascote é UM elemento só, montado UMA vez e posto num de dois lugares do `conteudo` (`corvoLugar`): "fora" = irmão do rolador, na área escura à esquerda da ficha;
+  // "cabecalho" = na coluna da foto, abaixo dela. Nunca os dois ao mesmo tempo (o `foco.ts` conta com 1 botão). Fora de todo `fieldset` no "fora"; no "cabecalho" ele mora no
+  // fieldset do cabeçalho, e quem só VÊ o card segue clicando porque o botão é `BotaoNavegacao` (span role=button, `pointer-events-auto`), que nenhum fieldset desabilita.
+  const mascoteCorvo = corvoVisivel ? (
+    <CorvoMascote
+      lugar={corvoLugar}
+      contador={corvo.fala.contador}
+      balao={corvo.balaoVisivel}
+      silenciado={corvo.silenciado}
+      onAbrir={corvo.abrirJanela}
+      onBalaoFechado={corvo.fecharBalao}
+      segurarBalao={corvo.segurarBalao}
+      conferencia={corvo.fala.conferencia}
+    />
+  ) : null;
+
   // F3.6 (R16) — o editor de M.O. POR SERVIÇO (spec 2026-08-06) e a Obs. de M.O., montados UMA vez e encaixados: na tabela
   // de "Preço e Custos" (manufaturado e importado), no bloco de preço da revenda, ou na seção sem número do Dialog "Novo
   // Modelo". VALOR = rascunho `moLinhas` (grava no Salvar); aprovar/reprovar = RPC imediata gated por
@@ -1993,12 +2081,16 @@ function PlanejamentoDetailConteudo({
               Só no card existente (isEdit) — no "Novo Modelo" ainda não há foto. */}
           <div className="flex items-start gap-3">
             {isEdit && (
-              <ModeloResumoFoto
-                fonte={draft}
-                nome={draft.nome}
-                className="h-14 w-14"
-                zoom
-              />
+              // Coluna da esquerda: a foto e, abaixo dela, o corvo (só em tela < 640 px, onde não há área escura — ver `corvoLugar`). Centralizados, no fluxo: nada fica por cima.
+              <div className="flex shrink-0 flex-col items-center gap-2">
+                <ModeloResumoFoto
+                  fonte={draft}
+                  nome={draft.nome}
+                  className="h-14 w-14"
+                  zoom
+                />
+                {corvoLugar === "cabecalho" && mascoteCorvo}
+              </div>
             )}
             <div className="min-w-0 flex-1">
               <DialogTitle className="flex flex-wrap items-center gap-2">
@@ -2073,6 +2165,7 @@ function PlanejamentoDetailConteudo({
         </fieldset>
         </ReadOnlyScope>
 
+        <div className="relative flex-1 min-h-0 flex flex-col">
         <div
           ref={colabScopeRef}
           className={cn(
@@ -2511,12 +2604,14 @@ function PlanejamentoDetailConteudo({
             <div className="grid sm:grid-cols-2 gap-4">
               <SingleFileField
                 label="Foto do Croqui"
+                corvoAlvo="anexo_croqui"
                 path={draft.croqui_url}
                 onUpload={(f) => uploadCroqui.mutate(f)}
                 onRemove={() => setDraftTracked((d) => ({ ...d, croqui_url: "" }))}
               />
               <SingleFileField
                 label="Desenho Técnico"
+                corvoAlvo="desenho_tecnico_anexado"
                 path={draft.desenho_tecnico_url}
                 onUpload={(f) => uploadDesenho.mutate(f)}
                 onRemove={() => setDraftTracked((d) => ({ ...d, desenho_tecnico_url: "" }))}
@@ -2524,7 +2619,7 @@ function PlanejamentoDetailConteudo({
             </div>
             <div className="grid sm:grid-cols-2 gap-4">
               <fieldset disabled={travaIntegracao.has("fotos_modelo")} className="contents">
-                <PhotoList label="Foto do Modelo" paths={draft.fotos_modelo}
+                <PhotoList label="Foto do Modelo" corvoAlvo="anexo_modelo" paths={draft.fotos_modelo}
                   onAdd={(f) => uploadMutation.mutate({ file: f, key: "fotos_modelo" })}
                   onRemove={(i) => setDraftTracked((d) => ({ ...d, fotos_modelo: d.fotos_modelo.filter((_, j) => j !== i) }))} />
               </fieldset>
@@ -2588,7 +2683,7 @@ function PlanejamentoDetailConteudo({
               <div className="flex flex-wrap items-end gap-3">
                 {/* P-53 A: Data de Lançamento é SÓ do Planejamento. */}
                 <fieldset disabled={perm.planBloqueado} className="contents">
-                <div className="grid gap-1 flex-1 min-w-[180px]">
+                <div className="grid gap-1 flex-1 min-w-[180px]" data-corvo-alvo="data_lancamento_preenchida">
                   <Label>Data de Lançamento</Label>
                   {/* Editável aqui também: a data real pode não se cumprir, então o
                       usuário ajusta no próprio setor Lançamento (Salvar persiste). */}
@@ -2618,7 +2713,7 @@ function PlanejamentoDetailConteudo({
                       {/* Botão desabilitado não dispara title nativo — o span recebe o
                           hover e o tooltip lista o que falta para lançar. */}
                       <TooltipTrigger asChild>
-                        <span className="inline-flex">
+                        <span className="inline-flex" data-corvo-alvo="lancado">
                           <Button
                             onClick={() => lancar.mutate(true)}
                             disabled={lancar.isPending || lancarBloqueios.length > 0}
@@ -2676,6 +2771,11 @@ function PlanejamentoDetailConteudo({
           </ReadOnlyScope>
         </fieldset>
         )}
+        </div>
+        {/* Corvo (T5), lugar "fora" (tela ≥ 640 px): IRMÃO do container rolável, DENTRO do invólucro `relative` e ANTES do rodapé — fica acima da barra de ações, não rola com o conteúdo e
+            mora FORA da borda esquerda da ficha, na área escura (continua dentro do Sheet no DOM: o Sheet é modal e um corvo de fora faria o clique FECHAR a ficha).
+            Fora de todo `fieldset`/`ReadOnlyScope`: quem só VÊ o card também clica o corvo. (O lugar "cabecalho" é o da coluna da foto, lá em cima.) */}
+        {corvoLugar === "fora" && mascoteCorvo}
         </div>
 
         {/* F3.3 — rodapé do mockup (gen_main.py:118-124): Voltar · Excluir · [Para enviar, falta…] · ⋯ · [Enviar Ordem de
@@ -2760,7 +2860,7 @@ function PlanejamentoDetailConteudo({
               <Tooltip>
                 {/* Botão desabilitado não dispara title nativo — o span recebe o hover e o tooltip lista o que falta. */}
                 <TooltipTrigger asChild>
-                  <span className="inline-flex shrink-0">
+                  <span className="inline-flex shrink-0" data-corvo-alvo="enviar_ordem">
                     <Button variant="secondary" onClick={() => enviar.mutate(true)} disabled={enviar.isPending || enviarBloqueios.length > 0}>
                       <span className="sm:hidden">Enviar Ordem</span>
                       <span className="hidden sm:inline">Enviar Ordem de Criação</span>
@@ -2782,7 +2882,7 @@ function PlanejamentoDetailConteudo({
             <TooltipProvider>
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <span className="inline-flex shrink-0">
+                  <span className="inline-flex shrink-0" data-corvo-alvo="enviar_explosao">
                     <Button
                       variant="secondary"
                       onClick={() => setConfirmEnviarExplosao(true)}
@@ -2984,6 +3084,21 @@ function PlanejamentoDetailConteudo({
           </AlertDialogContent>
         </AlertDialog>
         <UnsavedChangesGuard confirm={confirm} message="Há alterações não salvas neste card." />
+        {/* Corvo (T5): a janela "Precisa de ajuda?" mora DEPOIS do rodapé, ao lado do guard, fora de todo `fieldset` (ela se reabilita sozinha com `ReadOnlyScope`). */}
+        {corvoVisivel && modeloId && (
+          <CorvoJanela
+            aberta={corvo.janelaAberta}
+            onFechar={corvo.fecharJanela}
+            fala={corvo.fala}
+            destinos={corvo.destinos}
+            destinoEscolhido={corvo.estado.destinoEscolhido}
+            onEscolherDestino={corvo.escolherDestino}
+            silenciado={corvo.silenciado}
+            onSilenciar={corvo.setSilenciado}
+            onIrAte={(item) => voarAte(item.alvo)}
+            modeloId={modeloId}
+          />
+        )}
         {/* F3.3 — Ficha Técnica (menu ⋯): a MESMA do Dev (PrintFicha — PrintArea em portal), montada oculta e disparada pelo token (Dev
             :3261-3265). Card enviado: sempre montada (como sempre foi). Card ainda não enviado: só no 1º clique (abrir o Sheet não dispara as
             leituras da ficha) — montada com token ≥ 1 ela imprime UMA vez quando os dados chegam, e depois não desmonta (o CAD que nasce com

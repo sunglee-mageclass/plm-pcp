@@ -14,7 +14,8 @@
 import { describe, it, expect } from "vitest";
 import type { Client as PgClient } from "pg";
 import { hasDb, ehBancoLocal, withTx, um, semJwt, comoUsuario, TENANT_TESTE } from "./db";
-import { aplicaLacrado, lacradoViva, CHAVE_FECHAR_LACRADO } from "./lacrado-helpers";
+import { aplicaLacrado, lacradoViva, voltaLacradoDepoisDe, CHAVE_FECHAR_LACRADO, LACRADO_ARQ } from "./lacrado-helpers";
+import { aplicarArquivo } from "./mig-txn";
 import { revenda } from "./integracao-helpers";
 
 const RODA = hasDb && ehBancoLocal();
@@ -286,16 +287,19 @@ describe.skipIf(!RODA)("Lacrado — trava da grade planejada (480000) - banco", 
     });
   });
 
-  // ───────────────────────────────────────────── a Programada nao e a planejada ─────────────────────────────────────────────
-  it("3) salvar_grade_programada passa em card lacrado (a meta nao e a planejada) e a planejada fica intacta; reprovar (UPDATE direto + kanban_mover) passa e o lacre FICA", async () => {
+  // ───────────────────────────────────────────── a Programada tambem trava (520000, decisao do dono 19/dez) ─────────────────────────────────────────────
+  it("3) salvar_grade_programada recusa em card lacrado (editor e super admin) e libera apos reabrir; reprovar (UPDATE direto + kanban_mover) passa e o lacre FICA", async () => {
     await withTx(async (c) => {
       await aplica(c);
+      await aplicaLacrado(c, "520000");
       const p = await palcoInterno(c, { lacrar: true });
       const antes = await gradeCard(c, p.m);
-      const prog = sucesso(await chama(c, U.ed, `SELECT public.salvar_grade_programada($1::uuid, $2::jsonb, null) AS r`, [p.m, J([{ variante_numero: 2, grades: { "40|M": 9 } }])]));
-      expect(prog.modelo_id).toBe(p.m);
-      const pr = await semJwt(c, async () => (await um<{ p: unknown }>(c, `SELECT grades_programada AS p FROM public.modelo_grades WHERE modelo_id = $1 AND variante_numero = 2`, [p.m])).p);
-      expect(pr).toEqual({ "40|M": 9 });
+      const progAntes = await semJwt(c, async () => (await um<{ p: unknown }>(c, `SELECT grades_programada AS p FROM public.modelo_grades WHERE modelo_id = $1 AND variante_numero = 2`, [p.m])).p);
+      // editor comum e super admin: ambos recusados enquanto lacrado
+      travada(await chama(c, U.ed, `SELECT public.salvar_grade_programada($1::uuid, $2::jsonb, null) AS r`, [p.m, J([{ variante_numero: 2, grades: { "40|M": 9 } }])]));
+      travada(await chama(c, U.superAdm, `SELECT public.salvar_grade_programada($1::uuid, $2::jsonb, null) AS r`, [p.m, J([{ variante_numero: 2, grades: { "40|M": 9 } }])]));
+      const prApos = await semJwt(c, async () => (await um<{ p: unknown }>(c, `SELECT grades_programada AS p FROM public.modelo_grades WHERE modelo_id = $1 AND variante_numero = 2`, [p.m])).p);
+      expect(prApos).toEqual(progAntes);
       expect(await gradeCard(c, p.m)).toEqual(antes);
       // reprovar: UPDATE direto de status_planejamento (como o BulkEditDialog) e o movimento de kanban para "reprovado": passam; o lacre e a grade ficam
       const up = await chama(c, U.ed, `UPDATE public.modelos SET status_planejamento = 'reprovado' WHERE id = $1 RETURNING id AS r`, [p.m]);
@@ -307,6 +311,16 @@ describe.skipIf(!RODA)("Lacrado — trava da grade planejada (480000) - banco", 
       expect(await gradeCard(c, p.m)).toEqual(antes);
       // a grade segue travada no card reprovado
       travada(await salvaCard(c, U.ed, p.m, bomDe(p.fx, p.cores, [{ variante_numero: 2, grades: { "40|M": 5 }, grade_total: 5 }, p.g0[1]]), null));
+      // reabrir libera a Programada de novo
+      sucesso(await chama(c, U.superAdm, `SELECT public.reabrir_lacrado($1::uuid) AS r`, [p.m]));
+      const prog = sucesso(await chama(c, U.ed, `SELECT public.salvar_grade_programada($1::uuid, $2::jsonb, null) AS r`, [p.m, J([{ variante_numero: 2, grades: { "40|M": 9 } }])]));
+      expect(prog.modelo_id).toBe(p.m);
+      const prReaberto = await semJwt(c, async () => (await um<{ p: unknown }>(c, `SELECT grades_programada AS p FROM public.modelo_grades WHERE modelo_id = $1 AND variante_numero = 2`, [p.m])).p);
+      expect(prReaberto).toEqual({ "40|M": 9 });
+      // idempotencia da 520000 e volta _down
+      await aplicarArquivo(c, LACRADO_ARQ["520000"].mig);
+      await aplicarArquivo(c, LACRADO_ARQ["520000"].down);
+      expect(await lacradoViva(c, "520000")).toBe(false);
     });
   });
 
@@ -708,6 +722,21 @@ describe.skipIf(!RODA)("Lacrado — fluxos do COMPRADO e do Exportar passam pela
       const semUltima = (p: ProdC) => p.variantes.slice(0, 2);
       const semPrimeira = (p: ProdC) => p.variantes.slice(1).map((v, i) => ({ ...v, ordem: i }));
       const dadosCom = (p: ProdC, qtd: number) => ({ ...p.dados, qtd_total: qtd });
+      // Com a 510000 (trava da PEDIDA do comprado) viva, o `qtd_total` do produto lacrado TAMBEM trava, por desenho: tirar a ultima cor muda o total (20 -> 16; a soma das variantes tem de
+      // bater com o total, entao nao ha como tirar uma cor com quantidade sem mexer nele) e recusa com o mesmo `lacrado_grade_travada` (DETAIL = quem lacrou); nada grava. Depois disso o FREIO da
+      // 510000 (e da 500000) sai da txn (LIFO) e o resto do caso prova o limite da 480000 em si, como sempre. No banco do 63o, sem a 510000, esta parte nem roda (so ha a 480000 mesmo).
+      if (await lacradoViva(c, "510000")) {
+        const u510 = await mk("ultima", true);
+        const g510 = await gradeCard(c, u510.modelo);
+        const ct510 = await ctids(c, u510.modelo);
+        travada(await salvaProduto(c, "pa", u510, dadosCom(u510, 16), semUltima(u510)));
+        expect(await gradeCard(c, u510.modelo)).toEqual(g510);
+        expect(await ctids(c, u510.modelo)).toEqual(ct510);
+        expect(await lacradoDe(c, u510.modelo)).toBe(true);
+        await voltaLacradoDepoisDe(c, "480000");
+        expect(await lacradoViva(c, "510000")).toBe(false);
+        expect(await lacradoViva(c, "480000")).toBe(true);
+      }
       // DEPOIS: a ultima cor (sem grade) sai e nenhuma outra e renumerada = passa; a planejada das outras 2 fica igual
       const ult = await mk("ultima", true);
       const g0 = await gradeCard(c, ult.modelo);

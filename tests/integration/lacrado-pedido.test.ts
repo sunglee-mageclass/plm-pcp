@@ -768,7 +768,7 @@ descreve("Lacrado — trava da PEDIDA da OC do comprado (510000) - banco", () =>
   });
 
   // ───────────────────────────────────────────── 18. registro: ACL, DEFINER, volatilidade, 8 gatilhos ─────────────────────────────────────────────
-  it("18) registro: 8 funcoes sem EXECUTE para anon/authenticated/PUBLIC, 4 gatilhos DEFINER, auxiliares com search_path=public, 8 gatilhos nas 6 tabelas, 1 assinatura por nome", async () => {
+  it("18) registro: 9 funcoes sem EXECUTE para anon/authenticated/PUBLIC, 5 gatilhos DEFINER, auxiliares com search_path=public, 10 gatilhos nas 6 tabelas (2 deles, de exclusao, no item D), 1 assinatura por nome", async () => {
     await withTx(async (c) => {
       await aplica(c);
       const funcoes: [string, string, boolean, string][] = [
@@ -780,6 +780,7 @@ descreve("Lacrado — trava da PEDIDA da OC do comprado (510000) - banco", () =>
         ["public.fn_lacrado_produto()", "v", true, "fn_lacrado_produto"],
         ["public.fn_lacrado_variantes_antes()", "v", true, "fn_lacrado_variantes_antes"],
         ["public.fn_lacrado_variantes_depois()", "v", true, "fn_lacrado_variantes_depois"],
+        ["public.fn_lacrado_produto_excluir()", "v", true, "fn_lacrado_produto_excluir"], // item D: exclusao do produto comprado de card lacrado (lacrado-excluir-comprado.test.ts)
       ];
       for (const [sig, vol, definer, nome] of funcoes) {
         const oid = (await um<{ o: number | null }>(c, `SELECT to_regprocedure($1)::oid AS o`, [sig])).o;
@@ -806,7 +807,9 @@ descreve("Lacrado — trava da PEDIDA da OC do comprado (510000) - banco", () =>
         "produto_importado_variantes|trg_aab_lacrado_var_antes|fn_lacrado_variantes_antes|O",
         "produto_importado_variantes|trg_zy_lacrado_var_depois|fn_lacrado_variantes_depois|O",
         "produtos_acabados|trg_aab_lacrado_produto|fn_lacrado_produto|O",
+        "produtos_acabados|trg_aab_lacrado_produto_excluir|fn_lacrado_produto_excluir|O",
         "produtos_importados|trg_aab_lacrado_produto|fn_lacrado_produto|O",
+        "produtos_importados|trg_aab_lacrado_produto_excluir|fn_lacrado_produto_excluir|O",
       ]);
       // o gatilho adiado: DEFERRABLE INITIALLY DEFERRED; os outros nao
       for (const r of trg) expect({ n: r.n, dfr: r.dfr, ini: r.ini }).toEqual({ n: r.n, dfr: r.n === "trg_zy_lacrado_var_depois", ini: r.n === "trg_zy_lacrado_var_depois" });
@@ -842,7 +845,7 @@ descreve("Lacrado — trava da PEDIDA da OC do comprado (510000) - banco", () =>
     });
   });
 
-  it("20) os 8 arquivos da 510000 existem (migration, _down FREIO, _down_drop) e o _down e o _down_drop fecham a ida e volta: FREIO libera a pedida, _down_drop apaga tudo", async () => {
+  it("20) os 3 arquivos da 510000 existem (migration, _down FREIO, _down_drop) e o _down e o _down_drop fecham a ida e volta: FREIO libera a pedida, _down_drop apaga tudo", async () => {
     await withTx(async (c) => {
       await aplica(c);
       const { aplicarArquivo } = await import("./mig-txn");
@@ -853,7 +856,7 @@ descreve("Lacrado — trava da PEDIDA da OC do comprado (510000) - banco", () =>
         return salvaOc(c, p, troca(est, itemDe(est, p, 1), comCelula(itemDe(est, p, 1), "0", "38|P", 6)));
       };
       pedidoTravado(await muda(), p.prods[1].nome);
-      // FREIO: as 4 funcoes de gatilho viram passa-direto; os gatilhos ficam, inertes
+      // FREIO: as 5 funcoes de gatilho viram passa-direto; os gatilhos ficam, inertes
       await aplicarArquivo(c, LACRADO_ARQ["510000"].down);
       await c.query("SET LOCAL lock_timeout = '3s'");
       expect(await lacradoViva(c, "510000")).toBe(false);
@@ -884,8 +887,8 @@ descreve("Lacrado — trava da PEDIDA da OC do comprado (510000) - banco", () =>
       await c.query("SET LOCAL lock_timeout = '3s'");
       const sobra = (await um<{ n: string }>(c,
         `SELECT (SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname IN ('_lacrado_pedida_canon', '_lacrado_prop_canon', '_lacrado_card_grade_canon', '_lacrado_card_do_produto',
-                  'fn_lacrado_oc_item', 'fn_lacrado_produto', 'fn_lacrado_variantes_antes', 'fn_lacrado_variantes_depois'))
-              + (SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal AND tgname IN ('trg_aab_lacrado_pedido', 'trg_aab_lacrado_produto', 'trg_aab_lacrado_var_antes', 'trg_zy_lacrado_var_depois')) AS n`)).n;
+                  'fn_lacrado_oc_item', 'fn_lacrado_produto', 'fn_lacrado_produto_excluir', 'fn_lacrado_variantes_antes', 'fn_lacrado_variantes_depois'))
+              + (SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal AND tgname IN ('trg_aab_lacrado_pedido', 'trg_aab_lacrado_produto', 'trg_aab_lacrado_produto_excluir', 'trg_aab_lacrado_var_antes', 'trg_zy_lacrado_var_depois')) AS n`)).n;
       expect(Number(sobra)).toBe(0);
       // a 480000 segue de pe (a 510000 nao mexe nela)
       expect(await lacradoViva(c, "480000")).toBe(true);

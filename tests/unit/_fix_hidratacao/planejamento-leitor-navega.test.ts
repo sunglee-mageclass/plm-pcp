@@ -182,6 +182,9 @@ function ehNavegacaoConhecida(el: HTMLElement): boolean {
   if (el.getAttribute("data-testid") === "zoom-abrir") return el.tagName === "DIV" && !aberturaFechamento;
   // "Para enviar, falta: …": o item da lista exata, dentro do bloco do desktop (rodapé) ou do mobile (corpo) — só ABRE a seção onde se resolve
   if (ITENS_PARA_ENVIAR_FALTA.has(texto)) return el.tagName === "SPAN" && el.closest('[data-testid="para-enviar-falta"], [data-testid="para-enviar-falta-mobile"]') !== null;
+  // O botão do CORVO (CorvoMascote, T5): `data-testid` EXATO, rótulo `Corvo: …` e o invólucro `[data-testid="corvo"]` — só ABRE a janela de ajuda (o Silenciar é preferência de tela; nenhum dado do card é gravado).
+  // Um controle novo com outro testid/rótulo/lugar NÃO entra por aqui: continua aparecendo em `habilitados()`.
+  if (el.getAttribute("data-testid") === "corvo-botao") return rotulo !== null && /^Corvo: /.test(rotulo) && el.closest('[data-testid="corvo"]') !== null;
   return false;
 }
 const roleButtonsHabilitados = (escopo: ParentNode = document) => Array.from(escopo.querySelectorAll<HTMLElement>('[role="button"]:not([aria-disabled="true"])'));
@@ -280,6 +283,75 @@ describe("LEITOR (nenhuma permissão de editar): navega no Sheet e não grava na
     for (const escrita of ["Duplicar", "Importar dados", "Cancelar Ordem de Criação"]) expect(itemDoMenu(escrita), escrita).toBeNull();
     await clicarComoMouse(itemDoMenu("Histórico")!);
     await aguardar(() => (document.body.textContent ?? "").includes("Histórico do produto"), "Sheet do Histórico do produto");
+  });
+
+  it("o CORVO (T5): quem só VÊ o card tem o mascote fora de qualquer fieldset travado, clica nele e a janela abre com os botões vivos; 'Agora não' fecha; nada é gravado", async () => {
+    await abrirSheet();
+    const botao = document.querySelector<HTMLElement>('[data-testid="corvo-botao"]');
+    expect(botao, "o mascote aparece no card aberto (semeado, ficha carregada)").not.toBeNull();
+    expect(botao!.closest("fieldset[disabled]"), "o mascote não fica preso num fieldset TRAVADO (o `fieldset.contents` do SheetContent é do Radix e fica destravado para o leitor)").toBeNull();
+    expect(ponteiroBloqueado(botao!), "o invólucro do corvo não herda o pointer-events-none do rodapé").toBe(false);
+    await clicarComoMouse(botao!);
+    await aguardar(() => document.querySelector("[data-corvo-janela]") !== null, "a janela do corvo abre");
+    const janela = document.querySelector<HTMLElement>("[data-corvo-janela]")!;
+    expect(janela.closest("fieldset[disabled]"), "a janela não fica presa no fieldset travado do Sheet").toBeNull();
+    const botoes = Array.from(janela.querySelectorAll<HTMLElement>("button"));
+    const sim = botoes.find((b) => (b.textContent ?? "").trim() === "Sim");
+    const agoraNao = botoes.find((b) => (b.textContent ?? "").trim() === "Agora não");
+    expect(sim && !travado(sim), "'Sim' vivo para o leitor").toBe(true);
+    expect(agoraNao && !travado(agoraNao), "'Agora não' vivo para o leitor").toBe(true);
+    await clicarComoMouse(agoraNao!);
+    await aguardar(() => document.querySelector("[data-corvo-janela]") === null, "a janela do corvo fecha");
+    expect(escritasFeitas()).toEqual([]);
+  });
+
+  // O corvo troca de lugar no corte do Sheet (`sm` = 40rem): em tela estreita (< 640 px, a ficha ocupa a tela toda e não há área escura) ele entra NO FLUXO do cabeçalho, abaixo da
+  // foto — e o cabeçalho é um `fieldset disabled` para quem só VÊ. O botão é `BotaoNavegacao` (span role=button), que nenhum fieldset desabilita, com `pointer-events-auto`.
+  it("o CORVO no CABEÇALHO (tela < 640 px): fica dentro do fieldset travado do cabeçalho, abaixo da foto, e o leitor ainda clica nele, abre a janela e fecha; só UM corvo na tela; nada é gravado", async () => {
+    const matchOriginal = window.matchMedia;
+    window.matchMedia = ((q: string) => ({
+      matches: !q.includes("min-width: 40rem"), // estreita: o corte do Sheet NÃO casa
+      media: q, onchange: null, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false,
+    })) as unknown as typeof window.matchMedia;
+    try {
+      await abrirSheet();
+      const raizes = document.querySelectorAll('[data-testid="corvo"]');
+      expect(raizes, "só um corvo montado").toHaveLength(1);
+      const raiz = raizes[0] as HTMLElement;
+      expect(raiz.getAttribute("data-lugar")).toBe("cabecalho");
+      const cab = document.querySelector('[data-testid="sheet-fora-peca-teste-cabecalho"]');
+      expect(cab, "o fieldset do cabeçalho").not.toBeNull();
+      expect(raiz.closest('[data-testid="sheet-fora-peca-teste-cabecalho"]'), "o corvo mora no cabeçalho do card").not.toBeNull();
+      const botao = document.querySelector<HTMLElement>('[data-testid="corvo-botao"]')!;
+      expect(botao.tagName, "span role=button, nunca <button>").toBe("SPAN");
+      expect(botao.getAttribute("role")).toBe("button");
+      expect(botao.closest("fieldset[disabled]"), "dentro do fieldset travado do leitor (o span não é controle de formulário: continua vivo)").not.toBeNull();
+      expect(travado(botao), "um span role=button não é travado pelo fieldset").toBe(false);
+      expect(ponteiroBloqueado(botao), "pointer-events-auto devolve o mouse").toBe(false);
+      await clicarComoMouse(botao);
+      await aguardar(() => document.querySelector("[data-corvo-janela]") !== null, "a janela do corvo abre");
+      const janela = document.querySelector<HTMLElement>("[data-corvo-janela]")!;
+      const agoraNao = Array.from(janela.querySelectorAll<HTMLElement>("button")).find((b) => (b.textContent ?? "").trim() === "Agora não");
+      expect(agoraNao && !travado(agoraNao), "'Agora não' vivo para o leitor").toBe(true);
+      await clicarComoMouse(agoraNao!);
+      await aguardar(() => document.querySelector("[data-corvo-janela]") === null, "a janela do corvo fecha");
+      // teclado também: Enter no botão abre de novo
+      await teclar(botao, "Enter");
+      await aguardar(() => document.querySelector("[data-corvo-janela]") !== null, "a janela abre por Enter");
+      expect(escritasFeitas()).toEqual([]);
+    } finally {
+      window.matchMedia = matchOriginal;
+    }
+  });
+
+  it("o CORVO FORA (tela ≥ 640 px, o padrão do teste): irmão do rolador, FORA do cabeçalho, também só UM", async () => {
+    await abrirSheet();
+    const raizes = document.querySelectorAll('[data-testid="corvo"]');
+    expect(raizes).toHaveLength(1);
+    const raiz = raizes[0] as HTMLElement;
+    expect(raiz.getAttribute("data-lugar")).toBe("fora");
+    expect(raiz.closest('[data-testid="sheet-fora-peca-teste-cabecalho"]'), "fora do cabeçalho").toBeNull();
+    expect(raiz.closest("fieldset[disabled]")).toBeNull();
   });
 
   it("nada de escrita habilitado: com TODAS as seções abertas, os únicos controles habilitados são Close, Voltar e Mais ações; Salvar fica desabilitado", async () => {

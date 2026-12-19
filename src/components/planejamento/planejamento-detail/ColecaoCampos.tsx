@@ -56,13 +56,14 @@ export function ColecaoCampos({
               mes_id: d.mes_id ?? col?.mes_id ?? null, ano_id: d.ano_id ?? col?.ano_id ?? null }));
           }}
           options={colecoes.map((c) => ({ id: c.id, nome: orcLabel(c.nome, orc.colecao(c.id)) }))}
+          corvoAlvo="colecao_preenchida"
         />
       ) : (
         // Fix 2 (item 2, re-revisão) — Coleção texto livre (lojas SEM OTB): o Dev antigo nem MOSTRAVA esse campo sem OTB (era um campo só do
         // Sheet do Planejamento nesse modo) — trava adicional SÓ aqui com `planBloqueado`, por cima do fieldset compartilhado do bloco
         // (Coleção permanece em CAMPOS_COMPARTILHADOS_DRAFT — o select do OTB grava junto do `colecao_id`, que é compartilhado de verdade).
         <fieldset disabled={planBloqueado} className="contents">
-          <FieldText label={fl("colecao")} value={draft.colecao} onChange={(v) => setDraftTracked((d) => ({ ...d, colecao: v }))} />
+          <FieldText label={fl("colecao")} value={draft.colecao} onChange={(v) => setDraftTracked((d) => ({ ...d, colecao: v }))} corvoAlvo="colecao_preenchida" />
         </fieldset>
       )}
       {otbOn ? (
@@ -75,7 +76,7 @@ export function ColecaoCampos({
       ) : (
         <FieldText label="Subcoleção" value={draft.subcolecao ?? ""} onChange={(v) => setDraftTracked((d) => ({ ...d, subcolecao: v }))} />
       )}
-      <FieldSelect label={fl("linha")} value={draft.linha_id} onChange={(v) => setDraftTracked((d) => ({ ...d, linha_id: v }))} options={linhas.map((l) => ({ id: l.id, nome: orcLabel(l.nome, orc.nivel3(draft.colecao_id, draft.subcolecao, l.id)) }))} />
+      <FieldSelect label={fl("linha")} value={draft.linha_id} onChange={(v) => setDraftTracked((d) => ({ ...d, linha_id: v }))} options={linhas.map((l) => ({ id: l.id, nome: orcLabel(l.nome, orc.nivel3(draft.colecao_id, draft.subcolecao, l.id)) }))} corvoAlvo="linha_definida" />
       <div className="grid gap-1">
         <Label>Lançamento</Label>
         {/* M2: sem a lista da loja (carregando / 1ª carga com erro) o select NÃO oferece o padrão 1..5 — gravaria um número que a loja removeu */}

@@ -149,7 +149,7 @@ export function InfoGeraisSecao({
                     </div>
                   ) : (
                     <Select value={draft.status_planejamento} onValueChange={(v) => setDraftTracked((d) => ({ ...d, status_planejamento: v }))}>
-                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectTrigger data-corvo-alvo="status_planejamento"><SelectValue /></SelectTrigger>
                       <SelectContent>
                         {STATUS_OPTS.map((s) => <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>)}
                       </SelectContent>
@@ -159,7 +159,7 @@ export function InfoGeraisSecao({
               </fieldset>
               {lacradoCelula && (
                 // Fora do fieldset do Planejamento: o botão decide sozinho (permissão própria + motivo visível); o `fieldset` do grupo (só leitura) ainda o desabilita para quem só lê.
-                <div className="grid gap-1" data-testid="lacrado-campo">
+                <div className="grid gap-1" data-testid="lacrado-campo" data-corvo-alvo="lacrado">
                   <Label>Lacrado</Label>
                   {lacradoCelula}
                 </div>
@@ -171,6 +171,7 @@ export function InfoGeraisSecao({
                   onChange={(v) => setDraftTracked((d) => ({ ...d, estilista_id: v }))}
                   onLimpar={() => setDraftTracked((d) => ({ ...d, estilista_id: null }))}
                   options={estilistas}
+                  corvoAlvo="estilista_definido"
                 />
               </fieldset>
               <fieldset disabled={planBloqueado} className="contents">
@@ -267,18 +268,21 @@ export function InfoGeraisSecao({
                   setDraftTracked((d) => ({ ...d, categoria_principal_id: v, subcategoria1_id: null, subcategoria2_id: null }));
                 }}
                 options={grupoSel ? categorias.filter((c) => c.grupo_id === grupoSel) : categorias}
+                corvoAlvo="categoria_definida"
               />
               <FieldSelect
                 label="Subcategoria 1"
                 value={draft.subcategoria1_id}
                 onChange={(v) => setDraftTracked((d) => ({ ...d, subcategoria1_id: v }))}
                 options={sub1Opts.filter((s) => s.categoria_id === draft.categoria_principal_id)}
+                corvoAlvo="subcategoria1_definida"
               />
               <FieldSelect
                 label="Subcategoria 2"
                 value={draft.subcategoria2_id}
                 onChange={(v) => setDraftTracked((d) => ({ ...d, subcategoria2_id: v }))}
                 options={sub2Opts.filter((s) => s.categoria_id === draft.categoria_principal_id)}
+                corvoAlvo="subcategoria2_definida"
               />
             </div>
             </fieldset>

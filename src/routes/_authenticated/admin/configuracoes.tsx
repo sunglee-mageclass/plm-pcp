@@ -82,7 +82,7 @@ import { KanbanAutomaticoBloco, KanbanSalvarDialog } from "@/components/admin/Ka
 import { kanbanPreviaRecalculo } from "@/lib/kanban-auto-rpc";
 import { boardDaLoja, fluxoDoModelo, lerKanbanAutoConfig } from "@/lib/kanban-auto";
 import { lerTransicoesCru, normalizarTransicoes, removerColunaDasTransicoes } from "@/lib/corvo/transicoes";
-import { alternarDestinoSeguro, keyAceitaNoPodeIrPara, keysDoPodeIrPara } from "@/lib/corvo/transicoes-tela";
+import { alternarDestinoSeguro, keyAceitaNoPodeIrPara, keysDoPodeIrPara, opcoesDoPodeIrPara, outroItemTemAKey, resumoPodeIrPara } from "@/lib/corvo/transicoes-tela";
 import { modoColuna, motorKanbanDisponivel, MOTIVO_REPROVADO_MANUAL, type PreviaRecalculo } from "@/lib/kanban-auto-ui";
 import {
   conflitoKanban, descreverMudancasKanban, diffKanban, diffMudouDesdeAPrevia, jsonCanonico, juntarLista, KANBAN_COLS, mensagemConflitoKanban,
@@ -1201,6 +1201,20 @@ function ConfiguracoesLojaPage() {
     setTimeout(() => document.getElementById("fluxo-revenda-card")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
   };
   const fluxoRevendaTela = fluxoDoModelo("revenda", kanbanCfgTela).map((c) => c.key);
+  // Os nomes das colunas do quadro, para o banner de conflito dizer "Prova: Aprovado, Corte" em vez de "[N campos]".
+  const rotulosDoQuadro = new Map(boardTela.map((c) => [c.key, c.label] as const));
+  // O banner chama `resumir` uma vez por lado (meu / novo). No "pode ir para" o resumo mostra SÓ as colunas que diferem entre os dois lados; o outro lado vem do conflito
+  // com o mesmo caminho (o valor chega por identidade, é o mesmo objeto de `c.meu` ou de `c.dele`). Sem coluna diferente (só a ordem mudou): `undefined` = resumo genérico.
+  const resumirConflito = (p: string, v: unknown): string | undefined => {
+    if (p === "loss_padrao") return descricaoLossPadrao(lossPadraoDoServidor(v));
+    if (p === "kanban_transicoes" || p === "revenda_kanban_transicoes") {
+      const c = conflitosPendentes.find((x) => x.path === p);
+      if (!c) return undefined;
+      const outro = v === c.meu ? c.dele : c.meu;
+      return resumoPodeIrPara(v, outro, rotulosDoQuadro, boardKeysTela);
+    }
+    return undefined;
+  };
   // Baixo 3 (revisão final Opus): a chave LIGADA no banco (não a edição não-salva da tela) — é o que
   // faz o quadro de Desenvolvimento andar sozinho de verdade. Com a chave DESLIGADA, "Automática: entra
   // sozinho" seria um texto FALSO (nenhuma coluna anda sozinha ainda). Ruling (registrado): ESCONDE as
@@ -1261,7 +1275,7 @@ function ConfiguracoesLojaPage() {
         conflitos={conflitosPendentes}
         onResolver={resolverConflito}
         rotulo={rotuloColuna}
-        resumir={(p, v) => (p === "loss_padrao" ? descricaoLossPadrao(lossPadraoDoServidor(v)) : undefined)}
+        resumir={resumirConflito}
       />
 
       {/* Módulos (badges) à esquerda + Fuso à direita — logo abaixo do header, sem card. */}
@@ -1341,6 +1355,7 @@ function ConfiguracoesLojaPage() {
           const ordemColunas = cfg.status_kanban.map(resolveStatusKey);
           const herdados = requisitosHerdados(key, ordemColunas, cfg.kanban_requisitos ?? {});
           const nomeDaEtapa = (sk: string) => cfg.status_kanban.find((l) => resolveStatusKey(l) === sk) ?? sk;
+          const marcadasPip = keysPip.includes(key) ? marcadasDaColuna(cfg.kanban_transicoes, keysPip, key) : [];
           return (
             <>
               {kanbanChaveLigada && <ModoColunaBadge modo={modoColuna(key, boardKeysTela, cfg.kanban_requisitos ?? {})} />}
@@ -1371,9 +1386,13 @@ function ConfiguracoesLojaPage() {
                 colabPath="cfg:kanban_requisitos"
                 // Corvo (fase 2): "Depois desta coluna, pode ir para…" — as colunas do board menos a própria. `setCfg` SEMPRE funcional; `original` = a base carregada
                 // (a mesma de `montarMudancas`/do selo "não salvo"): marcar e desmarcar volta EXATAMENTE ao valor salvo e a página não fica "suja".
+                // A caixa da 1ª coluna do fluxo (a entrada) só aparece com requisito próprio ou já marcada: sem requisito o corvo nunca a sugere (`opcoesDoPodeIrPara`).
                 podeIrPara={keysPip.includes(key) ? {
-                  opcoes: boardPip.filter((c) => c.key !== key).map((c) => ({ key: c.key, label: c.label })),
-                  marcadas: marcadasDaColuna(cfg.kanban_transicoes, keysPip, key),
+                  opcoes: opcoesDoPodeIrPara(
+                    boardPip.filter((c) => c.key !== key).map((c) => ({ key: c.key, label: c.label })),
+                    { fluxo: boardKeysTela, reqs: kanbanCfgTela.kanban_requisitos, marcadas: marcadasPip },
+                  ),
+                  marcadas: marcadasPip,
                   onChange: (destino, ligado) =>
                     setCfg((c) => ({ ...c, kanban_transicoes: alternarDestinoSeguro(c.kanban_transicoes, key, destino, ligado, keysPip, cfgBaseRef.current?.kanban_transicoes) })),
                 } : undefined}
@@ -1405,7 +1424,7 @@ function ConfiguracoesLojaPage() {
             </>
           );
         }}
-        onItemRemoved={(label) => {
+        onItemRemoved={(label, index) => {
           const removedKey = resolveStatusKey(label);
           const explVal = (cfg.explosao_envio_status ?? "").trim();
           if (explVal && removedKey === explVal) {
@@ -1422,11 +1441,16 @@ function ConfiguracoesLojaPage() {
             );
           }
           // Corvo (fase 2): a coluna removida sai como origem e de todas as listas "pode ir para" (kanban e Fluxo de Revenda). Só ela: as listas órfãs alheias não são apagadas.
-          setCfg((c) => ({
-            ...c,
-            kanban_transicoes: removerColunaDasTransicoes(c.kanban_transicoes, removedKey),
-            revenda_kanban_transicoes: removerColunaDasTransicoes(c.revenda_kanban_transicoes, removedKey),
-          }));
+          // C10a: só se NENHUMA outra linha do quadro tem a mesma key ("Prova" e "prova" são a MESMA coluna para o quadro; tirar uma delas não tira a coluna). A lista ainda
+          // traz a linha tirada (o `remove` chama `onItemRemoved` antes do `onChange`), por isso o `index` dela fica de fora.
+          const outraLinhaComAKey = outroItemTemAKey(cfg.status_kanban, index, removedKey, resolveStatusKey);
+          if (!outraLinhaComAKey) {
+            setCfg((c) => ({
+              ...c,
+              kanban_transicoes: removerColunaDasTransicoes(c.kanban_transicoes, removedKey),
+              revenda_kanban_transicoes: removerColunaDasTransicoes(c.revenda_kanban_transicoes, removedKey),
+            }));
+          }
         }}
         footer={
           <div className="space-y-1.5 border-t pt-3">
@@ -2342,12 +2366,17 @@ function FluxoRevendaCard({
               const on = colunasSet.has(key);
               // Corvo (fase 2): o "pode ir para" desta coluna (null = key que o servidor não aceitaria: sem o bloco). Sem nenhuma coluna marcada acima (`semTrava`) a revenda passa
               // por todas e ainda não há requisitos a definir: o botão abre só com o "pode ir para" (decisão 11b).
+              // A caixa da 1ª coluna do fluxo da revenda só aparece com requisito próprio ou já marcada: sem requisito o corvo nunca a sugere (`opcoesDoPodeIrPara`).
+              const marcadasPip = marcadasDaColuna(transicoes, keysPip, key);
               const podeIrPara = keysPip.includes(key)
                 ? {
-                  opcoes: statusKanban
-                    .map((l) => ({ key: resolveStatusKey(l), label: l }))
-                    .filter((o, i, todas) => keysPip.includes(o.key) && o.key !== key && todas.findIndex((x) => x.key === o.key) === i),
-                  marcadas: marcadasDaColuna(transicoes, keysPip, key),
+                  opcoes: opcoesDoPodeIrPara(
+                    statusKanban
+                      .map((l) => ({ key: resolveStatusKey(l), label: l }))
+                      .filter((o, i, todas) => keysPip.includes(o.key) && o.key !== key && todas.findIndex((x) => x.key === o.key) === i),
+                    { fluxo: fluxoKeys, reqs: requisitos, marcadas: marcadasPip },
+                  ),
+                  marcadas: marcadasPip,
                   onChange: (destino: string, ligado: boolean) => onTransicoesChange(key, destino, ligado),
                 }
                 : undefined;

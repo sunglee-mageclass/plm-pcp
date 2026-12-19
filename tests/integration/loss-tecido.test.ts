@@ -15,6 +15,7 @@ import { hasDb, ehBancoLocal, withTx, um } from "./db";
 import { aplicarArquivo } from "./mig-txn";
 import { CASOS_METROS, CASOS_CUSTO } from "../fixtures/loss-tecido-casos";
 import { voltaLossSePreciso, lossViva, aplicaLoss, LOSS_MIG, LOSS_DOWN, LOSS_MD5, LOSS_SENTINELA, md5LossSucessor, marcadoresCortadoDo } from "./loss-helpers";
+import { voltaLossgSePreciso } from "./lossg-helpers";
 import { arvoreDaDemanda, necVivoPorVariante, aComprarVivoPorArtigo, reprovadoSaiDaDemanda, type CoberturaVarRow } from "@/lib/plan-tecido/calc";
 import type { PtArvore } from "@/lib/plan-tecido/types";
 
@@ -25,10 +26,19 @@ const DOWN = "supabase/rollback/20261231370000_loss_tecido_compra_down.sql";
 const SIG = "public._plan_tecido_metros_variante(numeric,numeric,numeric,numeric)";
 const lerArq = (rel: string) => readFileSync(ROOT + rel, "utf8");
 
-/** `withTx` NORMALIZADO ao estado "antes" da 370000: se ela está viva nesta txn (gancho `LOSS_TXN=1`, ou a cópia pós-deploy) aplica o `_down` primeiro; no modo padrão é no-op. */
+/**
+ * Volta ao estado "antes" da 370000 NESTA txn, na ordem certa (LIFO): primeiro o que veio DEPOIS dela no 64º (a LOSS GERAL: a 440000 cita o helper `_plan_tecido_metros_variante`
+ * em `_estoque_aviamento_core`, e o `_down` da 370000 recusa enquanto alguma função o citar; as sucessoras de outra frente, ex.: o corvo, saem antes de todos), depois a 370000.
+ * Cada passo é no-op quando aquela frente não está viva (banco do 63º sem gancho, ou só com `LOSS_TXN=1`): o MESMO teste vale com o 64º aplicado e no 63º.
+ */
+async function voltaAteAntesDa370000(cx: PgClient): Promise<void> {
+  await voltaLossgSePreciso(cx);
+  await voltaLossSePreciso(cx);
+}
+/** `withTx` NORMALIZADO ao estado "antes" da 370000: se ela está viva nesta txn (gancho `LOSS_TXN=1`, ou a cópia pós-deploy) desfaz o 64º por cima e aplica o `_down` dela; no modo padrão é no-op. */
 const txAntes = (fn: (cx: PgClient) => Promise<void>): Promise<void> =>
   withTx(async (cx) => {
-    await voltaLossSePreciso(cx);
+    await voltaAteAntesDa370000(cx);
     await fn(cx);
   });
 /** O literal acentuado do RAISE 42501 da prévia (a mensagem não muda; mesma exceção da 350000): única coisa não-ASCII da ida. */
@@ -1299,7 +1309,7 @@ describe.skipIf(!RODA)("loss-tecido T3 — migration das 3 funções: ida/volta/
     // lossViva/aplicaLoss/voltaLossSePreciso (no modo LOSS_TXN=1 o gancho já a deixou viva)
     await withTx(async (cx) => {
       if (process.env.LOSS_TXN === "1") expect(await lossViva(cx), "o gancho LOSS_TXN=1 aplicou a 370000 nesta txn").toBe(true);
-      await voltaLossSePreciso(cx);
+      await voltaAteAntesDa370000(cx); // com o 64º aplicado a 440000 (LOSS GERAL) cita o helper: ela sai ANTES do `_down` da 370000 (LIFO)
       expect(await lossViva(cx)).toBe(false);
       expect(await md5Fn(cx, SIG)).toBeNull();
       await voltaLossSePreciso(cx); // no-op com as 3 no ANTES

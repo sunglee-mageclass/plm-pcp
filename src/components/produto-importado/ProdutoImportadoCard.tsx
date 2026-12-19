@@ -13,6 +13,8 @@ import { CategoriaTecidoField } from "@/components/produto-acabado/CategoriaTeci
 import { ehGrupoAcessorio } from "@/lib/produto-acabado";
 import { textoGradeLacrada } from "@/lib/lacrado";
 import { desfazerGradeCompradaLacrada, variantePodeSairNoLacrado } from "@/lib/lacrado-telas";
+import { motivoExcluirTravado, TEXTO_SO_LEITURA } from "@/lib/lacrado-excluir";
+import { useReadOnly } from "@/components/RequirePermission";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -207,6 +209,8 @@ export function ProdutoImportadoCard({
     onChangeProduto(patch);
   };
   const { canView, canEdit } = useAuth();
+  // Quem só LÊ a página: o popover "Mais ações" abre num Portal, FORA do fieldset de leitura — os botões que gravam se desabilitam aqui (o servidor já recusa: `_seg_exige_pagina`).
+  const somenteLeitura = useReadOnly();
   // Mão de obra POR SERVIÇO — mesma fonte `modelo_servico_mo` do card do Planejamento (editar aqui
   // reflete lá). Só quando o produto já tem espelho (`modelo_id`). Ver `useMaoObraModelo`.
   // Reforço de segurança S3c (P-244 = B): VER os valores = ver custos (`_pode_ver_custos` do servidor, que também mascara o resumo);
@@ -530,8 +534,8 @@ export function ProdutoImportadoCard({
               <PopoverClose asChild>
                 <button
                   type="button"
-                  disabled={!!draft.modelo_id}
-                  title={draft.modelo_id ? "Este produto já tem card" : "Zera os campos, mantendo o card vazio"}
+                  disabled={somenteLeitura || !!draft.modelo_id}
+                  title={somenteLeitura ? TEXTO_SO_LEITURA : draft.modelo_id ? "Este produto já tem card" : "Zera os campos, mantendo o card vazio"}
                   onClick={() => setConfirmLimpar(true)}
                   className="flex w-full items-center gap-2 rounded-sm px-2 py-2.5 text-left text-sm hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40"
                 >
@@ -543,8 +547,8 @@ export function ProdutoImportadoCard({
               <button
                 type="button"
                 onClick={() => setConfirmExcluir(true)}
-                disabled={!!estadoIntegracao}
-                title={estadoIntegracao ? textoExcluirTravado(estadoIntegracao.estado) : undefined}
+                disabled={!!estadoIntegracao || lacrado || somenteLeitura}
+                title={motivoExcluirTravado({ integracao: estadoIntegracao ? textoExcluirTravado(estadoIntegracao.estado) : null, fechado: lacrado, leitura: somenteLeitura }) ?? undefined}
                 className="flex w-full items-center gap-2 rounded-sm px-2 py-2.5 text-left text-sm text-destructive hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <Trash2 className="h-4 w-4 shrink-0" /> Excluir produto

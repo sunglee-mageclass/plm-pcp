@@ -4,8 +4,16 @@ import {
   alternarDestinoSeguro,
   keyAceitaNoPodeIrPara,
   keysDoPodeIrPara,
+  opcoesDoPodeIrPara,
+  origensQueDiferem,
+  outroItemTemAKey,
   prepararTransicoesParaGravar,
+  resumoPodeIrPara,
+  rotuloDaColuna,
 } from "@/lib/corvo/transicoes-tela";
+import { resolveStatusKey } from "@/lib/kanban-status";
+import { destinosDoCorvo } from "@/lib/corvo/destinos";
+import { BOARD_CORVO, cfgCorvo, modeloDoCaso } from "../fixtures/corvo-destinos-casos";
 
 // Corvo (fase 2), Task 4 / achado M3 da revisão do banco: o servidor RECUSA o Salvar da página INTEIRA quando o mapa "pode ir para" tem chave vazia, chave ou
 // destino com mais de 80 letras, `__proto__`, mais de 60 origens ou mais de 60 destinos numa coluna. A tela nunca pode montar um mapa assim.
@@ -158,4 +166,138 @@ describe("[M3] com lixo salvo, o 1º clique já grava um mapa que o servidor ace
 it("os limites da lib são os do servidor (60 / 60 / 80)", () => {
   expect(TRANSICOES_MAX).toBe(60);
   expect(TRANSICOES_MAX_TEXTO).toBe(80);
+});
+
+// C10 (a): tirar UMA de duas linhas com a mesma key do quadro NÃO pode apagar a lista da coluna que continua lá (Menor 1 da revisão da Task 4).
+describe("[C10a] outroItemTemAKey — a coluna só sai dos mapas se nenhuma OUTRA linha tem a mesma key", () => {
+  const key = resolveStatusKey;
+  it("duas linhas com a mesma key (\"Prova\" e \"prova\", ou com símbolo): tirar uma NÃO é tirar a coluna", () => {
+    expect(outroItemTemAKey(["Prova", "prova"], 1, "prova", key)).toBe(true);
+    expect(outroItemTemAKey(["Prova", "prova"], 0, "prova", key)).toBe(true);
+    expect(outroItemTemAKey(["Corte", "Prova", "Prova!"], 2, "prova", key)).toBe(true);
+  });
+  it("linha única com a key: tirar a única É tirar a coluna (false = pode limpar os mapas)", () => {
+    expect(outroItemTemAKey(["Corte", "Prova", "Aprovado"], 1, "prova", key)).toBe(false);
+    expect(outroItemTemAKey(["Prova"], 0, "prova", key)).toBe(false);
+  });
+  it("a própria linha tirada nunca conta (índice), e a key dela é a que se compara", () => {
+    expect(outroItemTemAKey(["Prova", "Corte"], 0, "prova", key)).toBe(false);
+    expect(outroItemTemAKey(["Prova", "Corte"], 1, "corte", key)).toBe(false);
+  });
+  it("usa o resolvedor recebido: rótulo de fábrica resolve para a key canônica (Stand By = stand_by) e rótulo livre vira slug", () => {
+    expect(outroItemTemAKey(["Stand By", "stand_by"], 0, "stand_by", key)).toBe(true);
+    expect(outroItemTemAKey(["Em Ajuste", "Stand By"], 0, "em_ajuste", key)).toBe(false);
+    expect(outroItemTemAKey(["Pré-prova", "Pre prova"], 0, "pre_prova", key)).toBe(true);
+  });
+  it("lista vazia ou índice que não existe: nada a comparar = false; índice fora com a key presente conta a linha que existe", () => {
+    expect(outroItemTemAKey([], 0, "prova", key)).toBe(false);
+    expect(outroItemTemAKey(["Prova"], 7, "prova", key)).toBe(true);
+  });
+});
+
+// C10 (b): o banner de conflito dizia só "[N campos]"; agora diz QUAIS colunas mudaram e para onde cada lado manda.
+describe("[C10b] origensQueDiferem / resumoPodeIrPara — o conflito do 'pode ir para' diz quais colunas mudaram", () => {
+  const rotulos = new Map([["prova", "Prova"], ["aprovado", "Aprovado"], ["corte", "Corte"], ["stand_by", "Stand By"], ["lote", "Lote"], ["envio", "Envio"]]);
+  const ordem = ["corte", "prova", "lote", "envio", "aprovado", "stand_by"];
+
+  it("origensQueDiferem: só as colunas cuja lista mudou, na ordem do quadro (as de fora vão depois)", () => {
+    const meu = { prova: ["aprovado", "corte"], corte: ["prova"], zzz: ["a"] };
+    const dele = { prova: ["aprovado"], corte: ["prova"], outra: ["b"] };
+    expect(origensQueDiferem(meu, dele, ordem)).toEqual(["prova", "zzz", "outra"]);
+  });
+  it("mesma lista em OUTRA ordem, lista vazia e coluna ausente valem o mesmo: não é diferença", () => {
+    expect(origensQueDiferem({ prova: ["corte", "aprovado"] }, { prova: ["aprovado", "corte"] }, ordem)).toEqual([]);
+    expect(origensQueDiferem({ prova: [] }, {}, ordem)).toEqual([]);
+    expect(origensQueDiferem({}, {}, ordem)).toEqual([]);
+  });
+  it("valor que não é mapa (null, texto, lista) é lido como vazio, sem quebrar", () => {
+    expect(origensQueDiferem(null, { prova: ["corte"] }, ordem)).toEqual(["prova"]);
+    expect(origensQueDiferem("lixo", [1, 2], ordem)).toEqual([]);
+  });
+  it("coluna chamada `__proto__`/`constructor` não herda do protótipo", () => {
+    const dele = JSON.parse('{"__proto__": ["corte"]}');
+    expect(origensQueDiferem({}, dele, ordem)).toEqual(["__proto__"]);
+    expect(origensQueDiferem({}, { constructor: ["corte"] }, ordem)).toEqual(["constructor"]);
+    expect(origensQueDiferem({}, {}, ordem)).toEqual([]);
+  });
+
+  it("resumoPodeIrPara: cada lado só nas colunas que diferem, com os rótulos do quadro; sem destino = 'nenhuma'", () => {
+    const meu = { prova: ["aprovado", "corte"], corte: ["prova"] };
+    const dele = { corte: ["prova"] };
+    expect(resumoPodeIrPara(meu, dele, rotulos, ordem)).toBe("Prova: Aprovado, Corte");
+    expect(resumoPodeIrPara(dele, meu, rotulos, ordem)).toBe("Prova: nenhuma");
+  });
+  it("destino na ordem da lista do lado; rótulo que o quadro não tem cai na key com `_` virando espaço", () => {
+    expect(resumoPodeIrPara({ em_ajuste: ["stand_by", "sumiu_do_quadro"] }, {}, rotulos, ordem)).toBe("em ajuste: Stand By, sumiu do quadro");
+    expect(rotuloDaColuna("stand_by", rotulos)).toBe("Stand By");
+    expect(rotuloDaColuna("em_ajuste", rotulos)).toBe("em ajuste");
+    expect(rotuloDaColuna("constructor", rotulos)).toBe("constructor");
+  });
+  it("mais de 3 destinos numa coluna: mostra 3 e '+N'; mais de 3 colunas: mostra 3 e '+N colunas'", () => {
+    const meu = { prova: ["corte", "lote", "envio", "aprovado", "stand_by"] };
+    expect(resumoPodeIrPara(meu, {}, rotulos, ordem)).toBe("Prova: Corte, Lote, Envio +2");
+    const muitas = { corte: ["prova"], prova: ["corte"], lote: ["corte"], envio: ["corte"], aprovado: ["corte"] };
+    expect(resumoPodeIrPara(muitas, {}, rotulos, ordem)).toBe("Corte: Prova; Prova: Corte; Lote: Corte; +2 colunas");
+    expect(resumoPodeIrPara({ corte: ["prova"], prova: ["corte"] }, {}, rotulos, ordem)).toBe("Corte: Prova; Prova: Corte");
+  });
+  it("sem nenhuma coluna diferente (só a ordem mudou, ou os dois vazios): `undefined` = o banner usa o resumo genérico", () => {
+    expect(resumoPodeIrPara({ prova: ["corte", "aprovado"] }, { prova: ["aprovado", "corte"] }, rotulos, ordem)).toBeUndefined();
+    expect(resumoPodeIrPara({}, {}, rotulos, ordem)).toBeUndefined();
+    expect(resumoPodeIrPara(undefined, null, rotulos, ordem)).toBeUndefined();
+  });
+});
+
+// ── a caixa da 1ª coluna do fluxo (a entrada, o piso) só aparece quando o corvo pode mesmo sugeri-la ─────────────────────────────────────────────────────────
+describe("opcoesDoPodeIrPara — a entrada sem requisito próprio não é oferecida (o corvo nunca a sugere)", () => {
+  const opcoes = BOARD_CORVO.filter((c) => c.key !== "c"); // as colunas do diálogo da coluna "c": o board sem a própria
+  const FLUXO = BOARD_CORVO.map((c) => c.key);
+  const keys = (l: readonly { key: string }[]) => l.map((o) => o.key);
+
+  it("1ª coluna sem requisito próprio e sem marca: sai das opções; as outras ficam, na mesma ordem", () => {
+    const r = opcoesDoPodeIrPara(opcoes, { fluxo: FLUXO, reqs: { a: ["x"] }, marcadas: [] });
+    expect(keys(r)).toEqual(["a", "b", "stand_by", "reprovado", "d"]);
+    expect(keys(opcoes)).toContain("entrada"); // não muta a lista de entrada
+  });
+
+  it("com requisito próprio ela continua aparecendo", () => {
+    expect(keys(opcoesDoPodeIrPara(opcoes, { fluxo: FLUXO, reqs: { entrada: ["x"] }, marcadas: [] }))).toEqual(keys(opcoes));
+  });
+
+  it("já MARCADA ela continua à vista (a marca antiga não some calada, entra no contador e dá para desmarcar)", () => {
+    expect(keys(opcoesDoPodeIrPara(opcoes, { fluxo: FLUXO, reqs: {}, marcadas: ["entrada", "d"] }))).toEqual(keys(opcoes));
+  });
+
+  it("'Reprovado' é sempre manual: se fosse a 1ª coluna, mesmo com requisito gravado, ela não é oferecida (a mesma regra do quadro)", () => {
+    const r = opcoesDoPodeIrPara([{ key: "reprovado" }, { key: "a" }], { fluxo: ["reprovado", "a"], reqs: { reprovado: ["q"] }, marcadas: [] });
+    expect(keys(r)).toEqual(["a"]);
+  });
+
+  it("fluxo vazio, ou a 1ª coluna não está nas opções (é a própria coluna do diálogo): nada muda", () => {
+    expect(keys(opcoesDoPodeIrPara(opcoes, { fluxo: [], reqs: {}, marcadas: [] }))).toEqual(keys(opcoes));
+    const doDialogoDaEntrada = BOARD_CORVO.filter((c) => c.key !== "entrada");
+    expect(keys(opcoesDoPodeIrPara(doDialogoDaEntrada, { fluxo: FLUXO, reqs: {}, marcadas: [] }))).toEqual(keys(doDialogoDaEntrada));
+  });
+
+  it("mesmo valor que o corvo usa: a caixa some exatamente quando `destinosDoCorvo` nunca a lista (sem e com requisito próprio; chave desligada, a de `podeEntrarHoje`)", () => {
+    const sugerida = (reqs: Record<string, string[]>, status: string) => {
+      const cfg = cfgCorvo({ kanban_automatico: false, kanban_requisitos: reqs });
+      const d = destinosDoCorvo({ modelo: modeloDoCaso({ cfg: {}, status }), cfg, cond: {}, statusEfetivo: status });
+      return [...d.seguir, ...d.manuais].some((x) => x.key === "entrada");
+    };
+    for (const [reqs, status] of [[{}, "stand_by"], [{ a: ["categoria_definida"] }, "c"], [{}, "d"]] as const) {
+      const oferecida = keys(opcoesDoPodeIrPara(opcoes, { fluxo: FLUXO, reqs, marcadas: [] })).includes("entrada");
+      expect(oferecida, JSON.stringify(reqs)).toBe(false);
+      expect(sugerida(reqs, status), JSON.stringify(reqs)).toBe(false);
+    }
+    // com requisito próprio: oferecida E sugerida (card parado numa coluna manual, que sugere todas as outras)
+    const comReq = { entrada: ["categoria_definida"] };
+    expect(keys(opcoesDoPodeIrPara(opcoes, { fluxo: FLUXO, reqs: comReq, marcadas: [] })).includes("entrada")).toBe(true);
+    expect(sugerida(comReq, "stand_by")).toBe(true);
+  });
+
+  it("uma marca antiga só na entrada: o corvo não sugere NADA daquela coluna (a lista dá zero destinos), por isso a marca precisa ficar à vista para ser desfeita", () => {
+    const cfg = cfgCorvo({ kanban_automatico: false, kanban_requisitos: {} });
+    const d = destinosDoCorvo({ modelo: modeloDoCaso({ cfg: {}, status: "c" }), cfg, cond: {}, statusEfetivo: "c", transicoes: { c: ["entrada"] } });
+    expect([d.seguir.length, d.manuais.length]).toEqual([0, 0]);
+  });
 });

@@ -120,7 +120,7 @@ export const ehColunaGradeReal = (key: string): boolean => key.startsWith("greal
 
 /**
  * Por que a planejada de grade está travada neste produto (null = não está, ou a coluna não é `gplan__*`). Ordem: Integração, só revenda, lacrado.
- * `lacrado` (dez/2026): produto fechado — a grade não muda (o banco recusa com `lacrado_grade_travada`); a linha só sabe disso se a coluna "Lacrado" está na exportação (`lacradoDaLinha`).
+ * `lacrado` (dez/2026): produto fechado — a grade não muda (o banco recusa com `lacrado_grade_travada`); a linha sempre sabe disso pela marca `_lacrado` (`lacradoDaLinha`).
  */
 export function motivoGradeTravada(key: string, origem: string, integracaoEstado: string, lacrado = false): string | null {
   if (!ehColunaGradePlan(key)) return null;
@@ -130,7 +130,7 @@ export function motivoGradeTravada(key: string, origem: string, integracaoEstado
   return null;
 }
 
-/** A linha do Exportar é de produto lacrado? Pela coluna `lacrado` ("Sim"/"Não", SQL 500000 — só vem se a pessoa a marcou) ou por `_lacrado` (se o servidor passar a mandar a marca de meta). */
+/** A linha do Exportar é de produto lacrado? Pela marca `_lacrado`, que o servidor manda em todo produto fechado (SQL 500000), ou pela coluna `lacrado` ("Sim"/"Não"; só vem se a pessoa a marcou). */
 export function lacradoDaLinha(l: Record<string, unknown>): boolean {
   return l._lacrado === true || String(l.lacrado ?? "").trim().toLowerCase() === "sim";
 }
