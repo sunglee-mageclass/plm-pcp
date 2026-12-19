@@ -118,7 +118,8 @@ descreve(`Lacrado - corrida REAL Fechar x Excluir produto comprado (510000, item
     expect(await produtoExiste(dono, p.id)).toBe(true);
   }, 60000);
 
-  it.skipIf(dAplicado)("1b) contraprova: SEM o item D o Fechar JA esperava a exclusao (FOR SHARE do gatilho da Integracao) — o gatilho novo nao cria espera nova", async () => {
+  it("1b) contraprova: SEM o item D o Fechar JA esperava a exclusao (FOR SHARE do gatilho da Integracao) — o gatilho novo nao cria espera nova", async (ctx) => {
+    if (dAplicado) return ctx.skip("510000 com o item D aplicada de vez: nao ha estado antigo para comparar"); // aqui dentro: dAplicado so e lido no beforeAll
     const p = await cena.criaProdutoPa(dono, "corrida x1b");
     const rev = await revDe(dono, p.modelo);
     await abreA(false); // estado antigo: sem a funcao e sem os 2 gatilhos do item D
