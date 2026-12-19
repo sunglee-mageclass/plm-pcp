@@ -10,12 +10,13 @@
  * NÃO mostra grade, aviamentos, etiquetas, nem permite editar CAD completo.
  * Usa CadEditor apenas para impressão e leitura de dados.
  */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useIsFetching, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useDirtySnapshot } from "@/hooks/useDirtySnapshot";
 import { AlertTriangle, ArrowLeft, ImageIcon, Pencil, Printer, RotateCcw, Save, Send } from "lucide-react";
 import { toast } from "sonner";
 import { useReadOnly } from "@/components/RequirePermission";
+import { BotaoLeitura, BotaoNavegacao } from "@/components/shared/leitura-navegavel";
 import {
   PREFIXO_EXPLOSAO_ESVAZIAR_ENVIADO,
   PREFIXO_EXPLOSAO_SEM_CONFERENCIA,
@@ -141,6 +142,25 @@ const ROTULO_SECAO_EXPLOSAO: Record<string, string> = {
   aviBlob: "Aviamentos a separar",
   etiBlob: "Insumos a enviar",
 };
+
+/**
+ * "Voltar" do rodapé da Explosão. Quem EDITA tem o <Button> de sempre. Quem só VÊ a página (Debugger 64º, NAV-A1 S3) estava PRESO no card: o Sheet embrulha tudo num
+ * `<fieldset disabled>` (`ui/sheet.tsx`) — o Voltar ficava morto e, no celular, o × também não existe (a rota o esconde). Para esse leitor o Voltar é `BotaoLeitura`
+ * (`div role="button"`, que nenhum fieldset desabilita; `shared/leitura-navegavel.tsx`, C-056). SÓ navega: nenhum controle que grava vira `BotaoLeitura`.
+ */
+function BotaoVoltar({ somenteLeitura, onVoltar, className, rotulo, icone = false, children }: {
+  somenteLeitura: boolean; onVoltar: () => void; className?: string; rotulo?: string; icone?: boolean; children: ReactNode;
+}) {
+  const size = icone ? "icon" : "sm";
+  if (somenteLeitura) {
+    return (
+      <BotaoLeitura variant="outline" size={size} className={className} aria-label="Voltar" title={rotulo} onAtivar={onVoltar}>{children}</BotaoLeitura>
+    );
+  }
+  return (
+    <Button variant="outline" size={size} className={className} title={rotulo} aria-label={rotulo} onClick={onVoltar}>{children}</Button>
+  );
+}
 
 export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: Props) {
   const qc = useQueryClient();
@@ -1188,7 +1208,8 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
                 garante a Ficha de Corte sempre na direita. */}
             <div className="ml-auto flex items-center gap-3 shrink-0">
               <UnsavedIndicator show={seeded && dirty} className="shrink-0" />
-              <Button variant="outline" size="sm" className="shrink-0" onClick={() => printWithImages()} disabled={falhaCarga}>
+              {/* Quem só VÊ segue SEM a Ficha de Corte (o dono ainda vai decidir): `|| somenteLeitura` deixa isso explícito — não depende do fieldset do Sheet. */}
+              <Button variant="outline" size="sm" className="shrink-0" onClick={() => printWithImages()} disabled={falhaCarga || somenteLeitura}>
                 <Printer className="h-4 w-4 mr-1.5" />
                 Ficha de Corte
               </Button>
@@ -1226,9 +1247,16 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
               <div className="text-xs text-muted-foreground mt-0.5">
                 {[modelo?.colecao, modelo?.cat_p?.nome, modelo?.linha?.nome, modelo?.estilista?.nome].filter(Boolean).join(" · ")}
                 {" — "}
-                <button type="button" className="text-primary hover:underline" onClick={() => setMaisDetalhes((v) => !v)}>
-                  {maisDetalhes ? "menos detalhes" : "mais detalhes"}
-                </button>
+                {somenteLeitura ? (
+                  // quem só VÊ: abrir/recolher é leitura — `span role="button"` (nenhum fieldset o desabilita; C-056). Quem edita segue com o <button> de sempre.
+                  <BotaoNavegacao como="span" data-testid="explosao-mais-detalhes" className="text-primary hover:underline" onAtivar={() => setMaisDetalhes((v) => !v)} aria-expanded={maisDetalhes}>
+                    {maisDetalhes ? "menos detalhes" : "mais detalhes"}
+                  </BotaoNavegacao>
+                ) : (
+                  <button type="button" className="text-primary hover:underline" onClick={() => setMaisDetalhes((v) => !v)}>
+                    {maisDetalhes ? "menos detalhes" : "mais detalhes"}
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -1316,10 +1344,10 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
       <div className="shrink-0 border-t bg-background p-3 no-print">
         {/* Desktop */}
         <div className="hidden sm:flex flex-wrap items-center gap-2">
-          <Button variant="outline" size="sm" onClick={onClose ?? onEnviado}>
+          <BotaoVoltar somenteLeitura={somenteLeitura} onVoltar={() => (onClose ?? onEnviado)()}>
             <ArrowLeft className="h-4 w-4 mr-1" />
             Voltar
-          </Button>
+          </BotaoVoltar>
           <Button
             variant="outline"
             size="sm"
@@ -1366,16 +1394,9 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
 
         {/* Mobile — barra única, icon-only (aria-label + title). */}
         <div className="flex sm:hidden items-center gap-2">
-          <Button
-            variant="outline"
-            size="icon"
-            className="h-11 w-11 shrink-0"
-            title="Voltar"
-            aria-label="Voltar"
-            onClick={onClose ?? onEnviado}
-          >
+          <BotaoVoltar somenteLeitura={somenteLeitura} icone className="h-11 w-11 shrink-0" rotulo="Voltar" onVoltar={() => (onClose ?? onEnviado)()}>
             <ArrowLeft className="h-4 w-4" />
-          </Button>
+          </BotaoVoltar>
           <Button
             variant="outline"
             size="icon"

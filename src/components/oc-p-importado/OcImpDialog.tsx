@@ -736,7 +736,7 @@ export function OcImpDialog({
         </div>
 
         <div className="flex items-center gap-2 shrink-0 border-t bg-background -mx-6 -mb-6 px-6 py-3 max-md:-mx-4 max-md:-mb-4 max-md:px-4 max-md:shadow-[0_-2px_8px_rgba(0,0,0,0.06)]">
-          <OcVoltarButton onClose={onClose} />
+          <OcVoltarButton onClose={onClose} navegaNaLeitura />
           <Button variant="outline" onClick={() => printWithImages()} aria-label="Imprimir pedido">
             <Printer className="h-4 w-4 md:mr-1" />
             <span className="max-md:sr-only">Imprimir</span>

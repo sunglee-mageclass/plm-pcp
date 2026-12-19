@@ -178,7 +178,9 @@ describe("[Debugger C-032] fiação das 5 telas que usam o OcModalShell", () => 
   it.each(TELAS_FONTE)("%s: monta o OcModalShell e o Voltar é o OcVoltarButton (nunca onClick={onClose} direto)", (arq) => {
     const f = ler(arq);
     expect(f).toContain("<OcModalShell");
-    expect(f).toContain("<OcVoltarButton onClose={onClose} />");
+    // Debugger 64º (NAV-C2 S1): as OCs de Produto Acabado e de Importado passam `navegaNaLeitura` (o Voltar vive para quem só VÊ a página — `oc-leitor-navega.test.ts`); as outras 3 seguem sem a prop.
+    const navegaNaLeitura = arq.includes("OcPaDialog") || arq.includes("OcImpDialog");
+    expect(f).toContain(navegaNaLeitura ? "<OcVoltarButton onClose={onClose} navegaNaLeitura />" : "<OcVoltarButton onClose={onClose} />");
     expect(f).not.toMatch(/onClick=\{onClose\}\s+aria-label="Voltar"/);
     expect(f).not.toMatch(/aria-label="Voltar"[^>]*onClick=\{onClose\}/);
   });
