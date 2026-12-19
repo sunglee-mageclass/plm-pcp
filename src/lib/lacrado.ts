@@ -186,6 +186,38 @@ export function varianteTravadaPeloLacre(a: {
   return corTemGrade(a.grades, a.vIdx + 1);
 }
 
+/** Alguma cor DEPOIS da de número `numero` tem peça na grade planejada? (tirar a cor `numero` empurra as seguintes uma posição para cima.) */
+export function algumaCorComGradeDepois(grades: readonly LinhaGradeLacre[] | null | undefined, numero: number): boolean {
+  return (grades ?? []).some((g) => g.variante_numero > numero && linhaTemPeca(g));
+}
+
+/** Por que a cor do Tecido 1 não pode mudar: `grade` = a cor tem peça; `ordem` = não tem, mas tirá-la mudaria a ordem de uma cor que tem. */
+export type MotivoCorLacrada = "grade" | "ordem";
+
+/**
+ * Trocar ou tirar a cor do espaço `vIdx` (0 = Variante 1) do Tecido 1, com o card lacrado. `value` vazio = TIRAR a cor (as seguintes sobem uma posição, e a grade
+ * segue a cor: a antiga cor 3 vira a 2); `value` com outra cor = TROCAR (a posição não muda). Devolve o motivo da recusa, ou null se passa:
+ *  - `grade`: a cor tem peça (trocar ou tirar mexe na grade lacrada);
+ *  - `ordem`: a cor NÃO tem peça, mas ao tirá-la uma cor COM peça depois dela mudaria de posição (o banco recusa essa renumeração);
+ *  - null: cor vazia, cor sem peça que é trocada, ou cor sem peça depois da última que tem peça (essa pode sair).
+ */
+export function motivoCorLacrada(a: {
+  bloco: BlocoTecidoLacre | null | undefined; vIdx: number; value: string | null | undefined; grades: readonly LinhaGradeLacre[] | null | undefined;
+}): MotivoCorLacrada | null {
+  if (!ehTecido1(a.bloco)) return null;
+  const atual = a.bloco!.variantes[a.vIdx] ?? null;
+  if (!atual || (a.value ?? null) === atual) return null;
+  if (corTemGrade(a.grades, a.vIdx + 1)) return "grade";
+  if (!a.value && algumaCorComGradeDepois(a.grades, a.vIdx + 1)) return "ordem";
+  return null;
+}
+
+/** Texto (português simples) de cada motivo, para o "i" ao lado da cor. Os dois apontam o caminho: reabrir o lacrado. */
+export const TEXTO_COR_COM_GRADE = "Esta cor tem grade lacrada. Para trocar ou tirar a cor, reabra o lacrado.";
+export const TEXTO_COR_MUDARIA_ORDEM =
+  "Não dá para tirar esta cor: as cores com grade que vêm depois dela mudariam de posição na grade lacrada. Para tirar, reabra o lacrado.";
+export const textoMotivoCorLacrada = (m: MotivoCorLacrada): string => (m === "grade" ? TEXTO_COR_COM_GRADE : TEXTO_COR_MUDARIA_ORDEM);
+
 /** Tirar o tecido substituto `artigoId` do Tecido 1 derruba (zera) alguma cor que tem peça? As cores dele saem do bloco e a grade ficaria sem dono. */
 export function substitutoTravadoPeloLacre(a: {
   bloco: BlocoTecidoLacre | null | undefined; artigoId: string; grades: readonly LinhaGradeLacre[] | null | undefined; varianteArtigoMap: Record<string, string> | null | undefined;

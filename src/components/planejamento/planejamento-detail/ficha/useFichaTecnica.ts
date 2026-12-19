@@ -36,7 +36,7 @@ import { seloCadSecao } from "./selos-secoes";
 import type { PatchCopia } from "@/components/desenvolvimento/importar/importar-copia";
 import type { TamanhoTipo } from "@/lib/tamanho";
 import type { ItemSobra } from "@/lib/grade-sobra";
-import { algumaCorTemGrade, corTemGrade, ehTecido1, substitutoTravadoPeloLacre } from "@/lib/lacrado";
+import { algumaCorTemGrade, ehTecido1, motivoCorLacrada, substitutoTravadoPeloLacre, type MotivoCorLacrada } from "@/lib/lacrado";
 
 const SEM_LABELS: Record<string, string> = {};
 // F3.4 — identidades ESTÁVEIS p/ o comprado (sem grade da ficha; sem pré-preenchimento de Tecido 1..N).
@@ -836,8 +836,11 @@ export function useFichaTecnica(a: {
   const travaTecido1 = {
     /** Trocar o tecido principal do Tecido 1 apaga as cores: trava se alguma cor tem peça. */
     artigo: gradeLacrada && algumaCorTemGrade(bom.grades),
-    /** Trocar/tirar a cor do espaço `vIdx` (0 = Variante 1): trava se a cor ali tem peça. */
-    variante: (vIdx: number) => gradeLacrada && corTemGrade(bom.grades, vIdx + 1),
+    /**
+     * Por que a cor do espaço `vIdx` (0 = Variante 1) não pode sair (null = pode): `grade` = a cor tem peça (nem troca nem sai); `ordem` = não tem peça, mas tirá-la
+     * mudaria a ordem de uma cor com peça que vem depois (trocar por outra cor passa).
+     */
+    variante: (vIdx: number): MotivoCorLacrada | null => (gradeLacrada ? motivoCorLacrada({ bloco: tecido1Bloco, vIdx, value: null, grades: bom.grades }) : null),
     /** Tirar o tecido substituto `artigoId`: trava se alguma cor dele tem peça. */
     substituto: (artigoId: string) => gradeLacrada && substitutoTravadoPeloLacre({ bloco: tecido1Bloco, artigoId, grades: bom.grades, varianteArtigoMap: bom.varianteArtigoMap }),
   };

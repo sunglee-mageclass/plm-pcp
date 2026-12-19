@@ -36,7 +36,7 @@ import { recomputarEtiquetaComGrade, type PatchBlocoCad } from "./ficha-cad";
 import type { FichaDados } from "./useFichaDados";
 import type { PatchCopia } from "@/components/desenvolvimento/importar/importar-copia";
 import { patchCadDoImport } from "./importar-ficha";
-import { patchBlocoTravadoPeloLacre, varianteTravadaPeloLacre } from "@/lib/lacrado";
+import { motivoCorLacrada, patchBlocoTravadoPeloLacre } from "@/lib/lacrado";
 
 const MAPA_VAZIO: Record<string, string> = {};
 
@@ -374,8 +374,9 @@ export function useFichaBom({ modeloId, habilitada, dados, tecidosPlanejados, pr
   };
 
   const updateBlockVariante = (idx: number, vIdx: number, value: string | null) => {
-    // Lacrado: trocar/tirar a cor do Tecido 1 que tem peça muda (ou renumera) a grade — barra; pôr cor em espaço vazio passa.
-    if (gradeLacradaRef.current && varianteTravadaPeloLacre({ bloco: blocks[idx], vIdx, value, grades })) return;
+    // Lacrado: trocar/tirar a cor do Tecido 1 que tem peça muda a grade; tirar uma cor SEM peça que vem antes de uma COM peça renumera a grade (o banco recusa) — barra os
+    // dois (`motivoCorLacrada`). Pôr cor em espaço vazio, trocar cor sem peça e tirar cor sem peça depois da última com peça passam.
+    if (gradeLacradaRef.current && motivoCorLacrada({ bloco: blocks[idx], vIdx, value, grades })) return;
     marcarTocado();
     marcarFlag("consumo");
     const target = blocks[idx];

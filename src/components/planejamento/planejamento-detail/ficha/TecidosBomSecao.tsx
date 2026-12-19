@@ -32,6 +32,7 @@ import { brl, fmtNum } from "@/lib/format";
 import { labelVarianteRow } from "@/lib/variante";
 import { classeCopiado } from "@/components/desenvolvimento/importar/highlight";
 import { gradeEfetivaPar } from "@/lib/casar-variantes-grade";
+import { textoMotivoCorLacrada, type MotivoCorLacrada } from "@/lib/lacrado";
 
 type ArtigoOpt = {
   id: string;
@@ -42,7 +43,7 @@ type ArtigoOpt = {
 };
 
 /** Lacrado (Task 6): o que, no Tecido 1, a tela trava (ver `useFichaTecnica.travaTecido1`). */
-export type TravaTecido1 = { artigo: boolean; variante: (vIdx: number) => boolean; substituto: (artigoId: string) => boolean };
+export type TravaTecido1 = { artigo: boolean; variante: (vIdx: number) => MotivoCorLacrada | null; substituto: (artigoId: string) => boolean };
 
 const SEM_ESTOQUE: Record<string, EstoqueArtigo> = {};
 
@@ -501,7 +502,7 @@ function TecidoBlockEditor({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-xs text-muted-foreground">
               Variantes{multiFabric ? " — de qualquer tecido do pool; custo usa o maior preço/metro" : ""}
-              {trava?.artigo && <span data-testid="aviso-tecido1-lacrado"> · produto lacrado: as cores que já têm grade não podem ser trocadas nem tiradas.</span>}
+              {trava?.artigo && <span data-testid="aviso-tecido1-lacrado"> · produto lacrado: as cores que já têm grade não podem ser trocadas nem tiradas (passe o mouse no "i" de cada cor).</span>}
             </p>
             {podeCasar && (
               <Label className="flex items-center gap-1.5 text-xs font-normal cursor-pointer text-muted-foreground">
@@ -525,19 +526,28 @@ function TecidoBlockEditor({
               const available = variantesPool.filter(
                 (v) => v.id === current || !usedElsewhere.has(v.id),
               );
+              // Lacrado: `grade` = a cor tem peça (nem troca nem sai); `ordem` = sem peça, mas tirá-la mudaria a ordem de uma cor com peça depois dela (trocar passa).
+              const motivoLacre = current ? trava?.variante(i) ?? null : null;
                 return (
                   <div key={i} className={`space-y-1 ${classeCopiado(camposCopiados, keyVariantes)}`}>
-                    <Select
-                      disabled={disabled || (!!current && !!trava?.variante(i))}
-                      value={current ?? ""}
-                      onValueChange={(v) => { onChangeVariante(i, v === "__none__" ? null : v); onCampoEditado?.(keyVariantes); }}
-                    >
-                      <SelectTrigger><SelectValue placeholder={`Variante ${i + 1}`} /></SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="__none__">— Remover —</SelectItem>
-                        {available.map((v) => <SelectItem key={v.id} value={v.id}>{varianteLabel(v)}</SelectItem>)}
-                      </SelectContent>
-                    </Select>
+                    <div className="flex items-center gap-1.5">
+                      <Select
+                        disabled={disabled || motivoLacre === "grade"}
+                        value={current ?? ""}
+                        onValueChange={(v) => { onChangeVariante(i, v === "__none__" ? null : v); onCampoEditado?.(keyVariantes); }}
+                      >
+                        <SelectTrigger><SelectValue placeholder={`Variante ${i + 1}`} /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="__none__" disabled={motivoLacre === "ordem"}>— Remover —</SelectItem>
+                          {available.map((v) => <SelectItem key={v.id} value={v.id}>{varianteLabel(v)}</SelectItem>)}
+                        </SelectContent>
+                      </Select>
+                      {motivoLacre && (
+                        <InfoHover ariaLabel={motivoLacre === "grade" ? "Por que esta cor está travada" : "Por que esta cor não pode ser tirada"}>
+                          <span data-testid="motivo-cor-lacrada" data-motivo={motivoLacre}>{textoMotivoCorLacrada(motivoLacre)}</span>
+                        </InfoHover>
+                      )}
+                    </div>
                     {canMultiplicador && current && (
                       <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
                         <span className="whitespace-nowrap">× grade (cobre quantas variantes)</span>

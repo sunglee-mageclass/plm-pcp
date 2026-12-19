@@ -10,6 +10,7 @@ import {
   CHAVE_FECHAR_LACRADO, MOTIVO_LACRADO_REPROVADO, MOTIVO_LACRADO_SALVE_ANTES, MOTIVO_LACRADO_SEM_GRADE, MOTIVO_LACRADO_SEM_PERMISSAO,
   TEXTO_FECHAR_LACRADO, TEXTO_REABRIR_LACRADO,
   algumaCorTemGrade, aplicarRetornoLacre, corTemGrade, ehConflitoVersaoLacrado, estadoBotaoLacrado, gradeCompradaTemPeca, importarMexeNaGradeLacrada, lacreDaLinha, linhaTemPeca,
+  TEXTO_COR_COM_GRADE, TEXTO_COR_MUDARIA_ORDEM, algumaCorComGradeDepois, motivoCorLacrada, textoMotivoCorLacrada,
   patchBlocoTravadoPeloLacre, rpcLacrado, substitutoTravadoPeloLacre, textoGradeLacrada, textoLacre, varianteTravadaPeloLacre, type BlocoTecidoLacre, type Lacre,
 } from "@/lib/lacrado";
 import { MENSAGENS_LACRADO, mensagemErro, mensagemLacrado } from "@/lib/erro-mensagem";
@@ -230,6 +231,43 @@ describe("lacrado — o que a trava da grade barra na ficha (puras)", () => {
     expect(varianteTravadaPeloLacre({ bloco: t1(), vIdx: 3, value: "nova", grades })).toBe(false); // espaço vazio: acrescentar
     expect(varianteTravadaPeloLacre({ bloco: t1({ tipo: "forro" }), vIdx: 0, value: null, grades })).toBe(false);
     expect(varianteTravadaPeloLacre({ bloco: t1({ numero: 2 }), vIdx: 0, value: null, grades })).toBe(false);
+  });
+  describe("tirar a cor do Tecido 1 com o card lacrado: 3 casos (grade lacrada · muda a ordem · pode sair)", () => {
+    // cores: 1 Azul (tem peça) · 2 Verde (sem peça, ANTES da 3) · 3 Rosa (tem peça) · 4 Preto (sem peça, DEPOIS de todas as que têm) · 5 vazio
+    const g = [
+      { variante_numero: 1, grades: { "34|PPP": 5 }, grade_total: 5 },
+      { variante_numero: 2, grades: {}, grade_total: 0 },
+      { variante_numero: 3, grades: { "36|PP": 2 }, grade_total: 2 },
+    ];
+    const b = t1({ variantes: ["azul", "verde", "rosa", "preto", null] });
+    const tirar = (vIdx: number, grades = g) => motivoCorLacrada({ bloco: b, vIdx, value: null, grades });
+
+    it("(1) a cor TEM peça → 'grade' (nem sai nem troca)", () => {
+      expect(tirar(0)).toBe("grade");
+      expect(tirar(2)).toBe("grade");
+      expect(motivoCorLacrada({ bloco: b, vIdx: 0, value: "outra", grades: g })).toBe("grade"); // trocar também
+    });
+    it("(2) a cor NÃO tem peça mas vem ANTES de uma cor com peça → 'ordem' (tirar renumera a grade); trocar por outra cor passa", () => {
+      expect(tirar(1)).toBe("ordem");
+      expect(motivoCorLacrada({ bloco: b, vIdx: 1, value: "outra", grades: g })).toBeNull(); // trocar não muda a posição
+      expect(algumaCorComGradeDepois(g, 2)).toBe(true);
+      expect(algumaCorComGradeDepois(g, 3)).toBe(false);
+    });
+    it("(3) a cor sem peça DEPOIS de todas as que têm → null (pode sair); espaço vazio, mesma cor e fora do Tecido 1 também passam", () => {
+      expect(tirar(3)).toBeNull();
+      expect(tirar(4)).toBeNull(); // espaço vazio: não há cor para tirar
+      expect(motivoCorLacrada({ bloco: b, vIdx: 0, value: "azul", grades: g })).toBeNull(); // mesma cor
+      expect(motivoCorLacrada({ bloco: t1({ tipo: "forro", variantes: ["azul", "verde"] }), vIdx: 1, value: null, grades: g })).toBeNull();
+      expect(motivoCorLacrada({ bloco: t1({ numero: 2, variantes: ["azul", "verde"] }), vIdx: 1, value: null, grades: g })).toBeNull();
+      expect(tirar(1, [g[1]])).toBeNull(); // grade toda vazia: nada a proteger, nenhuma cor sai da ordem
+    });
+    it("os textos: cada motivo diz a sua razão em português simples e aponta reabrir o lacrado", () => {
+      expect(textoMotivoCorLacrada("grade")).toBe(TEXTO_COR_COM_GRADE);
+      expect(textoMotivoCorLacrada("ordem")).toBe(TEXTO_COR_MUDARIA_ORDEM);
+      expect(TEXTO_COR_COM_GRADE).toMatch(/Esta cor tem grade lacrada/);
+      expect(TEXTO_COR_MUDARIA_ORDEM).toMatch(/mudariam de posição/);
+      for (const t of [TEXTO_COR_COM_GRADE, TEXTO_COR_MUDARIA_ORDEM]) { expect(t).toMatch(/reabra o lacrado/); expect(t).not.toMatch(/OC|pedido de compra/); }
+    });
   });
   it("tirar o substituto trava só se uma cor dele tem grade", () => {
     expect(substitutoTravadoPeloLacre({ bloco: t1(), artigoId: "A2", grades, varianteArtigoMap: mapa })).toBe(true); // v3 é do A2 e tem grade

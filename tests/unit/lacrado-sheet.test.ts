@@ -48,7 +48,9 @@ import { ImportarDadosDialog } from "@/components/desenvolvimento/importar/Impor
 import { GradeRevendaSecao } from "@/components/planejamento/planejamento-detail/RevendaSetores";
 import { camposParaDuplicar } from "@/components/planejamento/planejamento-detail/helpers";
 import { draftFromModeloRow, emptyDraft } from "@/components/planejamento/modelo-shared";
-import { CHAVE_FECHAR_LACRADO, MOTIVO_LACRADO_SALVE_ANTES, MOTIVO_LACRADO_SEM_PERMISSAO, TEXTO_LACRADO_OUTRA_PESSOA_SALVOU, textoGradeLacrada } from "@/lib/lacrado";
+import {
+  CHAVE_FECHAR_LACRADO, MOTIVO_LACRADO_SALVE_ANTES, MOTIVO_LACRADO_SEM_PERMISSAO, TEXTO_COR_COM_GRADE, TEXTO_COR_MUDARIA_ORDEM, TEXTO_LACRADO_OUTRA_PESSOA_SALVOU, textoGradeLacrada,
+} from "@/lib/lacrado";
 
 const PLANEJAMENTO = "criacao_planejamento";
 const DESENVOLVIMENTO = "criacao_desenvolvimento";
@@ -79,6 +81,19 @@ function semearCard(extra: Record<string, unknown> = {}) {
     modelo_tecido_id: "mt1", variante_tecido_id: "v1", ordem: 1, multiplicador: 1, complementa_variante_ids: [], variantes_tecido: { artigo_id: "a1" },
   }];
   FAKE.linhas.modelo_grades = [{ modelo_id: "m1", variante_numero: 1, grades: GRADE, grade_total: 90 }];
+}
+
+/** Tecido 1 com 4 cores: Azul (tem peça) · Verde (sem peça, ANTES da Rosa) · Rosa (tem peça) · Preto (sem peça, DEPOIS de todas as que têm). */
+function semearQuatroCores() {
+  const nomes = ["Azul", "Verde", "Rosa", "Preto"];
+  FAKE.linhas.variantes_tecido = nomes.map((n, i) => ({ id: `v${i + 1}`, artigo_id: "a1", nome_variante: n, codigo_variante: n.slice(0, 2).toUpperCase(), cor: { nome: n, sigla_sku: n.slice(0, 2).toUpperCase() }, apelido: null }));
+  FAKE.linhas.modelo_tecido_variantes = nomes.map((_, i) => ({
+    modelo_tecido_id: "mt1", variante_tecido_id: `v${i + 1}`, ordem: i + 1, multiplicador: 1, complementa_variante_ids: [], variantes_tecido: { artigo_id: "a1" },
+  }));
+  FAKE.linhas.modelo_grades = [
+    { modelo_id: "m1", variante_numero: 1, grades: GRADE, grade_total: 90 },
+    { modelo_id: "m1", variante_numero: 3, grades: GRADE, grade_total: 90 },
+  ];
 }
 
 // ── o RPC falso do servidor: fechar/reabrir mexem na linha do card como as RPCs reais (o refetch que vem depois não pode desfazer o lacre) ──────────────────────────
@@ -150,6 +165,21 @@ describe("(a) o Select Não/Sim sumiu; no lugar, o botão Fechar ao lado do Stat
     const l1 = b.closest('[data-testid="lacrado-campo"]')!.parentElement!;
     expect(l1.textContent).toContain("Status");
     expect(l1.textContent!.indexOf("Status")).toBeLessThan(l1.textContent!.indexOf("Lacrado"));
+  });
+
+  it("card NOVO (ainda sem Salvar): não há o que fechar — a célula do Lacrado não aparece", async () => {
+    PERFIL.editar.add(PLANEJAMENTO); PERFIL.editar.add(DESENVOLVIMENTO); PERFIL.editar.add(CHAVE_FECHAR_LACRADO);
+    FAKE.linhas.tenant_config = [{ tenant_id: "t1", status_kanban: ["Em Modelagem", "Aprovado"], tamanhos_grade: TAMANHOS }];
+    FAKE.linhas.users = [{ id: "u1", tenant_id: "t1", nome: "Editor QA" }];
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } });
+    const m = await montar(createElement(QueryClientProvider, { client: qc },
+      createElement(SidebarProvider, null, createElement(PlanejamentoDetail, { modeloId: null, onClose: () => {}, onSaved: () => {} }))));
+    desmontar = m.desmontar;
+    await aguardar(() => !!document.querySelector('[data-colab-path="ncm"]'), "formulário do card novo");
+    await esperar(50);
+    expect(porTestId("lacrado-campo")).toBeNull();
+    expect(botaoLacre()).toBeNull();
+    expect(chamadasRpc("fechar_lacrado")).toHaveLength(0);
   });
 
   it("card fechado por Ana: botão 'Reabrir' + 'Fechado por Ana Lima, dd/mm hh:mm'", async () => {
@@ -324,6 +354,53 @@ describe("(e) fechado: só a grade trava; consumo e aviamentos seguem editáveis
     expect(v2!.disabled).toBe(false);
   });
 
+  it("tirar cor do Tecido 1: com grade = 'grade' (Select travado); sem grade ANTES de cor com grade = 'ordem' ('— Remover —' travado, trocar livre); sem grade DEPOIS de todas = pode sair", async () => {
+    semearQuatroCores();
+    await abrirSheet();
+    await abrirSecao("tecidos");
+    const combos = () => Array.from(document.querySelectorAll<HTMLButtonElement>('[data-secao="tecidos"] button[role="combobox"]'));
+    const cor = (nome: string) => combos().find((b) => (b.textContent ?? "").includes(nome));
+    await aguardar(() => !!cor("Preto"), "as 4 cores do Tecido 1 na tela");
+    // (1) cor com grade: o Select inteiro está travado
+    expect(cor("Azul")!.disabled).toBe(true);
+    expect(cor("Rosa")!.disabled).toBe(true);
+    // (2) Verde (sem grade, antes da Rosa): o Select abre (dá para TROCAR a cor), mas '— Remover —' fica travado
+    expect(cor("Verde")!.disabled).toBe(false);
+    // (3) Preto (sem grade, depois de todas as que têm): livre
+    expect(cor("Preto")!.disabled).toBe(false);
+    // cada motivo no seu "i": 2 de 'grade' (Azul, Rosa), 1 de 'ordem' (Verde), nenhum no Preto
+    const iGrade = Array.from(document.querySelectorAll<HTMLElement>('[aria-label="Por que esta cor está travada"]'));
+    const iOrdem = Array.from(document.querySelectorAll<HTMLElement>('[aria-label="Por que esta cor não pode ser tirada"]'));
+    expect(iGrade).toHaveLength(2);
+    expect(iOrdem).toHaveLength(1);
+    await clicar(iGrade[0]);
+    await aguardar(() => !!porTestId("motivo-cor-lacrada"), "motivo da cor com grade");
+    expect(porTestId("motivo-cor-lacrada")!.getAttribute("data-motivo")).toBe("grade");
+    expect(porTestId("motivo-cor-lacrada")!.textContent).toBe(TEXTO_COR_COM_GRADE);
+    await clicar(iGrade[0]); // fecha
+    await clicar(iOrdem[0]);
+    await aguardar(() => porTestId("motivo-cor-lacrada")?.getAttribute("data-motivo") === "ordem", "motivo da cor que mudaria a ordem");
+    expect(porTestId("motivo-cor-lacrada")!.textContent).toBe(TEXTO_COR_MUDARIA_ORDEM);
+    await clicar(iOrdem[0]);
+    // o menu do Verde: '— Remover —' desabilitado; Enter nele não tira a cor
+    const opcao = (t: string) => Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find((o) => (o.textContent ?? "").includes(t)) ?? null;
+    const tecla = async (el: HTMLElement, key: string) => { await esperar(0); el.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })); await esperar(40); };
+    await tecla(cor("Verde")!, "Enter");
+    await aguardar(() => !!opcao("Remover"), "menu do Verde aberto");
+    expect(opcao("Remover")!.getAttribute("aria-disabled")).toBe("true");
+    await tecla(opcao("Remover")!, "Enter");
+    expect(cor("Verde"), "Verde continua na grade").toBeDefined();
+    await tecla(document.activeElement as HTMLElement ?? document.body, "Escape");
+    // o menu do Preto: '— Remover —' livre; tira a cor (fica o espaço "Variante 4") e o card passa a ter alteração não salva
+    await aguardar(() => !opcao("Remover"), "menu do Verde fechado");
+    await tecla(cor("Preto")!, "Enter");
+    await aguardar(() => !!opcao("Remover"), "menu do Preto aberto");
+    expect(opcao("Remover")!.getAttribute("aria-disabled")).not.toBe("true");
+    await tecla(opcao("Remover")!, "Enter");
+    await aguardar(() => !cor("Preto") && !!cor("Variante 4"), "Preto saiu do Tecido 1");
+    expect(botaoLacre()!.disabled).toBe(true); // alteração não salva
+  });
+
   it("card ABERTO: nada disso trava (controle) — o aviso não existe e as células editam", async () => {
     FAKE.linhas.modelos = [linhaModelo()];
     await abrirSheet();
@@ -472,7 +549,7 @@ describe("portas de código (anti-regressão do desenho)", () => {
   });
   it("a ficha barra a grade pelos mesmos predicados da lib (handlers, herança de cor e importação)", () => {
     const bom = ler("src/components/planejamento/planejamento-detail/ficha/useFichaBom.ts");
-    for (const nome of ["patchBlocoTravadoPeloLacre", "varianteTravadaPeloLacre"]) expect(bom, nome).toContain(nome);
+    for (const nome of ["patchBlocoTravadoPeloLacre", "motivoCorLacrada"]) expect(bom, nome).toContain(nome);
     expect(bom).toMatch(/gradeLacrada/);
   });
 });
