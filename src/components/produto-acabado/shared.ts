@@ -10,6 +10,7 @@ import { colunasTravadas } from "@/lib/integracao/trava";
 import { brl } from "@/lib/format";
 import type { TamanhoTipo } from "@/lib/tamanho";
 import type { Distribuicao } from "@/lib/distribuicao-produto";
+import type { Lacre } from "@/lib/lacrado";
 import type { FontesFoto } from "@/lib/foto-principal";
 import { type EntradaPedido, type ProdutoPedido } from "@/lib/pedido-oc-lote";
 
@@ -150,6 +151,8 @@ export type ProdutoDraft = {
   modeloOrdemEnviada?: boolean;
   modeloOrigem?: string | null;
   modeloLancado?: boolean;
+  // Lacrado (dez/2026): o produto está fechado (`modelos.lacrado`) — espelho SÓ-LEITURA do card, FORA do `chaveDirty`. Trava SÓ a grade (qtd total, proporção, qtd e distribuição por cor, cor com qtd). Ausente = aberto.
+  modeloLacre?: Lacre;
   oc: OcVinculadaInfo | null;
 };
 
