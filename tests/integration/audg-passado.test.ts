@@ -192,6 +192,47 @@ describe.skipIf(!RODA)("auditoria global — Task 5: preencher o passado (670000
       });
     });
 
+    it("a ida exige a 620000 (os gravadores já gravam verbo): sem ela = P0001 audg670_620 e NADA muda (a ordem não depende só do kit)", async () => {
+      await withTx(async (c) => {
+        await aplica(c);
+        const md5s = async () => Promise.all([SIG_RODAR, SIG_DESFAZER, SIG_RESUMO].map((sig) => md5Vivo(c, sig)));
+        const antes = await md5s();
+        // cada gravador da 620000, um de cada vez, volta ao texto de ANTES (sem citar a _audit_verbo): a ida recusa
+        for (const sig of ["public.fn_audit()", "public._audit_evento_secao(uuid,uuid,text,text,jsonb)"]) {
+          await c.query("SAVEPOINT g620");
+          const def = (await um<{ d: string }>(c, `SELECT pg_get_functiondef(to_regprocedure($1)) AS d`, [sig])).d;
+          expect(def, `${sig} cita a _audit_verbo`).toContain("_audit_verbo");
+          await c.query(def.replaceAll("_audit_verbo", "_audit_verb0"));
+          let msg = "";
+          try {
+            await aplicarArquivo(c, MIG.mig);
+          } catch (err: any) {
+            msg = `${err.code}|${err.message}`;
+          }
+          expect(msg, sig).toMatch(/^P0001\|audg670_620/);
+          expect(await md5s(), `${sig}: nada mudou`).toEqual(antes);
+          await c.query("ROLLBACK TO SAVEPOINT g620");
+          await c.query("RELEASE SAVEPOINT g620");
+        }
+      });
+    });
+
+    // sem o gancho AUDG_TXN (que deixa tudo vivo em cada txn): só a 610000 viva, a ida recusa e não cria a tabela nem as funções
+    it.skipIf(!!process.env.AUDG_TXN)("só com a 610000 viva (sem a 620000) a ida recusa com audg670_620 e não cria a tabela de marcas nem as 3 funções", async () => {
+      await withTx(async (c) => {
+        await aplicaAudg(c, "610000", { pular600: true });
+        let msg = "";
+        try {
+          await aplicarArquivo(c, MIG.mig);
+        } catch (err: any) {
+          msg = `${err.code}|${err.message}`;
+        }
+        expect(msg).toMatch(/^P0001\|audg670_620/);
+        expect(await um(c, `SELECT to_regclass('public.audit_passado_marca') IS NULL AS vazio`)).toEqual({ vazio: true });
+        for (const sig of [SIG_RODAR, SIG_DESFAZER, SIG_RESUMO]) expect(await md5Vivo(c, sig), sig).toBeNull();
+      });
+    });
+
     it("anti-drift: toda tabela que PODE ter linha antiga (tinha gatilho de auditoria no 64º, ou aparece no audit_log) e tem modelo_id/cad_id está na regra de produto da função; FOR UPDATE SKIP LOCKED e contagem simples de 'faltam'", async () => {
       await withTx(async (c) => {
         await aplica(c);
@@ -324,7 +365,7 @@ describe.skipIf(!RODA)("auditoria global — Task 5: preencher o passado (670000
   });
 
   // ───────────────────────── autor e motivo ─────────────────────────
-  describe("sem pessoa: migração Delight, lote de deploy no mesmo segundo, e o resto", () => {
+  describe("sem pessoa: migração Delight, lote de deploy na mesma transação, e o resto", () => {
     it("Delight (loja da migração, de 30/nov a 01/dez) sem autor = 'migração de dados'; fora da janela e tabelas de acesso NÃO", async () => {
       await withTx(async (c) => {
         await aplica(c);
@@ -343,32 +384,37 @@ describe.skipIf(!RODA)("auditoria global — Task 5: preencher o passado (670000
       });
     });
 
-    it("lote de deploy: 3+ linhas sem autor no MESMO segundo (não só exclusões) = 'deploy'; 2 linhas, só exclusões, tabelas de acesso e segundos vizinhos NÃO; só linhas SEM autor contam", async () => {
+    it("lote de deploy: 3+ linhas sem autor na MESMA transação (mesmo created_at; não só exclusões) = 'deploy'; 2 linhas, só exclusões, tabelas de acesso, o mesmo segundo em transações DIFERENTES e instantes vizinhos NÃO; só linhas SEM autor contam", async () => {
       await withTx(async (c) => {
         await aplica(c);
         await cenario(c);
         const mk = (em: string, o: Partial<Ins> = {}) =>
           ins(c, { acao: "editar", tabela: "modelos", entidade: "Modelo", tenant: T, registro: rid(), descricao: 'Editou Modelo "X"', dados: { nome: D("a", "b") }, em, ...o });
-        // (a) 3 linhas no mesmo segundo, microssegundos diferentes, 2 lojas, uma delas com user_nome 'Sistema' (como o P-137) = deploy
-        const a = [await mk("2026-09-30 16:27:03.100+00"), await mk("2026-09-30 16:27:03.100+00", { tenant: DELIGHT, nome: "Sistema" }), await mk("2026-09-30 16:27:03.900+00")];
-        // (b) só 2 linhas = não é lote
-        const b = [await mk("2026-10-01 10:00:00.1+00"), await mk("2026-10-01 10:00:00.2+00")];
-        // (c) 4 exclusões (cascata de apagar produto) = não identificado
+        // (a) 3 linhas na mesma transação (created_at IGUAL, com fração de segundo), 2 lojas, uma delas com user_nome 'Sistema' (como o P-137) = deploy
+        const a = [await mk("2026-09-30 16:27:03.123456+00"), await mk("2026-09-30 16:27:03.123456+00", { tenant: DELIGHT, nome: "Sistema" }), await mk("2026-09-30 16:27:03.123456+00")];
+        // (b) só 2 linhas na mesma transação = não é lote
+        const b = [await mk("2026-10-01 10:00:00.1+00"), await mk("2026-10-01 10:00:00.1+00")];
+        // (c) 4 exclusões na mesma transação (cascata de apagar produto) = não identificado
         const cc = [] as string[];
-        for (let i = 0; i < 4; i++) cc.push(await mk(`2026-10-02 10:00:00.${i}+00`, { acao: "excluir", dados: undefined, descricao: 'Excluiu Modelo "X"' }));
-        // (d) 3 linhas com 2 exclusões e 1 criação = deploy
-        const d = [await mk("2026-10-03 10:00:00.1+00", { acao: "excluir", dados: undefined }), await mk("2026-10-03 10:00:00.2+00", { acao: "excluir", dados: undefined }), await mk("2026-10-03 10:00:00.3+00", { acao: "criar", dados: undefined })];
-        // (e) 2 + 2 em segundos vizinhos (…59.9 e …00.1) = dois grupos de 2 = não identificado (a janela é por segundo, não deslizante)
-        const e = [await mk("2026-10-04 10:00:59.1+00"), await mk("2026-10-04 10:00:59.9+00"), await mk("2026-10-04 10:01:00.1+00"), await mk("2026-10-04 10:01:00.5+00")];
+        for (let i = 0; i < 4; i++) cc.push(await mk("2026-10-02 10:00:00.5+00", { acao: "excluir", dados: undefined, descricao: 'Excluiu Modelo "X"' }));
+        // (d) 3 linhas na mesma transação com 2 exclusões e 1 criação = deploy
+        const d = [await mk("2026-10-03 10:00:00.1+00", { acao: "excluir", dados: undefined }), await mk("2026-10-03 10:00:00.1+00", { acao: "excluir", dados: undefined }), await mk("2026-10-03 10:00:00.1+00", { acao: "criar", dados: undefined })];
+        // (e) 2 + 2 em instantes vizinhos (…59.1 e …00.1): dois grupos de 2 = não identificado
+        const e = [await mk("2026-10-04 10:00:59.1+00"), await mk("2026-10-04 10:00:59.1+00"), await mk("2026-10-04 10:01:00.1+00"), await mk("2026-10-04 10:01:00.1+00")];
         // (f) tabelas de acesso, 5 no mesmo instante (permissões regravadas pelo servidor) = não identificado, nunca deploy
         const f = [] as string[];
         for (let i = 0; i < 5; i++) f.push(await mk("2026-10-05 10:00:00+00", { tabela: "user_permissions", entidade: "Permissões de Usuário", acao: "criar", dados: undefined }));
-        // (g) 2 sem autor + 1 COM autor no mesmo segundo = 2 só = não identificado (quem tem pessoa não entra na conta)
-        const g = [await mk("2026-10-06 10:00:00.1+00"), await mk("2026-10-06 10:00:00.2+00")];
-        await mk("2026-10-06 10:00:00.3+00", { user: PESSOA, nome: "Fulana" });
+        // (g) 2 sem autor + 1 COM autor no mesmo instante = 2 só = não identificado (quem tem pessoa não entra na conta)
+        const g = [await mk("2026-10-06 10:00:00.1+00"), await mk("2026-10-06 10:00:00.1+00")];
+        await mk("2026-10-06 10:00:00.1+00", { user: PESSOA, nome: "Fulana" });
+        // (h) 3 linhas no MESMO SEGUNDO mas em transações DIFERENTES (created_at diferente, como os testes automáticos rodados em seguida) = não identificado (I1 da revisão)
+        const h = [await mk("2026-10-07 10:00:00.100+00"), await mk("2026-10-07 10:00:00.500+00"), await mk("2026-10-07 10:00:00.900+00")];
+        // (i) 2 transações no mesmo segundo, uma com 3 linhas e outra com 2: só a de 3 é deploy
+        const i3 = [await mk("2026-10-08 10:00:00.200+00"), await mk("2026-10-08 10:00:00.200+00"), await mk("2026-10-08 10:00:00.200+00")];
+        const i2 = [await mk("2026-10-08 10:00:00.700+00"), await mk("2026-10-08 10:00:00.700+00")];
         await rodar(c);
-        for (const id of [...a, ...d]) expect(await novas(c, id), `deploy ${id}`).toMatchObject({ origem: "sistema", motivo: "deploy" });
-        for (const id of [...b, ...cc, ...e, ...f, ...g]) expect(await novas(c, id), `não identificado ${id}`).toMatchObject({ origem: "sistema", motivo: "não identificado" });
+        for (const id of [...a, ...d, ...i3]) expect(await novas(c, id), `deploy ${id}`).toMatchObject({ origem: "sistema", motivo: "deploy" });
+        for (const id of [...b, ...cc, ...e, ...f, ...g, ...h, ...i2]) expect(await novas(c, id), `não identificado ${id}`).toMatchObject({ origem: "sistema", motivo: "não identificado" });
       });
     });
 
@@ -402,7 +448,7 @@ describe.skipIf(!RODA)("auditoria global — Task 5: preencher o passado (670000
   /** Mistura sintética com de tudo (inclusive grupos maiores que um lote). */
   async function mistura(c: Client): Promise<void> {
     const mk = (o: Ins) => ins(c, o);
-    for (let i = 0; i < 7; i++) await mk({ acao: "editar", tabela: "modelos", entidade: "Modelo", registro: rid(), descricao: 'Editou Modelo "Lote"', dados: { nome: D("a", "b") }, em: `2026-07-22 14:17:09.${i}00+00` });
+    for (let i = 0; i < 7; i++) await mk({ acao: "editar", tabela: "modelos", entidade: "Modelo", registro: rid(), descricao: 'Editou Modelo "Lote"', dados: { nome: D("a", "b") }, em: "2026-07-22 14:17:09.250+00" });
     for (let i = 0; i < 4; i++) await mk({ acao: "criar", tabela: "empresas", entidade: "Empresa", tenant: DELIGHT, registro: rid(), descricao: 'Criou Empresa "D"', em: `2026-11-30 12:00:00.${i}+00` });
     await mk({ acao: "editar", tabela: "modelos", entidade: "Modelo", user: PESSOA, nome: "Fulana", registro: CARD, descricao: 'Editou Modelo "Card Passado"', dados: { custo_fechado_em: D(null, "x") }, em: "2026-12-01 13:00:00+00" });
     await mk({ acao: "editar", tabela: "modelo_tecidos", entidade: "Tecidos", user: PESSOA, nome: "Fulana", registro: CARD, descricao: "Editou Tecidos", dados: { "Tecido 1 · perda (%)": D(5, 8) }, em: "2026-12-01 13:01:00+00" });
@@ -454,7 +500,7 @@ describe.skipIf(!RODA)("auditoria global — Task 5: preencher o passado (670000
         expect(await rodar(c, 1)).toBe(0);
         expect(await mapaNovas(c)).toEqual(fim);
         await c.query("RELEASE SAVEPOINT b");
-        // o lote que termina fecha o grupo do mesmo segundo igual (7 linhas, lote 1): todas 'deploy'
+        // o lote que termina fecha o grupo da mesma transação igual (7 linhas com o mesmo created_at, lote 1): todas 'deploy'
         const g = await c.query(`SELECT DISTINCT motivo FROM public.audit_log WHERE created_at >= '2026-07-22 14:17:09+00' AND created_at < '2026-07-22 14:17:10+00'`);
         expect(g.rows.map((r) => r.motivo)).toEqual(["deploy"]);
       });
@@ -688,20 +734,36 @@ describe.skipIf(!RODA)("auditoria global — Task 5: preencher o passado (670000
         const cards = await lista(
           `SELECT registro_id AS id FROM public.audit_log WHERE tenant_id = $1 AND tabela = 'modelos' AND registro_id IS NOT NULL GROUP BY registro_id ORDER BY count(*) DESC, registro_id LIMIT 2`,
         );
+        // cada extrato recebe o id da SUA entidade (o de tecido pede o id da VARIANTE `variantes_tecido`, não o do artigo: com o id errado volta 0 linhas e o teste não compara nada)
         const alvos: [string, string[]][] = [
-          ["estoque_extrato_tecido", await lista(`SELECT id FROM public.artigos WHERE tenant_id = $1 ORDER BY id LIMIT 3`)],
+          ["estoque_extrato_tecido", await lista(`SELECT v.id FROM public.variantes_tecido v WHERE v.tenant_id = $1 AND EXISTS (SELECT 1 FROM public.ocs_tecido_itens i WHERE i.variante_tecido_id = v.id) ORDER BY v.id LIMIT 3`)],
           ["estoque_extrato_aviamento", await lista(`SELECT id FROM public.aviamentos WHERE tenant_id = $1 ORDER BY id LIMIT 3`)],
           ["estoque_extrato_insumo", await lista(`SELECT id FROM public.etiquetas WHERE tenant_id = $1 ORDER BY id LIMIT 3`)],
         ];
+        // linhas lidas por leitor (histórico + os 3 extratos): TODOS têm de ter linha antes de comparar (comparar 0 com 0 não prova nada)
+        const linhas: Record<string, number> = {};
         const ler = async (): Promise<string[]> => {
           await comoUsuario(c, UT);
           const out: string[] = [];
-          for (const id of cards) for (const r of [(await c.query(`SELECT public.historico_modelo($1) AS h`, [id])).rows[0].h]) out.push(`historico:${id}:${JSON.stringify((r as unknown[]).map((x) => JSON.stringify(x)).sort())}`);
-          for (const [fn, ids] of alvos) for (const id of ids) for (const r of (await c.query(`SELECT to_jsonb(t) AS e FROM public.${fn}($1) t`, [id])).rows) out.push(`${fn}:${id}:${JSON.stringify(r.e)}`);
+          linhas.historico = 0;
+          for (const [fn] of alvos) linhas[fn] = 0;
+          for (const id of cards) {
+            const h = (await c.query(`SELECT public.historico_modelo($1) AS h`, [id])).rows[0].h as unknown[];
+            linhas.historico += h.length;
+            out.push(`historico:${id}:${JSON.stringify(h.map((x) => JSON.stringify(x)).sort())}`);
+          }
+          for (const [fn, ids] of alvos)
+            for (const id of ids)
+              for (const r of (await c.query(`SELECT to_jsonb(t) AS e FROM public.${fn}($1) t`, [id])).rows) {
+                linhas[fn]++;
+                out.push(`${fn}:${id}:${JSON.stringify(r.e)}`);
+              }
           return out.sort();
         };
         const leitoresAntes = await ler();
-        expect(leitoresAntes.length, "os leitores têm o que comparar").toBeGreaterThan(0);
+        const linhasAntes = { ...linhas };
+        process.stderr.write(`[audg-passado] RF-6, linhas por leitor: ${JSON.stringify(linhasAntes)}\n`);
+        for (const nome of ["historico", "estoque_extrato_tecido", "estoque_extrato_aviamento", "estoque_extrato_insumo"]) expect(linhasAntes[nome], `${nome} tem linhas para comparar`).toBeGreaterThan(0);
         await semClaims(c);
         const totalAntes = Number((await um<{ n: string }>(c, `SELECT count(*) AS n FROM public.audit_log`)).n);
         const candidatas = await faltam(c);
@@ -743,6 +805,7 @@ describe.skipIf(!RODA)("auditoria global — Task 5: preencher o passado (670000
         expect(Number(a.n)).toBe(0);
         // RF-6
         expect(await ler()).toEqual(leitoresAntes);
+        expect(linhas, "o mesmo número de linhas depois").toEqual(linhasAntes);
       });
     }, 300000);
   });

@@ -16,8 +16,8 @@
 --             Explosao, ou CAD com chave em texto livre no de->para) = 'salvou'; acao desconhecida (regerar_skus_loja, resetar...) = 'editou' e conta como regra 'generico' no resumo.
 --   origem  = 'pessoa' se a linha tem user_id (user_id e user_nome NUNCA sao mexidos, nem de pessoa removida); senao 'sistema'. A tela monta "Sistema (<motivo>)" a partir de origem+motivo.
 --   motivo  (so quem nao tem user_id): tabelas de acesso (users, user_roles, user_permissions, papeis, papel_permissoes) = 'não identificado'; loja Delight entre 30/nov e 01/dez/2026
---             (fim do dia 01/dez em Sao Paulo = 02/dez 03:00 UTC) = 'migração de dados'; 3 ou mais linhas sem autor (fora as de acesso) no MESMO segundo e nao so exclusoes = 'deploy';
---             o resto = 'não identificado'. Os numeros (janela, 3, o segundo) sao heuristicas de leitura do historico: ficam num so lugar, aqui.
+--             (fim do dia 01/dez em Sao Paulo = 02/dez 03:00 UTC) = 'migração de dados'; 3 ou mais linhas sem autor (fora as de acesso) na MESMA TRANSACAO (mesmo created_at: um lote de migration e uma transacao so, e todas as linhas dela tem o mesmo instante) e nao so exclusoes = 'deploy';
+--             o resto = 'não identificado'. Os numeros (a janela, o 3, o mesmo created_at) sao heuristicas de leitura do historico: ficam num so lugar, aqui.
 --   modelo_id = registro_id nas linhas de modelos e de secao; nas demais, o produto da linha viva (cad, estoque_peca_teste_baixas, lancamentos,
 --             modelo_peca_teste_tentativas, produtos_acabados; via cad_id: controle_qualidade, direcionamento, direcionamento_lojas, estoque_tecido_baixas, producao_oficina,
 --             producao_terceirizados; modelo_peca_teste_mini nao tem coluna id e a linha dela nasce com registro_id nulo: nada a procurar). Filho apagado (por exemplo producao_oficina de um CAD excluido): a linha de exclusao do filho nao guarda o produto (dados vazios) e a do cad tambem
@@ -25,14 +25,16 @@
 --   rotulo  = modelos e secao: ref (senao nome) do card VIVO; card apagado: o nome que a descricao ja trazia (secao apagada: nulo); demais: o que a descricao ja trazia entre aspas
 --             (tirado pelo prefixo conhecido 'Criou|Editou|Excluiu <entidade> "' e pela aspa final, nunca por regex: o nome pode ter aspas).
 -- ACCEPTED-MD5 (md5 do pg_get_functiondef; as 3 funcoes sao NOVAS = ANTES ausente; nenhuma cita o md5 de fn_audit nem de auxiliar):
---   public._audit_passado_rodar(integer)  ANTES (ausente: funcao NOVA)  DEPOIS 9b2b38c4a44b79547d29f15d4b97ca03
+--   public._audit_passado_rodar(integer)  ANTES (ausente: funcao NOVA)  DEPOIS cb49fffd46897eb49fd3662d61b1d29b
 --   public._audit_passado_desfazer(integer)  ANTES (ausente: funcao NOVA)  DEPOIS 525b6696d6d6b7012438e811eca97cce
 --   public._audit_passado_resumo()  ANTES (ausente: funcao NOVA)  DEPOIS 6f180bb95797dc4af48484acd035529e
--- Guarda: audit_log com as 6 colunas da 610000 e a _audit_verbo(text,text,jsonb) existem; audit_log sem gatilho proprio; audit_passado_marca, se ja existir, tem as colunas certas; cada funcao
+-- Guarda: audit_log com as 6 colunas da 610000 e a _audit_verbo(text,text,jsonb) existem; a 620000 esta viva (fn_audit e _audit_evento_secao ja citam a _audit_verbo: senao `audg670_620`); audit_log sem gatilho proprio; audit_passado_marca, se ja existir, tem as colunas certas; cada funcao
 -- ou nao existe ou esta no DEPOIS (idempotente; texto desconhecido = P0001 `audg670_texto`, NADA muda).
--- ORDEM: depois da 610000 e da 620000 (as linhas NOVAS ja nascem com verbo; a passagem so enxerga as sem). Aplicar FORA de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>.
+-- ORDEM: depois da 610000 e da 620000 (as linhas NOVAS ja nascem com verbo; a passagem so enxerga as sem; a guarda recusa a ida sem a 620000). Aplicar FORA de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>.
 -- NUNCA \i dentro de BEGIN...ROLLBACK (o COMMIT vaza). NAO ha dado a preencher nesta migration: o kit chama `SELECT public._audit_passado_rodar(2000);` ate devolver 0 (fora do horario de pico;
 -- cada chamada deixa ~2x o espaco das linhas tocadas ate o proximo VACUUM de audit_log).
+-- KIT (revisao da Task 5, M2/M3): ligue `SET lock_timeout = '2s'` na sessao do laco (a volta espera sem limite por linha de audit_log presa por outra sessao); NUNCA rode ida e volta juntas; Passo 0 em
+-- producao: o maior grupo de linhas sem autor com o MESMO created_at (o custo cresce com o quadrado do grupo: PARE se passar de 5 mil).
 -- Volta: supabase/rollback/20261231670000_auditoria_passado_down.sql (zera so o que a ida marcou; as funcoes ficam, inertes) e _down_drop.sql (opcional, DEPOIS; apaga as 3 funcoes e a tabela).
 -- ATENCAO ao _down_drop da 610000: ele recusa (audg610x_em_uso) enquanto estas funcoes existirem (citam _audit_verbo): rode antes o _down_drop desta.
 SET client_encoding = 'UTF8';
@@ -50,6 +52,10 @@ BEGIN
             AND format('%s:%s', a.attname, format_type(a.atttypid, a.atttypmod)) IN ('verbo:text', 'modelo_id:uuid', 'rotulo:text', 'origem:text', 'motivo:text', 'salvar_id:uuid')) <> 6 THEN
     RAISE EXCEPTION 'audg670_610: falta a base da auditoria (20261231610000: as 6 colunas de audit_log e a _audit_verbo) - nada foi mudado' USING ERRCODE = 'P0001';
   END IF;
+  -- a 620000 esta viva quando os 2 gravadores dela (fn_audit e _audit_evento_secao) ja citam a _audit_verbo; sem ela as linhas NOVAS nasceriam sem verbo e a ida nunca chegaria a 0 de forma duradoura
+  IF (SELECT count(*) FROM pg_proc p WHERE p.oid = ANY (ARRAY[to_regprocedure('public.fn_audit()'), to_regprocedure('public._audit_evento_secao(uuid,uuid,text,text,jsonb)')]) AND strpos(p.prosrc, '_audit_verbo') > 0) <> 2 THEN
+    RAISE EXCEPTION 'audg670_620: falta a 20261231620000 (fn_audit e _audit_evento_secao ainda nao gravam verbo) - nada foi mudado' USING ERRCODE = 'P0001';
+  END IF;
   IF EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = 'public.audit_log'::regclass AND NOT t.tgisinternal) THEN
     RAISE EXCEPTION 'audg670_gatilho: audit_log tem gatilho proprio; a passagem do passado nao pode rodar com ele - nada foi mudado' USING ERRCODE = 'P0001';
   END IF;
@@ -61,7 +67,7 @@ BEGIN
     END IF;
   END IF;
   FOR r IN SELECT * FROM (VALUES
-      ('public._audit_passado_rodar(integer)', '9b2b38c4a44b79547d29f15d4b97ca03'),
+      ('public._audit_passado_rodar(integer)', 'cb49fffd46897eb49fd3662d61b1d29b'),
       ('public._audit_passado_desfazer(integer)', '525b6696d6d6b7012438e811eca97cce'),
       ('public._audit_passado_resumo()', '6f180bb95797dc4af48484acd035529e')
     ) AS x(sig, depois) LOOP
@@ -132,7 +138,8 @@ BEGIN
         SELECT CASE a.acao WHEN 'criar' THEN 'Criou ' WHEN 'editar' THEN 'Editou ' WHEN 'excluir' THEN 'Excluiu ' END || a.entidade || ' "' AS pref
       ) p
   ), grupo AS (
-    -- quantas linhas SEM autor (fora as de acesso) cairam no MESMO segundo, em toda a tabela (so para quem pode virar 'deploy'; nao muda com o lote)
+    -- quantas linhas SEM autor (fora as de acesso) tem o MESMO created_at (= a mesma transacao: o `now()` de uma transacao e um so), em toda a tabela (so para quem pode virar 'deploy'; nao muda com o lote).
+    -- Nao agrupa por segundo: testes automaticos rodados em seguida cairiam no mesmo segundo em transacoes DIFERENTES e receberiam um rotulo falso (revisao da Task 5, I1)
     SELECT b.*, g.n AS grupo_n, g.algum_nao_excluir
       FROM base b
       LEFT JOIN LATERAL (
@@ -141,8 +148,7 @@ BEGIN
          WHERE b.user_id IS NULL AND NOT b.eh_acesso AND NOT b.eh_delight
            AND x.user_id IS NULL
            AND x.tabela NOT IN ('users', 'user_roles', 'user_permissions', 'papeis', 'papel_permissoes')
-           AND x.created_at >= date_trunc('second', b.created_at)
-           AND x.created_at < date_trunc('second', b.created_at) + interval '1 second'
+           AND x.created_at = b.created_at
       ) g ON true
   ), calc AS (
     SELECT p.id,
@@ -286,7 +292,7 @@ DECLARE
   ruim text := '';
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-      ('public._audit_passado_rodar(integer)', '9b2b38c4a44b79547d29f15d4b97ca03', '_audit_passado_rodar'),
+      ('public._audit_passado_rodar(integer)', 'cb49fffd46897eb49fd3662d61b1d29b', '_audit_passado_rodar'),
       ('public._audit_passado_desfazer(integer)', '525b6696d6d6b7012438e811eca97cce', '_audit_passado_desfazer'),
       ('public._audit_passado_resumo()', '6f180bb95797dc4af48484acd035529e', '_audit_passado_resumo')
     ) AS x(sig, depois, nome) LOOP
