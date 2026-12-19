@@ -454,14 +454,24 @@ describe.skipIf(!RODA)("mod T5 — rev sobe uma vez por transação (Parte 14)",
         .filter((x) => x.cols.trim() === "" && !/ WHEN /.test(x.d))
         .map((x) => x.proname)
         .sort();
+      // Frentes POSTERIORES à T5 que acrescentaram gatilho de UPDATE sem lista de colunas em `modelos`:
+      //  • `fn_seg_fechamento_direto` (20261221120000_fechamento_travas, já no ar antes do 64º): a lista não a trazia (já falhava no banco do 63º);
+      //  • `fn_lacrado_so_rpc` (Lacrado, 470000 do 64º; `trg_aab_lacrado_so_rpc`, BEFORE INSERT OR UPDATE): só existe com a 470000 aplicada. O `_down` a deixa NEUTRA mas o gatilho fica, então
+      //    "existe o gatilho" (e não "a 470000 está viva") é o que decide se ela entra no inventário. No banco do 63º, sem a 470000, a lista fica sem ela.
+      // (`fn_lacrado_card_excluir`, a trava da EXCLUSÃO do card lacrado, é BEFORE DELETE: não dispara em UPDATE e não entra aqui.) A prova de verdade fica na asserção seguinte: NENHUM deles alcança as filhas.
+      const temLacradoSoRpc = (
+        await c.query(`SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.modelos'::regclass AND NOT tgisinternal AND tgname = 'trg_aab_lacrado_so_rpc'`)
+      ).rowCount === 1;
       expect(disparam).toEqual([
         "fn_audit",
         "fn_colab_touch_rev",
         "fn_integracao_trava_modelos",
+        ...(temLacradoSoRpc ? ["fn_lacrado_so_rpc"] : []),
         "fn_modelo_markup_congela",
         "fn_modelo_mo_flag_derivada",
         "fn_modelo_preco_venda_gate",
         "fn_modelo_ref_auto",
+        "fn_seg_fechamento_direto",
         "fn_seg_pagina_modelos",
       ]);
       const alcancam = Object.fromEntries(
