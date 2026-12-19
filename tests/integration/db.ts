@@ -390,6 +390,14 @@ export async function withTx(fn: TxFn): Promise<void> {
       await client.query("SET LOCAL lock_timeout = '3s'");
       await aplicaLossg(client);
     }
+    // CORVO Fase 2 ("pode ir para" por coluna do kanban): com CORVO2_TXN=1 a migration 20261231460000 (2 colunas jsonb em `tenant_config` + as 2 chaves em `salvar_config_loja`, por cima da 400000) é aplicada DENTRO
+    // desta txn, DEPOIS do `LOSSG_TXN` (corvo2-helpers: `aplicaCorvo2` aplica a 400000 pelo helper do loss se ainda não estiver viva e depois a 460000; viva = no-op; sem o arquivo no disco = erro claro). Ensaio do
+    // estado "depois" sem tocar a cópia. ⚠️ ALTER TABLE em `tenant_config`: AccessExclusive até o fim da txn — teste com 2ª conexão nela leva 55P03 FALSO só neste gancho (mesma classe do LOSSG_TXN): um arquivo por vez.
+    if (process.env.CORVO2_TXN === "1") {
+      const { aplicaCorvo2 } = await import("./corvo2-helpers");
+      await client.query("SET LOCAL lock_timeout = '3s'");
+      await aplicaCorvo2(client);
+    }
     await fn(client);
   } finally {
     try {

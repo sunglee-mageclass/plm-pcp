@@ -6,7 +6,7 @@
 import { describe, it, expect } from "vitest";
 import { hasDb, ehBancoLocal, withTx, um } from "./db";
 import { CASOS_QTD, CASOS_PAR } from "../fixtures/loss-qtd-casos";
-import { LOSSG_ORDEM, LOSSG_ARQUIVOS, LOSSG_REG, lossgBlocos, lossgViva, aplicaLossg, voltaLossgSePreciso, md5LossgSucessor } from "./lossg-helpers";
+import { LOSSG_ORDEM, LOSSG_ARQUIVOS, LOSSG_REG, LOSSG_SUCESSORAS, lossgBlocos, lossgViva, aplicaLossg, voltaLossgSePreciso, md5LossgSucessor } from "./lossg-helpers";
 
 const RODA = hasDb && ehBancoLocal();
 
@@ -92,8 +92,11 @@ describe("loss-geral T7 — harness lossg (puro, sem banco)", () => {
   it("`md5LossgSucessor`: pino ANTIGO do md5 de uma função da frente aceita também o DEPOIS; outra função ou outro md5 = só o pinado (nunca troca o pino)", () => {
     const antes = LOSSG_REG["400000"]!.MD5[SIG_SCL].antes!;
     const depois = LOSSG_REG["400000"]!.MD5[SIG_SCL].depois;
-    expect(md5LossgSucessor(SIG_SCL, antes)).toEqual([antes, depois]);
-    expect(md5LossgSucessor(SIG_SCL.replace("public.", ""), antes)).toEqual([antes, depois]); // com ou sem `public.`
+    // com as sucessoras REGISTRADAS (hoje só a 460000 do corvo, por cima da 400000) a cadeia continua: antes → depois da 400000 → depois de cada sucessora; sem elas, só o par da 400000
+    const naCadeia = LOSSG_SUCESSORAS.map((s) => s.MD5[SIG_SCL].depois);
+    expect(md5LossgSucessor(SIG_SCL, antes, [])).toEqual([antes, depois]);
+    expect(md5LossgSucessor(SIG_SCL, antes)).toEqual([antes, depois, ...naCadeia]);
+    expect(md5LossgSucessor(SIG_SCL.replace("public.", ""), antes)).toEqual([antes, depois, ...naCadeia]); // com ou sem `public.`
     expect(md5LossgSucessor(SIG_SCL, "0".repeat(32))).toEqual(["0".repeat(32)]);
     expect(md5LossgSucessor("public.outra_funcao()", antes)).toEqual([antes]);
   });
