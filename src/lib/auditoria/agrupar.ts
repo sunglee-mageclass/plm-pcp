@@ -49,12 +49,14 @@ export function rotuloOrigem(origem: OrigemAuditoria | string | null | undefined
 
 /**
  * Aviso de que o grupo tem mais alterações do que as mostradas (o banco manda até 500 linhas por grupo e 5.000 por página). `null` = mostra tudo.
- * Conta pelo número de linhas que CHEGOU, não só pela marca do banco: se a página cortou, o aviso aparece do mesmo jeito.
+ * Conta pelo número de linhas que CHEGOU e também pela marca `linhasTruncadas`: se a página cortou, o aviso aparece do mesmo jeito (sem número quando
+ * a contagem do banco não passa das linhas mostradas, porque aí não dá para dizer "X de Y").
  */
-export function avisoLinhasNaoMostradas(g: Pick<GrupoAuditoria, "qtd" | "linhas">): string | null {
+export function avisoLinhasNaoMostradas(g: Pick<GrupoAuditoria, "qtd" | "linhas" | "linhasTruncadas">): string | null {
   const mostradas = g.linhas.length;
-  if (g.qtd <= mostradas) return null;
-  return `Mostrando ${NUMERO.format(mostradas)} de ${plural(g.qtd, "alteração", "alterações")}. Para ver as outras, refine o filtro.`;
+  if (g.qtd > mostradas) return `Mostrando ${NUMERO.format(mostradas)} de ${plural(g.qtd, "alteração", "alterações")}. Para ver as outras, refine o filtro.`;
+  if (g.linhasTruncadas) return `Algumas alterações deste grupo não aparecem aqui (mostrando ${plural(mostradas, "alteração", "alterações")}). Para ver as outras, refine o filtro.`;
+  return null;
 }
 
 /**

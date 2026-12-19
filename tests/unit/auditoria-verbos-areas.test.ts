@@ -14,7 +14,7 @@ import {
   tomDoVerbo,
 } from "@/lib/auditoria/verbos";
 import { AREAS, OPCOES_AREA, ROTULO_AREA, ROTULO_AREA_DESCONHECIDA, ehAreaConhecida, rotuloArea } from "@/lib/auditoria/areas";
-import { VERBOS as VERBOS_FIXTURE, VERBO_ROTULO as ROTULO_FIXTURE } from "../fixtures/audit-verbo-casos";
+import { VERBOS as VERBOS_FIXTURE, VERBOS_SO_POR_ACAO, VERBO_ROTULO as ROTULO_FIXTURE } from "../fixtures/audit-verbo-casos";
 import { AREAS as AREAS_FIXTURE, AREAS_POR_TABELA } from "../fixtures/audit-campos-sensiveis";
 
 const SQL_LEITURA = readFileSync("supabase/migrations/20261231650000_auditoria_leitura.sql", "utf8");
@@ -36,8 +36,10 @@ describe("verbos da Auditoria", () => {
     expect(new Set(VERBOS).size).toBe(34);
   });
 
-  it("anti-drift: os 32 do site são EXATAMENTE os da fixture do banco (mesma ordem)", () => {
-    expect([...VERBOS_BANCO]).toEqual([...VERBOS_FIXTURE]);
+  it("anti-drift: os 34 do site são EXATAMENTE os da fixture do banco (mesma ordem, com os 2 da baixa no fim)", () => {
+    expect([...VERBOS]).toEqual([...VERBOS_FIXTURE]);
+    expect([...VERBOS_BANCO, ...VERBOS_DA_BAIXA]).toEqual([...VERBOS_FIXTURE]);
+    expect([...VERBOS_DA_BAIXA]).toEqual([...VERBOS_SO_POR_ACAO]);
   });
 
   it("anti-drift: os 2 da baixa são as chaves de ROTULO_VERBO_BAIXA (o texto vem de lá, não é repetido)", () => {
@@ -86,19 +88,21 @@ describe("verbos da Auditoria", () => {
     expect(tomDoVerbo("desconhecido")).toBe("neutral");
   });
 
-  it("anti-drift TS ⇄ SQL: as opções do filtro são exatamente a lista que a 650000 aceita (hoje sem os 2 da baixa)", () => {
+  it("anti-drift TS ⇄ SQL: as opções do filtro são exatamente a lista que a 650000 VIGENTE aceita (34, com os 2 da baixa)", () => {
     const sql = listaDepois(SQL_LEITURA, "x <> ALL (ARRAY['criou'");
+    expect(sql).toHaveLength(34);
     expect([...VERBOS_NO_FILTRO]).toEqual(sql);
     expect(OPCOES_VERBO_FILTRO.map((o) => o.value)).toEqual(sql);
     for (const o of OPCOES_VERBO_FILTRO) expect(o.label).toBe(rotuloVerbo(o.value));
   });
 
-  it("achado: a lista do filtro do banco NÃO aceita alterou_baixa/refez_baixa (rotular sim, filtrar ainda não)", () => {
+  it("I-4: o filtro de ação oferece alterou_baixa e refez_baixa e a lista é DERIVADA de VERBOS (uma lista só)", () => {
     const sql = listaDepois(SQL_LEITURA, "x <> ALL (ARRAY['criou'");
     for (const v of VERBOS_DA_BAIXA) {
-      expect(sql).not.toContain(v);
-      expect(VERBOS_NO_FILTRO as readonly string[]).not.toContain(v);
+      expect(sql).toContain(v);
+      expect(VERBOS_NO_FILTRO as readonly string[]).toContain(v);
     }
+    expect(VERBOS_NO_FILTRO).toBe(VERBOS);
   });
 });
 

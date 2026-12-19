@@ -28,3 +28,11 @@ export function ehChaveSemBypassDeAdmin(key: string): boolean {
 export function podeVerAuditoria(a: { isSuperAdmin: boolean; isTenantAdmin: boolean; canView: (pagina: string) => boolean }): boolean {
   return a.isSuperAdmin || a.isTenantAdmin || a.canView(CHAVE_AUDITORIA);
 }
+
+/**
+ * A aba "Auditoria" NÃO se renomeia (Config da Loja › Nomenclaturas): o nome é o que o super admin e o suporte procuram, e a tela é de conferência — um nome
+ * diferente por loja atrapalharia achar quem fez o quê. O editor de nomenclaturas só lista módulos para os quais isto devolve `true`.
+ */
+export function moduloRenomeavel(modulo: string): boolean {
+  return modulo !== CHAVE_AUDITORIA;
+}

@@ -17,8 +17,8 @@ import { useKanbanConfig } from "@/hooks/useKanbanConfig";
 import { useStoreTimezone } from "@/hooks/useStoreTimezone";
 import { useAuth } from "@/hooks/useAuth";
 import { useHistoricoModelo, type DadosEtapa, type DiffHistorico, type EventoHistorico } from "@/hooks/useHistoricoModelo";
-import { ACAO_META, TEXTO_VALOR_OCULTO, campoLabel, coletarPares, fmtDataHoraFuso, valLegivel } from "@/lib/audit-legivel";
-import { podeVerValoresDeCusto, valorSensivelNaFicha } from "@/lib/auditoria/mascara";
+import { ACAO_META, TEXTO_VALOR_OCULTO, campoLabel, coletarPares, ehValorOculto, fmtDataHoraFuso, valLegivel } from "@/lib/audit-legivel";
+import { podeVerValoresDeCusto, valorEscondidoNaFicha } from "@/lib/auditoria/mascara";
 import { mensagemErro } from "@/lib/erro-mensagem";
 import {
   FILTROS_HISTORICO_VAZIOS, camposVisiveis, filtrarHistorico, pessoasDe, quemDoEvento, secoesDe, type FiltrosHistorico,
@@ -64,10 +64,11 @@ function ItemTimeline({ e, fuso, nomes, board, podeVerCustos }: ItemProps) {
   const campos = camposVisiveis(e);
   const status = e.tipo === "etapa" ? (e.dados as DadosEtapa | null)?.status : null;
   const expansivel = campos.length > 0;
-  // Auditoria global (D4): a ficha do EXCLUÍDO guarda todos os campos do que sumiu (preço, custo, valores de OC…). Quem não vê custos não pode ler isso aqui
-  // (a RPC `historico_modelo` não filtra custo). Só a ficha de EXCLUSÃO é coberta (o resto do histórico segue como sempre); o NOME do campo continua à vista,
-  // só o valor vira "sem permissão para ver valores". A decisão é a MESMA lista do banco (`@/lib/auditoria/mascara`), entidade desconhecida = esconde.
-  const esconderCustoDaFicha = e.tipo === "audit" && e.acao === "excluir" && !podeVerCustos;
+  // Auditoria global (D4, rodada 1): quem esconde o valor de custo é o BANCO — `historico_modelo` devolve TODA linha do registro (criou, editou, excluiu, salvou) já mascarada
+  // para quem não vê custos, com a marca `{"de":null,"para":null,"oculto":true}` no lugar do valor (também no fundo de JSON). Aqui só se mostra o texto de aviso (o nome do
+  // campo fica). O espelho local (`valorEscondidoNaFicha`) é a 2ª BARREIRA para site novo com banco velho: vale para QUALQUER ação do registro (`tipo === "audit"`) e só para quem
+  // não vê custos — quem vê não nota diferença, e a linha de ETAPA (movimento no kanban) segue como está. Data, REF, grade, consumo, status e texto comum passam (crivos por chave).
+  const esconderCusto = e.tipo === "audit" && !podeVerCustos;
 
   const cabecalho = (
     <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 text-left">
@@ -104,7 +105,8 @@ function ItemTimeline({ e, fuso, nomes, board, podeVerCustos }: ItemProps) {
             <ul className="mx-2 mb-1 space-y-1.5 rounded-md border bg-card/40 p-3 text-sm">
               {campos.map(([campo, d]) => {
                 const temDePara = d !== null && typeof d === "object" && ("de" in d || "para" in d);
-                const valorEscondido = esconderCustoDaFicha && valorSensivelNaFicha(e.entidade, campo);
+                // marca do banco no campo todo = campo escondido; marca no fundo de `de` OU de `para` = só aquele lado vira o aviso (`valLegivel`), o outro mostra o que o banco mandou
+                const valorEscondido = ehValorOculto(d) || (esconderCusto && valorEscondidoNaFicha(e.entidade, campo, d));
                 return (
                   <li key={campo} className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                     <span className="font-medium">{campoLabel(campo)}:</span>

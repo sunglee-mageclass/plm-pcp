@@ -34,6 +34,7 @@ import {
   SelectItem,
 } from "@/components/ui/select";
 import { PAGES_CATALOG } from "@/lib/permissions-catalog";
+import { moduloRenomeavel } from "@/lib/auditoria/permissao";
 import { FormatoSkuCard } from "@/components/configuracoes/FormatoSkuCard";
 import { RegerarSkusLojaCard } from "@/components/configuracoes/RegerarSkusLojaCard";
 import { InsumosPadraoCard } from "@/components/configuracoes/InsumosPadraoCard";
@@ -2509,7 +2510,8 @@ function NomesDasAbasDialog({ tenantId, modules, presentes }: {
   const [tabs, setTabs] = useState<Record<string, string>>({});
   const [campos, setCampos] = useState<Record<string, string>>({});
   const [hydrated, setHydrated] = useState(false);
-  const enabledModules = PAGES_CATALOG.filter((m) => modules[m.module] !== false);
+  // A Auditoria não se renomeia (`moduloRenomeavel`): fora da lista do editor.
+  const enabledModules = PAGES_CATALOG.filter((m) => modules[m.module] !== false && moduloRenomeavel(m.module));
   const [selModule, setSelModule] = useState<string>(enabledModules[0]?.module ?? "");
   // Espelhos p/ o merge (efeito e retentativa do save leem o rascunho JÁ na tela, sem closure velho).
   const tabsRef = useRef(tabs);

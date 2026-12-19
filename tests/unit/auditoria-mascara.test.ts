@@ -4,22 +4,33 @@ import {
   CHAVES_VER_CUSTOS,
   COLUNAS_SEGURAS_DINHEIRO,
   EXCECOES_FECHAMENTO,
+  NUMJSON_PERMITIDAS,
   PREFIXO_TABELA_DINHEIRO,
+  RE_ROTULO_VERSAO_GRADE,
+  RE_SKU_COM_HASH,
+  ROTULOS_NUMERICOS_SEGUROS as ROTULOS_SITE,
   SUFIXOS_SEGUROS_DINHEIRO,
   TABELAS_DINHEIRO,
+  TABELAS_SEM_VALOR_DE_CUSTO,
   TABELA_POR_ENTIDADE,
   campoSensivel,
+  numeroOuJsonPermitido,
   podeVerValoresDeCusto,
   tabelaDaEntidade,
+  textoComDinheiro,
+  valorEscondidoNaFicha,
   valorSensivelNaFicha,
 } from "@/lib/auditoria/mascara";
 import {
   CASOS_CAMPO,
   COLUNAS_DINHEIRO,
   EXCECOES_DINHEIRO,
+  NUMJSON_DINHEIRO,
+  NUMJSON_SEGURAS,
   OCS_SEGURAS,
   OCS_SENSIVEIS,
   PREFIXO_DINHEIRO,
+  ROTULOS_NUMERICOS_SEGUROS as ROTULOS_FIXTURE,
   SUFIXOS_SEGUROS,
   TABELAS_DINHEIRO as TABELAS_FIXTURE,
 } from "../fixtures/audit-campos-sensiveis";
@@ -33,6 +44,11 @@ function corpoFuncaoSensivel(): string {
   return SQL_LEITURA.slice(i, SQL_LEITURA.indexOf("$function$;", i));
 }
 const literais = (texto: string) => [...texto.matchAll(/'([^']*)'/g)].map((m) => m[1]);
+/** Corpo da função `_auditoria_numjson_ok` na 650000 (a lista permitida de número/JSON). */
+function corpoFuncaoNumjson(): string {
+  const i = SQL_LEITURA.indexOf("FUNCTION public._auditoria_numjson_ok");
+  return SQL_LEITURA.slice(i, SQL_LEITURA.indexOf("$function$;", i));
+}
 
 describe("espelho TS de _auditoria_campo_sensivel (D4, fail closed)", () => {
   it("bate com TODOS os casos da fixture do banco", () => {
@@ -73,14 +89,33 @@ describe("espelho TS de _auditoria_campo_sensivel (D4, fail closed)", () => {
     expect(campoSensivel("parcelas", "Algo: valor")).toBe(true);
   });
 
-  it("anti-drift: a lista fechada de tabelas de dinheiro é a da fixture e a da função SQL", () => {
+  it("anti-drift: a lista fechada de tabelas de dinheiro é a da fixture e a da função SQL (e as 3 tabelas sem valor de custo, a da saída antecipada)", () => {
     expect([...TABELAS_DINHEIRO]).toEqual([...TABELAS_FIXTURE]);
     expect(PREFIXO_TABELA_DINHEIRO).toBe(PREFIXO_DINHEIRO);
     const corpo = corpoFuncaoSensivel();
-    const linha = corpo.split("\n").find((l) => l.includes("_tabela IN ("))!;
-    expect(linha).toBeTruthy();
-    expect(literais(linha.slice(linha.indexOf("IN (")))).toEqual(expect.arrayContaining([...TABELAS_DINHEIRO]));
+    const linhasIn = corpo.split("\n").filter((l) => l.includes("_tabela IN ("));
+    // 650000 revisada: 2 listas — a saída antecipada (nome da página, nunca valor de custo) e a das tabelas de dinheiro
+    expect(linhasIn).toHaveLength(2);
+    const semValor = linhasIn.find((l) => l.includes("'user_permissions'"))!;
+    const dinheiro = linhasIn.find((l) => l.includes("'parcelas'"))!;
+    expect(semValor).toBeTruthy();
+    expect(dinheiro).toBeTruthy();
+    expect(literais(semValor.slice(semValor.indexOf("IN (")))).toEqual([...TABELAS_SEM_VALOR_DE_CUSTO]);
+    expect(literais(dinheiro.slice(dinheiro.indexOf("IN (")))).toEqual(expect.arrayContaining([...TABELAS_DINHEIRO]));
     expect(corpo).toContain("starts_with(_tabela, 'ocs_')");
+    // a saída antecipada vem ANTES de qualquer outra regra
+    expect(corpo.indexOf(semValor)).toBeLessThan(corpo.indexOf(dinheiro));
+  });
+
+  it("tabelas de permissão (user_permissions, papeis, papel_permissoes): nenhum campo é valor de custo", () => {
+    for (const t of TABELAS_SEM_VALOR_DE_CUSTO) {
+      expect(campoSensivel(t, "preco_venda"), t).toBe(false);
+      expect(campoSensivel(t, "dashboard_custos"), t).toBe(false);
+      expect(campoSensivel(t, "criacao_planejamento:custos"), t).toBe(false);
+    }
+    // vazio segue falhando fechado, e outra tabela com a mesma palavra continua sensível
+    expect(campoSensivel("user_permissions", "")).toBe(true);
+    expect(campoSensivel("modelos", "preco_venda")).toBe(true);
   });
 
   it("anti-drift: as listas de colunas seguras, finais seguros e exceções são as da função SQL", () => {
@@ -169,5 +204,150 @@ describe("ficha do excluído no Histórico do produto: entidade → tabela", () 
     expect(valorSensivelNaFicha("Coisa Nova", "nome")).toBe(true);
     expect(valorSensivelNaFicha("Coisa Nova", "status")).toBe(false); // 'status' é seguro até em tabela de dinheiro
     expect(valorSensivelNaFicha(null, "nome")).toBe(true);
+  });
+});
+
+describe("2º crivo: número e JSON só passam se a chave está na lista permitida (espelho de _auditoria_numjson_ok)", () => {
+  it("anti-drift: a lista de `tabela.coluna` do site é a da função SQL, a da fixture e não cruza com a lista de dinheiro", () => {
+    const corpo = corpoFuncaoNumjson();
+    const linha = corpo.split("\n").find((l) => l.includes("RETURN (_tabela || '.' || v_k) = ANY (ARRAY["))!;
+    expect(linha).toBeTruthy();
+    const sql = literais(linha.slice(linha.indexOf("ARRAY[")));
+    expect(sql.length).toBeGreaterThan(100);
+    expect([...NUMJSON_PERMITIDAS]).toEqual(sql);
+    expect([...NUMJSON_PERMITIDAS].sort()).toEqual([...NUMJSON_SEGURAS].sort());
+    expect(new Set(NUMJSON_PERMITIDAS).size).toBe(NUMJSON_PERMITIDAS.length);
+    for (const d of NUMJSON_DINHEIRO) expect((NUMJSON_PERMITIDAS as readonly string[]).includes(d), d).toBe(false);
+  });
+
+  it("anti-drift: os finais de rótulo, a expressão da versão da grade e a do SKU são os da função SQL", () => {
+    const corpo = corpoFuncaoNumjson();
+    const iRet = corpo.indexOf("RETURN v_suf = ANY (ARRAY[");
+    expect(iRet).toBeGreaterThan(-1);
+    const [lista] = corpo.slice(iRet).split("]");
+    expect(literais(lista)).toEqual([...ROTULOS_SITE]);
+    expect([...ROTULOS_SITE]).toEqual([...ROTULOS_FIXTURE]);
+    expect(corpo).toContain(`v_n ~ '${RE_ROTULO_VERSAO_GRADE.source}'`);
+    expect(corpo).toContain(`v_k ~ '${RE_SKU_COM_HASH.source}'`);
+    expect(corpo).toContain("v_k ~ '^[a-z_][a-z0-9_]*$'");
+  });
+
+  it("chave de coluna: só `tabela.coluna` da lista passa (insumos_total é dinheiro sem palavra de dinheiro no nome)", () => {
+    expect(numeroOuJsonPermitido("modelos", "peso_kg")).toBe(true);
+    expect(numeroOuJsonPermitido("modelos", "rev")).toBe(true);
+    expect(numeroOuJsonPermitido("cad", "deficit_corte")).toBe(true);
+    expect(numeroOuJsonPermitido("produtos_acabados", "insumos_total")).toBe(false);
+    expect(numeroOuJsonPermitido("modelos", "preco_venda")).toBe(false);
+    expect(numeroOuJsonPermitido("modelos", "coluna_nova_qualquer")).toBe(false);
+    expect(numeroOuJsonPermitido("tabela_nova", "rev")).toBe(false);
+    expect(numeroOuJsonPermitido("modelos", "  peso_kg ")).toBe(true); // btrim
+  });
+
+  it("chave de rótulo: pelo FINAL (depois de ·, — ou dois-pontos), pela versão da grade e pelo SKU só em modelo_skus", () => {
+    expect(numeroOuJsonPermitido("modelo_tecidos", "Tecido 1 · perda (%)")).toBe(true);
+    expect(numeroOuJsonPermitido("modelo_tecidos", "Tecido 1 · Consumo")).toBe(true);
+    expect(numeroOuJsonPermitido("modelo_etiquetas", "Etiqueta — a enviar")).toBe(true);
+    expect(numeroOuJsonPermitido("cad", "Explosão: Qtd Folhas")).toBe(true);
+    expect(numeroOuJsonPermitido("modelo_tecidos", "Tecido 1 · preço")).toBe(false);
+    expect(numeroOuJsonPermitido("modelo_tecidos", "Tecido 1 · custo")).toBe(false);
+    expect(numeroOuJsonPermitido("modelo_grades", "Grade v1 PP")).toBe(true);
+    expect(numeroOuJsonPermitido("modelo_grades", "v12 GG")).toBe(true);
+    expect(numeroOuJsonPermitido("modelo_grades", "Grade v1 PP extra")).toBe(false);
+    expect(numeroOuJsonPermitido("modelo_skus", "Camisa Azul P #1a2b3c4d")).toBe(true);
+    expect(numeroOuJsonPermitido("modelos", "Camisa Azul P #1a2b3c4d")).toBe(false);
+    expect(numeroOuJsonPermitido("modelo_skus", "Camisa Azul P #1A2B3C4D")).toBe(false);
+  });
+
+  it("tabela ou chave ausentes ou vazias = não passa (fail closed)", () => {
+    expect(numeroOuJsonPermitido(null, "rev")).toBe(false);
+    expect(numeroOuJsonPermitido(undefined, "rev")).toBe(false);
+    expect(numeroOuJsonPermitido("modelos", null)).toBe(false);
+    expect(numeroOuJsonPermitido("modelos", "")).toBe(false);
+    expect(numeroOuJsonPermitido("modelos", "   ")).toBe(false);
+  });
+});
+
+describe("3º crivo: texto com dinheiro (textoComDinheiro)", () => {
+  it("detecta símbolo de moeda + número, palavra de dinheiro seguida de número e número + palavra de moeda", () => {
+    for (const t of ["R$ 12,50", "r$12", "US$ 3", "$ 40", "€ 9", "custo 12,50", "Preço: 30", "valor de venda 99", "markup 2,5", "12 reais", "30 USD", "5 euros", "frete grátis até 100", "margem de 40%"]) {
+      expect(textoComDinheiro(t), t).toBe(true);
+    }
+  });
+
+  it("não pega texto comum nem número sem relação com dinheiro", () => {
+    for (const t of ["Camisa azul", "tamanho 42", "Lote 15", "aprovado", "preço", "sem valor", "custo alto", "10 peças", "Cor: azul marinho", ""]) {
+      expect(textoComDinheiro(t), t).toBe(false);
+    }
+  });
+
+  it("acento não engana (preço, cotação, câmbio…)", () => {
+    expect(textoComDinheiro("Preço 30")).toBe(true);
+    expect(textoComDinheiro("PREÇO DE VENDA 30")).toBe(true);
+  });
+});
+
+describe("valorEscondidoNaFicha: os 3 crivos juntos na ficha do EXCLUÍDO (2ª barreira para banco velho)", () => {
+  const par = (de: unknown, para: unknown = null) => ({ de, para });
+
+  it("crivo 1 (nome): campo com palavra de dinheiro some, qualquer que seja o valor", () => {
+    expect(valorEscondidoNaFicha("Modelo", "preco_venda", par("texto"))).toBe(true);
+    expect(valorEscondidoNaFicha("Modelo", "preco_venda", par(null, 10))).toBe(true);
+    expect(valorEscondidoNaFicha("Mão de obra", "valor", par(null, "x"))).toBe(true);
+  });
+
+  it("crivo 2 (número/JSON): número em coluna fora da lista some; na lista aparece", () => {
+    expect(valorEscondidoNaFicha("Produto Acabado", "insumos_total", par(null, 12.5))).toBe(true);
+    expect(valorEscondidoNaFicha("Modelo", "peso_kg", par(null, 0.4))).toBe(false);
+    expect(valorEscondidoNaFicha("Modelo", "rev", par(3, 4))).toBe(false);
+    expect(valorEscondidoNaFicha("Modelo", "coluna_nova", par(3, 4))).toBe(true);
+    // JSON (lista, ou objeto com filho objeto) fora da lista some, mesmo sem número dentro
+    expect(valorEscondidoNaFicha("Modelo", "coluna_nova", par(null, [{ a: "x" }]))).toBe(true);
+    expect(valorEscondidoNaFicha("Modelo", "coluna_nova", par(null, { a: { b: "x" } }))).toBe(true);
+    // JSON da lista permitida aparece
+    expect(valorEscondidoNaFicha("Configuração da Loja", "tab_labels", par(null, { a: { b: "x" } }))).toBe(false);
+    // rótulo de seção: pelo final
+    expect(valorEscondidoNaFicha("Tecidos", "Tecido 1 · perda (%)", par(null, 5))).toBe(false);
+    expect(valorEscondidoNaFicha("Tecidos", "Tecido 1 · quantidade nova", par(null, 5))).toBe(true);
+  });
+
+  it("crivo 2: chave de dinheiro DENTRO do valor (qualquer nível) esconde o campo; o par de/para não conta como chave", () => {
+    expect(valorEscondidoNaFicha("Modelo", "proporcoes", par(null, { preco: 1 }))).toBe(true);
+    expect(valorEscondidoNaFicha("Modelo", "proporcoes", par(null, [{ a: [{ custo_total: 1 }] }]))).toBe(true);
+    expect(valorEscondidoNaFicha("Modelo", "proporcoes", par(null, [{ a: [{ qtd: 1 }] }]))).toBe(false);
+  });
+
+  it("crivo 3 (texto com dinheiro) esconde o campo INTEIRO, em qualquer lado e nível", () => {
+    expect(valorEscondidoNaFicha("Modelo", "observacoes", par("custo 12,50", "outro"))).toBe(true);
+    expect(valorEscondidoNaFicha("Modelo", "observacoes", par("ok", "R$ 30"))).toBe(true);
+    expect(valorEscondidoNaFicha("Modelo", "observacoes", par(null, ["ok", { x: "preço 3" }]))).toBe(true);
+    expect(valorEscondidoNaFicha("Modelo", "observacoes", "frete 12")).toBe(true);
+  });
+
+  it("o que o banco deixa passar passa: booleano, texto sem dinheiro, nulo, data, uuid", () => {
+    expect(valorEscondidoNaFicha("Modelo", "lancado", par(false, true))).toBe(false);
+    expect(valorEscondidoNaFicha("Modelo", "nome", par("Camisa Azul", "Camisa Verde"))).toBe(false);
+    expect(valorEscondidoNaFicha("Modelo", "nome", par(null, null))).toBe(false);
+    expect(valorEscondidoNaFicha("Modelo", "data_lancamento", par(null, "2026-12-19"))).toBe(false);
+    expect(valorEscondidoNaFicha("Modelo", "colecao_id", par(null, "9b4e079e-e204-47ff-9d62-73665da9c5ee"))).toBe(false);
+    expect(valorEscondidoNaFicha("Modelo", "nome", "texto solto")).toBe(false);
+  });
+
+  it("entidade desconhecida ou campo ausente = esconde (fail closed)", () => {
+    expect(valorEscondidoNaFicha("Coisa Nova", "nome", par("a", "b"))).toBe(true);
+    expect(valorEscondidoNaFicha(null, "nome", par("a", "b"))).toBe(true);
+    expect(valorEscondidoNaFicha("Modelo", null, par("a", "b"))).toBe(true);
+    expect(valorEscondidoNaFicha("Modelo", "", par("a", "b"))).toBe(true);
+  });
+
+  it("valorSensivelNaFicha (só pelo nome, usado antes) é o 1º crivo do novo: o que o antigo esconde o novo também esconde", () => {
+    for (const [ent, campo] of [["Modelo", "preco_venda"], ["Mão de obra", "valor"], ["OC de Tecido", "valor_real_total"], ["Coisa Nova", "nome"]] as const) {
+      expect(valorSensivelNaFicha(ent, campo)).toBe(true);
+      expect(valorEscondidoNaFicha(ent, campo, { de: null, para: null })).toBe(true);
+    }
+  });
+
+  it("permissões: a ficha do excluído em user_permissions/papeis não esconde o nome da página (não é custo)", () => {
+    expect(valorEscondidoNaFicha("Permissões de Usuário", "dashboard_custos", par(null, "ver"))).toBe(false);
+    expect(valorEscondidoNaFicha("Papel", "nome", par("Gerente", null))).toBe(false);
   });
 });

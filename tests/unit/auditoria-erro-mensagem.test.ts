@@ -1,10 +1,19 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { mensagemErro, mensagemSegS3, mensagemAuditoria } from "@/lib/erro-mensagem";
+import { RespostaAuditoriaInvalida } from "@/lib/auditoria/leitor";
 
 const SEM_PERMISSAO_AUDITORIA = "Você não tem permissão para ver a Auditoria. Peça a quem administra o sistema para liberar o \"Ver Auditoria\".";
 
 describe("mensagens da Auditoria (erro-mensagem)", () => {
+  it("I-2: resposta torta do banco (RespostaAuditoriaInvalida) chega à tela como texto em português, sem o motivo técnico e sem cair no texto genérico", () => {
+    const e = new RespostaAuditoriaInvalida("auditoria_listar", "`grupos` não é lista");
+    const t = mensagemErro(e, "fb");
+    expect(t).toBe("A Auditoria devolveu uma resposta que o sistema não entendeu. Tente de novo; se continuar, avise o suporte.");
+    expect(t).not.toBe("fb");
+    expect(t).not.toContain("grupos");
+  });
+
   it("auditoria_obrigatoria: a ação não foi feita porque o registro não pôde ser gravado", () => {
     const t = mensagemErro({ code: "P0001", message: "auditoria_obrigatoria: parcelas" }, "fb");
     expect(t).toBe("Esta ação não foi feita porque não foi possível registrá-la na Auditoria. Tente de novo; se continuar, avise o suporte.");
@@ -122,11 +131,20 @@ describe("mensagens da Auditoria (erro-mensagem)", () => {
     const pasta = "supabase/migrations";
     const arquivos = readdirSync(pasta).filter((f) => /^202612316\d{5}_.*\.sql$/.test(f));
     expect(arquivos.length).toBeGreaterThanOrEqual(9);
+    // A 640000 (revisada) REDECLARA funções antigas com recusas que já existiam antes da frente (`conflito_versao`, `itens_invalidos`, `oc_*`…): essas já têm tradução própria e não
+    // são desta frente. Só conta o prefixo que NENHUMA migration anterior à 600000 já usava. Exceção declarada: `sem_permissao_ver` existia (R3, extrato de estoque) e GANHOU o sentido
+    // `sem_permissao_ver: auditoria` — o texto novo está em `ehSemPermissaoVerAuditoria`.
+    const jaExistiam = new Set<string>();
+    for (const f of readdirSync(pasta)) {
+      if (!f.endsWith(".sql") || f >= "20261231600000") continue;
+      for (const m of readFileSync(`${pasta}/${f}`, "utf8").matchAll(/RAISE EXCEPTION '([a-z0-9_]+)(?:: |')/g)) jaExistiam.add(m[1]);
+    }
     const prefixos = new Map<string, string>(); // prefixo → SQLSTATE
     for (const f of arquivos) {
       const sql = readFileSync(`${pasta}/${f}`, "utf8");
       for (const m of sql.matchAll(/RAISE EXCEPTION '([a-z0-9_]+)(?:: |')[^;]*?ERRCODE = '(\w+)'/g)) {
         if (m[1].startsWith("audg")) continue;
+        if (jaExistiam.has(m[1]) && m[1] !== "sem_permissao_ver") continue;
         prefixos.set(m[1], m[2]);
       }
     }

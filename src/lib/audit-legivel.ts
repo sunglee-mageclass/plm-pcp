@@ -37,6 +37,25 @@ export function ehValorOculto(v: unknown): boolean {
   return v !== null && typeof v === "object" && !Array.isArray(v) && (v as { oculto?: unknown }).oculto === true;
 }
 
+/** A marca EXATA do banco (`_auditoria_dados_mascarados`): `{"de":null,"para":null,"oculto":true}` e nenhuma outra chave. Objeto comum que só tem a chave `oculto` não conta. */
+export function ehMarcaOcultaDoBanco(v: unknown): boolean {
+  if (v === null || typeof v !== "object" || Array.isArray(v)) return false;
+  const o = v as Record<string, unknown>;
+  const chaves = Object.keys(o);
+  return o.oculto === true && o.de === null && o.para === null && chaves.length === 3;
+}
+
+/**
+ * Há a marca do banco em QUALQUER ponto do valor? O banco esconde por chave também DENTRO de objetos e listas (par `de`/`para` com JSON, itens de lista), então o campo pode vir
+ * com a marca no fundo. Quem mostra o valor deve tratar o campo inteiro como escondido (falha fechado). Só a forma exata da marca vale: um JSON de negócio com a chave `oculto` não.
+ */
+export function contemMarcaOcultaDoBanco(v: unknown, nivel = 0): boolean {
+  if (nivel > 12 || v === null || typeof v !== "object") return false;
+  if (ehMarcaOcultaDoBanco(v)) return true;
+  const itens = Array.isArray(v) ? v : Object.values(v as Record<string, unknown>);
+  return itens.some((x) => contemMarcaOcultaDoBanco(x, nivel + 1));
+}
+
 // Rótulos PT p/ os campos do diff (nomes crus de coluna são incompreensíveis p/ o leigo).
 // Fallback: prettify (tira _id, troca _ por espaço, capitaliza).
 export const CAMPO_LABEL: Record<string, string> = {
@@ -153,7 +172,7 @@ export function valLegivel(campo: string, v: unknown, nomes: Record<string, stri
   const baixa = valorDoRegistroDaBaixa(campo, v);
   if (baixa !== null) return baixa;
   // Valor escondido pelo banco (D4): nunca vira "1 item(s)" nem "—" — diz que falta permissão.
-  if (ehValorOculto(v)) return TEXTO_VALOR_OCULTO;
+  if (ehValorOculto(v) || contemMarcaOcultaDoBanco(v)) return TEXTO_VALOR_OCULTO;
   if (v === null || v === undefined || v === "") return "—";
 
   // `*_at` de NEGÓCIO (só os que têm rótulo em CAMPO_LABEL; os carimbos técnicos nem aparecem — `ehCampoOculto`): data e hora no fuso da loja.

@@ -2,6 +2,9 @@
 // O banco já mascara a RPC `auditoria_listar`; este espelho serve ao que NÃO passa por ela: a ficha do EXCLUÍDO no Histórico do produto (`historico_modelo` não filtra custo).
 // FALHA FECHADO: campo vazio, tabela desconhecida ou coluna nova de tabela de dinheiro = sensível. As listas abaixo são cópia fiel do texto da função SQL e o teste
 // `tests/unit/auditoria-mascara.test.ts` as compara com ela (e com a fixture `audit-campos-sensiveis.ts`): mexeu numa, mexe na outra.
+// RODADA 1 DA REVISÃO (I-1): a ficha do EXCLUÍDO agora vem MASCARADA DO BANCO (`historico_modelo` aplica `_auditoria_dados_mascarados`; o site só mostra a marca `oculto`). Este espelho
+// FICA como 2ª barreira (site novo com banco velho) e falha fechado como o banco revisado: (1) NOME da chave com palavra de dinheiro; (2) NÚMERO ou JSON só passa se a chave está na LISTA
+// PERMITIDA (`_auditoria_numjson_ok`, copiada abaixo); (3) texto com palavra de dinheiro seguida de número esconde o CAMPO INTEIRO (o banco só raspa o trecho; aqui não se reescreve a raspagem).
 // Puro: sem React, sem Supabase.
 
 /** As 5 páginas que o banco confere em `_pode_ver_custos()`; basta UMA (admin e super admin passam pelo `canView`). */
@@ -48,6 +51,65 @@ export const EXCECOES_FECHAMENTO = [
   "preco_atacado_fechado_por_nome", "custo_terceirizados_aprovado",
 ] as const;
 
+/** Tabelas em que a chave é o NOME DA PÁGINA e o valor é "sem acesso"/"ver"/"editar": nunca é valor de custo (saída antecipada da função SQL). */
+export const TABELAS_SEM_VALOR_DE_CUSTO = ["user_permissions", "papeis", "papel_permissoes"] as const;
+
+/**
+ * LISTA PERMITIDA de NÚMERO/JSON (`_auditoria_numjson_ok`, coluna de gatilho `tabela.coluna`): fora dela o valor some para quem não vê custos (a regra por NOME falhava aberta:
+ * `produtos_acabados.insumos_total` é dinheiro e não tem palavra de dinheiro no nome). Cópia do texto da função SQL; o teste compara.
+ */
+export const NUMJSON_PERMITIDAS = [
+  "artigos.largura_estimada", "artigos.rendimento", "artigos.rev", "aviamentos.largura_exata", "aviamentos.largura_exata_vazado",
+  "cad.deficit_corte", "cad.proporcoes_replanejadas", "cad.rev", "categorias_produto.sla_oficina", "categorias_terceirizado.ordem",
+  "colecoes.otb_rev", "colecoes.plan_rev", "controle_qualidade.datas_conserto_pos", "controle_qualidade.fotografado_variantes",
+  "controle_qualidade.fotografado_variantes_pos", "controle_qualidade.pecas_faltantes", "controle_qualidade.pecas_incompletas",
+  "controle_qualidade.pecas_sem_etiqueta", "controle_qualidade.rev", "controle_qualidade.shooting_variantes", "direcionamento.ecommerce",
+  "direcionamento.ecommerce_total", "direcionamento.grade_real_total", "direcionamento.loja_fisica", "direcionamento.loja_fisica_total",
+  "direcionamento.real", "direcionamento.variante_numero", "direcionamento_lojas.grades", "direcionamento_lojas.variante_numero",
+  "estoque_peca_teste_baixas.quantidade", "estoque_tecido_baixas.quantidade", "lancamento_opcoes.numero", "lojas_direcionamento.ordem",
+  "modelo_peca_teste_mini_linhas.a_enviar", "modelo_peca_teste_mini_linhas.b_a_enviar", "modelo_peca_teste_mini_linhas.b_baixado",
+  "modelo_peca_teste_mini_linhas.b_consumo", "modelo_peca_teste_mini_linhas.b_faltou", "modelo_peca_teste_mini_linhas.b_fontes",
+  "modelo_peca_teste_mini_linhas.b_loss_percent", "modelo_peca_teste_mini_linhas.b_necessaria", "modelo_peca_teste_mini_linhas.consumo",
+  "modelo_peca_teste_mini_linhas.loss_percent", "modelo_peca_teste_tentativas.numero", "modelo_peca_teste_tentativas.rev", "modelos.altura_cm",
+  "modelos.comprimento_cm", "modelos.largura_cm", "modelos.peso_kg", "modelos.proporcoes", "modelos.rev", "modelos.revisao_pendente",
+  "modelos.versao", "ocs_aviamento.quantidade_prazos", "ocs_aviamento.rev", "ocs_etiqueta.quantidade_prazos", "ocs_etiqueta.rev",
+  "ocs_importado.grade_detalhe", "ocs_importado.grade_proporcao", "ocs_importado.qtd_total", "ocs_importado.rev", "ocs_importado.variantes",
+  "ocs_importado_itens.grade_detalhe", "ocs_importado_itens.grade_proporcao", "ocs_importado_itens.ordem", "ocs_importado_itens.qtd_total",
+  "ocs_importado_itens.variantes", "ocs_p_acabado.grade_detalhe", "ocs_p_acabado.grade_proporcao", "ocs_p_acabado.parcelas_entrega",
+  "ocs_p_acabado.qtd_total", "ocs_p_acabado.rev", "ocs_p_acabado.variantes", "ocs_p_acabado_itens.grade_detalhe",
+  "ocs_p_acabado_itens.grade_proporcao", "ocs_p_acabado_itens.ordem", "ocs_p_acabado_itens.qtd_total", "ocs_p_acabado_itens.variantes",
+  "ocs_tecido.entrada_mes", "ocs_tecido.quantidade_prazos", "ocs_tecido.rev", "ordens_saida_aviamento.numero", "ordens_saida_aviamento_itens.baixa",
+  "ordens_saida_aviamento_itens.reserva", "ordens_saida_tecido.numero", "parcelas.dias_offset", "parcelas.numero_parcela",
+  "parcelas_servico.numero_parcela", "producao_oficina.quantidade_defeito", "producao_oficina.quantidade_enviada",
+  "producao_oficina.quantidade_recebida", "producao_terceirizados.aviamentos_enviados", "producao_terceirizados.grade_detalhe",
+  "producao_terceirizados.numero_parcelas", "producao_terceirizados.quantidade_defeito", "producao_terceirizados.quantidade_enviada",
+  "producao_terceirizados.quantidade_recebida", "producao_terceirizados.rev", "producao_terceirizados.tecidos_enviados",
+  "produtos_acabados.grade_proporcao", "produtos_acabados.qtd_total", "produtos_acabados.rev", "produtos_importados.grade_proporcao",
+  "produtos_importados.peso_kg", "produtos_importados.qtd_total", "produtos_importados.rev", "subcategorias1_produto.sla_oficina",
+  "tenant_config.campos_editaveis", "tenant_config.confeccao_prioridade", "tenant_config.direcionamento_leitura",
+  "tenant_config.direcionamento_regras", "tenant_config.estoque_critico_aviamento", "tenant_config.estoque_critico_threshold",
+  "tenant_config.etapas_acabamento", "tenant_config.etapas_pl_kanban", "tenant_config.etapas_pl_requisitos", "tenant_config.explosao_requisitos",
+  "tenant_config.insumos_padrao", "tenant_config.kanban_requisitos", "tenant_config.kanban_requisitos_excecoes", "tenant_config.kanban_transicoes",
+  "tenant_config.leadtime", "tenant_config.loss_padrao", "tenant_config.modules", "tenant_config.pcp_etapas", "tenant_config.ref_config",
+  "tenant_config.revenda_campos", "tenant_config.revenda_kanban_colunas", "tenant_config.revenda_kanban_requisitos",
+  "tenant_config.revenda_kanban_transicoes", "tenant_config.sku_config", "tenant_config.status_kanban", "tenant_config.tab_labels",
+  "tenant_config.tamanhos_grade", "tenant_config.tamanhos_sku", "variantes_tecido.enderecos",
+] as const;
+
+/** Finais de rótulo (depois de ` · `, ` — ` ou `: `; minúsculo, sem acento) cujo valor numérico é seguro: contagens, consumos, quantidades. Cópia da função SQL. */
+export const ROTULOS_NUMERICOS_SEGUROS = [
+  "consumo", "perda (%)", "qtd folhas", "metragem planejada", "tamanho da folha", "a enviar", "a separar", "enviada (m)", "baixada (m)", "falta (m)",
+  "variantes", "processadas", "cads", "metros", "adiadas", "erros", "cads com falta", "produtos novos", "produtos relidos", "fotos descartadas",
+  "fotos ausentes", "cards enviados", "cards pulados", "avisos",
+] as const;
+
+/** Rótulo `v1 PP` / `Grade v1 PP` (versão da grade): número seguro. Mesma expressão da função SQL, sobre o rótulo já sem acento e em minúsculo. */
+export const RE_ROTULO_VERSAO_GRADE = /^(grade )?v[0-9]+ [^ ]+$/;
+/** SKU (`... #1a2b3c4d`) só é seguro na tabela `modelo_skus`. */
+export const RE_SKU_COM_HASH = /#[0-9a-f]{8}$/;
+
+const NUMJSON = new Set<string>(NUMJSON_PERMITIDAS);
+const ROTULOS_NUM = new Set<string>(ROTULOS_NUMERICOS_SEGUROS);
 const SEGURAS = new Set<string>(COLUNAS_SEGURAS_DINHEIRO);
 const SUFIXOS = new Set<string>(SUFIXOS_SEGUROS_DINHEIRO);
 const EXCECOES = new Set<string>(EXCECOES_FECHAMENTO);
@@ -79,6 +141,7 @@ function ehTabelaDeDinheiro(tabela: string): boolean {
  */
 export function campoSensivel(tabela: string | null | undefined, campo: string | null | undefined): boolean {
   if (tabela === null || tabela === undefined || campo === null || campo === undefined || aparar(campo) === "") return true;
+  if ((TABELAS_SEM_VALOR_DE_CUSTO as readonly string[]).includes(tabela)) return false;
   const c = semAcento(aparar(campo)).toLowerCase();
   const n = c.replace(/\u00b7/g, "|").replace(/\u2014/g, "|");
   let sufixo = n;
@@ -126,4 +189,80 @@ export function tabelaDaEntidade(entidade: string | null | undefined): string | 
 /** O valor deste campo na ficha do EXCLUÍDO deve ser escondido? Entidade que o site não conhece = tabela de dinheiro (esconde o que não está na lista segura). */
 export function valorSensivelNaFicha(entidade: string | null | undefined, campo: string | null | undefined): boolean {
   return campoSensivel(tabelaDaEntidade(entidade) ?? TABELAS_DINHEIRO[0], campo);
+}
+
+// ───────────────────────── crivos 2 e 3 (rodada 1 da revisão, I-1) ─────────────────────────
+
+type Obj = Record<string, unknown>;
+const ehObjeto = (v: unknown): v is Obj => v !== null && typeof v === "object" && !Array.isArray(v);
+const PROFUNDIDADE_MAXIMA = 8;
+
+/**
+ * Espelho de `_auditoria_numjson_ok(tabela, chave)`: o NÚMERO ou JSON desta chave pode aparecer para quem não vê custos? Chave de COLUNA (`[a-z_][a-z0-9_]*`) só se `tabela.coluna` está na lista;
+ * chave de RÓTULO (linha de seção/ação) pelo FINAL do rótulo, pela versão da grade, ou pelo SKU (só em `modelo_skus`). Vazia = não.
+ */
+export function numeroOuJsonPermitido(tabela: string | null | undefined, chave: string | null | undefined): boolean {
+  if (tabela === null || tabela === undefined || chave === null || chave === undefined || aparar(chave) === "") return false;
+  const k = aparar(chave);
+  if (/^[a-z_][a-z0-9_]*$/.test(k)) return NUMJSON.has(`${tabela}.${k}`);
+  const n = semAcento(k).toLowerCase().replace(/\u00b7/g, "|").replace(/\u2014/g, "|");
+  let sufixo = n;
+  if (n.includes("|")) sufixo = aparar(/\|([^|]*)$/.exec(n)?.[1] ?? "");
+  else if (n.includes(": ")) sufixo = aparar(/:\s([^:]*)$/.exec(n)?.[1] ?? "");
+  return ROTULOS_NUM.has(sufixo) || RE_ROTULO_VERSAO_GRADE.test(n) || (tabela === "modelo_skus" && RE_SKU_COM_HASH.test(k));
+}
+
+/** Há algum NÚMERO em qualquer ponto do valor (`$.** ? (@.type() == "number")`)? */
+function temNumero(v: unknown, nivel = 0): boolean {
+  if (typeof v === "number") return true;
+  if (nivel >= PROFUNDIDADE_MAXIMA) return true; // fundo demais para conferir: trata como se tivesse (falha fechado)
+  if (Array.isArray(v)) return v.some((x) => temNumero(x, nivel + 1));
+  if (ehObjeto(v)) return Object.values(v).some((x) => temNumero(x, nivel + 1));
+  return false;
+}
+
+/** O valor é JSON (lista, ou objeto com filho objeto/lista)? Mesma condição da função SQL. */
+function ehJson(v: unknown): boolean {
+  if (Array.isArray(v)) return true;
+  return ehObjeto(v) && Object.values(v).some((x) => Array.isArray(x) || ehObjeto(x));
+}
+
+/** Chave aninhada com palavra de dinheiro (o banco confere a chave em TODOS os níveis; o par `de`/`para` não é chave de negócio). */
+function chaveAninhadaSensivel(tabela: string, v: unknown, nivel = 0): boolean {
+  if (nivel >= PROFUNDIDADE_MAXIMA) return true;
+  if (Array.isArray(v)) return v.some((x) => chaveAninhadaSensivel(tabela, x, nivel + 1));
+  if (!ehObjeto(v)) return false;
+  return Object.entries(v).some(([k, x]) => (k !== "de" && k !== "para" && campoSensivel(tabela, k)) || chaveAninhadaSensivel(tabela, x, nivel + 1));
+}
+
+// Dinheiro escrito em texto. NÃO é a raspagem do banco (`_auditoria_sem_valor` troca só o trecho): aqui só se DETECTA, e quem detecta esconde o campo inteiro (falha fechado).
+const RE_MOEDA_NUMERO = /(r\$|us\$|u\$|\u20ac|\$)\s*-?\d/i;
+const RE_PALAVRA_DE_DINHEIRO_NUMERO = /\b(preco|custo|valor|markup|desconto|multa|frete|margem|moeda)s?\b[^0-9]{0,60}\d/i;
+const RE_NUMERO_MOEDA = /\d\s*(reais|real|dolares|dolar|usd|brl|eur|euros)\b/i;
+
+/** O texto traz dinheiro (símbolo de moeda + número, palavra de dinheiro seguida de número, número + palavra de moeda)? */
+export function textoComDinheiro(t: string): boolean {
+  const n = semAcento(t);
+  return RE_MOEDA_NUMERO.test(n) || RE_PALAVRA_DE_DINHEIRO_NUMERO.test(n) || RE_NUMERO_MOEDA.test(n);
+}
+
+function algumTextoComDinheiro(v: unknown, nivel = 0): boolean {
+  if (typeof v === "string") return textoComDinheiro(v);
+  if (nivel >= PROFUNDIDADE_MAXIMA) return true;
+  if (Array.isArray(v)) return v.some((x) => algumTextoComDinheiro(x, nivel + 1));
+  if (ehObjeto(v)) return Object.values(v).some((x) => algumTextoComDinheiro(x, nivel + 1));
+  return false;
+}
+
+/**
+ * O valor deste campo na ficha do EXCLUÍDO deve ser escondido de quem não vê custos? `d` é o que a ficha guarda do campo (normalmente `{de, para}`). Os 3 crivos do banco, em falha fechado:
+ * (1) nome da chave (e chaves de dentro) com palavra de dinheiro; (2) número ou JSON fora da lista permitida; (3) texto com dinheiro (esconde o campo inteiro).
+ * Entidade desconhecida = tabela de dinheiro. Booleano e texto sem dinheiro passam (como no banco). Quem VÊ custos não chama isto.
+ */
+export function valorEscondidoNaFicha(entidade: string | null | undefined, campo: string | null | undefined, d: unknown): boolean {
+  const tabela = tabelaDaEntidade(entidade) ?? TABELAS_DINHEIRO[0];
+  if (campoSensivel(tabela, campo)) return true;
+  if (chaveAninhadaSensivel(tabela, d)) return true;
+  if ((temNumero(d) || ehJson(d)) && !numeroOuJsonPermitido(tabela, campo)) return true;
+  return algumTextoComDinheiro(d);
 }

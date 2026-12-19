@@ -73,9 +73,9 @@ export function tomDoVerbo(v: string | null | undefined): StatusTone {
 }
 
 /**
- * Os verbos que o filtro "Ação" pode mandar à RPC. É a lista que a `_auditoria_where` (650000) aceita: hoje os 32 do banco, SEM `alterou_baixa`/`refez_baixa`
- * (a RPC recusa com `auditoria_filtro_invalido: verbos`). Quando o banco passar a aceitá-los, entram aqui — o teste anti-drift avisa.
+ * Os verbos que o filtro "Ação" pode mandar à RPC: a lista COMPLETA que a `_auditoria_where` (650000, revisada) aceita — os 34, com `alterou_baixa` e `refez_baixa`.
+ * Deriva de `VERBOS` (uma lista só); o teste anti-drift compara com o `ARRAY[...]` do SQL vigente e falha se o banco mudar.
  */
-export const VERBOS_NO_FILTRO: readonly VerboBanco[] = VERBOS_BANCO;
+export const VERBOS_NO_FILTRO: readonly VerboAuditoria[] = VERBOS;
 
-export const OPCOES_VERBO_FILTRO: ReadonlyArray<{ value: VerboBanco; label: string }> = VERBOS_NO_FILTRO.map((value) => ({ value, label: ROTULO_VERBO[value] }));
+export const OPCOES_VERBO_FILTRO: ReadonlyArray<{ value: VerboAuditoria; label: string }> = VERBOS_NO_FILTRO.map((value) => ({ value, label: ROTULO_VERBO[value] }));

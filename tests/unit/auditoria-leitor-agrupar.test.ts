@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lerFalhas, lerListar, lerPessoas } from "@/lib/auditoria/leitor";
+import { RespostaAuditoriaInvalida, ehRespostaAuditoriaInvalida, lerFalhas, lerListar, lerPessoas } from "@/lib/auditoria/leitor";
 import {
   avisoLinhasNaoMostradas,
   nomeDaPessoa,
@@ -10,7 +10,7 @@ import {
   rotuloPessoa,
   tituloDoGrupo,
 } from "@/lib/auditoria/agrupar";
-import { TEXTO_VALOR_OCULTO, ACAO_META, valLegivel } from "@/lib/audit-legivel";
+import { TEXTO_VALOR_OCULTO, ACAO_META, contemMarcaOcultaDoBanco, ehMarcaOcultaDoBanco, valLegivel } from "@/lib/audit-legivel";
 
 const UID = "301cb509-1111-4222-8333-444455556666";
 const TID = "9f8e7d6c-aaaa-4bbb-8ccc-ddddeeeeffff";
@@ -39,7 +39,7 @@ function respostaCompleta() {
         ],
       },
     ],
-    proximo_cursor: { q: "2026-12-19T13:30:00", c: "s:abc" },
+    proximo_cursor: { q: "2026-12-19T13:30:00", c: "s:abc", t: "2026-12-19T14:00:00" },
     mascarado: true,
   };
 }
@@ -48,7 +48,7 @@ describe("leitor tolerante da RPC auditoria_listar", () => {
   it("lê o formato completo para os tipos do site (camelCase)", () => {
     const p = lerListar(respostaCompleta());
     expect(p.mascarado).toBe(true);
-    expect(p.proximoCursor).toEqual({ q: "2026-12-19T13:30:00", c: "s:abc" });
+    expect(p.proximoCursor).toEqual({ q: "2026-12-19T13:30:00", c: "s:abc", t: "2026-12-19T14:00:00" });
     expect(p.grupos).toHaveLength(1);
     const g = p.grupos[0];
     expect(g).toMatchObject({
@@ -98,20 +98,66 @@ describe("leitor tolerante da RPC auditoria_listar", () => {
     expect(sem.sistemaOcultas).toBe(false);
     expect(sem.buscaTruncada).toBe(false);
     expect(sem.grupos[0].linhas[0].descricaoResumida).toBe(false);
-    expect(lerListar({ sistema_ocultas: 3 }).sistemaOcultas).toBe(true);
-    expect(lerListar({ sistema_ocultas: 0, busca_truncada: "sim" })).toMatchObject({ sistemaOcultas: false, buscaTruncada: false });
+    expect(lerListar({ grupos: [], sistema_ocultas: 3 }).sistemaOcultas).toBe(true);
+    expect(lerListar({ grupos: [], sistema_ocultas: 0, busca_truncada: "sim" })).toMatchObject({ sistemaOcultas: false, buscaTruncada: false });
   });
 
-  it("não quebra com resposta vazia, nula, de outro tipo ou com campos a mais", () => {
-    for (const raw of [null, undefined, 42, "texto", [], {}, { grupos: null }, { grupos: "x" }]) {
-      const p = lerListar(raw);
-      expect(p.grupos).toEqual([]);
-      expect(p.proximoCursor).toBeNull();
-      expect(p.mascarado).toBe(false);
+  it("I-2: resposta ruim NUNCA vira 'nenhum evento' — lança erro tipado (a tela mostra Tentar de novo)", () => {
+    for (const raw of [null, undefined, 42, "texto", true, [], {}, { grupos: null }, { grupos: "x" }, { grupos: {} }, { grupos: 3 }, { mascarado: true }]) {
+      let erro: unknown = null;
+      try {
+        lerListar(raw);
+      } catch (e) {
+        erro = e;
+      }
+      expect(ehRespostaAuditoriaInvalida(erro), JSON.stringify(raw)).toBe(true);
+      expect(erro).toBeInstanceOf(RespostaAuditoriaInvalida);
+      expect((erro as RespostaAuditoriaInvalida).rpc).toBe("auditoria_listar");
+      expect((erro as RespostaAuditoriaInvalida).name).toBe("RespostaAuditoriaInvalida");
+      // o texto é para gente, em português, e não vaza o motivo técnico
+      expect((erro as Error).message).toMatch(/Tente de novo/);
     }
+  });
+
+  it("I-2: item que não é objeto também lança (grupo, linha, linhas fora de lista, cursor torto); lista vazia de verdade é página vazia", () => {
+    const lanca = (raw: unknown) => expect(() => lerListar(raw), JSON.stringify(raw)).toThrow(RespostaAuditoriaInvalida);
+    lanca({ grupos: [null] });
+    lanca({ grupos: ["x"] });
+    lanca({ grupos: [[]] });
+    lanca({ grupos: [{ chave: "a", linhas: [null] }] });
+    lanca({ grupos: [{ chave: "a", linhas: ["x"] }] });
+    lanca({ grupos: [{ chave: "a", linhas: {} }] });
+    lanca({ grupos: [{ chave: "a", linhas: "x" }] });
+    lanca({ grupos: [], proximo_cursor: "abc" });
+    lanca({ grupos: [], proximo_cursor: [] });
+    lanca({ grupos: [], proximo_cursor: {} });
+    lanca({ grupos: [], proximo_cursor: 5 });
+    const vazia = lerListar({ grupos: [] });
+    expect(vazia).toMatchObject({ grupos: [], proximoCursor: null, mascarado: false, sistemaOcultas: false, buscaTruncada: false });
+    // grupo sem linhas, `linhas: null` ou campos a mais seguem valendo
+    expect(lerListar({ grupos: [{ chave: "a" }, { chave: "b", linhas: null }], outro: 1 }).grupos).toHaveLength(2);
     const r = { ...respostaCompleta(), campo_novo: 1 };
     (r.grupos[0] as Record<string, unknown>).outro_campo_novo = { a: 1 };
     expect(lerListar(r).grupos).toHaveLength(1);
+  });
+
+  it("I-3: o cursor é OPACO — volta ao banco o MESMO objeto, com a chave t e com chave que o site não conhece", () => {
+    const cursor = { q: "2026-12-19T13:30:00.123456Z", c: "s:abc", t: "2026-12-19T14:00:00.000001Z", futuro: { a: [1, 2] }, outra: null };
+    const copiaAntes = JSON.parse(JSON.stringify(cursor));
+    const p = lerListar({ grupos: [], proximo_cursor: cursor });
+    expect(p.proximoCursor).toBe(cursor); // a mesma referência: nada copiado, nada descartado
+    expect(p.proximoCursor).toEqual(copiaAntes);
+    expect(JSON.stringify(p.proximoCursor)).toBe(JSON.stringify(copiaAntes));
+    // ida e volta pelo JSON (o que a rede faz) também não perde nada
+    const volta = lerListar(JSON.parse(JSON.stringify({ grupos: [], proximo_cursor: cursor })));
+    expect(volta.proximoCursor).toEqual(copiaAntes);
+    // cursor antigo (sem t) segue como veio: o site não completa nem inventa chave
+    const antigo = { q: "x", c: "y" };
+    expect(lerListar({ grupos: [], proximo_cursor: antigo }).proximoCursor).toBe(antigo);
+    expect(Object.keys(lerListar({ grupos: [], proximo_cursor: antigo }).proximoCursor!)).toEqual(["q", "c"]);
+    // sem cursor = fim da lista (e só esse caso)
+    expect(lerListar({ grupos: [], proximo_cursor: null }).proximoCursor).toBeNull();
+    expect(lerListar({ grupos: [] }).proximoCursor).toBeNull();
   });
 
   it("o que falta vira padrão neutro e NADA some da lista (verbo/área/origem desconhecidos seguem)", () => {
@@ -124,9 +170,18 @@ describe("leitor tolerante da RPC auditoria_listar", () => {
     expect(g.pessoa).toEqual({ userId: null, nome: null, removida: false });
     expect(g.qtd).toBe(1); // sem qtd: conta as linhas vindas
     expect(g.linhas[0]).toMatchObject({ id: 1, dados: {}, oculto: false, descricao: null, entidade: null });
-    // grupo sem chave ganha uma chave estável, para a lista nunca perder a linha
+    // grupo sem chave ganha uma chave própria, para a lista nunca perder a linha
     expect(p.grupos[1].chave).toBeTruthy();
     expect(p.grupos[1].chave).not.toBe(p.grupos[0].chave);
+  });
+
+  it("I-2: a chave inventada para grupo sem chave NÃO se repete entre páginas nem entre chamadas", () => {
+    const pagina = () => lerListar({ grupos: [{ linhas: [] }, { chave: "", linhas: [] }, { chave: "   ", linhas: [] }] }).grupos.map((g) => g.chave);
+    const todas = [...pagina(), ...pagina(), ...pagina()];
+    expect(todas).toHaveLength(9);
+    expect(new Set(todas).size).toBe(9);
+    // a chave que o banco manda continua exatamente a do banco
+    expect(lerListar({ grupos: [{ chave: "s:abc", linhas: [] }] }).grupos[0].chave).toBe("s:abc");
   });
 
   it("origem: só 'pessoa' e 'sistema' são conhecidas", () => {
@@ -165,7 +220,26 @@ describe("leitor de pessoas e de falhas", () => {
     ]);
     expect(r.sistema).toEqual({ ultimaAcao: "2026-12-18T10:00:00+00:00" });
     expect(lerPessoas({ pessoas: [], sistema: null }).sistema).toBeNull();
-    expect(lerPessoas(null)).toEqual({ pessoas: [], sistema: null });
+    expect(lerPessoas({ pessoas: [] })).toEqual({ pessoas: [], sistema: null });
+  });
+
+  it("I-2: pessoas e falhas com resposta ruim lançam erro tipado (nunca 'nenhuma pessoa'/'nenhuma falha')", () => {
+    for (const raw of [null, undefined, 42, "x", [], {}, { pessoas: null }, { pessoas: "x" }, { pessoas: {} }, { pessoas: [null] }, { pessoas: ["x"] }]) {
+      expect(() => lerPessoas(raw), JSON.stringify(raw)).toThrow(RespostaAuditoriaInvalida);
+    }
+    for (const raw of [null, undefined, 42, "x", [], {}, { falhas: null }, { falhas: "x" }, { falhas: {} }, { falhas: [null] }, { falhas: ["x"] }, { qtd_24h: 2 }]) {
+      expect(() => lerFalhas(raw), JSON.stringify(raw)).toThrow(RespostaAuditoriaInvalida);
+    }
+    try {
+      lerPessoas(null);
+    } catch (e) {
+      expect((e as RespostaAuditoriaInvalida).rpc).toBe("auditoria_pessoas");
+    }
+    try {
+      lerFalhas(null);
+    } catch (e) {
+      expect((e as RespostaAuditoriaInvalida).rpc).toBe("auditoria_falhas_listar");
+    }
   });
 
   it("pessoa sem user_id não entra no filtro (não dá para filtrar por ela)", () => {
@@ -179,7 +253,7 @@ describe("leitor de pessoas e de falhas", () => {
     });
     expect(r.qtd24h).toBe(3);
     expect(r.falhas[0]).toEqual({ id: 5, quando: "2026-12-19T10:00:00+00:00", tabela: "parcelas", operacao: "UPDATE", sqlstate: "23505", mensagem: "duplicada", userId: UID, userNome: "Maria", tenantId: TID, lojaNome: "Loja A" });
-    expect(lerFalhas(undefined)).toEqual({ falhas: [], qtd24h: 0 });
+    expect(lerFalhas({ falhas: [] })).toEqual({ falhas: [], qtd24h: 0 });
     expect(lerFalhas({ falhas: [{}], qtd_24h: "x" }).qtd24h).toBe(0);
   });
 });
@@ -221,6 +295,21 @@ describe("textos do grupo", () => {
     expect(avisoLinhasNaoMostradas(t)).toBe("Mostrando 500 de 1.230 alterações. Para ver as outras, refine o filtro.");
     // a página corta em 5.000 linhas: qtd maior que as linhas, mesmo sem a marca de truncado
     expect(avisoLinhasNaoMostradas({ ...g(), qtd: 5, linhasTruncadas: false, linhas: g().linhas.slice(0, 2) })).toBe("Mostrando 2 de 5 alterações. Para ver as outras, refine o filtro.");
+  });
+
+  it("M-2: linhasTruncadas avisa mesmo quando a contagem do banco não passa das linhas mostradas", () => {
+    const dois = g().linhas.slice(0, 2);
+    const aviso = avisoLinhasNaoMostradas({ ...g(), qtd: 2, linhasTruncadas: true, linhas: dois });
+    expect(aviso).not.toBeNull();
+    expect(aviso).toBe("Algumas alterações deste grupo não aparecem aqui (mostrando 2 alterações). Para ver as outras, refine o filtro.");
+    expect(avisoLinhasNaoMostradas({ ...g(), qtd: 1, linhasTruncadas: true, linhas: dois.slice(0, 1) })).toContain("mostrando 1 alteração)");
+    // com número maior, a frase com os números continua valendo e vem na frente
+    expect(avisoLinhasNaoMostradas({ ...g(), qtd: 9, linhasTruncadas: true, linhas: dois })).toBe("Mostrando 2 de 9 alterações. Para ver as outras, refine o filtro.");
+    // sem marca e sem diferença: nada a avisar
+    expect(avisoLinhasNaoMostradas({ ...g(), qtd: 2, linhasTruncadas: false, linhas: dois })).toBeNull();
+    // pelo leitor: linhas_truncadas:true do banco chega até o aviso
+    const lido = lerListar({ grupos: [{ chave: "a", qtd: 2, linhas_truncadas: true, linhas: [{ id: 1 }, { id: 2 }] }] }).grupos[0];
+    expect(avisoLinhasNaoMostradas(lido)).not.toBeNull();
   });
 });
 
@@ -268,6 +357,39 @@ describe("descrição e valores", () => {
   it("valLegivel: um valor {oculto:true} não vira '1 item(s)' — mostra o texto de sem permissão", () => {
     expect(valLegivel("preco", { oculto: true }, {})).toBe(TEXTO_VALOR_OCULTO);
     expect(valLegivel("preco", { a: 1 }, {})).toBe("1 item(s)");
+  });
+
+  it("I-1: a marca do banco (exata) é reconhecida em qualquer fundo e vira o texto de sem permissão; JSON de negócio com a chave `oculto` não", () => {
+    const marca = { de: null, para: null, oculto: true };
+    expect(ehMarcaOcultaDoBanco(marca)).toBe(true);
+    expect(ehMarcaOcultaDoBanco({ oculto: true })).toBe(false); // objeto comum só com a chave
+    expect(ehMarcaOcultaDoBanco({ ...marca, extra: 1 })).toBe(false);
+    expect(ehMarcaOcultaDoBanco({ de: 1, para: null, oculto: true })).toBe(false);
+    expect(ehMarcaOcultaDoBanco({ de: null, para: null, oculto: false })).toBe(false);
+    expect(ehMarcaOcultaDoBanco([marca])).toBe(false);
+    expect(ehMarcaOcultaDoBanco(null)).toBe(false);
+    expect(contemMarcaOcultaDoBanco({ a: [{ b: marca }] })).toBe(true);
+    expect(contemMarcaOcultaDoBanco([1, "x", { c: { d: marca } }])).toBe(true);
+    expect(contemMarcaOcultaDoBanco({ a: { oculto: true } })).toBe(false);
+    expect(contemMarcaOcultaDoBanco({ a: [1, 2, { b: "texto" }], c: null })).toBe(false);
+    expect(contemMarcaOcultaDoBanco("texto")).toBe(false);
+    // texto na tela: aninhada também esconde o campo inteiro (nunca '1 item(s)' nem o resto do valor)
+    expect(valLegivel("itens", [{ nome: "Tecido", preco: marca }], {})).toBe(TEXTO_VALOR_OCULTO);
+    expect(valLegivel("dados", { a: { b: marca } }, {})).toBe(TEXTO_VALOR_OCULTO);
+    expect(valLegivel("dados", { a: { oculto: true, nome: "x" }, b: 1 }, {})).toBe("2 item(s)");
+  });
+
+  it("I-1: o leitor e os pares da linha mostram o texto de sem permissão para a marca aninhada, dos dois lados da troca", () => {
+    const marca = { de: null, para: null, oculto: true };
+    const l = lerListar({
+      grupos: [{ chave: "a", linhas: [{ id: 1, dados: { itens: { de: [{ preco: marca }], para: [{ preco: 3 }] }, lista: [{ valor: marca }], nome: { de: "A", para: "B" } } }] }],
+    }).grupos[0].linhas[0];
+    const pares = paresDaLinha(l, { nomes: {}, fuso: "UTC" });
+    const itens = pares.find((p) => p.campo === "itens")!;
+    expect(itens.de).toBe(TEXTO_VALOR_OCULTO);
+    expect(itens.para).not.toBe(TEXTO_VALOR_OCULTO);
+    expect(pares.find((p) => p.campo === "lista")!.para).toBe(TEXTO_VALOR_OCULTO);
+    expect(pares.find((p) => p.campo === "nome")).toMatchObject({ de: "A", para: "B", oculto: false });
   });
 
   it("'Salvou' tem texto e tom próprios em ACAO_META (registro de seção, 1 por Salvar)", () => {

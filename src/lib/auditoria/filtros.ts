@@ -4,7 +4,7 @@
 // Puro: sem React, sem Supabase.
 import { AREAS, type AreaAuditoria } from "@/lib/auditoria/areas";
 import type { GrupoAuditoria } from "@/lib/auditoria/leitor";
-import { VERBOS_NO_FILTRO, type VerboBanco } from "@/lib/auditoria/verbos";
+import { VERBOS_NO_FILTRO, type VerboAuditoria } from "@/lib/auditoria/verbos";
 
 /** As únicas chaves de filtro que a RPC lê. */
 export const CHAVES_FILTRO_RPC = ["busca", "user_id", "de", "ate", "verbos", "areas", "tenant_id", "mostrar_sistema"] as const;
@@ -19,7 +19,7 @@ export interface FiltrosAuditoriaRpc {
   de?: string;
   /** fim do período (EXCLUSIVO), com deslocamento */
   ate?: string;
-  verbos?: VerboBanco[];
+  verbos?: VerboAuditoria[];
   areas?: AreaAuditoria[];
   /** só tem efeito para o super admin */
   tenant_id?: string;
@@ -136,28 +136,64 @@ function unicos<T extends string>(itens: readonly string[], aceitos: ReadonlySet
   return [...new Set(itens.filter((i) => aceitos.has(i)))] as T[];
 }
 
+export type CodigoAvisoFiltro = "busca_curta" | "data_de_invalida" | "data_ate_invalida" | "periodo_invertido" | "verbo_desconhecido" | "area_desconhecida";
+
+/** Um filtro que NÃO pôde ir à RPC como a pessoa pediu. `bloqueia`: com ele a consulta NÃO deve ser feita (senão a lista viria mais larga do que o pedido). */
+export interface AvisoFiltro {
+  codigo: CodigoAvisoFiltro;
+  texto: string;
+  bloqueia: boolean;
+}
+
+export interface FiltrosMontados {
+  filtros: FiltrosAuditoriaRpc;
+  /** o que foi pedido e não pôde valer — a tela mostra; nunca some em silêncio */
+  avisos: AvisoFiltro[];
+  /** `false` = há aviso que bloqueia: a tela mostra os avisos e NÃO chama a RPC */
+  podeConsultar: boolean;
+}
+
 /**
- * Monta o filtro da RPC. Só vai o que está preenchido e é válido (vazio não é enviado); a lista de verbos/áreas só leva itens da lista fechada.
+ * Monta o filtro da RPC. Só vai o que está preenchido e é válido (vazio não é enviado). Filtro preenchido e inválido NÃO some em silêncio: vira `avisos`
+ * (busca com 1–2 letras, dia que não existe, período invertido — esses BLOQUEIAM; verbo/área fora da lista — bloqueia só se não sobrar nenhum válido, senão o
+ * filtro valeria menos do que o pedido). A lista de verbos/áreas só leva itens da lista fechada.
  * `superAdmin`: a loja só é enviada pelo super admin (para os outros o banco já usa a loja ativa).
  */
-export function montarFiltrosRpc(tela: FiltrosTela, ctx: { fuso: string; superAdmin: boolean }): FiltrosAuditoriaRpc {
+export function montarFiltrosRpc(tela: FiltrosTela, ctx: { fuso: string; superAdmin: boolean }): FiltrosMontados {
   const f: FiltrosAuditoriaRpc = {};
+  const avisos: AvisoFiltro[] = [];
   const busca = (tela.busca ?? "").trim();
   if (busca.length >= TAMANHO_MINIMO_BUSCA) f.busca = busca;
+  else if (busca.length > 0) avisos.push({ codigo: "busca_curta", texto: `Digite pelo menos ${TAMANHO_MINIMO_BUSCA} letras para buscar.`, bloqueia: true });
   const pessoa = (tela.pessoa ?? "").trim();
   if (pessoa) f.user_id = pessoa;
-  const de = tela.deDia ? inicioDoDiaNoFuso(tela.deDia, ctx.fuso) : null;
+  const deDia = (tela.deDia ?? "").trim();
+  const ateDia = (tela.ateDia ?? "").trim();
+  const deOk = deDia !== "" && diaValido(deDia);
+  const ateOk = ateDia !== "" && diaValido(ateDia);
+  if (deDia !== "" && !deOk) avisos.push({ codigo: "data_de_invalida", texto: "A data inicial do período não existe. Escolha outra.", bloqueia: true });
+  if (ateDia !== "" && !ateOk) avisos.push({ codigo: "data_ate_invalida", texto: "A data final do período não existe. Escolha outra.", bloqueia: true });
+  if (deOk && ateOk && deDia > ateDia) avisos.push({ codigo: "periodo_invertido", texto: "O período está invertido: a data inicial vem depois da final.", bloqueia: true });
+  const de = deOk ? inicioDoDiaNoFuso(deDia, ctx.fuso) : null;
   if (de) f.de = de;
-  const ate = tela.ateDia && diaValido(tela.ateDia) ? inicioDoDiaNoFuso(diaSeguinte(tela.ateDia), ctx.fuso) : null;
+  const ate = ateOk ? inicioDoDiaNoFuso(diaSeguinte(ateDia), ctx.fuso) : null;
   if (ate) f.ate = ate;
-  const verbos = unicos<VerboBanco>(tela.verbos ?? [], VERBOS_ACEITOS);
+  const verbosPedidos = [...new Set(tela.verbos ?? [])];
+  const verbos = unicos<VerboAuditoria>(verbosPedidos, VERBOS_ACEITOS);
   if (verbos.length > 0) f.verbos = verbos;
-  const areas = unicos<AreaAuditoria>(tela.areas ?? [], AREAS_ACEITAS);
+  if (verbos.length < verbosPedidos.length) {
+    avisos.push({ codigo: "verbo_desconhecido", texto: "Uma ou mais ações do filtro não existem mais e foram ignoradas. Escolha as ações de novo.", bloqueia: verbos.length === 0 });
+  }
+  const areasPedidas = [...new Set(tela.areas ?? [])];
+  const areas = unicos<AreaAuditoria>(areasPedidas, AREAS_ACEITAS);
   if (areas.length > 0) f.areas = areas;
+  if (areas.length < areasPedidas.length) {
+    avisos.push({ codigo: "area_desconhecida", texto: "Uma ou mais áreas do filtro não existem mais e foram ignoradas. Escolha as áreas de novo.", bloqueia: areas.length === 0 });
+  }
   const loja = (tela.tenantId ?? "").trim();
   if (ctx.superAdmin && loja) f.tenant_id = loja;
   if (tela.mostrarSistema === true) f.mostrar_sistema = true;
-  return f;
+  return { filtros: f, avisos, podeConsultar: !avisos.some((a) => a.bloqueia) };
 }
 
 // ── atalhos do detalhe do grupo ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────

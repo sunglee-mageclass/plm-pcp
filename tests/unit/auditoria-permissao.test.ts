@@ -15,6 +15,7 @@ import {
   ehChaveDaAuditoria,
   ehChaveSemBypassDeAdmin,
   ehChaveSoSuper,
+  moduloRenomeavel,
   podeVerAuditoria,
 } from "@/lib/auditoria/permissao";
 
@@ -237,5 +238,23 @@ describe("editor de papel (PapelEditor): papel NUNCA carrega a Auditoria", () =>
     expect(s).toMatch(/from "@\/lib\/auditoria\/permissao"/);
     expect(s).not.toMatch(/const ehChaveSoSuper =/);
     expect(s).not.toMatch(/const KEYS_SO_SUPER =/);
+  });
+});
+
+describe("M-5: a aba Auditoria não se renomeia em Configurações (Nomenclaturas)", () => {
+  it("moduloRenomeavel: só a Auditoria fica de fora; todos os outros módulos do catálogo seguem renomeáveis", () => {
+    expect(moduloRenomeavel("auditoria")).toBe(false);
+    const modulos = PAGES_CATALOG.map((m) => m.module);
+    expect(modulos).toContain("auditoria");
+    expect(modulos.filter((m) => !moduloRenomeavel(m))).toEqual(["auditoria"]);
+    for (const m of ["cadastro", "criacao", "integracao", "exportar_dados", "dashboard"]) expect(moduloRenomeavel(m), m).toBe(true);
+  });
+
+  it("a tela de Nomenclaturas só lista módulos renomeáveis (e a regra é a mesma do helper, não uma cópia)", () => {
+    const fonte = ler("src/routes/_authenticated/admin/configuracoes.tsx");
+    expect(fonte).toContain('import { moduloRenomeavel } from "@/lib/auditoria/permissao"');
+    expect(fonte).toMatch(/const enabledModules = PAGES_CATALOG\.filter\(\(m\) => modules\[m\.module\] !== false && moduloRenomeavel\(m\.module\)\);/);
+    // o catálogo continua com a Auditoria (permissão e sidebar não mudam): só o editor de nomes a esconde
+    expect(PAGES_CATALOG.some((m) => m.module === "auditoria")).toBe(true);
   });
 });

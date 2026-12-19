@@ -2,6 +2,8 @@
 // formato de retorno do banco (snake_case). A migration de leitura (650000) ainda está em revisão: se o formato mudar, muda SÓ aqui; as telas leem os tipos abaixo.
 // Regras: campo que o site não conhece é ignorado; campo que falta vira um padrão neutro; NADA some da lista por estar incompleto (o grupo sem chave ganha uma chave
 // própria); o valor escondido pelo banco (`oculto: true`) é sempre escondido, mesmo se vier junto com um valor (falha fechado). Puro: sem React, sem Supabase.
+// RESPOSTA RUIM NUNCA VIRA "NENHUM EVENTO": se a resposta não tem a forma básica (não é objeto, `grupos`/`pessoas`/`falhas` não é lista, item que não é objeto, cursor que não é
+// objeto), o leitor LANÇA `RespostaAuditoriaInvalida` e a tela mostra o erro com "Tentar de novo". Só `{grupos: []}` (lista vazia de verdade) é página vazia.
 
 /** Origem da ação. O banco só grava 'pessoa' e 'sistema'; qualquer outra coisa é 'desconhecida' (e NÃO é tratada como automática). */
 export type OrigemAuditoria = "pessoa" | "sistema" | "desconhecida";
@@ -65,8 +67,11 @@ export interface GrupoAuditoria {
   linhas: LinhaAuditoria[];
 }
 
-/** O cursor é opaco: o site só devolve ao banco o que recebeu. */
-export type CursorAuditoria = { q: string; c: string };
+/**
+ * O cursor é OPACO: o site guarda e devolve ao banco EXATAMENTE o objeto que recebeu (hoje `{q, c, t}`; o banco pode acrescentar chaves). Nenhuma chave é lida, copiada
+ * à mão nem descartada aqui — perder a `t` (o teto da 1ª página) faria a paginação repetir ou pular linhas.
+ */
+export type CursorAuditoria = Readonly<Record<string, unknown>>;
 
 export interface PaginaAuditoria {
   grupos: GrupoAuditoria[];
@@ -111,7 +116,26 @@ export interface FalhasAuditoria {
   qtd24h: number;
 }
 
+export type RpcAuditoria = "auditoria_listar" | "auditoria_pessoas" | "auditoria_falhas_listar";
+
+/** A resposta do banco não tem a forma básica esperada. NUNCA virar "nenhum evento": a tela mostra o erro e oferece "Tentar de novo". */
+export class RespostaAuditoriaInvalida extends Error {
+  readonly rpc: RpcAuditoria;
+  readonly motivo: string;
+  constructor(rpc: RpcAuditoria, motivo: string) {
+    super("A Auditoria devolveu uma resposta que o sistema não entendeu. Tente de novo; se continuar, avise o suporte.");
+    this.name = "RespostaAuditoriaInvalida";
+    this.rpc = rpc;
+    this.motivo = motivo;
+  }
+}
+
+export const ehRespostaAuditoriaInvalida = (e: unknown): e is RespostaAuditoriaInvalida => e instanceof RespostaAuditoriaInvalida;
+
 type Obj = Record<string, unknown>;
+
+/** Chave sintética de grupo sem chave: contador do módulo, nunca repete entre páginas nem entre chamadas (a posição na página repetia na 2ª página). */
+let contadorSemChave = 0;
 
 const ehObjeto = (v: unknown): v is Obj => v !== null && typeof v === "object" && !Array.isArray(v);
 const texto = (v: unknown): string | null => (typeof v === "string" ? v : null);
@@ -176,14 +200,20 @@ function lerLinha(v: unknown): LinhaAuditoria {
   };
 }
 
-function lerGrupo(v: unknown, posicao: number): GrupoAuditoria {
-  const o = ehObjeto(v) ? v : {};
-  const linhas = Array.isArray(o.linhas) ? o.linhas.map(lerLinha) : [];
+function lerGrupo(v: unknown): GrupoAuditoria {
+  if (!ehObjeto(v)) throw new RespostaAuditoriaInvalida("auditoria_listar", "grupo que não é objeto");
+  const o = v;
+  if (o.linhas !== undefined && o.linhas !== null && !Array.isArray(o.linhas)) throw new RespostaAuditoriaInvalida("auditoria_listar", "`linhas` do grupo não é lista");
+  const itens = Array.isArray(o.linhas) ? o.linhas : [];
+  const linhas = itens.map((l) => {
+    if (!ehObjeto(l)) throw new RespostaAuditoriaInvalida("auditoria_listar", "linha que não é objeto");
+    return lerLinha(l);
+  });
   const qtdBanco = numero(o.qtd);
   const qtd = qtdBanco !== null && qtdBanco >= linhas.length ? qtdBanco : linhas.length;
   return {
-    // grupo sem chave nunca some: a posição na página dá uma chave própria (estável dentro da mesma resposta)
-    chave: textoNaoVazio(o.chave) ?? `sem-chave-${posicao}`,
+    // grupo sem chave nunca some: ganha uma chave própria, única no módulo (não repete entre páginas)
+    chave: textoNaoVazio(o.chave) ?? `sem-chave-${++contadorSemChave}`,
     quando: texto(o.quando),
     pessoa: lerPessoa(o.pessoa),
     origem: lerOrigem(o.origem),
@@ -200,51 +230,59 @@ function lerGrupo(v: unknown, posicao: number): GrupoAuditoria {
   };
 }
 
+/** Ausente/`null` = não há próxima página. Objeto com chave = o próprio objeto (mesma referência, nada copiado). Qualquer outra coisa = resposta inválida (nunca "fim da lista"). */
 function lerCursor(v: unknown): CursorAuditoria | null {
-  if (!ehObjeto(v)) return null;
-  const q = texto(v.q);
-  const c = texto(v.c);
-  return q !== null && c !== null ? { q, c } : null;
+  if (v === undefined || v === null) return null;
+  if (!ehObjeto(v) || Object.keys(v).length === 0) throw new RespostaAuditoriaInvalida("auditoria_listar", "`proximo_cursor` que não é objeto com conteúdo");
+  return v;
 }
 
-/** `auditoria_listar` → a página para a tela. Resposta vazia, nula ou de outro tipo = página vazia (nunca lança). */
+/**
+ * `auditoria_listar` → a página para a tela. Resposta que não é objeto, sem `grupos` em lista, com item que não é objeto ou com cursor torto = LANÇA
+ * `RespostaAuditoriaInvalida` (nunca "nenhum evento"). `{grupos: []}` é a página vazia de verdade.
+ */
 export function lerListar(raw: unknown): PaginaAuditoria {
-  const o = ehObjeto(raw) ? raw : {};
+  if (!ehObjeto(raw)) throw new RespostaAuditoriaInvalida("auditoria_listar", "resposta que não é objeto");
+  if (!Array.isArray(raw.grupos)) throw new RespostaAuditoriaInvalida("auditoria_listar", "`grupos` não é lista");
   return {
-    grupos: Array.isArray(o.grupos) ? o.grupos.map(lerGrupo) : [],
-    proximoCursor: lerCursor(o.proximo_cursor),
-    mascarado: o.mascarado === true,
-    sistemaOcultas: sinal(o.sistema_ocultas),
-    buscaTruncada: sinal(o.busca_truncada),
+    grupos: raw.grupos.map(lerGrupo),
+    proximoCursor: lerCursor(raw.proximo_cursor),
+    mascarado: raw.mascarado === true,
+    sistemaOcultas: sinal(raw.sistema_ocultas),
+    buscaTruncada: sinal(raw.busca_truncada),
   };
 }
 
-/** `auditoria_pessoas` → pessoas do filtro (também as removidas) e a opção "Sistema". Pessoa sem `user_id` não entra (não dá para filtrar por ela). */
+/**
+ * `auditoria_pessoas` → pessoas do filtro (também as removidas) e a opção "Sistema". Pessoa sem `user_id` não entra (não dá para filtrar por ela).
+ * Resposta que não é objeto, `pessoas` que não é lista ou item que não é objeto = LANÇA `RespostaAuditoriaInvalida`.
+ */
 export function lerPessoas(raw: unknown): PessoasAuditoria {
-  const o = ehObjeto(raw) ? raw : {};
+  if (!ehObjeto(raw)) throw new RespostaAuditoriaInvalida("auditoria_pessoas", "resposta que não é objeto");
+  if (!Array.isArray(raw.pessoas)) throw new RespostaAuditoriaInvalida("auditoria_pessoas", "`pessoas` não é lista");
   const pessoas: PessoaDoFiltro[] = [];
-  if (Array.isArray(o.pessoas)) {
-    for (const p of o.pessoas) {
-      if (!ehObjeto(p)) continue;
-      const userId = textoNaoVazio(p.user_id);
-      if (!userId) continue;
-      pessoas.push({ userId, nome: texto(p.nome), removida: p.removida === true, ultimaAcao: texto(p.ultima_acao) });
-    }
+  for (const p of raw.pessoas) {
+    if (!ehObjeto(p)) throw new RespostaAuditoriaInvalida("auditoria_pessoas", "pessoa que não é objeto");
+    const userId = textoNaoVazio(p.user_id);
+    if (!userId) continue;
+    pessoas.push({ userId, nome: texto(p.nome), removida: p.removida === true, ultimaAcao: texto(p.ultima_acao) });
   }
-  return { pessoas, sistema: ehObjeto(o.sistema) ? { ultimaAcao: texto(o.sistema.ultima_acao) } : null };
+  return { pessoas, sistema: ehObjeto(raw.sistema) ? { ultimaAcao: texto(raw.sistema.ultima_acao) } : null };
 }
 
-/** `auditoria_falhas_listar` (só super admin) → as falhas de registro e a contagem das últimas 24 h. */
+/**
+ * `auditoria_falhas_listar` (só super admin) → as falhas de registro e a contagem das últimas 24 h.
+ * Resposta que não é objeto, `falhas` que não é lista ou item que não é objeto = LANÇA `RespostaAuditoriaInvalida`. `qtd_24h` ausente = 0.
+ */
 export function lerFalhas(raw: unknown): FalhasAuditoria {
-  const o = ehObjeto(raw) ? raw : {};
-  const falhas: FalhaAuditoria[] = Array.isArray(o.falhas)
-    ? o.falhas.map((f) => {
-        const x = ehObjeto(f) ? f : {};
-        return {
-          id: idDaLinha(x.id), quando: texto(x.quando), tabela: texto(x.tabela), operacao: texto(x.operacao), sqlstate: texto(x.sqlstate), mensagem: texto(x.mensagem),
-          userId: textoNaoVazio(x.user_id), userNome: texto(x.user_nome), tenantId: textoNaoVazio(x.tenant_id), lojaNome: texto(x.loja_nome),
-        };
-      })
-    : [];
-  return { falhas, qtd24h: numero(o.qtd_24h) ?? 0 };
+  if (!ehObjeto(raw)) throw new RespostaAuditoriaInvalida("auditoria_falhas_listar", "resposta que não é objeto");
+  if (!Array.isArray(raw.falhas)) throw new RespostaAuditoriaInvalida("auditoria_falhas_listar", "`falhas` não é lista");
+  const falhas: FalhaAuditoria[] = raw.falhas.map((f) => {
+    if (!ehObjeto(f)) throw new RespostaAuditoriaInvalida("auditoria_falhas_listar", "falha que não é objeto");
+    return {
+      id: idDaLinha(f.id), quando: texto(f.quando), tabela: texto(f.tabela), operacao: texto(f.operacao), sqlstate: texto(f.sqlstate), mensagem: texto(f.mensagem),
+      userId: textoNaoVazio(f.user_id), userNome: texto(f.user_nome), tenantId: textoNaoVazio(f.tenant_id), lojaNome: texto(f.loja_nome),
+    };
+  });
+  return { falhas, qtd24h: numero(raw.qtd_24h) ?? 0 };
 }
