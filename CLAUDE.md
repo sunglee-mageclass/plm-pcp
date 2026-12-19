@@ -1763,7 +1763,8 @@ produto em `OcItemAcordeao` é `BotaoNavegacao` (o leitor lê o aviso "Pedido tr
 `<button>` nativo. Varreduras (falham se o leitor ganhar qualquer controle habilitado além de Close/cabeçalhos/Voltar/"mais detalhes"/"Tentar de novo"): `tests/unit/oc-leitor-navega.test.ts`,
 `tests/unit/_fix_hidratacao/oc-tecido-aviamento-insumo-leitor.test.ts`, `tests/unit/_fix_hidratacao/explosao-leitor-navega.test.ts` e `tests/unit/_fix_hidratacao/explosao-tentar-de-novo-leitor.test.ts`.
 **Ainda aberto (sheets de Produto Acabado/Importado, correção maior, não feita):** o leitor não consegue sair do Sheet no celular nem abrir uma subcoleção (rodapé "Voltar"/"Subcoleções", breadcrumb, quadros de subcoleção,
-"Resumo" e cabeçalhos de faixa são `<button>` dentro do fieldset; o cabeçalho do card de produto já é `div role="button"`).
+"Resumo", cabeçalhos de faixa e as seções "N · …" dentro do card (verificado por render no Importado) são `<button>` dentro do fieldset; o cabeçalho do card de produto já é `div role="button"`); e o
+popover "Mais ações" do card fica FORA do fieldset (Portal; `ui/popover.tsx` não tem trava) — por render, "Criar card em Planejamento", "Limpar card" e "Excluir produto" ficam habilitados para o leitor.
 Teclado igual ao de um `<button>`: Enter ativa no keydown, Espaço no keyup (só se o aperto começou no elemento), tecla segurada não repete.
 Dentro de `<p>`/`<h2>`/`span[role=alert]` use a forma inline (`BotaoLeitura como="span"`) — `div` ali é HTML inválido e dá aviso de DOM
 nesting. Os atalhos "Para enviar, falta…" do rodapé (`data-testid="para-enviar-falta"` / `-mobile`) também só navegam para a seção.
