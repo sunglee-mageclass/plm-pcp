@@ -229,7 +229,7 @@ export const AREAS_POR_TABELA: Record<string, AreaAudit> = {
   // integração
   integracao_config: "integracao", integracao_produtos: "integracao", integracao_linhas: "integracao", integracao_chaves: "integracao",
   // sistema
-  tenants: "sistema", system_settings: "sistema",
+  tenants: "sistema", system_settings: "sistema", audit_log: "sistema", // audit_log: o registro da exportação do Excel (fica na própria Auditoria)
   // o que ninguém conhece cai em `outros` (nunca some)
   tabela_que_nao_existe: "outros", _bkp_qualquer: "outros", "": "outros",
 };
@@ -365,4 +365,5 @@ export const ROTULOS_NUMERICOS_SEGUROS = [
   "variantes", "processadas", "cads", "metros", "adiadas", "erros", "cads com falta", "produtos novos", "produtos relidos", "fotos descartadas", "fotos ausentes", "cards enviados", "cards pulados", "avisos",
   "quantidade pedida", "quantidade recebida", // itens das 3 OCs: o final do rótulo que a 640000 grava (material - cor, ponto médio, Quantidade pedida)
   "rendimento", "rolos planejados", // itens da OC de tecido (640000): rendimento e plano de rolos não são dinheiro; o Preço continua de fora
+  "linhas exportadas", "filtros usados", // o registro do Excel da Auditoria (650000, auditoria_registrar_exportacao): quantas linhas saíram e os filtros usados - nenhum dos dois é dinheiro
 ] as const;

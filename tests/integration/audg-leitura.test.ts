@@ -1,6 +1,6 @@
 /**
  * Auditoria global — Task 4 (Deploy B): a LEITURA da Auditoria por RPC, com máscara de custo e índices.
- * Migrations `20261231650000_auditoria_leitura` (20 funções: 3 públicas + 17 auxiliares) e `20261231660000_auditoria_indices` (3 índices, CREATE INDEX CONCURRENTLY, FORA de txn);
+ * Migrations `20261231650000_auditoria_leitura` (21 funções: 4 públicas + 17 auxiliares) e `20261231660000_auditoria_indices` (3 índices, CREATE INDEX CONCURRENTLY, FORA de txn);
  * plano `docs/superpowers/plans/2026-12-18-auditoria-global.md` (D2, D3, D4, D9; RF-3, RF-4, RF-7); contrato e exemplos em `.superpowers/sdd/2026-12-18-auditoria-global/task-4-report.md`.
  *
  * Tudo em BEGIN…ROLLBACK (`withTx`), SÓ na cópia local: as migrations 600000, 610000, 620000 e 650000 são aplicadas DENTRO da txn do teste (`aplicarArquivo`: sem BEGIN/COMMIT, nunca `\i`).
@@ -33,7 +33,7 @@ const HELPERS = [
   "_auditoria_sql_chaves(text,timestamp with time zone,timestamp with time zone,timestamp with time zone,text,integer)",
   "_auditoria_sql_linhas(text,text[],timestamp with time zone,timestamp with time zone,boolean,integer)",
 ];
-const PUBLICAS = ["auditoria_listar(jsonb,jsonb,integer)", "auditoria_pessoas(uuid)", "auditoria_falhas_listar(integer,uuid)"];
+const PUBLICAS = ["auditoria_listar(jsonb,jsonb,integer)", "auditoria_pessoas(uuid)", "auditoria_falhas_listar(integer,uuid)", "auditoria_registrar_exportacao(jsonb,integer)"];
 /** A única função que a 650000 redefine (já existia, da 20261231120000): historico_modelo(uuid). */
 const HIST_SIG = "public.historico_modelo(uuid)";
 const HIST = MD5_650_ALTERADAS[HIST_SIG];
@@ -188,8 +188,8 @@ describe("auditoria global T4 — arquivos (texto)", () => {
     // a guarda não cita md5 de função de OUTRA migration (o md5 delas muda na revisão da Task 2) - a ÚNICA exceção é o historico_modelo (ANTES e DEPOIS dele)
     for (const velho of ["63e5855f24d17914aef609e35ffc499b", "b102e335029fcd1e14bdb6369ffef74a", "238c83e980f22e06ec1ba6364d90c6b0", "08c3b4e28a7540713f136e37d18efca5"]) expect(sql650).not.toContain(velho);
   });
-  it("650000: o cabeçalho ACCEPTED-MD5 e o registro gerado têm as 20 funções NOVAS e o historico_modelo (ANTES dc0828e8, DEPOIS) com o mesmo md5", () => {
-    expect(Object.keys(MD5_650).length).toBe(20);
+  it("650000: o cabeçalho ACCEPTED-MD5 e o registro gerado têm as 21 funções NOVAS e o historico_modelo (ANTES dc0828e8, DEPOIS) com o mesmo md5", () => {
+    expect(Object.keys(MD5_650).length).toBe(21);
     for (const [sig, md] of Object.entries(MD5_650)) expect(sql650).toContain(`--   ${sig}  ANTES (ausente: funcao NOVA)  DEPOIS ${md}`);
     expect(Object.keys(MD5_650_ALTERADAS)).toEqual([HIST_SIG]);
     expect(HIST.antes).toBe("dc0828e89f5c166a0802b6d36ca60523"); // = o md5 de HISTQ_MD5.depois (a 20261231120000, no ar desde o 61º)
@@ -206,7 +206,7 @@ describe("auditoria global T4 — arquivos (texto)", () => {
     const ini = sql650.indexOf(marca);
     expect(ini).toBeGreaterThan(-1);
     const corpo = sql650.slice(ini).replace(/^-- [^\n]*\n/, "");
-    // o texto vivo do historico_modelo fecha `END $function$` na MESMA linha (as 20 do gerador fecham em linha propria): o `;` do arquivo vem logo depois do `$function$`
+    // o texto vivo do historico_modelo fecha `END $function$` na MESMA linha (as 21 do gerador fecham em linha propria): o `;` do arquivo vem logo depois do `$function$`
     const fim = corpo.indexOf("$function$;");
     expect(fim).toBeGreaterThan(0);
     const depois = corpo.slice(0, fim) + "$function$\n";
@@ -272,7 +272,7 @@ describe("auditoria global T4 — arquivos (texto)", () => {
 describe.skipIf(!ehLocal)("auditoria global T4 — leitura da Auditoria (650000/660000)", () => {
   // ── registro, ACL, idempotência, guarda, volta
   describe("a migration 650000", () => {
-    it("registro: as 20 funções no md5 do arquivo, 1 assinatura por nome, ACL (3 públicas só authenticated+service_role; 17 auxiliares só service_role), pg_trgm no schema extensions", async () => {
+    it("registro: as 21 funções no md5 do arquivo, 1 assinatura por nome, ACL (4 públicas só authenticated+service_role; 17 auxiliares só service_role), pg_trgm no schema extensions", async () => {
       await withTx(async (c) => {
         await prepara(c);
         for (const [sig, md] of Object.entries(MD5_650)) {
@@ -305,7 +305,7 @@ describe.skipIf(!ehLocal)("auditoria global T4 — leitura da Auditoria (650000/
         expect([ph.anon, ph.pub, ph.auth, ph.srv, ph.prosecdef, ph.provolatile]).toEqual([false, false, true, true, true, "s"]);
         expect((ph.proconfig ?? []).join(",")).toContain("search_path=public");
         expect(ph.acl).toBe("{postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}");
-        // as 3 públicas são DEFINER com search_path fixo
+        // as 4 públicas são DEFINER com search_path fixo
         for (const s of PUBLICAS) {
           const d = await um<any>(c, `SELECT prosecdef, proconfig FROM pg_proc WHERE oid = $1::regprocedure`, ["public." + s]);
           expect(d.prosecdef, s).toBe(true);
@@ -334,7 +334,7 @@ describe.skipIf(!ehLocal)("auditoria global T4 — leitura da Auditoria (650000/
         expect(v.r).toBe("x"); // nada foi mudado pela migration que recusou
         expect(antes.m).toMatch(/^[0-9a-f]{32}$/);
       });
-      // reaplicar 2x: o conjunto (as 20 + o historico_modelo) fica byte a byte igual
+      // reaplicar 2x: o conjunto (as 21 + o historico_modelo) fica byte a byte igual
       await withTx(async (c) => {
         await prepara(c);
         const soma = () => um<{ m: string }>(c, `SELECT md5(string_agg(pg_get_functiondef(p.oid), '' ORDER BY p.proname)) AS m FROM pg_proc p WHERE pronamespace = 'public'::regnamespace AND (proname LIKE '%auditoria%' OR proname = 'historico_modelo')`);
@@ -381,7 +381,7 @@ describe.skipIf(!ehLocal)("auditoria global T4 — leitura da Auditoria (650000/
         expect(String(e?.message)).toContain("audg650_dep");
       });
     });
-    it("o _down devolve o historico_modelo ao texto de ANTES, apaga as 20 funções (a extensão fica) e a ida de novo volta ao mesmo md5; _down com texto desconhecido recusa", async () => {
+    it("o _down devolve o historico_modelo ao texto de ANTES, apaga as 21 funções (a extensão fica) e a ida de novo volta ao mesmo md5; _down com texto desconhecido recusa", async () => {
       await withTx(async (c) => {
         await prepara(c);
         await aplicarArquivo(c, DOWN650);
@@ -400,7 +400,7 @@ describe.skipIf(!ehLocal)("auditoria global T4 — leitura da Auditoria (650000/
         await zeraTravas(c);
         for (const [sig, md] of Object.entries(MD5_650)) expect((await um<{ m: string }>(c, `SELECT md5(pg_get_functiondef($1::regprocedure)) AS m`, [sig])).m, sig).toBe(md);
         expect((await hm()).m).toBe(HIST.depois);
-        // historico_modelo com texto de OUTRA frente: o _down recusa (audg650_down_texto) e NADA muda (as 20 seguem la)
+        // historico_modelo com texto de OUTRA frente: o _down recusa (audg650_down_texto) e NADA muda (as 21 seguem la)
         await c.query(`CREATE OR REPLACE FUNCTION public.historico_modelo(_modelo_id uuid) RETURNS jsonb LANGUAGE sql STABLE AS $$ SELECT '[]'::jsonb $$`);
         const eh: any = await tentaArquivo(c, DOWN650);
         expect(eh?.code).toBe("P0001");
@@ -895,7 +895,7 @@ describe.skipIf(!ehLocal)("auditoria global T4 — leitura da Auditoria (650000/
         }
       });
     });
-    it("ACL de verdade: authenticated chama as 3 públicas e NÃO as auxiliares; anon não chama nenhuma; service_role sem JWT cai em 42501", async () => {
+    it("ACL de verdade: authenticated chama as 4 públicas e NÃO as auxiliares; anon não chama nenhuma; service_role sem JWT cai em 42501", async () => {
       await withTx(async (c) => {
         await cenario(c);
         await ins(c, { ts: ts(0) });
@@ -909,7 +909,7 @@ describe.skipIf(!ehLocal)("auditoria global T4 — leitura da Auditoria (650000/
           expect(e2.code).toBe("42501");
         });
         await comoRole(c, "anon", async () => {
-          for (const s of [`SELECT public.auditoria_listar('{}'::jsonb, NULL, 5)`, `SELECT public.auditoria_pessoas(NULL)`, `SELECT public.auditoria_falhas_listar(5, NULL)`]) {
+          for (const s of [`SELECT public.auditoria_listar('{}'::jsonb, NULL, 5)`, `SELECT public.auditoria_pessoas(NULL)`, `SELECT public.auditoria_falhas_listar(5, NULL)`, `SELECT public.auditoria_registrar_exportacao('{}'::jsonb, 1)`]) {
             const e = await erroDe(c, s);
             expect(e.code, s).toBe("42501");
           }
@@ -1852,10 +1852,10 @@ describe.skipIf(!ehLocal)("auditoria global T4 — leitura da Auditoria (650000/
     });
 
     describe("I6: alterou_baixa e refez_baixa (700000) entram no filtro, na prioridade do grupo e na fixture", () => {
-      it("filtro por verbo aceita os 2; o grupo escolhe o verbo específico; a fixture tem os 34 verbos", async () => {
+      it("filtro por verbo aceita os 2; o grupo escolhe o verbo específico; a fixture tem os 35 verbos (34 + exportou)", async () => {
         await withTx(async (c) => {
           await cenario(c);
-          expect(VERBOS.length).toBe(34);
+          expect(VERBOS.length).toBe(35);
           expect(VERBOS).toEqual(expect.arrayContaining(["alterou_baixa", "refez_baixa"]));
           const a = await ins(c, { ts: ts(0), verbo: "editou", salvar: ID(30) });
           const b = await ins(c, { ts: ts(1), verbo: "alterou_baixa", tab: "cad", ent: "CAD", salvar: ID(30) });
@@ -2481,6 +2481,262 @@ describe.skipIf(!ehLocal)("auditoria global T4 — leitura da Auditoria (650000/
 
 
   // ── rodada 2: o Histórico do produto (historico_modelo) passa a esconder o custo na ficha do EXCLUÍDO
+  describe("rodada 4: auditoria_registrar_exportacao — o Excel da Auditoria deixa 1 registro na própria Auditoria (autor, hora, loja, filtros, nº de linhas)", () => {
+    const SEMLOJA_VER_X = UID(81); // permissão "Ver Auditoria", users.tenant_id NULL
+    const SEMLOJA_ADM_X = UID(82); // admin da loja, users.tenant_id NULL
+    const LIN = "Linhas exportadas";
+    const FIL = "Filtros usados";
+    /** Chama a RPC como `quem` (com login) e devolve o resultado; erro = lança. */
+    async function exporta(c: Client, quem: "super" | string | null, filtros: unknown, linhas: number | null): Promise<void> {
+      await como(c, quem);
+      await c.query(`SELECT public.auditoria_registrar_exportacao($1::jsonb, $2::int)`, [filtros === undefined ? null : JSON.stringify(filtros), linhas]);
+    }
+    async function exportaErro(c: Client, quem: "super" | string | null, filtros: unknown, linhas: number | null): Promise<{ code: string; message: string }> {
+      await como(c, quem);
+      return erroDe(c, `SELECT public.auditoria_registrar_exportacao($1::jsonb, $2::int)`, [filtros === undefined ? null : JSON.stringify(filtros), linhas]);
+    }
+    /** Os registros de exportação que existem agora (lidos como dono do banco; sem RLS). */
+    async function regs(c: Client): Promise<any[]> {
+      return (await c.query(`SELECT * FROM public.audit_log WHERE tabela = 'audit_log' AND verbo = 'exportou' ORDER BY created_at, id`)).rows;
+    }
+    /** Janela de 2 h em volta de agora (o registro nasce com o `now()` da txn, não em 2031). */
+    async function janela(c: Client): Promise<{ de: string; ate: string }> {
+      return um<{ de: string; ate: string }>(c, `SELECT (now() - interval '1 hour')::text AS de, (now() + interval '1 hour')::text AS ate`);
+    }
+    async function novo(c: Client, antes: any[]): Promise<any> {
+      const depois = (await regs(c)).filter((r) => !antes.some((a) => a.id === r.id));
+      expect(depois.length).toBe(1);
+      return depois[0];
+    }
+
+    it("permitido: admin da loja, 'Ver Auditoria' (sem e com custos) e super admin gravam 1 registro com autor, hora, loja, entidade, verbo e área; o nº de linhas e os filtros vão em `dados`", async () => {
+      await withTx(async (c) => {
+        await cenario(c);
+        const agora = await um<{ n: Date }>(c, `SELECT now() AS n`);
+        const filtros = { ...F31, verbos: ["salvou"] };
+        for (const [quem, nome] of [[ADM, "Ana Admin"], [VER, "Vera Leitora"], [VERC, "Caio Custos"]] as const) {
+          const antes = await regs(c);
+          await exporta(c, quem, filtros, 120);
+          const r = await novo(c, antes);
+          expect(r, nome).toMatchObject({ tenant_id: T, user_id: quem, user_nome: nome, acao: "editar", entidade: "Auditoria", tabela: "audit_log", verbo: "exportou", origem: "pessoa", registro_id: null });
+          expect(r.descricao, nome).toBe("Exportou a Auditoria para Excel");
+          expect(new Date(r.created_at).getTime(), nome).toBe(new Date(agora.n).getTime());
+          // SÓ os 2 campos: nada do conteúdo exportado, nenhum valor de custo
+          expect(r.dados, nome).toEqual({ [LIN]: { de: null, para: 120 }, [FIL]: { de: null, para: filtros } });
+        }
+        // 0 e 5.000 (os limites) passam
+        for (const n of [0, 5000]) {
+          const antes = await regs(c);
+          await exporta(c, ADM, {}, n);
+          expect((await novo(c, antes)).dados[LIN].para, `${n}`).toBe(n);
+        }
+        // sem filtro nenhum (nulo do SQL e {}): grava, com filtros vazios
+        for (const f of [undefined, {}]) {
+          const antes = await regs(c);
+          await exporta(c, ADM, f, 7);
+          expect((await novo(c, antes)).dados[FIL], `${JSON.stringify(f)}`).toEqual({ de: null, para: {} });
+        }
+      });
+    });
+
+    it("loja certa: quem não é super admin grava na PRÓPRIA loja (o tenant_id do filtro de outra loja é ignorado e nem guardado); super admin com filtro de loja grava na do filtro; sem filtro, sem loja", async () => {
+      await withTx(async (c) => {
+        await cenario(c);
+        let antes = await regs(c);
+        await exporta(c, ADM, { ...F31, tenant_id: TB }, 3);
+        const rA = await novo(c, antes);
+        expect(rA.tenant_id).toBe(T); // a loja dele, NUNCA a do filtro
+        expect(rA.dados[FIL].para).toEqual({ ...F31 }); // o filtro de loja de quem não é super não foi guardado
+        antes = await regs(c);
+        await exporta(c, ADMB, F31, 4);
+        expect((await novo(c, antes)).tenant_id).toBe(TB);
+        antes = await regs(c);
+        await exporta(c, "super", { ...F31, tenant_id: TB }, 5);
+        const rS = await novo(c, antes);
+        expect(rS).toMatchObject({ tenant_id: TB, user_id: SUPER });
+        expect(rS.dados[FIL].para).toEqual({ ...F31, tenant_id: TB }); // o super admin filtrou por loja: o filtro fica
+        antes = await regs(c);
+        await exporta(c, "super", F31, 6); // "todas as lojas": o audit_log aceita linha sem loja
+        const rT = await novo(c, antes);
+        expect(rT.tenant_id).toBeNull();
+        expect(rT.user_id).toBe(SUPER);
+        // loja do filtro que não é uuid: a mesma recusa do listar
+        const e = await exportaErro(c, "super", { ...F31, tenant_id: "isto-nao-e-uuid" }, 1);
+        expect(e.code).toBe("P0001");
+        expect(e.message).toContain("auditoria_filtro_invalido: tenant_id");
+      });
+    });
+
+    it("recusado: sem permissão, sem login, sem loja ativa, anon e service_role sem JWT = 42501 `sem_permissao_ver: auditoria` (a mesma recusa das outras RPCs) e NADA é gravado", async () => {
+      await withTx(async (c) => {
+        await cenario(c);
+        await criaUsuario(c, SEMLOJA_VER_X, null as unknown as string, "Sem Loja Leitor");
+        await criaUsuario(c, SEMLOJA_ADM_X, null as unknown as string, "Sem Loja Admin");
+        await c.query(`INSERT INTO public.user_roles (user_id, role) VALUES ($1, 'tenant_admin')`, [SEMLOJA_ADM_X]);
+        await concede(c, SEMLOJA_VER_X, "auditoria");
+        const antes = (await regs(c)).length;
+        for (const quem of [NADA, null, SEMLOJA_VER_X, SEMLOJA_ADM_X]) {
+          const e = await exportaErro(c, quem, F31, 10);
+          expect(e.code, String(quem)).toBe("42501");
+          expect(e.message, String(quem)).toContain("sem_permissao_ver: auditoria");
+        }
+        // a mesma recusa do auditoria_listar para quem não pode (confere que é a MESMA regra)
+        await como(c, NADA);
+        const l = await erroDe(c, `SELECT public.auditoria_listar($1::jsonb, NULL, 10)`, [JSON.stringify(F31)]);
+        expect([l.code, l.message]).toEqual(["42501", "sem_permissao_ver: auditoria"]);
+        // anon: nem EXECUTE tem; service_role sem JWT: cai na mesma recusa de quem pode ler
+        await como(c, ADM);
+        await comoRole(c, "anon", async () => {
+          const e = await erroDe(c, `SELECT public.auditoria_registrar_exportacao('{}'::jsonb, 1)`);
+          expect(e.code).toBe("42501");
+          expect(e.message).toContain("permission denied");
+        });
+        await como(c, null);
+        await comoRole(c, "service_role", async () => {
+          const e = await erroDe(c, `SELECT public.auditoria_registrar_exportacao('{}'::jsonb, 1)`);
+          expect(e.code).toBe("42501");
+          expect(e.message).toContain("sem_permissao_ver: auditoria");
+        });
+        expect((await regs(c)).length).toBe(antes);
+      });
+    });
+
+    it("`_linhas` de 0 a 5.000: -1, 5.001 e nulo são recusados (P0001 auditoria_exportacao_invalida); nada é gravado", async () => {
+      await withTx(async (c) => {
+        await cenario(c);
+        const antes = (await regs(c)).length;
+        for (const n of [-1, 5001, 100000, null]) {
+          const e = await exportaErro(c, ADM, F31, n);
+          expect([e.code, e.message], String(n)).toEqual(["P0001", "auditoria_exportacao_invalida: linhas"]);
+        }
+        // `_linhas` fora do número inteiro: a conversão do próprio banco recusa antes
+        await como(c, ADM);
+        const x = await erroDe(c, `SELECT public.auditoria_registrar_exportacao('{}'::jsonb, 'muitas'::text::int)`);
+        expect(x.code).toBe("22P02");
+        expect((await regs(c)).length).toBe(antes);
+      });
+    });
+
+    it("filtro inválido = a MESMA recusa do auditoria_listar (chave desconhecida, busca curta, verbo/área fora do vocabulário, data, pessoa, lista); `exportou` é verbo válido do filtro", async () => {
+      await withTx(async (c) => {
+        await cenario(c);
+        const antes = (await regs(c)).length;
+        const casos: Array<[unknown, string]> = [
+          [{ inventado: 1 }, "auditoria_filtro_invalido: inventado"], [{ busca: "ab" }, "auditoria_busca_curta"], [{ verbos: ["voou"] }, "auditoria_filtro_invalido: verbos"],
+          [{ areas: ["lua"] }, "auditoria_filtro_invalido: areas"], [{ de: "ontem" }, "auditoria_filtro_invalido: de"], [{ user_id: "xx" }, "auditoria_filtro_invalido: user_id"],
+          [{ mostrar_sistema: "talvez" }, "auditoria_filtro_invalido: mostrar_sistema"], [[], "auditoria_filtro_invalido: filtros"], [null, "auditoria_filtro_invalido: filtros"], [{ verbos: "salvou" }, "auditoria_filtro_invalido: verbos"],
+        ];
+        for (const [f, msg] of casos) {
+          const e = await exportaErro(c, ADM, f, 5);
+          expect(e.code, JSON.stringify(f)).toBe("P0001");
+          expect(e.message, JSON.stringify(f)).toContain(msg);
+          // o listar recusa o MESMO filtro com a MESMA mensagem
+          await como(c, ADM);
+          const l = await erroDe(c, `SELECT public.auditoria_listar($1::jsonb, NULL, 5)`, [JSON.stringify(f)]);
+          expect(l.message, JSON.stringify(f)).toBe(e.message);
+        }
+        expect((await regs(c)).length).toBe(antes);
+        await exporta(c, ADM, { verbos: ["exportou"], areas: ["sistema"] }, 2); // o verbo novo é aceito no filtro, na exportação e na listagem
+        expect((await regs(c)).length).toBe(antes + 1);
+        await como(c, ADM);
+        await c.query(`SELECT public.auditoria_listar($1::jsonb, NULL, 5)`, [JSON.stringify({ verbos: ["exportou"] })]);
+      });
+    });
+
+    it("os filtros guardados são só os 8 conhecidos, sem vazio nem o padrão; a busca é cortada em 100 caracteres; `mostrar_sistema` só entra quando ligado", async () => {
+      await withTx(async (c) => {
+        await cenario(c);
+        let antes = await regs(c);
+        await exporta(c, ADM, { ...F31, busca: "x".repeat(150), verbos: ["salvou", "criou"], areas: ["planejamento"], user_id: ADM, mostrar_sistema: false, tenant_id: T }, 9);
+        expect((await novo(c, antes)).dados[FIL].para).toEqual({ ...F31, busca: "x".repeat(100), verbos: ["salvou", "criou"], areas: ["planejamento"], user_id: ADM });
+        antes = await regs(c);
+        await exporta(c, ADM, { de: "", ate: null, busca: "   ", verbos: [], areas: [], user_id: "", mostrar_sistema: "true" }, 9);
+        expect((await novo(c, antes)).dados[FIL].para).toEqual({ mostrar_sistema: true });
+        antes = await regs(c);
+        await exporta(c, ADM, { user_id: "sistema" }, 9);
+        expect((await novo(c, antes)).dados[FIL].para).toEqual({ user_id: "sistema" });
+      });
+    });
+
+    it("aparece na própria Auditoria (auditoria_listar): verbo `exportou`, área `sistema`, a pessoa, a loja certa e `dados` à vista até para quem não vê custos; outra loja não vê", async () => {
+      await withTx(async (c) => {
+        await cenario(c);
+        const jan = await janela(c);
+        const filtros = { ...F31, verbos: ["salvou"] };
+        await exporta(c, ADM, filtros, 120);
+        await exporta(c, ADMB, F31, 8);
+        await exporta(c, "super", F31, 6); // todas as lojas: sem loja
+        const F = { ...jan, verbos: ["exportou"], areas: ["sistema"] };
+        // admin da loja e quem só tem Ver Auditoria (com e sem custos) veem o DA LOJA, nunca o da outra loja nem o sem loja
+        for (const quem of [ADM, VER, VERC]) {
+          const l = linhas(await listar(c, quem, F));
+          expect(l.length, quem).toBe(1);
+          expect(l[0], quem).toMatchObject({ verbo: "exportou", area: "sistema", entidade: "Auditoria", tabela: "audit_log", acao: "editar", origem: "pessoa", tenant_id: T,
+                                              user_id: ADM, user_nome: "Ana Admin", descricao: "Exportou a Auditoria para Excel", oculto: false, descricao_resumida: false });
+          expect(l[0].dados, quem).toEqual({ [LIN]: { de: null, para: 120 }, [FIL]: { de: null, para: filtros } });
+        }
+        const g = (await listar(c, VER, F)).grupos[0];
+        expect(g).toMatchObject({ verbo: "exportou", area: "sistema", pessoa: { nome: "Ana Admin", removida: false } });
+        // o filtro por verbo e por área acha o registro; o filtro de outra área não
+        expect(linhas(await listar(c, ADM, { ...jan, areas: ["planejamento"] })).filter((x: any) => x.verbo === "exportou")).toEqual([]);
+        expect(linhas(await listar(c, ADM, { ...jan, verbos: ["editou"] })).filter((x: any) => x.verbo === "exportou")).toEqual([]);
+        // a outra loja só vê o dela
+        const lb = linhas(await listar(c, ADMB, F));
+        expect(lb.length).toBe(1);
+        expect(lb[0]).toMatchObject({ tenant_id: TB, user_id: ADMB });
+        // o super admin vê as 3 (o sem loja só sem filtro de loja)
+        const ls = linhas(await listar(c, "super", F));
+        expect(ls.map((x: any) => x.tenant_id).sort()).toEqual([T, TB, null].sort());
+        expect(linhas(await listar(c, "super", { ...F, tenant_id: TB })).map((x: any) => x.user_id)).toEqual([ADMB]);
+      });
+    });
+
+    it("não grava conteúdo nem custo: a busca com valor em dinheiro aparece escondida para quem não vê custos (como em qualquer linha) e à vista para quem vê", async () => {
+      await withTx(async (c) => {
+        await cenario(c);
+        const jan = await janela(c);
+        await exporta(c, ADM, { busca: "preço 12,50" }, 4);
+        const F = { ...jan, verbos: ["exportou"] };
+        for (const quem of [ADM, VERC]) {
+          const l = linhas(await listar(c, quem, F));
+          expect(l[0].dados[FIL].para.busca, quem).toBe("preço 12,50");
+          expect(l[0].oculto, quem).toBe(false);
+        }
+        const l = linhas(await listar(c, VER, F));
+        expect(l.length).toBe(1);
+        expect(l[0].dados[FIL].para.busca).not.toContain("12,50");
+        expect(l[0].dados[FIL].para.busca).toContain("[valor oculto]");
+        expect(l[0].dados[LIN]).toEqual({ de: null, para: 4 }); // o nº de linhas continua à vista
+        expect(l[0].oculto).toBe(true);
+      });
+    });
+
+    it("não se apaga nem se altera: quem não é super admin não apaga nem edita o registro (RLS); a ação crítica: sem registro, sem exportação (auditoria_obrigatoria)", async () => {
+      await withTx(async (c) => {
+        await cenario(c);
+        await exporta(c, ADM, F31, 11);
+        const r = (await regs(c))[0];
+        for (const quem of [ADM, VER, ADMB]) {
+          await como(c, quem);
+          await comoRole(c, "authenticated", async () => {
+            await tentaSql(c, `DELETE FROM public.audit_log WHERE id = $1`, [r.id]);
+            await tentaSql(c, `UPDATE public.audit_log SET descricao = 'apagado', dados = NULL WHERE id = $1`, [r.id]);
+          });
+          const v = await um<any>(c, `SELECT descricao, dados FROM public.audit_log WHERE id = $1`, [r.id]);
+          expect(v, String(quem)).toMatchObject({ descricao: "Exportou a Auditoria para Excel" });
+          expect(v.dados[LIN].para).toBe(11);
+        }
+        // sem conseguir gravar o registro, a RPC FALHA (a tela não baixa o arquivo): auditoria_obrigatoria
+        await semUsuario(c);
+        await c.query(`ALTER TABLE public.audit_log ADD CONSTRAINT zz_audg_bloqueia CHECK (tabela <> 'audit_log') NOT VALID`);
+        const antes = (await regs(c)).length;
+        const e = await exportaErro(c, ADM, F31, 1);
+        expect([e.code, e.message]).toEqual(["P0001", "auditoria_obrigatoria: audit_log"]);
+        expect((await regs(c)).length).toBe(antes);
+      });
+    });
+  });
+
   describe("rodada 2: historico_modelo(uuid) — o `dados` de TODA linha do registro (criar, editar, excluir) sai mascarado para quem não vê custos; etapas e quem vê custos iguais a antes", () => {
     const OC = { de: null, para: null, oculto: true };
     const down650 = lerArquivo(DOWN650);

@@ -38,9 +38,10 @@ export const VERBOS = [
   "mudou_etapa", "aprovou", "reprovou", "recebeu", "cancelou", "desmarcou_recebimento", "pagou", "desfez_pagamento",
   "confirmou_cq", "desmarcou_cq", "confirmou_direcionamento", "confirmou_otb", "verificou", "baixou_os",
   "alterou_baixa", "refez_baixa",
+  "exportou",
 ] as const;
-/** Verbos gravados direto por uma RPC (700000, baixa ao salvar a Explosão), NÃO derivados pelo gatilho: não têm caso em `CASOS_VERBO` (o `_audit_verbo` nunca os devolve). */
-export const VERBOS_SO_POR_ACAO: readonly string[] = ["alterou_baixa", "refez_baixa"];
+/** Verbos gravados direto por uma RPC, NÃO derivados pelo gatilho: não têm caso em `CASOS_VERBO` (o `_audit_verbo` nunca os devolve). `alterou_baixa` e `refez_baixa`: 700000 (baixa ao salvar a Explosão); `exportou`: 650000 (`auditoria_registrar_exportacao`, o Excel da Auditoria). */
+export const VERBOS_SO_POR_ACAO: readonly string[] = ["alterou_baixa", "refez_baixa", "exportou"];
 export type VerboAudit = (typeof VERBOS)[number];
 
 /** Texto de referência de cada verbo (do desenho §4.2). A Task 7 pode reutilizar; a regra do banco só conhece a CHAVE. */
@@ -54,6 +55,7 @@ export const VERBO_ROTULO: Record<VerboAudit, string> = {
   pagou: "Pagou", desfez_pagamento: "Desfez o pagamento", confirmou_cq: "Confirmou o CQ", desmarcou_cq: "Desmarcou o CQ",
   confirmou_direcionamento: "Confirmou o Direcionamento", confirmou_otb: "Confirmou o OTB", verificou: "Verificou", baixou_os: "Baixou a OS",
   alterou_baixa: "Alterou a baixa de estoque", refez_baixa: "Refez a baixa de estoque",
+  exportou: "Exportou",
 };
 
 /** Tabelas em que QUALQUER verbo é crítico (D5): sem registro, a ação não acontece. */

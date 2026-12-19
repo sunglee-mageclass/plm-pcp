@@ -1,9 +1,11 @@
--- Auditoria global (Deploy B, Task 4, parte 1 de 2): a LEITURA da Auditoria por RPC, com a MASCARA de custo. ACRESCENTA 20 funcoes NOVAS (nenhuma existia) e REDEFINE 1 funcao que ja existe
+-- Auditoria global (Deploy B, Task 4, parte 1 de 2): a LEITURA da Auditoria por RPC, com a MASCARA de custo. ACRESCENTA 21 funcoes NOVAS (nenhuma existia) e REDEFINE 1 funcao que ja existe
 -- (historico_modelo(uuid), abaixo); nenhuma tabela mudada, nenhum gatilho. Plano: docs/superpowers/plans/2026-12-18-auditoria-global.md (Task 4; D2, D3, D4, D9; RF-3, RF-4, RF-7) e desenho docs/superpowers/specs/2026-12-18-auditoria-global-design.md.
 --   PUBLICAS (EXECUTE authenticated + service_role; DEFINER, search_path=public; sem permissao = 42501 `sem_permissao_ver: auditoria`):
 --     auditoria_listar(_filtros jsonb, _cursor jsonb, _limite int)  - os GRUPOS (1 clique do Salvar = salvar_id; sem ele, mesma hora + pessoa + loja), do mais novo ao mais antigo, cursor estavel;
 --     auditoria_pessoas(_tenant_id uuid)                            - o filtro "Pessoa" (removidos incluidos; "Sistema" a parte);
---     auditoria_falhas_listar(_limite int, _tenant_id uuid)         - as falhas do registro comum (audit_falhas): SO super admin.
+--     auditoria_falhas_listar(_limite int, _tenant_id uuid)         - as falhas do registro comum (audit_falhas): SO super admin;
+--     auditoria_registrar_exportacao(_filtros jsonb, _linhas int)   - o Excel da Auditoria deixa 1 registro na propria Auditoria (verbo exportou, area sistema, o numero de linhas 0..5.000 e os filtros usados;
+--                                                                      mesma regra de quem pode e mesma validacao de filtro do auditoria_listar; acao critica: sem registro, sem exportacao). Devolve void.
 --   Loja: super admin ve tudo (filtro tenant_id opcional); admin da loja e quem so tem "Ver Auditoria" veem SO a propria loja - linha sem loja nunca, filtro tenant_id de outra loja e ignorado.
 --   Quem so tem a permissao `auditoria` (sem ser super admin nem admin da loja) so a usa na LOJA ATUAL do cadastro: _auditoria_pode_loja() (que chama _auditoria_pode, da 600000) confere que a
 --   excecao da pessoa (ou a do papel) e dessa loja; permissao dada na loja de antes de a pessoa ser movida nao vale na nova. Filtro com chave desconhecida = P0001 auditoria_filtro_invalido.
@@ -22,11 +24,11 @@
 --     loja, nem enxerga custos (_pode_ver_custos) ve o valor de custo/preco escondido: {"de":null,"para":null,"oculto":true} (numero/JSON fora da lista permitida tambem;
 --     dinheiro dentro de texto vira [valor oculto]). Etapas, ordem, gemeo e posse: iguais; quem ve custos e os admins recebem EXATAMENTE o resultado de antes. ACL: preservada (CREATE OR REPLACE).
 --   pg_trgm: CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA extensions (o indice trigram da 660000 usa extensions.gin_trgm_ops).
--- ACCEPTED-MD5 (md5 do pg_get_functiondef; as 20 NOVAS = ANTES ausente; historico_modelo = a unica que ja existia):
---   public._auditoria_area(text)  ANTES (ausente: funcao NOVA)  DEPOIS 8ee7861b2df3a8b3aeadf4355534a1ea
+-- ACCEPTED-MD5 (md5 do pg_get_functiondef; as 21 NOVAS = ANTES ausente; historico_modelo = a unica que ja existia):
+--   public._auditoria_area(text)  ANTES (ausente: funcao NOVA)  DEPOIS e961103cf0f1f5c2ca0adcad6880dca4
 --   public._auditoria_campo_sensivel(text,text)  ANTES (ausente: funcao NOVA)  DEPOIS c6d0f759294b4f8e1aed5e37c7250587
 --   public._auditoria_sem_valor(text)  ANTES (ausente: funcao NOVA)  DEPOIS be87516a15b32f29fb8982f89462f8cb
---   public._auditoria_numjson_ok(text,text)  ANTES (ausente: funcao NOVA)  DEPOIS d123abe20477c23ca402dc51fccf635d
+--   public._auditoria_numjson_ok(text,text)  ANTES (ausente: funcao NOVA)  DEPOIS 174c19ff1ae94ea7658a40e10e1eac09
 --   public._auditoria_dados_mascarados(text,jsonb,integer)  ANTES (ausente: funcao NOVA)  DEPOIS 178a44acc89ac8fa82e41a2b1d8ea017
 --   public._auditoria_rotulo_ef(text,text)  ANTES (ausente: funcao NOVA)  DEPOIS 1b7467e4f96ba1ab45b4db1f10dff00d
 --   public._auditoria_descricao_segura(text,text,text,text)  ANTES (ausente: funcao NOVA)  DEPOIS 200b6e979a9117e1a2d8d70d266eb9ac
@@ -34,21 +36,22 @@
 --   public._auditoria_pessoa_nome(uuid,text,text,text,text)  ANTES (ausente: funcao NOVA)  DEPOIS b17a9580cfcf02b8d059a731287f92bb
 --   public._auditoria_chave(uuid,timestamp with time zone,uuid,text,uuid)  ANTES (ausente: funcao NOVA)  DEPOIS 076e8caa0deb7ed4d527893ef811c0bf
 --   public._auditoria_verbo_ef(text,text,text,jsonb)  ANTES (ausente: funcao NOVA)  DEPOIS 8ad42d761e8daf02791b8a3bf6d21506
---   public._auditoria_verbo_grupo(text[])  ANTES (ausente: funcao NOVA)  DEPOIS b3faff98bf58ffcac51d8e05d575ccb3
+--   public._auditoria_verbo_grupo(text[])  ANTES (ausente: funcao NOVA)  DEPOIS dd93846507b7eb4bd4ae2020a1bbeb2e
 --   public._auditoria_busca_modelos(text,boolean,uuid,uuid)  ANTES (ausente: funcao NOVA)  DEPOIS c0cdca5648f3657097f64422b1182c26
 --   public._auditoria_pode_loja()  ANTES (ausente: funcao NOVA)  DEPOIS 58cb0d3d4a38dc2cf3548a1d72d75811
---   public._auditoria_where(jsonb,boolean,uuid,boolean)  ANTES (ausente: funcao NOVA)  DEPOIS 0baee379c7df50313d4135225f6d64fe
+--   public._auditoria_where(jsonb,boolean,uuid,boolean)  ANTES (ausente: funcao NOVA)  DEPOIS f34d5f361e5ba5798f4d8d0381079872
 --   public._auditoria_sql_chaves(text,timestamp with time zone,timestamp with time zone,timestamp with time zone,text,integer)  ANTES (ausente: funcao NOVA)  DEPOIS dd18aed86c4ea3ef86645d3a19228e9a
 --   public._auditoria_sql_linhas(text,text[],timestamp with time zone,timestamp with time zone,boolean,integer)  ANTES (ausente: funcao NOVA)  DEPOIS 328513ff0eb4b4afef848a2c4bf0e6a3
 --   public.auditoria_listar(jsonb,jsonb,integer)  ANTES (ausente: funcao NOVA)  DEPOIS 67306c6e65933479a6b64829f869e43f
 --   public.auditoria_pessoas(uuid)  ANTES (ausente: funcao NOVA)  DEPOIS 996d490cefbf8243ef0869a850033e70
 --   public.auditoria_falhas_listar(integer,uuid)  ANTES (ausente: funcao NOVA)  DEPOIS ab5c2139c88b80e1aee8c7a599f2a03d
+--   public.auditoria_registrar_exportacao(jsonb,integer)  ANTES (ausente: funcao NOVA)  DEPOIS cf2f5a19f61b4a135eb6eb6223c2b252
 --   public.historico_modelo(uuid)  ANTES dc0828e89f5c166a0802b6d36ca60523  DEPOIS 0068c1b72c42582d297ceed3b0791a5f
 -- Guarda: a 600000 (_auditoria_pode) e a 610000 (colunas novas de audit_log, audit_falhas, _audit_verbo) existem; PG 16+ (pg_input_is_valid); pg_trgm, se ja instalado, esta no schema `extensions`; cada funcao
 -- ou nao existe ou esta no DEPOIS (idempotente; texto desconhecido = P0001 `audg650_texto`, NADA muda). A guarda cita o md5 de UMA funcao de outra migration: historico_modelo(uuid) tem de estar no
 -- ANTES (a 20261231120000 aplicada: `audg650_dep` se ausente) ou no DEPOIS desta (`audg650_texto` se for outro texto: nao se redefine por cima de texto desconhecido).
 -- ORDEM: depois da 610000/620000, ANTES da 660000 (indices) e do SITE (banco antes do site). Aplicar FORA de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>. NUNCA \i dentro de BEGIN...ROLLBACK (o COMMIT vaza).
--- Volta: supabase/rollback/20261231650000_auditoria_leitura_down.sql (devolve o historico_modelo ao texto de ANTES e apaga as 20 funcoes; a extensao fica). LIFO: este _down roda ANTES do
+-- Volta: supabase/rollback/20261231650000_auditoria_leitura_down.sql (devolve o historico_modelo ao texto de ANTES e apaga as 21 funcoes; a extensao fica). LIFO: este _down roda ANTES do
 -- 20261231120000_down (que so aceita o texto de ANTES do historico_modelo e recusa por md5 se esta migration ainda estiver viva).
 SET client_encoding = 'UTF8';
 BEGIN;
@@ -93,10 +96,10 @@ BEGIN
     RAISE EXCEPTION 'audg650_trgm: o schema extensions nao existe - nada foi mudado' USING ERRCODE = 'P0001';
   END IF;
   FOR r IN SELECT * FROM (VALUES
-      ('public._auditoria_area(text)', '8ee7861b2df3a8b3aeadf4355534a1ea', '_auditoria_area'),
+      ('public._auditoria_area(text)', 'e961103cf0f1f5c2ca0adcad6880dca4', '_auditoria_area'),
       ('public._auditoria_campo_sensivel(text,text)', 'c6d0f759294b4f8e1aed5e37c7250587', '_auditoria_campo_sensivel'),
       ('public._auditoria_sem_valor(text)', 'be87516a15b32f29fb8982f89462f8cb', '_auditoria_sem_valor'),
-      ('public._auditoria_numjson_ok(text,text)', 'd123abe20477c23ca402dc51fccf635d', '_auditoria_numjson_ok'),
+      ('public._auditoria_numjson_ok(text,text)', '174c19ff1ae94ea7658a40e10e1eac09', '_auditoria_numjson_ok'),
       ('public._auditoria_dados_mascarados(text,jsonb,integer)', '178a44acc89ac8fa82e41a2b1d8ea017', '_auditoria_dados_mascarados'),
       ('public._auditoria_rotulo_ef(text,text)', '1b7467e4f96ba1ab45b4db1f10dff00d', '_auditoria_rotulo_ef'),
       ('public._auditoria_descricao_segura(text,text,text,text)', '200b6e979a9117e1a2d8d70d266eb9ac', '_auditoria_descricao_segura'),
@@ -104,15 +107,16 @@ BEGIN
       ('public._auditoria_pessoa_nome(uuid,text,text,text,text)', 'b17a9580cfcf02b8d059a731287f92bb', '_auditoria_pessoa_nome'),
       ('public._auditoria_chave(uuid,timestamp with time zone,uuid,text,uuid)', '076e8caa0deb7ed4d527893ef811c0bf', '_auditoria_chave'),
       ('public._auditoria_verbo_ef(text,text,text,jsonb)', '8ad42d761e8daf02791b8a3bf6d21506', '_auditoria_verbo_ef'),
-      ('public._auditoria_verbo_grupo(text[])', 'b3faff98bf58ffcac51d8e05d575ccb3', '_auditoria_verbo_grupo'),
+      ('public._auditoria_verbo_grupo(text[])', 'dd93846507b7eb4bd4ae2020a1bbeb2e', '_auditoria_verbo_grupo'),
       ('public._auditoria_busca_modelos(text,boolean,uuid,uuid)', 'c0cdca5648f3657097f64422b1182c26', '_auditoria_busca_modelos'),
       ('public._auditoria_pode_loja()', '58cb0d3d4a38dc2cf3548a1d72d75811', '_auditoria_pode_loja'),
-      ('public._auditoria_where(jsonb,boolean,uuid,boolean)', '0baee379c7df50313d4135225f6d64fe', '_auditoria_where'),
+      ('public._auditoria_where(jsonb,boolean,uuid,boolean)', 'f34d5f361e5ba5798f4d8d0381079872', '_auditoria_where'),
       ('public._auditoria_sql_chaves(text,timestamp with time zone,timestamp with time zone,timestamp with time zone,text,integer)', 'dd18aed86c4ea3ef86645d3a19228e9a', '_auditoria_sql_chaves'),
       ('public._auditoria_sql_linhas(text,text[],timestamp with time zone,timestamp with time zone,boolean,integer)', '328513ff0eb4b4afef848a2c4bf0e6a3', '_auditoria_sql_linhas'),
       ('public.auditoria_listar(jsonb,jsonb,integer)', '67306c6e65933479a6b64829f869e43f', 'auditoria_listar'),
       ('public.auditoria_pessoas(uuid)', '996d490cefbf8243ef0869a850033e70', 'auditoria_pessoas'),
-      ('public.auditoria_falhas_listar(integer,uuid)', 'ab5c2139c88b80e1aee8c7a599f2a03d', 'auditoria_falhas_listar')
+      ('public.auditoria_falhas_listar(integer,uuid)', 'ab5c2139c88b80e1aee8c7a599f2a03d', 'auditoria_falhas_listar'),
+      ('public.auditoria_registrar_exportacao(jsonb,integer)', 'cf2f5a19f61b4a135eb6eb6223c2b252', 'auditoria_registrar_exportacao')
     ) AS x(sig, depois, nome) LOOP
     IF to_regprocedure(r.sig) IS NOT NULL THEN
       v := md5(pg_get_functiondef(to_regprocedure(r.sig)));
@@ -139,7 +143,7 @@ BEGIN
   IF _tabela IS NULL OR btrim(_tabela) = '' THEN
     RETURN 'outros';
   END IF;
-  IF _tabela IN ('tenants', 'system_settings') THEN
+  IF _tabela IN ('tenants', 'system_settings', 'audit_log') THEN
     RETURN 'sistema';
   END IF;
   IF _tabela IN ('users', 'user_roles', 'user_permissions', 'papeis', 'profiles', 'user_ui_prefs') OR starts_with(_tabela, 'papel_') THEN
@@ -287,7 +291,7 @@ BEGIN
   ELSIF position(': ' IN v_n) > 0 THEN
     v_suf := btrim((regexp_match(v_n, ':\s([^:]*)$'))[1]);
   END IF;
-  RETURN v_suf = ANY (ARRAY['consumo', 'perda (%)', 'qtd folhas', 'metragem planejada', 'tamanho da folha', 'a enviar', 'a separar', 'enviada (m)', 'baixada (m)', 'falta (m)', 'variantes', 'processadas', 'cads', 'metros', 'adiadas', 'erros', 'cads com falta', 'produtos novos', 'produtos relidos', 'fotos descartadas', 'fotos ausentes', 'cards enviados', 'cards pulados', 'avisos', 'quantidade pedida', 'quantidade recebida', 'rendimento', 'rolos planejados'])
+  RETURN v_suf = ANY (ARRAY['consumo', 'perda (%)', 'qtd folhas', 'metragem planejada', 'tamanho da folha', 'a enviar', 'a separar', 'enviada (m)', 'baixada (m)', 'falta (m)', 'variantes', 'processadas', 'cads', 'metros', 'adiadas', 'erros', 'cads com falta', 'produtos novos', 'produtos relidos', 'fotos descartadas', 'fotos ausentes', 'cards enviados', 'cards pulados', 'avisos', 'quantidade pedida', 'quantidade recebida', 'rendimento', 'rolos planejados', 'linhas exportadas', 'filtros usados'])
       OR v_n ~ '^(grade )?v[0-9]+ [^ ]+$'
       OR (_tabela = 'modelo_skus' AND v_k ~ '#[0-9a-f]{8}$');
 END
@@ -506,7 +510,7 @@ BEGIN
   IF _verbos IS NULL OR cardinality(_verbos) = 0 THEN
     RETURN 'editou';
   END IF;
-  FOREACH v IN ARRAY ARRAY['fechou_custo', 'reabriu_custo', 'fechou_preco_varejo', 'reabriu_preco_varejo', 'fechou_preco_atacado', 'reabriu_preco_atacado', 'fechou_lacrado', 'reabriu_lacrado', 'lancou', 'desfez_lancamento', 'enviou_explosao', 'voltou_desenvolvimento', 'enviou_pcp', 'reverteu_corte', 'alterou_baixa', 'refez_baixa', 'pagou', 'desfez_pagamento', 'recebeu', 'desmarcou_recebimento', 'confirmou_cq', 'desmarcou_cq', 'confirmou_direcionamento', 'confirmou_otb', 'aprovou', 'reprovou', 'cancelou', 'verificou', 'baixou_os', 'mudou_etapa'] LOOP
+  FOREACH v IN ARRAY ARRAY['fechou_custo', 'reabriu_custo', 'fechou_preco_varejo', 'reabriu_preco_varejo', 'fechou_preco_atacado', 'reabriu_preco_atacado', 'fechou_lacrado', 'reabriu_lacrado', 'lancou', 'desfez_lancamento', 'enviou_explosao', 'voltou_desenvolvimento', 'enviou_pcp', 'reverteu_corte', 'alterou_baixa', 'refez_baixa', 'pagou', 'desfez_pagamento', 'recebeu', 'desmarcou_recebimento', 'confirmou_cq', 'desmarcou_cq', 'confirmou_direcionamento', 'confirmou_otb', 'aprovou', 'reprovou', 'cancelou', 'verificou', 'baixou_os', 'exportou', 'mudou_etapa'] LOOP
     IF v = ANY (_verbos) THEN
       RETURN v;
     END IF;
@@ -671,7 +675,7 @@ BEGIN
     END IF;
     SELECT array_agg(x) INTO v_vs FROM jsonb_array_elements_text(_f -> 'verbos') AS x;
     IF v_vs IS NOT NULL THEN
-      IF EXISTS (SELECT 1 FROM unnest(v_vs) AS x WHERE x <> ALL (ARRAY['criou', 'editou', 'excluiu', 'salvou', 'enviou_explosao', 'voltou_desenvolvimento', 'enviou_pcp', 'reverteu_corte', 'lancou', 'desfez_lancamento', 'fechou_custo', 'reabriu_custo', 'fechou_preco_varejo', 'reabriu_preco_varejo', 'fechou_preco_atacado', 'reabriu_preco_atacado', 'fechou_lacrado', 'reabriu_lacrado', 'mudou_etapa', 'aprovou', 'reprovou', 'recebeu', 'cancelou', 'desmarcou_recebimento', 'pagou', 'desfez_pagamento', 'confirmou_cq', 'desmarcou_cq', 'confirmou_direcionamento', 'confirmou_otb', 'verificou', 'baixou_os', 'alterou_baixa', 'refez_baixa'])) THEN
+      IF EXISTS (SELECT 1 FROM unnest(v_vs) AS x WHERE x <> ALL (ARRAY['criou', 'editou', 'excluiu', 'salvou', 'enviou_explosao', 'voltou_desenvolvimento', 'enviou_pcp', 'reverteu_corte', 'lancou', 'desfez_lancamento', 'fechou_custo', 'reabriu_custo', 'fechou_preco_varejo', 'reabriu_preco_varejo', 'fechou_preco_atacado', 'reabriu_preco_atacado', 'fechou_lacrado', 'reabriu_lacrado', 'mudou_etapa', 'aprovou', 'reprovou', 'recebeu', 'cancelou', 'desmarcou_recebimento', 'pagou', 'desfez_pagamento', 'confirmou_cq', 'desmarcou_cq', 'confirmou_direcionamento', 'confirmou_otb', 'verificou', 'baixou_os', 'alterou_baixa', 'refez_baixa', 'exportou'])) THEN
         RAISE EXCEPTION 'auditoria_filtro_invalido: verbos' USING ERRCODE = 'P0001';
       END IF;
       v_w := v_w || format('(a.verbo = ANY (%1$L::text[]) OR (a.verbo IS NULL AND public._auditoria_verbo_ef(NULL, a.acao, a.tabela, a.dados) = ANY (%1$L::text[])))', v_vs);
@@ -1042,6 +1046,86 @@ BEGIN
 END
 $function$;
 
+-- auditoria_registrar_exportacao
+CREATE OR REPLACE FUNCTION public.auditoria_registrar_exportacao(_filtros jsonb DEFAULT '{}'::jsonb, _linhas integer DEFAULT NULL::integer)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_super boolean;
+  v_tenant uuid;
+  v_mask boolean;
+  v_f jsonb;
+  v_x text;
+  v_tid uuid;
+  v_flt jsonb := '{}'::jsonb;
+BEGIN
+  -- Registra na PROPRIA Auditoria que alguem exportou o Excel (desenho 4.7: ate 5.000 linhas por vez; o exportar fica registrado). A tela chama ANTES de baixar o arquivo: se esta funcao
+  -- falhar (sem permissao, filtro ou numero invalido, registro que nao grava), nao ha exportacao. Quem pode: o MESMO de auditoria_listar (_auditoria_pode_loja; sem permissao, 42501
+  -- `sem_permissao_ver: auditoria`); quem nao e super admin e esta sem loja ativa tambem recebe a recusa (nao ve nada, nao exporta nada). Os filtros passam pela MESMA validacao do
+  -- auditoria_listar (_auditoria_where: chave desconhecida, busca curta, verbo/area fora do vocabulario, data, pessoa e loja invalidos = P0001 com a mesma mensagem). Loja do registro:
+  -- quem nao e super admin grava na PROPRIA loja (o filtro de outra loja e ignorado e nem e guardado); super admin com filtro de loja grava na loja do filtro; sem filtro de loja, linha
+  -- sem loja (o que o registro de auditoria ja aceita; so o super admin enxerga). Guarda UMA linha (_audit_acao, autor e hora do servidor, acao critica: se nao gravar, a funcao falha
+  -- com `auditoria_obrigatoria: audit_log`): o numero de linhas e os filtros usados (so as 8 chaves que o listar conhece; vazio e o padrao nao entram; a busca e cortada em 100
+  -- caracteres). Nao guarda o conteudo exportado nem valor de custo; a busca digitada segue a mascara de sempre na leitura. A descricao nao tem algarismo (nao e remontada na leitura).
+  IF NOT coalesce(public._auditoria_pode_loja(), false) THEN
+    RAISE EXCEPTION 'sem_permissao_ver: auditoria' USING ERRCODE = '42501';
+  END IF;
+  v_super := coalesce(public.is_super_admin(), false);
+  v_tenant := public.get_user_tenant_id();
+  v_mask := NOT (v_super OR coalesce(public.is_tenant_admin(), false) OR coalesce(public._pode_ver_custos(), false));
+  IF NOT v_super AND (v_tenant IS NULL OR v_tenant = '00000000-0000-0000-0000-000000000000'::uuid) THEN
+    RAISE EXCEPTION 'sem_permissao_ver: auditoria' USING ERRCODE = '42501';
+  END IF;
+  IF _linhas IS NULL OR _linhas < 0 OR _linhas > 5000 THEN
+    RAISE EXCEPTION 'auditoria_exportacao_invalida: linhas' USING ERRCODE = 'P0001';
+  END IF;
+  v_f := coalesce(_filtros, '{}'::jsonb);
+  PERFORM public._auditoria_where(v_f, v_super, v_tenant, v_mask);
+  -- loja do registro (o tenant_id do filtro ja foi validado como uuid acima; so conta para o super admin)
+  IF v_super THEN
+    v_x := nullif(btrim(v_f ->> 'tenant_id'), '');
+    v_tid := CASE WHEN v_x IS NULL THEN NULL ELSE v_x::uuid END;
+  ELSE
+    v_tid := v_tenant;
+  END IF;
+  -- os filtros usados: so os 8 que o listar conhece, sem vazio e sem o padrao
+  v_x := nullif(btrim(v_f ->> 'busca'), '');
+  IF v_x IS NOT NULL THEN
+    v_flt := v_flt || jsonb_build_object('busca', left(v_x, 100));
+  END IF;
+  v_x := nullif(btrim(v_f ->> 'user_id'), '');
+  IF v_x IS NOT NULL THEN
+    v_flt := v_flt || jsonb_build_object('user_id', CASE WHEN lower(v_x) = 'sistema' THEN 'sistema' ELSE v_x END);
+  END IF;
+  v_x := nullif(btrim(v_f ->> 'de'), '');
+  IF v_x IS NOT NULL THEN
+    v_flt := v_flt || jsonb_build_object('de', v_x);
+  END IF;
+  v_x := nullif(btrim(v_f ->> 'ate'), '');
+  IF v_x IS NOT NULL THEN
+    v_flt := v_flt || jsonb_build_object('ate', v_x);
+  END IF;
+  IF jsonb_typeof(v_f -> 'verbos') = 'array' AND jsonb_array_length(v_f -> 'verbos') > 0 THEN
+    v_flt := v_flt || jsonb_build_object('verbos', v_f -> 'verbos');
+  END IF;
+  IF jsonb_typeof(v_f -> 'areas') = 'array' AND jsonb_array_length(v_f -> 'areas') > 0 THEN
+    v_flt := v_flt || jsonb_build_object('areas', v_f -> 'areas');
+  END IF;
+  IF lower(coalesce(v_f ->> 'mostrar_sistema', 'false')) = 'true' THEN
+    v_flt := v_flt || jsonb_build_object('mostrar_sistema', true);
+  END IF;
+  IF v_super AND v_tid IS NOT NULL THEN
+    v_flt := v_flt || jsonb_build_object('tenant_id', v_tid);
+  END IF;
+  PERFORM public._audit_acao('exportou', 'Auditoria', 'audit_log', NULL, v_tid, 'Exportou a Auditoria para Excel',
+    jsonb_build_object('Linhas exportadas', jsonb_build_object('de', NULL, 'para', _linhas),
+                       'Filtros usados', jsonb_build_object('de', NULL, 'para', v_flt)), true);
+END
+$function$;
+
 REVOKE EXECUTE ON FUNCTION public._auditoria_area(text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public._auditoria_area(text) TO service_role;
 REVOKE EXECUTE ON FUNCTION public._auditoria_campo_sensivel(text,text) FROM PUBLIC, anon, authenticated;
@@ -1082,6 +1166,8 @@ REVOKE EXECUTE ON FUNCTION public.auditoria_pessoas(uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.auditoria_pessoas(uuid) TO authenticated, service_role;
 REVOKE EXECUTE ON FUNCTION public.auditoria_falhas_listar(integer,uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.auditoria_falhas_listar(integer,uuid) TO authenticated, service_role;
+REVOKE EXECUTE ON FUNCTION public.auditoria_registrar_exportacao(jsonb,integer) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.auditoria_registrar_exportacao(jsonb,integer) TO authenticated, service_role;
 
 -- historico_modelo: JA EXISTIA (20261231120000); CREATE OR REPLACE preserva a ACL (authenticated + service_role; sem anon/PUBLIC)
 CREATE OR REPLACE FUNCTION public.historico_modelo(_modelo_id uuid)
@@ -1185,10 +1271,10 @@ DECLARE
   v text;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-      ('public._auditoria_area(text)', '8ee7861b2df3a8b3aeadf4355534a1ea', '_auditoria_area'),
+      ('public._auditoria_area(text)', 'e961103cf0f1f5c2ca0adcad6880dca4', '_auditoria_area'),
       ('public._auditoria_campo_sensivel(text,text)', 'c6d0f759294b4f8e1aed5e37c7250587', '_auditoria_campo_sensivel'),
       ('public._auditoria_sem_valor(text)', 'be87516a15b32f29fb8982f89462f8cb', '_auditoria_sem_valor'),
-      ('public._auditoria_numjson_ok(text,text)', 'd123abe20477c23ca402dc51fccf635d', '_auditoria_numjson_ok'),
+      ('public._auditoria_numjson_ok(text,text)', '174c19ff1ae94ea7658a40e10e1eac09', '_auditoria_numjson_ok'),
       ('public._auditoria_dados_mascarados(text,jsonb,integer)', '178a44acc89ac8fa82e41a2b1d8ea017', '_auditoria_dados_mascarados'),
       ('public._auditoria_rotulo_ef(text,text)', '1b7467e4f96ba1ab45b4db1f10dff00d', '_auditoria_rotulo_ef'),
       ('public._auditoria_descricao_segura(text,text,text,text)', '200b6e979a9117e1a2d8d70d266eb9ac', '_auditoria_descricao_segura'),
@@ -1196,15 +1282,16 @@ BEGIN
       ('public._auditoria_pessoa_nome(uuid,text,text,text,text)', 'b17a9580cfcf02b8d059a731287f92bb', '_auditoria_pessoa_nome'),
       ('public._auditoria_chave(uuid,timestamp with time zone,uuid,text,uuid)', '076e8caa0deb7ed4d527893ef811c0bf', '_auditoria_chave'),
       ('public._auditoria_verbo_ef(text,text,text,jsonb)', '8ad42d761e8daf02791b8a3bf6d21506', '_auditoria_verbo_ef'),
-      ('public._auditoria_verbo_grupo(text[])', 'b3faff98bf58ffcac51d8e05d575ccb3', '_auditoria_verbo_grupo'),
+      ('public._auditoria_verbo_grupo(text[])', 'dd93846507b7eb4bd4ae2020a1bbeb2e', '_auditoria_verbo_grupo'),
       ('public._auditoria_busca_modelos(text,boolean,uuid,uuid)', 'c0cdca5648f3657097f64422b1182c26', '_auditoria_busca_modelos'),
       ('public._auditoria_pode_loja()', '58cb0d3d4a38dc2cf3548a1d72d75811', '_auditoria_pode_loja'),
-      ('public._auditoria_where(jsonb,boolean,uuid,boolean)', '0baee379c7df50313d4135225f6d64fe', '_auditoria_where'),
+      ('public._auditoria_where(jsonb,boolean,uuid,boolean)', 'f34d5f361e5ba5798f4d8d0381079872', '_auditoria_where'),
       ('public._auditoria_sql_chaves(text,timestamp with time zone,timestamp with time zone,timestamp with time zone,text,integer)', 'dd18aed86c4ea3ef86645d3a19228e9a', '_auditoria_sql_chaves'),
       ('public._auditoria_sql_linhas(text,text[],timestamp with time zone,timestamp with time zone,boolean,integer)', '328513ff0eb4b4afef848a2c4bf0e6a3', '_auditoria_sql_linhas'),
       ('public.auditoria_listar(jsonb,jsonb,integer)', '67306c6e65933479a6b64829f869e43f', 'auditoria_listar'),
       ('public.auditoria_pessoas(uuid)', '996d490cefbf8243ef0869a850033e70', 'auditoria_pessoas'),
-      ('public.auditoria_falhas_listar(integer,uuid)', 'ab5c2139c88b80e1aee8c7a599f2a03d', 'auditoria_falhas_listar')
+      ('public.auditoria_falhas_listar(integer,uuid)', 'ab5c2139c88b80e1aee8c7a599f2a03d', 'auditoria_falhas_listar'),
+      ('public.auditoria_registrar_exportacao(jsonb,integer)', 'cf2f5a19f61b4a135eb6eb6223c2b252', 'auditoria_registrar_exportacao')
     ) AS x(sig, depois, nome) LOOP
     IF to_regprocedure(r.sig) IS NULL THEN
       RAISE EXCEPTION 'audg650_pos: % nao existe', r.sig USING ERRCODE = 'P0001';
@@ -1221,8 +1308,8 @@ BEGIN
        OR NOT has_function_privilege('service_role', to_regprocedure(r.sig), 'EXECUTE') THEN
       RAISE EXCEPTION 'audg650_pos: % com EXECUTE errado (anon/PUBLIC nao; service_role sim)', r.sig USING ERRCODE = 'P0001';
     END IF;
-    IF (r.nome IN ('auditoria_listar', 'auditoria_pessoas', 'auditoria_falhas_listar')) <> has_function_privilege('authenticated', to_regprocedure(r.sig), 'EXECUTE') THEN
-      RAISE EXCEPTION 'audg650_pos: % com EXECUTE de authenticated errado (so as 3 publicas)', r.sig USING ERRCODE = 'P0001';
+    IF (r.nome IN ('auditoria_listar', 'auditoria_pessoas', 'auditoria_falhas_listar', 'auditoria_registrar_exportacao')) <> has_function_privilege('authenticated', to_regprocedure(r.sig), 'EXECUTE') THEN
+      RAISE EXCEPTION 'audg650_pos: % com EXECUTE de authenticated errado (so as 4 publicas)', r.sig USING ERRCODE = 'P0001';
     END IF;
   END LOOP;
   v := md5(pg_get_functiondef(to_regprocedure('public.historico_modelo(uuid)')));
