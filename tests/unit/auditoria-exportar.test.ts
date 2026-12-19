@@ -212,6 +212,16 @@ describe("linhasDoExcel — 1 linha do Excel por linha da Auditoria", () => {
     expect(l[9]).toContain("12");
   });
 
+  it("M-2: várias alterações na mesma célula são separadas por \" | \" VISÍVEL (o `xlsx` comum não grava quebra de linha: um \\n viraria uma linha só, emendada)", () => {
+    const g = grupo("a", 1);
+    g.linhas[0] = linha(1, { dados: { quantidade: { tipo: "troca", de: 10, para: 12 }, status: { tipo: "troca", de: "aberto", para: "pago" } } });
+    const [l] = linhasDoExcel([g], CTX);
+    expect(l[9]).not.toContain("\n");
+    expect(l[9].split(" | ")).toHaveLength(2);
+    expect(l[9]).toContain("10");
+    expect(l[9]).toContain("pago");
+  });
+
   it("um grupo com 3 linhas gera 3 linhas no Excel", () => {
     expect(linhasDoExcel([grupo("a", 3), grupo("b", 2)], CTX)).toHaveLength(5);
   });
@@ -259,6 +269,12 @@ describe("descreverFiltros e resumoDoExcel", () => {
     expect(m.get("Área")).toBeTruthy();
     expect(m.get("Loja")).toBe("Loja A");
     expect(m.get("Ações automáticas do sistema")).toBe("incluídas");
+  });
+
+  it("I-1: o produto filtrado aparece no Resumo como \"Produto\" (rótulo do grupo; sem rótulo, \"sem nome\")", () => {
+    expect(new Map(descreverFiltros({ ...FILTROS_TELA_VAZIOS, modeloId: "5a1e0000-0000-4000-8000-0000000000aa", modeloRotulo: "REF 4821" }, nomes)).get("Produto")).toBe("REF 4821");
+    expect(new Map(descreverFiltros({ ...FILTROS_TELA_VAZIOS, modeloId: "5a1e0000-0000-4000-8000-0000000000aa", modeloRotulo: "" }, nomes)).get("Produto")).toBe("sem nome");
+    expect(descreverFiltros({ ...FILTROS_TELA_VAZIOS, modeloRotulo: "sobra" }, nomes)).toEqual([]);
   });
 
   it("pessoa sem nome conhecido mostra o id; 'Sistema' tem texto próprio", () => {

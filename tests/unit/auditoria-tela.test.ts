@@ -83,7 +83,7 @@ const MODELO = "9b4e079e-e204-47ff-9d62-73665da9c5ee";
 function linha(o: Record<string, unknown> = {}) {
   return {
     id: "1b232014-385a-4962-9518-7a9939853507", quando: "2026-12-19T13:45:10.000200Z", acao: "editar", entidade: "Modelo", tabela: "modelos", registro_id: MODELO,
-    descricao: "Editou Modelo \"Camisa Linho\"", dados: { nome: { de: "Camisa", para: "Camisa Linho" } }, verbo: "editou", area: "planejamento", rotulo: "REF 4821 Camisa Linho",
+    descricao: "Editou Modelo \"Camisa Linho\"", dados: { nome: { de: "Camisa", para: "Camisa Linho" } }, verbo: "editou", area: "planejamento", rotulo: "REF 4821",
     modelo_id: MODELO, origem: "pessoa", motivo: null, user_id: ANA, user_nome: "Ana Admin", tenant_id: LOJA_A, oculto: false, descricao_resumida: false, ...o,
   };
 }
@@ -91,7 +91,7 @@ function grupo(o: Record<string, unknown> = {}) {
   const linhas = (o.linhas as unknown[]) ?? [linha()];
   return {
     chave: `s:5a1e0000-0000-4000-8000-000000000001|${ANA}|${LOJA_A}|${Math.floor(Math.random() * 1e6)}`, quando: "2026-12-19T13:45:10.000200Z",
-    pessoa: { user_id: ANA, nome: "Ana Admin", removida: false }, origem: "pessoa", motivo: null, verbo: "enviou_pcp", area: "planejamento", rotulo: "REF 4821 Camisa Linho",
+    pessoa: { user_id: ANA, nome: "Ana Admin", removida: false }, origem: "pessoa", motivo: null, verbo: "enviou_pcp", area: "planejamento", rotulo: "REF 4821",
     modelo_id: MODELO, tenant_id: LOJA_A, loja_nome: "Loja Teste", qtd: linhas.length, linhas_truncadas: false, ...o, linhas,
   };
 }
@@ -111,7 +111,7 @@ const G_EXCLUIU_OC = grupo({
   })],
 });
 const G_CAD_REMOVIDA = grupo({
-  chave: `t:2026-12-17T10:00:00.000000|${ANA}|${LOJA_A}`, quando: "2026-12-17T13:00:00.000000Z", verbo: "excluiu", area: "explosao", rotulo: "REF 4821 Camisa Linho",
+  chave: `t:2026-12-17T10:00:00.000000|${ANA}|${LOJA_A}`, quando: "2026-12-17T13:00:00.000000Z", verbo: "excluiu", area: "explosao", rotulo: "REF 4821",
   linhas: [linha({ id: "c1", acao: "excluir", entidade: "CAD", tabela: "cad", descricao: "Excluiu CAD \"Tecido 2\"", area: "explosao", verbo: "excluiu", dados: { nome: { de: "Tecido 2", para: null } } })],
 });
 const G_SISTEMA = grupo({
@@ -127,8 +127,8 @@ const G_OCULTO = grupo({
   })],
 });
 const G_GRANDE = grupo({
-  chave: `t:2026-12-14T10:00:00.000000|${ANA}|${LOJA_A}`, quando: "2026-12-14T13:00:00.000000Z", verbo: "salvou", area: "explosao", rotulo: "REF 77 Vestido", modelo_id: null,
-  qtd: 640, linhas_truncadas: true, linhas: [linha({ id: "g1", modelo_id: null, rotulo: "REF 77 Vestido", area: "explosao", dados: { "Botão · a separar": { de: "10", para: "12" } } })],
+  chave: `t:2026-12-14T10:00:00.000000|${ANA}|${LOJA_A}`, quando: "2026-12-14T13:00:00.000000Z", verbo: "salvou", area: "explosao", rotulo: "REF 77", modelo_id: null,
+  qtd: 640, linhas_truncadas: true, linhas: [linha({ id: "g1", modelo_id: null, rotulo: "REF 77", area: "explosao", dados: { "Botão · a separar": { de: "10", para: "12" } } })],
 });
 
 function pagina(grupos: unknown[], extra: Record<string, unknown> = {}) {
@@ -310,7 +310,7 @@ describe("lista: 1 linha por gravação, que abre os detalhes", () => {
     expect(g0).toContain("Ana Admin");
     expect(g0).toContain("19/12/2026 10:45"); // 13:45Z em America/Sao_Paulo
     expect(g0).toContain("2 alterações");
-    expect(g0).toContain("REF 4821 Camisa Linho");
+    expect(g0).toContain("REF 4821");
     expect(g0).toContain("Planejamento e Desenvolvimento");
     // as linhas só aparecem depois de abrir
     expect(q('[data-testid="auditoria-detalhe"]')).toBeNull();
@@ -369,7 +369,7 @@ describe("lista: 1 linha por gravação, que abre os detalhes", () => {
 
   it("ações sem verbo próprio (confirmar_sobra, regerar_skus_loja) chegam como 'editou' do banco e o DETALHE mostra o rótulo certo (Confirmou sobra / Regerou SKUs)", async () => {
     const G_SOBRA = grupo({
-      chave: `t:2026-12-13T10:00:00.000000|${ANA}|${LOJA_A}`, quando: "2026-12-13T13:00:00.000000Z", verbo: "editou", area: "planejamento", rotulo: "REF 4821 Camisa Linho",
+      chave: `t:2026-12-13T10:00:00.000000|${ANA}|${LOJA_A}`, quando: "2026-12-13T13:00:00.000000Z", verbo: "editou", area: "planejamento", rotulo: "REF 4821",
       linhas: [linha({ id: "sb1", acao: "confirmar_sobra", entidade: "Grade", tabela: "modelo_grades", verbo: "editou", descricao: "Confirmou sobra — Grade v1 - Azul",
         dados: { "Grade v1 - Azul - sobra confirmada": { de: null, para: "total 12 - sobram 2" } } })],
     });
@@ -522,7 +522,7 @@ describe("filtros", () => {
 
 // ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 describe("atalhos do detalhe", () => {
-  it("\"ver tudo deste produto\": busca pelo nome do produto, sem os outros filtros", async () => {
+  it("I-1 \"ver tudo deste produto\": manda `modelo_id` (nunca o rótulo como busca), sem os outros filtros, com a etiqueta \"Produto: …\" que a pessoa pode tirar", async () => {
     await abrirELer();
     await abrirFiltros();
     await clicar(botaoPorTexto("7 dias")!);
@@ -530,8 +530,30 @@ describe("atalhos do detalhe", () => {
     await aguardar(() => gruposNaTela().length > 0, "lista do período");
     await ABRIR_GRUPO(0);
     await clicar(botaoPorTexto("Ver tudo deste produto")!);
-    await aguardar(() => !!listar().find((c) => filtrosDa(c).busca === "REF 4821 Camisa Linho"), "chamada com a busca do produto");
-    expect(filtrosDa(ultimaListar()).de).toBeUndefined();
+    await aguardar(() => !!listar().find((c) => filtrosDa(c).modelo_id === MODELO), "chamada com o produto");
+    const f = filtrosDa(ultimaListar());
+    expect(f).toEqual({ modelo_id: MODELO }); // admin da loja: sem tenant_id, sem busca, sem período
+    expect(listar().some((c) => filtrosDa(c).busca !== undefined)).toBe(false);
+    expect(q('[data-testid="auditoria-etiqueta-produto"]')!.textContent).toContain("Produto: REF 4821");
+    // a pessoa tira a etiqueta: volta a lista sem produto
+    await clicar(q('button[aria-label="Tirar o filtro de produto"]')!);
+    await aguardar(() => filtrosDa(ultimaListar()).modelo_id === undefined, "lista sem o produto");
+    expect(q('[data-testid="auditoria-etiqueta-produto"]')).toBeNull();
+  });
+
+  it("I-1: o super admin manda `modelo_id` + `tenant_id` do GRUPO (nunca mistura lojas) e o Excel/Resumo diz \"Produto\"", async () => {
+    h.auth = { ...h.auth, isSuperAdmin: true, isTenantAdmin: false };
+    await abrirELer();
+    await ABRIR_GRUPO(0);
+    await clicar(botaoPorTexto("Ver tudo deste produto")!);
+    await aguardar(() => !!listar().find((c) => filtrosDa(c).modelo_id === MODELO), "chamada com o produto");
+    expect(filtrosDa(ultimaListar())).toEqual({ modelo_id: MODELO, tenant_id: LOJA_A });
+    await clicar(botaoPorTexto("Exportar Excel")!);
+    await aguardar(() => h.xlsx !== null, "arquivo gerado");
+    expect(filtrosDa(ultimaListar())).toEqual({ modelo_id: MODELO, tenant_id: LOJA_A }); // a exportação usou o MESMO filtro
+    const resumo = new Map(h.xlsx!.abas.find((a) => a.nome === "Resumo")!.matriz.map((l) => [String(l[0]), String(l[1] ?? "")]));
+    expect(resumo.get("Produto")).toBe("REF 4821");
+    expect(resumo.get("Loja")).toBe("Loja Teste");
   });
 
   it("\"ver tudo desta pessoa neste dia\": a pessoa + o dia da LOJA (13:45Z = 10:45 em São Paulo, dia 19)", async () => {

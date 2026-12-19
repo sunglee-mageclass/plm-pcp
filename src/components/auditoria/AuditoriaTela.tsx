@@ -3,9 +3,10 @@
 // NUNCA vira "nenhum registro": mostra o motivo e oferece "Tentar de novo". Leitura SÓ pelas RPCs (nunca `audit_log` direto); a guarda de acesso fica na rota.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { AlertTriangle, ArrowLeft, Download, EyeOff, ScrollText, SearchX, WifiOff } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Download, EyeOff, ScrollText, SearchX, WifiOff, X } from "lucide-react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/shared/EmptyState";
@@ -13,7 +14,7 @@ import { MobileActionBar } from "@/components/shared/MobileActionBar";
 import { SearchToggle } from "@/components/shared/filters";
 import { useActiveTenantId } from "@/hooks/useActiveTenantId";
 import { useStoreTimezone } from "@/hooks/useStoreTimezone";
-import { FILTROS_TELA_VAZIOS, montarFiltrosRpc, type FiltrosTela } from "@/lib/auditoria/filtros";
+import { FILTROS_TELA_VAZIOS, montarFiltrosRpc, textoDoProdutoFiltrado, type FiltrosTela } from "@/lib/auditoria/filtros";
 import { AuditoriaFalhasAviso } from "@/components/auditoria/AuditoriaFalhasAviso";
 import { AuditoriaFiltros } from "@/components/auditoria/AuditoriaFiltros";
 import { AuditoriaGrupo } from "@/components/auditoria/AuditoriaGrupo";
@@ -40,11 +41,17 @@ export function AuditoriaTela({ isSuperAdmin, podeVoltarAoAdmin }: { isSuperAdmi
     return () => clearTimeout(t);
   }, [buscaDigitada, filtros.busca]);
 
-  /** Atalhos do detalhe ("ver tudo deste produto / desta pessoa neste dia"): zera os outros filtros e mantém só a loja e a chave dos automáticos. */
+  /**
+   * Atalhos do detalhe ("ver tudo deste produto / desta pessoa neste dia"): zera os outros filtros e mantém só a loja e a chave dos automáticos. A loja do atalho só
+   * vale para o super admin (para os outros não existe filtro de loja: o Resumo do Excel não pode dizer "Loja" se ela não vai à RPC).
+   */
   const atalho = useCallback((parcial: Partial<FiltrosTela>) => {
-    setFiltros((f) => ({ ...FILTROS_TELA_VAZIOS, tenantId: f.tenantId, mostrarSistema: f.mostrarSistema, ...parcial }));
+    setFiltros((f) => {
+      const novo = { ...FILTROS_TELA_VAZIOS, tenantId: f.tenantId, mostrarSistema: f.mostrarSistema, ...parcial };
+      return isSuperAdmin ? novo : { ...novo, tenantId: null };
+    });
     setBuscaDigitada(parcial.busca ?? "");
-  }, []);
+  }, [isSuperAdmin]);
 
   const montados = useMemo(() => montarFiltrosRpc(filtros, { fuso, superAdmin: isSuperAdmin }), [filtros, fuso, isSuperAdmin]);
   const tenantFiltro = isSuperAdmin ? filtros.tenantId : null;
@@ -120,6 +127,22 @@ export function AuditoriaTela({ isSuperAdmin, podeVoltarAoAdmin }: { isSuperAdmi
           <AlertTitle>Ajuste o filtro</AlertTitle>
           <AlertDescription>{montados.avisos.map((a) => <p key={a.codigo}>{a.texto}</p>)}</AlertDescription>
         </Alert>
+      )}
+
+      {filtros.modeloId && (
+        <div className="flex flex-wrap items-center gap-2" data-testid="auditoria-etiqueta-produto">
+          <Badge variant="secondary" className="gap-1 pr-1">
+            <span>Produto: {textoDoProdutoFiltrado(filtros)}</span>
+            <button
+              type="button"
+              aria-label="Tirar o filtro de produto"
+              className="rounded-sm p-0.5 hover:bg-background/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
+              onClick={() => mudar({ modeloId: null, modeloRotulo: "" })}
+            >
+              <X className="h-3 w-3" />
+            </button>
+          </Badge>
+        </div>
       )}
 
       {isSuperAdmin && (

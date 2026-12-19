@@ -6,7 +6,7 @@ import { TEXTO_VALOR_OCULTO, fmtDataHoraFuso } from "@/lib/audit-legivel";
 import { paresDaLinha, rotuloOrigem, rotuloPessoa, type ContextoDeValores } from "@/lib/auditoria/agrupar";
 import { ROTULO_AREA, rotuloArea } from "@/lib/auditoria/areas";
 import { modoDaFicha, textoDoPar } from "@/lib/auditoria/ficha";
-import { PESSOA_SISTEMA, type FiltrosTela } from "@/lib/auditoria/filtros";
+import { PESSOA_SISTEMA, textoDoProdutoFiltrado, type FiltrosTela } from "@/lib/auditoria/filtros";
 import { RespostaAuditoriaInvalida, type CursorAuditoria, type GrupoAuditoria, type PaginaAuditoria } from "@/lib/auditoria/leitor";
 import { ROTULO_VERBO, rotuloVerbo, type VerboAuditoria } from "@/lib/auditoria/verbos";
 import type { AreaAuditoria } from "@/lib/auditoria/areas";
@@ -129,6 +129,9 @@ export function celulaSegura(valor: string | null | undefined): string {
   return /^[=+\-@\t\r]/.test(t) ? `'${t}` : t;
 }
 
+/** Entre as alterações da mesma célula "Alterações". */
+export const SEPARADOR_ALTERACOES = " | ";
+
 /** 1 linha do Excel por linha da Auditoria. */
 export function linhasDoExcel(grupos: readonly GrupoAuditoria[], ctx: ContextoDeValores): string[][] {
   const out: string[][] = [];
@@ -150,7 +153,8 @@ export function linhasDoExcel(grupos: readonly GrupoAuditoria[], ctx: ContextoDe
           l.rotulo ?? g.rotulo ?? "",
           l.entidade ?? "",
           l.descricao ?? "",
-          pares.map((p) => textoDoPar(modo, p)).join("\n"),
+          // separador VISÍVEL: o `xlsx` comum não grava estilo (sem `wrapText`), então um "\n" viraria uma linha só, emendada
+          pares.map((p) => textoDoPar(modo, p)).join(SEPARADOR_ALTERACOES),
           avisos.join("; "),
         ].map(celulaSegura),
       );
@@ -168,6 +172,7 @@ const diaBr = (iso: string) => {
 export function descreverFiltros(f: FiltrosTela, nomes: { pessoa: (id: string) => string | null; loja: (id: string) => string | null }): Array<[string, string]> {
   const out: Array<[string, string]> = [];
   if (f.busca.trim()) out.push(["Busca", f.busca.trim()]);
+  if (f.modeloId) out.push(["Produto", textoDoProdutoFiltrado(f)]);
   if (f.pessoa) out.push(["Pessoa", f.pessoa === PESSOA_SISTEMA ? "Sistema (ações automáticas)" : (nomes.pessoa(f.pessoa) ?? f.pessoa)]);
   if (f.deDia || f.ateDia) out.push(["Período", `${f.deDia ? diaBr(f.deDia) : "o começo"} até ${f.ateDia ? diaBr(f.ateDia) : "hoje"}`]);
   if (f.verbos.length > 0) out.push(["Ação", f.verbos.map((v) => ROTULO_VERBO[v as VerboAuditoria] ?? v).join(", ")]);

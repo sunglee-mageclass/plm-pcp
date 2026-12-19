@@ -71,7 +71,7 @@ export function AuditoriaFiltros({ filtros, onChange, onLimpar, pessoas, lojas, 
 
   const ativos = [
     filtros.pessoa !== null, filtros.verbos.length > 0, filtros.areas.length > 0, filtros.deDia !== "" || filtros.ateDia !== "",
-    lojas !== null && filtros.tenantId !== null, filtros.mostrarSistema,
+    lojas !== null && filtros.tenantId !== null, filtros.mostrarSistema, filtros.modeloId !== null,
   ].filter(Boolean).length;
 
   return (

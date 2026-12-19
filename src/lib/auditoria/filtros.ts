@@ -1,5 +1,5 @@
-// Filtros da Auditoria global: o estado da tela → o JSON que a RPC `auditoria_listar` aceita. O contrato tem EXATAMENTE 8 chaves (migration 650000, `_auditoria_where`);
-// chave fora delas é erro de tipo aqui (o banco hoje ignoraria em silêncio, mas pode passar a recusar). A lista é montada do zero, chave a chave — nunca por cópia
+// Filtros da Auditoria global: o estado da tela → o JSON que a RPC `auditoria_listar` aceita. O contrato tem EXATAMENTE 9 chaves: as 8 da migration 650000 (`_auditoria_where`)
+// + `modelo_id` (o produto, uuid — a 9ª chave que o banco ganha, §12 do relatório da Task 4); chave fora delas é erro de tipo aqui (o banco hoje ignoraria em silêncio, mas pode passar a recusar). A lista é montada do zero, chave a chave — nunca por cópia
 // do que a tela tiver a mais. O período é o dia da LOJA: `de` = meia-noite local do 1º dia, `ate` = meia-noite local do dia DEPOIS do último (janela [de, ate)).
 // Puro: sem React, sem Supabase.
 import { AREAS, type AreaAuditoria } from "@/lib/auditoria/areas";
@@ -7,9 +7,9 @@ import type { GrupoAuditoria } from "@/lib/auditoria/leitor";
 import { VERBOS_NO_FILTRO, type VerboAuditoria } from "@/lib/auditoria/verbos";
 
 /** As únicas chaves de filtro que a RPC lê. */
-export const CHAVES_FILTRO_RPC = ["busca", "user_id", "de", "ate", "verbos", "areas", "tenant_id", "mostrar_sistema"] as const;
+export const CHAVES_FILTRO_RPC = ["busca", "user_id", "de", "ate", "verbos", "areas", "tenant_id", "mostrar_sistema", "modelo_id"] as const;
 
-/** O filtro como a RPC recebe. Sem assinatura de índice: uma chave fora das 8 não compila. */
+/** O filtro como a RPC recebe. Sem assinatura de índice: uma chave fora das 9 não compila. */
 export interface FiltrosAuditoriaRpc {
   /** texto livre, 3 caracteres ou mais */
   busca?: string;
@@ -24,6 +24,8 @@ export interface FiltrosAuditoriaRpc {
   /** só tem efeito para o super admin */
   tenant_id?: string;
   mostrar_sistema?: boolean;
+  /** uuid do produto (o `modelo_id` do grupo): tudo o que é daquele produto, em qualquer tabela */
+  modelo_id?: string;
 }
 
 // Trava de tipo: a lista de chaves e o `keyof` do filtro são EXATAMENTE as mesmas (as 2 pontas). Acrescentar/tirar uma chave só de um lado não compila.
@@ -48,9 +50,22 @@ export interface FiltrosTela {
   /** loja escolhida (só super admin) ou vazio */
   tenantId: string | null;
   mostrarSistema: boolean;
+  /** produto escolhido pelo atalho "Ver tudo deste produto" (uuid) ou vazio */
+  modeloId: string | null;
+  /** o nome/REF do produto, só para a etiqueta da tela e o Resumo do Excel (NUNCA vai à RPC) */
+  modeloRotulo: string;
 }
 
-export const FILTROS_TELA_VAZIOS: FiltrosTela = { busca: "", pessoa: null, deDia: "", ateDia: "", verbos: [], areas: [], tenantId: null, mostrarSistema: false };
+export const FILTROS_TELA_VAZIOS: FiltrosTela = {
+  busca: "", pessoa: null, deDia: "", ateDia: "", verbos: [], areas: [], tenantId: null, mostrarSistema: false, modeloId: null, modeloRotulo: "",
+};
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** O texto da etiqueta/Resumo do produto escolhido (o rótulo do grupo pode vir vazio). */
+export function textoDoProdutoFiltrado(f: Pick<FiltrosTela, "modeloRotulo">): string {
+  return (f.modeloRotulo ?? "").trim() || "sem nome";
+}
 
 const CHAVES: ReadonlySet<string> = new Set(CHAVES_FILTRO_RPC);
 
@@ -136,7 +151,8 @@ function unicos<T extends string>(itens: readonly string[], aceitos: ReadonlySet
   return [...new Set(itens.filter((i) => aceitos.has(i)))] as T[];
 }
 
-export type CodigoAvisoFiltro = "busca_curta" | "data_de_invalida" | "data_ate_invalida" | "periodo_invertido" | "verbo_desconhecido" | "area_desconhecida";
+export type CodigoAvisoFiltro =
+  | "busca_curta" | "data_de_invalida" | "data_ate_invalida" | "periodo_invertido" | "verbo_desconhecido" | "area_desconhecida" | "produto_invalido";
 
 /** Um filtro que NÃO pôde ir à RPC como a pessoa pediu. `bloqueia`: com ele a consulta NÃO deve ser feita (senão a lista viria mais larga do que o pedido). */
 export interface AvisoFiltro {
@@ -192,6 +208,11 @@ export function montarFiltrosRpc(tela: FiltrosTela, ctx: { fuso: string; superAd
   }
   const loja = (tela.tenantId ?? "").trim();
   if (ctx.superAdmin && loja) f.tenant_id = loja;
+  const produto = (tela.modeloId ?? "").trim();
+  if (produto) {
+    if (UUID_RE.test(produto)) f.modelo_id = produto;
+    else avisos.push({ codigo: "produto_invalido", texto: "O produto do filtro não é válido. Tire a etiqueta do produto e escolha de novo.", bloqueia: true });
+  }
   if (tela.mostrarSistema === true) f.mostrar_sistema = true;
   return { filtros: f, avisos, podeConsultar: !avisos.some((a) => a.bloqueia) };
 }
@@ -199,13 +220,13 @@ export function montarFiltrosRpc(tela: FiltrosTela, ctx: { fuso: string; superAd
 // ── atalhos do detalhe do grupo ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /**
- * "Ver tudo deste produto": o banco NÃO tem filtro por produto, então o atalho busca pelo nome do produto (`rotulo` do grupo). Sem produto no grupo, ou nome curto
- * demais para a busca (menos de 3 letras), não há atalho (`null`).
+ * "Ver tudo deste produto": o filtro por PRODUTO do banco (`modelo_id`, a 9ª chave) com o `modelo_id` e a loja do GRUPO — não a busca pelo rótulo (o rótulo do grupo é
+ * o do registro mais recente, de qualquer tabela: "Parcela 1", nº de pedido…, e acharia outros produtos). O rótulo só alimenta a etiqueta "Produto: …" e o Resumo do Excel.
+ * Sem produto no grupo não há atalho (`null`). A loja só vale para o super admin (para os outros a tela não a envia).
  */
-export function filtroVerTudoDoProduto(g: Pick<GrupoAuditoria, "modeloId" | "rotulo">): Partial<FiltrosTela> | null {
-  const nome = (g.rotulo ?? "").trim();
-  if (!g.modeloId || nome.length < TAMANHO_MINIMO_BUSCA) return null;
-  return { busca: nome };
+export function filtroVerTudoDoProduto(g: Pick<GrupoAuditoria, "modeloId" | "rotulo" | "tenantId">): Partial<FiltrosTela> | null {
+  if (!g.modeloId) return null;
+  return { modeloId: g.modeloId, modeloRotulo: (g.rotulo ?? "").trim(), tenantId: g.tenantId ?? null };
 }
 
 /** "Ver tudo desta pessoa neste dia": a pessoa (ou "sistema") + o dia da loja em que o grupo aconteceu. Sem pessoa ou sem data legível, não há atalho (`null`). */

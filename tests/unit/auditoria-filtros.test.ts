@@ -20,6 +20,7 @@ const SQL_LEITURA = readFileSync("supabase/migrations/20261231650000_auditoria_l
 const SP = "America/Sao_Paulo";
 const UID = "301cb509-1111-4222-8333-444455556666";
 const TID = "9f8e7d6c-aaaa-4bbb-8ccc-ddddeeeeffff";
+const MOD = "5a1e0000-0000-4000-8000-0000000000aa";
 
 const tela = (p: Partial<FiltrosTela> = {}): FiltrosTela => ({ ...FILTROS_TELA_VAZIOS, ...p });
 /** só o JSON da RPC (os avisos têm bloco próprio mais abaixo) */
@@ -29,18 +30,21 @@ const comoSuper = { fuso: SP, superAdmin: true };
 const avisosDe = (t: FiltrosTela, ctx = comoAdmin) => montarFiltrosRpc(t, ctx).avisos.map((a) => a.codigo);
 
 describe("contrato dos filtros da RPC auditoria_listar", () => {
-  it("são exatamente 8 chaves, as mesmas que a 650000 lê (anti-drift TS ⇄ SQL)", () => {
-    expect([...CHAVES_FILTRO_RPC].sort()).toEqual(["areas", "ate", "busca", "de", "mostrar_sistema", "tenant_id", "user_id", "verbos"]);
+  it("são 9 chaves: as 8 que a 650000 lê + `modelo_id` (a 9ª, que o banco ganha — §12 do relatório da Task 4); anti-drift TS ⇄ SQL", () => {
+    expect([...CHAVES_FILTRO_RPC].sort()).toEqual(["areas", "ate", "busca", "de", "modelo_id", "mostrar_sistema", "tenant_id", "user_id", "verbos"]);
     const i = SQL_LEITURA.indexOf("FUNCTION public._auditoria_where");
     const corpo = SQL_LEITURA.slice(i, SQL_LEITURA.indexOf("$function$;", i));
     const lidas = new Set([...corpo.matchAll(/_f\s*(?:->>|->|\?)\s*'([a-z_]+)'/g)].map((m) => m[1]));
-    expect([...lidas].sort()).toEqual([...CHAVES_FILTRO_RPC].sort());
+    // tudo o que o SQL desta pasta lê tem de estar no TS; e a ÚNICA chave do TS que o SQL desta pasta ainda pode não ler é `modelo_id` (quando a migration nova chegar, o teste segue valendo)
+    for (const k of lidas) expect((CHAVES_FILTRO_RPC as readonly string[]).includes(k), `o SQL lê "${k}" e o TS não a tem`).toBe(true);
+    const soNoTs = (CHAVES_FILTRO_RPC as readonly string[]).filter((k) => !lidas.has(k));
+    expect(soNoTs.every((k) => k === "modelo_id"), `só no TS: ${soNoTs.join(",")}`).toBe(true);
   });
 
   it("filtrosRpcValidos: aceita só objeto com chaves do contrato; chave de fora é erro", () => {
     expect(filtrosRpcValidos({})).toBe(true);
     expect(filtrosRpcValidos({ busca: "abc", mostrar_sistema: true })).toBe(true);
-    expect(filtrosRpcValidos({ modelo_id: UID })).toBe(false);
+    expect(filtrosRpcValidos({ modelo_id: UID })).toBe(true);
     expect(filtrosRpcValidos({ busca: "abc", outra: 1 })).toBe(false);
     expect(filtrosRpcValidos(null)).toBe(false);
     expect(filtrosRpcValidos([])).toBe(false);
@@ -52,12 +56,12 @@ describe("contrato dos filtros da RPC auditoria_listar", () => {
   });
 
   it("monta SÓ chaves do contrato, nunca copia o que a tela tenha a mais", () => {
-    const comLixo = { ...tela({ busca: "camisa" }), modeloId: UID, outraCoisa: 1 } as unknown as FiltrosTela;
+    const comLixo = { ...tela({ busca: "camisa" }), outraCoisa: 1, produto_id: UID } as unknown as FiltrosTela;
     const r = montar(comLixo, comoAdmin);
     expect(r).toEqual({ busca: "camisa" });
     expect(filtrosRpcValidos(r)).toBe(true);
     const cheio = montar(
-      tela({ busca: "camisa", pessoa: UID, deDia: "2026-12-10", ateDia: "2026-12-12", verbos: ["pagou"], areas: ["financeiro"], tenantId: TID, mostrarSistema: true }),
+      tela({ busca: "camisa", pessoa: UID, deDia: "2026-12-10", ateDia: "2026-12-12", verbos: ["pagou"], areas: ["financeiro"], tenantId: TID, modeloId: MOD, modeloRotulo: "REF 1", mostrarSistema: true }),
       comoSuper,
     );
     expect(filtrosRpcValidos(cheio)).toBe(true);
@@ -240,23 +244,36 @@ function grupo(p: Partial<GrupoAuditoria> = {}): GrupoAuditoria {
   return {
     chave: "s:1", quando: "2026-12-19T13:30:00+00:00",
     pessoa: { userId: UID, nome: "Maria", removida: false },
-    origem: "pessoa", motivo: null, verbo: "editou", area: "planejamento", rotulo: "Camisa Linho", modeloId: "m1", tenantId: TID, lojaNome: "Loja A",
+    origem: "pessoa", motivo: null, verbo: "editou", area: "planejamento", rotulo: "Camisa Linho", modeloId: MOD, tenantId: TID, lojaNome: "Loja A",
     qtd: 1, linhasTruncadas: false, linhas: [], ...p,
   };
 }
 
 describe("atalhos: ver tudo deste produto / desta pessoa neste dia", () => {
-  it("ver tudo deste produto: não existe filtro por modelo_id, então usa a BUSCA com o nome do produto", () => {
+  it("I-1 ver tudo deste produto: manda o `modelo_id` e a loja do GRUPO (nunca o rótulo como busca); o rótulo só vai para a etiqueta", () => {
     const f = filtroVerTudoDoProduto(grupo({ rotulo: "Camisa Linho" }));
-    expect(f).not.toBeNull();
-    expect(montar({ ...FILTROS_TELA_VAZIOS, ...f! }, comoAdmin)).toEqual({ busca: "Camisa Linho" });
+    expect(f).toEqual({ modeloId: MOD, modeloRotulo: "Camisa Linho", tenantId: TID });
+    // super admin: modelo_id + tenant_id; sem busca
+    expect(montar({ ...FILTROS_TELA_VAZIOS, ...f! }, comoSuper)).toEqual({ modelo_id: MOD, tenant_id: TID });
+    // admin da loja: só modelo_id (a loja é a dele; o banco ignoraria tenant_id)
+    expect(montar({ ...FILTROS_TELA_VAZIOS, ...f! }, comoAdmin)).toEqual({ modelo_id: MOD });
   });
 
-  it("ver tudo deste produto: sem produto no grupo (ou nome curto demais para buscar) não oferece o atalho", () => {
+  it("I-1: rótulo vazio ou curto NÃO tira o atalho (não depende mais da busca de 3 letras); só falta de produto no grupo", () => {
+    expect(filtroVerTudoDoProduto(grupo({ rotulo: "AB" }))).toEqual({ modeloId: MOD, modeloRotulo: "AB", tenantId: TID });
+    expect(filtroVerTudoDoProduto(grupo({ rotulo: null }))?.modeloId).toBe(MOD);
+    expect(filtroVerTudoDoProduto(grupo({ rotulo: "  " }))?.modeloRotulo).toBe("");
     expect(filtroVerTudoDoProduto(grupo({ modeloId: null }))).toBeNull();
-    expect(filtroVerTudoDoProduto(grupo({ rotulo: null }))).toBeNull();
-    expect(filtroVerTudoDoProduto(grupo({ rotulo: "  " }))).toBeNull();
-    expect(filtroVerTudoDoProduto(grupo({ rotulo: "AB" }))).toBeNull();
+  });
+
+  it("I-1: `modelo_id` que não é uuid BLOQUEIA a consulta (o banco recusaria) e vira aviso — nunca vai à RPC", () => {
+    const r = montarFiltrosRpc(tela({ modeloId: "m1" }), comoAdmin);
+    expect(r.filtros).toEqual({});
+    expect(r.podeConsultar).toBe(false);
+    expect(r.avisos.map((a) => a.codigo)).toEqual(["produto_invalido"]);
+    expect(montarFiltrosRpc(tela({ modeloId: MOD.toUpperCase() }), comoAdmin).filtros).toEqual({ modelo_id: MOD.toUpperCase() });
+    expect(montarFiltrosRpc(tela({ modeloId: "" }), comoAdmin).podeConsultar).toBe(true);
+    expect(montarFiltrosRpc(tela({ modeloId: null }), comoAdmin).filtros).toEqual({});
   });
 
   it("desta pessoa neste dia: a pessoa + o dia da loja (13:30Z = 10:30 em SP; 02:00Z já é o dia anterior)", () => {
