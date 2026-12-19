@@ -57,8 +57,12 @@ export const LOSSG_ARQUIVOS: Record<LossgId, LossgArquivos> = {
 export interface LossgBloco {
   /** Uma das funções de `MD5` (a que diz "o bloco está vivo"). */
   sentinela: string;
-  /** md5 ANTES (null = função NOVA, criada pelo bloco) e DEPOIS de cada função que o bloco cria/redefine (assinatura completa com `public.`). */
-  MD5: Record<string, { antes: string | null; depois: string }>;
+  /**
+   * md5 ANTES (null = função NOVA, criada pelo bloco) e DEPOIS de cada função que o bloco cria/redefine (assinatura completa com `public.`).
+   * `antes` = o texto da CÓPIA local; `antesOficial` (só quando difere) = o texto OFICIAL das migrations antigas, o de PRODUÇÃO (a cópia, recriada com `supabase db dump`, perdeu as linhas `--` da coluna 0
+   * do corpo: mesma lógica, md5 diferente — molde do commit 520da435). A ida aceita os dois ANTES e o `_down` devolve o oficial.
+   */
+  MD5: Record<string, { antes: string | null; depois: string; antesOficial?: string }>;
   /** GUC de confirmação do `_down_drop` (`SET LOCAL <guc> = 'sim'`), quando o bloco tem `drop`. */
   dropGuc?: string;
 }
@@ -79,8 +83,8 @@ export const LOSSG_REG: Partial<Record<LossgId, LossgBloco>> = {
   "410000": {
     sentinela: "public._insumos_padrao_aplicar(uuid)",
     MD5: {
-      "public._insumos_padrao_aplicar(uuid)": { antes: "21ef2312ed1e7ac86c6fa931ae5b25d5", depois: "228acfb9554b730969cffc2ddfa6ce85" },
-      "public.salvar_insumos_iniciais(uuid,jsonb)": { antes: "c174ac10e95c1902354d18a2ef80b5e7", depois: "80d8d5086c2a43d77ac84586ea24d8d6" },
+      "public._insumos_padrao_aplicar(uuid)": { antes: "21ef2312ed1e7ac86c6fa931ae5b25d5", antesOficial: "8e51a47dadb9b56970e2903f2bf2624f", depois: "cb43e5a85e9c28487d446d1a8040c097" },
+      "public.salvar_insumos_iniciais(uuid,jsonb)": { antes: "c174ac10e95c1902354d18a2ef80b5e7", antesOficial: "44da042744bc302a7b129201de93aeac", depois: "fc4bfee5ccb47165b5d88116a6458c66" },
     },
   },
   // 420000 (Task 6): a Explosão aceita linha vazia, o envio sem conferência é bloqueado e o Salvar entra na Auditoria. Gerador: .superpowers/sdd/2026-12-18-loss-geral/mig/gen_420000.py
@@ -326,8 +330,8 @@ export async function dropLossgSePreciso(c: Client): Promise<void> {
 export function md5LossgSucessor(sig: string, pinado: string, sucessoras: readonly LossgSucessora[] = LOSSG_SUCESSORAS): string[] {
   const chave = sig.startsWith("public.") ? sig : "public." + sig;
   const out = [pinado];
-  const entra = (m: { antes: string | null; depois: string } | undefined) => {
-    if (m && m.antes !== null && out.includes(m.antes) && !out.includes(m.depois)) out.push(m.depois);
+  const entra = (m: { antes: string | null; depois: string; antesOficial?: string } | undefined) => {
+    if (m && m.antes !== null && (out.includes(m.antes) || (m.antesOficial !== undefined && out.includes(m.antesOficial))) && !out.includes(m.depois)) out.push(m.depois);
   };
   for (const id of LOSSG_ORDEM) entra(LOSSG_REG[id]?.MD5[chave]);
   for (const s of sucessoras) entra(s.MD5[chave]); // as sucessoras (outra frente por cima) seguem a cadeia, na ordem do registro

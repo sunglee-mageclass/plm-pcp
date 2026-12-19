@@ -4,6 +4,9 @@
 // Gerador: .superpowers/sdd/2026-12-18-loss-geral/mig/gen_410000.py. Arquivo PRÓPRIO (não depende de a 420000/430000/440000 existirem ou não). Rodar UM arquivo por vez, SÓ na cópia local
 // (ehBancoLocal), cada caso em txn revertida (withTx). A ida/volta entram pelo `aplicarArquivo` (mig-txn: sem BEGIN/COMMIT, NUNCA \i).
 // Conceito do dono: o padrão vale SÓ para item NOVO; item que já existe não muda quando a loja troca o %; vazio na loja = 0 (como hoje).
+// DOIS ANTES (revisão do Opus, 19/dez; molde do commit 520da435): a CÓPIA local (texto sem as linhas `--` da coluna 0 do corpo, md5 21ef2312…/c174ac10…) e o texto OFICIAL de PRODUÇÃO (o da 20261103175000, com
+// os comentários, md5 8e51a47d…/44da0427…). A ida aceita os dois e grava UM DEPOIS; o `_down` aceita oficial, cópia ou DEPOIS e devolve o OFICIAL (o `20261103175000_down` pina esse md5). Com o gancho
+// LOSSG_TXN=1 o "antes" do teste é o OFICIAL (o `_down` o devolve); sem o gancho é o da cópia: `estadoAntes` aceita os dois.
 import { describe, it, expect } from "vitest";
 import type { Client } from "pg";
 import { existsSync, readFileSync } from "node:fs";
@@ -20,9 +23,30 @@ const REG = LOSSG_REG["410000"];
 const SIG_APL = "public._insumos_padrao_aplicar(uuid)";
 const SIG_INI = "public.salvar_insumos_iniciais(uuid,jsonb)";
 const SIGS = [SIG_APL, SIG_INI];
-const ANTES = (s: string) => REG!.MD5[s].antes!;
+const ANTES = (s: string) => REG!.MD5[s].antes!; // a cópia local
+const OFICIAL = (s: string) => REG!.MD5[s].antesOficial!; // produção = o texto da 20261103175000
 const DEPOIS = (s: string) => REG!.MD5[s].depois;
 const lerArq = (rel: string) => readFileSync(ROOT + rel, "utf8");
+const MIG_175000 = "supabase/migrations/20261103175000_urg_r2_insumos_iniciais.sql";
+const DOWN_175000 = "supabase/rollback/20261103175000_urg_r2_insumos_iniciais_down.sql";
+/** O CREATE OR REPLACE FUNCTION do texto OFICIAL, tirado da 20261103175000 (a migration que produção aplicou). */
+function sqlOficial(sig: string): string {
+  const nome = sig.replace(/^public\./, "").split("(")[0];
+  const txt = lerArq(MIG_175000);
+  const i = txt.indexOf(`CREATE OR REPLACE FUNCTION public.${nome}(`);
+  expect(i, nome).toBeGreaterThan(0);
+  const j = txt.indexOf("\n$function$;", txt.indexOf("AS $function$\n", i));
+  return txt.slice(i, j + "\n$function$".length);
+}
+/** O texto da CÓPIA = o oficial sem as linhas `--` da coluna 0 (é o que o `supabase db dump` deixou na cópia local). */
+const sqlCopia = (sig: string): string => sqlOficial(sig).split("\n").filter((l) => !l.startsWith("--")).join("\n");
+/** Instala NESTA txn o texto de PRODUÇÃO ("oficial") ou o da CÓPIA local em cada uma das 2 funções e confere o md5. */
+async function instala(c: Client, qual: "oficial" | "copia"): Promise<void> {
+  for (const s of SIGS) {
+    await c.query(qual === "oficial" ? sqlOficial(s) : sqlCopia(s));
+    expect(await md5Fn(c, s), `${s} (${qual})`).toBe(qual === "oficial" ? OFICIAL(s) : ANTES(s));
+  }
+}
 
 let seq = 0;
 const suf = () => `${Date.now().toString(36)}${(seq++).toString(36)}`;
@@ -78,7 +102,7 @@ async function estadoAntes(c: Client): Promise<void> {
     const e = await aplicaOuErro(c, A.down);
     if (e) throw new Error(`o _down da 410000 recusou: ${e.message}`);
   }
-  for (const s of SIGS) expect(await md5Fn(c, s), `${s} devia estar no ANTES`).toBe(ANTES(s));
+  for (const s of SIGS) expect([ANTES(s), OFICIAL(s)], `${s} devia estar num dos 2 ANTES`).toContain(await md5Fn(c, s));
 }
 /** Chama como o PostgREST chamaria: erro num SAVEPOINT (a txn segue usável). */
 async function tenta(c: Client, sql: string, params: unknown[] = []): Promise<{ erro: { code?: string; message: string } | null; rows: any[] }> {
@@ -138,26 +162,48 @@ describe("410000 insumos — arquivos (sem banco)", () => {
     }
   });
 
-  it("registro: o cabeçalho ACCEPTED-MD5 da ida diz o MESMO ANTES/DEPOIS de LOSSG_REG para as 2 funções; o `_down` fixa os ANTES (e aceita os DEPOIS)", () => {
+  it("registro: o cabeçalho ACCEPTED-MD5 da ida diz os MESMOS 2 ANTES (cópia + oficial) e o DEPOIS de LOSSG_REG para as 2 funções; o `_down` fixa os 3 md5; o oficial é o que a 20261103175000 pina", () => {
     const txt = lerArq(A.mig);
     const bloco = txt.slice(txt.indexOf("ACCEPTED-MD5"));
     for (const sig of SIGS) {
-      const re = new RegExp(`${sig.replace(/[().]/g, "\\$&")}\\n--\\s+ANTES\\s+([0-9a-f]{32})\\n--\\s+DEPOIS\\s+([0-9a-f]{32})`);
+      const re = new RegExp(`${sig.replace(/[().]/g, "\\$&")}\\n--\\s+ANTES\\s+([0-9a-f]{32})[^\\n]*\\n--\\s+ANTES\\s+([0-9a-f]{32})[^\\n]*\\n--\\s+DEPOIS\\s+([0-9a-f]{32})\\n`);
       const m = bloco.match(re);
       expect(m, sig).not.toBeNull();
-      expect(m![1], `${sig} ANTES`).toBe(ANTES(sig));
-      expect(m![2], `${sig} DEPOIS`).toBe(DEPOIS(sig));
+      expect(m![1], `${sig} ANTES (cópia)`).toBe(ANTES(sig));
+      expect(m![2], `${sig} ANTES (oficial)`).toBe(OFICIAL(sig));
+      expect(m![3], `${sig} DEPOIS`).toBe(DEPOIS(sig));
       expect(txt.split(DEPOIS(sig)).length - 1, `${sig}: DEPOIS aparece no cabeçalho + guarda + pós`).toBeGreaterThanOrEqual(3);
+      expect(txt.split(OFICIAL(sig)).length - 1, `${sig}: o ANTES oficial aparece no cabeçalho + guarda + pós`).toBeGreaterThanOrEqual(2);
     }
     const down = lerArq(A.down);
     for (const sig of SIGS) {
-      expect(down, `${sig} ANTES no _down`).toContain(ANTES(sig));
+      expect(down, `${sig} ANTES (cópia) no _down`).toContain(ANTES(sig));
+      expect(down, `${sig} ANTES (oficial) no _down`).toContain(OFICIAL(sig));
       expect(down, `${sig} DEPOIS no _down`).toContain(DEPOIS(sig));
     }
     expect(Object.keys(REG!.MD5).sort()).toEqual([...SIGS].sort());
-    // os md5 de ANTES são os de hoje (produção até o deploy): os 2 aparecem no pedido do plano
+    // o ANTES da cópia é o de hoje; o OFICIAL é o que a migration antiga PINA (nunca digitado à mão no registro): a 20261103175000 e o inverso dela
     expect(ANTES(SIG_APL)).toBe("21ef2312ed1e7ac86c6fa931ae5b25d5");
     expect(ANTES(SIG_INI)).toBe("c174ac10e95c1902354d18a2ef80b5e7");
+    for (const sig of SIGS) {
+      expect(lerArq(MIG_175000), `${sig} pinado na 20261103175000`).toContain(OFICIAL(sig));
+      expect(lerArq(DOWN_175000), `${sig} pinado no 20261103175000_down (o inverso antigo que a volta tem de satisfazer)`).toContain(OFICIAL(sig));
+    }
+  });
+
+  it("os 2 textos de ANTES: o oficial (da 20261103175000) tem as linhas `--` da coluna 0; a cópia é o MESMO texto sem elas; o DEPOIS leva o comentário do topo RECUADO (nenhuma linha `--` na coluna 0 no corpo novo)", () => {
+    for (const sig of SIGS) {
+      const of = sqlOficial(sig);
+      expect(of.split("\n").filter((l) => l.startsWith("--")).length, `${sig} comentários da coluna 0 do oficial`).toBeGreaterThan(5);
+      expect(sqlCopia(sig).split("\n").filter((l) => l.startsWith("--")).length).toBe(0);
+    }
+    const ida = lerArq(A.mig);
+    const corpos = ida.slice(ida.search(/^CREATE OR REPLACE FUNCTION/m), ida.indexOf("DO $pos$"));
+    expect(corpos.split("\n").filter((l) => l.startsWith("--")), "o corpo novo não pode ter linha `--` na coluna 0 (uma cópia do banco a apagaria e o md5 mudaria)").toEqual([]);
+    expect(corpos).toContain("  -- [urg R2] lista \"Insumos padrao\" da loja");
+    expect(corpos).toContain("  -- [urg R2] BOM INICIAL de insumo");
+    expect(corpos).toContain("perda = % Loss padrao da loja");
+    expect(corpos).toContain("ausente/null = % Loss padrao da loja");
   });
 
   it("mensagens de erro das guardas são ASCII (`lossg410_coluna`, `lossg410_fn`, `lossg410_down`...); a ida exige a coluna `loss_padrao` ANTES de trocar qualquer função", () => {
@@ -450,17 +496,18 @@ describe.skipIf(!RODA)("410000 insumos — o insumo criado pelo sistema nasce co
   it("guarda `lossg410_fn`: uma das 2 funções com texto estranho (outra frente mexeu) → P0001 e NADA muda (a outra também fica)", async () => {
     await withTx(async (c) => {
       await estadoAntes(c);
+      const iniAntes = await md5Fn(c, SIG_INI);
       // muda 1 letra do corpo do helper (mesma assinatura/ACL): é "texto de outra frente"
       const def = (await um<{ d: string }>(c, "SELECT pg_get_functiondef(to_regprocedure($1)) AS d", [SIG_APL])).d;
       expect(def).toContain("EXIT WHEN cardinality(v_es) >= 20;");
       await c.query(def.replace("EXIT WHEN cardinality(v_es) >= 20;", "EXIT WHEN cardinality(v_es) >= 19;"));
       const estranho = await md5Fn(c, SIG_APL);
-      expect(estranho).not.toBe(ANTES(SIG_APL));
+      expect([ANTES(SIG_APL), OFICIAL(SIG_APL), DEPOIS(SIG_APL)]).not.toContain(estranho);
       const e = await aplicaOuErro(c, A.mig);
       expect(e?.code).toBe("P0001");
       expect(e?.message).toMatch(/lossg410_fn: public\._insumos_padrao_aplicar\(uuid\) com texto inesperado/);
       expect(await md5Fn(c, SIG_APL)).toBe(estranho);
-      expect(await md5Fn(c, SIG_INI)).toBe(ANTES(SIG_INI)); // a outra função não foi trocada
+      expect(await md5Fn(c, SIG_INI)).toBe(iniAntes); // a outra função não foi trocada
       // e o `_down` também recusa o texto estranho (ele só aceita o DEPOIS ou o ANTES)
       const d = await aplicaOuErro(c, A.down);
       expect(d?.message).toMatch(/lossg410_down: public\._insumos_padrao_aplicar\(uuid\) com texto inesperado/);
@@ -468,16 +515,16 @@ describe.skipIf(!RODA)("410000 insumos — o insumo criado pelo sistema nasce co
     });
   });
 
-  it("`_down` devolve os textos de ANTES (21ef2312… / c174ac10…), o insumo volta a nascer 0, e 2× = idempotente (mesma ACL)", async () => {
+  it("`_down` devolve o texto OFICIAL de produção (8e51a47d… / 44da0427…, o que o 20261103175000_down pina), o insumo volta a nascer 0, e 2× = idempotente (mesma ACL)", async () => {
     await withTx(async (c) => {
       await estadoDepois(c);
       const a1 = await Promise.all(SIGS.map((s) => atributos(c, s)));
       expect(await aplicaOuErro(c, A.down)).toBeNull();
-      expect(await md5Fn(c, SIG_APL)).toBe("21ef2312ed1e7ac86c6fa931ae5b25d5");
-      expect(await md5Fn(c, SIG_INI)).toBe("c174ac10e95c1902354d18a2ef80b5e7");
+      expect(await md5Fn(c, SIG_APL)).toBe(OFICIAL(SIG_APL));
+      expect(await md5Fn(c, SIG_INI)).toBe(OFICIAL(SIG_INI));
       expect(await Promise.all(SIGS.map((s) => atributos(c, s)))).toEqual(a1);
       expect(await aplicaOuErro(c, A.down)).toBeNull(); // 2ª vez
-      expect(await md5Fn(c, SIG_APL)).toBe("21ef2312ed1e7ac86c6fa931ae5b25d5");
+      expect(await md5Fn(c, SIG_APL)).toBe(OFICIAL(SIG_APL));
       const e = await mkEtiqueta(c);
       await loja(c, 5, [{ etiqueta_id: e, consumo: 1 }]);
       const m = await mkCard(c);
@@ -514,6 +561,76 @@ describe.skipIf(!RODA)("410000 insumos — o insumo criado pelo sistema nasce co
       const m2 = await tentaDrop(); // (outra função da frente, se existir no disco, pode ainda citar a coluna — só as 2 desta migration têm de ter saído)
       expect(m2).not.toContain("_insumos_padrao_aplicar");
       expect(m2).not.toContain("salvar_insumos_iniciais");
+    });
+  });
+  it("[I1] os 2 ANTES: a ida parte do texto OFICIAL de produção e do da CÓPIA e grava o MESMO DEPOIS; o `_down` aceita oficial, cópia e DEPOIS e devolve SEMPRE o oficial; a ida de novo volta ao DEPOIS", async () => {
+    await withTx(async (c) => {
+      await estadoAntes(c); // a 400000 (a coluna) viva
+      for (const qual of ["oficial", "copia"] as const) {
+        await instala(c, qual);
+        const a0 = await Promise.all(SIGS.map((s) => atributos(c, s)));
+        // a ida (antes dela, produção recusava o texto oficial: `lossg410_fn ... texto inesperado (md5 8e51a47d…)`)
+        expect(await aplicaOuErro(c, A.mig), `ida a partir do texto ${qual}`).toBeNull();
+        expect(await Promise.all(SIGS.map((s) => md5Fn(c, s))), `DEPOIS (a partir do ${qual})`).toEqual(SIGS.map(DEPOIS));
+        expect(await Promise.all(SIGS.map((s) => atributos(c, s)))).toEqual(a0);
+        // o `_down` devolve o OFICIAL
+        expect(await aplicaOuErro(c, A.down), `_down (de ${qual})`).toBeNull();
+        expect(await Promise.all(SIGS.map((s) => md5Fn(c, s)))).toEqual(SIGS.map(OFICIAL));
+        // ida, `_down` e ida de novo
+        expect(await aplicaOuErro(c, A.mig)).toBeNull();
+        expect(await Promise.all(SIGS.map((s) => md5Fn(c, s)))).toEqual(SIGS.map(DEPOIS));
+      }
+      // o `_down` também aceita, na ENTRADA, o texto da cópia (sem ter passado pela ida) e o devolve oficial
+      await instala(c, "copia");
+      expect(await aplicaOuErro(c, A.down)).toBeNull();
+      expect(await Promise.all(SIGS.map((s) => md5Fn(c, s)))).toEqual(SIGS.map(OFICIAL));
+      // e o texto oficial não é o mesmo da cópia: a diferença é só comentário (md5 diferente, lógica igual)
+      for (const s of SIGS) expect(OFICIAL(s)).not.toBe(ANTES(s));
+    });
+  });
+
+  it("[I1] a mistura de textos: uma função no oficial e a outra na cópia também passa na ida (cada uma é conferida sozinha)", async () => {
+    await withTx(async (c) => {
+      await estadoAntes(c);
+      await c.query(sqlOficial(SIG_APL));
+      await c.query(sqlCopia(SIG_INI));
+      expect(await md5Fn(c, SIG_APL)).toBe(OFICIAL(SIG_APL));
+      expect(await md5Fn(c, SIG_INI)).toBe(ANTES(SIG_INI));
+      expect(await aplicaOuErro(c, A.mig)).toBeNull();
+      expect(await Promise.all(SIGS.map((s) => md5Fn(c, s)))).toEqual(SIGS.map(DEPOIS));
+    });
+  });
+
+  it("[M6] isolamento entre lojas: com OUTRAS lojas em padrões diferentes (9 e 1) o card da loja de teste nasce com o padrão DELA (5) — e com o dela vazio nasce 0 —, nos 2 caminhos (lista padrão e `salvar_insumos_iniciais`)", async () => {
+    await withTx(async (c) => {
+      await estadoDepois(c);
+      const outras = await semJwt(c, async () => {
+        const ids: string[] = [];
+        for (const [nome, p] of [["L410 loja A", 9], ["L410 loja B", 1]] as const) {
+          const id = await idDe(c, "INSERT INTO public.tenants (nome) VALUES ($1) RETURNING id", [`${nome} ${suf()}`]);
+          await c.query("UPDATE public.tenant_config SET loss_padrao = $2 WHERE tenant_id = $1", [id, p]);
+          ids.push(id);
+        }
+        return ids;
+      });
+      const lidos = (await c.query("SELECT loss_padrao::float8 AS p FROM public.tenant_config WHERE tenant_id = ANY($1::uuid[]) ORDER BY loss_padrao DESC", [outras])).rows.map((r) => r.p);
+      expect(lidos, "as outras 2 lojas têm padrões próprios").toEqual([9, 1]);
+      const e = await mkEtiqueta(c);
+      await loja(c, 5, [{ etiqueta_id: e, consumo: 2 }]);
+      const m1 = await mkCard(c);
+      expect(await aplicar(c, m1)).toBe(1);
+      expect(await lerLoss(c, m1), "lista padrão: o 5 da loja, não o 9 nem o 1 das outras").toEqual([5]);
+      const m2 = await mkCard(c);
+      expect((await iniciais(c, m2, [{ etiqueta_id: e, consumo: 1 }])).erro).toBeNull();
+      expect(await lerLoss(c, m2), "salvar_insumos_iniciais: o 5 da loja").toEqual([5]);
+      // a loja de teste sem padrão (NULL) com as outras em 9 e 1: nasce 0 (não herda de outra loja)
+      await loja(c, null, [{ etiqueta_id: e, consumo: 2 }]);
+      const m3 = await mkCard(c);
+      expect(await aplicar(c, m3)).toBe(1);
+      expect(await lerLoss(c, m3)).toEqual([0]);
+      const m4 = await mkCard(c);
+      expect((await iniciais(c, m4, [{ etiqueta_id: e, consumo: 1 }])).erro).toBeNull();
+      expect(await lerLoss(c, m4)).toEqual([0]);
     });
   });
 });
