@@ -146,7 +146,10 @@ describe("Manual: o corvo (card aberto do Planejamento)", () => {
 
   it("[ajustes da revisão] reabrir o lacrado: nem o administrador da loja libera por si, e a frase é a MESMA da tela", () => {
     const t = txtVerbete(PLAN, "corvo", "permissao");
-    expect(t).toContain(TEXTO_SEM_PERMISSAO_LACRADO);
+    // o Manual conta a frase sem citá-la inteira (ela já traz aspas): o "a quem pedir" tem de ser o mesmo da tela
+    const aQuemPedir = TEXTO_SEM_PERMISSAO_LACRADO.split("Peça ")[1];
+    expect(aQuemPedir).toMatch(/^ao administrador do sistema ou a quem tem/);
+    expect(t).toContain(`deve pedir ${aQuemPedir}`);
     expect(t).toMatch(/reabrir um produto lacrado, nem o administrador da loja libera por si/);
     // aviso que só informa (ex.: grade desligada na loja): a frase é a da tela
     expect(t).toContain(MOTIVO_NADA_A_PREENCHER);

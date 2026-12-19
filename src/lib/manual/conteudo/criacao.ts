@@ -367,7 +367,7 @@ const PLANEJAMENTO: SecaoConteudoManual[] = [
         p("Se o campo é de outra pessoa, o corvo diz quem pode preencher. Por exemplo: “Você não tem permissão para esse campo, mas Ana tem, pede para a Ana!” Com duas pessoas: “Você não tem permissão para esse campo, mas Ana ou Marina podem, pede para uma das duas!” Com três, a frase termina em “pede para uma delas!”."),
         p("Ele cita no máximo 3 nomes e repete o nome em vez de usar “ela” ou “ele”."),
         p("Se ninguém aparece, ele diz: “Você não tem permissão para esse campo. Peça a um administrador da loja.” Em campos que nem o administrador da loja libera, como o preço de venda, a frase é: “Você não tem permissão para esse campo. Só o administrador do sistema pode liberar esse acesso.”"),
-        p("Para reabrir um produto lacrado, nem o administrador da loja libera por si. Quem não tem essa permissão vê: “Você não tem permissão para reabrir o Lacrado. Peça ao administrador do sistema ou a quem tem a permissão “Fechar/reabrir lacrado”.” Nesse caso o corvo não cita nomes."),
+        p("Para reabrir um produto lacrado, nem o administrador da loja libera por si. Quem não tem essa permissão lê que deve pedir ao administrador do sistema ou a quem tem a permissão “Fechar/reabrir lacrado”. Nesse caso o corvo não cita nomes."),
         p("Quando o campo está travado por outro motivo, ele diz o motivo em vez de falar de permissão. Por exemplo: “travado porque o custo está fechado” ou “travado porque o card já foi enviado à Explosão”."),
         p("Se o aviso só informa e não há campo para preencher, como a grade desligada na loja, ele diz: “não há o que preencher nesta tela”."),
       ] },
