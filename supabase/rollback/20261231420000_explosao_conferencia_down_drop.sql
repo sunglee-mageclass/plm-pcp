@@ -1,6 +1,6 @@
 -- DROP opcional dos 3 helpers da 20261231420000_explosao_conferencia: _explosao_semente_vazia(), _explosao_exige_conferencia(uuid), _explosao_foto(uuid).
 -- Rode SO depois do _down (20261231420000_explosao_conferencia_down.sql: as 4 funcoes ja no texto de antes) e com a 430000 (que chama a chave e a foto) JA desfeita. Nao apaga dado (so funcoes sem uso).
--- Exige confirmacao: SET LOCAL app.confirmo_apagar_explosao_conferencia='sim'. Recusa (P0001) enquanto alguma OUTRA funcao de public citar um dos 3 nomes (comentario incluido).
+-- Exige confirmacao: psql -v ON_ERROR_STOP=1 -c "SET app.confirmo_apagar_explosao_conferencia='sim'" -f <este arquivo> (SET de SESSAO, nao SET LOCAL: este arquivo tem o proprio BEGIN). Recusa (P0001) enquanto alguma OUTRA funcao de public citar um dos 3 nomes (comentario incluido).
 -- So catalogo, qualquer hora. Aplicar fora de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>. NUNCA \i dentro de BEGIN...ROLLBACK (o COMMIT vaza).
 SET client_encoding = 'UTF8';
 BEGIN;
@@ -14,7 +14,7 @@ DECLARE
   n text;
 BEGIN
   IF coalesce(current_setting('app.confirmo_apagar_explosao_conferencia', true), '') <> 'sim' THEN
-    RAISE EXCEPTION 'lossg420_down_drop: confirme com SET LOCAL app.confirmo_apagar_explosao_conferencia=''sim'' (APAGA os 3 helpers da Explosao)' USING ERRCODE = 'P0001';
+    RAISE EXCEPTION 'lossg420_down_drop: confirme com um SET de SESSAO (nao SET LOCAL): psql -c "SET app.confirmo_apagar_explosao_conferencia=''sim''" -f <este arquivo> (APAGA os 3 helpers da Explosao)' USING ERRCODE = 'P0001';
   END IF;
   FOR r IN SELECT * FROM (VALUES
       ('public._salvar_explosao_aviamento_separar_core(uuid,jsonb)', '8a80a182942dc55f5bdf46de7aa759a0'),

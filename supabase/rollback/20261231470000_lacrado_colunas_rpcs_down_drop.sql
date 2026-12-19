@@ -3,8 +3,8 @@
 -- fn_lacrado_so_rpc e _lacrado_grade_canon. A coluna `lacrado` (da frente anterior) FICA.
 -- AccessExclusive em public.modelos ate o COMMIT (DROP TRIGGER/DROP CONSTRAINT/DROP COLUMN): lock_timeout 1500ms + 3 tentativas dentro do arquivo
 -- (55P03 = nada mudou, rodar de novo). Recusas (P0001, NADA muda): (1) o _down nao foi rodado; (2) a trava da grade (480000) ainda tem funcao viva
--- que usa a grade canonica; (3) ha card com autor gravado (lacrado_em/lacrado_por_nome) e `SET LOCAL app.confirmo_apagar_lacrado_autor = 'sim'`
--- nao foi dado na mesma transacao (o nome de quem lacrou e informacao que NAO se recupera). Idempotente. NUNCA \i dentro de BEGIN...ROLLBACK.
+-- que usa a grade canonica; (3) ha card com autor gravado (lacrado_em/lacrado_por_nome) e `SET app.confirmo_apagar_lacrado_autor = 'sim'` (SET de SESSAO, nao SET LOCAL: este arquivo tem o proprio BEGIN)
+-- nao foi dado na mesma conexao (o nome de quem lacrou e informacao que NAO se recupera). Idempotente. NUNCA \i dentro de BEGIN...ROLLBACK.
 SET client_encoding = 'UTF8';
 BEGIN;
 SET LOCAL lock_timeout = '1500ms';
@@ -32,7 +32,7 @@ BEGIN
         AND column_name IN ('lacrado_em', 'lacrado_por_nome')) = 2 THEN
     EXECUTE 'SELECT count(*) FROM public.modelos WHERE lacrado_em IS NOT NULL OR lacrado_por_nome IS NOT NULL' INTO v_autor;
     IF v_autor > 0 AND coalesce(current_setting('app.confirmo_apagar_lacrado_autor', true), '') <> 'sim' THEN
-      RAISE EXCEPTION 'lacrado470_dd: % card(s) com autor/data de lacrado gravados; para apagar de vez: SET LOCAL app.confirmo_apagar_lacrado_autor = ''sim'' na mesma transacao', v_autor USING ERRCODE = 'P0001';
+      RAISE EXCEPTION 'lacrado470_dd: % card(s) com autor/data de lacrado gravados; para apagar de vez, um SET de SESSAO (nao SET LOCAL): psql -c "SET app.confirmo_apagar_lacrado_autor=''sim''" -f <este arquivo>', v_autor USING ERRCODE = 'P0001';
     END IF;
   END IF;
 END

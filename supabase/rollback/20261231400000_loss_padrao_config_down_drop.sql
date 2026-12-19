@@ -1,7 +1,7 @@
 -- DROP opcional da coluna tenant_config.loss_padrao (% Loss padrao da loja) e do CHECK tenant_config_loss_padrao_chk.
 -- Rode SO depois do _down (20261231400000_loss_padrao_config_down.sql: salvar_config_loja ja de volta ao md5 b8a42330d722be4bee5601be04b6507b, sem citar loss_padrao), com o SITE ja
 -- voltado e SEM nenhuma outra funcao citando loss_padrao (410000_down antes). APAGA dado (o % escolhido por loja). Exige confirmacao:
--- SET LOCAL app.confirmo_apagar_loss_padrao='sim'.
+-- psql -v ON_ERROR_STOP=1 -c "SET app.confirmo_apagar_loss_padrao='sim'" -f <este arquivo> (SET de SESSAO, nao SET LOCAL: este arquivo tem o proprio BEGIN).
 -- Trava: AccessExclusive em public.tenant_config por ms (todo portao de modulo/RLS le esta tabela): lock_timeout 1500ms, ate 3x. HORARIO CALMO.
 -- Aplicar fora de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>. NUNCA \i dentro de BEGIN...ROLLBACK (o COMMIT vaza).
 SET client_encoding = 'UTF8';
@@ -15,7 +15,7 @@ DECLARE
   n text;
 BEGIN
   IF coalesce(current_setting('app.confirmo_apagar_loss_padrao', true), '') <> 'sim' THEN
-    RAISE EXCEPTION 'loss400_down_drop: confirme com SET LOCAL app.confirmo_apagar_loss_padrao=''sim'' (APAGA o %% Loss padrao escolhido por loja)' USING ERRCODE = 'P0001';
+    RAISE EXCEPTION 'loss400_down_drop: confirme com um SET de SESSAO (nao SET LOCAL): psql -c "SET app.confirmo_apagar_loss_padrao=''sim''" -f <este arquivo> (APAGA o %% Loss padrao escolhido por loja)' USING ERRCODE = 'P0001';
   END IF;
   v := md5(pg_get_functiondef(to_regprocedure('public.salvar_config_loja(uuid,jsonb,jsonb,boolean)')));
   IF v IS DISTINCT FROM 'b8a42330d722be4bee5601be04b6507b' THEN
