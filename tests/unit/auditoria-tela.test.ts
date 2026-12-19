@@ -366,6 +366,25 @@ describe("lista: 1 linha por gravação, que abre os detalhes", () => {
     await ABRIR_GRUPO(0);
     expect(q('[data-testid="auditoria-detalhe"]')!.textContent).toContain("CAD");
   });
+
+  it("ações sem verbo próprio (confirmar_sobra, regerar_skus_loja) chegam como 'editou' do banco e o DETALHE mostra o rótulo certo (Confirmou sobra / Regerou SKUs)", async () => {
+    const G_SOBRA = grupo({
+      chave: `t:2026-12-13T10:00:00.000000|${ANA}|${LOJA_A}`, quando: "2026-12-13T13:00:00.000000Z", verbo: "editou", area: "planejamento", rotulo: "REF 4821 Camisa Linho",
+      linhas: [linha({ id: "sb1", acao: "confirmar_sobra", entidade: "Grade", tabela: "modelo_grades", verbo: "editou", descricao: "Confirmou sobra — Grade v1 - Azul",
+        dados: { "Grade v1 - Azul - sobra confirmada": { de: null, para: "total 12 - sobram 2" } } })],
+    });
+    const G_SKUS = grupo({
+      chave: `t:2026-12-12T10:00:00.000000|${ANA}|${LOJA_A}`, quando: "2026-12-12T13:00:00.000000Z", verbo: "editou", area: "planejamento", rotulo: null, modelo_id: null,
+      linhas: [linha({ id: "sk1", acao: "regerar_skus_loja", entidade: "SKU", tabela: "modelo_skus", verbo: "editou", rotulo: null, modelo_id: null, descricao: "Regerou os SKUs da loja", dados: {} })],
+    });
+    h.rpc = (n, a) => (n === "auditoria_listar" ? ok(pagina([G_SOBRA, G_SKUS])) : servidorPadrao(n, a));
+    await abrirELer();
+    await ABRIR_GRUPO(0);
+    expect(q('[data-testid="auditoria-detalhe"]')!.textContent).toContain("Confirmou sobra");
+    await ABRIR_GRUPO(1);
+    const dets = qa('[data-testid="auditoria-detalhe"]').map((d) => d.textContent ?? "");
+    expect(dets.some((t) => t.includes("Regerou SKUs"))).toBe(true);
+  });
 });
 
 // ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
