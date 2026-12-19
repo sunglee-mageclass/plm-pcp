@@ -456,7 +456,7 @@ const PLANEJAMENTO: SecaoConteudoManual[] = [
         p("Nada é apagado: o filtro só decide o que aparece na tela. Os filtros não ficam guardados — ao fechar o Histórico, voltam todos ao padrão (sem filtro e com os recálculos à mostra)."),
       ] },
       { campo: "trava_integracao", rotulo: "Trava da Integração", quando: "quando integrado", ajuda: [p("Quando o produto é marcado na Integração, os campos marcados ficam travados para não divergir do que já foi enviado ao e-commerce. BOM, CAD, grade de produção, custos e PCP continuam editáveis. Para destravar, o super admin desfaz a integração.")] },
-      { campo: "excluir", rotulo: "Excluir", ajuda: [p("Apaga o produto. Fica travado se o produto é integrável ou integrado — nesse caso é preciso desfazer a integração antes (ação do super admin). Produto lacrado (fechado) também não pode ser excluído: o botão fica em cinza, com o motivo, no card e na lista; o “Excluir em lote” deixa os fechados de fora e avisa quantos ficaram; e o “Limpar slot” de um card no Plan. Tecido também fica bloqueado: reabra o lacrado antes de excluir.")] },
+      { campo: "excluir", rotulo: "Excluir", ajuda: [p("Apaga o produto. Fica travado se o produto é integrável ou integrado — nesse caso é preciso desfazer a integração antes (ação do super admin). Produto lacrado (fechado) também não pode ser excluído: o botão fica em cinza, com o motivo, no card e na lista; o “Excluir em lote” deixa os fechados de fora e avisa quantos ficaram; e o “Limpar slot” de um card no Plan. Tecido também fica bloqueado. No produto comprado (Produto Acabado e Importado) o “Excluir produto” do menu “Mais ações” também fica em cinza, mesmo sem Ordem de Compra: reabra o lacrado antes de excluir.")] },
     ],
   },
 ];

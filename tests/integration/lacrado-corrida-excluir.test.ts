@@ -13,7 +13,7 @@
 //
 // ⚠️ POR QUE A EXCLUSÃO NUNCA DÁ COMMIT AQUI: o item D ainda não está aplicado de verdade na cópia (quem aplica é o dono, fora do teste — o teste NUNCA aplica migration de vez). Então a conexão A abre
 // a SUA transação, aplica a 510000 nela (só acrescenta o que falta: a função e os 2 gatilhos; DDL em transação não aparece para as outras conexões) e termina SEMPRE em ROLLBACK. A conexão B
-// só fecha o lacrado (não precisa do gatilho). Se o item D já estiver aplicado de verdade, A não aplica nada e os casos 1b e 4 (que pedem o estado antigo) pulam.
+// só fecha o lacrado (não precisa do gatilho). Se o item D já estiver aplicado de verdade, A não aplica nada, o caso 1b (que pede o estado antigo) pula e o caso 4 passa a medir COM o item D.
 // Sem a frente aplicada na cópia, ou fora de 127.0.0.1:54422, o teste PULA sozinho (aviso `[lacrado-corrida-excluir] PULADO: ...`).
 import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
 import type { Client } from "pg";

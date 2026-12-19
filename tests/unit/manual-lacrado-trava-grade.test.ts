@@ -144,6 +144,7 @@ describe("Manual — Planejamento: Excluir, Importar dados · Armário · Export
     expect(t).toMatch(/lacrado/);
     expect(t).toMatch(/Excluir em lote/);
     expect(t).toMatch(/Limpar slot/);
+    expect(t).toMatch(/“Excluir produto” do menu “Mais ações” também fica em cinza, mesmo sem Ordem de Compra/); // o produto comprado, na tela dele (510000, item D)
     expect(t).toMatch(/reabra o lacrado antes/);
     expect(t).not.toMatch(JARGAO);
   });
