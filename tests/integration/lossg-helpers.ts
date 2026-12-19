@@ -94,11 +94,11 @@ export const LOSSG_REG: Partial<Record<LossgId, LossgBloco>> = {
   "430000": {
     sentinela: "public._enviar_modelo_para_cad_core(uuid,text,text)",
     MD5: {
-      "public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)": { antes: "7a44c25fd9c0dbc24f47ba6ac19b4647", depois: "e62dbcf7518df520db2aa6622d966c6d" },
+      "public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)": { antes: "7a44c25fd9c0dbc24f47ba6ac19b4647", depois: "51c1ecc3ad04de3b80403b9eaf034448" },
       "public._enviar_modelo_para_cad_core(uuid,text,text)": { antes: "8127c96945953e4147af4687c051ddc6", depois: "104866f446b359076106a92c9235e08d" },
-      "public._receber_oc_p_acabado_core(uuid,jsonb,jsonb)": { antes: "632059dd1005b5932e4490fb5ed11574", depois: "0bfa6c0f8a34e67ef822457c8f73a18d" },
-      "public._receber_item_oc_p_acabado_core(uuid,uuid,jsonb,jsonb,integer)": { antes: "61928b34ac82136a45eb04928cb309ed", depois: "472b5828cb59bc46aeb5e26dd22ff045" },
-      "public._receber_item_oc_importado_core(uuid,uuid,jsonb,jsonb,jsonb,integer)": { antes: "c7cc50cf15d81ef673b2422d4b0698dd", depois: "98bcfbdef473b1b6de1fa476719f4889" },
+      "public._receber_oc_p_acabado_core(uuid,jsonb,jsonb)": { antes: "632059dd1005b5932e4490fb5ed11574", depois: "7a6fc802440caedf4acefc04f2d6b4b8" },
+      "public._receber_item_oc_p_acabado_core(uuid,uuid,jsonb,jsonb,integer)": { antes: "61928b34ac82136a45eb04928cb309ed", depois: "b1da0ddf23bd01bc3837a0459f04e0e6" },
+      "public._receber_item_oc_importado_core(uuid,uuid,jsonb,jsonb,jsonb,integer)": { antes: "c7cc50cf15d81ef673b2422d4b0698dd", depois: "112505d9d4c8c2588b7fd8755264afd5" },
     },
   },
 };
