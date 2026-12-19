@@ -495,10 +495,11 @@ CASE WHEN NOT public._explosao_semente_vazia() THEN COALESCE((a->>'quantidade_se
 
 ## Ordem de aplicação no deploy (2 tempos)
 0. **Passo 0** (`supabase/consultas/lossg_passo0.sql` + md5 ANTES de todas as funções): `nulos_aviamento = 0`, `nulos_insumo = 0`, `baixa_mudaria = 0`. Qualquer um ≠ 0 = PARE.
-1. **Banco, 1º tempo:** `400000` (horário calmo: trava de ms em `tenant_config`) → `410000` → `420000` → `430000` → `440000`. Com a chave desligada o site antigo segue igual; muda só: 0 digitado em aviamento baixa 0, e o Reservado de aviamento sobe 16,3 mil un.
+1. **Banco, 1º tempo:** `400000` (horário calmo: trava de ms em `tenant_config`) → `410000` → `420000` → `430000` → `440000` → **`460000`** (do corvo, outra frente: redefine `salvar_config_loja` POR CIMA da `400000`; entra aqui, antes do SITE). Com a chave desligada o site antigo segue igual; muda só: 0 digitado em aviamento baixa 0, e o Reservado de aviamento sobe 16,3 mil un.
 2. **SITE.**
 3. **Banco, 2º tempo:** `450000` (liga a chave; qualquer hora). Daqui em diante os cards chegam vazios à Explosão.
-**Nunca** site novo sobre banco velho. **Volta:** `450000_down` → SITE → `440000_down` → `430000_down` → `420000_down` → `410000_down` → `400000_down` (→ `_down_drop` opcionais, depois, em horário calmo). Tudo ANTES do `370000_down`. O que não volta sozinho: linhas que nasceram vazias continuam vazias (com o site antigo aparecem com a necessária, como antes) e os registros de Auditoria ficam.
+**Ida, de ponta a ponta:** `400000` → `410000` → `420000` → `430000` → `440000` → `460000` → SITE → `450000`.
+**Nunca** site novo sobre banco velho. **Volta:** `450000_down` → SITE → `460000_down` → `440000_down` → `430000_down` → `420000_down` → `410000_down` → `400000_down` (→ `_down_drop` opcionais, depois, em horário calmo; o da `460000`, se existir, vem antes dos nossos). A `460000` sai ANTES da `400000` (LIFO): enquanto ela estiver viva, o `400000_down` recusa, porque `salvar_config_loja` não está mais no texto do DEPOIS da `400000`. Tudo ANTES do `370000_down`. No harness dos testes (`tests/integration/lossg-helpers.ts`), a `460000` entra como SUCESSORA registrada (`LOSSG_SUCESSORAS`): o apply a coloca depois de todos os blocos, e a volta a desfaz primeiro. O que não volta sozinho: linhas que nasceram vazias continuam vazias (com o site antigo aparecem com a necessária, como antes) e os registros de Auditoria ficam.
 
 ## Estimativa
 | Task | O quê | Revisão | Tempo de agente |

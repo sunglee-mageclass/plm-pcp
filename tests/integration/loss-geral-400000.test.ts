@@ -5,7 +5,7 @@ import { describe, it, expect } from "vitest";
 import type { Client } from "pg";
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { hasDb, ehBancoLocal, withTx, um, comoUsuario, TENANT_TESTE } from "./db";
+import { hasDb, ehBancoLocal, withTx, um, comoUsuario, TENANT_TESTE, USER_TESTE } from "./db";
 import { aplicarArquivo } from "./mig-txn";
 import { LOSSG_ARQUIVOS, LOSSG_REG, aplicaLossg, dropLossgSePreciso } from "./lossg-helpers";
 
@@ -429,6 +429,111 @@ describe.skipIf(!RODA)("400000 config — coluna + salvar_config_loja (cópia lo
       await aplicarArquivo(c, A400.down);
       expect(await md5Scl(c)).toBe(ANTES400);
       await aplicarArquivo(c, downs[0]);
+    });
+  });
+});
+
+// ======================================================================================================================================
+// Revisão do banco (Opus): Auditoria do % Loss padrão (autor + de/para, inclusive os 3 vazios: null→5, 5→0, 0→null) e isolamento entre lojas.
+// A Auditoria da Config da Loja é o gatilho genérico `audit_tenant_config` (fn_audit: UPDATE grava só as colunas que mudaram, `{coluna: {de, para}}`, autor = auth.uid()).
+// Os eventos criados na MESMA txn compartilham `created_at` (now()): a ordem entre eles é indefinida — acha-se cada um pelo CONTEÚDO (de/para), nunca por posição.
+// ======================================================================================================================================
+const OUTRA_LOJA = "20c84a36-b7a0-4c26-ac59-52cb11e9d979"; // Ave Rara (as demais lojas da cópia não mudam o resultado; só precisa ser OUTRA que a ativa do USER_TESTE)
+type Evento = { user_id: string | null; user_nome: string | null; acao: string; entidade: string; tabela: string; tenant_id: string; registro_id: string | null; dados: Record<string, { de: unknown; para: unknown }> };
+const eventosLoss = async (c: Client): Promise<Evento[]> =>
+  (
+    await c.query(
+      `SELECT a.user_id, a.user_nome, a.acao, a.entidade, a.tabela, a.tenant_id, a.registro_id, a.dados
+         FROM public.audit_log a
+        WHERE a.tabela = 'tenant_config' AND a.tenant_id = $1 AND a.dados ? 'loss_padrao'`,
+      [TENANT_TESTE],
+    )
+  ).rows as Evento[];
+const acha = (evs: Evento[], de: unknown, para: unknown) => evs.filter((e) => e.dados.loss_padrao.de === de && e.dados.loss_padrao.para === para);
+
+describe.skipIf(!RODA)("400000 config — Auditoria (autor + de/para) e isolamento entre lojas (cópia local, txn revertida)", () => {
+  it("Auditoria: cada mudança do % grava 1 evento com o AUTOR e o de/para — null→5, 5→0 e 0→null (o `para: null` e o `de: null` NÃO somem)", async () => {
+    await withTx(async (c) => {
+      await estadoDepois(c);
+      await comoUsuario(c);
+      const inicial = await linha400(c);
+      await c.query("UPDATE public.tenant_config SET loss_padrao = NULL WHERE tenant_id = $1", [TENANT_TESTE]); // ponto de partida sem padrão (o evento desta preparação é descontado abaixo)
+      const nome = (await um<{ n: string }>(c, "SELECT coalesce(nome, email) AS n FROM public.users WHERE id = $1", [USER_TESTE])).n;
+      const antes = (await eventosLoss(c)).length;
+
+      expect((await salvar400(c, { loss_padrao: 5 }, { loss_padrao: null })).erro).toBeNull();
+      expect((await salvar400(c, { loss_padrao: 0 }, { loss_padrao: 5 })).erro).toBeNull();
+      expect((await salvar400(c, { loss_padrao: null }, { loss_padrao: 0 })).erro).toBeNull();
+
+      const evs = await eventosLoss(c);
+      expect(evs.length - antes, "3 mudanças = 3 eventos").toBe(3);
+      for (const [de, para] of [[null, 5], [5, 0], [0, null]] as const) {
+        const achados = acha(evs, de, para);
+        expect(achados.length, `evento ${de} → ${para}`).toBe(1);
+        const e = achados[0];
+        // as chaves `de`/`para` EXISTEM mesmo quando o valor é null (jsonb_strip_nulls não pode ter passado por aqui)
+        expect(Object.keys(e.dados.loss_padrao).sort(), `${de} → ${para}`).toEqual(["de", "para"]);
+        expect(Object.keys(e.dados), "só a coluna que mudou entra no de/para").toEqual(["loss_padrao"]);
+        expect(e.user_id, "autor = quem salvou").toBe(USER_TESTE);
+        expect(e.user_nome).toBe(nome);
+        expect([e.acao, e.entidade, e.tabela, e.tenant_id]).toEqual(["editar", "Configuração da Loja", "tenant_config", TENANT_TESTE]);
+        expect(e.registro_id, "o registro auditado é a linha de config da loja").toBe(inicial.id);
+      }
+      // 0 explícito ≠ vazio: o evento 5→0 tem `para` 0 (número), não null
+      expect(acha(evs, 5, 0)[0].dados.loss_padrao.para).toBe(0);
+    });
+  });
+
+  it("Auditoria: regravar o MESMO valor não gera evento; valor inválido (recusado) também não", async () => {
+    await withTx(async (c) => {
+      await estadoDepois(c);
+      await comoUsuario(c);
+      expect((await salvar400(c, { loss_padrao: 7 }, { loss_padrao: (await linha400(c)).loss_padrao ?? null })).erro).toBeNull();
+      const antes = (await eventosLoss(c)).length;
+      expect((await salvar400(c, { loss_padrao: 7 }, { loss_padrao: 7 })).erro).toBeNull(); // mesmo valor
+      expect((await salvar400(c, { loss_padrao: 150 }, { loss_padrao: 7 })).erro?.code).toBe("P0001"); // inválido
+      expect((await eventosLoss(c)).length, "nenhum evento novo").toBe(antes);
+    });
+  });
+
+  it("outra loja: salvar com o código de OUTRA loja é RECUSADO (P0001 'loja ativa mudou') e NADA grava em nenhuma loja", async () => {
+    await withTx(async (c) => {
+      await estadoDepois(c);
+      await comoUsuario(c);
+      const fotoLojas = async () => (await c.query("SELECT tenant_id, loss_padrao FROM public.tenant_config ORDER BY tenant_id")).rows;
+      const foto = await fotoLojas();
+      expect(foto.length, "a cópia tem mais de uma loja").toBeGreaterThan(1);
+      const evAntes = (await c.query("SELECT count(*)::int AS n FROM public.audit_log WHERE dados ? 'loss_padrao'")).rows[0].n;
+      const r = await tenta400(c, CHAMA400, [OUTRA_LOJA, JSON.stringify({ loss_padrao: 9 }), JSON.stringify({ loss_padrao: null }), null]);
+      expect(r.erro?.code).toBe("P0001");
+      expect(r.erro?.message).toContain("loja ativa mudou");
+      expect(await fotoLojas(), "nenhuma loja mudou (nem a ativa, nem a outra)").toEqual(foto);
+      expect((await c.query("SELECT count(*)::int AS n FROM public.audit_log WHERE dados ? 'loss_padrao'")).rows[0].n, "nem evento de Auditoria").toBe(evAntes);
+    });
+  });
+
+  it("outra loja: salvar o % da loja ativa NÃO muda o % das demais lojas (foto antes/depois idêntica fora da ativa)", async () => {
+    await withTx(async (c) => {
+      await estadoDepois(c);
+      await comoUsuario(c);
+      const demais = async () => (await c.query("SELECT tenant_id, loss_padrao FROM public.tenant_config WHERE tenant_id <> $1 ORDER BY tenant_id", [TENANT_TESTE])).rows;
+      const foto = await demais();
+      expect(foto.length).toBeGreaterThan(0);
+      expect((await salvar400(c, { loss_padrao: 12.34 }, { loss_padrao: (await linha400(c)).loss_padrao ?? null })).erro).toBeNull();
+      expect(Number((await linha400(c)).loss_padrao)).toBe(12.34);
+      expect(await demais(), "as outras lojas ficam como estavam").toEqual(foto);
+    });
+  });
+
+  it("outra loja: o administrador de UMA loja não grava o % de outra — usuário comum da Ave Rara (loja diferente da ativa do teste) recebe 42501 e a loja dele não muda", async () => {
+    await withTx(async (c) => {
+      await estadoDepois(c);
+      const U_OUTRA = "174518a5-569f-4954-9010-24204b345508"; // usuário comum (role user) da Ave Rara
+      await comoUsuario(c, U_OUTRA);
+      const antes = (await c.query("SELECT tenant_id, loss_padrao FROM public.tenant_config ORDER BY tenant_id")).rows;
+      const r = await tenta400(c, CHAMA400, [OUTRA_LOJA, JSON.stringify({ loss_padrao: 9 }), JSON.stringify({ loss_padrao: null }), null]);
+      expect(r.erro?.code).toBe("42501");
+      expect((await c.query("SELECT tenant_id, loss_padrao FROM public.tenant_config ORDER BY tenant_id")).rows).toEqual(antes);
     });
   });
 });

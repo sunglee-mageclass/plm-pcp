@@ -16,6 +16,9 @@
  *   • `dropLossgSePreciso(c)`   = `voltaLossgSePreciso` + os `_down_drop` (coluna/CHECK apagados) — para o teste que precisa do estado "antes" SEM a coluna;
  *   • `md5LossgSucessor(sig, pinado)` = regra da casa `md5…Sucessor`: um pino ANTIGO do md5 de uma função que esta frente redefine aceita também o DEPOIS dela
  *                               (e, em cadeia, o DEPOIS do bloco seguinte que a redefina de novo — ex.: outra coluna da Config da Loja por cima da 400000).
+ *   • SUCESSORAS (`LOSSG_SUCESSORAS`) = migrations de OUTRA frente que redefinem, POR CIMA, uma função desta (ex.: o corvo, `460000`, redefine `salvar_config_loja` depois da 400000). O bloco desta frente
+ *     segue "vivo" quando a função está no md5 de uma sucessora (cadeia `antes → depois`), `aplicaLossg` NÃO reaplica a ida por cima dela (a guarda `loss400_fn` recusaria), e
+ *     `voltaLossgSePreciso`/`dropLossgSePreciso` desfazem a(s) sucessora(s) ANTES (LIFO; molde: `SUCESSORA.voltaSePreciso` do urg-a-helpers). Quem cria a sucessora só REGISTRA uma entrada em `LOSSG_SUCESSORAS`.
  * ⚠️ A 400000 faz ALTER TABLE em `tenant_config`: AccessExclusive nela até o fim da txn (teste com 2ª conexão em tenant_config, ou que meça os locks do PRÓPRIO apply, leva 55P03/lock
  * a mais SÓ neste gancho — mesma classe do `MOD_TXN`/`SLM_TXN`). Gancho ligado = rodar UM arquivo por vez, com `--no-file-parallelism`, e nada amplo (a prévia 5190 e outros agentes
  * usam a mesma cópia).
@@ -113,6 +116,35 @@ export function lossgBlocos(
   return out;
 }
 
+/**
+ * Uma migration de OUTRA frente que redefine, por cima, funções desta (a "sucessora"). Mesma forma de um bloco (`sentinela` + `MD5` com antes/depois; o `antes` de cada função
+ * = o `depois` do bloco desta frente que ela sucede) + os arquivos. Registro por ordem de APLICAÇÃO (a volta é a inversa); entrada com arquivo ausente no disco é ignorada pelo
+ * apply/volta (o md5 dela continua sendo aceito na cadeia).
+ */
+export interface LossgSucessora extends LossgBloco {
+  id: string;
+  arq: LossgArquivos;
+}
+/**
+ * REGISTRO DAS SUCESSORAS. O corvo (migration `20261231460000`, redefine `salvar_config_loja` por cima da 400000) acrescenta AQUI a entrada dele, e mais nada:
+ *   { id: "460000",
+ *     arq: { mig: "supabase/migrations/20261231460000_<nome>.sql", down: "supabase/rollback/20261231460000_<nome>_down.sql", drop: "supabase/rollback/20261231460000_<nome>_down_drop.sql" (drop só se houver) },
+ *     sentinela: SIG_SALVAR_CONFIG_LOJA,
+ *     MD5: { [SIG_SALVAR_CONFIG_LOJA]: { antes: "163068aa89de84c98fd1192e1ca18f35" (= o DEPOIS da 400000), depois: "<md5 do corvo>" } },
+ *     dropGuc: "app.confirmo_..." (só se houver `drop`) }
+ * Ordem do deploy: 440000 → 460000 → SITE → 450000; a volta: 450000_down → SITE → 460000_down → 440000_down … → 400000_down (aqui a sucessora sai antes de TODOS os blocos: o `_down` dela
+ * só mexe em `salvar_config_loja`, independente da 450000).
+ */
+export const LOSSG_SUCESSORAS: LossgSucessora[] = [];
+
+/** As sucessoras cuja migration existe no disco, na ordem de aplicação. `existe`/`reg` injetáveis só para testar o próprio harness. */
+export function lossgSucessoras(
+  existe: (rel: string) => boolean = (rel) => existsSync(ROOT + rel),
+  reg: readonly LossgSucessora[] = LOSSG_SUCESSORAS,
+): LossgSucessora[] {
+  return reg.filter((s) => existe(s.arq.mig));
+}
+
 /** `SET LOCAL` das migrations vale para a txn INTEIRA do teste: devolve ao normal da suíte (como o `zeraTravas` do loss-helpers/e1-helpers). */
 async function zeraTravas(c: Client): Promise<void> {
   await c.query("SET LOCAL transaction_timeout = 0");
@@ -123,16 +155,36 @@ async function zeraTravas(c: Client): Promise<void> {
 const md5De = async (c: Client, sig: string): Promise<string | null> =>
   (await c.query("SELECT md5(pg_get_functiondef(to_regprocedure($1))) AS m", [sig])).rows[0]?.m ?? null;
 
-/** Todas as funções do bloco estão no DEPOIS? */
-async function blocoViva(c: Client, b: LossgBloco): Promise<boolean> {
-  for (const [sig, { depois }] of Object.entries(b.MD5)) if ((await md5De(c, sig)) !== depois) return false;
+/** Todas as funções do bloco estão no DEPOIS — ou num texto de uma SUCESSORA (blocos desta frente por cima ou `LOSSG_SUCESSORAS`, cadeia `antes → depois`)? */
+export async function blocoViva(c: Client, b: LossgBloco, sucessoras: readonly LossgSucessora[] = LOSSG_SUCESSORAS): Promise<boolean> {
+  for (const [sig, { depois }] of Object.entries(b.MD5)) if (!md5LossgSucessor(sig, depois, sucessoras).includes((await md5De(c, sig)) ?? "")) return false;
   return true;
 }
 
-/** Alguma função do bloco está no DEPOIS? (decide se o `_down` tem o que desfazer). */
-async function blocoAlgumaViva(c: Client, b: LossgBloco): Promise<boolean> {
-  for (const [sig, { depois }] of Object.entries(b.MD5)) if ((await md5De(c, sig)) === depois) return true;
+/** Alguma função do bloco está no DEPOIS (ou num texto de sucessora)? (decide se o `_down` tem o que desfazer). */
+async function blocoAlgumaViva(c: Client, b: LossgBloco, sucessoras: readonly LossgSucessora[] = LOSSG_SUCESSORAS): Promise<boolean> {
+  for (const [sig, { depois }] of Object.entries(b.MD5)) if (md5LossgSucessor(sig, depois, sucessoras).includes((await md5De(c, sig)) ?? "")) return true;
   return false;
+}
+
+/**
+ * LIFO: desfaz NESTA txn, na ordem inversa do registro, as sucessoras (no disco) que têm alguma função no DEPOIS DELAS. Ao sair, a função volta ao DEPOIS do bloco desta frente — o que o `_down`
+ * deste bloco exige. No-op sem sucessora registrada. `aplica` injetável só para testar o harness.
+ */
+export async function voltaSucessorasSePreciso(
+  c: Client,
+  sucessoras: readonly LossgSucessora[] = LOSSG_SUCESSORAS,
+  aplica: (c: Client, rel: string) => Promise<void> = aplicarArquivo,
+): Promise<void> {
+  for (const s of lossgSucessoras(undefined, sucessoras).reverse()) {
+    if (!(await blocoAlgumaViva(c, s, []))) continue; // só o md5 DELA (a cadeia seguinte já saiu antes, no laço reverso)
+    exigeBancoLocal();
+    try {
+      await aplica(c, s.arq.down);
+    } finally {
+      await zeraTravas(c);
+    }
+  }
 }
 
 /** Tudo o que existe no disco da frente (até `ate`, inclusive) está no DEPOIS? Sem nenhum bloco no disco = false. */
@@ -156,10 +208,21 @@ export async function aplicaLossg(c: Client, ate: LossgId = "450000"): Promise<v
       await zeraTravas(c);
     }
   }
+  // as sucessoras registradas (outra frente por cima, ex.: o corvo) entram DEPOIS de todos os blocos — só quando se pediu a frente inteira (`ate` = o último bloco)
+  if (ate !== LOSSG_ORDEM[LOSSG_ORDEM.length - 1]) return;
+  for (const s of lossgSucessoras()) {
+    if (await blocoViva(c, s, [])) continue; // `[]`: viva = no texto DELA (a sucessora seguinte, se houver, entra no laço)
+    try {
+      await aplicarArquivo(c, s.arq.mig);
+    } finally {
+      await zeraTravas(c);
+    }
+  }
 }
 
 /** Desfaz NESTA txn, em ordem inversa (LIFO), os blocos que têm alguma função no DEPOIS. No-op se nenhum. Colunas/chaves que o `_down` deixa inertes FICAM. */
 export async function voltaLossgSePreciso(c: Client): Promise<void> {
+  await voltaSucessorasSePreciso(c); // LIFO: a(s) sucessora(s) por cima (ex.: o corvo, 460000) saem ANTES — o `_down` de cada bloco só aceita o texto do próprio DEPOIS
   const bs = lossgBlocos().reverse();
   for (const b of bs) {
     if (!(await blocoAlgumaViva(c, b.reg))) continue;
@@ -175,7 +238,9 @@ export async function voltaLossgSePreciso(c: Client): Promise<void> {
 /** `voltaLossgSePreciso` + os `_down_drop` (em ordem inversa): o estado "antes" SEM a coluna/CHECK da 400000. DDL na txn do teste — só na cópia local. */
 export async function dropLossgSePreciso(c: Client): Promise<void> {
   await voltaLossgSePreciso(c);
-  for (const b of lossgBlocos().reverse()) {
+  // LIFO: o `_down_drop` das sucessoras (se tiverem) vem antes dos desta frente
+  const todos: { arq: LossgArquivos; reg: LossgBloco }[] = [...lossgSucessoras().map((s) => ({ arq: s.arq, reg: s })), ...lossgBlocos().map((b) => ({ arq: b.arq, reg: b.reg }))].reverse();
+  for (const b of todos) {
     if (!b.arq.drop || !b.reg.dropGuc) continue;
     exigeBancoLocal();
     await c.query("SELECT set_config($1, 'sim', true)", [b.reg.dropGuc]);
@@ -193,12 +258,13 @@ export async function dropLossgSePreciso(c: Client): Promise<void> {
  * — e, em cadeia, o DEPOIS do bloco seguinte que redefina a mesma função (o ANTES do seguinte = o DEPOIS do anterior). Outra função ou outro md5 = só o pinado.
  * Aceita a assinatura com ou sem `public.`. NUNCA trocar o número do pino à mão: ele continua valendo para o estado "antes" (cópia de hoje, produção até o deploy).
  */
-export function md5LossgSucessor(sig: string, pinado: string): string[] {
+export function md5LossgSucessor(sig: string, pinado: string, sucessoras: readonly LossgSucessora[] = LOSSG_SUCESSORAS): string[] {
   const chave = sig.startsWith("public.") ? sig : "public." + sig;
   const out = [pinado];
-  for (const id of LOSSG_ORDEM) {
-    const m = LOSSG_REG[id]?.MD5[chave];
+  const entra = (m: { antes: string | null; depois: string } | undefined) => {
     if (m && m.antes !== null && out.includes(m.antes) && !out.includes(m.depois)) out.push(m.depois);
-  }
+  };
+  for (const id of LOSSG_ORDEM) entra(LOSSG_REG[id]?.MD5[chave]);
+  for (const s of sucessoras) entra(s.MD5[chave]); // as sucessoras (outra frente por cima) seguem a cadeia, na ordem do registro
   return out;
 }

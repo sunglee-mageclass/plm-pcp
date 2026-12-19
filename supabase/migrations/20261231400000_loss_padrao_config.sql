@@ -11,7 +11,8 @@
 -- e o site (useLossPadrao, 9 pontos de nascimento). Linhas que ja existem NUNCA sao tocadas.
 -- TRAVA: ADD COLUMN + ADD CONSTRAINT pedem AccessExclusive em public.tenant_config por ms (a tabela que todo portao de modulo/RLS le): tentativa ATOMICA
 -- (LOCK TABLE + ALTER) com lock_timeout 1500ms, ate 3x com 1s de pausa (padrao da 20261222100000 markup_modo); 55P03 = nada mudou, rodar de novo.
--- Reaplicar com a coluna e o CHECK ja criados NAO pega trava. HORARIO CALMO.
+-- Reaplicar com a coluna e o CHECK ja criados NAO pega AccessExclusive: so o COMMENT ON COLUMN roda (ShareUpdateExclusive: nao bloqueia leitura nem escrita),
+-- SEM o laco de 3 tentativas (1 tentativa, lock_timeout 1500ms; 55P03 = nada mudou, rodar de novo). HORARIO CALMO.
 -- GUARDA loss400_fn (idempotente: aceita o ANTES ou o DEPOIS; outro texto = P0001, nada muda) e loss400_col (coluna existente com outra forma = P0001).
 -- ATENCAO (LIFO): enquanto esta migration estiver viva, os 3 inversos/guardas que fixam o md5 b8a42330... de salvar_config_loja RECUSAM
 --   (20261224100000/120000/130000, ida e _down): desfaca ESTA antes. Quem acrescentar outra coluna depois usa o DEPOIS abaixo como ANTES.
