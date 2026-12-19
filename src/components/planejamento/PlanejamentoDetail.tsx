@@ -3075,7 +3075,7 @@ function PlanejamentoDetailConteudo({
           </AlertDialogContent>
         </AlertDialog>
         <UnsavedChangesGuard confirm={confirm} message="Há alterações não salvas neste card." />
-        {/* Corvo (T5): a janela "Posso ajudar?" mora DEPOIS do rodapé, ao lado do guard, fora de todo `fieldset` (ela se reabilita sozinha com `ReadOnlyScope`). */}
+        {/* Corvo (T5): a janela "Precisa de ajuda?" mora DEPOIS do rodapé, ao lado do guard, fora de todo `fieldset` (ela se reabilita sozinha com `ReadOnlyScope`). */}
         {corvoVisivel && modeloId && (
           <CorvoJanela
             aberta={corvo.janelaAberta}

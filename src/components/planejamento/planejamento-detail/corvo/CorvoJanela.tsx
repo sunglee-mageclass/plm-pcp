@@ -1,5 +1,5 @@
 /**
- * CORVO (Fase 1, T4) — a janela "Posso ajudar?" (desenho §5.2/§5.3/§5.4; D4, D5, D9, D13).
+ * CORVO (Fase 1, T4) — a janela "Precisa de ajuda?" (desenho §5.2/§5.3/§5.4; D4, D5, D9, D13).
  *
  * Tudo chega por PROPS (a T5 liga ao Sheet) e a janela NUNCA abre sozinha (só por `aberta`). Passos:
  *   1. `TEXTO_PERGUNTA` ("Precisa de ajuda?") + `Agora não` / `Sim`;

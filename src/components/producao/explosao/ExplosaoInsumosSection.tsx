@@ -4,7 +4,7 @@
  * Espelha o ExplosaoAviamentosSection, mas para etiquetas (cad_etiquetas). Cada linha é uma
  * etiqueta × cor com: consumo por peça, quantidade necessária (consumo × grade total × (1 + perda), só leitura) e a
  * ÚNICA coluna editável — "A separar/enviar" (gate `editing`, mesmo lápis do painel), que grava
- * em `cad_etiquetas.quantidade_enviar` pela `id` (RPC `salvar_explosao_etiqueta_enviar`).
+ * em `cad_etiquetas.quantidade_enviar` pela `id` (RPC `salvar_explosao`).
  *
  * Aparece para TODOS os modelos que têm etiqueta no CAD. Para a REVENDA é a peça-chave: a troca
  * de etiqueta é separada aqui (a etiqueta é materializada no recebimento da OC — ver

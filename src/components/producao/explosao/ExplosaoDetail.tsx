@@ -927,8 +927,8 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
     return false;
   };
 
-  // A Explosão só edita metragem por variante — usa a RPC ESTREITA salvar_explosao_metragem,
-  // que atualiza APENAS cad_tecido_variantes.metragem_enviada/quantidade_folhas. NÃO chamar
+  // A Explosão só edita metragem por variante — vai na RPC única `salvar_explosao`,
+  // que dos tecidos atualiza APENAS cad_tecido_variantes.metragem_enviada/quantidade_folhas. NÃO chamar
   // salvar_cad_completo daqui: aquela RPC substitui TUDO e, com grade/aviamento/etiqueta vazios,
   // os APAGAVA (bug 1+4). A grade continua read-only na tela, sem ir no payload.
   const buildVariantesPayload = () =>
@@ -940,8 +940,8 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
       })),
     );
 
-  // "A separar" do aviamento por aviamento×variante (estado por grupo p/ o RPC estreito
-  // salvar_explosao_aviamento_separar — atualiza APENAS cad_aviamentos.quantidade_separar).
+  // "A separar" do aviamento por aviamento×variante (estado por grupo, na mesma RPC
+  // `salvar_explosao`, que dos aviamentos atualiza APENAS cad_aviamentos.quantidade_separar).
   // Grupo SEM linha no CAD não entra (não há onde gravar até o card ser salvo no Planejamento). `quantidade_separar: null` vai como null (vazio ≠ 0);
   // `fmt: 2` = site que distingue vazio de 0 (a RPC recusa a aba velha em grupo vazio).
   const buildAviamentoSepararPayload = () =>

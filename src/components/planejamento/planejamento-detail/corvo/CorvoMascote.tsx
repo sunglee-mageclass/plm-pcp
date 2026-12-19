@@ -33,7 +33,7 @@ export type CorvoMascoteProps = {
   silenciado: boolean;
   /** Celular: botão de 48 px e balão na largura útil. */
   mobile: boolean;
-  /** Clique, Enter ou Espaço: abre a janela "Posso ajudar?". */
+  /** Clique, Enter ou Espaço: abre a janela "Precisa de ajuda?". */
   onAbrir: () => void;
   /** O balão acabou (relógio) ou foi dispensado (clique no corvo): o dono do estado limpa o texto. */
   onBalaoFechado: () => void;
