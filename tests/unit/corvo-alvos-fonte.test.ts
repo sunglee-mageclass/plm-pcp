@@ -14,6 +14,7 @@ import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { ALVO_DA_CONDICAO } from "@/lib/corvo/alvos";
+import { SECOES_DA_FICHA } from "@/lib/corvo/permissao";
 
 const DIR = "src/components/planejamento";
 const PLAN = `${DIR}/PlanejamentoDetail.tsx`;
@@ -218,6 +219,22 @@ describe("montagem no `PlanejamentoDetail` (ordem real, fora dos fieldsets, só 
     expect(bloco).toMatch(/lacrado: lacre\.lacrado,/);
     expect(bloco).toMatch(/refJaGravada: !!\(\(modeloData as any\)\?\.ref\),/);
     expect(bloco).toMatch(/campoFocado,/);
+  });
+
+  it("[I-3] `SECOES_DA_FICHA` (as seções que somem para quem não vê o Desenvolvimento) são EXATAMENTE as de `vis` amarradas a `fichaVisivel &&`", () => {
+    const vis = plan.slice(idx("const vis: Record<SecaoSheetKey, boolean> = {"), idx("const vis: Record<SecaoSheetKey, boolean> = {") + 3500);
+    const daFicha = [...vis.matchAll(/\b(\w+): fichaVisivel && /g)].map((m) => m[1]).sort();
+    expect(daFicha).toEqual([...SECOES_DA_FICHA].sort());
+    // `grade_revenda` (a grade do comprado) NÃO mora na ficha: fonte própria, quem edita o Planejamento segue podendo
+    expect(SECOES_DA_FICHA.has("grade_revenda")).toBe(false);
+  });
+
+  it("[I-3] o erro das condições da ficha espelha `condicoesProntas` (isError ⇄ isSuccess): senão a lista da Explosão ficava 'conferindo' para sempre depois de uma releitura que falhou", () => {
+    const f = ler(`${DET}/ficha/useFichaDados.ts`);
+    expect(f).toMatch(/condicoesProntas: qCondicoes\.isSuccess,/);
+    expect(f).toMatch(/const condicoesErro = qCondicoes\.isError;/);
+    // mesma conta para a ficha: o `catalogosProntos` também é `isSuccess`, então o erro é `isError` (só vale com a ficha ainda não carregada: `fichaFalhou`)
+    expect(f).toMatch(/\.some\(\(q\) => q\.isError\)/);
   });
 
   it("[I-3, Menor 1, 2, 3, 6] o hook também recebe: se a pessoa vê a ficha, de onde vem a lista da Explosão, a grade indisponível e a releitura do card/ficha; o mascote recebe a conferência", () => {

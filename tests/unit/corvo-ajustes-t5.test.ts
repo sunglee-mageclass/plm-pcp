@@ -16,7 +16,7 @@ import {
 } from "@/lib/corvo/fala";
 import { alvoDaCondicao } from "@/lib/corvo/alvos";
 import {
-  MOTIVO_NADA_A_PREENCHER, MOTIVO_SO_VER_AQUI, PAGINAS_SEM_BYPASS_ADMIN, PAGINA_DA_CONDICAO, type TravasSheet,
+  MOTIVO_NADA_A_PREENCHER, MOTIVO_SO_VER_AQUI, PAGINAS_SEM_BYPASS_ADMIN, PAGINA_DA_CONDICAO, SECOES_DA_FICHA, type TravasSheet,
 } from "@/lib/corvo/permissao";
 import { MOTIVO_LACRADO_SO_LE, ROTULO_PERMISSAO_LACRADO } from "@/lib/lacrado";
 import { CONDICAO_BY_KEY } from "@/lib/kanban-condicoes";
@@ -152,7 +152,6 @@ describe("I-3 — `fonteExplosaoDe`: de onde vem a lista do 'Para enviar à Expl
 });
 
 describe("I-3 — sem a ficha, o item que mora nela NUNCA sai como 'você pode preencher'", () => {
-  const SECOES_DA_FICHA = new Set(["tecidos", "aviamentos", "insumos", "grade", "cad"]); // as seções com `fichaVisivel &&` em `vis`
   const chavesDaFicha = Object.keys(PAGINA_DA_CONDICAO).filter((k) => {
     const a = alvoDaCondicao(k);
     return (a.tipo === "campo" || a.tipo === "secao" || a.tipo === "botao") && a.secao != null && SECOES_DA_FICHA.has(a.secao);
