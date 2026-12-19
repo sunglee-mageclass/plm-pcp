@@ -488,7 +488,7 @@ const INSUMOS: SecaoConteudoManual[] = [
       { campo: "formato_tamanho", rotulo: "Formato dos tamanhos da grade", ajuda: [p("Define o formato dos tamanhos que o insumo usa na grade (letra P/M/G, número, ambos ou sem tamanho). Não é o tamanho físico do insumo.")] },
       { campo: "vincular_tamanho", rotulo: "Vincular a um tamanho", quando: "só insumo sem tamanho nas variantes", ajuda: [
         p("Use para o insumo que vai só nas peças de UM tamanho (ex.: etiqueta de tamanho M). Com o vínculo ligado, na Explosão a quantidade passa a ser consumo × peças desse tamanho × (1 + perda), e o custo por peça é rateado."),
-        p("Só vale para insumo sem tamanho nas variantes (formato “Nenhum” ou nenhum tamanho marcado). Ligado o interruptor, escolha o tamanho — senão o Salvar fica bloqueado."),
+        p("Só vale para insumo sem tamanho nas variantes (formato “Nenhum” ou nenhum tamanho marcado). Ligado o interruptor, escolha o tamanho. Sem isso, o Salvar fica bloqueado."),
       ] },
     ],
   },

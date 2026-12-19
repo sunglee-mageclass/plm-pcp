@@ -1,7 +1,7 @@
 // Manual × E1 "grade única do card" — REESCRITA do delta da sobra (D8, 16/dez/2026). O texto do Manual descreve o que as telas e o banco FAZEM de verdade:
 //  · a sobra pela proporção NÃO é repartida (74 em 1-2-3-3 = 8/16/24/24, sobram 2); o total digitado fica gravado e só grava com a confirmação do diálogo;
 //  · as 5 mensagens da cor (ordem fixa), "Confirmado por", o aviso com o nome de quem colocou o total, a Auditoria "Confirmou sobra";
-//  · quem lê o total (74) e quem lê os tamanhos (72); a reserva de aviamento (74 antes do Enviar, 72 depois); o Salvar espera a distribuição por loja;
+//  · quem lê o total (74) e quem lê os tamanhos (72); a reserva de aviamento (74 até o envio para o PCP; depois dele a reserva some); o Salvar espera a distribuição por loja;
 //  · distribuição por loja, Produto Acabado/Importado, OC de PA e Direcionamento por % continuam repartindo (a soma fecha, nunca sobra);
 //  · os achados da revisão da T11 (Ruling 61): empate "1º tamanho" fora, "atende a" não "vira manual", Replicar leva a cor de 0 pç, Base só naquela loja, etc.
 // Desenho: docs/superpowers/specs/2026-12-15-e1-grade-unica-design.md (§5, §8, §13). Textos das mensagens: src/lib/grade-sobra.ts (`textoEstado`, `TEXTOS_SOBRA`).
@@ -188,7 +188,11 @@ describe("Manual — quem lê o total (74) e quem lê os tamanhos (72)", () => {
     expect(tamanhos).toMatch(/tamanhos \(72\)/);
     for (const x of ["Explosão", "CAD", "Ficha Técnica", "Ficha de Corte", "CQ", "SKU", "Direcionamento", "Exportar", "Integração", "insumo vinculado a um tamanho"]) expect(tamanhos, x).toContain(x);
     expect(reserva).toMatch(/reserva de aviamento/);
-    expect(reserva).toMatch(/74 até o produto ser enviado à Explosão e 72 depois/);
+    // A reserva de aviamento para no ENVIO PARA O PCP (corte), não no "Enviar à Explosão"; depois dele o estoque baixa pelo número informado na Explosão (frente Loss).
+    expect(reserva).toMatch(/\(74\)/);
+    expect(reserva).toMatch(/até o produto ser enviado para o PCP/);
+    expect(reserva).toMatch(/\(72\)/);
+    expect(reserva).not.toMatch(/enviado à Explosão e 72 depois/);
   });
 
   it("'grade_por_fase': a Programada das cores que continuam nunca some; a cor que sai leva a dela; a 1ª grade depois da Ordem guarda a meta", () => {

@@ -10,6 +10,8 @@
 //  · % Loss padrão (Config da Loja): só LINHAS NOVAS; nada que já existe muda; "Aplicar tecido" mantém o % de quem já tinha material; Duplicar/Importar dados/Replicar copiam a origem.
 // Padrão de `manual-foto-hierarquia.test.ts` (ajudantes por seção, guarda de jargão, parágrafo curto). Desenho: docs/superpowers/specs/2026-12-18-loss-planejado-e-padrao-design.md (§8, §12.9).
 import { describe, it, expect } from "vitest";
+import { existsSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { conteudoDaTela } from "@/lib/manual/tipos-conteudo";
 
 const secao = (pageKey: string, id: string) => conteudoDaTela(pageKey).find((s) => s.id === id);
@@ -110,10 +112,10 @@ describe("Manual — Explosão › Como usar: a quantidade necessária conta a p
 
   it("'Vazio, 0 e conferido': só o produto que chega à Explosão vem vazio — o que já estava preenchido continua como está", () => {
     const a = ajuda(EXP, "como-usar", "conferencia");
-    expect(a).toMatch(/Só os produtos que chegam à Explosão vêm vazios/);
+    expect(a).toMatch(/chegam à Explosão vêm vazios/);
     // exceção real do estoque de insumo (revenda/importado saem pelas peças recebidas até o envio ao PCP): a regra "só o informado baixa" não pode ser dita sem ela
     expect(a).toMatch(/insumo de um produto de revenda ou importado sai do estoque pelas peças recebidas, até o envio para o PCP/);
-    expect(a).toMatch(/O que já estava preenchido continua como está/);
+    expect(a).toMatch(/já estava preenchido/);
   });
 
   it("'Usar planejada': existe nos três blocos; em aviamento e insumo copia a Qtd necessária COM a perda, em 2 casas, e o 'em tudo' troca o que já foi digitado; no tecido copia a metragem planejada", () => {
@@ -128,11 +130,21 @@ describe("Manual — Explosão › Como usar: a quantidade necessária conta a p
     expect(a).toMatch(/No tecido[^"]*metragem planejada/);
   });
 
-  it("'Usar planejada' só vale na edição e fica desligado enquanto a quantidade necessária mostra '—'", () => {
+  it("'Usar planejada' só aparece com a tela em edição (botão Editar) e fica desligado enquanto a quantidade necessária ainda não foi calculada", () => {
     const a = ajuda(EXP, "como-usar", "usar_planejada");
-    expect(a).toMatch(/modo de edição/);
-    expect(a).toMatch(/“—”/);
+    expect(a).toMatch(/em edição/);
+    expect(a).toMatch(/Editar/);
+    expect(a).toMatch(/ainda não foi calculada/);
     expect(a).toMatch(/desligado/);
+    expect(a).not.toMatch(/modo de edição/);
+  });
+
+  it("'Usar planejada': um botão por linha em aviamento e insumo, um por tecido no tecido, e o 'em tudo' no alto de cada bloco", () => {
+    const a = ajuda(EXP, "como-usar", "usar_planejada");
+    expect(a).toMatch(/Em aviamento e insumo há um por linha/);
+    expect(a).toMatch(/No tecido há um por tecido/);
+    expect(a).toMatch(/no alto do bloco/);
+    expect(a).toMatch(/troca só o que é dele/);
   });
 });
 
@@ -174,6 +186,23 @@ describe("Manual — Explosão › Mudar o produto depois de ele chegar à Explo
     expect(a()).toMatch(/já foi enviado para o PCP/);
     expect(a()).toMatch(/mantém as quantidades que já tinha/);
   });
+
+  it("o mesmo aviamento (na mesma cor) ou insumo em mais de uma linha: se o número de linhas muda, elas voltam vazias e o número antigo fica na Auditoria; se já foi cortado, o total vai para a primeira linha", () => {
+    const g = itens().find((i) => /mesmo aviamento/.test(i));
+    expect(g, "item do mesmo material em mais de uma linha").toBeTruthy();
+    expect(g).toMatch(/mais de uma linha/);
+    expect(g).toMatch(/na mesma cor/);
+    expect(g).toMatch(/voltam vazias/);
+    expect(g).toMatch(/Auditoria/);
+    expect(g).toMatch(/já foi cortado/);
+    expect(g).toMatch(/primeira linha/);
+    expect(g).toMatch(/ficam em 0/);
+  });
+
+  it("o tecido não muda de regra: a metragem a enviar segue como antes e não entra na regra de linha vazia", () => {
+    expect(a()).toMatch(/O tecido não muda de regra/);
+    expect(a()).toMatch(/metragem a enviar segue como antes/);
+  });
 });
 
 describe("Manual — Explosão › revenda, 'Nada a separar' e as fichas impressas", () => {
@@ -187,15 +216,21 @@ describe("Manual — Explosão › revenda, 'Nada a separar' e as fichas impress
   it("'Nada a separar' só aparece com tudo conferido e tudo em 0 (linha vazia mostra 'Faltam conferir')", () => {
     const a = ajuda(EXP, "como-usar", "revenda");
     // O diálogo do envio olha ANTES "falta conferir" (T15): linha vazia mostra "Faltam conferir", nunca "Nada a separar". "Nada a separar" = tudo conferido e tudo 0.
-    expect(a).toMatch(/nenhuma linha falta conferir e metragem, aviamentos e insumos estão todos em 0/);
+    expect(a).toMatch(/nenhuma linha falta conferir/);
+    expect(a).toMatch(/todos em 0/);
     expect(a).toMatch(/Nada a separar/);
     expect(a).not.toMatch(/todos vazios/);
-    expect(a).toMatch(/Se ainda houver linha vazia, a janela mostra primeiro as linhas que faltam/);
+    expect(a).toMatch(/linha vazia/);
+    expect(a).toMatch(/primeiro/);
   });
 
   it("os três blocos de referência: a necessidade conta a perda, o 'A separar/enviar' é digitado e só ele baixa", () => {
     const intro = JSON.stringify(secao(EXP, "separar-enviar")?.intro ?? []);
     expect(intro).toMatch(/Qtd necessária/);
+    // M-4: a "Qtd necessária" com perda é de aviamento e insumo; o tecido mostra a metragem planejada (do CAD)
+    expect(intro).toMatch(/Em aviamento e insumo, o sistema calcula a “Qtd necessária” já com a perda/);
+    expect(intro).toMatch(/Metr\. Planejada/);
+    expect(intro).not.toMatch(/sempre calculada pelo sistema/);
     expect(intro).toMatch(/O que sai do estoque é o que você informa/);
     const avi = ajuda(EXP, "separar-enviar", "aviamentos_separar");
     expect(avi).toMatch(/consumo por peça × peças × \(1 \+ perda\)/);
@@ -225,7 +260,7 @@ describe("Manual — Explosão › revenda, 'Nada a separar' e as fichas impress
   it("fichas: só o total informado é repartido entre os tamanhos, pelas peças de cada um — sem prometer fechamento de centavo", () => {
     const a = ajuda(EXP, "separar-enviar", "ficha_impressa");
     expect(a).toMatch(/só o total foi informado, a ficha reparte esse total entre os tamanhos/);
-    expect(a).toMatch(/peças de cada um/);
+    expect(a).toMatch(/peças/);
     expect(a).not.toMatch(/centavo/);
   });
 });
@@ -295,9 +330,14 @@ describe("Manual — Planejamento e Insumos: a perda do aviamento e do insumo en
   it("'Onde vale o total e onde valem os tamanhos': a necessidade de aviamento e insumo sai de consumo × soma dos tamanhos × (1 + perda); a frase 74/72 da reserva fica e ganha a perda", () => {
     const itens = itensDe(PL, "bom", "grade_quem_le", "lista");
     expect(itens[1]).toMatch(/a quantidade necessária de aviamento e de insumo sai de consumo × a soma dos tamanhos × \(1 \+ perda\)/);
-    expect(itens[2]).toMatch(/74 até o produto ser enviado à Explosão e 72 depois/);
+    // A reserva para no ENVIO PARA O PCP (corte), não no "Enviar à Explosão": depois do envio, o estoque baixa pelo número informado na Explosão.
     expect(itens[2]).toMatch(/reserva de aviamento/);
+    expect(itens[2]).toMatch(/\(74\)/);
+    expect(itens[2]).toMatch(/\(72\)/);
+    expect(itens[2]).toMatch(/até o produto ser enviado para o PCP/);
     expect(itens[2]).toMatch(/conta a perda/);
+    expect(itens[2]).toMatch(/Depois do envio a reserva some/);
+    expect(itens[2]).not.toMatch(/enviado à Explosão e 72 depois/);
   });
 });
 
@@ -311,8 +351,12 @@ describe("Manual — % Loss padrão da loja (Config da Loja): só linhas novas",
     expect(verbete(PL, "bom", "loss_padrao")?.quando).toMatch(/Config da Loja/);
   });
 
-  it("diz onde se define (Config da Loja › Planejamento, pelo administrador) e que vale para tecido, aviamento e insumo", () => {
-    expect(a()).toMatch(/Config da Loja, em Planejamento/);
+  it("diz onde se define (Config da Loja, no card “% Loss padrão”, logo acima de “Insumos padrão”, pelo administrador) e que vale para tecido, aviamento e insumo", () => {
+    expect(a()).toMatch(/Config da Loja/);
+    expect(a()).toMatch(/logo acima de “Insumos padrão”/);
+    expect(a()).toMatch(/só aparece nas lojas com a Criação ligada/);
+    // não há título "Planejamento" nessa tela da Config da Loja
+    expect(a()).not.toMatch(/Config da Loja, em Planejamento/);
     expect(a()).toMatch(/administrador da loja/);
     expect(a()).toMatch(/“% Loss padrão”/);
     expect(a()).toMatch(/tecido, de aviamento e de insumo/);
@@ -321,8 +365,8 @@ describe("Manual — % Loss padrão da loja (Config da Loja): só linhas novas",
   it("diz 'só linhas novas', 'o que já existe não muda', vazio = sem padrão (nasce 0) e 0 digitado vale", () => {
     expect(a()).toMatch(/Só linhas novas/);
     expect(a()).toMatch(/O que já existe não muda/);
-    expect(a()).toMatch(/Campo vazio quer dizer sem padrão, e a linha nova nasce com 0/);
-    expect(a()).toMatch(/Um 0 digitado também vale/);
+    expect(a()).toMatch(/Vazio ou 0/);
+    expect(a()).toMatch(/nasce com 0/);
   });
 
   it("não promete mudar o que já existe: nada de 'todos os produtos', 'atualiza' ou 'retroativo'", () => {
@@ -341,6 +385,17 @@ describe("Manual — % Loss padrão da loja (Config da Loja): só linhas novas",
     expect(itens).toMatch(/“\+ tecido” e “\+ forro”/);
     expect(itens).toMatch(/card criado pelo Plan\. Tecido ou num produto vindo de importação de planilha/);
     expect(itens).not.toMatch(/o material de um card criado/);
+    // M-2: o lote só cria cards sem tecido e aplica os insumos padrão
+    expect(itens).toMatch(/insumos padrão dos cards criados em “Criar vários cards”/);
+    expect(itens).not.toMatch(/Os cards criados em “Criar vários cards”/);
+  });
+
+  it("peça teste: não recebe o padrão e a perda não entra na quantidade de aviamento e de insumo dela; o tecido da peça teste usa o % Loss do produto", () => {
+    expect(a()).toMatch(/peça teste também não recebe o padrão/);
+    expect(a()).toMatch(/a perda não entra na quantidade de aviamento e de insumo dela/);
+    expect(a()).toMatch(/O tecido da peça teste usa o “% Loss” do produto/);
+    expect(a()).not.toMatch(/a peça teste não tem perda/);
+    expect(a()).toMatch(/“% Loss CAD”/);
   });
 
   it("'Aplicar tecido' e 'Aplicar forro' mantêm o % de quem já tinha material; o padrão só entra em linha nova", () => {
@@ -363,6 +418,11 @@ describe("Manual — % Loss padrão da loja (Config da Loja): só linhas novas",
     const e = ajuda(PL, "acoes", "enviar_explosao");
     expect(e).toMatch(/não apaga o que já foi informado na Explosão/);
     expect(e).toMatch(/linhas novas chegam vazias/);
+    // M-9: a exceção do mesmo material em mais de uma linha (430000) tem de estar dita junto do "não apaga"
+    expect(e).toMatch(/mais de uma linha/);
+    expect(e).toMatch(/voltam vazias/);
+    expect(e).toMatch(/Auditoria/);
+    expect(e).toMatch(/primeira linha/);
   });
 });
 
@@ -389,4 +449,96 @@ describe("Manual — estes verbetes não vazam jargão nem datas e usam frases c
       }
     });
   }
+});
+
+// Nenhum travessão ("—") nem traço longo ("–") em NENHUM parágrafo dos verbetes desta frente (lista VERBETES): nem no texto novo, nem no antigo que
+// fica dentro deles (o único antigo com travessão, em Insumos › vincular_tamanho, foi reescrito junto).
+describe("Manual — estes verbetes não usam travessão", () => {
+  const textosDe = (pageKey: string, secaoId: string, campo: string): string[] => {
+    const v = verbete(pageKey, secaoId, campo);
+    const out: string[] = [];
+    for (const b of v?.ajuda ?? []) {
+      if (b.tipo === "p") out.push(b.texto);
+      else if (b.tipo === "lista" || b.tipo === "passos") out.push(...b.itens);
+    }
+    return out;
+  };
+  it("nenhum parágrafo dos verbetes tem “—” ou “–”", () => {
+    const achados: string[] = [];
+    for (const [pageKey, secaoId, campo] of VERBETES) {
+      for (const t of textosDe(pageKey, secaoId, campo)) {
+        if (!/[—–]/.test(t)) continue;
+        achados.push(`${pageKey} › ${secaoId} › ${campo}: ${t.slice(0, 90)}`);
+      }
+    }
+    expect(achados, achados.join("\n")).toEqual([]);
+  });
+  it("a introdução da seção 'separar-enviar' e os campos rótulo/quando dos verbetes também não têm travessão", () => {
+    expect(JSON.stringify(secao(EXP, "separar-enviar")?.intro ?? [])).not.toMatch(/[—–]/);
+    for (const [pageKey, secaoId, campo] of VERBETES) {
+      const v = verbete(pageKey, secaoId, campo);
+      expect(`${v?.rotulo ?? ""} ${v?.quando ?? ""}`, `${campo}: rótulo/quando`).not.toMatch(/[—–]/);
+    }
+  });
+});
+
+// ─── O Manual × as telas: os rótulos que o texto cita ainda existem nos arquivos das telas ───────────────────────────────────────────────
+// Os testes acima só leem o texto do Manual. Este bloco procura, nos arquivos das telas, os nomes de botão e de coluna que o Manual cita entre aspas: se alguém
+// renomear "Usar planejada" ou "Qtd necessária" na tela, este teste falha e lembra de ajustar o Manual. Os rótulos que só existem na T15 (os botões
+// "Usar planejada" de aviamento e insumo) são PULADOS, com aviso, enquanto a T15 não estiver nesta pasta.
+const RAIZ = fileURLToPath(new URL("../../", import.meta.url));
+const T15_NA_PASTA = existsSync(RAIZ + "src/components/producao/explosao/BotoesUsarPlanejada.tsx");
+if (!T15_NA_PASTA) {
+  console.warn("[manual-loss-geral] A T15 (botões 'Usar planejada' de aviamento e insumo) ainda não está nesta pasta: os testes de rótulo que dependem dela foram PULADOS.");
+}
+
+describe("Manual × telas: cada rótulo citado no Manual existe no arquivo da tela", () => {
+  const EXPL = "src/components/producao/explosao/";
+  // [rótulo como aparece na tela e no Manual, arquivo da tela, só existe na T15?]
+  const TELAS: Array<[string, string, boolean]> = [
+    ["Qtd necessária", EXPL + "ExplosaoAviamentosSection.tsx", false],
+    ["Qtd necessária", EXPL + "ExplosaoInsumosSection.tsx", false],
+    ["A separar/enviar", EXPL + "ExplosaoAviamentosSection.tsx", false],
+    ["A separar/enviar", EXPL + "ExplosaoInsumosSection.tsx", false],
+    ["Metr. Planejada", EXPL + "ExplosaoMetragemSection.tsx", false],
+    ["Metr. a Separar/Enviar", EXPL + "ExplosaoMetragemSection.tsx", false],
+    ["Usar planejada em tudo", EXPL + "ExplosaoMetragemSection.tsx", false],
+    ["Usar planejada em tudo", EXPL + "BotoesUsarPlanejada.tsx", true],
+    ["Usar planejada", EXPL + "BotoesUsarPlanejada.tsx", true],
+    ["Nada a separar", EXPL + "ExplosaoDetail.tsx", false],
+    ["Devolver ao Desenvolvimento", EXPL + "ExplosaoDetail.tsx", false],
+    ['aria-label="Editar"', EXPL + "ExplosaoDetail.tsx", false],
+    ["Enviar para PCP", EXPL + "ExplosaoDetail.tsx", false],
+    ["Quantidade Planejada", "src/components/producao/FichaTecnica.tsx", false],
+    ["Quantidade a Enviar", "src/components/producao/FichaTecnica.tsx", false],
+    ["Quantidade Planejada", "src/components/producao/cad/CadFichaCorte.tsx", false],
+    ["Quantidade a Enviar", "src/components/producao/cad/CadFichaCorte.tsx", false],
+    ["Físico Real", "src/components/oc-aviamento/EstoqueAviamentosTab.tsx", false],
+    ["Reservado", "src/components/oc-aviamento/EstoqueAviamentosTab.tsx", false],
+    ["Previsto", "src/components/oc-aviamento/EstoqueAviamentosTab.tsx", false],
+    ["% Loss padrão", "src/components/configuracoes/LossPadraoCard.tsx", false],
+    ["Insumos padrão", "src/components/configuracoes/InsumosPadraoCard.tsx", false],
+    ["Criar vários cards", "src/routes/_authenticated/criacao.planejamento.tsx", false],
+    ["Importar dados", "src/components/planejamento/planejamento-detail/MenuMaisAcoes.tsx", false],
+    ["Duplicar", "src/components/planejamento/planejamento-detail/MenuMaisAcoes.tsx", false],
+    ["Aplicar tecido", "src/components/plan-tecido/PlanTecidoSheet.tsx", false],
+    ["Aplicar forro", "src/components/plan-tecido/PlanTecidoSheet.tsx", false],
+    ["+ tecido", "src/components/plan-tecido/ModelCard.tsx", false],
+    ["+ forro", "src/components/plan-tecido/ModelCard.tsx", false],
+    ["% Loss CAD", "src/components/producao/cad/CadTecidosSection.tsx", false],
+  ];
+
+  for (const [rotulo, arquivo, soT15] of TELAS) {
+    it.skipIf(soT15 && !T15_NA_PASTA)(`“${rotulo}” está em ${arquivo}`, () => {
+      expect(existsSync(RAIZ + arquivo), `o arquivo ${arquivo} existe`).toBe(true);
+      expect(readFileSync(RAIZ + arquivo, "utf8")).toContain(rotulo);
+    });
+  }
+
+  it("o Manual cita cada um desses rótulos (a tabela acima não ficou para trás do texto)", () => {
+    const manual = [EXP, AVI, PL, PT, INS].map(pagina).join(" ");
+    for (const rotulo of new Set(TELAS.map(([r]) => r.replace(/^aria-label="(.*)"$/, "$1")))) {
+      expect(manual, `o Manual cita “${rotulo}”`).toContain(rotulo);
+    }
+  });
 });

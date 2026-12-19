@@ -39,11 +39,11 @@ const EXPLOSAO: SecaoConteudoManual[] = [
         p("Só os produtos que chegam à Explosão vêm vazios. O que já estava preenchido continua como está."),
       ] },
       { campo: "usar_planejada", rotulo: "Usar planejada", ajuda: [
-        p("O botão “Usar planejada” existe nos três blocos: por linha e no alto do bloco, em “Usar planejada em tudo”. Ele só aparece no modo de edição."),
+        p("O botão “Usar planejada” existe nos três blocos. Em aviamento e insumo há um por linha. No tecido há um por tecido. Nos três, “Usar planejada em tudo”, no alto do bloco, preenche o bloco inteiro. Os botões só aparecem com a tela em edição (clique em “Editar”, se ela estiver só para leitura)."),
         p("Em aviamento e insumo, ele copia a “Qtd necessária” da linha já com a perda, arredondada em 2 casas. Exemplo: 172,536 vira 172,54."),
-        p("“Usar planejada em tudo” troca o que já estiver digitado em todas as linhas do bloco. O botão da linha troca só aquela linha."),
-        p("Enquanto a “Qtd necessária” mostra “—” (ainda calculando), o botão fica desligado."),
-        p("No tecido, o botão copia a metragem planejada para a metragem a enviar."),
+        p("“Usar planejada em tudo” troca o que já estiver digitado no bloco inteiro. O botão da linha (ou do tecido) troca só o que é dele."),
+        p("Enquanto a “Qtd necessária” ainda não foi calculada, o botão fica desligado."),
+        p("No tecido, o botão copia a metragem planejada (a do CAD) para a metragem a enviar."),
       ] },
       { campo: "mudou_depois", rotulo: "Mudou o produto depois de ele chegar à Explosão", ajuda: [
         p("Se a ficha do produto muda depois do envio à Explosão, o que você já informou não se apaga por engano. Veja o que acontece em cada caso:"),
@@ -51,12 +51,14 @@ const EXPLOSAO: SecaoConteudoManual[] = [
           "Mudou a grade: o número informado não muda sozinho. Só a “Qtd necessária” muda. Confira de novo se o número ainda serve.",
           "Aviamento ou insumo novo, ou de outra cor: a linha nova chega vazia e precisa ser informada.",
           "Saiu um aviamento ou um insumo da ficha: a linha some da Explosão e o que estava informado nela fica na Auditoria.",
+          "Se o mesmo aviamento (na mesma cor) ou o mesmo insumo está em mais de uma linha e o número dessas linhas muda, elas voltam vazias para você informar de novo, e o número antigo fica na Auditoria. Se o produto já foi cortado, o total informado vai para a primeira linha e as outras ficam em 0.",
           "O produto foi devolvido com “Devolver ao Desenvolvimento” e enviado de novo antes de ir para o PCP: tudo chega vazio outra vez, e o que estava informado fica na Auditoria.",
         ] },
+        p("O tecido não muda de regra: a metragem a enviar segue como antes e não entra na regra de linha vazia."),
         p("Se o produto já foi enviado para o PCP e volta ao Desenvolvimento, o envio seguinte mantém as quantidades que já tinha. Nada é esvaziado."),
       ] },
       { campo: "revenda", rotulo: "Enviar um produto de revenda", ajuda: [
-        p("Produtos de revenda (peças prontas compradas) precisam passar pela Explosão para chegar ao CQ, mesmo quando não há nada a separar. Abra o produto e clique em “Enviar para PCP” — o botão libera mesmo sem metragem de tecido."),
+        p("Produtos de revenda (peças prontas compradas) precisam passar pela Explosão para chegar ao CQ, mesmo quando não há nada a separar. Abra o produto e clique em “Enviar para PCP”. O botão libera mesmo sem metragem de tecido."),
         p("Se a revenda tem linha de aviamento ou de insumo, ela também precisa ser informada (0 se não vai). Linha vazia bloqueia o envio como em qualquer produto."),
         p("Para os produtos de fabricação própria, quando nenhuma linha falta conferir e metragem, aviamentos e insumos estão todos em 0, aparece “Nada a separar” e o envio fica bloqueado (não há o que cortar). Se ainda houver linha vazia, a janela mostra primeiro as linhas que faltam."),
       ] },
@@ -79,7 +81,7 @@ const EXPLOSAO: SecaoConteudoManual[] = [
   {
     id: "separar-enviar",
     titulo: "Os três blocos de consumo (referência)",
-    intro: [p("Dentro do Sheet, três blocos mostram tudo o que o produto consome. A “Qtd necessária” é sempre calculada pelo sistema, já com a perda. O que sai do estoque é o que você informa na coluna “A separar/enviar”.")],
+    intro: [p("Dentro do Sheet, três blocos mostram tudo o que o produto consome. Em aviamento e insumo, o sistema calcula a “Qtd necessária” já com a perda. No tecido, a “Metr. Planejada” vem do CAD. O que sai do estoque é o que você informa na coluna “A separar/enviar” (no tecido, “Metr. a Separar/Enviar”).")],
     campos: [
       { campo: "metragem", rotulo: "Metragem", ajuda: [p("A metragem de tecido a enviar para o corte, por tecido. Confira a metragem de cada um: é dela que sai o total “Enviar para PCP · X m” do botão. A regra de linha vazia vale para aviamento e insumo, não para a metragem.")] },
       { campo: "aviamentos_separar", rotulo: "Aviamentos a separar", ajuda: [
