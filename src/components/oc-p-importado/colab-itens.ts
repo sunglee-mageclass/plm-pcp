@@ -6,10 +6,10 @@
 //   - grade de cada item `mergeGradeGenerico` por CÉLULA (pedida/recebida/defeito), caminho `item:<id>:grade:<ordem>:<tam>:<campo>`.
 // A linha que o `mergeLinhas` compara NÃO leva a grade (ver `ItemLinha`). O `status` do item e o landed REAL do item (derivado no servidor)
 // não são do rascunho: seguem SEMPRE o servidor. O que é puro e idêntico ao Acabado (`tocadasDoItem`, `rotuloConflitoOc`) é reusado de lá.
-import { mergeDraft, mergeLinhas, type Conflito } from "@/lib/colab/merge";
+import { igual, mergeDraft, mergeLinhas, type Conflito } from "@/lib/colab/merge";
 import { mergeGradeGenerico, type GradeGenerica } from "@/lib/colab/merge-grade-generico";
 import { baseSemAvancarEmConflito } from "@/lib/colab/conflitos-pendentes";
-import { devolverPedidaAoServidor, gradeComPedidaDaBase } from "@/lib/lacrado-oc";
+import { devolverPedidaAoServidor, estruturaVoltaAoServidor, gradeComPedidaDaBase } from "@/lib/lacrado-oc";
 import { tocadasDoItem, rotuloConflitoOc } from "@/components/oc-p-acabado/colab-itens";
 import { CAMPOS_GRADE_IMP, linhaDeItem, type ItemLinha, type ItemOcImp } from "./itens";
 import type { CabecalhoImpDraft, GradeDetalhe, OcImportadoStatus } from "./shared";
@@ -52,6 +52,8 @@ export type ResultadoMergeOc = {
   limparCelulas: string[];
   /** Ids de item a tirar de "item que eu editei" (a linha voltou a ser igual à do servidor). */
   limparIds: string[];
+  /** Itens de produto lacrado (pedida e quantidade = as do servidor): a tela tira dos conflitos PENDENTES os da célula da pedida desses itens (`semConflitosDaPedidaDeLacrados`). */
+  pedidaDevolvidaIds: string[];
 };
 
 export function mesclarOcItens(o: {
@@ -82,6 +84,8 @@ export function mesclarOcItens(o: {
   const desfeitos: ResultadoMergeOc["desfeitos"] = [];
   const limparCelulas: string[] = [];
   const limparIds: string[] = [];
+  const pedidaDevolvidaIds: string[] = [];
+  const linhasSemConflito = new Set<string>();   // conflito de linha que só existia pela pedida/quantidade (voltaram ao servidor)
 
   const items = ml.linhas.map((l): ItemOcImp => {
     const fonte = (deLive.get(l) ?? deFresh.get(l)) as ItemOcImp;
@@ -110,14 +114,19 @@ export function mesclarOcItens(o: {
       produtoRef: fr.produtoRef, fotoPath: fr.fotoPath, lacre: fr.lacre,
     };
     if (lacrou) {
-      const d = devolverPedidaAoServidor(item, fr);
+      pedidaDevolvidaIds.push(fonte.id);
+      // Item JÁ RECEBIDO: cor, apelido, peso, quantidade por cor e proporção seguem livres (o banco só trava a pedida e a quantidade); só elas voltam.
+      const d = devolverPedidaAoServidor(item, fr, { estrutura: estruturaVoltaAoServidor(fr) });
       if (d.desfeito) {
         item = d.item;
         derivadoMudou = true;
         limparCelulas.push(...d.celulas);
+        // A linha voltou a ser igual à do servidor: não há mais o que decidir (o conflito de linha só existia pela pedida/quantidade).
+        const igualAoServidor = igual(linhaDeItem(item), linhaDeItem(fr));
+        if (igualAoServidor) linhasSemConflito.add(fonte.id);
         if (!lv.lacre.lacrado) {
           desfeitos.push({ id: fonte.id, nome: item.nome_produto, porNome: fr.lacre.porNome });
-          if (JSON.stringify(linhaDeItem(item)) === JSON.stringify(linhaDeItem(fr))) limparIds.push(fonte.id);
+          if (igualAoServidor) limparIds.push(fonte.id);
         }
       }
     }
@@ -127,13 +136,14 @@ export function mesclarOcItens(o: {
   return {
     draft: md.valor,
     items,
-    conflitos,
+    conflitos: linhasSemConflito.size ? conflitos.filter((c) => !(c.path.startsWith("linha:") && linhasSemConflito.has(c.path.slice("linha:".length)))) : conflitos,
     atualizados: md.atualizados.length + ml.atualizadas.length + celulasAtualizadas,
     mudouDraft: md.atualizados.length > 0 || md.conflitos.length > 0,
     mudouItens: ml.atualizadas.length > 0 || ml.conflitos.length > 0 || celulasAtualizadas > 0 || celulasEmConflito > 0 || derivadoMudou,
     desfeitos,
     limparCelulas,
     limparIds,
+    pedidaDevolvidaIds,
   };
 }
 

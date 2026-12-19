@@ -192,7 +192,7 @@ describe("ModelCard — 'Limpar slot' de card (apaga o card em `modelos`) e o la
     abrirMenu(c);
     act(() => { limparSlot()!.click(); });
     await act(async () => { botaoApagar()!.click(); await espera(); await espera(); });
-    expect(toast.error).toHaveBeenCalledWith(`${DICA}.`);
+    expect(toast.error).toHaveBeenCalledWith("Este produto está fechado (Lacrado) por Bia. Reabra o lacrado para excluir.");   // o texto único de `erro-mensagem.ts`, não a frase local
     expect(invalida).toHaveBeenCalledWith({ queryKey: ["plan-tecido-modelos", "c1"] });
     expect(onChange).not.toHaveBeenCalled(); // o slot local NÃO foi esvaziado
     expect(c.textContent).toContain("VESTIDO X");

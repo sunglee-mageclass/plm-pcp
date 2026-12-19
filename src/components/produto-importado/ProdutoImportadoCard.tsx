@@ -1025,6 +1025,7 @@ export function ProdutoImportadoCard({
                         oc={draft.oc ? { ...draft.oc, status: draft.oc.status === "recebido" ? "recebido" : "encomendado", valor_unitario_real: draft.oc.valor_unitario_real ?? 0 } : null}
                         podeVerValor={podeVerCustosMO}
                         conflitoPendente={conflitoPendente}
+                        lacre={draft.modeloLacre}
                         mostrarIdentidadeTravada={false}
                         onFazerPedido={onFazerPedido}
                         onVinculada={(oc) => onChange({ oc })}

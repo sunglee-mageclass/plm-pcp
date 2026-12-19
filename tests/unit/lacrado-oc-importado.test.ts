@@ -508,10 +508,21 @@ describe("(j) card do produto Importado: desvincular da OC", () => {
     expect(botao("Desvincular OC")!.disabled).toBe(true);
     expect(botao("Desvincular OC")!.title).toBe(lacrado.MOTIVO_LACRADO_NAO_SAI_DA_OC);
     await act(async () => { root?.unmount(); }); root = null; host?.remove(); host = null;
+    // sem a prop o lacre vale como aberto e a seção não consulta o banco (o card passa o lacre — fix 8b M3)
     dados.tabelas.produtos_importados = { modelo: { lacrado: true, lacrado_por_nome: "Ana" } };
     await montarEl(createElement(OcVinculadaSecao as any, props()));
     await tick(20);
-    expect(botao("Desvincular OC")!.disabled).toBe(true);
+    expect(botao("Desvincular OC")!.disabled).toBe(false);
+  });
+  it("(fix 8b M2/M4) tela com o lacre velho: o banco recusa o Desvincular — o texto é o de 'tirar da OC' e o cache é refeito", async () => {
+    rpcMock.mockImplementation(async (nome: string) =>
+      nome === "vincular_oc_importado" ? { data: null, error: { code: "42501", message: "lacrado_pedido_travado", details: "Ana", hint: "Vestido" } } : { data: null, error: null });
+    const qc = await montarEl(createElement(OcVinculadaSecao as any, props({ lacre: { lacrado: false, em: null, porNome: null } })));
+    const invalida = vi.spyOn(qc, "invalidateQueries");
+    await clicar(botao("Desvincular OC"));
+    await tick(20);
+    expect(toastMock.error).toHaveBeenCalledWith(lacrado.MOTIVO_LACRADO_NAO_SAI_DA_OC);
+    expect(invalida.mock.calls.some((c) => JSON.stringify((c[0] as any)?.queryKey) === JSON.stringify(["ocs_importado"]))).toBe(true);
   });
   it("produto aberto, ou lacrado sem peça pedida: desvincula como hoje; 'Vincular' e 'Fazer pedido' seguem habilitados", async () => {
     await montarEl(createElement(OcVinculadaSecao as any, props({ lacre: { lacrado: false, em: null, porNome: null } })));
@@ -520,5 +531,133 @@ describe("(j) card do produto Importado: desvincular da OC", () => {
     await montarEl(createElement(OcVinculadaSecao as any, props({ oc: null, lacre: { lacrado: true, em: null, porNome: "Ana" } })));
     expect(botao("Vincular a uma OC existente")!.disabled).toBe(false);
     expect(botao("Fazer pedido deste produto")!.disabled).toBe(false);
+  });
+});
+
+// ════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+// Correções da 8B (revisão I1 + M1), espelho do Acabado: produto lacrado com o item JÁ RECEBIDO.
+// Só a pedida e a quantidade voltam ao servidor em qualquer status; variantes e proporção do item RECEBIDO ficam como a pessoa digitou.
+describe("fix 8b I1: item lacrado JÁ RECEBIDO (Importado) — variantes e proporção livres; pedida e quantidade seguem voltando", () => {
+  const rec = (over: Record<string, unknown> = {}) =>
+    itens.itemDeRow(itemLacrado("A", "Vestido", 1, { status: "recebido", data_entrega: "2026-10-05", grade_detalhe: grade(5), ...over }));
+  const VERDE = [{ ordem: 1, cor_id: "verde", cor_apelido_id: "ap", peso: 3, qtd: 99 }];
+  const AZUL = [{ ordem: 1, cor_id: "azul", cor_apelido_id: null, peso: 1, qtd: 10 }];
+  const PROP = { "36|PP": 5, "38|P": 0 };
+  const cab = {
+    numero: "", empresa_id: "f1", representante_id: null, data_pedido: "2026-10-02", data_prevista: "", moeda_compra: "RMB", moeda_intermediaria: "USD",
+    cotacao_ref: 5, cotacao_final: 5.5, etapas: [], data_nota_entrada: "", anexo_pedido_url: null,
+  } as any;
+
+  it("payload: recebido + lacrado manda cor/peso/proporção digitados; quantidade e pedida saem como o servidor tem", () => {
+    const mexido: any = {
+      ...rec(), variantes: VERDE, grade_proporcao: PROP, qtd_total: 14,
+      grade: { "1": { "36|PP": { pedida: 9, recebida: 4, defeito: 1 }, "38|P": { pedida: 5, recebida: 5, defeito: 0 } } },
+    };
+    const p: any = itens.itemParaPayload(mexido, rec());
+    expect(p.variantes).toEqual(VERDE);
+    expect(p.grade_proporcao).toEqual(PROP);
+    expect(p.qtd_total).toBe(10);
+    expect(p.grade_detalhe["1"]["36|PP"]).toEqual({ pedida: 5, recebida: 4, defeito: 1 });
+  });
+  it("payload: o item lacrado ainda ENCOMENDADO segue mandando variantes e proporção do servidor", () => {
+    const enc = itens.itemDeRow(itemLacrado("A", "Vestido", 1));
+    const p: any = itens.itemParaPayload({ ...enc, variantes: VERDE, grade_proporcao: PROP } as any, enc);
+    expect(p.variantes).toEqual(AZUL);
+    expect(p.grade_proporcao).toEqual({ "36|PP": 1, "38|P": 1 });
+  });
+  const rodar = (live: any, touchedGrade: string[] = []) =>
+    colab.mesclarOcItens({
+      base: colab.baseDe(cab, [rec()]), live: { draft: cab, items: [live] }, fresh: { draft: cab, items: [rec()] },
+      touched: new Set<string>(), touchedIds: new Set(["A"]), touchedGrade: new Set(touchedGrade),
+    });
+  it("merge: a cor/peso/proporção digitados ficam, sem aviso", () => {
+    const r = rodar({ ...rec(), variantes: VERDE, grade_proporcao: PROP });
+    expect((r.items[0] as any).variantes).toEqual(VERDE);
+    expect((r.items[0] as any).grade_proporcao).toEqual(PROP);
+    expect(r.desfeitos).toEqual([]);
+  });
+  it("merge: com a pedida e a quantidade mexidas também, elas voltam e a cor digitada fica", () => {
+    const r = rodar(
+      { ...rec(), variantes: VERDE, qtd_total: 14, grade: { "1": { "36|PP": { pedida: 9, recebida: 5, defeito: 0 }, "38|P": { pedida: 5, recebida: 5, defeito: 0 } } } },
+      ["item:A:grade:1:36|PP:pedida"],
+    );
+    const a: any = r.items[0];
+    expect(a.qtd_total).toBe(10);
+    expect(a.grade["1"]["36|PP"].pedida).toBe(5);
+    expect(a.variantes).toEqual(VERDE);
+    expect(r.limparCelulas).toEqual(["item:A:grade:1:36|PP:pedida"]);
+  });
+  it("merge: o item lacrado ENCOMENDADO segue devolvendo variantes e proporção ao servidor", () => {
+    const aberto = itens.itemDeRow(itemRow("A", "Vestido", 1));
+    const r = colab.mesclarOcItens({
+      base: colab.baseDe(cab, [aberto]), live: { draft: cab, items: [{ ...aberto, variantes: VERDE } as any] },
+      fresh: { draft: cab, items: [itens.itemDeRow(itemLacrado("A", "Vestido", 1))] },
+      touched: new Set<string>(), touchedIds: new Set(["A"]), touchedGrade: new Set<string>(),
+    });
+    expect((r.items[0] as any).variantes).toEqual(AZUL);
+  });
+  it("a tela: no item recebido e lacrado as variantes seguem habilitadas; o peso digitado vai no Salvar e sobrevive à releitura", async () => {
+    dados.tabelas.ocs_importado = ocBase([itemLacrado("A", "Vestido Midi", 1, { status: "recebido", data_entrega: "2026-10-05", grade_detalhe: grade(5) }), itemRow("B", "Blusa Lia", 2)]);
+    const qc = await montarDialog();
+    await abrir("Vestido Midi");
+    expect((campo("item:A:variante:1:peso") as HTMLInputElement).disabled).toBe(false);
+    expect((campo("item:A:qtd_total") as HTMLInputElement).disabled).toBe(true);
+    await digitar(campo("item:A:variante:1:peso") as HTMLInputElement, "3");
+    dados.tabelas.ocs_importado = ocBase(
+      [itemLacrado("A", "Vestido Midi", 1, { status: "recebido", data_entrega: "2026-10-05", grade_detalhe: grade(5) }), itemRow("B", "Blusa Lia", 2, { valor_unitario_m1: 51 })],
+      { rev: 6 },
+    );
+    await act(async () => { await qc.invalidateQueries({ queryKey: ["oc-importado", "oc1"] }); });
+    await tick(40);
+    expect((campo("item:A:variante:1:peso") as HTMLInputElement).value).toBe("3");
+    expect(toastMock.warning).not.toHaveBeenCalled();
+    await clicar(botao("Salvar"));
+    await tick(20);
+    const c = chamadas("salvar_oc_importado_itens");
+    expect(c).toHaveLength(1);
+    const a = c[0][1]._itens[0];
+    expect(a.variantes[0].peso).toBe(3);
+    expect(a.qtd_total).toBe(10);
+    expect(a.grade_detalhe["1"]["36|PP"].pedida).toBe(5);
+  });
+});
+
+describe("fix 8b M1 (Importado): o lacre chega com conflito pendente da pedida/quantidade", () => {
+  const cab = {
+    numero: "", empresa_id: "f1", representante_id: null, data_pedido: "2026-10-02", data_prevista: "", moeda_compra: "RMB", moeda_intermediaria: "USD",
+    cotacao_ref: 5, cotacao_final: 5.5, etapas: [], data_nota_entrada: "", anexo_pedido_url: null,
+  } as any;
+  const A0 = () => itens.itemDeRow(itemRow("A", "Vestido Midi", 1));
+  it("o merge devolve os ids cuja pedida voltou ao servidor", () => {
+    const r = colab.mesclarOcItens({
+      base: colab.baseDe(cab, [A0()]), live: { draft: cab, items: [{ ...A0(), qtd_total: 12 } as any] }, fresh: { draft: cab, items: [itens.itemDeRow(itemLacrado("A", "Vestido Midi", 1))] },
+      touched: new Set<string>(), touchedIds: new Set(["A"]), touchedGrade: new Set<string>(),
+    });
+    expect(r.pedidaDevolvidaIds).toEqual(["A"]);
+  });
+  it("conflito de LINHA só pela quantidade some; com outro campo ainda diferente (valor) fica", () => {
+    const fresh: any = { ...itens.itemDeRow(itemLacrado("A", "Vestido Midi", 1)), qtd_total: 15 };
+    const rodar = (live: any) => colab.mesclarOcItens({
+      base: colab.baseDe(cab, [A0()]), live: { draft: cab, items: [live] }, fresh: { draft: cab, items: [fresh] },
+      touched: new Set<string>(), touchedIds: new Set(["A"]), touchedGrade: new Set<string>(),
+    });
+    expect(rodar({ ...A0(), qtd_total: 12 }).conflitos.some((c) => c.path === "linha:A")).toBe(false);
+    expect(rodar({ ...A0(), qtd_total: 12, valor_unitario_m1: 55 }).conflitos.some((c) => c.path === "linha:A")).toBe(true);
+  });
+  it("a tela: conflito de célula da pedida pendente antes do lacre some com ele e o Salvar destrava", async () => {
+    dados.tabelas.ocs_importado = ocBase([itemRow("A", "Vestido Midi", 1), itemRow("B", "Blusa Lia", 2)]);
+    const qc = await montarDialog();
+    await abrir("Vestido Midi");
+    await digitar(campo("item:A:grade:pedida:1:36|PP") as HTMLInputElement, "7");
+    const gradeSrv = { "1": { "36|PP": { pedida: 6, recebida: 0, defeito: 0 }, "38|P": { pedida: 5, recebida: 0, defeito: 0 } } };
+    dados.tabelas.ocs_importado = ocBase([itemRow("A", "Vestido Midi", 1, { grade_detalhe: gradeSrv, qtd_total: 11 }), itemRow("B", "Blusa Lia", 2)], { rev: 6 });
+    await act(async () => { await qc.invalidateQueries({ queryKey: ["oc-importado", "oc1"] }); });
+    await tick(40);
+    expect(botao("Salvar")!.disabled).toBe(true);
+    dados.tabelas.ocs_importado = ocBase([itemLacrado("A", "Vestido Midi", 1, { grade_detalhe: gradeSrv, qtd_total: 11 }), itemRow("B", "Blusa Lia", 2)], { rev: 7 });
+    await act(async () => { await qc.invalidateQueries({ queryKey: ["oc-importado", "oc1"] }); });
+    await tick(40);
+    expect((campo("item:A:grade:pedida:1:36|PP") as HTMLInputElement).value).toBe("6");
+    expect(botao("Salvar")!.disabled).toBe(false);
   });
 });

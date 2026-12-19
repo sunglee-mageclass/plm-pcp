@@ -13,7 +13,7 @@ import { cadeiaValores } from "@/lib/produto-acabado";
 import { fontesDeProduto } from "@/lib/foto-principal";
 import { payloadDataNota } from "@/lib/nota-entrada";
 import { lacreDaLinha, type Lacre } from "@/lib/lacrado";
-import { gradeComPedidaDaBase } from "@/lib/lacrado-oc";
+import { estruturaVoltaAoServidor, gradeComPedidaDaBase } from "@/lib/lacrado-oc";
 import { novoTempId, pathCelulaItem, CAMPOS_GRADE_PA } from "@/components/oc-p-acabado/itens";
 import type { CabecalhoImpDraft, EtapaDraft, GradeDetalhe, OcImportadoStatus, VarianteDraft } from "./shared";
 import type { MoedasCampos } from "@/lib/moeda-campo";
@@ -211,11 +211,13 @@ export function etapasParaPayload(etapas: ReadonlyArray<EtapaDraft>): Record<str
 /**
  * Um item no `_itens` do Salvar. Pendente do picker = só `{produto_importado_id, do_produto:true}` (o servidor monta). Landed/status: nunca vão.
  * Item de produto LACRADO (`base` = o mesmo item como veio do servidor): a pedida e a quantidade total vão como o servidor tem — o banco recusa o Salvar
- * inteiro se mudarem (`lacrado_pedido_travado`) — e as variantes e a proporção também (o banco as aceita, mas a tela as trava junto com a pedida); recebida, defeito, valores, peso, transporte e o resto seguem o que a pessoa digitou.
+ * inteiro se mudarem (`lacrado_pedido_travado`) — e as variantes e a proporção também, SE o item ainda não foi recebido (o banco as aceita, mas a tela as trava junto com a pedida; no item recebido elas seguem livres); recebida, defeito, valores, peso, transporte e o resto seguem o que a pessoa digitou.
  */
 export function itemParaPayload(i: ItemOcImp, base?: ItemOcImp | null): Record<string, unknown> {
   if (i.doProduto && !i.id) return { produto_importado_id: i.produto_importado_id, do_produto: true };
   const travado = i.lacre.lacrado && !!i.id && !!base && base.id === i.id;
+  // Variantes e proporção só voltam à base com o item AINDA não recebido: no recebido a tela as deixa editar (o banco as aceita; só trava a pedida e a quantidade).
+  const travadoEstrutura = travado && estruturaVoltaAoServidor(i);
   return {
     ...(i.id ? { id: i.id } : {}),
     produto_importado_id: i.produto_importado_id,
@@ -226,8 +228,8 @@ export function itemParaPayload(i: ItemOcImp, base?: ItemOcImp | null): Record<s
     subcategoria2_id: i.subcategoria2_id,
     ref_fornecedor: i.ref_fornecedor || null,
     composicao: i.composicao || null,
-    grade_proporcao: travado ? base!.grade_proporcao : i.grade_proporcao,
-    variantes: travado ? base!.variantes : i.variantes,
+    grade_proporcao: travadoEstrutura ? base!.grade_proporcao : i.grade_proporcao,
+    variantes: travadoEstrutura ? base!.variantes : i.variantes,
     qtd_total: travado ? base!.qtd_total : i.qtd_total,
     valor_unitario_m1: i.valor_unitario_m1,
     peso_kg: i.peso_kg,

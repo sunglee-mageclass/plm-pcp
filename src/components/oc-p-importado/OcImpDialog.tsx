@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { mensagemErro } from "@/lib/erro-mensagem";
 import { textoPedidoDesfeitoPeloLacre } from "@/lib/lacrado";
+import { semConflitosDaPedidaDeLacrados } from "@/lib/lacrado-oc";
 import { printWithImages } from "@/lib/print";
 import { invalidarVencimentos, ROTULO_DATA_NOTA } from "@/lib/nota-entrada";
 import { ehGrupoAcessorio } from "@/lib/produto-acabado";
@@ -274,11 +275,11 @@ export function OcImpDialog({
     if (!r.mudouDraft && !r.mudouItens && r.conflitos.length === 0 && r.atualizados === 0) {
       // Merge NO-OP (inclui o refetch que o onError do P0409 já processou): não tocar em NENHUM state. Conflitos de LINHA pendentes não
       // foram recalculados, logo não valem mais (o servidor apagou a linha ou o outro reverteu): descarta só esses.
-      const restantes = conflitosRef.current.filter((c) => !c.path.startsWith("linha:"));
+      const restantes = semConflitosDaPedidaDeLacrados(conflitosRef.current, r.pedidaDevolvidaIds).filter((c) => !c.path.startsWith("linha:"));
       if (restantes.length !== conflitosRef.current.length) {
         conflitosRef.current = restantes;
         setConflitos(restantes);
-        setUltimoMerge((prev) => (prev ? { ...prev, conflitos: prev.conflitos.filter((c) => !c.path.startsWith("linha:")) } : prev));
+        setUltimoMerge((prev) => (prev ? { ...prev, conflitos: semConflitosDaPedidaDeLacrados(prev.conflitos, r.pedidaDevolvidaIds).filter((c) => !c.path.startsWith("linha:")) } : prev));
       }
       baseRef.current = baseDe(freshDraft, freshItems);
       return;
@@ -286,7 +287,7 @@ export function OcImpDialog({
     if (r.mudouDraft) { draftLiveRef.current = r.draft; setDraftRaw(r.draft); }
     if (r.mudouItens) { itemsLiveRef.current = r.items; setItemsRaw(r.items); }
     // Conflitos ainda NÃO resolvidos continuam (um eco de OUTRA linha não destrava o Salvar) e a base das linhas em conflito não avança.
-    const todos = juntarConflitos(conflitosRef.current, r.conflitos);
+    const todos = juntarConflitos(semConflitosDaPedidaDeLacrados(conflitosRef.current, r.pedidaDevolvidaIds), r.conflitos);
     conflitosRef.current = todos;
     setConflitos(todos);
     setUltimoMerge({ atualizados: r.atualizados, conflitos: todos });
@@ -467,7 +468,7 @@ export function OcImpDialog({
           setLandedOc(Number(fresh.oc.custo_unitario_landed_real) || 0);
           if (r.mudouDraft) setDraftRaw(r.estado.draft);
           if (r.mudouItens) setItemsRaw(r.estado.items);
-          const todos = juntarConflitos(conflitosRef.current, r.conflitos);
+          const todos = juntarConflitos(semConflitosDaPedidaDeLacrados(conflitosRef.current, r.pedidaDevolvidaIds), r.conflitos);
           conflitosRef.current = todos;
           setConflitos(todos);
           setUltimoMerge({ atualizados: r.atualizados, conflitos: todos });

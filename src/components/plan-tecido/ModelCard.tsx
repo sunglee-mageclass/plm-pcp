@@ -512,7 +512,7 @@ export function ModelCard({
       // Lacrado (dez/2026): o produto foi fechado DEPOIS de o diálogo abrir — o banco recusa (`lacrado_card_excluir`). Mostra a frase e relê a lista de cards: o lacre chega, "Limpar slot" passa a vir
       // desabilitado. O slot e tudo o que a pessoa digitou ficam como estão (`onChange` só roda no sucesso).
       if (ehRecusaExcluirCardLacrado(e)) {
-        toast.error(`${DICA_EXCLUIR_CARD_LACRADO}.`);
+        toast.error(mensagemErro(e, "Nao foi possivel apagar o card."));   // `erro-mensagem.ts` traduz `lacrado_card_excluir` (com quem fechou e o nome do produto)
         if (colecaoId) void qc.invalidateQueries({ queryKey: ["plan-tecido-modelos", colecaoId] });
         return;
       }

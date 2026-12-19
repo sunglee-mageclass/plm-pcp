@@ -10,8 +10,8 @@ import { Dialog, DialogBody, DialogContent, DialogDescription, DialogHeader, Dia
 import { InfoStrip } from "@/components/shared/InfoStrip";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { brl, fmtInt } from "@/lib/format";
-import { mensagemErro } from "@/lib/erro-mensagem";
-import { lacreDaLinha, MOTIVO_LACRADO_NAO_SAI_DA_OC, type Lacre } from "@/lib/lacrado";
+import { mensagemErro, mensagemRecusaTirarDaOc } from "@/lib/erro-mensagem";
+import { MOTIVO_LACRADO_NAO_SAI_DA_OC, type Lacre } from "@/lib/lacrado";
 import { itemTemPecaPedida } from "@/lib/lacrado-oc";
 import {
   EMBED_OC_ITEM_PA, EMBED_OC_ITEM_PI, TEXTO_ABRA_A_OC, TEXTO_IDENTIDADE_TRAVADA, TEXTO_TIRAR_DA_OC,
@@ -98,7 +98,7 @@ export function OcVinculadaSecao({
   fazendoPedido?: boolean;
   /** "Identidade travada enquanto estiver na OC." — vale no Produto Acabado (o servidor recusa mexer na identidade com OC). */
   mostrarIdentidadeTravada?: boolean;
-  /** O lacre do card do produto. Sem a prop, a seção lê o card do produto sozinha (só quando há OC de 1 produto, onde "Desvincular OC" existe). */
+  /** O lacre do card do produto (o card/Sheet já o têm e o mantêm em dia). Sem a prop = aberto. */
   lacre?: Lacre;
   /** "Fazer pedido deste produto" — abre o assistente com 1 produto (P-363). */
   onFazerPedido: () => void;
@@ -114,19 +114,8 @@ export function OcVinculadaSecao({
   const salvo = !!produto.id && !produto.id.startsWith("novo-");
 
   // Lacrado (migration 20261231510000): produto fechado com peça pedida não sai da OC — o banco recusa o "Desvincular" (`lacrado_pedido_travado`). Vincular e
-  // Fazer pedido seguem livres (o pedido nasce igual à grade lacrada). Falha na leitura do card = tratado como aberto (o servidor confere de novo).
-  const lacreQ = useQuery({
-    queryKey: ["lacre-do-produto", familia, produto.id],
-    enabled: lacre === undefined && !!oc && salvo && podeDesvincularDireto(nProdutos),
-    retry: 1,
-    queryFn: async (): Promise<Lacre> => {
-      const { data, error } = await supabase.from(TABELA_PRODUTO[familia] as any).select("modelo:modelo_id(lacrado, lacrado_por_nome)").eq("id", produto.id).maybeSingle();
-      if (error) throw error;
-      return lacreDaLinha((data as any)?.modelo);
-    },
-  });
-  const lacreEfetivo = lacre ?? lacreQ.data ?? null;
-  const desvincularTravado = !!oc && !!lacreEfetivo?.lacrado && itemTemPecaPedida({ qtd_total: oc.qtd_total, grade: oc.grade_detalhe });
+  // Fazer pedido seguem livres (o pedido nasce igual à grade lacrada). O lacre vem do card do produto (`lacre`); sem ele vale "aberto" e o servidor confere de novo.
+  const desvincularTravado = !!oc && !!lacre?.lacrado && itemTemPecaPedida({ qtd_total: oc.qtd_total, grade: oc.grade_detalhe });
 
   const aposMudar = async () => {
     for (const chave of chavesCacheOcDoProduto(familia)) qc.invalidateQueries({ queryKey: [...chave] });
@@ -155,7 +144,12 @@ export function OcVinculadaSecao({
       toast.success("OC desvinculada.");
       onVinculada(await aposMudar());
     },
-    onError: (e: any) => toast.error(e?.erroValidacao ? e.message : mensagemErro(e, "Erro ao desvincular OC.")),
+    onError: (e: any) => {
+      // Tela com o lacre velho (o produto foi lacrado agora): o banco recusa; o texto é o de "tirar da OC" e o cache é refeito para o botão passar a vir travado.
+      const recusa = mensagemRecusaTirarDaOc(e, MOTIVO_LACRADO_NAO_SAI_DA_OC);
+      if (recusa) for (const chave of chavesCacheOcDoProduto(familia)) qc.invalidateQueries({ queryKey: [...chave] });
+      toast.error(recusa ?? (e?.erroValidacao ? e.message : mensagemErro(e, "Erro ao desvincular OC.")));
+    },
   });
 
   // Candidatas: só quando o diálogo abre, e só se o produto não tem OC (1 OC por produto).

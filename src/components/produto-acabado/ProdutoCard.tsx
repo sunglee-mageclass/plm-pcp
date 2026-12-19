@@ -1177,6 +1177,7 @@ export function ProdutoCard({
                   oc={produto.oc}
                   podeVerValor={podeVerCustosMO}
                   conflitoPendente={conflitoPendente}
+                  lacre={produto.modeloLacre}
                   onFazerPedido={onFazerPedido}
                   onVinculada={(oc) => onOcVinculada(oc)}
                 />
