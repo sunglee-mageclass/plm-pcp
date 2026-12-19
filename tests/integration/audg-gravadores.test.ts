@@ -13,7 +13,7 @@ import { existsSync } from "node:fs";
 import { hasDb, withTx, comoUsuario, um, ehBancoLocal, TENANT_TESTE as T, USER_TESTE as UT } from "./db";
 import { aplicarArquivo } from "./mig-txn";
 import {
-  ROOT, AUDG_ARQUIVOS, AUDG_REG, AUDG_ORDEM, AUDG_FORA_DO_GANCHO, SIG, MD5_ANTES, aplicaAudg, voltaAudgSePreciso, dropAudgSePreciso, blocoViva, audgBlocos, md5AudgSucessor, zeraTravas, lerArquivo,
+  ROOT, AUDG_ARQUIVOS, AUDG_REG, AUDG_ORDEM, AUDG_FORA_DO_GANCHO, SIG, MD5_ANTES, aplicaAudg, voltaAudgSePreciso, dropAudgSePreciso, desfazAudgDepoisDe, blocoViva, audgBlocos, md5AudgSucessor, zeraTravas, lerArquivo,
   viva600, reaplica600SeFaltar, UID, criaUsuario, comoLogin, comoServico, semClaims, setClaims, setHeaders, erroDe, tentaSql,
 } from "./audg-helpers";
 import { CASOS_VERBO, VERBOS, TABELAS_CRITICAS_SEMPRE } from "../fixtures/audit-verbo-casos";
@@ -852,6 +852,7 @@ describe.skipIf(!RODA)("auditoria global — 610000 + 620000 (colunas, verbo, au
     it("610000_down_drop: pede a confirmação de sessão, recusa com a 620000 viva, com função que cita as novas, com índice nas colunas; confirmado e na ordem, APAGA 7 funções + audit_falhas + 6 colunas e a ida volta a subir", async () => {
       await withTx(async (c) => {
         await aplica(c);
+        await desfazAudgDepoisDe(c, "620000"); // com o gancho, os blocos seguintes (a passagem do passado cita _audit_verbo...) travariam este _down_drop: saem primeiro
         expect(await erroAoAplicar(c, MIG610.drop!)).toMatch(/^audg610x_confirma:/);
         await c.query("SELECT set_config($1, 'sim', false)", [GUC]);
         expect(await erroAoAplicar(c, MIG610.drop!)).toMatch(/^audg610x_620_viva:/);

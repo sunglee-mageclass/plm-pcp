@@ -26,6 +26,7 @@ import { fileURLToPath } from "node:url";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
 import { MD5_610, MD5_620, MD5_690 } from "./audg-md5";
 import { MD5_640 } from "./audg3-md5";
+import { REG_670 } from "./audg-passado-md5";
 
 export const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -56,7 +57,7 @@ export const AUDG_ARQUIVOS: Record<AudgId, AudgArquivos> = {
   "640000": arq("640000", "auditoria_acoes"),
   "650000": arq("650000", "auditoria_leitura"),
   "660000": arq("660000", "auditoria_indices", { drop: true, semTxn: true }),
-  "670000": arq("670000", "auditoria_passado"),
+  "670000": arq("670000", "auditoria_passado", { drop: true }),
   "690000": arq("690000", "auditoria_exige_ator"),
 };
 
@@ -106,6 +107,7 @@ export const AUDG_REG: Partial<Record<AudgId, AudgBloco>> = {
       [SIG.eventoSecao]: { antes: MD5_ANTES.eventoSecao, depois: MD5_620[SIG.eventoSecao] },
     },
   },
+  "670000": REG_670,
   // 630000 (Task 3, gatilhos): SEM registro de propósito (só cria gatilhos, nenhuma função; reaplicar é idempotente — a guarda dela). A 640000 (acoes) troca 6 funcoes e cria 2 auxiliares:
   // os md5 vêm de `audg3-md5.ts`, que `630-gera.py` escreve junto com as migrations (nunca à mão).
   "640000": {
@@ -270,6 +272,33 @@ export async function dropAudgSePreciso(c: Client): Promise<void> {
     await c.query("SELECT set_config($1, 'sim', false)", [b.reg.dropGuc]);
     try {
       await aplicarArquivo(c, b.arq.drop!);
+    } finally {
+      await c.query("SELECT set_config($1, '', false)", [b.reg.dropGuc]);
+      await zeraTravas(c);
+    }
+  }
+}
+
+/**
+ * Desfaz NESTA txn só os blocos REGISTRADOS DEPOIS de `depoisDe` (LIFO: o `_down`, e o `_down_drop` quando o bloco tem um), deixando `depoisDe` e os anteriores vivos. Serve ao teste do `_down_drop` de um bloco
+ * mais antigo (ex.: 610000): ele recusa (`audg610x_em_uso`) enquanto uma função de um bloco SEGUINTE citar as dele (a passagem do passado cita `_audit_verbo`), então o teste tira os seguintes primeiro.
+ */
+export async function desfazAudgDepoisDe(c: Client, depoisDe: AudgId): Promise<void> {
+  for (const b of audgBlocos().reverse()) {
+    if (b.id <= depoisDe) break;
+    if (!b.reg) continue;
+    exigeBancoLocal();
+    if (await blocoAlgumaViva(c, b.reg)) {
+      try {
+        await aplicarArquivo(c, b.arq.down);
+      } finally {
+        await zeraTravas(c);
+      }
+    }
+    if (!b.arq.drop || !b.reg.dropGuc) continue;
+    await c.query("SELECT set_config($1, 'sim', false)", [b.reg.dropGuc]);
+    try {
+      await aplicarArquivo(c, b.arq.drop);
     } finally {
       await c.query("SELECT set_config($1, '', false)", [b.reg.dropGuc]);
       await zeraTravas(c);
