@@ -155,8 +155,30 @@ const PLANEJAMENTO: SecaoConteudoManual[] = [
       { campo: "tecidos", rotulo: "Tecidos / Forros / Entretelas", ajuda: [p("Os tecidos do produto. Ao escolher um tecido, o card mostra o preço por metro e o estoque (físico e disponível) — disponível negativo (reservado maior que o físico) aparece em vermelho. O Tecido 1 é o principal: é dele que saem as cores do produto."),
         p("A perda (campo “% Loss”) é a sobra de tecido que se perde no corte. Ela entra no custo do produto E na necessidade e na compra de tecido do Plan. Tecido, que usa consumo × (1 + perda): com perda de 5 %, o consumo vale 1,05 vez. Mudou a perda aqui? A compra de tecido muda junto."),
       ] },
-      { campo: "aviamentos", rotulo: "Aviamentos", ajuda: [p("Os aviamentos do produto (zíperes, botões, linhas…), com o consumo de cada um.")] },
-      { campo: "insumos", rotulo: "Insumos", ajuda: [p("Insumos como etiquetas e embalagens. Um insumo pode ser vinculado a um tamanho específico — nesse caso ele conta só nas peças daquele tamanho.")] },
+      { campo: "aviamentos", rotulo: "Aviamentos", ajuda: [
+        p("Os aviamentos do produto (zíperes, botões, linhas…), com o consumo de cada um."),
+        p("A perda (campo “% Loss”) é a sobra que se perde. Ela entra no custo do produto e na “Qtd necessária” da Explosão: consumo por peça × peças × (1 + perda). A “Quantidade Planejada” das fichas impressas e a reserva do Estoque de Aviamento também contam a perda."),
+      ] },
+      { campo: "insumos", rotulo: "Insumos", ajuda: [
+        p("Insumos como etiquetas e embalagens. Um insumo pode ser vinculado a um tamanho específico — nesse caso ele conta só nas peças daquele tamanho."),
+        p("A perda (campo “% Loss”) entra no custo do produto e na “Qtd necessária” da Explosão: consumo por peça × peças × (1 + perda). No insumo vinculado a um tamanho, as peças são só as daquele tamanho. A “Quantidade Planejada” das fichas impressas também conta a perda."),
+      ] },
+      { campo: "loss_padrao", rotulo: "% Loss padrão da loja", quando: "definido em Config da Loja, pelo administrador", ajuda: [
+        p("Na Config da Loja, em Planejamento, o administrador da loja pode definir o “% Loss padrão”. Ele vale para a linha nova de tecido, de aviamento e de insumo: a linha já nasce com esse “% Loss”, e você pode mudar em cada linha."),
+        p("Só linhas novas. O que já existe não muda. Campo vazio quer dizer sem padrão, e a linha nova nasce com 0. Um 0 digitado também vale: a linha nova nasce com 0."),
+        p("A linha nasce com o padrão nestes casos:"),
+        { tipo: "lista", itens: [
+          "Todo aviamento ou insumo acrescentado à ficha do produto.",
+          "O primeiro tecido escolhido num bloco que estava vazio.",
+          "Os tecidos e os insumos que já vêm num produto novo.",
+          "Os cards criados em “Criar vários cards”.",
+          "Tecido ou forro acrescentado no Plan. Tecido, e o material de um card criado por ele.",
+          "Os insumos padrão que entram num produto vindo de importação de planilha.",
+        ] },
+        p("No Plan. Tecido, quando a vaga já tinha material, “Aplicar tecido” e “Aplicar forro” mantêm o % Loss que ela tinha. O padrão só entra quando a vaga não tinha material."),
+        p("Copiar não é criar. Duplicar, Importar dados (menu ⋯) e Replicar (Plan. Tecido) levam o % Loss que a linha tinha na origem. No Importar dados, o % Loss do tecido vem junto com o consumo."),
+        p("O “% Loss CAD” (a perda do tecido no CAD) não recebe o padrão, e a peça teste não tem perda."),
+      ] },
       { campo: "grade", rotulo: "Grade", ajuda: [
         p("As quantidades por cor × tamanho. Cada cor tem o total que você digita (a “Grade Total”) e as peças de cada tamanho. A soma dos totais de todas as cores é a quantidade de peças do produto e alimenta o custo e a necessidade de tecido."),
         p("Com o “Cálculo automático pela proporção” ligado, ao digitar a Grade Total de uma cor o sistema calcula cada tamanho pela proporção, e a sobra não é repartida: ele usa a proporção na menor forma (2-4-6-6 vale como 1-2-3-3) e reparte o total em lotes inteiros dela — 1-2-3-3 é um lote de 9 peças (1 + 2 + 3 + 3). Exemplo: 74 peças na proporção 1-2-3-3 são 8 lotes e ficam 8/16/24/24 (72 peças); sobram 2 peças, que aparecem no aviso vermelho “Sobram 2 peças pela proporção nesse total”, e o total digitado (74) continua gravado — é ele que conta no pedido de tecido, na reserva e no custo. A sobra é sempre menor que um lote: 80 peças também são 8 lotes (8/16/24/24) e sobram 8."),
@@ -191,8 +213,8 @@ const PLANEJAMENTO: SecaoConteudoManual[] = [
         p("Numa cor com sobra confirmada (por exemplo, total 74 e tamanhos 8/16/24/24 = 72 peças), cada parte do sistema lê o número que combina com o que ela faz:"),
         { tipo: "lista", itens: [
           "O total digitado (74) vale para o que é da cor inteira: a necessidade e a reserva de tecido, o Resumo e o pedido (OC) do Plan. Tecido, o custo previsto, a conta de “grade preenchida” dos requisitos do kanban, o planejado dos dashboards, do OTB e do poder de venda e o total da cor na linha expandida da Lista tipo Excel.",
-          "Os tamanhos (72) valem para tudo o que é por tamanho: a Explosão e o CAD (o aviamento e o insumo a separar saem de consumo × a soma dos tamanhos), a Ficha Técnica e a Ficha de Corte (o total da cor e o “Geral” mostram 72), a referência “Grade planejada no CAD” do CQ, os SKUs (um por tamanho com peça), o corte e o Direcionamento, o insumo vinculado a um tamanho, as colunas por tamanho do Exportar dados e as sublinhas da Integração.",
-          "A reserva de aviamento usa 74 até o produto ser enviado à Explosão e 72 depois do envio.",
+          "Os tamanhos (72) valem para tudo o que é por tamanho: a Explosão e o CAD (a quantidade necessária de aviamento e de insumo sai de consumo × a soma dos tamanhos × (1 + perda)), a Ficha Técnica e a Ficha de Corte (o total da cor e o “Geral” mostram 72), a referência “Grade planejada no CAD” do CQ, os SKUs (um por tamanho com peça), o corte e o Direcionamento, o insumo vinculado a um tamanho, as colunas por tamanho do Exportar dados e as sublinhas da Integração.",
+          "A reserva de aviamento usa 74 até o produto ser enviado à Explosão e 72 depois do envio, e a reserva conta a perda.",
         ] },
         p("Por isso, depois de confirmar uma sobra, o que se compra de tecido (74) é um pouco mais do que o que se corta (72): a diferença é a sobra, que fica visível no aviso da cor e na Auditoria."),
       ] },
@@ -292,7 +314,10 @@ const PLANEJAMENTO: SecaoConteudoManual[] = [
     titulo: "Ações do card (rodapé e menu ⋯)",
     intro: [p("As ações que não são campos, na barra de baixo e no menu “⋯”.")],
     campos: [
-      { campo: "enviar_explosao", rotulo: "Enviar à Explosão", ajuda: [p("Envia o produto para o corte/estoque. A partir daí, os campos vindos do Desenvolvimento ficam travados (o botão “Editar” os destrava de novo). Se faltar algum requisito, o “i” ao lado mostra o que falta.")] },
+      { campo: "enviar_explosao", rotulo: "Enviar à Explosão", ajuda: [
+        p("Envia o produto para o corte/estoque. A partir daí, os campos vindos do Desenvolvimento ficam travados (o botão “Editar” os destrava de novo). Se faltar algum requisito, o “i” ao lado mostra o que falta."),
+        p("Mudar a ficha com “Editar” depois do envio não apaga o que já foi informado na Explosão nas linhas que continuam na ficha. As linhas novas chegam vazias e precisam ser informadas lá. Veja “Mudou o produto depois de ele chegar à Explosão”, no Manual da Explosão."),
+      ] },
       { campo: "menu_mais", rotulo: "Menu ⋯ (Duplicar · Importar dados · Ficha Técnica · Histórico · Cancelar Ordem)", ajuda: [p("Duplicar cria uma cópia (ou nova versão) do produto; Importar dados copia a ficha de outro produto como rascunho; Ficha Técnica abre a impressão; Histórico abre a linha do tempo do produto (veja “Histórico do card”, logo abaixo); Cancelar Ordem devolve o produto ao planejamento.")] },
       { campo: "historico", rotulo: "Histórico do card (menu ⋯)", ajuda: [
         p("No menu “⋯”, “Histórico” abre a linha do tempo do produto, do mais recente para o mais antigo: cada movimento do card entre as etapas do quadro (“Moveu → coluna”) e cada edição (criou, editou, excluiu…), com quem fez e quando. Numa edição, dá para abrir os detalhes e ver o antes e o depois de cada campo."),
@@ -429,6 +454,7 @@ const PLAN_TECIDO: SecaoConteudoManual[] = [
         p("O campo “% Loss”, na linha abaixo do consumo, é a sobra de tecido que se perde no corte. Ela conta na necessidade: consumo × (1 + perda). Exemplo: consumo de 1,72 m e perda de 5 % viram 1,806 m por peça."),
         p("É a mesma do card: mudou aqui e salvou, muda no Planejamento; mudou lá, muda aqui. Vale de 0 a 100 (vazio vale 0). Em vaga sem card, ela vai para o card quando ele for criado. O campo trava junto com o consumo: produto lançado, na Explosão ou com o custo fechado. Produto que já tem CAD: ao mudar a perda aqui e salvar, a “% Loss CAD” muda junto, enquanto o produto não foi para a Explosão."),
         p("O custo do tecido da vaga também conta a perda, igual ao card. Por isso o poder de venda do Resumo usa o mesmo custo do card."),
+        p("“Aplicar tecido” e “Aplicar forro” mantêm o % de quem já tinha material. Só o material que entra numa vaga sem material nasce com o “% Loss padrão” da loja. Replicar leva o % da origem."),
       ] },
       { campo: "cortado", rotulo: "Selo “CORTADO · X m”", quando: "produto já cortado", ajuda: [
         p("Quando o produto já foi enviado ao corte, a cor mostra “CORTADO · X m”. A necessidade dessa cor é a metragem enviada ao corte (a que está na Explosão), não consumo × peças."),
