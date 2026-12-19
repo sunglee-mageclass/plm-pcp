@@ -147,7 +147,7 @@ const SEGREDO = "AUDG3 SEGREDO-OUTRA-LOJA";
 const ROTULO = "(cadastro não encontrado)";
 type Vizinha = {
   loja: string; cor: string; artigo: string; variante_tecido: string; aviamento: string; variante_aviamento: string; etiqueta: string; variante_etiqueta: string;
-  linha: string; categoria: string; categoria_tecido: string; subcategoria_tecido: string; categoria_fornecedor: string; categoria_terceirizado: string; modelo: string;
+  linha: string; categoria: string; categoria2: string; categoria_tecido: string; categoria_tecido2: string; subcategoria_tecido: string; categoria_fornecedor: string; categoria_terceirizado: string; modelo: string;
 };
 /** Uma 2ª loja (na mesma txn) com um cadastro de cada tipo que as fotos da Auditoria leem pelo nome; todos com o nome secreto. */
 async function lojaVizinha(c: Client): Promise<Vizinha> {
@@ -158,13 +158,15 @@ async function lojaVizinha(c: Client): Promise<Vizinha> {
   const aviamento = await q(`INSERT INTO public.aviamentos (tenant_id, codigo_nome) VALUES ($1, $2) RETURNING id`, [loja, SEGREDO + " aviamento"]);
   const etiqueta = await q(`INSERT INTO public.etiquetas (tenant_id, nome) VALUES ($1, $2) RETURNING id`, [loja, SEGREDO + " etiqueta"]);
   const catTec = await q(`INSERT INTO public.categorias_tecido (tenant_id, nome) VALUES ($1, $2) RETURNING id`, [loja, SEGREDO + " cat tecido"]);
+  const catTec2 = await q(`INSERT INTO public.categorias_tecido (tenant_id, nome) VALUES ($1, $2) RETURNING id`, [loja, SEGREDO + " cat tecido 2"]);
   return {
-    loja, cor, artigo, aviamento, etiqueta, categoria_tecido: catTec,
+    loja, cor, artigo, aviamento, etiqueta, categoria_tecido: catTec, categoria_tecido2: catTec2,
     variante_tecido: await q(`INSERT INTO public.variantes_tecido (tenant_id, artigo_id, cor_id) VALUES ($1, $2, $3) RETURNING id`, [loja, artigo, cor]),
     variante_aviamento: await q(`INSERT INTO public.variantes_aviamento (tenant_id, aviamento_id, cor_id) VALUES ($1, $2, $3) RETURNING id`, [loja, aviamento, cor]),
     variante_etiqueta: await q(`INSERT INTO public.variantes_etiqueta (tenant_id, etiqueta_id, tamanho, cor_id) VALUES ($1, $2, 'G', $3) RETURNING id`, [loja, etiqueta, cor]),
     linha: await q(`INSERT INTO public.linhas (tenant_id, nome) VALUES ($1, $2) RETURNING id`, [loja, SEGREDO + " linha"]),
     categoria: await q(`INSERT INTO public.categorias_produto (tenant_id, nome) VALUES ($1, $2) RETURNING id`, [loja, SEGREDO + " categoria"]),
+    categoria2: await q(`INSERT INTO public.categorias_produto (tenant_id, nome) VALUES ($1, $2) RETURNING id`, [loja, SEGREDO + " categoria 2"]),
     subcategoria_tecido: await q(`INSERT INTO public.subcategorias_tecido (tenant_id, nome, categoria_tecido_id) VALUES ($1, $2, $3) RETURNING id`, [loja, SEGREDO + " subcat tecido", catTec]),
     categoria_fornecedor: await q(`INSERT INTO public.categorias_fornecedor (tenant_id, nome) VALUES ($1, $2) RETURNING id`, [loja, SEGREDO + " cat fornecedor"]),
     categoria_terceirizado: await q(`INSERT INTO public.categorias_terceirizado (tenant_id, nome, etapa) VALUES ($1, $2, 'ate_costura') RETURNING id`, [loja, SEGREDO + " servico"]),
@@ -1640,6 +1642,26 @@ describe.skipIf(!RODA)("auditoria global — 630000 (gatilhos) e 640000 (ações
       });
     });
 
+    it("papel de OUTRA loja (id forjado): excluir_papel e salvar_papel RECUSAM, o papel e as páginas dele ficam e nenhum registro sai (o registro crítico só nasce quando o DELETE apagou de verdade)", async () => {
+      await withTx(async (c) => {
+        await aplica(c);
+        await semClaims(c);
+        const viz = await lojaVizinha(c);
+        const papelViz = await id1(c, `INSERT INTO public.papeis (tenant_id, nome) VALUES ($1, $2) RETURNING id`, [viz.loja, SEGREDO + " papel"]);
+        await c.query(`INSERT INTO public.papel_permissoes (papel_id, tenant_id, pagina, pode_ver, pode_editar) VALUES ($1, $2, 'planejamento', true, false), ($1, $2, 'otb', true, true)`, [papelViz, viz.loja]);
+        await comoUsuario(c);
+        const n0 = await total(c, "papel_permissoes");
+        for (const sql of [`SELECT public.excluir_papel('${papelViz}', '${T}')`, `SELECT public.salvar_papel('${papelViz}', '${T}', 'AUDG3 invasor', NULL, '[]'::jsonb)`]) {
+          const e = await erroDe(c, sql);
+          expect(e.message, sql).toMatch(/Papel não encontrado/);
+        }
+        expect((await c.query(`SELECT 1 FROM public.papel_permissoes WHERE papel_id = $1`, [papelViz])).rows.length, "as 2 páginas do papel de fora ficaram").toBe(2);
+        expect((await um<{ nome: string }>(c, `SELECT nome FROM public.papeis WHERE id = $1`, [papelViz])).nome, "e o papel não foi renomeado").toBe(SEGREDO + " papel");
+        expect(await total(c, "papel_permissoes"), "nenhum registro novo de página").toBe(n0);
+        expect(await vazou(c, viz.loja), "nem o nome nem as páginas do papel de fora foram parar em registro de outra loja").toBe(0);
+      });
+    });
+
     it("falha ao registrar (CRÍTICA): excluir_papel volta inteiro — o papel e as páginas continuam — com auditoria_obrigatoria", async () => {
       await withTx(async (c) => {
         await aplica(c);
@@ -1674,7 +1696,12 @@ describe.skipIf(!RODA)("auditoria global — 630000 (gatilhos) e 640000 (ações
         expect(l.length, "criar o escopo = 1 registro").toBe(1);
         expect(l[0]).toMatchObject({ verbo: "editou", acao: "editar", tenant_id: T, user_id: UT, origem: "pessoa", tabela: "markup_arquitetura", registro_id: col });
         expect(l[0].descricao).toBe("Alterou o markup (colecao): 3 acrescentados");
+        expect(l[0].dados["Faixa 1 · Status"]).toEqual({ de: null, para: "acrescentado" });
         expect(l[0].dados["Faixa 2 · Status"]).toEqual({ de: null, para: "acrescentado" });
+        // N1 (revisão da Task 4): o NOME do campo não leva o número da faixa (a máscara troca só valores); o valor vai dentro, em "Faixa n · Valor", na ordem do valor
+        expect(l[0].dados["Faixa 1 · Valor"]).toEqual({ de: null, para: 2 });
+        expect(l[0].dados["Faixa 2 · Valor"]).toEqual({ de: null, para: 2.5 });
+        expect(Object.keys(l[0].dados).filter((k) => /Faixa \d+[.,]\d|Faixa 2\.5/.test(k)), "nenhum nome de campo com o valor da faixa").toEqual([]);
         expect(l[0].dados["AUDG3 linha mk · Markup"]).toEqual({ de: null, para: 2.5 });
         expect(l[0].dados["AUDG3 linha mk · Preço mínimo"]).toEqual({ de: null, para: 100 });
         await salva([2, 2.5], [comb(2.5)]);
@@ -1683,9 +1710,11 @@ describe.skipIf(!RODA)("auditoria global — 630000 (gatilhos) e 640000 (ações
         l = await secao(c, "markup_arquitetura", col, "Markup");
         expect(l.length).toBe(2);
         expect(l[1].descricao).toBe("Alterou o markup (colecao): 1 tirado, 1 alterado");
-        expect(l[1].dados["Faixa 2.5 · Status"]).toEqual({ de: "na lista", para: "tirado" });
+        expect(l[1].dados["Faixa 2 · Status"]).toEqual({ de: "na lista", para: "tirado" });
+        expect(l[1].dados["Faixa 2 · Valor"]).toEqual({ de: 2.5, para: null });
+        expect(Object.keys(l[1].dados).filter((k) => k.includes("2.5")), "o 2.5 só aparece como valor, nunca no nome do campo").toEqual([]);
         expect(l[1].dados["AUDG3 linha mk · Markup"]).toEqual({ de: 2.5, para: 3 });
-        expect(Object.keys(l[1].dados).some((k) => k.startsWith("Faixa 2 ")), "a faixa que ficou não aparece").toBe(false);
+        expect(Object.keys(l[1].dados).some((k) => k.startsWith("Faixa 1 ")), "a faixa que ficou (a 1ª) não aparece").toBe(false);
         // a foto quebra (a foto lê linhas.nome; o Salvar não lê): o Salvar segue e a falha vai para audit_falhas
         const f0 = (await c.query(`SELECT count(*)::int AS n FROM public.audit_falhas`)).rows[0].n;
         await c.query(`ALTER TABLE public.linhas RENAME COLUMN nome TO nome_quebrado`);
@@ -1817,11 +1846,15 @@ describe.skipIf(!RODA)("auditoria global — 630000 (gatilhos) e 640000 (ações
         expect(mk.length).toBe(1);
         expect(mk[0].dados[`${ROTULO} / ${ROTULO} · Markup`], JSON.stringify(Object.keys(mk[0].dados))).toEqual({ de: null, para: 2 });
         // semanas do OTB: a categoria da distribuição é da outra loja (otb_salvar_colecao grava o id da tela)
-        const payload = { id: null, nome: "AUDG3 OTB nf", subs: [{ id: null, nome: "AUDG3 Sub nf", weeks: { "1": 10 }, cats: { "1": { [viz.categoria]: 5 } }, meta: {} }] };
+        const payload = { id: null, nome: "AUDG3 OTB nf", subs: [{ id: null, nome: "AUDG3 Sub nf", weeks: { "1": 10 }, cats: { "1": { [viz.categoria]: 5, [viz.categoria2]: 7 } }, meta: {} }] };
         const otb = (await um<{ id: string }>(c, `SELECT public.otb_salvar_colecao($1::jsonb) AS id`, [JSON.stringify(payload)])).id;
         const ot = await secao(c, "colecoes", otb, "Semanas do OTB");
         expect(ot.length).toBe(1);
-        expect(ot[0].dados[`Semana 1 (AUDG3 Sub nf) - ${ROTULO} · Quantidade`], JSON.stringify(Object.keys(ot[0].dados))).toEqual({ de: null, para: 5 });
+        // 2 ids de fora da loja na MESMA semana = o mesmo rótulo: o "#n" separa as duas linhas (uma não engole a outra)
+        const q1 = ot[0].dados[`Semana 1 (AUDG3 Sub nf) - ${ROTULO} #1 · Quantidade`];
+        const q2 = ot[0].dados[`Semana 1 (AUDG3 Sub nf) - ${ROTULO} #2 · Quantidade`];
+        expect([q1?.para, q2?.para].sort(), JSON.stringify(Object.keys(ot[0].dados))).toEqual([5, 7]);
+        expect(ot[0].descricao).toBe('Alterou as semanas e a distribuição da coleção "AUDG3 OTB nf": 3 acrescentados');
         expect(await vazou(c, viz.loja), "o nome da outra loja não está em nenhum registro de fora dela").toBe(0);
       });
     });
@@ -1844,9 +1877,11 @@ describe.skipIf(!RODA)("auditoria global — 630000 (gatilhos) e 640000 (ações
         expect(fa).not.toContain(SEGREDO);
         // categorias do tecido: a categoria e a subcategoria são da outra loja (a RPC as ignora; a linha pode vir de outro caminho)
         const art = await id1(c, `INSERT INTO public.artigos (tenant_id, nome, unidade_medida, preco) VALUES ($1, 'AUDG3 Tecido nf', 'metro', 10) RETURNING id`, [T]);
-        await c.query(`INSERT INTO public.artigo_categorias_tecido (artigo_id, categoria_tecido_id, subcategoria_tecido_id) VALUES ($1, $2, $3)`, [art, viz.categoria_tecido, viz.subcategoria_tecido]);
+        await c.query(`INSERT INTO public.artigo_categorias_tecido (artigo_id, categoria_tecido_id, subcategoria_tecido_id) VALUES ($1, $2, $3), ($1, $4, NULL)`, [art, viz.categoria_tecido, viz.subcategoria_tecido, viz.categoria_tecido2]);
         const fc = await foto("artigo_cat", art);
-        expect(fc).toContain(`"${ROTULO}":{"Subcategoria":"${ROTULO}"}`);
+        const objc = JSON.parse(fc) as Record<string, { Subcategoria: string | null }>;
+        expect(Object.keys(objc).sort(), "2 categorias de fora = 2 linhas (#1 e #2), nenhuma some").toEqual([`${ROTULO} #1`, `${ROTULO} #2`]);
+        expect(Object.values(objc).map((x) => x.Subcategoria).sort(), "uma com a subcategoria (rótulo) e outra sem").toEqual([ROTULO, null].sort());
         expect(fc).not.toContain(SEGREDO);
         // categorias da empresa: do fornecedor e do serviço
         const propria = await INSERE.categorias_fornecedor(c, "AUDG3 Cat da loja");

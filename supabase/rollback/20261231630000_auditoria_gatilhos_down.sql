@@ -38,7 +38,7 @@ BEGIN
       ('public._audit_oc_itens_foto(text,uuid)', 'a2c60382a4ffceba2e27226fe8a14267'),
       ('public._audit_oc_itens_registrar(text,uuid,jsonb)', 'ce862598467b450bce9a94c7ff877933'),
       ('public._audit_oc_itens_excluida(text,uuid)', 'a8d8ef077e92344a140dc224ca3559a0'),
-      ('public._audit_secao_foto(text,jsonb)', '2bbba043ae44a47ce0b756316661678b'),
+      ('public._audit_secao_foto(text,jsonb)', 'a647b7ec8159db6f82a89bdf41d9da78'),
       ('public._audit_secao_registrar(text,jsonb,jsonb)', 'd785213785fa1c534425dafe8c5c4cb3')
     ) AS x(sig, depois) LOOP
     IF to_regprocedure(r.sig) IS NOT NULL AND md5(pg_get_functiondef(to_regprocedure(r.sig))) = r.depois THEN

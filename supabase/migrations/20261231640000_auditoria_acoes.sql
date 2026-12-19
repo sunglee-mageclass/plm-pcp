@@ -58,7 +58,7 @@
 --   public._audit_oc_itens_foto(text,uuid)  ANTES (ausente: funcao NOVA)  DEPOIS a2c60382a4ffceba2e27226fe8a14267
 --   public._audit_oc_itens_registrar(text,uuid,jsonb)  ANTES (ausente: funcao NOVA)  DEPOIS ce862598467b450bce9a94c7ff877933
 --   public._audit_oc_itens_excluida(text,uuid)  ANTES (ausente: funcao NOVA)  DEPOIS a8d8ef077e92344a140dc224ca3559a0
---   public._audit_secao_foto(text,jsonb)  ANTES (ausente: funcao NOVA)  DEPOIS 2bbba043ae44a47ce0b756316661678b
+--   public._audit_secao_foto(text,jsonb)  ANTES (ausente: funcao NOVA)  DEPOIS a647b7ec8159db6f82a89bdf41d9da78
 --   public._audit_secao_registrar(text,jsonb,jsonb)  ANTES (ausente: funcao NOVA)  DEPOIS d785213785fa1c534425dafe8c5c4cb3
 -- Guarda: a 620000 esta viva (fn_audit md5 2b907aa7457ce5b39c94fa80b5f56ce1 e a _audit_acao no texto da 610000); cada funcao esta no ANTES ou no DEPOIS desta migration (idempotente; texto desconhecido = P0001 `audg640_texto`, NADA muda;
 -- uma funcao nova que o 64o trocou = PARE e gere uma 645000). Aplicar com a 630000 viva (a ordem do deploy), mas ela nao e exigida. HORARIO LIVRE: so catalogo (CREATE OR REPLACE), sem lock de tabela.
@@ -122,7 +122,7 @@ BEGIN
       ('public._audit_oc_itens_foto(text,uuid)', 'a2c60382a4ffceba2e27226fe8a14267'),
       ('public._audit_oc_itens_registrar(text,uuid,jsonb)', 'ce862598467b450bce9a94c7ff877933'),
       ('public._audit_oc_itens_excluida(text,uuid)', 'a8d8ef077e92344a140dc224ca3559a0'),
-      ('public._audit_secao_foto(text,jsonb)', '2bbba043ae44a47ce0b756316661678b'),
+      ('public._audit_secao_foto(text,jsonb)', 'a647b7ec8159db6f82a89bdf41d9da78'),
       ('public._audit_secao_registrar(text,jsonb,jsonb)', 'd785213785fa1c534425dafe8c5c4cb3')
     ) AS x(sig, depois) LOOP
     IF to_regprocedure(r.sig) IS NOT NULL AND md5(pg_get_functiondef(to_regprocedure(r.sig))) <> r.depois THEN
@@ -480,7 +480,8 @@ BEGIN
   -- Foto que falha = NULO (nunca vazio, que valeria "tudo acrescentado") e a falha vai para audit_falhas: o Salvar nunca cai por causa do registro.
   IF _tipo = 'markup' THEN
     SELECT coalesce(jsonb_object_agg(q.k, q.v), '{}'::jsonb) INTO v_out FROM (
-      SELECT 'Faixa ' || f.valor::float8::text AS k, jsonb_build_object('Valor', f.valor::float8) AS v
+      -- o nome do campo NAO leva o numero da faixa (a mascara da leitura troca so valores, nunca nome de campo): "Faixa 1", "Faixa 2"... pela ordem do valor; o valor vai dentro, na chave Valor
+      SELECT 'Faixa ' || (row_number() OVER (ORDER BY f.valor))::text AS k, jsonb_build_object('Valor', f.valor::float8) AS v
         FROM public.markup_faixas f
        WHERE f.tenant_id = (_chave ->> 'tenant')::uuid AND f.nivel = _chave ->> 'nivel'
          AND coalesce(f.colecao_id, v_nil) = coalesce(nullif(_chave ->> 'colecao_id', '')::uuid, v_nil)
@@ -523,39 +524,50 @@ BEGIN
         ) x
     ) q;
   ELSIF _tipo = 'otb_semanas' THEN
+    -- (2 ids de fora da loja viram o MESMO rotulo: o "#n" separa as linhas, para uma nao engolir a outra; a ordem do "#n" vem do id do cadastro, que nao muda a cada Salvar)
     SELECT coalesce(jsonb_object_agg(q.k, q.v), '{}'::jsonb) INTO v_out FROM (
-      SELECT 'Semana ' || s.semana || ' (' || coalesce(replace(replace(CASE WHEN s.subcolecao_id IS NOT NULL AND cs.id IS NULL THEN '(cadastro não encontrado)' ELSE cs.nome END, chr(183), '-'), '|', '/'), 'coleção') || ')' AS k,
-             jsonb_build_object('Planejado', s.qtd_planejada, 'Texto', s.texto, 'Data', s.data::text) AS v
-        FROM public.colecao_semanas s
-        LEFT JOIN public.colecao_subcolecoes cs ON cs.id = s.subcolecao_id AND coalesce(cs.tenant_id, v_tenant) = v_tenant
-       WHERE s.colecao_id = v_id
-      UNION ALL
-      SELECT 'Semana ' || d.semana || ' (' || coalesce(replace(replace(CASE WHEN d.subcolecao_id IS NOT NULL AND cs.id IS NULL THEN '(cadastro não encontrado)' ELSE cs.nome END, chr(183), '-'), '|', '/'), 'coleção') || ') - ' || coalesce(replace(replace(CASE WHEN d.categoria_id IS NOT NULL AND cat.id IS NULL THEN '(cadastro não encontrado)' ELSE cat.nome END, chr(183), '-'), '|', '/'), '?'),
-             jsonb_build_object('Quantidade', d.qtd)
-        FROM public.colecao_semana_categorias d
-        LEFT JOIN public.colecao_subcolecoes cs ON cs.id = d.subcolecao_id AND coalesce(cs.tenant_id, v_tenant) = v_tenant
-        LEFT JOIN public.categorias_produto cat ON cat.id = d.categoria_id AND coalesce(cat.tenant_id, v_tenant) = v_tenant
-       WHERE d.colecao_id = v_id
+      SELECT x.rot || CASE WHEN count(*) OVER (PARTITION BY x.rot) > 1 THEN ' #' || row_number() OVER (PARTITION BY x.rot ORDER BY x.ord) ELSE '' END AS k, x.v
+        FROM (
+          SELECT 'Semana ' || s.semana || ' (' || coalesce(replace(replace(CASE WHEN s.subcolecao_id IS NOT NULL AND cs.id IS NULL THEN '(cadastro não encontrado)' ELSE cs.nome END, chr(183), '-'), '|', '/'), 'coleção') || ')' AS rot,
+                 jsonb_build_object('Planejado', s.qtd_planejada, 'Texto', s.texto, 'Data', s.data::text) AS v, coalesce(s.subcolecao_id::text, '') AS ord
+            FROM public.colecao_semanas s
+            LEFT JOIN public.colecao_subcolecoes cs ON cs.id = s.subcolecao_id AND coalesce(cs.tenant_id, v_tenant) = v_tenant
+           WHERE s.colecao_id = v_id
+          UNION ALL
+          SELECT 'Semana ' || d.semana || ' (' || coalesce(replace(replace(CASE WHEN d.subcolecao_id IS NOT NULL AND cs.id IS NULL THEN '(cadastro não encontrado)' ELSE cs.nome END, chr(183), '-'), '|', '/'), 'coleção') || ') - ' || coalesce(replace(replace(CASE WHEN d.categoria_id IS NOT NULL AND cat.id IS NULL THEN '(cadastro não encontrado)' ELSE cat.nome END, chr(183), '-'), '|', '/'), '?'),
+                 jsonb_build_object('Quantidade', d.qtd), coalesce(d.subcolecao_id::text, '') || coalesce(d.categoria_id::text, '')
+            FROM public.colecao_semana_categorias d
+            LEFT JOIN public.colecao_subcolecoes cs ON cs.id = d.subcolecao_id AND coalesce(cs.tenant_id, v_tenant) = v_tenant
+            LEFT JOIN public.categorias_produto cat ON cat.id = d.categoria_id AND coalesce(cat.tenant_id, v_tenant) = v_tenant
+           WHERE d.colecao_id = v_id
+        ) x
     ) q;
   ELSIF _tipo = 'artigo_cat' THEN
     SELECT coalesce(jsonb_object_agg(q.k, q.v), '{}'::jsonb) INTO v_out FROM (
-      SELECT replace(replace(CASE WHEN a.categoria_tecido_id IS NOT NULL AND ct.id IS NULL THEN '(cadastro não encontrado)' ELSE ct.nome END, chr(183), '-'), '|', '/') AS k, jsonb_build_object('Subcategoria', CASE WHEN a.subcategoria_tecido_id IS NOT NULL AND st.id IS NULL THEN '(cadastro não encontrado)' ELSE st.nome END) AS v
-        FROM public.artigo_categorias_tecido a
-        LEFT JOIN public.categorias_tecido ct ON ct.id = a.categoria_tecido_id AND coalesce(ct.tenant_id, v_tenant) = v_tenant
-        LEFT JOIN public.subcategorias_tecido st ON st.id = a.subcategoria_tecido_id AND coalesce(st.tenant_id, v_tenant) = v_tenant
-       WHERE a.artigo_id = v_id
+      SELECT x.rot || CASE WHEN count(*) OVER (PARTITION BY x.rot) > 1 THEN ' #' || row_number() OVER (PARTITION BY x.rot ORDER BY x.ord) ELSE '' END AS k, x.v
+        FROM (
+          SELECT replace(replace(CASE WHEN a.categoria_tecido_id IS NOT NULL AND ct.id IS NULL THEN '(cadastro não encontrado)' ELSE ct.nome END, chr(183), '-'), '|', '/') AS rot, jsonb_build_object('Subcategoria', CASE WHEN a.subcategoria_tecido_id IS NOT NULL AND st.id IS NULL THEN '(cadastro não encontrado)' ELSE st.nome END) AS v,
+                 a.categoria_tecido_id::text || coalesce(a.subcategoria_tecido_id::text, '') AS ord
+            FROM public.artigo_categorias_tecido a
+            LEFT JOIN public.categorias_tecido ct ON ct.id = a.categoria_tecido_id AND coalesce(ct.tenant_id, v_tenant) = v_tenant
+            LEFT JOIN public.subcategorias_tecido st ON st.id = a.subcategoria_tecido_id AND coalesce(st.tenant_id, v_tenant) = v_tenant
+           WHERE a.artigo_id = v_id
+        ) x
     ) q;
   ELSIF _tipo = 'empresa_cat' THEN
     SELECT coalesce(jsonb_object_agg(q.k, q.v), '{}'::jsonb) INTO v_out FROM (
-      SELECT replace(replace(CASE WHEN j.categoria_fornecedor_id IS NOT NULL AND cf.id IS NULL THEN '(cadastro não encontrado)' ELSE cf.nome END, chr(183), '-'), '|', '/') AS k, jsonb_build_object('Tipo', 'Fornecedor') AS v
-        FROM public.empresa_categorias_fornecedor j
-        LEFT JOIN public.categorias_fornecedor cf ON cf.id = j.categoria_fornecedor_id AND coalesce(cf.tenant_id, v_tenant) = v_tenant
-       WHERE j.empresa_id = v_id
-      UNION ALL
-      SELECT replace(replace(CASE WHEN j.categoria_terceirizado_id IS NOT NULL AND ct.id IS NULL THEN '(cadastro não encontrado)' ELSE ct.nome END, chr(183), '-'), '|', '/'), jsonb_build_object('Tipo', 'Serviço')
-        FROM public.empresa_categorias_servico j
-        LEFT JOIN public.categorias_terceirizado ct ON ct.id = j.categoria_terceirizado_id AND coalesce(ct.tenant_id, v_tenant) = v_tenant
-       WHERE j.empresa_id = v_id
+      SELECT x.rot || CASE WHEN count(*) OVER (PARTITION BY x.rot) > 1 THEN ' #' || row_number() OVER (PARTITION BY x.rot ORDER BY x.ord) ELSE '' END AS k, x.v
+        FROM (
+          SELECT replace(replace(CASE WHEN j.categoria_fornecedor_id IS NOT NULL AND cf.id IS NULL THEN '(cadastro não encontrado)' ELSE cf.nome END, chr(183), '-'), '|', '/') AS rot, jsonb_build_object('Tipo', 'Fornecedor') AS v, j.categoria_fornecedor_id::text AS ord
+            FROM public.empresa_categorias_fornecedor j
+            LEFT JOIN public.categorias_fornecedor cf ON cf.id = j.categoria_fornecedor_id AND coalesce(cf.tenant_id, v_tenant) = v_tenant
+           WHERE j.empresa_id = v_id
+          UNION ALL
+          SELECT replace(replace(CASE WHEN j.categoria_terceirizado_id IS NOT NULL AND ct.id IS NULL THEN '(cadastro não encontrado)' ELSE ct.nome END, chr(183), '-'), '|', '/'), jsonb_build_object('Tipo', 'Serviço'), j.categoria_terceirizado_id::text
+            FROM public.empresa_categorias_servico j
+            LEFT JOIN public.categorias_terceirizado ct ON ct.id = j.categoria_terceirizado_id AND coalesce(ct.tenant_id, v_tenant) = v_tenant
+           WHERE j.empresa_id = v_id
+        ) x
     ) q;
   END IF;
   RETURN v_out;
@@ -2598,7 +2610,7 @@ BEGIN
       ('public._audit_oc_itens_foto(text,uuid)', 'a2c60382a4ffceba2e27226fe8a14267', '_audit_oc_itens_foto', false, 1),
       ('public._audit_oc_itens_registrar(text,uuid,jsonb)', 'ce862598467b450bce9a94c7ff877933', '_audit_oc_itens_registrar', false, 1),
       ('public._audit_oc_itens_excluida(text,uuid)', 'a8d8ef077e92344a140dc224ca3559a0', '_audit_oc_itens_excluida', false, 1),
-      ('public._audit_secao_foto(text,jsonb)', '2bbba043ae44a47ce0b756316661678b', '_audit_secao_foto', false, 1),
+      ('public._audit_secao_foto(text,jsonb)', 'a647b7ec8159db6f82a89bdf41d9da78', '_audit_secao_foto', false, 1),
       ('public._audit_secao_registrar(text,jsonb,jsonb)', 'd785213785fa1c534425dafe8c5c4cb3', '_audit_secao_registrar', false, 1)
     ) AS x(sig, depois, nome, rpc, n) LOOP
     IF md5(pg_get_functiondef(to_regprocedure(r.sig))) <> r.depois THEN
