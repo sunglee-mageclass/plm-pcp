@@ -126,6 +126,8 @@ describe("Manual: o corvo (card aberto do Planejamento)", () => {
     expect(t).toContain(TEXTO_TROCAR_DESTINO);
     expect(t).toMatch(/pode ir para/);
     expect(t).toMatch(/Config da Loja/);
+    expect(t).toMatch(/Se o card está numa coluna sem requisito, oferece todas as outras, também as de trás \(menos a primeira coluna do quadro, quando ela não tem requisito\)\./);
+    expect(t).toMatch(/Para limitar, o administrador marca só as colunas que valem/);
     expect(t).toContain("Nenhuma coluna está liberada como destino a partir daqui.");
   });
 
@@ -139,6 +141,10 @@ describe("Manual: o corvo (card aberto do Planejamento)", () => {
     expect(t).toContain("pede para uma delas!"); // a frase de 3 nomes termina assim
     expect(t).toContain(fraseItem(item([])));
     expect(t).toContain(fraseItem(item([], { semAdminDaLoja: true })));
+    // enquanto a consulta de "quem pode" não respondeu (ou falhou) a frase é a curta, e o Manual diz isso com a MESMA frase de `fraseItem`
+    const curta = fraseItem(item([], { quemPodeIncerto: true }));
+    expect(curta).toBe("Você não tem permissão para esse campo.");
+    expect(t).toContain(`Enquanto o corvo ainda está descobrindo quem pode, ou se não conseguiu descobrir, ele diz só: “${curta}”`);
     // campo travado por outro motivo: a tela diz o motivo (não fala de permissão)
     expect(t).toContain(fraseItem({ ...item([]), situacao: "travado", motivo: "travado porque o custo está fechado" }));
     expect(t).toMatch(/travado porque o card já foi enviado à Explosão/);
@@ -244,11 +250,19 @@ describe("Manual: 'pode ir para' (Config da Loja › Status do Kanban) na parte 
       expect(t).toContain("Depois desta coluna, pode ir para:");
       expect(t).toMatch(/Config da Loja › Status do Kanban/);
       expect(t).toMatch(/botão “Requisitos”/);
-      expect(t).toMatch(/o botão se chama “Pode ir para”/);
+      // o nome do botão (conferido contra `configuracoes.tsx` e `RequisitosStatusDialog.tsx` no teste logo abaixo)
+      expect(t).toMatch(/O botão só se chama “Pode ir para” em dois casos\. Um é a coluna Reprovado, com o Kanban automático ligado\. O outro é o Fluxo de Revenda, enquanto a loja ainda não escolheu por quais colunas a revenda passa\./);
+      expect(t).not.toMatch(/enquanto nenhuma coluna está marcada/); // "marcada" aqui lembraria as caixas do "pode ir para"; a condição real é a de "Colunas do kanban" da revenda (`semTrava`)
+      expect(t).toMatch(/Nos demais casos ele se chama “Requisitos”, mesmo na coluna sem requisito/);
+      expect(t).not.toMatch(/Quando a coluna não tem requisito a definir, o botão se chama/); // a frase antiga, que não era o que a tela faz
       expect(t).toMatch(/depois do Salvar/);
       // regras
       expect(t).toMatch(/Nenhuma marcada: tudo como antes/);
       expect(t).toMatch(/colunas à frente e as de mover à mão/);
+      expect(t).toMatch(/Se a coluna não tem requisito, ele sugere todas as outras, também as de trás \(menos a primeira coluna do quadro, quando ela não tem requisito\)\./);
+      expect(t).toMatch(/Para limitar, basta marcar só as colunas que valem/);
+      expect(t).toMatch(/A primeira coluna do quadro só é sugerida se tiver requisito\. Na revenda, vale a primeira coluna do fluxo da revenda\./);
+      expect(t).toMatch(/Por isso a caixa dela, nas listas das outras colunas, só aparece nesse caso, ou se ela já estava marcada/);
       expect(t).toMatch(/Marque também as saídas feitas à mão/);
       expect(t).toMatch(/Não trava o arraste/);
       expect(t).toMatch(/requisitos de entrada/);
@@ -267,6 +281,20 @@ describe("Manual: 'pode ir para' (Config da Loja › Status do Kanban) na parte 
       expect(t).toMatch(/Marque de novo/);
     });
   }
+
+  it("o nome do botão que o verbete conta é o que a tela faz: 'Pode ir para' só no Reprovado (chave ligada) e no Fluxo de Revenda sem coluna marcada", () => {
+    const tela = readFileSync("src/routes/_authenticated/admin/configuracoes.tsx", "utf8");
+    const dialogo = readFileSync("src/components/admin/RequisitosStatusDialog.tsx", "utf8");
+    // o rótulo muda só com `textoSemRequisitos` (= `requisitosIndisponiveis` ou `bloqueadoMotivo`), e isso só vale com o bloco `podeIrPara`
+    expect(dialogo).toContain("const textoSemRequisitos = podeIrPara ? (requisitosIndisponiveis || bloqueadoMotivo) : undefined;");
+    expect(dialogo).toMatch(/const rotuloBotao = textoSemRequisitos\s*\? `Pode ir para/);
+    expect(dialogo).toMatch(/: `Requisitos\$\{/);
+    // quem passa um deles: o Reprovado com a chave ligada (nos dois quadros) e a revenda sem nenhuma coluna marcada
+    expect(tela).toContain('bloqueadoMotivo={kanbanChaveLigada && key === "reprovado" ? MOTIVO_REPROVADO_MANUAL : undefined}');
+    expect(tela).toContain('bloqueadoMotivo={chaveLigada && key === "reprovado" ? MOTIVO_REPROVADO_MANUAL : undefined}');
+    expect(tela.match(/requisitosIndisponiveis=\{/g)).toHaveLength(1);
+    expect(tela).toContain("requisitosIndisponiveis={semTrava ?");
+  });
 
   it("os 2 verbetes (Planejamento e Desenvolvimento) são o MESMO texto", () => {
     expect(verbete(PLAN, "fases-kanban", "pode_ir_para")).toEqual(verbete(DEV, "fases-kanban", "pode_ir_para"));
