@@ -39,11 +39,11 @@ const ENTIDADES = [
   "Produto Acabado", "Produto Importado",
   // E1, delta da sobra (Ruling 78 b): a ação "Confirmou sobra" grava `audit_log.entidade` = "Grade" (card) ou "Plan. Tecido" (vaga sem card) — sem isto as linhas só apareciam em "Todas"/pelo filtro de Ação.
   "Grade", "Plan. Tecido",
+  // Explosão (420000/430000, loss-geral): o Salvar da Explosão que muda "a separar/a enviar" e o que o envio/recebimento esvazia gravam `audit_log.entidade` = "Explosão"
+  // (com acento; tabela `cad`) — sem isto só apareciam em "Todas". (Fica ANTES do "SKU": `regerar-skus-loja-config.test.ts` exige o "SKU" como último item.)
+  "Explosão",
   // Regerar todos os SKUs da loja (20261201120000): `audit_log.entidade` = "SKU" (de/para por produto, para reverter à mão).
   "SKU",
-  // Explosão (420000/430000, loss-geral): o Salvar da Explosão que muda "a separar/a enviar" e o que o envio/recebimento esvazia gravam `audit_log.entidade` = "Explosão"
-  // (com acento; tabela `cad`) — sem isto só apareciam em "Todas".
-  "Explosão",
 ];
 
 type AuditRow = {
