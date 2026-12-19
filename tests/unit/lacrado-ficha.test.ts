@@ -1,6 +1,6 @@
 // Lacrado — I1 (19/dez): a parte da ficha que o lacre trava volta ao servidor; o resto do rascunho fica. Função PURA de `ficha/lacre-desfazer.ts`.
 import { describe, it, expect } from "vitest";
-import { desfazerMudancasTravadasPeloLacre, oQueVoltouPeloLacre, podeSoltarTocadoDepoisDoLacre, soDifereNaFatiaTravada } from "@/components/planejamento/planejamento-detail/ficha/lacre-desfazer";
+import { desfazerMudancasTravadasPeloLacre, oQueVoltouPeloLacre, pessoaMexeuNasCoresDoTecido1, podeSoltarTocadoDepoisDoLacre, soDifereNaFatiaTravada } from "@/components/planejamento/planejamento-detail/ficha/lacre-desfazer";
 import { assinaturaBom } from "@/components/planejamento/planejamento-detail/ficha/ficha-calc";
 import type { EstadoBom } from "@/components/planejamento/planejamento-detail/ficha/ficha-calc";
 
@@ -113,6 +113,40 @@ describe("soDifereNaFatiaTravada — o aviso de 'Tecidos & BOM' que a mudança d
   it("sem referência (nunca carregou): não dá para dizer que só a parte travada difere", () => {
     expect(soDifereNaFatiaTravada(null, estado(), true)).toBe(false);
     expect(soDifereNaFatiaTravada(null, estado(), false)).toBe(false);
+  });
+});
+
+// M-b das cores (advisor): o aviso só diz "desfeitas" nas cores/OC quando a PESSOA mexeu nelas. O sinal = o Tecido 1 da tela (tecido, cores/substitutos, OC) difere do que a tela adotou do servidor (a referência).
+describe("pessoaMexeuNasCoresDoTecido1 — a pessoa trocou o tecido/as cores/a OC do Tecido 1 desde que a tela adotou o servidor?", () => {
+  const ref = (e: EstadoBom) => assinaturaBom(e);
+  it("trocou uma cor do Tecido 1: sim", () => {
+    expect(pessoaMexeuNasCoresDoTecido1(ref(estado()), estado({ b: { variantes: ["v9", "v2", ...vazio(8)] } }))).toBe(true);
+  });
+  it("trocou o tecido principal do Tecido 1: sim", () => {
+    expect(pessoaMexeuNasCoresDoTecido1(ref(estado()), estado({ b: { artigo_id: "A9" } }))).toBe(true);
+  });
+  it("alocou uma OC no Tecido 1: sim", () => {
+    const oc = Array.from({ length: 10 }, (_, i) => (i === 0 ? [{ oc_tecido_item_id: "i1", quantidade_m: 5, prioridade: 1 }] : []));
+    expect(pessoaMexeuNasCoresDoTecido1(ref(estado()), estado({ b: { oc_links: oc } }))).toBe(true);
+  });
+  it("só o consumo, o % loss, um aviamento ou outro tecido mudaram: NÃO", () => {
+    expect(pessoaMexeuNasCoresDoTecido1(ref(estado()), estado({ b: { consumo: 3.5, loss_percent: 4 } }))).toBe(false);
+    const av = estado();
+    av.aviamentos = [{ aviamento_id: "av1", consumo: 99, loss_percent: 0, custo_previsto: 0 }] as unknown as EstadoBom["aviamentos"];
+    expect(pessoaMexeuNasCoresDoTecido1(ref(estado()), av)).toBe(false);
+    const forro2 = estado();
+    (forro2.blocks[1] as unknown as { variantes: unknown[] }).variantes = ["v9", ...vazio(9)];
+    expect(pessoaMexeuNasCoresDoTecido1(ref(estado()), forro2)).toBe(false);
+  });
+  it("só a grade mudou: NÃO (a grade tem o sinal dela, a marca 'grade mexida')", () => {
+    expect(pessoaMexeuNasCoresDoTecido1(ref(estado()), estado({ grades: [g(1, { "34|PPP": 99, "36|PP": 20 }, 119)] }))).toBe(false);
+  });
+  it("igual à referência: NÃO", () => {
+    expect(pessoaMexeuNasCoresDoTecido1(ref(estado()), estado())).toBe(false);
+  });
+  it("sem referência (nunca carregou) ou referência ilegível: na dúvida, SIM (o aviso fala em 'desfeitas', o lado seguro)", () => {
+    expect(pessoaMexeuNasCoresDoTecido1(null, estado())).toBe(true);
+    expect(pessoaMexeuNasCoresDoTecido1("não é json", estado())).toBe(true);
   });
 });
 

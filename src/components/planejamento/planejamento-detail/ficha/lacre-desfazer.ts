@@ -68,6 +68,25 @@ export function soDifereNaFatiaTravada(referencia: string | null, servidor: Esta
   }
 }
 
+/**
+ * A PESSOA mexeu no tecido, nas cores/substitutos ou na OC do Tecido 1 desde que esta tela adotou o servidor (`referencia`)? Só então o aviso do lacre pode dizer que as cores/a OC dela foram
+ * "desfeitas" (M-b das cores): se a diferença que o lacre devolve veio da OUTRA pessoa (trocou a cor, alocou a OC), a tela só ficou atrás do servidor. Compara só a fatia do Tecido 1 que o
+ * lacre trava (tecido, cores/substitutos e OC; o consumo e o % loss não entram). Sem referência ou ilegível = sim (na dúvida o aviso fala em "desfeitas", o lado seguro).
+ */
+export function pessoaMexeuNasCoresDoTecido1(referencia: string | null, local: EstadoBom): boolean {
+  if (referencia === null) return true;
+  type T = { tipo?: string; numero?: number; artigo_id?: unknown; slots?: unknown; oc_links?: unknown };
+  const fatia = (json: string) => {
+    const t = ((JSON.parse(json) as { tecidos?: T[] }).tecidos ?? []).find((x) => x.tipo === "tecido" && x.numero === 1);
+    return JSON.stringify(t ? { artigo_id: t.artigo_id, slots: t.slots, oc_links: t.oc_links } : null);
+  };
+  try {
+    return fatia(referencia) !== fatia(assinaturaBom(local));
+  } catch {
+    return true;
+  }
+}
+
 /** O que a ficha devolveu quando o lacre chegou (`useFichaTecnica.reverterPeloLacre`). */
 export type FichaDevolvidaPeloLacre = { grade: boolean; cores: boolean; dialogoCancelado: boolean; digitado: boolean };
 

@@ -153,6 +153,21 @@ describe("useFichaBom.desfazerPeloLacre — só a parte travada volta ao servido
     desmontar();
   });
 
+  it("M-b (cores): as cores do Tecido 1 voltaram mas a pessoa NÃO as tocou (`coresMexidas: false`): `cores` vem verdadeiro e `digitado` falso (a outra pessoa trocou a cor, não é mudança dela)", () => {
+    const { estado, render, desmontar } = montar();
+    const i = idxT1(estado.atual!);
+    act(() => { estado.atual!.handlers.updateBlockVariante(i, 0, "v1"); });
+    act(() => { estado.atual!.aplicarImportacao({ grades: GRADE }, new Set(["grade"])); });
+    const blocosServidor = estado.atual!.blocks.map((b) => JSON.parse(JSON.stringify(b)));
+    act(() => { estado.atual!.handlers.updateBlockVariante(i, 0, "v9"); }); // o estado local difere do servidor nas cores
+    render(true);
+    let r!: { grade: boolean; cores: boolean; dialogoCancelado: boolean; digitado: boolean };
+    act(() => { r = estado.atual!.desfazerPeloLacre(servidor(GRADE, blocosServidor), { coresMexidas: false }); });
+    expect(r).toEqual({ grade: false, cores: true, dialogoCancelado: false, digitado: false });
+    expect(estado.atual!.blocks[i].variantes[0]).toBe("v1");
+    desmontar();
+  });
+
   it("M-b: só havia o pedido de confirmação aberto e a grade já era a do servidor: `dialogoCancelado` sem grade, sem cores e sem `digitado`", () => {
     const { estado, render, desmontar } = montar();
     act(() => { estado.atual!.aplicarImportacao({ grades: GRADE }, new Set(["grade"])); });

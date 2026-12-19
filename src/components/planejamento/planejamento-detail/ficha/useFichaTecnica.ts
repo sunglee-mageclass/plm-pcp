@@ -17,7 +17,7 @@ import type { CustoAdicional } from "@/components/desenvolvimento/modelo-detail/
 import type { MotivoTravaDev } from "./secoes/AvisoCamposDev";
 import { chavesBomServidor, invalidarCachesDaFicha, useFichaDados } from "./useFichaDados";
 import { useFichaBom } from "./useFichaBom";
-import { podeSoltarTocadoDepoisDoLacre, soDifereNaFatiaTravada, type FichaDevolvidaPeloLacre } from "./lacre-desfazer";
+import { pessoaMexeuNasCoresDoTecido1, podeSoltarTocadoDepoisDoLacre, soDifereNaFatiaTravada, type FichaDevolvidaPeloLacre } from "./lacre-desfazer";
 import { useFichaGuarda } from "./useFichaGuarda";
 import { contadorVoo, deveLimparTocadoAposSalvar } from "../save-ficha";
 import {
@@ -606,7 +606,8 @@ export function useFichaTecnica(a: {
     // O produto foi reaberto no meio do caminho (ou a leitura falhou): não devolve nada.
     if (!servidor || !gradeLacradaAgoraRef.current || compradoRef.current) return nada;
     const b = bomAgoraRef.current;
-    const r = b.desfazerPeloLacre(servidor);
+    // M-b (cores): lido ANTES da devolução, com a tela como a pessoa deixou — se ela não mexeu nas cores/OC do Tecido 1, o aviso não diz que desfez algo dela.
+    const r = b.desfazerPeloLacre(servidor, { coresMexidas: pessoaMexeuNasCoresDoTecido1(referenciaRef.current, b.estadoRef.current) });
     if (r.grade || r.cores) {
       const snapServidor = snapshotBom(servidor);
       if (snapshotBom(b.estadoRef.current) === snapServidor) {
