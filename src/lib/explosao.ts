@@ -32,7 +32,20 @@ const numeroOuNull = (v: unknown): number | null => {
   return null;
 };
 
-/** O JSON de `explosao_baixa_divergencias()` (`[{cad_id, modelo_id, cores:[{variante, enviada, baixada, falta, diferenca}]}]`) → lista tipada. Tolerante: nunca lança; item ou cor pela metade é descartado. Sem `diferenca` vale enviada − (baixada + falta). */
+// `baixada`/`falta` do detector: NULA ou ausente = 0 (a cor sem nenhuma linha de baixa); só o que NÃO é nulo e não vira número devolve `null` (a cor é descartada).
+const nulaVale0 = (v: unknown): number | null => (v === null || v === undefined ? 0 : numeroOuNull(v));
+
+/**
+ * O JSON de `explosao_baixa_divergencias()` (`[{cad_id, modelo_id, cores:[{variante, enviada, baixada, falta, diferenca}]}]`) → lista tipada. Tolerante: nunca lança.
+ *
+ * CONTRATO do detector (a Task 1 e o Passo 0 têm de cumprir o mesmo):
+ *  • LIMITE do "diferente": 1 centavo, em TODO lugar — |diferença| ≥ 0,01 DEPOIS de arredondar a 2 casas (meio centavo sobe: 0,005 já é diferença; 0,004 não). `corDifere` é a conta do TS;
+ *    a consulta do banco (e qualquer lista do Passo 0) deve filtrar por `abs(round(diferença, 2)) >= 0.01`, nunca por `> 0.001` nem por `<> 0`.
+ *  • `enviada` e `variante` são obrigatórias: sem elas a cor não tem como ser conta e é DESCARTADA (item sem `cad_id` ou sem a lista `cores` também).
+ *  • `baixada` ou `falta` NULA (ou ausente) conta como 0, e a cor FICA. É uma exceção deliberada à regra "nunca `?? 0`" deste lado: cor acrescentada depois do envio ainda não tem linha de baixa, o
+ *    `SUM` dá NULL, e é exatamente a divergência que o aviso procura — descartá-la calado a esconderia. Texto que não é número ainda descarta a cor.
+ *  • Sem `diferenca` vale enviada − (baixada + falta).
+ */
 export function lerBaixaDivergencias(json: unknown): BaixaDivergencia[] {
   if (!Array.isArray(json)) return [];
   const out: BaixaDivergencia[] = [];
@@ -45,8 +58,8 @@ export function lerBaixaDivergencias(json: unknown): BaixaDivergencia[] {
       if (!c || typeof c !== "object" || Array.isArray(c)) continue;
       const k = c as Record<string, unknown>;
       const enviada = numeroOuNull(k.enviada);
-      const baixada = numeroOuNull(k.baixada);
-      const falta = numeroOuNull(k.falta);
+      const baixada = nulaVale0(k.baixada); // NULA = 0 (ver o contrato acima); texto que não é número = null → descarta
+      const falta = nulaVale0(k.falta);
       if (typeof k.variante !== "string" || enviada === null || baixada === null || falta === null) continue;
       cores.push({ variante: k.variante, enviada, baixada, falta, diferenca: numeroOuNull(k.diferenca) ?? enviada - (baixada + falta) });
     }
@@ -61,7 +74,7 @@ const corDifere = (c: BaixaDivergenciaCor): boolean => {
   return centavos !== null && centavos !== 0;
 };
 
-/** Alguma cor com diferença de pelo menos 1 centavo (2 casas, a precisão da coluna; nunca `!== 0` em ponto flutuante). */
+/** Alguma cor com diferença de pelo menos 1 centavo (|diferença| ≥ 0,01 depois de arredondar a 2 casas, a precisão da coluna; nunca `!== 0` em ponto flutuante). Ver o contrato em `lerBaixaDivergencias`. */
 export function temBaixaDiferente(d: BaixaDivergencia | null | undefined): boolean {
   return !!d && d.cores.some(corDifere);
 }

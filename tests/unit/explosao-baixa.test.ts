@@ -13,6 +13,7 @@ import {
   mudaEstoque,
   mudancaDeEstoque,
   resumoConfirmacao,
+  semConferenciaDepois,
   textoQtd,
   valorDoRegistroDaBaixa,
   type BaixaBase,
@@ -57,7 +58,10 @@ function rascunhoDe(p: Payload): BaixaRascunho {
     ...(p.insumosPorTamanho ? { insumosPorTamanho: p.insumosPorTamanho } : {}),
   };
 }
-/** Linhas de aviamento/insumo que ficam VAZIAS depois do Salvar (o portão `_explosao_exige_conferencia` do envio com `_enviar = true`). */
+/**
+ * Linhas de aviamento/insumo que ficam VAZIAS depois do Salvar (o portão `_explosao_exige_conferencia` do envio com `_enviar = true`). É a conta INDEPENDENTE da fixture:
+ * serve só para conferir `semConferenciaDepois` (a função que a tela usa); a regra "pode confirmar" não mora aqui.
+ */
 function ficamVazias(c: CasoBaixa): string[] {
   const out: string[] = [];
   for (const a of c.antes.aviamentos) {
@@ -84,12 +88,33 @@ describe("fixture explosao-baixa-casos: coerência interna (o banco lê o MESMO 
     expect(c.muda, "muda = alguma chave em `mudam`").toBe(todas > 0);
     for (const k of c.esvazia) expect([...c.mudam.aviamentos, ...c.mudam.insumos], `${k} esvazia, logo muda`).toContain(k);
     for (const k of Object.keys(c.tamanhos ?? {})) expect(c.mudam.insumos, `${k} tem tamanho que muda, logo o insumo muda`).toContain(k);
-    expect(c.confirmaPassa, "confirmaPassa = nenhuma linha fica vazia depois do Salvar").toBe(ficamVazias(c).length === 0);
+    expect(c.confirmaPassa, "confirmaPassa = nenhuma linha fica vazia depois do Salvar (a função que a tela usa)").toBe(semConferenciaDepois(baseDe(c.antes), rascunhoDe(c.rascunho)).length === 0);
   });
   it("só números, null e texto: sobrevive a um JSON ida e volta (o teste de banco lê dados puros)", () => {
-    // 0,1 + 0,2 é um número como outro qualquer: o ponto flutuante vai igual no JSON
+    // 0,1 + 0,2 é um número como outro qualquer: o ponto flutuante vai igual no JSON. Estrito: propriedade `undefined` (que o JSON some) também reprova.
     const volta = JSON.parse(JSON.stringify(CASOS_BAIXA));
-    expect(volta).toEqual(CASOS_BAIXA);
+    expect(volta).toStrictEqual(CASOS_BAIXA);
+  });
+  it("o item de insumo do Salvar SEMPRE leva o total (a tela monta `{id, quantidade_enviar, fmt: 2}`): mapa de uma linha do CAD nunca vai sem o total", () => {
+    // `_salvar_explosao_etiqueta_enviar_core` pula o item sem `quantidade_enviar`: um item só com o mapa não grava nada. (Linha que nem existe no CAD é ignorada de qualquer jeito.)
+    for (const c of CASOS_BAIXA) {
+      const existentes = new Set(c.antes.insumos.map((i) => i.chave));
+      for (const k of Object.keys(c.rascunho.insumosPorTamanho ?? {})) {
+        if (existentes.has(k)) expect(Object.prototype.hasOwnProperty.call(c.rascunho.insumos, k), `${c.nome}: o mapa de ${k} sem o total`).toBe(true);
+      }
+    }
+  });
+  it("a fixture cobre a linha JÁ vazia e intocada + OUTRA linha que muda (uma de aviamento, uma de insumo): muda estoque e o envio é recusado, sem esvaziar nada", () => {
+    // Desenho, "Linha que já estava vazia": qualquer Salvar que mexa em estoque só passa com ela preenchida. `esvazia` é [] (ninguém a esvaziou) e `confirmaPassa` é false.
+    const vazioIntocado = (c: CasoBaixa, bloco: "aviamentos" | "insumos") =>
+      c.muda &&
+      !c.confirmaPassa &&
+      c.esvazia.length === 0 &&
+      (bloco === "aviamentos"
+        ? c.antes.aviamentos.some((a) => valorDoGrupo(a.linhas) === null && !c.mudam.aviamentos.includes(a.chave))
+        : c.antes.insumos.some((i) => i.enviar === null && i.porTamanho === null && !c.mudam.insumos.includes(i.chave)));
+    expect(CASOS_BAIXA.filter((c) => vazioIntocado(c, "aviamentos")).length, "aviamento vazio intocado + outra linha muda").toBeGreaterThanOrEqual(1);
+    expect(CASOS_BAIXA.filter((c) => vazioIntocado(c, "insumos")).length, "insumo vazio intocado + outra linha muda").toBeGreaterThanOrEqual(1);
   });
 });
 
@@ -105,6 +130,57 @@ describe("mudancaDeEstoque × fixture (anti-drift TS ⇄ SQL)", () => {
     const tamanhos: Record<string, string[]> = {};
     for (const l of m.insumos) if (l.tamanho !== undefined) (tamanhos[l.chave] ??= []).push(l.tamanho);
     expect(tamanhos).toEqual(c.tamanhos ?? {});
+    // o Salvar "passa" na conferência? (a função da tela × a conta independente do teste × o veredito da fixture)
+    const sem = semConferenciaDepois(baseDe(c.antes), rascunhoDe(c.rascunho));
+    expect(sem.map((l) => l.chave), "as linhas que ficam vazias depois do Salvar").toEqual(ficamVazias(c));
+    expect(sem.length === 0).toBe(c.confirmaPassa);
+  });
+});
+
+describe("semConferenciaDepois — o que a janela pergunta antes de deixar confirmar", () => {
+  const base: BaixaBase = {
+    tecido: [],
+    aviamentos: [{ chave: "a1", rotulo: "Botão · Preto", valor: 20 }, { chave: "a2", rotulo: "Zíper", valor: null }],
+    insumos: [{ chave: "e1", rotulo: "Etiqueta · Branco", valor: 300 }, { chave: "e2", rotulo: "Marca", valor: null }, { chave: "e3", rotulo: "Cartela", valor: null, porTamanho: { P: 10 } }],
+  };
+  it("a linha que JÁ estava vazia e ninguém tocou continua vazia (aviamentos e depois insumos, com o rótulo), mesmo que outra linha mude", () => {
+    const r: BaixaRascunho = { aviamentos: { a1: 25 } };
+    expect(mudaEstoque(mudancaDeEstoque(base, r))).toBe(true);
+    expect(semConferenciaDepois(base, r)).toEqual([
+      { bloco: "aviamentos", chave: "a2", rotulo: "Zíper" },
+      { bloco: "insumos", chave: "e2", rotulo: "Marca" },
+    ]);
+  });
+  it("só passa quando TODAS ficam conferidas: 0 conta como conferido, vazio não", () => {
+    expect(semConferenciaDepois(base, { aviamentos: { a2: 0 }, insumos: { e2: 0 } })).toEqual([]);
+    expect(semConferenciaDepois(base, { aviamentos: { a2: 5 }, insumos: { e2: null } }).map((l) => l.chave)).toEqual(["e2"]);
+  });
+  it("número que o Salvar esvazia (null, NaN) volta a ser linha sem conferir; `undefined` conserva; negativo vira 0 (conferido)", () => {
+    const b: BaixaBase = { tecido: [], aviamentos: [{ chave: "a", rotulo: "A", valor: 5 }, { chave: "b", rotulo: "B", valor: 5 }, { chave: "c", rotulo: "C", valor: null }], insumos: [{ chave: "i", rotulo: "I", valor: 5 }] };
+    expect(semConferenciaDepois(b, { aviamentos: { a: null, b: Number.NaN, c: undefined }, insumos: { i: null } }).map((l) => l.chave)).toEqual(["a", "b", "c", "i"]);
+    expect(semConferenciaDepois(b, { aviamentos: { a: undefined, b: -3, c: -1 }, insumos: { i: undefined } })).toEqual([]);
+  });
+  it("insumo com 'por tamanho' preenchido não conta como vazio (o portão olha o mapa); o mapa LIMPO (`{}` ou null) com o total vazio volta a contar", () => {
+    expect(semConferenciaDepois(base, { aviamentos: { a2: 1 }, insumos: { e2: 1 } })).toEqual([]);
+    expect(semConferenciaDepois(base, { aviamentos: { a2: 1 }, insumos: { e2: 1 }, insumosPorTamanho: { e3: {} } }).map((l) => l.chave)).toEqual(["e3"]);
+    expect(semConferenciaDepois(base, { aviamentos: { a2: 1 }, insumos: { e2: 1 }, insumosPorTamanho: { e3: null } }).map((l) => l.chave)).toEqual(["e3"]);
+    // o mapa nasce num insumo vazio: conferido
+    expect(semConferenciaDepois(base, { aviamentos: { a2: 1 }, insumos: { e2: null }, insumosPorTamanho: { e2: { M: 5 } } })).toEqual([]);
+  });
+  it("linha que não se pode conferir (`conferivel: false`, ex.: grupo de aviamento sem linha no CAD) não conta, como no portão", () => {
+    const b: BaixaBase = { tecido: [], aviamentos: [{ chave: "a", rotulo: "A", valor: null, conferivel: false }, { chave: "b", rotulo: "B", valor: null }], insumos: [] };
+    expect(semConferenciaDepois(b, {}).map((l) => l.chave)).toEqual(["b"]);
+  });
+  it("o gravado pode vir em texto (numeric do banco) e o tecido não entra na conferência", () => {
+    const b: BaixaBase = { tecido: [{ chave: "t", rotulo: "T", valor: null }], aviamentos: [{ chave: "a", rotulo: "A", valor: "20.00" }], insumos: [{ chave: "i", rotulo: "I", valor: "0.00" }] };
+    expect(semConferenciaDepois(b, {})).toEqual([]);
+  });
+  it("mapa com tamanho de valor nulo ({P: null}): o portão do banco só compara com '{}', então o mapa com chave JÁ é conferência (o TS segue o portão)", () => {
+    const b: BaixaBase = { tecido: [], aviamentos: [], insumos: [{ chave: "i", rotulo: "I", valor: null, porTamanho: { P: null } }] };
+    expect(semConferenciaDepois(b, {})).toEqual([]);
+    // e esvaziar o insumo NÃO é "número → vazio" enquanto sobra uma chave no mapa (mesma regra do portão); sem mapa, é
+    const c: BaixaBase = { tecido: [], aviamentos: [], insumos: [{ chave: "i", rotulo: "I", valor: 5, porTamanho: { P: null } }, { chave: "j", rotulo: "J", valor: 5 }] };
+    expect(linhasQueEsvaziam(mudancaDeEstoque(c, { insumos: { i: null, j: null } })).map((l) => l.chave)).toEqual(["j"]);
   });
 });
 
@@ -357,6 +433,17 @@ describe("rótulos do registro da baixa (Auditoria e histórico do produto)", ()
     expect(valLegivel("Viscose · Preto — falta (m)", 0, {})).toBe("0");
     expect(valLegivel("Viscose · Preto — falta (m)", null, {})).toBe("—");
   });
+  it("tecido repetido ganha o sufixo ' (N)' também nas linhas de metros (`_explosao_foto`) e continua reconhecido", () => {
+    expect(valorDoRegistroDaBaixa("X — baixada (m) (2)", 5)).toBe("5");
+    expect(valLegivel("Viscose · Preto — enviada (m) (2)", 120.5, {})).toBe("120,5");
+    expect(valLegivel("Viscose · Preto — baixada (m) (13)", "80.00", {})).toBe("80");
+    expect(valLegivel("Viscose · Preto — falta (m) (2)", 0, {})).toBe("0");
+    expect(valLegivel("Viscose · Preto — falta (m) (2)", null, {})).toBe("—");
+    // o sufixo só vale no FIM e só com número; o resto não é linha da baixa
+    expect(valorDoRegistroDaBaixa("X — baixada (m) (a)", 5)).toBeNull();
+    expect(valorDoRegistroDaBaixa("X — baixada (m) (2) fim", 5)).toBeNull();
+    expect(valorDoRegistroDaBaixa("X (2) — baixada (m)", 5)).toBe("5");
+  });
   it("campo comum não muda: vazio segue '—' e número segue como texto", () => {
     expect(valLegivel("nome", null, {})).toBe("—");
     expect(valLegivel("quantidade", 12.5, {})).toBe("12.5");
@@ -385,16 +472,28 @@ describe("Baixa diferente da metragem (detector D7 — `explosao_baixa_divergenc
     for (const x of [undefined, null, "x", 3, {}, [null, 1, "a"], [{ cad_id: 5 }], [{ cad_id: "c", cores: "x" }]]) expect(() => lerBaixaDivergencias(x)).not.toThrow();
     expect(lerBaixaDivergencias(null)).toEqual([]);
     expect(lerBaixaDivergencias({})).toEqual([]);
-    expect(lerBaixaDivergencias([{ cad_id: "c", cores: [{ variante: "X", enviada: 1, baixada: 1, falta: 0 }, { variante: "Y", enviada: 1 }, { enviada: 2, baixada: 2, falta: 0 }] }])[0].cores).toHaveLength(1);
+    // sem `variante` ou sem `enviada` válida a cor não tem como ser conta: descartada (a baixada/falta NULA é outra coisa, abaixo)
+    expect(lerBaixaDivergencias([{ cad_id: "c", cores: [{ variante: "X", enviada: 1, baixada: 1, falta: 0 }, { variante: "Y", enviada: null, baixada: 1, falta: 0 }, { variante: "Z", baixada: 1, falta: 0 }, { enviada: 2, baixada: 2, falta: 0 }] }])[0].cores.map((c) => c.variante)).toEqual(["X"]);
+  });
+  it("baixada ou falta NULA conta como 0 (a cor acrescentada depois do envio, sem nenhuma baixa, NÃO some do aviso); texto que não é número ainda descarta", () => {
+    const cor = (c: Record<string, unknown>) => lerBaixaDivergencias([{ cad_id: "c", cores: [{ variante: "Cru", enviada: 100, ...c }] }])[0].cores;
+    expect(cor({ baixada: null, falta: null })).toEqual([{ variante: "Cru", enviada: 100, baixada: 0, falta: 0, diferenca: 100 }]);
+    expect(cor({ baixada: 100, falta: null })).toEqual([{ variante: "Cru", enviada: 100, baixada: 100, falta: 0, diferenca: 0 }]);
+    expect(cor({ baixada: null, falta: 30, diferenca: 70 })).toEqual([{ variante: "Cru", enviada: 100, baixada: 0, falta: 30, diferenca: 70 }]);
+    expect(cor({})).toHaveLength(1); // a chave nem veio: o mesmo que nula
+    expect(cor({ baixada: "abc", falta: 0 })).toEqual([]);
+    expect(temBaixaDiferente(lerBaixaDivergencias([{ cad_id: "c", cores: [{ variante: "Cru", enviada: 100, baixada: null, falta: null }] }])[0])).toBe(true);
   });
   it("temBaixaDiferente: alguma cor com diferença de pelo menos 1 centavo (2 casas, não '!== 0')", () => {
     const [c1, c2] = lerBaixaDivergencias(json);
     expect(temBaixaDiferente(c1)).toBe(true);
     expect(temBaixaDiferente(c2)).toBe(false);
-    const f = lerBaixaDivergencias([{ cad_id: "c", cores: [{ variante: "X", enviada: 10, baixada: 10, falta: 0, diferenca: 0.004 }] }])[0];
-    expect(temBaixaDiferente(f)).toBe(false);
-    const g = lerBaixaDivergencias([{ cad_id: "c", cores: [{ variante: "X", enviada: 10, baixada: 10, falta: 0, diferenca: 0.005 }] }])[0];
-    expect(temBaixaDiferente(g)).toBe(true);
+    const dif = (diferenca: number) => lerBaixaDivergencias([{ cad_id: "c", cores: [{ variante: "X", enviada: 10, baixada: 10, falta: 0, diferenca }] }])[0];
+    expect(temBaixaDiferente(dif(0.004))).toBe(false);
+    expect(temBaixaDiferente(dif(0.005))).toBe(true); // meio centavo sobe a 0,01
+    expect(temBaixaDiferente(dif(0.01))).toBe(true);
+    expect(temBaixaDiferente(dif(-0.01))).toBe(true);
+    expect(temBaixaDiferente(dif(-0.004))).toBe(false);
     expect(temBaixaDiferente(null)).toBe(false);
   });
   it("sem a diferença no JSON, vale enviada − (baixada + falta)", () => {

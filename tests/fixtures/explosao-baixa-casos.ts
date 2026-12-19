@@ -17,12 +17,16 @@
 //     insumos     chave → número | null          idem
 //     insumosPorTamanho  (opcional) chave do insumo → { tamanho: número } | null     o `enviar_por_tamanho` que o Salvar mandaria no item de `_etiquetas`. Chave AUSENTE (ou a
 //                  propriedade nem existe) = o mapa nem vai → o banco CONSERVA o gravado. `null` ou `{}` = LIMPA o mapa. Com mapa, ele vira o novo mapa INTEIRO (não é remendo).
+//                  O item de insumo da tela leva SEMPRE o total (`{id, quantidade_enviar, fmt: 2}`; `null` = vazio): o mapa de uma linha do CAD nunca vai sem a chave em `insumos`
+//                  (o gravador pula o item sem `quantidade_enviar`, e o teste do unit confere isso). Só a linha que nem existe no CAD pode ir sem o total (é ignorada).
 //   muda       = o veredito: o Salvar muda a baixa de estoque? (o banco decide; a tela só antecipa a pergunta)
 //   mudam      = QUAIS chaves mudam, por bloco, na ordem do `antes`
 //   tamanhos   = (opcional) por insumo, QUAIS tamanhos do mapa mudam (tamanho a mais, a menos ou com outro valor). Só aparece nos casos em que o mapa muda.
 //   esvazia    = chaves (aviamentos e insumos) que passam de número (inclusive 0) para VAZIO; é "muda" e o banco RECUSA (ver abaixo)
 //   confirmaPassa = com `_enviar = true` o banco aceita? (D5: `_explosao_exige_conferencia` — nenhuma linha de aviamento/insumo pode ficar vazia DEPOIS do Salvar; insumo com
-//                   `porTamanho` preenchido (no gravado ou no payload) não conta como vazio; grupo de aviamento é vazio só se TODAS as linhas são null)
+//                   `porTamanho` preenchido (no gravado ou no payload) não conta como vazio; grupo de aviamento é vazio só se TODAS as linhas são null).
+//                   Vale para QUALQUER Salvar com `_enviar = true`, mude estoque ou não, e também para a linha que JÁ estava vazia e que ninguém tocou (ver os 2 últimos casos): então
+//                   `confirmaPassa: false` com `esvazia: []` é possível. A tela usa `semConferenciaDepois` (src/lib/explosao-baixa.ts) para saber isso antes de pedir a confirmação.
 //
 // ── O que o banco deve fazer com cada caso, em produto JÁ enviado ─────────────────────────────────────────────────────────────────────────────────
 //   muda = false  → `_enviar = false` aceita e grava, SEM refazer a baixa e SEM registro de baixa (RF-1).
@@ -42,7 +46,8 @@
 //      AUSENTE ≠ tamanho 0, e a ORDEM das chaves não importa. O mapa só vale se vier no payload (`insumosPorTamanho`); sem ele, conserva. Com o total mudando e o mapa preenchido, o
 //      pedido de confirmação sai à toa quando só o total mexeu (conservador), mas nunca deixa o estoque mudar calado.
 //   8. "Vazio" do insumo = total NULL E mapa vazio (a mesma regra do portão `_explosao_exige_conferencia`): total número → NULL com o mapa preenchido NÃO esvazia; mapa preenchido → vazio
-//      com o total NULL esvazia.
+//      com o total NULL esvazia. "Mapa vazio" = SEM NENHUMA chave (o portão compara com '{}'): `{"P": null}` já é conferência para o portão. Esta fixture NÃO tem mapa com valor nulo (o tipo é
+//      Record<string, number>; nenhuma tela grava o mapa hoje); a Task 1 normaliza (tira o que não é número) ou recusa o item antes de comparar.
 
 export type Valor = number | null;
 export type TecidoGravado = { chave: string; metragem: Valor; folhas: Valor };
@@ -448,13 +453,13 @@ export const CASOS_BAIXA: CasoBaixa[] = [
   {
     nome: "por tamanho: total vazio com mapa preenchido, o mapa é limpo: esvazia",
     antes: { ...VAZIO, insumos: [{ chave: "e5", enviar: null, porTamanho: { P: 10 } }] },
-    rascunho: { ...NADA, insumosPorTamanho: { e5: {} } },
+    rascunho: { ...NADA, insumos: { e5: null }, insumosPorTamanho: { e5: {} } }, // a tela manda SEMPRE o total (aqui null = vazio) junto do mapa
     muda: true, mudam: { tecido: [], aviamentos: [], insumos: ["e5"] }, tamanhos: { e5: ["P"] }, esvazia: ["e5"], confirmaPassa: false,
   },
   {
     nome: "por tamanho: total vazio e SEM mapa, o mapa nasce: muda e deixa de ser vazio",
     antes: { ...VAZIO, insumos: [{ chave: "e4", enviar: null, porTamanho: null }] },
-    rascunho: { ...NADA, insumosPorTamanho: { e4: { M: 5 } } },
+    rascunho: { ...NADA, insumos: { e4: null }, insumosPorTamanho: { e4: { M: 5 } } }, // idem: o total (null) vai junto do mapa
     muda: true, mudam: { tecido: [], aviamentos: [], insumos: ["e4"] }, tamanhos: { e4: ["M"] }, esvazia: [], confirmaPassa: true,
   },
   {
@@ -478,5 +483,21 @@ export const CASOS_BAIXA: CasoBaixa[] = [
     nome: "a metragem aumenta e um aviamento é esvaziado: muda nos dois, o banco recusa pelo vazio",
     antes: ANTES_PADRAO, rascunho: padrao({ tecido: { v1: { metragem: 120, folhas: 10 } }, aviamentos: { a1: null } }),
     muda: true, mudam: { tecido: ["v1"], aviamentos: ["a1"], insumos: [] }, esvazia: ["a1"], confirmaPassa: false,
+  },
+
+  // ── linha que JÁ estava vazia e ninguém tocou + OUTRA linha que muda (rodada 1 da revisão da Task 2, I1) ───────────────────────────────────────
+  // O Salvar muda a baixa (a janela abre), mas a linha vazia segue vazia: `_enviar = true` é recusado (`explosao_sem_conferencia`) e `_enviar = false` (muda estoque) também.
+  // `esvazia` é [] — ninguém esvaziou nada —, e `confirmaPassa` é false: a tela marca "falta conferir" e não deixa confirmar (`semConferenciaDepois`).
+  {
+    nome: "aviamento JÁ vazio e intocado (a tela o manda null) + a metragem de uma cor muda: muda, mas o envio é recusado (a linha segue vazia)",
+    antes: { ...VAZIO, tecido: [{ chave: "v1", metragem: 100, folhas: 10 }], aviamentos: [{ chave: "a5", linhas: [null] }] },
+    rascunho: { ...NADA, tecido: { v1: { metragem: 120, folhas: 10 } }, aviamentos: { a5: null } },
+    muda: true, mudam: { tecido: ["v1"], aviamentos: [], insumos: [] }, esvazia: [], confirmaPassa: false,
+  },
+  {
+    nome: "insumo JÁ vazio e intocado (fora do payload) + um aviamento muda (20 → 25): muda, mas o envio é recusado (a linha segue vazia)",
+    antes: { ...VAZIO, aviamentos: [{ chave: "a1", linhas: [20] }], insumos: [{ chave: "e4", enviar: null, porTamanho: null }] },
+    rascunho: { ...NADA, aviamentos: { a1: 25 } },
+    muda: true, mudam: { tecido: [], aviamentos: ["a1"], insumos: [] }, esvazia: [], confirmaPassa: false,
   },
 ];

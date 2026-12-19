@@ -17,14 +17,25 @@
 //   7. Insumo com "por tamanho" (D3: "a enviar por linha de insumo E por tamanho"; regra do dono): o estoque lê o MAPA `enviar_por_tamanho` {tamanho: qtd}, então muda se o TOTAL mudou OU o
 //      MAPA mudou (tamanho a mais, a menos ou com outro valor; vazio ↔ preenchido). Cada tamanho na mesma precisão (centavos), tamanho AUSENTE ≠ tamanho 0, ordem das chaves não importa.
 //      O mapa só entra se vier no rascunho (`insumosPorTamanho[chave]`): ausente/`undefined` = conserva; `null` ou `{}` = LIMPA. A coluna é NOT NULL DEFAULT '{}': `null` = `{}` = sem mapa.
-//   8. "Vazio" do insumo = total NULL E mapa vazio (a regra do portão `_explosao_exige_conferencia`): `esvazia` = estava conferido (total ou mapa) e fica vazio.
-import type { Conferido } from "@/lib/explosao-conferencia";
+//   8. "Vazio" do insumo = total NULL E mapa vazio (a regra do portão `_explosao_exige_conferencia`): `esvazia` = estava conferido (total ou mapa) e fica vazio. "Mapa vazio" = SEM NENHUMA CHAVE
+//      (o portão compara com `'{}'`): `{"P": null}` já é conferência para o portão, `esvazia` e `semConferenciaDepois` seguem isso (`temMapa`).
+//      ⚠️ Já a comparação de VALOR (item 7, `mapaEmCentavos`) trata tamanho com valor nulo/não numérico como tamanho AUSENTE; então `{"P": null}` → `{}` não gera linha de mudança aqui (o banco, que
+//      compara o jsonb, veria mudança). Nenhuma tela grava o mapa hoje, então só aparece se a Task 1 passar a gravá-lo: ela deve normalizar (tirar o que não é número) ou recusar o item antes de comparar.
+//   9. "Passa na conferência?" é outra pergunta que "muda a baixa?": com `_enviar = true` o banco recusa (`explosao_sem_conferencia`) QUALQUER Salvar que deixe uma linha de aviamento/insumo vazia,
+//      mesmo uma que já estava vazia e que ninguém tocou (outra linha mudou e a janela abriu). `semConferenciaDepois` responde isso sobre o estado DEPOIS do rascunho; a janela só confirma com a lista vazia.
+import { semConferencia, type Conferido } from "@/lib/explosao-conferencia";
 
 /** O que o banco ou a tela entrega: número, numeric em texto ("100.00") ou vazio. */
 export type Cru = number | string | null | undefined;
 
 /** Uma linha GRAVADA (a base da comparação). `valor` vem CRU do CAD: `null` = vazio. Aviamento = valor do GRUPO (aviamento × variante: vazio só se TODAS as linhas são vazias, senão a soma). */
-export type LinhaBase = { chave: string; rotulo: string; valor: Cru };
+export type LinhaBase = {
+  chave: string;
+  rotulo: string;
+  valor: Cru;
+  /** só a conferência (`semConferenciaDepois`) olha: `false` = não há onde gravar (ex.: grupo de aviamento sem linha no CAD) e o portão do banco não a cobra. Ausente = conferível. */
+  conferivel?: boolean;
+};
 /** O mapa por tamanho {tamanho: qtd}: o `enviar_por_tamanho` do insumo. Valor que não é número é como se o tamanho não existisse. */
 export type PorTamanhoCru = Readonly<Record<string, Cru>>;
 /** Linha de insumo: o total + o mapa por tamanho gravado (`null`/`undefined`/`{}` = sem mapa). */
@@ -62,6 +73,13 @@ export type MudancaDeEstoque = { tecido: MudancaLinha[]; aviamentos: MudancaLinh
 
 const temChave = (o: object | undefined, k: string): boolean => !!o && Object.prototype.hasOwnProperty.call(o, k);
 
+/** O valor que o rascunho manda para a chave; `undefined` = a chave nem vai (ou vai `undefined`, que some no JSON): o banco conserva. */
+const doRascunho = (r: Readonly<Record<string, Cru>> | undefined, k: string): Cru => (temChave(r, k) ? (r as Readonly<Record<string, Cru>>)[k] : undefined);
+/** O mapa por tamanho que o rascunho manda para o insumo; `undefined` = nem vai (conserva); `null` ou `{}` = limpa. */
+const mapaDoRascunho = (r: BaixaRascunho["insumosPorTamanho"], k: string): PorTamanhoCru | null | undefined => (temChave(r, k) ? (r as NonNullable<BaixaRascunho["insumosPorTamanho"]>)[k] : undefined);
+/** O mapa tem ALGUMA chave? É a regra do portão do banco (`enviar_por_tamanho = '{}'` é vazio; o resto, até `{"P": null}`, já é conferência). */
+const temMapa = (m: PorTamanhoCru | null | undefined): boolean => !!m && typeof m === "object" && Object.keys(m).length > 0;
+
 /**
  * Valor em CENTAVOS INTEIROS, como o banco o grava em numeric(10,2); `null` = vazio (ou não é um número). `naoNegativo` = a trava dos gravadores de aviamento e insumo
  * (`GREATEST(x, 0)` ANTES do `ROUND`); a metragem não a tem. Arredonda PELO TEXTO decimal (o empate de meio centavo sobe, afastando do zero).
@@ -83,9 +101,8 @@ const deCentavos = (c: number | null): Conferido => (c === null ? null : c / 100
 function bloco(base: ReadonlyArray<LinhaBase>, rascunho: Readonly<Record<string, Cru>> | undefined, ehTecido: boolean): MudancaLinha[] {
   const out: MudancaLinha[] = [];
   for (const l of base) {
-    if (!temChave(rascunho, l.chave)) continue; // a linha nem vai no payload: conserva
-    const r = (rascunho as Readonly<Record<string, Cru>>)[l.chave];
-    if (r === undefined) continue; // `undefined` some no JSON: conserva (aviamento e insumo também)
+    const r = doRascunho(rascunho, l.chave);
+    if (r === undefined) continue; // a linha nem vai no payload, ou vai `undefined` (some no JSON): conserva (aviamento e insumo também)
     const depois = emCentavos(r, !ehTecido);
     if (ehTecido && depois === null) continue; // metragem null/não finita = a tela não informou: o banco conserva o gravado
     const antes = emCentavos(l.valor, false); // o gravado nunca é "corrigido": null continua vazio
@@ -110,15 +127,15 @@ function mapaEmCentavos(m: PorTamanhoCru | null | undefined): Map<string, number
 function blocoInsumos(base: ReadonlyArray<LinhaInsumoBase>, rascunho: Readonly<Record<string, Cru>> | undefined, porTamanho: BaixaRascunho["insumosPorTamanho"]): MudancaLinha[] {
   const out: MudancaLinha[] = [];
   for (const l of base) {
-    const rTotal = temChave(rascunho, l.chave) ? (rascunho as Readonly<Record<string, Cru>>)[l.chave] : undefined;
-    const rMapa = temChave(porTamanho, l.chave) ? (porTamanho as NonNullable<BaixaRascunho["insumosPorTamanho"]>)[l.chave] : undefined;
+    const rTotal = doRascunho(rascunho, l.chave);
+    const rMapa = mapaDoRascunho(porTamanho, l.chave);
     if (rTotal === undefined && rMapa === undefined) continue; // nem o total nem o mapa vão no payload: conserva
     const antesT = emCentavos(l.valor, false); // o gravado nunca é "corrigido": null continua vazio
     const depoisT = rTotal === undefined ? antesT : emCentavos(rTotal, true);
     const mapaAntes = mapaEmCentavos(l.porTamanho);
     const mapaDepois = rMapa === undefined ? mapaAntes : mapaEmCentavos(rMapa);
-    // vazio = total NULL e mapa vazio (regra do portão de conferência); esvazia = estava conferido e fica vazio — marcado UMA vez por insumo, na 1ª linha
-    const esvaziaInsumo = (antesT !== null || mapaAntes.size > 0) && depoisT === null && mapaDepois.size === 0;
+    // vazio = total NULL e mapa sem NENHUMA chave (regra do portão de conferência: `temMapa`); esvazia = estava conferido e fica vazio — marcado UMA vez por insumo, na 1ª linha
+    const esvaziaInsumo = (antesT !== null || temMapa(l.porTamanho)) && depoisT === null && !temMapa(rMapa === undefined ? l.porTamanho : rMapa);
     let marcou = false;
     const marca = () => {
       const e = esvaziaInsumo && !marcou;
@@ -146,6 +163,40 @@ export function mudancaDeEstoque(base: BaixaBase, rascunho: BaixaRascunho): Muda
     aviamentos: bloco(base.aviamentos, rascunho.aviamentos, false),
     insumos: blocoInsumos(base.insumos, rascunho.insumos, rascunho.insumosPorTamanho),
   };
+}
+
+/** Uma linha de aviamento ou insumo que fica VAZIA depois do Salvar (ninguém conferiu: o portão do envio a recusa). */
+export type LinhaSemConferencia = { bloco: "aviamentos" | "insumos"; chave: string; rotulo: string };
+
+/** O total de uma linha DEPOIS do Salvar, em centavos (`null` = vazio): chave que nem vai ou `undefined` conserva o gravado; `null`, texto ou não finito esvazia; negativo vira 0. */
+function totalDepois(l: LinhaBase, rascunho: Readonly<Record<string, Cru>> | undefined): number | null {
+  const r = doRascunho(rascunho, l.chave);
+  return r === undefined ? emCentavos(l.valor, false) : emCentavos(r, true);
+}
+
+/**
+ * As linhas de aviamento e de insumo (nessa ordem, na ordem da base) que ficariam VAZIAS depois do Salvar: é o que a janela da Explosão já enviada usa para "pode confirmar?" —
+ * lista vazia = passa; com linha, o banco recusaria (`explosao_sem_conferencia`) e a janela lista os nomes. Vale para QUALQUER Salvar que mexa em estoque, também para a linha que já
+ * estava vazia e que ninguém tocou. O estado "depois" usa as mesmas regras de `mudancaDeEstoque` (conserva, esvazia, negativo = 0) e a regra do portão: 0 é conferido; insumo com mapa por
+ * tamanho (gravado, ou o que o rascunho manda) não conta como vazio; linha `conferivel: false` não conta. O tecido não entra (metragem nunca esvazia).
+ */
+export function semConferenciaDepois(base: BaixaBase, rascunho: BaixaRascunho): LinhaSemConferencia[] {
+  const linhas = [
+    ...base.aviamentos.map((l) => ({
+      bloco: "aviamentos" as const, chave: l.chave, rotulo: l.rotulo,
+      valor: deCentavos(totalDepois(l, rascunho.aviamentos)),
+      conferivel: l.conferivel !== false,
+    })),
+    ...base.insumos.map((l) => {
+      const rMapa = mapaDoRascunho(rascunho.insumosPorTamanho, l.chave);
+      return {
+        bloco: "insumos" as const, chave: l.chave, rotulo: l.rotulo,
+        valor: deCentavos(totalDepois(l, rascunho.insumos)),
+        conferivel: l.conferivel !== false && !temMapa(rMapa === undefined ? l.porTamanho : rMapa),
+      };
+    }),
+  ];
+  return semConferencia(linhas).map(({ bloco, chave, rotulo }) => ({ bloco, chave, rotulo }));
 }
 
 /** Alguma linha mexe no estoque? (a janela só abre se sim) */
@@ -217,9 +268,9 @@ export function avisosDaSituacao(s: SituacaoDoProduto): string[] {
 export const ROTULO_VERBO_BAIXA = { alterou_baixa: "Alterou a baixa de estoque", refez_baixa: "Refez a baixa de estoque" } as const;
 
 // As linhas do registro têm o RÓTULO como chave (plano D6): "<aviamento> · <variante> — a separar", "<insumo> · <cor> — a enviar" (par repetido ganha " (2)", do 64º),
-// "<tecido> · <cor> — enviada (m)" / "— baixada (m)" / "— falta (m)". Os valores vão em número (vazio = null).
+// "<tecido> · <cor> — enviada (m)" / "— baixada (m)" / "— falta (m)" (par repetido também ganha " (2)": "— baixada (m) (2)"). Os valores vão em número (vazio = null).
 const RE_CONFERIDA = / — a (?:separar|enviar)(?: \(\d+\))?$/;
-const RE_METROS = / — (?:enviada|baixada|falta) \(m\)$/;
+const RE_METROS = / — (?:enviada|baixada|falta) \(m\)(?: \(\d+\))?$/; // o D6 do tecido repete se 2 variantes têm o mesmo nome: `_explosao_foto` acrescenta " (2)"
 
 /**
  * O valor de uma linha do registro da baixa, escrito para a pessoa — ou `null` se a linha NÃO é dessas (quem chama segue o caminho de sempre). Aviamento e insumo: vazio
