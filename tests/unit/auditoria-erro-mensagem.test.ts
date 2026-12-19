@@ -118,9 +118,9 @@ describe("mensagens da Auditoria (erro-mensagem)", () => {
     expect(mensagemAuditoria("42501", "sem_permissao_ver: auditoria_outra")).toBeNull();
   });
 
-  it("anti-drift: TODO prefixo de recusa das migrations 600000–690000 (fora os avisos internos audg*) tem tradução", () => {
+  it("anti-drift: TODO prefixo de recusa das migrations 600000–690000 (só estas: a 700000 da baixa tem os próprios prefixos) (fora os avisos internos audg*) tem tradução", () => {
     const pasta = "supabase/migrations";
-    const arquivos = readdirSync(pasta).filter((f) => /^20261231[6-9]\d{5}_.*\.sql$/.test(f));
+    const arquivos = readdirSync(pasta).filter((f) => /^202612316\d{5}_.*\.sql$/.test(f));
     expect(arquivos.length).toBeGreaterThanOrEqual(9);
     const prefixos = new Map<string, string>(); // prefixo → SQLSTATE
     for (const f of arquivos) {

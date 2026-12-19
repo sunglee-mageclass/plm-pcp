@@ -26,6 +26,12 @@ export interface FiltrosAuditoriaRpc {
   mostrar_sistema?: boolean;
 }
 
+// Trava de tipo: a lista de chaves e o `keyof` do filtro são EXATAMENTE as mesmas (as 2 pontas). Acrescentar/tirar uma chave só de um lado não compila.
+// Mora aqui, em `src`, porque os testes não passam pelo `tsc`.
+type MesmasChaves<A, B> = [A] extends [B] ? ([B] extends [A] ? true : never) : never;
+const CHAVES_CONFEREM: MesmasChaves<(typeof CHAVES_FILTRO_RPC)[number], keyof FiltrosAuditoriaRpc> = true;
+void CHAVES_CONFEREM;
+
 export const TAMANHO_MINIMO_BUSCA = 3;
 export const PESSOA_SISTEMA = "sistema";
 
