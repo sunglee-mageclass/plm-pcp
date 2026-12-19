@@ -22,8 +22,9 @@
  *     o `px-6` do cabeçalho), com a seta para cima. Sobre a própria ficha o contorno e o foco são os de sempre (`border`, `--ring`).
  * É UM mascote só: o Sheet monta o mesmo elemento num lugar ou no outro (nunca dois — o `foco.ts` conta com 1).
  *
- * O invólucro deixa o mouse passar (`pointer-events-none`) e SÓ o botão recebe clique: o balão também deixa passar (ele cobre campos e cabeçalhos por 6 s,
- * sobretudo no celular — antes engolia o toque no que estava embaixo). O balão se dispensa sozinho ou ao clicar no corvo. `z-10` fica abaixo do Dialog (z-50).
+ * O invólucro deixa o mouse passar (`pointer-events-none`) e o botão sempre recebe clique. No lugar `"cabecalho"` (celular) o balão também deixa passar
+ * (`pointer-events-none`, porque cobre campos/cabeçalhos por 6 s); no lugar `"fora"` (computador, na área escura) o balão recebe clique (`pointer-events-auto`)
+ * e clicar nele apenas o dispensa (sem deixar o clique cair na cortina do Sheet e fechar a ficha). `z-10` fica abaixo do Dialog (z-50).
  */
 import { useEffect, useRef, useState } from "react";
 import { BotaoNavegacao } from "@/components/shared/leitura-navegavel";
@@ -84,11 +85,15 @@ export function CorvoMascote({ contador, balao, silenciado, lugar, onAbrir, onBa
     return () => clearTimeout(t);
   }, [visivel, balao]);
 
-  const abrir = () => {
-    if (visivel && balao !== null) { // a janela vai falar: o balão sai de cena
+  const dispensarBalao = () => {
+    if (visivel && balao !== null) {
       setDispensado(balao);
       aoFechar.current();
     }
+  };
+
+  const abrir = () => {
+    dispensarBalao(); // a janela vai falar: o balão sai de cena
     onAbrir();
   };
 
@@ -104,12 +109,14 @@ export function CorvoMascote({ contador, balao, silenciado, lugar, onAbrir, onBa
         <div
           role="status"
           data-testid="corvo-balao"
+          onClick={fora ? dispensarBalao : undefined}
           className={cn(
-            "pointer-events-none absolute w-max rounded-xl border bg-card px-3 py-2.5 text-sm leading-snug text-card-foreground [box-shadow:var(--elevation-3)]",
-            // fora: sobe, alinhado à DIREITA do corvo, cabe nos 30vw da área escura; cabeçalho: desce, alinhado à esquerda, na largura da tela menos 24 px de cada lado
+            "absolute w-max rounded-xl border bg-card px-3 py-2.5 text-sm leading-snug text-card-foreground [box-shadow:var(--elevation-3)]",
+            // fora: sobe, alinhado à DIREITA do corvo, cabe nos 30vw da área escura; recebe clique só para dispensar (sem fechar o Sheet pela cortina).
+            // cabeçalho: desce, alinhado à esquerda, na largura da tela menos 24 px de cada lado; pointer-events-none para não cobrir campos embaixo.
             fora
-              ? "right-0 left-auto bottom-full mb-3 max-w-[min(236px,calc(30vw_-_2rem))] border-sidebar-foreground"
-              : "left-0 top-full mt-3 max-w-[calc(100vw-3rem)]",
+              ? "pointer-events-auto cursor-default right-0 left-auto bottom-full mb-3 max-w-[min(236px,calc(30vw_-_2rem))] border-sidebar-foreground"
+              : "pointer-events-none left-0 top-full mt-3 max-w-[calc(100vw-3rem)]",
           )}
         >
           {balao}

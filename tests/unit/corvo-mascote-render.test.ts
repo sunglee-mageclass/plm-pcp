@@ -293,18 +293,24 @@ describe("CorvoMascote — botão, contador e balão", () => {
     expect(d.c.querySelector('[data-testid="corvo-balao"]')!.getAttribute("class")).not.toMatch(/sidebar-foreground/);
   });
 
-  it("não cobre a barra de ações nem o que está embaixo: o invólucro e o BALÃO deixam o mouse/toque passar (SÓ o botão recebe clique) e fica abaixo do Dialog (z-50) — nos DOIS lugares", async () => {
+  it("não cobre a barra de ações nem o que está embaixo: invólucro sempre pointer-events-none e z-10; balão é pointer-events-none no cabeçalho (celular) e pointer-events-auto no lugar 'fora' (computador, para o clique não fechar o Sheet)", async () => {
     for (const lugar of ["fora", "cabecalho"] as const) {
       const { c } = await montar(mascote({ balao: "Oi", lugar }));
       const raiz = c.querySelector('[data-testid="corvo"]')!.getAttribute("class")!;
       expect(raiz, lugar).toMatch(/pointer-events-none/);
       expect(raiz, lugar).toMatch(/\bz-10\b/);
       expect(botaoCorvo(c).getAttribute("class"), lugar).toMatch(/pointer-events-auto/);
-      // revisão do desenho, item 5: o balão cobre campos e cabeçalhos por 6 s (no celular ocupa a largura toda) — não pode engolir o toque no que está embaixo
       const balao = c.querySelector('[data-testid="corvo-balao"]')!.getAttribute("class")!;
-      expect(balao, lugar).toMatch(/\bpointer-events-none\b/);
-      expect(balao, lugar).not.toMatch(/pointer-events-auto/);
-      // e ele some sozinho / ao clicar no corvo: nada nele precisa receber clique (sem botão, link ou campo dentro)
+      if (lugar === "fora") {
+        expect(balao, lugar).toMatch(/\bpointer-events-auto\b/);
+        expect(balao, lugar).toMatch(/\bcursor-default\b/);
+        expect(balao, lugar).not.toMatch(/\bpointer-events-none\b/);
+      } else {
+        // celular: o balão cobre campos e cabeçalhos por 6 s — não pode engolir o toque no que está embaixo
+        expect(balao, lugar).toMatch(/\bpointer-events-none\b/);
+        expect(balao, lugar).not.toMatch(/pointer-events-auto/);
+      }
+      // sem botão, link ou campo dentro do balão
       expect(c.querySelector('[data-testid="corvo-balao"]')!.querySelector("button, a, input, select, textarea, [role=button], [tabindex]"), lugar).toBeNull();
       await act(async () => root!.unmount()); el!.remove(); root = null;
     }
@@ -401,6 +407,27 @@ describe("CorvoMascote — o balão (D3: aparece, fala, some sozinho)", () => {
     expect(onAbrir).toHaveBeenCalledTimes(1);
     await avancar(BALAO_MS * 2);
     expect(onBalaoFechado).toHaveBeenCalledTimes(1);
+  });
+
+  it("clicar no balão no lugar 'fora' apenas dispensa o balão (chama onBalaoFechado 1 vez e NÃO chama onAbrir); no 'cabecalho' não dispensa por clique", async () => {
+    const onAbrir = vi.fn();
+    const onBalaoFechado = vi.fn();
+    const { c } = await montar(mascote({ balao: "Oi", lugar: "fora", onAbrir, onBalaoFechado }));
+    await clicar(c.querySelector('[data-testid="corvo-balao"]')!);
+    expect(c.querySelector('[data-testid="corvo-balao"]')).toBeNull();
+    expect(onBalaoFechado).toHaveBeenCalledTimes(1);
+    expect(onAbrir).not.toHaveBeenCalled();
+    await avancar(BALAO_MS * 2);
+    expect(onBalaoFechado).toHaveBeenCalledTimes(1);
+
+    await act(async () => root!.unmount()); el!.remove(); root = null;
+    const onAbrirCab = vi.fn();
+    const onFechadoCab = vi.fn();
+    const m2 = await montar(mascote({ balao: "Oi", lugar: "cabecalho", onAbrir: onAbrirCab, onBalaoFechado: onFechadoCab }));
+    await clicar(m2.c.querySelector('[data-testid="corvo-balao"]')!);
+    expect(m2.c.querySelector('[data-testid="corvo-balao"]')).not.toBeNull();
+    expect(onFechadoCab).not.toHaveBeenCalled();
+    expect(onAbrirCab).not.toHaveBeenCalled();
   });
 
   it("sem balão (null): nada renderizado e nenhum relógio", async () => {
