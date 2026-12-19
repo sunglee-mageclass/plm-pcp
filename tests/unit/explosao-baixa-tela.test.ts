@@ -463,6 +463,34 @@ describe("produto JÁ enviado: o aviso em destaque de quem já passou do corte (
     expect(textoDialogo()).toContain("Este produto já tem serviço lançado.");
   });
 
+  it("Reenviar SEM mudança ainda não salva: a janela é a de sempre, sem nenhum 'de … para …'", async () => {
+    await abrir();
+    await esperar(50);
+    await clicar(reenviarBtn().find((b) => !b.disabled)!);
+    await aguardar(() => !!dialogo(), "janela do Reenviar", 3000);
+    expect(textoDialogo()).toContain("Reenviar para PCP — dar baixa de estoque?");
+    expect(textoDialogo()).not.toContain("de 3 m para");
+    expect(textoDialogo()).not.toContain("ainda não foram salvas");
+    expect(dialogo()!.querySelector('[data-testid="baixa-blocos"]')).toBeNull();
+  });
+
+  it("Reenviar COM mudança ainda não salva (digitou 5): a mesma janela mostra 'de 3 m para 5 m' e o aviso de que o envio também grava; confirmar manda `_enviar: true` com o 5", async () => {
+    await abrir();
+    await digitar(campoMetragem()!, "5");
+    await esperar(50);
+    await clicar(reenviarBtn().find((b) => !b.disabled)!);
+    await aguardar(() => !!dialogo(), "janela do Reenviar", 3000);
+    const t = textoDialogo();
+    expect(t).toContain("Reenviar para PCP — dar baixa de estoque?");
+    expect(t).toContain("Mudanças que ainda não foram salvas e que este envio também grava:");
+    expect(t).toContain("Linho — de 3 m para 5 m");
+    expect(rpcs("salvar_explosao")).toHaveLength(0);
+    await clicar(confirmarEnvio()!);
+    await aguardar(() => rpcs("salvar_explosao").length === 1, "salvar_explosao do Reenviar", 3000);
+    expect(rpcs("salvar_explosao")[0].payload).toMatchObject({ _enviar: true, _cad_id: "c1" });
+    expect((rpcs("salvar_explosao")[0].payload as any)._variantes).toEqual([{ id: "v1", metragem_enviada: 5, quantidade_folhas: 2 }]);
+  });
+
   it("a leitura da situação FALHOU: a janela diz que não conseguiu conferir e NÃO deixa confirmar (nunca 'sem aviso' calado)", async () => {
     FAKE.falhar("producao_terceirizados", 4);
     await abrir();
@@ -577,6 +605,31 @@ describe("'Baixa diferente da metragem': chip e faixa no card", () => {
     await clicar(confirmarEnvio()!);
     await aguardar(() => rpcs("salvar_explosao").length === 1, "reenvio", 3000);
     expect(rpcs("salvar_explosao")[0].payload).toMatchObject({ _enviar: true });
+  });
+
+  it("o rótulo da cor vem pronto do banco e é impresso como veio; duas cores com o MESMO rótulo (ids diferentes) viram 2 linhas, sem aviso de chave repetida; banco velho (sem id) segue igual", async () => {
+    const erros = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      DIV.resposta = {
+        data: [{ cad_id: "c1", modelo_id: "m1", cores: [
+          { variante: "Verde Musgo (Escuro)", variante_tecido_id: "vt-1", enviada: 100, baixada: 80, falta: 10, diferenca: 10 },
+          { variante: "Verde Musgo (Escuro)", variante_tecido_id: "vt-2", enviada: 50, baixada: 40, falta: 0, diferenca: 10 },
+          { variante: "Preto", enviada: 20, baixada: 10, falta: 0, diferenca: 10 }, // sem `variante_tecido_id` (banco velho)
+        ] }],
+        error: null,
+      };
+      await abrir();
+      await aguardar(() => !!faixa(), "faixa da divergência", 3000);
+      const linhas = Array.from(faixa()!.querySelectorAll("li")).map((li) => li.textContent);
+      expect(linhas).toEqual([
+        "Verde Musgo (Escuro): metragem 100 m, baixada 80 m, falta 10 m",
+        "Verde Musgo (Escuro): metragem 50 m, baixada 40 m, falta 0 m",
+        "Preto: metragem 20 m, baixada 10 m, falta 0 m",
+      ]);
+      expect(erros.mock.calls.some((c) => String(c[0]).includes("same key") || String(c[0]).includes("unique \"key\""))).toBe(false);
+    } finally {
+      erros.mockRestore();
+    }
   });
 
   it("quem só LÊ vê o chip e a faixa, SEM o botão Reenviar", async () => {

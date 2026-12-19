@@ -30,7 +30,7 @@ import {
 } from "@/lib/erro-mensagem";
 import { varianteLabel } from "@/lib/variante";
 import { fmtNum } from "@/lib/format";
-import { ROTULO_BAIXA_DIFERENTE, baixaDiferenteDoCad, situacaoExplosao, textoBaixaDiferente } from "@/lib/explosao";
+import { ROTULO_BAIXA_DIFERENTE, baixaDiferenteDoCad, linhasBaixaDiferente, situacaoExplosao } from "@/lib/explosao";
 import {
   avisosDaSituacao,
   mudaEstoque,
@@ -39,6 +39,7 @@ import {
   semConferenciaDepois,
   type BaixaBase,
   type BaixaRascunho,
+  type BlocoResumo,
 } from "@/lib/explosao-baixa";
 import { cn } from "@/lib/utils";
 import { comRotuloColecao } from "@/lib/colecao-rotulo";
@@ -165,6 +166,26 @@ function AvisosDaSituacao({ avisos }: { avisos: string[] }) {
           <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
           {a}
         </p>
+      ))}
+    </div>
+  );
+}
+
+/** Os blocos "de X para Y" do que muda na baixa de estoque (Salvar de produto enviado e Reenviar com edição ainda não salva). A nota "tecido será refeito" mora SÓ no bloco do tecido. */
+function BlocosDaBaixa({ blocos, titulo }: { blocos: BlocoResumo[]; titulo?: string }) {
+  return (
+    <div className="space-y-3 text-sm max-h-[40vh] overflow-y-auto" data-testid="baixa-blocos">
+      {titulo && <p className="text-xs text-muted-foreground">{titulo}</p>}
+      {blocos.map((b) => (
+        <div key={b.bloco} className="space-y-1">
+          <p className="font-semibold">{b.titulo}</p>
+          {b.nota && <p className="text-xs text-muted-foreground">{b.nota}</p>}
+          <ul className="list-disc pl-6 space-y-0.5 tabular-nums">
+            {b.linhas.map((linha, i) => (
+              <li key={`${i}-${linha}`}>{linha}</li>
+            ))}
+          </ul>
+        </div>
       ))}
     </div>
   );
@@ -1461,8 +1482,8 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
               {ROTULO_BAIXA_DIFERENTE}
             </p>
             <ul className="list-disc pl-6 space-y-0.5">
-              {textoBaixaDiferente(baixaDif).map((linha, i) => (
-                <li key={`${i}-${linha}`}>{linha}</li>
+              {linhasBaixaDiferente(baixaDif).map((linha) => (
+                <li key={linha.chave}>{linha.texto}</li>
               ))}
             </ul>
             <p className="text-xs text-muted-foreground">
@@ -1683,19 +1704,7 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
               ) : (
                 <p className="text-xs text-muted-foreground">Conferindo se este produto já passou do corte…</p>
               )}
-              <div className="space-y-3 text-sm max-h-[40vh] overflow-y-auto">
-                {baixaBlocos.map((b) => (
-                  <div key={b.bloco} className="space-y-1">
-                    <p className="font-semibold">{b.titulo}</p>
-                    {b.nota && <p className="text-xs text-muted-foreground">{b.nota}</p>}
-                    <ul className="list-disc pl-6 space-y-0.5 tabular-nums">
-                      {b.linhas.map((linha, i) => (
-                        <li key={`${i}-${linha}`}>{linha}</li>
-                      ))}
-                    </ul>
-                  </div>
-                ))}
-              </div>
+              <BlocosDaBaixa blocos={baixaBlocos} />
               {baixaFaltam.length > 0 ? (
                 // O banco recusa `_enviar:true` com linha vazia (`explosao_sem_conferencia`) — também a que ninguém tocou: a janela lista e tira o botão de confirmar.
                 <div role="alert" className="text-xs space-y-1.5">
@@ -1746,6 +1755,10 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
           </AlertDialogHeader>
           {/* Reenviar: quem já passou do corte (serviço, CQ, lançado) vê o aviso em destaque; só informa (não trava o Reenviar). */}
           {jaEnviado && situacaoPronta && avisosSituacao.length > 0 && <AvisosDaSituacao avisos={avisosSituacao} />}
+          {/* Reenviar com mudança ainda NÃO salva: o envio grava junto (`_enviar:true` manda os 3 payloads), então a pessoa vê o "de … para …" também aqui. */}
+          {jaEnviado && baixaBlocos.length > 0 && (
+            <BlocosDaBaixa blocos={baixaBlocos} titulo="Mudanças que ainda não foram salvas e que este envio também grava:" />
+          )}
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
