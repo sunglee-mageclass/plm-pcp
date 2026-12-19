@@ -1,8 +1,8 @@
 // Máscara de custo da Auditoria (D4): o ESPELHO em TypeScript de `_auditoria_campo_sensivel(tabela, campo)` (migration 650000) e de `_pode_ver_custos()`.
-// O banco já mascara a RPC `auditoria_listar`; este espelho serve ao que NÃO passa por ela: a ficha do EXCLUÍDO no Histórico do produto (`historico_modelo` não filtra custo).
+// O banco já mascara a RPC `auditoria_listar` (e, na revisão, a `historico_modelo`); este espelho é a 2ª barreira do Histórico do produto (site novo com banco velho).
 // FALHA FECHADO: campo vazio, tabela desconhecida ou coluna nova de tabela de dinheiro = sensível. As listas abaixo são cópia fiel do texto da função SQL e o teste
 // `tests/unit/auditoria-mascara.test.ts` as compara com ela (e com a fixture `audit-campos-sensiveis.ts`): mexeu numa, mexe na outra.
-// RODADA 1 DA REVISÃO (I-1): a ficha do EXCLUÍDO agora vem MASCARADA DO BANCO (`historico_modelo` aplica `_auditoria_dados_mascarados`; o site só mostra a marca `oculto`). Este espelho
+// RODADA 1 DA REVISÃO (I-1): TODA linha do registro (criou, editou, excluiu, salvou) agora vem MASCARADA DO BANCO (`historico_modelo` aplica `_auditoria_dados_mascarados`; o site só mostra a marca `oculto`). Este espelho
 // FICA como 2ª barreira (site novo com banco velho) e falha fechado como o banco revisado: (1) NOME da chave com palavra de dinheiro; (2) NÚMERO ou JSON só passa se a chave está na LISTA
 // PERMITIDA (`_auditoria_numjson_ok`, copiada abaixo); (3) texto com palavra de dinheiro seguida de número esconde o CAMPO INTEIRO (o banco só raspa o trecho; aqui não se reescreve a raspagem).
 // Puro: sem React, sem Supabase.
@@ -178,6 +178,9 @@ export const TABELA_POR_ENTIDADE: Record<string, string> = {
   "Subcategoria de Tecido": "subcategorias_tecido", "Subcategoria de Aviamento": "subcategorias_aviamento",
   "Subcategoria 1 de Produto": "subcategorias1_produto", "Subcategoria 2 de Produto": "subcategorias2_produto", "Tipo de Colaborador": "tipos_colaborador",
   "Tipo de Insumo": "tipos_insumo", "Grupo de Produto": "grupos_produto", "Linha": "linhas", "Material de Aviamento": "materiais_aviamento",
+  // ações com verbo (`_audit_acao`, 640000): o registro dos itens da OC é gravado no id da OC (que o histórico do produto alcança pelas OCs de tecido vinculadas)
+  "Itens da OC de Tecido": "ocs_tecido", "Itens da OC de Aviamento": "ocs_aviamento", "Itens da OC de Insumo": "ocs_etiqueta", "Faltas do corte": "cad",
+  "Integração": "integracao_acessos", "Plan. Tecido": "plan_tecido",
 };
 
 /** A tabela da entidade; desconhecida = `null` (quem chama trata como tabela de dinheiro, falha fechado). */
@@ -186,7 +189,7 @@ export function tabelaDaEntidade(entidade: string | null | undefined): string | 
   return TABELA_POR_ENTIDADE[entidade];
 }
 
-/** O valor deste campo na ficha do EXCLUÍDO deve ser escondido? Entidade que o site não conhece = tabela de dinheiro (esconde o que não está na lista segura). */
+/** O valor deste campo na ficha do registro (qualquer ação) deve ser escondido? Entidade que o site não conhece = tabela de dinheiro (esconde o que não está na lista segura). */
 export function valorSensivelNaFicha(entidade: string | null | undefined, campo: string | null | undefined): boolean {
   return campoSensivel(tabelaDaEntidade(entidade) ?? TABELAS_DINHEIRO[0], campo);
 }
@@ -255,7 +258,7 @@ function algumTextoComDinheiro(v: unknown, nivel = 0): boolean {
 }
 
 /**
- * O valor deste campo na ficha do EXCLUÍDO deve ser escondido de quem não vê custos? `d` é o que a ficha guarda do campo (normalmente `{de, para}`). Os 3 crivos do banco, em falha fechado:
+ * O valor deste campo na linha do Histórico do produto (qualquer ação do registro) deve ser escondido de quem não vê custos? `d` é o que a ficha guarda do campo (normalmente `{de, para}`). Os 3 crivos do banco, em falha fechado:
  * (1) nome da chave (e chaves de dentro) com palavra de dinheiro; (2) número ou JSON fora da lista permitida; (3) texto com dinheiro (esconde o campo inteiro).
  * Entidade desconhecida = tabela de dinheiro. Booleano e texto sem dinheiro passam (como no banco). Quem VÊ custos não chama isto.
  */

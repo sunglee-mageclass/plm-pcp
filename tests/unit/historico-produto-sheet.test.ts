@@ -509,7 +509,7 @@ describe("HistoricoProdutoSheet — filtros (T12)", () => {
   });
 });
 
-describe("ficha do EXCLUÍDO sem permissão de custos (Auditoria global, D4)", () => {
+describe("linhas do registro sem permissão de custos (Auditoria global, D4: criar, editar, excluir, salvar)", () => {
   const excluido = (entidade: string, dados: Record<string, { de: unknown; para: unknown }>): EventoHistorico => ({
     tipo: "audit", entidade, acao: "excluir", quem: "Ana Souza", quando: "2026-03-14T15:00:00Z", dados,
   });
@@ -645,6 +645,38 @@ describe("ficha do EXCLUÍDO sem permissão de custos (Auditoria global, D4)", (
     expect(li2).not.toContain("sem permissão para ver valores");
     expect(li2).toContain("6");
     expect(li2).toContain("10");
+  });
+
+  it("registro da baixa de estoque (Explosão, 700000): quantidade a separar/enviar, metros por cor e situação do produto ficam visíveis sem custos", async () => {
+    podeCustos = false;
+    const baixa: EventoHistorico = {
+      tipo: "audit", entidade: "Explosão", acao: "editar", quem: "Ana Souza", quando: "2026-03-12T15:00:00Z",
+      dados: {
+        "Linho Puro · Azul Petróleo — enviada (m)": { de: 10, para: 12.5 },
+        "Linho Puro · Azul Petróleo — baixada (m)": { de: 10, para: 12.5 },
+        "Linho Puro · Azul Petróleo — falta (m)": { de: 0, para: 3 },
+        "Botão 15mm · Preto — a separar": { de: 40, para: 48 },
+        "Etiqueta Lavagem · Branca — a enviar": { de: null, para: 25 },
+        "Situação do produto": { de: null, para: "serviço lançado, CQ Pré confirmado" },
+      },
+    };
+    const li = await abrirEExpandir(baixa);
+    expect(li).not.toContain("sem permissão para ver valores");
+    for (const v of ["12,5", "48", "25", "serviço lançado, CQ Pré confirmado"]) expect(li, v).toContain(v); // número em pt-BR, como a tela sempre mostrou
+  });
+
+  it("registro dos itens da OC (Itens da OC de Tecido): preço some; status e texto ficam; a entidade é reconhecida (não cai no fail closed de entidade desconhecida)", async () => {
+    podeCustos = false;
+    const itens: EventoHistorico = {
+      tipo: "audit", entidade: "Itens da OC de Tecido", acao: "editar", quem: "Ana Souza", quando: "2026-03-12T15:00:00Z",
+      dados: { "Linho Puro · Preço": { de: 41.9, para: 44.5 }, "Linho Puro · Status": { de: "na OC", para: "tirado" }, "Linho Puro · Cancelado": { de: false, para: true } },
+    };
+    const li = await abrirEExpandir(itens);
+    expect(li).not.toContain("41.9");
+    expect(li).not.toContain("44.5");
+    expect(li).toContain("sem permissão para ver valores");
+    expect(li).toContain("tirado");
+    expect(li).toContain("na OC");
   });
 
   it("a linha de seção da mão de obra: o valor some, o aprovado e o serviço ficam (em qualquer ação)", async () => {

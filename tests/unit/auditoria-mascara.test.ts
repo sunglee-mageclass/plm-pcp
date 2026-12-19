@@ -156,7 +156,7 @@ describe("quem vê valores de custo (espelho de _pode_ver_custos)", () => {
   });
 });
 
-describe("ficha do excluído no Histórico do produto: entidade → tabela", () => {
+describe("linhas do Histórico do produto (qualquer ação do registro): entidade → tabela", () => {
   it("anti-drift: cada 'WHEN tabela THEN entidade' do gravador (620000) está no mapa", () => {
     const pares = [...SQL_GRAVADORES.matchAll(/WHEN '([a-z_0-9]+)' THEN '([^']+)'/g)].map((m) => [m[1], m[2]] as const);
     expect(pares.length).toBeGreaterThanOrEqual(55);
@@ -175,6 +175,26 @@ describe("ficha do excluído no Histórico do produto: entidade → tabela", () 
       for (const m of t.matchAll(/_audit_evento_secao\([^,]+,\s*[^,]+,\s*'([^']+)',\s*'([a-z_]+)'/g)) achados.set(m[1], m[2]);
     }
     expect(achados.size).toBeGreaterThanOrEqual(8);
+    for (const [entidade, tabela] of achados) expect(TABELA_POR_ENTIDADE[entidade], entidade).toBe(tabela);
+  });
+
+  it("anti-drift: as ações com verbo (`_audit_acao`: Itens da OC, Papel, Integração…) e a baixa de estoque (Explosão) também estão no mapa", () => {
+    const pasta = "supabase/migrations";
+    const achados = new Map<string, string>();
+    for (const f of readdirSync(pasta)) {
+      if (!f.endsWith(".sql") || f.includes("_down") || f < "20261231600000") continue;
+      const t = readFileSync(`${pasta}/${f}`, "utf8");
+      // chamada com a entidade e a tabela escritas na hora: `_audit_acao('editou', 'Papel', 'papeis', <id>, …` (o 1º argumento pode ser um CASE)
+      for (const c of t.matchAll(/_audit_acao\(([^;]*?)\);/gs)) {
+        const m = /'([^']+)',\s*'([a-z][a-z_0-9]*)',\s*(?:_[a-z_]+|NULL|v_[a-z_]+)\b/.exec(c[1]);
+        if (m) achados.set(m[1], m[2]);
+      }
+      // entidade e tabela escolhidas por ramo: `v_ent := 'Itens da OC de Tecido'; v_tab := 'ocs_tecido';`
+      for (const m of t.matchAll(/v_ent := '([^']+)';\s*v_tab := '([a-z_0-9]+)'/g)) achados.set(m[1], m[2]);
+    }
+    expect([...achados.keys()].sort()).toEqual(
+      ["Explosão", "Faltas do corte", "Integração", "Itens da OC de Aviamento", "Itens da OC de Insumo", "Itens da OC de Tecido", "Loja", "Mão de obra", "Papel", "Permissões de Usuário", "Plan. Tecido"],
+    );
     for (const [entidade, tabela] of achados) expect(TABELA_POR_ENTIDADE[entidade], entidade).toBe(tabela);
   });
 
@@ -280,13 +300,35 @@ describe("3º crivo: texto com dinheiro (textoComDinheiro)", () => {
     }
   });
 
+  it("anti-drift: as palavras de dinheiro e de moeda são as da `_auditoria_sem_valor` vigente (o espelho nunca é mais estreito que o banco)", () => {
+    const i = SQL_LEITURA.indexOf("FUNCTION public._auditoria_sem_valor");
+    const corpo = SQL_LEITURA.slice(i, SQL_LEITURA.indexOf("$function$;", i));
+    // 2ª expressão: `\m(pre[c' || chr(231) || chr(199) || ']o|custo|valor|…)s?\M`
+    const dinheiro = /\\m\((pre\[c' \|\| chr\(231\) \|\| chr\(199\) \|\| '\]o(?:\|[a-z]+)+)\)s\?\\M/.exec(corpo);
+    expect(dinheiro, "lista de palavras de dinheiro não achada na função SQL").not.toBeNull();
+    const palavras = dinheiro![1].replace("pre[c' || chr(231) || chr(199) || ']o", "preco").split("|");
+    expect(palavras.length).toBeGreaterThanOrEqual(9);
+    for (const w of palavras) {
+      expect(textoComDinheiro(`${w} 12`), w).toBe(true);
+      expect(textoComDinheiro(`${w}s: 12,50`), `${w}s`).toBe(true);
+      expect(textoComDinheiro(`${w.toUpperCase()} 12`), w.toUpperCase()).toBe(true);
+    }
+    expect(textoComDinheiro("preço 12")).toBe(true);
+    // 3ª expressão: número + palavra de moeda
+    const moeda = /-\?\\d\[0-9\.,\]\*\\s\*\(([a-z|]+)\)\\M/.exec(corpo);
+    expect(moeda, "lista de palavras de moeda não achada na função SQL").not.toBeNull();
+    for (const w of moeda![1].split("|")) expect(textoComDinheiro(`12 ${w}`), w).toBe(true);
+    // 1ª expressão: símbolo de moeda + número
+    for (const simbolo of ["R$", "US$", "U$", "\u20ac", "$"]) expect(textoComDinheiro(`${simbolo} 12`), simbolo).toBe(true);
+  });
+
   it("acento não engana (preço, cotação, câmbio…)", () => {
     expect(textoComDinheiro("Preço 30")).toBe(true);
     expect(textoComDinheiro("PREÇO DE VENDA 30")).toBe(true);
   });
 });
 
-describe("valorEscondidoNaFicha: os 3 crivos juntos na ficha do EXCLUÍDO (2ª barreira para banco velho)", () => {
+describe("valorEscondidoNaFicha: os 3 crivos juntos na linha do registro (2ª barreira para banco velho)", () => {
   const par = (de: unknown, para: unknown = null) => ({ de, para });
 
   it("crivo 1 (nome): campo com palavra de dinheiro some, qualquer que seja o valor", () => {
@@ -346,7 +388,7 @@ describe("valorEscondidoNaFicha: os 3 crivos juntos na ficha do EXCLUÍDO (2ª b
     }
   });
 
-  it("permissões: a ficha do excluído em user_permissions/papeis não esconde o nome da página (não é custo)", () => {
+  it("permissões: a linha de user_permissions/papeis não esconde o nome da página (não é custo)", () => {
     expect(valorEscondidoNaFicha("Permissões de Usuário", "dashboard_custos", par(null, "ver"))).toBe(false);
     expect(valorEscondidoNaFicha("Papel", "nome", par("Gerente", null))).toBe(false);
   });
