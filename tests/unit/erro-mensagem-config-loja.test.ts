@@ -37,6 +37,8 @@ describe("mensagemErro — Config da Loja (salvar_config_loja)", () => {
       expect(t).not.toContain(campo);
       expect(t).toContain("pode ir para");
       expect(t).toContain("Nada foi gravado");
+      // o Salvar da página INTEIRA segue recusado enquanto a marcação estiver na tela: a pessoa precisa saber como salvar o resto (Menor 5b da revisão da Task 4)
+      expect(t).toMatch(/[Dd]esfaça a marcação para salvar o resto/);
     }
   });
   it("a mesma recusa para OUTRO campo continua passando direto (só as 2 colunas novas são traduzidas)", () => {

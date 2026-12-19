@@ -7,7 +7,8 @@
 #  2) tabelas-antes.txt — linhas + md5 do CONTEÚDO de cada tabela que o 64º toca (modelos, modelo_grades, cad_grades, cad_aviamentos, cad_etiquetas, tenant_config, user_permissions, papel_permissoes, as 8 dos pedidos de OC do comprado...), tenant_config-antes.csv e
 #     lacrado-antes.csv (os produtos que JÁ estão com Lacrado = Sim hoje): provam, depois da ida/volta, o que mudou e o que não mudou;
 #  3) prod-public-auth.dump — pg_dump dos schemas public + auth (custom format), pelo pg_dump do CONTAINER Docker (17), porque o pg_dump do Mac é 15 e recusa servidor 17.
-#     CONFERIDO: o sumário (pg_restore -l) tem de listar os DADOS de public.modelos, public.modelo_grades e auth.users;
+#     CONFERIDO: (a) o sumário (pg_restore -l) tem de listar os DADOS de public.modelos, public.modelo_grades e auth.users; (b) o dump é LIDO INTEIRO (pg_restore -f /dev/null: o sumário só lê o índice e não vê um arquivo cortado no meio dos dados);
+#     (c) o marcador guarda o NOME, o TAMANHO e o MD5 do dump — a ida, a liga e a volta conferem o arquivo contra isso (cortado/trocado/apagado depois = PARE);
 #  4) estado.txt — o estado das migrations da ida e da 450000 (ANTES/DEPOIS) no momento do backup: é a PROVA de que o backup foi feito antes ou depois da ida.
 # Só depois de tudo conferido a pasta ganha o marcador OK-COMPLETO (é ele que a ida procura). Com --sem-dump (escolha sua, explícita) pula o item 3 e o marcador vira OK-SEM-DUMP — que a ida NÃO aceita sozinha: a ida EXIGE OK-COMPLETO; seguir sem dump é DECISÃO DO DONO (./ida.sh --aceito-sem-dump + digitar SEM-DUMP).
 # Rerodar NÃO apaga o anterior: o 1º backup (antes de qualquer ida) é o ANTES verdadeiro — não o apague até o deploy estar conferido E você não precisar mais da volta.
@@ -86,7 +87,7 @@ echo "OK estado gravado: situação $(resultado "$EST_OUT" situacao) ($(for k in
 
 if [ "$SEM_DUMP" -eq 1 ]; then
   echo ">>> 4/4 --sem-dump: SEM pg_dump (escolha explícita). Só o texto das funções fica guardado (a ida não muda dado de usuário, mas CRIA colunas/gatilhos; o dump é a rede de segurança do deploy). A IDA NÃO ACEITA este backup sem decisão do dono."
-  MARCA="OK-SEM-DUMP"
+  MARCA="OK-SEM-DUMP"; DUMP_ARQ="nenhum"; DUMP_BYTES=""; DUMP_MD5=""
 else
   echo ">>> 4/4 pg_dump dos schemas public + auth (container Docker) -> $OUT/prod-public-auth.dump"
   DB_DOCKER="${KIT_ENSAIO_DB_DOCKER:-$DB}"   # KIT_ENSAIO_DB_DOCKER só vale no modo ensaio (KIT_ENSAIO=1): de dentro do container o banco de ensaio tem outro endereço
@@ -109,11 +110,20 @@ else
   grep -q -E 'TABLE DATA public modelos ' "$OUT/prod-public-auth.sumario.txt" || falhou "o dump NÃO lista os dados de public.modelos (sumário em $OUT/prod-public-auth.sumario.txt)"
   grep -q -E 'TABLE DATA public modelo_grades ' "$OUT/prod-public-auth.sumario.txt" || falhou "o dump NÃO lista os dados de public.modelo_grades (sumário em $OUT/prod-public-auth.sumario.txt)"
   grep -q -E 'TABLE DATA auth users ' "$OUT/prod-public-auth.sumario.txt" || falhou "o dump NÃO lista os dados de auth.users (sumário em $OUT/prod-public-auth.sumario.txt)"
+  # I2: leitura INTEIRA (todos os blocos de dados, descomprimindo): um dump cortado (disco cheio, rede, Ctrl+C) passa pelo sumário e falha AQUI.
+  docker exec -i supabase_db_banco-local pg_restore -f /dev/null < "$OUT/prod-public-auth.dump" 2> "$OUT/prod-public-auth.leitura-inteira.txt" \
+    || falhou "o dump NÃO pôde ser lido até o fim (arquivo cortado ou corrompido; mensagem do pg_restore em $OUT/prod-public-auth.leitura-inteira.txt)"
+  rm -f "$OUT/prod-public-auth.leitura-inteira.txt"
+  DUMP_ARQ="prod-public-auth.dump"; DUMP_BYTES="$(wc -c < "$OUT/$DUMP_ARQ" | tr -d ' ')"; DUMP_MD5="$(md5f "$OUT/$DUMP_ARQ")"
+  [ -n "$DUMP_MD5" ] && [ "$DUMP_BYTES" -gt 0 ] || falhou "não consegui medir o dump (tamanho/md5)"
   NTOC="$(grep -c 'TABLE DATA' "$OUT/prod-public-auth.sumario.txt" || true)"
   echo "OK $(du -h "$OUT/prod-public-auth.dump" | cut -f1) -> $OUT/prod-public-auth.dump ($NTOC tabelas com dados no sumário, inclusive public.modelos, public.modelo_grades e auth.users)"
   MARCA="OK-COMPLETO"
 fi
-printf 'backup conferido em %s\nmodo %s\nalvo %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$(modo_atual)" "$(alvo_para_marca)" > "$OUT/$MARCA"   # a ida só aceita marcador do MESMO modo e do MESMO alvo
+printf 'backup conferido em %s\nmodo %s\nalvo %s\ndump_arquivo %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$(modo_atual)" "$(alvo_para_marca)" "$DUMP_ARQ" > "$OUT/$MARCA"   # a ida só aceita marcador do MESMO modo e do MESMO alvo
+if [ "$MARCA" = "OK-COMPLETO" ]; then printf 'dump_bytes %s\ndump_md5 %s\n' "$DUMP_BYTES" "$DUMP_MD5" >> "$OUT/$MARCA"; fi
+# a conferência que a ida/liga/volta vão fazer, feita já AQUI (se não bate agora, o backup não vale)
+confere_dump_do_backup "$OUT" || { rm -f "$OUT/$MARCA"; falhou "o dump não bate com o marcador que acabei de gravar"; }
 chmod 600 "$OUT"/* 2>/dev/null || true
 ls -la "$OUT"
 if [ "$MARCA" = "OK-COMPLETO" ]; then echo "Marcador $MARCA gravado: a ida aceita esta pasta por 6 horas."; else echo "Marcador $MARCA gravado: a ida NÃO o aceita sozinha (exige o OK-COMPLETO, com o pg_dump). Só por decisão do DONO: ./ida.sh --aceito-sem-dump (e digitar SEM-DUMP). O normal é subir o Docker e rodar ./backup.sh sem --sem-dump."; fi

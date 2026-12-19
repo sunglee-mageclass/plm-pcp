@@ -15,7 +15,7 @@ export function AnexosDevCampos({ fichaMedidaUrl, onUploadFicha, onRemoverFicha,
   return (
     <>
       <div className="grid sm:grid-cols-2 gap-4">
-        <SingleFileField label="Ficha de Medida" path={fichaMedidaUrl} onUpload={onUploadFicha} onRemove={onRemoverFicha} />
+        <SingleFileField label="Ficha de Medida" path={fichaMedidaUrl} onUpload={onUploadFicha} onRemove={onRemoverFicha} corvoAlvo="ficha_medida_anexada" />
       </div>
       <div className="grid gap-1">
         <Label>Observações Gerais</Label>

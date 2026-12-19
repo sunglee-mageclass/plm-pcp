@@ -82,7 +82,7 @@ import { KanbanAutomaticoBloco, KanbanSalvarDialog } from "@/components/admin/Ka
 import { kanbanPreviaRecalculo } from "@/lib/kanban-auto-rpc";
 import { boardDaLoja, fluxoDoModelo, lerKanbanAutoConfig } from "@/lib/kanban-auto";
 import { lerTransicoesCru, normalizarTransicoes, removerColunaDasTransicoes } from "@/lib/corvo/transicoes";
-import { alternarDestinoSeguro, keyAceitaNoPodeIrPara, keysDoPodeIrPara } from "@/lib/corvo/transicoes-tela";
+import { alternarDestinoSeguro, keyAceitaNoPodeIrPara, keysDoPodeIrPara, outroItemTemAKey, resumoPodeIrPara } from "@/lib/corvo/transicoes-tela";
 import { modoColuna, motorKanbanDisponivel, MOTIVO_REPROVADO_MANUAL, type PreviaRecalculo } from "@/lib/kanban-auto-ui";
 import {
   conflitoKanban, descreverMudancasKanban, diffKanban, diffMudouDesdeAPrevia, jsonCanonico, juntarLista, KANBAN_COLS, mensagemConflitoKanban,
@@ -1201,6 +1201,20 @@ function ConfiguracoesLojaPage() {
     setTimeout(() => document.getElementById("fluxo-revenda-card")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
   };
   const fluxoRevendaTela = fluxoDoModelo("revenda", kanbanCfgTela).map((c) => c.key);
+  // Os nomes das colunas do quadro, para o banner de conflito dizer "Prova: Aprovado, Corte" em vez de "[N campos]".
+  const rotulosDoQuadro = new Map(boardTela.map((c) => [c.key, c.label] as const));
+  // O banner chama `resumir` uma vez por lado (meu / novo). No "pode ir para" o resumo mostra SÓ as colunas que diferem entre os dois lados; o outro lado vem do conflito
+  // com o mesmo caminho (o valor chega por identidade, é o mesmo objeto de `c.meu` ou de `c.dele`). Sem coluna diferente (só a ordem mudou): `undefined` = resumo genérico.
+  const resumirConflito = (p: string, v: unknown): string | undefined => {
+    if (p === "loss_padrao") return descricaoLossPadrao(lossPadraoDoServidor(v));
+    if (p === "kanban_transicoes" || p === "revenda_kanban_transicoes") {
+      const c = conflitosPendentes.find((x) => x.path === p);
+      if (!c) return undefined;
+      const outro = v === c.meu ? c.dele : c.meu;
+      return resumoPodeIrPara(v, outro, rotulosDoQuadro, boardKeysTela);
+    }
+    return undefined;
+  };
   // Baixo 3 (revisão final Opus): a chave LIGADA no banco (não a edição não-salva da tela) — é o que
   // faz o quadro de Desenvolvimento andar sozinho de verdade. Com a chave DESLIGADA, "Automática: entra
   // sozinho" seria um texto FALSO (nenhuma coluna anda sozinha ainda). Ruling (registrado): ESCONDE as
@@ -1261,7 +1275,7 @@ function ConfiguracoesLojaPage() {
         conflitos={conflitosPendentes}
         onResolver={resolverConflito}
         rotulo={rotuloColuna}
-        resumir={(p, v) => (p === "loss_padrao" ? descricaoLossPadrao(lossPadraoDoServidor(v)) : undefined)}
+        resumir={resumirConflito}
       />
 
       {/* Módulos (badges) à esquerda + Fuso à direita — logo abaixo do header, sem card. */}
@@ -1405,7 +1419,7 @@ function ConfiguracoesLojaPage() {
             </>
           );
         }}
-        onItemRemoved={(label) => {
+        onItemRemoved={(label, index) => {
           const removedKey = resolveStatusKey(label);
           const explVal = (cfg.explosao_envio_status ?? "").trim();
           if (explVal && removedKey === explVal) {
@@ -1422,11 +1436,16 @@ function ConfiguracoesLojaPage() {
             );
           }
           // Corvo (fase 2): a coluna removida sai como origem e de todas as listas "pode ir para" (kanban e Fluxo de Revenda). Só ela: as listas órfãs alheias não são apagadas.
-          setCfg((c) => ({
-            ...c,
-            kanban_transicoes: removerColunaDasTransicoes(c.kanban_transicoes, removedKey),
-            revenda_kanban_transicoes: removerColunaDasTransicoes(c.revenda_kanban_transicoes, removedKey),
-          }));
+          // C10a: só se NENHUMA outra linha do quadro tem a mesma key ("Prova" e "prova" são a MESMA coluna para o quadro; tirar uma delas não tira a coluna). A lista ainda
+          // traz a linha tirada (o `remove` chama `onItemRemoved` antes do `onChange`), por isso o `index` dela fica de fora.
+          const outraLinhaComAKey = outroItemTemAKey(cfg.status_kanban, index, removedKey, resolveStatusKey);
+          if (!outraLinhaComAKey) {
+            setCfg((c) => ({
+              ...c,
+              kanban_transicoes: removerColunaDasTransicoes(c.kanban_transicoes, removedKey),
+              revenda_kanban_transicoes: removerColunaDasTransicoes(c.revenda_kanban_transicoes, removedKey),
+            }));
+          }
         }}
         footer={
           <div className="space-y-1.5 border-t pt-3">

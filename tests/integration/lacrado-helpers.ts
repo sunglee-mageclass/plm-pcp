@@ -8,6 +8,8 @@
  *   • `lacradoViva(c, id)`            = a migration `id` está viva (sentinela por migration, abaixo);
  *   • `aplicaLacrado(c, ate?)`        = aplica NESTA txn as migrations da frente QUE EXISTEM NO DISCO, em ordem (arquivo ausente = no-op; já viva = pula); `ate` corta a cadeia;
  *   • `voltaLacradoSePreciso(c, ate?)`= aplica os `_down` NESTA txn em ordem LIFO (de 500000 até `ate`, inclusive; default = todos), só dos que estão vivos;
+ *   • `voltaLacradoDepoisDe(c, id)`   = idem, mas SÓ o que veio DEPOIS de `id` (o estado "só até `id`": a própria `id` e as de baixo ficam);
+ *   • `dropLacradoDepoisDe(c, id)`    = os `_down_drop` (LIFO) das que vieram DEPOIS de `id` e ainda têm objeto — o que o `_down_drop` da `id` exige antes; no-op sem objeto;
  *   • `md5LacradoSucessor(sig, pinado)` = regra da casa `md5…Sucessor`: um pino ANTIGO do md5 de uma função que a frente troca aceita também o DEPOIS dela.
  *
  * SENTINELAS (o `_down` deixa colunas, valores e o gatilho no banco, então "a coluna existe" não serve):
@@ -142,6 +144,41 @@ export async function voltaLacradoSePreciso(c: Client, ate: LacradoId = "469000"
     for (const id of [...LACRADO_ORDEM].reverse()) {
       if (noDisco(LACRADO_ARQ[id].down) && (await lacradoViva(c, id))) await aplicarArquivo(c, LACRADO_ARQ[id].down);
       if (id === ate) break;
+    }
+  } finally {
+    await zeraTravas(c);
+  }
+}
+
+/**
+ * Desfaz NESTA txn, em LIFO, só o que veio DEPOIS da migration `id` (as vivas acima dela; a própria `id` e as de baixo ficam). No-op se nada acima está vivo ou se `id` é a última.
+ * Serve ao teste que parte do estado "só até a `id`" (ex.: o `_down` da 470000 RECUSA com a 480000/510000 vivas, e o da 469000 com as RPCs da 470000): com o 64º aplicado — ou o gancho
+ * `LACRADO_TXN=1` — a cadeia inteira já está viva na txn e as de cima têm de sair primeiro. Sem nada vivo (banco do 63º, sem gancho) não faz nada: o MESMO teste vale nos dois estados.
+ */
+export async function voltaLacradoDepoisDe(c: Client, id: LacradoId): Promise<void> {
+  const prox = LACRADO_ORDEM[LACRADO_ORDEM.indexOf(id) + 1];
+  if (prox) await voltaLacradoSePreciso(c, prox);
+}
+
+/** Uma função só de cada migration com `_down_drop` (a de gatilho dela): se ela não existe, não há o que apagar e o `_down_drop` nem é aplicado. */
+const LACRADO_FUNCAO_DROP: Partial<Record<LacradoId, string>> = { "480000": "public.fn_lacrado_grade()", "510000": "public.fn_lacrado_oc_item()" };
+
+/**
+ * Aplica NESTA txn, em LIFO (510000, depois 480000), os `_down_drop` das migrations que vieram DEPOIS de `id` e que ainda têm objeto no banco — o que o `_down_drop` da `id` EXIGE antes
+ * (o da 470000 recusa enquanto a trava da grade citar a `_lacrado_grade_canon`). Chamar DEPOIS de `voltaLacradoDepoisDe(c, id)` (os arquivos recusam, P0001, se o FREIO não foi dado).
+ * No-op sem esses objetos (banco do 63º, sem gancho): o MESMO teste vale nos dois estados. ⚠️ DROP TRIGGER = AccessExclusive em tabelas de modelos/auth/storage/realtime até o fim da txn: só
+ * para teste que NÃO mede travas nem abre 2ª conexão. Devolve o `lock_timeout` de 3 s da suíte ao sair.
+ */
+export async function dropLacradoDepoisDe(c: Client, id: LacradoId): Promise<void> {
+  exigeBancoLocal();
+  const acima = LACRADO_ORDEM.slice(LACRADO_ORDEM.indexOf(id) + 1).reverse();
+  try {
+    for (const i of acima) {
+      const dd = LACRADO_ARQ[i].downDrop;
+      const sentinela = LACRADO_FUNCAO_DROP[i];
+      if (!noDisco(dd) || !sentinela) continue;
+      if (!(await c.query("SELECT to_regprocedure($1) IS NOT NULL AS ok", [sentinela])).rows[0].ok) continue;
+      await aplicarArquivo(c, dd!);
     }
   } finally {
     await zeraTravas(c);

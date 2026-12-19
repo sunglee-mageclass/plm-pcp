@@ -1754,6 +1754,16 @@ APP INTEIRO), os "Tentar de novo" que relêem, "Tentativas anteriores" da Peça 
 converter o que GRAVA** (campo, Salvar, "Mover para…", ação de escrita seguem `<button>`/`<input>` sob a trava). Seletor de teste:
 `[role="button"]`, travado = `aria-disabled`. Testes: `tests/unit/_fix_hidratacao/planejamento-leitor-navega.test.ts` (render real,
 perfis leitor / só Peça Teste / editor) e `tests/unit/leitura-navegavel.test.ts`.
+**Estendido no 64º (Debugger NAV-A1 S3 / NAV-C2 S1; `sheet.tsx`/`dialog.tsx` NÃO mudam — o fieldset do Sheet segue travando tudo):** só para quem só VÊ,
+(a) **Explosão** (`ExplosaoDetail`): os 2 "Voltar" (desktop/celular, rótulo `Voltar`) são `BotaoLeitura` e "mais detalhes" é `BotaoNavegacao` (`data-testid="explosao-mais-detalhes"`);
+a rota esconde o × do Sheet em toda largura, então o Voltar é a saída; **"Ficha de Corte" fica DESABILITADA de propósito** (`|| somenteLeitura`; o dono ainda decide
+imprimir); o "Tentar de novo" do aviso de falha de carga também é `BotaoLeitura` para o leitor (só RELÊ; `desabilitado` enquanto tenta); (b) **as 5 OCs** (Tecido, Aviamento, Insumo,
+Produto Acabado e Importado): o Voltar (`OcVoltarButton navegaNaLeitura`, opt-in — as 5 telas passam a prop) é `BotaoLeitura`, e nas OCs de Produto Acabado/Importado o cabeçalho do
+produto em `OcItemAcordeao` é `BotaoNavegacao` (o leitor lê o aviso "Pedido travado: produto lacrado por …"); "Imprimir pedido" segue desabilitado. Quem EDITA continua com
+`<button>` nativo. Varreduras (falham se o leitor ganhar qualquer controle habilitado além de Close/cabeçalhos/Voltar/"mais detalhes"/"Tentar de novo"): `tests/unit/oc-leitor-navega.test.ts`,
+`tests/unit/_fix_hidratacao/oc-tecido-aviamento-insumo-leitor.test.ts`, `tests/unit/_fix_hidratacao/explosao-leitor-navega.test.ts` e `tests/unit/_fix_hidratacao/explosao-tentar-de-novo-leitor.test.ts`.
+**Ainda aberto (sheets de Produto Acabado/Importado, correção maior, não feita):** o leitor não consegue sair do Sheet no celular nem abrir uma subcoleção (rodapé "Voltar"/"Subcoleções", breadcrumb, quadros de subcoleção,
+"Resumo" e cabeçalhos de faixa são `<button>` dentro do fieldset; o cabeçalho do card de produto já é `div role="button"`).
 Teclado igual ao de um `<button>`: Enter ativa no keydown, Espaço no keyup (só se o aperto começou no elemento), tecla segurada não repete.
 Dentro de `<p>`/`<h2>`/`span[role=alert]` use a forma inline (`BotaoLeitura como="span"`) — `div` ali é HTML inválido e dá aviso de DOM
 nesting. Os atalhos "Para enviar, falta…" do rodapé (`data-testid="para-enviar-falta"` / `-mobile`) também só navegam para a seção.
@@ -2878,8 +2888,9 @@ e Importar fotos por cor (57º) estão nos blocos próprios acima.
   recusado, CAS por coluna `P0409 conflito_versao: config_loja`; `transicoes.ts`/`transicoes-tela.ts`). **Invariantes:** o corvo só ORIENTA — NENHUM requisito é recalculado (usa `faltandoPara`/`destinoDrop`/`entradaParaDerivacao` de `kanban-auto.ts` com a chave ligada e
   `podeEntrarHoje` de `etapa-kanban.ts` desligada) e o "pode ir para" NÃO trava arraste nem "Mover para…"; as 2 colunas FICAM FORA do motor do kanban (`c_kanban`, WHEN de `trg_kanban_config`) e `reset_loja`/`_wipe_tenant_core` NÃO mudam; loja sem configuração (ou lista
   que fica vazia após o filtro) = regra padrão da Fase 1; a fala é pura (`falaDoCorvo`), camada separada para o futuro Claude no sistema. **Anti-drift de permissão em 3 lados:** `ehPaginaSemBypassAdmin` (`useAuth.tsx`) ⇄ `PAGINAS_SEM_BYPASS_ADMIN`
-  (`src/lib/corvo/permissao.ts`) ⇄ `v_sem_bypass` da 380000 — chave nova sem bypass de admin (como `fechar_lacrado`) = mexer nos 3 e regerar a 380000. **Estado em 19/dez:** a ligação ao Sheet (`useCorvo.ts` + `PlanejamentoDetail.tsx`/`useFichaKanban.ts`) ainda vivia em
-  `corvo-f2-tela` (branch `corvo/liga-sheet`), com a 380000 de lá diferente da de `deploy-64` (lá a 5ª chave é `fechar_lacrado`); vale a que entrar em `deploy-64` — confira o `v_sem_bypass` contra o `useAuth.tsx`. O Manual ainda NÃO cita o corvo nem o "pode ir para".
+  (`src/lib/corvo/permissao.ts`) ⇄ `v_sem_bypass` da 380000 — chave nova sem bypass de admin (como `fechar_lacrado`) = mexer nos 3 e regerar a 380000. **Ligação ao Sheet:** `useCorvo.ts` (hook único) + `PlanejamentoDetail.tsx`/`useFichaKanban.ts`; o corvo
+  NUNCA grava, move o card, marca "não salvo" nem prende o foco. Ativo com `isEdit && semeado` e, só para quem VÊ o Desenvolvimento, ficha carregada; quem não vê também tem corvo (por ITEM, §5.5), sem nada deduzido de lista vazia. Conferindo ou com erro ele DIZ isso, nunca
+  "nada pendente". O item "reabrir o Lacrado" exige `criacao_planejamento:fechar_lacrado` (a mesma do botão; só no site, fora do mapa da RPC). Testes: `corvo-*.test.ts` (o `corvo-use-corvo-efeitos` monta o hook com relógio falso) e `manual-corvo.test.ts`.
   **(d) Faxina das 20 falhas ANTIGAS da suíte unit** (merge `a6b62b3a`, sem migration): 2 correções de fonte (`MarkupProdutos.tsx` passa a usar o `brl()` central; `MaterialBlock.tsx` — os avisos da cor voltam com acento) e 5 testes atualizados (`armario-montagem`,
   `insumos-padrao`, `integracao-tela-fonte`, `modularidade-f2-puras`, `plan-tecido-distribuicao-fonte`). **Harness/testes do 64º:** ganchos `LOSSG_TXN=1` (`lossg-helpers.ts`: `aplicaLossg(c, ate?)` aplica 400000…450000 que existam, a 450000 SÓ por
   `aplicaLossg(c,"450000")`; `voltaLossgSePreciso`), `CORVO2_TXN=1` (`corvo2-helpers.ts`) e `LACRADO_TXN=1|470000` (`lacrado-helpers.ts`: `aplicaLacrado`, `md5LacradoSucessor`); integração `loss-geral*`, `explosao-*`, `corvo-quem-pode`, `corvo-transicoes`, `lacrado-*`

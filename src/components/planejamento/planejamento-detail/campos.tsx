@@ -130,11 +130,13 @@ export function MultiArtigosField({ label, value, onChange, artigos, estoque, ma
 }
 
 
-export function FieldText({ label, value, onChange, colabPath }: {
+export function FieldText({ label, value, onChange, colabPath, corvoAlvo }: {
   label: string; value: string; onChange: (v: string) => void;
   // Colab: presença por campo — `data-colab-path` trackea o foco; o realce visual (anel+nome+cor
   // do colega) vem do wrapper <FieldPresence> ao redor (set/2026), não mais de um ring fixo aqui.
   colabPath?: string;
+  /** Corvo (T5): a chave do alvo do voo (`data-corvo-alvo`), posta no INPUT — nunca num wrapper sem campo. Sem ela, nada muda. */
+  corvoAlvo?: string;
 }) {
   return (
     <div className="grid gap-1">
@@ -143,13 +145,14 @@ export function FieldText({ label, value, onChange, colabPath }: {
         value={value}
         onChange={(e) => onChange(e.target.value)}
         data-colab-path={colabPath}
+        data-corvo-alvo={corvoAlvo}
       />
     </div>
   );
 }
 // Valor-sentinela da opção "— Nenhum —" (o Radix Select não aceita item com value "").
 const OPCAO_NENHUM = "__nenhum__";
-export function FieldSelect({ label, value, onChange, options, onLimpar, disabled }: {
+export function FieldSelect({ label, value, onChange, options, onLimpar, disabled, corvoAlvo }: {
   label: string; value: string | null; onChange: (v: string) => void; options: Opt[];
   // F3.1 (opcional): com `onLimpar`, a lista ganha "— Nenhum —" no topo, que ZERA o campo (mockup: Estilista
   // "ganha '— Nenhum —' p/ limpar"; Modelista/Piloteiros idem). Sem ele, igual a antes.
@@ -159,12 +162,14 @@ export function FieldSelect({ label, value, onChange, options, onLimpar, disable
   // FieldSelect dentro de um fieldset travado continua abrindo/trocando valor com o mouse. Opcional: sem a
   // prop, comportamento idêntico ao de hoje.
   disabled?: boolean;
+  /** Corvo (T5): a chave do alvo do voo (`data-corvo-alvo`), posta no GATILHO do Select (um botão). Sem ela, nada muda. */
+  corvoAlvo?: string;
 }) {
   return (
     <div className="grid gap-1">
       <Label>{label}</Label>
       <Select disabled={disabled} value={value ?? ""} onValueChange={(v) => (v === OPCAO_NENHUM ? onLimpar?.() : onChange(v))}>
-        <SelectTrigger><SelectValue placeholder="Selecione…" /></SelectTrigger>
+        <SelectTrigger data-corvo-alvo={corvoAlvo}><SelectValue placeholder="Selecione…" /></SelectTrigger>
         <SelectContent>
           {onLimpar && <SelectItem value={OPCAO_NENHUM}>— Nenhum —</SelectItem>}
           {options.map((o) => <SelectItem key={o.id} value={o.id}>{o.nome}</SelectItem>)}
@@ -173,8 +178,10 @@ export function FieldSelect({ label, value, onChange, options, onLimpar, disable
     </div>
   );
 }
-export function PhotoList({ label, paths, onAdd, onRemove }: {
+export function PhotoList({ label, paths, onAdd, onRemove, corvoAlvo }: {
   label: string; paths: string[]; onAdd: (f: File) => void; onRemove: (i: number) => void;
+  /** Corvo (T5): a chave do alvo do voo, posta no <label> "Adicionar" (guarda o <input type=file>) — não nas miniaturas, que têm botão de remover. */
+  corvoAlvo?: string;
 }) {
   return (
     <div className="grid gap-2">
@@ -183,7 +190,7 @@ export function PhotoList({ label, paths, onAdd, onRemove }: {
         {paths.map((p, i) => (
           <FileThumb key={i} path={p} onRemove={() => onRemove(i)} />
         ))}
-        <label className="inline-flex items-center gap-2 text-sm border rounded-md px-3 py-2 cursor-pointer hover:bg-accent w-fit">
+        <label className="inline-flex items-center gap-2 text-sm border rounded-md px-3 py-2 cursor-pointer hover:bg-accent w-fit" data-corvo-alvo={corvoAlvo}>
           <Upload className="h-4 w-4" /> Adicionar
           <input type="file" accept="image/*,application/pdf,.jpg,.jpeg,.png,.webp,.gif,.avif,.bmp,.pdf" className="hidden" onChange={(e) => e.target.files?.[0] && onAdd(e.target.files[0])} />
         </label>
@@ -199,15 +206,17 @@ function FileThumb({ path, onRemove }: { path: string; onRemove?: () => void }) 
 }
 
 /* Anexo único (imagem ou PDF) com preview + zoom — Croqui / Desenho Técnico. */
-export function SingleFileField({ label, path, onUpload, onRemove }: {
+export function SingleFileField({ label, path, onUpload, onRemove, corvoAlvo }: {
   label: string; path: string; onUpload: (f: File) => void; onRemove: () => void;
+  /** Corvo (T5): a chave do alvo do voo, posta no <label> "Enviar/Trocar arquivo" (guarda o <input type=file>) — não na miniatura, que tem botão de remover. */
+  corvoAlvo?: string;
 }) {
   return (
     <div className="grid gap-2">
       <Label>{label}</Label>
       <div className="flex flex-wrap items-center gap-2">
         {path && <FileThumb path={path} onRemove={onRemove} />}
-        <label className="inline-flex items-center gap-2 text-sm border rounded-md px-3 py-2 cursor-pointer hover:bg-accent w-fit">
+        <label className="inline-flex items-center gap-2 text-sm border rounded-md px-3 py-2 cursor-pointer hover:bg-accent w-fit" data-corvo-alvo={corvoAlvo}>
           <Upload className="h-4 w-4" /> {path ? "Trocar arquivo" : "Enviar arquivo"}
           <input
             type="file"

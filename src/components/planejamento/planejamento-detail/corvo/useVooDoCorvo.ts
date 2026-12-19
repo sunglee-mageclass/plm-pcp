@@ -20,7 +20,8 @@
  *     o anel POR DENTRO (`.corvo-anel-dentro`, styles.css) — a mesma cor e o mesmo tracejado, só que dentro da caixa do alvo.
  *   • FOCO (`foco.ts`; `preventScroll`: não interrompe a rolagem suave): só quando o alvo tem a PRÓPRIA marca `[data-corvo-alvo]` o foco vai ao campo. Quando o
  *     alvo é a SEÇÃO (sem marca própria, ou `tipo: "secao"`), vai ao TÍTULO dela (`[data-corvo-cabecalho]`, `tabindex=-1`) — nunca ao 1º campo da seção, que ninguém
- *     escolheu e que a coedição travaria para os outros editores. Campo que não aceita foco (leitor: tudo desabilitado) também cai no título, não no "i" de ajuda.
+ *     escolheu e que a coedição travaria para os outros editores. Campo/botão com marca própria que NÃO aceita foco (leitor: tudo desabilitado; botão desabilitado) NÃO
+ *     leva o foco a lugar nenhum (T5, N5): o voo rola e circula, e o foco não vai ao título (que pode estar fora da tela) nem ao "i" de ajuda.
  *     Se a pessoa já foi para outro campo durante os 2 quadros de espera, o voo não toma o foco dela. Sem onde pôr o foco, ele fica onde está e a janela, ao
  *     fechar, o devolve ao botão do corvo (`CorvoJanela`).
  */
@@ -174,10 +175,13 @@ export function useVooDoCorvo({ scopeRef, abrirSecao }: Opcoes): { voarAte: (alv
       alvoEl.classList.add(CLASSE_ANEL);
       if (anelSeriaCortado(alvoEl, escopo)) alvoEl.classList.add(CLASSE_ANEL_DENTRO);
       comAnel.current = alvoEl;
-      // FOCO. Só com marca própria (e não `tipo: "secao"`) o foco vai ao campo; seção como alvo, ou campo que não aceita foco (leitor), vai ao TÍTULO da seção.
-      // Nunca ao 1º campo achado dentro de uma seção (ninguém o escolheu; a coedição o travaria para os outros) e nunca por cima de quem já foi para outro campo.
+      // FOCO. Com marca própria (e não `tipo: "secao"`) o foco vai ao campo; se o campo NÃO aceita foco (leitor, botão desabilitado) o voo só rola e circula e NÃO move o
+      // foco (N5: o título da seção pode estar fora da tela). Seção como alvo vai ao TÍTULO dela. Nunca ao 1º campo achado dentro de uma seção (ninguém o escolheu; a
+      // coedição o travaria para os outros) e nunca por cima de quem já foi para outro campo.
       if (focoEstaLivre(achado.ownerDocument)) {
-        if (!(porMarca && !ehSecao && focarNoAlvo(porMarca))) {
+        if (porMarca && !ehSecao) {
+          focarNoAlvo(porMarca);
+        } else {
           const secaoEl = daSecao ?? porMarca?.closest<HTMLElement>("[data-secao]") ?? null;
           focarNoTitulo(secaoEl?.querySelector<HTMLElement>(SELETOR_CABECALHO));
         }

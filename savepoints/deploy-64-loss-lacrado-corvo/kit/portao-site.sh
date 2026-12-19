@@ -14,8 +14,9 @@
 # 6) wrangler deploy --dry-run NA CÓPIA (NÃO publica);
 # 7) Version ID ATIVO no Cloudflare TEM de ser o do 63º (VERSAO_63: a VOLTA do site); outro = PARE. Só publique se tudo passar.
 # Uso: ./portao-site.sh                 (antes de publicar)
-#      ./portao-site.sh --no-ar [--versao <Version ID novo>]   (DEPOIS de publicar: confere que o site NOVO está no ar — 1 versão a 100%, diferente da do 63º, e a do deploy se você informar o ID — e GRAVA o marcador
-#                                       site-no-ar-conferido.txt que o ./liga.sh exige; NÃO builda nem publica nada)
+#      ./portao-site.sh --no-ar --versao <Version ID novo>   (DEPOIS de publicar: confere que o site NOVO está no ar — 1 versão a 100%, IGUAL ao ID que você informou (o que o wrangler imprimiu no deploy) e DIFERENTE da do 63º — e que os
+#                                       arquivos que o site no ar entrega (/assets/*.js, *.css da página inicial) são TODOS da cópia do portão (dist/client/assets: o que foi buildado e publicado daqui); e GRAVA o marcador site-no-ar-conferido.txt
+#                                       que o ./liga.sh exige; NÃO builda nem publica nada. --versao é OBRIGATÓRIO. NÃO apague a cópia de build antes do ./liga.sh (ela é a prova dos arquivos).)
 set -euo pipefail
 umask 077
 . "$(dirname "$0")/lib-kit.sh"
@@ -24,10 +25,11 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --no-ar) NO_AR=1; shift ;;
     --versao) [ $# -ge 2 ] || die "uso: ./portao-site.sh --no-ar --versao <Version ID novo>"; VERSAO_INFORMADA="$2"; shift 2 ;;
-    *) die "uso: ./portao-site.sh [--no-ar [--versao <Version ID novo>]]   (sem argumentos: o npm ci é sempre feito na cópia)" ;;
+    *) die "uso: ./portao-site.sh [--no-ar --versao <Version ID novo>]   (sem argumentos: o npm ci é sempre feito na cópia)" ;;
   esac
 done
 [ -z "$VERSAO_INFORMADA" ] || [ "$NO_AR" = "1" ] || die "--versao só vale com --no-ar"
+[ "$NO_AR" = "0" ] || [ -n "$VERSAO_INFORMADA" ] || die "--no-ar exige --versao <Version ID novo>: o ID que o 'npx wrangler deploy' imprimiu (linha 'Deployed ... Current Version ID: ...'). Sem ele o portão não sabe QUAL versão você publicou e a 450000 poderia ligar com o site errado. Nada foi gravado."
 trap 'kit_limpa_segredo_tmp; kit_limpa_pgpass' EXIT   # apaga o arquivo temporário da conferência de segredos ao sair (por qualquer caminho)
 db_init
 cd "$ROOT"
@@ -43,18 +45,43 @@ if [ "$NO_AR" = "1" ]; then
   esac
   le_versao_ativa "$(dir_wrangler)"
   confere_site_novo_no_ar
-  if [ -n "$VERSAO_INFORMADA" ]; then
-    printf '%s' "$VERSAO_INFORMADA" | LC_ALL=C grep -Eq '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' || die "o Version ID informado não tem o formato de UUID: '$VERSAO_INFORMADA'"
-    [ "$VERSAO_INFORMADA" = "$VERSAO_ATIVA" ] || die "o Version ID ATIVO no Cloudflare ($VERSAO_ATIVA) NÃO é o que você informou ($VERSAO_INFORMADA): o site que está no ar não é o deste deploy (ou o deploy ainda está propagando: espere ~1 min e rode de novo). Nada foi gravado."
+  printf '%s' "$VERSAO_INFORMADA" | LC_ALL=C grep -Eq '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' || die "o Version ID informado não tem o formato de UUID: '$VERSAO_INFORMADA'"
+  [ "$VERSAO_INFORMADA" != "$VERSAO_63" ] || die "o Version ID informado ($VERSAO_INFORMADA) é o do 63º (a VOLTA do site), não o do site novo: use o ID que o wrangler imprimiu no deploy do 64º. Nada foi gravado."
+  [ "$VERSAO_INFORMADA" = "$VERSAO_ATIVA" ] || die "o Version ID ATIVO no Cloudflare ($VERSAO_ATIVA) NÃO é o que você informou ($VERSAO_INFORMADA): o site que está no ar não é o deste deploy (ou o deploy ainda está propagando: espere ~1 min e rode de novo). Nada foi gravado."
+  echo "Versão ATIVA agora (única, 100%): $VERSAO_ATIVA = a que você informou   (o 63º, a volta do site, era $VERSAO_63)."
+
+  # I3 — os ARQUIVOS que o site no ar entrega têm de ser os da cópia do portão. O ID da versão prova QUAL versão está ativa, mas não que ELA é o build que este portão fez: baixa a página inicial do site, tira os /assets/*.js|css
+  # que ela cita (nomes com hash do conteúdo) e exige que TODOS existam em $BUILD_DIR/dist/client/assets (o que foi buildado e publicado daqui). Versão velha (o 63º) ou outro build citam arquivos que a cópia NÃO tem.
+  echo; echo "== arquivos do site no ar x cópia do portão ($SITE_URL) =="
+  ASSETS_DIR="$BUILD_DIR/dist/client/assets"
+  [ -d "$ASSETS_DIR" ] || die "não achei $ASSETS_DIR (a cópia de build do portão, com o dist/ que foi publicado). Sem ela não há como provar que o site no ar é este build. NÃO apague a cópia antes do ./liga.sh. Nada foi gravado. Se ela já foi apagada, avise o controlador."
+  HTML_TMP="$(mktemp "${TMPDIR:-/tmp}/kit64-site.XXXXXX")"
+  if [ "$MODO_ENSAIO" = "1" ]; then
+    [ -n "${KIT_ENSAIO_SITE_HTML_ARQ:-}" ] || { rm -f "$HTML_TMP"; die "MODO ENSAIO sem KIT_ENSAIO_SITE_HTML_ARQ: o ensaio não baixa o site de verdade; aponte o gancho para um arquivo com o HTML SIMULADO da página inicial."; }
+    [ -f "$KIT_ENSAIO_SITE_HTML_ARQ" ] || { rm -f "$HTML_TMP"; die "KIT_ENSAIO_SITE_HTML_ARQ não existe: $KIT_ENSAIO_SITE_HTML_ARQ"; }
+    cp "$KIT_ENSAIO_SITE_HTML_ARQ" "$HTML_TMP"
   else
-    echo "AVISO: você não informou --versao <ID que o wrangler imprimiu no deploy>; o portão só prova que há 1 versão a 100% diferente da do 63º ($VERSAO_ATIVA). Confira esse ID com o que o wrangler imprimiu."
+    curl -fsSL --max-time 25 -H 'Cache-Control: no-cache' -o "$HTML_TMP" "$SITE_URL/" \
+      || { rm -f "$HTML_TMP"; die "não consegui baixar a página inicial de $SITE_URL (rede? o endereço do site mudou? SITE_URL no lib-kit.sh): sem ela não confiro os arquivos do site no ar. Nada foi gravado. Tente de novo em instantes; se persistir, avise o controlador."; }
   fi
-  echo "Versão ATIVA agora (única, 100%): $VERSAO_ATIVA   (o 63º, a volta do site, era $VERSAO_63)."
+  SERVIDOS="$(LC_ALL=C grep -Eo '/assets/[A-Za-z0-9._~-]+\.(js|mjs|css)' "$HTML_TMP" | LC_ALL=C sort -u || true)"
+  rm -f "$HTML_TMP"
+  N_SERV="$(printf '%s\n' "$SERVIDOS" | grep -c . || true)"
+  [ "$N_SERV" -ge 1 ] || die "a página inicial de $SITE_URL não cita nenhum arquivo /assets/*.js|css (página de erro, de manutenção ou do Cloudflare?): não consigo conferir o site no ar. Nada foi gravado."
+  FALTAM=""
+  while IFS= read -r a; do
+    [ -n "$a" ] || continue
+    [ -f "$ASSETS_DIR/${a#/assets/}" ] || FALTAM="$FALTAM
+   $a"
+  done <<<"$SERVIDOS"
+  [ -z "$FALTAM" ] || die "o site no ar entrega arquivo(s) que a cópia do portão NÃO tem (então o que está no ar NÃO é o build deste portão — versão antiga em cache, outro build ou outro deploy):$FALTAM
+Nada foi gravado. Espere ~1 min (propagação) e rode de novo; se persistir, NÃO ligue a 450000 e avise o controlador."
+  echo "OK: os $N_SERV arquivo(s) /assets/ que a página inicial cita existem TODOS em $ASSETS_DIR (o site no ar É o build do portão)."
   ok=""; read -r -p "O site NOVO está no ar e você recarregou (Cmd+Shift+R) e a tela abriu normal? Digite SITE-NO-AR para gravar o marcador (qualquer outra coisa PARA): " ok || ok=""
   [ "$ok" = "SITE-NO-AR" ] || { echo "parado por você. Nada foi gravado."; exit 1; }
   mkdir -p "$BKP_RAIZ" && chmod 700 "$BKP_RAIZ"
   M="$BKP_RAIZ/$SITE_NO_AR_ARQ_NOME"
-  { printf 'data %s\n' "$(date '+%Y-%m-%d %H:%M:%S')"; printf 'versao_no_ar %s\n' "$VERSAO_ATIVA"; printf 'versao_63 %s\n' "$VERSAO_63"; printf 'pins_md5 %s\n' "$(pins_blob_md5)"; printf 'head %s\n' "$(git -C "$ROOT" rev-parse --short=8 HEAD)"; printf 'modo %s\n' "$(modo_atual)"; printf 'alvo %s\n' "$(alvo_para_marca)"; } > "$M"; chmod 600 "$M"
+  { printf 'data %s\n' "$(date '+%Y-%m-%d %H:%M:%S')"; printf 'versao_no_ar %s\n' "$VERSAO_ATIVA"; printf 'versao_63 %s\n' "$VERSAO_63"; printf 'pins_txt_md5 %s\n' "$(pins_arquivo_md5)"; printf 'assets_conferidos %s\n' "$N_SERV"; printf 'head %s\n' "$(git -C "$ROOT" rev-parse --short=8 HEAD)"; printf 'modo %s\n' "$(modo_atual)"; printf 'alvo %s\n' "$(alvo_para_marca)"; } > "$M"; chmod 600 "$M"
   echo "GRAVADO em $M. Agora, SÓ AGORA, a 450000:  ./liga.sh"
   exit 0
 fi
@@ -67,6 +94,8 @@ case "$(resultado "$SAIDA" situacao)" in
   LIGADA) die "a 450000 JÁ foi aplicada (situação LIGADA) e o site novo ainda não foi publicado por este portão: a 450000 só roda DEPOIS do site. Desfaça-a primeiro (./volta.sh: a 450000_down vem antes de tudo) ou, se o site novo JÁ está no ar, use ./portao-site.sh --no-ar." ;;
   *) die "o banco ainda NÃO está com as migrations da ida aplicadas (situação '$(resultado "$SAIDA" situacao)'): rode ./ida.sh ANTES do site (banco antes do site)" ;;
 esac
+# M7: daqui em diante só roda código de TERCEIROS (npm ci/build): ele não precisa — e não deve herdar — nada do banco (PG*, PGPASSFILE). O Passo 0 acima já leu o que tinha de ler.
+kit_esquece_conexao
 REF="$(site_ref)"; NEXP="$(grep -c '^EXPECT ' "$PINS_TXT")"
 echo "HEAD: $(git rev-parse --short HEAD) (código revisado: $REF) | o 63º ($BASE63) contido | lista EXPECT = diff ($NEXP arquivos; ${SITE_PATHSPEC_TXT}) | supabase/ = só $N_MIGS migrations da ida + $N_LIGA da liga + os inversos + a consulta | md5 dos $N_FILES SQL = pins.txt | banco: base do 63º $(resultado "$SAIDA" base_depois)/$(resultado "$SAIDA" base_total) + ida $N_MIGS/$N_MIGS DEPOIS (a 450000 ANTES, de propósito)"
 
@@ -180,5 +209,5 @@ echo "DEPOIS do deploy: recarregue (Cmd+Shift+R), confira a tela e rode   ./port
 echo "Volta (a ORDEM é fixa; o ./volta.sh a conduz e se recusa a pular passo):  450000_down (se a 450000 rodou) -> SITE velho -> as outras _down."
 echo "    SITE:   painel Cloudflare (Workers > sistrama > Deployments)   ou   cd \"$ROOT\" && npx wrangler rollback $VERSAO_63 --name sistrama"
 echo "    BANCO:  cd \"$KIT\" && ./volta.sh        (conduz a volta inteira, sem pausa; pede o que precisa)"
-echo "Depois: Cmd+Shift+R e conferir na tela (roteiro no painel). Quando tudo estiver conferido, LIMPE a cópia de build (tem o .env e o dist):"
+echo "Depois: Cmd+Shift+R e conferir na tela (roteiro no painel). NÃO apague a cópia de build antes do ./portao-site.sh --no-ar e do ./liga.sh (ela é a prova de que o site no ar é este build). Só quando tudo estiver conferido, LIMPE a cópia (tem o .env e o dist):"
 echo "    cd \"$ROOT\" && git worktree remove --force \"$B\""

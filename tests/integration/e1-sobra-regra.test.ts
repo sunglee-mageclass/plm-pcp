@@ -95,6 +95,25 @@ async function prepara(c: Client): Promise<void> {
   await c.query(`UPDATE public.tenant_config SET tamanhos_grade = $2::jsonb WHERE tenant_id = $1`, [T, JSON.stringify(GRADE_6)]);
 }
 
+/**
+ * Faz de `id` um usuário REAL da Loja Teste NESTA txn (`auth.users` + `public.users`, revertidos no ROLLBACK) e o põe como o usuário logado.
+ * Por quê: B e C3 são só uuids para os testes do gatilho das marcas. Com o 64º aplicado, a trava do Lacrado (480000, `trg_aab_lacrado_grade`) lê a loja do card pelo
+ * `get_user_tenant_id()` de quem grava e RECUSA (42501 `lacrado_grade_travada`, falha fechada) quem não pertence à loja do card — um uuid sem linha em `users` cai aí mesmo
+ * com o card ABERTO. Quem altera grade/total no sistema de verdade sempre pertence a uma loja, então o teste passa a usar um usuário da loja; o que ele prova (carimbo do autor/da
+ * data pelo gatilho da 175000) não muda. Sem o 64º (banco do 63º) a linha a mais em `users` é inofensiva: nada a lê.
+ */
+async function comoUsuarioDaLoja(c: Client, id: string): Promise<void> {
+  await semJwt(c, async () => {
+    await c.query(`INSERT INTO auth.users (id, email) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING`, [id, `${id}@teste`]);
+    await c.query(
+      `INSERT INTO public.users (id, tenant_id, email, nome, role) VALUES ($1, $2, $3, 'E1 D1 comum', 'user')
+       ON CONFLICT (id) DO UPDATE SET tenant_id = excluded.tenant_id`,
+      [id, T, `${id}@teste`],
+    );
+  });
+  await comoUsuario(c, id);
+}
+
 type Falha = { code: string; msg: string } | null;
 async function tenta(c: Client, fn: () => Promise<unknown>): Promise<Falha> {
   await c.query("SAVEPOINT e1d1_t");
@@ -425,14 +444,14 @@ describe.skipIf(!RODA)("E1 D1 — a conta da sobra, colunas de autoria/confirma�
       await comoUsuario(c, A);
       await c.query(`INSERT INTO public.modelo_grades (modelo_id, variante_numero, grades, grade_total) VALUES ($1, 1, $2::jsonb, 74)`, [m, J(G7272)]);
       await semJwt(c, () => c.query(`UPDATE public.modelo_grades SET grade_total_em = '2026-12-01T10:00:00Z' WHERE modelo_id = $1`, [m])); // volta a data para provar o carimbo novo
-      await comoUsuario(c, B);
+      await comoUsuarioDaLoja(c, B);
       await c.query(`UPDATE public.modelo_grades SET grade_total = 75 WHERE modelo_id = $1`, [m]);
       const l = await linha(c, m, 1);
       expect(l.grade_total_por).toBe(B);
       expect(l.grade_total_em).toEqual(await agora(c));
       // só os tamanhos mudam (total igual): o autor do TOTAL não muda
       await semJwt(c, () => c.query(`UPDATE public.modelo_grades SET grade_total_em = '2026-12-02T10:00:00Z' WHERE modelo_id = $1`, [m]));
-      await comoUsuario(c, C3);
+      await comoUsuarioDaLoja(c, C3);
       await c.query(`UPDATE public.modelo_grades SET grades = $2::jsonb WHERE modelo_id = $1`, [m, J({ ...G7272, "34|PPP": 9 })]);
       expect(await linha(c, m, 1)).toMatchObject({ grade_total_por: B, grade_total_em: new Date("2026-12-02T10:00:00Z") });
       // o SISTEMA (sem auth.uid: correção, kit, psql) muda o total e NUNCA apaga nem troca o autor
@@ -456,7 +475,7 @@ describe.skipIf(!RODA)("E1 D1 — a conta da sobra, colunas de autoria/confirma�
       const m = await novoCard(c);
       await semeia(c, m, [{ v: 1, g: G7272, t: 74 }, { v: 2, g: G7272, t: 74 }, { v: 3, g: G7272, t: 74 }]);
       for (const v of [1, 2, 3]) await marca(c, m, v);
-      await comoUsuario(c, B);
+      await comoUsuarioDaLoja(c, B);
       // v1: muda só o total (74 → 73)
       await c.query(`UPDATE public.modelo_grades SET grade_total = 73 WHERE modelo_id = $1 AND variante_numero = 1`, [m]);
       expect(await linha(c, m, 1)).toMatchObject({ sobra_confirmada_por: null, sobra_confirmada_em: null });
