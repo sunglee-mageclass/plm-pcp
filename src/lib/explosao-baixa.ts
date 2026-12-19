@@ -14,7 +14,10 @@
 //   5. Linha gravada que não vai no rascunho conserva; chave do rascunho sem linha gravada é ignorada (os gravadores só fazem UPDATE das linhas que casam).
 //   6. Metragem: valor ausente, `undefined`, `null` ou não finito no rascunho = "a tela não informou" → o banco conserva o gravado (COALESCE) → não muda.
 //      Aviamento e insumo: `null` = VAZIO (a linha fica vazia); `undefined` = a chave nem vai no JSON → conserva; número negativo vira 0 (GREATEST(x, 0)).
-//   7. Insumo com "por tamanho" preenchido: compara o `quantidade_enviar` GRAVADO como qualquer outro (o estoque lê o mapa, mas a regra é a do gravado: conservadora).
+//   7. Insumo com "por tamanho" (D3: "a enviar por linha de insumo E por tamanho"; regra do dono): o estoque lê o MAPA `enviar_por_tamanho` {tamanho: qtd}, então muda se o TOTAL mudou OU o
+//      MAPA mudou (tamanho a mais, a menos ou com outro valor; vazio ↔ preenchido). Cada tamanho na mesma precisão (centavos), tamanho AUSENTE ≠ tamanho 0, ordem das chaves não importa.
+//      O mapa só entra se vier no rascunho (`insumosPorTamanho[chave]`): ausente/`undefined` = conserva; `null` ou `{}` = LIMPA. A coluna é NOT NULL DEFAULT '{}': `null` = `{}` = sem mapa.
+//   8. "Vazio" do insumo = total NULL E mapa vazio (a regra do portão `_explosao_exige_conferencia`): `esvazia` = estava conferido (total ou mapa) e fica vazio.
 import type { Conferido } from "@/lib/explosao-conferencia";
 
 /** O que o banco ou a tela entrega: número, numeric em texto ("100.00") ou vazio. */
@@ -22,24 +25,32 @@ export type Cru = number | string | null | undefined;
 
 /** Uma linha GRAVADA (a base da comparação). `valor` vem CRU do CAD: `null` = vazio. Aviamento = valor do GRUPO (aviamento × variante: vazio só se TODAS as linhas são vazias, senão a soma). */
 export type LinhaBase = { chave: string; rotulo: string; valor: Cru };
+/** O mapa por tamanho {tamanho: qtd}: o `enviar_por_tamanho` do insumo. Valor que não é número é como se o tamanho não existisse. */
+export type PorTamanhoCru = Readonly<Record<string, Cru>>;
+/** Linha de insumo: o total + o mapa por tamanho gravado (`null`/`undefined`/`{}` = sem mapa). */
+export type LinhaInsumoBase = LinhaBase & { porTamanho?: PorTamanhoCru | null };
 export type BaixaBase = {
   /** `cad_tecido_variantes`: chave = id da variante do CAD; valor = `metragem_enviada` GRAVADA (NULL possível na coluna — a tela a coage a 0, o gravado cru é o que vale aqui). */
   tecido: ReadonlyArray<LinhaBase>;
   /** par aviamento × variante: chave = `chaveVarianteAviamento(aviamento_id, variante_aviamento_id)`; valor = `valorDoGrupo` das linhas do CAD. */
   aviamentos: ReadonlyArray<LinhaBase>;
-  /** `cad_etiquetas`: chave = id da linha; valor = `quantidade_enviar` GRAVADO. */
-  insumos: ReadonlyArray<LinhaBase>;
+  /** `cad_etiquetas`: chave = id da linha; valor = `quantidade_enviar` GRAVADO; `porTamanho` = `enviar_por_tamanho` GRAVADO. */
+  insumos: ReadonlyArray<LinhaInsumoBase>;
 };
 /** O rascunho = o que o Salvar MANDARIA (chave → valor; chave ausente = a linha nem vai). Cada bloco é opcional. */
 export type BaixaRascunho = {
   tecido?: Readonly<Record<string, Cru>>;
   aviamentos?: Readonly<Record<string, Cru>>;
   insumos?: Readonly<Record<string, Cru>>;
+  /** o `enviar_por_tamanho` de cada insumo que o Salvar manda: chave ausente/`undefined` = o mapa nem vai (conserva); `null` ou `{}` = limpa; senão é o mapa INTEIRO novo. */
+  insumosPorTamanho?: Readonly<Record<string, PorTamanhoCru | null | undefined>>;
 };
 
 export type MudancaLinha = {
   chave: string;
   rotulo: string;
+  /** só nas linhas do mapa por tamanho (insumo): o tamanho que mudou — `rotulo` já vem como "<insumo> · <cor> · <tamanho>"; sem ele, é a linha do total */
+  tamanho?: string;
   /** o gravado (2 casas); `null` = vazio */
   de: Conferido;
   /** o que ficaria gravado (2 casas); `null` = vazio */
@@ -84,12 +95,56 @@ function bloco(base: ReadonlyArray<LinhaBase>, rascunho: Readonly<Record<string,
   return out;
 }
 
+/** O mapa por tamanho em centavos: só entra tamanho com valor numérico (ausente ≠ 0); a ordem das chaves é a do objeto. */
+function mapaEmCentavos(m: PorTamanhoCru | null | undefined): Map<string, number> {
+  const out = new Map<string, number>();
+  if (!m || typeof m !== "object") return out;
+  for (const k of Object.keys(m)) {
+    const c = emCentavos(m[k], false);
+    if (c !== null) out.set(k, c);
+  }
+  return out;
+}
+
+/** Insumo: a linha do TOTAL (se mudou) e, depois, uma linha por tamanho do mapa que mudou (os do gravado, na ordem dele; depois os que só existem no novo). */
+function blocoInsumos(base: ReadonlyArray<LinhaInsumoBase>, rascunho: Readonly<Record<string, Cru>> | undefined, porTamanho: BaixaRascunho["insumosPorTamanho"]): MudancaLinha[] {
+  const out: MudancaLinha[] = [];
+  for (const l of base) {
+    const rTotal = temChave(rascunho, l.chave) ? (rascunho as Readonly<Record<string, Cru>>)[l.chave] : undefined;
+    const rMapa = temChave(porTamanho, l.chave) ? (porTamanho as NonNullable<BaixaRascunho["insumosPorTamanho"]>)[l.chave] : undefined;
+    if (rTotal === undefined && rMapa === undefined) continue; // nem o total nem o mapa vão no payload: conserva
+    const antesT = emCentavos(l.valor, false); // o gravado nunca é "corrigido": null continua vazio
+    const depoisT = rTotal === undefined ? antesT : emCentavos(rTotal, true);
+    const mapaAntes = mapaEmCentavos(l.porTamanho);
+    const mapaDepois = rMapa === undefined ? mapaAntes : mapaEmCentavos(rMapa);
+    // vazio = total NULL e mapa vazio (regra do portão de conferência); esvazia = estava conferido e fica vazio — marcado UMA vez por insumo, na 1ª linha
+    const esvaziaInsumo = (antesT !== null || mapaAntes.size > 0) && depoisT === null && mapaDepois.size === 0;
+    let marcou = false;
+    const marca = () => {
+      const e = esvaziaInsumo && !marcou;
+      if (e) marcou = true;
+      return e;
+    };
+    if (antesT !== depoisT) {
+      out.push({ chave: l.chave, rotulo: l.rotulo, de: deCentavos(antesT), para: deCentavos(depoisT), esvazia: marca() });
+    }
+    const tamanhos = [...mapaAntes.keys(), ...[...mapaDepois.keys()].filter((k) => !mapaAntes.has(k))];
+    for (const t of tamanhos) {
+      const a = mapaAntes.has(t) ? (mapaAntes.get(t) as number) : null; // ausente é ausente (null), nunca 0
+      const d = mapaDepois.has(t) ? (mapaDepois.get(t) as number) : null;
+      if (a === d) continue;
+      out.push({ chave: l.chave, rotulo: `${l.rotulo} · ${t}`, tamanho: t, de: deCentavos(a), para: deCentavos(d), esvazia: marca() });
+    }
+  }
+  return out;
+}
+
 /** O que o Salvar mudaria na baixa de estoque, nos 3 blocos (tecido, aviamentos, insumos), na ORDEM da base. Vazio em todos = salvar como hoje, sem pergunta. */
 export function mudancaDeEstoque(base: BaixaBase, rascunho: BaixaRascunho): MudancaDeEstoque {
   return {
     tecido: bloco(base.tecido, rascunho.tecido, true),
     aviamentos: bloco(base.aviamentos, rascunho.aviamentos, false),
-    insumos: bloco(base.insumos, rascunho.insumos, false),
+    insumos: blocoInsumos(base.insumos, rascunho.insumos, rascunho.insumosPorTamanho),
   };
 }
 
@@ -122,7 +177,11 @@ export type BlocoResumo = {
 
 /** As linhas "de X para Y" da janela, SÓ dos blocos que mudaram, na ordem tecido, aviamentos, insumos. Vazio escrito "vazio". */
 export function resumoConfirmacao(m: MudancaDeEstoque): BlocoResumo[] {
-  const linha = (l: MudancaLinha, un: string) => `${l.rotulo} — de ${textoQtd(l.de, un)} para ${textoQtd(l.para, un)}`;
+  // linha do mapa por tamanho: "<insumo> · <cor> · M — a enviar: de 100 para 50" (o mesmo rótulo do registro); as demais: "Rótulo — de X para Y"
+  const linha = (l: MudancaLinha, un: string) =>
+    l.tamanho !== undefined
+      ? `${l.rotulo} — a enviar: de ${textoQtd(l.de, un)} para ${textoQtd(l.para, un)}`
+      : `${l.rotulo} — de ${textoQtd(l.de, un)} para ${textoQtd(l.para, un)}`;
   const out: BlocoResumo[] = [];
   if (m.tecido.length > 0) {
     out.push({ bloco: "tecido", titulo: "Tecido", nota: "A baixa de tecido será refeita.", linhas: m.tecido.map((l) => linha(l, " m")) });

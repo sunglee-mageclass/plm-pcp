@@ -9,16 +9,20 @@
 //                (v = cad_tecido_variantes.id; a = o PAR aviamento × variante do CAD; e = cad_etiquetas.id). Chave única só dentro do bloco.
 //     tecido      { chave, metragem, folhas }  metragem = cad_tecido_variantes.metragem_enviada (NULL possível na coluna); folhas = quantidade_folhas
 //     aviamentos  { chave, linhas }            linhas = `quantidade_separar` de CADA linha do CAD do par (molde de explosao-conferencia-casos.ts); null = vazio
-//     insumos     { chave, enviar, porTamanho } enviar = cad_etiquetas.quantidade_enviar (null = vazio); porTamanho = enviar_por_tamanho (null = sem mapa)
+//     insumos     { chave, enviar, porTamanho } enviar = cad_etiquetas.quantidade_enviar (null = vazio); porTamanho = cad_etiquetas.enviar_por_tamanho {tamanho: qtd}
+//                                              (a coluna é jsonb NOT NULL DEFAULT '{}': aqui `null` e `{}` são a MESMA coisa = sem mapa)
 //   rascunho   = o PAYLOAD que a tela manda no Salvar (`_variantes`, `_aviamentos`, `_etiquetas`), chave → valor. Chave AUSENTE = a linha nem vai no payload.
 //     tecido      chave → { metragem, folhas }   `metragem: null` = a tela não informou → o banco CONSERVA o gravado (COALESCE do `_salvar_explosao_metragem_core`)
 //     aviamentos  chave → número | null          `null` = VAZIO (a linha fica vazia: `fmt: 2`); o valor vai inteiro para a 1ª linha do par e as outras viram 0
 //     insumos     chave → número | null          idem
+//     insumosPorTamanho  (opcional) chave do insumo → { tamanho: número } | null     o `enviar_por_tamanho` que o Salvar mandaria no item de `_etiquetas`. Chave AUSENTE (ou a
+//                  propriedade nem existe) = o mapa nem vai → o banco CONSERVA o gravado. `null` ou `{}` = LIMPA o mapa. Com mapa, ele vira o novo mapa INTEIRO (não é remendo).
 //   muda       = o veredito: o Salvar muda a baixa de estoque? (o banco decide; a tela só antecipa a pergunta)
 //   mudam      = QUAIS chaves mudam, por bloco, na ordem do `antes`
+//   tamanhos   = (opcional) por insumo, QUAIS tamanhos do mapa mudam (tamanho a mais, a menos ou com outro valor). Só aparece nos casos em que o mapa muda.
 //   esvazia    = chaves (aviamentos e insumos) que passam de número (inclusive 0) para VAZIO; é "muda" e o banco RECUSA (ver abaixo)
 //   confirmaPassa = com `_enviar = true` o banco aceita? (D5: `_explosao_exige_conferencia` — nenhuma linha de aviamento/insumo pode ficar vazia DEPOIS do Salvar; insumo com
-//                   `porTamanho` preenchido não conta como vazio; grupo de aviamento é vazio só se TODAS as linhas são null)
+//                   `porTamanho` preenchido (no gravado ou no payload) não conta como vazio; grupo de aviamento é vazio só se TODAS as linhas são null)
 //
 // ── O que o banco deve fazer com cada caso, em produto JÁ enviado ─────────────────────────────────────────────────────────────────────────────────
 //   muda = false  → `_enviar = false` aceita e grava, SEM refazer a baixa e SEM registro de baixa (RF-1).
@@ -33,8 +37,12 @@
 //   4. Aviamento é do GRUPO (par aviamento × variante): compara a SOMA das linhas, não linha a linha (o par repetido [10, 0] e [5, 5] valem 10 nos dois; grupo todo null = vazio).
 //   5. Linha gravada que não vai no payload, ou chave do payload sem linha gravada: não muda (os 3 cores só fazem UPDATE das linhas que casam).
 //   6. Aviamento e insumo: número negativo vira 0 (GREATEST(x, 0)) antes de comparar. Metragem não é limitada.
-//   7. Insumo com "por tamanho" preenchido: o estoque lê o MAPA, mas a regra compara o `quantidade_enviar` GRAVADO (D3) → mudar o total conta como mudança (conservador:
-//      pede uma confirmação à toa, nunca deixa o estoque mudar calado). A tela não edita o mapa.
+//   7. Insumo com "por tamanho" (decisão do dono, D3 "a enviar por linha de insumo E por tamanho"): o estoque lê o MAPA, então muda se o total mudou OU o mapa mudou — tamanho a mais,
+//      a menos ou com outro valor; mapa vazio ↔ preenchido. Os dois são comparados à parte (um não esconde o outro). Mapa: mesma precisão do total (centavos, meio para cima), tamanho
+//      AUSENTE ≠ tamanho 0, e a ORDEM das chaves não importa. O mapa só vale se vier no payload (`insumosPorTamanho`); sem ele, conserva. Com o total mudando e o mapa preenchido, o
+//      pedido de confirmação sai à toa quando só o total mexeu (conservador), mas nunca deixa o estoque mudar calado.
+//   8. "Vazio" do insumo = total NULL E mapa vazio (a mesma regra do portão `_explosao_exige_conferencia`): total número → NULL com o mapa preenchido NÃO esvazia; mapa preenchido → vazio
+//      com o total NULL esvazia.
 
 export type Valor = number | null;
 export type TecidoGravado = { chave: string; metragem: Valor; folhas: Valor };
@@ -45,6 +53,8 @@ export type Payload = {
   tecido: Record<string, { metragem: Valor; folhas: Valor }>;
   aviamentos: Record<string, Valor>;
   insumos: Record<string, Valor>;
+  /** o `enviar_por_tamanho` de cada insumo, se o Salvar o manda (ver o topo) */
+  insumosPorTamanho?: Record<string, Record<string, number> | null>;
 };
 export type CasoBaixa = {
   nome: string;
@@ -52,6 +62,8 @@ export type CasoBaixa = {
   rascunho: Payload;
   muda: boolean;
   mudam: { tecido: string[]; aviamentos: string[]; insumos: string[] };
+  /** insumo → tamanhos do mapa que mudam (só quando o mapa muda) */
+  tamanhos?: Record<string, string[]>;
   esvazia: string[];
   confirmaPassa: boolean;
   nota?: string;
@@ -88,11 +100,12 @@ const VAZIO: Gravado = { tecido: [], aviamentos: [], insumos: [] };
 const NADA: Payload = { tecido: {}, aviamentos: {}, insumos: {} };
 
 /** `IGUAL_AO_PADRAO` com trocas por bloco (a troca de uma chave substitui só ela; `null` na troca de tecido NÃO apaga a chave — use `semChave`). */
-function padrao(troca: { tecido?: Payload["tecido"]; aviamentos?: Payload["aviamentos"]; insumos?: Payload["insumos"] }): Payload {
+function padrao(troca: { tecido?: Payload["tecido"]; aviamentos?: Payload["aviamentos"]; insumos?: Payload["insumos"]; insumosPorTamanho?: Payload["insumosPorTamanho"] }): Payload {
   return {
     tecido: { ...IGUAL_AO_PADRAO.tecido, ...(troca.tecido ?? {}) },
     aviamentos: { ...IGUAL_AO_PADRAO.aviamentos, ...(troca.aviamentos ?? {}) },
     insumos: { ...IGUAL_AO_PADRAO.insumos, ...(troca.insumos ?? {}) },
+    ...(troca.insumosPorTamanho ? { insumosPorTamanho: troca.insumosPorTamanho } : {}),
   };
 }
 
@@ -333,10 +346,9 @@ export const CASOS_BAIXA: CasoBaixa[] = [
     muda: false, mudam: SEM_MUDANCA, esvazia: [], confirmaPassa: true,
   },
   {
-    nome: "insumo com POR TAMANHO preenchido: o total muda (200 → 250): muda (regra conservadora, item 7 do topo)",
+    nome: "insumo com POR TAMANHO preenchido: o total muda (200 → 250): muda (item 7 do topo)",
     antes: ANTES_PADRAO, rascunho: padrao({ insumos: { e3: 250 } }),
     muda: true, mudam: { tecido: [], aviamentos: [], insumos: ["e3"] }, esvazia: [], confirmaPassa: true,
-    nota: "O estoque lê o mapa por tamanho, não o total; a regra compara o gravado, então pede confirmação. DECISÃO a confirmar com o dono se virar incômodo.",
   },
   {
     nome: "insumo com POR TAMANHO preenchido e total vazio → vazio: não muda e conta como conferido",
@@ -349,6 +361,106 @@ export const CASOS_BAIXA: CasoBaixa[] = [
     antes: { ...VAZIO, insumos: [{ chave: "e5", enviar: null, porTamanho: { P: 10 } }] },
     rascunho: { ...NADA, insumos: { e5: 0 } },
     muda: true, mudam: { tecido: [], aviamentos: [], insumos: ["e5"] }, esvazia: [], confirmaPassa: true,
+  },
+
+  // ── insumo: o MAPA por tamanho (item 7 do topo; o total fica igual nestes casos, salvo quando o nome diz o contrário) ─────────────────────────────
+  {
+    nome: "por tamanho: troca entre tamanhos com o MESMO total (P 50/M 100 → P 100/M 50): muda",
+    antes: ANTES_PADRAO, rascunho: padrao({ insumosPorTamanho: { e3: { P: 100, M: 50, G: 50 } } }),
+    muda: true, mudam: { tecido: [], aviamentos: [], insumos: ["e3"] }, tamanhos: { e3: ["P", "M"] }, esvazia: [], confirmaPassa: true,
+    nota: "O total do insumo segue 200 e a soma do mapa também: só o estoque de cada tamanho muda.",
+  },
+  {
+    nome: "por tamanho: um tamanho a MAIS (GG 10): muda",
+    antes: ANTES_PADRAO, rascunho: padrao({ insumosPorTamanho: { e3: { P: 50, M: 100, G: 50, GG: 10 } } }),
+    muda: true, mudam: { tecido: [], aviamentos: [], insumos: ["e3"] }, tamanhos: { e3: ["GG"] }, esvazia: [], confirmaPassa: true,
+  },
+  {
+    nome: "por tamanho: um tamanho a MENOS (sai o G): muda",
+    antes: ANTES_PADRAO, rascunho: padrao({ insumosPorTamanho: { e3: { P: 50, M: 100 } } }),
+    muda: true, mudam: { tecido: [], aviamentos: [], insumos: ["e3"] }, tamanhos: { e3: ["G"] }, esvazia: [], confirmaPassa: true,
+  },
+  {
+    nome: "por tamanho: tamanho AUSENTE ≠ tamanho 0 (GG 0 onde não havia GG): muda",
+    antes: ANTES_PADRAO, rascunho: padrao({ insumosPorTamanho: { e3: { P: 50, M: 100, G: 50, GG: 0 } } }),
+    muda: true, mudam: { tecido: [], aviamentos: [], insumos: ["e3"] }, tamanhos: { e3: ["GG"] }, esvazia: [], confirmaPassa: true,
+  },
+  {
+    nome: "por tamanho: um tamanho com outro valor (G 50 → 60): muda",
+    antes: ANTES_PADRAO, rascunho: padrao({ insumosPorTamanho: { e3: { P: 50, M: 100, G: 60 } } }),
+    muda: true, mudam: { tecido: [], aviamentos: [], insumos: ["e3"] }, tamanhos: { e3: ["G"] }, esvazia: [], confirmaPassa: true,
+  },
+  {
+    nome: "por tamanho: o mapa NASCE (insumo sem mapa passa a ter P 100, M 200; total igual)",
+    antes: ANTES_PADRAO, rascunho: padrao({ insumosPorTamanho: { e1: { P: 100, M: 200 } } }),
+    muda: true, mudam: { tecido: [], aviamentos: [], insumos: ["e1"] }, tamanhos: { e1: ["P", "M"] }, esvazia: [], confirmaPassa: true,
+  },
+  {
+    nome: "por tamanho: o mapa é LIMPO (`{}`) e o total fica: muda, não esvazia",
+    antes: ANTES_PADRAO, rascunho: padrao({ insumosPorTamanho: { e3: {} } }),
+    muda: true, mudam: { tecido: [], aviamentos: [], insumos: ["e3"] }, tamanhos: { e3: ["P", "M", "G"] }, esvazia: [], confirmaPassa: true,
+  },
+  {
+    nome: "por tamanho: o mapa é LIMPO com `null` e o total fica: igual a `{}`",
+    antes: ANTES_PADRAO, rascunho: padrao({ insumosPorTamanho: { e3: null } }),
+    muda: true, mudam: { tecido: [], aviamentos: [], insumos: ["e3"] }, tamanhos: { e3: ["P", "M", "G"] }, esvazia: [], confirmaPassa: true,
+  },
+  {
+    nome: "por tamanho: só a ORDEM das chaves muda (G, P, M): não muda",
+    antes: ANTES_PADRAO, rascunho: padrao({ insumosPorTamanho: { e3: { G: 50, P: 50, M: 100 } } }),
+    muda: false, mudam: SEM_MUDANCA, esvazia: [], confirmaPassa: true,
+  },
+  {
+    nome: "por tamanho: o mapa mandado é igual ao gravado: não muda",
+    antes: ANTES_PADRAO, rascunho: padrao({ insumosPorTamanho: { e3: { P: 50, M: 100, G: 50 } } }),
+    muda: false, mudam: SEM_MUDANCA, esvazia: [], confirmaPassa: true,
+  },
+  {
+    nome: "por tamanho: o mapa nem vai no payload: conserva (não muda)",
+    antes: ANTES_PADRAO, rascunho: IGUAL_AO_PADRAO,
+    muda: false, mudam: SEM_MUDANCA, esvazia: [], confirmaPassa: true,
+  },
+  {
+    nome: "por tamanho: P 50 → 50,004 arredonda a 50,00: não muda",
+    antes: ANTES_PADRAO, rascunho: padrao({ insumosPorTamanho: { e3: { P: 50.004, M: 100, G: 50 } } }),
+    muda: false, mudam: SEM_MUDANCA, esvazia: [], confirmaPassa: true,
+  },
+  {
+    nome: "por tamanho: P 50 → 50,005 sobe a 50,01 (meio centavo para cima): muda",
+    antes: ANTES_PADRAO, rascunho: padrao({ insumosPorTamanho: { e3: { P: 50.005, M: 100, G: 50 } } }),
+    muda: true, mudam: { tecido: [], aviamentos: [], insumos: ["e3"] }, tamanhos: { e3: ["P"] }, esvazia: [], confirmaPassa: true,
+  },
+  {
+    nome: "por tamanho: o total E o mapa mudam juntos: muda (uma linha só do insumo, os dois aparecem)",
+    antes: ANTES_PADRAO, rascunho: padrao({ insumos: { e3: 250 }, insumosPorTamanho: { e3: { P: 100, M: 100, G: 50 } } }),
+    muda: true, mudam: { tecido: [], aviamentos: [], insumos: ["e3"] }, tamanhos: { e3: ["P"] }, esvazia: [], confirmaPassa: true,
+  },
+  {
+    nome: "por tamanho: o total vira VAZIO mas o mapa fica preenchido: muda, não esvazia (mapa já é conferência)",
+    antes: ANTES_PADRAO, rascunho: padrao({ insumos: { e3: null } }),
+    muda: true, mudam: { tecido: [], aviamentos: [], insumos: ["e3"] }, esvazia: [], confirmaPassa: true,
+  },
+  {
+    nome: "por tamanho: o total vira VAZIO e o mapa é limpo: esvazia (o banco recusa)",
+    antes: ANTES_PADRAO, rascunho: padrao({ insumos: { e3: null }, insumosPorTamanho: { e3: {} } }),
+    muda: true, mudam: { tecido: [], aviamentos: [], insumos: ["e3"] }, tamanhos: { e3: ["P", "M", "G"] }, esvazia: ["e3"], confirmaPassa: false,
+  },
+  {
+    nome: "por tamanho: total vazio com mapa preenchido, o mapa é limpo: esvazia",
+    antes: { ...VAZIO, insumos: [{ chave: "e5", enviar: null, porTamanho: { P: 10 } }] },
+    rascunho: { ...NADA, insumosPorTamanho: { e5: {} } },
+    muda: true, mudam: { tecido: [], aviamentos: [], insumos: ["e5"] }, tamanhos: { e5: ["P"] }, esvazia: ["e5"], confirmaPassa: false,
+  },
+  {
+    nome: "por tamanho: total vazio e SEM mapa, o mapa nasce: muda e deixa de ser vazio",
+    antes: { ...VAZIO, insumos: [{ chave: "e4", enviar: null, porTamanho: null }] },
+    rascunho: { ...NADA, insumosPorTamanho: { e4: { M: 5 } } },
+    muda: true, mudam: { tecido: [], aviamentos: [], insumos: ["e4"] }, tamanhos: { e4: ["M"] }, esvazia: [], confirmaPassa: true,
+  },
+  {
+    nome: "por tamanho: mapa mandado para uma linha que não existe no CAD é ignorado",
+    antes: ANTES_PADRAO, rascunho: padrao({ insumosPorTamanho: { e9: { P: 5 } } }),
+    muda: false, mudam: SEM_MUDANCA, esvazia: [], confirmaPassa: true,
   },
 
   // ── vários blocos ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────

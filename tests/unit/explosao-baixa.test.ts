@@ -45,7 +45,7 @@ function baseDe(g: Gravado): BaixaBase {
   return {
     tecido: g.tecido.map((t) => ({ chave: t.chave, rotulo: `Tecido ${t.chave}`, valor: t.metragem })),
     aviamentos: g.aviamentos.map((a) => ({ chave: a.chave, rotulo: `Aviamento ${a.chave}`, valor: valorDoGrupo(a.linhas) })),
-    insumos: g.insumos.map((i) => ({ chave: i.chave, rotulo: `Insumo ${i.chave}`, valor: i.enviar })),
+    insumos: g.insumos.map((i) => ({ chave: i.chave, rotulo: `Insumo ${i.chave}`, valor: i.enviar, porTamanho: i.porTamanho })),
   };
 }
 /** O payload da fixture → o rascunho da função (a metragem vai sozinha; as folhas não fazem parte da regra). */
@@ -54,6 +54,7 @@ function rascunhoDe(p: Payload): BaixaRascunho {
     tecido: Object.fromEntries(Object.entries(p.tecido).map(([k, v]) => [k, v.metragem])),
     aviamentos: p.aviamentos,
     insumos: p.insumos,
+    ...(p.insumosPorTamanho ? { insumosPorTamanho: p.insumosPorTamanho } : {}),
   };
 }
 /** Linhas de aviamento/insumo que ficam VAZIAS depois do Salvar (o portão `_explosao_exige_conferencia` do envio com `_enviar = true`). */
@@ -65,7 +66,8 @@ function ficamVazias(c: CasoBaixa): string[] {
   }
   for (const i of c.antes.insumos) {
     const v = tem(c.rascunho.insumos, i.chave) ? c.rascunho.insumos[i.chave] : i.enviar;
-    const porTamanho = i.porTamanho !== null && Object.keys(i.porTamanho).length > 0;
+    const mapaDepois = c.rascunho.insumosPorTamanho && tem(c.rascunho.insumosPorTamanho, i.chave) ? c.rascunho.insumosPorTamanho[i.chave] : i.porTamanho;
+    const porTamanho = mapaDepois !== null && Object.keys(mapaDepois).length > 0;
     if (v === null && !porTamanho) out.push(i.chave);
   }
   return out;
@@ -81,6 +83,7 @@ describe("fixture explosao-baixa-casos: coerência interna (o banco lê o MESMO 
     const todas = c.mudam.tecido.length + c.mudam.aviamentos.length + c.mudam.insumos.length;
     expect(c.muda, "muda = alguma chave em `mudam`").toBe(todas > 0);
     for (const k of c.esvazia) expect([...c.mudam.aviamentos, ...c.mudam.insumos], `${k} esvazia, logo muda`).toContain(k);
+    for (const k of Object.keys(c.tamanhos ?? {})) expect(c.mudam.insumos, `${k} tem tamanho que muda, logo o insumo muda`).toContain(k);
     expect(c.confirmaPassa, "confirmaPassa = nenhuma linha fica vazia depois do Salvar").toBe(ficamVazias(c).length === 0);
   });
   it("só números, null e texto: sobrevive a um JSON ida e volta (o teste de banco lê dados puros)", () => {
@@ -95,9 +98,13 @@ describe("mudancaDeEstoque × fixture (anti-drift TS ⇄ SQL)", () => {
     const m = mudancaDeEstoque(baseDe(c.antes), rascunhoDe(c.rascunho));
     expect(m.tecido.map((l) => l.chave)).toEqual(c.mudam.tecido);
     expect(m.aviamentos.map((l) => l.chave)).toEqual(c.mudam.aviamentos);
-    expect(m.insumos.map((l) => l.chave)).toEqual(c.mudam.insumos);
+    expect([...new Set(m.insumos.map((l) => l.chave))], "um insumo com total e tamanhos mudando conta 1 vez").toEqual(c.mudam.insumos);
     expect(mudaEstoque(m)).toBe(c.muda);
     expect(linhasQueEsvaziam(m).map((l) => l.chave)).toEqual(c.esvazia);
+    // os tamanhos que mudam (ordem: a do mapa gravado, depois os que só existem no novo)
+    const tamanhos: Record<string, string[]> = {};
+    for (const l of m.insumos) if (l.tamanho !== undefined) (tamanhos[l.chave] ??= []).push(l.tamanho);
+    expect(tamanhos).toEqual(c.tamanhos ?? {});
   });
 });
 
@@ -231,6 +238,50 @@ describe("textoQtd e resumoConfirmacao", () => {
   });
   it("nada mudou: nenhum bloco", () => {
     expect(resumoConfirmacao({ tecido: [], aviamentos: [], insumos: [] })).toEqual([]);
+  });
+});
+
+describe("insumo POR TAMANHO — a linha diz o tamanho que mudou", () => {
+  const base: BaixaBase = {
+    tecido: [],
+    aviamentos: [],
+    insumos: [{ chave: "e3", rotulo: "Etiqueta · Branco", valor: 200, porTamanho: { P: 50, M: 100, G: 50 } }],
+  };
+  it("só o mapa muda (troca entre tamanhos, total igual): uma linha por tamanho, 'Rótulo · Tamanho — a enviar: de X para Y'", () => {
+    const m = mudancaDeEstoque(base, { insumos: { e3: 200 }, insumosPorTamanho: { e3: { P: 100, M: 50, G: 50 } } });
+    expect(m.insumos).toEqual([
+      { chave: "e3", rotulo: "Etiqueta · Branco · P", tamanho: "P", de: 50, para: 100, esvazia: false },
+      { chave: "e3", rotulo: "Etiqueta · Branco · M", tamanho: "M", de: 100, para: 50, esvazia: false },
+    ]);
+    expect(resumoConfirmacao(m)).toEqual([
+      { bloco: "insumos", titulo: "Insumos", nota: null, linhas: ["Etiqueta · Branco · P — a enviar: de 50 para 100", "Etiqueta · Branco · M — a enviar: de 100 para 50"] },
+    ]);
+  });
+  it("tamanho a mais: 'de vazio para N'; tamanho a menos: 'de N para vazio'; ausente ≠ 0", () => {
+    const m = mudancaDeEstoque(base, { insumosPorTamanho: { e3: { P: 50, M: 100, GG: 0 } } });
+    expect(m.insumos.map((l) => [l.tamanho, l.de, l.para])).toEqual([["G", 50, null], ["GG", null, 0]]);
+    expect(resumoConfirmacao(m)[0].linhas).toEqual(["Etiqueta · Branco · G — a enviar: de 50 para vazio", "Etiqueta · Branco · GG — a enviar: de vazio para 0"]);
+  });
+  it("total e mapa mudam juntos: a linha do total (formato de sempre) vem antes dos tamanhos", () => {
+    const m = mudancaDeEstoque(base, { insumos: { e3: 250 }, insumosPorTamanho: { e3: { P: 60, M: 100, G: 50 } } });
+    expect(resumoConfirmacao(m)[0].linhas).toEqual(["Etiqueta · Branco — de 200 para 250", "Etiqueta · Branco · P — a enviar: de 50 para 60"]);
+  });
+  it("a ordem das chaves do mapa não importa; o gravado pode vir em texto (numeric)", () => {
+    const b: BaixaBase = { tecido: [], aviamentos: [], insumos: [{ chave: "e", rotulo: "E", valor: 1, porTamanho: { P: "50.00", M: "100.00" } }] };
+    expect(mudaEstoque(mudancaDeEstoque(b, { insumosPorTamanho: { e: { M: 100, P: 50 } } }))).toBe(false);
+  });
+  it("esvazia vai em UMA linha só por insumo (a primeira), para a mensagem não contar o insumo duas vezes", () => {
+    const m = mudancaDeEstoque(base, { insumos: { e3: null }, insumosPorTamanho: { e3: {} } });
+    expect(m.insumos.map((l) => l.esvazia)).toEqual([true, false, false, false]);
+    expect(linhasQueEsvaziam(m)).toHaveLength(1);
+    // só o total vira vazio e o mapa fica: não esvazia (mapa preenchido já é conferência)
+    expect(linhasQueEsvaziam(mudancaDeEstoque(base, { insumos: { e3: null } }))).toEqual([]);
+  });
+  it("o rótulo do registro termina em '— a enviar' e a tela escreve o valor (vazio = 'vazio', número com vírgula)", () => {
+    expect(valorDoRegistroDaBaixa("Etiqueta · Branco · M — a enviar", 50)).toBe("50");
+    expect(valorDoRegistroDaBaixa("Etiqueta · Branco · M — a enviar", 12.5)).toBe("12,5");
+    expect(valorDoRegistroDaBaixa("Etiqueta · Branco · GG — a enviar", null)).toBe("vazio");
+    expect(valLegivel("Etiqueta · Branco · M — a enviar", null, {})).toBe("vazio");
   });
 });
 
