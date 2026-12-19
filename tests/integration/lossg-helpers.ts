@@ -30,6 +30,7 @@ import type { Client } from "pg";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
+import { MD5_700_ANTES, MD5_700_DEPOIS } from "./bxe-md5";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -171,6 +172,11 @@ export function lossgBlocos(
 export interface LossgSucessora extends LossgBloco {
   id: string;
   arq: LossgArquivos;
+  /**
+   * `true` = a sucessora NÃO entra no gancho `LOSSG_TXN=1` (`aplicaLossg` a pula): ela depende de OUTRA frente que o gancho do loss não aplica (ex.: a 700000 exige a Auditoria viva, `bxe_dep_auditoria`).
+   * Ela segue VISÍVEL para `blocoViva`/`md5LossgSucessor`/`voltaSucessorasSePreciso` (o pino antigo aceita o DEPOIS dela; a volta a desfaz antes do `_down` da 420000). Quem a aplica é o gancho próprio (`BXE_TXN`).
+   */
+  foraDoGancho?: boolean;
 }
 /**
  * REGISTRO DAS SUCESSORAS. O corvo (migration `20261231460000`, redefine `salvar_config_loja` por cima da 400000) acrescenta AQUI a entrada dele, e mais nada:
@@ -198,6 +204,19 @@ export const LOSSG_SUCESSORAS: LossgSucessora[] = [
       [SIG_SALVAR_CONFIG_LOJA]: { antes: "163068aa89de84c98fd1192e1ca18f35", depois: "75dc8381110529fe3300f4d0e87c2c6f" },
     },
     dropGuc: "app.confirmo_apagar_kanban_transicoes",
+  },
+  // 700000 (Deploy B, "salvar a Explosão enviada refaz a baixa"): redefine, POR CIMA da 420000, `salvar_explosao` e `baixar_estoque_tecido_corte` (as duas que a 420000 redefiniu) e mais 3 funções estreitas da Explosão.
+  // O ANTES de cada uma = o DEPOIS da 420000 (c64e79a7… → d7849ee9… em salvar_explosao); o DEPOIS sai do `bxe-md5.ts` (GERADO pelo gerador da migration) e o teste "registro" de bxe-detector.test.ts o confere contra o
+  // cabeçalho ACCEPTED-MD5 do arquivo. `foraDoGancho`: exige a Auditoria viva (`bxe_dep_auditoria`), que o `LOSSG_TXN=1` não aplica — o gancho dela é o `BXE_TXN=1` (bxe-helpers). Sem `drop` (nada é criado nas tabelas).
+  {
+    id: "700000",
+    arq: {
+      mig: "supabase/migrations/20261231700000_explosao_baixa_ao_salvar.sql",
+      down: "supabase/rollback/20261231700000_explosao_baixa_ao_salvar_down.sql",
+    },
+    sentinela: SIG_SALVAR_EXPLOSAO,
+    MD5: Object.fromEntries(Object.keys(MD5_700_DEPOIS).map((sig) => [sig, { antes: MD5_700_ANTES[sig], depois: MD5_700_DEPOIS[sig] }])),
+    foraDoGancho: true,
   },
 ];
 
@@ -285,6 +304,7 @@ export async function aplicaLossg(
   // as sucessoras registradas (outra frente por cima, ex.: o corvo) entram DEPOIS do 1º tempo e ANTES da chave — só quando se pediu o 1º tempo inteiro (`ate` ≥ o último dele)
   if (ate >= LOSSG_ATE_PADRAO) {
     for (const s of lossgSucessoras(undefined, sucessoras)) {
+      if (s.foraDoGancho) continue; // depende de outra frente (ex.: 700000 exige a Auditoria): quem a aplica é o gancho dela
       if (await blocoViva(c, s, [])) continue; // `[]`: viva = no texto DELA (a sucessora seguinte, se houver, entra no laço)
       try {
         await aplica(c, s.arq.mig);

@@ -420,6 +420,14 @@ export async function withTx(fn: TxFn): Promise<void> {
       await client.query("SET LOCAL lock_timeout = '3s'");
       await aplicaAudg(client, ate, { pular600: process.env.INTEGRACAO_MIG_TXN === "1" });
     }
+    // SALVAR A EXPLOSÃO ENVIADA REFAZ A BAIXA (Deploy B, migration 20261231700000): com BXE_TXN=1 ficam vivas DENTRO desta txn, nesta ordem (a do deploy), a Auditoria até a 620000, o loss até a 440000 e a 700000 (que EXIGE a
+    // Auditoria e redefine, por cima da 420000, 5 funções da Explosão) — ensaio do estado "depois" na suíte inteira sem tocar a cópia (bxe-helpers: `aplicaBxe`; o que já está vivo é pulado; sem o arquivo no disco = só as dependências).
+    // ⚠️ A Auditoria (610000) faz ALTER TABLE em `audit_log`: AccessExclusive até o fim da txn (2ª conexão que escreve em tabela auditada leva 55P03/40P01 FALSOS só neste gancho): um arquivo por vez. `BXE_VERMELHO=1` deixa a 700000 de fora.
+    if (process.env.BXE_TXN === "1") {
+      const { aplicaBxe } = await import("./bxe-helpers");
+      await client.query("SET LOCAL lock_timeout = '3s'");
+      await aplicaBxe(client);
+    }
     await fn(client);
   } finally {
     try {

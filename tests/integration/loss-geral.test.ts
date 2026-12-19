@@ -96,8 +96,8 @@ describe("loss-geral T7 — harness lossg (puro, sem banco)", () => {
   it("`md5LossgSucessor`: pino ANTIGO do md5 de uma função da frente aceita também o DEPOIS; outra função ou outro md5 = só o pinado (nunca troca o pino)", () => {
     const antes = LOSSG_REG["400000"]!.MD5[SIG_SCL].antes!;
     const depois = LOSSG_REG["400000"]!.MD5[SIG_SCL].depois;
-    // com as sucessoras REGISTRADAS (hoje só a 460000 do corvo, por cima da 400000) a cadeia continua: antes → depois da 400000 → depois de cada sucessora; sem elas, só o par da 400000
-    const naCadeia = LOSSG_SUCESSORAS.map((s) => s.MD5[SIG_SCL].depois);
+    // com as sucessoras REGISTRADAS que redefinem esta função (hoje só a 460000 do corvo, por cima da 400000; a 700000 da Explosão mexe em OUTRAS funções) a cadeia continua: antes → depois da 400000 → depois de cada sucessora; sem elas, só o par da 400000
+    const naCadeia = LOSSG_SUCESSORAS.filter((s) => s.MD5[SIG_SCL]).map((s) => s.MD5[SIG_SCL].depois);
     expect(md5LossgSucessor(SIG_SCL, antes, [])).toEqual([antes, depois]);
     expect(md5LossgSucessor(SIG_SCL, antes)).toEqual([antes, depois, ...naCadeia]);
     expect(md5LossgSucessor(SIG_SCL.replace("public.", ""), antes)).toEqual([antes, depois, ...naCadeia]); // com ou sem `public.`
@@ -131,7 +131,7 @@ describe("loss-geral T7 — harness lossg: SUCESSORAS (puro, sem banco)", () => 
     expect(lossgSucessoras(() => false, [a, b])).toEqual([]);
     expect(lossgSucessoras((rel) => rel === b.arq.mig, [a, b]).map((s) => s.id)).toEqual(["470000"]);
     expect(lossgSucessoras(() => true, [a, b]).map((s) => s.id)).toEqual(["460000", "470000"]);
-    expect(lossgSucessoras(() => true).map((s) => s.id)).toEqual(["460000"]); // registro de verdade: hoje so a 460000 do corvo (Task 3 da Fase 2); quem registrar outra atualiza esta linha
+    expect(lossgSucessoras(() => true).map((s) => s.id)).toEqual(["460000", "700000"]); // registro de verdade: a 460000 do corvo (Task 3 da Fase 2) e a 700000 da Explosão (Deploy B, `foraDoGancho`); quem registrar outra atualiza esta linha
   });
 
   it("`ordemDropLossg` (LIFO): a sucessora sai PRIMEIRO; depois os blocos, do último para o primeiro", () => {

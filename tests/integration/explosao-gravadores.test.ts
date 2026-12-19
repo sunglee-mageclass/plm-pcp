@@ -177,8 +177,12 @@ const todasEm = async (c: Client, reg: { MD5: Record<string, { antes: string | n
   }
   return true;
 };
-/** Aplica SÓ a 420000 (a cópia não a tem; com LOSSG_TXN=1 já vem aplicada) — nunca toca `tenant_config`. */
+/**
+ * Aplica SÓ a 420000 (a cópia não a tem; com LOSSG_TXN=1 já vem aplicada) — nunca toca `tenant_config`.
+ * Com as SUCESSORAS por cima (ex.: a 700000, com BXE_TXN=1) o `salvar_explosao` não está no texto da 420000: elas saem primeiro (LIFO), senão a guarda `lossg420_fn` recusa. Sem sucessora viva: no-op.
+ */
 async function aplica420(c: Client) {
+  await voltaSucessorasSePreciso(c);
   if (await todasEm(c, R420, "depois")) return;
   try {
     await aplicarArquivo(c, A420.mig);
@@ -197,6 +201,7 @@ async function aplica430(c: Client) {
 }
 /** Volta a 430000 (se alguma das 5 estiver no DEPOIS) — a ordem LIFO: ela sai ANTES da 420000. */
 async function desfaz430(c: Client) {
+  await voltaSucessorasSePreciso(c); // as sucessoras (ex.: a 700000) saem antes da 430000
   let viva = false;
   for (const [sig, m] of Object.entries(R430.MD5)) if ((await md5De(c, sig)) === m.depois) viva = true;
   if (!viva) return;
@@ -207,6 +212,7 @@ async function desfaz430(c: Client) {
   }
 }
 async function desfaz420(c: Client) {
+  await voltaSucessorasSePreciso(c); // idem: a 420000 só desfaz sobre o texto dela
   try {
     await aplicarArquivo(c, A420.down);
   } finally {
