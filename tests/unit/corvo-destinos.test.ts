@@ -242,6 +242,19 @@ describe("destinosDoCorvo — regras do desenho", () => {
     }
   });
 
+  it("coluna com nome de propriedade do Object (`constructor`, `hasOwnProperty`, `toString`, `__proto__`…) não herda lista do protótipo: não estoura e cai na regra padrão, igual a sem `transicoes`", () => {
+    const base = CASOS_DESTINOS.find((x) => x.nome.startsWith("2."))!;
+    for (const status of ["constructor", "hasOwnProperty", "toString", "valueOf", "__proto__", "isPrototypeOf"]) {
+      const semConfig = rodar({ ...base, status, transicoes: undefined }).r;
+      expect(() => rodar({ ...base, status, transicoes: {} }), status).not.toThrow();
+      expect(rodar({ ...base, status, transicoes: {} }).r, status).toEqual(semConfig);
+    }
+    // a lista PRÓPRIA continua valendo (inclusive vinda de JSON.parse, onde `__proto__` é chave comum)
+    const propria = JSON.parse('{"constructor":["b"],"__proto__":["c"]}') as Record<string, string[]>;
+    expect(rodar({ ...base, status: "constructor", transicoes: propria }).r.seguir.map((d) => d.key)).toEqual(["b"]);
+    expect(rodar({ ...base, status: "__proto__", transicoes: propria }).r.seguir.map((d) => d.key)).toEqual(["c"]);
+  });
+
   it("[RF-1] lista 100% órfã: normalizada = o mesmo card SEM transicoes; crua deixaria o corvo sem destino (por isso todo leitor normaliza)", () => {
     const base = CASOS_DESTINOS.find((x) => x.nome.startsWith("2."))!;
     const c6c = CASOS_DESTINOS.find((x) => x.nome.startsWith("6c."))!;

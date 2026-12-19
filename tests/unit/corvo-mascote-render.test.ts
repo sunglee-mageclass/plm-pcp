@@ -36,7 +36,8 @@ import {
   ANEL_MS, FOLGA_ANEL_PX, RESPIRO_TOPO_PX, anelSeriaCortado, ehMaisAltoQueORolador, useVooDoCorvo,
 } from "@/components/planejamento/planejamento-detail/corvo/useVooDoCorvo";
 import * as TextosDaJanela from "@/components/planejamento/planejamento-detail/corvo/CorvoJanela";
-import { focavelDe } from "@/components/planejamento/planejamento-detail/corvo/foco";
+import { focavelDe, focoEstaLivre } from "@/components/planejamento/planejamento-detail/corvo/foco";
+import { pathDoElemento } from "@/lib/colab/colab-field-path";
 import { CabecalhoSecao } from "@/components/planejamento/planejamento-detail/CabecalhoSecao";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { ReadOnlyScope } from "@/components/RequirePermission";
@@ -923,14 +924,14 @@ describe("useVooDoCorvo — abre a seção, rola e circula (D5)", () => {
     expect(t.q("campo").classList.contains("corvo-anel-dentro")).toBe(false);
   });
 
-  it("[3] o ROLADOR só corta no eixo X (no Y a rolagem do voo dá o espaço); acima do Sheet (role=dialog) nada conta", async () => {
+  it("[3] o ROLADOR olha as PONTAS DO CONTEÚDO no eixo Y (não a borda da tela: a rolagem do voo dá o espaço) e a lateral como sempre; acima do Sheet (role=dialog) nada conta", async () => {
     const t = await montarPalco();
     const rol = t.q("rolavel"), campo = t.q("campo");
     cortar(rol, "auto");
-    medida(rol, { clientWidth: 400, clientHeight: 500 });
+    medida(rol, { clientWidth: 400, clientHeight: 500, scrollTop: 300, scrollHeight: 2000 });
     caixa(rol, 100, 50, 400, 500);
     caixa(t.q("sec-dev"), 100, 50, 400, 500);
-    caixa(campo, 150, 50, 100, 40); // colado no TOPO do rolador, longe das laterais
+    caixa(campo, 150, 50, 100, 40); // colado no TOPO da janela de rolagem, mas já 300 px dentro do conteúdo: a rolagem dá a folga
     await t.voar(A_CAMPO);
     expect(campo.classList.contains("corvo-anel-dentro")).toBe(false);
     await avancar(ANEL_MS);
@@ -947,6 +948,157 @@ describe("useVooDoCorvo — abre a seção, rola e circula (D5)", () => {
     caixa(t.c, 150, 200, 100, 40);
     await t.voar(A_CAMPO);
     expect(campo.classList.contains("corvo-anel-dentro")).toBe(false);
+  });
+
+  it("[3/f] alvo colado no COMEÇO do conteúdo do rolador (o título da 1ª seção, sem nada acima): o anel vai POR DENTRO mesmo antes de rolar — e a fronteira é a folga; o FIM do conteúdo também", async () => {
+    // [topo do alvo na tela, scrollTop] — o rolador começa em y=50; distância ao começo do CONTEÚDO = topo − 50 + scrollTop
+    const casos: Array<[string, number, number, boolean]> = [
+      ["colado no começo do conteúdo (distância 0)", 50, 0, true],
+      ["a 1 px da folga (11 px do começo)", 50 + FOLGA_ANEL_PX - 1, 0, true],
+      ["folga exata (12 px do começo): por fora", 50 + FOLGA_ANEL_PX, 0, false],
+      ["rolou: o mesmo alvo, agora 300 px dentro do conteúdo", 50, 300, false],
+      ["a tela rolou 5 px e o alvo está no topo dela: ainda 5 px do começo do conteúdo", 50, 5, true],
+    ];
+    for (const [nome, topo, rolou, dentro] of casos) {
+      const t = await montarPalco();
+      cortar(t.q("rolavel"), "auto");
+      medida(t.q("rolavel"), { clientWidth: 400, clientHeight: 500, scrollTop: rolou, scrollHeight: 2000 });
+      caixa(t.q("rolavel"), 100, 50, 400, 500);
+      caixa(t.q("sec-dev"), 100, 50, 400, 500);
+      caixa(t.q("campo"), 150, topo, 100, 40);
+      await t.voar(A_CAMPO);
+      expect(t.q("campo").classList.contains("corvo-anel-dentro"), nome).toBe(dentro);
+      await act(async () => root!.unmount()); el!.remove(); root = null;
+    }
+    // o FIM do conteúdo: alvo a < FOLGA do fim do que rola (scrollHeight 2000, rolou 1450, alvo termina na base visível 50+500 → 550−50+1450 = 1950 → 50 px do fim: por fora;
+    // 1995 → 5 px do fim: por dentro). Sem `scrollHeight` medido (sem layout) a ponta de baixo não conta.
+    const fim = [["50 px do fim do conteúdo", 1450, false], ["5 px do fim do conteúdo", 1495, true]] as const;
+    for (const [nome, rolou, dentro] of fim) {
+      const t = await montarPalco();
+      cortar(t.q("rolavel"), "auto");
+      medida(t.q("rolavel"), { clientWidth: 400, clientHeight: 500, scrollTop: rolou, scrollHeight: 2000 });
+      caixa(t.q("rolavel"), 100, 50, 400, 500);
+      caixa(t.q("sec-dev"), 100, 50, 400, 500);
+      caixa(t.q("campo"), 150, 500, 100, 50); // base do alvo na base da janela de rolagem (550)
+      await t.voar(A_CAMPO);
+      expect(t.q("campo").classList.contains("corvo-anel-dentro"), nome).toBe(dentro);
+      await act(async () => root!.unmount()); el!.remove(); root = null;
+    }
+    const t = await montarPalco(); // sem layout (scrollHeight 0): só vale o começo
+    cortar(t.q("rolavel"), "auto");
+    medida(t.q("rolavel"), { clientWidth: 400, clientHeight: 500, scrollTop: 300 });
+    caixa(t.q("rolavel"), 100, 50, 400, 500);
+    caixa(t.q("sec-dev"), 100, 50, 400, 500);
+    caixa(t.q("campo"), 150, 500, 100, 50);
+    await t.voar(A_CAMPO);
+    expect(t.q("campo").classList.contains("corvo-anel-dentro")).toBe(false);
+  });
+
+  // ── revisão do desenho: ONDE vai o foco depois do voo ─────────────────────────────────────────────────────────────────
+  // Palco com o cabeçalho de verdade (`CabecalhoSecao`), um "i" de ajuda ANTES do campo, a ligação de presença da coedição (`pathDoElemento`, a mesma do
+  // `onFocusCapture` do Sheet) e um 2º campo "de outra pessoa" para o caso de o foco já estar noutro lugar.
+  function PalcoFoco({ api, anunciar, desabilitado = false, marca = true }: { api: { atual: Api | null }; anunciar: (p: string | null) => void; desabilitado?: boolean; marca?: boolean }) {
+    const scopeRef = useRef<HTMLDivElement>(null);
+    const v = useVooDoCorvo({ scopeRef: scopeRef as RefObject<HTMLElement | null>, abrirSecao: () => {} });
+    useEffect(() => { api.atual = v; });
+    return createElement("div", { role: "dialog" },
+      createElement("div", {
+        ref: scopeRef,
+        onFocusCapture: (e: { target: EventTarget }) => { const sc = scopeRef.current; anunciar(sc ? pathDoElemento(e.target as HTMLElement, sc) : null); },
+      },
+        createElement("section", { "data-secao": "desenvolvimento", "data-testid": "sec" },
+          createElement(CabecalhoSecao, { aberto: true, onAlternar: () => {}, titulo: "Desenvolvimento", numero: 2 }),
+          createElement("div", { className: "grid gap-1", ...(marca ? { "data-corvo-alvo": "data_desenho_tecnico" } : {}), "data-testid": "alvo" },
+            createElement("label", { htmlFor: "f-desenho" }, "Data do desenho técnico"),
+            createElement("span", { role: "button", tabIndex: 0, "aria-label": "Sobre este campo", "data-testid": "ajuda" }, "i"),
+            createElement("input", { id: "f-desenho", "data-testid": "campo", disabled: desabilitado })),
+          createElement("input", { id: "f-outro", "aria-label": "Outro campo", "data-testid": "outro" })),
+        createElement("section", { "data-secao": "tecidos", "data-testid": "sec-tecidos" },
+          createElement("button", { type: "button", "data-corvo-alvo": "enviar_ordem", "data-testid": "botao-marcado" }, "Enviar"))),
+      // o que a janela do corvo deixa na tela enquanto fecha (o item clicado ainda tem o foco) e o botão do corvo
+      createElement("div", { "data-testid": "corvo-janela" }, createElement("button", { type: "button", "data-testid": "item-da-janela" }, "Data do desenho técnico")),
+      createElement("button", { type: "button", "data-testid": "corvo-botao" }, "corvo"));
+  }
+  const montarFoco = async (o: { desabilitado?: boolean; marca?: boolean } = {}) => {
+    const api: { atual: Api | null } = { atual: null };
+    const anunciados: Array<string | null> = [];
+    const m = await montar(createElement(PalcoFoco, { api, anunciar: (p) => anunciados.push(p), ...o }));
+    const q = (id: string) => m.c.querySelector<HTMLElement>(`[data-testid="${id}"]`)!;
+    const titulo = () => m.c.querySelector<HTMLElement>("[data-corvo-cabecalho]")!;
+    const voar = async (alvo: AlvoCorvo) => { await act(async () => { api.atual!.voarAte(alvo); }); await avancar(40); };
+    return { ...m, api, anunciados, q, titulo, voar };
+  };
+  const SECAO_SEM_MARCA: AlvoCorvo = { tipo: "secao", secao: "desenvolvimento", alvo: "tecido_planejado" };
+
+  it("[foco] SEÇÃO como alvo: o foco vai ao TÍTULO (tabindex -1, fora da ordem do Tab), nenhum campo recebe foco e a coedição não anuncia travamento de campo", async () => {
+    const t = await montarFoco({ marca: false });
+    await t.voar(SECAO_SEM_MARCA);
+    expect(t.titulo().getAttribute("tabindex")).toBe("-1");
+    expect(document.activeElement).toBe(t.titulo());
+    for (const id of ["campo", "outro"]) expect(document.activeElement, id).not.toBe(t.q(id));
+    expect(document.activeElement).not.toBe(t.q("ajuda"));
+    // o `onFocusCapture` do Sheet: o foco no título dá path NULO (não é campo) — nada vira lock de campo para os outros editores
+    expect(t.anunciados).toEqual([null]);
+    expect(t.anunciados.every((p) => p === null)).toBe(true);
+  });
+
+  it("[foco] a seção como alvo vence até uma marca: `tipo: 'secao'` com `data-corvo-alvo` achado continua no TÍTULO (nunca no 1º input da seção)", async () => {
+    const t = await montarFoco(); // este palco TEM a marca `data_desenho_tecnico` num wrapper com um input dentro
+    await t.voar({ tipo: "secao", secao: "desenvolvimento", alvo: "data_desenho_tecnico" });
+    expect(document.activeElement).toBe(t.titulo());
+    expect(t.anunciados.every((p) => p === null)).toBe(true);
+  });
+
+  it("[foco] CAMPO com marca própria: o foco vai ao campo (não ao título, não ao 'i' que vem antes dele) e a coedição anuncia ESSE campo", async () => {
+    const t = await montarFoco();
+    await t.voar({ tipo: "campo", secao: "desenvolvimento", alvo: "data_desenho_tecnico" });
+    expect(document.activeElement).toBe(t.q("campo"));
+    expect(t.anunciados).toEqual(["id:f-desenho"]);
+  });
+
+  it("[foco] BOTÃO com marca própria (rodapé / Aprovação de custo): o foco vai ao botão", async () => {
+    const t = await montarFoco();
+    await t.voar({ tipo: "botao", secao: "tecidos", alvo: "enviar_ordem" });
+    expect(document.activeElement).toBe(t.q("botao-marcado"));
+  });
+
+  it("[foco] LEITOR (campo desabilitado): o foco vai ao TÍTULO da seção, não ao 'i' de ajuda (que abriria a dica sozinha) e não some no BODY", async () => {
+    const t = await montarFoco({ desabilitado: true });
+    await t.voar({ tipo: "campo", secao: "desenvolvimento", alvo: "data_desenho_tecnico" });
+    expect(document.activeElement).toBe(t.titulo());
+    expect(document.activeElement).not.toBe(t.q("ajuda"));
+    expect(t.anunciados.every((p) => p === null)).toBe(true);
+  });
+
+  it("[foco/a] se a pessoa foi para OUTRO campo durante os 2 quadros de espera, o voo não toma o foco dela (campo, seção e leitor)", async () => {
+    for (const [nome, o, alvo] of [
+      ["campo", {}, { tipo: "campo", secao: "desenvolvimento", alvo: "data_desenho_tecnico" }],
+      ["seção", { marca: false }, SECAO_SEM_MARCA],
+      ["leitor", { desabilitado: true }, { tipo: "campo", secao: "desenvolvimento", alvo: "data_desenho_tecnico" }],
+    ] as Array<[string, { desabilitado?: boolean; marca?: boolean }, AlvoCorvo]>) {
+      const t = await montarFoco(o);
+      await act(async () => { t.api.atual!.voarAte(alvo); }); // clicou no item; o voo espera 2 quadros
+      await act(async () => { t.q("outro").focus(); }); // …e a pessoa clicou noutro campo nesse intervalo
+      await avancar(40);
+      expect(document.activeElement, nome).toBe(t.q("outro"));
+      expect(t.anunciados, nome).toEqual(["id:f-outro"]); // só o campo dela; o voo não anunciou nada
+      // o anel e a rolagem do voo seguem (só o FOCO é respeitado)
+      expect(t.c.querySelector(".corvo-anel"), nome).not.toBeNull();
+      await act(async () => root!.unmount()); el!.remove(); root = null;
+    }
+  });
+
+  it("[foco/a] o foco 'livre' que o voo pode tomar: BODY, o item da janela do corvo (ela ainda está fechando) e o botão do corvo — qualquer outro lugar não", async () => {
+    const t = await montarFoco();
+    expect(focoEstaLivre()).toBe(true); // BODY
+    for (const [id, livre] of [["item-da-janela", true], ["corvo-botao", true], ["outro", false], ["ajuda", false], ["campo", false]] as const) {
+      await act(async () => { t.q(id).focus(); });
+      expect(focoEstaLivre(), id).toBe(livre);
+    }
+    // e com o item da janela em foco o voo leva o foco ao campo normalmente
+    await act(async () => { t.q("item-da-janela").focus(); });
+    await t.voar({ tipo: "campo", secao: "desenvolvimento", alvo: "data_desenho_tecnico" });
+    expect(document.activeElement).toBe(t.q("campo"));
   });
 
   it("voarAte tem identidade estável entre renders (o Sheet re-renderiza a cada tecla)", async () => {
@@ -1189,8 +1341,8 @@ describe("CorvoJanela — onde fica o foco (itens 2 e 4)", () => {
     expect(ativo()).toBe(campo);
   });
 
-  it("[2] campo que não aceita foco (quem só VÊ o card: tudo desabilitado) → o foco fica no corvo, não no BODY", async () => {
-    await montar(createElement(Controlada, { desabilitado: true, comAjuda: false }));
+  it("[2] campo que não aceita foco (quem só VÊ o card: tudo desabilitado) → o foco fica no corvo, não no BODY — e nunca vai ao 'i' de ajuda (a dica abriria sozinha)", async () => {
+    await montar(createElement(Controlada, { desabilitado: true }));
     await esperar();
     await clicar(botao(TEXTO_SIM)!); await esperar();
     await clicar(botao("Data Desenho Técnico")!);
@@ -1331,6 +1483,16 @@ describe("CabecalhoSecao — a marca que o voo usa para levar o TÍTULO ao topo 
     expect(c.querySelectorAll("[data-corvo-cabecalho]")).toHaveLength(1);
   });
 
+  it("o cabeçalho aceita foco POR PROGRAMA e fica fora do Tab (tabindex -1); quem o Tab alcança é o botão de dentro — e ele não é campo para a coedição", async () => {
+    const { c } = await montar(createElement(CabecalhoSecao, { aberto: true, onAlternar: () => {}, titulo: "Desenvolvimento", numero: 2 }));
+    const marca = c.querySelector<HTMLElement>("[data-corvo-cabecalho]")!;
+    expect(marca.getAttribute("tabindex")).toBe("-1");
+    expect(c.querySelector('[data-testid="cabecalho-secao"]')!.getAttribute("tabindex")).toBe("0");
+    marca.focus();
+    expect(document.activeElement).toBe(marca);
+    expect(pathDoElemento(marca, c)).toBeNull();
+  });
+
   it("as 2 famílias de seção do Sheet (`Secao` e `SecaoBom`, as que têm `data-secao`) usam esse mesmo cabeçalho — e o voo procura exatamente essa marca", () => {
     for (const rel of ["src/components/planejamento/planejamento-detail/campos.tsx", "src/components/planejamento/planejamento-detail/ficha/secoes/SecaoBom.tsx"]) {
       const f = semComentarios(ler(rel));
@@ -1344,11 +1506,11 @@ describe("CabecalhoSecao — a marca que o voo usa para levar o TÍTULO ao topo 
 describe("focavelDe — quem recebe o foco dentro do alvo (item 2)", () => {
   const monta = (html: string) => { const d = document.createElement("div"); d.innerHTML = html; document.body.appendChild(d); return d; };
 
-  it("o campo (input/select/textarea) vence o 'i' de ajuda (role=button) que vem ANTES dele; sem campo, o botão; sem botão, o resto", () => {
+  it("o campo (input/select/textarea) vence o 'i' de ajuda (role=button) que vem ANTES dele; sem campo, o botão; sem botão, o link; o 'i' sozinho nunca", () => {
     expect(focavelDe(monta('<span role="button" tabindex="0" id="aj">i</span><input id="in">'))!.id).toBe("in");
     expect(focavelDe(monta('<span role="button" tabindex="0" id="aj">i</span><textarea id="ta"></textarea>'))!.id).toBe("ta");
     expect(focavelDe(monta('<span role="button" tabindex="0" id="aj">i</span><button id="bt">Escolher</button>'))!.id).toBe("bt");
-    expect(focavelDe(monta('<p>texto</p><span role="button" tabindex="0" id="aj">i</span>'))!.id).toBe("aj");
+    expect(focavelDe(monta('<p>texto</p><span role="button" tabindex="0" id="aj">i</span>'))).toBeNull(); // o "i" de ajuda NUNCA recebe o foco do voo
     expect(focavelDe(monta('<a href="/x" id="lk">abrir</a>'))!.id).toBe("lk");
   });
 
@@ -1363,5 +1525,20 @@ describe("focavelDe — quem recebe o foco dentro do alvo (item 2)", () => {
     expect(focavelDe(monta('<select id="espelho" tabindex="-1" aria-hidden="true"></select><button id="gatilho">Escolher</button>'))!.id).toBe("gatilho");
     expect(focavelDe(monta('<input type="hidden" id="h"><span role="button" tabindex="0" aria-disabled="true">i</span>'))).toBeNull();
     expect(focavelDe(monta("<p>só texto</p>"))).toBeNull();
+  });
+
+  it("[b] não escolhe o que está ESCONDIDO: `hidden`, display:none nele ou num ancestral, visibility:hidden — vai ao próximo que a pessoa vê (ex.: o <input type=file> escondido do envio de foto)", () => {
+    expect(focavelDe(monta('<input id="a" hidden><input id="b">'))!.id).toBe("b");
+    expect(focavelDe(monta('<input id="a" style="display:none"><input id="b">'))!.id).toBe("b");
+    expect(focavelDe(monta('<div style="display:none"><input id="a"></div><input id="b">'))!.id).toBe("b");
+    expect(focavelDe(monta('<div hidden><input id="a"></div><input id="b">'))!.id).toBe("b");
+    expect(focavelDe(monta('<input id="a" style="visibility:hidden"><input id="b">'))!.id).toBe("b");
+    expect(focavelDe(monta('<input type="file" id="a" style="display:none"><button id="gatilho">Enviar foto</button>'))!.id).toBe("gatilho"); // a camada seguinte, se nenhum campo se vê
+    expect(focavelDe(monta('<input id="a" style="display:none">'))).toBeNull();
+    // o próprio alvo escondido não vale; o alvo visível com ancestral escondido (accordion fechado) também não
+    expect(focavelDe(monta('<div style="display:none"><input id="a"></div>').querySelector<HTMLElement>("#a")!)).toBeNull();
+    expect(focavelDe(monta('<input id="a" hidden>').querySelector<HTMLElement>("#a")!)).toBeNull();
+    // controle: visível continua valendo
+    expect(focavelDe(monta('<div style="display:block"><input id="a" style="visibility:visible"></div>'))!.id).toBe("a");
   });
 });

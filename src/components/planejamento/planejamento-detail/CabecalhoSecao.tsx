@@ -15,8 +15,10 @@ export function CabecalhoSecao({ aberto, onAlternar, titulo, numero, selo }: {
   selo?: ReactNode;
 }) {
   return (
-    // `data-corvo-cabecalho`: o corvo leva ESTA linha ao topo e a circula quando o alvo é a seção inteira e ela não cabe na tela (`useVooDoCorvo`).
-    <div className="flex items-center gap-2 border-b pb-1.5" data-corvo-cabecalho>
+    // `data-corvo-cabecalho`: o corvo leva ESTA linha ao topo e a circula quando o alvo é a seção inteira e ela não cabe na tela, e põe o foco do teclado nela
+    // quando o alvo é a seção (`useVooDoCorvo`). `tabIndex={-1}`: recebe foco POR PROGRAMA, mas fica fora da ordem do Tab (o botão de dentro é quem o Tab alcança)
+    // e não é campo — a coedição (`pathDoElemento`) não anuncia travamento nenhum por causa dela.
+    <div className="flex items-center gap-2 border-b pb-1.5" data-corvo-cabecalho tabIndex={-1}>
       <BotaoNavegacao
         onAtivar={onAlternar}
         aria-expanded={aberto}
