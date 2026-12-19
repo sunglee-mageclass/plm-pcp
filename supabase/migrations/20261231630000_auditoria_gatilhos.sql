@@ -21,7 +21,7 @@
 --   user_permissions (apaga e regrava = secao da 640000, `set_user_permissions`). papel_permissoes ENTRA (revisao I1): `salvar_papel` e `excluir_papel` a calam e gravam o proprio registro; a API direta grava 1 linha por pagina.
 --   Loja nova (_seed_tenant_defaults) passa a gerar 1 registro `criou` por categoria/tipo semeado; reset de loja nao grava (session_replication_role = replica).
 -- ACCEPTED-MD5 (md5 do pg_get_functiondef; funcoes NOVAS, sem ANTES):
---   fn_audit_oc_tecido_item()  DEPOIS fca471fd7ee5b1cdc391a4d65613ae69
+--   fn_audit_oc_tecido_item()  DEPOIS e2ef43f575cb316e75614a18b13fd4f9
 --   fn_audit_oc_excluida()     DEPOIS 36c2884668ed231603346a80cf476408
 -- Guarda: a 620000 esta viva (fn_audit no texto dela, md5 2b907aa7457ce5b39c94fa80b5f56ce1, e a _audit_acao, _audit_verbo e _audit_ficha existem); todas as tabelas existem; gatilho de mesmo nome com OUTRA funcao, OUTROS eventos, outro
 -- momento ou outro filtro (a DEFINICAO inteira: eventos, AFTER por linha, WHEN e a lista de chaves dele) = P0001 `audg630_conflito`; uma das 2 funcoes novas ja existindo com texto desconhecido = P0001
@@ -49,7 +49,7 @@ BEGIN
     RAISE EXCEPTION 'audg630_620: fn_audit fora do texto da 20261231620000 (md5 %) - aplique a 620000 antes; nada foi mudado', v USING ERRCODE = 'P0001';
   END IF;
   FOR r IN SELECT * FROM (VALUES
-      ('public.fn_audit_oc_tecido_item()', 'fca471fd7ee5b1cdc391a4d65613ae69'),
+      ('public.fn_audit_oc_tecido_item()', 'e2ef43f575cb316e75614a18b13fd4f9'),
       ('public.fn_audit_oc_excluida()', '36c2884668ed231603346a80cf476408')
     ) AS x(sig, depois) LOOP
     IF to_regprocedure(r.sig) IS NOT NULL AND md5(pg_get_functiondef(to_regprocedure(r.sig))) <> r.depois THEN
@@ -255,14 +255,15 @@ BEGIN
   v_verbo := public._audit_verbo(TG_TABLE_NAME, v_acao, v_dados);
 
   -- "<numero da OC ou codigo do rolo> - <material - cor>" (o mesmo nome do registro de secao; sem preco, nunca)
-  SELECT btrim(coalesce(a.nome, '') || CASE WHEN x.cor <> '' THEN ' - ' || x.cor ELSE '' END)
+  -- Os nomes so vem de cadastro DA LOJA da OC (v_tenant, a da OC-mae): id de outra loja vira o rotulo fixo "(cadastro nao encontrado)", nunca o nome dela. Cadastro global (loja nula) continua valendo.
+  SELECT btrim(coalesce(CASE WHEN nullif(v_row ->> 'artigo_id', '') IS NOT NULL AND a.id IS NULL THEN '(cadastro não encontrado)' ELSE a.nome END, '') || CASE WHEN x.cor <> '' THEN ' - ' || x.cor ELSE '' END)
     INTO v_nome
     FROM (SELECT 1) AS s
-    LEFT JOIN public.artigos a ON a.id = nullif(v_row ->> 'artigo_id', '')::uuid
-    LEFT JOIN public.variantes_tecido vt ON vt.id = nullif(v_row ->> 'variante_tecido_id', '')::uuid
-    LEFT JOIN public.cores c ON c.id = vt.cor_id
-    LEFT JOIN public.cores_apelido ca ON ca.id = vt.cor_apelido_id
-    CROSS JOIN LATERAL (SELECT btrim(coalesce(c.nome, vt.nome_variante, '') || coalesce(' (' || ca.nome || ')', '')) AS cor) x;
+    LEFT JOIN public.artigos a ON a.id = nullif(v_row ->> 'artigo_id', '')::uuid AND coalesce(a.tenant_id, v_tenant) = v_tenant
+    LEFT JOIN public.variantes_tecido vt ON vt.id = nullif(v_row ->> 'variante_tecido_id', '')::uuid AND coalesce(vt.tenant_id, v_tenant) = v_tenant
+    LEFT JOIN public.cores c ON c.id = vt.cor_id AND coalesce(c.tenant_id, v_tenant) = v_tenant
+    LEFT JOIN public.cores_apelido ca ON ca.id = vt.cor_apelido_id AND coalesce(ca.tenant_id, v_tenant) = v_tenant
+    CROSS JOIN LATERAL (SELECT btrim(CASE WHEN nullif(v_row ->> 'variante_tecido_id', '') IS NOT NULL AND vt.id IS NULL THEN '(cadastro não encontrado)' WHEN vt.cor_id IS NOT NULL AND c.id IS NULL THEN '(cadastro não encontrado)' ELSE coalesce(c.nome, vt.nome_variante, '') END || CASE WHEN vt.cor_apelido_id IS NOT NULL AND ca.id IS NULL THEN ' ' || '(cadastro não encontrado)' ELSE coalesce(' (' || ca.nome || ')', '') END) AS cor) x;
   v_rot := array_to_string(ARRAY[nullif(coalesce(nullif(v_num, ''), v_cod, ''), ''), nullif(v_nome, '')], ' - ');
   v_desc := CASE v_verbo WHEN 'criou' THEN 'Criou' WHEN 'excluiu' THEN 'Excluiu' ELSE 'Editou' END
             || ' Item da OC de Tecido' || CASE WHEN coalesce(v_rot, '') <> '' THEN ' "' || v_rot || '"' ELSE '' END;
@@ -468,7 +469,7 @@ BEGIN
     RAISE EXCEPTION 'audg630_pos: as tabelas SEGURADAS (sem tenant_id) nao podem ter o gatilho do fn_audit (a de tecido tem a funcao propria)' USING ERRCODE = 'P0001';
   END IF;
   FOR r IN SELECT * FROM (VALUES
-      ('public.fn_audit_oc_tecido_item()', 'fca471fd7ee5b1cdc391a4d65613ae69'),
+      ('public.fn_audit_oc_tecido_item()', 'e2ef43f575cb316e75614a18b13fd4f9'),
       ('public.fn_audit_oc_excluida()', '36c2884668ed231603346a80cf476408')
     ) AS x(sig, depois) LOOP
     IF md5(pg_get_functiondef(to_regprocedure(r.sig))) <> r.depois

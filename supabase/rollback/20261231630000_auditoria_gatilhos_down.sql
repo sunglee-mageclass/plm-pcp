@@ -14,14 +14,14 @@ DECLARE
   r record;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-      ('public.set_user_permissions(uuid,uuid,jsonb)', '70169b8a893e7bf19ab0c4a6f19d6127'),
+      ('public.set_user_permissions(uuid,uuid,jsonb)', '7216399024d4fc2a01f726bf2f8a95cb'),
       ('public.salvar_papel(uuid,uuid,text,text,jsonb)', '4bb5049a62c38f58b1ab47b325270049'),
-      ('public.aprovar_servico_mo(uuid,uuid,boolean,text)', 'a24f7bc06f94b9f5fbfa63ff9e33a822'),
+      ('public.aprovar_servico_mo(uuid,uuid,boolean,text)', '719b5aab87af9b6b01ab295f5b6b4f84'),
       ('public.reprocessar_faltas_corte(uuid)', '47a852b5ba5e19c9d654af85602aed3e'),
       ('public.integracao_gerar_json_confirmar(uuid,jsonb)', 'f2c7b948efd447c7a9ce8849327f5266'),
       ('public.salvar_plan_tecido_cards(uuid,jsonb,integer,jsonb)', '9e71aba7c5cb8a06adc6614799c43144'),
       ('public.excluir_loja(uuid)', 'b67e0568e8d5de6572ff0c38ec20796f'),
-      ('public.excluir_papel(uuid,uuid)', '5b32820aeb6b3dc3a5373dd732414c39'),
+      ('public.excluir_papel(uuid,uuid)', '2d43168924e7fcebc0541f469c96d00a'),
       ('public._markup_arquitetura_salvar_core(uuid,text,uuid,uuid,uuid,uuid,numeric[],jsonb)', '0bdc663da768f1feda8f97e425c8f947'),
       ('public._armario_salvar_core(uuid,uuid,uuid,text,integer,text,jsonb)', '8c0dd1c2d498ccfc5f5a3d5d89039ef1'),
       ('public._armario_duplicar_core(uuid,text)', 'eb902c14c16bf6e77ab85f4377ddcf94'),
@@ -35,10 +35,10 @@ BEGIN
       ('public.regerar_skus_loja_aplicar(uuid,jsonb)', 'f911af1bf50c83d5104be804abfc6ee0'),
       ('public._audit_perms_snap(text,uuid)', 'd0d6a1776f74b84002fb3cfd10dc0f0b'),
       ('public._audit_perms_dif(jsonb,jsonb)', '0f087083b54bb3879ee4ac0419125c72'),
-      ('public._audit_oc_itens_foto(text,uuid)', 'c21a0db94ef665e4fb7d3bd16d0d6139'),
+      ('public._audit_oc_itens_foto(text,uuid)', 'a2c60382a4ffceba2e27226fe8a14267'),
       ('public._audit_oc_itens_registrar(text,uuid,jsonb)', 'ce862598467b450bce9a94c7ff877933'),
       ('public._audit_oc_itens_excluida(text,uuid)', 'a8d8ef077e92344a140dc224ca3559a0'),
-      ('public._audit_secao_foto(text,jsonb)', '606ff300f25f814d34ebe5901d3a0003'),
+      ('public._audit_secao_foto(text,jsonb)', '2bbba043ae44a47ce0b756316661678b'),
       ('public._audit_secao_registrar(text,jsonb,jsonb)', 'd785213785fa1c534425dafe8c5c4cb3')
     ) AS x(sig, depois) LOOP
     IF to_regprocedure(r.sig) IS NOT NULL AND md5(pg_get_functiondef(to_regprocedure(r.sig))) = r.depois THEN

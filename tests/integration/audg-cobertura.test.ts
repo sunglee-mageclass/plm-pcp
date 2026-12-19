@@ -139,6 +139,44 @@ const INSERE: Record<(typeof CATALOGOS)[number], Ins> = {
 /** Um card (modelo) e uma coleção mínimos, para as tabelas que penduram neles. */
 const modeloTeste = (c: Client, n: string): Promise<string> => id1(c, `INSERT INTO public.modelos (tenant_id, nome, origem, status_planejamento) VALUES ($1, $2, 'interno', 'planejado') RETURNING id`, [T, n]);
 const colecaoTeste = (c: Client, n: string): Promise<string> => id1(c, `INSERT INTO public.colecoes (tenant_id, nome) VALUES ($1, $2) RETURNING id`, [T, n]);
+
+// ───────────────────────── rodada 2: o nome de cadastro de OUTRA loja nunca vai para a Auditoria desta ─────────────────────────
+/** O nome que NENHUM registro de fora da loja vizinha pode conter. */
+const SEGREDO = "AUDG3 SEGREDO-OUTRA-LOJA";
+/** O que a Auditoria escreve no lugar do nome quando o id não é de um cadastro DA LOJA do registro. */
+const ROTULO = "(cadastro não encontrado)";
+type Vizinha = {
+  loja: string; cor: string; artigo: string; variante_tecido: string; aviamento: string; variante_aviamento: string; etiqueta: string; variante_etiqueta: string;
+  linha: string; categoria: string; categoria_tecido: string; subcategoria_tecido: string; categoria_fornecedor: string; categoria_terceirizado: string; modelo: string;
+};
+/** Uma 2ª loja (na mesma txn) com um cadastro de cada tipo que as fotos da Auditoria leem pelo nome; todos com o nome secreto. */
+async function lojaVizinha(c: Client): Promise<Vizinha> {
+  const loja = await id1(c, `INSERT INTO public.tenants (nome) VALUES ('AUDG3 Loja vizinha') RETURNING id`, []);
+  const q = (sql: string, p: unknown[]) => id1(c, sql, p);
+  const cor = await q(`INSERT INTO public.cores (tenant_id, nome) VALUES ($1, $2) RETURNING id`, [loja, SEGREDO + " cor"]);
+  const artigo = await q(`INSERT INTO public.artigos (tenant_id, nome, unidade_medida, preco) VALUES ($1, $2, 'metro', 10) RETURNING id`, [loja, SEGREDO + " artigo"]);
+  const aviamento = await q(`INSERT INTO public.aviamentos (tenant_id, codigo_nome) VALUES ($1, $2) RETURNING id`, [loja, SEGREDO + " aviamento"]);
+  const etiqueta = await q(`INSERT INTO public.etiquetas (tenant_id, nome) VALUES ($1, $2) RETURNING id`, [loja, SEGREDO + " etiqueta"]);
+  const catTec = await q(`INSERT INTO public.categorias_tecido (tenant_id, nome) VALUES ($1, $2) RETURNING id`, [loja, SEGREDO + " cat tecido"]);
+  return {
+    loja, cor, artigo, aviamento, etiqueta, categoria_tecido: catTec,
+    variante_tecido: await q(`INSERT INTO public.variantes_tecido (tenant_id, artigo_id, cor_id) VALUES ($1, $2, $3) RETURNING id`, [loja, artigo, cor]),
+    variante_aviamento: await q(`INSERT INTO public.variantes_aviamento (tenant_id, aviamento_id, cor_id) VALUES ($1, $2, $3) RETURNING id`, [loja, aviamento, cor]),
+    variante_etiqueta: await q(`INSERT INTO public.variantes_etiqueta (tenant_id, etiqueta_id, tamanho, cor_id) VALUES ($1, $2, 'G', $3) RETURNING id`, [loja, etiqueta, cor]),
+    linha: await q(`INSERT INTO public.linhas (tenant_id, nome) VALUES ($1, $2) RETURNING id`, [loja, SEGREDO + " linha"]),
+    categoria: await q(`INSERT INTO public.categorias_produto (tenant_id, nome) VALUES ($1, $2) RETURNING id`, [loja, SEGREDO + " categoria"]),
+    subcategoria_tecido: await q(`INSERT INTO public.subcategorias_tecido (tenant_id, nome, categoria_tecido_id) VALUES ($1, $2, $3) RETURNING id`, [loja, SEGREDO + " subcat tecido", catTec]),
+    categoria_fornecedor: await q(`INSERT INTO public.categorias_fornecedor (tenant_id, nome) VALUES ($1, $2) RETURNING id`, [loja, SEGREDO + " cat fornecedor"]),
+    categoria_terceirizado: await q(`INSERT INTO public.categorias_terceirizado (tenant_id, nome, etapa) VALUES ($1, $2, 'ate_costura') RETURNING id`, [loja, SEGREDO + " servico"]),
+    modelo: await q(`INSERT INTO public.modelos (tenant_id, nome, origem, status_planejamento) VALUES ($1, $2, 'interno', 'planejado') RETURNING id`, [loja, SEGREDO + " modelo"]),
+  };
+}
+/** Quantos registros de auditoria FORA da loja vizinha (nome, descrição, dados, rótulo) levam o nome secreto dela. Tem de ser 0: o cadastro dela só pode aparecer nos registros dela mesma. */
+const vazou = async (c: Client, loja: string): Promise<number> =>
+  (await um<{ n: number }>(c,
+    `SELECT count(*)::int AS n FROM public.audit_log WHERE tenant_id IS DISTINCT FROM $1::uuid
+        AND (coalesce(descricao, '') ILIKE '%' || $2 || '%' OR coalesce(dados::text, '') ILIKE '%' || $2 || '%' OR coalesce(rotulo, '') ILIKE '%' || $2 || '%' OR coalesce(user_nome, '') ILIKE '%' || $2 || '%')`,
+    [loja, SEGREDO])).n;
 /** O campo de TEXTO que o teste altera em cada tabela (a regra de negócio dela). */
 const CAMPO: Record<(typeof CATALOGOS)[number], string> = Object.fromEntries(
   CATALOGOS.map((t) => [
@@ -845,6 +883,49 @@ describe.skipIf(!RODA)("auditoria global — 630000 (gatilhos) e 640000 (ações
           expect(it.descricao).not.toMatch(/5[.,]5|R\$/);
           const tabItens = id === "tecido" ? "ocs_tecido_itens" : id === "aviamento" ? "ocs_aviamento_itens" : "ocs_etiqueta_itens";
           expect(await total(c, tabItens), "nenhuma linha por item na tabela de itens").toBe(0);
+        });
+      });
+    }
+
+    for (const id of ["tecido", "aviamento", "insumo"] as const) {
+      it(`nome só da loja da OC (${id}): material e cor de OUTRA loja nos itens saem como "${ROTULO}" na foto e no registro — o nome da outra loja não vaza`, async () => {
+        await withTx(async (c) => {
+          await aplica(c);
+          const viz = await lojaVizinha(c);
+          await comoUsuario(c);
+          const f = await monta(c, id);
+          const [o1, o2] = f.ops;
+          const oc = await f.salva(c, null, [f.payload({ op: o1, qp: 10 }), f.payload({ op: o2, qp: 20 })]);
+          const colVar = f.colVar;
+          const varViz = { tecido: viz.variante_tecido, aviamento: viz.variante_aviamento, insumo: viz.variante_etiqueta }[id];
+          const matViz = { tecido: viz.artigo, aviamento: viz.aviamento, insumo: viz.etiqueta }[id];
+          const colMat = { tecido: "artigo_id", aviamento: "aviamento_id", insumo: "etiqueta_id" }[id];
+          const tabItens = { tecido: "ocs_tecido_itens", aviamento: "ocs_aviamento_itens", insumo: "ocs_etiqueta_itens" }[id];
+          const colOc = { tecido: "oc_tecido_id", aviamento: "oc_aviamento_id", insumo: "oc_etiqueta_id" }[id];
+          // (1) a VARIANTE do item 1 passa a ser a da outra loja (o payload da tela é livre; tecido e insumo não conferem a loja da variante no Salvar)
+          const item1 = deOp(f, await f.estado(c, oc), o1).id;
+          await c.query(`UPDATE public.${tabItens} SET ${colVar} = $2 WHERE id = $1`, [item1, varViz]);
+          if (id !== "aviamento") {
+            // um Salvar de verdade (só a quantidade muda): o registro sai com o rótulo, nunca com o nome da outra loja
+            const est = await f.estado(c, oc);
+            deOp(f, est, { ...o1, vid: varViz }).quantidade_pedida = 99;
+            await f.salva(c, oc, est);
+            const l = await doItens(c, f, oc);
+            const ult = l[l.length - 1];
+            expect(Object.keys(ult.dados).some((k) => k.includes(ROTULO)), `${id}: o item aparece com o rótulo: ${JSON.stringify(Object.keys(ult.dados))}`).toBe(true);
+            expect(JSON.stringify(ult.dados) + ult.descricao).not.toContain(SEGREDO);
+          }
+          // (2) o MATERIAL também (a foto direta: o Salvar recusa material de outra loja, mas a linha pode vir de outro caminho)
+          await c.query(`UPDATE public.${tabItens} SET ${colMat} = $2 WHERE id = $1`, [item1, matViz]);
+          comoFoto: {
+            await semClaims(c);
+            const foto = (await um<{ f: Record<string, { nome: string }> }>(c, `SELECT public._audit_oc_itens_foto($1, $2::uuid) AS f`, [id, oc])).f;
+            expect(foto[item1].nome, `${id}: o material e a cor da outra loja viram o rótulo`).toContain(ROTULO);
+            expect(JSON.stringify(foto)).not.toContain(SEGREDO);
+            expect(foto[deOp(f, await f.estado(c, oc), o2).id].nome, "o item que é da loja continua com o nome de verdade").toBe(o2.label);
+            expect((await um<{ n: number }>(c, `SELECT count(*)::int AS n FROM public.${tabItens} WHERE ${colOc} = $1`, [oc])).n).toBe(2);
+          }
+          expect(await vazou(c, viz.loja), `${id}: o nome da outra loja não está em nenhum registro de fora dela`).toBe(0);
         });
       });
     }
@@ -1689,6 +1770,73 @@ describe.skipIf(!RODA)("auditoria global — 630000 (gatilhos) e 640000 (ações
         expect(lc[0].descricao).toBe('Alterou os itens do armário "AUDG3 Copia": 1 acrescentado');
       });
     });
+
+    it(`nome só da loja do registro: OTB e markup gravados com o id de OUTRA loja saem com "${ROTULO}" — o nome dela não vai para a Auditoria`, async () => {
+      await withTx(async (c) => {
+        await aplica(c);
+        const viz = await lojaVizinha(c);
+        await comoUsuario(c);
+        // markup: a linha da combinação é da outra loja (_markup_arquitetura_salvar_core grava o id que veio da tela, sem conferir a loja — a falta é antiga e fica como está)
+        const col = await colecaoTeste(c, "AUDG3 nf col");
+        await c.query(`SELECT public._markup_arquitetura_salvar_core($1, 'colecao', $2, NULL, NULL, NULL, $3::numeric[], $4::jsonb)`,
+          [T, col, [2], JSON.stringify([{ linha_id: viz.linha, categoria_tecido_id: viz.categoria_tecido, markup: 2, preco_min: 100, preco_max: 200, modelos_alvo: 3 }])]);
+        const mk = await secao(c, "markup_arquitetura", col, "Markup");
+        expect(mk.length).toBe(1);
+        expect(mk[0].dados[`${ROTULO} / ${ROTULO} · Markup`], JSON.stringify(Object.keys(mk[0].dados))).toEqual({ de: null, para: 2 });
+        // semanas do OTB: a categoria da distribuição é da outra loja (otb_salvar_colecao grava o id da tela)
+        const payload = { id: null, nome: "AUDG3 OTB nf", subs: [{ id: null, nome: "AUDG3 Sub nf", weeks: { "1": 10 }, cats: { "1": { [viz.categoria]: 5 } }, meta: {} }] };
+        const otb = (await um<{ id: string }>(c, `SELECT public.otb_salvar_colecao($1::jsonb) AS id`, [JSON.stringify(payload)])).id;
+        const ot = await secao(c, "colecoes", otb, "Semanas do OTB");
+        expect(ot.length).toBe(1);
+        expect(ot[0].dados[`Semana 1 (AUDG3 Sub nf) - ${ROTULO} · Quantidade`], JSON.stringify(Object.keys(ot[0].dados))).toEqual({ de: null, para: 5 });
+        expect(await vazou(c, viz.loja), "o nome da outra loja não está em nenhum registro de fora dela").toBe(0);
+      });
+    });
+
+    it(`nome só da loja do registro (fotos): armário, categorias do tecido e da empresa com linha de OUTRA loja = "${ROTULO}" (a linha não some); cadastro da própria loja segue com o nome`, async () => {
+      await withTx(async (c) => {
+        await aplica(c);
+        const viz = await lojaVizinha(c);
+        await comoUsuario(c);
+        const foto = async (tipo: string, id: string) => JSON.stringify((await um<{ f: unknown }>(c, `SELECT public._audit_secao_foto($1, $2::jsonb) AS f`, [tipo, JSON.stringify({ id })])).f);
+        // armário: o item aponta para modelo e cor de outra loja; o outro é da loja
+        const ano = (await um<{ id: string }>(c, `SELECT id FROM public.anos WHERE tenant_id = $1 ORDER BY id LIMIT 1`, [T])).id;
+        const mes = (await um<{ id: string }>(c, `SELECT id FROM public.meses WHERE tenant_id = $1 ORDER BY id LIMIT 1`, [T])).id;
+        const arm = await id1(c, `SELECT public._armario_salvar_core(NULL, $1, $2, 'AUDG3 Armario nf', 4, 'rascunho', '[]'::jsonb) AS id`, [ano, mes]);
+        const modeloProprio = await modeloTeste(c, "AUDG3 Modelo proprio");
+        await c.query(`INSERT INTO public.armario_itens (armario_id, tenant_id, modelo_id, origem, cor_id, ordem) VALUES ($1, $5, $2, 'interno', $3, 1), ($1, $5, $4, 'interno', NULL, 2)`, [arm, viz.modelo, viz.cor, modeloProprio, T]);
+        const fa = await foto("armario", arm);
+        expect(fa).toContain(ROTULO + " - " + ROTULO);
+        expect(fa).toContain("AUDG3 Modelo proprio");
+        expect(fa).not.toContain(SEGREDO);
+        // categorias do tecido: a categoria e a subcategoria são da outra loja (a RPC as ignora; a linha pode vir de outro caminho)
+        const art = await id1(c, `INSERT INTO public.artigos (tenant_id, nome, unidade_medida, preco) VALUES ($1, 'AUDG3 Tecido nf', 'metro', 10) RETURNING id`, [T]);
+        await c.query(`INSERT INTO public.artigo_categorias_tecido (artigo_id, categoria_tecido_id, subcategoria_tecido_id) VALUES ($1, $2, $3)`, [art, viz.categoria_tecido, viz.subcategoria_tecido]);
+        const fc = await foto("artigo_cat", art);
+        expect(fc).toContain(`"${ROTULO}":{"Subcategoria":"${ROTULO}"}`);
+        expect(fc).not.toContain(SEGREDO);
+        // categorias da empresa: do fornecedor e do serviço
+        const propria = await INSERE.categorias_fornecedor(c, "AUDG3 Cat da loja");
+        const emp = (await um<{ id: string }>(c, `SELECT public.set_empresa_categorias($1::jsonb, $2::uuid[]) AS id`, [JSON.stringify({ tipo: "material", nome_fantasia: "AUDG3 Empresa nf" }), [propria]])).id;
+        await c.query(`INSERT INTO public.empresa_categorias_fornecedor (empresa_id, categoria_fornecedor_id) VALUES ($1, $2)`, [emp, viz.categoria_fornecedor]);
+        const fe = await foto("empresa_cat", emp);
+        expect(fe).toContain(ROTULO);
+        expect(fe).toContain('"Tipo":"Fornecedor"');
+        expect(fe).not.toContain(SEGREDO);
+        // e o serviço de uma empresa de serviço
+        const propriaServ = await INSERE.categorias_terceirizado(c, "AUDG3 Servico da loja");
+        const empServ = (await um<{ id: string }>(c, `SELECT public.set_empresa_categorias($1::jsonb, $2::uuid[]) AS id`, [JSON.stringify({ tipo: "servico", nome_fantasia: "AUDG3 Empresa serv nf" }), [propriaServ]])).id;
+        await c.query(`INSERT INTO public.empresa_categorias_servico (empresa_id, categoria_terceirizado_id) VALUES ($1, $2)`, [empServ, viz.categoria_terceirizado]);
+        const fs = await foto("empresa_cat", empServ);
+        expect(fs).toContain(ROTULO);
+        expect(fs).toContain("AUDG3 Servico da loja");
+        expect(fs).toContain('"Tipo":"Serviço"');
+        expect(fs).not.toContain(SEGREDO);
+        // a categoria DA loja segue com o nome
+        expect(fe).toContain("AUDG3 Cat da loja");
+        expect(await vazou(c, viz.loja)).toBe(0);
+      });
+    });
   });
 
   // ───────────────────────── 640000: aprovar M.O. ─────────────────────────
@@ -1727,6 +1875,22 @@ describe.skipIf(!RODA)("auditoria global — 630000 (gatilhos) e 640000 (ações
         expect(l[0].verbo).toBe("reprovou");
         expect(l[0].descricao).toBe('Reprovou "AUDG3 Costura"');
         expect(l[0].dados["AUDG3 Costura: reprovado"]).toEqual({ de: "aprovado", para: "reprovado", motivo: "valor alto" });
+      });
+    });
+
+    it(`o serviço da linha é de OUTRA loja: aprovar sai com "${ROTULO}" no lugar do nome (a linha não some e o nome dela não vaza)`, async () => {
+      await withTx(async (c) => {
+        await aplica(c);
+        await semClaims(c);
+        const viz = await lojaVizinha(c);
+        const { modelo, linha } = await cardComMo(c);
+        await c.query(`UPDATE public.modelo_servico_mo SET categoria_terceirizado_id = $2 WHERE id = $1`, [linha, viz.categoria_terceirizado]);
+        await c.query(`SELECT public.aprovar_servico_mo($1, $2, true, NULL)`, [modelo, linha]);
+        const l = await secao(c, modelo);
+        expect(l.length).toBe(1);
+        expect(l[0].descricao).toBe(`Aprovou "${ROTULO}"`);
+        expect(l[0].dados[`${ROTULO}: aprovado`]).toEqual({ de: "pendente", para: "aprovado" });
+        expect(await vazou(c, viz.loja)).toBe(0);
       });
     });
 

@@ -23,6 +23,10 @@
 --                           regrava (faixas e combinacoes do markup; itens do armario; semanas e distribuicao do OTB; categorias do tecido e da empresa): a foto de ANTES, a de DEPOIS e 1 registro `editou`
 --                           com o que mudou (linha acrescentada / tirada / campo de -> para), so quando mudou. Sem gatilho de linha nessas tabelas (uma linha por faixa a cada Salvar seria ruido).
 --   _audit_secao_foto, _audit_secao_registrar - NOVAS: as 2 auxiliares dessas secoes (foto nula = nao grava; erro vai para audit_falhas; o Salvar nunca cai).
+--   NOMES DE CADASTRO (rodada 2, achado de seguranca): as fotos (_audit_oc_itens_foto, _audit_secao_foto, e o nome do item no gatilho dos itens da OC de tecido, 630000) so leem nome de cadastro DA
+--                           LOJA do registro-pai (a OC, o escopo do markup, o armario, a colecao, o artigo, a empresa - nunca a loja de quem chama): `tenant_id` do cadastro = o da loja do registro (cadastro global,
+--                           de loja nula, continua valendo). Id que existe e nao e da loja (ou nao existe) vira o rotulo fixo "(cadastro nao encontrado)" - a linha nao some. Idem o nome do usuario
+--                           (set_user_permissions), do papel (excluir_papel) e do servico (aprovar_servico_mo). As RPCs que gravam o id da tela (otb_salvar_colecao, _markup_arquitetura_salvar_core) NAO foram mexidas.
 --   reset_loja, regerar_skus_loja_aplicar - o INSERT direto segue (o texto de `acao` - 'resetar' / 'regerar_skus_loja' - NAO muda, a tela e o leitor contam com ele) e ganha verbo `editou`, origem, motivo
 --                           e salvar_id; o autor (user_id e nome) vem de _audit_autor.
 --   NAO trocada: otb_confirmar. Com o gatilho de colecoes (630000) o UPDATE de status ja sai com o verbo `confirmou_otb`; trocar a funcao duplicaria o registro (1 linha hoje = 1 linha depois).
@@ -30,14 +34,14 @@
 --                           _audit_oc_itens_registrar(text,uuid,jsonb) e _audit_oc_itens_excluida(text,uuid).
 --   As RPCs que o navegador chama mantem a ACL de hoje (postgres, authenticated, service_role); os 2 _core de OC seguem so postgres + service_role. NAO se copia o REVOKE da 620000.
 -- ACCEPTED-MD5 (md5 do pg_get_functiondef):
---   public.set_user_permissions(uuid,uuid,jsonb)  ANTES 9a0cc89cec2f843ab2a5bf408cafecdf  DEPOIS 70169b8a893e7bf19ab0c4a6f19d6127
+--   public.set_user_permissions(uuid,uuid,jsonb)  ANTES 9a0cc89cec2f843ab2a5bf408cafecdf  DEPOIS 7216399024d4fc2a01f726bf2f8a95cb
 --   public.salvar_papel(uuid,uuid,text,text,jsonb)  ANTES ede0d4ad42c0f8f772207aae18e4b670  DEPOIS 4bb5049a62c38f58b1ab47b325270049
---   public.aprovar_servico_mo(uuid,uuid,boolean,text)  ANTES 48667b282196830bcb132db561782b84  DEPOIS a24f7bc06f94b9f5fbfa63ff9e33a822
+--   public.aprovar_servico_mo(uuid,uuid,boolean,text)  ANTES 48667b282196830bcb132db561782b84  DEPOIS 719b5aab87af9b6b01ab295f5b6b4f84
 --   public.reprocessar_faltas_corte(uuid)  ANTES 37f6c5bd58a024be901140fc70907e3e  DEPOIS 47a852b5ba5e19c9d654af85602aed3e
 --   public.integracao_gerar_json_confirmar(uuid,jsonb)  ANTES e53973ef946a10dded322143f036508d  DEPOIS f2c7b948efd447c7a9ce8849327f5266
 --   public.salvar_plan_tecido_cards(uuid,jsonb,integer,jsonb)  ANTES 0c73eaa77e731f0d92eec26795dace48  DEPOIS 9e71aba7c5cb8a06adc6614799c43144
 --   public.excluir_loja(uuid)  ANTES 59233923358161cf99c1733e3d118570  DEPOIS b67e0568e8d5de6572ff0c38ec20796f
---   public.excluir_papel(uuid,uuid)  ANTES 3b6376d53c933686047397b68885b4d8  DEPOIS 5b32820aeb6b3dc3a5373dd732414c39
+--   public.excluir_papel(uuid,uuid)  ANTES 3b6376d53c933686047397b68885b4d8  DEPOIS 2d43168924e7fcebc0541f469c96d00a
 --   public._markup_arquitetura_salvar_core(uuid,text,uuid,uuid,uuid,uuid,numeric[],jsonb)  ANTES 560382f580db6bbd21b4a3c395cf147c  DEPOIS 0bdc663da768f1feda8f97e425c8f947
 --   public._armario_salvar_core(uuid,uuid,uuid,text,integer,text,jsonb)  ANTES 74a283f00adf263c2e5c1adf676f0766  DEPOIS 8c0dd1c2d498ccfc5f5a3d5d89039ef1
 --   public._armario_duplicar_core(uuid,text)  ANTES c671fd93378eeadf819b6a70885d38a6  DEPOIS eb902c14c16bf6e77ab85f4377ddcf94
@@ -51,10 +55,10 @@
 --   public.regerar_skus_loja_aplicar(uuid,jsonb)  ANTES 90bed8b60f62326056025ec451a33ceb  DEPOIS f911af1bf50c83d5104be804abfc6ee0
 --   public._audit_perms_snap(text,uuid)  ANTES (ausente: funcao NOVA)  DEPOIS d0d6a1776f74b84002fb3cfd10dc0f0b
 --   public._audit_perms_dif(jsonb,jsonb)  ANTES (ausente: funcao NOVA)  DEPOIS 0f087083b54bb3879ee4ac0419125c72
---   public._audit_oc_itens_foto(text,uuid)  ANTES (ausente: funcao NOVA)  DEPOIS c21a0db94ef665e4fb7d3bd16d0d6139
+--   public._audit_oc_itens_foto(text,uuid)  ANTES (ausente: funcao NOVA)  DEPOIS a2c60382a4ffceba2e27226fe8a14267
 --   public._audit_oc_itens_registrar(text,uuid,jsonb)  ANTES (ausente: funcao NOVA)  DEPOIS ce862598467b450bce9a94c7ff877933
 --   public._audit_oc_itens_excluida(text,uuid)  ANTES (ausente: funcao NOVA)  DEPOIS a8d8ef077e92344a140dc224ca3559a0
---   public._audit_secao_foto(text,jsonb)  ANTES (ausente: funcao NOVA)  DEPOIS 606ff300f25f814d34ebe5901d3a0003
+--   public._audit_secao_foto(text,jsonb)  ANTES (ausente: funcao NOVA)  DEPOIS 2bbba043ae44a47ce0b756316661678b
 --   public._audit_secao_registrar(text,jsonb,jsonb)  ANTES (ausente: funcao NOVA)  DEPOIS d785213785fa1c534425dafe8c5c4cb3
 -- Guarda: a 620000 esta viva (fn_audit md5 2b907aa7457ce5b39c94fa80b5f56ce1 e a _audit_acao no texto da 610000); cada funcao esta no ANTES ou no DEPOIS desta migration (idempotente; texto desconhecido = P0001 `audg640_texto`, NADA muda;
 -- uma funcao nova que o 64o trocou = PARE e gere uma 645000). Aplicar com a 630000 viva (a ordem do deploy), mas ela nao e exigida. HORARIO LIVRE: so catalogo (CREATE OR REPLACE), sem lock de tabela.
@@ -84,14 +88,14 @@ BEGIN
     RAISE EXCEPTION 'audg640_620: _audit_acao fora do texto da 20261231610000 - aplique a 610000 antes; nada foi mudado' USING ERRCODE = 'P0001';
   END IF;
   FOR r IN SELECT * FROM (VALUES
-      ('public.set_user_permissions(uuid,uuid,jsonb)', '9a0cc89cec2f843ab2a5bf408cafecdf', '70169b8a893e7bf19ab0c4a6f19d6127'),
+      ('public.set_user_permissions(uuid,uuid,jsonb)', '9a0cc89cec2f843ab2a5bf408cafecdf', '7216399024d4fc2a01f726bf2f8a95cb'),
       ('public.salvar_papel(uuid,uuid,text,text,jsonb)', 'ede0d4ad42c0f8f772207aae18e4b670', '4bb5049a62c38f58b1ab47b325270049'),
-      ('public.aprovar_servico_mo(uuid,uuid,boolean,text)', '48667b282196830bcb132db561782b84', 'a24f7bc06f94b9f5fbfa63ff9e33a822'),
+      ('public.aprovar_servico_mo(uuid,uuid,boolean,text)', '48667b282196830bcb132db561782b84', '719b5aab87af9b6b01ab295f5b6b4f84'),
       ('public.reprocessar_faltas_corte(uuid)', '37f6c5bd58a024be901140fc70907e3e', '47a852b5ba5e19c9d654af85602aed3e'),
       ('public.integracao_gerar_json_confirmar(uuid,jsonb)', 'e53973ef946a10dded322143f036508d', 'f2c7b948efd447c7a9ce8849327f5266'),
       ('public.salvar_plan_tecido_cards(uuid,jsonb,integer,jsonb)', '0c73eaa77e731f0d92eec26795dace48', '9e71aba7c5cb8a06adc6614799c43144'),
       ('public.excluir_loja(uuid)', '59233923358161cf99c1733e3d118570', 'b67e0568e8d5de6572ff0c38ec20796f'),
-      ('public.excluir_papel(uuid,uuid)', '3b6376d53c933686047397b68885b4d8', '5b32820aeb6b3dc3a5373dd732414c39'),
+      ('public.excluir_papel(uuid,uuid)', '3b6376d53c933686047397b68885b4d8', '2d43168924e7fcebc0541f469c96d00a'),
       ('public._markup_arquitetura_salvar_core(uuid,text,uuid,uuid,uuid,uuid,numeric[],jsonb)', '560382f580db6bbd21b4a3c395cf147c', '0bdc663da768f1feda8f97e425c8f947'),
       ('public._armario_salvar_core(uuid,uuid,uuid,text,integer,text,jsonb)', '74a283f00adf263c2e5c1adf676f0766', '8c0dd1c2d498ccfc5f5a3d5d89039ef1'),
       ('public._armario_duplicar_core(uuid,text)', 'c671fd93378eeadf819b6a70885d38a6', 'eb902c14c16bf6e77ab85f4377ddcf94'),
@@ -115,10 +119,10 @@ BEGIN
   FOR r IN SELECT * FROM (VALUES
       ('public._audit_perms_snap(text,uuid)', 'd0d6a1776f74b84002fb3cfd10dc0f0b'),
       ('public._audit_perms_dif(jsonb,jsonb)', '0f087083b54bb3879ee4ac0419125c72'),
-      ('public._audit_oc_itens_foto(text,uuid)', 'c21a0db94ef665e4fb7d3bd16d0d6139'),
+      ('public._audit_oc_itens_foto(text,uuid)', 'a2c60382a4ffceba2e27226fe8a14267'),
       ('public._audit_oc_itens_registrar(text,uuid,jsonb)', 'ce862598467b450bce9a94c7ff877933'),
       ('public._audit_oc_itens_excluida(text,uuid)', 'a8d8ef077e92344a140dc224ca3559a0'),
-      ('public._audit_secao_foto(text,jsonb)', '606ff300f25f814d34ebe5901d3a0003'),
+      ('public._audit_secao_foto(text,jsonb)', '2bbba043ae44a47ce0b756316661678b'),
       ('public._audit_secao_registrar(text,jsonb,jsonb)', 'd785213785fa1c534425dafe8c5c4cb3')
     ) AS x(sig, depois) LOOP
     IF to_regprocedure(r.sig) IS NOT NULL AND md5(pg_get_functiondef(to_regprocedure(r.sig))) <> r.depois THEN
@@ -181,6 +185,7 @@ CREATE OR REPLACE FUNCTION public._audit_oc_itens_foto(_tipo text, _oc_id uuid)
 AS $function$
 DECLARE
   v_out jsonb := '{}'::jsonb;
+  v_tenant uuid;
   v_msg text;
   v_sqlstate text;
 BEGIN
@@ -189,45 +194,50 @@ BEGIN
   IF _oc_id IS NULL THEN
     RETURN v_out;
   END IF;
+  -- Os nomes (material, cor, apelido) vem SO de cadastro DA LOJA da OC (a loja do registro-pai, nunca a de quem chama): um id de outra loja (o payload da tela e livre) nao pode botar o nome dela
+  -- na Auditoria. Id que existe e nao e da loja (ou nao existe) sai com o rotulo fixo "(cadastro nao encontrado)" - nunca some em silencio. Cadastro global (loja nula) continua valendo.
   IF _tipo = 'tecido' THEN
+    SELECT o.tenant_id INTO v_tenant FROM public.ocs_tecido o WHERE o.id = _oc_id;
     SELECT coalesce(jsonb_object_agg(i.id::text, jsonb_build_object(
-             'nome', btrim(coalesce(a.nome, '') || CASE WHEN x.cor <> '' THEN ' - ' || x.cor ELSE '' END),
+             'nome', btrim(coalesce(CASE WHEN i.artigo_id IS NOT NULL AND a.id IS NULL THEN '(cadastro não encontrado)' ELSE a.nome END, '') || CASE WHEN x.cor <> '' THEN ' - ' || x.cor ELSE '' END),
              'mat', i.artigo_id, 'var', i.variante_tecido_id,
              'qp', i.quantidade_pedida, 'qr', i.quantidade_recebida, 'preco', i.preco, 'canc', coalesce(i.cancelado, false),
              'rend', i.rendimento, 'rolos', i.rolos_planejados,
              'cqok', coalesce(i.cq_ok, false), 'cqal', i.cq_alerta_status::text, 'cqobs', nullif(btrim(i.cq_observacao), ''))), '{}'::jsonb)
       INTO v_out
       FROM public.ocs_tecido_itens i
-      LEFT JOIN public.artigos a ON a.id = i.artigo_id
-      LEFT JOIN public.variantes_tecido vt ON vt.id = i.variante_tecido_id
-      LEFT JOIN public.cores c ON c.id = vt.cor_id
-      LEFT JOIN public.cores_apelido ca ON ca.id = vt.cor_apelido_id
-      CROSS JOIN LATERAL (SELECT btrim(coalesce(c.nome, vt.nome_variante, '') || coalesce(' (' || ca.nome || ')', '')) AS cor) x
+      LEFT JOIN public.artigos a ON a.id = i.artigo_id AND coalesce(a.tenant_id, v_tenant) = v_tenant
+      LEFT JOIN public.variantes_tecido vt ON vt.id = i.variante_tecido_id AND coalesce(vt.tenant_id, v_tenant) = v_tenant
+      LEFT JOIN public.cores c ON c.id = vt.cor_id AND coalesce(c.tenant_id, v_tenant) = v_tenant
+      LEFT JOIN public.cores_apelido ca ON ca.id = vt.cor_apelido_id AND coalesce(ca.tenant_id, v_tenant) = v_tenant
+      CROSS JOIN LATERAL (SELECT btrim(CASE WHEN i.variante_tecido_id IS NOT NULL AND vt.id IS NULL THEN '(cadastro não encontrado)' WHEN vt.cor_id IS NOT NULL AND c.id IS NULL THEN '(cadastro não encontrado)' ELSE coalesce(c.nome, vt.nome_variante, '') END || CASE WHEN vt.cor_apelido_id IS NOT NULL AND ca.id IS NULL THEN ' ' || '(cadastro não encontrado)' ELSE coalesce(' (' || ca.nome || ')', '') END) AS cor) x
      WHERE i.oc_tecido_id = _oc_id;
   ELSIF _tipo = 'aviamento' THEN
+    SELECT o.tenant_id INTO v_tenant FROM public.ocs_aviamento o WHERE o.id = _oc_id;
     SELECT coalesce(jsonb_object_agg(i.id::text, jsonb_build_object(
-             'nome', btrim(coalesce(av.codigo_nome, '') || CASE WHEN x.cor <> '' THEN ' - ' || x.cor ELSE '' END),
+             'nome', btrim(coalesce(CASE WHEN i.aviamento_id IS NOT NULL AND av.id IS NULL THEN '(cadastro não encontrado)' ELSE av.codigo_nome END, '') || CASE WHEN x.cor <> '' THEN ' - ' || x.cor ELSE '' END),
              'mat', i.aviamento_id, 'var', i.variante_aviamento_id,
              'qp', i.quantidade_pedida, 'qr', i.quantidade_recebida, 'preco', i.preco, 'canc', coalesce(i.cancelado, false))), '{}'::jsonb)
       INTO v_out
       FROM public.ocs_aviamento_itens i
-      LEFT JOIN public.aviamentos av ON av.id = i.aviamento_id
-      LEFT JOIN public.variantes_aviamento va ON va.id = i.variante_aviamento_id
-      LEFT JOIN public.cores c ON c.id = va.cor_id
-      LEFT JOIN public.cores_apelido ca ON ca.id = va.cor_apelido_id
-      CROSS JOIN LATERAL (SELECT btrim(coalesce(c.nome, va.nome_variante, '') || coalesce(' (' || ca.nome || ')', '')) AS cor) x
+      LEFT JOIN public.aviamentos av ON av.id = i.aviamento_id AND coalesce(av.tenant_id, v_tenant) = v_tenant
+      LEFT JOIN public.variantes_aviamento va ON va.id = i.variante_aviamento_id AND coalesce(va.tenant_id, v_tenant) = v_tenant
+      LEFT JOIN public.cores c ON c.id = va.cor_id AND coalesce(c.tenant_id, v_tenant) = v_tenant
+      LEFT JOIN public.cores_apelido ca ON ca.id = va.cor_apelido_id AND coalesce(ca.tenant_id, v_tenant) = v_tenant
+      CROSS JOIN LATERAL (SELECT btrim(CASE WHEN i.variante_aviamento_id IS NOT NULL AND va.id IS NULL THEN '(cadastro não encontrado)' WHEN va.cor_id IS NOT NULL AND c.id IS NULL THEN '(cadastro não encontrado)' ELSE coalesce(c.nome, va.nome_variante, '') END || CASE WHEN va.cor_apelido_id IS NOT NULL AND ca.id IS NULL THEN ' ' || '(cadastro não encontrado)' ELSE coalesce(' (' || ca.nome || ')', '') END) AS cor) x
      WHERE i.oc_aviamento_id = _oc_id;
   ELSIF _tipo = 'insumo' THEN
+    SELECT o.tenant_id INTO v_tenant FROM public.ocs_etiqueta o WHERE o.id = _oc_id;
     SELECT coalesce(jsonb_object_agg(i.id::text, jsonb_build_object(
-             'nome', btrim(coalesce(e.nome, '') || CASE WHEN x.cor <> '' THEN ' - ' || x.cor ELSE '' END),
+             'nome', btrim(coalesce(CASE WHEN i.etiqueta_id IS NOT NULL AND e.id IS NULL THEN '(cadastro não encontrado)' ELSE e.nome END, '') || CASE WHEN x.cor <> '' THEN ' - ' || x.cor ELSE '' END),
              'mat', i.etiqueta_id, 'var', i.variante_etiqueta_id,
              'qp', i.quantidade_pedida, 'qr', i.quantidade_recebida, 'preco', i.preco, 'canc', coalesce(i.cancelado, false))), '{}'::jsonb)
       INTO v_out
       FROM public.ocs_etiqueta_itens i
-      LEFT JOIN public.etiquetas e ON e.id = i.etiqueta_id
-      LEFT JOIN public.variantes_etiqueta ve ON ve.id = i.variante_etiqueta_id
-      LEFT JOIN public.cores c ON c.id = ve.cor_id
-      CROSS JOIN LATERAL (SELECT btrim(coalesce(ve.tamanho, '') || ' ' || coalesce(c.nome, '')) AS cor) x
+      LEFT JOIN public.etiquetas e ON e.id = i.etiqueta_id AND coalesce(e.tenant_id, v_tenant) = v_tenant
+      LEFT JOIN public.variantes_etiqueta ve ON ve.id = i.variante_etiqueta_id AND coalesce(ve.tenant_id, v_tenant) = v_tenant
+      LEFT JOIN public.cores c ON c.id = ve.cor_id AND coalesce(c.tenant_id, v_tenant) = v_tenant
+      CROSS JOIN LATERAL (SELECT btrim(CASE WHEN i.variante_etiqueta_id IS NOT NULL AND ve.id IS NULL THEN '(cadastro não encontrado)' ELSE coalesce(ve.tamanho, '') || ' ' || coalesce(CASE WHEN ve.cor_id IS NOT NULL AND c.id IS NULL THEN '(cadastro não encontrado)' ELSE c.nome END, '') END) AS cor) x
      WHERE i.oc_etiqueta_id = _oc_id;
   END IF;
   RETURN v_out;
@@ -451,9 +461,20 @@ DECLARE
   v_out jsonb := '{}'::jsonb;
   v_nil constant uuid := '00000000-0000-0000-0000-000000000000';
   v_id uuid := nullif(_chave ->> 'id', '')::uuid;
+  v_tenant uuid;
   v_msg text;
   v_sqlstate text;
 BEGIN
+  -- Os nomes (linha, grupo, categoria, cor, modelo, subcolecao...) vem SO de cadastro DA LOJA do registro-pai (o escopo do markup, o armario, a colecao, o artigo ou a empresa - nunca a loja de quem chama):
+  -- o id que a tela manda e livre, e um id de outra loja nao pode botar o nome dela na Auditoria. Id que existe e nao e da loja (ou nao existe) sai com o rotulo fixo "(cadastro nao encontrado)" - nao some em
+  -- silencio. Cadastro global (loja nula) continua valendo.
+  v_tenant := CASE _tipo
+                WHEN 'markup' THEN nullif(_chave ->> 'tenant', '')::uuid
+                WHEN 'armario' THEN (SELECT a.tenant_id FROM public.armarios a WHERE a.id = v_id)
+                WHEN 'otb_semanas' THEN (SELECT c.tenant_id FROM public.colecoes c WHERE c.id = v_id)
+                WHEN 'artigo_cat' THEN (SELECT a.tenant_id FROM public.artigos a WHERE a.id = v_id)
+                WHEN 'empresa_cat' THEN (SELECT e.tenant_id FROM public.empresas e WHERE e.id = v_id)
+              END;
   -- Foto de uma SECAO que o servidor apaga e regrava (markup, itens do armario, semanas do OTB, categorias do tecido e da empresa), no formato {linha: {campo: valor}}: a chave e o rotulo legivel da linha
   -- (nomes, nunca ids). So a auditoria usa: o Salvar tira a foto ANTES, regrava, e a _audit_secao_registrar compara. Fechada para quem faz login (como as outras auxiliares: quem chama e a RPC DEFINER).
   -- Foto que falha = NULO (nunca vazio, que valeria "tudo acrescentado") e a falha vai para audit_falhas: o Salvar nunca cai por causa do registro.
@@ -470,15 +491,15 @@ BEGIN
       SELECT x.rot || CASE WHEN count(*) OVER (PARTITION BY x.rot) > 1 THEN ' #' || row_number() OVER (PARTITION BY x.rot ORDER BY x.id) ELSE '' END, x.v
         FROM (
           SELECT m.id,
-                 replace(replace(coalesce(nullif(concat_ws(' / ', l.nome, g.nome, ca.nome, s1.nome, ct.nome, st.nome), ''), 'Todas'), chr(183), '-'), '|', '/') AS rot,
+                 replace(replace(coalesce(nullif(concat_ws(' / ', CASE WHEN m.linha_id IS NOT NULL AND l.id IS NULL THEN '(cadastro não encontrado)' ELSE l.nome END, CASE WHEN m.grupo_id IS NOT NULL AND g.id IS NULL THEN '(cadastro não encontrado)' ELSE g.nome END, CASE WHEN m.categoria_id IS NOT NULL AND ca.id IS NULL THEN '(cadastro não encontrado)' ELSE ca.nome END, CASE WHEN m.subcategoria1_id IS NOT NULL AND s1.id IS NULL THEN '(cadastro não encontrado)' ELSE s1.nome END, CASE WHEN m.categoria_tecido_id IS NOT NULL AND ct.id IS NULL THEN '(cadastro não encontrado)' ELSE ct.nome END, CASE WHEN m.subcategoria_tecido_id IS NOT NULL AND st.id IS NULL THEN '(cadastro não encontrado)' ELSE st.nome END), ''), 'Todas'), chr(183), '-'), '|', '/') AS rot,
                  jsonb_build_object('Markup', m.markup::float8, 'Preço mínimo', m.preco_min::float8, 'Preço máximo', m.preco_max::float8, 'Modelos alvo', m.modelos_alvo, 'Ocasião', m.ocasiao) AS v
             FROM public.markup_arquitetura m
-            LEFT JOIN public.linhas l ON l.id = m.linha_id
-            LEFT JOIN public.grupos_produto g ON g.id = m.grupo_id
-            LEFT JOIN public.categorias_produto ca ON ca.id = m.categoria_id
-            LEFT JOIN public.subcategorias1_produto s1 ON s1.id = m.subcategoria1_id
-            LEFT JOIN public.categorias_tecido ct ON ct.id = m.categoria_tecido_id
-            LEFT JOIN public.subcategorias_tecido st ON st.id = m.subcategoria_tecido_id
+            LEFT JOIN public.linhas l ON l.id = m.linha_id AND coalesce(l.tenant_id, v_tenant) = v_tenant
+            LEFT JOIN public.grupos_produto g ON g.id = m.grupo_id AND coalesce(g.tenant_id, v_tenant) = v_tenant
+            LEFT JOIN public.categorias_produto ca ON ca.id = m.categoria_id AND coalesce(ca.tenant_id, v_tenant) = v_tenant
+            LEFT JOIN public.subcategorias1_produto s1 ON s1.id = m.subcategoria1_id AND coalesce(s1.tenant_id, v_tenant) = v_tenant
+            LEFT JOIN public.categorias_tecido ct ON ct.id = m.categoria_tecido_id AND coalesce(ct.tenant_id, v_tenant) = v_tenant
+            LEFT JOIN public.subcategorias_tecido st ON st.id = m.subcategoria_tecido_id AND coalesce(st.tenant_id, v_tenant) = v_tenant
            WHERE m.tenant_id = (_chave ->> 'tenant')::uuid AND m.nivel = _chave ->> 'nivel'
              AND coalesce(m.colecao_id, v_nil) = coalesce(nullif(_chave ->> 'colecao_id', '')::uuid, v_nil)
              AND coalesce(m.subcolecao_id, v_nil) = coalesce(nullif(_chave ->> 'subcolecao_id', '')::uuid, v_nil)
@@ -491,49 +512,49 @@ BEGIN
       SELECT x.rot || CASE WHEN count(*) OVER (PARTITION BY x.rot) > 1 THEN ' #' || row_number() OVER (PARTITION BY x.rot ORDER BY x.id) ELSE '' END AS k, x.v
         FROM (
           SELECT ai.id,
-                 replace(replace(btrim(coalesce(mo.nome, '') || CASE WHEN cc.cor <> '' THEN ' - ' || cc.cor ELSE '' END), chr(183), '-'), '|', '/') AS rot,
+                 replace(replace(btrim(coalesce(CASE WHEN ai.modelo_id IS NOT NULL AND mo.id IS NULL THEN '(cadastro não encontrado)' ELSE mo.nome END, '') || CASE WHEN cc.cor <> '' THEN ' - ' || cc.cor ELSE '' END), chr(183), '-'), '|', '/') AS rot,
                  jsonb_build_object('Posição', ai.ordem) AS v
             FROM public.armario_itens ai
-            LEFT JOIN public.modelos mo ON mo.id = ai.modelo_id
-            LEFT JOIN public.cores c ON c.id = ai.cor_id
-            LEFT JOIN public.cores_apelido ca ON ca.id = ai.cor_apelido_id
-            CROSS JOIN LATERAL (SELECT btrim(coalesce(c.nome, '') || coalesce(' (' || ca.nome || ')', '')) AS cor) cc
+            LEFT JOIN public.modelos mo ON mo.id = ai.modelo_id AND coalesce(mo.tenant_id, v_tenant) = v_tenant
+            LEFT JOIN public.cores c ON c.id = ai.cor_id AND coalesce(c.tenant_id, v_tenant) = v_tenant
+            LEFT JOIN public.cores_apelido ca ON ca.id = ai.cor_apelido_id AND coalesce(ca.tenant_id, v_tenant) = v_tenant
+            CROSS JOIN LATERAL (SELECT btrim(coalesce(CASE WHEN ai.cor_id IS NOT NULL AND c.id IS NULL THEN '(cadastro não encontrado)' ELSE c.nome END, '') || CASE WHEN ai.cor_apelido_id IS NOT NULL AND ca.id IS NULL THEN ' (cadastro não encontrado)' ELSE coalesce(' (' || ca.nome || ')', '') END) AS cor) cc
            WHERE ai.armario_id = v_id
         ) x
     ) q;
   ELSIF _tipo = 'otb_semanas' THEN
     SELECT coalesce(jsonb_object_agg(q.k, q.v), '{}'::jsonb) INTO v_out FROM (
-      SELECT 'Semana ' || s.semana || ' (' || coalesce(replace(replace(cs.nome, chr(183), '-'), '|', '/'), 'coleção') || ')' AS k,
+      SELECT 'Semana ' || s.semana || ' (' || coalesce(replace(replace(CASE WHEN s.subcolecao_id IS NOT NULL AND cs.id IS NULL THEN '(cadastro não encontrado)' ELSE cs.nome END, chr(183), '-'), '|', '/'), 'coleção') || ')' AS k,
              jsonb_build_object('Planejado', s.qtd_planejada, 'Texto', s.texto, 'Data', s.data::text) AS v
         FROM public.colecao_semanas s
-        LEFT JOIN public.colecao_subcolecoes cs ON cs.id = s.subcolecao_id
+        LEFT JOIN public.colecao_subcolecoes cs ON cs.id = s.subcolecao_id AND coalesce(cs.tenant_id, v_tenant) = v_tenant
        WHERE s.colecao_id = v_id
       UNION ALL
-      SELECT 'Semana ' || d.semana || ' (' || coalesce(replace(replace(cs.nome, chr(183), '-'), '|', '/'), 'coleção') || ') - ' || coalesce(replace(replace(cat.nome, chr(183), '-'), '|', '/'), '?'),
+      SELECT 'Semana ' || d.semana || ' (' || coalesce(replace(replace(CASE WHEN d.subcolecao_id IS NOT NULL AND cs.id IS NULL THEN '(cadastro não encontrado)' ELSE cs.nome END, chr(183), '-'), '|', '/'), 'coleção') || ') - ' || coalesce(replace(replace(CASE WHEN d.categoria_id IS NOT NULL AND cat.id IS NULL THEN '(cadastro não encontrado)' ELSE cat.nome END, chr(183), '-'), '|', '/'), '?'),
              jsonb_build_object('Quantidade', d.qtd)
         FROM public.colecao_semana_categorias d
-        LEFT JOIN public.colecao_subcolecoes cs ON cs.id = d.subcolecao_id
-        LEFT JOIN public.categorias_produto cat ON cat.id = d.categoria_id
+        LEFT JOIN public.colecao_subcolecoes cs ON cs.id = d.subcolecao_id AND coalesce(cs.tenant_id, v_tenant) = v_tenant
+        LEFT JOIN public.categorias_produto cat ON cat.id = d.categoria_id AND coalesce(cat.tenant_id, v_tenant) = v_tenant
        WHERE d.colecao_id = v_id
     ) q;
   ELSIF _tipo = 'artigo_cat' THEN
     SELECT coalesce(jsonb_object_agg(q.k, q.v), '{}'::jsonb) INTO v_out FROM (
-      SELECT replace(replace(ct.nome, chr(183), '-'), '|', '/') AS k, jsonb_build_object('Subcategoria', st.nome) AS v
+      SELECT replace(replace(CASE WHEN a.categoria_tecido_id IS NOT NULL AND ct.id IS NULL THEN '(cadastro não encontrado)' ELSE ct.nome END, chr(183), '-'), '|', '/') AS k, jsonb_build_object('Subcategoria', CASE WHEN a.subcategoria_tecido_id IS NOT NULL AND st.id IS NULL THEN '(cadastro não encontrado)' ELSE st.nome END) AS v
         FROM public.artigo_categorias_tecido a
-        JOIN public.categorias_tecido ct ON ct.id = a.categoria_tecido_id
-        LEFT JOIN public.subcategorias_tecido st ON st.id = a.subcategoria_tecido_id
+        LEFT JOIN public.categorias_tecido ct ON ct.id = a.categoria_tecido_id AND coalesce(ct.tenant_id, v_tenant) = v_tenant
+        LEFT JOIN public.subcategorias_tecido st ON st.id = a.subcategoria_tecido_id AND coalesce(st.tenant_id, v_tenant) = v_tenant
        WHERE a.artigo_id = v_id
     ) q;
   ELSIF _tipo = 'empresa_cat' THEN
     SELECT coalesce(jsonb_object_agg(q.k, q.v), '{}'::jsonb) INTO v_out FROM (
-      SELECT replace(replace(cf.nome, chr(183), '-'), '|', '/') AS k, jsonb_build_object('Tipo', 'Fornecedor') AS v
+      SELECT replace(replace(CASE WHEN j.categoria_fornecedor_id IS NOT NULL AND cf.id IS NULL THEN '(cadastro não encontrado)' ELSE cf.nome END, chr(183), '-'), '|', '/') AS k, jsonb_build_object('Tipo', 'Fornecedor') AS v
         FROM public.empresa_categorias_fornecedor j
-        JOIN public.categorias_fornecedor cf ON cf.id = j.categoria_fornecedor_id
+        LEFT JOIN public.categorias_fornecedor cf ON cf.id = j.categoria_fornecedor_id AND coalesce(cf.tenant_id, v_tenant) = v_tenant
        WHERE j.empresa_id = v_id
       UNION ALL
-      SELECT replace(replace(ct.nome, chr(183), '-'), '|', '/'), jsonb_build_object('Tipo', 'Serviço')
+      SELECT replace(replace(CASE WHEN j.categoria_terceirizado_id IS NOT NULL AND ct.id IS NULL THEN '(cadastro não encontrado)' ELSE ct.nome END, chr(183), '-'), '|', '/'), jsonb_build_object('Tipo', 'Serviço')
         FROM public.empresa_categorias_servico j
-        JOIN public.categorias_terceirizado ct ON ct.id = j.categoria_terceirizado_id
+        LEFT JOIN public.categorias_terceirizado ct ON ct.id = j.categoria_terceirizado_id AND coalesce(ct.tenant_id, v_tenant) = v_tenant
        WHERE j.empresa_id = v_id
     ) q;
   END IF;
@@ -782,9 +803,10 @@ BEGIN
            count(*) FILTER (WHERE e.value ->> 'para' = 'sem acesso'),
            count(*) FILTER (WHERE e.value ->> 'de' <> 'sem acesso' AND e.value ->> 'para' <> 'sem acesso')
       INTO v_mais, v_menos, v_muda FROM jsonb_each(v_dif) e;
-    SELECT coalesce(nome, email) INTO v_nome FROM public.users WHERE id = _user_id;
+    -- o nome so de usuario DESTA loja (a do registro); fora dela = o rotulo fixo, nunca o nome de outra loja
+    SELECT coalesce(nome, email) INTO v_nome FROM public.users WHERE id = _user_id AND tenant_id = v_tenant;
     PERFORM public._audit_acao('editou', 'Permissões de Usuário', 'user_permissions', _user_id, v_tenant,
-      'Alterou permissões de ' || coalesce(v_nome, '?') || ': +' || v_mais || ', -' || v_menos || CASE WHEN v_muda > 0 THEN ', ~' || v_muda ELSE '' END,
+      'Alterou permissões de ' || coalesce(v_nome, '(cadastro não encontrado)') || ': +' || v_mais || ', -' || v_menos || CASE WHEN v_muda > 0 THEN ', ~' || v_muda ELSE '' END,
       v_dif, true);
   END IF;
 END;
@@ -887,11 +909,13 @@ BEGIN
   END IF;
   -- F5-3 Task 3: fotografa a linha ANTES de decidir (aprovado, motivo, servico). Falha na captura = sem evento.
   BEGIN
-    SELECT x.aprovado, x.motivo_reprovacao, COALESCE(c.nome, 'Geral (legado)'),
+    SELECT x.aprovado, x.motivo_reprovacao,
+           CASE WHEN x.categoria_terceirizado_id IS NULL THEN 'Geral (legado)' WHEN c.id IS NULL THEN '(cadastro não encontrado)' ELSE c.nome END,
            (SELECT mm.tenant_id FROM public.modelos mm WHERE mm.id = _modelo_id)
       INTO v_aud_a, v_aud_m, v_aud_s, v_aud_tenant
       FROM public.modelo_servico_mo x
       LEFT JOIN public.categorias_terceirizado c ON c.id = x.categoria_terceirizado_id
+        AND coalesce(c.tenant_id, (SELECT mm.tenant_id FROM public.modelos mm WHERE mm.id = _modelo_id)) = (SELECT mm.tenant_id FROM public.modelos mm WHERE mm.id = _modelo_id)
      WHERE x.id = _linha_id AND x.modelo_id = _modelo_id;
     v_aud_ok := FOUND;
   EXCEPTION WHEN OTHERS THEN
@@ -1213,7 +1237,7 @@ BEGIN
   -- [auditoria global, I1] as paginas do papel somem em CASCATA junto com ele: a foto de ANTES, o gatilho de papel_permissoes calado so neste DELETE (nao vira 1 linha por pagina) e,
   -- no fim, 1 registro CRITICO com as paginas que o papel tinha (de -> 'sem acesso'). O cabecalho (papeis) ja tem o registro dele pelo gatilho. Falha ao registrar = a exclusao e recusada.
   v_antes := public._audit_perms_snap('papel', _id);
-  SELECT nome INTO v_nome FROM public.papeis WHERE id = _id;
+  SELECT nome INTO v_nome FROM public.papeis WHERE id = _id AND tenant_id = v_tenant;   -- so papel DESTA loja
   v_sil := coalesce(current_setting('app.audit_silencio', true), '');
   PERFORM set_config('app.audit_silencio', CASE WHEN v_sil = '' THEN 'papel_permissoes' ELSE v_sil || ',papel_permissoes' END, true);
   DELETE FROM public.papeis WHERE id = _id AND tenant_id = v_tenant; -- papel_permissoes cascateia
@@ -1221,7 +1245,7 @@ BEGIN
   v_dif := public._audit_perms_dif(v_antes, '{}'::jsonb);
   IF v_dif <> '{}'::jsonb THEN
     PERFORM public._audit_acao('excluiu', 'Permissões do Papel', 'papel_permissoes', _id, v_tenant,
-      'Excluiu as permissões do papel "' || coalesce(v_nome, '?') || '": -' || (SELECT count(*) FROM jsonb_object_keys(v_dif)), v_dif, true);
+      'Excluiu as permissões do papel "' || coalesce(v_nome, '(cadastro não encontrado)') || '": -' || (SELECT count(*) FROM jsonb_object_keys(v_dif)), v_dif, true);
   END IF;
 END;
 $function$;
@@ -2550,14 +2574,14 @@ DECLARE
   r record;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-      ('public.set_user_permissions(uuid,uuid,jsonb)', '70169b8a893e7bf19ab0c4a6f19d6127', 'set_user_permissions', true, 1),
+      ('public.set_user_permissions(uuid,uuid,jsonb)', '7216399024d4fc2a01f726bf2f8a95cb', 'set_user_permissions', true, 1),
       ('public.salvar_papel(uuid,uuid,text,text,jsonb)', '4bb5049a62c38f58b1ab47b325270049', 'salvar_papel', true, 1),
-      ('public.aprovar_servico_mo(uuid,uuid,boolean,text)', 'a24f7bc06f94b9f5fbfa63ff9e33a822', 'aprovar_servico_mo', true, 1),
+      ('public.aprovar_servico_mo(uuid,uuid,boolean,text)', '719b5aab87af9b6b01ab295f5b6b4f84', 'aprovar_servico_mo', true, 1),
       ('public.reprocessar_faltas_corte(uuid)', '47a852b5ba5e19c9d654af85602aed3e', 'reprocessar_faltas_corte', true, 1),
       ('public.integracao_gerar_json_confirmar(uuid,jsonb)', 'f2c7b948efd447c7a9ce8849327f5266', 'integracao_gerar_json_confirmar', true, 1),
       ('public.salvar_plan_tecido_cards(uuid,jsonb,integer,jsonb)', '9e71aba7c5cb8a06adc6614799c43144', 'salvar_plan_tecido_cards', true, 1),
       ('public.excluir_loja(uuid)', 'b67e0568e8d5de6572ff0c38ec20796f', 'excluir_loja', true, 1),
-      ('public.excluir_papel(uuid,uuid)', '5b32820aeb6b3dc3a5373dd732414c39', 'excluir_papel', true, 1),
+      ('public.excluir_papel(uuid,uuid)', '2d43168924e7fcebc0541f469c96d00a', 'excluir_papel', true, 1),
       ('public._markup_arquitetura_salvar_core(uuid,text,uuid,uuid,uuid,uuid,numeric[],jsonb)', '0bdc663da768f1feda8f97e425c8f947', '_markup_arquitetura_salvar_core', false, 1),
       ('public._armario_salvar_core(uuid,uuid,uuid,text,integer,text,jsonb)', '8c0dd1c2d498ccfc5f5a3d5d89039ef1', '_armario_salvar_core', false, 1),
       ('public._armario_duplicar_core(uuid,text)', 'eb902c14c16bf6e77ab85f4377ddcf94', '_armario_duplicar_core', false, 1),
@@ -2571,10 +2595,10 @@ BEGIN
       ('public.regerar_skus_loja_aplicar(uuid,jsonb)', 'f911af1bf50c83d5104be804abfc6ee0', 'regerar_skus_loja_aplicar', true, 1),
       ('public._audit_perms_snap(text,uuid)', 'd0d6a1776f74b84002fb3cfd10dc0f0b', '_audit_perms_snap', false, 1),
       ('public._audit_perms_dif(jsonb,jsonb)', '0f087083b54bb3879ee4ac0419125c72', '_audit_perms_dif', false, 1),
-      ('public._audit_oc_itens_foto(text,uuid)', 'c21a0db94ef665e4fb7d3bd16d0d6139', '_audit_oc_itens_foto', false, 1),
+      ('public._audit_oc_itens_foto(text,uuid)', 'a2c60382a4ffceba2e27226fe8a14267', '_audit_oc_itens_foto', false, 1),
       ('public._audit_oc_itens_registrar(text,uuid,jsonb)', 'ce862598467b450bce9a94c7ff877933', '_audit_oc_itens_registrar', false, 1),
       ('public._audit_oc_itens_excluida(text,uuid)', 'a8d8ef077e92344a140dc224ca3559a0', '_audit_oc_itens_excluida', false, 1),
-      ('public._audit_secao_foto(text,jsonb)', '606ff300f25f814d34ebe5901d3a0003', '_audit_secao_foto', false, 1),
+      ('public._audit_secao_foto(text,jsonb)', '2bbba043ae44a47ce0b756316661678b', '_audit_secao_foto', false, 1),
       ('public._audit_secao_registrar(text,jsonb,jsonb)', 'd785213785fa1c534425dafe8c5c4cb3', '_audit_secao_registrar', false, 1)
     ) AS x(sig, depois, nome, rpc, n) LOOP
     IF md5(pg_get_functiondef(to_regprocedure(r.sig))) <> r.depois THEN
