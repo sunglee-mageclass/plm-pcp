@@ -1055,6 +1055,11 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
 
   // --- enviar para PCP (corte) ---
   // Salva a tela inteira e baixa o estoque numa RPC só (salvar_explosao, _enviar: true).
+  // Trava SÍNCRONA de envio em curso (Debugger 64º, NAV-A1 S2): clique duplo na janela de confirmação mandava 2 `salvar_explosao`; a 2ª voltava P0409 (o `_rev_base`
+  // já era velho) e aparecia o aviso falso "Alguém salvou esta Explosão agora". O estado do React (`isPending`, `confirmEnviarOpen`) só chega depois do 2º clique,
+  // então a trava é um ref: liga ao confirmar e solta quando o envio TERMINA (`onSettled`, sucesso ou erro) — conflito de verdade com outra pessoa segue avisando
+  // e a confirmação seguinte manda de novo.
+  const enviandoRef = useRef(false);
   const enviarCorte = useMutation({
     mutationFn: async () => {
       if (!cadRow?.id) throw new Error("CAD não carregado");
@@ -1117,6 +1122,7 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
       if (tratarErroConferencia(e)) return;
       toast.error(mensagemErro(e, "Erro ao enviar para PCP"));
     },
+    onSettled: () => { enviandoRef.current = false; },
   });
 
   // --- voltar ao desenvolvimento ---
@@ -1519,6 +1525,8 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
             {!nadaASeparar && faltam.length === 0 && (
               <AlertDialogAction
                 onClick={() => {
+                  if (enviandoRef.current) return; // 2º clique da MESMA confirmação (a janela ainda está na tela fechando): um envio só
+                  enviandoRef.current = true;
                   setConfirmEnviarOpen(false);
                   enviarCorte.mutate();
                 }}
