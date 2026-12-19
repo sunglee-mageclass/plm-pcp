@@ -22,7 +22,39 @@ export const ACAO_META: Record<string, { label: string; tone: StatusTone }> = {
   // Confirmar a SOBRA pela proporção (E1, delta da sobra, migration 20261231176000 `_e1_audit_sobra`): 1 linha por COR confirmada — entidade 'Grade' (card) ou 'Plan. Tecido' (vaga sem card),
   // `dados` = {"Grade v{n} · {cor} · sobra confirmada": {para: "total {T} · sobram {S} · grade a/b/c/…"}}; achável por pessoa e período na Auditoria (ação "Confirmou sobra").
   confirmar_sobra: { label: "Confirmou sobra", tone: "info" },
+  // Registro de SEÇÃO da Auditoria global (dez/2026): 1 linha por Salvar de uma seção do card (`acao = 'salvar'`, ver `_audit_verbo`). Sem isso o selo caía no texto cru "salvar".
+  salvar: { label: "Salvou", tone: "info" },
 };
+
+/**
+ * O que a Auditoria mostra no lugar do valor de custo/preço para quem não pode vê-lo (D4): o banco manda o par `{de: null, para: null, oculto: true}` e o Histórico do
+ * produto (ficha do excluído) usa o MESMO texto. Fonte única: não repetir a frase nas telas.
+ */
+export const TEXTO_VALOR_OCULTO = "sem permissão para ver valores";
+
+/** `{oculto: true}`: o marcador que o banco deixa no lugar do valor escondido. Qualquer outro valor (inclusive objeto comum) não é oculto. */
+export function ehValorOculto(v: unknown): boolean {
+  return v !== null && typeof v === "object" && !Array.isArray(v) && (v as { oculto?: unknown }).oculto === true;
+}
+
+/** A marca EXATA do banco (`_auditoria_dados_mascarados`): `{"de":null,"para":null,"oculto":true}` e nenhuma outra chave. Objeto comum que só tem a chave `oculto` não conta. */
+export function ehMarcaOcultaDoBanco(v: unknown): boolean {
+  if (v === null || typeof v !== "object" || Array.isArray(v)) return false;
+  const o = v as Record<string, unknown>;
+  const chaves = Object.keys(o);
+  return o.oculto === true && o.de === null && o.para === null && chaves.length === 3;
+}
+
+/**
+ * Há a marca do banco em QUALQUER ponto do valor? O banco esconde por chave também DENTRO de objetos e listas (par `de`/`para` com JSON, itens de lista), então o campo pode vir
+ * com a marca no fundo. Quem mostra o valor deve tratar o campo inteiro como escondido (falha fechado). Só a forma exata da marca vale: um JSON de negócio com a chave `oculto` não.
+ */
+export function contemMarcaOcultaDoBanco(v: unknown, nivel = 0): boolean {
+  if (nivel > 12 || v === null || typeof v !== "object") return false;
+  if (ehMarcaOcultaDoBanco(v)) return true;
+  const itens = Array.isArray(v) ? v : Object.values(v as Record<string, unknown>);
+  return itens.some((x) => contemMarcaOcultaDoBanco(x, nivel + 1));
+}
 
 // Rótulos PT p/ os campos do diff (nomes crus de coluna são incompreensíveis p/ o leigo).
 // Fallback: prettify (tira _id, troca _ por espaço, capitaliza).
@@ -139,6 +171,8 @@ export function valLegivel(campo: string, v: unknown, nomes: Record<string, stri
   // Registro da Explosão/baixa ("<item> — a separar", "— a enviar", "— enviada (m)"…): vazio é "vazio" (NÃO "—": vazio ≠ 0) e o número sai com vírgula. Só estas linhas; o resto segue abaixo.
   const baixa = valorDoRegistroDaBaixa(campo, v);
   if (baixa !== null) return baixa;
+  // Valor escondido pelo banco (D4): nunca vira "1 item(s)" nem "—" — diz que falta permissão.
+  if (ehValorOculto(v) || contemMarcaOcultaDoBanco(v)) return TEXTO_VALOR_OCULTO;
   if (v === null || v === undefined || v === "") return "—";
 
   // `*_at` de NEGÓCIO (só os que têm rótulo em CAMPO_LABEL; os carimbos técnicos nem aparecem — `ehCampoOculto`): data e hora no fuso da loja.

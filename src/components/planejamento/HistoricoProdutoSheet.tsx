@@ -15,8 +15,10 @@ import { InfoHover } from "@/components/shared/InfoHover";
 import { StatusBadge, type StatusTone } from "@/components/shared/StatusBadge";
 import { useKanbanConfig } from "@/hooks/useKanbanConfig";
 import { useStoreTimezone } from "@/hooks/useStoreTimezone";
+import { useAuth } from "@/hooks/useAuth";
 import { useHistoricoModelo, type DadosEtapa, type DiffHistorico, type EventoHistorico } from "@/hooks/useHistoricoModelo";
-import { ACAO_META, campoLabel, coletarPares, fmtDataHoraFuso, valLegivel } from "@/lib/audit-legivel";
+import { ACAO_META, TEXTO_VALOR_OCULTO, campoLabel, coletarPares, ehValorOculto, fmtDataHoraFuso, valLegivel } from "@/lib/audit-legivel";
+import { podeVerValoresDeCusto, textoDaFichaSemValor, valorEscondidoNaFicha } from "@/lib/auditoria/mascara";
 import { mensagemErro } from "@/lib/erro-mensagem";
 import {
   FILTROS_HISTORICO_VAZIOS, camposVisiveis, filtrarHistorico, pessoasDe, quemDoEvento, secoesDe, type FiltrosHistorico,
@@ -55,13 +57,19 @@ export function rotuloEtapa(status: string | null | undefined, board: KanbanStat
   return colunas.some((c) => c.key === s) ? labelColunaKanban(s, colunas) : s;
 }
 
-type ItemProps = { e: EventoHistorico; fuso: string; nomes: Record<string, string>; board: KanbanStatus[] };
+type ItemProps = { e: EventoHistorico; fuso: string; nomes: Record<string, string>; board: KanbanStatus[]; podeVerCustos: boolean };
 
-function ItemTimeline({ e, fuso, nomes, board }: ItemProps) {
+function ItemTimeline({ e, fuso, nomes, board, podeVerCustos }: ItemProps) {
   const meta = e.tipo === "etapa" ? ACAO_ETAPA : ACAO_META[e.acao] ?? { label: e.acao, tone: "neutral" as StatusTone };
   const campos = camposVisiveis(e);
   const status = e.tipo === "etapa" ? (e.dados as DadosEtapa | null)?.status : null;
   const expansivel = campos.length > 0;
+  // Auditoria global (D4, rodada 1): quem esconde o valor de custo é o BANCO — `historico_modelo` devolve TODA linha do registro (criou, editou, excluiu, salvou) já mascarada
+  // para quem não vê custos, com a marca `{"de":null,"para":null,"oculto":true}` no lugar do valor (também no fundo de JSON). Aqui só se mostra o texto de aviso (o nome do
+  // campo fica). O espelho local (`valorEscondidoNaFicha`) é a 2ª BARREIRA para site novo com banco velho: vale para QUALQUER ação do registro (`tipo === "audit"`) e só para quem
+  // não vê custos — quem vê não nota diferença, e a linha de ETAPA (movimento no kanban) segue como está. Data, REF, grade, consumo, status e texto comum passam (crivos por chave).
+  // Dinheiro escrito dentro de TEXTO livre não esconde o campo: só o trecho vira "[valor oculto]" (mesma regra do banco; medida como "1,5 cm" fica).
+  const esconderCusto = e.tipo === "audit" && !podeVerCustos;
 
   const cabecalho = (
     <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 text-left">
@@ -98,17 +106,23 @@ function ItemTimeline({ e, fuso, nomes, board }: ItemProps) {
             <ul className="mx-2 mb-1 space-y-1.5 rounded-md border bg-card/40 p-3 text-sm">
               {campos.map(([campo, d]) => {
                 const temDePara = d !== null && typeof d === "object" && ("de" in d || "para" in d);
+                // marca do banco no campo todo = campo escondido; marca no fundo de `de` OU de `para` = só aquele lado vira o aviso (`valLegivel`), o outro mostra o que o banco mandou
+                const valorEscondido = ehValorOculto(d) || (esconderCusto && valorEscondidoNaFicha(e.entidade, campo, d));
+                // quem não vê custos lê o texto com o trecho de dinheiro trocado (o banco novo já mandou assim; o espelho só garante, e é idempotente)
+                const v = (esconderCusto ? textoDaFichaSemValor(d) : d) as typeof d;
                 return (
                   <li key={campo} className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                     <span className="font-medium">{campoLabel(campo)}:</span>
-                    {temDePara ? (
+                    {valorEscondido ? (
+                      <span className="break-words italic text-muted-foreground">{TEXTO_VALOR_OCULTO}</span>
+                    ) : temDePara ? (
                       <>
-                        <span className="break-words text-muted-foreground line-through">{valLegivel(campo, d.de, nomes, fuso)}</span>
+                        <span className="break-words text-muted-foreground line-through">{valLegivel(campo, v.de, nomes, fuso)}</span>
                         <span aria-hidden className="text-muted-foreground">→</span>
-                        <span className="break-words">{valLegivel(campo, d.para, nomes, fuso)}</span>
+                        <span className="break-words">{valLegivel(campo, v.para, nomes, fuso)}</span>
                       </>
                     ) : (
-                      <span className="break-words">{valLegivel(campo, d, nomes, fuso)}</span>
+                      <span className="break-words">{valLegivel(campo, v, nomes, fuso)}</span>
                     )}
                   </li>
                 );
@@ -196,6 +210,8 @@ export type HistoricoProdutoSheetProps = {
 
 export function HistoricoProdutoSheet({ modeloId, open, onOpenChange }: HistoricoProdutoSheetProps) {
   const fuso = useStoreTimezone();
+  const { canView } = useAuth();
+  const podeVerCustos = podeVerValoresDeCusto(canView);
   const q = useHistoricoModelo(modeloId);
   const eventos = useMemo(() => q.data ?? [], [q.data]);
   // Board da loja (rótulo da coluna de cada movimento). Falha/atraso ao ler a config cai no board padrão: só o rótulo muda, nunca some evento.
@@ -308,7 +324,7 @@ export function HistoricoProdutoSheet({ modeloId, open, onOpenChange }: Historic
                 ) : (
                   <ol className="list-none p-0" data-testid="historico-lista">
                     {visiveis.map((e) => (
-                      <ItemTimeline key={chaves.get(e)} e={e} fuso={fuso} nomes={nomes} board={board} />
+                      <ItemTimeline key={chaves.get(e)} e={e} fuso={fuso} nomes={nomes} board={board} podeVerCustos={podeVerCustos} />
                     ))}
                   </ol>
                 )}

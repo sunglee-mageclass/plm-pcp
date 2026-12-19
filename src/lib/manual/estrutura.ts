@@ -120,13 +120,13 @@ export function montarEstruturaManual(args: MontarEstruturaArgs): ModuloManual[]
 // a tela no Manual onde ela está no menu lateral. Espelho DIRETO (se a sidebar mudar a ordem,
 // atualizar aqui também). Dois blocos:
 //   • "Operação": os módulos do dia a dia (ordem do catálogo) → Cadastro → (Manual não se auto-documenta).
-//   • "Sistema": Importar Dados → Exportar Dados → Integração.
+//   • "Sistema": Importar Dados → Exportar Dados → Integração → Auditoria.
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** Módulos que saem do fluxo de "Operação" e vão para o fim / grupo Sistema (espelha
  *  `URLS_FORA_DO_FLUXO` da sidebar, por moduleKey). `manual` nunca entra (filtrado antes). */
 const CADASTRO_KEY = "cadastro";
-const SISTEMA_KEYS = ["importar", "exportar_dados", "integracao"]; // nesta ordem (= sidebar)
+const SISTEMA_KEYS = ["importar", "exportar_dados", "integracao", "auditoria"]; // nesta ordem (= sidebar)
 
 /** Reordena os módulos do Manual na ordem da sidebar. PURO. */
 export function ordenarComoSidebar(modulos: ModuloManual[]): ModuloManual[] {

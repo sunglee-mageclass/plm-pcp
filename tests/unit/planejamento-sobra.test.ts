@@ -27,6 +27,10 @@ import { destrincharGrade, destrincharMaiorResto } from "@/lib/grade-proporcao";
 import { textoSobraNaoConfirmada } from "@/lib/erro-mensagem";
 import { fotoPrincipal } from "@/lib/foto-principal";
 import { GRADE_6 } from "../fixtures/grade-unica-casos";
+import { AREAS_POR_TABELA } from "../fixtures/audit-campos-sensiveis";
+import { OPCOES_AREA } from "@/lib/auditoria/areas";
+import { OPCOES_VERBO_FILTRO } from "@/lib/auditoria/verbos";
+import { ACAO_META } from "@/lib/audit-legivel";
 
 const { rpcMock } = vi.hoisted(() => ({ rpcMock: vi.fn(() => Promise.resolve({ data: null, error: null })) }));
 vi.mock("@/integrations/supabase/client", () => ({
@@ -676,13 +680,21 @@ describe("Ruling 78 — plural calculado e as entidades da Auditoria", () => {
     expect(textoSobraNaoConfirmada("Azul", 2)).toBe("A cor Azul tem 2 peças que sobram pela proporção e precisa ser confirmada antes de salvar.");
   });
 
-  it("o filtro de entidade da Auditoria tem 'Grade' e 'Plan. Tecido' (as linhas 'Confirmou sobra' aparecem filtrando por entidade) e a ação tem rótulo", () => {
+  // Task 8 (tela nova da Auditoria): o filtro por TEXTO de entidade (lista `ENTIDADES`) e o filtro por ação crua (`<SelectItem value="confirmar_sobra">`) deixaram de existir —
+  // a tela filtra por ÁREA (pela tabela) e por AÇÃO em 34 verbos. O que este teste protegia continua valendo: a linha 'Confirmou sobra' (entidade 'Grade' no card, 'Plan. Tecido' na vaga)
+  // é ACHÁVEL filtrando e tem rótulo. Agora: a tabela de cada uma cai na área Planejamento e a ação crua entra no verbo 'editou' (o vocabulário de verbos é fechado).
+  it("a linha 'Confirmou sobra' é achável pelo filtro de Área (Grade e Plan. Tecido caem em Planejamento) e a ação tem rótulo", () => {
     const ler = (p: string) => readFileSync(process.cwd() + "/" + p, "utf8");
-    const fonte = ler("src/routes/_authenticated/admin/auditoria.tsx");
-    const lista = fonte.slice(fonte.indexOf("const ENTIDADES = ["), fonte.indexOf("];", fonte.indexOf("const ENTIDADES = [")));
-    expect(lista).toContain('"Grade"');
-    expect(lista).toContain('"Plan. Tecido"');
-    expect(fonte).toContain('<SelectItem value="confirmar_sobra">');
+    const mig = ler("supabase/migrations/20261231176000_e1_sobra_gravar.sql");
+    expect(mig).toContain("_e1_audit_sobra(v_tenant, 'plan_tecido_variantes', 'Plan. Tecido'");
+    expect(mig).toContain("_e1_audit_sobra(v_tenant, 'modelo_grades', 'Grade'");
+    expect(AREAS_POR_TABELA.modelo_grades).toBe("planejamento"); // 'Grade' (card)
+    const sqlArea = ler("supabase/migrations/20261231650000_auditoria_leitura.sql");
+    expect(sqlArea).toContain("starts_with(_tabela, 'plan_tecido')"); // 'Plan. Tecido' (vaga sem card): `plan_tecido_variantes` → planejamento
+    expect(OPCOES_AREA.map((o) => o.value)).toContain("planejamento");
+    expect(sqlArea).toContain("acao fora do vocabulario (regerar_skus_loja, confirmar_sobra"); // a ação crua vira o verbo 'editou'
+    expect(OPCOES_VERBO_FILTRO.map((o) => o.value)).toContain("editou");
+    expect(ACAO_META.confirmar_sobra).toEqual({ label: "Confirmou sobra", tone: "info" });
   });
 });
 

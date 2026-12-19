@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode, type SyntheticEvent } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode, type SyntheticEvent } from "react";
 import { ChevronsUpDown, Filter, Group, Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -90,6 +90,8 @@ type FilterButtonProps = {
  */
 function MultiFilter({ f, onRecord }: { f: FilterConfigMulti; onRecord: (label: string) => void }) {
   const [open, setOpen] = useState(false);
+  // O rótulo é ligado ao botão (`htmlFor` ⇄ `id`): o leitor de tela anuncia "Ação, botão" e clicar no rótulo foca o controle.
+  const controlId = useId();
   const active = f.value.length > 0;
   const selectedLabels = f.options.filter((o) => f.value.includes(o.id)).map((o) => o.nome);
   const resumo =
@@ -101,10 +103,11 @@ function MultiFilter({ f, onRecord }: { f: FilterConfigMulti; onRecord: (label: 
   };
   return (
     <div className="grid gap-1">
-      <Label className="text-xs">{f.label}</Label>
+      <Label htmlFor={controlId} className="text-xs">{f.label}</Label>
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
           <Button
+            id={controlId}
             type="button"
             variant="outline"
             // h-8 desktop / h-11 toque — mesmo gabarito do SelectTrigger dos filtros single.
@@ -137,6 +140,39 @@ function MultiFilter({ f, onRecord }: { f: FilterConfigMulti; onRecord: (label: 
   );
 }
 
+/** Filtro de valor único (dropdown Select), com o rótulo ligado ao controle (`htmlFor` ⇄ `id`) para o leitor de tela. */
+function SingleFilter({ f, onRecord }: { f: FilterConfigSingle; onRecord: (label: string) => void }) {
+  const controlId = useId();
+  const empty = f.emptyValue ?? "all";
+  const active = Boolean(f.value) && f.value !== empty;
+  return (
+    <div className="grid gap-1">
+      <Label htmlFor={controlId} className="text-xs">{f.label}</Label>
+      <Select
+        value={f.value}
+        onValueChange={(v) => {
+          if (v !== empty) onRecord(f.label); // só conta aplicação real, não limpeza
+          f.onChange(v);
+        }}
+      >
+        {/* Ativo (valor ≠ vazio) ganha borda/peso — reconhecer o que filtra sem varrer todos. */}
+        {/* h-8 compacto no desktop; max-md:h-11 = toque 44px no mobile (§Q/§G — o mesmo
+            popover serve desktop E mobile; explícito p/ não depender do merge do primitivo). */}
+        <SelectTrigger id={controlId} className={`h-8 max-md:h-11 text-sm ${filtroAtivoClass(active)}`}>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {f.options.map((o) => (
+            <SelectItem key={o.id} value={o.id}>
+              {o.nome}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+}
+
 export function FilterButton({ filters, children, activeCount, onClear, screen }: FilterButtonProps) {
   const { counts, record } = useFilterUsage(screen);
 
@@ -158,37 +194,8 @@ export function FilterButton({ filters, children, activeCount, onClear, screen }
   // Um <Select> (single) ou uma lista de checkboxes (multi, default) por filtro; renderizável
   // tanto na coluna "Mais usados" quanto na lista fixa (mesmo estado — mudar num lugar
   // reflete no outro).
-  const renderFilter = (f: FilterConfig) => {
-    if (!f.single) return <MultiFilter key={f.label} f={f} onRecord={record} />;
-    const empty = f.emptyValue ?? "all";
-    const active = Boolean(f.value) && f.value !== empty;
-    return (
-      <div key={f.label} className="grid gap-1">
-        <Label className="text-xs">{f.label}</Label>
-        <Select
-          value={f.value}
-          onValueChange={(v) => {
-            if (v !== empty) record(f.label); // só conta aplicação real, não limpeza
-            f.onChange(v);
-          }}
-        >
-          {/* Ativo (valor ≠ vazio) ganha borda/peso — reconhecer o que filtra sem varrer todos. */}
-          {/* h-8 compacto no desktop; max-md:h-11 = toque 44px no mobile (§Q/§G — o mesmo
-              popover serve desktop E mobile; explícito p/ não depender do merge do primitivo). */}
-          <SelectTrigger className={`h-8 max-md:h-11 text-sm ${filtroAtivoClass(active)}`}>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {f.options.map((o) => (
-              <SelectItem key={o.id} value={o.id}>
-                {o.nome}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
-    );
-  };
+  const renderFilter = (f: FilterConfig) =>
+    f.single ? <SingleFilter key={f.label} f={f} onRecord={record} /> : <MultiFilter key={f.label} f={f} onRecord={record} />;
 
   const adaptive = Boolean(screen) && !!filters && filters.length >= ADAPTIVE_MIN;
   const mostUsed = adaptive
@@ -333,17 +340,32 @@ type SearchToggleProps = {
   value: string;
   onChange: (v: string) => void;
   placeholder?: string;
+  /** Nome do campo para o leitor de tela (botão da lupa e campo). Padrão "Buscar"; telas com mais de uma busca possível devem dizer qual ("Buscar na Auditoria"). */
+  ariaLabel?: string;
+  /** Enter no campo (aplica a busca na hora, sem esperar a pausa na digitação). */
+  onSubmit?: () => void;
+  /** Quando `true`, abre o campo sozinho se `value` chegar preenchido depois da montagem (sem roubar o foco). Padrão `false` (não altera as outras telas). */
+  expandOnValue?: boolean;
 };
 
-export function SearchToggle({ value, onChange, placeholder = "Buscar..." }: SearchToggleProps) {
+export function SearchToggle({ value, onChange, placeholder = "Buscar...", ariaLabel = "Buscar", onSubmit, expandOnValue = false }: SearchToggleProps) {
   const [expanded, setExpanded] = useState(Boolean(value));
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const focarAoAbrirRef = useRef(false);
   const isMobile = useIsMobile();
   const [dialogOpen, setDialogOpen] = useState(false);
 
+  // Só foca quando a PESSOA clicou na lupa: abrir por valor que chegou de fora nunca rouba o foco de outro elemento.
   useEffect(() => {
-    if (expanded) inputRef.current?.focus();
+    if (expanded && focarAoAbrirRef.current) {
+      focarAoAbrirRef.current = false;
+      inputRef.current?.focus();
+    }
   }, [expanded]);
+  // Só abre sozinho quando a tela pede (`expandOnValue`), sem roubar o foco.
+  useEffect(() => {
+    if (expandOnValue && value) setExpanded(true);
+  }, [expandOnValue, value]);
 
   // MOBILE: a lupa abre um Dialog para digitar (o input inline ficava espremido no header).
   // Um ponto no ícone sinaliza busca ativa. Desktop segue com o input inline expansível.
@@ -356,22 +378,23 @@ export function SearchToggle({ value, onChange, placeholder = "Buscar..." }: Sea
           size="icon"
           className="relative"
           onClick={() => setDialogOpen(true)}
-          aria-label="Buscar"
+          aria-label={ariaLabel}
         >
           <Search className="h-4 w-4" />
           {value && <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-primary ring-2 ring-background" aria-hidden />}
         </Button>
         <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
           <DialogContent className="sm:max-w-md">
-            <DialogHeader><DialogTitle>Buscar</DialogTitle></DialogHeader>
+            <DialogHeader><DialogTitle>{ariaLabel}</DialogTitle></DialogHeader>
             <div className="relative">
               <Search className="pointer-events-none absolute left-2 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <Input
                 autoFocus
+                aria-label={ariaLabel}
                 value={value}
                 placeholder={placeholder}
                 onChange={(e) => onChange(e.target.value)}
-                onKeyDown={(e) => { if (e.key === "Enter") setDialogOpen(false); }}
+                onKeyDown={(e) => { if (e.key === "Enter") { onSubmit?.(); setDialogOpen(false); } }}
                 className="h-11 pl-8 pr-8 text-base"
               />
               {value && (
@@ -397,8 +420,11 @@ export function SearchToggle({ value, onChange, placeholder = "Buscar..." }: Sea
         type="button"
         variant="ghost"
         size="icon"
-        onClick={() => setExpanded(true)}
-        aria-label="Buscar"
+        onClick={() => {
+          focarAoAbrirRef.current = true;
+          setExpanded(true);
+        }}
+        aria-label={ariaLabel}
       >
         <Search className="h-4 w-4" />
       </Button>
@@ -410,9 +436,11 @@ export function SearchToggle({ value, onChange, placeholder = "Buscar..." }: Sea
       <Search className="pointer-events-none absolute left-2 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
       <Input
         ref={inputRef}
+        aria-label={ariaLabel}
         value={value}
         placeholder={placeholder}
         onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => { if (e.key === "Enter") onSubmit?.(); }}
         onBlur={() => {
           if (!value) setExpanded(false);
         }}

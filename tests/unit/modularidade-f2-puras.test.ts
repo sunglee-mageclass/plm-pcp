@@ -59,6 +59,7 @@ describe("paginaComModuloDesligado", () => {
     const tudoOff = resolverModulos(Object.fromEntries(Object.keys(COMPLETO).map((k) => [k, false])));
     expect(paginaComModuloDesligado("importar", tudoOff)).toBe(false);
     expect(paginaComModuloDesligado("integracao", tudoOff)).toBe(false);
+    expect(paginaComModuloDesligado("auditoria", tudoOff)).toBe(false);
   });
 
   it("todo módulo de topo e toda gate do catálogo é chave conhecida ou das exceções de link direto (importar/integracao/exportar_dados/manual)", () => {
@@ -68,7 +69,8 @@ describe("paginaComModuloDesligado", () => {
     // markup (41beafd5, 4/dez: Markup avançado virou item de topo "molde do importar" — sem ModuleKey próprio, como `visao_geral`;
     // acesso = permissão `cadastro_markup`). Só reconhece a exceção que já existe no catálogo; se o Markup deve ter portão de
     // módulo (ModuleKey/`gate`) é decisão de produto — ver o relatório da faxina.
-    const linksDir = ["importar", "integracao", "exportar_dados", "manual", "visao_geral", "markup"];
+    // + auditoria (dez/2026, Deploy B): "Ver Auditoria" é página única de link direto, sem módulo contratável.
+    const linksDir = ["importar", "integracao", "exportar_dados", "manual", "visao_geral", "markup", "auditoria"];
     for (const m of PAGES_CATALOG) {
       const chave = m.gate ?? m.module;
       expect(conhecidas.has(chave) || linksDir.includes(chave), `${m.module} -> ${chave}`).toBe(true);

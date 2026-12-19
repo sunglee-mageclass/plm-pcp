@@ -165,7 +165,9 @@ describe("PermissoesModal — linha 'Exportar dados' só para super admin", () =
 
   it("o helper do modal não deixa literal órfão de 'integracao' fora da lista só-super", () => {
     const s = ler("src/components/admin/PermissoesModal.tsx");
-    expect(s).toMatch(/KEYS_SO_SUPER = \["integracao", "exportar_dados"\] as const/);
+    // a lista só-super mora em `@/lib/auditoria/permissao` (a Auditoria entrou junto) e o modal só a importa
+    expect(s).toMatch(/KEYS_SO_SUPER: readonly string\[\] = MODULOS_SO_SUPER/);
+    expect(ler("src/lib/auditoria/permissao.ts")).toMatch(/MODULOS_SO_SUPER = \["integracao", "exportar_dados", "auditoria"\] as const/);
     expect(s).not.toMatch(/ehChaveIntegracao|SEM_INTEGRACAO|catalogoSemIntegracao|paginasSemIntegracao/);
   });
 });

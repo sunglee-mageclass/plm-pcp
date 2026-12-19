@@ -2,6 +2,7 @@
 // testáveis: a regra que importa é que a página de módulo DESLIGADO na loja editada nunca muda por "marcar todos" nem por
 // "Voltar ao papel" (o `set_user_permissions` grava o delta: perder a linha apagaria o acesso ao religar o módulo).
 import type { ModuleDef, PageKey } from "@/lib/permissions-catalog";
+import { ehChaveSoVer } from "@/lib/auditoria/permissao";
 
 export type PermLinha = { pode_ver: boolean; pode_editar: boolean };
 export type PermState = Record<string, PermLinha>;
@@ -19,6 +20,8 @@ export function marcarTodosNoModulo(
   const next = { ...state };
   for (const p of mod.pages) {
     if (desligada(p.key)) continue;
+    // M-6: a Auditoria só tem "ver" — o master Editor não a marca (nem desmarca; o Leitor sim).
+    if (field === "pode_editar" && ehChaveSoVer(p.key)) continue;
     if (p.soEdicao) {
       if (field === "pode_editar") next[p.key] = { ...next[p.key], pode_editar: v };
       continue;
@@ -44,5 +47,9 @@ export function voltarAoPapelEstado(
 
 /** Linhas enviadas ao Salvar (usuário comum): TODA página com ver/editar marcado, esmaecida ou não. */
 export function montarPermsPayload(pageKeys: readonly PageKey[], state: PermState): { pagina: string; pode_ver: boolean; pode_editar: boolean }[] {
-  return pageKeys.map((k) => ({ pagina: k, ...state[k] })).filter((p) => p.pode_ver || p.pode_editar);
+  // M-6: página só-ver (Auditoria) nunca leva `pode_editar` — mesmo que o estado traga true (linha antiga).
+  return pageKeys
+    .map((k) => ({ pagina: k, ...state[k] }))
+    .map((p) => (ehChaveSoVer(p.pagina) ? { ...p, pode_editar: false } : p))
+    .filter((p) => p.pode_ver || p.pode_editar);
 }

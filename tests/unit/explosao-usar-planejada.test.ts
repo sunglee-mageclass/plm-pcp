@@ -20,6 +20,8 @@ import { chaveVarianteAviamento } from "@/lib/explosao-aviamentos";
 import { ExplosaoAviamentosSection } from "@/components/producao/explosao/ExplosaoAviamentosSection";
 import { ExplosaoInsumosSection, type InsumoLinha } from "@/components/producao/explosao/ExplosaoInsumosSection";
 import { readFileSync } from "node:fs";
+import { AREAS_POR_TABELA } from "../fixtures/audit-campos-sensiveis";
+import { OPCOES_AREA } from "@/lib/auditoria/areas";
 import { montar, clicar } from "./_fix_hidratacao/dom-helpers";
 
 describe("planejadaParaUsar — a necessária (com perda) arredondada em 2 casas", () => {
@@ -253,11 +255,12 @@ describe("ExplosaoInsumosSection — botões 'Usar planejada'", () => {
   });
 });
 
-describe("Auditoria — o filtro de entidade tem 'Explosão' (o nome que o banco grava)", () => {
-  it("a lista ENTIDADES de admin/auditoria.tsx traz 'Explosão' com acento, igual ao `_audit_evento_secao(..., 'Explosão', 'cad', ...)` das migrations 420000/430000", () => {
-    const fonte = readFileSync(process.cwd() + "/src/routes/_authenticated/admin/auditoria.tsx", "utf8");
-    const lista = fonte.slice(fonte.indexOf("const ENTIDADES = ["), fonte.indexOf("];", fonte.indexOf("const ENTIDADES = [")));
-    expect(lista).toContain('"Explosão"');
+describe("Auditoria — a Explosão é achável pelo filtro de Área (o nome que o banco grava na entidade)", () => {
+  // Task 8: a lista `ENTIDADES` (texto) saiu da tela nova; o filtro é por Área (pela tabela). 'Explosão' (entidade) grava na tabela `cad` → área `explosao`, rotulada "Explosão".
+  it("a área 'Explosão' existe no filtro e a tabela `cad` cai nela; as migrations 420000/430000 gravam `_audit_evento_secao(..., 'Explosão', 'cad', ...)`", () => {
+    expect(OPCOES_AREA).toContainEqual({ value: "explosao", label: "Explosão" });
+    expect(AREAS_POR_TABELA.cad).toBe("explosao");
+    expect(AREAS_POR_TABELA.cad_tecidos).toBe("explosao");
     for (const mig of ["20261231420000_explosao_conferencia.sql", "20261231430000_explosao_gravadores.sql"]) {
       const sql = readFileSync(process.cwd() + "/supabase/migrations/" + mig, "utf8");
       expect(sql, mig).toContain("_audit_evento_secao(");
