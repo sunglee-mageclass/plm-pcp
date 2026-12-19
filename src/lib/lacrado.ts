@@ -354,28 +354,35 @@ export function blocoComCoresDoServidor<B extends BlocoTecidoLacre>(local: B, se
 
 /**
  * Aviso (toast) quando o lacre chega e a tela volta ao que está salvo. UM texto só para as duas telas (o Sheet e a lista Excel da grade da revenda).
- * - `digitado` (padrão sim): a pessoa tinha mudado algo e isso foi desfeito. Sem `digitado`, a tela só foi atualizada (nada dela se perdeu).
- * - `grade` (padrão sim) e `cores`: o que voltou. As cores e a OC do Tecido 1 só entram quando de fato voltaram.
- * - `nome`: o produto, quando a tela mostra vários (a lista); o Sheet já está no produto e não precisa.
+ * - `digitadoGrade` / `digitadoCores` (N-1): se a pessoa tinha mudado ESSA parte e isso foi desfeito. Cada parte tem o seu: o aviso diz "desfeitas" só do que era dela e "atualizada(s)" do resto.
+ *   `digitado` é o atalho para as duas (padrão sim); `digitadoGrade`/`digitadoCores` mandam sobre ele.
+ * - `grade` (padrão sim) e `cores`: o que voltou. As cores e a OC do Tecido 1 só entram quando de fato voltaram; a parte que não voltou nunca entra na frase.
+ * - `nome`: o produto (N-3: o Sheet também o traz — o aviso pode chegar com o Sheet já fechado).
  * - sem `grade` e sem `cores`: só havia um pedido de confirmação aberto, que foi cancelado.
  */
 export const textoDesfeitoPeloLacre = (
   porNome: string | null | undefined,
-  o?: { nome?: string | null; grade?: boolean; cores?: boolean; digitado?: boolean },
+  o?: { nome?: string | null; grade?: boolean; cores?: boolean; digitado?: boolean; digitadoGrade?: boolean; digitadoCores?: boolean },
 ): string => {
   const quem = texto(porNome);
   const nome = texto(o?.nome);
   const grade = o?.grade ?? true;
   const cores = o?.cores ?? false;
-  const digitado = o?.digitado ?? true;
+  const gradeDela = grade && (o?.digitadoGrade ?? o?.digitado ?? true);
+  const coresDela = cores && (o?.digitadoCores ?? o?.digitado ?? true);
   const base = `Este produto${nome ? ` (${nome})` : ""} foi lacrado${quem ? ` por ${quem}` : ""}`;
   if (!grade && !cores) return `${base}: o pedido de confirmação que estava aberto foi cancelado.`;
-  if (digitado) {
-    const partes = grade && cores ? "na grade, nas cores e na OC do Tecido 1" : cores ? "nas cores e na OC do Tecido 1" : "na grade";
-    return `${base}: as mudanças que você não tinha salvo ${partes} foram desfeitas. O resto do que você digitou continua.`;
+  const desfeitas = gradeDela && coresDela ? "na grade, nas cores e na OC do Tecido 1" : coresDela ? "nas cores e na OC do Tecido 1" : gradeDela ? "na grade" : null;
+  const gradeAtual = grade && !gradeDela;
+  const coresAtual = cores && !coresDela;
+  const atualizadas = gradeAtual && coresAtual
+    ? "a grade, as cores e a OC do Tecido 1 desta tela foram atualizadas"
+    : coresAtual ? "as cores e a OC do Tecido 1 desta tela foram atualizadas" : gradeAtual ? "a grade desta tela foi atualizada" : null;
+  if (desfeitas && atualizadas) {
+    return `${base}: as mudanças que você não tinha salvo ${desfeitas} foram desfeitas, e ${atualizadas} para o que está salvo. O resto do que você digitou continua.`;
   }
-  const partes = grade && cores ? "a grade, as cores e a OC do Tecido 1 desta tela foram atualizadas" : cores ? "as cores e a OC do Tecido 1 desta tela foram atualizadas" : "a grade desta tela foi atualizada";
-  return `${base}: ${partes} para o que está salvo.`;
+  if (desfeitas) return `${base}: as mudanças que você não tinha salvo ${desfeitas} foram desfeitas. O resto do que você digitou continua.`;
+  return `${base}: ${atualizadas} para o que está salvo.`;
 };
 
 // ── Textos do pedido de confirmação (Fechar e Reabrir) ───────────────────────────────────────────────────────────────────

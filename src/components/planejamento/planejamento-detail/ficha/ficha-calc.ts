@@ -766,7 +766,7 @@ const r2 = (x: number) => roundNumeric(Number(x) || 0, 2);
 /** A grade "tem valor" pelo MESMO critério do RPC (`_salvar_modelo_bom_core`, funcoes.sql:7695-7717):
  *  `grade_total > 0` OU alguma célula > 0. Linha sem valor é DESCARTADA pelo INSERT — não pode entrar
  *  na assinatura (senão a herança que a recria no eco, ou a ausência dela no enviado, vira falso conflito). */
-function gradeTemValor(g: GradeRow): boolean {
+export function gradeTemValor(g: GradeRow): boolean {
   if ((g.grade_total || 0) > 0) return true;
   return Object.values(g.grades ?? {}).some((v) => Number(v) > 0);
 }

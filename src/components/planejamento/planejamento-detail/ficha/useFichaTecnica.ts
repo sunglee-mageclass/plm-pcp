@@ -596,7 +596,7 @@ export function useFichaTecnica(a: {
    * alteração nossa e o Reabrir continuaria pedindo "salve antes". Comprado: a grade é a cor × tamanho do produto (fora da ficha) — não passa por aqui. Nada a fazer = tudo `false`.
    */
   const reverterPeloLacre = async (): Promise<FichaDevolvidaPeloLacre> => {
-    const nada = { grade: false, cores: false, dialogoCancelado: false, digitado: false };
+    const nada = { grade: false, cores: false, dialogoCancelado: false, digitadoGrade: false, digitadoCores: false };
     if (!habilitada || compradoRef.current || !gradeLacradaAgoraRef.current) return nada;
     await conferenciaPendenteRef.current.catch(() => undefined);
     const servidor = await lerEstadoBomDoServidor();
