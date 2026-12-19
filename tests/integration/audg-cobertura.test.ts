@@ -930,6 +930,39 @@ describe.skipIf(!RODA)("auditoria global — 630000 (gatilhos) e 640000 (ações
       });
     }
 
+    it("'Fazer pedido' do Plan. Tecido (passa por _salvar_oc_tecido_core): 1 registro dos itens da OC criada, nenhuma linha por item, e os vínculos derivados (plan_tecido_ocs, vínculo de OC) não fazem barulho", async () => {
+      await withTx(async (c) => {
+        await aplica(c);
+        await comoUsuario(c);
+        await c.query(`INSERT INTO public.tenant_config (tenant_id, modules) VALUES ($1, '{"criacao":true,"otb":true}'::jsonb)
+                       ON CONFLICT (tenant_id) DO UPDATE SET modules = tenant_config.modules || '{"criacao":true,"otb":true}'::jsonb`, [T]);
+        const emp = (await um<{ id: string }>(c, `SELECT id FROM public.empresas WHERE tenant_id = $1 ORDER BY id LIMIT 1`, [T])).id;
+        const art = await id1(c, `INSERT INTO public.artigos (tenant_id, nome, unidade_medida, preco) VALUES ($1, 'AUDG3 Tecido pedido', 'm', 10) RETURNING id`, [T]);
+        const cor = await id1(c, `INSERT INTO public.cores (tenant_id, nome) VALUES ($1, 'AUDG3 Cor pedido') RETURNING id`, [T]);
+        const v1 = await id1(c, `INSERT INTO public.variantes_tecido (tenant_id, artigo_id, cor_id) VALUES ($1, $2, $3) RETURNING id`, [T, art, cor]);
+        const col = await id1(c, `INSERT INTO public.colecoes (nome, status) VALUES ('AUDG3 C-PED', 'rascunho') RETURNING id`, []);
+        const modelo = await id1(c, `INSERT INTO public.modelos (tenant_id, colecao_id, nome) VALUES ($1, $2, 'AUDG3 M-PED') RETURNING id`, [T, col]);
+        const mt = await id1(c, `INSERT INTO public.modelo_tecidos (modelo_id, artigo_id, numero, tipo, consumo, loss_percent) VALUES ($1, $2, 1, 'tecido', 1, 0) RETURNING id`, [modelo, art]);
+        await c.query(`INSERT INTO public.modelo_tecido_variantes (modelo_tecido_id, variante_tecido_id, ordem, multiplicador) VALUES ($1, $2, 1, 1)`, [mt, v1]);
+        await c.query(`INSERT INTO public.modelo_grades (modelo_id, variante_numero, grades, grade_total) VALUES ($1, 1, '{"M":5}'::jsonb, 5)`, [modelo]);
+        const slot = { id: "00000000-0000-4000-8000-0000000a6301", modelo_id: modelo, slot_index: 0, custos_adicionais: [],
+          materiais: [{ artigo_id: art, tipo: "tecido", numero: 1, consumo: 1, loss_percent: 0, ordem: 0, variantes: [{ variante_tecido_id: v1, ordem: 1, multiplicador: 1, grades: { M: 5 }, grade_total: 5 }] }] };
+        const arvore = { subcolecoes: [{ subcolecao_id: null, ordem: 0, linhas: [{ linha_id: null, categoria_id: null, ordem: 0, slots: [slot] }] }] };
+        await c.query(`SELECT public.salvar_plan_tecido($1, $2::jsonb)`, [col, JSON.stringify(arvore)]);
+        const nItem = await total(c, "ocs_tecido_itens");
+        const r = (await um<{ j: { criadas: number; ocs: string[] } }>(c, `SELECT public._plan_tecido_fazer_pedido_core($1, $2, $3::jsonb, NULL) AS j`,
+          [T, col, JSON.stringify([{ empresa_id: emp, itens: [{ artigo_id: art, variante_tecido_id: v1, quantidade_pedida: 100, preco: 10 }] }])])).j;
+        expect(r.criadas).toBe(1);
+        const oc = r.ocs[0];
+        const itens = (await rows(c, "ocs_tecido", oc)).filter((x) => x.entidade === "Itens da OC de Tecido");
+        expect(itens.length, "1 registro dos itens da OC criada pelo Fazer pedido").toBe(1);
+        expect(itens[0]).toMatchObject({ verbo: "editou", tenant_id: T, user_id: UT, origem: "pessoa", registro_id: oc });
+        expect(itens[0].dados["AUDG3 Tecido pedido - AUDG3 Cor pedido · Quantidade pedida"]).toEqual({ de: null, para: 100 });
+        expect(await total(c, "ocs_tecido_itens"), "nenhuma linha por item (o gatilho dos itens fica calado dentro do Salvar)").toBe(nItem);
+        expect(await total(c, "plan_tecido_ocs") + (await total(c, "modelo_tecido_oc_links")) + (await total(c, "plan_tecido_slot_oc")), "os vínculos derivados não fazem barulho").toBe(0);
+      });
+    });
+
     it("I4: OC SEM itens ou rolo (is_rolo) excluído = nenhum registro de itens; o item do rolo continua só com o registro do cabeçalho", async () => {
       await withTx(async (c) => {
         await aplica(c);
@@ -1942,6 +1975,37 @@ describe.skipIf(!RODA)("auditoria global — 630000 (gatilhos) e 640000 (ações
         const e = await erroDe(c, `SELECT public.reprocessar_faltas_corte(NULL)`);
         expect(e.code).toBe("42501");
         expect(await total(c, "cad")).toBe(n1);
+      });
+    });
+
+    it("Integração — chaves e configuração (criar/revogar chave, campos, config da API): já têm o Log da Integração COM o autor (usuário e nome) e a coluna criada_por/revogada_por/atualizado_por: NÃO ganham 2º registro na Auditoria", async () => {
+      await withTx(async (c) => {
+        if (!(await md5Vivo(c, "public.integracao_chave_criar(text)"))) return; // cópia sem a Integração: nada a provar
+        await aplica(c);
+        await comoUsuario(c);
+        const logs = async (acao: string) => (await c.query(`SELECT usuario_id, quem, detalhe FROM public.integracao_log WHERE tenant_id = $1 AND acao = $2 AND quem NOT LIKE 'Sistema%' ORDER BY criado_em DESC, id DESC`, [T, acao])).rows;
+        const nAudit = async () => (await um<{ n: number }>(c, `SELECT count(*)::int AS n FROM public.audit_log WHERE tabela IN ('integracao_chaves', 'integracao_config', 'integracao_log')`)).n;
+        const n0 = await nAudit();
+        const k = (await um<{ r: any }>(c, `SELECT public.integracao_chave_criar('AUDG3 chave') AS r`)).r;
+        let l = await logs("chave_criar");
+        expect(l.length, "criar a chave: 1 linha no Log da Integração").toBe(1);
+        expect(l[0].usuario_id).toBe(UT);
+        expect(l[0].quem).toBeTruthy();
+        expect(l[0].detalhe).toMatchObject({ nome: "AUDG3 chave" });
+        expect((await um<{ p: string }>(c, `SELECT criada_por AS p FROM public.integracao_chaves WHERE id = $1`, [k.id])).p, "e a chave guarda quem criou").toBe(UT);
+        await c.query(`SELECT public.integracao_chave_revogar($1)`, [k.id]);
+        l = await logs("chave_revogar");
+        expect(l.length, "revogar: 1 linha").toBe(1);
+        expect(l[0].usuario_id).toBe(UT);
+        expect((await um<{ p: string }>(c, `SELECT revogada_por AS p FROM public.integracao_chaves WHERE id = $1`, [k.id])).p, "e quem revogou").toBe(UT);
+        await c.query(`UPDATE public.integracao_config SET rev = 1 WHERE tenant_id = $1`, [T]);
+        await c.query(`SELECT public.integracao_salvar_config($1::text[], 1)`, [["foto", "nome", "ref_sku"]]);
+        l = await logs("campos");
+        expect(l.length, "salvar os campos: 1 linha com antes/depois").toBe(1);
+        expect(l[0].usuario_id).toBe(UT);
+        expect(l[0].detalhe.depois).toEqual(["nome", "ref_sku", "foto"]);
+        expect((await um<{ p: string }>(c, `SELECT atualizado_por AS p FROM public.integracao_config WHERE tenant_id = $1`, [T])).p).toBe(UT);
+        expect(await nAudit(), "e a Auditoria não ganha 2º registro dessas ações (o Log da Integração é o registro, com autor)").toBe(n0);
       });
     });
 
