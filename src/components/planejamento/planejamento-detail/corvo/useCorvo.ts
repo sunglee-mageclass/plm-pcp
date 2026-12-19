@@ -40,7 +40,7 @@ export type EntradaEstadoCorvo = {
   isEdit: boolean;
   enviada: boolean;
   lancado: boolean;
-  kanban: Pick<FichaKanban, "kanbanCfg" | "cond" | "condProntas" | "modeloKanban" | "statusEfetivo" | "derivacao" | "refNaEtapa">;
+  kanban: Pick<FichaKanban, "kanbanCfg" | "cond" | "condProntas" | "modeloKanban" | "statusEfetivo" | "derivacao" | "refNaEtapa" | "transicoes">;
   isComprado: boolean;
   /** O destino lembrado (já lido das prefs); só vale se ainda for um destino da lista (`destinos.seguir` ∪ `destinos.manuais`). */
   destinoLembrado: string | null;
@@ -75,7 +75,7 @@ export function faseDoCard(i: Pick<EntradaEstadoCorvo, "enviada" | "lancado">): 
 export function destinosDoCard(i: Pick<EntradaEstadoCorvo, "enviada" | "lancado" | "kanban">): DestinosCorvo | null {
   if (faseDoCard(i) !== "kanban" || !i.kanban.condProntas) return null;
   const k = i.kanban;
-  return destinosDoCorvo({ modelo: k.modeloKanban, cfg: k.kanbanCfg, cond: k.cond, statusEfetivo: k.statusEfetivo });
+  return destinosDoCorvo({ modelo: k.modeloKanban, cfg: k.kanbanCfg, cond: k.cond, statusEfetivo: k.statusEfetivo, transicoes: k.transicoes });
 }
 
 /** As chaves de destino que valem hoje (para validar o que foi lembrado). */

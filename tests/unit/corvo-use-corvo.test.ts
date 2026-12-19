@@ -15,6 +15,7 @@ import { CONDICAO_BY_KEY } from "@/lib/kanban-condicoes";
 import { TEXTO_LANCAR_CQ, TEXTO_LANCAR_DATA, TEXTO_LANCAR_MO, TEXTO_LANCAR_MO_REABRE } from "@/lib/lancar";
 import { TEXTO_GATE_ORDEM } from "@/lib/status-planejamento";
 import { textoGradeLacrada } from "@/lib/lacrado";
+import { destinosDoCorvo } from "@/lib/corvo/destinos";
 import { cfgCorvo, modeloDoCaso } from "../fixtures/corvo-destinos-casos";
 
 const PLAN = "criacao_planejamento";
@@ -45,6 +46,7 @@ const KANBAN_BASE: EntradaEstadoCorvo["kanban"] = {
   statusEfetivo: "entrada",
   derivacao: null,
   refNaEtapa: false,
+  transicoes: {},
 };
 
 function entrada(o: Partial<EntradaEstadoCorvo> = {}): EntradaEstadoCorvo {
@@ -415,5 +417,48 @@ describe("avancarGatilho — QUANDO o corvo fala (ao abrir e depois de um Salvar
     const a = passo(GATILHO_INICIAL, { salvouEm: 3 });
     expect(a.prox.pendente).toBe(false);
     expect(passo(a.prox, { salvouEm: 3 }).falar).toBe(false);
+  });
+});
+
+// Parte B: os destinos do corvo seguem o "pode ir para" (`kanban_transicoes`) da Config da Loja, que o `useFichaKanban` agora entrega em `transicoes`.
+describe("montarEstadoCorvo — destinos e o 'pode ir para' da Config da Loja (Parte B)", () => {
+  const noA = (transicoes: Record<string, string[]>) => ({
+    ...KANBAN_BASE, statusEfetivo: "a", modeloKanban: modeloDoCaso({ cfg: {}, status: "a" }), transicoes,
+  });
+  const chaves = (e: ReturnType<typeof montarEstadoCorvo>) => [...(e.destinos?.seguir ?? []), ...(e.destinos?.manuais ?? [])].map((d) => d.key);
+
+  it("`transicoes: {}` dá o MESMO resultado de quando a lista não existe (regra padrão do quadro)", () => {
+    const comVazio = montarEstadoCorvo(entrada({ kanban: noA({}) }));
+    const base = noA({});
+    const { transicoes: _fora, ...semAChave } = base;
+    const direto = destinosDoCorvo({ modelo: semAChave.modeloKanban, cfg: semAChave.kanbanCfg, cond: semAChave.cond, statusEfetivo: "a" });
+    expect(comVazio.destinos).toEqual(direto);
+    expect(chaves(comVazio).length).toBeGreaterThan(1); // a regra padrão oferece mais de uma coluna (senão o teste não prova nada)
+  });
+
+  it("`{a:[c]}` com o card em `a`: `seguir` é só `c` (o único) e `manuais` fica vazio", () => {
+    const e = montarEstadoCorvo(entrada({ kanban: noA({ a: ["c"] }) }));
+    expect(e.destinos?.seguir.map((d) => d.key)).toEqual(["c"]);
+    expect(e.destinos?.manuais).toEqual([]);
+    expect(e.destinoEscolhido).toBe("c"); // 1 só em `seguir`: o corvo não pergunta
+  });
+
+  it("[RF-2] `destinoLembrado: b` com `{a:[c]}`: `b` saiu da lista da loja, então NÃO é o escolhido", () => {
+    const e = montarEstadoCorvo(entrada({ kanban: noA({ a: ["c"] }), destinoLembrado: "b" }));
+    expect(chaves(e)).not.toContain("b");
+    expect(e.destinoEscolhido).not.toBe("b");
+    expect(e.destinoEscolhido).toBe("c");
+    expect(destinoEscolhidoDe(e.destinos, "b")).toBe("c");
+  });
+
+  it("lista válida, mas sem destino que sobre (só a entrada): `seguir` vazio, sem 'pronto' e sem balão 'Pronto!'", () => {
+    const e = montarEstadoCorvo(entrada({ kanban: noA({ a: ["entrada"] }) }));
+    expect(e.destinos?.seguir).toEqual([]);
+    expect(e.destinos?.manuais).toEqual([]);
+    expect(e.destinoEscolhido).toBeNull();
+    const f = falaDoCorvo(e);
+    expect(f.pronto).toBeNull();
+    expect(f.balao ?? "").not.toMatch(/Pronto!/);
+    expect(f.precisaEscolher).toBe(false);
   });
 });

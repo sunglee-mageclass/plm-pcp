@@ -224,6 +224,15 @@ describe("montagem no `PlanejamentoDetail` (ordem real, fora dos fieldsets, só 
     expect(plan).toMatch(/mobile=\{isMobile\}/);
     expect(plan).toMatch(/const isMobile = useIsMobile\(\);/);
   });
+
+  it("os destinos seguem o 'pode ir para' da loja: o `useFichaKanban` expõe `transicoes` pela origem SALVA e o `useCorvo` as repassa a `destinosDoCorvo`", () => {
+    const ficha = semComentarios(ler(`${DET}/ficha/useFichaKanban.ts`));
+    expect(ficha).toMatch(/transicoesDoModelo\(cfgRow \?\? null, modeloKanban\.origem, fluxoDoModelo\(modeloKanban\.origem, kanbanCfg\)\.map\(\(c\) => c\.key\)\)/);
+    expect(ficha).toMatch(/^\s+transicoes,$/m); // entra no objeto devolvido
+    const corvo = semComentarios(ler(`${DET}/corvo/useCorvo.ts`));
+    expect(corvo).toMatch(/"refNaEtapa" \| "transicoes">/);
+    expect(corvo).toMatch(/destinosDoCorvo\(\{[^}]*transicoes: k\.transicoes[^}]*\}\)/);
+  });
 });
 
 describe("`foco.ts` e `useVooDoCorvo.ts` acham o corvo pelos atributos PRÓPRIOS, nunca por `data-testid` (que é só de teste)", () => {
