@@ -6,8 +6,8 @@
 --   (explosao_versao_antiga: ele manda numero em linha NULL) e um Salvar do Sheet troca o vazio pela planejada (a 430000 desligada grava o que a tela manda). Nao deixe a volta pela metade.
 -- LINHAS NULL QUE JA EXISTEM: ficam NULL (nada foi apagado). O site velho as mostra pre-preenchidas com a necessaria; o portao de envio da 420000 segue exigindo conferencia (enquanto ela viver); e, com a 440000 viva, a baixa
 --   de aviamento conta so o numero informado (NULL baixa 0) - com a 440000_down a baixa de CAD cortado voltaria a cair na planejada. Este _down conta essas linhas e avisa por NOTICE (aviamento por linha/grupo, insumo por linha,
---   separando as de CAD ja enviado ao corte) para quem faz a volta decidir o que fazer com elas. A conta usa a MESMA regra do portao (_explosao_exige_conferencia): grupo de aviamento vazio = todas as linhas NULL;
---   insumo vazio = quantidade_enviar NULL e nada por tamanho.
+--   separando as de CAD ja enviado ao corte) para quem faz a volta decidir o que fazer com elas. Os GRUPOS de aviamento e os insumos seguem o predicado do portao (_explosao_exige_conferencia, 420000): grupo (CAD x aviamento x
+--   variante) vazio = TODAS as linhas com a_separar NULL; insumo vazio = quantidade_enviar NULL e nada por tamanho. O numero de LINHAS de aviamento e a contagem simples das linhas com a_separar NULL.
 -- So catalogo (CREATE OR REPLACE FUNCTION); nenhuma tabela e travada. Qualquer hora, idempotente. Guarda lossg450_down (P0001, ASCII, nada muda): chave ausente ou com texto que nao e nem este nem o da 420000.
 -- Aplicar fora de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>. NUNCA \i dentro de BEGIN...ROLLBACK.
 -- ============================== ACCEPTED-MD5 (guarda) ==============================
