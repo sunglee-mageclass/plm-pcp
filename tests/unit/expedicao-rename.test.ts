@@ -8,6 +8,8 @@ import { resolve, join } from "node:path";
 import { PAGES_CATALOG } from "@/lib/permissions-catalog";
 import { rotuloPaginaPermissao, textoSemPermissaoPagina } from "@/lib/erro-mensagem";
 import { MODULOS } from "@/lib/kanban-condicoes";
+import { AREAS_POR_TABELA } from "../fixtures/audit-campos-sensiveis";
+import { OPCOES_AREA } from "@/lib/auditoria/areas";
 
 const RAIZ = resolve(__dirname, "../../");
 const ler = (rel: string) => readFileSync(resolve(RAIZ, rel), "utf8");
@@ -53,8 +55,13 @@ describe("o que NÃO muda", () => {
   it("grupo 'Controle de Qualidade' dos requisitos do kanban segue", () => {
     expect(MODULOS.find((m) => m.key === "cq")?.label).toBe("Controle de Qualidade");
   });
-  it("Auditoria: o filtro de entidade segue com 'Controle de Qualidade' (é o DADO do audit_log)", () => {
-    expect(ler("src/routes/_authenticated/admin/auditoria.tsx")).toContain('"Controle de Qualidade"');
+  // Task 8: a lista `ENTIDADES` saiu da tela nova (o filtro é por Área). O que importa continua: 'Controle de Qualidade' é o DADO gravado em audit_log.entidade (a página renomeada para
+  // "Expedição" não muda o que o banco grava) e a tela mostra esse dado como veio (coluna "Entidade" do Excel). O filtro de Área nomeia a área "CQ e Expedição".
+  it("Auditoria: 'Controle de Qualidade' segue como DADO do audit_log e cai na área CQ e Expedição (o nome da página não vira dado)", () => {
+    expect(ler("supabase/migrations/20260626200000_auditoria_log.sql")).toContain("WHEN 'controle_qualidade' THEN 'Controle de Qualidade'");
+    expect(AREAS_POR_TABELA.controle_qualidade).toBe("cq_expedicao");
+    expect(OPCOES_AREA).toContainEqual({ value: "cq_expedicao", label: "CQ e Expedição" });
+    expect(ler("src/lib/auditoria/exportar.ts")).toContain('l.entidade ?? ""');
   });
   it("conteúdo do Manual segue", () => {
     expect(ler("src/lib/manual/conteudo/pcp-expedicao.ts")).toContain("O Controle de Qualidade (CQ) é onde você confere");

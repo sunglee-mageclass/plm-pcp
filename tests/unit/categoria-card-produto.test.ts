@@ -12,6 +12,8 @@ import {
   PREFIXO_CATEGORIA_ACESSORIO_PEDIDO, TEXTO_CATEGORIA_ACESSORIO_PEDIDO, type ClienteLeitura,
 } from "@/lib/categoria-card-produto";
 import { mensagemErro } from "@/lib/erro-mensagem";
+import { AREAS_POR_TABELA } from "../fixtures/audit-campos-sensiveis";
+import { OPCOES_AREA } from "@/lib/auditoria/areas";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const ler = (rel: string) => readFileSync(ROOT + rel, "utf8");
@@ -220,14 +222,18 @@ describe("fonte: a pré-checagem roda ANTES de qualquer gravação", () => {
   });
 });
 
-describe("Admin › Auditoria: filtro de entidade inclui os produtos do backfill da P-137 (G-migration L6)", () => {
-  it("'Produto Acabado' e 'Produto Importado' estão em ENTIDADES com o MESMO texto que a migration grava em audit_log.entidade", () => {
-    const tela = ler("src/routes/_authenticated/admin/auditoria.tsx");
-    const ent = tela.slice(tela.indexOf("const ENTIDADES = ["), tela.indexOf("];", tela.indexOf("const ENTIDADES = [")));
+describe("Admin › Auditoria: o backfill da P-137 (produtos) é achável pela tela nova (G-migration L6)", () => {
+  // Task 8: a lista de entidades por TEXTO (`ENTIDADES`) saiu da tela; o filtro agora é por Área (pela tabela). Os produtos do backfill ('Produto Acabado'/'Produto Importado',
+  // tabelas produtos_acabados/produtos_importados) continuam achando-se: caem na área Planejamento — no banco (`_auditoria_area`) e na fixture que o espelha.
+  it("a migration grava 'Produto Acabado'/'Produto Importado' nas tabelas dos produtos, e essas tabelas caem na área Planejamento (filtro de Área)", () => {
     const mig = ler("supabase/migrations/20261017110000_categoria_card_para_produto_backfill.sql");
-    for (const e of ["Produto Acabado", "Produto Importado"]) {
-      expect(ent, e).toContain(`"${e}"`);
-      expect(mig, e).toContain(`'${e}'`);
+    const sqlArea = ler("supabase/migrations/20261231650000_auditoria_leitura.sql");
+    for (const [entidade, tabela] of [["Produto Acabado", "produtos_acabados"], ["Produto Importado", "produtos_importados"]] as const) {
+      expect(mig, entidade).toContain(`'${entidade}'`);
+      expect(mig, tabela).toContain(`'${tabela}'`);
+      expect(AREAS_POR_TABELA[tabela], tabela).toBe("planejamento");
+      expect(sqlArea, tabela).toContain(`'${tabela}'`);
     }
+    expect(OPCOES_AREA.map((o) => o.value)).toContain("planejamento");
   });
 });

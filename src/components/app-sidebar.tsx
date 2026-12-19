@@ -43,6 +43,7 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import { useAuth } from "@/hooks/useAuth";
+import { useAcessoAuditoria } from "@/hooks/useAcessoAuditoria";
 import { useSidebarBadges } from "@/hooks/useSidebarBadges";
 import { useTenantModules } from "@/hooks/useTenantModules";
 import { useTabLabels } from "@/hooks/useTabLabels";
@@ -83,6 +84,9 @@ export function AppSidebar() {
   // No mobile, ao navegar (clicar num item), esconde a sidebar automaticamente.
   useEffect(() => { setOpenMobile(false); }, [pathname, setOpenMobile]);
   const { isAdmin, isSuperAdmin, isTenantAdmin, canView, user, signOut } = useAuth();
+  // Auditoria global (M-4): quem vê o item decide pelo MESMO critério do servidor (`_auditoria_pode`: super admin, admin da loja ou a permissão "Ver Auditoria"), nunca por
+  // `canView("auditoria")` solto — o `canView` também libera o papel antigo `admin`, que o banco recusa (o item apareceria e a tela daria erro de permissão).
+  const { pode: podeVerAuditoriaMenu } = useAcessoAuditoria();
   // Iniciais p/ o avatar do rodapé: nome real se houver; senão prefixo do e-mail.
   const fullName = (((user?.user_metadata as any)?.full_name as string) || "").trim();
   const userInitials = (fullName
@@ -134,7 +138,10 @@ export function AppSidebar() {
       // P-107 A: os módulos de MODULOS_SEM_BYPASS_ADMIN ("integracao", "exportar_dados") NUNCA usam o bypass de admin — mesmo tenant_admin
       // precisa da permissão explícita (canView já reflete a regra: só super admin passa
       // direto). Os demais módulos seguem o bypass de sempre.
-      MODULOS_SEM_BYPASS_ADMIN.has(m.module)
+      // A Auditoria tem regra PRÓPRIA (M-4): `podeVerAuditoria` (cargo ou permissão exata), igual ao servidor.
+      m.module === "auditoria"
+        ? podeVerAuditoriaMenu
+        : MODULOS_SEM_BYPASS_ADMIN.has(m.module)
         ? m.pages.some((p) => !p.soEdicao && (!p.gate || isModuleEnabled(p.gate)) && noPerfil(p) && canView(p.key))
         : isAdmin || isSuperAdmin || isTenantAdmin
         ? true
@@ -190,7 +197,9 @@ export function AppSidebar() {
   const importarItem = visibleMainItems.find((x) => x.url === "/cadastro/importar");
   const exportarItem = visibleMainItems.find((x) => x.url === "/exportar-dados");
   const integracaoItem = visibleMainItems.find((x) => x.url === "/integracao");
-  const URLS_FORA_DO_FLUXO = new Set(["/cadastro", "/cadastro/markup", "/cadastro/importar", "/exportar-dados", "/integracao"]);
+  // Auditoria (M-7): link direto do grupo "Sistema", fora de "Operação"; quem vê é decidido acima por `podeVerAuditoriaMenu` (não pelo `isAdmin` do grupo).
+  const auditoriaItem = visibleMainItems.find((x) => x.url === "/admin/auditoria");
+  const URLS_FORA_DO_FLUXO = new Set(["/cadastro", "/cadastro/markup", "/cadastro/importar", "/exportar-dados", "/integracao", "/admin/auditoria"]);
   const mainItems = visibleMainItems.filter((x) => !URLS_FORA_DO_FLUXO.has(x.url));
 
   const isActive = (path: string) => pathname === path || pathname.startsWith(path + "/");
@@ -349,14 +358,14 @@ export function AppSidebar() {
                 só com `exportarItem`/`integracaoItem` presentes, NÃO gateados por `isAdmin`. Assim um
                 usuário NÃO-admin com a key própria de cada um continua vendo-os.
             A Integração segue escondida no celular pelo que o `renderItem` já aplica (P-87). */}
-        {(isAdmin || exportarItem || integracaoItem) && (
+        {(isAdmin || exportarItem || integracaoItem || auditoriaItem) && (
           <SidebarGroup>
             <SidebarGroupLabel>Sistema</SidebarGroupLabel>
             <SidebarGroupContent>
               <SidebarMenu>
                 {isAdmin && (
                   <SidebarMenuItem>
-                    <SidebarMenuButton asChild isActive={isActive("/admin")} tooltip="Admin">
+                    <SidebarMenuButton asChild isActive={isActive("/admin") && !isActive("/admin/auditoria")} tooltip="Admin">
                       <Link to="/admin">
                         <Shield className="h-4 w-4" />
                         <span>Admin</span>
@@ -369,6 +378,8 @@ export function AppSidebar() {
                 {/* Exportar Dados e Integração: visibilidade por permissão PRÓPRIA (não `isAdmin`). */}
                 {exportarItem && renderItem(exportarItem)}
                 {integracaoItem && renderItem(integracaoItem)}
+                {/* Auditoria: admin da loja, super admin ou quem recebeu "Ver Auditoria" (M-4) — nunca pelo `isAdmin` do grupo. */}
+                {auditoriaItem && renderItem(auditoriaItem)}
               </SidebarMenu>
             </SidebarGroupContent>
           </SidebarGroup>

@@ -261,14 +261,23 @@ describe("auditoria legível — data e hora no fuso da loja e Sim/Não (I1)", (
     expect(valLegivel("pago", false, {})).toBe("false");
   });
 
-  it("as 2 telas passam o fuso da loja ao valLegivel: o Histórico do card (`fuso`) e Admin › Auditoria (`useStoreTimezone`)", () => {
+  // Task 8: a tela nova da Auditoria não chama `valLegivel` direto: o fuso da loja (`useStoreTimezone`) desce por AuditoriaTela → Grupo → Detalhe → `paresDaLinha(linha, { nomes, fuso })`,
+  // e `paresDaLinha` (agrupar.ts) passa o MESMO `ctx.fuso` a todo `valLegivel`. A garantia é a mesma (nenhuma data sai no fuso do navegador), um nível abaixo.
+  it("as 2 telas passam o fuso da loja ao valLegivel: o Histórico do card (`fuso`) e Admin › Auditoria (`useStoreTimezone` → `paresDaLinha`)", () => {
     const sheet = readFileSync("src/components/planejamento/HistoricoProdutoSheet.tsx", "utf8");
-    const aud = readFileSync("src/routes/_authenticated/admin/auditoria.tsx", "utf8");
     const chamadas = (t: string) => t.match(/valLegivel\([^)]*\)/g) ?? [];
     expect(chamadas(sheet)).toHaveLength(3);
     expect(chamadas(sheet).every((c) => /,\s*fuso\)$/.test(c))).toBe(true);
-    expect(chamadas(aud)).toHaveLength(2);
-    expect(chamadas(aud).every((c) => /,\s*tz\)$/.test(c))).toBe(true);
-    expect(aud).toContain("useStoreTimezone");
+    // Auditoria: o fuso nasce em useStoreTimezone, desce até o detalhe e `paresDaLinha` o repassa a TODA chamada de valLegivel
+    const tela = readFileSync("src/components/auditoria/AuditoriaTela.tsx", "utf8");
+    const grupo = readFileSync("src/components/auditoria/AuditoriaGrupo.tsx", "utf8");
+    const detalhe = readFileSync("src/components/auditoria/AuditoriaDetalhe.tsx", "utf8");
+    const agrupar = readFileSync("src/lib/auditoria/agrupar.ts", "utf8");
+    expect(tela).toContain("useStoreTimezone");
+    expect(tela).toMatch(/<AuditoriaGrupo [^>]*fuso=\{fuso\}/);
+    expect(grupo).toMatch(/<AuditoriaDetalhe [^>]*fuso=\{fuso\}/);
+    expect(detalhe).toContain("paresDaLinha(linha, { nomes, fuso })");
+    expect(chamadas(agrupar)).toHaveLength(3);
+    expect(chamadas(agrupar).every((c) => /,\s*ctx\.fuso\)$/.test(c))).toBe(true);
   });
 });

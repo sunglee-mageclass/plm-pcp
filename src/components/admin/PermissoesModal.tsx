@@ -8,7 +8,7 @@ import { PAGES_CATALOG, ALL_PAGE_KEYS, DASHBOARD_DADOS_ABAS, DASHBOARD_DADOS_INF
 import { useModulosDaLoja } from "@/hooks/useModulosDaLoja";
 import { useAuth } from "@/hooks/useAuth";
 import { precoTravadoNoEditor, ehChavePreco, textoDelegacaoTravada } from "@/lib/preco-permissao";
-import { MODULOS_SEM_BYPASS_DO_ALVO, MODULOS_SO_SUPER, ehChaveSemBypassDeAdmin, ehChaveSoSuper } from "@/lib/auditoria/permissao";
+import { MODULOS_SEM_BYPASS_DO_ALVO, MODULOS_SO_SUPER, TEXTO_SO_VER, ehChaveSemBypassDeAdmin, ehChaveSoSuper, ehChaveSoVer } from "@/lib/auditoria/permissao";
 import { marcarTodosNoModulo, montarPermsPayload, voltarAoPapelEstado } from "@/lib/permissoes-estado";
 import { savePermissions } from "@/lib/tenant-admin.functions";
 import { savePermissionsAsSuperAdmin } from "@/lib/admin.functions";
@@ -175,6 +175,7 @@ export function PermissoesModal({ user, mode, onClose }: PermissoesModalProps) {
   const { requestClose, confirm } = useUnsavedGuard({ dirty: changed, onClose: onClose });
 
   const toggle = (key: string, field: "pode_ver" | "pode_editar", v: boolean) => {
+    if (field === "pode_editar" && ehChaveSoVer(key)) return; // M-6: a Auditoria só tem "ver"
     setState((s) => {
       const next = { ...s, [key]: { ...s[key], [field]: v } };
       if (field === "pode_editar" && v) next[key].pode_ver = true;
@@ -308,7 +309,10 @@ export function PermissoesModal({ user, mode, onClose }: PermissoesModalProps) {
             // Sem página de Leitor (ex.: PCP sem Produção só tem a aprovação de M.O., soEdicao): master Leitor vazio e desabilitado.
             const semLeitor = ativasLeitor.length === 0;
             const allVer = !moduloTodoDesligado && !semLeitor && ativasLeitor.every((p) => state[p.key]?.pode_ver);
-            const allEdit = !moduloTodoDesligado && ativas.every((p) => state[p.key]?.pode_editar);
+            // M-6: páginas só-ver (Auditoria) não entram na conta do master Editor; módulo só com elas = master vazio e desabilitado.
+            const ativasEditor = ativas.filter((p) => !ehChaveSoVer(p.key));
+            const semEditor = ativasEditor.length === 0;
+            const allEdit = !moduloTodoDesligado && !semEditor && ativasEditor.every((p) => state[p.key]?.pode_editar);
             const { abas, dados } = splitDashboardPages(m);
             const renderPagina = (p: (typeof m.pages)[number]) => (
               <Fragment key={p.key}>
@@ -339,12 +343,16 @@ export function PermissoesModal({ user, mode, onClose }: PermissoesModalProps) {
                     )}
                   </div>
                   <div className="flex justify-center">
+                    {ehChaveSoVer(p.key) ? (
+                      <span className="text-muted-foreground/40 text-xs" title={TEXTO_SO_VER} aria-label={TEXTO_SO_VER}>—</span>
+                    ) : (
                     <Checkbox
                       disabled={(isAdminRole && !ehChaveSemBypassDeAdmin(p.key)) || travada(p.key)}
                       className={temPapel && !isAdminRole && herdadaDoPapel(p.key, "pode_editar") ? "opacity-40" : undefined}
                       checked={state[p.key]?.pode_editar ?? false}
                       onCheckedChange={(v) => toggle(p.key, "pode_editar", !!v)}
                     />
+                    )}
                   </div>
                 </div>
                 {/* Seções da tela (sub-permissões): indentadas sob a página. Nenhuma seção hoje
@@ -395,7 +403,7 @@ export function PermissoesModal({ user, mode, onClose }: PermissoesModalProps) {
                     </div>
                     <div className="flex justify-center items-center gap-1">
                       <Checkbox
-                        disabled={(isAdminRole && !KEYS_SEM_BYPASS_DO_ALVO.includes(m.module)) || moduloTodoDesligado || carregandoModulos}
+                        disabled={(isAdminRole && !KEYS_SEM_BYPASS_DO_ALVO.includes(m.module)) || moduloTodoDesligado || semEditor || carregandoModulos}
                         checked={allEdit}
                         onCheckedChange={(v) => toggleAllInModule(m.module, "pode_editar", !!v)}
                         aria-label={`Marcar todos como editor em ${m.label}`}
@@ -531,6 +539,7 @@ export function PapelEditor({ papel, onClose, onSaved }: PapelEditorProps) {
   const { requestClose, confirm } = useUnsavedGuard({ dirty: changed, onClose });
 
   const toggle = (key: string, field: "pode_ver" | "pode_editar", v: boolean) => {
+    if (field === "pode_editar" && ehChaveSoVer(key)) return; // M-6: a Auditoria só tem "ver"
     setState((s) => {
       const next = { ...s, [key]: { ...s[key], [field]: v } };
       if (field === "pode_editar" && v) next[key].pode_ver = true;

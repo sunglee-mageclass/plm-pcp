@@ -8,13 +8,16 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { ALL_PAGE_KEYS, PAGES_CATALOG } from "@/lib/permissions-catalog";
 import { MODULE_META, PAGE_URLS } from "@/lib/nav";
+import { marcarTodosNoModulo, montarPermsPayload } from "@/lib/permissoes-estado";
 import {
   CHAVE_AUDITORIA,
   MODULOS_SEM_BYPASS_DO_ALVO,
   MODULOS_SO_SUPER,
   ehChaveDaAuditoria,
+  TEXTO_SO_VER,
   ehChaveSemBypassDeAdmin,
   ehChaveSoSuper,
+  ehChaveSoVer,
   moduloRenomeavel,
   podeVerAuditoria,
 } from "@/lib/auditoria/permissao";
@@ -218,6 +221,85 @@ describe("editor de usuário (PermissoesModal): a linha 'Ver Auditoria'", () => 
     expect(integ!.getAttribute("aria-checked")).toBe("false");
     expect(integ!.hasAttribute("disabled")).toBe(false);
     view.unmount();
+  });
+});
+
+describe("M-6: a linha 'Ver Auditoria' só tem Leitor (ver) — nada de Editor", () => {
+  it("ehChaveSoVer: a Auditoria e as futuras sub-chaves, nada parecido", () => {
+    expect(ehChaveSoVer("auditoria")).toBe(true);
+    expect(ehChaveSoVer("auditoria:algo")).toBe(true);
+    expect(ehChaveSoVer("auditoriax")).toBe(false);
+    expect(ehChaveSoVer("integracao")).toBe(false);
+    expect(ehChaveSoVer("criacao_planejamento")).toBe(false);
+    expect(TEXTO_SO_VER).toMatch(/s[óo] tem Leitor/i);
+  });
+
+  it("marcarTodosNoModulo: o master Editor NÃO marca a Auditoria (mas o Leitor marca)", () => {
+    const mod = PAGES_CATALOG.find((x) => x.module === "auditoria")!;
+    const vazio = { auditoria: { pode_ver: false, pode_editar: false } };
+    const editor = marcarTodosNoModulo(vazio, mod, "pode_editar", true, () => false);
+    expect(editor.auditoria).toEqual({ pode_ver: false, pode_editar: false });
+    const leitor = marcarTodosNoModulo(vazio, mod, "pode_ver", true, () => false);
+    expect(leitor.auditoria).toEqual({ pode_ver: true, pode_editar: false });
+  });
+
+  it("marcarTodosNoModulo continua marcando Editor nos módulos de sempre (a regra só poupa a Auditoria)", () => {
+    const mod = PAGES_CATALOG.find((x) => x.module === "criacao")!;
+    const key = mod.pages.find((p) => !p.soEdicao)!.key;
+    const r = marcarTodosNoModulo({ [key]: { pode_ver: false, pode_editar: false } }, mod, "pode_editar", true, () => false);
+    expect(r[key]).toEqual({ pode_ver: true, pode_editar: true });
+  });
+
+  it("montarPermsPayload: nunca grava `pode_editar` na Auditoria, nem se o estado antigo trouxer true", () => {
+    const estado = { auditoria: { pode_ver: true, pode_editar: true }, criacao_planejamento: { pode_ver: true, pode_editar: true } };
+    const r = montarPermsPayload(["auditoria", "criacao_planejamento"] as any, estado);
+    expect(r.find((x) => x.pagina === "auditoria")).toEqual({ pagina: "auditoria", pode_ver: true, pode_editar: false });
+    expect(r.find((x) => x.pagina === "criacao_planejamento")).toEqual({ pagina: "criacao_planejamento", pode_ver: true, pode_editar: true });
+  });
+
+  it("montarPermsPayload: Auditoria só com `pode_editar` (sem ver) some do envio — não vira linha vazia", () => {
+    const r = montarPermsPayload(["auditoria"] as any, { auditoria: { pode_ver: false, pode_editar: true } });
+    expect(r).toEqual([]);
+  });
+
+  describe("editor de usuário (render)", () => {
+    async function abrirSuper() {
+      const { QueryClientProvider, qc, PermissoesModal } = await prepararEditor("super");
+      const view = await montar(createElement(QueryClientProvider, { client: qc },
+        createElement(PermissoesModal, { user: { id: "u1", nome: "Fulano", tenant_id: "t1", role: "user", papel_id: null }, mode: "super", onClose: () => {} })));
+      await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+      return view;
+    }
+    const linha = () => document.querySelector<HTMLElement>("#auditoria-ver")!.closest<HTMLElement>("div.grid")!;
+
+    it("a linha tem UMA caixa (Leitor) e um traço explicando no lugar do Editor", async () => {
+      const view = await abrirSuper();
+      const l = linha();
+      expect(l.querySelectorAll("[role=checkbox]")).toHaveLength(1);
+      const traco = l.querySelector<HTMLElement>("span[title]");
+      expect(traco?.textContent).toBe("—");
+      expect(traco?.getAttribute("title")).toBe(TEXTO_SO_VER);
+      view.unmount();
+    });
+
+    it("o master 'Editor' do módulo Auditoria fica desabilitado e vazio; o 'Leitor' segue habilitado", async () => {
+      const view = await abrirSuper();
+      const editor = document.querySelector<HTMLElement>('[aria-label="Marcar todos como editor em Auditoria"]');
+      const leitor = document.querySelector<HTMLElement>('[aria-label="Marcar todos como leitor em Auditoria"]');
+      expect(editor).not.toBeNull();
+      expect(editor!.hasAttribute("disabled")).toBe(true);
+      expect(editor!.getAttribute("aria-checked")).toBe("false");
+      expect(leitor).not.toBeNull();
+      expect(leitor!.hasAttribute("disabled")).toBe(false);
+      view.unmount();
+    });
+
+    it("outros módulos mantêm a caixa de Editor (o traço é só da Auditoria)", async () => {
+      const view = await abrirSuper();
+      const outra = document.querySelector<HTMLElement>("#integracao-ver")!.closest<HTMLElement>("div.grid")!;
+      expect(outra.querySelectorAll("[role=checkbox]")).toHaveLength(2);
+      view.unmount();
+    });
   });
 });
 

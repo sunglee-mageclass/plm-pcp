@@ -10,6 +10,17 @@ export function ehChaveDaAuditoria(key: string): boolean {
   return key === CHAVE_AUDITORIA || key.startsWith(`${CHAVE_AUDITORIA}:`);
 }
 
+/**
+ * A Auditoria só tem "ver": não existe nada para editar nela (a tela só lê e exporta). O editor de permissões esconde a coluna "Editor" dessa linha e nunca
+ * grava `pode_editar` nela (M-6) — uma marca de "Editor" ali prometeria um acesso que não existe.
+ */
+export function ehChaveSoVer(key: string): boolean {
+  return ehChaveDaAuditoria(key);
+}
+
+/** Texto do traço no lugar da caixa "Editor" das linhas só-ver. */
+export const TEXTO_SO_VER = "Esta permissão só tem Leitor (ver) — não há nada para editar.";
+
 /** Módulos cujas chaves só o SUPER ADMIN concede: somem do editor de papel e só aparecem no editor de usuário quando quem edita é o super admin. */
 export const MODULOS_SO_SUPER = ["integracao", "exportar_dados", "auditoria"] as const;
 
