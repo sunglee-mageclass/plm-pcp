@@ -227,8 +227,8 @@ export function substitutoTravadoPeloLacre(a: {
 }
 
 /**
- * O `patch` do bloco muda a grade do Tecido 1? (a) trocar o tecido principal apaga todas as cores — só trava se alguma cor tem peça; (b) tirar um substituto que
- * tem cor com peça. Mudar consumo, %loss, multiplicador etc. passa. Só vale para o Tecido 1 (forro, entretela e Tecido 2/3 não levam grade).
+ * O `patch` do bloco muda a grade do Tecido 1? (a) trocar o tecido principal apaga todas as cores — só trava se alguma cor tem peça; (b) trocar ou tirar uma cor
+ * (`motivoCorLacrada`: cor com peça = `grade`; cor sem peça que vem antes de uma com peça = `ordem`); (c) tirar um substituto que tem cor com peça. Mudar consumo, %loss, multiplicador etc. passa. Só vale para o Tecido 1 (forro, entretela e Tecido 2/3 não levam grade).
  */
 export function patchBlocoTravadoPeloLacre(a: {
   bloco: BlocoTecidoLacre | null | undefined;
@@ -241,7 +241,8 @@ export function patchBlocoTravadoPeloLacre(a: {
   if (patch.artigo_id !== undefined && (patch.artigo_id ?? null) !== (bloco!.artigo_id ?? null) && algumaCorTemGrade(grades)) return true;
   if (patch.variantes !== undefined) {
     for (let i = 0; i < bloco!.variantes.length; i += 1) {
-      if (varianteTravadaPeloLacre({ bloco, vIdx: i, value: patch.variantes[i] ?? null, grades })) return true;
+      // A MESMA regra do `updateBlockVariante` (`motivoCorLacrada`): `grade` (a cor tem peça) E `ordem` (tirar uma cor sem peça que vem antes de uma com peça renumera a grade; o banco recusa).
+      if (motivoCorLacrada({ bloco, vIdx: i, value: patch.variantes[i] ?? null, grades })) return true;
     }
   }
   if (patch.artigoIdsExtra !== undefined) {

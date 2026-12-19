@@ -288,6 +288,37 @@ describe("lacrado — o que a trava da grade barra na ficha (puras)", () => {
     expect(ok({ variantes: ["v1", "v2", "v3", "v9"] })).toBe(false); // só acrescenta cor num espaço vazio
     expect(patchBlocoTravadoPeloLacre({ bloco: t1({ tipo: "entretela" }), patch: { artigo_id: "B1" }, grades, varianteArtigoMap: mapa })).toBe(false);
   });
+  describe("patch do bloco com as cores: barra também o motivo 'ordem' (a mesma regra do updateBlockVariante: motivoCorLacrada)", () => {
+    // cores: 1 v1 (tem peça) · 2 v2 (SEM peça, antes da 3) · 3 v3 (tem peça) · 4 v4 (SEM peça, depois de todas as que têm)
+    const b4 = t1({ variantes: ["v1", "v2", "v3", "v4"] });
+    const vai = (variantes: (string | null)[], g = grades, bloco = b4) =>
+      patchBlocoTravadoPeloLacre({ bloco, patch: { variantes }, grades: g, varianteArtigoMap: mapa });
+
+    it("tirar a cor SEM peça que vem ANTES de uma cor COM peça → barra (o banco recusa essa renumeração)", () => {
+      expect(vai(["v1", null, "v3", "v4"])).toBe(true);
+      // e é a MESMA resposta do motivoCorLacrada (que o updateBlockVariante usa), cor por cor
+      expect(motivoCorLacrada({ bloco: b4, vIdx: 1, value: null, grades })).toBe("ordem");
+    });
+    it("o motivo 'grade' segue barrando: trocar ou tirar a cor que tem peça", () => {
+      expect(vai(["v1", "v2", null, "v4"])).toBe(true); // tira a cor 3 (tem peça)
+      expect(vai(["outra", "v2", "v3", "v4"])).toBe(true); // troca a cor 1 (tem peça)
+    });
+    it("o que passa: trocar cor sem peça por outra, tirar a cor sem peça DEPOIS da última com peça, pôr cor em espaço vazio, não mudar nada", () => {
+      expect(vai(["v1", "outra", "v3", "v4"])).toBe(false); // trocar não muda a posição
+      expect(vai(["v1", "v2", "v3", null])).toBe(false); // cor 4: nenhuma cor com peça vem depois
+      expect(vai(["v1", "v2", "v3", null, "nova"], grades, t1({ variantes: ["v1", "v2", "v3", null, null] }))).toBe(false);
+      expect(vai(["v1", "v2", "v3", "v4"])).toBe(false);
+    });
+    it("grade toda vazia ou sem linha: nada a proteger, nem a ordem; fora do Tecido 1 nunca barra", () => {
+      expect(vai(["v1", null, "v3", "v4"], [grades[1]])).toBe(false);
+      expect(vai(["v1", null, "v3", "v4"], [])).toBe(false);
+      expect(vai(["v1", null, "v3", "v4"], grades, t1({ tipo: "forro", variantes: ["v1", "v2", "v3", "v4"] }))).toBe(false);
+      expect(vai(["v1", null, "v3", "v4"], grades, t1({ numero: 2, variantes: ["v1", "v2", "v3", "v4"] }))).toBe(false);
+    });
+    it("patch mais curto que o bloco conta as cores que faltam como tiradas", () => {
+      expect(vai(["v1", "v2"])).toBe(true); // a cor 3 (tem peça) some
+    });
+  });
   it("Importar dados: a grade (com a proporção) e o Artigo/Variantes do tecido ficam de fora; consumo, aviamentos e o resto passam", () => {
     expect(importarMexeNaGradeLacrada({ grades: [] }, new Set())).toBe(true);
     expect(importarMexeNaGradeLacrada({ proporcoes: {} }, new Set())).toBe(true);
