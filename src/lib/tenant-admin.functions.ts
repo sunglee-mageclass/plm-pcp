@@ -3,6 +3,7 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { mensagemPrecoSemDelegacao } from "@/lib/preco-permissao";
 import { emailSchema } from "@/lib/email";
+import { salvarIdSchema } from "@/lib/salvar-id";
 
 async function assertTenantAdmin(supabase: any, userId: string) {
   const [{ data: roleRow }, { data: userRow }] = await Promise.all([
@@ -26,13 +27,16 @@ export const createStoreUser = createServerFn({ method: "POST" })
       nome: z.string().trim().min(1).max(255),
       email: emailSchema,
       password: z.string().min(6).max(100),
+      salvar_id: salvarIdSchema,
     }),
   )
   .handler(async ({ data, context }) => {
     const tenantId = await assertTenantAdmin(context.supabase, context.userId);
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { supabaseAdminComo, garantirPapelUnico, desfazerUsuarioCriado } = await import("@/integrations/supabase/client.server");
+    // Cliente de serviço COM AUTOR (Auditoria global, D1): o autor é quem está logado, o clique é um só neste handler.
+    const db = supabaseAdminComo(context.userId, data.salvar_id);
 
-    const { data: created, error: authErr } = await supabaseAdmin.auth.admin.createUser({
+    const { data: created, error: authErr } = await db.auth.admin.createUser({
       email: data.email,
       password: data.password,
       email_confirm: true,
@@ -41,7 +45,7 @@ export const createStoreUser = createServerFn({ method: "POST" })
     if (authErr || !created.user) throw new Error(authErr?.message ?? "Erro ao criar usuário");
 
     const uid = created.user.id;
-    const { error: uErr } = await supabaseAdmin.from("users").insert({
+    const { error: uErr } = await db.from("users").insert({
       id: uid,
       tenant_id: tenantId,
       nome: data.nome,
@@ -50,16 +54,16 @@ export const createStoreUser = createServerFn({ method: "POST" })
       ativo: true,
     });
     if (uErr) {
-      await supabaseAdmin.auth.admin.deleteUser(uid);
+      await db.auth.admin.deleteUser(uid);
       throw new Error(uErr.message);
     }
-    await supabaseAdmin.from("user_roles").delete().eq("user_id", uid);
-    const { error: rErr } = await supabaseAdmin.from("user_roles").insert({ user_id: uid, role: "user" as any });
-    if (rErr) {
-      // Compensa: sem papel o usuário não acessa nada. Desfaz users + auth.
-      await supabaseAdmin.from("users").delete().eq("id", uid);
-      await supabaseAdmin.auth.admin.deleteUser(uid);
-      throw new Error(rErr.message);
+    // O papel "user" (o `handle_new_user` do Auth já pode ter gravado): garante 1 só papel, sem nunca ficar sem.
+    try {
+      await garantirPapelUnico(db, uid, "user");
+    } catch (e: any) {
+      // Compensa: sem papel o usuário não acessa nada. Desfaz papel + users + auth (com autor, nesta ordem).
+      const sobra = await desfazerUsuarioCriado(db, uid);
+      throw new Error(sobra ? `${e.message} ${sobra}` : `${e.message} O usuário não foi criado.`);
     }
     return { id: uid };
   });
@@ -68,17 +72,20 @@ export const createStoreUser = createServerFn({ method: "POST" })
 // tenant + bloqueia self e super_admin). Audit_log preservado (sem FK, com snapshot).
 export const deleteStoreUser = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator(z.object({ user_id: z.string().uuid() }))
+  .validator(z.object({ user_id: z.string().uuid(), salvar_id: salvarIdSchema }))
   .handler(async ({ data, context }) => {
     const tenantId = await assertTenantAdmin(context.supabase, context.userId);
     if (data.user_id === context.userId) throw new Error("Você não pode excluir a si mesmo.");
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { supabaseAdminComo, excluirUsuarioCompleto } = await import("@/integrations/supabase/client.server");
+    // Cliente de serviço COM AUTOR (Auditoria global, D1): o autor é quem está logado, o clique é um só neste handler.
+    const db = supabaseAdminComo(context.userId, data.salvar_id);
 
-    const { data: target } = await supabaseAdmin
+    const { data: target, error: eAlvo } = await db
       .from("users")
       .select("tenant_id, role")
       .eq("id", data.user_id)
       .maybeSingle();
+    if (eAlvo) throw new Error(eAlvo.message);
     if (!target || target.tenant_id !== tenantId) {
       throw new Error("Usuário não pertence à sua loja.");
     }
@@ -86,11 +93,8 @@ export const deleteStoreUser = createServerFn({ method: "POST" })
       throw new Error("Não é permitido excluir um super_admin.");
     }
 
-    await supabaseAdmin.from("user_permissions").delete().eq("user_id", data.user_id);
-    await supabaseAdmin.from("user_roles").delete().eq("user_id", data.user_id);
-    await supabaseAdmin.from("users").delete().eq("id", data.user_id);
-    const { error } = await supabaseAdmin.auth.admin.deleteUser(data.user_id);
-    if (error) throw new Error(error.message);
+    // Para no primeiro erro e só apaga o login do Auth depois de tudo gravado (a cascata dele não tem autor).
+    await excluirUsuarioCompleto(db, data.user_id);
     return { ok: true };
   });
 

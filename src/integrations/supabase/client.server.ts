@@ -3,8 +3,14 @@
 // For user-authenticated queries (with RLS), use the auth middleware instead.
 import { createClient } from '@supabase/supabase-js';
 import type { Database } from './types';
+import { ehUuid, salvarIdOuNovo } from '@/lib/salvar-id';
 
-function createSupabaseAdminClient() {
+// Cabeçalhos que dizem ao banco QUEM está por trás da chave de serviço e QUAL clique é este (Auditoria global, D1).
+// O banco (`_audit_autor`) só os lê quando a chave é a de serviço; de quem tem login comum ele ignora.
+export const CABECALHO_ATOR = 'x-sistrama-ator';
+export const CABECALHO_SALVAR = 'x-sistrama-salvar';
+
+function createSupabaseAdminClient(headers?: Record<string, string>) {
   const SUPABASE_URL = process.env.SUPABASE_URL;
   const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
@@ -19,6 +25,7 @@ function createSupabaseAdminClient() {
   }
 
   return createClient<Database>(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
+    ...(headers ? { global: { headers } } : {}),
     auth: {
       storage: undefined,
       persistSession: false,
@@ -39,3 +46,83 @@ export const supabaseAdmin = new Proxy({} as ReturnType<typeof createSupabaseAdm
     return Reflect.get(_supabaseAdmin, prop, receiver);
   },
 });
+
+// Cliente de serviço COM AUTOR, para as funções do servidor que gravam em nome de uma pessoa (usuário, papel, permissão).
+// - `userId` = quem está logado, SEMPRE o `context.userId` que o `requireSupabaseAuth` já validou; nunca um campo vindo do navegador.
+// - `salvarId` = o clique. Pode vir do navegador, mas só vale se for uuid; senão o servidor gera um. Todas as chamadas que
+//   saem DESTE cliente carregam o mesmo id, então a Auditoria junta as gravações de uma ação (ex.: excluir usuário = 3 gravações).
+// UM cliente novo por chamada e nada guardado em variável de módulo: o Worker atende várias pessoas ao mesmo tempo, e um
+// cabeçalho guardado de uma delas iria na gravação de outra. A chave de serviço só é lida aqui dentro, nunca vai em cabeçalho nem em log.
+export function supabaseAdminComo(userId: string, salvarId?: unknown) {
+  if (!ehUuid(userId)) {
+    throw new Error('Não foi possível identificar o autor desta alteração.');
+  }
+  return createSupabaseAdminClient({
+    [CABECALHO_ATOR]: userId.toLowerCase(),
+    [CABECALHO_SALVAR]: salvarIdOuNovo(salvarId),
+  });
+}
+
+// ───────────── gravações de usuário/papel com o erro CONFERIDO em cada passo (Auditoria global, Task 6) ─────────────
+// Com a auditoria obrigatória (`users`, `user_roles`, `user_permissions` são ações críticas), o banco pode RECUSAR uma gravação
+// (`auditoria_obrigatoria`, `auditoria_sem_autor`). Antes, o `error` dessas gravações era ignorado: a troca de papel apagava o
+// antigo, não gravava o novo e dizia "ok"; a exclusão seguia até o Auth, e a cascata do Auth (sem autor) entrava como "sistema".
+// Agora cada passo para no primeiro erro, com a mensagem do banco NO COMEÇO (a tela traduz pelo prefixo) e, quando há estado
+// parcial, uma frase dizendo o que ficou. `db` é sempre o cliente COM AUTOR (`supabaseAdminComo`).
+
+/**
+ * Deixa o usuário com UM só papel (`papel`) sem nunca ficar sem nenhum: grava o novo ANTES de apagar os antigos.
+ * Falhou ao gravar o novo → nada foi apagado (o antigo continua). Falhou ao apagar um antigo → desfaz o novo que acabou de gravar
+ * (senão a pessoa ficaria com dois papéis, e o antigo pode ser o de admin) e para.
+ */
+export async function garantirPapelUnico(db: any, userId: string, papel: string): Promise<void> {
+  const { data: atuais, error: eLer } = await db.from('user_roles').select('id, role').eq('user_id', userId);
+  if (eLer) throw new Error(`${eLer.message} — nenhum papel foi alterado.`);
+  const linhas = (atuais ?? []) as { id: string; role: string }[];
+  const jaTem = linhas.some((r) => r.role === papel);
+  if (!jaTem) {
+    const { error } = await db.from('user_roles').insert({ user_id: userId, role: papel });
+    if (error) throw new Error(`${error.message} — nenhum papel foi apagado; o papel anterior foi mantido.`);
+  }
+  for (const antigo of linhas.filter((r) => r.role !== papel)) {
+    const { error } = await db.from('user_roles').delete().eq('id', antigo.id);
+    if (error) {
+      let nota = 'o papel anterior foi mantido.';
+      if (!jaTem) {
+        const { error: eDesfaz } = await db.from('user_roles').delete().eq('user_id', userId).eq('role', papel);
+        nota = eDesfaz
+          ? 'o papel novo ficou gravado junto com o anterior: confira o usuário.'
+          : 'o papel novo foi desfeito e o anterior foi mantido.';
+      }
+      throw new Error(`${error.message} — ${nota}`);
+    }
+  }
+}
+
+/**
+ * Desfaz um usuário que foi criado mas não ficou completo: apaga papel e `users` COM o autor e só então o login do Auth (apagar o
+ * login antes levaria as linhas por cascata, sem autor). Devolve a frase do que deu errado, ou null se desfez tudo.
+ */
+export async function desfazerUsuarioCriado(db: any, uid: string): Promise<string | null> {
+  const r = await db.from('user_roles').delete().eq('user_id', uid);
+  if (r.error) return `${r.error.message} — o usuário ficou criado pela metade: exclua-o na lista.`;
+  const u = await db.from('users').delete().eq('id', uid);
+  if (u.error) return `${u.error.message} — o usuário ficou criado pela metade: exclua-o na lista.`;
+  const a = await db.auth.admin.deleteUser(uid);
+  if (a.error) return `${a.error.message} — o login do usuário não foi apagado: exclua-o na lista.`;
+  return null;
+}
+
+/**
+ * Exclui o usuário por inteiro: permissões → papel → `users` → login do Auth, nesta ordem, parando no primeiro erro. O login do Auth
+ * só é apagado depois de tudo o mais gravado (a cascata dele não tem autor). Pode ser repetido: o que já foi apagado segue apagado.
+ */
+export async function excluirUsuarioCompleto(db: any, userId: string): Promise<void> {
+  const passos: [string, string][] = [['user_permissions', 'user_id'], ['user_roles', 'user_id'], ['users', 'id']];
+  for (const [tabela, coluna] of passos) {
+    const { error } = await db.from(tabela).delete().eq(coluna, userId);
+    if (error) throw new Error(`${error.message} — o usuário não foi excluído por completo; tente de novo.`);
+  }
+  const { error } = await db.auth.admin.deleteUser(userId);
+  if (error) throw new Error(error.message);
+}
