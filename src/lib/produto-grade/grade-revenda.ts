@@ -76,6 +76,15 @@ export function motivoGradeRevendaSomenteLeitura(i: {
   return i.lacre?.lacrado === true ? textoGradeLacrada(i.lacre) : null;
 }
 
+/**
+ * Aviso (toast) quando o lacre chega AO VIVO e a lista descarta o que foi digitado na grade da revenda daquela linha (revisão da Task 7, I1).
+ * Diz o produto (a lista tem vários), quem fechou (quando há) e que o resto da lista não foi mexido.
+ */
+export function textoGradeDescartadaPeloLacre(i: { nome: string; porNome?: string | null }): string {
+  const quem = typeof i.porNome === "string" ? i.porNome.trim() : "";
+  return `${i.nome}: este produto foi lacrado${quem ? ` por ${quem}` : ""}. As quantidades que você tinha digitado na grade foram descartadas; o resto da lista continua.`;
+}
+
 export type GradePorCor = Record<number, Record<string, number>>;
 
 const SEP = "::";

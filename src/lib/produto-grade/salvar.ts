@@ -21,7 +21,8 @@ import {
   textoBloqueioCategoriaCard,
   type ClienteLeitura,
 } from "@/lib/categoria-card-produto";
-import { mensagemErro } from "@/lib/erro-mensagem";
+import type { QueryClient } from "@tanstack/react-query";
+import { mensagemErro, mensagemLacrado } from "@/lib/erro-mensagem";
 import type { EstadoModeloIntegracao } from "@/lib/integracao/trava";
 import {
   byKey,
@@ -242,6 +243,18 @@ export function ehConflitoRev(e: unknown): boolean {
   if (e instanceof ConflitoProdutoError) return true;
   const code = (e as { code?: unknown } | null | undefined)?.code;
   return String(code ?? "") === "P0409";
+}
+
+/**
+ * Lacrado (revisão da Task 7, M3): o banco recusou o Salvar por causa do lacre (as 5 recusas de `mensagemLacrado`) = a lista está com o lacre VELHO
+ * (aba antiga, realtime que não chegou). Manda reler o prefixo `["modelos-planejamento"]` (lista Excel, cards e o resto que começa assim) para a tela
+ * passar a mostrar a grade travada em vez de repetir a recusa. `true` = era recusa do lacre e a releitura foi pedida. Só invalida: não mexe no rascunho
+ * (quem descarta a grade da linha lacrada é o `useRascunhoGradeRevenda`, quando o lacre chega) nem nas outras linhas.
+ */
+export function invalidarListaSeLacrado(qc: Pick<QueryClient, "invalidateQueries">, e: unknown): boolean {
+  if (mensagemLacrado(e) == null) return false;
+  void qc.invalidateQueries({ queryKey: ["modelos-planejamento"] });
+  return true;
 }
 
 /** Texto PT do erro de UMA linha (conflito/recusas/42501/P0001 traduzidos). */

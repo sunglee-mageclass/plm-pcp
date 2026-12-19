@@ -54,8 +54,11 @@ describe("Lista tipo Excel — Lacrado (dez/2026): a consulta da grade lê o lac
   });
 
   it("a linha expandida passa o lacre do card ao motivo da grade da revenda (sem isso o texto pronto nunca aparece)", () => {
+    // o lacre é lido UMA vez (`const lacre = lacreDaLinha(modelo)`) e vai ao motivo E à matriz (que descarta o rascunho se o lacre chega ao vivo)
+    expect(expandida).toContain("const lacre = lacreDaLinha(modelo);");
     const chamada = expandida.slice(expandida.indexOf("motivoGradeRevendaSomenteLeitura({"));
-    expect(chamada.slice(0, chamada.indexOf("})") + 2)).toContain("lacre: lacreDaLinha(modelo)");
+    expect(chamada.slice(0, chamada.indexOf("})") + 2)).toMatch(/\blacre\b/);
+    expect(expandida).toContain("lacre={lacre}");
     expect(expandida).toMatch(/import \{[^}]*lacreDaLinha[^}]*\} from "@\/lib\/lacrado"/);
   });
 });
