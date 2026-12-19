@@ -45,6 +45,24 @@ async function aplica690(c: Client): Promise<void> {
   await aplicarArquivo(c, AUDG_ARQUIVOS["690000"].mig);
   await zeraTravas(c);
 }
+/**
+ * A leitura (650000, Task 4) pode estar viva sob o gancho e NÃO tem registro em `AUDG_REG`: nem `voltaAudgSePreciso` nem `desfazAudgDepoisDe` nem `dropAudgSePreciso` a desfazem, e as funções dela citam as da 610000
+ * (o `_down_drop` da 610000 recusaria com `audg610x_em_uso`). Aqui ela sai pelo `_down` dela. No-op se o arquivo ou a função não existem.
+ */
+async function tiraLeituraSeViva(c: Client): Promise<void> {
+  const a = AUDG_ARQUIVOS["650000"];
+  if (!existsSync(ROOT + a.down) || !(await existeFn(c, "public.auditoria_listar(jsonb,jsonb,integer)"))) return;
+  try {
+    await aplicarArquivo(c, a.down);
+  } finally {
+    await zeraTravas(c);
+  }
+}
+/** Tira TUDO o que o gancho aplicou depois da 620000 (os blocos registrados e a leitura) e depois faz os `_down_drop`: o estado "sem a 610000". */
+async function dropBase(c: Client): Promise<void> {
+  await tiraLeituraSeViva(c);
+  await dropAudgSePreciso(c);
+}
 /** Deixa as 2 funções no ANTES (volta o que o gancho tiver aplicado). */
 async function noAntes(c: Client): Promise<void> {
   await voltaAudgSePreciso(c);
@@ -973,17 +991,17 @@ describe.skipIf(!RODA)("auditoria global — 610000 + 620000 (colunas, verbo, au
 
     it("620000 sem a 610000 = recusada (audg620_610); a 610000 recusa coluna existente com tipo errado (audg610_coluna) e audit_falhas com outro formato (audg610_falhas)", async () => {
       await withTx(async (c) => {
-        await dropAudgSePreciso(c);
+        await dropBase(c);
         expect(await existeFn(c, SIG.verbo)).toBe(false);
         expect(await erroAoAplicar(c, MIG620.mig)).toMatch(/^audg620_610: public\._audit_vira\(jsonb,text\) ausente/);
       });
       await withTx(async (c) => {
-        await dropAudgSePreciso(c);
+        await dropBase(c);
         await c.query(`ALTER TABLE public.audit_log ADD COLUMN verbo integer`);
         expect(await erroAoAplicar(c, MIG610.mig)).toMatch(/^audg610_coluna: audit_log\.verbo ja existe com o tipo integer/);
       });
       await withTx(async (c) => {
-        await dropAudgSePreciso(c);
+        await dropBase(c);
         await c.query(`CREATE TABLE public.audit_falhas (id uuid, mensagem text)`);
         expect(await erroAoAplicar(c, MIG610.mig)).toMatch(/^audg610_falhas:/);
       });
@@ -1044,6 +1062,7 @@ describe.skipIf(!RODA)("auditoria global — 610000 + 620000 (colunas, verbo, au
     it("610000_down_drop: pede a confirmação de sessão, recusa com a 620000 viva, com função que cita as novas, com índice nas colunas; confirmado e na ordem, APAGA 7 funções + audit_falhas + 6 colunas e a ida volta a subir", async () => {
       await withTx(async (c) => {
         await aplica(c);
+        await tiraLeituraSeViva(c);
         await desfazAudgDepoisDe(c, "620000"); // com o gancho, os blocos seguintes (a passagem do passado cita _audit_verbo...) travariam este _down_drop: saem primeiro
         expect(await erroAoAplicar(c, MIG610.drop!)).toMatch(/^audg610x_confirma:/);
         await c.query("SELECT set_config($1, 'sim', false)", [GUC]);
@@ -1074,7 +1093,8 @@ describe.skipIf(!RODA)("auditoria global — 610000 + 620000 (colunas, verbo, au
     it("M3: o _down_drop da 610000 também recusa se existir a RPC de leitura `auditoria_listar` ou outra função que LÊ as colunas novas de audit_log (audg610x_leitor); as funções de hoje (extratos, historico_modelo) não acusam", async () => {
       await withTx(async (c) => {
         await aplica(c);
-        await desfazAudgDepoisDe(c, "620000"); // com o gancho, os blocos seguintes (a passagem do passado lê as colunas novas) travariam o _down_drop: saem primeiro
+        await tiraLeituraSeViva(c);
+        await desfazAudgDepoisDe(c, "620000");
         expect(await erroAoAplicar(c, MIG620.down)).toBeNull();
         await c.query("SELECT set_config($1, 'sim', false)", [GUC]);
         // as funções que já existem e citam `audit_log` com colunas de MESMO NOME de outra tabela (origem/motivo dos extratos) NÃO são leitoras das colunas novas: o drop passa
