@@ -74,11 +74,16 @@ async function podeVoltar(c: Client): Promise<boolean> {
 }
 /** Deixa o banco no ANTES nesta txn (volta pelo `_down` se a 600000 está viva). false = o `_down` recusaria; o teste pula. */
 async function garanteAntes(c: Client): Promise<boolean> {
-  if ((await estado(c)) === "antes" && !(await temPode(c))) return true;
-  if (!(await podeVoltar(c))) return false;
-  await aplicarArquivo(c, DOWN);
-  await zeraTravas(c);
-  expect(await estado(c)).toBe("antes");
+  if (!((await estado(c)) === "antes" && !(await temPode(c)))) {
+    if (!(await podeVoltar(c))) return false;
+    await aplicarArquivo(c, DOWN);
+    await zeraTravas(c);
+    expect(await estado(c)).toBe("antes");
+  }
+  // com a 600000 viva de verdade na cópia, o super admin pode já ter linhas `auditoria`: a ida recusaria por causa delas e os casos contam as suas
+  // (só nesta txn, que é revertida)
+  await c.query(`DELETE FROM public.user_permissions WHERE pagina LIKE 'auditoria%'`);
+  await c.query(`DELETE FROM public.papel_permissoes WHERE pagina LIKE 'auditoria%'`);
   return true;
 }
 async function antesOuPula(c: Client, skip: Skip): Promise<void> {
@@ -621,10 +626,13 @@ describe.skipIf(!hasDb || !ehBancoLocal())("auditoria global T1 — a permissão
         expect(await retrato(c)).toEqual(antes);
         expect(await estado(c)).toBe("depois");
         await c.query(`DROP FUNCTION public._audg_t1_dependente()`);
-        await aplicarArquivo(c, DOWN);
-        await zeraTravas(c);
-        expect(await estado(c)).toBe("antes");
-        expect(await temPode(c)).toBe(false);
+        if (await podeVoltar(c)) {
+          // sem a dependência de teste (e sem a RPC da Task 4 viva) o _down volta; com a Task 4 viva ele segue recusando e este trecho não vale
+          await aplicarArquivo(c, DOWN);
+          await zeraTravas(c);
+          expect(await estado(c)).toBe("antes");
+          expect(await temPode(c)).toBe(false);
+        }
       });
     });
 
