@@ -804,7 +804,7 @@ export function ProdutoCard({
                   </div>
 
                   {textoLacre && (
-                    <div data-testid="aviso-grade-lacrada" className="flex items-start gap-1.5 rounded-md border border-amber-200 bg-amber-50 px-2 py-1.5 text-xs text-amber-800">
+                    <div data-testid="aviso-grade-lacrada" className="flex items-start gap-1.5 rounded-md border border-amber-200 bg-amber-50 px-2 py-1.5 text-xs text-amber-800 dark:bg-amber-950/40 dark:text-amber-200 dark:border-amber-500/40">
                       <Lock className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />
                       <span>{textoLacre}</span>
                     </div>
@@ -955,7 +955,7 @@ export function ProdutoCard({
                         em vez de deixar a discrepância muda até o Salvar/Fazer pedido rejeitar. */}
                     {!variantesBatemComTotal(produto) && (
                       <p className="text-xs text-amber-600 dark:text-amber-400">
-                        Σ variantes ({somaPecas(produto)}) ≠ Qtd total ({produto.qtd_total}) — use "Redistribuir por peso" ou ajuste manualmente.
+                        Σ variantes ({somaPecas(produto)}) ≠ Qtd total ({produto.qtd_total}){lacrado ? ". Produto lacrado: reabra o lacrado para acertar a grade." : ' — use "Redistribuir por peso" ou ajuste manualmente.'}
                       </p>
                     )}
                     {produto.variantes.length === 0 ? (
