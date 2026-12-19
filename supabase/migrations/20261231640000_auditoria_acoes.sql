@@ -1,4 +1,4 @@
--- Auditoria global (Deploy B, Task 3, parte 2 de 2): as ACOES gravadas pela PROPRIA funcao (as que o gatilho de campo nao enxerga ou enxergaria em pedacos). Troca EXATA de texto de 7 funcoes + 2 auxiliares NOVAS.
+-- Auditoria global (Deploy B, Task 3, parte 2 de 2): as ACOES gravadas pela PROPRIA funcao (as que o gatilho de campo nao enxerga ou enxergaria em pedacos). Troca EXATA de texto de 12 funcoes + 4 auxiliares NOVAS.
 --   set_user_permissions  - apaga e regrava as linhas do usuario: o gatilho de user_permissions fica calado SO ali dentro (app.audit_silencio) e a funcao grava UM registro CRITICO `editou`
 --                           "Alterou permissoes de <nome>: +N, -M[, ~K]" com {pagina:{de,para}} (de 'sem acesso' | 'ver' | 'editar' | 'ver e editar'). Sem mudanca = sem registro. Falha ao registrar = a funcao inteira volta.
 --   salvar_papel          - idem para papeis + papel_permissoes: UM registro CRITICO `criou`/`editou` (entidade Papel; Nome/Descricao de->para e as paginas). Sem mudanca = sem registro.
@@ -8,10 +8,18 @@
 --   integracao_gerar_json_confirmar - 1 registro `editou` "Integracao" (nao ha "gerou" nos 32) com novos/relidos/fotos, so se entregou algum produto.
 --   salvar_plan_tecido_cards - o Salvar da tela (o wrapper do core): 1 registro `salvou` "Plan. Tecido" com cards enviados/pulados, avisos e o id da foto de seguranca do estado de ANTES.
 --   excluir_loja          - o INSERT direto em audit_log vira `_audit_acao('excluiu', ..., critica)`: o MESMO registro de hoje (acao 'excluir', entidade Loja, tabela tenants, sem loja, descricao "Excluiu Loja ...")
---                           com verbo, origem e autor. NAO trocadas (precisariam mudar a acao gravada, que a tela e o leitor usam como texto): reset_loja ('resetar') e regerar_skus_loja_aplicar ('regerar_skus_loja').
+--                           com verbo, origem e autor.
+--   _salvar_oc_tecido_core, _salvar_oc_aviamento_core (4 args), salvar_oc_etiqueta (4 args = a OC de Insumo) - 1 registro `editou` por Salvar, SO se algum item da OC mudou de verdade: foto dos itens
+--                           ANTES e DEPOIS dentro da propria funcao (nao ha gatilho: as 3 tabelas de itens nao tem tenant_id). Diz quem, qual OC e o que mudou por item (material e cor, de -> para em quantidade,
+--                           preco, cancelado...; item acrescentado; item tirado). Chaves "<material - cor> (ponto medio) <campo>": o PRECO sai sob a chave `Preco` (com cedilha; a mascara da 650000 o esconde de quem nao ve custo) e
+--                           NUNCA na descricao. Salvar sem mudar = sem registro. As sobrecargas de 3 args (`_salvar_oc_aviamento_core(uuid,jsonb,jsonb)` e `salvar_oc_etiqueta(uuid,jsonb,jsonb)`) sao
+--                           mortas (qualquer chamada da "is not unique" junto da de 4 args com DEFAULT) e NAO foram trocadas.
+--   reset_loja, regerar_skus_loja_aplicar - o INSERT direto segue (o texto de `acao` - 'resetar' / 'regerar_skus_loja' - NAO muda, a tela e o leitor contam com ele) e ganha verbo `editou`, origem, motivo
+--                           e salvar_id; o autor (user_id e nome) vem de _audit_autor.
 --   NAO trocada: otb_confirmar. Com o gatilho de colecoes (630000) o UPDATE de status ja sai com o verbo `confirmou_otb`; trocar a funcao duplicaria o registro (1 linha hoje = 1 linha depois).
---   Auxiliares NOVAS (EXECUTE so service_role; quem as chama sao as RPCs DEFINER acima): _audit_perms_snap(text,uuid) e _audit_perms_dif(jsonb,jsonb).
---   As 7 RPCs mantem a ACL de hoje (postgres, authenticated, service_role): o navegador as chama. NAO se copia o REVOKE da 620000.
+--   Auxiliares NOVAS (EXECUTE so service_role; quem as chama sao as RPCs DEFINER acima): _audit_perms_snap(text,uuid), _audit_perms_dif(jsonb,jsonb), _audit_oc_itens_foto(text,uuid) e
+--                           _audit_oc_itens_registrar(text,uuid,jsonb).
+--   As RPCs que o navegador chama mantem a ACL de hoje (postgres, authenticated, service_role); os 2 _core de OC seguem so postgres + service_role. NAO se copia o REVOKE da 620000.
 -- ACCEPTED-MD5 (md5 do pg_get_functiondef):
 --   public.set_user_permissions(uuid,uuid,jsonb)  ANTES 9a0cc89cec2f843ab2a5bf408cafecdf  DEPOIS 70169b8a893e7bf19ab0c4a6f19d6127
 --   public.salvar_papel(uuid,uuid,text,text,jsonb)  ANTES ede0d4ad42c0f8f772207aae18e4b670  DEPOIS 4bb5049a62c38f58b1ab47b325270049
@@ -20,12 +28,21 @@
 --   public.integracao_gerar_json_confirmar(uuid,jsonb)  ANTES e53973ef946a10dded322143f036508d  DEPOIS f2c7b948efd447c7a9ce8849327f5266
 --   public.salvar_plan_tecido_cards(uuid,jsonb,integer,jsonb)  ANTES 0c73eaa77e731f0d92eec26795dace48  DEPOIS 9e71aba7c5cb8a06adc6614799c43144
 --   public.excluir_loja(uuid)  ANTES 59233923358161cf99c1733e3d118570  DEPOIS b67e0568e8d5de6572ff0c38ec20796f
+--   public._salvar_oc_tecido_core(uuid,jsonb,jsonb,integer,jsonb)  ANTES f16794002460b3229e41bbb47c9e765a  DEPOIS 3622494631af3f6fac381aa1ace5b421
+--   public._salvar_oc_aviamento_core(uuid,jsonb,jsonb,integer)  ANTES b00e6c195035f4588f492e306c4ca536  DEPOIS 464fc1048adf62c7f5724f4e13892dce
+--   public.salvar_oc_etiqueta(uuid,jsonb,jsonb,integer)  ANTES ad6c775a57fedcc38fb6711af63237c8  DEPOIS aaa03e0ff0f1f3128ed4ba59115afaf6
+--   public.reset_loja(uuid)  ANTES 32cebd6e81bf0ce0d2bd2235c3ac7e3b  DEPOIS 9273eca4b4db53175006da8e6d16e714
+--   public.regerar_skus_loja_aplicar(uuid,jsonb)  ANTES 90bed8b60f62326056025ec451a33ceb  DEPOIS f911af1bf50c83d5104be804abfc6ee0
 --   public._audit_perms_snap(text,uuid)  ANTES (ausente: funcao NOVA)  DEPOIS d0d6a1776f74b84002fb3cfd10dc0f0b
 --   public._audit_perms_dif(jsonb,jsonb)  ANTES (ausente: funcao NOVA)  DEPOIS 0f087083b54bb3879ee4ac0419125c72
+--   public._audit_oc_itens_foto(text,uuid)  ANTES (ausente: funcao NOVA)  DEPOIS 8a0546cd2d0e5e4c4cd29a46a9a1d8f6
+--   public._audit_oc_itens_registrar(text,uuid,jsonb)  ANTES (ausente: funcao NOVA)  DEPOIS dc7117fd53423084fbf164f91685c3e7
 -- Guarda: a 620000 esta viva (fn_audit md5 2b907aa7457ce5b39c94fa80b5f56ce1 e a _audit_acao no texto da 610000); cada funcao esta no ANTES ou no DEPOIS desta migration (idempotente; texto desconhecido = P0001 `audg640_texto`, NADA muda;
 -- uma funcao nova que o 64o trocou = PARE e gere uma 645000). Aplicar com a 630000 viva (a ordem do deploy), mas ela nao e exigida. HORARIO LIVRE: so catalogo (CREATE OR REPLACE), sem lock de tabela.
--- ORDEM: depois da 630000. VOLTA (LIFO): 640000_down (devolve os 7 textos de antes e tira as 2 auxiliares) -> 630000_down. Com esta migration viva os _down ANTIGOS que fixam o md5 de uma destas 7 funcoes recusam
--- (20261211100000 preco_permissao_atacado_gate_backfill, 20261102100000 integracao_gerar_json, 20261231160000 e1_salvar_unico): rode o _down desta ANTES deles.
+-- ORDEM: depois da 630000. VOLTA (LIFO): 640000_down (devolve os 12 textos de antes e tira as 4 auxiliares) -> 630000_down. Com esta migration viva os _down ANTIGOS que fixam o md5 de uma destas 12 funcoes recusam
+-- (20261211100000 preco_permissao_atacado_gate_backfill, 20261102100000 integracao_gerar_json, 20261231160000 e1_salvar_unico, 20261231250000 oc_tecido_entrada, 20261101250000 seg_s6_oc_status,
+-- 20261103160000 camada_estado_vazio, 20261201120000 regerar_skus_loja): rode o _down desta ANTES deles.
+-- PASSO 0 (producao): o md5 de cada funcao da lista ACCEPTED-MD5 tem de ser o ANTES (a guarda recusa texto desconhecido); as sobrecargas de 3 args das OCs nao entram, mas a guarda do $pos$ conta as assinaturas.
 -- Aplicar FORA de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>. NUNCA \i dentro de BEGIN...ROLLBACK (o COMMIT vaza).
 -- Volta: supabase/rollback/20261231640000_auditoria_acoes_down.sql.
 SET client_encoding = 'UTF8';
@@ -53,7 +70,12 @@ BEGIN
       ('public.reprocessar_faltas_corte(uuid)', '37f6c5bd58a024be901140fc70907e3e', '9040485ba243b3216c945366a193460c'),
       ('public.integracao_gerar_json_confirmar(uuid,jsonb)', 'e53973ef946a10dded322143f036508d', 'f2c7b948efd447c7a9ce8849327f5266'),
       ('public.salvar_plan_tecido_cards(uuid,jsonb,integer,jsonb)', '0c73eaa77e731f0d92eec26795dace48', '9e71aba7c5cb8a06adc6614799c43144'),
-      ('public.excluir_loja(uuid)', '59233923358161cf99c1733e3d118570', 'b67e0568e8d5de6572ff0c38ec20796f')
+      ('public.excluir_loja(uuid)', '59233923358161cf99c1733e3d118570', 'b67e0568e8d5de6572ff0c38ec20796f'),
+      ('public._salvar_oc_tecido_core(uuid,jsonb,jsonb,integer,jsonb)', 'f16794002460b3229e41bbb47c9e765a', '3622494631af3f6fac381aa1ace5b421'),
+      ('public._salvar_oc_aviamento_core(uuid,jsonb,jsonb,integer)', 'b00e6c195035f4588f492e306c4ca536', '464fc1048adf62c7f5724f4e13892dce'),
+      ('public.salvar_oc_etiqueta(uuid,jsonb,jsonb,integer)', 'ad6c775a57fedcc38fb6711af63237c8', 'aaa03e0ff0f1f3128ed4ba59115afaf6'),
+      ('public.reset_loja(uuid)', '32cebd6e81bf0ce0d2bd2235c3ac7e3b', '9273eca4b4db53175006da8e6d16e714'),
+      ('public.regerar_skus_loja_aplicar(uuid,jsonb)', '90bed8b60f62326056025ec451a33ceb', 'f911af1bf50c83d5104be804abfc6ee0')
     ) AS x(sig, antes, depois) LOOP
     IF to_regprocedure(r.sig) IS NULL THEN
       RAISE EXCEPTION 'audg640_texto: % nao existe - nada foi mudado', r.sig USING ERRCODE = 'P0001';
@@ -63,7 +85,12 @@ BEGIN
       RAISE EXCEPTION 'audg640_texto: % com texto desconhecido (md5 %) - nada foi mudado', r.sig, v USING ERRCODE = 'P0001';
     END IF;
   END LOOP;
-  FOR r IN SELECT * FROM (VALUES ('public._audit_perms_snap(text,uuid)', 'd0d6a1776f74b84002fb3cfd10dc0f0b'), ('public._audit_perms_dif(jsonb,jsonb)', '0f087083b54bb3879ee4ac0419125c72')) AS x(sig, depois) LOOP
+  FOR r IN SELECT * FROM (VALUES
+      ('public._audit_perms_snap(text,uuid)', 'd0d6a1776f74b84002fb3cfd10dc0f0b'),
+      ('public._audit_perms_dif(jsonb,jsonb)', '0f087083b54bb3879ee4ac0419125c72'),
+      ('public._audit_oc_itens_foto(text,uuid)', '8a0546cd2d0e5e4c4cd29a46a9a1d8f6'),
+      ('public._audit_oc_itens_registrar(text,uuid,jsonb)', 'dc7117fd53423084fbf164f91685c3e7')
+    ) AS x(sig, depois) LOOP
     IF to_regprocedure(r.sig) IS NOT NULL AND md5(pg_get_functiondef(to_regprocedure(r.sig))) <> r.depois THEN
       RAISE EXCEPTION 'audg640_texto: % ja existe com texto desconhecido - nada foi mudado', r.sig USING ERRCODE = 'P0001';
     END IF;
@@ -71,7 +98,7 @@ BEGIN
 END
 $guarda$;
 
--- as 2 auxiliares NOVAS
+-- as 4 auxiliares NOVAS
 CREATE OR REPLACE FUNCTION public._audit_perms_snap(_tipo text, _id uuid)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -116,12 +143,188 @@ BEGIN
 END
 $function$;
 
-REVOKE EXECUTE ON FUNCTION public._audit_perms_snap(text, uuid) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public._audit_perms_snap(text, uuid) TO service_role;
-REVOKE EXECUTE ON FUNCTION public._audit_perms_dif(jsonb, jsonb) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public._audit_perms_dif(jsonb, jsonb) TO service_role;
+CREATE OR REPLACE FUNCTION public._audit_oc_itens_foto(_tipo text, _oc_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_out jsonb := '{}'::jsonb;
+BEGIN
+  -- Foto dos itens de UMA OC (tipo tecido, aviamento ou insumo) no formato {id_do_item: {nome, mat, var, qp, qr, preco, canc, ...}}. So a auditoria usa: tira a foto ANTES e DEPOIS do Salvar
+  -- e a _audit_oc_itens_registrar compara. Texto vazio vale nulo; numero e boolean ficam como estao no banco (0 e nulo sao coisas diferentes). OC sem id (Salvar de OC nova) = foto vazia.
+  IF _oc_id IS NULL THEN
+    RETURN v_out;
+  END IF;
+  IF _tipo = 'tecido' THEN
+    SELECT coalesce(jsonb_object_agg(i.id::text, jsonb_build_object(
+             'nome', btrim(coalesce(a.nome, '') || CASE WHEN x.cor <> '' THEN ' - ' || x.cor ELSE '' END),
+             'mat', i.artigo_id, 'var', i.variante_tecido_id,
+             'qp', i.quantidade_pedida, 'qr', i.quantidade_recebida, 'preco', i.preco, 'canc', coalesce(i.cancelado, false),
+             'rend', i.rendimento, 'rolos', i.rolos_planejados,
+             'cqok', coalesce(i.cq_ok, false), 'cqal', i.cq_alerta_status::text, 'cqobs', nullif(btrim(i.cq_observacao), ''))), '{}'::jsonb)
+      INTO v_out
+      FROM public.ocs_tecido_itens i
+      LEFT JOIN public.artigos a ON a.id = i.artigo_id
+      LEFT JOIN public.variantes_tecido vt ON vt.id = i.variante_tecido_id
+      LEFT JOIN public.cores c ON c.id = vt.cor_id
+      LEFT JOIN public.cores_apelido ca ON ca.id = vt.cor_apelido_id
+      CROSS JOIN LATERAL (SELECT btrim(coalesce(c.nome, vt.nome_variante, '') || coalesce(' (' || ca.nome || ')', '')) AS cor) x
+     WHERE i.oc_tecido_id = _oc_id;
+  ELSIF _tipo = 'aviamento' THEN
+    SELECT coalesce(jsonb_object_agg(i.id::text, jsonb_build_object(
+             'nome', btrim(coalesce(av.codigo_nome, '') || CASE WHEN x.cor <> '' THEN ' - ' || x.cor ELSE '' END),
+             'mat', i.aviamento_id, 'var', i.variante_aviamento_id,
+             'qp', i.quantidade_pedida, 'qr', i.quantidade_recebida, 'preco', i.preco, 'canc', coalesce(i.cancelado, false))), '{}'::jsonb)
+      INTO v_out
+      FROM public.ocs_aviamento_itens i
+      LEFT JOIN public.aviamentos av ON av.id = i.aviamento_id
+      LEFT JOIN public.variantes_aviamento va ON va.id = i.variante_aviamento_id
+      LEFT JOIN public.cores c ON c.id = va.cor_id
+      LEFT JOIN public.cores_apelido ca ON ca.id = va.cor_apelido_id
+      CROSS JOIN LATERAL (SELECT btrim(coalesce(c.nome, va.nome_variante, '') || coalesce(' (' || ca.nome || ')', '')) AS cor) x
+     WHERE i.oc_aviamento_id = _oc_id;
+  ELSIF _tipo = 'insumo' THEN
+    SELECT coalesce(jsonb_object_agg(i.id::text, jsonb_build_object(
+             'nome', btrim(coalesce(e.nome, '') || CASE WHEN x.cor <> '' THEN ' - ' || x.cor ELSE '' END),
+             'mat', i.etiqueta_id, 'var', i.variante_etiqueta_id,
+             'qp', i.quantidade_pedida, 'qr', i.quantidade_recebida, 'preco', i.preco, 'canc', coalesce(i.cancelado, false))), '{}'::jsonb)
+      INTO v_out
+      FROM public.ocs_etiqueta_itens i
+      LEFT JOIN public.etiquetas e ON e.id = i.etiqueta_id
+      LEFT JOIN public.variantes_etiqueta ve ON ve.id = i.variante_etiqueta_id
+      LEFT JOIN public.cores c ON c.id = ve.cor_id
+      CROSS JOIN LATERAL (SELECT btrim(coalesce(ve.tamanho, '') || ' ' || coalesce(c.nome, '')) AS cor) x
+     WHERE i.oc_etiqueta_id = _oc_id;
+  END IF;
+  RETURN v_out;
+END
+$function$;
 
--- as 7 funcoes trocadas (CREATE OR REPLACE preserva a ACL: postgres + authenticated + service_role)
+CREATE OR REPLACE FUNCTION public._audit_oc_itens_registrar(_tipo text, _oc_id uuid, _antes jsonb)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_ent text;
+  v_tab text;
+  v_antes jsonb := coalesce(_antes, '{}'::jsonb);
+  v_depois jsonb;
+  v_dados jsonb := '{}'::jsonb;
+  v_tenant uuid;
+  v_num text;
+  v_novos int := 0;
+  v_alt int := 0;
+  v_tirados int := 0;
+  v_partes text[] := ARRAY[]::text[];
+  v_mudou boolean;
+  v_a jsonb;
+  v_d jsonb;
+  k record;
+  f record;
+BEGIN
+  -- Compara a foto de ANTES (a que o Salvar tirou) com a de DEPOIS e grava UM registro `editou` por Salvar, so se algum item mudou de verdade: item acrescentado, tirado ou mudado,
+  -- com de -> para por campo. A chave de cada campo e "<material - cor> · <campo>": o texto depois do ultimo "·" e o que a mascara da leitura (650000) reconhece - Preco (de verdade) fica
+  -- mascarado para quem nao ve custo e quantidade, cancelado, status e variante seguem a vista. A descricao NUNCA leva preco/custo. Falha ao registrar = a linha vai para audit_falhas
+  -- e o Salvar da OC segue (como o gatilho das outras tabelas): a auditoria nao e critica aqui.
+  IF _oc_id IS NULL THEN
+    RETURN;
+  END IF;
+  IF _tipo = 'tecido' THEN
+    v_ent := 'Itens da OC de Tecido'; v_tab := 'ocs_tecido';
+  ELSIF _tipo = 'aviamento' THEN
+    v_ent := 'Itens da OC de Aviamento'; v_tab := 'ocs_aviamento';
+  ELSIF _tipo = 'insumo' THEN
+    v_ent := 'Itens da OC de Insumo'; v_tab := 'ocs_etiqueta';
+  ELSE
+    RETURN;
+  END IF;
+  v_depois := public._audit_oc_itens_foto(_tipo, _oc_id);
+  IF v_antes = v_depois THEN
+    RETURN;
+  END IF;
+  FOR k IN
+    SELECT t.id,
+           CASE WHEN count(*) OVER (PARTITION BY t.rot) > 1 THEN t.rot || ' #' || row_number() OVER (PARTITION BY t.rot ORDER BY t.id) ELSE t.rot END AS rot,
+           v_antes -> t.id AS a, v_depois -> t.id AS d
+      FROM (SELECT u.id,
+                   replace(replace(replace(coalesce(nullif(coalesce(v_depois -> u.id, v_antes -> u.id) ->> 'nome', ''), 'Item'), chr(183), '-'), chr(8212), '-'), '|', '/') AS rot
+              FROM (SELECT jsonb_object_keys(v_antes) AS id UNION SELECT jsonb_object_keys(v_depois)) u) t
+     ORDER BY 2, 1
+  LOOP
+    v_a := k.a;
+    v_d := k.d;
+    IF v_a IS NULL THEN
+      v_novos := v_novos + 1;
+      v_dados := v_dados || jsonb_build_object(k.rot || ' · Status', jsonb_build_object('de', 'null'::jsonb, 'para', 'acrescentado'));
+    ELSIF v_d IS NULL THEN
+      v_tirados := v_tirados + 1;
+      v_dados := v_dados || jsonb_build_object(k.rot || ' · Status', jsonb_build_object('de', 'na OC', 'para', 'tirado'));
+    END IF;
+    IF v_a IS NULL OR v_d IS NULL THEN
+      -- item que entrou ou saiu: o que ele tinha de nao vazio (a quantidade pedida sempre)
+      FOR f IN SELECT * FROM (VALUES ('qp', 'Quantidade pedida'), ('qr', 'Quantidade recebida'), ('preco', 'Preço'), ('canc', 'Cancelado'), ('rend', 'Rendimento'),
+                                    ('rolos', 'Rolos planejados'), ('cqok', 'CQ aprovado'), ('cqal', 'CQ alerta'), ('cqobs', 'CQ observação')) AS x(chave, rotulo) LOOP
+        IF f.chave = 'qp' OR coalesce(coalesce(v_a, v_d) -> f.chave, 'null'::jsonb) NOT IN ('null'::jsonb, 'false'::jsonb, '0'::jsonb, '[]'::jsonb, '""'::jsonb, '"sem_alerta"'::jsonb) THEN
+          v_dados := v_dados || jsonb_build_object(k.rot || ' · ' || f.rotulo,
+            jsonb_build_object('de', coalesce(v_a -> f.chave, 'null'::jsonb), 'para', coalesce(v_d -> f.chave, 'null'::jsonb)));
+        END IF;
+      END LOOP;
+    ELSE
+      v_mudou := false;
+      IF (v_a ->> 'mat') IS DISTINCT FROM (v_d ->> 'mat') OR (v_a ->> 'var') IS DISTINCT FROM (v_d ->> 'var') THEN
+        v_mudou := true;
+        v_dados := v_dados || jsonb_build_object(k.rot || ' · Variante', jsonb_build_object('de', v_a ->> 'nome', 'para', v_d ->> 'nome'));
+      END IF;
+      FOR f IN SELECT * FROM (VALUES ('qp', 'Quantidade pedida'), ('qr', 'Quantidade recebida'), ('preco', 'Preço'), ('canc', 'Cancelado'), ('rend', 'Rendimento'),
+                                    ('rolos', 'Rolos planejados'), ('cqok', 'CQ aprovado'), ('cqal', 'CQ alerta'), ('cqobs', 'CQ observação')) AS x(chave, rotulo) LOOP
+        IF (v_a -> f.chave) IS DISTINCT FROM (v_d -> f.chave) THEN
+          v_mudou := true;
+          v_dados := v_dados || jsonb_build_object(k.rot || ' · ' || f.rotulo,
+            jsonb_build_object('de', coalesce(v_a -> f.chave, 'null'::jsonb), 'para', coalesce(v_d -> f.chave, 'null'::jsonb)));
+        END IF;
+      END LOOP;
+      IF v_mudou THEN
+        v_alt := v_alt + 1;
+      END IF;
+    END IF;
+  END LOOP;
+  IF v_dados = '{}'::jsonb THEN
+    RETURN;
+  END IF;
+  IF _tipo = 'tecido' THEN
+    SELECT o.tenant_id, o.numero_pedido INTO v_tenant, v_num FROM public.ocs_tecido o WHERE o.id = _oc_id;
+  ELSIF _tipo = 'aviamento' THEN
+    SELECT o.tenant_id, o.numero_pedido INTO v_tenant, v_num FROM public.ocs_aviamento o WHERE o.id = _oc_id;
+  ELSE
+    SELECT o.tenant_id, o.numero_pedido INTO v_tenant, v_num FROM public.ocs_etiqueta o WHERE o.id = _oc_id;
+  END IF;
+  IF v_novos > 0 THEN
+    v_partes := v_partes || (v_novos::text || ' acrescentado' || CASE WHEN v_novos > 1 THEN 's' ELSE '' END);
+  END IF;
+  IF v_alt > 0 THEN
+    v_partes := v_partes || (v_alt::text || ' alterado' || CASE WHEN v_alt > 1 THEN 's' ELSE '' END);
+  END IF;
+  IF v_tirados > 0 THEN
+    v_partes := v_partes || (v_tirados::text || ' tirado' || CASE WHEN v_tirados > 1 THEN 's' ELSE '' END);
+  END IF;
+  PERFORM public._audit_acao('editou', v_ent, v_tab, _oc_id, v_tenant, 'Alterou os itens da OC ' || coalesce(v_num, '') || ': ' || array_to_string(v_partes, ', '), v_dados, false);
+END
+$function$;
+
+REVOKE EXECUTE ON FUNCTION public._audit_perms_snap(text,uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public._audit_perms_snap(text,uuid) TO service_role;
+REVOKE EXECUTE ON FUNCTION public._audit_perms_dif(jsonb,jsonb) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public._audit_perms_dif(jsonb,jsonb) TO service_role;
+REVOKE EXECUTE ON FUNCTION public._audit_oc_itens_foto(text,uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public._audit_oc_itens_foto(text,uuid) TO service_role;
+REVOKE EXECUTE ON FUNCTION public._audit_oc_itens_registrar(text,uuid,jsonb) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public._audit_oc_itens_registrar(text,uuid,jsonb) TO service_role;
+
+-- as 12 funcoes trocadas (CREATE OR REPLACE preserva a ACL de cada uma)
 CREATE OR REPLACE FUNCTION public.set_user_permissions(_user_id uuid, _tenant_id uuid, _perms jsonb)
  RETURNS void
  LANGUAGE plpgsql
@@ -625,26 +828,739 @@ BEGIN
 END;
 $function$;
 
+CREATE OR REPLACE FUNCTION public._salvar_oc_tecido_core(_oc_id uuid, _oc jsonb, _itens jsonb, _rev_base integer DEFAULT NULL::integer, _cq_rolos jsonb DEFAULT NULL::jsonb)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_tenant uuid;
+  v_oc_id uuid := _oc_id;
+  v_status text := COALESCE(_oc->>'status', 'encomendado');
+  v_recebido boolean := (_oc->>'status' = 'recebido');
+  v_keep uuid[];
+  v_num text;
+  r jsonb;
+  v_aud_itens jsonb := '{}'::jsonb;  -- [auditoria global] foto dos itens de ANTES do Salvar (so a auditoria usa)
+BEGIN
+  -- trava otimista (spec 2026-08-03)
+  if _rev_base is not null then
+    declare v_rev int;
+    begin
+      select rev into v_rev from public.ocs_tecido
+        where id = _oc_id and (tenant_id = public.get_user_tenant_id() or public.is_super_admin())
+        for update;
+      if v_rev is distinct from _rev_base then
+        raise exception 'conflito_versao: o registro foi salvo por outra pessoa'
+          using errcode = 'P0409';
+      end if;
+    end;
+  end if;
+
+  IF auth.uid() IS NULL THEN RAISE EXCEPTION 'Não autenticado'; END IF;
+  v_tenant := public.get_user_tenant_id();
+  IF v_tenant = '00000000-0000-0000-0000-000000000000'::uuid AND NOT public.is_super_admin() THEN
+    RAISE EXCEPTION 'Loja inativa ou sem tenant';
+  END IF;
+  -- [auditoria global] a foto dos itens ANTES de gravar qualquer coisa (OC nova = foto vazia); depois do Salvar a _audit_oc_itens_registrar compara e grava 1 registro so se algum item mudou
+  v_aud_itens := public._audit_oc_itens_foto('tecido', _oc_id);
+
+  IF EXISTS (
+    SELECT 1 FROM jsonb_array_elements(COALESCE(_itens, '[]'::jsonb)) e
+    JOIN public.artigos a ON a.id = (e->>'artigo_id')::uuid
+    WHERE e->>'artigo_id' IS NOT NULL AND a.tenant_id IS DISTINCT FROM v_tenant
+  ) THEN
+    RAISE EXCEPTION 'Tecido de outra loja não pode ser adicionado à OC.';
+  END IF;
+
+  -- [entrada oc tecido] a colecao do OTB escolhida na Entrada tem de ser DESTA loja (a tela so manda o id que veio das sugestoes da propria loja). Chave ausente ou vazia = nada a
+  -- validar. Recusa ANTES de gravar qualquer coisa (linha, itens, parcelas e rev ficam como estavam). Mensagem so ASCII.
+  IF nullif(_oc->>'entrada_colecao_id', '') IS NOT NULL
+     AND NOT EXISTS (SELECT 1 FROM public.colecoes c WHERE c.id = nullif(_oc->>'entrada_colecao_id', '')::uuid AND c.tenant_id = v_tenant) THEN
+    RAISE EXCEPTION 'entrada_colecao_invalida: colecao de outra loja ou inexistente' USING ERRCODE = 'P0001';
+  END IF;
+
+  IF v_oc_id IS NULL THEN
+    v_num := _oc->>'numero_pedido';
+    IF v_num IS NOT NULL AND v_num <> '' THEN
+      WHILE EXISTS (SELECT 1 FROM public.ocs_tecido WHERE tenant_id = v_tenant AND numero_pedido = v_num) LOOP
+        v_num := regexp_replace(v_num, '\d+$', lpad(((regexp_replace(v_num,'^.*\D',''))::bigint + 1)::text, 5, '0'));
+      END LOOP;
+    END IF;
+
+    INSERT INTO public.ocs_tecido
+      (tenant_id, numero_pedido, responsavel_id, responsavel_nome, empresa_id, representante_id,
+       data_pedido, data_prevista_entrega, data_entrega, prazo_pagamento, quantidade_prazos,
+       observacoes_entrega, observacoes_defeitos, anexo_pedido_url, modelo_sugerido_url, nf_url,
+       parcelas_recebimento, valor_previsto_total, valor_real_total, status, data_nota_entrada,
+       entrada, entrada_colecao_id, entrada_colecao, entrada_subcolecao, entrada_mes, entrada_ano)
+    VALUES
+      (v_tenant, v_num, (_oc->>'responsavel_id')::uuid, _oc->>'responsavel_nome',
+       (_oc->>'empresa_id')::uuid, (_oc->>'representante_id')::uuid,
+       (_oc->>'data_pedido')::date, (_oc->>'data_prevista_entrega')::date, (_oc->>'data_entrega')::date,
+       _oc->>'prazo_pagamento', COALESCE((_oc->>'quantidade_prazos')::int, 1),
+       _oc->>'observacoes_entrega', _oc->>'observacoes_defeitos', _oc->>'anexo_pedido_url',
+       _oc->>'modelo_sugerido_url', _oc->>'nf_url', COALESCE(_oc->'parcelas_recebimento', '[]'::jsonb),
+       COALESCE((_oc->>'valor_previsto_total')::numeric, 0), COALESCE((_oc->>'valor_real_total')::numeric, 0),
+       'encomendado', NULLIF(_oc->>'data_nota_entrada', '')::date,
+       nullif(btrim(_oc->>'entrada'), ''), nullif(_oc->>'entrada_colecao_id', '')::uuid, nullif(btrim(_oc->>'entrada_colecao'), ''),
+       nullif(btrim(_oc->>'entrada_subcolecao'), ''), nullif(_oc->>'entrada_mes', '')::smallint, nullif(btrim(_oc->>'entrada_ano'), ''))
+    RETURNING id INTO v_oc_id;
+
+    INSERT INTO public.ocs_tecido_itens
+      (oc_tecido_id, artigo_id, artigo_numero, variante_tecido_id, quantidade_pedida,
+       quantidade_recebida, rendimento, cancelado, rolos_planejados, preco,
+       cq_ok, cq_alerta_status, cq_observacao)
+    SELECT v_oc_id, (e->>'artigo_id')::uuid, (e->>'artigo_numero')::int, (e->>'variante_tecido_id')::uuid,
+           (e->>'quantidade_pedida')::numeric, (e->>'quantidade_recebida')::numeric,
+           (e->>'rendimento')::numeric, COALESCE((e->>'cancelado')::boolean, false), e->'rolos_planejados',
+           NULLIF(e->>'preco','')::numeric,
+           -- [cq no salvar] chave ausente = default da coluna (item novo)
+           COALESCE((e->>'cq_ok')::boolean, false),
+           (CASE WHEN e ? 'cq_alerta' AND COALESCE((e->>'cq_alerta')::boolean, false) THEN 'alertado' ELSE 'sem_alerta' END)::public.cq_alerta_status,
+           NULLIF(e->>'cq_observacao','')
+    FROM jsonb_array_elements(COALESCE(_itens, '[]'::jsonb)) e
+    WHERE e->>'variante_tecido_id' IS NOT NULL AND e->>'artigo_id' IS NOT NULL;
+
+    IF v_recebido THEN
+      UPDATE public.ocs_tecido SET status = 'recebido' WHERE id = v_oc_id;
+    END IF;
+  ELSE
+    IF NOT EXISTS (SELECT 1 FROM public.ocs_tecido
+                   WHERE id = v_oc_id AND (tenant_id = v_tenant OR public.is_super_admin())) THEN
+      RAISE EXCEPTION 'OC não encontrada ou sem permissão';
+    END IF;
+    -- [seg s6] (Reforco de seguranca S6, P-236 = D7 A) o Salvar NUNCA faz uma OC recebida voltar: so o "Desmarcar recebimento"
+    -- (desmarcar_recebimento_oc*) desfaz o recebimento. Trava a linha (2 abas: B recebeu enquanto A editava -> A e recusado).
+    IF (SELECT o.status FROM public.ocs_tecido o WHERE o.id = v_oc_id FOR UPDATE) = 'recebido'
+       AND v_status IS DISTINCT FROM 'recebido' THEN
+      RAISE EXCEPTION 'oc_recebida_so_desmarcar: OC recebida so volta a encomendada pelo Desmarcar recebimento' USING ERRCODE = 'P0001';
+    END IF;
+
+    v_keep := ARRAY(SELECT (e->>'id')::uuid FROM jsonb_array_elements(COALESCE(_itens, '[]'::jsonb)) e
+                    WHERE e->>'id' IS NOT NULL AND e->>'variante_tecido_id' IS NOT NULL AND e->>'artigo_id' IS NOT NULL);
+    DELETE FROM public.ocs_tecido_itens WHERE oc_tecido_id = v_oc_id AND NOT (id = ANY(v_keep));
+
+    FOR r IN SELECT e FROM jsonb_array_elements(COALESCE(_itens, '[]'::jsonb)) e
+             WHERE e->>'id' IS NOT NULL AND e->>'variante_tecido_id' IS NOT NULL AND e->>'artigo_id' IS NOT NULL
+    LOOP
+      UPDATE public.ocs_tecido_itens SET
+        artigo_id = (r->>'artigo_id')::uuid,
+        artigo_numero = (r->>'artigo_numero')::int,
+        variante_tecido_id = (r->>'variante_tecido_id')::uuid,
+        quantidade_pedida = (r->>'quantidade_pedida')::numeric,
+        quantidade_recebida = (r->>'quantidade_recebida')::numeric,
+        rendimento = (r->>'rendimento')::numeric,
+        cancelado = COALESCE((r->>'cancelado')::boolean, false),
+        rolos_planejados = r->'rolos_planejados',
+        preco = NULLIF(r->>'preco','')::numeric,
+        -- [cq no salvar] chave presente = grava; chave ausente = mantem (preserva a resolucao feita nos Alertas)
+        cq_ok = CASE WHEN r ? 'cq_ok' THEN COALESCE((r->>'cq_ok')::boolean, cq_ok) ELSE cq_ok END,
+        cq_alerta_status = CASE WHEN r ? 'cq_alerta'
+          THEN (CASE WHEN COALESCE((r->>'cq_alerta')::boolean, false) THEN 'alertado' ELSE 'sem_alerta' END)::public.cq_alerta_status
+          ELSE cq_alerta_status END,
+        cq_observacao = CASE WHEN r ? 'cq_observacao' THEN NULLIF(r->>'cq_observacao','') ELSE cq_observacao END
+      WHERE id = (r->>'id')::uuid AND oc_tecido_id = v_oc_id;
+    END LOOP;
+
+    INSERT INTO public.ocs_tecido_itens
+      (oc_tecido_id, artigo_id, artigo_numero, variante_tecido_id, quantidade_pedida,
+       quantidade_recebida, rendimento, cancelado, rolos_planejados, preco,
+       cq_ok, cq_alerta_status, cq_observacao)
+    SELECT v_oc_id, (e->>'artigo_id')::uuid, (e->>'artigo_numero')::int, (e->>'variante_tecido_id')::uuid,
+           (e->>'quantidade_pedida')::numeric, (e->>'quantidade_recebida')::numeric,
+           (e->>'rendimento')::numeric, COALESCE((e->>'cancelado')::boolean, false), e->'rolos_planejados',
+           NULLIF(e->>'preco','')::numeric,
+           -- [cq no salvar] chave ausente = default da coluna (item novo)
+           COALESCE((e->>'cq_ok')::boolean, false),
+           (CASE WHEN e ? 'cq_alerta' AND COALESCE((e->>'cq_alerta')::boolean, false) THEN 'alertado' ELSE 'sem_alerta' END)::public.cq_alerta_status,
+           NULLIF(e->>'cq_observacao','')
+    FROM jsonb_array_elements(COALESCE(_itens, '[]'::jsonb)) e
+    WHERE e->>'id' IS NULL AND e->>'variante_tecido_id' IS NOT NULL AND e->>'artigo_id' IS NOT NULL;
+
+    UPDATE public.ocs_tecido SET
+      numero_pedido = _oc->>'numero_pedido',
+      responsavel_id = (_oc->>'responsavel_id')::uuid,
+      responsavel_nome = _oc->>'responsavel_nome',
+      empresa_id = (_oc->>'empresa_id')::uuid,
+      representante_id = (_oc->>'representante_id')::uuid,
+      data_pedido = (_oc->>'data_pedido')::date,
+      data_prevista_entrega = (_oc->>'data_prevista_entrega')::date,
+      data_entrega = (_oc->>'data_entrega')::date,
+      prazo_pagamento = _oc->>'prazo_pagamento',
+      quantidade_prazos = COALESCE((_oc->>'quantidade_prazos')::int, 1),
+      observacoes_entrega = _oc->>'observacoes_entrega',
+      observacoes_defeitos = _oc->>'observacoes_defeitos',
+      anexo_pedido_url = _oc->>'anexo_pedido_url',
+      modelo_sugerido_url = _oc->>'modelo_sugerido_url',
+      nf_url = _oc->>'nf_url',
+      parcelas_recebimento = COALESCE(_oc->'parcelas_recebimento', '[]'::jsonb),
+      valor_previsto_total = COALESCE((_oc->>'valor_previsto_total')::numeric, 0),
+      valor_real_total = COALESCE((_oc->>'valor_real_total')::numeric, 0),
+      data_nota_entrada = CASE WHEN _oc ? 'data_nota_entrada' THEN NULLIF(_oc->>'data_nota_entrada', '')::date ELSE data_nota_entrada END,  -- chave ausente (front antigo) = mantém
+      entrada = CASE WHEN _oc ? 'entrada' THEN nullif(btrim(_oc->>'entrada'), '') ELSE entrada END,  -- [entrada oc tecido] chave ausente (aba velha, CQ de Tecido, OC do Plan. Tecido) = mantem; presente (null limpa) = grava
+      entrada_colecao_id = CASE WHEN _oc ? 'entrada_colecao_id' THEN nullif(_oc->>'entrada_colecao_id', '')::uuid ELSE entrada_colecao_id END,
+      entrada_colecao = CASE WHEN _oc ? 'entrada_colecao' THEN nullif(btrim(_oc->>'entrada_colecao'), '') ELSE entrada_colecao END,
+      entrada_subcolecao = CASE WHEN _oc ? 'entrada_subcolecao' THEN nullif(btrim(_oc->>'entrada_subcolecao'), '') ELSE entrada_subcolecao END,
+      entrada_mes = CASE WHEN _oc ? 'entrada_mes' THEN nullif(_oc->>'entrada_mes', '')::smallint ELSE entrada_mes END,
+      entrada_ano = CASE WHEN _oc ? 'entrada_ano' THEN nullif(btrim(_oc->>'entrada_ano'), '') ELSE entrada_ano END,
+      status = v_status
+    WHERE id = v_oc_id;
+  END IF;
+
+  -- A OC dita o preço, mas o cadastro reflete o preço da OC MAIS RECENTE por variante (por
+  -- data_pedido, depois created_at). Editar uma OC antiga NÃO muda o cadastro se há OC mais recente.
+  UPDATE public.variantes_tecido vt SET preco = latest.preco
+  FROM (
+    SELECT DISTINCT ON (oti.variante_tecido_id) oti.variante_tecido_id, oti.preco
+    FROM public.ocs_tecido_itens oti
+    JOIN public.ocs_tecido oc ON oc.id = oti.oc_tecido_id
+    WHERE oc.tenant_id = v_tenant
+      AND oti.preco IS NOT NULL
+      AND COALESCE(oti.cancelado, false) = false
+      AND oti.variante_tecido_id IN (
+        SELECT (e->>'variante_tecido_id')::uuid FROM jsonb_array_elements(COALESCE(_itens, '[]'::jsonb)) e
+        WHERE e->>'variante_tecido_id' IS NOT NULL
+      )
+    ORDER BY oti.variante_tecido_id, oc.data_pedido DESC NULLS LAST, oc.created_at DESC
+  ) latest
+  WHERE vt.id = latest.variante_tecido_id AND vt.tenant_id = v_tenant AND vt.preco IS DISTINCT FROM latest.preco;
+
+  -- [cq no salvar] CQ dos itens de ROLO existentes desta OC (modo rolo): chave presente = grava, ausente = mantem.
+  -- Restrito a item de um rolo cuja origem e item DESTA OC e da mesma loja; id de outra OC/loja nao casa (silencioso). Nao mexe em parcelas.
+  IF _cq_rolos IS NOT NULL AND jsonb_typeof(_cq_rolos) = 'array' THEN
+    FOR r IN SELECT e FROM jsonb_array_elements(_cq_rolos) e WHERE e->>'item_id' IS NOT NULL LOOP
+      UPDATE public.ocs_tecido_itens oti SET
+        cq_ok = CASE WHEN r ? 'cq_ok' THEN COALESCE((r->>'cq_ok')::boolean, oti.cq_ok) ELSE oti.cq_ok END,
+        cq_alerta_status = CASE WHEN r ? 'cq_alerta'
+          THEN (CASE WHEN COALESCE((r->>'cq_alerta')::boolean, false) THEN 'alertado' ELSE 'sem_alerta' END)::public.cq_alerta_status
+          ELSE oti.cq_alerta_status END,
+        cq_observacao = CASE WHEN r ? 'cq_observacao' THEN NULLIF(r->>'cq_observacao','') ELSE oti.cq_observacao END
+      WHERE oti.id = (r->>'item_id')::uuid
+        AND EXISTS (
+          SELECT 1 FROM public.ocs_tecido rolo
+          JOIN public.ocs_tecido_itens orig ON orig.id = rolo.rolo_origem_item_id
+          WHERE rolo.id = oti.oc_tecido_id
+            AND rolo.is_rolo = true
+            AND rolo.tenant_id = v_tenant
+            AND orig.oc_tecido_id = v_oc_id
+        );
+    END LOOP;
+  END IF;
+
+  IF v_recebido THEN
+    PERFORM public._recalcular_parcelas_core(v_oc_id, 'tecido');
+  END IF;
+
+  -- [auditoria global] 1 registro `editou` por Salvar, so se algum item foi acrescentado, tirado ou mudado (nao critico: se falhar, o Salvar da OC segue)
+  PERFORM public._audit_oc_itens_registrar('tecido', v_oc_id, v_aud_itens);
+  RETURN v_oc_id;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public._salvar_oc_aviamento_core(_oc_id uuid, _oc jsonb, _itens jsonb, _rev_base integer DEFAULT NULL::integer)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_tenant uuid;
+  v_oc_id uuid := _oc_id;
+  v_status text := COALESCE(_oc->>'status', 'encomendado');
+  v_recebido boolean := (_oc->>'status' = 'recebido');
+  v_keep uuid[];
+  v_num text;
+  v_sem_cor text;
+  r jsonb;
+  v_aud_itens jsonb := '{}'::jsonb;  -- [auditoria global] foto dos itens de ANTES do Salvar (so a auditoria usa)
+BEGIN
+  -- trava otimista (spec 2026-08-03) — P0409 se outra pessoa salvou no meio. _rev_base null = bypass.
+  IF _rev_base IS NOT NULL THEN
+    DECLARE v_rev int;
+    BEGIN
+      SELECT rev INTO v_rev FROM public.ocs_aviamento
+        WHERE id = _oc_id AND (tenant_id = public.get_user_tenant_id() OR public.is_super_admin())
+        FOR UPDATE;
+      IF v_rev IS DISTINCT FROM _rev_base THEN
+        RAISE EXCEPTION 'conflito_versao: o registro foi salvo por outra pessoa'
+          USING ERRCODE = 'P0409';
+      END IF;
+    END;
+  END IF;
+
+  IF auth.uid() IS NULL THEN RAISE EXCEPTION 'Não autenticado'; END IF;
+  v_tenant := public.get_user_tenant_id();
+  IF v_tenant = '00000000-0000-0000-0000-000000000000'::uuid AND NOT public.is_super_admin() THEN
+    RAISE EXCEPTION 'Loja inativa ou sem tenant';
+  END IF;
+  -- [auditoria global] a foto dos itens ANTES de gravar qualquer coisa (OC nova = foto vazia); depois do Salvar a _audit_oc_itens_registrar compara e grava 1 registro so se algum item mudou
+  v_aud_itens := public._audit_oc_itens_foto('aviamento', _oc_id);
+
+  -- A3: itens não podem referenciar aviamento de outra loja (nem de outro fornecedor que
+  -- não o da OC). Fecha item órfão/IDOR via payload forjado. (empresa_id da OC é validada
+  -- pelo trigger enforce_empresa_tenant.)
+  IF EXISTS (
+    SELECT 1
+    FROM jsonb_array_elements(COALESCE(_itens, '[]'::jsonb)) e
+    JOIN public.aviamentos a ON a.id = (e->>'aviamento_id')::uuid
+    WHERE e->>'aviamento_id' IS NOT NULL
+      AND ( a.tenant_id IS DISTINCT FROM v_tenant
+            OR ( (_oc->>'empresa_id') IS NOT NULL AND a.empresa_id IS NOT NULL
+                 AND a.empresa_id IS DISTINCT FROM (_oc->>'empresa_id')::uuid ) )
+  ) THEN
+    RAISE EXCEPTION 'Aviamento de outra loja ou fornecedor não pode ser adicionado à OC.';
+  END IF;
+
+  -- Variante (se informada) tem de pertencer ao aviamento do MESMO item e à loja
+  -- (espelha o vínculo cor-apelido de salvar_variantes_aviamento). LEFT JOIN p/ que
+  -- id inexistente/forjado (va.id IS NULL) também caia no RAISE.
+  IF EXISTS (
+    SELECT 1
+    FROM jsonb_array_elements(COALESCE(_itens, '[]'::jsonb)) e
+    LEFT JOIN public.variantes_aviamento va ON va.id = (e->>'variante_aviamento_id')::uuid
+    WHERE NULLIF(e->>'variante_aviamento_id','') IS NOT NULL
+      AND ( va.id IS NULL
+            OR va.aviamento_id IS DISTINCT FROM (e->>'aviamento_id')::uuid
+            OR va.tenant_id IS DISTINCT FROM v_tenant )
+  ) THEN
+    RAISE EXCEPTION 'Variante não pertence ao aviamento informado (ou é de outra loja).';
+  END IF;
+
+  -- [leves L9 fin #8, P-206 A] preco da COMPRA no item: numero >= 0. Vazio/ausente = preco do cadastro (gravado abaixo).
+  IF EXISTS (
+    SELECT 1
+    FROM jsonb_array_elements(COALESCE(_itens, '[]'::jsonb)) e
+    WHERE e->>'aviamento_id' IS NOT NULL
+      AND NULLIF(e->>'preco','') IS NOT NULL
+      AND (e->>'preco')::numeric < 0
+  ) THEN
+    RAISE EXCEPTION 'oc_aviamento_preco_invalido: o preco do item nao pode ser negativo' USING ERRCODE = 'P0001';
+  END IF;
+
+  -- [leves L9 est #5, P-208 A] aviamento com 2+ cores (variantes) exige a cor no item. Vale para item NOVO e para item
+  -- EDITADO neste save (aviamento, cor, quantidades, cancelado ou preco efetivo diferentes do gravado); item antigo sem cor
+  -- e NAO mexido (legado, ex.: FRANJA 00003118 da Ave Rara) so ganha aviso na tela e nao trava o save do resto da OC.
+  -- Item cancelado nao exige (nao entra no estoque). Mesma regra no front (src/lib/oc-aviamento-item.ts). Aqui o item nao
+  -- tem cor no payload; se o gravado tinha cor, ja conta como editado - por isso o preco efetivo dos 2 lados e o geral.
+  SELECT regexp_replace(COALESCE(a.codigo_nome, a.codigo, '?'), '[^ -~]', '?', 'g') INTO v_sem_cor
+    FROM jsonb_array_elements(COALESCE(_itens, '[]'::jsonb)) WITH ORDINALITY AS e(j, n)
+    JOIN public.aviamentos a ON a.id = (e.j->>'aviamento_id')::uuid
+    LEFT JOIN public.ocs_aviamento_itens s
+      ON v_oc_id IS NOT NULL AND s.id = NULLIF(e.j->>'id','')::uuid AND s.oc_aviamento_id = v_oc_id
+   WHERE NULLIF(e.j->>'variante_aviamento_id','') IS NULL
+     AND NOT COALESCE((e.j->>'cancelado')::boolean, false)
+     AND (SELECT count(*) FROM public.variantes_aviamento va WHERE va.aviamento_id = a.id) >= 2
+     AND ( s.id IS NULL
+           OR s.aviamento_id IS DISTINCT FROM a.id
+           OR s.variante_aviamento_id IS NOT NULL
+           OR COALESCE(s.cancelado, false)
+           OR s.quantidade_pedida IS DISTINCT FROM (e.j->>'quantidade_pedida')::numeric
+           OR s.quantidade_recebida IS DISTINCT FROM (e.j->>'quantidade_recebida')::numeric
+           OR ( e.j ? 'preco'
+                AND COALESCE(NULLIF(e.j->>'preco','')::numeric, a.preco) IS DISTINCT FROM COALESCE(s.preco, a.preco) ) )
+   ORDER BY e.n
+   LIMIT 1;
+  IF v_sem_cor IS NOT NULL THEN
+    RAISE EXCEPTION 'oc_aviamento_cor_obrigatoria: %', v_sem_cor USING ERRCODE = 'P0001';
+  END IF;
+
+  IF v_oc_id IS NULL THEN
+    -- INSERT: cria como 'encomendado' (trigger não gera parcela), itens, depois status final.
+    v_num := _oc->>'numero_pedido';
+    IF v_num IS NOT NULL AND v_num <> '' THEN
+      WHILE EXISTS (SELECT 1 FROM public.ocs_aviamento WHERE tenant_id = v_tenant AND numero_pedido = v_num) LOOP
+        v_num := regexp_replace(v_num, '\d+$', lpad(((regexp_replace(v_num,'^.*\D',''))::bigint + 1)::text, 5, '0'));
+      END LOOP;
+    END IF;
+
+    INSERT INTO public.ocs_aviamento
+      (tenant_id, numero_pedido, responsavel_nome, empresa_id, representante_id, data_pedido, data_prevista_entrega,
+       data_entrega, prazo_pagamento, quantidade_prazos, nf_url, parcelas_recebimento, status, data_nota_entrada)
+    VALUES
+      (v_tenant, v_num, _oc->>'responsavel_nome', (_oc->>'empresa_id')::uuid, (_oc->>'representante_id')::uuid,
+       (_oc->>'data_pedido')::date, (_oc->>'data_prevista_entrega')::date, (_oc->>'data_entrega')::date,
+       _oc->>'prazo_pagamento', COALESCE((_oc->>'quantidade_prazos')::int, 1), _oc->>'nf_url',
+       COALESCE(_oc->'parcelas_recebimento', '[]'::jsonb), 'encomendado', NULLIF(_oc->>'data_nota_entrada', '')::date)
+    RETURNING id INTO v_oc_id;
+
+    -- [leves L9] preco: o da compra (payload) ou, vazio/ausente, o do cadastro de hoje (congelado no item): o da COR
+    -- (variantes_aviamento.preco > 0) senao o geral do aviamento (P-216 A).
+    INSERT INTO public.ocs_aviamento_itens
+      (oc_aviamento_id, aviamento_id, variante_aviamento_id, quantidade_pedida, quantidade_recebida, cancelado, preco)
+    SELECT v_oc_id, (e->>'aviamento_id')::uuid, NULLIF(e->>'variante_aviamento_id','')::uuid,
+           (e->>'quantidade_pedida')::numeric,
+           (e->>'quantidade_recebida')::numeric, COALESCE((e->>'cancelado')::boolean, false),
+           COALESCE(NULLIF(e->>'preco','')::numeric,
+                    (SELECT COALESCE(CASE WHEN va.preco > 0 THEN va.preco END, a.preco)
+                       FROM public.aviamentos a
+                       LEFT JOIN public.variantes_aviamento va
+                         ON va.id = NULLIF(e->>'variante_aviamento_id','')::uuid AND va.aviamento_id = a.id
+                      WHERE a.id = (e->>'aviamento_id')::uuid))
+    FROM jsonb_array_elements(COALESCE(_itens, '[]'::jsonb)) e
+    WHERE e->>'aviamento_id' IS NOT NULL;
+
+    IF v_recebido THEN
+      UPDATE public.ocs_aviamento SET status = 'recebido' WHERE id = v_oc_id;
+    END IF;
+  ELSE
+    IF NOT EXISTS (SELECT 1 FROM public.ocs_aviamento
+                   WHERE id = v_oc_id AND (tenant_id = v_tenant OR public.is_super_admin())) THEN
+      RAISE EXCEPTION 'OC não encontrada ou sem permissão';
+    END IF;
+    -- [seg s6] (Reforco de seguranca S6, P-236 = D7 A) o Salvar NUNCA faz uma OC recebida voltar: so o "Desmarcar recebimento"
+    -- (desmarcar_recebimento_oc*) desfaz o recebimento. Trava a linha (2 abas: B recebeu enquanto A editava -> A e recusado).
+    IF (SELECT o.status FROM public.ocs_aviamento o WHERE o.id = v_oc_id FOR UPDATE) = 'recebido'
+       AND v_status IS DISTINCT FROM 'recebido' THEN
+      RAISE EXCEPTION 'oc_recebida_so_desmarcar: OC recebida so volta a encomendada pelo Desmarcar recebimento' USING ERRCODE = 'P0001';
+    END IF;
+
+    -- diff de itens por id (preserva ids). keep = ids enviados.
+    v_keep := ARRAY(SELECT (e->>'id')::uuid FROM jsonb_array_elements(COALESCE(_itens,'[]'::jsonb)) e
+                    WHERE e->>'id' IS NOT NULL AND e->>'aviamento_id' IS NOT NULL);
+    DELETE FROM public.ocs_aviamento_itens
+      WHERE oc_aviamento_id = v_oc_id AND NOT (id = ANY(v_keep));
+
+    -- [leves L9] preco: numero no payload = grava; chave presente vazia/nula OU aviamento trocado = preco do cadastro de
+    -- hoje (o da COR > 0, senao o geral - P-216 A); chave AUSENTE (tela antiga) com o mesmo aviamento = mantem o gravado.
+    FOR r IN SELECT e FROM jsonb_array_elements(COALESCE(_itens,'[]'::jsonb)) e
+             WHERE e->>'id' IS NOT NULL AND e->>'aviamento_id' IS NOT NULL
+    LOOP
+      UPDATE public.ocs_aviamento_itens it SET
+        aviamento_id = (r->>'aviamento_id')::uuid,
+        variante_aviamento_id = NULLIF(r->>'variante_aviamento_id','')::uuid,
+        quantidade_pedida = (r->>'quantidade_pedida')::numeric,
+        quantidade_recebida = (r->>'quantidade_recebida')::numeric,
+        cancelado = COALESCE((r->>'cancelado')::boolean, false),
+        preco = CASE
+                  WHEN NULLIF(r->>'preco','') IS NOT NULL THEN (r->>'preco')::numeric
+                  WHEN r ? 'preco' OR it.aviamento_id IS DISTINCT FROM (r->>'aviamento_id')::uuid
+                    THEN (SELECT COALESCE(CASE WHEN va.preco > 0 THEN va.preco END, a.preco)
+                            FROM public.aviamentos a
+                            LEFT JOIN public.variantes_aviamento va
+                              ON va.id = NULLIF(r->>'variante_aviamento_id','')::uuid AND va.aviamento_id = a.id
+                           WHERE a.id = (r->>'aviamento_id')::uuid)
+                  ELSE it.preco
+                END
+      WHERE it.id = (r->>'id')::uuid AND it.oc_aviamento_id = v_oc_id;
+    END LOOP;
+
+    INSERT INTO public.ocs_aviamento_itens
+      (oc_aviamento_id, aviamento_id, variante_aviamento_id, quantidade_pedida, quantidade_recebida, cancelado, preco)
+    SELECT v_oc_id, (e->>'aviamento_id')::uuid, NULLIF(e->>'variante_aviamento_id','')::uuid,
+           (e->>'quantidade_pedida')::numeric,
+           (e->>'quantidade_recebida')::numeric, COALESCE((e->>'cancelado')::boolean, false),
+           COALESCE(NULLIF(e->>'preco','')::numeric,
+                    (SELECT COALESCE(CASE WHEN va.preco > 0 THEN va.preco END, a.preco)
+                       FROM public.aviamentos a
+                       LEFT JOIN public.variantes_aviamento va
+                         ON va.id = NULLIF(e->>'variante_aviamento_id','')::uuid AND va.aviamento_id = a.id
+                      WHERE a.id = (e->>'aviamento_id')::uuid))
+    FROM jsonb_array_elements(COALESCE(_itens,'[]'::jsonb)) e
+    WHERE e->>'id' IS NULL AND e->>'aviamento_id' IS NOT NULL;
+
+    -- update da OC (dispara o trigger já com itens corretos)
+    UPDATE public.ocs_aviamento SET
+      numero_pedido = _oc->>'numero_pedido',
+      responsavel_nome = _oc->>'responsavel_nome',
+      empresa_id = (_oc->>'empresa_id')::uuid,
+      representante_id = (_oc->>'representante_id')::uuid,
+      data_pedido = (_oc->>'data_pedido')::date,
+      data_prevista_entrega = (_oc->>'data_prevista_entrega')::date,
+      data_entrega = (_oc->>'data_entrega')::date,
+      prazo_pagamento = _oc->>'prazo_pagamento',
+      quantidade_prazos = COALESCE((_oc->>'quantidade_prazos')::int, 1),
+      nf_url = _oc->>'nf_url',
+      parcelas_recebimento = COALESCE(_oc->'parcelas_recebimento', '[]'::jsonb),
+      data_nota_entrada = CASE WHEN _oc ? 'data_nota_entrada' THEN NULLIF(_oc->>'data_nota_entrada', '')::date ELSE data_nota_entrada END,  -- chave ausente (front antigo) = mantém
+      status = v_status
+    WHERE id = v_oc_id;
+  END IF;
+
+  -- Recalcula parcelas quando recebida (preserva pagas; o trigger não regenera se já existe).
+  IF v_recebido THEN
+    PERFORM public._recalcular_parcelas_core(v_oc_id, 'aviamento');
+  END IF;
+
+  -- [auditoria global] 1 registro `editou` por Salvar, so se algum item foi acrescentado, tirado ou mudado (nao critico: se falhar, o Salvar da OC segue)
+  PERFORM public._audit_oc_itens_registrar('aviamento', v_oc_id, v_aud_itens);
+  RETURN v_oc_id;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.salvar_oc_etiqueta(_oc_id uuid, _oc jsonb, _itens jsonb, _rev_base integer DEFAULT NULL::integer)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_tenant uuid;
+  v_oc_id uuid := _oc_id;
+  v_status text := COALESCE(_oc->>'status', 'encomendado');
+  v_recebido boolean := (_oc->>'status' = 'recebido');
+  v_keep uuid[];
+  v_num text;
+  r jsonb;
+  v_aud_itens jsonb := '{}'::jsonb;  -- [auditoria global] foto dos itens de ANTES do Salvar (so a auditoria usa)
+BEGIN
+  IF auth.uid() IS NULL THEN RAISE EXCEPTION 'Não autenticado'; END IF;
+  IF NOT public.tenant_module_enabled('entrada_saida') THEN
+    RAISE EXCEPTION 'Módulo entrada_saida não habilitado' USING ERRCODE='42501';
+  END IF;
+  -- [seg s3a] permissao de PAGINA no servidor (Reforco de seguranca S3a, P-231 = D2 A): exige EDITAR entrada_oc_insumo.
+  PERFORM public._seg_exige_pagina('entrada_oc_insumo');
+  v_tenant := public.get_user_tenant_id();
+  IF v_tenant = '00000000-0000-0000-0000-000000000000'::uuid AND NOT public.is_super_admin() THEN
+    RAISE EXCEPTION 'Loja inativa ou sem tenant';
+  END IF;
+  -- [auditoria global] a foto dos itens ANTES de gravar qualquer coisa (OC nova = foto vazia); depois do Salvar a _audit_oc_itens_registrar compara e grava 1 registro so se algum item mudou
+  v_aud_itens := public._audit_oc_itens_foto('insumo', _oc_id);
+
+  -- trava otimista (Fase 3) — P0409 se outra pessoa salvou no meio. _rev_base null = bypass.
+  IF _rev_base IS NOT NULL THEN
+    DECLARE v_rev int;
+    BEGIN
+      SELECT rev INTO v_rev FROM public.ocs_etiqueta
+        WHERE id = _oc_id AND (tenant_id = v_tenant OR public.is_super_admin())
+        FOR UPDATE;
+      IF v_rev IS DISTINCT FROM _rev_base THEN
+        RAISE EXCEPTION 'conflito_versao: o registro foi salvo por outra pessoa'
+          USING ERRCODE = 'P0409';
+      END IF;
+    END;
+  END IF;
+
+  -- itens só de insumo da loja (IDOR)
+  IF EXISTS (
+    SELECT 1 FROM jsonb_array_elements(COALESCE(_itens,'[]'::jsonb)) e
+    JOIN public.etiquetas et ON et.id = (e->>'etiqueta_id')::uuid
+    WHERE e->>'etiqueta_id' IS NOT NULL AND et.tenant_id IS DISTINCT FROM v_tenant
+  ) THEN
+    RAISE EXCEPTION 'Insumo de outra loja não pode ser adicionado à OC.';
+  END IF;
+
+  -- [camada C1 / P-77 A] estado completo VAZIO com itens no servidor = recusa (nada e apagado), a nao ser com a marca
+  -- explicita "apagar tudo" (_oc->'_apagar_itens' = true; a tela so manda depois do "Apagar todos os N itens?").
+  IF _oc_id IS NOT NULL
+     AND (CASE jsonb_typeof(COALESCE(_itens, '[]'::jsonb)) WHEN 'array' THEN jsonb_array_length(COALESCE(_itens, '[]'::jsonb)) = 0 ELSE false END)
+     AND COALESCE(_oc->>'_apagar_itens', '') <> 'true'
+     AND EXISTS (SELECT 1 FROM public.ocs_etiqueta o JOIN public.ocs_etiqueta_itens i ON i.oc_etiqueta_id = o.id
+                  WHERE o.id = _oc_id AND (o.tenant_id = v_tenant OR public.is_super_admin())) THEN
+    RAISE EXCEPTION 'estado_vazio_recusado: itens_oc %',
+      (SELECT count(*) FROM public.ocs_etiqueta_itens WHERE oc_etiqueta_id = _oc_id) USING ERRCODE = 'P0001';
+  END IF;
+  IF v_oc_id IS NULL THEN
+    v_num := _oc->>'numero_pedido';
+    IF v_num IS NOT NULL AND v_num <> '' THEN
+      WHILE EXISTS (SELECT 1 FROM public.ocs_etiqueta WHERE tenant_id = v_tenant AND numero_pedido = v_num) LOOP
+        v_num := regexp_replace(v_num, '\d+$', lpad(((regexp_replace(v_num,'^.*\D',''))::bigint + 1)::text, 5, '0'));
+      END LOOP;
+    END IF;
+
+    INSERT INTO public.ocs_etiqueta
+      (tenant_id, numero_pedido, responsavel_nome, empresa_id, representante_id, data_pedido, data_prevista_entrega,
+       data_entrega, prazo_pagamento, quantidade_prazos, nf_url, nfs, parcelas_recebimento, status, data_nota_entrada)
+    VALUES
+      (v_tenant, v_num, _oc->>'responsavel_nome', (_oc->>'empresa_id')::uuid, (_oc->>'representante_id')::uuid,
+       (_oc->>'data_pedido')::date, (_oc->>'data_prevista_entrega')::date, (_oc->>'data_entrega')::date,
+       _oc->>'prazo_pagamento', COALESCE((_oc->>'quantidade_prazos')::int,1), _oc->>'nf_url',
+       COALESCE(_oc->'nfs','[]'::jsonb), COALESCE(_oc->'parcelas_recebimento','[]'::jsonb), 'encomendado',
+       NULLIF(_oc->>'data_nota_entrada', '')::date)
+    RETURNING id INTO v_oc_id;
+
+    INSERT INTO public.ocs_etiqueta_itens
+      (oc_etiqueta_id, etiqueta_id, variante_etiqueta_id, quantidade_pedida, quantidade_recebida, preco, cancelado)
+    SELECT v_oc_id, (e->>'etiqueta_id')::uuid, NULLIF(e->>'variante_etiqueta_id','')::uuid,
+           (e->>'quantidade_pedida')::numeric, (e->>'quantidade_recebida')::numeric,
+           NULLIF(e->>'preco','')::numeric, COALESCE((e->>'cancelado')::boolean,false)
+    FROM jsonb_array_elements(COALESCE(_itens,'[]'::jsonb)) e
+    WHERE e->>'etiqueta_id' IS NOT NULL;
+
+    IF v_recebido THEN UPDATE public.ocs_etiqueta SET status = 'recebido' WHERE id = v_oc_id; END IF;
+  ELSE
+    IF NOT EXISTS (SELECT 1 FROM public.ocs_etiqueta WHERE id = v_oc_id AND (tenant_id = v_tenant OR public.is_super_admin())) THEN
+      RAISE EXCEPTION 'OC não encontrada ou sem permissão';
+    END IF;
+    -- [seg s6] (Reforco de seguranca S6, P-236 = D7 A) o Salvar NUNCA faz uma OC recebida voltar: so o "Desmarcar recebimento"
+    -- (desmarcar_recebimento_oc*) desfaz o recebimento. Trava a linha (2 abas: B recebeu enquanto A editava -> A e recusado).
+    IF (SELECT o.status FROM public.ocs_etiqueta o WHERE o.id = v_oc_id FOR UPDATE) = 'recebido'
+       AND v_status IS DISTINCT FROM 'recebido' THEN
+      RAISE EXCEPTION 'oc_recebida_so_desmarcar: OC recebida so volta a encomendada pelo Desmarcar recebimento' USING ERRCODE = 'P0001';
+    END IF;
+
+    v_keep := ARRAY(SELECT (e->>'id')::uuid FROM jsonb_array_elements(COALESCE(_itens,'[]'::jsonb)) e
+                    WHERE e->>'id' IS NOT NULL AND e->>'etiqueta_id' IS NOT NULL);
+    DELETE FROM public.ocs_etiqueta_itens WHERE oc_etiqueta_id = v_oc_id AND NOT (id = ANY(v_keep));
+
+    FOR r IN SELECT e FROM jsonb_array_elements(COALESCE(_itens,'[]'::jsonb)) e
+             WHERE e->>'id' IS NOT NULL AND e->>'etiqueta_id' IS NOT NULL
+    LOOP
+      UPDATE public.ocs_etiqueta_itens SET
+        etiqueta_id = (r->>'etiqueta_id')::uuid,
+        variante_etiqueta_id = NULLIF(r->>'variante_etiqueta_id','')::uuid,
+        quantidade_pedida = (r->>'quantidade_pedida')::numeric,
+        quantidade_recebida = (r->>'quantidade_recebida')::numeric,
+        preco = NULLIF(r->>'preco','')::numeric,
+        cancelado = COALESCE((r->>'cancelado')::boolean,false)
+      WHERE id = (r->>'id')::uuid AND oc_etiqueta_id = v_oc_id;
+    END LOOP;
+
+    INSERT INTO public.ocs_etiqueta_itens
+      (oc_etiqueta_id, etiqueta_id, variante_etiqueta_id, quantidade_pedida, quantidade_recebida, preco, cancelado)
+    SELECT v_oc_id, (e->>'etiqueta_id')::uuid, NULLIF(e->>'variante_etiqueta_id','')::uuid,
+           (e->>'quantidade_pedida')::numeric, (e->>'quantidade_recebida')::numeric,
+           NULLIF(e->>'preco','')::numeric, COALESCE((e->>'cancelado')::boolean,false)
+    FROM jsonb_array_elements(COALESCE(_itens,'[]'::jsonb)) e
+    WHERE e->>'id' IS NULL AND e->>'etiqueta_id' IS NOT NULL;
+
+    UPDATE public.ocs_etiqueta SET
+      numero_pedido = _oc->>'numero_pedido',
+      responsavel_nome = _oc->>'responsavel_nome',
+      empresa_id = (_oc->>'empresa_id')::uuid,
+      representante_id = (_oc->>'representante_id')::uuid,
+      data_pedido = (_oc->>'data_pedido')::date,
+      data_prevista_entrega = (_oc->>'data_prevista_entrega')::date,
+      data_entrega = (_oc->>'data_entrega')::date,
+      prazo_pagamento = _oc->>'prazo_pagamento',
+      quantidade_prazos = COALESCE((_oc->>'quantidade_prazos')::int,1),
+      nf_url = _oc->>'nf_url',
+      nfs = COALESCE(_oc->'nfs','[]'::jsonb),
+      parcelas_recebimento = COALESCE(_oc->'parcelas_recebimento','[]'::jsonb),
+      data_nota_entrada = CASE WHEN _oc ? 'data_nota_entrada' THEN NULLIF(_oc->>'data_nota_entrada', '')::date ELSE data_nota_entrada END,  -- chave ausente (front antigo) = mantém
+      status = v_status
+    WHERE id = v_oc_id;
+  END IF;
+
+  IF v_recebido THEN PERFORM public.recalcular_parcelas_etiqueta(v_oc_id); END IF;
+  -- [auditoria global] 1 registro `editou` por Salvar, so se algum item foi acrescentado, tirado ou mudado (nao critico: se falhar, o Salvar da OC segue)
+  PERFORM public._audit_oc_itens_registrar('insumo', v_oc_id, v_aud_itens);
+  RETURN v_oc_id;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.reset_loja(_tenant_id uuid)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+BEGIN
+  IF NOT public.is_super_admin() THEN
+    RAISE EXCEPTION 'Apenas super_admin pode resetar uma loja' USING ERRCODE = '42501';
+  END IF;
+  IF _tenant_id IS NULL OR NOT EXISTS (SELECT 1 FROM public.tenants WHERE id = _tenant_id) THEN
+    RAISE EXCEPTION 'Loja não encontrada';
+  END IF;
+  PERFORM public._wipe_tenant_core(_tenant_id, false);
+  PERFORM public._seed_tenant_defaults(_tenant_id);
+  -- [auditoria global] o MESMO registro de antes (acao 'resetar', entidade Loja, tabela tenants, sem loja), agora com verbo `editou`, origem, motivo e salvar_id; o autor sai de _audit_autor
+  -- (a mesma regra de todos os registros: quem fez + nome). O texto de `acao` NAO muda: a tela e o leitor contam com ele.
+  INSERT INTO public.audit_log (tenant_id, user_id, user_nome, acao, entidade, tabela, registro_id, descricao, verbo, origem, motivo, salvar_id)
+  SELECT NULL, a.user_id, CASE WHEN a.origem = 'sistema' THEN NULL ELSE a.nome END,
+         'resetar', 'Loja', 'tenants', _tenant_id, 'Resetou Loja "' || coalesce(t.nome, '') || '"',
+         'editou', a.origem, a.motivo, a.salvar_id
+  FROM public.tenants t, public._audit_autor() a WHERE t.id = _tenant_id;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.regerar_skus_loja_aplicar(_tenant_id uuid, _itens jsonb)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  c_teto constant integer := 50;
+  v_it jsonb;
+  v_r jsonb;
+  v_resultados jsonb := '[]'::jsonb;
+  v_trilhas jsonb := '{}'::jsonb;
+  v_gravados integer := 0;
+  v_desatualizados integer := 0;
+  v_pulados integer := 0;
+  v_erros integer := 0;
+  v_nome text;
+BEGIN
+  PERFORM public._regerar_guarda_admin(_tenant_id);
+  IF _itens IS NULL OR jsonb_typeof(_itens) <> 'array' OR jsonb_array_length(_itens) = 0 OR jsonb_array_length(_itens) > c_teto
+     OR EXISTS (SELECT 1 FROM jsonb_array_elements(_itens) AS x(value)
+                 WHERE jsonb_typeof(x.value) <> 'object'
+                    OR jsonb_typeof(x.value -> 'modelo_id') IS DISTINCT FROM 'string'
+                    OR lower(x.value ->> 'modelo_id') !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                    OR jsonb_typeof(x.value -> 'assinatura') IS DISTINCT FROM 'string')
+     OR (SELECT count(*) FROM jsonb_array_elements(_itens)) <>
+        (SELECT count(DISTINCT lower(x.value ->> 'modelo_id')) FROM jsonb_array_elements(_itens) AS x(value)) THEN
+    RAISE EXCEPTION 'itens_invalidos: envie de 1 a 50 produtos, sem repetir' USING ERRCODE = 'P0001';
+  END IF;
+  FOR v_it IN SELECT x.value FROM jsonb_array_elements(_itens) WITH ORDINALITY AS x(value, n) ORDER BY x.n LOOP
+    -- Savepoint por produto: o erro de um nao derruba os outros da pagina. (statement_timeout NAO e capturado por OTHERS:
+    -- aborta a pagina inteira, que o front reenvia menor - a aplicacao e idempotente.)
+    BEGIN
+      v_r := public._regerar_skus_aplicar_item(_tenant_id, (v_it ->> 'modelo_id')::uuid, v_it ->> 'assinatura');
+    EXCEPTION
+      WHEN SQLSTATE 'P0409' THEN
+        v_r := jsonb_build_object('modelo_id', v_it ->> 'modelo_id', 'estado', 'desatualizado');
+      WHEN OTHERS THEN
+        v_r := jsonb_build_object('modelo_id', v_it ->> 'modelo_id', 'estado', 'erro', 'codigo', SQLSTATE, 'detalhe', left(SQLERRM, 200));
+    END;
+    IF v_r ->> 'estado' = 'gravado' THEN
+      v_gravados := v_gravados + 1;
+      v_trilhas := v_trilhas || jsonb_build_object(
+        coalesce(v_r ->> 'nome', 'produto') || ' (' || coalesce(nullif(v_r ->> 'ref', ''), 'sem REF') || ') #' || left(v_r ->> 'modelo_id', 8),
+        v_r -> 'trilha');
+    ELSIF v_r ->> 'estado' = 'desatualizado' THEN
+      v_desatualizados := v_desatualizados + 1;
+    ELSIF v_r ->> 'estado' = 'pulado' THEN
+      v_pulados := v_pulados + 1;
+    ELSE
+      v_erros := v_erros + 1;
+    END IF;
+    v_resultados := v_resultados || jsonb_build_array(v_r - 'trilha');
+  END LOOP;
+  IF v_gravados > 0 THEN
+    SELECT coalesce(u.nome, u.email) INTO v_nome FROM public.users u WHERE u.id = auth.uid();
+    -- [auditoria global] o MESMO registro-resumo de antes (acao 'regerar_skus_loja', entidade SKU, tabela modelo_skus), agora com verbo `editou`, origem, motivo e salvar_id;
+    -- o autor sai de _audit_autor. O texto de `acao` NAO muda.
+    INSERT INTO public.audit_log (tenant_id, user_id, user_nome, acao, entidade, tabela, registro_id, descricao, dados, verbo, origem, motivo, salvar_id)
+    SELECT _tenant_id, a.user_id, CASE WHEN a.origem = 'sistema' THEN NULL ELSE a.nome END, 'regerar_skus_loja', 'SKU', 'modelo_skus', NULL,
+           format('Regerou os SKUs de %s produto(s) (lote da loja)', v_gravados), v_trilhas,
+           'editou', a.origem, a.motivo, a.salvar_id
+      FROM public._audit_autor() a;
+  END IF;
+  RETURN jsonb_build_object('resultados', v_resultados, 'gravados', v_gravados, 'desatualizados', v_desatualizados,
+                            'pulados', v_pulados, 'erros', v_erros);
+END
+$function$;
+
 DO $pos$
 DECLARE
   r record;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-      ('public.set_user_permissions(uuid,uuid,jsonb)', '70169b8a893e7bf19ab0c4a6f19d6127', 'set_user_permissions', true),
-      ('public.salvar_papel(uuid,uuid,text,text,jsonb)', '4bb5049a62c38f58b1ab47b325270049', 'salvar_papel', true),
-      ('public.aprovar_servico_mo(uuid,uuid,boolean,text)', 'a24f7bc06f94b9f5fbfa63ff9e33a822', 'aprovar_servico_mo', true),
-      ('public.reprocessar_faltas_corte(uuid)', '9040485ba243b3216c945366a193460c', 'reprocessar_faltas_corte', true),
-      ('public.integracao_gerar_json_confirmar(uuid,jsonb)', 'f2c7b948efd447c7a9ce8849327f5266', 'integracao_gerar_json_confirmar', true),
-      ('public.salvar_plan_tecido_cards(uuid,jsonb,integer,jsonb)', '9e71aba7c5cb8a06adc6614799c43144', 'salvar_plan_tecido_cards', true),
-      ('public.excluir_loja(uuid)', 'b67e0568e8d5de6572ff0c38ec20796f', 'excluir_loja', true),
-      ('public._audit_perms_snap(text,uuid)', 'd0d6a1776f74b84002fb3cfd10dc0f0b', '_audit_perms_snap', false),
-      ('public._audit_perms_dif(jsonb,jsonb)', '0f087083b54bb3879ee4ac0419125c72', '_audit_perms_dif', false)
-    ) AS x(sig, depois, nome, rpc) LOOP
+      ('public.set_user_permissions(uuid,uuid,jsonb)', '70169b8a893e7bf19ab0c4a6f19d6127', 'set_user_permissions', true, 1),
+      ('public.salvar_papel(uuid,uuid,text,text,jsonb)', '4bb5049a62c38f58b1ab47b325270049', 'salvar_papel', true, 1),
+      ('public.aprovar_servico_mo(uuid,uuid,boolean,text)', 'a24f7bc06f94b9f5fbfa63ff9e33a822', 'aprovar_servico_mo', true, 1),
+      ('public.reprocessar_faltas_corte(uuid)', '9040485ba243b3216c945366a193460c', 'reprocessar_faltas_corte', true, 1),
+      ('public.integracao_gerar_json_confirmar(uuid,jsonb)', 'f2c7b948efd447c7a9ce8849327f5266', 'integracao_gerar_json_confirmar', true, 1),
+      ('public.salvar_plan_tecido_cards(uuid,jsonb,integer,jsonb)', '9e71aba7c5cb8a06adc6614799c43144', 'salvar_plan_tecido_cards', true, 1),
+      ('public.excluir_loja(uuid)', 'b67e0568e8d5de6572ff0c38ec20796f', 'excluir_loja', true, 1),
+      ('public._salvar_oc_tecido_core(uuid,jsonb,jsonb,integer,jsonb)', '3622494631af3f6fac381aa1ace5b421', '_salvar_oc_tecido_core', false, 1),
+      ('public._salvar_oc_aviamento_core(uuid,jsonb,jsonb,integer)', '464fc1048adf62c7f5724f4e13892dce', '_salvar_oc_aviamento_core', false, 2),
+      ('public.salvar_oc_etiqueta(uuid,jsonb,jsonb,integer)', 'aaa03e0ff0f1f3128ed4ba59115afaf6', 'salvar_oc_etiqueta', true, 2),
+      ('public.reset_loja(uuid)', '9273eca4b4db53175006da8e6d16e714', 'reset_loja', true, 1),
+      ('public.regerar_skus_loja_aplicar(uuid,jsonb)', 'f911af1bf50c83d5104be804abfc6ee0', 'regerar_skus_loja_aplicar', true, 1),
+      ('public._audit_perms_snap(text,uuid)', 'd0d6a1776f74b84002fb3cfd10dc0f0b', '_audit_perms_snap', false, 1),
+      ('public._audit_perms_dif(jsonb,jsonb)', '0f087083b54bb3879ee4ac0419125c72', '_audit_perms_dif', false, 1),
+      ('public._audit_oc_itens_foto(text,uuid)', '8a0546cd2d0e5e4c4cd29a46a9a1d8f6', '_audit_oc_itens_foto', false, 1),
+      ('public._audit_oc_itens_registrar(text,uuid,jsonb)', 'dc7117fd53423084fbf164f91685c3e7', '_audit_oc_itens_registrar', false, 1)
+    ) AS x(sig, depois, nome, rpc, n) LOOP
     IF md5(pg_get_functiondef(to_regprocedure(r.sig))) <> r.depois THEN
       RAISE EXCEPTION 'audg640_pos: % ficou com md5 diferente do esperado', r.sig USING ERRCODE = 'P0001';
     END IF;
-    IF (SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname = r.nome) <> 1 THEN
-      RAISE EXCEPTION 'audg640_pos: % tem mais de 1 assinatura', r.nome USING ERRCODE = 'P0001';
+    IF (SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname = r.nome) > r.n THEN
+      RAISE EXCEPTION 'audg640_pos: % tem mais assinaturas do que o esperado (%)', r.nome, r.n USING ERRCODE = 'P0001';
     END IF;
     IF EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) x WHERE p.oid = to_regprocedure(r.sig) AND x.grantee = 0)
        OR has_function_privilege('anon', to_regprocedure(r.sig), 'EXECUTE')

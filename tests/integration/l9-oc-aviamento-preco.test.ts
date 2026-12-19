@@ -14,6 +14,7 @@ import { hasDb, withTx, comoUsuario, um, TENANT_TESTE, ehBancoLocal } from "./db
 import { aplicarArquivo as aplicarArquivoBruto } from "./mig-txn";
 import { mensagemErro } from "@/lib/erro-mensagem";
 import { md5OuSucessorS6, voltaS6SePreciso } from "./seg-s6-helpers";
+import { md5AudgSucessor } from "./audg-helpers";
 
 const RODA = hasDb && ehBancoLocal();
 /** A S6 (20261101250000) redefine `_salvar_oc_aviamento_core` por cima da L9 e a correção única/inversos da L9 exigem o texto
@@ -173,7 +174,8 @@ describe.skipIf(!RODA)(
                           where p.oid = to_regprocedure($1) and x.grantee = 0 and x.privilege_type = 'EXECUTE') pub`,
             [sig],
           );
-          expect(md5OuSucessorS6(sig, md5), sig).toContain(r.m); // S6 (20261101250000) redefine _salvar_oc_aviamento_core por cima
+          // S6 (20261101250000) redefine _salvar_oc_aviamento_core por cima; sob AUDG_TXN a 640000 (itens da OC) a redefine de novo (regra da casa md5…Sucessor)
+          expect([...new Set(md5OuSucessorS6(sig, md5).flatMap((m) => md5AudgSucessor(sig, m)))], sig).toContain(r.m);
           expect([r.anon, r.auth, r.pub], sig).toEqual([false, false, false]);
         }
       });

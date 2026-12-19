@@ -109,7 +109,7 @@ export const AUDG_REG: Partial<Record<AudgId, AudgBloco>> = {
     },
   },
   "670000": REG_670,
-  // 630000 (Task 3, gatilhos): SEM registro de propósito (só cria gatilhos, nenhuma função; reaplicar é idempotente — a guarda dela). A 640000 (acoes) troca 6 funcoes e cria 2 auxiliares:
+  // 630000 (Task 3, gatilhos): SEM registro de propósito (só cria gatilhos, nenhuma função; reaplicar é idempotente — a guarda dela). A 640000 (acoes) troca 12 funcoes e cria 4 auxiliares:
   // os md5 vêm de `audg3-md5.ts`, que `630-gera.py` escreve junto com as migrations (nunca à mão).
   "640000": {
     sentinela: "public._audit_perms_snap(text,uuid)",
