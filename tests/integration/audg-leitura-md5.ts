@@ -15,13 +15,13 @@ export const MD5_650: Record<string, string> = {
   "public._auditoria_verbo_grupo(text[])": "dd93846507b7eb4bd4ae2020a1bbeb2e",
   "public._auditoria_busca_modelos(text,boolean,uuid,uuid)": "c0cdca5648f3657097f64422b1182c26",
   "public._auditoria_pode_loja()": "58cb0d3d4a38dc2cf3548a1d72d75811",
-  "public._auditoria_where(jsonb,boolean,uuid,boolean)": "f34d5f361e5ba5798f4d8d0381079872",
+  "public._auditoria_where(jsonb,boolean,uuid,boolean)": "aa7c602e6cbacd6a8d5dee958c9cd471",
   "public._auditoria_sql_chaves(text,timestamp with time zone,timestamp with time zone,timestamp with time zone,text,integer)": "dd18aed86c4ea3ef86645d3a19228e9a",
   "public._auditoria_sql_linhas(text,text[],timestamp with time zone,timestamp with time zone,boolean,integer)": "328513ff0eb4b4afef848a2c4bf0e6a3",
   "public.auditoria_listar(jsonb,jsonb,integer)": "67306c6e65933479a6b64829f869e43f",
   "public.auditoria_pessoas(uuid)": "996d490cefbf8243ef0869a850033e70",
   "public.auditoria_falhas_listar(integer,uuid)": "ab5c2139c88b80e1aee8c7a599f2a03d",
-  "public.auditoria_registrar_exportacao(jsonb,integer)": "cf2f5a19f61b4a135eb6eb6223c2b252",
+  "public.auditoria_registrar_exportacao(jsonb,integer)": "41d3110ba2ad45a794c302d3778b8ad4",
 };
 export const MD5_650_ALTERADAS: Record<string, { antes: string; depois: string }> = {
   "public.historico_modelo(uuid)": { antes: "dc0828e89f5c166a0802b6d36ca60523", depois: "0068c1b72c42582d297ceed3b0791a5f" },

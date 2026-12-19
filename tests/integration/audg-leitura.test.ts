@@ -2643,7 +2643,7 @@ describe.skipIf(!ehLocal)("auditoria global T4 — leitura da Auditoria (650000/
       });
     });
 
-    it("os filtros guardados são só os 8 conhecidos, sem vazio nem o padrão; a busca é cortada em 100 caracteres; `mostrar_sistema` só entra quando ligado", async () => {
+    it("os filtros guardados são só os 9 conhecidos, sem vazio nem o padrão; a busca é cortada em 100 caracteres; `mostrar_sistema` só entra quando ligado", async () => {
       await withTx(async (c) => {
         await cenario(c);
         let antes = await regs(c);
@@ -2733,6 +2733,155 @@ describe.skipIf(!ehLocal)("auditoria global T4 — leitura da Auditoria (650000/
         const e = await exportaErro(c, ADM, F31, 1);
         expect([e.code, e.message]).toEqual(["P0001", "auditoria_obrigatoria: audit_log"]);
         expect((await regs(c)).length).toBe(antes);
+      });
+    });
+
+    describe("rodada 4: filtro `modelo_id` (9ª chave de _auditoria_where): tudo que a leitura associa ao produto, só nas lojas que a pessoa já vê", () => {
+      const M1 = ID(901); // produto da loja T (pode ter sido EXCLUÍDO: não existe em `modelos`; a linha de exclusão e as dos filhos seguem achando)
+      const M2 = ID(902); // outro produto da loja T, com linhas de MESMO rótulo
+      const M3 = ID(903); // produto da loja B
+      interface Cen { card: string; cardNovo: string; parcela: string; ocItem: string; cad: string; excluiu: string; outroParcela: string; outroCard: string; colisao: string; lojaB: string; semProduto: string }
+      async function monta(c: Client): Promise<Cen> {
+        await cenario(c);
+        const ctx = {} as Cen;
+        // o card do produto: linha ANTIGA (sem modelo_id; o id do produto está em registro_id) e linha nova (com modelo_id)
+        ctx.card = await ins(c, { ts: ts(0), tab: "modelos", reg: M1, modelo: null, desc: 'Editou Modelo "Vestido Alfa"' });
+        ctx.cardNovo = await ins(c, { ts: ts(1), tab: "modelos", reg: M1, modelo: M1, rotulo: "AB123", desc: 'Editou Modelo "Vestido Alfa"', verbo: "editou" });
+        ctx.parcela = await ins(c, { ts: ts(2), tab: "parcelas", ent: "Parcela", reg: ID(5), modelo: M1, rotulo: "Parcela 1", desc: 'Editou Parcela "Parcela 1"', verbo: "editou" });
+        ctx.ocItem = await ins(c, { ts: ts(3), tab: "ocs_tecido_itens", ent: "Item da OC de tecido", reg: ID(6), modelo: M1, rotulo: "Pedido 7 - Linho", desc: 'Editou Item "Pedido 7 - Linho"', verbo: "editou" });
+        ctx.cad = await ins(c, { ts: ts(4), tab: "cad", ent: "CAD", reg: ID(7), modelo: M1, rotulo: "AB123", desc: 'Editou CAD "AB123"', verbo: "salvou" });
+        ctx.excluiu = await ins(c, { ts: ts(5), tab: "modelos", acao: "excluir", reg: M1, modelo: M1, rotulo: "AB123", desc: 'Excluiu Modelo "Vestido Alfa"', verbo: "excluiu", dados: { nome: { de: "Vestido Alfa", para: null } } });
+        // OUTRO produto com o MESMO rótulo "Parcela 1" (e o card dele)
+        ctx.outroParcela = await ins(c, { ts: ts(6), tab: "parcelas", ent: "Parcela", reg: ID(8), modelo: M2, rotulo: "Parcela 1", desc: 'Editou Parcela "Parcela 1"', verbo: "editou" });
+        ctx.outroCard = await ins(c, { ts: ts(7), tab: "modelos", reg: M2, modelo: M2, rotulo: "CD456", desc: 'Editou Modelo "Vestido Beta"', verbo: "editou" });
+        // linha de OUTRA tabela, sem modelo_id, cujo registro_id é o id do produto: a leitura NÃO a associa a ele (só a tabela `modelos` usa o id do registro)
+        ctx.colisao = await ins(c, { ts: ts(8), tab: "cad", ent: "CAD", reg: M1, modelo: null, desc: 'Editou CAD "sem produto gravado"' });
+        // linha sem produto nenhum
+        ctx.semProduto = await ins(c, { ts: ts(9), tab: "parcelas", ent: "Parcela", reg: ID(9), modelo: null, rotulo: "Parcela 1", desc: 'Editou Parcela "Parcela 1"' });
+        // loja B: o produto M3 (e, só para provar o isolamento, uma linha da loja B que traz o id M1)
+        ctx.lojaB = await ins(c, { ts: ts(10), t: TB, u: ADMB, nome: "Beto Admin B", tab: "parcelas", ent: "Parcela", reg: ID(10), modelo: M3, rotulo: "Parcela 1", desc: 'Editou Parcela "Parcela 1"', verbo: "editou" });
+        return ctx;
+      }
+      const doProduto = (x: Cen) => [x.card, x.cardNovo, x.parcela, x.ocItem, x.cad, x.excluiu].sort();
+
+      it("traz o card (linha antiga e nova), a parcela, o item da OC, o CAD e a exclusão do MESMO produto; não traz o outro produto com o mesmo rótulo nem linha sem produto; produto excluído segue achável", async () => {
+        await withTx(async (c) => {
+          const x = await monta(c);
+          for (const quem of [ADM, VER, VERC, "super"] as const) {
+            const r = await listar(c, quem, { ...F31, modelo_id: M1 });
+            expect(ids(r).sort(), String(quem)).toEqual(quem === "super" ? doProduto(x) : doProduto(x));
+            // o produto M1 NÃO existe em `modelos` (foi excluído): a leitura acha mesmo assim
+          }
+          expect((await um<{ n: string }>(c, `SELECT count(*) AS n FROM public.modelos WHERE id = $1`, [M1])).n).toBe("0");
+          // o outro produto: só as dele
+          expect(ids(await listar(c, ADM, { ...F31, modelo_id: M2 })).sort()).toEqual([x.outroParcela, x.outroCard].sort());
+          // o grupo com 1 só produto traz o modelo_id do grupo
+          const g = (await listar(c, ADM, { ...F31, modelo_id: M2 })).grupos;
+          for (const grupo of g) expect(grupo.modelo_id).toBe(M2);
+          // chave vazia/nula = sem filtro de produto
+          for (const v of ["", "   ", null]) {
+            const r = await listar(c, ADM, { ...F31, modelo_id: v });
+            expect(ids(r).sort(), JSON.stringify(v)).toEqual([...doProduto(x), x.outroParcela, x.outroCard, x.colisao, x.semProduto].sort());
+          }
+          // soma com os outros filtros (E)
+          expect(ids(await listar(c, ADM, { ...F31, modelo_id: M1, areas: ["financeiro"] }))).toEqual([x.parcela]);
+          expect(ids(await listar(c, ADM, { ...F31, modelo_id: M1, verbos: ["excluiu"] }))).toEqual([x.excluiu]);
+          expect(ids(await listar(c, ADM, { ...F31, modelo_id: M1, busca: "Pedido 7" }))).toEqual([x.ocItem]);
+        });
+      });
+
+      it("só dentro das lojas que a pessoa já vê: id de produto de outra loja = nada, sem erro; super admin vê as lojas todas ou a do filtro", async () => {
+        await withTx(async (c) => {
+          const x = await monta(c);
+          // a loja T não enxerga o produto da loja B (e vice-versa): lista vazia, nenhum erro que revele que existe
+          for (const quem of [ADM, VER, VERC]) {
+            const r = await listar(c, quem, { ...F31, modelo_id: M3 });
+            expect(r.grupos, String(quem)).toEqual([]);
+            expect(r.proximo_cursor).toBeNull();
+            // nem com tenant_id da outra loja (ignorado para quem não é super)
+            expect((await listar(c, quem, { ...F31, modelo_id: M3, tenant_id: TB })).grupos, String(quem)).toEqual([]);
+          }
+          expect(ids(await listar(c, ADMB, { ...F31, modelo_id: M3 }))).toEqual([x.lojaB]);
+          expect((await listar(c, ADMB, { ...F31, modelo_id: M1 })).grupos).toEqual([]); // o produto da loja T, visto pela loja B
+          // super admin: sem filtro de loja, qualquer produto; com filtro de loja, só dessa loja
+          expect(ids(await listar(c, "super", { ...F31, modelo_id: M3 }))).toEqual([x.lojaB]);
+          expect(ids(await listar(c, "super", { ...F31, modelo_id: M3, tenant_id: T })).length).toBe(0);
+          expect(ids(await listar(c, "super", { ...F31, modelo_id: M3, tenant_id: TB }))).toEqual([x.lojaB]);
+          expect(ids(await listar(c, "super", { ...F31, modelo_id: M1, tenant_id: T })).sort()).toEqual(doProduto(x));
+          // sem loja ativa (quem só tem a permissão numa loja a que não pertence mais): continua recusado como antes
+          await como(c, NADA);
+          const e = await erroDe(c, `SELECT public.auditoria_listar($1::jsonb, NULL, 5)`, [JSON.stringify({ ...F31, modelo_id: M1 })]);
+          expect(e.code).toBe("42501");
+        });
+      });
+
+      it("uuid inválido = a mesma recusa dos outros filtros inválidos (P0001 auditoria_filtro_invalido: modelo_id), no listar e na exportação", async () => {
+        await withTx(async (c) => {
+          await cenario(c);
+          for (const v of ["isto-nao-e-uuid", "123", "a0d84000-0000-4000-8000-00000000090", 7, true, { a: 1 }, ["a"]]) {
+            for (const quem of [ADM, "super"] as const) {
+              await como(c, quem);
+              const e = await erroDe(c, `SELECT public.auditoria_listar($1::jsonb, NULL, 5)`, [JSON.stringify({ ...F31, modelo_id: v })]);
+              expect([e.code, e.message], `${JSON.stringify(v)} ${String(quem)}`).toEqual(["P0001", "auditoria_filtro_invalido: modelo_id"]);
+              const x = await exportaErro(c, quem, { ...F31, modelo_id: v }, 3);
+              expect([x.code, x.message], `exportar ${JSON.stringify(v)} ${String(quem)}`).toEqual(["P0001", "auditoria_filtro_invalido: modelo_id"]);
+            }
+          }
+        });
+      });
+
+      it("a exportação aceita `modelo_id` e o guarda nos filtros usados (maiúscula do uuid vira a forma do banco); com o produto de outra loja grava na loja de quem exporta", async () => {
+        await withTx(async (c) => {
+          await cenario(c);
+          let antes = await regs(c);
+          await exporta(c, ADM, { ...F31, modelo_id: M1.toUpperCase() }, 6);
+          let r = await novo(c, antes);
+          expect(r.tenant_id).toBe(T);
+          expect(r.dados[FIL].para).toEqual({ ...F31, modelo_id: M1 });
+          antes = await regs(c);
+          await exporta(c, ADM, { modelo_id: M3 }, 0); // produto de outra loja: não revela nada, grava (0 linhas) na loja de quem exporta
+          r = await novo(c, antes);
+          expect(r.tenant_id).toBe(T);
+          expect(r.dados[FIL].para).toEqual({ modelo_id: M3 });
+          antes = await regs(c);
+          await exporta(c, "super", { modelo_id: M3, tenant_id: TB }, 2);
+          r = await novo(c, antes);
+          expect(r.tenant_id).toBe(TB);
+          expect(r.dados[FIL].para).toEqual({ modelo_id: M3, tenant_id: TB });
+        });
+      });
+
+      it("plano: loja + produto (modelo_id) e produto sem loja (super admin) não varrem audit_log inteira, com volume", async () => {
+        await withTx(async (c) => {
+          await cenario(c);
+          // volume: 12 mil linhas em 3 lojas, 400 produtos, 5 tabelas (o mesmo desenho do teste dos 4 filtros, só que maior). Pouco de propósito: a txn é desfeita, mas as linhas desfeitas incham a tabela até o autovacuum passar e isso muda o plano de OUTROS testes de EXPLAIN. A medição com 440 mil linhas está no §12.2 do relatório.
+          await c.query(
+            `INSERT INTO public.audit_log (tenant_id, user_id, user_nome, acao, entidade, tabela, registro_id, descricao, created_at, origem, verbo, modelo_id, rotulo)
+             SELECT (ARRAY[$1, $2, $3]::uuid[])[1 + g % 3], $4::uuid, 'x', 'editar', 'Item', (ARRAY['parcelas', 'cad', 'ocs_tecido_itens', 'modelos', 'modelo_tecidos'])[1 + g % 5], gen_random_uuid(), 'Editou Item "n ' || g || '"',
+                    '2031-03-01T10:00:00Z'::timestamptz + make_interval(secs => g), 'pessoa', 'editou',
+                    ('a0d84000-0000-4000-8000-' || lpad((g % 400)::text, 12, '0'))::uuid, 'Parcela ' || (g % 4)
+               FROM generate_series(1, 12000) g`, [T, TB, "00000000-0000-0000-0000-0000000000aa", ADM]);
+          await c.query(`CREATE INDEX idx_audit_log_tenant_user_created ON public.audit_log USING btree (tenant_id, user_id, created_at DESC)`);
+          await c.query(`CREATE INDEX idx_audit_log_tenant_modelo_created ON public.audit_log USING btree (tenant_id, modelo_id, created_at DESC) WHERE (modelo_id IS NOT NULL)`);
+          await c.query(`ANALYZE public.audit_log`);
+          const nos = (plano: any): any[] => {
+            const out: any[] = [];
+            const anda = (n: any) => {
+              out.push(n);
+              for (const f of n.Plans ?? []) anda(f);
+            };
+            anda(plano[0].Plan);
+            return out;
+          };
+          for (const [rotulo, o] of [["loja + produto", { super: false, tenant: T }], ["super sem loja", { super: true, tenant: null }], ["super com loja", { super: true, tenant: T }]] as const) {
+            const f = { modelo_id: ID(7), ...(rotulo === "super com loja" ? { tenant_id: T } : {}) };
+            const w = (await um<{ w: string }>(c, `SELECT public._auditoria_where($1::jsonb, $2, $3::uuid, false) AS w`, [JSON.stringify(f), o.super, o.tenant])).w;
+            const s = (await um<{ s: string }>(c, `SELECT public._auditoria_sql_chaves($1, NULL, NULL, NULL, NULL, 51) AS s`, [w])).s;
+            const ns = nos((await c.query(`EXPLAIN (FORMAT JSON) ${s}`)).rows[0]["QUERY PLAN"]);
+            const seq = ns.filter((n) => n["Node Type"] === "Seq Scan" && n["Relation Name"] === "audit_log");
+            expect(seq.length, `${rotulo}: ${s}`).toBe(0);
+          }
+        });
       });
     });
   });

@@ -39,13 +39,13 @@
 --   public._auditoria_verbo_grupo(text[])  ANTES (ausente: funcao NOVA)  DEPOIS dd93846507b7eb4bd4ae2020a1bbeb2e
 --   public._auditoria_busca_modelos(text,boolean,uuid,uuid)  ANTES (ausente: funcao NOVA)  DEPOIS c0cdca5648f3657097f64422b1182c26
 --   public._auditoria_pode_loja()  ANTES (ausente: funcao NOVA)  DEPOIS 58cb0d3d4a38dc2cf3548a1d72d75811
---   public._auditoria_where(jsonb,boolean,uuid,boolean)  ANTES (ausente: funcao NOVA)  DEPOIS f34d5f361e5ba5798f4d8d0381079872
+--   public._auditoria_where(jsonb,boolean,uuid,boolean)  ANTES (ausente: funcao NOVA)  DEPOIS aa7c602e6cbacd6a8d5dee958c9cd471
 --   public._auditoria_sql_chaves(text,timestamp with time zone,timestamp with time zone,timestamp with time zone,text,integer)  ANTES (ausente: funcao NOVA)  DEPOIS dd18aed86c4ea3ef86645d3a19228e9a
 --   public._auditoria_sql_linhas(text,text[],timestamp with time zone,timestamp with time zone,boolean,integer)  ANTES (ausente: funcao NOVA)  DEPOIS 328513ff0eb4b4afef848a2c4bf0e6a3
 --   public.auditoria_listar(jsonb,jsonb,integer)  ANTES (ausente: funcao NOVA)  DEPOIS 67306c6e65933479a6b64829f869e43f
 --   public.auditoria_pessoas(uuid)  ANTES (ausente: funcao NOVA)  DEPOIS 996d490cefbf8243ef0869a850033e70
 --   public.auditoria_falhas_listar(integer,uuid)  ANTES (ausente: funcao NOVA)  DEPOIS ab5c2139c88b80e1aee8c7a599f2a03d
---   public.auditoria_registrar_exportacao(jsonb,integer)  ANTES (ausente: funcao NOVA)  DEPOIS cf2f5a19f61b4a135eb6eb6223c2b252
+--   public.auditoria_registrar_exportacao(jsonb,integer)  ANTES (ausente: funcao NOVA)  DEPOIS 41d3110ba2ad45a794c302d3778b8ad4
 --   public.historico_modelo(uuid)  ANTES dc0828e89f5c166a0802b6d36ca60523  DEPOIS 0068c1b72c42582d297ceed3b0791a5f
 -- Guarda: a 600000 (_auditoria_pode) e a 610000 (colunas novas de audit_log, audit_falhas, _audit_verbo) existem; PG 16+ (pg_input_is_valid); pg_trgm, se ja instalado, esta no schema `extensions`; cada funcao
 -- ou nao existe ou esta no DEPOIS (idempotente; texto desconhecido = P0001 `audg650_texto`, NADA muda). A guarda cita o md5 de UMA funcao de outra migration: historico_modelo(uuid) tem de estar no
@@ -110,13 +110,13 @@ BEGIN
       ('public._auditoria_verbo_grupo(text[])', 'dd93846507b7eb4bd4ae2020a1bbeb2e', '_auditoria_verbo_grupo'),
       ('public._auditoria_busca_modelos(text,boolean,uuid,uuid)', 'c0cdca5648f3657097f64422b1182c26', '_auditoria_busca_modelos'),
       ('public._auditoria_pode_loja()', '58cb0d3d4a38dc2cf3548a1d72d75811', '_auditoria_pode_loja'),
-      ('public._auditoria_where(jsonb,boolean,uuid,boolean)', 'f34d5f361e5ba5798f4d8d0381079872', '_auditoria_where'),
+      ('public._auditoria_where(jsonb,boolean,uuid,boolean)', 'aa7c602e6cbacd6a8d5dee958c9cd471', '_auditoria_where'),
       ('public._auditoria_sql_chaves(text,timestamp with time zone,timestamp with time zone,timestamp with time zone,text,integer)', 'dd18aed86c4ea3ef86645d3a19228e9a', '_auditoria_sql_chaves'),
       ('public._auditoria_sql_linhas(text,text[],timestamp with time zone,timestamp with time zone,boolean,integer)', '328513ff0eb4b4afef848a2c4bf0e6a3', '_auditoria_sql_linhas'),
       ('public.auditoria_listar(jsonb,jsonb,integer)', '67306c6e65933479a6b64829f869e43f', 'auditoria_listar'),
       ('public.auditoria_pessoas(uuid)', '996d490cefbf8243ef0869a850033e70', 'auditoria_pessoas'),
       ('public.auditoria_falhas_listar(integer,uuid)', 'ab5c2139c88b80e1aee8c7a599f2a03d', 'auditoria_falhas_listar'),
-      ('public.auditoria_registrar_exportacao(jsonb,integer)', 'cf2f5a19f61b4a135eb6eb6223c2b252', 'auditoria_registrar_exportacao')
+      ('public.auditoria_registrar_exportacao(jsonb,integer)', '41d3110ba2ad45a794c302d3778b8ad4', 'auditoria_registrar_exportacao')
     ) AS x(sig, depois, nome) LOOP
     IF to_regprocedure(r.sig) IS NOT NULL THEN
       v := md5(pg_get_functiondef(to_regprocedure(r.sig)));
@@ -598,6 +598,7 @@ DECLARE
   v_vs text[];
   v_as text[];
   v_tid uuid;
+  v_mid uuid;
   v_bus text;
   v_pat text;
   v_txt text;
@@ -613,7 +614,7 @@ BEGIN
     RAISE EXCEPTION 'auditoria_filtro_invalido: filtros' USING ERRCODE = 'P0001';
   END IF;
   -- chave de filtro que a funcao nao conhece = recusa (filtro digitado errado nao pode virar "sem filtro" e mostrar tudo); areas/verbos vazios = todos
-  SELECT k INTO v_x FROM jsonb_object_keys(_f) AS k WHERE k <> ALL (ARRAY['busca', 'user_id', 'de', 'ate', 'verbos', 'areas', 'tenant_id', 'mostrar_sistema']) ORDER BY k LIMIT 1;
+  SELECT k INTO v_x FROM jsonb_object_keys(_f) AS k WHERE k <> ALL (ARRAY['busca', 'user_id', 'de', 'ate', 'verbos', 'areas', 'tenant_id', 'mostrar_sistema', 'modelo_id']) ORDER BY k LIMIT 1;
   IF v_x IS NOT NULL THEN
     RAISE EXCEPTION 'auditoria_filtro_invalido: %', left(regexp_replace(v_x, '[^ -~]', '?', 'g'), 40) USING ERRCODE = 'P0001';
   END IF;
@@ -644,6 +645,17 @@ BEGIN
     ELSE
       RAISE EXCEPTION 'auditoria_filtro_invalido: user_id' USING ERRCODE = 'P0001';
     END IF;
+  END IF;
+  -- produto (modelo_id): tudo o que a leitura associa a esse produto = a linha com `modelo_id` igual OU, sem `modelo_id`, a linha da propria tabela `modelos` cujo registro e o produto
+  -- (a MESMA regra que preenche o modelo_id do grupo; o produto pode ja ter sido excluido). Vale so dentro da loja que a pessoa ja ve (acima: a.tenant_id = a sua; super admin, a do filtro
+  -- ou todas): produto de outra loja = nada, sem erro. Vazio/nulo = sem filtro; texto que nao e uuid = P0001 como os outros filtros.
+  v_x := nullif(btrim(_f ->> 'modelo_id'), '');
+  IF v_x IS NOT NULL THEN
+    IF NOT pg_input_is_valid(v_x, 'uuid') THEN
+      RAISE EXCEPTION 'auditoria_filtro_invalido: modelo_id' USING ERRCODE = 'P0001';
+    END IF;
+    v_mid := v_x::uuid;
+    v_w := v_w || format('(a.modelo_id = %1$L::uuid OR (a.modelo_id IS NULL AND a.tabela = ''modelos'' AND a.registro_id = %1$L::uuid))', v_mid);
   END IF;
   -- automaticos: escondidos por padrao (a pessoa 'sistema' pedida pelo nome os mostra). Esconde SO o que se sabe automatico ('sistema'): origem desconhecida nunca some da lista
   v_x := lower(coalesce(_f ->> 'mostrar_sistema', 'false'));
@@ -1068,7 +1080,7 @@ BEGIN
   -- auditoria_listar (_auditoria_where: chave desconhecida, busca curta, verbo/area fora do vocabulario, data, pessoa e loja invalidos = P0001 com a mesma mensagem). Loja do registro:
   -- quem nao e super admin grava na PROPRIA loja (o filtro de outra loja e ignorado e nem e guardado); super admin com filtro de loja grava na loja do filtro; sem filtro de loja, linha
   -- sem loja (o que o registro de auditoria ja aceita; so o super admin enxerga). Guarda UMA linha (_audit_acao, autor e hora do servidor, acao critica: se nao gravar, a funcao falha
-  -- com `auditoria_obrigatoria: audit_log`): o numero de linhas e os filtros usados (so as 8 chaves que o listar conhece; vazio e o padrao nao entram; a busca e cortada em 100
+  -- com `auditoria_obrigatoria: audit_log`): o numero de linhas e os filtros usados (so as 9 chaves que o listar conhece; vazio e o padrao nao entram; a busca e cortada em 100
   -- caracteres). Nao guarda o conteudo exportado nem valor de custo; a busca digitada segue a mascara de sempre na leitura. A descricao nao tem algarismo (nao e remontada na leitura).
   IF NOT coalesce(public._auditoria_pode_loja(), false) THEN
     RAISE EXCEPTION 'sem_permissao_ver: auditoria' USING ERRCODE = '42501';
@@ -1091,7 +1103,7 @@ BEGIN
   ELSE
     v_tid := v_tenant;
   END IF;
-  -- os filtros usados: so os 8 que o listar conhece, sem vazio e sem o padrao
+  -- os filtros usados: so os 9 que o listar conhece, sem vazio e sem o padrao
   v_x := nullif(btrim(v_f ->> 'busca'), '');
   IF v_x IS NOT NULL THEN
     v_flt := v_flt || jsonb_build_object('busca', left(v_x, 100));
@@ -1113,6 +1125,10 @@ BEGIN
   END IF;
   IF jsonb_typeof(v_f -> 'areas') = 'array' AND jsonb_array_length(v_f -> 'areas') > 0 THEN
     v_flt := v_flt || jsonb_build_object('areas', v_f -> 'areas');
+  END IF;
+  v_x := nullif(btrim(v_f ->> 'modelo_id'), '');
+  IF v_x IS NOT NULL THEN
+    v_flt := v_flt || jsonb_build_object('modelo_id', v_x::uuid);
   END IF;
   IF lower(coalesce(v_f ->> 'mostrar_sistema', 'false')) = 'true' THEN
     v_flt := v_flt || jsonb_build_object('mostrar_sistema', true);
@@ -1285,13 +1301,13 @@ BEGIN
       ('public._auditoria_verbo_grupo(text[])', 'dd93846507b7eb4bd4ae2020a1bbeb2e', '_auditoria_verbo_grupo'),
       ('public._auditoria_busca_modelos(text,boolean,uuid,uuid)', 'c0cdca5648f3657097f64422b1182c26', '_auditoria_busca_modelos'),
       ('public._auditoria_pode_loja()', '58cb0d3d4a38dc2cf3548a1d72d75811', '_auditoria_pode_loja'),
-      ('public._auditoria_where(jsonb,boolean,uuid,boolean)', 'f34d5f361e5ba5798f4d8d0381079872', '_auditoria_where'),
+      ('public._auditoria_where(jsonb,boolean,uuid,boolean)', 'aa7c602e6cbacd6a8d5dee958c9cd471', '_auditoria_where'),
       ('public._auditoria_sql_chaves(text,timestamp with time zone,timestamp with time zone,timestamp with time zone,text,integer)', 'dd18aed86c4ea3ef86645d3a19228e9a', '_auditoria_sql_chaves'),
       ('public._auditoria_sql_linhas(text,text[],timestamp with time zone,timestamp with time zone,boolean,integer)', '328513ff0eb4b4afef848a2c4bf0e6a3', '_auditoria_sql_linhas'),
       ('public.auditoria_listar(jsonb,jsonb,integer)', '67306c6e65933479a6b64829f869e43f', 'auditoria_listar'),
       ('public.auditoria_pessoas(uuid)', '996d490cefbf8243ef0869a850033e70', 'auditoria_pessoas'),
       ('public.auditoria_falhas_listar(integer,uuid)', 'ab5c2139c88b80e1aee8c7a599f2a03d', 'auditoria_falhas_listar'),
-      ('public.auditoria_registrar_exportacao(jsonb,integer)', 'cf2f5a19f61b4a135eb6eb6223c2b252', 'auditoria_registrar_exportacao')
+      ('public.auditoria_registrar_exportacao(jsonb,integer)', '41d3110ba2ad45a794c302d3778b8ad4', 'auditoria_registrar_exportacao')
     ) AS x(sig, depois, nome) LOOP
     IF to_regprocedure(r.sig) IS NULL THEN
       RAISE EXCEPTION 'audg650_pos: % nao existe', r.sig USING ERRCODE = 'P0001';

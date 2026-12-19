@@ -26,13 +26,13 @@ BEGIN
       ('public._auditoria_verbo_grupo(text[])', 'dd93846507b7eb4bd4ae2020a1bbeb2e', '_auditoria_verbo_grupo'),
       ('public._auditoria_busca_modelos(text,boolean,uuid,uuid)', 'c0cdca5648f3657097f64422b1182c26', '_auditoria_busca_modelos'),
       ('public._auditoria_pode_loja()', '58cb0d3d4a38dc2cf3548a1d72d75811', '_auditoria_pode_loja'),
-      ('public._auditoria_where(jsonb,boolean,uuid,boolean)', 'f34d5f361e5ba5798f4d8d0381079872', '_auditoria_where'),
+      ('public._auditoria_where(jsonb,boolean,uuid,boolean)', 'aa7c602e6cbacd6a8d5dee958c9cd471', '_auditoria_where'),
       ('public._auditoria_sql_chaves(text,timestamp with time zone,timestamp with time zone,timestamp with time zone,text,integer)', 'dd18aed86c4ea3ef86645d3a19228e9a', '_auditoria_sql_chaves'),
       ('public._auditoria_sql_linhas(text,text[],timestamp with time zone,timestamp with time zone,boolean,integer)', '328513ff0eb4b4afef848a2c4bf0e6a3', '_auditoria_sql_linhas'),
       ('public.auditoria_listar(jsonb,jsonb,integer)', '67306c6e65933479a6b64829f869e43f', 'auditoria_listar'),
       ('public.auditoria_pessoas(uuid)', '996d490cefbf8243ef0869a850033e70', 'auditoria_pessoas'),
       ('public.auditoria_falhas_listar(integer,uuid)', 'ab5c2139c88b80e1aee8c7a599f2a03d', 'auditoria_falhas_listar'),
-      ('public.auditoria_registrar_exportacao(jsonb,integer)', 'cf2f5a19f61b4a135eb6eb6223c2b252', 'auditoria_registrar_exportacao')
+      ('public.auditoria_registrar_exportacao(jsonb,integer)', '41d3110ba2ad45a794c302d3778b8ad4', 'auditoria_registrar_exportacao')
     ) AS x(sig, depois, nome) LOOP
     IF to_regprocedure(r.sig) IS NOT NULL THEN
       v := md5(pg_get_functiondef(to_regprocedure(r.sig)));
