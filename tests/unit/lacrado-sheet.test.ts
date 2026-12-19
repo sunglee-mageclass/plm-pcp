@@ -809,6 +809,31 @@ describe("I1 — o lacre chega por tempo real com grade NÃO salva na tela", () 
     expect(consumoTecido1().value).toBe("3,50");
   });
 
+  // O sentido contrário do M-b das cores: a PRÓPRIA pessoa trocou a cor do Tecido 1 que tem grade (permitido enquanto o produto estava aberto) e o lacre chegou. Isso SIM foi desfeito
+  // e o aviso tem de dizer "desfeitas" (`pessoaMexeuNasCoresDoTecido1` lê a tela contra o que ela adotou do servidor).
+  it("M-b (cores) — a PRÓPRIA pessoa trocou uma cor do Tecido 1 COM grade e o lacre chegou: a cor volta e o aviso diz que as cores dela foram DESFEITAS", async () => {
+    semearCorSemGrade();
+    await abrirSheet();
+    await abrirSecao("tecidos");
+    const combos = () => Array.from(document.querySelectorAll<HTMLButtonElement>('[data-secao="tecidos"] button[role="combobox"]'));
+    const cor = (nome: string) => combos().find((b) => (b.textContent ?? "").includes(nome));
+    const opcao = (t: string) => Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find((o) => (o.textContent ?? "").includes(t)) ?? null;
+    const tecla = async (el: HTMLElement, key: string) => { await esperar(0); el.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })); await esperar(40); };
+    await aguardar(() => !!cor("Azul") && !!cor("Verde"), "as 2 cores do Tecido 1 na tela");
+    await tecla(cor("Azul")!, "Enter");
+    await aguardar(() => !!opcao("Rosa"), "menu do Azul aberto");
+    await tecla(opcao("Rosa")!, "Enter");
+    await aguardar(() => !!cor("Rosa") && !cor("Azul"), "Azul virou Rosa na tela");
+    await aguardar(() => botaoLacre()!.disabled, "card sujo");
+    await lacreChegaPorTempoReal("Bia");
+    await aguardar(() => !!cor("Azul") && !cor("Rosa"), "a cor volta ao que está salvo");
+    await aguardar(() => toastMock.warning.mock.calls.length > 0, "aviso do lacre");
+    expect(toastMock.warning).toHaveBeenCalledTimes(1);
+    const aviso = String(toastMock.warning.mock.calls[0][0]);
+    expect(aviso).toBe(textoDesfeitoPeloLacre("Bia", { grade: false, cores: true, digitado: true }));
+    expect(aviso).toMatch(/desfeitas/);
+  });
+
   it("M-a/M-b — a composição do aviso do Sheet vem de `oQueVoltouPeloLacre` e a devolução tem try/catch, como a ficha confere o lacre de AGORA (âncoras de fonte)", () => {
     const fonte = ler("src/components/planejamento/PlanejamentoDetail.tsx");
     const efeito = fonte.slice(fonte.indexOf("const lacreVistoRef"), fonte.indexOf("const uploadMutation"));
