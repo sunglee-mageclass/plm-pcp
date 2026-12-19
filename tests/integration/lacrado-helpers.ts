@@ -71,8 +71,8 @@ export const CHAVE_FECHAR_LACRADO = "criacao_planejamento:fechar_lacrado";
 export const LACRADO_MD5: Record<string, { antes: string; depois: string }> = {
   "public._exige_delegacao_preco(jsonb,jsonb)": { antes: "fd8ea531be3a4a7d18ac8323885f3c66", depois: "412e90613670839906a5f2b71092f892" },
   "public.fn_preco_perm_so_rpc()": { antes: "9ed7aa996496d92b3d6d7b92965bc1c1", depois: "55fbb0240ee86c3d0f765a3a07826ba2" },
-  "public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer)": { antes: "894a159441e3bfad6049488c86a03575", depois: "PREENCHER_500" },
-  "public._relatorio_dim_sql(text)": { antes: "aee3188d0a3de18534c84d529df8e911", depois: "PREENCHER_500B" },
+  "public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer)": { antes: "894a159441e3bfad6049488c86a03575", depois: "8f1865eb5d823d6b7a28a0173c2e72d5" },
+  "public._relatorio_dim_sql(text)": { antes: "aee3188d0a3de18534c84d529df8e911", depois: "d3db7743eb4f0acd2b646a30015e1b59" },
 };
 
 /** `SET LOCAL` das migrations vale para a txn INTEIRA do teste: devolve ao normal da suíte. */
@@ -133,6 +133,23 @@ export async function voltaLacradoSePreciso(c: Client, ate: LacradoId = "469000"
     }
   } finally {
     await zeraTravas(c);
+  }
+}
+
+/**
+ * Desfaz NESTA txn SÓ a 500000 (Lacrado como status no Exportar/Relatório), se está viva. É a única da frente que troca funções que a Status/Lacrado/Molde
+ * (`slm-helpers`) também troca (`_exportar_produtos_core`, `_relatorio_dim_sql`): o `_down` da SLM RECUSA com ela viva (LIFO). `voltaSlmSePreciso` chama isto
+ * ANTES do `_down` da SLM. No-op se a 500000 não está no disco ou não está viva.
+ */
+export async function voltaLacradoStatusSePreciso(c: Client): Promise<void> {
+  exigeBancoLocal();
+  const id: LacradoId = "500000";
+  if (noDisco(LACRADO_ARQ[id].down) && (await lacradoViva(c, id))) {
+    try {
+      await aplicarArquivo(c, LACRADO_ARQ[id].down);
+    } finally {
+      await zeraTravas(c);
+    }
   }
 }
 
