@@ -58,7 +58,8 @@ export type AviamentoRow = {
   consumo: number;
   grade_total: number;
   quantidade_enviar: number;
-  quantidade_separar: number;
+  // Qtd a enviar CONFERIDA na Explosão (`cad_aviamentos.quantidade_separar`): null = vazio (ninguém conferiu). A ficha impressa tratará o vazio na Task 16.
+  quantidade_separar: number | null;
   preco: number;
   // Custo do aviamento por peça = consumo * preço (sem perda).
   custo_cad: number;

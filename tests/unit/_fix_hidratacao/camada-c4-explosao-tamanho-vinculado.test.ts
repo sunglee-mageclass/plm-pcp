@@ -108,19 +108,21 @@ describe("[urg R1 T8] Explosão — leitura dos tamanhos vinculados", () => {
     await aguardar(() => salvarBtn().some((b) => !b.disabled), "Salvar liberado", 4000);
   });
 
-  it("F4: enquanto os vínculos carregam, necessária E 'a enviar' mostram '—' (não 0); Salvar travado; depois 2 e 2", async () => {
+  // loss-geral T5 (E1): o "a enviar" nasce VAZIO (nunca a necessária) — o que este teste afirmava antes ("depois 2 e 2") mudou de propósito.
+  it("F4: enquanto os vínculos carregam, a necessária mostra '—' e o 'a enviar' está VAZIO (não 0); Salvar travado; depois necessária 2 e 'a enviar' continua vazio", async () => {
     const soltar = FAKE.segurar("etiquetas");
     await abrir();
     await aguardar(() => necessaria() !== null, "seção de insumos", 4000);
     await esperar(50);
     expect(necessaria()).toBe("—");
-    expect(aEnviar()).toBe("—");
+    expect(aEnviar()).toBe(""); // campo em branco (em edição), nunca "0"
     expect(salvarBtn().every((b) => b.disabled)).toBe(true);
     soltar();
-    await aguardar(() => necessaria() === "2" && aEnviar() === "2", "valores com o vínculo", 4000);
+    await aguardar(() => necessaria() === "2", "necessária com o vínculo", 4000);
+    expect(aEnviar()).toBe(""); // a necessária (2) NÃO foi copiada para o campo
   });
 
-  it("F6: não semeia o 'a enviar' de um mapa velho do cache — espera a leitura nova", async () => {
+  it("F6: não libera o Salvar com o mapa velho do cache — espera a leitura nova; a necessária sai do mapa novo e o 'a enviar' segue vazio", async () => {
     const qc = novoQc();
     qc.setQueryData(["insumos-tamanho-vinculado", "t1"], { e1: null }); // cache velho: "sem vínculo" (necessária seria 8)
     const soltar = FAKE.segurar("etiquetas");
@@ -129,7 +131,8 @@ describe("[urg R1 T8] Explosão — leitura dos tamanhos vinculados", () => {
     await esperar(80);
     expect(salvarBtn().every((b) => b.disabled)).toBe(true); // não semeou ainda
     soltar();
-    await aguardar(() => necessaria() === "2" && aEnviar() === "2", "semeou do mapa novo", 4000);
-    expect(aEnviar()).toBe("2");
+    await aguardar(() => necessaria() === "2", "necessária do mapa novo", 4000);
+    expect(aEnviar()).toBe(""); // vazio: nem o 8 do mapa velho nem o 2 do novo foram para o campo
+    await aguardar(() => salvarBtn().some((b) => !b.disabled), "Salvar liberado", 4000);
   });
 });

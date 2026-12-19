@@ -6,6 +6,9 @@
  * Σ (consumo por peça × (1 + perda)) × grade total do modelo (a perda é a `loss_percent` do BOM; sem perda
  * é a conta que o `_enviar_modelo_para_cad_core` usa ao copiar o BOM p/ o CAD, `consumo * grade_total`).
  * A necessária é só leitura: não preenche nem muda o "a separar/enviar" (que é o que dá baixa).
+ * O "a separar/enviar" NASCE VAZIO e vazio é diferente de 0 (decisões E1–E4 do dono, 18/dez; `src/lib/explosao-conferencia.ts`):
+ * campo em branco = ninguém conferiu ("—" na leitura); "0" digitado = conferido (nada deste item). Grupo sem linha no CAD não tem
+ * onde gravar: campo desabilitado com a explicação.
  *
  * Fonte = `modelo_aviamentos` (BOM), pois é onde a variante do aviamento é preenchida.
  * A ÚNICA coluna editável é "A separar/enviar" (gate `editing`, mesmo lápis do painel) —
@@ -16,6 +19,8 @@
 import { Package } from "lucide-react";
 import { VarianteSwatch } from "@/components/shared/VarianteSwatch";
 import { NumberInput } from "@/components/shared/NumberInput";
+import { InfoHover } from "@/components/shared/InfoHover";
+import { conferidoDeTexto, type Conferido } from "@/lib/explosao-conferencia";
 import { focarProximoInput } from "@/lib/explosao-teclado";
 import { fmtNum, fmtNumEdit } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -27,8 +32,8 @@ type Props = {
   gradeTotalGeral: number;
   /** Modo de edição do painel (lápis). Fora dele, "A separar/enviar" fica read-only. */
   editing: boolean;
-  /** Grava a nova "a separar" de um aviamento×variante (0 quando limpo). */
-  onSepararChange: (aviamentoId: string, varianteId: string | null, valor: number) => void;
+  /** Grava a nova "a separar" de um aviamento×variante (`null` = campo apagado: volta a "ninguém conferiu"; 0 = conferido). */
+  onSepararChange: (aviamentoId: string, varianteId: string | null, valor: Conferido) => void;
 };
 
 export function ExplosaoAviamentosSection({ grupos, gradeTotalGeral, editing, onSepararChange }: Props) {
@@ -55,7 +60,7 @@ export function ExplosaoAviamentosSection({ grupos, gradeTotalGeral, editing, on
               Necessário <b className="text-foreground num">{fmtNum(g.totalQtd)}</b>
             </span>
             <span className="text-[11px] text-muted-foreground">
-              A separar <b className="text-foreground num">{fmtNum(g.totalSeparar)}</b>
+              A separar <b className="text-foreground num">{g.linhas.every((l) => l.aSeparar == null) ? "—" : fmtNum(g.totalSeparar)}</b>
             </span>
           </div>
 
@@ -89,10 +94,23 @@ export function ExplosaoAviamentosSection({ grupos, gradeTotalGeral, editing, on
                       {fmtNum(l.quantidade)}
                     </td>
                     <td className="px-2 py-1 bg-primary/5" data-label="A separar/enviar">
-                      {editing ? (
+                      {editing && l.semLinhaCad ? (
+                        // sem linha no CAD não há onde gravar: sem data-colab-path (o Enter/Tab pula este campo)
+                        <div className="flex items-center justify-end gap-1">
+                          <InfoHover ariaLabel="Por que não dá para preencher">Salve o card no Planejamento para criar esta linha.</InfoHover>
+                          <NumberInput
+                            keepEmpty
+                            disabled
+                            placeholder="—"
+                            className="w-24 max-md:w-28 bg-card text-right font-semibold num"
+                            value=""
+                            onChange={() => {}}
+                          />
+                        </div>
+                      ) : editing ? (
                         <NumberInput
-                          blankZero
-                          placeholder="0,00"
+                          keepEmpty
+                          placeholder="—"
                           className="ml-auto w-24 max-md:w-28 bg-card text-right font-semibold num"
                           data-colab-path={`expl-avi-sep:${chaveVarianteAviamento(g.aviamento_id, l.variante_aviamento_id)}`}
                           onKeyDown={(e) => {
@@ -102,13 +120,11 @@ export function ExplosaoAviamentosSection({ grupos, gradeTotalGeral, editing, on
                             const foco = focarProximoInput(e.currentTarget, tabela, e.key as "Enter" | "Tab", e.shiftKey);
                             if (foco || e.key === "Enter") e.preventDefault(); // Enter nunca "submete"; Tab só intercepta se achou alvo
                           }}
-                          value={l.aSeparar || ""}
-                          onChange={(e) =>
-                            onSepararChange(g.aviamento_id, l.variante_aviamento_id, Math.max(0, Number(e.target.value)))
-                          }
+                          value={l.aSeparar ?? ""}
+                          onChange={(e) => onSepararChange(g.aviamento_id, l.variante_aviamento_id, conferidoDeTexto(e.target.value))}
                         />
                       ) : (
-                        <span className="block text-right num font-semibold">{fmtNum(l.aSeparar)}</span>
+                        <span className="block text-right num font-semibold">{l.aSeparar == null ? "—" : fmtNum(l.aSeparar)}</span>
                       )}
                     </td>
                   </tr>

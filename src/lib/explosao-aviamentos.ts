@@ -5,18 +5,18 @@
 // (`variante_aviamento_id`), somando o consumo por peça e derivando:
 //   • quantidade NECESSÁRIA = Σ consumo × grade total × (1 + perda/100), linha a linha do BOM (a perda é `modelo_aviamentos.loss_percent`;
 //     `src/lib/loss-qtd.ts`, a mesma conta do tecido). SEM perda é consumo × grade, a conta do `_enviar_modelo_para_cad_core`
-//     (`ROUND(consumo*grade,4)`), que NÃO muda: o "a separar" é digitado à mão (e é o que dá baixa) e nunca é preenchido com a perda.
+//     (`ROUND(consumo*grade,4)`), que NÃO muda: o "a separar" é conferido à mão (e é o que dá baixa) e nunca é preenchido sozinho.
 //   • quantidade a SEPARAR/ENVIAR = espelha o passo de separação do TECIDO. No tecido é a
 //     coluna editável `cad_tecido_variantes.metragem_enviada`; no aviamento o equivalente é
 //     `cad_aviamentos.quantidade_separar` — que AGORA é POR aviamento×variante (o
 //     `_enviar_modelo_para_cad_core` passou a copiar `variante_aviamento_id`, + backfill;
 //     migration 20260820160000). Por isso a "a separar" é atribuída DIRETO por
-//     (aviamento_id, variante_aviamento_id): o mapa `separarPorVariante` traz a SOMA do
-//     `quantidade_separar` das entradas do CAD daquele grupo (várias entradas do mesmo
-//     aviamento×variante somam). A chave PRESENTE no mapa (mesmo com valor 0) é o valor
-//     salvo; a chave AUSENTE (grupo sem entrada no CAD) cai no default = a BASE do grupo (consumo × grade, SEM perda — o valor de sempre;
-//     decisão do dono 18/dez: o campo não nasce com a perda). A necessária com perda (`quantidade`) fica à parte, p/ o botão "usar a necessária".
-//     A gravação (RPC `salvar_explosao_aviamento_separar`) é o espelho editável dessa coluna.
+//     (aviamento_id, variante_aviamento_id): o mapa `separarPorVariante` traz o VALOR DO GRUPO das entradas do CAD daquele par
+//     (`valorDoGrupo`: vazio só se todas as linhas são NULL; senão a soma, vazio = 0). VAZIO É VAZIO, 0 É 0 (decisões E1–E4 do dono, 18/dez;
+//     `src/lib/explosao-conferencia.ts`): chave PRESENTE com `null` = a linha do CAD existe e ninguém conferiu; PRESENTE com número
+//     (inclusive 0) = conferido; AUSENTE = o grupo nem tem linha no CAD (`semLinhaCad`: não há onde gravar até o card ser salvo no
+//     Planejamento). Em NENHUM caso o campo é preenchido com a necessária (nem a base, nem a com perda): quem preenche é o botão
+//     "Usar planejada", que lê `quantidade`. A gravação (RPC `salvar_explosao_aviamento_separar`) é o espelho editável dessa coluna.
 //
 // Fonte da variante/consumo = `modelo_aviamentos` (é onde a variante é preenchida, itens 1/2).
 // Aviamento legado SEM variante vira uma linha "Sem variante" (chave "__sem__") — nunca some.
@@ -24,6 +24,7 @@
 
 import { varianteLabel } from "@/lib/variante";
 import { fatorLoss, qtdComLoss } from "@/lib/loss-qtd";
+import { somaConferidos, valorDoGrupo } from "@/lib/explosao-conferencia";
 
 export type ModeloAviamentoEmbedRow = {
   aviamento_id: string | null;
@@ -54,11 +55,13 @@ export type AviVarLinha = {
   consumoComLoss: number;
   /** Qtd NECESSÁRIA p/ toda a grade, COM perda: Σ consumo_i × (1 + perda_i/100) × grade total. Só leitura: não preenche nem muda o "a separar". */
   quantidade: number;
-  /** consumo × grade total, SEM perda (a BASE: o valor inicial do "a separar" quando o grupo não tem entrada no CAD). */
+  /** consumo × grade total, SEM perda (a BASE; só leitura — o "a separar" não nasce com ela). */
   quantidadeBase: number;
-  /** Qtd a separar/enviar (Σ `cad_aviamentos.quantidade_separar` do grupo aviamento×variante;
-   *  default = a BASE sem perda quando o grupo não tem entrada no CAD). Editável na Explosão. */
-  aSeparar: number;
+  /** Qtd a separar/enviar CONFERIDA do grupo aviamento×variante (`valorDoGrupo` das linhas de `cad_aviamentos.quantidade_separar`).
+   *  `null` = VAZIO (ninguém conferiu — nasce assim); número, inclusive 0 = conferido. Editável na Explosão. */
+  aSeparar: number | null;
+  /** O grupo NÃO tem linha no CAD (chave ausente do mapa): não há onde gravar o "a separar" até o card ser salvo no Planejamento. */
+  semLinhaCad: boolean;
 };
 
 export type AviGrupo = {
@@ -66,6 +69,7 @@ export type AviGrupo = {
   aviamento_nome: string;
   linhas: AviVarLinha[];
   totalQtd: number;
+  /** Σ do "a separar" dos grupos conferidos (vazio conta 0; quem decide "falta conferir" é `semConferencia`). */
   totalSeparar: number;
 };
 
@@ -76,12 +80,32 @@ export function chaveVarianteAviamento(aviamentoId: string | null, varId: string
   return `${aviamentoId ?? ""}:${varId ?? "__sem__"}`;
 }
 
+/**
+ * `cad_aviamentos` (aviamento_id, variante_aviamento_id, quantidade_separar) → mapa grupo → valor do grupo (`valorDoGrupo`: vazio só se TODAS as
+ * linhas do par são NULL; senão a soma, vazio = 0). Só os pares que TÊM linha no CAD entram (chave ausente = `semLinhaCad`). Fonte única da tela
+ * (valor mostrado) e do 3-vias do Salvar (blob "fresco"): os dois têm de concordar bit a bit.
+ */
+export function separarPorGrupoDoCad(
+  rows: ReadonlyArray<{ aviamento_id?: string | null; variante_aviamento_id?: string | null; quantidade_separar?: number | string | null }>,
+): Map<string, number | null> {
+  const porChave = new Map<string, Array<number | string | null | undefined>>();
+  for (const c of rows) {
+    const k = chaveVarianteAviamento(c.aviamento_id ?? null, c.variante_aviamento_id ?? null);
+    const l = porChave.get(k);
+    if (l) l.push(c.quantidade_separar);
+    else porChave.set(k, [c.quantidade_separar]);
+  }
+  const out = new Map<string, number | null>();
+  porChave.forEach((linhas, k) => out.set(k, valorDoGrupo(linhas)));
+  return out;
+}
+
 export function agruparAviamentosExplosao(
   rows: ModeloAviamentoEmbedRow[],
   gradeTotalGeral: number,
-  /** Map `${aviamento_id}:${variante_aviamento_id|"__sem__"}` → Σ cad_aviamentos.quantidade_separar.
-   *  Chave PRESENTE (mesmo 0) ⇒ valor salvo; AUSENTE ⇒ default = necessária do grupo. */
-  separarPorVariante?: Map<string, number>,
+  /** Map `${aviamento_id}:${variante_aviamento_id|"__sem__"}` → valor do grupo no CAD (`valorDoGrupo`).
+   *  Chave PRESENTE com número (mesmo 0) ⇒ conferido; PRESENTE com `null` ⇒ vazio; AUSENTE ⇒ vazio e `semLinhaCad`. */
+  separarPorVariante?: Map<string, number | null>,
 ): AviGrupo[] {
   const byAvi = new Map<string, { nome: string; vars: Map<string, AviVarLinha> }>();
 
@@ -105,7 +129,8 @@ export function agruparAviamentosExplosao(
         consumoComLoss: 0,
         quantidade: 0,
         quantidadeBase: 0,
-        aSeparar: 0,
+        aSeparar: null,
+        semLinhaCad: true,
       } as AviVarLinha);
     const consumoLinha = Number(r.consumo ?? 0);
     linha.consumo += consumoLinha;
@@ -117,14 +142,15 @@ export function agruparAviamentosExplosao(
 
   const grupos: AviGrupo[] = [];
   byAvi.forEach((g, aviId) => {
-    // "A separar" por GRUPO (aviamento×variante): valor salvo (chave presente, mesmo 0) ou
-    // default = a BASE sem perda (o valor de sempre). Mapa vazio ⇒ tudo cai no default (espelha o metragem do tecido).
-    // A necessária COM perda (`quantidade`) é só leitura e nunca entra no campo.
+    // "A separar" por GRUPO (aviamento×variante): o valor conferido do CAD (chave presente: número, inclusive 0, ou null = vazio) ou VAZIO sem
+    // linha no CAD (chave ausente / mapa ausente). NADA é pré-preenchido: a necessária (`quantidade`, COM perda) e a base são só leitura.
     const linhas = [...g.vars.values()].map((l) => {
       const quantidadeBase = l.consumo * gradeTotalGeral;
       const quantidade = qtdComLoss(l.consumoComLoss, gradeTotalGeral, 0); // a perda já está no acumulado
-      const salvo = separarPorVariante?.get(chaveVarianteAviamento(aviId, l.variante_aviamento_id));
-      return { ...l, quantidade, quantidadeBase, aSeparar: salvo ?? quantidadeBase };
+      const chave = chaveVarianteAviamento(aviId, l.variante_aviamento_id);
+      const temLinha = separarPorVariante?.has(chave) === true; // chave ausente = o grupo não tem linha no CAD
+      const aSeparar = temLinha ? (separarPorVariante!.get(chave) as number | null) : null;
+      return { ...l, quantidade, quantidadeBase, aSeparar, semLinhaCad: !temLinha };
     });
     // Com variante primeiro (rótulo pt-BR); "Sem variante" (legado) por último.
     linhas.sort((a, b) => {
@@ -138,7 +164,7 @@ export function agruparAviamentosExplosao(
       aviamento_nome: g.nome,
       linhas,
       totalQtd: linhas.reduce((s, l) => s + l.quantidade, 0),
-      totalSeparar: linhas.reduce((s, l) => s + l.aSeparar, 0),
+      totalSeparar: somaConferidos(linhas.map((l) => l.aSeparar)),
     });
   });
   // Grupos por nome do aviamento (pt-BR).

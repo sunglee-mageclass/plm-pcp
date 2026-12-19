@@ -9,10 +9,14 @@
  * Aparece para TODOS os modelos que têm etiqueta no CAD. Para a REVENDA é a peça-chave: a troca
  * de etiqueta é separada aqui (a etiqueta é materializada no recebimento da OC — ver
  * _receber_oc_p_acabado_core). Modelo sem etiqueta no CAD ⇒ a seção não aparece (linhas vazias).
+ *
+ * O "a separar/enviar" NASCE VAZIO e vazio é diferente de 0 (decisões E1–E4 do dono, 18/dez; `src/lib/explosao-conferencia.ts`): campo em
+ * branco = ninguém conferiu ("—" na leitura); "0" digitado = conferido (nada deste item).
  */
 import { AlertTriangle, Tag } from "lucide-react";
 import { VarianteSwatch } from "@/components/shared/VarianteSwatch";
 import { NumberInput } from "@/components/shared/NumberInput";
+import { conferidoDeTexto, type Conferido } from "@/lib/explosao-conferencia";
 import { focarProximoInput } from "@/lib/explosao-teclado";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { fmtNum, fmtNumEdit } from "@/lib/format";
@@ -37,7 +41,7 @@ export type InsumoLinha = {
   tamanhoVinculado: string | null;
   /** Vinculado a um tamanho que não está na grade do modelo (quantidade 0 + aviso âmbar — P-281 A). */
   foraDaGrade: boolean;
-  /** Qtd a enviar/separar (cad_etiquetas.quantidade_enviar). Editável na Explosão. `null` = ainda indefinida (vínculos carregando): "—". */
+  /** Qtd a enviar/separar (cad_etiquetas.quantidade_enviar). Editável na Explosão. `null` = VAZIO (ninguém conferiu; "—" na leitura); número, inclusive 0 = conferido. */
   aEnviar: number | null;
 };
 
@@ -47,8 +51,8 @@ type Props = {
   gradeTotalGeral: number;
   /** Modo de edição do painel (lápis). Fora dele, "A separar/enviar" fica read-only. */
   editing: boolean;
-  /** Grava a nova "a enviar" de uma linha de etiqueta (0 quando limpo). */
-  onEnviarChange: (id: string, valor: number) => void;
+  /** Grava a nova "a enviar" de uma linha de etiqueta (`null` = campo apagado: volta a "ninguém conferiu"; 0 = conferido). */
+  onEnviarChange: (id: string, valor: Conferido) => void;
 };
 
 export function ExplosaoInsumosSection({ linhas, gradeTotalGeral, editing, onEnviarChange }: Props) {
@@ -56,6 +60,7 @@ export function ExplosaoInsumosSection({ linhas, gradeTotalGeral, editing, onEnv
   if (linhas.length === 0) return null;
 
   const totalEnviar = linhas.reduce((s, l) => s + (l.aEnviar ?? 0), 0);
+  const tudoVazio = linhas.every((l) => l.aEnviar == null);
 
   return (
     <div className="border rounded-[11px] overflow-hidden">
@@ -69,7 +74,7 @@ export function ExplosaoInsumosSection({ linhas, gradeTotalGeral, editing, onEnv
           Grade total <b className="text-foreground num">{fmtNum(gradeTotalGeral)}</b>
         </span>
         <span className="ml-auto text-[11px] text-muted-foreground">
-          A enviar <b className="text-foreground num">{fmtNum(totalEnviar)}</b>
+          A enviar <b className="text-foreground num">{tudoVazio ? "—" : fmtNum(totalEnviar)}</b>
         </span>
       </div>
 
@@ -115,12 +120,10 @@ export function ExplosaoInsumosSection({ linhas, gradeTotalGeral, editing, onEnv
                   {l.quantidade == null ? "—" : fmtNum(l.quantidade)}
                 </td>
                 <td className="px-2 py-1 bg-primary/5" data-label="A separar/enviar">
-                  {l.aEnviar == null ? (
-                    <span className="block text-right num font-semibold text-muted-foreground">—</span>
-                  ) : editing ? (
+                  {editing ? (
                     <NumberInput
-                      blankZero
-                      placeholder="0,00"
+                      keepEmpty
+                      placeholder="—"
                       className="ml-auto w-24 max-md:w-28 bg-card text-right font-semibold num"
                       data-colab-path={`expl-eti-env:${l.id}`}
                       onKeyDown={(e) => {
@@ -130,11 +133,11 @@ export function ExplosaoInsumosSection({ linhas, gradeTotalGeral, editing, onEnv
                         const foco = focarProximoInput(e.currentTarget, tabela, e.key as "Enter" | "Tab", e.shiftKey);
                         if (foco || e.key === "Enter") e.preventDefault(); // Enter nunca "submete"; Tab só intercepta se achou alvo
                       }}
-                      value={l.aEnviar || ""}
-                      onChange={(e) => onEnviarChange(l.id, Math.max(0, Number(e.target.value)))}
+                      value={l.aEnviar ?? ""}
+                      onChange={(e) => onEnviarChange(l.id, conferidoDeTexto(e.target.value))}
                     />
                   ) : (
-                    <span className="block text-right num font-semibold">{fmtNum(l.aEnviar)}</span>
+                    <span className="block text-right num font-semibold">{l.aEnviar == null ? "—" : fmtNum(l.aEnviar)}</span>
                   )}
                 </td>
               </tr>
