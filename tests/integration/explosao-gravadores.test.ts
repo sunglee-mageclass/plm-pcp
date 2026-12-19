@@ -477,10 +477,13 @@ describe.skipIf(!RODA)("430000 explosao_gravadores — a VOLTA é LIFO (txn reve
       });
       expect((e2 as any).code).toBe("P0001");
       // 2) os inversos ANTIGOS que fixam o texto de uma das 5 recusam com a 430000 viva
+      // A cópia local NÃO está no estado de produção: estes 2 inversos recusariam aqui MESMO sem a 430000 (por outra função: `_e1_card_gravar_do_plano`, `_salvar_produto_importado_core`). Por isso a prova é a
+      // MENSAGEM: a recusa tem de citar o md5 do DEPOIS da 430000 de uma das 5 funções dela (= ela é a causa; no ANTES a mensagem cita outra função).
       const e3 = await recusa(c, () => aplicarArquivo(c, "supabase/rollback/20261231176000_e1_sobra_gravar_down.sql"));
-      expect(e3.message.length).toBeGreaterThan(0);
+      expect(e3.message).toContain(R430.MD5[SIG_SHEET].depois);
       const e4 = await recusa(c, () => aplicarArquivo(c, "supabase/rollback/20261221150000_fechamento_guarda_preco_comprado_down.sql"));
       expect(e4.message).toMatch(/md5 do vivo divergente/);
+      expect(e4.message).toContain(R430.MD5[SIG_REC_OC].depois);
       for (const [sig, m] of Object.entries(R430.MD5)) expect(await md5De(c, sig), `${sig} segue no DEPOIS`).toBe(m.depois);
       // 3) a ordem certa: 430000_down primeiro → a 420000_down passa
       await aplicarArquivo(c, A430.down);
