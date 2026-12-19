@@ -12,6 +12,7 @@ import {
   algumaCorTemGrade, aplicarRetornoLacre, corTemGrade, ehConflitoVersaoLacrado, estadoBotaoLacrado, gradeCompradaTemPeca, importarMexeNaGradeLacrada, lacreDaLinha, linhaTemPeca,
   TEXTO_COR_COM_GRADE, TEXTO_COR_MUDARIA_ORDEM, algumaCorComGradeDepois, motivoCorLacrada, textoMotivoCorLacrada,
   patchBlocoTravadoPeloLacre, rpcLacrado, substitutoTravadoPeloLacre, textoGradeLacrada, textoLacre, varianteTravadaPeloLacre, type BlocoTecidoLacre, type Lacre,
+  MOTIVO_LACRADO_ATUALIZANDO, MOTIVO_LACRADO_SO_LE, blocoComCoresDoServidor, divergenciaTravadaPeloLacre, gradesDePecasIguais, proporcoesIguais, textoDesfeitoPeloLacre, textoGateOrdemLacrado,
 } from "@/lib/lacrado";
 import { MENSAGENS_LACRADO, mensagemErro, mensagemLacrado } from "@/lib/erro-mensagem";
 import { ehChaveFechamento, ehChavePreco, podeFecharLacrado, precoTravadoNoEditor, textoDelegacaoTravada } from "@/lib/preco-permissao";
@@ -343,5 +344,122 @@ describe("lacrado — o que a trava da grade barra na ficha (puras)", () => {
       expect(t.destrutivo).toBe(false);
       expect(t.descricao).not.toMatch(/\bOC\b|pedido de compra|ordem de compra/i);
     }
+  });
+});
+
+
+// ── Correções da revisão das telas (19/dez) ──────────────────────────────────────────────────────────────────────────────
+describe("lacrado — M2: motivo certo para quem tem a chave mas não edita o Planejamento", () => {
+  const base = { lacre: aberto, podeFechar: true, sujo: false, ocupado: false, reprovado: false, temGrade: true };
+  it("com a chave e SEM editar a página: motivo próprio, não 'sem a permissão'", () => {
+    expect(MOTIVO_LACRADO_SO_LE).toBe("Você precisa poder editar o Planejamento.");
+    expect(estadoBotaoLacrado({ ...base, podeEditarPagina: false })).toEqual({ rotulo: "Fechar", desabilitado: true, motivo: MOTIVO_LACRADO_SO_LE });
+    expect(estadoBotaoLacrado({ ...base, podeEditarPagina: false, lacre: lacradoAna })).toEqual({ rotulo: "Reabrir", desabilitado: true, motivo: MOTIVO_LACRADO_SO_LE });
+  });
+  it("sem a chave o motivo segue sendo o da permissão (vence); sem o campo, a página conta como editável (compatível)", () => {
+    expect(estadoBotaoLacrado({ ...base, podeFechar: false, podeEditarPagina: false }).motivo).toBe(MOTIVO_LACRADO_SEM_PERMISSAO);
+    expect(estadoBotaoLacrado(base).motivo).toBeNull();
+  });
+});
+
+describe("lacrado — M3: 'Atualizando o card…' até a releitura que vem depois do Salvar", () => {
+  const base = { lacre: aberto, podeFechar: true, sujo: false, ocupado: false, reprovado: false, temGrade: true };
+  it("relendo o card: desabilitado com o motivo (fechar e reabrir); alteração não salva e permissão têm precedência", () => {
+    expect(MOTIVO_LACRADO_ATUALIZANDO).toBe("Atualizando o card…");
+    expect(estadoBotaoLacrado({ ...base, atualizando: true })).toEqual({ rotulo: "Fechar", desabilitado: true, motivo: MOTIVO_LACRADO_ATUALIZANDO });
+    expect(estadoBotaoLacrado({ ...base, atualizando: true, lacre: lacradoAna })).toEqual({ rotulo: "Reabrir", desabilitado: true, motivo: MOTIVO_LACRADO_ATUALIZANDO });
+    expect(estadoBotaoLacrado({ ...base, atualizando: true, sujo: true }).motivo).toBe(MOTIVO_LACRADO_SALVE_ANTES);
+    expect(estadoBotaoLacrado({ ...base, atualizando: true, podeFechar: false }).motivo).toBe(MOTIVO_LACRADO_SEM_PERMISSAO);
+    expect(estadoBotaoLacrado({ ...base, atualizando: false }).desabilitado).toBe(false);
+  });
+});
+
+describe("lacrado — M6: o retorno da RPC não faz o card em cache voltar no tempo", () => {
+  const linha = (rev: number) => ({ id: "m1", nome: "X", rev, lacrado: false, lacrado_em: null, lacrado_por_nome: null });
+  it("cache MAIS NOVO que o retorno (alguém salvou e a releitura já entrou): a linha fica como está", () => {
+    const nova = linha(6);
+    expect(aplicarRetornoLacre(nova, { lacrado: true, em: EM, por_nome: "Ana", rev: 5 })).toBe(nova);
+  });
+  it("cache igual ou mais velho: aplica (rev igual = a releitura já trouxe o lacre; idempotente)", () => {
+    expect(aplicarRetornoLacre(linha(4), { lacrado: true, em: EM, por_nome: "Ana", rev: 5 }).rev).toBe(5);
+    expect(aplicarRetornoLacre(linha(5), { lacrado: true, em: EM, por_nome: "Ana", rev: 5 }).lacrado).toBe(true);
+  });
+  it("sem rev no retorno ou sem rev no cache: aplica como antes", () => {
+    expect(aplicarRetornoLacre(linha(9), { lacrado: true, em: EM, por_nome: "Ana" }).lacrado).toBe(true);
+    const semRev: Record<string, unknown> = { id: "m1" };
+    expect(aplicarRetornoLacre(semRev, { lacrado: true, em: EM, por_nome: "Ana", rev: 5 }).rev).toBe(5);
+  });
+});
+
+describe("lacrado — M1: gate da Ordem de Criação com o produto lacrado", () => {
+  it("aponta o caminho (reabrir) e diz o Status gravado, que a tela não mostra", () => {
+    const t = textoGateOrdemLacrado("Em planejamento");
+    expect(t).toContain("Reabra o lacrado");
+    expect(t).toContain("Em planejamento");
+    expect(t).toContain("Em desenvolvimento");
+    expect(t).toContain("Aprovado");
+  });
+});
+
+describe("lacrado — I1: o que o lacre que chega devolve ao servidor", () => {
+  const g = (n: number, cel: Record<string, number>, total: number) => ({ variante_numero: n, grades: cel, grade_total: total });
+  const bloco = (extra: Partial<BlocoTecidoLacre> = {}): BlocoTecidoLacre => ({ tipo: "tecido", numero: 1, artigo_id: "A1", variantes: ["v1", "v2", null], artigoIdsExtra: [], ...extra });
+  const servGrades = [g(1, { "34|PPP": 10, "36|PP": 20 }, 30), g(2, {}, 0)];
+  const mapa = { v1: "A1", v2: "A1" };
+
+  it("gradesDePecasIguais: só conta as linhas com peça (linha zerada não é grade), ignora a ordem das chaves", () => {
+    expect(gradesDePecasIguais(servGrades, [g(1, { "36|PP": 20, "34|PPP": 10 }, 30)])).toBe(true);
+    expect(gradesDePecasIguais(servGrades, [g(1, { "34|PPP": 11, "36|PP": 20 }, 31)])).toBe(false); // célula e total mudaram
+    expect(gradesDePecasIguais(servGrades, [g(1, { "34|PPP": 10, "36|PP": 20 }, 35)])).toBe(false); // só o total digitado mudou (a sobra)
+    expect(gradesDePecasIguais(servGrades, [...servGrades, g(3, { "40|M": 0 }, 0)])).toBe(true); // linha nova sem peça
+    expect(gradesDePecasIguais(servGrades, [...servGrades, g(3, { "40|M": 4 }, 4)])).toBe(false); // linha nova COM peça
+    expect(gradesDePecasIguais([], [])).toBe(true);
+    expect(gradesDePecasIguais(servGrades, [])).toBe(false);
+  });
+  it("proporcoesIguais: chave ausente = 0; valor texto vira número", () => {
+    expect(proporcoesIguais({ a: 1, b: 2 }, { b: 2, a: 1 })).toBe(true);
+    expect(proporcoesIguais({ a: 1, b: 0 }, { a: 1 })).toBe(true);
+    expect(proporcoesIguais({ a: 1 }, { a: 2 })).toBe(false);
+    expect(proporcoesIguais(null, {})).toBe(true);
+  });
+
+  it("nada mudou na parte travada = nada a desfazer", () => {
+    expect(divergenciaTravadaPeloLacre({ local: { grades: servGrades, bloco: bloco() }, servidor: { grades: servGrades, bloco: bloco() }, varianteArtigoMap: mapa })).toEqual({ grade: false, cores: false });
+  });
+  it("célula digitada: só a grade diverge", () => {
+    const local = [g(1, { "34|PPP": 99, "36|PP": 20 }, 119), g(2, {}, 0)];
+    expect(divergenciaTravadaPeloLacre({ local: { grades: local, bloco: bloco() }, servidor: { grades: servGrades, bloco: bloco() }, varianteArtigoMap: mapa })).toEqual({ grade: true, cores: false });
+  });
+  it("cor com grade trocada ou tirada: as cores divergem (o que o lacre travaria)", () => {
+    const trocada = bloco({ variantes: ["v9", "v2", null] });
+    expect(divergenciaTravadaPeloLacre({ local: { grades: servGrades, bloco: trocada }, servidor: { grades: servGrades, bloco: bloco() }, varianteArtigoMap: mapa })).toEqual({ grade: false, cores: true });
+    const tirada = bloco({ variantes: [null, "v2", null] });
+    expect(divergenciaTravadaPeloLacre({ local: { grades: servGrades, bloco: tirada }, servidor: { grades: servGrades, bloco: bloco() }, varianteArtigoMap: mapa }).cores).toBe(true);
+    const outroTecido = bloco({ artigo_id: "A9", variantes: [null, null, null] });
+    expect(divergenciaTravadaPeloLacre({ local: { grades: servGrades, bloco: outroTecido }, servidor: { grades: servGrades, bloco: bloco() }, varianteArtigoMap: mapa }).cores).toBe(true);
+  });
+  it("cor posta num espaço VAZIO e cor sem grade tirada depois da última com grade passam (o lacre não as trava): ficam", () => {
+    const nova = bloco({ variantes: ["v1", "v2", "v3"] });
+    expect(divergenciaTravadaPeloLacre({ local: { grades: servGrades, bloco: nova }, servidor: { grades: servGrades, bloco: bloco() }, varianteArtigoMap: mapa }).cores).toBe(false);
+    const semCor2 = bloco({ variantes: ["v1", null, null] }); // a cor 2 não tem peça e vem DEPOIS da única com peça
+    expect(divergenciaTravadaPeloLacre({ local: { grades: servGrades, bloco: semCor2 }, servidor: { grades: servGrades, bloco: bloco() }, varianteArtigoMap: mapa }).cores).toBe(false);
+  });
+  it("sem o bloco do Tecido 1 de um dos lados: não há o que comparar nas cores", () => {
+    expect(divergenciaTravadaPeloLacre({ local: { grades: servGrades, bloco: null }, servidor: { grades: servGrades, bloco: bloco() }, varianteArtigoMap: mapa }).cores).toBe(false);
+    expect(divergenciaTravadaPeloLacre({ local: { grades: servGrades, bloco: bloco() }, servidor: { grades: servGrades, bloco: null }, varianteArtigoMap: mapa }).cores).toBe(false);
+  });
+
+  it("blocoComCoresDoServidor: pega do servidor o tecido, as cores e o que anda junto com elas; fica com o consumo e a perda que a pessoa digitou", () => {
+    const local = { id: "L", tipo: "tecido", numero: 1, artigo_id: "A9", artigoIdsExtra: ["A8"], variantes: ["v9", null], multiplicadores: [2, 1], oc_links: [[{ x: 1 }], []], complementas: [["z"], null], consumo: 3.5, loss_percent: 7, custo_previsto: 1 };
+    const servidor = { id: "S", tipo: "tecido", numero: 1, artigo_id: "A1", artigoIdsExtra: [], variantes: ["v1", "v2"], multiplicadores: [1, 1], oc_links: [[], []], complementas: [null, null], consumo: 1.2, loss_percent: 0, custo_previsto: 5 };
+    const r = blocoComCoresDoServidor(local, servidor);
+    expect(r).toMatchObject({ id: "L", artigo_id: "A1", artigoIdsExtra: [], variantes: ["v1", "v2"], multiplicadores: [1, 1], oc_links: [[], []], complementas: [null, null], consumo: 3.5, loss_percent: 7 });
+    expect(local.variantes).toEqual(["v9", null]); // não muta o original
+  });
+
+  it("textoDesfeitoPeloLacre: com e sem o nome de quem fechou", () => {
+    expect(textoDesfeitoPeloLacre("Bia")).toBe("Este produto foi lacrado por Bia: as mudanças que você não tinha salvo na grade foram desfeitas. O resto do que você digitou continua.");
+    expect(textoDesfeitoPeloLacre(null)).toBe("Este produto foi lacrado: as mudanças que você não tinha salvo na grade foram desfeitas. O resto do que você digitou continua.");
+    expect(textoDesfeitoPeloLacre("  ")).toBe(textoDesfeitoPeloLacre(null));
   });
 });

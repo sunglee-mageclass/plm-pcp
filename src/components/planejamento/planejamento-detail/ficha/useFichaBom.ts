@@ -36,7 +36,8 @@ import { recomputarEtiquetaComGrade, type PatchBlocoCad } from "./ficha-cad";
 import type { FichaDados } from "./useFichaDados";
 import type { PatchCopia } from "@/components/desenvolvimento/importar/importar-copia";
 import { patchCadDoImport } from "./importar-ficha";
-import { motivoCorLacrada, patchBlocoTravadoPeloLacre } from "@/lib/lacrado";
+import { blocoComCoresDoServidor, ehTecido1, motivoCorLacrada, patchBlocoTravadoPeloLacre } from "@/lib/lacrado";
+import { desfazerMudancasTravadasPeloLacre } from "./lacre-desfazer";
 
 const MAPA_VAZIO: Record<string, string> = {};
 
@@ -66,7 +67,7 @@ export function useFichaBom({ modeloId, habilitada, dados, tecidosPlanejados, pr
    *  (divide por TODOS os `tamanhos`, como antes desta fix). */
   tamanhoTipo?: TamanhoTipo | null;
   /** Lacrado (dez/2026, Task 6) — o card está FECHADO: a grade PLANEJADA do interno não muda (o servidor também recusa). Os handlers abaixo viram no-op e a herança de cor não copia grade; consumo e
-   *  aviamentos seguem livres. Valor + REF: a confirmação do "Apagar grade?" e o Importar rodam depois do clique e leem o estado ATUAL. Comprado (`gradeExterna`) tem a própria trava (RevendaSetores). */
+   *  aviamentos seguem livres. Valor + REF: os dois pedidos de confirmação ("Trocar o Tecido 1…" e "Remover variante com grade") e o Importar rodam depois do clique e leem o estado ATUAL (o lacre pode chegar com o diálogo na tela). Comprado (`gradeExterna`) tem a própria trava (RevendaSetores). */
   gradeLacrada?: boolean;
 }) {
   // Sempre a versão atual do callback (o efeito da carga não o tem nas dependências).
@@ -89,6 +90,8 @@ export function useFichaBom({ modeloId, habilitada, dados, tecidosPlanejados, pr
   const [cargaSeq, setCargaSeq] = useState(0);
   // "Apagar grade preenchida?" — ação adiada até confirmar (Dev :659-661, :3221-3237).
   const [confirmGrade, setConfirmGrade] = useState<ConfirmGrade>(null);
+  const confirmGradeRef = useRef<ConfirmGrade>(null);
+  confirmGradeRef.current = confirmGrade;
   // Destaque do "Importar dados" (o diálogo é da F3.3; o estado já nasce aqui p/ as seções).
   const [camposCopiados, setCamposCopiados] = useState<Set<string>>(() => new Set());
   const [tocado, setTocado] = useState(false);
@@ -364,7 +367,8 @@ export function useFichaBom({ modeloId, habilitada, dados, tecidosPlanejados, pr
           msg: "Trocar o Tecido 1 vai apagar a grade preenchida. Continuar?",
           // m2 (fix round 1): reforça o tocado no próprio onConfirm — a confirmação roda depois,
           // desacoplada do clique que abriu o diálogo; não confia só no marcarTocado() do topo do handler.
-          onConfirm: () => { marcarTocado(); setGrades([]); marcarFlag("grade"); applyPatch(); },
+          // Lacrado: o pedido pode ficar na tela enquanto OUTRA pessoa fecha o produto — apagar a grade agora a mudaria num card travado (o Salvar seria recusado).
+          onConfirm: () => { if (gradeLacradaRef.current) return; marcarTocado(); setGrades([]); marcarFlag("grade"); applyPatch(); },
         });
         return;
       }
@@ -420,7 +424,8 @@ export function useFichaBom({ modeloId, habilitada, dados, tecidosPlanejados, pr
       if (alvoTemGrade) {
         setConfirmGrade({
           msg: `A Variante ${numeroRemovido} possui grade preenchida. Remover mesmo assim? As variantes seguintes mantêm suas grades (renumeradas).`,
-          onConfirm: remapEAplicar,
+          // Lacrado: mesmo motivo do pedido do Tecido 1 — o guarda mora AQUI e não no `remapEAplicar`, que também roda direto ao tirar uma cor SEM grade (permitido com o produto lacrado).
+          onConfirm: () => { if (gradeLacradaRef.current) return; remapEAplicar(); },
         });
         return;
       }
@@ -673,6 +678,37 @@ export function useFichaBom({ modeloId, habilitada, dados, tecidosPlanejados, pr
   const marcarCopiados = (campos: Set<string>) => setCamposCopiados((prev) => new Set([...prev, ...campos]));
   const limparCopiados = () => setCamposCopiados(new Set());
 
+  /**
+   * Lacrado (I1): OUTRA pessoa fechou o produto enquanto esta tela tinha grade ou cores do Tecido 1 NÃO salvas. Devolve SÓ essa parte ao servidor (`servidor` = o BOM relido AGORA):
+   * a grade (células e total), o tecido/as cores/os substitutos do Tecido 1 que o lacre barraria, o pedido de confirmação pendente e a marca "grade mexida" do #Erro. Consumo, % loss,
+   * aviamentos, insumos e o resto ficam como a pessoa digitou. Escreve o espelho síncrono (`estadoRef`) junto: o Salvar que vem em seguida lê este espelho.
+   */
+  const desfazerPeloLacre = (servidor: EstadoBom): { grade: boolean; cores: boolean; dialogoCancelado: boolean } => {
+    const dialogoCancelado = confirmGradeRef.current !== null;
+    if (dialogoCancelado) setConfirmGrade(null);
+    const atual = estadoRef.current;
+    const r = desfazerMudancasTravadasPeloLacre({ local: atual, servidor, varianteArtigoMap: varianteArtigoMapRef.current });
+    if (!r.grade && !r.cores) return { grade: false, cores: false, dialogoCancelado };
+    const t1Servidor = servidor.blocks.find((b) => ehTecido1(b)) ?? null;
+    const refazer = (b: TecidoBlock): TecidoBlock => (ehTecido1(b) && t1Servidor ? recomputeBlock(blocoComCoresDoServidor(b, t1Servidor), dados.artigoMap, varianteArtigoMapRef.current, frozen) : b);
+    if (r.cores) {
+      setBlocks((bs) => bs.map(refazer));
+      // o CAD recebeu a troca do tecido (consumo/% loss/artigo vão do bloco à linha do CAD): a volta vai pelo mesmo caminho; as cores o CAD acompanha pelos blocos
+      if (r.artigoMudou && t1Servidor) aoMudarBlocoRef.current?.("tecido", 1, { artigo_id: t1Servidor.artigo_id });
+    }
+    if (r.grade) setGrades(r.proximo.grades);
+    estadoRef.current = { ...atual, blocks: r.cores ? atual.blocks.map(refazer) : atual.blocks, grades: r.grade ? r.proximo.grades : atual.grades };
+    // A marca "grade mexida" é desta parte; a de consumo só sai se nenhum bloco tem consumo/% loss diferente do servidor (cor trocada marcava os dois).
+    flagsRef.current = { ...flagsRef.current, grade: false, consumo: r.cores && r.consumoIgualAoServidor ? false : flagsRef.current.consumo };
+    // A herança de cor e as listas de "cor acrescentada/editada" aprendem tudo de novo na próxima passada (com o produto lacrado nenhuma cor herda grade).
+    coresVistasRef.current = null;
+    coresAcrescentadasRef.current = new Set();
+    coresEditadasRef.current = new Set();
+    return { grade: r.grade, cores: r.cores, dialogoCancelado };
+  };
+  /** Só a marca "grade mexida" do #Erro (quando a proporção, que mora no rascunho, foi desfeita sem a grade mudar). */
+  const limparMarcaGrade = () => { flagsRef.current = { ...flagsRef.current, grade: false }; };
+
   /** "Descartar e recarregar" do conflito de seção: solta o tocado e força reaplicar o que está no cache. */
   const descartarEdicoes = () => {
     limparTocado();
@@ -688,7 +724,7 @@ export function useFichaBom({ modeloId, habilitada, dados, tecidosPlanejados, pr
     varianteArtigoMap, varianteArtigoMapRef, varianteArtigoMapPronto, tecido1VarianteIds, tecido1VarianteNumeros, estadoDaCor, coresComSobra, aplicarTotaisSobra,
     confirmGrade, setConfirmGrade,
     camposCopiados, onCampoEditado, marcarCopiados, limparCopiados,
-    limparTocado, limparFlags, descartarEdicoes,
+    limparTocado, limparFlags, descartarEdicoes, desfazerPeloLacre, limparMarcaGrade,
     // F3.3 — o CAD (useFichaCad) hidrata junto com esta carga (`cargaSeq`) e marca o MESMO "tocado".
     marcarTocado, cargaSeq, aplicarConsumoDoCad, aplicarImportacao,
     handlers: {

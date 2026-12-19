@@ -502,7 +502,7 @@ function TecidoBlockEditor({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-xs text-muted-foreground">
               Variantes{multiFabric ? " — de qualquer tecido do pool; custo usa o maior preço/metro" : ""}
-              {trava?.artigo && <span data-testid="aviso-tecido1-lacrado"> · produto lacrado: as cores que já têm grade não podem ser trocadas nem tiradas (passe o mouse no "i" de cada cor).</span>}
+              {trava?.artigo && <span data-testid="aviso-tecido1-lacrado"> · produto lacrado: as cores que já têm grade não podem ser trocadas nem tiradas (toque ou passe o mouse no "i" de cada cor).</span>}
             </p>
             {podeCasar && (
               <Label className="flex items-center gap-1.5 text-xs font-normal cursor-pointer text-muted-foreground">
@@ -543,7 +543,7 @@ function TecidoBlockEditor({
                         </SelectContent>
                       </Select>
                       {motivoLacre && (
-                        <InfoHover ariaLabel={motivoLacre === "grade" ? "Por que esta cor está travada" : "Por que esta cor não pode ser tirada"}>
+                        <InfoHover className="p-1" ariaLabel={motivoLacre === "grade" ? "Por que esta cor está travada" : "Por que esta cor não pode ser tirada"}>
                           <span data-testid="motivo-cor-lacrada" data-motivo={motivoLacre}>{textoMotivoCorLacrada(motivoLacre)}</span>
                         </InfoHover>
                       )}

@@ -198,7 +198,8 @@ export function BomSecoes({ ficha, modeloId, estoque, ordemEnviada, proporcoes, 
       </SecaoBom>
 
       <SecaoBom id="grade" titulo="Grade" numero={numeros?.grade} selo={ficha.selos.grade && <SeloBadge selo={ficha.selos.grade} />} oculta={!vv.gradeTecido}>
-        {ficha.gradeLacrada && avisoGradeLacrada && (
+        {/* Quem não pode editar a ficha (só lê, custo fechado, já na Explosão) já vê a grade só de leitura: "reabra o lacrado" não lhe diz nada — o aviso é de quem EDITARIA. */}
+        {ficha.gradeLacrada && ficha.podeEditar && avisoGradeLacrada && (
           <p data-testid="aviso-grade-lacrada" className="flex items-start gap-1.5 rounded-md border border-dashed px-3 py-2 text-xs text-muted-foreground">
             <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />{avisoGradeLacrada}
           </p>
