@@ -554,7 +554,49 @@ d("5. Duas trocas da mesma pessoa ao mesmo tempo (2 conexões reais, COMMIT de v
   const rodaConc = RODA && destinoLocalUnico();
   const itc = rodaConc ? it : it.skip;
 
+  /**
+   * Ids das LINHAS de `user_roles` que a pessoa de teste teve nesta cena. A Auditoria de `user_roles` guarda o id da linha do papel (não o da
+   * pessoa): é por esses ids (e pelo id da pessoa, nas linhas de `users`) que a limpeza acha o que apagar da `audit_log` — e SÓ isso, sem
+   * "foto" do que já existia e sem tocar em linha que outra sessão tenha gravado.
+   */
+  let vistos = new Set<string>();
+
+  /** A limpeza da cena: apaga a pessoa de teste e a Auditoria dela, confere que nada ficou e DEVOLVE os erros (nada é engolido). */
+  async function limpa(a: Client, b: Client, obs: Client): Promise<string[]> {
+    const falhas: string[] = [];
+    const passo = async (nome: string, f: () => Promise<unknown>) => {
+      try {
+        await f();
+      } catch (e: any) {
+        falhas.push(`${nome}: ${e?.message ?? e}`);
+      }
+    };
+    const filtroAuditoria = "(tabela = 'users' AND registro_id = $1) OR (tabela = 'user_roles' AND registro_id = ANY($2::uuid[]))";
+    await passo("ROLLBACK da conexão A", () => a.query("ROLLBACK"));
+    await passo("ROLLBACK da conexão B", () => b.query("ROLLBACK"));
+    await passo("anotar os papéis que sobraram", async () => {
+      for (const x of (await obs.query("SELECT id FROM public.user_roles WHERE user_id = $1", [CONC_ALVO])).rows) vistos.add(x.id);
+    });
+    await passo("apagar os papéis da pessoa de teste", () => obs.query("DELETE FROM public.user_roles WHERE user_id = $1", [CONC_ALVO]));
+    await passo("apagar a pessoa de teste (users)", () => obs.query("DELETE FROM public.users WHERE id = $1", [CONC_ALVO]));
+    await passo("apagar a pessoa de teste (auth.users)", () => obs.query("DELETE FROM auth.users WHERE id = $1", [CONC_ALVO]));
+    await passo("apagar a Auditoria da pessoa de teste", () => obs.query(`DELETE FROM public.audit_log WHERE ${filtroAuditoria}`, [CONC_ALVO, [...vistos]]));
+    await passo("conferir que nada da pessoa de teste ficou", async () => {
+      const r = (
+        await obs.query(
+          `SELECT (SELECT count(*) FROM public.users WHERE id = $1) AS users, (SELECT count(*) FROM public.user_roles WHERE user_id = $1) AS papeis,
+                  (SELECT count(*) FROM auth.users WHERE id = $1) AS login, (SELECT count(*) FROM public.audit_log WHERE ${filtroAuditoria}) AS auditoria`,
+          [CONC_ALVO, [...vistos]],
+        )
+      ).rows[0];
+      if (Number(r.users) + Number(r.papeis) + Number(r.login) + Number(r.auditoria) > 0) throw new Error(`sobrou da pessoa de teste: ${JSON.stringify(r)}`);
+    });
+    for (const [nome, cl] of [["A", a], ["B", b], ["observadora", obs]] as const) await passo(`fechar a conexão ${nome}`, () => cl.end());
+    return falhas;
+  }
+
   async function cena(corpo: (a: Client, b: Client, obs: Client) => Promise<void>) {
+    vistos = new Set();
     const novo = async () => {
       const cl = new Client({ connectionString: dbUrl(), ssl: false });
       await cl.connect();
@@ -563,32 +605,45 @@ d("5. Duas trocas da mesma pessoa ao mesmo tempo (2 conexões reais, COMMIT de v
     const a = await novo();
     const b = await novo();
     const obs = await novo();
-    let antes: string[] = [];
+    let falhouCorpo = false;
+    let falhaDoCorpo: unknown = null;
     try {
-      antes = (await obs.query("SELECT coalesce(array_agg(id), '{}') AS ids FROM public.audit_log")).rows[0].ids;
       for (const cl of [a, b]) {
         await cl.query("SELECT set_config('request.jwt.claims', $1, false)", [JSON.stringify({ role: "service_role" })]);
         await cl.query("SELECT set_config('request.headers', $1, false)", [JSON.stringify({ "x-sistrama-ator": SUPER, "x-sistrama-salvar": SV })]);
         await cl.query(corpoTemporario());
       }
       await corpo(a, b, obs);
-    } finally {
-      for (const cl of [a, b]) await cl.query("ROLLBACK").catch(() => {});
-      // limpeza: a pessoa de teste e tudo o que ela gerou na Auditoria (só desta cena)
-      await obs.query("DELETE FROM public.user_roles WHERE user_id = $1", [CONC_ALVO]).catch(() => {});
-      await obs.query("DELETE FROM public.users WHERE id = $1", [CONC_ALVO]).catch(() => {});
-      await obs.query("DELETE FROM auth.users WHERE id = $1", [CONC_ALVO]).catch(() => {});
-      await obs.query("DELETE FROM public.audit_log WHERE tabela IN ('users','user_roles') AND id <> ALL($1::uuid[])", [antes]).catch(() => {});
-      for (const cl of [a, b, obs]) await cl.end().catch(() => {});
+    } catch (e) {
+      falhouCorpo = true;
+      falhaDoCorpo = e;
     }
+    const falhasDaLimpeza = await limpa(a, b, obs);
+    if (falhasDaLimpeza.length) {
+      const l = new Error(`a limpeza do grupo 5 falhou (a pessoa de teste ${CONC_ALVO} pode ter ficado na cópia local): ${falhasDaLimpeza.join(" | ")}`);
+      if (falhouCorpo) throw new AggregateError([falhaDoCorpo, l], "o teste falhou e a limpeza também");
+      throw l;
+    }
+    if (falhouCorpo) throw falhaDoCorpo;
   }
   const semeiaCommitado = async (cl: Client, papeis: string[], role = "user") => {
     await cl.query("INSERT INTO auth.users (id, email) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING", [CONC_ALVO, CONC_EMAIL]);
     await cl.query("INSERT INTO public.users (id, tenant_id, nome, email, role) VALUES ($1, $2, 'ZZ CONC AUDG', $3, $4)", [CONC_ALVO, T, CONC_EMAIL, role]);
-    for (const p of papeis) await cl.query("INSERT INTO public.user_roles (user_id, role) VALUES ($1, $2)", [CONC_ALVO, p]);
+    for (const p of papeis) vistos.add((await cl.query("INSERT INTO public.user_roles (user_id, role) VALUES ($1, $2) RETURNING id", [CONC_ALVO, p])).rows[0].id);
   };
-  const chama = (cl: Client, role: string, tenant: string | null) =>
-    cl.query("SELECT pg_temp.admin_trocar_acesso($1, $2, $3, 'ZZ CONC AUDG', $4, false) AS r", [CONC_ALVO, role, tenant, CONC_EMAIL]);
+  /**
+   * A troca e a leitura dos papéis da pessoa vão na MESMA mensagem (o servidor as executa numa transação só, com a pessoa travada pela função):
+   * a outra conexão não consegue apagar o papel que acabou de nascer antes de o id dele ser anotado em `vistos`. Devolve o resultado da troca.
+   */
+  const chama = async (cl: Client, role: string, tenant: string | null) => {
+    const lit = (v: string) => cl.escapeLiteral(v);
+    const rs = (await cl.query(
+      `SELECT pg_temp.admin_trocar_acesso(${lit(CONC_ALVO)}::uuid, ${lit(role)}, ${tenant ? `${lit(tenant)}::uuid` : "NULL::uuid"}, 'ZZ CONC AUDG', ${lit(CONC_EMAIL)}, false) AS r;
+       SELECT id FROM public.user_roles WHERE user_id = ${lit(CONC_ALVO)}::uuid`,
+    )) as unknown as { rows: any[] }[];
+    for (const x of rs[1].rows) vistos.add(x.id);
+    return rs[0];
+  };
   const lido = async (cl: Client) => ({
     u: (await cl.query("SELECT role, tenant_id FROM public.users WHERE id = $1", [CONC_ALVO])).rows[0],
     r: (await cl.query("SELECT role::text AS role FROM public.user_roles WHERE user_id = $1 ORDER BY 1", [CONC_ALVO])).rows.map((x) => x.role as string),
