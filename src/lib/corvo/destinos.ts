@@ -63,7 +63,8 @@ function candidatasDoFluxo(
   atual: string | null,
   transicoes: Record<string, string[]> | undefined,
 ): string[] {
-  const listadas = atual != null ? transicoes?.[atual] : undefined;
+  // `Object.hasOwn`: uma coluna chamada `constructor`/`hasOwnProperty` não pode herdar do protótipo (`Object` tem `length` 1 e `new Set(Object)` estoura)
+  const listadas = atual != null && transicoes && Object.hasOwn(transicoes, atual) ? transicoes[atual] : undefined;
   if (listadas && listadas.length > 0) {
     const permitidas = new Set(listadas);
     return fluxo.filter((k) => k !== atual && permitidas.has(k));

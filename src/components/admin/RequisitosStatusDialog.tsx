@@ -182,7 +182,7 @@ export function RequisitosStatusButton({
 
   // Corvo (Fase 2): "só pode ir para" = sem lista de requisitos (Reprovado travado ou revenda sem colunas marcadas); só com `podeIrPara`.
   const textoSemRequisitos = podeIrPara ? (requisitosIndisponiveis || bloqueadoMotivo) : undefined;
-  // `→ N` conta só as marcadas que são opção de verdade (marcada órfã não aparece no bloco nem vale para o corvo)
+  // o `(M)` de `Pode ir para (M)` conta só as marcadas que são opção de verdade (marcada órfã não aparece no bloco nem vale para o corvo)
   const nIrPara = podeIrPara ? podeIrPara.opcoes.filter((o) => podeIrPara.marcadas.includes(o.key)).length : 0;
   // Os dois números dizem o que contam: `Requisitos (N)` = condições para o card ENTRAR nesta coluna; `Pode ir para (M)` = colunas liberadas DEPOIS dela
   // (o `→ M` de antes não dizia o que o M contava). Sem `podeIrPara` o rótulo é o de sempre.

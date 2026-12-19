@@ -18,12 +18,15 @@
  *     (`[data-corvo-cabecalho]`) vai ao topo, com um respiro, e é ele quem leva o anel. Sem cabeçalho, o próprio alvo vai ao topo.
  *   • ANEL CORTADO: o anel é um outline para FORA do alvo; se o alvo está rente à borda de um ancestral com overflow hidden/auto, o hook troca para
  *     o anel POR DENTRO (`.corvo-anel-dentro`, styles.css) — a mesma cor e o mesmo tracejado, só que dentro da caixa do alvo.
- *   • FOCO: depois do voo o foco vai para o campo-alvo (`preventScroll`: não interrompe a rolagem suave). Sem campo que aceite foco (leitor: tudo
- *     desabilitado), o foco fica onde está e a janela, ao fechar, o devolve ao botão do corvo (`CorvoJanela`, `foco.ts`).
+ *   • FOCO (`foco.ts`; `preventScroll`: não interrompe a rolagem suave): só quando o alvo tem a PRÓPRIA marca `[data-corvo-alvo]` o foco vai ao campo. Quando o
+ *     alvo é a SEÇÃO (sem marca própria, ou `tipo: "secao"`), vai ao TÍTULO dela (`[data-corvo-cabecalho]`, `tabindex=-1`) — nunca ao 1º campo da seção, que ninguém
+ *     escolheu e que a coedição travaria para os outros editores. Campo que não aceita foco (leitor: tudo desabilitado) também cai no título, não no "i" de ajuda.
+ *     Se a pessoa já foi para outro campo durante os 2 quadros de espera, o voo não toma o foco dela. Sem onde pôr o foco, ele fica onde está e a janela, ao
+ *     fechar, o devolve ao botão do corvo (`CorvoJanela`).
  */
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import type { AlvoCorvo } from "@/lib/corvo/alvos";
-import { focarNoAlvo } from "./foco";
+import { focarNoAlvo, focarNoTitulo, focoEstaLivre } from "./foco";
 
 /** Quanto tempo o anel âmbar fica no campo (desenho §5.4: ~3 s). */
 export const ANEL_MS = 3000;
@@ -58,8 +61,10 @@ const corta = (overflow: string) => overflow !== "" && overflow !== "visible";
 
 /**
  * O anel de fora seria cortado? Sobe do alvo até o rolador (ou até o Sheet, para quem mora fora dele — o rodapé) e olha cada ancestral que corta
- * (`overflow` ≠ visible): se a distância da caixa do alvo à borda interna dele é menor que `FOLGA_ANEL_PX`, sim. O rolador só conta no eixo X: no Y a
- * rolagem do voo é quem dá o espaço (alvo ao centro / cabeçalho com respiro).
+ * (`overflow` ≠ visible): se a distância da caixa do alvo à borda interna dele é menor que `FOLGA_ANEL_PX`, sim. No ROLADOR o eixo Y não olha a borda da tela
+ * (a rolagem do voo é quem dá o espaço: alvo ao centro / cabeçalho com respiro) e sim as PONTAS DO CONTEÚDO: um alvo a menos de `FOLGA_ANEL_PX` do começo (ou do
+ * fim) do que rola — ex.: o título da 1ª seção, colado no topo — não tem de onde ganhar folga, por mais que se role; a distância é medida somando o `scrollTop`,
+ * então não depende de onde a rolagem está (nem de ela já ter acabado).
  */
 export function anelSeriaCortado(alvo: HTMLElement, rolador: HTMLElement | null): boolean {
   const a = alvo.getBoundingClientRect();
@@ -67,7 +72,7 @@ export function anelSeriaCortado(alvo: HTMLElement, rolador: HTMLElement | null)
     const eRolador = anc === rolador;
     const cs = getComputedStyle(anc);
     const cortaX = corta(cs.overflowX);
-    const cortaY = corta(cs.overflowY) && !eRolador;
+    const cortaY = corta(cs.overflowY);
     if ((cortaX || cortaY) && anc.clientWidth > 0 && anc.clientHeight > 0) { // sem caixa medida (ainda não pintou / sem layout): nada a comparar
       const r = anc.getBoundingClientRect();
       const esq = r.left + anc.clientLeft;
@@ -75,7 +80,11 @@ export function anelSeriaCortado(alvo: HTMLElement, rolador: HTMLElement | null)
       const dir = esq + anc.clientWidth;
       const base = topo + anc.clientHeight;
       if (cortaX && (a.left - esq < FOLGA_ANEL_PX || dir - a.right < FOLGA_ANEL_PX)) return true;
-      if (cortaY && (a.top - topo < FOLGA_ANEL_PX || base - a.bottom < FOLGA_ANEL_PX)) return true;
+      if (cortaY && !eRolador && (a.top - topo < FOLGA_ANEL_PX || base - a.bottom < FOLGA_ANEL_PX)) return true;
+      if (cortaY && eRolador) { // pontas do conteúdo que rola (a `scrollHeight` inclui o padding de baixo; sem layout ela é 0 e a ponta de baixo não conta)
+        if (a.top - topo + anc.scrollTop < FOLGA_ANEL_PX) return true;
+        if (anc.scrollHeight > 0 && anc.scrollHeight - (a.bottom - topo + anc.scrollTop) < FOLGA_ANEL_PX) return true;
+      }
     }
     if (eRolador || anc.getAttribute("role") === "dialog") break; // acima disso é o Sheet: não corta o anel
   }
@@ -129,6 +138,7 @@ export function useVooDoCorvo({ scopeRef, abrirSecao }: Opcoes): { voarAte: (alv
     const secao = alvo.secao != null && CHAVE_SEGURA.test(alvo.secao) ? alvo.secao : null;
     const chave = CHAVE_SEGURA.test(alvo.alvo) ? alvo.alvo : null;
     if (secao == null && chave == null) return;
+    const ehSecao = alvo.tipo === "secao"; // a seção inteira é o alvo (mesmo que alguém marque `data-corvo-alvo` nela): o foco vai ao título
 
     cancelarQuadros(); // um voo por vez: o anterior (ainda esperando o DOM) cai
     tirarAnel();
@@ -145,7 +155,9 @@ export function useVooDoCorvo({ scopeRef, abrirSecao }: Opcoes): { voarAte: (alv
         raizes.push(escopo);
         raizes.push(escopo.closest('[role="dialog"]') ?? escopo.ownerDocument); // sem Sheet em volta (tela em página): a página inteira
       }
-      const achado = (chave != null ? achar(raizes, `[data-corvo-alvo="${chave}"]`) : null) ?? (secao != null ? achar(raizes, `[data-secao="${secao}"]`) : null);
+      const porMarca = chave != null ? achar(raizes, `[data-corvo-alvo="${chave}"]`) : null; // o alvo tem marca PRÓPRIA (um campo, um botão)
+      const daSecao = secao != null ? achar(raizes, `[data-secao="${secao}"]`) : null; // senão o alvo é a seção inteira
+      const achado = porMarca ?? daSecao;
       if (!achado) return; // a seção não existe neste card, ou ainda não pintou: silêncio
 
       // alvo mais alto que o rolador (seção inteira aberta): o cabeçalho vai ao topo e leva o anel; senão o alvo vai ao centro
@@ -162,7 +174,14 @@ export function useVooDoCorvo({ scopeRef, abrirSecao }: Opcoes): { voarAte: (alv
       alvoEl.classList.add(CLASSE_ANEL);
       if (anelSeriaCortado(alvoEl, escopo)) alvoEl.classList.add(CLASSE_ANEL_DENTRO);
       comAnel.current = alvoEl;
-      focarNoAlvo(alvoEl); // sem rolar: a rolagem suave acima segue até o fim
+      // FOCO. Só com marca própria (e não `tipo: "secao"`) o foco vai ao campo; seção como alvo, ou campo que não aceita foco (leitor), vai ao TÍTULO da seção.
+      // Nunca ao 1º campo achado dentro de uma seção (ninguém o escolheu; a coedição o travaria para os outros) e nunca por cima de quem já foi para outro campo.
+      if (focoEstaLivre(achado.ownerDocument)) {
+        if (!(porMarca && !ehSecao && focarNoAlvo(porMarca))) {
+          const secaoEl = daSecao ?? porMarca?.closest<HTMLElement>("[data-secao]") ?? null;
+          focarNoTitulo(secaoEl?.querySelector<HTMLElement>(SELETOR_CABECALHO));
+        }
+      }
       setVoando(true);
       relogio.current = setTimeout(() => {
         relogio.current = null;
