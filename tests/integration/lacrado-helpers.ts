@@ -7,6 +7,8 @@
  *
  *   • `lacradoViva(c, id)`            = a migration `id` está viva (sentinela por migration, abaixo);
  *   • `aplicaLacrado(c, ate?)`        = aplica NESTA txn as migrations da frente QUE EXISTEM NO DISCO, em ordem (arquivo ausente = no-op; já viva = pula); `ate` corta a cadeia;
+ *     a 510000 também é reaplicada sobre um banco que já tem a 510000 ANTIGA (sem o item D, a exclusão do produto lacrado): ela é idempotente e só acrescenta o que falta;
+ *   • `lacradoExcluirProdutoViva(c)`  = o item D da 510000 (gatilho de exclusão do produto comprado lacrado) está vivo: função com o texto da trava + os 2 gatilhos BEFORE DELETE;
  *   • `voltaLacradoSePreciso(c, ate?)`= aplica os `_down` NESTA txn em ordem LIFO (de 500000 até `ate`, inclusive; default = todos), só dos que estão vivos;
  *   • `voltaLacradoDepoisDe(c, id)`   = idem, mas SÓ o que veio DEPOIS de `id` (o estado "só até `id`": a própria `id` e as de baixo ficam);
  *   • `dropLacradoDepoisDe(c, id)`    = os `_down_drop` (LIFO) das que vieram DEPOIS de `id` e ainda têm objeto — o que o `_down_drop` da `id` exige antes; no-op sem objeto;
@@ -124,12 +126,29 @@ export async function lacradoViva(c: Client, id: LacradoId): Promise<boolean> {
   }
 }
 
-/** Aplica NESTA txn as migrations da frente que existem no disco, em ordem (até `ate`, inclusive). Já viva = pula; arquivo ausente = pula. */
+/**
+ * O item D da 510000 (a exclusão do produto comprado de card lacrado) está vivo NESTA txn? Função com o texto da trava + os 2 gatilhos BEFORE DELETE ligados a ela.
+ * NÃO é a sentinela da 510000 (`lacradoViva`): o corrida e a volta seguem usando a sentinela antiga de propósito. Banco com a 510000 ANTIGA (sem o item D) = false.
+ */
+export async function lacradoExcluirProdutoViva(c: Client): Promise<boolean> {
+  const r = await c.query(
+    `SELECT coalesce(pg_get_functiondef(to_regprocedure('public.fn_lacrado_produto_excluir()')) ~ 'lacrado_card_excluir', false)
+        AND (SELECT count(*) FROM pg_trigger t JOIN pg_proc p ON p.oid = t.tgfoid
+              WHERE NOT t.tgisinternal AND t.tgname = 'trg_aab_lacrado_produto_excluir' AND p.proname = 'fn_lacrado_produto_excluir'
+                AND t.tgrelid IN ('public.produtos_acabados'::regclass, 'public.produtos_importados'::regclass)) = 2 AS ok`,
+  );
+  return r.rows[0].ok === true;
+}
+
+/** Aplica NESTA txn as migrations da frente que existem no disco, em ordem (até `ate`, inclusive). Já viva = pula; arquivo ausente = pula. A 510000 sem o item D (banco antigo) é reaplicada. */
 export async function aplicaLacrado(c: Client, ate: LacradoId = "510000"): Promise<void> {
   exigeBancoLocal();
   try {
     for (const id of LACRADO_ORDEM) {
-      if (noDisco(LACRADO_ARQ[id].mig) && !(await lacradoViva(c, id))) await aplicarArquivo(c, LACRADO_ARQ[id].mig);
+      if (noDisco(LACRADO_ARQ[id].mig)) {
+        const faltaItemD = id === "510000" && (await lacradoViva(c, id)) && !(await lacradoExcluirProdutoViva(c));
+        if (faltaItemD || !(await lacradoViva(c, id))) await aplicarArquivo(c, LACRADO_ARQ[id].mig);
+      }
       if (id === ate) break;
     }
   } finally {

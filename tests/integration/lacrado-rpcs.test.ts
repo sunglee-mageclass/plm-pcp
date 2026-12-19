@@ -678,13 +678,17 @@ describe.skipIf(!RODA)("Lacrado — colunas, RPCs e coluna só pela RPC (470000)
       await c.query("SAVEPOINT lr_so_pedido");
       await aplicarArquivo(c, LACRADO_ARQ["480000"].down);
       await c.query(`CREATE OR REPLACE FUNCTION public.fn_lacrado_produto() RETURNS trigger LANGUAGE plpgsql SET search_path TO 'public' AS $f$ BEGIN RETURN NEW; END; $f$`);
-      const viva = await um<{ so_pedido: boolean; sem_grade: boolean }>(
+      // o item D da 510000 (exclusao do produto comprado lacrado) tambem cita `lacrado_card_excluir`: passa-direto tambem, senao a guarda recusaria por ELE e o caso deixaria de discriminar
+      await c.query(`CREATE OR REPLACE FUNCTION public.fn_lacrado_produto_excluir() RETURNS trigger LANGUAGE plpgsql SET search_path TO 'public' AS $f$ BEGIN RETURN OLD; END; $f$`);
+      const viva = await um<{ so_pedido: boolean; sem_grade: boolean; sem_card_excluir: boolean }>(
         c,
         `SELECT (SELECT bool_or(p.prosrc LIKE '%lacrado_pedido_travado%') FROM pg_trigger t JOIN pg_proc p ON p.oid = t.tgfoid WHERE NOT t.tgisinternal AND t.tgname LIKE 'trg\\_aab\\_lacrado\\_%') AS so_pedido,
                 NOT coalesce((SELECT bool_or(p.prosrc LIKE '%lacrado_grade_travada%') FROM pg_trigger t JOIN pg_proc p ON p.oid = t.tgfoid
-                               WHERE NOT t.tgisinternal AND t.tgname LIKE 'trg\\_aab\\_lacrado\\_%' AND t.tgname <> 'trg_aab_lacrado_so_rpc'), false) AS sem_grade`,
+                               WHERE NOT t.tgisinternal AND t.tgname LIKE 'trg\\_aab\\_lacrado\\_%' AND t.tgname <> 'trg_aab_lacrado_so_rpc'), false) AS sem_grade,
+                NOT coalesce((SELECT bool_or(p.prosrc LIKE '%lacrado_card_excluir%') FROM pg_trigger t JOIN pg_proc p ON p.oid = t.tgfoid
+                               WHERE NOT t.tgisinternal AND t.tgname LIKE 'trg\\_aab\\_lacrado\\_%'), false) AS sem_card_excluir`,
       );
-      expect(viva, "palco: so o pedido da OC segue travando").toEqual({ so_pedido: true, sem_grade: true });
+      expect(viva, "palco: so o pedido da OC segue travando").toEqual({ so_pedido: true, sem_grade: true, sem_card_excluir: true });
       const e1 = await tenta(LACRADO_DOWN);
       expect(e1, "a guarda tem de enxergar fn_lacrado_oc_item").not.toBeNull();
       expect(e1!.code).toBe("P0001");
