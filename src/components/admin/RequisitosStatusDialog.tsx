@@ -35,7 +35,7 @@ export type PodeIrParaProps = {
 const PODE_IR_PARA_TITULO = "Depois desta coluna, pode ir para:";
 const PODE_IR_PARA_AJUDA =
   "Nenhuma marcada = o corvo sugere as colunas à frente e as de mover à mão (Ajuste, Stand By, Cancelado…). " +
-  "Se esta coluna não tem requisito, ele sugere todas as outras, até as de trás. " +
+  "Se esta coluna não tem requisito, ele sugere todas as outras, até as de trás (menos a primeira coluna do quadro, quando ela não tem requisito). " +
   "Para limitar, marque só as colunas que valem: ele sugere só as marcadas (marque também as saídas à mão que valem aqui). " +
   "Isto só orienta o corvo; não trava o arraste.";
 

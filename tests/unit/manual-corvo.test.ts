@@ -126,7 +126,7 @@ describe("Manual: o corvo (card aberto do Planejamento)", () => {
     expect(t).toContain(TEXTO_TROCAR_DESTINO);
     expect(t).toMatch(/pode ir para/);
     expect(t).toMatch(/Config da Loja/);
-    expect(t).toMatch(/Se o card está numa coluna sem requisito, oferece todas as outras, também as de trás/);
+    expect(t).toMatch(/Se o card está numa coluna sem requisito, oferece todas as outras, também as de trás \(menos a primeira coluna do quadro, quando ela não tem requisito\)\./);
     expect(t).toMatch(/Para limitar, o administrador marca só as colunas que valem/);
     expect(t).toContain("Nenhuma coluna está liberada como destino a partir daqui.");
   });
@@ -141,6 +141,10 @@ describe("Manual: o corvo (card aberto do Planejamento)", () => {
     expect(t).toContain("pede para uma delas!"); // a frase de 3 nomes termina assim
     expect(t).toContain(fraseItem(item([])));
     expect(t).toContain(fraseItem(item([], { semAdminDaLoja: true })));
+    // enquanto a consulta de "quem pode" não respondeu (ou falhou) a frase é a curta, e o Manual diz isso com a MESMA frase de `fraseItem`
+    const curta = fraseItem(item([], { quemPodeIncerto: true }));
+    expect(curta).toBe("Você não tem permissão para esse campo.");
+    expect(t).toContain(`Enquanto o corvo ainda está descobrindo quem pode, ou se não conseguiu descobrir, ele diz só: “${curta}”`);
     // campo travado por outro motivo: a tela diz o motivo (não fala de permissão)
     expect(t).toContain(fraseItem({ ...item([]), situacao: "travado", motivo: "travado porque o custo está fechado" }));
     expect(t).toMatch(/travado porque o card já foi enviado à Explosão/);
@@ -255,10 +259,10 @@ describe("Manual: 'pode ir para' (Config da Loja › Status do Kanban) na parte 
       // regras
       expect(t).toMatch(/Nenhuma marcada: tudo como antes/);
       expect(t).toMatch(/colunas à frente e as de mover à mão/);
-      expect(t).toMatch(/Se a coluna não tem requisito, ele sugere todas as outras, também as de trás/);
+      expect(t).toMatch(/Se a coluna não tem requisito, ele sugere todas as outras, também as de trás \(menos a primeira coluna do quadro, quando ela não tem requisito\)\./);
       expect(t).toMatch(/Para limitar, basta marcar só as colunas que valem/);
-      expect(t).toMatch(/A primeira coluna do quadro só é sugerida se tiver requisito/);
-      expect(t).toMatch(/a caixa dela só aparece nesse caso, ou se ela já estava marcada/);
+      expect(t).toMatch(/A primeira coluna do quadro só é sugerida se tiver requisito\. Na revenda, vale a primeira coluna do fluxo da revenda\./);
+      expect(t).toMatch(/Por isso a caixa dela, nas listas das outras colunas, só aparece nesse caso, ou se ela já estava marcada/);
       expect(t).toMatch(/Marque também as saídas feitas à mão/);
       expect(t).toMatch(/Não trava o arraste/);
       expect(t).toMatch(/requisitos de entrada/);

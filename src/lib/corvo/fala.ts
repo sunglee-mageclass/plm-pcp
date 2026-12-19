@@ -131,12 +131,13 @@ function destinoEmJogo(e: EstadoCorvo): DestinoCorvo | null {
 
 /** "Pronto" do destino: só as ações que o quadro ACEITA; as de recusa nunca chegam aqui (a T1 as filtra) e não geram frase. */
 function frasePronto(acao: AcaoDrop | null, label: string): string | null {
+  const coluna = semPontoFinal(label); // o nome da coluna é texto livre da loja: "Sem. 2." não pode virar "Sem. 2.."
   switch (acao) {
     case "soltar":
     case "nada":
-      return `Pronto! O card já está indo para ${label}.`;
+      return `Pronto! O card já está indo para ${coluna}.`;
     case "fixar":
-      return `Pronto! Pode arrastar o card para ${label}.`;
+      return `Pronto! Pode arrastar o card para ${coluna}.`;
     case "bloquear_faltando":
     case "bloquear_ja_cumprida":
     case "fora_do_fluxo":

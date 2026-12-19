@@ -221,6 +221,19 @@ describe("falaDoCorvo — o ponto final do rótulo não dobra no balão (S-2)", 
     expect(quatro.balao).toBe("Faltam 4 para lançar: A, B, C e mais 1.");
   });
 
+  it("nome de COLUNA terminado em ponto (texto livre da loja): o 'Pronto!' do balão e da janela também não dobra o ponto", () => {
+    const semana = dest("sem2", "Sem. 2.");
+    const f = falaDoCorvo(est({ destinos: destinos([semana]), acaoDestino: "fixar" }));
+    expect(f.balao).toBe("Pronto! Pode arrastar o card para Sem. 2.");
+    expect(f.pronto).toBe("Pronto! Pode arrastar o card para Sem. 2.");
+    const solta = falaDoCorvo(est({ destinos: destinos([semana]), acaoDestino: "soltar" }));
+    expect(solta.balao).toBe("Pronto! O card já está indo para Sem. 2.");
+    // o título do bloco (entre aspas) não é tocado e o balão de pendência fecha com um ponto só
+    const falta = falaDoCorvo(est({ destinos: destinos([semana]), itensDestino: itens("A") }));
+    expect(falta.balao).toBe('Falta 1 para ir para "Sem. 2.": A.');
+    expect(falta.blocos[0].titulo).toBe('Para ir para "Sem. 2."');
+  });
+
   it("rótulo SEM ponto no fim fica como estava (o catálogo e a Explosão não terminam em ponto)", () => {
     expect(falaDoCorvo(est({ fase: "fora_kanban", ordem: itens("Defina a Coleção") })).balao).toBe("Falta 1 para enviar a Ordem de Criação: Defina a Coleção.");
     // ponto no MEIO do texto não é tocado

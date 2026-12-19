@@ -105,6 +105,39 @@ describe("S-3 — o destino escolhido vale na hora", () => {
     expect(api.estado.destinoEscolhido).toBe("d");
   });
 
+  it("A → B → A: voltar ao destino de antes também vale na hora (com a preferência voltando entre as escolhas e sem voltar)", async () => {
+    await montar(CARD);
+    await act(async () => { api.escolherDestino("b"); });
+    await entregar();
+    await act(async () => { api.escolherDestino("d"); });
+    await entregar();
+    expect(api.estado.destinoEscolhido).toBe("d");
+    await act(async () => { api.escolherDestino("b"); });
+    expect(api.estado.destinoEscolhido).toBe("b"); // antes de a preferência voltar: nada de "d"
+    await entregar();
+    expect(api.estado.destinoEscolhido).toBe("b");
+    // sem a preferência voltar entre as escolhas: A → B → A seguidos, vale a última
+    await act(async () => { api.escolherDestino("d"); });
+    await act(async () => { api.escolherDestino("b"); });
+    expect(api.estado.destinoEscolhido).toBe("b");
+    await entregar();
+    expect(api.estado.destinoEscolhido).toBe("b");
+  });
+
+  it("voltar ao automático (`escolherDestino(null)`): a escolha some na hora e o corvo volta a PERGUNTAR; a preferência que volta depois não a traz de volta", async () => {
+    await montar(CARD);
+    await act(async () => { api.escolherDestino("b"); });
+    await entregar();
+    expect(api.estado.destinoEscolhido).toBe("b");
+    expect(api.fala.precisaEscolher).toBe(false);
+    await act(async () => { api.escolherDestino(null); });
+    expect(api.estado.destinoEscolhido).toBeNull(); // antes: "b" até a preferência voltar
+    expect(api.fala.precisaEscolher).toBe(true);
+    await entregar();
+    expect(api.estado.destinoEscolhido).toBeNull();
+    expect(api.fala.precisaEscolher).toBe(true);
+  });
+
   it("duas escolhas seguidas antes de a preferência voltar: a segunda parte da primeira (nenhuma se perde) e a gravada é a última", async () => {
     await montar(CARD);
     await act(async () => { api.escolherDestino("b"); });
