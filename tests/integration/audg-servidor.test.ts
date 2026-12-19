@@ -10,7 +10,11 @@
  *     conferida no Passo 0): quando falta, o fake reproduz o efeito dele (`handle_new_user`: profiles + user_roles 'user') SEM claims.
  * Tudo em BEGIN…ROLLBACK (`withTx`), SÓ na cópia local; as migrations da Auditoria entram DENTRO da txn pelo harness (`aplicaAudg`),
  * fixadas em 620000 (+ a 690000 só nos casos "chave ligada"): nenhuma migration é aplicada de vez e a 630000+ (Tasks 3/4) não entra.
- * Ordem: Plano A (1 clique = 1 salvar_id, autor certo) → o que fica fora do cabeçalho → 690000 ligada → bancos mais antigos.
+ * Rodada 1 da Task 6: criar/editar usuário (papel e loja) é UMA função do banco, `admin_trocar_acesso` (20261231680000, aplicada AQUI também
+ * dentro da txn: não depende da base de auditoria, por isso não entra no gancho AUDG_TXN). O fake sabe PERDER A RESPOSTA depois de gravar
+ * (`st.perde`: "gravou e devolveu erro") e fazer o Auth falhar (devolver o e-mail, apagar o login).
+ * Ordem: Plano A (1 clique = 1 salvar_id, autor certo) → o que fica fora do cabeçalho → 690000 ligada → auditoria recusando (tudo ou nada)
+ * → resposta perdida → saída do super admin → bancos mais antigos (e o site novo sem a função).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import type { Client } from "pg";
@@ -31,7 +35,23 @@ const EMAIL_ALVO = "alvo-audg@teste.com"; // o `emailSchema` do servidor exige u
 
 // ─────────────────────────── o PostgREST/GoTrue de mentira (executa o SQL de verdade) ───────────────────────────
 const h = vi.hoisted(() => {
-  const st = { c: null as any, falhaBan: false, gotrueEmulouGatilho: 0 };
+  const st = {
+    c: null as any,
+    falhaBan: false,
+    gotrueEmulouGatilho: 0,
+    /**
+     * Uma chamada cuja RESPOSTA se perde: o banco executa e FAZ O COMMIT (aqui: mantem o savepoint), mas o servidor recebe um erro sem
+     * `code` ou uma excecao de rede. `alvo` = `rpc:<nome>` ou `<tabela>:<insert|update|delete>`; vale para as proximas `restam` chamadas.
+     */
+    perde: null as null | { alvo: string; como: "erro" | "lanca"; restam: number },
+    /** `auth.admin.updateUserById` que falha: numero da chamada com e-mail (1 = a primeira) ou null. */
+    falhaUpdateUserNaChamada: null as null | number,
+    chamadasUpdateUser: 0,
+    /** `auth.admin.deleteUser` que falha (o banco ja apagou o cadastro). */
+    falhaDeleteUser: false,
+    /** Chamadas ao Auth com e-mail, na ordem (para provar o que o servidor devolveu). */
+    authUpdates: [] as { id: string; email?: string }[],
+  };
   const ident = (s: string) => {
     if (!/^[a-z_][a-z0-9_]*$/.test(s)) throw new Error("identificador de teste inválido: " + s);
     return `"${s}"`;
@@ -39,7 +59,7 @@ const h = vi.hoisted(() => {
   const erro = (e: any) => ({ data: null, error: { message: String(e.message), code: e.code } });
 
   /** Uma "requisição" do PostgREST: savepoint + claims de serviço + cabeçalhos + papel service_role. */
-  async function pgrst(headers: Record<string, string>, fn: (c: any) => Promise<any>) {
+  async function pgrst(headers: Record<string, string>, fn: (c: any) => Promise<any>, depois?: "erro" | "lanca") {
     const c = st.c;
     await c.query("SAVEPOINT fake_req");
     try {
@@ -52,8 +72,12 @@ const h = vi.hoisted(() => {
       await c.query("RESET ROLE");
       await c.query("SELECT set_config('request.jwt.claims', '', true), set_config('request.headers', '', true)");
       await c.query("RELEASE SAVEPOINT fake_req");
+      // a gravacao FICOU (como um COMMIT que o servidor nunca soube); a resposta e que se perdeu
+      if (depois === "lanca") throw new Error("fetch failed (teste: a resposta do banco se perdeu)");
+      if (depois === "erro") return { data: null, error: { message: "FetchError: a resposta do banco se perdeu (teste)", code: undefined } };
       return { data: data ?? null, error: null };
     } catch (e: any) {
+      if (String(e?.message).startsWith("fetch failed (teste")) throw e;
       await c.query("ROLLBACK TO SAVEPOINT fake_req");
       await c.query("RELEASE SAVEPOINT fake_req");
       return erro(e);
@@ -73,6 +97,13 @@ const h = vi.hoisted(() => {
       await c.query("RELEASE SAVEPOINT fake_gotrue");
       return erro(e);
     }
+  }
+
+  /** A resposta desta chamada se perde? (consome 1 das `restam`) */
+  function perdeAgora(alvo: string): "erro" | "lanca" | undefined {
+    if (!st.perde || st.perde.alvo !== alvo || st.perde.restam <= 0) return undefined;
+    st.perde.restam--;
+    return st.perde.como;
   }
 
   function from(tab: string, headers: Record<string, string>) {
@@ -100,7 +131,7 @@ const h = vi.hoisted(() => {
       delete: () => ((q.op = "delete"), b),
       eq: (k: string, v: unknown) => (q.filtros.push([k, v]), b),
       maybeSingle: () => ((q.single = true), b),
-      then: (res: any, rej: any) => pgrst(headers, exec).then(res, rej),
+      then: (res: any, rej: any) => pgrst(headers, exec, perdeAgora(`${tab}:${q.op}`)).then(res, rej),
     };
     return b;
   }
@@ -110,14 +141,20 @@ const h = vi.hoisted(() => {
     return {
       from: (tab: string) => from(tab, headers),
       rpc: (nome: string, args: Record<string, unknown> = {}) =>
-        pgrst(headers, async (c) => {
-          const ks = Object.keys(args);
-          const r = await c.query(
-            `SELECT * FROM public.${ident(nome)}(${ks.map((k, i) => `${ident(k)} => $${i + 1}`).join(", ")})`,
-            ks.map((k) => (args[k] !== null && typeof args[k] === "object" ? JSON.stringify(args[k]) : args[k])),
-          );
-          return r.rows[0] ?? null;
-        }),
+        pgrst(
+          headers,
+          async (c) => {
+            const ks = Object.keys(args);
+            const r = await c.query(
+              `SELECT * FROM public.${ident(nome)}(${ks.map((k, i) => `${ident(k)} => $${i + 1}`).join(", ")})`,
+              ks.map((k) => (args[k] !== null && typeof args[k] === "object" ? JSON.stringify(args[k]) : args[k])),
+            );
+            const linha = r.rows[0] ?? null;
+            // funcao que devolve UM valor (jsonb, uuid...): o PostgREST entrega o valor, nao a linha
+            return linha && Object.keys(linha).length === 1 && Object.keys(linha)[0] === nome ? linha[nome] : linha;
+          },
+          perdeAgora(`rpc:${nome}`),
+        ),
       auth: {
         admin: {
           createUser: (a: any) =>
@@ -136,12 +173,18 @@ const h = vi.hoisted(() => {
           updateUserById: (id: string, a: any) =>
             gotrue(async (c) => {
               if (a.ban_duration && st.falhaBan) throw new Error("falha de teste ao bloquear no Auth");
+              if (a.email !== undefined) {
+                st.chamadasUpdateUser++;
+                st.authUpdates.push({ id, email: a.email });
+                if (st.falhaUpdateUserNaChamada === st.chamadasUpdateUser) throw new Error("falha de teste: o Auth nao devolveu o e-mail");
+              }
               if (a.email) await c.query("UPDATE auth.users SET email = $2 WHERE id = $1", [id, a.email]);
               if (a.ban_duration) await c.query("UPDATE auth.users SET banned_until = CASE WHEN $2 = 'none' THEN NULL ELSE now() + interval '100 years' END WHERE id = $1", [id, a.ban_duration]);
               return { user: { id } };
             }),
           deleteUser: (id: string) =>
             gotrue(async (c) => {
+              if (st.falhaDeleteUser) throw new Error("falha de teste: o Auth nao apagou o login");
               await c.query("DELETE FROM auth.users WHERE id = $1", [id]);
               return {};
             }),
@@ -207,10 +250,17 @@ async function semeia(c: Client, o: { alvo?: boolean; nomeLoja?: string } = {}):
     await c.query("SET LOCAL session_replication_role = origin");
   }
 }
+const MIG_680 = "supabase/migrations/20261231680000_admin_trocar_acesso.sql";
+/** A funcao `admin_trocar_acesso` (680000) NESTA txn: o site novo a exige; ela nao depende da base de auditoria (610000+), por isso nao entra no gancho AUDG_TXN. */
+const aplica680 = async (c: Client): Promise<void> => {
+  await aplicarArquivo(c, MIG_680);
+  await zeraTravas(c);
+};
 const preparaComAuditoria = async (c: Client, o: { alvo?: boolean } = {}): Promise<void> => {
   h.st.c = c;
   await voltaAudgSePreciso(c); // gancho AUDG_TXN ligado ou não: parte sempre do 64º
   await aplicaAudg(c, "620000", { pular600: true });
+  await aplica680(c);
   await semeia(c, o);
 };
 
@@ -219,6 +269,11 @@ beforeEach(() => {
   vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", CHAVE);
   h.st.falhaBan = false;
   h.st.gotrueEmulouGatilho = 0;
+  h.st.perde = null;
+  h.st.falhaUpdateUserNaChamada = null;
+  h.st.chamadasUpdateUser = 0;
+  h.st.falhaDeleteUser = false;
+  h.st.authUpdates = [];
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -462,15 +517,33 @@ d("2. O que NÃO passa pelo PostgREST (auth.admin.*) e o que a Auditoria mostra"
     });
   });
 
-  it("resetUserPassword com a auditoria recusando só o registro: a senha FOI trocada, a resposta é ok e nada é dito de falha", async () => {
+  it("M5 — resetUserPassword com a auditoria recusando só o registro: a senha FOI trocada, a resposta é ok, a recusa é ANOTADA em `audit_falhas` (autor, loja, sem nada da senha) e vai ao log do servidor", async () => {
     await withTx(async (c) => {
       await preparaComAuditoria(c, { alvo: true });
       await forca(c, "NOT (tabela = 'users' AND descricao LIKE 'Trocou a senha%')");
       const log = vi.spyOn(console, "error").mockImplementation(() => {});
       await expect(roda("admin", "resetUserPassword", { user_id: ALVO, new_password: "outra-senha-AUDG", salvar_id: SV }, SUPER)).resolves.toEqual({ ok: true });
-      expect(await porClique(c, SV)).toHaveLength(0);
+      expect(await porClique(c, SV)).toHaveLength(0); // o registro NÃO entrou na Auditoria...
       expect(JSON.stringify(log.mock.calls)).toContain("auditoria_obrigatoria: users");
       expect(JSON.stringify(log.mock.calls)).not.toMatch(/outra-senha|SECRETA/);
+      // ...mas a recusa ficou guardada em `audit_falhas` (a `_audit_critica('users')` é sempre verdadeira: o banco levanta o erro em vez de gravar a falha)
+      const falhas = (await c.query("SELECT tabela, operacao, sqlstate, mensagem, user_id, tenant_id FROM public.audit_falhas")).rows;
+      expect(falhas).toHaveLength(1);
+      expect(falhas[0]).toMatchObject({ tabela: "users", operacao: "ACAO", sqlstate: "P0001", user_id: SUPER, tenant_id: T });
+      expect(falhas[0].mensagem.startsWith("auditoria_obrigatoria: users")).toBe(true);
+      expect(falhas[0].mensagem).toContain("(a troca de senha)");
+      expect(JSON.stringify(falhas)).not.toMatch(/outra-senha|SECRETA|senha-AUDG/);
+    });
+  });
+
+  it("M5 — recusa por motivo que NÃO é da auditoria (rede, banco sem a função): fica só no log; nada é anotado em `audit_falhas`", async () => {
+    await withTx(async (c) => {
+      await preparaComAuditoria(c, { alvo: true });
+      const log = vi.spyOn(console, "error").mockImplementation(() => {});
+      h.st.perde = { alvo: "rpc:_audit_acao", como: "erro", restam: 1 }; // a resposta chega como erro sem `code` de auditoria
+      await expect(roda("admin", "resetUserPassword", { user_id: ALVO, new_password: "outra-senha-AUDG", salvar_id: SV }, SUPER)).resolves.toEqual({ ok: true });
+      expect(JSON.stringify(log.mock.calls)).toContain("[auditoria] a troca de senha não foi registrado");
+      expect(await n(c, "SELECT 1 FROM public.audit_falhas")).toBe(0);
     });
   });
 
@@ -559,52 +632,68 @@ d("3. Com a 690000 ligada (_audit_exige_ator = true)", () => {
   });
 });
 
-// ───────────────────────── 5. a auditoria RECUSA (auditoria_obrigatoria): ninguém fica sem papel, nada fica pela metade ─────────────────────────
+// ───────────────────────── 5. a auditoria RECUSA (auditoria_obrigatoria): a troca de acesso é TUDO OU NADA ─────────────────────────
 // Achado da revisão da Task 2: `user_roles`, `user_permissions` e `users` são tabelas CRÍTICAS — se o registro não puder ser gravado,
-// o banco recusa a gravação (P0001 `auditoria_obrigatoria: <tabela>`). O servidor tem de conferir o erro de CADA passo.
-d("5. Auditoria recusando: o servidor para no primeiro erro e nunca deixa o usuário sem papel nem apaga o login antes da hora", () => {
+// o banco recusa a gravação (P0001 `auditoria_obrigatoria: <tabela>`). Rodada 1 da Task 6 (I1/M1/M2): criar/editar usuário, papel e loja
+// são UMA função do banco (`admin_trocar_acesso`, 680000), numa transação só: a recusa de QUALQUER passo desfaz TUDO — o cadastro, o
+// papel novo, a remoção do antigo e as linhas de auditoria do pedido. O servidor não precisa mais "desfazer papel" nem "avisar que ficou com
+// dois papéis": isso deixou de ser possível. Só o que está FORA do banco (o e-mail no Auth, o login recém-criado) é acertado pelo servidor.
+d("5. Auditoria recusando: tudo ou nada — ninguém fica sem papel nem com papel pela metade, e o login só sai do Auth quando é seguro", () => {
   const papeis = async (c: Client, uid: string) => (await c.query("SELECT role::text AS role FROM public.user_roles WHERE user_id = $1", [uid])).rows.map((r) => r.role as string).sort();
   const TROCA = { user_id: ALVO, nome: "Alvo AUDG", email: EMAIL_ALVO, tenant_id: T, role: "tenant_admin", salvar_id: SV };
   const msg = async (p: Promise<unknown>) => ((await p.then(() => null, (e) => e)) as Error | null)?.message ?? "";
+  /** Tudo o que importa de uma pessoa: o cadastro, os papéis e o e-mail que vale para entrar (Auth). */
+  const estadoDe = async (c: Client, uid: string) => ({
+    users: (await c.query("SELECT nome, email, role, tenant_id::text AS tenant_id, ativo FROM public.users WHERE id = $1", [uid])).rows[0] ?? null,
+    papeis: await papeis(c, uid),
+    emailNoAuth: (await c.query("SELECT email FROM auth.users WHERE id = $1", [uid])).rows[0]?.email ?? null,
+  });
 
-  it("troca de papel com o papel NOVO recusado: o usuário MANTÉM o papel que tinha, a linha de users volta ao que era e o erro é o do banco", async () => {
+  const PASSOS: [string, string][] = [
+    ["a gravação do cadastro (users)", "NOT (tabela = 'users' AND acao = 'editar')"],
+    ["o papel NOVO (user_roles, criar)", "NOT (tabela = 'user_roles' AND acao = 'criar')"],
+    ["a REMOÇÃO do papel antigo (user_roles, excluir)", "NOT (tabela = 'user_roles' AND acao = 'excluir')"],
+  ];
+  for (const [passo, cond] of PASSOS) {
+    it(`troca de papel recusada em ${passo}: NADA muda (cadastro, papéis, loja), nenhuma linha de auditoria fica pela metade e o e-mail do Auth volta ao de antes`, async () => {
+      await withTx(async (c) => {
+        await preparaComAuditoria(c, { alvo: true });
+        const antes = await estadoDe(c, ALVO);
+        expect(antes.papeis).toEqual(["user"]);
+        const total = await n(c, "SELECT 1 FROM public.audit_log");
+        await forca(c, cond);
+        const m = await msg(roda("admin", "updateUser", TROCA, SUPER));
+        expect(m.startsWith("auditoria_obrigatoria: ")).toBe(true); // o texto do banco no COMEÇO (a tela traduz pelo prefixo)
+        expect(m).toMatch(/nada foi alterado: o cadastro e o papel continuam como estavam/);
+        expect(m).toMatch(/O e-mail e o nome de entrada também voltaram ao que eram/);
+        expect(await estadoDe(c, ALVO)).toEqual(antes); // inclusive o e-mail do Auth
+        expect(await porClique(c, SV)).toHaveLength(0); // nada de linha solta de uma troca que não aconteceu
+        expect(await n(c, "SELECT 1 FROM public.audit_log")).toBe(total);
+        // o servidor mexeu no Auth 2x: o e-mail novo e a devolução do antigo
+        expect(h.st.authUpdates).toEqual([
+          { id: ALVO, email: EMAIL_ALVO },
+          { id: ALVO, email: `${ALVO}@teste` },
+        ]);
+      });
+    });
+  }
+
+  it("I2 — a recusa do banco E a devolução do e-mail também falham: a mensagem diz qual e-mail vale para entrar e o que fazer; o cadastro não mudou", async () => {
     await withTx(async (c) => {
       await preparaComAuditoria(c, { alvo: true });
+      const antes = await estadoDe(c, ALVO);
       await forca(c, "NOT (tabela = 'user_roles' AND acao = 'criar')");
+      h.st.falhaUpdateUserNaChamada = 2; // a 1ª (e-mail novo) passa; a 2ª (devolver o antigo) falha
       const m = await msg(roda("admin", "updateUser", TROCA, SUPER));
       expect(m.startsWith("auditoria_obrigatoria: user_roles")).toBe(true);
-      expect(m).toMatch(/papel anterior foi mantido/);
-      expect(await papeis(c, ALVO)).toEqual(["user"]); // nunca ficou sem papel
-      expect((await um<{ role: string; nome: string }>(c, "SELECT role, nome FROM public.users WHERE id = $1", [ALVO]))).toEqual({ role: "user", nome: "Alvo AUDG" }); // a volta da linha
-      const ls = await porClique(c, SV);
-      expect(chaves(ls)).toEqual(["users:editar", "users:editar"]); // a troca e a volta, as duas com autor; nenhum papel apagado
-      for (const l of ls) expect(l.user_id).toBe(SUPER);
-    });
-  });
-
-  it("troca de papel com a REMOÇÃO do antigo recusada: o novo que acabou de entrar é desfeito (nunca ficam dois) e o antigo é mantido", async () => {
-    await withTx(async (c) => {
-      await preparaComAuditoria(c, { alvo: true });
-      await forca(c, `NOT (tabela = 'user_roles' AND acao = 'excluir' AND descricao LIKE '%"user"')`); // só a remoção do papel 'user' é recusada
-      const m = await msg(roda("admin", "updateUser", TROCA, SUPER));
-      expect(m.startsWith("auditoria_obrigatoria: user_roles")).toBe(true);
-      expect(m).toMatch(/papel novo foi desfeito e o anterior foi mantido/);
-      expect(await papeis(c, ALVO)).toEqual(["user"]);
-      expect((await um<{ role: string }>(c, "SELECT role FROM public.users WHERE id = $1", [ALVO])).role).toBe("user");
-      const ls = await porClique(c, SV);
-      // gravou o novo, desfez o novo (as duas com o super admin), e a troca/volta do users
-      expect(chaves(ls)).toEqual(["user_roles:criar", "user_roles:excluir", "users:editar", "users:editar"]);
-      for (const l of ls) expect(l.user_id).toBe(SUPER);
-    });
-  });
-
-  it("troca de papel com a remoção E o desfazer recusados: o usuário fica com os DOIS papéis (nunca sem papel) e a mensagem manda conferir", async () => {
-    await withTx(async (c) => {
-      await preparaComAuditoria(c, { alvo: true });
-      await forca(c, "NOT (tabela = 'user_roles' AND acao = 'excluir')");
-      const m = await msg(roda("admin", "updateUser", TROCA, SUPER));
-      expect(m).toMatch(/papel novo ficou gravado junto com o anterior: confira o usuário/);
-      expect(await papeis(c, ALVO)).toEqual(["tenant_admin", "user"]);
+      expect(m).toContain(`o login já mudou para o e-mail NOVO (${EMAIL_ALVO})`);
+      expect(m).toContain(`não foi possível devolvê-lo ao antigo (falha de teste: o Auth nao devolveu o e-mail)`);
+      expect(m).toContain(`a pessoa deve usar o e-mail ${EMAIL_ALVO}, mesmo que a lista mostre ${ALVO}@teste`);
+      expect(m).toMatch(/peça a um administrador do sistema para devolver o e-mail do login para/);
+      const depois = await estadoDe(c, ALVO);
+      expect(depois.users).toEqual(antes.users);
+      expect(depois.papeis).toEqual(antes.papeis);
+      expect(depois.emailNoAuth).toBe(EMAIL_ALVO); // é este o e-mail que vale para entrar, como a mensagem diz
     });
   });
 
@@ -642,19 +731,38 @@ d("5. Auditoria recusando: o servidor para no primeiro erro e nunca deixa o usu�
     });
   });
 
-  it("criar usuário com o papel recusado: o que entrou é desfeito COM o autor (papel, users, login) e a mensagem diz que o usuário não foi criado", async () => {
+  it("M4 — excluir: só o Auth falha (o banco já apagou tudo): a mensagem diz que o login ficou, qual é (e-mail e id) e quem resolve; nada é dito de 'tentar de novo'", async () => {
+    await withTx(async (c) => {
+      await preparaComAuditoria(c, { alvo: true });
+      h.st.falhaDeleteUser = true;
+      const m = await msg(roda("admin", "deleteUser", { user_id: ALVO, salvar_id: SV }, SUPER));
+      expect(m).toContain("falha de teste: o Auth nao apagou o login");
+      expect(m).toContain("o cadastro, o papel e as permissões já foram apagados");
+      expect(m).toContain(`o login (${ALVO}@teste) ficou no Auth (id ${ALVO})`);
+      expect(m).toContain(`peça a um administrador do sistema para remover o login ${ALVO}`);
+      expect(m).toContain('"Tentar de novo" não funciona por aqui');
+      // o banco: tudo apagado, com o autor e o clique; o Auth: só o login ficou
+      for (const t of ["users", "user_roles", "user_permissions"]) expect(await n(c, `SELECT 1 FROM public.${t} WHERE ${t === "users" ? "id" : "user_id"} = $1`, [ALVO])).toBe(0);
+      expect(await n(c, "SELECT 1 FROM auth.users WHERE id = $1", [ALVO])).toBe(1);
+      const ls = await porClique(c, SV);
+      expect(chaves(ls)).toEqual(["user_permissions:excluir", "user_permissions:excluir", "user_roles:excluir", "users:excluir"]);
+      for (const l of ls) expect(l.user_id).toBe(SUPER);
+    });
+  });
+
+  it("criar usuário com o papel recusado: NADA do cadastro entra; o papel que o Auth gravou sai COM o autor e depois o login; a mensagem diz que o usuário não foi criado", async () => {
     await withTx(async (c) => {
       await preparaComAuditoria(c);
       await forca(c, `NOT (tabela = 'user_roles' AND acao = 'criar' AND descricao LIKE '%"tenant_admin"')`); // o 'user' que o GoTrue grava no createUser passa; o papel do handler não
       const m = await msg(roda("admin", "createTenantUser", { email: "recusa-audg@teste.com", password: "123456", nome: "Recusa", tenant_id: T, role: "tenant_admin", salvar_id: SV }, SUPER));
-      expect(m.startsWith("auditoria_obrigatoria: user_roles")).toBe(true);
       expect(m).toBe("auditoria_obrigatoria: user_roles — o usuário não foi criado.");
       expect(await n(c, "SELECT 1 FROM auth.users WHERE email = 'recusa-audg@teste.com'")).toBe(0);
-      expect(await n(c, "SELECT 1 FROM public.users WHERE email = 'recusa-audg@teste.com'")).toBe(0);
-      // o que o desfazer apagou saiu com o super admin e o mesmo clique
+      expect(await n(c, "SELECT 1 FROM public.users WHERE email = 'recusa-audg@teste.com'")).toBe(0); // o cadastro nunca existiu (tudo ou nada)
+      // o que sobrou do Auth foi desfeito COM o super admin e o mesmo clique: só o papel 'user' do GoTrue (o `users` nem chegou a entrar)
       const ls = await porClique(c, SV);
-      expect(chaves(ls)).toContain("users:excluir");
+      expect(chaves(ls)).toEqual(["user_roles:excluir"]);
       for (const l of ls) expect(l.user_id).toBe(SUPER);
+      expect(await n(c, "SELECT 1 FROM public.audit_log WHERE origem = 'sistema' AND acao = 'excluir' AND tabela IN ('users','user_roles')")).toBe(0);
     });
   });
 
@@ -672,50 +780,233 @@ d("5. Auditoria recusando: o servidor para no primeiro erro e nunca deixa o usu�
     });
   });
 
-  it("criar usuário com o papel recusado E o desfazer do papel também: NÃO apaga o login (a cascata dele não teria autor) e avisa 'criado pela metade'", async () => {
+  it("criar usuário com o papel recusado E o desfazer do papel também: NÃO apaga o login (a cascata dele não teria autor) e diz qual login ficou e quem o remove", async () => {
     await withTx(async (c) => {
       await preparaComAuditoria(c);
       await forca(c, `NOT (tabela = 'user_roles' AND ((acao = 'criar' AND descricao LIKE '%"tenant_admin"') OR acao = 'excluir'))`);
       const m = await msg(roda("admin", "createTenantUser", { email: "metade-audg@teste.com", password: "123456", nome: "Metade", tenant_id: T, role: "tenant_admin", salvar_id: SV }, SUPER));
-      expect(m.startsWith("auditoria_obrigatoria: user_roles")).toBe(true);
-      expect(m).toMatch(/criado pela metade/);
-      expect(await n(c, "SELECT 1 FROM auth.users WHERE email = 'metade-audg@teste.com'")).toBe(1); // continua: o super admin o exclui na lista, com autor
+      expect(m.startsWith("auditoria_obrigatoria: user_roles — ")).toBe(true);
+      expect(m).toMatch(/o papel que o login recebeu ao nascer não pôde ser apagado \(auditoria_obrigatoria: user_roles\)/);
+      expect(m).toMatch(/ficou no Auth sem cadastro \(não dá acesso a nada, mas segura o e-mail\): peça a um administrador do sistema para removê-lo/);
+      expect(await n(c, "SELECT 1 FROM auth.users WHERE email = 'metade-audg@teste.com'")).toBe(1); // o login fica; o cadastro nunca existiu
+      expect(await n(c, "SELECT 1 FROM public.users WHERE email = 'metade-audg@teste.com'")).toBe(0);
       expect(await n(c, "SELECT 1 FROM public.audit_log WHERE origem = 'sistema' AND tabela = 'users' AND acao = 'excluir'")).toBe(0);
     });
   });
 });
 
+// ───────────────────────── 6. a resposta se perde DEPOIS de gravar (gravou e devolveu erro) ─────────────────────────
+// Rodada 1 (I1/M6): "deu erro" não quer dizer "não gravou". O servidor relê o que ficou gravado e responde por isso; não desfaz às cegas.
+d("6. Gravou e devolveu erro: o servidor relê o estado e responde pelo que ficou — sem desfazer nada", () => {
+  const papeis = async (c: Client, uid: string) => (await c.query("SELECT role::text AS role FROM public.user_roles WHERE user_id = $1", [uid])).rows.map((r) => r.role as string).sort();
+  const perde = (alvo: string, como: "erro" | "lanca" = "erro", restam = 1) => (h.st.perde = { alvo, como, restam });
+  const msg = async (p: Promise<unknown>) => ((await p.then(() => null, (e) => e)) as Error | null)?.message ?? "";
+  const PEDIDO = { nome: "Alvo AUDG", email: EMAIL_ALVO, tenant_id: T, salvar_id: SV };
+  /** O alvo já é admin da loja (cadastro e papel), semeado sem passar pelo servidor. */
+  const alvoAdmin = async (c: Client) => {
+    await c.query("UPDATE public.users SET role = 'tenant_admin' WHERE id = $1", [ALVO]);
+    await c.query("DELETE FROM public.user_roles WHERE user_id = $1", [ALVO]);
+    await c.query("INSERT INTO public.user_roles (user_id, role) VALUES ($1, 'tenant_admin')", [ALVO]);
+  };
+
+  for (const como of ["erro", "lanca"] as const) {
+    const quando = como === "erro" ? "o banco devolve erro (resposta perdida)" : "a conexão cai (exceção de rede)";
+    it(`editar — promover (${quando}): o banco gravou → o servidor relê, vê o pedido cumprido e responde ok; e-mail do Auth NÃO é devolvido; a auditoria sai 1× com o autor`, async () => {
+      await withTx(async (c) => {
+        await preparaComAuditoria(c, { alvo: true });
+        perde("rpc:admin_trocar_acesso", como);
+        expect(await roda("admin", "updateUser", { ...PEDIDO, user_id: ALVO, role: "tenant_admin" }, SUPER)).toEqual({ ok: true });
+        expect(h.st.perde!.restam).toBe(0); // a perda realmente aconteceu
+        expect(await papeis(c, ALVO)).toEqual(["tenant_admin"]);
+        expect((await um<{ role: string }>(c, "SELECT role FROM public.users WHERE id = $1", [ALVO])).role).toBe("tenant_admin");
+        expect(h.st.authUpdates).toEqual([{ id: ALVO, email: EMAIL_ALVO }]); // só a ida: nada devolvido
+        const ls = await porClique(c, SV);
+        expect(chaves(ls)).toEqual(["user_roles:criar", "user_roles:excluir", "users:editar"]);
+        for (const l of ls) expect(l.user_id).toBe(SUPER);
+      });
+    });
+
+    it(`editar — rebaixar (${quando}): idem; fica 1 papel só e a loja é a pedida`, async () => {
+      await withTx(async (c) => {
+        await preparaComAuditoria(c, { alvo: true });
+        await alvoAdmin(c);
+        perde("rpc:admin_trocar_acesso", como);
+        expect(await roda("admin", "updateUser", { ...PEDIDO, user_id: ALVO, role: "user", tenant_id: OUTRA_LOJA }, SUPER)).toEqual({ ok: true });
+        expect(await papeis(c, ALVO)).toEqual(["user"]);
+        expect((await um<{ role: string; t: string }>(c, "SELECT role, tenant_id::text AS t FROM public.users WHERE id = $1", [ALVO]))).toEqual({ role: "user", t: OUTRA_LOJA });
+        expect(chaves(await porClique(c, SV))).toEqual(["user_roles:criar", "user_roles:excluir", "users:editar"]);
+      });
+    });
+
+    it(`criar (${quando}): o banco gravou o cadastro → responde ok com o id e NÃO apaga o login (nem o papel) do Auth`, async () => {
+      await withTx(async (c) => {
+        await preparaComAuditoria(c);
+        perde("rpc:admin_trocar_acesso", como);
+        const r = await roda("admin", "createTenantUser", { email: "perdeu-audg@teste.com", password: "123456", nome: "Perdeu", tenant_id: T, role: "tenant_admin", salvar_id: SV }, SUPER);
+        expect(r.id).toMatch(/^[0-9a-f-]{36}$/);
+        expect(await n(c, "SELECT 1 FROM auth.users WHERE id = $1", [r.id])).toBe(1);
+        expect(await n(c, "SELECT 1 FROM public.users WHERE id = $1 AND role = 'tenant_admin' AND tenant_id = $2", [r.id, T])).toBe(1);
+        expect(await papeis(c, r.id)).toEqual(["tenant_admin"]);
+        const ls = await porClique(c, SV);
+        expect(chaves(ls)).toEqual(["user_roles:criar", "user_roles:excluir", "users:criar"]);
+        for (const l of ls) expect(l.user_id).toBe(SUPER);
+        expect(await n(c, "SELECT 1 FROM public.audit_log WHERE tabela = 'users' AND acao = 'excluir' AND registro_id = $1", [r.id])).toBe(0); // nada foi apagado às cegas
+      });
+    });
+  }
+
+  it("criar o usuário da LOJA (createStoreUser) com a resposta perdida: mesmo caminho — responde ok, o login fica, o autor é o admin da loja", async () => {
+    await withTx(async (c) => {
+      await preparaComAuditoria(c);
+      perde("rpc:admin_trocar_acesso");
+      const r = await roda("tenant", "createStoreUser", { nome: "Da Loja Perdeu", email: "lojaperdeu-audg@teste.com", password: "123456", salvar_id: SV }, ADMIN);
+      expect(await n(c, "SELECT 1 FROM auth.users WHERE id = $1", [r.id])).toBe(1);
+      expect(await papeis(c, r.id)).toEqual(["user"]);
+      const ls = await porClique(c, SV);
+      expect(chaves(ls)).toEqual(["users:criar"]);
+      expect(ls[0].user_id).toBe(ADMIN);
+    });
+  });
+
+  it("apagar (a resposta do `users` se perde depois de apagar): o servidor diz 'tente de novo'; tentar de novo termina, o Auth sai por último e a auditoria tem tudo com o autor, sem repetir", async () => {
+    await withTx(async (c) => {
+      await preparaComAuditoria(c, { alvo: true });
+      perde("users:delete");
+      const m = await msg(roda("admin", "deleteUser", { user_id: ALVO, salvar_id: SV }, SUPER));
+      expect(m).toMatch(/o usuário não foi excluído por completo; tente de novo/);
+      // o banco apagou mesmo assim; o login do Auth continua (só é chamado depois de tudo gravado)
+      expect(await n(c, "SELECT 1 FROM public.users WHERE id = $1", [ALVO])).toBe(0);
+      expect(await n(c, "SELECT 1 FROM auth.users WHERE id = $1", [ALVO])).toBe(1);
+      // tentar de novo: os passos já feitos não apagam nada (e não geram linha); o Auth sai
+      expect(await roda("admin", "deleteUser", { user_id: ALVO, salvar_id: SV }, SUPER)).toEqual({ ok: true });
+      expect(await n(c, "SELECT 1 FROM auth.users WHERE id = $1", [ALVO])).toBe(0);
+      const ls = await porClique(c, SV);
+      expect(chaves(ls)).toEqual(["user_permissions:excluir", "user_permissions:excluir", "user_roles:excluir", "users:excluir"]);
+      for (const l of ls) expect(l.user_id).toBe(SUPER);
+    });
+  });
+
+  it("apagar o papel (a resposta do `user_roles` se perde): 'tente de novo'; na repetição só falta o `users` e o Auth — nada fica sem autor", async () => {
+    await withTx(async (c) => {
+      await preparaComAuditoria(c, { alvo: true });
+      perde("user_roles:delete");
+      const m = await msg(roda("admin", "deleteUser", { user_id: ALVO, salvar_id: SV }, SUPER));
+      expect(m).toMatch(/a resposta do banco se perdeu .*o usuário não foi excluído por completo; tente de novo/);
+      expect(await n(c, "SELECT 1 FROM public.user_roles WHERE user_id = $1", [ALVO])).toBe(0); // o banco apagou
+      expect(await n(c, "SELECT 1 FROM public.users WHERE id = $1", [ALVO])).toBe(1); // e parou ali: o cadastro e o login continuam
+      expect(await n(c, "SELECT 1 FROM auth.users WHERE id = $1", [ALVO])).toBe(1);
+      expect(await roda("admin", "deleteUser", { user_id: ALVO, salvar_id: SV }, SUPER)).toEqual({ ok: true });
+      expect(await n(c, "SELECT 1 FROM public.audit_log WHERE origem = 'sistema' AND acao = 'excluir' AND registro_id = $1", [ALVO])).toBe(0);
+      const fora = (await c.query(`SELECT tabela, acao FROM public.audit_log WHERE salvar_id = $1 AND (user_id IS DISTINCT FROM $2 OR origem <> 'pessoa')`, [SV, SUPER])).rows;
+      expect(fora).toEqual([]);
+    });
+  });
+});
+
+// ───────────────────────── 7. M3: a saída para excluir um super admin funciona de verdade ─────────────────────────
+d("7. Super admin não se exclui direto: trocar o papel para Usuário (Editar) e só depois excluir — o caminho que a mensagem manda", () => {
+  it("deleteUser recusa e diz o caminho; updateUser rebaixa (1 papel, loja pedida); deleteUser então exclui, tudo com o autor", async () => {
+    await withTx(async (c) => {
+      await preparaComAuditoria(c, { alvo: true });
+      // o alvo vira super admin global (semeado calado: sem gatilhos)
+      await c.query("SET LOCAL session_replication_role = replica");
+      await c.query("UPDATE public.users SET role = 'super_admin', tenant_id = NULL WHERE id = $1", [ALVO]);
+      await c.query("DELETE FROM public.user_roles WHERE user_id = $1", [ALVO]);
+      await c.query("INSERT INTO public.user_roles (user_id, role) VALUES ($1, 'super_admin')", [ALVO]);
+      await c.query("SET LOCAL session_replication_role = origin");
+
+      const m = ((await roda("admin", "deleteUser", { user_id: ALVO, salvar_id: SV }, SUPER).then(() => null, (e) => e)) as Error).message;
+      expect(m).toBe("Não é permitido excluir um super_admin. Para excluí-lo, primeiro troque o papel dele para Usuário (Editar) e só depois exclua.");
+      expect(await n(c, "SELECT 1 FROM public.users WHERE id = $1", [ALVO])).toBe(1); // nada foi apagado
+
+      const SV2 = UID(691);
+      await roda("admin", "updateUser", { user_id: ALVO, nome: "Alvo AUDG", email: EMAIL_ALVO, tenant_id: T, role: "user", salvar_id: SV2 }, SUPER);
+      expect((await um<{ role: string; t: string }>(c, "SELECT role, tenant_id::text AS t FROM public.users WHERE id = $1", [ALVO]))).toEqual({ role: "user", t: T });
+      expect((await c.query("SELECT role::text AS role FROM public.user_roles WHERE user_id = $1", [ALVO])).rows).toEqual([{ role: "user" }]);
+
+      const SV3 = UID(692);
+      expect(await roda("admin", "deleteUser", { user_id: ALVO, salvar_id: SV3 }, SUPER)).toEqual({ ok: true });
+      for (const t of ["users", "user_roles", "user_permissions"]) expect(await n(c, `SELECT 1 FROM public.${t} WHERE ${t === "users" ? "id" : "user_id"} = $1`, [ALVO])).toBe(0);
+      expect(await n(c, "SELECT 1 FROM auth.users WHERE id = $1", [ALVO])).toBe(0);
+      for (const sv of [SV2, SV3]) for (const l of await porClique(c, sv)) expect(l.user_id).toBe(SUPER);
+    });
+  });
+});
+
 // ───────────────────────── 4. bancos mais antigos (o site novo sobe antes da chave ser ligada) ─────────────────────────
+// O site novo EXIGE a função `admin_trocar_acesso` (680000); a 680000 não depende da base de auditoria (610000+). Estes casos aplicam a 680000 e
+// deixam a base de auditoria no estado antigo: o cabeçalho a mais é ignorado e as telas funcionam igual. O último caso é o site novo SEM a 680000.
 d("4. Site novo com banco mais antigo: o cabeçalho a mais é ignorado e as telas funcionam igual", () => {
-  it("banco ANTES da 620000 (610000 viva): criar, editar, desativar, trocar de loja e excluir funcionam; o autor é só o que o fn_audit antigo sabe", async () => {
+  it("banco ANTES da 620000 (610000 viva): criar, editar, desativar, trocar de loja, SAIR da loja, trocar a senha e excluir funcionam; o autor é só o que o fn_audit antigo sabe", async () => {
     await withTx(async (c) => {
       h.st.c = c;
       await voltaAudgSePreciso(c);
       await aplicaAudg(c, "610000", { pular600: true });
+      await aplica680(c);
       await semeia(c, { alvo: true });
       await roda("admin", "createTenantUser", { email: "ant@teste.com", password: "123456", nome: "Ant", tenant_id: T, role: "user", salvar_id: SV }, SUPER);
       await roda("admin", "updateUser", { user_id: ALVO, nome: "Alvo 3", email: EMAIL_ALVO, tenant_id: T, role: "tenant_admin" }, SUPER);
+      expect((await c.query("SELECT role::text AS role FROM public.user_roles WHERE user_id = $1", [ALVO])).rows).toEqual([{ role: "tenant_admin" }]);
       await roda("admin", "toggleUserAtivo", { user_id: ALVO, ativo: false }, SUPER);
       expect(await roda("admin", "setActiveTenant", { tenant_id: OUTRA_LOJA }, SUPER)).toEqual({ ok: true }); // `_audit_acao` existe (610000), só grava sem o autor novo
+      expect(await roda("admin", "setActiveTenant", { tenant_id: null }, SUPER)).toEqual({ ok: true }); // "Saiu"
+      expect((await um<{ t: string | null }>(c, "SELECT tenant_id::text AS t FROM public.users WHERE id = $1", [SUPER])).t).toBeNull();
+      expect(await roda("admin", "resetUserPassword", { user_id: ALVO, new_password: "senha-antiga-9" }, SUPER)).toEqual({ ok: true });
       await roda("admin", "deleteUser", { user_id: ALVO }, SUPER);
       expect((await um<{ n: string }>(c, "SELECT count(*) AS n FROM public.users WHERE id = $1", [ALVO])).n).toBe("0");
       expect((await um<{ n: string }>(c, "SELECT count(*) AS n FROM public.audit_log WHERE tabela = 'users'")).n).not.toBe("0");
     });
   });
 
-  it("banco ANTES da 610000 (sem `_audit_acao` nem colunas novas): tudo funciona; a frase 'Entrou na loja' é pulada sem derrubar a troca", async () => {
+  it("banco ANTES da 610000 (sem `_audit_acao` nem colunas novas): tudo funciona (inclusive trocar a senha e sair da loja); as frases 'Entrou/Saiu/Trocou a senha' são puladas sem derrubar a ação", async () => {
     await withTx(async (c) => {
       h.st.c = c;
       await dropAudgSePreciso(c);
       expect((await um<{ ok: boolean }>(c, "SELECT to_regprocedure('public._audit_acao(text,text,text,uuid,uuid,text,jsonb,boolean)') IS NULL AS ok")).ok).toBe(true);
+      await aplica680(c);
       await semeia(c, { alvo: true });
       const log = vi.spyOn(console, "error").mockImplementation(() => {});
       expect(await roda("admin", "setActiveTenant", { tenant_id: OUTRA_LOJA, salvar_id: SV }, SUPER)).toEqual({ ok: true });
       expect((await um<{ t: string }>(c, "SELECT tenant_id::text AS t FROM public.users WHERE id = $1", [SUPER])).t).toBe(OUTRA_LOJA);
       expect(log.mock.calls.map((x) => String(x[1] ?? x[0])).join(" ")).toMatch(/_audit_acao|does not exist/);
       expect(JSON.stringify(log.mock.calls)).not.toContain(CHAVE);
-      await roda("admin", "createTenantUser", { email: "ant2@teste.com", password: "123456", nome: "Ant 2", tenant_id: T, role: "user" }, SUPER);
+      expect(await roda("admin", "setActiveTenant", { tenant_id: null, salvar_id: SV }, SUPER)).toEqual({ ok: true }); // "Saiu": a frase é pulada, a saída vale
+      expect((await um<{ t: string | null }>(c, "SELECT tenant_id::text AS t FROM public.users WHERE id = $1", [SUPER])).t).toBeNull();
+      expect(await roda("admin", "resetUserPassword", { user_id: ALVO, new_password: "senha-antiga-9", salvar_id: SV }, SUPER)).toEqual({ ok: true });
+      expect(JSON.stringify(log.mock.calls)).not.toMatch(/senha-antiga/);
+      await roda("admin", "createTenantUser", { email: "ant2@teste.com", password: "123456", nome: "Ant 2", tenant_id: T, role: "tenant_admin" }, SUPER);
+      await roda("admin", "updateUser", { user_id: ALVO, nome: "Alvo 4", email: EMAIL_ALVO, tenant_id: T, role: "tenant_admin" }, SUPER);
       await roda("admin", "deleteUser", { user_id: ALVO }, SUPER);
+      // sem a base de auditoria não há `audit_falhas`: a recusa do registro nem existe, e nada dá erro por causa disso
+      expect(await n(c, "SELECT 1 FROM public.users WHERE id = $1", [ALVO])).toBe(0);
+    });
+  });
+
+  it("site novo SEM a 680000 (o banco ainda não recebeu a função): criar e editar dizem `acesso_funcao_ausente` e o que ficou; nada é gravado pela metade e o e-mail do Auth volta", async () => {
+    await withTx(async (c) => {
+      h.st.c = c;
+      await voltaAudgSePreciso(c);
+      await aplicaAudg(c, "620000", { pular600: true });
+      await semeia(c, { alvo: true });
+      expect((await um<{ ok: boolean }>(c, "SELECT to_regprocedure('public.admin_trocar_acesso(uuid,text,uuid,text,text,boolean)') IS NULL AS ok")).ok).toBe(true);
+
+      // criar: o login nasce, o cadastro não grava → o servidor desfaz o login (e o papel do Auth, com autor) e diz o que falta
+      const m1 = ((await roda("admin", "createTenantUser", { email: "semfuncao-audg@teste.com", password: "123456", nome: "Sem função", tenant_id: T, role: "tenant_admin", salvar_id: SV }, SUPER).then(() => null, (e) => e)) as Error).message;
+      expect(m1.startsWith("acesso_funcao_ausente: ")).toBe(true);
+      expect(m1).toMatch(/avise o suporte: a atualização do banco está pendente/);
+      expect(m1).toMatch(/o usuário não foi criado\.$/);
+      expect(await n(c, "SELECT 1 FROM auth.users WHERE email = 'semfuncao-audg@teste.com'")).toBe(0);
+      expect(await n(c, "SELECT 1 FROM public.users WHERE email = 'semfuncao-audg@teste.com'")).toBe(0);
+
+      // editar: nada muda no banco e o e-mail do Auth volta ao de antes
+      const antes = (await um<{ role: string; email: string }>(c, "SELECT role, email FROM public.users WHERE id = $1", [ALVO]));
+      const m2 = ((await roda("admin", "updateUser", { user_id: ALVO, nome: "Alvo AUDG", email: EMAIL_ALVO, tenant_id: T, role: "tenant_admin", salvar_id: UID(691) }, SUPER).then(() => null, (e) => e)) as Error).message;
+      expect(m2.startsWith("acesso_funcao_ausente: ")).toBe(true);
+      expect(m2).toMatch(/nada foi alterado/);
+      expect(m2).toMatch(/avise o suporte: a atualização do banco está pendente/);
+      expect(await um(c, "SELECT role, email FROM public.users WHERE id = $1", [ALVO])).toEqual(antes);
+      expect((await um<{ email: string }>(c, "SELECT email FROM auth.users WHERE id = $1", [ALVO])).email).toBe(`${ALVO}@teste`);
+      expect((await c.query("SELECT role::text AS role FROM public.user_roles WHERE user_id = $1", [ALVO])).rows).toEqual([{ role: "user" }]);
     });
   });
 });

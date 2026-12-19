@@ -32,7 +32,7 @@ export const createStoreUser = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const tenantId = await assertTenantAdmin(context.supabase, context.userId);
-    const { supabaseAdminComo, garantirPapelUnico, desfazerUsuarioCriado } = await import("@/integrations/supabase/client.server");
+    const { supabaseAdminComo, trocarAcesso, ErroDeAcesso, mensagemDaCriacaoRecusada } = await import("@/integrations/supabase/client.server");
     // Cliente de serviço COM AUTOR (Auditoria global, D1): o autor é quem está logado, o clique é um só neste handler.
     const db = supabaseAdminComo(context.userId, data.salvar_id);
 
@@ -45,27 +45,15 @@ export const createStoreUser = createServerFn({ method: "POST" })
     if (authErr || !created.user) throw new Error(authErr?.message ?? "Erro ao criar usuário");
 
     const uid = created.user.id;
-    const { error: uErr } = await db.from("users").insert({
-      id: uid,
-      tenant_id: tenantId,
-      nome: data.nome,
-      email: data.email,
-      role: "user",
-      ativo: true,
-    });
-    if (uErr) {
-      // O banco recusou o cadastro: desfaz o login recém-criado COM autor (o papel que o Auth já gravou sai antes; a cascata do Auth não tem autor).
-      const sobra = await desfazerUsuarioCriado(db, uid, false);
-      throw new Error(`${uErr.message} — ${sobra ?? "o usuário não foi criado."}`);
-    }
-    // O papel "user" (o `handle_new_user` do Auth já pode ter gravado): garante 1 só papel, sem nunca ficar sem.
+    // O cadastro (users) e o papel "user" entram JUNTOS, numa transação só, pela função do banco (o `handle_new_user` do Auth já pode
+    // ter gravado o papel; a função deixa 1 só). Se a resposta se perder, o servidor relê e responde pelo que ficou gravado; só
+    // desfaz o login quando o cadastro NÃO foi gravado.
+    const pedido = { userId: uid, role: "user", tenantId, nome: data.nome, email: data.email };
     try {
-      await garantirPapelUnico(db, uid, "user");
+      await trocarAcesso(db, pedido, { criar: true });
     } catch (e: any) {
-      // Compensa: sem papel o usuário não acessa nada. Desfaz papel + users + auth (com autor, nesta ordem).
-      const sobra = await desfazerUsuarioCriado(db, uid);
-      const bruto = e?.bruto ?? e?.message ?? "Erro ao gravar o papel.";
-      throw new Error(`${bruto} — ${sobra ?? "o usuário não foi criado."}`);
+      if (!(e instanceof ErroDeAcesso)) throw e;
+      throw new Error(await mensagemDaCriacaoRecusada(db, pedido, e));
     }
     return { id: uid };
   });
@@ -84,7 +72,7 @@ export const deleteStoreUser = createServerFn({ method: "POST" })
 
     const { data: target, error: eAlvo } = await db
       .from("users")
-      .select("tenant_id, role")
+      .select("tenant_id, role, email")
       .eq("id", data.user_id)
       .maybeSingle();
     if (eAlvo) throw new Error(eAlvo.message);
@@ -96,7 +84,7 @@ export const deleteStoreUser = createServerFn({ method: "POST" })
     }
 
     // Para no primeiro erro e só apaga o login do Auth depois de tudo gravado (a cascata dele não tem autor).
-    await excluirUsuarioCompleto(db, data.user_id);
+    await excluirUsuarioCompleto(db, data.user_id, target.email);
     return { ok: true };
   });
 
