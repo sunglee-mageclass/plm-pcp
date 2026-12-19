@@ -1,10 +1,11 @@
 // GERADO por .superpowers/sdd/2026-12-18-deploy-b/mig/650-gera.py - NAO edite a mao (regere). md5 do pg_get_functiondef DEPOIS da 20261231650000 (Task 4 do deploy da Auditoria global).
+// MD5_650 = as funcoes NOVAS (ANTES ausente). MD5_650_ALTERADAS = as JA EXISTENTES que a 650000 redefine (a unica: historico_modelo, da 20261231120000), com o md5 de ANTES e de DEPOIS.
 export const MD5_650: Record<string, string> = {
   "public._auditoria_area(text)": "8ee7861b2df3a8b3aeadf4355534a1ea",
-  "public._auditoria_campo_sensivel(text,text)": "603f7775eecab6da9b4bdb9b9dcfb117",
-  "public._auditoria_sem_valor(text)": "6015d8b07910c3ae76e698e50fd41c40",
-  "public._auditoria_numjson_ok(text,text)": "1f3a33d954cb328b28f2df9bb5e8bfb5",
-  "public._auditoria_dados_mascarados(text,jsonb,integer)": "9fa66f4d249d319e2fd0daf70a3dd992",
+  "public._auditoria_campo_sensivel(text,text)": "c6d0f759294b4f8e1aed5e37c7250587",
+  "public._auditoria_sem_valor(text)": "8096efee36fd0f8d37072299331ecf85",
+  "public._auditoria_numjson_ok(text,text)": "d123abe20477c23ca402dc51fccf635d",
+  "public._auditoria_dados_mascarados(text,jsonb,integer)": "178a44acc89ac8fa82e41a2b1d8ea017",
   "public._auditoria_rotulo_ef(text,text)": "1b7467e4f96ba1ab45b4db1f10dff00d",
   "public._auditoria_descricao_segura(text,text,text,text)": "200b6e979a9117e1a2d8d70d266eb9ac",
   "public._auditoria_origem_ef(text,uuid)": "82c514c73786cc117e91f0d64434e027",
@@ -20,4 +21,7 @@ export const MD5_650: Record<string, string> = {
   "public.auditoria_listar(jsonb,jsonb,integer)": "67306c6e65933479a6b64829f869e43f",
   "public.auditoria_pessoas(uuid)": "996d490cefbf8243ef0869a850033e70",
   "public.auditoria_falhas_listar(integer,uuid)": "ab5c2139c88b80e1aee8c7a599f2a03d",
+};
+export const MD5_650_ALTERADAS: Record<string, { antes: string; depois: string }> = {
+  "public.historico_modelo(uuid)": { antes: "dc0828e89f5c166a0802b6d36ca60523", depois: "0068c1b72c42582d297ceed3b0791a5f" },
 };

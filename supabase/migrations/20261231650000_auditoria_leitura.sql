@@ -1,5 +1,5 @@
--- Auditoria global (Deploy B, Task 4, parte 1 de 2): a LEITURA da Auditoria por RPC, com a MASCARA de custo. SO ACRESCENTA: 20 funcoes NOVAS (nenhuma existia), nenhuma tabela
--- mudada, nenhum gatilho. Plano: docs/superpowers/plans/2026-12-18-auditoria-global.md (Task 4; D2, D3, D4, D9; RF-3, RF-4, RF-7) e desenho docs/superpowers/specs/2026-12-18-auditoria-global-design.md.
+-- Auditoria global (Deploy B, Task 4, parte 1 de 2): a LEITURA da Auditoria por RPC, com a MASCARA de custo. ACRESCENTA 20 funcoes NOVAS (nenhuma existia) e REDEFINE 1 funcao que ja existe
+-- (historico_modelo(uuid), abaixo); nenhuma tabela mudada, nenhum gatilho. Plano: docs/superpowers/plans/2026-12-18-auditoria-global.md (Task 4; D2, D3, D4, D9; RF-3, RF-4, RF-7) e desenho docs/superpowers/specs/2026-12-18-auditoria-global-design.md.
 --   PUBLICAS (EXECUTE authenticated + service_role; DEFINER, search_path=public; sem permissao = 42501 `sem_permissao_ver: auditoria`):
 --     auditoria_listar(_filtros jsonb, _cursor jsonb, _limite int)  - os GRUPOS (1 clique do Salvar = salvar_id; sem ele, mesma hora + pessoa + loja), do mais novo ao mais antigo, cursor estavel;
 --     auditoria_pessoas(_tenant_id uuid)                            - o filtro "Pessoa" (removidos incluidos; "Sistema" a parte);
@@ -11,17 +11,23 @@
 --   (em `dados`, na ficha do excluido, e a descricao/rotulo sem valor em dinheiro); a busca roda no MESMO texto que o perfil recebe (nao e oraculo). Tres crivos no `dados`: o NOME da
 --   chave (palavra de dinheiro); NUMERO ou JSON so passam se a chave esta na LISTA PERMITIDA (_auditoria_numjson_ok: 'tabela.coluna' ou o final do rotulo; fora da lista = some); e o
 --   dinheiro escrito dentro de TEXTO sai (_auditoria_sem_valor). Descricao sem algarismo passa inteira; com algarismo e remontada (linha.descricao_resumida avisa).
+--   A lista fechada das tabelas de dinheiro (parcelas, M.O., servicos e toda ocs_*) vale so para a chave do registro: coluna JSON que ja esta na lista permitida (grade_detalhe, parcelas de entrega, NFs como arquivo, plano de rolos) passa por inteiro e as chaves de DENTRO dela so caem pela palavra de dinheiro no nome.
 --   Resposta de auditoria_listar: {grupos, proximo_cursor {q, c, t}, mascarado, sistema_ocultas, busca_truncada}.
 --   AUXILIARES (EXECUTE so service_role): _auditoria_area, _auditoria_campo_sensivel, _auditoria_sem_valor, _auditoria_numjson_ok, _auditoria_dados_mascarados, _auditoria_rotulo_ef,
 --     _auditoria_descricao_segura, _auditoria_origem_ef, _auditoria_pessoa_nome, _auditoria_chave, _auditoria_verbo_ef, _auditoria_verbo_grupo (puras/IMMUTABLE); _auditoria_busca_modelos,
 --     _auditoria_pode_loja (STABLE); _auditoria_where, _auditoria_sql_chaves, _auditoria_sql_linhas (montam o SQL em TEXTO - o teste faz EXPLAIN do mesmo texto que a funcao executa).
+--   REDEFINIDA (a unica): historico_modelo(uuid) - o Historico do produto (Planejamento). CREATE OR REPLACE a partir do texto VIVO (o da 20261231120000), com 3 trocas exatas: variavel v_mask;
+--     a decisao da mascara UMA vez, fora da consulta; e o campo `dados` de TODA linha do registro de alteracoes (criar, editar, excluir; as linhas de ETAPA do kanban ficam como estao) por
+--     _auditoria_dados_mascarados quando v_mask. Quem nao e super admin, nem admin da
+--     loja, nem enxerga custos (_pode_ver_custos) ve o valor de custo/preco escondido: {"de":null,"para":null,"oculto":true} (numero/JSON fora da lista permitida tambem;
+--     dinheiro dentro de texto vira [valor oculto]). Etapas, ordem, gemeo e posse: iguais; quem ve custos e os admins recebem EXATAMENTE o resultado de antes. ACL: preservada (CREATE OR REPLACE).
 --   pg_trgm: CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA extensions (o indice trigram da 660000 usa extensions.gin_trgm_ops).
--- ACCEPTED-MD5 (md5 do pg_get_functiondef; todas NOVAS = ANTES ausente):
+-- ACCEPTED-MD5 (md5 do pg_get_functiondef; as 20 NOVAS = ANTES ausente; historico_modelo = a unica que ja existia):
 --   public._auditoria_area(text)  ANTES (ausente: funcao NOVA)  DEPOIS 8ee7861b2df3a8b3aeadf4355534a1ea
---   public._auditoria_campo_sensivel(text,text)  ANTES (ausente: funcao NOVA)  DEPOIS 603f7775eecab6da9b4bdb9b9dcfb117
---   public._auditoria_sem_valor(text)  ANTES (ausente: funcao NOVA)  DEPOIS 6015d8b07910c3ae76e698e50fd41c40
---   public._auditoria_numjson_ok(text,text)  ANTES (ausente: funcao NOVA)  DEPOIS 1f3a33d954cb328b28f2df9bb5e8bfb5
---   public._auditoria_dados_mascarados(text,jsonb,integer)  ANTES (ausente: funcao NOVA)  DEPOIS 9fa66f4d249d319e2fd0daf70a3dd992
+--   public._auditoria_campo_sensivel(text,text)  ANTES (ausente: funcao NOVA)  DEPOIS c6d0f759294b4f8e1aed5e37c7250587
+--   public._auditoria_sem_valor(text)  ANTES (ausente: funcao NOVA)  DEPOIS 8096efee36fd0f8d37072299331ecf85
+--   public._auditoria_numjson_ok(text,text)  ANTES (ausente: funcao NOVA)  DEPOIS d123abe20477c23ca402dc51fccf635d
+--   public._auditoria_dados_mascarados(text,jsonb,integer)  ANTES (ausente: funcao NOVA)  DEPOIS 178a44acc89ac8fa82e41a2b1d8ea017
 --   public._auditoria_rotulo_ef(text,text)  ANTES (ausente: funcao NOVA)  DEPOIS 1b7467e4f96ba1ab45b4db1f10dff00d
 --   public._auditoria_descricao_segura(text,text,text,text)  ANTES (ausente: funcao NOVA)  DEPOIS 200b6e979a9117e1a2d8d70d266eb9ac
 --   public._auditoria_origem_ef(text,uuid)  ANTES (ausente: funcao NOVA)  DEPOIS 82c514c73786cc117e91f0d64434e027
@@ -37,10 +43,13 @@
 --   public.auditoria_listar(jsonb,jsonb,integer)  ANTES (ausente: funcao NOVA)  DEPOIS 67306c6e65933479a6b64829f869e43f
 --   public.auditoria_pessoas(uuid)  ANTES (ausente: funcao NOVA)  DEPOIS 996d490cefbf8243ef0869a850033e70
 --   public.auditoria_falhas_listar(integer,uuid)  ANTES (ausente: funcao NOVA)  DEPOIS ab5c2139c88b80e1aee8c7a599f2a03d
+--   public.historico_modelo(uuid)  ANTES dc0828e89f5c166a0802b6d36ca60523  DEPOIS 0068c1b72c42582d297ceed3b0791a5f
 -- Guarda: a 600000 (_auditoria_pode) e a 610000 (colunas novas de audit_log, audit_falhas, _audit_verbo) existem; PG 16+ (pg_input_is_valid); pg_trgm, se ja instalado, esta no schema `extensions`; cada funcao
--- ou nao existe ou esta no DEPOIS (idempotente; texto desconhecido = P0001 `audg650_texto`, NADA muda). A guarda NAO cita md5 de nenhuma funcao de outra migration.
+-- ou nao existe ou esta no DEPOIS (idempotente; texto desconhecido = P0001 `audg650_texto`, NADA muda). A guarda cita o md5 de UMA funcao de outra migration: historico_modelo(uuid) tem de estar no
+-- ANTES (a 20261231120000 aplicada: `audg650_dep` se ausente) ou no DEPOIS desta (`audg650_texto` se for outro texto: nao se redefine por cima de texto desconhecido).
 -- ORDEM: depois da 610000/620000, ANTES da 660000 (indices) e do SITE (banco antes do site). Aplicar FORA de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>. NUNCA \i dentro de BEGIN...ROLLBACK (o COMMIT vaza).
--- Volta: supabase/rollback/20261231650000_auditoria_leitura_down.sql (apaga as 20 funcoes; a extensao fica).
+-- Volta: supabase/rollback/20261231650000_auditoria_leitura_down.sql (devolve o historico_modelo ao texto de ANTES e apaga as 20 funcoes; a extensao fica). LIFO: este _down roda ANTES do
+-- 20261231120000_down (que so aceita o texto de ANTES do historico_modelo e recusa por md5 se esta migration ainda estiver viva).
 SET client_encoding = 'UTF8';
 BEGIN;
 SET LOCAL lock_timeout = '1500ms';
@@ -66,6 +75,13 @@ BEGIN
      OR to_regclass('public.controle_qualidade') IS NULL OR to_regclass('public.users') IS NULL OR to_regclass('public.tenants') IS NULL THEN
     RAISE EXCEPTION 'audg650_dep: helpers/tabelas de base ausentes - nada foi mudado' USING ERRCODE = 'P0001';
   END IF;
+  IF to_regprocedure('public.historico_modelo(uuid)') IS NULL THEN
+    RAISE EXCEPTION 'audg650_dep: aplique a 20261231120000 (historico_modelo) antes - nada foi mudado' USING ERRCODE = 'P0001';
+  END IF;
+  v := md5(pg_get_functiondef(to_regprocedure('public.historico_modelo(uuid)')));
+  IF v NOT IN ('dc0828e89f5c166a0802b6d36ca60523', '0068c1b72c42582d297ceed3b0791a5f') THEN
+    RAISE EXCEPTION 'audg650_texto: historico_modelo(uuid) com texto desconhecido (md5 %) - nada foi mudado', v USING ERRCODE = 'P0001';
+  END IF;
   IF current_setting('server_version_num')::int < 160000 THEN
     RAISE EXCEPTION 'audg650_versao: precisa de PostgreSQL 16+ (pg_input_is_valid) - nada foi mudado' USING ERRCODE = 'P0001';
   END IF;
@@ -78,10 +94,10 @@ BEGIN
   END IF;
   FOR r IN SELECT * FROM (VALUES
       ('public._auditoria_area(text)', '8ee7861b2df3a8b3aeadf4355534a1ea', '_auditoria_area'),
-      ('public._auditoria_campo_sensivel(text,text)', '603f7775eecab6da9b4bdb9b9dcfb117', '_auditoria_campo_sensivel'),
-      ('public._auditoria_sem_valor(text)', '6015d8b07910c3ae76e698e50fd41c40', '_auditoria_sem_valor'),
-      ('public._auditoria_numjson_ok(text,text)', '1f3a33d954cb328b28f2df9bb5e8bfb5', '_auditoria_numjson_ok'),
-      ('public._auditoria_dados_mascarados(text,jsonb,integer)', '9fa66f4d249d319e2fd0daf70a3dd992', '_auditoria_dados_mascarados'),
+      ('public._auditoria_campo_sensivel(text,text)', 'c6d0f759294b4f8e1aed5e37c7250587', '_auditoria_campo_sensivel'),
+      ('public._auditoria_sem_valor(text)', '8096efee36fd0f8d37072299331ecf85', '_auditoria_sem_valor'),
+      ('public._auditoria_numjson_ok(text,text)', 'd123abe20477c23ca402dc51fccf635d', '_auditoria_numjson_ok'),
+      ('public._auditoria_dados_mascarados(text,jsonb,integer)', '178a44acc89ac8fa82e41a2b1d8ea017', '_auditoria_dados_mascarados'),
       ('public._auditoria_rotulo_ef(text,text)', '1b7467e4f96ba1ab45b4db1f10dff00d', '_auditoria_rotulo_ef'),
       ('public._auditoria_descricao_segura(text,text,text,text)', '200b6e979a9117e1a2d8d70d266eb9ac', '_auditoria_descricao_segura'),
       ('public._auditoria_origem_ef(text,uuid)', '82c514c73786cc117e91f0d64434e027', '_auditoria_origem_ef'),
@@ -204,7 +220,7 @@ BEGIN
     v_suf := btrim((regexp_match(v_n, ':\s([^:]*)$'))[1]);
   END IF;
   IF _tabela IN ('parcelas', 'parcelas_servico', 'modelo_servico_mo', 'producao_terceirizados') OR starts_with(_tabela, 'ocs_') THEN
-    RETURN NOT (v_c = ANY (ARRAY['id', 'tenant_id', 'created_at', 'updated_at', 'rev', 'tipo_oc', 'oc_tecido_id', 'oc_aviamento_id', 'oc_etiqueta_id', 'oc_p_acabado_id', 'oc_importado_id', 'oc_id', 'producao_terceirizado_id', 'empresa_id', 'representante_id', 'numero_parcela', 'dias_offset', 'data_vencimento', 'data_pagamento', 'comprovante_url', 'vencimento_manual', 'status', 'numero_pedido', 'numero', 'responsavel_id', 'responsavel_nome', 'data_pedido', 'data_prevista_entrega', 'data_prevista', 'data_entrega', 'data_nota_entrada', 'prazo_pagamento', 'quantidade_prazos', 'modelo_sugerido_url', 'observacoes_entrega', 'observacoes_defeitos', 'anexo_pedido_url', 'anexo_nf_url', 'nf_url', 'etiqueta_lavagem_urls', 'etiqueta_lavagem_url_1', 'etiqueta_lavagem_url_2', 'is_rolo', 'rolo_codigo', 'rolo_origem_item_id', 'rolo_rua', 'rolo_prateleira', 'recebimento_responsavel_id', 'recebimento_responsavel_nome', 'responsavel_recebimento_id', 'entrada', 'entrada_colecao_id', 'entrada_colecao', 'entrada_subcolecao', 'entrada_mes', 'entrada_ano', 'produto_acabado_id', 'produto_importado_id', 'nome_produto', 'grupo_id', 'categoria_id', 'subcategoria1_id', 'subcategoria2_id', 'ref_fornecedor', 'composicao', 'grade_proporcao', 'grade_detalhe', 'variantes', 'qtd_total', 'nota_fiscal', 'devolucao', 'revisao', 'ordem', 'rotulo', 'base', 'percentual', 'parcelas_entrega', 'artigo_id', 'artigo_numero', 'variante_tecido_id', 'quantidade_pedida', 'quantidade_recebida', 'cancelado', 'rendimento', 'estoque_zerado', 'cq_observacao', 'cq_ok', 'cq_alertar_estilo', 'cq_estilo_ok', 'cq_pendente_troca', 'cq_alerta_status', 'substitui_item_id', 'rolos_planejados', 'aviamento_id', 'variante_aviamento_id', 'etiqueta_id', 'variante_etiqueta_id', 'cad_id', 'categoria_terceirizado_id', 'ativo', 'quantidade_enviada', 'quantidade_defeito', 'data_enviado', 'data_entregue', 'observacao', 'aviamentos_enviados', 'interno', 'colaborador_id', 'tecidos_enviados', 'numero_parcelas', 'aprovado', 'detalhado', 'pt_data_saida', 'pt_data_entrada', 'pt_aprovacao', 'peca_foto', 'peca_foto_data', 'peca_foto_previsao', 'mo_linha_id', 'modelo_id', 'motivo_reprovacao', 'observacoes']) OR v_suf = ANY (ARRAY['aprovado', 'reprovado', 'pendente', 'motivo', 'servico', 'quantidade', 'quantidade pedida', 'quantidade recebida', 'cancelado', 'artigo', 'variante', 'cor', 'status']));
+    RETURN NOT (v_c = ANY (ARRAY['id', 'tenant_id', 'created_at', 'updated_at', 'rev', 'tipo_oc', 'oc_tecido_id', 'oc_aviamento_id', 'oc_etiqueta_id', 'oc_p_acabado_id', 'oc_importado_id', 'oc_id', 'producao_terceirizado_id', 'empresa_id', 'representante_id', 'numero_parcela', 'dias_offset', 'data_vencimento', 'data_pagamento', 'comprovante_url', 'vencimento_manual', 'status', 'numero_pedido', 'numero', 'responsavel_id', 'responsavel_nome', 'data_pedido', 'data_prevista_entrega', 'data_prevista', 'data_entrega', 'data_nota_entrada', 'prazo_pagamento', 'quantidade_prazos', 'modelo_sugerido_url', 'observacoes_entrega', 'observacoes_defeitos', 'anexo_pedido_url', 'anexo_nf_url', 'nf_url', 'etiqueta_lavagem_urls', 'etiqueta_lavagem_url_1', 'etiqueta_lavagem_url_2', 'is_rolo', 'rolo_codigo', 'rolo_origem_item_id', 'rolo_rua', 'rolo_prateleira', 'recebimento_responsavel_id', 'recebimento_responsavel_nome', 'responsavel_recebimento_id', 'entrada', 'entrada_colecao_id', 'entrada_colecao', 'entrada_subcolecao', 'entrada_mes', 'entrada_ano', 'produto_acabado_id', 'produto_importado_id', 'nome_produto', 'grupo_id', 'categoria_id', 'subcategoria1_id', 'subcategoria2_id', 'ref_fornecedor', 'composicao', 'grade_proporcao', 'grade_detalhe', 'variantes', 'qtd_total', 'nota_fiscal', 'devolucao', 'revisao', 'ordem', 'rotulo', 'base', 'percentual', 'parcelas_entrega', 'artigo_id', 'artigo_numero', 'variante_tecido_id', 'quantidade_pedida', 'quantidade_recebida', 'cancelado', 'rendimento', 'estoque_zerado', 'cq_observacao', 'cq_ok', 'cq_alertar_estilo', 'cq_estilo_ok', 'cq_pendente_troca', 'cq_alerta_status', 'substitui_item_id', 'rolos_planejados', 'aviamento_id', 'variante_aviamento_id', 'etiqueta_id', 'variante_etiqueta_id', 'cad_id', 'categoria_terceirizado_id', 'ativo', 'quantidade_enviada', 'quantidade_defeito', 'data_enviado', 'data_entregue', 'observacao', 'aviamentos_enviados', 'interno', 'colaborador_id', 'tecidos_enviados', 'numero_parcelas', 'aprovado', 'detalhado', 'pt_data_saida', 'pt_data_entrada', 'pt_aprovacao', 'peca_foto', 'peca_foto_data', 'peca_foto_previsao', 'mo_linha_id', 'modelo_id', 'motivo_reprovacao', 'observacoes', 'nfs', 'nf_historico', 'parcelas_recebimento', 'nf_entrada', 'nf_saida']) OR v_suf = ANY (ARRAY['aprovado', 'reprovado', 'pendente', 'motivo', 'servico', 'quantidade', 'quantidade pedida', 'quantidade recebida', 'cancelado', 'artigo', 'variante', 'cor', 'status', 'rendimento', 'rolos planejados', 'cq aprovado', 'cq alerta', 'cq observacao']));
   END IF;
   IF v_c = ANY (ARRAY['custo_fechado_em', 'custo_fechado_por_nome', 'preco_varejo_fechado_em', 'preco_varejo_fechado_por_nome', 'preco_atacado_fechado_em', 'preco_atacado_fechado_por_nome', 'custo_terceirizados_aprovado']) THEN
     RETURN false;
@@ -222,14 +238,17 @@ CREATE OR REPLACE FUNCTION public._auditoria_sem_valor(_t text)
 AS $function$
 BEGIN
   -- Tira de um TEXTO LIVRE (rotulo, descricao, texto dentro de dados) os valores em dinheiro: simbolo de moeda + numero, palavra de dinheiro (ate 2 palavras no meio:
-  -- 'custo unitario 12,50', 'valor total 1200', 'preco final: 99') + numero, numero + palavra de moeda. Numero solto dentro de nome ('Crinol 1,40m', '00001654/18.08') e data
-  -- ('custo fechado em 15/12/2026') NAO sao tocados. Pura.
+  -- 'custo unitario 12,50', 'valor total 1200', 'preco final: 99') + numero, numero + palavra de moeda. Depois da palavra de dinheiro o numero some INTEIRO (separador de
+  -- milhar/decimal e a '/unidade' junto: 'preco 12,50/m', 'custo 1.250,00/kg'); so se poupa o que tem FORMA DE DATA (d/m, dd/mm, dd/mm/aa, dd/mm/aaaa, dia 1-31 e mes 1-12,
+  -- sem digito, '/' ou ',digito' depois): 'valor de 12/05/2026', 'preco de 12/05 a 13/05'. Na duvida, esconde ('custo: 10/100'). A data e decidida por um teste ANTES do numero
+  -- (lookahead no inicio), nunca por um teste no fim: o recuo do regex deixava um pedaco do valor para tras. O mesmo vale para MEDIDA (numero + cm ou mm: 'margem de costura 1,5cm', 'valor 12 mm' nao e dinheiro): outro teste ANTES do numero, ao lado do da data, senao o regex recuaria e esconderia so o '1' de '12 cm'. Numero solto dentro de nome ('Crinol 1,40m', '00001654/18.08') sem
+  -- palavra de dinheiro NAO e tocado. Pura.
   IF _t IS NULL THEN
     RETURN NULL;
   END IF;
   RETURN regexp_replace(regexp_replace(regexp_replace(_t,
     '(R\$|US\$|U\$|' || chr(8364) || '|\$)\s*-?\d[0-9.,]*', '[valor oculto]', 'gi'),
-    '\m(pre[c' || chr(231) || chr(199) || ']o|custo|valor|markup|desconto|multa|frete|margem|moeda)s?\M(\s+(de|do|da|para|em|[^[:space:][:digit:][:punct:]]{1,20})){0,2}\s*[:=]?\s*-?\d[0-9.,]*(?![0-9/])', '[valor oculto]', 'gi'),
+    '\m(pre[c' || chr(231) || chr(199) || ']o|custo|valor|markup|desconto|multa|frete|margem|moeda)s?\M(\s+(de|do|da|para|em|[^[:space:][:digit:][:punct:]]{1,20})){0,2}\s*[:=]?\s*[(\[]?\s*(?!(0?[1-9]|[12][0-9]|3[01])/(0?[1-9]|1[0-2])(/([0-9]{4}|[0-9]{2}))?(?![0-9/]|[.,][0-9]))(?!-?\d+([.,]\d+)?\s*(cm|mm)\M)-?\d[0-9.,]*(/[^[:space:];)]*)?', '[valor oculto]', 'gi'),
     '-?\d[0-9.,]*\s*(reais|real|dolares|dolar|usd|brl|eur|euros)\M', '[valor oculto]', 'gi');
 END
 $function$;
@@ -255,7 +274,7 @@ BEGIN
   END IF;
   v_k := btrim(_chave);
   IF v_k ~ '^[a-z_][a-z0-9_]*$' THEN
-    RETURN (_tabela || '.' || v_k) = ANY (ARRAY['artigos.largura_estimada', 'artigos.rendimento', 'artigos.rev', 'aviamentos.largura_exata', 'aviamentos.largura_exata_vazado', 'cad.deficit_corte', 'cad.proporcoes_replanejadas', 'cad.rev', 'categorias_produto.sla_oficina', 'categorias_terceirizado.ordem', 'colecoes.otb_rev', 'colecoes.plan_rev', 'controle_qualidade.datas_conserto_pos', 'controle_qualidade.fotografado_variantes', 'controle_qualidade.fotografado_variantes_pos', 'controle_qualidade.pecas_faltantes', 'controle_qualidade.pecas_incompletas', 'controle_qualidade.pecas_sem_etiqueta', 'controle_qualidade.rev', 'controle_qualidade.shooting_variantes', 'direcionamento.ecommerce', 'direcionamento.ecommerce_total', 'direcionamento.grade_real_total', 'direcionamento.loja_fisica', 'direcionamento.loja_fisica_total', 'direcionamento.real', 'direcionamento.variante_numero', 'direcionamento_lojas.grades', 'direcionamento_lojas.variante_numero', 'estoque_peca_teste_baixas.quantidade', 'estoque_tecido_baixas.quantidade', 'lancamento_opcoes.numero', 'lojas_direcionamento.ordem', 'modelo_peca_teste_mini_linhas.a_enviar', 'modelo_peca_teste_mini_linhas.b_a_enviar', 'modelo_peca_teste_mini_linhas.b_baixado', 'modelo_peca_teste_mini_linhas.b_consumo', 'modelo_peca_teste_mini_linhas.b_faltou', 'modelo_peca_teste_mini_linhas.b_fontes', 'modelo_peca_teste_mini_linhas.b_loss_percent', 'modelo_peca_teste_mini_linhas.b_necessaria', 'modelo_peca_teste_mini_linhas.consumo', 'modelo_peca_teste_mini_linhas.loss_percent', 'modelo_peca_teste_tentativas.numero', 'modelo_peca_teste_tentativas.rev', 'modelos.altura_cm', 'modelos.comprimento_cm', 'modelos.largura_cm', 'modelos.peso_kg', 'modelos.proporcoes', 'modelos.rev', 'modelos.revisao_pendente', 'modelos.versao', 'ocs_aviamento.quantidade_prazos', 'ocs_aviamento.rev', 'ocs_etiqueta.quantidade_prazos', 'ocs_etiqueta.rev', 'ocs_importado.grade_detalhe', 'ocs_importado.grade_proporcao', 'ocs_importado.qtd_total', 'ocs_importado.rev', 'ocs_importado.variantes', 'ocs_importado_itens.grade_detalhe', 'ocs_importado_itens.grade_proporcao', 'ocs_importado_itens.ordem', 'ocs_importado_itens.qtd_total', 'ocs_importado_itens.variantes', 'ocs_p_acabado.grade_detalhe', 'ocs_p_acabado.grade_proporcao', 'ocs_p_acabado.parcelas_entrega', 'ocs_p_acabado.qtd_total', 'ocs_p_acabado.rev', 'ocs_p_acabado.variantes', 'ocs_p_acabado_itens.grade_detalhe', 'ocs_p_acabado_itens.grade_proporcao', 'ocs_p_acabado_itens.ordem', 'ocs_p_acabado_itens.qtd_total', 'ocs_p_acabado_itens.variantes', 'ocs_tecido.entrada_mes', 'ocs_tecido.quantidade_prazos', 'ocs_tecido.rev', 'ordens_saida_aviamento.numero', 'ordens_saida_aviamento_itens.baixa', 'ordens_saida_aviamento_itens.reserva', 'ordens_saida_tecido.numero', 'parcelas.dias_offset', 'parcelas.numero_parcela', 'parcelas_servico.numero_parcela', 'producao_oficina.quantidade_defeito', 'producao_oficina.quantidade_enviada', 'producao_oficina.quantidade_recebida', 'producao_terceirizados.aviamentos_enviados', 'producao_terceirizados.grade_detalhe', 'producao_terceirizados.numero_parcelas', 'producao_terceirizados.quantidade_defeito', 'producao_terceirizados.quantidade_enviada', 'producao_terceirizados.quantidade_recebida', 'producao_terceirizados.rev', 'producao_terceirizados.tecidos_enviados', 'produtos_acabados.grade_proporcao', 'produtos_acabados.qtd_total', 'produtos_acabados.rev', 'produtos_importados.grade_proporcao', 'produtos_importados.peso_kg', 'produtos_importados.qtd_total', 'produtos_importados.rev', 'subcategorias1_produto.sla_oficina', 'tenant_config.campos_editaveis', 'tenant_config.confeccao_prioridade', 'tenant_config.direcionamento_leitura', 'tenant_config.direcionamento_regras', 'tenant_config.estoque_critico_aviamento', 'tenant_config.estoque_critico_threshold', 'tenant_config.etapas_acabamento', 'tenant_config.etapas_pl_kanban', 'tenant_config.etapas_pl_requisitos', 'tenant_config.explosao_requisitos', 'tenant_config.insumos_padrao', 'tenant_config.kanban_requisitos', 'tenant_config.kanban_requisitos_excecoes', 'tenant_config.kanban_transicoes', 'tenant_config.leadtime', 'tenant_config.loss_padrao', 'tenant_config.modules', 'tenant_config.pcp_etapas', 'tenant_config.ref_config', 'tenant_config.revenda_campos', 'tenant_config.revenda_kanban_colunas', 'tenant_config.revenda_kanban_requisitos', 'tenant_config.revenda_kanban_transicoes', 'tenant_config.sku_config', 'tenant_config.status_kanban', 'tenant_config.tab_labels', 'tenant_config.tamanhos_grade', 'tenant_config.tamanhos_sku', 'variantes_tecido.enderecos']);
+    RETURN (_tabela || '.' || v_k) = ANY (ARRAY['artigos.largura_estimada', 'artigos.rendimento', 'artigos.rev', 'aviamentos.largura_exata', 'aviamentos.largura_exata_vazado', 'cad.deficit_corte', 'cad.proporcoes_replanejadas', 'cad.rev', 'categorias_produto.sla_oficina', 'categorias_terceirizado.ordem', 'colecoes.otb_rev', 'colecoes.plan_rev', 'controle_qualidade.datas_conserto_pos', 'controle_qualidade.fotografado_variantes', 'controle_qualidade.fotografado_variantes_pos', 'controle_qualidade.pecas_faltantes', 'controle_qualidade.pecas_incompletas', 'controle_qualidade.pecas_sem_etiqueta', 'controle_qualidade.rev', 'controle_qualidade.shooting_variantes', 'direcionamento.ecommerce', 'direcionamento.ecommerce_total', 'direcionamento.grade_real_total', 'direcionamento.loja_fisica', 'direcionamento.loja_fisica_total', 'direcionamento.real', 'direcionamento.variante_numero', 'direcionamento_lojas.grades', 'direcionamento_lojas.variante_numero', 'estoque_peca_teste_baixas.quantidade', 'estoque_tecido_baixas.quantidade', 'lancamento_opcoes.numero', 'lojas_direcionamento.ordem', 'modelo_peca_teste_mini_linhas.a_enviar', 'modelo_peca_teste_mini_linhas.b_a_enviar', 'modelo_peca_teste_mini_linhas.b_baixado', 'modelo_peca_teste_mini_linhas.b_consumo', 'modelo_peca_teste_mini_linhas.b_faltou', 'modelo_peca_teste_mini_linhas.b_fontes', 'modelo_peca_teste_mini_linhas.b_loss_percent', 'modelo_peca_teste_mini_linhas.b_necessaria', 'modelo_peca_teste_mini_linhas.consumo', 'modelo_peca_teste_mini_linhas.loss_percent', 'modelo_peca_teste_tentativas.numero', 'modelo_peca_teste_tentativas.rev', 'modelos.altura_cm', 'modelos.comprimento_cm', 'modelos.largura_cm', 'modelos.peso_kg', 'modelos.proporcoes', 'modelos.rev', 'modelos.revisao_pendente', 'modelos.versao', 'ocs_aviamento.quantidade_prazos', 'ocs_aviamento.rev', 'ocs_aviamento_itens.quantidade_pedida', 'ocs_aviamento_itens.quantidade_recebida', 'ocs_etiqueta.quantidade_prazos', 'ocs_etiqueta.rev', 'ocs_etiqueta_itens.quantidade_pedida', 'ocs_etiqueta_itens.quantidade_recebida', 'ocs_importado.grade_detalhe', 'ocs_importado.grade_proporcao', 'ocs_importado.qtd_total', 'ocs_importado.rev', 'ocs_importado.variantes', 'ocs_importado_itens.grade_detalhe', 'ocs_importado_itens.grade_proporcao', 'ocs_importado_itens.ordem', 'ocs_importado_itens.qtd_total', 'ocs_importado_itens.variantes', 'ocs_p_acabado.grade_detalhe', 'ocs_p_acabado.grade_proporcao', 'ocs_p_acabado.parcelas_entrega', 'ocs_p_acabado.qtd_total', 'ocs_p_acabado.rev', 'ocs_p_acabado.variantes', 'ocs_p_acabado_itens.grade_detalhe', 'ocs_p_acabado_itens.grade_proporcao', 'ocs_p_acabado_itens.ordem', 'ocs_p_acabado_itens.qtd_total', 'ocs_p_acabado_itens.variantes', 'ocs_tecido.entrada_mes', 'ocs_tecido.quantidade_prazos', 'ocs_tecido.rev', 'ocs_tecido_itens.quantidade_pedida', 'ocs_tecido_itens.quantidade_recebida', 'ordens_saida_aviamento.numero', 'ordens_saida_aviamento_itens.baixa', 'ordens_saida_aviamento_itens.reserva', 'ordens_saida_tecido.numero', 'parcelas.dias_offset', 'parcelas.numero_parcela', 'parcelas_servico.numero_parcela', 'producao_oficina.quantidade_defeito', 'producao_oficina.quantidade_enviada', 'producao_oficina.quantidade_recebida', 'producao_terceirizados.aviamentos_enviados', 'producao_terceirizados.grade_detalhe', 'producao_terceirizados.numero_parcelas', 'producao_terceirizados.quantidade_defeito', 'producao_terceirizados.quantidade_enviada', 'producao_terceirizados.quantidade_recebida', 'producao_terceirizados.rev', 'producao_terceirizados.tecidos_enviados', 'produtos_acabados.grade_proporcao', 'produtos_acabados.qtd_total', 'produtos_acabados.rev', 'produtos_importados.grade_proporcao', 'produtos_importados.peso_kg', 'produtos_importados.qtd_total', 'produtos_importados.rev', 'subcategorias1_produto.sla_oficina', 'tenant_config.campos_editaveis', 'tenant_config.confeccao_prioridade', 'tenant_config.direcionamento_leitura', 'tenant_config.direcionamento_regras', 'tenant_config.estoque_critico_aviamento', 'tenant_config.estoque_critico_threshold', 'tenant_config.etapas_acabamento', 'tenant_config.etapas_pl_kanban', 'tenant_config.etapas_pl_requisitos', 'tenant_config.explosao_requisitos', 'tenant_config.insumos_padrao', 'tenant_config.kanban_requisitos', 'tenant_config.kanban_requisitos_excecoes', 'tenant_config.kanban_transicoes', 'tenant_config.leadtime', 'tenant_config.loss_padrao', 'tenant_config.modules', 'tenant_config.pcp_etapas', 'tenant_config.ref_config', 'tenant_config.revenda_campos', 'tenant_config.revenda_kanban_colunas', 'tenant_config.revenda_kanban_requisitos', 'tenant_config.revenda_kanban_transicoes', 'tenant_config.sku_config', 'tenant_config.status_kanban', 'tenant_config.tab_labels', 'tenant_config.tamanhos_grade', 'tenant_config.tamanhos_sku', 'variantes_tecido.enderecos', 'armarios.colunas', 'armarios.ordem', 'artigos.etiqueta_lavagem_urls', 'colecao_mixes.ordem', 'colecao_subcolecoes.datas_semanas', 'colecao_subcolecoes.ordem', 'colecao_subcolecoes.semanas', 'enderecamento_tecido.quantidade', 'mix_padroes.rev', 'modelo_etiquetas.consumo', 'modelo_etiquetas.loss_percent', 'modelo_etiquetas.numero', 'modelo_observacoes.ordem', 'modelos.fotos_modelo', 'modelos.fotos_referencia', 'modelos.tecidos_planejados', 'ocs_aviamento.nfs', 'ocs_aviamento.parcelas_recebimento', 'ocs_etiqueta.nfs', 'ocs_etiqueta.parcelas_recebimento', 'ocs_tecido.etiqueta_lavagem_urls', 'ocs_tecido.nf_historico', 'ocs_tecido.nfs', 'ocs_tecido.parcelas_recebimento', 'ocs_tecido_itens.artigo_numero', 'ocs_tecido_itens.rendimento', 'ocs_tecido_itens.rolos_planejados', 'producao_terceirizados.nf_entrada', 'producao_terceirizados.nf_saida']);
   END IF;
   v_n := lower(translate(v_k, U&'\00C1\00C0\00C2\00C3\00C4\00C9\00C8\00CA\00CB\00CD\00CC\00CE\00CF\00D3\00D2\00D4\00D5\00D6\00DA\00D9\00DB\00DC\00C7\00E1\00E0\00E2\00E3\00E4\00E9\00E8\00EA\00EB\00ED\00EC\00EE\00EF\00F3\00F2\00F4\00F5\00F6\00FA\00F9\00FB\00FC\00E7', 'AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiiooooouuuuc'));
   v_n := replace(replace(v_n, chr(183), '|'), chr(8212), '|');
@@ -265,7 +284,7 @@ BEGIN
   ELSIF position(': ' IN v_n) > 0 THEN
     v_suf := btrim((regexp_match(v_n, ':\s([^:]*)$'))[1]);
   END IF;
-  RETURN v_suf = ANY (ARRAY['consumo', 'perda (%)', 'qtd folhas', 'metragem planejada', 'tamanho da folha', 'a enviar', 'a separar', 'enviada (m)', 'baixada (m)', 'falta (m)', 'variantes', 'processadas', 'cads', 'metros', 'adiadas', 'erros', 'cads com falta', 'produtos novos', 'produtos relidos', 'fotos descartadas', 'fotos ausentes', 'cards enviados', 'cards pulados', 'avisos'])
+  RETURN v_suf = ANY (ARRAY['consumo', 'perda (%)', 'qtd folhas', 'metragem planejada', 'tamanho da folha', 'a enviar', 'a separar', 'enviada (m)', 'baixada (m)', 'falta (m)', 'variantes', 'processadas', 'cads', 'metros', 'adiadas', 'erros', 'cads com falta', 'produtos novos', 'produtos relidos', 'fotos descartadas', 'fotos ausentes', 'cards enviados', 'cards pulados', 'avisos', 'quantidade pedida', 'quantidade recebida', 'rendimento', 'rolos planejados'])
       OR v_n ~ '^(grade )?v[0-9]+ [^ ]+$'
       OR (_tabela = 'modelo_skus' AND v_k ~ '#[0-9a-f]{8}$');
 END
@@ -284,18 +303,22 @@ DECLARE
   v_v jsonb;
   v_x jsonb;
   v_oc constant jsonb := '{"de":null,"para":null,"oculto":true}'::jsonb;
+  v_t text;
 BEGIN
   -- Esconde os VALORES sensiveis do de->para (e da ficha do excluido: mesmo formato). A chave fica; o valor vira {"de":null,"para":null,"oculto":true}. Tres crivos:
   --   1. NOME (_auditoria_campo_sensivel): palavra de dinheiro na chave, em qualquer nivel;
   --   2. NUMERO e JSON no 1o nivel (a chave do registro): so passam se a chave esta na LISTA PERMITIDA (_auditoria_numjson_ok); numero ou JSON de chave desconhecida = some;
   --   3. TEXTO (qualquer nivel): o dinheiro escrito dentro do texto sai (_auditoria_sem_valor).
   -- Objetos e listas aninhados passam pelo mesmo crivo (o par {"de":..,"para":..} nao e chave de negocio). Forma desconhecida = some (fail closed). Pura.
+  -- A LISTA FECHADA das tabelas de dinheiro vale so para a chave do registro (1o nivel): uma coluna JSON que esta na lista permitida (grade_detalhe, parcelas de entrega, NFs, plano de rolos) ja foi aprovada
+  -- por inteiro, e as chaves de DENTRO dela (id de variante, tamanho, enviada, recebida, url) nao sao colunas. Dentro, so a palavra de dinheiro no nome esconde (preco, valor, custo...).
   IF _dados IS NULL THEN
     RETURN NULL;
   END IF;
   IF _nivel >= 6 THEN
     RETURN v_oc;
   END IF;
+  v_t := CASE WHEN _nivel > 0 AND (_tabela IN ('parcelas', 'parcelas_servico', 'modelo_servico_mo', 'producao_terceirizados') OR starts_with(_tabela, 'ocs_')) THEN '_json' ELSE _tabela END;
   IF jsonb_typeof(_dados) = 'array' THEN
     SELECT coalesce(jsonb_agg(CASE jsonb_typeof(e.v)
                                 WHEN 'object' THEN public._auditoria_dados_mascarados(_tabela, e.v, _nivel + 1)
@@ -310,7 +333,7 @@ BEGIN
     RETURN v_oc;
   END IF;
   FOR v_k, v_v IN SELECT j.key, j.value FROM jsonb_each(_dados) AS j LOOP
-    IF public._auditoria_campo_sensivel(_tabela, v_k) THEN
+    IF public._auditoria_campo_sensivel(v_t, v_k) THEN
       v_out := v_out || jsonb_build_object(v_k, v_oc);
     ELSIF _nivel = 0
           AND (jsonb_path_exists(v_v, 'strict $.** ? (@.type() == "number")')
@@ -1057,6 +1080,102 @@ GRANT EXECUTE ON FUNCTION public.auditoria_pessoas(uuid) TO authenticated, servi
 REVOKE EXECUTE ON FUNCTION public.auditoria_falhas_listar(integer,uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.auditoria_falhas_listar(integer,uuid) TO authenticated, service_role;
 
+-- historico_modelo: JA EXISTIA (20261231120000); CREATE OR REPLACE preserva a ACL (authenticated + service_role; sem anon/PUBLIC)
+CREATE OR REPLACE FUNCTION public.historico_modelo(_modelo_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_tenant uuid;
+  v_ids uuid[];
+  v_res jsonb;
+  v_mask boolean;
+  -- [historico quem moveu, 14/dez] RUIDO tecnico: chaves de `dados` que NAO contam como alteracao num "Editou Modelo" GEMEO de um movimento de etapa.
+  -- LISTA FIXA (sem sufixo): CAMPOS_OCULTOS (src/lib/audit-legivel.ts: tenant_id, rev, ref_auto) + status_desenvolvimento (o proprio movimento ja o mostra) +
+  -- created_at e updated_at (colunas de sistema). Campo de negocio terminado em _at (ex.: ordem_criacao_enviada_at) NAO e ruido: nenhum registro some por causa dele.
+  -- A tela continua escondendo *_at na EXIBICAO (ehCampoOculto); aqui so decide se o EVENTO some. Anti-drift: tests/unit/historico-ruido-antidrift.test.ts.
+  v_ruido constant text[] := ARRAY['status_desenvolvimento', 'tenant_id', 'rev', 'ref_auto', 'created_at', 'updated_at'];
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Não autenticado' USING ERRCODE = '42501';
+  END IF;
+
+  -- Posse: o modelo e da loja ativa do usuario (ou super admin). Sem oraculo: inexistente e de outra loja dao o MESMO erro.
+  SELECT m.tenant_id INTO v_tenant
+    FROM public.modelos m
+   WHERE m.id = _modelo_id
+     AND (m.tenant_id = public.get_user_tenant_id() OR public.is_super_admin());
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'nao_encontrado: modelo' USING ERRCODE = 'P0002';
+  END IF;
+
+  -- Grafo do modelo (todos os ids em que o audit_log pode ter gravado registro_id para este produto).
+  SELECT array_agg(DISTINCT x.id) INTO v_ids FROM (
+    SELECT _modelo_id AS id
+    UNION ALL SELECT c.id FROM public.cad c WHERE c.modelo_id = _modelo_id
+    UNION ALL SELECT q.id FROM public.controle_qualidade q JOIN public.cad c ON c.id = q.cad_id WHERE c.modelo_id = _modelo_id
+    UNION ALL SELECT t.id FROM public.producao_terceirizados t JOIN public.cad c ON c.id = t.cad_id WHERE c.modelo_id = _modelo_id
+    UNION ALL SELECT o.id FROM public.producao_oficina o JOIN public.cad c ON c.id = o.cad_id WHERE c.modelo_id = _modelo_id
+    UNION ALL SELECT d.id FROM public.direcionamento d JOIN public.cad c ON c.id = d.cad_id WHERE c.modelo_id = _modelo_id
+    UNION ALL SELECT dl.id FROM public.direcionamento_lojas dl JOIN public.cad c ON c.id = dl.cad_id WHERE c.modelo_id = _modelo_id
+    UNION ALL SELECT l.id FROM public.lancamentos l WHERE l.modelo_id = _modelo_id
+    UNION ALL SELECT s.id FROM public.plan_tecido_slots s WHERE s.modelo_id = _modelo_id
+    UNION ALL SELECT pa.id FROM public.produtos_acabados pa WHERE pa.modelo_id = _modelo_id
+    UNION ALL SELECT pi.id FROM public.produtos_importados pi WHERE pi.modelo_id = _modelo_id
+    UNION ALL SELECT oi.oc_tecido_id
+                FROM public.modelo_tecido_oc_links k
+                JOIN public.ocs_tecido_itens oi ON oi.id = k.oc_tecido_item_id
+               WHERE k.modelo_id = _modelo_id
+  ) x WHERE x.id IS NOT NULL;
+
+  -- [auditoria global] O `dados` de TODA linha do registro de alteracoes (criar, editar, excluir...) sai com os VALORES de custo/preco escondidos para quem nao e super admin, nem admin da loja,
+  -- nem enxerga custos: mesma regra e mesma funcao da leitura da Auditoria (formato do campo escondido: {"de":null,"para":null,"oculto":true}; dinheiro dentro de texto vira [valor oculto]).
+  -- As linhas de ETAPA do kanban nao passam por aqui. Decidido UMA vez, aqui, fora da consulta. Quem ve custos (e admin) recebe o mesmo resultado de antes.
+  v_mask := NOT (coalesce(public.is_super_admin(), false) OR coalesce(public.is_tenant_admin(), false) OR coalesce(public._pode_ver_custos(), false));
+
+  SELECT COALESCE(jsonb_agg(e.ev ORDER BY e.quando DESC, e.ord), '[]'::jsonb) INTO v_res FROM (
+    SELECT a.created_at AS quando, 'a' || a.id::text AS ord,
+           jsonb_build_object('tipo', 'audit', 'entidade', a.entidade, 'acao', a.acao, 'quem', a.user_nome,
+                              'quando', a.created_at, 'dados', CASE WHEN v_mask THEN public._auditoria_dados_mascarados(a.tabela, CASE WHEN gm.gemeo IS TRUE THEN a.dados - 'status_desenvolvimento' ELSE a.dados END)
+                                   ELSE CASE WHEN gm.gemeo IS TRUE THEN a.dados - 'status_desenvolvimento' ELSE a.dados END END) AS ev
+      FROM public.audit_log a
+     -- GEMEO = o "Editou Modelo" que o fn_audit grava no MESMO instante do movimento de etapa deste modelo (mesma txn => now() igual). So existe como
+     -- EXISTS (nunca JOIN): 2 etapas no mesmo instante (lote) nao multiplicam linhas. `IS TRUE` abaixo: dados NULL (3.161 na copia) = nao e gemeo.
+     CROSS JOIN LATERAL (
+       SELECT (a.tabela = 'modelos' AND a.dados ? 'status_desenvolvimento'
+               AND EXISTS (SELECT 1 FROM public.modelo_kanban_historico h2
+                            WHERE h2.modelo_id = _modelo_id AND h2.tenant_id = v_tenant AND h2.entrou_at = a.created_at)) AS gemeo
+     ) gm
+     WHERE a.registro_id = ANY (v_ids) AND a.tenant_id = v_tenant
+       -- o gemeo some SE nao sobra chave fora da lista fixa do ruido (v_ruido): era so a duplicata do movimento. Qualquer outra chave (inclusive *_at de negocio)
+       -- MANTEM o evento. CASE = avaliacao preguicosa: so o gemeo olha as chaves.
+       AND NOT (CASE WHEN gm.gemeo IS TRUE
+                     THEN NOT EXISTS (SELECT 1 FROM jsonb_object_keys(a.dados) k WHERE NOT (k = ANY (v_ruido)))
+                     ELSE false END)
+    UNION ALL
+    SELECT h.entrou_at, 'k' || h.id::text,
+           jsonb_build_object('tipo', 'etapa', 'entidade', 'Etapa', 'acao', 'mover', 'quem', g.user_nome,
+                              'quando', h.entrou_at, 'dados', jsonb_build_object('status', h.status, 'origem', h.origem))
+      FROM public.modelo_kanban_historico h
+      -- QUEM moveu = user_nome do evento GEMEO no audit_log (tabela modelos, mesmo registro/loja/instante, com status_desenvolvimento). ORDER BY a.id LIMIT 1 =
+      -- escolha deterministica se houver mais de um gemeo (nunca multiplica linhas); sem gemeo (movimentos de antes do audit_log) = NULL. Indice: o planejador usa
+      -- idx_audit_tenant_created (tenant_id, created_at = instante exato) ou idx_audit_log_registro - ambos ja existem (medido com EXPLAIN ANALYZE na copia).
+      LEFT JOIN LATERAL (
+        SELECT a.user_nome
+          FROM public.audit_log a
+         WHERE a.tenant_id = v_tenant AND a.tabela = 'modelos' AND a.registro_id = h.modelo_id
+           AND a.created_at = h.entrou_at AND a.dados ? 'status_desenvolvimento'
+         ORDER BY a.id
+         LIMIT 1
+      ) g ON true
+     WHERE h.modelo_id = _modelo_id AND h.tenant_id = v_tenant
+  ) e;
+
+  RETURN v_res;
+END $function$;
+
 DO $pos$
 DECLARE
   r record;
@@ -1064,10 +1183,10 @@ DECLARE
 BEGIN
   FOR r IN SELECT * FROM (VALUES
       ('public._auditoria_area(text)', '8ee7861b2df3a8b3aeadf4355534a1ea', '_auditoria_area'),
-      ('public._auditoria_campo_sensivel(text,text)', '603f7775eecab6da9b4bdb9b9dcfb117', '_auditoria_campo_sensivel'),
-      ('public._auditoria_sem_valor(text)', '6015d8b07910c3ae76e698e50fd41c40', '_auditoria_sem_valor'),
-      ('public._auditoria_numjson_ok(text,text)', '1f3a33d954cb328b28f2df9bb5e8bfb5', '_auditoria_numjson_ok'),
-      ('public._auditoria_dados_mascarados(text,jsonb,integer)', '9fa66f4d249d319e2fd0daf70a3dd992', '_auditoria_dados_mascarados'),
+      ('public._auditoria_campo_sensivel(text,text)', 'c6d0f759294b4f8e1aed5e37c7250587', '_auditoria_campo_sensivel'),
+      ('public._auditoria_sem_valor(text)', '8096efee36fd0f8d37072299331ecf85', '_auditoria_sem_valor'),
+      ('public._auditoria_numjson_ok(text,text)', 'd123abe20477c23ca402dc51fccf635d', '_auditoria_numjson_ok'),
+      ('public._auditoria_dados_mascarados(text,jsonb,integer)', '178a44acc89ac8fa82e41a2b1d8ea017', '_auditoria_dados_mascarados'),
       ('public._auditoria_rotulo_ef(text,text)', '1b7467e4f96ba1ab45b4db1f10dff00d', '_auditoria_rotulo_ef'),
       ('public._auditoria_descricao_segura(text,text,text,text)', '200b6e979a9117e1a2d8d70d266eb9ac', '_auditoria_descricao_segura'),
       ('public._auditoria_origem_ef(text,uuid)', '82c514c73786cc117e91f0d64434e027', '_auditoria_origem_ef'),
@@ -1103,6 +1222,19 @@ BEGIN
       RAISE EXCEPTION 'audg650_pos: % com EXECUTE de authenticated errado (so as 3 publicas)', r.sig USING ERRCODE = 'P0001';
     END IF;
   END LOOP;
+  v := md5(pg_get_functiondef(to_regprocedure('public.historico_modelo(uuid)')));
+  IF v <> '0068c1b72c42582d297ceed3b0791a5f' THEN
+    RAISE EXCEPTION 'audg650_pos: historico_modelo(uuid) ficou com md5 % (esperado 0068c1b72c42582d297ceed3b0791a5f)', v USING ERRCODE = 'P0001';
+  END IF;
+  IF (SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname = 'historico_modelo') <> 1 THEN
+    RAISE EXCEPTION 'audg650_pos: historico_modelo tem mais de 1 assinatura' USING ERRCODE = 'P0001';
+  END IF;
+  IF has_function_privilege('anon', to_regprocedure('public.historico_modelo(uuid)'), 'EXECUTE')
+     OR EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) x WHERE p.oid = to_regprocedure('public.historico_modelo(uuid)') AND x.grantee = 0)
+     OR NOT has_function_privilege('authenticated', to_regprocedure('public.historico_modelo(uuid)'), 'EXECUTE')
+     OR NOT has_function_privilege('service_role', to_regprocedure('public.historico_modelo(uuid)'), 'EXECUTE') THEN
+    RAISE EXCEPTION 'audg650_pos: historico_modelo(uuid) com EXECUTE errado (authenticated e service_role sim; anon e PUBLIC nao)' USING ERRCODE = 'P0001';
+  END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace WHERE e.extname = 'pg_trgm' AND n.nspname = 'extensions') THEN
     RAISE EXCEPTION 'audg650_pos: pg_trgm tem de estar no schema extensions' USING ERRCODE = 'P0001';
   END IF;

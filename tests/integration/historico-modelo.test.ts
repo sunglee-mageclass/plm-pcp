@@ -114,11 +114,23 @@ async function etapa(c: Client, tenant: string, m: string, status: string, quand
 }
 const marca = (e: Ev): string => (e.tipo === "audit" ? e.dados.t : `etapa:${e.dados.status}`);
 
+/**
+ * Com a 650000 viva (gancho `AUDG_TXN=1`), quem não vê custos recebe o `dados` MASCARADO (número/JSON fora da lista permitida e chave que a tabela de OC não conhece, como a marca `t`, somem). Os 2 testes
+ * que leem o `dados` CRU (a marca `t` da OC e o `lat` numérico) usam uma pessoa que vê custos — para ela a resposta é exatamente a de antes, com ou sem a 650000.
+ */
+async function comCustos(c: Client): Promise<void> {
+  await semJwt(c, () =>
+    c.query(`INSERT INTO public.user_permissions (user_id, tenant_id, pagina, pode_ver, pode_editar) VALUES ($1, $2, 'criacao_planejamento:custos', true, false)
+             ON CONFLICT DO NOTHING`, [U_COMUM, T]),
+  );
+}
+
 describe.skipIf(!RODA)("F5-3 Task 4 — historico_modelo (leitura cruzada)", () => {
   it("devolve modelo+cad+cq+produto+oc+kanban, ordenado DESC, no shape combinado, sem vazar outro modelo", async () => {
     await withTx(async (c) => {
       const f = await fixture(c);
       await usuarioComum(c);
+      await comCustos(c);
       // Do mais antigo ao mais recente: 01 etapa, 02 modelo, 03 cad, 04 etapa, 05 cq, 06 oc, 07 produto, 08 modelo
       await etapa(c, T, f.m, "Planejamento", "2020-01-01T10:00:00Z", "manual");
       await audit(c, T, f.m, "Tecidos", "modelo_tecidos", "2020-01-02T10:00:00Z", "02-modelo");
@@ -384,6 +396,7 @@ describe.skipIf(!RODA)("T4 lote 61 — historico_modelo: quem moveu o card (geme
     await withTx(async (c) => {
       const f = await fixture(c);
       await usuarioComum(c);
+      await comCustos(c);
       const L = (i: number) => `2020-08-0${i}T10:00:00Z`;
       // 8 instantes, cada um com 1 etapa + 1 gemeo
       for (let i = 1; i <= 8; i++) await etapa(c, T, f.m, `col_${i}`, L(i));

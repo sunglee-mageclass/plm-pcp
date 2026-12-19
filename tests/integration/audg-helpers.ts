@@ -26,7 +26,7 @@ import { fileURLToPath } from "node:url";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
 import { MD5_610, MD5_620, MD5_690 } from "./audg-md5";
 import { MD5_630, MD5_640 } from "./audg3-md5";
-import { MD5_650 } from "./audg-leitura-md5";
+import { MD5_650, MD5_650_ALTERADAS } from "./audg-leitura-md5";
 import { REG_670 } from "./audg-passado-md5";
 
 export const ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -121,11 +121,16 @@ export const AUDG_REG: Partial<Record<AudgId, AudgBloco>> = {
     sentinela: "public._audit_perms_snap(text,uuid)",
     MD5: MD5_640,
   },
-  // 650000 (Task 4, leitura da Auditoria): 17 funções NOVAS (ANTES ausente). Os md5 vêm de `audg-leitura-md5.ts`, que `650-gera.py` escreve junto com a migration (nunca à mão). Sem `drop`: o `_down` apaga as 17
-  // (o `_down_drop` da 610000 e o da 250000 recusam enquanto elas citam `_audit_verbo`/as colunas `entrada_*`: por isso o gancho precisa saber desfazê-la).
+  // 650000 (Task 4, leitura da Auditoria): 20 funções NOVAS (ANTES ausente) + 1 REDEFINIDA: `historico_modelo(uuid)` (já existia, da 20261231120000; ANTES = o texto dela, DEPOIS = com a máscara da ficha do excluído).
+  // Os md5 vêm de `audg-leitura-md5.ts`, que `650-gera.py` escreve junto com a migration (nunca à mão). Sem `drop`: o `_down` devolve o historico_modelo ao ANTES e apaga as 20 (o `_down_drop` da 610000 e o da 250000
+  // recusam enquanto elas citam `_audit_verbo`/as colunas `entrada_*`: por isso o gancho precisa saber desfazê-la). ⚠️ Com a 650000 viva o md5 do historico_modelo NÃO é o da 20261231120000: quem fixa o md5 dele
+  // (`histq-helpers`) aceita o sucessor por `md5AudgSucessor` e desfaz a 650000 ANTES do `_down` do "quem moveu" (LIFO).
   "650000": {
     sentinela: "public.auditoria_listar(jsonb,jsonb,integer)",
-    MD5: Object.fromEntries(Object.entries(MD5_650).map(([sig, depois]) => [sig, { antes: null, depois }])),
+    MD5: {
+      ...Object.fromEntries(Object.entries(MD5_650).map(([sig, depois]) => [sig, { antes: null, depois }])),
+      ...MD5_650_ALTERADAS,
+    },
   },
   // 660000 (Task 4, 3 índices CONCURRENTLY): nenhuma função (MD5 vazio) e fora de transação — o gancho nunca a aplica (`semTxn`) e `voltaAudgSePreciso`/`dropAudgSePreciso` a ignoram (sem função, sem `dropGuc`).
   // O registro existe para o harness SABER dela (ordem do deploy); quem prova os índices é `audg-leitura.test.ts` (texto do arquivo + os mesmos índices sem CONCURRENTLY dentro da txn).

@@ -14,8 +14,9 @@ import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { hasDb, withTx, comoUsuario, semUsuario, um, ehBancoLocal, TENANT_TESTE as T, USER_TESTE as SUPER } from "./db";
 import { aplicarArquivo } from "./mig-txn";
 import { AUDG_ARQUIVOS, ROOT, dropAudgSePreciso, zeraTravas, criaUsuario, comoLogin, erroDe, tentaSql, lerArquivo, UID } from "./audg-helpers";
-import { MD5_650 } from "./audg-leitura-md5";
-import { AREAS, AREAS_POR_TABELA, CASOS_CAMPO, COLUNAS_DINHEIRO, EXCECOES_DINHEIRO, NUMJSON_DINHEIRO, NUMJSON_SEGURAS, OCS_SEGURAS, OCS_SENSIVEIS, PALAVRAS_DINHEIRO, ROTULOS_NUMERICOS_SEGUROS, TABELAS_DINHEIRO } from "../fixtures/audit-campos-sensiveis";
+import { MD5_650, MD5_650_ALTERADAS } from "./audg-leitura-md5";
+import { HISTQ_DOWN, HISTQ_MIG, HISTQ_MD5 } from "./histq-helpers";
+import { AREAS, AREAS_POR_TABELA, CASOS_CAMPO, COLUNAS_DINHEIRO, EXCECOES_DINHEIRO, NUMJSON_DINHEIRO, NUMJSON_SEGURAS, TABELAS_AUDITORIA_PENDENTE, OCS_SEGURAS, OCS_SENSIVEIS, PALAVRAS_DINHEIRO, ROTULOS_NUMERICOS_SEGUROS, TABELAS_DINHEIRO } from "../fixtures/audit-campos-sensiveis";
 import { VERBOS } from "../fixtures/audit-verbo-casos";
 
 const MIG650 = AUDG_ARQUIVOS["650000"].mig;
@@ -33,6 +34,15 @@ const HELPERS = [
   "_auditoria_sql_linhas(text,text[],timestamp with time zone,timestamp with time zone,boolean,integer)",
 ];
 const PUBLICAS = ["auditoria_listar(jsonb,jsonb,integer)", "auditoria_pessoas(uuid)", "auditoria_falhas_listar(integer,uuid)"];
+/** A única função que a 650000 redefine (já existia, da 20261231120000): historico_modelo(uuid). */
+const HIST_SIG = "public.historico_modelo(uuid)";
+const HIST = MD5_650_ALTERADAS[HIST_SIG];
+/** O texto de ANTES, lido do `_down` (o `_down` o devolve entre `$texto$`): serve de referência "como era" nos testes. */
+const textoHistAntes = (down: string): string => {
+  const m = /EXECUTE \$texto\$([\s\S]*?)\$texto\$;/.exec(down);
+  if (!m) throw new Error("_down sem o texto de antes do historico_modelo");
+  return m[1] + "\n";
+};
 
 // ───────────────────────── infraestrutura ─────────────────────────
 /** 600000 → 610000 → 620000 → 650000, uma a uma (nunca `aplicaAudg(c, "650000")`: ele aplicaria também os arquivos das outras Tasks que já estiverem no disco). */
@@ -56,6 +66,17 @@ async function comoRole<R>(c: Client, role: "authenticated" | "service_role" | "
     await c.query("RESET ROLE");
     await c.query("RELEASE SAVEPOINT audg_role");
   }
+}
+/** Aplica um arquivo na txn e devolve o erro (ou null): `aplicarArquivo` já protege a txn com savepoint, então dá para consultar depois. */
+async function tentaArquivo(c: Client, arq: string): Promise<{ code?: string; message: string } | null> {
+  let e: any = null;
+  try {
+    await aplicarArquivo(c, arq);
+  } catch (x) {
+    e = x;
+  }
+  await zeraTravas(c);
+  return e ? { code: e.code, message: String(e.message) } : null;
 }
 const md5Texto = (s: string): string => createHash("md5").update(s, "utf8").digest("hex");
 
@@ -150,7 +171,11 @@ describe("auditoria global T4 — arquivos (texto)", () => {
   const sql660 = lerArquivo(MIG660);
 
   it("650000: ASCII puro, 1 BEGIN e 1 COMMIT, guarda, pg_trgm no schema extensions, pos-condicao, NOTIFY", () => {
-    for (const s of [sql650, down650, sql660, lerArquivo(DOWN660), lerArquivo(DROP660)]) expect(/[^\x00-\x7F]/.test(s)).toBe(false);
+    for (const s of [sql660, lerArquivo(DOWN660), lerArquivo(DROP660)]) expect(/[^\x00-\x7F]/.test(s)).toBe(false);
+    // 650000 e o _down: ASCII puro, menos UMA ocorrencia - o texto VIVO do historico_modelo tem o literal 'Não autenticado' (copiado byte a byte para o md5 bater; o arquivo declara UTF8)
+    for (const s of [sql650, down650]) expect(s.replace(/'N\u00e3o autenticado'/g, "'N?o autenticado'")).not.toMatch(/[^\x00-\x7F]/);
+    expect((sql650.match(/N\u00e3o autenticado/g) ?? []).length).toBe(1);
+    expect((down650.match(/N\u00e3o autenticado/g) ?? []).length).toBe(1);
     expect((sql650.match(/^BEGIN;$/gm) ?? []).length).toBe(1);
     expect((sql650.match(/^COMMIT;$/gm) ?? []).length).toBe(1);
     expect(sql650).toContain("DO $guarda$");
@@ -160,12 +185,48 @@ describe("auditoria global T4 — arquivos (texto)", () => {
     expect(sql650).toContain("NOTIFY pgrst, 'reload schema';");
     expect(sql650).toContain("SET client_encoding = 'UTF8';");
     expect(sql650).toContain("SET LOCAL lock_timeout");
-    // a guarda não cita md5 de função de OUTRA migration (o md5 delas muda na revisão da Task 2)
+    // a guarda não cita md5 de função de OUTRA migration (o md5 delas muda na revisão da Task 2) - a ÚNICA exceção é o historico_modelo (ANTES e DEPOIS dele)
     for (const velho of ["63e5855f24d17914aef609e35ffc499b", "b102e335029fcd1e14bdb6369ffef74a", "238c83e980f22e06ec1ba6364d90c6b0", "08c3b4e28a7540713f136e37d18efca5"]) expect(sql650).not.toContain(velho);
   });
-  it("650000: o cabeçalho ACCEPTED-MD5 e o registro gerado têm as 20 funções e o mesmo md5", () => {
+  it("650000: o cabeçalho ACCEPTED-MD5 e o registro gerado têm as 20 funções NOVAS e o historico_modelo (ANTES dc0828e8, DEPOIS) com o mesmo md5", () => {
     expect(Object.keys(MD5_650).length).toBe(20);
     for (const [sig, md] of Object.entries(MD5_650)) expect(sql650).toContain(`--   ${sig}  ANTES (ausente: funcao NOVA)  DEPOIS ${md}`);
+    expect(Object.keys(MD5_650_ALTERADAS)).toEqual([HIST_SIG]);
+    expect(HIST.antes).toBe("dc0828e89f5c166a0802b6d36ca60523"); // = o md5 de HISTQ_MD5.depois (a 20261231120000, no ar desde o 61º)
+    expect(HIST.depois).not.toBe(HIST.antes);
+    expect(sql650).toContain(`--   ${HIST_SIG}  ANTES ${HIST.antes}  DEPOIS ${HIST.depois}`);
+    // a guarda e a pos-condicao da ida citam os dois; o _down cita os dois (aceita ANTES ou DEPOIS) e confere o ANTES na pos-condicao
+    expect(sql650).toContain(`v NOT IN ('${HIST.antes}', '${HIST.depois}')`);
+    expect(sql650).toContain(`v <> '${HIST.depois}'`);
+    expect(down650).toContain(`v NOT IN ('${HIST.antes}', '${HIST.depois}')`);
+    expect(down650).toContain(`<> '${HIST.antes}'`);
+  });
+  it("650000: o texto do historico_modelo na ida bate com o DEPOIS e o que o _down devolve bate com o ANTES; as 3 trocas são as únicas diferenças", () => {
+    const marca = "-- historico_modelo: JA EXISTIA";
+    const ini = sql650.indexOf(marca);
+    expect(ini).toBeGreaterThan(-1);
+    const corpo = sql650.slice(ini).replace(/^-- [^\n]*\n/, "");
+    // o texto vivo do historico_modelo fecha `END $function$` na MESMA linha (as 20 do gerador fecham em linha propria): o `;` do arquivo vem logo depois do `$function$`
+    const fim = corpo.indexOf("$function$;");
+    expect(fim).toBeGreaterThan(0);
+    const depois = corpo.slice(0, fim) + "$function$\n";
+    expect(md5Texto(depois)).toBe(HIST.depois);
+    const antes = textoHistAntes(down650);
+    expect(md5Texto(antes)).toBe(HIST.antes);
+    // diferença mínima: tirando as linhas acrescentadas/trocadas, o resto é igual byte a byte
+    const la = antes.split("\n");
+    const ld = depois.split("\n");
+    const so_antes = la.filter((l) => !ld.includes(l));
+    const so_depois = ld.filter((l) => !la.includes(l));
+    expect(so_antes.length).toBe(1); // a linha de `dados` de hoje
+    expect(so_antes[0]).toContain("'dados', CASE WHEN gm.gemeo IS TRUE THEN a.dados - 'status_desenvolvimento' ELSE a.dados END) AS ev");
+    const codigo = so_depois.filter((l) => l.trim() !== "" && !l.trim().startsWith("--"));
+    expect(codigo.length).toBe(4);
+    expect(codigo).toContain("  v_mask boolean;");
+    expect(codigo).toContain("  v_mask := NOT (coalesce(public.is_super_admin(), false) OR coalesce(public.is_tenant_admin(), false) OR coalesce(public._pode_ver_custos(), false));");
+    expect(codigo.some((l) => l.includes("'dados', CASE WHEN v_mask THEN public._auditoria_dados_mascarados(a.tabela, CASE WHEN gm.gemeo IS TRUE THEN a.dados - 'status_desenvolvimento' ELSE a.dados END)"))).toBe(true);
+    expect(codigo.join("\n")).not.toContain("a.acao"); // a máscara vale para TODA ação (criar, editar, excluir...), não só a exclusão
+    expect(codigo.some((l) => l.trim() === "ELSE CASE WHEN gm.gemeo IS TRUE THEN a.dados - 'status_desenvolvimento' ELSE a.dados END END) AS ev")).toBe(true);
   });
   it("650000: o texto de cada função no arquivo bate com o md5 registrado (formato do pg_get_functiondef)", () => {
     for (const [sig, md] of Object.entries(MD5_650)) {
@@ -233,6 +294,17 @@ describe.skipIf(!ehLocal)("auditoria global T4 — leitura da Auditoria (650000/
         }
         const ext = await um<{ s: string }>(c, `SELECT n.nspname AS s FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace WHERE e.extname = 'pg_trgm'`);
         expect(ext.s).toBe("extensions");
+        // o historico_modelo (a ÚNICA já existente que a 650000 redefine): md5 DEPOIS, 1 assinatura, a ACL de antes (authenticated + service_role; sem anon nem PUBLIC), DEFINER, STABLE, search_path fixo
+        expect((await um<{ m: string }>(c, `SELECT md5(pg_get_functiondef($1::regprocedure)) AS m`, [HIST_SIG])).m).toBe(HIST.depois);
+        expect((await um<{ n: string }>(c, `SELECT count(*) AS n FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname = 'historico_modelo'`)).n).toBe("1");
+        const ph = await um<any>(c,
+          `SELECT has_function_privilege('anon', $1::regprocedure, 'EXECUTE') AS anon, has_function_privilege('authenticated', $1::regprocedure, 'EXECUTE') AS auth,
+                  has_function_privilege('service_role', $1::regprocedure, 'EXECUTE') AS srv, p.prosecdef, p.provolatile, p.proconfig, p.proacl::text AS acl,
+                  EXISTS (SELECT 1 FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) x WHERE x.grantee = 0) AS pub
+             FROM pg_proc p WHERE p.oid = $1::regprocedure`, [HIST_SIG]);
+        expect([ph.anon, ph.pub, ph.auth, ph.srv, ph.prosecdef, ph.provolatile]).toEqual([false, false, true, true, true, "s"]);
+        expect((ph.proconfig ?? []).join(",")).toContain("search_path=public");
+        expect(ph.acl).toBe("{postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}");
         // as 3 públicas são DEFINER com search_path fixo
         for (const s of PUBLICAS) {
           const d = await um<any>(c, `SELECT prosecdef, proconfig FROM pg_proc WHERE oid = $1::regprocedure`, ["public." + s]);
@@ -246,7 +318,8 @@ describe.skipIf(!ehLocal)("auditoria global T4 — leitura da Auditoria (650000/
         await prepara(c);
         await aplicarArquivo(c, MIG650);
         await zeraTravas(c);
-        const antes = await um<{ m: string }>(c, `SELECT md5(string_agg(pg_get_functiondef(p.oid), '' ORDER BY p.proname)) AS m FROM pg_proc p WHERE pronamespace = 'public'::regnamespace AND proname LIKE '%auditoria%'`);
+        const antes = await um<{ m: string }>(c, `SELECT md5(string_agg(pg_get_functiondef(p.oid), '' ORDER BY p.proname)) AS m FROM pg_proc p WHERE pronamespace = 'public'::regnamespace AND (proname LIKE '%auditoria%' OR proname = 'historico_modelo')`);
+        expect((await um<{ m: string }>(c, `SELECT md5(pg_get_functiondef($1::regprocedure)) AS m`, [HIST_SIG])).m).toBe(HIST.depois);
         await c.query(`CREATE OR REPLACE FUNCTION public._auditoria_origem_ef(_origem text, _user_id uuid) RETURNS text LANGUAGE sql IMMUTABLE AS $$ SELECT 'x'::text $$`);
         let e: any;
         try {
@@ -260,6 +333,37 @@ describe.skipIf(!ehLocal)("auditoria global T4 — leitura da Auditoria (650000/
         const v = await um<{ r: string }>(c, `SELECT public._auditoria_origem_ef(NULL, NULL) AS r`);
         expect(v.r).toBe("x"); // nada foi mudado pela migration que recusou
         expect(antes.m).toMatch(/^[0-9a-f]{32}$/);
+      });
+      // reaplicar 2x: o conjunto (as 20 + o historico_modelo) fica byte a byte igual
+      await withTx(async (c) => {
+        await prepara(c);
+        const soma = () => um<{ m: string }>(c, `SELECT md5(string_agg(pg_get_functiondef(p.oid), '' ORDER BY p.proname)) AS m FROM pg_proc p WHERE pronamespace = 'public'::regnamespace AND (proname LIKE '%auditoria%' OR proname = 'historico_modelo')`);
+        const a = await soma();
+        await aplicarArquivo(c, MIG650);
+        await zeraTravas(c);
+        expect((await soma()).m).toBe(a.m);
+      });
+      // historico_modelo com texto de OUTRA frente: a ida recusa (audg650_texto) e NADA muda; sem ele (a 20261231120000 nunca aplicada) = audg650_dep
+      await withTx(async (c) => {
+        await prepara(c);
+        await aplicarArquivo(c, DOWN650);
+        await zeraTravas(c);
+        await c.query(`CREATE OR REPLACE FUNCTION public.historico_modelo(_modelo_id uuid) RETURNS jsonb LANGUAGE sql STABLE AS $$ SELECT '[]'::jsonb $$`);
+        const e: any = await tentaArquivo(c, MIG650);
+        expect(e?.code).toBe("P0001");
+        expect(String(e?.message)).toContain("audg650_texto");
+        expect(String(e?.message)).toContain("historico_modelo");
+        expect((await um<{ n: string }>(c, `SELECT count(*) AS n FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname = 'auditoria_listar'`)).n).toBe("0");
+      });
+      await withTx(async (c) => {
+        await prepara(c);
+        await aplicarArquivo(c, DOWN650);
+        await zeraTravas(c);
+        await c.query(`DROP FUNCTION public.historico_modelo(uuid)`);
+        const e: any = await tentaArquivo(c, MIG650);
+        expect(e?.code).toBe("P0001");
+        expect(String(e?.message)).toContain("audg650_dep");
+        expect(String(e?.message)).toContain("historico_modelo");
       });
       await withTx(async (c) => {
         // só a 600000 (sem a 610000): a guarda pede a base da auditoria. Sob o gancho AUDG_TXN a base já veio na txn: tira (leitura e base, em LIFO) antes
@@ -277,11 +381,17 @@ describe.skipIf(!ehLocal)("auditoria global T4 — leitura da Auditoria (650000/
         expect(String(e?.message)).toContain("audg650_dep");
       });
     });
-    it("o _down apaga as 20 funções (a extensão fica) e a ida de novo volta ao mesmo md5; _down com texto desconhecido recusa", async () => {
+    it("o _down devolve o historico_modelo ao texto de ANTES, apaga as 20 funções (a extensão fica) e a ida de novo volta ao mesmo md5; _down com texto desconhecido recusa", async () => {
       await withTx(async (c) => {
         await prepara(c);
         await aplicarArquivo(c, DOWN650);
         await zeraTravas(c);
+        const hm = () => um<{ m: string; acl: string }>(c, `SELECT md5(pg_get_functiondef($1::regprocedure)) AS m, proacl::text AS acl FROM pg_proc WHERE oid = $1::regprocedure`, [HIST_SIG]);
+        expect((await hm()).m).toBe(HIST.antes); // o texto da 20261231120000, de volta
+        expect((await hm()).acl).toBe("{postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}");
+        await aplicarArquivo(c, DOWN650); // o _down 2x: sem efeito, sem erro
+        await zeraTravas(c);
+        expect((await hm()).m).toBe(HIST.antes);
         const n = await um<{ n: string }>(c, `SELECT count(*) AS n FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname LIKE '%auditoria%' AND proname <> '_auditoria_pode'`);
         expect(n.n).toBe("0");
         const ext = await um<{ n: string }>(c, `SELECT count(*) AS n FROM pg_extension WHERE extname = 'pg_trgm'`);
@@ -289,6 +399,17 @@ describe.skipIf(!ehLocal)("auditoria global T4 — leitura da Auditoria (650000/
         await aplicarArquivo(c, MIG650);
         await zeraTravas(c);
         for (const [sig, md] of Object.entries(MD5_650)) expect((await um<{ m: string }>(c, `SELECT md5(pg_get_functiondef($1::regprocedure)) AS m`, [sig])).m, sig).toBe(md);
+        expect((await hm()).m).toBe(HIST.depois);
+        // historico_modelo com texto de OUTRA frente: o _down recusa (audg650_down_texto) e NADA muda (as 20 seguem la)
+        await c.query(`CREATE OR REPLACE FUNCTION public.historico_modelo(_modelo_id uuid) RETURNS jsonb LANGUAGE sql STABLE AS $$ SELECT '[]'::jsonb $$`);
+        const eh: any = await tentaArquivo(c, DOWN650);
+        expect(eh?.code).toBe("P0001");
+        expect(String(eh?.message)).toContain("audg650_down_texto");
+        expect(String(eh?.message)).toContain("historico_modelo");
+        expect((await um<{ n: string }>(c, `SELECT count(*) AS n FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname = 'auditoria_listar'`)).n).toBe("1");
+      });
+      await withTx(async (c) => {
+        await prepara(c);
         await c.query(`CREATE OR REPLACE FUNCTION public._auditoria_origem_ef(_origem text, _user_id uuid) RETURNS text LANGUAGE sql IMMUTABLE AS $$ SELECT 'x'::text $$`);
         let e: any;
         try {
@@ -299,6 +420,8 @@ describe.skipIf(!ehLocal)("auditoria global T4 — leitura da Auditoria (650000/
         await zeraTravas(c);
         expect(e?.code).toBe("P0001");
         expect(String(e?.message)).toContain("audg650_down_texto");
+        // nada mudou: o historico_modelo segue no DEPOIS
+        expect((await um<{ m: string }>(c, `SELECT md5(pg_get_functiondef($1::regprocedure)) AS m`, [HIST_SIG])).m).toBe(HIST.depois);
       });
     });
     it("a 600000_down recusa enquanto a 650000 existe (as funções citam _auditoria_pode) e volta a passar depois do _down da 650000", async () => {
@@ -1460,13 +1583,17 @@ describe.skipIf(!ehLocal)("auditoria global T4 — leitura da Auditoria (650000/
     }
     /** As colunas numéricas/JSON das tabelas AUDITADAS (com o gatilho fn_audit) que não estão em nenhuma das duas listas da fixture, ou que a função julga diferente da fixture. */
     async function classificaNumJson(c: Client) {
+      // número, JSON e QUALQUER lista (text[], uuid[]…): a máscara esconde todos, então todos têm de estar numa das duas listas. Entram também as tabelas que a 630000 ainda vai ligar ao fn_audit
+      // (TABELAS_AUDITORIA_PENDENTE): o dia em que o gatilho chegar, o teste não acusa coluna "nova" que já era conhecida.
       const r = await c.query(
-        `SELECT DISTINCT k.relname AS t, a.attname AS c FROM pg_trigger g JOIN pg_class k ON k.oid = g.tgrelid JOIN pg_namespace n ON n.oid = k.relnamespace
+        `SELECT DISTINCT k.relname AS t, a.attname AS c FROM pg_class k JOIN pg_namespace n ON n.oid = k.relnamespace
            JOIN pg_attribute a ON a.attrelid = k.oid AND a.attnum > 0 AND NOT a.attisdropped
-          WHERE n.nspname = 'public' AND NOT g.tgisinternal AND g.tgfoid = 'public.fn_audit()'::regprocedure
+          WHERE n.nspname = 'public' AND k.relkind = 'r'
+            AND (k.relname = ANY($1::text[])
+                 OR EXISTS (SELECT 1 FROM pg_trigger g WHERE g.tgrelid = k.oid AND NOT g.tgisinternal AND g.tgfoid = 'public.fn_audit()'::regprocedure))
             AND (format_type(a.atttypid, a.atttypmod) ~ '^(numeric|integer|bigint|smallint|real|double precision|money|jsonb?)'
-                 OR (format_type(a.atttypid, a.atttypmod) ~ '\\[\\]$' AND format_type(a.atttypid, a.atttypmod) ~ '(numeric|integer|bigint|smallint|real|double|money|json)'))
-          ORDER BY 1, 2`);
+                 OR format_type(a.atttypid, a.atttypmod) ~ '\\[\\]$')
+          ORDER BY 1, 2`, [TABELAS_AUDITORIA_PENDENTE]);
       const sem: string[] = [];
       const erros: string[] = [];
       const existentes = new Set<string>();
@@ -1541,13 +1668,15 @@ describe.skipIf(!ehLocal)("auditoria global T4 — leitura da Auditoria (650000/
           expect(base.sem, "coluna numérica/JSON de tabela auditada sem classificação: ponha em NUMJSON_SEGURAS ou NUMJSON_DINHEIRO (fixture) e na função").toEqual([]);
           expect(base.erros).toEqual([]);
           expect(base.sobras, "coluna das listas que já não existe no catálogo").toEqual([]);
-          // o detector funciona: coluna NOVA numérica e JSON em tabelas auditadas aparecem como não classificadas
+          // o detector funciona: coluna NOVA numérica, JSON e LISTA (de texto também) em tabelas auditadas aparecem como não classificadas
           await c.query(`ALTER TABLE public.parcelas ADD COLUMN zz_valor_novo numeric`);
           await c.query(`ALTER TABLE public.modelos ADD COLUMN zz_json_novo jsonb`);
+          await c.query(`ALTER TABLE public.modelos ADD COLUMN zz_fotos_novas text[]`);
+          await c.query(`ALTER TABLE public.artigos ADD COLUMN zz_ids_novos uuid[]`);
           const novo = await classificaNumJson(c);
-          expect(novo.sem.sort()).toEqual(["modelos.zz_json_novo", "parcelas.zz_valor_novo"]);
-          // e a função esconde as duas para quem não vê custo (fail closed), mesmo sem palavra de dinheiro no nome
-          for (const [t, col] of [["parcelas", "zz_valor_novo"], ["modelos", "zz_json_novo"]]) {
+          expect(novo.sem.sort()).toEqual(["artigos.zz_ids_novos", "modelos.zz_fotos_novas", "modelos.zz_json_novo", "parcelas.zz_valor_novo"]);
+          // e a função esconde todas para quem não vê custo (fail closed), mesmo sem palavra de dinheiro no nome
+          for (const [t, col] of [["parcelas", "zz_valor_novo"], ["modelos", "zz_json_novo"], ["modelos", "zz_fotos_novas"], ["artigos", "zz_ids_novos"]]) {
             expect((await um<{ ok: boolean }>(c, `SELECT public._auditoria_numjson_ok($1, $2) AS ok`, [t, col])).ok, `${t}.${col}`).toBe(false);
           }
         });
@@ -1912,6 +2041,456 @@ describe.skipIf(!ehLocal)("auditoria global T4 — leitura da Auditoria (650000/
             expect(e.message, JSON.stringify(cur)).toContain("auditoria_cursor_invalido");
           }
         });
+      });
+    });
+  });
+
+  // ───────────────────────── rodada 2 (coordenador) + ajustes da revisão da rodada 1 ─────────────────────────
+  describe("rodada 2: I8 pelo PAPEL; dinheiro em texto com '/unidade'", () => {
+    const PAP = UID(60); // sem exceção própria; a permissão dele vem só do PAPEL
+    const lin = (r: any, id: string) => linhas(r).find((l: any) => l.id === id);
+    const OC = { de: null, para: null, oculto: true };
+
+    describe("I8 (metade do papel): a permissão que vem do papel só vale na loja do papel", () => {
+      it("pessoa movida para a loja B com papel da loja T = 42501; com papel da loja B = vê só a loja B; papel e permissão de papel SEMPRE têm loja (tenant_id NOT NULL)", async () => {
+        await withTx(async (c) => {
+          await cenario(c);
+          const rT = await ins(c, { ts: ts(0) });
+          const rB = await ins(c, { ts: ts(1), t: TB, u: ADMB, nome: "Beto Admin B", reg: ID(1) });
+          // não existe "papel sem loja": as duas colunas são NOT NULL (a frase "se o papel tiver loja" vale sempre)
+          const nn = await c.query(`SELECT table_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name IN ('papeis', 'papel_permissoes') AND column_name = 'tenant_id' AND is_nullable = 'NO'`);
+          expect(nn.rows.map((r: any) => r.table_name).sort()).toEqual(["papeis", "papel_permissoes"]);
+          await semUsuario(c);
+          const papT = (await um<{ id: string }>(c, `INSERT INTO public.papeis (tenant_id, nome) VALUES ($1, 'Papel T AUDG') RETURNING id`, [T])).id;
+          const papB = (await um<{ id: string }>(c, `INSERT INTO public.papeis (tenant_id, nome) VALUES ($1, 'Papel B AUDG') RETURNING id`, [TB])).id;
+          // com a proteção da 600000 viva, o papel NUNCA carrega 'auditoria': a gravação é ignorada em silêncio
+          await c.query(`INSERT INTO public.papel_permissoes (papel_id, tenant_id, pagina, pode_ver, pode_editar) VALUES ($1, $2, 'auditoria', true, false)`, [papT, T]);
+          expect((await um<{ n: string }>(c, `SELECT count(*) AS n FROM public.papel_permissoes WHERE papel_id = $1`, [papT])).n).toBe("0");
+          // defesa em profundidade: uma linha que já estivesse lá (de antes da proteção) — desligo o gatilho SÓ nesta transação para criá-la
+          await c.query(`ALTER TABLE public.papel_permissoes DISABLE TRIGGER trg_integracao_perm_papel`);
+          await c.query(`INSERT INTO public.papel_permissoes (papel_id, tenant_id, pagina, pode_ver, pode_editar) VALUES ($1, $2, 'auditoria', true, false), ($3, $4, 'auditoria', true, false)`, [papT, T, papB, TB]);
+          await criaUsuario(c, PAP, T, "Paula Papel");
+          await c.query(`UPDATE public.users SET papel_id = $1 WHERE id = $2`, [papT, PAP]);
+          // na loja do papel a permissão do papel vale
+          expect(ids(await listar(c, PAP))).toEqual([rT]);
+          const nega = async (quem: string) => {
+            await como(c, PAP);
+            for (const sql of [`SELECT public.auditoria_listar($1::jsonb, NULL, 10)`, `SELECT public.auditoria_pessoas(NULL)`]) {
+              const x = await erroDe(c, sql, sql.includes("listar") ? [JSON.stringify(F31)] : []);
+              expect(x.code, `${quem} ${sql}`).toBe("42501");
+              expect(x.message).toContain("sem_permissao_ver: auditoria");
+            }
+          };
+          // a pessoa é movida para a loja B e o papel (da loja T) fica: a permissão do papel NÃO vale na loja nova
+          await semUsuario(c);
+          await c.query(`UPDATE public.users SET tenant_id = $1 WHERE id = $2`, [TB, PAP]);
+          await nega("movida para B com o papel da loja T");
+          // com o papel da loja B (e a permissão dele na loja B) passa a ver a loja B, e só ela
+          await semUsuario(c);
+          await c.query(`UPDATE public.users SET papel_id = $1 WHERE id = $2`, [papB, PAP]);
+          expect(ids(await listar(c, PAP))).toEqual([rB]);
+          expect(ids(await listar(c, PAP, { ...F31, tenant_id: T }))).toEqual([rB]); // o filtro de loja é ignorado
+          // de volta à loja T com o papel da loja B: nega de novo
+          await semUsuario(c);
+          await c.query(`UPDATE public.users SET tenant_id = $1 WHERE id = $2`, [T, PAP]);
+          await nega("na loja T com o papel da loja B");
+          // exceção NEGATIVA da pessoa na loja atual vence o papel
+          await semUsuario(c);
+          await c.query(`UPDATE public.users SET papel_id = $1 WHERE id = $2`, [papT, PAP]);
+          expect(ids(await listar(c, PAP))).toEqual([rT]);
+          await comoUsuario(c, SUPER);
+          await c.query(`INSERT INTO public.user_permissions (user_id, tenant_id, pagina, pode_ver, pode_editar) VALUES ($1, $2, 'auditoria', false, false)`, [PAP, T]);
+          await nega("exceção negativa na loja T");
+        });
+      });
+      it("o teste PEGA o furo: com a trava por loja trocada pela permissão pura (SELECT _auditoria_pode()), a pessoa movida para a loja B com o papel da loja T passa a VER a loja B", async () => {
+        await withTx(async (c) => {
+          await cenario(c);
+          const rB = await ins(c, { ts: ts(1), t: TB, u: ADMB, nome: "Beto Admin B", reg: ID(1) });
+          await semUsuario(c);
+          const papT = (await um<{ id: string }>(c, `INSERT INTO public.papeis (tenant_id, nome) VALUES ($1, 'Papel T AUDG') RETURNING id`, [T])).id;
+          await c.query(`ALTER TABLE public.papel_permissoes DISABLE TRIGGER trg_integracao_perm_papel`);
+          await c.query(`INSERT INTO public.papel_permissoes (papel_id, tenant_id, pagina, pode_ver, pode_editar) VALUES ($1, $2, 'auditoria', true, false)`, [papT, T]);
+          await criaUsuario(c, PAP, T, "Paula Papel");
+          await c.query(`UPDATE public.users SET papel_id = $1, tenant_id = $2 WHERE id = $3`, [papT, TB, PAP]);
+          // com a função de verdade: recusado
+          await como(c, PAP);
+          expect((await erroDe(c, `SELECT public.auditoria_listar($1::jsonb, NULL, 10)`, [JSON.stringify(F31)])).code).toBe("42501");
+          // sem a trava por loja (a função só repassa a permissão pura): o papel da loja T vale na loja B e a linha da loja B aparece = é o furo que a trava fecha
+          await semUsuario(c);
+          await c.query(`CREATE OR REPLACE FUNCTION public._auditoria_pode_loja() RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'public' AS $$ SELECT public._auditoria_pode() $$`);
+          expect(ids(await listar(c, PAP))).toEqual([rB]);
+        });
+      });
+    });
+
+    describe("itens das 3 OCs: quantidade pedida e quantidade recebida passam para quem não vê custo; preço continua escondido", () => {
+      it("_auditoria_numjson_ok: coluna dos 3 itens e rótulo da 640000 ('<Material - Cor> · Quantidade pedida'); só o preço fica fora (rendimento e rolos planejados não são dinheiro)", async () => {
+        await withTx(async (c) => {
+          await prepara(c);
+          const N = async (t: string, k: string) => (await um<{ ok: boolean }>(c, `SELECT public._auditoria_numjson_ok($1, $2) AS ok`, [t, k])).ok;
+          for (const t of ["ocs_tecido_itens", "ocs_aviamento_itens", "ocs_etiqueta_itens"]) {
+            expect(await N(t, "quantidade_pedida"), `${t}.quantidade_pedida`).toBe(true);
+            expect(await N(t, "quantidade_recebida"), `${t}.quantidade_recebida`).toBe(true);
+            expect(await N(t, "preco"), `${t}.preco`).toBe(false);
+          }
+          expect(await N("ocs_tecido_itens", "rendimento")).toBe(true);
+          expect(await N("ocs_tecido_itens", "rolos_planejados")).toBe(true);
+          for (const t of ["ocs_tecido", "ocs_aviamento", "ocs_etiqueta"]) {
+            expect(await N(t, "Cetim Rosa - Rosa · Quantidade pedida"), t).toBe(true);
+            expect(await N(t, "Cetim Rosa - Rosa · Quantidade recebida #2"), t).toBe(false); // o ` #n` de rótulo repetido muda o final: some (fail closed)
+            expect(await N(t, "Botão 12 mm - Preto · Quantidade recebida"), t).toBe(true);
+            expect(await N(t, "Cetim Rosa - Rosa · Preço"), t).toBe(false);
+            expect(await N(t, "Cetim Rosa - Rosa · Rendimento"), t).toBe(true);
+            expect(await N(t, "Cetim Rosa - Rosa · Rolos planejados"), t).toBe(true);
+          }
+        });
+      });
+      it("na lista: a linha de seção da 640000 e a linha de gatilho dos itens mostram a quantidade e escondem o preço; quem vê custo recebe tudo", async () => {
+        await withTx(async (c) => {
+          await cenario(c);
+          const sec = await ins(c, {
+            ts: ts(0), tab: "ocs_tecido", ent: "Itens da OC de Tecido", acao: "editar",
+            dados: {
+              "Cetim Rosa - Rosa · Quantidade pedida": { de: 10, para: 12 }, "Cetim Rosa - Rosa · Quantidade recebida": { de: 0, para: 5 },
+              "Cetim Rosa - Rosa · Preço": { de: 8.5, para: 9 }, "Cetim Rosa - Rosa · Cancelado": { de: false, para: true }, "Cetim Rosa - Rosa · Status": { de: null, para: "acrescentado" },
+            },
+          });
+          const gat = await ins(c, {
+            ts: ts(1), tab: "ocs_aviamento_itens", ent: "Item da OC de Aviamento", acao: "editar",
+            dados: { quantidade_pedida: { de: 100, para: 120 }, quantidade_recebida: { de: 0, para: 100 }, preco: { de: 1.25, para: 1.4 } },
+          });
+          const r = await listar(c, VER);
+          expect(lin(r, sec).dados).toEqual({
+            "Cetim Rosa - Rosa · Quantidade pedida": { de: 10, para: 12 }, "Cetim Rosa - Rosa · Quantidade recebida": { de: 0, para: 5 },
+            "Cetim Rosa - Rosa · Preço": OC, "Cetim Rosa - Rosa · Cancelado": { de: false, para: true }, "Cetim Rosa - Rosa · Status": { de: null, para: "acrescentado" },
+          });
+          expect(lin(r, gat).dados).toEqual({ quantidade_pedida: { de: 100, para: 120 }, quantidade_recebida: { de: 0, para: 100 }, preco: OC });
+          expect(lin(r, sec).oculto).toBe(true);
+          expect(JSON.stringify(r)).not.toContain("8.5");
+          expect(JSON.stringify(r)).not.toContain("1.25");
+          const ra = await listar(c, ADM);
+          expect(lin(ra, sec).dados["Cetim Rosa - Rosa · Preço"]).toEqual({ de: 8.5, para: 9 });
+          expect(lin(ra, gat).dados.preco).toEqual({ de: 1.25, para: 1.4 });
+        });
+      });
+    });
+
+    describe("dinheiro em texto com '/unidade' e número com separador: some INTEIRO; só o que tem forma de data é poupado", () => {
+      const oculto = "[valor oculto]";
+      const casos: Array<[string, string]> = [
+        // o vazamento confirmado pelo coordenador
+        ["preço 12/m", oculto], ["custo 12/kg", oculto], ["preço 12,50/m", oculto], ["custo 1.250,00/kg", oculto],
+        // número limpo, com e sem unidade, negativo, milhar e expoente de unidade
+        ["preço 12,50", oculto], ["preço 12,5/m²", oculto], ["preço 12.5/m²", oculto], ["desconto -12,50", oculto], ["preço -1.250,00/kg", oculto],
+        ["valor 1.250.000,00", oculto], ["valor 1250", oculto], ["custo 1.250/kg", oculto], ["markup 2,5x", `${oculto}x`], ["desconto 10%", `${oculto}%`],
+        // fração que NÃO tem forma de data: na dúvida esconde
+        ["custo: 10/100", oculto], ["preço 50/10", oculto], ["preço 45/99", oculto], ["preço 12/05/20266", oculto], ["preço 12/05/2026,50", oculto],
+        // palavras no meio, dois-pontos, parêntese
+        ["custo unitário 12,50/m", oculto], ["preço final: 99/un", oculto], ["preço (12,50)", `${oculto})`], ["Preço de venda = 1.299,90/peça", oculto],
+        // vários valores na mesma frase (a vírgula colada ao valor vai junto com ele)
+        ["fechou preço 12,50/m, frete 3", `fechou ${oculto} ${oculto}`], ["custo 12/kg e frete 5/m", `${oculto} e ${oculto}`],
+        ["fechado com preço 12,50/m para o lote", `fechado com ${oculto} para o lote`],
+        // símbolo de moeda: o valor vai inteiro; a unidade que sobra não é valor
+        ["R$ 12,50/m", `${oculto}/m`], ["R$1.250,00", oculto], ["12,50 reais/m", `${oculto}/m`],
+        // DATA (d/m, dd/mm, dd/mm/aa, dd/mm/aaaa) depois da palavra de dinheiro: poupada
+        ["valor de 12/05/2026", "valor de 12/05/2026"], ["preço de 12/05 a 13/05", "preço de 12/05 a 13/05"], ["custo fechado em 15/12/2026", "custo fechado em 15/12/2026"],
+        ["preço 15/12/26", "preço 15/12/26"], ["valor total 1/2", "valor total 1/2"], ["custo 31/12", "custo 31/12"], ["desconto 05/06/2026 e 07/08/2026", "desconto 05/06/2026 e 07/08/2026"],
+        // nome com número e sem palavra de dinheiro: intocado
+        ["Crinol 1,40m", "Crinol 1,40m"], ["00001654/18.08", "00001654/18.08"], ["Tecido 12/m largura", "Tecido 12/m largura"],
+        // MEDIDA (número + cm ou mm) depois da palavra de dinheiro não é dinheiro: fica inteira (e o regex não volta atrás para esconder só o "1" de "12 cm")
+        ["margem 1 cm", "margem 1 cm"], ["margem de costura 1,5cm", "margem de costura 1,5cm"], ["valor 12 mm", "valor 12 mm"], ["margem de costura: 1 cm", "margem de costura: 1 cm"],
+        ["margem -1,5cm", "margem -1,5cm"], ["margem de costura 0.5 mm", "margem de costura 0.5 mm"], ["valor 12 cm", "valor 12 cm"], ["preço 12cm", "preço 12cm"], ["MARGEM DE COSTURA 1,5 CM", "MARGEM DE COSTURA 1,5 CM"],
+        ["margem de costura 1,5cm e barra 2 cm", "margem de costura 1,5cm e barra 2 cm"],
+        // o que continua escondido: percentual, valor solto, preço por metro, "m" sozinho (não é cm nem mm), unidade colada que não é cm/mm, símbolo de moeda
+        ["margem 40", oculto], ["margem 40%", `${oculto}%`], ["preço 12/m", oculto], ["custo 12 m", `${oculto} m`], ["custo R$ 12", `custo ${oculto}`], ["custo 12 cmx", `${oculto} cmx`], ["margem de costura 12 mt", `${oculto} mt`],
+        ["valor 12 m e 3 cm", `${oculto} m e 3 cm`],
+        // frase com os dois grupos: só o dinheiro sai
+        ["margem de costura 1,5cm, preço 12/m", `margem de costura 1,5cm, ${oculto}`], ["valor 12 mm e custo 12 m", `valor 12 mm e ${oculto} m`], ["preço 12,50 e margem 1 cm", `${oculto} e margem 1 cm`],
+      ];
+      it("_auditoria_sem_valor: os casos (valor inteiro some com ou sem /unidade; data fica; na dúvida esconde)", async () => {
+        await withTx(async (c) => {
+          await prepara(c);
+          const erros: string[] = [];
+          for (const [e, s] of casos) {
+            const r = (await um<{ v: string }>(c, `SELECT public._auditoria_sem_valor($1) AS v`, [e])).v;
+            if (r !== s) erros.push(`${JSON.stringify(e)} → ${JSON.stringify(r)} (esperado ${JSON.stringify(s)})`);
+          }
+          expect(erros).toEqual([]);
+        });
+      });
+      it("medida em texto livre do dados: 'margem de costura 1,5cm' fica à vista para quem não vê custo; 'margem 40' e 'preço 12/m' somem", async () => {
+        await withTx(async (c) => {
+          await cenario(c);
+          const a = await ins(c, { ts: ts(0), tab: "modelos", ent: "Modelo", dados: { observacoes: { de: "margem de costura 1 cm", para: "margem de costura 1,5cm e valor 12 mm" }, nome: { de: "margem 40", para: "preço 12/m" } } });
+          const d = lin(await listar(c, VER), a).dados;
+          expect(d.observacoes).toEqual({ de: "margem de costura 1 cm", para: "margem de costura 1,5cm e valor 12 mm" });
+          expect(d.nome).toEqual({ de: oculto, para: oculto });
+          // quem vê custo recebe cru
+          expect(lin(await listar(c, ADM), a).dados.nome).toEqual({ de: "margem 40", para: "preço 12/m" });
+        });
+      });
+      it("nenhum pedaço do valor sobra: 'preço 12,50/m' e 'custo 1.250,00/kg' dentro de dados e da descrição de quem não vê custo", async () => {
+        await withTx(async (c) => {
+          await cenario(c);
+          const a = await ins(c, { ts: ts(0), tab: "ocs_tecido", ent: "OC de Tecido", dados: { observacoes_entrega: { de: "preço 12/m", para: "custo 1.250,00/kg e preço 12,50/m" } } });
+          const r = await listar(c, VER);
+          expect(lin(r, a).dados).toEqual({ observacoes_entrega: { de: oculto, para: `${oculto} e ${oculto}` } });
+          expect(lin(r, a).oculto).toBe(true);
+          const j = JSON.stringify(r);
+          for (const resto of ["12,50", ",50", ",00", "1.250", "12/m"]) expect(j, resto).not.toContain(resto);
+          // quem vê custo recebe cru
+          expect(lin(await listar(c, ADM), a).dados.observacoes_entrega.para).toBe("custo 1.250,00/kg e preço 12,50/m");
+        });
+      });
+    });
+  });
+
+
+  // ── rodada 2: o que NÃO é dinheiro continua à vista para quem não vê custos (as listas permitidas) e o JSON permitido não perde as chaves de dentro
+  describe("rodada 2: campo que não é dinheiro fica à vista; JSON permitido de tabela de dinheiro mantém as chaves de dentro", () => {
+    const OC = { de: null, para: null, oculto: true };
+    const lin = (r: any, id: string) => linhas(r).find((l: any) => l.id === id);
+    const VID = "7b1c1c6e-0000-4000-8000-000000000001";
+
+    it("grade_detalhe do PCP (JSON permitido de tabela de dinheiro): variante, tamanho, enviada/recebida/defeito seguem à vista; chave de dinheiro lá dentro some; coluna fora da lista some inteira", async () => {
+      await withTx(async (c) => {
+        await cenario(c);
+        const g1 = { [VID]: { "34|PPP": { enviada: 3, recebida: 2, defeito: 0 }, "36|PP": { enviada: 4, recebida: 4, defeito: 1 } } };
+        const g2 = { [VID]: { "34|PPP": { enviada: 5, recebida: 2, defeito: 1 }, "36|PP": { enviada: 4, recebida: 4, defeito: 1 } } };
+        const a = await ins(c, { ts: ts(0), tab: "producao_terceirizados", ent: "Serviço", dados: { grade_detalhe: { de: g1, para: g2 }, coluna_json_nova: { de: { a: 1 }, para: { a: 2 } } } });
+        const b = await ins(c, { ts: ts(1), tab: "producao_terceirizados", ent: "Serviço", dados: { grade_detalhe: { de: { [VID]: { "34|PPP": { enviada: 3, valor: 12.5, preco: 9 } } }, para: null } } });
+        const r = await listar(c, VER);
+        expect(lin(r, a).dados).toEqual({ grade_detalhe: { de: g1, para: g2 }, coluna_json_nova: OC });
+        // a palavra de dinheiro lá dentro continua escondida (o crivo por nome vale em qualquer nível)
+        expect(lin(r, b).dados).toEqual({ grade_detalhe: { de: { [VID]: { "34|PPP": { enviada: 3, valor: OC, preco: OC } } }, para: null } });
+        expect(JSON.stringify(r)).not.toContain("12.5");
+        // quem vê custo recebe tudo
+        expect(lin(await listar(c, ADM), b).dados.grade_detalhe.de[VID]["34|PPP"].valor).toBe(12.5);
+      });
+    });
+
+    describe("listas permitidas: o que não é dinheiro sai à vista (fotos, tecidos planejados, NFs, parcelas de ENTREGA, etiquetas de lavagem, plano de rolos, CQ do item)", () => {
+      const NFS = { de: [{ url: "t/oc/a.pdf", data: "2026-12-01" }], para: [{ url: "t/oc/a.pdf", data: "2026-12-01" }, { url: "t/oc/b.pdf", data: "2026-12-02" }] };
+      const ENTREGA = { de: [{ data: "2026-12-01", recebido: false }], para: [{ data: "2026-12-01", recebido: true }] };
+      const LAV = { de: [], para: ["t/lavagem/1.png"] };
+      const CASOS: Array<[string, string, unknown]> = [
+        ["modelos", "fotos_modelo", { de: ["t/m/1.jpg"], para: ["t/m/1.jpg", "t/m/2.jpg"] }],
+        ["modelos", "fotos_referencia", { de: [], para: ["t/m/ref.jpg"] }],
+        ["modelos", "tecidos_planejados", { de: ["7b1c1c6e-0000-4000-8000-0000000000aa"], para: [] }],
+        ["artigos", "etiqueta_lavagem_urls", LAV],
+        ["ocs_tecido", "etiqueta_lavagem_urls", LAV],
+        ["ocs_tecido", "nfs", NFS], ["ocs_tecido", "nf_historico", NFS], ["ocs_tecido", "parcelas_recebimento", ENTREGA],
+        ["ocs_aviamento", "nfs", NFS], ["ocs_aviamento", "parcelas_recebimento", ENTREGA],
+        ["ocs_etiqueta", "nfs", NFS], ["ocs_etiqueta", "parcelas_recebimento", ENTREGA],
+        ["producao_terceirizados", "nf_entrada", NFS], ["producao_terceirizados", "nf_saida", NFS],
+        ["ocs_tecido_itens", "artigo_numero", { de: 1, para: 2 }], ["ocs_tecido_itens", "rendimento", { de: 3.2, para: 3.5 }],
+        ["ocs_tecido_itens", "rolos_planejados", { de: null, para: [{ qtd: 40, obs: "rolo 1", cq_ok: true, cq_alerta: false }] }],
+      ];
+      it("_auditoria_numjson_ok = true e _auditoria_campo_sensivel = false para cada coluna", async () => {
+        await withTx(async (c) => {
+          await prepara(c);
+          const erros: string[] = [];
+          for (const [t, col] of CASOS) {
+            const f = await um<{ ok: boolean; s: boolean }>(c, `SELECT public._auditoria_numjson_ok($1, $2) AS ok, public._auditoria_campo_sensivel($1, $2) AS s`, [t, col]);
+            if (!f.ok || f.s) erros.push(`${t}.${col}: ok=${f.ok} sensivel=${f.s}`);
+          }
+          expect(erros).toEqual([]);
+        });
+      });
+      it("na lista de quem não vê custo: cada uma sai igualzinha ao que foi gravado, e a linha NÃO vira 'oculto'", async () => {
+        await withTx(async (c) => {
+          await cenario(c);
+          const feitos: Array<[string, string, unknown, string]> = [];
+          let i = 0;
+          for (const [t, col, v] of CASOS) feitos.push([t, col, v, await ins(c, { ts: ts(i++), tab: t, ent: "Registro", dados: { [col]: v } })]);
+          const r = await listar(c, VER);
+          for (const [t, col, v, id] of feitos) {
+            expect(lin(r, id).dados, `${t}.${col}`).toEqual({ [col]: v });
+            expect(lin(r, id).oculto, `${t}.${col} oculto`).toBe(false);
+          }
+        });
+      });
+      it("o que É dinheiro dentro delas segue escondido: preço no plano de rolos, valor numa NF, coluna de preço dos itens", async () => {
+        await withTx(async (c) => {
+          await cenario(c);
+          const a = await ins(c, { ts: ts(0), tab: "ocs_tecido", ent: "OC de Tecido", dados: { nfs: { de: null, para: [{ url: "t/a.pdf", data: "2026-12-01", valor: 1250.5 }] } } });
+          const b = await ins(c, { ts: ts(1), tab: "ocs_tecido_itens", ent: "Item da OC de Tecido", dados: { preco: { de: 8.5, para: 9 }, rolos_planejados: { de: null, para: [{ qtd: 40, preco: 7.77 }] } } });
+          const r = await listar(c, VER);
+          expect(lin(r, a).dados).toEqual({ nfs: { de: null, para: [{ url: "t/a.pdf", data: "2026-12-01", valor: OC }] } });
+          expect(lin(r, b).dados).toEqual({ preco: OC, rolos_planejados: { de: null, para: [{ qtd: 40, preco: OC }] } });
+          for (const resto of ["1250.5", "8.5", "7.77"]) expect(JSON.stringify(r), resto).not.toContain(resto);
+        });
+      });
+      it("rótulos dos itens da OC (640000): rendimento, rolos planejados e o CQ do item passam; preço segue escondido", async () => {
+        await withTx(async (c) => {
+          await cenario(c);
+          const a = await ins(c, { ts: ts(0), tab: "ocs_tecido", ent: "Itens da OC de Tecido", acao: "editar", dados: {
+            "Cetim Rosa - Rosa · Rendimento": { de: 3.2, para: 3.5 },
+            "Cetim Rosa - Rosa · Rolos planejados": { de: null, para: [{ qtd: 40, obs: "rolo 1", cq_ok: true, cq_alerta: false }] },
+            "Cetim Rosa - Rosa · CQ aprovado": { de: false, para: true }, "Cetim Rosa - Rosa · CQ alerta": { de: false, para: true }, "Cetim Rosa - Rosa · CQ observação": { de: null, para: "mancha na borda" },
+            "Cetim Rosa - Rosa · Preço": { de: 8.5, para: 9 } } });
+          const d = lin(await listar(c, VER), a).dados;
+          expect(d["Cetim Rosa - Rosa · Rendimento"]).toEqual({ de: 3.2, para: 3.5 });
+          expect(d["Cetim Rosa - Rosa · Rolos planejados"]).toEqual({ de: null, para: [{ qtd: 40, obs: "rolo 1", cq_ok: true, cq_alerta: false }] });
+          expect(d["Cetim Rosa - Rosa · CQ aprovado"]).toEqual({ de: false, para: true });
+          expect(d["Cetim Rosa - Rosa · CQ alerta"]).toEqual({ de: false, para: true });
+          expect(d["Cetim Rosa - Rosa · CQ observação"]).toEqual({ de: null, para: "mancha na borda" });
+          expect(d["Cetim Rosa - Rosa · Preço"]).toEqual(OC);
+        });
+      });
+    });
+  });
+
+
+  // ── rodada 2: o Histórico do produto (historico_modelo) passa a esconder o custo na ficha do EXCLUÍDO
+  describe("rodada 2: historico_modelo(uuid) — o `dados` de TODA linha do registro (criar, editar, excluir) sai mascarado para quem não vê custos; etapas e quem vê custos iguais a antes", () => {
+    const OC = { de: null, para: null, oculto: true };
+    const down650 = lerArquivo(DOWN650);
+    /** O historico_modelo de ANTES (o do banco vivo, da 20261231120000) instalado sob outro nome DENTRO da txn: referência "como era hoje". */
+    async function instalaAntes(c: Client): Promise<void> {
+      const txt = textoHistAntes(down650).replace("FUNCTION public.historico_modelo(", "FUNCTION public.historico_modelo_antes_t(");
+      expect(txt).toContain("public.historico_modelo_antes_t(");
+      await c.query(txt);
+      expect((await um<{ m: string }>(c, `SELECT md5(pg_get_functiondef($1::regprocedure)) AS m`, [HIST_SIG])).m).toBe(HIST.depois);
+    }
+    async function hist(c: Client, quem: "super" | string, modelo: string, fn = "historico_modelo"): Promise<any[]> {
+      await como(c, quem);
+      return (await c.query(`SELECT public.${fn}($1::uuid) AS j`, [modelo])).rows[0].j;
+    }
+    /** Duas fichas de excluído (uma com tudo o que a máscara cobre; uma sem dados), uma criação e uma edição com os mesmos valores crus, mais outra loja (nunca aparece). */
+    async function dados(c: Client) {
+      await cenario(c);
+      await instalaAntes(c);
+      const p = await produto(c);
+      const ficha = {
+        preco: { de: 12.5, para: null }, valor_pago: { de: 100, para: null }, coluna_numerica_nova: { de: 7, para: null }, coluna_json_nova: { de: { a: 1 }, para: null },
+        observacoes: { de: "fechado a preço 12,50/m e custo 1.250,00/kg", para: null }, nome: { de: "Costura X", para: null }, status: { de: "pago", para: null },
+      };
+      const ex = await ins(c, { ts: ts(20), acao: "excluir", tab: "cad", ent: "CAD", reg: p.m, desc: 'Excluiu CAD "Costura X"', dados: ficha });
+      const ex0 = await ins(c, { ts: ts(21), acao: "excluir", tab: "cad", ent: "CAD", reg: p.m, desc: 'Excluiu CAD "Y"' });
+      const ed = await ins(c, { ts: ts(22), acao: "editar", tab: "cad", ent: "CAD", reg: p.m, dados: { preco: { de: 10, para: 12.5 }, coluna_numerica_nova: { de: 1, para: 7 }, nome: { de: "a", para: "b" } } });
+      const cr = await ins(c, { ts: ts(23), acao: "criar", tab: "cad", ent: "CAD", reg: p.m, dados: { preco: { de: null, para: 5 }, observacoes: { de: null, para: "custo 99,90" } } });
+      await ins(c, { ts: ts(24), acao: "excluir", tab: "cad", ent: "CAD", reg: p.m, t: TB, u: ADMB, nome: "Beto Admin B", dados: ficha }); // outra loja: nunca entra
+      // a edição do CARD só com campos inofensivos que o Histórico mostra hoje (REF, datas, status, textos, medidas e proporções da lista permitida): TUDO continua visível para quem não vê custos
+      const inofensivos = {
+        ref: { de: "VE12345678", para: "VE12345679" }, nome: { de: "Vestido Preto", para: "Vestido Preto Longo" }, data_lancamento: { de: null, para: "2031-05-01" },
+        status_planejamento: { de: "pendente", para: "aprovado" }, observacoes: { de: "Costurar com linha 120", para: "Costurar com linha 120, sem fio solto" }, versao: { de: 1, para: 2 },
+        peso_kg: { de: 0.3, para: 0.35 }, altura_cm: { de: 100, para: 102 }, proporcoes: { de: { P: 1, M: 2 }, para: { P: 2, M: 3 } }, ordem_criacao_enviada: { de: false, para: true },
+      };
+      const ino = await ins(c, { ts: ts(25), acao: "editar", tab: "modelos", ent: "Modelo", reg: p.m, dados: inofensivos });
+      return { p, ficha, ex, ex0, ed, cr, ino, inofensivos };
+    }
+    const porQuando = (r: any[], min: number) => r.filter((e) => new Date(e.quando).getUTCFullYear() === 2031 && new Date(e.quando).getUTCMinutes() === min);
+
+    it("quem NÃO vê custos (só 'Ver Auditoria', usuário comum): valores escondidos em {de:null,para:null,oculto:true} na ficha, na edição e na criação; etapas, ordem, quem e quando iguais a antes", async () => {
+      await withTx(async (c) => {
+        const { p, inofensivos } = await dados(c);
+        for (const quem of [VER, NADA]) {
+          const novo = await hist(c, quem, p.m);
+          const velho = await hist(c, quem, p.m, "historico_modelo_antes_t");
+          expect(novo.length, String(quem)).toBe(velho.length);
+          expect(novo.length).toBeGreaterThanOrEqual(6);
+          let mascaradas = 0;
+          novo.forEach((e, i) => {
+            const v = velho[i];
+            if (e.tipo === "audit" && v.dados !== null) {
+              mascaradas++;
+              expect({ ...e, dados: undefined }, `${quem} #${i}`).toEqual({ ...v, dados: undefined }); // tudo igual, menos o campo `dados`
+            } else {
+              expect(e, `${quem} #${i}`).toEqual(v); // etapas do kanban e linhas sem dados: byte a byte iguais
+            }
+          });
+          expect(mascaradas).toBeGreaterThanOrEqual(4);
+          expect(novo.some((e) => e.tipo === "etapa") || velho.every((e) => e.tipo !== "etapa")).toBe(true);
+          // a ficha do excluído (formato exato que o site vai ler)
+          const f = porQuando(novo, 20)[0];
+          expect(f.tipo).toBe("audit");
+          expect(f.acao).toBe("excluir");
+          expect(f.dados).toEqual({
+            preco: OC, valor_pago: OC, coluna_numerica_nova: OC, coluna_json_nova: OC,
+            observacoes: { de: "fechado a [valor oculto] e [valor oculto]", para: null }, nome: { de: "Costura X", para: null }, status: { de: "pago", para: null },
+          });
+          // a EDIÇÃO e a CRIAÇÃO também (a 630000/640000 levam preço novo ao Histórico em linhas de editar e criar)
+          expect(porQuando(novo, 22)[0].dados).toEqual({ preco: OC, coluna_numerica_nova: OC, nome: { de: "a", para: "b" } });
+          expect(porQuando(novo, 23)[0].dados).toEqual({ preco: OC, observacoes: { de: null, para: "[valor oculto]" } });
+          // nenhum pedaço do valor escapa de nenhuma das 3 linhas
+          for (const min of [20, 22, 23]) {
+            const j = JSON.stringify(porQuando(novo, min));
+            for (const proibido of ["12.5", "12,50", "1.250", "99,90", "\"de\":100", "\"de\":7", "\"a\":1", "\"para\":5}", "\"para\":12"]) expect(j, `${min} ${proibido}`).not.toContain(proibido);
+          }
+          // campo INOFENSIVO (REF, datas, status, texto, medida e proporção da lista permitida, booleano) segue visível, igual ao de hoje
+          expect(porQuando(novo, 25)[0].dados, String(quem)).toEqual(inofensivos);
+          // sem dados continua sem dados
+          expect(porQuando(novo, 21)[0].dados).toBeNull();
+          // a ficha da OUTRA loja nunca entra
+          expect(novo.some((e) => e.quem === "Beto Admin B")).toBe(false);
+        }
+      });
+    });
+
+    it("quem vê custos (dashboard_custos), admin da loja e super admin: o resultado é IDÊNTICO ao de antes — inclusive a ficha do excluído (RF-6)", async () => {
+      await withTx(async (c) => {
+        const { p, ficha } = await dados(c);
+        for (const quem of [VERC, ADM, "super"] as const) {
+          const novo = await hist(c, quem, p.m);
+          const velho = await hist(c, quem, p.m, "historico_modelo_antes_t");
+          expect(novo, String(quem)).toEqual(velho);
+          expect(JSON.stringify(novo), String(quem)).toBe(JSON.stringify(velho)); // inclusive a ordem das chaves
+          expect(porQuando(novo, 20)[0].dados, String(quem)).toEqual(ficha);
+        }
+      });
+    });
+
+    it("a decisão da máscara é tomada UMA vez, fora da consulta (1 chamada de _pode_ver_custos e 1 de _auditoria_dados_mascarados no corpo); _pode_ver_custos manda: dar a permissão de custo muda o resultado", async () => {
+      await withTx(async (c) => {
+        const { p, ficha } = await dados(c);
+        const src = (await um<{ s: string }>(c, `SELECT prosrc AS s FROM pg_proc WHERE oid = $1::regprocedure`, [HIST_SIG])).s;
+        expect((src.match(/_pode_ver_custos\(\)/g) ?? []).length).toBe(1);
+        expect((src.match(/public\._auditoria_dados_mascarados\(/g) ?? []).length).toBe(1);
+        expect((src.match(/v_mask :=/g) ?? []).length).toBe(1);
+        expect(src.indexOf("v_mask :=")).toBeLessThan(src.indexOf("SELECT COALESCE(jsonb_agg("));
+        // NADA (sem custo) esconde; quando o super admin dá a ele a permissão de custo da Produção, a ficha vem crua
+        expect(porQuando(await hist(c, NADA, p.m), 20)[0].dados.preco).toEqual(OC);
+        await comoUsuario(c, SUPER);
+        await c.query(`INSERT INTO public.user_permissions (user_id, tenant_id, pagina, pode_ver, pode_editar) VALUES ($1, $2, 'producao_terceirizados:precos', true, false)`, [NADA, T]);
+        expect(porQuando(await hist(c, NADA, p.m), 20)[0].dados).toEqual(ficha);
+      });
+    });
+
+    it("a máscara é a MESMA da leitura da Auditoria: o `dados` do histórico = o de auditoria_listar para o mesmo usuário, na ficha, na edição, na criação e no card (mesmo formato, mesmos valores escondidos)", async () => {
+      await withTx(async (c) => {
+        const { p, ex, ed, cr, ino } = await dados(c);
+        const h = await hist(c, VER, p.m);
+        const l = linhas(await listar(c, VER, F31));
+        for (const [min, id] of [[20, ex], [22, ed], [23, cr], [25, ino]] as const) expect(l.find((x: any) => x.id === id).dados, `min ${min}`).toEqual(porQuando(h, min)[0].dados);
+      });
+    });
+
+    it("LIFO com a 20261231120000: com a 650000 viva, a ida e o _down do 'quem moveu' RECUSAM (hq_dep / hq_down, nada muda); depois do _down da 650000 passam e a 650000 volta por cima", async () => {
+      await withTx(async (c) => {
+        await prepara(c);
+        const md = async () => (await um<{ m: string }>(c, `SELECT md5(pg_get_functiondef($1::regprocedure)) AS m`, [HIST_SIG])).m;
+        expect(await md()).toBe(HIST.depois);
+        const e1: any = await tentaArquivo(c, HISTQ_DOWN);
+        expect(e1?.code).toBe("P0001");
+        expect(String(e1?.message)).toContain("hq_down");
+        const e2: any = await tentaArquivo(c, HISTQ_MIG);
+        expect(e2?.code).toBe("P0001");
+        expect(String(e2?.message)).toContain("hq_dep");
+        expect(await md()).toBe(HIST.depois);
+        await aplicarArquivo(c, DOWN650); // 1º a 650000 sai (LIFO)…
+        await zeraTravas(c);
+        expect(await md()).toBe(HISTQ_MD5.depois);
+        await aplicarArquivo(c, HISTQ_DOWN); // …depois o 'quem moveu'
+        await zeraTravas(c);
+        expect(await md()).toBe(HISTQ_MD5.antes);
+        await aplicarArquivo(c, HISTQ_MIG);
+        await zeraTravas(c);
+        expect(await md()).toBe(HISTQ_MD5.depois);
+        await aplicarArquivo(c, MIG650); // e a ida da 650000 de novo por cima
+        await zeraTravas(c);
+        expect(await md()).toBe(HIST.depois);
       });
     });
   });

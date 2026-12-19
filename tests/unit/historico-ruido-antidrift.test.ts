@@ -49,9 +49,14 @@ describe("anti-drift: ruído do Histórico (SQL v_ruido ≡ CAMPOS_OCULTOS + sta
   const { arquivo, sql } = migracaoMaisNova();
   const corpo = corpoSemComentarios(sql);
 
-  it("a migration mais nova de historico_modelo é a do lote (20261231120000) e declara v_ruido", () => {
-    expect(arquivo).toBe("20261231120000_historico_quem_moveu.sql");
+  it("a migration mais nova de historico_modelo é a da leitura da Auditoria (20261231650000: só acrescenta a máscara da ficha do excluído sobre o texto da 20261231120000) e declara v_ruido", () => {
+    expect(arquivo).toBe("20261231650000_auditoria_leitura.sql");
     expect(corpo).toMatch(/v_ruido\s+constant\s+text\[\]\s*:=\s*ARRAY\[/);
+  });
+
+  it("a lista v_ruido da 20261231650000 é IGUAL à da 20261231120000 (a redefinição da Auditoria não mexeu no ruído)", () => {
+    const antiga = readFileSync(resolve(DIR, "20261231120000_historico_quem_moveu.sql"), "utf8");
+    expect(ruidoDoSql(corpoSemComentarios(antiga))).toEqual(ruidoDoSql(corpo));
   });
 
   it("v_ruido ≡ [...CAMPOS_OCULTOS, 'status_desenvolvimento', 'created_at', 'updated_at'] (mesmo conjunto, sem repetição)", () => {
