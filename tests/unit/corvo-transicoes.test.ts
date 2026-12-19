@@ -164,6 +164,178 @@ describe("alternarDestino", () => {
   });
 });
 
+// ── revisão do desenho, item 9: marcar e desmarcar um destino volta ao valor ORIGINAL ────────────────────────────────────────────
+describe("alternarDestino — volta ao valor original (lista em outra ordem, coluna que não existe mais, só órfã)", () => {
+  const k = ["a", "b", "c", "d"];
+  /** Bases que a página pode receber do banco: o editor só grava lista na ordem do board, mas o banco aceita qualquer coisa (e o board muda depois de salvar). */
+  const BASES: Array<[string, Transicoes]> = [
+    ["lista em OUTRA ordem (a coluna foi reordenada depois de salvar)", { a: ["c", "b"] }],
+    ["com coluna que NÃO existe mais, no meio", { a: ["b", "zzz", "c"] }],
+    ["com órfãs no começo e no fim", { a: ["zzz", "b", "yyy"] }],
+    ["SÓ órfã", { a: ["zzz"] }],
+    ["destino repetido", { a: ["b", "b"] }],
+    ["a própria origem dentro da lista", { a: ["a", "c"] }],
+    ["a origem nem existe no mapa", { b: ["c"] }],
+    ["mapa vazio", {}],
+    ["várias origens, uma órfã inteira", { a: ["c", "b"], velha: ["x"], c: ["a"] }],
+  ];
+  const cru = (m: Transicoes): Transicoes => JSON.parse(JSON.stringify(m));
+
+  it("marcar um destino NOVO e desmarcar: o mapa volta EXATAMENTE ao de antes (mesma ordem, mesmas órfãs) — com o `igual` real da página", () => {
+    for (const [nome, base] of BASES) {
+      for (const d of ["b", "c", "d"]) {
+        if ((base.a ?? []).includes(d)) continue;
+        const entrada = congelar(cru(base));
+        const marcado = alternarDestino(entrada, "a", d, true, k);
+        expect(igual(marcado, base), `${nome} · +${d} muda de verdade`).toBe(false);
+        const volta = alternarDestino(marcado, "a", d, false, k);
+        expect(volta, `${nome} · +${d} −${d}`).toEqual(base);
+        expect(igual(volta, base), `${nome} · +${d} −${d} (igual)`).toBe(true);
+        expect(JSON.stringify(volta.a), `${nome} · ordem de a`).toBe(JSON.stringify(base.a)); // `toEqual` em lista já confere ordem; aqui também o "existe ou não"
+      }
+    }
+  });
+
+  it("desmarcar o que ESTAVA marcado e marcar de novo: volta ao original quando o chamador passa o mapa salvo (6º parâmetro) — em qualquer base", () => {
+    for (const [nome, base] of BASES) {
+      for (const d of base.a ?? []) {
+        if (!k.includes(d) || d === "a") continue;
+        const sem = alternarDestino(base, "a", d, false, k, base);
+        expect(sem.a ?? [], `${nome} · −${d}`).not.toContain(d);
+        const volta = alternarDestino(sem, "a", d, true, k, base);
+        expect(volta, `${nome} · −${d} +${d}`).toEqual(base);
+        expect(igual(volta, base), `${nome} · −${d} +${d} (igual)`).toBe(true);
+      }
+    }
+  });
+
+  it("sem o mapa salvo, desmarcar+remarcar mantém os MESMOS destinos, as órfãs e a ordem relativa de todos os outros (só o tocado pode mudar de posição)", () => {
+    for (const [nome, base] of BASES) {
+      for (const d of (base.a ?? []).filter((x) => k.includes(x) && x !== "a")) {
+        const volta = alternarDestino(alternarDestino(base, "a", d, false, k), "a", d, true, k);
+        const antes = base.a!, depois = volta.a!;
+        expect([...new Set(depois)].sort(), nome).toEqual([...new Set(antes)].sort());
+        expect(depois.filter((x) => x !== d), nome).toEqual(antes.filter((x, i) => x !== d && antes.indexOf(x) === i));
+        expect(volta.velha, nome).toEqual(base.velha);
+      }
+    }
+  });
+
+  it("lista na ordem do board (o que o próprio editor grava), com ou sem órfã nas pontas: desmarcar+remarcar volta exato mesmo SEM o mapa salvo", () => {
+    for (const base of [{ a: ["b", "c", "d"] }, { a: ["b", "c"] }, { a: ["zzz", "b", "c"] }, { a: ["b", "c", "zzz"] }, { a: ["c"] }] as Transicoes[]) {
+      for (const d of base.a!.filter((x) => k.includes(x))) {
+        const volta = alternarDestino(alternarDestino(base, "a", d, false, k), "a", d, true, k);
+        expect(volta, `${JSON.stringify(base)} ${d}`).toEqual(base);
+      }
+    }
+  });
+
+  it("marcar o que já está marcado e desmarcar o que não está devolvem o MESMO objeto — nada de 'alterações não salvas' à toa, nem com a lista em outra ordem", () => {
+    const base = { a: ["c", "zzz", "b"], x: ["y"] };
+    expect(alternarDestino(base, "a", "b", true, k)).toBe(base);
+    expect(alternarDestino(base, "a", "d", false, k)).toBe(base);
+    expect(alternarDestino({}, "a", "c", false, k)).toEqual({});
+  });
+
+  it("só mexe no destino tocado: não reordena os outros, não tira órfã, repetido nem a própria origem da lista", () => {
+    expect(alternarDestino({ a: ["c", "zzz", "b", "b", "a"] }, "a", "d", true, k).a).toEqual(["c", "zzz", "b", "b", "a", "d"]);
+    expect(alternarDestino({ a: ["c", "zzz", "b", "b", "a"] }, "a", "c", false, k).a).toEqual(["zzz", "b", "b", "a"]);
+    expect(alternarDestino({ a: ["b", "b"] }, "a", "b", false, k)).toEqual({}); // os dois repetidos saem juntos e a lista vazia some
+  });
+
+  it("onde o destino novo entra: depois do último que vem antes dele no board; sem nenhum, antes do 1º que vem depois; sem nenhum dos dois, no fim", () => {
+    expect(alternarDestino({ a: ["b", "d"] }, "a", "c", true, k).a).toEqual(["b", "c", "d"]);
+    expect(alternarDestino({ a: ["c", "d"] }, "a", "b", true, k).a).toEqual(["b", "c", "d"]);
+    expect(alternarDestino({ a: ["zzz"] }, "a", "b", true, k).a).toEqual(["zzz", "b"]);
+    expect(alternarDestino({ a: ["d", "c"] }, "a", "b", true, k).a).toEqual(["b", "d", "c"]); // lista em outra ordem: ninguém é reordenado
+  });
+
+  it("o mapa salvo só vale se der o MESMO conjunto: uma edição de verdade não é desfeita por ele", () => {
+    const salvo = { a: ["c", "b"] };
+    expect(alternarDestino(salvo, "a", "d", true, k, salvo).a).toEqual(["c", "b", "d"]);
+    expect(alternarDestino(salvo, "a", "b", false, k, salvo).a).toEqual(["c"]);
+    expect(alternarDestino({ a: ["c"] }, "a", "d", true, k, salvo).a).toEqual(["c", "d"]);
+    // outra origem tem o mesmo cuidado
+    expect(alternarDestino({ a: ["c", "b"], b: [] as string[] }, "b", "d", true, k, { a: ["c", "b"], b: ["d"] }).b).toEqual(["d"]);
+  });
+});
+
+// ── a chave `__proto__` é uma chave comum: nunca vira o protótipo do mapa ─────────────────────────────────────────────────────
+describe("`__proto__` não vira protótipo", () => {
+  // JSON.parse cria "__proto__" como PROPRIEDADE do objeto (um literal `{ __proto__: … }` trocaria o protótipo e não testaria nada)
+  const cruPerigoso = () => JSON.parse('{"__proto__":["a","b"],"a":["__proto__","b"]}') as unknown;
+  const protoLimpo = (o: object) => {
+    expect(Object.getPrototypeOf(o)).toBe(Object.prototype);
+    expect(Array.isArray(o)).toBe(false);
+    expect((o as { length?: unknown }).length).toBeUndefined(); // viraria 2 se o protótipo fosse a lista
+    expect(Object.keys(Object.prototype)).toEqual([]);
+  };
+  const propria = (o: object, chave: string) => Object.getOwnPropertyDescriptor(o, chave)?.value;
+
+  it("lerTransicoesCru: `__proto__` fica como chave comum (órfã como qualquer outra) e o protótipo continua sendo Object.prototype", () => {
+    const r = lerTransicoesCru(cruPerigoso());
+    protoLimpo(r);
+    expect(Object.keys(r).sort()).toEqual(["__proto__", "a"]);
+    expect(propria(r, "__proto__")).toEqual(["a", "b"]);
+    expect(r.a).toEqual(["__proto__", "b"]);
+  });
+
+  it("normalizarTransicoes: com `__proto__` fora do fluxo some; como coluna do fluxo é origem e destino como outra qualquer", () => {
+    const cr = lerTransicoesCru(cruPerigoso());
+    const fora = normalizarTransicoes(cr, ["a", "b"]);
+    protoLimpo(fora);
+    expect(Object.keys(fora)).toEqual(["a"]); // a origem `__proto__` não é coluna do fluxo: sai; `a` perde o destino `__proto__` e fica com `b`
+    expect(fora.a).toEqual(["b"]);
+  });
+
+  it("normalizarTransicoes (fluxo com a coluna `__proto__`): a lista dela é gravada como propriedade e `a` aponta para ela", () => {
+    const r = normalizarTransicoes(lerTransicoesCru(cruPerigoso()), ["__proto__", "a", "b"]);
+    protoLimpo(r);
+    expect(propria(r, "__proto__")).toEqual(["a", "b"]);
+    expect(r.a).toEqual(["__proto__", "b"]);
+  });
+
+  it("alternarDestino: origem `__proto__` grava a lista como propriedade (não troca o protótipo) e desmarcar volta ao mapa de antes", () => {
+    const keys = ["__proto__", "a", "b"];
+    const marcado = alternarDestino({}, "__proto__", "b", true, keys);
+    protoLimpo(marcado);
+    expect(Object.keys(marcado)).toEqual(["__proto__"]);
+    expect(propria(marcado, "__proto__")).toEqual(["b"]);
+    const mais = alternarDestino(marcado, "__proto__", "a", true, keys);
+    protoLimpo(mais);
+    expect(propria(mais, "__proto__")).toEqual(["a", "b"]);
+    const volta = alternarDestino(alternarDestino(mais, "__proto__", "a", false, keys), "__proto__", "b", false, keys);
+    protoLimpo(volta);
+    expect(Object.keys(volta)).toEqual([]);
+    expect(igual(volta, {})).toBe(true);
+    // destino `__proto__` numa origem comum
+    const d = alternarDestino({}, "a", "__proto__", true, keys);
+    protoLimpo(d);
+    expect(d.a).toEqual(["__proto__"]);
+  });
+
+  it("removerColunaDasTransicoes: a chave `__proto__` que veio do banco passa como propriedade e some quando é a coluna removida", () => {
+    const cr = lerTransicoesCru(cruPerigoso());
+    const outra = removerColunaDasTransicoes(cr, "b");
+    protoLimpo(outra);
+    expect(propria(outra, "__proto__")).toEqual(["a"]);
+    expect(outra.a).toEqual(["__proto__"]);
+    const sem = removerColunaDasTransicoes(cr, "__proto__");
+    protoLimpo(sem);
+    expect(Object.keys(sem)).toEqual(["a"]);
+    expect(sem.a).toEqual(["b"]);
+  });
+
+  it("transicoesDoModelo: a linha crua do banco com `__proto__` dentro do mapa não contamina o resultado nem o Object.prototype", () => {
+    const linha = JSON.parse('{"kanban_transicoes":{"__proto__":["a","b"],"a":["b"]},"revenda_kanban_transicoes":{"__proto__":["a"]}}');
+    const r = transicoesDoModelo(linha, null, ["a", "b"]);
+    protoLimpo(r);
+    expect(r).toEqual({ a: ["b"] });
+    protoLimpo(transicoesDoModelo(linha, "revenda", ["__proto__", "a"]));
+    expect(({} as { a?: unknown }).a).toBeUndefined();
+  });
+});
+
 describe("removerColunaDasTransicoes", () => {
   it("sai como origem e como destino; o resto fica", () =>
     expect(removerColunaDasTransicoes({ a: ["b", "c"], b: ["c"], c: ["a"] }, "b")).toEqual({ a: ["c"], c: ["a"] }));

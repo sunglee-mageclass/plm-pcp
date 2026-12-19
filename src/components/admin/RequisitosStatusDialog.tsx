@@ -184,9 +184,18 @@ export function RequisitosStatusButton({
   const textoSemRequisitos = podeIrPara ? (requisitosIndisponiveis || bloqueadoMotivo) : undefined;
   // `→ N` conta só as marcadas que são opção de verdade (marcada órfã não aparece no bloco nem vale para o corvo)
   const nIrPara = podeIrPara ? podeIrPara.opcoes.filter((o) => podeIrPara.marcadas.includes(o.key)).length : 0;
+  // Os dois números dizem o que contam: `Requisitos (N)` = condições para o card ENTRAR nesta coluna; `Pode ir para (M)` = colunas liberadas DEPOIS dela
+  // (o `→ M` de antes não dizia o que o M contava). Sem `podeIrPara` o rótulo é o de sempre.
   const rotuloBotao = textoSemRequisitos
     ? `Pode ir para${nIrPara ? ` (${nIrPara})` : ""}`
-    : `Requisitos${nAplicaveis ? ` (${nAplicaveis})` : ""}${nIrPara ? ` → ${nIrPara}` : ""}`;
+    : `Requisitos${nAplicaveis ? ` (${nAplicaveis})` : ""}${nIrPara ? ` · Pode ir para (${nIrPara})` : ""}`;
+  // Dica do botão: os mesmos números por extenso (só com `podeIrPara` e M > 0 — sem a prop o botão não ganha dica).
+  const dicaBotao = nIrPara
+    ? [
+      !textoSemRequisitos && nAplicaveis ? `${nAplicaveis} requisito${nAplicaveis > 1 ? "s" : ""} para entrar nesta coluna` : "",
+      `Depois desta coluna o card pode ir para ${nIrPara} coluna${nIrPara > 1 ? "s" : ""} marcada${nIrPara > 1 ? "s" : ""}`,
+    ].filter(Boolean).join(". ")
+    : undefined;
 
   return (
     <>
@@ -194,14 +203,15 @@ export function RequisitosStatusButton({
       <DialogTrigger asChild>
         <Button
           type="button" variant="outline" size="sm" className="h-8 shrink-0 max-md:h-11 max-md:w-11 max-md:p-0"
-          title={nIrPara ? `Depois desta coluna o card pode ir para ${nIrPara} coluna${nIrPara > 1 ? "s" : ""} marcada${nIrPara > 1 ? "s" : ""}` : undefined}
+          title={dicaBotao}
         >
           {textoSemRequisitos ? <ArrowRight className="h-4 w-4 sm:mr-1" /> : <ListChecks className="h-4 w-4 sm:mr-1" />}
           <span className="max-sm:sr-only">{rotuloBotao}</span>
         </Button>
       </DialogTrigger>
       <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto" data-colab-path={colabPath}>
-        <DialogHeader>
+        {/* `pr-8`: o X do diálogo fica a 16 px da borda (16 px de largura); no celular um título de 2 linhas passava por baixo dele */}
+        <DialogHeader className="pr-8">
           <DialogTitle>
             {textoSemRequisitos ? `Para onde o card pode ir depois de “${label}”` : `Requisitos para entrar em “${label}”`}
           </DialogTitle>

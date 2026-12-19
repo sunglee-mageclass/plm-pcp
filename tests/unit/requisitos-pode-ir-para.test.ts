@@ -243,20 +243,46 @@ describe("o bloco 'Depois desta coluna, pode ir para:'", () => {
     expect(caixas(bloco()!)).toHaveLength(0);
   });
 
-  it("o botão mostra `→ N` ao lado do contador de requisitos (dentro do mesmo span que some no celular); só conta marcadas que são opção", async () => {
+  it("o botão diz o que cada número conta — `Requisitos (N)` = condições para ENTRAR nesta coluna · `Pode ir para (M)` = colunas liberadas DEPOIS dela; só conta marcadas que são opção", async () => {
     const sem = await montar({ requisitos: ["estilista_definido", "categoria_definida"], podeIrPara: pode({ marcadas: [] }) });
     expect(botao(sem).textContent).toBe("Requisitos (2)");
     const com = await montar({ requisitos: ["estilista_definido", "categoria_definida"], podeIrPara: pode({ marcadas: ["b", "stand_by", "zzz"] }) });
-    expect(botao(com).textContent).toBe("Requisitos (2) → 2");
+    expect(botao(com).textContent).toBe("Requisitos (2) · Pode ir para (2)"); // era "Requisitos (2) → 2": a seta e o 2 solto não diziam o que contavam
     const span = botao(com).querySelector("span")!;
     expect(span.className).toContain("max-sm:sr-only");
-    expect(span.textContent).toBe("Requisitos (2) → 2");
+    expect(span.textContent).toBe("Requisitos (2) · Pode ir para (2)");
     const semReq = await montar({ requisitos: [], podeIrPara: pode({ marcadas: ["c"] }) });
-    expect(botao(semReq).textContent).toBe("Requisitos → 1");
+    expect(botao(semReq).textContent).toBe("Requisitos · Pode ir para (1)");
     // sem a prop o texto do botão é o de sempre
     const antigo = await montar({ requisitos: ["estilista_definido"] });
     expect(botao(antigo).textContent).toBe("Requisitos (1)");
+    expect(botao(antigo).getAttribute("title")).toBeNull();
+    expect(botao(com).textContent).not.toContain("→");
   });
+
+  it("a dica do botão (title) escreve por extenso o que cada número conta, no singular e no plural", async () => {
+    const dois = await montar({ requisitos: ["estilista_definido", "categoria_definida"], podeIrPara: pode({ marcadas: ["b", "stand_by"] }) });
+    expect(botao(dois).getAttribute("title")).toBe("2 requisitos para entrar nesta coluna. Depois desta coluna o card pode ir para 2 colunas marcadas");
+    const um = await montar({ requisitos: ["estilista_definido"], podeIrPara: pode({ marcadas: ["c"] }) });
+    expect(botao(um).getAttribute("title")).toBe("1 requisito para entrar nesta coluna. Depois desta coluna o card pode ir para 1 coluna marcada");
+    const semReq = await montar({ requisitos: [], podeIrPara: pode({ marcadas: ["c"] }) });
+    expect(botao(semReq).getAttribute("title")).toBe("Depois desta coluna o card pode ir para 1 coluna marcada");
+    const nenhuma = await montar({ requisitos: ["estilista_definido"], podeIrPara: pode({ marcadas: [] }) });
+    expect(botao(nenhuma).getAttribute("title")).toBeNull();
+    // "só pode ir para" (sem lista de requisitos): o número de requisitos não entra na dica
+    const so = await montar({ label: "Aprovado", requisitosIndisponiveis: "texto", requisitos: ["estilista_definido"], podeIrPara: pode({ marcadas: ["b"] }) });
+    expect(botao(so).getAttribute("title")).toBe("Depois desta coluna o card pode ir para 1 coluna marcada");
+  });
+
+  for (const [nome, extra] of [["com a prop nova", { podeIrPara: pode() }], ["sem a prop nova", {}]] as Array<[string, Partial<Props>]>) {
+    it(`celular, ${nome}: o título do diálogo não passa por baixo do X (cabeçalho com pr-8: o X fica a 16 px da borda e tem 16 px de largura)`, async () => {
+      const el = await montar({ label: "Aprovação do desenvolvimento com nome comprido", ...extra });
+      await abrir(el);
+      const titulo = dialogo().querySelector("h2")!;
+      expect(titulo.parentElement!.className).toMatch(/\bpr-8\b/);
+      expect(dialogo().querySelector(":scope > button")!.className).toMatch(/\bright-4\b/); // o X do DialogContent
+    });
+  }
 
   it("com o Reprovado travado (`bloqueadoMotivo`) + `podeIrPara`: o botão NÃO fica desabilitado; o diálogo mostra o motivo no lugar dos requisitos e o bloco funciona", async () => {
     const onChange = vi.fn();
