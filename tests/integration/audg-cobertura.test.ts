@@ -656,6 +656,47 @@ describe.skipIf(!RODA)("auditoria global — 630000 (gatilhos) e 640000 (ações
         }
       });
     });
+
+    it("com o papel REAL de login (SET ROLE authenticated, sem EXECUTE nas auxiliares): o Salvar das 3 OCs grava o registro dos itens (as RPCs são DEFINER)", async () => {
+      await withTx(async (c) => {
+        await aplica(c);
+        for (const id of ["tecido", "aviamento", "insumo"] as const) {
+          const f = await monta(c, id, [`AUDG3 Azul ${id}`, `AUDG3 Verde ${id}`]);
+          const [o1] = f.ops;
+          await comoUsuario(c);
+          await c.query("SET LOCAL ROLE authenticated");
+          let oc: string;
+          try {
+            oc = await f.salva(c, null, [f.payload({ op: o1, qp: 10, preco: 5.5 })]);
+          } finally {
+            await c.query("RESET ROLE");
+          }
+          const l = await doItens(c, f, oc);
+          expect(l.length, `${id}: 1 registro`).toBe(1);
+          expect(l[0], id).toMatchObject({ user_id: UT, verbo: "editou", origem: "pessoa", tenant_id: T, registro_id: oc });
+        }
+      });
+    });
+
+    it("a máscara da 650000 aplicada ao `dados` de verdade (_auditoria_dados_mascarados): o preço some de quem não vê custo; o texto de status segue à vista", async () => {
+      await withTx(async (c) => {
+        await aplicaAudg(c, "650000");
+        await zeraTravas(c);
+        await comoUsuario(c);
+        for (const id of ["tecido", "aviamento", "insumo"] as const) {
+          const f = await monta(c, id, [`AUDG3 Azul ${id}`, `AUDG3 Verde ${id}`]);
+          const [o1] = f.ops;
+          const oc = await f.salva(c, null, [f.payload({ op: o1, qp: 10, preco: 5.5 })]);
+          const dados = (await doItens(c, f, oc))[0].dados as Record<string, { de: unknown; para: unknown }>;
+          const m = (await um<{ m: Record<string, { de: unknown; para: unknown; oculto?: boolean }> }>(c, `SELECT public._auditoria_dados_mascarados($1, $2::jsonb) AS m`, [f.tabela, JSON.stringify(dados)])).m;
+          const oculto = { de: null, para: null, oculto: true };
+          expect(m[`${o1.label} · Preço`], `${id}: preço`).toEqual(oculto);
+          expect(m[`${o1.label} · Status`], `${id}: status`).toEqual(dados[`${o1.label} · Status`]);
+          // A quantidade (número) hoje também some para quem não vê custo: a lista de números da 650000 (`_auditoria_numjson_ok`) não tem "quantidade pedida/recebida". Não é vazamento (fecha para o lado seguro) e não é arquivo meu: fica no relatório da Task 3 para a Task 4 decidir; por isso o teste não trava esse comportamento.
+          expect(m[`${o1.label} · Quantidade pedida`], `${id}: quantidade pedida (hoje oculta; sem asserção de propósito)`).toBeDefined();
+        }
+      });
+    });
   });
 
   // ───────────────────────── 640000: reset_loja e regerar_skus_loja_aplicar (opção A: o INSERT direto ganha verbo, origem e autor) ─────────────────────────
