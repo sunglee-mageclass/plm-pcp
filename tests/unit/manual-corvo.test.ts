@@ -1,5 +1,5 @@
 // Manual × Corvo (Fases 1 e 2, dez/2026). O texto do Manual descreve o que o corvo e a Config da Loja FAZEM de verdade (conferido no código):
-//  · o mascote do card aberto (canto inferior esquerdo): fala ao abrir e depois do Salvar, a janela "Precisa de ajuda?", o clique num item, a pergunta de destino,
+//  · o mascote do card aberto (no computador, na área escura ao lado do card; no celular, no alto do card): fala ao abrir e depois do Salvar, a janela "Precisa de ajuda?", o clique num item, a pergunta de destino,
 //    a frase de quem pode no lugar de quem não tem permissão, Silenciar / Voltar a falar, quando ele não aparece, o que muda para quem só consulta;
 //  · ele SÓ ORIENTA: não salva nada no card, não move o card e não trava campo nem botão (só guarda 2 preferências do usuário);
 //  · a lista "Depois desta coluna, pode ir para:" da Config da Loja (Status do Kanban e Fluxo de Revenda): nenhuma marcada = como antes, marque também as saídas à mão,
@@ -78,13 +78,21 @@ describe("Manual: o corvo (card aberto do Planejamento)", () => {
     }
   });
 
-  it("diz onde ele fica: canto inferior esquerdo, acima dos botões de baixo, com o número do que falta", () => {
+  it("diz onde ele fica: no computador, na área escura ao lado do card, embaixo; no celular, no alto do card, abaixo da foto; com o número do que falta", () => {
     const t = txtVerbete(PLAN, "corvo", "onde");
-    expect(t).toMatch(/canto inferior esquerdo/);
-    expect(t).toMatch(/acima dos botões/);
+    // computador: a área escura que sobra à esquerda do card aberto (o corvo não cobre campo nenhum)
+    expect(t).toMatch(/No computador, o corvo fica na área escura/);
+    expect(t).toMatch(/ao lado do card, embaixo/);
+    expect(t).toMatch(/não cobre nenhum campo/);
+    expect(t).toMatch(/não sai do lugar quando você rola o card/);
+    // celular: a ficha ocupa a tela toda, sem área escura: o corvo fica no alto do card, abaixo da foto
+    expect(t).toMatch(/No celular, o card ocupa a tela toda/);
+    expect(t).toMatch(/no alto do card, abaixo da foto do produto/);
+    // o lugar de antes (dentro do card, no canto) não vale mais
+    expect(t).not.toMatch(/canto inferior esquerdo/);
+    expect(t).not.toMatch(/acima dos botões/);
     expect(t).toMatch(/número/);
     expect(t).toMatch(/Sem número, nada falta para esse passo/); // o Lançar pode ter itens sem aparecer no número
-    expect(t).toMatch(/celular/);
   });
 
   it("diz o que ele fala sozinho: 1× ao abrir, de novo depois do Salvar só se o número mudou, nunca enquanto digita, nunca abre a janela sozinho", () => {
@@ -194,6 +202,8 @@ describe("Manual: o corvo (card aberto do Planejamento)", () => {
     expect(t).toMatch(/só para você/);
     expect(t).toMatch(/apagado/);
     expect(t).toMatch(/número/);
+    expect(t).toMatch(/Ele continua no mesmo lugar, apagado, com o número/); // o lugar mudou (área escura / alto do card): não é mais "no canto"
+    expect(t).not.toMatch(/no canto/);
   });
 
   it("diz quando ele NÃO aparece: card novo (Novo Modelo), card lançado, card ainda carregando, outras telas", () => {

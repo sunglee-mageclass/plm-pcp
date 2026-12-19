@@ -337,7 +337,9 @@ const PLANEJAMENTO: SecaoConteudoManual[] = [
     ],
     campos: [
       { campo: "onde", rotulo: "Onde ele fica", ajuda: [
-        p("Fica no canto inferior esquerdo do card aberto, logo acima dos botões de baixo. Ele não sai do lugar quando você rola o card. É um botão redondo com um número âmbar. O número diz quantos itens faltam para o passo que vem agora. Sem número, nada falta para esse passo. A exceção é quando o corvo ainda está conferindo o card ou não conseguiu conferir: aí a janela explica. No celular o botão é menor e o balão ocupa a largura da tela."),
+        p("No computador, o corvo fica na área escura que sobra à esquerda do card aberto. Ele fica ao lado do card, embaixo, perto dos botões de baixo. Assim ele não cobre nenhum campo e não sai do lugar quando você rola o card."),
+        p("No celular, o card ocupa a tela toda e não há área escura. Lá o corvo fica no alto do card, abaixo da foto do produto. O balão abre embaixo dele, na largura da tela."),
+        p("É um botão redondo com um número âmbar. O número diz quantos itens faltam para o passo que vem agora. Sem número, nada falta para esse passo. A exceção é quando o corvo ainda está conferindo o card ou não conseguiu conferir: aí a janela explica."),
         p("O passo que vem agora é o que destrava o card. Antes de enviar a Ordem de Criação, são os itens dela. Depois, se ainda falta algo para enviar à Explosão, são os dessa etapa. Em seguida, são os da coluna para onde você quer levar o card. A janela mostra também o que falta para Lançar."),
       ] },
       { campo: "fala", rotulo: "O que ele diz sozinho", quando: "ao abrir o card e depois do Salvar", ajuda: [
@@ -375,7 +377,7 @@ const PLANEJAMENTO: SecaoConteudoManual[] = [
         p("Se o aviso só informa e não há campo para preencher, como a grade desligada na loja, ele diz: “não há o que preencher nesta tela”."),
       ] },
       { campo: "silenciar", rotulo: "Silenciar e voltar a falar", ajuda: [
-        p("Na janela do corvo, no rodapé, fica o botão “Silenciar”. Silenciado, o corvo não solta mais balão. Isso vale para todos os cards, só para você. Ele continua no canto, apagado, com o número. A janela segue abrindo quando você clica nele."),
+        p("Na janela do corvo, no rodapé, fica o botão “Silenciar”. Silenciado, o corvo não solta mais balão. Isso vale para todos os cards, só para você. Ele continua no mesmo lugar, apagado, com o número. A janela segue abrindo quando você clica nele."),
         p("Para ligar de novo, clique no corvo e use “Voltar a falar”. Silenciar não muda nada no produto."),
       ] },
       { campo: "nao_aparece", rotulo: "Quando o corvo não aparece", ajuda: [
