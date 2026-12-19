@@ -1,8 +1,10 @@
 -- Volta COMPLETA da 20261231480000_lacrado_trava_grade (OPCIONAL, DEPOIS do _down (FREIO) e ANTES do _down_drop da 470000, em HORARIO CALMO): apaga os gatilhos
 -- trg_aab_lacrado_grade (modelo_grades) e trg_aab_lacrado_card_excluir (modelos) e as funcoes fn_lacrado_grade, fn_lacrado_card_excluir e _lacrado_card. Nao mexe na ACL
 -- da _lacrado_grade_canon (a 480000 nao a alterou).
--- DROP TRIGGER pega ACCESS EXCLUSIVE em modelo_grades e em modelos ate o COMMIT: lock_timeout 1500ms + 3 tentativas por gatilho dentro do arquivo (55P03 = nada mudou
--- ou so o 1o gatilho caiu, rodar de novo).
+-- DROP TRIGGER pega ACCESS EXCLUSIVE em modelos e em modelo_grades ate o COMMIT, NESTA ordem (primeiro `modelos`, depois `modelo_grades`: a mesma do Salvar do card, que
+-- grava o card e depois a grade; na ordem contraria um Salvar no meio podia fechar um ciclo - reduz o risco de deadlock, nao zera). lock_timeout 1500ms + 3 tentativas por
+-- gatilho dentro do arquivo, em 55P03 (lock_not_available) e em 40P01 (deadlock_detected: o Postgres escolheu esta volta). Esgotadas as 3, o erro sobe e o arquivo, que e UMA
+-- transacao so (BEGIN...COMMIT), desfaz tudo: NADA muda, e so rodar de novo.
 -- Recusas (P0001, NADA muda): o _down (FREIO) nao foi rodado (a funcao do gatilho ainda tem a trava); funcao de gatilho com texto desconhecido; gatilho de nome
 -- desta frente apontando para outra funcao; OUTRA funcao do banco ainda cita _lacrado_card( (a 510000 viva: rode o 20261231510000_lacrado_trava_pedido_oc_down antes,
 -- LIFO) - sem isso a funcao dela passaria a falhar com "funcao nao existe". Idempotente. NUNCA \i dentro de BEGIN...ROLLBACK. Sem FREIO antes, a trava da grade continuaria viva sem as RPCs de
@@ -48,29 +50,7 @@ BEGIN
 END
 $guarda$;
 
-DO $drop$
-DECLARE
-  v_lt text := current_setting('lock_timeout', true);
-  v_tent int := 0;
-BEGIN
-  LOOP
-    v_tent := v_tent + 1;
-    BEGIN
-      PERFORM set_config('lock_timeout', '1500ms', true);
-      DROP TRIGGER IF EXISTS trg_aab_lacrado_grade ON public.modelo_grades;
-      PERFORM set_config('lock_timeout', coalesce(nullif(v_lt, ''), '0'), true);
-      EXIT;
-    EXCEPTION WHEN lock_not_available THEN
-      PERFORM set_config('lock_timeout', coalesce(nullif(v_lt, ''), '0'), true);
-      IF v_tent >= 3 THEN
-        RAISE;
-      END IF;
-      PERFORM pg_sleep(1);
-    END;
-  END LOOP;
-END
-$drop$;
-
+-- 1o: o gatilho de `modelos` (a mesma ordem do Salvar do card)
 DO $drop_ex$
 DECLARE
   v_lt text := current_setting('lock_timeout', true);
@@ -83,7 +63,7 @@ BEGIN
       DROP TRIGGER IF EXISTS trg_aab_lacrado_card_excluir ON public.modelos;
       PERFORM set_config('lock_timeout', coalesce(nullif(v_lt, ''), '0'), true);
       EXIT;
-    EXCEPTION WHEN lock_not_available THEN
+    EXCEPTION WHEN lock_not_available OR deadlock_detected THEN
       PERFORM set_config('lock_timeout', coalesce(nullif(v_lt, ''), '0'), true);
       IF v_tent >= 3 THEN
         RAISE;
@@ -93,6 +73,30 @@ BEGIN
   END LOOP;
 END
 $drop_ex$;
+
+-- 2o: o gatilho de `modelo_grades`
+DO $drop$
+DECLARE
+  v_lt text := current_setting('lock_timeout', true);
+  v_tent int := 0;
+BEGIN
+  LOOP
+    v_tent := v_tent + 1;
+    BEGIN
+      PERFORM set_config('lock_timeout', '1500ms', true);
+      DROP TRIGGER IF EXISTS trg_aab_lacrado_grade ON public.modelo_grades;
+      PERFORM set_config('lock_timeout', coalesce(nullif(v_lt, ''), '0'), true);
+      EXIT;
+    EXCEPTION WHEN lock_not_available OR deadlock_detected THEN
+      PERFORM set_config('lock_timeout', coalesce(nullif(v_lt, ''), '0'), true);
+      IF v_tent >= 3 THEN
+        RAISE;
+      END IF;
+      PERFORM pg_sleep(1);
+    END;
+  END LOOP;
+END
+$drop$;
 
 DROP FUNCTION IF EXISTS public.fn_lacrado_grade();
 DROP FUNCTION IF EXISTS public.fn_lacrado_card_excluir();

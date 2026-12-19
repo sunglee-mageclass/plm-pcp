@@ -30,9 +30,12 @@
 -- tabelas. Por isso o gatilho nao tem ramo `current_user` (nao ha porta direta para olhar) e e DEFINER; o teste lacrado-trava.test.ts tem anti-drift de
 -- privilegio (se a porta reabrir, o teste falha e manda rever a trava) e de funcao INVOKER que grave nessas tabelas.
 -- ============================== TRAVA / HORARIO ==============================
--- CREATE TRIGGER pega SHARE ROW EXCLUSIVE em modelo_grades E em modelos ate o COMMIT (bloqueia escritas dessas tabelas, nao as leituras; `modelos` e quente: toda
--- gravacao de card espera): HORARIO CALMO. lock_timeout 1500ms + ate 3 tentativas por gatilho dentro do proprio arquivo (1s entre elas): 55P03 = NADA mudou
--- (ou so o 1o gatilho ficou, e a reaplicacao completa o resto), e so rodar de novo. NAO toca auth, storage nem realtime. Reaplicar com tudo no lugar NAO toma
+-- CREATE TRIGGER pega SHARE ROW EXCLUSIVE em modelos E em modelo_grades ate o COMMIT (bloqueia escritas dessas tabelas, nao as leituras; `modelos` e quente: toda
+-- gravacao de card espera): HORARIO CALMO. ORDEM DAS TRAVAS: primeiro `modelos`, depois `modelo_grades` - a mesma ordem do Salvar do card (salvar_card_planejamento
+-- grava o card e depois a grade); na ordem contraria um Salvar no meio podia fechar um ciclo. Isso reduz o risco de deadlock, nao zera (quem grava a grade e depois mexe no
+-- `rev` do card faz o caminho inverso): por isso a espera tem lock_timeout de 1500ms e ate 3 tentativas por gatilho dentro do proprio arquivo (1s entre elas), tanto em
+-- 55P03 (lock_not_available) quanto em 40P01 (deadlock_detected: o Postgres escolheu a migration). Esgotadas as 3, o erro sobe e o arquivo, que e UMA transacao so
+-- (BEGIN...COMMIT), desfaz tudo: NADA muda, e so rodar de novo. NAO toca auth, storage nem realtime. Reaplicar com tudo no lugar NAO toma
 -- trava nenhuma (cada passo so age se falta). Aplicar: psql -v ON_ERROR_STOP=1 -f <arquivo>. NUNCA \i dentro de BEGIN...ROLLBACK
 -- (o COMMIT vaza).
 -- Guarda: a 470000 tem de estar VIVA (fechar_lacrado, as 3 colunas e a _lacrado_grade_canon no texto dela); cada funcao desta migration tem de estar AUSENTE, no
@@ -212,47 +215,8 @@ REVOKE EXECUTE ON FUNCTION public._lacrado_card(uuid) FROM PUBLIC, anon, authent
 REVOKE EXECUTE ON FUNCTION public.fn_lacrado_grade() FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.fn_lacrado_card_excluir() FROM PUBLIC, anon, authenticated;
 
--- o gatilho: guarda DEFINITION-AWARE (tgtype 31 = ROW + BEFORE + INSERT + DELETE + UPDATE), 3 tentativas com lock_timeout de 1500ms, sem DROP TRIGGER na ida.
-DO $trg$
-DECLARE
-  v_ok boolean;
-  v_existe boolean;
-  v_lt text;
-  v_tent int := 0;
-BEGIN
-  SELECT
-    EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.modelo_grades'::regclass AND tgname = 'trg_aab_lacrado_grade' AND NOT tgisinternal),
-    EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.modelo_grades'::regclass AND tgname = 'trg_aab_lacrado_grade' AND NOT tgisinternal
-              AND tgenabled = 'O' AND tgfoid = 'public.fn_lacrado_grade()'::regprocedure AND tgtype = 31 AND tgnargs = 0)
-    INTO v_existe, v_ok;
-  IF v_ok THEN
-    RETURN;
-  END IF;
-  IF v_existe THEN
-    RAISE EXCEPTION 'lacrado480_dep: trg_aab_lacrado_grade existe divergente em modelo_grades (desabilitado ou outra funcao/evento) - rode o _down_drop e reaplique a ida em horario calmo' USING ERRCODE = 'P0001';
-  END IF;
-  v_lt := current_setting('lock_timeout', true);
-  LOOP
-    v_tent := v_tent + 1;
-    BEGIN
-      PERFORM set_config('lock_timeout', '1500ms', true);
-      CREATE TRIGGER trg_aab_lacrado_grade
-        BEFORE INSERT OR DELETE OR UPDATE ON public.modelo_grades
-        FOR EACH ROW EXECUTE FUNCTION public.fn_lacrado_grade();
-      PERFORM set_config('lock_timeout', coalesce(nullif(v_lt, ''), '0'), true);
-      EXIT;
-    EXCEPTION WHEN lock_not_available THEN
-      PERFORM set_config('lock_timeout', coalesce(nullif(v_lt, ''), '0'), true);
-      IF v_tent >= 3 THEN
-        RAISE;
-      END IF;
-      PERFORM pg_sleep(1);
-    END;
-  END LOOP;
-END
-$trg$;
-
--- o gatilho da exclusao do card em `modelos` (tgtype 11 = ROW + BEFORE + DELETE): mesma guarda definition-aware, 3 tentativas com lock_timeout de 1500ms, sem DROP.
+-- o gatilho da exclusao do card, em `modelos` (PRIMEIRO: a ordem do Salvar do card e modelos, depois a grade; tgtype 11 = ROW + BEFORE + DELETE): mesma guarda definition-aware,
+-- 3 tentativas com lock_timeout de 1500ms (55P03 ou 40P01), sem DROP.
 DO $trg_ex$
 DECLARE
   v_ok boolean;
@@ -281,7 +245,7 @@ BEGIN
         FOR EACH ROW EXECUTE FUNCTION public.fn_lacrado_card_excluir();
       PERFORM set_config('lock_timeout', coalesce(nullif(v_lt, ''), '0'), true);
       EXIT;
-    EXCEPTION WHEN lock_not_available THEN
+    EXCEPTION WHEN lock_not_available OR deadlock_detected THEN
       PERFORM set_config('lock_timeout', coalesce(nullif(v_lt, ''), '0'), true);
       IF v_tent >= 3 THEN
         RAISE;
@@ -291,6 +255,47 @@ BEGIN
   END LOOP;
 END
 $trg_ex$;
+
+-- o gatilho da grade, em `modelo_grades` (SEGUNDO: a ordem do Salvar do card e modelos, depois a grade): guarda DEFINITION-AWARE (tgtype 31 = ROW + BEFORE + INSERT + DELETE + UPDATE),
+-- 3 tentativas com lock_timeout de 1500ms (55P03 ou 40P01), sem DROP TRIGGER na ida.
+DO $trg$
+DECLARE
+  v_ok boolean;
+  v_existe boolean;
+  v_lt text;
+  v_tent int := 0;
+BEGIN
+  SELECT
+    EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.modelo_grades'::regclass AND tgname = 'trg_aab_lacrado_grade' AND NOT tgisinternal),
+    EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.modelo_grades'::regclass AND tgname = 'trg_aab_lacrado_grade' AND NOT tgisinternal
+              AND tgenabled = 'O' AND tgfoid = 'public.fn_lacrado_grade()'::regprocedure AND tgtype = 31 AND tgnargs = 0)
+    INTO v_existe, v_ok;
+  IF v_ok THEN
+    RETURN;
+  END IF;
+  IF v_existe THEN
+    RAISE EXCEPTION 'lacrado480_dep: trg_aab_lacrado_grade existe divergente em modelo_grades (desabilitado ou outra funcao/evento) - rode o _down_drop e reaplique a ida em horario calmo' USING ERRCODE = 'P0001';
+  END IF;
+  v_lt := current_setting('lock_timeout', true);
+  LOOP
+    v_tent := v_tent + 1;
+    BEGIN
+      PERFORM set_config('lock_timeout', '1500ms', true);
+      CREATE TRIGGER trg_aab_lacrado_grade
+        BEFORE INSERT OR DELETE OR UPDATE ON public.modelo_grades
+        FOR EACH ROW EXECUTE FUNCTION public.fn_lacrado_grade();
+      PERFORM set_config('lock_timeout', coalesce(nullif(v_lt, ''), '0'), true);
+      EXIT;
+    EXCEPTION WHEN lock_not_available OR deadlock_detected THEN
+      PERFORM set_config('lock_timeout', coalesce(nullif(v_lt, ''), '0'), true);
+      IF v_tent >= 3 THEN
+        RAISE;
+      END IF;
+      PERFORM pg_sleep(1);
+    END;
+  END LOOP;
+END
+$trg$;
 
 -- Pos-condicao: md5 das 3 funcoes, ACL (nenhuma executavel por anon/PUBLIC/authenticated), SECURITY DEFINER, 1 assinatura por nome e o gatilho.
 DO $pos$
