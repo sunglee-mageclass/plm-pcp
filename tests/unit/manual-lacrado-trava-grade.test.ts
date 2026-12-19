@@ -110,6 +110,8 @@ describe("Manual — OC de Produto Acabado e OC de Produto Importado × Produto 
       expect(t).toMatch(/o peso/);
       expect(t).toContain("“Redistribuir por peso” e “Adicionar variante” ficam em cinza, e o botão de tirar uma variante some.");
       expect(t).not.toMatch(/botão de tirar uma variante também/);
+      expect(t).toMatch(/Enquanto o produto só está encomendado/);
+      expect(t).toMatch(/Depois de recebido nesta OC, a grade pedida e a quantidade total continuam travadas, mas a cor, o apelido, o peso, a quantidade de cada cor e a proporção ficam livres/); // a tela só trava a pedida e a quantidade no item já recebido
       expect(t).toMatch(/Os outros produtos da mesma OC continuam editáveis/);
       expect(t).toMatch(/“Tirar da OC” e o “Excluir” da OC ficam bloqueados enquanto ele estiver lacrado/);
       expect(t).toMatch(/reabra o lacrado/);
