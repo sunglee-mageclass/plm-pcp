@@ -303,6 +303,8 @@ Decisão do dono de 18/dez, 13h55. Regras em D12, D13 e D14; não redefine nenhu
 
 ### Task 4: migration `500000` — "Lacrado" como status no Exportar e no Relatório (1 h; revisão Opus)
 
+**Acréscimo (19/dez, revisão da 8A):** o `v_meta` da linha do Exportar (`_exportar_produtos_core`) ganha a chave reservada `_lacrado: true` quando o produto está fechado, com OU sem a coluna "Lacrado" escolhida (a tela só sabia do lacre pela coluna). Só quando verdadeiro: a linha do produto aberto sai igual à de antes, e a chave não é coluna (fora de `colunas`, como `_modelo_id`/`_rev`). Teste: `lacrado-status.test.ts` caso 7c; md5 DEPOIS da função regerado.
+
 **Files:**
 - Create: `supabase/migrations/20261231500000_lacrado_status_exportar_relatorio.sql`, `…_down.sql`
 - Modify: `src/lib/status-planejamento.ts`, `tests/integration/status-lacrado-molde.test.ts` (casos 10–12)

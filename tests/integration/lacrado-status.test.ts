@@ -27,12 +27,18 @@ const SIGS = [SIG_EXP, SIG_DIM];
 const ANTES = Object.fromEntries(SIGS.map((s) => [s, LACRADO_MD5[s].antes]));
 const DEPOIS = Object.fromEntries(SIGS.map((s) => [s, LACRADO_MD5[s].depois]));
 
-// As 2 trocas EXATAS desta migration (texto de produção -> texto novo). Escritas à mão aqui, de propósito: o teste 3 aplica-as sobre o `pg_get_functiondef`
+// As 4 trocas EXATAS desta migration (texto de produção -> texto novo). Escritas à mão aqui, de propósito: o teste 3 aplica-as sobre o `pg_get_functiondef`
 // vivo do ANTES e exige o md5 DEPOIS — prova de que a migration muda SÓ isto (e não mais nada da função).
 const EXP_VELHO =
   "WHEN 'status_planejamento' THEN to_jsonb(CASE coalesce(nullif(btrim(coalesce((r.mo).status_planejamento,'')),''),'em_planejamento') WHEN 'em_planejamento' THEN 'Em planejamento' WHEN 'planejado' THEN 'Em desenvolvimento' WHEN 'aprovado' THEN 'Aprovado' WHEN 'reprovado' THEN 'Reprovado' ELSE initcap(replace(btrim((r.mo).status_planejamento),'_',' ')) END)";
 const EXP_NOVO =
   "WHEN 'status_planejamento' THEN to_jsonb(CASE WHEN (r.mo).lacrado IS TRUE AND public._modelo_eh_reprovado((r.mo).status_desenvolvimento,(r.mo).status_planejamento) THEN 'Reprovado' WHEN (r.mo).lacrado IS TRUE THEN 'Lacrado' ELSE CASE coalesce(nullif(btrim(coalesce((r.mo).status_planejamento,'')),''),'em_planejamento') WHEN 'em_planejamento' THEN 'Em planejamento' WHEN 'planejado' THEN 'Em desenvolvimento' WHEN 'aprovado' THEN 'Aprovado' WHEN 'reprovado' THEN 'Reprovado' ELSE initcap(replace(btrim((r.mo).status_planejamento),'_',' ')) END END)";
+// 3a troca (Exportar, meta da linha): o produto FECHADO ganha `_lacrado: true` no meta; o aberto nao muda
+const META_VELHO =
+  "'_keywords_proprio', nullif(btrim(coalesce((r.mo).keywords, '')), '')); -- keywords por produto (T2): o proprio do produto (null = herda); so reservada, fora de colunas\n";
+const META_NOVO =
+  "'_keywords_proprio', nullif(btrim(coalesce((r.mo).keywords, '')), '')) -- keywords por produto (T2): o proprio do produto (null = herda); so reservada, fora de colunas\n" +
+  "              || CASE WHEN (r.mo).lacrado IS TRUE THEN jsonb_build_object('_lacrado', true) ELSE '{}'::jsonb END; -- produto FECHADO: a tela le o lacre daqui, com ou sem a coluna Lacrado; so quando e verdadeiro (a linha do aberto sai como antes)\n";
 const DIM_VELHO_1 = "CASE x.v WHEN 'em_planejamento' THEN 'Em planejamento' WHEN 'planejado' THEN 'Em desenvolvimento'";
 const DIM_NOVO_1 = "CASE x.v WHEN 'lacrado' THEN 'Lacrado' WHEN 'em_planejamento' THEN 'Em planejamento' WHEN 'planejado' THEN 'Em desenvolvimento'";
 const DIM_VELHO_2 = "FROM (SELECT nullif(btrim(coalesce(m.status_planejamento, '')), '') AS v) x$$";
@@ -192,12 +198,13 @@ describe.skipIf(!ehBancoLocal())("Lacrado como status no Exportar e no Relatóri
       const dim = (await um<{ d: string }>(c, "select pg_get_functiondef(to_regprocedure($1)) as d", [SIG_DIM])).d;
       for (const [nome, t, v] of [
         ["exportar", exp, EXP_VELHO],
+        ["exportar meta", exp, META_VELHO],
         ["dim 1", dim, DIM_VELHO_1],
         ["dim 2", dim, DIM_VELHO_2],
       ] as const) expect(t.split(v).length - 1, `${nome}: o trecho de produção aparece UMA vez`).toBe(1);
       const md5u = async (t: string) => (await um<{ m: string }>(c, "select md5($1::text) as m", [t])).m;
       // md5(pg_get_functiondef) = md5 do texto completo; recompõe o texto esperado e compara pelo md5 do TEXTO (o `md5Def` é o mesmo cálculo)
-      expect(await md5u(troca(exp, EXP_VELHO, EXP_NOVO))).toBe(DEPOIS[SIG_EXP]);
+      expect(await md5u(troca(troca(exp, EXP_VELHO, EXP_NOVO), META_VELHO, META_NOVO))).toBe(DEPOIS[SIG_EXP]);
       expect(await md5u(troca(troca(dim, DIM_VELHO_1, DIM_NOVO_1), DIM_VELHO_2, DIM_NOVO_2))).toBe(DEPOIS[SIG_DIM]);
     });
   });
@@ -349,6 +356,38 @@ describe.skipIf(!ehBancoLocal())("Lacrado como status no Exportar e no Relatóri
       try {
         const j = (await um<{ j: { niveis: Record<string, any[]> } }>(c, "select public.exportar_produtos($1, null, $2::text[], $3::text[], 500) as j", [col, ["nome", "status_planejamento", "lacrado"], ["1"]])).j;
         confere(j.niveis["1"], await relatorio(c, col), "authenticated");
+      } finally {
+        await c.query("RESET ROLE");
+      }
+    });
+  });
+
+  it("7c) meta da linha do Exportar: o produto FECHADO leva `_lacrado: true` na linha com OU sem a coluna Lacrado escolhida; o aberto NAO ganha a chave (saida igual a de hoje); a chave nao vira coluna (`colunas` da resposta)", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c, USER_TESTE);
+      await aplica500(c);
+      const col = unica("LST-META");
+      const fechado = await novoCard(c, col, "aprovado", true);
+      const aberto = await novoCard(c, col, "aprovado", false);
+      const reprovado = await novoCard(c, col, "aprovado", true, "reprovado"); // fechado e reprovado so no kanban: o rotulo e Reprovado, mas o produto SEGUE fechado
+      for (const campos of [["nome"], ["nome", "status_planejamento"], ["nome", "lacrado"], ["nome", "status_planejamento", "lacrado"]]) {
+        const j = (await um<{ j: { colunas: string[]; niveis: Record<string, any[]> } }>(c, "select public._exportar_produtos_core($1::uuid, $2, null, $3::text[], $4::text[], 500, 0) as j", [T, col, campos, ["1"]])).j;
+        const por = (nome: string) => j.niveis["1"].find((x) => x.nome === nome);
+        expect(por(fechado.nome)._lacrado, `fechado, colunas ${campos}`).toBe(true);
+        expect(por(reprovado.nome)._lacrado, `fechado+reprovado, colunas ${campos}`).toBe(true);
+        expect(Object.prototype.hasOwnProperty.call(por(aberto.nome), "_lacrado"), `aberto, colunas ${campos}`).toBe(false);
+        // o meta nao e coluna: nem na lista de colunas da resposta (que o Excel/CSV usa) nem pedida por engano
+        expect(j.colunas.filter((k) => k.startsWith("_"))).toEqual([]);
+        expect(j.colunas).toEqual(campos);
+        // a linha do aberto tem exatamente as MESMAS chaves de antes (as colunas + o meta que ja existia)
+        expect(Object.keys(por(aberto.nome)).sort()).toEqual([...campos, "_modelo_id", "_rev", "_origem", "_integracao_estado", "_keywords_proprio"].sort());
+      }
+      // a funcao publica (como authenticated) devolve o mesmo
+      await c.query("SET LOCAL ROLE authenticated");
+      try {
+        const j = (await um<{ j: { niveis: Record<string, any[]> } }>(c, "select public.exportar_produtos($1, null, $2::text[], $3::text[], 500) as j", [col, ["nome"], ["1"]])).j;
+        expect(j.niveis["1"].find((x) => x.nome === fechado.nome)._lacrado).toBe(true);
+        expect("_lacrado" in j.niveis["1"].find((x) => x.nome === aberto.nome)).toBe(false);
       } finally {
         await c.query("RESET ROLE");
       }

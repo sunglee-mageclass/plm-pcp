@@ -14,7 +14,7 @@ DECLARE
   v text;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-      ('public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer)', '894a159441e3bfad6049488c86a03575', 'b111ed9fe460e5d4fb7fadc9c149ea9b'),
+      ('public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer)', '894a159441e3bfad6049488c86a03575', '7f0f4c48aefd69d9f6420fd5bf391bd1'),
       ('public._relatorio_dim_sql(text)', 'aee3188d0a3de18534c84d529df8e911', 'e9b91b8f360ac4cd5db72ee61e5492b1')
     ) AS f(sig, antes, depois)
   LOOP

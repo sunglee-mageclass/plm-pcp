@@ -8,7 +8,9 @@
 -- e chama o helper _modelo_eh_reprovado (20261103130000_mod_reprovado_check; EXECUTE so de funcao DEFINER: as 2 funcoes daqui rodam como DEFINER/no nucleo DEFINER do Relatorio).
 --   * _exportar_produtos_core(uuid,text,text,text[],text[],integer,integer): o ramo WHEN 'status_planejamento' vira CASE WHEN lacrado E
 --     _modelo_eh_reprovado(status_desenvolvimento, status_planejamento) THEN 'Reprovado' WHEN lacrado THEN 'Lacrado' ELSE <o CASE de hoje> END. O ramo WHEN 'lacrado' (coluna Sim/Nao) NAO muda. Nivel 2 repete o nivel 1 (mesmo r.mo).
---     md5 ANTES 894a159441e3bfad6049488c86a03575 -> DEPOIS b111ed9fe460e5d4fb7fadc9c149ea9b.
+--     A linha do produto FECHADO tambem ganha a chave reservada '_lacrado': true no meta (com OU sem a coluna Lacrado escolhida; a tela le o lacre daqui); produto aberto NAO ganha a
+--     chave (a saida dele fica igual a de antes) e a chave nao e coluna (fora de 'colunas', como _modelo_id/_rev).
+--     md5 ANTES 894a159441e3bfad6049488c86a03575 -> DEPOIS 7f0f4c48aefd69d9f6420fd5bf391bd1.
 --   * _relatorio_dim_sql(text): no eixo etapa_planejamento o subselect passa a devolver a chave crua 'reprovado' para o card lacrado reprovado (pelas 2 colunas), 'lacrado' para o lacrado
 --     nao reprovado, e o CASE x.v ganha WHEN 'lacrado' THEN 'Lacrado'. A CHAVE CRUA muda nesses cards (era aprovado/planejado/...): o Relatorio agrupa Lacrado a parte.
 --     Quem le a chave: so o agrupamento do motor (nenhum filtro salvo usa a etapa; src/lib/relatorio/catalogo.ts so lista o eixo). Efeito a registrar no Manual:
@@ -32,7 +34,7 @@ BEGIN
     RAISE EXCEPTION 'lacrado500_dep: _modelo_eh_reprovado ausente ou com texto desconhecido (md5 %) - aplique a 20261103130000_mod_reprovado_check antes (nada foi mudado)', coalesce(v, 'ausente') USING ERRCODE = 'P0001';
   END IF;
   FOR r IN SELECT * FROM (VALUES
-      ('public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer)', '894a159441e3bfad6049488c86a03575', 'b111ed9fe460e5d4fb7fadc9c149ea9b', 'd98c7e5862b8b51cfcf6c4eaa9da29ab'),
+      ('public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer)', '894a159441e3bfad6049488c86a03575', '7f0f4c48aefd69d9f6420fd5bf391bd1', 'd98c7e5862b8b51cfcf6c4eaa9da29ab'),
       ('public._relatorio_dim_sql(text)', 'aee3188d0a3de18534c84d529df8e911', 'e9b91b8f360ac4cd5db72ee61e5492b1', '6f090bc8f3b44279667605e6a95b6a79')
     ) AS f(sig, antes, depois, antes_slm)
   LOOP
@@ -470,7 +472,8 @@ BEGIN
     -- chaves RESERVADAS (editavel): so no nivel 1; NAO entram em v_campos (catalogo) nem em v_pai (que alimenta os niveis 2/3)
     v_meta := jsonb_build_object('_modelo_id', (r.mo).id, '_rev', (r.mo).rev,
                                  '_origem', coalesce((r.mo).origem, 'interno'), '_integracao_estado', r.ie,
-                                 '_keywords_proprio', nullif(btrim(coalesce((r.mo).keywords, '')), '')); -- keywords por produto (T2): o proprio do produto (null = herda); so reservada, fora de colunas
+                                 '_keywords_proprio', nullif(btrim(coalesce((r.mo).keywords, '')), '')) -- keywords por produto (T2): o proprio do produto (null = herda); so reservada, fora de colunas
+              || CASE WHEN (r.mo).lacrado IS TRUE THEN jsonb_build_object('_lacrado', true) ELSE '{}'::jsonb END; -- produto FECHADO: a tela le o lacre daqui, com ou sem a coluna Lacrado; so quando e verdadeiro (a linha do aberto sai como antes)
 
     -- grade (niveis SKU e cor): UMA leitura por produto -> {variante_numero: {tamanho: qtd}}. Planejada = modelo_grades.grades; real = cad_grades.grades_reais
     -- do CAD MAIS RECENTE do modelo (cad nao tem UNIQUE por modelo; mesmo criterio de v_fluxo). variante_numero = ordem da variante (= variante_ordem).
@@ -793,7 +796,7 @@ DECLARE
   r record;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-      ('public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer)', '_exportar_produtos_core', 'b111ed9fe460e5d4fb7fadc9c149ea9b'),
+      ('public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer)', '_exportar_produtos_core', '7f0f4c48aefd69d9f6420fd5bf391bd1'),
       ('public._relatorio_dim_sql(text)', '_relatorio_dim_sql', 'e9b91b8f360ac4cd5db72ee61e5492b1')
     ) AS x(sig, nome, depois) LOOP
     IF md5(pg_get_functiondef(to_regprocedure(r.sig))) <> r.depois THEN
