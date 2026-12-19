@@ -88,6 +88,19 @@ export const LOSSG_REG: Partial<Record<LossgId, LossgBloco>> = {
     },
     dropGuc: "app.confirmo_apagar_explosao_conferencia",
   },
+  // 430000 (Task 14): o card CHEGA vazio e os gravadores de fora da Explosão (Salvar do Sheet, envio, 3 recebimentos do comprado) preservam a conferência — tudo atrás da chave
+  // `_explosao_semente_vazia()` (desligada = como hoje). Gerador: .superpowers/sdd/2026-12-18-loss-geral/mig/gen_430000.py (md5_430000.txt). Só CREATE OR REPLACE das 5 (nada novo, sem `_down_drop`).
+  // O ANTES de cada uma = o texto vivo da cópia/produção de hoje (o mesmo que o E1_MD5 da 176000 e o DEPOIS do fechamento-guarda-preco pinam).
+  "430000": {
+    sentinela: "public._enviar_modelo_para_cad_core(uuid,text,text)",
+    MD5: {
+      "public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)": { antes: "7a44c25fd9c0dbc24f47ba6ac19b4647", depois: "e62dbcf7518df520db2aa6622d966c6d" },
+      "public._enviar_modelo_para_cad_core(uuid,text,text)": { antes: "8127c96945953e4147af4687c051ddc6", depois: "104866f446b359076106a92c9235e08d" },
+      "public._receber_oc_p_acabado_core(uuid,jsonb,jsonb)": { antes: "632059dd1005b5932e4490fb5ed11574", depois: "0bfa6c0f8a34e67ef822457c8f73a18d" },
+      "public._receber_item_oc_p_acabado_core(uuid,uuid,jsonb,jsonb,integer)": { antes: "61928b34ac82136a45eb04928cb309ed", depois: "472b5828cb59bc46aeb5e26dd22ff045" },
+      "public._receber_item_oc_importado_core(uuid,uuid,jsonb,jsonb,jsonb,integer)": { antes: "c7cc50cf15d81ef673b2422d4b0698dd", depois: "98bcfbdef473b1b6de1fa476719f4889" },
+    },
+  },
 };
 
 export interface LossgBlocoNoDisco {
@@ -241,6 +254,26 @@ export async function voltaLossgSePreciso(c: Client): Promise<void> {
 }
 
 /**
+ * Desfaz NESTA txn, em LIFO, só o que vem DEPOIS do bloco `id` (as sucessoras de outra frente e os blocos seguintes desta, se estiverem vivos). No-op se nada está vivo.
+ * Serve ao teste do `_down` de um bloco que as seguintes CITAM (ex.: a 420000 recusa a volta enquanto a 430000 viver): com o gancho LOSSG_TXN=1 elas já entram vivas na txn e saem primeiro.
+ */
+export async function voltaLossgDepoisDe(c: Client, id: LossgId): Promise<void> {
+  await voltaSucessorasSePreciso(c);
+  const bs = lossgBlocos();
+  const i = bs.findIndex((b) => b.id === id);
+  if (i < 0) return;
+  for (const b of bs.slice(i + 1).reverse()) {
+    if (!(await blocoAlgumaViva(c, b.reg))) continue;
+    exigeBancoLocal();
+    try {
+      await aplicarArquivo(c, b.arq.down);
+    } finally {
+      await zeraTravas(c);
+    }
+  }
+}
+
+/**
  * Ordem (LIFO) dos `_down_drop`: o que foi aplicado POR ÚLTIMO sai primeiro. As sucessoras (outra frente por cima) entram depois dos blocos desta frente, então saem ANTES deles;
  * dentro de cada grupo, a ordem inversa da aplicação. Pura: só junta `arq` + o registro de md5/GUC de cada um.
  */
@@ -283,3 +316,34 @@ export function md5LossgSucessor(sig: string, pinado: string, sucessoras: readon
   for (const s of sucessoras) entra(s.MD5[chave]); // as sucessoras (outra frente por cima) seguem a cadeia, na ordem do registro
   return out;
 }
+
+/** Texto EXATO da chave como a 420000 a cria (md5 c8ef4d93…): quem a liga num teste TEM de devolver este texto, senão o `420000_down` recusa (a guarda confere o md5). */
+const CHAVE_SIG = "public._explosao_semente_vazia()";
+const CHAVE_CORPO_DESLIGADA = "SELECT false";
+const CHAVE_CORPO_LIGADA = "SELECT true";
+const chaveSql = (corpo: string): string =>
+  `CREATE OR REPLACE FUNCTION public._explosao_semente_vazia() RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path TO 'public' AS $function$ ${corpo} $function$`;
+
+/**
+ * Liga a chave `_explosao_semente_vazia()` NESTA txn (só a cópia local), roda `fn` e, no `finally`, devolve o texto EXATO de antes (`SELECT false`) — senão o `420000_down` recusaria.
+ * A 450000 faz a mesma troca de corpo em produção; aqui é só o ensaio da frente. Exige a 420000 viva (a função existe). `fn` roda DEPOIS de ligar (planos em cache de funções plpgsql
+ * já chamadas na txn podem guardar `false`: chame a função DEPOIS, ou numa conexão nova — o `v_vazia` das 5 é lido no DECLARE, a cada chamada).
+ */
+export async function comChaveLigada<T>(c: Client, fn: () => Promise<T>): Promise<T> {
+  exigeBancoLocal();
+  // SAVEPOINT: se `fn` falhar no meio da txn (erro de SQL aborta a txn), o `ROLLBACK TO` desfaz o que `fn` fez E o texto ligado da chave — nada fica ligado e o erro de verdade sobe como veio.
+  await c.query("SAVEPOINT lossg_chave");
+  await c.query(chaveSql(CHAVE_CORPO_LIGADA));
+  let r: T;
+  try {
+    r = await fn();
+  } catch (e) {
+    await c.query("ROLLBACK TO SAVEPOINT lossg_chave");
+    await c.query("RELEASE SAVEPOINT lossg_chave");
+    throw e;
+  }
+  await c.query(chaveSql(CHAVE_CORPO_DESLIGADA));
+  await c.query("RELEASE SAVEPOINT lossg_chave");
+  return r;
+}
+export { CHAVE_SIG };

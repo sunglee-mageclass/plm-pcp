@@ -82,6 +82,10 @@ export const E1_MIGS: E1Mig[] = [
   // 375000 (Deploy A2, dono 18/dez: a "% Loss" mudada no Plan. Tecido muda junto a "% Loss CAD"; 1 `CREATE OR REPLACE`, so catalogo): nao e da E1, mas REDEFINE `_e1_card_gravar_do_plano` (176000) - entra aqui pela cadeia de
   // md5 e pela LIFO (`voltaE1SePreciso` a desfaz primeiro). Os ganchos da E1 NAO a aplicam; quem precisa dela chama `aplicarArquivo` (ver "LOSS no CAD" em e1-salvar-unico.test.ts).
   entrada("375000", "loss_plano_no_cad", "public._e1_card_gravar_do_plano(uuid,jsonb,jsonb,boolean,uuid)"),
+  // 430000 (Deploy A3, frente LOSS GERAL, Task 14: o card chega vazio à Explosão e os gravadores preservam a conferência, atrás da chave `_explosao_semente_vazia()`; 5 `CREATE OR REPLACE`, só catálogo): não é da E1, mas REDEFINE
+  // `_salvar_cad_completo_core` e `_enviar_modelo_para_cad_core` (176000) — entra aqui pela cadeia de md5 e pela LIFO (`voltaE1SePreciso` a desfaz primeiro, ANTES do `176000_down` que pina o texto dessas duas). Os ganchos da E1
+  // NÃO a aplicam (id > "176000"); quem precisa dela usa o harness da frente (`aplicaLossg`, lossg-helpers.ts), que exige a 420000.
+  entrada("430000", "explosao_gravadores", "public._enviar_modelo_para_cad_core(uuid,text,text)"),
 ];
 
 /** Os `_down` na mesma ordem de `E1_MIGS` (a volta percorre ao contrário: LIFO). */

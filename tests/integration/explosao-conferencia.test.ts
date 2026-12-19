@@ -8,7 +8,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { hasDb, ehBancoLocal, withTx, um, semJwt, comoUsuario, TENANT_TESTE } from "./db";
 import { aplicarArquivo } from "./mig-txn";
-import { LOSSG_ARQUIVOS, LOSSG_REG } from "./lossg-helpers";
+import { LOSSG_ARQUIVOS, LOSSG_REG, voltaLossgDepoisDe } from "./lossg-helpers";
 import { CASOS_GRUPO } from "../fixtures/explosao-conferencia-casos";
 
 const RODA = hasDb && ehBancoLocal();
@@ -84,6 +84,7 @@ async function zeraTravas(c: Client) {
 }
 /** Aplica SÓ a 420000 (o gancho LOSSG_TXN=1 já aplica a frente toda; sem ele, ela entra aqui) — nunca toca `tenant_config`. */
 async function aplica420(c: Client) {
+  await voltaLossgDepoisDe(c, "420000"); // com o gancho a 430000 (que CITA os helpers daqui) já vem viva e o `_down` desta recusa por cima dela (LIFO): ela sai primeiro; sem o gancho, no-op
   if (await viva420(c)) return;
   try {
     await aplicarArquivo(c, A.mig);
