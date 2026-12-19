@@ -28,6 +28,8 @@ const h = vi.hoisted(() => ({
   falha: null as string | string[] | null,
   erroMsg: "falha de teste", // texto do erro devolvido pelo banco (ex.: "auditoria_obrigatoria: user_roles")
   rpcErro: null as { message: string; code?: string } | null,
+  rpcLanca: false, // o `rpc` levanta exceção (rede caída) em vez de devolver { error }
+  linhaUnica: null as any, // troca a linha que `.maybeSingle()` devolve (ex.: { tenant_id: null } = a pessoa não estava em loja nenhuma)
   espera: 0, // ms que `auth.admin.*` espera (para as chamadas de 2 pessoas se entrelaçarem)
 }));
 
@@ -55,7 +57,7 @@ vi.mock("@supabase/supabase-js", () => ({
           entrada.chamadas.push(`${st.op}:${tab}`);
           entrada.envios.push({ op: st.op, tab, arg: st.arg });
           if (deveFalhar(`${st.op}:${tab}`)) return Promise.resolve({ data: null, error: { message: h.erroMsg } }).then(res, rej);
-          const data = st.op !== "select" ? null : st.single ? { role: "user", tenant_id: LOJA, nome: "Loja X" } : [{ id: ALVO, role: "user" }];
+          const data = st.op !== "select" ? null : st.single ? (h.linhaUnica ?? { role: "user", tenant_id: LOJA, nome: "Loja X" }) : [{ id: ALVO, role: "user" }];
           return Promise.resolve({ data, error: null }).then(res, rej);
         },
       };
@@ -72,6 +74,7 @@ vi.mock("@supabase/supabase-js", () => ({
       rpc: async (nome: string, args: any) => {
         entrada.chamadas.push(`rpc:${nome}`);
         entrada.rpcs.push({ nome, args });
+        if (h.rpcLanca) throw new Error("rede caída no registro");
         return { data: null, error: h.rpcErro };
       },
       auth: { admin: { createUser: auth("createUser"), updateUserById: auth("updateUserById"), deleteUser: auth("deleteUser") } },
@@ -103,6 +106,8 @@ beforeEach(() => {
   h.falha = null;
   h.erroMsg = "falha de teste";
   h.rpcErro = null;
+  h.rpcLanca = false;
+  h.linhaUnica = null;
   h.espera = 0;
   vi.stubEnv("SUPABASE_URL", "http://127.0.0.1:54321");
   vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", CHAVE);
@@ -627,10 +632,120 @@ describe("D. setActiveTenant — 'Entrou na loja X'", () => {
     await expect(roda(mod, "setActiveTenant", { tenant_id: LOJA })).rejects.toThrow(/falha de teste/);
     expect(h.clientes[0].chamadas).not.toContain("rpc:_audit_acao");
   });
-  it("sair da loja (tenant_id nulo): só a troca, sem 'Entrou' (o gatilho de users já registra de → para)", async () => {
+});
+
+describe("F. 'Saiu da loja X' (simétrico ao entrar) e 'Trocou a senha de X': a ação acontece e, se deu certo, é registrada (melhor esforço)", () => {
+  const SENHA = "Senh@-Secreta-77";
+  const argsDe = (i = 0) => h.clientes[0].rpcs[i].args;
+
+  it("sair da loja: depois da troca, _audit_acao com a loja que a pessoa DEIXOU (lida antes), 'Saiu da loja \"…\"', mesmo cliente e mesmo clique", async () => {
+    const mod = await modulo("admin");
+    await expect(roda(mod, "setActiveTenant", { tenant_id: null, salvar_id: SV })).resolves.toEqual({ ok: true });
+    expect(h.clientes).toHaveLength(1);
+    const c = h.clientes[0];
+    expect(c.chamadas[0]).toBe("select:users"); // a loja de antes é lida ANTES da troca
+    expect(c.chamadas.indexOf("update:users")).toBeLessThan(c.chamadas.indexOf("rpc:_audit_acao"));
+    expect(c.rpcs).toHaveLength(1);
+    expect(argsDe()).toEqual({ _verbo: "editou", _entidade: "Loja", _tabela: "tenants", _registro_id: LOJA, _tenant: LOJA, _descricao: 'Saiu da loja "Loja X"', _dados: null, _critica: false });
+    expect(c.opts.global.headers["x-sistrama-salvar"]).toBe(SV);
+    expect(c.envios.find((e) => e.op === "update" && e.tab === "users")!.arg).toEqual({ tenant_id: null });
+  });
+  it("sair sem estar em loja nenhuma: só a troca, nada de 'Saiu'", async () => {
+    h.linhaUnica = { tenant_id: null };
     const mod = await modulo("admin");
     await roda(mod, "setActiveTenant", { tenant_id: null });
     expect(h.clientes[0].chamadas).not.toContain("rpc:_audit_acao");
+  });
+  it("a troca falhou: nada é registrado como 'Saiu'", async () => {
+    h.falha = "update:users";
+    const mod = await modulo("admin");
+    await expect(roda(mod, "setActiveTenant", { tenant_id: null })).rejects.toThrow(/falha de teste/);
+    expect(h.clientes[0].chamadas).not.toContain("rpc:_audit_acao");
+  });
+  it("não conseguir ler a loja de antes: a troca segue (só o registro 'Saiu' fica de fora) e o erro vai para o log, não para a tela", async () => {
+    h.falha = "select:users";
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const mod = await modulo("admin");
+    await expect(roda(mod, "setActiveTenant", { tenant_id: null })).resolves.toEqual({ ok: true });
+    expect(h.clientes[0].chamadas).toContain("update:users");
+    expect(h.clientes[0].chamadas).not.toContain("rpc:_audit_acao");
+    expect(JSON.stringify(log.mock.calls)).not.toContain(CHAVE);
+  });
+  it("só o registro de 'Saiu' falha (erro do banco ou exceção): a pessoa vê a troca feita; o erro vai para o log do servidor, sem a chave", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    h.rpcErro = { message: "auditoria_obrigatoria: tenants" };
+    const mod = await modulo("admin");
+    await expect(roda(mod, "setActiveTenant", { tenant_id: null })).resolves.toEqual({ ok: true });
+    expect(JSON.stringify(log.mock.calls)).toContain("auditoria_obrigatoria: tenants");
+    h.rpcErro = null;
+    h.rpcLanca = true;
+    h.clientes.length = 0;
+    await expect(roda(mod, "setActiveTenant", { tenant_id: null })).resolves.toEqual({ ok: true });
+    expect(JSON.stringify(log.mock.calls)).not.toContain(CHAVE);
+  });
+  it("ENTRAR numa loja não lê a loja anterior nem grava 'Saiu' (só 'Entrou')", async () => {
+    const mod = await modulo("admin");
+    await roda(mod, "setActiveTenant", { tenant_id: LOJA });
+    expect(h.clientes[0].chamadas[0]).toBe("update:users");
+    expect(argsDe()._descricao).toMatch(/^Entrou na loja/);
+  });
+
+  it("trocar a senha: depois do Auth, _audit_acao 'Trocou a senha de <nome>' em users, com o mesmo cliente (autor e clique)", async () => {
+    const mod = await modulo("admin");
+    await expect(roda(mod, "resetUserPassword", { user_id: ALVO, new_password: SENHA, salvar_id: SV })).resolves.toEqual({ ok: true });
+    expect(h.clientes).toHaveLength(1);
+    const c = h.clientes[0];
+    expect(c.chamadas.indexOf("auth:updateUserById")).toBeLessThan(c.chamadas.indexOf("rpc:_audit_acao"));
+    expect(c.rpcs).toHaveLength(1);
+    expect(argsDe()).toEqual({ _verbo: "editou", _entidade: "Usuário", _tabela: "users", _registro_id: ALVO, _tenant: LOJA, _descricao: 'Trocou a senha de "Loja X"', _dados: null, _critica: false });
+    expect(c.opts.global.headers["x-sistrama-salvar"]).toBe(SV);
+    expect(c.opts.global.headers["x-sistrama-ator"]).toBe(UA);
+  });
+  it("NUNCA a senha, nem o tamanho, nem pista dela: nada do que vai ao registro, ao log ou à resposta a contém", async () => {
+    const log = [vi.spyOn(console, "log"), vi.spyOn(console, "error"), vi.spyOn(console, "warn")].map((l) => l.mockImplementation(() => {}));
+    h.rpcErro = { message: "falha qualquer no registro" };
+    const mod = await modulo("admin");
+    const r = await roda(mod, "resetUserPassword", { user_id: ALVO, new_password: SENHA, salvar_id: SV });
+    const visto = JSON.stringify([h.clientes[0].rpcs, log.map((l) => l.mock.calls), r]);
+    expect(visto).not.toContain(SENHA);
+    expect(visto).not.toContain(SENHA.slice(0, 5));
+    expect(Object.keys(argsDe()).sort()).toEqual(["_critica", "_dados", "_descricao", "_entidade", "_registro_id", "_tabela", "_tenant", "_verbo"]);
+    expect(argsDe()._dados).toBeNull(); // nenhum campo de apoio onde um tamanho/hash pudesse entrar
+    expect(argsDe()._descricao).not.toMatch(/\d/); // sem número nenhum (o nome do teste não tem dígito)
+    expect(visto).not.toContain(CHAVE);
+  });
+  it("o Auth recusou a troca: nada é registrado e o erro sobe", async () => {
+    h.falha = "auth:updateUserById";
+    const mod = await modulo("admin");
+    await expect(roda(mod, "resetUserPassword", { user_id: ALVO, new_password: SENHA })).rejects.toThrow(/falha de teste/);
+    expect(h.clientes[0].chamadas).not.toContain("rpc:_audit_acao");
+  });
+  it("a senha FOI trocada e só o registro falhou (erro do banco): resposta ok; o erro vai para o log do servidor (não diz que a troca falhou)", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    h.rpcErro = { message: "auditoria_obrigatoria: users" };
+    const mod = await modulo("admin");
+    await expect(roda(mod, "resetUserPassword", { user_id: ALVO, new_password: SENHA })).resolves.toEqual({ ok: true });
+    expect(JSON.stringify(log.mock.calls)).toContain("auditoria_obrigatoria: users");
+  });
+  it("a senha FOI trocada e o registro levantou exceção: resposta ok", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    h.rpcLanca = true;
+    const mod = await modulo("admin");
+    await expect(roda(mod, "resetUserPassword", { user_id: ALVO, new_password: SENHA })).resolves.toEqual({ ok: true });
+  });
+  it("não conseguir ler o nome do usuário: registra mesmo assim, com 'usuário sem nome'", async () => {
+    h.falha = "select:users";
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const mod = await modulo("admin");
+    await expect(roda(mod, "resetUserPassword", { user_id: ALVO, new_password: SENHA })).resolves.toEqual({ ok: true });
+    expect(argsDe()._descricao).toBe('Trocou a senha de "usuário sem nome"');
+    expect(argsDe()._tenant).toBeNull();
+  });
+  it("NÃO duplica o que o gatilho de users já conta com autor: ativar/desativar e mudar e-mail/papel não chamam _audit_acao", async () => {
+    const mod = await modulo("admin");
+    await roda(mod, "toggleUserAtivo", { user_id: ALVO, ativo: false });
+    await roda(mod, "updateUser", { user_id: ALVO, nome: "N", email: "novo@x.com", tenant_id: LOJA, role: "tenant_admin" });
+    for (const c of h.clientes) expect(c.chamadas).not.toContain("rpc:_audit_acao");
   });
 });
 

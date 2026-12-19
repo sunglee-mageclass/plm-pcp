@@ -15,27 +15,70 @@ async function assertSuperAdmin(supabase: any, userId: string) {
   if (!data) throw new Error("Forbidden: super_admin only");
 }
 
-// "Entrou na loja X" na Auditoria (Auditoria global, Task 6). O gatilho de `users` já guarda o de → para do `tenant_id`; esta é a
-// frase legível, gravada por `_audit_acao` (só a chave de serviço executa; sem migration nova). Melhor esforço: um banco que ainda
-// não tem a função (antes da 610000) ou um erro do registro NUNCA impedem a troca de loja. Vai com o mesmo cliente (mesmo autor e
-// mesmo clique) da troca. O vocabulário de verbos da Auditoria é fechado: usa "editou" e a frase vai na descrição.
-async function registrarEntradaNaLoja(db: any, tenantId: string) {
+// Ações nomeadas na Auditoria que o gatilho de campo NÃO enxerga ("Entrou/Saiu da loja X", "Trocou a senha de X"; Auditoria global, Task 6).
+// Gravadas por `_audit_acao` (só a chave de serviço executa; sem migration nova), com o MESMO cliente da ação — mesmo autor, mesmo clique.
+// Ordem: a ação acontece (no Auth ou na troca de loja) e, SE DEU CERTO, registra. Melhor esforço: banco sem a função (antes da 610000),
+// recusa da auditoria ou erro de rede NUNCA fazem a pessoa ver "falhou" numa ação que aconteceu — o erro vai só para o log do servidor
+// (a mensagem do banco, nunca a chave, a senha ou o texto do registro). O vocabulário de verbos é fechado (32): usa "editou" e a frase
+// vai na descrição. Nada de senha, tamanho ou pista dela: `_dados` é sempre nulo.
+async function registrarAcao(
+  db: any,
+  oQue: string,
+  a: { entidade: string; tabela: string; registroId: string; tenant: string | null; descricao: string },
+) {
   try {
-    const { data: loja } = await db.from("tenants").select("nome").eq("id", tenantId).maybeSingle();
     const { error } = await db.rpc("_audit_acao", {
       _verbo: "editou",
-      _entidade: "Loja",
-      _tabela: "tenants",
-      _registro_id: tenantId,
-      _tenant: tenantId,
-      _descricao: `Entrou na loja "${loja?.nome ?? "sem nome"}"`,
+      _entidade: a.entidade,
+      _tabela: a.tabela,
+      _registro_id: a.registroId,
+      _tenant: a.tenant,
+      _descricao: a.descricao,
       _dados: null,
       _critica: false,
     });
-    if (error) console.error("[auditoria] a entrada na loja não foi registrada:", error.message);
+    if (error) console.error(`[auditoria] ${oQue} não foi registrado:`, error.message);
   } catch (e: any) {
-    console.error("[auditoria] a entrada na loja não foi registrada:", e?.message ?? e);
+    console.error(`[auditoria] ${oQue} não foi registrado:`, e?.message ?? "erro desconhecido");
   }
+}
+
+/** "Entrou na loja X" / "Saiu da loja X" (a loja citada é a que a pessoa entrou ou deixou). */
+async function registrarLoja(db: any, tenantId: string, verbo: "Entrou" | "Saiu") {
+  let nome = "sem nome";
+  try {
+    const { data: loja } = await db.from("tenants").select("nome").eq("id", tenantId).maybeSingle();
+    nome = loja?.nome ?? nome;
+  } catch {
+    /* o nome é só enfeite da frase */
+  }
+  await registrarAcao(db, `a ${verbo === "Entrou" ? "entrada na" : "saída da"} loja`, {
+    entidade: "Loja",
+    tabela: "tenants",
+    registroId: tenantId,
+    tenant: tenantId,
+    descricao: `${verbo === "Entrou" ? "Entrou na" : "Saiu da"} loja "${nome}"`,
+  });
+}
+
+/** "Trocou a senha de X": a senha só mexe no `auth.users` (nenhum gatilho enxerga), então o servidor registra a ação. */
+async function registrarTrocaDeSenha(db: any, userId: string) {
+  let nome = "usuário sem nome";
+  let tenant: string | null = null;
+  try {
+    const { data: alvo } = await db.from("users").select("nome, tenant_id").eq("id", userId).maybeSingle();
+    nome = alvo?.nome || nome;
+    tenant = alvo?.tenant_id ?? null;
+  } catch {
+    /* sem o nome, ainda registra */
+  }
+  await registrarAcao(db, "a troca de senha", {
+    entidade: "Usuário",
+    tabela: "users",
+    registroId: userId,
+    tenant,
+    descricao: `Trocou a senha de "${nome}"`,
+  });
 }
 
 export const createTenantUser = createServerFn({ method: "POST" })
@@ -227,6 +270,8 @@ export const resetUserPassword = createServerFn({ method: "POST" })
       password: data.new_password,
     });
     if (error) throw new Error(error.message);
+    // Só depois de a senha ter sido trocada; nunca derruba a resposta (ver `registrarAcao`).
+    await registrarTrocaDeSenha(db, data.user_id);
     return { ok: true };
   });
 
@@ -271,13 +316,25 @@ export const setActiveTenant = createServerFn({ method: "POST" })
     const { supabaseAdminComo } = await import("@/integrations/supabase/client.server");
     // Cliente de serviço COM AUTOR (Auditoria global, D1): o autor é quem está logado, o clique é um só neste handler.
     const db = supabaseAdminComo(context.userId, data.salvar_id);
+    // Sair da loja: a loja que a pessoa deixa é lida ANTES da troca (depois ela já não está lá). Falha na leitura só tira o "Saiu" do registro.
+    let lojaDeixada: string | null = null;
+    if (!data.tenant_id) {
+      try {
+        const { data: antes, error: eAntes } = await db.from("users").select("tenant_id").eq("id", context.userId).maybeSingle();
+        if (eAntes) console.error("[auditoria] a loja que a pessoa deixou não foi lida:", eAntes.message);
+        lojaDeixada = antes?.tenant_id ?? null;
+      } catch (e: any) {
+        console.error("[auditoria] a loja que a pessoa deixou não foi lida:", e?.message ?? "erro desconhecido");
+      }
+    }
     const { error } = await db
       .from("users")
       .update({ tenant_id: data.tenant_id })
       .eq("id", context.userId);
     if (error) throw new Error(error.message);
-    // Só depois de a troca dar certo; nunca derruba a troca (ver `registrarEntradaNaLoja`).
-    if (data.tenant_id) await registrarEntradaNaLoja(db, data.tenant_id);
+    // Só depois de a troca dar certo; nunca derruba a troca (ver `registrarAcao`).
+    if (data.tenant_id) await registrarLoja(db, data.tenant_id, "Entrou");
+    else if (lojaDeixada) await registrarLoja(db, lojaDeixada, "Saiu");
     return { ok: true };
   });
 

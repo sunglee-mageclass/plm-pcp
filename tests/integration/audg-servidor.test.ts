@@ -414,14 +414,80 @@ d("1. Plano A — o autor e o clique chegam ao banco (620000 viva)", () => {
   });
 });
 
+
+d("1b. 'Saiu da loja X' — simétrico ao 'Entrou'", () => {
+  it("sair da loja: a troca grava o de → para do `users` E 'Saiu da loja \"<a que deixou>\"' (tenants, verbo editou), mesmo autor e mesmo clique", async () => {
+    await withTx(async (c) => {
+      await preparaComAuditoria(c);
+      await c.query("UPDATE public.users SET tenant_id = $2 WHERE id = $1", [SUPER, OUTRA_LOJA]); // a pessoa está na "Controle de Estoque"
+      const r = await roda("admin", "setActiveTenant", { tenant_id: null, salvar_id: SV }, SUPER);
+      expect(r).toEqual({ ok: true });
+      expect((await um<{ t: string | null }>(c, "SELECT tenant_id::text AS t FROM public.users WHERE id = $1", [SUPER])).t).toBeNull();
+      const ls = await porClique(c, SV);
+      expect(chaves(ls)).toEqual(["tenants:editar", "users:editar"]);
+      for (const l of ls) expect(l.user_id).toBe(SUPER);
+      const saiu = ls.find((l) => l.tabela === "tenants")!;
+      expect(saiu.descricao).toBe('Saiu da loja "Controle de Estoque"');
+      expect(saiu.verbo).toBe("editou");
+      expect(saiu.tenant_id).toBe(OUTRA_LOJA);
+      expect(saiu.dados).toBeNull();
+      expect(ls.find((l) => l.tabela === "users")!.dados.tenant_id).toEqual({ de: OUTRA_LOJA, para: null });
+    });
+  });
+  it("sair sem estar em loja nenhuma: nada a registrar", async () => {
+    await withTx(async (c) => {
+      await preparaComAuditoria(c);
+      await c.query("UPDATE public.users SET tenant_id = NULL WHERE id = $1", [SUPER]);
+      await roda("admin", "setActiveTenant", { tenant_id: null, salvar_id: SV }, SUPER);
+      expect(await n(c, "SELECT 1 FROM public.audit_log WHERE tabela = 'tenants' AND salvar_id = $1", [SV])).toBe(0);
+    });
+  });
+});
+
 // ───────────────────────── 2. o que fica fora do cabeçalho ─────────────────────────
 d("2. O que NÃO passa pelo PostgREST (auth.admin.*) e o que a Auditoria mostra", () => {
-  it("resetUserPassword: só mexe no auth.users — nenhuma linha de auditoria (lacuna conhecida, fora do escopo)", async () => {
+  it("resetUserPassword: o Auth troca a senha (sem linha própria) e o servidor registra 'Trocou a senha de <nome>' com o autor e o clique — sem senha, sem tamanho, sem pista", async () => {
     await withTx(async (c) => {
       await preparaComAuditoria(c, { alvo: true });
+      const SENHA = "nova-senha-AUDG-9";
       const antes = Number((await um<{ n: string }>(c, "SELECT count(*) AS n FROM public.audit_log")).n);
-      await roda("admin", "resetUserPassword", { user_id: ALVO, new_password: "nova-senha", salvar_id: SV }, SUPER);
-      expect(Number((await um<{ n: string }>(c, "SELECT count(*) AS n FROM public.audit_log")).n)).toBe(antes);
+      await roda("admin", "resetUserPassword", { user_id: ALVO, new_password: SENHA, salvar_id: SV }, SUPER);
+      expect(Number((await um<{ n: string }>(c, "SELECT count(*) AS n FROM public.audit_log")).n) - antes).toBe(1);
+      const ls = await porClique(c, SV);
+      expect(ls).toHaveLength(1);
+      expect(ls[0]).toMatchObject({ tabela: "users", acao: "editar", verbo: "editou", user_id: SUPER, origem: "pessoa", salvar_id: SV, tenant_id: T, descricao: 'Trocou a senha de "Alvo AUDG"', dados: null });
+      const tudo = JSON.stringify((await c.query("SELECT * FROM public.audit_log WHERE salvar_id = $1", [SV])).rows);
+      expect(tudo).not.toContain(SENHA);
+      expect(tudo).not.toMatch(/senha-AUDG|nova-senha|"password"|"senha"/);
+    });
+  });
+
+  it("resetUserPassword com a auditoria recusando só o registro: a senha FOI trocada, a resposta é ok e nada é dito de falha", async () => {
+    await withTx(async (c) => {
+      await preparaComAuditoria(c, { alvo: true });
+      await forca(c, "NOT (tabela = 'users' AND descricao LIKE 'Trocou a senha%')");
+      const log = vi.spyOn(console, "error").mockImplementation(() => {});
+      await expect(roda("admin", "resetUserPassword", { user_id: ALVO, new_password: "outra-senha-AUDG", salvar_id: SV }, SUPER)).resolves.toEqual({ ok: true });
+      expect(await porClique(c, SV)).toHaveLength(0);
+      expect(JSON.stringify(log.mock.calls)).toContain("auditoria_obrigatoria: users");
+      expect(JSON.stringify(log.mock.calls)).not.toMatch(/outra-senha|SECRETA/);
+    });
+  });
+
+  it("toggleUserAtivo e updateUser (e-mail novo): a linha do gatilho de users já conta com autor (de → para de `ativo` e de `email`) — nenhuma linha duplicada", async () => {
+    await withTx(async (c) => {
+      await preparaComAuditoria(c, { alvo: true });
+      await roda("admin", "toggleUserAtivo", { user_id: ALVO, ativo: false, salvar_id: SV }, SUPER);
+      const t = await porClique(c, SV);
+      expect(t).toHaveLength(1);
+      expect(t[0]).toMatchObject({ tabela: "users", acao: "editar", verbo: "editou", user_id: SUPER, origem: "pessoa" });
+      expect(t[0].dados.ativo).toEqual({ de: true, para: false });
+      const SV2 = UID(691);
+      await roda("admin", "updateUser", { user_id: ALVO, nome: "Alvo AUDG", email: "email-novo-audg@teste.com", tenant_id: T, role: "user", salvar_id: SV2 }, SUPER);
+      const u = await porClique(c, SV2);
+      expect(chaves(u)).toEqual(["users:editar"]);
+      expect(u[0].user_id).toBe(SUPER);
+      expect(u[0].dados.email).toEqual({ de: `${ALVO}@teste`, para: "email-novo-audg@teste.com" });
     });
   });
 
