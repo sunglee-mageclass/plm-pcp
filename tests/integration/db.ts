@@ -407,6 +407,19 @@ export async function withTx(fn: TxFn): Promise<void> {
       await client.query("SET LOCAL lock_timeout = '3s'");
       await aplicaLacrado(client, ate);
     }
+    // AUDITORIA GLOBAL (Deploy B): com AUDG_TXN=1 as migrations 20261231600000 … 670000 que EXISTEM no disco (audg-helpers: `AUDG_ARQUIVOS`; ausente = no-op; as com registro em `AUDG_REG` já vivas são puladas) ficam vivas
+    // DENTRO desta txn, NESTA ORDEM, DEPOIS do LACRADO_TXN (o Lacrado grava `modelos` e a auditoria precisa ver o verbo dele) — ensaio do estado "depois" na suíte inteira sem tocar a cópia. NUNCA entram por padrão: a 660000
+    // (CREATE INDEX CONCURRENTLY, fora de txn) e a 690000 (liga a chave do autor obrigatório: com ela, escrita crítica pela chave de serviço SEM cabeçalho recusa); `AUDG_TXN=690000` inclui até a 690000 (nomeada).
+    // ⚠️ A 610000 faz ALTER TABLE em `audit_log`: AccessExclusive até o fim da txn (teste com 2ª conexão em audit_log leva 55P03 FALSO só neste gancho): um arquivo por vez, --no-file-parallelism.
+    // ⚠️ A 600000 (permissão `auditoria` nas 2 funções de gatilho da Integração) tem de vir DEPOIS de qualquer reaplicação do delta 7 (20261008100000): quem a reaplica é o `prepara` do teste da Integração, DEPOIS deste gancho.
+    // Por isso, com INTEGRACAO_MIG_TXN=1 o gancho NÃO aplica a 600000 e o teste que usa os dois chama `reaplica600SeFaltar(c)` (audg-helpers) depois do `prepara`.
+    // Cada ida faz SET LOCAL de 3 configurações (valem para a txn inteira): o helper as normaliza ao sair. Teste que pina o md5 de `fn_audit`/`_audit_evento_secao` usa `md5AudgSucessor` (audg-helpers).
+    if (process.env.AUDG_TXN) {
+      const { aplicaAudg, AUDG_ORDEM } = await import("./audg-helpers");
+      const ate = AUDG_ORDEM.find((id) => id === process.env.AUDG_TXN); // AUDG_TXN=620000 corta a cadeia nessa migration; AUDG_TXN=1 = o padrão do gancho
+      await client.query("SET LOCAL lock_timeout = '3s'");
+      await aplicaAudg(client, ate, { pular600: process.env.INTEGRACAO_MIG_TXN === "1" });
+    }
     await fn(client);
   } finally {
     try {
