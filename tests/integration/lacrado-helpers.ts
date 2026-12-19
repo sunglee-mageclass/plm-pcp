@@ -1,7 +1,7 @@
 /**
  * Frente LACRADO (botão Fechar/Reabrir + trava da grade planejada; plano docs/superpowers/plans/2026-12-18-lacrado-fechar-trava-grade.md): as migrations
- * 20261231469000 (permissão com delegação — ANTES de tudo), 470000 (colunas + RPCs + coluna só pela RPC), 480000 (trava da grade) e 500000 (Lacrado como status no
- * Exportar/Relatório) aplicadas DENTRO da transação do teste (mig-txn: sem BEGIN/COMMIT, nunca \i), SÓ na cópia local. Usado pelo gancho `LACRADO_TXN=1`
+ * 20261231469000 (permissão com delegação — ANTES de tudo), 470000 (colunas + RPCs + coluna só pela RPC), 480000 (trava da grade), 500000 (Lacrado como status no
+ * Exportar/Relatório) e 510000 (trava da PEDIDA da OC do comprado) aplicadas DENTRO da transação do teste (mig-txn: sem BEGIN/COMMIT, nunca \i), SÓ na cópia local. Usado pelo gancho `LACRADO_TXN=1`
  * de `db.ts` — ensaio do estado "depois" na suíte inteira sem tocar a cópia — e por quem precisar do estado "depois"/"antes" num teste. Mesmo molde do
  * `loss-helpers.ts`/`slm-helpers.ts`.
  *
@@ -12,7 +12,7 @@
  *
  * SENTINELAS (o `_down` deixa colunas, valores e o gatilho no banco, então "a coluna existe" não serve):
  *   469000 = `_exige_delegacao_preco` no md5 DEPOIS; 470000 = `fechar_lacrado(uuid,integer)` existe (o `_down` o apaga); 480000 = a função do gatilho da grade tem a trava
- *   (o FREIO a deixa passa-direto); 500000 = `_exportar_produtos_core` no md5 DEPOIS.
+ *   (o FREIO a deixa passa-direto); 500000 = `_exportar_produtos_core` no md5 DEPOIS; 510000 = a função do gatilho dos itens da OC tem a trava (o FREIO a deixa passa-direto).
  *
  * TRAVAS DO ARQUIVO: cada migration faz `SET LOCAL lock_timeout` (e a 470000, ALTER TABLE em `modelos` = AccessExclusive ATÉ O FIM da txn): o helper devolve o
  * `lock_timeout` de 3 s da suíte ao sair. ⚠️ Com `LACRADO_TXN=1`, teste que abre 2ª conexão tocando `modelos`/`modelo_grades`/`cad_grades` leva 55P03 só nesse modo
@@ -30,8 +30,8 @@ import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
 
 const RAIZ = fileURLToPath(new URL("../../", import.meta.url));
 
-export type LacradoId = "469000" | "470000" | "480000" | "500000";
-export const LACRADO_ORDEM: readonly LacradoId[] = ["469000", "470000", "480000", "500000"];
+export type LacradoId = "469000" | "470000" | "480000" | "500000" | "510000";
+export const LACRADO_ORDEM: readonly LacradoId[] = ["469000", "470000", "480000", "500000", "510000"];
 
 export const LACRADO_ARQ: Record<LacradoId, { mig: string; down: string; downDrop: string | null }> = {
   "469000": {
@@ -53,6 +53,11 @@ export const LACRADO_ARQ: Record<LacradoId, { mig: string; down: string; downDro
     mig: "supabase/migrations/20261231500000_lacrado_status_exportar_relatorio.sql",
     down: "supabase/rollback/20261231500000_lacrado_status_exportar_relatorio_down.sql",
     downDrop: null,
+  },
+  "510000": {
+    mig: "supabase/migrations/20261231510000_lacrado_trava_pedido_oc.sql",
+    down: "supabase/rollback/20261231510000_lacrado_trava_pedido_oc_down.sql",
+    downDrop: "supabase/rollback/20261231510000_lacrado_trava_pedido_oc_down_drop.sql",
   },
 };
 
@@ -100,6 +105,13 @@ export async function lacradoViva(c: Client, id: LacradoId): Promise<boolean> {
       );
       return r.rows[0].ok === true;
     }
+    case "510000": {
+      // o FREIO deixa a função do gatilho passa-direto (sem o texto da trava); a ausência (to_regprocedure nulo) também é "não viva"
+      const r = await c.query(
+        `SELECT coalesce(pg_get_functiondef(to_regprocedure('public.fn_lacrado_oc_item()')) ~ 'lacrado_pedido_travado', false) AS ok`,
+      );
+      return r.rows[0].ok === true;
+    }
     case "469000":
       return (await md5De(c, "public._exige_delegacao_preco(jsonb,jsonb)")) === LACRADO_MD5["public._exige_delegacao_preco(jsonb,jsonb)"].depois;
     case "500000":
@@ -111,7 +123,7 @@ export async function lacradoViva(c: Client, id: LacradoId): Promise<boolean> {
 }
 
 /** Aplica NESTA txn as migrations da frente que existem no disco, em ordem (até `ate`, inclusive). Já viva = pula; arquivo ausente = pula. */
-export async function aplicaLacrado(c: Client, ate: LacradoId = "500000"): Promise<void> {
+export async function aplicaLacrado(c: Client, ate: LacradoId = "510000"): Promise<void> {
   exigeBancoLocal();
   try {
     for (const id of LACRADO_ORDEM) {
@@ -123,7 +135,7 @@ export async function aplicaLacrado(c: Client, ate: LacradoId = "500000"): Promi
   }
 }
 
-/** Desfaz NESTA txn, em ordem LIFO, os `_down` dos que estão vivos (de 500000 até `ate`, inclusive; default = TODOS, até a 469000). No-op se nenhum está vivo. */
+/** Desfaz NESTA txn, em ordem LIFO, os `_down` dos que estão vivos (de 510000 até `ate`, inclusive; default = TODOS, até a 469000). No-op se nenhum está vivo. */
 export async function voltaLacradoSePreciso(c: Client, ate: LacradoId = "469000"): Promise<void> {
   exigeBancoLocal();
   try {

@@ -380,7 +380,7 @@ export async function withTx(fn: TxFn): Promise<void> {
       await client.query("SET LOCAL lock_timeout = '3s'");
       await aplicaLoss(client);
     }
-    // LACRADO (Fechar/Reabrir + trava da grade): com LACRADO_TXN=1 as migrations 20261231469000…500000 que existirem no disco (ou só até a nomeada: LACRADO_TXN=470000) ficam vivas DENTRO desta txn — ensaio do estado "depois" na suíte inteira sem tocar a cópia
+    // LACRADO (Fechar/Reabrir + trava da grade): com LACRADO_TXN=1 as migrations 20261231469000…510000 que existirem no disco (ou só até a nomeada: LACRADO_TXN=470000) ficam vivas DENTRO desta txn — ensaio do estado "depois" na suíte inteira sem tocar a cópia
     // (lacrado-helpers: `aplicaLacrado`, uma por vez, em ordem; as já vivas são puladas). A 470000 pega AccessExclusive em `modelos` (ALTER TABLE) até o fim da txn: rode com --no-file-parallelism. Teste que pina o md5 das funções
     // trocadas pela 490000/500000 usa `md5LacradoSucessor`/`voltaLacradoSePreciso` (lacrado-helpers).
     if (process.env.LACRADO_TXN) {
