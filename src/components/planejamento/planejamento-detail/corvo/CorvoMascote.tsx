@@ -18,6 +18,7 @@
 import { useEffect, useRef, useState } from "react";
 import { BotaoNavegacao } from "@/components/shared/leitura-navegavel";
 import { cn } from "@/lib/utils";
+import type { Conferencia } from "@/lib/corvo/fala";
 import { CorvoSvg } from "./CorvoSvg";
 
 /** O balão some sozinho depois de ~6 s (desenho §5.3). */
@@ -38,16 +39,21 @@ export type CorvoMascoteProps = {
   onBalaoFechado: () => void;
   /** [RF-5] Foco num campo de texto: o balão não aparece (e o relógio não corre) enquanto `true`. */
   segurarBalao?: boolean;
+  /** O corvo sabe o que diz? (`fala.conferencia`) Omitido = sabe. Só muda o texto do botão para quem usa leitor de tela: o número já vem 0 do hook. */
+  conferencia?: Conferencia;
   /** Mescla DEPOIS dos padrões de posição (a T5 pode ajustar `bottom`/`left` se o invólucro pedir). */
   className?: string;
 };
 
-function rotuloDoBotao(contador: number): string {
-  if (contador <= 0) return "Corvo: nada falta";
+/** Sem número e sem "nada falta" quando o corvo ainda não sabe (conferindo), não conseguiu (falhou) ou só vê parte do card (parcial). */
+function rotuloDoBotao(contador: number, conferencia: Conferencia): string {
+  if (conferencia === "conferindo") return "Corvo: conferindo o card";
+  if (conferencia === "falhou") return "Corvo: não consegui conferir";
+  if (contador <= 0) return conferencia === "parcial" ? "Corvo: nada falta no que consigo conferir" : "Corvo: nada falta";
   return contador === 1 ? "Corvo: falta 1 item" : `Corvo: faltam ${contador} itens`;
 }
 
-export function CorvoMascote({ contador, balao, silenciado, mobile, onAbrir, onBalaoFechado, segurarBalao = false, className }: CorvoMascoteProps) {
+export function CorvoMascote({ contador, balao, silenciado, mobile, onAbrir, onBalaoFechado, segurarBalao = false, conferencia = "ok", className }: CorvoMascoteProps) {
   // O último `onBalaoFechado` sempre; o relógio NÃO depende dele (o Sheet cria um novo a cada render).
   const aoFechar = useRef(onBalaoFechado);
   useEffect(() => { aoFechar.current = onBalaoFechado; });
@@ -96,7 +102,7 @@ export function CorvoMascote({ contador, balao, silenciado, mobile, onAbrir, onB
         como="span"
         data-testid="corvo-botao"
         data-corvo-botao="" // atributo PRÓPRIO que `foco.ts` usa para devolver o foco (o `data-testid` é só de teste)
-        aria-label={rotuloDoBotao(contador)}
+        aria-label={rotuloDoBotao(contador, conferencia)}
         onAtivar={abrir}
         className={cn(
           "relative grid place-items-center rounded-full border bg-muted",

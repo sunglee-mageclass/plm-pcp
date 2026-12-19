@@ -107,7 +107,7 @@ import {
 import { ehReprovadoNoGate } from "@/lib/reprovado";
 import { useIsMobile } from "@/hooks/use-mobile";
 import type { TravasSheet } from "@/lib/corvo/permissao";
-import { useCorvo } from "@/components/planejamento/planejamento-detail/corvo/useCorvo";
+import { corvoAtivoDe, fonteExplosaoDe, useCorvo } from "@/components/planejamento/planejamento-detail/corvo/useCorvo";
 import { useVooDoCorvo } from "@/components/planejamento/planejamento-detail/corvo/useVooDoCorvo";
 import { CorvoMascote } from "@/components/planejamento/planejamento-detail/corvo/CorvoMascote";
 import { CorvoJanela } from "@/components/planejamento/planejamento-detail/corvo/CorvoJanela";
@@ -1937,10 +1937,20 @@ function PlanejamentoDetailConteudo({
 
   // ── CORVO (mascote do Sheet; plano fase 1 T5) ────────────────────────────────────────────────────────────────────────────────────────────────
   // Só consome o que o Sheet JÁ calcula (pendências da Explosão, bloqueios da Ordem/Lançar, `vis`, permissões, travas): nenhum requisito é refeito aqui.
-  // `corvoAtivo`: card EXISTENTE, semeado (`enviada`/`lancado` são `false` até o seed) e ficha carregada — o `isEdit &&` mantém o Dialog do card novo sem corvo.
+  // `corvoAtivo`: card EXISTENTE e semeado (`enviada`/`lancado` são `false` até o seed) — o `isEdit &&` mantém o Dialog do card novo sem corvo.
+  // A permissão é por ITEM, não pelo card: quem NÃO vê o Desenvolvimento também tem o corvo (a ficha nunca carrega para essa pessoa, então não se espera por ela).
+  // Quem vê espera a ficha carregar — ou falhar: aí o corvo aparece dizendo que não conseguiu conferir (`fichaFalhou`), em vez de sumir calado.
   // Card lançado: o `corvoVisivel` tira o mascote e a janela (o hook segue montado, sem falar).
-  const corvoAtivo = isEdit && !!modeloId && semeado && ficha.carregado;
+  const fichaFalhou = ficha.habilitada && !ficha.carregado && ficha.dados.cargaErro;
+  const corvoAtivo = corvoAtivoDe({ isEdit, modeloId: modeloId ?? null, semeado, fichaVisivel, fichaCarregada: ficha.carregado, fichaFalhou });
   const corvoVisivel = corvoAtivo && !lancado;
+  // De onde vem a lista do "Para enviar à Explosão" e se ela é confiável: sem ficha (quem não vê o Desenvolvimento) a lista vazia NÃO prova que nada falta.
+  const fonteExplosao = fonteExplosaoDe({
+    enviada, enviadoCad, fichaVisivel,
+    gateOk: gateEnvio.ok, gateCarregando: gateEnvio.carregando,
+    listaCalculada: ficha.carregado && gradeCompradoPronta && requisitosExplosaoProntos,
+    falhou: gradeComprado.gradeModeloError || (kanbanCard.explosaoRequisitos.length > 0 && ficha.dados.condicoesErro) || fichaFalhou,
+  });
   const isMobile = useIsMobile();
   // As travas do MOMENTO, espelho das que a tela aplica (`itemEditavelAgora`). `reprovado` = o CRU do banco (`ehReprovadoNoGate`, o mesmo do gate do servidor), NÃO o
   // "reprovado" do kanban (que olha o status EFETIVO e some com a etapa derivada). O lacre trava só a grade, com o texto que a própria tela mostra.
@@ -1978,6 +1988,11 @@ function PlanejamentoDetailConteudo({
     campoFocado,
     salvouEm,
     ativo: corvoAtivo,
+    fichaVisivel,
+    fonteExplosao,
+    gradeIndisponivel,
+    // depois do Salvar o corvo espera o card e a ficha serem relidos (além das condições, que o hook já observa)
+    relendo: modeloFetching || (ficha.habilitada && ficha.dados.bomFetching),
   });
   // O voo só roda no CLIQUE de um item da janela (que já se fechou antes de chamar `onIrAte`).
   const { voarAte } = useVooDoCorvo({ scopeRef: colabScopeRef, abrirSecao });
@@ -2749,6 +2764,7 @@ function PlanejamentoDetailConteudo({
             onAbrir={corvo.abrirJanela}
             onBalaoFechado={corvo.fecharBalao}
             segurarBalao={corvo.segurarBalao}
+            conferencia={corvo.fala.conferencia}
           />
         )}
         </div>

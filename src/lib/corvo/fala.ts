@@ -85,7 +85,7 @@ export const TEXTO_TROCAR_DESTINO = "trocar destino";
 /** A janela e o mascote quando o corvo ainda não sabe (Menor 3): nunca "nada falta" nem "Não há nada pendente". */
 export const TEXTO_CONFERINDO = "Estou conferindo o card. Em instantes mostro o que falta.";
 export const TEXTO_NAO_CONSEGUI_CONFERIR = "Não consegui conferir agora. Tente de novo daqui a pouco.";
-export const TEXTO_SEM_ACESSO_EXPLOSAO = "Você não vê o Desenvolvimento, então não consigo conferir o que falta para enviar à Explosão. O restante está na lista.";
+export const TEXTO_SEM_ACESSO_EXPLOSAO = "Você não vê o Desenvolvimento, então não consigo conferir o que falta para enviar à Explosão.";
 /** Reabrir o lacrado: a permissão é a do botão (nem o administrador da loja a tem sozinho); sem nomes, porque a consulta de "quem pode" não a conhece. */
 export const TEXTO_SEM_PERMISSAO_LACRADO = "Você não tem permissão para reabrir o Lacrado. Peça ao administrador do sistema ou a quem tem a permissão “Fechar/reabrir lacrado”.";
 

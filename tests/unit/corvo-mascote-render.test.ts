@@ -43,7 +43,8 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { ReadOnlyScope } from "@/components/RequirePermission";
 import { PedidoSecaoContext, proximoPedido, usePedidoAbertura, type PedidoSecao } from "@/components/planejamento/planejamento-detail/secoes-abertas";
 import {
-  TEXTO_ESCOLHER, TEXTO_PERGUNTA, TEXTO_PERGUNTA_SUB, TEXTO_SILENCIAR, TEXTO_TROCAR_DESTINO, TEXTO_VOLTAR_FALAR,
+  TEXTO_CONFERINDO, TEXTO_ESCOLHER, TEXTO_NAO_CONSEGUI_CONFERIR, TEXTO_PERGUNTA, TEXTO_PERGUNTA_SUB, TEXTO_SEM_ACESSO_EXPLOSAO, TEXTO_SILENCIAR,
+  TEXTO_TROCAR_DESTINO, TEXTO_VOLTAR_FALAR,
   fraseItem, type BlocoFala, type FalaCorvo, type ItemFala,
 } from "@/lib/corvo/fala";
 import type { AlvoCorvo } from "@/lib/corvo/alvos";
@@ -155,6 +156,21 @@ describe("CorvoMascote — botão, contador e balão", () => {
     await m.rerender(mascote({ contador: 0 }));
     expect(m.c.querySelector('[data-testid="corvo-contador"]')).toBeNull();
     expect(botaoCorvo(m.c).getAttribute("aria-label")).toBe("Corvo: nada falta");
+  });
+
+  it("[Menor 3] ainda conferindo / não conseguiu conferir: o botão NÃO diz 'nada falta' (nem mostra número); só vendo parte do card diz 'no que consigo conferir'", async () => {
+    const m = await montar(mascote({ contador: 0, conferencia: "conferindo" }));
+    expect(botaoCorvo(m.c).getAttribute("aria-label")).toBe("Corvo: conferindo o card");
+    expect(m.c.querySelector('[data-testid="corvo-contador"]')).toBeNull();
+    await m.rerender(mascote({ contador: 0, conferencia: "falhou" }));
+    expect(botaoCorvo(m.c).getAttribute("aria-label")).toBe("Corvo: não consegui conferir");
+    await m.rerender(mascote({ contador: 0, conferencia: "parcial" }));
+    expect(botaoCorvo(m.c).getAttribute("aria-label")).toBe("Corvo: nada falta no que consigo conferir");
+    await m.rerender(mascote({ contador: 2, conferencia: "parcial" }));
+    expect(botaoCorvo(m.c).getAttribute("aria-label")).toBe("Corvo: faltam 2 itens"); // com faltas conhecidas o número vale
+    await m.rerender(mascote({ contador: 0, conferencia: "ok" }));
+    expect(botaoCorvo(m.c).getAttribute("aria-label")).toBe("Corvo: nada falta");
+    for (const t of ["Corvo: conferindo o card", "Corvo: não consegui conferir", "Corvo: nada falta no que consigo conferir"]) expect(t).not.toMatch(/—|–|Sheet/);
   });
 
   it("o badge é âmbar com texto do token de contraste (nada de cor literal) e tabular-nums", async () => {
@@ -467,6 +483,36 @@ describe("CorvoJanela — passo 2: a lista do que falta", () => {
       await act(async () => root!.unmount()); el!.remove(); root = null; document.body.textContent = "";
     }
     expect(`${TEXTO_VAZIO} ${TEXTO_SEM_DESTINO}`).not.toMatch(/todas|qualquer/i);
+  });
+
+  it("[Menor 3] conferindo: a janela diz que está conferindo — NUNCA 'Não há nada pendente'", async () => {
+    await emPasso2({ fala: fala({ conferencia: "conferindo" }) });
+    const j = doc().querySelector('[data-testid="corvo-janela"]')!;
+    expect(j.querySelector('[data-testid="corvo-conferencia"]')!.textContent).toBe(TEXTO_CONFERINDO);
+    expect(j.querySelector('[data-testid="corvo-vazio"]')).toBeNull();
+    expect(j.textContent).not.toContain(TEXTO_VAZIO);
+  });
+
+  it("[Menor 3] deu erro: a janela diz que não conseguiu conferir agora, e mantém o que já se sabe", async () => {
+    await emPasso2({ fala: fala({ conferencia: "falhou", blocos: [bloco("lancar", [item("a")], "Para lançar", "1 item")] }) });
+    const j = doc().querySelector('[data-testid="corvo-janela"]')!;
+    expect(j.querySelector('[data-testid="corvo-conferencia"]')!.textContent).toBe(TEXTO_NAO_CONSEGUI_CONFERIR);
+    expect(j.querySelector('[data-testid="corvo-vazio"]')).toBeNull();
+    expect(j.querySelectorAll('[data-testid="corvo-item"]').length).toBeGreaterThan(0);
+  });
+
+  it("[I-3] sem ver o Desenvolvimento: avisa que a Explosão não pôde ser conferida, em vez de 'nada pendente'", async () => {
+    await emPasso2({ fala: fala({ conferencia: "parcial" }) });
+    const j = doc().querySelector('[data-testid="corvo-janela"]')!;
+    expect(j.querySelector('[data-testid="corvo-conferencia"]')!.textContent).toBe(TEXTO_SEM_ACESSO_EXPLOSAO);
+    expect(j.querySelector('[data-testid="corvo-vazio"]')).toBeNull();
+  });
+
+  it("[Menor 3] conferência 'ok' (ou sem a chave): nada do aviso e o vazio honesto de sempre", async () => {
+    await emPasso2({ fala: fala({ conferencia: "ok" }) });
+    const j = doc().querySelector('[data-testid="corvo-janela"]')!;
+    expect(j.querySelector('[data-testid="corvo-conferencia"]')).toBeNull();
+    expect(j.querySelector('[data-testid="corvo-vazio"]')!.textContent).toBe(TEXTO_VAZIO);
   });
 
   it("Silenciar também no passo 2 (rodapé com 'Fechar'); 'Fechar' fecha", async () => {

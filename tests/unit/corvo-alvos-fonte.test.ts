@@ -163,8 +163,11 @@ describe("montagem no `PlanejamentoDetail` (ordem real, fora dos fieldsets, só 
     expect(fieldsetsAbertosEm(idx("<CorvoJanela"))).toBe(0);
   });
 
-  it("só no card EXISTENTE e pronto: `isEdit && !!modeloId && semeado && ficha.carregado`; o card lançado não tem corvo; o Dialog do card novo nunca monta", () => {
-    expect(plan).toMatch(/const corvoAtivo = isEdit && !!modeloId && semeado && ficha\.carregado;/);
+  it("só no card EXISTENTE e semeado (`corvoAtivoDe`: quem não vê o Desenvolvimento não espera a ficha); o card lançado não tem corvo; o Dialog do card novo nunca monta", () => {
+    expect(plan).toMatch(/const corvoAtivo = corvoAtivoDe\(\{ isEdit, modeloId: modeloId \?\? null, semeado, fichaVisivel, fichaCarregada: ficha\.carregado, fichaFalhou \}\);/);
+    // a ficha que FALHOU na 1ª carga (de quem a vê) libera o corvo, que então diz "não consegui conferir"; a flag é só de leitura em `useFichaDados`
+    expect(plan).toMatch(/const fichaFalhou = ficha\.habilitada && !ficha\.carregado && ficha\.dados\.cargaErro;/);
+    expect(ler(`${DET}/ficha/useFichaDados.ts`)).toMatch(/condicoesErro,\s[\s\S]*cargaErro,/);
     expect(plan).toMatch(/const corvoVisivel = corvoAtivo && !lancado;/);
     expect(plan).toMatch(/\{corvoVisivel && \(\s*<CorvoMascote/);
     expect(plan).toMatch(/\{corvoVisivel && modeloId && \(\s*<CorvoJanela/);
@@ -215,6 +218,17 @@ describe("montagem no `PlanejamentoDetail` (ordem real, fora dos fieldsets, só 
     expect(bloco).toMatch(/lacrado: lacre\.lacrado,/);
     expect(bloco).toMatch(/refJaGravada: !!\(\(modeloData as any\)\?\.ref\),/);
     expect(bloco).toMatch(/campoFocado,/);
+  });
+
+  it("[I-3, Menor 1, 2, 3, 6] o hook também recebe: se a pessoa vê a ficha, de onde vem a lista da Explosão, a grade indisponível e a releitura do card/ficha; o mascote recebe a conferência", () => {
+    const bloco = plan.slice(idx("const corvo = useCorvo({"), idx("const corvo = useCorvo({") + 2400);
+    expect(bloco).toMatch(/fichaVisivel,/);
+    expect(bloco).toMatch(/fonteExplosao,/);
+    expect(bloco).toMatch(/gradeIndisponivel,/);
+    expect(bloco).toMatch(/relendo: modeloFetching \|\| \(ficha\.habilitada && ficha\.dados\.bomFetching\),/);
+    // a fonte da Explosão usa as MESMAS contas da tela (gate da etapa, lista pronta, erro de carga) — nada recalculado
+    expect(plan).toMatch(/const fonteExplosao = fonteExplosaoDe\(\{[\s\S]*?gateOk: gateEnvio\.ok, gateCarregando: gateEnvio\.carregando,[\s\S]*?listaCalculada: ficha\.carregado && gradeCompradoPronta && requisitosExplosaoProntos,[\s\S]*?falhou: gradeComprado\.gradeModeloError/);
+    expect(plan).toMatch(/<CorvoMascote[\s\S]*?conferencia=\{corvo\.fala\.conferencia\}/);
   });
 
   it("o voo só roda no CLIQUE de um item da janela: `onIrAte` chama `voarAte(item.alvo)` (a janela já se fechou) e nada mais chama `voarAte`", () => {
