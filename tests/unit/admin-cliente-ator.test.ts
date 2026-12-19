@@ -44,6 +44,7 @@ const h = vi.hoisted(() => ({
   // Como a função `admin_trocar_acesso` se comporta: ok | recusa (nada gravado) | grava_e_erro / grava_e_lanca (gravou e a resposta se perdeu) | lanca (rede, nada gravado) | ausente (banco sem a migration)
   rpcAcesso: "ok" as "ok" | "recusa" | "grava_e_erro" | "grava_e_lanca" | "lanca" | "ausente",
   aoRecusar: null as null | (() => void), // o que "outra pessoa" muda no banco no instante da recusa (estado fica diferente do de antes)
+  apagouMesmoAssim: null as null | string, // `delete:users`: o banco APAGOU o cadastro mas devolveu erro (a resposta se perdeu)
 }));
 
 vi.mock("@supabase/supabase-js", () => ({
@@ -69,7 +70,10 @@ vi.mock("@supabase/supabase-js", () => ({
         then: (res: any, rej: any) => {
           entrada.chamadas.push(`${st.op}:${tab}`);
           entrada.envios.push({ op: st.op, tab, arg: st.arg });
-          if (deveFalhar(`${st.op}:${tab}`)) return Promise.resolve({ data: null, error: { message: h.erroMsg } }).then(res, rej);
+          if (deveFalhar(`${st.op}:${tab}`)) {
+            if (h.apagouMesmoAssim === `${st.op}:${tab}` && tab === "users") h.acesso.users = null; // gravou e devolveu erro
+            return Promise.resolve({ data: null, error: { message: h.erroMsg } }).then(res, rej);
+          }
           let data: any = null;
           if (st.op === "select") {
             if (st.single) data = h.linhaUnica ?? (tab === "users" ? h.acesso.users : { role: "user", tenant_id: LOJA, nome: "Loja X" });
@@ -150,6 +154,7 @@ beforeEach(() => {
   h.rpcErro = null;
   h.rpcLanca = false;
   h.linhaUnica = null;
+  h.apagouMesmoAssim = null;
   h.espera = 0;
   h.rpcAcesso = "ok";
   h.aoRecusar = null;
@@ -854,6 +859,32 @@ describe("E. excluir usuário: para no primeiro erro e SÓ chama o Auth depois d
       expect(e.message).toMatch(/não dá acesso a nada, mas continua segurando o e-mail/);
       expect(e.message).toMatch(/"Tentar de novo" não funciona por aqui \(a pessoa já saiu da lista\)/);
       expect(e.message).toContain(`peça a um administrador do sistema para remover o login ${ALVO}`);
+    });
+    it(`${nome}: o banco APAGOU o cadastro mas a resposta se perdeu (erro sem a linha) → relê, vê que a pessoa já saiu e segue para o Auth: termina, sem pedir "tentar de novo"`, async () => {
+      h.falha = "delete:users";
+      h.apagouMesmoAssim = "delete:users";
+      h.erroMsg = "FetchError: a resposta do banco se perdeu";
+      const mod = await modulo(arq);
+      await expect(roda(mod, nome, data)).resolves.toEqual({ ok: true });
+      expect(h.clientes[0].chamadas.slice(-5)).toEqual(["delete:user_permissions", "delete:user_roles", "delete:users", "select:users", "auth:deleteUser"]);
+    });
+    it(`${nome}: o cadastro foi apagado (resposta perdida) E o Auth também falha → a mensagem do M4 (o login ficou; quem resolve)`, async () => {
+      h.falha = ["delete:users", "auth:deleteUser"];
+      h.apagouMesmoAssim = "delete:users";
+      const mod = await modulo(arq);
+      const e: any = await roda(mod, nome, data).catch((x) => x);
+      expect(e.message).toMatch(/o cadastro, o papel e as permissões já foram apagados/);
+      expect(e.message).toContain(`peça a um administrador do sistema para remover o login ${ALVO}`);
+    });
+    it(`${nome}: erro ao apagar o cadastro e a releitura NÃO confirma que sumiu (falha ou a linha ainda existe) → continua "tente de novo" e o Auth NÃO é chamado`, async () => {
+      for (const releitura of ["select:users@2", null] as const) {
+        h.clientes.length = 0;
+        h.falha = releitura ? ["delete:users", releitura] : "delete:users"; // 1ª leitura = o alvo; 2ª = a releitura depois do erro
+        const mod = await modulo(arq);
+        const e: any = await roda(mod, nome, data).catch((x) => x);
+        expect(e.message, String(releitura)).toMatch(/o usuário não foi excluído por completo; tente de novo/);
+        expect(h.clientes[0].chamadas, String(releitura)).not.toContain("auth:deleteUser");
+      }
     });
   }
   it("excluirLoja: não conseguir listar os usuários da loja → para ANTES de apagar a loja (senão as contas do Auth viram zumbi)", async () => {

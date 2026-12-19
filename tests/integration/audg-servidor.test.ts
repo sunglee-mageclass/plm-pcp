@@ -868,39 +868,44 @@ d("6. Gravou e devolveu erro: o servidor relê o estado e responde pelo que fico
     });
   });
 
-  it("apagar (a resposta do `users` se perde depois de apagar): o servidor diz 'tente de novo'; tentar de novo termina, o Auth sai por último e a auditoria tem tudo com o autor, sem repetir", async () => {
-    await withTx(async (c) => {
-      await preparaComAuditoria(c, { alvo: true });
-      perde("users:delete");
-      const m = await msg(roda("admin", "deleteUser", { user_id: ALVO, salvar_id: SV }, SUPER));
-      expect(m).toMatch(/o usuário não foi excluído por completo; tente de novo/);
-      // o banco apagou mesmo assim; o login do Auth continua (só é chamado depois de tudo gravado)
-      expect(await n(c, "SELECT 1 FROM public.users WHERE id = $1", [ALVO])).toBe(0);
-      expect(await n(c, "SELECT 1 FROM auth.users WHERE id = $1", [ALVO])).toBe(1);
-      // tentar de novo: os passos já feitos não apagam nada (e não geram linha); o Auth sai
-      expect(await roda("admin", "deleteUser", { user_id: ALVO, salvar_id: SV }, SUPER)).toEqual({ ok: true });
-      expect(await n(c, "SELECT 1 FROM auth.users WHERE id = $1", [ALVO])).toBe(0);
-      const ls = await porClique(c, SV);
-      expect(chaves(ls)).toEqual(["user_permissions:excluir", "user_permissions:excluir", "user_roles:excluir", "users:excluir"]);
-      for (const l of ls) expect(l.user_id).toBe(SUPER);
+  // as duas telas que apagam usuário: o super admin (Gerenciar usuários) e o admin da loja (Usuários da loja)
+  const EXCLUSORES = [
+    { arq: "admin" as const, nome: "deleteUser", autor: SUPER },
+    { arq: "tenant" as const, nome: "deleteStoreUser", autor: ADMIN },
+  ];
+  for (const { arq, nome, autor } of EXCLUSORES) {
+    it(`apagar — ${nome} (a resposta do \`users\` se perde DEPOIS de apagar): o servidor relê, vê que a pessoa já saiu e termina (apaga o login); não pede "tentar de novo", que a lista nem deixaria`, async () => {
+      await withTx(async (c) => {
+        await preparaComAuditoria(c, { alvo: true });
+        perde("users:delete");
+        expect(await roda(arq, nome, { user_id: ALVO, salvar_id: SV }, autor)).toEqual({ ok: true });
+        expect(h.st.perde!.restam).toBe(0); // a perda aconteceu
+        for (const t of ["users", "user_roles", "user_permissions"]) expect(await n(c, `SELECT 1 FROM public.${t} WHERE ${t === "users" ? "id" : "user_id"} = $1`, [ALVO])).toBe(0);
+        expect(await n(c, "SELECT 1 FROM auth.users WHERE id = $1", [ALVO])).toBe(0); // o login saiu por último
+        const ls = await porClique(c, SV);
+        expect(chaves(ls)).toEqual(["user_permissions:excluir", "user_permissions:excluir", "user_roles:excluir", "users:excluir"]);
+        for (const l of ls) expect(l.user_id).toBe(autor);
+        expect(await n(c, "SELECT 1 FROM public.audit_log WHERE origem = 'sistema' AND acao = 'excluir' AND registro_id = $1", [ALVO])).toBe(0);
+      });
     });
-  });
 
-  it("apagar o papel (a resposta do `user_roles` se perde): 'tente de novo'; na repetição só falta o `users` e o Auth — nada fica sem autor", async () => {
-    await withTx(async (c) => {
-      await preparaComAuditoria(c, { alvo: true });
-      perde("user_roles:delete");
-      const m = await msg(roda("admin", "deleteUser", { user_id: ALVO, salvar_id: SV }, SUPER));
-      expect(m).toMatch(/a resposta do banco se perdeu .*o usuário não foi excluído por completo; tente de novo/);
-      expect(await n(c, "SELECT 1 FROM public.user_roles WHERE user_id = $1", [ALVO])).toBe(0); // o banco apagou
-      expect(await n(c, "SELECT 1 FROM public.users WHERE id = $1", [ALVO])).toBe(1); // e parou ali: o cadastro e o login continuam
-      expect(await n(c, "SELECT 1 FROM auth.users WHERE id = $1", [ALVO])).toBe(1);
-      expect(await roda("admin", "deleteUser", { user_id: ALVO, salvar_id: SV }, SUPER)).toEqual({ ok: true });
-      expect(await n(c, "SELECT 1 FROM public.audit_log WHERE origem = 'sistema' AND acao = 'excluir' AND registro_id = $1", [ALVO])).toBe(0);
-      const fora = (await c.query(`SELECT tabela, acao FROM public.audit_log WHERE salvar_id = $1 AND (user_id IS DISTINCT FROM $2 OR origem <> 'pessoa')`, [SV, SUPER])).rows;
-      expect(fora).toEqual([]);
+    it(`apagar — ${nome} (a resposta do \`user_roles\` se perde): 'tente de novo' — e a repetição TERMINA (o cadastro ainda está na lista); nada fica sem autor`, async () => {
+      await withTx(async (c) => {
+        await preparaComAuditoria(c, { alvo: true });
+        perde("user_roles:delete");
+        const m = await msg(roda(arq, nome, { user_id: ALVO, salvar_id: SV }, autor));
+        expect(m).toMatch(/a resposta do banco se perdeu .*o usuário não foi excluído por completo; tente de novo/);
+        expect(await n(c, "SELECT 1 FROM public.user_roles WHERE user_id = $1", [ALVO])).toBe(0); // o banco apagou
+        expect(await n(c, "SELECT 1 FROM public.users WHERE id = $1", [ALVO])).toBe(1); // e parou ali: o cadastro e o login continuam
+        expect(await n(c, "SELECT 1 FROM auth.users WHERE id = $1", [ALVO])).toBe(1);
+        expect(await roda(arq, nome, { user_id: ALVO, salvar_id: SV }, autor)).toEqual({ ok: true }); // tentar de novo funciona
+        expect(await n(c, "SELECT 1 FROM auth.users WHERE id = $1", [ALVO])).toBe(0);
+        expect(await n(c, "SELECT 1 FROM public.audit_log WHERE origem = 'sistema' AND acao = 'excluir' AND registro_id = $1", [ALVO])).toBe(0);
+        const fora = (await c.query(`SELECT tabela, acao FROM public.audit_log WHERE salvar_id = $1 AND (user_id IS DISTINCT FROM $2 OR origem <> 'pessoa')`, [SV, autor])).rows;
+        expect(fora).toEqual([]);
+      });
     });
-  });
+  }
 });
 
 // ───────────────────────── 7. M3: a saída para excluir um super admin funciona de verdade ─────────────────────────

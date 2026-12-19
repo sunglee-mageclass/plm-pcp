@@ -244,6 +244,16 @@ export async function mensagemDaCriacaoRecusada(db: any, p: PedidoDeAcesso, e: E
   return m;
 }
 
+/** `true` só se a leitura deu certo E não há mais linha em `users`; qualquer dúvida (erro, exceção) = `false`. */
+async function cadastroJaSumiu(db: any, userId: string): Promise<boolean> {
+  try {
+    const { data, error } = await db.from('users').select('id').eq('id', userId).maybeSingle();
+    return !error && !data;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Exclui o usuário por inteiro: permissões → papel → `users` → login do Auth, nesta ordem, parando no primeiro erro. O login do Auth
  * só é apagado depois de tudo o mais gravado (a cascata dele não tem autor). Pode ser repetido: o que já foi apagado segue apagado.
@@ -254,7 +264,11 @@ export async function excluirUsuarioCompleto(db: any, userId: string, email?: st
   const passos: [string, string][] = [['user_permissions', 'user_id'], ['user_roles', 'user_id'], ['users', 'id']];
   for (const [tabela, coluna] of passos) {
     const { error } = await db.from(tabela).delete().eq(coluna, userId);
-    if (error) throw new Error(`${error.message} — o usuário não foi excluído por completo; tente de novo.`);
+    if (!error) continue;
+    // "Deu erro" não quer dizer "não apagou": se o cadastro (`users`) já sumiu, o banco apagou e só a resposta se perdeu. Aí NÃO adianta
+    // mandar "tentar de novo" (a pessoa já não aparece na lista e a exclusão pela loja recusa "não pertence à sua loja"): segue para o login.
+    if (tabela === 'users' && (await cadastroJaSumiu(db, userId))) continue;
+    throw new Error(`${error.message} — o usuário não foi excluído por completo; tente de novo.`);
   }
   const { error } = await db.auth.admin.deleteUser(userId);
   if (error) {
