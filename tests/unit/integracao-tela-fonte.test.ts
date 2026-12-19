@@ -7,6 +7,7 @@ import { describe, it, expect, vi, type Mock } from "vitest";
 import { existsSync, readFileSync } from "node:fs";
 import { createElement as h } from "react";
 import { PAGES_CATALOG } from "@/lib/permissions-catalog";
+import { PAGE_URLS } from "@/lib/nav";
 import { abasVisiveis } from "@/lib/integracao/abas";
 
 // n6 (mesma razão de integracao-celula.test.ts): silencia o aviso de act() do React 19 dev.
@@ -35,10 +36,22 @@ describe("Integração — permissão, menu e abas por papel (P-65 A, P-74 A, P-
   it("D26 (opção A): o diálogo de Reset avisa que apaga a Integração da loja", () => {
     expect(ler("src/routes/_authenticated/admin/lojas.tsx")).toMatch(/Apaga também a Integração da loja/);
   });
-  it("super admin tem o item também no Admin Mestre", () => {
+  it("super admin continua com o item no menu: agora no grupo Sistema, pela permissão própria (f3149d44 tirou o link fixo do Admin Mestre)", () => {
+    // f3149d44 (17/nov, dono): "Importar/Exportar/Integração no grupo Sistema". O link fixo `to="/integracao"` do grupo Admin Mestre
+    // deu lugar a `integracaoItem && renderItem(integracaoItem)` no grupo Sistema — um item só, por permissão própria (loja e super admin).
     const s = ler("src/components/app-sidebar.tsx");
-    const i = s.indexOf("Admin Mestre");
-    expect(s.indexOf('to="/integracao"', i)).toBeGreaterThan(i);
+    const sistema = s.indexOf(">Sistema</SidebarGroupLabel>");
+    const adminMestre = s.indexOf("<Crown className=\"h-3 w-3\" /> Admin Mestre");
+    expect(sistema).toBeGreaterThan(-1);
+    expect(adminMestre).toBeGreaterThan(sistema);
+    const noSistema = s.indexOf("{integracaoItem && renderItem(integracaoItem)}", sistema);
+    expect(noSistema).toBeGreaterThan(sistema);
+    expect(noSistema).toBeLessThan(adminMestre); // renderizada no grupo Sistema, não depois dele
+    expect(s).not.toMatch(/to="\/integracao"/); // sem 2º link fixo (o do Admin Mestre sairia duplicado)
+    // quem vê: a Integração está em MODULOS_SEM_BYPASS_ADMIN (só quem tem a key; admin/tenant_admin não furam) e, no useAuth,
+    // o super admin passa direto no canView — por isso ele continua vendo o item.
+    expect(s).toMatch(/MODULOS_SEM_BYPASS_ADMIN = new Set\(\["integracao", "exportar_dados"\]\)/);
+    expect(ler("src/hooks/useAuth.tsx")).toMatch(/const canView = useCallback\(\(pagina: string\) => \{\s*const isIntegracao = ehPaginaSemBypassAdmin\(pagina\);\s*if \(isSuperAdmin\) return true;/);
   });
   it("abas: super admin vê as 5; Produtos e Log na base `integracao`, Campos/API/Manual por section própria", () => {
     const nada = () => false;
@@ -2976,9 +2989,15 @@ describe("Integração — P-87: sem tela no celular", () => {
   it("menu: o item Integração (loja e Admin Mestre) some em tela estreita", () => {
     // Important 3 (nota): a classe CSS `max-md:hidden` não é medível em happy-dom (não aplica media query real) —
     // a regex de fonte é o teste certo aqui; a conferência visual em 360/390/768 fica com a Task 25 (Playwright).
+    // f3149d44 (17/nov): o item deixou de ser um <SidebarMenuItem className="max-md:hidden"> fixo no Admin Mestre e passou a sair
+    // SÓ por `renderItem` (grupo Sistema), que aplica o `max-md:hidden` quando a URL é /integracao — loja e super admin igual.
     const s = ler("src/components/app-sidebar.tsx");
-    expect(s).toMatch(/item\.url === "\/integracao" \? "max-md:hidden"/);
-    expect(s).toMatch(/<SidebarMenuItem className="max-md:hidden">\s*<SidebarMenuButton asChild isActive=\{isActive\("\/integracao"\)\}/);
+    expect(s).toMatch(/<SidebarMenuItem key=\{item\.url\} className=\{item\.url === "\/integracao" \? "max-md:hidden" : undefined\}>/);
+    expect(s).toMatch(/\{integracaoItem && renderItem\(integracaoItem\)\}/); // único caminho de render do item
+    expect(s).not.toMatch(/to="\/integracao"/); // nenhum link fixo escapando do max-md:hidden
+    // o `max-md:hidden` só existe no ramo de item SEM sub-itens de `renderItem` (link direto): a Integração tem de ficar assim.
+    // (sem entrada em PAGE_URLS → subs vazios; se ganhasse uma, cairia no ramo Collapsible, sem a classe — ver comentário L-1 do menu)
+    expect(PAGE_URLS["integracao"]).toBeUndefined();
   });
 });
 

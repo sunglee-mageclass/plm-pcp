@@ -30,6 +30,8 @@ vi.mock("@/integrations/supabase/client", () => {
   return { supabase: { rpc: rpcMock, from: builder } };
 });
 vi.mock("sonner", () => ({ toast: toastMock }));
+// a1f40642 (2/dez): a montagem passou a ler a loja ativa (useActiveTenantId → useAuth) p/ decidir o botão "Mesmo apelido"; sem AuthProvider no teste, mocka o tenant.
+vi.mock("@/hooks/useActiveTenantId", () => ({ useActiveTenantId: () => "t1" }));
 vi.mock("@/components/RequirePermission", () => ({ useReadOnly: () => permissao.readOnly }));
 vi.mock("@/components/shared/Breadcrumb", () => ({ Breadcrumb: () => null })); // usa <Link> (exige RouterProvider)
 vi.mock("@/components/plan-tecido/ModeloThumb", () => ({ ModeloThumb: () => null })); // usa storage assinado
