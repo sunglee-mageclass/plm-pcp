@@ -540,7 +540,7 @@ const PLAN_TECIDO: SecaoConteudoManual[] = [
         p("O que fica em cinza: o pç de cada cor, a proporção e o “x” que tira ou esconde uma cor com peças. As cores que já têm peças ficam como estão. O “x” de uma cor sem peças que vem antes de uma cor com peças também fica bloqueado, porque a grade lacrada mudaria de posição. Quem fechou aparece no aviso: “Grade travada: produto lacrado por Fulano. Para mudar a grade, reabra o lacrado.”"),
         p("“Distribuir por loja” abre só para leitura num produto lacrado. O “Limpar slot” de um card criado também fica em cinza (“Produto fechado: reabra o lacrado para excluir”): reabra o lacrado antes."),
         p("Salvar o plano com outros cards funciona: o card lacrado só entra no Salvar se a grade dele não mudou. Replicar um card lacrado gera um card novo aberto, sem lacre."),
-        p("Se outra pessoa lacrar o produto enquanto você edita, só o que o lacrado trava volta ao valor salvo (o pç das cores e, no Tecido 1, as cores) e a tela avisa quem lacrou; o resto do que você digitou continua na tela."),
+        p("Se outra pessoa lacrar o produto enquanto você edita, só o que o lacrado trava volta ao valor salvo (o pç das cores e, no Tecido 1, as cores) e a tela avisa quem lacrou; o resto do que você digitou continua na tela. Se o aviso aparecer quando você clicar em Salvar, nada foi gravado ainda: confira e clique em Salvar de novo."),
       ] },
     ],
   },
