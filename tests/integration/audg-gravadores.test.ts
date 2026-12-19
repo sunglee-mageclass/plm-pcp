@@ -39,6 +39,12 @@ async function aplica(c: Client): Promise<void> {
   await aplicaAudg(c, "620000", { pular600: true });
   await zeraTravas(c);
 }
+/** Deixa a 610000, a 620000 e a 690000 (chave ligada) vivas NESTA txn — só a base desta frente, sem depender das migrations das outras Tasks (630 em diante). */
+async function aplica690(c: Client): Promise<void> {
+  await aplicaAudg(c, "620000", { pular600: true });
+  await aplicarArquivo(c, AUDG_ARQUIVOS["690000"].mig);
+  await zeraTravas(c);
+}
 /** Deixa as 2 funções no ANTES (volta o que o gancho tiver aplicado). */
 async function noAntes(c: Client): Promise<void> {
   await voltaAudgSePreciso(c);
@@ -411,18 +417,45 @@ describe.skipIf(!RODA)("auditoria global — 610000 + 620000 (colunas, verbo, au
       });
     });
 
-    it("sem claims a linha é do sistema (manutenção); chave de serviço sem cabeçalho = servidor; ator desconhecido = servidor: autor desconhecido; user_id fica nulo nos 3", async () => {
+    it("sem claims a linha é do sistema (manutenção); chave de serviço sem cabeçalho = servidor; ator desconhecido = servidor: autor desconhecido; user_id E user_nome ficam NULOS nos 3 (quem diz \"Sistema (motivo)\" é a leitura, por origem + motivo)", async () => {
       await withTx(async (c) => {
         await aplica(c);
         await semeia(c);
         await cardNovo(c, "Sem claims");
-        expect(await ultima(c, "modelos", CARD)).toMatchObject({ origem: "sistema", motivo: "manutenção", user_id: null, user_nome: "Sistema (manutenção)" });
+        expect(await ultima(c, "modelos", CARD)).toMatchObject({ origem: "sistema", motivo: "manutenção", user_id: null, user_nome: null });
         await comoServico(c, {});
         await c.query(`UPDATE public.modelos SET nome = 'Servidor' WHERE id = $1`, [CARD]);
-        expect(await ultima(c, "modelos", CARD)).toMatchObject({ origem: "sistema", motivo: "servidor", user_id: null, user_nome: "Sistema (servidor)" });
+        expect(await ultima(c, "modelos", CARD)).toMatchObject({ origem: "sistema", motivo: "servidor", user_id: null, user_nome: null });
         await comoServico(c, { ator: UID(78) });
         await c.query(`UPDATE public.modelos SET nome = 'Fantasma' WHERE id = $1`, [CARD]);
-        expect(await ultima(c, "modelos", CARD)).toMatchObject({ origem: "sistema", motivo: "servidor: autor desconhecido", user_id: null });
+        expect(await ultima(c, "modelos", CARD)).toMatchObject({ origem: "sistema", motivo: "servidor: autor desconhecido", user_id: null, user_nome: null });
+      });
+    });
+
+    it("I2(b): com origem = sistema o user_nome fica NULO também em _audit_evento_secao e _audit_acao (como as linhas de antes); com pessoa o nome vai; _audit_autor() continua devolvendo o texto \"Sistema (motivo)\"", async () => {
+      await withTx(async (c) => {
+        await aplica(c);
+        await semeia(c);
+        await cardNovo(c, "Nome nulo");
+        const rid = UID(620);
+        // sem claims: manutenção
+        expect(await autor(c)).toMatchObject({ nome: "Sistema (manutenção)", origem: "sistema" });
+        await c.query(`SELECT public._audit_evento_secao($1, $2, 'Ficha', 'modelo_bom', '{"a":{"de":1,"para":2}}'::jsonb)`, [CARD, T]);
+        await c.query(`SELECT public._audit_acao('editou', 'CAD', 'cad', $1, $2, 'Editou', NULL)`, [rid, T]);
+        expect(await ultima(c, "modelo_bom", CARD)).toMatchObject({ origem: "sistema", motivo: "manutenção", user_id: null, user_nome: null });
+        expect(await ultima(c, "cad", rid)).toMatchObject({ origem: "sistema", motivo: "manutenção", user_id: null, user_nome: null });
+        // chave de serviço sem cabeçalho
+        await comoServico(c, {});
+        await c.query(`SELECT public._audit_evento_secao($1, $2, 'Ficha', 'modelo_bom', '{"a":{"de":2,"para":3}}'::jsonb)`, [CARD, T]);
+        await c.query(`SELECT public._audit_acao('editou', 'CAD', 'cad', $1, $2, 'Editou', NULL)`, [rid, T]);
+        expect(await ultima(c, "modelo_bom", CARD)).toMatchObject({ origem: "sistema", motivo: "servidor", user_nome: null });
+        expect(await ultima(c, "cad", rid)).toMatchObject({ origem: "sistema", motivo: "servidor", user_nome: null });
+        // com pessoa o nome grava
+        await comoServico(c, { ator: UA });
+        await c.query(`SELECT public._audit_evento_secao($1, $2, 'Ficha', 'modelo_bom', '{"a":{"de":3,"para":4}}'::jsonb)`, [CARD, T]);
+        await c.query(`SELECT public._audit_acao('editou', 'CAD', 'cad', $1, $2, 'Editou', NULL)`, [rid, T]);
+        expect(await ultima(c, "modelo_bom", CARD)).toMatchObject({ origem: "pessoa", user_id: UA, user_nome: "Pessoa AUDG A" });
+        expect(await ultima(c, "cad", rid)).toMatchObject({ origem: "pessoa", user_id: UA, user_nome: "Pessoa AUDG A" });
       });
     });
 
@@ -477,7 +510,7 @@ describe.skipIf(!RODA)("auditoria global — 610000 + 620000 (colunas, verbo, au
       });
     });
 
-    it("D8: ficha pula texto > 2000 caracteres, objeto/array > 2048 bytes e campos de foto/arquivo; escalares e pequenos entram", async () => {
+    it("D8/M7: ficha GUARDA os 2000 primeiros caracteres de um texto maior; pula objeto/array > 2048 bytes e campos de foto/arquivo; escalares e pequenos entram", async () => {
       await withTx(async (c) => {
         await aplica(c);
         const f = (await um<{ f: any }>(
@@ -486,8 +519,15 @@ describe.skipIf(!RODA)("auditoria global — 610000 + 620000 (colunas, verbo, au
                   'lista', (SELECT jsonb_agg(g) FROM generate_series(1,5) g), 'grande', (SELECT jsonb_agg(repeat('z',50)) FROM generate_series(1,60)),
                   'foto_url', jsonb_build_array('a.jpg'), 'anexos', jsonb_build_object('a',1), 'vazio', NULL::text, 'id', gen_random_uuid(), 'rev', 4)) AS f`,
         )).f;
-        expect(Object.keys(f).sort()).toEqual(["curto", "lista", "nome", "ok", "qtd"]);
+        expect(Object.keys(f).sort()).toEqual(["curto", "longo", "lista", "nome", "ok", "qtd"].sort());
         expect(f.ok).toEqual({ de: false, para: null });
+        expect(f.longo).toEqual({ de: "x".repeat(2000), para: null }); // texto de 2001: ficam os 2000 primeiros (a observação longa do excluído não some)
+        expect(f.curto).toEqual({ de: "y".repeat(2000), para: null }); // exatamente 2000: inteiro
+        // aspas, barra, quebra de linha e acento no texto longo passam inteiros até o corte (o jsonb escapa)
+        const g = (await um<{ f: any }>(c, `SELECT public._audit_ficha(jsonb_build_object('obs', E'a"b\\\\c\\nd' || repeat('é', 2100))) AS f`)).f;
+        expect(g.obs.de).toBe(('a"b\\c\nd' + "é".repeat(2100)).slice(0, 2000));
+        expect(g.obs.de).toHaveLength(2000);
+        expect(g.obs.para).toBeNull();
         expect((await um<{ f: unknown }>(c, `SELECT public._audit_ficha('{"id":"x","rev":1,"a":null}'::jsonb) AS f`)).f).toBeNull();
         expect((await um<{ f: unknown }>(c, `SELECT public._audit_ficha(NULL) AS f`)).f).toBeNull();
         expect((await um<{ f: unknown }>(c, `SELECT public._audit_ficha('[1,2]'::jsonb) AS f`)).f).toBeNull();
@@ -535,13 +575,97 @@ describe.skipIf(!RODA)("auditoria global — 610000 + 620000 (colunas, verbo, au
         expect(ls[2].dados).toMatchObject({ pagina: { de: "dashboard_colecao", para: null }, pode_editar: { de: true, para: null } });
       });
     });
+
+    // Aviso 1 da revisão: a Task 3 liga o gatilho em mais tabelas; o nome legível da entidade já vem na 620000 (as 33 de hoje não mudam de texto).
+    const ENTIDADES_NOVAS: [string, string][] = [
+      ["colecoes", "Coleção"], ["ocs_etiqueta", "OC de Insumo"], ["ocs_p_acabado", "OC de Produto Acabado"], ["ocs_importado", "OC de Importado"],
+      ["ocs_tecido_itens", "Item da OC de Tecido"], ["ocs_aviamento_itens", "Item da OC de Aviamento"], ["ocs_etiqueta_itens", "Item da OC de Insumo"],
+      ["ocs_p_acabado_itens", "Item da OC de Produto Acabado"], ["ocs_importado_itens", "Item da OC de Importado"],
+      ["produtos_acabados", "Produto Acabado"], ["produtos_importados", "Produto Importado"], ["papeis", "Papel"], ["papel_permissoes", "Permissões do Papel"],
+      ["variantes_tecido", "Cor do Tecido"], ["variantes_aviamento", "Cor do Aviamento"], ["variantes_etiqueta", "Cor do Insumo"],
+      ["modelo_servico_mo", "Mão de Obra (Serviço)"], ["cores", "Cor"], ["cores_apelido", "Apelido de Cor"],
+      ["categorias_tecido", "Categoria de Tecido"], ["categorias_aviamento", "Categoria de Aviamento"], ["categorias_produto", "Categoria de Produto"],
+      ["categorias_fornecedor", "Categoria de Fornecedor"], ["categorias_terceirizado", "Categoria de Serviço"],
+      ["subcategorias_tecido", "Subcategoria de Tecido"], ["subcategorias_aviamento", "Subcategoria de Aviamento"],
+      ["subcategorias1_produto", "Subcategoria 1 de Produto"], ["subcategorias2_produto", "Subcategoria 2 de Produto"],
+      ["tipos_colaborador", "Tipo de Colaborador"], ["tipos_insumo", "Tipo de Insumo"], ["grupos_produto", "Grupo de Produto"], ["linhas", "Linha"],
+      ["materiais_aviamento", "Material de Aviamento"],
+    ];
+    /** Tabela TEMPORÁRIA com o nome da tabela real (some no ROLLBACK): o gatilho passa a ver TG_TABLE_NAME = esse nome, sem tocar a tabela de verdade. */
+    async function tabelaTemp(c: Client, nome: string, colunas: string): Promise<void> {
+      await c.query(`CREATE TEMP TABLE pg_temp."${nome}" (${colunas})`);
+      await c.query(`CREATE TRIGGER trg_audg_tmp AFTER INSERT OR UPDATE OR DELETE ON pg_temp."${nome}" FOR EACH ROW EXECUTE FUNCTION public.fn_audit()`);
+    }
+    const largaTemp = (c: Client, nome: string) => c.query(`DROP TABLE pg_temp."${nome}"`);
+
+    it("Aviso 1: as tabelas que a Task 3 vai ligar já têm nome legível de entidade ('Coleção', 'OC de Insumo', 'Item da OC de Tecido', …); a descrição usa o mesmo nome", async () => {
+      await withTx(async (c) => {
+        await aplica(c);
+        await semClaims(c);
+        const erros: string[] = [];
+        for (const [tabela, nome] of ENTIDADES_NOVAS) {
+          await tabelaTemp(c, tabela, "id uuid, tenant_id uuid, nome text");
+          await c.query(`INSERT INTO pg_temp."${tabela}" (id, tenant_id, nome) VALUES ($1, $2, 'Rotulo X')`, [UID(700), T]);
+          const l = (await c.query(`SELECT entidade, descricao FROM public.audit_log WHERE tabela = $1 AND registro_id = $2`, [tabela, UID(700)])).rows[0];
+          if (!l) erros.push(`${tabela}: sem linha`);
+          else if (l.entidade !== nome || l.descricao !== `Criou ${nome} "Rotulo X"`) erros.push(`${tabela}: entidade ${l.entidade} / ${l.descricao}`);
+          await largaTemp(c, tabela);
+        }
+        expect(erros).toEqual([]);
+      });
+    });
+
+    it("Aviso 1: as 27 entidades de hoje seguem com o MESMO texto, byte a byte (cada linha `WHEN '…' THEN '…'` do fn_audit de antes está igual no novo); tabela fora da lista continua com o nome cru", async () => {
+      await withTx(async (c) => {
+        if (!temArquivos()) return;
+        await noAntes(c);
+        const antes = (await um<{ d: string }>(c, `SELECT pg_get_functiondef(to_regprocedure($1)) AS d`, [SIG.fnAudit])).d;
+        const velhas = antes.split("\n").filter((l) => /^\s+WHEN '[a-z_0-9]+' THEN '.*'$/.test(l));
+        expect(velhas.length).toBe(27);
+        await aplica(c);
+        const depois = (await um<{ d: string }>(c, `SELECT pg_get_functiondef(to_regprocedure($1)) AS d`, [SIG.fnAudit])).d.split("\n");
+        for (const l of velhas) expect(depois, l).toContain(l);
+        await semClaims(c);
+        await tabelaTemp(c, "audg_sem_nome", "id uuid, tenant_id uuid");
+        await c.query(`INSERT INTO pg_temp.audg_sem_nome (id, tenant_id) VALUES ($1, $2)`, [UID(701), T]);
+        expect((await ultima(c, "audg_sem_nome")).entidade).toBe("audg_sem_nome");
+      });
+    });
+
+    it("uuid protegido: id, tenant_id, modelo_id e cad_id que NÃO são uuid viram NULO (a linha grava, sem erro e sem audit_falhas) — também no ramo de user_roles e de tenants", async () => {
+      await withTx(async (c) => {
+        await aplica(c);
+        await semClaims(c);
+        await tabelaTemp(c, "audg_texto", "id text, tenant_id text, modelo_id text, cad_id text, nome text");
+        await c.query(`INSERT INTO pg_temp.audg_texto VALUES ('nao-uuid', 'tambem-nao', 'x', 'y', 'Texto A')`);
+        await c.query(`UPDATE pg_temp.audg_texto SET nome = 'Texto B'`);
+        await c.query(`DELETE FROM pg_temp.audg_texto`);
+        const ls = (await c.query(`SELECT acao, registro_id, tenant_id, modelo_id, rotulo FROM public.audit_log WHERE tabela = 'audg_texto' ORDER BY ctid`)).rows;
+        expect(ls.map((l) => l.acao)).toEqual(["criar", "editar", "excluir"]);
+        for (const l of ls) expect(l).toMatchObject({ registro_id: null, tenant_id: null, modelo_id: null });
+        // cad_id que não é uuid (sem modelo_id na linha): a busca do card não é feita e não dá erro
+        await tabelaTemp(c, "audg_texto2", "id uuid, tenant_id uuid, cad_id text");
+        await c.query(`INSERT INTO pg_temp.audg_texto2 VALUES ($1, $2, 'lixo')`, [UID(702), T]);
+        expect(await ultima(c, "audg_texto2", UID(702))).toMatchObject({ modelo_id: null, registro_id: UID(702), tenant_id: T });
+        // user_roles (tabela CRÍTICA, resolve a loja pelo user_id) e tenants (a loja é o próprio id)
+        await tabelaTemp(c, "user_roles", "user_id text, role text");
+        await c.query(`INSERT INTO pg_temp.user_roles VALUES ('nao-uuid', 'user')`);
+        expect(await ultima(c, "user_roles")).toMatchObject({ tenant_id: null, registro_id: null, acao: "criar" });
+        await largaTemp(c, "user_roles");
+        await tabelaTemp(c, "tenants", "id text, nome text");
+        await c.query(`INSERT INTO pg_temp.tenants VALUES ('nao-uuid', 'Loja X')`);
+        expect(await ultima(c, "tenants")).toMatchObject({ tenant_id: null, registro_id: null });
+        expect((await um<{ n: number }>(c, `SELECT count(*)::int AS n FROM public.audit_falhas`)).n).toBe(0);
+      });
+    });
   });
 
   // ───────────────────────── RF-6: o que já existe NÃO muda ─────────────────────────
   describe("RF-6: ANTES × DEPOIS — as linhas de INSERT/UPDATE e os leitores antigos ficam iguais", () => {
-    /** A mesma sequência de gravações, como um super admin logado (mesmo autor nos dois lados). */
-    async function sequencia(c: Client, ids: { card: string; tmp: string }): Promise<void> {
-      await comoUsuario(c, UT);
+    /** A mesma sequência de gravações, como um super admin logado (mesmo autor nos dois lados) ou, com `semLogin`, como script de manutenção (sem claims). */
+    async function sequencia(c: Client, ids: { card: string; tmp: string }, semLogin = false): Promise<void> {
+      if (semLogin) await semClaims(c);
+      else await comoUsuario(c, UT);
       await c.query(`INSERT INTO public.modelos (id, tenant_id, nome, origem, status_planejamento) VALUES ($1, $2, 'AUDG seq', 'interno', 'planejado')`, [ids.card, T]);
       await c.query(`UPDATE public.modelos SET nome = 'AUDG seq 2' WHERE id = $1`, [ids.card]);
       await c.query(`UPDATE public.modelos SET nome = 'AUDG seq 3' WHERE id = $1`, [ids.card]);
@@ -608,29 +732,97 @@ describe.skipIf(!RODA)("auditoria global — 610000 + 620000 (colunas, verbo, au
       });
     });
 
-    it("os 3 extratos de estoque (tecido, aviamento, insumo) devolvem o mesmo JSON antes e depois nos 3 primeiros itens de cada aba (dados já existentes na cópia)", async () => {
+    it("I2(b): SEM login (script de manutenção) o historico_modelo devolve o MESMO resultado antes e depois — `quem` continua nulo e as 9 colunas de antes (user_nome nulo) idênticas", async () => {
       await withTx(async (c) => {
         if (!temArquivos()) return;
+        await semeia(c);
         await noAntes(c);
         await aplicaAudg(c, "610000", { pular600: true });
         await zeraTravas(c);
-        await comoUsuario(c, UT);
-        const lista = async (q: string): Promise<string[]> => (await c.query(q, [T])).rows.map((r) => r.id);
-        const alvos: [string, string[]][] = [
-          ["estoque_extrato_tecido", await lista(`SELECT id FROM public.artigos WHERE tenant_id = $1 ORDER BY id LIMIT 3`)],
-          ["estoque_extrato_aviamento", await lista(`SELECT id FROM public.aviamentos WHERE tenant_id = $1 ORDER BY id LIMIT 3`)],
-          ["estoque_extrato_insumo", await lista(`SELECT id FROM public.etiquetas WHERE tenant_id = $1 ORDER BY id LIMIT 3`)],
-        ];
+        const ids = { card: UID(525), tmp: UID(526) };
         const ler = async () => {
-          const out: string[] = [];
-          for (const [fn, ids] of alvos) for (const id of ids) for (const r of (await c.query(`SELECT to_jsonb(t) AS e FROM public.${fn}($1) t`, [id])).rows) out.push(`${fn}:${id}:${JSON.stringify(r.e)}`);
-          return out.sort();
+          const h = JSON.stringify((await c.query(`SELECT public.historico_modelo($1) AS h`, [ids.card])).rows[0].h);
+          const cols = (await c.query(`SELECT ${ANTIGAS} FROM public.audit_log WHERE created_at = now() AND tenant_id = $1 AND tabela IN ('modelos', 'user_permissions') ORDER BY tabela, acao, descricao, dados::text`, [T])).rows;
+          return { h, cols };
         };
-        const antes = await ler();
-        await aplica(c);
+        await c.query("SAVEPOINT sl");
+        await sequencia(c, ids, true);
+        await c.query(`UPDATE public.modelos SET status_desenvolvimento = 'cad' WHERE id = $1`, [ids.card]).catch(() => undefined);
         await comoUsuario(c, UT);
-        expect(await ler()).toEqual(antes);
-        expect(antes.length, "o extrato de pelo menos um dos itens tem movimento (senão a comparação é vazia)").toBeGreaterThan(0);
+        const antes = await ler();
+        await semClaims(c);
+        await c.query("ROLLBACK TO SAVEPOINT sl");
+        await aplica(c);
+        await sequencia(c, ids, true);
+        await c.query(`UPDATE public.modelos SET status_desenvolvimento = 'cad' WHERE id = $1`, [ids.card]).catch(() => undefined);
+        await comoUsuario(c, UT);
+        const depois = await ler();
+        const ord = (j: string) => (JSON.parse(j) as unknown[]).map((x) => JSON.stringify(x)).sort();
+        expect(ord(antes.h).length).toBeGreaterThan(3);
+        expect(ord(depois.h)).toEqual(ord(antes.h));
+        const norm = (r: any) => ({ ...r, dados: r.acao === "excluir" ? "(ficha)" : r.dados, registro_id: r.tabela === "user_permissions" ? "(id sorteado)" : r.registro_id });
+        expect(antes.cols.length).toBeGreaterThanOrEqual(8);
+        expect(depois.cols.map(norm)).toEqual(antes.cols.map(norm));
+        expect(antes.cols.every((r) => r.user_nome === null)).toBe(true); // sem login: o nome fica nulo nos dois lados
+      });
+    });
+
+    it("os 3 extratos de estoque (tecido por variantes_tecido, aviamento, insumo) devolvem o MESMO JSON antes e depois, gravando NO MEIO sem login (OC recebida, CAD enviado) — cada extrato tem linhas e o tecido mostra a responsável 'Maria Recebedora'", async () => {
+      await withTx(async (c) => {
+        if (!temArquivos()) return;
+        await semeia(c);
+        await noAntes(c);
+        await aplicaAudg(c, "610000", { pular600: true });
+        await zeraTravas(c);
+        const ID = { art: UID(530), vt: UID(531), oct: UID(532), av: UID(533), oca: UID(534), et: UID(535), oce: UID(536), card: UID(537), cad: UID(538) };
+        /** as gravações do meio, SEM login: a mesma sequência nos dois lados */
+        const grava = async () => {
+          await semClaims(c);
+          await c.query(`INSERT INTO public.artigos (id, tenant_id, nome, unidade_medida) VALUES ($1, $2, 'AUDG ext tecido', 'metro')`, [ID.art, T]);
+          await c.query(`INSERT INTO public.variantes_tecido (id, tenant_id, artigo_id, nome_variante) VALUES ($1, $2, $3, 'AUDG VT')`, [ID.vt, T, ID.art]);
+          await c.query(`INSERT INTO public.ocs_tecido (id, tenant_id, status, numero_pedido, data_entrega, recebimento_responsavel_nome) VALUES ($1, $2, 'encomendado', 'AUDG-EXT-T', '2026-02-01', 'Maria Recebedora')`, [ID.oct, T]);
+          await c.query(`INSERT INTO public.ocs_tecido_itens (oc_tecido_id, artigo_id, variante_tecido_id, quantidade_pedida, quantidade_recebida) VALUES ($1, $2, $3, 50, 50)`, [ID.oct, ID.art, ID.vt]);
+          await c.query(`UPDATE public.ocs_tecido SET status = 'recebido' WHERE id = $1`, [ID.oct]); // <- no meio: o gravador escreve a linha `status -> recebido`
+          await c.query(`INSERT INTO public.aviamentos (id, tenant_id, codigo_nome) VALUES ($1, $2, 'AUDG ext aviamento')`, [ID.av, T]);
+          await c.query(`INSERT INTO public.ocs_aviamento (id, tenant_id, status, numero_pedido, data_entrega) VALUES ($1, $2, 'encomendado', 'AUDG-EXT-A', '2026-02-02')`, [ID.oca, T]);
+          await c.query(`INSERT INTO public.ocs_aviamento_itens (oc_aviamento_id, aviamento_id, quantidade_pedida, quantidade_recebida) VALUES ($1, $2, 50, 50)`, [ID.oca, ID.av]);
+          await c.query(`UPDATE public.ocs_aviamento SET status = 'recebido' WHERE id = $1`, [ID.oca]);
+          await c.query(`INSERT INTO public.etiquetas (id, tenant_id, nome, preco) VALUES ($1, $2, 'AUDG ext insumo', 1)`, [ID.et, T]);
+          await c.query(`INSERT INTO public.ocs_etiqueta (id, tenant_id, status, numero_pedido, data_entrega) VALUES ($1, $2, 'encomendado', 'AUDG-EXT-I', '2026-02-03')`, [ID.oce, T]);
+          await c.query(`INSERT INTO public.ocs_etiqueta_itens (oc_etiqueta_id, etiqueta_id, quantidade_pedida, quantidade_recebida) VALUES ($1, $2, 20, 20)`, [ID.oce, ID.et]);
+          await c.query(`UPDATE public.ocs_etiqueta SET status = 'recebido' WHERE id = $1`, [ID.oce]);
+          await c.query(`INSERT INTO public.modelos (id, tenant_id, nome, origem, status_planejamento) VALUES ($1, $2, 'AUDG ext card', 'interno', 'planejado')`, [ID.card, T]);
+          await c.query(`UPDATE public.modelos SET ordem_criacao_enviada = true WHERE id = $1`, [ID.card]);
+          await c.query(`INSERT INTO public.cad (id, tenant_id, modelo_id, enviado_corte) VALUES ($1, $2, $3, false)`, [ID.cad, T, ID.card]);
+          await c.query(`INSERT INTO public.cad_aviamentos (cad_id, aviamento_id, numero, quantidade_separar) VALUES ($1, $2, 1, 10)`, [ID.cad, ID.av]);
+          await c.query(`INSERT INTO public.cad_etiquetas (cad_id, etiqueta_id, quantidade_enviar) VALUES ($1, $2, 5)`, [ID.cad, ID.et]);
+          await c.query(`UPDATE public.cad SET enviado_corte = true WHERE id = $1`, [ID.cad]); // <- no meio: a linha `enviado_corte -> true` que os extratos de aviamento e insumo leem
+        };
+        const ler = async () => {
+          await comoUsuario(c, UT);
+          const out: Record<string, string[]> = { tecido: [], aviamento: [], insumo: [] };
+          for (const [fam, fn, id] of [["tecido", "estoque_extrato_tecido", ID.vt], ["aviamento", "estoque_extrato_aviamento", ID.av], ["insumo", "estoque_extrato_insumo", ID.et]] as const) {
+            for (const r of (await c.query(`SELECT to_jsonb(t) AS e FROM public.${fn}($1) t`, [id])).rows) out[fam].push(JSON.stringify(r.e));
+            out[fam].sort();
+          }
+          return out;
+        };
+        await c.query("SAVEPOINT ex");
+        await grava();
+        const antes = await ler();
+        await semClaims(c);
+        await c.query("ROLLBACK TO SAVEPOINT ex");
+        await aplica(c);
+        await grava();
+        const depois = await ler();
+        for (const fam of ["tecido", "aviamento", "insumo"] as const) {
+          expect(antes[fam].length, `${fam}: o extrato tem linhas (senão a comparação é vazia)`).toBeGreaterThan(0);
+          expect(depois[fam], fam).toEqual(antes[fam]);
+        }
+        expect(antes.tecido.some((j) => (JSON.parse(j) as { quem: string | null }).quem === "Maria Recebedora"), "tecido: quem recebeu").toBe(true);
+        expect(depois.tecido.some((j) => (JSON.parse(j) as { quem: string | null }).quem === "Maria Recebedora"), "tecido: quem recebeu (depois)").toBe(true);
+        // o gravador novo escreveu mesmo: a linha de recebimento da OC de tecido existe, do sistema, com nome nulo
+        expect(await ultima(c, "ocs_tecido", ID.oct)).toMatchObject({ verbo: "recebeu", origem: "sistema", user_nome: null });
       });
     });
   });
@@ -772,7 +964,7 @@ describe.skipIf(!RODA)("auditoria global — 610000 + 620000 (colunas, verbo, au
       });
       await withTx(async (c) => {
         if (!existsSync(ROOT + AUDG_ARQUIVOS["690000"].mig)) return;
-        await aplicaAudg(c, "690000", { pular600: true });
+        await aplica690(c);
         const m = await md5Vivo(c, SIG.exige);
         expect(await erroAoAplicar(c, MIG610.mig)).toMatch(/^audg610_chave_ligada:/);
         expect(await md5Vivo(c, SIG.exige)).toBe(m); // a chave segue ligada
@@ -821,7 +1013,7 @@ describe.skipIf(!RODA)("auditoria global — 610000 + 620000 (colunas, verbo, au
       });
       await withTx(async (c) => {
         if (!existsSync(ROOT + AUDG_ARQUIVOS["690000"].mig)) return;
-        await aplicaAudg(c, "690000", { pular600: true });
+        await aplica690(c);
         expect(await erroAoAplicar(c, MIG620.down)).toMatch(/^audg620d_690_viva:/);
         expect(await md5Vivo(c, SIG.fnAudit)).toBe(AUDG_REG["620000"]!.MD5[SIG.fnAudit].depois);
       });
@@ -839,7 +1031,7 @@ describe.skipIf(!RODA)("auditoria global — 610000 + 620000 (colunas, verbo, au
       });
       await withTx(async (c) => {
         if (!existsSync(ROOT + AUDG_ARQUIVOS["690000"].mig)) return;
-        await aplicaAudg(c, "690000", { pular600: true });
+        await aplica690(c);
         // as 2 gravadoras fora do texto da 620000 (o 620000_down já correu no mundo real) mas a chave ainda ligada: a 610 não pode ser desfeita nem apagada
         await estranha(c, `CREATE OR REPLACE FUNCTION public.fn_audit() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $$ BEGIN RETURN NULL; END $$`);
         await estranha(c, `CREATE OR REPLACE FUNCTION public._audit_evento_secao(_modelo_id uuid, _tenant uuid, _entidade text, _tabela text, _diff jsonb) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $$ BEGIN RETURN; END $$`);
@@ -877,6 +1069,51 @@ describe.skipIf(!RODA)("auditoria global — 610000 + 620000 (colunas, verbo, au
         expect(await existeFn(c, SIG.verbo)).toBe(true);
         expect(await md5Vivo(c, SIG.fnAudit)).toBe(AUDG_REG["620000"]!.MD5[SIG.fnAudit].depois);
       });
+    });
+
+    it("M3: o _down_drop da 610000 também recusa se existir a RPC de leitura `auditoria_listar` ou outra função que LÊ as colunas novas de audit_log (audg610x_leitor); as funções de hoje (extratos, historico_modelo) não acusam", async () => {
+      await withTx(async (c) => {
+        await aplica(c);
+        expect(await erroAoAplicar(c, MIG620.down)).toBeNull();
+        await c.query("SELECT set_config($1, 'sim', false)", [GUC]);
+        // as funções que já existem e citam `audit_log` com colunas de MESMO NOME de outra tabela (origem/motivo dos extratos) NÃO são leitoras das colunas novas: o drop passa
+        // (a verificação de que passa é feita no fim do caso 2; aqui os 3 leitores falsos)
+        await c.query(`CREATE FUNCTION public.auditoria_listar() RETURNS int LANGUAGE sql AS $$ SELECT 1 $$`);
+        expect(await erroAoAplicar(c, MIG610.drop!)).toMatch(/^audg610x_leitor: 1 funcao/);
+        await c.query(`DROP FUNCTION public.auditoria_listar()`);
+        await c.query(`CREATE FUNCTION public.zz_audg_le() RETURNS bigint LANGUAGE plpgsql AS $$ BEGIN RETURN (SELECT count(*) FROM public.audit_log al WHERE al.verbo = 'pagou'); END $$`);
+        expect(await erroAoAplicar(c, MIG610.drop!)).toMatch(/^audg610x_leitor: 1 funcao/);
+        await c.query(`DROP FUNCTION public.zz_audg_le()`);
+        await c.query(`CREATE FUNCTION public.zz_audg_le2() RETURNS bigint LANGUAGE plpgsql AS $$ BEGIN RETURN (SELECT count(*) FROM public.audit_log WHERE audit_log.motivo IS NOT NULL); END $$`);
+        expect(await erroAoAplicar(c, MIG610.drop!)).toMatch(/^audg610x_leitor: 1 funcao/);
+        await c.query(`DROP FUNCTION public.zz_audg_le2()`);
+        expect(await erroAoAplicar(c, MIG610.drop!)).toBeNull(); // sem leitor: apaga (as funções antigas que citam audit_log e `origem`/`motivo` de OUTRA coisa não travam)
+        expect(await existeFn(c, SIG.verbo)).toBe(false);
+      });
+    });
+
+    it("M1: o ALTER TABLE que acrescenta as 6 colunas é o ÚLTIMO comando de DDL da 610000 (logo antes da checagem final): a trava exclusiva de audit_log dura o mínimo", () => {
+      if (!existsSync(ROOT + MIG610.mig)) return;
+      const t = lerArquivo(MIG610.mig);
+      const alter = t.indexOf("ALTER TABLE public.audit_log\n  ADD COLUMN IF NOT EXISTS verbo text");
+      const pos = t.indexOf("DO $pos$");
+      expect(alter, "ALTER das 6 colunas").toBeGreaterThan(0);
+      expect(pos, "checagem final").toBeGreaterThan(alter);
+      const ultimaFuncao = t.lastIndexOf("CREATE OR REPLACE FUNCTION");
+      const ultimoGrant = t.lastIndexOf("GRANT EXECUTE ON FUNCTION");
+      const audit_falhas = t.indexOf("CREATE TABLE IF NOT EXISTS public.audit_falhas");
+      for (const [nome, i] of [["última função", ultimaFuncao], ["último GRANT", ultimoGrant], ["audit_falhas", audit_falhas]] as const) expect(i, nome).toBeLessThan(alter);
+      // só um ALTER TABLE em audit_log, e nada de DDL entre ele e a checagem final
+      expect(t.match(/ALTER TABLE public\.audit_log\b/g)).toHaveLength(1);
+      const entre = t.slice(alter, pos).replace(/--[^\n]*/g, "");
+      expect(entre).not.toMatch(/\b(CREATE|DROP|GRANT|REVOKE|COMMENT)\b/);
+    });
+
+    it("M6: a guarda de versão diz `Postgres 15 ou menor` (pg_input_is_valid existe desde o 16), nunca `16 ou menor`", () => {
+      if (!existsSync(ROOT + MIG610.mig)) return;
+      const t = lerArquivo(MIG610.mig);
+      expect(t).toMatch(/audg610_pg16: o servidor nao tem pg_input_is_valid \(Postgres 15 ou menor\)/);
+      expect(t).not.toMatch(/Postgres 16 ou menor/);
     });
   });
 });

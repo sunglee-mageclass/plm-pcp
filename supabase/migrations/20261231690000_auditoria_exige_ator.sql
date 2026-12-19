@@ -18,8 +18,8 @@ DECLARE
   v text;
 BEGIN
   IF to_regprocedure('public.fn_audit()') IS NULL OR to_regprocedure('public._audit_evento_secao(uuid,uuid,text,text,jsonb)') IS NULL
-     OR md5(pg_get_functiondef(to_regprocedure('public.fn_audit()'))) <> '66172757c884d828a222d78f57ffc0bb'
-     OR md5(pg_get_functiondef(to_regprocedure('public._audit_evento_secao(uuid,uuid,text,text,jsonb)'))) <> 'ac8e1388b110089943b8ba6720786601' THEN
+     OR md5(pg_get_functiondef(to_regprocedure('public.fn_audit()'))) <> '2b907aa7457ce5b39c94fa80b5f56ce1'
+     OR md5(pg_get_functiondef(to_regprocedure('public._audit_evento_secao(uuid,uuid,text,text,jsonb)'))) <> '84e7fd337f910eee2ecf7b8e2f08e484' THEN
     RAISE EXCEPTION 'audg690_620: a 20261231620000 nao esta viva (fn_audit/_audit_evento_secao fora do texto dela) - aplique-a antes; nada foi mudado' USING ERRCODE = 'P0001';
   END IF;
   IF to_regprocedure('public._audit_exige_ator()') IS NULL THEN

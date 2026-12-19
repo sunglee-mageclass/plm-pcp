@@ -13,13 +13,13 @@ DECLARE
 BEGIN
   IF to_regprocedure('public.fn_audit()') IS NOT NULL THEN
     v := md5(pg_get_functiondef(to_regprocedure('public.fn_audit()')));
-    IF v = '66172757c884d828a222d78f57ffc0bb' THEN
+    IF v = '2b907aa7457ce5b39c94fa80b5f56ce1' THEN
       RAISE EXCEPTION 'audg610d_620_viva: o fn_audit ainda esta no texto da 620000 (md5 %) - rode o 20261231620000_auditoria_gravadores_down antes; nada foi mudado', v USING ERRCODE = 'P0001';
     END IF;
   END IF;
   IF to_regprocedure('public._audit_evento_secao(uuid,uuid,text,text,jsonb)') IS NOT NULL THEN
     v := md5(pg_get_functiondef(to_regprocedure('public._audit_evento_secao(uuid,uuid,text,text,jsonb)')));
-    IF v = 'ac8e1388b110089943b8ba6720786601' THEN
+    IF v = '84e7fd337f910eee2ecf7b8e2f08e484' THEN
       RAISE EXCEPTION 'audg610d_620_viva: o _audit_evento_secao ainda esta no texto da 620000 (md5 %) - rode o 20261231620000_auditoria_gravadores_down antes; nada foi mudado', v USING ERRCODE = 'P0001';
     END IF;
   END IF;

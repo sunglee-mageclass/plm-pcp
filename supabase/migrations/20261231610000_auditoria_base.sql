@@ -2,8 +2,10 @@
 -- _audit_evento_secao) continuam como estao - quem as troca e a 20261231620000. Plano: docs/superpowers/plans/2026-12-18-auditoria-global.md (Task 2; D1, D5, D8)
 -- e desenho docs/superpowers/specs/2026-12-18-auditoria-global-design.md (4.1, 4.2).
 --   1. audit_log ganha 6 colunas, todas NULAS, sem default, sem NOT NULL, sem CHECK/FK/indice (os indices vem na 660000): verbo text, modelo_id uuid, rotulo text,
---      origem text (pessoa | sistema), motivo text, salvar_id uuid. ADD COLUMN nulo e so catalogo (ms), mas pega ACCESS EXCLUSIVE em audit_log por um instante:
---      lock_timeout 1500ms (55P03 = nada mudou, rode de novo). As linhas de hoje ficam com as 6 colunas nulas ate a 670000 (passado); historico_modelo e os 3 extratos NAO leem as colunas novas.
+--      origem text (pessoa | sistema), motivo text, salvar_id uuid. ADD COLUMN nulo e so catalogo (ms), mas pega ACCESS EXCLUSIVE em audit_log ate o COMMIT: por isso o ALTER e o
+--      PENULTIMO passo do arquivo (so a checagem final vem depois) - a trava dura o menos possivel, mesmo com um comando por ida e volta de rede. lock_timeout 1500ms (55P03 = nada
+--      mudou, rode de novo). As funcoes nascem ANTES das colunas (o plpgsql nao confere coluna ao criar). As linhas de hoje ficam com as 6 colunas nulas ate a 670000 (passado);
+--      historico_modelo e os 3 extratos NAO leem as colunas novas.
 --   2. audit_falhas NOVA (id, created_at, tabela, operacao, sqlstate, mensagem, user_id, tenant_id): para onde vai a falha de uma auditoria COMUM (a gravacao do
 --      negocio segue). RLS ligada, SEM policy, REVOKE ALL de PUBLIC/anon/authenticated: so o servidor (e a RPC DEFINER da Task 4) le. Indice so em created_at.
 --   3. 7 funcoes NOVAS (nenhuma existia; EXECUTE so para service_role - inv. 9: quem as chama e o fn_audit, DEFINER, e a RPC DEFINER da Task 4):
@@ -16,10 +18,10 @@
 --   public._audit_vira(jsonb,text)  ANTES (ausente: funcao NOVA)  DEPOIS 238c83e980f22e06ec1ba6364d90c6b0
 --   public._audit_verbo(text,text,jsonb)  ANTES (ausente: funcao NOVA)  DEPOIS 08c3b4e28a7540713f136e37d18efca5
 --   public._audit_critica(text,text)  ANTES (ausente: funcao NOVA)  DEPOIS e527685b2e8be8268041def098ab883f
---   public._audit_ficha(jsonb)  ANTES (ausente: funcao NOVA)  DEPOIS 5e0721db9b1d8ba89e6fdecdd96a4107
+--   public._audit_ficha(jsonb)  ANTES (ausente: funcao NOVA)  DEPOIS a2bc6cbad1383eb435c851c30f16f009
 --   public._audit_exige_ator()  ANTES (ausente: funcao NOVA)  DEPOIS 595d6063a789208ad8bfb6e41a42d5ae
 --   public._audit_autor()  ANTES (ausente: funcao NOVA)  DEPOIS 9818d76a40e0b4fbc2225d322b5ab44b
---   public._audit_acao(text,text,text,uuid,uuid,text,jsonb,boolean)  ANTES (ausente: funcao NOVA)  DEPOIS 12d5045ba94bb2bd6b9449a0d68813fa
+--   public._audit_acao(text,text,text,uuid,uuid,text,jsonb,boolean)  ANTES (ausente: funcao NOVA)  DEPOIS 216e0868db2e6f8e7b4b9888ebea3807
 -- Guarda: as dependencias existem (audit_log, fn_audit, _audit_evento_secao, auth.uid, users); o servidor e PG 17+ (pg_input_is_valid - as funcoes nao usam bloco EXCEPTION para ler cabecalho/claims);
 -- cada coluna que ja existir tem o tipo certo; audit_falhas, se ja existir, tem as colunas certas; cada funcao ou nao existe ou esta no DEPOIS (idempotente; texto desconhecido = P0001
 -- `audg610_texto`, NADA muda). Se a chave _audit_exige_ator ja estiver LIGADA (690000), a ida RECUSA (`audg610_chave_ligada`): reaplicar a base desligaria a chave calada.
@@ -40,7 +42,7 @@ BEGIN
     RAISE EXCEPTION 'audg610_dep: audit_log/users/fn_audit/_audit_evento_secao/auth.uid ausentes - nada foi mudado' USING ERRCODE = 'P0001';
   END IF;
   IF to_regprocedure('pg_input_is_valid(text,text)') IS NULL THEN
-    RAISE EXCEPTION 'audg610_pg16: o servidor nao tem pg_input_is_valid (Postgres 16 ou menor) - as funcoes de autor dependem dela; nada foi mudado' USING ERRCODE = 'P0001';
+    RAISE EXCEPTION 'audg610_pg16: o servidor nao tem pg_input_is_valid (Postgres 15 ou menor) - as funcoes de autor dependem dela; nada foi mudado' USING ERRCODE = 'P0001';
   END IF;
   FOR r IN SELECT * FROM (VALUES ('verbo', 'text'), ('modelo_id', 'uuid'), ('rotulo', 'text'), ('origem', 'text'), ('motivo', 'text'), ('salvar_id', 'uuid')) AS x(col, tipo) LOOP
     SELECT format_type(a.atttypid, a.atttypmod) INTO v FROM pg_attribute a
@@ -60,10 +62,10 @@ BEGIN
       ('public._audit_vira(jsonb,text)', '238c83e980f22e06ec1ba6364d90c6b0', '_audit_vira'),
       ('public._audit_verbo(text,text,jsonb)', '08c3b4e28a7540713f136e37d18efca5', '_audit_verbo'),
       ('public._audit_critica(text,text)', 'e527685b2e8be8268041def098ab883f', '_audit_critica'),
-      ('public._audit_ficha(jsonb)', '5e0721db9b1d8ba89e6fdecdd96a4107', '_audit_ficha'),
+      ('public._audit_ficha(jsonb)', 'a2bc6cbad1383eb435c851c30f16f009', '_audit_ficha'),
       ('public._audit_exige_ator()', '595d6063a789208ad8bfb6e41a42d5ae', '_audit_exige_ator'),
       ('public._audit_autor()', '9818d76a40e0b4fbc2225d322b5ab44b', '_audit_autor'),
-      ('public._audit_acao(text,text,text,uuid,uuid,text,jsonb,boolean)', '12d5045ba94bb2bd6b9449a0d68813fa', '_audit_acao')
+      ('public._audit_acao(text,text,text,uuid,uuid,text,jsonb,boolean)', '216e0868db2e6f8e7b4b9888ebea3807', '_audit_acao')
     ) AS x(sig, depois, nome) LOOP
     IF to_regprocedure(r.sig) IS NOT NULL THEN
       v := md5(pg_get_functiondef(to_regprocedure(r.sig)));
@@ -77,15 +79,6 @@ BEGIN
   END LOOP;
 END
 $guarda$;
-
--- 1. as 6 colunas (nulas, sem default)
-ALTER TABLE public.audit_log
-  ADD COLUMN IF NOT EXISTS verbo text,
-  ADD COLUMN IF NOT EXISTS modelo_id uuid,
-  ADD COLUMN IF NOT EXISTS rotulo text,
-  ADD COLUMN IF NOT EXISTS origem text,
-  ADD COLUMN IF NOT EXISTS motivo text,
-  ADD COLUMN IF NOT EXISTS salvar_id uuid;
 
 -- 2. onde vai a falha da auditoria comum (so o servidor mexe)
 CREATE TABLE IF NOT EXISTS public.audit_falhas (
@@ -264,9 +257,11 @@ DECLARE
   v_out jsonb := '{}'::jsonb;
   r record;
   v_t text;
+  v_item jsonb;
 BEGIN
   -- A FICHA do registro excluido (D8): {campo:{de:valor,para:null}}, o mesmo formato do de->para que a tela antiga ja le.
-  -- Fora: id, loja, carimbos (created_at, updated_at, rev, plan_rev), nulos, texto > 2000, objeto/array > 2048 bytes e campo de foto/arquivo.
+  -- Fora: id, loja, carimbos (created_at, updated_at, rev, plan_rev), nulos, objeto/array > 2048 bytes e campo de foto/arquivo.
+  -- Texto > 2000 caracteres NAO some: ficam os 2000 primeiros (uma observacao longa do excluido continua legivel). Pura, IMMUTABLE (jsonb_object nao e to_jsonb).
   IF jsonb_typeof(_row) IS DISTINCT FROM 'object' THEN
     RETURN NULL;
   END IF;
@@ -274,12 +269,13 @@ BEGIN
     CONTINUE WHEN r.k IN ('id', 'tenant_id', 'created_at', 'updated_at', 'rev', 'plan_rev');
     v_t := jsonb_typeof(r.v);
     CONTINUE WHEN v_t = 'null';
+    v_item := jsonb_set('{"de":null,"para":null}'::jsonb, '{de}', r.v);
     IF v_t IN ('object', 'array') THEN
       CONTINUE WHEN r.k ~* 'foto|imagem|anexo|url|arquivo' OR length(r.v::text) > 2048;
-    ELSIF v_t = 'string' THEN
-      CONTINUE WHEN length(r.v #>> '{}') > 2000;
+    ELSIF v_t = 'string' AND length(r.v #>> '{}') > 2000 THEN
+      v_item := jsonb_object(ARRAY['de', left(r.v #>> '{}', 2000), 'para', NULL]);
     END IF;
-    v_out := jsonb_set(v_out, ARRAY[r.k], jsonb_set('{"de":null,"para":null}'::jsonb, '{de}', r.v));
+    v_out := jsonb_set(v_out, ARRAY[r.k], v_item);
   END LOOP;
   IF v_out = '{}'::jsonb THEN
     RETURN NULL;
@@ -407,18 +403,21 @@ BEGIN
   v_acao := CASE _verbo WHEN 'criou' THEN 'criar' WHEN 'excluiu' THEN 'excluir' ELSE 'editar' END;
   SELECT * INTO v_aut FROM public._audit_autor();
   v_uid := v_aut.user_id;
+  -- user_nome fica NULO quando a origem e o sistema (como as linhas de antes: os leitores antigos contam com isso); "Sistema (motivo)" e a leitura, por origem + motivo.
   IF v_crit AND public._audit_exige_ator() AND v_aut.origem = 'sistema' AND v_aut.motivo IN ('servidor', 'servidor: autor desconhecido') THEN
     RAISE EXCEPTION 'auditoria_sem_autor: %', coalesce(_tabela, '') USING ERRCODE = 'P0001';
   END IF;
   SELECT m.id, coalesce(nullif(m.ref, ''), m.nome) INTO v_modelo, v_rot FROM public.modelos m WHERE m.id = _registro_id;
   INSERT INTO public.audit_log (tenant_id, user_id, user_nome, acao, entidade, tabela, registro_id, descricao, dados, verbo, modelo_id, rotulo, origem, motivo, salvar_id)
-  VALUES (_tenant, v_aut.user_id, v_aut.nome, v_acao, _entidade, _tabela, _registro_id, _descricao, _dados, _verbo, v_modelo, v_rot, v_aut.origem, v_aut.motivo, v_aut.salvar_id);
+  VALUES (_tenant, v_aut.user_id, CASE WHEN v_aut.origem = 'sistema' THEN NULL ELSE v_aut.nome END, v_acao, _entidade, _tabela, _registro_id, _descricao, _dados, _verbo, v_modelo, v_rot, v_aut.origem, v_aut.motivo, v_aut.salvar_id);
 EXCEPTION WHEN OTHERS THEN
   GET STACKED DIAGNOSTICS v_sqlstate = RETURNED_SQLSTATE, v_msg = MESSAGE_TEXT;
   IF v_msg LIKE 'auditoria_sem_autor:%' THEN
     RAISE;
   END IF;
   IF v_crit THEN
+    -- a CAUSA vai para o log do servidor (sobrevive ao rollback e nao chega ao navegador); o erro de quem chamou segue so com a tabela
+    RAISE LOG 'auditoria_obrigatoria: tabela=% sqlstate=% mensagem=%', coalesce(_tabela, ''), v_sqlstate, left(v_msg, 500);
     RAISE EXCEPTION 'auditoria_obrigatoria: %', coalesce(_tabela, '') USING ERRCODE = 'P0001';
   END IF;
   BEGIN
@@ -447,6 +446,15 @@ GRANT EXECUTE ON FUNCTION public._audit_autor() TO service_role;
 REVOKE EXECUTE ON FUNCTION public._audit_acao(text,text,text,uuid,uuid,text,jsonb,boolean) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public._audit_acao(text,text,text,uuid,uuid,text,jsonb,boolean) TO service_role;
 
+-- 1. as 6 colunas (nulas, sem default) - POR ULTIMO: o ACCESS EXCLUSIVE em audit_log so existe daqui ate o COMMIT (ver o cabecalho)
+ALTER TABLE public.audit_log
+  ADD COLUMN IF NOT EXISTS verbo text,
+  ADD COLUMN IF NOT EXISTS modelo_id uuid,
+  ADD COLUMN IF NOT EXISTS rotulo text,
+  ADD COLUMN IF NOT EXISTS origem text,
+  ADD COLUMN IF NOT EXISTS motivo text,
+  ADD COLUMN IF NOT EXISTS salvar_id uuid;
+
 DO $pos$
 DECLARE
   r record;
@@ -457,10 +465,10 @@ BEGIN
       ('public._audit_vira(jsonb,text)', '238c83e980f22e06ec1ba6364d90c6b0', '_audit_vira'),
       ('public._audit_verbo(text,text,jsonb)', '08c3b4e28a7540713f136e37d18efca5', '_audit_verbo'),
       ('public._audit_critica(text,text)', 'e527685b2e8be8268041def098ab883f', '_audit_critica'),
-      ('public._audit_ficha(jsonb)', '5e0721db9b1d8ba89e6fdecdd96a4107', '_audit_ficha'),
+      ('public._audit_ficha(jsonb)', 'a2bc6cbad1383eb435c851c30f16f009', '_audit_ficha'),
       ('public._audit_exige_ator()', '595d6063a789208ad8bfb6e41a42d5ae', '_audit_exige_ator'),
       ('public._audit_autor()', '9818d76a40e0b4fbc2225d322b5ab44b', '_audit_autor'),
-      ('public._audit_acao(text,text,text,uuid,uuid,text,jsonb,boolean)', '12d5045ba94bb2bd6b9449a0d68813fa', '_audit_acao')
+      ('public._audit_acao(text,text,text,uuid,uuid,text,jsonb,boolean)', '216e0868db2e6f8e7b4b9888ebea3807', '_audit_acao')
     ) AS x(sig, depois, nome) LOOP
     IF to_regprocedure(r.sig) IS NULL THEN
       RAISE EXCEPTION 'audg610_pos: % nao existe', r.sig USING ERRCODE = 'P0001';

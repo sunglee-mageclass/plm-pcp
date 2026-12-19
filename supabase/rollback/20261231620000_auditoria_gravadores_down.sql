@@ -1,6 +1,6 @@
 -- Volta da 20261231620000_auditoria_gravadores: devolve os 2 textos de ANTES (fn_audit md5 63e5855f24d17914aef609e35ffc499b; _audit_evento_secao md5 b102e335029fcd1e14bdb6369ffef74a) por CREATE OR REPLACE. So catalogo, qualquer hora,
 -- sem lock de tabela. A base da 610000 (colunas, audit_falhas, as 7 funcoes) FICA, inerte; as linhas ja gravadas com verbo/autor/ficha ficam como estao.
--- Os md5 DEPOIS, que a guarda aceita, sao 66172757c884d828a222d78f57ffc0bb e ac8e1388b110089943b8ba6720786601. Guarda: cada funcao no DEPOIS ou ja no ANTES (idempotente; texto desconhecido = P0001 `audg620d_texto`, NADA muda);
+-- Os md5 DEPOIS, que a guarda aceita, sao 2b907aa7457ce5b39c94fa80b5f56ce1 e 84e7fd337f910eee2ecf7b8e2f08e484. Guarda: cada funcao no DEPOIS ou ja no ANTES (idempotente; texto desconhecido = P0001 `audg620d_texto`, NADA muda);
 -- RECUSA (`audg620d_690_viva`) enquanto a chave _audit_exige_ator estiver LIGADA (rode antes o 20261231690000_auditoria_exige_ator_down).
 -- Ordem LIFO: ... -> 690000_down -> ESTE -> 610000_down. Depois deste, os _down ANTIGOS que fixam o md5 63e5855f do fn_audit voltam a poder rodar (20261019300000, 20261103192000, 20261103199000, 20261231250000).
 -- NUNCA \i dentro de BEGIN...ROLLBACK (o COMMIT vaza).
@@ -16,11 +16,11 @@ BEGIN
     RAISE EXCEPTION 'audg620d_texto: fn_audit/_audit_evento_secao ausentes' USING ERRCODE = 'P0001';
   END IF;
   v := md5(pg_get_functiondef(to_regprocedure('public.fn_audit()')));
-  IF v NOT IN ('63e5855f24d17914aef609e35ffc499b', '66172757c884d828a222d78f57ffc0bb') THEN
+  IF v NOT IN ('63e5855f24d17914aef609e35ffc499b', '2b907aa7457ce5b39c94fa80b5f56ce1') THEN
     RAISE EXCEPTION 'audg620d_texto: public.fn_audit com texto desconhecido (md5 %) - nada foi mudado', v USING ERRCODE = 'P0001';
   END IF;
   v := md5(pg_get_functiondef(to_regprocedure('public._audit_evento_secao(uuid,uuid,text,text,jsonb)')));
-  IF v NOT IN ('b102e335029fcd1e14bdb6369ffef74a', 'ac8e1388b110089943b8ba6720786601') THEN
+  IF v NOT IN ('b102e335029fcd1e14bdb6369ffef74a', '84e7fd337f910eee2ecf7b8e2f08e484') THEN
     RAISE EXCEPTION 'audg620d_texto: public._audit_evento_secao com texto desconhecido (md5 %) - nada foi mudado', v USING ERRCODE = 'P0001';
   END IF;
   IF to_regprocedure('public._audit_exige_ator()') IS NOT NULL
