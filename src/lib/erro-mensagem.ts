@@ -214,7 +214,7 @@ function mensagemConfigLoja(code: string, msg: string): string | null {
 // Configuração da Loja.` (P0001, já em PT, mas com o nome técnico da coluna). Só estas 2 colunas ganham o texto claro (outro campo segue passando direto); NADA foi gravado.
 const RE_TRANSICOES_BANCO_VELHO = /^O campo "(?:revenda_)?kanban_transicoes" não pode ser salvo pela Configuração da Loja\.$/;
 export const TEXTO_TRANSICOES_BANCO_VELHO =
-  'O "pode ir para" das colunas ainda não está liberado no servidor. Nada foi gravado — tente de novo daqui a pouco.';
+  'O "pode ir para" das colunas ainda não está liberado no servidor. Nada foi gravado. Desfaça a marcação para salvar o resto da Configuração, ou tente de novo daqui a pouco.';
 
 // F6 Fluxo 2 — recusa do Enviar à Explosão por requisito CONFIGURÁVEL da loja (P0001, prefixo ASCII +
 // keys do catálogo separadas por vírgula). Traduz as keys para os rótulos PT das condições.
