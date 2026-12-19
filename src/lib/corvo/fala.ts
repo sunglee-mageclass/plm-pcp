@@ -14,6 +14,13 @@ import type { AlvoCorvo } from "./alvos";
 import type { DestinoCorvo, DestinosCorvo } from "./destinos";
 import type { AcaoDrop } from "@/lib/kanban-auto";
 
+/**
+ * O corvo SABE o que diz? `ok` = todas as fontes chegaram. `conferindo` = alguma fonte ainda carrega; `falhou` = alguma fonte deu erro: nesses 2 o corvo não
+ * afirma nada (sem contador, sem balão, sem "Pronto!", e a janela diz que está conferindo / que não conseguiu). `parcial` = quem não vê o Desenvolvimento: a
+ * lista da Explosão não existe para essa pessoa, então o corvo mostra o que tem fonte confiável e não diz "Pronto!" (lista vazia não prova que nada falta).
+ */
+export type Conferencia = "ok" | "conferindo" | "falhou" | "parcial";
+
 export type ItemFala = {
   key: string;
   label: string;
@@ -28,6 +35,8 @@ export type ItemFala = {
    * vazia, "peça a um administrador da loja" seria falso. Omitido = false.
    */
   semAdminDaLoja?: boolean;
+  /** Frase PRÓPRIA da falta de permissão (o Lacrado: nem a lista de nomes nem "administrador da loja" valem). Vence as frases de `fraseItem`. */
+  frasePermissao?: string;
 };
 
 export type BlocoFala = {
@@ -53,6 +62,8 @@ export type EstadoCorvo = {
   refNaHora: boolean;
   /** O contador da última fala, para só falar quando ele muda (`null` = nunca falou). */
   contadorAnterior: number | null;
+  /** Omitido = `ok`. */
+  conferencia?: Conferencia;
 };
 
 export type FalaCorvo = {
@@ -61,6 +72,8 @@ export type FalaCorvo = {
   precisaEscolher: boolean;
   blocos: BlocoFala[];
   pronto: string | null;
+  /** Omitido = `ok`. */
+  conferencia?: Conferencia;
 };
 
 export const TEXTO_PERGUNTA = "Precisa de ajuda?";
@@ -69,6 +82,12 @@ export const TEXTO_ESCOLHER = "Para qual coluna você quer levar o card?";
 export const TEXTO_SILENCIAR = "Silenciar";
 export const TEXTO_VOLTAR_FALAR = "Voltar a falar";
 export const TEXTO_TROCAR_DESTINO = "trocar destino";
+/** A janela e o mascote quando o corvo ainda não sabe (Menor 3): nunca "nada falta" nem "Não há nada pendente". */
+export const TEXTO_CONFERINDO = "Estou conferindo o card. Em instantes mostro o que falta.";
+export const TEXTO_NAO_CONSEGUI_CONFERIR = "Não consegui conferir agora. Tente de novo daqui a pouco.";
+export const TEXTO_SEM_ACESSO_EXPLOSAO = "Você não vê o Desenvolvimento, então não consigo conferir o que falta para enviar à Explosão. O restante está na lista.";
+/** Reabrir o lacrado: a permissão é a do botão (nem o administrador da loja a tem sozinho); sem nomes, porque a consulta de "quem pode" não a conhece. */
+export const TEXTO_SEM_PERMISSAO_LACRADO = "Você não tem permissão para reabrir o Lacrado. Peça ao administrador do sistema ou a quem tem a permissão “Fechar/reabrir lacrado”.";
 
 const TEXTO_REF = "Agora é hora de escrever a REF.";
 /** Máximo de nomes citados no balão antes do "e mais N". */
@@ -120,6 +139,7 @@ function frasePronto(acao: AcaoDrop | null, label: string): string | null {
 
 export function falaDoCorvo(e: EstadoCorvo): FalaCorvo {
   if (e.fase === "lancado") return { contador: 0, balao: null, precisaEscolher: false, blocos: [], pronto: null };
+  const conferencia: Conferencia = e.conferencia ?? "ok";
 
   const noQuadro = e.fase === "kanban";
   const destino = noQuadro ? destinoEmJogo(e) : null;
@@ -157,8 +177,9 @@ export function falaDoCorvo(e: EstadoCorvo): FalaCorvo {
   const contador = ativo ? ativo.itens.length : 0;
   const blocos = [blocoOrdem, blocoExplosao, blocoDestino, blocoLancar].filter((b): b is BlocoFala => b !== null);
 
-  // "pronto": só quando nada falta no que destrava o próximo passo, há um destino e o usuário já sabe para onde vai
-  const pronto = noQuadro && destino && contador === 0 && !precisaEscolher ? frasePronto(e.acaoDestino, destino.label) : null;
+  // "pronto": só quando nada falta no que destrava o próximo passo, há um destino e o usuário já sabe para onde vai — e SÓ com o corvo sabendo tudo
+  // (carregando, com erro ou sem ver o Desenvolvimento, uma lista vazia não prova que nada falta)
+  const pronto = conferencia === "ok" && noQuadro && destino && contador === 0 && !precisaEscolher ? frasePronto(e.acaoDestino, destino.label) : null;
 
   let balao: string | null = null;
   if (!e.silenciado) {
@@ -179,7 +200,9 @@ export function falaDoCorvo(e: EstadoCorvo): FalaCorvo {
     }
   }
 
-  return { contador, balao, precisaEscolher, blocos, pronto };
+  // ainda não sabe / não conseguiu conferir: nada de número nem de balão (a janela diz o motivo e mantém a lista do que já se sabe)
+  if (conferencia === "conferindo" || conferencia === "falhou") return { contador: 0, balao: null, precisaEscolher, blocos, pronto: null, conferencia };
+  return { contador, balao, precisaEscolher, blocos, pronto, conferencia };
 }
 
 /** Os nomes citados: sem os vazios/só espaços e sem repetidos (sem diferenciar caixa), na ordem de chegada — ANTES do corte em 3. */
@@ -205,6 +228,7 @@ export function fraseItem(i: ItemFala): string {
     case "travado":
       return i.motivo ?? "travado";
     case "sem_permissao": {
+      if (i.frasePermissao) return i.frasePermissao;
       const n = nomesDistintos(i.quemPode).slice(0, MAX_NOMES_NA_FRASE);
       switch (n.length) {
         case 0:

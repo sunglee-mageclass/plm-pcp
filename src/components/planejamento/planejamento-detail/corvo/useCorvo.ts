@@ -24,10 +24,12 @@ import { CONDICAO_BY_KEY } from "@/lib/kanban-condicoes";
 import { normalizarOrigem } from "@/lib/origem";
 import { alvoDaCondicao, type AlvoCorvo } from "@/lib/corvo/alvos";
 import { destinosDoCorvo, type DestinoCorvo, type DestinosCorvo } from "@/lib/corvo/destinos";
-import { falaDoCorvo, type EstadoCorvo, type FalaCorvo, type ItemFala } from "@/lib/corvo/fala";
+import { TEXTO_SEM_PERMISSAO_LACRADO, falaDoCorvo, type Conferencia, type EstadoCorvo, type FalaCorvo, type ItemFala } from "@/lib/corvo/fala";
 import {
-  MOTIVO_SO_VER_AQUI, itemEditavelAgora, itemSemBypassAdmin, usuarioPodeItem, type CtxItem, type TravasSheet,
+  MOTIVO_NADA_A_PREENCHER, MOTIVO_SO_VER_AQUI, SECOES_DA_FICHA, itemEditavelAgora, itemSemBypassAdmin, usuarioPodeItem, type CtxItem, type TravasSheet,
 } from "@/lib/corvo/permissao";
+import { MOTIVO_LACRADO_SO_LE } from "@/lib/lacrado";
+import { podeFecharLacrado } from "@/lib/preco-permissao";
 import { PREF_DESTINOS, PREF_SILENCIO, gravarDestinoLembrado, lerDestinoLembrado } from "@/lib/corvo/prefs";
 import { TEXTO_LANCAR_CQ, TEXTO_LANCAR_DATA, TEXTO_LANCAR_MO, TEXTO_LANCAR_MO_REABRE } from "@/lib/lancar";
 import type { FichaKanban } from "../ficha/useFichaKanban";
@@ -40,7 +42,8 @@ export type EntradaEstadoCorvo = {
   isEdit: boolean;
   enviada: boolean;
   lancado: boolean;
-  kanban: Pick<FichaKanban, "kanbanCfg" | "cond" | "condProntas" | "modeloKanban" | "statusEfetivo" | "derivacao" | "refNaEtapa" | "transicoes">;
+  /** `regrasComErro` (a config da loja OU as condições do card falharam ao carregar): omitido = sem erro. */
+  kanban: Pick<FichaKanban, "kanbanCfg" | "cond" | "condProntas" | "modeloKanban" | "statusEfetivo" | "derivacao" | "refNaEtapa" | "transicoes"> & Partial<Pick<FichaKanban, "regrasComErro">>;
   isComprado: boolean;
   /** O destino lembrado (já lido das prefs); só vale se ainda for um destino da lista (`destinos.seguir` ∪ `destinos.manuais`). */
   destinoLembrado: string | null;
@@ -65,7 +68,55 @@ export type EntradaEstadoCorvo = {
   lacrado?: boolean;
   /** `refNaEtapa` foi de false para true NESTE render (a transição é do hook, não do estado). */
   refNaHora?: boolean;
+  /** A pessoa VÊ o Desenvolvimento (a ficha existe para ela)? Omitido = vê. Sem a ficha, os itens que moram nela saem "sem permissão" e a lista da Explosão não é conhecida. */
+  fichaVisivel?: boolean;
+  /** De onde vem a lista do "Para enviar à Explosão" e se ela é confiável (`fonteExplosaoDe`). Omitido = `pronta`. */
+  fonteExplosao?: FonteExplosao;
+  /** O texto da pendência "Grade cor × tamanho indisponível" (módulo da loja desligado): a tela só INFORMA, não há o que preencher. */
+  gradeIndisponivel?: string;
 };
+
+// ───────────────────────────────────────────── o que o corvo sabe (PURO) ─────────────────────────────────────────────
+
+/** De onde vem a lista do "Para enviar à Explosão" (a lista vazia só vale como "nada falta" quando a fonte chegou). */
+export type FonteExplosao = "nao_se_aplica" | "pronta" | "conferindo" | "falhou" | "sem_acesso";
+
+/**
+ * A fonte da lista da Explosão. `nao_se_aplica` = o passo não existe agora (sem Ordem enviada, já enviado, ou a etapa do card ainda não libera o envio): lista
+ * vazia é a verdade. `sem_acesso` = a etapa libera o envio mas a pessoa NÃO vê o Desenvolvimento: a lista nunca existe para ela (nada se deduz de lista vazia).
+ * `conferindo`/`falhou` = a ficha, a grade do comprado ou os requisitos ainda carregam / deram erro.
+ */
+export function fonteExplosaoDe(i: {
+  enviada: boolean; enviadoCad: boolean; fichaVisivel: boolean; gateOk: boolean; gateCarregando: boolean; listaCalculada: boolean; falhou: boolean;
+}): FonteExplosao {
+  if (!i.enviada || i.enviadoCad) return "nao_se_aplica";
+  if (i.gateCarregando) return "conferindo";
+  if (!i.gateOk) return "nao_se_aplica";
+  if (!i.fichaVisivel) return "sem_acesso";
+  if (i.falhou) return "falhou";
+  return i.listaCalculada ? "pronta" : "conferindo";
+}
+
+/**
+ * O corvo sabe o que diz? Só no QUADRO as condições do card existem (a consulta é desligada antes da Ordem e depois do Lançar: `condProntas` é falso por
+ * desenho, não é "carregando"). Erro vence carregando; carregando vence "sem acesso".
+ */
+export function conferenciaDoCorvo(i: { fase: EstadoCorvo["fase"]; condProntas: boolean; regrasComErro: boolean; fonteExplosao: FonteExplosao }): Conferencia {
+  if (i.fase !== "kanban") return "ok";
+  if (i.regrasComErro || i.fonteExplosao === "falhou") return "falhou";
+  if (!i.condProntas || i.fonteExplosao === "conferindo") return "conferindo";
+  if (i.fonteExplosao === "sem_acesso") return "parcial";
+  return "ok";
+}
+
+/**
+ * O corvo está na tela? Card existente e semeado (§5.5: a permissão é por ITEM, não pelo card). Quem VÊ o Desenvolvimento espera a ficha carregar — ou falhar
+ * (aí o corvo fica e diz que não conseguiu conferir); quem NÃO vê não espera: a ficha nunca carrega para essa pessoa.
+ */
+export function corvoAtivoDe(i: { isEdit: boolean; modeloId: string | null; semeado: boolean; fichaVisivel: boolean; fichaCarregada: boolean; fichaFalhou: boolean }): boolean {
+  if (!i.isEdit || !i.modeloId || !i.semeado) return false;
+  return !i.fichaVisivel || i.fichaCarregada || i.fichaFalhou;
+}
 
 export function faseDoCard(i: Pick<EntradaEstadoCorvo, "enviada" | "lancado">): EstadoCorvo["fase"] {
   return !i.enviada ? "fora_kanban" : i.lancado ? "lancado" : "kanban";
@@ -90,7 +141,13 @@ export function destinoEscolhidoDe(d: DestinosCorvo | null, lembrado: string | n
   return d.seguir.length === 1 ? d.seguir[0].key : null;
 }
 
-type ChavesItem = { perm: string; rpc: string; trava: string; unica: string };
+type ChavesItem = {
+  perm: string; rpc: string; trava: string; unica: string;
+  /** A pendência da Ordem com o produto LACRADO: a permissão é a do botão Reabrir (`podeFecharLacrado`), fora do mapa de condições e da RPC. */
+  lacrado?: boolean;
+  /** Pendência só informativa (a tela não deixa preencher nada): nunca "você pode preencher". */
+  informativa?: boolean;
+};
 
 /** Pendência do Enviar à Explosão → as chaves do item (pseudo-chaves da T0; tecido/grade usam a chave do catálogo na PERMISSÃO/TRAVA para valer o custo fechado e o lacre). */
 function chavesDaPendencia(p: PendenciaEnvio, indice: number, gradeCompartilhada: boolean): ChavesItem {
@@ -143,9 +200,20 @@ function construir(i: EntradaEstadoCorvo): Montado {
   const gradeCompartilhada = normalizarOrigem(i.kanban.modeloKanban.origem) === "revenda";
   const chavesRpc: string[] = [];
 
+  const semFicha = i.fichaVisivel === false;
   const item = (c: ChavesItem, label: string, alvoBruto: AlvoCorvo): ItemFala => {
-    const pode = usuarioPodeItem(c.perm, i.canEdit, i.canView, ctx);
     const alvo = degradar(alvoBruto, i.secaoVisivel);
+    // a tela só informa: não há campo para preencher (nem quem pergunte à RPC)
+    if (c.informativa) return { key: c.unica, label, alvo, situacao: "travado", motivo: MOTIVO_NADA_A_PREENCHER, quemPode: [] };
+    // Reabrir o lacrado: a regra do botão (a chave `fechar_lacrado`, que o administrador da loja NÃO tem sozinho; depois, poder editar o Planejamento).
+    // Fora do mapa de condições e da RPC (a consulta de "quem pode" não conhece essa chave): a frase fala em administrador do sistema, nunca em nomes.
+    if (c.lacrado) {
+      if (!podeFecharLacrado(i.canEdit)) return { key: c.unica, label, alvo, situacao: "sem_permissao", motivo: null, quemPode: [], frasePermissao: TEXTO_SEM_PERMISSAO_LACRADO };
+      if (!usuarioPodeItem(c.perm, i.canEdit, i.canView, ctx)) return { key: c.unica, label, alvo, situacao: "travado", motivo: MOTIVO_LACRADO_SO_LE, quemPode: [] };
+    }
+    // Sem a ficha (quem não vê o Desenvolvimento) o item que MORA nela não é dessa pessoa, mesmo que a permissão diga que sim.
+    const moraNaFicha = semFicha && (alvoBruto.tipo === "campo" || alvoBruto.tipo === "secao" || alvoBruto.tipo === "botao") && alvoBruto.secao != null && SECOES_DA_FICHA.has(alvoBruto.secao);
+    const pode = !moraNaFicha && (c.lacrado || usuarioPodeItem(c.perm, i.canEdit, i.canView, ctx));
     if (!pode) {
       if (!chavesRpc.includes(c.rpc)) chavesRpc.push(c.rpc);
       return { key: c.unica, label, alvo, situacao: "sem_permissao", motivo: null, quemPode: i.quemPode[c.rpc] ?? [], semAdminDaLoja: itemSemBypassAdmin(c.perm, ctx) };
@@ -168,9 +236,12 @@ function construir(i: EntradaEstadoCorvo): Montado {
   const explosao = fase === "kanban" && i.mostraEnviarExplosao
     ? i.pendenciasEnvio.map((p, n) => {
       const doRotulo = p.secao == null ? chaveDoRotulo(p.label) : null; // requisito que a loja somou: a PERMISSÃO é a da própria condição
-      const c: ChavesItem = doRotulo
-        ? { perm: doRotulo, rpc: doRotulo, trava: doRotulo, unica: `explosao:${n}:${doRotulo}` }
-        : chavesDaPendencia(p, n, gradeCompartilhada);
+      const informativa = i.gradeIndisponivel !== undefined && p.label === i.gradeIndisponivel;
+      const c: ChavesItem = informativa
+        ? { perm: "__sheet_dev", rpc: "__sheet_dev", trava: "__sheet_dev", unica: `explosao:${n}:informativa`, informativa: true }
+        : doRotulo
+          ? { perm: doRotulo, rpc: doRotulo, trava: doRotulo, unica: `explosao:${n}:${doRotulo}` }
+          : chavesDaPendencia(p, n, gradeCompartilhada);
       // A REF tem o PRÓPRIO campo marcado (`data-corvo-alvo="ref"`); as demais pendências levam à SEÇÃO (o voo vai ao título dela); sem seção = só texto.
       const alvo: AlvoCorvo = p.secao === "codigos" ? { tipo: "campo", secao: "codigos", alvo: "ref" }
         : p.secao != null ? { tipo: "secao", secao: p.secao, alvo: "" } : { tipo: "texto" };
@@ -181,7 +252,7 @@ function construir(i: EntradaEstadoCorvo): Montado {
     ? { tipo: "campo", secao: "info", alvo: "lacrado" } // o Status é uma caixa de leitura: quem destrava é o botão Reabrir da célula do Lacrado
     : { tipo: "campo", secao: "info", alvo: "status_planejamento" };
   const ordem = fase === "fora_kanban"
-    ? i.enviarBloqueios.map((texto, n) => item({ perm: "__sheet_plan", rpc: "__sheet_plan", trava: "__sheet_plan", unica: `ordem:${n}` }, texto, alvoOrdem))
+    ? i.enviarBloqueios.map((texto, n) => item({ perm: "__sheet_plan", rpc: "__sheet_plan", trava: "__sheet_plan", unica: `ordem:${n}`, lacrado: !!i.lacrado }, texto, alvoOrdem))
     : [];
   const lancar = fase !== "lancado"
     ? i.lancarBloqueios.map((texto, n) => {
@@ -202,6 +273,7 @@ function construir(i: EntradaEstadoCorvo): Montado {
     silenciado: i.silenciado,
     refNaHora: !!i.refNaHora && !i.refJaGravada,
     contadorAnterior: i.contadorAnterior,
+    conferencia: conferenciaDoCorvo({ fase, condProntas: i.kanban.condProntas, regrasComErro: !!i.kanban.regrasComErro, fonteExplosao: i.fonteExplosao ?? "pronta" }),
   };
   return { estado, chavesRpc };
 }

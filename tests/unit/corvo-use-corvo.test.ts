@@ -240,7 +240,7 @@ describe("montarEstadoCorvo — a frase certa para cada situação (contrato h e
       lancarBloqueios: [TEXTO_LANCAR_MO], canEdit: edita("producao_servico_aprovacao"), canView: edita(PLAN), travas: travas({ sheetSomenteLeitura: true }),
     }));
     expect(e.lancar[0]).toMatchObject({ situacao: "travado", motivo: MOTIVO_SO_VER_AQUI });
-    expect(fraseItem(e.lancar[0])).toBe("aqui no Sheet você só consegue ver este item");
+    expect(fraseItem(e.lancar[0])).toBe("nesta tela você só consegue ver este item");
   });
 
   it("preço de venda sem ninguém com a permissão: NÃO manda pedir ao administrador da loja (ele não passa nesta chave)", () => {

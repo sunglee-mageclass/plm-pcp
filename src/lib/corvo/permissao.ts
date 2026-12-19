@@ -179,7 +179,13 @@ const MOTIVO_INTEGRACAO = "travado pela Integração";
  * Lançar por quem só tem `producao_lancamentos` — o foguete mora na lista): NÃO é falta de permissão ("você não tem permissão…" seria falso) nem
  * uma trava com motivo da tela. Frase própria (texto novo, a validar pelo dono): o hook a põe no `motivo` do item.
  */
-export const MOTIVO_SO_VER_AQUI = "aqui no Sheet você só consegue ver este item";
+export const MOTIVO_SO_VER_AQUI = "nesta tela você só consegue ver este item";
+
+/** Pendência que a tela só INFORMA (ex.: "Grade cor × tamanho indisponível": o módulo da loja está desligado): não há campo para preencher. Nunca "você pode preencher". */
+export const MOTIVO_NADA_A_PREENCHER = "não há o que preencher nesta tela";
+
+/** As seções do Sheet que só existem para quem VÊ o Desenvolvimento (`vis`: `fichaVisivel && …`). A grade do COMPRADO (`grade_revenda`) não é daqui: tem fonte própria. */
+export const SECOES_DA_FICHA: ReadonlySet<string> = new Set(["tecidos", "aviamentos", "insumos", "grade", "cad"]);
 
 /** Itens da grade que o lacre trava (as mesmas chaves que o custo fechado trava na ficha; a grade do comprado usa as mesmas). */
 const TRAVADOS_PELO_LACRE: ReadonlySet<string> = new Set(["grade_preenchida", "grade_todas_variantes"]);

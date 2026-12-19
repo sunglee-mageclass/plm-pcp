@@ -253,7 +253,7 @@ describe("falaDoCorvo — explosão, ordem, lançar (blocos e quem fala)", () =>
 
   it("fora do kanban sem pendência de ordem: nada a dizer", () => {
     const f = falaDoCorvo(est({ fase: "fora_kanban", destinos: destinos([PROVA]), itensDestino: [], acaoDestino: "fixar" }));
-    expect(f).toEqual({ contador: 0, balao: null, precisaEscolher: false, blocos: [], pronto: null });
+    expect(f).toEqual({ contador: 0, balao: null, precisaEscolher: false, blocos: [], pronto: null, conferencia: "ok" });
   });
 
   it("sem destino nenhum (última coluna) e com pendência de lançar: o corvo fala do lançamento", () => {

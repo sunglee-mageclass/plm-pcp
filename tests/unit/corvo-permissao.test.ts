@@ -408,7 +408,8 @@ describe("itemSemBypassAdmin — a permissão é de uma página em que o admin d
 
 describe("MOTIVO_SO_VER_AQUI — o caso editavel:false + motivo:null + permissão ok", () => {
   it("é um texto simples, sem travessão, e não fala em permissão", () => {
-    expect(MOTIVO_SO_VER_AQUI).toBe("aqui no Sheet você só consegue ver este item");
+    expect(MOTIVO_SO_VER_AQUI).toBe("nesta tela você só consegue ver este item");
+    expect(MOTIVO_SO_VER_AQUI).not.toMatch(/Sheet/); // o usuário não conhece esse termo (Menor 9)
     expect(MOTIVO_SO_VER_AQUI).not.toMatch(/—|–|permiss/i);
   });
 });
