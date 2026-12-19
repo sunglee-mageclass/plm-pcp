@@ -88,6 +88,15 @@ export const LOSSG_REG: Partial<Record<LossgId, LossgBloco>> = {
     },
     dropGuc: "app.confirmo_apagar_explosao_conferencia",
   },
+  // 440000 (Task 11): a baixa de aviamento é só o número informado ("a separar" 0/vazio baixa 0) e a reserva conta o % Loss. As 3 funções mudam JUNTAS. Gerador: .superpowers/sdd/2026-12-18-loss-geral/mig/gen_440000.py (md5_440000.txt). Sem `drop`.
+  "440000": {
+    sentinela: "public._estoque_aviamento_core(uuid)",
+    MD5: {
+      "public._estoque_aviamento_core(uuid)": { antes: "439093c8501001c17e71f283b1dcef92", depois: "aaa258d9ef7969bbdf9dba9e7ca293ba" },
+      "public._estoque_extrato_aviamento_core(uuid,uuid)": { antes: "2c0a9988462d3889f91d6835b3af37e9", depois: "f4d65adbdb769512bb4fac5cce02c1ce" },
+      "public.fn_estoque_mov_log()": { antes: "aa7c26935839b47e1b2afc9f0a764ef7", depois: "b3fb2a26751b8f08b277b4165211819c" },
+    },
+  },
 };
 
 export interface LossgBlocoNoDisco {

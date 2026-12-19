@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import { aplicaUrgA, dropUrgAExtratoSePreciso, md5UrgASucessor, URG_A_MIGS } from "./urg-a-helpers";
 import { aplicaUrgd, URGD_MIGS } from "./urgd-helpers";
 import { aplicarArquivo } from "./mig-txn";
+import { LOSSG_ARQUIVOS, LOSSG_REG, blocoViva } from "./lossg-helpers";
 import { filtrarBucket, montarExtrato, movDeLinhaRpc, type MovEstoque, type FamiliaEstoque } from "@/lib/estoque-extrato";
 
 const RODA = hasDb && ehBancoLocal();
@@ -323,7 +324,7 @@ describe.skipIf(!RODA)("urg R3 T14 — extrato de estoque por item (177000)", ()
       await auditEnvio(c, cad, "Quem enviou", 2);
       // CAD enviado SEM audit e SEM data: base "sem data"
       const c2 = await cardCad(c, true);
-      await c.query(`INSERT INTO public.cad_aviamentos (cad_id, aviamento_id, numero, quantidade_enviar) VALUES ($1, $2, 1, 4)`, [c2.cad, av]);
+      await c.query(`INSERT INTO public.cad_aviamentos (cad_id, aviamento_id, numero, quantidade_separar) VALUES ($1, $2, 1, 4)`, [c2.cad, av]); // [loss 440000] a baixa e so o "a separar" informado (antes caia no "a enviar")
       await c.query(`UPDATE public.cad SET data_enviado_corte = NULL WHERE id = $1`, [c2.cad]);
       // as linhas semeadas acima "existiam antes do log" (A16: o log comeca vazio) - o gatilho da 176000 as registrou: tira
       await c.query(`DELETE FROM public.estoque_mov_log WHERE cad_id IN ($1, $2)`, [cad, c2.cad]);
@@ -519,6 +520,9 @@ describe.skipIf(!RODA)("urg R3 T14 — extrato de estoque por item (177000)", ()
     const msg = (sig: string) => `${sig} mudou: o extrato espelha as regras deste core - repine/regere a migration mais nova com (espelhado; exigido) (${ultima}) e rode a varredura`;
     await withTx(async (c) => {
       await aplicaUrgd(c, "r11c");  // aplica 177000 (via urg-a, dentro do urgd) + o ledger + a R11c: os cores ficam no estado ESPELHADO (a migration mais nova so repina)
+      // [loss 440000] a migration mais nova com as 3 linhas pode ser a 20261231440000 (aviamento = o DEPOIS dela): o estado "espelhado" passa a incluir a ida dela
+      // (no-op com o gancho LOSSG_TXN=1, que ja a trouxe); as outras duas linhas (tecido/etiqueta) ela repete da 20261224200000.
+      if (ultima.includes("20261231440000") && !(await blocoViva(c, LOSSG_REG["440000"]!))) await aplicarArquivo(c, LOSSG_ARQUIVOS["440000"].mig);
       for (const sig of Object.keys(pin)) {
         const vivo = (await um<{ m: string }>(c, "SELECT md5(pg_get_functiondef(to_regprocedure($1))) AS m", [sig])).m;
         expect(vivo, msg(sig)).toBe(pin[sig]);

@@ -25,6 +25,14 @@ const suf = () => `${Date.now().toString(36)}${(seq++).toString(36)}`;
 async function md5Fn(c: Client, sig: string): Promise<string | null> {
   return (await um<{ m: string | null }>(c, "SELECT md5(pg_get_functiondef(to_regprocedure($1))) AS m", [sig])).m;
 }
+/**
+ * [loss 440000] Qual regra de baixa esta VIVA (texto de `fn_estoque_mov_log`): a de antes (`COALESCE(NULLIF(separar,0), enviar, 0)`: 0 e vazio caem no "a enviar") ou a da 440000 (`COALESCE(separar, 0)`:
+ * so o numero informado). O teste confere o comportamento da regra que esta no banco — com ou sem o gancho LOSSG_TXN=1.
+ */
+async function regraNova(c: Client): Promise<boolean> {
+  const src = (await um<{ d: string }>(c, `SELECT prosrc AS d FROM pg_proc WHERE oid = to_regprocedure($1)`, [FN])).d;
+  return !/NULLIF\(\s*\w+\.quantidade_separar/.test(src);
+}
 async function zera(c: Client): Promise<void> {
   await c.query("SET LOCAL transaction_timeout = 0");
   await c.query("SET LOCAL lock_timeout = '3s'");
@@ -224,9 +232,13 @@ describe.skipIf(!RODA)("urg R3 T13 — estoque_mov_log (176000)", () => {
       await aplicaUrgA(c, "176000");
       const core = (await um<{ d: string }>(c, `SELECT pg_get_functiondef('public._estoque_aviamento_core(uuid)'::regprocedure) AS d`)).d;
       const fn = (await um<{ d: string }>(c, `SELECT pg_get_functiondef(to_regprocedure($1)) AS d`, [FN])).d;
-      const RE = /COALESCE\(NULLIF\((\w+)\.quantidade_separar, 0\), \1\.quantidade_enviar, 0\)/g;
+      // regra de antes: COALESCE(NULLIF(X.quantidade_separar, 0), X.quantidade_enviar, 0); regra da 440000 (loss): COALESCE(X.quantidade_separar, 0) — a MESMA expressao nos 3 textos
+      const RE = (await regraNova(c))
+        ? /COALESCE\((\w+)\.quantidade_separar, 0\)/g
+        : /COALESCE\(NULLIF\((\w+)\.quantidade_separar, 0\), \1\.quantidade_enviar, 0\)/g;
+      const esperada = (await regraNova(c)) ? "COALESCE(X.quantidade_separar, 0)" : "COALESCE(NULLIF(X.quantidade_separar, 0), X.quantidade_enviar, 0)";
       const noCore = [...core.matchAll(RE)].map((m) => m[0].split(`${m[1]}.`).join("X."));
-      expect(noCore).toEqual(["COALESCE(NULLIF(X.quantidade_separar, 0), X.quantidade_enviar, 0)"]);
+      expect(noCore).toEqual([esperada]);
       const naFn = [...fn.matchAll(RE)].map((m) => m[0].split(`${m[1]}.`).join("X."));
       expect(naFn.length).toBeGreaterThan(0);
       expect(new Set(naFn)).toEqual(new Set(noCore));
@@ -260,11 +272,20 @@ describe.skipIf(!RODA)("urg R3 T13 — estoque_mov_log (176000)", () => {
       await c.query(`DELETE FROM public.estoque_mov_log WHERE cad_id = $1`, [cad]);
       await c.query(`UPDATE public.cad_aviamentos SET consumo = 3, numero = 2 WHERE id = $1`, [id]);
       expect(await nLog(c, cad)).toBe(0);
-      await c.query(`UPDATE public.cad_aviamentos SET quantidade_separar = 0 WHERE id = $1`, [id]); // NULLIF(0) -> cai no enviar (5)
+      const nova = await regraNova(c);
+      await c.query(`UPDATE public.cad_aviamentos SET quantidade_separar = 0 WHERE id = $1`, [id]); // regra de antes: NULLIF(0) -> cai no enviar (5); [loss 440000]: 0 baixa 0
       expect(await log(c, cad)).toEqual([
-        { familia: "aviamento", item: av, var: va, cor: null, antes: 8, depois: 5, ept_antes: null, ept_depois: null },
+        { familia: "aviamento", item: av, var: va, cor: null, antes: 8, depois: nova ? 0 : 5, ept_antes: null, ept_depois: null },
       ]);
       await c.query(`DELETE FROM public.estoque_mov_log WHERE cad_id = $1`, [cad]);
+      if (nova) {
+        // [loss 440000] 0 nao baixa nada: volta a 5 so para seguir o roteiro (troca de variante / DELETE abaixo)
+        await c.query(`UPDATE public.cad_aviamentos SET quantidade_separar = 5 WHERE id = $1`, [id]);
+        expect(await log(c, cad)).toEqual([
+          { familia: "aviamento", item: av, var: va, cor: null, antes: 0, depois: 5, ept_antes: null, ept_depois: null },
+        ]);
+        await c.query(`DELETE FROM public.estoque_mov_log WHERE cad_id = $1`, [cad]);
+      }
       await c.query(`UPDATE public.cad_aviamentos SET variante_aviamento_id = NULL WHERE id = $1`, [id]); // muda o bucket
       expect(await log(c, cad)).toEqual([
         { familia: "aviamento", item: av, var: null, cor: null, antes: 0, depois: 5, ept_antes: null, ept_depois: null },
@@ -565,9 +586,10 @@ describe.skipIf(!RODA)("urg R3 T13 — estoque_mov_log (176000)", () => {
         `SELECT c.id FROM public.cad c WHERE c.tenant_id = $1
             AND (EXISTS (SELECT 1 FROM public.cad_aviamentos a WHERE a.cad_id = c.id) OR EXISTS (SELECT 1 FROM public.cad_etiquetas e WHERE e.cad_id = c.id))
           ORDER BY 1`, [loja.id])).rows.map((r) => r.id as string);
+      const nova = await regraNova(c); // [loss 440000] a contribuicao do aviamento segue a regra viva do log
       const contrib = Number((await um<{ n: string }>(c,
         `SELECT (SELECT count(*) FROM public.cad_aviamentos a JOIN public.cad c ON c.id = a.cad_id
-                  WHERE c.tenant_id = $1 AND a.aviamento_id IS NOT NULL AND COALESCE(NULLIF(a.quantidade_separar, 0), a.quantidade_enviar, 0) <> 0)
+                  WHERE c.tenant_id = $1 AND a.aviamento_id IS NOT NULL AND ${nova ? "COALESCE(a.quantidade_separar, 0)" : "COALESCE(NULLIF(a.quantidade_separar, 0), a.quantidade_enviar, 0)"} <> 0)
               + (SELECT count(*) FROM public.cad_etiquetas e JOIN public.cad c ON c.id = e.cad_id
                   WHERE c.tenant_id = $1 AND e.etiqueta_id IS NOT NULL
                     AND (coalesce(e.quantidade_enviar, 0) <> 0 OR coalesce(e.enviar_por_tamanho, '{}'::jsonb) <> '{}'::jsonb)) AS n`, [loja.id])).n);
