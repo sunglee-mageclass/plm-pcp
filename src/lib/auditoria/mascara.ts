@@ -4,7 +4,7 @@
 // `tests/unit/auditoria-mascara.test.ts` as compara com ela (e com a fixture `audit-campos-sensiveis.ts`): mexeu numa, mexe na outra.
 // RODADA 1 DA REVISÃO (I-1): TODA linha do registro (criou, editou, excluiu, salvou) agora vem MASCARADA DO BANCO (`historico_modelo` aplica `_auditoria_dados_mascarados`; o site só mostra a marca `oculto`). Este espelho
 // FICA como 2ª barreira (site novo com banco velho) e falha fechado como o banco revisado: (1) NOME da chave com palavra de dinheiro; (2) NÚMERO ou JSON só passa se a chave está na LISTA
-// PERMITIDA (`_auditoria_numjson_ok`, copiada abaixo); (3) texto com palavra de dinheiro seguida de número esconde o CAMPO INTEIRO (o banco só raspa o trecho; aqui não se reescreve a raspagem).
+// PERMITIDA (`_auditoria_numjson_ok`, copiada abaixo); (3) dinheiro escrito em TEXTO troca só o TRECHO por "[valor oculto]" (`semValorNoTexto`, a mesma regra da `_auditoria_sem_valor`; medida em cm/mm fica) — o campo não some.
 // Puro: sem React, sem Supabase.
 
 /** As 5 páginas que o banco confere em `_pode_ver_custos()`; basta UMA (admin e super admin passam pelo `canView`). */
@@ -131,6 +131,9 @@ function semAcento(s: string): string {
 /** `btrim` do Postgres: tira só o espaço comum (não tira tab nem quebra de linha). */
 const aparar = (s: string) => s.replace(/^ +| +$/g, "");
 
+/** Nome que o banco dá à "tabela" das chaves de DENTRO de uma coluna JSON de tabela de dinheiro (não é tabela de dinheiro: vale só a palavra de dinheiro no nome). */
+const TABELA_DE_DENTRO_DO_JSON = "_json";
+
 function ehTabelaDeDinheiro(tabela: string): boolean {
   return (TABELAS_DINHEIRO as readonly string[]).includes(tabela) || tabela.startsWith(PREFIXO_TABELA_DINHEIRO);
 }
@@ -230,7 +233,11 @@ function ehJson(v: unknown): boolean {
   return ehObjeto(v) && Object.values(v).some((x) => Array.isArray(x) || ehObjeto(x));
 }
 
-/** Chave aninhada com palavra de dinheiro (o banco confere a chave em TODOS os níveis; o par `de`/`para` não é chave de negócio). */
+/**
+ * Chave aninhada com palavra de dinheiro (o banco confere a chave em TODOS os níveis; o par `de`/`para` não é chave de negócio). A LISTA FECHADA das tabelas de dinheiro vale só para a
+ * chave do registro (o campo); as chaves de DENTRO de uma coluna JSON (id de variante, tamanho, cortada, recebida…) não são colunas: o banco usa a tabela `_json` para elas
+ * (`_auditoria_dados_mascarados`, `v_t`) e só a palavra de dinheiro no nome esconde. Quem chama passa `"_json"` no lugar da tabela de dinheiro (ver `valorEscondidoNaFicha`).
+ */
 function chaveAninhadaSensivel(tabela: string, v: unknown, nivel = 0): boolean {
   if (nivel >= PROFUNDIDADE_MAXIMA) return true;
   if (Array.isArray(v)) return v.some((x) => chaveAninhadaSensivel(tabela, x, nivel + 1));
@@ -238,34 +245,54 @@ function chaveAninhadaSensivel(tabela: string, v: unknown, nivel = 0): boolean {
   return Object.entries(v).some(([k, x]) => (k !== "de" && k !== "para" && campoSensivel(tabela, k)) || chaveAninhadaSensivel(tabela, x, nivel + 1));
 }
 
-// Dinheiro escrito em texto. NÃO é a raspagem do banco (`_auditoria_sem_valor` troca só o trecho): aqui só se DETECTA, e quem detecta esconde o campo inteiro (falha fechado).
-const RE_MOEDA_NUMERO = /(r\$|us\$|u\$|\u20ac|\$)\s*-?\d/i;
-const RE_PALAVRA_DE_DINHEIRO_NUMERO = /\b(preco|custo|valor|markup|desconto|multa|frete|margem|moeda)s?\b[^0-9]{0,60}\d/i;
-const RE_NUMERO_MOEDA = /\d\s*(reais|real|dolares|dolar|usd|brl|eur|euros)\b/i;
+// Dinheiro escrito em TEXTO LIVRE. Mesma regra da `_auditoria_sem_valor` do banco (650000): troca SÓ O TRECHO por "[valor oculto]" (o resto do texto fica), nunca o campo inteiro.
+// Três trocas, nesta ordem (como o banco): (1) símbolo de moeda + número; (2) palavra de dinheiro (até 2 palavras no meio) + número, com o número inteiro (milhar, decimal e
+// "/unidade" junto), poupando só o que tem FORMA DE DATA (decidida ANTES do número) e a MEDIDA (número + cm/mm, em qualquer palavra da lista: "margem 1,5cm" fica); (3) número +
+// palavra de moeda. Idempotente: texto que o banco já mascarou ("custo [valor oculto], tamanho 38") volta igual. Diferenças de motor: `\m`/`\M` do banco = `\b` aqui (em ARE do
+// Postgres o `\b` é "backspace"; no JS é fronteira de palavra) e `[:punct:]` = os 32 sinais ASCII.
+export const TEXTO_TRECHO_OCULTO = "[valor oculto]";
+const PONTUACAO_ASCII = "!-\\/:-@\\[-`{-~";
+const PALAVRA_NO_MEIO = `[^\\s\\d${PONTUACAO_ASCII}]{1,20}`;
+const FORMA_DE_DATA = "(0?[1-9]|[12][0-9]|3[01])\\/(0?[1-9]|1[0-2])(\\/([0-9]{4}|[0-9]{2}))?(?![0-9/]|[.,][0-9])";
+const FORMA_DE_MEDIDA = "-?\\d+([.,]\\d+)?\\s*(cm|mm)\\b";
+const RE_TROCA_SIMBOLO_NUMERO = new RegExp("(R\\$|US\\$|U\\$|\\u20ac|\\$)\\s*-?\\d[0-9.,]*", "gi");
+const RE_TROCA_PALAVRA_NUMERO = new RegExp(
+  `\\b(pre[c\\u00e7\\u00c7]o|custo|valor|markup|desconto|multa|frete|margem|moeda)s?\\b(\\s+(de|do|da|para|em|${PALAVRA_NO_MEIO})){0,2}\\s*[:=]?\\s*[(\\[]?\\s*(?!${FORMA_DE_DATA})(?!${FORMA_DE_MEDIDA})-?\\d[0-9.,]*(\\/[^\\s;)]*)?`,
+  "gi",
+);
+const RE_TROCA_NUMERO_MOEDA = new RegExp("-?\\d[0-9.,]*\\s*(reais|real|dolares|dolar|usd|brl|eur|euros)\\b", "gi");
 
-/** O texto traz dinheiro (símbolo de moeda + número, palavra de dinheiro seguida de número, número + palavra de moeda)? */
-export function textoComDinheiro(t: string): boolean {
-  const n = semAcento(t);
-  return RE_MOEDA_NUMERO.test(n) || RE_PALAVRA_DE_DINHEIRO_NUMERO.test(n) || RE_NUMERO_MOEDA.test(n);
+/** O TEXTO sem o dinheiro escrito nele: cada trecho com valor vira "[valor oculto]" (o resto fica). Mesma regra da `_auditoria_sem_valor`; texto sem dinheiro volta idêntico. */
+export function semValorNoTexto(t: string): string {
+  return t.replace(RE_TROCA_SIMBOLO_NUMERO, TEXTO_TRECHO_OCULTO).replace(RE_TROCA_PALAVRA_NUMERO, TEXTO_TRECHO_OCULTO).replace(RE_TROCA_NUMERO_MOEDA, TEXTO_TRECHO_OCULTO);
 }
 
-function algumTextoComDinheiro(v: unknown, nivel = 0): boolean {
-  if (typeof v === "string") return textoComDinheiro(v);
-  if (nivel >= PROFUNDIDADE_MAXIMA) return true;
-  if (Array.isArray(v)) return v.some((x) => algumTextoComDinheiro(x, nivel + 1));
-  if (ehObjeto(v)) return Object.values(v).some((x) => algumTextoComDinheiro(x, nivel + 1));
-  return false;
+/** O texto traz dinheiro (a troca acima mudaria alguma coisa)? */
+export function textoComDinheiro(t: string): boolean {
+  return semValorNoTexto(t) !== t;
+}
+
+/**
+ * O valor da ficha (`de`/`para`/valor solto, texto ou JSON) com o dinheiro escrito em TEXTO trocado por "[valor oculto]" em qualquer nível (o banco faz o mesmo em todo texto).
+ * Número, booleano e nulo passam como vieram (quem decide sobre número é o 2º crivo); fundo demais para conferir = o texto todo vira "[valor oculto]" (falha fechado).
+ */
+export function textoDaFichaSemValor(v: unknown, nivel = 0): unknown {
+  if (typeof v === "string") return semValorNoTexto(v);
+  if (v === null || typeof v !== "object") return v;
+  if (nivel >= PROFUNDIDADE_MAXIMA) return TEXTO_TRECHO_OCULTO;
+  if (Array.isArray(v)) return v.map((x) => textoDaFichaSemValor(x, nivel + 1));
+  return Object.fromEntries(Object.entries(v as Record<string, unknown>).map(([k, x]) => [k, textoDaFichaSemValor(x, nivel + 1)]));
 }
 
 /**
  * O valor deste campo na linha do Histórico do produto (qualquer ação do registro) deve ser escondido de quem não vê custos? `d` é o que a ficha guarda do campo (normalmente `{de, para}`). Os 3 crivos do banco, em falha fechado:
- * (1) nome da chave (e chaves de dentro) com palavra de dinheiro; (2) número ou JSON fora da lista permitida; (3) texto com dinheiro (esconde o campo inteiro).
- * Entidade desconhecida = tabela de dinheiro. Booleano e texto sem dinheiro passam (como no banco). Quem VÊ custos não chama isto.
+ * (1) nome da chave (e chaves de dentro) com palavra de dinheiro; (2) número ou JSON fora da lista permitida. O 3º crivo (dinheiro dentro de TEXTO) NÃO esconde o campo: troca só o
+ * trecho por "[valor oculto]" (`textoDaFichaSemValor`, que a tela aplica ao que sobra). Entidade desconhecida = tabela de dinheiro. Booleano e texto passam (como no banco). Quem VÊ custos não chama isto.
  */
 export function valorEscondidoNaFicha(entidade: string | null | undefined, campo: string | null | undefined, d: unknown): boolean {
   const tabela = tabelaDaEntidade(entidade) ?? TABELAS_DINHEIRO[0];
   if (campoSensivel(tabela, campo)) return true;
-  if (chaveAninhadaSensivel(tabela, d)) return true;
+  if (chaveAninhadaSensivel(ehTabelaDeDinheiro(tabela) ? TABELA_DE_DENTRO_DO_JSON : tabela, d)) return true;
   if ((temNumero(d) || ehJson(d)) && !numeroOuJsonPermitido(tabela, campo)) return true;
-  return algumTextoComDinheiro(d);
+  return false;
 }

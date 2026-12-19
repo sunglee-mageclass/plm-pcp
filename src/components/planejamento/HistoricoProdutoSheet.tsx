@@ -18,7 +18,7 @@ import { useStoreTimezone } from "@/hooks/useStoreTimezone";
 import { useAuth } from "@/hooks/useAuth";
 import { useHistoricoModelo, type DadosEtapa, type DiffHistorico, type EventoHistorico } from "@/hooks/useHistoricoModelo";
 import { ACAO_META, TEXTO_VALOR_OCULTO, campoLabel, coletarPares, ehValorOculto, fmtDataHoraFuso, valLegivel } from "@/lib/audit-legivel";
-import { podeVerValoresDeCusto, valorEscondidoNaFicha } from "@/lib/auditoria/mascara";
+import { podeVerValoresDeCusto, textoDaFichaSemValor, valorEscondidoNaFicha } from "@/lib/auditoria/mascara";
 import { mensagemErro } from "@/lib/erro-mensagem";
 import {
   FILTROS_HISTORICO_VAZIOS, camposVisiveis, filtrarHistorico, pessoasDe, quemDoEvento, secoesDe, type FiltrosHistorico,
@@ -68,6 +68,7 @@ function ItemTimeline({ e, fuso, nomes, board, podeVerCustos }: ItemProps) {
   // para quem não vê custos, com a marca `{"de":null,"para":null,"oculto":true}` no lugar do valor (também no fundo de JSON). Aqui só se mostra o texto de aviso (o nome do
   // campo fica). O espelho local (`valorEscondidoNaFicha`) é a 2ª BARREIRA para site novo com banco velho: vale para QUALQUER ação do registro (`tipo === "audit"`) e só para quem
   // não vê custos — quem vê não nota diferença, e a linha de ETAPA (movimento no kanban) segue como está. Data, REF, grade, consumo, status e texto comum passam (crivos por chave).
+  // Dinheiro escrito dentro de TEXTO livre não esconde o campo: só o trecho vira "[valor oculto]" (mesma regra do banco; medida como "1,5 cm" fica).
   const esconderCusto = e.tipo === "audit" && !podeVerCustos;
 
   const cabecalho = (
@@ -107,6 +108,8 @@ function ItemTimeline({ e, fuso, nomes, board, podeVerCustos }: ItemProps) {
                 const temDePara = d !== null && typeof d === "object" && ("de" in d || "para" in d);
                 // marca do banco no campo todo = campo escondido; marca no fundo de `de` OU de `para` = só aquele lado vira o aviso (`valLegivel`), o outro mostra o que o banco mandou
                 const valorEscondido = ehValorOculto(d) || (esconderCusto && valorEscondidoNaFicha(e.entidade, campo, d));
+                // quem não vê custos lê o texto com o trecho de dinheiro trocado (o banco novo já mandou assim; o espelho só garante, e é idempotente)
+                const v = (esconderCusto ? textoDaFichaSemValor(d) : d) as typeof d;
                 return (
                   <li key={campo} className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                     <span className="font-medium">{campoLabel(campo)}:</span>
@@ -114,12 +117,12 @@ function ItemTimeline({ e, fuso, nomes, board, podeVerCustos }: ItemProps) {
                       <span className="break-words italic text-muted-foreground">{TEXTO_VALOR_OCULTO}</span>
                     ) : temDePara ? (
                       <>
-                        <span className="break-words text-muted-foreground line-through">{valLegivel(campo, d.de, nomes, fuso)}</span>
+                        <span className="break-words text-muted-foreground line-through">{valLegivel(campo, v.de, nomes, fuso)}</span>
                         <span aria-hidden className="text-muted-foreground">→</span>
-                        <span className="break-words">{valLegivel(campo, d.para, nomes, fuso)}</span>
+                        <span className="break-words">{valLegivel(campo, v.para, nomes, fuso)}</span>
                       </>
                     ) : (
-                      <span className="break-words">{valLegivel(campo, d, nomes, fuso)}</span>
+                      <span className="break-words">{valLegivel(campo, v, nomes, fuso)}</span>
                     )}
                   </li>
                 );

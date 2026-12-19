@@ -14,6 +14,13 @@ describe("mensagens da Auditoria (erro-mensagem)", () => {
     expect(t).not.toContain("grupos");
   });
 
+  it("N-3: o erro tipado é reconhecido pelo TIPO, não pelo texto (mudar a frase não manda para o texto genérico)", () => {
+    const e = new RespostaAuditoriaInvalida("auditoria_pessoas", "`pessoas` não é lista");
+    e.message = "Resposta ruim"; // sem acento e sem palavra que o `PARECE_PT` reconheça
+    expect(mensagemErro(e, "fb")).toBe("Resposta ruim");
+    expect(mensagemErro(new Error("Resposta ruim"), "fb")).toBe("fb"); // um Error comum com o mesmo texto continua indo para o texto da tela
+  });
+
   it("auditoria_obrigatoria: a ação não foi feita porque o registro não pôde ser gravado", () => {
     const t = mensagemErro({ code: "P0001", message: "auditoria_obrigatoria: parcelas" }, "fb");
     expect(t).toBe("Esta ação não foi feita porque não foi possível registrá-la na Auditoria. Tente de novo; se continuar, avise o suporte.");
