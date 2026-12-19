@@ -7,7 +7,8 @@ import { roundTo } from "@/lib/num";
 import { somaGravada } from "@/lib/grade-proporcao";
 import { ehOrigemComprada } from "@/lib/origem";
 import { chaveParAviamento, chaveParInsumo, mapaFatorPorPar, planejadaAviamento } from "@/lib/loss-qtd";
-import { aEnviarDoCadEhZero, tecidosDoBomComoCad, zerarAEnviarAviamentos, zerarAEnviarEtiquetas } from "@/lib/ficha-antes-explosao";
+import { aEnviarDoCadEhZero, tecidosDoBomComoCad, esvaziarAEnviarAviamentos, esvaziarAEnviarEtiquetas } from "@/lib/ficha-antes-explosao";
+import { aSepararPorLinha, conferidoDoBanco } from "@/lib/explosao-conferencia";
 import {
   VARIANTES_COMPRADO_POR_ORIGEM,
   estadoLeituras,
@@ -386,11 +387,11 @@ export function useFichaData(modeloId: string): FichaData {
   const bomAviamentos = qBomAviamentos.data;
   const usaBom = ehComprado || semCad;
   // "Qtd a Enviar" é decisão da Explosão: interno COM linha em `cad` (criada pelo Salvar do Sheet) mas ainda NÃO enviado (`enviado_cad` false/null) sai
-  // com a enviar = 0 — a planejada e as colunas de corte ficam as do CAD. Enviado (true), CAD já cortado (`enviado_corte`, card devolvido ao Desenvolvimento)
+  // com a enviar VAZIA (null → a ficha imprime em branco; T16) — a planejada e as colunas de corte ficam as do CAD. Enviado (true), CAD já cortado (`enviado_corte`, card devolvido ao Desenvolvimento)
   // ou estado ainda desconhecido: a lista do CAD como gravada.
   const zeraAEnviarDoCad = aEnviarDoCadEhZero({ ehComprado, semCad, enviadoCad: (modelo as any)?.enviado_cad, enviadoCorte: (cadRow as any)?.enviado_corte });
-  const cadAviamentosFicha = useMemo(() => (zeraAEnviarDoCad ? zerarAEnviarAviamentos(cadAviamentos) : cadAviamentos), [zeraAEnviarDoCad, cadAviamentos]);
-  const cadEtiquetasFicha = useMemo(() => (zeraAEnviarDoCad ? zerarAEnviarEtiquetas(cadEtiquetas, grades) : cadEtiquetas), [zeraAEnviarDoCad, cadEtiquetas, grades]);
+  const cadAviamentosFicha = useMemo(() => (zeraAEnviarDoCad ? esvaziarAEnviarAviamentos(cadAviamentos) : cadAviamentos), [zeraAEnviarDoCad, cadAviamentos]);
+  const cadEtiquetasFicha = useMemo(() => (zeraAEnviarDoCad ? esvaziarAEnviarEtiquetas(cadEtiquetas) : cadEtiquetas), [zeraAEnviarDoCad, cadEtiquetas]);
   const linhasAviamento = useMemo(
     () => listaDaFicha(cadAviamentosFicha, linhasAviamentoDoBom(bomAviamentos ?? SEM_LINHAS, gradeTotalGeral), usaBom) as any[],
     [cadAviamentosFicha, bomAviamentos, gradeTotalGeral, usaBom],
@@ -400,14 +401,15 @@ export function useFichaData(modeloId: string): FichaData {
     [cadEtiquetasFicha, bomEtiquetas, grades, tamVinc, ehComprado, usaBom],
   );
 
-  const aviamentos: AviamentoRow[] = useMemo(
-    () => linhasAviamento.map((a) => { const fator = fatorAviamento.get(chaveParAviamento(a.aviamento_id, a.variante_aviamento_id) ?? "") ?? 1; const consumo = num(a.consumo); const preco = num(a.aviamentos?.preco); const varLbl = corApelidoLabel(a.variante?.cor?.nome, a.variante?.apelido?.nome); return ({ id: a.id, numero: a.numero, aviamento_id: a.aviamento_id, aviamento_nome: a.aviamentos?.codigo_nome, variante_label: varLbl !== "—" ? varLbl : null, consumo, grade_total: 0, quantidade_enviar: planejadaAviamento(num(a.quantidade_enviar), fator), quantidade_separar: num(a.quantidade_separar), preco, custo_cad: roundTo(consumo * preco, 2) }); }),
-    [linhasAviamento, fatorAviamento],
-  );
+  // "a enviar" do aviamento: vazio (NULL) sai vazio, sem `num()`; a regra do vazio é a do GRUPO aviamento × variante (linha vazia dentro de grupo já conferido = 0).
+  const aviamentos: AviamentoRow[] = useMemo(() => {
+    const separar = aSepararPorLinha(linhasAviamento.map((a) => ({ grupo: chaveParAviamento(a.aviamento_id, a.variante_aviamento_id), valor: a.quantidade_separar })));
+    return linhasAviamento.map((a, i) => { const fator = fatorAviamento.get(chaveParAviamento(a.aviamento_id, a.variante_aviamento_id) ?? "") ?? 1; const consumo = num(a.consumo); const preco = num(a.aviamentos?.preco); const varLbl = corApelidoLabel(a.variante?.cor?.nome, a.variante?.apelido?.nome); return ({ id: a.id, numero: a.numero, aviamento_id: a.aviamento_id, aviamento_nome: a.aviamentos?.codigo_nome, variante_label: varLbl !== "—" ? varLbl : null, consumo, grade_total: 0, quantidade_enviar: planejadaAviamento(num(a.quantidade_enviar), fator), quantidade_separar: separar[i], preco, custo_cad: roundTo(consumo * preco, 2) }); });
+  }, [linhasAviamento, fatorAviamento]);
 
   const etiquetas: EtiquetaRow[] = useMemo(
     () => linhasEtiqueta.map((e) => ({
-      id: e.id, etiqueta_id: e.etiqueta_id, etiqueta_nome: e.etiquetas?.nome ?? "—", cor_id: e.cor_id ?? null, cor_nome: e.cor?.nome ?? null, tamanho: e.etiquetas?.tamanho ?? null, consumo: num(e.consumo), quantidade_planejada: num(e.quantidade_planejada), quantidade_enviar: num(e.quantidade_enviar), enviarPorTamanho: (e.enviar_por_tamanho ?? {}) as Record<string, number>,
+      id: e.id, etiqueta_id: e.etiqueta_id, etiqueta_nome: e.etiquetas?.nome ?? "—", cor_id: e.cor_id ?? null, cor_nome: e.cor?.nome ?? null, tamanho: e.etiquetas?.tamanho ?? null, consumo: num(e.consumo), quantidade_planejada: num(e.quantidade_planejada), quantidade_enviar: conferidoDoBanco(e.quantidade_enviar), enviarPorTamanho: (e.enviar_por_tamanho ?? {}) as Record<string, number | null>,
       // Sem tamanho vindo do mapa (query separada) — default true se ainda não carregou.
       semTamanho: (etqSemTamanhoMap as Record<string, boolean>)[e.etiqueta_id] ?? true,
       tamanhoVinculado: tamVinc && Object.prototype.hasOwnProperty.call(tamVinc, e.etiqueta_id) ? tamVinc[e.etiqueta_id] : null,

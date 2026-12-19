@@ -3,7 +3,7 @@ import { FichaHeader } from "@/components/producao/FichaHeader";
 import { ModeloPhotoPrint } from "@/components/producao/cad/shared";
 import { MaterialTable, Etiquetas, Assinatura } from "@/components/producao/cad/CadFichaCorte";
 import { cell, cellH } from "@/components/producao/cad/types";
-import { fmtNum } from "@/lib/format";
+import { fmtNum, fmtOuVazio } from "@/lib/format";
 import { somaGravada } from "@/lib/grade-proporcao";
 import { linhaImpressaoInsumoVinculado } from "@/lib/insumo-tamanho";
 import { tamanhosComPecas } from "@/lib/ficha-comprado";
@@ -32,7 +32,7 @@ export function FichaTecnica({ modeloId }: { modeloId: string }) {
   const forroBlocks = d.tecidos.filter((t) => t.tipo === "forro");
   const entretelaBlocks = d.tecidos.filter((t) => t.tipo === "entretela");
   const gradeSumT = (t: string) => d.grades.reduce((s, g) => s + (Number((g.grades as any)?.[t]) || 0), 0);
-  // Mesma conta que escreve o zero de "a enviar" por tamanho (`zerosPorTamanho`): a ficha lê `enviarPorTamanho[t] ?? planej` destes tamanhos.
+  // Os tamanhos que a ficha explode (uma linha por tamanho no insumo): a mesma conta de sempre, agora numa função só (`tamanhosComPecas`).
   const gradeTams = tamanhosComPecas(d.grades);
 
   return (
@@ -115,7 +115,8 @@ export function FichaTecnica({ modeloId }: { modeloId: string }) {
                 <td style={cell}>{a.aviamento_nome ?? ""}</td>
                 <td style={cell}>{fmt(a.consumo)}</td>
                 <td style={cell}>{fmt(a.quantidade_enviar)}</td>
-                <td style={cell}>{fmt(a.quantidade_separar)}</td>
+                {/* "a enviar" sem conferência (null) sai em BRANCO, para preencher à mão; 0 conferido sai "0,00" */}
+                <td style={cell}>{fmtOuVazio(a.quantidade_separar)}</td>
               </tr>
             ))}
           </tbody>
@@ -148,7 +149,7 @@ export function FichaTecnica({ modeloId }: { modeloId: string }) {
                       <td style={cell}>{e.cor_nome ?? "—"}</td>
                       <td style={cell}>{v.tamanho}</td>
                       <td style={cell}>{fmt(v.planejada)}</td>
-                      <td style={cell}>{fmt(v.enviar)}</td>
+                      <td style={cell}>{fmtOuVazio(v.enviar)}</td>
                     </tr>
                   )];
                 }
@@ -161,13 +162,12 @@ export function FichaTecnica({ modeloId }: { modeloId: string }) {
                       <td style={cell}>{e.cor_nome ?? "—"}</td>
                       <td style={cell}>Geral</td>
                       <td style={cell}>{fmt(planejadaInsumo(e.consumo, d.gradeTotalGeral, e.fatorLoss))}</td>
-                      <td style={cell}>{fmt(e.quantidade_enviar)}</td>
+                      <td style={cell}>{fmtOuVazio(e.quantidade_enviar)}</td>
                     </tr>
                   )];
                 }
                 return gradeTams.map((t, j) => {
-                  // Planejada COM perda (fator do par no BOM); "a enviar" sem valor gravado cai na planejada BASE (sem perda: a perda não preenche o campo).
-                  const planejBase = e.consumo * gradeSumT(t);
+                  // Planejada COM perda (fator do par no BOM); "a enviar" sem valor gravado fica em BRANCO (nem a planejada, nem 0).
                   const planej = planejadaInsumo(e.consumo, gradeSumT(t), e.fatorLoss);
                   return (
                     <tr key={`${i}-${j}`}>
@@ -175,7 +175,7 @@ export function FichaTecnica({ modeloId }: { modeloId: string }) {
                       <td style={cell}>{j === 0 ? (e.cor_nome ?? "—") : ""}</td>
                       <td style={cell}>{fmtTam(t)}</td>
                       <td style={cell}>{fmt(planej)}</td>
-                      <td style={cell}>{fmt(aEnviarInsumoPorTamanho(e.enviarPorTamanho[t], planejBase))}</td>
+                      <td style={cell}>{fmtOuVazio(aEnviarInsumoPorTamanho(e.enviarPorTamanho[t]))}</td>
                     </tr>
                   );
                 });

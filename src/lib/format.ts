@@ -9,6 +9,14 @@ export function fmtNum(n: number | string | null | undefined): string {
 }
 
 /**
+ * `fmtNum`, mas o VAZIO sai em branco (`null`/`undefined`/""): nas fichas impressas o "a enviar / a separar" que ninguém conferiu fica em
+ * branco para preencher à mão; 0 conferido sai "0,00". Testa o vazio ANTES do `fmtNum` (que devolveria "0,00" para `null`).
+ */
+export function fmtOuVazio(n: number | string | null | undefined): string {
+  return n == null || n === "" ? "" : fmtNum(n);
+}
+
+/**
  * Moeda pt-BR (R$ 1.234,50). Fonte única — não duplicar `const brl` por tela.
  */
 export function brl(n: number | string | null | undefined): string {

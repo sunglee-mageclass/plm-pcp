@@ -85,8 +85,8 @@ describe("fichas de corte/produção (CAD) leem os TAMANHOS — §13.4", () => {
     const m = await montar(provider(createElement(FichaTecnica, { modeloId: "m1" })));
     desmontar = m.desmontar;
     await aguardar(() => !!linhaCom("LASTEX") && !!linhaCom("KIT ESSENTIALS"), "aviamento e insumo da ficha", 4000);
-    expect(celulasDe(linhaCom("LASTEX")!)).toEqual(["LASTEX", fmtNum(0.1), fmtNum(7.2), fmtNum(0)]);
-    expect(celulasDe(linhaCom("KIT ESSENTIALS")!)).toEqual(["KIT ESSENTIALS", "—", "Geral", fmtNum(144), fmtNum(0)]);
+    expect(celulasDe(linhaCom("LASTEX")!)).toEqual(["LASTEX", fmtNum(0.1), fmtNum(7.2), ""]); // a enviar: em branco (card sem CAD; T16)
+    expect(celulasDe(linhaCom("KIT ESSENTIALS")!)).toEqual(["KIT ESSENTIALS", "—", "Geral", fmtNum(144), ""]);
   });
 
   it("insumo vinculado a UM tamanho continua pelas peças do tamanho (40|M = 24 → 48): o tamanho não depende da sobra", async () => {
@@ -95,7 +95,7 @@ describe("fichas de corte/produção (CAD) leem os TAMANHOS — §13.4", () => {
     const m = await montar(provider(createElement(FichaTecnica, { modeloId: "m1" })));
     desmontar = m.desmontar;
     await aguardar(() => !!linhaCom("KIT ESSENTIALS"), "insumo vinculado", 4000);
-    expect(celulasDe(linhaCom("KIT ESSENTIALS")!)).toEqual(["KIT ESSENTIALS", "—", "M · 40", fmtNum(48), fmtNum(0)]);
+    expect(celulasDe(linhaCom("KIT ESSENTIALS")!)).toEqual(["KIT ESSENTIALS", "—", "M · 40", fmtNum(48), ""]);
   });
 
   it("Ficha de Corte entregue com a grade do CAD (`cad_grades` de antes da sobra: total 74, células 72, `gradeTotalGeral` 74): a linha da grade e o 'Geral' saem 72 — a ficha é autossuficiente", async () => {

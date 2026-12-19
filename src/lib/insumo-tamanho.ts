@@ -211,21 +211,22 @@ export function linhaInsumoExplosao(
 
 /**
  * Insumo vinculado nas fichas impressas: UMA linha (Tamanho = rótulo; fora da grade ganha o sufixo). `planejada` = consumo × peças do tamanho
- * × `fator` (o fator do par vindo do BOM; 1 = sem perda / par sem linha no BOM); `enviar` é o gravado, sem mudar.
+ * × `fator` (o fator do par vindo do BOM; 1 = sem perda / par sem linha no BOM); `enviar` é o gravado, sem mudar: `null` = vazio (ninguém
+ * conferiu; a ficha imprime em branco), 0 = conferido (loss-geral T16).
  */
 export function linhaImpressaoInsumoVinculado(
   e: { consumo?: unknown; quantidade_enviar?: unknown },
   tam: string,
   grades: GradeLinha[],
   fator: number,
-): { tamanho: string; planejada: number; enviar: number; foraDaGrade: boolean } {
+): { tamanho: string; planejada: number; enviar: number | null; foraDaGrade: boolean } {
   const mapa = gradeMapa(grades);
   const total = gradeTotal(grades);
   const fora = tamanhoForaDaGrade(tam, mapa, total);
   return {
     tamanho: fora ? `${rotuloTamanho(tam)} (fora da grade)` : rotuloTamanho(tam),
     planejada: (Number(e.consumo ?? 0) || 0) * pecasDoInsumo(tam, mapa, total) * fator,
-    enviar: Number(e.quantidade_enviar ?? 0) || 0,
+    enviar: e.quantidade_enviar == null ? null : Number(e.quantidade_enviar) || 0,
     foraDaGrade: fora,
   };
 }

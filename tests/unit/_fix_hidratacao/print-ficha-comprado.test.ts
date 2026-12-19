@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // Ficha Técnica do produto COMPRADO (revenda/importado) — o CAD "BARE" do comprado não tem cad_tecidos (rótulo caía em "Variante N")
 // nem cad_aviamentos/cad_etiquetas (sem Insumos/Aviamentos até o recebimento da OC). Agora `useFichaData`:
-//   - a quantidade que vem do BOM é a PLANEJADA; "Qtd a Enviar" sai 0 (decisão do dono 11/12: quem decide o que sai é a Explosão);
+//   - a quantidade que vem do BOM é a PLANEJADA; "Qtd a Enviar" sai em BRANCO (decisão do dono 11/12: quem decide o que sai é a Explosão; 18/dez, T16: vazio ≠ 0);
 //   - rotula a grade como CQ/Direcionamento ("1 - COR - APELIDO", do produto espelho);
 //   - cai no BOM (modelo_etiquetas/modelo_aviamentos) SÓ quando a lista do CAD vem vazia (nunca soma);
 //   - P-57: `isReady`/erro cobrem as leituras novas E as do CAD (aviamentos/insumos/observações): nada imprime com leitura pendente,
@@ -105,20 +105,20 @@ describe("FichaTecnica — produto REVENDA com BOM e sem cad_etiquetas/cad_aviam
     await aguardar(() => texto().includes("KIT ESSENTIALS"), "insumo do BOM", 4000);
     expect(texto()).toContain("Insumos");
     expect(texto()).toContain("Geral");
-    // Planejada = consumo × total geral (2 × 70 = 140); a Enviar = 0 (é decisão da Explosão, não do BOM)
+    // Planejada = consumo × total geral (2 × 70 = 140); a Enviar em BRANCO (é decisão da Explosão, não do BOM)
     const ins = Array.from(document.querySelectorAll("tr")).find((tr) => (tr.textContent ?? "").includes("KIT ESSENTIALS"))!;
     const tds = Array.from(ins.querySelectorAll("td")).map((td) => td.textContent);
-    expect(tds).toEqual(["KIT ESSENTIALS", "—", "Geral", fmtNum(140), fmtNum(0)]);
+    expect(tds).toEqual(["KIT ESSENTIALS", "—", "Geral", fmtNum(140), ""]);
   });
 
-  it("sai o aviamento do BOM (consumo × grade total na planejada; a enviar = 0)", async () => {
+  it("sai o aviamento do BOM (consumo × grade total na planejada; a enviar em BRANCO)", async () => {
     semear("revenda"); semearBomComprado(); semearProdutoRevenda();
     const m = await montar(ficha(novoQc()));
     desmontar = m.desmontar;
     await aguardar(() => texto().includes("LASTEX"), "aviamento do BOM", 4000);
     const av = Array.from(document.querySelectorAll("tr")).find((tr) => (tr.textContent ?? "").includes("LASTEX"))!;
     const tds = Array.from(av.querySelectorAll("td")).map((td) => td.textContent);
-    expect(tds).toEqual(["LASTEX", fmtNum(0.1), fmtNum(7), fmtNum(0)]);
+    expect(tds).toEqual(["LASTEX", fmtNum(0.1), fmtNum(7), ""]);
   });
 
   it("insumo vinculado a 1 tamanho: UMA linha com consumo × peças do tamanho (40|M = 40 → 80)", async () => {
@@ -129,7 +129,7 @@ describe("FichaTecnica — produto REVENDA com BOM e sem cad_etiquetas/cad_aviam
     await aguardar(() => texto().includes("KIT ESSENTIALS"), "insumo vinculado", 4000);
     const ins = Array.from(document.querySelectorAll("tr")).filter((tr) => (tr.textContent ?? "").includes("KIT ESSENTIALS"));
     expect(ins).toHaveLength(1);
-    expect(Array.from(ins[0].querySelectorAll("td")).map((td) => td.textContent)).toEqual(["KIT ESSENTIALS", "—", "M · 40", fmtNum(80), fmtNum(0)]);
+    expect(Array.from(ins[0].querySelectorAll("td")).map((td) => td.textContent)).toEqual(["KIT ESSENTIALS", "—", "M · 40", fmtNum(80), ""]);
   });
 
   it("importado: mesma coisa, lendo produtos_importados", async () => {

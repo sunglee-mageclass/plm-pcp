@@ -4,7 +4,7 @@
 //
 // Regra do dono (18/dez): a "Qtd necessária" = consumo × peças × (1 + perda/100). O "a separar/a enviar" é digitado à mão e é o que dá baixa:
 // esta conta NUNCA o preenche nem o muda. As colunas gravadas do CAD (`cad_aviamentos.quantidade_enviar`, `cad_etiquetas.quantidade_planejada`)
-// continuam a BASE sem perda; a perda entra só na LEITURA (tela e ficha).
+// continuam a BASE sem perda; a perda entra só na LEITURA (tela e ficha). Nas fichas impressas o "a enviar" sem conferência sai em BRANCO (T16).
 import { clampLoss, metrosVariante } from "@/lib/plan-tecido/calc";
 
 /** consumo × peças × (1 + perda/100), sem arredondar. Entrada vazia/inválida vale 0 (como o `coalesce` do SQL). */
@@ -58,10 +58,10 @@ export const planejadaInsumo = (consumo: number | null | undefined, pecas: numbe
   (Number(consumo) || 0) * (Number(pecas) || 0) * (fator == null || !Number.isFinite(Number(fator)) ? 1 : Number(fator));
 
 /**
- * "Qtd a Enviar" do insumo por tamanho na ficha: o valor GRAVADO (inclusive 0) ou, sem chave gravada, a planejada BASE do tamanho (sem perda,
- * como sempre foi — a perda não preenche o "a enviar"; quem passa `planejadaBase` NUNCA passa a conta com perda).
+ * "Qtd a Enviar" do insumo por tamanho na ficha: o valor GRAVADO (inclusive 0 = conferido) ou, sem chave gravada, VAZIO (`null`; a ficha imprime em
+ * branco com `fmtOuVazio`). Nunca cai na planejada (com ou sem perda) nem em 0: o "a enviar" é o que a pessoa conferiu na Explosão (loss-geral T16).
  */
-export const aEnviarInsumoPorTamanho = (gravado: number | null | undefined, planejadaBase: number): number => gravado ?? planejadaBase;
+export const aEnviarInsumoPorTamanho = (gravado: number | null | undefined): number | null => gravado ?? null;
 
 /**
  * "Quantidade Planejada" do AVIAMENTO na ficha: a coluna gravada do CAD (BASE: consumo × grade, sem perda) × fator do par.

@@ -1,4 +1,5 @@
 import { roundTo } from "@/lib/num";
+import type { Conferido } from "@/lib/explosao-conferencia";
 
 export type TipoTec = "tecido" | "forro" | "entretela";
 
@@ -58,8 +59,9 @@ export type AviamentoRow = {
   consumo: number;
   grade_total: number;
   quantidade_enviar: number;
-  // Qtd a enviar CONFERIDA na Explosão (`cad_aviamentos.quantidade_separar`): null = vazio (ninguém conferiu). A ficha impressa tratará o vazio na Task 16.
-  quantidade_separar: number | null;
+  // Qtd a enviar CONFERIDA na Explosão (`cad_aviamentos.quantidade_separar`): null = vazio (ninguém conferiu) — as fichas impressas deixam em BRANCO
+  // (`fmtOuVazio`); 0 = conferido ("0,00"). Nunca passa por `num()`/`?? 0`.
+  quantidade_separar: Conferido;
   preco: number;
   // Custo do aviamento por peça = consumo * preço (sem perda).
   custo_cad: number;
@@ -76,9 +78,10 @@ export type EtiquetaRow = {
   tamanho: string | null;
   consumo: number;
   quantidade_planejada: number;
-  quantidade_enviar: number;
-  // Qtd a enviar POR tamanho {tamanho: qtd}; vazio p/ etiqueta sem tamanho (usa o escalar).
-  enviarPorTamanho: Record<string, number>;
+  // Qtd a enviar CONFERIDA na Explosão (`cad_etiquetas.quantidade_enviar`): null = vazio (ninguém conferiu) — em BRANCO nas fichas impressas; 0 = conferido.
+  quantidade_enviar: Conferido;
+  // Qtd a enviar POR tamanho {tamanho: qtd}; vazio p/ etiqueta sem tamanho (usa o escalar). Tamanho SEM chave (ou null) = vazio: ficha em BRANCO, nunca a planejada.
+  enviarPorTamanho: Record<string, Conferido>;
   // Insumo sem tamanho (formato Nenhum ou sem variante com tamanho) — usado na impressão
   // p/ decidir "Geral" vs explosão pela grade, mesmo sem enviar_por_tamanho gravado.
   semTamanho?: boolean;

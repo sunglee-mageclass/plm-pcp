@@ -144,6 +144,33 @@ describe("BotaoFichaTecnica (PCP › Serviços) — mesma prontidão da ficha", 
     expect(onImprimir).not.toHaveBeenCalled();
   });
 
+  // loss-geral T16 (pedido da revisão anterior): `isReady` vale "toda leitura tem dado" — INCLUSIVE o dado velho do cache durante a releitura. O botão
+  // esperava só `isReady` e liberava a impressão com dado velho (o PrintFicha já espera `isReady && !atualizando`). Agora a releitura também trava.
+  it("releitura em andamento (dado velho no cache, isReady já true): desabilitado com o title de 'Carregando'; solta => habilita; nunca imprime sozinho", async () => {
+    semear("interno");
+    const qc = novoQc();
+    const onImprimir = vi.fn();
+    const m = await montar(createElement(QueryClientProvider, { client: qc }, createElement(BotaoFichaTecnica, { onImprimir, modeloId: "m1", disabled: false })));
+    desmontar = m.desmontar;
+    await aguardar(() => botao()?.disabled === false, "habilitou com tudo lido", 4000);
+    expect(botao()!.title).toBe("");
+
+    const soltar = FAKE.segurar("cad_aviamentos"); // a releitura fica no meio do caminho (o cache ainda tem o dado velho)
+    await act(async () => { void qc.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith("ft-") }); });
+    await aguardar(() => botao()?.disabled === true, "travou na releitura", 3000);
+    expect(botao()!.title).toBe(TITULO);
+    expect(porTexto("Tentar de novo")).toBeNull(); // reler não é erro
+    await clicar(botao()!);
+    expect(onImprimir).not.toHaveBeenCalled(); // nada imprime com dado velho
+
+    soltar();
+    await aguardar(() => botao()?.disabled === false, "habilitou depois da releitura", 5000);
+    expect(botao()!.title).toBe("");
+    expect(onImprimir).not.toHaveBeenCalled(); // e nunca imprime sozinho ao liberar
+    await clicar(botao()!);
+    expect(onImprimir).toHaveBeenCalledTimes(1);
+  });
+
   it("respeita o disabled do chamador (sem CAD) mesmo com tudo pronto", async () => {
     semear("interno");
     await montarBotao(vi.fn(), true);

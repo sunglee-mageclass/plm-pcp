@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { fmtNum, brl, fmtNumEdit } from "@/lib/format";
+import { fmtNum, brl, fmtNumEdit, fmtOuVazio } from "@/lib/format";
 
 // Normaliza o espaço (toLocaleString de moeda usa NBSP entre "R$" e o número).
 const norm = (s: string) => s.replace(/ /g, " ");
@@ -44,5 +44,25 @@ describe("format — fmtNumEdit (até 4 casas, vazio preserva vazio)", () => {
     expect(fmtNumEdit("")).toBe("");
     expect(fmtNumEdit(null)).toBe("");
     expect(fmtNumEdit(undefined)).toBe("");
+  });
+});
+
+// Fichas impressas (loss-geral T16): "a enviar" que ninguém conferiu sai em BRANCO; 0 sai "0,00" (a pessoa conferiu: não vai nada).
+describe("format — fmtOuVazio (vazio sai em branco, 0 sai 0,00)", () => {
+  it("null/undefined → '' (NÃO '0,00', como o fmtNum faria)", () => {
+    expect(fmtOuVazio(null)).toBe("");
+    expect(fmtOuVazio(undefined)).toBe("");
+    expect(fmtNum(null)).toBe("0,00");
+  });
+  it("0 é conferido: sai '0,00'", () => {
+    expect(fmtOuVazio(0)).toBe("0,00");
+  });
+  it("número sai como o fmtNum (2 casas, vírgula, milhar com ponto)", () => {
+    expect(fmtOuVazio(164.32)).toBe("164,32");
+    expect(fmtOuVazio(1234.5)).toBe("1.234,50");
+    expect(fmtOuVazio("7")).toBe("7,00");
+  });
+  it("texto vazio também é vazio", () => {
+    expect(fmtOuVazio("")).toBe("");
   });
 });

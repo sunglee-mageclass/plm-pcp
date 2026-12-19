@@ -5,7 +5,7 @@ import { EtiquetaLavagemArtigoPrint } from "@/components/shared/EtiquetaLavagemA
 import { FichaHeader } from "@/components/producao/FichaHeader";
 import { useTenantLogo } from "@/hooks/useTenantLogo";
 import { useFichaData } from "./useFichaData";
-import { fmtNum } from "@/lib/format";
+import { fmtNum, fmtOuVazio } from "@/lib/format";
 import { somaGravada } from "@/lib/grade-proporcao";
 import { linhaImpressaoInsumoVinculado } from "@/lib/insumo-tamanho";
 import { aEnviarInsumoPorTamanho, planejadaInsumo } from "@/lib/loss-qtd";
@@ -215,7 +215,8 @@ export function CadFichaCorte({ modelo, tecidos, grades, tamanhosAll, aviamentos
                   <td style={cell}>{a.variante_label ?? "—"}</td>
                   <td style={cell}>{fmt2(a.consumo)}</td>
                   <td style={cell}>{fmt2(a.quantidade_enviar)}</td>
-                  <td style={cell}>{fmt2(a.quantidade_separar)}</td>
+                  {/* "a enviar" sem conferência (null) sai em BRANCO, para preencher à mão; 0 conferido sai "0,00" */}
+                  <td style={cell}>{fmtOuVazio(a.quantidade_separar)}</td>
                 </tr>
               ))}
             </tbody>
@@ -246,7 +247,7 @@ export function CadFichaCorte({ modelo, tecidos, grades, tamanhosAll, aviamentos
                           <td style={cell}>{e.cor_nome ?? "—"}</td>
                           <td style={cell}>{v.tamanho}</td>
                           <td style={cell}>{fmt2(v.planejada)}</td>
-                          <td style={cell}>{fmt2(v.enviar)}</td>
+                          <td style={cell}>{fmtOuVazio(v.enviar)}</td>
                         </tr>
                       )];
                     }
@@ -259,13 +260,12 @@ export function CadFichaCorte({ modelo, tecidos, grades, tamanhosAll, aviamentos
                           <td style={cell}>{e.cor_nome ?? "—"}</td>
                           <td style={cell}>Geral</td>
                           <td style={cell}>{fmt2(planejadaInsumo(e.consumo, totalGeral, e.fatorLoss))}</td>
-                          <td style={cell}>{fmt2(e.quantidade_enviar)}</td>
+                          <td style={cell}>{fmtOuVazio(e.quantidade_enviar)}</td>
                         </tr>
                       )];
                     }
                     return gradeTams.map((t, j) => {
-                      // Planejada COM perda (fator do par no BOM); "a enviar" sem valor gravado cai na planejada BASE (sem perda: a perda não preenche o campo).
-                      const planejBase = e.consumo * gradeSumT(t);
+                      // Planejada COM perda (fator do par no BOM); "a enviar" sem valor gravado fica em BRANCO (nem a planejada, nem 0).
                       const planej = planejadaInsumo(e.consumo, gradeSumT(t), e.fatorLoss);
                       return (
                         <tr key={`${i}-${j}`}>
@@ -273,7 +273,7 @@ export function CadFichaCorte({ modelo, tecidos, grades, tamanhosAll, aviamentos
                           <td style={cell}>{j === 0 ? (e.cor_nome ?? "—") : ""}</td>
                           <td style={cell}>{fmtTam(t)}</td>
                           <td style={cell}>{fmt2(planej)}</td>
-                          <td style={cell}>{fmt2(aEnviarInsumoPorTamanho(e.enviarPorTamanho[t], planejBase))}</td>
+                          <td style={cell}>{fmtOuVazio(aEnviarInsumoPorTamanho(e.enviarPorTamanho[t]))}</td>
                         </tr>
                       );
                     });

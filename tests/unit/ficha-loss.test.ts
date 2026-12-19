@@ -3,6 +3,7 @@
 //   - A perda mora no BOM do card (`modelo_aviamentos.loss_percent`/`modelo_etiquetas.loss_percent`); o CAD guarda a BASE (consumo × peças, sem perda).
 //     A ficha lê a perda numa query própria (`ft-bom-loss`, sempre ligada) e multiplica a planejada pelo fator do par (item + cor/variante).
 //   - O "a enviar" (`quantidade_separar` do aviamento, `quantidade_enviar`/`enviar_por_tamanho` do insumo) NÃO muda: é o que a pessoa conferiu (RF-3).
+//     T16: o que ninguém conferiu (NULL, chave ausente, tudo antes da Explosão) sai em BRANCO — nunca a planejada nem 0; 0 conferido sai "0,00".
 //   - Par sem linha no BOM = fator 1 (como a ficha de antes); BOM que não carregou = a ficha não imprime (RF-2, ver print-ficha-comprado.test.ts).
 //   - Parte pura (as 3 contas) + a ficha de verdade em happy-dom, pelos 3 caminhos de dado: CAD enviado, sem CAD (BOM salvo) e comprado.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -58,14 +59,14 @@ describe("loss-geral T4 — planejadaInsumo", () => {
   });
 });
 
-describe("loss-geral T4 — aEnviarInsumoPorTamanho", () => {
+describe("loss-geral T4/T16 — aEnviarInsumoPorTamanho", () => {
   it("valor gravado vale, inclusive 0", () => {
-    expect(aEnviarInsumoPorTamanho(15, 40)).toBe(15);
-    expect(aEnviarInsumoPorTamanho(0, 40)).toBe(0);
+    expect(aEnviarInsumoPorTamanho(15)).toBe(15);
+    expect(aEnviarInsumoPorTamanho(0)).toBe(0);
   });
-  it("sem chave gravada cai na planejada BASE que o chamador passa (a perda não preenche o campo)", () => {
-    expect(aEnviarInsumoPorTamanho(undefined, 40)).toBe(40);
-    expect(aEnviarInsumoPorTamanho(null, 40)).toBe(40);
+  it("sem chave gravada (ou null) é VAZIO: nunca a planejada, nunca 0", () => {
+    expect(aEnviarInsumoPorTamanho(undefined)).toBeNull();
+    expect(aEnviarInsumoPorTamanho(null)).toBeNull();
   });
 });
 
@@ -178,7 +179,7 @@ describe("FichaTecnica — CAD enviado: a planejada do CAD (base) sai × fator d
     expect(celulas(linhaCom("KIT ESSENTIALS")!)).toEqual(["KIT ESSENTIALS", "—", "Geral", fmtNum(220.5), fmtNum(9)]);
   });
 
-  it("insumo por tamanho: cada tamanho × fator; chave gravada mantém o gravado; SEM chave o 'a enviar' cai na planejada BASE (sem perda)", async () => {
+  it("insumo por tamanho: cada tamanho × fator; chave gravada mantém o gravado (inclusive 0); SEM chave o 'a enviar' sai em BRANCO (nem a planejada, nem 0)", async () => {
     semear(); semearCad({ enviarPorTamanho: { "38|P": 15, "42|G": 0 } }); semearPerda([], [{ consumo: 3, loss: 5 }]);
     FAKE.linhas.etiquetas = [{ id: "e1", tenant_id: "t1", formato_tamanho: "ambos", tamanho_vinculado: null, variantes_etiqueta: [{ tamanho: "38|P" }, { tamanho: "40|M" }, { tamanho: "42|G" }] }];
     const m = await montar(ficha()); desmontar = m.desmontar;
@@ -187,7 +188,7 @@ describe("FichaTecnica — CAD enviado: a planejada do CAD (base) sai × fator d
     await aguardar(() => !!linhaTam("P · 38"), "linhas por tamanho", 4000);
     const por = (t: string) => celulas(linhaTam(t)!).slice(-2);
     expect(por("P · 38")).toEqual([fmtNum(3 * 15 * 1.05), fmtNum(15)]); // gravado 15
-    expect(por("M · 40")).toEqual([fmtNum(3 * 40 * 1.05), fmtNum(3 * 40)]); // sem chave: base 120 (a perda NÃO preenche)
+    expect(por("M · 40")).toEqual([fmtNum(3 * 40 * 1.05), ""]); // sem chave: vazio (antes: a base 120)
     expect(por("G · 42")).toEqual([fmtNum(3 * 15 * 1.05), fmtNum(0)]); // gravado 0 vale 0
   });
 
@@ -210,23 +211,23 @@ describe("FichaTecnica — CAD enviado: a planejada do CAD (base) sai × fator d
     expect(celulas(linhaCom("KIT ESSENTIALS")!).slice(3)).toEqual([fmtNum(3 * 70 * 1.1), fmtNum(9)]);
   });
 
-  it("card ainda NÃO enviado (CAD criado pelo Salvar): 'a enviar' continua 0 (decisão da Explosão) e a planejada já sai com perda", async () => {
+  it("card ainda NÃO enviado (CAD criado pelo Salvar): 'a enviar' sai em BRANCO (decisão da Explosão; nem 0) e a planejada já sai com perda", async () => {
     semear("interno", false); semearCad(); semearPerda([{ consumo: 1, loss: 5 }], [{ consumo: 3, loss: 5 }]);
     const m = await montar(ficha()); desmontar = m.desmontar;
     await aguardar(() => !!linhaCom("BOTAO") && !!linhaCom("KIT ESSENTIALS"), "linhas", 4000);
-    expect(ultimas2("BOTAO")).toEqual([fmtNum(73.5), fmtNum(0)]);
-    expect(celulas(linhaCom("KIT ESSENTIALS")!).slice(3)).toEqual([fmtNum(220.5), fmtNum(0)]);
+    expect(ultimas2("BOTAO")).toEqual([fmtNum(73.5), ""]);
+    expect(celulas(linhaCom("KIT ESSENTIALS")!).slice(3)).toEqual([fmtNum(220.5), ""]);
   });
 });
 
 describe("FichaTecnica — SEM CAD (antes da Explosão): a lista vem do BOM; a perda entra pela chave do par (aviamento|variante com o id CRU)", () => {
-  it("aviamento do BOM com variante: round4(0,1 × 70) = 7 × 1,05 = 7,35; 'a enviar' = 0", async () => {
+  it("aviamento do BOM com variante: round4(0,1 × 70) = 7 × 1,05 = 7,35; 'a enviar' em BRANCO", async () => {
     semear("interno", undefined);
     semearPerda([{ consumo: 0.1, loss: 5, variante: "vv1" }], [{ consumo: 2, loss: 5 }]);
     const m = await montar(ficha()); desmontar = m.desmontar;
     await aguardar(() => !!linhaCom("BOTAO") && !!linhaCom("KIT ESSENTIALS"), "BOM salvo", 4000);
-    expect(ultimas2("BOTAO")).toEqual([fmtNum(7.35), fmtNum(0)]);
-    expect(celulas(linhaCom("KIT ESSENTIALS")!)).toEqual(["KIT ESSENTIALS", "—", "Geral", fmtNum(147), fmtNum(0)]);
+    expect(ultimas2("BOTAO")).toEqual([fmtNum(7.35), ""]);
+    expect(celulas(linhaCom("KIT ESSENTIALS")!)).toEqual(["KIT ESSENTIALS", "—", "Geral", fmtNum(147), ""]);
   });
 
   it("2 linhas do mesmo par no BOM com perdas diferentes: a SOMA da ficha é o total exato", async () => {
@@ -240,14 +241,14 @@ describe("FichaTecnica — SEM CAD (antes da Explosão): a lista vem do BOM; a p
     expect(Math.abs(soma - 70 * (2 * 1.05 + 98))).toBeLessThan(0.02);
   });
 
-  it("comprado (revenda): insumo do BOM × perda (2 × 70 × 1,05 = 147), aviamento 7 × 1,05; 'a enviar' = 0", async () => {
+  it("comprado (revenda): insumo do BOM × perda (2 × 70 × 1,05 = 147), aviamento 7 × 1,05; 'a enviar' em BRANCO", async () => {
     semear("revenda");
     FAKE.linhas.produtos_acabados = [{ id: "pa1", modelo_id: "m1", variantes: [{ ordem: 1, cor: { nome: "OFF WHITE" }, apelido: null }] }];
     semearPerda([{ consumo: 0.1, loss: 5, variante: "vv1" }], [{ consumo: 2, loss: 5 }]);
     const m = await montar(ficha()); desmontar = m.desmontar;
     await aguardar(() => !!linhaCom("BOTAO") && !!linhaCom("KIT ESSENTIALS"), "BOM do comprado", 4000);
-    expect(ultimas2("BOTAO")).toEqual([fmtNum(7.35), fmtNum(0)]);
-    expect(celulas(linhaCom("KIT ESSENTIALS")!)).toEqual(["KIT ESSENTIALS", "—", "Geral", fmtNum(147), fmtNum(0)]);
+    expect(ultimas2("BOTAO")).toEqual([fmtNum(7.35), ""]);
+    expect(celulas(linhaCom("KIT ESSENTIALS")!)).toEqual(["KIT ESSENTIALS", "—", "Geral", fmtNum(147), ""]);
   });
 });
 
@@ -270,18 +271,23 @@ describe("useFichaData — a perda do BOM (anti-regressão por fonte)", () => {
     expect(fonte).toMatch(/\{ q: qBomLoss, ativa: true \}/);
   });
 
-  it("a planejada do aviamento sai por `planejadaAviamento` e `quantidade_separar` não passa pelo fator", () => {
-    expect(fonte).toMatch(/quantidade_enviar: planejadaAviamento\(num\(a\.quantidade_enviar\), fator\), quantidade_separar: num\(a\.quantidade_separar\)/);
+  it("a planejada do aviamento sai por `planejadaAviamento` e `quantidade_separar` não passa pelo fator nem por `num()` (vazio fica vazio)", () => {
+    expect(fonte).toMatch(/quantidade_enviar: planejadaAviamento\(num\(a\.quantidade_enviar\), fator\), quantidade_separar: separar\[i\]/);
+    expect(fonte).not.toMatch(/quantidade_separar: num\(/);
+    expect(fonte).not.toMatch(/quantidade_enviar: num\(e\.quantidade_enviar\)/);
   });
 
-  it("os 3 ramos do insumo, nas 2 fichas, usam o fator e o 'a enviar' por tamanho cai na planejada BASE", () => {
+  it("os 3 ramos do insumo, nas 2 fichas, usam o fator; o 'a enviar' sai por `fmtOuVazio` (sem planejada de reserva)", () => {
     for (const arq of ["src/components/producao/FichaTecnica.tsx", "src/components/producao/cad/CadFichaCorte.tsx"]) {
       const s = readFileSync(arq, "utf8");
       expect(s, arq).toMatch(/linhaImpressaoInsumoVinculado\(e, e\.tamanhoVinculado, (d\.)?grades, e\.fatorLoss \?\? 1\)/);
       expect(s, arq).toMatch(/planejadaInsumo\(e\.consumo, (d\.gradeTotalGeral|totalGeral), e\.fatorLoss\)/);
-      expect(s, arq).toMatch(/const planejBase = e\.consumo \* gradeSumT\(t\);/);
+      expect(s, arq).not.toMatch(/planejBase/);
       expect(s, arq).toMatch(/const planej = planejadaInsumo\(e\.consumo, gradeSumT\(t\), e\.fatorLoss\);/);
-      expect(s, arq).toMatch(/aEnviarInsumoPorTamanho\(e\.enviarPorTamanho\[t\], planejBase\)/);
+      expect(s, arq).toMatch(/fmtOuVazio\(aEnviarInsumoPorTamanho\(e\.enviarPorTamanho\[t\]\)\)/);
+      expect(s, arq).toMatch(/fmtOuVazio\(e\.quantidade_enviar\)/);
+      expect(s, arq).toMatch(/fmtOuVazio\(v\.enviar\)/);
+      expect(s, arq).toMatch(/fmtOuVazio\(a\.quantidade_separar\)/);
     }
   });
 });
