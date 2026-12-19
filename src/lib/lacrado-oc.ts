@@ -55,6 +55,12 @@ export function estruturaDifere(a: EstruturaOc, b: EstruturaOc): boolean {
 }
 
 /**
+ * As variantes (cor, apelido, peso, quantidade por cor) e a proporção do item de produto LACRADO voltam ao valor do servidor? Só enquanto o item NÃO foi
+ * recebido: no item recebido a tela as deixa editar e o banco as aceita (ele só trava a pedida e a quantidade, em qualquer status).
+ */
+export const estruturaVoltaAoServidor = (i: { status?: string | null }): boolean => i.status !== "recebido";
+
+/**
  * A grade do rascunho com a PEDIDA do servidor: recebida e defeito ficam como a pessoa digitou. Célula que a pessoa tirou volta inteira (a do servidor);
  * célula que só existe no rascunho fica com pedida 0. Não muda os objetos de entrada.
  */
@@ -95,12 +101,15 @@ function celulasPedidaDiferentes(id: string, a: GradeOc | null | undefined, b: G
  * O lacre chegou com a OC aberta (I1): só o PEDIDO do item volta ao valor do servidor — a quantidade total, a pedida de cada célula e, como a tela também
  * os trava, as variantes (cor, apelido, peso, quantidade por cor) e a proporção da grade. Recebida, defeito, valores, desconto, nome e o recebimento
  * ficam como a pessoa digitou. `desfeito` = alguma coisa voltou; `celulas` = os caminhos das células da pedida que voltaram (a tela os tira de "tocadas").
+ *
+ * `estrutura: false` = item JÁ RECEBIDO: ali a tela deixa editar cor, apelido, peso, quantidade por cor e proporção (o banco os aceita; só trava a pedida
+ * e a quantidade, em qualquer status). Então só a pedida e a quantidade voltam; as variantes e a proporção ficam como a pessoa digitou.
  */
 export function devolverPedidaAoServidor<T extends { id: string | null; qtd_total: number; grade: GradeOc } & EstruturaOc>(
-  meu: T, servidor: Pick<T, "qtd_total" | "grade"> & EstruturaOc,
+  meu: T, servidor: Pick<T, "qtd_total" | "grade"> & EstruturaOc, opcoes?: { estrutura?: boolean },
 ): { item: T; desfeito: boolean; celulas: string[] } {
   const pedido = pedidoDifere(meu, servidor);
-  const estrutura = estruturaDifere(meu, servidor);
+  const estrutura = opcoes?.estrutura !== false && estruturaDifere(meu, servidor);
   if (!pedido && !estrutura) return { item: meu, desfeito: false, celulas: [] };
   const item: T = { ...meu, qtd_total: servidor.qtd_total, grade: gradeComPedidaDaBase(meu.grade, servidor.grade) };
   if (estrutura) {
@@ -108,6 +117,19 @@ export function devolverPedidaAoServidor<T extends { id: string | null; qtd_tota
     if (servidor.grade_proporcao) item.grade_proporcao = servidor.grade_proporcao as T["grade_proporcao"];
   }
   return { item, desfeito: true, celulas: meu.id ? celulasPedidaDiferentes(meu.id, meu.grade, servidor.grade) : [] };
+}
+
+/**
+ * Conflitos pendentes SEM os da célula da PEDIDA (`item:<id>:grade:<ordem>:<tam>:pedida`) dos itens dados — os de produto lacrado, cuja pedida voltou
+ * ao valor do servidor (não há mais o que decidir). Recebida, defeito, conflito de linha, de outro item e do cabeçalho ficam.
+ */
+export function semConflitosDaPedidaDeLacrados<C extends { path: string }>(conflitos: ReadonlyArray<C>, ids: ReadonlyArray<string>): C[] {
+  if (ids.length === 0) return [...conflitos];
+  const lacrados = new Set(ids);
+  return conflitos.filter((c) => {
+    const m = /^item:([^:]+):grade:[^:]+:.+:pedida$/.exec(c.path);
+    return !(m && lacrados.has(m[1]));
+  });
 }
 
 /** Resumo de um item na LISTA de OCs: o que `motivoNaoExcluirOc` lê (status, quantidade, lacre do card do produto). Sem produto ou card = aberto. */

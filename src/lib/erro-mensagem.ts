@@ -17,8 +17,7 @@ import { chavesDoModuloDesligado, textoAcaoPrecisaDeModulos } from "@/lib/modulo
 import { mensagemInsumosIniciais } from "@/lib/insumos-iniciais";
 import { rotuloEmQualquerCatalogo } from "@/lib/exportar/campos-por-tipo";
 import { MSG_NCM_INVALIDO } from "@/lib/ncm";
-import { MOTIVO_LACRADO_SEM_PERMISSAO, textoGradeLacrada } from "@/lib/lacrado";
-import { textoCardLacradoNaoExclui, textoPedidoDifere, textoPedidoLacrado } from "@/lib/lacrado";
+import { MOTIVO_LACRADO_SEM_PERMISSAO, textoCardLacradoNaoExclui, textoGradeLacrada, textoPedidoDifere, textoPedidoLacrado } from "@/lib/lacrado";
 
 /** Texto ÚNICO de sessão expirada no app (JWT expirado do PostgREST, padrão "jwt" em inglês e a sessão ausente
  *  de `confirmarLojaAtiva` da Integração) — uma redação só para a mesma situação. */
@@ -911,6 +910,14 @@ export function textoRecusaLacradoDoProduto(code: string, msg: string, detalhe?:
     return produto ? `${produto}: ${texto}` : texto;
   }
   return null;
+}
+
+/**
+ * A recusa `lacrado_pedido_travado` quando a AÇÃO era tirar o produto da OC (desvincular ou excluir a OC): em vez do texto de "mudar o pedido",
+ * devolve o `motivo` dessa ação (o mesmo que a tela já mostra com o botão desabilitado). Outro erro = `null` (quem chama usa `mensagemErro`).
+ */
+export function mensagemRecusaTirarDaOc(e: unknown, motivo: string): string | null {
+  return getCode(e) === "42501" && /^lacrado_pedido_travado\b/.test(getMessage(e).trim()) ? motivo : null;
 }
 
 function getCode(e: any): string {

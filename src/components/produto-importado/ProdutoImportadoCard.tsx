@@ -591,7 +591,7 @@ export function ProdutoImportadoCard({
       {open && (
         <div className="border-t px-3 pb-3">
           {textoLacre && (
-            <div data-testid="aviso-grade-lacrada" className="mt-2 flex items-start gap-1.5 rounded-md border border-amber-200 bg-amber-50 px-2 py-1.5 text-xs text-amber-800">
+            <div data-testid="aviso-grade-lacrada" className="mt-2 flex items-start gap-1.5 rounded-md border border-amber-200 bg-amber-50 px-2 py-1.5 text-xs text-amber-800 dark:bg-amber-950/40 dark:text-amber-200 dark:border-amber-500/40">
               <Lock className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />
               <span>{textoLacre}</span>
             </div>
@@ -1025,6 +1025,7 @@ export function ProdutoImportadoCard({
                         oc={draft.oc ? { ...draft.oc, status: draft.oc.status === "recebido" ? "recebido" : "encomendado", valor_unitario_real: draft.oc.valor_unitario_real ?? 0 } : null}
                         podeVerValor={podeVerCustosMO}
                         conflitoPendente={conflitoPendente}
+                        lacre={draft.modeloLacre}
                         mostrarIdentidadeTravada={false}
                         onFazerPedido={onFazerPedido}
                         onVinculada={(oc) => onChange({ oc })}

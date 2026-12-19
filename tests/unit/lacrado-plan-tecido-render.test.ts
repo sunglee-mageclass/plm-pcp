@@ -192,7 +192,7 @@ describe("ModelCard — 'Limpar slot' de card (apaga o card em `modelos`) e o la
     abrirMenu(c);
     act(() => { limparSlot()!.click(); });
     await act(async () => { botaoApagar()!.click(); await espera(); await espera(); });
-    expect(toast.error).toHaveBeenCalledWith(`${DICA}.`);
+    expect(toast.error).toHaveBeenCalledWith("Este produto está fechado (Lacrado) por Bia. Reabra o lacrado para excluir.");   // o texto único de `erro-mensagem.ts`, não a frase local
     expect(invalida).toHaveBeenCalledWith({ queryKey: ["plan-tecido-modelos", "c1"] });
     expect(onChange).not.toHaveBeenCalled(); // o slot local NÃO foi esvaziado
     expect(c.textContent).toContain("VESTIDO X");
@@ -224,11 +224,13 @@ describe("fiação do PlanTecidoSheet (conferência de fonte)", () => {
   it("o funil único `patch` devolve a grade do card lacrado ao que a tela tinha", () => {
     expect(fonte).toMatch(/restaurarGradeLacradaNaArvore\(next, arvore, lacradoSet\)/);
   });
-  it("I1: a virada do lacre (outra pessoa fechou) volta SÓ a grade ao valor salvo, acerta a base e avisa por card", () => {
-    expect(fonte).toMatch(/lacradosNovos\(lacradosAntesRef\.current, lacradoSet\)/);
+  it("I1: a virada do lacre (outra pessoa fechou) volta SÓ a grade ao valor salvo, acerta a base e avisa por card (no gancho, ligado ao Sheet)", () => {
+    const gancho = readFileSync("src/components/plan-tecido/useGradeLacradaQueChega.ts", "utf8");
+    expect(gancho).toMatch(/lacradosNovos\(antesRef\.current, p\.lacradoSet\)/);
+    expect(gancho).toMatch(/p\.baseRef\.current = restaurarGradeLacradaNaArvore\(p\.baseRef\.current, fresh, ids\)\.arvore/);
+    expect(gancho).toMatch(/textoGradeDesfeitaPeloLacre\(/);
+    expect(fonte).toMatch(/useGradeLacradaQueChega\(\{/);
     expect(fonte).toMatch(/computeFreshArvore\(seed, modelosReais, salvo, modelosDb as any\[\], distOpts, listaDeCardsEmDia\(modelosEm, salvoEm\)\)/);
-    expect(fonte).toMatch(/planBaseRef\.current = restaurarGradeLacradaNaArvore\(planBaseRef\.current, fresh, ids\)\.arvore/);
-    expect(fonte).toMatch(/textoGradeDesfeitaPeloLacre\(/);
   });
   it("a recusa do banco (`lacrado_grade_travada`) no Salvar mostra o texto e relê a lista de cards", () => {
     const onError = fonte.slice(fonte.indexOf("onError: async (e: any) => {"));

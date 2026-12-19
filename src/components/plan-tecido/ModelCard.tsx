@@ -517,7 +517,7 @@ export function ModelCard({
       // Lacrado (dez/2026): o produto foi fechado DEPOIS de o diálogo abrir — o banco recusa (`lacrado_card_excluir`). Mostra a frase e relê a lista de cards: o lacre chega, "Limpar slot" passa a vir
       // desabilitado. O slot e tudo o que a pessoa digitou ficam como estão (`onChange` só roda no sucesso).
       if (ehRecusaExcluirCardLacrado(e)) {
-        toast.error(`${DICA_EXCLUIR_CARD_LACRADO}.`);
+        toast.error(mensagemErro(e, "Nao foi possivel apagar o card."));   // `erro-mensagem.ts` traduz `lacrado_card_excluir` (com quem fechou e o nome do produto)
         if (colecaoId) void qc.invalidateQueries({ queryKey: ["plan-tecido-modelos", colecaoId] });
         return;
       }
@@ -807,7 +807,7 @@ export function ModelCard({
                 único (aqui é o aviso + inputs off). */}
             {!isComprado && motivo && (
               <div
-                className="flex items-start gap-1.5 border-t bg-amber-50 px-2 py-1.5 text-[11px] text-amber-800"
+                className="flex items-start gap-1.5 border-t bg-amber-50 px-2 py-1.5 text-[11px] text-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
                 title="Este card não recebe mais mudanças do Plan. Tecido — o plano acompanha o que está no card."
               >
                 <Lock className="mt-0.5 h-3 w-3 shrink-0" />
@@ -816,7 +816,7 @@ export function ModelCard({
             )}
             {/* Lacrado (dez/2026): só a GRADE trava — o resto do card segue editável, por isso é uma faixa própria e não o "Só leitura" acima. */}
             {!isComprado && textoLacre && (
-              <div data-testid="aviso-grade-lacrada" className="flex items-start gap-1.5 border-t bg-amber-50 px-2 py-1.5 text-[11px] text-amber-800">
+              <div data-testid="aviso-grade-lacrada" className="flex items-start gap-1.5 border-t bg-amber-50 px-2 py-1.5 text-[11px] text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
                 <Lock className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />
                 <span>{textoLacre}</span>
               </div>
@@ -1156,7 +1156,7 @@ export function ModelCard({
             </AlertDialogDescription>
             {slot.modelo_id && gradeLacrada && (
               // O lacre chegou com o diálogo já aberto: o botão de apagar fica desabilitado e a frase explica (o banco recusaria de qualquer jeito).
-              <p data-testid="aviso-excluir-card-lacrado" className="flex items-start gap-1.5 rounded-md border border-amber-200 bg-amber-50 px-2 py-1.5 text-xs text-amber-800">
+              <p data-testid="aviso-excluir-card-lacrado" className="flex items-start gap-1.5 rounded-md border border-amber-200 bg-amber-50 px-2 py-1.5 text-xs text-amber-800 dark:bg-amber-950/40 dark:text-amber-200 dark:border-amber-500/40">
                 <Lock className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />
                 <span>{DICA_EXCLUIR_CARD_LACRADO}.</span>
               </p>
