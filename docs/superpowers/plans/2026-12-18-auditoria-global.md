@@ -166,3 +166,6 @@ Total: cerca de 28 h de agente (31 h no plano B), mais ~5 h de revisão. **Em pa
 
 ## Perguntas ao dono
 Nenhuma em aberto. Dois avisos, sem decisão a tomar: (a) no dia do deploy ninguém além dos administradores vê a Auditoria até você dar "Ver Auditoria" a alguém; (b) quem receber essa permissão e não puder ver custos enxerga quem mudou e quando, mas não os valores de custo e preço.
+
+## Anotação de 19/dez (veio da revisão do 64º)
+- `salvar_explosao` (migration `20261231420000`) hoje SEGUE quando o registro da Auditoria falha (bloco `EXCEPTION WHEN OTHERS THEN NULL`). Quando o Salvar mexe na baixa (envio ao corte, ou card já enviado), isso é ação crítica pela decisão do dono de 18/dez: se o registro falhar, barrar. Ajustar nesta frente, junto com a baixa ao salvar a Explosão (`700000`).
