@@ -25,7 +25,7 @@
 -- ACCEPTED-MD5 (md5 do pg_get_functiondef; as 20 NOVAS = ANTES ausente; historico_modelo = a unica que ja existia):
 --   public._auditoria_area(text)  ANTES (ausente: funcao NOVA)  DEPOIS 8ee7861b2df3a8b3aeadf4355534a1ea
 --   public._auditoria_campo_sensivel(text,text)  ANTES (ausente: funcao NOVA)  DEPOIS c6d0f759294b4f8e1aed5e37c7250587
---   public._auditoria_sem_valor(text)  ANTES (ausente: funcao NOVA)  DEPOIS 8096efee36fd0f8d37072299331ecf85
+--   public._auditoria_sem_valor(text)  ANTES (ausente: funcao NOVA)  DEPOIS be87516a15b32f29fb8982f89462f8cb
 --   public._auditoria_numjson_ok(text,text)  ANTES (ausente: funcao NOVA)  DEPOIS d123abe20477c23ca402dc51fccf635d
 --   public._auditoria_dados_mascarados(text,jsonb,integer)  ANTES (ausente: funcao NOVA)  DEPOIS 178a44acc89ac8fa82e41a2b1d8ea017
 --   public._auditoria_rotulo_ef(text,text)  ANTES (ausente: funcao NOVA)  DEPOIS 1b7467e4f96ba1ab45b4db1f10dff00d
@@ -95,7 +95,7 @@ BEGIN
   FOR r IN SELECT * FROM (VALUES
       ('public._auditoria_area(text)', '8ee7861b2df3a8b3aeadf4355534a1ea', '_auditoria_area'),
       ('public._auditoria_campo_sensivel(text,text)', 'c6d0f759294b4f8e1aed5e37c7250587', '_auditoria_campo_sensivel'),
-      ('public._auditoria_sem_valor(text)', '8096efee36fd0f8d37072299331ecf85', '_auditoria_sem_valor'),
+      ('public._auditoria_sem_valor(text)', 'be87516a15b32f29fb8982f89462f8cb', '_auditoria_sem_valor'),
       ('public._auditoria_numjson_ok(text,text)', 'd123abe20477c23ca402dc51fccf635d', '_auditoria_numjson_ok'),
       ('public._auditoria_dados_mascarados(text,jsonb,integer)', '178a44acc89ac8fa82e41a2b1d8ea017', '_auditoria_dados_mascarados'),
       ('public._auditoria_rotulo_ef(text,text)', '1b7467e4f96ba1ab45b4db1f10dff00d', '_auditoria_rotulo_ef'),
@@ -242,13 +242,16 @@ BEGIN
   -- milhar/decimal e a '/unidade' junto: 'preco 12,50/m', 'custo 1.250,00/kg'); so se poupa o que tem FORMA DE DATA (d/m, dd/mm, dd/mm/aa, dd/mm/aaaa, dia 1-31 e mes 1-12,
   -- sem digito, '/' ou ',digito' depois): 'valor de 12/05/2026', 'preco de 12/05 a 13/05'. Na duvida, esconde ('custo: 10/100'). A data e decidida por um teste ANTES do numero
   -- (lookahead no inicio), nunca por um teste no fim: o recuo do regex deixava um pedaco do valor para tras. O mesmo vale para MEDIDA (numero + cm ou mm: 'margem de costura 1,5cm', 'valor 12 mm' nao e dinheiro): outro teste ANTES do numero, ao lado do da data, senao o regex recuaria e esconderia so o '1' de '12 cm'. Numero solto dentro de nome ('Crinol 1,40m', '00001654/18.08') sem
-  -- palavra de dinheiro NAO e tocado. Pura.
+  -- palavra de dinheiro NAO e tocado.
+  -- Dois valores LIGADOS a mesma palavra de dinheiro somem juntos ('preco de 10,00 para 12,50', 'custo 10 a 12'; ligacao por para, a, por, e, '/', '->', '=>' ou seta): o 2o valor segue os mesmos
+  -- testes de data e de medida e NAO e tocado se vier seguido de contagem de pecas/rolos/caixas ('preco 10 por 12 pecas'). Traco (hifen, travessao curto ou longo), dois-pontos ou '=' entre a
+  -- palavra e o numero ('custo - 12,50', 'custo: - 12,50') tambem valem. Pura.
   IF _t IS NULL THEN
     RETURN NULL;
   END IF;
   RETURN regexp_replace(regexp_replace(regexp_replace(_t,
     '(R\$|US\$|U\$|' || chr(8364) || '|\$)\s*-?\d[0-9.,]*', '[valor oculto]', 'gi'),
-    '\m(pre[c' || chr(231) || chr(199) || ']o|custo|valor|markup|desconto|multa|frete|margem|moeda)s?\M(\s+(de|do|da|para|em|[^[:space:][:digit:][:punct:]]{1,20})){0,2}\s*[:=]?\s*[(\[]?\s*(?!(0?[1-9]|[12][0-9]|3[01])/(0?[1-9]|1[0-2])(/([0-9]{4}|[0-9]{2}))?(?![0-9/]|[.,][0-9]))(?!-?\d+([.,]\d+)?\s*(cm|mm)\M)-?\d[0-9.,]*(/[^[:space:];)]*)?', '[valor oculto]', 'gi'),
+    '\m(pre[c' || chr(231) || chr(199) || ']o|custo|valor|markup|desconto|multa|frete|margem|moeda)s?\M(\s+(de|do|da|para|em|[^[:space:][:digit:][:punct:]]{1,20})){0,2}\s*([:=' || chr(8211) || chr(8212) || '-]\s*){0,2}[(\[]?\s*(?!(0?[1-9]|[12][0-9]|3[01])/(0?[1-9]|1[0-2])(/([0-9]{4}|[0-9]{2}))?(?![0-9/]|[.,][0-9]))(?!-?\d+([.,]\d+)?\s*(cm|mm)\M)-?\d[0-9.,]*(/[^[:space:];)]*)?((\s+(para|a|por|e)\s+|\s*(/|->|=>|' || chr(8594) || ')\s*)(?!(0?[1-9]|[12][0-9]|3[01])/(0?[1-9]|1[0-2])(/([0-9]{4}|[0-9]{2}))?(?![0-9/]|[.,][0-9]))(?!-?\d+([.,]\d+)?\s*(cm|mm)\M)(?!-?\d+([.,]\d+)?\s*(pe[c' || chr(231) || ']as|pcs|p' || chr(231) || 's|rolos|caixas)\M)-?\d[0-9.,]*(/[^[:space:];)]*)?){0,3}', '[valor oculto]', 'gi'),
     '-?\d[0-9.,]*\s*(reais|real|dolares|dolar|usd|brl|eur|euros)\M', '[valor oculto]', 'gi');
 END
 $function$;
@@ -1184,7 +1187,7 @@ BEGIN
   FOR r IN SELECT * FROM (VALUES
       ('public._auditoria_area(text)', '8ee7861b2df3a8b3aeadf4355534a1ea', '_auditoria_area'),
       ('public._auditoria_campo_sensivel(text,text)', 'c6d0f759294b4f8e1aed5e37c7250587', '_auditoria_campo_sensivel'),
-      ('public._auditoria_sem_valor(text)', '8096efee36fd0f8d37072299331ecf85', '_auditoria_sem_valor'),
+      ('public._auditoria_sem_valor(text)', 'be87516a15b32f29fb8982f89462f8cb', '_auditoria_sem_valor'),
       ('public._auditoria_numjson_ok(text,text)', 'd123abe20477c23ca402dc51fccf635d', '_auditoria_numjson_ok'),
       ('public._auditoria_dados_mascarados(text,jsonb,integer)', '178a44acc89ac8fa82e41a2b1d8ea017', '_auditoria_dados_mascarados'),
       ('public._auditoria_rotulo_ef(text,text)', '1b7467e4f96ba1ab45b4db1f10dff00d', '_auditoria_rotulo_ef'),

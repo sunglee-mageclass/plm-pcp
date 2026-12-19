@@ -234,6 +234,62 @@ export const AREAS_POR_TABELA: Record<string, AreaAudit> = {
   tabela_que_nao_existe: "outros", _bkp_qualquer: "outros", "": "outros",
 };
 
+/**
+ * N3 (rodada 3): as colunas JSON PERMITIDAS (NUMJSON_SEGURAS) passam inteiras para quem não vê custos — só o NOME da chave de dentro é julgado (palavra de dinheiro). Uma chave de dinheiro
+ * nova SEM palavra de dinheiro no nome ('total', 'vl_nf', 'liquido') passaria. O teste de deriva varre as chaves de dentro (qualquer profundidade) dos dados da cópia e do histórico da
+ * Auditoria e reprova a que não estiver aqui: CONFIRA se é dinheiro (então tire a coluna de NUMJSON_SEGURAS ou ponha a palavra na regra do nome); se não for, acrescente na lista da coluna.
+ * ⚠️ Só chave de PROPRIEDADE entra: chave que é DADO (uuid de variante, tamanho '34|PPP', 'PP', ordinal '1') é filtrada por JSON_CHAVE_DE_DADO. Nada de aspas duplas nos comentários (a leitura da lista usa as aspas).
+ */
+export const JSON_CHAVE_DE_DADO: string[] = [
+  "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", // uuid de variante, cor, etiqueta
+  "^[0-9]+$", // ordinal da variante, semana
+  "^[0-9]+\\|.+$", // tamanho da grade, ex. 34 barra PPP
+  "^(PPP|PP|P|M|G|GG|GGG|XG|UN)$", // tamanho solto
+];
+
+/** Colunas JSON permitidas cujas chaves são NOME escolhido pela loja (status do kanban, seção, rótulo): regra de passagem de etapa, nunca dinheiro — não se vigiam as chaves. */
+export const JSON_CHAVEADAS_PELA_LOJA: string[] = [
+  "tenant_config.campos_editaveis", "tenant_config.confeccao_prioridade", "tenant_config.etapas_acabamento", "tenant_config.etapas_pl_kanban", "tenant_config.etapas_pl_requisitos",
+  "tenant_config.explosao_requisitos", "tenant_config.kanban_requisitos", "tenant_config.kanban_requisitos_excecoes", "tenant_config.kanban_transicoes", "tenant_config.pcp_etapas",
+  "tenant_config.revenda_campos", "tenant_config.revenda_kanban_colunas", "tenant_config.revenda_kanban_requisitos", "tenant_config.revenda_kanban_transicoes", "tenant_config.status_kanban",
+  "tenant_config.tab_labels", "tenant_config.tamanhos_grade", "tenant_config.tamanhos_sku",
+];
+
+/** Nomes de propriedade conhecidos DENTRO de cada coluna JSON permitida vigiada (fora as chaves de dado). Coluna ausente = nenhuma chave de propriedade conhecida. */
+export const JSON_CHAVES_INTERNAS: Record<string, string[]> = {
+  "cad.deficit_corte": ["baixada", "deficit", "enviada", "numero", "ordem", "tipo", "variante"],
+  "controle_qualidade.shooting_variantes": ["foto"],
+  "modelos.revisao_pendente": ["cq", "direcionamento", "kanban", "lancamentos", "terceirizados"],
+  "ocs_aviamento.nfs": ["data", "url"],
+  "ocs_etiqueta.nfs": ["data", "url"],
+  "ocs_tecido.nfs": ["data", "url"],
+  "ocs_tecido.nf_historico": ["data", "url"],
+  "producao_terceirizados.nf_entrada": ["data", "url"],
+  "producao_terceirizados.nf_saida": ["data", "url"],
+  "ocs_aviamento.parcelas_recebimento": ["data", "recebido"],
+  "ocs_etiqueta.parcelas_recebimento": ["data", "recebido"],
+  "ocs_tecido.parcelas_recebimento": ["data", "recebido"],
+  "ocs_importado.grade_detalhe": ["defeito", "pedida", "recebida"],
+  "ocs_importado_itens.grade_detalhe": ["defeito", "pedida", "recebida"],
+  "ocs_p_acabado.grade_detalhe": ["defeito", "pedida", "recebida"],
+  "ocs_p_acabado_itens.grade_detalhe": ["defeito", "pedida", "recebida"],
+  "producao_terceirizados.grade_detalhe": ["cortada", "defeito", "enviada", "recebida"],
+  "ocs_importado.variantes": ["_touched", "cor_apelido_id", "cor_id", "id", "ordem", "peso", "produto_importado_id", "qtd", "tenant_id"],
+  "ocs_importado_itens.variantes": ["_touched", "cor_apelido_id", "cor_id", "id", "ordem", "peso", "produto_importado_id", "qtd", "tenant_id"],
+  "ocs_p_acabado.variantes": ["cor_apelido_id", "cor_id", "ordem", "peso", "qtd"],
+  "ocs_p_acabado_itens.variantes": ["cor_apelido_id", "cor_id", "ordem", "peso", "qtd"],
+  "ocs_tecido_itens.rolos_planejados": ["cq_alerta", "cq_ok", "obs", "qtd"],
+  "variantes_tecido.enderecos": ["prateleira", "rua"],
+  // configuração da loja com chave FIXA (as de status/seção estão em JSON_CHAVEADAS_PELA_LOJA). 'margem' e 'markup' têm palavra de dinheiro no nome: a máscara os esconde mesmo sendo limiar/interruptor.
+  "tenant_config.direcionamento_leitura": ["limiar", "margem", "opcao4x"],
+  "tenant_config.direcionamento_regras": ["lojas", "min", "params", "pausada", "qtd", "soSeTodas", "teto", "tipo"],
+  "tenant_config.insumos_padrao": ["consumo", "cor_id", "etiqueta_id"],
+  "tenant_config.leadtime": ["etapas", "idealDias", "key", "slaServico", "tipo"],
+  "tenant_config.modules": ["armario", "cadastro", "criacao", "dashboard", "distribuicao", "entrada_saida", "etapas_pl", "financeiro", "manual", "markup", "otb", "producao", "produto_acabado", "produto_importado", "visao_geral"],
+  "tenant_config.ref_config": ["acabado", "importado", "interno", "num_digitos", "num_inicio", "partes", "sigla_familia", "sigla_taxonomia"],
+  "tenant_config.sku_config": ["cor_no_nome", "partes", "separadores"],
+};
+
 // ───────────────────────── C1 (rodada 1 da revisão): número e JSON só aparecem para quem não vê custo se estiverem numa LISTA PERMITIDA ─────────────────────────
 /**
  * Regra INVERTIDA para valor NÚMERO ou JSON no `dados` de uma linha de auditoria (a regra por NOME de coluna falha aberta: `insumos_total` não tem palavra de dinheiro e era dinheiro).

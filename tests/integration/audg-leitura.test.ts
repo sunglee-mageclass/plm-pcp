@@ -16,7 +16,7 @@ import { aplicarArquivo } from "./mig-txn";
 import { AUDG_ARQUIVOS, ROOT, dropAudgSePreciso, zeraTravas, criaUsuario, comoLogin, erroDe, tentaSql, lerArquivo, UID } from "./audg-helpers";
 import { MD5_650, MD5_650_ALTERADAS } from "./audg-leitura-md5";
 import { HISTQ_DOWN, HISTQ_MIG, HISTQ_MD5 } from "./histq-helpers";
-import { AREAS, AREAS_POR_TABELA, CASOS_CAMPO, COLUNAS_DINHEIRO, EXCECOES_DINHEIRO, NUMJSON_DINHEIRO, NUMJSON_SEGURAS, TABELAS_AUDITORIA_PENDENTE, OCS_SEGURAS, OCS_SENSIVEIS, PALAVRAS_DINHEIRO, ROTULOS_NUMERICOS_SEGUROS, TABELAS_DINHEIRO } from "../fixtures/audit-campos-sensiveis";
+import { AREAS, AREAS_POR_TABELA, CASOS_CAMPO, COLUNAS_DINHEIRO, EXCECOES_DINHEIRO, JSON_CHAVEADAS_PELA_LOJA, JSON_CHAVE_DE_DADO, JSON_CHAVES_INTERNAS, NUMJSON_DINHEIRO, NUMJSON_SEGURAS, TABELAS_AUDITORIA_PENDENTE, OCS_SEGURAS, OCS_SENSIVEIS, PALAVRAS_DINHEIRO, ROTULOS_NUMERICOS_SEGUROS, TABELAS_DINHEIRO } from "../fixtures/audit-campos-sensiveis";
 import { VERBOS } from "../fixtures/audit-verbo-casos";
 
 const MIG650 = AUDG_ARQUIVOS["650000"].mig;
@@ -2230,6 +2230,55 @@ describe.skipIf(!ehLocal)("auditoria global T4 — leitura da Auditoria (650000/
           expect(lin(await listar(c, ADM), a).dados.nome).toEqual({ de: "margem 40", para: "preço 12/m" });
         });
       });
+      // ── N2 (rodada 3): "de X para Y" e "custo - X": o SEGUNDO valor ligado à mesma palavra de dinheiro some junto; traço/dois-pontos/= entre a palavra e o número também
+      const casosN2: Array<[string, string]> = [
+        // some INTEIRO: dois valores ligados por para, a, por, e, /, ->, => ou →
+        ["preço de 10,00 para 12,50", oculto], ["preço de 10,00 a 12,50", oculto], ["custo 10,00 por 12,50", oculto], ["custo 10,00 e 12,50", oculto],
+        ["custo 12,50 / 13,50", oculto], ["preço 10,00 -> 12,50", oculto], ["preço 10,00 => 12,50", oculto], ["preço 10 → 12", oculto],
+        ["preço de 10,00 para 12,50 e 13,00", oculto], ["reajuste de preço 10 para 12,5/m", `reajuste de ${oculto}`], ["custo: 10/kg para 12/kg", oculto],
+        // traço, dois-pontos ou = entre a palavra e o número (hífen, travessão curto e longo; com e sem espaço)
+        ["custo - 12,50", oculto], ["custo: - 12,50", oculto], ["custo – 12,50", oculto], ["custo — 12,50", oculto], ["valor - 1.250,00/kg", oculto], ["preço = - 12,50", oculto], ["custo-12,50", oculto],
+        ["preço - 10,00 para 12,50", oculto],
+        // o que vem DEPOIS do valor continua com o texto
+        ["preço de 10,00 para 12,50 a partir de 12/05", `${oculto} a partir de 12/05`], ["preço 10,00 para o lote", `${oculto} para o lote`], ["custo 12,50 e frete 3", `${oculto} e ${oculto}`],
+        ["fechado com preço 12,50 para o lote", `fechado com ${oculto} para o lote`], ["REF AB12345678 preço 12,50 por peça", `REF AB12345678 ${oculto} por peça`],
+        // o que JÁ ficava à vista continua: medida (cm/mm) e data, também como segundo valor e depois do traço
+        ["preço 12,50 e margem 1 cm", `${oculto} e margem 1 cm`], ["custo 12,50 e 3 cm de margem", `${oculto} e 3 cm de margem`], ["custo 12,50 para 2,5 mm", `${oculto} para 2,5 mm`],
+        ["margem de costura - 1 cm", "margem de costura - 1 cm"], ["margem - 1,5 cm", "margem - 1,5 cm"], ["valor – 12 mm", "valor – 12 mm"], ["margem: - 1 cm", "margem: - 1 cm"],
+        ["valor - 12/05/2026", "valor - 12/05/2026"], ["preço de 12/05 a 13/05", "preço de 12/05 a 13/05"], ["custo - 31/12", "custo - 31/12"], ["preço 10,00 para 12/05", `${oculto} para 12/05`],
+        ["desconto 05/06/2026 e 07/08/2026", "desconto 05/06/2026 e 07/08/2026"],
+        // quantidade de peças/rolos depois do valor continua à vista; texto sem palavra de dinheiro não é tocado
+        ["preço 10 por 12 peças", `${oculto} por 12 peças`], ["custo 12,50 e 40 pcs", `${oculto} e 40 pcs`], ["preço 12,50 para 3 rolos", `${oculto} para 3 rolos`], ["valor 10 e 5 caixas", `${oculto} e 5 caixas`],
+        ["pedido de 40 peças e 12 rolos", "pedido de 40 peças e 12 rolos"], ["grade 34 PP 3 e 36 P 4", "grade 34 PP 3 e 36 P 4"], ["cores 12 e 14 por tamanho", "cores 12 e 14 por tamanho"],
+        ["Crinol 1,40m para 1,60m", "Crinol 1,40m para 1,60m"], ["REF AB12345678 - 40 peças", "REF AB12345678 - 40 peças"],
+        // as decisões antigas seguem: nada mudou nos casos de um valor só
+        ["preço 12/m", oculto], ["custo 1.250,00/kg", oculto], ["custo 12 m", `${oculto} m`], ["margem 40%", `${oculto}%`], ["custo R$ 12", `custo ${oculto}`],
+      ];
+      it("N2: _auditoria_sem_valor — 'de X para Y' some inteiro; 'custo - X' some; cm/mm, data, peças e rolos continuam à vista", async () => {
+        await withTx(async (c) => {
+          await prepara(c);
+          const erros: string[] = [];
+          for (const [e, s] of casosN2) {
+            const r = (await um<{ v: string }>(c, `SELECT public._auditoria_sem_valor($1) AS v`, [e])).v;
+            if (r !== s) erros.push(`${JSON.stringify(e)} → ${JSON.stringify(r)} (esperado ${JSON.stringify(s)})`);
+          }
+          expect(erros).toEqual([]);
+        });
+      });
+      it("N2: ponta a ponta no dados de quem não vê custos — nenhum dos dois valores sobra; quem vê custos recebe cru", async () => {
+        await withTx(async (c) => {
+          await cenario(c);
+          const a = await ins(c, { ts: ts(0), tab: "modelos", ent: "Modelo", dados: { observacoes: { de: "preço de 10,00 para 12,50", para: "custo - 13,75 e margem de costura 1,5 cm" } } });
+          const d = lin(await listar(c, VER), a);
+          expect(d.dados.observacoes).toEqual({ de: oculto, para: `${oculto} e margem de costura 1,5 cm` });
+          expect(d.oculto).toBe(true);
+          const j = JSON.stringify(await listar(c, VER));
+          for (const resto of ["10,00", "12,50", "13,75"]) expect(j, resto).not.toContain(resto);
+          for (const quem of ["super", ADM, VERC]) {
+            expect(lin(await listar(c, quem, { ...F31, tenant_id: T }), a).dados.observacoes, String(quem)).toEqual({ de: "preço de 10,00 para 12,50", para: "custo - 13,75 e margem de costura 1,5 cm" });
+          }
+        });
+      });
       it("nenhum pedaço do valor sobra: 'preço 12,50/m' e 'custo 1.250,00/kg' dentro de dados e da descrição de quem não vê custo", async () => {
         await withTx(async (c) => {
           await cenario(c);
@@ -2338,6 +2387,94 @@ describe.skipIf(!ehLocal)("auditoria global T4 — leitura da Auditoria (650000/
           expect(d["Cetim Rosa - Rosa · CQ observação"]).toEqual({ de: null, para: "mancha na borda" });
           expect(d["Cetim Rosa - Rosa · Preço"]).toEqual(OC);
         });
+      });
+    });
+  });
+
+
+  // ── rodada 3 (N3): o teste de deriva olha também as CHAVES de dentro dos JSON permitidos das colunas abertas
+  describe("rodada 3 (N3): chave nova dentro de um JSON permitido aparece pelo nome no teste de deriva", () => {
+    const OC = { de: null, para: null, oculto: true };
+    const lin = (r: any, id: string) => linhas(r).find((l: any) => l.id === id);
+    const DADO = JSON_CHAVE_DE_DADO.map((s) => new RegExp(s));
+    const ehDado = (k: string) => DADO.some((r) => r.test(k));
+    // palavras de dinheiro de FORA da regex da máscara: se alguém puser uma destas na lista de "seguras", o teste reprova
+    const SUSPEITAS = /^(total|saldo|liquido|bruto|vl|vlr|amount|price|cost|pago|pagamento|receita)$|^(total|saldo|vl|vlr|pago)_|_(total|saldo|vl|vlr|pago|valor|preco|custo)(_|$)/i;
+    const MASCARA = new RegExp(`(${PALAVRAS_DINHEIRO.join("|").replace(/ /g, "[ _]")})`, "i");
+
+    /** As colunas JSON permitidas (as de NUMJSON_SEGURAS que no catálogo são json/jsonb), menos as que a LOJA escolhe as chaves (status, seção). */
+    async function colunasJson(c: Client): Promise<string[]> {
+      const r = await c.query(
+        `SELECT k.relname || '.' || a.attname AS col FROM pg_class k JOIN pg_namespace n ON n.oid = k.relnamespace
+           JOIN pg_attribute a ON a.attrelid = k.oid AND a.attnum > 0 AND NOT a.attisdropped
+          WHERE n.nspname = 'public' AND k.relkind = 'r' AND format_type(a.atttypid, a.atttypmod) ~ '^jsonb?$'
+            AND (k.relname || '.' || a.attname) = ANY($1::text[]) AND NOT ((k.relname || '.' || a.attname) = ANY($2::text[]))
+          ORDER BY 1`, [NUMJSON_SEGURAS, JSON_CHAVEADAS_PELA_LOJA]);
+      return (r.rows as Array<{ col: string }>).map((x) => x.col);
+    }
+    /** Chaves de dentro (qualquer profundidade) que não são DADO (uuid, tamanho, ordinal) e não estão na lista da coluna: o que um dado novo trouxe e ninguém classificou. */
+    async function chavesNovas(c: Client): Promise<string[]> {
+      const out: string[] = [];
+      for (const col of await colunasJson(c)) {
+        const [t, a] = col.split(".");
+        const r = await c.query(
+          `WITH v AS (
+             SELECT jsonb_path_query(${a}, 'strict $.**') AS j FROM public.${t} WHERE ${a} IS NOT NULL
+             UNION ALL
+             SELECT jsonb_path_query(x, 'strict $.**') FROM (
+               SELECT dados -> '${a}' -> 'de' AS x FROM public.audit_log WHERE tabela = '${t}' AND dados ? '${a}'
+               UNION ALL SELECT dados -> '${a}' -> 'para' FROM public.audit_log WHERE tabela = '${t}' AND dados ? '${a}') s WHERE x IS NOT NULL)
+           SELECT DISTINCT k FROM (SELECT jsonb_object_keys(j) AS k FROM v WHERE jsonb_typeof(j) = 'object') z`);
+        const conhecidas = new Set(JSON_CHAVES_INTERNAS[col] ?? []);
+        for (const { k } of r.rows as Array<{ k: string }>) if (!ehDado(k) && !conhecidas.has(k)) out.push(`${col}: ${k}`);
+      }
+      return out.sort();
+    }
+
+    it("com os dados da cópia, nenhuma chave de dentro dos JSON permitidos fica sem classificação (a lista JSON_CHAVES_INTERNAS da fixture)", async () => {
+      await withTx(async (c) => {
+        await prepara(c);
+        const cols = await colunasJson(c);
+        expect(cols.length, "colunas JSON permitidas vigiadas").toBeGreaterThan(40);
+        expect(await chavesNovas(c), "chave nova dentro de JSON permitido: confira se é dinheiro; se não for, ponha em JSON_CHAVES_INTERNAS (fixture); se for, tire a coluna de NUMJSON_SEGURAS ou ponha a palavra na regra do nome").toEqual([]);
+        // toda coluna da lista de chaves existe na lista de permitidas (sem sobra)
+        const sobra = Object.keys(JSON_CHAVES_INTERNAS).filter((k) => !cols.includes(k));
+        expect(sobra, "coluna de JSON_CHAVES_INTERNAS que não é JSON permitido vigiado").toEqual([]);
+        // toda coluna que a fixture manda ignorar é mesmo permitida e JSON
+        for (const k of JSON_CHAVEADAS_PELA_LOJA) expect(NUMJSON_SEGURAS, k).toContain(k);
+      });
+    });
+
+    it("o detector PEGA: chave de dinheiro nova ('total', 'vl_nf', 'liquido') dentro de nfs, rolos e grade_detalhe aparece pelo nome; chave de dado (uuid, tamanho, ordinal) não faz barulho", async () => {
+      await withTx(async (c) => {
+        await cenario(c);
+        const VID = "7b1c1c6e-0000-4000-8000-000000000009";
+        await ins(c, { ts: ts(0), tab: "ocs_tecido", ent: "OC de Tecido", dados: { nfs: { de: null, para: [{ url: "t/a.pdf", data: "2026-12-01", total: 1250.5 }] } } });
+        await ins(c, { ts: ts(1), tab: "ocs_tecido_itens", ent: "Item da OC de Tecido", dados: { rolos_planejados: { de: null, para: [{ qtd: 40, obs: "x", vl_nf: 7.77 }] } } });
+        await ins(c, { ts: ts(2), tab: "producao_terceirizados", ent: "Serviço", dados: { grade_detalhe: { de: null, para: { [VID]: { "34|PPP": { enviada: 3, recebida: 2, liquido: 99 }, "36|PP": { enviada: 1 }, "1": { enviada: 2 }, P: { enviada: 4 } } } } } });
+        const novas = await chavesNovas(c);
+        expect(novas).toEqual(["ocs_tecido.nfs: total", "ocs_tecido_itens.rolos_planejados: vl_nf", "producao_terceirizados.grade_detalhe: liquido"]);
+      });
+    });
+
+    it("a lista é coerente com a máscara: chave segura sem palavra de dinheiro sai à vista; a que tem (margem, markup) já é escondida pelo nome; nenhuma 'suspeita' está na lista", async () => {
+      await withTx(async (c) => {
+        await prepara(c);
+        const erros: string[] = [];
+        for (const [col, chaves] of Object.entries(JSON_CHAVES_INTERNAS)) {
+          const [t, a] = col.split(".");
+          for (const k of chaves) {
+            if (SUSPEITAS.test(k)) erros.push(`${col}.${k}: nome de dinheiro na lista de seguras`);
+            const m = (await um<{ d: any }>(c, `SELECT public._auditoria_dados_mascarados($1, jsonb_build_object($2::text, jsonb_build_object('de', null, 'para', jsonb_build_object($3::text, 1)))) AS d`, [t, a, k])).d;
+            const aparece = JSON.stringify(m?.[a]?.para?.[k]) === "1";
+            if (MASCARA.test(k) === aparece) erros.push(`${col}.${k}: a máscara ${aparece ? "mostra" : "esconde"} mas o nome ${MASCARA.test(k) ? "tem" : "não tem"} palavra de dinheiro`);
+          }
+        }
+        expect(erros).toEqual([]);
+        // dentro de um JSON permitido a máscara só olha o NOME da chave (palavra de dinheiro): 'valor' some. Chave de dinheiro SEM palavra de dinheiro é o que o detector acima acusa pelo nome.
+        const m = (await um<{ d: any }>(c, `SELECT public._auditoria_dados_mascarados('ocs_tecido', '{"nfs":{"de":null,"para":[{"url":"x","valor":6}]}}'::jsonb) AS d`)).d;
+        expect(m.nfs.para[0].valor).toEqual(OC);
+        expect(m.nfs.para[0].url).toBe("x");
       });
     });
   });
