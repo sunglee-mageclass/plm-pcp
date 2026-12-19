@@ -6,7 +6,7 @@
 -- DECIDA ANTES DE VOLTAR O SITE (a 440000_down pode PARAR a volta no meio): se a 440000 esta viva e ha linha de aviamento de CAD JA CORTADO com 0 digitado (ou vazio) e planejada > 0, a 440000_down vai recusar
 --   (lossg440_down: "N linhas de CAD cortado mudariam a baixa de aviamento ao voltar") - a baixa voltaria a cair na planejada e o estoque mudaria sozinho. Este _down conta essas linhas COM A MESMA CONTA da guarda (c)
 --   da 440000_down (so linha com aviamento_id; lista: supabase/consultas/lossg_passo0_linhas.sql) e, se N > 0, PARA ANTES de mudar qualquer coisa (P0001 lossg450_down, nada muda) e explica as 2 saidas:
---   (a) aceitar que a baixa desses CADs volte a ser a planejada; (b) corrigir os dados antes. So segue com a confirmacao por SET de SESSAO com nome proprio (NAO SET LOCAL: este arquivo tem o proprio BEGIN):
+--   (a) aceitar que a baixa desses CADs volte a ser a planejada; (b) conferir linha a linha com o dono e corrigir os dados antes (NA VOLTA NAO use lossg_manter_estoque.sql: com a 440000 viva ele nao grava nada, e gravar a planejada mudaria o estoque na hora; na lista, "baixa_hoje" e a regra ANTIGA, para onde a volta leva). So segue com a confirmacao por SET de SESSAO com nome proprio (NAO SET LOCAL: este arquivo tem o proprio BEGIN):
 --   psql -v ON_ERROR_STOP=1 -c "SET app.confirmo_baixa_voltar_450000='sim'" -f <este arquivo>. A 440000_down pedira a confirmacao dela (app.confirmo_baixa_voltar_440000): sao duas, de proposito.
 -- FACA A VOLTA INTEIRA, SEM PAUSA: depois deste _down e do SITE antigo no ar, enquanto a 430000/440000 ainda estiverem vivas, o site antigo nao salva a Explosao em card com linha vazia
 --   (explosao_versao_antiga: ele manda numero em linha NULL) e um Salvar do Sheet troca o vazio pela planejada (a 430000 desligada grava o que a tela manda). Nao deixe a volta pela metade.
@@ -56,7 +56,7 @@ BEGIN
        WHERE ca.aviamento_id IS NOT NULL
          AND COALESCE(NULLIF(ca.quantidade_separar, 0), ca.quantidade_enviar, 0) <> COALESCE(ca.quantidade_separar, 0);
       IF n_para > 0 THEN
-        RAISE EXCEPTION 'lossg450_down: % linha(s) de aviamento de CAD ja cortado (0 digitado ou vazio, com planejada > 0) fariam a 440000_down PARAR e a baixa de estoque mudar sozinha - decida ANTES de voltar o site: (a) aceitar que a baixa volte a ser a planejada ou (b) corrigir os dados (lista: supabase/consultas/lossg_passo0_linhas.sql). Para seguir, confirme com um SET de SESSAO (nao SET LOCAL): psql -v ON_ERROR_STOP=1 -c "SET app.confirmo_baixa_voltar_450000=''sim''" -f <este arquivo>; a 440000_down pedira a confirmacao dela (app.confirmo_baixa_voltar_440000); nada mudou', n_para USING ERRCODE = 'P0001';
+        RAISE EXCEPTION 'lossg450_down: % linha(s) de aviamento de CAD ja cortado (0 digitado ou vazio, com planejada > 0) fariam a 440000_down PARAR e a baixa de estoque mudar sozinha - decida ANTES de voltar o site: (a) aceitar que a baixa volte a ser a planejada ou (b) corrigir os dados com o dono (lista: supabase/consultas/lossg_passo0_linhas.sql; na volta NAO use lossg_manter_estoque.sql). Para seguir, confirme com um SET de SESSAO (nao SET LOCAL): psql -v ON_ERROR_STOP=1 -c "SET app.confirmo_baixa_voltar_450000=''sim''" -f <este arquivo>; a 440000_down pedira a confirmacao dela (app.confirmo_baixa_voltar_440000); nada mudou', n_para USING ERRCODE = 'P0001';
       END IF;
     END IF;
   END IF;

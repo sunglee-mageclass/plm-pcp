@@ -10,7 +10,7 @@
 --                             so entram grupos em que alguma linha tem numero (vazio = ninguem conferiu = fora da lista)
 --   planejada_gravada         o que a planejada gravada vale (aviamento: soma das linhas; insumo: a quantidade planejada) - e o numero que a volta poria no lugar do conferido
 --   por_tamanho               so insumo: o "a enviar por tamanho" (jsonb em texto), quando preenchido (ele conta como conferencia)
---   difere_da_planejada       verdadeiro quando conferido e planejada_gravada sao diferentes: sao as linhas que a troca mudaria
+--   difere_da_planejada       verdadeiro quando conferido e planejada_gravada sao diferentes: e so uma pista (o Sheet grava a planejada RECALCULADA na hora, nao a gravada). Guarde a lista INTEIRA, sem filtrar por esta coluna
 --   cad_id                    para conferir no banco
 -- Ordem: loja, REF, tipo, item, variante/cor.
 SELECT x.*
