@@ -582,13 +582,27 @@ d("5. Auditoria recusando: o servidor para no primeiro erro e nunca deixa o usu�
       await forca(c, `NOT (tabela = 'user_roles' AND acao = 'criar' AND descricao LIKE '%"tenant_admin"')`); // o 'user' que o GoTrue grava no createUser passa; o papel do handler não
       const m = await msg(roda("admin", "createTenantUser", { email: "recusa-audg@teste.com", password: "123456", nome: "Recusa", tenant_id: T, role: "tenant_admin", salvar_id: SV }, SUPER));
       expect(m.startsWith("auditoria_obrigatoria: user_roles")).toBe(true);
-      expect(m).toMatch(/O usuário não foi criado\.$/);
+      expect(m).toBe("auditoria_obrigatoria: user_roles — o usuário não foi criado.");
       expect(await n(c, "SELECT 1 FROM auth.users WHERE email = 'recusa-audg@teste.com'")).toBe(0);
       expect(await n(c, "SELECT 1 FROM public.users WHERE email = 'recusa-audg@teste.com'")).toBe(0);
       // o que o desfazer apagou saiu com o super admin e o mesmo clique
       const ls = await porClique(c, SV);
       expect(chaves(ls)).toContain("users:excluir");
       for (const l of ls) expect(l.user_id).toBe(SUPER);
+    });
+  });
+
+  it("criar usuário com o CADASTRO (users) recusado: o papel que o Auth já gravou sai COM o autor antes do login — nada de cascata 'de sistema'", async () => {
+    await withTx(async (c) => {
+      await preparaComAuditoria(c);
+      await forca(c, "NOT (tabela = 'users' AND acao = 'criar')");
+      const m = await msg(roda("admin", "createTenantUser", { email: "semcad-audg@teste.com", password: "123456", nome: "Sem cadastro", tenant_id: T, role: "user", salvar_id: SV }, SUPER));
+      expect(m).toBe("auditoria_obrigatoria: users — o usuário não foi criado.");
+      expect(await n(c, "SELECT 1 FROM auth.users WHERE email = 'semcad-audg@teste.com'")).toBe(0);
+      expect(await n(c, "SELECT 1 FROM public.audit_log WHERE origem = 'sistema' AND acao = 'excluir' AND tabela IN ('users','user_roles')")).toBe(0);
+      const ls = await porClique(c, SV);
+      expect(chaves(ls)).toEqual(["user_roles:excluir"]); // só o papel do GoTrue, apagado com o super admin e o clique
+      expect(ls[0].user_id).toBe(SUPER);
     });
   });
 

@@ -483,7 +483,8 @@ describe("E. criar usuário: o que ficou pela metade é desfeito COM autor, e o 
     const mod = await modulo("admin");
     const e: any = await roda(mod, "createTenantUser", { email: "n@x.com", password: "123456", nome: "N", tenant_id: LOJA, role: "tenant_admin" }).catch((x) => x);
     expect(e.message.startsWith("auditoria_obrigatoria: user_roles")).toBe(true);
-    expect(e.message).toMatch(/O usuário não foi criado\.$/);
+    // na CRIAÇÃO não há "papel anterior": a nota da troca de papel não aparece
+    expect(e.message).toBe("auditoria_obrigatoria: user_roles — o usuário não foi criado.");
   });
 
   it("o desfazer também falha (users recusado): NÃO apaga o login do Auth (a cascata dele não tem autor) e avisa 'criado pela metade'", async () => {
@@ -503,11 +504,38 @@ describe("E. criar usuário: o que ficou pela metade é desfeito COM autor, e o 
     expect(h.clientes[0].chamadas).not.toContain("auth:deleteUser");
   });
 
-  it("users recusado na criação: só o login recém-criado (que ainda não tem linha no banco) é desfeito", async () => {
-    h.falha = "insert:users";
-    const mod = await modulo("admin");
-    await expect(roda(mod, "createTenantUser", { email: "n@x.com", password: "123456", nome: "N", tenant_id: LOJA, role: "user" })).rejects.toThrow(/falha de teste/);
-    expect(h.clientes[0].chamadas).toEqual(["auth:createUser", "insert:users", "auth:deleteUser"]);
+  for (const { arq, nome, data } of [
+    { arq: "admin", nome: "createTenantUser", data: { email: "n@x.com", password: "123456", nome: "N", tenant_id: LOJA, role: "user" } },
+    { arq: "tenant", nome: "createStoreUser", data: { nome: "N", email: "n@x.com", password: "123456" } },
+  ]) {
+    it(`${nome}: cadastro (users) recusado → o papel que o Auth já gravou sai COM autor ANTES do login (a cascata do Auth não tem autor), e o erro é o do banco`, async () => {
+      h.falha = "insert:users";
+      h.erroMsg = "auditoria_obrigatoria: users";
+      const mod = await modulo(arq);
+      const e: any = await roda(mod, nome, data).catch((x) => x);
+      expect(e.message).toBe("auditoria_obrigatoria: users — o usuário não foi criado.");
+      expect(h.clientes[0].chamadas).toEqual(["auth:createUser", "insert:users", "delete:user_roles", "auth:deleteUser"]);
+    });
+    it(`${nome}: cadastro recusado E o papel não pôde ser apagado → NÃO apaga o login e diz qual login ficou sem cadastro`, async () => {
+      h.falha = ["insert:users", "delete:user_roles"];
+      const mod = await modulo(arq);
+      const e: any = await roda(mod, nome, data).catch((x) => x);
+      expect(e.message).toMatch(new RegExp(`falha de teste — falha de teste — o login \\(${ALVO}\\) ficou no Auth sem cadastro: peça a um administrador para removê-lo\\.`));
+      expect(e.message).not.toMatch(/exclua-o na lista/); // não há linha de usuário na lista
+      expect(h.clientes[0].chamadas).not.toContain("auth:deleteUser");
+    });
+    it(`${nome}: cadastro recusado E o Auth não apagou o login → o aviso diz que o login ficou`, async () => {
+      h.falha = ["insert:users", "auth:deleteUser"];
+      const mod = await modulo(arq);
+      const e: any = await roda(mod, nome, data).catch((x) => x);
+      expect(e.message).toMatch(/ficou no Auth sem cadastro/);
+    });
+  }
+  it("o desfazer do papel recusado com o cadastro JÁ gravado: a mensagem manda excluir na lista (aí há linha na lista)", async () => {
+    h.falha = ["select:user_roles", "delete:user_roles"];
+    const mod = await modulo("tenant");
+    const e: any = await roda(mod, "createStoreUser", { nome: "N", email: "n@x.com", password: "123456" }).catch((x) => x);
+    expect(e.message).toMatch(/criado pela metade: exclua-o na lista/);
   });
 });
 

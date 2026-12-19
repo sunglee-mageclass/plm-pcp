@@ -54,8 +54,9 @@ export const createStoreUser = createServerFn({ method: "POST" })
       ativo: true,
     });
     if (uErr) {
-      await db.auth.admin.deleteUser(uid);
-      throw new Error(uErr.message);
+      // O banco recusou o cadastro: desfaz o login recém-criado COM autor (o papel que o Auth já gravou sai antes; a cascata do Auth não tem autor).
+      const sobra = await desfazerUsuarioCriado(db, uid, false);
+      throw new Error(`${uErr.message} — ${sobra ?? "o usuário não foi criado."}`);
     }
     // O papel "user" (o `handle_new_user` do Auth já pode ter gravado): garante 1 só papel, sem nunca ficar sem.
     try {
@@ -63,7 +64,8 @@ export const createStoreUser = createServerFn({ method: "POST" })
     } catch (e: any) {
       // Compensa: sem papel o usuário não acessa nada. Desfaz papel + users + auth (com autor, nesta ordem).
       const sobra = await desfazerUsuarioCriado(db, uid);
-      throw new Error(sobra ? `${e.message} ${sobra}` : `${e.message} O usuário não foi criado.`);
+      const bruto = e?.bruto ?? e?.message ?? "Erro ao gravar o papel.";
+      throw new Error(`${bruto} — ${sobra ?? "o usuário não foi criado."}`);
     }
     return { id: uid };
   });

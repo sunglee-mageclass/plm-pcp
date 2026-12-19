@@ -70,6 +70,17 @@ export function supabaseAdminComo(userId: string, salvarId?: unknown) {
 // Agora cada passo para no primeiro erro, com a mensagem do banco NO COMEÇO (a tela traduz pelo prefixo) e, quando há estado
 // parcial, uma frase dizendo o que ficou. `db` é sempre o cliente COM AUTOR (`supabaseAdminComo`).
 
+/** Erro de troca de papel: `bruto` é o texto do banco (a tela traduz pelo COMEÇO da mensagem); `nota` diz o que ficou gravado. */
+export class ErroDePapel extends Error {
+  constructor(
+    readonly bruto: string,
+    readonly nota: string,
+  ) {
+    super(`${bruto} — ${nota}`);
+    this.name = 'ErroDePapel';
+  }
+}
+
 /**
  * Deixa o usuário com UM só papel (`papel`) sem nunca ficar sem nenhum: grava o novo ANTES de apagar os antigos.
  * Falhou ao gravar o novo → nada foi apagado (o antigo continua). Falhou ao apagar um antigo → desfaz o novo que acabou de gravar
@@ -77,12 +88,12 @@ export function supabaseAdminComo(userId: string, salvarId?: unknown) {
  */
 export async function garantirPapelUnico(db: any, userId: string, papel: string): Promise<void> {
   const { data: atuais, error: eLer } = await db.from('user_roles').select('id, role').eq('user_id', userId);
-  if (eLer) throw new Error(`${eLer.message} — nenhum papel foi alterado.`);
+  if (eLer) throw new ErroDePapel(eLer.message, 'nenhum papel foi alterado.');
   const linhas = (atuais ?? []) as { id: string; role: string }[];
   const jaTem = linhas.some((r) => r.role === papel);
   if (!jaTem) {
     const { error } = await db.from('user_roles').insert({ user_id: userId, role: papel });
-    if (error) throw new Error(`${error.message} — nenhum papel foi apagado; o papel anterior foi mantido.`);
+    if (error) throw new ErroDePapel(error.message, 'nenhum papel foi apagado; o papel anterior foi mantido.');
   }
   for (const antigo of linhas.filter((r) => r.role !== papel)) {
     const { error } = await db.from('user_roles').delete().eq('id', antigo.id);
@@ -94,22 +105,26 @@ export async function garantirPapelUnico(db: any, userId: string, papel: string)
           ? 'o papel novo ficou gravado junto com o anterior: confira o usuário.'
           : 'o papel novo foi desfeito e o anterior foi mantido.';
       }
-      throw new Error(`${error.message} — ${nota}`);
+      throw new ErroDePapel(error.message, nota);
     }
   }
 }
 
 /**
  * Desfaz um usuário que foi criado mas não ficou completo: apaga papel e `users` COM o autor e só então o login do Auth (apagar o
- * login antes levaria as linhas por cascata, sem autor). Devolve a frase do que deu errado, ou null se desfez tudo.
+ * login antes levaria as linhas por cascata, sem autor). `temCadastro` = a linha de `users` chegou a ser gravada (false quando foi
+ * ela mesma que o banco recusou). Devolve a frase do que ficou, ou null se desfez tudo.
  */
-export async function desfazerUsuarioCriado(db: any, uid: string): Promise<string | null> {
+export async function desfazerUsuarioCriado(db: any, uid: string, temCadastro = true): Promise<string | null> {
+  const sobraLogin = `o login (${uid}) ficou no Auth sem cadastro: peça a um administrador para removê-lo.`;
   const r = await db.from('user_roles').delete().eq('user_id', uid);
-  if (r.error) return `${r.error.message} — o usuário ficou criado pela metade: exclua-o na lista.`;
-  const u = await db.from('users').delete().eq('id', uid);
-  if (u.error) return `${u.error.message} — o usuário ficou criado pela metade: exclua-o na lista.`;
+  if (r.error) return `${r.error.message} — ${temCadastro ? 'o usuário ficou criado pela metade: exclua-o na lista.' : sobraLogin}`;
+  if (temCadastro) {
+    const u = await db.from('users').delete().eq('id', uid);
+    if (u.error) return `${u.error.message} — o usuário ficou criado pela metade: exclua-o na lista.`;
+  }
   const a = await db.auth.admin.deleteUser(uid);
-  if (a.error) return `${a.error.message} — o login do usuário não foi apagado: exclua-o na lista.`;
+  if (a.error) return `${a.error.message} — ${sobraLogin}`;
   return null;
 }
 
