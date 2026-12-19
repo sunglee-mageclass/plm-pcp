@@ -6,10 +6,10 @@ import type { Client } from "pg";
 import { existsSync, readFileSync } from "node:fs";
 import { hasDb, ehBancoLocal, withTx, um, TENANT_TESTE as T } from "./db";
 import { aplicarArquivo } from "./mig-txn";
-import { aplicaAudg, audgViva, ROOT, zeraTravas } from "./audg-helpers";
+import { aplicaAudg, audgViva, desfazAudgDepoisDe, AUDG_ARQUIVOS, ROOT, zeraTravas } from "./audg-helpers";
 import { aplicaLossg, LOSSG_ARQUIVOS, LOSSG_REG, LOSSG_SUCESSORAS, voltaLossgDepoisDe, md5LossgSucessor } from "./lossg-helpers";
 import {
-  aplicaBxe, voltaBxeSePreciso, bxeViva, BXE_ARQ, BXE_ANTES, BXE_DEPOIS, BXE_NOVAS, SIG_BXE_SALVAR, SIG_BXE_BAIXAR, SIG_BXE_MET, SIG_BXE_AVI, SIG_BXE_ETQ,
+  aplicaBxe, voltaBxeSePreciso, dropBxeSePreciso, bxeViva, BXE_ARQ, BXE_ANTES, BXE_DEPOIS, BXE_NOVAS, SIG_BXE_SALVAR, SIG_BXE_BAIXAR, SIG_BXE_MET, SIG_BXE_AVI, SIG_BXE_ETQ,
 } from "./bxe-helpers";
 import { chama, falha, ok, preparo, usuarios, comoQuem, montaProduto, conta, enviadoDeVerdade, G_TEC, U_LEITOR, type Prod } from "./bxe-fixture";
 
@@ -50,8 +50,8 @@ describe("700000 — arquivos (sem banco)", () => {
   const mig = () => lerArq(BXE_ARQ.mig);
   const down = () => lerArq(BXE_ARQ.down);
 
-  it("existem a ida e o `_down`, cada um com 1 BEGIN e 1 COMMIT em linha própria", () => {
-    for (const rel of [BXE_ARQ.mig, BXE_ARQ.down]) {
+  it("existem a ida, o `_down` e o `_down_drop` (M-5), cada um com 1 BEGIN e 1 COMMIT em linha própria", () => {
+    for (const rel of [BXE_ARQ.mig, BXE_ARQ.down, BXE_ARQ.drop]) {
       expect(existsSync(ROOT + rel), rel).toBe(true);
       const txt = lerArq(rel);
       expect((txt.match(/^BEGIN;$/gm) ?? []).length, `${rel} BEGIN`).toBe(1);
@@ -100,7 +100,7 @@ describe("700000 — arquivos (sem banco)", () => {
   });
 
   it("RAISE das mensagens que o front traduz (explosao_*, conflito_versao, bxe*) só em ASCII; nenhum RAISE das funções NOVAS leva acento", () => {
-    for (const txt of [mig(), down()]) {
+    for (const txt of [mig(), down(), lerArq(BXE_ARQ.drop)]) {
       for (const m of txt.matchAll(/RAISE EXCEPTION '((?:explosao_|conflito_versao|bxe)[^']*)'/g)) expect(m[1], m[0]).toMatch(/^[\x20-\x7e]*$/);
     }
     const novas = mig().slice(mig().indexOf("-- 5 funcoes NOVAS"), mig().indexOf("-- 5 funcoes TROCADAS"));
@@ -297,6 +297,87 @@ describe.skipIf(!RODA)("700000 — ida/volta (txn revertida)", () => {
 });
 
 // ======================================================================================================================================
+// 2b · RODADA 1 · M-5: o `_down_drop` da 700000 (apaga as 5 NOVAS) e a remoção total da Auditoria
+// ======================================================================================================================================
+describe.skipIf(!RODA)("700000 · rodada 1 — `_down_drop` (M-5): apaga as 5 funções NOVAS depois do `_down`", () => {
+  const existem = async (c: Client) => {
+    const r: boolean[] = [];
+    for (const s of NOVAS) r.push((await md5De(c, s)) !== null); // uma consulta por vez no mesmo cliente
+    return r;
+  };
+
+  it("recusa com a 700000 VIVA (`bxe700x_viva`) e nada some; depois do `_down` apaga as 5 NOVAS e SÓ elas; repetido é no-op; a ida volta a subir", async () => {
+    await withTx(async (c) => {
+      await aplicaBxe(c);
+      const e = await tenta(c, BXE_ARQ.drop);
+      expect(e?.code).toBe("P0001");
+      expect(e?.message).toMatch(/^bxe700x_viva:/);
+      expect(await existem(c), "nada foi apagado").toEqual([true, true, true, true, true]);
+      for (const sig of CINCO) expect(await md5De(c, sig), `${sig} segue no DEPOIS`).toBe(BXE_DEPOIS[sig]);
+
+      await voltaBxeSePreciso(c);
+      expect(await existem(c), "o `_down` deixa as 5 NOVAS (inertes)").toEqual([true, true, true, true, true]);
+      expect(await tenta(c, BXE_ARQ.drop)).toBeNull();
+      expect(await existem(c), "o `_down_drop` apaga as 5").toEqual([false, false, false, false, false]);
+      for (const sig of CINCO) expect(await md5De(c, sig), `${sig} fica no ANTES (o drop não mexe nas 5 trocadas)`).toBe(BXE_ANTES[sig]);
+      expect(await tenta(c, BXE_ARQ.drop), "2ª vez = no-op").toBeNull();
+
+      await aplicarArquivo(c, BXE_ARQ.mig); // a ida sobe de novo, do zero
+      await zeraTravas(c);
+      expect(await bxeViva(c)).toBe(true);
+    });
+  });
+
+  it("recusa quem CITA as novas (`bxe700x_em_uso`, varre o texto — comentário inclusive) e texto de outra frente numa delas (`bxe700x_texto`); nada muda em nenhum dos 2 casos", async () => {
+    await withTx(async (c) => {
+      await aplicaBxe(c);
+      await voltaBxeSePreciso(c);
+      await preparo(c, () => c.query(`create function public.zz_bxe_cita() returns int language sql as $$ select 1 /* usa _explosao_baixa_conta( */ $$`));
+      const e1 = await tenta(c, BXE_ARQ.drop);
+      expect(e1?.code).toBe("P0001");
+      expect(e1?.message).toMatch(/^bxe700x_em_uso: 1 funcao/);
+      expect(await existem(c)).toEqual([true, true, true, true, true]);
+      await preparo(c, () => c.query(`drop function public.zz_bxe_cita()`));
+
+      const def = (await um<{ d: string }>(c, `select pg_get_functiondef(to_regprocedure($1)) d`, [SIG_FOTO])).d;
+      await preparo(c, () => c.query(def.replace("\nAS $function$\n", "\nAS $function$\n  -- outra frente\n")));
+      expect(await md5De(c, SIG_FOTO)).not.toBe(BXE_NOVAS[SIG_FOTO]);
+      const e2 = await tenta(c, BXE_ARQ.drop);
+      expect(e2?.code).toBe("P0001");
+      expect(e2?.message).toMatch(/^bxe700x_texto:/);
+      expect(await existem(c)).toEqual([true, true, true, true, true]);
+    });
+  });
+
+  it("a remoção TOTAL da Auditoria: com as 5 NOVAS vivas (mesmo depois do `_down`) o `_down_drop` da 610000 recusa (`audg610x_em_uso`); depois do `_down_drop` da 700000 NÃO recusa por causa da baixa", async () => {
+    await withTx(async (c) => {
+      await aplicaBxe(c);
+      await voltaBxeSePreciso(c); // 700000_down
+      // com o gancho AUDG_TXN os blocos seguintes (passagem do passado, leitura...) citam as funções da 610000 e travariam este teste por outro motivo: saem primeiro (só estas 2 linhas mudam com o gancho)
+      await desfazAudgDepoisDe(c, "620000");
+      const a650 = AUDG_ARQUIVOS["650000"];
+      if (existsSync(ROOT + a650.down) && (await md5De(c, "public.auditoria_listar(jsonb,jsonb,integer)")) !== null) {
+        await aplicarArquivo(c, a650.down);
+        await zeraTravas(c);
+      }
+      await aplicarArquivo(c, AUDG_ARQUIVOS["620000"].down); // 620000_down
+      await zeraTravas(c);
+      await c.query("SELECT set_config('app.confirmo_apagar_auditoria_base', 'sim', false)");
+      try {
+        const e = await tenta(c, AUDG_ARQUIVOS["610000"].drop!);
+        expect(e?.code).toBe("P0001");
+        expect(e?.message, "só a `_explosao_baixa_registrar` (inerte) cita `_audit_acao`").toMatch(/^audg610x_em_uso: 1 funcao/);
+        expect(await tenta(c, BXE_ARQ.drop)).toBeNull(); // 700000_down_drop
+        expect(await tenta(c, AUDG_ARQUIVOS["610000"].drop!), "610000_down_drop deixa de recusar por causa da baixa").toBeNull();
+        expect(await md5De(c, "public._audit_acao(text,text,text,uuid,uuid,text,jsonb,boolean)"), "a base da Auditoria saiu").toBeNull();
+      } finally {
+        await c.query("SELECT set_config('app.confirmo_apagar_auditoria_base', '', false)");
+      }
+    });
+  });
+});
+
+// ======================================================================================================================================
 // 3 · O DETECTOR (D7): a conta por cor contra a consulta do Passo 0
 // ======================================================================================================================================
 /** A consulta 1 do Passo 0 (.superpowers/sdd/2026-12-18-deploy-b/t0-baixa-consulta-passo0.sql), sem os joins de loja/produto: o ORÁCULO do detector (copiada aqui para o teste não depender de pasta fora do git).
@@ -329,9 +410,10 @@ WITH env AS (
     FULL JOIN bx b ON b.cad_id = e.cad_id AND b.variante_tecido_id = e.variante_tecido_id
     FULL JOIN fl f ON f.cad_id = coalesce(e.cad_id, b.cad_id) AND f.variante_tecido_id = coalesce(e.variante_tecido_id, b.variante_tecido_id)
 )
-SELECT c.tenant_id, c.id AS cad_id, c.modelo_id, k.variante_tecido_id, coalesce(vt.nome_variante, k.variante_tecido_id::text) AS variante,
+SELECT c.tenant_id, c.id AS cad_id, c.modelo_id, k.variante_tecido_id, coalesce(nullif(concat_ws(' - ', nullif(btrim(vt.nome_variante), ''), cr.nome, ap.nome), ''), 'Sem cor') AS variante,
        k.enviada::float8 AS enviada, k.baixada::float8 AS baixada, k.falta::float8 AS falta, round(k.enviada - (k.baixada + k.falta), 2)::float8 AS diferenca
   FROM conta k JOIN public.cad c ON c.id = k.cad_id LEFT JOIN public.variantes_tecido vt ON vt.id = k.variante_tecido_id
+  LEFT JOIN public.cores cr ON cr.id = vt.cor_id LEFT JOIN public.cores_apelido ap ON ap.id = vt.cor_apelido_id
  WHERE abs(round(k.enviada - (k.baixada + k.falta), 2)) >= 0.01
  ORDER BY c.id, variante, k.variante_tecido_id`;
 
@@ -374,7 +456,7 @@ describe.skipIf(!RODA)("700000 — o detector contra a consulta do Passo 0 (dado
         const tem = p.cores.map((x: any) => ({ variante: x.variante, enviada: arredonda(Number(x.enviada)), baixada: arredonda(Number(x.baixada)), falta: arredonda(Number(x.falta)), diferenca: arredonda(Number(x.diferenca)) }));
         const ord = (a: any, b: any) => (a.variante + a.diferenca).localeCompare(b.variante + b.diferenca);
         expect(tem.sort(ord)).toEqual(esperado.sort(ord));
-        for (const x of p.cores) expect(Object.keys(x).sort()).toEqual(["baixada", "diferenca", "enviada", "falta", "variante"]);
+        for (const x of p.cores) expect(Object.keys(x).sort()).toEqual(["baixada", "diferenca", "enviada", "falta", "variante", "variante_tecido_id"]);
       }
       const nCores = lista.reduce((s, p) => s + p.cores.length, 0);
       const liquido = arredonda(lista.flatMap((p) => p.cores).reduce((s, x) => s + Number(x.diferenca), 0));
@@ -427,7 +509,7 @@ describe.skipIf(!RODA)("700000 — o detector com dados montados (a conta por co
       await preparo(c, () => c.query(`update public.cad_tecido_variantes set metragem_enviada = 120 where id = $1`, [p.v.v1.ctv]));
       const d = await divergencia(c, p);
       expect(d.cores).toHaveLength(1);
-      expect(d.cores[0]).toEqual({ variante: p.v.v1.nome, enviada: 120, baixada: 100, falta: 0, diferenca: 20 });
+      expect(d.cores[0]).toEqual({ variante_tecido_id: p.v.v1.variante, variante: p.v.v1.nome, enviada: 120, baixada: 100, falta: 0, diferenca: 20 });
       // volta a metragem e mexe no livro (o ledger não tem escala fixa: dá para chegar em meio centavo)
       await preparo(c, () => c.query(`update public.cad_tecido_variantes set metragem_enviada = 100 where id = $1`, [p.v.v1.ctv]));
       const livro = (delta: number) => preparo(c, () => c.query(`update public.estoque_tecido_baixas set quantidade = quantidade + $3::numeric where cad_id = $1 and variante_tecido_id = $2`, [p.cad, p.v.v1.variante, delta]));
@@ -471,7 +553,7 @@ describe.skipIf(!RODA)("700000 — o detector com dados montados (a conta por co
       const p = await enviadoDeVerdade(c, g());
       await preparo(c, () => c.query(`delete from public.cad_tecido_variantes where id = $1`, [p.v.v2.ctv]));
       const d = await divergencia(c, p);
-      expect(d.cores).toEqual([{ variante: p.v.v2.nome, enviada: 0, baixada: 50, falta: 0, diferenca: -50 }]);
+      expect(d.cores).toEqual([{ variante_tecido_id: p.v.v2.variante, variante: p.v.v2.nome, enviada: 0, baixada: 50, falta: 0, diferenca: -50 }]);
     });
   });
 
@@ -510,7 +592,7 @@ describe.skipIf(!RODA)("700000 — o detector com dados montados (a conta por co
       expect(ids).not.toContain(bom.cad);
       expect(ids).not.toContain(outro);
       const meu = lista.find((x) => x.cad_id === ruim.cad);
-      expect(meu.cores).toEqual([{ variante: ruim.v.v1.nome, enviada: 130, baixada: 100, falta: 0, diferenca: 30 }]);
+      expect(meu.cores).toEqual([{ variante_tecido_id: ruim.v.v1.variante, variante: ruim.v.v1.nome, enviada: 130, baixada: 100, falta: 0, diferenca: 30 }]);
       expect(ids, "ordenada por produto").toEqual([...ids].sort());
     });
   });

@@ -26,6 +26,8 @@ const semDiferenca = (cores: any[]) => cores.every((x) => Math.abs(Number(x.dife
 // Os casos que mudam o MAPA por tamanho pelo payload NÃO se aplicam à `salvar_explosao`: o gravador de insumo (`_salvar_explosao_etiqueta_enviar_core`) não escreve `enviar_por_tamanho` (decisão do coordenador:
 // a Explosão NÃO passa a gravar o mapa e as `_core` não mudam). Para eles a comparação é provada DIRETO na foto (`_explosao_baixa_foto`), sem passar por `salvar_explosao` — ver o bloco "mapa por tamanho" mais abaixo.
 const comMapaNoPayload = (c: CasoBaixa) => c.rascunho.insumosPorTamanho !== undefined;
+// M-2 (rodada 1 da revisão): na METRAGEM vazio e 0 são iguais (a tela coage vazio a 0; salvar sem mexer não pode pedir confirmação). O caso "tecido: gravado NULL e payload 0" da fixture já diz `muda: false`
+// (o coordenador a atualizou junto com a 700000); o laço abaixo prova esse veredito no banco, como o de todos os outros casos.
 const CASOS_SALVAR = CASOS_BAIXA.filter((c) => !comMapaNoPayload(c));
 const CASOS_MAPA = CASOS_BAIXA.filter(comMapaNoPayload);
 
@@ -695,11 +697,170 @@ describe.skipIf(!RODA)("700000 — o registro da baixa (D6)", () => {
       expect(r.baixa).toEqual({ refeita: true, mudou: true });
       ok(await salva(c, p, mudaA1(p, 4), false));
       ok(await chama(c, `select public.baixar_estoque_tecido_corte($1::uuid, null::integer)`, [p.cad]));
-      expect(soBaixa(await auditoriaExplosao(c, p)).map((x) => x.verbo)).toEqual(["alterou_baixa", "refez_baixa"]);
+      expect(soBaixa(await auditoriaExplosao(c, p)).map((x) => x.verbo).sort(), "os 2 registros da txn têm o MESMO created_at: a ordem física não conta").toEqual(["alterou_baixa", "refez_baixa"]);
       // sem tecido nenhum (revenda de verdade)
       const g2: Gravado = { tecido: [], aviamentos: [{ chave: "a1", linhas: [3] }], insumos: [{ chave: "e1", enviar: 1, porTamanho: null }] };
       const q = await montaProduto(c, g2);
       expect(ok(await salva(c, q, mudaA1(q, 9), true))[0].r.baixa).toEqual({ refeita: true, mudou: true });
+    });
+  });
+});
+
+// ======================================================================================================================================
+// 4 · RODADA 1 da revisão (Opus, 19/dez): I-1 nome da cor, M-1 cores de mesmo rótulo, M-2 metragem vazia = 0
+// ======================================================================================================================================
+describe.skipIf(!RODA)("700000 · rodada 1 — o nome da cor no registro e no aviso (I-1), cores de mesmo rótulo (M-1), metragem vazia = 0 (M-2)", () => {
+  const UUID_EM_TEXTO = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
+  const G3: Gravado = { ...G_TEC, tecido: [{ chave: "v1", metragem: 100, folhas: 10 }, { chave: "v2", metragem: 50, folhas: 5 }, { chave: "v3", metragem: 30, folhas: 3 }] };
+  // como a cópia real é: `nome_variante` VAZIO (1431 das 1449 cores) — o nome vem da cor e do apelido; a v3 não tem nem cor
+  const SEM_NOME = { v1: { nome: null, cor: "BXE Azul", apelido: "Marinho" }, v2: { nome: null, cor: "BXE Verde" }, v3: { nome: null } };
+  const tecido3 = (p: Prod, m1: number, m2: number, m3: number) => payloadDe(p, { ...P_ESTAVEL, tecido: { v1: { metragem: m1, folhas: 10 }, v2: { metragem: m2, folhas: 5 }, v3: { metragem: m3, folhas: 3 } } });
+  const divergencia = async (c: import("pg").Client, p: Prod) => (await um<{ d: any }>(c, `select public._explosao_baixa_divergencia($1::uuid) d`, [p.cad])).d;
+
+  it("I-1: cor com `nome_variante` vazio — o REGISTRO usa o nome pela cor e apelido (nunca o UUID) e o AVISO (conta, detector e RPC da loja) traz o mesmo rótulo e o id da cor", async () => {
+    await withTx(async (c) => {
+      await pronto(c);
+      const p = await enviadoDeVerdade(c, G3, { variantes: SEM_NOME });
+      expect(p.v.v1.nome).toBe("BXE Azul - Marinho");
+      expect(p.v.v2.nome).toBe("BXE Verde");
+      expect(p.v.v3.nome).toBe("Sem cor");
+
+      ok(await salva(c, p, tecido3(p, 120, 70, 40), true));
+      const [reg] = soBaixa(await auditoriaExplosao(c, p));
+      expect(reg.verbo).toBe("alterou_baixa");
+      for (const [k, de, para] of [["v1", 100, 120], ["v2", 50, 70], ["v3", 30, 40]] as const) {
+        expect(reg.dados[`${p.artigoNome} · ${p.v[k].nome} — enviada (m)`], `enviada ${k}`).toEqual({ de, para });
+        expect(reg.dados[`${p.artigoNome} · ${p.v[k].nome} — baixada (m)`], `baixada ${k}`).toEqual({ de, para });
+      }
+      expect(Object.keys(reg.dados).filter((k) => UUID_EM_TEXTO.test(k)), "nenhum rótulo do registro é um UUID").toEqual([]);
+
+      // a conta (interna): rótulo legível e o id da cor ao lado
+      const cores = await conta(c, p.cad);
+      expect(cores.map((x) => x.variante).sort()).toEqual(["BXE Azul - Marinho", "BXE Verde", "Sem cor"]);
+      for (const x of cores) expect(x.variante_tecido_id, "a conta devolve o id da cor").toBe(Object.values(p.v).find((v) => v.nome === x.variante)!.variante);
+
+      // o AVISO: a metragem mexida por fora (a Sheet antiga) deixa as 3 divergentes
+      await preparo(c, () => c.query(`update public.cad_tecido_variantes set metragem_enviada = metragem_enviada + 10 where id = any($1::uuid[])`, [[p.v.v1.ctv, p.v.v2.ctv, p.v.v3.ctv]]));
+      const d = await divergencia(c, p);
+      expect(d.cores.map((x: any) => x.variante).sort()).toEqual(["BXE Azul - Marinho", "BXE Verde", "Sem cor"]);
+      for (const x of d.cores) {
+        expect(Object.keys(x).sort(), "as chaves do aviso: as de antes + o id da cor").toEqual(["baixada", "diferenca", "enviada", "falta", "variante", "variante_tecido_id"]);
+        expect(x.variante_tecido_id).toBe(Object.values(p.v).find((v) => v.nome === x.variante)!.variante);
+        expect(Number(x.diferenca)).toBe(10);
+      }
+      const lista = ok(await chama(c, `select public.explosao_baixa_divergencias() r`))[0].r as any[];
+      const meu = lista.find((x) => x.cad_id === p.cad);
+      expect(meu, "a RPC da loja lista o produto").toBeTruthy();
+      expect(meu.cores.map((x: any) => x.variante).sort()).toEqual(["BXE Azul - Marinho", "BXE Verde", "Sem cor"]);
+      for (const x of meu.cores) expect(x.variante_tecido_id).toBe(Object.values(p.v).find((v) => v.nome === x.variante)!.variante);
+      expect(JSON.stringify(meu), "nenhum texto do aviso é um UUID").not.toMatch(new RegExp(`"variante":"${UUID_EM_TEXTO.source}"`));
+    });
+  });
+
+  it("I-1: cor COM `nome_variante` e sem cor: o rótulo é o nome (como antes); nome + cor + apelido = os três ligados por ' - ' (a mesma regra do aviamento)", async () => {
+    await withTx(async (c) => {
+      await pronto(c);
+      const p = await enviadoDeVerdade(c, G3, { variantes: { v1: { nome: "Fosco" }, v2: { nome: "Fosco", cor: "BXE Preto", apelido: "Noite" }, v3: { nome: "  ", cor: "BXE Cinza" } } });
+      expect(p.v.v1.nome).toBe("Fosco");
+      expect(p.v.v2.nome).toBe("Fosco - BXE Preto - Noite");
+      expect(p.v.v3.nome).toBe("BXE Cinza");
+      expect((await conta(c, p.cad)).map((x) => x.variante).sort()).toEqual(["BXE Cinza", "Fosco", "Fosco - BXE Preto - Noite"]);
+    });
+  });
+
+  it("M-1: duas cores com o MESMO rótulo — o registro guarda as DUAS (a 2ª ganha ' (2)', como na foto do aviamento) e o aviso as separa", async () => {
+    await withTx(async (c) => {
+      await pronto(c);
+      const p = await enviadoDeVerdade(c, G_TEC, { variantes: { v1: { nome: "IGUAL" }, v2: { nome: "IGUAL" } } });
+      ok(await salva(c, p, payloadDe(p, { ...P_ESTAVEL, tecido: { v1: { metragem: 120, folhas: 10 }, v2: { metragem: 70, folhas: 5 } } }), true));
+      const [reg] = soBaixa(await auditoriaExplosao(c, p));
+      // a ordem estável é a do id da cor (como o `row_number` da foto do aviamento, que ordena por id)
+      const [primeira, segunda] = [p.v.v1, p.v.v2].sort((a, b) => (a.variante < b.variante ? -1 : 1));
+      const valores = (v: (typeof p.v)[string]) => (v === p.v.v1 ? { de: 100, para: 120 } : { de: 50, para: 70 });
+      const base = `${p.artigoNome} · IGUAL`;
+      expect(reg.dados[`${base} — enviada (m)`], "1ª cor").toEqual(valores(primeira));
+      expect(reg.dados[`${base} (2) — enviada (m)`], "2ª cor").toEqual(valores(segunda));
+      expect(reg.dados[`${base} — baixada (m)`]).toEqual(valores(primeira));
+      expect(reg.dados[`${base} (2) — baixada (m)`]).toEqual(valores(segunda));
+      expect(Object.keys(reg.dados).filter((k) => /— (enviada|baixada) \(m\)$/.test(k)), "nenhuma cor sumiu: 2 cores × (enviada, baixada)").toHaveLength(4);
+
+      // o aviso: as duas divergem e os rótulos são diferentes entre si
+      await preparo(c, () => c.query(`update public.cad_tecido_variantes set metragem_enviada = metragem_enviada + 10 where id = any($1::uuid[])`, [[p.v.v1.ctv, p.v.v2.ctv]]));
+      const d = await divergencia(c, p);
+      expect(d.cores.map((x: any) => x.variante)).toEqual(["IGUAL", "IGUAL (2)"]);
+      expect(d.cores.map((x: any) => x.variante_tecido_id)).toEqual([primeira.variante, segunda.variante]);
+    });
+  });
+
+  it("M-1: com 3 cores de mesmo rótulo o sufixo segue (2), (3) pela ordem do id; a cor que só existe DEPOIS (metragem 0 → 31, sem baixa antes) não embaralha os rótulos das outras", async () => {
+    await withTx(async (c) => {
+      await pronto(c);
+      const g: Gravado = { ...G_TEC, tecido: [{ chave: "v1", metragem: 10, folhas: 1 }, { chave: "v2", metragem: 20, folhas: 1 }, { chave: "v3", metragem: 0, folhas: 1 }] };
+      const p = await enviadoDeVerdade(c, g, { variantes: { v1: { nome: "IGUAL" }, v2: { nome: "IGUAL" }, v3: { nome: "IGUAL" } } });
+      ok(await salva(c, p, tecido3(p, 11, 21, 31), true));
+      const [reg] = soBaixa(await auditoriaExplosao(c, p));
+      const base = `${p.artigoNome} · IGUAL`;
+      const ordem = [p.v.v1, p.v.v2, p.v.v3].sort((a, b) => (a.variante < b.variante ? -1 : 1));
+      const valores = (v: (typeof p.v)[string]) => (v === p.v.v1 ? { de: 10, para: 11 } : v === p.v.v2 ? { de: 20, para: 21 } : { de: 0, para: 31 });
+      ["", " (2)", " (3)"].forEach((suf, i) => {
+        expect(reg.dados[`${base}${suf} — enviada (m)`], `enviada${suf}`).toEqual(valores(ordem[i]));
+        expect(reg.dados[`${base}${suf} — baixada (m)`], `baixada${suf}`).toEqual(valores(ordem[i]));
+      });
+      expect(Object.keys(reg.dados).filter((k) => /— (enviada|baixada) \(m\)$/.test(k))).toHaveLength(6);
+    });
+  });
+
+  it("M-2: metragem vazia e 0 são IGUAIS na foto; o Salvar sem mexer (vazio → 0, como a tela manda) passa sem confirmar e confirmar vira `refez_baixa` sem linhas", async () => {
+    await withTx(async (c) => {
+      await pronto(c);
+      const g: Gravado = { ...G_TEC, tecido: [{ chave: "v1", metragem: 100, folhas: 10 }, { chave: "v3", metragem: null, folhas: 4 }] };
+      const p = await enviadoDeVerdade(c, g);
+      const k = `t:${p.v.v3.ctv}`;
+      const f0 = await foto(c, p.cad);
+      expect(Number(f0[k]), "a foto guarda 0 onde a metragem é vazia (nunca null)").toBe(0);
+      const distinto = async () => (await um<{ d: boolean }>(c, `select $1::jsonb is distinct from $2::jsonb d`, [JSON.stringify(f0), JSON.stringify(await foto(c, p.cad))])).d;
+      await preparo(c, () => c.query(`update public.cad_tecido_variantes set metragem_enviada = 0 where id = $1`, [p.v.v3.ctv]));
+      expect(await distinto(), "NULL → 0 não é mudança").toBe(false);
+      await preparo(c, () => c.query(`update public.cad_tecido_variantes set metragem_enviada = null where id = $1`, [p.v.v3.ctv]));
+      expect(await distinto(), "0 → NULL também não").toBe(false);
+      await preparo(c, () => c.query(`update public.cad_tecido_variantes set metragem_enviada = 0.01 where id = $1`, [p.v.v3.ctv]));
+      expect(await distinto(), "um centavo é mudança").toBe(true);
+      await preparo(c, () => c.query(`update public.cad_tecido_variantes set metragem_enviada = null where id = $1`, [p.v.v3.ctv]));
+
+      // o Salvar de hoje da tela: a v3 vazia vai como 0
+      const pay = payloadDe(p, { ...P_ESTAVEL, tecido: { v1: { metragem: 100, folhas: 10 }, v3: { metragem: 0, folhas: 4 } } });
+      const livro0 = (await estado(c, p)).livro;
+      const r1 = ok(await salva(c, p, pay, false))[0].r;
+      expect(r1.baixa, "sem mudança de quantidade: nada refeito, nada pedido").toEqual({ refeita: false, mudou: false });
+      expect((await estado(c, p)).livro).toEqual(livro0);
+      expect(soBaixa(await auditoriaExplosao(c, p))).toHaveLength(0);
+      const r2 = ok(await salva(c, p, pay, true))[0].r;
+      expect(r2.baixa).toEqual({ refeita: true, mudou: false });
+      const aud = soBaixa(await auditoriaExplosao(c, p));
+      expect(aud).toHaveLength(1);
+      expect(aud[0].verbo).toBe("refez_baixa");
+      expect(aud[0].dados, "nenhuma linha: nada mudou na baixa").toEqual({});
+    });
+  });
+
+  it("M-2: aviamento e insumo seguem com vazio ≠ 0 (só a metragem trata vazio como 0)", async () => {
+    await withTx(async (c) => {
+      await pronto(c);
+      const p = await montaProduto(c, { ...G_TEC, aviamentos: [{ chave: "a1", linhas: [20] }], insumos: [{ chave: "e1", enviar: 300, porTamanho: null }] });
+      const f0 = await foto(c, p.cad);
+      await preparo(c, async () => {
+        await c.query(`update public.cad_aviamentos set quantidade_separar = null where id = any($1::uuid[])`, [p.a.a1.rows]);
+        await c.query(`update public.cad_etiquetas set quantidade_enviar = null where id = $1`, [p.e.e1.id]);
+      });
+      const fNull = await foto(c, p.cad);
+      await preparo(c, async () => {
+        await c.query(`update public.cad_aviamentos set quantidade_separar = 0 where id = any($1::uuid[])`, [p.a.a1.rows]);
+        await c.query(`update public.cad_etiquetas set quantidade_enviar = 0 where id = $1`, [p.e.e1.id]);
+      });
+      const fZero = await foto(c, p.cad);
+      const dif = async (a: unknown, b: unknown) => (await um<{ d: boolean }>(c, `select $1::jsonb is distinct from $2::jsonb d`, [JSON.stringify(a), JSON.stringify(b)])).d;
+      expect(await dif(fNull, fZero), "vazio ≠ 0 em aviamento/insumo").toBe(true);
+      expect(await dif(f0, fNull)).toBe(true);
     });
   });
 });

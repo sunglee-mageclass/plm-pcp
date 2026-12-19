@@ -3,6 +3,7 @@
 -- Salvar depois de enviado volta a gravar sem confirmar e sem refazer a baixa; as 3 estreitas voltam a aceitar produto enviado; a ordem das travas volta a ser a de antes.
 -- As 5 funcoes NOVAS (_explosao_baixa_foto / _conta / _divergencia / explosao_baixa_divergencias / _registrar) FICAM no catalogo, INERTES: nenhuma funcao as chama depois desta volta e NENHUMA delas cita os helpers da 420000
 -- (o _down da 420000 recusa enquanto outra funcao os cita). O site novo (que le explosao_baixa_divergencias) sai ANTES desta volta. Baixas refeitas e registros gravados FICAM.
+-- OPCIONAL, DEPOIS desta volta: 20261231700000_explosao_baixa_ao_salvar_down_drop.sql apaga as 5 funcoes novas (necessario antes do _down_drop da 610000 da Auditoria, que recusa enquanto a _explosao_baixa_registrar existir).
 -- So catalogo, qualquer hora, idempotente (cada funcao aceita o DEPOIS ou o proprio ANTES). Guarda bxe700_down (P0001, nada muda): texto diferente = outra frente mexeu por cima. LIFO: SITE -> ESTE -> 430000_down -> 420000_down.
 -- Aplicar fora de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>. NUNCA \i dentro de BEGIN...ROLLBACK.
 SET client_encoding = 'UTF8';
@@ -18,7 +19,7 @@ DECLARE
   v text;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-      ('public.salvar_explosao(uuid,jsonb,jsonb,jsonb,integer,boolean)', 'd7849ee9f7515a4bce1fef719df8dde4', 'b745e9ad4cd9b0407d016bc686d59c32'),
+      ('public.salvar_explosao(uuid,jsonb,jsonb,jsonb,integer,boolean)', 'd7849ee9f7515a4bce1fef719df8dde4', '220e8dc770609975faa51f15d21a226b'),
       ('public.baixar_estoque_tecido_corte(uuid,integer)', '479cdb6b622619c568872ec6de81f556', 'dda4d222f3117ee89d33b27215aeecb1'),
       ('public.salvar_explosao_metragem(uuid,jsonb,integer)', 'c113acb773c52f6d0b5e334e00cbc251', '8ef396958f9307dd1113edc0adcc94d6'),
       ('public.salvar_explosao_aviamento_separar(uuid,jsonb,integer)', '0cbf27161f527e91b13a1e625884ec3e', '367e4c76b6881f3bd0ffbd0376c916a2'),
@@ -262,7 +263,7 @@ DECLARE
   i int := 0;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-      ('public.salvar_explosao(uuid,jsonb,jsonb,jsonb,integer,boolean)', 'd7849ee9f7515a4bce1fef719df8dde4', 'b745e9ad4cd9b0407d016bc686d59c32'),
+      ('public.salvar_explosao(uuid,jsonb,jsonb,jsonb,integer,boolean)', 'd7849ee9f7515a4bce1fef719df8dde4', '220e8dc770609975faa51f15d21a226b'),
       ('public.baixar_estoque_tecido_corte(uuid,integer)', '479cdb6b622619c568872ec6de81f556', 'dda4d222f3117ee89d33b27215aeecb1'),
       ('public.salvar_explosao_metragem(uuid,jsonb,integer)', 'c113acb773c52f6d0b5e334e00cbc251', '8ef396958f9307dd1113edc0adcc94d6'),
       ('public.salvar_explosao_aviamento_separar(uuid,jsonb,integer)', '0cbf27161f527e91b13a1e625884ec3e', '367e4c76b6881f3bd0ffbd0376c916a2'),

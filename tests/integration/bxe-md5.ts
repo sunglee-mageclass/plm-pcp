@@ -8,16 +8,16 @@ export const MD5_700_ANTES: Record<string, string> = {
   "public.salvar_explosao_etiqueta_enviar(uuid,jsonb,integer)": "cbe72977377fe1d243e89aae65fdab74",
 };
 export const MD5_700_DEPOIS: Record<string, string> = {
-  "public.salvar_explosao(uuid,jsonb,jsonb,jsonb,integer,boolean)": "b745e9ad4cd9b0407d016bc686d59c32",
+  "public.salvar_explosao(uuid,jsonb,jsonb,jsonb,integer,boolean)": "220e8dc770609975faa51f15d21a226b",
   "public.baixar_estoque_tecido_corte(uuid,integer)": "dda4d222f3117ee89d33b27215aeecb1",
   "public.salvar_explosao_metragem(uuid,jsonb,integer)": "8ef396958f9307dd1113edc0adcc94d6",
   "public.salvar_explosao_aviamento_separar(uuid,jsonb,integer)": "367e4c76b6881f3bd0ffbd0376c916a2",
   "public.salvar_explosao_etiqueta_enviar(uuid,jsonb,integer)": "dcecd52a92d317b42a0e749a6d6e27f8",
 };
 export const MD5_700_NOVAS: Record<string, string> = {
-  "public._explosao_baixa_foto(uuid)": "87a7eaf985cbe4c5d4f59f7f1a6539e6",
-  "public._explosao_baixa_conta(uuid[])": "4fe6e2582db9a690ed160c2102c93820",
-  "public._explosao_baixa_divergencia(uuid)": "611e678bb6623310833423b8999bb145",
-  "public.explosao_baixa_divergencias()": "d5a7ed5cc8e1e035534235f126e15f5a",
-  "public._explosao_baixa_registrar(uuid,boolean,jsonb,jsonb,jsonb)": "6fd04a1b744417fcfcd6209acad42f06",
+  "public._explosao_baixa_foto(uuid)": "e923923954fef22f0c6b45939f3cdd9a",
+  "public._explosao_baixa_conta(uuid[])": "4ec2357d2fca48ba7045ce2fd3317b30",
+  "public._explosao_baixa_divergencia(uuid)": "be7d5ef97877bc79bff1a3b2e5ee2dbf",
+  "public.explosao_baixa_divergencias()": "a944027e839848bb171daba24c07bfd4",
+  "public._explosao_baixa_registrar(uuid,boolean,jsonb,jsonb,jsonb)": "4055b78466a9a9b1fa4b32bdb1c8e97a",
 };

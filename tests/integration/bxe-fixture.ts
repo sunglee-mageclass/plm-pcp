@@ -97,7 +97,11 @@ export type Prod = {
   e: Record<string, { id: string; etiqueta: string; nome: string }>;
   artigo: string; artigoNome: string; spareAvi: string;
 };
-export type Opc = { enviado?: boolean; estoque?: Record<string, number> | number };
+/** Como a variante do tecido é cadastrada (default: só `nome_variante = "BXE-<chave>"`, sem cor). `nome: null` = `nome_variante` vazio (o caso real: 1431 das 1449 cores da cópia); `cor`/`apelido` criam as linhas de `cores`/`cores_apelido`. */
+export type VarOpc = { nome?: string | null; cor?: string | null; apelido?: string | null };
+export type Opc = { enviado?: boolean; estoque?: Record<string, number> | number; variantes?: Record<string, VarOpc> };
+/** O rótulo que a Auditoria e o aviso mostram para a cor do tecido: a MESMA regra do aviamento (`_explosao_foto`): nome, cor e apelido que existirem, ligados por " - "; nada = "Sem cor". Nunca o UUID. */
+export const rotuloCor = (v: VarOpc): string => [v.nome, v.cor, v.apelido].map((x) => (x ?? "").trim()).filter(Boolean).join(" - ") || "Sem cor";
 
 /** Monta um produto da Loja Teste a partir do `Gravado` (tecido com estoque recebido, aviamentos e insumos). Default: ENVIADO (`enviado_corte = true`), estoque 1000 m por cor. */
 export async function montaProduto(c: Client, g: Gravado, o: Opc = {}): Promise<Prod> {
@@ -116,8 +120,21 @@ export async function montaProduto(c: Client, g: Gravado, o: Opc = {}): Promise<
       let ordem = 0;
       for (const t of g.tecido) {
         ordem++;
-        const nome = `BXE-${t.chave}`;
-        const variante = await id(`insert into public.variantes_tecido (tenant_id, artigo_id, nome_variante) values ($1, $2, $3) returning id`, [T, p.artigo, nome]);
+        const vo: VarOpc = o.variantes?.[t.chave] ?? { nome: `BXE-${t.chave}` };
+        const nome = rotuloCor(vo); // o rótulo esperado da cor nos textos (registro e aviso)
+        let corId: string | null = null;
+        let apelidoId: string | null = null;
+        if (vo.cor) {
+          corId = await id(`insert into public.cores (tenant_id, nome) values ($1, $2) on conflict (tenant_id, nome) do update set nome = excluded.nome returning id`, [T, vo.cor]);
+          if (vo.apelido) {
+            apelidoId = await id(
+              `insert into public.cores_apelido (tenant_id, nome, cor_base_id) values ($1, $2, $3) on conflict (tenant_id, cor_base_id, nome) do update set nome = excluded.nome returning id`,
+              [T, vo.apelido, corId]);
+          }
+        }
+        const variante = await id(
+          `insert into public.variantes_tecido (tenant_id, artigo_id, nome_variante, cor_id, cor_apelido_id) values ($1, $2, $3, $4, $5) returning id`,
+          [T, p.artigo, vo.nome ?? null, corId, apelidoId]);
         const est = typeof o.estoque === "number" ? o.estoque : (o.estoque?.[t.chave] ?? 1000);
         await c.query(`insert into public.ocs_tecido_itens (oc_tecido_id, artigo_id, variante_tecido_id, quantidade_pedida, quantidade_recebida) values ($1,$2,$3,$4,$4)`, [oc, p.artigo, variante, est]);
         const ctv = await id(`insert into public.cad_tecido_variantes (cad_tecido_id, variante_tecido_id, ordem, metragem_enviada, quantidade_folhas) values ($1,$2,$3,$4,$5) returning id`, [ct, variante, ordem, t.metragem, t.folhas]);
@@ -207,7 +224,7 @@ export const G_TEC: Gravado = {
 };
 export const P_ESTAVEL: Payload = { tecido: {}, aviamentos: {}, insumos: {} };
 /** Produto que fez o PRIMEIRO envio de verdade (o livro existe): nasce não enviado e a confirmação o envia (precisa do JWT do comum: `usuarios`). */
-export async function enviadoDeVerdade(c: Client, g: Gravado = G_TEC, o: { estoque?: Record<string, number> | number } = {}): Promise<Prod> {
+export async function enviadoDeVerdade(c: Client, g: Gravado = G_TEC, o: { estoque?: Record<string, number> | number; variantes?: Record<string, VarOpc> } = {}): Promise<Prod> {
   const p = await montaProduto(c, g, { enviado: false, ...o });
   ok(await salva(c, p, payloadDe(p, P_ESTAVEL), true));
   return p;

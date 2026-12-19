@@ -21,6 +21,8 @@ import { MD5_700_ANTES, MD5_700_DEPOIS, MD5_700_NOVAS } from "./bxe-md5";
 export const BXE_ARQ = {
   mig: "supabase/migrations/20261231700000_explosao_baixa_ao_salvar.sql",
   down: "supabase/rollback/20261231700000_explosao_baixa_ao_salvar_down.sql",
+  /** OPCIONAL, DEPOIS do `_down`: apaga as 5 funções NOVAS (M-5 da revisão: sem ele o `_down_drop` da 610000 da Auditoria recusa, `audg610x_em_uso`). */
+  drop: "supabase/rollback/20261231700000_explosao_baixa_ao_salvar_down_drop.sql",
 };
 export const BXE_ANTES = MD5_700_ANTES;
 export const BXE_DEPOIS = MD5_700_DEPOIS;
@@ -73,6 +75,24 @@ export async function voltaBxeSePreciso(c: Client): Promise<void> {
   exigeBancoLocal();
   try {
     await aplicarArquivo(c, BXE_ARQ.down);
+  } finally {
+    await zeraTravas(c);
+  }
+}
+
+/** Alguma das 5 NOVAS existe no catálogo (mesmo inerte, depois do `_down`)? */
+export async function bxeNovasExistem(c: Client): Promise<boolean> {
+  for (const sig of Object.keys(BXE_NOVAS)) if ((await md5De(c, sig)) !== null) return true;
+  return false;
+}
+
+/** Desfaz NESTA txn a 700000 por inteiro: o `_down` e depois o `_down_drop` (as 5 NOVAS saem do catálogo). No-op se o arquivo do drop não existe ou se não há nada a apagar. */
+export async function dropBxeSePreciso(c: Client): Promise<void> {
+  await voltaBxeSePreciso(c);
+  if (!existsSync(ROOT + BXE_ARQ.drop) || !(await bxeNovasExistem(c))) return;
+  exigeBancoLocal();
+  try {
+    await aplicarArquivo(c, BXE_ARQ.drop);
   } finally {
     await zeraTravas(c);
   }

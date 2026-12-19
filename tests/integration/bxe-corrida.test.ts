@@ -15,7 +15,7 @@ const RODA = hasDb && ehBancoLocal();
 type Alvo = { cad: string; rev: number };
 const ESPERA_ADVISORY = "SELECT wait_event_type AS t, wait_event AS e FROM pg_stat_activity WHERE pid = $1";
 
-async function abre(): Promise<{ a: Client; b: Client; pidA: number }> {
+async function abre(): Promise<{ a: Client; b: Client; pidA: number; pidB: number }> {
   const a = new Client({ connectionString: dbUrl()!, ssl: false });
   const b = new Client({ connectionString: dbUrl()!, ssl: false });
   await a.connect();
@@ -24,7 +24,8 @@ async function abre(): Promise<{ a: Client; b: Client; pidA: number }> {
   await b.query("BEGIN");
   for (const x of [a, b]) await x.query("SET LOCAL lock_timeout = '15s'");
   const pidA = (await um<{ p: number }>(a, "SELECT pg_backend_pid() AS p")).p; // lido ANTES (a conexão ocupada enfileira consultas)
-  return { a, b, pidA };
+  const pidB = (await um<{ p: number }>(b, "SELECT pg_backend_pid() AS p")).p;
+  return { a, b, pidA, pidB };
 }
 async function fecha(...xs: Client[]) {
   for (const x of xs) {
@@ -116,4 +117,113 @@ describe.skipIf(!RODA)("700000 — RF-5 Salvar confirmado × Reverter o corte (2
     expect(codigo(r.b)).toBe("ok");
     expect(codigo(r.a)).toBe("ok");
   }, 60000);
+});
+
+// ======================================================================================================================================
+// RODADA 1 da revisão · M-3: o Salvar SEM versão (`_rev_base` nulo) também tranca a linha do produto
+// ======================================================================================================================================
+// Sem versão o 64º não trancava a linha (`_explosao_check_rev` sai na hora): um envio de outra pessoa que terminasse DEPOIS da leitura do `enviado_corte` deixava este Salvar gravar quantidade sem refazer a baixa.
+// Agora a linha do produto é trancada (FOR UPDATE) mesmo sem versão, e a leitura que decide vem DEPOIS da trava (o envio que terminou vira P0409 `conflito_versao`).
+// ORDEM ÚNICA DE TRAVAS (CLAUDE.md, inv. 8: card → CAD → linha do cad → …): `salvar_explosao` NÃO pega a chave do card nem a do CAD; pega só a trava do corte da loja (quando enviado ou `_enviar`) e DEPOIS a linha do
+// produto — a mesma posição da linha com versão. Nenhuma espera dele vai da linha para uma chave: sem ciclo com o envio (card → CAD → linha), o Reverter (corte → CAD → linha) nem o Reenviar (corte → linha).
+/** Um produto NÃO enviado da Loja Teste (dado da cópia, só lido): o que o envio de outra pessoa está para enviar. */
+async function alvoNaoEnviado(a: Client): Promise<Alvo> {
+  const r = await a.query(`select k.id, k.rev from public.cad k where k.tenant_id = $1 and not coalesce(k.enviado_corte, false) order by k.id limit 1`, [T]);
+  expect(r.rows[0], "a Loja Teste da cópia precisa de 1 produto NÃO enviado").toBeTruthy();
+  return { cad: r.rows[0].id, rev: Number(r.rows[0].rev) };
+}
+const SALVAR_SEM_VERSAO = `select public.salvar_explosao($1::uuid, '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, null::integer, false)`;
+const SALVAR_SEM_VERSAO_ENVIANDO = `select public.salvar_explosao($1::uuid, '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, null::integer, true)`;
+const FUNDO_ABERTO = (cad: string) => ["SELECT 1 FROM public.cad WHERE id = $1 FOR UPDATE", [cad]] as const;
+
+describe.skipIf(!RODA)("700000 · rodada 1 — M-3: Salvar sem versão tranca a linha do produto (2 conexões)", () => {
+  it("B segura a linha do produto (o envio de outra pessoa no meio): o Salvar SEM versão de A ESPERA a linha e termina quando B solta; sem a trava, A passaria por cima do envio", async () => {
+    const { a, b, pidA } = await abre();
+    try {
+      await aplicaBxe(a);
+      await a.query("SET LOCAL lock_timeout = '15s'");
+      await usuarios(a);
+      const al = await alvoNaoEnviado(a);
+      await b.query(...FUNDO_ABERTO(al.cad)); // B = o envio de outra pessoa (a linha do produto trancada)
+      const pa = a.query(SALVAR_SEM_VERSAO, [al.cad]);
+      pa.catch(() => {});
+      const esperou = await esperaAdvisory(b, pidA);
+      await b.query("ROLLBACK"); // o envio termina: A segue
+      const ra = await Promise.allSettled([pa]);
+      expect(esperou, "A parou numa trava (a linha do produto que B segura)").toBe(true);
+      expect(codigo(ra[0]), "A terminou depois que B soltou").toBe("ok");
+    } finally {
+      await fecha(a, b);
+    }
+  }, 60000);
+
+  it("controle: COM versão A também espera a linha (a trava de sempre); o P0409 `conflito_versao` aparece quando a versão não confere", async () => {
+    const { a, b, pidA } = await abre();
+    try {
+      await aplicaBxe(a);
+      await a.query("SET LOCAL lock_timeout = '15s'");
+      await usuarios(a);
+      const al = await alvoNaoEnviado(a);
+      await b.query(...FUNDO_ABERTO(al.cad));
+      const pa = a.query(`select public.salvar_explosao($1::uuid, '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, $2::integer, false)`, [al.cad, al.rev + 1000]);
+      pa.catch(() => {});
+      const esperou = await esperaAdvisory(b, pidA);
+      await b.query("ROLLBACK");
+      const ra = await Promise.allSettled([pa]);
+      expect(esperou).toBe(true);
+      expect(codigo(ra[0]), "versão que não confere").toBe("P0409");
+    } finally {
+      await fecha(a, b);
+    }
+  }, 60000);
+
+  it("ordem de travas: o envio (card → CAD → linha) e o Reverter/Reenviar (corte → linha) NÃO travam em ciclo com o Salvar sem versão — nenhum 40P01/55P03, nas duas ordens", async () => {
+    // (1) A (Salvar sem versão, não enviado) termina PRIMEIRO e segura a linha; B = o envio (chave do card → chave do CAD → linha) espera a linha e passa quando A solta
+    {
+      const { a, b, pidB } = await abre();
+      try {
+        await aplicaBxe(a);
+        await a.query("SET LOCAL lock_timeout = '15s'");
+        await usuarios(a);
+        const al = await alvoNaoEnviado(a);
+        await um(a, SALVAR_SEM_VERSAO, [al.cad]); // A passou e segura a linha até o fim da txn
+        await b.query("SELECT pg_advisory_xact_lock(hashtext('cad:modelo_id:' || $1::text))", [al.cad]);
+        await b.query("SELECT pg_advisory_xact_lock(hashtext($1::text))", [al.cad]);
+        const pb = b.query(...FUNDO_ABERTO(al.cad));
+        pb.catch(() => {});
+        const esperou = await esperaAdvisory(a, pidB);
+        await a.query("ROLLBACK");
+        const rb = await Promise.allSettled([pb]);
+        expect(esperou, "B (o envio) esperou a linha que A segura").toBe(true);
+        expect(codigo(rb[0]), "B passou depois que A soltou").toBe("ok");
+      } finally {
+        await fecha(a, b);
+      }
+    }
+    // (2) B = Reverter/Reenviar: segura a trava do corte e pede a linha; A = Salvar sem versão que CONFIRMA (trava do corte 1º): A espera o corte, B passa na hora, A termina — sem 40P01
+    {
+      const { a, b, pidA } = await abre();
+      try {
+        await aplicaBxe(a);
+        await a.query("SET LOCAL lock_timeout = '15s'");
+        await usuarios(a);
+        const al = await alvoNaoEnviado(a);
+        await b.query("SELECT pg_advisory_xact_lock(hashtext('corte_tenant:' || $1::text))", [T]);
+        const pa = a.query(SALVAR_SEM_VERSAO_ENVIANDO, [al.cad]);
+        pa.catch(() => {});
+        const esperou = await esperaAdvisory(b, pidA);
+        const t0 = Date.now();
+        const rb = await Promise.allSettled([b.query(...FUNDO_ABERTO(al.cad))]);
+        const bMs = Date.now() - t0;
+        await b.query("ROLLBACK");
+        const ra = await Promise.allSettled([pa]);
+        expect(esperou, "A esperou a trava do corte").toBe(true);
+        expect(codigo(rb[0]), "B pegou a linha na hora (A ainda não a tinha)").toBe("ok");
+        expect(bMs).toBeLessThan(900);
+        expect(["40P01", "55P03"], "A não pode travar em ciclo").not.toContain(codigo(ra[0]));
+      } finally {
+        await fecha(a, b);
+      }
+    }
+  }, 90000);
 });
