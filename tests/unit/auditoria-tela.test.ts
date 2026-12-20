@@ -1113,4 +1113,65 @@ describe("Rodada 1 — I-2, auditoria_registrar_exportacao (§12.1), M-1, M-4, M
     const inp = await abrirBusca();
     expect(inp.placeholder).toBe("REF, nome, SKU ou OC");
   });
+
+  it("R2-I1: busca digitada pendente no debounce (ou curta) desabilita 'Exportar Excel' imediatamente", async () => {
+    await abrirELer();
+    const inp = await abrirBusca();
+    const btn = botaoPorTexto("Exportar Excel") as HTMLButtonElement;
+    expect(btn.disabled).toBe(false);
+    await digitar(inp, "ab");
+    expect(btn.disabled).toBe(true);
+    await clicar(btn);
+    await esperar(40);
+    expect(h.chamadas.filter((c) => c.nome === "auditoria_registrar_exportacao")).toHaveLength(0);
+    expect(h.xlsxCount).toBe(0);
+  });
+
+  it("R2-I2: 'Filtros usados' com `modelo_id` pede resolução via `conjunto_id` e exibe o nome do produto em vez do UUID", async () => {
+    const G_EXP_PROD = grupo({
+      chave: `t:2026-12-16T11:00:00.000000|${ANA}|${LOJA_A}`,
+      verbo: "exportou",
+      area: "sistema",
+      rotulo: null,
+      modelo_id: null,
+      linhas: [linha({
+        id: "ep1",
+        acao: "editar",
+        entidade: "Auditoria",
+        tabela: "audit_log",
+        verbo: "exportou",
+        area: "sistema",
+        rotulo: null,
+        modelo_id: null,
+        descricao: "Exportou a Auditoria para Excel",
+        dados: {
+          "Linhas exportadas": { de: null, para: 7 },
+          "Filtros usados": { de: null, para: { modelo_id: MODELO } },
+        },
+      })],
+    });
+    h.rpc = (n, a) => {
+      if (n === "auditoria_listar") return ok(pagina([G_EXP_PROD]));
+      if (n === "audit_resolver_referencias") return ok({ [MODELO]: "Vestido Floral" });
+      return servidorPadrao(n, a);
+    };
+    await abrirELer();
+    await ABRIR_GRUPO(0);
+    await aguardar(() => (q('[data-testid="auditoria-detalhe"]')?.textContent ?? "").includes("Produto: Vestido Floral"), "nome do produto resolvido em Filtros usados");
+    expect(q('[data-testid="auditoria-detalhe"]')!.textContent).not.toContain(MODELO);
+  });
+
+  it("R2-I3: erro 42501 na lista desabilita 'Exportar Excel'; erro 42501 na exportação oculta 'Tentar de novo'", async () => {
+    h.rpc = (n, a) => (n === "auditoria_listar" ? erro("sem_permissao_ver: auditoria", "42501") : servidorPadrao(n, a));
+    await abrir();
+    await aguardar(() => /Sem acesso à Auditoria/.test(texto()), "estado 42501 na lista");
+    expect((botaoPorTexto("Exportar Excel") as HTMLButtonElement).disabled).toBe(true);
+    await desmontar!(); desmontar = null; document.body.innerHTML = "";
+
+    h.rpc = (n, a) => (n === "auditoria_registrar_exportacao" ? erro("sem_permissao_ver: auditoria", "42501") : servidorPadrao(n, a));
+    await abrirELer();
+    await clicar(botaoPorTexto("Exportar Excel")!);
+    await aguardar(() => /Não foi possível gerar o Excel/.test(texto()), "erro 42501 na exportação");
+    expect(botaoPorTexto("Tentar de novo")).toBeNull();
+  });
 });

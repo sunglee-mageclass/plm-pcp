@@ -60,12 +60,21 @@ export function AuditoriaTela({ isSuperAdmin, podeVoltarAoAdmin }: { isSuperAdmi
   }, [isSuperAdmin]);
 
   const montados = useMemo(() => montarFiltrosRpc(filtros, { fuso, superAdmin: isSuperAdmin }), [filtros, fuso, isSuperAdmin]);
+  const buscaPendente = buscaDigitada !== filtros.busca;
+  const montadosAtual = useMemo(
+    () => (buscaPendente ? montarFiltrosRpc({ ...filtros, busca: buscaDigitada }, { fuso, superAdmin: isSuperAdmin }) : montados),
+    [buscaPendente, filtros, buscaDigitada, fuso, isSuperAdmin, montados],
+  );
   const tenantFiltro = isSuperAdmin ? filtros.tenantId : null;
 
   const lista = useAuditoriaLista({ filtros: montados.filtros, habilitado: montados.podeConsultar, lojaAtiva });
   const pessoas = useAuditoriaPessoas({ tenantFiltro, lojaAtiva, habilitado: true });
   const lojas = useAuditoriaLojas(isSuperAdmin);
   const falhas = useAuditoriaFalhas({ tenantFiltro, lojaAtiva, habilitado: isSuperAdmin });
+
+  const erroDaLista = montados.podeConsultar && lista.isError && !lista.data;
+  const semPermissao = erroDaLista && ehSemPermissao(lista.error);
+  const podeExportarAgora = !buscaPendente && montadosAtual.podeConsultar && !semPermissao;
 
   const nomePessoa = useCallback((id: string) => pessoas.data?.pessoas.find((p) => p.userId === id)?.nome ?? null, [pessoas.data]);
   const nomeLoja = useCallback((id: string) => lojas.data?.find((l) => l.id === id)?.nome ?? null, [lojas.data]);
@@ -78,7 +87,7 @@ export function AuditoriaTela({ isSuperAdmin, podeVoltarAoAdmin }: { isSuperAdmi
   const exportacao = useExportarAuditoria({
     filtros: montados.filtros,
     filtrosTela: filtros,
-    podeConsultar: montados.podeConsultar,
+    podeConsultar: podeExportarAgora,
     fuso,
     nomePessoa,
     nomeLoja,
@@ -98,9 +107,7 @@ export function AuditoriaTela({ isSuperAdmin, podeVoltarAoAdmin }: { isSuperAdmi
   const sistemaOcultas = paginas.some((p) => p.sistemaOcultas === true);
   const buscaTruncada = paginas.some((p) => p.buscaTruncada === true);
   const carregando = montados.podeConsultar && lista.isLoading;
-  const erroDaLista = montados.podeConsultar && lista.isError && !lista.data;
   const erroDeRecarga = montados.podeConsultar && lista.isError && Boolean(lista.data) && !lista.isFetchNextPageError;
-  const semPermissao = erroDaLista && ehSemPermissao(lista.error);
 
   return (
     <div className="container mx-auto space-y-4 p-3 sm:p-6 max-sm:pb-24">
@@ -138,8 +145,8 @@ export function AuditoriaTela({ isSuperAdmin, podeVoltarAoAdmin }: { isSuperAdmi
             variant="outline"
             size="sm"
             className="gap-2 max-sm:aspect-square max-sm:px-0"
-            disabled={!montados.podeConsultar || exportacao.gerando}
-            title={montados.podeConsultar ? undefined : "Corrija os filtros para exportar"}
+            disabled={!podeExportarAgora || exportacao.gerando}
+            title={podeExportarAgora ? undefined : semPermissao ? "Sem acesso à Auditoria" : "Corrija os filtros para exportar"}
             onClick={() => void exportacao.exportar()}
           >
             <Download className="h-4 w-4" />
@@ -204,16 +211,18 @@ export function AuditoriaTela({ isSuperAdmin, podeVoltarAoAdmin }: { isSuperAdmi
           <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
             <span className="flex flex-wrap items-center gap-2">
               <span>{exportacao.erro}</span>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => void exportacao.exportar()}
-                disabled={!montados.podeConsultar || exportacao.gerando}
-                title={montados.podeConsultar ? undefined : "Corrija os filtros para exportar"}
-              >
-                Tentar de novo
-              </Button>
+              {!exportacao.erroSemPermissao && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void exportacao.exportar()}
+                  disabled={!podeExportarAgora || exportacao.gerando}
+                  title={podeExportarAgora ? undefined : semPermissao ? "Sem acesso à Auditoria" : "Corrija os filtros para exportar"}
+                >
+                  Tentar de novo
+                </Button>
+              )}
             </span>
             <Button type="button" variant="ghost" size="icon" aria-label="Fechar aviso" className="h-7 w-7 shrink-0" onClick={exportacao.limparErro}>
               <X className="h-4 w-4" />

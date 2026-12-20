@@ -107,6 +107,7 @@ function formatarFiltrosExportacao(v: unknown, ctx: ContextoDeValores): string |
     else if (k === "areas" && Array.isArray(val)) partes.push(`Área: ${val.map((x) => rotuloArea(String(x))).join(", ")}`);
     else if (k === "tenant_id" && typeof val === "string") partes.push(`Loja: ${ctx.nomes[val] ?? val}`);
     else if (k === "mostrar_sistema" && typeof val === "boolean") partes.push(`Mostrar automáticos: ${val ? "Sim" : "Não"}`);
+    else if (val && typeof val === "object" && !Array.isArray(val) && (val as Record<string, unknown>).oculto === true) partes.push(`${k}: ${TEXTO_VALOR_OCULTO}`);
     else partes.push(`${k}: ${typeof val === "object" ? JSON.stringify(val) : String(val)}`);
   }
   return partes.join(" · ");

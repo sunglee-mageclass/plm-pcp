@@ -430,10 +430,14 @@ describe("descrição e valores", () => {
     expect(f.para).toContain("Ação: Pagou, Exportou");
     expect(f.para).toContain("Área: Compras");
     expect(f.para).toContain("Mostrar automáticos: Sim");
-    // filtros vazios
+    // filtros vazios e chave aninhada mascarada
     const vazio = lerListar({
       grupos: [{ chave: "b", linhas: [{ id: 2, dados: { "Filtros usados": { de: null, para: {} } } }] }],
     }).grupos[0].linhas[0];
     expect(paresDaLinha(vazio, { nomes: {}, fuso: "America/Sao_Paulo" })[0].para).toBe("Nenhum filtro");
+    const oculto = lerListar({
+      grupos: [{ chave: "c", linhas: [{ id: 3, dados: { "Filtros usados": { de: null, para: { extra: { de: null, para: null, oculto: true } } } } }] }],
+    }).grupos[0].linhas[0];
+    expect(paresDaLinha(oculto, { nomes: {}, fuso: "America/Sao_Paulo" })[0].para).toBe(`extra: ${TEXTO_VALOR_OCULTO}`);
   });
 });

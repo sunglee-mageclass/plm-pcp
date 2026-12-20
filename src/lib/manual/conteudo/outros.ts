@@ -627,7 +627,7 @@ const AUDITORIA: SecaoConteudoManual[] = [
         p("Nas ações mais sensíveis do sistema, se o registro na Auditoria falhar, a própria ação é barrada e não conclui — assim nada crítico fica sem histórico. Isso vale para:"),
         { tipo: "lista", itens: [
           "baixa de estoque;",
-          "pagar parcela;",
+          "pagar parcela ou desfazer pagamento;",
           "fechar ou reabrir custo, preço e lacrado;",
           "alterar permissões ou usuários;",
           "exportar a Auditoria para Excel.",
