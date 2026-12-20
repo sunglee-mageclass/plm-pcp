@@ -37,7 +37,7 @@
 --   public.set_user_permissions(uuid,uuid,jsonb)  ANTES 9a0cc89cec2f843ab2a5bf408cafecdf  DEPOIS 7216399024d4fc2a01f726bf2f8a95cb
 --   public.salvar_papel(uuid,uuid,text,text,jsonb)  ANTES ede0d4ad42c0f8f772207aae18e4b670  DEPOIS 4bb5049a62c38f58b1ab47b325270049
 --   public.aprovar_servico_mo(uuid,uuid,boolean,text)  ANTES 48667b282196830bcb132db561782b84  DEPOIS 719b5aab87af9b6b01ab295f5b6b4f84
---   public.reprocessar_faltas_corte(uuid)  ANTES 37f6c5bd58a024be901140fc70907e3e  DEPOIS 47a852b5ba5e19c9d654af85602aed3e
+--   public.reprocessar_faltas_corte(uuid)  ANTES efb67823cc9961bd7b107debb4cd8b66 (o da 20261028120000, no ar; aceita tambem 37f6c5bd58a024be901140fc70907e3e = o mesmo corpo sem o comentario de abertura)  DEPOIS 47a852b5ba5e19c9d654af85602aed3e
 --   public.integracao_gerar_json_confirmar(uuid,jsonb)  ANTES e53973ef946a10dded322143f036508d  DEPOIS f2c7b948efd447c7a9ce8849327f5266
 --   public.salvar_plan_tecido_cards(uuid,jsonb,integer,jsonb)  ANTES 0c73eaa77e731f0d92eec26795dace48  DEPOIS 9e71aba7c5cb8a06adc6614799c43144
 --   public.excluir_loja(uuid)  ANTES 59233923358161cf99c1733e3d118570  DEPOIS b67e0568e8d5de6572ff0c38ec20796f
@@ -94,7 +94,7 @@ BEGIN
       ('public.set_user_permissions(uuid,uuid,jsonb)', '9a0cc89cec2f843ab2a5bf408cafecdf', '7216399024d4fc2a01f726bf2f8a95cb'),
       ('public.salvar_papel(uuid,uuid,text,text,jsonb)', 'ede0d4ad42c0f8f772207aae18e4b670', '4bb5049a62c38f58b1ab47b325270049'),
       ('public.aprovar_servico_mo(uuid,uuid,boolean,text)', '48667b282196830bcb132db561782b84', '719b5aab87af9b6b01ab295f5b6b4f84'),
-      ('public.reprocessar_faltas_corte(uuid)', '37f6c5bd58a024be901140fc70907e3e', '47a852b5ba5e19c9d654af85602aed3e'),
+      ('public.reprocessar_faltas_corte(uuid)', 'efb67823cc9961bd7b107debb4cd8b66', '47a852b5ba5e19c9d654af85602aed3e'),
       ('public.integracao_gerar_json_confirmar(uuid,jsonb)', 'e53973ef946a10dded322143f036508d', 'f2c7b948efd447c7a9ce8849327f5266'),
       ('public.salvar_plan_tecido_cards(uuid,jsonb,integer,jsonb)', '0c73eaa77e731f0d92eec26795dace48', '9e71aba7c5cb8a06adc6614799c43144'),
       ('public.excluir_loja(uuid)', '59233923358161cf99c1733e3d118570', 'b67e0568e8d5de6572ff0c38ec20796f'),
@@ -118,6 +118,10 @@ BEGIN
       RAISE EXCEPTION 'audg640_texto: % nao existe - nada foi mudado', r.sig USING ERRCODE = 'P0001';
     END IF;
     v := md5(pg_get_functiondef(to_regprocedure(r.sig)));
+    -- a copia local tinha este texto SEM o comentario de abertura (so o comentario muda); a producao tem o da 20261028120000
+    IF r.sig = 'public.reprocessar_faltas_corte(uuid)' AND v = '37f6c5bd58a024be901140fc70907e3e' THEN
+      CONTINUE;
+    END IF;
     IF v NOT IN (r.antes, r.depois) THEN
       RAISE EXCEPTION 'audg640_texto: % com texto desconhecido (md5 %) - nada foi mudado', r.sig, v USING ERRCODE = 'P0001';
     END IF;

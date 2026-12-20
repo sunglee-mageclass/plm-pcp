@@ -3,7 +3,7 @@
 -- otb_salvar_colecao, set_artigo_categorias, set_empresa_categorias) por CREATE OR REPLACE e APAGA as 7 auxiliares (_audit_perms_snap, _audit_perms_dif - so
 -- set_user_permissions, salvar_papel e excluir_papel as chamavam; _audit_oc_itens_foto, _audit_oc_itens_registrar - os 3 savers de OC; _audit_oc_itens_excluida - o gatilho da exclusao da OC, 630000;
 -- _audit_secao_foto, _audit_secao_registrar - os savers de markup, armario, OTB e categorias). So catalogo, qualquer hora, sem lock de tabela. Os registros ja gravados ficam.
--- md5 de ANTES: set_user_permissions 9a0cc89cec2f843ab2a5bf408cafecdf; salvar_papel ede0d4ad42c0f8f772207aae18e4b670; aprovar_servico_mo 48667b282196830bcb132db561782b84; reprocessar_faltas_corte 37f6c5bd58a024be901140fc70907e3e; integracao_gerar_json_confirmar e53973ef946a10dded322143f036508d; salvar_plan_tecido_cards 0c73eaa77e731f0d92eec26795dace48; excluir_loja 59233923358161cf99c1733e3d118570; excluir_papel 3b6376d53c933686047397b68885b4d8; _markup_arquitetura_salvar_core 560382f580db6bbd21b4a3c395cf147c; _armario_salvar_core 74a283f00adf263c2e5c1adf676f0766; _armario_duplicar_core c671fd93378eeadf819b6a70885d38a6; otb_salvar_colecao 102b85903cb30103c6f68c7715537ba5; set_artigo_categorias c36f824b579e000a7a0434169690b562; set_empresa_categorias f03f0ebe89ee8262597bdaa487112457; _salvar_oc_tecido_core f16794002460b3229e41bbb47c9e765a; _salvar_oc_aviamento_core b00e6c195035f4588f492e306c4ca536; salvar_oc_etiqueta ad6c775a57fedcc38fb6711af63237c8; reset_loja 32cebd6e81bf0ce0d2bd2235c3ac7e3b; regerar_skus_loja_aplicar 90bed8b60f62326056025ec451a33ceb; salvar_mix_padrao 91864b9eff8819912f73cb48cdd5a9bd; salvar_colecao_pv 1828b8580ab356f056afa4aebeda0ec7; _salvar_etiquetas_modelo_core 9d4b01b372c560a4215c0fbb7eeea45a
+-- md5 de ANTES: set_user_permissions 9a0cc89cec2f843ab2a5bf408cafecdf; salvar_papel ede0d4ad42c0f8f772207aae18e4b670; aprovar_servico_mo 48667b282196830bcb132db561782b84; reprocessar_faltas_corte efb67823cc9961bd7b107debb4cd8b66 (o texto oficial da 20261028120000, com o comentario de abertura); integracao_gerar_json_confirmar e53973ef946a10dded322143f036508d; salvar_plan_tecido_cards 0c73eaa77e731f0d92eec26795dace48; excluir_loja 59233923358161cf99c1733e3d118570; excluir_papel 3b6376d53c933686047397b68885b4d8; _markup_arquitetura_salvar_core 560382f580db6bbd21b4a3c395cf147c; _armario_salvar_core 74a283f00adf263c2e5c1adf676f0766; _armario_duplicar_core c671fd93378eeadf819b6a70885d38a6; otb_salvar_colecao 102b85903cb30103c6f68c7715537ba5; set_artigo_categorias c36f824b579e000a7a0434169690b562; set_empresa_categorias f03f0ebe89ee8262597bdaa487112457; _salvar_oc_tecido_core f16794002460b3229e41bbb47c9e765a; _salvar_oc_aviamento_core b00e6c195035f4588f492e306c4ca536; salvar_oc_etiqueta ad6c775a57fedcc38fb6711af63237c8; reset_loja 32cebd6e81bf0ce0d2bd2235c3ac7e3b; regerar_skus_loja_aplicar 90bed8b60f62326056025ec451a33ceb; salvar_mix_padrao 91864b9eff8819912f73cb48cdd5a9bd; salvar_colecao_pv 1828b8580ab356f056afa4aebeda0ec7; _salvar_etiquetas_modelo_core 9d4b01b372c560a4215c0fbb7eeea45a
 -- Guarda: cada funcao no DEPOIS ou ja no ANTES (idempotente; texto desconhecido = P0001 `audg640d_texto`, NADA muda); outra funcao de public citando uma das 7 auxiliares = P0001 `audg640d_em_uso`.
 -- ATENCAO: o Salvar da OC de tecido volta ao texto SEM o silencio; os gatilhos proprios da 630000 seguem vivos ate o _down_drop dela e o dos itens passa a gravar 1 linha por item mexido no Salvar.
 -- Com a volta, os _down ANTIGOS que fixam o md5 de uma destas 19 funcoes voltam a poder rodar. Ordem LIFO: ... -> ESTE -> 630000_down -> 620000_down. NUNCA \i dentro de BEGIN...ROLLBACK (o COMMIT vaza).
@@ -21,7 +21,7 @@ BEGIN
       ('public.set_user_permissions(uuid,uuid,jsonb)', '9a0cc89cec2f843ab2a5bf408cafecdf', '7216399024d4fc2a01f726bf2f8a95cb'),
       ('public.salvar_papel(uuid,uuid,text,text,jsonb)', 'ede0d4ad42c0f8f772207aae18e4b670', '4bb5049a62c38f58b1ab47b325270049'),
       ('public.aprovar_servico_mo(uuid,uuid,boolean,text)', '48667b282196830bcb132db561782b84', '719b5aab87af9b6b01ab295f5b6b4f84'),
-      ('public.reprocessar_faltas_corte(uuid)', '37f6c5bd58a024be901140fc70907e3e', '47a852b5ba5e19c9d654af85602aed3e'),
+      ('public.reprocessar_faltas_corte(uuid)', 'efb67823cc9961bd7b107debb4cd8b66', '47a852b5ba5e19c9d654af85602aed3e'),
       ('public.integracao_gerar_json_confirmar(uuid,jsonb)', 'e53973ef946a10dded322143f036508d', 'f2c7b948efd447c7a9ce8849327f5266'),
       ('public.salvar_plan_tecido_cards(uuid,jsonb,integer,jsonb)', '0c73eaa77e731f0d92eec26795dace48', '9e71aba7c5cb8a06adc6614799c43144'),
       ('public.excluir_loja(uuid)', '59233923358161cf99c1733e3d118570', 'b67e0568e8d5de6572ff0c38ec20796f'),
@@ -45,6 +45,10 @@ BEGIN
       RAISE EXCEPTION 'audg640d_texto: % ausente', r.sig USING ERRCODE = 'P0001';
     END IF;
     v := md5(pg_get_functiondef(to_regprocedure(r.sig)));
+    -- a copia local tinha este texto SEM o comentario de abertura (so o comentario muda); a producao tem o da 20261028120000
+    IF r.sig = 'public.reprocessar_faltas_corte(uuid)' AND v = '37f6c5bd58a024be901140fc70907e3e' THEN
+      CONTINUE;
+    END IF;
     IF v NOT IN (r.antes, r.depois) THEN
       RAISE EXCEPTION 'audg640d_texto: % com texto desconhecido (md5 %) - nada foi mudado', r.sig, v USING ERRCODE = 'P0001';
     END IF;
@@ -245,6 +249,13 @@ CREATE OR REPLACE FUNCTION public.reprocessar_faltas_corte(_variante uuid DEFAUL
  SECURITY DEFINER
  SET search_path TO 'public'
 AS $function$
+-- [leves L6, B-R1 da R15a] Reprocessa o "Faltou estoque" do corte da LOJA DO USUARIO: roda
+-- _completar_deficit_corte_variante (R15a, P-203 A) para uma variante (_variante) ou para todas as variantes com cad em
+-- falta da loja. Para completar o que os gatilhos pularam (trava da loja ocupada, orcamento de tempo estourado, erro
+-- virado WARNING). So o administrador da loja (tenant_admin) ou o super admin. Espera um corte em curso da loja (trava
+-- 'corte_tenant:' bloqueante - aqui pode esperar; o helper reaproveita a trava). O helper tem orcamento de 4 s contados
+-- do inicio do comando: o que nao couber volta como 'adiadas' (clicar de novo continua).
+-- Devolve {variantes, processadas, cads, metros, malformadas, adiadas, erros, cads_com_falta}.
 DECLARE
   v_tenant uuid;
   v_lista uuid[];
@@ -2017,7 +2028,7 @@ BEGIN
       ('public.set_user_permissions(uuid,uuid,jsonb)', '9a0cc89cec2f843ab2a5bf408cafecdf'),
       ('public.salvar_papel(uuid,uuid,text,text,jsonb)', 'ede0d4ad42c0f8f772207aae18e4b670'),
       ('public.aprovar_servico_mo(uuid,uuid,boolean,text)', '48667b282196830bcb132db561782b84'),
-      ('public.reprocessar_faltas_corte(uuid)', '37f6c5bd58a024be901140fc70907e3e'),
+      ('public.reprocessar_faltas_corte(uuid)', 'efb67823cc9961bd7b107debb4cd8b66'),
       ('public.integracao_gerar_json_confirmar(uuid,jsonb)', 'e53973ef946a10dded322143f036508d'),
       ('public.salvar_plan_tecido_cards(uuid,jsonb,integer,jsonb)', '0c73eaa77e731f0d92eec26795dace48'),
       ('public.excluir_loja(uuid)', '59233923358161cf99c1733e3d118570'),
