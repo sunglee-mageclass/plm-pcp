@@ -5,7 +5,7 @@
 
 ## Para o dono — o que vai acontecer (em palavras simples)
 
-**Em uma frase:** primeiro o banco ganha as regras novas (12 passos pequenos, cada um pede o seu SIM), depois o site novo sobe, e **só por último** liga-se a regra da "Explosão vazia" (passo 13, que fica separado de propósito para poder ser desligado sozinho).
+**Em uma frase:** primeiro o banco ganha as regras novas (13 passos pequenos, cada um pede o seu SIM), depois o site novo sobe, e **só por último** liga-se a regra da "Explosão vazia" (passo 14, que fica separado de propósito para poder ser desligado sozinho).
 
 1. **Banco antes do site.** O kit faz um backup, confere tudo em modo "só olhar" (Passo 0) e só então aplica os passos, um por vez. Cada passo mostra o que faz e espera você digitar **SIM**.
 2. **Depois o site novo.** O kit prepara e confere o site numa cópia separada (não mexe na sua prévia 5190); quem publica é o `wrangler deploy`, com a sua liberação.
@@ -37,7 +37,7 @@ Um comando só: **`./volta.sh`**. Ele diz onde estamos, mostra os passos numerad
 1. **Liberar o kit PARA ESTE deploy** e marcar o horário (calmo).
 2. **Backup completo** (`./backup.sh`, com `pg_dump`, Docker no ar) é o padrão e a ida **exige** ele. Seguir sem dump só por decisão sua no painel (`./backup.sh --sem-dump` + `./ida.sh --aceito-sem-dump`): desta vez a ida CRIA colunas/gatilhos, então o dump é a rede de segurança de verdade.
 3. **Dizer "conferi o site novo"** (você abre, recarrega, a tela abre normal) para o `./portao-site.sh --no-ar` gravar o marcador que libera o último passo.
-4. Avisar a equipe (itens acima). Aviso ao ERP: este kit não conhece nenhum (o contrato da API não é tocado pelas 13 migrations); o controlador confirma antes do dia.
+4. Avisar a equipe (itens acima). Aviso ao ERP: este kit não conhece nenhum (o contrato da API não é tocado pelas 14 migrations); o controlador confirma antes do dia.
 5. **Decidir sobre o estoque de aviamento, SE o Passo 0 mostrar uma lista** (linhas de CAD já cortado cuja baixa mudaria): ver o **PASSO 1b** do roteiro. O padrão é manter o estoque de hoje, mas **a lista vai a você ANTES** (dias antes, com `./manter-estoque.sh --lista`) e **a decisão é sua**; linhas vazias em CAD cortado você preenche na tela.
 
 === PARTE TÉCNICA ===
@@ -58,10 +58,12 @@ Um comando só: **`./volta.sh`**. Ele diz onde estamos, mostra os passos numerad
 480000  lacrado_trava_grade         gatilhos em modelo_grades e modelos — HORÁRIO CALMO
 500000  lacrado_status_exportar_relatorio   só catálogo
 510000  lacrado_trava_pedido_oc     10 gatilhos em 6 tabelas dos pedidos de OC, inclusive o que barra a exclusão do produto comprado de card lacrado (recusa se authenticated/anon tiverem escrita direta nas 8 tabelas de OC) — HORÁRIO CALMO
+520000  lacrado_trava_programada    só catálogo (1 função: a grade Programada também trava com o produto fechado)
 → SITE   (./portao-site.sh → npx wrangler deploy → ./portao-site.sh --no-ar)           ← depois do banco, ANTES da 450000
 450000  explosao_semente_vazia_liga   LIGA a chave da Explosão vazia (só catálogo) — SÓ depois do site novo no ar e conferido (./liga.sh)
 ```
-**VOLTA (LIFO, uma passada só, sem pausa):** `450000_down` (se aplicada) → **SITE velho (63º)** → `510000_down` → `500000_down` → `480000_down` → `470000_down` → `469000_down` → `460000_down` → `440000_down` → `430000_down` → `420000_down` → `410000_down` → `400000_down` → `380000_down`. **Nunca** `_down_drop` (6 existem: 400000, 420000, 460000, 470000, 480000, 510000; só por decisão do dono, em horário calmo, depois).
+**VOLTA (LIFO, uma passada só, sem pausa):** `450000_down` (se aplicada) → **SITE velho (63º)** → `520000_down` → `510000_down` → `500000_down` → `480000_down` → `470000_down` → `469000_down` → `460000_down` → `440000_down` → `430000_down` → `420000_down` → `410000_down` → `400000_down` → `380000_down`. **Nunca** `_down_drop` (6 existem: 400000, 420000, 460000, 470000, 480000, 510000; só por decisão do dono, em horário calmo, depois).
+⚠️ O `_down_drop` da 470000 apaga `modelos.lacrado_por_nome`, que a 520000 lê: só rode depois do `520000_down`.
 Arquivos: migrations em `supabase/migrations/20261231<chave>_*.sql`, inversos em `supabase/rollback/…_down.sql` / `…_down_drop.sql`, consulta `supabase/consultas/lossg_passo0.sql`.
 
 ## ROTEIRO (1 mensagem de painel por passo; os comandos estão prontos para copiar)
@@ -82,7 +84,7 @@ Arquivos: migrations em `supabase/migrations/20261231<chave>_*.sql`, inversos em
 
 **PASSO 2 — backup.** `./backup.sh` (pg_dump do container Docker; leitura INTEIRA do dump + tamanho + md5 gravados no marcador). Pasta nova `~/backup-deploy-64/AAAAMMDD-HHMMSS/` com `OK-COMPLETO`; a ida só aceita backup de **menos de 6 h**, do MESMO modo/alvo, e **o dump tem de continuar igual ao marcador** (existência, tamanho e md5). Tem dado de produção: não apague nem compartilhe. Seguir sem dump só por decisão do dono (`./backup.sh --sem-dump` + `./ida.sh --aceito-sem-dump`).
 
-**PASSO 3 — a ida do banco (12 passos).** `./ida.sh` — cada passo mostra o que faz e a trava, pede **SIM**, é cronometrado e é conferido pelo Passo 0 estrito. Grava `~/backup-deploy-64/backup-usado-na-ida.txt` (qual backup foi usado). No fim: `OK: as 12 migrations da ida DEPOIS | a 450000 ANTES (de propósito) | situação POS-IDA`. **Retomável:** se o script parar (inclusive "A CONEXÃO COM O BANCO CAIU NO MEIO"), rode **o MESMO `./ida.sh`** de novo: ele lê o estado real e só faz o que falta.
+**PASSO 3 — a ida do banco (13 passos).** `./ida.sh` — cada passo mostra o que faz e a trava, pede **SIM**, é cronometrado e é conferido pelo Passo 0 estrito. Grava `~/backup-deploy-64/backup-usado-na-ida.txt` (qual backup foi usado). No fim: `OK: as 13 migrations da ida DEPOIS | a 450000 ANTES (de propósito) | situação POS-IDA`. **Retomável:** se o script parar (inclusive "A CONEXÃO COM O BANCO CAIU NO MEIO"), rode **o MESMO `./ida.sh`** de novo: ele lê o estado real e só faz o que falta.
 
 **PASSO 4 — espere ~10 s** (o PostgREST recarrega o esquema).
 

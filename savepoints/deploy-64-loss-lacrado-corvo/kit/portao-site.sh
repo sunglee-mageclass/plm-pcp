@@ -64,7 +64,7 @@ if [ "$NO_AR" = "1" ]; then
     curl -fsSL --max-time 25 -H 'Cache-Control: no-cache' -o "$HTML_TMP" "$SITE_URL/" \
       || { rm -f "$HTML_TMP"; die "não consegui baixar a página inicial de $SITE_URL (rede? o endereço do site mudou? SITE_URL no lib-kit.sh): sem ela não confiro os arquivos do site no ar. Nada foi gravado. Tente de novo em instantes; se persistir, avise o controlador."; }
   fi
-  SERVIDOS="$(LC_ALL=C grep -Eo '/assets/[A-Za-z0-9._~-]+\.(js|mjs|css)' "$HTML_TMP" | LC_ALL=C sort -u || true)"
+  SERVIDOS="$(LC_ALL=C grep -aEo '/assets/[A-Za-z0-9._~-]+\.(js|mjs|css)' "$HTML_TMP" | LC_ALL=C sort -u || true)"
   rm -f "$HTML_TMP"
   N_SERV="$(printf '%s\n' "$SERVIDOS" | grep -c . || true)"
   [ "$N_SERV" -ge 1 ] || die "a página inicial de $SITE_URL não cita nenhum arquivo /assets/*.js|css (página de erro, de manutenção ou do Cloudflare?): não consigo conferir o site no ar. Nada foi gravado."
