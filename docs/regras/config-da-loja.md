@@ -1,0 +1,29 @@
+# Config da Loja
+
+> Leia ao mexer em: `/admin/configuracoes`, `salvar_config_loja`, insumos padrão da loja.
+
+- **Config da Loja colaborativa (P-28 A, release 5, migration `20261015100000`)** — a tela deixou
+  de fazer `upsert` da linha inteira de `tenant_config` ("último vence": trocar de loja/o outro
+  editar zerava o que você tinha acabado de gravar noutra coluna) e passou a chamar
+  `salvar_config_loja(_tenant_id, _mudancas jsonb, _base jsonb, _chave_kanban_esperada)` — RPC
+  única, SEM DDL na tabela (`tenant_config` fica sem `rev`/gatilho novo; zero risco do incidente
+  de 23/set), com **compare-and-set POR COLUNA**: só grava as colunas em `_mudancas`; qualquer
+  outra que divergiu de `_base` desde a última leitura vira `RAISE 'conflito_versao: config_loja'
+  USING ERRCODE='P0409'` (ASCII) e nada é gravado. Chave do Kanban Automático exige
+  `_chave_kanban_esperada` explícito quando a mudança toca colunas do kanban (diverge →
+  `chave_kanban_mudou`, P0409). Nomenclaturas grava por RPC própria, com base só dos mapas que
+  mudaram. **P-122 A:** conflito no mesmo item BLOQUEIA o Salvar até resolver (igual às outras 7
+  telas colaborativas). **P-123 A:** Nomenclaturas entra na mesma frente. **P-124 A:** o anel de
+  presença é POR BLOCO (`data-colab-path` em cada card/seção da página, não por controle
+  individual). `<ColabPresenceOverlay>` ganhou a opção `abaixoDeModal` (usada pelo 2º overlay
+  dentro do dialog Nomenclaturas, que fica acima da página mas abaixo do próprio modal).
+  **"Insumos padrão" da loja (R2, out/2026, `20261103174000`):** a página passa a ter **17 colunas** colaborativas (naquela data; até o 63º são 27 e desde o 64º **30**: + `loss_padrao`, `kanban_transicoes`, `revenda_kanban_transicoes`)
+  (`COLUNAS_PAGINA` em `src/lib/config-loja-colab.ts`; a 17ª = `insumos_padrao`): coluna NOVA `tenant_config.insumos_padrao jsonb NOT
+  NULL DEFAULT '[]'`, entrada na lista branca e no CAS por coluna de `salvar_config_loja` (md5 27fdf9f2; mesmo `P0409
+  conflito_versao: config_loja`, DETAIL `insumos_padrao`; anel de presença `cfg:insumos_padrao` por bloco). Forma normalizada ESTÁVEL
+  `[{etiqueta_id, cor_id|null, consumo}]` (3 chaves, uuid minúsculo, cor ausente/`""` = null, consumo = número JSON); a RPC RECUSA
+  (P0001 PT `Lista de insumos padrão inválida: …`, nada grava) lista > **20** itens, consumo fora de 0..9999 ou com > 4 casas, consumo em
+  TEXTO, par (insumo, cor) repetido, insumo/cor de outra loja. ⚠️ `authenticated` tem UPDATE de tabela em `tenant_config` (RLS = admin
+  da loja): a coluna também pode ser gravada CRUA pela API fora da validação (como as outras 16) — **todo LEITOR re-filtra** (A12; ver
+  "Urgentes R1–R8 › R2"). Card `InsumosPadraoCard` (Config da Loja › Planejamento; só com módulo Criação e fora do só-estoque); linha
+  órfã aparece como "Insumo removido"/"Cor removida" e trava o Salvar SÓ se a lista foi tocada.

@@ -1,0 +1,62 @@
+# Cadastros, Importar Dados e NCM
+
+> Leia ao mexer em: `/cadastro/*`, fornecedor, tecidos, aviamentos, insumos, importação por planilha e de fotos.
+
+- **cadastro**: atributos (categorias tecido/aviamento/material/subcategoria, linhas,
+  categorias de serviço fixas Corte/Oficina), colaboradores, servicos, tecidos
+  (+variantes), aviamentos. **Fornecedor** (cadastro Tecido/Aviamento + OC Tecido/Aviamento):
+  dropdown ÚNICO `FornecedorSelect` (`src/components/shared`) lista **empresa (direto)** E cada
+  **representante** dela — grava `(empresa_id, representante_id)`. Filtra empresas por `tipo='material'`
+  + categoria de fornecedor casada por **TOKEN flexível** (`src/lib/fornecedor-categoria.ts`:
+  normaliza sem acento/minúsculo + substring; `FABRIC_TOKENS` inclui `artigo`) — NÃO casar o nome
+  exato da categoria (é texto livre por loja; hard-coded `["Tecido"...]` sumia quando a loja renomeava).
+  `artigos`/`aviamentos` têm `representante_id` (FK `representantes`).
+  **Insumos › "Vincular a um tamanho" (R1, out/2026, `cadastro.etiquetas.tsx`):** coluna NOVA `etiquetas.tamanho_vinculado` (texto =
+  chave EXATA de `tamanhos_grade`, ex. `"40|M"`; NÃO a legada `etiquetas.tamanho`, que continua sem leitor — a ligação dela é a
+  correção única 170500, ver "Urgentes R1–R8"). Switch + Select do tamanho. **Regra "sem tamanho" (A2):** o vínculo só vale em insumo
+  com formato `nenhum` OU sem nenhuma variante com tamanho (mesma regra da Ficha/`ce_sem`); nos demais é IGNORADO pelos helpers e o Salvar
+  do cadastro o limpa; Switch ligado sem tamanho escolhido = recusa na tela. **Fonte única TS ⇄ SQL:** `src/lib/insumo-tamanho.ts`
+  (`tamanhoEfetivoInsumo`, `pecasDoInsumo`, `fatorCustoInsumo`, `vinculoDisponivel`, `tamanhoVinculadoParaSalvar`, `mapaTamanhoVinculado`)
+  ⇄ helpers `_insumo_tamanho_efetivo`/`_insumo_pecas`/`_insumo_fator_custo`/`_insumo_tamanho_de`/`_grade_mapa_modelo`/`_grade_mapa_cad`
+  (`20261103170000`; INVOKER, REVOKE dos 3), anti-drift pela fixture `tests/fixtures/insumo-tamanho-casos.ts` (`CASOS_INSUMO_TAMANHO`,
+  31 casos — mexeu na regra, mexe nos dois lados e na fixture). Peças = células da grade DAQUELE tamanho (chave exata; célula 0 conta como
+  fora da grade); tamanho fora da grade = 0 + aviso âmbar. Não reimplementar: todo consumidor de insumo chama os helpers (ver inv. 15).
+- **Importar Dados — duplicatas + Keywords (nov-dez/2026; `/cadastro/importar`; plano `docs/superpowers/plans/2026-11-27-importar-duplicatas.md`,
+  migrations `20261218100000` Produto/Modelo + `20261218110000` Tecido, inversos em `supabase/rollback/`):** a análise passa a IDENTIFICAR o item que
+  já existe — `src/lib/import/identificar.ts` (puro): nome por `normNomeImport` ≡ SQL `_import_nome_norm` (`nome-norm.ts`, anti-drift
+  `tests/integration/import-nome-norm-antidrift.test.ts`), código, REF (também `ref_auto` do card), SKU, REF do fornecedor e código da variante (este
+  SÓ identifica o ITEM quando é único no cadastro; sozinho = decisão padrão PENDENTE); parecido = fuzzy (aviso, nunca decide sozinho; dígitos
+  diferentes nunca são parecidos); `duplicadosNaPlanilha` (mesmo SKU/REF/nome em 2 linhas = os dois ficam pendentes). A DECISÃO é por entidade
+  (`src/lib/import/decisao.ts`: `criar | complementar{alvoId} | criar_novo | pular | pendente`; padrão: Novo = criar, Já existe = complementar, Conflito/duplicado/só
+  código de variante = pendente); **"Não importar" existe em todo item** e o Confirmar só trava por PENDÊNCIA (tudo "Não importar" confirma e gera a
+  planilha de fora). **RPCs** `importar_produto_linha`/`importar_modelo_linha` ganharam `_alvo_id`/`_criar_novo` e `importar_tecido_linha` `_criar_novo`
+  (todos DEFAULT — chamada antiga segue valendo; **banco ANTES do site**); alvo de outra loja/tipo/inexistente ou alvo+criar_novo = `P0001
+  import_alvo_invalido: <produto|modelo|tecido>`. **Aviamento/insumo NÃO criam novo com nome igual** (nome único no banco; a tela pede renomear).
+  **Complementar NUNCA troca o nome** do item existente (Produto e Modelo; nome da planilha só vale ao CRIAR) e o **Modelo existente passa a
+  COMPLEMENTAR** (antes só dava 'inalterado'; com alvo devolve `complementado` sem escrever se nada mudou — o `rev` não sobe; preço no complementar
+  passa pelo gatilho `fn_modelo_preco_venda_gate`, 42501 sem permissão). **Vazio NÃO apaga:** `ncm`/`tamanho_tipo` ("Tamanho em")/`keywords`
+  ausentes, `""` ou só espaços MANTÊM o do cadastro (`cabecalhoParaRpc` também tira `keywords` igual ao padrão da loja); `keywords` entra na planilha
+  de Produto/Modelo (coluna do template) e a trava da Integração vale (`42501 integracao_travado: keywords|ncm` no complemento que MUDA o campo).
+  **Planilha dos itens de fora** (`src/lib/import/fora.ts`, `montarPlanilhaFora`): pulado/erro/variante recusada/módulo desligado entram com a coluna
+  "Motivo" (ignorada no reimport) no formato do template, já com as edições da análise; criado/complementado/inalterado não entram. Testes:
+  `tests/integration/importar-duplicatas.test.ts` (inclui o ponta a ponta "reimportar a mesma planilha"), `tests/unit/import-*`. ⚠️ Passo 0 do deploy:
+  md5 vivos de `importar_produto_linha`/`importar_modelo_linha`/`importar_tecido_linha` = os "ANTES" das migrations (a guarda recusa) e
+  `datlocprovider` do banco (o anti-drift do nome foi provado contra o ICU; em libc NBSP/sigma podem diferir — só exibição). **Volta LIFO:**
+  SITE → `20261218110000_down` (tecido; ANTES do `20261210110000_down`, sem guarda criaria overload ambíguo) → `20261218100000_down`, ambos ANTES dos
+  `_down` das keywords `20261217*`; nenhum dado gravado volta sozinho.
+- **Importar Dados — Fotos por cor (dez/2026; aba própria de `/cadastro/importar`, sem planilha; plano `docs/superpowers/plans/2026-12-09-importar-fotos-por-cor.md`, migration
+  `20261227100000_modelo_variante_foto_preencher.sql` + `supabase/rollback/20261227100000_modelo_variante_foto_preencher_down.sql`):** modo PRÓPRIO em `src/lib/import/fotos-cor/` + `src/components/importar/fotos-cor/` — **NÃO usa registry, engine nem foto-match** do modo planilha; só aparece p/ quem
+  edita `importar` + Criação + Planejamento OU Desenvolvimento (`podeImportarFotosCor`). Catálogo montado NO NAVEGADOR (`catalogo.ts` = `sku-montar.ts` sem `tamanho` + leitura da loja; SKU calculado AO VIVO, nunca o gravado no card), preso ao Exportar
+  nível "Até cor" pelo anti-drift `tests/integration/fotos-cor-catalogo-antidrift.test.ts`. **Casamento B'** (`casar.ts`): o nome (sem extensão) COMEÇA pelo SKU até a cor e o resto é fim, separador ou
+  tamanho da loja; cauda colada que não é tamanho = "sem SKU"; SKU repetido em 2+ produtos e produto reprovado não recebem. **Grava** foto a foto (`gravar.ts`): `comprimirImagem` + `uploadFile` + RPC
+  `modelo_variante_foto_preencher` (SÓ cor vazia → `gravado|ja_tinha`, nunca sobrescreve; a ida confere o md5 `92ac7a0c` do `_modelo_variante_foto_salvar_core`); falha de rede (sem `code`) e resposta 2xx inesperada NÃO apagam o arquivo
+  enviado (R21); arquivo que a compressão devolve como veio só sobe com assinatura JPEG/PNG/WEBP (HEIC renomeado não sobe); 0 bytes = "Não é uma imagem". **Arrastar e soltar** (fotos ou PASTA em qualquer ponto da tela): listeners no `window` (`dragenter/over/leave/drop/end`, registrados 1×, fase/`readOnly` lidos por ref), SÓ na fase `vazio` e sem somente leitura — nas outras fases o drop é ignorado mas cancelado (`preventDefault`: o navegador não abre a foto) e arrasto que não é de arquivos nem é tocado; pasta lida recursivamente por `webkitGetAsEntry` em `src/lib/import/fotos-cor/soltar.ts` (`arquivosDoDrop`: captura SÍNCRONA da lista antes do 1º `await`, ignora lixo de sistema, para ao passar de 500) e entra por `receberArquivos`, o MESMO caminho do seletor. Testes: `tests/unit/fotos-cor-*`, `tests/fixtures/fotos-cor-casos.ts`, `tests/integration/modelo-variante-foto-preencher.test.ts`. **Deploy SEPARADO, banco ANTES do site** (2 funções novas, sem
+  trava de tabela; site novo + banco velho = o Confirmar falha por função inexistente); volta SITE → o `_down` (só apaga as 2 funções; LIFO: ANTES do `20261206100000_down`, que derruba a tabela). No ar desde o 57º deploy (10/dez).
+
+- **NCM só 8 números (59º; `20261229100000..130000`):** gatilho `trg_ncm_digitos` (`fn_ncm_oito_digitos`) em `modelos`/`artigos`/`aviamentos`:
+  tira o que não é número e RECUSA o que não fecha 8 (`P0001 ncm_invalido: precisa ter 8 numeros`, DETAIL `<tabela> <id>`); vazio = NULL;
+  valida SÓ quando o NCM muda (valor antigo inválido não trava o resto do registro nem a trava da Integração). Tela: `src/lib/ncm.ts`
+  (`filtrarNcm`). `110000` = correção única do legado com backup `_bkp_ncm_digitos` (travados na Integração e o que não fecha 8 ficam de
+  fora); `120000` = NCM do exemplo da API; `130000` = Replicar do Plan. Tecido copia o NCM só se válido (nunca aborta o lote). **Volta
+  LIFO:** SITE → `130000_down` → `120000_down` → `110000_down` (devolve só quem segue igual ao "depois"; usa `app.ncm_sistema='on'`) →
+  `100000_down` (FREIO: função vira passa-direto, sem trava) → `100000_down_drop` opcional (DROP dos 3 gatilhos, exige a função neutra).

@@ -1,0 +1,93 @@
+# Deploys: ordem de ida, volta e inversos antigos
+
+> Leia ao mexer em: montar kit, escrever `_down`, voltar um deploy; história dos deploys.
+
+**Deploy da release 5:** os 3 passos de banco (Tamanho em nos cards, Config da Loja colaborativa,
+PA sync card só mudou) vão ANTES do site, num kit único — `savepoints/pre-release5/`.
+
+**Deploy da release 6:** banco ANTES do site (há front novo: pré-checagem P-137, versão anterior, aviso P-152, Integração ›
+Produtos), num kit único — `savepoints/pre-release6/` (`kit/ida-release6.sh` e `kit/volta-release6.sh`). Ordem de ida: (1)
+P-137 gatilho `20261017100000` → (2) P-137 backfill `20261017110000` → (3) `20261018100000` → (4) `20261018110000`.
+Volta LIFO: `20261018110000` → `20261018100000` → backfill P-137 → gatilho P-137; o inverso do P-137 pode ser NEUTRALIZADO
+antes (`_down_neutraliza.sql`, sem trava) e o `_down` completo (DROP TRIGGER → trava auth/storage, horário calmo) vem depois;
+o kit tem ainda `emergencia-congelar.sh desliga` (DISABLE TRIGGER da fila de congelar, sem trava de login). A volta da release 5 e a de emergência da
+Integração ganham um passo prévio (`volta-release6.sh`) — sem ele os inversos de `20261014100000`/`20261013100000` recusam
+pelo md5. Site velho + banco novo por alguns minutos é aceitável (só muda o que o Sheet mostra).
+
+**Deploy da release 8:** banco ANTES do site (há front novo: C3 para de mandar o custo previsto — com o banco velho nada o
+derivaria). Ordem de ida: (1) `20261019300000` (fila + gatilhos; em horário calmo, pega ShareRowExclusive nas 13 tabelas) →
+(2) `20261019310000` (só funções + tabela de backup) → (3) **correção única** com a lista aprovada pelo dono (Passo 0-CD
+Rodada #2 regerada; o kit roda os passos seguidos porque R-CD7(c) aborta se alguém editar um card no meio) → (4)
+`20261019400000` (RPC de leitura do Plan. Tecido). Volta **LIFO pela ordem de APLICAÇÃO**: `400000_down` → (restaurar custos
+só se o dono mandar) → `310000_down` → `300000_down_neutraliza` → `300000_down` → `300000_down_drop` (separado, horário
+calmo). Os inversos da release 7 continuam valendo depois de reverter a release 8.
+
+**Deploy da release 9** (código `9562dacd`; no ar 01/out 13:15, worker `0f3d1d97`; kits `savepoints/pre-release9/` banco e
+`pre-deploy-2026-10-02/` site): banco ANTES do site (o site novo lê `vencimento_manual` e chama a RPC nova; o roteiro do site
+confere os 3 passos e PARA se faltar). Ordem de ida: `20261020100000` → `20261020110000` (ADD COLUMN pega AccessExclusive por um
+instante em `parcelas_servico`: `lock_timeout`, 3 tentativas, horário calmo; CREATE TRIGGER não trava auth/storage) →
+`20261020120000`, por `ida-release9.sh` (guarda por md5; PRÉ-VOO exige as 4 parcelas da Loja Teste). **Sem correção única**
+(P-191 A: a `20261020110100` NÃO existe) e nenhuma migration muda valor gravado. Volta **LIFO**: **SITE primeiro** (o botão
+"Voltar ao automático" usa a RPC que a volta apaga), depois `120000_down` → `110000_down` → `100000_down`
+(`volta-release9.sh`), **ANTES dos inversos das releases 7/8**: a volta da release 7 PARA ("estado inesperado") e
+`20261002100000_down` recusa (P0001, `gerar_parcelas_oc_p_acabado`) enquanto a release 9 estiver no banco; a volta da 8 é
+independente. O `_down` NEUTRALIZA a função do gatilho (CREATE OR REPLACE, sem trava de tabela) — a coluna e o gatilho ficam
+(inertes); `110000_down_drop` (DROP TRIGGER, trava auth/storage) é SEPARADO, em horário calmo e opcional. **Freio de
+emergência** (`freio-release9.sh`): só troca a função do gatilho pela neutra (sem trava de tabela, qualquer hora; valores e
+marcas ficam; nada novo é marcado); a volta completa depois do freio usa `volta-pos-freio-release9.sql` (= o `_down` com a
+guarda aceitando a função neutra, md5 `d88bb1ed`). Nenhum valor gravado volta sozinho.
+
+**Deploy da release 10** (só banco, R11; código `ec590d0d`; no ar 01/out 14:46; kit `savepoints/pre-release10/`): uma migration
+(`20261021100000_saldo_item_regra_do_core`, 3 CREATE OR REPLACE: `saldo_oc_item_m`, `_plan_tecido_previa_pedido_core`,
+`_plan_tecido_situacao_ocs_core`; chamadores intocados) por `ida-release10.sh`, que EXIGE backup completo (pg_dump public+auth via
+container, ≤30 min, conferido) antes da ida e da volta. Nenhum valor gravado muda. Sem freio (a volta devolve os 3 textos na
+hora). Volta **LIFO**: `20261021100000_down` ANTES dos inversos da release 9 e anteriores (por convenção — nenhum confere estas
+funções). Efeito: 8 itens de 5 OCs ainda "encomendadas" com recebida digitada deixam de contar no corte até a loja marcar a OC
+como recebida (P-197 A); 2 itens recebidos sem quantidade (Ave Rara) passam a contar a pedida.
+
+## Achados MÉDIOS + LEVES (out/2026, R12–R16 + L1–L9; planos em `.superpowers/sdd/2026-10-01-achados-medios/` e `2026-10-02-leves/`)
+
+- **Volta LIFO (só as chaves; desfaz na ordem INVERSA da aplicação):** L9 antes da R16 (`20261026100000_down` exige
+  `_recalcular_parcelas_core` 3dcb59e6); L8 antes da R14 (`20261024200000_down` exige `_pa_recomputar_precos_modelo` 3782da3c); L5
+  antes da release 8; L3 antes da R14; L4 antes da R12; R16 antes da R12; R15b antes da R11. **R15a × L6:** os downs da L6 vêm
+  ANTES do `_down` e do `_down_drop` da R15a, e o `_down` da P-214 (`20261025310000`) entre eles. **Freio de P-203 = `_down` da L6
+  (`20261028120000`) e DEPOIS o `_down` da R15a (`20261025300000`)** — este RECUSA (P0001) enquanto
+  `fn_completar_deficit_corte_artigo`/`reprocessar_faltas_corte` não estiverem com o texto NEUTRO do `_down` da L6 (md5
+  7e4b933c/cc00b41f; a L6 chama o mesmo helper `_completar_deficit_corte_variante` por 3 caminhos — sem isso o freio seria parcial
+  e calado). **Inversos ANTIGOS que recusam (md5) enquanto o kit está no banco** — desfazer antes a release do kit indicada: R13
+  antes de `20261006120000`; R14 antes de `20261013100000` e `20261018100000`; L3 antes de `20261008100000` (Integração delta 7) e
+  `20261013100000`; R16, L8 e L9 antes de `20261002100000`; L8 antes de `20261014100000`, `20261016100000` e `20261017100000`; R16
+  antes de `20261019100000`, `20261020110000` e `20261020120000` (a recusa é a proteção; a ordem certa sai da LIFO).
+  **Soltar o freio da R15a ou REFAZER a ida depois de uma volta** com a L6 no banco exige ANTES o `_down_drop` da L6 (DROP TRIGGER →
+  prende auth/storage até o COMMIT: horário calmo); o kit `savepoints/pre-deploy-combinado-2026-10-03/` faz isso em
+  `soltar-freio.sh R15a` e a ida PARA indicando `volta-drops.sh L6`. Com a I3 no banco: o freio da L8 recusa (usar a volta da L8) e
+  o da R14 só sai pela volta (I3 → drops da I3 → R14). **I3 e A2 (out/2026)** desfazem PRIMEIRO, nesta ordem: SITE → A2
+  (`20261030130000_down`) → I3c → I3b → I3a — antes dos inversos da L9/L8/R14.
+
+## Deploys 50º–61º (dez/2026) — mapa curto (detalhe nos cabeçalhos das migrations e dos inversos)
+
+Todos no ar, EXCETO o Deploy A (último bullet, em construção). Regra comum: banco ANTES do site (site novo + banco velho quebra);
+volta = SITE primeiro, depois os `_down` em LIFO; `_down_drop` só opcional, depois, em horário calmo. Lançamento configurável/Status/Lacrado/Molde (60º)
+e Importar fotos por cor (57º) estão nos blocos próprios acima.
+
+- **Deploy 64º — LOSS de aviamento/insumo + LOSS padrão da loja + LACRADO que trava a grade + CORVO (2 fases) + faxina das 20 falhas; EM CONSTRUÇÃO — AINDA NÃO PUBLICADO; depois do 63º (NO AR).** Pasta de integração `deploy-64` (branch `deploy-64/integra`); o kit de
+  deploy está em `savepoints/deploy-64-loss-lacrado-corvo/` (em construção). **13 migrations `20261231…`:** `380000_corvo_quem_pode`, `400000_loss_padrao_config`, `410000_loss_padrao_insumos`, `420000_explosao_conferencia`, `430000_explosao_gravadores`,
+  `440000_loss_estoque_aviamento`, `450000_explosao_semente_vazia_liga`, `460000_corvo_transicoes`, `469000_lacrado_permissao`, `470000_lacrado_colunas_rpcs`, `480000_lacrado_trava_grade`, `500000_lacrado_status_exportar_relatorio`, `510000_lacrado_trava_pedido_oc`. O
+  CABEÇALHO de cada uma é a fonte de guardas, md5 e volta (inversos em `supabase/rollback/`; consultas do Passo 0 em `supabase/consultas/lossg_*.sql`).
+  **Ordem da ida: `380000 → 400000 → 410000 → 420000 → 430000 → 440000 → 460000 → 469000 → 470000 → 480000 → 500000 → 510000 → SITE → 450000`** (banco ANTES do site; a `450000` é SEMPRE a última, DEPOIS do site). **Volta: `450000_down → SITE → 510000_down → 500000_down
+  → 480000_down → 470000_down → 469000_down → 460000_down → 440000_down → 430000_down → 420000_down → 410000_down → 400000_down → 380000_down`**; os `_down_drop` são opcionais, vêm DEPOIS e também em LIFO: `510000 → 480000 → 470000 → 460000 → 420000 → 400000`. **Só
+  catálogo (qualquer hora):** 380000, 410000, 420000, 430000, 440000, 450000, 469000, 500000. **Travam tabela (horário calmo; `lock_timeout` 1500 ms, 3 tentativas; 55P03/40P01 = nada mudou, é só rodar de novo):** 400000 e 460000 (`tenant_config`, AccessExclusive por
+  ms), 470000 (`modelos`, AccessExclusive), 480000 (SHARE ROW EXCLUSIVE em `modelos` e `modelo_grades`), 510000 (SHARE ROW EXCLUSIVE nas 6 tabelas de OC/produto; o `DROP TRIGGER` do `_down_drop` dela pega ACCESS EXCLUSIVE nelas e em 23 tabelas de auth/storage/realtime,
+  só em horário calmo — o FREIO `_down` basta para liberar a pedida).
+  **Dependências (as guardas recusam e nada muda):** 410000 exige a 400000; 430000 exige a 420000 (md5 exato dos helpers); 440000 usa `_plan_tecido_metros_variante` (370000); 460000 mexe sobre o texto da 400000; 470000 exige a 469000; 480000 a 470000; 510000 a
+  470000+480000; **450000 exige a 420000 + a 430000 FECHADA (5 funções por md5 exato; versão final = commit `c68132c4`, `_salvar_cad_completo_core` `bfdc3724` — as 2 versões anteriores da 430000 NÃO servem) + a 440000 (conferida pelo que a função FAZ)**; 380000 não
+  depende de nada e a 500000 só lê `lacrado` do 60º. 410000 e 440000 aceitam DOIS textos ANTES por função (cópia local e produção oficial); o Passo 0 TEM de conferir, só leitura, que o vivo em produção é um deles (o conteúdo do kit está em construção). **`_down` ANTIGOS que passam a RECUSAR com a frente viva (só o
+  que os cabeçalhos afirmam):** com a 400000, os 3 da Reforma do Direcionamento (`20261224100000`, `…120000`, `…130000`); com a 460000, o `_down` e o `_down_drop` da 400000 e os mesmos 3; com a 430000, `20261231176000_down` e `20261221150000_down`; com a 440000,
+  `20261103199200_down` e reaplicar a `20261103199300`; com a 500000, `20261230110000_down`; com a 469000, reaplicar `20261221100000`/`20261221160000`; com a chave da 450000 LIGADA, `420000_down`, `430000_down` e `440000_down`. **Confirmação dos `_down`/`_down_drop` que
+  pedem `app.confirmo_…='sim'`:** a guarda lê `current_setting` e o arquivo tem o PRÓPRIO `BEGIN`, então `SET LOCAL` antes dele NÃO vale — use `psql -v ON_ERROR_STOP=1 -c "SET app.confirmo_…='sim'" -f <arquivo>` (SET de SESSÃO). ⚠️ Os cabeçalhos/mensagens de
+  `400000_down_drop`, `420000_down_drop` e `470000_down_drop` ainda dizem `SET LOCAL`: está errado, vale esta regra.
+
+**(d) Faxina das 20 falhas ANTIGAS da suíte unit** (merge `a6b62b3a`, sem migration): 2 correções de fonte (`MarkupProdutos.tsx` passa a usar o `brl()` central; `MaterialBlock.tsx` — os avisos da cor voltam com acento) e 5 testes atualizados (`armario-montagem`,
+`insumos-padrao`, `integracao-tela-fonte`, `modularidade-f2-puras`, `plan-tecido-distribuicao-fonte`). **Harness/testes do 64º:** ganchos `LOSSG_TXN=1` (`lossg-helpers.ts`: `aplicaLossg(c, ate?)` aplica 400000…450000 que existam, a 450000 SÓ por
+`aplicaLossg(c,"450000")`; `voltaLossgSePreciso`), `CORVO2_TXN=1` (`corvo2-helpers.ts`) e `LACRADO_TXN=1|470000` (`lacrado-helpers.ts`: `aplicaLacrado`, `md5LacradoSucessor`); integração `loss-geral*`, `explosao-*`, `corvo-quem-pode`, `corvo-transicoes`, `lacrado-*`
+(`lacrado-corrida.test.ts` exige o DDL aplicado); Manual `manual-loss-geral.test.ts`.
