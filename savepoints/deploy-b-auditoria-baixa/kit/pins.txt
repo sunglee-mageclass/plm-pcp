@@ -1,23 +1,173 @@
-# Pins de integridade do Deploy B (md5|caminho relativo a raiz do repo)
-30cd879c23319b2e2e0b0242d1843f67|savepoints/deploy-b-auditoria-baixa/kit/passo0.sql
-fea64eee571f8ba6cb160af286b9c0dc|supabase/migrations/20261231600000_auditoria_permissao_guarda.sql
-0dcb08a6f13a46a1be7760c0a057503d|supabase/migrations/20261231610000_auditoria_base.sql
-23e995fdc0dba364ac33c672afe8e39e|supabase/migrations/20261231620000_auditoria_gravadores.sql
-b86a5007976015c053ce158eaa6cdaa2|supabase/migrations/20261231650000_auditoria_leitura.sql
-3d6328f6bd41f07983226c6850085f34|supabase/migrations/20261231630000_auditoria_gatilhos.sql
-3603b2fa6b5e597ba43d331ba9b21aae|supabase/migrations/20261231640000_auditoria_acoes.sql
-5e891151fd490f9d8718f0656b05dc67|supabase/migrations/20261231660000_auditoria_indices.sql
-3e926eb69ebee62f58bbf29b3f4b5036|supabase/migrations/20261231670000_auditoria_passado.sql
-fa34da9a0fff980e809c1349bc205bc5|supabase/migrations/20261231680000_admin_trocar_acesso.sql
-1d2ee43ea995e5a87cd93a93179e5862|supabase/migrations/20261231690000_auditoria_exige_ator.sql
-974147c2ff4908a960078ba190092d5f|supabase/migrations/20261231700000_explosao_baixa_ao_salvar.sql
-0f1a123fc06d239da1e4656ba9dd3371|supabase/rollback/20261231610000_auditoria_base_down.sql
-92ac346fdde0cbdde0630813893d8cf6|supabase/rollback/20261231620000_auditoria_gravadores_down.sql
-94db73dc533e5bc719d8e5263b975dd0|supabase/rollback/20261231630000_auditoria_gatilhos_down.sql
-13ea64bf7f5054345e69d8d56e946e00|supabase/rollback/20261231640000_auditoria_acoes_down.sql
-dbd5dc1c4edf028c5e767de4ed5be961|supabase/rollback/20261231650000_auditoria_leitura_down.sql
-3735a6399b19c6481cba684f7f1af553|supabase/rollback/20261231660000_auditoria_indices_down.sql
-69a26d0d7eb81a9bfb294266e051a2d1|supabase/rollback/20261231670000_auditoria_passado_down.sql
-e8d558d7903f19e44d813145544cd7c9|supabase/rollback/20261231680000_admin_trocar_acesso_down.sql
-3aa348aa6e83b554f0d9180e4bb8f96d|supabase/rollback/20261231690000_auditoria_exige_ator_down.sql
-6fb5de6ae13af7fef5a4c5d6f931f9eb|supabase/rollback/20261231700000_explosao_baixa_ao_salvar_down.sql
+# pins.txt — gerado por ./repin.sh (não editar à mão). Deploy B: SITE_REF + md5 dos 29 arquivos SQL/passo0 + EXPECT além do 64º (b5e64dfa).
+SITE_REF f6f5216b
+FILE supabase/migrations/20261231600000_auditoria_permissao_guarda.sql fea64eee571f8ba6cb160af286b9c0dc
+FILE supabase/migrations/20261231610000_auditoria_base.sql 0dcb08a6f13a46a1be7760c0a057503d
+FILE supabase/migrations/20261231620000_auditoria_gravadores.sql 23e995fdc0dba364ac33c672afe8e39e
+FILE supabase/migrations/20261231650000_auditoria_leitura.sql b86a5007976015c053ce158eaa6cdaa2
+FILE supabase/migrations/20261231630000_auditoria_gatilhos.sql 3d6328f6bd41f07983226c6850085f34
+FILE supabase/migrations/20261231640000_auditoria_acoes.sql 3603b2fa6b5e597ba43d331ba9b21aae
+FILE supabase/migrations/20261231660000_auditoria_indices.sql 5e891151fd490f9d8718f0656b05dc67
+FILE supabase/migrations/20261231670000_auditoria_passado.sql 3e926eb69ebee62f58bbf29b3f4b5036
+FILE supabase/migrations/20261231680000_admin_trocar_acesso.sql fa34da9a0fff980e809c1349bc205bc5
+FILE supabase/migrations/20261231700000_explosao_baixa_ao_salvar.sql 974147c2ff4908a960078ba190092d5f
+FILE supabase/migrations/20261231690000_auditoria_exige_ator.sql 1d2ee43ea995e5a87cd93a93179e5862
+FILE supabase/rollback/20261231600000_auditoria_permissao_guarda_down.sql d2ae90b6ca6c1b660e3b4c285d35c013
+FILE supabase/rollback/20261231610000_auditoria_base_down.sql 0f1a123fc06d239da1e4656ba9dd3371
+FILE supabase/rollback/20261231620000_auditoria_gravadores_down.sql 92ac346fdde0cbdde0630813893d8cf6
+FILE supabase/rollback/20261231650000_auditoria_leitura_down.sql dbd5dc1c4edf028c5e767de4ed5be961
+FILE supabase/rollback/20261231630000_auditoria_gatilhos_down.sql 94db73dc533e5bc719d8e5263b975dd0
+FILE supabase/rollback/20261231640000_auditoria_acoes_down.sql 13ea64bf7f5054345e69d8d56e946e00
+FILE supabase/rollback/20261231660000_auditoria_indices_down.sql 3735a6399b19c6481cba684f7f1af553
+FILE supabase/rollback/20261231670000_auditoria_passado_down.sql 69a26d0d7eb81a9bfb294266e051a2d1
+FILE supabase/rollback/20261231680000_admin_trocar_acesso_down.sql e8d558d7903f19e44d813145544cd7c9
+FILE supabase/rollback/20261231700000_explosao_baixa_ao_salvar_down.sql 6fb5de6ae13af7fef5a4c5d6f931f9eb
+FILE supabase/rollback/20261231690000_auditoria_exige_ator_down.sql 3aa348aa6e83b554f0d9180e4bb8f96d
+FILE supabase/rollback/20261231610000_auditoria_base_down_drop.sql c39826b37eaea7802de84ebb442a01e9
+FILE supabase/rollback/20261231630000_auditoria_gatilhos_down_drop.sql bc85974d899c67366e2196300ccacd64
+FILE supabase/rollback/20261231660000_auditoria_indices_down_drop.sql 539170199de879ead79e650b2063287e
+FILE supabase/rollback/20261231670000_auditoria_passado_down_drop.sql 2aa2a5a1ebf2ec63cfe1bbe333a9d6d5
+FILE supabase/rollback/20261231680000_admin_trocar_acesso_down_drop.sql 26fe80d0b88b6b5b8efb0372815e980c
+FILE supabase/rollback/20261231700000_explosao_baixa_ao_salvar_down_drop.sql 3099450f8ebe7dfab4f9e2d589431fed
+FILE savepoints/deploy-b-auditoria-baixa/kit/passo0.sql 7e247f640f5ec40a03de2d63af6d5aaf
+EXPECT CLAUDE.md
+EXPECT src/components/admin/PermissoesModal.tsx
+EXPECT src/components/app-sidebar.tsx
+EXPECT src/components/auditoria/AuditoriaDetalhe.tsx
+EXPECT src/components/auditoria/AuditoriaFalhasAviso.tsx
+EXPECT src/components/auditoria/AuditoriaFiltros.tsx
+EXPECT src/components/auditoria/AuditoriaGrupo.tsx
+EXPECT src/components/auditoria/AuditoriaTela.tsx
+EXPECT src/components/auditoria/useAuditoria.ts
+EXPECT src/components/planejamento/HistoricoProdutoSheet.tsx
+EXPECT src/components/producao/explosao/BaixaDiferenteChip.tsx
+EXPECT src/components/producao/explosao/ExplosaoAviamentosSection.tsx
+EXPECT src/components/producao/explosao/ExplosaoDetail.tsx
+EXPECT src/components/producao/explosao/ExplosaoInsumosSection.tsx
+EXPECT src/components/producao/explosao/useBaixaDiferente.ts
+EXPECT src/components/shared/filters.tsx
+EXPECT src/components/shared/manual/ManualPage.tsx
+EXPECT src/hooks/useAcessoAuditoria.ts
+EXPECT src/integrations/supabase/client.server.ts
+EXPECT src/lib/admin.functions.ts
+EXPECT src/lib/audit-legivel.ts
+EXPECT src/lib/auditoria/agrupar.ts
+EXPECT src/lib/auditoria/areas.ts
+EXPECT src/lib/auditoria/exportar.ts
+EXPECT src/lib/auditoria/ficha.ts
+EXPECT src/lib/auditoria/filtros.ts
+EXPECT src/lib/auditoria/leitor.ts
+EXPECT src/lib/auditoria/mascara.ts
+EXPECT src/lib/auditoria/permissao.ts
+EXPECT src/lib/auditoria/referencias.ts
+EXPECT src/lib/auditoria/verbos.ts
+EXPECT src/lib/erro-mensagem.ts
+EXPECT src/lib/explosao-baixa.ts
+EXPECT src/lib/explosao.ts
+EXPECT src/lib/manual/conteudo/criacao.ts
+EXPECT src/lib/manual/conteudo/entrada-saida.ts
+EXPECT src/lib/manual/conteudo/outros.ts
+EXPECT src/lib/manual/estrutura.ts
+EXPECT src/lib/nav.ts
+EXPECT src/lib/permissions-catalog.ts
+EXPECT src/lib/permissoes-estado.ts
+EXPECT src/lib/realtime-invalidation-map.ts
+EXPECT src/lib/salvar-id.ts
+EXPECT src/lib/tenant-admin.functions.ts
+EXPECT src/routes/_authenticated/admin/auditoria.tsx
+EXPECT src/routes/_authenticated/admin/configuracoes.tsx
+EXPECT src/routes/_authenticated/admin/lojas.tsx
+EXPECT src/routes/_authenticated/entrada-saida.explosao.index.tsx
+EXPECT supabase/migrations/20261231600000_auditoria_permissao_guarda.sql
+EXPECT supabase/migrations/20261231610000_auditoria_base.sql
+EXPECT supabase/migrations/20261231620000_auditoria_gravadores.sql
+EXPECT supabase/migrations/20261231630000_auditoria_gatilhos.sql
+EXPECT supabase/migrations/20261231640000_auditoria_acoes.sql
+EXPECT supabase/migrations/20261231650000_auditoria_leitura.sql
+EXPECT supabase/migrations/20261231660000_auditoria_indices.sql
+EXPECT supabase/migrations/20261231670000_auditoria_passado.sql
+EXPECT supabase/migrations/20261231680000_admin_trocar_acesso.sql
+EXPECT supabase/migrations/20261231690000_auditoria_exige_ator.sql
+EXPECT supabase/migrations/20261231700000_explosao_baixa_ao_salvar.sql
+EXPECT supabase/rollback/20261231600000_auditoria_permissao_guarda_down.sql
+EXPECT supabase/rollback/20261231610000_auditoria_base_down.sql
+EXPECT supabase/rollback/20261231610000_auditoria_base_down_drop.sql
+EXPECT supabase/rollback/20261231620000_auditoria_gravadores_down.sql
+EXPECT supabase/rollback/20261231630000_auditoria_gatilhos_down.sql
+EXPECT supabase/rollback/20261231630000_auditoria_gatilhos_down_drop.sql
+EXPECT supabase/rollback/20261231640000_auditoria_acoes_down.sql
+EXPECT supabase/rollback/20261231650000_auditoria_leitura_down.sql
+EXPECT supabase/rollback/20261231660000_auditoria_indices_down.sql
+EXPECT supabase/rollback/20261231660000_auditoria_indices_down_drop.sql
+EXPECT supabase/rollback/20261231670000_auditoria_passado_down.sql
+EXPECT supabase/rollback/20261231670000_auditoria_passado_down_drop.sql
+EXPECT supabase/rollback/20261231680000_admin_trocar_acesso_down.sql
+EXPECT supabase/rollback/20261231680000_admin_trocar_acesso_down_drop.sql
+EXPECT supabase/rollback/20261231690000_auditoria_exige_ator_down.sql
+EXPECT supabase/rollback/20261231700000_explosao_baixa_ao_salvar_down.sql
+EXPECT supabase/rollback/20261231700000_explosao_baixa_ao_salvar_down_drop.sql
+EXPECT tests/fixtures/audit-campos-sensiveis.ts
+EXPECT tests/fixtures/audit-verbo-casos.ts
+EXPECT tests/fixtures/explosao-baixa-casos.ts
+EXPECT tests/integration/audg-cobertura.test.ts
+EXPECT tests/integration/audg-criticas.test.ts
+EXPECT tests/integration/audg-gravadores.test.ts
+EXPECT tests/integration/audg-helpers.ts
+EXPECT tests/integration/audg-leitura-md5.ts
+EXPECT tests/integration/audg-leitura.test.ts
+EXPECT tests/integration/audg-md5.ts
+EXPECT tests/integration/audg-passado-md5.ts
+EXPECT tests/integration/audg-passado.test.ts
+EXPECT tests/integration/audg-permissao.test.ts
+EXPECT tests/integration/audg-servidor.test.ts
+EXPECT tests/integration/audg-trocar-acesso.test.ts
+EXPECT tests/integration/audg3-md5.ts
+EXPECT tests/integration/bxe-corrida.test.ts
+EXPECT tests/integration/bxe-detector.test.ts
+EXPECT tests/integration/bxe-fixture.ts
+EXPECT tests/integration/bxe-helpers.ts
+EXPECT tests/integration/bxe-md5.ts
+EXPECT tests/integration/bxe-salvar.test.ts
+EXPECT tests/integration/categoria-card-produto.test.ts
+EXPECT tests/integration/db.ts
+EXPECT tests/integration/e1-helpers.ts
+EXPECT tests/integration/entrada-exportar.test.ts
+EXPECT tests/integration/entrada-helpers.ts
+EXPECT tests/integration/entrada-oc.test.ts
+EXPECT tests/integration/explosao-aviamento-separar.test.ts
+EXPECT tests/integration/explosao-gravadores.test.ts
+EXPECT tests/integration/explosao-rpc-unica.test.ts
+EXPECT tests/integration/historico-modelo.test.ts
+EXPECT tests/integration/histq-helpers.ts
+EXPECT tests/integration/l9-oc-aviamento-preco.test.ts
+EXPECT tests/integration/loss-geral.test.ts
+EXPECT tests/integration/lossg-helpers.ts
+EXPECT tests/integration/mod-helpers.ts
+EXPECT tests/integration/urgd-r11-salvar.test.ts
+EXPECT tests/unit/_fix_hidratacao/explosao-fake.ts
+EXPECT tests/unit/admin-cliente-ator.test.ts
+EXPECT tests/unit/audit-legivel.test.ts
+EXPECT tests/unit/auditoria-erro-mensagem.test.ts
+EXPECT tests/unit/auditoria-exportar.test.ts
+EXPECT tests/unit/auditoria-filtros.test.ts
+EXPECT tests/unit/auditoria-leitor-agrupar.test.ts
+EXPECT tests/unit/auditoria-mascara.test.ts
+EXPECT tests/unit/auditoria-permissao.test.ts
+EXPECT tests/unit/auditoria-sidebar.test.ts
+EXPECT tests/unit/auditoria-tela.test.ts
+EXPECT tests/unit/auditoria-verbos-areas.test.ts
+EXPECT tests/unit/categoria-card-produto.test.ts
+EXPECT tests/unit/expedicao-rename.test.ts
+EXPECT tests/unit/explosao-baixa-tela.test.ts
+EXPECT tests/unit/explosao-baixa.test.ts
+EXPECT tests/unit/explosao-usar-planejada.test.ts
+EXPECT tests/unit/exportar-dados-sidebar.test.ts
+EXPECT tests/unit/fechamento-ui.test.ts
+EXPECT tests/unit/filters-primitivos.test.ts
+EXPECT tests/unit/historico-produto-sheet.test.ts
+EXPECT tests/unit/historico-ruido-antidrift.test.ts
+EXPECT tests/unit/manual-auditoria.test.ts
+EXPECT tests/unit/manual-baixa-salvar-explosao.test.ts
+EXPECT tests/unit/modularidade-f2-puras.test.ts
+EXPECT tests/unit/planejamento-sobra.test.ts
+EXPECT tests/unit/preco-delegacao-editor.test.ts
+EXPECT tests/unit/regerar-skus-loja-config.test.ts
