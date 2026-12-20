@@ -18,7 +18,7 @@ bug real e regressão de invariante — não em preferência de estilo.
    já teve IDOR REAL 2× (`_estoque_aviamento_core`). Pior quando o `_core` recebe tenant/id por
    PARÂMETRO e não valida o chamador (fura módulo E tenant).
    leitura de `tenant_config` sem `.eq("tenant_id", …)` (super_admin vê N linhas → quebra)?
-2. **Regressão de invariante** (ver CLAUDE.md): parcelas — itens salvos ANTES de
+2. **Regressão de invariante** (índice no CLAUDE.md; leia o arquivo da área em `docs/regras/`): parcelas — itens salvos ANTES de
    `status='recebido'` (comentário CRITICAL em `entrada-saida.oc-tecido.tsx:~1100`); parcela a
    pagar (prazo 30/60/90) ≠ `parcelas_recebimento` (entrega);
    estoque baixa via ledger `estoque_tecido_baixas` (POR ITEM) — **e AVIAMENTO agora é POR VARIANTE**
@@ -39,7 +39,7 @@ bug real e regressão de invariante — não em preferência de estilo.
 4. **Padrões**: embed PostgREST > 2 queries; **queryKey por tela** — compartilhar só é bug quando os
    consumidores têm SHAPES diferentes (o do financeiro foi bug; `useSidebarBadges` e `["cad-grades"]`
    com sufixo por consumidor são compartilhamentos LEGÍTIMOS); nada de `localStorage` em auth/tenant.
-   - **UI de edição** (CLAUDE.md Convenções + docs/design/ui-padroes.md §A/§G): guarda de
+   - **UI de edição** (`docs/regras/ui-edicao.md` + docs/design/ui-padroes.md §A/§G): guarda de
      "não-salvo" via `useUnsavedGuard`+`<UnsavedChangesGuard>` (AlertDialog DENTRO do portal do
      Sheet/Dialog) + `useDirtySnapshot`; selo `<UnsavedIndicator show={dirty}>` INLINE no header
      (não flutuante); editar=Sheet/novo=Dialog; rodapé sticky **Voltar/Excluir(destructive)/Salvar**

@@ -1,0 +1,99 @@
+# CQ, Direcionamento e Lançar
+
+> Leia ao mexer em: `/expedicao/*`, `salvar_cq`, Pré/Pós, Grade Cortada, direcionamento por loja, `modelos.lancado`.
+
+6. **CQ** — `salvar_cq`/`desmarcar_cq` fazem status + `cq_variantes` + grade real numa txn.
+   `salvar_cad_completo` PRESERVA a grade real quando o CQ do CAD está confirmado. CQ de
+   tecido em `ocs_tecido_itens.cq_*` + página Alertas (`cq_alerta_status`: troca/cancelar).
+   **Regras do `_salvar_cq_core`/`_desmarcar_cq_core` (jul/2026, `7ab1b1c`):** [C1] NÃO confirma
+   com Σ da grade real = 0 (não dá pra "confirmar" sem contar peça); [Σ] `grade_total`
+   (`cq_variantes` + `cad_grades` planejada/real) é DERIVADO no servidor da soma do mapa de
+   grades — nunca confia no escalar do cliente (alimenta custo real e dashboards); [M2] desmarcar
+   o Pré REBAIXA o Pós (`status_pos` confirmado→pendente), que se apoiava naquela grade real.
+   **CQ Pré/Pós (Fase 3):** 2 visões DENTRO do item. **Pré** = o de sempre (status, `cq_variantes`,
+   grade real → `cad_grades`). **Pós** (acabamento) = `controle_qualidade.status_pos` + tabela
+   `cq_pos_variantes` (serviço pós-costura × variante × etapa), RPCs `salvar_cq_pos`/`desmarcar_cq_pos`
+   que **NÃO** tocam `cad_grades` (só exibem a grade real do Pré) — wrappers com EXECUTE revogado de
+   PUBLIC/anon (só authenticated), igual ao Pré. O Pós **espelha as guardas do Pré** (jul/2026):
+   `grade_total` DERIVADO no servidor da soma do mapa `grades` (não confia no escalar do cliente) e
+   **não confirma com Σ=0** ([C1]/[Σ]). Gates: Pré abre com pré finalizado; Pós com pós
+   finalizado. **Gate downstream ÚNICO `cqLiberado()` (`@/lib/cq-status`)** = Pré confirmado E (se há
+   serviço pós-costura ativo) Pós confirmado; consumido por **Direcionamento, "Lançar" (Planejamento) e
+   Lançamentos** — não duplicar o predicado. "Sem acabamento" = `cad.sem_acabamento` (Pré finalizado
+   vira Finalizado sem pós). **"Lançado" tem fonte ÚNICA = `modelos.lancado`** (setado por "Lançar" no
+   Planejamento, gated por `cqLiberado` **só quando a loja tem Produção**, P-252 A). **`lancado` só muda por caminho do
+   SERVIDOR (Backend B1, `20261103140000`):** o gatilho `fn_seg_pagina_modelos` (`trg_aaa_seg_pagina`) recusa com `42501
+   lancado_protegido: use o botao Lancar do card` (ASCII; o front traduz em `mensagemBackend`) todo `INSERT … lancado = true` e todo
+   `UPDATE` que mude `lancado` (inclusive para NULL) vindo de CLIENTE (authenticated/anon, super admin incluso) — a checagem vem ANTES
+   do portão de página e do atalho da GUC `app.explosao_sistema`; sem claims (migration/psql) e `service_role` passam. Os escritores
+   legítimos são DEFINER (`lancar_modelo`, `fn_rebaixa_lancado_cq`, `_reverter_corte_tecido_core`, `_voltar_cq_para_servico_core`,
+   `_replicar_cards_plan_tecido_core`): **função NOVA que grave `lancado` TEM de ser SECURITY DEFINER** — o anti-drift
+   `bk-1-lancado.test.ts` pega `UPDATE … SET lancado =`, `SET (…, lancado, …) =`, `INSERT INTO modelos (… lancado …)`, `INSERT` sem lista de
+   colunas e função de gatilho de `modelos` que atribui `NEW.lancado`; função INVOKER com `EXECUTE` citando `modelos` vai para revisão manual
+   (o gerador aborta). O front nunca escreve `lancado` (o `Draft` não tem a chave; Duplicar manda `data_lancamento: null`).
+   ⚠️ **`data_lancamento` NÃO é protegida, de propósito (R5, P-252):** é campo normal do Sheet, preenchido ANTES do Lançar; o cliente ainda
+   pode mudá-la direto pela API (se o dono quiser trancar: 1 linha no mesmo gatilho). A tabela `lancamentos` está APOSENTADA (o botão de foto-amostra
+   saiu em 18/jun; nada mais a popula) — não reintroduzir dependência dela. Os dashboards derivam "Lançado"
+   de `m.lancado`: `_dashboard_producao_core` (etapa da timeline, era `EXISTS(lancamentos)`) E
+   `_dashboard_colecao_core` (KPI "Lançados"/"Em Produção", era "CQ Pré confirmado" — unificado jul/2026). Trigger `trg_rebaixa_lancado_cq` em `controle_qualidade`: desmarcar o CQ
+   (Pré ou Pós → deixa de estar liberado) rebaixa `modelos.lancado=false` + acende `#Erro` na etapa
+   'lancamentos' (espelha o #10 do Direcionamento).
+   **Grade Cortada (ago/2026, fonte única):** quando o modelo tem um **bloco-fonte de confecção
+   destrinchado** (PL ou Oficina, `detalhado`+`ativo`, resolvido por `_resolver_fonte_confeccao`/
+   `tenant_config.confeccao_prioridade` — paridade com `resolverFonteConfeccao` TS), o
+   `_salvar_cq_core` grava Recebido/Defeito do CQ no `producao_terceirizados.grade_detalhe` desse
+   bloco (chave `variante_tecido_id`, traduzida de/para `variante_numero` via
+   `cad_tecido_variantes.ordem`) e DERIVA `cad_grades.grades_reais` = `max(0,recebida−defeito)`
+   DELE, na MESMA txn (`_aplicar_reais_do_grade_detalhe`, também chamado por `salvar_terceirizados`
+   quando o CQ já está confirmado — editar recebida/defeito no PCP move a Grade Real). **[C1] passa
+   a computar dessa fonte (não do `_reais`/escalar do cliente); [Σ] de `cad_grades` idem.
+   `cq_variantes.grade_total` CONTINUA vindo do payload do formulário de CQ** (não lê
+   `grade_detalhe`) — pode DIVERGIR do `grade_detalhe`/`cad_grades` depois de uma edição feita só
+   no PCP (CQ já confirmado). A "Grade (CAD)" no CQ vira **"Grade Cortada"** (lida da CORTADA do
+   bloco-fonte, read-only — só editável no PCP/Serviços). Modelo SEM bloco-fonte destrinchado =
+   comportamento de hoje (`cq_variantes`/`_reais` intocados). Ver memória
+   `project_terceirizados_grade_detalhe`.
+
+10. **Direcionamento MULTI-LOJAS (ago/2026)** — a Grade Real é distribuída em **N linhas
+    digitáveis, uma por loja** do cadastro `lojas_direcionamento` (Cadastro > Lojas;
+    seed "E-commerce" default + "Loja Física"; default não-excluível; RLS de escrita e
+    `excluir_loja_direcionamento` exigem tenant_admin). Linhas em `direcionamento_lojas`
+    (cad × loja × variante, UNIQUE triplo); a tabela legada `direcionamento` está
+    **INERTE** (backfill feito; nenhum save NOVO cria linha nela — rebaixe/limpezas
+    legítimas seguem tocando o legado, não remover esses blocos; não reintroduzir leitor/writer NOVO).
+    Validação **no SERVIDOR** (`_salvar_direcionamento_core` v2, payload
+    `[{loja_id, variante_numero, grades}]` = **estado COMPLETO** — linha ausente é
+    APAGADA (**lista VAZIA com linhas no servidor é RECUSADA sempre**: `estado_vazio_recusado: direcionamento N`, a tela nunca manda
+    marca de "apagar tudo" — ver "Camada intermediária"); front monta sempre o estado inteiro): grade real autoritativa de
+    `cad_grades.grades_reais`; rascunho livre; **Confirmar = RAISE P0001 em PT se
+    Σ por tamanho ≠ real** (mensagem com tamanho+diferença — não trocar o ERRCODE:
+    23514 seria engolido pelo erro-mensagem.ts), atômico com `direcionamento_status=
+    'separado'` e **exige CQ liberado** (`_cq_liberado`). Linha nova só em loja ATIVA do
+    tenant (front espelha: célula de loja inativa sem par histórico fica disabled —
+    `paresHistoricos`). Rodapé vivo usa `@/lib/direcionamento-diff` (não reimplementar a
+    conta). **Gates downstream olham as DUAS tabelas** (`fn_rebaixa_direcionamento_grade`,
+    `modelo_etapas_afetadas`, `marcar_revisao_por_mudanca` — `EXISTS legado OR EXISTS
+    novo`; qualquer gate novo por direcionamento deve fazer igual). Trigger de rebaixa:
+    grade real mudou + estava 'separado' → 'pendente' + `#Erro` (espelha o M2 do CQ).
+    2º lote NÃO entra (a grade real já o desconta). ⚠️ A queryKey `["cad-grades", cad?.id]`
+    é **compartilhada** por Direcionamento (sufixo `"reais"`) e Oficina (`"full"`) —
+    sufixo por consumidor; o CQ invalida por prefixo E `["direcionamento-lojas", id]`.
+
+- **CQ (Achados MÉDIOS + LEVES, out/2026):** R13 [C1] pelo status final; o PCP zerar a grade manda o CQ de volta a pendente + #Erro (P-192 A) e o Direcionamento
+  acompanha. L6: Pós [C1]; Voltar CQ limpa; `producao_terceirizados.ativo` NOT NULL. Ordem de trava: CQ → fonte → `cad_grades`.
+
+- **Reforma do Direcionamento (54º/55º; spec `docs/superpowers/specs/2026-12-07-direcionamento-reforma-design.md`; `20261224100000..140000` +
+  `20261225100000`):** distribuição automática por REGRAS configuráveis por loja em `tenant_config.direcionamento_regras` (lista ordenada =
+  prioridade; 17 tipos + composto `blocos`, inclusive `percent_lojas`; condição `eh_repeticao` = `modelos.versao > 1`) e
+  `direcionamento_leitura` (margem/limiar/opcao4x), gravadas SÓ por `salvar_config_loja` (validação `_dir_*_motivo`; catálogo canônico em
+  `src/lib/direcionamento/tipos.ts` — mexeu num lado, mexe no outro). Motor puro `src/lib/direcionamento/` (`motor.ts`) preenche SÓ o
+  RASCUNHO (`preencherComPlano` em `expedicao.direcionamento.$modeloId.tsx`); Salvar/Confirmar do servidor INTOCADOS (inv. 10: Σ = real).
+  Sem regras = plano da RPC `direcionamento_plano_modelo` (como antes); desde a `20261225100000` ela devolve plano também do COMPRADO (lê a
+  `distribuicao` do PA/PI). Drawer "Regras de distribuição" (`RegrasDrawer.tsx`) no índice; Imprimir Romaneio na tela do item. `reset_loja`
+  zera as 2 colunas (`110000`); seed só da Ave Rara (`140000`, idempotente por coluna vazia). **Volta LIFO:** SITE → `20261225100000_down` →
+  `140000_down` (só desfaz se as colunas ainda forem o seed) → `130000_down` → `120000_down` → `110000_down` → `100000_down` (devolve
+  `salvar_config_loja` md5 ecf40291; colunas FICAM) → `100000_down_drop` opcional (apaga regras: `app.confirmo_apagar_direcionamento_regras='sim'`;
+  AccessExclusive em `tenant_config`, horário calmo).
+
+- **CQ → "Expedição" (59º, só rótulo):** a página `producao_cq` passou a se chamar "Expedição" (`permissions-catalog.ts`, Home e título da
+  lista); chave de permissão, rotas `expedicao.cq.*` e o grupo "Expedição & Logística" NÃO mudaram.

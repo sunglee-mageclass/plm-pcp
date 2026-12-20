@@ -44,7 +44,7 @@ orquestrador (sessão principal) consulta ESTE arquivo ao receber uma tarefa.
 | Correção | executor + `domain-plm-pcp` (se regra de negócio) ou `data-engineer` (se banco) | Sonnet |
 | Revisão (automática) | `code-reviewer` | Opus |
 | Gate | `qa-engineer` (tsc≠build, anti-drift, suíte, E2E se UI) | Sonnet |
-| Pós (se mudou regra de negócio) | `docs-keeper` (3 docs + CLAUDE.md + memória) | Sonnet |
+| Pós (se mudou regra de negócio) | `docs-keeper` (3 docs + `docs/regras/` + memória) | Sonnet |
 
 ### 🛰️ VARREDURA PROATIVA (caça-bug sem sintoma reportado / monitoramento)
 | Etapa | Ficha(s) | Modelo |
@@ -126,7 +126,7 @@ deploy Cloudflare (`npm run deploy` é MANUAL, só a pedido do dono).
 
 | Contexto da tarefa | Carregar |
 |---|---|
-| Qualquer | `CLAUDE.md` (automático na sessão) |
+| Qualquer | `CLAUDE.md` (automático na sessão) + o(s) arquivo(s) de `docs/regras/` que o mapa dele indica para a área |
 | UI/telas | `docs/design/ui-padroes.md` |
 | Rotas novas | `src/routes/README.md` (file-based routing; NÃO criar convenção Next/Remix) |
 | Testes | `tests/README.md` + ficha `qa-engineer` |

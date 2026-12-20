@@ -1,0 +1,107 @@
+# Edição simultânea e carga sem enganar
+
+> Leia ao mexer em: `rev`/P0409, `useColabRegistro`, merge, hidratação, erro de carga, loja ativa.
+
+- **Loja ativa e módulos NÃO engolem erro (Backend F1, out/2026; Ruling R3 do controlador: reverte DE PROPÓSITO a regra "falha = pronto" da Modularidade F1 — 1ª carga com falha mostra erro + "Tentar de novo", melhor que tratar a loja como sem módulos)** —
+  `useActiveTenant()` (`{tenantId, resolvido, erro, tentarDeNovo}`; `useActiveTenantId()` mantém a assinatura) e
+  `useTenantModules()` (`pronto`, `erro`, `tentarDeNovo`) fazem `if (error) throw error` no `queryFn`: **falha de REFETCH (foco,
+  rede caída) MANTÉM o último valor bom** (a loja e os módulos de antes; nunca `""`/DEFAULTS); **1ª carga com falha** (depois dos
+  retries do RQ) = `erro: true`, `pronto: false` e a tela mostra `<LojaErroAviso>` ("Não foi possível carregar a sua loja" +
+  "Tentar de novo") em vez de tratar a loja como "sem módulos opcionais"/"Módulo desligado". `pronto` agora exige DADO (sucesso);
+  loja SEM linha de config (`data` null, sem erro) segue sendo sucesso = DEFAULTS. `isLoading` continua `= !pronto` (inclusive em
+  erro, de propósito: nenhum consumidor decide módulo/perfil sobre DEFAULTS) — quem renderiza checa `erro` ANTES e mostra o aviso
+  (`RequirePermission`, `ModuleGuard`, `SectionHub`, `HomeLogado`, Config da Loja); `useRequerModulo` devolve `ok:false` ("Não
+  foi possível carregar a loja."); `isFetched` só vale com dado. `useStoreTimezone`/`useTabLabels` também lançam o erro (1ª carga
+  com erro cai no padrão, só exibição). ⚠️ Hook/tela NOVO que leia loja/módulos: lance o erro no `queryFn` (nunca `const { data } =
+  await …` sem olhar `error` — o RQ grava `""`/`null` como sucesso) e trate `erro` antes de decidir por módulo. O TenantSwitcher
+  relê a loja por `recarregarLojaAtiva(qc, userId, loja escolhida)` (se a releitura não trouxer a loja escolhida — erro, pausa
+  offline, corrida —, zera a query do usuário para não ficar na loja ANTERIOR e tira `active-tenant-id` da invalidação global).
+  As 2 queries de identidade têm `retry: 1` (~1 s até o aviso; o padrão do RQ, 3 retries, deixava ~7 s em branco); `erro` fica
+  true durante o "Tentar de novo" e `tentando` liga o botão "Tentando…" (o aviso não some para o branco). `useModoOcRolo` também
+  lança o erro (1ª carga com erro = "ambos", padrão permissivo); `useTenantBranding` NÃO (só exibição: cabeçalho impresso).
+
+- **Colaboração em tempo real (rev otimista)** — telas com risco de edição simultânea (2+ pessoas
+  no mesmo registro) usam o padrão: coluna `rev` na tabela-raiz (bump a cada UPDATE) + save manda
+  `_rev_base`; a RPC compara e dá `P0409` se alguém salvou no meio (mensagem PT em `erro-mensagem.ts`).
+  ⚠️ **A MENSAGEM de todo `RAISE … USING ERRCODE` que o PostgREST devolve como 5xx (`P0409`, `P0002`…)
+  tem de ser SÓ ASCII** (sem acento, "—" ou "…", padrão `conflito_versao: …`/`previa_desatualizada: …`):
+  com não-ASCII o PostgREST responde `500 text/plain "Something went wrong"`, o `code` some e o merge
+  colaborativo/prévia do SKU não rodam (P-58/P-59, `20261006120000`, produção 26/set). A tela traduz
+  pelo `code`. `P0001` (400) e `42501` (403) não são afetados. Ao testar regex no Postgres, fronteira
+  de palavra é `\y` (`\b` = backspace). **B3 (Backend, `20261103147000`, P-259):** os 11 `P0002` antigos com texto acentuado viraram
+  `nao_encontrado: <oc|produto|modelo|config_loja|lote_kanban>` (ASCII; o código segue `P0002`); `mensagemBackend` traduz por entidade
+  (`TEXTOS_NAO_ENCONTRADO`, entidade desconhecida = texto genérico) e deixa passar o texto antigo acentuado (banco sem a B3).
+  `useColabRegistro` (`@/hooks`) abre o canal Realtime (`colab:<tela>:<id>`) p/ presença (quem está
+  na tela/campo) + reagir a UPDATE alheio; `mergeDraft`/`mergeLinhas` (`@/lib/colab/merge`, puros)
+  fazem merge 3-vias (base/draft/fresh) por campo tocado (`touched`), sinalizando conflito só onde
+  EU editei e o servidor também mudou (`<ColabBanner>` + destaque âmbar + "manter meu · usar o novo").
+  **Adotado em 7 telas**: OC Tecido (piloto, `entrada-saida.oc-tecido.tsx`) · Desenvolvimento ·
+  Plan. Produto · Plan. Tecido (merge POR SLOT, `colab-merge-arvore.ts`) · **PCP Serviços + CQ**
+  (ago/2026, spec `.superpowers/sdd/2026-08-07-colab-pcp-cq/`) · **Config da Loja** (release 5,
+  via RPC `salvar_config_loja` — ver `config-da-loja.md`). PCP+CQ têm um grão mais fino porque
+  as 2 telas editam o MESMO dado — o `grade_detalhe` destrinchado do bloco-fonte (Grade Cortada):
+  `rev` é POR BLOCO em `producao_terceirizados` (cobre o PCP e o grade_detalhe que o CQ também
+  escreve) e por cad em `controle_qualidade`; `salvar_terceirizados` checa `_rev_base` `{bloco_id:
+  rev}` bloco a bloco (sem `_core` — gate+trava dentro do mesmo `SECURITY DEFINER`);
+  `salvar_cq` checa OS DOIS LADOS via `_rev_base {cq, fonte}` (`cq` sempre presente — omitir pula o
+  check e abre janela de lost-update; `fonte` null se o modelo não tem bloco-fonte). O merge da
+  grade compartilhada é POR CÉLULA (`mergeGrade`, `@/lib/colab/merge-grade`, mesmo padrão 3-vias
+  base/draft/fresh/touched do `mergeDraft` — mas com campos em PT, `{base,meu,fresh,tocadas}`, NÃO a
+  mesma assinatura literal —, path `grade:{vid}:{tam}:{campo}`). `useColabRegistro`
+  ganhou `filtroColuna` (default `"id"`; PCP/CQ usam `"cad_id"` — N linhas por cad, sem raiz única)
+  e `tabelasExtra` (listeners extra no mesmo canal — o CQ também escuta o bloco-fonte, então um save
+  do PCP na grade compartilhada dispara re-merge no CQ aberto, cross-tela). Spec/plano original em
+  `.superpowers/sdd/2026-08-03-concorrencia-multiusuario/`; não reinventar o merge ao levar novas
+  telas.
+  **`rev` 1× por TRANSAÇÃO também nas OUTRAS raízes (Backend B2, `20261103141000`, mesmo idioma e mesmos limites da T5):** as 8
+  `fn_colab_bump_{cad_direto,cad_via_ctv,artigo_via_variante,cq,oc,oc_avi,oc_etq,plan}` só fazem o `update <raiz> set id = id` se a
+  raiz AINDA não foi escrita por esta transação (`xmin` = xid de topo OU = `xmin` da própria filha). Raízes cobertas: **OC Tecido**
+  (`ocs_tecido`), **OC Aviamento** (`ocs_aviamento`), **OC Insumo** (`ocs_etiqueta`), **CQ** (`controle_qualidade`), **CAD/Explosão**
+  (`cad`), **Plan. Tecido** (`colecoes.plan_rev` E `otb_rev`) e **artigo** (`artigos`, via `variantes_tecido`). Medido: **OC
+  Tecido/Aviamento/Insumo e `salvar_cad_completo` sobem +2** (não +1: a RPC grava a raiz DEPOIS das filhas — a 1ª filha soma 1, o
+  UPDATE da raiz soma 1; chegar a +1 exigiria mexer nas RPCs); CQ, Explosão, Plan. Tecido e artigo +1. Antes: OC Tecido +9 (8 itens),
+  CQ +13, CAD +23, artigo +38 e Plan. Tecido **+273** em `plan_rev` e `otb_rev` (1 por slot regravado) — o Realtime recebe 1 aviso, não N.
+  O `otb_rev` sobe junto com o `plan_rev`: o OTB aberto na mesma coleção continua recebendo P0409 por qualquer Salvar do Plan. Tecido
+  (como antes), só deixa de receber centenas de eventos. P0409 igual à T5 (toda txn que escreve filha de raiz existente sobe o `rev` ≥ 1;
+  provado nas 7 raízes em `bk-2-rev.test.ts`, inclusive "Salvar no topo" e `.eq("rev")` de OC Insumo recebida/artigo). **Limites da T5
+  valem aqui, em especial o (iii):** teste que cria a raiz e grava filhas no MESMO nível de topo da txn NÃO vê o `rev` subir — receita:
+  crie a raiz num `SAVEPOINT … RELEASE` e grave as filhas FORA dele (filhas no MESMO savepoint da raiz também não sobem); e o DELETE
+  de filha em SAVEPOINT/EXCEPTION segue 1 por linha. ⚠️ **Tabela com gatilho que chame `fn_colab_bump_*` TEM de ter `id`** (o 2º critério
+  lê `where id = new.id`; sem `id` = 42703 em todo INSERT/UPDATE da filha); o anti-drift de `bk-2-rev` pega, e `fn_colab_bump_%`
+  nova = PARE (a lista é exata: estas 8 + `_modelo`/`_modelo_via_tecido` da T5). Nenhuma RPC/tela deriva valor do `rev` intermediário
+  (só comparam `_rev_base` no início).
+- **Fix "salvar rápido" / hidratação (P-57, set/2026, deploy 26/set)** — investigação de 26/set achou
+  que 6 telas (Planejamento, CQ Pré/Pós, Direcionamento, PCP Oficina, PCP Serviços, Config da Loja)
+  deixavam o Salvar/Confirmar habilitado ANTES da 1ª carga de dados terminar (várias queries em
+  paralelo); salvar nesse instante grava um estado incompleto por cima do que já existia no
+  servidor (regressão de dado, pior que um erro visível). Fix: cada tela ganhou um estado
+  `hydrated` (true só depois que TODAS as queries relevantes semearam o rascunho local) e os
+  botões de Salvar/Confirmar/Desmarcar levaram `|| !hydrated || !tenantId` no `disabled` (o
+  `tenantId` cobre a corrida de render do `useActiveTenantId` antes do tenant resolver). Erro de
+  carga (`isError`) mostra um **banner "Tentar de novo"** no lugar do formulário em vez de deixar
+  a tela parecendo carregada com dado pela metade. Não remover essas travas achando-as
+  redundantes — cada uma tem um caso GRAVE documentado no comentário `P-57 A` do arquivo.
+  Config da Loja teve 2 fixes extras no mesmo pacote: **merge 3-vias por loja** (`current`/base/
+  rascunho — trocar de loja no meio da edição não mistura config de tenants diferentes) e o
+  dialog **"Nomenclaturas"** (editor de `tab_labels`/`campos_editaveis`) ganhou `tenantId` na
+  própria `queryKey` (`["tenant_config","nomenclaturas_edit",tenantId]`) — sem isso, trocar de
+  loja com o dialog aberto podia mostrar/gravar nomenclaturas da loja ERRADA. **Substituído em
+  release 5** pela Config da Loja colaborativa (ver `config-da-loja.md`) — o merge 3-vias "current/base/
+  rascunho" e o `upsert` da linha inteira saíram; quem grava agora é `salvar_config_loja`
+  (compare-and-set por coluna).
+- **Carregar sem enganar (Camada C3, out/2026):** a leitura do CAD das telas Direcionamento (`dir-cad`), PCP Oficina (`oficina-cad`) e
+  PCP Serviços (`terc-cad`) LANÇA o erro (com `retry: 1`, aviso em ~1s); sucesso sem linha = `null` ("sem CAD" de verdade), `cad === undefined`
+  = carregando ("Carregando…" nas 3 telas). Falha = `cadErro` -> aviso "Não foi possível carregar os dados." + "Tentar de novo" ("Tentando…"
+  e desabilitado durante o fetch), **sem** texto de "sem CAD" e Salvar travado. `cadErro` = `isError && !hydrated` (Oficina) /
+  `isError && !moldeHydrated` (Serviços) / `isError && cad === undefined` (Direcionamento, que não re-hidrata o CAD): um refetch que falha
+  DEPOIS de um Salvar (o `onSuccess` zera a hidratação) NÃO re-semeia do `cad` velho do cache — o efeito de hidratação exige `isSuccess &&
+  !isFetching` do CAD (senão o próximo Salvar reverteria "Partes do Molde") e a tela mostra o aviso até uma carga NOVA com sucesso. Refetch com
+  erro de uma tela já hidratada mantém o último dado (sem aviso). No Direcionamento o corpo mostra "Carregando…" também enquanto a
+  grade/lojas não hidratam (nunca "Nenhuma variante com grade real" por falta de dado). Grade/custo do cabeçalho do PCP Serviços
+  (`terc-grade-total`, `terc-cad-materiais`) e a grade da ficha da Oficina também lançam: "—" (carregando ou erro) + aviso, nunca "0,00"; o
+  botão de imprimir da Oficina fica desabilitado até a grade chegar. Diálogo desconto/multa da Oficina (CQ, sempre montado): `serv`
+  `undefined` = carregando / erro com retry, `null` = "Nenhum serviço" de verdade; fechado (inclui o Descartar) o rascunho volta ao salvo,
+  e um refetch com o diálogo aberto MESCLA POR CAMPO (o campo que não toquei adota o servidor; o editado fica) — os `MoneyInput` remontam
+  por `key` ao adotar valor (o MoneyInput não atualiza o texto em foco). Padrão a repetir: nunca decidir "vazio" a partir de `data ?? []`
+  de uma query que pode ter falhado, e nunca re-semear de dado em cache depois de um refetch que falhou. Testes:
+  `tests/unit/_fix_hidratacao/camada-c3-*.test.ts`.

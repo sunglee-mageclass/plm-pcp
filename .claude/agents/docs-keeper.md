@@ -32,14 +32,16 @@ efeito de regra não exige você.
   (ex.: grade só é real após CQ confirmado; parcela a pagar nasce do prazo). Atualizar
   quando o ponto-de-finalização de um dado muda.
 
-**CLAUDE.md do repo (versionado — NÃO gitignored, tratamento diferente dos 3 acima):**
+**CLAUDE.md do repo + `docs/regras/*.md` (versionados — NÃO gitignored, tratamento diferente dos 3 acima):**
+- **Desde 20/dez/2026 as regras são divididas:** o `CLAUDE.md` tem só o que vale sempre + o MAPA (até 25 KB); cada área tem o seu arquivo em
+  `docs/regras/`. Regra nova ou mudada entra no arquivo DA ÁREA, nunca no `CLAUDE.md`; arquivo novo exige uma linha no mapa.
 - Manter alinhado ao estado atual: nome de exibição, invariantes (seção numerada),
   mapa de rotas/módulos, stack. Ex. de drift real já encontrado: o CLAUDE.md dizia "Nome
   de exibição: sisTrama" enquanto as telas (`useSystemIdentity.ts`, `auth.tsx`, etc.)
   já mostravam **WISH360** — confira sempre contra o código (`grep` pela string), não
   só contra o próprio texto do CLAUDE.md.
-  Ao achar um invariante novo/mudado: acrescentar/editar a seção numerada correspondente
-  (não criar seção solta). Este arquivo **é versionado** — as edições entram no commit
+  Ao achar um invariante novo/mudado: editar o texto no arquivo da área e, se a linha-resumo mudou, a tabela
+  "Invariantes" do `CLAUDE.md` (a numeração é fixa). Este arquivo **é versionado** — as edições entram no commit
   normal da entrega (não são "locais" como os 3 docs).
 
 **Memória** (`/Users/sunglee/.claude/projects/.../memory/`):
@@ -60,7 +62,7 @@ efeito de regra não exige você.
    Preferir atualizar um trecho existente a criar seção/arquivo duplicado.
 4. Conferir consistência entre tudo: uma fórmula nova aparece no mapeamento E na API se
    for dado lido pelo ERP; um invariante novo documentado nos 3 docs também vira uma
-   entrada/seção no CLAUDE.md se for regra que a próxima sessão precisa saber de cara.
+   entrada no arquivo da área em `docs/regras/` (no CLAUDE.md só se valer para TODA tarefa).
 5. Ao editar o CLAUDE.md, checar rapidamente se alguma afirmação factual ali (nome de
    exibição, contagem de ocorrências tipo "0 em src/", caminho de arquivo) ainda bate
    com o código antes de sair — é o doc mais lido e o mais caro de deixar mentindo.
