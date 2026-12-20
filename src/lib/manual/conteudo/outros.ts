@@ -241,7 +241,7 @@ const EXPORTAR_DADOS: SecaoConteudoManual[] = [
     campos: [
       { campo: "niveis", rotulo: "SKU · Até cor", ajuda: [
         p("SKU = 1 linha por produto. Até cor = o pai e 1 linha por cor (a grade planejada/real por tamanho aparece como colunas: por cor nas linhas de cor e, no SKU, o total por tamanho). O SKU do nível Até cor é o mesmo SKU do pai da Integração/API: o Formato do SKU da loja sem a parte do tamanho."),
-        p("Um nível só gera um arquivo CSV (no tipo Produto, com “Destacar em vermelho” ligado, o arquivo sai em Excel mesmo com um nível só); dois níveis geram um Excel com uma aba por nível. Cada aba leva só as colunas que valem para o nível dela: a aba SKU sem Cor base, Cor apelido, Shooting e Data de shooting; a aba Até cor sem as colunas de Serviço por linha. Se as colunas marcadas só têm valor em um dos níveis (ex.: só Cor base), a outra aba é pulada e o arquivo sai como CSV só com o nível que tem colunas — a prévia avisa."),
+        p("Um nível só gera um arquivo CSV (no tipo Produto, com “Destacar em vermelho” ligado, o arquivo sai em Excel mesmo com um nível só); dois níveis geram um Excel com uma aba por nível. Cada aba leva só as colunas que valem para o nível dela: a aba SKU sem Cor base, Cor apelido, Tonalidade, Shooting e Data de shooting; a aba Até cor sem as colunas de Serviço por linha. Se as colunas marcadas só têm valor em um dos níveis (ex.: só Cor base), a outra aba é pulada e o arquivo sai como CSV só com o nível que tem colunas — a prévia avisa."),
       ] },
     ],
   },
@@ -251,7 +251,7 @@ const EXPORTAR_DADOS: SecaoConteudoManual[] = [
     intro: [p("Quais campos viram colunas do arquivo, na ordem do catálogo.")],
     campos: [
       { campo: "colunas", rotulo: "Colunas do produto", ajuda: [
-        p("Marque os campos que quer na planilha. A lista mostra só as colunas que valem para os níveis marcados (com os dois níveis, a lista traz as colunas dos dois). Cor base, Cor apelido, Shooting e Data de shooting só têm valor nas linhas de cor; as colunas de Serviço (1 linha por serviço) só na linha do SKU."),
+        p("Marque os campos que quer na planilha. A lista mostra só as colunas que valem para os níveis marcados (com os dois níveis, a lista traz as colunas dos dois). Cor base, Cor apelido, Tonalidade (Claro, Médio ou Escuro, vinda da Cor apelido — somente leitura, também disponível em Tecido e Aviamento), Shooting e Data de shooting só têm valor nas linhas de cor/variante; as colunas de Serviço (1 linha por serviço) só na linha do SKU."),
         p("Coluna que não vale para o nível escolhido fica oculta, nunca apagada: a sua marcação fica guardada e volta quando você marca o outro nível. Uma dica abaixo dos níveis lista o que só aparece no outro nível."),
         p("Cada coluna traz uma etiqueta — “só SKU”, “só Cor” ou “SKU · Cor” — dizendo onde ela tem valor. “Lançamento” sai com o NOME configurado em Cadastro › Atributos › Lançamentos (um número que não está mais na lista sai como o próprio número) e se repete em todas as linhas do produto, no SKU e em cada cor."),
       ] },

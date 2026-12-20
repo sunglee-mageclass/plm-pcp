@@ -58,6 +58,7 @@ export const MAPA_EXPORT: Readonly<Record<string, string | null>> = {
   // cor
   "Cor base": "cor_base",
   "Cor apelido": "cor_apelido",
+  "Tonalidade": null,
   "Tamanho": null,
   // taxonomia
   "Grupo": "grupo",

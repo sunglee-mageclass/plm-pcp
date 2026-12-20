@@ -18,7 +18,7 @@ import { PeriodoPicker, type Periodo } from "@/components/shared/PeriodoPicker";
 import { MobileFilterBar } from "@/components/dashboard/mobile";
 import type { ConfigRelatorio, Filtros } from "@/lib/relatorio/config";
 
-type ChaveMulti = "colecoes" | "subcolecoes" | "linhas" | "grupos" | "categorias" | "estilistas" | "etapas" | "origens";
+type ChaveMulti = "colecoes" | "subcolecoes" | "linhas" | "grupos" | "categorias" | "estilistas" | "etapas" | "origens" | "tonalidades";
 type Opcoes = Record<ChaveMulti, FilterOption[]>;
 
 // Ordem = ordem dos filtros na tela. Lista CONSTANTE (a ordem dos hooks nunca muda entre renders).
@@ -31,6 +31,7 @@ const MULTI: { key: ChaveMulti; label: string }[] = [
   { key: "estilistas", label: "Estilista" },
   { key: "etapas", label: "Etapa (Desenvolvimento)" },
   { key: "origens", label: "Origem" },
+  { key: "tonalidades", label: "Tonalidade" },
 ];
 
 const BASES: { id: ConfigRelatorio["periodo"]["base"]; nome: string }[] = [
@@ -40,7 +41,7 @@ const BASES: { id: ConfigRelatorio["periodo"]["base"]; nome: string }[] = [
 ];
 
 const isoDate = (d?: Date) => (d ? format(d, "yyyy-MM-dd") : undefined);
-const SEM_OPCOES: Opcoes = { colecoes: [], subcolecoes: [], linhas: [], grupos: [], categorias: [], estilistas: [], etapas: [], origens: [] };
+const SEM_OPCOES: Opcoes = { colecoes: [], subcolecoes: [], linhas: [], grupos: [], categorias: [], estilistas: [], etapas: [], origens: [], tonalidades: [] };
 
 export type EscopoFiltros = "documento" | "bloco";
 

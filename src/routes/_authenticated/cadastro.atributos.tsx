@@ -25,6 +25,7 @@ import {
 import { supabase } from "@/integrations/supabase/client";
 import { cn } from "@/lib/utils";
 import { mensagemErro } from "@/lib/erro-mensagem";
+import { TONALIDADES } from "@/lib/tonalidade";
 import { isServicoConfeccao, isServicoPL } from "@/lib/servico-confeccao";
 
 import { RequirePermission, useReadOnly } from "@/components/RequirePermission";
@@ -83,6 +84,13 @@ const ATTRIBUTES: AttributeItem[] = [
       plural: "Cores apelido",
       // Sigla do apelido no SKU automático (F3.5a) — mesma regra da Cor base.
       extraText: { field: "sigla_sku", label: "Sigla SKU", placeholder: "Ex.: CAN", maxLength: 10, hint: "Usada no SKU automático: só letras e números, sem acento nem espaço (fica em maiúsculas)." },
+      // Tonalidade obrigatória nos novos cadastros (antigos podem continuar vazios).
+      extraEnum: {
+        field: "tonalidade",
+        label: "Tonalidade",
+        options: [...TONALIDADES],
+        requiredOnCreate: true,
+      },
       // Cada apelido pertence a uma Cor base (obrigatório).
       extra: { field: "cor_base_id", label: "Cor base", from: "cores", optionLabel: "nome", required: true },
       // Cor base ANTES do apelido na listagem (pai → filho), como Categoria/Subcategoria.

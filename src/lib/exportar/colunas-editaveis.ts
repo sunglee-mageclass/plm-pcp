@@ -64,6 +64,7 @@ const ENTRADAS: readonly EditavelExport[] = [
   // Variante (uma linha por cor/tamanho) — só leitura nesta tela
   ro("cor_base", "variante"),
   ro("cor_apelido", "variante"),
+  ro("tonalidade", "variante"),
   ro("tamanho", "variante"),
 
   // Serviço (1 linha por serviço + resumos) — só leitura

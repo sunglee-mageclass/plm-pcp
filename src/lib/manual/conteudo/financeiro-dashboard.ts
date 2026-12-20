@@ -328,7 +328,7 @@ const DASHBOARD_RELATORIOS: SecaoConteudoManual[] = [
       { campo: "periodo_filtros", rotulo: "Período e filtros", ajuda: [
         { tipo: "passos", itens: [
           "Escolha o PERÍODO e a base de datas dele: o mês/ano do card, a data de lançamento ou a data de criação do produto.",
-          "Se quiser recortar, use os FILTROS: coleção, subcoleção, linha, grupo, categoria, estilista, etapa, origem, lançado (sim/não), incluir reprovados e versões. Os filtros de lista aceitam várias opções ao mesmo tempo e a sua seleção é lembrada na próxima vez que você voltar.",
+          "Se quiser recortar, use os FILTROS: coleção, subcoleção, linha, grupo, categoria, estilista, etapa, origem, tonalidade (Claro, Médio, Escuro ou Sem tonalidade), lançado (sim/não), incluir reprovados e versões. Os filtros de lista aceitam várias opções ao mesmo tempo e a sua seleção é lembrada na próxima vez que você voltar.",
           "Sem filtro marcado, o relatório considera tudo o que cai no período.",
         ] },
       ] },
@@ -337,7 +337,7 @@ const DASHBOARD_RELATORIOS: SecaoConteudoManual[] = [
         { tipo: "passos", itens: [
           "Adicione o 1º eixo (ex.: Coleção) e, se quiser abrir mais, o 2º, 3º… (ex.: Categoria, depois Cor).",
           "A ORDEM importa: Coleção › Categoria não é o mesmo que Categoria › Coleção. Reordene ou remova um eixo se o resultado não for o que você esperava.",
-          "Eixos de material e cor (tecido, aviamento, cor) cruzam o produto com a composição dele; um mesmo produto pode aparecer em mais de uma linha (um por cor, por exemplo), mas o total de produtos não é inflado.",
+          "Eixos de material e cor (tecido, aviamento, cor, tonalidade) cruzam o produto com a composição dele; um mesmo produto pode aparecer em mais de uma linha (um por cor ou tonalidade, por exemplo), mas o total de produtos não é inflado. Variantes sem tonalidade cadastrada na Cor apelido caem em “— (sem tonalidade)”.",
         ] },
         p("O eixo “Etapa (Planejamento)” mostra o Status do produto no Planejamento, com os nomes da tela: Em planejamento, Em desenvolvimento, Aprovado, Lacrado e Reprovado (produto sem status cai em “— (sem etapa)”). O produto lacrado deixa de contar em “Em desenvolvimento” e “Aprovado” e vai para “Lacrado” (se estiver reprovado, conta em “Reprovado”). Não é o eixo “Etapa (Desenvolvimento)”, que mostra a coluna do quadro em que o produto está."),
       ] },

@@ -1,5 +1,5 @@
 // Catálogo de campos da tela "Exportar dados" (CSV). Shape PRÓPRIO — não depende de `campos.ts` da Integração.
-// 58 campos = 27 (os 20 da Integração, sem 'foto': caminho de storage é inútil no CSV, + 7 extras) + 'versao' + 'preco_conjunto' + 16 de fluxo
+// 59 campos = 27 (os 20 da Integração, sem 'foto': caminho de storage é inútil no CSV, + 7 extras) + 'tonalidade' + 'versao' + 'preco_conjunto' + 16 de fluxo
 // (serviços, kanban, CQ, datas, custos) + 'lancamento' (número da semana de lançamento) + 3 do card (status_planejamento = "Status" com o nome da
 // tela, lacrado Sim/Não, molde) + 4 de serviço-linha (nome, fornecedor, valor, status: 1 linha por serviço quando marcados) + 2 mestres de grade +
 // tecido/shooting_status/shooting_data.
@@ -48,9 +48,10 @@ export const CAMPOS_EXPORT: readonly CampoExport[] = [
   // `recurso: "conjunto"` = a frente do conjunto está ARQUIVADA (o banco de produção não conhece esta chave): oculta até ligar o recurso.
   { key: "preco_conjunto", rotulo: "Preço do conjunto", soVariante: false, grupo: "Preço", recurso: "conjunto" },
   // cor / tamanho (grupo "Cor" na tela; "tamanho" não tem grupo porque nunca aparece)
-  // cor base/apelido só se preenchem na linha de cor (nível 2); 'tamanho' é do nível 3, que a tela não oferece ⇒ nunca visível.
+  // cor base/apelido/tonalidade só se preenchem na linha de cor (nível 2); 'tamanho' é do nível 3, que a tela não oferece ⇒ nunca visível.
   { key: "cor_base", rotulo: "Cor base", soVariante: true, grupo: "Cor", niveis: ["2"] },
   { key: "cor_apelido", rotulo: "Cor apelido", soVariante: true, grupo: "Cor", niveis: ["2"] },
+  { key: "tonalidade", rotulo: "Tonalidade", soVariante: true, grupo: "Cor", niveis: ["2"] },
   { key: "tamanho", rotulo: "Tamanho", soVariante: true, niveis: ["3"] },
   // taxonomia
   { key: "grupo", rotulo: "Grupo", soVariante: false, grupo: "Taxonomia" },

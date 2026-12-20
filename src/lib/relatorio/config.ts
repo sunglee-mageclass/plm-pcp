@@ -19,6 +19,7 @@ export type Filtros = {
   categorias?: string[];
   estilistas?: string[];
   etapas?: string[];
+  tonalidades?: string[];
   lancado?: "sim" | "nao" | "todos";
   incluir_reprovados?: boolean;
   versoes?: "todas" | "ultima";
@@ -116,6 +117,7 @@ const schema = z
         categorias: strList,
         estilistas: strList,
         etapas: strList,
+        tonalidades: strList,
         lancado: z.enum(["sim", "nao", "todos"]).optional(),
         incluir_reprovados: z.boolean().optional(),
         versoes: z.enum(["todas", "ultima"]).optional(),

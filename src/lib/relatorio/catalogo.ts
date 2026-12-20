@@ -9,7 +9,7 @@ export type DimKey =
   | "lancado" | "mes_lancamento" | "tamanho_tipo" | "versao" | "tecido_principal" | "tecido_qualquer"
   | "categoria_tecido" | "subcategoria_tecido" | "fornecedor_tecido" | "aviamento" | "categoria_aviamento"
   | "material_aviamento" | "cor_aviamento" | "insumo" | "tipo_insumo" | "cor" | "cor_base" | "cor_apelido"
-  | "loja_direcionamento";
+  | "tonalidade" | "loja_direcionamento";
 
 export type MedidaKey =
   | "n_produtos" | "n_familias" | "pecas_planejadas" | "pecas_reais" | "pecas_direcionadas" | "n_cores_medio"
@@ -68,6 +68,7 @@ export const DIMENSOES: Dimensao[] = [
   { key: "cor", rotulo: "Cor do produto", tipo: "cor", card: 2 },
   { key: "cor_base", rotulo: "Cor base", tipo: "cor", card: 2 },
   { key: "cor_apelido", rotulo: "Cor apelido", tipo: "cor", card: 2 },
+  { key: "tonalidade", rotulo: "Tonalidade", tipo: "cor", card: 2 },
   { key: "loja_direcionamento", rotulo: "Loja (direcionamento)", tipo: "processo", card: 2 },
 ];
 

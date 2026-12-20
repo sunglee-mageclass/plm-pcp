@@ -20,3 +20,4 @@
 
 - **Dashboards (Achados MÉDIOS + LEVES, out/2026):** R12: custo = custo do card; a última coluna do kanban NUNCA conta tempo (P-185 A); comprado lançado. L4: funil
   por `ordem_criacao_enviada`; balde "Reprovados".
+- **Relatórios — Tonalidade (Deploy C Item 2; `20261231830000_tonalidade_exportar_relatorio`):** nova dimensão/eixo `tonalidade` (`rotulo: "Tonalidade"`, `tipo: "cor"`, `card: 2`, espelhando `cor_apelido` com rótulos `Claro`/`Médio`/`Escuro` e fallback `— (sem tonalidade)`) em `_relatorio_catalogo()` / `_relatorio_dim_sql()` / `src/lib/relatorio/catalogo.ts`, e novo filtro multi `tonalidades` (`claro`, `medio`, `escuro`, `__sem__` = `"Sem tonalidade"`) em `_relatorio_opcoes_core()`, `_relatorio_executar_core()`, `src/lib/relatorio/config.ts`, `BarraPeriodoFiltros.tsx` e `resumoFiltros` (`exportar.ts`). Volta LIFO: SITE → `830000_down` → `820000_down`.

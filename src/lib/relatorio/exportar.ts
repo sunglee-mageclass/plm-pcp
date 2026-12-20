@@ -18,6 +18,7 @@ import { formatarMedida, unidadeMedida } from "@/lib/relatorio/formatar";
 import { serieGrafico } from "@/lib/relatorio/grafico";
 import { EIXOS_TEMPO, type ConfigRelatorio } from "@/lib/relatorio/config";
 import type { ResultadoGerado } from "@/lib/relatorio/resultado";
+import { rotuloFiltroTonalidade } from "@/lib/tonalidade";
 
 export const TOTAL_GERAL = "Total geral";
 
@@ -203,7 +204,7 @@ const BASES_PERIODO: Record<ConfigRelatorio["periodo"]["base"], string> = {
 };
 const ROTULO_FILTRO: [keyof ConfigRelatorio["filtros"], string][] = [
   ["colecoes", "Coleção"], ["subcolecoes", "Subcoleção"], ["linhas", "Linha"], ["grupos", "Grupo"], ["categorias", "Categoria"],
-  ["estilistas", "Estilista"], ["etapas", "Etapa"], ["origens", "Origem"],
+  ["estilistas", "Estilista"], ["etapas", "Etapa"], ["origens", "Origem"], ["tonalidades", "Tonalidade"],
 ];
 
 /** Resumo curto de eixos, período e filtros p/ o subtítulo da impressão. */
@@ -215,8 +216,9 @@ export function resumoFiltros(config: ConfigRelatorio): string {
   const per = de && ate ? `de ${de} a ${ate}` : de ? `a partir de ${de}` : ate ? `até ${ate}` : "";
   partes.push(`${BASES_PERIODO[p.base]}${per ? ` ${per}` : ": todo o período"}`);
   for (const [k, rot] of ROTULO_FILTRO) {
-    const v = config.filtros[k] as string[] | undefined;
-    if (!v?.length) continue;
+    const raw = config.filtros[k] as string[] | undefined;
+    if (!raw?.length) continue;
+    const v = k === "tonalidades" ? raw.map(rotuloFiltroTonalidade) : raw;
     partes.push(`${rot}: ${v.length <= 3 ? v.join(", ") : `${v.slice(0, 3).join(", ")} +${v.length - 3}`}`);
   }
   const f = config.filtros;

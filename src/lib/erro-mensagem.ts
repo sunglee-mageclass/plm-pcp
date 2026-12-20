@@ -17,6 +17,7 @@ import { chavesDoModuloDesligado, textoAcaoPrecisaDeModulos } from "@/lib/modulo
 import { mensagemInsumosIniciais } from "@/lib/insumos-iniciais";
 import { rotuloEmQualquerCatalogo } from "@/lib/exportar/campos-por-tipo";
 import { MSG_NCM_INVALIDO } from "@/lib/ncm";
+import { mensagemTonalidade } from "@/lib/tonalidade";
 import { RespostaAuditoriaInvalida } from "@/lib/auditoria/leitor";
 import { MOTIVO_LACRADO_SEM_PERMISSAO, textoCardLacradoNaoExclui, textoGradeLacrada, textoLacradoNaoExcluiOc, textoLacradoNaoSaiDaOc, textoPedidoDifere, textoPedidoLacrado } from "@/lib/lacrado";
 
@@ -1186,6 +1187,9 @@ export function mensagemErro(e: unknown, fallback?: string): string {
   // NCM só com 8 números (20261229100000, gatilho `trg_ncm_digitos` de modelos/artigos/aviamentos): `P0001 ncm_invalido: precisa ter 8 numeros`
   // (ASCII) → o texto PT único da tela (`MSG_NCM_INVALIDO`, fonte `@/lib/ncm`).
   if (code === "P0001" && msg.startsWith(PREFIXO_NCM_INVALIDO)) return MSG_NCM_INVALIDO;
+  // Tonalidade obrigatória em Cor apelido (20261231820000, gatilho `trg_cores_apelido_tonalidade`): `P0001 tonalidade_obrigatoria: ...` (ASCII) → PT-BR.
+  const ton = mensagemTonalidade(code, msg);
+  if (ton) return ton;
   if (code === "P0001" && msg.startsWith(PREFIXO_ETAPA_SEM_COTACAO)) return TEXTO_ETAPA_SEM_COTACAO; // P-207 A (L8)
   const versao = mensagemVersao(code, msg);
   if (versao) return versao;

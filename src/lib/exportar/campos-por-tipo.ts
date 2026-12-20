@@ -43,6 +43,7 @@ export const CAMPOS_TECIDO: readonly CampoExport[] = comNiveis([
   { key: "tipo", rotulo: "Tipo", soVariante: false, grupo: "Cadastro" },
   { key: "cor_base", rotulo: "Cor base", soVariante: true, grupo: "Cadastro" },
   { key: "cor_apelido", rotulo: "Cor apelido", soVariante: true, grupo: "Cadastro" },
+  { key: "tonalidade", rotulo: "Tonalidade", soVariante: true, grupo: "Cadastro" },
   { key: "codigo_variante", rotulo: "Código da variante", soVariante: true, grupo: "Cadastro" },
   // OC (metros). Rolo DERIVADO de separação (transferência interna) fica de fora do Pedido; rolo AVULSO conta como compra (ver Compras)
   // decisão do dono 10/dez: Pedido sai do tecido (nas linhas de mês "pedido e a receber são a mesma coisa"); o servidor ainda aceita a chave (preferência salva, testes
@@ -92,6 +93,7 @@ export const CAMPOS_AVIAMENTO: readonly CampoExport[] = comNiveis([
   { key: "cor_apelido_cab", rotulo: "Cor apelido (cabeçalho)", soVariante: false },
   { key: "cor_base", rotulo: "Cor base", soVariante: true },
   { key: "cor_apelido", rotulo: "Cor apelido", soVariante: true },
+  { key: "tonalidade", rotulo: "Tonalidade", soVariante: true },
   { key: "codigo_variante", rotulo: "Código da variante", soVariante: true },
   { key: "preco_variante", rotulo: "Preço da variante", soVariante: true },
 ]);

@@ -94,8 +94,9 @@ export type AttributeTabConfig = {
   /** Campo de TEXTO curto opcional por linha (ex.: "Sigla SKU" da cor — F3.5a). Vazio grava NULL; o servidor pode
    *  normalizar no salvar (gatilho) — a lista relê depois de gravar e mostra o valor final. */
   extraText?: { field: string; label: string; placeholder?: string; maxLength?: number; hint?: string };
-  // Campo enum (select de opções fixas) por linha — ex.: etapa "Até costura"/"Pós costura".
-  extraEnum?: { field: string; label: string; options: { value: string; label: string }[] };
+  // Campo enum (select de opções fixas) por linha — ex.: etapa "Até costura"/"Pós costura", tonalidade "Claro"/"Médio"/"Escuro".
+  // `requiredOnCreate`: exige escolha explícita ao criar (sem default) e permite manter NULL em registros antigos na edição.
+  extraEnum?: { field: string; label: string; options: { value: string; label: string }[]; requiredOnCreate?: boolean };
   fixedFilter?: { field: string; value: string };
   /** Nomes fixos do sistema (case-insensitive) que NÃO podem ser editados/excluídos. */
   protectedNames?: string[];
@@ -232,13 +233,33 @@ export function AttributeTab({
     return m;
   }, [extraOptions, config.extra]);
 
-  const filtered = useMemo(() => {
-    const s = search.trim().toLowerCase();
-    if (!s) return rows;
-    return rows.filter((r) =>
-      String(r[config.nameField] ?? "").toLowerCase().includes(s),
+  const enumLabel = (row: Row): string | null => {
+    if (!config.extraEnum) return null;
+    const raw = row[config.extraEnum.field];
+    if (config.extraEnum.requiredOnCreate) {
+      if (!raw) return null;
+      return config.extraEnum.options.find((o) => o.value === String(raw))?.label ?? null;
+    }
+    return (
+      config.extraEnum.options.find(
+        (o) => o.value === String(raw ?? config.extraEnum!.options[0].value),
+      )?.label ?? null
     );
-  }, [rows, search, config.nameField]);
+  };
+
+  const normBusca = (v: string) =>
+    v.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+  const filtered = useMemo(() => {
+    const s = normBusca(search.trim());
+    if (!s) return rows;
+    return rows.filter((r) => {
+      if (normBusca(String(r[config.nameField] ?? "")).includes(s)) return true;
+      const eLabel = enumLabel(r);
+      if (eLabel && normBusca(eLabel).includes(s)) return true;
+      return false;
+    });
+  }, [rows, search, config.nameField, config.extraEnum]);
 
   // Reporta a contagem filtrada ao pai (cabeçalho "X de Y itens"). Ref p/ não depender
   // da identidade da callback (evita re-disparo a cada render).
@@ -256,8 +277,12 @@ export function AttributeTab({
       const field = config.extra.field;
       acc[field] = (row) => (row[field] ? extraMap.get(row[field]) ?? "" : "");
     }
+    if (config.extraEnum) {
+      const field = config.extraEnum.field;
+      acc[field] = (row) => enumLabel(row) ?? "";
+    }
     return acc;
-  }, [config.extra, extraMap]);
+  }, [config.extra, extraMap, config.extraEnum]);
 
   const sortState = useSort(filtered, { key: config.nameField, accessors: sortAccessors });
   // Conjunto fixo (meses): ordem cronológica estável pela coluna `orderField`, ignorando o
@@ -286,7 +311,12 @@ export function AttributeTab({
       // Só manda a coluna quando há valor: sem a migration no banco, criar a cor sem sigla continua funcionando.
       if (config.extraText && newExtraText.trim() !== "") payload[config.extraText.field] = newExtraText;
       if (config.extraEnum) {
-        payload[config.extraEnum.field] = newEnum || config.extraEnum.options[0].value;
+        if (config.extraEnum.requiredOnCreate) {
+          if (!newEnum) throw new Error(`Selecione ${config.extraEnum.label} (obrigatório).`);
+          payload[config.extraEnum.field] = newEnum;
+        } else {
+          payload[config.extraEnum.field] = newEnum || config.extraEnum.options[0].value;
+        }
       }
       // Switches extras (R9): SEMPRE manda o valor (padrão desligado) — o "Novo" nunca depende do DEFAULT do banco.
       Object.assign(payload, payloadExtraToggles(config.extraToggles, newToggles));
@@ -345,7 +375,15 @@ export function AttributeTab({
         const vExtraText = editText.trim() === "" ? null : editText;
         if (vExtraText !== (row[config.extraText.field] ?? null)) payload[config.extraText.field] = vExtraText;
       }
-      if (config.extraEnum) payload[config.extraEnum.field] = editEnum || config.extraEnum.options[0].value;
+      if (config.extraEnum) {
+        if (config.extraEnum.requiredOnCreate) {
+          const orig = row[config.extraEnum.field] ?? "";
+          if (editEnum) payload[config.extraEnum.field] = editEnum;
+          else if (orig) throw new Error(`Selecione ${config.extraEnum.label} (obrigatório).`);
+        } else {
+          payload[config.extraEnum.field] = editEnum || config.extraEnum.options[0].value;
+        }
+      }
       if (config.toggleField) payload[config.toggleField.field] = editAtivo;
       Object.assign(payload, payloadExtraToggles(config.extraToggles, editToggles));
       const { data, error } = await supabase.from(config.table as any).update(payload).eq("id", row.id).select("id");
@@ -431,7 +469,13 @@ export function AttributeTab({
     setEditExtra(config.extra ? (row[config.extra.field] ?? "") : "");
     setEditNum(config.extraNumber && row[config.extraNumber.field] != null ? String(row[config.extraNumber.field]) : "");
     setEditText(config.extraText ? String(row[config.extraText.field] ?? "") : "");
-    setEditEnum(config.extraEnum ? String(row[config.extraEnum.field] ?? config.extraEnum.options[0].value) : "");
+    setEditEnum(
+      config.extraEnum
+        ? config.extraEnum.requiredOnCreate
+          ? String(row[config.extraEnum.field] ?? "")
+          : String(row[config.extraEnum.field] ?? config.extraEnum.options[0].value)
+        : "",
+    );
     setEditAtivo(config.toggleField ? row[config.toggleField.field] !== false : true);
     setEditToggles(togglesDaLinha(config.extraToggles, row));
   };
@@ -452,7 +496,13 @@ export function AttributeTab({
     setSheetExtra(config.extra ? (row[config.extra.field] ?? "") : "");
     setSheetNum(config.extraNumber && row[config.extraNumber.field] != null ? String(row[config.extraNumber.field]) : "");
     setSheetText(config.extraText ? String(row[config.extraText.field] ?? "") : "");
-    setSheetEnum(config.extraEnum ? String(row[config.extraEnum.field] ?? config.extraEnum.options[0].value) : "");
+    setSheetEnum(
+      config.extraEnum
+        ? config.extraEnum.requiredOnCreate
+          ? String(row[config.extraEnum.field] ?? "")
+          : String(row[config.extraEnum.field] ?? config.extraEnum.options[0].value)
+        : "",
+    );
     setSheetAtivo(config.toggleField ? row[config.toggleField.field] !== false : true);
     setSheetToggles(togglesDaLinha(config.extraToggles, row));
   };
@@ -462,7 +512,7 @@ export function AttributeTab({
     (!!config.extra && (sheetExtra || "") !== (sheetRow[config.extra.field] ?? "")) ||
     (!!config.extraNumber && sheetNum !== (sheetRow[config.extraNumber.field] != null ? String(sheetRow[config.extraNumber.field]) : "")) ||
     (!!config.extraText && sheetText !== String(sheetRow[config.extraText.field] ?? "")) ||
-    (!!config.extraEnum && sheetEnum !== String(sheetRow[config.extraEnum.field] ?? config.extraEnum.options[0].value)) ||
+    (!!config.extraEnum && sheetEnum !== String(sheetRow[config.extraEnum.field] ?? (config.extraEnum.requiredOnCreate ? "" : config.extraEnum.options[0].value))) ||
     (!!config.toggleField && sheetAtivo !== (sheetRow[config.toggleField.field] !== false)) ||
     togglesMudaram(config.extraToggles, sheetToggles, sheetRow)
   );
@@ -493,7 +543,15 @@ export function AttributeTab({
         const vExtraText = sheetText.trim() === "" ? null : sheetText;
         if (vExtraText !== (sheetRow[config.extraText.field] ?? null)) payload[config.extraText.field] = vExtraText;
       }
-      if (config.extraEnum) payload[config.extraEnum.field] = sheetEnum || config.extraEnum.options[0].value;
+      if (config.extraEnum) {
+        if (config.extraEnum.requiredOnCreate) {
+          const orig = sheetRow[config.extraEnum.field] ?? "";
+          if (sheetEnum) payload[config.extraEnum.field] = sheetEnum;
+          else if (orig) throw new Error(`Selecione ${config.extraEnum.label} (obrigatório).`);
+        } else {
+          payload[config.extraEnum.field] = sheetEnum || config.extraEnum.options[0].value;
+        }
+      }
       if (config.toggleField) payload[config.toggleField.field] = sheetAtivo;
       Object.assign(payload, payloadExtraToggles(config.extraToggles, sheetToggles));
       const { data, error } = await supabase.from(config.table as any).update(payload).eq("id", sheetRow.id).select("id");
@@ -671,12 +729,8 @@ export function AttributeTab({
                 const subParts: string[] = [];
                 if (config.extra && row[config.extra.field])
                   subParts.push(extraMap.get(row[config.extra.field]) ?? "—");
-                if (config.extraEnum) {
-                  const opt = config.extraEnum.options.find(
-                    (o) => o.value === String(row[config.extraEnum!.field] ?? config.extraEnum!.options[0].value),
-                  );
-                  if (opt) subParts.push(opt.label);
-                }
+                const eLabel = enumLabel(row);
+                if (eLabel) subParts.push(eLabel);
                 if (config.extraNumber && row[config.extraNumber.field] != null && row[config.extraNumber.field] !== "")
                   subParts.push(`${config.extraNumber.label}: ${String(row[config.extraNumber.field]).replace(".", ",")}`);
                 if (config.extraText && row[config.extraText.field])
@@ -823,7 +877,9 @@ export function AttributeTab({
                     <TableCell>
                       {isEditingRow ? (
                         <Select value={editEnum} onValueChange={setEditEnum} disabled={readOnly}>
-                          <SelectTrigger className="h-8 w-44"><SelectValue /></SelectTrigger>
+                          <SelectTrigger className="h-8 w-44" data-colab-path={`extraEnum:${row.id}`}>
+                            <SelectValue placeholder="—" />
+                          </SelectTrigger>
                           <SelectContent>
                             {config.extraEnum.options.map((opt) => (
                               <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
@@ -831,11 +887,7 @@ export function AttributeTab({
                           </SelectContent>
                         </Select>
                       ) : (
-                        <span className="text-sm">
-                          {config.extraEnum.options.find(
-                            (o) => o.value === String(row[config.extraEnum!.field] ?? config.extraEnum!.options[0].value),
-                          )?.label ?? "—"}
-                        </span>
+                        <span className="text-sm">{enumLabel(row) ?? "—"}</span>
                       )}
                     </TableCell>
                   )}
@@ -958,9 +1010,17 @@ export function AttributeTab({
             )}
             {config.extraEnum && (
               <div className="space-y-1.5">
-                <Label>{config.extraEnum.label}</Label>
-                <Select value={newEnum || config.extraEnum.options[0].value} onValueChange={setNewEnum}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
+                <Label>
+                  {config.extraEnum.label}
+                  {config.extraEnum.requiredOnCreate && <span className="text-destructive"> *</span>}
+                </Label>
+                <Select
+                  value={config.extraEnum.requiredOnCreate ? newEnum : newEnum || config.extraEnum.options[0].value}
+                  onValueChange={setNewEnum}
+                >
+                  <SelectTrigger>
+                    <SelectValue placeholder={`Selecione ${config.extraEnum.label.toLowerCase()}…`} />
+                  </SelectTrigger>
                   <SelectContent>
                     {config.extraEnum.options.map((opt) => (
                       <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
@@ -1038,7 +1098,9 @@ export function AttributeTab({
                 <div className="space-y-1.5">
                   <Label>{config.extraEnum.label}</Label>
                   <Select value={sheetEnum} onValueChange={setSheetEnum}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectTrigger>
+                      <SelectValue placeholder={`Selecione ${config.extraEnum.label.toLowerCase()}…`} />
+                    </SelectTrigger>
                     <SelectContent>
                       {config.extraEnum.options.map((opt) => (
                         <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>

@@ -48,7 +48,8 @@ const ATRIBUTOS: SecaoConteudoManual[] = [
         p("A Sigla SKU é usada no SKU automático: use só letras e números, sem acento nem espaço (ela fica em maiúsculas). Em branco, a cor não tem sigla — e as linhas de SKU que dependem dela ficam bloqueadas até você cadastrar a sigla."),
       ] },
       { campo: "cor_apelido", rotulo: "Cor apelido", ajuda: [
-        p("Um apelido comercial de uma cor (ex.: “Canela” para um tom de bege). Cada apelido pertence a uma Cor base — você escolhe a cor base e dá o Nome do apelido."),
+        p("Um apelido comercial de uma cor (ex.: “Canela” para um tom de bege). Cada apelido pertence a uma Cor base — você escolhe a cor base, informa o Nome do apelido e escolhe a Tonalidade (Claro, Médio ou Escuro)."),
+        p("A Tonalidade é obrigatória nos novos cadastros de Cor apelido. Apelidos antigos podem continuar vazios até serem preenchidos; depois de preenchida, a tonalidade pode ser trocada, mas não volta a ficar em branco. A tonalidade aparece na listagem/busca, no Exportar dados e como eixo e filtro nos Relatórios."),
         p("Também tem uma Sigla SKU própria (mesma regra da cor base: só letras e números, sem acento nem espaço, em maiúsculas), usada no SKU automático quando o formato da loja inclui o apelido."),
       ] },
       { campo: "ano", rotulo: "Ano", ajuda: [p("Os anos disponíveis no cadastro (ex.: para datar um tecido). Cada um tem só um Nome.")] },
