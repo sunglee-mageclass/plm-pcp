@@ -33,7 +33,7 @@ describe("textoAvisoLancarPulados", () => {
   it("sem pulados = null", () => expect(textoAvisoLancarPulados([], true)).toBeNull());
   it("resume por motivo, com CQ só se a loja tem Produção", () => {
     const p = [{ motivo: "sem_requisito" as const }, { motivo: "sem_data" as const }, { motivo: "ja_lancado" as const }];
-    expect(textoAvisoLancarPulados(p, true)).toBe("3 produtos não são elegíveis para lançar (1 sem CQ liberado / mão de obra aprovada; 1 sem data de lançamento; 1 já lançado).");
+    expect(textoAvisoLancarPulados(p, true)).toBe("3 produtos não são elegíveis para lançar (1 sem CQ liberado / mão de obra aprovada; 1 sem data de lançamento real; 1 já lançado).");
     expect(textoAvisoLancarPulados([{ motivo: "sem_requisito" }], false)).toBe("1 produto não é elegível para lançar (1 sem mão de obra aprovada).");
   });
 });

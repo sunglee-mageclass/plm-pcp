@@ -43,6 +43,7 @@ const ESPERADO_T0: Record<string, Regra> = {
   ordem_criacao_enviada: Q(PLAN),
   preco_venda_preenchido: { todas: ["criacao_planejamento:preco_venda", PLAN] }, // D4
   data_lancamento_preenchida: Q(PLAN),
+  data_lancamento_real_preenchida: Q(PLAN),
   lancado: { qualquer: [PLAN, "producao_lancamentos"], verQualquer: [PLAN] }, // lancar_modelo: Planejamento OU Lançamentos, E ver o Planejamento (o botão mora nele)
   servico_aprovado: { qualquer: ["producao_servico_aprovacao"], verQualquer: [PLAN, DEV] }, // + a porta do Sheet (L4)
   servico_mo_decidido: { qualquer: ["producao_servico_aprovacao"], verQualquer: [PLAN, DEV] },

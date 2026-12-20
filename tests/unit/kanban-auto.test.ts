@@ -107,11 +107,11 @@ describe("kanban-auto — mensagemDrop (labels do catálogo, plural PT-BR)", () 
   const fluxo = [{ key: "em_modelagem", label: "Em Modelagem" }, { key: "aprovado", label: "Aprovado" }];
   it("1 dado → singular com o label do catálogo", () => {
     expect(mensagemDrop({ acao: "bloquear_faltando", status: null, faltando: ["data_lancamento_preenchida"] }, "aprovado", fluxo))
-      .toBe("Falta 1 dado para completar: Data de Lançamento preenchida");
+      .toBe("Falta 1 dado para completar: Data de Lançamento (planejada) preenchida");
   });
   it("N dados → plural, labels na ordem", () => {
     expect(mensagemDrop({ acao: "bloquear_faltando", status: null, faltando: ["data_lancamento_preenchida", "modelista_definido"] }, "aprovado", fluxo))
-      .toBe("Faltam 2 dados para completar: Data de Lançamento preenchida, Modelista definido");
+      .toBe("Faltam 2 dados para completar: Data de Lançamento (planejada) preenchida, Modelista definido");
   });
   it("key desconhecida cai na própria key", () => {
     expect(mensagemDrop({ acao: "bloquear_faltando", status: null, faltando: ["xyz"] }, "aprovado", fluxo)).toBe("Falta 1 dado para completar: xyz");

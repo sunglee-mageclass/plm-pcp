@@ -25,6 +25,7 @@ const ESPERADO_T0: Record<string, [string, string | null, string]> = {
   ordem_criacao_enviada: ["botao", null, "enviar_ordem"],
   preco_venda_preenchido: ["campo", "preco", "preco_venda_preenchido"],
   data_lancamento_preenchida: ["campo", "lancamento", "data_lancamento_preenchida"],
+  data_lancamento_real_preenchida: ["campo", "lancamento", "data_lancamento_real_preenchida"],
   lancado: ["botao", "lancamento", "lancado"],
   servico_aprovado: ["botao", "preco", "servico_aprovado"],
   servico_mo_decidido: ["botao", "preco", "servico_mo_decidido"],
@@ -79,8 +80,8 @@ describe("alvoDaCondicao — anti-drift com o catálogo e com os selos de seçã
         conferidas++;
       }
     }
-    // 37 condições − 11 sem seção nos mapas (T0) = 26 com seção
-    expect(conferidas).toBe(26);
+    // 38 condições − 11 sem seção nos mapas = 27 com seção
+    expect(conferidas).toBe(27);
   });
 
   it("cada condição aparece em NO MÁXIMO uma seção dos 2 mapas (o inverso é função)", () => {

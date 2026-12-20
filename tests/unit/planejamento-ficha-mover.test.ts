@@ -48,7 +48,7 @@ describe("planoMoverEtapa (M5b, fix round 1 — decisão PURA extraída do useMo
     const c = cfg({ kanban_automatico: false });
     const p = planoMoverEtapa({ modeloId: "m1", para: "em_pilotagem", origem: "interno", cfg: c, cond: {} });
     expect(p.tipo).toBe("bloqueado");
-    if (p.tipo === "bloqueado") expect(p.faltando.map((f) => f.label)).toEqual(["Data de Lançamento preenchida"]);
+    if (p.tipo === "bloqueado") expect(p.faltando.map((f) => f.label)).toEqual(["Data de Lançamento (planejada) preenchida"]);
   });
   it("chave desligada + liberado: UPDATE manda SÓ { status_desenvolvimento } (nunca motivo_cancelamento)", () => {
     const c = cfg({ kanban_automatico: false });
@@ -60,7 +60,7 @@ describe("planoMoverEtapa (M5b, fix round 1 — decisão PURA extraída do useMo
 
 describe("proximaEtapa (\"Próxima: X — falta: Y\")", () => {
   it("1ª coluna automática que falha + os dados que faltam", () => {
-    expect(proximaEtapa(derivarModelo(m("em_modelagem"), cfg(), {}), cfg())).toEqual({ coluna: "Em Pilotagem", falta: "Data de Lançamento preenchida" });
+    expect(proximaEtapa(derivarModelo(m("em_modelagem"), cfg(), {}), cfg())).toEqual({ coluna: "Em Pilotagem", falta: "Data de Lançamento (planejada) preenchida" });
     expect(proximaEtapa(derivarModelo(m("em_pilotagem"), cfg(), { data_lancamento_preenchida: true }), cfg())).toEqual({ coluna: "Aprovado", falta: "Data de Aprovação preenchida" });
   });
   it("nada quando fixado, sem derivação ou tudo cumprido", () => {

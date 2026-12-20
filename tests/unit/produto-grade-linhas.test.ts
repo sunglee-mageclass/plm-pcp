@@ -47,6 +47,7 @@ const modelo = (id: string, extra: Partial<ModeloGradeEntrada> = {}): ModeloGrad
   observacoes_gerais: "geral",
   observacoes_mao_obra: "mo",
   data_lancamento: "2027-01-10",
+  data_lancamento_real: "2027-01-12",
   lancado: false,
   ...extra,
 });

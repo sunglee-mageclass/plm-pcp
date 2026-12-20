@@ -48,7 +48,7 @@ beforeEach(() => {
   FAKE.linhas.tenant_config = [{ tenant_id: "t1", status_kanban: ["Em Modelagem", "Aprovado"] }];
   FAKE.linhas.modelos = [{
     id: "m1", tenant_id: "t1", nome: "BLUSA TESTE", ref: "R1", origem: "interno", status_planejamento: "planejado", versao: 1,
-    lancado: true, data_lancamento: "2026-10-01", ordem_criacao_enviada: false, enviado_cad: false, created_at: "2026-09-01T00:00:00Z",
+    lancado: true, data_lancamento: "2026-09-25", data_lancamento_real: "2026-10-01", ordem_criacao_enviada: false, enviado_cad: false, created_at: "2026-09-01T00:00:00Z",
   }];
   Object.values(toastMock).forEach((f) => f.mockClear());
 });

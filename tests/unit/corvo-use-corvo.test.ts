@@ -242,13 +242,13 @@ describe("montarEstadoCorvo — Enviar à Explosão (as pendências do Sheet)", 
 });
 
 describe("montarEstadoCorvo — Lançar", () => {
-  it("TEXTO_LANCAR_CQ → cq_liberado (outra tela: Expedição); _MO e _MO_REABRE → servico_aprovado (botão de Preço); _DATA → data_lancamento_preenchida (campo)", () => {
+  it("TEXTO_LANCAR_CQ → cq_liberado (outra tela: Expedição); _MO e _MO_REABRE → servico_aprovado (botão de Preço); _DATA → data_lancamento_real_preenchida (campo)", () => {
     const e = montarEstadoCorvo(entrada({ lancarBloqueios: [TEXTO_LANCAR_CQ, TEXTO_LANCAR_MO, TEXTO_LANCAR_MO_REABRE, TEXTO_LANCAR_DATA] }));
     expect(e.lancar.map((i) => i.label)).toEqual([TEXTO_LANCAR_CQ, TEXTO_LANCAR_MO, TEXTO_LANCAR_MO_REABRE, TEXTO_LANCAR_DATA]);
     expect(e.lancar[0].alvo).toMatchObject({ tipo: "outra_tela", tela: "Expedição" });
     expect(e.lancar[1].alvo).toMatchObject({ tipo: "botao", secao: "preco", alvo: "servico_aprovado" });
     expect(e.lancar[2].alvo).toMatchObject({ tipo: "botao", secao: "preco", alvo: "servico_aprovado" });
-    expect(e.lancar[3].alvo).toMatchObject({ tipo: "campo", secao: "lancamento", alvo: "data_lancamento_preenchida" });
+    expect(e.lancar[3].alvo).toMatchObject({ tipo: "campo", secao: "lancamento", alvo: "data_lancamento_real_preenchida" });
     const keys = e.lancar.map((i) => i.key);
     expect(new Set(keys).size).toBe(keys.length); // MO e MO_REABRE têm a mesma chave de catálogo, não a mesma chave do React
   });

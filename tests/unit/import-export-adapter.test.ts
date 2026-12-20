@@ -335,8 +335,9 @@ describe("adaptarExportProduto — shooting por COR (Fase C; o arquivo NÃO traz
 });
 
 describe("MAPA_EXPORT — anti-drift", () => {
-  it("cobre TODO rótulo de CAMPOS_EXPORT (coluna nova no Export exige decisão aqui) e nada além", () => {
-    const rotulos = CAMPOS_EXPORT.map((c) => c.rotulo).sort();
+  it("cobre TODO rótulo de CAMPOS_EXPORT (coluna nova no Export exige decisão aqui) + aliases legados documentados", () => {
+    const ALIASES_LEGADOS = ["Data de lançamento"];
+    const rotulos = [...CAMPOS_EXPORT.map((c) => c.rotulo), ...ALIASES_LEGADOS].sort();
     expect(Object.keys(MAPA_EXPORT).sort()).toEqual(rotulos);
   });
   it("toda chave não-nula existe em produtoDescriptor.colunas", () => {

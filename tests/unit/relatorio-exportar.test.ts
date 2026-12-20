@@ -125,7 +125,7 @@ describe("impressão", () => {
       periodo: { base: "data_lancamento", de: "2026-01-05", ate: "2026-03-31" },
       filtros: { colecoes: ["A", "B", "C", "D"], lancado: "sim", incluir_reprovados: true },
     }));
-    expect(t).toBe("Agrupado por Categoria › Coleção · Data de lançamento de 05/01/2026 a 31/03/2026 · Coleção: A, B, C +1 · Só lançados · Inclui reprovados");
+    expect(t).toBe("Agrupado por Categoria › Coleção · Data de lançamento (planejada) de 05/01/2026 a 31/03/2026 · Coleção: A, B, C +1 · Só lançados · Inclui reprovados");
     expect(resumoFiltros(cfg())).toContain("Mês/ano do card: todo o período");
   });
 });

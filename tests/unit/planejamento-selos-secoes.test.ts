@@ -64,7 +64,7 @@ describe("seloPorChaves (selos-bom) — regra do reqBadge do Dev para qualquer l
     expect(seloPorChaves(["modelista_definido"], new Set(), {})).toBeNull();
     expect(seloPorChaves(["modelista_definido"], new Set(["modelista_definido"]), { modelista_definido: true })).toEqual({ tone: "ok", texto: "ok" });
     const s = seloPorChaves(["modelista_definido", "data_lancamento_preenchida"], new Set(["modelista_definido", "data_lancamento_preenchida"]), { modelista_definido: true });
-    expect(s?.texto).toBe("falta data de lançamento preenchida");
+    expect(s?.texto).toBe("falta data de lançamento (planejada) preenchida");
     expect(s?.condicaoUnica?.key).toBe("data_lancamento_preenchida");
   });
   it("seloSecaoBom (F3.2) segue igual — requisito satisfeito numa seção NÃO vazia", () => {

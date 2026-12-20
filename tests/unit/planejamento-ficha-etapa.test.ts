@@ -82,7 +82,7 @@ describe("podeEntrarHoje (≡ board, chave desligada)", () => {
     expect(podeEntrarHoje({ origem: "interno", para: "corte_piloto_1", cfg: c, cond: {} }).ok).toBe(true);
     const r = podeEntrarHoje({ origem: "interno", para: "prova_roupa_1", cfg: c, cond: {} });
     expect(r.ok).toBe(false);
-    expect(r.faltando.map((f) => f.label)).toEqual(["Data de Lançamento preenchida", "Data do Desenho Técnico preenchida"]);
+    expect(r.faltando.map((f) => f.label)).toEqual(["Data de Lançamento (planejada) preenchida", "Data do Desenho Técnico preenchida"]);
     // Stand By (depois na ordem) herda os requisitos anteriores — é assim no board hoje
     expect(podeEntrarHoje({ origem: "interno", para: "stand_by", cfg: c, cond: {} }).ok).toBe(false);
     expect(podeEntrarHoje({ origem: "interno", para: "prova_roupa_1", cfg: c, cond: { data_lancamento_preenchida: true, data_desenho_tecnico: true } }).ok).toBe(true);
@@ -113,7 +113,7 @@ describe("opcoesMoverHoje + mensagemBloqueioHoje", () => {
     expect(ops).toHaveLength(13);
     // M6 (fix round 2): SEM ícone de modo com a chave DESLIGADA — `modo` é sempre `null` aqui
     // (o conceito de automática/manual só existe com o Kanban Automático ligado, igual ao board).
-    expect(ops.find((o) => o.key === "em_pilotagem")).toEqual({ key: "em_pilotagem", label: "Em Pilotagem", nota: "falta Data de Lançamento preenchida", bloqueada: true, modo: null });
+    expect(ops.find((o) => o.key === "em_pilotagem")).toEqual({ key: "em_pilotagem", label: "Em Pilotagem", nota: "falta Data de Lançamento (planejada) preenchida", bloqueada: true, modo: null });
     expect(ops.find((o) => o.key === "corte_piloto_1")).toEqual({ key: "corte_piloto_1", label: "Corte de Piloto I", nota: "", bloqueada: false, modo: null });
   });
   it("texto do bloqueio = o do board", () => {

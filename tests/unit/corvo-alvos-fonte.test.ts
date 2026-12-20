@@ -113,6 +113,7 @@ describe("marcas `data-corvo-alvo` × `ALVO_DA_CONDICAO` (o voo acha o campo pel
     expect(preco).toMatch(/<div data-corvo-alvo="servico_mo_preenchido" className="max-md:sticky/);
     const plan = ler(PLAN);
     expect(plan).toMatch(/<div className="grid gap-1 flex-1 min-w-\[180px\]" data-corvo-alvo="data_lancamento_preenchida">/);
+    expect(plan).toMatch(/<div className="grid gap-1 flex-1 min-w-\[180px\]" data-corvo-alvo="data_lancamento_real_preenchida">/);
     expect(plan).toMatch(/<span className="inline-flex" data-corvo-alvo="lancado">\s*<Button\s+onClick=\{\(\) => lancar\.mutate\(true\)\}/);
     for (const [k, rotulo] of [["anexo_croqui", "Foto do Croqui"], ["desenho_tecnico_anexado", "Desenho Técnico"], ["anexo_modelo", "Foto do Modelo"]] as const) {
       expect(plan, k).toMatch(new RegExp(`label="${rotulo}"[\\s\\S]{0,120}?corvoAlvo="${k}"|corvoAlvo="${k}"[\\s\\S]{0,120}?label="${rotulo}"`));

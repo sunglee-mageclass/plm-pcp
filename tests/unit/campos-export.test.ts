@@ -11,10 +11,10 @@ import { RECURSOS } from "@/lib/exportar/recursos";
 import { EDITAVEL_BY_KEY } from "@/lib/exportar/colunas-editaveis";
 
 describe("campos-export", () => {
-  it("tem 59 campos: os 20 da Integração (sem foto) + os 7 extras + tonalidade + versao + preco_conjunto + os 16 de fluxo + lancamento + status_planejamento/lacrado/molde + os 4 de serviço-linha + os 2 mestres de grade + tecido/shooting_status/shooting_data", () => {
+  it("tem 60 campos: os 20 da Integração (sem foto) + os 7 extras + tonalidade + versao + preco_conjunto + os 16 de fluxo + data_lancamento_real + lancamento + status_planejamento/lacrado/molde + os 4 de serviço-linha + os 2 mestres de grade + tecido/shooting_status/shooting_data", () => {
     const keys = CAMPOS_EXPORT.map((c) => c.key);
-    expect(keys).toHaveLength(59);
-    expect(new Set(keys).size).toBe(59);
+    expect(keys).toHaveLength(60);
+    expect(new Set(keys).size).toBe(60);
     for (const k of [
       "nome", "ref_sku", "preco_anterior", "preco_venda", "peso", "ncm", "preco_custo",
       "cor_base", "cor_apelido", "tonalidade", "tamanho", "titulo", "descricao", "keywords", "metatag",
@@ -120,9 +120,9 @@ describe("campos-export", () => {
       expect(keys.filter((k) => NOVAS.includes(k))).toEqual(NOVAS);
       // depois vêm shooting_status/shooting_data e os 2 mestres de grade; `lancamento` (a coluna do número da semana) entra logo depois de `lancado`;
       // `status_planejamento` e `lacrado` entram logo ANTES de `status_kanban` e `molde` logo ANTES de `data_desenho_tecnico` (frente Status/Lacrado/Molde)
-      expect(keys.slice(-19, -4)).toEqual([
+      expect(keys.slice(-20, -4)).toEqual([
         "status_planejamento", "lacrado", "status_kanban", "lancado", "lancamento", "status_cq", "direcionamento", "molde",
-        "data_desenho_tecnico", "data_piloto", "data_aprovacao", "data_lancamento", "custo_previsto", "custo_real", "mao_obra_total",
+        "data_desenho_tecnico", "data_piloto", "data_aprovacao", "data_lancamento", "data_lancamento_real", "custo_previsto", "custo_real", "mao_obra_total",
       ]);
       for (const k of NOVAS) expect(CAMPO_EXPORT_BY_KEY.get(k)!.soVariante).toBe(false);
     });
@@ -158,10 +158,10 @@ describe("campos-export", () => {
       expect(catalogo.has("lancamento")).toBe(true);
       for (const k of NOVAS) expect(catalogo.has(k)).toBe(true);
       for (const k of SERVICO) expect(catalogo.has(k)).toBe(true);
-      // Contagem real hoje: o front tem 59 chaves, mas 'preco_conjunto' tem recurso desligado (o banco de produção não o conhece) → 58 visíveis;
-      // o SQL tem 59 = essas 58 + 'foto' (que o front tira de propósito: caminho de storage é inútil no CSV).
+      // Contagem real hoje: o front tem 60 chaves, mas 'preco_conjunto' tem recurso desligado (o banco de produção não o conhece) → 59 visíveis;
+      // o SQL tem 60 = essas 59 + 'foto' (que o front tira de propósito: caminho de storage é inútil no CSV).
       const visiveis = CAMPOS_EXPORT.filter((c) => !c.recurso || RECURSOS[c.recurso]).map((c) => c.key);
-      expect(visiveis).toHaveLength(RECURSOS.conjunto ? 59 : 58);
+      expect(visiveis).toHaveLength(RECURSOS.conjunto ? 60 : 59);
       expect(catalogo.size).toBe(visiveis.length + 1);
       // front visível ⊆ SQL, e o SQL não tem NADA além disso + 'foto'
       expect(visiveis.every((k) => catalogo.has(k))).toBe(true);

@@ -160,9 +160,22 @@ async function tenta<R>(c: Pg, fn: () => Promise<R>): Promise<Res<R>> {
   }
 }
 
-/** `SET LOCAL` da migration vale para a txn inteira: devolve ao normal da suite (como os helpers das outras frentes). */
-async function aplica(c: Pg): Promise<void> {
+const MD5_MAPA_POS_840 = "de4777887b0c2c383768f1126f79a1d7";
+const DOWN_850 = "supabase/rollback/20261231850000_data_lancamento_real_exportar_relatorio_down.sql";
+const DOWN_840 = "supabase/rollback/20261231840000_modelos_data_lancamento_real_down.sql";
+
+async function voltar840SeViva(c: Pg): Promise<void> {
+  if ((await md5Fn(c, SIG_M)) !== MD5_MAPA_POS_840) return;
   try {
+    await aplicarArquivo(c, DOWN_850);
+  } catch { /* 850000 pode não estar aplicada */ }
+  await aplicarArquivo(c, DOWN_840);
+}
+
+/** `SET LOCAL` da migration vale para a txn inteira: devolve ao normal da suite (como os helpers das outras frentes). */
+async function aplica(c: Pg, forcar380 = false): Promise<void> {
+  try {
+    if (!forcar380 && (await md5Fn(c, SIG_M)) === MD5_MAPA_POS_840) return;
     await aplicarArquivo(c, CORVO_MIG);
   } finally {
     await c.query("SET LOCAL transaction_timeout = 0");
@@ -233,7 +246,7 @@ describe.skipIf(!RODA)("Corvo T3 - corvo_quem_pode / _corvo_mapa_permissao (so a
       // as chaves: as do TS, e as do catalogo do kanban (37) + as 3 pseudo-chaves
       const chavesSql = [...new Set(linhas.map((l) => l.condicao))].sort();
       expect(chavesSql).toEqual(Object.keys(PAGINA_DA_CONDICAO).sort());
-      expect(CONDICAO_KEYS.length).toBe(37);
+      expect(CONDICAO_KEYS.length).toBe(38);
       for (const k of CONDICAO_KEYS) expect(chavesSql, `condicao do catalogo sem regra no mapa: ${k}`).toContain(k);
       expect(chavesSql.filter((k) => !CONDICAO_KEYS.includes(k))).toEqual(["__sheet_compartilhado", "__sheet_dev", "__sheet_plan"]);
       // variantes: so `revenda` e `sem_otb`; nunca as 2 na mesma chave (a escolha seria ambigua)
@@ -692,28 +705,30 @@ describe.skipIf(!RODA)("Corvo T3 - corvo_quem_pode / _corvo_mapa_permissao (so a
     await withTx(async (c) => {
       const cab = cabecalhoMd5(lerArq(CORVO_MIG));
       expect(Object.keys(cab).sort()).toEqual([SIG_M, SIG_Q].sort());
+      await voltar840SeViva(c);
       if ((await md5Fn(c, SIG_Q)) !== null) await aplicaDown(c); // a copia ja recebeu a ida (o coordenador aplicou): volta nesta txn para provar o "ausente -> DEPOIS"
       expect(await md5Fn(c, SIG_Q)).toBeNull();
       expect(await md5Fn(c, SIG_M)).toBeNull();
-      await aplica(c);
+      await aplica(c, true);
       expect(await md5Fn(c, SIG_Q)).toBe(cab[SIG_Q]);
       expect(await md5Fn(c, SIG_M)).toBe(cab[SIG_M]);
-      await aplica(c); // 2a: no-op
+      await aplica(c, true); // 2a: no-op
       expect(await md5Fn(c, SIG_Q)).toBe(cab[SIG_Q]);
       expect(await md5Fn(c, SIG_M)).toBe(cab[SIG_M]);
       // texto estranho em uma das 2 -> P0001 corvo380_fn e nada muda
       await c.query(`CREATE OR REPLACE FUNCTION public._corvo_mapa_permissao() RETURNS TABLE(condicao text, variante text, perna text, pagina text) LANGUAGE sql IMMUTABLE SET search_path TO 'public' AS $f$ SELECT 'x'::text, ''::text, 'qualquer'::text, 'y'::text $f$`);
       const estranho = await md5Fn(c, SIG_M);
       expect(estranho).not.toBe(cab[SIG_M]);
-      const r1 = await tenta(c, () => aplica(c));
+      const r1 = await tenta(c, () => aplica(c, true));
       expect(r1).toMatchObject({ ok: false, code: "P0001", msg: expect.stringContaining("corvo380_fn") });
       expect(await md5Fn(c, SIG_M)).toBe(estranho);
     });
     await withTx(async (c) => {
+      await voltar840SeViva(c);
       if ((await md5Fn(c, SIG_Q)) !== null) await aplicaDown(c); // a copia ja recebeu a ida: volta nesta txn para a 'dependencia ausente' recusar com a funcao ausente
       // dependencia ausente: renomeia o core do kanban nesta txn (revertida)
       await c.query("ALTER FUNCTION public._tenant_modulo_ligado(uuid,text) RENAME TO _tenant_modulo_ligado_x");
-      const r = await tenta(c, () => aplica(c));
+      const r = await tenta(c, () => aplica(c, true));
       expect(r).toMatchObject({ ok: false, code: "P0001", msg: expect.stringContaining("corvo380_dep") });
       expect(await md5Fn(c, SIG_Q)).toBeNull();
     });
@@ -724,14 +739,15 @@ describe.skipIf(!RODA)("Corvo T3 - corvo_quem_pode / _corvo_mapa_permissao (so a
       const cabMig = cabecalhoMd5(lerArq(CORVO_MIG));
       const cabDown = cabecalhoMd5(lerArq(CORVO_DOWN));
       expect(cabDown).toEqual(cabMig);
-      await aplica(c);
+      await voltar840SeViva(c);
+      await aplica(c, true);
       expect(await md5Fn(c, SIG_Q)).toBe(cabMig[SIG_Q]);
       await aplicaDown(c);
       expect(await md5Fn(c, SIG_Q)).toBeNull();
       expect(await md5Fn(c, SIG_M)).toBeNull();
       await aplicaDown(c); // 2a: no-op
       // volta a aplicar a ida (a volta nao deixa rastro), e uma funcao com texto estranho barra o _down
-      await aplica(c);
+      await aplica(c, true);
       await c.query(`CREATE OR REPLACE FUNCTION public._corvo_mapa_permissao() RETURNS TABLE(condicao text, variante text, perna text, pagina text) LANGUAGE sql IMMUTABLE SET search_path TO 'public' AS $f$ SELECT 'x'::text, ''::text, 'qualquer'::text, 'y'::text $f$`);
       const r = await tenta(c, () => aplicaDown(c));
       expect(r).toMatchObject({ ok: false, code: "P0001", msg: expect.stringContaining("corvo380_down") });

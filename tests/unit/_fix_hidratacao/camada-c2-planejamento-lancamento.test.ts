@@ -43,7 +43,7 @@ import { SidebarProvider } from "@/components/ui/sidebar";
 const linhaModelo = (over: Record<string, unknown> = {}) => ({
   id: "m1", tenant_id: "t1", nome: "BLUSA TESTE", ref: "R1", origem: "interno", status_planejamento: "planejado", versao: 1,
   titulo_pagina: null, ncm: "0000.00.00", peso_kg: null, rev: 5, ordem_criacao_enviada: false, enviado_cad: false, lancado: true,
-  data_lancamento: "2026-10-01", tamanho_tipo: "letra", tecidos_planejados: [], fotos_modelo: [], fotos_referencia: [], ...over,
+  data_lancamento: "2026-09-25", data_lancamento_real: "2026-10-01", tamanho_tipo: "letra", tecidos_planejados: [], fotos_modelo: [], fotos_referencia: [], ...over,
 });
 
 let desmontar: (() => Promise<void>) | null = null;
