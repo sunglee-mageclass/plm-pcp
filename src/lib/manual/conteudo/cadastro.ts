@@ -255,6 +255,10 @@ const FORNECEDORES: SecaoConteudoManual[] = [
       { campo: "nome_fantasia", rotulo: "Nome fantasia", quando: "obrigatório", ajuda: [p("O nome da empresa. É como ela aparece nas listas e nos menus de fornecedor.")] },
       { campo: "categorias", rotulo: "Categorias do Fornecedor / de Serviço", quando: "obrigatório", ajuda: [p("As categorias da empresa (uma ou mais). Em empresa de Material são as Categorias do Fornecedor; em empresa de Serviço, as Categorias de Serviço. É o que faz a empresa aparecer como opção no lugar certo (ex.: o fornecedor do tecido só lista empresas de material com a categoria compatível).")] },
       { campo: "prazo_pagamento", rotulo: "Prazo de Pagamento", quando: "opcional", ajuda: [p("O prazo de pagamento padrão da empresa (ex.: 30/60/90). Alimenta a geração das parcelas a pagar nas compras dessa empresa.")] },
+      { campo: "sigla_sku", rotulo: "Código SKU", quando: "opcional", ajuda: [
+        p("Código curto usado no SKU automático quando o Formato do SKU da loja inclui a parte Fornecedor: só letras e números, sem acento nem espaço (fica em maiúsculas)."),
+        p("Em produto interno, entra o código do fornecedor do Tecido 1; em Produto Acabado e Produto Importado, o código do fornecedor do próprio produto. Se faltar o código (ou o fornecedor), a linha do SKU fica bloqueada até cadastrar. Alterar o código não muda SKUs já gerados — só ao clicar em Regerar."),
+      ] },
       { campo: "dados_fiscais", rotulo: "Dados fiscais (via CNPJ)", quando: "opcional", ajuda: [p("O CNPJ e os dados da empresa (razão social, endereço, contato, e-mail…). O botão “Buscar” ao lado do CNPJ preenche os dados pela Receita. Se a empresa não estiver ativa na Receita, a tela avisa.")] },
     ],
   },

@@ -19,9 +19,9 @@ import { UnsavedChangesGuard, useUnsavedGuard } from "@/components/shared/Unsave
 import { UnsavedIndicator } from "@/components/shared/UnsavedIndicator";
 import { InfoHover } from "@/components/shared/InfoHover";
 import {
-  canonico, chaveSeparador, corNoNomeEfetiva, normalizarSkuConfig, normalizarTamanhosSku, resolverSku, textoAviso, textoFalta,
+  canonico, chaveSeparador, corNoNomeEfetiva, normalizarSkuConfig, normalizarTamanhosSku, resolverSku, rotaCadastroFalta, textoAviso, textoFalta,
   COR_NO_NOME, SKU_PARTES, SKU_PARTE_LABEL, SKU_SEP_CHARS, SKU_SEP_MAX,
-  type CorNoNome, type SkuConfig, type SkuCor, type SkuParte,
+  type CorNoNome, type SkuConfig, type SkuCor, type SkuFornecedor, type SkuParte,
 } from "@/lib/sku-montar";
 import { nomeSublinha } from "@/lib/integracao/nome-sublinha";
 import { chaveLista } from "@/components/integracao/useIntegracao";
@@ -58,6 +58,7 @@ type Exemplo = {
   nome: string | null;
   cor: SkuCor | null;
   apelido: SkuCor | null;
+  fornecedor: SkuFornecedor | null;
   // QA (dono, follow-up): a prévia do NOME (Cor no nome da sublinha) precisa de uma cor QUE TENHA apelido — a
   // escolha da SKU (1ª cor com sigla) pode não ter nenhum (ex.: Loja Teste "Bege"), e nesse caso trocar Cor
   // base ↔ Apelido não mudava a prévia nem aparecia a 2ª linha "sem apelido". `corComApelido`/`apelidoDaCor` são
@@ -88,25 +89,30 @@ export function FormatoSkuCard({ paginaSuja, onDirtyChange }: { paginaSuja?: boo
     },
   });
 
-  // Exemplo REAL da loja p/ a prévia: a REF mais recente + a 1ª cor base com sigla (senão a 1ª) + um apelido dela.
+  // Exemplo REAL da loja p/ a prévia: a REF mais recente + a 1ª cor base com sigla (senão a 1ª) + um apelido dela + 1º fornecedor com código.
   const { data: ex } = useQuery({
     queryKey: ["tenant-sku-exemplo", tenantId],
     enabled: !!tenantId,
     queryFn: async (): Promise<Exemplo> => {
-      const [m, cores, apelidos] = await Promise.all([
+      const [m, cores, apelidos, empresas] = await Promise.all([
         supabase.from("modelos").select("ref, nome").eq("tenant_id", tenantId).not("ref", "is", null).neq("ref", "")
           .order("created_at", { ascending: false }).limit(1),
         supabase.from("cores").select("*").order("nome"),
         supabase.from("cores_apelido").select("*").order("nome"),
+        supabase.from("empresas").select("*").eq("tenant_id", tenantId).order("nome_fantasia"),
       ]);
       if (m.error) throw m.error;
       if (cores.error) throw cores.error;
       if (apelidos.error) throw apelidos.error;
+      if (empresas.error) throw empresas.error;
       const lista = (cores.data ?? []) as any[];
       const cor = lista.find((c) => !!c.sigla_sku) ?? lista[0] ?? null;
       const daCor = ((apelidos.data ?? []) as any[]).filter((a) => cor && a.cor_base_id === cor.id);
       const ape = daCor.find((a) => !!a.sigla_sku) ?? daCor[0] ?? null;
       const comoCor = (x: any): SkuCor | null => (x ? { id: x.id, nome: x.nome, sigla: x.sigla_sku ?? null } : null);
+      const listaEmp = (empresas.data ?? []) as any[];
+      const emp = listaEmp.find((e) => !!e.sigla_sku) ?? listaEmp.find((e) => e.tipo === "material") ?? listaEmp[0] ?? null;
+      const fornecedor: SkuFornecedor | null = emp ? { id: emp.id, nome: emp.nome_fantasia, sigla: emp.sigla_sku ?? null } : null;
       const modelo = (m.data?.[0] as any) ?? null;
       // QA (dono, follow-up): a prévia do NOME precisa de uma cor QUE TENHA apelido — a cor da prévia do SKU
       // (`cor` acima) pode não ter nenhum (ex.: Loja Teste "Bege"), o que travava a prévia do nome numa cor sem
@@ -128,6 +134,7 @@ export function FormatoSkuCard({ paginaSuja, onDirtyChange }: { paginaSuja?: boo
         nome: modelo?.nome ?? null,
         cor: comoCor(cor),
         apelido: comoCor(ape),
+        fornecedor,
         corComApelido: comoCor(corComApelidoBruta ?? cor),
         apelidoDaCor: comoCor(apelidoDaCorBruto ?? ape),
       };
@@ -220,6 +227,8 @@ export function FormatoSkuCard({ paginaSuja, onDirtyChange }: { paginaSuja?: boo
   const corExemploFicticia: SkuCor = { id: "exemplo", nome: "Amarelo", sigla: "AM" };
   const corPrevia = ex?.cor ?? corExemploFicticia;
   const corRotulo = ex?.cor ? corPrevia.nome : `${corPrevia.nome} (cor de exemplo)`;
+  const fornecedorExemploFicticio: SkuFornecedor = { id: "exemplo", nome: "Fornecedor Exemplo", sigla: "FOR" };
+  const fornecedorPrevia = ex?.fornecedor ?? fornecedorExemploFicticio;
   const previa = (apelido: SkuCor | null, tipo: TamanhoTipo) =>
     norm.ok && norm.valor
       ? resolverSku({
@@ -230,6 +239,7 @@ export function FormatoSkuCard({ paginaSuja, onDirtyChange }: { paginaSuja?: boo
           tamanhoKey: grade0,
           tipo,
           tamanhosSku: tamanhosSkuPrevia,
+          fornecedor: fornecedorPrevia,
         })
       : null;
   const exemplos = TIPOS_PREVIA.flatMap(({ tipo, rotulo }) => [
@@ -259,9 +269,10 @@ export function FormatoSkuCard({ paginaSuja, onDirtyChange }: { paginaSuja?: boo
           <UnsavedIndicator show={dirty} className="ml-auto shrink-0" />
         </div>
         <CardDescription>
-          Como o SKU de cada variante × tamanho é montado a partir da REF e das siglas de Cor base, Cor apelido e
-          Tamanho (Cadastro › Atributos). Salva só este bloco, no botão abaixo. Sem nenhuma parte marcada, a loja não
-          gera SKU.
+          Como o SKU de cada variante × tamanho é montado a partir da REF, das siglas de Cor base, Cor apelido e
+          Tamanho (Cadastro › Atributos) e do código do Fornecedor (Cadastro › Fornecedores: Tecido 1 no produto
+          interno, fornecedor do produto no Acabado/Importado). Salva só este bloco, no botão abaixo. Sem nenhuma parte
+          marcada, a loja não gera SKU.
         </CardDescription>
       </CardHeader>
       {isError ? (
@@ -341,6 +352,7 @@ export function FormatoSkuCard({ paginaSuja, onDirtyChange }: { paginaSuja?: boo
           <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Prévia</p>
           <p className="text-xs text-muted-foreground">
             Exemplo com {ex?.ref ? `a REF ${ex.ref}` : "uma REF de exemplo"}, {ex?.cor ? `a cor ${ex.cor.nome}` : `a cor de exemplo (${corPrevia.nome})`}
+            {marcadas.has("fornecedor") ? `, ${ex?.fornecedor ? `o fornecedor ${ex.fornecedor.nome}` : `um fornecedor de exemplo (${fornecedorPrevia.sigla})`}` : ""}
             {" "}e {usaGradeFicticia ? "um tamanho de exemplo" : "o 1º tamanho da grade"} ({grade0}). O &#8220;Tamanho em&#8221;
             (Letra ou Número) é escolhido em cada card — obrigatório para gerar os SKUs; a prévia mostra as duas formas.
           </p>
@@ -369,7 +381,7 @@ export function FormatoSkuCard({ paginaSuja, onDirtyChange }: { paginaSuja?: boo
                   ) : (
                     <span className="text-xs text-amber-700 dark:text-amber-300">
                       {(e.r?.faltas ?? []).map(textoFalta).join(" · ") || "SKU vazio"} —{" "}
-                      <Link to="/cadastro/atributos" className="underline">cadastrar</Link>
+                      <Link to={rotaCadastroFalta(e.r?.faltas ?? [])} className="underline">cadastrar</Link>
                     </span>
                   )}
                 </div>

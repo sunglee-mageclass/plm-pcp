@@ -15,6 +15,8 @@ import {
 import { toast } from "sonner";
 import { mensagemErro } from "@/lib/erro-mensagem";
 import { formatCNPJ } from "@/lib/format";
+import { normalizarSigla } from "@/lib/sku-montar";
+import { InfoHover } from "@/components/shared/InfoHover";
 
 import { supabase } from "@/integrations/supabase/client";
 import { cn } from "@/lib/utils";
@@ -1109,11 +1111,12 @@ type EmpresaRow = {
   tipo: EmpresaTipo;
   cnpj: string | null;
   prazo_pagamento: string | null;
+  sigla_sku: string | null;
 };
 
 type CatTercOption = { id: string; nome: string; etapa: string; ativo?: boolean };
 
-/** Estado do editor de empresa: campos fiscais + tipo + categorias. */
+/** Estado do editor de empresa: campos fiscais + tipo + categorias + código SKU. */
 const emptyEmpresaForm = {
   tipo: "material" as EmpresaTipo,
   nome_fantasia: "",
@@ -1129,6 +1132,7 @@ const emptyEmpresaForm = {
   contato: "",
   observacoes: "",
   prazo_pagamento: "",
+  sigla_sku: "",
   cats: [] as string[],
 };
 
@@ -1177,7 +1181,7 @@ function EmpresasMultiCatTab({ onFilteredCount }: { onFilteredCount?: (n: number
     queryFn: async () => {
       const { data, error } = await supabase
         .from("empresas")
-        .select("id, nome_fantasia, tipo, cnpj, prazo_pagamento")
+        .select("id, nome_fantasia, tipo, cnpj, prazo_pagamento, sigla_sku")
         .order("nome_fantasia");
       if (error) throw error;
       return (data ?? []) as unknown as EmpresaRow[];
@@ -1269,7 +1273,8 @@ function EmpresasMultiCatTab({ onFilteredCount }: { onFilteredCount?: (n: number
       if (!s) return true;
       return (
         e.nome_fantasia.toLowerCase().includes(s) ||
-        (e.cnpj ?? "").toLowerCase().includes(s)
+        (e.cnpj ?? "").toLowerCase().includes(s) ||
+        (e.sigla_sku ?? "").toLowerCase().includes(s)
       );
     });
   }, [empresas, search, tipoFilter]);
@@ -1294,7 +1299,7 @@ function EmpresasMultiCatTab({ onFilteredCount }: { onFilteredCount?: (n: number
     const { data, error } = (await supabase
       .from("empresas")
       .select(
-        "nome_fantasia, tipo, cnpj, razao_social, logradouro, cep, municipio, uf, telefone, email, situacao_cadastral, contato, observacoes, prazo_pagamento",
+        "nome_fantasia, tipo, cnpj, razao_social, logradouro, cep, municipio, uf, telefone, email, situacao_cadastral, contato, observacoes, prazo_pagamento, sigla_sku",
       )
       .eq("id", e.id)
       .single()) as any;
@@ -1318,6 +1323,7 @@ function EmpresasMultiCatTab({ onFilteredCount }: { onFilteredCount?: (n: number
       contato: data.contato ?? "",
       observacoes: data.observacoes ?? "",
       prazo_pagamento: data.prazo_pagamento ?? "",
+      sigla_sku: data.sigla_sku ?? "",
       cats: (tipo === "servico" ? servByEmpresa.get(e.id) : fornByEmpresa.get(e.id)) ?? [],
     };
     setForm(next);
@@ -1359,6 +1365,7 @@ function EmpresasMultiCatTab({ onFilteredCount }: { onFilteredCount?: (n: number
           contato: form.contato || null,
           observacoes: form.observacoes || null,
           prazo_pagamento: form.prazo_pagamento || null,
+          sigla_sku: normalizarSigla(form.sigla_sku),
         },
         _cats: form.cats,
       });
@@ -1376,6 +1383,7 @@ function EmpresasMultiCatTab({ onFilteredCount }: { onFilteredCount?: (n: number
       // Atualiza o seletor de empresa de serviço da Produção.
       qc.invalidateQueries({ queryKey: ["empresas-servico-sel"] });
       qc.invalidateQueries({ queryKey: ["empresas-servico-mo"] }); // [urg R4] Select de fornecedor da M.O. no Sheet do Planejamento
+      qc.invalidateQueries({ queryKey: ["tenant-sku-exemplo"] });
     },
     onError: (e: any) => toast.error(mensagemErro(e, "Erro ao salvar.")),
   });
@@ -1506,6 +1514,7 @@ function EmpresasMultiCatTab({ onFilteredCount }: { onFilteredCount?: (n: number
                 </TableHead>
               )}
               <SortHead label="Nome Fantasia" sortKey="nome_fantasia" sortState={sort} />
+              <SortHead label="Código SKU" sortKey="sigla_sku" sortState={sort} className="w-28" />
               <TableHead className="w-28">Tipo</TableHead>
               <TableHead>Categorias</TableHead>
               <TableHead>Prazo de Pgto</TableHead>
@@ -1515,14 +1524,14 @@ function EmpresasMultiCatTab({ onFilteredCount }: { onFilteredCount?: (n: number
           <TableBody>
             {isLoading ? (
               <TableRow>
-                <TableCell colSpan={isAdmin ? 6 : 5} className="text-center py-8 text-muted-foreground">
+                <TableCell colSpan={isAdmin ? 7 : 6} className="text-center py-8 text-muted-foreground">
                   <Loader2 className="h-4 w-4 animate-spin inline mr-2" />
                   Carregando…
                 </TableCell>
               </TableRow>
             ) : filtered.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={isAdmin ? 6 : 5} className="text-center py-8 text-muted-foreground">
+                <TableCell colSpan={isAdmin ? 7 : 6} className="text-center py-8 text-muted-foreground">
                   Nenhuma empresa encontrada.
                 </TableCell>
               </TableRow>
@@ -1547,6 +1556,9 @@ function EmpresasMultiCatTab({ onFilteredCount }: { onFilteredCount?: (n: number
                       >
                         {row.nome_fantasia}
                       </button>
+                    </TableCell>
+                    <TableCell data-label="Código SKU" className="font-mono text-xs">
+                      {row.sigla_sku ?? "—"}
                     </TableCell>
                     <TableCell data-label="Tipo">
                       <Badge variant={isServ ? "default" : "secondary"}>
@@ -1681,6 +1693,23 @@ function EmpresasMultiCatTab({ onFilteredCount }: { onFilteredCount?: (n: number
                   value={form.prazo_pagamento}
                   onChange={(e) => setForm((f) => ({ ...f, prazo_pagamento: e.target.value }))}
                   placeholder="Ex: 30/60/90"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-1">
+                  <Label htmlFor="empresa-sigla-sku">Código SKU</Label>
+                  <InfoHover ariaLabel="Sobre o Código SKU do fornecedor">
+                    Usado no SKU automático quando o Formato do SKU da loja incluir Fornecedor. Só letras e números, sem acento nem espaço (fica em maiúsculas). Alterar não muda SKUs já gerados — só ao clicar em Regerar.
+                  </InfoHover>
+                </div>
+                <Input
+                  id="empresa-sigla-sku"
+                  className="font-mono uppercase"
+                  value={form.sigla_sku}
+                  onChange={(e) => setForm((f) => ({ ...f, sigla_sku: e.target.value }))}
+                  onBlur={() => setForm((f) => ({ ...f, sigla_sku: normalizarSigla(f.sigla_sku) ?? "" }))}
+                  placeholder="Ex: ALFA"
+                  maxLength={20}
                 />
               </div>
             </div>

@@ -8,7 +8,7 @@
 //   corNoNomeEfetiva      ⇄ public._integracao_cor_no_nome(jsonb)    (anti-drift tests/fixtures/nome-sublinha-casos.ts)
 //   normalizarTamanhosSku ⇄ public._sku_tamanhos_normaliza(jsonb)    (mesmas mensagens de erro, em PT)
 //   montarSku             ⇄ public._sku_montar(jsonb,jsonb)
-//   resolverSku           ⇄ public._sku_resolver(jsonb,text,jsonb,jsonb,text,text,jsonb)
+//   resolverSku           ⇄ public._sku_resolver(jsonb,text,jsonb,jsonb,text,text,jsonb,jsonb)
 // Anti-drift: tests/fixtures/sku-casos.ts roda nos DOIS lados (tests/unit/sku-montar.test.ts e
 // tests/integration/sku-automatico.test.ts). Mudou a regra aqui? Mude o SQL (nova migration) e as fixtures.
 //
@@ -17,7 +17,7 @@
 //    `translate()` do SQL — independe do locale do banco), sem espaço. Sigla: só A–Z e 0–9 (o resto sai). REF no
 //    SKU: A–Z, 0–9 e - . _ / (o resto sai). SKU manual: A–Z, 0–9 e - . _ / (outro caractere = erro). Separador:
 //    só - . _ / (até 3; vazio = colado). Ordem sempre: tira acento → filtra → MAIÚSCULAS (só ASCII chega ao upper).
-//  - Formato: `partes` ⊆ {ref, cor_base, cor_apelido, tamanho}, sem repetir, na ordem do SKU; lista vazia ⇒ sem
+//  - Formato: `partes` ⊆ {ref, cor_base, cor_apelido, tamanho, fornecedor}, sem repetir, na ordem do SKU; lista vazia ⇒ sem
 //    formato (null = a loja não gera SKU). `separadores` só entre partes VIZINHAS ("a|b"). F3.6 (dono 25/set): SEM padrão
 //    da loja p/ o "Tamanho em" — a chave legada `tamanho_padrao` é IGNORADA (o lado vem SÓ do card: `modelos.tamanho_tipo`).
 //  - Cor no nome da sublinha da Integração (P-126, dono 29/set, migration 20261013100000): chave `cor_no_nome`
@@ -30,24 +30,28 @@
 //    sigla, usa a COR BASE: com a parte `cor_base` no Formato, a parte `cor_apelido` some (não repete a cor); com SÓ
 //    `cor_apelido` (sem `cor_base`), a sigla da cor base vai nessa posição. Apelido que EXISTE sem sigla (e o Formato
 //    usa `cor_apelido`) ⇒ `avisos` (NÃO bloqueia: o SKU sai com a cor base; cadastrada a sigla, o Regerar atualiza).
-//  - Falta sigla (Q4) de cor base (quando o SKU precisa dela) ou de tamanho ⇒ a linha NÃO gera SKU e devolve `faltas`
-//    (bloqueiam) na ordem cor_base → tamanho. Variante sem cor base ⇒ falta { atributo: "cor_base", id: null, nome: null }.
+//  - Falta sigla (Q4) de cor base (quando o SKU precisa dela), de tamanho ou de código do fornecedor ⇒ a linha NÃO gera
+//    SKU e devolve `faltas` (bloqueiam) na ordem cor_base → tamanho → fornecedor. Variante sem cor base ⇒ falta
+//    { atributo: "cor_base", id: null, nome: null }; produto sem fornecedor (ou sem Tecido 1) ⇒ falta
+//    { atributo: "fornecedor", id: null, nome: null }.
 import { aparar, ladoTamanho, parseTamanho, type TamanhoTipo } from "@/lib/tamanho";
 
-export type SkuParte = "ref" | "cor_base" | "cor_apelido" | "tamanho";
-export const SKU_PARTES: readonly SkuParte[] = ["ref", "cor_base", "cor_apelido", "tamanho"];
+export type SkuParte = "ref" | "cor_base" | "cor_apelido" | "tamanho" | "fornecedor";
+export const SKU_PARTES: readonly SkuParte[] = ["ref", "cor_base", "cor_apelido", "tamanho", "fornecedor"];
 export const SKU_PARTE_LABEL: Record<SkuParte, string> = {
   ref: "REF",
   cor_base: "Cor base",
   cor_apelido: "Cor apelido",
   tamanho: "Tamanho",
+  fornecedor: "Fornecedor",
 };
 /** Qual cor entra no nome da sublinha da Integração/API (P-126): o nome da Cor base ou o do Apelido. */
 export type CorNoNome = "cor_base" | "cor_apelido";
 export const COR_NO_NOME: readonly CorNoNome[] = ["cor_base", "cor_apelido"];
 export type SkuConfig = { partes: SkuParte[]; separadores: Record<string, string>; cor_no_nome?: CorNoNome };
-export type SkuFalta = { atributo: "cor_base" | "cor_apelido" | "tamanho"; id: string | null; nome: string | null };
+export type SkuFalta = { atributo: "cor_base" | "cor_apelido" | "tamanho" | "fornecedor"; id: string | null; nome: string | null };
 export type SkuCor = { id: string; nome: string; sigla: string | null };
+export type SkuFornecedor = { id: string; nome: string; sigla: string | null };
 export type Normalizado<T> = { ok: true; valor: T } | { ok: false; erro: string };
 
 /** Grade única dos Acessórios (revenda/importado) — `_pa_grade_variante` grava `{"UN": qtd}`. */
@@ -204,6 +208,7 @@ export function resolverSku(o: {
   tamanhoKey: string;
   tipo: TamanhoTipo;
   tamanhosSku: Record<string, string> | null;
+  fornecedor?: SkuFornecedor | null;
 }): { sku: string | null; faltas: SkuFalta[]; avisos: SkuFalta[] } {
   const faltas: SkuFalta[] = [];
   const avisos: SkuFalta[] = [];
@@ -232,6 +237,11 @@ export function resolverSku(o: {
     if (sig) valores.tamanho = sig;
     else if (lado && lado !== TAMANHO_UNICO) faltas.push({ atributo: "tamanho", id: null, nome: lado });
   }
+  if (usa("fornecedor")) {
+    if (!o.fornecedor) faltas.push({ atributo: "fornecedor", id: null, nome: null });
+    else if (!o.fornecedor.sigla) faltas.push({ atributo: "fornecedor", id: o.fornecedor.id, nome: o.fornecedor.nome });
+    else valores.fornecedor = o.fornecedor.sigla;
+  }
   if (faltas.length > 0) return { sku: null, faltas, avisos };
   const sku = montarSku(o.cfg, valores);
   return { sku: sku === "" ? null : sku, faltas, avisos };
@@ -242,8 +252,15 @@ export function resolverSku(o: {
 /** "Falta sigla: Cor base Amarelo" — o texto das linhas de falta (Config e, na F3.5b, o card). */
 export function textoFalta(f: SkuFalta): string {
   if (f.atributo === "cor_base" && f.nome === null) return "Falta a cor base na variante";
+  if (f.atributo === "fornecedor" && f.nome === null) return "Produto sem fornecedor";
+  if (f.atributo === "fornecedor") return `Falta código: Fornecedor ${f.nome}`;
   const rotulo = f.atributo === "cor_base" ? "Cor base" : f.atributo === "cor_apelido" ? "Cor apelido" : "Tamanho";
   return `Falta sigla: ${rotulo} ${f.nome ?? ""}`.trimEnd();
+}
+
+/** Rota do link "cadastrar" para uma lista de faltas: só Fornecedor vai para /cadastro/servico; demais para /cadastro/atributos. */
+export function rotaCadastroFalta(faltas: readonly SkuFalta[]): "/cadastro/atributos" | "/cadastro/servico" {
+  return faltas.length > 0 && faltas.every((f) => f.atributo === "fornecedor") ? "/cadastro/servico" : "/cadastro/atributos";
 }
 
 /** "Falta sigla na cor apelido: Musgo" — o texto dos AVISOS (D4: não bloqueiam; o SKU sai com a cor base). */

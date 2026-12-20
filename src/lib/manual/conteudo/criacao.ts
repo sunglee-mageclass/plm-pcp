@@ -186,7 +186,7 @@ const PLANEJAMENTO: SecaoConteudoManual[] = [
       { campo: "tamanho_tipo", rotulo: "Tamanho em (Letra ou Número)", quando: "obrigatório", ajuda: [p("Define se os tamanhos do produto são por letra (P, M, G) ou por número (38, 40, 42). Nasce em Letra; troque para Número se o produto usa numeração. É o mesmo valor do Plan. Tecido, Produto Acabado e Importado — mudar aqui reflete lá. Em Acessórios, não aparece (a grade é única).")] },
       { campo: "skus", rotulo: "Tabela de SKUs · botão Regerar", ajuda: [
         p("A lista de SKUs, um por cor × tamanho, montada pelo Formato de SKU que a loja configurou. O botão “Regerar” não grava na hora: mostra uma prévia; os SKUs só são gravados quando você Salva o card."),
-        p("Se faltar a sigla de uma cor ou de um tamanho, a linha correspondente fica bloqueada até a sigla ser cadastrada."),
+        p("Se faltar a sigla de uma cor, de um tamanho ou o código do fornecedor (quando o Formato do SKU inclui Fornecedor — Tecido 1 no produto interno, ou o fornecedor do Produto Acabado/Importado), a linha correspondente fica bloqueada até o cadastro ser preenchido."),
       ] },
       { campo: "regerar_ref", rotulo: "Regerar REF", quando: "só produto interno", ajuda: [p("Recalcula a REF pelo Formato atual da loja (reaproveitando o número). É uma prévia no rascunho — a REF nova só é gravada quando você Salva. REF digitada à mão pede confirmação antes de ser trocada.")] },
     ],

@@ -44,11 +44,13 @@ export type DadosCatalogo = {
     status_desenvolvimento: string | null;
   }[];
   /** Linhas do Tecido 1 (`modelo_tecidos` tipo `tecido`, número 1) de produto interno; um modelo pode ter mais de uma linha. */
-  tecido1: { modelo_id: string; cores: ParCor[] }[];
+  tecido1: { modelo_id: string; empresa_id?: string | null; cores: ParCor[] }[];
   /** Cores dos produtos comprados (revenda = produtos acabados, importado = produtos importados). */
-  produtos: { modelo_id: string; origem: "revenda" | "importado"; cores: ParCor[] }[];
+  produtos: { modelo_id: string; origem: "revenda" | "importado"; empresa_id?: string | null; cores: ParCor[] }[];
   cores: { id: string; nome: string; sigla_sku: string | null }[];
   apelidos: { id: string; nome: string; sigla_sku: string | null }[];
+  /** Empresas (fornecedores) da loja com `sigla_sku` — usado quando o Formato do SKU inclui `fornecedor`. */
+  empresas?: { id: string; nome_fantasia: string; sigla_sku: string | null }[];
 };
 
 export type Catalogo = {
@@ -142,10 +144,25 @@ export function montarCatalogo(d: DadosCatalogo): Catalogo {
 
   const corPorId = new Map(d.cores.map((c) => [c.id, c]));
   const apelidoPorId = new Map(d.apelidos.map((a) => [a.id, a]));
+  const empresaPorId = new Map((d.empresas ?? []).map((e) => [e.id, e]));
   const doTecido1 = juntarPorChave(d.tecido1.map((t) => ({ chave: t.modelo_id, cores: t.cores })));
   const doProduto = juntarPorChave(
     d.produtos.map((p) => ({ chave: `${p.modelo_id}|${p.origem}`, cores: p.cores })),
   );
+  // Fornecedor por produto (espelho de `_sku_fornecedor_modelo`): 1ª linha (por ordem de id) com empresa da loja.
+  const fornTecido1 = new Map<string, string>();
+  for (const t of d.tecido1) {
+    if (!fornTecido1.has(t.modelo_id) && t.empresa_id && empresaPorId.has(t.empresa_id)) {
+      fornTecido1.set(t.modelo_id, t.empresa_id);
+    }
+  }
+  const fornProduto = new Map<string, string>();
+  for (const p of d.produtos) {
+    const ch = `${p.modelo_id}|${p.origem}`;
+    if (!fornProduto.has(ch) && p.empresa_id && empresaPorId.has(p.empresa_id)) {
+      fornProduto.set(ch, p.empresa_id);
+    }
+  }
 
   const itens: ItemCatalogo[] = [];
   const contagem = { produtos: 0, semRef: 0, semSigla: 0, reprovados: 0 };
@@ -161,6 +178,12 @@ export function montarCatalogo(d: DadosCatalogo): Catalogo {
       origem === "interno"
         ? (doTecido1.get(m.id) ?? [])
         : (doProduto.get(`${m.id}|${origem}`) ?? []);
+    const empId =
+      origem === "interno"
+        ? (fornTecido1.get(m.id) ?? null)
+        : (fornProduto.get(`${m.id}|${origem}`) ?? null);
+    const emp = empId ? (empresaPorId.get(empId) ?? null) : null;
+    const fornecedor = emp ? { id: emp.id, nome: emp.nome_fantasia, sigla: emp.sigla_sku } : null;
     const reprovado = ehReprovadoStatus(m.status_desenvolvimento, m.status_planejamento);
 
     const vistos = new Set<string>();
@@ -181,6 +204,7 @@ export function montarCatalogo(d: DadosCatalogo): Catalogo {
         tamanhoKey: "",
         tipo: "letra",
         tamanhosSku: null,
+        fornecedor,
       });
       if (sku === null) {
         contagem.semSigla++;
@@ -215,15 +239,22 @@ export function montarCatalogo(d: DadosCatalogo): Catalogo {
 
 type LinhaModelo = DadosCatalogo["modelos"][number];
 type LinhaCor = DadosCatalogo["cores"][number];
+type LinhaEmpresa = NonNullable<DadosCatalogo["empresas"]>[number];
 type Embutido<T> = T | T[] | null | undefined;
 type VarianteCor = { cor_id?: string | null; cor_apelido_id?: string | null };
 type LinhaTecido = {
   modelo_id: string | null;
+  artigo?: Embutido<{ empresa_id?: string | null }>;
   modelo_tecido_variantes: Embutido<{ variantes_tecido: Embutido<VarianteCor> }>;
 };
-type LinhaAcabado = { modelo_id: string | null; produto_acabado_variantes: Embutido<VarianteCor> };
+type LinhaAcabado = {
+  modelo_id: string | null;
+  empresa_id?: string | null;
+  produto_acabado_variantes: Embutido<VarianteCor>;
+};
 type LinhaImportado = {
   modelo_id: string | null;
+  empresa_id?: string | null;
   produto_importado_variantes: Embutido<VarianteCor>;
 };
 
@@ -261,7 +292,7 @@ export async function carregarCatalogo(
     return data as { sku_config?: unknown; tamanhos_sku?: unknown } | null;
   };
 
-  const [cfg, modelos, tecidos, acabados, importados, cores, apelidos] = await Promise.all([
+  const [cfg, modelos, tecidos, acabados, importados, cores, apelidos, empresas] = await Promise.all([
     config(),
     buscarTodas<LinhaModelo>((de, ate) =>
       sb
@@ -276,7 +307,7 @@ export async function carregarCatalogo(
     buscarTodas<LinhaTecido>((de, ate) =>
       sb
         .from("modelo_tecidos")
-        .select("id, modelo_id, modelo_tecido_variantes(variantes_tecido(cor_id, cor_apelido_id))")
+        .select("id, modelo_id, artigo:artigo_id(empresa_id), modelo_tecido_variantes(variantes_tecido(cor_id, cor_apelido_id))")
         .eq("tipo", "tecido")
         .eq("numero", 1)
         .order("id")
@@ -286,7 +317,7 @@ export async function carregarCatalogo(
       ? buscarTodas<LinhaAcabado>((de, ate) =>
           sb
             .from("produtos_acabados")
-            .select("id, modelo_id, produto_acabado_variantes(cor_id, cor_apelido_id)")
+            .select("id, modelo_id, empresa_id, produto_acabado_variantes(cor_id, cor_apelido_id)")
             .eq("tenant_id", o.tenantId)
             .order("id")
             .range(de, ate),
@@ -296,7 +327,7 @@ export async function carregarCatalogo(
       ? buscarTodas<LinhaImportado>((de, ate) =>
           sb
             .from("produtos_importados")
-            .select("id, modelo_id, produto_importado_variantes(cor_id, cor_apelido_id)")
+            .select("id, modelo_id, empresa_id, produto_importado_variantes(cor_id, cor_apelido_id)")
             .eq("tenant_id", o.tenantId)
             .order("id")
             .range(de, ate),
@@ -318,6 +349,14 @@ export async function carregarCatalogo(
         .order("id")
         .range(de, ate),
     ),
+    buscarTodas<LinhaEmpresa>((de, ate) =>
+      sb
+        .from("empresas")
+        .select("id, nome_fantasia, sigla_sku")
+        .eq("tenant_id", o.tenantId)
+        .order("id")
+        .range(de, ate),
+    ),
   ]);
 
   const tecido1: DadosCatalogo["tecido1"] = [];
@@ -326,7 +365,8 @@ export async function carregarCatalogo(
     const cores1 = comoLista(t.modelo_tecido_variantes)
       .flatMap((v) => comoLista(v.variantes_tecido))
       .map(parCor);
-    tecido1.push({ modelo_id: t.modelo_id, cores: cores1 });
+    const empId = comoLista(t.artigo)[0]?.empresa_id ?? null;
+    tecido1.push({ modelo_id: t.modelo_id, empresa_id: empId, cores: cores1 });
   }
 
   const produtos: DadosCatalogo["produtos"] = [];
@@ -335,6 +375,7 @@ export async function carregarCatalogo(
     produtos.push({
       modelo_id: p.modelo_id,
       origem: "revenda",
+      empresa_id: p.empresa_id ?? null,
       cores: comoLista(p.produto_acabado_variantes).map(parCor),
     });
   }
@@ -343,6 +384,7 @@ export async function carregarCatalogo(
     produtos.push({
       modelo_id: p.modelo_id,
       origem: "importado",
+      empresa_id: p.empresa_id ?? null,
       cores: comoLista(p.produto_importado_variantes).map(parCor),
     });
   }
@@ -369,5 +411,10 @@ export async function carregarCatalogo(
     produtos,
     cores: cores.map(sigla),
     apelidos: apelidos.map(sigla),
+    empresas: empresas.map((e) => ({
+      id: e.id,
+      nome_fantasia: e.nome_fantasia,
+      sigla_sku: e.sigla_sku ?? null,
+    })),
   };
 }

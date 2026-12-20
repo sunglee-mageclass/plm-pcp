@@ -39,7 +39,14 @@ const tipo = (v: unknown): TamanhoTipo | null => (v === "letra" || v === "numero
 function faltasDe(v: unknown): SkuFalta[] {
   if (!Array.isArray(v)) return [];
   return v.map(obj).map((f): SkuFalta => ({
-    atributo: f.atributo === "cor_apelido" ? "cor_apelido" : f.atributo === "tamanho" ? "tamanho" : "cor_base",
+    atributo:
+      f.atributo === "cor_apelido"
+        ? "cor_apelido"
+        : f.atributo === "tamanho"
+          ? "tamanho"
+          : f.atributo === "fornecedor"
+            ? "fornecedor"
+            : "cor_base",
     id: txt(f.id),
     nome: txt(f.nome),
   }));

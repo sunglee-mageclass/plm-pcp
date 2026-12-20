@@ -20,6 +20,7 @@ import { useConfirmacao } from "@/components/shared/ConfirmarAcaoDialog";
 import { cn } from "@/lib/utils";
 import { textoRegerarRefManual } from "@/lib/confirmacoes-textos";
 import { podeRegerarRef, textoAvisoIrmaos } from "@/lib/ref-regerar";
+import { rotaCadastroFalta } from "@/lib/sku-montar";
 import type { Draft } from "@/components/planejamento/modelo-shared";
 import {
   agruparPorVariante, avisoSku, rotuloTamanho, rotuloVariante, siglasDoGrupo, situacaoSku, type LinhaSku,
@@ -342,7 +343,7 @@ export function CodigosSecao({
                                 ) : (
                                   <StatusBadge tone={sit.tom} className="normal-case tracking-normal">{sit.texto}</StatusBadge>
                                 )}
-                                {sit.cadastrar && <Link to="/cadastro/atributos" className="underline">cadastrar</Link>}
+                                {sit.cadastrar && <Link to={rotaCadastroFalta(l.faltas)} className="underline">cadastrar</Link>}
                                 {digitado && !sit.conflitoVersao && (
                                   <Button type="button" variant="ghost" size="iconSm" className="max-sm:h-11 max-sm:w-11"
                                     aria-label="Desfazer o SKU digitado" title="Desfazer o SKU digitado"
