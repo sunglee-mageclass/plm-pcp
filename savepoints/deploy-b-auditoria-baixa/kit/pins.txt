@@ -28,7 +28,7 @@ FILE supabase/rollback/20261231660000_auditoria_indices_down_drop.sql 539170199d
 FILE supabase/rollback/20261231670000_auditoria_passado_down_drop.sql 2aa2a5a1ebf2ec63cfe1bbe333a9d6d5
 FILE supabase/rollback/20261231680000_admin_trocar_acesso_down_drop.sql 26fe80d0b88b6b5b8efb0372815e980c
 FILE supabase/rollback/20261231700000_explosao_baixa_ao_salvar_down_drop.sql 3099450f8ebe7dfab4f9e2d589431fed
-FILE savepoints/deploy-b-auditoria-baixa/kit/passo0.sql 7e247f640f5ec40a03de2d63af6d5aaf
+FILE savepoints/deploy-b-auditoria-baixa/kit/passo0.sql d9a86994db1868b722db1e582d39c3a1
 EXPECT CLAUDE.md
 EXPECT src/components/admin/PermissoesModal.tsx
 EXPECT src/components/app-sidebar.tsx

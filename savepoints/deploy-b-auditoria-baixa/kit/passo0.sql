@@ -2,12 +2,9 @@
 -- Sempre executado em transação READ ONLY por passo0.sh. Emite linhas `RESULTADO <chave> <valor>` + relatório humano.
 BEGIN TRANSACTION READ ONLY;
 
-CREATE OR REPLACE FUNCTION pg_temp.fn_md5(sig text) RETURNS text LANGUAGE sql AS $$
-  SELECT CASE WHEN to_regprocedure(sig) IS NULL THEN NULL ELSE md5(pg_get_functiondef(to_regprocedure(sig))) END;
-$$;
-
 DO $$
 DECLARE
+  v_m jsonb := '{}'::jsonb;
   v_b64_ok boolean := true;
   v_450_ok boolean := false;
   v_450_val boolean := false;
@@ -41,14 +38,43 @@ DECLARE
   v_hist text; v_list text; v_exp text;
   v_exige text; v_salvar_exp text; v_div text;
 BEGIN
+  SELECT coalesce(jsonb_object_agg(sig, md5(pg_get_functiondef(to_regprocedure(sig)))), '{}'::jsonb)
+    INTO v_m
+    FROM unnest(ARRAY[
+      'public._explosao_semente_vazia()',
+      'public.salvar_grade_programada(uuid,jsonb,integer)',
+      'public.salvar_explosao(uuid,jsonb,jsonb,jsonb,integer,boolean)',
+      'public.fn_integracao_perm_user()',
+      'public.fn_integracao_perm_papel()',
+      'public._audit_exige_ator()',
+      'public._audit_acao(text,text,text,uuid,uuid,text,jsonb,boolean)',
+      'public._audit_autor()',
+      'public.fn_audit()',
+      'public._audit_evento_secao(uuid,uuid,text,text,jsonb)',
+      'public.historico_modelo(uuid)',
+      'public.auditoria_listar(jsonb,jsonb,integer)',
+      'public.auditoria_registrar_exportacao(jsonb,integer)',
+      'public.fn_audit_papel_permissao()',
+      'public.fn_audit_oc_tecido_item()',
+      'public.fn_audit_oc_excluida()',
+      'public.aprovar_servico_mo(uuid,uuid,boolean,text)',
+      'public._salvar_etiquetas_modelo_core(uuid,jsonb)',
+      'public._audit_secao_foto(text,jsonb)',
+      'public._audit_passado_rodar(integer)',
+      'public._audit_passado_desfazer(integer)',
+      'public.admin_trocar_acesso(uuid,text,uuid,text,text,boolean)',
+      'public.explosao_baixa_divergencias()'
+    ]) AS sig
+   WHERE to_regprocedure(sig) IS NOT NULL;
+
   -- ── 1) PRÉ-REQUISITO OBRIGATÓRIO: 64º Deploy completo (inclusive 520000 e 450000 LIGADA) ──
-  IF pg_temp.fn_md5('public._explosao_semente_vazia()') = '02c5769aace20e3f71f3a57d4c4f397e' THEN
+  IF v_m->>'public._explosao_semente_vazia()' = '02c5769aace20e3f71f3a57d4c4f397e' THEN
     EXECUTE 'SELECT public._explosao_semente_vazia()' INTO v_450_val;
     v_450_ok := (v_450_val IS TRUE);
   END IF;
-  v_520_ok := (pg_temp.fn_md5('public.salvar_grade_programada(uuid,jsonb,integer)') = 'c62e49dd48cda5bc7fb5a8fbe8663b5c');
+  v_520_ok := (v_m->>'public.salvar_grade_programada(uuid,jsonb,integer)' = 'c62e49dd48cda5bc7fb5a8fbe8663b5c');
   v_510_ok := (to_regprocedure('public.fn_lacrado_oc_item()') IS NOT NULL);
-  v_salvar_exp := pg_temp.fn_md5('public.salvar_explosao(uuid,jsonb,jsonb,jsonb,integer,boolean)');
+  v_salvar_exp := v_m->>'public.salvar_explosao(uuid,jsonb,jsonb,jsonb,integer,boolean)';
   v_420_ok := (v_salvar_exp IN ('d7849ee9f7515a4bce1fef719df8dde4', '220e8dc770609975faa51f15d21a226b'));
   v_b64_ok := v_450_ok AND v_520_ok AND v_510_ok AND v_420_ok;
 
@@ -60,8 +86,8 @@ BEGIN
 
   -- ── 2) Estado exato de cada uma das 11 migrations do Deploy B ──
   -- 600000: permissao guarda
-  v_u := pg_temp.fn_md5('public.fn_integracao_perm_user()');
-  v_p := pg_temp.fn_md5('public.fn_integracao_perm_papel()');
+  v_u := v_m->>'public.fn_integracao_perm_user()';
+  v_p := v_m->>'public.fn_integracao_perm_papel()';
   IF v_u = '3c54014ba43ffeacf4d8bd308ad358d9' AND v_p = 'd897aad745f7ea4700434f90179b952b' AND to_regprocedure('public._auditoria_pode()') IS NOT NULL THEN
     v_m600 := 'DEPOIS';
   ELSIF v_u = '76ac18993bc8e664ebe7edcf25d29cf9' AND v_p = '18b6e1f1e4886204d7116a03356ab7fe' AND to_regprocedure('public._auditoria_pode()') IS NULL THEN
@@ -74,24 +100,23 @@ BEGIN
   SELECT count(*) INTO v_cols_n FROM information_schema.columns
    WHERE table_schema = 'public' AND table_name = 'audit_log'
      AND column_name IN ('verbo', 'modelo_id', 'rotulo', 'origem', 'motivo', 'salvar_id');
-  v_exige := pg_temp.fn_md5('public._audit_exige_ator()');
+  v_exige := v_m->>'public._audit_exige_ator()';
   IF v_cols_n = 6 AND to_regclass('public.audit_falhas') IS NOT NULL
-     AND pg_temp.fn_md5('public._audit_acao(text,text,text,uuid,uuid,text,jsonb,boolean)') = '216e0868db2e6f8e7b4b9888ebea3807'
-     AND pg_temp.fn_md5('public._audit_autor()') = '9818d76a40e0b4fbc2225d322b5ab44b'
+     AND v_m->>'public._audit_acao(text,text,text,uuid,uuid,text,jsonb,boolean)' = '216e0868db2e6f8e7b4b9888ebea3807'
+     AND v_m->>'public._audit_autor()' = '9818d76a40e0b4fbc2225d322b5ab44b'
      AND v_exige IN ('595d6063a789208ad8bfb6e41a42d5ae', 'fafd37b7ffdfbeccd2c04fb39a207c9a') THEN
     v_m610 := 'DEPOIS';
-  ELSIF to_regprocedure('public._audit_acao(text,text,text,uuid,uuid,text,jsonb,boolean)') IS NULL
-     AND to_regprocedure('public._audit_autor()') IS NULL
+  ELSIF v_m->>'public._audit_acao(text,text,text,uuid,uuid,text,jsonb,boolean)' IS NULL
+     AND v_m->>'public._audit_autor()' IS NULL
      AND v_exige IS NULL THEN
-    -- Nota: apos 610000_down (sem _down_drop), colunas e audit_falhas permanecem inertes e as 7 funcoes somem -> estado ANTES
     v_m610 := 'ANTES';
   ELSE
     v_m610 := 'INESPERADO';
   END IF;
 
   -- 620000: gravadores (fn_audit + _audit_evento_secao)
-  v_fn_audit := pg_temp.fn_md5('public.fn_audit()');
-  v_ev_sec := pg_temp.fn_md5('public._audit_evento_secao(uuid,uuid,text,text,jsonb)');
+  v_fn_audit := v_m->>'public.fn_audit()';
+  v_ev_sec := v_m->>'public._audit_evento_secao(uuid,uuid,text,text,jsonb)';
   IF v_fn_audit = '2b907aa7457ce5b39c94fa80b5f56ce1' AND v_ev_sec = '84e7fd337f910eee2ecf7b8e2f08e484' THEN
     v_m620 := 'DEPOIS';
   ELSIF v_fn_audit = '63e5855f24d17914aef609e35ffc499b' AND v_ev_sec = 'b102e335029fcd1e14bdb6369ffef74a' THEN
@@ -101,9 +126,9 @@ BEGIN
   END IF;
 
   -- 650000: leitura + mascara + historico_modelo + auditoria_registrar_exportacao (entra ANTES de 630/640)
-  v_hist := pg_temp.fn_md5('public.historico_modelo(uuid)');
-  v_list := pg_temp.fn_md5('public.auditoria_listar(jsonb,jsonb,integer)');
-  v_exp  := pg_temp.fn_md5('public.auditoria_registrar_exportacao(jsonb,integer)');
+  v_hist := v_m->>'public.historico_modelo(uuid)';
+  v_list := v_m->>'public.auditoria_listar(jsonb,jsonb,integer)';
+  v_exp  := v_m->>'public.auditoria_registrar_exportacao(jsonb,integer)';
   IF v_hist = '0068c1b72c42582d297ceed3b0791a5f'
      AND v_list = '67306c6e65933479a6b64829f869e43f'
      AND v_exp  = '41d3110ba2ad45a794c302d3778b8ad4' THEN
@@ -119,14 +144,14 @@ BEGIN
   SELECT count(*) INTO v_trgs_n FROM pg_trigger t
    WHERE NOT t.tgisinternal
      AND t.tgname IN ('audit_papel_permissoes', 'audit_ocs_tecido_itens');
-  IF pg_temp.fn_md5('public.fn_audit_papel_permissao()') = '332b8f8ac09c9e5b509e48d9111b1d3a'
-     AND pg_temp.fn_md5('public.fn_audit_oc_tecido_item()') = 'e2ef43f575cb316e75614a18b13fd4f9'
-     AND pg_temp.fn_md5('public.fn_audit_oc_excluida()') = '36c2884668ed231603346a80cf476408'
+  IF v_m->>'public.fn_audit_papel_permissao()' = '332b8f8ac09c9e5b509e48d9111b1d3a'
+     AND v_m->>'public.fn_audit_oc_tecido_item()' = 'e2ef43f575cb316e75614a18b13fd4f9'
+     AND v_m->>'public.fn_audit_oc_excluida()' = '36c2884668ed231603346a80cf476408'
      AND v_trgs_n = 2 THEN
     v_m630 := 'DEPOIS';
-  ELSIF pg_temp.fn_md5('public.fn_audit_papel_permissao()') IS NULL
-     AND pg_temp.fn_md5('public.fn_audit_oc_tecido_item()') IS NULL
-     AND pg_temp.fn_md5('public.fn_audit_oc_excluida()') IS NULL
+  ELSIF v_m->>'public.fn_audit_papel_permissao()' IS NULL
+     AND v_m->>'public.fn_audit_oc_tecido_item()' IS NULL
+     AND v_m->>'public.fn_audit_oc_excluida()' IS NULL
      AND v_trgs_n = 0 THEN
     v_m630 := 'ANTES';
   ELSE
@@ -134,13 +159,13 @@ BEGIN
   END IF;
 
   -- 640000: acoes (sentinelas: aprovar_servico_mo, _salvar_etiquetas_modelo_core, _audit_secao_foto)
-  IF pg_temp.fn_md5('public.aprovar_servico_mo(uuid,uuid,boolean,text)') = '719b5aab87af9b6b01ab295f5b6b4f84'
-     AND pg_temp.fn_md5('public._salvar_etiquetas_modelo_core(uuid,jsonb)') = 'a20ff847fb9d2b923d372c2c62f536d1'
-     AND pg_temp.fn_md5('public._audit_secao_foto(text,jsonb)') = '0deba8ed65728a939900f57505500de4' THEN
+  IF v_m->>'public.aprovar_servico_mo(uuid,uuid,boolean,text)' = '719b5aab87af9b6b01ab295f5b6b4f84'
+     AND v_m->>'public._salvar_etiquetas_modelo_core(uuid,jsonb)' = 'a20ff847fb9d2b923d372c2c62f536d1'
+     AND v_m->>'public._audit_secao_foto(text,jsonb)' = '0deba8ed65728a939900f57505500de4' THEN
     v_m640 := 'DEPOIS';
-  ELSIF pg_temp.fn_md5('public.aprovar_servico_mo(uuid,uuid,boolean,text)') = '48667b282196830bcb132db561782b84'
-     AND pg_temp.fn_md5('public._salvar_etiquetas_modelo_core(uuid,jsonb)') = '9d4b01b372c560a4215c0fbb7eeea45a'
-     AND pg_temp.fn_md5('public._audit_secao_foto(text,jsonb)') IS NULL THEN
+  ELSIF v_m->>'public.aprovar_servico_mo(uuid,uuid,boolean,text)' = '48667b282196830bcb132db561782b84'
+     AND v_m->>'public._salvar_etiquetas_modelo_core(uuid,jsonb)' = '9d4b01b372c560a4215c0fbb7eeea45a'
+     AND v_m->>'public._audit_secao_foto(text,jsonb)' IS NULL THEN
     v_m640 := 'ANTES';
   ELSE
     v_m640 := 'INESPERADO';
@@ -159,27 +184,27 @@ BEGIN
   END IF;
 
   -- 670000: passado (_audit_passado_rodar)
-  IF pg_temp.fn_md5('public._audit_passado_rodar(integer)') = 'cb49fffd46897eb49fd3662d61b1d29b'
-     AND pg_temp.fn_md5('public._audit_passado_desfazer(integer)') = '525b6696d6d6b7012438e811eca97cce' THEN
+  IF v_m->>'public._audit_passado_rodar(integer)' = 'cb49fffd46897eb49fd3662d61b1d29b'
+     AND v_m->>'public._audit_passado_desfazer(integer)' = '525b6696d6d6b7012438e811eca97cce' THEN
     v_m670 := 'DEPOIS';
-  ELSIF pg_temp.fn_md5('public._audit_passado_rodar(integer)') IS NULL
-     AND pg_temp.fn_md5('public._audit_passado_desfazer(integer)') IS NULL THEN
+  ELSIF v_m->>'public._audit_passado_rodar(integer)' IS NULL
+     AND v_m->>'public._audit_passado_desfazer(integer)' IS NULL THEN
     v_m670 := 'ANTES';
   ELSE
     v_m670 := 'INESPERADO';
   END IF;
 
   -- 680000: admin_trocar_acesso
-  IF pg_temp.fn_md5('public.admin_trocar_acesso(uuid,text,uuid,text,text,boolean)') = 'f05ebd95f2c2193ec4a0bc073cab20a0' THEN
+  IF v_m->>'public.admin_trocar_acesso(uuid,text,uuid,text,text,boolean)' = 'f05ebd95f2c2193ec4a0bc073cab20a0' THEN
     v_m680 := 'DEPOIS';
-  ELSIF pg_temp.fn_md5('public.admin_trocar_acesso(uuid,text,uuid,text,text,boolean)') IS NULL THEN
+  ELSIF v_m->>'public.admin_trocar_acesso(uuid,text,uuid,text,text,boolean)' IS NULL THEN
     v_m680 := 'ANTES';
   ELSE
     v_m680 := 'INESPERADO';
   END IF;
 
   -- 700000: explosao baixa ao salvar (apos 700000_down sem _down_drop, as 5 novas ficam inertes -> estado ANTES)
-  v_div := pg_temp.fn_md5('public.explosao_baixa_divergencias()');
+  v_div := v_m->>'public.explosao_baixa_divergencias()';
   IF v_salvar_exp = '220e8dc770609975faa51f15d21a226b' AND v_div = 'a944027e839848bb171daba24c07bfd4' THEN
     v_m700 := 'DEPOIS';
   ELSIF v_salvar_exp = 'd7849ee9f7515a4bce1fef719df8dde4' AND (v_div IS NULL OR v_div = 'a944027e839848bb171daba24c07bfd4') THEN
