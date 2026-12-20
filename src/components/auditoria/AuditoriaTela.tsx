@@ -235,7 +235,7 @@ export function AuditoriaTela({ isSuperAdmin, podeVoltarAoAdmin }: { isSuperAdmi
           <Download className="h-4 w-4" />
           <AlertTitle className="flex items-start justify-between gap-2">
             <span>
-              Excel gerado: {exportacao.resultado.arquivo} ({exportacao.resultado.linhas.toLocaleString("pt-BR")} {exportacao.resultado.linhas === 1 ? "linha" : "linhas"})
+              Excel gerado: {exportacao.resultado.arquivo} ({exportacao.resultado.linhas.toLocaleString("pt-BR")} {exportacao.resultado.linhas === 1 ? "linha" : "linhas"}, com os filtros do momento do clique)
             </span>
             <Button type="button" variant="ghost" size="icon" aria-label="Fechar aviso" className="h-6 w-6 shrink-0 -mr-1 -mt-1" onClick={exportacao.limparResultado}>
               <X className="h-4 w-4" />

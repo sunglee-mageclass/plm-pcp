@@ -595,7 +595,7 @@ const AUDITORIA: SecaoConteudoManual[] = [
     id: "exportar-excel",
     titulo: "Exportar Excel",
     intro: [
-      p("O botão “Exportar Excel” gera uma planilha (.xlsx) com o recorte exato dos filtros atuais — busca, produto, pessoa, período, ação, área, loja e “Mostrar automáticos”. Enquanto houver algum filtro inválido, o botão fica desabilitado."),
+      p("O botão “Exportar Excel” gera uma planilha (.xlsx) com o recorte exato dos filtros no momento do clique — busca, produto, pessoa, período, ação, área, loja e “Mostrar automáticos”. Enquanto houver algum filtro inválido, o botão fica desabilitado."),
     ],
     campos: [
       { campo: "limites_abas", rotulo: "Teto de 5.000 linhas e as 2 abas do arquivo", ajuda: [
