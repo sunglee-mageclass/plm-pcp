@@ -44,6 +44,14 @@
   `datlocprovider` do banco (o anti-drift do nome foi provado contra o ICU; em libc NBSP/sigma podem diferir — só exibição). **Volta LIFO:**
   SITE → `20261218110000_down` (tecido; ANTES do `20261210110000_down`, sem guarda criaria overload ambíguo) → `20261218100000_down`, ambos ANTES dos
   `_down` das keywords `20261217*`; nenhum dado gravado volta sozinho.
+  **Fase B (migration `20261219100000_importar_campos_produto_modelo`, JÁ NO AR no banco — por baixo de `20261221170000` Fechamento [produto `93b5aab5`] e `20261231140000` E1 grade [modelo `368d278e`]; `_down` histórico sai em LIFO DEPOIS desses dois e ANTES do `20261218100000_down`):** a tela
+  aceita a planilha do Exportar (`detectarFormato` + `export-adapter.ts`; só produtos, interno descartado), casa por REF e a importação de produto/modelo grava
+  preço (comprado = preço FIXO, nunca `modelos.preco_venda` direto)/preço anterior/peso/dimensões/título/descrição; vazio NÃO apaga. Comparação antes→depois
+  (`comparar.ts`, "Ver comparação" na análise; custo/fluxo/grade/Status/Lacrado/Lançamento/Molde/Versão = "Não alterável"): `cabecalhoParaEnvio` só envia o que difere do EFETIVO — título/preço anterior/keywords
+  herdados que o Export traz resolvidos NÃO viram literal (reimportar sem editar não muda nada nem sobe o `rev`). Testes: `tests/integration/importar-fase-b-e2e.test.ts`, `tests/integration/importar-campos-ampliados.test.ts`.
+  **Fase C (SÓ front — reusa `shooting_definir`):** reimportar o Export também grava o **shooting por COR** (colunas Shooting/Data de shooting; a cor casa com a variante e a `ordem` sai do
+  CADASTRO, não da planilha) nos itens que já têm Controle de Qualidade; só as cores que diferem do atual, num passo À PARTE da gravação do produto (`shooting-envio.ts`). Item **sem CQ**: produto grava e o relato
+  mostra "shooting ignorado: sem Controle de Qualidade" (âmbar; NÃO muda o status do item nem entra na planilha "itens não importados"). Comparação mostra "Shooting (cor)"/"Data de shooting (cor)" (atual → novo; sem CQ = "não alterável (motivo)").
 - **Importar Dados — Fotos por cor (dez/2026; aba própria de `/cadastro/importar`, sem planilha; plano `docs/superpowers/plans/2026-12-09-importar-fotos-por-cor.md`, migration
   `20261227100000_modelo_variante_foto_preencher.sql` + `supabase/rollback/20261227100000_modelo_variante_foto_preencher_down.sql`):** modo PRÓPRIO em `src/lib/import/fotos-cor/` + `src/components/importar/fotos-cor/` — **NÃO usa registry, engine nem foto-match** do modo planilha; só aparece p/ quem
   edita `importar` + Criação + Planejamento OU Desenvolvimento (`podeImportarFotosCor`). Catálogo montado NO NAVEGADOR (`catalogo.ts` = `sku-montar.ts` sem `tamanho` + leitura da loja; SKU calculado AO VIVO, nunca o gravado no card), preso ao Exportar
