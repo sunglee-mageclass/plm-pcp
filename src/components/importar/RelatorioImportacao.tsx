@@ -36,6 +36,16 @@ export function RelatorioImportacao({ itens, rotuloAlvo, nomeVariante }: Props) 
               <span className="text-xs text-muted-foreground">{l.situacao}</span>
               {l.motivo && <span className="text-muted-foreground">— {l.motivo}</span>}
             </div>
+            {l.avisoShooting && (
+              <p className="mt-1 ml-6 flex items-center gap-1 text-xs text-amber-700 dark:text-amber-500" data-aviso-shooting>
+                <AlertTriangle className="h-3 w-3 shrink-0" />{l.avisoShooting}
+              </p>
+            )}
+            {l.shootingCores != null && (
+              <p className="mt-1 ml-6 text-xs text-muted-foreground" data-shooting-cores>
+                shooting: {l.shootingCores} {l.shootingCores === 1 ? "cor" : "cores"}
+              </p>
+            )}
             {l.variantesRecusadas.length > 0 && (
               <ul className="mt-1 ml-6 list-disc text-xs text-destructive">
                 {l.variantesRecusadas.map((v, i) => <li key={i}>{v}</li>)}

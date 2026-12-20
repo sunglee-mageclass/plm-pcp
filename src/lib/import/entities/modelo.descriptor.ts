@@ -11,10 +11,12 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { normalizeCat } from "@/lib/fornecedor-categoria";
 import { parseNumeroBR, parseGrade } from "../parse";
-import { argsDaDecisao, cabecalhoParaRpc, decisaoParaEnvio, resultadoDaRpc } from "../decisao";
+import { argsDaDecisao, decisaoParaEnvio, resultadoDaRpc } from "../decisao";
+import { cabecalhoParaEnvio } from "../comparar";
 import { aplicarIdentificacao, valoresDaColuna, type ItemCadastroImport } from "../identificacao";
 import { lerSkusPorModelo, lerTabela } from "../leitura-cadastro";
 import type {
+  CampoComparavel,
   EntidadeAgregada,
   EntityImportDescriptor,
   LookupMaps,
@@ -32,6 +34,19 @@ function look(maps: LookupMaps, id: string, nome: string | undefined): string | 
   return (maps[id] as Map<string, string> | undefined)?.get(key) ?? null;
 }
 
+/** Keywords sem valor próprio (vazia ou igual ao padrão da loja que o resolve leva em `_keywords_padrao`) = herda → não compara/não envia. */
+const keywordsPropria = (cab: Record<string, unknown>): string | null => {
+  const kw = String(cab.keywords ?? "").trim();
+  return kw && kw !== String(cab._keywords_padrao ?? "").trim() ? kw : null;
+};
+
+/** Campos que a comparação antes→depois confronta no modelo interno (Fase B): preços e Keywords (EFETIVO = próprio ?? padrão da loja). */
+export const COMPARAR_MODELO: CampoComparavel[] = [
+  { campo: "preco_venda", rotulo: "Preço varejo", tipo: "numero", casas: 2, zeroVazio: true, soSeDifere: true },
+  { campo: "preco_atacado", rotulo: "Preço atacado", tipo: "numero", casas: 2, zeroVazio: true, soSeDifere: true },
+  { campo: "keywords", rotulo: "Keywords", tipo: "texto", para: keywordsPropria, soSeDifere: true, heranca: true },
+];
+
 export const modeloDescriptor: EntityImportDescriptor = {
   entidade: "modelo",
   sheetName: "Modelo",
@@ -40,6 +55,7 @@ export const modeloDescriptor: EntityImportDescriptor = {
   temVariante: false,
   temFoto: false,
   criarNovo: true, // importar_modelo_linha(_criar_novo): modelo pode repetir nome (sem UNIQUE)
+  comparar: COMPARAR_MODELO,
 
   colunas: [
     { key: "nome", header: "Nome do modelo", required: true, exemplo: "Camisa Alfaiataria" },
@@ -149,10 +165,21 @@ export const modeloDescriptor: EntityImportDescriptor = {
   // Identificação de duplicatas (Importar duplicatas, Task 4): nome, REF (`ref` e a sombra `ref_auto`) e SKU (`modelo_skus`)
   // contra os modelos INTERNOS da loja (blocos de 1.000; SKUs em lote). Falha de leitura LANÇA.
   async analisarBanco(sb: SupabaseClient, entidades: EntidadeAgregada[]): Promise<void> {
-    type MRow = { id: string; nome: string; ref: string | null; ref_auto: string | null };
-    const rows = await lerTabela<MRow>(sb, "modelos", "id, nome, ref, ref_auto", (q) => q.eq("origem", "interno"));
+    type MRow = {
+      id: string; nome: string; ref: string | null; ref_auto: string | null;
+      preco_venda: number | string | null; preco_atacado: number | string | null; keywords: string | null;
+    };
+    const rows = await lerTabela<MRow>(sb, "modelos", "id, nome, ref, ref_auto, preco_venda, preco_atacado, keywords", (q) => q.eq("origem", "interno"));
     const skus = await lerSkusPorModelo(sb, rows.map((m) => m.id));
+    // Fase B: valores ATUAIS p/ a comparação antes→depois. Keywords EFETIVA = própria ?? padrão da loja (o do cabeçalho resolvido).
+    const kwPadrao = entidades.map((e) => String(e.cabecalho._keywords_padrao ?? "").trim()).find((k) => !!k) ?? "";
+    const numOuNull = (v: number | string | null | undefined) => (v == null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
     const itens: ItemCadastroImport[] = rows.map((m) => ({
+      atual: {
+        preco_venda: { valor: numOuNull(m.preco_venda) },
+        preco_atacado: { valor: numOuNull(m.preco_atacado) },
+        keywords: { valor: String(m.keywords ?? "").trim() || kwPadrao || null },
+      },
       id: m.id,
       rotulo: m.nome,
       detalhe: m.ref ? `REF ${m.ref}` : undefined,
@@ -177,7 +204,10 @@ export const modeloDescriptor: EntityImportDescriptor = {
     if (!env.enviar) throw new Error(env.motivo);
     const cab = ent.cabecalho;
     // cabeçalho "puro" (sem baldes/flags "_"; keywords vazia/igual ao padrão fica de fora) + a grade.
-    const cabecalho = cabecalhoParaRpc(cab);
+    // Item que CASA: preços/keywords só vão se REALMENTE diferem do atual/efetivo (Ruling R3); item novo: tudo o que veio.
+    const dec = env.decisao;
+    const alvo = dec.tipo === "complementar" ? ent.itensCitados?.find((i) => i.id === dec.alvoId) : undefined;
+    const cabecalho = cabecalhoParaEnvio(ent, alvo, modeloDescriptor);
     const grades = Array.isArray(cab._grades) ? cab._grades : [];
 
     const { data, error } = await sb.rpc("importar_modelo_linha" as never, {

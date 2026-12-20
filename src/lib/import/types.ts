@@ -131,6 +131,55 @@ export type ItemCitado = {
   varsBanco?: { sig: string; temFoto?: boolean }[];
   /** (aviamento) o item já tem foto? `false` + sem cor nova ⇒ estado "só foto". */
   temFotoItem?: boolean;
+  /** (Fase B) valores ATUAIS dos campos comparáveis do item no cadastro — o `de` da comparação antes→depois. Para os campos com valor
+   *  automático/herdado (título, preço anterior, keywords) é o valor EFETIVO. Ausente = a entidade não compara (ou ainda não foi lido). */
+  atual?: AtualDoItem;
+  /** (Fase C, só produto) `ordem` de cada variante do item no cadastro, por assinatura (`assinaturaVariante` de cor+apelido) — resolve
+   *  cor → variante → `ordem` p/ o shooting. */
+  ordemPorSig?: Record<string, number>;
+  /** (Fase C, só produto) shooting ATUAL do CQ do card. `null` = o card não tem CQ (ou o produto não tem card); `undefined` = não lido
+   *  (planilha sem shooting) ou a leitura falhou — a comparação trata como "indisponível" e nunca envia. */
+  shootingAtual?: ShootingPorOrdem | null;
+  /** (Fase C, só produto) id do CARD (`modelos.id`) espelho do produto — o `_modelo_id` do `shooting_definir`. `null` = produto sem card.
+   *  Preenchido junto do `shootingAtual` (só quando a planilha traz shooting). */
+  modeloId?: string | null;
+};
+
+// ---------------------------------------------------------------------------
+// Comparação antes→depois (Fase B, `comparar.ts`). Tipos aqui p/ não criar ciclo entre `types.ts` e `comparar.ts`.
+// ---------------------------------------------------------------------------
+/** Valor atual de UM campo do item no cadastro. `valor` é o comparável (id p/ campos de lookup; número; texto);
+ *  `texto` é o rótulo legível quando `valor` é um id; `indisponivel` = não foi possível calcular o valor EFETIVO (campo com valor
+ *  automático/herdado cujo cálculo falhou) — a comparação NÃO decide por ele (lista como não-alterável e NUNCA envia). */
+export type ValorAtual = { valor: string | number | null; texto?: string | null; indisponivel?: boolean };
+export type AtualDoItem = Record<string, ValorAtual>;
+
+/** Campo comparável de uma entidade (declarado no descritor). `campo` = chave do CABEÇALHO resolvido (a que vai à RPC) E do `atual`. */
+export type CampoComparavel = {
+  campo: string;
+  rotulo: string;
+  tipo: "texto" | "numero" | "id";
+  /** (numero) casas decimais da comparação: diferença < meia unidade da última casa é "igual" (preço 2, peso 3). Ausente = exato. */
+  casas?: number;
+  /** (numero) 0 na planilha = vazio (o servidor ignora 0 nos preços de venda/atacado). */
+  zeroVazio?: boolean;
+  /** (id) chave da coluna CRUA da planilha com o texto digitado (p/ mostrar "para" legível, ex.: "grupo"). */
+  textoKey?: string;
+  /** valor da planilha, quando não é `cabecalho[campo]` direto (ex.: keywords igual ao padrão da loja = sem valor próprio). */
+  para?: (cab: Record<string, unknown>) => unknown;
+  /** Só vai à RPC (item que casa) quando REALMENTE difere do atual/efetivo — o envio deixa de mandar "tudo preenchido". */
+  soSeDifere?: boolean;
+  /** Campo com valor AUTOMÁTICO/HERDADO (título, preço anterior, keywords): sem o atual/efetivo conhecido NUNCA vai ao item que casa
+   *  (mandar o valor resolvido viraria literal e quebraria a herança — Ruling R3). */
+  heranca?: boolean;
+};
+
+/** 1 linha da comparação antes→depois. `de`/`para` já formatados p/ exibir (null = vazio/desconhecido). `alteravel:false` = veio na
+ *  planilha mas o Importar não grava (derivado/fluxo/custo…) — só informativo. */
+export type DiffCampo = {
+  campo: string; rotulo: string; de: string | null; para: string | null; alteravel: boolean;
+  /** (Fase C) quando `alteravel:false`: por que — ex.: "sem Controle de Qualidade" (shooting por cor). A tela mostra ao lado do valor. */
+  motivo?: string;
 };
 
 // ---------------------------------------------------------------------------
@@ -149,7 +198,20 @@ export type Problema = {
 // Linha crua vinda do parser: chave da coluna → valor de célula (string trim).
 // `__linha` = número da linha na planilha (2 = 1ª de dados), p/ mensagens.
 // ---------------------------------------------------------------------------
-export type RawRow = Record<string, string> & { __linha: number };
+// `_exportSoLeitura` (opcional, só em linha vinda do EXPORTAR — Fase B): colunas do arquivo que o Importar NÃO grava (derivados/fluxo/
+// custo/SKU/serviços/shooting/grade), por RÓTULO do arquivo → texto. A comparação antes→depois as mostra como "não alterável".
+// Linha do template não tem a chave. Ler pelo helper `soLeituraDaLinha` (`export-adapter.ts`), não direto.
+//
+// `_shootingImport` (opcional, só em linha vinda do EXPORTAR — Fase C): shooting POR COR da planilha, chaveado pela COR (cor base +
+// cor apelido, `chaveCorShooting`) — o arquivo baixado NÃO traz a `ordem` da variante; quem resolve cor → variante → `ordem` é a Task 2,
+// pelo CADASTRO (`produto_*_variantes`). Todas as linhas do MESMO produto carregam o MESMO mapa. Flags de PRESENÇA (R3): `foto` só existe
+// se a coluna "Shooting" veio na planilha; `data` só se "Data de shooting" veio (chave ausente = NÃO mexer naquele campo). Sem nenhuma das
+// 2 colunas = a chave `_shootingImport` não existe. Ler por `shootingImportDaLinha` (`export-adapter.ts`).
+export type ShootingCor = { rotulo: string; foto?: boolean; data?: string | null };
+export type ShootingPorCor = Record<string, ShootingCor>;
+/** Shooting ATUAL de um card (de `controle_qualidade.shooting_variantes`), por `ordem` da variante: ausente = foto false, sem data. */
+export type ShootingPorOrdem = Record<number, { foto: boolean; data: string | null }>;
+export type RawRow = Record<string, string> & { __linha: number; _exportSoLeitura?: Record<string, string>; _shootingImport?: ShootingPorCor };
 
 // Resultado de resolver + validar uma linha crua.
 export type ResolvedRow = {
@@ -247,6 +309,10 @@ export type EntityImportDescriptor = {
   // varianteExiste[]/varianteTemFoto[]. Opcional (entidades sem upsert não implementam).
   analisarBanco?: (sb: SupabaseClient, entidades: EntidadeAgregada[]) => Promise<void>;
 
+  // (Fase B) campos que a comparação antes→depois confronta com o item do cadastro (`ItemCitado.atual`, preenchido pelo
+  // `analisarBanco`). Ausente = a entidade não compara. Ver `comparar.ts`.
+  comparar?: CampoComparavel[];
+
   // grava UMA entidade agregada (cabeçalho + variantes) atômico via RPC transacional.
   // Recebe a foto já subida (path) quando houver. Lança em erro (o motor isola por linha).
   // Retorna a AÇÃO realizada (do upsert) p/ o relatório; void = trata como "criado" (retrocompat).
@@ -286,6 +352,11 @@ export type ImportReportItem = {
   alvoId?: string;
   /** variantes (índice na entidade) que o servidor recusou, com o motivo. */
   variantesRecusadas?: VarianteRecusada[];
+  /** (Fase C) shooting por cor: nº de CORES gravadas por `shooting_definir` neste item (ausente = nada foi enviado). Passo À PARTE da gravação do
+   *  produto: o `status` do item NÃO muda por causa do shooting. */
+  shootingCores?: number;
+  /** (Fase C) aviso do shooting que NÃO foi (todo) gravado — ex.: "shooting ignorado: sem Controle de Qualidade". O produto segue gravado. */
+  avisoShooting?: string;
 };
 
 export type ImportReport = {

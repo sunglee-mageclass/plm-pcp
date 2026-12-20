@@ -10,7 +10,7 @@ import {
   type ItemCadastro,
 } from "./identificar";
 import { aplicarDecisao, decisaoPadrao, varianteIdentDe } from "./decisao";
-import type { EntidadeAgregada, ItemCitado } from "./types";
+import type { AtualDoItem, EntidadeAgregada, ItemCitado } from "./types";
 
 /** Item do cadastro + o que só a Importação precisa (fornecedor p/ exibir, variantes do banco, foto). */
 export type ItemCadastroImport = ItemCadastro & {
@@ -19,6 +19,10 @@ export type ItemCadastroImport = ItemCadastro & {
   varsBanco?: { sig: string; temFoto?: boolean }[];
   /** (aviamento) o item já tem foto? */
   temFotoItem?: boolean;
+  /** (Fase B) valores atuais/efetivos dos campos comparáveis — ver `ItemCitado.atual`. */
+  atual?: AtualDoItem;
+  /** (Fase C, só produto) `ordem` de cada variante do item por assinatura de cor+apelido — ver `ItemCitado.ordemPorSig`. */
+  ordemPorSig?: Record<string, number>;
 };
 
 export type OpcoesIdentificacao = {
@@ -59,6 +63,8 @@ function citar(item: ItemCadastroImport, porQuais: ItemCitado["porQuais"]): Item
     variantes: item.variantes,
     varsBanco: item.varsBanco,
     temFotoItem: item.temFotoItem,
+    atual: item.atual,
+    ordemPorSig: item.ordemPorSig,
   };
 }
 

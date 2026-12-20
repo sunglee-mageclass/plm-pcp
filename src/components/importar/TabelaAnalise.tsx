@@ -8,12 +8,13 @@
 // Consome a EntidadeAgregada já analisada (analisarBanco) + as opções de lookup (dropdowns) +
 // as fotos casadas por alvo. Emite mutações locais no estado das entidades para o pai gravar.
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { Check, RefreshCw, Image as ImageIcon, AlertTriangle, XCircle, Plus, Search, MinusCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { normalizeCat } from "@/lib/fornecedor-categoria";
 import { CelulaLookup } from "@/components/importar/CelulaLookup";
 import { IdentificacaoCelula } from "@/components/importar/IdentificacaoCelula";
+import { ComparacaoItem, diffDaEntidade, resumoDoDiff } from "@/components/importar/ComparacaoItem";
 import { rotuloTamanho } from "@/lib/import/entities/insumo.descriptor";
 import { parseNumeroBR } from "@/lib/import/parse";
 import { aoColarNcm, filtrarNcm } from "@/lib/ncm";
@@ -67,7 +68,12 @@ export function TabelaAnalise({ descriptor, entidades, opcoes, arquivos, onPatch
     return map;
   }, [descriptor, entidades, arquivos, fileByName, fotosManuais]);
 
+  // Fase B: linhas com a comparação antes→depois ABERTA (chave da entidade). Estado local da tabela.
+  const [abertas, setAbertas] = useState<Set<string>>(() => new Set());
+  const alternar = (chave: string) => setAbertas((prev) => { const n = new Set(prev); if (n.has(chave)) n.delete(chave); else n.add(chave); return n; });
+
   const gridCols = descriptor.gridColunas ?? [];
+  const totalCols = 4 + gridCols.length;
   const nomeEntidadeLabel = descriptor.label.replace(/s$/, ""); // "Tecidos" → "Tecido"
   const apelidosDaBase = (corId: string | null) => apelidos.filter((a) => !corId || a.corBaseId === corId);
 
@@ -100,13 +106,19 @@ export function TabelaAnalise({ descriptor, entidades, opcoes, arquivos, onPatch
             const st = erro ? ESTADO_ICON.erro : ign ? ESTADO_ICON.pular : ESTADO_ICON[(ent.estado ?? "novo") as EstadoEntidade];
             // ao menos 1 linha mesmo SEM variante (aviamento sem cor) — senão a entidade some da tabela.
             const nLinhas = Math.max(1, ent.variantes.length);
+            // comparação antes→depois: só item que casa (decisão com alvo) e cujo tipo compara; senão null (sem controle de expandir).
+            const diff = diffDaEntidade(ent, descriptor);
+            const aberta = diff != null && abertas.has(ent.chave);
+            // chave = normalizeCat (minúsculo COM espaços/acento): id HTML válido não tem espaço → sanitiza p/ o aria-controls casar.
+            const idComparacao = `comparacao-${ent.chave.replace(/[^a-z0-9_-]+/gi, "-")}`;
             return Array.from({ length: nLinhas }).map((_, i) => {
               const first = i === 0;
               const v = (ent.variantes[i] ?? null) as Record<string, unknown> | null;
               const temVar = v != null;
               const corId = (v?.cor_id as string | null) ?? null;
               return (
-                <tr key={`${ent.chave}-${i}`} className={cn("[&>td]:border-t [&>td]:border-border [&>td]:bg-card [&>td]:px-2.5 [&>td]:py-1.5 [&>td]:align-middle [&>td]:whitespace-nowrap", first && "[&>td]:border-t-2")}>
+                <Fragment key={`${ent.chave}-${i}`}>
+                <tr className={cn("[&>td]:border-t [&>td]:border-border [&>td]:bg-card [&>td]:px-2.5 [&>td]:py-1.5 [&>td]:align-middle [&>td]:whitespace-nowrap", first && "[&>td]:border-t-2")}>
                   {/* status (1ª linha) */}
                   <td className="!sticky left-0 z-[2] !bg-card">
                     {first && <span className={cn("inline-flex h-6 w-6 items-center justify-center rounded-md", st.cls)} title={st.label}>{st.icon}</span>}
@@ -147,7 +159,8 @@ export function TabelaAnalise({ descriptor, entidades, opcoes, arquivos, onPatch
                     </div>
                   </td>
                   {/* identificação + decisão (1ª linha da entidade) */}
-                  <td className="align-top">{first && <IdentificacaoCelula ent={ent} descriptor={descriptor} onPatch={onPatch} />}</td>
+                  <td className="align-top">{first && <IdentificacaoCelula ent={ent} descriptor={descriptor} onPatch={onPatch}
+                    comparacao={diff ? { aberto: aberta, onToggle: () => alternar(ent.chave), resumo: resumoDoDiff(diff), controla: idComparacao } : undefined} />}</td>
                   {/* colunas do descritor */}
                   {gridCols.map((c) => (
                     <td key={c.campoId + c.rotulo} className={c.tipo === "num" ? "text-right" : undefined}>
@@ -161,6 +174,17 @@ export function TabelaAnalise({ descriptor, entidades, opcoes, arquivos, onPatch
                     </td>
                   ))}
                 </tr>
+                {first && aberta && diff && (
+                  <tr data-linha-comparacao={ent.chave} className="[&>td]:border-t [&>td]:border-dashed [&>td]:border-border [&>td]:bg-muted/40 [&>td]:p-0">
+                    <td colSpan={totalCols}>
+                      {/* sticky à esquerda: o conteúdo fica visível sem rolar a tabela (empilha abaixo da linha, sem overflow novo) */}
+                      <div className="sticky left-0 box-border w-full max-w-[calc(100vw-3rem)] px-3 py-2.5 pl-12">
+                        <ComparacaoItem diff={diff} id={idComparacao} />
+                      </div>
+                    </td>
+                  </tr>
+                )}
+                </Fragment>
               );
             });
           })}
