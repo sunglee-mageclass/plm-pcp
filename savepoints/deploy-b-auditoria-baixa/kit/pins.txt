@@ -1,5 +1,5 @@
 # pins.txt — gerado por ./repin.sh (não editar à mão). Deploy B: SITE_REF + md5 dos 29 arquivos SQL/passo0 + EXPECT além do 64º (b5e64dfa).
-SITE_REF f6f5216b
+SITE_REF b1b14f20
 FILE supabase/migrations/20261231600000_auditoria_permissao_guarda.sql fea64eee571f8ba6cb160af286b9c0dc
 FILE supabase/migrations/20261231610000_auditoria_base.sql 0dcb08a6f13a46a1be7760c0a057503d
 FILE supabase/migrations/20261231620000_auditoria_gravadores.sql 23e995fdc0dba364ac33c672afe8e39e
