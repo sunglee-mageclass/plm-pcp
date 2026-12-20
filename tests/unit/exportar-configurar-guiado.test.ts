@@ -411,20 +411,20 @@ describe("etiquetas ao lado do rótulo", () => {
 describe("contador 'X de Y colunas marcadas' (só as visíveis)", () => {
   const contador = (d: ParentNode) => d.querySelector('[data-testid="contador-colunas"]')?.textContent;
 
-  it("nada marcado: 0 de 57 (união dos 2 níveis, sem Tamanho e sem Preço do conjunto)", async () => {
+  it("nada marcado: 0 de 58 (união dos 2 níveis, sem Tamanho e sem Preço do conjunto)", async () => {
     const d = await abrirConfig(await montar());
-    expect(contador(d)).toBe("0 de 57 colunas marcadas");
+    expect(contador(d)).toBe("0 de 58 colunas marcadas");
   });
 
   it("conta só as marcadas visíveis; a oculta marcada não entra nem em X nem em Y", async () => {
     semearProduto(["nome", "ref_sku", "cor_base", "preco_conjunto"], ["1"]);
     respostasProduto();
     const d = await abrirConfig(await montar());
-    expect(contador(d)).toBe("2 de 52 colunas marcadas");
+    expect(contador(d)).toBe("2 de 53 colunas marcadas");
     await clicar(caixaNivel(d, "2")); // + Até cor: "cor_base" volta a ser visível e conta
-    expect(contador(d)).toBe("3 de 57 colunas marcadas");
+    expect(contador(d)).toBe("3 de 58 colunas marcadas");
     await clicar(botaoPorTexto(d, /^marcar tudo$/i));
-    expect(contador(d)).toBe("57 de 57 colunas marcadas");
+    expect(contador(d)).toBe("58 de 58 colunas marcadas");
   });
 });
 

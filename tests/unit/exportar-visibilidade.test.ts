@@ -26,14 +26,14 @@ describe("camposVisiveis — produto", () => {
     for (const k of ["nome", "ref_sku", "lancamento", "lancado", "servico_nome", "servico_fornecedor", "servico_valor", "servico_status",
       "servicos_total", "grade_qtd_planejada", "grade_qtd_real"]) expect(v, k).toContain(k);
     for (const k of ["cor_base", "cor_apelido", "shooting_status", "shooting_data", "tamanho", "preco_conjunto"]) expect(v, k).not.toContain(k);
-    expect(v).toHaveLength(52);
+    expect(v).toHaveLength(53);
   });
 
   it("nível 2 (Até cor): cor e shooting aparecem; serviço por linha, tamanho e preço do conjunto ficam ocultos", () => {
     const v = visiveisKeys(["2"]);
     for (const k of ["nome", "lancamento", "cor_base", "cor_apelido", "tonalidade", "shooting_status", "shooting_data", "grade_qtd_planejada"]) expect(v, k).toContain(k);
     for (const k of ["servico_nome", "servico_fornecedor", "servico_valor", "servico_status", "tamanho", "preco_conjunto"]) expect(v, k).not.toContain(k);
-    expect(v).toHaveLength(53);
+    expect(v).toHaveLength(54);
   });
 
   it("2 níveis marcados = UNIÃO (visível se preenche em pelo menos um nível marcado)", () => {
@@ -41,7 +41,7 @@ describe("camposVisiveis — produto", () => {
     for (const k of ["cor_base", "cor_apelido", "tonalidade", "shooting_status", "shooting_data", "servico_nome", "servico_status"]) expect(v, k).toContain(k);
     expect(v).not.toContain("tamanho");
     expect(v).not.toContain("preco_conjunto");
-    expect(v).toHaveLength(57);
+    expect(v).toHaveLength(58);
     // a ordem em que os níveis chegam não muda nada
     expect(visiveisKeys(["2", "1"])).toEqual(v);
   });

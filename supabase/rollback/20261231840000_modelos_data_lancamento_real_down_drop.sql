@@ -14,7 +14,8 @@ DECLARE
 BEGIN
   FOR r IN SELECT proname, pg_get_functiondef(oid) AS def
              FROM pg_proc
-            WHERE pronamespace = 'public'::regnamespace LOOP
+            WHERE pronamespace = 'public'::regnamespace
+              AND prokind = 'f' LOOP
     IF r.def LIKE '%data_lancamento_real%' THEN
       RAISE EXCEPTION 'dlr840_dd: rode os _down de 850000 e 840000 antes (% ainda cita data_lancamento_real)', r.proname USING ERRCODE = 'P0001';
     END IF;

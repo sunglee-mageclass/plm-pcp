@@ -17,6 +17,7 @@ BEGIN
   FOR r IN SELECT proname, pg_get_functiondef(oid) AS def
              FROM pg_proc
             WHERE pronamespace = 'public'::regnamespace
+              AND prokind = 'f'
               AND proname <> 'fn_cores_apelido_tonalidade' LOOP
     IF r.def LIKE '%tonalidade%' THEN
       RAISE EXCEPTION 'cor_ton820_dd: rode 20261231830000_tonalidade_exportar_relatorio_down antes (% ainda cita tonalidade)', r.proname USING ERRCODE = 'P0001';

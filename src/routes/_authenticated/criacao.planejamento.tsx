@@ -1530,6 +1530,9 @@ function ModeloCard({ modelo, estilistaNome, categoriaNome, linhaNome, colecaoNo
   const meta = statusMetaExibido(modelo.status_planejamento, modelo.lacrado, modelo.status_desenvolvimento);
   const tz = useStoreTimezone();
   const [dtLanc, setDtLanc] = useState(dataLancamento ?? "");
+  useEffect(() => {
+    setDtLanc(dataLancamento ?? "");
+  }, [dataLancamento]);
   const { canView, canEdit } = useAuth();
   const podeVerCustos = canView("criacao_planejamento:custos");
   const podeAprovarMaoObra = canEdit("producao_servico_aprovacao");

@@ -287,7 +287,7 @@ const PLANEJAMENTO: SecaoConteudoManual[] = [
         p("Qualquer valor digitado fixa o campo; o botão “↺” volta ao automático."),
       ] },
       { campo: "preco_venda", rotulo: "Preço de venda", ajuda: [p("O preço de venda (varejo) do produto. Nasce vazio, com o valor sugerido pelo markup como dica. É um requisito para lançar. Editar o preço de venda é uma permissão à parte — nem todo usuário a tem.")] },
-      { campo: "custos", rotulo: "Custos (estimado e real)", ajuda: [p("O custo do produto, calculado pelo sistema: materiais + mão de obra. Enquanto o produto não é cortado, vale o estimado; depois, o real. Ver custos e preços é uma permissão — quem não a tem vê “—” no lugar dos valores.")] },
+      { campo: "custos", rotulo: "Custos (estimado e real)", ajuda: [p("O custo do produto, calculado pelo sistema: materiais + mão de obra. O custo de tecido vem sempre da soma dos tecidos da ficha (previsto) ou do corte (real). Enquanto o produto não é cortado, vale o estimado/previsto; depois, o real. Ver custos e preços é uma permissão — quem não a tem vê “—” no lugar dos valores.")] },
     ],
   },
   {

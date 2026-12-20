@@ -6,6 +6,7 @@ import type { StatusTone } from "@/components/shared/StatusBadge";
 import { nomeMesPt } from "@/lib/meses-pt";
 import { valorDoRegistroDaBaixa } from "@/lib/explosao-baixa";
 import { rotuloStatusPlanejamento } from "@/lib/status-planejamento";
+import { rotuloTonalidade } from "@/lib/tonalidade";
 import { STORE_TIMEZONE } from "@/lib/timezone";
 
 // Tom §Q9 por tipo de ação (campanha StatusBadge, ago/2026). "Resetou" (reset de loja,
@@ -62,7 +63,7 @@ export const CAMPO_LABEL: Record<string, string> = {
   nome: "Nome", codigo_nome: "Nome", ref: "Referência", numero_pedido: "Nº do pedido",
   numero_os: "Nº da OS", numero: "Número", preco: "Preço", preco_venda: "Preço de venda",
   quantidade: "Quantidade", status: "Status", ativo: "Ativo", role: "Papel",
-  observacoes: "Observações", composicao: "Composição", ncm: "NCM",
+  observacoes: "Observações", composicao: "Composição", ncm: "NCM", sigla_sku: "Código SKU", tonalidade: "Tonalidade",
   categoria_principal_id: "Categoria", categoria_secundaria_id: "Categoria secundária",
   subcategoria1_id: "Subcategoria 1", subcategoria2_id: "Subcategoria 2",
   grupo_id: "Grupo", linha_id: "Linha", cor_id: "Cor", cor_apelido_id: "Cor apelido",
@@ -205,6 +206,8 @@ export function valLegivel(campo: string, v: unknown, nomes: Record<string, stri
 
   // Status do Planejamento (dez/2026): o valor gravado vira o nome da tela ("planejado" = "Em desenvolvimento"); valor desconhecido = initcap.
   if (campo === "status_planejamento" && typeof v === "string") return rotuloStatusPlanejamento(v);
+  // Tonalidade da Cor apelido (Deploy C): "claro" | "medio" | "escuro" → "Claro" | "Médio" | "Escuro".
+  if (campo === "tonalidade" && typeof v === "string") return rotuloTonalidade(v) || v;
   // Entrada da OC de Tecido: o mês é a ORDEM (1..12) gravada em `ocs_tecido.entrada_mes`; sai pelo nome em português (o nome que a LOJA dá ao mês é só rótulo editável). Fora de 1..12 = o valor como veio.
   if (campo === "entrada_mes" && (typeof v === "number" || typeof v === "string")) return nomeMesPt(Number(v)) ?? String(v);
   // Lacrado, Mão de obra aprovada e Ordem de Criação enviada: booleano → Sim/Não (o `false` NÃO some). Só estes campos — os outros booleanos seguem como texto cru.

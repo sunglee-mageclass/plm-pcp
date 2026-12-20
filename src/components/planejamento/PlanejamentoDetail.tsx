@@ -1442,6 +1442,7 @@ function PlanejamentoDetailConteudo({
     onError: (e: any, send: boolean) => { setLancado(!send); toast.error(mensagemErro(e, "Erro")); },
     onSuccess: (_d, send: boolean) => {
       toast.success(send ? "Modelo lançado" : "Lançamento cancelado");
+      qc.invalidateQueries({ queryKey: ["modelo", modeloId] });
       qc.invalidateQueries({ queryKey: ["modelos-planejamento"] });
       qc.invalidateQueries({ queryKey: ["lancamentos-cards"] });
       qc.invalidateQueries({ queryKey: ["sidebar-badges"] });

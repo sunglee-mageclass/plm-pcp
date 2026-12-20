@@ -206,7 +206,7 @@ describe("falaDoCorvo — o ponto final do rótulo não dobra no balão (S-2)", 
 
   it("vários itens com ponto (Lançar): o ponto sai também no MEIO da lista, e o balão termina com um ponto só", () => {
     const f = falaDoCorvo(est({ fase: "fora_kanban", lancar: itens(TEXTO_LANCAR_CQ, TEXTO_LANCAR_DATA) }));
-    expect(f.balao).toBe("Faltam 2 para lançar: Confirme o Controle de Qualidade (Pré e, se houver acabamento, o Pós) e Preencha a Data de Lançamento.");
+    expect(f.balao).toBe("Faltam 2 para lançar: Confirme o Controle de Qualidade (Pré e, se houver acabamento, o Pós) e Preencha a Data de Lançamento Real.");
     expect(f.balao).not.toMatch(/\.\./);
     expect(f.balao).not.toMatch(/\)\.\s/);
     expect(f.blocos[0].itens.map((i) => i.label)).toEqual([TEXTO_LANCAR_CQ, TEXTO_LANCAR_DATA]);
@@ -215,7 +215,7 @@ describe("falaDoCorvo — o ponto final do rótulo não dobra no balão (S-2)", 
   it("3 itens e o 'e mais N' (mais de 3): nenhum ponto no meio, um só no fim", () => {
     const tres = falaDoCorvo(est({ fase: "fora_kanban", lancar: itens(TEXTO_LANCAR_CQ, TEXTO_LANCAR_MO, TEXTO_LANCAR_DATA) }));
     expect(tres.balao).toBe(
-      "Faltam 3 para lançar: Confirme o Controle de Qualidade (Pré e, se houver acabamento, o Pós), Aprove a mão de obra de todos os serviços (na seção Preço e Custos) e Preencha a Data de Lançamento.",
+      "Faltam 3 para lançar: Confirme o Controle de Qualidade (Pré e, se houver acabamento, o Pós), Aprove a mão de obra de todos os serviços (na seção Preço e Custos) e Preencha a Data de Lançamento Real.",
     );
     const quatro = falaDoCorvo(est({ fase: "fora_kanban", lancar: itens("A.", "B.", "C.", "D.") }));
     expect(quatro.balao).toBe("Faltam 4 para lançar: A, B, C e mais 1.");
