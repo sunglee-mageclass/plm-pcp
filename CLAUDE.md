@@ -10,7 +10,7 @@ Este arquivo tem só o que vale SEMPRE. As regras de cada tela ficam em `docs/re
 - Mexeu em mais de uma área: leia o arquivo de cada uma. Tarefa com arquivo próprio (`PLM + Criação/.claude/tarefas/`): a tarefa diz quais.
 - **Qualquer migration, RPC, policy ou `_down`:** leia também `docs/regras/seguranca.md`, `docs/regras/deploys-e-volta.md` e
   `docs/regras/auditoria.md`. RPC nova de módulo desligável: + `docs/regras/modulos-e-papeis.md` (portão `_exige_modulos`, `DONOS` do anti-drift).
-  ⚠️ Os `_down_drop` varrem o texto de TODAS as funções de `public`, inclusive comentários: não cite em comentário o nome de helper que a função não chama.
+  ⚠️ Os `_down_drop` varrem o texto de TODAS as funções de `public`, inclusive comentários: não cite em comentário o nome de função, tabela ou coluna que a função não usa.
 - **Qualquer tela ou componente novo, gráfico inclusive:** `docs/regras/ui-edicao.md` (padrão visual com teste anti-drift ativo; cor de gráfico só por
   `chart-colors.ts`). **Tela que salva:** + `docs/regras/colaboracao-e-carga.md`.
 - Comentário no código ou num teste cita uma regra pelo nome ("T5", "B1b", "Alcance", "O-1", "R13"): `grep -rn "<termo>" docs/regras/`.
@@ -34,7 +34,7 @@ Este arquivo tem só o que vale SEMPRE. As regras de cada tela ficam em `docs/re
 | `/entrada-saida/oc-tecido`, `/oc-aviamento`, `/oc-insumo`, parcelas, `/financeiro` | `ocs-parcelas-financeiro.md` + `backend-e-camada.md` (lista vazia, serviço pago, merge); parcela de SERVIÇO: + `servicos-mao-de-obra-pcp.md` |
 | Campo "Entrada" da OC Tecido | cabeçalhos de `supabase/migrations/20261231250000_*` e `20261231260000_*` + `src/lib/entrada-sugestoes.ts` (ordem de ida/volta: `grade-e1-plano-x-card.md`) |
 | Estoque, rolos, OS (`/os-tecido`, `/os-aviamento`), extrato, CQ do tecido, `_estoque_*` | `estoque-e-rolos.md` |
-| `/entrada-saida/alertas-tecido`, troca/devolução | `estoque-e-rolos.md` + `cq-e-direcionamento.md` + `ocs-parcelas-financeiro.md` (valor da OC) |
+| `/entrada-saida/alertas-tecido`, troca | `estoque-e-rolos.md` + `cq-e-direcionamento.md` + `ocs-parcelas-financeiro.md` (valor da OC) |
 | `/entrada-saida/explosao`, CAD, Enviar/Reenviar para PCP, baixa, `cad*`, loss | `explosao-cad-loss.md` |
 | `/pcp/*` (Serviços, Oficina, Etapas PL), mão de obra, peça de foto, `producao_terceirizados`, Ficha Técnica | `servicos-mao-de-obra-pcp.md` |
 | `/expedicao/*` (CQ, Direcionamento, Lançamentos), Lançar, `modelos.lancado` | `cq-e-direcionamento.md` |
@@ -55,7 +55,7 @@ gerais e `ui-edicao.md`). Mudou regra de negócio: atualize também o Manual (`s
 
 ### Nomes antigos que os textos citam
 
-Os arquivos citam as seções pelos nomes de antes da divisão. "Arquitetura multi-tenant",
+Os arquivos citam as seções pelos nomes de antes da divisão. "Arquitetura multi-tenant" → aqui e `modulos-e-papeis.md` ·
 "Modularização", "Modularidade (out/2026)", "PCP + Expedição", "Coleção pelo rótulo" e "T5" → `modulos-e-papeis.md` · "Mapa de rotas" → a área da rota ·
 "Motor de regras do kanban", "Kanban AUTOMÁTICO" → `kanban.md` · "Config da Loja colaborativa" → `config-da-loja.md` · "Convenções de código" → aqui, `ui-edicao.md` e `colaboracao-e-carga.md` ·
 "Reforço de segurança", "Alcance" → `seguranca.md` (S1–S6: `seguranca-releases.md`) · "Sheet unificado", "Sheet F3.6", "Sheet do Dev" →

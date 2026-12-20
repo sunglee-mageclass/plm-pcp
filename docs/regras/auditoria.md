@@ -15,8 +15,8 @@ migration `20261231600000..690000` é a fonte de guardas, md5 e volta.
   (`_audit_critica`): baixa de estoque, usuários/papéis/permissões, pagar ou desfazer parcela, fechar/reabrir custo, preço ou lacrado.
 - Crítica que não consegue registrar desfaz a gravação inteira (`auditoria_obrigatoria`); a comum segue, e a falha vai para `audit_falhas`.
 - **Trocar o acesso de uma pessoa** = só `admin_trocar_acesso` (uma transação; EXECUTE só `service_role`).
-- **Leitura:** a tela lê só pelas RPCs (`auditoria_listar`, `auditoria_pessoas`, `auditoria_falhas_listar`, `auditoria_registrar_exportacao`). Podem ler: super admin, admin da loja (sem precisar da permissão) e quem
-  tem "Ver Auditoria" (`_auditoria_pode`). Limite conhecido: a policy antiga "Auditoria: leitura admin" ainda deixa os dois admins lerem a tabela
+- **Leitura:** a tela lê só pelas RPCs (`auditoria_listar`, `auditoria_pessoas`, `auditoria_falhas_listar`, `auditoria_registrar_exportacao`). `auditoria_falhas_listar` é SÓ do super admin. As outras 3: super admin, admin da loja
+  (sem precisar da permissão) e quem tem "Ver Auditoria" (`_auditoria_pode_loja`: para quem só tem a permissão, ela vale apenas na loja atual do cadastro). Limite conhecido: a policy antiga "Auditoria: leitura admin" ainda deixa os dois admins lerem a tabela
   `audit_log` direto, sem máscara. Quem não vê custo recebe o
   valor mascarado: campo novo de dinheiro, ou número fora da lista de `_auditoria_numjson_ok`, sai oculto. Cada pessoa só vê a própria loja;
   o super admin vê tudo.
