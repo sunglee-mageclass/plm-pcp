@@ -162,7 +162,7 @@ describe("mensagens da Auditoria (erro-mensagem)", () => {
     }
     expect([...prefixos.keys()].sort()).toEqual([
       "acesso_conferencia", "acesso_dados_invalidos", "acesso_papel_invalido", "acesso_usuario_ja_existe", "acesso_usuario_nao_encontrado",
-      "auditoria_busca_curta", "auditoria_cursor_invalido", "auditoria_filtro_invalido", "auditoria_obrigatoria", "auditoria_sem_autor", "sem_permissao_ver",
+      "auditoria_busca_curta", "auditoria_cursor_invalido", "auditoria_exportacao_invalida", "auditoria_filtro_invalido", "auditoria_obrigatoria", "auditoria_sem_autor", "sem_permissao_ver",
     ]);
     for (const [prefixo, estado] of prefixos) {
       const bruto = prefixo === "auditoria_cursor_invalido" ? prefixo : `${prefixo}: xyz`;

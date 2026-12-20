@@ -259,8 +259,8 @@ export const TEXTO_EXPLOSAO_USE_SALVAR = "Esta Explosão já foi enviada. Para m
 export const TEXTO_CONEXAO_AO_CONFIRMAR_BAIXA = "A conexão caiu na hora de salvar e a mudança pode ter sido salva. Recarregue a página e confira os números da Explosão antes de tentar de novo.";
 export const PREFIXO_AUDITORIA_OBRIGATORIA = "auditoria_obrigatoria";
 export const PREFIXO_AUDITORIA_SEM_AUTOR = "auditoria_sem_autor";
-export const TEXTO_AUDITORIA_OBRIGATORIA = "Não foi possível registrar quem fez esta mudança, então nada foi salvo. Tente de novo; se continuar, avise o suporte.";
-export const TEXTO_AUDITORIA_SEM_AUTOR = "Não foi possível saber quem está salvando, então nada foi salvo. Entre no sistema de novo e tente outra vez.";
+export const TEXTO_AUDITORIA_OBRIGATORIA = "Esta ação não foi feita porque não foi possível registrá-la na Auditoria. Tente de novo; se continuar, avise o suporte.";
+export const TEXTO_AUDITORIA_SEM_AUTOR = "Esta ação não foi feita porque o sistema não soube quem a fez. Saia e entre de novo no sistema e tente outra vez.";
 function recusaDeExplosao(msg: string, nome: string): boolean {
   return msg.startsWith(nome) && !/[A-Za-z0-9_]/.test(msg.charAt(nome.length));
 }
@@ -517,8 +517,8 @@ export function textoSemPermissaoPagina(chaves: string[]): string {
 //    SQLSTATE, e mesmo assim tem de ser traduzido;
 // 2) o texto depois do " — " é a NOTA do servidor (o que ficou gravado, qual e-mail vale para entrar…) e NUNCA se perde: vai no fim da frase.
 export const TEXTOS_AUDITORIA = {
-  auditoria_obrigatoria: "Esta ação não foi feita porque não foi possível registrá-la na Auditoria. Tente de novo; se continuar, avise o suporte.",
-  auditoria_sem_autor: "Esta ação não foi feita porque o sistema não soube quem a fez. Saia e entre de novo no sistema e tente outra vez.",
+  auditoria_obrigatoria: TEXTO_AUDITORIA_OBRIGATORIA,
+  auditoria_sem_autor: TEXTO_AUDITORIA_SEM_AUTOR,
   sem_permissao_ver: "Você não tem permissão para ver a Auditoria. Peça a quem administra o sistema para liberar o \"Ver Auditoria\".",
   auditoria_busca_curta: "Digite pelo menos 3 letras para buscar.",
   auditoria_cursor_invalido: "Não foi possível abrir a próxima parte da lista. Atualize a Auditoria e tente de novo.",

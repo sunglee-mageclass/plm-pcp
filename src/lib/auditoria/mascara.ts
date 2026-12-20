@@ -38,12 +38,12 @@ export const COLUNAS_SEGURAS_DINHEIRO = [
   "variante_etiqueta_id", "cad_id", "categoria_terceirizado_id", "ativo", "quantidade_enviada", "quantidade_defeito", "data_enviado",
   "data_entregue", "observacao", "aviamentos_enviados", "interno", "colaborador_id", "tecidos_enviados", "numero_parcelas", "aprovado", "detalhado",
   "pt_data_saida", "pt_data_entrada", "pt_aprovacao", "peca_foto", "peca_foto_data", "peca_foto_previsao", "mo_linha_id", "modelo_id",
-  "motivo_reprovacao", "observacoes",
+  "motivo_reprovacao", "observacoes", "nfs", "nf_historico", "parcelas_recebimento", "nf_entrada", "nf_saida",
 ] as const;
 
 export const SUFIXOS_SEGUROS_DINHEIRO = [
   "aprovado", "reprovado", "pendente", "motivo", "servico", "quantidade", "quantidade pedida", "quantidade recebida", "cancelado", "artigo",
-  "variante", "cor", "status",
+  "variante", "cor", "status", "rendimento", "rolos planejados", "cq aprovado", "cq alerta", "cq observacao",
 ] as const;
 
 export const EXCECOES_FECHAMENTO = [
@@ -72,13 +72,16 @@ export const NUMJSON_PERMITIDAS = [
   "modelo_peca_teste_mini_linhas.b_loss_percent", "modelo_peca_teste_mini_linhas.b_necessaria", "modelo_peca_teste_mini_linhas.consumo",
   "modelo_peca_teste_mini_linhas.loss_percent", "modelo_peca_teste_tentativas.numero", "modelo_peca_teste_tentativas.rev", "modelos.altura_cm",
   "modelos.comprimento_cm", "modelos.largura_cm", "modelos.peso_kg", "modelos.proporcoes", "modelos.rev", "modelos.revisao_pendente",
-  "modelos.versao", "ocs_aviamento.quantidade_prazos", "ocs_aviamento.rev", "ocs_etiqueta.quantidade_prazos", "ocs_etiqueta.rev",
+  "modelos.versao", "ocs_aviamento.quantidade_prazos", "ocs_aviamento.rev", "ocs_aviamento_itens.quantidade_pedida",
+  "ocs_aviamento_itens.quantidade_recebida", "ocs_etiqueta.quantidade_prazos", "ocs_etiqueta.rev", "ocs_etiqueta_itens.quantidade_pedida",
+  "ocs_etiqueta_itens.quantidade_recebida",
   "ocs_importado.grade_detalhe", "ocs_importado.grade_proporcao", "ocs_importado.qtd_total", "ocs_importado.rev", "ocs_importado.variantes",
   "ocs_importado_itens.grade_detalhe", "ocs_importado_itens.grade_proporcao", "ocs_importado_itens.ordem", "ocs_importado_itens.qtd_total",
   "ocs_importado_itens.variantes", "ocs_p_acabado.grade_detalhe", "ocs_p_acabado.grade_proporcao", "ocs_p_acabado.parcelas_entrega",
   "ocs_p_acabado.qtd_total", "ocs_p_acabado.rev", "ocs_p_acabado.variantes", "ocs_p_acabado_itens.grade_detalhe",
   "ocs_p_acabado_itens.grade_proporcao", "ocs_p_acabado_itens.ordem", "ocs_p_acabado_itens.qtd_total", "ocs_p_acabado_itens.variantes",
-  "ocs_tecido.entrada_mes", "ocs_tecido.quantidade_prazos", "ocs_tecido.rev", "ordens_saida_aviamento.numero", "ordens_saida_aviamento_itens.baixa",
+  "ocs_tecido.entrada_mes", "ocs_tecido.quantidade_prazos", "ocs_tecido.rev", "ocs_tecido_itens.quantidade_pedida",
+  "ocs_tecido_itens.quantidade_recebida", "ordens_saida_aviamento.numero", "ordens_saida_aviamento_itens.baixa",
   "ordens_saida_aviamento_itens.reserva", "ordens_saida_tecido.numero", "parcelas.dias_offset", "parcelas.numero_parcela",
   "parcelas_servico.numero_parcela", "producao_oficina.quantidade_defeito", "producao_oficina.quantidade_enviada",
   "producao_oficina.quantidade_recebida", "producao_terceirizados.aviamentos_enviados", "producao_terceirizados.grade_detalhe",
@@ -94,6 +97,13 @@ export const NUMJSON_PERMITIDAS = [
   "tenant_config.revenda_campos", "tenant_config.revenda_kanban_colunas", "tenant_config.revenda_kanban_requisitos",
   "tenant_config.revenda_kanban_transicoes", "tenant_config.sku_config", "tenant_config.status_kanban", "tenant_config.tab_labels",
   "tenant_config.tamanhos_grade", "tenant_config.tamanhos_sku", "variantes_tecido.enderecos",
+  "armarios.colunas", "armarios.ordem", "artigos.etiqueta_lavagem_urls", "colecao_mixes.ordem", "colecao_subcolecoes.datas_semanas",
+  "colecao_subcolecoes.ordem", "colecao_subcolecoes.semanas", "enderecamento_tecido.quantidade", "mix_padroes.rev", "modelo_etiquetas.consumo",
+  "modelo_etiquetas.loss_percent", "modelo_etiquetas.numero", "modelo_observacoes.ordem", "modelos.fotos_modelo", "modelos.fotos_referencia",
+  "modelos.tecidos_planejados", "ocs_aviamento.nfs", "ocs_aviamento.parcelas_recebimento", "ocs_etiqueta.nfs",
+  "ocs_etiqueta.parcelas_recebimento", "ocs_tecido.etiqueta_lavagem_urls", "ocs_tecido.nf_historico", "ocs_tecido.nfs",
+  "ocs_tecido.parcelas_recebimento", "ocs_tecido_itens.artigo_numero", "ocs_tecido_itens.rendimento", "ocs_tecido_itens.rolos_planejados",
+  "producao_terceirizados.nf_entrada", "producao_terceirizados.nf_saida",
 ] as const;
 
 /** Finais de rótulo (depois de ` · `, ` — ` ou `: `; minúsculo, sem acento) cujo valor numérico é seguro: contagens, consumos, quantidades. Cópia da função SQL. */
@@ -101,6 +111,7 @@ export const ROTULOS_NUMERICOS_SEGUROS = [
   "consumo", "perda (%)", "qtd folhas", "metragem planejada", "tamanho da folha", "a enviar", "a separar", "enviada (m)", "baixada (m)", "falta (m)",
   "variantes", "processadas", "cads", "metros", "adiadas", "erros", "cads com falta", "produtos novos", "produtos relidos", "fotos descartadas",
   "fotos ausentes", "cards enviados", "cards pulados", "avisos",
+  "quantidade pedida", "quantidade recebida", "rendimento", "rolos planejados",
   "linhas exportadas", "filtros usados",
 ] as const;
 
@@ -182,9 +193,11 @@ export const TABELA_POR_ENTIDADE: Record<string, string> = {
   "Subcategoria de Tecido": "subcategorias_tecido", "Subcategoria de Aviamento": "subcategorias_aviamento",
   "Subcategoria 1 de Produto": "subcategorias1_produto", "Subcategoria 2 de Produto": "subcategorias2_produto", "Tipo de Colaborador": "tipos_colaborador",
   "Tipo de Insumo": "tipos_insumo", "Grupo de Produto": "grupos_produto", "Linha": "linhas", "Material de Aviamento": "materiais_aviamento",
-  // ações com verbo (`_audit_acao`, 640000/650000): o registro dos itens da OC é gravado no id da OC (que o histórico do produto alcança pelas OCs de tecido vinculadas)
+  // ações com verbo (`_audit_acao`, 630000/640000/650000): o registro dos itens da OC é gravado no id da OC (que o histórico do produto alcança pelas OCs de tecido vinculadas)
   "Itens da OC de Tecido": "ocs_tecido", "Itens da OC de Aviamento": "ocs_aviamento", "Itens da OC de Insumo": "ocs_etiqueta", "Faltas do corte": "cad",
   "Integração": "integracao_acessos", "Plan. Tecido": "plan_tecido", "Auditoria": "audit_log",
+  "Categorias da Empresa": "empresas", "Categorias do Tecido": "artigos", "Itens do Armário": "armarios",
+  "Linhas do Padrão do Mix": "mix_padroes", "Markup": "markup_arquitetura", "Poder de Venda": "colecoes", "Semanas do OTB": "colecoes",
 };
 
 /** A tabela da entidade; desconhecida = `null` (quem chama trata como tabela de dinheiro, falha fechado). */
@@ -256,9 +269,10 @@ const PONTUACAO_ASCII = "!-\\/:-@\\[-`{-~";
 const PALAVRA_NO_MEIO = `[^\\s\\d${PONTUACAO_ASCII}]{1,20}`;
 const FORMA_DE_DATA = "(0?[1-9]|[12][0-9]|3[01])\\/(0?[1-9]|1[0-2])(\\/([0-9]{4}|[0-9]{2}))?(?![0-9/]|[.,][0-9])";
 const FORMA_DE_MEDIDA = "-?\\d+([.,]\\d+)?\\s*(cm|mm)\\b";
+const FORMA_DE_CONTAGEM = "-?\\d+([.,]\\d+)?\\s*(pe[c\\u00e7]as|pcs|p\\u00e7s|rolos|caixas)\\b";
 const RE_TROCA_SIMBOLO_NUMERO = new RegExp("(R\\$|US\\$|U\\$|\\u20ac|\\$)\\s*-?\\d[0-9.,]*", "gi");
 const RE_TROCA_PALAVRA_NUMERO = new RegExp(
-  `\\b(pre[c\\u00e7\\u00c7]o|custo|valor|markup|desconto|multa|frete|margem|moeda)s?\\b(\\s+(de|do|da|para|em|${PALAVRA_NO_MEIO})){0,2}\\s*[:=]?\\s*[(\\[]?\\s*(?!${FORMA_DE_DATA})(?!${FORMA_DE_MEDIDA})-?\\d[0-9.,]*(\\/[^\\s;)]*)?`,
+  `\\b(pre[c\\u00e7\\u00c7]o|custo|valor|markup|desconto|multa|frete|margem|moeda)s?\\b(\\s+(de|do|da|para|em|${PALAVRA_NO_MEIO})){0,2}\\s*([:=\\u2013\\u2014-]\\s*){0,2}[(\\[]?\\s*(?!${FORMA_DE_DATA})(?!${FORMA_DE_MEDIDA})-?\\d[0-9.,]*(\\/[^\\s;)]*)?((\\s+(para|a|por|e)\\s+|\\s*(\\/|->|=>|\\u2192)\\s*)(?!${FORMA_DE_DATA})(?!${FORMA_DE_MEDIDA})(?!${FORMA_DE_CONTAGEM})-?\\d[0-9.,]*(\\/[^\\s;)]*)?){0,3}`,
   "gi",
 );
 const RE_TROCA_NUMERO_MOEDA = new RegExp("-?\\d[0-9.,]*\\s*(reais|real|dolares|dolar|usd|brl|eur|euros)\\b", "gi");

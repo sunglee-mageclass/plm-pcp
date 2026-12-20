@@ -102,7 +102,7 @@ const EXPLOSAO: SecaoConteudoManual[] = [
       { campo: "registro_baixa", rotulo: "Onde fica o registro da mudança", quando: "produto já enviado para o PCP", ajuda: [
         p("Cada Salvar confirmado depois do envio fica na Auditoria como “Alterou a baixa de estoque”. O registro mostra quem fez, quando e, em cada linha, o valor de antes e o de depois. Um Reenviar em que nenhum número mudou fica como “Refez a baixa de estoque”. Esse registro pode não trazer nenhuma linha."),
         p("Só entram as linhas que mudaram. No tecido, cada linha é de uma cor e mostra o que estava enviado, o que foi baixado ou o que faltou, de antes e de depois. Em aviamento e insumo, mostram o “a separar” ou o “a enviar”. Vazio aparece como “vazio”, e 0 aparece como 0. Se o produto já tem serviço lançado, CQ confirmado ou já foi lançado, isso também fica no registro."),
-        p("Para achar, escolha a entidade “Explosão” na Auditoria. Se o registro não puder ser gravado, o Salvar é recusado, a baixa não muda e a tela diz “Não foi possível registrar quem fez esta mudança, então nada foi salvo.”"),
+        p("Para achar, escolha a área “Explosão” na Auditoria. Se o registro não puder ser gravado, o Salvar é recusado, a baixa não muda e a tela diz “Esta ação não foi feita porque não foi possível registrá-la na Auditoria.”"),
       ] },
     ],
   },

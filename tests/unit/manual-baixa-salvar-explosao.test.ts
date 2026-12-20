@@ -332,14 +332,13 @@ describe("Manual × baixa ao salvar a Explosão: a Auditoria (quem, quando, ante
     expect(a()).toMatch(/Se o produto já tem serviço lançado, CQ confirmado ou já foi lançado, isso também fica no registro/);
   });
 
-  it("como achar (entidade 'Explosão', que existe na lista da tela) e o que acontece se o registro falhar: nada muda, com a frase da tela", () => {
-    expect(a()).toMatch(/escolha a entidade “Explosão” na Auditoria/);
-    const auditoria = lerTela("src/routes/_authenticated/admin/auditoria.tsx");
-    expect(auditoria).toMatch(/["'`]Explosão["'`]/); // sem depender de vírgula, indentação ou linha própria (a Auditoria nova refaz o filtro)
-    expect(auditoria).toMatch(/Entidade/);
-    expect(TEXTO_AUDITORIA_OBRIGATORIA).toBe("Não foi possível registrar quem fez esta mudança, então nada foi salvo. Tente de novo; se continuar, avise o suporte.");
+  it("como achar (área 'Explosão', que existe na lista da tela) e o que acontece se o registro falhar: nada muda, com a frase da tela", () => {
+    expect(a()).toMatch(/escolha a área “Explosão” na Auditoria/);
+    expect(lerTela("src/lib/auditoria/areas.ts")).toMatch(/["'`]Explosão["'`]/);
+    expect(lerTela("src/components/auditoria/AuditoriaFiltros.tsx")).toMatch(/Área/);
+    expect(TEXTO_AUDITORIA_OBRIGATORIA).toBe("Esta ação não foi feita porque não foi possível registrá-la na Auditoria. Tente de novo; se continuar, avise o suporte.");
     expect(a()).toMatch(/Se o registro não puder ser gravado, o Salvar é recusado, a baixa não muda/);
-    expect(a()).toContain("“Não foi possível registrar quem fez esta mudança, então nada foi salvo.”");
+    expect(a()).toContain("“Esta ação não foi feita porque não foi possível registrá-la na Auditoria.”");
   });
 });
 
@@ -433,7 +432,7 @@ describe("Manual × baixa ao salvar a Explosão: cada frase entre aspas existe n
     "Nada a separar": ["src/components/producao/explosao/ExplosaoDetail.tsx", "Nada a separar —"],
     "Faltou estoque": ["src/components/producao/explosao/SituacaoChip.tsx", "Faltou estoque"],
     "Usar planejada": ["src/components/producao/explosao/BotoesUsarPlanejada.tsx", "Usar planejada\n"], // o botão da linha (o de cima diz "… em tudo")
-    "Explosão": ["src/routes/_authenticated/admin/auditoria.tsx", '"Explosão"'],
+    "Explosão": ["src/lib/auditoria/areas.ts", '"Explosão"'],
   };
   const LITERAL_CURTO_EXTRA: Record<string, [string, string]> = {
     "falta conferir": ["src/components/producao/explosao/ExplosaoInsumosSection.tsx", "— falta conferir"],
