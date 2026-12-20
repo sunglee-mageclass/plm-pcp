@@ -1174,4 +1174,23 @@ describe("Rodada 1 — I-2, auditoria_registrar_exportacao (§12.1), M-1, M-4, M
     await aguardar(() => /Não foi possível gerar o Excel/.test(texto()), "erro 42501 na exportação");
     expect(botaoPorTexto("Tentar de novo")).toBeNull();
   });
+
+  it("R3-1: mudar a busca ENQUANTO o Excel é gerado não trava o botão: ele volta a ficar disponível", async () => {
+    await abrirELer();
+    let soltar: () => void = () => {};
+    const porta = new Promise<void>((r) => { soltar = r; });
+    h.rpc = async (n: string, a: unknown) => {
+      if (n === "auditoria_registrar_exportacao") await porta;
+      return (servidorPadrao as (n: string, a: unknown) => unknown)(n, a);
+    };
+    await clicar(botaoPorTexto("Exportar Excel")!);
+    await aguardar(() => h.chamadas.some((c) => c.nome === "auditoria_registrar_exportacao"), "exportação em andamento");
+    const inp = await abrirBusca();
+    await digitar(inp, "vestido");
+    await esperar(700); // passa a pausa da busca: o filtro mudou no meio da exportação
+    soltar();
+    await aguardar(() => { const b = botaoPorTexto("Exportar Excel") as HTMLButtonElement | null; return Boolean(b) && !b!.disabled; }, "botão Exportar liberado de novo");
+    // já registrada na Auditoria: o arquivo tem de ser entregue (senão a Auditoria diria que exportou algo que ninguém recebeu)
+    expect(h.xlsxCount).toBe(1);
+  });
 });

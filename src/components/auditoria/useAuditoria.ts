@@ -1,7 +1,7 @@
 // Leituras da Auditoria global para a tela: lista (cursor opaco, página a página), pessoas do filtro, falhas do registro (só super admin), lojas (só super admin),
 // nomes por trás dos UUIDs e o Excel. Tudo passa pelas 3 RPCs (`auditoria_listar`, `auditoria_pessoas`, `auditoria_falhas_listar`) e pelo leitor tolerante de `@/lib/auditoria/leitor`:
 // NUNCA lê `audit_log` direto, e erro (do banco OU de resposta torta) SOBE — nunca vira lista vazia. O cursor volta ao banco exatamente como chegou.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
@@ -214,16 +214,10 @@ export function useExportarAuditoria(p: {
 }) {
   const [gerando, setGerando] = useState(false);
   const gerandoRef = useRef(false);
-  const versaoRef = useRef(0);
   const [erro, setErro] = useState<string | null>(null);
   const [erroSemPermissao, setErroSemPermissao] = useState(false);
   const [resultado, setResultado] = useState<ResultadoExportacao | null>(null);
   const { filtros, filtrosTela, podeConsultar, fuso, nomePessoa, nomeLoja, nomesExtras } = p;
-
-  useEffect(() => {
-    versaoRef.current += 1;
-  }, [filtros]);
-  useEffect(() => () => { versaoRef.current += 1; }, []);
 
   const limparResultado = useCallback(() => setResultado(null), []);
   const limparErro = useCallback(() => {
@@ -236,9 +230,9 @@ export function useExportarAuditoria(p: {
     setResultado(null);
   }, []);
 
+  // O Excel sai com o filtro do momento do clique; mudar o filtro durante a geração não cancela (a exportação já pode estar registrada) nem trava o botão.
   const exportar = useCallback(async () => {
     if (!podeConsultar || gerandoRef.current) return;
-    const versao = versaoRef.current;
     gerandoRef.current = true;
     setGerando(true);
     setErro(null);
@@ -248,10 +242,8 @@ export function useExportarAuditoria(p: {
       const coleta = await coletarParaExportar(async (cursor) =>
         lerListar(await chamar("auditoria_listar", { _filtros: filtros, _cursor: cursor, _limite: GRUPOS_POR_PAGINA_EXPORTAR })),
       );
-      if (versaoRef.current !== versao) return;
       // os nomes (cor, fornecedor, pessoa…) vêm do banco; se não vierem, o arquivo NÃO é entregue (nunca "(removido)" por falha da busca)
       const nomesRef = await resolverNomes(paresDeReferencia(coleta.grupos.flatMap((g) => g.linhas)));
-      if (versaoRef.current !== versao) return;
       const nomes = nomesExtras ? { ...nomesExtras, ...nomesRef } : nomesRef;
       const linhas = linhasDoExcel(coleta.grupos, { nomes, fuso });
       const resumo = resumoDoExcel({
@@ -262,19 +254,16 @@ export function useExportarAuditoria(p: {
       const arquivo = `auditoria-${periodoPredefinido("hoje", fuso).ateDia}.xlsx`;
       // §12.1 ("sem registro, sem exportação"): registra a exportação ANTES de entregar o arquivo; se falhar, nada baixa.
       await chamar("auditoria_registrar_exportacao", { _filtros: filtros, _linhas: coleta.totalLinhas });
-      if (versaoRef.current !== versao) return;
       await baixarAuditoriaXlsx({ nomeArquivo: arquivo, linhas, resumo });
-      if (versaoRef.current !== versao) return;
       const avisos = avisosDaExportacao(coleta);
       setResultado({ arquivo, linhas: coleta.totalLinhas, avisos });
       toast.success(`Excel gerado: ${coleta.totalLinhas.toLocaleString("pt-BR")} ${coleta.totalLinhas === 1 ? "linha" : "linhas"}.`);
     } catch (e) {
-      if (versaoRef.current !== versao) return;
       setErroSemPermissao(ehSemPermissao(e));
       setErro(`Não foi possível gerar o Excel. ${textoDoErro(e, "Tente de novo.")}`);
     } finally {
       gerandoRef.current = false;
-      if (versaoRef.current === versao) setGerando(false);
+      setGerando(false);
     }
   }, [podeConsultar, filtros, filtrosTela, fuso, nomePessoa, nomeLoja, nomesExtras]);
 
