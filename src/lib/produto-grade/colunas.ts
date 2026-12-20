@@ -14,7 +14,7 @@ import { colunasTravadas, type EstadoModeloIntegracao } from "@/lib/integracao/t
 import { ehOrigemComprada } from "@/lib/origem";
 import { CHAVE_EDITAR_PRECO_ATACADO, CHAVE_EDITAR_PRECO_VAREJO } from "@/lib/preco-permissao";
 
-export type TipoColuna = "texto" | "money" | "select" | "readonly";
+export type TipoColuna = "texto" | "money" | "select" | "date" | "readonly";
 
 /** Seção de permissão (`criacao_planejamento:<seção>`) que a coluna exige para APARECER e para EDITAR. */
 export type PermissaoColuna = "custos" | "preco_venda" | "preco_atacado";
@@ -139,9 +139,12 @@ export const COLUNAS_PRODUTO: readonly ColunaProduto[] = [
   col("mes_id", "Mês de Planejamento", "select", "compartilhado"),
   col("ano_id", "Ano", "select", "compartilhado"),
   col("estilista_id", "Estilista", "select", "compartilhado"),
-  col("data_lancamento", "Data de lançamento", "readonly", "planejamento", {
+  col("data_lancamento", "Data de lançamento (planejada)", "readonly", "planejamento", {
     soLeitura: true,
-    disparaRegra: "Lançar/cancelar tem regras próprias (CQ, M.O.) — só-leitura na grade v1",
+    disparaRegra: "Data de lançamento planejada — só-leitura na grade v1",
+  }),
+  col("data_lancamento_real", "Data de lançamento real", "date", "planejamento", {
+    disparaRegra: "Data de lançamento real (preenchida manualmente; exigida pelo botão Lançar)",
   }),
   // Taxonomia (disparam REF + espelho — comportamento legítimo)
   col("grupo", "Grupo", "readonly", "compartilhado", {

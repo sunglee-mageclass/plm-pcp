@@ -178,7 +178,7 @@ function chaveDoLancar(texto: string): string {
     case TEXTO_LANCAR_CQ: return "cq_liberado";
     case TEXTO_LANCAR_MO:
     case TEXTO_LANCAR_MO_REABRE: return "servico_aprovado";
-    case TEXTO_LANCAR_DATA: return "data_lancamento_preenchida";
+    case TEXTO_LANCAR_DATA: return "data_lancamento_real_preenchida";
     default: return "lancado";
   }
 }

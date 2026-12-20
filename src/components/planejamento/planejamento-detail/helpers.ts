@@ -15,7 +15,7 @@ const ROTULO_CONFLITO_PLAN: Record<string, string> = {
   colecao: "Coleção", colecao_id: "Coleção", subcolecao: "Subcoleção", semana: "Semana de Lançamento",
   mes_id: "Mês de Planejamento", ano_id: "Ano",
   categoria_principal_id: "Categoria", subcategoria1_id: "Subcategoria 1", subcategoria2_id: "Subcategoria 2",
-  origem: "Origem", preco_venda: "Preço para venda", preco_atacado: "Preço atacado", markup_editado: "Markup aplicado", data_lancamento: "Data de Lançamento",
+  origem: "Origem", preco_venda: "Preço para venda", preco_atacado: "Preço atacado", markup_editado: "Markup aplicado", data_lancamento: "Data de Lançamento (planejada)", data_lancamento_real: "Data de Lançamento Real",
   tecidos_planejados: "Tecido Planejado", status_planejamento: "Status", molde: "Molde",
   croqui_url: "Foto do Croqui", desenho_tecnico_url: "Desenho Técnico",
   fotos_modelo: "Fotos do modelo", fotos_referencia: "Fotos de referência",
@@ -136,7 +136,7 @@ export const CAMPOS_EQUIPE_FORA_DO_HEADER = [
 // Dez/2026 (Lacrado, Task 6) — `lacrado` SAIU do Draft: o lacre só muda pelas RPCs `fechar_lacrado`/`reabrir_lacrado` (botão do Sheet), o Salvar nunca leva a chave (o servidor a recusa).
 export const CAMPOS_SO_PLANEJAMENTO_DRAFT = [
   "status_planejamento", "origem", "titulo_pagina", "peso_kg", "comprimento_cm", "largura_cm", "altura_cm",
-  "tamanho_tipo", "versao", "preco_venda", "preco_atacado", "preco_anterior", "data_lancamento", "ncm",
+  "tamanho_tipo", "versao", "preco_venda", "preco_atacado", "preco_anterior", "data_lancamento", "data_lancamento_real", "ncm",
   "custo_simulado", "descricao_produto", "markup_editado", "modelo_base_id",
 ] as const satisfies readonly (keyof Draft)[];
 export type CampoSoPlanejamentoDraft = (typeof CAMPOS_SO_PLANEJAMENTO_DRAFT)[number];

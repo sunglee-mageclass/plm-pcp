@@ -1426,14 +1426,14 @@ function PlanejamentoDetailConteudo({
       if (!modeloId) throw new Error("Salve o modelo primeiro.");
       // Pré-checagens de UX (mensagem imediata); o SERVIDOR re-valida em lancar_modelo.
       if (send) {
-        const faltas = bloqueiosLancar({ cqExigido, cqLiberado: cqConfirmado, moAprovada: !maoObraPendente, temData: !!draft.data_lancamento, moReabreAoSalvar });
+        const faltas = bloqueiosLancar({ cqExigido, cqLiberado: cqConfirmado, moAprovada: !maoObraPendente, temData: !!draft.data_lancamento_real, moReabreAoSalvar });
         if (faltas.length > 0) throw new Error(faltas[0]);
       }
       // Gate REAL no servidor (CQ liberado + valor de serviço aprovado + data). Ao lançar,
       // a RPC também limpa o #Erro de 'lancamentos' (setado quando o CQ foi desmarcado antes).
       const { error } = await supabase.rpc("lancar_modelo" as any, {
         _modelo_id: modeloId,
-        _data_lancamento: send ? draft.data_lancamento : null,
+        _data_lancamento: send ? draft.data_lancamento_real : null,
         _send: send,
       });
       if (error) throw error;
@@ -1506,6 +1506,7 @@ function PlanejamentoDetailConteudo({
         ...camposCopia,
         status_planejamento: "em_planejamento",
         data_lancamento: null, // a cópia (nova versão) não nasce lançada (lancado default false)
+        data_lancamento_real: null,
         versao: maxV + 1,
         modelo_base_id: root,
       };
@@ -1636,7 +1637,7 @@ function PlanejamentoDetailConteudo({
 
   // O que falta p/ poder Lançar (mesmo gate da mutation `lancar`) — alimenta o tooltip
   // do botão desabilitado no setor Lançamento.
-  const lancarBloqueios = bloqueiosLancar({ cqExigido, cqLiberado: cqConfirmado, moAprovada: !maoObraPendente, temData: !!draft.data_lancamento, moReabreAoSalvar });
+  const lancarBloqueios = bloqueiosLancar({ cqExigido, cqLiberado: cqConfirmado, moAprovada: !maoObraPendente, temData: !!draft.data_lancamento_real, moReabreAoSalvar });
 
   // Selo da etapa no HEADER (decisão 5: Nome → REF → selo). "Planejamento" antes da Ordem de Criação, "Lançado"
   // depois de lançar, senão a coluna (+ automática/fixado c/ a chave ligada). Mover exige editar o Dev (a RPC
@@ -1790,7 +1791,7 @@ function PlanejamentoDetailConteudo({
     // carregado aqui (`moLinhas` → `moEstadoLocal`); só quando o bloco de MO é visível p/ este usuário.
     maoObraAviso: moBlocoVisivel && !custoLiberadoAuto && (moEstadoLocal === "pendente" || moEstadoLocal === "reprovada") ? moEstadoLocal : null, // [R12] liberado pelo custo: sem "MO pendente"
     anexos: { fotoModelo: draft.fotos_modelo.length > 0, fotoReferencia: draft.fotos_referencia.length > 0, desenho: !!draft.desenho_tecnico_url, croqui: !!draft.croqui_url },
-    lancamento: { lancado, data: draft.data_lancamento },
+    lancamento: { lancado, data: draft.data_lancamento, dataReal: draft.data_lancamento_real },
     // R9 — "N de M aprovadas" (requisito local do rascunho); sem trilha nenhuma, sem selo.
     pecaTeste: pt.estado && pt.estado.trilhas.length > 0 ? (() => {
       const r = requisitoDoEstado(pt.estado);
@@ -2645,16 +2646,23 @@ function PlanejamentoDetailConteudo({
           {vis.lancamento && (
             <Secao id="lancamento" titulo="Lançamento" numero={numeros.lancamento} selo={seloDe("lancamento")} defaultOpen={false}>
               <div className="flex flex-wrap items-end gap-3">
-                {/* P-53 A: Data de Lançamento é SÓ do Planejamento. */}
+                {/* P-53 A: Data de Lançamento (planejada e real) é SÓ do Planejamento. */}
                 <fieldset disabled={perm.planBloqueado} className="contents">
                 <div className="grid gap-1 flex-1 min-w-[180px]" data-corvo-alvo="data_lancamento_preenchida">
-                  <Label>Data de Lançamento</Label>
-                  {/* Editável aqui também: a data real pode não se cumprir, então o
-                      usuário ajusta no próprio setor Lançamento (Salvar persiste). */}
+                  <Label>Data de Lançamento (planejada)</Label>
                   <DateField
                     value={draft.data_lancamento ?? ""}
                     onChange={(e) => setDraftTracked((d) => ({ ...d, data_lancamento: e.target.value || null }))}
                     data-colab-path="data_lancamento"
+                  />
+                </div>
+                <div className="grid gap-1 flex-1 min-w-[180px]" data-corvo-alvo="data_lancamento_real_preenchida">
+                  <Label>Data de Lançamento Real</Label>
+                  {/* Sempre preenchida manualmente; exigida pelo botão Lançar (nunca preenche automático). */}
+                  <DateField
+                    value={draft.data_lancamento_real ?? ""}
+                    onChange={(e) => setDraftTracked((d) => ({ ...d, data_lancamento_real: e.target.value || null }))}
+                    data-colab-path="data_lancamento_real"
                   />
                 </div>
                 </fieldset>
@@ -2664,7 +2672,7 @@ function PlanejamentoDetailConteudo({
                     variant="outline"
                     // [camada C2 · P-263 A] cancelar o lançamento desfaz: "Tem certeza?" antes (o servidor só recebe ao confirmar).
                     onClick={() => pedirConfirmacao({
-                      ...textoCancelarLancamento({ nome: draft.nome, ref: draft.ref, dataLancamento: draft.data_lancamento }),
+                      ...textoCancelarLancamento({ nome: draft.nome, ref: draft.ref, dataLancamento: draft.data_lancamento_real }),
                       onConfirmar: () => lancar.mutate(false),
                     })}
                     disabled={lancar.isPending}

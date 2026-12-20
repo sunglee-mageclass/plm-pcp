@@ -59,7 +59,7 @@ export const CONDICOES_SECAO_SHEET: Partial<Record<SecaoSheetKey, readonly strin
   // R9 (T6) — Peça Teste: o requisito "Peça teste aprovada" vira o selo DESTA seção (que ainda mostra "N de M aprovadas").
   peca_teste: ["peca_teste_aprovada"],
   anexos: ["anexo_croqui", "desenho_tecnico_anexado", "anexo_modelo", "ficha_medida_anexada"],
-  lancamento: ["data_lancamento_preenchida"],
+  lancamento: ["data_lancamento_preenchida", "data_lancamento_real_preenchida"],
 };
 
 function seloRequisito(secao: SecaoSheetKey, requeridas: ReadonlySet<string>, satisfeitas: Record<string, boolean> | null): SeloSecao | null {
@@ -99,7 +99,7 @@ export type EntradaSelosSheet = {
   /** 4 anexos totais (decisão do dono 25/set — a Ficha de Medida NÃO conta): foto do modelo, foto de
    *  referência, desenho técnico, croqui. */
   anexos: { fotoModelo: boolean; fotoReferencia: boolean; desenho: boolean; croqui: boolean };
-  lancamento: { lancado: boolean; data: string | null };
+  lancamento: { lancado: boolean; data: string | null; dataReal?: string | null };
   /** R9 (T6) — resumo da seção Peça Teste (requisito local: trilhas que exigem × com peça teste aprovada). null/ausente = sem trilhas (sem selo). */
   pecaTeste?: { aprovadas: number; total: number; ok: boolean } | null;
 };
@@ -171,10 +171,11 @@ export function selosSecoesSheet(e: EntradaSelosSheet): Partial<Record<SecaoShee
     e.anexos.fotoModelo === false && e.anexos.fotoReferencia === false && e.anexos.desenho === false && e.anexos.croqui === false,
     r("anexos"), seloAnexos(e.anexos),
   );
+  const dataLancSelo = e.lancamento.dataReal || e.lancamento.data;
   const lancamentoInformativo: SeloSecao = e.lancamento.lancado ? { tone: "ok", texto: "lançado" }
-    : e.lancamento.data ? { tone: "muted", texto: dataBR(e.lancamento.data) }
+    : dataLancSelo ? { tone: "muted", texto: dataBR(dataLancSelo) }
       : { tone: "muted", texto: "sem data" };
-  out.lancamento = seloDeSecao(!e.lancamento.lancado && !e.lancamento.data, r("lancamento"), lancamentoInformativo);
+  out.lancamento = seloDeSecao(!e.lancamento.lancado && !dataLancSelo, r("lancamento"), lancamentoInformativo);
   return out;
 }
 

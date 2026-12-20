@@ -26,7 +26,7 @@ export type Filtros = {
 };
 
 export type Periodo = {
-  base: "mes_ano_card" | "data_lancamento" | "created_at";
+  base: "mes_ano_card" | "data_lancamento" | "data_lancamento_real" | "created_at";
   de?: string;
   ate?: string;
 };
@@ -126,7 +126,7 @@ const schema = z
       .default({}),
     periodo: z
       .object({
-        base: z.enum(["mes_ano_card", "data_lancamento", "created_at"]),
+        base: z.enum(["mes_ano_card", "data_lancamento", "data_lancamento_real", "created_at"]),
         de: dataIso.optional(),
         ate: dataIso.optional(),
       })

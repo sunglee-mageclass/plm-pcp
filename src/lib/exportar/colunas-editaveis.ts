@@ -99,6 +99,7 @@ const ENTRADAS: readonly EditavelExport[] = [
   ro("data_piloto", "derivado"),
   ro("data_aprovacao", "derivado"),
   ro("data_lancamento", "derivado"),
+  ro("data_lancamento_real", "derivado"),
   ro("custo_previsto", "derivado"),
   ro("custo_real", "derivado"),
   ro("mao_obra_total", "derivado"),

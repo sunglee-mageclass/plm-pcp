@@ -335,7 +335,7 @@ const LANCAMENTOS: SecaoConteudoManual[] = [
       { campo: "organizar", rotulo: "Encontrar e organizar", ajuda: [
         { tipo: "passos", itens: [
           "Use a busca (REF ou nome) para achar um produto.",
-          "O botão “Filtrar” afina por grupo, coleção, categoria, linha, mês/ano, lançamento e pelo período “Lançado de / até”.",
+          "O botão “Filtrar” afina por grupo, coleção, categoria, linha, mês/ano, lançamento e pelo período De / Até escolhendo a data base Real (padrão) ou Planejada.",
           "“Agrupar” (Linha, Categoria, Subcategoria, Repetição) e “Ordenar por” / “Colunas” ajustam a vista.",
         ] },
       ] },
@@ -353,6 +353,7 @@ const LANCAMENTOS: SecaoConteudoManual[] = [
     titulo: "O card de lançamento (referência)",
     intro: [p("Cada card resume o produto finalizado e o seu poder de venda.")],
     campos: [
+      { campo: "datas_lancamento", rotulo: "Planejado e Real (badges de data)", ajuda: [p("Cada card mostra as duas datas de lançamento quando preenchidas: Planejado (com borda amarela) e Real (com borda verde), facilitando comparar o previsto com o efetivo.")] },
       { campo: "fotografado", rotulo: "Fotografado por variante", ajuda: [p("Para cada cor do produto, você marca se ela já foi fotografada. Quem não tem permissão de edição vê a tela, mas não altera as marcas.")] },
       { campo: "venda", rotulo: "Markup · Preço avulso · Poder de venda", ajuda: [p("O markup, o preço e o poder de venda (preço × grade) do produto, somados no resumo de venda por grupo e geral.")] },
       { campo: "relacionado", rotulo: "Produto relacionado", ajuda: [p("Quando o produto faz parte de um conjunto, os produtos relacionados aparecem para referência.")] },

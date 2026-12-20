@@ -153,3 +153,5 @@ revenda/importado (fluxo próprio de `etapaDoModelo`).
   REF junto com o kanban é RECUSADO. Card que SAI de Reprovado no Planejamento só revela a REF na PRÓXIMA mudança
   relevante do card: `fn_modelo_ref_auto` (BEFORE UPDATE) consulta `_kanban_status_gate`, que lê a linha GRAVADA (ainda
   reprovada) — nada revela "sozinho" na hora (aceito na re-review L3, preocupação 2).
+
+- **Condição `data_lancamento_real_preenchida` (Deploy C Item 4; `20261231840000_modelos_data_lancamento_real`):** mantida `data_lancamento_preenchida` (rótulo `"Data de Lançamento (planejada) preenchida"`) para compatibilidade com regras existentes e adicionada `data_lancamento_real_preenchida` (`"Data de Lançamento Real preenchida"`) em `CONDICOES`, `_avaliar_condicoes_kanban_core`, `_corvo_mapa_permissao`, Corvo (`alvos.ts`/`permissao.ts`/`useCorvo.ts`) e gatilho `trg_kanban_fila_upd_dlr` em `public.modelos` (`AFTER UPDATE OF data_lancamento_real`).

@@ -72,6 +72,7 @@ export const CAMPO_LABEL: Record<string, string> = {
   // Corvo (fase 2): o "pode ir para" por coluna da Configuração da Loja (o gatilho `audit_tenant_config` grava `{de, para}` do mapa inteiro). Mesmos rótulos de `rotuloColuna`.
   kanban_transicoes: "Pode ir para (kanban)", revenda_kanban_transicoes: "Fluxo de Revenda — pode ir para",
   data_prevista_entrega: "Data prevista", data_entrega: "Data de entrega",
+  data_lancamento: "Data de lançamento (planejada)", data_lancamento_real: "Data de lançamento real",
   // Entrada da OC de Tecido (dez/2026): o texto livre e o que foi ESCOLHIDO nas sugestões. O mês é gravado como a ORDEM 1..12 e sai pelo nome em português (ver `valLegivel`);
   // `entrada_colecao_id` (a FK do OTB) é OCULTO: o nome da coleção já aparece em `entrada_colecao`.
   entrada: "Entrada", entrada_colecao: "Entrada · Coleção", entrada_subcolecao: "Entrada · Subcoleção",

@@ -251,7 +251,7 @@ const EXPORTAR_DADOS: SecaoConteudoManual[] = [
     intro: [p("Quais campos viram colunas do arquivo, na ordem do catálogo.")],
     campos: [
       { campo: "colunas", rotulo: "Colunas do produto", ajuda: [
-        p("Marque os campos que quer na planilha. A lista mostra só as colunas que valem para os níveis marcados (com os dois níveis, a lista traz as colunas dos dois). Cor base, Cor apelido, Tonalidade (Claro, Médio ou Escuro, vinda da Cor apelido — somente leitura, também disponível em Tecido e Aviamento), Shooting e Data de shooting só têm valor nas linhas de cor/variante; as colunas de Serviço (1 linha por serviço) só na linha do SKU."),
+        p("Marque os campos que quer na planilha. A lista mostra só as colunas que valem para os níveis marcados (com os dois níveis, a lista traz as colunas dos dois). No grupo Fluxo, Produto oferece separadamente Data de lançamento (planejada) e Data de lançamento real (somente leitura). Cor base, Cor apelido, Tonalidade (Claro, Médio ou Escuro, vinda da Cor apelido — somente leitura, também disponível em Tecido e Aviamento), Shooting e Data de shooting só têm valor nas linhas de cor/variante; as colunas de Serviço (1 linha por serviço) só na linha do SKU."),
         p("Coluna que não vale para o nível escolhido fica oculta, nunca apagada: a sua marcação fica guardada e volta quando você marca o outro nível. Uma dica abaixo dos níveis lista o que só aparece no outro nível."),
         p("Cada coluna traz uma etiqueta — “só SKU”, “só Cor” ou “SKU · Cor” — dizendo onde ela tem valor. “Lançamento” sai com o NOME configurado em Cadastro › Atributos › Lançamentos (um número que não está mais na lista sai como o próprio número) e se repete em todas as linhas do produto, no SKU e em cada cor."),
       ] },

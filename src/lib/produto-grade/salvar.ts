@@ -53,6 +53,7 @@ export type ProdutoDraft = {
   mes_id: string | null;
   ano_id: string | null;
   estilista_id: string | null;
+  data_lancamento_real: string | null;
   categoria_principal_id: string | null;
   subcategoria1_id: string | null;
   subcategoria2_id: string | null;
@@ -81,6 +82,7 @@ export const CHAVES_DRAFT_PRODUTO = [
   "mes_id",
   "ano_id",
   "estilista_id",
+  "data_lancamento_real",
   "categoria_principal_id",
   "subcategoria1_id",
   "subcategoria2_id",
@@ -115,6 +117,7 @@ export function produtoParaDraft(m: ModeloGradeEntrada): ProdutoDraft {
     mes_id: m.mes_id ?? null,
     ano_id: m.ano_id ?? null,
     estilista_id: m.estilista_id ?? null,
+    data_lancamento_real: m.data_lancamento_real ?? null,
     categoria_principal_id: m.categoria_principal_id ?? null,
     subcategoria1_id: m.subcategoria1_id ?? null,
     subcategoria2_id: m.subcategoria2_id ?? null,
@@ -161,6 +164,8 @@ export function valorParaPayload(k: keyof ProdutoDraft, v: unknown): unknown {
       return precoAnteriorOuNull(v);
     case "tamanho_tipo":
       return v === "numero" || v === "letra" ? v : null;
+    case "data_lancamento_real":
+      return typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v.trim()) ? v.trim() : null;
     default:
       return idOuNull(v); // colecao_id, semana, linha_id, mes_id, ano_id, estilista_id, categoria/subcategorias
   }

@@ -36,7 +36,8 @@ const MULTI: { key: ChaveMulti; label: string }[] = [
 
 const BASES: { id: ConfigRelatorio["periodo"]["base"]; nome: string }[] = [
   { id: "mes_ano_card", nome: "Mês/ano do card" },
-  { id: "data_lancamento", nome: "Data de lançamento" },
+  { id: "data_lancamento", nome: "Data de lançamento (planejada)" },
+  { id: "data_lancamento_real", nome: "Data de lançamento real" },
   { id: "created_at", nome: "Data de criação" },
 ];
 

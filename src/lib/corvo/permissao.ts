@@ -71,7 +71,7 @@ export const PAGINA_DA_CONDICAO: Record<string, RegraPagina> = Object.fromEntrie
     qualquer(DEV),
   ),
   // só Planejamento
-  ...regras(["ordem_criacao_enviada", "data_lancamento_preenchida"], qualquer(PLAN)),
+  ...regras(["ordem_criacao_enviada", "data_lancamento_preenchida", "data_lancamento_real_preenchida"], qualquer(PLAN)),
   // Lançar: o servidor aceita QUEM EDITA o Planejamento OU Lançamentos (`lancar_modelo` → `_seg_exige_pagina('criacao_planejamento','producao_lancamentos')`),
   // mas o botão só existe no Sheet e no foguete da lista, os dois DENTRO do Planejamento: quem é citado precisa também VER o Planejamento.
   // ⚠️ Quem tem `producao_lancamentos` (e vê o Planejamento) PODE o item mas não vê o botão no Sheet (o foguete mora no card da lista).

@@ -97,3 +97,10 @@
 
 - **CQ → "Expedição" (59º, só rótulo):** a página `producao_cq` passou a se chamar "Expedição" (`permissions-catalog.ts`, Home e título da
   lista); chave de permissão, rotas `expedicao.cq.*` e o grupo "Expedição & Logística" NÃO mudaram.
+
+- **Data de lançamento REAL (Deploy C Item 4; `20261231840000_modelos_data_lancamento_real` + `20261231850000_data_lancamento_real_exportar_relatorio`):**
+  nova coluna `modelos.data_lancamento_real date NULL` (a planejada `modelos.data_lancamento` permanece intacta). Sempre digitada manualmente (nasce vazia, nunca auto-preenchida).
+  O botão **Lançar** (Sheet, foguete da lista e "Lançar selecionados") exige `data_lancamento_real` preenchida e `lancar_modelo(uuid,date,boolean)` grava `data_lancamento_real` sem tocar em `data_lancamento`; cancelar (`_send=false`) preserva ambas.
+  `salvar_card_planejamento` inclui `data_lancamento_real` em `c_header_ok`; `BulkEditDialog` tem checkbox+`DateField` separados para planejada e real; Grade do Planejamento (`src/lib/produto-grade/*`) exibe `data_lancamento` (planejada) e coluna `data_lancamento_real` editável (`tipo="date"`, `dono="planejamento"`).
+  Em **Expedição › Lançamentos** (`expedicao.lancamentos.tsx` + `DatasLancamentoBadges.tsx`), o card exibe ambos os badges (**Planejado** borda amarela `border-amber-400` e **Real** borda verde `border-emerald-500`) e o filtro De/Até escolhe a base **Real** (padrão) ou **Planejada**.
+  **Volta LIFO:** SITE → `850000_down` → `840000_down` (só catálogo, coluna/gatilho inertes) → `840000_down_drop` (opcional, horário calmo; com dados exige SET de sessão `app.confirmo_apagar_data_lancamento_real='sim'`).

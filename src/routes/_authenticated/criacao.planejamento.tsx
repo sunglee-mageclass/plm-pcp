@@ -488,7 +488,7 @@ function PlanejamentoPage() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("modelos")
-        .select("id, nome, ref, ref_auto, estilista_id, linha_id, colecao, colecao_id, colecoes(nome), subcolecao, semana, mes_id, ano_id, categoria_principal_id, subcategoria1_id, status_planejamento, lacrado, lacrado_em, lacrado_por_nome, molde, fotos_modelo, fotos_referencia, desenho_tecnico_url, croqui_url, observacoes_gerais, versao, modelo_base_id, preco_venda, markup_editado, origem, tecidos_planejados, mix_id, lancado, custo_terceirizados_previsto, custo_terceirizados_aprovado, data_lancamento, observacoes_mao_obra, motivo_reprovacao_mao_obra, status_desenvolvimento, ordem_criacao_enviada, custo_fechado_em, preco_varejo_fechado_em, preco_atacado_fechado_em, modelo_tecidos(artigo_id, numero, tipo)")
+        .select("id, nome, ref, ref_auto, estilista_id, linha_id, colecao, colecao_id, colecoes(nome), subcolecao, semana, mes_id, ano_id, categoria_principal_id, subcategoria1_id, status_planejamento, lacrado, lacrado_em, lacrado_por_nome, molde, fotos_modelo, fotos_referencia, desenho_tecnico_url, croqui_url, observacoes_gerais, versao, modelo_base_id, preco_venda, markup_editado, origem, tecidos_planejados, mix_id, lancado, custo_terceirizados_previsto, custo_terceirizados_aprovado, data_lancamento, data_lancamento_real, observacoes_mao_obra, motivo_reprovacao_mao_obra, status_desenvolvimento, ordem_criacao_enviada, custo_fechado_em, preco_varejo_fechado_em, preco_atacado_fechado_em, modelo_tecidos(artigo_id, numero, tipo)")
         .order("created_at", { ascending: false });
       if (error) throw error;
       // [modularidade R11] `colecao` = rótulo (nome do OTB, senão o texto): filtro, opções e card veem o que só tem `colecao_id`.
@@ -648,7 +648,7 @@ function PlanejamentoPage() {
     const { elegiveis, pulados } = particionarLancaveis(
       modelos.filter((m) => selected.has(m.id)),
       lancStatusDe,
-      (m) => (m as any).data_lancamento as string | null,
+      (m) => (m as any).data_lancamento_real as string | null,
     );
     const aviso = textoAvisoLancarPulados(pulados, cqExigido);
     if (elegiveis.length === 0) { toast.warning(aviso ?? "Nenhum produto selecionado."); return; }
@@ -872,11 +872,11 @@ function PlanejamentoPage() {
         // resolve um linhaId "pendente" pra ESTE card quando o `modeloId` em voo bate com
         // `m.id` (senão aprovar num card deixaria botões de OUTROS cards desabilitados à toa).
         pendingLinhaMO={aprovarServicoMOLista.isPending && aprovarServicoMOLista.variables?.modeloId === m.id ? aprovarServicoMOLista.variables.linhaId : undefined}
-        dataLancamento={(m as any).data_lancamento ?? null}
+        dataLancamento={(m as any).data_lancamento_real ?? null}
         onLancar={(data, send) => {
           if (send) { lancarCard.mutate({ id: m.id, data, send }); return; }
           pedirConfirmacao({
-            ...textoCancelarLancamento({ nome: m.nome, ref: (m as any).ref, dataLancamento: data ?? (m as any).data_lancamento }),
+            ...textoCancelarLancamento({ nome: m.nome, ref: (m as any).ref, dataLancamento: data ?? (m as any).data_lancamento_real }),
             onConfirmar: () => lancarCard.mutate({ id: m.id, data, send }),
           });
         }}
@@ -1706,7 +1706,7 @@ function ModeloCard({ modelo, estilistaNome, categoriaNome, linhaNome, colecaoNo
                   mora no div DE DENTRO ([&>div]); 28px no desktop, 40px no celular (= foguete), input e botão do
                   calendário preenchem essa altura. */}
               <tr>
-                <td className="text-muted-foreground whitespace-nowrap">Lançamento</td>
+                <td className="text-muted-foreground whitespace-nowrap">Lançamento real</td>
                 <td className="text-right" onClick={(e) => e.stopPropagation()}>
                   <div className="flex items-center justify-end gap-1.5 min-w-0">
                     <DateField value={dtLanc} onChange={(e) => setDtLanc(e.target.value)}

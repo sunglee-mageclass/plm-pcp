@@ -169,6 +169,26 @@ function resolverCelula(
     return { ok: true, campos: { [k]: Math.round(n * f) / f } as Partial<ProdutoDraft> };
   }
 
+  if (controle === "date") {
+    if (vazia) return { ok: true, campos: { [k]: null } as Partial<ProdutoDraft> };
+    const mBr = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(texto);
+    const mIso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(texto);
+    const y = mBr ? Number(mBr[3]) : mIso ? Number(mIso[1]) : NaN;
+    const mo = mBr ? Number(mBr[2]) : mIso ? Number(mIso[2]) : NaN;
+    const d = mBr ? Number(mBr[1]) : mIso ? Number(mIso[3]) : NaN;
+    const dt = Number.isFinite(y) ? new Date(Date.UTC(y, mo - 1, d)) : null;
+    const ok =
+      !!dt &&
+      y >= 1900 &&
+      y <= 2100 &&
+      dt.getUTCFullYear() === y &&
+      dt.getUTCMonth() === mo - 1 &&
+      dt.getUTCDate() === d;
+    if (!ok) return falha("numero-invalido", `"${texto}" não é uma data válida (use dd/mm/aaaa)`);
+    const iso = `${String(y).padStart(4, "0")}-${String(mo).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+    return { ok: true, campos: { [k]: iso } as Partial<ProdutoDraft> };
+  }
+
   // ---- select (por NOME)
   const op = e.opcoes;
   switch (k) {

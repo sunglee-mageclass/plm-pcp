@@ -34,6 +34,11 @@ import { EmptyState } from "@/components/shared/EmptyState";
 import { useFotoUrl } from "@/hooks/useFotoUrl";
 import { fotoPrincipal, type FontesFoto } from "@/lib/foto-principal";
 import { ImagePreview } from "@/components/shared/ImagePreview";
+import {
+  DatasLancamentoBadges,
+  passaPeriodoLancamento,
+  type BasePeriodoLancamento,
+} from "@/components/expedicao/DatasLancamentoBadges";
 export const Route = createFileRoute("/_authenticated/expedicao/lancamentos")({
   component: () => (
     <RequirePermission page="producao_lancamentos">
@@ -52,6 +57,7 @@ type LancCard = {
   subcolecao: string | null;
   semana: string | null;
   data_lancamento: string | null;
+  data_lancamento_real: string | null;
   linha: string | null;
   markup: number | null;
   markup_editado: number | null;
@@ -82,9 +88,6 @@ type LancCard = {
   revisao_pendente?: any;
 };
 
-// Data ISO (yyyy-MM-dd) → dd/MM/yyyy sem passar por new Date() (evita deslocar 1 dia por fuso).
-const fmtDataBR = (s: string | null) => (s ? s.split("-").reverse().join("/") : null);
-
 function LancamentosPage() {
   const fl = useFieldLabels();
   const readOnly = useReadOnly();
@@ -104,6 +107,7 @@ function LancamentosPage() {
   const [fSemana, setFSemana] = useFilterState("lancamentos", "Lançamento nº", []);
   const { lista: lancamentos } = useLancamentoOpcoes(); // Lançamento configurável: filtra pelo NÚMERO gravado, mostra o NOME
   const [fOrigem, setFOrigem] = useFilterState("lancamentos", "Origem", []);
+  const [fBasePeriodo, setFBasePeriodo] = useState<BasePeriodoLancamento>("real"); // base do período: real (padrão) ou planejada
   const [fDe, setFDe] = useState(""); // data de lançamento — início do período
   const [fAte, setFAte] = useState(""); // data de lançamento — fim do período
   const agrup = useAgrupamentoState("lancamentos");
@@ -129,7 +133,7 @@ function LancamentosPage() {
       // aqui como HISTÓRICO. Mesmo escape de CQ/Direcionamento (`origem.eq.revenda/importado`).
       const { data: modelos, error } = await supabase
         .from("modelos")
-        .select("id, ref, nome, conjunto_id, colecao, colecoes(nome), subcolecao, semana, data_lancamento, mes_id, ano_id, linha_id, versao, preco_venda, markup_editado, revisao_pendente, fotos_modelo, desenho_tecnico_url, croqui_url, fotos_referencia, categoria_principal_id, subcategoria1_id, origem, linha:linha_id(nome, markup), categorias_produto:categoria_principal_id(nome, grupo_id, grupo:grupo_id(nome)), subcategorias1_produto:subcategoria1_id(nome), cad(id, controle_qualidade(id, status, status_pos, shooting_variantes), producao_terceirizados(ativo, categorias_terceirizado(etapa)))")
+        .select("id, ref, nome, conjunto_id, colecao, colecoes(nome), subcolecao, semana, data_lancamento, data_lancamento_real, mes_id, ano_id, linha_id, versao, preco_venda, markup_editado, revisao_pendente, fotos_modelo, desenho_tecnico_url, croqui_url, fotos_referencia, categoria_principal_id, subcategoria1_id, origem, linha:linha_id(nome, markup), categorias_produto:categoria_principal_id(nome, grupo_id, grupo:grupo_id(nome)), subcategorias1_produto:subcategoria1_id(nome), cad(id, controle_qualidade(id, status, status_pos, shooting_variantes), producao_terceirizados(ativo, categorias_terceirizado(etapa)))")
         .or("enviado_cad.eq.true,origem.eq.revenda,origem.eq.importado")
         .eq("lancado", true);
       if (error) throw error;
@@ -198,6 +202,7 @@ function LancamentosPage() {
           subcolecao: m.subcolecao ?? null,
           semana: m.semana ?? null,
           data_lancamento: m.data_lancamento ?? null,
+          data_lancamento_real: m.data_lancamento_real ?? null,
           linha: m.linha?.nome ?? null,
           markup: m.linha?.markup ?? null,
           markup_editado: m.markup_editado ?? null,
@@ -271,9 +276,8 @@ function LancamentosPage() {
     if (fMes.length && !fMes.includes(c.mes_id ?? "")) return false;
     if (fAno.length && !fAno.includes(c.ano_id ?? "")) return false;
     if (fSemana.length && !fSemana.includes(c.semana ?? "")) return false;
-    // Período de lançamento — compara ISO (yyyy-MM-dd) lexicograficamente.
-    if (fDe && (!c.data_lancamento || c.data_lancamento < fDe)) return false;
-    if (fAte && (!c.data_lancamento || c.data_lancamento > fAte)) return false;
+    // Período de lançamento (Real ou Planejada) — compara ISO (yyyy-MM-dd) lexicograficamente.
+    if (!passaPeriodoLancamento(c, fBasePeriodo, fDe, fAte)) return false;
     if (fRep.length && !fRep.some((v) => (v === "rep" ? (c.versao ?? 1) > 1 : v === "uni" ? (c.versao ?? 1) <= 1 : false))) return false;
     if (fOrigem.length && !fOrigem.includes(c.origem ?? "interno")) return false;
     return true;
@@ -286,7 +290,7 @@ function LancamentosPage() {
   const limparFiltros = () => {
     setFGrupo([]); setFColecao([]); setFSubcolecao([]); setFCat([]); setFSub1([]);
     setFLinha([]); setFMes([]); setFAno([]); setFSemana([]); setFRep([]); setFOrigem([]);
-    setFDe(""); setFAte("");
+    setFDe(""); setFAte(""); setFBasePeriodo("real");
   };
 
   // Ordenação dos cards. ref/nome/colecao/linha/categoria_nome/gradeTotal já são
@@ -485,14 +489,26 @@ function LancamentosPage() {
               ] },
             ]}
           >
-            {/* Período de lançamento (data_lancamento). Renderizado abaixo dos dropdowns. */}
-            <div className="grid grid-cols-2 gap-x-5 gap-y-1 border-t pt-3">
+            {/* Período de lançamento (base Real [padrão] ou Planejada). Renderizado abaixo dos dropdowns. */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-x-4 gap-y-2 border-t pt-3">
               <div className="grid gap-1">
-                <Label className="text-xs">Lançado de</Label>
+                <Label className="text-xs">Data base</Label>
+                <Select value={fBasePeriodo} onValueChange={(v) => setFBasePeriodo(v as BasePeriodoLancamento)}>
+                  <SelectTrigger className="h-9 text-xs" aria-label="Base do período de lançamento">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="real">Real</SelectItem>
+                    <SelectItem value="planejada">Planejada</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="grid gap-1">
+                <Label className="text-xs">De</Label>
                 <DateField value={fDe} onChange={(e) => setFDe(e.target.value)} />
               </div>
               <div className="grid gap-1">
-                <Label className="text-xs">Lançado até</Label>
+                <Label className="text-xs">Até</Label>
                 <DateField value={fAte} onChange={(e) => setFAte(e.target.value)} />
               </div>
             </div>
@@ -679,11 +695,12 @@ function LancamentoCard(props: { card: LancCard; markup: number | null; preco: n
               </div>
               <p className="font-semibold text-sm leading-tight line-clamp-2">{card.nome ?? "—"}</p>
               <p className="text-muted-foreground truncate">{[card.colecao, card.subcolecao].filter(Boolean).join(" · ") || "—"}</p>
-              {(card.semana || card.data_lancamento) && (
+              {card.semana && (
                 <p className="text-muted-foreground truncate">
-                  {[card.semana ? `Lançamento ${nomeLancamento(lancamentos, card.semana)}` : null, fmtDataBR(card.data_lancamento)].filter(Boolean).join(" · ")}
+                  {`Lançamento ${nomeLancamento(lancamentos, card.semana)}`}
                 </p>
               )}
+              <DatasLancamentoBadges planejada={card.data_lancamento} real={card.data_lancamento_real} />
               <p className="text-muted-foreground truncate">{[card.linha, card.categoria_nome, card.subcategoria1_nome].filter(Boolean).join(" · ") || "—"}</p>
               <p className="text-muted-foreground">{[card.mes, card.ano].filter(Boolean).join(" / ") || "—"}</p>
               {markup != null && <p className="text-muted-foreground">Markup: {fmtNum(markup)}</p>}

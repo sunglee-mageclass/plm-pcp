@@ -200,7 +200,10 @@ export function baixarRelatorio(r: ResultadoGerado, nome?: string | null): void 
 const dataBR = (iso?: string) => (iso && /^\d{4}-\d{2}-\d{2}$/.test(iso) ? iso.split("-").reverse().join("/") : "");
 
 const BASES_PERIODO: Record<ConfigRelatorio["periodo"]["base"], string> = {
-  mes_ano_card: "Mês/ano do card", data_lancamento: "Data de lançamento", created_at: "Data de criação",
+  mes_ano_card: "Mês/ano do card",
+  data_lancamento: "Data de lançamento (planejada)",
+  data_lancamento_real: "Data de lançamento real",
+  created_at: "Data de criação",
 };
 const ROTULO_FILTRO: [keyof ConfigRelatorio["filtros"], string][] = [
   ["colecoes", "Coleção"], ["subcolecoes", "Subcoleção"], ["linhas", "Linha"], ["grupos", "Grupo"], ["categorias", "Categoria"],

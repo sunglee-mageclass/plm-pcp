@@ -7,7 +7,7 @@ import type { GradeOpcoesProduto } from "@/components/planejamento/grade/useProd
 import type { ColunaProduto } from "./colunas";
 import { valorColuna, type LinhaProduto, type ResolverRotulo } from "./linhas";
 
-export type ControleCelula = "texto" | "money" | "select" | "somente-leitura";
+export type ControleCelula = "texto" | "money" | "select" | "date" | "somente-leitura";
 
 /** O controle da coluna. Coleção/Subcoleção: dropdown SÓ com o módulo OTB (senão texto livre — `textoSemOtb`). */
 export function controleDaColuna(col: ColunaProduto, otbOn: boolean): ControleCelula {
@@ -15,6 +15,7 @@ export function controleDaColuna(col: ColunaProduto, otbOn: boolean): ControleCe
   if (col.tipo === "select" && col.textoSemOtb && !otbOn) return "texto";
   if (col.tipo === "texto") return "texto";
   if (col.tipo === "money") return "money";
+  if (col.tipo === "date") return "date";
   return "select";
 }
 
@@ -162,6 +163,8 @@ export function textoDaCelula(
       return m.versao != null ? `v${m.versao}` : null;
     case "data_lancamento":
       return dataParaTela(m.data_lancamento);
+    case "data_lancamento_real":
+      return dataParaTela(m.data_lancamento_real);
     case "status_planejamento":
       // como o card: sem status = "Em Planejamento"; card fechado = "Lacrado" (Reprovado vence) — `statusMetaExibido`
       return statusMetaExibido(m.status_planejamento, m.lacrado, m.status_desenvolvimento).label;

@@ -50,6 +50,7 @@ export type ModeloGradeEntrada = {
   observacoes_gerais: string | null;
   observacoes_mao_obra: string | null;
   data_lancamento: string | null;
+  data_lancamento_real?: string | null;
   lancado: boolean | null;
   /** Card FECHADO (`modelos.lacrado`; NULL = não): a coluna Status mostra "Lacrado" (`statusExibido`) e a grade da revenda trava. Opcionais: só a consulta da lista os traz. */
   lacrado?: boolean | null;
@@ -176,6 +177,8 @@ export function valorColuna(
       return rot(m.estilista_id);
     case "data_lancamento":
       return m.data_lancamento ?? null;
+    case "data_lancamento_real":
+      return m.data_lancamento_real ?? null;
     case "grupo": {
       if (!m.categoria_principal_id || !resolver) return null;
       return resolver(col.key, m.categoria_principal_id) ?? null;

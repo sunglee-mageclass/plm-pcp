@@ -104,7 +104,8 @@ export const CAMPOS_EXPORT: readonly CampoExport[] = [
   { key: "data_desenho_tecnico", rotulo: "Data do desenho técnico", soVariante: false, grupo: "Fluxo" },
   { key: "data_piloto", rotulo: "Data do piloto", soVariante: false, grupo: "Fluxo" },
   { key: "data_aprovacao", rotulo: "Data de aprovação", soVariante: false, grupo: "Fluxo" },
-  { key: "data_lancamento", rotulo: "Data de lançamento", soVariante: false, grupo: "Fluxo" },
+  { key: "data_lancamento", rotulo: "Data de lançamento (planejada)", soVariante: false, grupo: "Fluxo" },
+  { key: "data_lancamento_real", rotulo: "Data de lançamento real", soVariante: false, grupo: "Fluxo" },
   // fluxo — custo (mascarados no servidor)
   { key: "custo_previsto", rotulo: "Custo previsto (peça)", soVariante: false, grupo: "Custo" },
   { key: "custo_real", rotulo: "Custo real (peça)", soVariante: false, grupo: "Custo" },

@@ -48,7 +48,7 @@ export const ALVO_DA_CONDICAO: Record<string, AlvoCorvo> = Object.fromEntries([
   ...noSheet("campo", "preco", ["preco_venda_preenchido", "servico_mo_preenchido"]),
   ...noSheet("botao", "preco", ["servico_aprovado", "servico_mo_decidido"]),
   // Lançamento (o botão "Lançar" mora na seção, mas `lancado` está fora dos mapas de selo)
-  ...noSheet("campo", "lancamento", ["data_lancamento_preenchida"]),
+  ...noSheet("campo", "lancamento", ["data_lancamento_preenchida", "data_lancamento_real_preenchida"]),
   ...noSheet("botao", "lancamento", ["lancado"]),
   // Botões do rodapé: sem seção; o `alvo` é o nome do botão, não a chave da condição
   ["ordem_criacao_enviada", { tipo: "botao", secao: null, alvo: "enviar_ordem" }],

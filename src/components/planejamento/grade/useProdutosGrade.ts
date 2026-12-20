@@ -37,7 +37,7 @@ export const SELECT_MODELOS =
   "id, rev, nome, ref, estilista_id, linha_id, colecao, colecao_id, colecoes(nome), subcolecao, semana, mes_id, ano_id, " +
   "categoria_principal_id, subcategoria1_id, subcategoria2_id, status_planejamento, lacrado, lacrado_em, lacrado_por_nome, status_desenvolvimento, ordem_criacao_enviada, " +
   "enviado_cad, versao, origem, descricao_produto, ncm, titulo_pagina, peso_kg, comprimento_cm, largura_cm, altura_cm, " +
-  "preco_venda, preco_anterior, preco_atacado, tamanho_tipo, observacoes_gerais, observacoes_mao_obra, data_lancamento, lancado";
+  "preco_venda, preco_anterior, preco_atacado, tamanho_tipo, observacoes_gerais, observacoes_mao_obra, data_lancamento, data_lancamento_real, lancado";
 
 /** Opção fixa: o "Tamanho em" (Letra/Número). O "Lançamento" NÃO é fixo: vem de Cadastro › Atributos (`useLancamentoOpcoes`; id = o NÚMERO gravado, nome = o exibido). */
 export const OPCOES_TAMANHO_TIPO: Opt[] = [

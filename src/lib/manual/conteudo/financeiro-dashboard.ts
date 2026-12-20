@@ -327,7 +327,7 @@ const DASHBOARD_RELATORIOS: SecaoConteudoManual[] = [
     campos: [
       { campo: "periodo_filtros", rotulo: "Período e filtros", ajuda: [
         { tipo: "passos", itens: [
-          "Escolha o PERÍODO e a base de datas dele: o mês/ano do card, a data de lançamento ou a data de criação do produto.",
+          "Escolha o PERÍODO e a base de datas dele: o mês/ano do card, a data de lançamento (planejada), a data de lançamento real ou a data de criação do produto.",
           "Se quiser recortar, use os FILTROS: coleção, subcoleção, linha, grupo, categoria, estilista, etapa, origem, tonalidade (Claro, Médio, Escuro ou Sem tonalidade), lançado (sim/não), incluir reprovados e versões. Os filtros de lista aceitam várias opções ao mesmo tempo e a sua seleção é lembrada na próxima vez que você voltar.",
           "Sem filtro marcado, o relatório considera tudo o que cai no período.",
         ] },

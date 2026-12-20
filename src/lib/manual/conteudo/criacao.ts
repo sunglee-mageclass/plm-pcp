@@ -68,7 +68,7 @@ const PLANEJAMENTO: SecaoConteudoManual[] = [
       ] },
       { campo: "lancar", rotulo: "Como lançar o produto", ajuda: [
         { tipo: "passos", itens: [
-          "Na seção Lançamento, preencha a Data de Lançamento.",
+          "Na seção Lançamento, preencha manualmente a Data de Lançamento Real.",
           "Garanta os requisitos: mão de obra aprovada e — nas lojas com Produção — o CQ liberado. O botão mostra “Para lançar, falta:” quando algo pendência.",
           "Clique no botão-foguete “Lançar”. O produto vai para a coluna final e passa a aparecer em Lançamentos.",
         ] },
@@ -135,7 +135,7 @@ const PLANEJAMENTO: SecaoConteudoManual[] = [
       ] },
       { campo: "colecao", rotulo: "Coleção · Subcoleção · Linha · Lançamento · Mês de Planejamento · Ano", ajuda: [
         p("Onde o produto se encaixa no calendário comercial; ficam logo depois das Subcategorias e antes do Título para a página. Com o OTB ligado, Coleção e Subcoleção você escolhe de uma lista (as coleções planejadas); sem OTB, digita. Ao escolher uma coleção do OTB, o Mês e o Ano vêm preenchidos pelos dela, se ainda estavam em branco."),
-        p("O Lançamento é sempre uma lista da loja, cadastrada em Cadastro › Atributos › Lançamentos: o produto guarda o número do lançamento e a tela mostra o nome configurado — renomear lá muda aqui sem mexer no produto. A Data de Lançamento não fica aqui — ela está na seção Lançamento."),
+        p("O Lançamento é sempre uma lista da loja, cadastrada em Cadastro › Atributos › Lançamentos: o produto guarda o número do lançamento e a tela mostra o nome configurado — renomear lá muda aqui sem mexer no produto. As datas de lançamento (planejada e real) não ficam aqui — elas estão na seção Lançamento."),
       ] },
       { campo: "titulo_pagina", rotulo: "Título para a página", quando: "automático se vazio", ajuda: [
         p("É o título que o produto terá na página do e-commerce. Deixando em branco, o sistema preenche sozinho: na versão 1, o Nome do Modelo em Iniciais Maiúsculas + “ | ” + o nome da loja; da versão 2 em diante, herda o título da versão anterior enquanto ninguém editar."),
@@ -430,8 +430,9 @@ const PLANEJAMENTO: SecaoConteudoManual[] = [
     titulo: "Lançamento",
     intro: [p("A etapa final: definir a data e lançar o produto.")],
     campos: [
-      { campo: "data_lancamento", rotulo: "Data de Lançamento", ajuda: [p("A data em que o produto é lançado. Preencha antes de lançar.")] },
-      { campo: "lancar", rotulo: "Lançar / Cancelar Lançamento", ajuda: [p("O botão-foguete lança o produto. Para lançar, é preciso ter a Data de Lançamento, a mão de obra aprovada e — nas lojas que usam Produção — o CQ liberado. Se faltar algo, o botão mostra “Para lançar, falta:” com a lista. Lançado, o produto vai para a coluna final e aparece em Lançamentos.")] },
+      { campo: "data_lancamento", rotulo: "Data de Lançamento (planejada)", ajuda: [p("A data prevista para o lançamento do produto. Fica separada da data real e nunca é alterada pelo botão Lançar.")] },
+      { campo: "data_lancamento_real", rotulo: "Data de Lançamento Real", ajuda: [p("A data real em que o produto é lançado. Nasce vazia e é sempre digitada manualmente (também disponível em Definir em massa e na Tabela/Grade). É ela quem o botão Lançar exige.")] },
+      { campo: "lancar", rotulo: "Lançar / Cancelar Lançamento", ajuda: [p("O botão-foguete lança o produto. Para lançar, é preciso ter a Data de Lançamento Real preenchida, a mão de obra aprovada e — nas lojas que usam Produção — o CQ liberado. Lançar grava a Data de Lançamento Real sem alterar a planejada; cancelar o lançamento mantém as datas intactas. Se faltar algo, o botão mostra “Para lançar, falta:” com a lista. Lançado, o produto vai para a coluna final e aparece em Lançamentos.")] },
     ],
   },
   {

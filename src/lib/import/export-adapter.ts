@@ -103,6 +103,8 @@ export const MAPA_EXPORT: Readonly<Record<string, string | null>> = {
   "Data do piloto": null,
   "Data de aprovação": null,
   "Data de lançamento": null,
+  "Data de lançamento (planejada)": null,
+  "Data de lançamento real": null,
   // custo
   "Custo previsto (peça)": null,
   "Custo real (peça)": null,
@@ -131,8 +133,11 @@ export function ehColunaGradeExport(cabecalho: string): boolean {
   return /^(gplan|greal)__/i.test(h) || /\((plan|real)\)\s*$/i.test(h);
 }
 
-/** Rótulo normalizado → rótulo canônico do `MAPA_EXPORT` (aceita sem acento, maiúscula/minúscula, espaços extras). */
-const ROTULO_CANONICO: ReadonlyMap<string, string> = new Map(CAMPOS_EXPORT.map((c) => [normRotulo(c.rotulo), c.rotulo]));
+/** Rótulo normalizado → rótulo canônico do `MAPA_EXPORT` (aceita sem acento, maiúscula/minúscula, espaços extras e aliases legados como "Data de lançamento"). */
+const ROTULO_CANONICO: ReadonlyMap<string, string> = new Map([
+  ...Object.keys(MAPA_EXPORT).map((r) => [normRotulo(r), r] as const),
+  ...CAMPOS_EXPORT.map((c) => [normRotulo(c.rotulo), c.rotulo] as const),
+]);
 
 /** Lê o `_exportSoLeitura` de uma linha (vazio se a linha não veio do Export). */
 export function soLeituraDaLinha(row: RawRow): Record<string, string> {

@@ -72,6 +72,7 @@ const MENSAGENS_42501_PROPRIAS = new Set([
   "Confirme o Controle de Qualidade antes de lançar.",
   "Aprove a mão de obra antes de lançar.",
   "Informe a Data de Lançamento.",
+  "Informe a Data de Lançamento Real.",
   // Gate do preço de venda (`fn_modelo_preco_venda_gate`): aparece no relatório da Importação ao complementar um Modelo com preço.
   "Sem permissão para editar o preço de venda",
 ]);

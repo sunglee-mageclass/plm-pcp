@@ -511,6 +511,7 @@ export function usePlanejamentoSave({
         croqui_url: d.croqui_url || null,
         desenho_tecnico_url: d.desenho_tecnico_url || null,
         data_lancamento: d.data_lancamento || null,
+        data_lancamento_real: d.data_lancamento_real || null,
         observacoes_mao_obra: d.observacoes_mao_obra || null,
         custo_simulado: limparCustoSim(d.custo_simulado),
         // Campo NOVO (F3.1): vazio/só-espaço vira NULL.

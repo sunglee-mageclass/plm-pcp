@@ -65,7 +65,8 @@ export const CONDICOES: Condicao[] = [
   { key: "tecido_planejado", label: "Tecido planejado (≥ 1)", modulo: "planejamento", descricao: "Tem ao menos 1 tecido no Tecido Planejado.", aviso: "Produto de revenda não tem tecido — não exija em fluxo de revenda." },
   { key: "ordem_criacao_enviada", label: "Ordem de Criação enviada", modulo: "planejamento", descricao: "A Ordem de Criação foi enviada (o modelo passou para o Desenvolvimento)." },
   { key: "preco_venda_preenchido", label: "Preço para venda preenchido", modulo: "planejamento", descricao: "Tem Preço para venda maior que zero." },
-  { key: "data_lancamento_preenchida", label: "Data de Lançamento preenchida", modulo: "planejamento", descricao: "Tem Data de Lançamento preenchida." },
+  { key: "data_lancamento_preenchida", label: "Data de Lançamento (planejada) preenchida", modulo: "planejamento", descricao: "Tem Data de Lançamento (planejada) preenchida." },
+  { key: "data_lancamento_real_preenchida", label: "Data de Lançamento Real preenchida", modulo: "planejamento", descricao: "Tem Data de Lançamento Real preenchida." },
   { key: "lancado", label: "Lançado", modulo: "planejamento", descricao: "O modelo foi lançado (botão-foguete no Planejamento).", aviso: "Lançar move o card para a coluna final 'Lançado' — não use como requisito de entrada de outra coluna." },
   // A key `servico_aprovado` (histórica) É a APROVAÇÃO DE CUSTO/mão de obra, feita no card
   // do Planejamento (modelos.custo_terceirizados_aprovado). Módulo Planejamento; key mantida.

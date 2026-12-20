@@ -18,6 +18,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { MoneyInput } from "@/components/shared/MoneyInput";
+import { DateField } from "@/components/shared/DateField";
 import { canonicoParaNumero } from "@/lib/money-mask";
 import { aoColarNcm, filtrarNcm, ncmValido, MSG_NCM_INVALIDO, PLACEHOLDER_NCM } from "@/lib/ncm";
 import type { Opt } from "@/components/planejamento/modelo-shared";
@@ -165,6 +166,20 @@ export function CelulaProduto({
           ))}
         </SelectContent>
       </Select>
+    );
+  } else if (controle === "date") {
+    controleEl = (
+      <div data-controle="date" {...marcas}>
+        <DateField
+          aria-label={ariaLabel}
+          disabled={desabilitado}
+          title={title}
+          className="w-[8.75rem] [&>div]:h-8 [&_input]:h-full [&_input]:text-xs"
+          inputClassName={realce}
+          value={(valor as string | null | undefined) ?? ""}
+          onChange={(e) => onChange?.(e.target.value || null)}
+        />
+      </div>
     );
   } else {
     const largo =

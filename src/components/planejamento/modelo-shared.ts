@@ -121,6 +121,7 @@ export type Draft = {
   preco_atacado: number | null;
   markup_editado: number | null;
   data_lancamento: string | null;
+  data_lancamento_real: string | null;
   tecidos_planejados: string[];
   status_planejamento: string;
   croqui_url: string;
@@ -189,7 +190,7 @@ export type Draft = {
 export const emptyDraft = (): Draft => ({
   nome: "", ref: "", estilista_id: null, linha_id: null, colecao: "", colecao_id: null, subcolecao: "", semana: "", mes_id: null, ano_id: null,
   categoria_principal_id: null,
-  subcategoria1_id: null, subcategoria2_id: null, origem: "interno", preco_venda: null, preco_atacado: null, markup_editado: null, data_lancamento: null,
+  subcategoria1_id: null, subcategoria2_id: null, origem: "interno", preco_venda: null, preco_atacado: null, markup_editado: null, data_lancamento: null, data_lancamento_real: null,
   tecidos_planejados: [],
   status_planejamento: "em_planejamento", croqui_url: "", desenho_tecnico_url: "", fotos_modelo: [], fotos_referencia: [],
   observacoes_gerais: "",
@@ -231,6 +232,7 @@ export function draftFromModeloRow(data: any): Draft {
     preco_atacado: data.preco_atacado ?? null,
     markup_editado: data.markup_editado ?? null,
     data_lancamento: data.data_lancamento ?? null,
+    data_lancamento_real: data.data_lancamento_real ?? null,
     tecidos_planejados: data.tecidos_planejados ?? [],
     status_planejamento: data.status_planejamento ?? "em_planejamento",
     croqui_url: data.croqui_url ?? "",

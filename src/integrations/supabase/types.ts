@@ -3307,6 +3307,7 @@ export type Database = {
           data_aprovacao: string | null
           data_desenho_tecnico: string | null
           data_lancamento: string | null
+          data_lancamento_real: string | null
           data_piloto1: string | null
           data_piloto2: string | null
           data_piloto3: string | null
@@ -3375,6 +3376,7 @@ export type Database = {
           data_aprovacao?: string | null
           data_desenho_tecnico?: string | null
           data_lancamento?: string | null
+          data_lancamento_real?: string | null
           data_piloto1?: string | null
           data_piloto2?: string | null
           data_piloto3?: string | null
@@ -3443,6 +3445,7 @@ export type Database = {
           data_aprovacao?: string | null
           data_desenho_tecnico?: string | null
           data_lancamento?: string | null
+          data_lancamento_real?: string | null
           data_piloto1?: string | null
           data_piloto2?: string | null
           data_piloto3?: string | null

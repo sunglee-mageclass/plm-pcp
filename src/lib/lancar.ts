@@ -21,7 +21,7 @@ export type EntradaLancar = {
 export const TEXTO_LANCAR_CQ = "Confirme o Controle de Qualidade (Pré e, se houver acabamento, o Pós).";
 export const TEXTO_LANCAR_MO_REABRE = "Salve antes: a mão de obra alterada volta para pendente e precisa de nova aprovação.";
 export const TEXTO_LANCAR_MO = "Aprove a mão de obra de todos os serviços (na seção Preço e Custos).";
-export const TEXTO_LANCAR_DATA = "Preencha a Data de Lançamento.";
+export const TEXTO_LANCAR_DATA = "Preencha a Data de Lançamento Real.";
 
 /** O que falta para poder Lançar (vazio = pode). Mesma ordem de sempre: CQ, mão de obra, data. */
 export function bloqueiosLancar(e: EntradaLancar): string[] {
@@ -89,7 +89,7 @@ export function textoAvisoLancarPulados(
   const data = conta("sem_data");
   const ja = conta("ja_lancado");
   if (req) partes.push(`${req} sem ${cqExigido ? "CQ liberado / mão de obra aprovada" : "mão de obra aprovada"}`);
-  if (data) partes.push(`${data} sem data de lançamento`);
+  if (data) partes.push(`${data} sem data de lançamento real`);
   if (ja) partes.push(`${ja} já ${ja === 1 ? "lançado" : "lançados"}`);
   return `${n} ${n === 1 ? "produto não é elegível" : "produtos não são elegíveis"} para lançar (${partes.join("; ")}).`;
 }
@@ -101,4 +101,9 @@ export function textoAvisoLancarPulados(
  */
 export function aplicarDataLancamentoNoPatch(patch: Record<string, unknown>, aplicar: boolean, data: string): void {
   if (aplicar) patch.data_lancamento = data || null;
+}
+
+/** Espelho para a Data de Lançamento Real (`modelos.data_lancamento_real`): só entra no patch com o flag ligado; vazio limpa (null). */
+export function aplicarDataLancamentoRealNoPatch(patch: Record<string, unknown>, aplicar: boolean, data: string): void {
+  if (aplicar) patch.data_lancamento_real = data || null;
 }
