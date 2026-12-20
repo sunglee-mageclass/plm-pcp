@@ -41,14 +41,12 @@ describe("exibição do preço de venda (varejo) usa a chave própria (não cust
     const src = ler("src/components/planejamento/planejamento-detail/PrecoTabela.tsx");
     expect(src).toMatch(/podeVerPreco:\s*boolean/);
     expect(src).toMatch(/podeVerCustos:\s*boolean/);
-    // linhas "Preço anterior" + "Preço de venda" (do início da PARTE 1 até o "Consumo de tecido"): só podeVerPreco decide ver o valor
-    const linhasPreco = trecho(src, "PARTE 1: Preços", "Consumo de tecido");
+    // linhas "Preço anterior" + "Preço de venda" + "Preço de atacado" (PARTE 1): só podeVerPreco/podeVerPrecoAtacado decide ver o valor
+    const linhasPreco = trecho(src, "PARTE 1: Preços", "PARTE 3: M.O. por faixa");
     expect(linhasPreco).toMatch(/podeVerPreco/);
     expect(linhasPreco).not.toMatch(CITA_CUSTOS);
     // o custo/estimativa FICA em podeVerCustos
-    expect(src).toMatch(/podeVerCustos \? `× \$\{brl\(precoTecidoM\)\}\/m`/);
     expect(src).toMatch(/podeVerCustos && markupFaixaOn && temFaixas/);
-    expect(src).toMatch(/podeVerCustos && tecidoEstimado > 0/);
   });
 
   it("Plan. Tecido CustoSection gate o preço de venda (card e vaga) por podeVerPrecoVarejo, sem citar custos", () => {

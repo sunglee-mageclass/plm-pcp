@@ -17,8 +17,8 @@ function renderizar(over: Record<string, unknown>) {
   const props: any = {
     markupReal: 2, precoSug: 0, precoBase: 100, precoDigitado: 100,
     draftPrecoVenda: 100, onPrecoVenda: vi.fn(), precoAnterior: null, onPrecoAnterior: vi.fn(),
-    seloCusto: "estimado", custoBase: 50, consumo: null, consumoRealBOM: 0, precoTecidoM: 0, tecidoEstimado: 0,
-    aviamento: null, maoObraDev: 0, onConsumo: vi.fn(), onAviamento: vi.fn(), materiaisBase: 0, custoPrevisto: 0,
+    seloCusto: "estimado", custoBase: 50,
+    aviamento: null, maoObraDev: 0, onAviamento: vi.fn(), materiaisBase: 0, custoPrevisto: 0,
     linhaFaixas: null, moMin: { moMax: 0, atingivel: false }, moIdeal: { moMax: 0, atingivel: false }, moMax: { moMax: 0, atingivel: false },
     moStatusFaixa: "indef", podeVerCustos: true, podeEditarCustos: true, podeEditarPreco: true, markupFaixaOn: false, podeVerPreco: true,
     planBloqueado: false,

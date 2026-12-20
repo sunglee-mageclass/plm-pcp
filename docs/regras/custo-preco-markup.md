@@ -104,3 +104,4 @@
   (`useSugestaoMarkup.ts`; sem arquitetura = markup da Linha). **Volta LIFO:** SITE → `120000_down` → `110000_down` (DROP TABLE: perde as
   arquiteturas, exige `app.confirmo_apagar_markup_arquitetura='sim'`, horário calmo) → `100000_down` (devolve `salvar_config_loja` md5
   08382539; a coluna fica) → `100000_down_drop` opcional.
+- **Preço e Custos sem "Consumo de tecido" (Deploy C):** a linha "Consumo de tecido" saiu inteira de `PrecoTabela.tsx` (e `PlanejamentoDetail.tsx` não usa mais `consumo_tecido`/`tecidoMaisCaro` na estimativa). A base do custo de tecido é sempre a soma dos tecidos da ficha (previsto) ou do CAD (real); `custoSimulado` em `src/lib/preco.ts` e `limparCustoSim` em `helpers.ts` seguem compatíveis com registros legados sem alterar o banco. Teste: `tests/unit/preco-tabela-sem-consumo.test.ts`.

@@ -49,13 +49,13 @@ describe("S6 / S4 — o status da OC segue o servidor (P-236 = D7 A)", () => {
 
 describe("S6 / B4 — Tabela de Preço respeita editar/ver custos", () => {
   const src = ler("src/components/planejamento/planejamento-detail/PrecoTabela.tsx");
-  it("os 2 inputs de custo_simulado exigem podeEditarCustos", () => {
-    expect((src.match(/disabled=\{planBloqueado \|\| !podeEditarCustos\}/g) ?? []).length).toBe(2);
+  it("o input de custo_simulado (aviamento) exige podeEditarCustos (Consumo de tecido saiu no Deploy C)", () => {
+    expect((src.match(/disabled=\{planBloqueado \|\| !podeEditarCustos\}/g) ?? []).length).toBe(1);
     expect(src).not.toMatch(/disabled=\{planBloqueado\}/);
   });
-  it("sem ver custos: nem R$/m nem o tecido estimado", () => {
-    expect(src).toContain('podeVerCustos ? `× ${brl(precoTecidoM)}/m` : "× preço/m"');
-    expect(src).toContain("podeVerCustos && tecidoEstimado > 0 ? brl(tecidoEstimado)");
+  it("não vaza preço/m nem tecido estimado (Consumo de tecido saiu no Deploy C)", () => {
+    expect(src).not.toContain("precoTecidoM");
+    expect(src).not.toContain("tecidoEstimado");
   });
 });
 

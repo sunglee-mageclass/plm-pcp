@@ -121,8 +121,8 @@ const MO = { moMax: 0, atingivel: false };
 function precoTabela(o: Record<string, unknown>) {
   return createElement(PrecoTabela, {
     markupReal: 0, precoSug: 0, precoBase: 0, precoDigitado: 0, draftPrecoVenda: null, onPrecoVenda: () => {},
-    precoAnterior: null, onPrecoAnterior: () => {}, seloCusto: "estimado", custoBase: 0, consumo: null, consumoRealBOM: 0,
-    precoTecidoM: 0, tecidoEstimado: 0, aviamento: null, maoObraDev: 0, onConsumo: () => {}, onAviamento: () => {},
+    precoAnterior: null, onPrecoAnterior: () => {}, seloCusto: "estimado", custoBase: 0,
+    aviamento: null, maoObraDev: 0, onAviamento: () => {},
     materiaisBase: 0, custoPrevisto: 0, linhaFaixas: null, moMin: MO, moIdeal: MO, moMax: MO, moStatusFaixa: "indef",
     podeVerCustos: false, podeVerPreco: true, podeEditarCustos: false, podeEditarPreco: true, markupFaixaOn: false, planBloqueado: false,
     ...o,

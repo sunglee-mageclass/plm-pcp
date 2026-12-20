@@ -4,7 +4,7 @@
 // Fix mobile (F3.3, 24/set) — achado 2 do laudo mobile: a 360/390px só 2 de 4 colunas cabiam e o
 // campo de edição do Preço de venda (coluna "Valores") ficava parcialmente escondido, sem
 // indicador de rolagem. Correção: coluna "Valores" fica STICKY à direita SÓ abaixo de 768px
-// (`max-md:`), então TODOS os inputs editáveis da tabela (Preço, Consumo, Aviamento, custos
+// (`max-md:`), então TODOS os inputs editáveis da tabela (Preços, Aviamento, custos
 // adicionais) ficam sempre 100% visíveis sem rolar; Descrição/Markup/Obs continuam roláveis
 // dentro do wrapper `overflow-x-auto`, com fade condicional ao scroll real (mesma receita do
 // `SegmentedTabs`, `src/components/dashboard/mobile.tsx` — §Q10). Em ≥768px nada muda: sem
@@ -13,7 +13,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { NumberInput } from "@/components/shared/NumberInput";
 import { MoneyInput } from "@/components/shared/MoneyInput";
-import { brl, fmtNum } from "@/lib/format";
+import { brl } from "@/lib/format";
 import { Plus, RotateCcw, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -70,12 +70,11 @@ export function PrecoTabela(props: {
   /** I1 (revisão front): falhou SEM dado em cache → mostra a falha + "Tentar de novo" (nunca "…" eterno). */
   versaoAnteriorErro?: boolean; onTentarVersaoAnterior?: () => void;
   // F3.2 (decisão F3 #6): custo-base ÚNICO (o MESMO que o markup usa) + selo de 3 estados —
-  // real (CAD enviado ao corte) › previsto (BOM) › estimado (tecido + materiais + M.O.).
+  // real (CAD enviado ao corte) › previsto (BOM — soma dos tecidos + materiais + M.O.) › estimado (materiais manuais + M.O.).
   seloCusto: SeloCusto; custoBase: number;
-  // estimado (editável): consumo de tecido × preço/m + aviamento manual + M.O. (dev)
-  consumo: number | null; consumoRealBOM: number; precoTecidoM: number; tecidoEstimado: number;
+  // estimado (editável): aviamento manual + M.O. (dev). A linha "Consumo de tecido" saiu (Deploy C): o custo de tecido vem sempre da soma dos tecidos da ficha/CAD.
   aviamento: number | null; maoObraDev: number;
-  onConsumo: (v: string) => void; onAviamento: (v: string) => void;
+  onAviamento: (v: string) => void;
   // materiais = custo-base − M.O. embutida; `custoPrevisto` = o previsto SALVO, p/ o histórico "antes (previsto)".
   // (A M.O. exibida é SEMPRE a planejada `maoObraDev` — ver comentário na linha M.O.)
   materiaisBase: number; custoPrevisto: number;
@@ -116,8 +115,8 @@ export function PrecoTabela(props: {
    *  trava, o campo ficava editável, a edição era descartada em silêncio e o próximo refetch mostrava um falso
    *  "alguém mudou" (achado I-2 do review). `undefined`/`false` no manufaturado (nunca é `origem==="importado"`). */
   precoImportadoOff?: boolean;
-  /** P-53 A (fix 1, I-1a) — Consumo de tecido/Materiais (estimativa) gravam em `custo_simulado`, campo SÓ
-   *  do Planejamento (`CAMPOS_SO_PLANEJAMENTO_DRAFT`). Sem `podeEditarPlanejamento`, os 2 inputs travam
+  /** P-53 A (fix 1, I-1a) — Materiais (estimativa) grava em `custo_simulado`, campo SÓ
+   *  do Planejamento (`CAMPOS_SO_PLANEJAMENTO_DRAFT`). Sem `podeEditarPlanejamento`, o input trava
    *  (o Salvar já apagava o campo do payload em silêncio antes desta trava de UI). */
   planBloqueado: boolean;
   // F3.6 (Parte A — spec 2026-09-25 §5.1; R16): a Mão de obra deixa de ser seção — o MESMO MaoObraEditor (montado no
@@ -139,8 +138,8 @@ export function PrecoTabela(props: {
     travaPrecoVenda: travaPrecoVendaIntegracao = false, travaPrecoAnterior = false, precoImportadoOff = false, precoVendaFechado = false,
     draftPrecoAtacado, onPrecoAtacado, podeVerPrecoAtacado, podeEditarPrecoAtacado, atacadoFechado, origemInterna,
     precoAnterior, onPrecoAnterior, versaoAnterior = null, versaoAnteriorCarregando = false, versaoAnteriorErro = false, onTentarVersaoAnterior,
-    seloCusto, custoBase, consumo, consumoRealBOM, precoTecidoM, tecidoEstimado, aviamento, maoObraDev,
-    onConsumo, onAviamento, materiaisBase, custoPrevisto, custosBom, custosAdicionaisSoma = 0,
+    seloCusto, custoBase, aviamento, maoObraDev,
+    onAviamento, materiaisBase, custoPrevisto, custosBom, custosAdicionaisSoma = 0,
     linhaFaixas, moMin, moIdeal, moMax, moStatusFaixa, podeVerCustos, podeVerPreco, podeEditarCustos, markupFaixaOn,
     blocoMaoObra, obsMaoObra, planBloqueado,
     sugestaoMarkupAtivo = false, sugestaoMarkup = null, sugestaoMarkupCarregando = false,
@@ -374,31 +373,6 @@ export function PrecoTabela(props: {
               <td className="py-2 pl-2 text-xs text-muted-foreground">{!podeVerPrecoAtacado ? "sem permissão para ver o preço de atacado" : <>preço digitado direto (sem markup){!podeEditarPrecoAtacado ? " · sem permissão para editar" : atacadoFechado ? " · preço fechado — reabra para alterar" : ""}</>}</td>
             </tr>
           )}
-          <tr className="border-t">
-            <td className="py-2 pr-3">Consumo de tecido</td>
-            <td className="py-2 px-2 text-right text-muted-foreground">—</td>
-            <td className="py-2 px-2 text-right">
-              {seloCusto !== "estimado" ? (
-                <span className="tabular-nums">{consumoRealBOM > 0 ? `${fmtNum(consumoRealBOM)} m` : "—"}</span>
-              ) : (
-                <NumberInput
-                  className="ml-auto h-8 w-28 text-right tabular-nums"
-                  value={consumo ?? (consumoRealBOM > 0 ? consumoRealBOM : "")}
-                  placeholder={consumoRealBOM > 0 ? fmtNum(consumoRealBOM) : "0"}
-                  data-colab-path="consumo_tecido"
-                  // P-53 A (fix 1, I-1a): grava em custo_simulado (SÓ do Planejamento) — fieldset não entra em
-                  // <tbody>, trava por `disabled` como o resto do arquivo já faz (comentário ~:333).
-                  // Reforço de segurança S6 (B4): a estimativa é custo — exige EDITAR a seção de custos do Planejamento.
-                  disabled={planBloqueado || !podeEditarCustos}
-                  onChange={(e) => onConsumo(e.target.value)}
-                />
-              )}
-            </td>
-            <td className="py-2 pl-2 text-xs text-muted-foreground">
-              {precoTecidoM > 0 ? (podeVerCustos ? `× ${brl(precoTecidoM)}/m` : "× preço/m") : "sem tecido planejado"}{consumoRealBOM > 0 && consumo == null ? " · vem do Desenvolvimento" : ""}
-            </td>
-          </tr>
-
           {/* ── PARTE 3: M.O. por faixa (opt-in via Config markup_analise_faixa) — logo depois de Preços
               (pedido do dono 25/set: "deveria ficar junto de preços e custos"; ficava no fim da tabela,
               as linhas Ideal/Máximo atrás da barra de ações até rolar).
@@ -453,8 +427,8 @@ export function PrecoTabela(props: {
               <tr className="border-t">
                 <td className="py-2 pr-3">Tecido</td>
                 <td className="py-2 px-2 text-right text-muted-foreground">—</td>
-                <td className="py-2 px-2 text-right tabular-nums">{podeVerCustos && tecidoEstimado > 0 ? brl(tecidoEstimado) : "—"}</td>
-                <td className="py-2 pl-2 text-xs text-muted-foreground">{seloBadge} consumo × preço/m</td>
+                <td className="py-2 px-2 text-right tabular-nums">—</td>
+                <td className="py-2 pl-2 text-xs text-muted-foreground">{seloBadge} soma dos tecidos da ficha</td>
               </tr>
               <tr className="border-t">
                 <td className="py-2 pr-3 whitespace-nowrap">Materiais <span className="text-[11px] italic text-muted-foreground">aviamentos &amp; insumos</span></td>
@@ -465,8 +439,7 @@ export function PrecoTabela(props: {
                     value={aviamento ?? ""}
                     placeholder="0,00"
                     data-colab-path="custo_aviamento"
-                    // P-53 A (fix 1, I-1a): grava em custo_simulado (SÓ do Planejamento) — mesma trava do
-                    // Consumo de tecido acima (+ S6 B4: exige editar a seção de custos).
+                    // P-53 A (fix 1, I-1a): grava em custo_simulado (SÓ do Planejamento) + S6 B4: exige editar a seção de custos.
                     disabled={planBloqueado || !podeEditarCustos}
                     onChange={(e) => onAviamento(e.target.value)}
                   />

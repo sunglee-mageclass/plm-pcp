@@ -64,12 +64,12 @@ describe("Sheet do Planejamento trava POR SEÇÃO pelas 2 permissões (P-53 A) �
     expect(INFO_GERAIS).toMatch(/compartilhadoBloqueado/);
   });
 
-  // Fix 1 (I-1a) — Consumo de tecido/Materiais (custo_simulado) travam com planBloqueado.
-  it("PrecoTabela recebe planBloqueado e desabilita os 2 inputs de custo_simulado", () => {
+  // Fix 1 (I-1a) — Materiais (custo_simulado) trava com planBloqueado (Consumo de tecido saiu no Deploy C).
+  it("PrecoTabela recebe planBloqueado e desabilita o input de custo_simulado", () => {
     expect(DETALHE).toMatch(/<PrecoTabela[\s\S]*?planBloqueado=\{perm\.planBloqueado\}/);
-    // Reforço de segurança S6 (B4): os 2 inputs também exigem editar a seção de custos (`|| !podeEditarCustos`)
+    // Reforço de segurança S6 (B4): o input também exige editar a seção de custos (`|| !podeEditarCustos`)
     const usos = (PRECO_TABELA.match(/disabled=\{planBloqueado(?: \|\| !podeEditarCustos)?\}/g) ?? []).length;
-    expect(usos).toBeGreaterThanOrEqual(2);
+    expect(usos).toBeGreaterThanOrEqual(1);
   });
 
   // Fix 1 (I-1b/c) — markups + preços fixos da revenda travam com planBloqueado.

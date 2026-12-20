@@ -546,22 +546,6 @@ function PlanejamentoDetailConteudo({
     },
   });
 
-  // Consumo real do BOM (Desenvolvimento/CAD) por artigo — alimenta o pré-preenchimento
-  // do consumo na Simulação de custo quando o modelo já avançou.
-  const { data: bomTecidos = [] } = useQuery({
-    queryKey: ["modelo-tecidos-consumo", modeloId],
-    enabled: !!modeloId,
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("modelo_tecidos")
-        .select("artigo_id, consumo")
-        .eq("modelo_id", modeloId as string)
-        .eq("tipo", "tecido");
-      if (error) throw error;
-      return (data ?? []) as { artigo_id: string | null; consumo: number | null }[];
-    },
-  });
-
   // Cálculo de preço (seção "Preço e Custos"). F3.2 (decisão F3 #6): o `precoInfo` foi para DEPOIS da estimativa
   // — o custo-base agora é real › previsto do BOM › estimativa (ver `custoBase` mais abaixo).
   const custoReal = !!custoData?.confirmado;
@@ -635,27 +619,13 @@ function PlanejamentoDetailConteudo({
     ? { min: linhaSetor.markup_min, ideal: linhaSetor.markup, max: linhaSetor.markup_max }
     : null;
 
-  // Custo ESTIMADO (alimenta a seção Preço enquanto o BOM não confirma — a antiga "Simulação de
-  // custo" foi absorvida ali, set/2026). Definido AQUI (antes das faixas) porque o materiais das
-  // faixas, no modo estimado, sai daqui. Tecido: preço/m = o TECIDO PLANEJADO MAIS CARO (auto do
-  // cadastro); consumo = override do usuário (`custo_simulado.consumo_tecido`), senão o consumo
-  // REAL do BOM (editável na tabela Preço). Aviamento = manual (`custo_simulado.aviamento`, vira o
-  // "Materiais" estimado). M.O. = `maoObraDevLive` (Σ do rascunho, ao vivo). `simCalc.total` =
-  // tecido + aviamento + M.O.; o "Custo total" estimado da tabela = isso + custos adicionais (`estimativaBase` abaixo).
-  const tecidoMaisCaro = draft.tecidos_planejados
-    .map((id) => artigos.find((a) => a.id === id))
-    .filter((a): a is ArtigoOpt => !!a)
-    .reduce<ArtigoOpt | null>((best, a) => ((Number(a.preco_por_metro) || 0) > (Number(best?.preco_por_metro) || 0) ? a : best), null);
-  const precoTecidoM = Number(tecidoMaisCaro?.preco_por_metro) || 0;
-  const consumoRealBOM = tecidoMaisCaro
-    ? Number(bomTecidos.find((t) => t.artigo_id === tecidoMaisCaro.id)?.consumo) || 0
-    : 0;
-  const consumoOverride = draft.custo_simulado.consumo_tecido ?? null;
-  const consumoUsado = consumoOverride ?? consumoRealBOM;
+  // Custo ESTIMADO (alimenta a seção Preço enquanto o BOM não tem materiais — a antiga "Simulação de
+  // custo" foi absorvida ali, set/2026). Deploy C (decisão do dono): a linha "Consumo de tecido" saiu
+  // inteira de Preço e Custos; o custo de tecido vem sempre da soma dos tecidos da ficha (previsto) ou
+  // do CAD (real). No estimado entram aviamento manual (`custo_simulado.aviamento`), M.O. ao vivo e
+  // custos adicionais (`estimativaBase` abaixo).
   const maoObraUsado = maoObraDevLive > 0 ? maoObraDevLive : null;
   const simCalc = custoSimulado({
-    consumo_tecido: consumoUsado,
-    preco_tecido_m: precoTecidoM,
     aviamento: draft.custo_simulado.aviamento,
     mao_obra: maoObraUsado,
   });
@@ -2450,24 +2420,18 @@ function PlanejamentoDetailConteudo({
               // ⧉ pra etapa dona, NUNCA campo travado. Só "Preço para venda" é campo desta
               // tela (nasce vazio, placeholder = sugerido — §D). Nada de dado/RPC muda: são
               // os MESMOS valores (custo/markup/preco/precoSug/markupReal), só a apresentação.
-              // Seção Preço TABULADA + FUNDIDA (set/2026): a antiga "Simulação de custo" foi
-              // ABSORVIDA aqui (não existe mais como seção à parte). Tabela em 3 partes (Preços ·
-              // Custos · M.O. por faixa), colunas Descrição · Markup · Valores · Obs. Coluna Valores
-              // = só NÚMEROS; todo contexto (selo estimado/real, badge de faixa da M.O., histórico,
-              // fórmula) vai na Obs. Preços digitáveis: Preço de venda + Consumo de tecido (vem do
-              // Dev; migra o `custo_simulado.consumo_tecido`). Custos: enquanto o BOM não confirma
-              // (estimado), Tecido = consumo×preço/m + Materiais editável (= aviamento, migra
-              // `custo_simulado.aviamento`) + M.O. do Dev; quando confirma (real), vira Materiais
-              // real + M.O. real do BOM. F3.6: a Mão de obra (MaoObraEditor) mora DENTRO desta tabela — não é mais
-              // seção própria (slots `blocoMaoObra`/`obsMaoObra`, logo abaixo da linha "Mão de obra"/"Custo total").
+              // Seção Preço TABULADA + FUNDIDA (set/2026): tabela em 3 partes (Preços · M.O. por faixa ·
+              // Custos), colunas Descrição · Markup · Valores · Obs. Coluna Valores = só NÚMEROS; todo
+              // contexto (selo estimado/previsto/real, badge de faixa da M.O., histórico, fórmula) vai na
+              // Obs. Deploy C: a linha "Consumo de tecido" saiu; o custo de tecido vem sempre da soma dos
+              // tecidos da ficha/CAD. F3.6: a Mão de obra (MaoObraEditor) mora DENTRO desta tabela
+              // (slots `blocoMaoObra`/`obsMaoObra`, logo abaixo da linha "Mão de obra"/"Custo total").
               <PrecoTabela
                 markupReal={markupReal} precoSug={precoSug} precoBase={precoBaseMO} precoDigitado={precoVendaDigitado}
                 draftPrecoVenda={draft.preco_venda}
                 onPrecoVenda={(v) => setDraftTracked((d) => ({ ...d, preco_venda: numOr0(v) > 0 ? Number(v) : null }))}
                 seloCusto={custoBase.selo} custoBase={custo}
-                consumo={consumoOverride} consumoRealBOM={consumoRealBOM} precoTecidoM={precoTecidoM} tecidoEstimado={simCalc.tecido}
                 aviamento={draft.custo_simulado.aviamento ?? null} maoObraDev={maoObraDevLive}
-                onConsumo={(v) => setSim({ consumo_tecido: numOr0(v) > 0 ? Number(v) : null })}
                 onAviamento={(v) => setSim({ aviamento: numOr0(v) > 0 ? Number(v) : null })}
                 materiaisBase={materiaisSetor} custoPrevisto={custoPrevisto}
                 // Fix pós-rebase (item 7) — Σ dos custos adicionais (entra no estimado): linha só-leitura quando não há a ficha.
@@ -2476,7 +2440,7 @@ function PlanejamentoDetailConteudo({
                 moMin={moMin} moIdeal={moIdeal} moMax={moMax} moStatusFaixa={moStatusFaixa}
                 // Fix round 4 (item 2) — `veCustos` (união das 2 permissões, decisão F3 #2) no lugar de
                 // `podeVerCustos` sozinho: a Parte 3 (M.O. por faixa) da tabela é gated por esta prop.
-                // Custo FECHADO: as 2 estimativas editáveis (consumo/aviamento → `custo_simulado`) também travam (somem do poder de editar custos).
+                // Custo FECHADO: a estimativa editável (aviamento → `custo_simulado`) também trava.
                 podeVerCustos={veCustos} podeVerPreco={veVarejo} podeEditarCustos={podeEditarCustos && !custoFechado} podeEditarPreco={podeEditarPreco} markupFaixaOn={markupFaixaOn}
                 travaPrecoVenda={travaIntegracao.has("preco_venda")} travaPrecoAnterior={travaIntegracao.has("preco_anterior")}
                 precoVendaFechado={varejoFechado}
