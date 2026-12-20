@@ -46,8 +46,8 @@ describe.skipIf(!ehBancoLocal())("exportar_produtos - coluna lancamento", () => 
       expect(chaves[i + 1], "lancamento tem de vir logo depois de lancado").toBe("lancamento");
       expect(chaves.filter((k) => k === "lancamento")).toHaveLength(1);
       // sem a nova, e exatamente o catalogo de antes (mesma ordem, nada removido/duplicado)
-      // (a frente Status/Lacrado/Molde, 20261230110000, acrescenta status_planejamento/lacrado/molde ao v_catalogo: aqui só importa o resto)
-      expect(chaves.filter((k) => k !== "lancamento" && !["status_planejamento", "lacrado", "molde"].includes(k))).toEqual(CATALOGO_ANTES);
+      // (a frente Status/Lacrado/Molde, 20261230110000, acrescenta status_planejamento/lacrado/molde; Deploy C Item 2, 20261231830000, acrescenta tonalidade ao v_catalogo: aqui só importa o resto)
+      expect(chaves.filter((k) => k !== "lancamento" && !["status_planejamento", "lacrado", "molde", "tonalidade"].includes(k))).toEqual(CATALOGO_ANTES);
       expect(CATALOGO_ANTES).toHaveLength(54);
       // o WHEN existe uma unica vez
       expect(def.match(/WHEN 'lancamento' THEN/g) ?? []).toHaveLength(1);

@@ -124,8 +124,12 @@ async function semear(c: Client, opts: { versoes?: boolean } = {}): Promise<Ids>
   const rosa = await id("insert into cores(tenant_id,nome) values ($1,'ZZ Rosa') returning id", [
     T,
   ]);
+  const temTon = (await um<{ ok: boolean }>(c,
+    "select exists (select 1 from information_schema.columns where table_schema='public' and table_name='cores_apelido' and column_name='tonalidade') as ok")).ok;
   const apel = await id(
-    "insert into cores_apelido(tenant_id,nome,cor_base_id) values ($1,'ZZ Rosa Pink',$2) returning id",
+    temTon
+      ? "insert into cores_apelido(tenant_id,nome,cor_base_id,tonalidade) values ($1,'ZZ Rosa Pink',$2,'claro') returning id"
+      : "insert into cores_apelido(tenant_id,nome,cor_base_id) values ($1,'ZZ Rosa Pink',$2) returning id",
     [T, rosa],
   );
   const catTec = await id(

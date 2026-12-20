@@ -108,7 +108,7 @@ const ordem = (k: string) => CAMPOS_EXPORT.findIndex((c) => c.key === k);
 const noCatalogo = (ks: string[]) => [...ks].sort((a, b) => ordem(a) - ordem(b));
 
 // Colunas do produto que SÓ valem em um nível (catálogo: `niveis`).
-const SO_COR = ["cor_base", "cor_apelido", "shooting_status", "shooting_data"];
+const SO_COR = ["cor_base", "cor_apelido", "tonalidade", "shooting_status", "shooting_data"];
 const SO_SKU = ["servico_nome", "servico_fornecedor", "servico_valor", "servico_status"];
 
 describe("ordem do diálogo", () => {
@@ -411,9 +411,9 @@ describe("etiquetas ao lado do rótulo", () => {
 describe("contador 'X de Y colunas marcadas' (só as visíveis)", () => {
   const contador = (d: ParentNode) => d.querySelector('[data-testid="contador-colunas"]')?.textContent;
 
-  it("nada marcado: 0 de 56 (união dos 2 níveis, sem Tamanho e sem Preço do conjunto)", async () => {
+  it("nada marcado: 0 de 57 (união dos 2 níveis, sem Tamanho e sem Preço do conjunto)", async () => {
     const d = await abrirConfig(await montar());
-    expect(contador(d)).toBe("0 de 56 colunas marcadas");
+    expect(contador(d)).toBe("0 de 57 colunas marcadas");
   });
 
   it("conta só as marcadas visíveis; a oculta marcada não entra nem em X nem em Y", async () => {
@@ -422,9 +422,9 @@ describe("contador 'X de Y colunas marcadas' (só as visíveis)", () => {
     const d = await abrirConfig(await montar());
     expect(contador(d)).toBe("2 de 52 colunas marcadas");
     await clicar(caixaNivel(d, "2")); // + Até cor: "cor_base" volta a ser visível e conta
-    expect(contador(d)).toBe("3 de 56 colunas marcadas");
+    expect(contador(d)).toBe("3 de 57 colunas marcadas");
     await clicar(botaoPorTexto(d, /^marcar tudo$/i));
-    expect(contador(d)).toBe("56 de 56 colunas marcadas");
+    expect(contador(d)).toBe("57 de 57 colunas marcadas");
   });
 });
 
@@ -435,7 +435,7 @@ describe("dica sob os níveis: 'Com o outro nível também aparecem: …'", () =
     semearProduto(["nome"], ["1"]);
     respostasProduto();
     const d = await abrirConfig(await montar());
-    expect(dica(d)).toBe("Com o outro nível também aparecem: Cor base, Cor apelido, Shooting, Data de shooting.");
+    expect(dica(d)).toBe("Com o outro nível também aparecem: Cor base, Cor apelido, Tonalidade, Shooting, Data de shooting.");
     await clicar(caixaNivel(d, "2"));
     expect(dica(d)).toBeNull();
     await clicar(caixaNivel(d, "1"));
@@ -457,7 +457,7 @@ describe("dica sob os níveis: 'Com o outro nível também aparecem: …'", () =
     semear("tecido", "niveis", ["1"]);
     rpc.mockImplementation(async (nome: string) => (nome === "exportar_tecidos" ? { data: { colunas: ["nome"], total: 1, niveis: { "1": [{ nome: "x" }] } }, error: null } : { data: null, error: null }));
     const d = await abrirConfig(await montar());
-    expect(dica(d)).toBe("Com o outro nível também aparecem: Cor base, Cor apelido, Código da variante.");
+    expect(dica(d)).toBe("Com o outro nível também aparecem: Cor base, Cor apelido, Tonalidade, Código da variante.");
   });
 });
 

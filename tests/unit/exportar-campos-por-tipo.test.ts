@@ -76,48 +76,48 @@ const TECIDO_ENTRADA: [string, string, string][] = [
 ];
 
 describe("catalogos de export por tipo", () => {
-  it("TECIDO: chaves exatas (as 16 de antes + `tipo` na posição 13 + as 12 de OC/estoque/CQ/compras + `oc_numero_pedido` + as 5 da Entrada no fim, nessa ordem) e soVariante", () => {
+  it("TECIDO: chaves exatas (as 16 de antes + `tipo` + `tonalidade` + as 12 de OC/estoque/CQ/compras + `oc_numero_pedido` + as 5 da Entrada no fim, nessa ordem) e soVariante", () => {
     expect(CAMPOS_TECIDO.map((c) => c.key)).toEqual([
       "nome","unidade","composicao","rendimento","ncm","preco","preco_por_metro","largura","fornecedor","mes","ano",
-      "categorias","subcategoria_tecido","tipo","cor_base","cor_apelido","codigo_variante",
+      "categorias","subcategoria_tecido","tipo","cor_base","cor_apelido","tonalidade","codigo_variante",
       "oc_pedido_m","oc_recebido_m","oc_a_receber_m","est_fisico_m","est_previsto_m","est_reservado_m",
       "cq_ok_m","cq_pendente_m","cq_alerta_m","oc_qtd","oc_cancelado_m","oc_ultima_entrega","oc_numero_pedido",
       "oc_entrada","oc_entrada_colecao","oc_entrada_subcolecao","oc_entrada_mes","oc_entrada_ano",
     ]);
-    expect(CAMPOS_TECIDO).toHaveLength(35);
-    expect(CAMPOS_TECIDO.at(-1)!.key).toBe("oc_entrada_ano"); // no FIM (a 35ª): o mesmo lugar do v_catalogo da 20261231260000
-    expect(CAMPOS_TECIDO.at(-6)!.key).toBe("oc_numero_pedido"); // o Nº do pedido (a 30ª) vem logo antes das 5 da Entrada
+    expect(CAMPOS_TECIDO).toHaveLength(36);
+    expect(CAMPOS_TECIDO.at(-1)!.key).toBe("oc_entrada_ano"); // no FIM (a 36ª): o mesmo lugar do v_catalogo
+    expect(CAMPOS_TECIDO.at(-6)!.key).toBe("oc_numero_pedido"); // o Nº do pedido vem logo antes das 5 da Entrada
     expect(CAMPOS_TECIDO.map((c) => c.key).indexOf("tipo")).toBe(13); // logo depois de subcategoria_tecido (D2 do plano)
     // `oc_pedido_m` fica no catálogo (o servidor a aceita e o anti-drift compara todas as chaves) mas é OCULTA na tela: a única com `oculto`
     expect(CAMPOS_TECIDO.filter((c) => c.oculto).map((c) => c.key)).toEqual(["oc_pedido_m"]);
     // as 12 valem nos DOIS niveis (nivel 1 = total do artigo; nivel 2 = por variante, e a linha-pai tambem e o total): nenhuma e soVariante nem tem `niveis`
-    expect(CAMPOS_TECIDO.filter((c) => c.soVariante).map((c) => c.key)).toEqual(["cor_base","cor_apelido","codigo_variante"]);
+    expect(CAMPOS_TECIDO.filter((c) => c.soVariante).map((c) => c.key)).toEqual(["cor_base","cor_apelido","tonalidade","codigo_variante"]);
     for (const [key] of [...TECIDO_NOVAS, TECIDO_PEDIDO, ...TECIDO_ENTRADA]) {
       const c = CAMPOS_TECIDO.find((x) => x.key === key)!;
       expect(c.soVariante, key).toBe(false);
       expect(c.niveis, key).toBeUndefined();
     }
   });
-  it("TECIDO: rotulo e grupo (OC / Estoque / CQ / Compras) das 12 novas + Nº do pedido + as 5 da Entrada, exatos; as 16 de antes + `tipo` ficam no grupo 'Cadastro'", () => {
-    const novas = CAMPOS_TECIDO.slice(17);
+  it("TECIDO: rotulo e grupo (OC / Estoque / CQ / Compras) das 12 novas + Nº do pedido + as 5 da Entrada, exatos; as de antes + `tipo` + `tonalidade` ficam no grupo 'Cadastro'", () => {
+    const novas = CAMPOS_TECIDO.slice(18);
     expect(novas.map((c) => [c.key, c.rotulo, c.grupo])).toEqual([...TECIDO_NOVAS, TECIDO_PEDIDO, ...TECIDO_ENTRADA]);
     expect(CAMPOS_TECIDO.filter((c) => c.grupo === "Compras").map((c) => c.key)).toEqual([
       "oc_qtd", "oc_cancelado_m", "oc_ultima_entrega", "oc_numero_pedido", "oc_entrada", "oc_entrada_colecao", "oc_entrada_subcolecao", "oc_entrada_mes", "oc_entrada_ano",
     ]);
-    for (const c of CAMPOS_TECIDO.slice(0, 17)) expect(c.grupo, c.key).toBe("Cadastro");
+    for (const c of CAMPOS_TECIDO.slice(0, 18)) expect(c.grupo, c.key).toBe("Cadastro");
     const tipo = CAMPOS_TECIDO.find((c) => c.key === "tipo")!;
     expect([tipo.rotulo, tipo.soVariante, tipo.niveis, tipo.oculto]).toEqual(["Tipo", false, undefined, undefined]); // vale nos 2 níveis
     // rotulos unicos (a tela e o cabecalho do arquivo se leem por eles)
     const rotulos = CAMPOS_TECIDO.map((c) => c.rotulo);
     expect(new Set(rotulos).size).toBe(rotulos.length);
   });
-  it("AVIAMENTO: 'nome' presente (vem de codigo_nome no SQL) e soVariante", () => {
+  it("AVIAMENTO: 'nome' presente (vem de codigo_nome no SQL) e soVariante (com tonalidade)", () => {
     expect(CAMPOS_AVIAMENTO.map((c) => c.key)).toEqual([
       "nome","codigo","ncm","composicao","preco","categoria","subcategoria","material","fornecedor",
-      "cor_base_cab","cor_apelido_cab","cor_base","cor_apelido","codigo_variante","preco_variante",
+      "cor_base_cab","cor_apelido_cab","cor_base","cor_apelido","tonalidade","codigo_variante","preco_variante",
     ]);
     expect(CAMPOS_AVIAMENTO.filter((c) => c.soVariante).map((c) => c.key))
-      .toEqual(["cor_base","cor_apelido","codigo_variante","preco_variante"]);
+      .toEqual(["cor_base","cor_apelido","tonalidade","codigo_variante","preco_variante"]);
   });
   it("INSUMO: cor x tamanho (sem apelido)", () => {
     expect(CAMPOS_INSUMO.map((c) => c.key)).toEqual([
@@ -136,22 +136,23 @@ describe("catalogos de export por tipo", () => {
     }
   });
 
-  it("anti-drift do TECIDO le a migration da Entrada da OC (20261231260000) ou mais nova; 35 chaves (inclusive a `oc_pedido_m`, oculta no TS); sem repeticao; as 16 de antes + tipo primeiro; as 5 da Entrada por ultimo", () => {
+  it("anti-drift do TECIDO le a migration da Tonalidade (20261231830000) ou mais nova; 36 chaves (inclusive a `oc_pedido_m`, oculta no TS); sem repeticao; as 18 de cadastro primeiro; as 5 da Entrada por ultimo", () => {
     const { arquivo, chaves } = vCatalogo("tecidos");
-    expect(arquivo >= "20261231260000_exportar_tecido_entrada.sql", `migration mais nova lida: ${arquivo}`).toBe(true);
-    expect(chaves).toHaveLength(35);
-    expect(new Set(chaves).size).toBe(35);
-    expect(chaves.slice(0, 17)).toEqual(CAMPOS_TECIDO.slice(0, 17).map((c) => c.key));
+    expect(arquivo >= "20261231830000_tonalidade_exportar_relatorio.sql", `migration mais nova lida: ${arquivo}`).toBe(true);
+    expect(chaves).toHaveLength(36);
+    expect(new Set(chaves).size).toBe(36);
+    expect(chaves.slice(0, 18)).toEqual(CAMPOS_TECIDO.slice(0, 18).map((c) => c.key));
     expect(chaves[13]).toBe("tipo");
-    expect(chaves.slice(17)).toEqual([...TECIDO_NOVAS, TECIDO_PEDIDO, ...TECIDO_ENTRADA].map(([k]) => k));
+    expect(chaves[16]).toBe("tonalidade");
+    expect(chaves.slice(18)).toEqual([...TECIDO_NOVAS, TECIDO_PEDIDO, ...TECIDO_ENTRADA].map(([k]) => k));
     expect(chaves.at(-1)).toBe("oc_entrada_ano");
     expect(chaves.at(-6)).toBe("oc_numero_pedido");
     // a oculta continua NO catalogo SQL (o servidor a aceita): o anti-drift acima compara todas as chaves, inclusive ela
     expect(chaves).toContain("oc_pedido_m");
   });
 
-  it("AVIAMENTO e INSUMO seguem lendo a migration que os criou (20261212100000): nenhuma mais nova os redefine", () => {
-    expect(migracaoMaisNova("aviamentos").arquivo).toBe("20261212100000_exportar_por_tipo.sql");
+  it("AVIAMENTO le a migration da Tonalidade (20261231830000) e INSUMO segue na 20261212100000", () => {
+    expect(migracaoMaisNova("aviamentos").arquivo).toBe("20261231830000_tonalidade_exportar_relatorio.sql");
     expect(migracaoMaisNova("insumos").arquivo).toBe("20261212100000_exportar_por_tipo.sql");
   });
 

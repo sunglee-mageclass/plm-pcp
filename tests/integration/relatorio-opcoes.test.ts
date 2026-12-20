@@ -27,6 +27,7 @@ const LISTAS = [
   "estilistas",
   "etapas",
   "origens",
+  "tonalidades",
 ] as const;
 
 async function viva(c: Client): Promise<void> {
@@ -120,6 +121,13 @@ describe.skipIf(!hasDb || !LOCAL)("relatorio_opcoes (Task 4)", () => {
         { id: "interno", nome: "Interno" },
         { id: "revenda", nome: "Revenda" },
         { id: "importado", nome: "Importado" },
+      ]);
+      // tonalidades: lista fixa (Deploy C Item 2)
+      expect(j.tonalidades).toEqual([
+        { id: "claro", nome: "Claro" },
+        { id: "medio", nome: "Médio" },
+        { id: "escuro", nome: "Escuro" },
+        { id: "__sem__", nome: "Sem tonalidade" },
       ]);
       // etapas = colunas do kanban da loja (key + rótulo), na ordem do board
       const kb = await c.query(

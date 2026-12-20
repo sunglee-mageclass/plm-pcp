@@ -45,13 +45,13 @@ describe.skipIf(!hasDb || !LOCAL)("relatorio: catalogo SQL == TS", () => {
     });
   });
 
-  it("lista os 12 filtros da spec e não expõe fragmentos SQL", async () => {
+  it("lista os 13 filtros da spec (inclui tonalidades) e não expõe fragmentos SQL", async () => {
     await withTx(async (c) => {
       await viva(c);
       const cat = (await um<{ j: Cat }>(c, "select public._relatorio_catalogo() j")).j;
       expect(cat.filtros).toEqual([
         "periodo", "colecoes", "subcolecoes", "origens", "linhas", "grupos", "categorias", "estilistas",
-        "etapas", "lancado", "incluir_reprovados", "versoes",
+        "etapas", "tonalidades", "lancado", "incluir_reprovados", "versoes",
       ]);
       for (const d of cat.dimensoes) expect(Object.keys(d).sort()).toEqual(["card", "key", "rotulo", "tipo"]);
       for (const m of cat.medidas) expect(Object.keys(m).sort()).toEqual(["gate", "key", "rotulo"]);

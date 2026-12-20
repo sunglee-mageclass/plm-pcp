@@ -369,7 +369,14 @@ export async function cor(c: Client, nome: string, sigla: string): Promise<strin
   return (await um<{ id: string }>(c,
     `INSERT INTO public.cores (tenant_id, nome, sigla_sku) VALUES ($1, $2, $3) RETURNING id`, [T, nome, sigla])).id;
 }
-export async function apelido(c: Client, corId: string, nome: string, sigla: string): Promise<string> {
+export async function apelido(c: Client, corId: string, nome: string, sigla: string, tonalidade: "claro" | "medio" | "escuro" = "medio"): Promise<string> {
+  const temTon = (await um<{ ok: boolean }>(c,
+    `SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='cores_apelido' AND column_name='tonalidade') AS ok`)).ok;
+  if (temTon) {
+    return (await um<{ id: string }>(c,
+      `INSERT INTO public.cores_apelido (tenant_id, nome, cor_base_id, sigla_sku, tonalidade) VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+      [T, nome, corId, sigla, tonalidade])).id;
+  }
   return (await um<{ id: string }>(c,
     `INSERT INTO public.cores_apelido (tenant_id, nome, cor_base_id, sigla_sku) VALUES ($1, $2, $3, $4) RETURNING id`,
     [T, nome, corId, sigla])).id;

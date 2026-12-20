@@ -40,8 +40,8 @@ describe("catálogo do produto agrupado (como a tela agrupa: só as colunas VIS�
     ]);
     const keys = grupos.flatMap((g) => g.campos.map((k) => k.key));
     expect(new Set(keys).size).toBe(keys.length);
-    // 58 do catálogo - tamanho (só nível 3) - preco_conjunto (recurso desligado)
-    expect(keys).toHaveLength(56);
+    // 59 do catálogo - tamanho (só nível 3) - preco_conjunto (recurso desligado)
+    expect(keys).toHaveLength(57);
   });
   it("campos-chave nos grupos certos (servicos_total no resumo)", () => {
     const de = (k: string) => grupos.find((g) => g.campos.some((x) => x.key === k))?.grupo;
@@ -52,9 +52,9 @@ describe("catálogo do produto agrupado (como a tela agrupa: só as colunas VIS�
     expect(de("lancamento")).toBe("Fluxo");
     expect(de("ncm")).toBe("Dimensões e SEO");
   });
-  it("Cor base e Cor apelido moram no grupo 'Cor' (o bloco 'Campos de variante' saiu); toda coluna visível do produto tem grupo", () => {
-    for (const k of ["cor_base", "cor_apelido"]) expect(CAMPOS_EXPORT.find((x) => x.key === k)?.grupo).toBe("Cor");
-    expect(grupos.find((g) => g.grupo === "Cor")?.campos.map((c) => c.key)).toEqual(["cor_base", "cor_apelido"]);
+  it("Cor base, Cor apelido e Tonalidade moram no grupo 'Cor' (o bloco 'Campos de variante' saiu); toda coluna visível do produto tem grupo", () => {
+    for (const k of ["cor_base", "cor_apelido", "tonalidade"]) expect(CAMPOS_EXPORT.find((x) => x.key === k)?.grupo).toBe("Cor");
+    expect(grupos.find((g) => g.grupo === "Cor")?.campos.map((c) => c.key)).toEqual(["cor_base", "cor_apelido", "tonalidade"]);
     expect(visiveis.every((x) => x.grupo !== undefined)).toBe(true); // nenhum campo cai no grupo "Colunas" no produto
     // 'tamanho' (nunca visível) é o único sem grupo
     expect(CAMPOS_EXPORT.filter((x) => x.grupo === undefined).map((x) => x.key)).toEqual(["tamanho"]);
@@ -73,10 +73,10 @@ describe("catálogo do produto agrupado (como a tela agrupa: só as colunas VIS�
 });
 
 describe("tecido: seções Cadastro / OC / Estoque / CQ / Compras (as 12 colunas de OC/estoque/CQ/compras ganharam grupo; o Nº do pedido, a 13ª, entra em Compras)", () => {
-  it("2 níveis: 5 grupos na ordem do catálogo; Cadastro = as 16 de antes + Tipo (com as 3 de variante, etiqueta 'só variante'); OC tem 2 (o Pedido é oculto), Estoque e CQ têm 3 colunas e Compras 9 (com o Nº do pedido e as 5 da Entrada da OC)", () => {
+  it("2 níveis: 5 grupos na ordem do catálogo; Cadastro = as 16 de antes + Tipo + Tonalidade (com as 4 de variante, etiqueta 'só variante'); OC tem 2 (o Pedido é oculto), Estoque e CQ têm 3 colunas e Compras 9 (com o Nº do pedido e as 5 da Entrada da OC)", () => {
     const r = agruparPorGrupo(camposVisiveis(CAMPOS_TECIDO, ["1", "2"], ["1", "2"]));
     expect(r.map((g) => g.grupo)).toEqual(["Cadastro", "OC", "Estoque", "CQ", "Compras"]);
-    expect(r.map((g) => g.campos.length)).toEqual([17, 2, 3, 3, 9]);
+    expect(r.map((g) => g.campos.length)).toEqual([18, 2, 3, 3, 9]);
     expect(r.flatMap((g) => g.campos.map((k) => k.key))).toEqual(CAMPOS_TECIDO.filter((x) => !x.oculto).map((k) => k.key)); // nada visível se perde, mesma ordem
   });
   it("só o nível 1: continuam os 5 grupos; só o Cadastro perde as colunas de variante (as 12 novas valem nos 2 níveis)", () => {
