@@ -1,0 +1,167 @@
+# pins.txt — gerado por ./repin.sh (não editar à mão). Deploy C: SITE_REF + sha256 dos 16 arquivos SQL/passo0 + EXPECT além do 65º (96787da0).
+SITE_REF b78d9fa7
+FILE supabase/migrations/20261231800000_empresas_sigla_sku.sql 5ef67af894ccc24ee16caa9f9be64b25d13ea35bb940e62189e9df0682f04c05
+FILE supabase/migrations/20261231810000_sku_parte_fornecedor.sql 321f92de0d2b66a45fb17892bc3968eaf7232bc5248ac3af722ac84b616e8013
+FILE supabase/migrations/20261231820000_cores_apelido_tonalidade.sql 33cc32245777e204d1158b814b5db0a8c7651391f54c72258d3eb61a5041061b
+FILE supabase/migrations/20261231830000_tonalidade_exportar_relatorio.sql 7f55c7ec5aa35944403a452e20fe946022416cd24642e61878abb3f1f8315560
+FILE supabase/migrations/20261231840000_modelos_data_lancamento_real.sql 88a9b2c0f24f2b14ebd022e277d70456847807240ba6701a8103a9287bf44306
+FILE supabase/migrations/20261231850000_data_lancamento_real_exportar_relatorio.sql 0b52d4fd81aa9de3f494d73f3fe1837f0ed1ff90da4480d6f64037f1429edcd2
+FILE supabase/rollback/20261231800000_empresas_sigla_sku_down.sql b51a4555f1081f74978499e4bd9e84950071b9e40b23c433957057431f5e69dd
+FILE supabase/rollback/20261231810000_sku_parte_fornecedor_down.sql 0fd1681b2c49e98ee7c2181aafe8308289885da5f226f17d826bc2ca47a67dcf
+FILE supabase/rollback/20261231820000_cores_apelido_tonalidade_down.sql bddfabb3a2412dbe725fbbcc0c5a49b07508934db370353e546df3544f9cda01
+FILE supabase/rollback/20261231830000_tonalidade_exportar_relatorio_down.sql 7997f13b8e92d3bfc84239e7789d709154dba50c787f5dacdbc569164acc6aec
+FILE supabase/rollback/20261231840000_modelos_data_lancamento_real_down.sql 79b973b21c3eae3d515f428b4df210b6b43147e3144dec7e6c7b8a0f73374605
+FILE supabase/rollback/20261231850000_data_lancamento_real_exportar_relatorio_down.sql d58cfad380400626975bbb982b7b878f40cd10748ccf54c1d5680a66dae4b6a2
+FILE supabase/rollback/20261231800000_empresas_sigla_sku_down_drop.sql 082dbf189892a0cc4d3d81f006420a6c3b00672f2c34abd550f52d175cf6cf43
+FILE supabase/rollback/20261231820000_cores_apelido_tonalidade_down_drop.sql bfe3881f119125a2d237193a4eb933ceee62ed4a7e9e3572c082cc21be1b5c77
+FILE supabase/rollback/20261231840000_modelos_data_lancamento_real_down_drop.sql 5fa4a3b0dd4acddcde9314ae66613428c70b7376bd12b853345cf97553f93437
+FILE savepoints/deploy-c/kit/passo0.sql cfd81b117277748f6f8849a4f16fabeeae652da71f60b35640008f63c8a5b5fa
+EXPECT .claude/agents/EQUIPES.md
+EXPECT .claude/agents/architect-system.md
+EXPECT .claude/agents/code-reviewer.md
+EXPECT .claude/agents/docs-keeper.md
+EXPECT CLAUDE.md
+EXPECT src/components/attribute-tab.tsx
+EXPECT src/components/configuracoes/FormatoSkuCard.tsx
+EXPECT src/components/dashboard/relatorio/BarraPeriodoFiltros.tsx
+EXPECT src/components/expedicao/DatasLancamentoBadges.tsx
+EXPECT src/components/importar/ComparacaoItem.tsx
+EXPECT src/components/importar/IdentificacaoCelula.tsx
+EXPECT src/components/importar/RelatorioImportacao.tsx
+EXPECT src/components/importar/TabelaAnalise.tsx
+EXPECT src/components/planejamento/BulkEditDialog.tsx
+EXPECT src/components/planejamento/PlanejamentoDetail.tsx
+EXPECT src/components/planejamento/grade/CelulaProduto.tsx
+EXPECT src/components/planejamento/grade/useProdutosGrade.ts
+EXPECT src/components/planejamento/modelo-shared.ts
+EXPECT src/components/planejamento/planejamento-detail/PrecoTabela.tsx
+EXPECT src/components/planejamento/planejamento-detail/codigos/CodigosSecao.tsx
+EXPECT src/components/planejamento/planejamento-detail/codigos/sku-card.ts
+EXPECT src/components/planejamento/planejamento-detail/corvo/useCorvo.ts
+EXPECT src/components/planejamento/planejamento-detail/ficha/selos-secoes.ts
+EXPECT src/components/planejamento/planejamento-detail/helpers.ts
+EXPECT src/components/planejamento/planejamento-detail/usePlanejamentoSave.ts
+EXPECT src/integrations/supabase/types.ts
+EXPECT src/lib/audit-legivel.ts
+EXPECT src/lib/corvo/alvos.ts
+EXPECT src/lib/corvo/permissao.ts
+EXPECT src/lib/erro-mensagem.ts
+EXPECT src/lib/exportar/campos-por-tipo.ts
+EXPECT src/lib/exportar/colunas-editaveis.ts
+EXPECT src/lib/import/atual-produto.ts
+EXPECT src/lib/import/comparar.ts
+EXPECT src/lib/import/data-iso.ts
+EXPECT src/lib/import/engine.ts
+EXPECT src/lib/import/entities/modelo.descriptor.ts
+EXPECT src/lib/import/entities/produto.descriptor.ts
+EXPECT src/lib/import/export-adapter.ts
+EXPECT src/lib/import/formato.ts
+EXPECT src/lib/import/fotos-cor/catalogo.ts
+EXPECT src/lib/import/identificacao.ts
+EXPECT src/lib/import/leitura-cadastro.ts
+EXPECT src/lib/import/leitura-planilha.ts
+EXPECT src/lib/import/relatorio-ui.ts
+EXPECT src/lib/import/shooting-envio.ts
+EXPECT src/lib/import/types.ts
+EXPECT src/lib/integracao/campos-export.ts
+EXPECT src/lib/kanban-condicoes.ts
+EXPECT src/lib/lancar.ts
+EXPECT src/lib/manual/conteudo/cadastro.ts
+EXPECT src/lib/manual/conteudo/criacao.ts
+EXPECT src/lib/manual/conteudo/financeiro-dashboard.ts
+EXPECT src/lib/manual/conteudo/outros.ts
+EXPECT src/lib/manual/conteudo/pcp-expedicao.ts
+EXPECT src/lib/produto-grade/celulas.ts
+EXPECT src/lib/produto-grade/colar-tsv.ts
+EXPECT src/lib/produto-grade/colunas.ts
+EXPECT src/lib/produto-grade/linhas.ts
+EXPECT src/lib/produto-grade/salvar.ts
+EXPECT src/lib/relatorio/catalogo.ts
+EXPECT src/lib/relatorio/config.ts
+EXPECT src/lib/relatorio/exportar.ts
+EXPECT src/lib/sku-montar.ts
+EXPECT src/lib/tonalidade.ts
+EXPECT src/routes/_authenticated/cadastro.atributos.tsx
+EXPECT src/routes/_authenticated/cadastro.importar.tsx
+EXPECT src/routes/_authenticated/cadastro.servico.tsx
+EXPECT src/routes/_authenticated/criacao.planejamento.tsx
+EXPECT src/routes/_authenticated/expedicao.lancamentos.tsx
+EXPECT supabase/migrations/20261219100000_importar_campos_produto_modelo.sql
+EXPECT supabase/migrations/20261231800000_empresas_sigla_sku.sql
+EXPECT supabase/migrations/20261231810000_sku_parte_fornecedor.sql
+EXPECT supabase/migrations/20261231820000_cores_apelido_tonalidade.sql
+EXPECT supabase/migrations/20261231830000_tonalidade_exportar_relatorio.sql
+EXPECT supabase/migrations/20261231840000_modelos_data_lancamento_real.sql
+EXPECT supabase/migrations/20261231850000_data_lancamento_real_exportar_relatorio.sql
+EXPECT supabase/rollback/20261219100000_importar_campos_produto_modelo_down.sql
+EXPECT supabase/rollback/20261231800000_empresas_sigla_sku_down.sql
+EXPECT supabase/rollback/20261231800000_empresas_sigla_sku_down_drop.sql
+EXPECT supabase/rollback/20261231810000_sku_parte_fornecedor_down.sql
+EXPECT supabase/rollback/20261231820000_cores_apelido_tonalidade_down.sql
+EXPECT supabase/rollback/20261231820000_cores_apelido_tonalidade_down_drop.sql
+EXPECT supabase/rollback/20261231830000_tonalidade_exportar_relatorio_down.sql
+EXPECT supabase/rollback/20261231840000_modelos_data_lancamento_real_down.sql
+EXPECT supabase/rollback/20261231840000_modelos_data_lancamento_real_down_drop.sql
+EXPECT supabase/rollback/20261231850000_data_lancamento_real_exportar_relatorio_down.sql
+EXPECT tests/fixtures/sku-casos.ts
+EXPECT tests/integration/corvo-quem-pode.test.ts
+EXPECT tests/integration/data-lancamento-real.test.ts
+EXPECT tests/integration/exportar-lancamento.test.ts
+EXPECT tests/integration/fornecedor-sku.test.ts
+EXPECT tests/integration/fotos-cor-catalogo-antidrift.test.ts
+EXPECT tests/integration/importar-alvo-helpers.ts
+EXPECT tests/integration/importar-campos-ampliados.test.ts
+EXPECT tests/integration/importar-duplicatas.test.ts
+EXPECT tests/integration/importar-fase-b-e2e.test.ts
+EXPECT tests/integration/importar-pg-sb.ts
+EXPECT tests/integration/integracao-helpers.ts
+EXPECT tests/integration/relatorio-catalogo.test.ts
+EXPECT tests/integration/relatorio-motor.test.ts
+EXPECT tests/integration/relatorio-opcoes.test.ts
+EXPECT tests/integration/sku-automatico.test.ts
+EXPECT tests/integration/tonalidade.test.ts
+EXPECT tests/unit/__golden__/requisitos-dialog/kanban-aberto.html
+EXPECT tests/unit/__golden__/requisitos-dialog/revenda-aberto.html
+EXPECT tests/unit/_fix_hidratacao/camada-c2-planejamento-foguete.test.ts
+EXPECT tests/unit/_fix_hidratacao/camada-c2-planejamento-lancamento.test.ts
+EXPECT tests/unit/campos-export.test.ts
+EXPECT tests/unit/corvo-alvos-fonte.test.ts
+EXPECT tests/unit/corvo-alvos.test.ts
+EXPECT tests/unit/corvo-fala.test.ts
+EXPECT tests/unit/corvo-permissao.test.ts
+EXPECT tests/unit/corvo-use-corvo.test.ts
+EXPECT tests/unit/data-lancamento-real.test.ts
+EXPECT tests/unit/exportar-agrupar-campos.test.ts
+EXPECT tests/unit/exportar-campos-por-tipo.test.ts
+EXPECT tests/unit/exportar-configurar-guiado.test.ts
+EXPECT tests/unit/exportar-dados-corpo.test.ts
+EXPECT tests/unit/exportar-tecido-colunas.test.ts
+EXPECT tests/unit/exportar-visibilidade.test.ts
+EXPECT tests/unit/fornecedor-sku.test.ts
+EXPECT tests/unit/fotos-cor-catalogo.test.ts
+EXPECT tests/unit/fotos-cor-rota-abas-render.test.ts
+EXPECT tests/unit/import-comparacao-render.test.ts
+EXPECT tests/unit/import-comparar.test.ts
+EXPECT tests/unit/import-export-adapter.test.ts
+EXPECT tests/unit/import-fake-sb.ts
+EXPECT tests/unit/import-formato.test.ts
+EXPECT tests/unit/import-massa.test.ts
+EXPECT tests/unit/import-produto.test.ts
+EXPECT tests/unit/import-shooting-envio.test.ts
+EXPECT tests/unit/kanban-auto-ui.test.ts
+EXPECT tests/unit/kanban-auto.test.ts
+EXPECT tests/unit/planejamento-codigos.test.ts
+EXPECT tests/unit/planejamento-ficha-etapa.test.ts
+EXPECT tests/unit/planejamento-ficha-mover.test.ts
+EXPECT tests/unit/planejamento-massa-lancar-data.test.ts
+EXPECT tests/unit/planejamento-permissao-secao-fonte.test.ts
+EXPECT tests/unit/planejamento-preco-atacado-interno.test.ts
+EXPECT tests/unit/planejamento-selos-secoes.test.ts
+EXPECT tests/unit/preco-exibicao-antidrift.test.ts
+EXPECT tests/unit/preco-tabela-sem-consumo.test.ts
+EXPECT tests/unit/produto-grade-linhas.test.ts
+EXPECT tests/unit/relatorio-exportar.test.ts
+EXPECT tests/unit/seg-s6-front.test.ts
+EXPECT tests/unit/sku-montar.test.ts
+EXPECT tests/unit/tonalidade.test.ts
+EXPECT tests/unit/versao-anterior-hook.test.ts
