@@ -1,0 +1,26 @@
+# Auditoria global
+
+> Leia ao mexer em: `/admin/auditoria`, `audit_log`, função nova que grava dado importante, `supabaseAdmin`, permissão `auditoria`.
+
+No ar desde o 65º (Deploy B, 20/dez/2026); a chave do autor obrigatório (`20261231690000`) está LIGADA. Desenho e plano:
+`docs/superpowers/specs/2026-12-18-auditoria-global-design.md` e `docs/superpowers/plans/2026-12-18-auditoria-global.md`. O cabeçalho de cada
+migration `20261231600000..690000` é a fonte de guardas, md5 e volta.
+
+- **Regra do dono:** toda ação (salvar, confirmar, aprovar, excluir) deixa autor e hora.
+- **Como se grava:** linha gravada no lugar = gatilho `fn_audit` (tabela nova de negócio ganha o dela); função que apaga e regrava tudo = 1 registro
+  da própria função (`_audit_evento_secao` ou `_audit_acao`), calando o gatilho só da tabela dela com `app.audit_silencio`.
+- **Autor** = `_audit_autor()`: o login; senão o cabeçalho `x-sistrama-ator` da chave de serviço; senão "Sistema (motivo)".
+- ⚠️ **Código de servidor que grava em nome de uma pessoa usa `supabaseAdminComo`** (`src/integrations/supabase/client.server.ts`), nunca o `supabaseAdmin` puro.
+  Com a 690000 ligada, gravação CRÍTICA pela chave de serviço sem autor é RECUSADA (`P0001 auditoria_sem_autor: <tabela>`). Críticas
+  (`_audit_critica`): baixa de estoque, usuários/papéis/permissões, pagar ou desfazer parcela, fechar/reabrir custo, preço ou lacrado.
+- Crítica que não consegue registrar desfaz a gravação inteira (`auditoria_obrigatoria`); a comum segue, e a falha vai para `audit_falhas`.
+- **Trocar o acesso de uma pessoa** = só `admin_trocar_acesso` (uma transação; EXECUTE só `service_role`).
+- **Leitura** só pelas RPCs (`auditoria_listar`, `auditoria_pessoas`, `auditoria_falhas_listar`, `auditoria_registrar_exportacao`). Quem não vê custo recebe o
+  valor mascarado: campo novo de dinheiro, ou número fora da lista de `_auditoria_numjson_ok`, sai oculto. Cada pessoa só vê a própria loja;
+  o super admin vê tudo.
+- **Permissão "Ver Auditoria" (`auditoria`)** só o super admin concede; papel nunca a carrega (mesma proteção da `integracao`).
+- **Volta:** `690000_down` PRIMEIRO, depois o resto pelo `volta.sh` de `savepoints/deploy-b-auditoria-baixa/kit/`. A `600000` fica (protege a chave) e
+  nenhum registro é apagado. `_down` antigo que fixa o md5 do `fn_audit` (`20261019300000`, `20261103192000`, `20261103199000`,
+  `20261231250000`) recusa enquanto a `620000` estiver viva. A `640000` aceita DOIS textos de `reprocessar_faltas_corte` (cópia local e
+  produção, que só diferem em comentários).
+- **Testes:** `tests/integration/audg-*.test.ts`, `tests/unit/auditoria-*.test.ts`, `tests/unit/admin-cliente-ator.test.ts`.

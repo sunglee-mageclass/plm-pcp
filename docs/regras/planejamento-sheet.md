@@ -4,8 +4,8 @@
 
 - **criacao**: **plan-tecido** (Plan. Tecido — planejamento de TECIDO por coleção, acima de Plan. Produto;
   ver [[project_plan_tecido]] e docs/mapeamento §2C (no ar — a antiga branch `feature/plan-tecido-a1` já foi publicada, 49º/50º);
-  ganhou o dialog **"Distribuir por loja"** por produto, set/2026 — ver seção "Sheet unificado do
-  Planejamento" abaixo e docs/mapeamento §17.5),
+  ganhou o dialog **"Distribuir por loja"** por produto, set/2026 — ver `otb-plan-tecido.md`
+  e docs/mapeamento §17.5),
   **produto-acabado** (Produto Acabado/Revenda — planejador por coleção→subcoleção, canvas de
   cards com espelho `modelos.origem='revenda'`; página `criacao_produto_acabado`, exige
   módulos `produto_acabado` E `otb`; ver docs/mapeamento §2D e invariante 13; no ar),
@@ -76,7 +76,7 @@ usuário edita — não herda mais uma permissão só: preço de venda é seçã
 ano, croqui/anexos, aviamentos/M.O., grade do comprado) seguem editáveis por QUALQUER um dos dois
 papéis, espelhando o que o Dev antigo permitia; ações de ciclo (Lançar, Duplicar, Cancelar Ordem,
 Enviar Ordem de Criação, Excluir) são só do Planejamento. A leitura pelas 2 permissões NÃO trava mais o `SheetContent`
-inteiro (C-056/C-057, 17/dez) — ver o parágrafo seguinte.
+inteiro (C-056/C-057, 17/dez) — ver "Somente leitura que NAVEGA" em `ui-edicao.md`.
 
 **Status (4 opções), Lacrado, seção Modelista e Molde (dez/2026; banco `20261230110000_status_lacrado_molde`, ver invariante 14 ›
 "Status/Lacrado/Molde"; desenho `docs/superpowers/specs/2026-12-11-status-lacrado-modelista-molde-design.md`):** na seção 1 (L1 =
@@ -99,7 +99,7 @@ logo depois de `status_planejamento` (a sequência `subcategoria2_id, status_pla
 
 **Reorganização do Sheet F3.6 (set/2026, migration `20261005100000`, deploy 26/set):** a seção 1
 "Informações Gerais do Produto" (`InfoGeraisSecao.tsx`) ganhou layout novo — L2 Nome do Modelo
-(50%) | Versão (25%) | **NCM do Produto** (25%, `modelos.ncm`, sem tabela/sugestão; desde o 59º só 8 números — ver "Deploys 50º–61º") ·
+(50%) | Versão (25%) | **NCM do Produto** (25%, `modelos.ncm`, sem tabela/sugestão; desde o 59º só 8 números — ver `cadastro-e-importar.md`) ·
 L4 **Título para a página** (`modelos.titulo_pagina`; `NULL` = automático — **v1/órfã**: Nome em "Iniciais
 Maiúsculas" + `" | "` + `tenants.nome`, `_titulo_pagina_calculado`/`src/lib/titulo-pagina.ts`; **v2+**: o título EFETIVO da
 versão anterior, de forma RECURSIVA, selo "herdado da vN" — P-155 B; digitar igual ao automático (o HERDADO na v2+) mantém

@@ -66,12 +66,12 @@ como recebida (P-197 A); 2 itens recebidos sem quantidade (Ave Rara) passam a co
 
 ## Deploys 50º–61º (dez/2026) — mapa curto (detalhe nos cabeçalhos das migrations e dos inversos)
 
-Todos no ar, EXCETO o Deploy A (último bullet, em construção). Regra comum: banco ANTES do site (site novo + banco velho quebra);
+Todos no ar. Cada item dos 50º–61º está no arquivo da sua área. Regra comum: banco ANTES do site (site novo + banco velho quebra);
 volta = SITE primeiro, depois os `_down` em LIFO; `_down_drop` só opcional, depois, em horário calmo. Lançamento configurável/Status/Lacrado/Molde (60º)
-e Importar fotos por cor (57º) estão nos blocos próprios acima.
+estão em `integracao-releases.md`; Importar fotos por cor (57º), em `cadastro-e-importar.md`.
 
-- **Deploy 64º — LOSS de aviamento/insumo + LOSS padrão da loja + LACRADO que trava a grade + CORVO (2 fases) + faxina das 20 falhas; EM CONSTRUÇÃO — AINDA NÃO PUBLICADO; depois do 63º (NO AR).** Pasta de integração `deploy-64` (branch `deploy-64/integra`); o kit de
-  deploy está em `savepoints/deploy-64-loss-lacrado-corvo/` (em construção). **13 migrations `20261231…`:** `380000_corvo_quem_pode`, `400000_loss_padrao_config`, `410000_loss_padrao_insumos`, `420000_explosao_conferencia`, `430000_explosao_gravadores`,
+- **Deploy 64º — LOSS de aviamento/insumo + LOSS padrão da loja + LACRADO que trava a grade + CORVO (2 fases) + faxina das 20 falhas; NO AR desde 19/dez/2026, com a `450000` LIGADA.** Regras: (a) `explosao-cad-loss.md`, (b) `lacrado.md`, (c) `corvo.md`. Pasta de integração `deploy-64` (branch `deploy-64/integra`); o kit de
+  deploy está em `savepoints/deploy-64-loss-lacrado-corvo/`. **13 migrations `20261231…`:** `380000_corvo_quem_pode`, `400000_loss_padrao_config`, `410000_loss_padrao_insumos`, `420000_explosao_conferencia`, `430000_explosao_gravadores`,
   `440000_loss_estoque_aviamento`, `450000_explosao_semente_vazia_liga`, `460000_corvo_transicoes`, `469000_lacrado_permissao`, `470000_lacrado_colunas_rpcs`, `480000_lacrado_trava_grade`, `500000_lacrado_status_exportar_relatorio`, `510000_lacrado_trava_pedido_oc`. O
   CABEÇALHO de cada uma é a fonte de guardas, md5 e volta (inversos em `supabase/rollback/`; consultas do Passo 0 em `supabase/consultas/lossg_*.sql`).
   **Ordem da ida: `380000 → 400000 → 410000 → 420000 → 430000 → 440000 → 460000 → 469000 → 470000 → 480000 → 500000 → 510000 → SITE → 450000`** (banco ANTES do site; a `450000` é SEMPRE a última, DEPOIS do site). **Volta: `450000_down → SITE → 510000_down → 500000_down
@@ -81,7 +81,7 @@ e Importar fotos por cor (57º) estão nos blocos próprios acima.
   só em horário calmo — o FREIO `_down` basta para liberar a pedida).
   **Dependências (as guardas recusam e nada muda):** 410000 exige a 400000; 430000 exige a 420000 (md5 exato dos helpers); 440000 usa `_plan_tecido_metros_variante` (370000); 460000 mexe sobre o texto da 400000; 470000 exige a 469000; 480000 a 470000; 510000 a
   470000+480000; **450000 exige a 420000 + a 430000 FECHADA (5 funções por md5 exato; versão final = commit `c68132c4`, `_salvar_cad_completo_core` `bfdc3724` — as 2 versões anteriores da 430000 NÃO servem) + a 440000 (conferida pelo que a função FAZ)**; 380000 não
-  depende de nada e a 500000 só lê `lacrado` do 60º. 410000 e 440000 aceitam DOIS textos ANTES por função (cópia local e produção oficial); o Passo 0 TEM de conferir, só leitura, que o vivo em produção é um deles (o conteúdo do kit está em construção). **`_down` ANTIGOS que passam a RECUSAR com a frente viva (só o
+  depende de nada e a 500000 só lê `lacrado` do 60º. 410000 e 440000 aceitam DOIS textos ANTES por função (cópia local e produção oficial); o Passo 0 TEM de conferir, só leitura, que o vivo em produção é um deles. **`_down` ANTIGOS que passam a RECUSAR com a frente viva (só o
   que os cabeçalhos afirmam):** com a 400000, os 3 da Reforma do Direcionamento (`20261224100000`, `…120000`, `…130000`); com a 460000, o `_down` e o `_down_drop` da 400000 e os mesmos 3; com a 430000, `20261231176000_down` e `20261221150000_down`; com a 440000,
   `20261103199200_down` e reaplicar a `20261103199300`; com a 500000, `20261230110000_down`; com a 469000, reaplicar `20261221100000`/`20261221160000`; com a chave da 450000 LIGADA, `420000_down`, `430000_down` e `440000_down`. **Confirmação dos `_down`/`_down_drop` que
   pedem `app.confirmo_…='sim'`:** a guarda lê `current_setting` e o arquivo tem o PRÓPRIO `BEGIN`, então `SET LOCAL` antes dele NÃO vale — use `psql -v ON_ERROR_STOP=1 -c "SET app.confirmo_…='sim'" -f <arquivo>` (SET de SESSÃO). ⚠️ Os cabeçalhos/mensagens de

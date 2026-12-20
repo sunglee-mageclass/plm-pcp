@@ -38,7 +38,7 @@
   **Adotado em 7 telas**: OC Tecido (piloto, `entrada-saida.oc-tecido.tsx`) · Desenvolvimento ·
   Plan. Produto · Plan. Tecido (merge POR SLOT, `colab-merge-arvore.ts`) · **PCP Serviços + CQ**
   (ago/2026, spec `.superpowers/sdd/2026-08-07-colab-pcp-cq/`) · **Config da Loja** (release 5,
-  via RPC `salvar_config_loja` — ver bloco "Fix salvar rápido" acima). PCP+CQ têm um grão mais fino porque
+  via RPC `salvar_config_loja` — ver `config-da-loja.md`). PCP+CQ têm um grão mais fino porque
   as 2 telas editam o MESMO dado — o `grade_detalhe` destrinchado do bloco-fonte (Grade Cortada):
   `rev` é POR BLOCO em `producao_terceirizados` (cobre o PCP e o grade_detalhe que o CQ também
   escreve) e por cad em `controle_qualidade`; `salvar_terceirizados` checa `_rev_base` `{bloco_id:
@@ -86,7 +86,7 @@
   dialog **"Nomenclaturas"** (editor de `tab_labels`/`campos_editaveis`) ganhou `tenantId` na
   própria `queryKey` (`["tenant_config","nomenclaturas_edit",tenantId]`) — sem isso, trocar de
   loja com o dialog aberto podia mostrar/gravar nomenclaturas da loja ERRADA. **Substituído em
-  release 5** pela Config da Loja colaborativa (ver bloco abaixo) — o merge 3-vias "current/base/
+  release 5** pela Config da Loja colaborativa (ver `config-da-loja.md`) — o merge 3-vias "current/base/
   rascunho" e o `upsert` da linha inteira saíram; quem grava agora é `salvar_config_loja`
   (compare-and-set por coluna).
 - **Carregar sem enganar (Camada C3, out/2026):** a leitura do CAD das telas Direcionamento (`dir-cad`), PCP Oficina (`oficina-cad`) e

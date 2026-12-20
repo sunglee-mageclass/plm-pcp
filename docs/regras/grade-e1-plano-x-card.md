@@ -2,7 +2,7 @@
 
 > Leia ao mexer em: sobra confirmada, derivação plano→card, proporção, replicar, travas da E1.
 
-- **Deploy A (EM CONSTRUÇÃO — NÃO está no ar; depois do 61º): grade (E1) + campo Entrada + Integração pai por cor.** Parte "pai por cor": 3 migrations
+- **Deploy A (62º, NO AR desde 17/dez/2026): grade (E1) + campo Entrada + Integração pai por cor.** Parte "pai por cor": 3 migrations
   `20261231300000`/`310000`/`320000` (schema + helper, retrato `v=6` com linha `pai` + `integracao_marcar`/exemplo, leitura
   `_integracao_ler`/`gerar_json_ler`/`listar`) e site (`cor_chave`, `pagina.produtos`, `traduzirAviamentos`, Manual da API); a API v1 muda de formato
   no mesmo endereço e a chave existente continua valendo — **MUDA o contrato da API → avisar o ERP**. Passo 0 = 0 integrável/integrado e

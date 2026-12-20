@@ -77,7 +77,7 @@ Desenha mudanças que respeitam os invariantes já estabelecidos — não reinve
 
 # PROCESSO DE DESENHO
 1. Entender o requisito de negócio (qual módulo/etapa/hub — checar se é PCP ou Expedição).
-2. Identificar boundaries e o invariante que NÃO pode regredir (ver CLAUDE.md).
+2. Identificar boundaries e o invariante que NÃO pode regredir (índice no CLAUDE.md; texto em `docs/regras/`).
 3. Modelar dados (tabelas/colunas/FK/índice) e RPCs (assinatura + onde checa tenant/módulo).
 4. RLS e storage por tenant.
 5. Decidir se a feature nasce **opt-in** (módulo/gate novo, default OFF nos 2 lugares) e se

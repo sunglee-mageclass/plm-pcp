@@ -14,7 +14,7 @@
    com `status='recebido'`; recebido = `quantidade_recebida`, senão a **pedida** (0 se é reposição de troca); kg→m; menos as baixas
    DO PRÓPRIO item. OC encomendada = 0 no corte (continua previsão/reserva no `previsto` e no Plan. Tecido, que usa a pedida). Rolo
    separado não conta 2× na prévia quando a OC de origem já credita a coleção. R15a (out/2026) fechou o backlog: picker e
-   `ocs_para_rolo` seguem a regra do core (ver "Achados MÉDIOS + LEVES" abaixo).
+   `ocs_para_rolo` seguem a regra do core (ver "Estoque (R15a)" abaixo).
    ⚠️ **Estoque de AVIAMENTO é POR VARIANTE (cor base + apelido)** (ago/2026, `20260820140000`),
    espelhando o tecido: **fonte única `_estoque_aviamento_core`** reagrupa por
    `aviamento_id × variante_aviamento_id` (recebido/prev ← `ocs_aviamento_itens.variante_aviamento_id`;

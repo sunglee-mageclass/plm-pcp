@@ -9,6 +9,7 @@ de mover/apagar qualquer doc, `grep` o nome do arquivo em `src/`, `supabase/migr
 
 | Arquivo | O que é | Git |
 |---|---|---|
+| **`regras/*.md`** | **As regras do sistema, um arquivo por área.** O mapa "ao mexer em X, leia Y" está no `CLAUDE.md`. | versionado |
 | **`design/ui-padroes.md`** | **A cartilha §A–§R — SSOT de todos os padrões de UI.** Para cada padrão: token/uso → componente real a reutilizar (`arquivo:linha`) → snippet. É a bíblia da padronização. | versionado |
 | **`design/ui-padroes.html`** | **Guia visual ao vivo** da cartilha (abre no navegador, sem servidor). Companheiro do `.md` (que o linka); ainda incompleto p/ §K–§P. Não é duplicata descartável — é a versão visual. | versionado |
 | **`mapeamento-campos-calculos.md`** | Campos × campos, fórmulas, etapas do sistema. | gitignored (local) |
