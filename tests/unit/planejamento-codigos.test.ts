@@ -64,6 +64,20 @@ describe("lerMatriz — jsonb das RPCs da F3.5a", () => {
     expect(m.tamanho_tipo).toBeNull();
     expect(m.linhas[0]).toMatchObject({ id: "s1", estado: "salvo", sku_previsto: null });
   });
+  it("Deploy C Item 1: lerMatriz preserva atributo 'fornecedor' em faltas (sem cair para 'cor_base')", () => {
+    const m = lerMatriz({
+      status: "ok", tamanho_tipo: "letra", tamanho_tipo_card: "letra",
+      faltas: [{ atributo: "fornecedor", id: "f1", nome: "Têxtil Alfa" }], avisos: [],
+      linhas: [{
+        variante_key: "k1", variante_ordem: 1, cor_nome: "Preto", apelido_nome: null, tamanho_key: "38|P", tamanho_ordem: 1,
+        id: null, sku: null, manual: false, rev: null, sku_previsto: null,
+        faltas: [{ atributo: "fornecedor", id: "f1", nome: "Têxtil Alfa" }], avisos: [], conflito_com: null, estado: "falta",
+      }],
+    });
+    expect(m.faltas).toEqual([{ atributo: "fornecedor", id: "f1", nome: "Têxtil Alfa" }]);
+    expect(m.linhas[0].faltas).toEqual([{ atributo: "fornecedor", id: "f1", nome: "Têxtil Alfa" }]);
+    expect(seloCodigos(m, false)).toEqual({ tone: "warn", texto: "1 SKU sem sigla", title: "Falta código: Fornecedor Têxtil Alfa" });
+  });
 });
 
 describe("agruparPorVariante / rótulos", () => {
@@ -113,6 +127,10 @@ describe("situacaoSku / avisoSku", () => {
     expect(situacaoSku(linha({ estado: "divergente", sku_previsto: "REF1AM34" })).texto).toBe("Regerar muda para REF1AM34");
     expect(situacaoSku(linha({ estado: "falta", faltas: [{ atributo: "cor_base", id: "c1", nome: "Amarelo" }] })))
       .toEqual({ tom: "warning", texto: "Falta sigla: Cor base Amarelo", cadastrar: true });
+    expect(situacaoSku(linha({ estado: "falta", faltas: [{ atributo: "fornecedor", id: "f1", nome: "Têxtil Alfa" }] })))
+      .toEqual({ tom: "warning", texto: "Falta código: Fornecedor Têxtil Alfa", cadastrar: true });
+    expect(situacaoSku(linha({ estado: "falta", faltas: [{ atributo: "fornecedor", id: null, nome: null }] })))
+      .toEqual({ tom: "warning", texto: "Produto sem fornecedor", cadastrar: true });
     expect(situacaoSku(linha({ estado: "conflito", conflito_com: { modelo_id: "m2", nome: "Saia", ref: " " } })))
       .toEqual({ tom: "danger", texto: "já existe em Saia (REF —)", cadastrar: false });
     expect(situacaoSku(linha({ estado: "orfa", manual: false })).texto).toBe("fora da grade — sai no Regerar");
@@ -296,6 +314,7 @@ describe("Códigos no Sheet (fonte) — a REF saiu da seção 3 e mora na 4", ()
     expect(s).toContain('aria-label="Desfazer o SKU digitado"');
     expect(s).toContain("bg-[var(--tone-warning-bg)]");
     expect(s).toContain('m.status === "ok" && m.tamanho_tipo_card !== null && podeEditarSkus');
+    expect(s).toContain("rotaCadastroFalta(l.faltas)");
     expect(s).toContain("SKUs por variante e tamanho");
     expect(s).toContain(
       "As variantes vêm do Tecido 1 (seção Tecidos) e os tamanhos, da Grade. Formato: REF - cor base + apelido + tamanho (Config da Loja › Formato do SKU). 'Regerar SKUs' mostra a prévia e só o Salvar grava; os editados à mão nunca mudam.",

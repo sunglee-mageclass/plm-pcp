@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { aparar, ehNumeroTamanho, ladoTamanho, parseTamanho } from "@/lib/tamanho";
 import {
   ACENTOS_DE, ACENTOS_PARA, canonico, ladosDaGrade, mesclarSiglasTamanho, montarSku, normalizarRefSku, normalizarSigla,
-  normalizarSkuConfig, normalizarSkuManual, normalizarTamanhosSku, resolverSku, textoAviso, textoFalta,
+  normalizarSkuConfig, normalizarSkuManual, normalizarTamanhosSku, resolverSku, rotaCadastroFalta, textoAviso, textoFalta,
 } from "@/lib/sku-montar";
 import {
   CASOS_CONFIG, CASOS_MONTAR, CASOS_REF, CASOS_RESOLVER, CASOS_SIGLA, CASOS_SKU_MANUAL, CASOS_TAMANHO, CASOS_TAMANHOS_SKU,
@@ -97,11 +97,17 @@ describe("sku-montar.ts — resolverSku (espelho _sku_resolver)", () => {
 });
 
 describe("sku-montar.ts — apoio às telas", () => {
-  it("textoFalta", () => {
+  it("textoFalta e rotaCadastroFalta", () => {
     expect(textoFalta({ atributo: "cor_base", id: "x", nome: "Amarelo" })).toBe("Falta sigla: Cor base Amarelo");
     expect(textoFalta({ atributo: "cor_apelido", id: "y", nome: "Musgo" })).toBe("Falta sigla: Cor apelido Musgo");
     expect(textoFalta({ atributo: "tamanho", id: null, nome: "PPP" })).toBe("Falta sigla: Tamanho PPP");
     expect(textoFalta({ atributo: "cor_base", id: null, nome: null })).toBe("Falta a cor base na variante");
+    expect(textoFalta({ atributo: "fornecedor", id: "f1", nome: "Têxtil Alfa" })).toBe("Falta código: Fornecedor Têxtil Alfa");
+    expect(textoFalta({ atributo: "fornecedor", id: null, nome: null })).toBe("Produto sem fornecedor");
+    expect(rotaCadastroFalta([{ atributo: "fornecedor", id: "f1", nome: "Têxtil Alfa" }])).toBe("/cadastro/servico");
+    expect(rotaCadastroFalta([{ atributo: "cor_base", id: "x", nome: "Amarelo" }, { atributo: "fornecedor", id: "f1", nome: "Têxtil Alfa" }])).toBe("/cadastro/atributos");
+    expect(rotaCadastroFalta([{ atributo: "tamanho", id: null, nome: "P" }])).toBe("/cadastro/atributos");
+    expect(rotaCadastroFalta([])).toBe("/cadastro/atributos");
   });
   it("textoAviso (D4: apelido sem sigla não bloqueia)", () => {
     expect(textoAviso({ atributo: "cor_apelido", id: "y", nome: "Musgo" })).toBe("Falta sigla na cor apelido: Musgo");
@@ -142,5 +148,7 @@ describe("F3.6 — 'Tamanho em' SEM padrão da loja (dono 25/set; R10/R24)", () 
     expect(s).not.toContain("Card novo nasce com este padrão");
     expect(s).toContain('{ tipo: "letra", rotulo: "Letra" }, { tipo: "numero", rotulo: "Número" }');
     expect(s).toContain("previa(ex?.apelido ?? null, tipo)");
+    expect(s).toContain("fornecedor: fornecedorPrevia");
+    expect(s).toContain("rotaCadastroFalta(e.r?.faltas ?? [])");
   });
 });

@@ -2,7 +2,7 @@
 //   tests/unit/sku-montar.test.ts           → src/lib/tamanho.ts + src/lib/sku-montar.ts (TS)
 //   tests/integration/sku-automatico.test.ts → public._sku_* (SQL, só na cópia local)
 // Toda entrada é serializável em JSON (vai ao banco como jsonb/text). Mudou a regra? Mude TS, SQL e AQUI.
-import type { SkuConfig, SkuCor, SkuFalta } from "../../src/lib/sku-montar";
+import type { SkuConfig, SkuCor, SkuFalta, SkuFornecedor } from "../../src/lib/sku-montar";
 import type { TamanhoTipo } from "../../src/lib/tamanho";
 
 export const CASOS_TAMANHO: {
@@ -131,6 +131,12 @@ export const CASOS_CONFIG: ({ entrada: unknown; esperado: SkuConfig | null } | {
   // …e ANTES dos separadores (que só são lidos com partes)
   { entrada: { partes: ["ref", "tamanho"], separadores: { "ref|tamanho": "#" }, cor_no_nome: "x" },
     erro: "Cor no nome da sublinha inválida (use cor_base ou cor_apelido)." },
+  // Deploy C Item 1: parte `fornecedor` no Formato do SKU (ordem livre, separadores e recusa de repetida)
+  { entrada: { partes: ["fornecedor", "ref", "cor_base", "tamanho"], separadores: { "fornecedor|ref": "-", "ref|cor_base": "." } },
+    esperado: { partes: ["fornecedor", "ref", "cor_base", "tamanho"], separadores: { "fornecedor|ref": "-", "ref|cor_base": "." } } },
+  { entrada: { partes: ["ref", "fornecedor", "cor_base"], separadores: { "ref|fornecedor": "_", "fornecedor|cor_base": "/" } },
+    esperado: { partes: ["ref", "fornecedor", "cor_base"], separadores: { "ref|fornecedor": "_", "fornecedor|cor_base": "/" } } },
+  { entrada: { partes: ["fornecedor", "fornecedor"] }, erro: "Parte do SKU repetida: fornecedor." },
 ];
 
 export const CASOS_TAMANHOS_SKU: ({ entrada: unknown; esperado: Record<string, string> | null } | { entrada: unknown; erro: string })[] = [
@@ -158,6 +164,15 @@ const F_APELIDO_1O: SkuConfig = {
   separadores: { "cor_apelido|ref": "_", "ref|tamanho": "-" },
 };
 
+const F_FORN_INI: SkuConfig = {
+  partes: ["fornecedor", "ref", "cor_base", "tamanho"],
+  separadores: { "fornecedor|ref": "-", "ref|cor_base": ".", "cor_base|tamanho": "/" },
+};
+const F_FORN_MEIO: SkuConfig = {
+  partes: ["ref", "fornecedor", "cor_base", "tamanho"],
+  separadores: { "ref|fornecedor": "_", "fornecedor|cor_base": "-" },
+};
+
 export const CASOS_MONTAR: { cfg: SkuConfig; valores: Record<string, string | null>; esperado: string }[] = [
   { cfg: F_COLADO, valores: { ref: "REF00000001", cor_base: "AM", tamanho: "34" }, esperado: "REF00000001AM34" },
   { cfg: F_COLADO, valores: { ref: "REF00000001", cor_base: "VD", tamanho: "PPP" }, esperado: "REF00000001VDPPP" },
@@ -166,6 +181,8 @@ export const CASOS_MONTAR: { cfg: SkuConfig; valores: Record<string, string | nu
   { cfg: F_TODAS, valores: { ref: "R1", cor_base: "AM", cor_apelido: "", tamanho: null }, esperado: "R1-AM" },
   { cfg: F_APELIDO_1O, valores: { cor_apelido: null, ref: "R1", tamanho: "34" }, esperado: "R1-34" },
   { cfg: F_APELIDO_1O, valores: { cor_apelido: "CAN", ref: "R1", tamanho: "34" }, esperado: "CAN_R1-34" },
+  { cfg: F_FORN_INI, valores: { fornecedor: "F01", ref: "R1", cor_base: "AM", tamanho: "P" }, esperado: "F01-R1.AM/P" },
+  { cfg: F_FORN_MEIO, valores: { ref: "R1", fornecedor: "TEX", cor_base: "AM", tamanho: "34" }, esperado: "R1_TEX-AM34" },
   { cfg: F_COLADO, valores: {}, esperado: "" },
 ];
 
@@ -173,6 +190,8 @@ const AM: SkuCor = { id: "00000000-0000-0000-0000-0000000000a1", nome: "Amarelo"
 const VD_SEM: SkuCor = { id: "00000000-0000-0000-0000-0000000000a2", nome: "Verde", sigla: null };
 const CAN: SkuCor = { id: "00000000-0000-0000-0000-0000000000b1", nome: "Canário", sigla: "CAN" };
 const MUS_SEM: SkuCor = { id: "00000000-0000-0000-0000-0000000000b2", nome: "Musgo", sigla: null };
+const FORN_OK: SkuFornecedor = { id: "00000000-0000-0000-0000-0000000000f1", nome: "Têxtil Alfa", sigla: "ALFA" };
+const FORN_SEM: SkuFornecedor = { id: "00000000-0000-0000-0000-0000000000f2", nome: "Malharia Beta", sigla: null };
 const TSKU: Record<string, string> = { "34": "34", PPP: "PPP", "36": "36", PP: "PP", P: "P", "38": "38" };
 
 export type CasoResolver = {
@@ -184,6 +203,7 @@ export type CasoResolver = {
     tamanhoKey: string;
     tipo: TamanhoTipo;
     tamanhosSku: Record<string, string> | null;
+    fornecedor?: SkuFornecedor | null;
   };
   esperado: { sku: string | null; faltas: SkuFalta[]; avisos: SkuFalta[] };
 };
@@ -247,4 +267,23 @@ export const CASOS_RESOLVER: CasoResolver[] = [
   // função Object (herdada do protótipo, truthy) em vez de "sem sigla" — Object.hasOwn/->> devolvem falta nos dois.
   { entrada: { cfg: F_COLADO, ref: "R1", cor: AM, apelido: null, tamanhoKey: "constructor", tipo: "letra", tamanhosSku: TSKU },
     esperado: { sku: null, faltas: [{ atributo: "tamanho", id: null, nome: "constructor" }], avisos: [] } },
+  // Deploy C Item 1: parte `fornecedor` no Formato do SKU (presente, sem código, sem fornecedor, ignorado quando fora do formato)
+  { entrada: { cfg: F_FORN_INI, ref: "R1", cor: AM, apelido: null, tamanhoKey: "38|P", tipo: "letra", tamanhosSku: TSKU, fornecedor: FORN_OK },
+    esperado: { sku: "ALFA-R1.AM/P", faltas: [], avisos: [] } },
+  { entrada: { cfg: F_FORN_MEIO, ref: "R1", cor: AM, apelido: null, tamanhoKey: "34|PPP", tipo: "numero", tamanhosSku: TSKU, fornecedor: FORN_OK },
+    esperado: { sku: "R1_ALFA-AM34", faltas: [], avisos: [] } },
+  { entrada: { cfg: F_FORN_INI, ref: "R1", cor: AM, apelido: null, tamanhoKey: "38|P", tipo: "letra", tamanhosSku: TSKU, fornecedor: FORN_SEM },
+    esperado: { sku: null, faltas: [{ atributo: "fornecedor", id: FORN_SEM.id, nome: "Malharia Beta" }], avisos: [] } },
+  { entrada: { cfg: F_FORN_INI, ref: "R1", cor: AM, apelido: null, tamanhoKey: "38|P", tipo: "letra", tamanhosSku: TSKU, fornecedor: null },
+    esperado: { sku: null, faltas: [{ atributo: "fornecedor", id: null, nome: null }], avisos: [] } },
+  // Ordem das faltas: cor_base → tamanho → fornecedor
+  { entrada: { cfg: F_FORN_INI, ref: "R1", cor: VD_SEM, apelido: null, tamanhoKey: "40|M", tipo: "letra", tamanhosSku: TSKU, fornecedor: FORN_SEM },
+    esperado: { sku: null, faltas: [
+      { atributo: "cor_base", id: VD_SEM.id, nome: "Verde" },
+      { atributo: "tamanho", id: null, nome: "M" },
+      { atributo: "fornecedor", id: FORN_SEM.id, nome: "Malharia Beta" },
+    ], avisos: [] } },
+  // Formato NÃO inclui `fornecedor`: fornecedor sem código ou ausente NÃO bloqueia
+  { entrada: { cfg: F_COLADO, ref: "R1", cor: AM, apelido: null, tamanhoKey: "34|PPP", tipo: "numero", tamanhosSku: TSKU, fornecedor: FORN_SEM },
+    esperado: { sku: "R1AM34", faltas: [], avisos: [] } },
 ];

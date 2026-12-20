@@ -657,11 +657,12 @@ const TODAS = [
   "produtos_importados",
   "cores",
   "cores_apelido",
+  "empresas",
 ];
 const COM_TUDO = { tenantId: TENANT, comRevenda: true, comImportado: true };
 
 describe("carregarCatalogo", () => {
-  it("lê as 7 tabelas, 1 consulta por página, e achata os embeds no formato DadosCatalogo", async () => {
+  it("lê as 8 tabelas, 1 consulta por página, e achata os embeds no formato DadosCatalogo", async () => {
     const consultas: Record<string, number> = {};
     const d = await carregarCatalogo(fakeSbTabelas(tabelas(), { consultas }), COM_TUDO);
     expect(consultas).toEqual(Object.fromEntries(TODAS.map((t) => [t, 1])));
@@ -703,23 +704,25 @@ describe("carregarCatalogo", () => {
     expect(d.tecido1).toEqual([
       {
         modelo_id: "m1",
+        empresa_id: null,
         cores: [
           { cor_id: "c-az", cor_apelido_id: "a-mr" },
           { cor_id: "c-pt", cor_apelido_id: null },
         ],
       },
-      { modelo_id: "m1", cores: [{ cor_id: "c-az", cor_apelido_id: null }] },
+      { modelo_id: "m1", empresa_id: null, cores: [{ cor_id: "c-az", cor_apelido_id: null }] },
     ]);
     expect(d.produtos).toEqual([
       {
         modelo_id: "m2",
         origem: "revenda",
+        empresa_id: null,
         cores: [
           { cor_id: "c-az", cor_apelido_id: null },
           { cor_id: "c-pt", cor_apelido_id: "a-mr" },
         ],
       },
-      { modelo_id: "m3", origem: "importado", cores: [{ cor_id: "c-pt", cor_apelido_id: null }] },
+      { modelo_id: "m3", origem: "importado", empresa_id: null, cores: [{ cor_id: "c-pt", cor_apelido_id: null }] },
     ]);
     expect(d.cores).toEqual(CORES);
     expect(d.apelidos).toEqual(APELIDOS);
@@ -764,7 +767,7 @@ describe("carregarCatalogo", () => {
   it("toda leitura de tabela com tenant_id filtra pela loja; modelo_tecidos filtra só o Tecido 1", async () => {
     const { sb, eqs } = comEspiaDeEq(tabelas());
     await carregarCatalogo(sb, COM_TUDO);
-    // as 6 tabelas que têm a coluna `tenant_id`: defesa em profundidade além da RLS
+    // as 7 tabelas que têm a coluna `tenant_id`: defesa em profundidade além da RLS
     for (const t of [
       "tenant_config",
       "modelos",
@@ -772,6 +775,7 @@ describe("carregarCatalogo", () => {
       "produtos_importados",
       "cores",
       "cores_apelido",
+      "empresas",
     ]) {
       expect(eqs[t], t).toEqual([["tenant_id", TENANT]]);
     }
@@ -791,6 +795,7 @@ describe("carregarCatalogo", () => {
       [
         "cores",
         "cores_apelido",
+        "empresas",
         "modelo_tecidos",
         "modelos",
         "produtos_acabados",

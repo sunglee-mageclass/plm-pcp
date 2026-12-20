@@ -299,8 +299,11 @@ describe.skipIf(!PRONTO)("SKU F3.5a — anti-drift TS × SQL (tests/fixtures/sku
       // ou modo txn, que volta ao texto da F3.6) ficam de fora AQUI; a suíte integracao-8-nome-cor roda TODOS com ela aplicada.
       const comCorNoNome = (await um<{ d: string }>(c, "SELECT pg_get_functiondef('public._sku_config_normaliza(jsonb)'::regprocedure) AS d")).d
         .includes("cor_no_nome");
+      const comFornecedor = (await um<{ d: string }>(c, "SELECT pg_get_functiondef('public._sku_config_normaliza(jsonb)'::regprocedure) AS d")).d
+        .includes("'fornecedor'");
       for (const k of CASOS_CONFIG) {
         if (!comCorNoNome && JSON.stringify(k.entrada).includes('"cor_no_nome"')) continue;
+        if (!comFornecedor && JSON.stringify(k.entrada).includes('"fornecedor"')) continue;
         const q = "SELECT public._sku_config_normaliza($1::jsonb) AS v";
         const p = [JSON.stringify(k.entrada)];
         if ("erro" in k) {
@@ -337,12 +340,22 @@ describe.skipIf(!PRONTO)("SKU F3.5a — anti-drift TS × SQL (tests/fixtures/sku
         expect(r.v, JSON.stringify(k.valores)).toBe(k.esperado);
         expect(montarSku(k.cfg, k.valores)).toBe(r.v);
       }
+      const resolver8 = (await um<{ ok: boolean }>(
+        c,
+        "SELECT to_regprocedure('public._sku_resolver(jsonb,text,jsonb,jsonb,text,text,jsonb,jsonb)') IS NOT NULL AS ok",
+      )).ok;
       for (const k of CASOS_RESOLVER) {
         const e = k.entrada;
-        const r = await um<{ v: unknown }>(c,
-          "SELECT public._sku_resolver($1::jsonb, $2, $3::jsonb, $4::jsonb, $5, $6, $7::jsonb) AS v",
-          [JSON.stringify(e.cfg), e.ref, e.cor ? JSON.stringify(e.cor) : null, e.apelido ? JSON.stringify(e.apelido) : null,
-           e.tamanhoKey, e.tipo, e.tamanhosSku ? JSON.stringify(e.tamanhosSku) : null]);
+        if (!resolver8 && (e.cfg.partes.includes("fornecedor") || e.fornecedor !== undefined)) continue;
+        const r = resolver8
+          ? await um<{ v: unknown }>(c,
+              "SELECT public._sku_resolver($1::jsonb, $2, $3::jsonb, $4::jsonb, $5, $6, $7::jsonb, $8::jsonb) AS v",
+              [JSON.stringify(e.cfg), e.ref, e.cor ? JSON.stringify(e.cor) : null, e.apelido ? JSON.stringify(e.apelido) : null,
+               e.tamanhoKey, e.tipo, e.tamanhosSku ? JSON.stringify(e.tamanhosSku) : null, e.fornecedor ? JSON.stringify(e.fornecedor) : null])
+          : await um<{ v: unknown }>(c,
+              "SELECT public._sku_resolver($1::jsonb, $2, $3::jsonb, $4::jsonb, $5, $6, $7::jsonb) AS v",
+              [JSON.stringify(e.cfg), e.ref, e.cor ? JSON.stringify(e.cor) : null, e.apelido ? JSON.stringify(e.apelido) : null,
+               e.tamanhoKey, e.tipo, e.tamanhosSku ? JSON.stringify(e.tamanhosSku) : null]);
         expect(r.v, `${e.tamanhoKey}/${e.tipo}`).toEqual(k.esperado);
         expect(resolverSku(e)).toEqual(r.v);
       }
@@ -1036,10 +1049,16 @@ describe.skipIf(!PRONTO)("SKU F3.5a — permissões e ACL", () => {
   it("ACL: _core/cálculo/helpers/gatilhos sem EXECUTE p/ PUBLIC, anon e authenticated; RPCs só authenticated; tabela só SELECT", async () => {
     await withTx(async (c) => {
       await prepara(c);
+      const resolverSig = (await um<{ ok: boolean }>(
+        c,
+        "SELECT to_regprocedure('public._sku_resolver(jsonb,text,jsonb,jsonb,text,text,jsonb,jsonb)') IS NOT NULL AS ok",
+      )).ok
+        ? "_sku_resolver(jsonb,text,jsonb,jsonb,text,text,jsonb,jsonb)"
+        : "_sku_resolver(jsonb,text,jsonb,jsonb,text,text,jsonb)";
       const internas = [
         "_sku_sem_acento(text)", "_sku_norm_sigla(text)", "_sku_norm_ref(text)", "_sku_norm_manual(text)",
         "_sku_variante_key(uuid,uuid)", "_sku_tamanho_lados(text)", "_sku_tamanho_lado(text,text)", "_sku_config_normaliza(jsonb)",
-        "_sku_tamanhos_normaliza(jsonb)", "_sku_montar(jsonb,jsonb)", "_sku_resolver(jsonb,text,jsonb,jsonb,text,text,jsonb)",
+        "_sku_tamanhos_normaliza(jsonb)", "_sku_montar(jsonb,jsonb)", resolverSig,
         "_sku_guarda(uuid,boolean)", "_skus_modelo_calc(uuid)", "_skus_modelo_core(uuid)", "_gerar_skus_modelo_core(uuid,boolean)",
         "_salvar_sku_manual_core(uuid,text,integer,uuid,uuid,text)", "fn_sigla_sku_normaliza()", "fn_tenant_config_sku_normaliza()",
         "fn_produto_tamanho_tipo_handover()", "fn_modelo_skus_unico()",

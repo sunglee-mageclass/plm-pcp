@@ -31,40 +31,42 @@ async function dadosDoBanco(c: Client, tenantId: string): Promise<DadosCatalogo>
        FROM public.modelos WHERE tenant_id = $1 ORDER BY id`,
     [tenantId],
   );
-  // Tecido 1 (tipo 'tecido', numero 1) de todo modelo da loja: 1 linha por linha de Tecido 1, com as cores das variantes
+  // Tecido 1 (tipo 'tecido', numero 1) de todo modelo da loja: 1 linha por linha de Tecido 1, com as cores das variantes e o fornecedor do artigo
   const tecido1 = await consulta(
     c,
     `SELECT mt.modelo_id,
+            ar.empresa_id,
             coalesce(jsonb_agg(jsonb_build_object('cor_id', vt.cor_id, 'cor_apelido_id', vt.cor_apelido_id)
                                ORDER BY mtv.ordem, mtv.id) FILTER (WHERE vt.id IS NOT NULL), '[]'::jsonb) AS cores
        FROM public.modelo_tecidos mt
        JOIN public.modelos m ON m.id = mt.modelo_id AND m.tenant_id = $1
+       LEFT JOIN public.artigos ar ON ar.id = mt.artigo_id AND ar.tenant_id = $1
        LEFT JOIN public.modelo_tecido_variantes mtv ON mtv.modelo_tecido_id = mt.id
        LEFT JOIN public.variantes_tecido vt ON vt.id = mtv.variante_tecido_id
       WHERE mt.tipo = 'tecido' AND mt.numero = 1
-      GROUP BY mt.id, mt.modelo_id ORDER BY mt.id`,
+      GROUP BY mt.id, mt.modelo_id, ar.empresa_id ORDER BY mt.id`,
     [tenantId],
   );
   const acabados = await consulta(
     c,
-    `SELECT pa.modelo_id, 'revenda'::text AS origem,
+    `SELECT pa.modelo_id, 'revenda'::text AS origem, pa.empresa_id,
             coalesce(jsonb_agg(jsonb_build_object('cor_id', pv.cor_id, 'cor_apelido_id', pv.cor_apelido_id)
                                ORDER BY pv.ordem, pv.id) FILTER (WHERE pv.id IS NOT NULL), '[]'::jsonb) AS cores
        FROM public.produtos_acabados pa
        LEFT JOIN public.produto_acabado_variantes pv ON pv.produto_acabado_id = pa.id
       WHERE pa.tenant_id = $1 AND pa.modelo_id IS NOT NULL
-      GROUP BY pa.id, pa.modelo_id ORDER BY pa.id`,
+      GROUP BY pa.id, pa.modelo_id, pa.empresa_id ORDER BY pa.id`,
     [tenantId],
   );
   const importados = await consulta(
     c,
-    `SELECT pi.modelo_id, 'importado'::text AS origem,
+    `SELECT pi.modelo_id, 'importado'::text AS origem, pi.empresa_id,
             coalesce(jsonb_agg(jsonb_build_object('cor_id', iv.cor_id, 'cor_apelido_id', iv.cor_apelido_id)
                                ORDER BY iv.ordem, iv.id) FILTER (WHERE iv.id IS NOT NULL), '[]'::jsonb) AS cores
        FROM public.produtos_importados pi
        LEFT JOIN public.produto_importado_variantes iv ON iv.produto_importado_id = pi.id
       WHERE pi.tenant_id = $1 AND pi.modelo_id IS NOT NULL
-      GROUP BY pi.id, pi.modelo_id ORDER BY pi.id`,
+      GROUP BY pi.id, pi.modelo_id, pi.empresa_id ORDER BY pi.id`,
     [tenantId],
   );
   const cores = await consulta(
@@ -77,6 +79,17 @@ async function dadosDoBanco(c: Client, tenantId: string): Promise<DadosCatalogo>
     `SELECT id, nome, sigla_sku FROM public.cores_apelido WHERE tenant_id = $1 ORDER BY id`,
     [tenantId],
   );
+  const temSiglaEmp = (await consulta(
+    c,
+    `SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'empresas' AND column_name = 'sigla_sku') AS ok`,
+  ))[0]?.ok === true;
+  const empresas = temSiglaEmp
+    ? await consulta(
+        c,
+        `SELECT id, nome_fantasia, sigla_sku FROM public.empresas WHERE tenant_id = $1 ORDER BY id`,
+        [tenantId],
+      )
+    : [];
   return {
     skuConfig: cfg?.sku_config ?? null,
     tamanhosSku: cfg?.tamanhos_sku ?? null,
@@ -85,6 +98,7 @@ async function dadosDoBanco(c: Client, tenantId: string): Promise<DadosCatalogo>
     produtos: [...acabados, ...importados] as DadosCatalogo["produtos"],
     cores: cores as DadosCatalogo["cores"],
     apelidos: apelidos as DadosCatalogo["apelidos"],
+    empresas: empresas as DadosCatalogo["empresas"],
   };
 }
 
@@ -305,5 +319,36 @@ describe.skipIf(!(hasDb && ehBancoLocal()))(
       },
       120_000,
     );
+
+    it("formato sintético com parte fornecedor na Loja Teste: contido no Exportar e com o código do fornecedor", async () => {
+      await withTx(async (c) => {
+        const temForn = (await consulta(
+          c,
+          `SELECT to_regprocedure('public._sku_fornecedor_modelo(uuid)') IS NOT NULL AS ok`,
+        ))[0]?.ok === true;
+        if (!temForn) return;
+
+        // Cadastra código em todos os fornecedores da Loja Teste que estejam sem código para exercitar o catálogo inteiro
+        await c.query(
+          `UPDATE public.empresas SET sigla_sku = coalesce(sigla_sku, 'F' || upper(left(replace(id::text, '-', ''), 4))) WHERE tenant_id = $1`,
+          [TENANT_TESTE],
+        );
+        const cfg = {
+          partes: ["fornecedor", "ref", "cor_base", "tamanho"],
+          separadores: { "fornecedor|ref": "-", "ref|cor_base": "-", "cor_base|tamanho": "-" },
+        };
+        await c.query(
+          `UPDATE public.tenant_config SET sku_config = $2::jsonb WHERE tenant_id = $1`,
+          [TENANT_TESTE, JSON.stringify(cfg)],
+        );
+        const dados = await dadosDoBanco(c, TENANT_TESTE);
+        const r = await compara(c, TENANT_TESTE, dados);
+        expect(r.catalogo.bloqueio).toBeNull();
+        expect(r.faltantes, "SKU do Exportar com fornecedor fora do catálogo").toEqual([]);
+        expect(r.comItemSemRef).toEqual([]);
+        expect(r.soNoCatalogoComGrade, "item com fornecedor sem linha no Exportar mas com grade").toEqual([]);
+        expect(r.comparados).toBeGreaterThanOrEqual(1);
+      });
+    }, 120_000);
   },
 );
