@@ -176,7 +176,7 @@ describe("Importar Dados — trocar de aba", () => {
 
   it("enquanto analisa a planilha, as duas abas ficam desabilitadas (e a planilha segue na tela)", async () => {
     montar(TODAS);
-    const xlsx = host!.querySelector<HTMLInputElement>('input[type="file"][accept=".xlsx,.xls"]')!;
+    const xlsx = host!.querySelector<HTMLInputElement>('input[type="file"][accept*=".xlsx"]')!;
     const arquivo = new File(["x"], "modelo.xlsx");
     Object.defineProperty(arquivo, "arrayBuffer", { value: () => new Promise(() => {}) }); // análise que não termina
     Object.defineProperty(xlsx, "files", { value: [arquivo], configurable: true });

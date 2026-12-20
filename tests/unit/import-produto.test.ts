@@ -253,3 +253,69 @@ describe("produtoDescriptor.resolve — 5 campos informativos (Linha, NCM, Taman
     expect(r.cabecalho.categoria_tecido_id).toBeNull();
   });
 });
+
+describe("Fase B (Task 2b) — preço/dimensões/título/descrição no cabeçalho", () => {
+  const base = { nome: "Camisa", grupo: "Roupas", categoria: "Camisa", cor_base: "Azul" };
+  const COLS_NOVAS: Record<string, string> = {
+    "Preço de venda": "preco_varejo", "Preço de atacado": "preco_atacado", "Preço anterior": "preco_anterior",
+    "Peso do produto (kg)": "modelo_peso_kg", "Comprimento (cm)": "comprimento_cm", "Largura (cm)": "largura_cm",
+    "Altura (cm)": "altura_cm", "Título para a página": "titulo_pagina", "Descrição": "descricao_produto",
+  };
+
+  it("template: as colunas novas existem (header + chave) e não colidem com 'Peso' (cor) nem 'Peso (kg)' (frete do importado)", () => {
+    for (const [header, key] of Object.entries(COLS_NOVAS)) {
+      expect(produtoDescriptor.colunas.find((c) => c.header === header)?.key, header).toBe(key);
+    }
+    const headers = produtoDescriptor.colunas.map((c) => c.header);
+    const keys = produtoDescriptor.colunas.map((c) => c.key);
+    expect(new Set(headers).size).toBe(headers.length);
+    expect(new Set(keys).size).toBe(keys.length);
+    expect(produtoDescriptor.colunas.find((c) => c.key === "peso")?.header).toBe("Peso");
+    expect(produtoDescriptor.colunas.find((c) => c.key === "peso_kg")?.header).toBe("Peso (kg)");
+  });
+
+  it("preenchidos vão no cabeçalho como NÚMERO (ponto decimal no JSON) e texto aparado; revenda E importado", () => {
+    for (const tipo of ["revenda", "importado"]) {
+      const r = produtoDescriptor.resolve(row(2, {
+        ...base, tipo, preco_varejo: "1.299,90", preco_atacado: "89.5", preco_anterior: "149,9", modelo_peso_kg: "0,35",
+        comprimento_cm: "30", largura_cm: "20,5", altura_cm: "2", titulo_pagina: "  Camisa | Loja ", descricao_produto: " Algodão ",
+      }), maps);
+      expect(r.problemas.filter((p) => p.nivel === "erro")).toEqual([]);
+      expect(r.cabecalho).toMatchObject({
+        preco_varejo: 1299.9, preco_atacado: 89.5, preco_anterior: 149.9, modelo_peso_kg: 0.35,
+        comprimento_cm: 30, largura_cm: 20.5, altura_cm: 2, titulo_pagina: "Camisa | Loja", descricao_produto: "Algodão",
+      });
+      expect(JSON.stringify(r.cabecalho)).toContain('"largura_cm":20.5'); // ponto, nunca vírgula
+    }
+  });
+
+  it("vazio / só espaços = chave AUSENTE (o servidor mantém; nunca apaga)", () => {
+    const r = produtoDescriptor.resolve(row(2, { ...base, tipo: "revenda", preco_varejo: "", titulo_pagina: "   ", descricao_produto: "", altura_cm: " " }), maps);
+    for (const k of Object.values(COLS_NOVAS)) expect(r.cabecalho, k).not.toHaveProperty(k);
+  });
+
+  it("número inválido/negativo = aviso e chave ausente (não bloqueia)", () => {
+    const r = produtoDescriptor.resolve(row(2, { ...base, tipo: "revenda", preco_varejo: "abc", altura_cm: "-3" }), maps);
+    expect(r.cabecalho).not.toHaveProperty("preco_varejo");
+    expect(r.cabecalho).not.toHaveProperty("altura_cm");
+    expect(r.problemas.filter((p) => p.nivel === "aviso").map((p) => p.campo)).toEqual(expect.arrayContaining(["preco_varejo", "altura_cm"]));
+    expect(r.problemas.some((p) => p.nivel === "erro")).toBe(false);
+  });
+
+  it("peso do produto ≠ peso da cor: 'Peso do produto (kg)' vai em modelo_peso_kg; 'Peso' segue na variante; 'Peso (kg)' (importado) segue em peso_kg", () => {
+    const r = produtoDescriptor.resolve(row(2, { ...base, tipo: "importado", modelo_peso_kg: "0,4", peso: "3", peso_kg: "0,9" }), maps);
+    expect(r.cabecalho.modelo_peso_kg).toBe(0.4);
+    expect(r.cabecalho.peso_kg).toBe(0.9);
+    expect(r.variantes[0].peso).toBe(3);
+  });
+
+  it("a RPC recebe os campos novos no _cabecalho (preço do comprado = preco_varejo/preco_atacado) e NÃO recebe os vazios", async () => {
+    const ent = agregar(produtoDescriptor, [row(2, { ...base, tipo: "revenda", preco_varejo: "199,9", preco_atacado: "120", titulo_pagina: "T" })], maps).entidades[0] as EntidadeAgregada;
+    let args: Record<string, unknown> | undefined;
+    const sb = { rpc: async (_n: string, a: Record<string, unknown>) => { args = a; return { data: { acao: "criado", produto_id: "p1" }, error: null }; } };
+    await produtoDescriptor.rpc!(sb as never, ent);
+    const cab = args!._cabecalho as Record<string, unknown>;
+    expect(cab).toMatchObject({ preco_varejo: 199.9, preco_atacado: 120, titulo_pagina: "T" });
+    for (const k of ["preco_anterior", "modelo_peso_kg", "comprimento_cm", "largura_cm", "altura_cm", "descricao_produto"]) expect(cab).not.toHaveProperty(k);
+  });
+});

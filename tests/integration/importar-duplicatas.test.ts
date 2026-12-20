@@ -7,6 +7,7 @@ import { describe, it, expect } from "vitest";
 import type { Client } from "pg";
 import { withTx, um, semJwt, ehBancoLocal, TENANT_TESTE } from "./db";
 import { aplicarArquivo } from "./mig-txn";
+import { IMPORTAR_CAMPOS_DOWN, IMPORTAR_CAMPOS_MD5, IMPORTAR_CAMPOS_SUCESSOR, baixarSucessoresCamposNaTxn } from "./importar-alvo-helpers";
 
 const T = TENANT_TESTE;
 const MIG = "supabase/migrations/20261218100000_importar_produto_modelo_alvo.sql";
@@ -399,10 +400,10 @@ describe.skipIf(!ehBancoLocal())("importar duplicatas - Produto e Modelo (Task 1
     });
   });
 
-  it("md5 do texto vivo = o DEPOIS declarado; assinaturas antigas nao existem", async () => {
+  it("md5 do texto vivo = o DEPOIS declarado (ou sucessor Fase B / Fechamento / E1); assinaturas antigas nao existem", async () => {
     await withTx(async (c) => {
-      expect(await md5Fn(c, SIG_P_NOVA)).toBe(MD5.pDepois);
-      expect(await md5Fn(c, SIG_M_NOVA)).toBe(MD5.mDepois);
+      expect([MD5.pDepois, IMPORTAR_CAMPOS_MD5.produto, IMPORTAR_CAMPOS_SUCESSOR.produto]).toContain(await md5Fn(c, SIG_P_NOVA));
+      expect([MD5.mDepois, IMPORTAR_CAMPOS_MD5.modelo, IMPORTAR_CAMPOS_SUCESSOR.modelo]).toContain(await md5Fn(c, SIG_M_NOVA));
       expect(await md5Fn(c, SIG_P_ANTIGA)).toBeNull();
       expect(await md5Fn(c, SIG_M_ANTIGA)).toBeNull();
     });
@@ -410,6 +411,8 @@ describe.skipIf(!ehBancoLocal())("importar duplicatas - Produto e Modelo (Task 1
 
   it("(j) round-trip: _down devolve as assinaturas/textos antigos (ACL igual); reaplicar a ida volta ao DEPOIS; ida e idempotente", async () => {
     await withTx(async (c) => {
+      if ((await md5Fn(c, SIG_P_NOVA)) === IMPORTAR_CAMPOS_SUCESSOR.produto) await baixarSucessoresCamposNaTxn(c);
+      if ((await md5Fn(c, SIG_P_NOVA)) === IMPORTAR_CAMPOS_MD5.produto) await aplicarArquivo(c, IMPORTAR_CAMPOS_DOWN); // LIFO: Fase B sai antes
       await aplicarArquivo(c, DOWN);
       expect(await md5Fn(c, SIG_P_ANTIGA)).toBe(MD5.pAntes);
       expect(await md5Fn(c, SIG_M_ANTIGA)).toBe(MD5.mAntes);
@@ -433,6 +436,8 @@ describe.skipIf(!ehBancoLocal())("importar duplicatas - Produto e Modelo (Task 1
 
   it("guarda: texto inesperado de ANTES recusa e nada muda", async () => {
     await withTx(async (c) => {
+      if ((await md5Fn(c, SIG_P_NOVA)) === IMPORTAR_CAMPOS_SUCESSOR.produto) await baixarSucessoresCamposNaTxn(c);
+      if ((await md5Fn(c, SIG_P_NOVA)) === IMPORTAR_CAMPOS_MD5.produto) await aplicarArquivo(c, IMPORTAR_CAMPOS_DOWN);
       await aplicarArquivo(c, DOWN);
       await c.query(`CREATE OR REPLACE FUNCTION public.importar_modelo_linha(_cabecalho jsonb, _grades jsonb) RETURNS jsonb LANGUAGE sql AS $$ SELECT '{}'::jsonb $$`);
       await c.query("SAVEPOINT g");
