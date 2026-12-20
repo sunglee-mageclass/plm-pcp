@@ -103,9 +103,10 @@ checa_modo_ensaio() {
     fi
   else
     [ -z "$setados" ] || die "gancho(s) de ENSAIO definido(s) sem KIT_ENSAIO=1 ($setados): abra um terminal novo e refaça."
-    local antigos="" a
+    local antigos="" a env_nomes
+    env_nomes="$(compgen -e)"
     for a in DBURL_FILE BUILD_DIR DB_DOCKER BKP_RAIZ ENV_ORIGEM; do
-      if compgen -e | LC_ALL=C grep -qx "$a"; then antigos="$antigos $a"; fi
+      if LC_ALL=C grep -qx "$a" <<<"$env_nomes"; then antigos="$antigos $a"; fi
     done
     [ -z "$antigos" ] || die "variável(is) antiga(s) no ambiente ($antigos): use KIT_ENSAIO=1 + KIT_ENSAIO_* ou dê unset."
   fi
@@ -218,7 +219,8 @@ kit_pg_de_url() {
   KPG_HOST="$host"; KPG_PORT="$port"
   KPG_USER="$(decodifica_percent "$user")"; KPG_PASS="$(decodifica_percent "$pass")"; KPG_DB="$(decodifica_percent "${db:-postgres}")"
   KPG_SSL=""
-  case "&$query&" in *"&sslmode="*) KPG_SSL="${query#*sslmode=}"; KPG_SSL="${KPG_SSL%%&*}" ;; esac
+  local q_pad="&$query&"
+  case "$q_pad" in *"&sslmode="*) KPG_SSL="${q_pad#*&sslmode=}"; KPG_SSL="${KPG_SSL%%&*}" ;; esac
   case "$KPG_SSL" in ""|disable|allow|prefer|require|verify-ca|verify-full) ;; *) return 1 ;; esac
   return 0
 }
@@ -257,11 +259,8 @@ db_init() {
   [ -e "$DBURL_FILE" ] || die "não existe $DBURL_FILE (permissão 600, fora do projeto). NADA foi feito."
   [ -r "$DBURL_FILE" ] || die "não consigo ler $DBURL_FILE."
   local perm
-  if [ "${KIT_PERM_CONFERIDA:-}" != "$DBURL_FILE" ]; then
-    perm=$(stat -f '%Lp' "$DBURL_FILE" 2>/dev/null || stat -c '%a' "$DBURL_FILE" 2>/dev/null || echo "?")
-    case "$perm" in 600|400) ;; *) die "$DBURL_FILE está com permissão $perm: rode chmod 600 $DBURL_FILE." ;; esac
-    export KIT_PERM_CONFERIDA="$DBURL_FILE"
-  fi
+  perm=$(stat -f '%Lp' "$DBURL_FILE" 2>/dev/null || stat -c '%a' "$DBURL_FILE" 2>/dev/null || echo "?")
+  case "$perm" in 600|400) ;; *) die "$DBURL_FILE está com permissão $perm: rode chmod 600 $DBURL_FILE." ;; esac
   DB="$(tr -d '\r\n' < "$DBURL_FILE")"
   [ -n "$DB" ] || die "$DBURL_FILE está vazio"
   export PGCONNECT_TIMEOUT=15
@@ -504,7 +503,8 @@ confere_build_dir_removivel() {
   [ "$real" != "$raiz" ] && [ "$real" != "$principal" ] || die "recuso remover $real"
   case "$raiz/" in "$real"/*) die "recuso remover $real: contém esta worktree" ;; esac
   case "$principal/" in "$real"/*) die "recuso remover $real: contém o checkout principal" ;; esac
-  git -C "$ROOT" worktree list --porcelain | grep -qxF "worktree $real" || die "recuso remover $real: não é worktree deste repo"
+  local wt_list; wt_list="$(git -C "$ROOT" worktree list --porcelain)"
+  grep -qxF "worktree $real" <<<"$wt_list" || die "recuso remover $real: não é worktree deste repo"
   git -C "$real" symbolic-ref -q HEAD >/dev/null 2>&1 && die "recuso remover $real: está num ramo"
   gd="$(git -C "$real" rev-parse --absolute-git-dir 2>/dev/null)" || die "sem git-dir em $real"
   [ -f "$gd/$MARCA_BUILD" ] || die "recuso remover $real: sem marca $MARCA_BUILD"
@@ -520,7 +520,8 @@ prepara_copia_de_build() {
   if [ "$MODO_ENSAIO" != "1" ]; then
     [ "$real" = "$(cd "$(dirname "$BUILD_DIR_FIXO")" && pwd -P)/$(basename "$BUILD_DIR_FIXO")" ] || die "pasta de build fora de $BUILD_DIR_FIXO"
   fi
-  if git -C "$ROOT" worktree list --porcelain | grep -qxF "worktree $real"; then
+  local wt_list; wt_list="$(git -C "$ROOT" worktree list --porcelain)"
+  if grep -qxF "worktree $real" <<<"$wt_list"; then
     confere_build_dir_removivel "$real"
     git -C "$ROOT" worktree remove --force "$real" || die "não consegui remover $real"
   elif [ -e "$real" ]; then

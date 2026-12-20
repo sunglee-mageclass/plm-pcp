@@ -106,7 +106,8 @@ BEGIN
      AND v_m->>'public._audit_autor()' = '9818d76a40e0b4fbc2225d322b5ab44b'
      AND v_exige IN ('595d6063a789208ad8bfb6e41a42d5ae', 'fafd37b7ffdfbeccd2c04fb39a207c9a') THEN
     v_m610 := 'DEPOIS';
-  ELSIF v_m->>'public._audit_acao(text,text,text,uuid,uuid,text,jsonb,boolean)' IS NULL
+  ELSIF v_cols_n = 0 AND to_regclass('public.audit_falhas') IS NULL
+     AND v_m->>'public._audit_acao(text,text,text,uuid,uuid,text,jsonb,boolean)' IS NULL
      AND v_m->>'public._audit_autor()' IS NULL
      AND v_exige IS NULL THEN
     v_m610 := 'ANTES';
@@ -171,11 +172,15 @@ BEGIN
     v_m640 := 'INESPERADO';
   END IF;
 
-  -- 660000: 3 indices concorrentes em audit_log (660000_down nao dropa sem _down_drop)
-  SELECT count(*) INTO v_idx_n FROM pg_indexes
-   WHERE schemaname = 'public' AND tablename = 'audit_log'
-     AND indexname IN ('idx_audit_log_tenant_user_created', 'idx_audit_log_tenant_modelo_created', 'idx_audit_log_busca_trgm');
-  IF v_idx_n = 3 THEN
+  -- 660000: 3 indices concorrentes em audit_log — exige indisvalid AND indisready (indice INVALID vira INESPERADO, nunca DEPOIS)
+  SELECT count(*), count(*) FILTER (WHERE i.indisvalid AND i.indisready)
+    INTO v_idx_n, v_trgs_n
+    FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    JOIN pg_index i ON i.indexrelid = c.oid
+   WHERE n.nspname = 'public'
+     AND c.relname IN ('idx_audit_log_tenant_user_created', 'idx_audit_log_tenant_modelo_created', 'idx_audit_log_busca_trgm');
+  IF v_idx_n = 3 AND v_trgs_n = 3 THEN
     v_m660 := 'DEPOIS';
   ELSIF v_idx_n = 0 THEN
     v_m660 := 'ANTES';
@@ -248,16 +253,27 @@ BEGIN
   RAISE INFO 'RESULTADO perm_auditoria %', v_perm_st;
   RAISE INFO 'RESULTADO perm_auditoria_linhas %', v_perm_n;
 
-  -- ── 4) Ordem (prefixo da ida; tolera 630000/660000 inertes apos volta sem _down_drop) e situacao ──
+  -- ── 4) Ordem estrita (prefixo da ida; tolera aditivas 610/630/660/670/680 inertes apos volta sem _down_drop, mas barra qualquer inversao real) ──
   v_estados := ARRAY[v_m600, v_m610, v_m620, v_m650, v_m630, v_m640, v_m660, v_m670, v_m680, v_m700, v_m690];
   IF NOT v_b64_ok OR 'INESPERADO' = ANY(v_estados) THEN
     v_ordem := 'INESPERADO';
     v_sit := 'INESPERADO';
+  ELSIF v_m600='ANTES' AND 'DEPOIS' = ANY(ARRAY[v_m610, v_m620, v_m650, v_m630, v_m640, v_m660, v_m670, v_m680, v_m700, v_m690]) THEN
+    v_ordem := 'INESPERADO'; v_sit := 'INESPERADO';
+  ELSIF v_m610='ANTES' AND 'DEPOIS' = ANY(ARRAY[v_m620, v_m650, v_m630, v_m640, v_m660, v_m670, v_m680, v_m700, v_m690]) THEN
+    v_ordem := 'INESPERADO'; v_sit := 'INESPERADO';
+  ELSIF v_m670='DEPOIS' AND v_m660='ANTES' THEN
+    v_ordem := 'INESPERADO'; v_sit := 'INESPERADO';
+  ELSIF v_m680='DEPOIS' AND v_m670='ANTES' THEN
+    v_ordem := 'INESPERADO'; v_sit := 'INESPERADO';
+  ELSIF v_m700='DEPOIS' AND 'ANTES' = ANY(ARRAY[v_m660, v_m670, v_m680]) THEN
+    v_ordem := 'INESPERADO'; v_sit := 'INESPERADO';
   ELSIF v_m600='ANTES' AND v_m610='ANTES' AND v_m620='ANTES' AND v_m650='ANTES' AND v_m630='ANTES'
         AND v_m640='ANTES' AND v_m660='ANTES' AND v_m670='ANTES' AND v_m680='ANTES' AND v_m700='ANTES' AND v_m690='ANTES' THEN
     v_sit := 'PRE-IDA';
-  ELSIF v_m600='DEPOIS' AND v_m620='ANTES' AND v_m650='ANTES'
-        AND v_m640='ANTES' AND v_m700='ANTES' AND v_m690='ANTES' THEN
+  ELSIF v_m600='DEPOIS' AND v_m610='DEPOIS' AND v_m620='ANTES' AND v_m650='ANTES'
+        AND v_m640='ANTES' AND v_m700='ANTES' AND v_m690='ANTES'
+        AND 'DEPOIS' = ANY(ARRAY[v_m630, v_m660, v_m670, v_m680]) THEN
     -- Volta limpa (600000 fica por D2; aditivas 610/630/660/670/680 ficam inertes sem _down_drop)
     v_sit := 'VOLTOU';
   ELSIF v_m600='DEPOIS' AND v_m610='DEPOIS' AND v_m620='DEPOIS' AND v_m650='DEPOIS' AND v_m630='DEPOIS'
@@ -267,7 +283,6 @@ BEGIN
         AND v_m640='DEPOIS' AND v_m660='DEPOIS' AND v_m670='DEPOIS' AND v_m680='DEPOIS' AND v_m700='DEPOIS' AND v_m690='DEPOIS' THEN
     v_sit := 'LIGADA';
   ELSE
-    -- Confere se e prefixo valido da ida (690000 tem de estar ANTES; na re-ida apos VOLTOU, as aditivas 610/630/660/670/680 ja podem estar DEPOIS)
     IF v_m690 <> 'ANTES' THEN
       v_ordem := 'INESPERADO'; v_sit := 'INESPERADO';
     ELSE
@@ -276,7 +291,6 @@ BEGIN
         ELSIF v_seen_antes THEN v_ordem := 'INESPERADO';
         END IF;
       END LOOP;
-      IF v_m620 = 'DEPOIS' AND v_m610 <> 'DEPOIS' THEN v_ordem := 'INESPERADO'; END IF;
       IF v_m640 = 'DEPOIS' AND v_m630 <> 'DEPOIS' THEN v_ordem := 'INESPERADO'; END IF;
       IF v_ordem = 'OK' THEN v_sit := 'MEIO'; ELSE v_sit := 'INESPERADO'; END IF;
     END IF;
@@ -333,8 +347,10 @@ WITH env AS (
   SELECT c.id AS cad_id, ctv.variante_tecido_id, sum((d ->> 'deficit')::numeric) AS falta
     FROM public.cad c
    CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(c.deficit_corte) = 'array' THEN c.deficit_corte ELSE '[]'::jsonb END) AS d
-    JOIN public.cad_tecidos ct ON ct.cad_id = c.id AND ct.tipo = d ->> 'tipo' AND ct.numero = (d ->> 'numero')::int
-    JOIN public.cad_tecido_variantes ctv ON ctv.cad_tecido_id = ct.id AND ctv.ordem = (d ->> 'ordem')::int
+    JOIN public.cad_tecidos ct ON ct.cad_id = c.id AND ct.tipo = d ->> 'tipo'
+      AND ct.numero = CASE WHEN jsonb_typeof(d) = 'object' AND COALESCE(d ->> 'numero', '') ~ '^[0-9]+$' THEN (d ->> 'numero')::int END
+    JOIN public.cad_tecido_variantes ctv ON ctv.cad_tecido_id = ct.id
+      AND ctv.ordem = CASE WHEN jsonb_typeof(d) = 'object' AND COALESCE(d ->> 'ordem', '') ~ '^[0-9]+$' THEN (d ->> 'ordem')::int END
    WHERE c.enviado_corte AND jsonb_typeof(d) = 'object'
      AND COALESCE(d ->> 'deficit', '') ~ '^\s*[0-9]+(\.[0-9]+)?\s*$'
      AND COALESCE(d ->> 'numero', '') ~ '^[0-9]+$' AND COALESCE(d ->> 'ordem', '') ~ '^[0-9]+$'
@@ -377,8 +393,10 @@ WITH env AS (
   SELECT c.id AS cad_id, ctv.variante_tecido_id, sum((d ->> 'deficit')::numeric) AS falta
     FROM public.cad c
    CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(c.deficit_corte) = 'array' THEN c.deficit_corte ELSE '[]'::jsonb END) AS d
-    JOIN public.cad_tecidos ct ON ct.cad_id = c.id AND ct.tipo = d ->> 'tipo' AND ct.numero = (d ->> 'numero')::int
-    JOIN public.cad_tecido_variantes ctv ON ctv.cad_tecido_id = ct.id AND ctv.ordem = (d ->> 'ordem')::int
+    JOIN public.cad_tecidos ct ON ct.cad_id = c.id AND ct.tipo = d ->> 'tipo'
+      AND ct.numero = CASE WHEN jsonb_typeof(d) = 'object' AND COALESCE(d ->> 'numero', '') ~ '^[0-9]+$' THEN (d ->> 'numero')::int END
+    JOIN public.cad_tecido_variantes ctv ON ctv.cad_tecido_id = ct.id
+      AND ctv.ordem = CASE WHEN jsonb_typeof(d) = 'object' AND COALESCE(d ->> 'ordem', '') ~ '^[0-9]+$' THEN (d ->> 'ordem')::int END
    WHERE c.enviado_corte AND jsonb_typeof(d) = 'object'
      AND COALESCE(d ->> 'deficit', '') ~ '^\s*[0-9]+(\.[0-9]+)?\s*$'
      AND COALESCE(d ->> 'numero', '') ~ '^[0-9]+$' AND COALESCE(d ->> 'ordem', '') ~ '^[0-9]+$'

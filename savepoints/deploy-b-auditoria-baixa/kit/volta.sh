@@ -68,7 +68,7 @@ else
     echo "Rode em outro terminal:"
     echo "  cd \"$ROOT\" && npx wrangler rollback $VERSAO_64 --name sistrama"
     [ "$AUTO_SIM" = "0" ] || die "em ensaio com KIT_ENSAIO_VERSAO_ATIVA_ARQ, versão ativa não é $VERSAO_64"
-    r=""; read -r -p "Pressione Enter para rechecked (ou digite PARAR): " r || r=""
+    r=""; read -r -p "Pressione Enter para conferir de novo (ou digite PARAR): " r || r=""
     [ "$r" != "PARAR" ] || die "parado pelo operador no passo do site (690000 já desligada)."
   done
 fi
@@ -76,12 +76,29 @@ fi
 # 3) LIFO das migrations da ida (600000 permanece por D2)
 for k in $CHAVES_LIFO; do
   n="$(nome_mig "$k")"
+  if [ "$k" = "670000" ] && [ "$(resultado "$EST" m670000)" = "DEPOIS" ]; then
+    echo ">>> desmarcando passado em lotes curtos (_audit_passado_desfazer(2000)) antes de ${n}_down..."
+    lote_d=0
+    while :; do
+      lote_d=$((lote_d + 1))
+      resta="$(psql -X -At -v ON_ERROR_STOP=1 -c "SELECT public._audit_passado_desfazer(2000)" 2>/dev/null || echo "ERRO")"
+      case "$resta" in ""|*[!0-9]*) die "falha ao desmarcar passado em lote ($resta). Log: $LOG" ;; esac
+      [ "$resta" -gt 0 ] || break
+      [ "$lote_d" -lt 2000 ] || die "limite de 2000 lotes no _audit_passado_desfazer atingido"
+    done
+    echo "<<< passado desmarcado em $lote_d lote(s) (resta=0)"
+  fi
   confere_file_pin "supabase/rollback/${n}_down.sql"
   aplica_sql "$ROLL/${n}_down.sql" "${n}_down" "$LOG"; rm -f "$LOG_ULTIMO"
 done
 
 EST2="$("$KIT/passo0.sh" --volta 2>&1)" || { mostra_falha_passo0 "$EST2"; die "erro lendo estado final da volta. Log: $LOG"; }
+SIT2="$(resultado "$EST2" situacao)"
+case "$SIT2" in
+  VOLTOU|PRE-IDA) ;;
+  *) mostra_falha_passo0 "$EST2"; die "após a volta o estado ficou '$SIT2' (esperado VOLTOU ou PRE-IDA). Log: $LOG" ;;
+esac
 echo
 echo "=== VOLTA DO DEPLOY B CONCLUÍDA ==="
-echo "Estado final: situacao=$(resultado "$EST2" situacao) | log: $LOG"
+echo "Estado final: situacao=$SIT2 | log: $LOG"
 echo "Nota: 600000 mantida (D2); colunas/tabelas/gatilhos/índices aditivos ficaram inertes (nenhum _down_drop rodou)."

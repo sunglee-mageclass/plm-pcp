@@ -37,6 +37,20 @@ SIGS=(
   "public.otb_salvar_colecao(jsonb)"
   "public.reprocessar_faltas_corte(uuid)"
   "public.integracao_gerar_json_confirmar(uuid,jsonb)"
+  "public.salvar_plan_tecido_cards(uuid,jsonb,integer,jsonb)"
+  "public.excluir_loja(uuid)"
+  "public._markup_arquitetura_salvar_core(uuid,text,uuid,uuid,uuid,uuid,numeric[],jsonb)"
+  "public._armario_salvar_core(uuid,uuid,uuid,text,integer,text,jsonb)"
+  "public._armario_duplicar_core(uuid,text)"
+  "public.set_artigo_categorias(uuid,jsonb)"
+  "public.set_empresa_categorias(jsonb,uuid[])"
+  "public._salvar_oc_tecido_core(uuid,jsonb,jsonb,integer,jsonb)"
+  "public._salvar_oc_aviamento_core(uuid,jsonb,jsonb,integer)"
+  "public.salvar_oc_etiqueta(uuid,jsonb,jsonb,integer)"
+  "public.reset_loja(uuid)"
+  "public.regerar_skus_loja_aplicar(uuid,jsonb)"
+  "public.salvar_mix_padrao(uuid,text,jsonb,integer)"
+  "public.salvar_colecao_pv(uuid,jsonb,jsonb)"
   "public.salvar_explosao(uuid,jsonb,jsonb,jsonb,integer,boolean)"
   "public.baixar_estoque_tecido_corte(uuid,integer)"
   "public.salvar_explosao_metragem(uuid,jsonb,integer)"
@@ -80,13 +94,17 @@ if [ "$SEM_DUMP" -eq 1 ]; then
 else
   echo ">>> 4/4 pg_dump dos schemas public + auth (container PG 17) -> $OUT/prod-public-auth.dump"
   DB_DOCKER="${KIT_ENSAIO_DB_DOCKER:-$DB}"
+  if [ "$MODO_ENSAIO" = "1" ] && url_menciona_producao "$DB_DOCKER"; then
+    falhou "MODO ENSAIO, mas DB_DOCKER cita produção ($PROD_REF)"
+  fi
+  CONTAINERS="$(docker ps --format '{{.Names}}' 2>/dev/null || true)"
+  grep -qx 'supabase_db_banco-local' <<<"$CONTAINERS" \
+    || falhou "container supabase_db_banco-local não está rodando (necessário para pg_dump 17)"
   if [ "$DB_DOCKER" != "$DB" ]; then
     ID_HOST="$(psql -X -Atc "select current_database()||chr(47)||system_identifier from pg_control_system()" 2>/dev/null || true)"
     ID_DOCKER="$(docker_com_pg "$DB_DOCKER" psql -X -Atc "select current_database()||chr(47)||system_identifier from pg_control_system()" 2>/dev/null || true)"
     mesmo_banco "$ID_HOST" "$ID_DOCKER" || falhou "KIT_ENSAIO_DB_DOCKER aponta para outro banco ($ID_HOST vs $ID_DOCKER)"
   fi
-  docker ps --format '{{.Names}}' 2>/dev/null | grep -q '^supabase_db_banco-local$' \
-    || falhou "container supabase_db_banco-local não está rodando (necessário para pg_dump 17)"
   docker_com_pg "$DB_DOCKER" pg_dump --schema=public --schema=auth --no-owner -Fc > "$OUT/prod-public-auth.dump" || falhou "pg_dump falhou"
   [ -s "$OUT/prod-public-auth.dump" ] || falhou "pg_dump vazio"
   docker exec -i supabase_db_banco-local pg_restore -l < "$OUT/prod-public-auth.dump" > "$OUT/prod-public-auth.sumario.txt" 2>/dev/null || falhou "pg_restore -l falhou"

@@ -10,20 +10,22 @@ umask 077
 ACEITA_SEM_DUMP=0
 SO_PASSO0=0
 AUTO_SIM=0
+LOCAL_DB_ARG=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --aceito-sem-dump) ACEITA_SEM_DUMP=1; shift ;;
     --so-passo0) SO_PASSO0=1; shift ;;
-    --local-copia) [ $# -ge 2 ] || die "--local-copia exige <nome_do_banco>"; ativa_local_copia "$2"; shift 2 ;;
+    --local-copia) [ $# -ge 2 ] || die "--local-copia exige <nome_do_banco>"; LOCAL_DB_ARG="$2"; shift 2 ;;
     --sim) AUTO_SIM=1; shift ;;
     *) die "uso: ./ida.sh [--aceito-sem-dump] [--so-passo0] [--local-copia <nome_do_banco>]" ;;
   esac
 done
-[ "$AUTO_SIM" = "0" ] || [ "$MODO_ENSAIO" = "1" ] || die "--sim só é permitido em modo ensaio (KIT_ENSAIO=1 / --local-copia)"
 
 if [ "$SO_PASSO0" = "1" ]; then
-  exec "$KIT/passo0.sh"
+  if [ -n "$LOCAL_DB_ARG" ]; then exec "$KIT/passo0.sh" --local-copia "$LOCAL_DB_ARG"; else exec "$KIT/passo0.sh"; fi
 fi
+[ -z "$LOCAL_DB_ARG" ] || ativa_local_copia "$LOCAL_DB_ARG"
+[ "$AUTO_SIM" = "0" ] || [ "$MODO_ENSAIO" = "1" ] || die "--sim só é permitido em modo ensaio (KIT_ENSAIO=1 / --local-copia)"
 
 db_init
 kit_trava_escrita "ida.sh"

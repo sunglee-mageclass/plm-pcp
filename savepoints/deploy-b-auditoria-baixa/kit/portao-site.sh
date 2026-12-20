@@ -120,7 +120,7 @@ echo; echo "== 4/7 build limpo na cópia =="
 sujos_pos="$(git -C "$B" status --porcelain -- "${SITE_PATHSPEC[@]}")"
 [ -z "$sujos_pos" ] || die "build alterou arquivos versionados na cópia: $sujos_pos"
 find "$B/dist" -name '.dev.vars' -print -delete | sed 's/^/apagado: /'
-WNAME="$(node -p "require('$B/dist/server/wrangler.json').name" 2>/dev/null || true)"
+WNAME="$(node -e 'console.log(require(process.argv[1]).name || "")' "$B/dist/server/wrangler.json" 2>/dev/null || true)"
 [ "$WNAME" = "sistrama" ] || die "Worker name='${WNAME:-?}' ≠ sistrama"
 PROVA_PROD="$(grep -l "$PROD_REF" "$B"/dist/client/assets/*.js 2>/dev/null || true)"
 [ -n "$PROVA_PROD" ] || die "bundle do cliente não leva $PROD_REF"

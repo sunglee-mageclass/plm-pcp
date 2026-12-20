@@ -17,6 +17,7 @@ case "$LOTE" in ""|*[!0-9]*) die "--lote inválido: $LOTE" ;; esac
 [ "$LOTE" -ge 100 ] && [ "$LOTE" -le 10000 ] || die "--lote deve ficar entre 100 e 10000"
 
 db_init
+kit_trava_escrita "passado.sh"
 SAIDA="$("$KIT/passo0.sh" --so-banco 2>&1)" || { mostra_falha_passo0 "$SAIDA"; die "Passo 0 falhou."; }
 [ "$(resultado "$SAIDA" m670000)" = "DEPOIS" ] || die "670000 ainda não está aplicada (rode ./ida.sh primeiro)."
 

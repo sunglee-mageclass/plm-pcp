@@ -56,6 +56,10 @@ case "$SIT" in
   POS-IDA) ;;
   *) die "situação '$SIT' inesperada (esperado POS-IDA)." ;;
 esac
+SEM_VERBO="$(resultado "$SAIDA" audit_sem_verbo)"
+if [ -n "$SEM_VERBO" ] && [ "$SEM_VERBO" != "0" ]; then
+  echo "AVISO: ainda há $SEM_VERBO linha(s) antiga(s) em audit_log sem verbo (rode ./passado.sh antes ou depois — não impede a 690000)."
+fi
 
 echo; echo "== (d) aplicar $N690 =="
 confere_file_pin "supabase/migrations/$N690.sql"
