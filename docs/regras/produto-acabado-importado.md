@@ -14,7 +14,7 @@
     Acessórios** (nome normalizado contém `'acessor'`, `_grupo_eh_acessorio`/`ehGrupoAcessorio`
     espelhados banco↔TS) tem regra própria: grade única `"UN"` (sem tamanho), REF no formato
     2G+3CAT (em vez de 2G+1C+2S) e nº de OC terminando em `ACE`. **OC** (`ocs_p_acabado`):
-    **OC com VÁRIOS produtos (R13, out/2026 — parágrafo "OC com vários produtos" abaixo)**: o produto mora na tabela de ITENS
+    **OC com VÁRIOS produtos (R13, out/2026 — ver `oc-varios-produtos.md`)**: o produto mora na tabela de ITENS
     `ocs_p_acabado_itens`, NÃO no cabeçalho; 1 OC por produto garantida por gatilho de ITEM (`trg_ocpa_item_produto_unico`); grade, **por
     item**, em **`grade_detalhe` jsonb** `{"<ordem_variante>":{"<tamanho>":{pedida,recebida,defeito}}}` —
     **estado COMPLETO por save** (o cliente manda o objeto inteiro, sem merge no servidor,

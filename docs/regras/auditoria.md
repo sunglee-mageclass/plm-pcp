@@ -15,11 +15,13 @@ migration `20261231600000..690000` é a fonte de guardas, md5 e volta.
   (`_audit_critica`): baixa de estoque, usuários/papéis/permissões, pagar ou desfazer parcela, fechar/reabrir custo, preço ou lacrado.
 - Crítica que não consegue registrar desfaz a gravação inteira (`auditoria_obrigatoria`); a comum segue, e a falha vai para `audit_falhas`.
 - **Trocar o acesso de uma pessoa** = só `admin_trocar_acesso` (uma transação; EXECUTE só `service_role`).
-- **Leitura** só pelas RPCs (`auditoria_listar`, `auditoria_pessoas`, `auditoria_falhas_listar`, `auditoria_registrar_exportacao`). Quem não vê custo recebe o
+- **Leitura:** a tela lê só pelas RPCs (`auditoria_listar`, `auditoria_pessoas`, `auditoria_falhas_listar`, `auditoria_registrar_exportacao`). Podem ler: super admin, admin da loja (sem precisar da permissão) e quem
+  tem "Ver Auditoria" (`_auditoria_pode`). Limite conhecido: a policy antiga "Auditoria: leitura admin" ainda deixa os dois admins lerem a tabela
+  `audit_log` direto, sem máscara. Quem não vê custo recebe o
   valor mascarado: campo novo de dinheiro, ou número fora da lista de `_auditoria_numjson_ok`, sai oculto. Cada pessoa só vê a própria loja;
   o super admin vê tudo.
 - **Permissão "Ver Auditoria" (`auditoria`)** só o super admin concede; papel nunca a carrega (mesma proteção da `integracao`).
-- **Volta:** `690000_down` PRIMEIRO, depois o resto pelo `volta.sh` de `savepoints/deploy-b-auditoria-baixa/kit/`. A `600000` fica (protege a chave) e
+- **Volta:** `690000_down` PRIMEIRO, depois o SITE (64º), depois o resto do banco, tudo pelo `volta.sh` de `savepoints/deploy-b-auditoria-baixa/kit/`. A `600000` fica (protege a chave) e
   nenhum registro é apagado. `_down` antigo que fixa o md5 do `fn_audit` (`20261019300000`, `20261103192000`, `20261103199000`,
   `20261231250000`) recusa enquanto a `620000` estiver viva. A `640000` aceita DOIS textos de `reprocessar_faltas_corte` (cópia local e
   produção, que só diferem em comentários).

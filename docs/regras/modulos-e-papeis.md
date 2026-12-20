@@ -156,5 +156,23 @@
     que o kanban moveu por "não se aplica" (histórico `origem='auto'`) ficam onde estão, **a REF revelada por um avanço "não se
     aplica" NÃO reverte ao religar o módulo**, cards lançados sem CQ seguem lançados; nenhuma coleção/card foi apagado.
 
+- ⚠️ **O nível `producao` (PCP) foi DIVIDIDO em 2 níveis (jul/2026, ver [[project_pcp_expedicao]]):**
+  **PCP** (`/pcp`, hub com **Serviços + Etapas** [Etapas PL, ago/2026, gate opt-in `etapas_pl` —
+  ver invariante de módulos]; rotas `pcp.servicos.*`, `pcp.etapas.tsx`, `pcp.cad.*`, `pcp.oficina.*`)
+  + **Expedição & Logística** (`/expedicao`, hub com **Expedição (rótulo da página CQ desde o 59º; chave `producao_cq` e rotas `expedicao.cq.*` iguais) + Direcionamento
+  + Lançamentos**; rotas `expedicao.cq.*`, `expedicao.direcionamento.*`, `expedicao.lancamentos.tsx`).
+  `/pcp` renderiza `<SectionHub module="pcp" />` (mesmo padrão dos demais hubs de setor — o antigo
+  "PCP é o próprio Serviços, nível de página única" ficou obsoleto quando Etapas entrou como 2º card).
+  Os DOIS níveis (PCP e Expedição) compartilham a MESMA flag de contratação `producao` (campo
+  `ModuleDef.gate` em `permissions-catalog`; keys de PÁGINA seguem `producao_*`; RPCs seguem gate
+  `tenant_module_enabled('producao')` — zero mudança no banco); Etapas soma um 2º gate por-página
+  (`PageDef.gate: "etapas_pl"`, mesmo mecanismo do `produto_acabado`). As URLs `/producao/*` NÃO
+  existem mais. `MODULE_META`/`PAGE_URLS`/ícones em `src/lib/nav.ts` (SSOT) — Serviços e Etapas
+  ambos entram em `PAGE_URLS`/`PAGE_ICONS` como cards do hub / sub-itens da sidebar.
+  ⚠️ `admin/lojas.tsx MODULE_TOGGLES` (Switches de contratação, super_admin) precisa DEDUPLICAR por
+  `m.gate ?? m.module` — sem isso, os 2 `ModuleDef` (pcp/expedicao) viravam 2 switches soltos
+  (`modules.pcp`/`modules.expedicao`, chaves que nada lê) e a flag real `modules.producao` nunca
+  aparecia pra ligar/desligar (bug latente entre o split de jul/2026 e o fix de ago/2026 — corrigido
+  junto com o item do toggle `produto_acabado`).
 - **admin**: lojas (criar/editar/reset/excluir), usuarios, usuarios-loja, configuracoes
   (módulos, modos, fuso, card de Integração ERP)

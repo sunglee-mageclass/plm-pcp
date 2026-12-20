@@ -60,6 +60,6 @@ Teclado igual ao de um `<button>`: Enter ativa no keydown, Espaço no keyup (só
 Dentro de `<p>`/`<h2>`/`span[role=alert]` use a forma inline (`BotaoLeitura como="span"`) — `div` ali é HTML inválido e dá aviso de DOM
 nesting. Os atalhos "Para enviar, falta…" do rodapé (`data-testid="para-enviar-falta"` / `-mobile`) também só navegam para a seção.
 
-- **Front (L1/L2/L7):** DateField: ano 1900–2100, estouro rejeitado, `onCommit`. Financeiro pagina além de 1000 linhas; parcela
+- **Front (L1/L2/L7; Achados MÉDIOS + LEVES, out/2026):** DateField: ano 1900–2100, estouro rejeitado, `onCommit`. Financeiro pagina além de 1000 linhas; parcela
   paga de OC cancelada permanece. `PlanejamentoDetail` usa o guard `hostGuardaNavegacao`. Plan. Tecido: desempate D5 por
   `created_at`, depois `modelo_id`; a visão "oc" da gaveta usa `sobraOc`.

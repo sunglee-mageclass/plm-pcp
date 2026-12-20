@@ -51,7 +51,7 @@ Frente de endurecimento do servidor + front sem engolir erro. Detalhes das regra
 Frente "nada some em silêncio": o servidor recusa salvar lista vazia/serviço pago sem confirmação, a tela pergunta antes de desfazer, e o merge
 colaborativo não ressuscita nem apaga calado. Migrations `20261103160000_camada_estado_vazio` (só catálogo, 6 funções) e
 `20261103161000_camada_parcela_paga` (objeto novo, arquivo próprio; ver "Backend" para ida/volta/inversos antigos). C3 ("Carregar sem enganar")
-está em "Convenções de código". Onda 2 = backlog no fim desta seção.
+está em `colaboracao-e-carga.md`. Onda 2 = backlog no fim desta seção.
 
 - **C1 — regras no SERVIDOR (P-77 A / P-262 A / P-268 A):**
   - **Lista de ESTADO COMPLETO vazia** (`null`, `[]`; em `salvar_terceirizados` também não-lista) com linhas no servidor →

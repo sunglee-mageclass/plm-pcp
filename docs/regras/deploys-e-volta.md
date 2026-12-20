@@ -64,7 +64,7 @@ como recebida (P-197 A); 2 itens recebidos sem quantidade (Ave Rara) passam a co
   o da R14 só sai pela volta (I3 → drops da I3 → R14). **I3 e A2 (out/2026)** desfazem PRIMEIRO, nesta ordem: SITE → A2
   (`20261030130000_down`) → I3c → I3b → I3a — antes dos inversos da L9/L8/R14.
 
-## Deploys 50º–61º (dez/2026) — mapa curto (detalhe nos cabeçalhos das migrations e dos inversos)
+## Deploys 50º–64º (dez/2026) — mapa curto (detalhe nos cabeçalhos das migrations e dos inversos)
 
 Todos no ar. Cada item dos 50º–61º está no arquivo da sua área. Regra comum: banco ANTES do site (site novo + banco velho quebra);
 volta = SITE primeiro, depois os `_down` em LIFO; `_down_drop` só opcional, depois, em horário calmo. Lançamento configurável/Status/Lacrado/Molde (60º)

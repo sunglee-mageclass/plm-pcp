@@ -79,7 +79,7 @@
     é **compartilhada** por Direcionamento (sufixo `"reais"`) e Oficina (`"full"`) —
     sufixo por consumidor; o CQ invalida por prefixo E `["direcionamento-lojas", id]`.
 
-- **CQ:** R13 [C1] pelo status final; o PCP zerar a grade manda o CQ de volta a pendente + #Erro (P-192 A) e o Direcionamento
+- **CQ (Achados MÉDIOS + LEVES, out/2026):** R13 [C1] pelo status final; o PCP zerar a grade manda o CQ de volta a pendente + #Erro (P-192 A) e o Direcionamento
   acompanha. L6: Pós [C1]; Voltar CQ limpa; `producao_terceirizados.ativo` NOT NULL. Ordem de trava: CQ → fonte → `cad_grades`.
 
 - **Reforma do Direcionamento (54º/55º; spec `docs/superpowers/specs/2026-12-07-direcionamento-reforma-design.md`; `20261224100000..140000` +

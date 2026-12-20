@@ -74,7 +74,7 @@
     `tests/fixtures/custo-bom-casos.ts` (TS `recomputeEtiqueta(r, map, fator)` ⇄ SQL; `custo-bom-antidrift` + `custo-previsto-servidor` (h)).
     O `custo_previsto` ao vivo do Sheet é só prévia (o do servidor vale).
 
-- **Custo e preço:** R16 / P-186 A, custo REAL do modelo interno CORTADO, M.O. POR SERVIÇO: serviço com bloco EXTERNO ativo de
+- **Custo e preço (Achados MÉDIOS + LEVES, out/2026):** R16 / P-186 A, custo REAL do modelo interno CORTADO, M.O. POR SERVIÇO: serviço com bloco EXTERNO ativo de
   bruto (preço × qtd enviada) > 0 conta o LANÇADO, somando o LÍQUIDO (bruto − desconto + multa; pode ser 0); serviço sem esse bloco
   (inclusive costura/oficina INTERNA) conta a M.O. PREVISTA; "Geral (legado)" sai só se um lançado sem linha própria a substitui;
   bloco inativo/vazio não conta. Modelo interno NÃO cortado: real = previsto. P-187 A:

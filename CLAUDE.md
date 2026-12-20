@@ -7,10 +7,12 @@ Contexto do projeto para sessões do Claude Code. Leia antes de qualquer tarefa.
 Este arquivo tem só o que vale SEMPRE. As regras de cada tela ficam em `docs/regras/`, um arquivo por área.
 **Antes de mexer numa área, leia o arquivo dela no mapa.** Não leia todos: só os da tarefa.
 
-- Mexeu em mais de uma área: leia o arquivo de cada uma. Tarefa com arquivo próprio (`.claude/tarefas/`): a tarefa diz quais.
+- Mexeu em mais de uma área: leia o arquivo de cada uma. Tarefa com arquivo próprio (`PLM + Criação/.claude/tarefas/`): a tarefa diz quais.
 - **Qualquer migration, RPC, policy ou `_down`:** leia também `docs/regras/seguranca.md`, `docs/regras/deploys-e-volta.md` e
-  `docs/regras/auditoria.md`.
-- **Qualquer tela que salva:** leia também `docs/regras/ui-edicao.md` e `docs/regras/colaboracao-e-carga.md`.
+  `docs/regras/auditoria.md`. RPC nova de módulo desligável: + `docs/regras/modulos-e-papeis.md` (portão `_exige_modulos`, `DONOS` do anti-drift).
+  ⚠️ Os `_down_drop` varrem o texto de TODAS as funções de `public`, inclusive comentários: não cite em comentário o nome de helper que a função não chama.
+- **Qualquer tela ou componente novo, gráfico inclusive:** `docs/regras/ui-edicao.md` (padrão visual com teste anti-drift ativo; cor de gráfico só por
+  `chart-colors.ts`). **Tela que salva:** + `docs/regras/colaboracao-e-carga.md`.
 - Comentário no código ou num teste cita uma regra pelo nome ("T5", "B1b", "Alcance", "O-1", "R13"): `grep -rn "<termo>" docs/regras/`.
 - O código da pasta em que você está pode ser mais antigo que o que está no ar (são várias worktrees). As regras descrevem o que está
   NO AR: confira a branch e o `handoff.md` antes de concluir que algo "falta".
@@ -29,30 +31,33 @@ Este arquivo tem só o que vale SEMPRE. As regras de cada tela ficam em `docs/re
 | Corvo (mascote do Sheet) | `corvo.md` |
 | `/criacao/produto-acabado`, `/criacao/produto-importado`, revenda, espelho card ↔ produto | `produto-acabado-importado.md` |
 | `/entrada-saida/oc-p-acabado`, `/oc-p-importado`, `ocs_*_itens`, pedido em lote | `oc-varios-produtos.md` + `ocs-parcelas-financeiro.md` |
-| `/entrada-saida/oc-tecido`, `/oc-aviamento`, `/oc-insumo`, parcelas, `/financeiro` | `ocs-parcelas-financeiro.md` + `backend-e-camada.md` (lista vazia, serviço pago, merge) |
-| Campo "Entrada" da OC Tecido | `grade-e1-plano-x-card.md` |
-| Estoque, rolos, OS (`/os-tecido`, `/os-aviamento`), extrato, `/alertas-tecido`, CQ do tecido, `_estoque_*` | `estoque-e-rolos.md` |
+| `/entrada-saida/oc-tecido`, `/oc-aviamento`, `/oc-insumo`, parcelas, `/financeiro` | `ocs-parcelas-financeiro.md` + `backend-e-camada.md` (lista vazia, serviço pago, merge); parcela de SERVIÇO: + `servicos-mao-de-obra-pcp.md` |
+| Campo "Entrada" da OC Tecido | cabeçalhos de `supabase/migrations/20261231250000_*` e `20261231260000_*` + `src/lib/entrada-sugestoes.ts` (ordem de ida/volta: `grade-e1-plano-x-card.md`) |
+| Estoque, rolos, OS (`/os-tecido`, `/os-aviamento`), extrato, CQ do tecido, `_estoque_*` | `estoque-e-rolos.md` |
+| `/entrada-saida/alertas-tecido`, troca/devolução | `estoque-e-rolos.md` + `cq-e-direcionamento.md` + `ocs-parcelas-financeiro.md` (valor da OC) |
 | `/entrada-saida/explosao`, CAD, Enviar/Reenviar para PCP, baixa, `cad*`, loss | `explosao-cad-loss.md` |
 | `/pcp/*` (Serviços, Oficina, Etapas PL), mão de obra, peça de foto, `producao_terceirizados`, Ficha Técnica | `servicos-mao-de-obra-pcp.md` |
 | `/expedicao/*` (CQ, Direcionamento, Lançamentos), Lançar, `modelos.lancado` | `cq-e-direcionamento.md` |
 | `/integracao`, API v1, retrato, trava da Integração, Gerar JSON | `integracao-api.md` (e `integracao-releases.md` para Lançamento, Status/Lacrado/Molde e releases antigas) |
-| `/exportar-dados`, relatório | `exportar.md` |
+| `/exportar-dados`, relatório, `_exportar_*`, `_relatorio_*` | `exportar.md` + `planejamento-sheet.md` (status) + `lacrado.md` + `integracao-releases.md` (Lançamento, Status/Lacrado/Molde) |
 | `/dashboard`, RPCs `dashboard_*` | `dashboards.md` |
-| `/cadastro/*`, `/cadastro/importar`, fornecedor, NCM | `cadastro-e-importar.md` (insumo por tamanho: + `insumos-r1-r8.md`) |
+| `/cadastro/*`, `/cadastro/importar`, fornecedor, NCM | `cadastro-e-importar.md` (insumo por tamanho: + `insumos-r1-r8.md`; `/cadastro/lojas`: + `cq-e-direcionamento.md`; `/cadastro/servico`: + `servicos-mao-de-obra-pcp.md`; excluir tecido ou cor: + `estoque-e-rolos.md`) |
 | `/admin/configuracoes`, `salvar_config_loja` | `config-da-loja.md` |
 | `/admin/lojas`, `/admin/usuarios*`, papéis, módulos, menu lateral, `permissions-catalog.ts` | `modulos-e-papeis.md` + `seguranca.md` |
 | `/admin/auditoria`, `audit_log`, função nova que grava dado importante, `supabaseAdmin` | `auditoria.md` |
 | RLS, `_core`, EXECUTE, storage, permissão por página/seção | `seguranca.md` (o detalhe de cada release S1–S6: `seguranca-releases.md`) |
-| Salvar com 2+ pessoas, `rev`, P0409, merge, hidratação, erro de carga, loja ativa | `colaboracao-e-carga.md` + `backend-e-camada.md` |
+| Salvar com 2+ pessoas, `rev`, P0409, merge, hidratação, erro de carga, loja ativa | `colaboracao-e-carga.md` + `backend-e-camada.md`; gatilho `fn_colab_bump_*`: + `modulos-e-papeis.md` (T5) |
 | Sheet/Dialog, barra de ações, somente leitura, InfoHover, DateField | `ui-edicao.md` + `docs/design/ui-padroes.md` |
 | Kit de deploy, ordem de ida, voltar um deploy, inverso que recusa | `deploys-e-volta.md` + o arquivo da área |
 
-Sem regra própria: `/home`, `/manual`, `/visao-geral`, `/criacao/armario`, `/configuracoes`, `/admin/identidade`, `/admin/manutencao-pdf` (valem as
+Sem regra própria: `/home`, `/auth`, `/manual`, `/visao-geral`, as páginas-índice de cada setor, `/admin` (índice), `/criacao/armario` (só a foto por cor: `planejamento-sheet.md`), `/configuracoes`, `/admin/identidade`, `/admin/manutencao-pdf` (valem as
 gerais e `ui-edicao.md`). Mudou regra de negócio: atualize também o Manual (`src/lib/manual/conteudo/`).
 
 ### Nomes antigos que os textos citam
 
-Os arquivos citam as seções pelos nomes de antes da divisão. "Modularidade (out/2026)", "Coleção pelo rótulo" e "T5" → `modulos-e-papeis.md` ·
+Os arquivos citam as seções pelos nomes de antes da divisão. "Arquitetura multi-tenant",
+"Modularização", "Modularidade (out/2026)", "PCP + Expedição", "Coleção pelo rótulo" e "T5" → `modulos-e-papeis.md` · "Mapa de rotas" → a área da rota ·
+"Motor de regras do kanban", "Kanban AUTOMÁTICO" → `kanban.md` · "Config da Loja colaborativa" → `config-da-loja.md` · "Convenções de código" → aqui, `ui-edicao.md` e `colaboracao-e-carga.md` ·
 "Reforço de segurança", "Alcance" → `seguranca.md` (S1–S6: `seguranca-releases.md`) · "Sheet unificado", "Sheet F3.6", "Sheet do Dev" →
 `planejamento-sheet.md` · "Colaboração em tempo real", "Fix salvar rápido", "Carregar sem enganar" → `colaboracao-e-carga.md` · "UI de edição" →
 `ui-edicao.md` · "Achados MÉDIOS + LEVES" → cada item na sua área, a volta em `deploys-e-volta.md` · "Backend", "Camada intermediária", "Onda 2 › R13"
@@ -180,6 +185,7 @@ unit + integração transacional de RPC — ver `tests/README.md`)
   ⚠️ Na **key** do Storage, o nome do arquivo tem que passar por `sanitizeStorageName()`
   (`@/lib/storage-tenant`) — acento/espaço/símbolo dão `Invalid key` (ex.: `Véu - 2060.jpeg`).
 - Não usar `localStorage` em lógica de auth/tenant — vem do contexto/Supabase.
+- Tabela, coluna ou RPC nova fora do `types.ts` (regen pendente): use cast `as any`, como o resto do código.
 - Mensagem de `RAISE` que vira erro 5xx (`P0409`, `P0002`…) é SÓ ASCII; a tela traduz em `erro-mensagem.ts` (`docs/regras/colaboracao-e-carga.md`).
 - Nunca decidir "vazio" a partir de `data ?? []` de uma consulta que pode ter falhado.
 
@@ -195,7 +201,7 @@ A numeração é fixa (o código e os testes citam "invariante N"). O texto comp
 | 1 | Parcelas: gravar os itens ANTES de `status='recebido'`; parcela a pagar ≠ parcela de entrega; valor só pelas geradoras | `ocs-parcelas-financeiro.md` |
 | 2 | Storage sempre por loja (`tenantPrefix()`) | `seguranca.md` |
 | 3 | Itens de OC: salvar por diferença, preservando os ids | `ocs-parcelas-financeiro.md` |
-| 4 | Estoque: fonte única `_estoque_*_core`; baixa sempre no ledger; aviamento por variante | `estoque-e-rolos.md` |
+| 4 | Estoque: fonte única `_estoque_*_core`; baixa de tecido sempre no ledger (aviamento e insumo não têm ledger); aviamento por variante | `estoque-e-rolos.md` |
 | 5 | Rolos: excluir só pela RPC com guarda | `estoque-e-rolos.md` |
 | 6 | CQ: grade real derivada no servidor; "Lançado" = `modelos.lancado`, só pelo servidor; gate único `cqLiberado` | `cq-e-direcionamento.md` |
 | 7 | 1 CAD por modelo, por TRIGGER (nunca UNIQUE) | `explosao-cad-loss.md` |
@@ -205,7 +211,7 @@ A numeração é fixa (o código e os testes citam "invariante N"). O texto comp
 | 11 | REF automática: número fixo na chegada ao Desenvolvimento; REF manual nunca é sobrescrita | `ref-e-sku.md` |
 | 12 | Permissão por seção; aprovar M.O. é por linha e garantido no banco | `seguranca.md` |
 | 13 | Produto Acabado/Importado é espelho 1:1 do card | `produto-acabado-importado.md` (OC: `oc-varios-produtos.md`) |
-| 14 | Integração: produto integrável/integrado é travado no banco; mudar o formato da API = avisar o ERP | `integracao-api.md` |
+| 14 | Integração: produto integrável/integrado é travado no banco; mudar o formato da API = avisar o ERP | `integracao-api.md` + `integracao-releases.md` |
 | 15 | Custo previsto é calculado no servidor | `custo-preco-markup.md` |
 
 **Docs de referência LOCAIS (gitignored, manter atualizados — papel do agente `docs-keeper`):**

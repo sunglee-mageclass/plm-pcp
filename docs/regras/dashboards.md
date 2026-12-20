@@ -18,5 +18,5 @@
   comercial`) CONTINUAM (gates das RPCs + `_pode_ver_custos`) e no editor de permissões aparecem
   agrupadas como "Dados: …" sob a aba que alimentam (F5c, P-112 A) — não renomear nem apagar.
 
-- **Dashboards:** R12: custo = custo do card; a última coluna do kanban NUNCA conta tempo (P-185 A); comprado lançado. L4: funil
+- **Dashboards (Achados MÉDIOS + LEVES, out/2026):** R12: custo = custo do card; a última coluna do kanban NUNCA conta tempo (P-185 A); comprado lançado. L4: funil
   por `ordem_criacao_enviada`; balde "Reprovados".

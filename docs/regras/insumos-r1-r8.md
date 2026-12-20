@@ -7,8 +7,8 @@
 Pedidos urgentes do dono (05/out; spec `spec.md`, plano `plan-a.md` = R1–R3, `plan-b.md` = R4–R8, decisões em `progress.md`). **Kit por
 migration (o que faz, travas, hora, Passo 0 em SQL só-leitura, pós-ida, volta, drops): `kit-a.md` (R1–R3) e `kit-b.md` (R4–R8) NA MESMA
 PASTA, fora do git** (junto com geradores `mig/gerar-a1|a2|a3|b.mjs`, `md5-*.txt` e `mig/<bloco>/{antes,depois}`). Cada regra de negócio mora
-no bloco que ela altera (R1 → "Cadastro › Insumos" + inv. 15; R2 → "Config da Loja colaborativa" + abaixo; R3 → inv. 4; R4/R5 → inv. 8;
-R6/R7 → mapa de rotas + "Sheet do Dev"; R8 → inv. 14); aqui só o mapa de ida/volta.
+no bloco que ela altera (R1 → "Cadastro › Insumos" + inv. 15; R2 → `config-da-loja.md` + abaixo; R3 → inv. 4; R4/R5 → inv. 8;
+R6/R7 → `servicos-mao-de-obra-pcp.md` + "Sheet do Dev" (`planejamento-sheet.md`); R8 → inv. 14); aqui só o mapa de ida/volta.
 
 - **R1** insumo vinculado a UM tamanho (`170000` colunas+helpers, `170500` correção única do legado, `171000` consumidores, `172000` fila da
   grade, `173000` custo real); **R2** insumos padrão da loja (`174000` coluna + `salvar_config_loja`, `175000` criação do card);

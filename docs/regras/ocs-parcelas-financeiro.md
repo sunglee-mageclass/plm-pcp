@@ -2,6 +2,9 @@
 
 > Leia ao mexer em: `/financeiro`, parcelas, vencimento manual, prazo, Data da Nota, itens de OC.
 
+- **entrada-saida**: oc-tecido, oc-aviamento, rolos, estoque, **oc-p-acabado** (OC Produto
+  Acabado/Revenda — abas Encomendadas · Recebidas · Estoque; página `entrada_oc_p_acabado`,
+  gate `produto_acabado`; ver docs/mapeamento §2D e invariante 13; no ar)
 - **financeiro**: calendário + lista + parcelas (a pagar) + serviços terceirizados. **Permissão
   POR ABA (F5c, P-112 A):** Calendário=`financeiro_calendario`, OCs=`financeiro_parcelas`,
   Resumo=`financeiro_resumo`, Serviços=`financeiro_servicos` (key nova; editar a aba Serviços =

@@ -142,7 +142,7 @@ refaz. Harness: gancho `PAICOR_TXN=1` (`db.ts`, no fim da cadeia), `tests/integr
 `md5PaiCorSucessor`) e `integracao-12-pai-cor.test.ts`; ⚠️ o gancho segura AccessExclusive em `integracao_linhas` até o fim da txn (teste de OUTRA frente com 2ª
 conexão nessa tabela leva 55P03 só nesse modo).
 
-- **Integração (R14):** SKU desatualizado é falta; sublinhas são comparadas; Voltar/Desfazer recalculam o preço; vincular
+- **Integração (R14; Achados MÉDIOS + LEVES, out/2026):** SKU desatualizado é falta; sublinhas são comparadas; Voltar/Desfazer recalculam o preço; vincular
   produto traz a REF ao card. P-199: "abrir card" abre o Sheet no lugar.
 
 - **Integração/API + tecido e aviamento (53º; `20261220100000_integracao_tecav` + `20261220110000_integracao_tecav_reprocesso`;
