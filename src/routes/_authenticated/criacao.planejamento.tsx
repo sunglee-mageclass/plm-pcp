@@ -1705,7 +1705,14 @@ function ModeloCard({ modelo, estilistaNome, categoriaNome, linhaNome, colecaoNo
                   <span className="truncate text-right shrink-0 max-w-[50%]">{modelo.subcolecao || "—"}</span>
                 </div>
               </td></tr>
-              {/* Lançamento — data editável + foguete (mesma lógica de antes). DateField compacto: desde a L1 a altura
+              {/* Lançamento planejado — acima do Lançamento real (somente leitura no card; edição no Sheet / Definir em massa) */}
+              <tr><td colSpan={2}>
+                <div className="flex items-center justify-between gap-2 min-w-0">
+                  <span className="text-muted-foreground truncate">Lançamento planejado</span>
+                  <span className="shrink-0 tabular-nums text-right">{fmtDataBR((modelo as any).data_lancamento ?? null) ?? "—"}</span>
+                </div>
+              </td></tr>
+              {/* Lançamento real — data editável + foguete (mesma lógica de antes). DateField compacto: desde a L1 a altura
                   mora no div DE DENTRO ([&>div]); 28px no desktop, 40px no celular (= foguete), input e botão do
                   calendário preenchem essa altura. */}
               <tr>

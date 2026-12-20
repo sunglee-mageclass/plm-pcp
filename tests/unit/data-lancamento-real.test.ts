@@ -266,4 +266,14 @@ describe("Deploy C Item 4 — Data de lançamento REAL (regras puras + UI)", () 
     expect(validarConfig(cfg).ok).toBe(true);
     expect(resumoFiltros(cfg)).toContain("Data de lançamento real de 01/11/2026 a 30/11/2026");
   });
+
+  it("Card do Planejamento (ModeloCard): exibe 'Lançamento planejado' acima de 'Lançamento real'", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync("src/routes/_authenticated/criacao.planejamento.tsx", "utf8");
+    const iPlan = src.indexOf(">Lançamento planejado<");
+    const iReal = src.indexOf(">Lançamento real<");
+    expect(iPlan).toBeGreaterThan(-1);
+    expect(iReal).toBeGreaterThan(iPlan);
+    expect(src.slice(iPlan, iReal)).toContain("data_lancamento");
+  });
 });
