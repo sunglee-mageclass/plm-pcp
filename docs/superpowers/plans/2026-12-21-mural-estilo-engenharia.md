@@ -4,11 +4,11 @@
 
 **Goal:** a equipe de Estilo abre `/criacao/mural` e vê a coleção como na parede (coleção › subcoleção › lançamento › Novidades/Repetições › fila por tecido), com zoom, adesivos, vagas que viram card, fotos de referência, setas ao vivo e pedido de troca de lançamento com aprovação.
 
-**Architecture:** página React do próprio sistema (caminho A do desenho). Uma função PURA transforma cards + estrutura da coleção em faixas/painéis/blocos/grupos/filas; o quadro é HTML/CSS em fluxo normal dentro de um contêiner com `transform` (zoom e arrastar), então ele "se arruma sozinho". Parte 1 só lê (consultas diretas, sem migration). Partes 2 e 3 criam 5 tabelas `mural_*` com RPC = wrapper + `_core`; a aprovação da troca grava `modelos` por UPDATE direto dentro do `_core` (os gatilhos do card fazem o resto, como no `otb_atribuir_card`).
+**Architecture:** página React do próprio sistema (caminho A do desenho). Uma função PURA transforma cards + estrutura da coleção em faixas/painéis/blocos/grupos/filas; o quadro é HTML/CSS em fluxo normal dentro de um contêiner com `transform` (zoom e arrastar), então ele "se arruma sozinho". Parte 1 só lê (consultas diretas, sem migration). Partes 2 e 3 criam 6 tabelas `mural_*` (a 6ª é `mural_aparencia`, pedido do dono de 21/dez) com RPC = wrapper + `_core`; a aprovação da troca grava `modelos` por UPDATE direto dentro do `_core` (os gatilhos do card fazem o resto, como no `otb_atribuir_card`).
 
-**Tech Stack:** Vite + React + TS, TanStack Router/Query, Tailwind + shadcn, Supabase (Postgres, RLS, Realtime broadcast, Storage), Vitest (unit + integração transacional na cópia local). **Nenhuma dependência nova.**
+**Tech Stack:** Vite + React + TS, TanStack Router/Query, Tailwind + shadcn, Supabase (Postgres, RLS, Realtime broadcast, Storage), Vitest (unit + integração transacional na cópia local). **Nenhuma dependência nova** (as 6 fontes da aparência são arquivos em `public/fonts/mural/`, não pacote: D36).
 
-**Ordem de execução (dono, 21/dez: "então faça a parte 3"):** Tasks **1–8 → 14 → 15 → 15B → 16 (com o portão da Parte 3 na 5190) → 9 → 10 → 11 → 12 → 12B → 13 → 17–20**. A numeração das tarefas não muda; a Parte 3 vem antes do resto da Parte 2 e não depende dele (D33, D34).
+**Ordem de execução (dono, 21/dez: "então faça a parte 3"):** Tasks **1–8 → 14 → 15 → 15B → 16 (com o portão da Parte 3 na 5190) → 9 → 10 → 11 → 12 → 12B → 12C → 13 → 17–20** (23 tarefas). A numeração das tarefas não muda; a Parte 3 vem antes do resto da Parte 2 e não depende dele (D33, D34).
 
 **Spec:** `docs/superpowers/specs/2026-12-21-mural-estilo-engenharia-design.md` (aprovado pelo dono em 21/dez; ler junto. Este plano não reabre decisão dele; onde o código contradiz o desenho, ver "Decisões do plano"). Mockup (só visual): `/private/tmp/claude-501/s/752941776948/scratchpad/mural/project/Main.dc.html` e `Aprovacoes.dc.html`.
 
@@ -24,10 +24,10 @@
 - **`RAISE` só ASCII**, no formato `prefixo: detalhe`; a tela traduz em `src/lib/erro-mensagem.ts` (função nova `mensagemMural`, chamada de dentro de `mensagemErro`). Não encontrado = `nao_encontrado: mural_<x>` (P0002) + entrada em `TEXTOS_NAO_ENCONTRADO`.
 - **`_down_drop` varre o texto de todas as funções:** em comentário de função, não citar nome de função, tabela ou coluna que ela não usa.
 - **Tabela nova:** molde `supabase/migrations/20261230100000_lancamento_opcoes.sql` (guardas de dependência, `SET LOCAL lock_timeout = '1500ms'`, `REVOKE ALL … FROM PUBLIC, anon, authenticated` + `GRANT SELECT … TO authenticated`, gatilho `fn_audit`, **`CREATE POLICY` como último comando antes do `COMMIT`**, pós-condições) e os dois inversos dela (`_down` = neutraliza, `_down_drop` = apaga, com `app.confirmo_…`). Policy de SELECT **permissiva** `tenant_id = get_user_tenant_id()` (nenhuma RESTRICTIVE: regra M12 do Realtime). Escrita só pelas RPCs. `ALTER PUBLICATION supabase_realtime ADD TABLE` (a publicação não é `FOR ALL TABLES`).
-- **Subcoleção por id** nas tabelas novas (FK `colecao_subcolecoes`, `ON DELETE SET NULL`; única exceção: `mural_referencias_arranjo`, `ON DELETE CASCADE`, D24). **Nada de `UNIQUE` simples em FK** (regra do embed): unicidade por gatilho + índice plano.
+- **Subcoleção por id** nas tabelas novas (FK `colecao_subcolecoes`, `ON DELETE SET NULL`; duas exceções com `ON DELETE CASCADE`: `mural_referencias_arranjo`, D24, e `mural_aparencia`, D35). **Nada de `UNIQUE` simples em FK** (regra do embed): unicidade por gatilho + índice plano.
 - **Foto:** só `fotoPrincipal`/`useFotoUrl`/`fotosDoModelo` (`src/lib/foto-principal.ts`, `src/hooks/useFotoUrl.ts`). Proibidos os literais de `tests/unit/foto-hierarquia-antidrift.test.ts` (ex.: `fotos[0]`, `fotos_modelo?.[0]`, `.croqui_url ||`).
 - **Coleção pelo rótulo:** todo `select` que lê `modelos.colecao` pede `EMBED_COLECAO` (`colecoes(nome)`) e passa por `comRotuloColecaoLista` (`src/lib/colecao-rotulo.ts`).
-- **Cores:** nenhum hex, `oklch()` ou `hsl()` fora de `src/styles.css`. Tags e adesivos por token novo em `styles.css`, exportado em `src/lib/chart-colors.ts`. Novidades = tom `success`, Repetições = tom `danger` (`TONE_BG`/`TONE_FG`).
+- **Cores:** nenhum hex, `oklch()` ou `hsl()` fora de `src/styles.css`. Tags e adesivos por token novo em `styles.css`, exportado em `src/lib/chart-colors.ts`. Novidades = tom `success`, Repetições = tom `danger` (`TONE_BG`/`TONE_FG`). Única exceção: `src/lib/mural/aparencia-paleta.ts` (a paleta da aparência é DADO gravado no banco, D40) entra em `EXCECAO_DADO_REAL` do anti-drift.
 - **UI:** `docs/regras/ui-edicao.md`. Editar = Sheet; criar/confirmar = Dialog; leitor navega por `SheetContentNavegavel` + `BotaoNavegacao` (`src/components/shared/leitura-navegavel.tsx`); o que grava continua `<button>` sob a trava.
 - **Carga:** `queryKey` própria (`"mural-dados"`); `if (error) throw error`; nunca decidir "vazio" de `data ?? []`; paginar com `buscarTodas` (`src/lib/buscar-todas.ts`).
 - **Realtime:** tabela nova que a tela lê entra em `REALTIME_INVALIDATION_TABLES`/`BUSINESS_TABLES` com o token da queryKey **e** na lista esperada de `tests/unit/realtime-invalidation-map.test.ts` (o teste exige `.from("<tabela>")` vivo em `src/`).
@@ -36,6 +36,7 @@
 - **Teste de tela:** sempre `tests/unit/<nome>.test.ts` (NUNCA `.test.tsx`: o `vitest.config.ts` só coleta `*.test.ts`), com `// @vitest-environment happy-dom`, `createElement` e `createRoot` + `act`; o projeto não tem `@testing-library`. Molde: `tests/unit/mural-peca-sheet-leitor.test.ts`. Onde este plano ainda escreve `.test.tsx` (tarefas anteriores a esta regra), leia `.test.ts`.
 - **Gesto no quadro:** o `useVistaQuadro` é o ÚNICO que escuta ponteiros na janela do quadro (D29). Coisa nova que se arrasta dentro dele (peça na Task 15B, adesivo na Task 12) marca o elemento com `data-mural-pega` e entra pelo árbitro do hook; nunca listener de ponteiro próprio nem `@dnd-kit` dentro da janela com zoom.
 - **Janela das fotos de referência (Task 12B): nada grava antes do Salvar** (regra do dono; D23): trabalha em rascunho, com `useUnsavedGuard` (`docs/regras/ui-edicao.md`). Vale SÓ para ela: vagas, diálogos de confirmação e adesivos continuam gravando na hora, como descrito nas tarefas deles.
+- **Aparência (Tasks 11 e 12C):** nada dentro do `ConteudoDoQuadro` (faixa, painel, bloco, fila, peça) lê a aparência nem a prévia, por prop ou por contexto: as cores e a letra chegam por variáveis CSS escritas num `<style>` irmão (D38). A janela da aparência também segue "nada grava antes do Salvar" (D39, D44).
 - **Valores do desenho:** rota `/criacao/mural`; abas "Quadro" e "Aprovações"; tags `INT`/`PA` (`#8a4b0f`)/`PI` (`#5b2a86`); datas do clique = `data_desenho_tecnico`, `data_aprovacao`, `data_piloto1`, `lacrado_em`; canal `colab-cursor:mural:<tenant>`; no máximo 8 mensagens de cursor por segundo por pessoa (intervalo 125 ms); meta = coleção de ~300 peças abre em menos de 2 s na prévia.
 
 ## Decisões do plano (o desenho deixou ao construtor, seção 11)
@@ -76,6 +77,17 @@
 | D32 | Auto-scroll ENTRA: com a peça na mão, a 56 px da borda da janela o quadro anda sozinho (até 16 px por quadro); roda e dois dedos continuam movendo o quadro durante o arrasto | no zoom em que a peça é pega (≥ 35%) o lançamento de destino costuma estar fora da tela, e no toque não há outro jeito de andar com a peça na mão; custa uma função pura testada e um laço de animação que só vive durante o arrasto |
 | D33 | Ordem de execução: 1–8 → 14, 15, 15B, 16 → 9–13 → 17–20. A antiga Task 15 foi dividida: 15 = permissão + pedido pelo painel; **15B** = arrastar a peça (o plano passa a ter 22 tarefas) | pedido do dono; agentes curtos (o gesto é uma peça inteira, com teste próprio) |
 | D34 | Para a Parte 3 não depender das Tasks 9–13: `useMuralAcoes.ts`, `mensagemMural` e `tests/unit/mural-erro-mensagem.test.ts` NASCEM na Task 15 (as Tasks 10, 12 e 12B só acrescentam); a `960000` exige só a `940000` e não cita nada da `950000`; `aplicaMural` aplica só os arquivos que existem no disco (já é assim desde a Task 8). No kit a ida continua `940000 → 950000 → 960000`; na cópia local a ordem real é `940000 → 960000 → 950000`, então a `950000` não pode recusar por encontrar a `960000` viva | a migration `950000` e as telas de vaga/adesivo ainda não existem quando a Parte 3 roda |
+| D35 | **Aparência (pedido do dono 21/dez; desenho 5.9 e 6.6): `mural_aparencia` tem UMA linha por alvo** = (`colecao_id`, `subcolecao_id`, `alvo`), e as RPCs recebem o alvo, não o id da linha (`_rev_base 0` = ainda não há linha). Os 4 campos aceitam nulo = "padrão do sistema naquele campo"; `cor_fundo` e `cor_titulo` andam EM PAR (as duas ou nenhuma); linha com tudo nulo não existe (é o "Voltar ao padrão"). Coleção e subcoleção `ON DELETE CASCADE` | mudar só a letra não pode congelar um fundo; cor de fundo fixa com título no padrão ficaria ilegível no tema escuro (o padrão do título muda com o tema), e com o par o aviso de contraste sempre compara duas cores conhecidas; com `SET NULL` a aparência da subcoleção apagada colidiria com a do painel "Sem subcoleção" (mesmo motivo do D24) |
+| D36 | **Lista fixa de 8 fontes** (chave → nome): `outfit` Outfit e `figtree` Figtree (as do sistema), `playfair` Playfair Display, `cormorant` Cormorant Garamond, `dm_serif` DM Serif Display, `bodoni` Bodoni Moda (serifadas), `bebas` Bebas Neue (forte), `caveat` Caveat (manuscrita). As 6 novas são 6 arquivos `.woff2` (subconjunto latino, UM peso cada) copiados para `public/fonts/mural/` a partir dos pacotes `@fontsource/*` 5.3.1 (licença OFL-1.1), com `@font-face` em `src/styles.css`. **Sem pacote no `package.json`** e sem carregador em JS | servidas pelo próprio site, sem chamada a servidor de fontes; o navegador só baixa o arquivo de um `@font-face` quando algum texto na tela usa a família (é o "só as que estão em uso" do desenho 6.6). Custo medido: 151.108 bytes (~148 KiB) de arquivo estático no total, 14 a 51 KB cada; **Worker: esperado 0 KiB** (arquivo de `public/` não entra em `dist/server`; conferir no build da Task 12C) e ~1 KB no CSS. Outfit e Figtree continuam vindo do Google Fonts como hoje (`__root.tsx:90-94`): trazê-las para o site é outra frente |
+| D37 | Tamanhos do título em rem, por alvo: **faixa** P 1,5 · M 1,875 · G 2,5 · GG 3,25; **painel** P 1 · M 1,25 · G 1,625 · GG 2,125. M = o tamanho de hoje; fonte nula = Outfit no peso de hoje (faixa 600, painel 500); tamanho nulo = M | a faixa já nasce maior que o painel; uma escala só deixaria o "P" da faixa menor que o painel ou o "GG" do painel maior que a faixa |
+| D38 | **Desempenho: a aparência chega por variáveis CSS num `<style>` irmão do `ConteudoDoQuadro`**, gerado pela função pura `cssDaAparencia` (uma regra por alvo, seletor `[data-mural-ap="…"]`). Faixa e painel só ganham o atributo fixo `data-mural-ap` e classes fixas com `var(--mural-…, <valor de hoje>)`. A prévia troca só o texto desse `<style>`. Variáveis com nome próprio por alvo (`--mural-faixa-*`, `--mural-painel-*`) | só o `ConteudoDoQuadro` tem `memo`: prop ou contexto novo na faixa/painel redesenharia as ~300 peças a cada movimento do seletor de cor; variável CSS é herdada, então com um nome só o painel pegaria a cor da faixa |
+| D39 | **A janela é um Dialog NÃO modal** (`<Dialog modal={false}>`, sem a película escura), presa ao canto direito (no celular, embaixo, até 60% da altura). Clicar no quadro não fecha (dá para mover e aproximar para ver a prévia); Esc, × e Voltar passam pelo `requestClose` do `useUnsavedGuard`. Uma janela por vez: com ela aberta os outros pincéis ficam apagados (CSS) | `ui-edicao.md`: configuração = Dialog, com rodapé Voltar · Salvar e guarda de alterações; Popover não tem a trava do leitor nem rodapé, e ancorado num elemento com `transform` anda com o zoom; a película do Dialog modal escureceria o quadro e falsearia a cor da prévia |
+| D40 | Paleta pronta = 12 fundos e 8 cores de título em `src/lib/mural/aparencia-paleta.ts`, arquivo novo em `EXCECAO_DADO_REAL` de `tests/unit/ui-padroes-antidrift.test.ts`; cor livre = `<input type="color">` nativo + campo `#rrggbb` | o que se grava é o `#rrggbb` (dado da loja, como `cor-hex.ts`), não um token do tema; token em `styles.css` obrigaria a tela a ler o valor de volta do CSS para gravar; sem biblioteca de seletor de cor |
+| D41 | Com fundo escolhido no PAINEL, os textos que ficam direto sobre ele (mês, nome da fila, "Sem peças") usam uma **tinta derivada**: preto ou branco, o que der mais contraste com o fundo (`tintaPara`), a 70% | o aviso de contraste só olha o título; sem a tinta, um fundo escuro deixaria o resto do painel ilegível. Blocos, grupos, peças e a área das referências têm superfície própria e não mudam |
+| D42 | Aviso de contraste = razão WCAG 2.x entre `cor_titulo` e `cor_fundo`; limiar **3:1** quando o título é "texto grande" (≥ 24 px, ou ≥ 18,66 px com peso ≥ 700, no tamanho a 100% de zoom) e **4,5:1** nos demais. Só aparece com cores escolhidas (D35) e nunca impede salvar | desenho 5.9; na prática a faixa cai sempre em 3:1 e o painel em 4,5:1 nos tamanhos P e M |
+| D43 | Auditoria da aparência = UMA ação nomeada por salvar ou por voltar ao padrão (`_audit_acao`, entidade Mural, com o antes e o depois); a tabela tem `fn_audit`, calado só dentro dos 2 `_core` (`app.audit_silencio`, igual ao D27). O `rev` dela também fica fora da lista de números visíveis (D22) | um salvar = um registro legível; a aparência que some porque o OTB apagou a subcoleção (CASCADE) e qualquer escrita por fora da RPC continuam com registro |
+| D44 | "Voltar ao padrão" só zera o rascunho (a prévia mostra o padrão); o Salvar chama `mural_limpar_aparencia` com `_rev_base`. Conflito (`P0409`): a janela fica aberta, avisa e MANTÉM a escolha de quem estava editando; o `rev` novo chega pela releitura e o 2º Salvar grava | gravar no clique furaria "nada grava antes do Salvar"; são 4 campos: refazer a escolha custa mais do que conferir e salvar de novo |
+| D45 | A aparência na tela é a **Task 12C** (depois da 12B, antes da 13); o banco dela entra na Task 11 (migration `950000`, ainda não construída). O plano passa a ter 23 tarefas | desenho 5.9: entra junto com os adesivos, depois do portão da Parte 3; agentes curtos |
 
 ## Impacto cruzado (desenho 6.5) — o que muda em cada tela quando a troca é aprovada
 
@@ -86,7 +98,7 @@
 | Grade E1 | nada é regravado; a comparação plano × card segue a vaga ligada | `grade-e1-plano-x-card.md` |
 | Lacrado, lançado, Integração | pedido e aprovação recusam antes de gravar | `lacrado.md`, `integracao-api.md` |
 | Produto Acabado/Importado | o produto espelho acompanha o card na aprovação (D19); as outras portas (Sheet, edição em massa) seguem como hoje, sem levar o produto (na cópia, 11 de 312 já divergem em subcoleção) | `produto-acabado-importado.md` — confirmar com o dono no roteiro |
-| OTB apaga subcoleção | vagas, adesivos e fotos subidas vão para "Sem subcoleção"/faixa (`SET NULL`); o arranjo (ordem e escondidas) das fotos daquela subcoleção some (`CASCADE`, D24) e as fotos subidas dela entram no fim do painel "Sem subcoleção"; pedido pendente com destino apagado é recusado na aprovação | D12, D24, D25 |
+| OTB apaga subcoleção | vagas, adesivos e fotos subidas vão para "Sem subcoleção"/faixa (`SET NULL`); o arranjo (ordem e escondidas) das fotos daquela subcoleção some (`CASCADE`, D24) e as fotos subidas dela entram no fim do painel "Sem subcoleção"; pedido pendente com destino apagado é recusado na aprovação; a aparência do painel daquela subcoleção some (`CASCADE`, D35) e a do painel "Sem subcoleção" e a da faixa ficam | D12, D24, D25, D35 |
 | OTB renomeia subcoleção | nada se perde; pedido pendente continua válido | D12 |
 | OTB tira lançamento de `semanas[]` | peças e vagas aparecem no bloco "lançamento fora da lista" | desenho 5.2 |
 | Auditoria | pedido, decisão e cancelamento = `_audit_acao`; o UPDATE do card = `fn_audit` de `modelos` | `auditoria.md` |
@@ -103,6 +115,9 @@
 8. **Upload do Mural:** o arquivo vai em WebP (ou JPEG quando o navegador não codifica WebP), com a extensão do tipo final, em `<loja>/mural/<coleção>/`; se o salvar falha, o que subiu é apagado → testes na Task 12B.
 9. **Arrastar a peça × arrastar o quadro:** arrastar o fundo, a pinça, a roda e o clique na peça continuam como na Parte 1; o leitor nunca tira a peça do lugar; soltar no mesmo lançamento, no fundo ou fora do quadro não cria pedido; a peça só muda de bloco depois da aprovação → testes na Task 15B.
 10. **A Parte 3 roda sem a `950000`:** a `960000` aplica e volta só com a `940000`; depois, a `950000` aplica com a `960000` já viva → testes nas Tasks 14 e 11.
+11. **Aparência não redesenha o quadro:** mexer no seletor de cor, salvar ou receber a aparência de outra pessoa não re-renderiza nenhuma peça; o `<style>` só aceita `#rrggbb`, fonte e tamanho da lista e id em formato de uuid (valor estranho é descartado, nunca escrito no CSS) → testes na Task 12C.
+12. **Aparência, quem e quando:** leitor não vê pincel; coleção só em texto e painel "subcoleção não cadastrada" não têm pincel; nada grava antes do Salvar; Cancelar e Esc devolvem o quadro ao que estava; duas pessoas no mesmo alvo = a 2ª recebe o aviso de conflito → testes nas Tasks 11 e 12C.
+13. **Fontes sem servidor de fora:** os 6 `@font-face` novos apontam só para `/fonts/mural/…`; os 6 arquivos conferem com o sha256 do plano → teste na Task 12C.
 
 ## File Structure
 
@@ -118,6 +133,9 @@ src/lib/comprimir-imagem.ts       (existente) + tipoReserva e nomeParaTipo
 src/lib/mural/troca.ts            PedidoTroca, DestinoTroca, pegaDaPeca, destinosDeTroca, mesmoLugar (puras)
 src/lib/mural/arrasto.ts          criarGestoPeca (máquina do arrasto da peça), passoAutoScroll (puras)
 src/lib/mural/cursor.ts           criarEmissorCursor, limparCursoresParados (puras)
+src/lib/mural/aparencia.ts        FONTES_TITULO, TAMANHOS_TITULO, contraste, tintaPara, cssDaAparencia, rascunho da janela (puras)
+src/lib/mural/aparencia-paleta.ts PALETA_FUNDO, PALETA_TITULO, TINTA_ESCURA, TINTA_CLARA (únicos hex fora de styles.css; exceção de dado real)
+public/fonts/mural/               6 arquivos .woff2 + LICENCAS.txt (OFL-1.1)
 src/lib/duplicar-card.ts          duplicarCard (extraído do Sheet)
 src/hooks/useMuralDados.ts        query "mural-dados"
 src/hooks/useMuralAcoes.ts        mutations (nasce na Task 15 com a troca; vagas, adesivos e salvarReferencias entram depois)
@@ -127,10 +145,10 @@ src/hooks/useCursoresAoVivo.ts    canal de broadcast reutilizável
 src/components/shared/CursoresAoVivo.tsx   setas + nomes (reutilizável)
 src/components/mural/             MuralPage, MuralCabecalho, MuralQuadro, MuralFaixa, MuralPainel, MuralBloco,
                                   MuralFila, MuralPeca, MuralFoto, MuralReferencias, MuralReferenciasDialog, MuralPecaSheet, MuralVagaCartao,
-                                  CriarCardDaVagaDialog, MuralAdesivoNota, MuralTrocaArea, MuralTrocaDialog, mural-troca-contexto, MuralAprovacoes
+                                  CriarCardDaVagaDialog, MuralAdesivoNota, MuralAparenciaEstilo, MuralAparenciaDialog, MuralPincel, MuralTrocaArea, MuralTrocaDialog, mural-troca-contexto, MuralAprovacoes
 src/routes/_authenticated/criacao.mural.tsx
 supabase/migrations/20261231940000_mural_vagas.sql                 (+ rollback _down, _down_drop)
-supabase/migrations/20261231950000_mural_adesivos_referencias.sql  (+ rollback _down, _down_drop)
+supabase/migrations/20261231950000_mural_adesivos_referencias.sql  (+ rollback _down, _down_drop; inclui mural_aparencia)
 supabase/migrations/20261231960000_mural_pedidos_troca.sql         (+ rollback _down, _down_drop)
 tests/unit/mural-*.test.ts (nunca .tsx) · tests/integration/mural-helpers.ts · tests/integration/mural-*.test.ts
 docs/regras/mural.md · savepoints/deploy-mural/kit/
@@ -529,9 +547,10 @@ it("traduz os codigos do Mural", () => {
 ### Task 11: Banco dos adesivos e das fotos de referência (`20261231950000_mural_adesivos_referencias`)
 
 > Revisada em 21/dez (pedidos do dono: janela de ordenar/esconder/adicionar/excluir; desenho 5.4). Decisões D23–D25 e D27. Os adesivos ficam como estavam.
+> Acrescida em 21/dez (pedido do dono: aparência das coleções e subcoleções; desenho 5.9 e 6.6): a tabela `mural_aparencia` e as RPCs `mural_salvar_aparencia` / `mural_limpar_aparencia`. Decisões D35–D37 e D43. A tela é a Task 12C.
 
 **Files:**
-- Create: `supabase/migrations/20261231950000_mural_adesivos_referencias.sql` + `_down` + `_down_drop` em `supabase/rollback/`, `tests/integration/mural-adesivos.test.ts`, `tests/integration/mural-referencias.test.ts`, `tests/integration/mural-referencias-corrida.test.ts`
+- Create: `supabase/migrations/20261231950000_mural_adesivos_referencias.sql` + `_down` + `_down_drop` em `supabase/rollback/`, `tests/integration/mural-adesivos.test.ts`, `tests/integration/mural-referencias.test.ts`, `tests/integration/mural-referencias-corrida.test.ts`, `tests/integration/mural-aparencia.test.ts`, `tests/integration/mural-aparencia-corrida.test.ts`
 - Modify: `tests/integration/mural-helpers.ts` (id `950000`; sentinela = `to_regprocedure('public.mural_salvar_referencias(uuid,uuid,text[],text[],text[],uuid[],integer)')`)
 
 **Interfaces (Produces):**
@@ -554,8 +573,21 @@ it("traduz os codigos do Mural", () => {
   7. `_escondidas` não pode conter caminho de foto subida (qualquer `mural_referencias.path` da loja): `P0001 mural_referencia_invalida: escondida` (foto subida se EXCLUI, não se esconde).
   8. Grava o arranjo: `INSERT` (rev 1) ou `UPDATE … SET ordem, escondidas, rev = rev + 1, atualizado_por, atualizado_por_nome, atualizado_em = now()`.
   9. Auditoria (D27): UMA ação — `_audit_acao('editou', 'Mural', 'mural_referencias_arranjo', <id do arranjo>, tenant, 'Fotos de referencia do Mural reorganizadas', jsonb_build_object('colecao_id', …, 'subcolecao_id', …, 'fotos_na_ordem', <n>, 'escondeu', <caminhos que entraram em escondidas>, 'voltou_a_mostrar', <caminhos que saíram>, 'adicionou', <caminhos>, 'removeu', <caminhos>), false)`. As 2 tabelas têm o gatilho `fn_audit` (escrita por fora da RPC nunca fica sem registro), calado SÓ dentro do `_core` por `app.audit_silencio = 'mural_referencias,mural_referencias_arranjo'`, e o valor anterior da configuração é devolvido antes de sair (molde: `supabase/migrations/20261231640000_auditoria_acoes.sql`, linhas ~1299–1301: guarda `v_sil`, `set_config('app.audit_silencio', <v_sil + as tabelas>, true)`, grava, `set_config('app.audit_silencio', v_sil, true)`). O verbo `'editou'` já é usado por outras ações nomeadas dessa migration.
-- As 4 RPCs (3 de cima + esta): página `criacao_planejamento`, wrapper + `_core` (Global Constraints). As 3 tabelas: `REVOKE ALL` + `GRANT SELECT … TO authenticated`, policy de SELECT permissiva por loja como último comando, gatilho `fn_audit`, e as 3 em `ALTER PUBLICATION supabase_realtime ADD TABLE`.
-- `_down` = neutraliza as 4 RPCs e deixa as 3 tabelas; `_down_drop` = apaga as 3 tabelas e as funções (com `app.confirmo_…`). Os arquivos do bucket não são apagados por nenhum dos dois (registrar no cabeçalho do `_down_drop`).
+*Aparência da faixa e dos painéis (D35–D37, D43; desenho 6.6):*
+- `mural_aparencia(id uuid pk default gen_random_uuid(), tenant_id uuid not null references tenants, colecao_id uuid not null references colecoes on delete cascade, subcolecao_id uuid references colecao_subcolecoes ON DELETE CASCADE, alvo text not null check (alvo in ('faixa','painel')), cor_fundo text check (cor_fundo ~ '^#[0-9a-f]{6}$'), cor_titulo text check (cor_titulo ~ '^#[0-9a-f]{6}$'), fonte_titulo text check (fonte_titulo in ('outfit','figtree','playfair','cormorant','dm_serif','bodoni','bebas','caveat')), tamanho_titulo text check (tamanho_titulo in ('P','M','G','GG')), rev integer not null default 1, atualizado_por uuid, atualizado_por_nome text, atualizado_em timestamptz not null default now())` + 3 CHECKs de linha: `mural_aparencia_faixa_sem_sub` (`alvo <> 'faixa' OR subcolecao_id IS NULL`), `mural_aparencia_cores_em_par` (`(cor_fundo IS NULL) = (cor_titulo IS NULL)`), `mural_aparencia_nao_vazia` (`num_nonnulls(cor_fundo, fonte_titulo, tamanho_titulo) > 0`).
+  - **Uma linha por alvo.** Alvo = (`colecao_id`, `subcolecao_id`, `alvo`): `('faixa', nulo)` = a faixa da coleção; `('painel', <id>)` = o painel da subcoleção; `('painel', nulo)` = o painel "Sem subcoleção". Índice plano `(colecao_id, subcolecao_id, alvo)` + gatilho `BEFORE INSERT` `_mural_aparencia_unica` (`P0001 mural_aparencia_duplicada` se já existe linha com a mesma coleção, o mesmo `alvo` e `subcolecao_id IS NOT DISTINCT FROM`). Sem `UNIQUE` (regra do embed; e `UNIQUE` não segura o nulo).
+  - Campo nulo = "padrão do sistema naquele campo" (D35). As chaves de fonte e de tamanho deste CHECK são as MESMAS de `FONTES_TITULO` / `TAMANHOS_TITULO` da Task 12C (um teste de lá compara as duas listas lendo este arquivo).
+- `mural_salvar_aparencia(_colecao_id uuid, _subcolecao_id uuid, _alvo text, _cor_fundo text, _cor_titulo text, _fonte_titulo text, _tamanho_titulo text, _rev_base integer) returns jsonb` (`{ id, rev }`). O `_core(_tenant, …os mesmos 8…)`, nesta ordem:
+  1. `_alvo` em ('faixa','painel'), senão `P0001 mural_aparencia_invalida: alvo`; `'faixa'` com `_subcolecao_id` não nulo = o mesmo erro. Coleção da loja e subcoleção da coleção, senão `P0001 mural_aparencia_invalida: <colecao|subcolecao>`.
+  2. `PERFORM pg_advisory_xact_lock(hashtextextended('mural_aparencia:' || _colecao_id || ':' || coalesce(_subcolecao_id::text, '') || ':' || _alvo, 0))`.
+  3. Limpa os valores: `lower(btrim(...))` nas cores e `btrim` em fonte e tamanho; texto vazio vira nulo. Cor fora de `^#[0-9a-f]{6}$` = `P0001 mural_aparencia_invalida: <cor_fundo|cor_titulo>` (3 dígitos, nome de cor, `rgb()` e 8 dígitos são recusados; `#AABBCC` é aceito e gravado `#aabbcc`); só uma das duas cores = `mural_aparencia_invalida: cores`; fonte fora da lista = `…: fonte`; tamanho fora da lista = `…: tamanho`; os 4 nulos = `…: vazia` (a tela usa `mural_limpar_aparencia`).
+  4. Versão: lê a linha do alvo. Com linha e `rev <> _rev_base`, ou sem linha e `_rev_base <> 0` → `P0409 conflito_versao: mural_aparencia` (nada é gravado).
+  5. Grava: `INSERT` (rev 1) ou `UPDATE … SET` os 4 campos, `rev = rev + 1`, `atualizado_por`, `atualizado_por_nome`, `atualizado_em = now()`.
+  6. Auditoria (D43): `_audit_acao('editou', 'Mural', 'mural_aparencia', <id da linha>, tenant, 'Aparencia do Mural alterada', jsonb_build_object('alvo', …, 'colecao_id', …, 'subcolecao_id', …, 'de', <os 4 campos antes, ou null se não havia linha>, 'para', <os 4 campos gravados>), false)`. O `fn_audit` da tabela fica calado só aqui dentro (`app.audit_silencio`, mesmo molde do passo 9 de `mural_salvar_referencias`, devolvendo o valor anterior antes de sair).
+- `mural_limpar_aparencia(_colecao_id uuid, _subcolecao_id uuid, _alvo text, _rev_base integer) returns jsonb` (`{ removida: boolean }`) — o "Voltar ao padrão". O `_core`: passos 1, 2 e 4 iguais aos de cima; sem linha e `_rev_base = 0` → devolve `{ removida: false }` sem gravar nem auditar; com linha → `DELETE` + `_audit_acao('editou', 'Mural', 'mural_aparencia', <id>, tenant, 'Aparencia do Mural voltou ao padrao', jsonb_build_object('alvo', …, 'colecao_id', …, 'subcolecao_id', …, 'de', <os 4 campos>), false)`, com o mesmo silêncio do gatilho.
+- Qualquer pessoa que edita o Planejamento muda a aparência de qualquer alvo (não há "só o autor": desenho 5.9, vale para todos).
+- As 5 RPCs desta migration (`mural_salvar_adesivo`, `mural_excluir_adesivo`, `mural_salvar_referencias`, `mural_salvar_aparencia`, `mural_limpar_aparencia`): página `criacao_planejamento`, wrapper + `_core` (Global Constraints). As 4 tabelas (`mural_adesivos`, `mural_referencias`, `mural_referencias_arranjo`, `mural_aparencia`): `REVOKE ALL` + `GRANT SELECT … TO authenticated`, policy de SELECT permissiva por loja como último comando, gatilho `fn_audit`, e as 4 em `ALTER PUBLICATION supabase_realtime ADD TABLE`.
+- `_down` = neutraliza as 5 RPCs e deixa as 4 tabelas; `_down_drop` = apaga as 4 tabelas e as funções (com `app.confirmo_…`). Os arquivos do bucket não são apagados por nenhum dos dois (registrar no cabeçalho do `_down_drop`).
 
 - [ ] **Step 1: Testes que falham** (tudo em `withTx` + `aplicaMural(c, "950000")`)
 
@@ -591,17 +623,44 @@ it("leitor = 42501 sem_permissao_pagina; modulo criacao desligado = 42501 modulo
 it("apagar a subcolecao (salvar do OTB nao falha): as fotos subidas ficam com subcolecao_id NULL, o arranjo DELA some e o arranjo que ja existia no escopo NULL fica intacto", …);
 it("auditoria: 1 registro por salvar, entidade Mural, autor = o usuario, com escondeu/voltou_a_mostrar/adicionou/removeu; nenhum registro extra do gatilho", …);
 it("o silencio da auditoria nao vaza: depois do salvar, um INSERT direto em mural_referencias na mesma transacao gera registro do gatilho", …);
-it("privilegios: os _core nao tem EXECUTE para PUBLIC, anon, authenticated; anon nao executa nenhum wrapper; authenticated nao escreve direto nas 3 tabelas", …);
-it("as 3 tabelas estao na publicacao supabase_realtime e a policy de SELECT e permissiva", …);
-it("_down neutraliza as 4 RPCs e deixa as tabelas; _down_drop apaga; reaplicar a ida funciona", …);
+it("privilegios: os _core nao tem EXECUTE para PUBLIC, anon, authenticated; anon nao executa nenhum wrapper; authenticated nao escreve direto nas 4 tabelas", …);
+it("as 4 tabelas estao na publicacao supabase_realtime e a policy de SELECT e permissiva", …);
+it("_down neutraliza as 5 RPCs e deixa as tabelas; _down_drop apaga; reaplicar a ida funciona", …);
+
+// mural-aparencia.test.ts
+it("1o salvar (rev_base 0) cria a linha com rev 1 e devolve { id, rev: 1 }; o 2o (rev_base 1) edita a MESMA linha e devolve rev 2", …);
+it("os 3 alvos da mesma colecao tem linha propria: faixa, painel da subcolecao e painel Sem subcolecao (subcolecao NULL)", async () => {
+  // 3 salvamentos → 3 linhas; mudar a faixa não toca o painel "Sem subcolecao", que tem o mesmo colecao_id e subcolecao_id NULL
+});
+it("campo nulo = padrao: salvar so a fonte grava cor_fundo, cor_titulo e tamanho_titulo NULL", …);
+it("cor so #rrggbb: '#abc', 'red', 'rgb(0,0,0)', '#12345g', '#11223344' e 'fff' = mural_aparencia_invalida: cor_fundo (ou cor_titulo); '#AABBCC' e ' #aabbcc ' sao gravados '#aabbcc'", …);
+it("cores em par: so cor_fundo ou so cor_titulo = mural_aparencia_invalida: cores", …);
+it("fonte fora da lista ('arial', 'Outfit') e tamanho fora da lista ('XL', 'm') = mural_aparencia_invalida: fonte / tamanho; as 8 fontes e os 4 tamanhos sao aceitos", …);
+it("os 4 campos nulos = mural_aparencia_invalida: vazia", …);
+it("alvo fora da lista e faixa com subcolecao = mural_aparencia_invalida: alvo; subcolecao de outra colecao = ...: subcolecao; colecao de outra loja = ...: colecao", …);
+it("rev velho = P0409 conflito_versao: mural_aparencia e nada muda; rev_base diferente de 0 sem linha tambem (salvar e limpar)", …);
+it("limpar: apaga a linha e devolve { removida: true }; sem linha e rev_base 0 devolve { removida: false } e nao audita", …);
+it("unicidade por alvo sem UNIQUE: 2o INSERT direto no mesmo alvo (com subcolecao e com subcolecao NULL) = mural_aparencia_duplicada; pg_constraint nao tem UNIQUE em mural_aparencia", async () => {
+  // expect(await um(c, "select count(*)::int n from pg_constraint where conrelid = 'public.mural_aparencia'::regclass and contype = 'u'")).toEqual({ n: 0 });
+});
+it("CHECKs da tabela seguram escrita direta: cor '#ABC', cores sem par, faixa com subcolecao e linha toda nula sao recusadas (23514)", …);
+it("leitor = 42501 sem_permissao_pagina (salvar e limpar); modulo criacao desligado = 42501 modulo_desligado: criacao; outra loja nao le a tabela (RLS) nem muda a aparencia desta", …);
+it("editor que nao criou a aparencia muda e limpa (vale para todos)", …);
+it("apagar a subcolecao (salvar do OTB nao falha): a aparencia DELA some; a do painel Sem subcolecao e a da faixa ficam intactas; apagar a colecao apaga as 3", …);
+it("auditoria: 1 registro por salvar e 1 por limpar, entidade Mural, autor = o usuario, com alvo, de e para; nenhum registro extra do gatilho", …);
+it("o silencio da auditoria nao vaza: depois do salvar, um UPDATE direto em mural_aparencia na mesma transacao gera registro do gatilho; a exclusao em cascata pela subcolecao tambem", …);
+it("privilegios: _mural_salvar_aparencia_core e _mural_limpar_aparencia_core sem EXECUTE para PUBLIC, anon, authenticated; anon nao executa os wrappers; authenticated nao escreve direto", …);
+it("_down neutraliza mural_salvar_aparencia e mural_limpar_aparencia (mural_desativado) e a linha gravada continua la; _down_drop apaga a tabela e as 4 funcoes; reaplicar a ida funciona", …);
 ```
+
+`mural-aparencia-corrida.test.ts` (2 conexões; mesmo molde e mesma condição do teste de corrida das referências): dois `mural_salvar_aparencia` simultâneos no mesmo alvo, os dois com `_rev_base 0` → 1 linha, um devolve `rev 1` e o outro recebe `P0409`.
 
 `mural-referencias-corrida.test.ts` (2 conexões; molde `tests/integration/lacrado-corrida-helpers.ts`; só roda com a migration confirmada na cópia, senão `it.skip` com o motivo): dois `mural_salvar_referencias` simultâneos no mesmo escopo, os dois com `_rev_base 0` → 1 linha de arranjo, um devolve `rev 1` e o outro recebe `P0409`.
 
-- [ ] **Step 2:** rodar `tests/integration/mural-adesivos.test.ts` e `tests/integration/mural-referencias.test.ts` → FALHAM (migration ausente).
+- [ ] **Step 2:** rodar `tests/integration/mural-adesivos.test.ts`, `tests/integration/mural-referencias.test.ts` e `tests/integration/mural-aparencia.test.ts` (um a um) → FALHAM (migration ausente).
 - [ ] **Step 3:** escrever a migration e os inversos (mesmo molde da Task 8). **A guarda exige só a `940000`; não exige nem recusa a `960000`** (D34: na cópia local a `960000` já estará viva quando esta for aplicada; no kit ela vem depois). Acrescentar ao arquivo de teste desta tarefa: `it("aplica com a 960000 ja viva e tambem sem ela", …)` (com `aplicaMural(c)` e com `aplicaMural(c, "950000")` a partir da `940000`).
-- [ ] **Step 4:** rodar os 2 → PASSAM; rodar `mod-antidrift.test.ts`, `seg-s1.test.ts`, `seg-s5.test.ts` com `MURAL_TXN=1` → PASSAM; rodar os testes de deriva da auditoria que listam tabelas com gatilho (`grep -l "fn_audit" tests/integration/*.test.ts`, um a um) → PASSAM.
-- [ ] **Step 5: Commit** `feat(mural): tabelas e RPCs de adesivos e fotos de referencia`. (O coordenador aplica a migration na cópia depois da revisão do banco; então roda o teste de corrida. As Tasks 12 e 12B só começam com ela aplicada: a leitura do Mural passa a consultar as 3 tabelas.)
+- [ ] **Step 4:** rodar os 3 → PASSAM; rodar `mod-antidrift.test.ts`, `seg-s1.test.ts`, `seg-s5.test.ts` com `MURAL_TXN=1` → PASSAM; rodar os testes de deriva da auditoria que listam tabelas com gatilho (`grep -l "fn_audit" tests/integration/*.test.ts`, um a um) → PASSAM.
+- [ ] **Step 5: Commit** `feat(mural): tabelas e RPCs de adesivos, fotos de referencia e aparencia`. (O coordenador aplica a migration na cópia depois da revisão do banco; então roda os 2 testes de corrida. As Tasks 12, 12B e 12C só começam com ela aplicada: a leitura do Mural passa a consultar as 4 tabelas.)
 
 ### Task 12: Adesivos na tela
 
@@ -793,6 +852,214 @@ it("Mural: mural_referencias e mural_referencias_arranjo refazem o quadro (mural
 - [ ] **Step 4:** rodar tudo do Step 2 → PASSA; rodar `mural-fotos.test.ts`, `mural-dados-hook.test.ts`, `mural-peca-sheet-leitor.test.ts`, `ui-padroes-antidrift.test.ts`, `foto-hierarquia-antidrift.test.ts` → PASSAM; `npm run build` (Worker dentro do limite; nenhuma dependência nova).
 - [ ] **Step 5 (conferência na cópia, coordenador):** na prévia 5190, como editor: subir 1 JPG e 1 PNG (conferir no bucket que viraram `.webp` e o tamanho), arrastar a vista começando em cima da área das referências (a janela NÃO pode abrir), ordenar misturando com foto de card, esconder e mostrar uma foto de card (o card continua com ela no Sheet), excluir uma subida (o arquivo some do bucket); como leitor: abrir e só olhar. **A cópia local hoje só tem policy de LEITURA no bucket `modelos` (`previa_local_ver_modelos`; conferido em `pg_policies` em 21/dez):** se subir/apagar falhar, criar na cópia as policies locais de INSERT e DELETE por pasta da loja, no mesmo script que criou a de leitura (nunca em migration). Em produção elas foram criadas pela `20260612125741` ("modelos tenant insert" / "modelos tenant delete") e nenhuma migration posterior as derruba (grep em 21/dez), mas o estado real só se confirma no `passo0.sql` do kit (Task 19, Step 2).
 - [ ] **Step 6: Commit** `feat(mural): janela das fotos de referencia (ordenar, esconder, adicionar, excluir) e upload em WebP`.
+
+### Task 12C: Aparência das coleções e subcoleções na tela (pincel, janela, prévia ao vivo)
+
+> Nova em 21/dez (pedido do dono; desenho 5.9 e 6.6). Decisões D35–D45. Depende da Task 11 aplicada na cópia e vem depois da Task 12B (as duas mexem em `consulta.ts`, `useMuralDados.ts`, `useMuralAcoes.ts`, `erro-mensagem.ts`, `realtime-invalidation-map.ts`, `MuralFaixa`, `MuralPainel` e `MuralQuadro`).
+
+**Files:**
+- Create: `src/lib/mural/aparencia.ts`, `src/lib/mural/aparencia-paleta.ts`, `src/components/mural/{MuralAparenciaEstilo,MuralAparenciaDialog,MuralPincel}.tsx`, `public/fonts/mural/` (6 arquivos `.woff2` + `LICENCAS.txt`)
+- Modify: `src/styles.css` (6 `@font-face` + as classes `mural-*` abaixo), `src/lib/mural/tipos.ts`, `src/lib/mural/consulta.ts`, `src/hooks/useMuralDados.ts`, `src/hooks/useMuralAcoes.ts`, `src/components/mural/{MuralQuadro,MuralFaixa,MuralPainel,MuralBloco,MuralFila}.tsx`, `src/lib/erro-mensagem.ts`, `src/lib/realtime-invalidation-map.ts`, `tests/unit/ui-padroes-antidrift.test.ts` (só a linha nova em `EXCECAO_DADO_REAL`)
+- Test: `tests/unit/mural-aparencia-pura.test.ts`, `tests/unit/mural-aparencia-fontes.test.ts`, `tests/unit/mural-aparencia-tela.test.ts` (novos); acrescenta casos em `tests/unit/mural-consulta.test.ts`, `tests/unit/mural-dados-hook.test.ts`, `tests/unit/mural-quadro-render.test.ts`, `tests/unit/mural-erro-mensagem.test.ts`, `tests/unit/realtime-invalidation-map.test.ts`
+
+**Interfaces:**
+- Consumes: `mural_salvar_aparencia`, `mural_limpar_aparencia` (Task 11); `useReadOnly()`; `Dialog`/`DialogContent` (`src/components/ui/dialog.tsx`, sem alterar o arquivo); `useUnsavedGuard`/`UnsavedChangesGuard`/`UnsavedIndicator`; `StatusBadge`; ícone `Paintbrush` do `lucide-react`; o `ConteudoDoQuadro` com `memo` e a guarda de clique depois de arrasto do `useVistaQuadro`.
+- Produces:
+
+```ts
+// src/lib/mural/tipos.ts
+export type AlvoAparencia = "faixa" | "painel";
+export type TamanhoTitulo = "P" | "M" | "G" | "GG";
+export type FonteTitulo = "outfit" | "figtree" | "playfair" | "cormorant" | "dm_serif" | "bodoni" | "bebas" | "caveat";
+export type ValoresAparencia = { corFundo: string | null; corTitulo: string | null; fonteTitulo: FonteTitulo | null; tamanhoTitulo: TamanhoTitulo | null };
+export type MuralAparencia = ValoresAparencia & { id: string; colecaoId: string; subcolecaoId: string | null; alvo: AlvoAparencia; rev: number };
+
+// src/lib/mural/aparencia-paleta.ts (ÚNICO arquivo com hex; entra em EXCECAO_DADO_REAL)
+export type CorDaPaleta = { chave: string; nome: string; hex: string };
+export const PALETA_FUNDO: readonly CorDaPaleta[];   // 12, nesta ordem: Branco #ffffff, Areia #f5efe6, Creme #fbf3d9, Rosa #f8dfe3, Pêssego #fbe3d0, Lilás #e9e2f5,
+                                                     // Azul #dde9f7, Menta #dcefe4, Cinza #e8eaee, Terracota #b5533c, Navy #1c2742, Preto #1a1a1a
+export const PALETA_TITULO: readonly CorDaPaleta[];  // 8: Preto #1a1a1a, Branco #ffffff, Navy #1c2742, Vinho #6b1f33, Terracota #b5533c, Dourado #8a6a1f, Verde #1f4033, Cinza #5b6270
+export const TINTA_ESCURA = "#1a1a1a";
+export const TINTA_CLARA = "#ffffff";
+
+// src/lib/mural/aparencia.ts (tudo puro; nenhum hex aqui)
+export const FONTES_TITULO: readonly { chave: FonteTitulo; nome: string; familia: string; peso: number | null; grupo: "sistema" | "serifada" | "forte" | "manuscrita" }[];
+//  outfit    Outfit              '"Outfit", "Figtree", system-ui, sans-serif'   peso null (= o peso de hoje do alvo)   sistema
+//  figtree   Figtree             '"Figtree", system-ui, sans-serif'             600   sistema
+//  playfair  Playfair Display    '"Playfair Display", Georgia, serif'           600   serifada
+//  cormorant Cormorant Garamond  '"Cormorant Garamond", Georgia, serif'         600   serifada
+//  dm_serif  DM Serif Display    '"DM Serif Display", Georgia, serif'           400   serifada
+//  bodoni    Bodoni Moda         '"Bodoni Moda", Georgia, serif'                600   serifada
+//  bebas     Bebas Neue          '"Bebas Neue", Impact, sans-serif'             400   forte
+//  caveat    Caveat              '"Caveat", cursive'                            700   manuscrita
+export const TAMANHOS_TITULO: Record<AlvoAparencia, Record<TamanhoTitulo, number>>; // rem — faixa { P: 1.5, M: 1.875, G: 2.5, GG: 3.25 }; painel { P: 1, M: 1.25, G: 1.625, GG: 2.125 }
+export const PESO_PADRAO_TITULO: Record<AlvoAparencia, number>;                     // faixa 600, painel 500 (os de hoje)
+export const APARENCIA_PADRAO: ValoresAparencia;                                    // os 4 nulos
+export const chaveAparencia: (alvo: AlvoAparencia, colecaoId: string, subcolecaoId: string | null) => string; // "faixa:<col>" | "painel:<col>:<sub ou vazio>"
+export function normalizarCor(v: string): string | null;       // apara e põe em minúsculas; fora de ^#[0-9a-f]{6}$ = null
+export function contraste(a: string, b: string): number;        // razão WCAG 2.x (luminância relativa sRGB), de 1 a 21
+export function limiarContraste(alvo: AlvoAparencia, v: ValoresAparencia): 3 | 4.5;  // D42: px = rem × 16; 3 se px ≥ 24, ou px ≥ 18.66 com peso ≥ 700; senão 4.5
+export function contrasteBaixo(alvo: AlvoAparencia, v: ValoresAparencia): { razao: number; limiar: 3 | 4.5 } | null; // null = sem cores escolhidas OU contraste suficiente
+export function tintaPara(corFundo: string): string;            // TINTA_ESCURA ou TINTA_CLARA, a de maior contraste com o fundo
+export function escolherCor(v: ValoresAparencia, campo: "corFundo" | "corTitulo", hex: string | null): ValoresAparencia; // mantém o par (regra 4)
+export function aparenciaVazia(v: ValoresAparencia): boolean;   // os 4 nulos
+export function aparenciaMudou(a: ValoresAparencia, b: ValoresAparencia): boolean;
+export type AparenciaDoAlvo = ValoresAparencia & { alvo: AlvoAparencia; colecaoId: string; subcolecaoId: string | null };
+export function cssDaAparencia(lista: readonly AparenciaDoAlvo[], previa?: AparenciaDoAlvo | null): string; // regra 2
+```
+
+- `buscarMural` lê `mural_aparencia` (`id, colecao_id, subcolecao_id, alvo, cor_fundo, cor_titulo, fonte_titulo, tamanho_titulo, rev`) das coleções cadastradas do filtro, por `buscarTodas`, `if (error) throw error`; `BrutoMural` ganha `aparencias`. `useMuralDados` devolve também `aparencias: MuralAparencia[]`, **fora de `EntradaMural`** (como os adesivos): a função de organizar não sabe da aparência. **Para a aparência não refazer o quadro:** hoje `entrada` sai de `useMemo([dado, mostrarReprovados])` e o `dado` inteiro troca de referência a cada releitura que traga qualquer diferença; `aparencias` fica num campo próprio de `BrutoMural` e o `useMemo` de `entrada` passa a depender dos OUTROS campos do `dado`, um a um (a partilha estrutural do React Query mantém a referência dos campos que não mudaram). Assim uma releitura em que só a aparência mudou devolve as MESMAS `faixas` e o `ConteudoDoQuadro` não redesenha.
+- `useMuralAcoes().salvarAparencia({ alvo, colecaoId, subcolecaoId, valores, revBase })` (`revBase = salva?.rev ?? 0`): `aparenciaVazia(valores)` → `mural_limpar_aparencia({ _colecao_id, _subcolecao_id, _alvo, _rev_base })`; senão `mural_salvar_aparencia({ _colecao_id, _subcolecao_id, _alvo, _cor_fundo, _cor_titulo, _fonte_titulo, _tamanho_titulo, _rev_base })`. Deu certo: `await` da invalidação de `["mural-dados"]` (a promessa só resolve depois da releitura) e só então devolve.
+- `<MuralAparenciaEstilo aparencias previa />` (`previa: AparenciaDoAlvo | null`): um `<style data-mural-aparencia dangerouslySetInnerHTML={{ __html: cssDaAparencia(aparencias, previa) }} />`. `<MuralPincel nome onAbrir />`. `<MuralAparenciaDialog alvo titulo colecaoId subcolecaoId salva onPrevia onFechar />` (`salva: MuralAparencia | null`; `onPrevia: (v: ValoresAparencia | null) => void`).
+- Realtime: `mural_aparencia` → token `"mural-dados"` em `REALTIME_INVALIDATION_TABLES`/`BUSINESS_TABLES` e na lista esperada do teste.
+
+**Regras que o plano fixa** (o resto é desenho 5.9):
+
+1. **Fontes (D36).** O construtor baixa os 6 pacotes para o scratchpad (`npm pack @fontsource/<pacote>@5.3.1`, sem instalar nada no projeto) e copia de `package/files/` para `public/fonts/mural/`, com o MESMO nome, estes arquivos (sha256 conferido pelo teste):
+
+   | Família (`font-family`) | Peso | Arquivo | Bytes | sha256 |
+   |---|---|---|---|---|
+   | Playfair Display | 600 | `playfair-display-latin-600-normal.woff2` | 23.228 | `5d2286941a6b02a29387efa94809a064f8917598eafa67b938261cf13bb887cd` |
+   | Cormorant Garamond | 600 | `cormorant-garamond-latin-600-normal.woff2` | 23.396 | `ae062b6d5ae308e7edf61b28b07b9984bbb6e961b1f34d9b2c2f4389c33f21ea` |
+   | DM Serif Display | 400 | `dm-serif-display-latin-400-normal.woff2` | 24.744 | `fdf61e20fd2c0108e0ea28da4daca0035205b4b7fc031a3974b865b704de160a` |
+   | Bodoni Moda | 600 | `bodoni-moda-latin-600-normal.woff2` | 14.952 | `a4975772d313f22af5758888ce83dad5001e9a3afb9cf8bde805ad1c5caeaacc` |
+   | Bebas Neue | 400 | `bebas-neue-latin-400-normal.woff2` | 13.768 | `a7c90c89240c134f7fdd33d40c000ec90b79d675ea53e8cc5a6d423c073de412` |
+   | Caveat | 700 | `caveat-latin-700-normal.woff2` | 51.020 | `15f9638095ad5ec9816f93d66805ca1a87e71dc5a76b596bfce1c78d4704c405` |
+
+   `LICENCAS.txt` = o texto da OFL-1.1 (o `LICENSE` de um dos pacotes) + a lista das 6 famílias com a origem (`@fontsource/<pacote>` 5.3.1). Em `src/styles.css`, 6 blocos `@font-face { font-family: "<Família>"; font-style: normal; font-weight: <peso>; font-display: swap; src: url("/fonts/mural/<arquivo>") format("woff2"); }` (sem `unicode-range`: o subconjunto latino cobre U+0000–00FF, que inclui ã, ç, õ, é). **Nenhum carregador em JS:** o navegador só baixa o arquivo quando algum texto na tela usa a família, então quem abre um Mural sem fonte escolhida não baixa nenhuma. Na janela, cada opção de fonte é escrita na própria fonte: abrir a janela baixa as 6 (~148 KiB, uma vez, só para quem edita). Nada de `<link>` nem `preload` para elas.
+2. **O `<style>` (D38).** `cssDaAparencia` devolve uma regra por alvo, sem espaço nem quebra de linha entre as declarações (a família sai como está em `FONTES_TITULO`): `[data-mural-ap="<chaveAparencia>"]{…}`. Declarações (só as dos campos não nulos):
+   - faixa: `--mural-faixa-fundo:<cor_fundo>`, `--mural-faixa-titulo-cor:<cor_titulo>`, `--mural-faixa-titulo-fonte:<familia>`, `--mural-faixa-titulo-peso:<peso>` (só se a fonte tem peso), `--mural-faixa-titulo-tam:<rem>rem`;
+   - painel: os mesmos 5 com `--mural-painel-…`, mais `--mural-painel-tinta:<tintaPara(cor_fundo)>` e `--mural-painel-tinta-suave:color-mix(in srgb,<tinta> 70%,transparent)` quando há `cor_fundo` (D41).
+   - **Só entra o que é válido:** `colecaoId`/`subcolecaoId` em formato de uuid, cor que passa em `normalizarCor`, fonte e tamanho da lista; qualquer outra coisa é pulada (o campo, ou o alvo inteiro se o id não é uuid). Nada vindo do banco é concatenado sem passar por isso.
+   - `previa` substitui a regra do mesmo alvo (ou acrescenta); prévia com os 4 nulos TIRA a regra (é o "Voltar ao padrão" ainda não salvo).
+3. **Quadro.** `MuralFaixa` e `MuralPainel` NÃO recebem a aparência. Ganham: o atributo `data-mural-ap={chaveAparencia(…)}` (só quando o alvo tem onde gravar: faixa com `colecaoId`; painel `cadastrada` ou `sem_subcolecao` de coleção com `colecaoId`), as classes fixas abaixo no lugar das de cor/letra de hoje, e o `MuralPincel` ao lado do título. `MuralPainel` recebe o `colecaoId` da faixa (a Task 12B já passa). Classes novas em `src/styles.css` (o valor depois da vírgula é o de HOJE; sem aparência gravada o quadro fica idêntico):
+
+   ```css
+   .mural-faixa-fundo   { background-color: var(--mural-faixa-fundo, color-mix(in oklab, var(--muted) 60%, transparent)); }
+   .mural-faixa-titulo  { color: var(--mural-faixa-titulo-cor, var(--foreground)); font-family: var(--mural-faixa-titulo-fonte, var(--font-display));
+                          font-weight: var(--mural-faixa-titulo-peso, 600); font-size: var(--mural-faixa-titulo-tam, 1.875rem); line-height: 1.2; }
+   .mural-painel-fundo  { background-color: var(--mural-painel-fundo, var(--card)); }
+   .mural-painel-titulo { color: var(--mural-painel-titulo-cor, var(--card-foreground)); font-family: var(--mural-painel-titulo-fonte, var(--font-display));
+                          font-weight: var(--mural-painel-titulo-peso, 500); font-size: var(--mural-painel-titulo-tam, 1.25rem); line-height: 1.4; }
+   .mural-tinta-suave   { color: var(--mural-painel-tinta-suave, var(--muted-foreground)); }
+   [data-mural-aparencia-aberta] [data-mural-pincel] { pointer-events: none; opacity: 0.4; }
+   ```
+
+   Saem das classes de hoje: na faixa `bg-muted/60` e, no `h2`, `font-display text-3xl font-semibold text-foreground`; no painel `bg-card` e, no `h3`, `font-display text-xl font-medium`. `mural-tinta-suave` substitui `text-muted-foreground` no mês (`MuralPainel`), no nome da fila (`MuralFila`) e no "Sem peças" (`MuralBloco`): são os 3 textos direto sobre o fundo do painel. `MuralQuadro` monta `<MuralAparenciaEstilo>` como IRMÃO do `ConteudoDoQuadro` (dentro da janela do quadro, fora da árvore com `memo`) e guarda o estado `aparenciaAberta: { alvo, colecaoId, subcolecaoId, titulo } | null` e `previa: ValoresAparencia | null`; `onAbrirAparencia` é estável (`useCallback`, como `onAbrirPeca`) e desce por `ConteudoDoQuadro` → `MuralFaixa` → `MuralPainel`.
+4. **Cores em par (D35).** `escolherCor`: escolher um fundo com o título nulo põe `corTitulo = tintaPara(fundo)`; escolher uma cor de título com o fundo nulo põe `corFundo = PALETA_FUNDO[0].hex` (Branco); escolher "Padrão" (`hex = null`) em qualquer um dos dois zera OS DOIS. Com as duas escolhidas, mudar uma não mexe na outra.
+5. **Pincel.** `<button type="button" data-mural-pincel aria-label="Aparência de <nome>: mudar cores e letra" title="Mudar cores e letra">` com o ícone `Paintbrush`, à direita do título, discreto (aparece mais forte no `hover`/`focus-visible`; em tela de toque fica sempre visível). Só existe no DOM quando `!useReadOnly()` E o alvo tem `data-mural-ap` (regra 3): leitor, coleção só em texto e painel "subcoleção não cadastrada" não têm pincel. Clique depois de arrastar o quadro não abre (a guarda do `useVistaQuadro` engole o clique). Com uma janela aberta, `MuralQuadro` põe `data-mural-aparencia-aberta` na janela do quadro e os pincéis ficam apagados (CSS da regra 3).
+6. **A janela (D39).** `{aparenciaAberta && <MuralAparenciaDialog … />}` fora do contêiner com `transform`. `<Dialog open modal={false}>` + `DialogContent fixedFooter` estreito (`max-w-sm`), preso à direita em telas largas e embaixo no celular (até 60% da altura), com `onInteractOutside={(e) => e.preventDefault()}` (clicar, arrastar ou dar zoom no quadro não fecha) e `onEscapeKeyDown` → `requestClose`. O Radix não desenha a película quando o Dialog não é modal; se o `DialogContent` do projeto desenhar mesmo assim (o teste "não é modal" acusa), PARAR e avisar o coordenador: `ui/dialog.tsx` não se altera nesta tarefa. Título "Aparência — <nome>" + `UnsavedIndicator`. Corpo, nesta ordem:
+   - **Cor de fundo:** botão "Padrão" + os 12 da `PALETA_FUNDO` (cada um `<button aria-pressed aria-label="<nome>">`, pintado por `style={{ backgroundColor: hex }}`) + "Outra cor" (`<input type="color">` e um campo de texto `#rrggbb` validado por `normalizarCor`; valor inválido não entra no rascunho e o campo mostra "Use o formato #rrggbb").
+   - **Cor do título:** "Padrão" + os 8 da `PALETA_TITULO` + "Outra cor" (iguais).
+   - **Fonte do título:** as 8 de `FONTES_TITULO` (`role="radiogroup"`; cada opção mostra o nome escrito na própria fonte). Fonte nula marca Outfit.
+   - **Tamanho do título:** P · M · G · GG (`role="radiogroup"`). Tamanho nulo marca M.
+   - **Aviso de contraste** (só quando `contrasteBaixo` devolve valor): `role="status"`, `StatusBadge tone="warning"` + "O título pode ficar difícil de ler sobre este fundo (contraste <razão com 1 casa>:1; o recomendado é <limiar>:1)." Não desabilita o Salvar.
+   - Rodapé: **Voltar** (esquerda) · **Voltar ao padrão** (`variant="outline"`; desabilitado quando o rascunho já é o padrão) · **Salvar** (`ml-auto`; desabilitado sem mudança ou salvando).
+7. **Prévia e Salvar (D44).** O rascunho começa nos valores salvos (ou `APARENCIA_PADRAO`). Cada mudança chama `onPrevia(rascunho)`: o quadro mostra na hora, só pelo `<style>`. "Voltar ao padrão" = rascunho com os 4 nulos (não grava). Voltar/×/Esc: com mudança passam pelo `requestClose` ("Descartar alterações?"); ao fechar sem salvar, `onPrevia(null)` e o quadro volta ao que estava. Salvar = `salvarAparencia`; como ele só volta depois da releitura, a janela fecha e a prévia sai sem piscar a aparência antiga. `P0409`: a janela fica aberta, mostra o aviso e mantém o rascunho e a prévia; `revBase` é sempre lido da `salva` atual, então o 2º Salvar usa o `rev` novo. Outro erro: aviso por `mensagemErro`, rascunho intacto. Com a janela aberta e SEM mudança, aparência nova vinda do servidor refaz o rascunho; COM mudança, o rascunho fica. Se o alvo sai do quadro (filtro, subcoleção apagada), a janela fecha e a prévia é limpa.
+8. **Mensagens (`mensagemMural`).** `P0409 conflito_versao: mural_aparencia` → "Outra pessoa mudou esta aparência agora há pouco. Confira no quadro e salve de novo."; `mural_aparencia_invalida: cor_fundo | cor_titulo | cores` → "Cor inválida. Escolha uma cor da paleta ou use o formato #rrggbb."; `…: fonte | tamanho` → "Opção de letra inválida. Atualize a página e tente de novo."; `…: colecao | subcolecao | alvo` → "Esta coleção ou subcoleção não existe mais. Atualize o Mural."; `…: vazia` e `mural_aparencia_duplicada` → "Não foi possível gravar a aparência. Atualize o Mural e tente de novo."
+
+- [ ] **Step 1: Testes que falham** (todos `.test.ts`; os de tela com `// @vitest-environment happy-dom` e `createElement`, molde `tests/unit/mural-peca-sheet-leitor.test.ts`)
+
+```ts
+// mural-aparencia-pura.test.ts
+it("contraste: preto no branco = 21; a ordem dos argumentos nao importa; cores iguais = 1", () => {
+  expect(contraste("#000000", "#ffffff")).toBeCloseTo(21, 1);
+  expect(contraste("#ffffff", "#000000")).toBeCloseTo(21, 1);
+  expect(contraste("#1c2742", "#1c2742")).toBeCloseTo(1, 5);
+});
+it("contraste nos limiares: #767676 no branco = 4,54 e #777777 = 4,48; #949494 = 3,03 e #959595 = 2,99", () => {
+  expect(contraste("#767676", "#ffffff")).toBeCloseTo(4.54, 2);
+  expect(contraste("#777777", "#ffffff")).toBeCloseTo(4.48, 2);
+  expect(contraste("#949494", "#ffffff")).toBeCloseTo(3.03, 2);
+  expect(contraste("#959595", "#ffffff")).toBeCloseTo(2.99, 2);
+});
+it("limiarContraste: faixa em qualquer tamanho = 3; painel P e M = 4.5; painel G e GG = 3; painel M com Caveat (700, 20 px) = 3", () => {
+  const v = (fonteTitulo: FonteTitulo | null, tamanhoTitulo: TamanhoTitulo | null) => ({ corFundo: "#ffffff", corTitulo: "#000000", fonteTitulo, tamanhoTitulo });
+  expect(limiarContraste("faixa", v(null, "P"))).toBe(3);
+  expect(limiarContraste("painel", v(null, null))).toBe(4.5);
+  expect(limiarContraste("painel", v("bebas", "P"))).toBe(4.5);
+  expect(limiarContraste("painel", v(null, "G"))).toBe(3);
+  expect(limiarContraste("painel", v("caveat", "M"))).toBe(3);
+});
+it("contrasteBaixo: #777777 no branco avisa no painel M (4,48 < 4,5) e nao avisa na faixa M; #959595 avisa na faixa; sem cores = null", () => {
+  expect(contrasteBaixo("painel", { corFundo: "#ffffff", corTitulo: "#777777", fonteTitulo: null, tamanhoTitulo: null })).toEqual({ razao: expect.closeTo(4.48, 2), limiar: 4.5 });
+  expect(contrasteBaixo("faixa", { corFundo: "#ffffff", corTitulo: "#777777", fonteTitulo: null, tamanhoTitulo: null })).toBeNull();
+  expect(contrasteBaixo("faixa", { corFundo: "#ffffff", corTitulo: "#959595", fonteTitulo: null, tamanhoTitulo: null })).not.toBeNull();
+  expect(contrasteBaixo("painel", APARENCIA_PADRAO)).toBeNull();
+});
+it("tintaPara: fundo escuro pede tinta clara e fundo claro pede tinta escura", () => {
+  expect(tintaPara("#1c2742")).toBe(TINTA_CLARA);
+  expect(tintaPara("#f5efe6")).toBe(TINTA_ESCURA);
+});
+it("normalizarCor: ' #AABBCC ' vira '#aabbcc'; '#abc', 'red', 'rgb(0,0,0)', '#12345g', '#11223344' e '' viram null", …);
+it("escolherCor mantem o par: fundo com titulo nulo poe a tinta de maior contraste; titulo com fundo nulo poe o Branco; Padrao em um zera os dois; com os dois escolhidos, mudar um nao mexe no outro", () => {
+  expect(escolherCor(APARENCIA_PADRAO, "corFundo", "#1c2742")).toMatchObject({ corFundo: "#1c2742", corTitulo: "#ffffff" });
+  expect(escolherCor(APARENCIA_PADRAO, "corTitulo", "#6b1f33")).toMatchObject({ corFundo: "#ffffff", corTitulo: "#6b1f33" });
+  expect(escolherCor({ ...APARENCIA_PADRAO, corFundo: "#1c2742", corTitulo: "#ffffff" }, "corTitulo", null)).toMatchObject({ corFundo: null, corTitulo: null });
+});
+it("cssDaAparencia: faixa completa sai com as 5 variaveis da faixa e o seletor do alvo", () => {
+  const css = cssDaAparencia([{ alvo: "faixa", colecaoId: COL, subcolecaoId: null, corFundo: "#1c2742", corTitulo: "#ffffff", fonteTitulo: "playfair", tamanhoTitulo: "G" }]);
+  expect(css).toBe(`[data-mural-ap="faixa:${COL}"]{--mural-faixa-fundo:#1c2742;--mural-faixa-titulo-cor:#ffffff;--mural-faixa-titulo-fonte:"Playfair Display", Georgia, serif;--mural-faixa-titulo-peso:600;--mural-faixa-titulo-tam:2.5rem}`);
+});
+it("cssDaAparencia: painel com fundo leva a tinta derivada; so a fonte = so a variavel da fonte (e o peso, se a fonte tem); Outfit nao escreve peso", …);
+it("cssDaAparencia: o painel Sem subcolecao (painel:<col>:) e a faixa (faixa:<col>) da mesma colecao tem regras separadas", …);
+it("cssDaAparencia descarta o que nao e valido: cor '#fff;} body{display:none', fonte 'arial', tamanho 'XL' e id que nao e uuid nao aparecem no texto; o resultado nunca tem '<'", …);
+it("cssDaAparencia com previa: troca a regra do mesmo alvo, acrescenta a de alvo sem linha, e previa toda nula TIRA a regra", …);
+it("aparenciaVazia e aparenciaMudou", …);
+it("as chaves de FONTES_TITULO e de TAMANHOS_TITULO sao as mesmas dos CHECKs de mural_aparencia na migration 950000", () => {
+  // lê supabase/migrations/20261231950000_mural_adesivos_referencias.sql e extrai as listas de `fonte_titulo in (...)` e `tamanho_titulo in (...)`
+});
+it("a paleta: 12 fundos e 8 cores de titulo, todas #rrggbb minusculas e sem repeticao; cada cor de titulo tem contraste >= 4,5 com pelo menos um fundo", …);
+
+// mural-aparencia-fontes.test.ts (lê src/styles.css e public/fonts/mural com node:fs e node:crypto)
+it("styles.css declara os 6 @font-face com a familia, o peso e o arquivo da tabela do plano, todos com font-display: swap", …);
+it("nenhum dos 6 aponta para fora do site: o src e sempre url(\"/fonts/mural/...\") (nada de http, fonts.googleapis nem fonts.gstatic)", …);
+it("os 6 arquivos existem em public/fonts/mural e o sha256 de cada um e o do plano; LICENCAS.txt existe e cita a OFL", …);
+it("toda fonte de FONTES_TITULO fora do grupo sistema tem @font-face com o mesmo nome de familia e o mesmo peso", …);
+
+// mural-consulta.test.ts e mural-dados-hook.test.ts (acréscimos)
+it("buscarMural le mural_aparencia so das colecoes cadastradas do filtro; erro na leitura SOBE", …);
+it("useMuralDados devolve aparencias; releitura em que SO a aparencia mudou mantem a mesma referencia de faixas", …);
+
+// mural-quadro-render.test.ts (acréscimos)
+it("faixa e painel cadastrados levam data-mural-ap; colecao so em texto e painel nao cadastrado NAO levam", …);
+it("o quadro tem UM <style data-mural-aparencia> fora do conteudo com memo, com a regra de cada aparencia lida", …);
+it("sem aparencia gravada o <style> fica vazio e a faixa e o painel usam as classes mural-faixa-fundo / mural-painel-fundo / mural-*-titulo", …);
+it("trocar a aparencia (dado novo) e trocar a previa NAO re-renderizam nenhuma peca", async () => {
+  // contador de render num mock de MuralPeca (molde: o teste "uma leitura em andamento … NÃO re-renderiza" deste arquivo); muda `aparencias` e depois a prévia → contador igual
+});
+
+// mural-aparencia-tela.test.ts
+it("editor: pincel no titulo da faixa e de cada painel cadastrado, e no painel Sem subcolecao de colecao cadastrada", …);
+it("leitor: nenhum [data-mural-pincel] no quadro", …);
+it("colecao so em texto e painel subcolecao nao cadastrada nao tem pincel, nem para o editor", …);
+it("clicar no pincel abre a janela com o nome do alvo e os valores salvos marcados (fonte nula marca Outfit, tamanho nulo marca M)", …);
+it("a janela nao e modal: nao ha pelicula e clicar fora nao fecha", …);
+it("escolher fundo, cor do titulo, fonte e tamanho muda o <style> do quadro na hora e NAO chama nenhuma RPC", …);
+it("cor livre: o input de cor e o campo #rrggbb entram no rascunho; texto invalido nao entra e mostra o formato", …);
+it("aviso de contraste aparece com titulo #777777 em fundo #ffffff no painel, traz os dois numeros e NAO desabilita o Salvar", …);
+it("Salvar chama mural_salvar_aparencia com o alvo, os 4 valores e o rev_base, espera a releitura e fecha", async () => {
+  // expect(rpc).toHaveBeenCalledWith("mural_salvar_aparencia", { _colecao_id: "col-1", _subcolecao_id: "sub-a", _alvo: "painel", _cor_fundo: "#1c2742", _cor_titulo: "#ffffff", _fonte_titulo: "playfair", _tamanho_titulo: "G", _rev_base: 3 });
+});
+it("Voltar ao padrao so zera o rascunho (previa sem regra, 0 chamadas); o Salvar chama mural_limpar_aparencia com o rev_base", …);
+it("Voltar ao padrao fica desabilitado quando o rascunho ja e o padrao; Salvar comeca desabilitado", …);
+it("fechar com mudanca pede Descartar alteracoes?; confirmar tira a previa e o quadro volta ao que estava; sem mudanca fecha direto", …);
+it("P0409: a janela fica aberta, mostra o aviso, mantem o rascunho e a previa; o 2o Salvar usa o rev novo", …);
+it("com a janela aberta o quadro leva data-mural-aparencia-aberta; fechou, o atributo sai", …);
+it("o alvo sai do quadro com a janela aberta: a janela fecha e a previa e limpa", …);
+
+// mural-erro-mensagem.test.ts e realtime-invalidation-map.test.ts (acréscimos)
+it("mensagens da aparencia: conflito, cor invalida, letra invalida, alvo que nao existe mais", …);
+it("Mural: mural_aparencia refaz o quadro (mural-dados)", …);
+```
+
+- [ ] **Step 2:** rodar, um a um, os 3 arquivos novos e os 5 com acréscimo → os casos novos FALHAM.
+- [ ] **Step 3:** baixar os 6 pacotes para o scratchpad, copiar os 6 `.woff2` e escrever `LICENCAS.txt`; conferir o sha256 de cada um com a tabela da regra 1 (`shasum -a 256 public/fonts/mural/*.woff2`). Arquivo que não bate = parar e avisar o coordenador (não trocar o hash do plano por conta própria).
+- [ ] **Step 4:** implementar na ordem: `aparencia-paleta.ts` + a linha em `EXCECAO_DADO_REAL` → `tipos.ts` → `aparencia.ts` → `styles.css` (`@font-face` e classes) → `consulta.ts`/`useMuralDados.ts` → `useMuralAcoes.ts` → `MuralAparenciaEstilo` → `MuralPincel` + `MuralFaixa`/`MuralPainel`/`MuralBloco`/`MuralFila`/`MuralQuadro` → `MuralAparenciaDialog` → `erro-mensagem.ts` e `realtime-invalidation-map.ts`.
+- [ ] **Step 5:** rodar tudo do Step 2 → PASSA; rodar `mural-fotos.test.ts`, `mural-peca-sheet-leitor.test.ts`, `mural-referencias-dialog.test.ts`, `mural-adesivos-tela.test.ts`, `ui-padroes-antidrift.test.ts`, `foto-hierarquia-antidrift.test.ts` → PASSAM.
+- [ ] **Step 6:** `npm run build`; medir o Worker como o kit mede (`cd dist/server && find . \( -name '*.js' -o -name '*.mjs' \) -print0 | sort -z | xargs -0 cat | gzip -c | wc -c`, dividido por 1024) antes e depois desta tarefa e anotar os dois números no relatório: a diferença esperada é de poucos KiB (código da janela) e **nenhum byte das fontes** (conferir que `dist/server` não tem `.woff2` e que `dist/client/fonts/mural/` tem os 6).
+- [ ] **Step 7 (conferência na cópia, coordenador):** na prévia 5190, como editor: (a) sem aparência gravada, o quadro está igual ao de antes desta tarefa (faixa, painel, títulos, mês, nome da fila); (b) abrir o pincel de uma faixa e de um painel, mexer no seletor de cor com ~300 peças na tela e conferir que não engasga; (c) fundo Navy e Preto no painel: mês, nome da fila e "Sem peças" continuam legíveis, e anotar qualquer outro texto que tenha ficado ilegível (vira correção antes do portão); (d) na aba Rede do navegador, com um Mural sem fonte escolhida nenhum `.woff2` de `/fonts/mural/` é pedido, e nenhuma das 6 vem de outro endereço; (e) tema escuro: a aparência gravada fica igual nos dois temas; (f) mover e dar zoom no quadro com a janela aberta; (g) duas abas: salvar numa muda a outra sem recarregar; (h) como leitor: nenhum pincel.
+- [ ] **Step 8: Commit** `feat(mural): aparencia das colecoes e subcolecoes (cores e letra do titulo)`.
 
 ### Task 13: Presença ao vivo (seta + nome), reutilizável
 
@@ -1192,10 +1459,11 @@ it("erro de carga mostra Tentar de novo, nao Nenhum pedido", …);
 - Create: `docs/regras/mural.md`, `tests/unit/manual-mural.test.ts`
 - Modify: `src/lib/manual/conteudo/criacao.ts` (seções novas em `criacao_planejamento`), `src/lib/auditoria/{areas,verbos,referencias,mascara}.ts` (o que for preciso; D22), `CLAUDE.md` (linha no mapa: `` `/criacao/mural`, `mural_*`, `useCursoresAoVivo` `` → `mural.md` + `planejamento-sheet.md`), `docs/regras/modulos-e-papeis.md` (1 linha: seção `aprovar_troca_lancamento` é comum, o admin concede)
 
-- [ ] **Step 1: Teste que falha** (molde `tests/unit/manual-lacrado-trava-grade.test.ts`): o conteúdo de `criacao_planejamento` tem seções com os títulos "Mural", "Mural: vagas", "Mural: adesivos e fotos de referência", "Mural: troca de lançamento"; o texto cita "arrastar a peça" (segurar e soltar sobre outro lançamento abre o pedido; no celular, segurar a peça antes de arrastar; abaixo de 35% de zoom o arrasto move o quadro), "Aprovar troca de lançamento", "lacrada", "lançada" e "Integração"; não cita nenhum item cancelado.
+- [ ] **Step 1: Teste que falha** (molde `tests/unit/manual-lacrado-trava-grade.test.ts`): o conteúdo de `criacao_planejamento` tem seções com os títulos "Mural", "Mural: vagas", "Mural: adesivos e fotos de referência", "Mural: aparência das coleções", "Mural: troca de lançamento"; o texto cita "arrastar a peça" (segurar e soltar sobre outro lançamento abre o pedido; no celular, segurar a peça antes de arrastar; abaixo de 35% de zoom o arrasto move o quadro), "Aprovar troca de lançamento", "lacrada", "lançada" e "Integração"; não cita nenhum item cancelado.
 - [ ] **Step 2:** rodar `tests/unit/manual-mural.test.ts` → FALHA. (O teste do Step 1 exige também uma seção "Mural: fotos de referência" que cite ordenar, esconder do Mural, mostrar de novo, excluir foto subida e Salvar.)
-- [ ] **Step 3:** escrever o Manual (linguagem do usuário) e `docs/regras/mural.md` (até 8 KB: o que é, hierarquia, quem vê/edita/aprova, as 5 tabelas e as RPCs com os códigos de recusa, a janela das fotos de referência (ordem vale para todos; esconder foto de card × excluir foto subida; nada grava antes do Salvar; upload em WebP; D23–D27), D7 a D13 deste plano, a tabela de impacto cruzado, ordem de ida e volta das 3 migrations, testes).
-- [ ] **Step 4:** Auditoria legível: registrar as 4 tabelas com `fn_audit` (`mural_vagas`, `mural_adesivos`, `mural_referencias`, `mural_referencias_arranjo`) e a ação nomeada do salvar das referências (D27) e a entidade "Mural" onde a tela de Auditoria nomeia área, tabela e verbo (`src/lib/auditoria/areas.ts`, `verbos.ts`, `referencias.ts`; o precedente de `lancamento_opcoes` está em `mascara.ts`: conferir que o anti-drift da lista de números continua passando sem acrescentar `x`, `y`, `rev` — D22); rodar os `tests/unit/auditoria-*.test.ts` (um a um) → PASSAM.
+- [ ] **Step 2B (aparência):** o teste do Step 1 exige também que a seção "Mural: aparência das coleções" cite o pincel, cor de fundo, fonte, tamanho e cor do título, "vale para todos", "Voltar ao padrão", o aviso de contraste e que só grava no Salvar.
+- [ ] **Step 3:** escrever o Manual (linguagem do usuário) e `docs/regras/mural.md` (até 8 KB: o que é, hierarquia, quem vê/edita/aprova, as 6 tabelas e as RPCs com os códigos de recusa, a janela das fotos de referência (ordem vale para todos; esconder foto de card × excluir foto subida; nada grava antes do Salvar; upload em WebP; D23–D27), a aparência (uma linha por alvo, cores em par, lista fixa de fontes e tamanhos igual no banco e na tela, `<style>` com variáveis CSS e nada da aparência dentro da árvore com `memo`, fontes em `public/fonts/mural/` sem servidor de fora; D35–D44), D7 a D13 deste plano, a tabela de impacto cruzado, ordem de ida e volta das 3 migrations, testes). No mapa do `CLAUDE.md`, a linha do Mural cita também `public/fonts/mural/`. Em `docs/regras/ui-edicao.md`, 1 linha: `src/lib/mural/aparencia-paleta.ts` é exceção de cor (dado real) do anti-drift.
+- [ ] **Step 4:** Auditoria legível: registrar as 5 tabelas com `fn_audit` (`mural_vagas`, `mural_adesivos`, `mural_referencias`, `mural_referencias_arranjo`, `mural_aparencia`), a ação nomeada do salvar das referências (D27) e as 2 da aparência (D43; os campos `cor_fundo`, `cor_titulo`, `fonte_titulo`, `tamanho_titulo` com rótulo legível) e a entidade "Mural" onde a tela de Auditoria nomeia área, tabela e verbo (`src/lib/auditoria/areas.ts`, `verbos.ts`, `referencias.ts`; o precedente de `lancamento_opcoes` está em `mascara.ts`: conferir que o anti-drift da lista de números continua passando sem acrescentar `x`, `y`, `rev` — D22, D43); rodar os `tests/unit/auditoria-*.test.ts` (um a um) → PASSAM.
 - [ ] **Step 5:** rodar `tests/unit/manual-mural.test.ts` → PASSA; rodar `tests/unit/manual-estrutura.test.ts` → PASSA; conferir `wc -c CLAUDE.md` abaixo de 25.000.
 - [ ] **Step 6: Commit** `docs(mural): Manual, regras e mapa`.
 
@@ -1204,7 +1472,7 @@ it("erro de carga mostra Tentar de novo, nao Nenhum pedido", …);
 - [ ] **Step 1:** `npm run build`, `npx tsc --noEmit`, `npm run lint` nos arquivos novos; tamanho do Worker abaixo de 2.950 KiB (anotar o número).
 - [ ] **Step 2:** suíte inteira com `DATABASE_URL` local (`npm test`), antes e depois de o coordenador aplicar as 3 migrations na cópia; comparar com a linha de base da branch: nenhuma falha nova.
 - [ ] **Step 3:** com as migrations na cópia, rodar `tests/integration/mural-vagas-corrida.test.ts` e `mural-troca-corrida.test.ts` → PASSAM.
-- [ ] **Step 4 (coordenador):** "rode o debugger em Mural" (porta 5199, loja descartável). Cenários mínimos: 3 pessoas no mesmo quadro (setas, adesivo de um aparecendo para os outros); duas clicando na mesma vaga; pedir troca (pelo botão e ARRASTANDO a peça) enquanto outra pessoa muda o lançamento pelo Sheet; arrastar a peça com mouse e com toque (segurar), soltar no mesmo lançamento/no fundo/fora do quadro, leitor arrastando sobre a peça; aprovar enquanto o OTB renomeia a subcoleção; leitor; módulo Criação desligado; comprado (PA/PI); card lacrado, lançado e na Integração; coleção com mais de 1.000 cards.
+- [ ] **Step 4 (coordenador):** "rode o debugger em Mural" (porta 5199, loja descartável). Cenários mínimos: 3 pessoas no mesmo quadro (setas, adesivo de um aparecendo para os outros); duas pessoas mudando a aparência do mesmo painel ao mesmo tempo (uma grava, a outra recebe o aviso) e o OTB apagando a subcoleção com a janela da aparência aberta; duas clicando na mesma vaga; pedir troca (pelo botão e ARRASTANDO a peça) enquanto outra pessoa muda o lançamento pelo Sheet; arrastar a peça com mouse e com toque (segurar), soltar no mesmo lançamento/no fundo/fora do quadro, leitor arrastando sobre a peça; aprovar enquanto o OTB renomeia a subcoleção; leitor; módulo Criação desligado; comprado (PA/PI); card lacrado, lançado e na Integração; coleção com mais de 1.000 cards.
 - [ ] **Step 5:** cada falha confirmada vira tarefa de correção com teste; só segue com todas resolvidas (regra do dono).
 
 ### Task 19: Kit de deploy do Mural
@@ -1213,14 +1481,15 @@ it("erro de carga mostra Tentar de novo, nao Nenhum pedido", …);
 - Create: `savepoints/deploy-mural/kit/{README.md,lib-kit.sh,passo0.sh,passo0.sql,backup.sh,ida.sh,portao-site.sh,volta.sh,pins.txt,repin.sh,roteiro-previa-5190.md}` (molde: `savepoints/deploy-d/kit/`; o `lib-kit.sh` herda o do Deploy D, que lê só `$HOME/.sistrama/producao-db-url`)
 
 - [ ] **Step 1:** copiar o kit do Deploy D e trocar: pré-requisito = o deploy que estiver no ar na hora (**ler o Version ID e o commit do `handoff.md`; não escrever de memória**); migrations `940000 → 950000 → 960000`; md5 em `pins.txt` das funções novas e de `_plan_tecido_criar_card_core` (dependência).
-- [ ] **Step 2:** `passo0.sql` (só leitura, `BEGIN TRANSACTION READ ONLY`): confere o deploy anterior inteiro; nenhuma tabela `mural_*` existente; `supabase_realtime` sem as 5 tabelas `mural_*`; **bucket `modelos`: existem as policies de INSERT e de DELETE em `storage.objects` por pasta da loja e `storage.buckets.allowed_mime_types` é nulo (o Mural sobe WebP e apaga arquivo pela tela; se faltar, PARA e avisa);** conta quantos usuários já têm a seção nova (esperado 0) e quantos produtos comprados já divergem do card em subcoleção (informativo para o dono).
+- [ ] **Step 2:** `passo0.sql` (só leitura, `BEGIN TRANSACTION READ ONLY`): confere o deploy anterior inteiro; nenhuma tabela `mural_*` existente; `supabase_realtime` sem as 6 tabelas `mural_*`; **bucket `modelos`: existem as policies de INSERT e de DELETE em `storage.objects` por pasta da loja e `storage.buckets.allowed_mime_types` é nulo (o Mural sobe WebP e apaga arquivo pela tela; se faltar, PARA e avisa);** conta quantos usuários já têm a seção nova (esperado 0) e quantos produtos comprados já divergem do card em subcoleção (informativo para o dono).
+- [ ] **Step 2B (aparência):** `pins.txt` inclui as 4 funções da aparência (`mural_salvar_aparencia`, `mural_limpar_aparencia` e os 2 `_core`); a `950000` passa a criar 4 tabelas e 4 policies (a trava de login/upload dela dura um pouco mais que a das outras duas: mesma regra de horário calmo); `portao-site.sh` confere que `dist/client/fonts/mural/` tem os 6 `.woff2` e que `dist/server` não tem nenhum; a volta do site não precisa de nada a mais (as linhas de `mural_aparencia` ficam, sem efeito no site antigo).
 - [ ] **Step 3:** `README.md` com a parte "Para o dono" (o que vai acontecer, em palavras simples) e a técnica. **Ida:** `940000 → 950000 → 960000 → SITE` (banco antes do site). As 3 criam policy (prendem login/upload por milissegundos) e a `960000` cria gatilho em `modelos`: **horário calmo**, `lock_timeout` 1500 ms, 3 tentativas. **Volta:** `SITE → 960000_down → 950000_down → 940000_down`; os `_down_drop` nunca rodam pelo kit (tabelas e dados ficam).
 - [ ] **Step 4:** ensaiar a ida e a volta inteiras numa cópia limpa do banco local (nunca em produção) e anexar a saída ao kit.
 - [ ] **Step 5: Commit** `chore(mural): kit de deploy`.
 
 ### Task 20: Prévia final 5190 e liberação
 
-- [ ] **Step 1:** escrever `savepoints/deploy-mural/kit/roteiro-previa-5190.md` para o dono: tudo do roteiro da Parte 1 + criar vaga e virar card (novidade, repetição, ocupando vaga do plano), ficar no Mural × ir para o Plan. Tecido, adesivo (colar, editar, outra pessoa não apaga), subir e tirar foto de referência, duas abas com setas, pedir troca pelo botão e arrastando a peça (mesma coleção e outra coleção), aprovar e recusar com uma conta com e outra sem a permissão, conferir a Auditoria, peça lacrada/lançada/na Integração. Avisos que o dono precisa ler: (a) quando a troca de um comprado é aprovada, o produto muda junto de coleção/subcoleção na tela de Produto Acabado/Importado (pelo Sheet continua não mudando, como hoje) — o dono confirma se é isso; (b) ninguém aprova troca até o admin dar a permissão "Aprovar troca de lançamento".
+- [ ] **Step 1:** escrever `savepoints/deploy-mural/kit/roteiro-previa-5190.md` para o dono: tudo do roteiro da Parte 1 + criar vaga e virar card (novidade, repetição, ocupando vaga do plano), ficar no Mural × ir para o Plan. Tecido, adesivo (colar, editar, outra pessoa não apaga), subir e tirar foto de referência, aparência (pincel na faixa e num painel: cor de fundo da paleta e cor livre, fonte, tamanho, cor do título; ver mudar no quadro antes de salvar; Cancelar; Salvar; outra pessoa vê; Voltar ao padrão; aviso de contraste; conferir na Auditoria), duas abas com setas, pedir troca pelo botão e arrastando a peça (mesma coleção e outra coleção), aprovar e recusar com uma conta com e outra sem a permissão, conferir a Auditoria, peça lacrada/lançada/na Integração. Avisos que o dono precisa ler: (a) quando a troca de um comprado é aprovada, o produto muda junto de coleção/subcoleção na tela de Produto Acabado/Importado (pelo Sheet continua não mudando, como hoje) — o dono confirma se é isso; (b) ninguém aprova troca até o admin dar a permissão "Aprovar troca de lançamento"; (c) a aparência vale para todos da loja, e cor de fundo e cor do título são escolhidas juntas (escolheu uma, a outra é sugerida) — o dono confirma se a lista de 8 fontes e a paleta estão do gosto dele.
 - [ ] **Step 2 (coordenador):** aplicar as 3 migrations na cópia, subir a prévia 5190 e pôr o roteiro no painel.
 - [ ] **Step 3:** o dono aprova a prévia. **O deploy em produção só acontece com a liberação explícita do dono para este deploy**, na hora que ele marcar; o coordenador roda o kit (Passo 0 → backup → ida → portão do site → `wrangler deploy` → conferências).
 - [ ] **Step 4:** no dia do deploy, trocar "em construção" por "no ar" em `docs/regras/mural.md` e atualizar o `handoff.md`.
