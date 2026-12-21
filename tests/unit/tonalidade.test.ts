@@ -221,7 +221,7 @@ describe("Exportar e Importar — Tonalidade", () => {
   it("tonalidade existe em Produto, Tecido e Aviamento como soVariante / nível 2 / somente leitura", () => {
     const p = CAMPO_EXPORT_BY_KEY.get("tonalidade")!;
     expect(p).toMatchObject({ key: "tonalidade", rotulo: "Tonalidade", soVariante: true, grupo: "Cor", niveis: ["2"] });
-    expect(CAMPOS_TECIDO.find((c) => c.key === "tonalidade")).toMatchObject({ rotulo: "Tonalidade", soVariante: true, grupo: "Cadastro", niveis: ["2"] });
+    expect(CAMPOS_TECIDO.find((c) => c.key === "tonalidade")).toMatchObject({ rotulo: "Tonalidade", soVariante: true, grupo: "Cadastro", niveis: ["2", "3"] });
     expect(CAMPOS_AVIAMENTO.find((c) => c.key === "tonalidade")).toMatchObject({ rotulo: "Tonalidade", soVariante: true, niveis: ["2"] });
     expect(EDITAVEL_BY_KEY.get("tonalidade")).toMatchObject({ escopo: "variante", editavel: false });
     expect(ehEditavel("tonalidade", "revenda", "nao_integravel", true, true)).toBe(false);

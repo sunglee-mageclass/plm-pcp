@@ -18,6 +18,7 @@ vi.mock("xlsx", () => ({ ...xlsxMock, default: xlsxMock }));
 vi.mock("sonner", () => ({ toast: toastMock }));
 // RelatorioPrint lê a identidade da loja (react-query + auth): fora do escopo, stub sem provider.
 vi.mock("@/hooks/useTenantBranding", () => ({ useTenantBranding: () => ({ nome: null, cnpj: null, contato: null, logoUrl: null }) }));
+vi.mock("@/hooks/useStoreTimezone", () => ({ useStoreTimezone: () => "America/Sao_Paulo" }));
 
 import { DocumentoAcoes } from "@/components/dashboard/relatorio/DocumentoAcoes";
 import { CONFIG_PADRAO } from "@/lib/relatorio/config";
@@ -73,7 +74,7 @@ describe("DocumentoAcoes", () => {
     act(() => { botao(/baixar/i).click(); });
     expect(xlsxMock.writeFile).toHaveBeenCalledTimes(1);
     expect(xlsxMock.utils.book_append_sheet).toHaveBeenCalledTimes(2);
-    expect(String(xlsxMock.writeFile.mock.calls[0][1])).toBe("relatorio-painel.xlsx");
+    expect(String(xlsxMock.writeFile.mock.calls[0][1])).toMatch(/^relatorio-painel-\d{8}-\d{4}\.xlsx$/);
     expect(toastMock.error).not.toHaveBeenCalled();
   });
 
