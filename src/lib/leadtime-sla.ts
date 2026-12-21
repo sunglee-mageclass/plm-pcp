@@ -403,7 +403,6 @@ export function calcularResumoEtapasSla(
     let avaliadosSla = 0;
     let somaDiasComSla = 0;
     let somaSla = 0;
-    let somaDesvio = 0;
     let atrasados = 0;
 
     for (const l of linhas) {
@@ -415,7 +414,6 @@ export function calcularResumoEtapasSla(
         avaliadosSla++;
         somaDiasComSla += c.dias;
         somaSla += c.sla;
-        somaDesvio += c.dias - c.sla;
         if (c.atrasado) atrasados++;
       }
     }
@@ -428,7 +426,10 @@ export function calcularResumoEtapasSla(
           ? round1(somaSla / avaliadosSla)
           : col.idealDias ?? round1(somaSla / avaliadosSla)
         : col.idealDias;
-    const desvioMedio = avaliadosSla > 0 ? round1(somaDesvio / avaliadosSla) : null;
+    // Derivado dos 2 valores já arredondados e exibidos (média com SLA − SLA ideal) para a conta fechar na tela;
+    // com SLA fixo na etapa dá o mesmo que a média de (dias − SLA), só difere em até 0,1 com SLA misto por Sub1.
+    const desvioMedio =
+      avaliadosSla > 0 && mediaRealComSla != null && slaIdeal != null ? round1(mediaRealComSla - slaIdeal) : null;
     const pctNoPrazo = avaliadosSla > 0 ? Math.round((100 * (avaliadosSla - atrasados)) / avaliadosSla) : null;
 
     return {

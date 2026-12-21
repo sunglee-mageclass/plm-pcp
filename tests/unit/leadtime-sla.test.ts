@@ -473,6 +473,23 @@ describe("leadtime-sla · I-2: Total, SLA ideal e Desvio fecham entre si (etapa 
     expect(fecha(t.mediaTotalDiasComPrazo!, t.mediaSlaTotal!)).toBe(t.desvioTotalMedio);
   });
 
+  it("etapa com SLA da Sub1 misto por produto: média com prazo − SLA ideal = desvio exibido (sem folga de 0,1)", () => {
+    const itens: ItemLeadtimeRaw[] = [
+      { modelo_id: "s1", sub1_sla: 12, duracoes: { "servico_cat:oficina": 11.1 } },
+      { modelo_id: "s2", sub1_sla: 8, duracoes: { "servico_cat:oficina": 10 } },
+      { modelo_id: "s3", sub1_sla: 9, duracoes: { "servico_cat:oficina": 9 } },
+    ];
+    const c = resolverColunasEtapasSla(
+      [{ etapa: "servico_cat:oficina", label: "Oficina", tipo: "servico", idealDias: 10, sub: 1 }],
+      itens,
+      { slaServico: "servico_cat:oficina" },
+    );
+    const r = calcularResumoEtapasSla(c, calcularLinhasSla(itens, c))[0];
+    // dias (11,1 + 10 + 9) / 3 = 10,0 · SLA (12 + 8 + 9) / 3 = 9,7 · desvio exibido 10,0 − 9,7 = 0,3
+    expect([r.mediaReal, r.mediaRealComSla, r.slaIdeal, r.desvioMedio]).toEqual([10, 10, 9.7, 0.3]);
+    expect(fecha(r.mediaRealComSla!, r.slaIdeal!)).toBe(r.desvioMedio);
+  });
+
   it("Excel: coluna Total tem rótulo claro e as 4 linhas do rodapé fecham em cada coluna com SLA", () => {
     const resumo = calcularResumoEtapasSla(cols, linhas);
     const { abaProdutos } = montarAbasLeadtimeSla(cols, linhas, resumo);
