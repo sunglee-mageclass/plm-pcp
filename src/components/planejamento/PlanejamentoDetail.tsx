@@ -1806,7 +1806,8 @@ function PlanejamentoDetailConteudo({
     totalGeral: gradeComprado.totalGeralRevenda,
     nVariantes: gradeComprado.variantesRevenda.length,
   });
-  selos.codigos = seloCodigos(skus.matriz, skus.temPrevia);
+  const seloCodigosInf = seloCodigos(skus.matriz, skus.temPrevia);
+  selos.codigos = selos.codigos?.tone === "warn" ? selos.codigos : seloCodigosInf ?? selos.codigos;
   const seloDe = (k: SecaoSheetKey) => {
     const s = selos[k];
     return s ? <SeloBadge selo={s} /> : undefined;
@@ -2589,7 +2590,7 @@ function PlanejamentoDetailConteudo({
                   onAdd={(f) => uploadMutation.mutate({ file: f, key: "fotos_modelo" })}
                   onRemove={(i) => setDraftTracked((d) => ({ ...d, fotos_modelo: d.fotos_modelo.filter((_, j) => j !== i) }))} />
               </fieldset>
-              <PhotoList label="Foto de Referência" paths={draft.fotos_referencia}
+              <PhotoList label="Foto de Referência" corvoAlvo="fotos_referencia_anexadas" paths={draft.fotos_referencia}
                 onAdd={(f) => uploadMutation.mutate({ file: f, key: "fotos_referencia" })}
                 onRemove={(i) => setDraftTracked((d) => ({ ...d, fotos_referencia: d.fotos_referencia.filter((_, j) => j !== i) }))} />
             </div>

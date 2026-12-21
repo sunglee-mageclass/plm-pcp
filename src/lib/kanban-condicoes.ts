@@ -62,9 +62,28 @@ export const CONDICOES: Condicao[] = [
   { key: "estilista_definido", label: "Estilista definido", modulo: "planejamento", secao: "s1", descricao: "Tem Estilista escolhido." },
   { key: "linha_definida", label: "Linha definida", modulo: "planejamento", secao: "s1", descricao: "Tem Linha escolhida (é a Linha que define o markup)." },
   { key: "colecao_preenchida", label: "Coleção preenchida", modulo: "planejamento", secao: "s1", descricao: "Tem Coleção (escolhida no OTB ou digitada)." },
-  { key: "tecido_planejado", label: "Tecido planejado (≥ 1)", modulo: "planejamento", descricao: "Tem ao menos 1 tecido no Tecido Planejado.", aviso: "Produto de revenda não tem tecido — não exija em fluxo de revenda." },
+  { key: "subcolecao_preenchida", label: "Subcoleção preenchida", modulo: "planejamento", secao: "s1", descricao: "Tem Subcoleção preenchida." },
+  { key: "lancamento_semana_preenchido", label: "Lançamento preenchido", modulo: "planejamento", secao: "s1", descricao: "Tem Lançamento escolhido." },
+  { key: "mes_definido", label: "Mês definido", modulo: "planejamento", secao: "s1", descricao: "Tem Mês de Planejamento escolhido." },
+  { key: "ano_definido", label: "Ano definido", modulo: "planejamento", secao: "s1", descricao: "Tem Ano escolhido." },
+  { key: "ncm_preenchido", label: "NCM preenchido", modulo: "planejamento", secao: "s1", descricao: "Tem NCM do produto preenchido." },
+  { key: "titulo_pagina_preenchido", label: "Título para a página preenchido", modulo: "planejamento", secao: "s1", descricao: "Verifica se há valor próprio preenchido no campo Título para a página (valor automático ou herdado não conta)." },
+  { key: "keywords_preenchidas", label: "Keywords (SEO) preenchidas", modulo: "planejamento", secao: "s1", descricao: "Verifica se há Keywords (SEO) próprias preenchidas no produto (padrão herdado da loja não conta)." },
+  { key: "descricao_produto_preenchida", label: "Descrição do produto preenchida", modulo: "planejamento", secao: "s1", descricao: "Tem Descrição do produto preenchida." },
+  { key: "peso_preenchido", label: "Peso preenchido", modulo: "planejamento", secao: "s1", descricao: "Tem Peso (kg) maior que zero." },
+  { key: "dimensoes_preenchidas", label: "Dimensões preenchidas (C × L × A)", modulo: "planejamento", secao: "s1", descricao: "Tem Comprimento, Largura e Altura (cm) maiores que zero." },
+  { key: "lacrado_fechado", label: "Produto fechado (Lacrado)", modulo: "planejamento", secao: "s1", descricao: "O produto está fechado (Lacrado)." },
+  { key: "fornecedor_definido", label: "Fornecedor definido", modulo: "planejamento", descricao: "Tem fornecedor vinculado (no Tecido 1 para produto interno, ou no cadastro do Produto Acabado/Importado para comprados)." },
+  { key: "ref_preenchida", label: "REF preenchida", modulo: "planejamento", descricao: "Tem REF preenchida." },
+  { key: "skus_gerados", label: "SKUs gerados (≥ 1)", modulo: "planejamento", descricao: "Tem ao menos um SKU gerado no produto." },
+  { key: "tecido_planejado", label: "Tecido planejado (≥ 1)", modulo: "planejamento", descricao: "Tem ao menos 1 tecido no Tecido Planejado.", aviso: "Produto Acabado e Importado não têm tecido — conta como não se aplica." },
   { key: "ordem_criacao_enviada", label: "Ordem de Criação enviada", modulo: "planejamento", descricao: "A Ordem de Criação foi enviada (o modelo passou para o Desenvolvimento)." },
   { key: "preco_venda_preenchido", label: "Preço para venda preenchido", modulo: "planejamento", descricao: "Tem Preço para venda maior que zero." },
+  { key: "preco_atacado_preenchido", label: "Preço de atacado preenchido", modulo: "planejamento", secao: "s5", descricao: "Tem Preço de atacado maior que zero." },
+  { key: "preco_anterior_preenchido", label: "Preço anterior preenchido", modulo: "planejamento", secao: "s5", descricao: "Verifica se há Preço anterior próprio preenchido maior que zero (valor automático ou herdado não conta)." },
+  { key: "custo_fechado", label: "Custo fechado", modulo: "planejamento", secao: "s5", descricao: "O custo do produto foi fechado em Preço e Custos." },
+  { key: "preco_varejo_fechado", label: "Preço varejo fechado", modulo: "planejamento", secao: "s5", descricao: "O preço de varejo foi fechado em Preço e Custos." },
+  { key: "preco_atacado_fechado", label: "Preço atacado fechado", modulo: "planejamento", secao: "s5", descricao: "O preço de atacado foi fechado em Preço e Custos." },
   { key: "data_lancamento_preenchida", label: "Data de Lançamento (planejada) preenchida", modulo: "planejamento", descricao: "Tem Data de Lançamento (planejada) preenchida." },
   { key: "data_lancamento_real_preenchida", label: "Data de Lançamento Real preenchida", modulo: "planejamento", descricao: "Tem Data de Lançamento Real preenchida." },
   { key: "lancado", label: "Lançado", modulo: "planejamento", descricao: "O modelo foi lançado (botão-foguete no Planejamento).", aviso: "Lançar move o card para a coluna final 'Lançado' — não use como requisito de entrada de outra coluna." },
@@ -81,6 +100,7 @@ export const CONDICOES: Condicao[] = [
 
   // ── Desenvolvimento ───────────────────────────────────────────
   { key: "modelista_definido", label: "Modelista definido", modulo: "desenvolvimento", secao: "s1", descricao: "Tem Modelista escolhido." },
+  { key: "molde_preenchido", label: "Molde preenchido", modulo: "desenvolvimento", secao: "s1", descricao: "Tem Molde preenchido na seção Modelista.", aviso: "Produto Acabado e Importado não têm Molde — conta como não se aplica." },
   { key: "piloteiro_definido", label: "Piloteiro definido (≥ 1)", modulo: "desenvolvimento", secao: "s1", descricao: "Tem ao menos um Piloteiro escolhido." },
   { key: "data_desenho_tecnico", label: "Data do Desenho Técnico preenchida", modulo: "desenvolvimento", secao: "s1", descricao: "Tem Data do Desenho Técnico preenchida." },
   { key: "data_aprovacao", label: "Data de Aprovação preenchida", modulo: "desenvolvimento", secao: "s1", descricao: "Tem Data de Aprovação preenchida." },
@@ -88,12 +108,15 @@ export const CONDICOES: Condicao[] = [
   { key: "grade_todas_variantes", label: "Grade preenchida (todas as variantes)", modulo: "desenvolvimento", secao: "s4", descricao: "Todas as cores do tecido principal têm grade preenchida.", aviso: "Conta só as cores do tecido principal — mais exigente que 'Grade preenchida'." },
   { key: "tecido_com_variante", label: "Tecido com variante (≥ 1)", modulo: "desenvolvimento", secao: "s2", descricao: "Tem ao menos um tecido com uma cor escolhida." },
   { key: "aviamento_definido", label: "Aviamento definido (≥ 1)", modulo: "desenvolvimento", secao: "s3", descricao: "Tem ao menos um aviamento no modelo." },
+  { key: "insumo_definido", label: "Insumo definido (≥ 1)", modulo: "desenvolvimento", secao: "s3e", descricao: "Tem ao menos um insumo definido no modelo." },
   // Anexos (§9 do Sheet) — sub-seleções: a loja escolhe QUAIS anexos são exigidos.
   { key: "anexo_croqui", label: "Anexo: Croqui", modulo: "desenvolvimento", secao: "s6", descricao: "Tem o Croqui anexado." },
   { key: "desenho_tecnico_anexado", label: "Anexo: Desenho Técnico", modulo: "desenvolvimento", secao: "s6", descricao: "Tem o Desenho Técnico anexado." },
   { key: "anexo_modelo", label: "Anexo: Foto do Modelo", modulo: "desenvolvimento", secao: "s6", descricao: "Tem ao menos uma Foto do Modelo anexada." },
+  { key: "fotos_referencia_anexadas", label: "Anexo: Fotos de referência", modulo: "desenvolvimento", secao: "s6", descricao: "Tem ao menos uma Foto de Referência anexada." },
   { key: "ficha_medida_anexada", label: "Anexo: Ficha de Medida", modulo: "desenvolvimento", secao: "s6", descricao: "Tem a Ficha de Medida anexada." },
-  { key: "enviado_cad", label: "Enviado à Explosão", modulo: "desenvolvimento", descricao: "O modelo foi enviado à Explosão.", aviso: "Revenda não passa pela Explosão — não exija em fluxo de revenda.", requer: ["criacao", "entrada_saida"] },
+  { key: "shooting_feito", label: "Shooting realizado (≥ 1 cor)", modulo: "desenvolvimento", secao: "s6", descricao: "Tem ao menos uma cor marcada como foto feita no Shooting por cor." },
+  { key: "enviado_cad", label: "Enviado à Explosão", modulo: "desenvolvimento", descricao: "O modelo foi enviado à Explosão.", aviso: "Produto Acabado e Importado não usam este envio — conta como não se aplica.", requer: ["criacao", "entrada_saida"] },
 
   // ── CAD ───────────────────────────────────────────────────────
   // `cad_confirmado` (semântica "enviado ao corte") foi APOSENTADA (ago/2026, decisão do dono):
@@ -252,12 +275,16 @@ export function colunaRegressaoAlvo(
 }
 
 /**
- * Fluxo de Revenda (ago/2026) — condições ESTRUTURALMENTE impossíveis para modelos
- * `origem==='revenda'` (nunca passam por tecido/CAD/explosão/serviços de confecção/grade
- * cortada — ver invariante #13 no CLAUDE.md). Usado só para ESMAECER essas opções no dialog
- * de configuração de requisitos por coluna (revenda nunca vai satisfazê-las, então exigi-las
- * travaria o card pra sempre). NÃO participa do catálogo `CONDICOES`/RPC — puramente uma lista
- * de exclusão consultada pela UI.
+ * Fluxo de Revenda / Comprados (PA = revenda e PI = importado) — condições ESTRUTURALMENTE
+ * inexistentes para produtos comprados (`origem IN ('revenda', 'importado')`): não passam por
+ * tecido, CAD de tecido, grade por variante do Tecido 1, grade cortada de confecção nem Molde.
+ *
+ * ESPELHO EXATO de `public._kanban_cond_na_comprado()` no SQL (anti-drift em
+ * `tests/integration/requisitos-pa-pi.test.ts`):
+ * - Na UI (`RequisitosStatusDialog`), ficam esmaecidas com o selo `"não se aplica"` e não togglam.
+ * - No servidor (`_avaliar_condicoes_kanban_core`), quando `origem IN ('revenda', 'importado')`,
+ *   todas essas chaves retornam `true` ("não se aplica" = cumprido automaticamente, mesmo padrão
+ *   de `_kanban_cond_na(tenant)` para módulos desligados).
  */
 export const REVENDA_COND_NA: string[] = [
   "tecido_planejado",
@@ -265,9 +292,10 @@ export const REVENDA_COND_NA: string[] = [
   "grade_todas_variantes",
   "cad_preenchido",
   "enviado_cad",
-  // `servico_finalizado` NÃO entra mais: com o fluxo set/2026 a revenda passa por Serviços
+  // `servico_finalizado` NÃO entra mais: com o fluxo set/2026 o comprado passa por Serviços
   // (a troca de etiqueta é um bloco `producao_terceirizados`), então PODE satisfazê-la.
   "grade_cortada_lancada",
+  "molde_preenchido",
 ];
 
 /**

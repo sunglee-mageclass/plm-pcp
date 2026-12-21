@@ -96,7 +96,7 @@ export function ShootingPorCorSecao({
   }
 
   return (
-    <div className="grid gap-2" data-testid="shooting-por-cor">
+    <div className="grid gap-2" data-testid="shooting-por-cor" data-corvo-alvo="shooting_feito">
       <Label>Shooting por cor</Label>
       {isLoading ? (
         <p className="text-sm text-muted-foreground">Carregando cores…</p>

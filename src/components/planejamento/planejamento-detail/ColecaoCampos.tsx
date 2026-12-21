@@ -72,16 +72,17 @@ export function ColecaoCampos({
           value={draft.subcolecao || null}
           onChange={(v) => setDraftTracked((d) => ({ ...d, subcolecao: v }))}
           options={Array.from(new Set([...subcolecoesOpts, ...(draft.subcolecao ? [draft.subcolecao] : [])])).map((s) => ({ id: s, nome: orcLabel(s, orc.subcolecao(draft.colecao_id, s)) }))}
+          corvoAlvo="subcolecao_preenchida"
         />
       ) : (
-        <FieldText label="Subcoleção" value={draft.subcolecao ?? ""} onChange={(v) => setDraftTracked((d) => ({ ...d, subcolecao: v }))} />
+        <FieldText label="Subcoleção" value={draft.subcolecao ?? ""} onChange={(v) => setDraftTracked((d) => ({ ...d, subcolecao: v }))} corvoAlvo="subcolecao_preenchida" />
       )}
       <FieldSelect label={fl("linha")} value={draft.linha_id} onChange={(v) => setDraftTracked((d) => ({ ...d, linha_id: v }))} options={linhas.map((l) => ({ id: l.id, nome: orcLabel(l.nome, orc.nivel3(draft.colecao_id, draft.subcolecao, l.id)) }))} corvoAlvo="linha_definida" />
       <div className="grid gap-1">
         <Label>Lançamento</Label>
         {/* M2: sem a lista da loja (carregando / 1ª carga com erro) o select NÃO oferece o padrão 1..5 — gravaria um número que a loja removeu */}
         <Select value={draft.semana || ""} onValueChange={(v) => setDraftTracked((d) => ({ ...d, semana: v }))} disabled={!lancPronto}>
-          <SelectTrigger><SelectValue placeholder={lancPronto ? "Selecione…" : "Carregando…"} /></SelectTrigger>
+          <SelectTrigger data-corvo-alvo="lancamento_semana_preenchido"><SelectValue placeholder={lancPronto ? "Selecione…" : "Carregando…"} /></SelectTrigger>
           <SelectContent>
             {opcoesLancamento(lancamentos, draft.semana).map((o) => <SelectItem key={o.id} value={o.id}>{o.nome}</SelectItem>)}
           </SelectContent>
@@ -93,8 +94,8 @@ export function ColecaoCampos({
           </p>
         )}
       </div>
-      <FieldSelect label="Mês de Planejamento" value={draft.mes_id} onChange={(v) => setDraftTracked((d) => ({ ...d, mes_id: v }))} options={meses} />
-      <FieldSelect label="Ano" value={draft.ano_id} onChange={(v) => setDraftTracked((d) => ({ ...d, ano_id: v }))} options={anos} />
+      <FieldSelect label="Mês de Planejamento" value={draft.mes_id} onChange={(v) => setDraftTracked((d) => ({ ...d, mes_id: v }))} options={meses} corvoAlvo="mes_definido" />
+      <FieldSelect label="Ano" value={draft.ano_id} onChange={(v) => setDraftTracked((d) => ({ ...d, ano_id: v }))} options={anos} corvoAlvo="ano_definido" />
       {/* Data de Lançamento vive APENAS na seção Lançamento (junto do botão Lançar) — antes aparecia duas vezes no mesmo Sheet,
           editando o mesmo campo (laudo jul/2026). */}
     </div>

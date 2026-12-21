@@ -86,7 +86,7 @@ export function RequisitosStatusButton({
   bloqueadoMotivo,
   colabPath,
   catalogo = CATALOGO_DEV,
-  rotuloIndisponivel = "n/a revenda",
+  rotuloIndisponivel = "não se aplica",
   motivoIndisponivel,
   podeIrPara,
   requisitosIndisponiveis,
@@ -94,8 +94,8 @@ export function RequisitosStatusButton({
   label: string;
   requisitos: string[];
   onChange: (next: string[]) => void;
-  // Opcional: keys de condições "n/a" para este contexto (ex.: REVENDA_COND_NA no fluxo
-  // de Revenda) — ficam esmaecidas, com tag "n/a revenda" e NÃO togglam. Ausente (uso
+  // Opcional: keys de condições "não se aplica" para este contexto (ex.: REVENDA_COND_NA no fluxo
+  // de Revenda/Comprados) — ficam esmaecidas, com selo "não se aplica" e NÃO togglam. Ausente (uso
   // normal do kanban_requisitos) = todas selecionáveis, comportamento intocado.
   condsIndisponiveis?: string[];
   // [modularidade F4, P-254 A] condições que NÃO SE APLICAM à loja por módulo desligado (`condicoesForaDoModulo(modules)`),
@@ -119,7 +119,7 @@ export function RequisitosStatusButton({
   colabPath?: string;
   // Catálogo de condições (ausente = Dev). Etapas PL: um grupo só, `CONDICOES_PL`.
   catalogo?: CatalogoRequisitos;
-  // Selo das condições de `condsIndisponiveis` (default "n/a revenda", o uso do Fluxo de Revenda) e o `title` delas.
+  // Selo das condições de `condsIndisponiveis` (default "não se aplica", o uso do Fluxo de Revenda/Comprados) e o `title` delas.
   rotuloIndisponivel?: string;
   motivoIndisponivel?: string;
   // Corvo (Fase 2): liga o bloco "Depois desta coluna, pode ir para:" no fim do diálogo. Ausente = o componente é o de sempre
@@ -178,8 +178,8 @@ export function RequisitosStatusButton({
   const contaSel = (keys: string[]) =>
     keys.filter((k) => !naSet.has(k) && !modOff.has(k) && ((set.has(k)) || (herdMap.has(k) && !excSet.has(k)))).length;
 
-  // contador do botão: só o que se aplica à loja (condição de módulo desligado não conta, mas continua gravada)
-  const nAplicaveis = requisitos.filter((k) => !modOff.has(k)).length;
+  // contador do botão: só o que se aplica à loja/fluxo (condição indisponível ou de módulo desligado não conta)
+  const nAplicaveis = requisitos.filter((k) => !naSet.has(k) && !modOff.has(k)).length;
 
   // Corvo (Fase 2): "só pode ir para" = sem lista de requisitos (Reprovado travado ou revenda sem colunas marcadas); só com `podeIrPara`.
   const textoSemRequisitos = podeIrPara ? (requisitosIndisponiveis || bloqueadoMotivo) : undefined;

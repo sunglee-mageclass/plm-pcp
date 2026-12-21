@@ -44,16 +44,19 @@ describe("numerarSecoes", () => {
     const n = numerarSecoes(new Set(ORDEM_SECOES_SHEET));
     expect(Object.values(n).sort((a, b) => (a as number) - (b as number))).toEqual(ORDEM_SECOES_SHEET.map((_, i) => i + 1));
   });
-  it("requisitos que eram da Coleção (linha_definida, colecao_preenchida) agora são da seção 1 (info)", () => {
+  it("requisitos que eram da Coleção (linha_definida, colecao_preenchida) e demais campos da seção 1 são da seção 1 (info)", () => {
     expect(CONDICOES_SECAO_SHEET.info).toEqual([
       "categoria_definida", "subcategoria1_definida", "subcategoria2_definida", "estilista_definido", "linha_definida", "colecao_preenchida",
+      "subcolecao_preenchida", "lancamento_semana_preenchido", "mes_definido", "ano_definido",
+      "ncm_preenchido", "titulo_pagina_preenchido", "keywords_preenchidas", "descricao_produto_preenchida",
+      "peso_preenchido", "dimensoes_preenchidas", "lacrado_fechado",
     ]);
   });
 });
 
-describe("CONDICOES_SECAO_SHEET — Modelista (dez/2026): `modelista_definido` mudou de seção", () => {
-  it("modelista = ['modelista_definido']; desenvolvimento NÃO contém mais `modelista_definido` (as outras 3 ficam)", () => {
-    expect(CONDICOES_SECAO_SHEET.modelista).toEqual(["modelista_definido"]);
+describe("CONDICOES_SECAO_SHEET — Modelista (dez/2026): `modelista_definido` e `molde_preenchido`", () => {
+  it("modelista = ['modelista_definido', 'molde_preenchido']; desenvolvimento NÃO contém `modelista_definido` (as outras 3 ficam)", () => {
+    expect(CONDICOES_SECAO_SHEET.modelista).toEqual(["modelista_definido", "molde_preenchido"]);
     expect(CONDICOES_SECAO_SHEET.desenvolvimento).toEqual(["piloteiro_definido", "data_desenho_tecnico", "data_aprovacao"]);
     expect(CONDICOES_SECAO_SHEET.desenvolvimento).not.toContain("modelista_definido");
   });
@@ -234,8 +237,12 @@ describe("selosSecoesSheet — F3.6: requisitos de Mão de obra no selo de Preç
     preco: { efetivo: 289.9, markup: 2.91 }, maoObraAviso: null,
     anexos: { fotoModelo: false, fotoReferencia: false, desenho: false, croqui: false }, lancamento: { lancado: false, data: null },
   };
-  it("CONDICOES_SECAO_SHEET.preco = preço + as 3 chaves de MO; a chave mao_obra não existe mais", () => {
-    expect(CONDICOES_SECAO_SHEET.preco).toEqual(["preco_venda_preenchido", "servico_aprovado", "servico_mo_decidido", "servico_mo_preenchido"]);
+  it("CONDICOES_SECAO_SHEET.preco = preços, fechamentos e as 3 chaves de MO; a chave mao_obra não existe mais", () => {
+    expect(CONDICOES_SECAO_SHEET.preco).toEqual([
+      "preco_venda_preenchido", "preco_atacado_preenchido", "preco_anterior_preenchido",
+      "custo_fechado", "preco_varejo_fechado", "preco_atacado_fechado",
+      "servico_aprovado", "servico_mo_decidido", "servico_mo_preenchido",
+    ]);
     expect(Object.keys(CONDICOES_SECAO_SHEET)).not.toContain("mao_obra");
   });
   it("preço preenchido + UMA condição de MO pendente ⇒ selo de Preço âmbar com a condição", () => {

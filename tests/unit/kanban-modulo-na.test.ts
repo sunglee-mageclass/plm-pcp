@@ -282,7 +282,7 @@ describe("RequisitosStatusButton — condição de módulo desligado", () => {
     act(() => root.unmount());
   });
 
-  it("sem `condsModuloOff` o diálogo é o de sempre (nada esmaecido); revenda: 'n/a revenda' tem precedência sobre o selo", async () => {
+  it("sem `condsModuloOff` o diálogo é o de sempre (nada esmaecido); revenda: 'não se aplica' tem precedência sobre o selo de módulo", async () => {
     const { root } = await abrir({});
     expect(rotulos().some((l) => l.textContent?.includes("não se aplica"))).toBe(false);
     act(() => root.unmount());
@@ -292,7 +292,7 @@ describe("RequisitosStatusButton — condição de módulo desligado", () => {
       condsIndisponiveis: ["enviado_cad"],
     });
     const env = linha("Enviado à Explosão");
-    expect(env.textContent).toContain("n/a revenda");
+    expect(env.textContent).toContain("não se aplica");
     expect(env.textContent).not.toContain("não se aplica (módulo");
     const sep = linha("Separar/Enviar preenchido");
     expect(sep.textContent).toContain("não se aplica (módulo Entrada e Saída desligado)");

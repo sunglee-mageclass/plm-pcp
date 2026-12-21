@@ -157,11 +157,11 @@ describe("I-3 — sem a ficha, o item que mora nela NUNCA sai como 'você pode p
     return (a.tipo === "campo" || a.tipo === "secao" || a.tipo === "botao") && a.secao != null && SECOES_DA_FICHA.has(a.secao);
   });
 
-  it("o levantamento acha as chaves da ficha (tecidos, aviamentos, grade e CAD)", () => {
-    expect(chavesDaFicha.sort()).toEqual(["aviamento_definido", "cad_preenchido", "grade_preenchida", "grade_todas_variantes", "tecido_com_variante", "tecido_planejado"]);
+  it("o levantamento acha as chaves da ficha (tecidos, aviamentos, insumos, grade e CAD)", () => {
+    expect(chavesDaFicha.sort()).toEqual(["aviamento_definido", "cad_preenchido", "grade_preenchida", "grade_todas_variantes", "insumo_definido", "tecido_com_variante", "tecido_planejado"]);
   });
 
-  for (const k of ["tecido_planejado", "tecido_com_variante", "aviamento_definido", "grade_preenchida", "grade_todas_variantes", "cad_preenchido"]) {
+  for (const k of ["tecido_planejado", "tecido_com_variante", "aviamento_definido", "insumo_definido", "grade_preenchida", "grade_todas_variantes", "cad_preenchido"]) {
     it(`${k}: sem a ficha = 'sem permissão' (mesmo com a permissão na mão); com a ficha = 'pode'`, () => {
       const sem = montarEstadoCorvo(entrada({ kanban: comReqs([k]), fichaVisivel: false, canEdit: tudo, secaoVisivel: (s) => !SECOES_DA_FICHA.has(s) }));
       expect(sem.itensDestino[0], k).toMatchObject({ situacao: "sem_permissao" });

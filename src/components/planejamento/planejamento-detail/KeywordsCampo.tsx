@@ -77,6 +77,7 @@ export function KeywordsCampo({
             onChange={(e) => { const v = e.target.value; setDraftTracked((d) => ({ ...d, keywords: keywordsAoDigitar(v, keywordsLoja) })); }}
             onBlur={() => setDraftTracked((d) => ({ ...d, keywords: keywordsAoSair(d.keywords, keywordsLoja) }))}
             data-colab-path="keywords"
+            data-corvo-alvo="keywords_preenchidas"
           />
           <Button
             type="button"

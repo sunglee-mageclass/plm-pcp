@@ -153,7 +153,7 @@ export function CodigosSecao({
           planejamento-codigos.test.ts pras asserções de fonte que confirmam as classes do grid. */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(12rem,1fr)_auto] sm:items-end lg:grid-cols-[minmax(12rem,1fr)_auto_auto]">
         {refVisivel ? (
-          <div className="grid gap-1">
+          <div className="grid gap-1" data-corvo-alvo="ref_preenchida">
             <Label htmlFor="codigos-ref">{rotuloRef}</Label>
             <Input
               id="codigos-ref"

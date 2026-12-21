@@ -12,7 +12,7 @@ export const CONDICOES_SECAO_BOM: Record<SecaoBomKey, readonly string[]> = {
   // dos blocos desta seção — o selo passa a refletir isso.
   tecidos: ["tecido_com_variante", "tecido_planejado"],
   aviamentos: ["aviamento_definido"],
-  insumos: [],
+  insumos: ["insumo_definido"],
   grade: ["grade_preenchida", "grade_todas_variantes"],
 };
 

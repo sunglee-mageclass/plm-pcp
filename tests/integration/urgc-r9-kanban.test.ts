@@ -271,8 +271,14 @@ describe("urg R9c — contrato do gerador e catálogo", () => {
     expect(BLOCO!.URGC_NOVAS ?? {}).toEqual({});
     // o predicado ÚNICO da 193000 é dependência FIXADA (não reimplementado)
     expect(BLOCO!.URGC_DEPS?.[HELPER]).toBe(BLOCO_B!.URGC_NOVAS![HELPER]);
-    // cadeia de sucessores: pino antigo (394578c1) aceita o depois da r9c e, no FIM, o da Equipe dinâmica T3 (20261203120000, por cima)
-    expect(md5UrgcSucessor(CORE, ANTES)).toEqual([ANTES, BLOCO!.URGC_MD5[CORE].depois, EQUIPE_KANBAN_MD5.depois]);
+    // cadeia de sucessores: pino antigo (394578c1) aceita o depois da r9c e, no FIM, Equipe dinâmica T3 + Deploy C 840000 + Deploy D 910000
+    expect(md5UrgcSucessor(CORE, ANTES)).toEqual([
+      ANTES,
+      BLOCO!.URGC_MD5[CORE].depois,
+      EQUIPE_KANBAN_MD5.depois,
+      EQUIPE_KANBAN_MD5.pos840,
+      EQUIPE_KANBAN_MD5.pos910,
+    ]);
   });
 
   it("catálogo TS: 'Peça teste aprovada', Planejamento, sem seção/requer, fora do REVENDA_COND_NA, logo depois de servico_mo_preenchido", () => {

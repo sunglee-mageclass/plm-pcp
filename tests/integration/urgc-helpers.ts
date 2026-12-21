@@ -290,7 +290,11 @@ export function md5UrgcSucessor(sig: string, pinado?: string): string[] {
     const ultimo = out.length ? out[out.length - 1] : undefined;
     for (const m of SUCESSORA.md5Sucessor(k, ultimo)) if (!out.includes(m)) out.push(m);
   }
-  // Equipe dinâmica T3 (20261203120000): redefine o `_avaliar_condicoes_kanban_core` por cima da R9c (o antes dela = o depois da R9c)
-  if (k === EQUIPE_KANBAN_CORE && out.includes(EQUIPE_KANBAN_MD5.antes) && !out.includes(EQUIPE_KANBAN_MD5.depois)) out.push(EQUIPE_KANBAN_MD5.depois);
+  // Equipe dinâmica T3 (20261203120000) + Deploy C Item 4 (20261231840000) + Deploy D Item 3 (20261231910000): redefinem `_avaliar_condicoes_kanban_core` em cadeia por cima da R9c
+  if (k === EQUIPE_KANBAN_CORE && out.includes(EQUIPE_KANBAN_MD5.antes)) {
+    for (const m of [EQUIPE_KANBAN_MD5.depois, EQUIPE_KANBAN_MD5.pos840, EQUIPE_KANBAN_MD5.pos910]) {
+      if (!out.includes(m)) out.push(m);
+    }
+  }
   return out;
 }

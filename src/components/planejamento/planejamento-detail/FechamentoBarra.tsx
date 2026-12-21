@@ -17,6 +17,52 @@ const ACAO_DE: Record<ChaveFechamento, { fechar: AcaoFechamento; reabrir: AcaoFe
   preco_atacado: { fechar: { tipo: "fechar_preco", canal: "atacado" }, reabrir: { tipo: "reabrir_preco", canal: "atacado" } },
 };
 
+function FechamentoItemCard({ k, par, fechado, b, hover, corvoAlvo, onAcao }: {
+  k: ChaveFechamento;
+  par: EstadoFechamento[ChaveFechamento];
+  fechado: boolean;
+  b: EstadoBotao;
+  hover: string;
+  corvoAlvo: string;
+  onAcao: (a: AcaoFechamento) => void;
+}) {
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5 rounded-md border bg-card px-3 py-2" data-testid={`fechamento-${k}`} data-fechado={fechado ? "sim" : "nao"} data-corvo-alvo={corvoAlvo}>
+      <div className="flex items-center justify-between gap-2">
+        <span className="truncate text-sm font-medium">{ROTULO_CURTO_FECHAMENTO[k]}</span>
+        <StatusBadge
+          tone={tomSeloFechamento(par)}
+          title={hover}
+          aria-label={`${ROTULO_CURTO_FECHAMENTO[k]}: ${hover}`}
+          className="gap-1 rounded-full px-2 py-0.5 normal-case tracking-normal"
+          data-testid={`selo-${k}`}
+        >
+          {fechado ? <Lock className="h-3 w-3 shrink-0" /> : <LockOpen className="h-3 w-3 shrink-0" />}
+          {textoSeloFechamento(par)}
+        </StatusBadge>
+      </div>
+      {/* Legenda visível (no celular não há hover): quem fechou e quando. */}
+      <p className="min-h-4 text-[11px] leading-4 text-muted-foreground">{fechado ? hover : "\u00A0"}</p>
+      {b.visivel && (
+        // O `title` mora no <span>: botão desabilitado não recebe hover/ponteiro, o texto do porquê precisa de um irmão que receba.
+        <span title={b.motivo ?? undefined} className="inline-flex">
+          <Button
+            type="button"
+            size="sm"
+            variant={fechado ? "outline" : "default"}
+            disabled={b.desabilitado}
+            className="w-full max-sm:h-11"
+            data-testid={`btn-${k}`}
+            onClick={() => onAcao(fechado ? ACAO_DE[k].reabrir : ACAO_DE[k].fechar)}
+          >
+            {b.rotulo} {k === "custo" ? "custo" : k === "preco_varejo" ? "preço varejo" : "preço atacado"}
+          </Button>
+        </span>
+      )}
+    </div>
+  );
+}
+
 export function FechamentoBarra({ estado, tz, podeFecharCusto, podeFecharPreco, sujo, ocupado, onAcao }: {
   estado: EstadoFechamento;
   /** Fuso da loja (a data do hover é dd/mm/aa NESTE fuso). */
@@ -32,55 +78,19 @@ export function FechamentoBarra({ estado, tz, podeFecharCusto, podeFecharPreco, 
   onAcao: (a: AcaoFechamento) => void;
 }) {
   const custoFechado = estaFechado(estado.custo);
-  const botao = (k: ChaveFechamento): EstadoBotao => {
-    const fechado = estaFechado(estado[k]);
-    return k === "custo"
+  const propsDe = (k: ChaveFechamento) => {
+    const par = estado[k];
+    const fechado = estaFechado(par);
+    const b = k === "custo"
       ? estadoBotaoCusto({ fechado, permitido: podeFecharCusto, sujo, ocupado })
       : estadoBotaoPreco({ fechado, permitido: podeFecharPreco, custoFechado, sujo, ocupado });
+    return { k, par, fechado, b, hover: textoHoverFechamento(par, tz), onAcao };
   };
   return (
     <div className="grid gap-2 sm:grid-cols-3" data-testid="fechamento-barra">
-      {CHAVES_FECHAMENTO_UI.map((k) => {
-        const par = estado[k];
-        const fechado = estaFechado(par);
-        const b = botao(k);
-        const hover = textoHoverFechamento(par, tz);
-        return (
-          <div key={k} className="flex min-w-0 flex-col gap-1.5 rounded-md border bg-card px-3 py-2" data-testid={`fechamento-${k}`} data-fechado={fechado ? "sim" : "nao"}>
-            <div className="flex items-center justify-between gap-2">
-              <span className="truncate text-sm font-medium">{ROTULO_CURTO_FECHAMENTO[k]}</span>
-              <StatusBadge
-                tone={tomSeloFechamento(par)}
-                title={hover}
-                aria-label={`${ROTULO_CURTO_FECHAMENTO[k]}: ${hover}`}
-                className="gap-1 rounded-full px-2 py-0.5 normal-case tracking-normal"
-                data-testid={`selo-${k}`}
-              >
-                {fechado ? <Lock className="h-3 w-3 shrink-0" /> : <LockOpen className="h-3 w-3 shrink-0" />}
-                {textoSeloFechamento(par)}
-              </StatusBadge>
-            </div>
-            {/* Legenda visível (no celular não há hover): quem fechou e quando. */}
-            <p className="min-h-4 text-[11px] leading-4 text-muted-foreground">{fechado ? hover : " "}</p>
-            {b.visivel && (
-              // O `title` mora no <span>: botão desabilitado não recebe hover/ponteiro, o texto do porquê precisa de um irmão que receba.
-              <span title={b.motivo ?? undefined} className="inline-flex">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={fechado ? "outline" : "default"}
-                  disabled={b.desabilitado}
-                  className="w-full max-sm:h-11"
-                  data-testid={`btn-${k}`}
-                  onClick={() => onAcao(fechado ? ACAO_DE[k].reabrir : ACAO_DE[k].fechar)}
-                >
-                  {b.rotulo} {k === "custo" ? "custo" : k === "preco_varejo" ? "preço varejo" : "preço atacado"}
-                </Button>
-              </span>
-            )}
-          </div>
-        );
-      })}
+      <FechamentoItemCard {...propsDe("custo")} corvoAlvo="custo_fechado" />
+      <FechamentoItemCard {...propsDe("preco_varejo")} corvoAlvo="preco_varejo_fechado" />
+      <FechamentoItemCard {...propsDe("preco_atacado")} corvoAlvo="preco_atacado_fechado" />
     </div>
   );
 }

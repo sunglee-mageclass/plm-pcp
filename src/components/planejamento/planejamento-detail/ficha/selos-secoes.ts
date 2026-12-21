@@ -48,17 +48,27 @@ export function numerarSecoes(
  *  é parte de Informações desde 11/dez/2026; as do BOM ficam em `CONDICOES_SECAO_BOM`). `lancado` fica fora (o próprio catálogo desaconselha). */
 export const CONDICOES_SECAO_SHEET: Partial<Record<SecaoSheetKey, readonly string[]>> = {
   // 11/dez/2026: `linha_definida` e `colecao_preenchida` eram da seção "Coleção" — os campos agora moram na seção 1, então o aviso âmbar
-  // "falta …" delas aparece no cabeçalho DESTA seção.
-  info: ["categoria_definida", "subcategoria1_definida", "subcategoria2_definida", "estilista_definido", "linha_definida", "colecao_preenchida"],
+  // "falta …" delas aparece no cabeçalho DESTA seção. Deploy D Item 3: todos os demais campos da seção 1 também viram selo aqui.
+  info: [
+    "categoria_definida", "subcategoria1_definida", "subcategoria2_definida", "estilista_definido", "linha_definida", "colecao_preenchida",
+    "subcolecao_preenchida", "lancamento_semana_preenchido", "mes_definido", "ano_definido",
+    "ncm_preenchido", "titulo_pagina_preenchido", "keywords_preenchidas", "descricao_produto_preenchida",
+    "peso_preenchido", "dimensoes_preenchidas", "lacrado_fechado",
+  ],
   // Dez/2026: "Modelista definido" mudou para a seção própria "Modelista" (o aviso âmbar "falta modelista" aparece no cabeçalho DELA).
   desenvolvimento: ["piloteiro_definido", "data_desenho_tecnico", "data_aprovacao"],
-  modelista: ["modelista_definido"],
+  modelista: ["modelista_definido", "molde_preenchido"],
+  codigos: ["ref_preenchida", "skus_gerados"],
   cad: ["cad_preenchido"],
   // F3.6 (spec 2026-09-25 §5.3) — a MO mora dentro de "Preço e Custos": as condições dela viram requisito DESTA seção.
-  preco: ["preco_venda_preenchido", "servico_aprovado", "servico_mo_decidido", "servico_mo_preenchido"],
+  preco: [
+    "preco_venda_preenchido", "preco_atacado_preenchido", "preco_anterior_preenchido",
+    "custo_fechado", "preco_varejo_fechado", "preco_atacado_fechado",
+    "servico_aprovado", "servico_mo_decidido", "servico_mo_preenchido",
+  ],
   // R9 (T6) — Peça Teste: o requisito "Peça teste aprovada" vira o selo DESTA seção (que ainda mostra "N de M aprovadas").
   peca_teste: ["peca_teste_aprovada"],
-  anexos: ["anexo_croqui", "desenho_tecnico_anexado", "anexo_modelo", "ficha_medida_anexada"],
+  anexos: ["anexo_croqui", "desenho_tecnico_anexado", "anexo_modelo", "fotos_referencia_anexadas", "ficha_medida_anexada", "shooting_feito"],
   lancamento: ["data_lancamento_preenchida", "data_lancamento_real_preenchida"],
 };
 
@@ -142,6 +152,9 @@ export function selosSecoesSheet(e: EntradaSelosSheet): Partial<Record<SecaoShee
     e.modelistaVazia, r("modelista"),
     e.modelistaCompleto ? { tone: "ok", texto: "completa" } : { tone: "muted", texto: "faltam dados" },
   );
+  // Deploy D Item 3 — Códigos: só devolve o selo de requisito quando pendente (warn) ou cumprido, para não sobrescrever `seloCodigos` sem requisito.
+  const reqCodigos = r("codigos");
+  if (reqCodigos) out.codigos = reqCodigos;
   // Invariante #12: valor em R$ só p/ quem vê custos (o selo aparece com a seção FECHADA). Vazia = sem preço de
   // venda digitado E sem custo (o `efetivo` já cai pro sugerido — custo×markup — quando não há preço digitado;
   // `efetivo<=0` só acontece quando NENHUM dos dois existe). O informativo hoje só aparece com `efetivo>0` —

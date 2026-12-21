@@ -281,6 +281,7 @@ export function PrecoTabela(props: {
                     value={carregandoAnterior || falhaAnterior ? "" : exibidoAnterior ?? ""}
                     placeholder={carregandoAnterior ? "…" : (falhaAnterior || autoAnterior.aguardando) && precoAnterior === null ? "—" : "0,00"}
                     data-colab-path="preco_anterior"
+                    data-corvo-alvo="preco_anterior_preenchido"
                     // M1 (fix1) — 0/negativo volta ao automático NA TELA (não só no payload): evita "editado · 0,00" e conflito falso.
                     onChange={(e) => onPrecoAnterior(precoAnteriorOuNull(e.target.value))}
                   />
@@ -364,6 +365,7 @@ export function PrecoTabela(props: {
                     value={draftPrecoAtacado && draftPrecoAtacado > 0 ? draftPrecoAtacado : ""}
                     placeholder="0,00"
                     data-colab-path="preco_atacado"
+                    data-corvo-alvo="preco_atacado_preenchido"
                     onChange={(e) => onPrecoAtacado(e.target.value)}
                   />
                 ) : (

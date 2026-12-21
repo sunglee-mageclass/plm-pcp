@@ -32,24 +32,35 @@ function outraTela(tela: string, rota: (modeloId: string) => string, chaves: rea
 
 export const ALVO_DA_CONDICAO: Record<string, AlvoCorvo> = Object.fromEntries([
   // 1. Informações Gerais (a Coleção/Linha moram dentro da seção 1 desde 11/dez)
-  ...noSheet("campo", "info", ["categoria_definida", "subcategoria1_definida", "subcategoria2_definida", "estilista_definido", "linha_definida", "colecao_preenchida"]),
-  // Desenvolvimento (Equipe/cronograma) e Modelista
+  ...noSheet("campo", "info", [
+    "categoria_definida", "subcategoria1_definida", "subcategoria2_definida", "estilista_definido", "linha_definida", "colecao_preenchida",
+    "subcolecao_preenchida", "lancamento_semana_preenchido", "mes_definido", "ano_definido",
+    "ncm_preenchido", "titulo_pagina_preenchido", "keywords_preenchidas", "descricao_produto_preenchida",
+    "peso_preenchido", "dimensoes_preenchidas",
+  ]),
+  ...noSheet("botao", "info", ["lacrado_fechado"]),
+  // Desenvolvimento (Equipe/cronograma), Modelista e Códigos
   ...noSheet("campo", "desenvolvimento", ["piloteiro_definido", "data_desenho_tecnico", "data_aprovacao"]),
-  ...noSheet("campo", "modelista", ["modelista_definido"]),
+  ...noSheet("campo", "modelista", ["modelista_definido", "molde_preenchido"]),
+  ...noSheet("campo", "codigos", ["ref_preenchida"]),
+  ...noSheet("secao", "codigos", ["skus_gerados"]),
   // BOM (seções inteiras)
   ...noSheet("secao", "tecidos", ["tecido_planejado", "tecido_com_variante"]),
   ...noSheet("secao", "aviamentos", ["aviamento_definido"]),
+  ...noSheet("secao", "insumos", ["insumo_definido"]),
   ...noSheet("secao", "grade", ["grade_preenchida", "grade_todas_variantes"]), // comprado → `grade_revenda` (alvoDaCondicao)
   ...noSheet("secao", "cad", ["cad_preenchido"]),
   ...noSheet("secao", "peca_teste", ["peca_teste_aprovada"]),
-  // Anexos
-  ...noSheet("campo", "anexos", ["anexo_croqui", "desenho_tecnico_anexado", "anexo_modelo", "ficha_medida_anexada"]),
-  // Preço e Custos (a M.O. mora aqui)
-  ...noSheet("campo", "preco", ["preco_venda_preenchido", "servico_mo_preenchido"]),
-  ...noSheet("botao", "preco", ["servico_aprovado", "servico_mo_decidido"]),
+  // Anexos & Shooting
+  ...noSheet("campo", "anexos", ["anexo_croqui", "desenho_tecnico_anexado", "anexo_modelo", "fotos_referencia_anexadas", "ficha_medida_anexada", "shooting_feito"]),
+  // Preço e Custos (a M.O. e o fechamento moram aqui)
+  ...noSheet("campo", "preco", ["preco_venda_preenchido", "preco_atacado_preenchido", "preco_anterior_preenchido", "servico_mo_preenchido"]),
+  ...noSheet("botao", "preco", ["custo_fechado", "preco_varejo_fechado", "preco_atacado_fechado", "servico_aprovado", "servico_mo_decidido"]),
   // Lançamento (o botão "Lançar" mora na seção, mas `lancado` está fora dos mapas de selo)
   ...noSheet("campo", "lancamento", ["data_lancamento_preenchida", "data_lancamento_real_preenchida"]),
   ...noSheet("botao", "lancamento", ["lancado"]),
+  // Fornecedor: no interno vem do Tecido 1; no comprado, do cadastro do Produto Acabado/Importado (orientação por texto)
+  ["fornecedor_definido", { tipo: "texto" }],
   // Botões do rodapé: sem seção; o `alvo` é o nome do botão, não a chave da condição
   ["ordem_criacao_enviada", { tipo: "botao", secao: null, alvo: "enviar_ordem" }],
   ["enviado_cad", { tipo: "botao", secao: null, alvo: "enviar_explosao" }],

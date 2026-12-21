@@ -105,6 +105,7 @@ export function ModelistaSecao({ draft, setDraftTracked, bloqueado, linhasEmConf
             disabled={bloqueado}
             onChange={(e) => setDraftTracked((d) => ({ ...d, molde: e.target.value }))}
             data-colab-path="molde"
+            data-corvo-alvo="molde_preenchido"
           />
         </div>
       </div>

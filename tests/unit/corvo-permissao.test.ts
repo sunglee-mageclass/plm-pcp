@@ -39,9 +39,28 @@ const ESPERADO_T0: Record<string, Regra> = {
   estilista_definido: Q(PLAN, DEV),
   linha_definida: Q(PLAN, DEV),
   colecao_preenchida: Q(PLAN, DEV), // com OTB (select); sem OTB = só Plan (variante, testada abaixo)
+  subcolecao_preenchida: Q(PLAN, DEV),
+  lancamento_semana_preenchido: Q(PLAN, DEV),
+  mes_definido: Q(PLAN, DEV),
+  ano_definido: Q(PLAN, DEV),
+  ncm_preenchido: Q(PLAN),
+  titulo_pagina_preenchido: Q(PLAN),
+  keywords_preenchidas: Q(PLAN, DEV),
+  descricao_produto_preenchida: Q(PLAN),
+  peso_preenchido: Q(PLAN),
+  dimensoes_preenchidas: Q(PLAN),
+  lacrado_fechado: { todas: ["criacao_planejamento:fechar_lacrado", PLAN] },
+  fornecedor_definido: Q(PLAN, DEV),
+  ref_preenchida: Q(DEV),
+  skus_gerados: Q(PLAN),
   tecido_planejado: Q(DEV), // D1
   ordem_criacao_enviada: Q(PLAN),
   preco_venda_preenchido: { todas: ["criacao_planejamento:preco_venda", PLAN] }, // D4
+  preco_atacado_preenchido: { todas: ["criacao_planejamento:preco_atacado", PLAN] },
+  preco_anterior_preenchido: { todas: ["criacao_planejamento:preco_venda", PLAN] },
+  custo_fechado: { todas: ["criacao_planejamento:fechar_custo", PLAN] },
+  preco_varejo_fechado: { todas: ["criacao_planejamento:fechar_preco", PLAN] },
+  preco_atacado_fechado: { todas: ["criacao_planejamento:fechar_preco", PLAN] },
   data_lancamento_preenchida: Q(PLAN),
   data_lancamento_real_preenchida: Q(PLAN),
   lancado: { qualquer: [PLAN, "producao_lancamentos"], verQualquer: [PLAN] }, // lancar_modelo: Planejamento OU Lançamentos, E ver o Planejamento (o botão mora nele)
@@ -50,6 +69,7 @@ const ESPERADO_T0: Record<string, Regra> = {
   servico_mo_preenchido: { todas: [PLAN], verQualquer: VER_CUSTOS }, // D5
   peca_teste_aprovada: Q("criacao_planejamento:peca_teste"),
   modelista_definido: Q(DEV),
+  molde_preenchido: Q(DEV),
   piloteiro_definido: Q(DEV),
   data_desenho_tecnico: Q(DEV),
   data_aprovacao: Q(DEV),
@@ -57,10 +77,13 @@ const ESPERADO_T0: Record<string, Regra> = {
   grade_todas_variantes: Q(DEV),
   tecido_com_variante: Q(DEV),
   aviamento_definido: Q(DEV),
+  insumo_definido: Q(DEV),
   anexo_croqui: Q(PLAN, DEV),
   desenho_tecnico_anexado: Q(PLAN, DEV),
   anexo_modelo: Q(PLAN, DEV),
+  fotos_referencia_anexadas: Q(PLAN, DEV),
   ficha_medida_anexada: Q(DEV), // D2
+  shooting_feito: Q(PLAN, "producao_lancamentos"),
   cad_preenchido: Q(DEV),
   enviado_cad: Q(DEV), // D3
   enviado_para_pcp: Q("producao_explosao"),
@@ -391,10 +414,18 @@ describe("itemEditavelAgora", () => {
 });
 
 describe("itemSemBypassAdmin — a permissão é de uma página em que o admin da loja NÃO passa (T5, contrato h)", () => {
-  it("o preço de venda (chave `preco_venda` + Planejamento, em E) é sem bypass; o resto do catálogo não", () => {
+  it("preços (varejo/atacado/anterior), fechamentos (custo/varejo/atacado) e lacrado são sem bypass; o resto do catálogo não", () => {
     expect(itemSemBypassAdmin("preco_venda_preenchido")).toBe(true);
-    const sem = Object.keys(PAGINA_DA_CONDICAO).filter((k) => itemSemBypassAdmin(k));
-    expect(sem).toEqual(["preco_venda_preenchido"]);
+    const sem = Object.keys(PAGINA_DA_CONDICAO).filter((k) => itemSemBypassAdmin(k)).sort();
+    expect(sem).toEqual([
+      "custo_fechado",
+      "lacrado_fechado",
+      "preco_anterior_preenchido",
+      "preco_atacado_fechado",
+      "preco_atacado_preenchido",
+      "preco_varejo_fechado",
+      "preco_venda_preenchido",
+    ]);
   });
 
   it("chave desconhecida: false (o corvo não afirma o que não conhece)", () => {

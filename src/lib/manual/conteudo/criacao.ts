@@ -30,6 +30,17 @@ const PODE_IR_PARA: CampoManual = {
   ],
 };
 
+// Verbete dos requisitos de entrada cobrindo todos os campos do card e a regra "não se aplica" dos comprados (PA/PI; Deploy D Item 3).
+const REQUISITOS_COMPRADOS: CampoManual = {
+  campo: "requisitos_comprados",
+  rotulo: "Requisitos de entrada e produtos comprados (Produto Acabado e Importado)",
+  quando: "definido em Config da Loja, pelo administrador da loja",
+  ajuda: [
+    p("A loja pode exigir qualquer campo do card como requisito de entrada de uma coluna do quadro. Entram informações gerais, fornecedor, REF e SKUs, equipe, materiais, insumos, preços, fechamentos, anexos, shooting e etapas de produção."),
+    p("No Fluxo de Revenda (que vale para Produto Acabado e Produto Importado), a lista de requisitos mostra todos os campos do card. Os itens que não existem em produtos comprados (tecido, CAD, grade cortada e molde) aparecem como “não se aplica” e contam como cumpridos automaticamente."),
+  ],
+};
+
 const PLANEJAMENTO: SecaoConteudoManual[] = [
   {
     id: "para-que-serve",
@@ -327,7 +338,7 @@ const PLANEJAMENTO: SecaoConteudoManual[] = [
       p("Cada coluna também pode ter uma lista de “pode ir para” (para onde o card pode ir depois dela), que só orienta o corvo e não trava o quadro."),
     ],
     componente: "requisitos-fases",
-    campos: [PODE_IR_PARA],
+    campos: [PODE_IR_PARA, REQUISITOS_COMPRADOS],
   },
   {
     id: "corvo",
@@ -909,7 +920,7 @@ const DESENVOLVIMENTO: SecaoConteudoManual[] = [
       p("Cada coluna também pode ter uma lista de “pode ir para” (para onde o card pode ir depois dela), que só orienta o corvo e não trava o quadro."),
     ],
     componente: "requisitos-fases",
-    campos: [PODE_IR_PARA],
+    campos: [PODE_IR_PARA, REQUISITOS_COMPRADOS],
   },
 ];
 

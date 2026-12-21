@@ -161,7 +161,7 @@ export function InfoGeraisSecao({
                 // Fora do fieldset do Planejamento: o botão decide sozinho (permissão própria + motivo visível); o `fieldset` do grupo (só leitura) ainda o desabilita para quem só lê.
                 <div className="grid gap-1" data-testid="lacrado-campo" data-corvo-alvo="lacrado">
                   <Label>Lacrado</Label>
-                  {lacradoCelula}
+                  <div data-corvo-alvo="lacrado_fechado">{lacradoCelula}</div>
                 </div>
               )}
               <fieldset disabled={compartilhadoBloqueado} className="contents">
@@ -237,6 +237,7 @@ export function InfoGeraisSecao({
                     aria-describedby={ncmInvalido ? "ncm-produto-aviso" : undefined}
                     className={ncmInvalido ? "border-destructive" : undefined}
                     data-colab-path="ncm"
+                    data-corvo-alvo="ncm_preenchido"
                   />
                   {ncmInvalido && <p id="ncm-produto-aviso" role="alert" className="text-xs text-destructive">{MSG_NCM_INVALIDO}</p>}
                 </div>
@@ -338,6 +339,7 @@ export function InfoGeraisSecao({
                   onChange={(e) => { const v = e.target.value; setDraftTracked((d) => ({ ...d, titulo_pagina: tituloAoDigitar(v, tituloCalculado) })); }}
                   onBlur={() => setDraftTracked((d) => ({ ...d, titulo_pagina: tituloAoSair(d.titulo_pagina, tituloCalculado) }))}
                   data-colab-path="titulo_pagina"
+                  data-corvo-alvo="titulo_pagina_preenchido"
                 />
                 {/* P9 (fix1) — `max-md:min-h-11` (não `max-sm:`): alinha com o `Input` acima, que é `max-md:h-11`
                     (640–767px também ganha alvo de toque de 44px, não só <640px). */}
@@ -381,6 +383,7 @@ export function InfoGeraisSecao({
                 value={draft.descricao_produto}
                 onChange={(e) => setDraftTracked((d) => ({ ...d, descricao_produto: e.target.value }))}
                 data-colab-path="descricao_produto"
+                data-corvo-alvo="descricao_produto_preenchida"
               />
             </div>
             </fieldset>
@@ -389,21 +392,26 @@ export function InfoGeraisSecao({
                 P-53 A: SÓ do Planejamento. */}
             <fieldset disabled={planBloqueado} className="contents">
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              {MEDIDAS.map((m) => (
-                <div key={m.key} className="grid gap-1">
-                  <Label htmlFor={`medida-${m.key}`}>{m.label}</Label>
-                  <MoneyInput
-                    id={`medida-${m.key}`}
-                    decimals={m.casas}
-                    fixedDecimals
-                    placeholder={m.placeholder}
-                    value={draft[m.key] ?? ""}
-                    onChange={(e) => { const v = numeroDoInput(e.target.value); setDraftTracked((d) => comMedida(d, m.key, v)); }}
-                    data-colab-path={m.key}
-                    disabled={trava.has(m.key)}
-                  />
-                </div>
-              ))}
+              {MEDIDAS.map((m) => {
+                const input = (
+                  <>
+                    <Label htmlFor={`medida-${m.key}`}>{m.label}</Label>
+                    <MoneyInput
+                      id={`medida-${m.key}`}
+                      decimals={m.casas}
+                      fixedDecimals
+                      placeholder={m.placeholder}
+                      value={draft[m.key] ?? ""}
+                      onChange={(e) => { const v = numeroDoInput(e.target.value); setDraftTracked((d) => comMedida(d, m.key, v)); }}
+                      data-colab-path={m.key}
+                      disabled={trava.has(m.key)}
+                    />
+                  </>
+                );
+                if (m.key === "peso_kg") return <div key={m.key} className="grid gap-1" data-corvo-alvo="peso_preenchido">{input}</div>;
+                if (m.key === "comprimento_cm") return <div key={m.key} className="grid gap-1" data-corvo-alvo="dimensoes_preenchidas">{input}</div>;
+                return <div key={m.key} className="grid gap-1">{input}</div>;
+              })}
             </div>
             </fieldset>
           </Secao>

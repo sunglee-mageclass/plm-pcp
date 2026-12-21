@@ -21,9 +21,28 @@ const ESPERADO_T0: Record<string, [string, string | null, string]> = {
   estilista_definido: ["campo", "info", "estilista_definido"],
   linha_definida: ["campo", "info", "linha_definida"],
   colecao_preenchida: ["campo", "info", "colecao_preenchida"],
+  subcolecao_preenchida: ["campo", "info", "subcolecao_preenchida"],
+  lancamento_semana_preenchido: ["campo", "info", "lancamento_semana_preenchido"],
+  mes_definido: ["campo", "info", "mes_definido"],
+  ano_definido: ["campo", "info", "ano_definido"],
+  ncm_preenchido: ["campo", "info", "ncm_preenchido"],
+  titulo_pagina_preenchido: ["campo", "info", "titulo_pagina_preenchido"],
+  keywords_preenchidas: ["campo", "info", "keywords_preenchidas"],
+  descricao_produto_preenchida: ["campo", "info", "descricao_produto_preenchida"],
+  peso_preenchido: ["campo", "info", "peso_preenchido"],
+  dimensoes_preenchidas: ["campo", "info", "dimensoes_preenchidas"],
+  lacrado_fechado: ["botao", "info", "lacrado_fechado"],
+  fornecedor_definido: ["texto", null, ""],
+  ref_preenchida: ["campo", "codigos", "ref_preenchida"],
+  skus_gerados: ["secao", "codigos", "skus_gerados"],
   tecido_planejado: ["secao", "tecidos", "tecido_planejado"],
   ordem_criacao_enviada: ["botao", null, "enviar_ordem"],
   preco_venda_preenchido: ["campo", "preco", "preco_venda_preenchido"],
+  preco_atacado_preenchido: ["campo", "preco", "preco_atacado_preenchido"],
+  preco_anterior_preenchido: ["campo", "preco", "preco_anterior_preenchido"],
+  custo_fechado: ["botao", "preco", "custo_fechado"],
+  preco_varejo_fechado: ["botao", "preco", "preco_varejo_fechado"],
+  preco_atacado_fechado: ["botao", "preco", "preco_atacado_fechado"],
   data_lancamento_preenchida: ["campo", "lancamento", "data_lancamento_preenchida"],
   data_lancamento_real_preenchida: ["campo", "lancamento", "data_lancamento_real_preenchida"],
   lancado: ["botao", "lancamento", "lancado"],
@@ -32,6 +51,7 @@ const ESPERADO_T0: Record<string, [string, string | null, string]> = {
   servico_mo_preenchido: ["campo", "preco", "servico_mo_preenchido"],
   peca_teste_aprovada: ["secao", "peca_teste", "peca_teste_aprovada"],
   modelista_definido: ["campo", "modelista", "modelista_definido"],
+  molde_preenchido: ["campo", "modelista", "molde_preenchido"],
   piloteiro_definido: ["campo", "desenvolvimento", "piloteiro_definido"],
   data_desenho_tecnico: ["campo", "desenvolvimento", "data_desenho_tecnico"],
   data_aprovacao: ["campo", "desenvolvimento", "data_aprovacao"],
@@ -39,10 +59,13 @@ const ESPERADO_T0: Record<string, [string, string | null, string]> = {
   grade_todas_variantes: ["secao", "grade", "grade_todas_variantes"],
   tecido_com_variante: ["secao", "tecidos", "tecido_com_variante"],
   aviamento_definido: ["secao", "aviamentos", "aviamento_definido"],
+  insumo_definido: ["secao", "insumos", "insumo_definido"],
   anexo_croqui: ["campo", "anexos", "anexo_croqui"],
   desenho_tecnico_anexado: ["campo", "anexos", "desenho_tecnico_anexado"],
   anexo_modelo: ["campo", "anexos", "anexo_modelo"],
+  fotos_referencia_anexadas: ["campo", "anexos", "fotos_referencia_anexadas"],
   ficha_medida_anexada: ["campo", "anexos", "ficha_medida_anexada"],
+  shooting_feito: ["campo", "anexos", "shooting_feito"],
   cad_preenchido: ["secao", "cad", "cad_preenchido"],
   enviado_cad: ["botao", null, "enviar_explosao"],
   enviado_para_pcp: ["outra_tela", "Explosão", "/entrada-saida/explosao"],
@@ -80,8 +103,8 @@ describe("alvoDaCondicao — anti-drift com o catálogo e com os selos de seçã
         conferidas++;
       }
     }
-    // 38 condições − 11 sem seção nos mapas = 27 com seção
-    expect(conferidas).toBe(27);
+    // 61 condições − 12 sem seção nos mapas = 49 com seção
+    expect(conferidas).toBe(49);
   });
 
   it("cada condição aparece em NO MÁXIMO uma seção dos 2 mapas (o inverso é função)", () => {

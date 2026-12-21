@@ -187,5 +187,9 @@ export function md5ModSucessor(sig: string, pinado?: string): string[] {
     const ultimo = out.length ? out[out.length - 1] : undefined;
     for (const m of BK.md5BkSucessor(k, ultimo)) if (!out.includes(m)) out.push(m);
   }
+  // Deploy C Item 4 (20261231840000): redefine lancar_modelo por cima da T2 (3a79fd6f -> 9c7b0ac4)
+  if (k === "public.lancar_modelo(uuid,date,boolean)" && out.includes("3a79fd6fa5ca7959640618057b385620") && !out.includes("9c7b0ac4760c8c121431585d87b59534")) {
+    out.push("9c7b0ac4760c8c121431585d87b59534");
+  }
   return out;
 }

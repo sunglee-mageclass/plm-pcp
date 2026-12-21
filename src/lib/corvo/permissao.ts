@@ -62,22 +62,44 @@ function regras(chaves: readonly string[], r: RegraPagina): [string, RegraPagina
 export const PAGINA_DA_CONDICAO: Record<string, RegraPagina> = Object.fromEntries([
   // Informações Gerais e Anexos compartilhados: Planejamento OU Desenvolvimento
   ...regras(
-    ["categoria_definida", "subcategoria1_definida", "subcategoria2_definida", "estilista_definido", "linha_definida", "colecao_preenchida", "anexo_croqui", "desenho_tecnico_anexado", "anexo_modelo"],
+    [
+      "categoria_definida", "subcategoria1_definida", "subcategoria2_definida", "estilista_definido", "linha_definida", "colecao_preenchida",
+      "subcolecao_preenchida", "lancamento_semana_preenchido", "mes_definido", "ano_definido", "keywords_preenchidas", "fornecedor_definido",
+      "anexo_croqui", "desenho_tecnico_anexado", "anexo_modelo", "fotos_referencia_anexadas",
+    ],
     qualquer(PLAN, DEV),
   ),
-  // só Desenvolvimento: equipe/cronograma, modelista, BOM (tecidos, aviamentos), grade (interno/importado), CAD, ficha de medida, Enviar à Explosão
+  // só Desenvolvimento: equipe/cronograma, modelista/molde, REF, BOM (tecidos, aviamentos, insumos), grade (interno/importado), CAD, ficha de medida, Enviar à Explosão
   ...regras(
-    ["tecido_planejado", "tecido_com_variante", "aviamento_definido", "grade_preenchida", "grade_todas_variantes", "cad_preenchido", "modelista_definido", "piloteiro_definido", "data_desenho_tecnico", "data_aprovacao", "ficha_medida_anexada", "enviado_cad"],
+    [
+      "tecido_planejado", "tecido_com_variante", "aviamento_definido", "insumo_definido", "grade_preenchida", "grade_todas_variantes",
+      "cad_preenchido", "modelista_definido", "molde_preenchido", "ref_preenchida", "piloteiro_definido", "data_desenho_tecnico",
+      "data_aprovacao", "ficha_medida_anexada", "enviado_cad",
+    ],
     qualquer(DEV),
   ),
   // só Planejamento
-  ...regras(["ordem_criacao_enviada", "data_lancamento_preenchida", "data_lancamento_real_preenchida"], qualquer(PLAN)),
+  ...regras(
+    [
+      "ordem_criacao_enviada", "data_lancamento_preenchida", "data_lancamento_real_preenchida",
+      "ncm_preenchido", "titulo_pagina_preenchido", "descricao_produto_preenchida", "peso_preenchido", "dimensoes_preenchidas", "skus_gerados",
+    ],
+    qualquer(PLAN),
+  ),
+  // Shooting por cor (`shooting_definir` exige criacao_planejamento OU producao_lancamentos)
+  ...regras(["shooting_feito"], qualquer(PLAN, "producao_lancamentos")),
   // Lançar: o servidor aceita QUEM EDITA o Planejamento OU Lançamentos (`lancar_modelo` → `_seg_exige_pagina('criacao_planejamento','producao_lancamentos')`),
   // mas o botão só existe no Sheet e no foguete da lista, os dois DENTRO do Planejamento: quem é citado precisa também VER o Planejamento.
   // ⚠️ Quem tem `producao_lancamentos` (e vê o Planejamento) PODE o item mas não vê o botão no Sheet (o foguete mora no card da lista).
   ...regras(["lancado"], { qualquer: [PLAN, "producao_lancamentos"], verQualquer: [PLAN] }),
-  // D4: preço de venda = a chave de preço E o Planejamento (interno e comprado)
-  ...regras(["preco_venda_preenchido"], { todas: ["criacao_planejamento:preco_venda", PLAN] }),
+  // D4: preço de venda e preço anterior = a chave de preço varejo E o Planejamento (interno e comprado)
+  ...regras(["preco_venda_preenchido", "preco_anterior_preenchido"], { todas: ["criacao_planejamento:preco_venda", PLAN] }),
+  // Preço de atacado = a chave de preço atacado E o Planejamento
+  ...regras(["preco_atacado_preenchido"], { todas: ["criacao_planejamento:preco_atacado", PLAN] }),
+  // Fechamento (custo, preço varejo, preço atacado) e Lacrado = chave própria sem bypass de admin E Planejamento
+  ...regras(["custo_fechado"], { todas: ["criacao_planejamento:fechar_custo", PLAN] }),
+  ...regras(["preco_varejo_fechado", "preco_atacado_fechado"], { todas: ["criacao_planejamento:fechar_preco", PLAN] }),
+  ...regras(["lacrado_fechado"], { todas: ["criacao_planejamento:fechar_lacrado", PLAN] }),
   // D5: valor da M.O. = editar o Planejamento E ver algum dos custos (`podeEditarValorMO`)
   ...regras(["servico_mo_preenchido"], { todas: [PLAN], verQualquer: CHAVES_VER_CUSTOS }),
   // aprovar M.O. (decisão do Sheet, mas com permissão própria): quem decide tem de ABRIR o Sheet — a "porta" (ver Planejamento OU Desenvolvimento)
@@ -197,12 +219,12 @@ const TRAVADOS_PELO_LACRE: ReadonlySet<string> = new Set(["grade_preenchida", "g
  */
 const TRAVADOS_PELO_CUSTO_FECHADO: ReadonlySet<string> = new Set([
   "servico_mo_preenchido", "servico_aprovado", "servico_mo_decidido",
-  "tecido_planejado", "tecido_com_variante", "aviamento_definido", "grade_preenchida", "grade_todas_variantes", "cad_preenchido",
+  "tecido_planejado", "tecido_com_variante", "aviamento_definido", "insumo_definido", "grade_preenchida", "grade_todas_variantes", "cad_preenchido",
   "enviado_cad",
 ]);
 
 /** Itens que o status Reprovado trava na tela: o Enviar à Explosão (`gateEnvio.reprovado`) e a REF (`refVisivelFicha`). Mais nada. */
-const TRAVADOS_PELO_REPROVADO: ReadonlySet<string> = new Set(["ref", "enviado_cad"]);
+const TRAVADOS_PELO_REPROVADO: ReadonlySet<string> = new Set(["ref", "ref_preenchida", "enviado_cad"]);
 
 /**
  * Itens que NÃO são condição do catálogo mas têm trava própria. `ref` é a pendência "escrever a REF" do Enviar à Explosão: campo do
@@ -215,6 +237,14 @@ const ITEM_EXTRA: Record<string, { classe: ClasseTrava; integracao: string }> = 
 /** Coluna da Integração que trava o item (os que são condição do catálogo; a do `ref` está em `ITEM_EXTRA`). */
 const INTEGRACAO_DO_ITEM: Record<string, string> = {
   preco_venda_preenchido: "preco_venda",
+  preco_anterior_preenchido: "preco_anterior",
+  ncm_preenchido: "ncm",
+  titulo_pagina_preenchido: "titulo_pagina",
+  keywords_preenchidas: "keywords",
+  descricao_produto_preenchida: "descricao_produto",
+  peso_preenchido: "peso_kg",
+  ref_preenchida: "ref",
+  skus_gerados: "sku",
 };
 
 type ClasseTrava = "plan" | "dev" | "compartilhado";

@@ -142,6 +142,7 @@ export function PrecoRevendaBloco({ rv, custoReal, piRevenda, draft, blocoMaoObr
                             value={carregandoAnterior || falhaAnterior ? "" : exibidoAnterior ?? ""}
                             placeholder={carregandoAnterior ? "…" : (falhaAnterior || autoAnterior.aguardando) && precoAnterior === null ? "—" : "0,00"}
                             data-colab-path="preco_anterior"
+                            data-corvo-alvo="preco_anterior_preenchido"
                             onChange={(e) => onPrecoAnterior(precoAnteriorOuNull(e.target.value))}
                           />
                         </div>
@@ -221,6 +222,7 @@ export function PrecoRevendaBloco({ rv, custoReal, piRevenda, draft, blocoMaoObr
                         // Task 3 (Salvar por card): só rascunho — o Salvar do Sheet grava (preço fixo).
                         // Permissão de preço (19/nov): EDITAR atacado = chave PRÓPRIA (`podeEditarAtacado`), não mais o OU do comprado.
                         disabled={planBloqueado || !podeEditarAtacado}
+                        data-corvo-alvo="preco_atacado_preenchido"
                         onChange={(e) => setPrecoAtacadoDraft(e.target.value)}
                         onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); (e.target as HTMLInputElement).blur(); } }}
                       />

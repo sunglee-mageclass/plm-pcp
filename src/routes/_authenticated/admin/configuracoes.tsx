@@ -2345,9 +2345,11 @@ function FluxoRevendaCard({
           <Badge variant="secondary" className="font-normal">módulo Produto Acabado</Badge>
         </div>
         <CardDescription>
-          Kanban e campos PRÓPRIOS dos produtos de revenda (peça comprada pronta). Escolha por
-          quais colunas a revenda passa, os requisitos de cada uma e quais seções/campos do card
-          ela usa — sem afetar o fluxo de produção normal.
+          Kanban, requisitos e campos PRÓPRIOS dos produtos comprados (Produto Acabado / Revenda e
+          Produto Importado). Escolha por quais colunas eles passam, os requisitos de cada uma
+          (todos os campos do card — itens que não existem em comprados aparecem como “não se
+          aplica” e contam como cumpridos automaticamente) e quais seções/campos do card ficam
+          visíveis — sem afetar o fluxo de produção interno.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
@@ -2395,6 +2397,7 @@ function FluxoRevendaCard({
                       requisitos={requisitos[key] ?? []}
                       onChange={(next) => setRequisitos(key, next)}
                       condsIndisponiveis={REVENDA_COND_NA}
+                      motivoIndisponivel="Este campo não existe em Produto Acabado ou Produto Importado — conta como não se aplica (cumprido automaticamente)."
                       condsModuloOff={condsModuloOff}
                       colabPath="cfg:revenda_kanban_requisitos"
                       bloqueadoMotivo={chaveLigada && key === "reprovado" ? MOTIVO_REPROVADO_MANUAL : undefined}

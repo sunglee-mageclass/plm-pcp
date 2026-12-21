@@ -161,21 +161,32 @@ async function tenta<R>(c: Pg, fn: () => Promise<R>): Promise<Res<R>> {
 }
 
 const MD5_MAPA_POS_840 = "de4777887b0c2c383768f1126f79a1d7";
+const MD5_MAPA_POS_910 = "a87d9ea9b4394d0d127f048595b61a4e";
+const DOWN_910 = "supabase/rollback/20261231910000_requisitos_kanban_todos_campos_pa_pi_down.sql";
 const DOWN_850 = "supabase/rollback/20261231850000_data_lancamento_real_exportar_relatorio_down.sql";
 const DOWN_840 = "supabase/rollback/20261231840000_modelos_data_lancamento_real_down.sql";
 
 async function voltar840SeViva(c: Pg): Promise<void> {
+  if ((await md5Fn(c, SIG_M)) === MD5_MAPA_POS_910) {
+    await aplicarArquivo(c, DOWN_910);
+  }
   if ((await md5Fn(c, SIG_M)) !== MD5_MAPA_POS_840) return;
+  await c.query("SAVEPOINT sp_corvo_850");
   try {
     await aplicarArquivo(c, DOWN_850);
-  } catch { /* 850000 pode não estar aplicada */ }
+    await c.query("RELEASE SAVEPOINT sp_corvo_850");
+  } catch {
+    await c.query("ROLLBACK TO SAVEPOINT sp_corvo_850");
+    await c.query("RELEASE SAVEPOINT sp_corvo_850");
+  }
   await aplicarArquivo(c, DOWN_840);
 }
 
 /** `SET LOCAL` da migration vale para a txn inteira: devolve ao normal da suite (como os helpers das outras frentes). */
 async function aplica(c: Pg, forcar380 = false): Promise<void> {
   try {
-    if (!forcar380 && (await md5Fn(c, SIG_M)) === MD5_MAPA_POS_840) return;
+    const m = await md5Fn(c, SIG_M);
+    if (!forcar380 && (m === MD5_MAPA_POS_840 || m === MD5_MAPA_POS_910)) return;
     await aplicarArquivo(c, CORVO_MIG);
   } finally {
     await c.query("SET LOCAL transaction_timeout = 0");
@@ -246,7 +257,7 @@ describe.skipIf(!RODA)("Corvo T3 - corvo_quem_pode / _corvo_mapa_permissao (so a
       // as chaves: as do TS, e as do catalogo do kanban (37) + as 3 pseudo-chaves
       const chavesSql = [...new Set(linhas.map((l) => l.condicao))].sort();
       expect(chavesSql).toEqual(Object.keys(PAGINA_DA_CONDICAO).sort());
-      expect(CONDICAO_KEYS.length).toBe(38);
+      expect(CONDICAO_KEYS.length).toBe(61);
       for (const k of CONDICAO_KEYS) expect(chavesSql, `condicao do catalogo sem regra no mapa: ${k}`).toContain(k);
       expect(chavesSql.filter((k) => !CONDICAO_KEYS.includes(k))).toEqual(["__sheet_compartilhado", "__sheet_dev", "__sheet_plan"]);
       // variantes: so `revenda` e `sem_otb`; nunca as 2 na mesma chave (a escolha seria ambigua)
@@ -569,12 +580,15 @@ describe.skipIf(!RODA)("Corvo T3 - corvo_quem_pode / _corvo_mapa_permissao (so a
       const interno = await criaModelo(c, "interno");
       const revenda = await criaModelo(c, "revenda");
       const importado = await criaModelo(c, "importado");
-      for (const m of [interno, revenda, importado]) await exigePendentes(c, m, ["grade_preenchida", "grade_todas_variantes"]);
-      for (const k of ["grade_preenchida", "grade_todas_variantes"]) {
-        expect((await quemPode(c, U.chama, interno, [k]))[k], `${k} interno`).toEqual(["Davi"]);
-        expect((await quemPode(c, U.chama, importado, [k]))[k], `${k} importado`).toEqual(["Davi"]);
-        expect((await quemPode(c, U.chama, revenda, [k]))[k], `${k} revenda`).toEqual(["Davi", "Plano"]);
-      }
+      for (const m of [interno, revenda, importado]) await exigePendentes(c, m, ["grade_preenchida"]);
+      expect((await quemPode(c, U.chama, interno, ["grade_preenchida"])).grade_preenchida, "grade_preenchida interno").toEqual(["Davi"]);
+      expect((await quemPode(c, U.chama, importado, ["grade_preenchida"])).grade_preenchida, "grade_preenchida importado").toEqual(["Davi"]);
+      expect((await quemPode(c, U.chama, revenda, ["grade_preenchida"])).grade_preenchida, "grade_preenchida revenda").toEqual(["Davi", "Plano"]);
+      // Deploy D Item 3: grade_todas_variantes nao se aplica (true) em revenda/importado -> nao aparece como pendencia; no interno segue pendente (DEV)
+      await exigePendentes(c, interno, ["grade_todas_variantes"]);
+      expect((await quemPode(c, U.chama, interno, ["grade_todas_variantes"])).grade_todas_variantes, "grade_todas_variantes interno").toEqual(["Davi"]);
+      expect(await quemPode(c, U.chama, revenda, ["grade_todas_variantes"])).toEqual({});
+      expect(await quemPode(c, U.chama, importado, ["grade_todas_variantes"])).toEqual({});
       // o chamador que so edita o Planejamento: na revenda ele PODE (ausente), no interno nao (recebe Davi)
       expect(await quemPode(c, U.plano, revenda, ["grade_preenchida"])).toEqual({});
       expect(await quemPode(c, U.plano, interno, ["grade_preenchida"])).toEqual({ grade_preenchida: ["Davi"] });
