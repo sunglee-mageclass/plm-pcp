@@ -21,7 +21,7 @@ BEGIN
   FOR r IN SELECT * FROM (VALUES
       ('public.fn_mural_pedido_unico()', '25caf04d93ea13ff71b749f460e1826f', 'de051cc41ced379f78cdd60311ae4b95'),
       ('public.fn_mural_pedido_velho()', 'b3cdbc706f80779509424c1b308bfeeb', '71884ed61b7d055992b715b798c827d7'),
-      ('public._mural_pedir_troca_core(uuid,uuid,uuid,text,text)', 'e5aa133e7d0c34db3c7aeb671a2dff3c', '53dec68e22311abdcaa74b2fd65331eb'),
+      ('public._mural_pedir_troca_core(uuid,uuid,uuid,text,text)', '9fe8c0d85e467eb54640bd37e0c56691', '53dec68e22311abdcaa74b2fd65331eb'),
       ('public.mural_pedir_troca(uuid,uuid,uuid,text,text)', '4d95079eec4eebb31535c37ef0fb93fb', '39b2c6662c0505c3dfcd02f11445e6bd'),
       ('public._mural_cancelar_troca_core(uuid)', '73b0d2e097ec4db6a1ad5d94b0dac06b', 'b094c856f2506ef065a67ad82437d52f'),
       ('public.mural_cancelar_troca(uuid)', '80013ed28517bd5f400d91015fb511b1', '4add7b43dea4a695adf0951b3bce3a0d'),
