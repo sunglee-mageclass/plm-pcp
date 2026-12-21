@@ -1,9 +1,10 @@
 // Mural em Estilo & Engenharia: a coleção "na parede" (peças por lançamento e tecido). Casca da página (Task 1) + o QUADRO (Task 4): cabeçalho com o filtro de coleção
 // e os interruptores, e as faixas › painéis › lançamentos › filas › peças, numa janela com zoom e arrastar (Task 5; a vista é guardada por pessoa e por conjunto de coleções).
-// O painel lateral entra na Task 6; "Aprovações" fica "Em construção" até a Task 16.
+// Clicar numa peça abre o painel lateral (Task 6; só leitura); "Aprovações" fica "Em construção" até a Task 16.
 // Sem permissão própria: quem vê o Planejamento de Produto vê o Mural (a rota usa `criacao_planejamento`).
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { MuralCabecalho } from "@/components/mural/MuralCabecalho";
+import { MuralPecaSheet } from "@/components/mural/MuralPecaSheet";
 import { MuralQuadro, type EstadoQuadro } from "@/components/mural/MuralQuadro";
 import { Breadcrumb } from "@/components/shared/Breadcrumb";
 import { EmptyState } from "@/components/shared/EmptyState";
@@ -12,6 +13,7 @@ import { useMuralColecoes } from "@/hooks/useMuralColecoes";
 import { useMuralDados } from "@/hooks/useMuralDados";
 import { useUserPref } from "@/hooks/useUiPrefs";
 import { filtroDeChaves } from "@/lib/mural/filtro";
+import type { MuralCard } from "@/lib/mural/tipos";
 import { chaveDaVista } from "@/lib/mural/vista";
 
 export type AbaMural = "quadro" | "aprovacoes";
@@ -29,6 +31,15 @@ function AbaQuadro() {
   const opcoes = colecoes.opcoes;
   const { chaves, filtro } = useMemo(() => filtroDeChaves(guardadas, opcoes ?? []), [guardadas, opcoes]);
   const dados = useMuralDados(filtro, mostrarReprovados);
+
+  // A peça aberta guarda só o ID: o card vem SEMPRE da leitura de agora (outra pessoa pode salvar com o painel aberto) e, se ele sumir, o painel fecha.
+  // `abrirPeca` é ESTÁVEL de propósito: o quadro é `memo` e a aba re-renderiza a cada gravação da vista; função nova a cada render redesenharia as ~300 peças.
+  const [abertaId, setAbertaId] = useState<string | null>(null);
+  const abrirPeca = useCallback((card: MuralCard) => setAbertaId(card.id), []);
+  const fecharPeca = useCallback(() => setAbertaId(null), []);
+  const entrada = dados.entrada;
+  const aberta = useMemo(() => (abertaId && entrada ? entrada.cards.find((c) => c.id === abertaId) ?? null : null), [abertaId, entrada]);
+  useEffect(() => { if (abertaId && entrada && !aberta) setAbertaId(null); }, [abertaId, entrada, aberta]);
 
   // Ordem importa: erro e carregamento vêm ANTES do convite (quem tem filtro guardado nunca vê o convite piscar) e `pronto` só com a leitura concluída (`entrada !== null`).
   const estado: EstadoQuadro =
@@ -54,7 +65,8 @@ function AbaQuadro() {
         mostrarReprovados={mostrarReprovados}
         onMostrarReprovados={setMostrarReprovados}
       />
-      <MuralQuadro estado={estado} faixas={dados.faixas} mostrarDatas={mostrarDatas} chavePref={chaveDaVista(chaves)} onTentarDeNovo={tentarDeNovo} />
+      <MuralQuadro estado={estado} faixas={dados.faixas} mostrarDatas={mostrarDatas} chavePref={chaveDaVista(chaves)} onAbrirPeca={abrirPeca} onTentarDeNovo={tentarDeNovo} />
+      {entrada && <MuralPecaSheet card={aberta} entrada={entrada} onFechar={fecharPeca} />}
     </div>
   );
 }
