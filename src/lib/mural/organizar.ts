@@ -1,0 +1,287 @@
+/**
+ * Mural em Estilo & Engenharia — função PURA (sem React, sem Supabase) que transforma cards + estrutura da coleção em
+ * faixas › painéis › blocos › grupos (novidades/repetições) › filas. Desenho: `docs/superpowers/specs/2026-12-21-mural-estilo-engenharia-design.md` § 5.2.
+ *
+ * Regras de decisão que o desenho deixou em aberto (fixadas aqui e nos testes):
+ *  - Card → subcoleção: pelo NOME (`modelos.subcolecao` × `colecao_subcolecoes.nome`, com `trim`), só dentro da MESMA coleção. Vaga → pela ID.
+ *  - Painéis da faixa: cadastradas (por `ordem`) › não cadastradas (nome do card, alfabético) › "Sem subcoleção" (só se tiver peça, vaga ou
+ *    lançamento solto: D20).
+ *  - Blocos: normais (o número em ordem natural) › `fora_da_lista` › `sem_lancamento`. "Fora da lista" só existe onde HÁ uma lista de lançamentos
+ *    (`semanas[]` da subcoleção cadastrada; `semanasSoltas` do painel Sem subcoleção, se não vazia). Painel não cadastrado, ou Sem subcoleção
+ *    sem lista, não tem de onde "sair": todo lançamento que aparece é `normal` (senão a loja só em texto ficaria toda marcada com aviso).
+ *  - Filas de um grupo: uma por tecido (alfabética pelo nome) › Acabado › Importado › Sem tecido. A ORIGEM manda: comprado nunca vai para fila de
+ *    tecido, mesmo que o dado traga Tecido 1.
+ *  - Nada some: coleção de card/vaga que não veio em `colecoes` ganha faixa própria (texto → o rótulo; id desconhecido → "Coleção sem nome"), depois
+ *    das faixas da entrada, em ordem alfabética. Quem monta a entrada (filtro de coleção) é quem decide o que entra.
+ *  - Não altera a entrada (ela pode ser dado de cache do TanStack Query): toda ordenação é feita em cópia.
+ *
+ * Datas = texto `AAAA-MM-DD`; nunca `new Date()` (fuso). Ordenação: `Intl.Collator("pt-BR", { numeric: true })` (o mesmo de `localeCompare("pt-BR", { numeric: true })`,
+ * criado uma vez só).
+ */
+import { nomeLancamento, numeroEmTexto } from "@/lib/lancamentos-opcoes";
+import type {
+  BlocoMural, EntradaMural, FaixaMural, FilaMural, GrupoMural, MuralCard, MuralColecao, MuralSubcolecao, MuralVaga, PainelMural,
+} from "./tipos";
+
+const collator = new Intl.Collator("pt-BR", { numeric: true });
+const cmp = (a: string, b: string): number => collator.compare(a, b);
+
+const MESES = ["JANEIRO", "FEVEREIRO", "MARÇO", "ABRIL", "MAIO", "JUNHO", "JULHO", "AGOSTO", "SETEMBRO", "OUTUBRO", "NOVEMBRO", "DEZEMBRO"] as const;
+const ANO_MES = /^(\d{4})-(\d{2})(?:-|$|T)/;
+
+const NOME_SEM_SUBCOLECAO = "Sem subcoleção";
+const NOME_SEM_LANCAMENTO = "Sem lançamento";
+const NOME_SEM_TECIDO = "Sem tecido";
+const NOME_TECIDO_SEM_NOME = "Tecido sem nome";
+const NOME_COLECAO_SEM_NOME = "Coleção sem nome";
+
+/** Texto aparado; vazio/nulo → null. */
+const txt = (v: string | null | undefined): string | null => {
+  const t = typeof v === "string" ? v.trim() : "";
+  return t || null;
+};
+/** Leitura de `Record` só por chave própria (semana é texto livre: nunca `constructor`/`toString`). */
+const proprio = <T>(r: Record<string, T> | null | undefined, k: string): T | undefined =>
+  r && Object.prototype.hasOwnProperty.call(r, k) ? r[k] : undefined;
+
+// ───────────────────────────── funções públicas pequenas ─────────────────────────────
+
+/**
+ * O mês do painel a partir das datas dos lançamentos: "FEVEREIRO", "FEVEREIRO & MARÇO", "JANEIRO, FEVEREIRO & MARÇO". Ordem pela DATA (ano-mês),
+ * não pelo número do mês (dez/26 e jan/27 → "DEZEMBRO & JANEIRO"). Sem data válida → null.
+ */
+export function mesDoPainel(datasIso: (string | null)[]): string | null {
+  const anoMes = new Set<string>();
+  for (const d of datasIso) {
+    const m = ANO_MES.exec((d ?? "").trim());
+    const mes = m ? Number(m[2]) : 0;
+    if (m && mes >= 1 && mes <= 12) anoMes.add(`${m[1]}-${m[2]}`);
+  }
+  const nomes: string[] = [];
+  for (const k of [...anoMes].sort()) {
+    const nome = MESES[Number(k.slice(5)) - 1];
+    if (!nomes.includes(nome)) nomes.push(nome);
+  }
+  if (nomes.length === 0) return null;
+  if (nomes.length === 1) return nomes[0];
+  return `${nomes.slice(0, -1).join(", ")} & ${nomes[nomes.length - 1]}`;
+}
+
+/**
+ * A data do lançamento `semana`. Com subcoleção: a data DO lançamento (`datas[semana]`) vence a data padrão da subcoleção. Sem subcoleção: a data
+ * solta da coleção (orçamento, `colecao_semanas`). Sem lançamento ou sem data → null.
+ */
+export function dataDoLancamento(sub: MuralSubcolecao | null, semana: string | null, colecao?: MuralColecao): string | null {
+  const s = numeroEmTexto(semana);
+  if (!s) return null;
+  if (sub) return txt(proprio(sub.datas, s)) ?? txt(sub.dataPadrao);
+  return colecao ? txt(proprio(colecao.datasSoltas, s)) : null;
+}
+
+/** Chave estável do painel: "sub:<uuid>" | "faixa:<colecaoChave>" (Sem subcoleção) | "solta:<colecaoChave>:<nome>" (subcoleção só em texto). */
+export function chavePainel(colecaoChave: string, subcolecaoId: string | null, nomeSolto?: string | null): string {
+  if (subcolecaoId) return `sub:${subcolecaoId}`;
+  const nome = txt(nomeSolto);
+  return nome ? `solta:${colecaoChave}:${nome}` : `faixa:${colecaoChave}`;
+}
+
+// ───────────────────────────── montagem ─────────────────────────────
+
+type Itens = { cards: MuralCard[]; vagas: MuralVaga[] };
+const vazio = (): Itens => ({ cards: [], vagas: [] });
+
+/** Um painel ainda sem blocos: quem pertence a ele, a lista de lançamentos (se houver) e de onde vêm as datas. */
+type PainelAcc = {
+  chave: string; subcolecaoId: string | null; nome: string; tipo: PainelMural["tipo"];
+  lista: readonly string[] | null; dataDe: (semana: string) => string | null; itens: Itens;
+};
+
+const ehRepeticao = (c: MuralCard): boolean => Number.isFinite(c.versao) && c.versao >= 2;
+
+/** REF crescente (ordem natural), sem REF por último; empate → nome → id. */
+function porRefEntaoNome(a: MuralCard, b: MuralCard): number {
+  const ra = txt(a.ref), rb = txt(b.ref);
+  if (ra && !rb) return -1;
+  if (!ra && rb) return 1;
+  if (ra && rb) {
+    const r = cmp(ra, rb);
+    if (r !== 0) return r;
+  }
+  return cmp(a.nome, b.nome) || cmp(a.id, b.id);
+}
+
+const ORDEM_TIPO_FILA: Record<FilaMural["tipo"], number> = { tecido: 0, acabado: 1, importado: 2, sem_tecido: 3 };
+
+export function organizarMural(e: EntradaMural): FaixaMural[] {
+  const cards = e.mostrarReprovados ? e.cards : e.cards.filter((c) => !c.reprovado);
+
+  // ── faixas: as da entrada (na ordem dela) + as que só existem nos cards/vagas (depois, em ordem alfabética)
+  const colecoes = new Map<string, MuralColecao>();
+  for (const c of e.colecoes) if (!colecoes.has(c.chave)) colecoes.set(c.chave, c);
+  const chavePorId = new Map<string, string>();
+  for (const c of colecoes.values()) if (c.id) chavePorId.set(c.id, c.chave);
+
+  const derivadas = new Map<string, MuralColecao>();
+  const garantirFaixa = (chave: string): void => {
+    if (colecoes.has(chave) || derivadas.has(chave)) return;
+    const txtColecao = chave.startsWith("txt:");
+    derivadas.set(chave, {
+      chave, id: chave.startsWith("id:") ? chave.slice(3) : null,
+      nome: txtColecao ? txt(chave.slice(4)) ?? NOME_COLECAO_SEM_NOME : NOME_COLECAO_SEM_NOME,
+      tipo: null, semanasSoltas: [], datasSoltas: {},
+    });
+  };
+
+  const cardsPorFaixa = new Map<string, MuralCard[]>();
+  for (const c of cards) {
+    garantirFaixa(c.colecaoChave);
+    const l = cardsPorFaixa.get(c.colecaoChave);
+    if (l) l.push(c); else cardsPorFaixa.set(c.colecaoChave, [c]);
+  }
+  const vagasPorFaixa = new Map<string, MuralVaga[]>();
+  for (const v of e.vagas) {
+    const chave = chavePorId.get(v.colecaoId) ?? `id:${v.colecaoId}`;
+    garantirFaixa(chave);
+    const l = vagasPorFaixa.get(chave);
+    if (l) l.push(v); else vagasPorFaixa.set(chave, [v]);
+  }
+
+  const subsPorColecao = new Map<string, MuralSubcolecao[]>();
+  for (const s of e.subcolecoes) {
+    const l = subsPorColecao.get(s.colecaoId);
+    if (l) l.push(s); else subsPorColecao.set(s.colecaoId, [s]);
+  }
+
+  // ── nomes
+  const nomeDoTecido = (artigoId: string): string => txt(proprio(e.artigos, artigoId)) ?? NOME_TECIDO_SEM_NOME;
+
+  // ── filas de um grupo (novidades ou repetições) de um bloco
+  function montarFilas(prefixo: string, cardsDoGrupo: MuralCard[], vagasDoGrupo: MuralVaga[]): FilaMural[] {
+    const mapa = new Map<string, FilaMural>();
+    const fila = (tipo: FilaMural["tipo"], artigoId: string | null): FilaMural => {
+      const k = tipo === "tecido" ? `tecido:${artigoId}` : tipo;
+      let f = mapa.get(k);
+      if (!f) {
+        const nome = tipo === "tecido" ? nomeDoTecido(artigoId!)
+          : tipo === "acabado" ? "Acabado" : tipo === "importado" ? "Importado" : NOME_SEM_TECIDO;
+        f = { chave: `${prefixo}:${k}`, tipo, artigoId: tipo === "tecido" ? artigoId : null, nome, cards: [], vagas: [] };
+        mapa.set(k, f);
+      }
+      return f;
+    };
+    for (const c of cardsDoGrupo) {
+      if (c.origem === "revenda") fila("acabado", null).cards.push(c);
+      else if (c.origem === "importado") fila("importado", null).cards.push(c);
+      else {
+        const artigo = txt(c.artigoTecido1);
+        (artigo ? fila("tecido", artigo) : fila("sem_tecido", null)).cards.push(c);
+      }
+    }
+    for (const v of vagasDoGrupo) {
+      const artigo = txt(v.artigoId);
+      (artigo ? fila("tecido", artigo) : fila("sem_tecido", null)).vagas.push(v);
+    }
+    const filas = [...mapa.values()];
+    for (const f of filas) f.cards.sort(porRefEntaoNome);
+    return filas.sort((a, b) => ORDEM_TIPO_FILA[a.tipo] - ORDEM_TIPO_FILA[b.tipo] || cmp(a.nome, b.nome) || cmp(a.chave, b.chave));
+  }
+
+  function montarBloco(
+    acc: PainelAcc, semana: string | null, tipo: BlocoMural["tipo"], itens: Itens,
+  ): BlocoMural {
+    const chave = semana ? `${acc.chave}:lanc:${semana}` : `${acc.chave}:sem-lancamento`;
+    const grupo = (rep: boolean): GrupoMural => ({
+      filas: montarFilas(
+        `${chave}:${rep ? "repeticoes" : "novidades"}`,
+        itens.cards.filter((c) => ehRepeticao(c) === rep),
+        itens.vagas.filter((v) => (v.grupo === "repeticao") === rep),
+      ),
+    });
+    return {
+      chave, semana, tipo,
+      titulo: semana ? `Lançamento ${nomeLancamento(e.lancamentos, semana)}` : NOME_SEM_LANCAMENTO,
+      data: semana ? acc.dataDe(semana) : null,
+      novidades: grupo(false), repeticoes: grupo(true),
+    };
+  }
+
+  function montarPainel(acc: PainelAcc): PainelMural {
+    const lista = acc.lista ? [...new Set(acc.lista.map(numeroEmTexto).filter(Boolean))].sort(cmp) : null;
+    const naLista = new Set(lista ?? []);
+
+    // peças e vagas por lançamento ("" = sem lançamento)
+    const porSemana = new Map<string, Itens>();
+    const itensDe = (semana: string): Itens => {
+      let i = porSemana.get(semana);
+      if (!i) { i = vazio(); porSemana.set(semana, i); }
+      return i;
+    };
+    for (const c of acc.itens.cards) itensDe(numeroEmTexto(c.semana)).cards.push(c);
+    for (const v of acc.itens.vagas) itensDe(numeroEmTexto(v.semana)).vagas.push(v);
+    const usadas = [...porSemana.keys()].filter(Boolean).sort(cmp);
+
+    const normais = lista ?? usadas;
+    const fora = lista ? usadas.filter((s) => !naLista.has(s)) : [];
+    const blocos: BlocoMural[] = [
+      ...normais.map((s) => montarBloco(acc, s, "normal", porSemana.get(s) ?? vazio())),
+      ...fora.map((s) => montarBloco(acc, s, "fora_da_lista", porSemana.get(s) ?? vazio())),
+    ];
+    const semLancamento = porSemana.get("");
+    if (semLancamento) blocos.push(montarBloco(acc, null, "sem_lancamento", semLancamento));
+
+    return {
+      chave: acc.chave, subcolecaoId: acc.subcolecaoId, nome: acc.nome, tipo: acc.tipo,
+      mes: mesDoPainel(blocos.map((b) => b.data)), blocos,
+    };
+  }
+
+  function montarFaixa(col: MuralColecao): FaixaMural {
+    const subs = col.id ? [...(subsPorColecao.get(col.id) ?? [])].sort((a, b) => a.ordem - b.ordem || cmp(a.nome, b.nome) || cmp(a.id, b.id)) : [];
+
+    const cadastradas: PainelAcc[] = subs.map((s) => ({
+      chave: chavePainel(col.chave, s.id), subcolecaoId: s.id, nome: s.nome, tipo: "cadastrada", lista: s.semanas,
+      dataDe: (semana) => dataDoLancamento(s, semana), itens: vazio(),
+    }));
+    const porId = new Map(cadastradas.map((p) => [p.subcolecaoId!, p]));
+    const porNome = new Map<string, PainelAcc>();
+    cadastradas.forEach((p) => { const n = txt(p.nome); if (n && !porNome.has(n)) porNome.set(n, p); });
+
+    const naoCadastradas = new Map<string, PainelAcc>();
+    const semSubcolecao: PainelAcc = {
+      chave: chavePainel(col.chave, null), subcolecaoId: null, nome: NOME_SEM_SUBCOLECAO, tipo: "sem_subcolecao",
+      lista: col.semanasSoltas.length > 0 ? col.semanasSoltas : null,
+      dataDe: (semana) => dataDoLancamento(null, semana, col), itens: vazio(),
+    };
+
+    for (const c of cardsPorFaixa.get(col.chave) ?? []) {
+      const nome = txt(c.subcolecao);
+      if (!nome) { semSubcolecao.itens.cards.push(c); continue; }
+      const cadastrada = porNome.get(nome);
+      if (cadastrada) { cadastrada.itens.cards.push(c); continue; }
+      let solta = naoCadastradas.get(nome);
+      if (!solta) {
+        solta = {
+          chave: chavePainel(col.chave, null, nome), subcolecaoId: null, nome, tipo: "nao_cadastrada",
+          lista: null, dataDe: () => null, itens: vazio(),
+        };
+        naoCadastradas.set(nome, solta);
+      }
+      solta.itens.cards.push(c);
+    }
+    for (const v of vagasPorFaixa.get(col.chave) ?? []) {
+      const alvo = (v.subcolecaoId ? porId.get(v.subcolecaoId) : undefined) ?? semSubcolecao;   // subcoleção apagada → Sem subcoleção
+      alvo.itens.vagas.push(v);
+    }
+
+    const accs: PainelAcc[] = [
+      ...cadastradas,
+      ...[...naoCadastradas.values()].sort((a, b) => cmp(a.nome, b.nome) || cmp(a.chave, b.chave)),
+    ];
+    if (semSubcolecao.itens.cards.length > 0 || semSubcolecao.itens.vagas.length > 0 || col.semanasSoltas.length > 0) accs.push(semSubcolecao);
+
+    return { chave: col.chave, colecaoId: col.id, nome: col.nome, paineis: accs.map(montarPainel) };
+  }
+
+  const derivadasOrdenadas = [...derivadas.values()].sort((a, b) => cmp(a.nome, b.nome) || cmp(a.chave, b.chave));
+  return [...colecoes.values(), ...derivadasOrdenadas].map(montarFaixa);
+}

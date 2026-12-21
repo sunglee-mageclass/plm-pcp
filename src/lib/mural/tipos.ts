@@ -1,0 +1,59 @@
+/**
+ * Mural em Estilo & Engenharia — tipos do QUADRO. Contrato entre a montagem dos dados (Task 3: `EntradaMural` vem do banco), a função pura
+ * de organização (`organizar.ts`) e a tela (Task 4+). Desenho: `docs/superpowers/specs/2026-12-21-mural-estilo-engenharia-design.md` § 5.2.
+ *
+ * Datas = texto `AAAA-MM-DD` (nunca `Date` com fuso). `semana` = o NÚMERO do lançamento guardado em texto ('1', '2'…); a tela mostra o NOME
+ * configurável (`nomeLancamento`).
+ */
+import type { FontesFoto } from "@/lib/foto-principal";
+import type { LancamentoOpcao } from "@/lib/lancamentos-opcoes";
+
+export type OrigemMural = "interno" | "revenda" | "importado";
+
+export type MuralCard = {
+  id: string; nome: string; ref: string | null; origem: OrigemMural; versao: number;
+  colecaoChave: string;            // "id:<uuid>" | "txt:<rótulo>"
+  subcolecao: string | null; semana: string | null; artigoTecido1: string | null;
+  reprovado: boolean; lacrado: boolean; lacradoEm: string | null; lancado: boolean;
+  dataLancamento: string | null; dataLancamentoReal: string | null;
+  dataDesenhoTecnico: string | null; dataAprovacao: string | null; dataPiloto1: string | null;
+  fontesFoto: FontesFoto; fotosReferencia: string[];
+};
+
+export type MuralColecao = {
+  chave: string; id: string | null; nome: string; tipo: "poder_venda" | "orcamento" | null;
+  semanasSoltas: string[]; datasSoltas: Record<string, string>;   // lançamentos sem subcoleção (orçamento, D20)
+};
+
+export type MuralSubcolecao = {
+  id: string; colecaoId: string; nome: string; ordem: number; semanas: string[];
+  datas: Record<string, string>; dataPadrao: string | null;   // semanas e datas já resolvidas (PV: semanas[] e datas_semanas; orçamento: colecao_semanas)
+};
+
+export type MuralVaga = {
+  id: string; colecaoId: string; subcolecaoId: string | null; semana: string | null;
+  grupo: "novidade" | "repeticao"; artigoId: string | null; nomeProvisorio: string | null; criadoPor: string | null; criadoPorNome: string | null;
+};
+
+export type EntradaMural = {
+  colecoes: MuralColecao[]; subcolecoes: MuralSubcolecao[]; cards: MuralCard[]; vagas: MuralVaga[];
+  artigos: Record<string, string>; lancamentos: LancamentoOpcao[]; mostrarReprovados: boolean;
+};
+
+export type FilaMural = {
+  chave: string; tipo: "tecido" | "acabado" | "importado" | "sem_tecido"; artigoId: string | null; nome: string;
+  cards: MuralCard[]; vagas: MuralVaga[];
+};
+export type GrupoMural = { filas: FilaMural[] };
+
+export type BlocoMural = {
+  chave: string; semana: string | null; titulo: string; data: string | null;
+  tipo: "normal" | "fora_da_lista" | "sem_lancamento"; novidades: GrupoMural; repeticoes: GrupoMural;
+};
+
+export type PainelMural = {
+  chave: string; subcolecaoId: string | null; nome: string;
+  tipo: "cadastrada" | "nao_cadastrada" | "sem_subcolecao"; mes: string | null; blocos: BlocoMural[];
+};
+
+export type FaixaMural = { chave: string; colecaoId: string | null; nome: string; paineis: PainelMural[] };
