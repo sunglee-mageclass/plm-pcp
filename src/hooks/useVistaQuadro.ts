@@ -17,8 +17,9 @@ import { caberNaTela, prefParaVista, transformDaVista, vistaParaPref, vistaVisiv
 /** Quanto cada clique em "+" / "−" aproxima / afasta. */
 const PASSO = 1.25;
 const ATRASO_GRAVAR_MS = 800;
-/** Quanto o dedo/mouse precisa andar (px) para ser arrasto e não clique. */
+/** Quanto o mouse precisa andar (px) para ser arrasto e não clique; o dedo treme mais, então precisa andar mais. */
 const LIMIAR_ARRASTO = 5;
+const LIMIAR_ARRASTO_TOQUE = 10;
 /** Depois de um arrasto, o clique que o navegador manda em seguida é engolido; passado este tempo, o próximo clique (ex.: Enter no teclado) vale. */
 const ENGOLIR_CLIQUE_MS = 300;
 /** Folga (px) que o foco por teclado deixa entre a peça e a borda da caixa. */
@@ -148,6 +149,8 @@ export function useVistaQuadro(chavePref: string): VistaQuadro {
 
     const aoMover = (e: PointerEvent) => {
       if (!ponteiros.has(e.pointerId)) return;
+      // Soltou o mouse FORA da janela antes de o arrasto começar (sem captura ainda): o `pointerup` não chegou aqui. Quando o mouse volta com o botão já solto, é um "soltar".
+      if (e.pointerType === "mouse" && (e.buttons & 1) === 0) { aoSoltar(e); return; }
       const p = local(e);
       ponteiros.set(e.pointerId, p);
       if (ponteiros.size === 2 && pinca) {
@@ -164,7 +167,7 @@ export function useVistaQuadro(chavePref: string): VistaQuadro {
       if (arrasto && arrasto.id === e.pointerId) {
         const dx = p.x - arrasto.x, dy = p.y - arrasto.y;
         if (!arrasto.passou) {
-          if (Math.hypot(dx, dy) < LIMIAR_ARRASTO) return;
+          if (Math.hypot(dx, dy) < (e.pointerType === "mouse" ? LIMIAR_ARRASTO : LIMIAR_ARRASTO_TOQUE)) return;
           arrasto.passou = true;
           moveu = true;
           capturar(e.pointerId);

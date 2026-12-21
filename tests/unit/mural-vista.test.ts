@@ -242,7 +242,9 @@ const pct = () => container!.querySelector('[data-testid="mural-zoom-pct"]')!.te
 
 function ponteiro(el: Element, tipo: "pointerdown" | "pointermove" | "pointerup" | "pointercancel", x: number, y: number, init: Record<string, unknown> = {}) {
   act(() => {
-    el.dispatchEvent(new PointerEvent(tipo, { bubbles: true, cancelable: true, pointerId: 1, pointerType: "mouse", button: 0, isPrimary: true, clientX: x, clientY: y, ...init }));
+    // `buttons`: 1 = botão principal apertado (descida e movimento); 0 ao soltar. O `init` pode trocar (ex.: mouse que volta com o botão já solto).
+    const buttons = tipo === "pointerup" || tipo === "pointercancel" ? 0 : 1;
+    el.dispatchEvent(new PointerEvent(tipo, { bubbles: true, cancelable: true, pointerId: 1, pointerType: "mouse", button: 0, buttons, isPrimary: true, clientX: x, clientY: y, ...init }));
   });
 }
 function roda(deltaY: number, x: number, y: number, el: Element = alvo()) {
@@ -429,6 +431,51 @@ describe("Mural — quadro com zoom: arrastar, clique e pinça", () => {
     clicar(peca());
     expect(vista()).toEqual({ zoom: 1, x: 0, y: 0 });
     expect(aberturas).toEqual(["k1"]);
+  });
+
+  it("dedo: tremida de até 10 px ainda é toque (o clique chega); passou disso é arrasto", () => {
+    m.pref[CHAVE] = ["1", "0", "0"];
+    montar();
+    const dedo = { pointerType: "touch" };
+    ponteiro(peca(), "pointerdown", 100, 100, dedo);
+    ponteiro(peca(), "pointermove", 108, 100, dedo);
+    ponteiro(peca(), "pointerup", 108, 100, dedo);
+    clicar(peca());
+    expect(vista()).toEqual({ zoom: 1, x: 0, y: 0 });
+    expect(aberturas).toEqual(["k1"]);
+
+    ponteiro(peca(), "pointerdown", 100, 100, dedo);
+    ponteiro(peca(), "pointermove", 112, 100, dedo);
+    ponteiro(peca(), "pointerup", 112, 100, dedo);
+    clicar(peca());
+    expect(vista()).toEqual({ zoom: 1, x: 12, y: 0 });
+    expect(aberturas).toEqual(["k1"]); // engolido
+  });
+
+  it("mouse solto FORA da janela antes do arrasto começar: ao voltar sem o botão, a vista não anda atrás do cursor", () => {
+    m.pref[CHAVE] = ["1", "0", "0"];
+    montar();
+    ponteiro(peca(), "pointerdown", 100, 100);          // aperta…
+    // …solta fora da janela (o pointerup não chega aqui) e o mouse volta sem o botão apertado
+    ponteiro(peca(), "pointermove", 300, 100, { buttons: 0 });
+    ponteiro(peca(), "pointermove", 500, 100, { buttons: 0 });
+    expect(vista()).toEqual({ zoom: 1, x: 0, y: 0 });
+    expect(alvo().className).not.toContain("cursor-grabbing");
+    clicar(peca());
+    expect(aberturas).toEqual(["k1"]);                  // não houve arrasto: o clique é de verdade
+  });
+
+  it("mouse solto fora da janela DEPOIS de o arrasto começar (com captura) termina limpo", () => {
+    m.pref[CHAVE] = ["1", "0", "0"];
+    montar();
+    ponteiro(peca(), "pointerdown", 100, 100);
+    ponteiro(peca(), "pointermove", 160, 100);           // arrasto começou
+    expect(alvo().className).toContain("cursor-grabbing");
+    ponteiro(peca(), "pointermove", 220, 100, { buttons: 0 }); // voltou sem o botão
+    expect(alvo().className).not.toContain("cursor-grabbing");
+    expect(vista()).toEqual({ zoom: 1, x: 60, y: 0 });
+    ponteiro(peca(), "pointermove", 500, 100, { buttons: 0 });
+    expect(vista()).toEqual({ zoom: 1, x: 60, y: 0 });
   });
 
   it("o clique engolido só vale logo depois do arrasto (um Enter no teclado, bem depois, abre a peça)", () => {
