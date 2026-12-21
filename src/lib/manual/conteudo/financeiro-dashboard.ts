@@ -295,7 +295,8 @@ const DASHBOARD_LEADTIME: SecaoConteudoManual[] = [
     id: "para-que-serve",
     titulo: "O que a aba Leadtime mostra",
     intro: [
-      p("A aba Leadtime é uma tela de LEITURA: mostra quanto TEMPO cada produto leva em cada etapa — as médias por fase nos cartões e o detalhamento por item na tabela —, para encontrar onde o processo demora."),
+      p("A aba Leadtime é uma tela de LEITURA: mostra quanto TEMPO cada produto leva em cada etapa — as médias por fase nos cartões, o detalhamento por item e a tabela de SLA por produto e etapa —, para encontrar onde o processo demora."),
+      p("As metas (SLA ideal em dias) vêm direto de Config da Loja › Leadtime (e do SLA da Subcategoria 1 na etapa de Serviços configurada) — sem precisar cadastrar duas vezes."),
       p("Traz ainda o SLA por prestador de serviço: tempo médio, atrasos, entregas e taxa de defeito."),
     ],
   },
@@ -303,8 +304,25 @@ const DASHBOARD_LEADTIME: SecaoConteudoManual[] = [
     id: "como-usar",
     titulo: "Como ler esta aba",
     intro: [
-      p("Olhe as médias por fase nos cartões para achar a etapa mais lenta; desça para a tabela item × etapas para ver onde um produto específico parou."),
-      p("Um filtro global (coleção, subcoleção, lançamento — mostrado com o nome configurado em Cadastro › Atributos) move os cartões e a tabela JUNTOS — ajuste ali para comparar o mesmo recorte em toda a aba."),
+      p("Olhe as médias por fase nos cartões para achar a etapa mais lenta; desça para a seção \"SLA por produto e etapa\" para conferir os dias corridos de cada produto e baixar a planilha Excel."),
+      p("Um filtro global (coleção, subcoleção, lançamento — mostrado com o nome configurado em Cadastro › Atributos — e origem Interno / Acabado / Importado) move os cartões, o resumo e as tabelas JUNTOS — ajuste ali para comparar o mesmo recorte em toda a aba."),
+    ],
+    campos: [
+      { campo: "sla_resumo", rotulo: "Resumo por etapa (média e gargalos)", ajuda: [
+        p("Mostra, para cada etapa na origem e filtro ativos, quantos produtos passaram por ela, a média real em dias, o SLA ideal, o desvio médio (média − SLA, positivo = atraso) e a % no prazo."),
+        p("A lista vem ordenada pelo pior atraso médio (e depois menor % no prazo) e destaca em vermelho as etapas gargalo — para você enxergar imediatamente onde o fluxo está travando."),
+      ] },
+      { campo: "sla_tabela_produtos", rotulo: "Tabela por produto × etapa", ajuda: [
+        p("Lista cada produto (REF, Produto, Coleção), os dias corridos gastos em cada etapa na ordem do fluxo e o Total em dias. Células que ultrapassaram o SLA da etapa ganham destaque com ▲; passe o mouse para ver o SLA e o desvio em dias."),
+        p("Use a busca rápida por REF/produto/coleção e o filtro \"Só com atraso\" para focar nos itens atrasados. No rodapé ficam as linhas de Média (dias), SLA ideal (dias) e Desvio médio (dias) do recorte atual."),
+      ] },
+      { campo: "sla_exportar_excel", rotulo: "Exportar Excel", ajuda: [
+        { tipo: "passos", itens: [
+          "Ajuste os filtros desejados (coleção, subcoleção, lançamento, origem, busca ou \"Só com atraso\").",
+          "Clique em \"Exportar Excel\" no cabeçalho da seção SLA por produto e etapa.",
+          "O sistema baixa um arquivo no padrão leadtime-sla-AAAAMMDD-HHMM.xlsx (no fuso da loja) com 2 abas: \"SLA por produto\" (dias numéricos por etapa + Total + rodapé de Média, SLA ideal e Desvio médio) e \"Resumo por etapa\" (médias, % no prazo e coluna Gargalo Sim/Não).",
+        ] },
+      ] },
     ],
   },
 ];

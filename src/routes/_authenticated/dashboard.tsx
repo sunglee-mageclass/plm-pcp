@@ -51,6 +51,7 @@ import { useLancamentoOpcoes } from "@/hooks/useLancamentoOpcoes";
 import { nomeLancamento } from "@/lib/lancamentos-opcoes";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { RelatoriosTab } from "@/components/dashboard/relatorio/RelatoriosTab";
+import { LeadtimeSlaTabela } from "@/components/dashboard/LeadtimeSlaTabela";
 export const Route = createFileRoute("/_authenticated/dashboard")({
   component: () => (
     <ModuleGuard module="dashboard">
@@ -1771,6 +1772,16 @@ function LeadtimeTab() {
         {/* Onda B: heatmap larga → cartões por modelo (6 chips, pior no topo). Só interno (fluxo de
             6 fases); comprado tem fluxo curto já coberto pelos bullets. */}
         {!ehComprado && filtItens.length > 0 && <LeadtimeMobileCards itens={filtItens} lookup={lookup} slaServico={slaServico} />}
+        {/* Deploy D Item 5 (E2): SLA por produto × etapa + resumo de médias/gargalos + Exportar Excel. */}
+        {filtItens.length > 0 && (
+          <LeadtimeSlaTabela
+            itens={filtItens}
+            etapas={etapas}
+            slaServico={slaServico}
+            kanbanOrder={skel.data?.kanbanOrder}
+            origem={origem}
+          />
+        )}
         {vazioOrigem && (
           <p className="rounded-md border p-6 text-center text-sm text-muted-foreground">
             Sem dados de leadtime para {subOrigens.find((o) => o.key === origem)?.label} no filtro atual. As etapas populam conforme os modelos avançam.
@@ -1827,6 +1838,17 @@ function LeadtimeTab() {
           fluxo de desenvolvimento). Comprado tem fluxo curto — os bullets acima já o mostram por
           inteiro (Compra → CQ → Direc → Lançar); um heatmap de 6 fases mostraria só colunas vazias. */}
       {!ehComprado && filtItens.length > 0 && <LeadtimeHeatmap itens={filtItens} lookup={lookup} slaServico={slaServico} kanbanOrder={skel.data?.kanbanOrder} categorias={cats.data ?? []} />}
+
+      {/* Deploy D Item 5 (E2): SLA por produto × etapa + resumo de médias/gargalos + Exportar Excel. */}
+      {filtItens.length > 0 && (
+        <LeadtimeSlaTabela
+          itens={filtItens}
+          etapas={etapas}
+          slaServico={slaServico}
+          kanbanOrder={skel.data?.kanbanOrder}
+          origem={origem}
+        />
+      )}
 
       {vazioOrigem && (
         <p className="rounded-md border p-6 text-center text-sm text-muted-foreground">

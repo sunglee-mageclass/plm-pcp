@@ -16,6 +16,7 @@ import { nomeArquivoJson } from "@/lib/integracao/gerar-json";
 import { nomeArquivoFora } from "@/lib/import/fora";
 import { nomeArquivoRelatorioFotos } from "@/lib/import/fotos-cor/relatorio";
 import { nomeArquivoTemplate } from "@/lib/import/template";
+import { nomeArquivoLeadtimeSla } from "@/lib/leadtime-sla";
 
 const PADRAO_SEM_EXT = /^[a-z0-9]+(?:-[a-z0-9]+)*-\d{8}-\d{4}$/;
 const PADRAO_COM_EXT = /^[a-z0-9]+(?:-[a-z0-9]+)*-\d{8}-\d{4}\.[a-z0-9]+$/;
@@ -102,6 +103,7 @@ describe("todos os construtores de nome de arquivo do sistema seguem <tipo>-AAAA
     expect(nomeArquivoFora(agora, tz)).toBe("importacao-nao-importados-20261220-2215.xlsx");
     expect(nomeArquivoRelatorioFotos(agora, tz)).toBe("importacao-fotos-por-cor-20261220-2215.xlsx");
     expect(nomeArquivoTemplate(agora, tz)).toBe("modelo-importacao-20261220-2215.xlsx");
+    expect(nomeArquivoLeadtimeSla(agora, tz)).toBe("leadtime-sla-20261220-2215.xlsx");
   });
 });
 
@@ -128,6 +130,7 @@ describe("anti-drift — todo download em src/ usa o padrão central nomeArquivo
       "src/lib/auditoria/exportar.ts",
       "src/lib/import/template.ts",
       "src/lib/integracao/export.ts",
+      "src/lib/leadtime-sla.ts",
       "src/lib/relatorio/exportar.ts",
     ]);
     const encontrados = arquivosSrc
@@ -151,6 +154,7 @@ describe("anti-drift — todo download em src/ usa o padrão central nomeArquivo
       "src/lib/import/fora.ts",
       "src/lib/import/fotos-cor/relatorio.ts",
       "src/lib/import/template.ts",
+      "src/lib/leadtime-sla.ts",
     ];
     for (const rel of construtores) {
       const texto = readFileSync(join(raiz, rel), "utf8");
@@ -172,6 +176,7 @@ describe("anti-drift — todo download em src/ usa o padrão central nomeArquivo
       ["src/components/importar/fotos-cor/ResultadoFotosPorCor.tsx", /nomeArquivoRelatorioFotos\(/],
       ["src/routes/_authenticated/cadastro.importar.tsx", /nomeArquivoFora\(/],
       ["src/routes/_authenticated/cadastro.importar.tsx", /nomeArquivoTemplate\(/],
+      ["src/components/dashboard/LeadtimeSlaTabela.tsx", /nomeArquivoLeadtimeSla\(/],
     ];
     for (const [rel, rx] of pares) {
       const texto = readFileSync(join(raiz, rel), "utf8");
