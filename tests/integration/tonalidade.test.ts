@@ -133,10 +133,18 @@ describe.skipIf(!hasDb || !LOCAL)("Deploy C Item 2 — Cor apelido: Tonalidade (
       expect(JSON.stringify(aud.rows[0].dados)).toContain("escuro");
 
       // ACL: fn_cores_apelido_tonalidade e os 7 cores fechados para anon/authenticated/PUBLIC
+      // (_exportar_tecidos_core: aceita 5 args pré-Deploy D ou 6 args pós-Deploy D 900000)
+      const sigTecidoCore = (await um<{ sig: string }>(
+        c,
+        `SELECT coalesce(
+                  to_regprocedure('public._exportar_tecidos_core(uuid,text,text[],text[],integer,text)'),
+                  to_regprocedure('public._exportar_tecidos_core(uuid,text,text[],text[],integer)')
+                )::text AS sig`,
+      )).sig;
       for (const sig of [
         "public.fn_cores_apelido_tonalidade()",
         "public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer)",
-        "public._exportar_tecidos_core(uuid,text,text[],text[],integer)",
+        sigTecidoCore,
         "public._exportar_aviamentos_core(uuid,text,text,text[],text[],integer)",
         "public._relatorio_catalogo()",
         "public._relatorio_dim_sql(text)",
