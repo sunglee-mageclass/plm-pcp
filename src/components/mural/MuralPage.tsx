@@ -12,7 +12,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useMuralColecoes } from "@/hooks/useMuralColecoes";
 import { useMuralDados } from "@/hooks/useMuralDados";
 import { useUserPref } from "@/hooks/useUiPrefs";
-import { filtroDeChaves } from "@/lib/mural/filtro";
+import { filtroComTodas } from "@/lib/mural/filtro";
 import type { MuralCard } from "@/lib/mural/tipos";
 import { chaveDaVista } from "@/lib/mural/vista";
 
@@ -21,6 +21,7 @@ export type AbaMural = "quadro" | "aprovacoes";
 /**
  * A aba do quadro. O filtro de coleção é guardado por usuário (`filtro:mural:colecoes`, as CHAVES das coleções) e pode ter coleção que não existe mais: só o que está nas
  * opções vai para a leitura, e a pref NUNCA é regravada com o resultado (só quando a própria pessoa muda o filtro).
+ * Nada marcado = TODAS as coleções que o filtro oferece (uma faixa por coleção, na ordem do filtro); o convite só existe para a loja sem coleção nenhuma.
  */
 function AbaQuadro() {
   const colecoes = useMuralColecoes();
@@ -29,7 +30,7 @@ function AbaQuadro() {
   const [mostrarReprovados, setMostrarReprovados] = useState(false);
 
   const opcoes = colecoes.opcoes;
-  const { chaves, filtro } = useMemo(() => filtroDeChaves(guardadas, opcoes ?? []), [guardadas, opcoes]);
+  const { chaves, filtro } = useMemo(() => filtroComTodas(guardadas, opcoes ?? []), [guardadas, opcoes]);
   const dados = useMuralDados(filtro, mostrarReprovados);
 
   // A peça aberta guarda só o ID: o card vem SEMPRE da leitura de agora (outra pessoa pode salvar com o painel aberto) e, se ele sumir, o painel fecha.
@@ -41,11 +42,13 @@ function AbaQuadro() {
   const aberta = useMemo(() => (abertaId && entrada ? entrada.cards.find((c) => c.id === abertaId) ?? null : null), [abertaId, entrada]);
   useEffect(() => { if (abertaId && entrada && !aberta) setAbertaId(null); }, [abertaId, entrada, aberta]);
 
-  // Ordem importa: erro e carregamento vêm ANTES do convite (quem tem filtro guardado nunca vê o convite piscar) e `pronto` só com a leitura concluída (`entrada !== null`).
+  // Ordem importa: erro e carregamento vêm ANTES do convite (a lista de opções só vale com `opcoes !== null`: `null` é "ainda não sei", nunca "loja sem coleção") e `pronto`
+  // só com a leitura concluída (`entrada !== null`).
+  const lojaSemColecao = opcoes !== null && opcoes.length === 0;
   const estado: EstadoQuadro =
     colecoes.erro || dados.erro ? "erro"
     : colecoes.carregando ? "carregando"
-    : chaves.length === 0 ? "convite"
+    : lojaSemColecao ? "convite"
     : dados.carregando || dados.entrada === null ? "carregando"
     : "pronto";
 
@@ -65,7 +68,7 @@ function AbaQuadro() {
         mostrarReprovados={mostrarReprovados}
         onMostrarReprovados={setMostrarReprovados}
       />
-      <MuralQuadro estado={estado} faixas={dados.faixas} mostrarDatas={mostrarDatas} chavePref={chaveDaVista(chaves)} onAbrirPeca={abrirPeca} onTentarDeNovo={tentarDeNovo} />
+      <MuralQuadro estado={estado} faixas={dados.faixas} mostrarDatas={mostrarDatas} chavePref={chaveDaVista(chaves)} onAbrirPeca={abrirPeca} selecionadaId={aberta?.id ?? null} onTentarDeNovo={tentarDeNovo} />
       {entrada && <MuralPecaSheet card={aberta} entrada={entrada} onFechar={fecharPeca} />}
     </div>
   );

@@ -10,7 +10,7 @@ import type { OrigemMural, MuralColecao } from "@/lib/mural/tipos";
 export type MuralCabecalhoProps = {
   /** As coleções que o filtro pode escolher (cadastradas e só em texto). */
   opcoes: readonly MuralColecao[];
-  /** As chaves escolhidas que ainda existem. */
+  /** As chaves escolhidas que ainda existem. Vazia = nada marcado = o quadro mostra TODAS as coleções. */
   selecionadas: readonly string[];
   onSelecionar: (chaves: string[]) => void;
   mostrarDatas: boolean;
@@ -59,7 +59,7 @@ export function MuralCabecalho({ opcoes, selecionadas, onSelecionar, mostrarData
         <FilterButton
           filters={[{ label: "Coleção", value: [...selecionadas], onChange: onSelecionar, options: opcoes.map((o) => ({ id: o.chave, nome: o.nome })) }]}
         />
-        <span className="text-sm text-muted-foreground">{nomes.length > 0 ? `Coleção: ${nomes.join(" · ")}` : "Nenhuma coleção marcada"}</span>
+        <span className="text-sm text-muted-foreground">{nomes.length > 0 ? `Coleção: ${nomes.join(" · ")}` : "Coleção: todas"}</span>
         <Interruptor id="mural-mostrar-datas" rotulo="Mostrar datas nas peças" marcado={mostrarDatas} onMudar={onMostrarDatas} />
         <Interruptor id="mural-mostrar-reprovados" rotulo="Mostrar reprovados" marcado={mostrarReprovados} onMudar={onMostrarReprovados} />
       </div>

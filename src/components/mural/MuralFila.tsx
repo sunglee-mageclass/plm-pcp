@@ -1,13 +1,17 @@
 // Mural — uma FILA: as peças de um mesmo tecido (ou Acabado / Importado / Sem tecido) dentro de um grupo do lançamento. Desenho § 5.2 item 5–6.
 // As vagas e o "+ vaga" do fim da fila entram na Parte 2.
+// As peças ficam numa grade de 5 colunas (a largura de uma peça, `w-20` = 5rem): da 6ª peça em diante a fila quebra para a linha de baixo. A largura do bloco (`MuralBloco`) cabe as 5 colunas.
 import { MuralPeca } from "@/components/mural/MuralPeca";
 import type { FilaMural, MuralCard } from "@/lib/mural/tipos";
+
+/** Quantas peças cabem por linha na fila de um lançamento. */
+export const PECAS_POR_LINHA = 5;
 
 export function MuralFila({ fila, mostrarDatas, onAbrirPeca }: { fila: FilaMural; mostrarDatas: boolean; onAbrirPeca?: (card: MuralCard) => void }) {
   return (
     <div data-mural-fila={fila.chave} className="flex flex-col gap-1">
       <p title={fila.nome} className="truncate text-[11px] font-medium text-muted-foreground">{fila.nome}</p>
-      <div className="flex flex-wrap gap-1.5">
+      <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${PECAS_POR_LINHA}, 5rem)` }}>
         {fila.cards.map((c) => <MuralPeca key={c.id} card={c} mostrarDatas={mostrarDatas} onAbrir={onAbrirPeca} />)}
       </div>
     </div>

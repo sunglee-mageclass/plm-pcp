@@ -1,5 +1,6 @@
 // Mural — o BLOCO de um lançamento ("Lançamento <nome>" + a data) com os 2 grupos: NOVIDADES (versão 1, tom verde) e REPETIÇÕES (versão 2 em diante, tom vermelho).
 // Os dois grupos aparecem sempre (um lançamento sem peça dá lugar às vagas, como a parede). Desenho § 5.2 itens 3–5.
+// Largura = 5 peças por linha (`MuralFila`): 5 × 5rem (a peça, `w-20`) + 4 × 0,375rem (o espaço `gap-1.5`) = 26,5rem. Mexeu na peça, na grade ou no espaço: mexa aqui junto.
 import { MuralFila } from "@/components/mural/MuralFila";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { TONE_BG, TONE_FG, type Tone } from "@/lib/chart-colors";
@@ -30,7 +31,7 @@ function MuralGrupo({ tipo, grupo, mostrarDatas, onAbrirPeca }: { tipo: keyof ty
 export function MuralBloco({ bloco, mostrarDatas, onAbrirPeca }: { bloco: BlocoMural } & Props) {
   const data = diaMes(bloco.data);
   return (
-    <section data-mural-bloco={bloco.chave} className="flex w-[17rem] shrink-0 flex-col gap-2">
+    <section data-mural-bloco={bloco.chave} className="flex w-[26.5rem] shrink-0 flex-col gap-2">
       <header style={{ backgroundColor: TONE_BG.info, color: TONE_FG.info }} className="flex items-baseline justify-between gap-2 rounded px-2 py-1.5">
         <h4 className="text-sm font-semibold">{bloco.titulo}</h4>
         {data && <span className="text-xs font-medium">{data}</span>}

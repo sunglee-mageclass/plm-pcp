@@ -80,7 +80,11 @@ export function prefParaVista(p: readonly string[]): Vista | null {
   return { zoom: limitarZoom(n[0]), x: n[1], y: n[2] };
 }
 
-/** A chave da preferência: "vista:" + as chaves das coleções do filtro, em ordem (a mesma seleção marcada em outra ordem é a mesma vista). */
+/**
+ * A chave da preferência: "vista:" + as chaves das coleções do filtro, em ordem (a mesma seleção marcada em outra ordem é a mesma vista).
+ * Nada marcado = o quadro mostra TODAS as coleções: a chave é fixa, "vista:todas" (não muda quando uma coleção nova aparece).
+ */
 export function chaveDaVista(chavesColecoes: readonly string[]): string {
+  if (chavesColecoes.length === 0) return "vista:todas";
   return `vista:${[...chavesColecoes].sort().join(",")}`;
 }

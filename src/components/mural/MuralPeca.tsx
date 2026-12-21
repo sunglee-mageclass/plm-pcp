@@ -1,6 +1,6 @@
 // Mural — a PEÇA (um card do Planejamento no quadro). Desenho § 5.3: foto pela hierarquia (fonte no canto inferior direito), tag de origem INT/PA/PI no canto superior
 // esquerdo, REF em destaque amarelo, "Lanç. dd/mm" (a data REAL vence a prevista e leva o selo "real"), "Lacre dd/mm" ou "sem lacre", selo ↻ vN nas repetições e
-// borda vermelha quando há pedido de troca pendente.
+// borda vermelha quando há pedido de troca pendente, borda azul (primary) quando é a peça aberta no painel lateral.
 // Fluxo normal (flex): a peça nunca é posicionada na mão no quadro. Só os selos (tag, ↻ vN) sobrepõem a PRÓPRIA peça.
 import { MuralFoto } from "@/components/mural/MuralFoto";
 import { MURAL_TAG, TONE_BG, TONE_FG } from "@/lib/chart-colors";
@@ -40,6 +40,8 @@ export function MuralPeca({ card, mostrarDatas, pendente = false, onAbrir }: Mur
       onClick={() => onAbrir?.(card)}
       className={cn(
         "relative flex w-20 shrink-0 flex-col gap-0.5 rounded-md border-2 bg-card p-0.5 text-left shadow-sm transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        // peça aberta no painel lateral: a marca (`data-selecionada`) é posta pelo quadro direto no DOM (não por prop: abrir o painel não pode redesenhar as peças)
+        "data-[selecionada=true]:border-primary",
         pendente ? "border-destructive" : "border-border",
       )}
     >

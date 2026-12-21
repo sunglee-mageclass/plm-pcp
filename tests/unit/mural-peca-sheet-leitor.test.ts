@@ -372,6 +372,62 @@ describe("Mural — abrir e fechar o painel não redesenha as peças", () => {
   });
 });
 
+describe("Mural — a peça aberta ganha a borda azul sem redesenhar as peças (7c, item 5)", () => {
+  const tres = () => carregou(entrada([card(), card({ id: "k2", ref: "2000" }), card({ id: "k3", ref: "3000" })]));
+  const marcadas = () => Array.from(container!.querySelectorAll("button[data-mural-peca][data-selecionada='true']")).map((e) => e.getAttribute("data-mural-peca"));
+
+  it("a peça leva a classe que pinta a borda de primary quando marcada (token, nada de cor solta)", () => {
+    tres();
+    pagina(false);
+    const classe = pecaDoQuadro("k1").className;
+    expect(classe).toContain("data-[selecionada=true]:border-primary");
+    expect(classe).toContain("border-2");
+  });
+
+  it("abrir marca SÓ a peça aberta; trocar de peça move a marca; fechar tira — sem redesenhar nenhuma peça", () => {
+    tres();
+    pagina(false);
+    const iniciais = m.rendersPeca.length;
+    expect(marcadas()).toEqual([]);
+
+    act(() => { pecaDoQuadro("k2").click(); });
+    expect(marcadas()).toEqual(["k2"]);
+    expect(pecaDoQuadro("k2").getAttribute("data-selecionada")).toBe("true");
+
+    act(() => { porTexto(dialogo()!, "button", "Close")!.click(); });
+    expect(marcadas()).toEqual([]);
+    act(() => { pecaDoQuadro("k3").click(); });
+    expect(marcadas()).toEqual(["k3"]);
+    act(() => { porTexto(dialogo()!, "button", "Close")!.click(); });
+    expect(marcadas()).toEqual([]);
+
+    expect(m.rendersPeca.length).toBe(iniciais); // a restrição: abrir/fechar não re-renderiza as peças
+  });
+
+  it("a marca sobrevive a uma releitura que muda a peça de lugar (o botão é outro, a borda continua)", () => {
+    tres();
+    pagina(false);
+    act(() => { pecaDoQuadro("k2").click(); });
+    const antigo = pecaDoQuadro("k2");
+    // outra pessoa move o card k2 para o lançamento 2: o botão da peça é desenhado de novo noutro bloco
+    carregou(entrada([card(), card({ id: "k2", ref: "2000", semana: "2" }), card({ id: "k3", ref: "3000" })]));
+    act(() => { (container!.querySelector("#mural-mostrar-reprovados") as HTMLElement).click(); }); // a aba redesenha com a leitura nova
+    expect(pecaDoQuadro("k2")).not.toBe(antigo);
+    expect(marcadas()).toEqual(["k2"]);
+    expect(dialogo()).not.toBeNull();
+  });
+
+  it("peça aberta que sumiu da leitura: o painel fecha e a marca não fica pendurada", () => {
+    tres();
+    pagina(false);
+    act(() => { pecaDoQuadro("k2").click(); });
+    carregou(entrada([card(), card({ id: "k3", ref: "3000" })]));
+    act(() => { (container!.querySelector("#mural-mostrar-reprovados") as HTMLElement).click(); });
+    expect(dialogo()).toBeNull();
+    expect(marcadas()).toEqual([]);
+  });
+});
+
 describe("Mural — datas puras (formatar.ts)", () => {
   it("dataBrTexto corta o texto AAAA-MM-DD: o dia nunca anda com o fuso", () => {
     expect(dataBrTexto("2026-01-01")).toBe("01/01/2026");

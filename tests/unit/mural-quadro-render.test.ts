@@ -19,7 +19,7 @@ const m = vi.hoisted(() => ({
   dados: { faixas: [] as unknown[], entrada: null as unknown, carregando: false, erro: false, tentarDeNovo: () => {} },
   chamadasDados: [] as Array<[unknown, boolean]>,
   colecoes: { opcoes: null as unknown, carregando: false, erro: false, tentarDeNovo: () => {} },
-  pref: { valor: [] as string[], gravacoes: [] as string[][] },
+  pref: { valor: [] as string[], gravacoes: [] as string[][], chamadas: [] as string[][] },
 }));
 
 vi.mock("@/hooks/useSignedUrl", () => ({
@@ -33,7 +33,7 @@ vi.mock("@/hooks/useMuralDados", () => ({
 }));
 vi.mock("@/hooks/useMuralColecoes", () => ({ useMuralColecoes: () => m.colecoes }));
 vi.mock("@/hooks/useUiPrefs", () => ({
-  useUserPref: () => [m.pref.valor, (v: string[]) => { m.pref.gravacoes.push(v); }],
+  useUserPref: (tipo: string, tela: string, chave: string) => { m.pref.chamadas.push([tipo, tela, chave]); return [m.pref.valor, (v: string[]) => { m.pref.gravacoes.push(v); }]; },
 }));
 vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ user: { id: "u1" }, canView: () => true, canEdit: () => true, session: null, loading: false }) }));
 vi.mock("@/hooks/useActiveTenantId", () => ({
@@ -115,7 +115,7 @@ const imgs = () => Array.from(container!.querySelectorAll("img")) as HTMLImageEl
 beforeEach(() => {
   (globalThis as any).IntersectionObserver = IOFalso;
   io.modo = "imediato"; io.instancias.length = 0;
-  m.assinadas.length = 0; m.chamadasDados.length = 0; m.pref.gravacoes.length = 0;
+  m.assinadas.length = 0; m.chamadasDados.length = 0; m.pref.gravacoes.length = 0; m.pref.chamadas.length = 0;
   m.pref.valor = ["id:c1"];
   Object.assign(m.colecoes, { opcoes: [COLECAO], carregando: false, erro: false, tentarDeNovo: () => {} });
   Object.assign(m.dados, { faixas: [], entrada: null, carregando: false, erro: false, tentarDeNovo: () => {} });
@@ -165,7 +165,8 @@ describe("Mural — quadro (Task 4)", () => {
     carregou(entrada([card({ fotosReferencia: ["loja/ref-1.jpg", "loja/ref-2.jpg"] })]));
     pagina();
     expect(texto()).toContain("FEVEREIRO & MARÇO");
-    expect(texto()).toContain("do card REF 1234");
+    expect(texto()).not.toContain("do card REF 1234"); // a legenda saiu (7c); a REF fica no title e no alt
+    expect(container!.querySelector("[data-mural-referencia='loja/ref-1.jpg']")!.getAttribute("title")).toBe("do card REF 1234");
     const srcs = imgs().map((i) => i.getAttribute("src"));
     expect(srcs).toContain("https://assinada/modelos/loja/ref-1.jpg");
     expect(srcs).toContain("https://assinada/modelos/loja/ref-2.jpg");
@@ -191,12 +192,13 @@ describe("Mural — quadro (Task 4)", () => {
     expect(texto()).not.toContain("Escolha uma coleção");
   });
 
-  it("sem coleção escolhida mostra o convite para escolher", () => {
+  it("sem coleção marcada mostra TODAS as coleções (nunca o convite); o convite só vale para a loja sem coleção nenhuma", () => {
     m.pref.valor = [];
+    carregou(entrada([card()]));
     pagina();
-    expect(texto()).toContain("Escolha uma coleção");
+    expect(texto()).not.toContain("Escolha uma coleção");
     expect(texto()).not.toContain("Tentar de novo");
-    expect(container!.querySelectorAll("[data-mural-ancora]").length).toBe(0);
+    expect(container!.querySelectorAll("[data-mural-ancora]").length).toBeGreaterThan(0);
   });
 });
 
@@ -389,5 +391,346 @@ describe("Mural — leitura em andamento não mexe no quadro (Task 4, Minor 1 e 
     await terminar();
     expect(botao().textContent).toBe("Tentar de novo");
     expect(botao().disabled).toBe(false);
+  });
+});
+
+// ───────────────────────── Correção 7c (achados do dono na prévia da Parte 1) ─────────────────────────
+const COLECAO2: MuralColecao = { chave: "id:c2", id: "c2", nome: "WINTER 27", tipo: "poder_venda", semanasSoltas: [], datasSoltas: {} };
+const COLECAO_TXT: MuralColecao = { chave: "txt:Verão antigo", id: null, nome: "Verão antigo", tipo: null, semanasSoltas: [], datasSoltas: {} };
+const SUB2: MuralSubcolecao = { id: "s2", colecaoId: "c2", nome: "Winter 1", ordem: 1, semanas: ["1"], datas: { "1": "2026-06-10" }, dataPadrao: null };
+const entradaDuas = () => entrada(
+  [card(), card({ id: "k9", ref: "9000", colecaoChave: "id:c2", subcolecao: "Winter 1" })],
+  { colecoes: [COLECAO, COLECAO2], subcolecoes: [SUB, SUB2] },
+);
+const ultimoFiltro = () => m.chamadasDados[m.chamadasDados.length - 1][0];
+const faixasNaTela = () => Array.from(container!.querySelectorAll('[data-mural-tipo="faixa"]')).map((e) => e.getAttribute("data-mural-ancora"));
+
+describe("Mural — sem coleção marcada = TODAS (7c, item 1)", () => {
+  it("sem marcação: uma faixa por coleção do filtro, na ordem em que o filtro as lista, e a leitura recebe TODAS", () => {
+    m.pref.valor = [];
+    Object.assign(m.colecoes, { opcoes: [COLECAO, COLECAO2, COLECAO_TXT] });
+    carregou(entradaDuas());
+    pagina();
+    expect(ultimoFiltro()).toEqual({ colecaoIds: ["c1", "c2"], textos: ["Verão antigo"] });
+    expect(faixasNaTela().slice(0, 2)).toEqual(["faixa:id:c1", "faixa:id:c2"]);
+    expect(texto()).toContain("FALL 27");
+    expect(texto()).toContain("WINTER 27");
+    expect(texto()).not.toContain("Escolha uma coleção");
+  });
+
+  it("o texto ao lado do filtro diz 'Coleção: todas'; marcando uma, diz o nome dela", () => {
+    m.pref.valor = [];
+    Object.assign(m.colecoes, { opcoes: [COLECAO, COLECAO2] });
+    carregou(entradaDuas());
+    pagina();
+    expect(texto()).toContain("Coleção: todas");
+    expect(texto()).not.toContain("Nenhuma coleção marcada");
+    act(() => { root?.unmount(); });
+    container!.remove();
+    m.pref.valor = ["id:c2"];
+    pagina();
+    expect(texto()).toContain("Coleção: WINTER 27");
+    expect(texto()).not.toContain("Coleção: todas");
+  });
+
+  it("marcar coleções continua restringindo a leitura a elas", () => {
+    m.pref.valor = ["id:c2"];
+    Object.assign(m.colecoes, { opcoes: [COLECAO, COLECAO2, COLECAO_TXT] });
+    carregou(entradaDuas());
+    pagina();
+    expect(ultimoFiltro()).toEqual({ colecaoIds: ["c2"], textos: [] });
+  });
+
+  it("'todas' NUNCA é gravada na preferência (só a escolha da própria pessoa é)", () => {
+    m.pref.valor = [];
+    Object.assign(m.colecoes, { opcoes: [COLECAO, COLECAO2] });
+    carregou(entradaDuas());
+    pagina();
+    expect(m.pref.gravacoes).toEqual([]);
+    expect(m.pref.chamadas.filter(([tipo, , chave]) => tipo === "filtro" && chave === "colecoes").length).toBeGreaterThan(0);
+  });
+
+  it("a vista guardada de 'todas' tem chave própria e estável: 'vista:todas'; com marcação, 'vista:' + as chaves", () => {
+    m.pref.valor = [];
+    Object.assign(m.colecoes, { opcoes: [COLECAO, COLECAO2] });
+    carregou(entradaDuas());
+    pagina();
+    expect(m.pref.chamadas).toContainEqual(["ui", "mural", "vista:todas"]);
+    act(() => { root?.unmount(); });
+    container!.remove();
+    m.pref.chamadas.length = 0;
+    m.pref.valor = ["id:c2", "id:c1"];
+    pagina();
+    expect(m.pref.chamadas).toContainEqual(["ui", "mural", "vista:id:c1,id:c2"]);
+    expect(m.pref.chamadas).not.toContainEqual(["ui", "mural", "vista:todas"]);
+  });
+
+  it("coleção nova entre as opções NÃO muda a chave da vista de 'todas'", () => {
+    m.pref.valor = [];
+    Object.assign(m.colecoes, { opcoes: [COLECAO] });
+    carregou(entrada([card()]));
+    pagina();
+    const antes = m.pref.chamadas.filter(([t]) => t === "ui").map((c) => c[2]);
+    act(() => { root?.unmount(); });
+    container!.remove();
+    m.pref.chamadas.length = 0;
+    Object.assign(m.colecoes, { opcoes: [COLECAO, COLECAO2] });
+    carregou(entradaDuas());
+    pagina();
+    const depois = m.pref.chamadas.filter(([t]) => t === "ui").map((c) => c[2]);
+    expect(new Set(antes)).toEqual(new Set(["vista:todas"]));
+    expect(new Set(depois)).toEqual(new Set(["vista:todas"]));
+  });
+
+  it("a loja sem coleção nenhuma (lista CARREGADA e vazia) mostra 'Nenhuma coleção cadastrada.' e não lê nada", () => {
+    m.pref.valor = [];
+    Object.assign(m.colecoes, { opcoes: [] });
+    pagina();
+    expect(texto()).toContain("Nenhuma coleção cadastrada.");
+    expect(texto()).not.toContain("Escolha uma coleção");
+    expect(texto()).not.toContain("Tentar de novo");
+    expect(container!.querySelectorAll("[data-mural-ancora]").length).toBe(0);
+    expect(ultimoFiltro()).toEqual({ colecaoIds: [], textos: [] });
+  });
+
+  it("lista de opções ainda sem dado (null) NUNCA vira 'Nenhuma coleção cadastrada.'", () => {
+    Object.assign(m.colecoes, { opcoes: null, carregando: true });
+    pagina();
+    expect(texto()).not.toContain("Nenhuma coleção cadastrada.");
+    expect(texto()).toContain("Carregando");
+  });
+
+  it("filtro guardado só com coleção que não existe mais: mostra todas (e não regrava a preferência)", () => {
+    m.pref.valor = ["id:apagada"];
+    Object.assign(m.colecoes, { opcoes: [COLECAO, COLECAO2] });
+    carregou(entradaDuas());
+    pagina();
+    expect(ultimoFiltro()).toEqual({ colecaoIds: ["c1", "c2"], textos: [] });
+    expect(texto()).toContain("Coleção: todas");
+    expect(m.pref.gravacoes).toEqual([]);
+  });
+});
+
+describe("Mural — lançamento com 5 colunas de peças (7c, item 2)", () => {
+  const seis = () => Array.from({ length: 6 }, (_, i) => card({ id: `p${i + 1}`, ref: `${100 + i}` }));
+  const grade = () => container!.querySelector<HTMLElement>("[data-mural-fila] > div")!;
+  const colunasDe = (el: HTMLElement) => { const t = el.style.gridTemplateColumns; return { n: Number(/repeat\((\d+),/.exec(t)?.[1] ?? 0), t }; };
+
+  it("a fila é uma grade de 5 colunas da largura da peça: 6 peças dão 2 linhas, 5 dão 1", () => {
+    carregou(entrada(seis()));
+    pagina();
+    const g = grade();
+    expect(g.className).toContain("grid");
+    expect(g.className).not.toContain("flex-wrap");
+    expect(colunasDe(g).t).toBe("repeat(5, 5rem)");
+    expect(g.querySelectorAll(":scope > button[data-mural-peca]").length).toBe(6);
+    expect(Math.ceil(g.children.length / colunasDe(g).n)).toBe(2);
+    act(() => { root?.unmount(); });
+    container!.remove();
+    carregou(entrada(seis().slice(0, 5)));
+    pagina();
+    expect(Math.ceil(grade().children.length / colunasDe(grade()).n)).toBe(1);
+  });
+
+  it("a peça tem a largura da coluna (w-20 = 5rem) e o bloco cabe exatamente as 5 colunas com o espaçamento (26,5rem)", () => {
+    carregou(entrada(seis()));
+    pagina();
+    expect(container!.querySelector("button[data-mural-peca]")!.className).toContain("w-20");
+    const bloco = container!.querySelector<HTMLElement>("[data-mural-bloco]")!;
+    expect(bloco.className).toContain("w-[26.5rem]");
+    expect(bloco.className).not.toContain("w-[17rem]");
+    expect(grade().className).toContain("gap-1.5"); // 5 × 5rem + 4 × 0,375rem = 26,5rem
+  });
+});
+
+describe("Mural — fotos de referência: altura fixa e grade que se ajusta (7c, item 4)", () => {
+  const cardComRefs = (n: number) => card({ fotosReferencia: Array.from({ length: n }, (_, i) => `loja/r${i + 1}.jpg`) });
+  const area = () => container!.querySelector<HTMLElement>("[data-mural-referencias]")!;
+  const trilhas = (t: string) => Number(/repeat\((\d+),/.exec(t)?.[1] ?? 0);
+
+  it.each([[1, 1, 1], [2, 2, 1], [4, 2, 2], [7, 3, 3], [10, 4, 3]])("%i foto(s): %i coluna(s) × %i linha(s), todas dentro da MESMA altura fixa de 12rem", (n, colunas, linhas) => {
+    carregou(entrada([cardComRefs(n)]));
+    pagina();
+    const a = area();
+    expect(a.className).toContain("h-48"); // 12rem, igual em todo painel
+    expect(trilhas(a.style.gridTemplateColumns)).toBe(colunas);
+    expect(trilhas(a.style.gridTemplateRows)).toBe(linhas);
+    expect(a.querySelectorAll("figure").length).toBe(n);
+    for (const f of Array.from(a.querySelectorAll("figure"))) expect(f.className).toContain("h-full"); // cada foto ocupa a célula (a altura / linhas)
+    expect(a.className).not.toContain("overflow-y"); // nunca cria rolagem
+  });
+
+  it("não há legenda: nenhum figcaption e nenhum texto 'do card REF'; a REF fica no title e no alt", () => {
+    carregou(entrada([cardComRefs(2), card({ id: "k2", ref: null, fotosReferencia: ["loja/sem-ref.jpg"] })]));
+    pagina();
+    expect(container!.querySelectorAll("figcaption").length).toBe(0);
+    expect(texto()).not.toContain("do card REF");
+    const f1 = container!.querySelector("[data-mural-referencia='loja/r1.jpg']")!;
+    expect(f1.getAttribute("title")).toBe("do card REF 1234");
+    expect(container!.querySelector("[data-mural-referencia='loja/sem-ref.jpg']")!.getAttribute("title")).toBe("do card sem REF");
+    expect(imgs().map((i) => i.getAttribute("alt"))).toContain("Foto de referência do card REF 1234");
+  });
+
+  it("painel sem referência: a MESMA altura fixa, com o texto de antes centralizado", () => {
+    carregou(entrada([card()]));
+    pagina();
+    const vazio = Array.from(container!.querySelectorAll("p")).find((p) => (p.textContent ?? "").includes("Sem fotos de referência"))!;
+    expect(vazio).toBeDefined();
+    expect(vazio.className).toContain("h-48");
+    expect(vazio.className).toMatch(/items-center/);
+    expect(vazio.className).toMatch(/justify-center/);
+    expect(vazio.className).toContain("text-center");
+  });
+
+  it("linhasDaGrade: ceil(n / colunas); colunasDaGrade segue exportada com o mesmo contrato", async () => {
+    const { linhasDaGrade } = await import("@/components/mural/MuralReferencias");
+    expect([1, 2, 4, 5, 7, 10, 40].map(linhasDaGrade)).toEqual([1, 1, 2, 2, 3, 3, 7]);
+    expect(linhasDaGrade(0)).toBe(1);
+    expect([1, 4, 5, 40].map(colunasDaGrade)).toEqual([1, 2, 3, 6]);
+  });
+});
+
+// ── tela cheia ──
+const tc = { el: null as Element | null, pedidas: [] as Element[], saidas: 0 };
+const caixa = () => container!.querySelector<HTMLElement>("[data-mural-caixa]")!;
+const botaoTela = () => container!.querySelector<HTMLButtonElement>('button[aria-label="Tela cheia"], button[aria-label="Sair da tela cheia"]')!;
+const avisarMudanca = () => act(() => { document.dispatchEvent(new Event("fullscreenchange")); });
+const tecla = (key: string, prevenida = false) => act(() => {
+  const e = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+  if (prevenida) e.preventDefault();
+  document.dispatchEvent(e);
+});
+/** `com` = o navegador entende tela cheia; `sem` = não existe `requestFullscreen` (iPhone); `rejeita` = existe mas o navegador recusa. */
+function preparaTelaCheia(modo: "com" | "sem" | "rejeita" = "com") {
+  tc.el = null; tc.pedidas.length = 0; tc.saidas = 0;
+  Object.defineProperty(document, "fullscreenElement", { configurable: true, get: () => tc.el });
+  Object.defineProperty(document, "exitFullscreen", { configurable: true, writable: true, value: () => { tc.saidas += 1; tc.el = null; return Promise.resolve(); } });
+  Object.defineProperty(document.documentElement, "requestFullscreen", {
+    configurable: true, writable: true,
+    value: modo === "sem" ? undefined : function (this: Element) { tc.pedidas.push(this); return modo === "rejeita" ? Promise.reject(new Error("recusado")) : Promise.resolve(); },
+  });
+}
+afterEach(() => {
+  delete (document as any).fullscreenElement;
+  delete (document as any).exitFullscreen;
+  delete (document.documentElement as any).requestFullscreen;
+});
+
+describe("Mural — botão de tela cheia (7c, item 3)", () => {
+  const abrirQuadro = () => { carregou(entrada([card()])); pagina(); };
+
+  it("a barra tem o botão 'Tela cheia' (aria-label e title); começa desligado, com a caixa no fluxo normal", () => {
+    preparaTelaCheia();
+    abrirQuadro();
+    const b = botaoTela();
+    expect(b.getAttribute("aria-label")).toBe("Tela cheia");
+    expect(b.getAttribute("title")).toBe("Tela cheia");
+    expect(b.closest('[role="toolbar"]')).not.toBeNull();
+    expect(caixa().getAttribute("data-tela-cheia")).toBe("false");
+    expect(caixa().className).not.toContain("fixed");
+  });
+
+  it("clicar liga: a caixa ocupa a tela toda (acima do topo, abaixo do painel da peça) e pede tela cheia do DOCUMENTO inteiro", () => {
+    preparaTelaCheia();
+    abrirQuadro();
+    act(() => { botaoTela().click(); });
+    expect(caixa().getAttribute("data-tela-cheia")).toBe("true");
+    for (const c of ["fixed", "inset-0", "bg-background", "z-40"]) expect(caixa().className).toContain(c);
+    expect(tc.pedidas).toEqual([document.documentElement]); // o documento, NÃO o quadro: o painel da peça (portal no body) tem de abrir por cima
+    expect(botaoTela().getAttribute("aria-label")).toBe("Sair da tela cheia");
+    expect(botaoTela().getAttribute("title")).toBe("Sair da tela cheia");
+    const janela = container!.querySelector<HTMLElement>('[data-testid="mural-quadro"]')!;
+    expect(janela.className).toContain("h-full");
+    expect(janela.className).not.toContain("h-[75vh]");
+  });
+
+  it("o navegador sair da tela cheia (Esc → fullscreenchange com fullscreenElement nulo) desliga o modo", () => {
+    preparaTelaCheia();
+    abrirQuadro();
+    act(() => { botaoTela().click(); });
+    tc.el = document.documentElement;
+    avisarMudanca(); // entrou: continua ligado
+    expect(caixa().getAttribute("data-tela-cheia")).toBe("true");
+    tc.el = null;
+    avisarMudanca(); // saiu pelo Esc do navegador
+    expect(caixa().getAttribute("data-tela-cheia")).toBe("false");
+    expect(caixa().className).not.toContain("fixed");
+    expect(botaoTela().getAttribute("aria-label")).toBe("Tela cheia");
+  });
+
+  it("sem requestFullscreen no navegador (iPhone): o modo liga mesmo assim, só a caixa ocupa a janela", () => {
+    preparaTelaCheia("sem");
+    abrirQuadro();
+    act(() => { botaoTela().click(); });
+    expect(caixa().getAttribute("data-tela-cheia")).toBe("true");
+    expect(tc.pedidas).toEqual([]);
+  });
+
+  it("o navegador recusar o pedido não derruba o modo (e não sobra erro solto)", async () => {
+    preparaTelaCheia("rejeita");
+    abrirQuadro();
+    await act(async () => { botaoTela().click(); await Promise.resolve(); });
+    expect(tc.pedidas.length).toBe(1);
+    expect(caixa().getAttribute("data-tela-cheia")).toBe("true");
+  });
+
+  it("clicar de novo desliga e sai da tela cheia do navegador (só se ele estiver em tela cheia)", () => {
+    preparaTelaCheia();
+    abrirQuadro();
+    act(() => { botaoTela().click(); });
+    tc.el = document.documentElement;
+    act(() => { botaoTela().click(); });
+    expect(caixa().getAttribute("data-tela-cheia")).toBe("false");
+    expect(tc.saidas).toBe(1);
+    act(() => { botaoTela().click(); }); // liga outra vez, agora o navegador recusa-se a entrar: nada para sair
+    tc.el = null;
+    act(() => { botaoTela().click(); });
+    expect(tc.saidas).toBe(1);
+    expect(caixa().getAttribute("data-tela-cheia")).toBe("false");
+  });
+
+  it("Esc desliga o modo quando o navegador NÃO está em tela cheia (iPhone); com o painel da peça aberto o Esc é dele", () => {
+    preparaTelaCheia("sem");
+    abrirQuadro();
+    act(() => { botaoTela().click(); });
+    tecla("Enter");
+    expect(caixa().getAttribute("data-tela-cheia")).toBe("true");
+    tecla("Escape", true); // quem fecha o painel (Radix) já tratou este Esc
+    expect(caixa().getAttribute("data-tela-cheia")).toBe("true");
+    tecla("Escape");
+    expect(caixa().getAttribute("data-tela-cheia")).toBe("false");
+  });
+
+  it("Esc com o navegador em tela cheia é do navegador (o fullscreenchange é quem desliga)", () => {
+    preparaTelaCheia();
+    abrirQuadro();
+    act(() => { botaoTela().click(); });
+    tc.el = document.documentElement;
+    tecla("Escape");
+    expect(caixa().getAttribute("data-tela-cheia")).toBe("true");
+  });
+
+  it("entrar e sair NÃO mexe na vista (zoom e posição ficam) nem remonta as peças", () => {
+    preparaTelaCheia();
+    abrirQuadro();
+    const peca = container!.querySelector("button[data-mural-peca]")!;
+    const zoom = container!.querySelector('[data-testid="mural-zoom-pct"]')!.textContent;
+    const transform = container!.querySelector<HTMLElement>('[data-testid="mural-conteudo"]')!.style.transform;
+    const gravacoes = m.pref.gravacoes.length;
+    act(() => { botaoTela().click(); });
+    act(() => { botaoTela().click(); });
+    expect(container!.querySelector("button[data-mural-peca]")).toBe(peca);
+    expect(container!.querySelector('[data-testid="mural-zoom-pct"]')!.textContent).toBe(zoom);
+    expect(container!.querySelector<HTMLElement>('[data-testid="mural-conteudo"]')!.style.transform).toBe(transform);
+    expect(m.pref.gravacoes.length).toBe(gravacoes); // nada vira "a pessoa mexeu na vista"
+  });
+
+  it("fechar o quadro com a tela cheia ligada sai da tela cheia do navegador (não deixa o navegador preso)", () => {
+    preparaTelaCheia();
+    abrirQuadro();
+    act(() => { botaoTela().click(); });
+    tc.el = document.documentElement;
+    act(() => { root?.unmount(); });
+    expect(tc.saidas).toBe(1);
   });
 });

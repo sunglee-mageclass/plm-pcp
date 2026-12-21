@@ -4,7 +4,7 @@
 //  • o filtro guardado (`filtro:mural:colecoes`) pode ter coleção que já não existe: só passa o que está nas opções, e a pref NÃO é regravada.
 import { describe, it, expect, afterEach } from "vitest";
 import { diaMes, diaMesLocal, rotuloDaFonteFoto } from "@/lib/mural/formatar";
-import { filtroDeChaves } from "@/lib/mural/filtro";
+import { filtroComTodas, filtroDeChaves } from "@/lib/mural/filtro";
 import { MURAL_TAG } from "@/lib/chart-colors";
 import type { MuralColecao } from "@/lib/mural/tipos";
 
@@ -86,6 +86,41 @@ describe("filtroDeChaves (o que está guardado × as coleções que existem)", (
     const guardado = ["id:c2", "id:c1"];
     filtroDeChaves(guardado, opcoes);
     expect(guardado).toEqual(["id:c2", "id:c1"]);
+  });
+});
+
+describe("filtroComTodas (sem marcação = TODAS as coleções que o filtro oferece)", () => {
+  const col = (chave: string, id: string | null, nome: string): MuralColecao => ({ chave, id, nome, tipo: null, semanasSoltas: [], datasSoltas: {} });
+  const opcoes = [col("id:c1", "c1", "FALL 27"), col("id:c2", "c2", "WINTER 27"), col("txt:Verão antigo", null, "Verão antigo")];
+
+  it("com marcação: o mesmo que filtroDeChaves, e todas = false", () => {
+    const r = filtroComTodas(["txt:Verão antigo", "id:c2"], opcoes);
+    expect(r).toEqual({ ...filtroDeChaves(["txt:Verão antigo", "id:c2"], opcoes), todas: false });
+    expect(r.chaves).toEqual(["id:c2", "txt:Verão antigo"]);
+  });
+  it("sem nada guardado: filtro com TODAS as opções, na ordem delas; chaves segue vazia (nada está marcado) e todas = true", () => {
+    const r = filtroComTodas([], opcoes);
+    expect(r.filtro).toEqual({ colecaoIds: ["c1", "c2"], textos: ["Verão antigo"] });
+    expect(r.chaves).toEqual([]);
+    expect(r.todas).toBe(true);
+  });
+  it("guardado só com o que não existe mais = todas (a pessoa não marcou nada que exista)", () => {
+    const r = filtroComTodas(["id:apagada", "lixo"], opcoes);
+    expect(r.filtro).toEqual({ colecaoIds: ["c1", "c2"], textos: ["Verão antigo"] });
+    expect(r.todas).toBe(true);
+  });
+  it("loja sem coleção: filtro vazio (o convite 'Nenhuma coleção cadastrada.' é de quem chama)", () => {
+    const r = filtroComTodas([], []);
+    expect(r.filtro).toEqual({ colecaoIds: [], textos: [] });
+    expect(r.todas).toBe(true);
+  });
+  it("não altera as listas de entrada", () => {
+    const guardado = ["id:c2"];
+    const copia = [...opcoes];
+    filtroComTodas(guardado, opcoes);
+    filtroComTodas([], opcoes);
+    expect(guardado).toEqual(["id:c2"]);
+    expect(opcoes).toEqual(copia);
   });
 });
 

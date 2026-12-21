@@ -96,7 +96,7 @@ describe("Mural — vista (funções puras)", () => {
   it("chaveDaVista: 'vista:' + as chaves em ordem, igual para a mesma seleção marcada em outra ordem", () => {
     expect(chaveDaVista(["id:b", "id:a"])).toBe("vista:id:a,id:b");
     expect(chaveDaVista(["id:a", "id:b"])).toBe(chaveDaVista(["id:b", "id:a"]));
-    expect(chaveDaVista([])).toBe("vista:");
+    expect(chaveDaVista([])).toBe("vista:todas"); // sem marcação = TODAS: chave fixa, não muda quando uma coleção nova aparece
   });
 
   it("transformDaVista escreve o transform que o quadro aplica", () => {
