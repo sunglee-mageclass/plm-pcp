@@ -66,6 +66,13 @@ fi
 # 2) LIFO das 4 migrations do Deploy D (todas as _down são só catálogo, sem trava de tabela)
 for k in $CHAVES_LIFO; do
   n="$(nome_mig "$k")"
+  # Migration que a ida NÃO chegou a aplicar (estado ANTES no início da volta): não roda o _down dela.
+  # (Sem isto, o _down da 920000 criaria as 2 funções neutras num banco que nunca as teve e o Passo 0
+  # passaria a ler o estado como INESPERADO, travando passo0/ida/portão — achado I-1 da revisão de 21/dez.)
+  if [ "$(resultado "$EST" "m$k")" = "ANTES" ]; then
+    echo "── ${n}_down: pulado (a ida não tinha aplicado esta migration; estado ANTES)."
+    continue
+  fi
   confere_file_pin "supabase/rollback/${n}_down.sql"
   aplica_sql "$ROLL/${n}_down.sql" "${n}_down" "$LOG"; rm -f "$LOG_ULTIMO"
 done
