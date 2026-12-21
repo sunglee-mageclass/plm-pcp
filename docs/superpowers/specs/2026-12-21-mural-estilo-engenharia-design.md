@@ -86,7 +86,12 @@ Filtro de coleção no topo (uma ou mais; o mockup mostra FALL 27 e WINTER 27 la
 ### 5.4 Fotos de referência da subcoleção **[dono]**
 - Ficam em cima de cada painel de subcoleção, em grade que se arruma pelo número de fotos.
 - Duas fontes juntas: (a) **automáticas** = `fotos_referencia` dos cards daquela subcoleção (sem duplicar o mesmo arquivo); (b) **subidas no Mural** por quem edita.
-- Quem edita sobe e tira as do tipo (b). As do tipo (a) só saem tirando do próprio card; no Mural aparecem com um selo "do card REF X". **[Claude]**
+- Quem edita sobe e tira as do tipo (b). As do tipo (a) só saem tirando do próprio card; no Mural, a REF do card aparece ao passar o mouse (sem selo em cima da foto — dono, 21/dez na prévia). **[Claude]**
+- **Área de altura fixa (12rem) em todos os painéis; fotos SEMPRE em pé (retrato 3:4), a grade escolhe as linhas para as fotos ficarem do maior tamanho possível; sobra de largura fica vazia.** **[dono, 21/dez na prévia]**
+- **Clicar na área das referências abre um Dialog** para **ordenar** (arrastar; a ordem vale para todos e para as duas fontes juntas, por subcoleção), **excluir** e **adicionar** fotos. **[dono, 21/dez]** Quem só vê o Planejamento abre a janela só para olhar. **[Claude]**
+- **Excluir uma foto do tipo (a) (do card) só a ESCONDE no Mural**; o card continua com a foto; na janela ela fica numa lista de escondidas e pode voltar. Excluir uma do tipo (b) apaga a foto (registro + arquivo). **[dono, 21/dez — resposta A]**
+- **Fotos subidas no Mural vão em WebP** (convertidas no navegador por `comprimir-imagem.ts` com `tipo: "image/webp"`; se o navegador devolver outro tipo, cai para JPEG). **[dono, 21/dez]** Lado maior 1200 px, qualidade 0,75. **[Claude]** A conversão das fotos antigas e dos cards para WebP é a frente própria `imagens-webp` (já decidida pelo dono em 17/dez), fora do Mural.
+- O plano (Tasks 11–12) precisa ser revisto antes da Parte 2 para: coluna de ordem e de "escondida" que valha também para fotos do card (guardadas pelo caminho do arquivo, por subcoleção), RPCs de ordenar e de esconder/mostrar, o Dialog e o WebP. **[Claude]**
 
 ### 5.5 Vagas (peças que ainda não existem) **[dono]**
 - "+ vaga" no fim de cada fila cria uma vaga ali: guarda coleção, subcoleção, lançamento, Novidade/Repetição e tecido da fila, e um nome provisório opcional.
