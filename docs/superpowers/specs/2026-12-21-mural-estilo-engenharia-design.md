@@ -115,6 +115,16 @@ Filtro de coleção no topo (uma ou mais; o mockup mostra FALL 27 e WINTER 27 la
 - Construída como peça reutilizável: hook `useCursoresAoVivo` + componente `<CursoresAoVivo>`, num **canal próprio** `colab-cursor:mural:<tenant>` (o `useColabPresencaPagina` só trafega `campoFocado` e derruba outro canal com o mesmo nome, `:71-72`). A posição vai **ancorada como os adesivos** (painel da subcoleção + deslocamento), para cair no lugar certo mesmo que cada pessoa tenha filtros ou zoom diferentes; quem não está vendo aquele painel não vê a seta. Por broadcast, no máximo **~8 vezes por segundo** por pessoa (para não esbarrar no limite de mensagens do Supabase, que também atende o `tenant-sync`); some depois de alguns segundos parado ou quando a pessoa sai. **[Claude]**
 - O quadro também se atualiza ao vivo quando alguém cria vaga, cola adesivo, pede ou decide troca (via `useRealtimeInvalidation`, incluindo as tabelas novas). **[Claude]**
 
+### 5.9 Aparência das coleções e subcoleções **[dono, 21/dez]**
+
+Pedido do dono: escolher a cor de fundo da faixa de cada coleção e do painel de cada subcoleção, e a fonte, o tamanho e a cor dos títulos.
+- **Vale para todos** que abrem o Mural da loja (é a parede da equipe). Muda quem edita o Planejamento; quem só vê não vê o pincel. **[dono: resposta A no painel]**
+- Um botão de **pincel** no título da faixa (coleção) e no título de cada painel (subcoleção, inclusive o "Sem subcoleção" da coleção cadastrada) abre uma janela pequena com: cor de fundo (paleta pronta + cor livre), fonte do título (lista fixa de ~8: as duas do sistema, serifadas elegantes, uma forte e uma manuscrita), tamanho do título (P, M, G, GG) e cor do título. **[Claude, aprovado pelo dono]**
+- **Prévia na hora** no quadro enquanto escolhe; **só grava no Salvar**; Cancelar volta como estava ("nada grava antes do Salvar"). Botão **"Voltar ao padrão"** apaga a escolha. **[Claude, aprovado]**
+- Aviso quando a cor do título fica ilegível sobre o fundo (contraste baixo); não impede salvar. **[Claude, aprovado]**
+- Toda mudança vai para a Auditoria com autor e hora. Coleção só em texto e painel "subcoleção não cadastrada" não têm pincel (sem id não há onde gravar, como em 5.4). **[Claude]**
+- Entra junto com os adesivos (depois do portão da Parte 3); não atrasa a Parte 3. **[Claude, aprovado]**
+
 ## 6. Banco (tabelas e funções novas)
 
 Todas com `tenant_id`, RLS por loja, RPC = wrapper + `_core`, módulo `criacao` exigido, Auditoria em toda gravação. Nomes são proposta. **[Claude; o construtor pode ajustar nomes]**
@@ -141,6 +151,10 @@ Todas com `tenant_id`, RLS por loja, RPC = wrapper + `_core`, módulo `criacao` 
 
 ### 6.5 Efeitos de mudar coleção/subcoleção/lançamento de um card (impacto cruzado)
 Hoje o Sheet já muda esses campos; a aprovação faz a mesma coisa, então os efeitos são os de hoje: gatilho `trg_kanban_fila_upd_campos_d` (fila do kanban), Plan. Tecido/OTB (o card passa a contar no plano da outra coleção/lançamento), grade E1 (plano × card), Produto Acabado/Importado espelho (`produto-acabado-importado.md`). Mudanças de estrutura feitas no OTB (renomear, apagar ou renumerar subcoleção/lançamento) também atingem vagas, adesivos, fotos e pedidos do Mural: o construtor define o comportamento de cada um (padrão: vai para "Sem subcoleção"/"Sem lançamento", nada se apaga). **O construtor mapeia cada um antes de escrever** (regra de impacto cruzado; ler `otb-plan-tecido.md`, `grade-e1-plano-x-card.md`, `kanban.md`, `lacrado.md`, `produto-acabado-importado.md`) e lista no plano o que muda em cada tela.
+
+### 6.6 `mural_aparencia` (aparência da faixa e dos painéis) **[Claude, aprovado pelo dono 21/dez]**
+
+`id, tenant_id, colecao_id (FK colecoes ON DELETE CASCADE), subcolecao_id (nulo = faixa da coleção quando "alvo = faixa", ou o painel "Sem subcoleção"; FK colecao_subcolecoes ON DELETE CASCADE), alvo ('faixa' | 'painel'), cor_fundo, cor_titulo, fonte_titulo (chave da lista fixa), tamanho_titulo ('P'|'M'|'G'|'GG'), rev, atualizado_por, atualizado_por_nome, atualizado_em`. Uma linha por alvo (unicidade por gatilho + índice plano, sem `UNIQUE` simples em FK). Cores só no formato `#rrggbb`; fonte e tamanho só da lista. RPCs: `mural_salvar_aparencia` (cria/edita com `rev`, conflito = `P0409`) e `mural_limpar_aparencia` ("Voltar ao padrão"); página `criacao_planejamento`; Auditoria por `_audit_acao`. Fica na migration dos adesivos/referências (950000). As fontes da lista são carregadas pelo próprio site (sem buscar fora), e só as que estão em uso no quadro.
 
 ## 7. Carga e desempenho **[Claude; detalhes ao construtor]**
 - Leitura própria do Mural (`queryKey` própria): cards das coleções filtradas só com as colunas necessárias + Tecido 1 + nomes de tecido + subcoleções + vagas + adesivos + referências + pedidos pendentes. Pode ser uma RPC de leitura `mural_dados(_colecao_ids uuid[])` ou consultas diretas; o construtor escolhe pelo que já existe em `backend-e-camada.md`.
