@@ -243,22 +243,59 @@ describe("useMuralDados — coleção nova em 'todas' mantém o desenho anterior
 
   it("a leitura nova FALHA: o desenho antigo vale só enquanto ela anda; falhou = erro com 'Tentar de novo', e o erro NÃO some durante a nova tentativa (o quadro velho não volta); recuperou = quadro novo", async () => {
     buscarMural.mockResolvedValueOnce(BRUTO).mockRejectedValueOnce(new Error("rede")).mockRejectedValueOnce(new Error("rede"));
-    const terminar = leituraManual(BRUTO2); // a 3ª leitura (a nova tentativa) só termina quando o teste manda
+    const terminar = leituraManual(BRUTO2); // a 4ª leitura (a nova tentativa do "Tentar de novo") só termina quando o teste manda
     const h = montar({ colecaoIds: ["c1"], textos: [] }, false, TODAS);
     await h.esperar(() => h.saida.atual.entrada !== null);
     h.mudar({ filtro: { colecaoIds: ["c1", "c2"], textos: [] } });
     await h.esperar(() => h.saida.atual.erro);
     expect(h.saida.atual).toMatchObject({ entrada: null, faixas: [], carregando: false, erro: true });
 
+    const rendersAntes = h.saida.historico.length;
     act(() => h.saida.atual.tentarDeNovo());
-    await act(async () => { await Promise.resolve(); });
-    expect(buscarMural).toHaveBeenCalledTimes(4); // a nova tentativa está ANDANDO
-    // durante a tentativa: o erro continua na tela e o desenho antigo NÃO volta calado (o TanStack volta a "pending" e ofereceria o dado mantido)
+    // O TanStack v5 avisa quem observa por `setTimeout(0)`: só uma MACROTAREFA mostra o estado da tentativa (um `await Promise.resolve()` ainda lê o estado de antes).
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    expect(buscarMural).toHaveBeenCalledTimes(4); // a nova tentativa está ANDANDO (e não termina até o teste mandar)
+    // durante a tentativa: o erro continua na tela e o desenho antigo NÃO volta calado, em NENHUM render desde o clique
     expect(h.saida.atual).toMatchObject({ entrada: null, faixas: [], carregando: false, erro: true });
+    expect(h.saida.historico.slice(rendersAntes).every((e) => e.entrada === null && e.faixas.length === 0 && e.erro && !e.carregando)).toBe(true);
 
     await terminar();
     await h.esperar(() => h.saida.atual.faixas.length === 2);
     expect(h.saida.atual.faixas.map((f) => f.nome)).toEqual(["FALL 27", "WINTER 27"]);
+    expect(h.saida.atual).toMatchObject({ carregando: false, erro: false });
+    h.desmontar();
+  });
+
+  it("depois de uma falha RECUPERADA, uma coleção nova em 'todas' volta a manter o desenho anterior (o erro antigo não desliga o 'dado mantido' para sempre)", async () => {
+    const BRUTO3: BrutoMural = {
+      ...BRUTO2,
+      colecoes: [...BRUTO2.colecoes, { id: "c3", nome: "SPRING 28", tipo: "poder_venda" }],
+      modelos: [...(BRUTO2.modelos as any[]), modeloBruto("outro", { colecao_id: "c3", colecoes: { nome: "SPRING 28" } })] as any,
+    };
+    // 1ª leitura ok; a 2ª (coleção nova) falha 2× (leitura + 1 retry); o "Tentar de novo" dá certo; a 5ª (outra coleção nova) só termina quando o teste manda
+    buscarMural.mockResolvedValueOnce(BRUTO).mockRejectedValueOnce(new Error("rede")).mockRejectedValueOnce(new Error("rede")).mockResolvedValueOnce(BRUTO2);
+    const terminar = leituraManual(BRUTO3);
+    const h = montar({ colecaoIds: ["c1"], textos: [] }, false, TODAS);
+    await h.esperar(() => h.saida.atual.entrada !== null);
+    h.mudar({ filtro: { colecaoIds: ["c1", "c2"], textos: [] } });
+    await h.esperar(() => h.saida.atual.erro);
+    act(() => h.saida.atual.tentarDeNovo());
+    await h.esperar(() => h.saida.atual.faixas.length === 2); // recuperou: quadro com as 2 coleções
+    expect(h.saida.atual).toMatchObject({ carregando: false, erro: false });
+    const recuperado = h.saida.atual;
+    const rendersAntes = h.saida.historico.length;
+
+    h.mudar({ filtro: { colecaoIds: ["c1", "c2", "c3"], textos: [] } }); // chegou mais uma coleção, com o quadro pronto
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    expect(buscarMural).toHaveBeenCalledTimes(5); // a leitura da chave nova está ANDANDO
+    expect(h.saida.atual).toMatchObject({ carregando: false, erro: false });
+    expect(h.saida.atual.entrada).toBe(recuperado.entrada); // o MESMO desenho, sem passar por "carregando" nem por erro
+    expect(h.saida.atual.faixas).toBe(recuperado.faixas);
+    expect(h.saida.historico.slice(rendersAntes).every((e) => !e.carregando && !e.erro && e.entrada === recuperado.entrada)).toBe(true);
+
+    await terminar();
+    await h.esperar(() => h.saida.atual.faixas.length === 3);
+    expect(h.saida.atual.faixas.map((f) => f.nome)).toEqual(["FALL 27", "SPRING 28", "WINTER 27"]); // a ordem das faixas é alfabética
     expect(h.saida.atual).toMatchObject({ carregando: false, erro: false });
     h.desmontar();
   });

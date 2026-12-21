@@ -35,7 +35,10 @@ export type MuralDados = {
  * anterior até a nova chegar (`placeholderData`), sem voltar a "carregando" nem desmontar o quadro (tela cheia e painel da peça continuam). Trocar a seleção de coleções
  * (outra chave de vista) ou a loja NÃO mantém nada: o desenho de outra seleção nunca aparece sob o título desta. Sem `mesmaVista`, nada é mantido (a 1ª carga sempre carrega).
  * O desenho antigo vale SÓ enquanto a PRIMEIRA leitura da chave nova anda: se ela falhar, vira o erro de sempre com "Tentar de novo" e o erro NÃO some durante a nova
- * tentativa (o TanStack não oferece o dado mantido depois de um erro; o teste "a leitura nova FALHA" trava isso) — nunca um quadro velho calado.
+ * tentativa. Ao apertar "Tentar de novo" o TanStack volta a query a "pending" e o `placeholderData` voltaria a oferecer o desenho antigo; por isso o dado mantido
+ * (`isPlaceholderData`) é descartado quando essa chave já falhou (`errorUpdateCount > 0`) — o teste "a leitura nova FALHA" trava isso. Nunca um quadro velho calado.
+ * `errorUpdateCount` é da QUERY (chave) e não zera em sucesso, mas isso não atrapalha: com leitura boa o dado é real (`isPlaceholderData` falso), e uma chave nova
+ * começa com 0, então "todas → todas com coleção nova" volta a manter o desenho depois de uma recuperação (testado).
  */
 export function useMuralDados(filtro: FiltroMural, mostrarReprovados: boolean, mesmaVista?: string): MuralDados {
   const loja = useActiveTenant();
@@ -52,14 +55,17 @@ export function useMuralDados(filtro: FiltroMural, mostrarReprovados: boolean, m
     queryFn: () => buscarMural(supabase as unknown as ClienteMural, filtro),
   });
 
-  const entrada = useMemo<EntradaMural | null>(() => (q.data ? montarEntradaMural(q.data, mostrarReprovados) : null), [q.data, mostrarReprovados]);
+  // O dado que vale para a tela: o dado mantido de outra chave (`isPlaceholderData`) só serve enquanto ESTA chave ainda não falhou. Depois de uma falha
+  // (`errorUpdateCount > 0`), o "Tentar de novo" volta a query a "pending" e o `placeholderData` reapareceria: aqui ele é descartado (nunca quadro velho calado).
+  const dado = q.isPlaceholderData && q.errorUpdateCount > 0 ? undefined : q.data;
+  const entrada = useMemo<EntradaMural | null>(() => (dado ? montarEntradaMural(dado, mostrarReprovados) : null), [dado, mostrarReprovados]);
   const faixas = useMemo<FaixaMural[]>(() => (entrada ? organizarMural(entrada) : []), [entrada]);
 
   // `errorUpdateCount > 0` (e não `isError`): durante o "Tentar de novo" o status volta a "pending" (sem dado), mas o erro NÃO some da tela.
-  const falhouALeitura = habilitado && q.data === undefined && q.errorUpdateCount > 0;
+  const falhouALeitura = habilitado && dado === undefined && q.errorUpdateCount > 0;
   const erro = loja.erro || falhouALeitura;
   // loja ainda resolvendo = "ainda não sei" (não "sem loja"); resolvida e sem loja = não há o que carregar
-  const carregando = temFiltro && !loja.erro && (!loja.resolvido || (habilitado && q.data === undefined && !falhouALeitura));
+  const carregando = temFiltro && !loja.erro && (!loja.resolvido || (habilitado && dado === undefined && !falhouALeitura));
 
   const refetch = q.refetch;
   const tentarDeNovoLoja = loja.tentarDeNovo;
