@@ -226,7 +226,7 @@ function useRecorteProduto(): RecorteAtivo {
     // Produto Relacionado (Separados/Agrupados): a frente do conjunto está ARQUIVADA (o banco de produção não conhece `_agrupar`) — sem o recurso o
     // toggle não aparece e a tela nunca manda `_agrupar`, mesmo com a pref antiga `["1"]` (que continua guardada, não é apagada).
     suportaAgrupar: RECURSOS.conjunto,
-    nomeBaseArquivo: () => nomeBaseArquivo("produto", { colecao: colecaoRpc, subcolecao }),
+    nomeBaseArquivo: (tz) => nomeBaseArquivo("produto", { colecao: colecaoRpc, subcolecao }, undefined, tz),
     opcoesArquivo,
     // Ligado: busca a lista de obrigatórios da Integração ANTES de gerar o arquivo; falhou = nada é baixado. Desligado = o arquivo de sempre (CSV com 1 nível).
     prepararArquivo: async ({ dados }) => {

@@ -7,6 +7,7 @@ import type { ReactNode } from "react";
 import type { TipoExport, CampoExport } from "@/lib/exportar/campos-por-tipo";
 import type { DadosExport } from "@/lib/integracao/export";
 import type { EstilosExport } from "@/lib/integracao/export-estilo";
+import { nomeArquivoExport } from "@/lib/nome-arquivo-export";
 
 export type { TipoExport };
 
@@ -55,21 +56,25 @@ export function valorFiltroValido(pref: string[], opcoes: { id: string }[]): str
   return opcoes.some((o) => o.id === v) ? v : null;
 }
 
-/** Nome-base do arquivo por tipo (espelho de `export-<colecao>-<sub>` do produto). O segmento usa o VALOR do filtro
- *  (o id/nome que o RPC recebe, como o produto faz com a coleção), nunca um rótulo legível; sentinela/vazio = "todas"/"todos". */
+const PREFIXO_ARQUIVO_EXPORT: Record<TipoExport, string> = {
+  produto: "produtos",
+  tecido: "tecidos",
+  aviamento: "aviamentos",
+  insumo: "insumos",
+};
+
+/** Nome-base padronizado (E6) por tipo: `<tipo>-AAAAMMDD-HHMM` no fuso da loja (sem extensão; `baixarExport` acrescenta `.csv`/`.xlsx`). */
 export function nomeBaseArquivo(
   tipo: TipoExport,
-  filtros: {
-    colecao?: string | null; subcolecao?: string | null; // produto (null = todas as coleções / todas as subcoleções)
-    categoria?: string | null; material?: string | null; // tecido (categoria) · aviamento (categoria + material)
-    tipo?: string | null;                                  // insumo (tipo de insumo)
+  _filtros?: {
+    colecao?: string | null; subcolecao?: string | null; // produto (mantido na assinatura para compatibilidade dos drivers)
+    categoria?: string | null; material?: string | null; // tecido · aviamento
+    tipo?: string | null;                                  // insumo
   },
+  agora?: Date,
+  timeZone?: string,
 ): string {
-  const seg = (v: string | null | undefined, vazio: string) => (v && v !== SENTINELA_TODOS ? v : vazio);
-  if (tipo === "produto") return `export-${seg(filtros.colecao, "todas-as-colecoes")}-${seg(filtros.subcolecao, "todas")}`;
-  if (tipo === "tecido") return `export-tecido-${seg(filtros.categoria, "todas")}`;
-  if (tipo === "aviamento") return `export-aviamento-${seg(filtros.categoria, "todas")}-${seg(filtros.material, "todos")}`;
-  return `export-insumo-${seg(filtros.tipo, "todos")}`;
+  return nomeArquivoExport(PREFIXO_ARQUIVO_EXPORT[tipo], undefined, agora, timeZone);
 }
 
 /** Nível do arquivo (1 = cabeçalho/pai). `ajuda` é o texto cinza ao lado do checkbox. */
@@ -123,7 +128,7 @@ export type RecorteAtivo = {
   /** A RPC do tipo aceita agrupar por conjunto (Produto Relacionado)? (hoje só o produto). Sem isso a tela NÃO mostra o toggle Separados/Agrupados. Default false. */
   suportaAgrupar?: boolean;
   /** Nome-base do arquivo a baixar (sem extensão). */
-  nomeBaseArquivo: () => string;
+  nomeBaseArquivo: (timeZone?: string) => string;
   /** Opções do ARQUIVO do tipo (seção "4. Arquivo" do Configurar; ex.: o checkbox "Destacar em vermelho" do produto). Só é mostrada no modo `exportar` (a
    *  Visão Geral não baixa nada). Sem isso a seção não existe. */
   opcoesArquivo?: ReactNode;

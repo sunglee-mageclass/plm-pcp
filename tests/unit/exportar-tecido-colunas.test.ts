@@ -650,7 +650,7 @@ describe("tecido por mês: o BAIXAR leva totais, cor e negrito pelo `prepararArq
     semearMes(COLS_MES, ["2"]);
     const c = await montar();
     const [wb, nome] = await baixarEEsperar(c);
-    expect(nome).toBe("export-tecido-todas.csv");
+    expect(nome).toMatch(/^tecidos-\d{8}-\d{4}\.csv$/);
     const linhas = XLSX.utils.sheet_to_json(wb.Sheets["Até variante"], { header: 1, raw: true }) as unknown[][];
     expect(linhas).toHaveLength(1 + N2_MES.length + 3);
     expect(linhas.map((r) => r[0]).filter((x) => typeof x === "string" && x.startsWith("Total"))).toEqual(["Total Tecido", "Total Forro", "Total geral"]);
@@ -663,7 +663,7 @@ describe("tecido por mês: o BAIXAR leva totais, cor e negrito pelo `prepararArq
     semearMes(COLS_MES, ["1", "2"]);
     const c = await montar();
     const [wb, nome] = await baixarEEsperar(c);
-    expect(nome).toBe("export-tecido-todas.xlsx");
+    expect(nome).toMatch(/^tecidos-\d{8}-\d{4}\.xlsx$/);
     expect(wb.SheetNames).toEqual(["Cabeçalho", "Até variante"]);
     // aba "Até variante" (colunas A..F: nome, mes, ano, tipo, recebido, a receber): lista final = pai, variante, 2 meses, Total Tecido, pai, variante, mês, Total Forro, Total geral
     for (const col of "ABCDEF") {
@@ -690,7 +690,7 @@ describe("tecido por mês: o BAIXAR leva totais, cor e negrito pelo `prepararArq
     semearMes(["nome", "oc_recebido_m", "oc_a_receber_m"], ["1", "2"]);
     const c = await montar();
     const [wb, nome] = await baixarEEsperar(c);
-    expect(nome).toBe("export-tecido-todas.xlsx"); // 2 níveis = Excel por si só
+    expect(nome).toMatch(/^tecidos-\d{8}-\d{4}\.xlsx$/); // 2 níveis = Excel por si só
     const linhas = XLSX.utils.sheet_to_json(wb.Sheets["Até variante"], { header: 1, raw: true }) as unknown[][];
     expect(linhas).toHaveLength(1 + N2_MES.length);
     expect(linhas.some((r) => typeof r[0] === "string" && r[0].startsWith("Total"))).toBe(false);
@@ -702,7 +702,7 @@ describe("tecido por mês: o BAIXAR leva totais, cor e negrito pelo `prepararArq
     semearMes(COLS_MES, ["1"]);
     const c = await montar();
     const [wb, nome] = await baixarEEsperar(c);
-    expect(nome).toBe("export-tecido-todas.csv");
+    expect(nome).toMatch(/^tecidos-\d{8}-\d{4}\.csv$/);
     const linhas = XLSX.utils.sheet_to_json(wb.Sheets["Cabeçalho"], { header: 1, raw: true }) as unknown[][];
     expect(linhas).toHaveLength(1 + N1_MES.length);
   });

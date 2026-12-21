@@ -194,21 +194,23 @@ describe("montarRelatorioFotos", () => {
 });
 
 describe("nomeArquivoRelatorioFotos", () => {
-  it("importacao-fotos-por-cor-AAAA-MM-DD-HHmm.xlsx com a data e a hora LOCAIS", () => {
-    expect(nomeArquivoRelatorioFotos(new Date(2026, 11, 9, 14, 5))).toBe(
-      "importacao-fotos-por-cor-2026-12-09-1405.xlsx",
+  it("importacao-fotos-por-cor-AAAAMMDD-HHMM.xlsx com data e hora no fuso da loja", () => {
+    // 17:05 UTC = 14:05 em America/Sao_Paulo (UTC-3)
+    expect(nomeArquivoRelatorioFotos(new Date("2026-12-09T17:05:00Z"), "America/Sao_Paulo")).toBe(
+      "importacao-fotos-por-cor-20261209-1405.xlsx",
     );
   });
 
   it("zeros à esquerda em mês, dia, hora e minuto", () => {
-    expect(nomeArquivoRelatorioFotos(new Date(2026, 0, 3, 7, 0))).toBe(
-      "importacao-fotos-por-cor-2026-01-03-0700.xlsx",
+    // 10:00 UTC = 07:00 em America/Sao_Paulo (UTC-3)
+    expect(nomeArquivoRelatorioFotos(new Date("2026-01-03T10:00:00Z"), "America/Sao_Paulo")).toBe(
+      "importacao-fotos-por-cor-20260103-0700.xlsx",
     );
   });
 
-  it("sem argumento usa o agora", () => {
+  it("sem argumento usa o agora no fuso padrão", () => {
     expect(nomeArquivoRelatorioFotos()).toMatch(
-      /^importacao-fotos-por-cor-\d{4}-\d{2}-\d{2}-\d{4}\.xlsx$/,
+      /^importacao-fotos-por-cor-\d{8}-\d{4}\.xlsx$/,
     );
   });
 });

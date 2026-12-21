@@ -181,7 +181,7 @@ describe("ResultadoFotosPorCor", () => {
     expect(abas).toHaveLength(1);
     expect(abas[0].nome).toBe("Fotos por cor");
     expect(abas[0].linhas).toHaveLength(6); // 4 resultados + 2 de fora
-    expect(nome).toMatch(/^importacao-fotos-por-cor-\d{4}-\d{2}-\d{2}-\d{4}\.xlsx$/);
+    expect(nome).toMatch(/^importacao-fotos-por-cor-\d{8}-\d{4}\.xlsx$/);
   });
 
   it("se o navegador não consegue gerar a planilha, avisa (toast de erro) e não quebra a tela", () => {

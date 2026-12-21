@@ -2,6 +2,7 @@
 // (`Gravada` / `Já tinha foto` / `Erro`) e as que ficaram de fora desde a prévia (`Não importada`, com o motivo da prévia).
 // Puro: sem rede, sem DOM, sem relógio (o nome do arquivo recebe a data). Quem baixa é `baixarAbasXlsx`.
 import type { AbaPlanilha } from "@/lib/import/template";
+import { nomeArquivoExport } from "@/lib/nome-arquivo-export";
 import { corApelidoLabel } from "@/lib/variante";
 import {
   RELATORIO_FOTOS_ABA,
@@ -122,11 +123,7 @@ export function montarRelatorioFotos(
   ];
 }
 
-const doisDigitos = (n: number): string => String(n).padStart(2, "0");
-
-/** `importacao-fotos-por-cor-AAAA-MM-DD-HHmm.xlsx`, com a data e a hora LOCAIS de `agora`. */
-export function nomeArquivoRelatorioFotos(agora: Date = new Date()): string {
-  const data = `${agora.getFullYear()}-${doisDigitos(agora.getMonth() + 1)}-${doisDigitos(agora.getDate())}`;
-  const hora = `${doisDigitos(agora.getHours())}${doisDigitos(agora.getMinutes())}`;
-  return `importacao-fotos-por-cor-${data}-${hora}.xlsx`;
+/** `importacao-fotos-por-cor-AAAAMMDD-HHMM.xlsx`, data e hora no fuso da loja (E6). */
+export function nomeArquivoRelatorioFotos(agora: Date = new Date(), timeZone?: string): string {
+  return nomeArquivoExport("importacao-fotos-por-cor", "xlsx", agora, timeZone);
 }

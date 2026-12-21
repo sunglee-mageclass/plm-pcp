@@ -307,7 +307,7 @@ const EXPORTAR_DADOS: SecaoConteudoManual[] = [
   {
     id: "previa-baixar",
     titulo: "Prévia e Baixar",
-    intro: [p("Antes de baixar, uma prévia mostra as primeiras linhas do recorte (do menor nível marcado, só com as colunas que valem para esse nível). O botão Baixar gera o arquivo completo, sem limite. No arquivo Excel (.xlsx — 2 níveis, ou o tipo Produto com “Destacar em vermelho” ligado) os valores numéricos (preços, metros, quantidades) saem como número, para somar direto, e os códigos (NCM, REF, SKU) saem como texto, sem perder zeros à esquerda. No CSV (1 nível) é o Excel que decide o tipo ao abrir (um NCM com zeros à esquerda pode virar número, e o decimal pode ser mal lido no Excel em português): para somar ou preservar os zeros, use 2 níveis ou importe o CSV como texto/dados. Se o sistema não aceitar uma das colunas marcadas, a prévia avisa qual é e oferece “Desmarcar essa coluna”.")],
+    intro: [p("Antes de baixar, uma prévia mostra as primeiras linhas do recorte (do menor nível marcado, só com as colunas que valem para esse nível). O botão Baixar gera o arquivo completo, sem limite, com o nome no padrão <tipo>-AAAAMMDD-HHMM (data e hora no horário da loja — por exemplo, produtos-20261220-2215.xlsx ou tecidos-20261220-2215.csv). No arquivo Excel (.xlsx — 2 níveis, ou o tipo Produto com “Destacar em vermelho” ligado) os valores numéricos (preços, metros, quantidades) saem como número, para somar direto, e os códigos (NCM, REF, SKU) saem como texto, sem perder zeros à esquerda. No CSV (1 nível) é o Excel que decide o tipo ao abrir (um NCM com zeros à esquerda pode virar número, e o decimal pode ser mal lido no Excel em português): para somar ou preservar os zeros, use 2 níveis ou importe o CSV como texto/dados. Se o sistema não aceitar uma das colunas marcadas, a prévia avisa qual é e oferece “Desmarcar essa coluna”.")],
     campos: [
       { campo: "destacar_obrigatorios", rotulo: "Destacar em vermelho o que falta preencher", quando: "tipo Produto · ao baixar", ajuda: [
         p("Na janela “Configurar”, o tipo Produto tem a seção “4. Arquivo”, com a caixa “Destacar em vermelho o que falta preencher (obrigatórios da Integração)”. Ela vem marcada por padrão e a sua escolha fica lembrada. Com a caixa marcada, ao Baixar, toda célula vazia de uma coluna que a Integração da loja exige sai pintada de vermelho — assim você vê de uma vez o que ainda falta preencher nos produtos. Os valores do arquivo não mudam; muda só a cor das células."),
@@ -463,7 +463,7 @@ const IMPORTAR: SecaoConteudoManual[] = [
       ] },
       { campo: "relatorio", rotulo: "Baixar relatório", quando: "depois de Confirmar", ajuda: [
         p("Terminada a gravação, a tela mostra o “Resultado da importação”: selos com as contagens (gravadas, já tinham foto, com erro, de fora) e uma linha por foto, com as que deram erro primeiro e o motivo de cada uma. Um aviso na tela resume as mesmas contagens."),
-        p("“Baixar relatório” gera uma planilha Excel com uma linha para CADA arquivo do lote, tanto os que o sistema tentou gravar quanto os que ficaram de fora. O arquivo se chama importacao-fotos-por-cor-AAAA-MM-DD-HHmm.xlsx (data e hora do download) e tem uma aba, “Fotos por cor”, com as colunas:"),
+        p("“Baixar relatório” gera uma planilha Excel com uma linha para CADA arquivo do lote, tanto os que o sistema tentou gravar quanto os que ficaram de fora. O arquivo se chama importacao-fotos-por-cor-AAAAMMDD-HHMM.xlsx (data e hora no horário da loja) e tem uma aba, “Fotos por cor”, com as colunas:"),
         { tipo: "lista", itens: [
           "Arquivo: o nome do arquivo escolhido;",
           "Resultado: Gravada, Já tinha foto, Erro ou Não importada (os que ficaram de fora desde a prévia);",
@@ -612,7 +612,7 @@ const AUDITORIA: SecaoConteudoManual[] = [
           "Aba “Auditoria”: 1 linha por alteração registrada, com 11 colunas (Quando, Quem, Origem, Loja, Ação, Área, Produto ou registro, Entidade, Descrição, Alterações e Avisos).",
           "Aba “Resumo”: data e hora da geração, número de linhas, todos os filtros aplicados e os avisos de corte ou sigilo (teto de 5.000 linhas, gravações com mais de 500 alterações, busca nos 200 produtos, valores escondidos e automáticos de fora).",
         ] },
-        p("O arquivo baixa com o nome auditoria-AAAA-MM-DD.xlsx (data no horário da loja). Os valores de custo e preço escondidos para o seu acesso continuam escondidos no Excel como “sem permissão para ver valores”."),
+        p("O arquivo baixa com o nome auditoria-AAAAMMDD-HHMM.xlsx (data e hora no horário da loja). Os valores de custo e preço escondidos para o seu acesso continuam escondidos no Excel como “sem permissão para ver valores”."),
       ] },
       { campo: "registro_exportacao", rotulo: "A própria exportação fica registrada na Auditoria", ajuda: [
         p("Toda exportação para Excel gera um registro na própria Auditoria com a ação “Exportou”, guardando quem exportou, a data e hora, os filtros usados e o número de linhas baixadas."),

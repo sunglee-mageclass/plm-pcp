@@ -7,6 +7,7 @@ import * as XLSX from "xlsx";
 import { Download, Printer } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { useStoreTimezone } from "@/hooks/useStoreTimezone";
 import { cn } from "@/lib/utils";
 import { printWithImages } from "@/lib/print";
 import { mensagemErro } from "@/lib/erro-mensagem";
@@ -34,6 +35,7 @@ function renderGrafico(r: ResultadoGerado): ReactNode {
 }
 
 export function DocumentoAcoes({ documento, resultados, isMobile }: { documento: DocumentoRelatorio; resultados: ResultadosPorBloco; isMobile: boolean }) {
+  const fuso = useStoreTimezone();
   // Impressão é só desktop: no mobile nem monta as seções.
   const secoes = useMemo(
     () => (isMobile ? [] : secoesDoDocumento(documento, resultados, renderGrafico)),
@@ -45,7 +47,7 @@ export function DocumentoAcoes({ documento, resultados, isMobile }: { documento:
     try {
       const abas = abasDoDocumento(documento, resultados);
       if (abas.length === 0) return;
-      const base = nomeArquivoRelatorio(documento.titulo);
+      const base = nomeArquivoRelatorio(documento.titulo, undefined, fuso);
       if (podeCsv(documento, resultados)) {
         const url = URL.createObjectURL(new Blob([matrizParaCsv(abas[0].matriz)], { type: "text/csv;charset=utf-8" }));
         const a = document.createElement("a");

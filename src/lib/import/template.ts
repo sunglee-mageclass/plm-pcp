@@ -8,6 +8,7 @@
 // + uma aba "Instruções" com a legenda de cada coluna (obrigatório / valores aceitos).
 
 import * as XLSX from "xlsx";
+import { nomeArquivoExport } from "@/lib/nome-arquivo-export";
 import { headerComOpcoes } from "./parse";
 import type { ColumnSpec, EntityImportDescriptor } from "./types";
 
@@ -92,10 +93,15 @@ export function gerarTemplateWorkbook(descs: EntityImportDescriptor[]): XLSX.Wor
   return wb;
 }
 
+/** Nome padronizado (E6) do modelo de importação: `modelo-importacao-AAAAMMDD-HHMM.xlsx` no fuso da loja. */
+export function nomeArquivoTemplate(agora?: Date, timeZone?: string): string {
+  return nomeArquivoExport("modelo-importacao", "xlsx", agora, timeZone);
+}
+
 /** Dispara o download do template no navegador. */
-export function baixarTemplate(descs: EntityImportDescriptor[], nomeArquivo = "modelo-importacao.xlsx") {
+export function baixarTemplate(descs: EntityImportDescriptor[], nomeArquivo?: string) {
   const wb = gerarTemplateWorkbook(descs);
-  XLSX.writeFile(wb, nomeArquivo);
+  XLSX.writeFile(wb, nomeArquivo ?? nomeArquivoTemplate());
 }
 
 /** Aba pronta p/ virar planilha (cabeçalho + linhas de células) — usada pela planilha dos itens de fora. */

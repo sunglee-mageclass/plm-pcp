@@ -11,10 +11,10 @@ import { supabase } from "@/integrations/supabase/client";
 import { fmtDataHoraFuso } from "@/lib/audit-legivel";
 import { mensagemErro } from "@/lib/erro-mensagem";
 import {
-  baixarAuditoriaXlsx, avisosDaExportacao, coletarParaExportar, descreverFiltros, GRUPOS_POR_PAGINA_EXPORTAR, linhasDoExcel, resumoDoExcel,
+  baixarAuditoriaXlsx, avisosDaExportacao, coletarParaExportar, descreverFiltros, GRUPOS_POR_PAGINA_EXPORTAR, linhasDoExcel, nomeArquivoAuditoria, resumoDoExcel,
   type AvisosDaExportacao,
 } from "@/lib/auditoria/exportar";
-import { periodoPredefinido, type FiltrosAuditoriaRpc, type FiltrosTela } from "@/lib/auditoria/filtros";
+import type { FiltrosAuditoriaRpc, FiltrosTela } from "@/lib/auditoria/filtros";
 import {
   ehRespostaAuditoriaInvalida, lerFalhas, lerListar, lerPessoas,
   type CursorAuditoria, type FalhasAuditoria, type LinhaAuditoria, type PaginaAuditoria, type PessoasAuditoria,
@@ -251,7 +251,7 @@ export function useExportarAuditoria(p: {
         filtros: descreverFiltros(filtrosTela, { pessoa: nomePessoa, loja: nomeLoja }),
         geradoEm: fmtDataHoraFuso(new Date().toISOString(), fuso),
       });
-      const arquivo = `auditoria-${periodoPredefinido("hoje", fuso).ateDia}.xlsx`;
+      const arquivo = nomeArquivoAuditoria(new Date(), fuso);
       // §12.1 ("sem registro, sem exportação"): registra a exportação ANTES de entregar o arquivo; se falhar, nada baixa.
       await chamar("auditoria_registrar_exportacao", { _filtros: filtros, _linhas: coleta.totalLinhas });
       await baixarAuditoriaXlsx({ nomeArquivo: arquivo, linhas, resumo });

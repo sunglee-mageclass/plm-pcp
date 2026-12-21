@@ -18,6 +18,7 @@ import { formatarMedida, unidadeMedida } from "@/lib/relatorio/formatar";
 import { serieGrafico } from "@/lib/relatorio/grafico";
 import { EIXOS_TEMPO, type ConfigRelatorio } from "@/lib/relatorio/config";
 import type { ResultadoGerado } from "@/lib/relatorio/resultado";
+import { nomeArquivoExport, sanitizarTipoArquivo } from "@/lib/nome-arquivo-export";
 import { rotuloFiltroTonalidade } from "@/lib/tonalidade";
 
 export const TOTAL_GERAL = "Total geral";
@@ -26,11 +27,14 @@ const asMedida = (k: string) => k as MedidaKey;
 
 /** Nome de arquivo: minúsculo, sem acento, hífens. Vazio → "sem-nome". */
 export function slugRelatorio(nome?: string | null): string {
-  const s = (nome ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60).replace(/-+$/g, "");
-  return s || "sem-nome";
+  return sanitizarTipoArquivo(nome, 60) || "sem-nome";
 }
-export const nomeArquivoRelatorio = (nome?: string | null) => `relatorio-${slugRelatorio(nome)}`;
+
+/** Nome-base padronizado (E6): `relatorio-<slug>-AAAAMMDD-HHMM` (ou `relatorio-AAAAMMDD-HHMM` quando sem título). */
+export function nomeArquivoRelatorio(nome?: string | null, agora?: Date, timeZone?: string): string {
+  const slug = sanitizarTipoArquivo(nome, 60);
+  return nomeArquivoExport(slug ? `relatorio-${slug}` : "relatorio", undefined, agora, timeZone);
+}
 
 /** Rótulo da coluna de medida com a unidade (sem duplicar quando o rótulo já a traz, ex.: "% reprovados"). */
 export function rotuloMedidaExport(key: string): string {
@@ -176,9 +180,9 @@ export function matrizParaCsv(m: (string | number)[][]): string {
 }
 
 /** Baixa o arquivo (CSV com 1 aba; XLSX com Resumo/Detalhe). Só roda no navegador. */
-export function baixarRelatorio(r: ResultadoGerado, nome?: string | null): void {
+export function baixarRelatorio(r: ResultadoGerado, nome?: string | null, timeZone?: string): void {
   const plano = planoExport(r);
-  const base = nomeArquivoRelatorio(nome);
+  const base = nomeArquivoRelatorio(nome, undefined, timeZone);
   if (plano.formato === "csv") {
     const csv = matrizParaCsv(matrizAba(plano.abas[0], plano.rotulos, plano.keysValidas));
     const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));

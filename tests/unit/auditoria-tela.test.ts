@@ -748,7 +748,7 @@ describe("Exportar Excel (até 5.000 linhas, com aviso)", () => {
     expect(chamadasExport[2]).toEqual(cursorN(2));
     const dados = h.xlsx!.abas[0].matriz;
     expect(dados.length).toBe(5001); // cabeçalho + 5.000 linhas
-    expect(h.xlsx!.nome).toMatch(/^auditoria-\d{4}-\d{2}-\d{2}\.xlsx$/);
+    expect(h.xlsx!.nome).toMatch(/^auditoria-\d{8}-\d{4}\.xlsx$/);
     expect(texto()).toContain("5.000");
     expect(texto()).toContain("O Excel parou");
     // o corte também está DENTRO do arquivo (outra aba), não só na tela

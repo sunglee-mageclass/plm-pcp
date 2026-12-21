@@ -196,7 +196,7 @@ describe("Baixar com destaque ligado", () => {
     const idxObrig = rpc.mock.calls.findIndex((a) => a[0] === "exportar_obrigatorios");
     expect(rpc.mock.invocationCallOrder[idxObrig]).toBeLessThan(writeFile.mock.invocationCallOrder[0]);
     const [wb, nome] = writeFile.mock.calls[0];
-    expect(nome).toBe("export-Verão-todas.xlsx"); // 1 nível só e MESMO ASSIM Excel
+    expect(nome).toMatch(/^produtos-\d{8}-\d{4}\.xlsx$/); // 1 nível só e MESMO ASSIM Excel
     expect(wb.SheetNames).toEqual(["SKU"]);
     // linha 2 da planilha = 1º produto (NCM vazio, obrigatório) → pintada; a célula VAZIA nem existia: foi criada para receber a cor
     expect(celulaDe(wb, "SKU", "B2")?.s?.fill).toEqual({ patternType: "solid", fgColor: { rgb: "FFC7CE" } });
@@ -231,7 +231,7 @@ describe("Baixar com destaque ligado", () => {
     await clicar(botaoPorTexto(c, /baixar/i));
     expect(writeFile).toHaveBeenCalledTimes(1);
     const [wb, nome] = writeFile.mock.calls[0];
-    expect(nome).toBe("export-Verão-todas.xlsx");
+    expect(nome).toMatch(/^produtos-\d{8}-\d{4}\.xlsx$/);
     expect(algumaCelulaComEstilo(wb, "SKU")).toBe(false);
     expect(toast.error).not.toHaveBeenCalled();
     expect(toast.success).toHaveBeenCalledWith("Arquivo gerado com 2 produtos.");
@@ -244,7 +244,7 @@ describe("Baixar com destaque ligado", () => {
     const c = await montar();
     await clicar(botaoPorTexto(c, /baixar/i));
     const [wb, nome] = writeFile.mock.calls[0];
-    expect(nome).toBe("export-Verão-todas.xlsx");
+    expect(nome).toMatch(/^produtos-\d{8}-\d{4}\.xlsx$/);
     expect(wb.SheetNames).toEqual(["Até cor"]);
     // a ordem das colunas é a do catálogo (nome, cor_apelido, ncm): acha a letra de cada uma pelo CABEÇALHO, sem supor posição
     const letra = (rotulo: string) => ["A", "B", "C"].find((l) => (wb.Sheets["Até cor"][`${l}1`] as { v?: string } | undefined)?.v === rotulo)!;
@@ -289,7 +289,7 @@ describe("Baixar com o destaque DESLIGADO", () => {
     expect(chamadas("exportar_obrigatorios")).toHaveLength(0);
     expect(writeFile).toHaveBeenCalledTimes(1);
     const [wb, nome] = writeFile.mock.calls[0];
-    expect(nome).toBe("export-Verão-todas.csv");
+    expect(nome).toMatch(/^produtos-\d{8}-\d{4}\.csv$/);
     expect(algumaCelulaComEstilo(wb, "SKU")).toBe(false);
     expect(toast.success).toHaveBeenCalledWith("Arquivo gerado com 2 produtos.");
   });
@@ -303,7 +303,7 @@ describe("Baixar com o destaque DESLIGADO", () => {
     expect(chamadas("exportar_obrigatorios")).toHaveLength(0);
     expect(toast.error).not.toHaveBeenCalled();
     const [wb, nome] = writeFile.mock.calls[0];
-    expect(nome).toBe("export-Verão-todas.xlsx");
+    expect(nome).toMatch(/^produtos-\d{8}-\d{4}\.xlsx$/);
     expect(wb.SheetNames).toEqual(["SKU", "Até cor"]);
     expect(algumaCelulaComEstilo(wb, "SKU")).toBe(false);
   });

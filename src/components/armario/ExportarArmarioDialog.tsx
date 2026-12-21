@@ -10,6 +10,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { useStoreTimezone } from "@/hooks/useStoreTimezone";
 import { useUserPref } from "@/hooks/useUiPrefs";
 import { mensagemArmario } from "@/lib/armario/mensagem";
 import {
@@ -19,6 +20,7 @@ import {
 export function ExportarArmarioDialog({
   open, onOpenChange, armarioId, alteracoesNaoSalvas = false,
 }: { open: boolean; onOpenChange: (open: boolean) => void; armarioId: string; alteracoesNaoSalvas?: boolean }) {
+  const fuso = useStoreTimezone();
   const [colunasPref, setColunasPref] = useUserPref("export", "armario-csv", "colunas", []);
   const colunasSel = useMemo(() => colunasEscolhidas(colunasPref), [colunasPref]);
 
@@ -27,7 +29,7 @@ export function ExportarArmarioDialog({
       const { data, error } = await (supabase.rpc as any)("exportar_armario", { _armario_id: armarioId });
       if (error) throw error;
       const ret = lerRetornoExportarArmario(data);
-      return { n: await baixarCsvArmario(ret, colunasSel), vazio: ret.linhas.length === 0 };
+      return { n: await baixarCsvArmario(ret, colunasSel, fuso), vazio: ret.linhas.length === 0 };
     },
     onSuccess: ({ n, vazio }) => {
       if (vazio) { toast.info("Este armário não tem variantes — nada para exportar."); return; }

@@ -23,6 +23,7 @@
 // por linha original.
 
 import { normalizeCat } from "@/lib/fornecedor-categoria";
+import { nomeArquivoExport } from "@/lib/nome-arquivo-export";
 import { parseNumeroBR } from "./parse";
 import { headerCell } from "./template";
 import type { OpcoesLookup } from "./lookup";
@@ -264,8 +265,7 @@ export function montarPlanilhaFora(entrada: EntradaFora): { abas: AbaFora[]; tot
   return { abas, total };
 }
 
-/** Nome do arquivo: `importacao-nao-importados-aaaa-mm-dd-HHmm.xlsx` (hora local de quem baixa). */
-export function nomeArquivoFora(agora: Date = new Date()): string {
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `importacao-nao-importados-${agora.getFullYear()}-${p(agora.getMonth() + 1)}-${p(agora.getDate())}-${p(agora.getHours())}${p(agora.getMinutes())}.xlsx`;
+/** Nome padronizado (E6): `importacao-nao-importados-AAAAMMDD-HHMM.xlsx` no fuso da loja. */
+export function nomeArquivoFora(agora: Date = new Date(), timeZone?: string): string {
+  return nomeArquivoExport("importacao-nao-importados", "xlsx", agora, timeZone);
 }

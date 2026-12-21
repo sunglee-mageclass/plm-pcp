@@ -284,7 +284,7 @@ describe("ExportarDados (corpo)", () => {
     const [dados, niveis, nomeBase, opts] = baixarExport.mock.calls[0];
     expect(dados.total).toBe(7);
     expect(niveis).toEqual(["1", "2"]);
-    expect(nomeBase).toBe("export-tecido-todas");
+    expect(nomeBase).toMatch(/^tecidos-\d{8}-\d{4}$/);
     expect(opts.nomeAba).toEqual({ "1": "Cabeçalho", "2": "Até variante" });
     expect(opts.keysValidas.has("categorias")).toBe(true);
   });
@@ -325,7 +325,7 @@ describe("ExportarDados (corpo)", () => {
     rpc.mockClear();
     await act(async () => { botaoBaixar(c)!.click(); });
     for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
-    expect(baixarExport.mock.calls[0][2]).toBe("export-aviamento-todas-m1");
+    expect(baixarExport.mock.calls[0][2]).toMatch(/^aviamentos-\d{8}-\d{4}$/);
   });
 
   it("aviamento: nenhum dos dois escolhido NUNCA vira 'todos' (nada consultado, Baixar desabilitado)", async () => {

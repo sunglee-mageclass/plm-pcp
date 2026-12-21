@@ -278,7 +278,7 @@ describe("pref antiga com 'Preço do conjunto' + banco SEM a migration do conjun
     expect(camposDaUltima()).toEqual(["nome"]);
     await clicar(botaoPorTexto(c, /baixar/i));
     expect(writeFile).toHaveBeenCalledTimes(1);
-    expect(writeFile.mock.calls[0][1]).toBe("export-Verão-todas.csv");
+    expect(writeFile.mock.calls[0][1]).toMatch(/^produtos-\d{8}-\d{4}\.csv$/);
     for (const [, args] of chamadasProduto()) expect((args as { _campos: string[] })._campos).not.toContain("preco_conjunto");
     expect(toast.error).not.toHaveBeenCalled();
     expect(lerPref("integracao", "colunas")).toEqual(["nome", "preco_conjunto"]);
@@ -340,7 +340,7 @@ describe("prévia = só as colunas do nível que ela mostra (o menor marcado)", 
     await clicar(botaoPorTexto(c, /baixar/i));
     expect(writeFile).toHaveBeenCalledTimes(1);
     const [wb, nome] = writeFile.mock.calls[0];
-    expect(nome).toBe("export-Verão-todas.xlsx");
+    expect(nome).toMatch(/^produtos-\d{8}-\d{4}\.xlsx$/);
     expect(wb.SheetNames).toEqual(["SKU", "Até cor"]);
     const linha1 = (aba: string) => (Object.keys(wb.Sheets[aba]).filter((k) => /^[A-Z]+1$/.test(k)).map((k) => wb.Sheets[aba][k].v));
     expect(linha1("SKU")).toEqual(["Nome", "Serviço", "Lançamento"]);

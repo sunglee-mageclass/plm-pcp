@@ -16,19 +16,22 @@ describe("estado do filtro por tipo", () => {
     expect(valorFiltroValido(["a"], [{ id: "a" }, { id: "b" }])).toBe("a");
     expect(valorFiltroValido(["x"], [{ id: "a" }])).toBe(null); // id sumiu
   });
-  it("nome-base do arquivo por tipo (usa o valor/id do filtro; sentinela e vazio = todas/todos)", () => {
-    expect(nomeBaseArquivo("tecido", { categoria: "Malha" })).toBe("export-tecido-Malha");
-    expect(nomeBaseArquivo("tecido", { categoria: SENTINELA_TODOS })).toBe("export-tecido-todas");
-    expect(nomeBaseArquivo("tecido", { categoria: null })).toBe("export-tecido-todas");
-    expect(nomeBaseArquivo("aviamento", { categoria: "Botoes", material: "Metal" })).toBe("export-aviamento-Botoes-Metal");
-    expect(nomeBaseArquivo("aviamento", { categoria: SENTINELA_TODOS, material: SENTINELA_TODOS })).toBe("export-aviamento-todas-todos");
-    expect(nomeBaseArquivo("insumo", { tipo: "Etiqueta" })).toBe("export-insumo-Etiqueta");
-    expect(nomeBaseArquivo("insumo", { tipo: SENTINELA_TODOS })).toBe("export-insumo-todos");
+  it("nome-base do arquivo por tipo segue o padrão E6 (<tipo>-AAAAMMDD-HHMM no fuso da loja)", () => {
+    // 2026-12-21T01:15:00Z = 2026-12-20 22:15 em America/Sao_Paulo
+    const agora = new Date("2026-12-21T01:15:00Z");
+    expect(nomeBaseArquivo("tecido", { categoria: "Malha" }, agora, "America/Sao_Paulo")).toBe("tecidos-20261220-2215");
+    expect(nomeBaseArquivo("tecido", { categoria: SENTINELA_TODOS }, agora, "America/Sao_Paulo")).toBe("tecidos-20261220-2215");
+    expect(nomeBaseArquivo("tecido", { categoria: null }, agora, "America/Sao_Paulo")).toBe("tecidos-20261220-2215");
+    expect(nomeBaseArquivo("aviamento", { categoria: "Botoes", material: "Metal" }, agora, "America/Sao_Paulo")).toBe("aviamentos-20261220-2215");
+    expect(nomeBaseArquivo("aviamento", { categoria: SENTINELA_TODOS, material: SENTINELA_TODOS }, agora, "America/Sao_Paulo")).toBe("aviamentos-20261220-2215");
+    expect(nomeBaseArquivo("insumo", { tipo: "Etiqueta" }, agora, "America/Sao_Paulo")).toBe("insumos-20261220-2215");
+    expect(nomeBaseArquivo("insumo", { tipo: SENTINELA_TODOS }, agora, "America/Sao_Paulo")).toBe("insumos-20261220-2215");
   });
-  it("nome-base do PRODUTO = o de sempre (export-<colecao>-<sub>; null = todas)", () => {
-    expect(nomeBaseArquivo("produto", { colecao: "Verão", subcolecao: "R1" })).toBe("export-Verão-R1");
-    expect(nomeBaseArquivo("produto", { colecao: "Verão", subcolecao: null })).toBe("export-Verão-todas");
-    expect(nomeBaseArquivo("produto", { colecao: null, subcolecao: null })).toBe("export-todas-as-colecoes-todas");
+  it("nome-base do PRODUTO segue o padrão E6 (produtos-AAAAMMDD-HHMM)", () => {
+    const agora = new Date("2026-12-21T01:15:00Z");
+    expect(nomeBaseArquivo("produto", { colecao: "Verão", subcolecao: "R1" }, agora, "America/Sao_Paulo")).toBe("produtos-20261220-2215");
+    expect(nomeBaseArquivo("produto", { colecao: "Verão", subcolecao: null }, agora, "America/Sao_Paulo")).toBe("produtos-20261220-2215");
+    expect(nomeBaseArquivo("produto", { colecao: null, subcolecao: null }, agora, "UTC")).toBe("produtos-20261221-0115");
   });
 });
 

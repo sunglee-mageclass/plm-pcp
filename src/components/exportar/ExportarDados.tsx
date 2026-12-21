@@ -42,6 +42,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { useActiveTenantId } from "@/hooks/useActiveTenantId";
+import { useStoreTimezone } from "@/hooks/useStoreTimezone";
 import { useUserPref } from "@/hooks/useUiPrefs";
 import { useAuth } from "@/hooks/useAuth";
 import { podeEditarPrecoAtacado, podeEditarPrecoVarejo } from "@/lib/preco-permissao";
@@ -175,6 +176,7 @@ function ExportarCorpo({
   setConfigAberto: (v: boolean) => void;
 }) {
   const tenantId = useActiveTenantId();
+  const fuso = useStoreTimezone();
   const { tipo, catalogo, niveis: niveisDriver, prefScreen } = driver;
 
   const [colunasPref, setColunasPref] = useUserPref("export", prefScreen, "colunas", []);
@@ -279,7 +281,7 @@ function ExportarCorpo({
       const dados = await recorte.chamarRpc(colunasSel, niveisSel, null, 0, agrupar);
       // O driver prepara o arquivo (ex.: produto com "Destacar em vermelho" busca os obrigatórios da Integração): se falhar, lança e NADA é baixado.
       const prep: ArquivoPreparado = recorte.prepararArquivo ? await recorte.prepararArquivo({ dados, niveisSel, colunas: colunasSel }) : { dados };
-      const gerou = await baixarExport(prep.dados, niveisSel, recorte.nomeBaseArquivo(), {
+      const gerou = await baixarExport(prep.dados, niveisSel, recorte.nomeBaseArquivo(fuso), {
         rotulos,
         nomeAba: driver.nomeAba,
         keysValidas: keysValidasDoTipo(tipo),

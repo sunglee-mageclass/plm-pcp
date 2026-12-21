@@ -7,6 +7,7 @@
 // ⚠️ `baixarExport` FILTRA as colunas por `keysValidas`: o Armário passa o PRÓPRIO conjunto (`sku_pai`/`nome_armario` não existem
 //    no catálogo central `KEYS_VALIDAS` e seriam descartadas em silêncio).
 import { baixarExport, type DadosExport } from "@/lib/integracao/export";
+import { nomeArquivoExport, sanitizarTipoArquivo } from "@/lib/nome-arquivo-export";
 
 export type CampoArmario = { key: string; rotulo: string };
 
@@ -81,25 +82,18 @@ export function montarDadosArmario(ret: RetornoExportarArmario, colunas: readonl
   };
 }
 
-/** Nome-base do arquivo: `armario-<nome sem acento, minúsculo, hífens>`; nome vazio/só símbolos = `armario`. */
-export function nomeArquivoArmario(nome: string | null | undefined): string {
-  const slug = String(nome ?? "")
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 60)
-    .replace(/-+$/g, "");
-  return slug ? `armario-${slug}` : "armario";
+/** Nome-base padronizado (E6): `armario-<slug>-AAAAMMDD-HHMM` (nome vazio/só símbolos = `armario-AAAAMMDD-HHMM`). */
+export function nomeArquivoArmario(nome: string | null | undefined, agora?: Date, timeZone?: string): string {
+  const slug = sanitizarTipoArquivo(nome, 60);
+  return nomeArquivoExport(slug ? `armario-${slug}` : "armario", undefined, agora, timeZone);
 }
 
 /** Gera e baixa o CSV (1 nível). Não baixa com 0 colunas válidas. Devolve quantas linhas foram para o arquivo (0 = nada baixado). Assíncrona porque o
  *  `baixarExport` carrega a biblioteca de planilha só na hora de gerar o arquivo. */
-export async function baixarCsvArmario(ret: RetornoExportarArmario, colunas: readonly string[]): Promise<number> {
+export async function baixarCsvArmario(ret: RetornoExportarArmario, colunas: readonly string[], timeZone?: string): Promise<number> {
   const dados = montarDadosArmario(ret, colunas);
   if (dados.colunas.length === 0) return 0;
-  await baixarExport(dados, ["1"], nomeArquivoArmario(ret.nome_armario), {
+  await baixarExport(dados, ["1"], nomeArquivoArmario(ret.nome_armario, undefined, timeZone), {
     rotulos: rotulosArmario(),
     nomeAba: NOME_ABA_ARMARIO,
     keysValidas: keysValidasArmario(),

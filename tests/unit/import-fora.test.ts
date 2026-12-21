@@ -247,8 +247,9 @@ describe("montarPlanilhaFora — cabeçalho e valores", () => {
     }
   });
 
-  it("nome do arquivo: importacao-nao-importados-aaaa-mm-dd-HHmm.xlsx", () => {
-    expect(nomeArquivoFora(new Date(2026, 10, 27, 9, 5))).toBe("importacao-nao-importados-2026-11-27-0905.xlsx");
+  it("nome do arquivo: importacao-nao-importados-AAAAMMDD-HHMM.xlsx no fuso da loja", () => {
+    // 12:05 UTC = 09:05 em America/Sao_Paulo (UTC-3)
+    expect(nomeArquivoFora(new Date("2026-11-27T12:05:00Z"), "America/Sao_Paulo")).toBe("importacao-nao-importados-20261127-0905.xlsx");
   });
 });
 

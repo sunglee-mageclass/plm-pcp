@@ -1,6 +1,7 @@
 // Integração › Produtos › "Gerar JSON" — funções PURAS da tela (pré-classificação local, motivo do botão, nome do arquivo
 // e textos). O BANCO decide quem entra (`integracao_gerar_json_ler`, com autoridade); isto só espelha a MESMA ordem de
 // prioridade para o alerta de confirmação e para o botão (plano 2026-10-04-gerar-json, D1/D2/D3/D6).
+import { nomeArquivoExport, sanitizarTipoArquivo } from "@/lib/nome-arquivo-export";
 import { MAX_GERAR_JSON } from "./api/gerar-json";
 import type { ForaGerarJson } from "./api/resposta";
 import type { ProdutoLista } from "./produtos";
@@ -96,16 +97,9 @@ export const MOTIVO_FORA_GERAR_JSON: Record<ForaGerarJson["motivo"], string> = {
   mudou: "mudou durante a geração (voltou ou foi desfeito) — não entrou no arquivo",
 };
 
-const slug = (s: string): string =>
-  s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-
-/** `integracao-<loja>-aaaa-mm-dd-hhmm.json`, data/hora no FUSO DA LOJA; slug da loja = sem acento, [a-z0-9-]; sem nome → "loja". */
+/** `integracao-<loja>-AAAAMMDD-HHMM.json`, data/hora no FUSO DA LOJA (E6); slug da loja = sem acento, [a-z0-9-]; sem nome → "loja". */
 export function nomeArquivoJson(lojaNome: string | null, quando: Date, tz: string): string {
-  const p = new Intl.DateTimeFormat("en-CA", {
-    timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
-  }).formatToParts(quando);
-  const v = (t: Intl.DateTimeFormatPartTypes) => p.find((x) => x.type === t)?.value ?? "00";
-  return `integracao-${slug(lojaNome ?? "") || "loja"}-${v("year")}-${v("month")}-${v("day")}-${v("hour")}${v("minute")}.json`;
+  return nomeArquivoExport(`integracao-${sanitizarTipoArquivo(lojaNome) || "loja"}`, "json", quando, tz);
 }
 
 export const TEXTO_GERAR_JSON_EXPLICA =

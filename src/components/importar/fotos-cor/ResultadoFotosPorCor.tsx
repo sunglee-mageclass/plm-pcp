@@ -30,6 +30,8 @@ export type ResultadoFotosPorCorProps = {
   /** O plano que foi confirmado (a lista dos que ficaram de fora vem dele). */
   plano: PlanoFotos;
   resultados: ResultadoFoto[];
+  /** Fuso horário da loja (opcional; padrão `STORE_TIMEZONE`). */
+  fuso?: string;
 };
 
 type Status = ResultadoFoto["status"];
@@ -53,6 +55,7 @@ function detalheDe(r: ResultadoFoto): string | null {
 export function ResultadoFotosPorCor({
   plano,
   resultados,
+  fuso,
 }: ResultadoFotosPorCorProps): JSX.Element {
   const contagem = useMemo(() => {
     const c = { gravada: 0, ja_tinha: 0, erro: 0 };
@@ -67,7 +70,7 @@ export function ResultadoFotosPorCor({
 
   const baixar = () => {
     try {
-      baixarAbasXlsx(montarRelatorioFotos(plano, resultados), nomeArquivoRelatorioFotos());
+      baixarAbasXlsx(montarRelatorioFotos(plano, resultados), nomeArquivoRelatorioFotos(new Date(), fuso));
     } catch (e) {
       toast.error(mensagemErro(e, TEXTO_FALHA_RELATORIO));
     }

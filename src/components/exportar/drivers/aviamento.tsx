@@ -72,7 +72,7 @@ function useRecorteAviamento(): RecorteAtivo {
     avisoSemRecorte: "Escolha uma categoria e/ou um material (ou “Todos”) para ver a prévia.",
     avisoDependenciaErro: null,
     chamarRpc: (campos, niveis, limite) => chamarRpcExport("exportar_aviamentos", argsRpcAviamento({ categoria, material }, campos, niveis, limite)),
-    nomeBaseArquivo: () => nomeBaseArquivo("aviamento", { categoria, material }),
+    nomeBaseArquivo: (tz) => nomeBaseArquivo("aviamento", { categoria, material }, undefined, tz),
   };
 }
 

@@ -34,6 +34,7 @@ import { AlertTriangle, ArrowLeft, CheckCircle2, ImagePlus, Loader2 } from "luci
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useActiveTenantId } from "@/hooks/useActiveTenantId";
+import { useStoreTimezone } from "@/hooks/useStoreTimezone";
 import { useTenantModules } from "@/hooks/useTenantModules";
 import { useReadOnly } from "@/components/RequirePermission";
 import { Button } from "@/components/ui/button";
@@ -177,6 +178,12 @@ function AvisoAmbar({
       <div className="space-y-2">{children}</div>
     </div>
   );
+}
+
+/** Envolve o resultado já pronto com o fuso da loja — só monta na fase `concluido` (não dispara query de fuso nas demais fases). */
+function ResultadoFotosComFuso({ plano, resultados }: { plano: PlanoFotos; resultados: ResultadoFoto[] }): JSX.Element {
+  const fuso = useStoreTimezone();
+  return <ResultadoFotosPorCor plano={plano} resultados={resultados} fuso={fuso} />;
 }
 
 export function ImportarFotosPorCor({
@@ -579,7 +586,7 @@ export function ImportarFotosPorCor({
         );
       case "concluido":
         return desfecho ? (
-          <ResultadoFotosPorCor plano={desfecho.plano} resultados={desfecho.resultados} />
+          <ResultadoFotosComFuso plano={desfecho.plano} resultados={desfecho.resultados} />
         ) : null;
       case "previa":
         if (!plano || !catalogo) return null;

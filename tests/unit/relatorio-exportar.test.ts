@@ -29,7 +29,10 @@ describe("slug / nome do arquivo", () => {
     expect(slugRelatorio("")).toBe("sem-nome");
     expect(slugRelatorio(undefined)).toBe("sem-nome");
     expect(slugRelatorio("???")).toBe("sem-nome");
-    expect(nomeArquivoRelatorio("Ação")).toBe("relatorio-acao");
+    const agora = new Date("2026-12-21T01:15:00Z"); // 2026-12-20 22:15 em America/Sao_Paulo
+    expect(nomeArquivoRelatorio("Ação", agora, "America/Sao_Paulo")).toBe("relatorio-acao-20261220-2215");
+    expect(nomeArquivoRelatorio(undefined, agora, "America/Sao_Paulo")).toBe("relatorio-20261220-2215");
+    expect(nomeArquivoRelatorio("???", agora, "America/Sao_Paulo")).toBe("relatorio-20261220-2215");
   });
 });
 

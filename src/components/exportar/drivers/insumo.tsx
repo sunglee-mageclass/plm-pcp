@@ -48,7 +48,7 @@ function useRecorteInsumo(): RecorteAtivo {
     avisoSemRecorte: "Escolha um tipo de insumo (ou “Todos os tipos”) para ver a prévia.",
     avisoDependenciaErro: null,
     chamarRpc: (campos, niveis, limite) => chamarRpcExport("exportar_insumos", argsRpcInsumo({ tipo }, campos, niveis, limite)),
-    nomeBaseArquivo: () => nomeBaseArquivo("insumo", { tipo }),
+    nomeBaseArquivo: (tz) => nomeBaseArquivo("insumo", { tipo }, undefined, tz),
   };
 }
 

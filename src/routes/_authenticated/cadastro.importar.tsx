@@ -30,13 +30,14 @@ import {
   moduloQueFalta,
   podeImportarFotosCor,
 } from "@/lib/import/oferta";
+import { useStoreTimezone } from "@/hooks/useStoreTimezone";
 import { useTenantModules } from "@/hooks/useTenantModules";
 import { useAuth } from "@/hooks/useAuth";
 import { lerWorkbook } from "@/lib/import/parse";
 import { AVISO_PLANILHA_EXPORT, lerPlanilha, linhasDoDescritor } from "@/lib/import/leitura-planilha";
 import { carregarLookups, carregarOpcoes, type OpcoesLookup } from "@/lib/import/lookup";
 import { agregar, type AgregadoResult } from "@/lib/import/aggregate";
-import { baixarTemplate, baixarAbasXlsx } from "@/lib/import/template";
+import { baixarTemplate, baixarAbasXlsx, nomeArquivoTemplate } from "@/lib/import/template";
 import { montarPlanilhaFora, nomeArquivoFora, type EntradaTipoIgnorado } from "@/lib/import/fora";
 import { importar, type FotosConfirmadas } from "@/lib/import/engine";
 import type { EntidadeAgregada, ImportReport, ImportReportItem } from "@/lib/import/types";
@@ -66,6 +67,7 @@ type EstadoTipo = {
 function ImportarPlanilha({ onOcupado }: { onOcupado?: (ocupado: boolean) => void }) {
   const readOnly = useReadOnly();
   const qc = useQueryClient();
+  const fuso = useStoreTimezone();
   // [modularidade F2, F4e] só oferece o que a loja tem: Modelo = Criação; Produto = Produto Acabado OU Importado.
   const { modules } = useTenantModules();
   const { criacao, produto_acabado, produto_importado } = modules;
@@ -119,7 +121,7 @@ function ImportarPlanilha({ onOcupado }: { onOcupado?: (ocupado: boolean) => voi
 
   const onBaixarModelo = () => {
     try {
-      baixarTemplate(descritores);
+      baixarTemplate(descritores, nomeArquivoTemplate(new Date(), fuso));
       toast.success("Modelo baixado.");
     } catch (e) {
       toast.error(mensagemErro(e, "Erro ao gerar o modelo."));
@@ -304,7 +306,7 @@ function ImportarPlanilha({ onOcupado }: { onOcupado?: (ocupado: boolean) => voi
   const onBaixarFora = () => {
     if (!planilhaFora || planilhaFora.total === 0) return;
     try {
-      baixarAbasXlsx(planilhaFora.abas, nomeArquivoFora());
+      baixarAbasXlsx(planilhaFora.abas, nomeArquivoFora(new Date(), fuso));
       toast.success("Planilha baixada. Corrija e importe de novo.");
     } catch (e) {
       toast.error(mensagemErro(e, "Erro ao gerar a planilha."));

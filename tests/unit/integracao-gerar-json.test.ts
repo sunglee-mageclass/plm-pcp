@@ -271,14 +271,14 @@ describe("classificarGerarJson / motivoGerarJson / tetoGerarJson", () => {
 });
 
 describe("nomeArquivoJson", () => {
-  it("acento e espaço viram slug ASCII; data/hora no fuso da loja", () => {
+  it("acento e espaço viram slug ASCII; data/hora no fuso da loja (AAAAMMDD-HHMM)", () => {
     // 02:30 UTC de 05/out = 23:30 de 04/out em America/Sao_Paulo (UTC-3)
-    expect(nomeArquivoJson("Loja Têste  & Cia", new Date("2026-10-05T02:30:00Z"), "America/Sao_Paulo")).toBe("integracao-loja-teste-cia-2026-10-04-2330.json");
-    expect(nomeArquivoJson("Ave Rara", new Date("2026-10-04T09:05:00Z"), "UTC")).toBe("integracao-ave-rara-2026-10-04-0905.json");
+    expect(nomeArquivoJson("Loja Têste  & Cia", new Date("2026-10-05T02:30:00Z"), "America/Sao_Paulo")).toBe("integracao-loja-teste-cia-20261004-2330.json");
+    expect(nomeArquivoJson("Ave Rara", new Date("2026-10-04T09:05:00Z"), "UTC")).toBe("integracao-ave-rara-20261004-0905.json");
   });
   it("meia-noite não vira 24h; loja nula ou só símbolos vira `loja`", () => {
-    expect(nomeArquivoJson(null, new Date("2026-10-04T03:00:00Z"), "America/Sao_Paulo")).toBe("integracao-loja-2026-10-04-0000.json");
-    expect(nomeArquivoJson("###", new Date("2026-10-04T12:00:00Z"), "UTC")).toBe("integracao-loja-2026-10-04-1200.json");
+    expect(nomeArquivoJson(null, new Date("2026-10-04T03:00:00Z"), "America/Sao_Paulo")).toBe("integracao-loja-20261004-0000.json");
+    expect(nomeArquivoJson("###", new Date("2026-10-04T12:00:00Z"), "UTC")).toBe("integracao-loja-20261004-1200.json");
   });
 });
 

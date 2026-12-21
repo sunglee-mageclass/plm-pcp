@@ -58,7 +58,7 @@ function useRecorteTecido(): RecorteAtivo {
     avisoSemRecorte: "Escolha uma categoria (ou “Todas as categorias”) para ver a prévia.",
     avisoDependenciaErro: null,
     chamarRpc: (campos, niveis, limite) => chamarRpcExport("exportar_tecidos", argsRpcTecido({ categoria }, campos, niveis, limite)),
-    nomeBaseArquivo: () => nomeBaseArquivo("tecido", { categoria }),
+    nomeBaseArquivo: (tz) => nomeBaseArquivo("tecido", { categoria }, undefined, tz),
     avisoPrevia: avisoPreviaTecido,
     // Prévia no modo por mês: as linhas do servidor + os totais (mesma conta do arquivo), com as linhas de total destacadas (fundo neutro do tema + negrito).
     linhasDaPrevia: linhasDaPreviaTecido,

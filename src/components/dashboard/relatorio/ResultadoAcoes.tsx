@@ -5,6 +5,7 @@ import { useMemo } from "react";
 import { Download, Printer } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { useStoreTimezone } from "@/hooks/useStoreTimezone";
 import { cn } from "@/lib/utils";
 import { printWithImages } from "@/lib/print";
 import { mensagemErro } from "@/lib/erro-mensagem";
@@ -19,6 +20,7 @@ import type { ResultadoGerado } from "@/lib/relatorio/resultado";
 const LINHAS_POR_SECAO = 38;
 
 export function ResultadoAcoes({ resultado, nome, isMobile }: { resultado: ResultadoGerado | null; /** Nome do relatório salvo (Task 11). */ nome?: string; isMobile: boolean }) {
+  const fuso = useStoreTimezone();
   const titulo = nome?.trim() || "Relatório";
 
   const impressao = useMemo(() => {
@@ -59,7 +61,7 @@ export function ResultadoAcoes({ resultado, nome, isMobile }: { resultado: Resul
 
   const baixar = () => {
     if (!resultado) return;
-    try { baixarRelatorio(resultado, nome); } catch (e) { toast.error(mensagemErro(e, "Não foi possível baixar o relatório.")); }
+    try { baixarRelatorio(resultado, nome, fuso); } catch (e) { toast.error(mensagemErro(e, "Não foi possível baixar o relatório.")); }
   };
 
   return (

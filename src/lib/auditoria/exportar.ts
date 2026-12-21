@@ -10,6 +10,7 @@ import { PESSOA_SISTEMA, textoDoProdutoFiltrado, type FiltrosTela } from "@/lib/
 import { RespostaAuditoriaInvalida, type CursorAuditoria, type GrupoAuditoria, type PaginaAuditoria } from "@/lib/auditoria/leitor";
 import { ROTULO_VERBO, rotuloVerbo, type VerboAuditoria } from "@/lib/auditoria/verbos";
 import type { AreaAuditoria } from "@/lib/auditoria/areas";
+import { nomeArquivoExport } from "@/lib/nome-arquivo-export";
 
 /** O teto do arquivo: 5.000 linhas da Auditoria por exportação (spec §4.7). */
 export const LIMITE_EXPORTAR = 5000;
@@ -200,6 +201,11 @@ export function resumoDoExcel(p: { coleta: ColetaExportar; filtros: Array<[strin
     for (const t of notas) linhas.push(["Atenção", t]);
   }
   return linhas.map((l) => l.map(celulaSegura));
+}
+
+/** Nome padronizado do Excel da Auditoria (E6): `auditoria-AAAAMMDD-HHMM.xlsx` no fuso da loja. */
+export function nomeArquivoAuditoria(agora?: Date, timeZone?: string): string {
+  return nomeArquivoExport("auditoria", "xlsx", agora, timeZone);
 }
 
 /** Escreve o arquivo (aba "Auditoria" + aba "Resumo") e inicia o download. */

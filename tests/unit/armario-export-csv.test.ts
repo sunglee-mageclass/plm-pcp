@@ -117,17 +117,21 @@ describe("lerRetornoExportarArmario", () => {
 });
 
 describe("nomeArquivoArmario", () => {
-  it("sem acento, minúsculo, hífens", () => {
-    expect(nomeArquivoArmario("Verão 26 / Coleção Ação!")).toBe("armario-verao-26-colecao-acao");
+  const agora = new Date("2026-12-21T01:15:00Z"); // 2026-12-20 22:15 em America/Sao_Paulo
+
+  it("sem acento, minúsculo, hífens + carimbo AAAAMMDD-HHMM no fuso da loja", () => {
+    expect(nomeArquivoArmario("Verão 26 / Coleção Ação!", agora, "America/Sao_Paulo")).toBe("armario-verao-26-colecao-acao-20261220-2215");
   });
-  it("vazio/símbolos = 'armario'", () => {
-    expect(nomeArquivoArmario("")).toBe("armario");
-    expect(nomeArquivoArmario(null)).toBe("armario");
-    expect(nomeArquivoArmario("???")).toBe("armario");
+  it("vazio/símbolos = 'armario-AAAAMMDD-HHMM'", () => {
+    expect(nomeArquivoArmario("", agora, "America/Sao_Paulo")).toBe("armario-20261220-2215");
+    expect(nomeArquivoArmario(null, agora, "America/Sao_Paulo")).toBe("armario-20261220-2215");
+    expect(nomeArquivoArmario("???", agora, "America/Sao_Paulo")).toBe("armario-20261220-2215");
   });
-  it("nome longo é cortado sem terminar em hífen", () => {
-    const n = nomeArquivoArmario("a".repeat(59) + " bbbbbb");
-    expect(n.length).toBeLessThanOrEqual("armario-".length + 60);
-    expect(n.endsWith("-")).toBe(false);
+  it("nome longo é cortado sem terminar em hífen antes do carimbo", () => {
+    const n = nomeArquivoArmario("a".repeat(59) + " bbbbbb", agora, "America/Sao_Paulo");
+    expect(n.endsWith("-20261220-2215")).toBe(true);
+    const prefixo = n.slice(0, -"-20261220-2215".length);
+    expect(prefixo.length).toBeLessThanOrEqual("armario-".length + 60);
+    expect(prefixo.endsWith("-")).toBe(false);
   });
 });
