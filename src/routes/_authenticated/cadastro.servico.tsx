@@ -16,6 +16,14 @@ import { toast } from "sonner";
 import { mensagemErro } from "@/lib/erro-mensagem";
 import { formatCNPJ } from "@/lib/format";
 import { normalizarSigla } from "@/lib/sku-montar";
+import {
+  MSG_CODIGO_SKU_ESGOTADO,
+  SKU_CODIGO2_MAX,
+  encontrarConflitoCodigoSku,
+  proximoCodigoSku2,
+  textoCodigoSkuDuplicado,
+  validarCodigoSku2,
+} from "@/lib/codigo-sku-auto";
 import { InfoHover } from "@/components/shared/InfoHover";
 
 import { supabase } from "@/integrations/supabase/client";
@@ -1160,6 +1168,7 @@ function EmpresasMultiCatTab({ onFilteredCount }: { onFilteredCount?: (n: number
   const [tipoFilter, setTipoFilter] = useState<"todos" | EmpresaTipo>("todos");
   const [open, setOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingOriginalSigla, setEditingOriginalSigla] = useState<string | null>(null);
   const [form, setForm] = useState<typeof emptyEmpresaForm>(emptyEmpresaForm);
   const presenca = useEditorPresenca(editingId ? { tipo: "empresa", id: editingId } : null, open);
   const [deleteRow, setDeleteRow] = useState<EmpresaRow | null>(null);
@@ -1282,8 +1291,27 @@ function EmpresasMultiCatTab({ onFilteredCount }: { onFilteredCount?: (n: number
 
   const sort = useSort(filtered, { key: "nome_fantasia" });
 
+  const proxCodigoSku = useMemo(
+    () => proximoCodigoSku2(empresas.map((e) => e.sigla_sku)),
+    [empresas],
+  );
+
+  const siglaNormalizada = useMemo(() => normalizarSigla(form.sigla_sku), [form.sigla_sku]);
+  const siglaMudou = !editingId || siglaNormalizada !== editingOriginalSigla;
+  const erroSiglaSku = useMemo(() => {
+    if (!siglaMudou || siglaNormalizada === null) return null;
+    const valid = validarCodigoSku2(siglaNormalizada);
+    if (!valid.ok) return valid.erro;
+    const conflito = encontrarConflitoCodigoSku(empresas, siglaNormalizada, editingId);
+    if (conflito) {
+      return textoCodigoSkuDuplicado(siglaNormalizada, conflito.nome_fantasia, "empresas");
+    }
+    return null;
+  }, [siglaMudou, siglaNormalizada, empresas, editingId]);
+
   const resetForm = () => {
     setEditingId(null);
+    setEditingOriginalSigla(null);
     setForm(emptyEmpresaForm);
     resetBaseline(emptyEmpresaForm);
   };
@@ -1327,6 +1355,7 @@ function EmpresasMultiCatTab({ onFilteredCount }: { onFilteredCount?: (n: number
       cats: (tipo === "servico" ? servByEmpresa.get(e.id) : fornByEmpresa.get(e.id)) ?? [],
     };
     setForm(next);
+    setEditingOriginalSigla(normalizarSigla(data.sigla_sku));
     resetBaseline(next);
     setOpen(true);
   };
@@ -1345,6 +1374,10 @@ function EmpresasMultiCatTab({ onFilteredCount }: { onFilteredCount?: (n: number
             ? "Selecione ao menos uma categoria de serviço."
             : "Selecione ao menos uma categoria do fornecedor.",
         );
+      if (erroSiglaSku) throw new Error(erroSiglaSku);
+      if (!editingId && siglaNormalizada === null && proxCodigoSku === null) {
+        throw new Error(MSG_CODIGO_SKU_ESGOTADO);
+      }
 
       // Upsert da empresa + sincronização das duas junctions numa transação só
       // (RPC atômica). CNPJ NÃO é obrigatório (serviço interno / PF pode não ter).
@@ -1699,18 +1732,40 @@ function EmpresasMultiCatTab({ onFilteredCount }: { onFilteredCount?: (n: number
                 <div className="flex items-center gap-1">
                   <Label htmlFor="empresa-sigla-sku">Código SKU</Label>
                   <InfoHover ariaLabel="Sobre o Código SKU do fornecedor">
-                    Usado no SKU automático quando o Formato do SKU da loja incluir Fornecedor. Só letras e números, sem acento nem espaço (fica em maiúsculas). Alterar não muda SKUs já gerados — só ao clicar em Regerar.
+                    Código único na loja (até 2 letras ou números, em maiúsculas) usado no SKU automático quando o Formato do SKU incluir Fornecedor. Ao criar em branco, o sistema gera automaticamente o próximo livre (00–99, A0–Z9, AA–ZZ, 0A–9Z). Alterar não muda SKUs já gerados — só ao clicar em Regerar.
                   </InfoHover>
                 </div>
                 <Input
                   id="empresa-sigla-sku"
-                  className="font-mono uppercase"
+                  className={cn("font-mono uppercase", erroSiglaSku && "border-destructive focus-visible:ring-destructive")}
                   value={form.sigla_sku}
                   onChange={(e) => setForm((f) => ({ ...f, sigla_sku: e.target.value }))}
                   onBlur={() => setForm((f) => ({ ...f, sigla_sku: normalizarSigla(f.sigla_sku) ?? "" }))}
-                  placeholder="Ex: ALFA"
-                  maxLength={20}
+                  placeholder={
+                    !editingId
+                      ? proxCodigoSku
+                        ? `Automático (${proxCodigoSku})`
+                        : "Automático"
+                      : "Ex: 01"
+                  }
+                  maxLength={SKU_CODIGO2_MAX}
+                  aria-invalid={!!erroSiglaSku}
                 />
+                {erroSiglaSku ? (
+                  <p role="alert" className="text-xs text-destructive">
+                    {erroSiglaSku}
+                  </p>
+                ) : !editingId && !form.sigla_sku.trim() ? (
+                  <p className="text-xs text-muted-foreground">
+                    {proxCodigoSku
+                      ? `Deixe vazio para gerar automaticamente (próximo livre: ${proxCodigoSku}).`
+                      : MSG_CODIGO_SKU_ESGOTADO}
+                  </p>
+                ) : (
+                  <p className="text-xs text-muted-foreground">
+                    Até {SKU_CODIGO2_MAX} caracteres (letras e números), único na loja.
+                  </p>
+                )}
               </div>
             </div>
           </EditorSecao>

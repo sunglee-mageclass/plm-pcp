@@ -3,6 +3,16 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Search, Plus, Pencil, Trash2, Check, X, Loader2, ArrowLeft } from "lucide-react";
 import { toast } from "sonner";
 import { mensagemErro } from "@/lib/erro-mensagem";
+import { normalizarSigla } from "@/lib/sku-montar";
+import {
+  MSG_CODIGO_SKU_ESGOTADO,
+  encontrarConflitoCodigoSku,
+  proximoCodigoSku2,
+  textoCodigoSkuDuplicado,
+  validarCodigoSku2,
+  type OrigemCodigoSku,
+} from "@/lib/codigo-sku-auto";
+import { cn } from "@/lib/utils";
 import { supabase } from "@/integrations/supabase/client";
 
 import { Button } from "@/components/ui/button";
@@ -91,9 +101,21 @@ export type AttributeTabConfig = {
   extraFirst?: boolean;
   /** Campo numérico opcional, editável inline (ex.: SLA de oficina em dias, markup). */
   extraNumber?: { field: string; label: string; placeholder?: string; step?: string };
-  /** Campo de TEXTO curto opcional por linha (ex.: "Sigla SKU" da cor — F3.5a). Vazio grava NULL; o servidor pode
-   *  normalizar no salvar (gatilho) — a lista relê depois de gravar e mostra o valor final. */
-  extraText?: { field: string; label: string; placeholder?: string; maxLength?: number; hint?: string };
+  /** Campo de TEXTO curto opcional por linha (ex.: "Sigla SKU" da cor — F3.5a). Vazio grava NULL (ou auto-gera se `autoCodigo2`);
+   *  o servidor pode normalizar no salvar (gatilho) — a lista relê depois de gravar e mostra o valor final. */
+  extraText?: {
+    field: string;
+    label: string;
+    placeholder?: string;
+    maxLength?: number;
+    hint?: string;
+    /** Código SKU automático de 2 caracteres (00..99 → A0..Z9 → AA..ZZ → 0A..9Z): gera no servidor quando vazio ao criar e exige <= 2 chars quando criado/alterado (legado > 2 chars preservado ao editar outros campos). */
+    autoCodigo2?: boolean;
+    /** Exige unicidade na loja com alerta imediato e bloqueio ao salvar mostrando qual registro já usa o código. */
+    unicoNaLoja?: boolean;
+    /** Origem usada na mensagem de conflito ("cores" | "cores_apelido" | "empresas"). */
+    origemCodigoSku?: OrigemCodigoSku;
+  };
   // Campo enum (select de opções fixas) por linha — ex.: etapa "Até costura"/"Pós costura", tonalidade "Claro"/"Médio"/"Escuro".
   // `requiredOnCreate`: exige escolha explícita ao criar (sem default) e permite manter NULL em registros antigos na edição.
   extraEnum?: { field: string; label: string; options: { value: string; label: string }[]; requiredOnCreate?: boolean };
@@ -255,11 +277,60 @@ export function AttributeTab({
     if (!s) return rows;
     return rows.filter((r) => {
       if (normBusca(String(r[config.nameField] ?? "")).includes(s)) return true;
+      if (config.extraText && normBusca(String(r[config.extraText.field] ?? "")).includes(s)) return true;
       const eLabel = enumLabel(r);
       if (eLabel && normBusca(eLabel).includes(s)) return true;
       return false;
     });
-  }, [rows, search, config.nameField, config.extraEnum]);
+  }, [rows, search, config.nameField, config.extraText, config.extraEnum]);
+
+  const proxCodigoAuto = useMemo(() => {
+    if (!config.extraText?.autoCodigo2) return null;
+    return proximoCodigoSku2(rows.map((r) => r[config.extraText!.field]));
+  }, [rows, config.extraText]);
+
+  const validarExtraText = (
+    valorBruto: string,
+    rowAtual: Row | null,
+  ): { ok: true; normalizado: string | null; mudou: boolean } | { ok: false; erro: string } => {
+    if (!config.extraText) return { ok: true, normalizado: null, mudou: false };
+    const ehCodigoSku = !!(config.extraText.autoCodigo2 || config.extraText.unicoNaLoja);
+    const norm = ehCodigoSku
+      ? normalizarSigla(valorBruto)
+      : valorBruto.trim() === ""
+        ? null
+        : valorBruto;
+    const origBruto = rowAtual ? rowAtual[config.extraText.field] : null;
+    const origNorm = ehCodigoSku
+      ? normalizarSigla(origBruto == null ? null : String(origBruto))
+      : (origBruto ?? null);
+    const mudou = rowAtual === null || norm !== origNorm;
+
+    // Preserva legado (ex.: 3 chars ou duplicata pré-existente) quando o usuário edita outros campos sem mudar o código.
+    if (!mudou) return { ok: true, normalizado: origNorm, mudou: false };
+
+    if (config.extraText.autoCodigo2 && norm !== null) {
+      const valid = validarCodigoSku2(norm);
+      if (!valid.ok) return { ok: false, erro: valid.erro };
+    }
+
+    if (config.extraText.unicoNaLoja && norm !== null) {
+      const itens = rows.map((r) => ({
+        id: String(r.id),
+        nome: String(r[config.nameField] ?? ""),
+        sigla_sku: r[config.extraText!.field] == null ? null : String(r[config.extraText!.field]),
+      }));
+      const conflito = encontrarConflitoCodigoSku(itens, norm, rowAtual ? String(rowAtual.id) : null);
+      if (conflito) {
+        return {
+          ok: false,
+          erro: textoCodigoSkuDuplicado(norm, conflito.nome, config.extraText.origemCodigoSku ?? null),
+        };
+      }
+    }
+
+    return { ok: true, normalizado: norm, mudou: true };
+  };
 
   // Reporta a contagem filtrada ao pai (cabeçalho "X de Y itens"). Ref p/ não depender
   // da identidade da callback (evita re-disparo a cada render).
@@ -308,8 +379,15 @@ export function AttributeTab({
         if (num !== null && num < 0) throw new Error("O valor não pode ser negativo.");
         payload[config.extraNumber.field] = num;
       }
-      // Só manda a coluna quando há valor: sem a migration no banco, criar a cor sem sigla continua funcionando.
-      if (config.extraText && newExtraText.trim() !== "") payload[config.extraText.field] = newExtraText;
+      // Só manda a coluna quando há valor: sem valor, Cor apelido auto-gera no servidor (e Cor base fica NULL).
+      if (config.extraText) {
+        const res = validarExtraText(newExtraText, null);
+        if (!res.ok) throw new Error(res.erro);
+        if (config.extraText.autoCodigo2 && res.normalizado === null && proxCodigoAuto === null) {
+          throw new Error(MSG_CODIGO_SKU_ESGOTADO);
+        }
+        if (res.normalizado !== null) payload[config.extraText.field] = res.normalizado;
+      }
       if (config.extraEnum) {
         if (config.extraEnum.requiredOnCreate) {
           if (!newEnum) throw new Error(`Selecione ${config.extraEnum.label} (obrigatório).`);
@@ -371,9 +449,10 @@ export function AttributeTab({
         payload[config.extraNumber.field] = num;
       }
       if (config.extraText) {
-        // Só manda a coluna se MUDOU (editar o nome sem mexer na sigla não depende da coluna existir no banco).
-        const vExtraText = editText.trim() === "" ? null : editText;
-        if (vExtraText !== (row[config.extraText.field] ?? null)) payload[config.extraText.field] = vExtraText;
+        // Só manda a coluna se MUDOU (preserva legado de 3+ chars ou duplicata antiga quando edita outro campo).
+        const res = validarExtraText(editText, row);
+        if (!res.ok) throw new Error(res.erro);
+        if (res.mudou) payload[config.extraText.field] = res.normalizado;
       }
       if (config.extraEnum) {
         if (config.extraEnum.requiredOnCreate) {
@@ -540,8 +619,9 @@ export function AttributeTab({
         payload[config.extraNumber.field] = num;
       }
       if (config.extraText) {
-        const vExtraText = sheetText.trim() === "" ? null : sheetText;
-        if (vExtraText !== (sheetRow[config.extraText.field] ?? null)) payload[config.extraText.field] = vExtraText;
+        const res = validarExtraText(sheetText, sheetRow);
+        if (!res.ok) throw new Error(res.erro);
+        if (res.mudou) payload[config.extraText.field] = res.normalizado;
       }
       if (config.extraEnum) {
         if (config.extraEnum.requiredOnCreate) {
@@ -566,6 +646,28 @@ export function AttributeTab({
     },
     onError: (e: any) => toast.error(mensagemErro(e, "Erro ao atualizar.")),
   });
+
+  const createExtraTextErro = useMemo(() => {
+    if (!config.extraText || !createOpen) return null;
+    const res = validarExtraText(newExtraText, null);
+    return res.ok ? null : res.erro;
+  }, [config.extraText, createOpen, newExtraText, rows]);
+
+  const editingRowObj = useMemo(
+    () => (editingId ? rows.find((r) => r.id === editingId) ?? null : null),
+    [editingId, rows],
+  );
+  const editExtraTextErro = useMemo(() => {
+    if (!config.extraText || !editingRowObj) return null;
+    const res = validarExtraText(editText, editingRowObj);
+    return res.ok ? null : res.erro;
+  }, [config.extraText, editingRowObj, editText, rows]);
+
+  const sheetExtraTextErro = useMemo(() => {
+    if (!config.extraText || !sheetRow) return null;
+    const res = validarExtraText(sheetText, sheetRow);
+    return res.ok ? null : res.erro;
+  }, [config.extraText, sheetRow, sheetText, rows]);
 
   // Campo `extra` do dialog "Novo" — hoisted p/ poder ser renderizado antes OU depois
   // do Nome conforme `config.extraFirst` (mesmo conteúdo, só muda a posição).
@@ -856,16 +958,31 @@ export function AttributeTab({
                   {config.extraText && (
                     <TableCell className="w-32">
                       {isEditingRow ? (
-                        <Input
-                          data-colab-path={`extraText:${row.id}`}
-                          value={editText}
-                          onChange={(e) => setEditText(e.target.value)}
-                          placeholder={config.extraText.placeholder ?? "—"}
-                          maxLength={config.extraText.maxLength}
-                          disabled={readOnly}
-                          aria-label={config.extraText.label}
-                          className="h-8 w-28 uppercase max-md:h-11"
-                        />
+                        <div>
+                          <Input
+                            data-colab-path={`extraText:${row.id}`}
+                            value={editText}
+                            onChange={(e) => setEditText(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") updateRowMut.mutate(row);
+                              if (e.key === "Escape") setEditingId(null);
+                            }}
+                            placeholder={config.extraText.placeholder ?? "—"}
+                            maxLength={config.extraText.maxLength}
+                            disabled={readOnly}
+                            aria-label={config.extraText.label}
+                            aria-invalid={!!editExtraTextErro}
+                            className={cn(
+                              "h-8 w-28 uppercase max-md:h-11",
+                              editExtraTextErro && "border-destructive focus-visible:ring-destructive",
+                            )}
+                          />
+                          {editExtraTextErro && (
+                            <p role="alert" className="mt-1 text-xs text-destructive leading-snug max-w-52 whitespace-normal">
+                              {editExtraTextErro}
+                            </p>
+                          )}
+                        </div>
                       ) : (
                         <span className="font-mono text-sm">
                           {row[config.extraText.field] ? String(row[config.extraText.field]) : "—"}
@@ -1001,10 +1118,29 @@ export function AttributeTab({
                 <Input
                   value={newExtraText}
                   onChange={(e) => setNewExtraText(e.target.value)}
-                  placeholder={config.extraText.placeholder}
+                  placeholder={
+                    config.extraText.autoCodigo2
+                      ? proxCodigoAuto
+                        ? `Automático (${proxCodigoAuto})`
+                        : "Automático"
+                      : config.extraText.placeholder
+                  }
                   maxLength={config.extraText.maxLength}
-                  className="uppercase"
+                  aria-invalid={!!createExtraTextErro}
+                  className={cn(
+                    "uppercase font-mono",
+                    createExtraTextErro && "border-destructive focus-visible:ring-destructive",
+                  )}
                 />
+                {createExtraTextErro ? (
+                  <p role="alert" className="text-xs text-destructive">{createExtraTextErro}</p>
+                ) : config.extraText.autoCodigo2 && !newExtraText.trim() ? (
+                  <p className="text-xs text-muted-foreground">
+                    {proxCodigoAuto
+                      ? `Deixe vazio para gerar automaticamente (próximo livre: ${proxCodigoAuto}).`
+                      : MSG_CODIGO_SKU_ESGOTADO}
+                  </p>
+                ) : null}
                 {config.extraText.hint && <p className="text-xs text-muted-foreground">{config.extraText.hint}</p>}
               </div>
             )}
@@ -1089,8 +1225,20 @@ export function AttributeTab({
               {config.extraText && (
                 <div className="space-y-1.5">
                   <Label>{config.extraText.label}</Label>
-                  <Input value={sheetText} onChange={(e) => setSheetText(e.target.value)}
-                    placeholder={config.extraText.placeholder} maxLength={config.extraText.maxLength} className="uppercase" />
+                  <Input
+                    value={sheetText}
+                    onChange={(e) => setSheetText(e.target.value)}
+                    placeholder={config.extraText.placeholder}
+                    maxLength={config.extraText.maxLength}
+                    aria-invalid={!!sheetExtraTextErro}
+                    className={cn(
+                      "uppercase font-mono",
+                      sheetExtraTextErro && "border-destructive focus-visible:ring-destructive",
+                    )}
+                  />
+                  {sheetExtraTextErro && (
+                    <p role="alert" className="text-xs text-destructive">{sheetExtraTextErro}</p>
+                  )}
                   {config.extraText.hint && <p className="text-xs text-muted-foreground">{config.extraText.hint}</p>}
                 </div>
               )}

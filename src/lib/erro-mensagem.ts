@@ -17,6 +17,7 @@ import { chavesDoModuloDesligado, textoAcaoPrecisaDeModulos } from "@/lib/modulo
 import { mensagemInsumosIniciais } from "@/lib/insumos-iniciais";
 import { rotuloEmQualquerCatalogo } from "@/lib/exportar/campos-por-tipo";
 import { MSG_NCM_INVALIDO } from "@/lib/ncm";
+import { mensagemCodigoSku } from "@/lib/codigo-sku-auto";
 import { mensagemTonalidade } from "@/lib/tonalidade";
 import { RespostaAuditoriaInvalida } from "@/lib/auditoria/leitor";
 import { MOTIVO_LACRADO_SEM_PERMISSAO, textoCardLacradoNaoExclui, textoGradeLacrada, textoLacradoNaoExcluiOc, textoLacradoNaoSaiDaOc, textoPedidoDifere, textoPedidoLacrado } from "@/lib/lacrado";
@@ -1191,6 +1192,10 @@ export function mensagemErro(e: unknown, fallback?: string): string {
   // Tonalidade obrigatória em Cor apelido (20261231820000, gatilho `trg_cores_apelido_tonalidade`): `P0001 tonalidade_obrigatoria: ...` (ASCII) → PT-BR.
   const ton = mensagemTonalidade(code, msg);
   if (ton) return ton;
+  // Códigos SKU automáticos de 2 caracteres + unicidade por loja (Deploy D Item 0, 20261231920000): `P0001 codigo_sku_duplicado:|codigo_sku_tam_max:|codigo_sku_esgotado:` → PT-BR.
+  const codSkuDetalhe = (e as any)?.details ?? (e as any)?.error?.details;
+  const codSku = mensagemCodigoSku(code, msg, typeof codSkuDetalhe === "string" ? codSkuDetalhe : null);
+  if (codSku) return codSku;
   if (code === "P0001" && msg.startsWith(PREFIXO_ETAPA_SEM_COTACAO)) return TEXTO_ETAPA_SEM_COTACAO; // P-207 A (L8)
   const versao = mensagemVersao(code, msg);
   if (versao) return versao;

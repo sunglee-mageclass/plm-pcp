@@ -44,13 +44,13 @@ const ATRIBUTOS: SecaoConteudoManual[] = [
     intro: [p("As listas básicas usadas em todo o cadastro: as cores (base e apelido) das variantes, os anos e meses do calendário e os lançamentos da loja.")],
     campos: [
       { campo: "cor_base", rotulo: "Cor base", ajuda: [
-        p("As cores do sistema. Cada cor tem um Nome e uma Sigla SKU (opcional)."),
-        p("A Sigla SKU é usada no SKU automático: use só letras e números, sem acento nem espaço (ela fica em maiúsculas). Em branco, a cor não tem sigla — e as linhas de SKU que dependem dela ficam bloqueadas até você cadastrar a sigla."),
+        p("As cores do sistema. Cada cor tem um Nome e uma Sigla SKU (manual, opcional)."),
+        p("A Sigla SKU é usada no SKU automático: use só letras e números, sem acento nem espaço (ela fica em maiúsculas) e deve ser única na loja — se repetir, o sistema avisa qual cor já usa aquele código e bloqueia o salvar. Em branco, a cor não tem sigla — e as linhas de SKU que dependem dela ficam bloqueadas até você cadastrar a sigla. Alterar a sigla não muda SKUs já gerados (só ao clicar em Regerar)."),
       ] },
       { campo: "cor_apelido", rotulo: "Cor apelido", ajuda: [
         p("Um apelido comercial de uma cor (ex.: “Canela” para um tom de bege). Cada apelido pertence a uma Cor base — você escolhe a cor base, informa o Nome do apelido e escolhe a Tonalidade (Claro, Médio ou Escuro)."),
         p("A Tonalidade é obrigatória nos novos cadastros de Cor apelido. Apelidos antigos podem continuar vazios até serem preenchidos; depois de preenchida, a tonalidade pode ser trocada, mas não volta a ficar em branco. A tonalidade aparece na listagem/busca, no Exportar dados e como eixo e filtro nos Relatórios."),
-        p("Também tem uma Sigla SKU própria (mesma regra da cor base: só letras e números, sem acento nem espaço, em maiúsculas), usada no SKU automático quando o formato da loja inclui o apelido."),
+        p("Também tem uma Sigla SKU própria de até 2 caracteres (letras e números, sem acento nem espaço, em maiúsculas) e única na loja: ao criar deixando em branco, o sistema gera automaticamente o próximo código livre na sequência de 1.296 combinações (00–99, A0–Z9, AA–ZZ, 0A–9Z). Se você digitar um código já usado, o sistema avisa qual cor apelido já usa e bloqueia o salvar. Apelidos antigos com 3 caracteres continuam podendo ter outros campos editados normalmente sem travar. Alterar a sigla não muda SKUs já gerados — só ao clicar em Regerar."),
       ] },
       { campo: "ano", rotulo: "Ano", ajuda: [p("Os anos disponíveis no cadastro (ex.: para datar um tecido). Cada um tem só um Nome.")] },
       { campo: "mes", rotulo: "Mês", quando: "fixos", ajuda: [p("Os 12 meses do calendário. Eles são fixos: você pode renomear, mas não criar nem excluir. A ordem é sempre a cronológica.")] },
@@ -256,8 +256,8 @@ const FORNECEDORES: SecaoConteudoManual[] = [
       { campo: "nome_fantasia", rotulo: "Nome fantasia", quando: "obrigatório", ajuda: [p("O nome da empresa. É como ela aparece nas listas e nos menus de fornecedor.")] },
       { campo: "categorias", rotulo: "Categorias do Fornecedor / de Serviço", quando: "obrigatório", ajuda: [p("As categorias da empresa (uma ou mais). Em empresa de Material são as Categorias do Fornecedor; em empresa de Serviço, as Categorias de Serviço. É o que faz a empresa aparecer como opção no lugar certo (ex.: o fornecedor do tecido só lista empresas de material com a categoria compatível).")] },
       { campo: "prazo_pagamento", rotulo: "Prazo de Pagamento", quando: "opcional", ajuda: [p("O prazo de pagamento padrão da empresa (ex.: 30/60/90). Alimenta a geração das parcelas a pagar nas compras dessa empresa.")] },
-      { campo: "sigla_sku", rotulo: "Código SKU", quando: "opcional", ajuda: [
-        p("Código curto usado no SKU automático quando o Formato do SKU da loja inclui a parte Fornecedor: só letras e números, sem acento nem espaço (fica em maiúsculas)."),
+      { campo: "sigla_sku", rotulo: "Código SKU", quando: "automático se vazio", ajuda: [
+        p("Código curto de até 2 caracteres (letras e números, sem acento nem espaço, em maiúsculas) e único na loja, usado no SKU automático quando o Formato do SKU da loja inclui a parte Fornecedor. Ao criar deixando em branco, o sistema gera automaticamente o próximo código livre na sequência de 1.296 combinações (00–99, A0–Z9, AA–ZZ, 0A–9Z). Se repetir o código de outro fornecedor, o sistema avisa quem já usa e bloqueia o salvar."),
         p("Em produto interno, entra o código do fornecedor do Tecido 1; em Produto Acabado e Produto Importado, o código do fornecedor do próprio produto. Se faltar o código (ou o fornecedor), a linha do SKU fica bloqueada até cadastrar. Alterar o código não muda SKUs já gerados — só ao clicar em Regerar."),
       ] },
       { campo: "dados_fiscais", rotulo: "Dados fiscais (via CNPJ)", quando: "opcional", ajuda: [p("O CNPJ e os dados da empresa (razão social, endereço, contato, e-mail…). O botão “Buscar” ao lado do CNPJ preenche os dados pela Receita. Se a empresa não estiver ativa na Receita, a tela avisa.")] },

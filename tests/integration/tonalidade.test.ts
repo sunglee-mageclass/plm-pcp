@@ -112,10 +112,10 @@ describe.skipIf(!hasDb || !LOCAL)("Deploy C Item 2 — Cor apelido: Tonalidade (
       );
       expect(legado.rows.length, "copia local precisa ter ao menos 1 cor_apelido legada com tonalidade NULL").toBeGreaterThan(0);
       const legId = legado.rows[0].id;
-      await c.query("UPDATE public.cores_apelido SET sigla_sku = 'LG1' WHERE id = $1", [legId]);
+      await c.query("UPDATE public.cores_apelido SET sigla_sku = '9Z' WHERE id = $1", [legId]);
       expect((await um<{ tonalidade: string | null; sigla_sku: string }>(c, "SELECT tonalidade, sigla_sku FROM public.cores_apelido WHERE id = $1", [legId]))).toEqual({
         tonalidade: null,
-        sigla_sku: "LG1",
+        sigla_sku: "9Z",
       });
       await c.query("UPDATE public.cores_apelido SET tonalidade = 'medio' WHERE id = $1", [legId]);
       expect((await um<{ tonalidade: string }>(c, "SELECT tonalidade FROM public.cores_apelido WHERE id = $1", [legId])).tonalidade).toBe("medio");
@@ -168,7 +168,7 @@ describe.skipIf(!hasDb || !LOCAL)("Deploy C Item 2 — Cor apelido: Tonalidade (
       if (!(await temItem2(c))) return;
       await comoUsuario(c, U);
 
-      const corId = await novoId(c, "INSERT INTO public.cores (tenant_id, nome, sigla_sku) VALUES ($1, 'ZZ-ET Verde', 'VD') RETURNING id", [T]);
+      const corId = await novoId(c, "INSERT INTO public.cores (tenant_id, nome, sigla_sku) VALUES ($1, 'ZZ-ET Verde', 'ZV') RETURNING id", [T]);
       const apClaro = await novoId(c, "INSERT INTO public.cores_apelido (tenant_id, nome, cor_base_id, sigla_sku, tonalidade) VALUES ($1, 'ZZ-ET Menta', $2, 'MN', 'claro') RETURNING id", [T, corId]);
       const apMedio = await novoId(c, "INSERT INTO public.cores_apelido (tenant_id, nome, cor_base_id, sigla_sku, tonalidade) VALUES ($1, 'ZZ-ET Bandeira', $2, 'BD', 'medio') RETURNING id", [T, corId]);
       const apEscuro = await novoId(c, "INSERT INTO public.cores_apelido (tenant_id, nome, cor_base_id, sigla_sku, tonalidade) VALUES ($1, 'ZZ-ET Musgo', $2, 'MS', 'escuro') RETURNING id", [T, corId]);

@@ -64,8 +64,16 @@ const ATTRIBUTES: AttributeItem[] = [
       nameField: "nome",
       singular: "Cor base",
       plural: "Cores base",
-      // Sigla da cor no SKU automático (F3.5a). O servidor normaliza no salvar (sem acento/espaço, só A–Z/0–9, maiúsculas; vazia = sem sigla — D6).
-      extraText: { field: "sigla_sku", label: "Sigla SKU", placeholder: "Ex.: AM", maxLength: 10, hint: "Usada no SKU automático: só letras e números, sem acento nem espaço (fica em maiúsculas)." },
+      // Sigla da cor no SKU automático (F3.5a). Manual (não auto-gera), única por loja (Deploy D Item 0).
+      extraText: {
+        field: "sigla_sku",
+        label: "Sigla SKU",
+        placeholder: "Ex.: AM",
+        maxLength: 10,
+        unicoNaLoja: true,
+        origemCodigoSku: "cores",
+        hint: "Usada no SKU automático: só letras e números, sem acento nem espaço (fica em maiúsculas). Deve ser única na loja.",
+      },
       usage: [
         { table: "variantes_tecido", column: "cor_id" },
         { table: "aviamentos", column: "cor_id" }, // SET NULL — some em silêncio se não contar
@@ -82,8 +90,17 @@ const ATTRIBUTES: AttributeItem[] = [
       nameField: "nome",
       singular: "Cor apelido",
       plural: "Cores apelido",
-      // Sigla do apelido no SKU automático (F3.5a) — mesma regra da Cor base.
-      extraText: { field: "sigla_sku", label: "Sigla SKU", placeholder: "Ex.: CAN", maxLength: 10, hint: "Usada no SKU automático: só letras e números, sem acento nem espaço (fica em maiúsculas)." },
+      // Sigla do apelido no SKU automático (Deploy D Item 0): até 2 caracteres, automática ao criar em branco e única por loja (legado 3 chars preservado).
+      extraText: {
+        field: "sigla_sku",
+        label: "Sigla SKU",
+        placeholder: "Automático",
+        maxLength: 2,
+        autoCodigo2: true,
+        unicoNaLoja: true,
+        origemCodigoSku: "cores_apelido",
+        hint: "Até 2 letras ou números, único na loja. Em branco ao criar, gera automaticamente (00–99, A0–Z9, AA–ZZ, 0A–9Z). Alterar não muda SKUs já gerados.",
+      },
       // Tonalidade obrigatória nos novos cadastros (antigos podem continuar vazios).
       extraEnum: {
         field: "tonalidade",
