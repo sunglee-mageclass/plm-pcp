@@ -265,6 +265,21 @@ describe("organizarMural", () => {
     expect(f[0].paineis[1].blocos.map((b) => b.tipo)).toEqual(["normal", "fora_da_lista"]);
   });
 
+  it("subcoleção cadastrada com semanas[] vazio: a lista manda, então todo lançamento usado é fora_da_lista (diferente do Sem subcoleção sem lista)", () => {
+    const f = organizarMural(entrada({
+      subcolecoes: [sub({ id: "sub-a", nome: "A", semanas: [] })],
+      cards: [card({ id: "c3", subcolecao: "A", semana: "3" }), card({ id: "csem", subcolecao: "A", semana: null })],
+      vagas: [vaga({ id: "v3", subcolecaoId: "sub-a", semana: "3" })],
+    }));
+    expect(f[0].paineis.map((p) => [p.tipo, p.blocos.map((b) => b.tipo)])).toEqual([["cadastrada", ["fora_da_lista", "sem_lancamento"]]]);
+    expect(f[0].paineis[0].blocos[0].novidades.filas[0].cards.map((c) => c.id)).toEqual(["c3"]);
+    expect(f[0].paineis[0].blocos[0].novidades.filas[0].vagas.map((v) => v.id)).toEqual(["v3"]);
+    // já o Sem subcoleção sem lançamentos soltos não tem lista: o mesmo dado sai normal
+    const g = organizarMural(entrada({ cards: [card({ id: "c3", subcolecao: null, semana: "3" })] }));
+    expect(g[0].paineis[0].tipo).toBe("sem_subcolecao");
+    expect(g[0].paineis[0].blocos.map((b) => b.tipo)).toEqual(["normal"]);
+  });
+
   it("reprovado some; com mostrarReprovados volta", () => {
     const cards = [card({ id: "ok" }), card({ id: "rep", reprovado: true })];
     const subs = [sub({ id: "sub-a", nome: "A" })];

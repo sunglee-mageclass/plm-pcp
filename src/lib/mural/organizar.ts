@@ -3,12 +3,16 @@
  * faixas › painéis › blocos › grupos (novidades/repetições) › filas. Desenho: `docs/superpowers/specs/2026-12-21-mural-estilo-engenharia-design.md` § 5.2.
  *
  * Regras de decisão que o desenho deixou em aberto (fixadas aqui e nos testes):
- *  - Card → subcoleção: pelo NOME (`modelos.subcolecao` × `colecao_subcolecoes.nome`, com `trim`), só dentro da MESMA coleção. Vaga → pela ID.
+ *  - Card → subcoleção: pelo NOME (`modelos.subcolecao` × `colecao_subcolecoes.nome`, com `trim`, texto exato: renomear a subcoleção regrava o texto em todos os
+ *    cards — D12 do plano), só dentro da MESMA coleção. Vaga → pela ID.
  *  - Painéis da faixa: cadastradas (por `ordem`) › não cadastradas (nome do card, alfabético) › "Sem subcoleção" (só se tiver peça, vaga ou
  *    lançamento solto: D20).
- *  - Blocos: normais (o número em ordem natural) › `fora_da_lista` › `sem_lancamento`. "Fora da lista" só existe onde HÁ uma lista de lançamentos
- *    (`semanas[]` da subcoleção cadastrada; `semanasSoltas` do painel Sem subcoleção, se não vazia). Painel não cadastrado, ou Sem subcoleção
- *    sem lista, não tem de onde "sair": todo lançamento que aparece é `normal` (senão a loja só em texto ficaria toda marcada com aviso).
+ *  - Blocos: normais (o número em ordem natural) › `fora_da_lista` › `sem_lancamento`. "Fora da lista" só existe onde HÁ uma lista de lançamentos:
+ *    · subcoleção CADASTRADA: a lista é `semanas[]` e ela MANDA, mesmo vazia (`semanas: []` ⇒ todo lançamento com peça/vaga sai como `fora_da_lista`;
+ *      é dado inconsistente de verdade: a subcoleção não tem lançamento nenhum e a peça aponta para um);
+ *    · painel Sem subcoleção: a lista é `semanasSoltas`, mas só se NÃO vazia (vazia = não há lista, igual ao painel não cadastrado).
+ *    Painel não cadastrado, ou Sem subcoleção sem lista, não tem de onde "sair": todo lançamento que aparece é `normal` (senão a loja só em texto
+ *    ficaria toda marcada com aviso).
  *  - Filas de um grupo: uma por tecido (alfabética pelo nome) › Acabado › Importado › Sem tecido. A ORIGEM manda: comprado nunca vai para fila de
  *    tecido, mesmo que o dado traga Tecido 1.
  *  - Nada some: coleção de card/vaga que não veio em `colecoes` ganha faixa própria (texto → o rótulo; id desconhecido → "Coleção sem nome"), depois
