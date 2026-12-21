@@ -22,7 +22,7 @@ Marque cada caixa ao terminar o passo. Se algo não sair como está escrito em *
 ## Parte 1 — Abrir o Mural
 
 - [ ] **1. Pelo menu.** No menu da esquerda, abra **Estilo & Engenharia** e clique em **Mural**.
-  **O que você deve ver:** a página **Mural** com o texto "A coleção como na parede: peças por lançamento e tecido." e duas abas: **Quadro** e **Aprovações**. Se ainda não escolheu coleção, aparece "**Escolha uma coleção**".
+  **O que você deve ver:** a página **Mural** com o texto "A coleção como na parede: peças por lançamento e tecido." e duas abas: **Quadro** e **Aprovações**. Sem nenhuma coleção marcada, o quadro mostra **todas** as coleções (o texto ao lado do filtro diz "Coleção: todas"), uma faixa ao lado da outra.
 - [ ] **2. Pela página do setor.** Clique em **Estilo & Engenharia** (no menu, ou no caminho que fica no alto da página do Mural). Ache o cartão **Mural**, logo depois do cartão do Planejamento de Produto, e clique nele.
   **O que você deve ver:** o mesmo Mural.
 - [ ] **3. Aba Aprovações.** Clique em **Aprovações**.
@@ -37,10 +37,10 @@ Marque cada caixa ao terminar o passo. Se algo não sair como está escrito em *
   - O texto "Coleção: FALL 27" ao lado do filtro.
   - Uma **faixa** com o nome **FALL 27** em letras grandes.
   - Dentro dela, um **painel por subcoleção** (Fall 1 e Fall 2), com o nome e o **mês** em cima (o mês sai das datas dos lançamentos).
-  - Em cada painel, as **fotos de referência** dos cards, cada uma com o selo "do card REF …".
+  - Em cada painel, as **fotos de referência** dos cards numa área de **altura fixa** (igual em todos os painéis): com muitas fotos, elas encolhem para caber. Sem legenda em cima da foto; passe o mouse para ver de qual card ela veio.
   - Dentro do painel, um **bloco por lançamento** ("Lançamento 1", "Lançamento 2", com a data ao lado).
   - Em cada bloco, **NOVIDADES** (verde, versão 1) e **REPETIÇÕES** (vermelho, versão 2 em diante).
-  - Em cada grupo, **uma fila por tecido**, com o nome do tecido em cima das peças.
+  - Em cada grupo, **uma fila por tecido**, com o nome do tecido em cima das peças, com **até 5 peças por linha** (da 6ª em diante, desce para a linha de baixo).
   - Cada peça: foto, etiqueta no canto de cima (**INT**, **PA** ou **PI**), a **REF** em amarelo e, embaixo, "Lanç. dd/mm" e "Lacre dd/mm" (ou "sem lacre").
   - Uma legenda embaixo do filtro explicando as cores e as etiquetas.
 - [ ] **5. Duas coleções.** Marque também **WINTER 27**.
@@ -92,6 +92,8 @@ Marque **FALL 27** de novo. Existem várias formas de aproximar e de mover. Test
   **O que você deve ver:** o quadro se move e **o painel da peça NÃO abre** (só um clique de verdade abre).
 - [ ] **7f. Soltar fora da janela.** Arraste o quadro e solte o botão do mouse **fora da janela do navegador**. Volte com o mouse para dentro.
   **O que você deve ver:** o quadro **não fica grudado** no cursor.
+- [ ] **7h. Tela cheia.** Na barra do quadro, clique no botão **Tela cheia** (o de quadrado com setas).
+  **O que você deve ver:** o quadro ocupa a tela inteira, sem menu e sem topo. Clique numa peça: o painel dela abre por cima. Aperte **Esc** (ou o mesmo botão) para voltar ao normal.
 - [ ] **7g. Safari.** Repita 7b, 7c e 7d no **Safari** (a pinça usa outros sinais lá).
   **O que você deve ver:** o mesmo que no Chrome. Anote qualquer diferença.
 
@@ -114,6 +116,7 @@ Marque **FALL 27** de novo. Existem várias formas de aproximar e de mover. Test
   - **Tecido 1** (só nas peças internas; Acabado e Importado não têm essa linha) e **Lançamento** (coleção · subcoleção · lançamento, com a data);
   - as **4 datas**: Desenho técnico, Aprovação, Piloto 1 e Lacre (fechado em). Data que não existe aparece como "—"; peça lacrada antes de o sistema guardar a data aparece como "Lacrado (sem data)";
   - o botão **Abrir card no Planejamento**.
+  - no quadro, a peça aberta fica com a **borda azul**; ao fechar o painel, a borda volta ao normal.
 - [ ] **10. Abrir o card.** Clique em **Abrir card no Planejamento**.
   **O que você deve ver:** uma pergunta: "Sair do Mural e abrir o card no Planejamento?". Se clicar em **Cancelar**, nada acontece e o painel continua. Se clicar em **Abrir o card**, você vai para o Planejamento de Produto com aquele card aberto. O Mural **nunca** sai sozinho.
   Feche o painel (X ou Esc) e confira que o quadro fica como estava.
@@ -122,12 +125,13 @@ Marque **FALL 27** de novo. Existem várias formas de aproximar e de mover. Test
 
 ## Parte 7 — A medição: ~300 peças em menos de 2 segundos
 
-Use um cronômetro (o do celular serve). Como o filtro de coleção fica guardado, o quadro abre sozinho depois de recarregar. Por isso, **antes de cada medida**: desmarque todas as coleções, recarregue a página com **Ctrl + Shift + R** (no Mac, **⌘ + Shift + R**) e espere aparecer "**Escolha uma coleção**". Só então marque a coleção e dispare o cronômetro. Faça cada medida 3 vezes e anote o pior tempo.
+Use um cronômetro (o do celular serve). Como o filtro de coleção fica guardado, o quadro abre sozinho depois de recarregar. Por isso, **antes de cada medida**: marque só a coleção que vai medir, recarregue a página com **Ctrl + Shift + R** (no Mac, **⌘ + Shift + R**) e dispare o cronômetro no momento em que apertar as teclas. Faça cada medida 3 vezes e anote o pior tempo.
 
 | Coleção | Peças (cópia local) |
 |---|---|
 | FALL 27 | cerca de 230 |
-| RESORT 27 | cerca de 400 (o caso mais pesado) |
+| RESORT 27 | cerca de 400 |
+| todas (nenhuma marcada) | cerca de 600 (o caso mais pesado) |
 
 - [ ] **11a. Abrir a coleção.** Conte do momento em que você marca a coleção no filtro até o quadro aparecer **com as peças e as REFs** (as fotos podem chegar um pouco depois).
   **Resultado esperado:** **menos de 2 segundos**.
