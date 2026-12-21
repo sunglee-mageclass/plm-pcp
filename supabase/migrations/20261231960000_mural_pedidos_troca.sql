@@ -28,15 +28,20 @@
 --          estavam vazios. Card revenda/importado: no mesmo passo o produto espelho recebe colecao_id, subcolecao e semana (D19); se um gatilho do produto recusar, a aprovacao inteira e desfeita e a recusa sobe.
 --      Erros ASCII `prefixo: detalhe` (a tela traduz em erro-mensagem.ts). Os 3 _core e as 2 funcoes de gatilho tem o EXECUTE revogado de PUBLIC, anon e authenticated (invariante 9); os 3 wrappers: authenticated e service_role.
 --   4) TRAVAS das RPCs (ordem unica, a do Plan. Tecido: colecao antes do card): pedir e aprovar travam o DESTINO (colecoes e colecao_subcolecoes, FOR KEY SHARE) ANTES de modelos FOR UPDATE (o UPDATE do card que muda a
---      colecao toma KEY SHARE na colecao nova; com o Salvar do Plan. Tecido segurando colecoes FOR UPDATE e esperando a linha do card, a ordem inversa daria 40P01). PEDIR trava tambem a subcolecao de ORIGEM do card
---      (o INSERT do pedido checa a FK de_subcolecao_id = KEY SHARE nela; renomear ou apagar essa subcolecao no OTB/PV e FOR UPDATE nela e, em seguida, o gatilho fn_sync_modelo_subcolecao vai ao card: com o card ja
---      nosso e a subcolecao pedida so no INSERT seria 40P01). Ordem do pedir: card lido SEM trava (so para achar a origem; card de outra loja = P0002) -> colecao de destino KEY SHARE -> subcolecoes de destino e de
---      ORIGEM numa so consulta, POR ID e em ordem de id, FOR KEY SHARE (por id e nao por nome: se esperar um renomear que commita, o recheck do WHERE na linha nova nao acharia mais o nome antigo e ficaria sem trava) ->
---      modelos FOR UPDATE -> o "de" recalculado da linha travada. Se a origem do card mudou nesse intervalo (outra subcolecao que NAO seguramos) = P0001 'mural_troca_card_mudou' (recusa, nao refaz: travar outra
---      subcolecao com o card nas maos repetiria o ciclo; o usuario arrasta de novo); se so foi renomeada (mesmo id) ou apagada, o pedido sai com o nome atual / sem id. Aprovar: pedido lido sem trava -> destino KEY SHARE ->
---      modelos FOR UPDATE -> pedido FOR UPDATE (D13); nao faz INSERT e o UPDATE do pedido nao muda coluna de FK (sem checagem de RI), entao nao pede a subcolecao de origem (residual conhecido, janela de microssegundos: APAGAR a subcolecao de origem no OTB zera o de_subcolecao_id dos pedidos dela por ON DELETE SET NULL, o que toma a linha do pedido, e depois o mesmo Salvar pode gravar o card; um aprovar entre o seu 'card' e o seu 'pedido' cruza = 40P01, sem gravar nada; a correcao e travar de_subcolecao_id KEY SHARE no aprovar antes do card). Cancelar trava SO o pedido. O gatilho
---      velho roda dentro do UPDATE do card (modelos ja travada) e toma os pedidos do card FOR UPDATE: mesma ordem card -> pedido, sem ciclo. Dois pedidos simultaneos do mesmo card: o 2o espera a linha do card e
---      recebe 'mural_troca_pendente_existe'.
+--      colecao toma KEY SHARE na colecao nova; com o Salvar do Plan. Tecido segurando colecoes FOR UPDATE e esperando a linha do card, a ordem inversa daria 40P01). Pedir e aprovar travam tambem a subcolecao de ORIGEM
+--      do card, SEMPRE antes do card:
+--        - PEDIR: o INSERT do pedido checa a FK de_subcolecao_id (= KEY SHARE nela); renomear ou apagar essa subcolecao no OTB/PV e FOR UPDATE nela e, em seguida, o gatilho fn_sync_modelo_subcolecao vai ao card: com o card ja
+--          nosso e a subcolecao pedida so no INSERT seria 40P01. Ordem do pedir: card + subcolecao de origem lidos SEM trava numa so consulta (so para achar a origem; card de outra loja = P0002) -> colecao de destino KEY SHARE ->
+--          subcolecoes de destino e de ORIGEM numa so consulta, POR ID e em ordem de id, FOR KEY SHARE (por id e nao por nome: se esperar um renomear que commita, o recheck do WHERE na linha nova nao acharia mais o nome
+--          antigo e ficaria sem trava) -> modelos FOR UPDATE -> o "de" recalculado da linha travada. Se a origem do card virou OUTRA subcolecao nesse intervalo (uma que NAO seguramos) = P0001 'mural_troca_card_mudou'
+--          (recusa, nao refaz: travar outra subcolecao com o card nas maos repetiria o ciclo; o usuario arrasta de novo); se so foi renomeada (mesmo id) ou apagada, o pedido sai com o nome atual / sem id.
+--        - APROVAR: pedido lido sem trava (inclui de_subcolecao_id) -> colecao de destino KEY SHARE -> subcolecoes de destino e de origem por id, em ordem de id, KEY SHARE -> modelos FOR UPDATE -> pedido FOR UPDATE (D13).
+--          Nao faz INSERT e o UPDATE do pedido nao muda coluna de FK, mas APAGAR a subcolecao de origem no OTB zera de_subcolecao_id do pedido (ON DELETE SET NULL = toma a linha do pedido) e o mesmo Salvar grava o card
+--          em seguida: segurando a subcolecao antes do card, esse Salvar espera a subcolecao e nunca chega ao pedido nem ao card.
+--        - Cancelar trava SO o pedido. O gatilho velho roda dentro do UPDATE do card (modelos ja travada) e toma os pedidos do card FOR UPDATE: mesma ordem card -> pedido. Dois pedidos simultaneos do mesmo card: o 2o
+--          espera a linha do card e recebe 'mural_troca_pendente_existe'.
+--      LIMITE CONHECIDO (nenhuma ordem de travas nas RPCs resolve): o Salvar do OTB que APAGA a subcolecao de origem ou de destino de um pedido pendente toma a linha do pedido (SET NULL) e depois grava o card; qualquer OUTRA
+--      sessao que mude o card sem passar por estas RPCs (Sheet do Planejamento, UPDATE direto: card -> gatilho velho -> pedido) cruza com ele em ordem inversa = 40P01, sem gravar nada (o Salvar ou a sessao tenta de novo).
 --
 -- NAO MEXE EM funcao nenhuma ja existente (so CREATE de funcoes novas) e em nenhuma tabela existente (so o gatilho novo em modelos). Depende da 940000 SO pelo auxiliar _mural_data_lancamento(uuid,uuid,text) (a data do lancamento
 -- na subcolecao/colecao): a guarda abaixo exige que ele exista com este texto (md5 fe1fe681acb4239b4c7ebf4f5f4b2e1f) e e SO isso que ela confere da 940000: o texto e o MESMO no DEPOIS e no NEUTRO da 940000, entao uma 940000 apenas neutralizada
@@ -53,11 +58,11 @@
 --   As 8 funcoes desta migration: cada uma tem de estar ausente OU no DEPOIS OU no NEUTRO (o texto do _down):
 --     fn_mural_pedido_unico()                                     DEPOIS 25caf04d93ea13ff71b749f460e1826f  NEUTRO de051cc41ced379f78cdd60311ae4b95
 --     fn_mural_pedido_velho()                                     DEPOIS b3cdbc706f80779509424c1b308bfeeb  NEUTRO 71884ed61b7d055992b715b798c827d7
---     _mural_pedir_troca_core(uuid,uuid,uuid,text,text)           DEPOIS 9fe8c0d85e467eb54640bd37e0c56691  NEUTRO 53dec68e22311abdcaa74b2fd65331eb
+--     _mural_pedir_troca_core(uuid,uuid,uuid,text,text)           DEPOIS c6a1078938ee8d72b220768fff51130b  NEUTRO 53dec68e22311abdcaa74b2fd65331eb
 --     mural_pedir_troca(uuid,uuid,uuid,text,text)                 DEPOIS 4d95079eec4eebb31535c37ef0fb93fb  NEUTRO 39b2c6662c0505c3dfcd02f11445e6bd
 --     _mural_cancelar_troca_core(uuid)                            DEPOIS 73b0d2e097ec4db6a1ad5d94b0dac06b  NEUTRO b094c856f2506ef065a67ad82437d52f
 --     mural_cancelar_troca(uuid)                                  DEPOIS 80013ed28517bd5f400d91015fb511b1  NEUTRO 4add7b43dea4a695adf0951b3bce3a0d
---     _mural_decidir_troca_core(uuid,boolean,text)                DEPOIS aadd0bd05b1854cab0adbf1bf9fad42a  NEUTRO 6c65ece66685e870020c79acb5e95aa1
+--     _mural_decidir_troca_core(uuid,boolean,text)                DEPOIS 6274e4e91a4f51dd29cc20cac4849d66  NEUTRO 6c65ece66685e870020c79acb5e95aa1
 --     mural_decidir_troca(uuid,boolean,text)                      DEPOIS b5e5bb4f387fd40ea547ccad030fa18e  NEUTRO 55b09b8bd226e1278881a20ccffde59b
 -- ====================================================================================
 -- Volta: supabase/rollback/20261231960000_mural_pedidos_troca_down.sql (NEUTRO: as 3 RPCs recusam 'mural_desativado' e as 2 funcoes de gatilho viram passa-direto; a TABELA, os pedidos e os gatilhos FICAM) e, opcional e
@@ -105,11 +110,11 @@ BEGIN
   FOR r IN SELECT * FROM (VALUES
       ('public.fn_mural_pedido_unico()', '25caf04d93ea13ff71b749f460e1826f', 'de051cc41ced379f78cdd60311ae4b95'),
       ('public.fn_mural_pedido_velho()', 'b3cdbc706f80779509424c1b308bfeeb', '71884ed61b7d055992b715b798c827d7'),
-      ('public._mural_pedir_troca_core(uuid,uuid,uuid,text,text)', '9fe8c0d85e467eb54640bd37e0c56691', '53dec68e22311abdcaa74b2fd65331eb'),
+      ('public._mural_pedir_troca_core(uuid,uuid,uuid,text,text)', 'c6a1078938ee8d72b220768fff51130b', '53dec68e22311abdcaa74b2fd65331eb'),
       ('public.mural_pedir_troca(uuid,uuid,uuid,text,text)', '4d95079eec4eebb31535c37ef0fb93fb', '39b2c6662c0505c3dfcd02f11445e6bd'),
       ('public._mural_cancelar_troca_core(uuid)', '73b0d2e097ec4db6a1ad5d94b0dac06b', 'b094c856f2506ef065a67ad82437d52f'),
       ('public.mural_cancelar_troca(uuid)', '80013ed28517bd5f400d91015fb511b1', '4add7b43dea4a695adf0951b3bce3a0d'),
-      ('public._mural_decidir_troca_core(uuid,boolean,text)', 'aadd0bd05b1854cab0adbf1bf9fad42a', '6c65ece66685e870020c79acb5e95aa1'),
+      ('public._mural_decidir_troca_core(uuid,boolean,text)', '6274e4e91a4f51dd29cc20cac4849d66', '6c65ece66685e870020c79acb5e95aa1'),
       ('public.mural_decidir_troca(uuid,boolean,text)', 'b5e5bb4f387fd40ea547ccad030fa18e', '55b09b8bd226e1278881a20ccffde59b')
     ) AS f(sig, depois, neutro)
   LOOP
@@ -239,21 +244,19 @@ DECLARE
   v_de_sem text;
   v_nome text;
   v_id uuid;
-  v_o_col uuid;
-  v_o_sub text;
   v_o_sub_id uuid;
   v_o_seg uuid;
   v_r record;
 BEGIN
   -- ORDEM UNICA de travas (a do Plan. Tecido: colecao antes do card; e toda linha que o INSERT confere por FK antes do card): o DESTINO e a subcolecao de ORIGEM do card (FOR KEY SHARE: ninguem a apaga nem
-  -- renomeia no meio) ANTES da linha do card. Origem travada DEPOIS do card = 40P01 contra o Salvar do OTB/PV (renomear/apagar a subcolecao: FOR UPDATE nela e o gatilho fn_sync_modelo_subcolecao vai ao card).
-  -- 1) a origem do card lida SEM trava, so para saber que linhas travar (card de outra loja e card inexistente: o MESMO P0002)
-  SELECT m.colecao_id, nullif(btrim(coalesce(m.subcolecao, '')), '') INTO v_o_col, v_o_sub FROM public.modelos m WHERE m.id = _modelo_id AND m.tenant_id = v_tenant;
+  -- renomeia no meio) ANTES da linha do card. Origem travada DEPOIS do card = 40P01 contra o Salvar do OTB/PV (renomear/apagar a subcolecao: FOR UPDATE nela e o gatilho que leva o nome novo aos cards vai ao card).
+  -- 1) o card e a subcolecao de origem dele lidos SEM trava e numa so consulta (um so retrato), so para saber que linhas travar (card de outra loja e card inexistente: o MESMO P0002)
+  SELECT s.id INTO v_o_sub_id
+    FROM public.modelos m
+    LEFT JOIN public.colecao_subcolecoes s ON s.colecao_id = m.colecao_id AND s.tenant_id = v_tenant AND s.nome = nullif(btrim(coalesce(m.subcolecao, '')), '')
+   WHERE m.id = _modelo_id AND m.tenant_id = v_tenant;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'nao_encontrado: modelo' USING ERRCODE = 'P0002';
-  END IF;
-  IF v_o_col IS NOT NULL AND v_o_sub IS NOT NULL THEN
-    SELECT s.id INTO v_o_sub_id FROM public.colecao_subcolecoes s WHERE s.colecao_id = v_o_col AND s.tenant_id = v_tenant AND s.nome = v_o_sub;
   END IF;
   -- 2) a colecao de destino e, numa so consulta e em ordem de id, as subcolecoes de destino e de origem (POR ID: esperando um renomear que commita, o recheck do WHERE por nome nao acharia a linha nova)
   IF _para_colecao_id IS NOT NULL THEN
@@ -415,6 +418,7 @@ DECLARE
   v_modelo uuid;
   v_pcol uuid;
   v_psub uuid;
+  v_osub uuid;
   v_p public.mural_pedidos_troca%ROWTYPE;
   v_m public.modelos%ROWTYPE;
   v_nome text;
@@ -427,19 +431,19 @@ DECLARE
   v_mesma boolean;
 BEGIN
   -- 1) o pedido lido SEM trava (so o card e o destino): sem oraculo, id de outra loja e id inexistente dao o MESMO P0002
-  SELECT t.modelo_id, t.para_colecao_id, t.para_subcolecao_id INTO v_modelo, v_pcol, v_psub
+  SELECT t.modelo_id, t.para_colecao_id, t.para_subcolecao_id, t.de_subcolecao_id INTO v_modelo, v_pcol, v_psub, v_osub
     FROM public.mural_pedidos_troca t WHERE t.id = _pedido_id AND t.tenant_id = v_tenant;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'nao_encontrado: mural_pedido' USING ERRCODE = 'P0002';
   END IF;
-  -- 2) ORDEM UNICA de travas (D13, a do Plan. Tecido): destino (FOR KEY SHARE) -> card FOR UPDATE -> pedido FOR UPDATE. So aprovar mexe no card, entao so ele trava o card e o destino.
+  -- 2) ORDEM UNICA de travas (D13, a do Plan. Tecido): colecao de destino e subcolecoes de destino e de ORIGEM (FOR KEY SHARE, por id, em ordem de id) -> card FOR UPDATE -> pedido FOR UPDATE. So aprovar mexe no card,
+  -- entao so ele trava o card e o destino. A subcolecao de origem entra porque apagar essa subcolecao no OTB zera de_subcolecao_id do pedido (ON DELETE SET NULL = a linha do pedido) e o mesmo Salvar grava o card em seguida:
+  -- com o card e o pedido ja nossos, em ordem inversa, seria 40P01. Segurando a subcolecao antes do card, esse Salvar espera a subcolecao e nunca chega ao pedido nem ao card.
   IF v_aprovar THEN
     IF v_pcol IS NOT NULL THEN
       PERFORM 1 FROM public.colecoes c WHERE c.id = v_pcol AND c.tenant_id = v_tenant FOR KEY SHARE;
-      IF v_psub IS NOT NULL THEN
-        PERFORM 1 FROM public.colecao_subcolecoes s WHERE s.id = v_psub AND s.colecao_id = v_pcol AND s.tenant_id = v_tenant FOR KEY SHARE;
-      END IF;
     END IF;
+    PERFORM 1 FROM public.colecao_subcolecoes s WHERE s.tenant_id = v_tenant AND s.id IN (v_osub, v_psub) ORDER BY s.id FOR KEY SHARE;
     SELECT * INTO v_m FROM public.modelos m WHERE m.id = v_modelo AND m.tenant_id = v_tenant FOR UPDATE;
     IF NOT FOUND THEN
       RAISE EXCEPTION 'nao_encontrado: mural_pedido' USING ERRCODE = 'P0002';  -- o card foi apagado no meio e levou o pedido
@@ -614,11 +618,11 @@ BEGIN
   FOR r IN SELECT * FROM (VALUES
       ('public.fn_mural_pedido_unico()', '25caf04d93ea13ff71b749f460e1826f'),
       ('public.fn_mural_pedido_velho()', 'b3cdbc706f80779509424c1b308bfeeb'),
-      ('public._mural_pedir_troca_core(uuid,uuid,uuid,text,text)', '9fe8c0d85e467eb54640bd37e0c56691'),
+      ('public._mural_pedir_troca_core(uuid,uuid,uuid,text,text)', 'c6a1078938ee8d72b220768fff51130b'),
       ('public.mural_pedir_troca(uuid,uuid,uuid,text,text)', '4d95079eec4eebb31535c37ef0fb93fb'),
       ('public._mural_cancelar_troca_core(uuid)', '73b0d2e097ec4db6a1ad5d94b0dac06b'),
       ('public.mural_cancelar_troca(uuid)', '80013ed28517bd5f400d91015fb511b1'),
-      ('public._mural_decidir_troca_core(uuid,boolean,text)', 'aadd0bd05b1854cab0adbf1bf9fad42a'),
+      ('public._mural_decidir_troca_core(uuid,boolean,text)', '6274e4e91a4f51dd29cc20cac4849d66'),
       ('public.mural_decidir_troca(uuid,boolean,text)', 'b5e5bb4f387fd40ea547ccad030fa18e')
     ) AS f(sig, depois)
   LOOP

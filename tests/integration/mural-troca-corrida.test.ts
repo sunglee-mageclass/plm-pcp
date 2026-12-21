@@ -14,6 +14,8 @@
 //   g) a prova da ORDEM: com o card nas maos de outro, o pedir que espera o card JA segura a subcolecao de origem (FOR UPDATE NOWAIT nela = 55P03: e o que o renomear/apagar do OTB faria primeiro).
 //   h) pedir x APAGAR a subcolecao de origem: o pedir espera, o apagar da COMMIT, o pedido sai sem id de subcolecao (texto guardado) em vez do 23503 cru do INSERT.
 //   i) o card muda de subcolecao ENQUANTO o pedir espera o card: P0001 mural_troca_card_mudou (travar outra subcolecao com o card nas maos repetiria o ciclo); nada e gravado.
+//   j) APROVAR x o Salvar do OTB que APAGA a subcolecao de origem e depois grava o card (SET NULL toma a linha do pedido): a aprovacao ESPERA a subcolecao com o card livre; sem 40P01; termina mural_troca_ja_decidida
+//      (o gatilho do pedido velho cancelou o pedido no UPDATE do card).
 //
 // ⚠️ ESTE TESTE EXIGE AS MIGRATIONS 20261231940000_mural_vagas E 20261231960000_mural_pedidos_troca APLICADAS DE VERDADE NA COPIA LOCAL (quem aplica e o coordenador, fora do teste, depois da revisao: o teste NUNCA aplica
 // migration). Sem isso ele PULA SOZINHO, com o aviso `[mural-troca-corrida] PULADO: ...` no console, e nao cria nada. So roda em 127.0.0.1:54422. Com `MURAL_TXN=1` (migration so dentro da txn de cada teste) as outras conexoes nao a
@@ -207,6 +209,13 @@ describe.skipIf(!(hasDb && ehBancoLocal()))("Mural - corrida dos pedidos de troc
       await c.query(`DELETE FROM public.colecao_subcolecoes WHERE id = $1`, [subC]);
       const p6 = sucesso<string>(await chama(c, cena.u.ed, SQL.pedir, cena.args2(c5)));
       expect(await ped(p6)).toEqual({ status: "pendente", de_subcolecao_id: null, de_subcolecao_nome: "C", para_colecao_id: cena.colecao2 });
+      // aprovar esses 2 pedidos (a subcolecao de origem ainda existe num e foi apagada no outro): as travas novas do aprovar (subcolecoes de origem e de destino por id) nao atrapalham
+      expect(sucesso<any>(await chama(c, cena.u.ap, SQL.decidir, [p5, true, null]))).toMatchObject({ status: "aprovado" });
+      expect(sucesso<any>(await chama(c, cena.u.ap, SQL.decidir, [p6, true, null]))).toMatchObject({ status: "aprovado" });
+      expect((await c.query(`SELECT colecao_id, semana FROM public.modelos WHERE id = ANY($1::uuid[]) ORDER BY id`, [[c4, c5]])).rows).toEqual([
+        { colecao_id: cena.colecao2, semana: "2" },
+        { colecao_id: cena.colecao2, semana: "2" },
+      ]);
       // a limpeza (um savepoint por passo: o erro de um nao aborta a txn) deixa NADA da marca
       for (const x of cena.passosDeLimpeza()) {
         await c.query("SAVEPOINT limpa");
@@ -519,5 +528,33 @@ descreve(`Mural - corrida REAL dos pedidos de troca (2 conexoes, COMMIT de verda
     await A.query("ROLLBACK");
     expect(await nPendentes(card)).toBe(0);
     expect(await cardDe(card)).toEqual({ subcolecao: "B", semana: "1" });
+  });
+
+  it("j) aprovar x o Salvar do OTB que APAGA a subcolecao de origem e depois grava o card: a aprovacao ESPERA a subcolecao com o card livre; sem 40P01; termina mural_troca_ja_decidida", async () => {
+    const subC = await cena.criaSub(dono, "C");
+    const card = await cena.criaCard(dono, "C");
+    await entra(A, cena.u.ed);
+    const id = sucessoDe(await dispara(A, SQL.pedir, cena.args2(card))); // pedido pendente, de_subcolecao_id = subC (autocommit)
+    expect((await dono.query(`SELECT de_subcolecao_id FROM public.mural_pedidos_troca WHERE id = $1`, [id])).rows[0].de_subcolecao_id).toBe(subC);
+    await sai(B);
+    await entra(A, cena.u.ap);
+    await B.query("BEGIN");
+    await B.query(`DELETE FROM public.colecao_subcolecoes WHERE id = $1`, [subC]); // o Salvar apaga a subcolecao: ON DELETE SET NULL toma a linha do pedido (sem COMMIT)
+    const pidA = await pidDe(A);
+    await A.query("BEGIN");
+    const pA = dispara(A, SQL.decidir, [id, true, null]);
+    expect(await esperaBloqueio(dono, pidA), "a aprovacao tem de ESPERAR a subcolecao de origem").toBe(true);
+    expect(await cardLivre(card), "a aprovacao NAO pode segurar o card enquanto espera a subcolecao (senao: card -> pedido contra pedido -> card)").toBe(true);
+    // o mesmo Salvar grava o card em seguida (as atribuicoes): o gatilho do pedido velho cancela o pedido. No desenho antigo: deadlock aqui.
+    const rB = await dispara(B, `UPDATE public.modelos SET subcolecao = NULL WHERE id = $1`, [card]);
+    semDeadlock(rB);
+    expect(rB.ok).toBe(true);
+    await B.query("COMMIT");
+    const rA = await pA;
+    semDeadlock(rA);
+    expect({ code: erroDe(rA).code, msg: erroDe(rA).msg }).toEqual({ code: "P0001", msg: "mural_troca_ja_decidida" });
+    await A.query("ROLLBACK");
+    expect(await pedidoDe(id)).toMatchObject({ status: "cancelado", motivo_decisao: "o card mudou por outro caminho" });
+    expect(await cardDe(card)).toEqual({ subcolecao: null, semana: "1" });
   });
 });
