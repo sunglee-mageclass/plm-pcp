@@ -493,11 +493,25 @@ describe("Mural — sem coleção marcada = TODAS (7c, item 1)", () => {
     expect(ultimoFiltro()).toEqual({ colecaoIds: [], textos: [] });
   });
 
-  it("lista de opções ainda sem dado (null) NUNCA vira 'Nenhuma coleção cadastrada.'", () => {
+  it("lista de opções ainda sem dado (carregando ou com erro) NUNCA vira 'Nenhuma coleção cadastrada.'", () => {
     Object.assign(m.colecoes, { opcoes: null, carregando: true });
     pagina();
     expect(texto()).not.toContain("Nenhuma coleção cadastrada.");
     expect(texto()).toContain("Carregando");
+    act(() => { root?.unmount(); });
+    container!.remove();
+    Object.assign(m.colecoes, { opcoes: null, carregando: false, erro: true });
+    pagina();
+    expect(texto()).not.toContain("Nenhuma coleção cadastrada.");
+    expect(texto()).toContain("Tentar de novo");
+  });
+
+  it("loja resolvida sem loja ativa (leitura nem pedida: opcoes null, sem carregar e sem erro) mostra 'Nenhuma coleção cadastrada.', não carregamento eterno", () => {
+    Object.assign(m.colecoes, { opcoes: null, carregando: false, erro: false });
+    pagina();
+    expect(texto()).toContain("Nenhuma coleção cadastrada.");
+    expect(texto()).not.toContain("Carregando");
+    expect(texto()).not.toContain("Tentar de novo");
   });
 
   it("filtro guardado só com coleção que não existe mais: mostra todas (e não regrava a preferência)", () => {

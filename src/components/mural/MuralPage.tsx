@@ -42,9 +42,9 @@ function AbaQuadro() {
   const aberta = useMemo(() => (abertaId && entrada ? entrada.cards.find((c) => c.id === abertaId) ?? null : null), [abertaId, entrada]);
   useEffect(() => { if (abertaId && entrada && !aberta) setAbertaId(null); }, [abertaId, entrada, aberta]);
 
-  // Ordem importa: erro e carregamento vêm ANTES do convite (a lista de opções só vale com `opcoes !== null`: `null` é "ainda não sei", nunca "loja sem coleção") e `pronto`
-  // só com a leitura concluída (`entrada !== null`).
-  const lojaSemColecao = opcoes !== null && opcoes.length === 0;
+  // Ordem importa: erro e carregamento vêm ANTES do convite. Depois deles `opcoes === null` só quer dizer que a leitura nem foi pedida (loja resolvida e sem loja ativa, ex.: super
+  // admin sem loja em visualização): é "loja sem coleção", e não carregamento eterno. `pronto` só com a leitura concluída (`entrada !== null`).
+  const lojaSemColecao = (opcoes ?? []).length === 0;
   const estado: EstadoQuadro =
     colecoes.erro || dados.erro ? "erro"
     : colecoes.carregando ? "carregando"
