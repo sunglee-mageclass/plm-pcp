@@ -1,0 +1,154 @@
+// @vitest-environment happy-dom
+// Mural — `useMuralDados` (Task 3): a leitura do quadro como hook. O que se trava aqui:
+//  • queryKey = ["mural-dados", loja, ids ordenados, textos ordenados] (o token que o Realtime invalida);
+//  • `enabled` só com loja resolvida E filtro não vazio (sem loja/filtro não lê nada e NÃO finge "quadro vazio": `entrada` fica null);
+//  • "Mostrar reprovados" não entra na key: alternar NÃO relê, só reorganiza (useMemo sobre os dados);
+//  • 1ª carga com erro = `erro` + "Tentar de novo"; refetch que falha MANTÉM o último quadro bom (docs/regras/colaboracao-e-carga.md).
+// Sem @testing-library no projeto: react-dom/client + act (mesmo padrão de card-drafts.test.ts).
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { BrutoMural } from "@/lib/mural/consulta";
+
+(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+
+const tenant = { tenantId: "loja-1", resolvido: true, erro: false, tentando: false, tentarDeNovo: vi.fn() };
+vi.mock("@/hooks/useActiveTenantId", () => ({ useActiveTenant: () => tenant }));
+vi.mock("@/integrations/supabase/client", () => ({ supabase: { from: vi.fn() } }));
+const buscarMural = vi.fn();
+vi.mock("@/lib/mural/consulta", async (original) => ({ ...(await original<typeof import("@/lib/mural/consulta")>()), buscarMural: (...a: unknown[]) => buscarMural(...a) }));
+
+import { chaveMuralDados, useMuralDados } from "@/hooks/useMuralDados";
+
+const modeloBruto = (id: string, extra: Record<string, unknown> = {}) => ({
+  id, nome: `Peça ${id}`, ref: id, ref_auto: null, origem: "interno", colecao: null, colecao_id: "c1", colecoes: { nome: "FALL 27" },
+  subcolecao: null, semana: null, versao: 1, status_planejamento: "em_planejamento", status_desenvolvimento: null,
+  lacrado: false, lacrado_em: null, lancado: false, data_lancamento: null, data_lancamento_real: null,
+  data_desenho_tecnico: null, data_aprovacao: null, data_piloto1: null,
+  fotos_modelo: null, croqui_url: null, desenho_tecnico_url: null, fotos_referencia: null, modelo_tecidos: [], ...extra,
+});
+const BRUTO: BrutoMural = {
+  colecoes: [{ id: "c1", nome: "FALL 27", tipo: "poder_venda" }], textos: [], subcolecoes: [], semanasSoltas: [],
+  modelos: [modeloBruto("ok"), modeloBruto("rep", { status_desenvolvimento: "reprovado" })] as any, artigos: [], lancamentos: [],
+};
+
+type Filtro = { colecaoIds: string[]; textos: string[] };
+function montar(filtroInicial: Filtro, reprovadosInicial = false) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retryDelay: 0, gcTime: Infinity } } });
+  const estado = { filtro: filtroInicial, reprovados: reprovadosInicial };
+  const saida: { atual: ReturnType<typeof useMuralDados> } = { atual: undefined as never };
+  function Probe() {
+    saida.atual = useMuralDados(estado.filtro, estado.reprovados);
+    return null;
+  }
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  const render = () => act(() => { root.render(createElement(QueryClientProvider, { client: qc }, createElement(Probe))); });
+  render();
+  return {
+    saida, qc,
+    mudar: (p: Partial<typeof estado>) => { Object.assign(estado, p); render(); },
+    esperar: (cond: () => boolean) => act(async () => { await vi.waitFor(() => { if (!cond()) throw new Error("ainda não"); }); }),
+    desmontar: () => { act(() => { root.unmount(); }); container.remove(); qc.clear(); },
+  };
+}
+beforeEach(() => {
+  buscarMural.mockReset();
+  Object.assign(tenant, { tenantId: "loja-1", resolvido: true, erro: false, tentando: false });
+  tenant.tentarDeNovo = vi.fn();
+});
+
+describe("chaveMuralDados", () => {
+  it("['mural-dados', loja, ids ordenados, textos ordenados] — sem alterar o filtro de entrada", () => {
+    const f = { colecaoIds: ["b", "a"], textos: ["z", "y"] };
+    expect(chaveMuralDados("loja-1", f)).toEqual(["mural-dados", "loja-1", ["a", "b"], ["y", "z"]]);
+    expect(f).toEqual({ colecaoIds: ["b", "a"], textos: ["z", "y"] });
+    // mesma seleção em outra ordem = mesma key (um só cache)
+    expect(chaveMuralDados("loja-1", { colecaoIds: ["a", "b"], textos: ["y", "z"] })).toEqual(chaveMuralDados("loja-1", f));
+  });
+});
+
+describe("useMuralDados", () => {
+  it("filtro vazio: não lê nada e NÃO decide 'quadro vazio' (entrada null, sem carregando, sem erro)", async () => {
+    const h = montar({ colecaoIds: [], textos: [] });
+    await act(async () => { await Promise.resolve(); });
+    expect(buscarMural).not.toHaveBeenCalled();
+    expect(h.saida.atual).toMatchObject({ entrada: null, faixas: [], carregando: false, erro: false });
+    h.desmontar();
+  });
+
+  it("loja ainda não resolvida: não lê e mostra 'carregando'; sem loja resolvida e sem erro, não lê e não carrega", async () => {
+    Object.assign(tenant, { tenantId: "", resolvido: false });
+    const h = montar({ colecaoIds: ["c1"], textos: [] });
+    await act(async () => { await Promise.resolve(); });
+    expect(buscarMural).not.toHaveBeenCalled();
+    expect(h.saida.atual).toMatchObject({ entrada: null, carregando: true, erro: false });
+    Object.assign(tenant, { resolvido: true });
+    h.mudar({});
+    expect(h.saida.atual).toMatchObject({ entrada: null, carregando: false, erro: false });
+    h.desmontar();
+  });
+
+  it("falha ao ler a loja = erro (com 'Tentar de novo' da loja)", async () => {
+    Object.assign(tenant, { tenantId: "", resolvido: true, erro: true });
+    const h = montar({ colecaoIds: ["c1"], textos: [] });
+    expect(h.saida.atual).toMatchObject({ entrada: null, carregando: false, erro: true });
+    act(() => h.saida.atual.tentarDeNovo());
+    expect(tenant.tentarDeNovo).toHaveBeenCalledTimes(1);
+    h.desmontar();
+  });
+
+  it("carrega: entrada + faixas; reprovado some do quadro e volta com 'Mostrar reprovados' SEM reler", async () => {
+    buscarMural.mockResolvedValue(BRUTO);
+    const h = montar({ colecaoIds: ["c1"], textos: [] });
+    expect(h.saida.atual).toMatchObject({ entrada: null, carregando: true, erro: false });
+    await h.esperar(() => h.saida.atual.entrada !== null);
+    expect(h.saida.atual.carregando).toBe(false);
+    expect(h.saida.atual.entrada!.cards.map((c) => c.id)).toEqual(["ok", "rep"]); // a entrada traz todos (organizarMural filtra)
+    expect(h.saida.atual.faixas.map((f) => f.nome)).toEqual(["FALL 27"]);
+    expect(buscarMural).toHaveBeenCalledTimes(1);
+    expect(buscarMural.mock.calls[0][1]).toEqual({ colecaoIds: ["c1"], textos: [] });
+
+    const so = (s: ReturnType<typeof useMuralDados>) =>
+      s.faixas.flatMap((f) => f.paineis.flatMap((p) => p.blocos.flatMap((b) => [...b.novidades.filas, ...b.repeticoes.filas]))).flatMap((fi) => fi.cards.map((c) => c.id)).sort();
+    expect(so(h.saida.atual)).toEqual(["ok"]);
+    h.mudar({ reprovados: true });
+    expect(so(h.saida.atual)).toEqual(["ok", "rep"]);
+    expect(h.saida.atual.entrada!.mostrarReprovados).toBe(true);
+    expect(buscarMural).toHaveBeenCalledTimes(1); // não releu
+    h.desmontar();
+  });
+
+  it("ordem dos ids no filtro não refaz a leitura (mesma key)", async () => {
+    buscarMural.mockResolvedValue(BRUTO);
+    const h = montar({ colecaoIds: ["a", "b"], textos: [] });
+    await h.esperar(() => h.saida.atual.entrada !== null);
+    h.mudar({ filtro: { colecaoIds: ["b", "a"], textos: [] } });
+    await act(async () => { await Promise.resolve(); });
+    expect(buscarMural).toHaveBeenCalledTimes(1);
+    h.desmontar();
+  });
+
+  it("1ª carga com erro: erro = true (não vira quadro vazio); 'Tentar de novo' lê de novo e recupera", async () => {
+    buscarMural.mockRejectedValueOnce(new Error("rede")).mockRejectedValueOnce(new Error("rede")).mockResolvedValue(BRUTO);
+    const h = montar({ colecaoIds: ["c1"], textos: [] });
+    await h.esperar(() => h.saida.atual.erro);
+    expect(h.saida.atual).toMatchObject({ entrada: null, faixas: [], carregando: false, erro: true });
+    act(() => h.saida.atual.tentarDeNovo());
+    await h.esperar(() => h.saida.atual.entrada !== null);
+    expect(h.saida.atual).toMatchObject({ carregando: false, erro: false });
+    h.desmontar();
+  });
+
+  it("refetch que falha MANTÉM o último quadro bom (sem erro na tela)", async () => {
+    buscarMural.mockResolvedValueOnce(BRUTO).mockRejectedValue(new Error("rede"));
+    const h = montar({ colecaoIds: ["c1"], textos: [] });
+    await h.esperar(() => h.saida.atual.entrada !== null);
+    await act(async () => { await h.qc.refetchQueries({ queryKey: ["mural-dados"] }); });
+    expect(h.saida.atual.entrada).not.toBeNull();
+    expect(h.saida.atual).toMatchObject({ carregando: false, erro: false });
+    h.desmontar();
+  });
+});

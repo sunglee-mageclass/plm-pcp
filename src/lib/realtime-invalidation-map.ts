@@ -229,9 +229,12 @@ export const BUSINESS_KEY_TOKENS: Record<BusinessTable, readonly string[]> = {
     "produtos-acabados", "pa-kanban-cond", "produtos-importados", "pi-kanban-cond",
     // [F4a T6] idem p/ o Plan. Tecido: condições em lote do selo/Mover (`["plan-tecido-kanban-cond", coleção, ids]`).
     "plan-tecido-kanban-cond",
+    // Mural em Estilo & Engenharia (Parte 1): o quadro lê `modelos` (cards) — `["mural-dados", loja, ids, textos]`; salvar/mover um card em outra aba atualiza o quadro ao vivo.
+    "mural-dados",
   ],
   ocs_tecido: ["ocs_tecido", "ocs_tecido_artigos", "ocs_tecido_qtd_recebida", "rolos", "estoque-tecidos", "plan-tecido-estoque-extra"],
-  colecoes: ["plan-tecido-colecoes", "plan-tecido-previa", "plan-tecido-estoque-extra", "otb-colecoes"],
+  // "mural-dados": o quadro do Mural lê `colecoes` (nome/tipo da faixa) e a estrutura da coleção (subcoleções/lançamentos).
+  colecoes: ["plan-tecido-colecoes", "plan-tecido-previa", "plan-tecido-estoque-extra", "otb-colecoes", "mural-dados"],
   producao_terceirizados: ["producao-terc-list", "producao-terc-mo-resumo"],
   // Lançamentos também depende do CQ (prontos-para-lançar) → invalida seus cards quando o CQ muda.
   controle_qualidade: ["producao-cq-list", "lancamentos-cards"],

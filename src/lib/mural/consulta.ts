@@ -1,0 +1,263 @@
+/**
+ * Mural em Estilo & Engenharia — LEITURA dos dados do quadro (Parte 1). Desenho: `docs/superpowers/specs/2026-12-21-mural-estilo-engenharia-design.md` § 5.2.
+ *
+ * Duas camadas:
+ *  1. `buscarMural(cliente, filtro)` — consultas DIRETAS (sem RPC, sem migration: D2; a RLS de loja já cobre), cada uma paginada por `buscarTodas`
+ *     (o PostgREST corta em 1.000 linhas sem erro) e com `throw` em qualquer erro: um erro de carga NUNCA vira lista vazia
+ *     (`docs/regras/colaboracao-e-carga.md`). Devolve o `BrutoMural`: linhas do banco, sem decisão nenhuma.
+ *  2. `montarEntradaMural(bruto, mostrarReprovados)` — PURA. Transforma o bruto na `EntradaMural` que `organizarMural` espera:
+ *     · card com `reprovado` já calculado (D3: `ehReprovado`; quem tira o reprovado do quadro é o `organizarMural`, conforme `mostrarReprovados`);
+ *     · lançamentos da subcoleção JÁ resolvidos: PV = `semanas[]` + `datas_semanas`; ORÇAMENTO (D20) = `semanas[]` ∪ `colecao_semanas.semana`, datas de
+ *       `colecao_semanas.data` (na cópia local as 13 subcoleções de orçamento têm `semanas[]` vazio: sem esta união todo card cairia em "fora da lista");
+ *       `colecao_semanas` sem subcoleção vira `semanasSoltas`/`datasSoltas` da coleção;
+ *     · SÓ as coleções do filtro: card de outra coleção é descartado aqui (o `organizarMural` mostra tudo o que recebe e inventaria uma faixa
+ *       "Coleção sem nome").
+ *
+ * Coleção pelo RÓTULO (Modularidade, Parte 12): o select pede `colecoes(nome)` junto de `colecao`/`colecao_id` e as linhas passam por
+ * `comRotuloColecaoLista`. Por isso a coleção só em TEXTO (sem `colecao_id`) NÃO é filtrada no banco por `colecao`: lê-se os cards sem `colecao_id`
+ * e o filtro pelo rótulo é feito aqui, no cliente (regra do anti-drift: nenhum filtro cru por `colecao`). O custo é ler os cards "só texto" da loja,
+ * que são poucos (e só quando o filtro tem texto).
+ *
+ * Datas = texto `AAAA-MM-DD` como vêm do banco (nunca `new Date()`). `lacrado_em` (timestamptz) passa CRU: quem mostra formata no fuso da loja.
+ * Vagas (Parte 2), adesivos, referências e pedidos (Parte 3) ainda não existem: `vagas` sai vazia.
+ */
+import { buscarTodas } from "@/lib/buscar-todas";
+import { comRotuloColecaoLista, rotuloColecaoDoModelo } from "@/lib/colecao-rotulo";
+import { espelhoFotoDoModelo } from "@/lib/foto-principal";
+import {
+  LANCAMENTOS_PADRAO, ehErroTabelaAusente, normalizarLancamentoOpcoes, numeroEmTexto, type LancamentoOpcao,
+} from "@/lib/lancamentos-opcoes";
+import { ehReprovado } from "@/lib/reprovado";
+import { artigoTecido1DoEmbed, type ModeloTecidoEmbed } from "@/lib/tecido-principal";
+import type { EntradaMural, MuralCard, MuralColecao, MuralSubcolecao, OrigemMural } from "./tipos";
+
+/**
+ * As colunas do card (um literal só, de propósito: o anti-drift da coleção lê literais e exige `colecoes(nome)` junto de `colecao`). O Tecido 1 vem
+ * pelo embed `modelo_tecidos` (`artigoTecido1DoEmbed`); a foto, pelas 4 colunas da hierarquia (`fotoPrincipal` decide, na tela).
+ */
+export const COLUNAS_MURAL =
+  "id, nome, ref, ref_auto, origem, colecao, colecao_id, colecoes(nome), subcolecao, semana, versao, status_planejamento, status_desenvolvimento, " +
+  "lacrado, lacrado_em, lancado, data_lancamento, data_lancamento_real, data_desenho_tecnico, data_aprovacao, data_piloto1, " +
+  "fotos_modelo, croqui_url, desenho_tecnico_url, fotos_referencia, modelo_tecidos(artigo_id, numero, tipo)";
+
+/** O que a leitura usa do supabase-js (o cliente real entra por cast; o teste usa um falso). */
+export type ClienteMural = { from: (tabela: string) => any };
+
+/** O filtro de coleções do quadro: ids das cadastradas + rótulos das que existem só em texto (`modelos.colecao` sem `colecao_id`). */
+export type FiltroMural = { colecaoIds: string[]; textos: string[] };
+
+export type LinhaColecaoMural = { id: string; nome: string; tipo: string | null };
+export type LinhaSemanaMural = { semana: string | number | null; data: string | null };
+export type LinhaSemanaSolta = LinhaSemanaMural & { colecao_id: string };
+export type LinhaSubcolecaoMural = {
+  id: string; colecao_id: string; nome: string; ordem: number | null;
+  semanas: Array<string | number> | null;            // integer[] no banco
+  datas_semanas: Record<string, unknown> | null;     // jsonb { "<lançamento>": "AAAA-MM-DD" }
+  data_lancamento: string | null;
+  colecao_semanas: LinhaSemanaMural[] | null;        // embed: lançamentos da subcoleção na coleção de orçamento
+};
+export type LinhaModeloMural = {
+  id: string; nome: string; ref: string | null; ref_auto: string | null; origem: string | null;
+  colecao: string | null; colecao_id: string | null; colecoes?: unknown;
+  subcolecao: string | null; semana: string | null; versao: number | null;
+  status_planejamento: string | null; status_desenvolvimento: string | null;
+  lacrado: boolean | null; lacrado_em: string | null; lancado: boolean | null;
+  data_lancamento: string | null; data_lancamento_real: string | null;
+  data_desenho_tecnico: string | null; data_aprovacao: string | null; data_piloto1: string | null;
+  fotos_modelo: string[] | null; croqui_url: string | null; desenho_tecnico_url: string | null; fotos_referencia: string[] | null;
+  modelo_tecidos: ModeloTecidoEmbed[] | null;
+};
+
+/** O que `buscarMural` leu, sem decisão nenhuma. `textos` = o filtro de coleções só-texto (aparado, sem repetir). */
+export type BrutoMural = {
+  colecoes: LinhaColecaoMural[]; textos: string[];
+  subcolecoes: LinhaSubcolecaoMural[]; semanasSoltas: LinhaSemanaSolta[];
+  modelos: LinhaModeloMural[]; artigos: Array<{ id: string; nome: string | null }>; lancamentos: LancamentoOpcao[];
+};
+
+// ───────────────────────────── utilitários ─────────────────────────────
+const collator = new Intl.Collator("pt-BR", { numeric: true });
+const cmp = (a: string, b: string): number => collator.compare(a, b);
+
+/** Texto aparado; vazio/nulo/tipo torto → null. */
+const txt = (v: unknown): string | null => {
+  const t = typeof v === "string" ? v.trim() : "";
+  return t || null;
+};
+/** Valores aparados, sem vazios e sem repetição (ordem da 1ª aparição). */
+const unicos = (l: readonly (string | null | undefined)[]): string[] => [...new Set(l.map(txt).filter((x): x is string => x !== null))];
+
+const TAMANHO_BLOCO_ARTIGOS = 100;
+
+const TIPOS_COLECAO = ["poder_venda", "orcamento"] as const;
+const tipoDaColecao = (t: string | null | undefined): MuralColecao["tipo"] => (TIPOS_COLECAO as readonly string[]).includes(t ?? "") ? (t as MuralColecao["tipo"]) : null;
+
+const chaveDoId = (id: string): string => `id:${id}`;
+const chaveDoTexto = (rotulo: string): string => `txt:${rotulo}`;
+
+/** Uma consulta paginada: `montar()` cria a consulta NOVA a cada página (o construtor do supabase-js não se reaproveita). */
+const paginada = <T>(montar: () => any): Promise<T[]> => buscarTodas<T>((de, ate) => montar().range(de, ate));
+
+// ───────────────────────────── leitura ─────────────────────────────
+async function buscarLancamentos(cliente: ClienteMural): Promise<LancamentoOpcao[]> {
+  const { data, error } = await cliente.from("lancamento_opcoes").select("id, numero, nome").order("numero");
+  if (error) {
+    if (ehErroTabelaAusente(error)) return [...LANCAMENTOS_PADRAO];   // banco sem a tabela: o padrão 1..5 (só leitura), como o resto do sistema
+    throw error;
+  }
+  return normalizarLancamentoOpcoes(data);
+}
+
+async function buscarArtigos(cliente: ClienteMural, ids: string[]): Promise<BrutoMural["artigos"]> {
+  const blocos: string[][] = [];
+  for (let i = 0; i < ids.length; i += TAMANHO_BLOCO_ARTIGOS) blocos.push(ids.slice(i, i + TAMANHO_BLOCO_ARTIGOS));
+  const lidos = await Promise.all(blocos.map((bloco) =>
+    paginada<{ id: string; nome: string | null }>(() => cliente.from("artigos").select("id, nome").in("id", bloco).order("id"))));
+  return lidos.flat();
+}
+
+/** Lê tudo o que o quadro precisa para as coleções do filtro. Qualquer erro de consulta é LANÇADO (nunca vira lista vazia). */
+export async function buscarMural(cliente: ClienteMural, filtro: FiltroMural): Promise<BrutoMural> {
+  const ids = unicos(filtro.colecaoIds);
+  const textos = unicos(filtro.textos);
+  if (ids.length === 0 && textos.length === 0) {
+    return { colecoes: [], textos: [], subcolecoes: [], semanasSoltas: [], modelos: [], artigos: [], lancamentos: [] };
+  }
+  const vazio = <T>(): Promise<T[]> => Promise.resolve([]);   // lista vazia PEDIDA (filtro sem ids/textos), nunca resposta de consulta que falhou
+
+  const [colecoes, subcolecoes, semanasSoltas, modelosPorId, modelosSoTexto, lancamentos] = await Promise.all([
+    ids.length === 0 ? vazio<LinhaColecaoMural>()
+      : paginada<LinhaColecaoMural>(() => cliente.from("colecoes").select("id, nome, tipo").in("id", ids).order("nome").order("id")),
+    ids.length === 0 ? vazio<LinhaSubcolecaoMural>()
+      : paginada<LinhaSubcolecaoMural>(() => cliente.from("colecao_subcolecoes")
+        .select("id, colecao_id, nome, ordem, semanas, datas_semanas, data_lancamento, colecao_semanas(semana, data)")
+        .in("colecao_id", ids).order("ordem").order("id")),
+    ids.length === 0 ? vazio<LinhaSemanaSolta & { id: string }>()
+      : paginada<LinhaSemanaSolta & { id: string }>(() => cliente.from("colecao_semanas")
+        .select("id, colecao_id, semana, data")
+        .in("colecao_id", ids).is("subcolecao_id", null).order("colecao_id").order("id")),
+    ids.length === 0 ? vazio<LinhaModeloMural>()
+      : paginada<LinhaModeloMural>(() => cliente.from("modelos").select(COLUNAS_MURAL).in("colecao_id", ids).order("id")),
+    textos.length === 0 ? vazio<LinhaModeloMural>()
+      : paginada<LinhaModeloMural>(() => cliente.from("modelos").select(COLUNAS_MURAL).is("colecao_id", null).order("id")),
+    buscarLancamentos(cliente),
+  ]);
+
+  // Coleção só em texto: o filtro é pelo RÓTULO (texto aparado), no cliente — nunca `.in("colecao", …)` no banco.
+  const escolhidos = new Set(textos);
+  const doTexto = comRotuloColecaoLista(modelosSoTexto).filter((m) => m.colecao !== null && escolhidos.has(m.colecao));
+  const modelos = [...comRotuloColecaoLista(modelosPorId), ...doTexto];
+
+  const artigos = await buscarArtigos(cliente, unicos(modelos.map((m) => artigoTecido1DoEmbed(m.modelo_tecidos))).sort());
+  return { colecoes, textos, subcolecoes, semanasSoltas, modelos, artigos, lancamentos };
+}
+
+/**
+ * As coleções que o filtro do quadro pode escolher: as cadastradas (`colecoes`, por nome) e depois as que existem só em texto (cards sem `colecao_id`,
+ * pelo rótulo aparado, sem repetir). `semanasSoltas`/`datasSoltas` saem vazias (a estrutura entra em `montarEntradaMural`). Erro de consulta é lançado.
+ */
+export async function opcoesDeColecao(cliente: ClienteMural): Promise<MuralColecao[]> {
+  const [colecoes, soTexto] = await Promise.all([
+    paginada<LinhaColecaoMural>(() => cliente.from("colecoes").select("id, nome, tipo").order("nome").order("id")),
+    paginada<Pick<LinhaModeloMural, "id" | "colecao" | "colecao_id" | "colecoes">>(() =>
+      cliente.from("modelos").select("id, colecao, colecao_id, colecoes(nome)").is("colecao_id", null).order("id")),
+  ]);
+  const cadastradas: MuralColecao[] = [...colecoes]
+    .sort((a, b) => cmp(a.nome, b.nome) || cmp(a.id, b.id))
+    .map((c) => ({ chave: chaveDoId(c.id), id: c.id, nome: c.nome, tipo: tipoDaColecao(c.tipo), semanasSoltas: [], datasSoltas: {} }));
+  const rotulos = unicos(comRotuloColecaoLista(soTexto).map((m) => m.colecao)).sort(cmp);
+  const apenasTexto: MuralColecao[] = rotulos.map((r) => ({ chave: chaveDoTexto(r), id: null, nome: r, tipo: null, semanasSoltas: [], datasSoltas: {} }));
+  return [...cadastradas, ...apenasTexto];
+}
+
+// ───────────────────────────── montagem (pura) ─────────────────────────────
+const origemDoCard = (o: string | null | undefined): OrigemMural => (o === "revenda" || o === "importado" ? o : "interno");
+
+/** O objeto `{ "<lançamento>": "AAAA-MM-DD" }` (jsonb) só com chave e data válidas, chave em texto aparado. */
+function datasDoJsonb(j: Record<string, unknown> | null | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!j || typeof j !== "object") return out;
+  for (const [k, v] of Object.entries(j)) {
+    const semana = numeroEmTexto(k);
+    const data = txt(v);
+    if (semana && data) out[semana] = data;
+  }
+  return out;
+}
+
+function montarSubcolecao(s: LinhaSubcolecaoMural, tipo: MuralColecao["tipo"]): MuralSubcolecao {
+  const semanas = unicos((s.semanas ?? []).map(numeroEmTexto));
+  const datas = datasDoJsonb(s.datas_semanas);
+  if (tipo === "orcamento") {
+    // D20: o lançamento da subcoleção de orçamento mora em `colecao_semanas` (a lista `semanas[]` fica vazia no dado real)
+    for (const w of s.colecao_semanas ?? []) {
+      const semana = numeroEmTexto(w.semana);
+      if (!semana) continue;
+      if (!semanas.includes(semana)) semanas.push(semana);
+      const data = txt(w.data);
+      if (data) datas[semana] = data;
+    }
+  }
+  return {
+    id: s.id, colecaoId: s.colecao_id, nome: s.nome, ordem: s.ordem ?? 0,
+    semanas, datas, dataPadrao: txt(s.data_lancamento),
+  };
+}
+
+function montarCard(m: LinhaModeloMural, chave: string): MuralCard {
+  return {
+    id: m.id, nome: m.nome, ref: txt(m.ref) ?? txt(m.ref_auto), origem: origemDoCard(m.origem), versao: Number(m.versao ?? 1),
+    colecaoChave: chave, subcolecao: m.subcolecao ?? null, semana: txt(m.semana),
+    artigoTecido1: artigoTecido1DoEmbed(m.modelo_tecidos),
+    reprovado: ehReprovado(m),
+    lacrado: m.lacrado === true, lacradoEm: m.lacrado_em ?? null, lancado: m.lancado === true,
+    dataLancamento: m.data_lancamento ?? null, dataLancamentoReal: m.data_lancamento_real ?? null,
+    dataDesenhoTecnico: m.data_desenho_tecnico ?? null, dataAprovacao: m.data_aprovacao ?? null, dataPiloto1: m.data_piloto1 ?? null,
+    // a hierarquia (modelo > croqui > desenho técnico > referência) é de `fotoPrincipal`/`useFotoUrl`, na tela: aqui só se leva as 4 fontes
+    fontesFoto: espelhoFotoDoModelo(m) ?? {},
+    fotosReferencia: (Array.isArray(m.fotos_referencia) ? m.fotos_referencia : []).filter((p) => txt(p) !== null),
+  };
+}
+
+/** A `EntradaMural` das coleções do filtro. Pura: não altera o bruto (ele pode ser dado de cache do TanStack Query). */
+export function montarEntradaMural(bruto: BrutoMural, mostrarReprovados: boolean): EntradaMural {
+  const cadastradas = [...bruto.colecoes].sort((a, b) => cmp(a.nome, b.nome) || cmp(a.id, b.id));
+  const textos = unicos(bruto.textos).sort(cmp);
+
+  const colecoes: MuralColecao[] = [
+    ...cadastradas.map((c): MuralColecao => {
+      const soltas = bruto.semanasSoltas.filter((w) => w.colecao_id === c.id);
+      const semanasSoltas = unicos(soltas.map((w) => numeroEmTexto(w.semana)));
+      const datasSoltas: Record<string, string> = {};
+      for (const w of soltas) {
+        const semana = numeroEmTexto(w.semana);
+        const data = txt(w.data);
+        if (semana && data) datasSoltas[semana] = data;
+      }
+      return { chave: chaveDoId(c.id), id: c.id, nome: c.nome, tipo: tipoDaColecao(c.tipo), semanasSoltas, datasSoltas };
+    }),
+    ...textos.map((t): MuralColecao => ({ chave: chaveDoTexto(t), id: null, nome: t, tipo: null, semanasSoltas: [], datasSoltas: {} })),
+  ];
+  const tipoPorId = new Map(colecoes.filter((c) => c.id).map((c) => [c.id as string, c.tipo]));
+  const chavesDoFiltro = new Set(colecoes.map((c) => c.chave));
+
+  const subcolecoes = bruto.subcolecoes
+    .filter((s) => tipoPorId.has(s.colecao_id))
+    .map((s) => montarSubcolecao(s, tipoPorId.get(s.colecao_id) ?? null));
+
+  const cards: MuralCard[] = [];
+  for (const m of bruto.modelos) {
+    const rotulo = txt(rotuloColecaoDoModelo(m));
+    const chave = m.colecao_id ? chaveDoId(m.colecao_id) : rotulo ? chaveDoTexto(rotulo) : null;
+    if (chave === null || !chavesDoFiltro.has(chave)) continue;   // o filtro de coleção é daqui: o organizarMural mostra tudo o que recebe
+    cards.push(montarCard(m, chave));
+  }
+
+  const artigos: Record<string, string> = {};
+  for (const a of bruto.artigos) {
+    const nome = txt(a.nome);
+    if (nome) artigos[a.id] = nome;
+  }
+
+  return { colecoes, subcolecoes, cards, vagas: [], artigos, lancamentos: bruto.lancamentos, mostrarReprovados };
+}
