@@ -84,8 +84,53 @@ describe("camposVisiveis — produto", () => {
   });
 });
 
+describe("camposVisiveis — tecido (3 níveis: Cabeçalho, Até variante, Base plana)", () => {
+  const N123 = ["1", "2", "3"];
+  const ESTOQUE = ["est_fisico_m", "est_previsto_m", "est_reservado_m"];
+  const soCabecalho = keys(CAMPOS_TECIDO.filter((c) => !c.soVariante && !c.oculto));
+  const soBasePlana = keys(CAMPOS_TECIDO.filter((c) => !ESTOQUE.includes(c.key) && !c.oculto));
+  const todas = keys(CAMPOS_TECIDO.filter((c) => !c.oculto));
+  const rotulosVariante = CAMPOS_TECIDO.filter((c) => c.soVariante).map((c) => c.rotulo);
+  const rotulosEstoque = CAMPOS_TECIDO.filter((c) => ESTOQUE.includes(c.key)).map((c) => c.rotulo);
+
+  it("`soVariante` vale em ['2','3']; Estoque vale em ['1','2'] (fora da Base plana); os demais não têm `niveis`", () => {
+    for (const c of CAMPOS_TECIDO) {
+      if (c.soVariante) expect(c.niveis, c.key).toEqual(["2", "3"]);
+      else if (ESTOQUE.includes(c.key)) expect(c.niveis, c.key).toEqual(["1", "2"]);
+      else expect(c.niveis, c.key).toBeUndefined();
+    }
+  });
+
+  it("nível 1: saem exatamente as `soVariante`; Estoque aparece", () => {
+    expect(keys(camposVisiveis(CAMPOS_TECIDO, ["1"], N123))).toEqual(soCabecalho);
+  });
+
+  it("nível 3 (Base plana): `soVariante` aparece e as 3 de Estoque ficam OCULTAS", () => {
+    expect(keys(camposVisiveis(CAMPOS_TECIDO, ["3"], N123))).toEqual(soBasePlana);
+  });
+
+  it("nível 2, combinações com união total ou nenhum marcado: todas as 35 visíveis", () => {
+    for (const sel of [["2"], ["1", "2"], ["1", "3"], ["2", "3"], ["1", "2", "3"], []]) {
+      expect(keys(camposVisiveis(CAMPOS_TECIDO, sel, N123)), sel.join("+")).toEqual(todas);
+    }
+  });
+
+  it("dica do outro nível: no nível 1 lista variantes; no nível 3 lista Estoque; no 2 ou união total não há dica", () => {
+    expect(dicaOutroNivel(CAMPOS_TECIDO, ["1"], N123)).toEqual(rotulosVariante);
+    expect(dicaOutroNivel(CAMPOS_TECIDO, ["3"], N123)).toEqual(rotulosEstoque);
+    expect(dicaOutroNivel(CAMPOS_TECIDO, ["2"], N123)).toEqual([]);
+    expect(dicaOutroNivel(CAMPOS_TECIDO, ["1", "2"], N123)).toEqual([]);
+    expect(dicaOutroNivel(CAMPOS_TECIDO, ["1", "3"], N123)).toEqual([]);
+  });
+
+  it("colunasDoNivel: nível 1 sem variante; nível 2 com todas; nível 3 sem Estoque", () => {
+    expect(colunasDoNivel(todas, "1", CAMPOS_TECIDO)).toEqual(soCabecalho);
+    expect(colunasDoNivel(todas, "2", CAMPOS_TECIDO)).toEqual(todas);
+    expect(colunasDoNivel(todas, "3", CAMPOS_TECIDO)).toEqual(soBasePlana);
+  });
+});
+
 describe.each([
-  ["tecido", CAMPOS_TECIDO],
   ["aviamento", CAMPOS_AVIAMENTO],
   ["insumo", CAMPOS_INSUMO],
 ] as const)("camposVisiveis — %s (só as `soVariante` dependem do nível)", (_tipo, catalogo) => {

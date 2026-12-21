@@ -90,12 +90,14 @@ describe("catalogos de export por tipo", () => {
     expect(CAMPOS_TECIDO.map((c) => c.key).indexOf("tipo")).toBe(13); // logo depois de subcategoria_tecido (D2 do plano)
     // `oc_pedido_m` fica no catálogo (o servidor a aceita e o anti-drift compara todas as chaves) mas é OCULTA na tela: a única com `oculto`
     expect(CAMPOS_TECIDO.filter((c) => c.oculto).map((c) => c.key)).toEqual(["oc_pedido_m"]);
-    // as 12 valem nos DOIS niveis (nivel 1 = total do artigo; nivel 2 = por variante, e a linha-pai tambem e o total): nenhuma e soVariante nem tem `niveis`
+    // Estoque físico/previsto/reservado ficam FORA da Base plana ("3"); as demais de movimentação valem em todos os níveis.
+    const ESTOQUE = new Set(["est_fisico_m", "est_previsto_m", "est_reservado_m"]);
     expect(CAMPOS_TECIDO.filter((c) => c.soVariante).map((c) => c.key)).toEqual(["cor_base","cor_apelido","tonalidade","codigo_variante"]);
     for (const [key] of [...TECIDO_NOVAS, TECIDO_PEDIDO, ...TECIDO_ENTRADA]) {
       const c = CAMPOS_TECIDO.find((x) => x.key === key)!;
       expect(c.soVariante, key).toBe(false);
-      expect(c.niveis, key).toBeUndefined();
+      if (ESTOQUE.has(key)) expect(c.niveis, key).toEqual(["1", "2"]);
+      else expect(c.niveis, key).toBeUndefined();
     }
   });
   it("TECIDO: rotulo e grupo (OC / Estoque / CQ / Compras) das 12 novas + Nº do pedido + as 5 da Entrada, exatos; as de antes + `tipo` + `tonalidade` ficam no grupo 'Cadastro'", () => {

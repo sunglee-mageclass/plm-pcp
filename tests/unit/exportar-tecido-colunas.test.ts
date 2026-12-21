@@ -83,10 +83,12 @@ describe("catálogo do tecido: as 12 colunas novas valem nos 2 níveis", () => {
     expect(v).toContain(PEDIDO);
     for (const k of ENTRADA) expect(v, k).toContain(k);
     expect(v).toHaveLength(14 + 11 + 1 + 5); // 17 de cadastro (com `tipo`) − 3 de variante + as 11 visíveis + o Nº do pedido + as 5 da Entrada
+    const ESTOQUE = new Set(["est_fisico_m", "est_previsto_m", "est_reservado_m"]);
     for (const k of [...NOVAS, ...ENTRADA]) {
       const c = CAMPOS_TECIDO.find((x) => x.key === k)!;
       expect(c.soVariante, k).toBe(false);
-      expect(c.niveis, k).toBeUndefined();
+      if (ESTOQUE.has(k)) expect(c.niveis, k).toEqual(["1", "2"]);
+      else expect(c.niveis, k).toBeUndefined();
     }
   });
 
@@ -384,14 +386,14 @@ describe("valores no ARQUIVO (montarMatriz / baixarExport)", () => {
     expect(sem[13] ?? "").toBe("");
   });
 
-  it("baixarExport (tecido, 1 nível = CSV) leva as 12 colunas; os níveis do driver são 1 e 2", async () => {
+  it("baixarExport (tecido, 1 nível = CSV) leva as 12 colunas; os níveis do driver são 1, 2 e 3", async () => {
     let escrito: { nome: string } | null = null;
     writeFile.mockImplementation((_wb: XLSX.WorkBook, nome: string) => { escrito = { nome }; });
     await baixarExport({ colunas: COLUNAS, niveis: { "1": [LINHA_COM_DADOS] } }, ["1"], "export-tecido-malha", {
       rotulos: ROT, nomeAba: NOME_ABA_TECIDO, keysValidas: keysValidasDoTipo("tecido"),
     });
     expect(escrito!.nome).toBe("export-tecido-malha.csv");
-    expect(NIVEIS_TECIDO.map((n) => n.valor)).toEqual(["1", "2"]);
+    expect(NIVEIS_TECIDO.map((n) => n.valor)).toEqual(["1", "2", "3"]);
   });
 });
 

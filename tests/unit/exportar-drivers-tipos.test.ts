@@ -11,13 +11,13 @@ import { catalogoDoTipo } from "@/lib/exportar/campos-por-tipo";
 import { mensagemErro, TEXTO_EXPORTAR_FILTRO_INVALIDO } from "@/lib/erro-mensagem";
 
 describe("drivers tecido/aviamento/insumo", () => {
-  it("tecido: catalogo do tipo, 2 niveis, abas Cabeçalho/Até variante", () => {
+  it("tecido: catalogo do tipo, 3 niveis, abas Cabeçalho/Até variante/Base plana", () => {
     expect(driverTecido.tipo).toBe("tecido");
     expect(driverTecido.catalogo).toEqual(catalogoDoTipo("tecido"));
     expect(driverTecido.catalogo.some((c) => c.key === "categorias")).toBe(true);
-    expect(driverTecido.niveis.map((n) => n.valor)).toEqual(["1", "2"]);
-    expect(driverTecido.niveis.map((n) => n.rotulo)).toEqual(["1. Cabeçalho", "2. Até variante"]);
-    expect(driverTecido.nomeAba).toEqual({ "1": "Cabeçalho", "2": "Até variante" });
+    expect(driverTecido.niveis.map((n) => n.valor)).toEqual(["1", "2", "3"]);
+    expect(driverTecido.niveis.map((n) => n.rotulo)).toEqual(["1. Cabeçalho", "2. Até variante", "3. Base plana (por pedido)"]);
+    expect(driverTecido.nomeAba).toEqual({ "1": "Cabeçalho", "2": "Até variante", "3": "Base plana" });
   });
   it("aviamento: catalogo do tipo, 2 niveis, abas Cabeçalho/Até variante", () => {
     expect(driverAviamento.catalogo).toEqual(catalogoDoTipo("aviamento"));

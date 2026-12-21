@@ -285,7 +285,7 @@ describe("ExportarDados (corpo)", () => {
     expect(dados.total).toBe(7);
     expect(niveis).toEqual(["1", "2"]);
     expect(nomeBase).toMatch(/^tecidos-\d{8}-\d{4}$/);
-    expect(opts.nomeAba).toEqual({ "1": "Cabeçalho", "2": "Até variante" });
+    expect(opts.nomeAba).toEqual({ "1": "Cabeçalho", "2": "Até variante", "3": "Base plana" });
     expect(opts.keysValidas.has("categorias")).toBe(true);
   });
 

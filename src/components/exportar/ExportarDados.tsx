@@ -190,7 +190,19 @@ function ExportarCorpo({
   // Separados (default) / Agrupados por conjunto: array de 1 elemento ("1" = agrupado; vazio = separado). Só o driver com `suportaAgrupar` o usa.
   const [agruparPref, setAgruparPref] = useUserPref("export", prefScreen, "agrupar", []);
 
-  const recorte = driver.useRecorte();
+  const rotulos = useMemo(() => rotulosDoTipo(tipo), [tipo]);
+  const catalogoKeys = useMemo(() => catalogo.map((c) => c.key), [catalogo]);
+  const niveisDoDriver = useMemo(() => niveisDriver.map((n) => n.valor), [niveisDriver]);
+
+  // Níveis: só os do tipo, ordenados. Na Visão Geral é ESCOLHA ÚNICA: no máx. 1 (o menor marcado; default SKU "1"
+  // se nada salvo) — a tabela mostra um nível por vez, então pref com 2 níveis (legado) cai para o primeiro.
+  const niveisSel = useMemo(() => {
+    const marcados = niveisDoDriver.filter((v) => niveisPref.includes(v));
+    if (modo !== "visao-geral") return marcados;
+    return marcados.length > 0 ? [marcados[0]] : (niveisDoDriver[0] ? [niveisDoDriver[0]] : []);
+  }, [niveisDoDriver, niveisPref, modo]);
+
+  const recorte = driver.useRecorte(niveisSel);
   const agrupar = !!recorte.suportaAgrupar && agruparPref[0] === "1";
 
   // Edição inline (só Visão Geral, tipo Produto): linhas tocadas por `_modelo_id` → {campo: valor}; o Salvar (abaixo) grava o Map INTEIRO.
@@ -226,18 +238,6 @@ function ExportarCorpo({
       return prox;
     });
   }, []);
-
-  const rotulos = useMemo(() => rotulosDoTipo(tipo), [tipo]);
-  const catalogoKeys = useMemo(() => catalogo.map((c) => c.key), [catalogo]);
-  const niveisDoDriver = useMemo(() => niveisDriver.map((n) => n.valor), [niveisDriver]);
-
-  // Níveis: só os do tipo, ordenados. Na Visão Geral é ESCOLHA ÚNICA: no máx. 1 (o menor marcado; default SKU "1"
-  // se nada salvo) — a tabela mostra um nível por vez, então pref com 2 níveis (legado) cai para o primeiro.
-  const niveisSel = useMemo(() => {
-    const marcados = niveisDoDriver.filter((v) => niveisPref.includes(v));
-    if (modo !== "visao-geral") return marcados;
-    return marcados.length > 0 ? [marcados[0]] : (niveisDoDriver[0] ? [niveisDoDriver[0]] : []);
-  }, [niveisDoDriver, niveisPref, modo]);
 
   // Colunas VISÍVEIS = as que valem para os níveis marcados (com 2 níveis, a união) e não dependem de um recurso desligado. Coluna fora disso fica
   // OCULTA, nunca apagada: a pref `colunas` segue guardando a marcação (trocar de nível e voltar a reapresenta).

@@ -163,18 +163,12 @@ describe("Manual — Exportar › Tecido: as 5 colunas da Entrada", () => {
     expect(t()).toMatch(/Sem nenhuma delas marcada, o arquivo sai igual ao de antes/);
   });
 
-  it("separar por Entrada = filtrar as colunas no Excel; o Manual NÃO promete filtro por Entrada dentro do Exportar (resposta B do dono)", () => {
+  it("descreve a separação por Entrada no Excel nos níveis 1 e 2 e o filtro por Entrada exclusivo do nível Base plana (Deploy D Item 1)", () => {
     expect(t()).toMatch(/no Excel/);
-    expect(t()).not.toMatch(FILTRO_ENTRADA_NO_EXPORTAR);
-    expect(JSON.stringify(conteudoDaTela(EXP))).not.toMatch(FILTRO_ENTRADA_NO_EXPORTAR);
-  });
-
-  it("o detector da frase proibida pega as formas que importam (prova de que o teste acima não passa vazio)", () => {
-    expect("O Exportar também tem filtro por Entrada.").toMatch(FILTRO_ENTRADA_NO_EXPORTAR);
-    expect("Dá para filtrar por Entrada no Exportar.").toMatch(FILTRO_ENTRADA_NO_EXPORTAR);
-    expect("No Exportar, o filtro por Entrada fica na prévia.").toMatch(FILTRO_ENTRADA_NO_EXPORTAR);
-    expect("Na lista de OCs, os filtros da Entrada valem pelo dado escolhido.").not.toMatch(FILTRO_ENTRADA_NO_EXPORTAR);
-    expect("No Exportar, filtre as colunas no Excel.").not.toMatch(FILTRO_ENTRADA_NO_EXPORTAR);
+    expect(t()).toMatch(/3\. Base plana \(por pedido\)/);
+    expect(t()).toMatch(/Filtro por Entrada \(só na Base plana\)/);
+    expect(t()).toMatch(/não aparece nem altera os níveis “Cabeçalho” e “Até variante”/);
+    expect(t()).toMatch(/3 colunas de Estoque.*não entram na Base plana/);
   });
 
   it("não quebra o verbete do Nº do pedido (continua descrito, com o '(sem nº)')", () => {

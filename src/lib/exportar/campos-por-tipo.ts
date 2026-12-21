@@ -16,9 +16,9 @@ import {
 export type { CampoExport };
 export type TipoExport = "produto" | "tecido" | "aviamento" | "insumo";
 
-/** Deriva `niveis` do `soVariante`: campo de variante vale so no nivel 2; os demais ficam como estao (sem `niveis` = todos os niveis). */
-const comNiveis = (campos: readonly CampoExport[]): readonly CampoExport[] =>
-  campos.map((c) => (c.soVariante ? { ...c, niveis: ["2"] } : c));
+/** Deriva `niveis` do `soVariante`: campo de variante vale só nos níveis informados (padrão `["2"]`); os demais ficam como estão (sem `niveis` = todos os níveis). */
+const comNiveis = (campos: readonly CampoExport[], niveisVariante: readonly string[] = ["2"]): readonly CampoExport[] =>
+  campos.map((c) => (c.soVariante ? { ...c, niveis: c.niveis ?? [...niveisVariante] } : c));
 
 // TECIDO ('categorias'/'subcategoria_tecido' = agregadas por ' | ' no SQL). As 16 primeiras são de CADASTRO (grupo "Cadastro"; as 3 de cor/código
 // são só de variante). As 12 últimas são de OC/estoque/CQ/compras, em METROS (migration 20261226110000): valem nos DOIS níveis — nível 1 = total do
@@ -51,10 +51,10 @@ export const CAMPOS_TECIDO: readonly CampoExport[] = comNiveis([
   { key: "oc_pedido_m", rotulo: "Pedido (m)", soVariante: false, grupo: "OC", oculto: true },
   { key: "oc_recebido_m", rotulo: "Recebido (m)", soVariante: false, grupo: "OC" },
   { key: "oc_a_receber_m", rotulo: "A receber (m)", soVariante: false, grupo: "OC" },
-  // Estoque (metros; do _estoque_tecido_core)
-  { key: "est_fisico_m", rotulo: "Estoque físico (m)", soVariante: false, grupo: "Estoque" },
-  { key: "est_previsto_m", rotulo: "Estoque previsto (m)", soVariante: false, grupo: "Estoque" },
-  { key: "est_reservado_m", rotulo: "Reservado (m)", soVariante: false, grupo: "Estoque" },
+  // Estoque (metros; do _estoque_tecido_core) — só níveis 1 e 2; fora da Base plana ("3") porque estoque físico/previsto/reservado é por variante e duplicaria ao somar por pedido.
+  { key: "est_fisico_m", rotulo: "Estoque físico (m)", soVariante: false, grupo: "Estoque", niveis: ["1", "2"] },
+  { key: "est_previsto_m", rotulo: "Estoque previsto (m)", soVariante: false, grupo: "Estoque", niveis: ["1", "2"] },
+  { key: "est_reservado_m", rotulo: "Reservado (m)", soVariante: false, grupo: "Estoque", niveis: ["1", "2"] },
   // CQ (metros; os 3 buckets do _estoque_tecido_core)
   { key: "cq_ok_m", rotulo: "CQ OK (m)", soVariante: false, grupo: "CQ" },
   { key: "cq_pendente_m", rotulo: "CQ pendente (m)", soVariante: false, grupo: "CQ" },
@@ -76,7 +76,7 @@ export const CAMPOS_TECIDO: readonly CampoExport[] = comNiveis([
   { key: "oc_entrada_subcolecao", rotulo: "Entrada · Subcoleção", soVariante: false, grupo: "Compras" },
   { key: "oc_entrada_mes", rotulo: "Entrada · Mês", soVariante: false, grupo: "Compras" },
   { key: "oc_entrada_ano", rotulo: "Entrada · Ano", soVariante: false, grupo: "Compras" },
-]);
+], ["2", "3"]);
 
 // AVIAMENTO ('nome' vem de aviamentos.codigo_nome no SQL; cor_base_cab/cor_apelido_cab = cabeçalho).
 export const CAMPOS_AVIAMENTO: readonly CampoExport[] = comNiveis([

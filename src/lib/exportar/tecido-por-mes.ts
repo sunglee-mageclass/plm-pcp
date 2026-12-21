@@ -75,16 +75,20 @@ export const avisoTotaisParciaisPrevia = (limite: number, total: number): string
  *   ÚLTIMO (depois dos avisos de mês e de pedido, que seguem iguais). Dentro do modo por pedido não avisa (com o “Cabeçalho” marcado, o aviso do Nº do pedido já cobre).
  */
 export function avisoPreviaTecido(colunas: readonly string[], niveis: readonly string[], previa?: { total: number; limite: number }): string | null {
+  // Base plana ("3") sozinha: tabela 100% plana (sem modo por mês, sem subtotal, e Nº do pedido + Entrada sempre têm valor nela).
+  if (niveis.length > 0 && niveis.every((n) => n === "3")) return null;
   const partes: string[] = [];
   if (modoPorMes(colunas, niveis)) {
     if (previa && previa.total > previa.limite) partes.push(avisoTotaisParciaisPrevia(previa.limite, previa.total));
-    partes.push(niveis.includes("1") ? AVISO_MES_PREVIA_CABECALHO : AVISO_MES_SO_EXCEL);
+    if (niveis.includes("1")) partes.push(AVISO_MES_PREVIA_CABECALHO);
+    else if (niveis.length === 1) partes.push(AVISO_MES_SO_EXCEL);
   }
   if (marcou(colunas, "oc_numero_pedido")) {
-    if (!modoPorPedido(colunas, niveis)) partes.push(niveis.includes("2") ? AVISO_PEDIDO_SEM_MEDIDA : AVISO_PEDIDO_SO_NIVEL_2);
-    else if (niveis.includes("1")) partes.push(AVISO_PEDIDO_SO_NIVEL_2);
+    if (!modoPorPedido(colunas, niveis)) {
+      if (!niveis.includes("3")) partes.push(niveis.includes("2") ? AVISO_PEDIDO_SEM_MEDIDA : AVISO_PEDIDO_SO_NIVEL_2);
+    } else if (niveis.includes("1")) partes.push(AVISO_PEDIDO_SO_NIVEL_2);
   }
-  if (marcouEntrada(colunas) && !modoPorPedido(colunas, niveis)) partes.push(AVISO_ENTRADA_SO_PEDIDO);
+  if (marcouEntrada(colunas) && !modoPorPedido(colunas, niveis) && !niveis.includes("3")) partes.push(AVISO_ENTRADA_SO_PEDIDO);
   return partes.length > 0 ? partes.join(" ") : null;
 }
 
@@ -122,7 +126,7 @@ function linhaDeTotal(meta: "subtotal" | "total", rotulo: string, colunas: reado
  *   linhas voltam como vieram, SEM total (um "Total geral" todo em branco enganaria). Devolve uma cópia.
  */
 export function comTotaisTecido(linhas: readonly Linha[], colunas: readonly string[], nivel: string): Linha[] {
-  if (linhas.length === 0) return [];
+  if (nivel === "3" || linhas.length === 0) return [...linhas];
   if (!linhas.some((l) => typeof l._linha === "string")) return [...linhas];
   const alvo = nivel === "1" ? "artigo" : "variante";
   const tipoDe = (l: Linha): string | null => (typeof l._tipo === "string" && l._tipo !== "" ? l._tipo : null);
@@ -170,6 +174,7 @@ export const ehLinhaDeTotal = (l: Linha): boolean => l._linha === "subtotal" || 
  * `colunas`/`niveis` = a marcação (a mesma que vai à RPC). Não muta a entrada.
  */
 export function linhasDaPreviaTecido(ctx: { nivel: string; linhas: Linha[]; colunas: readonly string[]; niveis: readonly string[] }): Linha[] {
+  if (ctx.nivel === "3") return ctx.linhas;
   return modoPorMes(ctx.colunas, ctx.niveis) ? comTotaisTecido(ctx.linhas, ctx.colunas, ctx.nivel) : ctx.linhas;
 }
 
@@ -183,8 +188,9 @@ export function linhasDaPreviaTecido(ctx: { nivel: string; linhas: Linha[]; colu
  */
 export function estilosTecidoPorMes(colunas?: readonly string[]): EstilosExport {
   return {
-    linhasDaAba: (nivel, linhas) => comTotaisTecido(linhas, colunas ?? chavesDasLinhas(linhas), nivel),
-    estilos: (_nivel, linhas, colunasDaAba) => {
+    linhasDaAba: (nivel, linhas) => (nivel === "3" ? linhas : comTotaisTecido(linhas, colunas ?? chavesDasLinhas(linhas), nivel)),
+    estilos: (nivel, linhas, colunasDaAba) => {
+      if (nivel === "3") return [];
       const aplicados: EstiloAplicado[] = [];
       linhas.forEach((l, i) => {
         if (l._linha === "variante" && linhas[i + 1]?._linha === "mes") {

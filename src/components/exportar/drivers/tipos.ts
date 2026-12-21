@@ -165,6 +165,6 @@ export type DriverRecorte = {
   avisoVariante?: string;
   /** Como a tela chama o item do tipo (prévia, toast, "nenhum … neste recorte"). */
   item: { um: string; varios: string };
-  /** Hook do recorte (usa as prefs/queries próprias do tipo). Chamado SEMPRE dentro de um componente com `key={tipo}`. */
-  useRecorte: () => RecorteAtivo;
+  /** Hook do recorte (usa as prefs/queries próprias do tipo). Chamado SEMPRE dentro de um componente com `key={tipo}`. Recebe os níveis marcados (ex.: Tecido exibe o filtro de Entrada só com a Base plana ativa). */
+  useRecorte: (niveisSel?: string[]) => RecorteAtivo;
 };
