@@ -111,8 +111,8 @@ Marque **FALL 27** de novo. Existem várias formas de aproximar e de mover. Test
   **O que você deve ver:** um painel desliza pela direita com:
   - **foto maior**, com uma etiqueta "foto: modelo" (ou croqui, desenho técnico, referência) dizendo de onde ela veio;
   - **REF, nome, versão e origem** (Interno, Acabado ou Importado);
-  - **Tecido 1** e **Lançamento** (coleção · subcoleção · lançamento, com a data);
-  - as **4 datas**: Desenho técnico, Aprovação, Piloto 1 e Lacre (fechado em). Data que não existe aparece como "—";
+  - **Tecido 1** (só nas peças internas; Acabado e Importado não têm essa linha) e **Lançamento** (coleção · subcoleção · lançamento, com a data);
+  - as **4 datas**: Desenho técnico, Aprovação, Piloto 1 e Lacre (fechado em). Data que não existe aparece como "—"; peça lacrada antes de o sistema guardar a data aparece como "Lacrado (sem data)";
   - o botão **Abrir card no Planejamento**.
 - [ ] **10. Abrir o card.** Clique em **Abrir card no Planejamento**.
   **O que você deve ver:** uma pergunta: "Sair do Mural e abrir o card no Planejamento?". Se clicar em **Cancelar**, nada acontece e o painel continua. Se clicar em **Abrir o card**, você vai para o Planejamento de Produto com aquele card aberto. O Mural **nunca** sai sozinho.
