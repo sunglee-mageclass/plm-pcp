@@ -14,6 +14,8 @@
 //  • Status (ok/atenção/erro) → tom semântico §Q9 + ícone (nunca só cor) → TONE_BG/TONE_FG.
 //  • Divergente (medida × meta) → CHART_DIVERGE_NEG (abaixo) / CHART_DIVERGE_POS (acima).
 
+import type { OrigemMural } from "@/lib/mural/tipos";
+
 /** Série única (magnitude) = 1 matiz navy. Use em TODO gráfico de 1 série. */
 export const CHART_SERIE = "var(--chart-1)";
 
@@ -61,4 +63,11 @@ export const TONE_FG: Record<Tone, string> = {
   danger: "var(--tone-danger-fg)",
   info: "var(--tone-info-fg)",
   neutral: "var(--tone-neutral-fg)",
+};
+
+/** Mural em Estilo & Engenharia — a TAG de origem da peça (INT interno, PA acabado/revenda, PI importado). Cor = token de `styles.css`, nunca valor solto. */
+export const MURAL_TAG: Record<OrigemMural, { sigla: "INT" | "PA" | "PI"; cor: string }> = {
+  interno: { sigla: "INT", cor: "var(--mural-tag-int)" },
+  revenda: { sigla: "PA", cor: "var(--mural-tag-pa)" },
+  importado: { sigla: "PI", cor: "var(--mural-tag-pi)" },
 };

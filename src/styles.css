@@ -233,6 +233,12 @@
      (sRGB 164,122,39). No escuro o --warning já passa (6,74:1 no accent a 9,57:1 no fundo): fica como está. A conta é conferida por
      tests/unit/corvo-mascote-render.test.ts a partir destes tokens — mexeu num deles, o teste de contraste avisa. */
   --corvo-anel: color-mix(in oklab, var(--warning) 70%, var(--warning-foreground));
+
+  /* Mural (Estilo & Engenharia): a TAG de origem no canto da peça. INT = o navy do tema (acompanha claro/escuro); PA (marrom) e PI (roxo) são
+     cores de CATEGORIA fixas do desenho aprovado (texto branco por cima nos dois temas). Consumidas SÓ via MURAL_TAG em src/lib/chart-colors.ts. */
+  --mural-tag-int: var(--sidebar);
+  --mural-tag-pa: #8a4b0f;
+  --mural-tag-pi: #5b2a86;
 }
 
 .dark {

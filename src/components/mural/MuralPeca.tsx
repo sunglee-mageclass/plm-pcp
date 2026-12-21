@@ -1,0 +1,75 @@
+// Mural — a PEÇA (um card do Planejamento no quadro). Desenho § 5.3: foto pela hierarquia (fonte no canto inferior direito), tag de origem INT/PA/PI no canto superior
+// esquerdo, REF em destaque amarelo, "Lanç. dd/mm" (a data REAL vence a prevista e leva o selo "real"), "Lacre dd/mm" ou "sem lacre", selo ↻ vN nas repetições e
+// borda vermelha quando há pedido de troca pendente.
+// Fluxo normal (flex): a peça nunca é posicionada na mão no quadro. Só os selos (tag, ↻ vN) sobrepõem a PRÓPRIA peça.
+import { MuralFoto } from "@/components/mural/MuralFoto";
+import { MURAL_TAG, TONE_BG, TONE_FG } from "@/lib/chart-colors";
+import { diaMes, diaMesLocal } from "@/lib/mural/formatar";
+import type { MuralCard } from "@/lib/mural/tipos";
+import { cn } from "@/lib/utils";
+
+export type MuralPecaProps = {
+  card: MuralCard;
+  /** Mostra "Lanç." e "Lacre" (interruptor "Mostrar datas nas peças" do cabeçalho). */
+  mostrarDatas: boolean;
+  /** Existe pedido de troca de lançamento pendente para esta peça (Parte 3): borda vermelha. */
+  pendente?: boolean;
+  onAbrir?: (card: MuralCard) => void;
+};
+
+/** "Lacre dd/mm" · "Lacrado" (lacre antigo, sem data) · "sem lacre". `lacrado_em` só existe com `lacrado` (CHECK do banco). */
+function textoDoLacre(card: MuralCard): string {
+  const dia = diaMesLocal(card.lacradoEm);
+  if (dia) return `Lacre ${dia}`;
+  return card.lacrado ? "Lacrado" : "sem lacre";
+}
+
+export function MuralPeca({ card, mostrarDatas, pendente = false, onAbrir }: MuralPecaProps) {
+  const tag = MURAL_TAG[card.origem];
+  const real = diaMes(card.dataLancamentoReal);
+  const lancamento = real ?? diaMes(card.dataLancamento);
+  const repeticao = Number.isFinite(card.versao) && card.versao >= 2;
+  const nome = card.ref ? `${card.nome} (REF ${card.ref})` : card.nome;
+
+  return (
+    <button
+      type="button"
+      data-mural-peca={card.id}
+      title={nome}
+      aria-label={`${nome}, ${tag.sigla}${pendente ? ", com pedido de troca pendente" : ""}`}
+      onClick={() => onAbrir?.(card)}
+      className={cn(
+        "relative flex w-20 shrink-0 flex-col gap-0.5 rounded-md border-2 bg-card p-0.5 text-left shadow-sm transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        pendente ? "border-destructive" : "border-border",
+      )}
+    >
+      <span className="relative block aspect-[3/4] w-full overflow-hidden rounded">
+        <MuralFoto fonte={card.fontesFoto} alt={nome} mostrarFonte />
+        <span
+          data-mural-tag={tag.sigla}
+          style={{ backgroundColor: tag.cor }}
+          className="absolute left-0.5 top-0.5 rounded-sm px-1 text-[11px] font-bold leading-tight text-white"
+        >
+          {tag.sigla}
+        </span>
+      </span>
+      <span className="block truncate rounded-sm bg-warning px-1 text-center text-[11px] font-bold leading-tight text-warning-foreground">{card.ref ?? "sem REF"}</span>
+      {mostrarDatas && (
+        <span className="flex flex-col items-center text-[11px] leading-tight">
+          <span className="flex flex-wrap items-center justify-center gap-x-1">
+            <span className="font-medium text-foreground">{lancamento ? `Lanç. ${lancamento}` : "Lanç. —"}</span>
+            {real && (
+              <span title="Data real do lançamento" style={{ backgroundColor: TONE_BG.success, color: TONE_FG.success }} className="rounded-sm px-1 font-semibold">
+                real
+              </span>
+            )}
+          </span>
+          <span className="text-muted-foreground">{textoDoLacre(card)}</span>
+        </span>
+      )}
+      {repeticao && (
+        <span className="absolute -right-1.5 -top-1.5 rounded-full bg-primary px-1.5 text-[11px] font-bold leading-tight text-primary-foreground">{`↻ v${card.versao}`}</span>
+      )}
+    </button>
+  );
+}
