@@ -96,6 +96,28 @@ export const PAGE_ICONS: Record<string, LucideIcon> = {
   producao_lancamentos: Rocket,
 };
 
+// Links extras do menu/hub de um módulo que NÃO são página do catálogo de permissões: não criam chave em PAGE_URLS nem em
+// permissions-catalog. Quem vê é decidido pela permissão de OUTRA página (`pageKey`) — assim o Mural (dez/2026) aparece para
+// quem vê o Planejamento de Produto, sem permissão própria (decisão do dono).
+export type LinkExtra = {
+  modulo: string;
+  key: string;
+  label: string;
+  description: string;
+  url: string;
+  pageKey: string;
+  icon: LucideIcon;
+};
+
+export const LINKS_EXTRAS: LinkExtra[] = [
+  { modulo: "criacao", key: "mural", label: "Mural", description: "A coleção como na parede: peças por lançamento e tecido.", url: "/criacao/mural", pageKey: "criacao_planejamento", icon: LayoutGrid },
+];
+
+/** Links extras do módulo que o usuário pode ver. `pode` é a MESMA regra de visibilidade que quem chama já usa para as páginas do catálogo. */
+export function linksExtrasVisiveis(modulo: string, pode: (pageKey: string) => boolean): LinkExtra[] {
+  return LINKS_EXTRAS.filter((l) => l.modulo === modulo && pode(l.pageKey));
+}
+
 // ── Badges de pendência por PÁGINA (RPC sidebar_badges) — SSOT sidebar + hubs de setor ──
 // Cores AA sobre navy E card claro: âmbar/azul com TEXTO ESCURO; vermelho red-600.
 export const BADGE_CLS: Record<string, string> = {

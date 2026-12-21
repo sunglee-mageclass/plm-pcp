@@ -5,7 +5,7 @@ import { useSidebarBadges } from "@/hooks/useSidebarBadges";
 import { useTenantModules } from "@/hooks/useTenantModules";
 import { useTabLabels } from "@/hooks/useTabLabels";
 import { PAGES_CATALOG, paginaNoPerfil } from "@/lib/permissions-catalog";
-import { PAGE_URLS, PAGE_ICONS, MODULE_META, BADGE_CLS, pageBadgeCounts, badgeViva } from "@/lib/nav";
+import { PAGE_URLS, PAGE_ICONS, MODULE_META, BADGE_CLS, pageBadgeCounts, badgeViva, linksExtrasVisiveis } from "@/lib/nav";
 import { NavBadge } from "@/components/shared/NavBadge";
 import { LojaErroAviso } from "@/components/shared/LojaErroAviso";
 
@@ -44,6 +44,14 @@ export function SectionHub({ module, subtitle }: { module: string; subtitle?: st
       Icon: PAGE_ICONS[p.key] ?? meta?.icon,
       n: counts[p.key] ?? 0,
     }));
+  // Links extras do setor (ex.: Mural; `LINKS_EXTRAS` em nav.ts): a visibilidade segue a permissão da página `pageKey` — mesma regra dos blocos acima. Entram logo
+  // DEPOIS dessa página (igual à sidebar); se ela não estiver nos blocos, no fim. Sem contador de pendência (n: 0).
+  if (!moduleOff) {
+    for (const l of linksExtrasVisiveis(module, (k) => isAdmin || isSuperAdmin || isTenantAdmin || canView(k))) {
+      const i = blocks.findIndex((x) => x.key === l.pageKey);
+      blocks.splice(i < 0 ? blocks.length : i + 1, 0, { key: l.key, label: l.label, description: l.description, url: l.url, Icon: l.icon, n: 0 });
+    }
+  }
 
   // Evita o flash "blocos → módulo desligado" enquanto a loja e a config carregam (`isLoading` = !pronto; o default é true).
   if (erro) return <LojaErroAviso onTentarDeNovo={tentarDeNovo} tentando={tentando} />; // [backend F1]

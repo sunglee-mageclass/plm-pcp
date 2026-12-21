@@ -49,7 +49,7 @@ import { useTenantModules } from "@/hooks/useTenantModules";
 import { useTabLabels } from "@/hooks/useTabLabels";
 import { Button } from "@/components/ui/button";
 import { PAGES_CATALOG, paginaNoPerfil } from "@/lib/permissions-catalog";
-import { PAGE_URLS, MODULE_META, BADGE_CLS, pageBadgeCounts } from "@/lib/nav";
+import { PAGE_URLS, MODULE_META, BADGE_CLS, pageBadgeCounts, linksExtrasVisiveis } from "@/lib/nav";
 import { NavBadge } from "@/components/shared/NavBadge";
 import { supabase } from "@/integrations/supabase/client";
 import { useSystemIdentity } from "@/hooks/useSystemIdentity";
@@ -167,6 +167,12 @@ export function AppSidebar() {
         // também precisa migrar pro Collapsible.
         .filter((p) => PAGE_URLS[p.key] && (isAdmin || isSuperAdmin || isTenantAdmin || canView(p.key)))
         .map((p) => ({ key: p.key, label: labelFor(p.key, p.label), url: PAGE_URLS[p.key] }));
+      // Links extras do módulo (ex.: Mural; `LINKS_EXTRAS` em nav.ts): sem chave própria no catálogo, a visibilidade segue a permissão da página `pageKey`
+      // (mesma regra dos subs acima). Entram logo DEPOIS dessa página; se ela não estiver na lista, no fim.
+      for (const l of linksExtrasVisiveis(m.module, (k) => isAdmin || isSuperAdmin || isTenantAdmin || canView(k))) {
+        const i = subs.findIndex((x) => x.key === l.pageKey);
+        subs.splice(i < 0 ? subs.length : i + 1, 0, { key: l.key, label: l.label, url: l.url });
+      }
       return {
         url: m.basePath,
         title: tabLabels[m.module] || MODULE_META[m.module]?.title || m.label,

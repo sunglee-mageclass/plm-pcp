@@ -53,6 +53,7 @@ import { Route as AuthenticatedCriacaoProdutoImportadoRouteImport } from './rout
 import { Route as AuthenticatedCriacaoProdutoAcabadoRouteImport } from './routes/_authenticated/criacao.produto-acabado'
 import { Route as AuthenticatedCriacaoPlanejamentoRouteImport } from './routes/_authenticated/criacao.planejamento'
 import { Route as AuthenticatedCriacaoPlanTecidoRouteImport } from './routes/_authenticated/criacao.plan-tecido'
+import { Route as AuthenticatedCriacaoMuralRouteImport } from './routes/_authenticated/criacao.mural'
 import { Route as AuthenticatedCriacaoExplosaoRouteImport } from './routes/_authenticated/criacao.explosao'
 import { Route as AuthenticatedCriacaoDesenvolvimentoRouteImport } from './routes/_authenticated/criacao.desenvolvimento'
 import { Route as AuthenticatedCriacaoArmarioRouteImport } from './routes/_authenticated/criacao.armario'
@@ -329,6 +330,12 @@ const AuthenticatedCriacaoPlanTecidoRoute =
     path: '/plan-tecido',
     getParentRoute: () => AuthenticatedCriacaoRoute,
   } as any)
+const AuthenticatedCriacaoMuralRoute =
+  AuthenticatedCriacaoMuralRouteImport.update({
+    id: '/mural',
+    path: '/mural',
+    getParentRoute: () => AuthenticatedCriacaoRoute,
+  } as any)
 const AuthenticatedCriacaoExplosaoRoute =
   AuthenticatedCriacaoExplosaoRouteImport.update({
     id: '/explosao',
@@ -558,6 +565,7 @@ export interface FileRoutesByFullPath {
   '/criacao/armario': typeof AuthenticatedCriacaoArmarioRoute
   '/criacao/desenvolvimento': typeof AuthenticatedCriacaoDesenvolvimentoRoute
   '/criacao/explosao': typeof AuthenticatedCriacaoExplosaoRoute
+  '/criacao/mural': typeof AuthenticatedCriacaoMuralRoute
   '/criacao/plan-tecido': typeof AuthenticatedCriacaoPlanTecidoRoute
   '/criacao/planejamento': typeof AuthenticatedCriacaoPlanejamentoRoute
   '/criacao/produto-acabado': typeof AuthenticatedCriacaoProdutoAcabadoRoute
@@ -628,6 +636,7 @@ export interface FileRoutesByTo {
   '/criacao/armario': typeof AuthenticatedCriacaoArmarioRoute
   '/criacao/desenvolvimento': typeof AuthenticatedCriacaoDesenvolvimentoRoute
   '/criacao/explosao': typeof AuthenticatedCriacaoExplosaoRoute
+  '/criacao/mural': typeof AuthenticatedCriacaoMuralRoute
   '/criacao/plan-tecido': typeof AuthenticatedCriacaoPlanTecidoRoute
   '/criacao/planejamento': typeof AuthenticatedCriacaoPlanejamentoRoute
   '/criacao/produto-acabado': typeof AuthenticatedCriacaoProdutoAcabadoRoute
@@ -702,6 +711,7 @@ export interface FileRoutesById {
   '/_authenticated/criacao/armario': typeof AuthenticatedCriacaoArmarioRoute
   '/_authenticated/criacao/desenvolvimento': typeof AuthenticatedCriacaoDesenvolvimentoRoute
   '/_authenticated/criacao/explosao': typeof AuthenticatedCriacaoExplosaoRoute
+  '/_authenticated/criacao/mural': typeof AuthenticatedCriacaoMuralRoute
   '/_authenticated/criacao/plan-tecido': typeof AuthenticatedCriacaoPlanTecidoRoute
   '/_authenticated/criacao/planejamento': typeof AuthenticatedCriacaoPlanejamentoRoute
   '/_authenticated/criacao/produto-acabado': typeof AuthenticatedCriacaoProdutoAcabadoRoute
@@ -781,6 +791,7 @@ export interface FileRouteTypes {
     | '/criacao/armario'
     | '/criacao/desenvolvimento'
     | '/criacao/explosao'
+    | '/criacao/mural'
     | '/criacao/plan-tecido'
     | '/criacao/planejamento'
     | '/criacao/produto-acabado'
@@ -851,6 +862,7 @@ export interface FileRouteTypes {
     | '/criacao/armario'
     | '/criacao/desenvolvimento'
     | '/criacao/explosao'
+    | '/criacao/mural'
     | '/criacao/plan-tecido'
     | '/criacao/planejamento'
     | '/criacao/produto-acabado'
@@ -924,6 +936,7 @@ export interface FileRouteTypes {
     | '/_authenticated/criacao/armario'
     | '/_authenticated/criacao/desenvolvimento'
     | '/_authenticated/criacao/explosao'
+    | '/_authenticated/criacao/mural'
     | '/_authenticated/criacao/plan-tecido'
     | '/_authenticated/criacao/planejamento'
     | '/_authenticated/criacao/produto-acabado'
@@ -1282,6 +1295,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedCriacaoPlanTecidoRouteImport
       parentRoute: typeof AuthenticatedCriacaoRoute
     }
+    '/_authenticated/criacao/mural': {
+      id: '/_authenticated/criacao/mural'
+      path: '/mural'
+      fullPath: '/criacao/mural'
+      preLoaderRoute: typeof AuthenticatedCriacaoMuralRouteImport
+      parentRoute: typeof AuthenticatedCriacaoRoute
+    }
     '/_authenticated/criacao/explosao': {
       id: '/_authenticated/criacao/explosao'
       path: '/explosao'
@@ -1594,6 +1614,7 @@ interface AuthenticatedCriacaoRouteChildren {
   AuthenticatedCriacaoArmarioRoute: typeof AuthenticatedCriacaoArmarioRoute
   AuthenticatedCriacaoDesenvolvimentoRoute: typeof AuthenticatedCriacaoDesenvolvimentoRoute
   AuthenticatedCriacaoExplosaoRoute: typeof AuthenticatedCriacaoExplosaoRoute
+  AuthenticatedCriacaoMuralRoute: typeof AuthenticatedCriacaoMuralRoute
   AuthenticatedCriacaoPlanTecidoRoute: typeof AuthenticatedCriacaoPlanTecidoRoute
   AuthenticatedCriacaoPlanejamentoRoute: typeof AuthenticatedCriacaoPlanejamentoRoute
   AuthenticatedCriacaoProdutoAcabadoRoute: typeof AuthenticatedCriacaoProdutoAcabadoRoute
@@ -1606,6 +1627,7 @@ const AuthenticatedCriacaoRouteChildren: AuthenticatedCriacaoRouteChildren = {
   AuthenticatedCriacaoDesenvolvimentoRoute:
     AuthenticatedCriacaoDesenvolvimentoRoute,
   AuthenticatedCriacaoExplosaoRoute: AuthenticatedCriacaoExplosaoRoute,
+  AuthenticatedCriacaoMuralRoute: AuthenticatedCriacaoMuralRoute,
   AuthenticatedCriacaoPlanTecidoRoute: AuthenticatedCriacaoPlanTecidoRoute,
   AuthenticatedCriacaoPlanejamentoRoute: AuthenticatedCriacaoPlanejamentoRoute,
   AuthenticatedCriacaoProdutoAcabadoRoute:
