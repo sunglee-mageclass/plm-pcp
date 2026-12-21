@@ -66,7 +66,7 @@ function BarraDoQuadro({ zoom, onAproximar, onAfastar, onCaber }: BarraProps) {
         size="icon"
         aria-pressed="true"
         aria-label="Mover o quadro"
-        title="Mover o quadro: arraste o fundo. A roda do mouse aproxima e afasta."
+        title="Arraste para mover. Pinça ou Ctrl + roda para aproximar."
         className={cn(botao, "bg-accent text-accent-foreground")}
       >
         <Hand aria-hidden />

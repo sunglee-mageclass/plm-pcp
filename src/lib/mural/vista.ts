@@ -30,6 +30,7 @@ export function limitarZoom(z: number): number {
 export function zoomNoPonto(v: Vista, fator: number, px: number, py: number): Vista {
   if (!Number.isFinite(fator) || fator <= 0) return v;
   const zoom = limitarZoom(v.zoom * fator);
+  if (zoom === v.zoom) return v; // zoom parado (limite, ou fator 1): devolve a MESMA vista (a conta `px - (px - x) · 1` pode errar o último bit e a vista "mudaria")
   const razao = zoom / v.zoom;
   return { zoom, x: limpo(px - (px - v.x) * razao), y: limpo(py - (py - v.y) * razao) };
 }

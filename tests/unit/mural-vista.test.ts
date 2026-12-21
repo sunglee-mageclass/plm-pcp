@@ -247,10 +247,21 @@ function ponteiro(el: Element, tipo: "pointerdown" | "pointermove" | "pointerup"
     el.dispatchEvent(new PointerEvent(tipo, { bubbles: true, cancelable: true, pointerId: 1, pointerType: "mouse", button: 0, buttons, isPrimary: true, clientX: x, clientY: y, ...init }));
   });
 }
-function roda(deltaY: number, x: number, y: number, el: Element = alvo()) {
-  const e = new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY });
-  // o WheelEvent do happy-dom não herda de MouseEvent (não tem clientX/clientY); no navegador tem. Põe na instância.
-  Object.defineProperties(e, { clientX: { value: x }, clientY: { value: y } });
+type RodaInit = { deltaX?: number; deltaMode?: number; ctrlKey?: boolean; metaKey?: boolean; shiftKey?: boolean; el?: Element };
+function roda(deltaY: number, x: number, y: number, init: RodaInit = {}) {
+  const { el = alvo(), ctrlKey = false, metaKey = false, shiftKey = false, ...resto } = init;
+  const e = new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY, ...resto });
+  // o WheelEvent do happy-dom não herda de MouseEvent (não tem clientX/clientY nem ctrlKey/metaKey/shiftKey); no navegador tem. Põe na instância.
+  Object.defineProperties(e, { clientX: { value: x }, clientY: { value: y }, ctrlKey: { value: ctrlKey }, metaKey: { value: metaKey }, shiftKey: { value: shiftKey } });
+  act(() => { el.dispatchEvent(e); });
+  return e;
+}
+/** Ctrl + roda: é assim que o Chrome/Edge/Firefox entregam a pinça do trackpad (e o Ctrl + roda do mouse). */
+const rodaZoom = (deltaY: number, x: number, y: number, init: RodaInit = {}) => roda(deltaY, x, y, { ...init, ctrlKey: true });
+/** Safari desktop: a pinça do trackpad chega como `gesturestart/gesturechange/gestureend` (não padrão, o happy-dom não tem). */
+function gesto(tipo: "gesturestart" | "gesturechange" | "gestureend", scale: number, x: number, y: number, el: Element = alvo()) {
+  const e = new Event(tipo, { bubbles: true, cancelable: true });
+  Object.defineProperties(e, { scale: { value: scale }, clientX: { value: x }, clientY: { value: y } });
   act(() => { el.dispatchEvent(e); });
   return e;
 }
@@ -318,7 +329,7 @@ describe("Mural — quadro com zoom: abertura e vista guardada", () => {
     remontar();
     expect(vista()).toEqual({ zoom: 0.5, x: -20, y: 30 });
 
-    roda(-100, 500, 300); // a pessoa mexe
+    rodaZoom(-100, 500, 300); // a pessoa mexe
     const depois = vista();
     m.pref[CHAVE] = ["1", "0", "0"];
     remontar();
@@ -327,11 +338,11 @@ describe("Mural — quadro com zoom: abertura e vista guardada", () => {
 });
 
 describe("Mural — quadro com zoom: roda, botões e Tudo", () => {
-  it("a roda do mouse aproxima no ponteiro (o ponto sob o cursor não anda) e a página não rola", () => {
+  it("Ctrl + roda (a pinça do trackpad chega assim) aproxima no ponteiro (o ponto sob o cursor não anda) e a página não rola", () => {
     m.pref[CHAVE] = ["1", "0", "0"];
     montar();
     const antes = vista();
-    const e = roda(-100, 300, 200);
+    const e = rodaZoom(-100, 300, 200);
     expect(e.defaultPrevented).toBe(true);
     const depois = vista();
     expect(depois.zoom).toBeGreaterThan(antes.zoom);
@@ -339,14 +350,68 @@ describe("Mural — quadro com zoom: roda, botões e Tudo", () => {
     expect((200 - depois.y) / depois.zoom).toBeCloseTo((200 - antes.y) / antes.zoom, 6);
   });
 
+  it("⌘ + roda também dá zoom no ponteiro (passo menor que o do Ctrl) e a página não rola", () => {
+    m.pref[CHAVE] = ["1", "0", "0"];
+    montar();
+    const antes = vista();
+    const e = roda(-100, 300, 200, { metaKey: true });
+    expect(e.defaultPrevented).toBe(true);
+    const depois = vista();
+    expect(depois.zoom).toBeCloseTo(Math.exp(0.15), 6);
+    expect((300 - depois.x) / depois.zoom).toBeCloseTo((300 - antes.x) / antes.zoom, 6);
+    expect((200 - depois.y) / depois.zoom).toBeCloseTo((200 - antes.y) / antes.zoom, 6);
+  });
+
+  it("Ctrl + roda de mouse (passo grande) é limitado a ~28% por giro; a pinça do trackpad (passos pequenos) segue o dedo", () => {
+    m.pref[CHAVE] = ["1", "0", "0"];
+    montar();
+    rodaZoom(-100, 500, 300);
+    expect(vista().zoom).toBeCloseTo(Math.exp(0.25), 6);
+    rodaZoom(100, 500, 300);
+    expect(vista().zoom).toBeCloseTo(1, 6);
+    rodaZoom(-5, 500, 300); // pinça: deltaY pequeno
+    expect(vista().zoom).toBeCloseTo(Math.exp(0.05), 6);
+  });
+
+  it("roda SEM modificador (dois dedos no trackpad) arrasta o quadro: x e y andam, o zoom não, e a página não rola", () => {
+    m.pref[CHAVE] = ["1", "0", "0"];
+    montar();
+    const e = roda(40, 300, 200, { deltaX: 30 });
+    expect(e.defaultPrevented).toBe(true);
+    expect(vista()).toEqual({ zoom: 1, x: -30, y: -40 });
+    roda(-10, 300, 200, { deltaX: -20 });
+    expect(vista()).toEqual({ zoom: 1, x: -10, y: -30 });
+  });
+
+  it("Shift + roda comum (só deltaY) arrasta na horizontal; se o navegador já trocou para deltaX, vale o deltaX", () => {
+    m.pref[CHAVE] = ["1", "0", "0"];
+    montar();
+    const e = roda(50, 300, 200, { shiftKey: true });
+    expect(e.defaultPrevented).toBe(true);
+    expect(vista()).toEqual({ zoom: 1, x: -50, y: 0 });
+    roda(0, 300, 200, { shiftKey: true, deltaX: 20 }); // macOS já manda o Shift + roda como deltaX
+    expect(vista()).toEqual({ zoom: 1, x: -70, y: 0 });
+  });
+
+  it("deltaMode: linhas valem 16 px e páginas 400 px (arrastar e zoom)", () => {
+    m.pref[CHAVE] = ["1", "0", "0"];
+    montar();
+    roda(3, 300, 200, { deltaMode: 1 });
+    expect(vista()).toEqual({ zoom: 1, x: 0, y: -48 });
+    roda(1, 300, 200, { deltaMode: 2 });
+    expect(vista()).toEqual({ zoom: 1, x: 0, y: -448 });
+    rodaZoom(-1, 300, 200, { deltaMode: 1 }); // 1 linha = 16 px → exp(16 · 0,01)
+    expect(vista().zoom).toBeCloseTo(Math.exp(0.16), 6);
+  });
+
   it("a roda para baixo afasta; o zoom nunca passa de 200% nem fica abaixo de 10%", () => {
     m.pref[CHAVE] = ["1", "0", "0"];
     montar();
-    roda(100, 500, 300);
+    rodaZoom(100, 500, 300);
     expect(vista().zoom).toBeLessThan(1);
-    for (let i = 0; i < 80; i++) roda(-100, 500, 300);
+    for (let i = 0; i < 80; i++) rodaZoom(-100, 500, 300);
     expect(vista().zoom).toBe(2);
-    for (let i = 0; i < 200; i++) roda(100, 500, 300);
+    for (let i = 0; i < 200; i++) rodaZoom(100, 500, 300);
     expect(vista().zoom).toBe(0.1);
     expect(pct()).toBe("10%");
   });
@@ -532,16 +597,129 @@ describe("Mural — quadro com zoom: arrastar, clique e pinça", () => {
     ponteiro(alvo(), "pointermove", 410, 320, { pointerId: 1, pointerType: "touch" });
     expect(vista()).toEqual({ zoom: antes.zoom, x: antes.x + 10, y: antes.y + 20 });
   });
+
+  it("um '+' ou um Ctrl + roda no MEIO do arrasto não é desfeito pelo movimento seguinte (o arrasto soma só o que andou desde o último movimento)", () => {
+    m.pref[CHAVE] = ["1", "0", "0"];
+    montar();
+    ponteiro(peca(), "pointerdown", 100, 100);
+    ponteiro(peca(), "pointermove", 160, 130);
+    expect(vista()).toEqual({ zoom: 1, x: 60, y: 30 });
+    act(() => { botao("Aproximar").click(); });
+    const meio = vista();
+    expect(meio.zoom).toBeGreaterThan(1);
+    ponteiro(peca(), "pointermove", 170, 130);
+    expect(vista()).toEqual({ zoom: meio.zoom, x: meio.x + 10, y: meio.y });
+    rodaZoom(-100, 500, 300);
+    const meio2 = vista();
+    expect(meio2.zoom).toBeGreaterThan(meio.zoom);
+    ponteiro(peca(), "pointermove", 180, 140);
+    expect(vista()).toEqual({ zoom: meio2.zoom, x: meio2.x + 10, y: meio2.y + 10 });
+  });
+});
+
+describe("Mural — quadro com zoom: pinça do Safari (gesturestart / gesturechange / gestureend)", () => {
+  it("a pinça dobra o zoom com o ponto sob os dedos parado; cada evento recebe preventDefault (senão o Safari amplia a página)", () => {
+    m.pref[CHAVE] = ["0.5", "0", "0"];
+    montar();
+    const antes = vista();
+    expect(gesto("gesturestart", 1, 300, 200).defaultPrevented).toBe(true);
+    expect(vista()).toEqual(antes);
+    expect(gesto("gesturechange", 2, 300, 200).defaultPrevented).toBe(true);
+    const meio = vista();
+    expect(meio.zoom).toBeCloseTo(1, 9);
+    expect((300 - meio.x) / meio.zoom).toBeCloseTo((300 - antes.x) / antes.zoom, 6);
+    expect((200 - meio.y) / meio.zoom).toBeCloseTo((200 - antes.y) / antes.zoom, 6);
+    // o `scale` é acumulado desde o início: 2 → 3 aumenta só a razão (3/2)
+    gesto("gesturechange", 3, 300, 200);
+    expect(vista().zoom).toBeCloseTo(1.5, 9);
+    expect(gesto("gestureend", 3, 300, 200).defaultPrevented).toBe(true);
+    expect(vista().zoom).toBeCloseTo(1.5, 9);
+  });
+
+  it("uma pinça nova (gesturestart) recomeça a conta do scale", () => {
+    m.pref[CHAVE] = ["0.5", "0", "0"];
+    montar();
+    gesto("gesturestart", 1, 300, 200);
+    gesto("gesturechange", 1.6, 300, 200);
+    gesto("gestureend", 1.6, 300, 200);
+    gesto("gesturestart", 1, 300, 200);
+    gesto("gesturechange", 1.25, 300, 200);
+    expect(vista().zoom).toBeCloseTo(0.5 * 1.6 * 1.25, 9);
+  });
+
+  it("a pinça também grava a vista (é gesto da pessoa)", () => {
+    vi.useFakeTimers();
+    m.pref[CHAVE] = ["0.5", "0", "0"];
+    montar();
+    gesto("gesturestart", 1, 300, 200);
+    gesto("gesturechange", 2, 300, 200);
+    act(() => { vi.advanceTimersByTime(800); });
+    expect(m.gravacoes.length).toBe(1);
+    expect(prefParaVista(m.gravacoes[0][1])!.zoom).toBeCloseTo(1, 2);
+  });
+
+  it("com a pinça por ponteiros (dois dedos) em curso, o gesto do Safari/iOS só recebe preventDefault: o zoom não é aplicado duas vezes", () => {
+    m.pref[CHAVE] = ["0.5", "0", "0"];
+    montar();
+    ponteiro(alvo(), "pointerdown", 400, 300, { pointerId: 1, pointerType: "touch" });
+    ponteiro(alvo(), "pointerdown", 600, 300, { pointerId: 2, pointerType: "touch", isPrimary: false });
+    const antes = vista();
+    gesto("gesturestart", 1, 500, 300);
+    expect(gesto("gesturechange", 2, 500, 300).defaultPrevented).toBe(true);
+    expect(vista()).toEqual(antes);
+  });
+
+  it("sem ouvintes depois de fechar o quadro (roda e gestos voltam ao navegador)", () => {
+    montar();
+    const caixa = alvo();
+    act(() => { root!.unmount(); });
+    root = createRoot(container!);
+    expect(gesto("gesturestart", 1, 0, 0, caixa).defaultPrevented).toBe(false);
+    expect(gesto("gesturechange", 2, 0, 0, caixa).defaultPrevented).toBe(false);
+    expect(gesto("gestureend", 2, 0, 0, caixa).defaultPrevented).toBe(false);
+    expect(roda(10, 0, 0, { el: caixa, ctrlKey: true }).defaultPrevented).toBe(false);
+  });
 });
 
 describe("Mural — quadro com zoom: gravação e troca de coleção", () => {
+  it("vista igual à atual (zoom já no limite, posição fracionária): não re-renderiza, não grava e não marca 'mexeu'", () => {
+    vi.useFakeTimers();
+    m.pref[CHAVE] = ["2", "-123.457", "-10.3"];
+    montar();
+    expect(vista()).toEqual({ zoom: 2, x: -123.457, y: -10.3 });
+    const renders = m.chamadasPref.length;
+    rodaZoom(-100, 500.7, 300.3); // já em 200%: a vista não muda
+    rodaZoom(-100, 111.1, 42.9);
+    roda(0, 500, 300);           // roda sem nada a andar
+    expect(vista()).toEqual({ zoom: 2, x: -123.457, y: -10.3 });
+    expect(m.chamadasPref.length).toBe(renders);
+    act(() => { vi.advanceTimersByTime(5000); });
+    expect(m.gravacoes).toEqual([]);
+    // não marcou "mexeu": a vista guardada que chega depois ainda vale
+    m.pref[CHAVE] = ["0.5", "-20", "30"];
+    remontar();
+    expect(vista()).toEqual({ zoom: 0.5, x: -20, y: 30 });
+  });
+
+  it("um gesto que não muda nada não adia a gravação do gesto anterior", () => {
+    vi.useFakeTimers();
+    m.pref[CHAVE] = ["2", "0", "0"];
+    montar();
+    rodaZoom(100, 500, 300); // afasta: muda e agenda a gravação (800 ms)
+    act(() => { vi.advanceTimersByTime(500); });
+    roda(0, 500, 300);       // não muda nada: não pode reagendar
+    act(() => { vi.advanceTimersByTime(300); });
+    expect(m.gravacoes.length).toBe(1);
+  });
+
+
   it("grava a vista 800 ms depois do ÚLTIMO gesto, uma vez só, na chave da coleção", () => {
     vi.useFakeTimers();
     m.pref[CHAVE] = ["1", "0", "0"];
     montar();
-    roda(-100, 500, 300);
+    rodaZoom(-100, 500, 300);
     act(() => { vi.advanceTimersByTime(500); });
-    roda(-100, 500, 300);
+    rodaZoom(-100, 500, 300);
     act(() => { vi.advanceTimersByTime(799); });
     expect(m.gravacoes).toEqual([]);
     act(() => { vi.advanceTimersByTime(1); });
@@ -556,7 +734,7 @@ describe("Mural — quadro com zoom: gravação e troca de coleção", () => {
     vi.useFakeTimers();
     m.pref[CHAVE] = ["1", "0", "0"];
     montar();
-    roda(-100, 500, 300);
+    rodaZoom(-100, 500, 300);
     expect(m.gravacoes).toEqual([]);
     act(() => { root!.unmount(); });
     root = createRoot(container!);
@@ -568,7 +746,7 @@ describe("Mural — quadro com zoom: gravação e troca de coleção", () => {
     vi.useFakeTimers();
     m.pref[CHAVE] = ["1", "0", "0"];
     montar();
-    roda(-100, 500, 300);
+    rodaZoom(-100, 500, 300);
     const antes = vista();
     remontar({ chavePref: "vista:id:c1,id:c2" });
     expect(m.gravacoes.length).toBe(1);
@@ -594,7 +772,7 @@ describe("Mural — quadro com zoom: desempenho", () => {
     montar();
     const base = m.rendersFaixa;
     expect(base).toBeGreaterThan(0);
-    roda(-100, 500, 300);
+    rodaZoom(-100, 500, 300);
     ponteiro(peca(), "pointerdown", 100, 100);
     ponteiro(peca(), "pointermove", 160, 130);
     ponteiro(peca(), "pointerup", 160, 130);

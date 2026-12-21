@@ -4,12 +4,16 @@
 // Por que o transform é escrito DIRETO no elemento (e não por `style={{…}}`): a roda e o arrasto disparam dezenas de eventos por segundo e o quadro tem ~300 peças. O
 // elemento é atualizado na hora, sem passar pelo React; o estado `vista` só alimenta a barra (o "%"), que é pequena.
 //
-// Gestos (tudo em `pointer events` + `wheel`, SEM biblioteca):
-//  · roda = zoom no ponteiro (`passive: false`, senão não dá para impedir a página de rolar);
+// Gestos (tudo em `pointer events` + `wheel` + os `gesture*` do Safari, SEM biblioteca):
+//  · Ctrl/⌘ + roda = zoom no ponteiro: é assim que Chrome, Edge e Firefox entregam a PINÇA do trackpad (e o Ctrl + roda do mouse). Roda sem modificador = arrastar o quadro
+//    (dois dedos no trackpad; Shift + roda comum = na horizontal). `passive: false`, senão não dá para impedir a página de rolar;
+//  · Safari desktop: a pinça do trackpad chega como `gesturestart/gesturechange/gestureend` (não padrão): `preventDefault` em todos (senão o Safari amplia a PÁGINA) e zoom
+//    pela razão entre o `scale` de agora e o anterior, com o ponto fixo em (clientX, clientY);
 //  · 1 ponteiro = arrastar, mas só depois de andar `LIMIAR_ARRASTO` px: antes disso é um CLIQUE e chega à peça. O ponteiro só é capturado depois do limiar (capturar na
 //    descida redireciona o clique para a caixa e a peça nunca abriria). Depois de um arrasto de verdade, o clique que o navegador manda é engolido na fase de captura;
 //  · 2 ponteiros = pinça (razão das distâncias; o centro entre os dedos é o ponto fixo e também arrasta). Nunca vira clique.
 // A vista é guardada com atraso de 800 ms (`useUserPref("ui", "mural", chavePref)`), só quando a PESSOA mexe: o "caber" automático da abertura nunca é gravado.
+// `chavePref` não muda sem remontar o componente (o `MuralQuadro` usa `key={chavePref}`): `mexeuRef`/`iniciouRef` nunca zeram e o `useUserPref` guarda a chave do 1º render.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { useUserPref } from "@/hooks/useUiPrefs";
 import { caberNaTela, prefParaVista, transformDaVista, vistaParaPref, vistaVisivel, zoomNoPonto, type Vista } from "@/lib/mural/vista";
@@ -24,9 +28,14 @@ const LIMIAR_ARRASTO_TOQUE = 10;
 const ENGOLIR_CLIQUE_MS = 300;
 /** Folga (px) que o foco por teclado deixa entre a peça e a borda da caixa. */
 const MARGEM_FOCO = 16;
+/** Teto do expoente do zoom de UM evento de roda: Ctrl + roda de mouse (deltaY ≈ 100) daria ×2,7 por giro; com o teto dá no máximo ×1,28 (≈ o passo do "+"). A pinça do trackpad manda deltas pequenos e passa livre. */
+const MAX_EXPOENTE_RODA = 0.25;
 
 type Ponto = { x: number; y: number };
-type Arrasto = { id: number; x: number; y: number; vista: Vista; passou: boolean };
+/** `x`/`y` = onde o ponteiro estava no último movimento (antes de passar o limiar, onde apertou): o arrasto soma só o que andou desde lá, sobre a vista de AGORA. */
+type Arrasto = { id: number; x: number; y: number; passou: boolean };
+/** O `GestureEvent` do Safari (não padrão; o TS não o conhece). */
+type EventoGesto = Event & { scale: number; clientX: number; clientY: number };
 type Pinca = { dist: number; cx: number; cy: number };
 
 export type VistaQuadro = {
@@ -79,6 +88,8 @@ export function useVistaQuadro(chavePref: string): VistaQuadro {
 
   /** Toda mudança que vem da PESSOA passa por aqui: aplica e agenda a gravação (cada gesto adia a anterior). */
   const mudar = useCallback((v: Vista) => {
+    const a = vistaRef.current;
+    if (v.zoom === a.zoom && v.x === a.x && v.y === a.y) return; // nada mudou (ex.: roda já no limite): não conta como "mexeu", não redesenha, não reagenda a gravação
     mexeuRef.current = true;
     aplicar(v);
     if (pendenteRef.current) clearTimeout(pendenteRef.current.timer);
@@ -133,7 +144,7 @@ export function useVistaQuadro(chavePref: string): VistaQuadro {
       const p = local(e);
       ponteiros.set(e.pointerId, p);
       if (ponteiros.size === 1) {
-        arrasto = { id: e.pointerId, x: p.x, y: p.y, vista: vistaRef.current, passou: false };
+        arrasto = { id: e.pointerId, x: p.x, y: p.y, passou: false };
         pinca = null;
         moveu = false;
         return;
@@ -173,7 +184,10 @@ export function useVistaQuadro(chavePref: string): VistaQuadro {
           capturar(e.pointerId);
           setArrastando(true);
         }
-        mudar({ ...arrasto.vista, x: arrasto.vista.x + dx, y: arrasto.vista.y + dy });
+        arrasto.x = p.x;
+        arrasto.y = p.y;
+        const v = vistaRef.current; // a vista de AGORA: um "+" ou uma roda no meio do arrasto não é desfeito
+        mudar({ ...v, x: v.x + dx, y: v.y + dy });
       }
     };
 
@@ -185,7 +199,7 @@ export function useVistaQuadro(chavePref: string): VistaQuadro {
         // da pinça para um dedo: o dedo que ficou continua arrastando a partir de onde está, sem pulo
         const [id, p] = Array.from(ponteiros.entries())[0];
         pinca = null;
-        arrasto = { id, x: p.x, y: p.y, vista: vistaRef.current, passou: true };
+        arrasto = { id, x: p.x, y: p.y, passou: true };
         return;
       }
       if (ponteiros.size === 0) {
@@ -203,10 +217,42 @@ export function useVistaQuadro(chavePref: string): VistaQuadro {
 
     const aoRolar = (e: WheelEvent) => {
       e.preventDefault();
-      const p = local(e);
       const unidade = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1; // linhas / páginas → px
-      const fator = Math.exp(-e.deltaY * unidade * (e.ctrlKey ? 0.01 : 0.0015)); // ctrl = pinça do trackpad (passos menores)
-      mudar(zoomNoPonto(vistaRef.current, Math.min(4, Math.max(0.25, fator)), p.x, p.y));
+      if (e.ctrlKey || e.metaKey) {
+        // Ctrl/⌘ + roda = zoom no ponteiro. Ctrl (e a pinça do trackpad, que chega assim) com passos pequenos; ⌘ só vem de roda de verdade, então passo maior.
+        const p = local(e);
+        const expoente = -e.deltaY * unidade * (e.ctrlKey ? 0.01 : 0.0015);
+        mudar(zoomNoPonto(vistaRef.current, Math.exp(Math.max(-MAX_EXPOENTE_RODA, Math.min(MAX_EXPOENTE_RODA, expoente))), p.x, p.y));
+        return;
+      }
+      // sem modificador = arrastar o quadro (dois dedos no trackpad); Shift + roda comum (só deltaY) = na horizontal (o macOS já manda como deltaX)
+      let dx = e.deltaX * unidade, dy = e.deltaY * unidade;
+      if (e.shiftKey && e.deltaX === 0) { dx = dy; dy = 0; }
+      if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
+      const v = vistaRef.current;
+      mudar({ ...v, x: v.x - dx, y: v.y - dy });
+    };
+
+    // Safari desktop: pinça do trackpad. `scale` é acumulado desde o `gesturestart` (começa em 1), então o zoom vai pela razão com o `scale` anterior.
+    let escalaGesto = 1;
+    const aoIniciarGesto = (e: Event) => {
+      e.preventDefault(); // senão o Safari amplia a página inteira
+      const s = (e as EventoGesto).scale;
+      escalaGesto = Number.isFinite(s) && s > 0 ? s : 1;
+    };
+    const aoMudarGesto = (e: Event) => {
+      e.preventDefault();
+      const g = e as EventoGesto;
+      if (!Number.isFinite(g.scale) || g.scale <= 0) return;
+      const razao = g.scale / escalaGesto;
+      escalaGesto = g.scale;
+      if (pinca) return; // o iOS manda estes eventos JUNTO com a pinça por ponteiros: quem faz o zoom são os ponteiros (senão aplicaria duas vezes)
+      const p = local(g);
+      mudar(zoomNoPonto(vistaRef.current, razao, p.x, p.y));
+    };
+    const aoTerminarGesto = (e: Event) => {
+      e.preventDefault();
+      escalaGesto = 1;
     };
 
     const aoClicar = (e: MouseEvent) => {
@@ -239,6 +285,9 @@ export function useVistaQuadro(chavePref: string): VistaQuadro {
     alvo.addEventListener("pointerup", aoSoltar);
     alvo.addEventListener("pointercancel", aoSoltar);
     alvo.addEventListener("wheel", aoRolar, { passive: false });
+    alvo.addEventListener("gesturestart", aoIniciarGesto);
+    alvo.addEventListener("gesturechange", aoMudarGesto);
+    alvo.addEventListener("gestureend", aoTerminarGesto);
     alvo.addEventListener("click", aoClicar, true);
     alvo.addEventListener("focusin", aoFocar);
     alvo.addEventListener("dragstart", semArrastoNativo);
@@ -248,6 +297,9 @@ export function useVistaQuadro(chavePref: string): VistaQuadro {
       alvo.removeEventListener("pointerup", aoSoltar);
       alvo.removeEventListener("pointercancel", aoSoltar);
       alvo.removeEventListener("wheel", aoRolar);
+      alvo.removeEventListener("gesturestart", aoIniciarGesto);
+      alvo.removeEventListener("gesturechange", aoMudarGesto);
+      alvo.removeEventListener("gestureend", aoTerminarGesto);
       alvo.removeEventListener("click", aoClicar, true);
       alvo.removeEventListener("focusin", aoFocar);
       alvo.removeEventListener("dragstart", semArrastoNativo);
