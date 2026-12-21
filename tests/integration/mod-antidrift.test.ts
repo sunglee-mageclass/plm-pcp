@@ -94,6 +94,9 @@ const DONOS: { re: RegExp; dono: string; extras?: string[] }[] = [
   { re: /^(avaliar_condicoes_etapas_pl|etapas_pl_mover)$/, dono: "etapas_pl" },
   // Kanban das Etapas PL (Onda 2, T8): botao da chave + previa/restaurar do snapshot (admin da loja; portao producao + etapas_pl).
   { re: /^etapas_pl_(definir_automatico|previa_restauracao|restaurar)$/, dono: "etapas_pl" },
+  // Mural em Estilo & Engenharia (20261231940000+): vagas, adesivos, fotos de referencia e pedidos de troca = modulo Criacao (nenhuma RPC do Mural usa o portao OTB: a lista das vagas do Plan. Tecido
+  // devolve [] por dentro quando a loja nao tem o OTB).
+  { re: /^mural_/, dono: "criacao" },
 ];
 
 const ASSINATURA_CHAMADA = /\b_exige_modulos\(([^)]*)\)/g;

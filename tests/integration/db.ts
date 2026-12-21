@@ -428,6 +428,16 @@ export async function withTx(fn: TxFn): Promise<void> {
       await client.query("SET LOCAL lock_timeout = '3s'");
       await aplicaBxe(client);
     }
+    // MURAL em Estilo & Engenharia (migrations 20261231940000 / 950000 / 960000): com MURAL_TXN=1 as que EXISTEM no disco ficam vivas DENTRO desta txn, nesta ordem (mural-helpers: `aplicaMural`; ausente = no-op; já viva = pula);
+    // `MURAL_TXN=940000` corta a cadeia nessa migration (ensaio por etapa). Entra DEPOIS dos outros ganchos (o card criado pela vaga do Mural usa a Auditoria e o Lacrado). Cada ida faz `SET LOCAL` de lock_timeout/transaction_timeout
+    // (valem para a txn inteira): o helper as normaliza ao sair. ⚠️ A ida cria tabela com FK em `tenants`/`colecoes`/`colecao_subcolecoes`/`artigos` (ShareRowExclusive ate o fim da txn): teste com 2a conexao nelas leva 55P03 FALSO
+    // so neste gancho: um arquivo por vez, --no-file-parallelism. O teste de corrida do Mural pula neste modo.
+    if (process.env.MURAL_TXN) {
+      const { aplicaMural, MURAL_ORDEM } = await import("./mural-helpers");
+      const ate = MURAL_ORDEM.find((id) => id === process.env.MURAL_TXN); // MURAL_TXN=940000 corta a cadeia nessa migration; MURAL_TXN=1 = todas
+      await client.query("SET LOCAL lock_timeout = '3s'");
+      await aplicaMural(client, ate);
+    }
     await fn(client);
   } finally {
     try {
