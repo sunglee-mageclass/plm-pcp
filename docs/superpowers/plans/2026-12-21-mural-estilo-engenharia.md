@@ -8,6 +8,8 @@
 
 **Tech Stack:** Vite + React + TS, TanStack Router/Query, Tailwind + shadcn, Supabase (Postgres, RLS, Realtime broadcast, Storage), Vitest (unit + integração transacional na cópia local). **Nenhuma dependência nova.**
 
+**Ordem de execução (dono, 21/dez: "então faça a parte 3"):** Tasks **1–8 → 14 → 15 → 15B → 16 (com o portão da Parte 3 na 5190) → 9 → 10 → 11 → 12 → 12B → 13 → 17–20**. A numeração das tarefas não muda; a Parte 3 vem antes do resto da Parte 2 e não depende dele (D33, D34).
+
 **Spec:** `docs/superpowers/specs/2026-12-21-mural-estilo-engenharia-design.md` (aprovado pelo dono em 21/dez; ler junto. Este plano não reabre decisão dele; onde o código contradiz o desenho, ver "Decisões do plano"). Mockup (só visual): `/private/tmp/claude-501/s/752941776948/scratchpad/mural/project/Main.dc.html` e `Aprovacoes.dc.html`.
 
 ## Global Constraints
@@ -32,6 +34,7 @@
 - **Storage:** bucket `modelos`, caminho por `tenantPrefix()` + `sanitizeStorageName()` (`src/lib/storage-tenant.ts`).
 - **Tabela/RPC fora do `types.ts`:** cast `as any`, como o resto do código.
 - **Teste de tela:** sempre `tests/unit/<nome>.test.ts` (NUNCA `.test.tsx`: o `vitest.config.ts` só coleta `*.test.ts`), com `// @vitest-environment happy-dom`, `createElement` e `createRoot` + `act`; o projeto não tem `@testing-library`. Molde: `tests/unit/mural-peca-sheet-leitor.test.ts`. Onde este plano ainda escreve `.test.tsx` (tarefas anteriores a esta regra), leia `.test.ts`.
+- **Gesto no quadro:** o `useVistaQuadro` é o ÚNICO que escuta ponteiros na janela do quadro (D29). Coisa nova que se arrasta dentro dele (peça na Task 15B, adesivo na Task 12) marca o elemento com `data-mural-pega` e entra pelo árbitro do hook; nunca listener de ponteiro próprio nem `@dnd-kit` dentro da janela com zoom.
 - **Janela das fotos de referência (Task 12B): nada grava antes do Salvar** (regra do dono; D23): trabalha em rascunho, com `useUnsavedGuard` (`docs/regras/ui-edicao.md`). Vale SÓ para ela: vagas, diálogos de confirmação e adesivos continuam gravando na hora, como descrito nas tarefas deles.
 - **Valores do desenho:** rota `/criacao/mural`; abas "Quadro" e "Aprovações"; tags `INT`/`PA` (`#8a4b0f`)/`PI` (`#5b2a86`); datas do clique = `data_desenho_tecnico`, `data_aprovacao`, `data_piloto1`, `lacrado_em`; canal `colab-cursor:mural:<tenant>`; no máximo 8 mensagens de cursor por segundo por pessoa (intervalo 125 ms); meta = coleção de ~300 peças abre em menos de 2 s na prévia.
 
@@ -67,6 +70,12 @@
 | D26 | WebP: `comprimirImagem` ganha `tipoReserva` (2ª codificação em JPEG quando o navegador devolve outro tipo; canvas sem WebP devolve PNG) e o nome segue o tipo final (`nomeParaTipo`). No Mural só imagem (sem PDF); original que já é menor que o convertido sobe como está; tipo final que o navegador não mostra (ex.: HEIC) é recusado com mensagem | checar só o `blob.type` não bastava: hoje o nome sai sempre `.jpg`; o padrão JPEG 800 px das outras telas não muda |
 | D27 | Auditoria do salvar das referências = UMA ação nomeada (`_audit_acao`, entidade Mural) com o que escondeu, voltou a mostrar, adicionou e removeu; o `fn_audit` das 2 tabelas fica calado só dentro do `_core` (`app.audit_silencio`) | um salvar = um registro legível com autor e hora; escrita por fora da RPC continua auditada |
 | D28 | A Task 12 foi dividida: 12 = adesivos na tela; **12B** = fotos de referência na tela (o plano passa a ter 21 tarefas) | agentes curtos: a janela das referências é uma tela inteira |
+| D29 | **Arrastar a peça = arrasto PRÓPRIO por eventos de ponteiro, dentro do `useVistaQuadro`** (máquina pura `criarGestoPeca` em `src/lib/mural/arrasto.ts`); `@dnd-kit` NÃO entra no quadro (continua na janela das referências, Task 12B) | o hook escuta `pointerdown` nativo na janela, e esse listener roda ANTES de qualquer handler React da peça (o React delega na raiz): com ou sem dnd-kit o hook teria de mudar para ceder o ponteiro, então o árbitro fica num lugar só. dnd-kit exigiria `useDraggable` em ~300–660 peças e `useDroppable` nos blocos (todos redesenham a cada mudança de `active`/`over`, contra o `memo` do quadro), sombra escalada na mão, e o auto-scroll dele só anda contêiner com rolagem (o quadro é `transform` num recorte). Colisão = `elementFromPoint` + `closest("[data-mural-bloco]")`, que já respeita zoom |
+| D30 | Quem pega e quando: só quem edita o Planejamento (`!useReadOnly()`); só com zoom ≥ 35% (`ZOOM_MIN_ARRASTO` = `ZOOM_MIN_FOTOS`); mouse depois de 5 px; toque depois de segurar 300 ms parado (andou antes = arrastar o quadro). Peça lacrada, lançada ou com pedido pendente NÃO sai do lugar: aviso (toast) e o quadro não anda naquele gesto. Integração: a peça sai e o servidor recusa no Enviar (D17). Leitor: arrastar sobre a peça move o quadro, como hoje. **A confirmar com o dono no portão da Parte 3** (zoom mínimo; aviso × nada na peça travada) | abaixo de 35% a peça é um bloco com a REF e quase tudo na tela é peça: sem o piso, ninguém moveria o quadro com o mouse e sairia pedido sem querer; o desenho pede "aviso" para lacrada/lançada |
+| D31 | Destino válido = bloco de lançamento `normal` de coleção cadastrada, em painel de subcoleção cadastrada ou "Sem subcoleção"; nunca o bloco de origem, painel "subcoleção não cadastrada", bloco "sem lançamento" nem "lançamento fora da lista". Soltar em qualquer outro lugar = nada. O Dialog mostra o destino, pede o motivo (**opcional**) e tem Enviar/Cancelar; a peça só muda de lugar quando aprovarem. **A confirmar com o dono:** motivo opcional; "fora da lista" não recebe peça | mesmo motivo do D7 (sem id não há destino); o servidor não valida o lançamento contra a lista da subcoleção, então a tela não oferece o que a lista não tem; o desenho 6.4 não exige motivo no pedido (só na recusa, D14) |
+| D32 | Auto-scroll ENTRA: com a peça na mão, a 56 px da borda da janela o quadro anda sozinho (até 16 px por quadro); roda e dois dedos continuam movendo o quadro durante o arrasto | no zoom em que a peça é pega (≥ 35%) o lançamento de destino costuma estar fora da tela, e no toque não há outro jeito de andar com a peça na mão; custa uma função pura testada e um laço de animação que só vive durante o arrasto |
+| D33 | Ordem de execução: 1–8 → 14, 15, 15B, 16 → 9–13 → 17–20. A antiga Task 15 foi dividida: 15 = permissão + pedido pelo painel; **15B** = arrastar a peça (o plano passa a ter 22 tarefas) | pedido do dono; agentes curtos (o gesto é uma peça inteira, com teste próprio) |
+| D34 | Para a Parte 3 não depender das Tasks 9–13: `useMuralAcoes.ts`, `mensagemMural` e `tests/unit/mural-erro-mensagem.test.ts` NASCEM na Task 15 (as Tasks 10, 12 e 12B só acrescentam); a `960000` exige só a `940000` e não cita nada da `950000`; `aplicaMural` aplica só os arquivos que existem no disco (já é assim desde a Task 8). No kit a ida continua `940000 → 950000 → 960000`; na cópia local a ordem real é `940000 → 960000 → 950000`, então a `950000` não pode recusar por encontrar a `960000` viva | a migration `950000` e as telas de vaga/adesivo ainda não existem quando a Parte 3 roda |
 
 ## Impacto cruzado (desenho 6.5) — o que muda em cada tela quando a troca é aprovada
 
@@ -92,6 +101,8 @@
 6. **Fotos de referência:** esconder uma foto de card NUNCA altera `modelos.fotos_referencia`; foto que saiu do card some do Mural sem erro; nada grava antes do Salvar; duas pessoas arrumando o mesmo painel = a 2ª recebe o aviso de conflito, não sobrescreve → testes nas Tasks 11 e 12B.
 7. **Leitor na janela das referências:** abre, olha e fecha; nenhum controle de escrita, nem arrasto, nem campo de arquivo → teste na Task 12B. As fotos da janela carregam mesmo com o quadro abaixo de 35% de zoom.
 8. **Upload do Mural:** o arquivo vai em WebP (ou JPEG quando o navegador não codifica WebP), com a extensão do tipo final, em `<loja>/mural/<coleção>/`; se o salvar falha, o que subiu é apagado → testes na Task 12B.
+9. **Arrastar a peça × arrastar o quadro:** arrastar o fundo, a pinça, a roda e o clique na peça continuam como na Parte 1; o leitor nunca tira a peça do lugar; soltar no mesmo lançamento, no fundo ou fora do quadro não cria pedido; a peça só muda de bloco depois da aprovação → testes na Task 15B.
+10. **A Parte 3 roda sem a `950000`:** a `960000` aplica e volta só com a `940000`; depois, a `950000` aplica com a `960000` já viva → testes nas Tasks 14 e 11.
 
 ## File Structure
 
@@ -104,16 +115,19 @@ src/lib/mural/ancora.ts           chave de âncora + conversão ponto ⇄ âncor
 src/lib/mural/referencias.ts      ordenarReferencias, moverReferencia, rascunho da janela, montarSalvar (puras)
 src/lib/mural/referencias-upload.ts  prepararFotoDoMural (WebP), subirFotoDoMural, apagarFotosDoMural
 src/lib/comprimir-imagem.ts       (existente) + tipoReserva e nomeParaTipo
+src/lib/mural/troca.ts            PedidoTroca, DestinoTroca, pegaDaPeca, destinosDeTroca, mesmoLugar (puras)
+src/lib/mural/arrasto.ts          criarGestoPeca (máquina do arrasto da peça), passoAutoScroll (puras)
 src/lib/mural/cursor.ts           criarEmissorCursor, limparCursoresParados (puras)
 src/lib/duplicar-card.ts          duplicarCard (extraído do Sheet)
 src/hooks/useMuralDados.ts        query "mural-dados"
-src/hooks/useMuralAcoes.ts        mutations (vagas, adesivos, salvarReferencias)
-src/hooks/useVistaQuadro.ts       zoom/arrastar + preferência
+src/hooks/useMuralAcoes.ts        mutations (nasce na Task 15 com a troca; vagas, adesivos e salvarReferencias entram depois)
+src/hooks/useMuralPedidos.ts      query "mural-pedidos" (aba Aprovações)
+src/hooks/useVistaQuadro.ts       zoom/arrastar + preferência + árbitro do arrasto da peça (Task 15B)
 src/hooks/useCursoresAoVivo.ts    canal de broadcast reutilizável
 src/components/shared/CursoresAoVivo.tsx   setas + nomes (reutilizável)
 src/components/mural/             MuralPage, MuralCabecalho, MuralQuadro, MuralFaixa, MuralPainel, MuralBloco,
                                   MuralFila, MuralPeca, MuralFoto, MuralReferencias, MuralReferenciasDialog, MuralPecaSheet, MuralVagaCartao,
-                                  CriarCardDaVagaDialog, MuralAdesivoNota, MuralTrocaArea, MuralAprovacoes
+                                  CriarCardDaVagaDialog, MuralAdesivoNota, MuralTrocaArea, MuralTrocaDialog, mural-troca-contexto, MuralAprovacoes
 src/routes/_authenticated/criacao.mural.tsx
 supabase/migrations/20261231940000_mural_vagas.sql                 (+ rollback _down, _down_drop)
 supabase/migrations/20261231950000_mural_adesivos_referencias.sql  (+ rollback _down, _down_drop)
@@ -276,7 +290,7 @@ it("erro em qualquer consulta é lançado (não vira lista vazia)", async () => 
 **Files:**
 - Create: `src/components/mural/{MuralCabecalho,MuralQuadro,MuralFaixa,MuralPainel,MuralBloco,MuralFila,MuralPeca,MuralFoto,MuralReferencias}.tsx`
 - Modify: `src/components/mural/MuralPage.tsx`, `src/styles.css` (tokens), `src/lib/chart-colors.ts`
-- Test: `tests/unit/mural-quadro-render.test.tsx`
+- Test: `tests/unit/mural-quadro-render.test.ts`
 
 **Interfaces:**
 - Consumes: `useMuralDados`, tipos da Task 2.
@@ -284,7 +298,7 @@ it("erro em qualquer consulta é lançado (não vira lista vazia)", async () => 
 
 - [ ] **Step 1: Testes que falham** (render com `@testing-library/react`, molde `tests/unit/foto-hierarquia-produto-card-render.test.ts`; `useMuralDados` mockado com uma entrada pequena)
 
-```tsx
+```ts
 it("peça mostra tag de origem, REF, Lanç. e Lacre", …);       // textos "INT", "1234", "Lanç. 18/02", "sem lacre"
 it("data real vence a prevista e leva o selo real", …);        // "Lanç. 20/02" + "real"
 it("repetição mostra o selo ↻ v2", …);
@@ -295,7 +309,7 @@ it("estado de erro mostra Tentar de novo e nenhum painel", …);
 it("sem coleção escolhida mostra o convite para escolher", …);
 ```
 
-- [ ] **Step 2:** rodar `tests/unit/mural-quadro-render.test.tsx` → FALHA.
+- [ ] **Step 2:** rodar `tests/unit/mural-quadro-render.test.ts` → FALHA.
 - [ ] **Step 3:** implementar os componentes em fluxo normal (flex/grid; nenhum `position: absolute` para peça). `MuralFoto` usa `useFotoUrl(card.fontesFoto)` e só monta quando um `IntersectionObserver` (margem 600 px) marca a peça como próxima; antes disso, um quadro cinza do mesmo tamanho. A fonte da foto (modelo, croqui, desenho técnico, referência) aparece no canto inferior direito, derivada do caminho devolvido por `useFotoUrl`.
 - [ ] **Step 4:** rodar → PASSA; rodar `tests/unit/foto-hierarquia-antidrift.test.ts` e `tests/unit/ui-padroes-antidrift.test.ts` → PASSAM.
 - [ ] **Step 5: Commit** `feat(mural): quadro com faixas, paineis, lancamentos, filas e pecas`.
@@ -348,7 +362,7 @@ it("preferência vai e volta; lixo vira null", () => {
 **Files:**
 - Create: `src/components/mural/MuralPecaSheet.tsx`
 - Modify: `src/components/mural/MuralPage.tsx`
-- Test: `tests/unit/mural-peca-sheet-leitor.test.tsx`
+- Test: `tests/unit/mural-peca-sheet-leitor.test.ts`
 
 **Interfaces:**
 - Produces: `<MuralPecaSheet card={MuralCard | null} entrada={EntradaMural} onFechar />` com um ponto de extensão `rodape?: ReactNode` (a Task 15 põe ali a área de troca).
@@ -357,14 +371,14 @@ Conteúdo: desenho 5.3 e o painel do mockup `Main.dc.html`. O plano fixa: datas 
 
 - [ ] **Step 1: Testes que falham** (molde `tests/unit/_fix_hidratacao/planejamento-leitor-navega.test.ts`)
 
-```tsx
+```ts
 it("mostra as 4 datas do card", …);                                // "Desenho técnico", "Aprovação", "Piloto 1", "Lacre (fechado em)"
 it("leitor: abre a peça, fecha e chega ao aviso de sair", …);       // dentro de ReadOnlyScope value={true}: o controle "Abrir card no Planejamento" tem role="button" e não está aria-disabled
 it("leitor: nenhum <button>/<input> habilitado além de Close", …);  // varredura do Sheet
 it("não navega sem confirmar", …);                                  // clicar em Cancelar não chama navigate
 ```
 
-- [ ] **Step 2:** rodar `tests/unit/mural-peca-sheet-leitor.test.tsx` → FALHA.
+- [ ] **Step 2:** rodar `tests/unit/mural-peca-sheet-leitor.test.ts` → FALHA.
 - [ ] **Step 3:** implementar com `SheetContentNavegavel` e `BotaoNavegacao`.
 - [ ] **Step 4:** rodar → PASSA; rodar `tests/unit/leitura-navegavel.test.ts` → PASSA.
 - [ ] **Step 5: Commit** `feat(mural): painel lateral da peca`.
@@ -375,7 +389,7 @@ it("não navega sem confirmar", …);                                  // clicar
 - Create: `PLM + Criação/banco-local/app-teste/subir-previa-mural-5190.sh` e `vite.config.previa-mural-5190.mjs` (cópias de `subir-previa-lancamentos-5190.sh` e do config correspondente, trocando `REPO` para `…/worktrees/mural` e os nomes de log), `docs/superpowers/plans/2026-12-21-mural-roteiro-previa-parte1.md`
 
 - [ ] **Step 1:** `npm run build` e `npx tsc --noEmit` → sem erro; anotar o tamanho do Worker (tem de ficar abaixo de 2.950 KiB).
-- [ ] **Step 2:** rodar, um a um, `tests/unit/mural-nav.test.ts`, `mural-organizar.test.ts`, `mural-consulta.test.ts`, `mural-quadro-render.test.tsx`, `mural-vista.test.ts`, `mural-peca-sheet-leitor.test.tsx`, `ui-padroes-antidrift.test.ts`, `foto-hierarquia-antidrift.test.ts`, `colecao-rotulo-antidrift.test.ts`, `realtime-invalidation-map.test.ts` → todos PASSAM.
+- [ ] **Step 2:** rodar, um a um, `tests/unit/mural-nav.test.ts`, `mural-organizar.test.ts`, `mural-consulta.test.ts`, `mural-quadro-render.test.ts`, `mural-vista.test.ts`, `mural-peca-sheet-leitor.test.ts`, `ui-padroes-antidrift.test.ts`, `foto-hierarquia-antidrift.test.ts`, `colecao-rotulo-antidrift.test.ts`, `realtime-invalidation-map.test.ts` → todos PASSAM.
 - [ ] **Step 3:** escrever o roteiro da prévia (linguagem do dono, passo a passo): abrir o Mural pelo menu e pelo hub; escolher 1 e 2 coleções; conferir subcoleção vazia, peça sem lançamento, comprados, repetição; zoom com roda, botões e "Tudo"; arrastar; fechar e reabrir (vista guardada); clicar numa peça; entrar com um usuário só-leitura; abrir no celular. Incluir a medição: coleção com ~300 peças abre em menos de 2 s. Se não fechar (a vista "Tudo" põe todas as fotos na tela): assinar no máximo 12 fotos por vez, em fila, e abaixo de 35% de zoom trocar a foto por um bloco com a REF; vira tarefa de correção antes da Parte 2.
 - [ ] **Step 4 (coordenador, não o construtor):** subir a prévia com `subir-previa-mural-5190.sh` (regras em `docs/regras/deploys-e-volta.md`; nunca derrubar a 5173) e pôr o roteiro no painel do dono.
 - [ ] **Step 5: PARAR.** As Partes 2 e 3 só começam depois de o dono testar a Parte 1 na prévia e mandar seguir ("precisamos testar para ter a certeza"). Achado do dono vira tarefa de correção antes da Parte 2.
@@ -385,7 +399,7 @@ it("não navega sem confirmar", …);                                  // clicar
 
 # PARTE 2 — Mão na massa (vagas, adesivos, fotos subidas, setas ao vivo)
 
-Só começa depois do portão da Task 7. Regras de leitura obrigatória para as tarefas de banco: `docs/regras/seguranca.md`, `auditoria.md`, `modulos-e-papeis.md`, `deploys-e-volta.md`, `otb-plan-tecido.md`, `grade-e1-plano-x-card.md`.
+Só começa depois do portão da Task 7. **Depois da Task 8 a execução pula para a Parte 3 (Tasks 14–16) e só então volta para as Tasks 9–13** (ver "Ordem de execução" no topo). Regras de leitura obrigatória para as tarefas de banco: `docs/regras/seguranca.md`, `auditoria.md`, `modulos-e-papeis.md`, `deploys-e-volta.md`, `otb-plan-tecido.md`, `grade-e1-plano-x-card.md`.
 
 ### Task 8: Banco das vagas (`20261231940000_mural_vagas`)
 
@@ -478,19 +492,19 @@ it("falha ao gravar o BOM: lança com etapaFalha = 'tecidos' e o card ja criado"
 ### Task 10: Vagas na tela ("+ vaga", "Deseja criar este card?", ficar ou ir para o Plan. Tecido)
 
 **Files:**
-- Create: `src/components/mural/MuralVagaCartao.tsx`, `src/components/mural/CriarCardDaVagaDialog.tsx`, `src/hooks/useMuralAcoes.ts`
-- Modify: `src/components/mural/{MuralFila,MuralBloco}.tsx`, `src/lib/mural/consulta.ts` (lê `mural_vagas`), `src/lib/erro-mensagem.ts` (`mensagemMural` + `TEXTOS_NAO_ENCONTRADO`), `src/lib/realtime-invalidation-map.ts` (tabela `mural_vagas` → `"mural-dados"`)
-- Test: `tests/unit/mural-vagas-tela.test.tsx`, `tests/unit/mural-erro-mensagem.test.ts`
+- Create: `src/components/mural/MuralVagaCartao.tsx`, `src/components/mural/CriarCardDaVagaDialog.tsx`
+- Modify: `src/hooks/useMuralAcoes.ts` (já existe desde a Task 15: acrescenta as mutations das vagas), `src/components/mural/{MuralFila,MuralBloco}.tsx`, `src/lib/mural/consulta.ts` (lê `mural_vagas`), `src/lib/erro-mensagem.ts` (`mensagemMural` já existe desde a Task 15: acrescenta os códigos das vagas e `TEXTOS_NAO_ENCONTRADO.mural_vaga`), `src/lib/realtime-invalidation-map.ts` (tabela `mural_vagas` → `"mural-dados"`)
+- Test: `tests/unit/mural-vagas-tela.test.ts`, `tests/unit/mural-erro-mensagem.test.ts` (já existe desde a Task 15: acrescenta casos)
 
 **Interfaces:**
 - Consumes: RPCs da Task 8; `duplicarCardPorId` (Task 9); `dataDoLancamento` (Task 2); `useReadOnly()`.
-- Produces: `useMuralAcoes()` com mutations `criarVaga`, `excluirVaga`, `virarCard({ vagaId, slotPlanoId })`, `repetir({ vaga, baseId })` (= `duplicarCardPorId` + `mural_vaga_concluir`); todas invalidam `["mural-dados"]`. `mensagemMural(code: string, msg: string): string | null`.
+- Produces: `useMuralAcoes()` ganha as mutations `criarVaga`, `excluirVaga`, `virarCard({ vagaId, slotPlanoId })`, `repetir({ vaga, baseId })` (= `duplicarCardPorId` + `mural_vaga_concluir`); todas invalidam `["mural-dados"]`. A vaga (`MuralVagaCartao`) NÃO leva `data-mural-pega`: arrastar sobre ela move o quadro.
 
 Comportamento: desenho 5.5 e os 2 diálogos do mockup. O plano fixa: sem "+ vaga" para leitor, coleção só em texto e filas Acabado/Importado/Sem tecido; "×" da vaga só para quem criou ou admin; vaga do plano única = já marcada; Repetição pede "Card base" (só internos; primeiro os do mesmo Tecido 1 da vaga; aviso quando o tecido difere, D21); **Ficar no Mural** é o padrão; **Ir para o Plan. Tecido** = `/criacao/plan-tecido?colecao=<id>&focoModelo=<id>`, só com o módulo `otb` ligado e `canView("criacao_plan_tecido")`.
 
 - [ ] **Step 1: Testes que falham**
 
-```tsx
+```ts
 it("leitor nao ve + vaga nem o x da vaga", …);
 it("colecao so em texto nao tem + vaga", …);
 it("novidade com 1 vaga do plano: a opcao de ocupar ja vem marcada; confirmar chama mural_vaga_virar_card com o slot", …);
@@ -585,7 +599,7 @@ it("_down neutraliza as 4 RPCs e deixa as tabelas; _down_drop apaga; reaplicar a
 `mural-referencias-corrida.test.ts` (2 conexões; molde `tests/integration/lacrado-corrida-helpers.ts`; só roda com a migration confirmada na cópia, senão `it.skip` com o motivo): dois `mural_salvar_referencias` simultâneos no mesmo escopo, os dois com `_rev_base 0` → 1 linha de arranjo, um devolve `rev 1` e o outro recebe `P0409`.
 
 - [ ] **Step 2:** rodar `tests/integration/mural-adesivos.test.ts` e `tests/integration/mural-referencias.test.ts` → FALHAM (migration ausente).
-- [ ] **Step 3:** escrever a migration e os inversos (mesmo molde da Task 8).
+- [ ] **Step 3:** escrever a migration e os inversos (mesmo molde da Task 8). **A guarda exige só a `940000`; não exige nem recusa a `960000`** (D34: na cópia local a `960000` já estará viva quando esta for aplicada; no kit ela vem depois). Acrescentar ao arquivo de teste desta tarefa: `it("aplica com a 960000 ja viva e tambem sem ela", …)` (com `aplicaMural(c)` e com `aplicaMural(c, "950000")` a partir da `940000`).
 - [ ] **Step 4:** rodar os 2 → PASSAM; rodar `mod-antidrift.test.ts`, `seg-s1.test.ts`, `seg-s5.test.ts` com `MURAL_TXN=1` → PASSAM; rodar os testes de deriva da auditoria que listam tabelas com gatilho (`grep -l "fn_audit" tests/integration/*.test.ts`, um a um) → PASSAM.
 - [ ] **Step 5: Commit** `feat(mural): tabelas e RPCs de adesivos e fotos de referencia`. (O coordenador aplica a migration na cópia depois da revisão do banco; então roda o teste de corrida. As Tasks 12 e 12B só começam com ela aplicada: a leitura do Mural passa a consultar as 3 tabelas.)
 
@@ -610,7 +624,7 @@ export function telaParaQuadro(p: { x: number; y: number }, v: Vista): { x: numb
 
 Também: `type MuralAdesivo = { id; colecaoId; subcolecaoId: string | null; x: number; y: number; texto; cor: "amarelo" | "rosa" | "azul" | "verde" | "laranja"; autorId; autorNome; rev: number }` em `tipos.ts`; `buscarMural` lê `mural_adesivos` das coleções do filtro (`buscarTodas`, `if (error) throw error`) e `useMuralDados` passa a devolver também `adesivos: MuralAdesivo[]` (fora de `EntradaMural`, que continua só com o que a função pura usa).
 
-Comportamento: desenho 5.6. O plano fixa: 5 cores; âncora = `subcolecao_id` do painel ou nulo (faixa); conflito de versão recarrega o adesivo e avisa.
+Comportamento: desenho 5.6. **Arrastar o adesivo entra pelo árbitro do `useVistaQuadro` (Task 15B, já construída; D29): o adesivo leva `data-mural-pega` e o hook ganha o ramo dele; nenhum listener de ponteiro próprio na janela do quadro.** O plano fixa: 5 cores; âncora = `subcolecao_id` do painel ou nulo (faixa); conflito de versão recarrega o adesivo e avisa.
 
 - [ ] **Step 1: Testes que falham**
 
@@ -785,7 +799,7 @@ it("Mural: mural_referencias e mural_referencias_arranjo refazem o quadro (mural
 **Files:**
 - Create: `src/lib/mural/cursor.ts`, `src/hooks/useCursoresAoVivo.ts`, `src/components/shared/CursoresAoVivo.tsx`
 - Modify: `src/components/mural/MuralQuadro.tsx`
-- Test: `tests/unit/mural-cursor.test.ts`, `tests/unit/cursores-ao-vivo-render.test.tsx`
+- Test: `tests/unit/mural-cursor.test.ts`, `tests/unit/cursores-ao-vivo-render.test.ts`
 
 **Interfaces (Produces):**
 
@@ -823,31 +837,46 @@ it("desenha seta e nome de cada cursor que resolve; ignora o que nao resolve", �
 
 # PARTE 3 — Troca de lançamento com aprovação
 
-Leitura obrigatória da tarefa de banco: as da Parte 2 + `docs/regras/lacrado.md`, `kanban.md`, `integracao-api.md`, `produto-acabado-importado.md`.
+> **Revisada em 21/dez (pedidos do dono na prévia).** (1) A Parte 3 é construída **logo depois da Task 8 e antes das Tasks 9–13** (D33, D34): nada aqui usa adesivo, vaga na tela, foto subida, presença nem a migration `950000`. (2) **Arrastar a peça** para outro bloco de lançamento abre o pedido de troca (Task 15B; D29–D32). Ordem dentro da parte: 14 → 15 → 15B → 16 → portão na 5190 (Task 16, Steps 6–7).
+
+Leitura obrigatória da tarefa de banco: `docs/regras/seguranca.md`, `auditoria.md`, `modulos-e-papeis.md`, `deploys-e-volta.md`, `otb-plan-tecido.md`, `grade-e1-plano-x-card.md`, `lacrado.md`, `kanban.md`, `integracao-api.md`, `produto-acabado-importado.md`. Das tarefas de tela: `ui-edicao.md`, `colaboracao-e-carga.md`.
 
 ### Task 14: Banco dos pedidos de troca (`20261231960000_mural_pedidos_troca`)
 
 **Files:**
 - Create: `supabase/migrations/20261231960000_mural_pedidos_troca.sql` + `_down` + `_down_drop` em `supabase/rollback/`, `tests/integration/mural-troca.test.ts`, `tests/integration/mural-troca-corrida.test.ts`
-- Modify: `tests/integration/mural-helpers.ts` (id `960000`)
+- Não modificar: `tests/integration/mural-helpers.ts`, `tests/integration/db.ts`, `tests/integration/mod-antidrift.test.ts` (são da Task 8 e já servem: ver "Consumes"). Se faltar algo neles, PARE e avise o coordenador.
 
-**Interfaces (Produces):**
+**Interfaces:**
+- Consumes (Task 8, já no disco): `MURAL_ARQ` já tem o id `960000` (com os 3 caminhos desta tarefa) e a sentinela `public.mural_pedir_troca(uuid,uuid,uuid,text,text)`. **`aplicaMural(c, ate = "960000")` aplica, em ordem, só as migrations cujo arquivo EXISTE no disco** (ausente = pula; já viva = pula): com a `950000` ainda sem arquivo, `aplicaMural(c)` deixa vivas a `940000` e a `960000`, que é o estado desta parte. `voltaMuralSePreciso` idem, em LIFO. `chama(c, user, sql, params, manter?)`, `erro(r)`, `sucesso(r)`, `semeiaMural(c)` (coleção `poder_venda` com `subA`/`subB`, lançamentos `1`/`2` com datas, 1 card interno v1, `editor`, `leitor`, `outraLoja`, `colecaoOrc`). **A cena extra desta tarefa (card comprado com o produto espelho, linha em `integracao_produtos`, usuário que só tem a seção de aprovar, 2º editor) é semeada DENTRO de `mural-troca.test.ts`**, sem mudar a assinatura de `semeiaMural`. `_mural_data_lancamento(_colecao_id, _subcolecao_id, _semana)` vem da `940000`.
+- **Independência da `950000` (D34):** a `960000` exige só a `940000` viva; não cita `mural_adesivos`, `mural_referencias` nem `mural_referencias_arranjo`, e a guarda dela não exige nem recusa a `950000`. No kit a ida continua `940000 → 950000 → 960000`; na cópia local a ordem real será `940000 → 960000 → 950000`.
+
+**Produces:**
 - `mural_pedidos_troca(id, tenant_id, modelo_id uuid not null references modelos on delete cascade, de_colecao_id uuid, de_subcolecao_id uuid references colecao_subcolecoes on delete set null, de_subcolecao_nome text, de_semana text, para_colecao_id uuid references colecoes on delete set null, para_subcolecao_id uuid references colecao_subcolecoes on delete set null, para_subcolecao_nome text, para_semana text, motivo text, status text not null default 'pendente' check (status in ('pendente','aprovado','recusado','cancelado')), pedido_por uuid, pedido_por_nome text, pedido_em timestamptz not null default now(), decidido_por uuid, decidido_por_nome text, decidido_em timestamptz, motivo_decisao text)` + índices planos em `modelo_id` e `(tenant_id, status)`. **Sem** gatilho `fn_audit` (as 3 ações gravam por `_audit_acao`, com `_registro_id = modelo_id`, para aparecer no histórico do card).
 - Gatilho `trg_mural_pedido_unico` (BEFORE INSERT): já existe pendente do mesmo `modelo_id` = `P0001 mural_troca_pendente_existe`.
-- `mural_pedir_troca(_modelo_id uuid, _para_colecao_id uuid, _para_subcolecao_id uuid, _para_semana text, _motivo text) returns uuid` — página `criacao_planejamento`. `_core`: `SELECT … FROM modelos WHERE id = … AND tenant_id = … FOR UPDATE` (`P0002 nao_encontrado: modelo`); recusas `P0001`: `mural_troca_lacrado`, `mural_troca_lancado`, `mural_troca_integracao` (`integracao_produtos.estado IN ('integravel','integrado')`), `mural_troca_destino_invalido` (coleção de outra loja, subcoleção que não é da coleção, `_para_semana` vazia), `mural_troca_destino_igual` (mesma coleção, mesma subcoleção e mesma semana do card). Grava o "de" do card (`de_subcolecao_id` = a subcoleção da coleção com o nome do card, se existir) e o nome do destino; `_audit_acao('editou', 'Mural', 'mural_pedidos_troca', modelo, …, 'Pedido de troca de lancamento', {de, para, motivo})`.
-- `mural_cancelar_troca(_pedido_id uuid) returns void` — só quem pediu ou admin (`42501 mural_sem_permissao_autor`); só pendente (`P0001 mural_troca_ja_decidida`).
-- `mural_decidir_troca(_pedido_id uuid, _aprovar boolean, _motivo text) returns jsonb` (`{status, aviso}`) — portão `_seg_exige_pagina('criacao_planejamento:aprovar_troca_lancamento')` (não exige editar a página; quem pediu pode decidir o próprio). `_core`, nesta ordem (D13): lê `modelo_id` do pedido sem trava → `modelos FOR UPDATE` → pedido `FOR UPDATE`; não pendente = `mural_troca_ja_decidida`; recusar sem motivo = `mural_troca_motivo_obrigatorio`. Ao aprovar: confere de novo lacre, lançado e Integração (mesmos códigos); confere que o card ainda está no "de" (`mural_troca_card_mudou`); confere que o destino ainda existe (`para_colecao_id` não nulo; se o pedido tinha subcoleção, `para_subcolecao_id` não nulo) senão `mural_troca_destino_invalido`; **grava o pedido como `aprovado` ANTES** de mexer no card; depois `UPDATE modelos SET colecao_id, colecao = <nome da coleção>, subcolecao = <nome ATUAL da subcoleção de destino ou NULL>, semana, data_lancamento = coalesce(_mural_data_lancamento(…), data_lancamento), mes_id = coalesce(mes_id, <da coleção>), ano_id = coalesce(ano_id, <da coleção>)`; `aviso = 'sem_data_no_destino'` quando o destino não tem data. Card `revenda`/`importado`: no mesmo passo, `UPDATE` do produto espelho (`produtos_acabados`/`produtos_importados` por `modelo_id`) com `colecao_id`, `subcolecao`, `semana` do destino (D19); se um gatilho do produto recusar, a aprovação inteira é desfeita e a recusa sobe. `_audit_acao('editou', 'Mural', 'mural_pedidos_troca', modelo, …, 'Troca de lancamento aprovada' | '… recusada', {de, para, pedido_por_nome, decidido_por_nome, mesma_pessoa})`.
+- `mural_pedir_troca(_modelo_id uuid, _para_colecao_id uuid, _para_subcolecao_id uuid, _para_semana text, _motivo text) returns uuid` — página `criacao_planejamento`. `_core`: `SELECT … FROM modelos WHERE id = … AND tenant_id = … FOR UPDATE` (`P0002 nao_encontrado: modelo`); recusas `P0001`: `mural_troca_lacrado`, `mural_troca_lancado`, `mural_troca_integracao` (`integracao_produtos.estado IN ('integravel','integrado')`), `mural_troca_destino_invalido` (coleção de outra loja, subcoleção que não é da coleção, `_para_semana` vazia), `mural_troca_destino_igual` (mesma coleção, mesma subcoleção e mesma semana do card). **O motivo é opcional** (`nullif(btrim(_motivo), '')`, no máximo 500 caracteres: `left(…, 500)`). Grava o "de" do card (`de_subcolecao_id` = a subcoleção da coleção com o nome do card, se existir) e o nome do destino; `_audit_acao('editou', 'Mural', 'mural_pedidos_troca', modelo, …, 'Pedido de troca de lancamento', {de, para, motivo})`.
+- `mural_cancelar_troca(_pedido_id uuid) returns void` — página `criacao_planejamento`; pedido inexistente ou de outra loja = `P0002 nao_encontrado: mural_pedido`; só quem pediu ou admin (`42501 mural_sem_permissao_autor`); só pendente (`P0001 mural_troca_ja_decidida`); `_audit_acao('editou', …, 'Pedido de troca de lancamento cancelado', …)`.
+- `mural_decidir_troca(_pedido_id uuid, _aprovar boolean, _motivo text) returns jsonb` (`{status, aviso}`) — portão `_seg_exige_pagina('criacao_planejamento:aprovar_troca_lancamento')` (não exige editar a página; quem pediu pode decidir o próprio). `_core`, nesta ordem (D13): lê `modelo_id` do pedido sem trava (`P0002 nao_encontrado: mural_pedido`) → `modelos FOR UPDATE` → pedido `FOR UPDATE`; não pendente = `mural_troca_ja_decidida`; recusar sem motivo = `mural_troca_motivo_obrigatorio`. Ao aprovar: confere de novo lacre, lançado e Integração (mesmos códigos); confere que o card ainda está no "de" (`mural_troca_card_mudou`); confere que o destino ainda existe (`para_colecao_id` não nulo; se o pedido tinha subcoleção, `para_subcolecao_id` não nulo) senão `mural_troca_destino_invalido`; **grava o pedido como `aprovado` ANTES** de mexer no card; depois `UPDATE modelos SET colecao_id, colecao = <nome da coleção>, subcolecao = <nome ATUAL da subcoleção de destino ou NULL>, semana, data_lancamento = coalesce(_mural_data_lancamento(…), data_lancamento), mes_id = coalesce(mes_id, <da coleção>), ano_id = coalesce(ano_id, <da coleção>)`; `aviso = 'sem_data_no_destino'` quando o destino não tem data. Card `revenda`/`importado`: no mesmo passo, `UPDATE` do produto espelho (`produtos_acabados`/`produtos_importados` por `modelo_id`) com `colecao_id`, `subcolecao`, `semana` do destino (D19); se um gatilho do produto recusar, a aprovação inteira é desfeita e a recusa sobe. `_audit_acao('editou', 'Mural', 'mural_pedidos_troca', modelo, …, 'Troca de lancamento aprovada' | '… recusada', {de, para, pedido_por_nome, decidido_por_nome, mesma_pessoa})`.
 - Gatilho `trg_mural_pedido_velho` em `modelos` (AFTER UPDATE OF `colecao_id, subcolecao, semana`): para cada pedido **pendente** do card, se o card continua no "de" (mesma coleção, mesma semana e `subcolecao` = nome atual de `de_subcolecao_id`, ou o texto guardado quando não há id) só atualiza `de_subcolecao_nome`; senão marca `cancelado` com `motivo_decisao = 'o card mudou por outro caminho'` e grava `_audit_acao`. Função DEFINER, EXECUTE revogado dos 3.
 - Publicação do Realtime: `mural_pedidos_troca`.
 
 - [ ] **Step 1: Testes que falham** (`mural-troca.test.ts`, `withTx` + `aplicaMural(c)`)
 
 ```ts
+it("a 960000 nao depende da 950000: o SQL da ida e dos 2 inversos nao cita mural_adesivos nem mural_referencias", () => {
+  // lê os 3 arquivos de MURAL_ARQ["960000"] do disco: expect(texto).not.toMatch(/mural_adesivos|mural_referencias/)
+});
+it("aplica so com a 940000 viva (sem a 950000): mural_pedir_troca responde e a volta em LIFO funciona", async () => {
+  // aplicaMural(c, "940000"); aplicarArquivo(c, MURAL_ARQ["960000"].mig); expect(await muralViva(c, "960000")).toBe(true);
+  // se muralViva(c, "950000") era false antes, continua false; voltaMuralSePreciso(c) → as duas ficam neutras
+});
 it("pedir: editor passa; leitor = 42501 sem_permissao_pagina; modulo desligado recusa; outra loja nao ve", …);
 it("pedir recusa card lacrado, lancado e na Integracao (integravel e integrado)", …);  // 4 casos, 3 códigos
 it("pedir recusa destino igual a origem e destino invalido", …);
+it("pedir sem motivo grava motivo NULL; motivo com 600 letras e cortado em 500", …);
 it("1 pendente por card: o 2o pedido = mural_troca_pendente_existe; depois de decidido, pode pedir de novo", …);
 it("cancelar: quem pediu e admin passam; outro editor = mural_sem_permissao_autor", …);
+it("cancelar e decidir pedido que nao existe (ou de outra loja) = P0002 nao_encontrado: mural_pedido", …);
 it("decidir: sem a secao aprovar_troca_lancamento = 42501, mesmo editando o Planejamento", …);
 it("decidir: quem so tem a secao (sem editar a pagina) aprova", …);
 it("aprovar move o card e troca a data pela do destino", async () => {
@@ -876,58 +905,264 @@ it("_core sem EXECUTE; anon nao executa; _down neutraliza RPCs e os 2 gatilhos; 
 `mural-troca-corrida.test.ts` (2 conexões; só com a migration confirmada na cópia): dois `mural_pedir_troca` simultâneos para o mesmo card → 1 pendente e 1 `mural_troca_pendente_existe`; `mural_decidir_troca` × UPDATE direto do card ao mesmo tempo → termina sem `40P01`, com o pedido `aprovado` ou `cancelado`, nunca `pendente` com o card fora do "de".
 
 - [ ] **Step 2:** rodar `tests/integration/mural-troca.test.ts` → FALHA.
-- [ ] **Step 3:** escrever a migration (guarda: exige a `940000` viva por causa de `_mural_data_lancamento`; `CREATE TRIGGER` em `modelos` = `SHARE ROW EXCLUSIVE`, horário calmo, `lock_timeout`) e os inversos (`_down`: as 2 funções de gatilho viram passa-direto e as 3 RPCs somem; `_down_drop`: gatilhos e tabela).
-- [ ] **Step 4:** rodar → PASSA; rodar `mod-antidrift.test.ts`, `mod-5-rev.test.ts`, `seg-s1.test.ts`, `seg-s5.test.ts`, `lacrado-rpcs.test.ts` com `MURAL_TXN=1` → PASSAM.
-- [ ] **Step 5: Commit** `feat(mural): pedidos de troca de lancamento com aprovacao`.
+- [ ] **Step 3:** escrever a migration (guarda: exige a `940000` viva por causa de `_mural_data_lancamento`, e **só ela**; `CREATE TRIGGER` em `modelos` = `SHARE ROW EXCLUSIVE`, horário calmo, `lock_timeout`) e os inversos (`_down`: as 2 funções de gatilho viram passa-direto e as 3 RPCs ficam neutras com o texto `mural_desativado`, como os wrappers da `940000`; `_down_drop`: gatilhos e tabela).
+- [ ] **Step 4:** rodar → PASSA; rodar `mod-antidrift.test.ts`, `mod-5-rev.test.ts`, `seg-s1.test.ts`, `seg-s5.test.ts`, `lacrado-rpcs.test.ts` com `MURAL_TXN=1` (um arquivo por vez) → PASSAM.
+- [ ] **Step 5: Commit** `feat(mural): pedidos de troca de lancamento com aprovacao`. (O coordenador aplica a `960000` na cópia depois da revisão do banco, com a `940000` já lá; então roda o teste de corrida.)
 
-### Task 15: Permissão nova + pedir troca na tela
+### Task 15: Permissão nova + pedir troca no painel da peça
 
 **Files:**
-- Create: `src/components/mural/MuralTrocaArea.tsx`
-- Modify: `src/lib/permissions-catalog.ts:189` (nova seção depois de `fechar_lacrado`), `src/components/mural/{MuralPecaSheet,MuralPeca,MuralPage}.tsx`, `src/hooks/useMuralAcoes.ts`, `src/lib/mural/consulta.ts` (lê `mural_pedidos_troca` pendentes), `src/lib/erro-mensagem.ts`, `src/lib/realtime-invalidation-map.ts`
-- Test: `tests/unit/mural-troca-tela.test.tsx`, `tests/unit/mural-erro-mensagem.test.ts` (acrescenta casos)
+- Create: `src/lib/mural/troca.ts`, `src/hooks/useMuralAcoes.ts`, `src/components/mural/mural-troca-contexto.ts`, `src/components/mural/MuralTrocaArea.tsx`
+- Modify: `src/lib/permissions-catalog.ts:189` (nova seção depois de `fechar_lacrado`), `src/lib/mural/tipos.ts` (`CHAVE_APROVAR_TROCA`), `src/lib/mural/consulta.ts` (lê `mural_pedidos_troca` pendentes), `src/hooks/useMuralDados.ts`, `src/components/mural/{MuralPage,MuralFila}.tsx`, `src/lib/erro-mensagem.ts` (`mensagemMural` + `TEXTOS_NAO_ENCONTRADO`), `src/lib/realtime-invalidation-map.ts` (`mural_pedidos_troca` → `"mural-dados"`) + a lista esperada de `tests/unit/realtime-invalidation-map.test.ts`
+- Test: `tests/unit/mural-troca.test.ts` (puro), `tests/unit/mural-troca-tela.test.ts`, `tests/unit/mural-erro-mensagem.test.ts`
 
 **Interfaces:**
-- Produces: seção `{ key: "criacao_planejamento:aprovar_troca_lancamento", label: "Aprovar troca de lançamento", hint: "Editor aprova ou recusa os pedidos de troca feitos no Mural." }`; `export const CHAVE_APROVAR_TROCA = "criacao_planejamento:aprovar_troca_lancamento"` em `src/lib/mural/tipos.ts`; `useMuralDados` passa a devolver `pedidosPendentes: Record<string /*modelo_id*/, PedidoTroca>` (fora de `EntradaMural`); `type PedidoTroca = { id; modeloId; de: {colecao, subcolecao, semana}; para: {colecaoId, colecao, subcolecaoId, subcolecao, semana}; motivo; status; pedidoPor; pedidoPorNome; pedidoEm; decididoPorNome; decididoEm; motivoDecisao }`; mutations `pedirTroca`, `cancelarTroca`, `decidirTroca` em `useMuralAcoes`.
+- Consumes: RPCs da Task 14; `MuralPecaSheet` já aceita `rodape?: ReactNode` (dentro de `fieldset disabled` para o leitor) e `MuralPeca` já aceita `pendente?: boolean` (borda vermelha + `aria-label`); `useReadOnly()`; `useAuth()` (`user`, `isTenantAdmin`, `isSuperAdmin`).
+- **Nascem AQUI (antes ficavam na Task 10, que agora vem depois e só acrescenta):** `src/hooks/useMuralAcoes.ts`, `mensagemMural` e `tests/unit/mural-erro-mensagem.test.ts`.
+- Produces:
 
-Comportamento: desenho 5.3/6.4 e a área "Mover para outro lançamento" do mockup (textos de lá). O plano fixa: destino só em coleção cadastrada; lançamentos = os da subcoleção escolhida (ou os soltos da coleção), com nome e data; lançada: "Peça já lançada: não dá para trocar de lançamento."; "Cancelar pedido" só para quem pediu ou admin; leitor não vê o formulário.
+```ts
+// src/lib/mural/tipos.ts
+export const CHAVE_APROVAR_TROCA = "criacao_planejamento:aprovar_troca_lancamento";
+// permissions-catalog.ts: { key: CHAVE (literal), label: "Aprovar troca de lançamento", hint: "Editor aprova ou recusa os pedidos de troca feitos no Mural." }
+
+// src/lib/mural/troca.ts (puro)
+export type PedidoTroca = { id: string; modeloId: string; de: { colecao: string | null; subcolecao: string | null; semana: string | null };
+  para: { colecaoId: string | null; colecao: string | null; subcolecaoId: string | null; subcolecao: string | null; semana: string | null };
+  motivo: string | null; status: "pendente" | "aprovado" | "recusado" | "cancelado"; pedidoPor: string | null; pedidoPorNome: string | null; pedidoEm: string;
+  decididoPorNome: string | null; decididoEm: string | null; motivoDecisao: string | null };
+export type DestinoTroca = { blocoChave: string; colecaoId: string; colecao: string; subcolecaoId: string | null; subcolecao: string | null;
+  semana: string; titulo: string; data: string | null };          // um bloco de lançamento que pode receber peça
+export type Pega = "livre" | "lacrada" | "lancada" | "pendente";  // a peça pode sair do lugar? (vale para o formulário e para o arrasto da Task 15B)
+export function pegaDaPeca(card: Pick<MuralCard, "lacrado" | "lancado">, pendente: boolean): Pega;   // precedência: lancada › lacrada › pendente › livre
+export const AVISO_PEGA: Record<Exclude<Pega, "livre">, string>;
+export function destinosDeTroca(faixas: readonly FaixaMural[]): Map<string /*bloco.chave*/, DestinoTroca>;
+export function mesmoLugar(card: Pick<MuralCard, "colecaoChave" | "subcolecao" | "semana">, d: DestinoTroca): boolean;
+export function pedidoDaLinha(linha: Record<string, unknown>): PedidoTroca;   // linha de `mural_pedidos_troca` (+ embeds `colecoes(nome)` do de e do para) → PedidoTroca
+
+// src/components/mural/mural-troca-contexto.ts
+export type MuralTroca = { pendentes: ReadonlySet<string>; podePedir: boolean };
+export const MuralTrocaContext = createContext<MuralTroca>({ pendentes: new Set(), podePedir: false });
+
+// src/hooks/useMuralDados.ts: MuralDados ganha
+pedidosPendentes: Record<string /*modelo_id*/, PedidoTroca>;   // fora de EntradaMural; {} enquanto não carregou
+
+// src/hooks/useMuralAcoes.ts
+export function useMuralAcoes(): {
+  pedirTroca: UseMutationResult<string, unknown, { modeloId: string; colecaoId: string; subcolecaoId: string | null; semana: string; motivo: string }>;
+  cancelarTroca: UseMutationResult<void, unknown, { pedidoId: string }>;
+  decidirTroca: UseMutationResult<{ status: string; aviso: string | null }, unknown, { pedidoId: string; aprovar: boolean; motivo: string }>;
+};   // todas invalidam ["mural-dados"] e ["mural-pedidos"]; o erro NÃO vira toast aqui (quem chama usa `mensagemErro`)
+
+// src/lib/erro-mensagem.ts
+export function mensagemMural(code: string, msg: string): string | null;   // chamada de dentro de `mensagemErro`; código que não é do Mural = null
+```
+
+Textos fixos: `AVISO_PEGA.lancada` = "Peça já lançada: não dá para trocar de lançamento."; `.lacrada` = "Peça lacrada: reabra o lacrado antes de pedir a troca de lançamento."; `.pendente` = "Esta peça já tem um pedido de troca esperando as estilistas.".
+
+`destinosDeTroca` (D31): entra o bloco `tipo === "normal"` (tem `semana`) de faixa com `colecaoId` (D7), em painel `cadastrada` (`subcolecaoId` e `subcolecao` = id e nome do painel) ou `sem_subcolecao` (os dois `null`). **Ficam fora:** faixa só em texto, painel `nao_cadastrada` (tem `subcolecaoId` nulo igual ao "Sem subcoleção" e mandaria a peça para lá calada), blocos `sem_lancamento` e `fora_da_lista`. A chave do bloco nunca é lida como texto: o mapa é a única ponte chave → destino.
+
+Comportamento: desenho 5.3/6.4 e a área "Mover para outro lançamento" do mockup (textos de lá). O plano fixa:
+- `consulta.ts`: `buscarMural` lê também `mural_pedidos_troca` com `status = 'pendente'` (todas da loja, por `buscarTodas`, erro SOBE). `useMuralDados` devolve `pedidosPendentes`.
+- `MuralPage` (`AbaQuadro`): `MuralTrocaContext.Provider` em volta do `MuralQuadro`, com `value` em `useMemo` (`pendentes` = ids de `pedidosPendentes`; `podePedir = !useReadOnly()`). `MuralFila` lê o contexto e passa `pendente={pendentes.has(card.id)}` à peça (contexto, e não prop pela árvore: o quadro é `memo`).
+- `MuralTrocaArea` (props `{ card: MuralCard; pedido: PedidoTroca | null; destinos: ReadonlyMap<string, DestinoTroca> }`; vai no `rodape` do `MuralPecaSheet`). As opções do formulário saem SÓ de `destinos` = `destinosDeTroca(dados.faixas)` (as coleções que estão no quadro; sem filtro marcado são todas; para mandar a uma coleção fora do filtro, a pessoa a marca no filtro): `pegaDaPeca` ≠ `livre` → mostra `AVISO_PEGA[…]` e não o formulário; com pedido pendente mostra também de → para, quem pediu e quando, e "Cancelar pedido" só para quem pediu (`pedidoPor === user.id`) ou admin. `livre` → formulário: coleção (só cadastradas), subcoleção, lançamento (com nome e data) e motivo (opcional, `maxLength={500}`); "Pedir troca" desabilitado sem lançamento ou com destino igual ao lugar atual. Sucesso: toast "Pedido de troca enviado para aprovação." Leitor não vê a área (o `fieldset` do Sheet já a trava; aqui ela nem é montada: `podePedir` falso → `rodape` indefinido).
+- A Integração a tela não lê (D17): a recusa do servidor aparece no toast.
 
 - [ ] **Step 1: Testes que falham**
 
-```tsx
+```ts
+// mural-troca.test.ts (puro)
+it("pegaDaPeca: lancada vence lacrada, que vence pendente", () => {
+  expect(pegaDaPeca({ lacrado: true, lancado: true }, true)).toBe("lancada");
+  expect(pegaDaPeca({ lacrado: true, lancado: false }, true)).toBe("lacrada");
+  expect(pegaDaPeca({ lacrado: false, lancado: false }, true)).toBe("pendente");
+  expect(pegaDaPeca({ lacrado: false, lancado: false }, false)).toBe("livre");
+});
+it("destinosDeTroca: so bloco normal de colecao cadastrada, em painel cadastrado ou Sem subcolecao", () => {
+  // faixas de mentira: [cadastrada: painel A (blocos normal '1', fora_da_lista '9', sem_lancamento), painel Sem subcoleção (normal '1'), painel nao_cadastrada (normal '1')], [faixa txt: (normal '1')]
+  // expect([...mapa.keys()]).toEqual([chave de A/1, chave de SemSub/1]);
+  // expect(mapa.get(chave de A/1)).toMatchObject({ colecaoId: "c1", subcolecaoId: "sA", subcolecao: "A", semana: "1" });
+  // expect(mapa.get(chave de SemSub/1)).toMatchObject({ subcolecaoId: null, subcolecao: null });
+});
+it("as chaves de bloco de um quadro montado por organizarMural nao se repetem entre faixas e paineis", …);   // 2 coleções com a mesma subcoleção "A" e o lançamento "1"
+it("mesmoLugar compara colecao, nome da subcolecao e lancamento", …);
+// mural-troca-tela.test.ts (happy-dom, createElement; molde tests/unit/mural-peca-sheet-leitor.test.ts)
 it("a secao nova esta no catalogo e em ALL_PAGE_KEYS", …);
-it("peca com pedido pendente tem borda vermelha e o destino", …);
-it("lacrada e lancada mostram o aviso e nao o formulario", …);
-it("pedir chama mural_pedir_troca com colecao, subcolecao, lancamento e motivo", …);
+it("peca com pedido pendente tem borda vermelha (classe border-destructive) e o aria-label diz pendente", …);
+it("lacrada, lancada e pendente mostram o aviso e nao o formulario", …);
+it("pedir chama mural_pedir_troca com _para_colecao_id, _para_subcolecao_id, _para_semana e _motivo; motivo vazio passa", …);
+it("destino igual ao lugar atual: Pedir troca desabilitado", …);
 it("so quem pediu ou admin ve Cancelar pedido", …);
-it("leitor nao ve a area de troca", …);
-// mensagens
-expect(mensagemMural("P0001", "mural_troca_integracao")).toBe("Esta peça já foi enviada à Integração. Desfaça o envio antes de pedir a troca.");
-expect(mensagemMural("P0001", "mural_troca_pendente_existe")).toBe("Esta peça já tem um pedido de troca esperando as estilistas.");
-expect(mensagemMural("P0001", "mural_troca_card_mudou")).toBe("O card mudou desde o pedido. Peça a troca de novo.");
-expect(mensagemMural("P0001", "mural_troca_destino_invalido")).toBe("O lançamento de destino não existe mais. Peça a troca de novo.");
+it("leitor: o painel da peca nao tem a area de troca", …);
+it("a leitura dos pedidos falha: o quadro mostra o erro com Tentar de novo (nunca sem as bordas, calado)", …);
+// mural-erro-mensagem.test.ts
+it("traduz os codigos de troca do Mural", () => {
+  expect(mensagemMural("P0001", "mural_troca_integracao")).toBe("Esta peça já foi enviada à Integração. Desfaça o envio antes de pedir a troca.");
+  expect(mensagemMural("P0001", "mural_troca_pendente_existe")).toBe("Esta peça já tem um pedido de troca esperando as estilistas.");
+  expect(mensagemMural("P0001", "mural_troca_card_mudou")).toBe("O card mudou desde o pedido. Peça a troca de novo.");
+  expect(mensagemMural("P0001", "mural_troca_destino_invalido")).toBe("O lançamento de destino não existe mais. Peça a troca de novo.");
+  expect(mensagemMural("P0001", "mural_troca_lacrado")).toBe(AVISO_PEGA.lacrada);
+  expect(mensagemMural("P0001", "mural_troca_lancado")).toBe(AVISO_PEGA.lancada);
+  expect(mensagemMural("42501", "mural_sem_permissao_autor")).toBe("Só quem criou (ou um administrador) pode fazer isso.");
+  expect(mensagemMural("P0001", "outro_erro")).toBeNull();
+});
+it("mensagemErro usa mensagemMural e o P0002 do pedido tem texto", …);   // nao_encontrado: mural_pedido → "Este pedido de troca não existe mais. Atualize o Mural."
+```
+
+- [ ] **Step 2:** rodar os 3 arquivos → FALHAM.
+- [ ] **Step 3:** implementar. Todos os códigos `mural_troca_*` da Task 14 ganham texto em `mensagemMural` (os que o teste não fixa: `mural_troca_destino_igual` = "A peça já está nesse lançamento."; `mural_troca_ja_decidida` = "Este pedido já foi decidido ou cancelado. Atualize o Mural."; `mural_troca_motivo_obrigatorio` = "Escreva o motivo da recusa."); `TEXTOS_NAO_ENCONTRADO.mural_pedido`.
+- [ ] **Step 4:** rodar → PASSAM; rodar `tests/unit/perfil-pagina.test.ts`, `tests/unit/lacrado.test.ts`, `tests/unit/mural-peca-sheet-leitor.test.ts`, `tests/unit/mural-dados-hook.test.ts`, `tests/unit/mural-consulta.test.ts`, `tests/unit/mural-quadro-render.test.ts` e `tests/unit/realtime-invalidation-map.test.ts` → PASSAM.
+- [ ] **Step 5: Commit** `feat(mural): pedido de troca de lancamento na peca`. ⚠️ A partir deste commit o quadro lê `mural_pedidos_troca`: sem a `960000` na cópia a prévia mostra o erro de carga (certo: banco antes do site).
+
+### Task 15B: Arrastar a peça para pedir a troca
+
+> Pedido do dono na prévia (21/dez): "ainda não dá para arrastar um card para outro lugar, fica movendo a tela toda". Desenho § 2 (linha "Ajuste do dono na prévia"). Decisões D29–D32.
+
+**Files:**
+- Create: `src/lib/mural/arrasto.ts`, `src/components/mural/MuralTrocaDialog.tsx`
+- Modify: `src/hooks/useVistaQuadro.ts`, `src/components/mural/{MuralQuadro,MuralPeca,MuralFila,MuralBloco,MuralPage}.tsx`
+- Test: `tests/unit/mural-arrasto.test.ts` (puro, relógio falso), `tests/unit/mural-arrasto-quadro.test.ts` (happy-dom; molde: o bloco de ponteiros de `tests/unit/mural-vista.test.ts`, função `ponteiro(el, tipo, x, y, init)`)
+
+**Interfaces:**
+- Consumes (Task 15): `Pega`, `pegaDaPeca`, `AVISO_PEGA`, `DestinoTroca`, `destinosDeTroca`, `mesmoLugar`, `MuralTrocaContext`, `useMuralAcoes().pedirTroca`. Da Parte 1: `ZOOM_MIN_FOTOS` (0,35), `LIMIAR_ARRASTO` (5 px, mouse) e `LIMIAR_ARRASTO_TOQUE` (10 px) do `useVistaQuadro`, `data-mural-peca`, `data-mural-bloco`.
+- Produces:
+
+```ts
+// src/lib/mural/arrasto.ts (puro: sem DOM, sem React; o relógio é injetado)
+export const SEGURAR_TOQUE_MS = 300;                 // no toque, segurar parado este tempo pega a peça
+export const ZOOM_MIN_ARRASTO = ZOOM_MIN_FOTOS;      // abaixo disso a peça não é pega: o arrasto move o quadro (D30)
+export const MARGEM_AUTO = 56;                       // px da borda da janela em que o quadro começa a andar sozinho
+export const VEL_AUTO = 16;                          // px por quadro de animação, encostado na borda
+export type Ponto = { x: number; y: number };        // coordenadas da JANELA do quadro (as mesmas de `local(e)` no hook)
+export function passoAutoScroll(p: Ponto, tela: { w: number; h: number }): Ponto;
+// quanto SOMAR à vista neste quadro: perto da borda esquerda x > 0, da direita x < 0 (idem y); linear de 0 (a 56 px) a 16 (na borda); arredondado
+export type FaseGesto = "nada" | "espera" | "arrastando" | "barrado";
+export type AlvoDoGesto = { pecaId: string; pega: Pega; blocoChave: string | null };
+export type GestoPeca = {
+  fase(): FaseGesto;
+  /** `true` = este ponteiro é do gesto da peça (o hook NÃO começa o arrasto do quadro). `false` com zoom < ZOOM_MIN_ARRASTO. */
+  apertar(e: { id: number; mouse: boolean } & Ponto, alvo: AlvoDoGesto, zoom: number): boolean;
+  /** `true` = consumiu (o quadro não anda). `false` = não é dele OU cedeu agora (toque que andou antes de 300 ms): o hook assume como arrasto do quadro a partir deste ponto. */
+  mover(e: { id: number } & Ponto): boolean;
+  /** `true` = houve arrasto ou aviso (o hook engole o clique). `false` = foi um clique/toque simples (o clique chega à peça e abre o painel). */
+  soltar(e: { id: number } & Ponto): boolean;
+  /** 2º dedo, Escape, `pointercancel`, janela perdeu o foco: larga sem soltar em lugar nenhum. */
+  cancelar(): void;
+  /** O quadro andou (auto-scroll, roda) com o ponteiro parado: recalcula o bloco sob o último ponto. */
+  reavaliar(): void;
+};
+export function criarGestoPeca(o: {
+  blocoSob(p: Ponto): string | null;                           // chave do bloco de lançamento sob o ponto (o hook resolve no DOM)
+  destinoValido(blocoChave: string): boolean;
+  aoPegar(pecaId: string, p: Ponto): void;                      // visual: nasce a sombra
+  aoAndar(p: Ponto, destino: string | null): void;              // visual: a sombra segue; `destino` = bloco VÁLIDO sob o ponteiro (≠ o de origem) ou null
+  aoLargar(): void;                                             // visual: some a sombra e o destaque (sempre, com ou sem pedido)
+  aoSoltar(pecaId: string, blocoChave: string): void;           // soltou sobre um destino válido
+  aoAvisar(pega: Exclude<Pega, "livre">): void;                 // tentou pegar peça que não sai do lugar
+  agendar?(fn: () => void, ms: number): () => void;             // padrão setTimeout/clearTimeout
+}): GestoPeca;
+
+// src/hooks/useVistaQuadro.ts
+export type PecasDoQuadro = { destinoValido(blocoChave: string): boolean; aoSoltar(pecaId: string, blocoChave: string): void; aoAvisar(pega: Exclude<Pega, "livre">): void };
+export function useVistaQuadro(chavePref: string, pecas?: PecasDoQuadro): VistaQuadro & { sombraRef: RefObject<HTMLDivElement | null> };
+
+// MuralPeca: prop nova `pega?: Pega` → escreve `data-mural-pega={pega}` no botão (sem a prop, sem o atributo)
+// MuralQuadro: prop nova `pecas?: PecasDoQuadro` (repassa ao hook)
+// MuralTrocaDialog: { card: MuralCard | null; destino: DestinoTroca | null; onFechar(): void }
+```
+
+**A máquina (`criarGestoPeca`), que os testes do Step 1 fixam:**
+
+| Fase | Acontece | Resultado |
+|---|---|---|
+| nada | `apertar` com zoom ≥ 0,35 | `espera`; no toque agenda `SEGURAR_TOQUE_MS` |
+| espera (mouse) | andou ≥ 5 px | peça `livre` → `arrastando` (`aoPegar`); senão → `barrado` (`aoAvisar` 1 vez) |
+| espera (toque) | andou ≥ 10 px antes dos 300 ms | cede: fase `nada`, `mover` devolve `false` (vira arrastar o quadro) |
+| espera (toque) | 300 ms sem andar 10 px | `livre` → `arrastando`; senão → `barrado` (`aoAvisar`) |
+| arrastando | `mover` / `reavaliar` | `aoAndar(p, destino)`; `destino` = `blocoSob(p)` se ≠ bloco de origem e `destinoValido`, senão `null` |
+| arrastando | `soltar` | com destino → `aoSoltar(pecaId, destino)`; sempre `aoLargar`; devolve `true` |
+| barrado | `mover` | devolve `true` (o quadro NÃO anda neste gesto: é a queixa do dono) ; `soltar` devolve `true` |
+| espera | `soltar` | devolve `false` (clique normal) |
+| qualquer | `cancelar` | `aoLargar` se estava `arrastando`; fase `nada`; nunca `aoSoltar` |
+
+**A costura no `useVistaQuadro` (um árbitro só; nenhum listener novo na peça):**
+- `aoApertar`: com 1 ponteiro, `const el = (e.target as Element).closest("[data-mural-pega]")`; se existe e `pecas` foi passado, chama `gesto.apertar(…, { pecaId: el.getAttribute("data-mural-peca"), pega, blocoChave: el.closest("[data-mural-bloco]")?.getAttribute("data-mural-bloco") ?? null }, vistaRef.current.zoom)`. Devolveu `true` → o ponteiro entra em `ponteiros`, mas `arrasto` fica `null`. **`data-mural-pega` é a marca genérica de "isto não é fundo do quadro"**: a Task 12 (adesivo arrastável) entra pelo mesmo árbitro, nunca com listener próprio.
+- `aoMover`: se `gesto.fase() !== "nada"` chama `gesto.mover`; `true` → `return`; `false` (cedeu) → cria `arrasto = { id, x: p.x, y: p.y, passou: false }` e segue o caminho de hoje. Ao entrar em `arrastando`: `capturar(id)`, `setArrastando(true)`.
+- 2º ponteiro com o gesto vivo: `gesto.cancelar()` e vira pinça, como hoje. `pointercancel`, `keydown` Escape (na `window`, só enquanto `arrastando`) e `blur` da janela: `gesto.cancelar()`.
+- `aoSoltar`: `if (gesto.soltar(…)) moveu = true` (o clique seguinte é engolido pelo mesmo mecanismo de hoje).
+- `contextmenu` no `alvo` com fase ≠ `nada`: `preventDefault` (toque longo no Android/iPad). Acrescentar `[-webkit-touch-callout:none]` à classe da janela.
+- `aoRolar` e os `gesture*`: continuam valendo durante o arrasto; depois de `mudar`, `gesto.reavaliar()`.
+- **Auto-scroll (D32):** enquanto `arrastando`, um `requestAnimationFrame` por quadro: `const d = passoAutoScroll(ultimoPonto, tela)`; se `d` ≠ 0, `mudar({ ...v, x: v.x + d.x, y: v.y + d.y })` e `gesto.reavaliar()`. O laço para em `aoLargar`.
+- `blocoSob(p)` = `document.elementFromPoint(clientX, clientY)?.closest("[data-mural-bloco]")?.getAttribute("data-mural-bloco") ?? null`, só se o elemento está dentro do `alvo` (soltar fora do quadro = `null`).
+- **Visual, direto no DOM (nenhuma peça é redesenhada):** `aoPegar` clona o botão da peça (`cloneNode(true)`, sem `data-mural-peca`, `aria-hidden`) para dentro de `sombraRef` — um `<div>` que o `QuadroComZoom` desenha **irmão da janela, fora do `conteudoRef`** (`pointer-events-none absolute left-0 top-0 z-20`, vazio) — com `transform: translate(<ponteiro − ponto em que pegou>) scale(<zoom>)`, `transform-origin: 0 0`, `opacity .85` e sombra; a peça original ganha `data-mural-arrastando="true"` (classe `data-[mural-arrastando=true]:opacity-40` no `MuralPeca`). `aoAndar` move a sombra e põe `data-mural-destino="true"` no bloco válido sob o ponteiro, tirando do anterior (classe no `MuralBloco`: `data-[mural-destino=true]:ring-2 data-[mural-destino=true]:ring-primary data-[mural-destino=true]:bg-primary/5 rounded-md`). `aoLargar` esvazia `sombraRef` e tira os dois atributos.
+
+**Tela:**
+- `MuralFila` (lê `MuralTrocaContext`): `pega={podePedir ? pegaDaPeca(card, pendente) : undefined}`. Leitor e quem não edita o Planejamento: sem atributo → arrastar sobre a peça move o quadro, como hoje. Vaga, adesivo e foto de referência não têm `data-mural-pega`.
+- `MuralPage` (`AbaQuadro`): `destinos = useMemo(() => destinosDeTroca(dados.faixas), [dados.faixas])` guardado numa `ref`; `pecas` ESTÁVEL (`useMemo` sem dependências, lendo as refs): `destinoValido = (k) => destinosRef.current.has(k)`; `aoAvisar = (pega) => toast.info(AVISO_PEGA[pega], { id: "mural-pega" })` (id fixo: não empilha); `aoSoltar = (pecaId, k)` → acha o card em `entradaRef.current.cards` e o destino no mapa; se faltar um dos dois ou `mesmoLugar(card, destino)`, nada; senão `setSolta({ cardId, destino })`. `<MuralTrocaDialog card destino onFechar />` ao lado do `MuralPecaSheet`. Se o card sumir da leitura com o Dialog aberto, fecha.
+- `MuralTrocaDialog` (criar/confirmar = Dialog; `docs/regras/ui-edicao.md`): título "Pedir troca de lançamento"; a peça (foto por `MuralFoto`, REF, nome); "De: <subcoleção> · <lançamento atual>" e "Para: <subcoleção> · <título do bloco> (<dd/mm>)", com a coleção só quando muda; campo "Motivo (opcional)" (`Textarea`, `maxLength={500}`); frase "A peça só muda de lugar depois que o pedido for aprovado."; botões "Cancelar" e "Enviar pedido" (desabilitado enquanto envia). Enviar → `pedirTroca`; sucesso = toast "Pedido de troca enviado para aprovação." e fecha (a peça ganha a borda vermelha pela releitura); erro = `toast.error(mensagemErro(e, "Não foi possível pedir a troca."))` e o Dialog continua aberto (é aqui que aparece a recusa da Integração, D17).
+- O botão "Mover para outro lançamento" do painel da peça (Task 15) continua igual: é o caminho do teclado e de quem está com o zoom abaixo de 35%.
+- Barra do quadro: o `title` do botão Mover passa a "Arraste o fundo para mover. Arraste uma peça até outro lançamento para pedir a troca. Pinça ou Ctrl/⌘ + roda para aproximar."
+
+- [ ] **Step 1: Testes que falham**
+
+```ts
+// mural-arrasto.test.ts — vi.useFakeTimers(); `g = criarGestoPeca({ blocoSob: () => sob, destinoValido: (k) => validos.has(k), ...espias })`; alvo = { pecaId: "p1", pega: "livre", blocoChave: "A" }
+it("passoAutoScroll", () => {
+  const tela = { w: 1000, h: 600 };
+  expect(passoAutoScroll({ x: 500, y: 300 }, tela)).toEqual({ x: 0, y: 0 });
+  expect(passoAutoScroll({ x: 0, y: 300 }, tela)).toEqual({ x: 16, y: 0 });
+  expect(passoAutoScroll({ x: 1000, y: 300 }, tela)).toEqual({ x: -16, y: 0 });
+  expect(passoAutoScroll({ x: 28, y: 600 }, tela)).toEqual({ x: 8, y: -16 });
+});
+it("mouse: 3 px ainda e espera; 8 px pega a peca; soltar sobre outro bloco valido pede a troca", () => {
+  // apertar({id:1,mouse:true,x:100,y:100}, alvo, 1) → true; mover(103,100) → true, fase "espera", aoPegar 0x
+  // mover(108,100) → fase "arrastando", aoPegar("p1", …) 1x; sob = "B"; mover(300,100) → aoAndar(…, "B")
+  // soltar(300,100) → true; aoSoltar("p1","B") 1x; aoLargar 1x; fase "nada"
+});
+it("soltar no mesmo bloco, em area vazia (null) ou em bloco invalido: nada e pedido, mas o clique e engolido", …);  // aoSoltar 0x, soltar → true, aoAndar recebeu destino null
+it("mouse: apertar e soltar sem andar e um clique (soltar devolve false; nada e chamado)", …);
+it("toque: andou 12 px antes dos 300 ms → cede (mover devolve false, fase nada) e nunca pega", …);
+it("toque: 300 ms parado pega a peca; soltar sem destino nao pede e engole o clique", …);
+it("peca lacrada, lancada ou pendente: aoAvisar 1 vez, aoPegar nunca, mover devolve true (o quadro nao anda)", …);
+it("zoom 0.3: apertar devolve false (abaixo de ZOOM_MIN_ARRASTO)", …);
+it("cancelar no meio do arrasto: aoLargar 1x, aoSoltar nunca; cancelar na espera limpa o timer do toque", …);
+it("reavaliar com o ponteiro parado chama aoAndar com o bloco novo", …);
+// mural-arrasto-quadro.test.ts — happy-dom; monta MuralQuadro com 2 blocos e peças; `document.elementFromPoint` trocado por um espião que devolve o elemento escolhido pelo teste
+it("leitor (sem data-mural-pega): arrastar sobre a peca MOVE o quadro (o transform muda) e nao cria sombra", …);
+it("editor: arrastar a peca NAO move o quadro; nasce a sombra, a peca fica com data-mural-arrastando e o bloco sob o ponteiro com data-mural-destino", …);
+it("editor: soltar sobre o outro bloco chama pecas.aoSoltar(pecaId, chave do bloco) e limpa sombra e atributos; o clique seguinte nao abre o painel", …);
+it("editor: clique simples na peca continua abrindo o painel", …);
+it("editor: arrastar comecando no FUNDO (cabecalho do bloco) continua movendo o quadro", …);
+it("editor: 2o dedo durante o arrasto cancela (sem aoSoltar) e a pinca funciona", …);
+it("editor: Escape durante o arrasto cancela", …);
+it("editor com zoom abaixo de 35%: arrastar sobre a peca move o quadro", …);
+it("peca lacrada: aoAvisar('lacrada') e o transform do quadro nao muda", …);
+it("o arrasto da peca nao redesenha as pecas (contador de render de MuralPeca nao sobe)", …);
+it("MuralTrocaDialog: mostra de → para; Enviar chama mural_pedir_troca com o destino do bloco e o motivo; erro mantem aberto; Cancelar nao chama nada", …);
+it("soltar sobre o bloco em que a peca ja esta (mesmoLugar) nao abre o Dialog", …);
 ```
 
 - [ ] **Step 2:** rodar os 2 arquivos → FALHAM.
-- [ ] **Step 3:** implementar (todos os códigos `mural_troca_*` da Task 14 ganham texto em `mensagemMural`).
-- [ ] **Step 4:** rodar → PASSAM; rodar `tests/unit/perfil-pagina.test.ts`, `tests/unit/lacrado.test.ts` e `tests/unit/mural-peca-sheet-leitor.test.tsx` → PASSAM.
-- [ ] **Step 5: Commit** `feat(mural): pedido de troca de lancamento na peca`.
+- [ ] **Step 3:** implementar na ordem `arrasto.ts` → `useVistaQuadro.ts` → `MuralPeca`/`MuralBloco`/`MuralFila` → `MuralQuadro` → `MuralTrocaDialog` → `MuralPage`.
+- [ ] **Step 4:** rodar → PASSAM; rodar `tests/unit/mural-vista.test.ts`, `mural-quadro-render.test.ts`, `mural-quadro-puro.test.ts`, `mural-troca-tela.test.ts`, `mural-peca-sheet-leitor.test.ts`, `ui-padroes-antidrift.test.ts` (um a um) → PASSAM (o comportamento de zoom, pinça e arrasto do fundo não muda).
+- [ ] **Step 5: Commit** `feat(mural): arrastar a peca para outro lancamento abre o pedido de troca`.
 
 ### Task 16: Aba Aprovações
 
 **Files:**
 - Create: `src/components/mural/MuralAprovacoes.tsx`, `src/hooks/useMuralPedidos.ts`
 - Modify: `src/components/mural/MuralPage.tsx` (contador de pendentes na aba), `src/lib/realtime-invalidation-map.ts` (`"mural-pedidos"`)
-- Test: `tests/unit/mural-aprovacoes.test.tsx`
+- Test: `tests/unit/mural-aprovacoes.test.ts`
 
 **Interfaces:**
+- Consumes (Task 15): `CHAVE_APROVAR_TROCA`, `PedidoTroca`, `pedidoDaLinha`, `useMuralAcoes().decidirTroca`.
 - Produces: `useMuralPedidos(status: "pendente" | "aprovado" | "recusado")` com `queryKey ["mural-pedidos", tenantId, status]`: `mural_pedidos_troca` + embed `modelos(id, nome, ref, ref_auto, versao, fotos_modelo, croqui_url, desenho_tecnico_url, fotos_referencia)`, ordem `pedido_em desc`, por `buscarTodas`. A aba lista TODOS os pedidos da loja (não depende do filtro de coleção do quadro).
 
-Comportamento: desenho 6.4 e o mockup `Aprovacoes.dc.html` (textos de lá). O plano fixa: botões só para `canEdit(CHAVE_APROVAR_TROCA)`; recusar abre Dialog que exige o motivo; aprovar pede confirmação; `aviso = sem_data_no_destino` → toast "Troca aprovada. O lançamento de destino não tem data: a peça ficou com a data que já tinha."
+Comportamento: desenho 6.4 e o mockup `Aprovacoes.dc.html` (textos de lá). O plano fixa: botões só para `canEdit(CHAVE_APROVAR_TROCA)`; recusar abre Dialog que exige o motivo; aprovar pede confirmação; `aviso = sem_data_no_destino` → toast "Troca aprovada. O lançamento de destino não tem data: a peça ficou com a data que já tinha."; pedido sem motivo mostra "sem motivo".
 
 - [ ] **Step 1: Testes que falham**
 
-```tsx
+```ts
 it("sem a permissao nao ha Aprovar nem Recusar", …);
 it("com a permissao: aprovar chama mural_decidir_troca(_aprovar true) depois da confirmacao", …);
 it("recusar sem motivo nao envia", …);
@@ -936,10 +1171,12 @@ it("aviso sem_data_no_destino vira o toast certo", …);
 it("erro de carga mostra Tentar de novo, nao Nenhum pedido", …);
 ```
 
-- [ ] **Step 2:** rodar `tests/unit/mural-aprovacoes.test.tsx` → FALHA.
+- [ ] **Step 2:** rodar `tests/unit/mural-aprovacoes.test.ts` → FALHA.
 - [ ] **Step 3:** implementar.
 - [ ] **Step 4:** rodar → PASSA; rodar `realtime-invalidation-map.test.ts`, `ui-padroes-antidrift.test.ts`, `foto-hierarquia-antidrift.test.ts` → PASSAM.
 - [ ] **Step 5: Commit** `feat(mural): aba Aprovacoes`.
+- [ ] **Step 6 (coordenador): PORTÃO da Parte 3 na prévia 5190.** Com a `940000` e a `960000` aplicadas na cópia (a `950000` ainda não existe), rodar `tests/integration/mural-troca-corrida.test.ts` → PASSA; `npm run build`; anotar o tamanho do Worker (teto 2.950 KiB); subir a prévia. Escrever `docs/superpowers/plans/2026-12-21-mural-roteiro-previa-parte3.md` (molde: o roteiro da Parte 1) e pôr no painel: arrastar uma peça para outro lançamento (mouse e, no celular/tablet, segurando); soltar no mesmo lançamento, no fundo e fora do quadro (nada); arrastar o fundo (move o quadro); peça lacrada, lançada e com pedido (aviso); zoom abaixo de 35% (move o quadro); perto da borda o quadro anda sozinho; pedir pelo botão do painel; cancelar o próprio pedido; aba Aprovações com uma conta com e outra sem a permissão; aprovar (a peça muda de bloco e de data) e recusar; conferir a Auditoria; peça na Integração (recusa ao enviar); leitor. **Perguntas ao dono no roteiro:** as 4 do D30–D32 (ver a tabela de decisões).
+- [ ] **Step 7:** o dono testa. Achado vira tarefa de correção com teste antes de seguir para a Task 9.
 
 ---
 
@@ -951,7 +1188,7 @@ it("erro de carga mostra Tentar de novo, nao Nenhum pedido", …);
 - Create: `docs/regras/mural.md`, `tests/unit/manual-mural.test.ts`
 - Modify: `src/lib/manual/conteudo/criacao.ts` (seções novas em `criacao_planejamento`), `src/lib/auditoria/{areas,verbos,referencias,mascara}.ts` (o que for preciso; D22), `CLAUDE.md` (linha no mapa: `` `/criacao/mural`, `mural_*`, `useCursoresAoVivo` `` → `mural.md` + `planejamento-sheet.md`), `docs/regras/modulos-e-papeis.md` (1 linha: seção `aprovar_troca_lancamento` é comum, o admin concede)
 
-- [ ] **Step 1: Teste que falha** (molde `tests/unit/manual-lacrado-trava-grade.test.ts`): o conteúdo de `criacao_planejamento` tem seções com os títulos "Mural", "Mural: vagas", "Mural: adesivos e fotos de referência", "Mural: troca de lançamento"; o texto cita "Aprovar troca de lançamento", "lacrada", "lançada" e "Integração"; não cita nenhum item cancelado.
+- [ ] **Step 1: Teste que falha** (molde `tests/unit/manual-lacrado-trava-grade.test.ts`): o conteúdo de `criacao_planejamento` tem seções com os títulos "Mural", "Mural: vagas", "Mural: adesivos e fotos de referência", "Mural: troca de lançamento"; o texto cita "arrastar a peça" (segurar e soltar sobre outro lançamento abre o pedido; no celular, segurar a peça antes de arrastar; abaixo de 35% de zoom o arrasto move o quadro), "Aprovar troca de lançamento", "lacrada", "lançada" e "Integração"; não cita nenhum item cancelado.
 - [ ] **Step 2:** rodar `tests/unit/manual-mural.test.ts` → FALHA. (O teste do Step 1 exige também uma seção "Mural: fotos de referência" que cite ordenar, esconder do Mural, mostrar de novo, excluir foto subida e Salvar.)
 - [ ] **Step 3:** escrever o Manual (linguagem do usuário) e `docs/regras/mural.md` (até 8 KB: o que é, hierarquia, quem vê/edita/aprova, as 5 tabelas e as RPCs com os códigos de recusa, a janela das fotos de referência (ordem vale para todos; esconder foto de card × excluir foto subida; nada grava antes do Salvar; upload em WebP; D23–D27), D7 a D13 deste plano, a tabela de impacto cruzado, ordem de ida e volta das 3 migrations, testes).
 - [ ] **Step 4:** Auditoria legível: registrar as 4 tabelas com `fn_audit` (`mural_vagas`, `mural_adesivos`, `mural_referencias`, `mural_referencias_arranjo`) e a ação nomeada do salvar das referências (D27) e a entidade "Mural" onde a tela de Auditoria nomeia área, tabela e verbo (`src/lib/auditoria/areas.ts`, `verbos.ts`, `referencias.ts`; o precedente de `lancamento_opcoes` está em `mascara.ts`: conferir que o anti-drift da lista de números continua passando sem acrescentar `x`, `y`, `rev` — D22); rodar os `tests/unit/auditoria-*.test.ts` (um a um) → PASSAM.
@@ -963,7 +1200,7 @@ it("erro de carga mostra Tentar de novo, nao Nenhum pedido", …);
 - [ ] **Step 1:** `npm run build`, `npx tsc --noEmit`, `npm run lint` nos arquivos novos; tamanho do Worker abaixo de 2.950 KiB (anotar o número).
 - [ ] **Step 2:** suíte inteira com `DATABASE_URL` local (`npm test`), antes e depois de o coordenador aplicar as 3 migrations na cópia; comparar com a linha de base da branch: nenhuma falha nova.
 - [ ] **Step 3:** com as migrations na cópia, rodar `tests/integration/mural-vagas-corrida.test.ts` e `mural-troca-corrida.test.ts` → PASSAM.
-- [ ] **Step 4 (coordenador):** "rode o debugger em Mural" (porta 5199, loja descartável). Cenários mínimos: 3 pessoas no mesmo quadro (setas, adesivo de um aparecendo para os outros); duas clicando na mesma vaga; pedir troca enquanto outra pessoa muda o lançamento pelo Sheet; aprovar enquanto o OTB renomeia a subcoleção; leitor; módulo Criação desligado; comprado (PA/PI); card lacrado, lançado e na Integração; coleção com mais de 1.000 cards.
+- [ ] **Step 4 (coordenador):** "rode o debugger em Mural" (porta 5199, loja descartável). Cenários mínimos: 3 pessoas no mesmo quadro (setas, adesivo de um aparecendo para os outros); duas clicando na mesma vaga; pedir troca (pelo botão e ARRASTANDO a peça) enquanto outra pessoa muda o lançamento pelo Sheet; arrastar a peça com mouse e com toque (segurar), soltar no mesmo lançamento/no fundo/fora do quadro, leitor arrastando sobre a peça; aprovar enquanto o OTB renomeia a subcoleção; leitor; módulo Criação desligado; comprado (PA/PI); card lacrado, lançado e na Integração; coleção com mais de 1.000 cards.
 - [ ] **Step 5:** cada falha confirmada vira tarefa de correção com teste; só segue com todas resolvidas (regra do dono).
 
 ### Task 19: Kit de deploy do Mural
@@ -979,7 +1216,7 @@ it("erro de carga mostra Tentar de novo, nao Nenhum pedido", …);
 
 ### Task 20: Prévia final 5190 e liberação
 
-- [ ] **Step 1:** escrever `savepoints/deploy-mural/kit/roteiro-previa-5190.md` para o dono: tudo do roteiro da Parte 1 + criar vaga e virar card (novidade, repetição, ocupando vaga do plano), ficar no Mural × ir para o Plan. Tecido, adesivo (colar, editar, outra pessoa não apaga), subir e tirar foto de referência, duas abas com setas, pedir troca (mesma coleção e outra coleção), aprovar e recusar com uma conta com e outra sem a permissão, conferir a Auditoria, peça lacrada/lançada/na Integração. Avisos que o dono precisa ler: (a) quando a troca de um comprado é aprovada, o produto muda junto de coleção/subcoleção na tela de Produto Acabado/Importado (pelo Sheet continua não mudando, como hoje) — o dono confirma se é isso; (b) ninguém aprova troca até o admin dar a permissão "Aprovar troca de lançamento".
+- [ ] **Step 1:** escrever `savepoints/deploy-mural/kit/roteiro-previa-5190.md` para o dono: tudo do roteiro da Parte 1 + criar vaga e virar card (novidade, repetição, ocupando vaga do plano), ficar no Mural × ir para o Plan. Tecido, adesivo (colar, editar, outra pessoa não apaga), subir e tirar foto de referência, duas abas com setas, pedir troca pelo botão e arrastando a peça (mesma coleção e outra coleção), aprovar e recusar com uma conta com e outra sem a permissão, conferir a Auditoria, peça lacrada/lançada/na Integração. Avisos que o dono precisa ler: (a) quando a troca de um comprado é aprovada, o produto muda junto de coleção/subcoleção na tela de Produto Acabado/Importado (pelo Sheet continua não mudando, como hoje) — o dono confirma se é isso; (b) ninguém aprova troca até o admin dar a permissão "Aprovar troca de lançamento".
 - [ ] **Step 2 (coordenador):** aplicar as 3 migrations na cópia, subir a prévia 5190 e pôr o roteiro no painel.
 - [ ] **Step 3:** o dono aprova a prévia. **O deploy em produção só acontece com a liberação explícita do dono para este deploy**, na hora que ele marcar; o coordenador roda o kit (Passo 0 → backup → ida → portão do site → `wrangler deploy` → conferências).
 - [ ] **Step 4:** no dia do deploy, trocar "em construção" por "no ar" em `docs/regras/mural.md` e atualizar o `handoff.md`.
