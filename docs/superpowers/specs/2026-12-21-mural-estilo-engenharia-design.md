@@ -2,7 +2,7 @@
 
 **Data:** 21/dez/2026 · **Pedido do dono:** 16/dez (antecipado em 21/dez para logo depois do Deploy D) · **Pasta:** `plm-pcp/.claude/worktrees/mural` (branch `mural/integra`, nasce do código no ar = Deploy D `0964ce7a`)
 **Mockup aprovado nas conversas:** claude.ai/artifact/5tRNLZbuEAompJp6QBoL7D (abas Quadro e Aprovações) · referências visuais: `PLM + Criação/referencias/mural-estilo-engenharia/` (5 imagens)
-**Situação:** RASCUNHO para o dono aprovar. Marcação: **[dono]** = decidido pelo dono; **[Claude]** = decisão minha, o dono pode corrigir; **[construtor]** = fica a critério de quem construir.
+**Situação:** RASCUNHO para o dono aprovar (revisão de construtor feita em 21/dez; decisões dela marcadas [Claude]). Marcação: **[dono]** = decidido pelo dono; **[Claude]** = decisão minha, o dono pode corrigir; **[construtor]** = fica a critério de quem construir.
 
 ---
 
@@ -24,6 +24,8 @@ Sucesso = a equipe de Estilo abre o Mural e enxerga a coleção como enxergaria 
 **Não-objetivos (agora)**
 - "Releitura" como 3º grupo: fica de fora até o dono definir o que é. **[dono]**
 - Presença com seta nas outras telas (só deixar o componente pronto para reuso).
+- "Entrega das fichas" e "Lacre das peças" por lançamento (aparecem na foto de referência; não existem no banco). **[Claude]**
+- Amostra de cor do tecido na cabeça da fila. **[Claude]**
 - Editar campos do card pelo Mural (nome, preço, grade etc.): isso continua no Sheet do Planejamento. O Mural só lê o card, cria card pela vaga e pede troca de lançamento. **[Claude]**
 
 **Anti-objetivos (seria fracasso mesmo funcionando)**
@@ -53,7 +55,8 @@ Sucesso = a equipe de Estilo abre o Mural e enxerga a coleção como enxergaria 
 ## 5. Como o quadro se organiza (o que a tela mostra)
 
 ### 5.1 Lugar no sistema
-- Rota nova `/criacao/mural`, item "Mural" no menu de Estilo & Engenharia (`src/lib/nav.ts`, `permissions-catalog.ts`). **[Claude]**
+- Rota nova `/criacao/mural` (arquivo flat `criacao.mural.tsx`), item "Mural" no menu de Estilo & Engenharia. O menu hoje é montado por chave de página (`app-sidebar.tsx:168-169`, `nav.ts:48-55`); para cumprir "vê quem vê o Planejamento" sem permissão nova, o item é um link especial que aparece quando `canView('criacao_planejamento')`, e a rota usa `<RequirePermission page="criacao_planejamento">`. **[Claude]**
+- Módulo: só `criacao`. Coleções dos dois tipos entram (`poder_venda`, cuja data do lançamento está em `colecao_subcolecoes.datas_semanas`, e `orcamento`, cuja data está em `colecao_semanas.data`), unidas como já faz `BulkEditDialog.tsx:65-79`. Loja sem OTB (coleção só em texto, sem subcoleção estruturada) e card só com `colecao` em texto: entram agrupados pelo texto, com subcoleção pelo texto do card. **[Claude]**
 - **Quem vê:** quem já vê o Planejamento de Produto (permissão da página `criacao_planejamento`; sem página nova de permissão). **[dono]**
 - **Quem edita** (vaga, adesivo, foto de referência, pedido de troca): quem pode editar o Planejamento (`canEdit` de `criacao_planejamento`). Leitor vê tudo e não altera nada. **[dono]**
 - Abas: **Quadro** e **Aprovações** (mockup). **[dono]**
@@ -61,20 +64,20 @@ Sucesso = a equipe de Estilo abre o Mural e enxerga a coleção como enxergaria 
 ### 5.2 Hierarquia automática **[dono]**
 Filtro de coleção no topo (uma ou mais; o mockup mostra FALL 27 e WINTER 27 lado a lado como faixas).
 1. **Faixa da coleção** (nome).
-2. **Painel da subcoleção** (`modelos.subcolecao` × `colecao_subcolecoes.nome`), com o **mês** e as **fotos de referência** em cima (5.4). Ordem = `colecao_subcolecoes.ordem`.
-3. **Bloco do lançamento** = `modelos.semana` (número guardado em texto, '1', '2'…), exibido com o NOME configurável da loja (`lancamento_opcoes`, helpers em `src/lib/lancamentos-opcoes.ts`; o padrão é "1".."5"). Título "Lançamento <nome>" e a data do lançamento = `colecao_subcolecoes.datas_semanas[semana]` quando houver. **[dono: "Lançamento 1, 2"]**
+2. **Painel da subcoleção** (`modelos.subcolecao` × `colecao_subcolecoes.nome`), com o **mês** e as **fotos de referência** em cima (5.4). O mês sai das datas dos lançamentos da subcoleção (ex.: 18/02 e 04/03 → "FEVEREIRO & MARÇO"); sem datas, sem mês. **[Claude]** Ordem = `colecao_subcolecoes.ordem`. **Todas as subcoleções da coleção aparecem, mesmo vazias**, e todos os lançamentos de `semanas[]`, mesmo sem peça, para dar lugar às vagas (como na parede, que tem espaços vazios). **[Claude]**
+3. **Bloco do lançamento** = `modelos.semana` (número guardado em texto, '1', '2'…), exibido com o NOME configurável da loja (`lancamento_opcoes`, helpers em `src/lib/lancamentos-opcoes.ts`; o padrão é "1".."5"). Título "Lançamento <nome>" e a data do lançamento = `coalesce(datas_semanas->>semana, colecao_subcolecoes.data_lancamento)` (mesmo critério do servidor em `20260716200000_pv_ajustes.sql:198`; coleção `orcamento`: `colecao_semanas.data`). **[dono: "Lançamento 1, 2"]**
 4. Dentro do lançamento, dois grupos: **NOVIDADES** (`versao` = 1 ou vazia, verde) e **REPETIÇÕES** (`versao` ≥ 2, vermelho). **[dono]**
-5. Dentro de cada grupo, **uma fila por tecido** = Tecido 1 do card (`modelo_tecidos` com `tipo='tecido'` e `numero=1`; helper `src/lib/tecido-principal.ts`), com o nome do tecido. Ordem das filas: alfabética pelo nome do tecido. **[Claude]**
-6. Na fila, as peças (ordem: REF crescente, depois nome) e, no fim, o botão tracejado **"+ vaga"** e as vagas daquela fila (5.5).
+5. Dentro de cada grupo, **uma fila por tecido** = Tecido 1 do card (`modelo_tecidos` com `tipo='tecido'` e `numero=1`; helper `src/lib/tecido-principal.ts`), com o nome do tecido (sem amostra de cor: `artigos` não tem foto; o quadradinho do mockup sai). Ordem das filas: alfabética pelo nome do tecido. **Comprados (PA/PI) não têm Tecido 1** (na cópia local, 321 de 754 cards): ficam em filas próprias **"Acabado"** e **"Importado"** depois das filas de tecido, no mesmo lançamento e grupo, como o dono decidiu ("junto, nos mesmos lançamentos"). **[Claude]**
+6. Na fila, as peças (ordem: REF crescente, depois nome) e, no fim, o botão tracejado **"+ vaga"** e as vagas daquela fila (5.5). Cada grupo (Novidades/Repetições) também tem um "+ vaga" com seletor de tecido, para a 1ª peça de um tecido que ainda não tem fila. **[Claude]**
 
-**Casos sem dado** **[Claude]**: card sem subcoleção → painel "Sem subcoleção" no fim da faixa; sem lançamento → bloco "Sem lançamento" no fim do painel; sem Tecido 1 → fila "Sem tecido" no fim do grupo. Nada some do quadro por falta de dado.
+**Casos sem dado** **[Claude]**: card sem subcoleção → painel "Sem subcoleção" no fim da faixa; card com subcoleção que não existe mais na coleção (2 na cópia local) → painel com o nome do card e um aviso "subcoleção não cadastrada"; sem lançamento → bloco "Sem lançamento" no fim do painel (inclui 90 PA e os 9 PI locais); lançamento fora de `semanas[]` (19 locais) → bloco próprio com aviso; interno sem Tecido 1 → fila "Sem tecido" no fim do grupo. Nada some do quadro por falta de dado.
 
-**Quais cards entram** **[Claude, conferir com o dono]**: todos os cards (`modelos`) das coleções filtradas, inclusive lacrados e lançados; **cards reprovados/cancelados ficam de fora** (mesmo critério que o Planejamento usa para esconder; o construtor confirma qual é o campo). Comprados entram junto: `origem='revenda'` = **PA**, `origem='importado'` = **PI**, `origem='interno'` = **INT**. **[dono]**
+**Quais cards entram** **[Claude]**: todos os cards (`modelos`) das coleções filtradas, inclusive lacrados e lançados. **Reprovados ficam de fora** pelo predicado único `src/lib/reprovado.ts` (o mesmo do Plan. Tecido, OTB e Dashboards, `docs/regras/kanban.md:138`; cobre os `status_desenvolvimento='cancelado'`), com um interruptor "Mostrar reprovados" no cabeçalho. (O Planejamento em si não esconde; mostra selo.) Comprados entram junto: `origem='revenda'` = **PA**, `origem='importado'` = **PI**, `origem='interno'` = **INT**. **[dono]**
 
 ### 5.3 A peça **[dono]**
 - Foto pela hierarquia (`fotoPrincipal`), com a fonte da foto discreta no canto inferior direito (mockup).
 - Tag de origem no canto **superior esquerdo**: INT (navy), PA (marrom `#8a4b0f`), PI (roxo `#5b2a86`) — cores vão para `chart-colors.ts`/tokens conforme `ui-edicao.md`.
-- REF (destaque amarelo), "Lanç. dd/mm" (`modelos.data_lancamento`) e "Lacre dd/mm" (`lacrado_em`) ou "sem lacre".
+- REF (destaque amarelo), "Lanç. dd/mm" (`modelos.data_lancamento`; se já houver `data_lancamento_real`, mostra a real com o selo "real") **[Claude]** e "Lacre dd/mm" (`lacrado_em`) ou "sem lacre".
 - Selo ↻ vN nas repetições.
 - **Borda vermelha** = existe pedido de troca pendente para essa peça.
 - Interruptor "Mostrar datas nas peças" no cabeçalho (mockup). **[dono]**
@@ -88,9 +91,10 @@ Filtro de coleção no topo (uma ou mais; o mockup mostra FALL 27 e WINTER 27 la
 ### 5.5 Vagas (peças que ainda não existem) **[dono]**
 - "+ vaga" no fim de cada fila cria uma vaga ali: guarda coleção, subcoleção, lançamento, Novidade/Repetição e tecido da fila, e um nome provisório opcional.
 - A vaga **não** entra no Plan. Tecido, OTB, estoque nem custo. Existe só no Mural.
-- Clicar na vaga: Dialog "Deseja criar este card?" → se sim, cria o card com coleção, subcoleção, lançamento e Tecido 1 da vaga (versão 1 se Novidade; em Repetição pergunta de qual card é a repetição — **[Claude]**), apaga a vaga e mostra "Card criado. Deseja ir para o Plan. Tecido agora?" com **Ficar no Mural** / **Ir para o Plan. Tecido**. Nunca navega sem o sim.
+- Clicar na vaga: Dialog "Deseja criar este card?" → se sim, cria o card com coleção, subcoleção, lançamento e Tecido 1 da vaga, apaga a vaga e mostra "Card criado. Deseja ir para o Plan. Tecido agora?" com **Ficar no Mural** / **Ir para o Plan. Tecido**. Nunca navega sem o sim.
+- **Como o card nasce** **[Claude]**: **Novidade** = card novo pelo mesmo `_core` do servidor que o Plan. Tecido usa para criar card a partir de vaga (`_plan_tecido_criar_card_core`: insumos padrão da loja + Tecido 1 por `_e1_card_gravar_do_plano`), acrescentando `semana` e `versao=1`; nome = nome provisório da vaga ou "Novo — <tecido>". **Repetição** = o Dialog pede o card base e usa o **Duplicar** que já existe (copia a ficha, `versao` N+1, `modelo_base_id`; `planejamento-sheet.md` §versão), gravando coleção/subcoleção/lançamento da vaga. Vaga só nas filas de tecido (interno); comprados nascem pelas telas de Produto Acabado/Importado, como hoje.
 - Excluir vaga: quem criou ou admin. **[Claude]**
-- **Vagas do Plan. Tecido** (`plan_tecido_slots` sem card): **não aparecem no Mural**, mas **podem ser usadas quando se cria o card pelo Mural** **[dono, 21/dez]**. Forma **[Claude]**: no Dialog "Deseja criar este card?", se existir vaga do Plan. Tecido sem card na mesma coleção e com o mesmo tecido (via a linha do plano, `linha_ref_id`), aparece a escolha "Ocupar a vaga do Plan. Tecido: <nome/posição>" ou "Criar sem usar vaga do plano" (padrão = ocupar a 1ª, se houver só uma). Ocupar = o card novo é ligado àquela vaga (`plan_tecido_slots.modelo_id`), pelo mesmo caminho que o Plan. Tecido usa hoje para criar card a partir da vaga — o construtor acha e reaproveita esse caminho, sem regra duplicada.
+- **Vagas do Plan. Tecido** (`plan_tecido_slots` sem card): **não aparecem no Mural**, mas **podem ser usadas quando se cria o card pelo Mural** **[dono, 21/dez]**. Forma **[Claude]**: no Dialog "Deseja criar este card?", se existir vaga do Plan. Tecido sem card na mesma coleção e com o mesmo tecido (via a linha do plano, `linha_ref_id`), aparece a escolha "Ocupar a vaga do Plan. Tecido: <nome/posição>" ou "Criar sem usar vaga do plano" (padrão = ocupar a 1ª, se houver só uma). Ocupar = o card novo nasce ligado àquela vaga (`plan_tecido_slots.modelo_id`) pelo `_plan_tecido_criar_card_core`. Atenção ao modelo do Plan. Tecido: a árvore é coleção → `plan_tecido_linhas.sub_id` (subcoleção) → linha → vaga, com o tecido em `plan_tecido_materiais`; a vaga do plano não tem lançamento nem versão. **Sem vaga do plano escolhida:** o construtor confere se o Plan. Tecido mostra card sem vaga (`EditarMixDialog.tsx:76` sugere que sim); se não mostrar, o botão "Ir para o Plan. Tecido" não aparece para esse card.
 
 ### 5.6 Adesivos **[dono]**
 - Ferramenta "Adesivo" (mockup): clica no quadro, escreve, escolhe a cor.
@@ -103,7 +107,7 @@ Filtro de coleção no topo (uma ou mais; o mockup mostra FALL 27 e WINTER 27 la
 
 ### 5.8 Presença ao vivo **[dono]**
 - Seta + nome de cada pessoa que está no Mural da mesma coleção, como na imagem de referência.
-- Construída como peça reutilizável: hook `useCursoresAoVivo` + componente `<CursoresAoVivo>`, sobre o mesmo canal de presença por página que o Planejamento já usa (`useColabPresencaPagina`, canal `colab-canvas:mural:<tenant>:<coleção>`), mandando a posição do ponteiro **em coordenadas do quadro** (não da tela), por broadcast, no máximo ~20 vezes por segundo; some depois de alguns segundos parado ou quando a pessoa sai. **[Claude]**
+- Construída como peça reutilizável: hook `useCursoresAoVivo` + componente `<CursoresAoVivo>`, num **canal próprio** `colab-cursor:mural:<tenant>` (o `useColabPresencaPagina` só trafega `campoFocado` e derruba outro canal com o mesmo nome, `:71-72`). A posição vai **ancorada como os adesivos** (painel da subcoleção + deslocamento), para cair no lugar certo mesmo que cada pessoa tenha filtros ou zoom diferentes; quem não está vendo aquele painel não vê a seta. Por broadcast, no máximo **~8 vezes por segundo** por pessoa (para não esbarrar no limite de mensagens do Supabase, que também atende o `tenant-sync`); some depois de alguns segundos parado ou quando a pessoa sai. **[Claude]**
 - O quadro também se atualiza ao vivo quando alguém cria vaga, cola adesivo, pede ou decide troca (via `useRealtimeInvalidation`, incluindo as tabelas novas). **[Claude]**
 
 ## 6. Banco (tabelas e funções novas)
@@ -111,24 +115,27 @@ Filtro de coleção no topo (uma ou mais; o mockup mostra FALL 27 e WINTER 27 la
 Todas com `tenant_id`, RLS por loja, RPC = wrapper + `_core`, módulo `criacao` exigido, Auditoria em toda gravação. Nomes são proposta. **[Claude; o construtor pode ajustar nomes]**
 
 ### 6.1 `mural_vagas`
-`id, tenant_id, colecao_id, subcolecao (texto, como em modelos), semana (texto), grupo ('novidade'|'repeticao'), artigo_id (tecido, opcional), nome_provisorio, criado_por, criado_por_nome, criado_em`. RPCs: `mural_criar_vaga`, `mural_excluir_vaga`, `mural_vaga_virar_card` (cria o card e apaga a vaga na mesma transação).
+`id, tenant_id, colecao_id, subcolecao_id (FK `colecao_subcolecoes`, ON DELETE SET NULL → vai para "Sem subcoleção"), semana (texto), grupo ('novidade'|'repeticao'), artigo_id (tecido, opcional), nome_provisorio, criado_por, criado_por_nome, criado_em`. RPCs: `mural_criar_vaga`, `mural_excluir_vaga`, `mural_vaga_virar_card` (cria o card e apaga a vaga na mesma transação).
 
 ### 6.2 `mural_adesivos`
-`id, tenant_id, colecao_id, subcolecao_id (nulo = faixa da coleção), x, y (relativos ao painel), texto, cor, autor_id, autor_nome, criado_em, atualizado_em, rev`. RPCs: `mural_salvar_adesivo` (cria/edita; edição só do autor ou admin; `rev` contra edição simultânea, padrão de `colaboracao-e-carga.md`), `mural_excluir_adesivo`.
+`id, tenant_id, colecao_id, subcolecao_id (nulo = faixa da coleção; FK ON DELETE SET NULL), x, y (relativos ao painel), texto, cor, autor_id, autor_nome, criado_em, atualizado_em, rev`. RPCs: `mural_salvar_adesivo` (cria/edita; edição só do autor ou admin; `rev` contra edição simultânea, padrão de `colaboracao-e-carga.md`), `mural_excluir_adesivo`.
 
 ### 6.3 `mural_referencias`
-`id, tenant_id, colecao_subcolecao_id, path (bucket `modelos`, prefixo por loja), enviado_por, enviado_por_nome, criado_em`. Upload pelo padrão `tenantPrefix()` + `sanitizeStorageName()`. RPCs: `mural_adicionar_referencia`, `mural_remover_referencia`.
+`id, tenant_id, colecao_id, colecao_subcolecao_id (FK ON DELETE SET NULL: a foto não some se o OTB apagar a subcoleção; vai para a faixa da coleção), path (bucket `modelos`, prefixo por loja), enviado_por, enviado_por_nome, criado_em`. Upload pelo padrão `tenantPrefix()` + `sanitizeStorageName()`. RPCs: `mural_adicionar_referencia`, `mural_remover_referencia`.
+
+**Subcoleção por id, nunca por texto, nas tabelas novas** (o gatilho `trg_sync_modelo_subcolecao` só propaga renomeação para `modelos`). Antes de criar as FKs, o construtor confere que o salvar do OTB (`salvar_colecao_pv`, que apaga subcoleções) não passa a falhar com erro cru; se falhar, trata antes. **[Claude]**
 
 ### 6.4 `mural_pedidos_troca` (troca de lançamento) **[dono: regras; Claude: forma]**
-`id, tenant_id, modelo_id, de_colecao_id, de_subcolecao, de_semana, para_colecao_id, para_subcolecao, para_semana, motivo, status ('pendente'|'aprovado'|'recusado'|'cancelado'), pedido_por, pedido_por_nome, pedido_em, decidido_por, decidido_por_nome, decidido_em, motivo_decisao`.
+`id, tenant_id, modelo_id, de_colecao_id, de_subcolecao_id, de_subcolecao_nome, de_semana, para_colecao_id, para_subcolecao_id, para_subcolecao_nome, para_semana, motivo, status ('pendente'|'aprovado'|'recusado'|'cancelado'), pedido_por, pedido_por_nome, pedido_em, decidido_por, decidido_por_nome, decidido_em, motivo_decisao`.
 - **No máximo 1 pendente por card** — por gatilho (`enforce`), não por UNIQUE simples em `modelo_id` (regra do embed).
-- `mural_pedir_troca(_modelo_id, _para_colecao_id, _para_subcolecao, _para_semana, _motivo)`: exige editar o Planejamento; **recusa se o card está lacrado** (`modelos.lacrado`) **ou já na Integração** (`integracao_produtos.estado IN ('integravel','integrado')`) com mensagem para reabrir antes **[dono]**; recusa destino igual à origem.
-- `mural_decidir_troca(_pedido_id, _aprovar, _motivo)`: exige a **permissão nova** "Aprovar troca de lançamento" = seção `criacao_planejamento:aprovar_troca_lancamento` no `permissions-catalog.ts`, checada no banco como `fechar_lacrado` (`_pode_editar_preco('<chave>')`, ver `20261231470000_lacrado_colunas_rpcs.sql`) **[dono: permissão dada pelo admin às estilistas]**. Ao aprovar: confere de novo lacre/Integração e que o card ainda está no "de" do pedido (se mudou por outro caminho, recusa com "o card mudou desde o pedido"); grava `colecao_id/colecao`, `subcolecao`, `semana` no card **pelo mesmo caminho de servidor que o Sheet usa** (`salvar_card_planejamento` ou um `_core` comum — o construtor escolhe sem duplicar regra) e **a data de lançamento passa a ser a do destino** (`datas_semanas` do destino; se o destino não tiver data, mantém a do card e avisa) **[dono]**. Auditoria: quem pediu, quem aprovou, de onde para onde **[dono]**.
+- `mural_pedir_troca(_modelo_id, _para_colecao_id, _para_subcolecao, _para_semana, _motivo)`: exige editar o Planejamento; **recusa se o card está lacrado** (`modelos.lacrado`) **ou já na Integração** (`integracao_produtos.estado IN ('integravel','integrado')`) com mensagem para reabrir antes **[dono]**; recusa destino igual à origem. A trava da Integração no banco é por campo (`src/lib/integracao/trava.ts:35-46`), então essa checagem é própria da RPC. **[Claude]**
+- `mural_decidir_troca(_pedido_id, _aprovar, _motivo)`: exige a **permissão nova** "Aprovar troca de lançamento" = seção `criacao_planejamento:aprovar_troca_lancamento` no `permissions-catalog.ts`, **[dono: permissão dada pelo admin às estilistas]**. Por isso é uma seção comum, que **o admin da loja concede** — diferente de `fechar_lacrado`, em que o admin não fura e só super admin ou quem já edita a chave concede (`docs/regras/lacrado.md`). **[Claude, seguindo a fala do dono]** Ao aprovar: confere de novo lacre/Integração e que o card ainda está no "de" do pedido (se mudou por outro caminho, recusa com "o card mudou desde o pedido"); grava `colecao_id/colecao`, `subcolecao`, `semana` no card **pelo mesmo caminho de servidor que o Sheet usa** (`salvar_card_planejamento` ou um `_core` comum — o construtor escolhe sem duplicar regra) e **a data de lançamento passa a ser a do destino** (`coalesce(datas_semanas->>semana, data_lancamento da subcoleção)`; coleção `orcamento`: `colecao_semanas.data`; sem data no destino, mantém a do card e avisa) **[dono]**. `mes_id`/`ano_id`: segue a mesma regra que o Sheet aplica ao trocar de coleção (`ColecaoCampos.tsx:55-56`, só preenche se vazio). **[Claude]** Auditoria: quem pediu, quem aprovou, de onde para onde **[dono]**.
 - Quem pediu pode cancelar o próprio pedido pendente. **[Claude]**
+- **Pedido que ficou velho:** se coleção, subcoleção ou lançamento do card mudarem por outro caminho (Sheet, edição em massa, OTB, Importar — todos continuam sem aprovação, decisão do dono), um gatilho cancela o pedido pendente com o motivo "o card mudou por outro caminho"; assim nunca fica preso. **[Claude]**
 - Aba **Aprovações**: Esperando / Aprovados / Recusados, cada pedido com foto, REF, de → para (com coleção quando muda), quem pediu, quando, motivo e Aprovar/Recusar (só para quem tem a permissão). **[dono]**
 
 ### 6.5 Efeitos de mudar coleção/subcoleção/lançamento de um card (impacto cruzado)
-Hoje o Sheet já muda esses campos; a aprovação faz a mesma coisa, então os efeitos são os de hoje: gatilho `trg_kanban_fila_upd_campos_d` (fila do kanban), Plan. Tecido/OTB (o card passa a contar no plano da outra coleção/lançamento), grade E1 (plano × card), Produto Acabado/Importado espelho (`produto-acabado-importado.md`). **O construtor mapeia cada um antes de escrever** (regra de impacto cruzado; ler `otb-plan-tecido.md`, `grade-e1-plano-x-card.md`, `kanban.md`, `lacrado.md`, `produto-acabado-importado.md`) e lista no plano o que muda em cada tela.
+Hoje o Sheet já muda esses campos; a aprovação faz a mesma coisa, então os efeitos são os de hoje: gatilho `trg_kanban_fila_upd_campos_d` (fila do kanban), Plan. Tecido/OTB (o card passa a contar no plano da outra coleção/lançamento), grade E1 (plano × card), Produto Acabado/Importado espelho (`produto-acabado-importado.md`). Mudanças de estrutura feitas no OTB (renomear, apagar ou renumerar subcoleção/lançamento) também atingem vagas, adesivos, fotos e pedidos do Mural: o construtor define o comportamento de cada um (padrão: vai para "Sem subcoleção"/"Sem lançamento", nada se apaga). **O construtor mapeia cada um antes de escrever** (regra de impacto cruzado; ler `otb-plan-tecido.md`, `grade-e1-plano-x-card.md`, `kanban.md`, `lacrado.md`, `produto-acabado-importado.md`) e lista no plano o que muda em cada tela.
 
 ## 7. Carga e desempenho **[Claude; detalhes ao construtor]**
 - Leitura própria do Mural (`queryKey` própria): cards das coleções filtradas só com as colunas necessárias + Tecido 1 + nomes de tecido + subcoleções + vagas + adesivos + referências + pedidos pendentes. Pode ser uma RPC de leitura `mural_dados(_colecao_ids uuid[])` ou consultas diretas; o construtor escolhe pelo que já existe em `backend-e-camada.md`.
@@ -150,7 +157,11 @@ Construídas e revisadas nessa ordem; vão ao ar **juntas num deploy** (o dono p
 
 ## 10. Decisões do dono sobre as perguntas em aberto (21/dez)
 1. **Vagas do Plan. Tecido no Mural:** não aparecem; podem ser usadas ao criar o card pelo Mural (ver 5.5).
-2. **Troca de lançamento pelo Sheet:** continua sem aprovação, por enquanto. A aprovação vale só para os pedidos feitos no Mural.
+2. **Troca de lançamento pelo Sheet:** continua sem aprovação, por enquanto. A aprovação vale só para os pedidos feitos no Mural — vale também para as outras portas que mudam esses campos hoje (edição em massa `BulkEditDialog.tsx:97-133`, OTB `otb_atribuir_card`/`salvar_colecao_pv`, Importar): é regra da tela do Mural, não trava de banco em `modelos`.
+
+### Em aberto (perguntas 7 e 8 do painel)
+3. **Card já lançado** (`lancado`, inclusive com data de lançamento real) pode ter pedido de troca de lançamento? (Hoje a spec recusa só lacrado e Integração; lacrar não é pré-requisito de lançar.)
+4. **Quem pediu pode aprovar o próprio pedido**, se tiver a permissão?
 
 ## 11. O que fica para o construtor
 Nomes finais de tabelas/RPCs/componentes; estrutura de pastas (`src/components/mural/`); a técnica de zoom/arrastar e de carga preguiçosa; o critério exato de "card reprovado/cancelado" para esconder; como reaproveitar o `_core` do salvar card na aprovação; o formato da RPC de leitura.
