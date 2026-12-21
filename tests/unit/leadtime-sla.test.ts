@@ -508,13 +508,15 @@ describe("LeadtimeSlaTabela · renderização DOM (happy-dom)", () => {
 
     await act(async () => {
       btnExport.click();
-      await new Promise((r) => setTimeout(r, 30));
     });
-
-    expect(writeFileMock).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => {
+      expect(writeFileMock).toHaveBeenCalledTimes(1);
+    }, { timeout: 2000 });
     const [wb, nomeArq] = writeFileMock.mock.calls[0] as [{ SheetNames: string[] }, string];
     expect(wb.SheetNames).toEqual(["SLA por produto", "Resumo por etapa"]);
     expect(nomeArq).toMatch(/^leadtime-sla-\d{8}-\d{4}\.xlsx$/);
-    expect(toastSuccess).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => {
+      expect(toastSuccess).toHaveBeenCalledTimes(1);
+    }, { timeout: 2000 });
   });
 });
