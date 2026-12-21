@@ -5,6 +5,7 @@
 // Usuario COMUM (so o `admin` e tenant_admin) onde o plano pede. Erros P0001 ASCII `prefixo: detalhe`; a corrida (2 conexoes) fica em mural-vagas-corrida.test.ts.
 import { describe, it, expect } from "vitest";
 import type { Client } from "pg";
+import { randomUUID } from "node:crypto";
 import { hasDb, ehBancoLocal, withTx, um, semJwt, TENANT_TESTE } from "./db";
 import { aplicarArquivo } from "./mig-txn";
 import { MURAL_ARQ, MARCA_NEUTRO, aplicaMural, muralViva, semeiaMural, semeiaVagaPlano, chama, erro, sucesso, type CenaMural, type Res } from "./mural-helpers";
@@ -67,6 +68,38 @@ const dia = (col: string) => `to_char(${col}, 'YYYY-MM-DD')`;
 const modulo = (c: Client, chave: string, ligado: boolean) =>
   semJwt(c, () => c.query(`UPDATE public.tenant_config SET modules = coalesce(modules, '{}'::jsonb) || jsonb_build_object($2::text, $3::boolean) WHERE tenant_id = $1`, [T, chave, ligado]));
 const msgDe = (r: Res): string => erro(r).msg;
+
+type CardDupOpts = {
+  colecao?: string;
+  versao?: number;
+  origem?: "interno" | "revenda";
+  /** card de origem (modelo_base_id); `null` = nasceu do zero */
+  base?: string | null;
+  semana?: string | null;
+  /** NOME da subcolecao gravado no card */
+  sub?: string | null;
+  /** criado ANTES da vaga */
+  antigo?: boolean;
+};
+/**
+ * Um card como o que o Duplicar cria no lugar da vaga: interno, versao 2, filho de `k.card` (modelo_base_id), na colecao, semana "2" e subcolecao "A" que o `criar()` usa por padrao, criado AGORA.
+ * `o` troca UM campo por vez para provar cada recusa. `antigo`: o `now()` da txn de teste e o mesmo para tudo (a vaga e este card), entao so retrocedendo o `created_at` ele fica ANTERIOR a vaga.
+ */
+async function cardDuplicado(c: Client, k: CenaMural, o: CardDupOpts = {}): Promise<string> {
+  return semJwt(c, async () => {
+    const r = await um<{ id: string }>(
+      c,
+      `INSERT INTO public.modelos (tenant_id, nome, origem, colecao_id, versao, modelo_base_id, semana, subcolecao, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, CASE WHEN $9::boolean THEN now() - interval '1 day' ELSE now() END) RETURNING id`,
+      [
+        T, `MURAL dup ${randomUUID()}`, o.origem ?? "interno", o.colecao ?? k.colecao, o.versao ?? 2,
+        o.base === undefined ? k.card : o.base, o.semana === undefined ? "2" : o.semana, o.sub === undefined ? "A" : o.sub, o.antigo ?? false,
+      ],
+    );
+    await c.query(`DELETE FROM public.custo_recalculo_fila WHERE modelo_id = $1`, [r.id]);
+    return r.id;
+  });
+}
 
 describe.skipIf(!RODA)("Mural (banco): vagas — criar", () => {
   it("o editor cria a vaga: grava loja, autor, nome do autor e os campos pedidos", async () => {
@@ -438,6 +471,34 @@ describe.skipIf(!RODA)("Mural (banco): vagas do Plan. Tecido (mural_vagas_plano)
     });
   });
 
+  it("D10: forro com 'atende a' escolhido a mao (ou Tecido 2 com ele) tira a vaga do plano da lista e o virar a RECUSA; a vaga sem isso segue valendo e ocupa", async () => {
+    await cena(async (c, k) => {
+      const livre = await semeiaVagaPlano(c, k, { nome: "forro automatico", forro: true, indice: 0 });
+      const ligada = await semeiaVagaPlano(c, k, { nome: "forro ligado a mao", forro: true, indice: 1 });
+      const tecido2 = await semeiaVagaPlano(c, k, { nome: "tecido 2 ligado a mao", indice: 2 });
+      // a escolha feita a mao no Plan. Tecido: a cor do forro atende a 2a cor do Tecido 1 (lista dos ids das variantes de tecido do Tecido 1)
+      const atendeT2 = [tecido2.vts[1]];
+      await semJwt(c, async () => {
+        await c.query(
+          `UPDATE public.plan_tecido_variantes SET atende = $2::jsonb WHERE material_id = (SELECT id FROM public.plan_tecido_materiais WHERE slot_id = $1 AND tipo = 'forro')`,
+          [ligada.slot, JSON.stringify([ligada.vts[1]])],
+        );
+        const m2 = (await um<{ id: string }>(c, `INSERT INTO public.plan_tecido_materiais (tenant_id, slot_id, artigo_id, tipo, numero, consumo, loss_percent, ordem) VALUES ($1, $2, $3, 'tecido', 2, 1, 0, 1) RETURNING id`, [T, tecido2.slot, k.artigo])).id;
+        await c.query(`INSERT INTO public.plan_tecido_variantes (tenant_id, material_id, variante_tecido_id, ordem, multiplicador, grade_total, atende) VALUES ($1, $2, $3, 1, 1, 0, $4::jsonb)`, [T, m2, tecido2.vts[0], JSON.stringify(atendeT2)]);
+      });
+      expect((await lista(c, k.editor, k)).map((x) => x.slot_id)).toEqual([livre.slot]);
+      const id = await vaga(c, k.editor, k);
+      for (const s of [ligada.slot, tecido2.slot]) expect(erro(await virar(c, k.editor, id, s)), s).toEqual({ code: "P0001", msg: "mural_plano_vaga_indisponivel" });
+      // nada mudou: a vaga do Mural fica, a vaga do plano segue sem card e a escolha feita a mao continua la
+      expect(await nVagas(c, "id = $1", [id])).toBe(1);
+      expect((await c.query(`SELECT modelo_id FROM public.plan_tecido_slots WHERE id = ANY($1::uuid[])`, [[ligada.slot, tecido2.slot]])).rows).toEqual([{ modelo_id: null }, { modelo_id: null }]);
+      expect((await um(c, `SELECT pv.atende FROM public.plan_tecido_variantes pv JOIN public.plan_tecido_materiais pm ON pm.id = pv.material_id WHERE pm.slot_id = $1 AND pm.tipo = 'tecido' AND pm.numero = 2`, [tecido2.slot])).atende).toEqual(atendeT2);
+      // a vaga sem isso (forro automatico) continua valendo
+      expect((await virar(c, k.editor, id, livre.slot)).ok).toBe(true);
+      expect(await nVagas(c, "id = $1", [id])).toBe(0);
+    });
+  });
+
   it("vaga numa subcolecao sem nome aparece sem subcolecao; a ordem e a do plano (subcolecao, linha, posicao)", async () => {
     await cena(async (c, k) => {
       const a2 = await semeiaVagaPlano(c, k, { nome: "A segunda", indice: 1 });
@@ -548,18 +609,96 @@ describe.skipIf(!RODA)("Mural (banco): vagas — concluir (Repeticao)", () => {
   it("a Repeticao concluida some e deixa o registro 'criou' na auditoria", async () => {
     await cena(async (c, k) => {
       const id = await vaga(c, k.editor, k, { grupo: "repeticao" });
-      expect((await concluir(c, k.editor, id, k.cardV2)).ok).toBe(true);
+      const card = await cardDuplicado(c, k);
+      expect((await concluir(c, k.editor, id, card)).ok).toBe(true);
       expect(await nVagas(c, "id = $1", [id])).toBe(0);
-      const rows = (await c.query(`SELECT verbo, descricao, user_id, modelo_id FROM public.audit_log WHERE registro_id = $1 AND entidade = 'Mural'`, [k.cardV2])).rows;
+      const rows = (await c.query(`SELECT verbo, descricao, user_id, modelo_id FROM public.audit_log WHERE registro_id = $1 AND entidade = 'Mural'`, [card])).rows;
       expect(rows).toHaveLength(1);
-      expect(rows[0]).toMatchObject({ verbo: "criou", descricao: "Repeticao criada pela vaga do Mural", user_id: k.editor, modelo_id: k.cardV2 });
+      expect(rows[0]).toMatchObject({ verbo: "criou", descricao: "Repeticao criada pela vaga do Mural", user_id: k.editor, modelo_id: card });
     });
   });
 
-  it("recusa P0001 mural_vaga_invalida: card — versao 1, card de outra colecao, de revenda ou inexistente (a vaga fica)", async () => {
+  it("OUTRO editor (que nao criou a vaga) conclui com o card que acabou de duplicar no lugar dela: o autor nao e exigido", async () => {
     await cena(async (c, k) => {
       const id = await vaga(c, k.editor, k, { grupo: "repeticao" });
-      for (const m of [k.card, k.cardV2Outra, k.cardRevendaV2, "0b0b0b0b-0000-4000-8000-0000009499ff"]) {
+      const card = await cardDuplicado(c, k);
+      expect((await concluir(c, k.editor2, id, card)).ok).toBe(true);
+      expect(await nVagas(c, "id = $1", [id])).toBe(0);
+      expect((await um(c, `SELECT user_id FROM public.audit_log WHERE registro_id = $1 AND entidade = 'Mural'`, [card])).user_id).toBe(k.editor2);
+    });
+  });
+
+  it("OUTRO editor com um card v2 ANTIGO (anterior a vaga) = P0001 mural_vaga_invalida: card e a vaga FICA; o card certo depois passa", async () => {
+    await cena(async (c, k) => {
+      const id = await vaga(c, k.editor, k, { grupo: "repeticao" });
+      // `antigo` e igual ao bom em TUDO (base, semana, subcolecao): so o created_at anterior a vaga o recusa
+      const antigo = await cardDuplicado(c, k, { antigo: true });
+      expect(erro(await concluir(c, k.editor2, id, antigo))).toEqual({ code: "P0001", msg: "mural_vaga_invalida: card" });
+      // o v2 da cena (mesma colecao, sem card de origem, sem semana, sem subcolecao) tambem nao e o lugar dela
+      expect(erro(await concluir(c, k.editor2, id, k.cardV2))).toEqual({ code: "P0001", msg: "mural_vaga_invalida: card" });
+      expect(await nVagas(c, "id = $1", [id])).toBe(1);
+      expect(await um(c, `SELECT count(*)::int AS n FROM public.audit_log WHERE entidade = 'Mural' AND registro_id = ANY($1::uuid[])`, [[antigo, k.cardV2]])).toEqual({ n: 0 });
+      expect((await concluir(c, k.editor2, id, await cardDuplicado(c, k))).ok).toBe(true);
+      expect(await nVagas(c, "id = $1", [id])).toBe(0);
+    });
+  });
+
+  it("cada diferenca recusa SOZINHA (o resto igual ao card bom): sem card de origem, outra semana, outra subcolecao, sem subcolecao, sem semana", async () => {
+    await cena(async (c, k) => {
+      const id = await vaga(c, k.editor, k, { grupo: "repeticao", semana: "2", sub: k.subA });
+      const diferentes: [string, CardDupOpts][] = [
+        ["sem modelo_base_id", { base: null }],
+        ["outra semana", { semana: "1" }],
+        ["sem semana", { semana: null }],
+        ["semana vazia", { semana: "" }],
+        ["outra subcolecao", { sub: "B" }],
+        ["sem subcolecao", { sub: null }],
+        ["subcolecao vazia", { sub: "" }],
+      ];
+      for (const [quem, o] of diferentes) {
+        expect(erro(await concluir(c, k.editor2, id, await cardDuplicado(c, k, o))), quem).toEqual({ code: "P0001", msg: "mural_vaga_invalida: card" });
+      }
+      expect(await nVagas(c, "id = $1", [id])).toBe(1);
+      // e, de espaco em volta, so o texto conta (btrim): semana " 2 " e subcolecao " A " valem
+      expect((await concluir(c, k.editor2, id, await cardDuplicado(c, k, { semana: " 2 ", sub: " A " }))).ok).toBe(true);
+    });
+  });
+
+  it("vazio = vazio: a vaga sem semana e sem subcolecao aceita o card com semana '' (ha cards assim) e subcolecao vazia ou nula, e recusa o card que TEM semana ou subcolecao", async () => {
+    await cena(async (c, k) => {
+      const id = await vaga(c, k.editor, k, { grupo: "repeticao", semana: null, sub: null });
+      expect(erro(await concluir(c, k.editor2, id, await cardDuplicado(c, k, { semana: "2", sub: null }))).msg).toBe("mural_vaga_invalida: card");
+      expect(erro(await concluir(c, k.editor2, id, await cardDuplicado(c, k, { semana: null, sub: "A" }))).msg).toBe("mural_vaga_invalida: card");
+      expect(await nVagas(c, "id = $1", [id])).toBe(1);
+      expect((await concluir(c, k.editor2, id, await cardDuplicado(c, k, { semana: "", sub: "" }))).ok).toBe(true);
+      const id2 = await vaga(c, k.editor, k, { grupo: "repeticao", semana: null, sub: null });
+      expect((await concluir(c, k.editor2, id2, await cardDuplicado(c, k, { semana: null, sub: null }))).ok).toBe(true);
+    });
+  });
+
+  it("a subcolecao vale pelo nome de AGORA: renomeada, o card com o nome antigo e recusado e o com o nome novo passa; apagada (a vaga fica sem subcolecao), so o card sem subcolecao passa", async () => {
+    await cena(async (c, k) => {
+      const id = await vaga(c, k.editor, k, { grupo: "repeticao" });
+      await semJwt(c, () => c.query(`UPDATE public.colecao_subcolecoes SET nome = 'A2' WHERE id = $1`, [k.subA]));
+      expect(msgDe(await concluir(c, k.editor2, id, await cardDuplicado(c, k, { sub: "A" })))).toBe("mural_vaga_invalida: card");
+      expect((await concluir(c, k.editor2, id, await cardDuplicado(c, k, { sub: "A2" }))).ok).toBe(true);
+      const id2 = await vaga(c, k.editor, k, { grupo: "repeticao", sub: k.subB });
+      await semJwt(c, () => c.query(`DELETE FROM public.colecao_subcolecoes WHERE id = $1`, [k.subB]));
+      expect((await um(c, `SELECT subcolecao_id FROM public.mural_vagas WHERE id = $1`, [id2])).subcolecao_id).toBeNull();
+      expect(msgDe(await concluir(c, k.editor2, id2, await cardDuplicado(c, k, { sub: "B" })))).toBe("mural_vaga_invalida: card");
+      expect((await concluir(c, k.editor2, id2, await cardDuplicado(c, k, { sub: null }))).ok).toBe(true);
+    });
+  });
+
+  it("recusa P0001 mural_vaga_invalida: card — versao 1, card de outra colecao, de revenda ou inexistente, mesmo ligados ao lugar da vaga (a vaga fica)", async () => {
+    await cena(async (c, k) => {
+      const id = await vaga(c, k.editor, k, { grupo: "repeticao" });
+      const ligados = [
+        await cardDuplicado(c, k, { versao: 1 }),
+        await cardDuplicado(c, k, { colecao: k.colecaoOutra }),
+        await cardDuplicado(c, k, { origem: "revenda" }),
+      ];
+      for (const m of [...ligados, k.card, k.cardV2Outra, k.cardRevendaV2, "0b0b0b0b-0000-4000-8000-0000009499ff"]) {
         expect(erro(await concluir(c, k.editor, id, m)), m).toEqual({ code: "P0001", msg: "mural_vaga_invalida: card" });
       }
       expect(await nVagas(c, "id = $1", [id])).toBe(1);
@@ -569,7 +708,7 @@ describe.skipIf(!RODA)("Mural (banco): vagas — concluir (Repeticao)", () => {
   it("vaga de Novidade nao se conclui assim (P0001 mural_vaga_invalida: novidade): ela vira card", async () => {
     await cena(async (c, k) => {
       const id = await vaga(c, k.editor, k, { grupo: "novidade" });
-      expect(erro(await concluir(c, k.editor, id, k.cardV2))).toEqual({ code: "P0001", msg: "mural_vaga_invalida: novidade" });
+      expect(erro(await concluir(c, k.editor, id, await cardDuplicado(c, k)))).toEqual({ code: "P0001", msg: "mural_vaga_invalida: novidade" });
       expect(await nVagas(c, "id = $1", [id])).toBe(1);
     });
   });
@@ -577,11 +716,12 @@ describe.skipIf(!RODA)("Mural (banco): vagas — concluir (Repeticao)", () => {
   it("concluir 2x = P0002 na 2a; leitor e sem login recusados; vaga de OUTRA loja = P0002", async () => {
     await cena(async (c, k) => {
       const id = await vaga(c, k.editor, k, { grupo: "repeticao" });
-      expect(msgDe(await concluir(c, k.leitor, id, k.cardV2))).toContain("sem_permissao_pagina");
-      expect(msgDe(await concluir(c, null, id, k.cardV2))).toContain("Nao autenticado");
-      expect(erro(await concluir(c, k.outraLoja, id, k.cardV2))).toEqual({ code: "P0002", msg: "nao_encontrado: mural_vaga" });
-      expect((await concluir(c, k.editor, id, k.cardV2)).ok).toBe(true);
-      expect(erro(await concluir(c, k.editor, id, k.cardV2))).toEqual({ code: "P0002", msg: "nao_encontrado: mural_vaga" });
+      const card = await cardDuplicado(c, k);
+      expect(msgDe(await concluir(c, k.leitor, id, card))).toContain("sem_permissao_pagina");
+      expect(msgDe(await concluir(c, null, id, card))).toContain("Nao autenticado");
+      expect(erro(await concluir(c, k.outraLoja, id, card))).toEqual({ code: "P0002", msg: "nao_encontrado: mural_vaga" });
+      expect((await concluir(c, k.editor, id, card)).ok).toBe(true);
+      expect(erro(await concluir(c, k.editor, id, card))).toEqual({ code: "P0002", msg: "nao_encontrado: mural_vaga" });
     });
   });
 });

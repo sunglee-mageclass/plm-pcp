@@ -23,11 +23,11 @@ BEGIN
       ('public.mural_criar_vaga(uuid,uuid,text,text,uuid,text)', 'bad18a32841436271b63f4ec08edf1d4', '0c52cfee361b3433594d9dea5ac0b73b'),
       ('public._mural_excluir_vaga_core(uuid)', '82e568da8ccb0654daa217609c70a5df', 'c6febcf845a100d4375dc6da0797b940'),
       ('public.mural_excluir_vaga(uuid)', 'd97c066596cd5f6e0cc3801e98bb0e03', '3ffc97e32b6975fe1c6ab896623d27a8'),
-      ('public._mural_vagas_plano_core(uuid,uuid)', 'cbfb3e56437ecc85791bd1ec7529ae3f', 'd95bcfd3f8374e32a73853be7752c993'),
+      ('public._mural_vagas_plano_core(uuid,uuid)', '1f577a91d6ceadb65dfa12c4a3ba5a76', 'd95bcfd3f8374e32a73853be7752c993'),
       ('public.mural_vagas_plano(uuid,uuid)', 'a4d0f6175038f8cd0f4b64d03c23be3e', 'd97b94695afa14f61375ac6efb15ca48'),
-      ('public._mural_vaga_virar_card_core(uuid,uuid)', 'e977e296e6072f114844987e0476f1fc', 'c0cfebd548b13868cfd1f755fe1f9194'),
+      ('public._mural_vaga_virar_card_core(uuid,uuid)', '84a1709f6e19542637566225066c6059', 'c0cfebd548b13868cfd1f755fe1f9194'),
       ('public.mural_vaga_virar_card(uuid,uuid)', 'fba6f3deefe5c7809183b31cb13acb49', '6e33540a51fa5adfd1e135b2e583bb34'),
-      ('public._mural_vaga_concluir_core(uuid,uuid)', '7c0863f3c9a10750a415df5a4e0ff507', 'e1a12cb40c5e994a1d2265078e43dd39'),
+      ('public._mural_vaga_concluir_core(uuid,uuid)', 'bcd4294a5989f3442d88cffe42a01d47', 'e1a12cb40c5e994a1d2265078e43dd39'),
       ('public.mural_vaga_concluir(uuid,uuid)', '525186a0f5e02a0ab814be86f1e34102', 'de2a88c4a7d8b37ded7d5725e02256f9')
     ) AS f(sig, depois, neutro)
   LOOP

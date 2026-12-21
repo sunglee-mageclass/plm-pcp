@@ -1,5 +1,5 @@
-// MURAL (Parte 2, Tarefa 8) — CORRIDA REAL (2 conexoes, COMMIT de verdade) das vagas do Mural. Mesmo molde do lacrado-corrida.test.ts: cada caso prova QUEM ESPERA QUEM e com que erro termina; a ordem decide
-// pela trava de linha (`mural_vagas FOR UPDATE`, `colecoes FOR KEY SHARE`, a vaga do plano FOR UPDATE) e nada disso aparece num teste de uma conexao so.
+// MURAL (Parte 2, Tarefa 8) — CORRIDA REAL (2 ou 3 conexoes, COMMIT de verdade) das vagas do Mural. Mesmo molde do lacrado-corrida.test.ts: cada caso prova QUEM ESPERA QUEM e com que erro termina; a ordem decide
+// pela trava de linha (`colecoes FOR UPDATE` quando ha vaga do plano, `colecoes FOR KEY SHARE` quando nao ha, `mural_vagas FOR UPDATE`, a vaga do plano FOR UPDATE) e nada disso aparece num teste de uma conexao so.
 //
 //   a) virar x virar (mesma vaga):  A vira o card (sem COMMIT); B tenta virar a MESMA vaga e ESPERA; A da COMMIT; B recebe P0002 nao_encontrado: mural_vaga; existe 1 card so e a vaga sumiu.
 //   b) virar x excluir:             A vira (sem COMMIT); B (o autor) exclui e ESPERA; A da COMMIT; B recebe P0002 (a vaga ja foi levada). Inverso: B exclui (sem COMMIT); A vira e ESPERA; B da COMMIT;
@@ -8,6 +8,9 @@
 //                                   a vaga de B continua viva; existe 1 card so e a vaga do plano aponta para ele.
 //   d) Salvar do Plan. Tecido x virar: B segura `colecoes FOR UPDATE` (como o Salvar do Plan. Tecido); A tenta virar e ESPERA ANTES de segurar qualquer coisa; B da COMMIT; A conclui o card. Sem deadlock.
 //   e) concluir x concluir (Repeticao): A conclui (sem COMMIT); B conclui a MESMA vaga e ESPERA; A da COMMIT; B recebe P0002; a vaga sumiu.
+//   f) clique duplo com vaga do plano, DETERMINISTICO (o ciclo da revisao): B segura a colecao (KEY SHARE de `mural_criar_vaga`, txn aberta); A vira a vaga com a vaga do plano e ESPERA (a 1a trava e `colecoes FOR UPDATE`,
+//      o modo do Salvar do Plan. Tecido, e A ainda nao segurou NADA); B vira a MESMA vaga com a MESMA vaga do plano (a trava sobe de KEY SHARE para FOR UPDATE sem esperar: so ele a segura); B da COMMIT; A recebe P0002.
+//      Com a trava antiga (colecoes FOR KEY SHARE primeiro) A segurava a vaga e a vaga do plano e esperava a KEY SHARE de B na derivacao do criar card, enquanto B esperava a vaga de A: 40P01.
 //   Em NENHUM caso pode haver 40P01 (deadlock).
 //
 // ⚠️ ESTE TESTE EXIGE A MIGRATION 20261231940000_mural_vagas APLICADA DE VERDADE NA COPIA LOCAL (quem aplica e o coordenador, fora do teste, depois da revisao: o teste NUNCA aplica migration). Sem isso ele PULA
@@ -24,6 +27,7 @@ import { aplicaMural, muralViva, chama, sucesso } from "./mural-helpers";
 const T = TENANT_TESTE;
 const PAGINAS = ["criacao_planejamento", "criacao_plan_tecido"];
 const SQL = {
+  criar: `SELECT public.mural_criar_vaga($1::uuid, $2::uuid, $3::text, $4::text, $5::uuid, $6::text) AS r`,
   virar: `SELECT public.mural_vaga_virar_card($1::uuid, $2::uuid) AS r`,
   excluir: `SELECT public.mural_excluir_vaga($1::uuid) AS r`,
   concluir: `SELECT public.mural_vaga_concluir($1::uuid, $2::uuid) AS r`,
@@ -104,22 +108,41 @@ class Cena {
     return { id, nome };
   }
 
-  /** Uma vaga SIMPLES do Plan. Tecido (Tecido 1 = o tecido da cena, 1 cor com 20 pecas): a que as vagas do Mural podem ocupar. Devolve o id da vaga do plano. */
+  /**
+   * Uma vaga SIMPLES do Plan. Tecido (Tecido 1 = o tecido da cena, 1 cor com 20 pecas): a que as vagas do Mural podem ocupar. Devolve o id da vaga do plano.
+   * Pode ser chamada mais de uma vez na rodada: o plano da colecao e unico (uq_plan_tecido_colecao), entao reusa plano, subcolecao e linha e so acrescenta a vaga (slot_index seguinte).
+   */
   async criaVagaPlano(c: Client): Promise<string> {
-    const plano = await c.query(`INSERT INTO public.plan_tecido (tenant_id, colecao_id) VALUES ($1, $2) RETURNING id`, [T, this.colecao]);
-    const ps = (await c.query(`INSERT INTO public.plan_tecido_subcolecoes (tenant_id, plan_id, subcolecao_id, ordem) VALUES ($1, $2, $3, 0) RETURNING id`, [T, plano.rows[0].id, this.sub])).rows[0].id;
-    const ln = (await c.query(`INSERT INTO public.plan_tecido_linhas (tenant_id, sub_id, ordem) VALUES ($1, $2, 0) RETURNING id`, [T, ps])).rows[0].id;
-    const slot = (await c.query(`INSERT INTO public.plan_tecido_slots (tenant_id, linha_ref_id, slot_index, nome) VALUES ($1, $2, 0, $3) RETURNING id`, [T, ln, `${this.marca} vaga plano`])).rows[0].id;
+    const plano =
+      (await c.query(`SELECT id FROM public.plan_tecido WHERE colecao_id = $1`, [this.colecao])).rows[0]?.id ??
+      (await c.query(`INSERT INTO public.plan_tecido (tenant_id, colecao_id) VALUES ($1, $2) RETURNING id`, [T, this.colecao])).rows[0].id;
+    const ps =
+      (await c.query(`SELECT id FROM public.plan_tecido_subcolecoes WHERE plan_id = $1 AND subcolecao_id = $2`, [plano, this.sub])).rows[0]?.id ??
+      (await c.query(`INSERT INTO public.plan_tecido_subcolecoes (tenant_id, plan_id, subcolecao_id, ordem) VALUES ($1, $2, $3, 0) RETURNING id`, [T, plano, this.sub])).rows[0].id;
+    const ln =
+      (await c.query(`SELECT id FROM public.plan_tecido_linhas WHERE sub_id = $1 ORDER BY ordem LIMIT 1`, [ps])).rows[0]?.id ??
+      (await c.query(`INSERT INTO public.plan_tecido_linhas (tenant_id, sub_id, ordem) VALUES ($1, $2, 0) RETURNING id`, [T, ps])).rows[0].id;
+    const indice = (await c.query(`SELECT coalesce(max(slot_index) + 1, 0)::int AS i FROM public.plan_tecido_slots WHERE linha_ref_id = $1`, [ln])).rows[0].i as number;
+    const slot = (await c.query(`INSERT INTO public.plan_tecido_slots (tenant_id, linha_ref_id, slot_index, nome) VALUES ($1, $2, $3, $4) RETURNING id`, [T, ln, indice, `${this.marca} vaga plano ${indice}`])).rows[0].id;
     const mat = (await c.query(`INSERT INTO public.plan_tecido_materiais (tenant_id, slot_id, artigo_id, tipo, numero, consumo, loss_percent, ordem) VALUES ($1, $2, $3, 'tecido', 1, 1.2, 5, 0) RETURNING id`, [T, slot, this.artigo])).rows[0].id;
-    const cor = await this.id(c, `INSERT INTO public.cores (tenant_id, nome) VALUES ($1, $2) RETURNING id`, [T, `${this.marca} cor`], "cores");
-    const vt = await this.id(c, `INSERT INTO public.variantes_tecido (tenant_id, artigo_id, nome_variante, cor_id) VALUES ($1, $2, 'v1', $3) RETURNING id`, [T, this.artigo, cor], "vts");
+    const cor = await this.id(c, `INSERT INTO public.cores (tenant_id, nome) VALUES ($1, $2) RETURNING id`, [T, `${this.marca} cor ${indice}`], "cores");
+    const vt = await this.id(c, `INSERT INTO public.variantes_tecido (tenant_id, artigo_id, nome_variante, cor_id) VALUES ($1, $2, $3, $4) RETURNING id`, [T, this.artigo, `v${indice}`, cor], "vts");
     await c.query(`INSERT INTO public.plan_tecido_variantes (tenant_id, material_id, variante_tecido_id, ordem, multiplicador, grade_total) VALUES ($1, $2, $3, 1, 1, 20)`, [T, mat, vt]);
     return slot;
   }
 
-  /** Um card interno versao 2 da colecao (o `card base` da Repeticao). */
+  /**
+   * Um card interno versao 2 da colecao LIGADO AO LUGAR das vagas desta cena (o que o Duplicar do card faz): filho de um card base (modelo_base_id), na semana '1' e na subcolecao 'A' das vagas de `criaVaga`.
+   * Tem de ser criado DEPOIS da vaga (`created_at >= criado_em`), senao o concluir o recusa (`mural_vaga_invalida: card`).
+   */
   async criaCardV2(c: Client): Promise<string> {
-    return this.id(c, `INSERT INTO public.modelos (tenant_id, nome, origem, colecao_id, versao) VALUES ($1, $2, 'interno', $3, 2) RETURNING id`, [T, `${this.marca} card v2`, this.colecao], "modelos");
+    const base = await this.id(c, `INSERT INTO public.modelos (tenant_id, nome, origem, colecao_id, versao) VALUES ($1, $2, 'interno', $3, 1) RETURNING id`, [T, `${this.marca} card base`, this.colecao], "modelos");
+    return this.id(
+      c,
+      `INSERT INTO public.modelos (tenant_id, nome, origem, colecao_id, versao, modelo_base_id, semana, subcolecao) VALUES ($1, $2, 'interno', $3, 2, $4, '1', 'A') RETURNING id`,
+      [T, `${this.marca} card v2`, this.colecao, base],
+      "modelos",
+    );
   }
 
   /** Ids dos cards que as RPCs criaram (por colecao): anotados ANTES da limpeza apaga-los, para achar a auditoria deles. */
@@ -193,6 +216,14 @@ describe.skipIf(!(hasDb && ehBancoLocal()))("Mural - corrida: ensaio da cena e d
       expect((await chama(c, cena.u.ed2, SQL.excluir, [v2.id])).ok).toBe(true);
       expect((await chama(c, cena.u.ed, SQL.concluir, [v3.id, v2card])).ok).toBe(true);
       expect(sucesso<string>(await chama(c, cena.u.ed, SQL.virar, [v4.id, null]))).toBeTruthy();
+      // o caso f): a mesma pessoa cria uma vaga e, na MESMA txn, vira outra com a 2a vaga do plano (criaVagaPlano reusa plano/linha na 2a chamada)
+      const slot2 = await cena.criaVagaPlano(c);
+      expect(slot2).not.toBe(slot);
+      const v5 = await cena.criaVaga(c, "novidade", cena.u.ed);
+      const nova = sucesso<string>(await chama(c, cena.u.ed2, SQL.criar, [cena.colecao, cena.sub, "1", "novidade", cena.artigo, null]));
+      expect(sucesso<string>(await chama(c, cena.u.ed2, SQL.virar, [v5.id, slot2]))).toBeTruthy();
+      expect((await c.query(`SELECT 1 FROM public.mural_vagas WHERE id = $1`, [nova])).rowCount).toBe(1);
+      expect((await c.query(`SELECT modelo_id FROM public.plan_tecido_slots WHERE id = $1`, [slot2])).rows[0].modelo_id).toBeTruthy();
       // a limpeza (um savepoint por passo: o erro de um nao aborta a txn) deixa NADA da marca
       await cena.registraDerivados(c);
       for (const x of cena.passosDeLimpeza()) {
@@ -364,8 +395,8 @@ descreve(`Mural - corrida REAL (2 conexoes, COMMIT de verdade; migration aplicad
   });
 
   it("e) concluir x concluir (Repeticao): o 2o ESPERA e recebe P0002; a vaga sumiu", async () => {
-    const card = await cena.criaCardV2(dono);
     const v = await cena.criaVaga(dono, "repeticao", cena.u.ed);
+    const card = await cena.criaCardV2(dono); // DEPOIS da vaga: o card tem de ser mais novo que ela
     await A.query("BEGIN");
     sucessoDe(await dispara(A, SQL.concluir, [v.id, card]));
     const pidB = await pidDe(B);
@@ -378,5 +409,31 @@ descreve(`Mural - corrida REAL (2 conexoes, COMMIT de verdade; migration aplicad
     expect({ code: erroDe(rB).code, msg: erroDe(rB).msg }).toEqual({ code: "P0002", msg: "nao_encontrado: mural_vaga" });
     await B.query("ROLLBACK");
     expect(await nVagas(v.id)).toBe(0);
+  });
+
+  it("f) clique duplo COM vaga do plano e outra txn segurando a colecao: sem 40P01 (a 1a trava e colecoes FOR UPDATE); quem esperava recebe P0002 e existe 1 card so", async () => {
+    const slot = await cena.criaVagaPlano(dono);
+    const v = await cena.criaVaga(dono, "novidade", cena.u.ed);
+    // B segura a colecao: criar uma vaga pega colecoes FOR KEY SHARE e a mantem ate o fim da txn (sem COMMIT)
+    await B.query("BEGIN");
+    const nova = sucessoDe(await dispara(B, SQL.criar, [cena.colecao, cena.sub, "1", "novidade", cena.artigo, null]));
+    // A vira a vaga com a vaga do plano e ESPERA a colecao: com a trava nova ainda NAO segurou nada (antes ja segurava a vaga e a vaga do plano e esperava na derivacao)
+    const pidA = await pidDe(A);
+    await A.query("BEGIN");
+    const pA = dispara(A, SQL.virar, [v.id, slot]);
+    expect(await esperaBloqueio(dono, pidA), "o virar com vaga do plano tem de ESPERAR a colecao").toBe(true);
+    // B vira a MESMA vaga com a MESMA vaga do plano: antes disto era o ciclo (A espera a KEY SHARE de B; B espera a vaga de A = 40P01); agora B so sobe a trava e A segue esperando a colecao
+    const rB = await dispara(B, SQL.virar, [v.id, slot]);
+    await B.query(rB.ok ? "COMMIT" : "ROLLBACK");
+    const rA = await pA;
+    await A.query("ROLLBACK");
+    semDeadlock(rB, rA);
+    const card = sucessoDe(rB);
+    expect({ code: erroDe(rA).code, msg: erroDe(rA).msg }).toEqual({ code: "P0002", msg: "nao_encontrado: mural_vaga" });
+    expect(card).toBeTruthy();
+    expect(await nCards(v.nome)).toBe(1);
+    expect(await nVagas(v.id)).toBe(0);
+    expect((await dono.query(`SELECT modelo_id FROM public.plan_tecido_slots WHERE id = $1`, [slot])).rows[0].modelo_id).toBe(card);
+    expect(await nVagas(nova)).toBe(1); // a vaga que B criou na mesma txn foi commitada junto
   });
 });
