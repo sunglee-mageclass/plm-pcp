@@ -4,7 +4,7 @@
 
 **Goal:** a equipe de Estilo abre `/criacao/mural` e vê a coleção como na parede (coleção › subcoleção › lançamento › Novidades/Repetições › fila por tecido), com zoom, adesivos, vagas que viram card, fotos de referência, setas ao vivo e pedido de troca de lançamento com aprovação.
 
-**Architecture:** página React do próprio sistema (caminho A do desenho). Uma função PURA transforma cards + estrutura da coleção em faixas/painéis/blocos/grupos/filas; o quadro é HTML/CSS em fluxo normal dentro de um contêiner com `transform` (zoom e arrastar), então ele "se arruma sozinho". Parte 1 só lê (consultas diretas, sem migration). Partes 2 e 3 criam 4 tabelas `mural_*` com RPC = wrapper + `_core`; a aprovação da troca grava `modelos` por UPDATE direto dentro do `_core` (os gatilhos do card fazem o resto, como no `otb_atribuir_card`).
+**Architecture:** página React do próprio sistema (caminho A do desenho). Uma função PURA transforma cards + estrutura da coleção em faixas/painéis/blocos/grupos/filas; o quadro é HTML/CSS em fluxo normal dentro de um contêiner com `transform` (zoom e arrastar), então ele "se arruma sozinho". Parte 1 só lê (consultas diretas, sem migration). Partes 2 e 3 criam 5 tabelas `mural_*` com RPC = wrapper + `_core`; a aprovação da troca grava `modelos` por UPDATE direto dentro do `_core` (os gatilhos do card fazem o resto, como no `otb_atribuir_card`).
 
 **Tech Stack:** Vite + React + TS, TanStack Router/Query, Tailwind + shadcn, Supabase (Postgres, RLS, Realtime broadcast, Storage), Vitest (unit + integração transacional na cópia local). **Nenhuma dependência nova.**
 
@@ -22,7 +22,7 @@
 - **`RAISE` só ASCII**, no formato `prefixo: detalhe`; a tela traduz em `src/lib/erro-mensagem.ts` (função nova `mensagemMural`, chamada de dentro de `mensagemErro`). Não encontrado = `nao_encontrado: mural_<x>` (P0002) + entrada em `TEXTOS_NAO_ENCONTRADO`.
 - **`_down_drop` varre o texto de todas as funções:** em comentário de função, não citar nome de função, tabela ou coluna que ela não usa.
 - **Tabela nova:** molde `supabase/migrations/20261230100000_lancamento_opcoes.sql` (guardas de dependência, `SET LOCAL lock_timeout = '1500ms'`, `REVOKE ALL … FROM PUBLIC, anon, authenticated` + `GRANT SELECT … TO authenticated`, gatilho `fn_audit`, **`CREATE POLICY` como último comando antes do `COMMIT`**, pós-condições) e os dois inversos dela (`_down` = neutraliza, `_down_drop` = apaga, com `app.confirmo_…`). Policy de SELECT **permissiva** `tenant_id = get_user_tenant_id()` (nenhuma RESTRICTIVE: regra M12 do Realtime). Escrita só pelas RPCs. `ALTER PUBLICATION supabase_realtime ADD TABLE` (a publicação não é `FOR ALL TABLES`).
-- **Subcoleção por id** nas tabelas novas (FK `colecao_subcolecoes`, `ON DELETE SET NULL`). **Nada de `UNIQUE` simples em FK** (regra do embed): unicidade por gatilho + índice plano.
+- **Subcoleção por id** nas tabelas novas (FK `colecao_subcolecoes`, `ON DELETE SET NULL`; única exceção: `mural_referencias_arranjo`, `ON DELETE CASCADE`, D24). **Nada de `UNIQUE` simples em FK** (regra do embed): unicidade por gatilho + índice plano.
 - **Foto:** só `fotoPrincipal`/`useFotoUrl`/`fotosDoModelo` (`src/lib/foto-principal.ts`, `src/hooks/useFotoUrl.ts`). Proibidos os literais de `tests/unit/foto-hierarquia-antidrift.test.ts` (ex.: `fotos[0]`, `fotos_modelo?.[0]`, `.croqui_url ||`).
 - **Coleção pelo rótulo:** todo `select` que lê `modelos.colecao` pede `EMBED_COLECAO` (`colecoes(nome)`) e passa por `comRotuloColecaoLista` (`src/lib/colecao-rotulo.ts`).
 - **Cores:** nenhum hex, `oklch()` ou `hsl()` fora de `src/styles.css`. Tags e adesivos por token novo em `styles.css`, exportado em `src/lib/chart-colors.ts`. Novidades = tom `success`, Repetições = tom `danger` (`TONE_BG`/`TONE_FG`).
@@ -31,6 +31,8 @@
 - **Realtime:** tabela nova que a tela lê entra em `REALTIME_INVALIDATION_TABLES`/`BUSINESS_TABLES` com o token da queryKey **e** na lista esperada de `tests/unit/realtime-invalidation-map.test.ts` (o teste exige `.from("<tabela>")` vivo em `src/`).
 - **Storage:** bucket `modelos`, caminho por `tenantPrefix()` + `sanitizeStorageName()` (`src/lib/storage-tenant.ts`).
 - **Tabela/RPC fora do `types.ts`:** cast `as any`, como o resto do código.
+- **Teste de tela:** sempre `tests/unit/<nome>.test.ts` (NUNCA `.test.tsx`: o `vitest.config.ts` só coleta `*.test.ts`), com `// @vitest-environment happy-dom`, `createElement` e `createRoot` + `act`; o projeto não tem `@testing-library`. Molde: `tests/unit/mural-peca-sheet-leitor.test.ts`. Onde este plano ainda escreve `.test.tsx` (tarefas anteriores a esta regra), leia `.test.ts`.
+- **Nada grava antes do Salvar** (regra do dono): janela que muda dado trabalha em rascunho e grava no Salvar, com `useUnsavedGuard` (`docs/regras/ui-edicao.md`).
 - **Valores do desenho:** rota `/criacao/mural`; abas "Quadro" e "Aprovações"; tags `INT`/`PA` (`#8a4b0f`)/`PI` (`#5b2a86`); datas do clique = `data_desenho_tecnico`, `data_aprovacao`, `data_piloto1`, `lacrado_em`; canal `colab-cursor:mural:<tenant>`; no máximo 8 mensagens de cursor por segundo por pessoa (intervalo 125 ms); meta = coleção de ~300 peças abre em menos de 2 s na prévia.
 
 ## Decisões do plano (o desenho deixou ao construtor, seção 11)
@@ -57,8 +59,14 @@
 | D19 | **CONFIRMADO pelo dono 21/dez (pergunta 9: A).** Card comprado (PA/PI): a aprovação leva o produto espelho junto (`produtos_acabados`/`produtos_importados`: `colecao_id`, `subcolecao`, `semana`) | hoje nenhum produto diverge do card em coleção (0 de 312); sem isso o produto ficaria na coleção antiga na tela dele. O salvar do produto não regrava esses campos no card (conferido), então a troca não se desfaz. **Confirmar com o dono no roteiro** |
 | D20 | Coleção `orcamento`: os lançamentos da subcoleção = `semanas[]` ∪ `colecao_semanas.semana`; lançamentos de `colecao_semanas` sem subcoleção pertencem ao painel "Sem subcoleção" | na cópia as 13 subcoleções de orçamento têm `semanas[]` vazio, e 7 das 15 coleções de orçamento não têm subcoleção |
 | D21 | Repetição: card base só `origem = interno`; a cópia fica na fila do Tecido 1 DELE (o Dialog avisa quando difere do tecido da vaga) | o Duplicar copia o BOM inteiro; comprado nasce pelas telas de Produto Acabado/Importado (desenho 5.5) |
-| D22 | Auditoria: `x`, `y` e `rev` do adesivo ficam fora da lista de números visíveis (`mascara.ts` / função SQL equivalente) | não são informação para quem lê; entrar na lista exigiria trocar função com md5 fixado |
+| D22 | Auditoria: `x`, `y` e `rev` do adesivo e o `rev` do arranjo das fotos de referência ficam fora da lista de números visíveis (`mascara.ts` / função SQL equivalente) | não são informação para quem lê; entrar na lista exigiria trocar função com md5 fixado |
 | D18 | 3 migrations: `20261231940000` (vagas), `…950000` (adesivos + referências), `…960000` (pedidos) | última existente = `20261231930000`; uma por tarefa de banco |
+| D23 | **Fotos de referência (pedidos do dono 21/dez): a janela trabalha em RASCUNHO e grava tudo no Salvar, por UMA RPC atômica `mural_salvar_referencias` com `rev`** (conflito = `P0409`). Substitui `mural_adicionar_referencia`/`mural_remover_referencia` do desenho 6.3 (o desenho 6.3 precisa ser acertado pelo coordenador) | regra do dono "nada grava antes do Salvar"; ordem + esconder + adicionar + excluir num passo só não deixam estado pela metade; `rev` evita que duas pessoas arrumando o mesmo painel se atropelem caladas |
+| D24 | Forma no banco: `mural_referencias` guarda SÓ as fotos subidas; `mural_referencias_arranjo` guarda UMA linha por escopo (coleção + subcoleção) com `ordem text[]` e `escondidas text[]` de caminhos das duas fontes. Foto de card nunca ganha linha e o caminho dela não é validado. No arranjo a subcoleção é `ON DELETE CASCADE` (exceção ao `SET NULL`) | linha por foto daria 30 registros de auditoria e 30 eventos ao vivo por arrasto; com `SET NULL` o arranjo da subcoleção apagada colidiria com o do escopo nulo e poderia travar o salvar do OTB; `UNIQUE` não segura escopo nulo (unicidade por gatilho + índice plano + trava consultiva); foto que sai do card deixa de casar com o caminho e some sem erro |
+| D25 | Escopo sem subcoleção = o painel "Sem subcoleção" da coleção, que passa a aparecer também quando só há foto subida solta. Painel "subcoleção não cadastrada" e coleção só em texto não têm escopo: a janela abre só para olhar | sem id não há onde gravar (mesmo motivo do D7); foto subida de subcoleção apagada no OTB não pode sumir da tela |
+| D26 | WebP: `comprimirImagem` ganha `tipoReserva` (2ª codificação em JPEG quando o navegador devolve outro tipo; canvas sem WebP devolve PNG) e o nome segue o tipo final (`nomeParaTipo`). No Mural só imagem (sem PDF); original que já é menor que o convertido sobe como está; tipo final que o navegador não mostra (ex.: HEIC) é recusado com mensagem | checar só o `blob.type` não bastava: hoje o nome sai sempre `.jpg`; o padrão JPEG 800 px das outras telas não muda |
+| D27 | Auditoria do salvar das referências = UMA ação nomeada (`_audit_acao`, entidade Mural) com o que escondeu, voltou a mostrar, adicionou e removeu; o `fn_audit` das 2 tabelas fica calado só dentro do `_core` (`app.audit_silencio`) | um salvar = um registro legível com autor e hora; escrita por fora da RPC continua auditada |
+| D28 | A Task 12 foi dividida: 12 = adesivos na tela; **12B** = fotos de referência na tela (o plano passa a ter 21 tarefas) | agentes curtos: a janela das referências é uma tela inteira |
 
 ## Impacto cruzado (desenho 6.5) — o que muda em cada tela quando a troca é aprovada
 
@@ -69,7 +77,7 @@
 | Grade E1 | nada é regravado; a comparação plano × card segue a vaga ligada | `grade-e1-plano-x-card.md` |
 | Lacrado, lançado, Integração | pedido e aprovação recusam antes de gravar | `lacrado.md`, `integracao-api.md` |
 | Produto Acabado/Importado | o produto espelho acompanha o card na aprovação (D19); as outras portas (Sheet, edição em massa) seguem como hoje, sem levar o produto (na cópia, 11 de 312 já divergem em subcoleção) | `produto-acabado-importado.md` — confirmar com o dono no roteiro |
-| OTB apaga subcoleção | vagas, adesivos e fotos vão para "Sem subcoleção"/faixa (`SET NULL`); pedido pendente com destino apagado é recusado na aprovação | D12 |
+| OTB apaga subcoleção | vagas, adesivos e fotos subidas vão para "Sem subcoleção"/faixa (`SET NULL`); o arranjo (ordem e escondidas) das fotos daquela subcoleção some (`CASCADE`, D24) e as fotos subidas dela entram no fim do painel "Sem subcoleção"; pedido pendente com destino apagado é recusado na aprovação | D12, D24, D25 |
 | OTB renomeia subcoleção | nada se perde; pedido pendente continua válido | D12 |
 | OTB tira lançamento de `semanas[]` | peças e vagas aparecem no bloco "lançamento fora da lista" | desenho 5.2 |
 | Auditoria | pedido, decisão e cancelamento = `_audit_acao`; o UPDATE do card = `fn_audit` de `modelos` | `auditoria.md` |
@@ -81,6 +89,9 @@
 3. **Renomear subcoleção no OTB com pedido pendente** não cancela o pedido; **apagar a subcoleção de destino** faz a aprovação recusar com mensagem → testes na Task 14.
 4. **Coleção com mais de 1.000 cards** carrega inteira; falha de carga mostra erro e "Tentar de novo", nunca um quadro vazio → testes na Task 3.
 5. **Duas pessoas ao mesmo tempo:** a mesma vaga vira card uma vez só; dois pedidos para a mesma peça deixam 1 pendente → testes nas Tasks 8 e 14.
+6. **Fotos de referência:** esconder uma foto de card NUNCA altera `modelos.fotos_referencia`; foto que saiu do card some do Mural sem erro; nada grava antes do Salvar; duas pessoas arrumando o mesmo painel = a 2ª recebe o aviso de conflito, não sobrescreve → testes nas Tasks 11 e 12B.
+7. **Leitor na janela das referências:** abre, olha e fecha; nenhum controle de escrita, nem arrasto, nem campo de arquivo → teste na Task 12B. As fotos da janela carregam mesmo com o quadro abaixo de 35% de zoom.
+8. **Upload do Mural:** o arquivo vai em WebP (ou JPEG quando o navegador não codifica WebP), com a extensão do tipo final, em `<loja>/mural/<coleção>/`; se o salvar falha, o que subiu é apagado → testes na Task 12B.
 
 ## File Structure
 
@@ -90,20 +101,24 @@ src/lib/mural/organizar.ts        organizarMural (pura) + mesDoPainel, dataDoLan
 src/lib/mural/consulta.ts         buscarMural (consultas) + montarEntradaMural (pura)
 src/lib/mural/vista.ts            zoomNoPonto, caberNaTela, limitarZoom, vista ⇄ pref (puras)
 src/lib/mural/ancora.ts           chave de âncora + conversão ponto ⇄ âncora (puras)
+src/lib/mural/referencias.ts      ordenarReferencias, moverReferencia, rascunho da janela, montarSalvar (puras)
+src/lib/mural/referencias-upload.ts  prepararFotoDoMural (WebP), subirFotoDoMural, apagarFotosDoMural
+src/lib/comprimir-imagem.ts       (existente) + tipoReserva e nomeParaTipo
 src/lib/mural/cursor.ts           criarEmissorCursor, limparCursoresParados (puras)
 src/lib/duplicar-card.ts          duplicarCard (extraído do Sheet)
 src/hooks/useMuralDados.ts        query "mural-dados"
+src/hooks/useMuralAcoes.ts        mutations (vagas, adesivos, salvarReferencias)
 src/hooks/useVistaQuadro.ts       zoom/arrastar + preferência
 src/hooks/useCursoresAoVivo.ts    canal de broadcast reutilizável
 src/components/shared/CursoresAoVivo.tsx   setas + nomes (reutilizável)
 src/components/mural/             MuralPage, MuralCabecalho, MuralQuadro, MuralFaixa, MuralPainel, MuralBloco,
-                                  MuralFila, MuralPeca, MuralFoto, MuralReferencias, MuralPecaSheet, MuralVagaCartao,
+                                  MuralFila, MuralPeca, MuralFoto, MuralReferencias, MuralReferenciasDialog, MuralPecaSheet, MuralVagaCartao,
                                   CriarCardDaVagaDialog, MuralAdesivoNota, MuralTrocaArea, MuralAprovacoes
 src/routes/_authenticated/criacao.mural.tsx
 supabase/migrations/20261231940000_mural_vagas.sql                 (+ rollback _down, _down_drop)
 supabase/migrations/20261231950000_mural_adesivos_referencias.sql  (+ rollback _down, _down_drop)
 supabase/migrations/20261231960000_mural_pedidos_troca.sql         (+ rollback _down, _down_drop)
-tests/unit/mural-*.test.ts(x) · tests/integration/mural-helpers.ts · tests/integration/mural-*.test.ts
+tests/unit/mural-*.test.ts (nunca .tsx) · tests/integration/mural-helpers.ts · tests/integration/mural-*.test.ts
 docs/regras/mural.md · savepoints/deploy-mural/kit/
 ```
 
@@ -499,44 +514,89 @@ it("traduz os codigos do Mural", () => {
 
 ### Task 11: Banco dos adesivos e das fotos de referência (`20261231950000_mural_adesivos_referencias`)
 
+> Revisada em 21/dez (pedidos do dono: janela de ordenar/esconder/adicionar/excluir; desenho 5.4). Decisões D23–D25 e D27. Os adesivos ficam como estavam.
+
 **Files:**
-- Create: `supabase/migrations/20261231950000_mural_adesivos_referencias.sql` + `_down` + `_down_drop` em `supabase/rollback/`, `tests/integration/mural-adesivos-referencias.test.ts`
-- Modify: `tests/integration/mural-helpers.ts` (id `950000`)
+- Create: `supabase/migrations/20261231950000_mural_adesivos_referencias.sql` + `_down` + `_down_drop` em `supabase/rollback/`, `tests/integration/mural-adesivos.test.ts`, `tests/integration/mural-referencias.test.ts`, `tests/integration/mural-referencias-corrida.test.ts`
+- Modify: `tests/integration/mural-helpers.ts` (id `950000`; sentinela = `to_regprocedure('public.mural_salvar_referencias(uuid,uuid,text[],text[],text[],uuid[],integer)')`)
 
 **Interfaces (Produces):**
+
+*Adesivos (sem mudança):*
 - `mural_adesivos(id, tenant_id, colecao_id not null references colecoes on delete cascade, subcolecao_id references colecao_subcolecoes on delete set null, x numeric not null, y numeric not null, texto text not null, cor text not null check (cor in ('amarelo','rosa','azul','verde','laranja')), autor_id uuid, autor_nome text, criado_em, atualizado_em, rev integer not null default 1)`.
 - `mural_salvar_adesivo(_id uuid, _colecao_id uuid, _subcolecao_id uuid, _x numeric, _y numeric, _texto text, _cor text, _rev_base integer) returns jsonb` (`{id, rev}`): `_id` nulo = cria (autor = quem chama); senão edita texto/cor/posição, só o autor ou admin (`42501 mural_sem_permissao_autor`), `rev` diferente = `P0409 conflito_versao: mural_adesivo`; `P0001 mural_adesivo_texto_vazio`, `mural_cor_invalida`; texto com no máximo 500 caracteres (`mural_adesivo_texto_longo`).
 - `mural_excluir_adesivo(_id uuid) returns void` — autor ou admin.
-- `mural_referencias(id, tenant_id, colecao_id not null references colecoes on delete cascade, colecao_subcolecao_id references colecao_subcolecoes on delete set null, path text not null, enviado_por uuid, enviado_por_nome text, criado_em)`.
-- `mural_adicionar_referencia(_colecao_id uuid, _subcolecao_id uuid, _path text) returns uuid` — o `_path` tem de começar por `<tenant>/mural/` (`P0001 mural_path_invalido`).
-- `mural_remover_referencia(_id uuid) returns text` — devolve o `path` apagado (a tela remove o arquivo do bucket); qualquer editor do Planejamento pode tirar (desenho 5.4).
-- Todas: página `criacao_planejamento`; gatilho `fn_audit` nas 2 tabelas; as 2 na publicação do Realtime.
 
-- [ ] **Step 1: Testes que falham**
+*Fotos de referência (forma nova, D24):*
+- `mural_referencias(id uuid pk default gen_random_uuid(), tenant_id uuid not null references tenants, colecao_id uuid not null references colecoes on delete cascade, subcolecao_id uuid references colecao_subcolecoes on delete set null, path text not null, enviado_por uuid, enviado_por_nome text, criado_em timestamptz not null default now())` + índices planos em `colecao_id` e `subcolecao_id`. **Só as fotos SUBIDAS no Mural** (uma linha por arquivo). Foto de card NUNCA ganha linha aqui.
+- `mural_referencias_arranjo(id uuid pk default gen_random_uuid(), tenant_id uuid not null references tenants, colecao_id uuid not null references colecoes on delete cascade, subcolecao_id uuid references colecao_subcolecoes ON DELETE CASCADE, ordem text[] not null default '{}', escondidas text[] not null default '{}', rev integer not null default 1, atualizado_por uuid, atualizado_por_nome text, atualizado_em timestamptz not null default now())` — **uma linha por escopo** (coleção + subcoleção; `subcolecao_id` nulo = o painel "Sem subcoleção" da coleção, D25). `ordem` = caminhos (das DUAS fontes) na ordem em que aparecem; `escondidas` = caminhos de fotos de card escondidas no Mural. Os caminhos são só rótulos: nenhum é validado contra os cards (caminho antigo não tem a pasta da loja; a foto que saiu do card simplesmente não casa com nada). Um escopo, uma linha: índice plano `(colecao_id, subcolecao_id)` + gatilho `BEFORE INSERT` `_mural_referencias_arranjo_unico` (`P0001 mural_referencias_arranjo_duplicado` se já existe linha com a mesma coleção e `subcolecao_id IS NOT DISTINCT FROM`). Sem `UNIQUE` (regra do embed; e `UNIQUE` não segura o escopo nulo).
+- `mural_salvar_referencias(_colecao_id uuid, _subcolecao_id uuid, _ordem text[], _escondidas text[], _adicionar text[], _remover uuid[], _rev_base integer) returns jsonb` — página `criacao_planejamento`; a ÚNICA porta de escrita das 2 tabelas (D23: a janela grava tudo de uma vez no Salvar). Devolve `{ rev, removidos: text[], adicionados: [{ id, path }] }` (`removidos` = caminhos que a tela apaga do bucket). O `_core(_tenant, _colecao_id, _subcolecao_id, _ordem, _escondidas, _adicionar, _remover, _rev_base)`, nesta ordem:
+  1. Coleção da loja e subcoleção da coleção, senão `P0001 mural_referencia_invalida: <colecao|subcolecao>`.
+  2. `PERFORM pg_advisory_xact_lock(hashtextextended('mural_referencias:' || _colecao_id || ':' || coalesce(_subcolecao_id::text, ''), 0))` (dois salvamentos do mesmo escopo andam em fila; precedente: `pg_advisory_xact_lock` das OCs).
+  3. Versão: lê a linha do arranjo do escopo. Com linha e `rev <> _rev_base`, ou sem linha e `_rev_base <> 0` → `P0409 conflito_versao: mural_referencias` (nada é gravado).
+  4. Limpa as listas: `btrim`, tira vazios e repetidos (fica a 1ª vez); `_ordem` e `_escondidas` com no máximo 500 caminhos cada, `_adicionar` com no máximo 50 (`P0001 mural_referencias_limite`). Caminho que está nas duas listas fica só em `_escondidas`.
+  5. `_remover`: cada id tem de ser linha de `mural_referencias` da loja E deste escopo (`colecao_id = _colecao_id AND subcolecao_id IS NOT DISTINCT FROM _subcolecao_id`), senão `P0002 nao_encontrado: mural_referencia`; apaga e junta os `path` em `removidos`; esses caminhos saem de `_ordem`.
+  6. `_adicionar`: cada caminho tem de começar por `<tenant>/mural/<_colecao_id>/` e não pode já existir em `mural_referencias` da loja (`P0001 mural_path_invalido`); insere com `enviado_por`/`enviado_por_nome` de quem chama; caminho novo que não veio em `_ordem` vai para o fim dela.
+  7. `_escondidas` não pode conter caminho de foto subida (qualquer `mural_referencias.path` da loja): `P0001 mural_referencia_invalida: escondida` (foto subida se EXCLUI, não se esconde).
+  8. Grava o arranjo: `INSERT` (rev 1) ou `UPDATE … SET ordem, escondidas, rev = rev + 1, atualizado_por, atualizado_por_nome, atualizado_em = now()`.
+  9. Auditoria (D27): UMA ação — `_audit_acao('editou', 'Mural', 'mural_referencias_arranjo', <id do arranjo>, tenant, 'Fotos de referencia do Mural reorganizadas', jsonb_build_object('colecao_id', …, 'subcolecao_id', …, 'fotos_na_ordem', <n>, 'escondeu', <caminhos que entraram em escondidas>, 'voltou_a_mostrar', <caminhos que saíram>, 'adicionou', <caminhos>, 'removeu', <caminhos>), false)`. As 2 tabelas têm o gatilho `fn_audit` (escrita por fora da RPC nunca fica sem registro), calado SÓ dentro do `_core` por `app.audit_silencio = 'mural_referencias,mural_referencias_arranjo'`, e o valor anterior da configuração é devolvido antes de sair (molde: a função mais recente que usa `app.audit_silencio`; conferir por grep). Se `_audit_acao` não aceitar o verbo `'editou'`, usar o verbo de edição que ela aceita e registrar no relatório.
+- As 4 RPCs (3 de cima + esta): página `criacao_planejamento`, wrapper + `_core` (Global Constraints). As 3 tabelas: `REVOKE ALL` + `GRANT SELECT … TO authenticated`, policy de SELECT permissiva por loja como último comando, gatilho `fn_audit`, e as 3 em `ALTER PUBLICATION supabase_realtime ADD TABLE`.
+- `_down` = neutraliza as 4 RPCs e deixa as 3 tabelas; `_down_drop` = apaga as 3 tabelas e as funções (com `app.confirmo_…`). Os arquivos do bucket não são apagados por nenhum dos dois (registrar no cabeçalho do `_down_drop`).
+
+- [ ] **Step 1: Testes que falham** (tudo em `withTx` + `aplicaMural(c, "950000")`)
 
 ```ts
+// mural-adesivos.test.ts
 it("adesivo: editor cria; leitor 42501; outra loja nao le", …);
 it("adesivo: so o autor ou admin edita e exclui", …);
 it("adesivo: rev velho = P0409 conflito_versao: mural_adesivo; salvar certo soma 1 no rev", …);
 it("adesivo: texto vazio, texto com 501 caracteres e cor fora da lista sao recusados", …);
-it("adesivo e referencia: apagar a subcolecao deixa a linha com subcolecao NULL (vai para a faixa)", …);
-it("referencia: path de outra loja ou fora de <tenant>/mural/ = mural_path_invalido", …);
-it("referencia: remover devolve o path; qualquer editor remove", …);
-it("auditoria gravada com autor em criar, editar e excluir", …);
-it("modulo desligado recusa; _core sem EXECUTE; _down e _down_drop funcionam", …);
+it("adesivo: apagar a subcolecao deixa a linha com subcolecao NULL (vai para a faixa)", …);
+it("adesivo: auditoria gravada com autor em criar, editar e excluir", …);
+
+// mural-referencias.test.ts
+it("1o salvar (rev_base 0) cria o arranjo com rev 1 e devolve { rev: 1, removidos: [], adicionados: [] }", …);
+it("ordem mistura as duas fontes: caminho de card e caminho subido ficam na ordem enviada", async () => {
+  // _adicionar [m1]; _ordem ["cards/antigo.jpg", m1, "<tenant>/ref/b.jpg"] → arranjo.ordem igual; mural_referencias: 1 linha (m1)
+});
+it("caminho de card nao e validado: caminho antigo sem a pasta da loja e caminho que nenhum card tem sao aceitos em ordem e em escondidas", …);
+it("esconder NAO toca o card: modelos.fotos_referencia fica igual antes e depois", async () => {
+  // antes = fotos_referencia do card; salva com _escondidas [foto do card]; expect(depois).toEqual(antes); arranjo.escondidas = [foto]
+});
+it("mostrar de novo: salvar sem o caminho em _escondidas tira da lista; a auditoria traz voltou_a_mostrar", …);
+it("caminho nas duas listas fica so em escondidas; listas chegam aparadas e sem repetidos", …);
+it("adicionar: caminho fora de <tenant>/mural/<colecao>/, de outra loja, de outra colecao ou repetido = mural_path_invalido e nada e gravado", …);
+it("adicionar sem citar na ordem: o caminho novo vai para o fim de ordem", …);
+it("remover: apaga a linha, devolve o path em removidos e tira o caminho de ordem; id de outro escopo ou de outra loja = P0002 nao_encontrado: mural_referencia", …);
+it("esconder foto subida = mural_referencia_invalida: escondida", …);
+it("rev velho = P0409 conflito_versao: mural_referencias e nada muda (nem ordem, nem linhas de foto); rev_base diferente de 0 sem arranjo tambem", …);
+it("501 caminhos em _ordem ou 51 em _adicionar = mural_referencias_limite", …);
+it("escopo sem subcolecao (subcolecao_id NULL) tem arranjo proprio; 2a linha direta no mesmo escopo = mural_referencias_arranjo_duplicado", …);
+it("subcolecao de outra colecao = mural_referencia_invalida: subcolecao; colecao de outra loja = mural_referencia_invalida: colecao", …);
+it("leitor = 42501 sem_permissao_pagina; modulo criacao desligado = 42501 modulo_desligado: criacao; outra loja nao le as 2 tabelas (RLS)", …);
+it("apagar a subcolecao (salvar do OTB nao falha): as fotos subidas ficam com subcolecao_id NULL, o arranjo DELA some e o arranjo que ja existia no escopo NULL fica intacto", …);
+it("auditoria: 1 registro por salvar, entidade Mural, autor = o usuario, com escondeu/voltou_a_mostrar/adicionou/removeu; nenhum registro extra do gatilho", …);
+it("o silencio da auditoria nao vaza: depois do salvar, um INSERT direto em mural_referencias na mesma transacao gera registro do gatilho", …);
+it("privilegios: os _core nao tem EXECUTE para PUBLIC, anon, authenticated; anon nao executa nenhum wrapper; authenticated nao escreve direto nas 3 tabelas", …);
+it("as 3 tabelas estao na publicacao supabase_realtime e a policy de SELECT e permissiva", …);
+it("_down neutraliza as 4 RPCs e deixa as tabelas; _down_drop apaga; reaplicar a ida funciona", …);
 ```
 
-- [ ] **Step 2:** rodar `tests/integration/mural-adesivos-referencias.test.ts` → FALHA.
-- [ ] **Step 3:** escrever a migration e os inversos (mesmo molde da Task 8).
-- [ ] **Step 4:** rodar → PASSA; rodar `mod-antidrift.test.ts`, `seg-s1.test.ts`, `seg-s5.test.ts` com `MURAL_TXN=1` → PASSAM.
-- [ ] **Step 5: Commit** `feat(mural): tabelas e RPCs de adesivos e fotos de referencia`.
+`mural-referencias-corrida.test.ts` (2 conexões; molde `tests/integration/lacrado-corrida-helpers.ts`; só roda com a migration confirmada na cópia, senão `it.skip` com o motivo): dois `mural_salvar_referencias` simultâneos no mesmo escopo, os dois com `_rev_base 0` → 1 linha de arranjo, um devolve `rev 1` e o outro recebe `P0409`.
 
-### Task 12: Adesivos e fotos de referência na tela
+- [ ] **Step 2:** rodar `tests/integration/mural-adesivos.test.ts` e `tests/integration/mural-referencias.test.ts` → FALHAM (migration ausente).
+- [ ] **Step 3:** escrever a migration e os inversos (mesmo molde da Task 8).
+- [ ] **Step 4:** rodar os 2 → PASSAM; rodar `mod-antidrift.test.ts`, `seg-s1.test.ts`, `seg-s5.test.ts` com `MURAL_TXN=1` → PASSAM; rodar os testes de deriva da auditoria que listam tabelas com gatilho (`grep -l "fn_audit" tests/integration/*.test.ts`, um a um) → PASSAM.
+- [ ] **Step 5: Commit** `feat(mural): tabelas e RPCs de adesivos e fotos de referencia`. (O coordenador aplica a migration na cópia depois da revisão do banco; então roda o teste de corrida. As Tasks 12 e 12B só começam com ela aplicada: a leitura do Mural passa a consultar as 3 tabelas.)
+
+### Task 12: Adesivos na tela
+
+> As fotos de referência saíram desta tarefa e viraram a Task 12B (21/dez). A 12B começa depois desta (as duas mexem em `consulta.ts`, `useMuralDados.ts`, `useMuralAcoes.ts`, `erro-mensagem.ts` e `realtime-invalidation-map.ts`).
 
 **Files:**
 - Create: `src/lib/mural/ancora.ts`, `src/components/mural/MuralAdesivoNota.tsx`
-- Modify: `src/components/mural/{MuralQuadro,MuralPainel,MuralFaixa,MuralReferencias}.tsx`, `src/hooks/useMuralAcoes.ts`, `src/lib/mural/consulta.ts`, `src/styles.css` + `src/lib/chart-colors.ts` (`--mural-adesivo-*` e `MURAL_ADESIVO_COR`), `src/lib/erro-mensagem.ts`, `src/lib/realtime-invalidation-map.ts`
-- Test: `tests/unit/mural-ancora.test.ts`, `tests/unit/mural-adesivos-tela.test.tsx`
+- Modify: `src/components/mural/{MuralQuadro,MuralPainel,MuralFaixa}.tsx`, `src/hooks/useMuralAcoes.ts`, `src/hooks/useMuralDados.ts`, `src/lib/mural/consulta.ts`, `src/lib/mural/tipos.ts`, `src/styles.css` + `src/lib/chart-colors.ts` (`--mural-adesivo-*` e `MURAL_ADESIVO_COR`), `src/lib/erro-mensagem.ts`, `src/lib/realtime-invalidation-map.ts` + `tests/unit/realtime-invalidation-map.test.ts` (`mural_adesivos` → `"mural-dados"`)
+- Test: `tests/unit/mural-ancora.test.ts`, `tests/unit/mural-adesivos-tela.test.ts`
 
 **Interfaces (Produces):**
 
@@ -548,9 +608,9 @@ export function ancoraParaPonto(a: Ancora, todos: Retangulo[]): { x: number; y: 
 export function telaParaQuadro(p: { x: number; y: number }, v: Vista): { x: number; y: number };
 ```
 
-Também: `type MuralAdesivo = { id; colecaoId; subcolecaoId: string | null; x: number; y: number; texto; cor: "amarelo" | "rosa" | "azul" | "verde" | "laranja"; autorId; autorNome; rev: number }` e `type MuralReferencia = { id; colecaoId; subcolecaoId: string | null; path; enviadoPorNome }` em `tipos.ts`; `useMuralDados` passa a devolver também `adesivos: MuralAdesivo[]` e `referencias: MuralReferencia[]` (fora de `EntradaMural`, que continua só com o que a função pura usa).
+Também: `type MuralAdesivo = { id; colecaoId; subcolecaoId: string | null; x: number; y: number; texto; cor: "amarelo" | "rosa" | "azul" | "verde" | "laranja"; autorId; autorNome; rev: number }` em `tipos.ts`; `buscarMural` lê `mural_adesivos` das coleções do filtro (`buscarTodas`, `if (error) throw error`) e `useMuralDados` passa a devolver também `adesivos: MuralAdesivo[]` (fora de `EntradaMural`, que continua só com o que a função pura usa).
 
-Comportamento: desenho 5.4 e 5.6. O plano fixa: 5 cores; âncora = `subcolecao_id` do painel ou nulo (faixa); conflito de versão recarrega o adesivo e avisa; upload em `<tenantPrefix()>mural/<colecao_id>/<uuid>-<sanitizeStorageName(nome)>` no bucket `modelos` e depois `mural_adicionar_referencia`; tirar = RPC e depois o arquivo; a grade usa `colunasDaGrade` sobre o total (cards + subidas).
+Comportamento: desenho 5.6. O plano fixa: 5 cores; âncora = `subcolecao_id` do painel ou nulo (faixa); conflito de versão recarrega o adesivo e avisa.
 
 - [ ] **Step 1: Testes que falham**
 
@@ -563,17 +623,162 @@ it("ancoraParaPonto acompanha o painel quando ele muda de lugar", () => {
   expect(ancoraParaPonto({ chave: "sub:a", dx: 50, dy: 30 }, [{ chave: "sub:a", x: 700, y: 50, w: 400, h: 300 }])).toEqual({ x: 750, y: 80 });
 });
 it("telaParaQuadro desfaz zoom e deslocamento", () => expect(telaParaQuadro({ x: 100, y: 50 }, { zoom: 2, x: -100, y: -50 })).toEqual({ x: 100, y: 50 }));
-// tela
+// tela (mural-adesivos-tela.test.ts, createElement)
 it("leitor ve o adesivo e o nome de quem colou, sem editar nem excluir", …);
 it("editor que nao e o autor nao ve excluir; admin ve", …);
-it("foto do card mostra o selo do card e nao tem x; foto subida tem x", …);
-it("upload usa tenantPrefix e sanitizeStorageName", …);   // arquivo "Véu - 2060.jpeg" → caminho sem acento nem espaço, começando pelo prefixo da loja
+it("conflito de versao (P0409) recarrega o adesivo e mostra o aviso", …);
 ```
 
 - [ ] **Step 2:** rodar os 2 arquivos → FALHAM.
 - [ ] **Step 3:** implementar; os retângulos vêm de `getBoundingClientRect` dos elementos `[data-mural-ancora]` convertidos por `telaParaQuadro`, medidos de novo quando os dados mudam (`ResizeObserver` no conteúdo).
-- [ ] **Step 4:** rodar → PASSAM; rodar `ui-padroes-antidrift.test.ts`, `foto-hierarquia-antidrift.test.ts`, `realtime-invalidation-map.test.ts` → PASSAM.
-- [ ] **Step 5: Commit** `feat(mural): adesivos e fotos de referencia subidas`.
+- [ ] **Step 4:** rodar → PASSAM; rodar `ui-padroes-antidrift.test.ts`, `realtime-invalidation-map.test.ts` → PASSAM.
+- [ ] **Step 5: Commit** `feat(mural): adesivos no quadro`.
+
+### Task 12B: Fotos de referência na tela (janela de ordenar, esconder, adicionar e excluir; WebP)
+
+> Nova em 21/dez (pedidos do dono; desenho 5.4). Decisões D23–D26. Depende da Task 11 aplicada na cópia e vem depois da Task 12.
+
+**Files:**
+- Create: `src/lib/mural/referencias.ts`, `src/lib/mural/referencias-upload.ts`, `src/components/mural/MuralReferenciasDialog.tsx`
+- Modify: `src/lib/comprimir-imagem.ts`, `src/lib/mural/tipos.ts`, `src/lib/mural/consulta.ts`, `src/lib/mural/organizar.ts`, `src/hooks/useMuralDados.ts`, `src/hooks/useMuralAcoes.ts`, `src/components/mural/{MuralReferencias,MuralPainel,MuralFaixa,MuralQuadro}.tsx`, `src/lib/erro-mensagem.ts`, `src/lib/realtime-invalidation-map.ts`
+- Test: `tests/unit/mural-referencias-ordem.test.ts`, `tests/unit/mural-referencias-upload.test.ts`, `tests/unit/mural-referencias-dialog.test.ts` (novos); acrescenta casos em `tests/unit/comprimir-imagem.test.ts`, `tests/unit/mural-organizar.test.ts`, `tests/unit/mural-consulta.test.ts`, `tests/unit/mural-quadro-render.test.ts`, `tests/unit/realtime-invalidation-map.test.ts`
+
+**Interfaces:**
+- Consumes: `mural_salvar_referencias` (Task 11); `referenciasDoPainel`, `gradeDasReferencias` (`MuralReferencias.tsx`); `MuralFoto`, `MuralRaizContext`, `MuralFotosLigadasContext` (`MuralFoto.tsx`); `uploadToBucket` (`storage-tenant.ts`); `@dnd-kit/core` + `@dnd-kit/sortable` (já no projeto; molde `src/components/armario/ArmarioMontagem.tsx`: `rectSortingStrategy`, `PointerSensor` com `distance: 5`, `KeyboardSensor` com `sortableKeyboardCoordinates`); `useUnsavedGuard`/`UnsavedChangesGuard`/`UnsavedIndicator`; `BotaoNavegacao`/`BotaoLeitura`; `useReadOnly()`.
+- Produces:
+
+```ts
+// src/lib/comprimir-imagem.ts (acréscimos; o padrão JPEG 800 px q0,7 NÃO muda)
+export interface ComprimirOpcoes { maxLado?: number; qualidade?: number; tipo?: string;
+  /** Se o navegador não codifica `tipo` (o `blob.type` volta diferente; ex.: canvas sem WebP devolve PNG), codifica de novo neste tipo. Sem ele, fica o que voltou (como hoje). */
+  tipoReserva?: string }
+export function nomeParaTipo(nome: string, tipo: string): string; // troca a extensão: image/jpeg → .jpg, image/webp → .webp, image/png → .png; outro tipo = nome igual
+
+// src/lib/mural/tipos.ts
+export type MuralReferencia = { id: string; colecaoId: string; subcolecaoId: string | null; path: string; enviadoPorNome: string | null; criadoEm: string };
+export type MuralArranjoReferencias = { colecaoId: string; subcolecaoId: string | null; ordem: string[]; escondidas: string[]; rev: number };
+// EntradaMural ganha `colecoesComFotoSolta?: string[]` (ids de coleção com foto subida sem subcoleção, D25)
+
+// src/lib/mural/referencias.ts (tudo puro)
+export type FotoDoCard = { path: string; ref: string | null };                       // = ReferenciaDoPainel
+export type FotoReferencia = { path: string; origem: "card" | "mural"; id: string | null; ref: string | null; enviadoPorNome: string | null };
+export const chaveEscopoReferencias: (colecaoId: string, subcolecaoId: string | null) => string;   // `${colecaoId}:${subcolecaoId ?? ""}`
+export function ordenarReferencias(doCard: readonly FotoDoCard[], doMural: readonly MuralReferencia[],
+  arranjo: { ordem: readonly string[]; escondidas: readonly string[] } | null): { visiveis: FotoReferencia[]; escondidas: FotoReferencia[] };
+export function moverReferencia(ordem: readonly string[], de: string, para: string): string[];     // tira `de` e põe no lugar de `para`; chave desconhecida = a mesma lista
+export type RascunhoReferencias = { ordem: string[]; escondidas: string[]; remover: string[]; novas: string[] }; // ordem = chaves visíveis (caminho, ou `nova:<n>` da foto ainda não subida); remover = ids; novas = chaves `nova:<n>`
+export type AcaoRascunho = { tipo: "mover"; de: string; para: string } | { tipo: "esconder" | "mostrar"; path: string }
+  | { tipo: "remover" | "desfazerRemover"; foto: FotoReferencia } | { tipo: "adicionar"; chaves: string[] } | { tipo: "tirarNova"; chave: string };
+export function rascunhoInicial(visiveis: readonly FotoReferencia[], escondidas: readonly FotoReferencia[]): RascunhoReferencias;
+export function aplicarNoRascunho(r: RascunhoReferencias, a: AcaoRascunho): RascunhoReferencias;
+export function rascunhoMudou(inicial: RascunhoReferencias, atual: RascunhoReferencias): boolean;
+export function montarSalvar(r: RascunhoReferencias, pathDaNova: Readonly<Record<string, string>>): { ordem: string[]; escondidas: string[]; adicionar: string[]; remover: string[] };
+
+// src/lib/mural/referencias-upload.ts
+export const FOTO_MURAL = { maxLado: 1200, qualidade: 0.75, tipo: "image/webp", tipoReserva: "image/jpeg" } as const;
+export const TIPOS_FOTO_MURAL: readonly string[];   // image/webp, image/jpeg, image/png, image/gif
+export const TAMANHO_MAXIMO_FOTO_MURAL = 8 * 1024 * 1024;
+export async function prepararFotoDoMural(file: File): Promise<File>;                // comprimirImagem(file, FOTO_MURAL); tipo final fora de TIPOS_FOTO_MURAL → Error("mural_foto_invalida"); maior que o máximo → Error("mural_foto_grande")
+export async function subirFotoDoMural(colecaoId: string, file: File): Promise<string>; // uploadToBucket("modelos", `mural/${colecaoId}`, await prepararFotoDoMural(file)) → `<tenant>/mural/<colecao_id>/<uuid>-<nome sanitizado>.<ext do tipo final>`
+export async function apagarFotosDoMural(paths: readonly string[]): Promise<void>;   // storage.from("modelos").remove; NUNCA lança (falha = arquivo órfão + console.warn)
+```
+
+- `buscarMural` lê `mural_referencias` (`id, colecao_id, subcolecao_id, path, enviado_por_nome, criado_em`, ordem `criado_em, id`) e `mural_referencias_arranjo` (`colecao_id, subcolecao_id, ordem, escondidas, rev`) das coleções cadastradas do filtro, por `buscarTodas`, `if (error) throw error`; `BrutoMural` ganha `referencias` e `arranjos`; `montarEntradaMural` preenche `colecoesComFotoSolta`. `useMuralDados` devolve também `referencias: MuralReferencia[]` e `arranjos: MuralArranjoReferencias[]`.
+- `useMuralAcoes().salvarReferencias({ colecaoId, subcolecaoId, revBase, rascunho, arquivos })` (`arquivos: Map<chave nova, File>`): (1) `subirFotoDoMural` de cada nova, em série; (2) `mural_salvar_referencias` com `montarSalvar(...)`; (3) deu certo: `apagarFotosDoMural(removidos)` e invalida `["mural-dados"]`; falhou em (1) ou (2): `apagarFotosDoMural(<o que subiu nesta tentativa>)` e o erro sobe.
+- `MuralReferencias` passa a receber `{ fotos: readonly FotoReferencia[]; onAbrir?: () => void }`; `MuralReferenciasDialog` recebe `{ titulo: string; colecaoId: string | null; subcolecaoId: string | null; editavel: boolean; doCard: readonly FotoDoCard[]; doMural: readonly MuralReferencia[]; arranjo: MuralArranjoReferencias | null; onFechar: () => void }`.
+- Realtime: `mural_referencias` e `mural_referencias_arranjo` → token `"mural-dados"` em `REALTIME_INVALIDATION_TABLES`/`BUSINESS_TABLES` e na lista esperada do teste (a queryKey continua `["mural-dados", loja, ids, textos]`; nenhuma key nova).
+
+**Regras que o plano fixa** (o resto é desenho 5.4):
+
+1. **Junção das fontes (`ordenarReferencias`).** O universo é o que EXISTE agora: `doCard` (já sem repetido) + `doMural`. Caminho comparado aparado. Arranjo só dá posição e "escondida": caminho do arranjo que não está no universo é ignorado, sem erro (a foto saiu do card). `escondidas` = fotos de CARD cujo caminho está em `arranjo.escondidas`. `visiveis` = o resto: primeiro as que têm posição em `arranjo.ordem`, nessa ordem; depois as sem posição, na ordem atual (as dos cards na ordem dos cards, depois as subidas por `criadoEm`). Sem arranjo = tudo visível na ordem atual. O mesmo caminho nas duas fontes aparece uma vez (a do card).
+2. **Quadro.** `MuralQuadro` monta, em `useMemo`, um mapa `chaveEscopoReferencias → { doMural, arranjo }` e o entrega por contexto (zoom e arrasto não redesenham os painéis). `MuralPainel` recebe o `colecaoId` da faixa, chama `ordenarReferencias(referenciasDoPainel(cards), doMural, arranjo)` e mostra só as `visiveis` na grade de sempre (`gradeDasReferencias` sobre o número de visíveis; área fixa de 12rem, fotos em pé). Painel `nao_cadastrada` e coleção só em texto não têm escopo: mostram só as fotos dos cards, na ordem dos cards.
+3. **Abrir a janela.** A área inteira das referências (com ou sem foto) é um `BotaoNavegacao` (`data-mural-referencias`, `aria-label="Fotos de referência de <painel>: abrir"`): o leitor abre, Enter/Espaço abrem, e arrastar a vista não abre (a guarda de clique depois de arrasto do `useVistaQuadro` já vale para qualquer elemento do quadro; teste abaixo). O estado "qual painel está aberto" (a chave do painel) mora no `MuralQuadro`, com `onAbrir` estável (`useCallback`, como `onAbrirPeca`); a janela é montada por `{aberta && <MuralReferenciasDialog … />}` fora do contêiner com `transform` e some se o painel sumir do quadro.
+4. **A janela (Dialog, `fixedFooter`, `mobileFull`, larga).** Título "Fotos de referência — <nome do painel>" + `UnsavedIndicator`. Corpo: grade de fotos em pé (3:4), ordenável por arrasto e por teclado; cada foto diz de onde veio ("do card REF X" / "subida por <nome>" / "nova") e tem UM botão: foto de card = **Esconder do Mural**; foto subida = **Excluir foto**; foto nova = **Tirar**. Abaixo: "Escondidas (n)" (fotos de card escondidas, cada uma com **Mostrar de novo**) e "A excluir ao salvar (n)" (subidas marcadas, cada uma com **Desfazer**); as duas seções só aparecem com n > 0. **Adicionar fotos** = botão + área de soltar arquivos (`accept="image/*"`, vários; sem PDF, D26): a foto nova entra no fim da grade com prévia local (`URL.createObjectURL`, revogada ao tirar/fechar). Rodapé: **Voltar** (esquerda) · **Salvar** (`ml-auto`, desabilitado sem mudança ou salvando). Voltar/×/Esc com mudança passam pelo `requestClose` do `useUnsavedGuard` ("Descartar alterações?").
+5. **Nada grava antes do Salvar (D23).** Arrastar, esconder, mostrar, marcar exclusão e escolher arquivos só mexem no rascunho. Salvar = `salvarReferencias`; sucesso fecha a janela. `P0409`: a janela fica aberta, avisa, recomeça o rascunho do estado novo do servidor e MANTÉM as fotos novas ainda não gravadas (os `File` continuam na memória). Qualquer outro erro: aviso por `mensagemErro`, rascunho intacto. Com a janela aberta e SEM mudança, dado novo do servidor (`rev` diferente, foto de card nova ou tirada) refaz o rascunho; COM mudança, o rascunho fica e a diferença aparece no Salvar.
+6. **Só para olhar.** `somenteLeitura = useReadOnly() || !editavel`, com `editavel = colecaoId !== null && painel.tipo !== "nao_cadastrada"` (D25). Nesse modo: a mesma grade só com as visíveis, sem arrasto (a célula não é `useSortable`: nada de `aria-roledescription="sortable"`), sem Esconder/Excluir/Adicionar, sem área de soltar, sem `input[type=file]`, sem as seções Escondidas/A excluir e sem Salvar; Voltar é `BotaoLeitura` (o `fieldset` do `DialogContent` desabilita `<button>` para o leitor; o × fica fora dele). Editor em painel não editável vê a frase "Cadastre a subcoleção na coleção para organizar as fotos deste painel."
+7. **Fotos dentro da janela.** O contexto do React atravessa o Portal: a janela envolve a grade em `MuralRaizContext.Provider value={undefined}` e `MuralFotosLigadasContext.Provider value={true}` (senão, abaixo de 35% de zoom as fotos não carregariam, e o observador usaria a caixa do quadro como raiz). Continua tudo por `MuralFoto` (fila de 12).
+8. **WebP (D26).** `comprimirImagem` com `tipoReserva`: quando o `blob.type` volta diferente de `tipo`, faz UMA 2ª codificação em `tipoReserva` e usa esse resultado; o nome sai de `nomeParaTipo(nome, <tipo final>)`. Continua valendo "nunca lança" e "se não reduziu, devolve o original" (o original pequeno sobe no tipo dele). Sem `tipoReserva`, o comportamento de hoje não muda (os testes atuais passam sem edição).
+9. **"Sem subcoleção" (D25).** `organizarMural` cria o painel "Sem subcoleção" também quando a coleção está em `colecoesComFotoSolta` (foto subida que ficou sem subcoleção não some da tela).
+10. **Mensagens (`mensagemMural`).** `P0409 conflito_versao: mural_referencias` → "Outra pessoa arrumou as fotos deste painel agora há pouco. A janela foi atualizada: confira e salve de novo."; `mural_path_invalido` → "Não foi possível gravar a foto enviada. Envie de novo."; `mural_referencias_limite` → "Fotos demais neste painel."; `nao_encontrado: mural_referencia` (em `TEXTOS_NAO_ENCONTRADO`) → "Esta foto não existe mais (outra pessoa pode tê-la excluído). Atualize o Mural."; `Error("mural_foto_invalida")` → "Não foi possível usar esta foto. Envie JPG, PNG ou WebP."; `Error("mural_foto_grande")` → "Foto grande demais (máximo de 8 MB depois de reduzida)."
+
+- [ ] **Step 1: Testes que falham** (todos `.test.ts`; os de tela com `// @vitest-environment happy-dom` e `createElement`, molde `tests/unit/mural-peca-sheet-leitor.test.ts`. Arrasto NÃO se simula no happy-dom: a ordem é testada em `moverReferencia`/`aplicarNoRascunho` e no payload do Salvar)
+
+```ts
+// mural-referencias-ordem.test.ts
+it("sem arranjo: tudo visivel, cards primeiro (ordem dos cards), depois as subidas por criadoEm", …);
+it("com arranjo: as duas fontes misturadas na ordem gravada; quem nao tem posicao vai para o fim, na ordem atual", () => {
+  const r = ordenarReferencias([{ path: "c1", ref: "10" }, { path: "c2", ref: "11" }, { path: "c3", ref: null }], [mural("m1", "2027-01-02"), mural("m2", "2027-01-01")],
+    { ordem: ["m1", "c2"], escondidas: [] });
+  expect(r.visiveis.map((f) => f.path)).toEqual(["m1", "c2", "c1", "c3", "m2"]);
+});
+it("escondida sai das visiveis e vai para escondidas; so foto de card pode estar escondida", …);
+it("foto que saiu do card: o caminho do arranjo (em ordem ou em escondidas) e ignorado, sem erro", () => {
+  expect(ordenarReferencias([{ path: "c1", ref: null }], [], { ordem: ["sumiu", "c1"], escondidas: ["sumiu2"] })).toEqual({ visiveis: [expect.objectContaining({ path: "c1" })], escondidas: [] });
+});
+it("caminho comparado aparado; o mesmo caminho nas duas fontes aparece uma vez (a do card)", …);
+it("moverReferencia: leva `de` para o lugar de `para`; chave desconhecida devolve a mesma lista", () => {
+  expect(moverReferencia(["a", "b", "c"], "c", "a")).toEqual(["c", "a", "b"]);
+});
+it("aplicarNoRascunho: esconder tira da ordem e poe em escondidas; mostrar devolve ao FIM da ordem; remover e desfazerRemover; adicionar poe as chaves novas no fim; tirarNova", …);
+it("rascunhoMudou: falso para o inicial; verdadeiro depois de mover, esconder, marcar remocao ou adicionar", …);
+it("montarSalvar: troca cada chave nova:<n> pelo caminho subido, em ordem e em adicionar; remover leva os ids", () => {
+  expect(montarSalvar({ ordem: ["nova:1", "c1"], escondidas: ["c2"], remover: ["id9"], novas: ["nova:1"] }, { "nova:1": "t/mural/col/u-a.webp" }))
+    .toEqual({ ordem: ["t/mural/col/u-a.webp", "c1"], escondidas: ["c2"], adicionar: ["t/mural/col/u-a.webp"], remover: ["id9"] });
+});
+
+// comprimir-imagem.test.ts (acréscimos; os casos atuais ficam como estão)
+it("tipo webp aceito pelo navegador: File .webp, image/webp", …);                       // toBlob falso devolve blob image/webp → out.name "grande.webp"
+it("navegador devolve outro tipo (png) e ha tipoReserva: codifica de novo em jpeg e o File sai .jpg, image/jpeg", …); // toBlob chamado 2×: (webp), (jpeg)
+it("sem tipoReserva nada muda: uma codificacao so e o nome segue o tipo que voltou", …);
+it("nomeParaTipo: jpeg → .jpg, webp → .webp, png → .png, tipo desconhecido mantem o nome", …);
+
+// mural-referencias-upload.test.ts (mocks de comprimirImagem, uploadToBucket e supabase.storage)
+it("prepararFotoDoMural pede 1200 px, qualidade 0.75, webp com reserva jpeg", …);         // expect(comprimirImagem).toHaveBeenCalledWith(f, { maxLado: 1200, qualidade: 0.75, tipo: "image/webp", tipoReserva: "image/jpeg" })
+it("tipo final que o navegador nao mostra (ex.: image/heic devolvido como original) = mural_foto_invalida; maior que 8 MB = mural_foto_grande", …);
+it("subirFotoDoMural sobe no bucket modelos com o prefixo mural/<colecao_id> e o arquivo ja convertido", …); // expect(uploadToBucket).toHaveBeenCalledWith("modelos", "mural/col-1", <File .webp>)
+it("apagarFotosDoMural nunca lanca, mesmo com erro do storage; lista vazia nao chama o storage", …);
+
+// mural-organizar.test.ts (acréscimo)
+it("colecao com foto subida sem subcolecao ganha o painel Sem subcolecao mesmo sem card nem vaga la", …);
+
+// mural-consulta.test.ts (acréscimos)
+it("buscarMural le mural_referencias e mural_referencias_arranjo so das colecoes cadastradas do filtro; erro em qualquer uma SOBE", …);
+it("montarEntradaMural: colecoesComFotoSolta = colecoes com foto subida de subcolecao nula", …);
+
+// mural-quadro-render.test.ts (acréscimos)
+it("o painel mostra as fotos na ordem do arranjo e nao mostra as escondidas; a grade conta so as visiveis", …);
+it("painel nao cadastrado e colecao so em texto mostram so as fotos dos cards", …);
+it("clicar (e Enter) na area das referencias chama onAbrir com o painel; a area vazia tambem abre", …);
+
+// mural-referencias-dialog.test.ts
+it("editor: mostra as visiveis na ordem, a origem de cada foto e as secoes Escondidas / A excluir so quando ha itens", …);
+it("Esconder do Mural move a foto do card para Escondidas e NAO chama nenhuma RPC; Mostrar de novo devolve", …);
+it("foto subida tem Excluir foto (vai para A excluir, com Desfazer); foto de card NAO tem Excluir foto", …);
+it("nada grava antes do Salvar: depois de esconder, marcar exclusao e escolher arquivo, rpc e upload tem 0 chamadas; Salvar comeca desabilitado e habilita com mudanca", …);
+it("Salvar sobe as novas, chama mural_salvar_referencias com ordem/escondidas/adicionar/remover/rev_base e depois apaga do bucket os removidos", async () => {
+  // expect(rpc).toHaveBeenCalledWith("mural_salvar_referencias", { _colecao_id: "col-1", _subcolecao_id: "sub-a", _ordem: [...], _escondidas: ["c2"], _adicionar: ["t/mural/col-1/u-a.webp"], _remover: ["id-m1"], _rev_base: 3 });
+  // expect(remove).toHaveBeenCalledWith(["t/mural/col-1/velha.webp"])
+});
+it("RPC falha: os arquivos subidos nesta tentativa sao apagados do bucket, a janela fica aberta e o rascunho fica igual", …);
+it("P0409: avisa, refaz o rascunho do estado novo e mantem as fotos novas pendentes", …);
+it("fechar com mudanca pede Descartar alteracoes?; sem mudanca fecha direto", …);
+it("leitor: ve as fotos; nenhum controle habilitado alem de Close e Voltar; sem sortable, sem input de arquivo, sem Salvar, sem secao Escondidas", () => {
+  // varredura: document.querySelectorAll('button, input, [role="button"]') menos os travados (helper `travado` do molde) = só Close e Voltar
+  // expect(document.querySelector('[aria-roledescription="sortable"]')).toBeNull(); expect(document.querySelector('input[type="file"]')).toBeNull();
+});
+it("editor em painel nao cadastrado (editavel=false): mesmo modo so para olhar, com a frase de cadastrar a subcolecao", …);
+it("as fotos da janela carregam mesmo com o quadro abaixo de 35% de zoom", …);   // janela montada sob MuralFotosLigadasContext false e MuralRaizContext null → data-mural-foto != "desligada" e a URL é assinada
+it("a previa da foto nova usa URL.createObjectURL e revoga ao tirar e ao fechar", …);
+
+// realtime-invalidation-map.test.ts (acréscimo)
+it("Mural: mural_referencias e mural_referencias_arranjo refazem o quadro (mural-dados)", …);
+```
+
+- [ ] **Step 2:** rodar, um a um, os 3 arquivos novos e os 5 com acréscimo → os casos novos FALHAM.
+- [ ] **Step 3:** implementar na ordem: `comprimir-imagem.ts` → `referencias.ts` → `referencias-upload.ts` → `tipos.ts`/`consulta.ts`/`organizar.ts`/`useMuralDados.ts` → `useMuralAcoes.ts` → `MuralReferencias`/`MuralPainel`/`MuralFaixa`/`MuralQuadro` → `MuralReferenciasDialog` → `erro-mensagem.ts` e `realtime-invalidation-map.ts`.
+- [ ] **Step 4:** rodar tudo do Step 2 → PASSA; rodar `mural-fotos.test.ts`, `mural-dados-hook.test.ts`, `mural-peca-sheet-leitor.test.ts`, `ui-padroes-antidrift.test.ts`, `foto-hierarquia-antidrift.test.ts` → PASSAM; `npm run build` (Worker dentro do limite; nenhuma dependência nova).
+- [ ] **Step 5 (conferência na cópia, coordenador):** na prévia 5190, como editor: subir 1 JPG e 1 PNG (conferir no bucket que viraram `.webp` e o tamanho), ordenar misturando com foto de card, esconder e mostrar uma foto de card (o card continua com ela no Sheet), excluir uma subida (o arquivo some do bucket); como leitor: abrir e só olhar. **A cópia local hoje só tem policy de LEITURA no bucket `modelos` (`previa_local_ver_modelos`; conferido em `pg_policies` em 21/dez):** se subir/apagar falhar, criar na cópia as policies locais de INSERT e DELETE por pasta da loja, no mesmo script que criou a de leitura (nunca em migration; em produção elas existem desde a `20260612125741`, "modelos tenant insert/delete" — reconferir no Passo 0 do kit, Task 19).
+- [ ] **Step 6: Commit** `feat(mural): janela das fotos de referencia (ordenar, esconder, adicionar, excluir) e upload em WebP`.
 
 ### Task 13: Presença ao vivo (seta + nome), reutilizável
 
@@ -749,7 +954,7 @@ it("erro de carga mostra Tentar de novo, nao Nenhum pedido", …);
 - [ ] **Step 1: Teste que falha** (molde `tests/unit/manual-lacrado-trava-grade.test.ts`): o conteúdo de `criacao_planejamento` tem seções com os títulos "Mural", "Mural: vagas", "Mural: adesivos e fotos de referência", "Mural: troca de lançamento"; o texto cita "Aprovar troca de lançamento", "lacrada", "lançada" e "Integração"; não cita nenhum item cancelado.
 - [ ] **Step 2:** rodar `tests/unit/manual-mural.test.ts` → FALHA.
 - [ ] **Step 3:** escrever o Manual (linguagem do usuário) e `docs/regras/mural.md` (até 8 KB: o que é, hierarquia, quem vê/edita/aprova, as 4 tabelas e as RPCs com os códigos de recusa, D7 a D13 deste plano, a tabela de impacto cruzado, ordem de ida e volta das 3 migrations, testes).
-- [ ] **Step 4:** Auditoria legível: registrar as 3 tabelas com `fn_audit` (`mural_vagas`, `mural_adesivos`, `mural_referencias`) e a entidade "Mural" onde a tela de Auditoria nomeia área, tabela e verbo (`src/lib/auditoria/areas.ts`, `verbos.ts`, `referencias.ts`; o precedente de `lancamento_opcoes` está em `mascara.ts`: conferir que o anti-drift da lista de números continua passando sem acrescentar `x`, `y`, `rev` — D22); rodar os `tests/unit/auditoria-*.test.ts` (um a um) → PASSAM.
+- [ ] **Step 4:** Auditoria legível: registrar as 4 tabelas com `fn_audit` (`mural_vagas`, `mural_adesivos`, `mural_referencias`, `mural_referencias_arranjo`) e a ação nomeada do salvar das referências (D27) e a entidade "Mural" onde a tela de Auditoria nomeia área, tabela e verbo (`src/lib/auditoria/areas.ts`, `verbos.ts`, `referencias.ts`; o precedente de `lancamento_opcoes` está em `mascara.ts`: conferir que o anti-drift da lista de números continua passando sem acrescentar `x`, `y`, `rev` — D22); rodar os `tests/unit/auditoria-*.test.ts` (um a um) → PASSAM.
 - [ ] **Step 5:** rodar `tests/unit/manual-mural.test.ts` → PASSA; rodar `tests/unit/manual-estrutura.test.ts` → PASSA; conferir `wc -c CLAUDE.md` abaixo de 25.000.
 - [ ] **Step 6: Commit** `docs(mural): Manual, regras e mapa`.
 
