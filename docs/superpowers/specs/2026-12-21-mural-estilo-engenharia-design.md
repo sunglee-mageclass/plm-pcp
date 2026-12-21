@@ -29,7 +29,7 @@ Sucesso = a equipe de Estilo abre o Mural e enxerga a coleção como enxergaria 
 - Editar campos do card pelo Mural (nome, preço, grade etc.): isso continua no Sheet do Planejamento. O Mural só lê o card, cria card pela vaga e pede troca de lançamento. **[Claude]**
 
 **Anti-objetivos (seria fracasso mesmo funcionando)**
-- Quadro que bagunça: o dono decidiu que **o quadro se arruma sozinho**; a única mudança de lugar de uma peça é a troca de lançamento, com aprovação. Não existe arrastar peça para qualquer lugar. **[dono]**
+- Quadro que bagunça: o dono decidiu que **o quadro se arruma sozinho**; a única mudança de lugar de uma peça é a troca de lançamento, com aprovação. Não existe arrastar peça para qualquer lugar. **[dono]** **Ajuste do dono na prévia (21/dez):** arrastar a PEÇA é o jeito natural de pedir a troca: segurar a peça e soltá-la sobre OUTRO bloco de lançamento abre o pedido de troca já com esse destino (motivo + Enviar), que vai para aprovação; a peça não muda de lugar até aprovar (fica com a borda vermelha). Soltar no mesmo lançamento, em área vazia ou fora do quadro não faz nada; arrastar o FUNDO continua movendo o quadro. Peça lacrada ou lançada não sai do lugar (aviso). O botão "Mover para outro lançamento" do painel da peça continua. **[Claude, a confirmar no teste da Parte 3]**
 - Sair da página sem consentimento (por exemplo, criar o card e já pular para o Plan. Tecido). **[dono]**
 - Vaga do Mural contando no plano de compra de tecido, no OTB, no estoque ou no custo. **[dono]**
 - Mural lento a ponto de travar com uma coleção inteira de fotos.
