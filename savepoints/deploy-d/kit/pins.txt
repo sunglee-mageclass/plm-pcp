@@ -1,0 +1,127 @@
+# pins.txt — gerado por ./repin.sh (não editar à mão). Deploy D: SITE_REF + sha256 dos 11 arquivos SQL/passo0 + EXPECT além do 66º (6e1760f3).
+SITE_REF 70cd6835
+FILE supabase/migrations/20261231900000_exportar_tecido_base_plana.sql 97be1b6c222132585472a799d8d8aec198b345253dfc0be194802eb157619a31
+FILE supabase/migrations/20261231910000_requisitos_kanban_todos_campos_pa_pi.sql 3ac28fd8360d7b3a4479da0f84407801400ae24ca8215e51b7b69d2f76f4d5c9
+FILE supabase/migrations/20261231920000_codigos_sku_auto_2chars_unicidade.sql 18672b75cd7420b4be19550c10951afc3797d03cc992722f5bde196250b00f31
+FILE supabase/migrations/20261231930000_exportar_produto_movimentacoes.sql 649002d97c791f906c7761703fbd56d2c4fecfb6ca3215b3020c979fefea1c94
+FILE supabase/rollback/20261231900000_exportar_tecido_base_plana_down.sql 4cc727b953f9cfbc84f70c5024af1d1c4379a0b9461b2ae71142529feb2fc01d
+FILE supabase/rollback/20261231910000_requisitos_kanban_todos_campos_pa_pi_down.sql c46ad3e433c1cc4d6cd51f2c4e6dee0fa2eb5705cf01f00d750686d329450d56
+FILE supabase/rollback/20261231920000_codigos_sku_auto_2chars_unicidade_down.sql 12e0bea3c92c763edbe607d34732c9e2119ddd3b82631fa798f904f387592d1e
+FILE supabase/rollback/20261231930000_exportar_produto_movimentacoes_down.sql fc2ddd2370ac1ffb416f93528ca5367758a3878f2317f1b16073454a7f2ea164
+FILE supabase/rollback/20261231910000_requisitos_kanban_todos_campos_pa_pi_down_drop.sql 6a54482117f36a803b3b93307f41e219c2118368d29de2273bdbf31fbea507b8
+FILE supabase/rollback/20261231920000_codigos_sku_auto_2chars_unicidade_down_drop.sql 57c85e110aa84d1af3204f71452f840658a4495fdf5c6ba66cd6c8f714ad9e26
+FILE savepoints/deploy-d/kit/passo0.sql b8fb8de34530492c7daf4627667fee6cec64e1f886bcb3b5f1eeba3691ee98fe
+EXPECT src/components/admin/RequisitosStatusDialog.tsx
+EXPECT src/components/armario/ExportarArmarioDialog.tsx
+EXPECT src/components/attribute-tab.tsx
+EXPECT src/components/auditoria/useAuditoria.ts
+EXPECT src/components/dashboard/LeadtimeSlaTabela.tsx
+EXPECT src/components/dashboard/relatorio/DocumentoAcoes.tsx
+EXPECT src/components/dashboard/relatorio/ResultadoAcoes.tsx
+EXPECT src/components/exportar/ExportarDados.tsx
+EXPECT src/components/exportar/drivers/aviamento.tsx
+EXPECT src/components/exportar/drivers/insumo.tsx
+EXPECT src/components/exportar/drivers/produto.tsx
+EXPECT src/components/exportar/drivers/tecido.tsx
+EXPECT src/components/exportar/drivers/tipos.ts
+EXPECT src/components/exportar/etiqueta-coluna.ts
+EXPECT src/components/importar/fotos-cor/ImportarFotosPorCor.tsx
+EXPECT src/components/importar/fotos-cor/ResultadoFotosPorCor.tsx
+EXPECT src/components/planejamento/PlanejamentoDetail.tsx
+EXPECT src/components/planejamento/planejamento-detail/ColecaoCampos.tsx
+EXPECT src/components/planejamento/planejamento-detail/FechamentoBarra.tsx
+EXPECT src/components/planejamento/planejamento-detail/InfoGeraisSecao.tsx
+EXPECT src/components/planejamento/planejamento-detail/KeywordsCampo.tsx
+EXPECT src/components/planejamento/planejamento-detail/PrecoTabela.tsx
+EXPECT src/components/planejamento/planejamento-detail/RevendaSetores.tsx
+EXPECT src/components/planejamento/planejamento-detail/ShootingPorCorSecao.tsx
+EXPECT src/components/planejamento/planejamento-detail/codigos/CodigosSecao.tsx
+EXPECT src/components/planejamento/planejamento-detail/ficha/secoes/ModelistaSecao.tsx
+EXPECT src/components/planejamento/planejamento-detail/ficha/selos-bom.ts
+EXPECT src/components/planejamento/planejamento-detail/ficha/selos-secoes.ts
+EXPECT src/lib/armario/export-csv.ts
+EXPECT src/lib/auditoria/exportar.ts
+EXPECT src/lib/codigo-sku-auto.ts
+EXPECT src/lib/corvo/alvos.ts
+EXPECT src/lib/corvo/permissao.ts
+EXPECT src/lib/erro-mensagem.ts
+EXPECT src/lib/exportar/campos-por-tipo.ts
+EXPECT src/lib/exportar/colunas-editaveis.ts
+EXPECT src/lib/exportar/tecido-por-mes.ts
+EXPECT src/lib/exportar/visibilidade.ts
+EXPECT src/lib/import/export-adapter.ts
+EXPECT src/lib/import/fora.ts
+EXPECT src/lib/import/fotos-cor/relatorio.ts
+EXPECT src/lib/import/template.ts
+EXPECT src/lib/integracao/campos-export.ts
+EXPECT src/lib/integracao/gerar-json.ts
+EXPECT src/lib/kanban-condicoes.ts
+EXPECT src/lib/leadtime-sla.ts
+EXPECT src/lib/manual/conteudo/cadastro.ts
+EXPECT src/lib/manual/conteudo/criacao.ts
+EXPECT src/lib/manual/conteudo/financeiro-dashboard.ts
+EXPECT src/lib/manual/conteudo/outros.ts
+EXPECT src/lib/nome-arquivo-export.ts
+EXPECT src/lib/relatorio/exportar.ts
+EXPECT src/routes/_authenticated/admin/configuracoes.tsx
+EXPECT src/routes/_authenticated/cadastro.atributos.tsx
+EXPECT src/routes/_authenticated/cadastro.importar.tsx
+EXPECT src/routes/_authenticated/cadastro.servico.tsx
+EXPECT src/routes/_authenticated/dashboard.tsx
+EXPECT supabase/migrations/20261231900000_exportar_tecido_base_plana.sql
+EXPECT supabase/migrations/20261231910000_requisitos_kanban_todos_campos_pa_pi.sql
+EXPECT supabase/migrations/20261231920000_codigos_sku_auto_2chars_unicidade.sql
+EXPECT supabase/migrations/20261231930000_exportar_produto_movimentacoes.sql
+EXPECT supabase/rollback/20261231900000_exportar_tecido_base_plana_down.sql
+EXPECT supabase/rollback/20261231910000_requisitos_kanban_todos_campos_pa_pi_down.sql
+EXPECT supabase/rollback/20261231910000_requisitos_kanban_todos_campos_pa_pi_down_drop.sql
+EXPECT supabase/rollback/20261231920000_codigos_sku_auto_2chars_unicidade_down.sql
+EXPECT supabase/rollback/20261231920000_codigos_sku_auto_2chars_unicidade_down_drop.sql
+EXPECT supabase/rollback/20261231930000_exportar_produto_movimentacoes_down.sql
+EXPECT tests/integration/codigos-sku-auto-2chars.test.ts
+EXPECT tests/integration/corvo-quem-pode.test.ts
+EXPECT tests/integration/data-lancamento-real.test.ts
+EXPECT tests/integration/equipe-kanban-helpers.ts
+EXPECT tests/integration/exportar-lancamento.test.ts
+EXPECT tests/integration/exportar-produto-movimentacoes.test.ts
+EXPECT tests/integration/exportar-tecido-base-plana.test.ts
+EXPECT tests/integration/fornecedor-sku.test.ts
+EXPECT tests/integration/mod-helpers.ts
+EXPECT tests/integration/requisitos-pa-pi.test.ts
+EXPECT tests/integration/tonalidade.test.ts
+EXPECT tests/integration/urgc-helpers.ts
+EXPECT tests/integration/urgc-r9-kanban.test.ts
+EXPECT tests/unit/__golden__/requisitos-dialog/explosao-aberto.html
+EXPECT tests/unit/__golden__/requisitos-dialog/kanban-aberto.html
+EXPECT tests/unit/__golden__/requisitos-dialog/revenda-aberto.html
+EXPECT tests/unit/armario-export-csv.test.ts
+EXPECT tests/unit/auditoria-tela.test.ts
+EXPECT tests/unit/campos-export.test.ts
+EXPECT tests/unit/codigo-sku-auto.test.ts
+EXPECT tests/unit/corvo-ajustes-t5.test.ts
+EXPECT tests/unit/corvo-alvos.test.ts
+EXPECT tests/unit/corvo-permissao.test.ts
+EXPECT tests/unit/documento-acoes.test.ts
+EXPECT tests/unit/exportar-agrupar-campos.test.ts
+EXPECT tests/unit/exportar-campos-por-tipo.test.ts
+EXPECT tests/unit/exportar-configurar-guiado.test.ts
+EXPECT tests/unit/exportar-dados-corpo.test.ts
+EXPECT tests/unit/exportar-destacar-vermelho.test.ts
+EXPECT tests/unit/exportar-drivers-tipos.test.ts
+EXPECT tests/unit/exportar-erro-campo.test.ts
+EXPECT tests/unit/exportar-estado-por-tipo.test.ts
+EXPECT tests/unit/exportar-produto-movimentacoes.test.ts
+EXPECT tests/unit/exportar-tecido-base-plana.test.ts
+EXPECT tests/unit/exportar-tecido-colunas.test.ts
+EXPECT tests/unit/exportar-visibilidade.test.ts
+EXPECT tests/unit/fotos-cor-relatorio.test.ts
+EXPECT tests/unit/fotos-cor-resultado-render.test.ts
+EXPECT tests/unit/import-fora.test.ts
+EXPECT tests/unit/integracao-gerar-json.test.ts
+EXPECT tests/unit/kanban-modulo-na.test.ts
+EXPECT tests/unit/leadtime-sla.test.ts
+EXPECT tests/unit/manual-entrada-oc.test.ts
+EXPECT tests/unit/nome-arquivo-export.test.ts
+EXPECT tests/unit/planejamento-selos-secoes.test.ts
+EXPECT tests/unit/relatorio-exportar.test.ts
+EXPECT tests/unit/tonalidade.test.ts
