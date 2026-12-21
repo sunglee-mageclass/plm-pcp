@@ -281,6 +281,29 @@ describe.skipIf(!hasDb || !LOCAL)("Deploy C Item 4 — Data de lançamento REAL 
         expect(acl, sig).toEqual({ anon: false, auth: authOk, svc: true });
       }
 
+      // Se Deploy D (910000/930000) já está aplicado por cima de 840000/850000, as guardas LIFO de 840000_down e 850000_down
+      // DEVEM recusar enquanto Deploy D estiver vivo (não dá para rodar o ciclo de volta de 84/85 sem voltar 91/93 antes).
+      const ponta84_85 = await um<{ ok: boolean }>(
+        c,
+        `SELECT md5(pg_get_functiondef('public._avaliar_condicoes_kanban_core(uuid,uuid[])'::regprocedure)) = '0d9a1655f67375ef3a87f3577cf0eb9c'
+            AND md5(pg_get_functiondef('public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer)'::regprocedure)) = 'eece1ea5b84634b667fde1db46251379' AS ok`,
+      );
+      if (!ponta84_85.ok) {
+        for (const [arq, marcador] of [[DOWN_85, "dlr_exp850_down"], [DOWN_84, "dlr840_down"]] as const) {
+          await c.query("SAVEPOINT dlr_pos_d");
+          let recusou = false;
+          try {
+            await aplicarArquivo(c, arq);
+          } catch (e: any) {
+            recusou = String(e.message).includes(marcador);
+            await c.query("ROLLBACK TO SAVEPOINT dlr_pos_d");
+          }
+          await c.query("RELEASE SAVEPOINT dlr_pos_d");
+          expect(recusou, arq).toBe(true);
+        }
+        return;
+      }
+
       // Idempotência da ida (840000 -> 850000)
       await aplicarArquivo(c, MIG_84);
       await aplicarArquivo(c, MIG_85);
