@@ -1,5 +1,6 @@
 // Mural em Estilo & Engenharia: a coleção "na parede" (peças por lançamento e tecido). Casca da página (Task 1) + o QUADRO (Task 4): cabeçalho com o filtro de coleção
-// e os interruptores, e as faixas › painéis › lançamentos › filas › peças. O painel lateral entra na Task 6; "Aprovações" fica "Em construção" até a Task 16.
+// e os interruptores, e as faixas › painéis › lançamentos › filas › peças, numa janela com zoom e arrastar (Task 5; a vista é guardada por pessoa e por conjunto de coleções).
+// O painel lateral entra na Task 6; "Aprovações" fica "Em construção" até a Task 16.
 // Sem permissão própria: quem vê o Planejamento de Produto vê o Mural (a rota usa `criacao_planejamento`).
 import { useMemo, useState } from "react";
 import { MuralCabecalho } from "@/components/mural/MuralCabecalho";
@@ -11,6 +12,7 @@ import { useMuralColecoes } from "@/hooks/useMuralColecoes";
 import { useMuralDados } from "@/hooks/useMuralDados";
 import { useUserPref } from "@/hooks/useUiPrefs";
 import { filtroDeChaves } from "@/lib/mural/filtro";
+import { chaveDaVista } from "@/lib/mural/vista";
 
 export type AbaMural = "quadro" | "aprovacoes";
 
@@ -52,7 +54,7 @@ function AbaQuadro() {
         mostrarReprovados={mostrarReprovados}
         onMostrarReprovados={setMostrarReprovados}
       />
-      <MuralQuadro estado={estado} faixas={dados.faixas} mostrarDatas={mostrarDatas} onTentarDeNovo={tentarDeNovo} />
+      <MuralQuadro estado={estado} faixas={dados.faixas} mostrarDatas={mostrarDatas} chavePref={chaveDaVista(chaves)} onTentarDeNovo={tentarDeNovo} />
     </div>
   );
 }
