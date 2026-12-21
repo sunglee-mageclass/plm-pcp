@@ -53,7 +53,7 @@ import { camposVisiveis, colunasDoNivel, dicaOutroNivel, mesclarMarcacao, niveis
 import { mesclarOrdem, ordenarColunas } from "./ordenar-colunas";
 import { agruparPorGrupo } from "./agrupar-campos";
 import { aplicarMarcacao, todasMarcadas } from "./marcar-colunas";
-import { ETIQUETA_SKU_E_COR, ETIQUETA_SO_COR, ETIQUETA_SO_SKU, etiquetaDaColuna, type EtiquetaColuna } from "./etiqueta-coluna";
+import { ETIQUETA_SKU_E_COR, ETIQUETA_SO_COR, ETIQUETA_SO_MOV, ETIQUETA_SO_SKU, etiquetaDaColuna, type EtiquetaColuna } from "./etiqueta-coluna";
 import { misturaResumoEServico } from "./servico-nivel";
 import { PreviaTabela } from "./PreviaTabela";
 import { aplicarEdicaoSuja, produtosComNcmInvalido } from "@/lib/exportar/sujas";
@@ -177,7 +177,12 @@ function ExportarCorpo({
 }) {
   const tenantId = useActiveTenantId();
   const fuso = useStoreTimezone();
-  const { tipo, catalogo, niveis: niveisDriver, prefScreen } = driver;
+  const { tipo, catalogo, prefScreen } = driver;
+  // Visão Geral é edição inline de produto: fica fixa nos níveis editáveis ("1" SKU e "2" Até cor) — nunca oferece "4" (Movimentações).
+  const niveisDriver = useMemo(
+    () => (modo === "visao-geral" ? driver.niveis.filter((n) => n.valor !== "4") : driver.niveis),
+    [driver.niveis, modo],
+  );
 
   const [colunasPref, setColunasPref] = useUserPref("export", prefScreen, "colunas", []);
   const [niveisPref, setNiveisPref] = useUserPref("export", prefScreen, "niveis", []);
@@ -721,6 +726,11 @@ function ExportarCorpo({
             <span>Etiqueta = onde a coluna tem valor:</span>
             <EtiquetaBadge etiqueta={ETIQUETA_SO_SKU} /> <span>só na linha do produto</span>
             <EtiquetaBadge etiqueta={ETIQUETA_SO_COR} /> <span>só nas linhas de cor</span>
+            {modo !== "visao-geral" && (
+              <>
+                <EtiquetaBadge etiqueta={ETIQUETA_SO_MOV} /> <span>só nas movimentações</span>
+              </>
+            )}
             <EtiquetaBadge etiqueta={ETIQUETA_SKU_E_COR} /> <span>nos dois</span>
           </div>
         ) : legendaVariante ? (

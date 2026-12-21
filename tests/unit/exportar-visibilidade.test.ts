@@ -21,12 +21,12 @@ describe("recursos", () => {
 });
 
 describe("camposVisiveis — produto", () => {
-  it("nível 1 (SKU): serviço por linha aparece; cor, shooting, tamanho e preço do conjunto ficam ocultos", () => {
+  it("nível 1 (SKU): serviço por linha e resumo de movimentações aparecem; cor, shooting, mov_*, tamanho e preço do conjunto ficam ocultos", () => {
     const v = visiveisKeys(["1"]);
     for (const k of ["nome", "ref_sku", "lancamento", "lancado", "servico_nome", "servico_fornecedor", "servico_valor", "servico_status",
-      "servicos_total", "grade_qtd_planejada", "grade_qtd_real"]) expect(v, k).toContain(k);
-    for (const k of ["cor_base", "cor_apelido", "shooting_status", "shooting_data", "tamanho", "preco_conjunto"]) expect(v, k).not.toContain(k);
-    expect(v).toHaveLength(53);
+      "servicos_total", "grade_qtd_planejada", "grade_qtd_real", "tempo_total_etapas_dias", "qtd_movimentacoes"]) expect(v, k).toContain(k);
+    for (const k of ["cor_base", "cor_apelido", "shooting_status", "shooting_data", "tamanho", "preco_conjunto", "mov_etapa", "mov_dias"]) expect(v, k).not.toContain(k);
+    expect(v).toHaveLength(55);
   });
 
   it("nível 2 (Até cor): cor e shooting aparecem; serviço por linha, tamanho e preço do conjunto ficam ocultos", () => {
@@ -38,10 +38,10 @@ describe("camposVisiveis — produto", () => {
 
   it("2 níveis marcados = UNIÃO (visível se preenche em pelo menos um nível marcado)", () => {
     const v = visiveisKeys(["1", "2"]);
-    for (const k of ["cor_base", "cor_apelido", "tonalidade", "shooting_status", "shooting_data", "servico_nome", "servico_status"]) expect(v, k).toContain(k);
+    for (const k of ["cor_base", "cor_apelido", "tonalidade", "shooting_status", "shooting_data", "servico_nome", "servico_status", "tempo_total_etapas_dias", "qtd_movimentacoes"]) expect(v, k).toContain(k);
     expect(v).not.toContain("tamanho");
     expect(v).not.toContain("preco_conjunto");
-    expect(v).toHaveLength(58);
+    expect(v).toHaveLength(60);
     // a ordem em que os níveis chegam não muda nada
     expect(visiveisKeys(["2", "1"])).toEqual(v);
   });
@@ -356,8 +356,11 @@ describe("dicaOutroNivel — 'Com o outro nível também aparecem: …'", () => 
     expect(dicaOutroNivel(CAMPOS_EXPORT, ["1"], N12)).toEqual(["Cor base", "Cor apelido", "Tonalidade", "Shooting", "Data de shooting"]);
   });
 
-  it("só Até cor: avisa das 4 colunas de Serviço por linha", () => {
-    expect(dicaOutroNivel(CAMPOS_EXPORT, ["2"], N12)).toEqual(["Serviço", "Serviço — fornecedor", "Serviço — valor (R$)", "Serviço — status"]);
+  it("só Até cor: avisa das 4 colunas de Serviço por linha e das 2 de resumo de movimentações (só SKU)", () => {
+    expect(dicaOutroNivel(CAMPOS_EXPORT, ["2"], N12)).toEqual([
+      "Serviço", "Serviço — fornecedor", "Serviço — valor (R$)", "Serviço — status",
+      "Tempo total nas etapas (dias)", "Nº de movimentações",
+    ]);
   });
 
   it("os dois níveis (ou nenhum): nada a avisar — a lista já é a união", () => {

@@ -411,35 +411,42 @@ describe("etiquetas ao lado do rótulo", () => {
 describe("contador 'X de Y colunas marcadas' (só as visíveis)", () => {
   const contador = (d: ParentNode) => d.querySelector('[data-testid="contador-colunas"]')?.textContent;
 
-  it("nada marcado: 0 de 58 (união dos 2 níveis, sem Tamanho e sem Preço do conjunto)", async () => {
+  it("nada marcado: 0 de 67 (união dos 3 níveis do driver, sem Tamanho e sem Preço do conjunto)", async () => {
     const d = await abrirConfig(await montar());
-    expect(contador(d)).toBe("0 de 58 colunas marcadas");
+    expect(contador(d)).toBe("0 de 67 colunas marcadas");
   });
 
   it("conta só as marcadas visíveis; a oculta marcada não entra nem em X nem em Y", async () => {
     semearProduto(["nome", "ref_sku", "cor_base", "preco_conjunto"], ["1"]);
     respostasProduto();
     const d = await abrirConfig(await montar());
-    expect(contador(d)).toBe("2 de 53 colunas marcadas");
+    expect(contador(d)).toBe("2 de 55 colunas marcadas");
     await clicar(caixaNivel(d, "2")); // + Até cor: "cor_base" volta a ser visível e conta
-    expect(contador(d)).toBe("3 de 58 colunas marcadas");
+    expect(contador(d)).toBe("3 de 60 colunas marcadas");
     await clicar(botaoPorTexto(d, /^marcar tudo$/i));
-    expect(contador(d)).toBe("58 de 58 colunas marcadas");
+    expect(contador(d)).toBe("60 de 60 colunas marcadas");
   });
 });
 
 describe("dica sob os níveis: 'Com o outro nível também aparecem: …'", () => {
   const dica = (d: ParentNode) => d.querySelector('[data-testid="dica-outro-nivel"]')?.textContent ?? null;
 
-  it("só SKU lista as colunas de cor/shooting; só Até cor lista as de serviço; com os dois níveis não há dica", async () => {
+  it("só SKU lista cor/shooting/mov_*; só Até cor lista serviço/resumo/mov_*; com os 3 níveis não há dica", async () => {
     semearProduto(["nome"], ["1"]);
     respostasProduto();
     const d = await abrirConfig(await montar());
-    expect(dica(d)).toBe("Com o outro nível também aparecem: Cor base, Cor apelido, Tonalidade, Shooting, Data de shooting.");
+    expect(dica(d)).toBe(
+      "Com o outro nível também aparecem: Cor base, Cor apelido, Tonalidade, Shooting, Data de shooting, Etapa, Entrou em, Saiu em, Dias na etapa, Quem moveu, Tipo, Etapa atual.",
+    );
     await clicar(caixaNivel(d, "2"));
+    expect(dica(d)).toBe("Com o outro nível também aparecem: Etapa, Entrou em, Saiu em, Dias na etapa, Quem moveu, Tipo, Etapa atual.");
+    await clicar(caixaNivel(d, "4"));
     expect(dica(d)).toBeNull();
+    await clicar(caixaNivel(d, "4"));
     await clicar(caixaNivel(d, "1"));
-    expect(dica(d)).toBe("Com o outro nível também aparecem: Serviço, Serviço — fornecedor, Serviço — valor (R$), Serviço — status.");
+    expect(dica(d)).toBe(
+      "Com o outro nível também aparecem: Serviço, Serviço — fornecedor, Serviço — valor (R$), Serviço — status, Tempo total nas etapas (dias), Nº de movimentações, Etapa, Entrou em, Saiu em, Dias na etapa, Quem moveu, Tipo, Etapa atual.",
+    );
   });
 
   it("nunca cita 'Tamanho' nem 'Preço do conjunto'", async () => {
@@ -529,7 +536,7 @@ describe("aviso: nível marcado cuja aba ficaria sem coluna (o arquivo terá só
 
   it("a frase dos níveis na janela diz a exceção do CSV", async () => {
     const d = await abrirConfig(await montar());
-    expect(d.textContent).toContain("dois níveis geram um Excel com uma aba por nível");
+    expect(d.textContent).toContain("dois ou três níveis geram um Excel com uma aba por nível");
     expect(d.textContent).toContain("só valham em um deles");
   });
 });

@@ -10,6 +10,7 @@ export type EtiquetaColuna = { texto: string; tom: StatusTone };
 
 export const ETIQUETA_SO_SKU: EtiquetaColuna = { texto: "só SKU", tom: "success" };
 export const ETIQUETA_SO_COR: EtiquetaColuna = { texto: "só Cor", tom: "info" };
+export const ETIQUETA_SO_MOV: EtiquetaColuna = { texto: "só Movimentações", tom: "warning" };
 export const ETIQUETA_SKU_E_COR: EtiquetaColuna = { texto: "SKU · Cor", tom: "neutral" };
 export const ETIQUETA_SO_VARIANTE: EtiquetaColuna = { texto: "só variante", tom: "info" };
 
@@ -18,6 +19,7 @@ export function etiquetaDaColuna(campo: CampoExport, tipo: TipoExport): Etiqueta
   if (tipo !== "produto") return campo.soVariante ? ETIQUETA_SO_VARIANTE : null;
   const niveis = campo.niveis;
   if (!niveis || (niveis.includes("1") && niveis.includes("2"))) return ETIQUETA_SKU_E_COR;
+  if (niveis.includes("4")) return ETIQUETA_SO_MOV;
   if (niveis.includes("1")) return ETIQUETA_SO_SKU;
   if (niveis.includes("2")) return ETIQUETA_SO_COR;
   return ETIQUETA_SKU_E_COR; // nível que a tela não oferece (ex. só "3"): a coluna nem aparece; fica o neutro por segurança

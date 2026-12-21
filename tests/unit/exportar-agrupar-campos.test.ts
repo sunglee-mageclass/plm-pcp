@@ -36,12 +36,12 @@ describe("catálogo do produto agrupado (como a tela agrupa: só as colunas VIS�
   it("grupos na ordem do catálogo (o grupo 'Cor' vem depois de Preço), cada campo visível em UM grupo só", () => {
     expect(grupos.map((g) => g.grupo)).toEqual([
       "Identidade", "Preço", "Cor", "Taxonomia", "Dimensões e SEO",
-      "Serviços (resumo)", "Serviços (1 linha por serviço)", "Fluxo", "Custo", "Shooting", "Grade",
+      "Serviços (resumo)", "Serviços (1 linha por serviço)", "Fluxo", "Custo", "Shooting", "Grade", "Movimentações",
     ]);
     const keys = grupos.flatMap((g) => g.campos.map((k) => k.key));
     expect(new Set(keys).size).toBe(keys.length);
-    // 60 do catálogo - tamanho (só nível 3) - preco_conjunto (recurso desligado)
-    expect(keys).toHaveLength(58);
+    // 69 do catálogo - tamanho (só nível 3) - preco_conjunto (recurso desligado) - 7 mov_* (só nível 4) = 60
+    expect(keys).toHaveLength(60);
   });
   it("campos-chave nos grupos certos (servicos_total no resumo)", () => {
     const de = (k: string) => grupos.find((g) => g.campos.some((x) => x.key === k))?.grupo;

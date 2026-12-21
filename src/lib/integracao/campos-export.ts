@@ -1,8 +1,8 @@
 // Catálogo de campos da tela "Exportar dados" (CSV). Shape PRÓPRIO — não depende de `campos.ts` da Integração.
-// 59 campos = 27 (os 20 da Integração, sem 'foto': caminho de storage é inútil no CSV, + 7 extras) + 'tonalidade' + 'versao' + 'preco_conjunto' + 16 de fluxo
-// (serviços, kanban, CQ, datas, custos) + 'lancamento' (número da semana de lançamento) + 3 do card (status_planejamento = "Status" com o nome da
+// 69 campos = 27 (os 20 da Integração, sem 'foto': caminho de storage é inútil no CSV, + 7 extras) + 'tonalidade' + 'versao' + 'preco_conjunto' + 16 de fluxo
+// (serviços, kanban, CQ, datas, custos) + 'data_lancamento_real' + 'lancamento' (número da semana de lançamento) + 3 do card (status_planejamento = "Status" com o nome da
 // tela, lacrado Sim/Não, molde) + 4 de serviço-linha (nome, fornecedor, valor, status: 1 linha por serviço quando marcados) + 2 mestres de grade +
-// tecido/shooting_status/shooting_data.
+// tecido/shooting_status/shooting_data + 9 de movimentações do kanban (2 de resumo no nível 1 SKU + 7 por passagem no nível 4 Movimentações).
 // Contra o banco: o `v_catalogo` do `_exportar_produtos_core` tem esses mesmos campos MENOS os de `recurso` desligado (hoje 'preco_conjunto')
 // MAIS 'foto' (anti-drift em tests/unit/campos-export.test.ts).
 // A ORDEM do array é a ordem das colunas no arquivo: identidade, preços, cor/tamanho, taxonomia, resto.
@@ -117,8 +117,19 @@ export const CAMPOS_EXPORT: readonly CampoExport[] = [
   { key: "shooting_status", rotulo: "Shooting", soVariante: false, grupo: "Shooting", niveis: ["2"] },
   { key: "shooting_data", rotulo: "Data de shooting", soVariante: false, grupo: "Shooting", niveis: ["2"] },
 
-  { key: "grade_qtd_planejada", rotulo: "Quantidade planejada (por tamanho)", soVariante: false, grupo: "Grade" },
-  { key: "grade_qtd_real", rotulo: "Quantidade real (por tamanho)", soVariante: false, grupo: "Grade" },
+  { key: "grade_qtd_planejada", rotulo: "Quantidade planejada (por tamanho)", soVariante: false, grupo: "Grade", niveis: ["1", "2"] },
+  { key: "grade_qtd_real", rotulo: "Quantidade real (por tamanho)", soVariante: false, grupo: "Grade", niveis: ["1", "2"] },
+
+  // movimentações do kanban: resumo no nível 1 (SKU) + 1 linha plana por passagem do card pela etapa no nível 4 ("Movimentações")
+  { key: "tempo_total_etapas_dias", rotulo: "Tempo total nas etapas (dias)", soVariante: false, grupo: "Movimentações", niveis: ["1"] },
+  { key: "qtd_movimentacoes", rotulo: "Nº de movimentações", soVariante: false, grupo: "Movimentações", niveis: ["1"] },
+  { key: "mov_etapa", rotulo: "Etapa", soVariante: false, grupo: "Movimentações", niveis: ["4"] },
+  { key: "mov_entrou_em", rotulo: "Entrou em", soVariante: false, grupo: "Movimentações", niveis: ["4"] },
+  { key: "mov_saiu_em", rotulo: "Saiu em", soVariante: false, grupo: "Movimentações", niveis: ["4"] },
+  { key: "mov_dias", rotulo: "Dias na etapa", soVariante: false, grupo: "Movimentações", niveis: ["4"] },
+  { key: "mov_quem_moveu", rotulo: "Quem moveu", soVariante: false, grupo: "Movimentações", niveis: ["4"] },
+  { key: "mov_tipo", rotulo: "Tipo", soVariante: false, grupo: "Movimentações", niveis: ["4"] },
+  { key: "mov_em_aberto", rotulo: "Etapa atual", soVariante: false, grupo: "Movimentações", niveis: ["4"] },
 ];
 
 export const CAMPO_EXPORT_BY_KEY: Map<string, CampoExport> = new Map(CAMPOS_EXPORT.map((c) => [c.key, c]));

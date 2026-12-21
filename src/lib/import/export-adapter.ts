@@ -116,6 +116,16 @@ export const MAPA_EXPORT: Readonly<Record<string, string | null>> = {
   // grade (mestres; as colunas dinâmicas gplan__/greal__ são tratadas por `ehColunaGradeExport`)
   "Quantidade planejada (por tamanho)": null,
   "Quantidade real (por tamanho)": null,
+  // movimentações do kanban (resumo SKU + nível 4 Movimentações — só leitura)
+  "Tempo total nas etapas (dias)": null,
+  "Nº de movimentações": null,
+  "Etapa": null,
+  "Entrou em": null,
+  "Saiu em": null,
+  "Dias na etapa": null,
+  "Quem moveu": null,
+  "Tipo": null,
+  "Etapa atual": null,
 };
 
 /** Chaves "virtuais" do `MAPA_EXPORT` consumidas só pelo adaptador (shooting por cor): NÃO existem em `produtoDescriptor.colunas`. */

@@ -103,6 +103,16 @@ const ENTRADAS: readonly EditavelExport[] = [
   ro("custo_previsto", "derivado"),
   ro("custo_real", "derivado"),
   ro("mao_obra_total", "derivado"),
+  // Movimentações do kanban (resumo SKU + 1 linha por passagem no nível 4) — só leitura
+  ro("tempo_total_etapas_dias", "derivado"),
+  ro("qtd_movimentacoes", "derivado"),
+  ro("mov_etapa", "derivado"),
+  ro("mov_entrou_em", "derivado"),
+  ro("mov_saiu_em", "derivado"),
+  ro("mov_dias", "derivado"),
+  ro("mov_quem_moveu", "derivado"),
+  ro("mov_tipo", "derivado"),
+  ro("mov_em_aberto", "derivado"),
 ];
 
 export const EDITAVEL_BY_KEY: Map<string, EditavelExport> = new Map(ENTRADAS.map((e) => [e.key, e]));

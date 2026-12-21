@@ -76,7 +76,10 @@ export function colunasDoNivel(
 ): string[] {
   const porKey = new Map(catalogo.map((c) => [c.key, c]));
   return colunas.filter((k) => {
-    if (ehColunaGradeDinamica(k)) return true;
+    if (ehColunaGradeDinamica(k)) {
+      const mestre = porKey.get(k.startsWith("gplan__") ? "grade_qtd_planejada" : "grade_qtd_real");
+      return !mestre || !mestre.niveis || mestre.niveis.includes(nivel);
+    }
     const campo = porKey.get(k);
     return !campo || !campo.niveis || campo.niveis.includes(nivel);
   });
