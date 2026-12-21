@@ -1,5 +1,5 @@
 # pins.txt — gerado por ./repin.sh (não editar à mão). Deploy D: SITE_REF + sha256 dos 11 arquivos SQL/passo0 + EXPECT além do 66º (6e1760f3).
-SITE_REF 70cd6835
+SITE_REF e454d0f8
 FILE supabase/migrations/20261231900000_exportar_tecido_base_plana.sql 97be1b6c222132585472a799d8d8aec198b345253dfc0be194802eb157619a31
 FILE supabase/migrations/20261231910000_requisitos_kanban_todos_campos_pa_pi.sql 3ac28fd8360d7b3a4479da0f84407801400ae24ca8215e51b7b69d2f76f4d5c9
 FILE supabase/migrations/20261231920000_codigos_sku_auto_2chars_unicidade.sql 18672b75cd7420b4be19550c10951afc3797d03cc992722f5bde196250b00f31
