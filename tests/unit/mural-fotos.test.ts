@@ -373,7 +373,7 @@ describe("Mural — no máximo 12 assinaturas ao mesmo tempo (7d, item 2)", () =
     expect(m.pico).toBeLessThanOrEqual(12);
   });
 
-  it("assinatura que NUNCA devolve URL perde a vaga no prazo (10 s) e a fila anda", () => {
+  it("assinatura que NUNCA devolve URL perde a vaga no prazo (5 s) e a fila anda", () => {
     vi.useFakeTimers();
     montar(muitas(14), { zoom: 1 });
     expect(m.andando.size).toBe(12);

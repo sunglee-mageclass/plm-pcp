@@ -241,15 +241,23 @@ describe("useMuralDados — coleção nova em 'todas' mantém o desenho anterior
     h.desmontar();
   });
 
-  it("a leitura nova FALHA: o desenho antigo vale só enquanto ela anda; falhou = erro com 'Tentar de novo' (nunca um quadro velho calado), e tentar de novo recupera", async () => {
-    buscarMural.mockResolvedValueOnce(BRUTO).mockRejectedValueOnce(new Error("rede")).mockRejectedValueOnce(new Error("rede")).mockResolvedValue(BRUTO2);
+  it("a leitura nova FALHA: o desenho antigo vale só enquanto ela anda; falhou = erro com 'Tentar de novo', e o erro NÃO some durante a nova tentativa (o quadro velho não volta); recuperou = quadro novo", async () => {
+    buscarMural.mockResolvedValueOnce(BRUTO).mockRejectedValueOnce(new Error("rede")).mockRejectedValueOnce(new Error("rede"));
+    const terminar = leituraManual(BRUTO2); // a 3ª leitura (a nova tentativa) só termina quando o teste manda
     const h = montar({ colecaoIds: ["c1"], textos: [] }, false, TODAS);
     await h.esperar(() => h.saida.atual.entrada !== null);
     h.mudar({ filtro: { colecaoIds: ["c1", "c2"], textos: [] } });
     await h.esperar(() => h.saida.atual.erro);
     expect(h.saida.atual).toMatchObject({ entrada: null, faixas: [], carregando: false, erro: true });
+
     act(() => h.saida.atual.tentarDeNovo());
-    await h.esperar(() => h.saida.atual.entrada !== null);
+    await act(async () => { await Promise.resolve(); });
+    expect(buscarMural).toHaveBeenCalledTimes(4); // a nova tentativa está ANDANDO
+    // durante a tentativa: o erro continua na tela e o desenho antigo NÃO volta calado (o TanStack volta a "pending" e ofereceria o dado mantido)
+    expect(h.saida.atual).toMatchObject({ entrada: null, faixas: [], carregando: false, erro: true });
+
+    await terminar();
+    await h.esperar(() => h.saida.atual.faixas.length === 2);
     expect(h.saida.atual.faixas.map((f) => f.nome)).toEqual(["FALL 27", "WINTER 27"]);
     expect(h.saida.atual).toMatchObject({ carregando: false, erro: false });
     h.desmontar();

@@ -16,9 +16,9 @@ function entrarVarias(fila: ReturnType<typeof criarFilaDeFotos>, n: number) {
 }
 
 describe("fila de fotos do Mural", () => {
-  it("o limite é de 12 assinaturas ao mesmo tempo, o prazo é de 10 s, e existe uma fila do sistema com esse limite", () => {
+  it("o limite é de 12 assinaturas ao mesmo tempo, o prazo é de 5 s, e existe uma fila do sistema com esse limite", () => {
     expect(LIMITE_ASSINATURAS).toBe(12);
-    expect(TEMPO_MAXIMO_DA_VEZ_MS).toBe(10_000);
+    expect(TEMPO_MAXIMO_DA_VEZ_MS).toBe(5_000);
     expect(filaDeFotos.emAndamento()).toBe(0);
     expect(filaDeFotos.naFila()).toBe(0);
     const f = entrarVarias(filaDeFotos, 13);

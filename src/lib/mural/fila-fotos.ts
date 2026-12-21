@@ -5,12 +5,13 @@
 //
 // A vaga volta de 3 jeitos: a peça avisa que acabou (`sair`, quando a URL chegou), a peça desmonta (`sair` no cleanup) ou passa o PRAZO (`TEMPO_MAXIMO_DA_VEZ_MS`).
 // O prazo existe porque uma assinatura pode nunca devolver URL (objeto que não existe, PDF sem imagem-irmã) e o hook não diferencia "ainda assinando" de "não vai ter":
-// sem ele, 12 fotos assim prenderiam a fila inteira.
+// sem ele, 12 fotos assim prenderiam a fila inteira. O custo é dos dois lados: foto que nunca assina segura a vaga por todo o prazo (12 delas seguram a fila por 5 s, lote
+// após lote), e assinatura que de fato demora mais que o prazo deixa passar de 12 por um instante (a foto atrasada ainda aparece). 5 s: uma assinatura leva décimos de segundo.
 
 /** Quantos pedidos de URL assinada de foto do Mural podem andar ao mesmo tempo. */
 export const LIMITE_ASSINATURAS = 12;
 /** Depois deste tempo com a vaga (contado da VEZ, não da entrada na fila), a vaga volta mesmo sem aviso. */
-export const TEMPO_MAXIMO_DA_VEZ_MS = 10_000;
+export const TEMPO_MAXIMO_DA_VEZ_MS = 5_000;
 
 export type FichaDaFila = {
   /** A peça acabou (ou desmontou): devolve a vaga (se já tinha a vez) ou sai da fila (se ainda esperava). Pode ser chamada várias vezes. */

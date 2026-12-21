@@ -34,8 +34,8 @@ export type MuralDados = {
  * `mesmaVista` (a chave da vista, `chaveDaVista`): enquanto ela e a loja não mudam, uma leitura com chave nova (apareceu uma coleção nova em "todas") MANTÉM o desenho
  * anterior até a nova chegar (`placeholderData`), sem voltar a "carregando" nem desmontar o quadro (tela cheia e painel da peça continuam). Trocar a seleção de coleções
  * (outra chave de vista) ou a loja NÃO mantém nada: o desenho de outra seleção nunca aparece sob o título desta. Sem `mesmaVista`, nada é mantido (a 1ª carga sempre carrega).
- * O desenho antigo vale SÓ enquanto a leitura nova anda: se ela falhar (1ª carga daquela chave), vira o erro de sempre com "Tentar de novo" (o TanStack solta o dado
- * mantido quando a chave nova dá erro) — nunca um quadro velho calado.
+ * O desenho antigo vale SÓ enquanto a PRIMEIRA leitura da chave nova anda: se ela falhar, vira o erro de sempre com "Tentar de novo" e o erro NÃO some durante a nova
+ * tentativa (o TanStack não oferece o dado mantido depois de um erro; o teste "a leitura nova FALHA" trava isso) — nunca um quadro velho calado.
  */
 export function useMuralDados(filtro: FiltroMural, mostrarReprovados: boolean, mesmaVista?: string): MuralDados {
   const loja = useActiveTenant();
