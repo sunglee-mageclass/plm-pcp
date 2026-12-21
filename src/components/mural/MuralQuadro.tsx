@@ -2,12 +2,14 @@
 // caixa com rolagem. A caixa é também a RAIZ do `IntersectionObserver` das fotos (`MuralRaizContext`): sem isso a margem de 600 px não valeria dentro do `overflow`.
 // ⚠️ "vazio" NUNCA é decidido aqui por `faixas.length === 0` sozinho: o estado `pronto` só existe com a leitura concluída (`entrada !== null`, decidido por quem chama).
 import { useState } from "react";
+import { useIsFetching } from "@tanstack/react-query";
 import { LayoutGrid, WifiOff } from "lucide-react";
 import { MuralFaixa } from "@/components/mural/MuralFaixa";
 import { MuralRaizContext } from "@/components/mural/MuralFoto";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useActiveTenant } from "@/hooks/useActiveTenantId";
 import type { FaixaMural, MuralCard } from "@/lib/mural/tipos";
 
 export type EstadoQuadro = "convite" | "carregando" | "erro" | "pronto";
@@ -18,11 +20,24 @@ export type MuralQuadroProps = {
   mostrarDatas: boolean;
   onAbrirPeca?: (card: MuralCard) => void;
   onTentarDeNovo: () => void;
-  /** A nova tentativa está em andamento: o aviso fica na tela com o botão desabilitado em vez de sumir. */
-  tentando?: boolean;
 };
 
-export function MuralQuadro({ estado, faixas, mostrarDatas, onAbrirPeca, onTentarDeNovo, tentando = false }: MuralQuadroProps) {
+/**
+ * "Tentar de novo" do estado de erro. Fica num componente PRÓPRIO porque `useIsFetching` assina o cache inteiro: qualquer leitura do Mural em andamento (as opções
+ * e o quadro compartilham o token `mural-dados`, e o Realtime refaz a leitura quando outra pessoa salva) re-renderiza quem o chama. Aqui só re-renderiza o botão.
+ */
+function BotaoTentarDeNovo({ onTentarDeNovo }: { onTentarDeNovo: () => void }) {
+  const loja = useActiveTenant();
+  // "Tentando…": qualquer leitura do Mural em andamento ou a loja sendo relida
+  const tentando = useIsFetching({ queryKey: ["mural-dados"] }) > 0 || loja.tentando;
+  return (
+    <Button type="button" onClick={onTentarDeNovo} disabled={tentando}>
+      {tentando ? "Tentando…" : "Tentar de novo"}
+    </Button>
+  );
+}
+
+export function MuralQuadro({ estado, faixas, mostrarDatas, onAbrirPeca, onTentarDeNovo }: MuralQuadroProps) {
   // a caixa que rola, em ESTADO (não em ref): as fotos só começam a observar depois que ela existe
   const [raiz, setRaiz] = useState<HTMLDivElement | null>(null);
 
@@ -53,9 +68,7 @@ export function MuralQuadro({ estado, faixas, mostrarDatas, onAbrirPeca, onTenta
           description="Tente de novo. Se continuar, verifique a conexão ou entre outra vez."
           className="max-w-lg"
         />
-        <Button type="button" onClick={onTentarDeNovo} disabled={tentando}>
-          {tentando ? "Tentando…" : "Tentar de novo"}
-        </Button>
+        <BotaoTentarDeNovo onTentarDeNovo={onTentarDeNovo} />
       </div>
     );
   }

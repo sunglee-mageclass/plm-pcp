@@ -18,7 +18,7 @@
  * e o filtro pelo rótulo é feito aqui, no cliente (regra do anti-drift: nenhum filtro cru por `colecao`). O custo é ler os cards "só texto" da loja,
  * que são poucos (e só quando o filtro tem texto).
  *
- * Datas = texto `AAAA-MM-DD` como vêm do banco (nunca `new Date()`). `lacrado_em` (timestamptz) passa CRU: quem mostra formata no fuso da loja.
+ * Datas = texto `AAAA-MM-DD` como vêm do banco (nunca `new Date()`). `lacrado_em` (timestamptz) passa CRU: quem mostra formata em HORA LOCAL de quem olha (`diaMesLocal`).
  * Vagas (Parte 2), adesivos, referências e pedidos (Parte 3) ainda não existem: `vagas` sai vazia.
  */
 import { buscarTodas } from "@/lib/buscar-todas";

@@ -2,13 +2,11 @@
 // e os interruptores, e as faixas › painéis › lançamentos › filas › peças. O painel lateral entra na Task 6; "Aprovações" fica "Em construção" até a Task 16.
 // Sem permissão própria: quem vê o Planejamento de Produto vê o Mural (a rota usa `criacao_planejamento`).
 import { useMemo, useState } from "react";
-import { useIsFetching } from "@tanstack/react-query";
 import { MuralCabecalho } from "@/components/mural/MuralCabecalho";
 import { MuralQuadro, type EstadoQuadro } from "@/components/mural/MuralQuadro";
 import { Breadcrumb } from "@/components/shared/Breadcrumb";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { useActiveTenant } from "@/hooks/useActiveTenantId";
 import { useMuralColecoes } from "@/hooks/useMuralColecoes";
 import { useMuralDados } from "@/hooks/useMuralDados";
 import { useUserPref } from "@/hooks/useUiPrefs";
@@ -21,7 +19,6 @@ export type AbaMural = "quadro" | "aprovacoes";
  * opções vai para a leitura, e a pref NUNCA é regravada com o resultado (só quando a própria pessoa muda o filtro).
  */
 function AbaQuadro() {
-  const loja = useActiveTenant();
   const colecoes = useMuralColecoes();
   const [guardadas, setGuardadas] = useUserPref("filtro", "mural", "colecoes", []);
   const [mostrarDatas, setMostrarDatas] = useState(true);
@@ -30,8 +27,6 @@ function AbaQuadro() {
   const opcoes = colecoes.opcoes;
   const { chaves, filtro } = useMemo(() => filtroDeChaves(guardadas, opcoes ?? []), [guardadas, opcoes]);
   const dados = useMuralDados(filtro, mostrarReprovados);
-  // "Tentando…": qualquer leitura do Mural em andamento (as opções e o quadro compartilham o token `mural-dados`) ou a loja sendo relida
-  const tentando = useIsFetching({ queryKey: ["mural-dados"] }) > 0 || loja.tentando;
 
   // Ordem importa: erro e carregamento vêm ANTES do convite (quem tem filtro guardado nunca vê o convite piscar) e `pronto` só com a leitura concluída (`entrada !== null`).
   const estado: EstadoQuadro =
@@ -57,7 +52,7 @@ function AbaQuadro() {
         mostrarReprovados={mostrarReprovados}
         onMostrarReprovados={setMostrarReprovados}
       />
-      <MuralQuadro estado={estado} faixas={dados.faixas} mostrarDatas={mostrarDatas} onTentarDeNovo={tentarDeNovo} tentando={tentando} />
+      <MuralQuadro estado={estado} faixas={dados.faixas} mostrarDatas={mostrarDatas} onTentarDeNovo={tentarDeNovo} />
     </div>
   );
 }

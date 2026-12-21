@@ -99,11 +99,13 @@ function carregou(e: EntradaMural): FaixaMural[] {
 // ───────────────────────── harness ─────────────────────────
 let root: Root | null = null;
 let container: HTMLElement | null = null;
+let qcAtual: QueryClient | null = null;
 function montar(el: ReactElement) {
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  qcAtual = qc;
   act(() => { root!.render(createElement(QueryClientProvider, { client: qc }, el)); });
 }
 const pagina = () => montar(createElement(MuralPage, { aba: "quadro", onAba: () => {} }));
@@ -347,5 +349,45 @@ describe("Mural — foto da peça (carga preguiçosa, hierarquia, fonte)", () =>
     montar(createElement(MuralPeca, { card: card({ fontesFoto: {} }), mostrarDatas: true }));
     expect(imgs().length).toBe(0);
     expect(container!.querySelector("[data-mural-foto='sem-foto']")).not.toBeNull();
+  });
+});
+
+// ───────────────────────── Task 5: o que a revisão da Task 4 pediu ─────────────────────────
+describe("Mural — leitura em andamento não mexe no quadro (Task 4, Minor 1 e 4)", () => {
+  const tique = () => new Promise<void>((r) => setTimeout(r, 5)); // o TanStack avisa quem observa num setTimeout(0)
+  /** Começa uma leitura ["mural-dados", …] que só termina quando o teste manda. Devolve quem a termina. */
+  async function leituraEmAndamento() {
+    let liberar!: () => void;
+    const espera = new Promise<string>((r) => { liberar = () => r("ok"); });
+    let fim!: Promise<unknown>;
+    await act(async () => { fim = qcAtual!.fetchQuery({ queryKey: ["mural-dados", "teste"], queryFn: () => espera }); await tique(); });
+    return async () => { await act(async () => { liberar(); await fim; await tique(); }); };
+  }
+
+  it("uma leitura em andamento (e o fim dela) NÃO re-renderiza a aba do quadro nem as peças", async () => {
+    carregou(entrada([card()]));
+    pagina();
+    const renders = m.chamadasDados.length;
+    const assinaturas = m.assinadas.length;
+    const terminar = await leituraEmAndamento();
+    expect(qcAtual!.isFetching({ queryKey: ["mural-dados"] })).toBe(1);
+    await terminar();
+    expect(qcAtual!.isFetching({ queryKey: ["mural-dados"] })).toBe(0);
+    expect(m.chamadasDados.length).toBe(renders);
+    expect(m.assinadas.length).toBe(assinaturas);
+  });
+
+  it("no erro, 'Tentar de novo' vira 'Tentando…' (desabilitado) enquanto há leitura em andamento e volta depois", async () => {
+    Object.assign(m.dados, { faixas: [], entrada: null, erro: true, carregando: false });
+    pagina();
+    const botao = () => Array.from(container!.querySelectorAll("button")).find((b) => /Tentar de novo|Tentando/.test(b.textContent ?? "")) as HTMLButtonElement;
+    expect(botao().textContent).toBe("Tentar de novo");
+    expect(botao().disabled).toBe(false);
+    const terminar = await leituraEmAndamento();
+    expect(botao().textContent).toBe("Tentando…");
+    expect(botao().disabled).toBe(true);
+    await terminar();
+    expect(botao().textContent).toBe("Tentar de novo");
+    expect(botao().disabled).toBe(false);
   });
 });
