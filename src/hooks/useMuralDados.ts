@@ -30,8 +30,14 @@ export type MuralDados = {
  * O Mural lê as coleções do filtro (`colecaoIds` = cadastradas; `textos` = rótulos das que existem só em texto). Só consulta com loja resolvida E filtro
  * não vazio. O erro SOBE no `queryFn` (padrão Backend F1: refetch que falha mantém o último valor bom; 1ª carga com erro vira `erro`). `entrada` e
  * `faixas` saem de `useMemo` sobre o dado lido: alternar `mostrarReprovados` só reorganiza, não relê.
+ *
+ * `mesmaVista` (a chave da vista, `chaveDaVista`): enquanto ela e a loja não mudam, uma leitura com chave nova (apareceu uma coleção nova em "todas") MANTÉM o desenho
+ * anterior até a nova chegar (`placeholderData`), sem voltar a "carregando" nem desmontar o quadro (tela cheia e painel da peça continuam). Trocar a seleção de coleções
+ * (outra chave de vista) ou a loja NÃO mantém nada: o desenho de outra seleção nunca aparece sob o título desta. Sem `mesmaVista`, nada é mantido (a 1ª carga sempre carrega).
+ * O desenho antigo vale SÓ enquanto a leitura nova anda: se ela falhar (1ª carga daquela chave), vira o erro de sempre com "Tentar de novo" (o TanStack solta o dado
+ * mantido quando a chave nova dá erro) — nunca um quadro velho calado.
  */
-export function useMuralDados(filtro: FiltroMural, mostrarReprovados: boolean): MuralDados {
+export function useMuralDados(filtro: FiltroMural, mostrarReprovados: boolean, mesmaVista?: string): MuralDados {
   const loja = useActiveTenant();
   const temFiltro = filtro.colecaoIds.some((id) => id.trim() !== "") || filtro.textos.some((t) => t.trim() !== "");
   const habilitado = !!loja.tenantId && temFiltro;
@@ -40,6 +46,9 @@ export function useMuralDados(filtro: FiltroMural, mostrarReprovados: boolean): 
     queryKey: chaveMuralDados(loja.tenantId, filtro),
     enabled: habilitado,
     retry: 1, // ~1 s até o erro (em vez dos 3 retries padrão, ~7 s): a tela não fica em branco esperando o aviso
+    meta: { mesmaVista },
+    placeholderData: (anterior, queryAnterior) =>
+      mesmaVista !== undefined && queryAnterior?.queryKey[1] === loja.tenantId && queryAnterior.meta?.mesmaVista === mesmaVista ? anterior : undefined,
     queryFn: () => buscarMural(supabase as unknown as ClienteMural, filtro),
   });
 

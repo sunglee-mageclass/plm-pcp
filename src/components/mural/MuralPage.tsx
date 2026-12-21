@@ -31,7 +31,9 @@ function AbaQuadro() {
 
   const opcoes = colecoes.opcoes;
   const { chaves, filtro } = useMemo(() => filtroComTodas(guardadas, opcoes ?? []), [guardadas, opcoes]);
-  const dados = useMuralDados(filtro, mostrarReprovados);
+  // Coleção nova (de outra pessoa) em "todas" muda a chave da leitura, mas não a da vista: o quadro mantém o desenho até a leitura nova chegar (sem "carregando", sem desmontar).
+  const chaveVista = chaveDaVista(chaves);
+  const dados = useMuralDados(filtro, mostrarReprovados, chaveVista);
 
   // A peça aberta guarda só o ID: o card vem SEMPRE da leitura de agora (outra pessoa pode salvar com o painel aberto) e, se ele sumir, o painel fecha.
   // `abrirPeca` é ESTÁVEL de propósito: o quadro é `memo` e a aba re-renderiza a cada gravação da vista; função nova a cada render redesenharia as ~300 peças.
@@ -68,7 +70,7 @@ function AbaQuadro() {
         mostrarReprovados={mostrarReprovados}
         onMostrarReprovados={setMostrarReprovados}
       />
-      <MuralQuadro estado={estado} faixas={dados.faixas} mostrarDatas={mostrarDatas} chavePref={chaveDaVista(chaves)} onAbrirPeca={abrirPeca} selecionadaId={aberta?.id ?? null} onTentarDeNovo={tentarDeNovo} />
+      <MuralQuadro estado={estado} faixas={dados.faixas} mostrarDatas={mostrarDatas} chavePref={chaveVista} onAbrirPeca={abrirPeca} selecionadaId={aberta?.id ?? null} onTentarDeNovo={tentarDeNovo} />
       {entrada && <MuralPecaSheet card={aberta} entrada={entrada} onFechar={fecharPeca} />}
     </div>
   );

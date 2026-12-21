@@ -46,7 +46,7 @@ export function MuralPeca({ card, mostrarDatas, pendente = false, onAbrir }: Mur
       )}
     >
       <span className="relative block aspect-[3/4] w-full overflow-hidden rounded">
-        <MuralFoto fonte={card.fontesFoto} alt={nome} mostrarFonte />
+        <MuralFoto fonte={card.fontesFoto} alt={nome} mostrarFonte rotulo={card.ref?.trim() || card.nome} />
         <span
           data-mural-tag={tag.sigla}
           style={{ backgroundColor: tag.cor }}

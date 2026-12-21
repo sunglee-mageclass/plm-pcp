@@ -17,7 +17,7 @@ import type { EntradaMural, FaixaMural, MuralCard, MuralColecao, MuralSubcolecao
 const m = vi.hoisted(() => ({
   assinadas: [] as Array<[string | null | undefined, string | undefined]>,
   dados: { faixas: [] as unknown[], entrada: null as unknown, carregando: false, erro: false, tentarDeNovo: () => {} },
-  chamadasDados: [] as Array<[unknown, boolean]>,
+  chamadasDados: [] as Array<[unknown, boolean, unknown]>,
   colecoes: { opcoes: null as unknown, carregando: false, erro: false, tentarDeNovo: () => {} },
   pref: { valor: [] as string[], gravacoes: [] as string[][], chamadas: [] as string[][] },
 }));
@@ -29,7 +29,7 @@ vi.mock("@/hooks/useSignedUrl", () => ({
   },
 }));
 vi.mock("@/hooks/useMuralDados", () => ({
-  useMuralDados: (filtro: unknown, reprovados: boolean) => { m.chamadasDados.push([filtro, reprovados]); return m.dados; },
+  useMuralDados: (filtro: unknown, reprovados: boolean, vista?: unknown) => { m.chamadasDados.push([filtro, reprovados, vista]); return m.dados; },
 }));
 vi.mock("@/hooks/useMuralColecoes", () => ({ useMuralColecoes: () => m.colecoes }));
 vi.mock("@/hooks/useUiPrefs", () => ({
@@ -70,7 +70,7 @@ const dispararPerto = (el: Element) => { for (const i of io.instancias) if (i.al
 
 const { MuralPage } = await import("@/components/mural/MuralPage");
 const { MuralPeca } = await import("@/components/mural/MuralPeca");
-const { referenciasDoPainel, colunasDaGrade } = await import("@/components/mural/MuralReferencias");
+const { referenciasDoPainel, colunasDaGrade, gradeDasReferencias } = await import("@/components/mural/MuralReferencias");
 
 // ───────────────────────── fixtures ─────────────────────────
 const COLECAO: MuralColecao = { chave: "id:c1", id: "c1", nome: "FALL 27", tipo: "poder_venda", semanasSoltas: [], datasSoltas: {} };
@@ -557,21 +557,53 @@ describe("Mural — lançamento com 5 colunas de peças (7c, item 2)", () => {
   });
 });
 
-describe("Mural — fotos de referência: altura fixa e grade que se ajusta (7c, item 4)", () => {
+describe("Mural — fotos de referência: altura fixa e grade que se ajusta (7c, item 4; 7d, item 1)", () => {
   const cardComRefs = (n: number) => card({ fotosReferencia: Array.from({ length: n }, (_, i) => `loja/r${i + 1}.jpg`) });
   const area = () => container!.querySelector<HTMLElement>("[data-mural-referencias]")!;
-  const trilhas = (t: string) => Number(/repeat\((\d+),/.exec(t)?.[1] ?? 0);
+  /** Lê as medidas (em rem) que a grade põe no estilo: colunas (quantas × largura da célula) e a altura das linhas. */
+  const medidas = (a: HTMLElement) => {
+    const estilo = a.getAttribute("style") ?? "";
+    const col = /grid-template-columns:\s*repeat\((\d+),\s*([\d.]+)rem\)/.exec(estilo);
+    const lin = /grid-auto-rows:\s*([\d.]+)rem/.exec(estilo);
+    return { colunas: Number(col?.[1] ?? 0), larguraRem: Number(col?.[2] ?? 0), alturaRem: Number(lin?.[1] ?? 0), estilo };
+  };
 
-  it.each([[1, 1, 1], [2, 2, 1], [4, 2, 2], [7, 3, 3], [10, 4, 3]])("%i foto(s): %i coluna(s) × %i linha(s), todas dentro da MESMA altura fixa de 12rem", (n, colunas, linhas) => {
+  it.each([[1, 1, 1, 12], [2, 2, 1, 12], [3, 2, 2, 6], [4, 2, 2, 6], [9, 5, 2, 6], [11, 4, 3, 4], [49, 10, 5, 2.4]])(
+    "%i foto(s): %i coluna(s) × %i linha(s), cada foto com %f rem de altura; a área continua com os mesmos 12rem",
+    (n, colunas, linhas, lado) => {
+      carregou(entrada([cardComRefs(n)]));
+      pagina();
+      const a = area();
+      const med = medidas(a);
+      expect(a.className).toContain("h-48"); // 12rem, igual em todo painel
+      expect(med.colunas).toBe(colunas);
+      expect(med.alturaRem).toBeCloseTo(lado, 3);
+      expect(linhas * med.alturaRem).toBeCloseTo(12, 3); // as linhas ocupam a altura da área, nunca mais
+      expect(a.querySelectorAll("figure").length).toBe(n);
+      expect(a.className).not.toContain("overflow-y"); // nunca cria rolagem
+      expect(a.className).not.toMatch(/\bgap-/); // o respiro é dentro da célula: um gap passaria dos 12rem
+    },
+  );
+
+  it.each([1, 2, 9, 49])("%i foto(s): a célula é SEMPRE em pé (largura = 0,75 × altura), com tamanho fixo que não estica com a largura do painel e a foto preenche a célula recortando o centro", (n) => {
     carregou(entrada([cardComRefs(n)]));
     pagina();
     const a = area();
-    expect(a.className).toContain("h-48"); // 12rem, igual em todo painel
-    expect(trilhas(a.style.gridTemplateColumns)).toBe(colunas);
-    expect(trilhas(a.style.gridTemplateRows)).toBe(linhas);
-    expect(a.querySelectorAll("figure").length).toBe(n);
-    for (const f of Array.from(a.querySelectorAll("figure"))) expect(f.className).toContain("h-full"); // cada foto ocupa a célula (a altura / linhas)
-    expect(a.className).not.toContain("overflow-y"); // nunca cria rolagem
+    const med = medidas(a);
+    expect(med.larguraRem).toBeCloseTo(0.75 * med.alturaRem, 3);
+    expect(med.larguraRem).toBeLessThan(med.alturaRem); // nunca mais larga que alta
+    // trilhas em rem fixo: nada de `fr`, `%` ou `auto` (a sobra de largura do painel fica vazia à direita)
+    expect(med.estilo).not.toMatch(/\bfr\b|\dfr|%|auto-fit|auto-fill|minmax/);
+    expect(a.className).toMatch(/\bjustify-start\b/);
+    expect(a.className).toMatch(/\bcontent-start\b/);
+    const figuras = Array.from(a.querySelectorAll("figure"));
+    expect(figuras.length).toBe(n);
+    for (const f of figuras) {
+      expect(f.className).toContain("h-full");
+      expect(f.className).toContain("w-full"); // preenche a célula (o tamanho dela é o da grade)
+      expect(f.className).not.toMatch(/\baspect-/); // o formato vem da grade, não da figura
+    }
+    for (const img of Array.from(a.querySelectorAll("img"))) expect(img.className).toContain("object-cover"); // recorte central
   });
 
   it("não há legenda: nenhum figcaption e nenhum texto 'do card REF'; a REF fica no title e no alt", () => {
@@ -601,6 +633,37 @@ describe("Mural — fotos de referência: altura fixa e grade que se ajusta (7c,
     expect([1, 2, 4, 5, 7, 10, 40].map(linhasDaGrade)).toEqual([1, 1, 2, 2, 3, 3, 7]);
     expect(linhasDaGrade(0)).toBe(1);
     expect([1, 4, 5, 40].map(colunasDaGrade)).toEqual([1, 2, 3, 6]);
+  });
+
+  it("gradeDasReferencias: o MENOR número de linhas em que as fotos em pé (largura = 0,75 × altura) cabem em 24rem de largura", () => {
+    expect(gradeDasReferencias(1)).toEqual({ linhas: 1, colunas: 1, ladoRem: 12 });
+    expect(gradeDasReferencias(2)).toEqual({ linhas: 1, colunas: 2, ladoRem: 12 });
+    expect(gradeDasReferencias(3)).toEqual({ linhas: 2, colunas: 2, ladoRem: 6 });
+    expect(gradeDasReferencias(9)).toEqual({ linhas: 2, colunas: 5, ladoRem: 6 });
+    expect(gradeDasReferencias(11)).toEqual({ linhas: 3, colunas: 4, ladoRem: 4 });
+    const g49 = gradeDasReferencias(49);
+    expect([g49.linhas, g49.colunas]).toEqual([5, 10]);
+    expect(g49.ladoRem).toBeCloseTo(2.4, 9);
+  });
+
+  it("gradeDasReferencias: n vazio ou sem sentido vira 1 × 1 do tamanho da área; altura e largura máxima são parâmetros", () => {
+    for (const n of [0, -3, Number.NaN, Number.POSITIVE_INFINITY]) expect(gradeDasReferencias(n)).toEqual({ linhas: 1, colunas: 1, ladoRem: 12 });
+    expect(gradeDasReferencias(9, 12, 100)).toEqual({ linhas: 1, colunas: 9, ladoRem: 12 }); // painel largo: tudo numa linha
+    expect(gradeDasReferencias(2, 8, 24)).toEqual({ linhas: 1, colunas: 2, ladoRem: 8 });
+  });
+
+  it("gradeDasReferencias, para 1 a 300 fotos: cabem todas, a largura nunca passa do máximo, as linhas ocupam a altura da área e nenhuma linha a menos serviria", () => {
+    for (let n = 1; n <= 300; n++) {
+      const { linhas, colunas, ladoRem } = gradeDasReferencias(n);
+      expect(linhas * colunas).toBeGreaterThanOrEqual(n);
+      expect(colunas).toBe(Math.ceil(n / linhas));
+      expect(linhas * ladoRem).toBeCloseTo(12, 9);
+      expect(colunas * ladoRem * 0.75).toBeLessThanOrEqual(24 + 1e-9);
+      if (linhas > 1) {
+        const r = linhas - 1;
+        expect(Math.ceil(n / r) * ((12 / r) * 0.75)).toBeGreaterThan(24); // com uma linha a menos estouraria a largura
+      }
+    }
   });
 });
 
@@ -746,5 +809,50 @@ describe("Mural — botão de tela cheia (7c, item 3)", () => {
     tc.el = document.documentElement;
     act(() => { root?.unmount(); });
     expect(tc.saidas).toBe(1);
+  });
+});
+
+// ───────────────────────── Correção 7d: coleção nova não derruba o quadro ─────────────────────────
+describe("Mural — coleção nova entre as opções não derruba o quadro (7d, item 4)", () => {
+  const ultimaVista = () => m.chamadasDados[m.chamadasDados.length - 1][2];
+  /** Refaz a página com o que está nos mocks agora (as opções mudaram). */
+  const redesenhar = () => act(() => {
+    root!.render(createElement(QueryClientProvider, { client: qcAtual! }, createElement(MuralPage, { aba: "quadro", onAba: () => {} })));
+  });
+
+  it("a leitura recebe a chave da vista: 'vista:todas' em todas; 'vista:' + as chaves com marcação (é o que prende o desenho anterior)", () => {
+    m.pref.valor = [];
+    Object.assign(m.colecoes, { opcoes: [COLECAO, COLECAO2] });
+    carregou(entradaDuas());
+    pagina();
+    expect(ultimaVista()).toBe("vista:todas");
+    act(() => { root?.unmount(); });
+    container!.remove();
+    m.pref.valor = ["id:c2", "id:c1"];
+    pagina();
+    expect(ultimaVista()).toBe("vista:id:c1,id:c2");
+  });
+
+  it("coleção nova aparece nas opções com o quadro pronto, em tela cheia: a leitura pede a coleção nova com a MESMA chave de vista, e o quadro, a tela cheia e a peça continuam os mesmos", () => {
+    preparaTelaCheia();
+    m.pref.valor = [];
+    Object.assign(m.colecoes, { opcoes: [COLECAO] });
+    carregou(entrada([card()]));
+    pagina();
+    act(() => { botaoTela().click(); });
+    const peca = container!.querySelector("button[data-mural-peca]")!;
+    const quadro = container!.querySelector('[data-testid="mural-quadro"]')!;
+    expect(caixa().getAttribute("data-tela-cheia")).toBe("true");
+    const vistaAntes = ultimaVista();
+
+    Object.assign(m.colecoes, { opcoes: [COLECAO, COLECAO2] });
+    redesenhar();
+
+    expect(ultimoFiltro()).toEqual({ colecaoIds: ["c1", "c2"], textos: [] }); // a leitura nova pede a coleção que apareceu…
+    expect(ultimaVista()).toBe(vistaAntes); // …sob a mesma chave de vista
+    expect(texto()).not.toContain("Carregando o quadro");
+    expect(container!.querySelector("button[data-mural-peca]")).toBe(peca); // a mesma peça no DOM (nada foi refeito do zero)
+    expect(container!.querySelector('[data-testid="mural-quadro"]')).toBe(quadro);
+    expect(caixa().getAttribute("data-tela-cheia")).toBe("true");
   });
 });

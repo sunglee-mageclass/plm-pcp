@@ -13,7 +13,7 @@ import { LANCAMENTOS_PADRAO } from "@/lib/lancamentos-opcoes";
 import { organizarMural } from "@/lib/mural/organizar";
 import type { EntradaMural, MuralCard, MuralColecao, MuralSubcolecao } from "@/lib/mural/tipos";
 import {
-  ZOOM_MAX, ZOOM_MIN, caberNaTela, chaveDaVista, limitarZoom, prefParaVista, transformDaVista, vistaParaPref, vistaVisivel, zoomNoPonto,
+  ZOOM_MAX, ZOOM_MIN, ZOOM_MIN_FOTOS, caberNaTela, chaveDaVista, fotosLigadasNoZoom, limitarZoom, prefParaVista, transformDaVista, vistaParaPref, vistaVisivel, zoomNoPonto,
 } from "@/lib/mural/vista";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -25,7 +25,7 @@ describe("Mural — vista (funções puras)", () => {
     const v = zoomNoPonto({ zoom: 1, x: 0, y: 0 }, 2, 100, 50);
     expect(v).toEqual({ zoom: 2, x: -100, y: -50 });
   });
-  it("zoom respeita 0,1 e 2", () => { expect(limitarZoom(5)).toBe(2); expect(limitarZoom(0.01)).toBe(0.1); });
+  it("zoom respeita 0,05 e 2", () => { expect(limitarZoom(5)).toBe(2); expect(limitarZoom(0.01)).toBe(0.05); expect(limitarZoom(0.08)).toBe(0.08); });
   it("caberNaTela centraliza e nunca aumenta além de 1", () => {
     expect(caberNaTela({ w: 2000, h: 1000 }, { w: 1000, h: 1000 }, 0)).toEqual({ zoom: 0.5, x: 0, y: 250 });
     expect(caberNaTela({ w: 100, h: 100 }, { w: 1000, h: 1000 }, 0).zoom).toBe(1);
@@ -36,8 +36,8 @@ describe("Mural — vista (funções puras)", () => {
   });
 
   // ── o que o brief não lista ──
-  it("limites: ZOOM_MIN = 0,1 e ZOOM_MAX = 2; limitarZoom não deixa NaN passar", () => {
-    expect([ZOOM_MIN, ZOOM_MAX]).toEqual([0.1, 2]);
+  it("limites: ZOOM_MIN = 0,05 (o \"Tudo\" com todas as coleções precisa de ~8%) e ZOOM_MAX = 2; limitarZoom não deixa NaN passar", () => {
+    expect([ZOOM_MIN, ZOOM_MAX]).toEqual([0.05, 2]);
     expect(limitarZoom(0.5)).toBe(0.5);
     expect(limitarZoom(Number.NaN)).toBe(1);
   });
@@ -51,9 +51,9 @@ describe("Mural — vista (funções puras)", () => {
     expect(v1.zoom).toBeCloseTo(1.12, 9);
   });
 
-  it("zoomNoPonto nos limites: o zoom trava em 2 / 0,1 e a posição NÃO anda (usa a razão real, não o fator pedido)", () => {
+  it("zoomNoPonto nos limites: o zoom trava em 2 / 0,05 e a posição NÃO anda (usa a razão real, não o fator pedido)", () => {
     expect(zoomNoPonto({ zoom: 2, x: -10, y: 5 }, 3, 100, 50)).toEqual({ zoom: 2, x: -10, y: 5 });
-    expect(zoomNoPonto({ zoom: 0.1, x: 7, y: 8 }, 0.5, 100, 50)).toEqual({ zoom: 0.1, x: 7, y: 8 });
+    expect(zoomNoPonto({ zoom: 0.05, x: 7, y: 8 }, 0.5, 100, 50)).toEqual({ zoom: 0.05, x: 7, y: 8 });
     const v = zoomNoPonto({ zoom: 1, x: 0, y: 0 }, 100, 40, 40); // pediu 100×, só cabe 2×
     expect(v.zoom).toBe(2);
     expect(v.x).toBe(-40);
@@ -76,13 +76,29 @@ describe("Mural — vista (funções puras)", () => {
     expect(caberNaTela({ w: 0, h: 0 }, { w: 1000, h: 600 })).toEqual({ zoom: 1, x: 0, y: 0 });
     expect(caberNaTela({ w: 500, h: 500 }, { w: 0, h: 0 })).toEqual({ zoom: 1, x: 0, y: 0 });
     expect(caberNaTela({ w: Number.NaN, h: 10 }, { w: 100, h: 100 })).toEqual({ zoom: 1, x: 0, y: 0 });
-    expect(caberNaTela({ w: 1_000_000, h: 10 }, { w: 1000, h: 600 }).zoom).toBe(0.1);
+    expect(caberNaTela({ w: 1_000_000, h: 10 }, { w: 1000, h: 600 }).zoom).toBe(0.05);
+  });
+
+  it("caberNaTela: o quadro de TODAS as coleções (~13 650 px de largura) cabe numa janela comum (~1 136 px) sem travar no mínimo (~8%)", () => {
+    const v = caberNaTela({ w: 13_650, h: 1400 }, { w: 1136, h: 800 });
+    expect(v.zoom).toBeCloseTo((1136 - 2 * 24) / 13_650, 6); // 0,0797: abaixo do antigo mínimo de 10%, acima do novo de 5%
+    expect(v.zoom).toBeLessThan(0.1);
+    expect(v.zoom).toBeGreaterThan(0.05);
+  });
+
+  it("fotos só a partir de 35% de zoom: 0,35 liga, logo abaixo desliga, e o mínimo do zoom fica ABAIXO do limiar", () => {
+    expect(ZOOM_MIN_FOTOS).toBe(0.35);
+    expect(fotosLigadasNoZoom(0.35)).toBe(true);
+    expect(fotosLigadasNoZoom(0.3499)).toBe(false);
+    expect(fotosLigadasNoZoom(1)).toBe(true);
+    expect(fotosLigadasNoZoom(ZOOM_MIN)).toBe(false);
+    expect(fotosLigadasNoZoom(Number.NaN)).toBe(true); // zoom sem sentido não esconde as fotos
   });
 
   it("vistaParaPref escreve 3 textos arredondados; prefParaVista exige 3 números e trava o zoom", () => {
     expect(vistaParaPref({ zoom: 0.123456, x: -10.987654, y: 20 })).toEqual(["0.123", "-10.988", "20"]);
     expect(prefParaVista(["5", "1", "2"])).toEqual({ zoom: 2, x: 1, y: 2 });
-    expect(prefParaVista(["0.01", "1", "2"])).toEqual({ zoom: 0.1, x: 1, y: 2 });
+    expect(prefParaVista(["0.01", "1", "2"])).toEqual({ zoom: 0.05, x: 1, y: 2 });
   });
 
   it("prefParaVista: lixo vira null (tamanho errado, texto, vazio, zero, infinito)", () => {
@@ -404,7 +420,7 @@ describe("Mural — quadro com zoom: roda, botões e Tudo", () => {
     expect(vista().zoom).toBeCloseTo(Math.exp(0.16), 6);
   });
 
-  it("a roda para baixo afasta; o zoom nunca passa de 200% nem fica abaixo de 10%", () => {
+  it("a roda para baixo afasta; o zoom nunca passa de 200% nem fica abaixo de 5%", () => {
     m.pref[CHAVE] = ["1", "0", "0"];
     montar();
     rodaZoom(100, 500, 300);
@@ -412,8 +428,8 @@ describe("Mural — quadro com zoom: roda, botões e Tudo", () => {
     for (let i = 0; i < 80; i++) rodaZoom(-100, 500, 300);
     expect(vista().zoom).toBe(2);
     for (let i = 0; i < 200; i++) rodaZoom(100, 500, 300);
-    expect(vista().zoom).toBe(0.1);
-    expect(pct()).toBe("10%");
+    expect(vista().zoom).toBe(0.05);
+    expect(pct()).toBe("5%");
   });
 
   it("botões: Aproximar e Afastar andam em passos iguais; Tudo volta ao quadro inteiro", () => {
@@ -815,6 +831,7 @@ describe("Mural — quadro com zoom: teclado e fotos", () => {
   });
 
   it("(Task 4, Minor 4) a RAIZ do observador das fotos é a caixa do zoom, e a caixa contém o conteúdo com o transform", () => {
+    m.pref[CHAVE] = ["1", "0", "0"]; // fotos só a partir de 35% de zoom (7d): o "Tudo" desta janela (~32%) nem observa as fotos
     montar();
     const caixa = alvo();
     expect(caixa).not.toBeNull();

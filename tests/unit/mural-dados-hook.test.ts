@@ -34,12 +34,13 @@ const BRUTO: BrutoMural = {
 };
 
 type Filtro = { colecaoIds: string[]; textos: string[] };
-function montar(filtroInicial: Filtro, reprovadosInicial = false) {
+function montar(filtroInicial: Filtro, reprovadosInicial = false, vistaInicial?: string) {
   const qc = new QueryClient({ defaultOptions: { queries: { retryDelay: 0, gcTime: Infinity } } });
-  const estado = { filtro: filtroInicial, reprovados: reprovadosInicial };
-  const saida: { atual: ReturnType<typeof useMuralDados> } = { atual: undefined as never };
+  const estado = { filtro: filtroInicial, reprovados: reprovadosInicial, vista: vistaInicial };
+  const saida: { atual: ReturnType<typeof useMuralDados>; historico: Array<ReturnType<typeof useMuralDados>> } = { atual: undefined as never, historico: [] };
   function Probe() {
-    saida.atual = useMuralDados(estado.filtro, estado.reprovados);
+    saida.atual = useMuralDados(estado.filtro, estado.reprovados, estado.vista);
+    saida.historico.push(saida.atual);
     return null;
   }
   const container = document.createElement("div");
@@ -148,6 +149,108 @@ describe("useMuralDados", () => {
     await h.esperar(() => h.saida.atual.entrada !== null);
     await act(async () => { await h.qc.refetchQueries({ queryKey: ["mural-dados"] }); });
     expect(h.saida.atual.entrada).not.toBeNull();
+    expect(h.saida.atual).toMatchObject({ carregando: false, erro: false });
+    h.desmontar();
+  });
+});
+
+// ───────────────────────── 7d: coleção nova não derruba o quadro ─────────────────────────
+describe("useMuralDados — coleção nova em 'todas' mantém o desenho anterior (7d, item 4)", () => {
+  const TODAS = "vista:todas";
+  const BRUTO2: BrutoMural = {
+    ...BRUTO,
+    colecoes: [...BRUTO.colecoes, { id: "c2", nome: "WINTER 27", tipo: "poder_venda" }],
+    modelos: [...(BRUTO.modelos as any[]), modeloBruto("novo", { colecao_id: "c2", colecoes: { nome: "WINTER 27" } })] as any,
+  };
+  /** Uma leitura que só termina quando o teste manda (para ver o que a tela mostra ENQUANTO ela anda). */
+  function leituraManual(resultado: BrutoMural | Error) {
+    let termina!: () => void;
+    const espera = new Promise<void>((r) => { termina = r; });
+    buscarMural.mockImplementationOnce(async () => { await espera; if (resultado instanceof Error) throw resultado; return resultado; });
+    return () => act(async () => { termina(); await Promise.resolve(); });
+  }
+
+  it("a lista de coleções cresce com o quadro pronto: NUNCA volta a 'carregando', mostra o mesmo desenho até a leitura nova chegar, e então troca", async () => {
+    buscarMural.mockResolvedValueOnce(BRUTO);
+    const h = montar({ colecaoIds: ["c1"], textos: [] }, false, TODAS);
+    await h.esperar(() => h.saida.atual.entrada !== null);
+    const antes = h.saida.atual;
+    const rendersAntes = h.saida.historico.length;
+
+    const terminar = leituraManual(BRUTO2);
+    h.mudar({ filtro: { colecaoIds: ["c1", "c2"], textos: [] } });
+    expect(buscarMural).toHaveBeenCalledTimes(2); // pediu a leitura nova
+    expect(h.saida.atual.carregando).toBe(false);
+    expect(h.saida.atual.erro).toBe(false);
+    expect(h.saida.atual.entrada).toBe(antes.entrada); // o MESMO desenho, não uma cópia
+    expect(h.saida.atual.faixas).toBe(antes.faixas);
+
+    await terminar();
+    await h.esperar(() => h.saida.atual.entrada !== antes.entrada);
+    expect(h.saida.atual.entrada!.cards.map((c) => c.id).sort()).toEqual(["novo", "ok", "rep"]);
+    expect(h.saida.atual.faixas.map((f) => f.nome)).toEqual(["FALL 27", "WINTER 27"]);
+    // em nenhum render do caminho o quadro passou por "carregando" ou ficou sem desenho
+    expect(h.saida.historico.slice(rendersAntes - 1).every((e) => !e.carregando && !e.erro && e.entrada !== null)).toBe(true);
+    h.desmontar();
+  });
+
+  it("a 1ª carga continua mostrando 'carregando' (com a chave da vista passada) e o erro da 1ª carga continua erro", async () => {
+    buscarMural.mockResolvedValueOnce(BRUTO);
+    const h = montar({ colecaoIds: ["c1"], textos: [] }, false, TODAS);
+    expect(h.saida.atual).toMatchObject({ entrada: null, carregando: true, erro: false });
+    await h.esperar(() => h.saida.atual.entrada !== null);
+    h.desmontar();
+
+    buscarMural.mockReset();
+    buscarMural.mockRejectedValue(new Error("rede"));
+    const h2 = montar({ colecaoIds: ["c1"], textos: [] }, false, TODAS);
+    await h2.esperar(() => h2.saida.atual.erro);
+    expect(h2.saida.atual).toMatchObject({ entrada: null, faixas: [], carregando: false, erro: true });
+    h2.desmontar();
+  });
+
+  it("trocar de seleção (outra chave da vista) NÃO mantém o desenho de outra seleção: volta a 'carregando'", async () => {
+    buscarMural.mockResolvedValueOnce(BRUTO);
+    const h = montar({ colecaoIds: ["c1"], textos: [] }, false, "vista:id:c1");
+    await h.esperar(() => h.saida.atual.entrada !== null);
+    leituraManual(BRUTO2);
+    h.mudar({ filtro: { colecaoIds: ["c1", "c2"], textos: [] }, vista: "vista:id:c1,id:c2" });
+    expect(h.saida.atual).toMatchObject({ entrada: null, faixas: [], carregando: true, erro: false });
+    h.desmontar();
+  });
+
+  it("sem a chave da vista o comportamento é o de sempre (quem não pede não ganha o desenho antigo)", async () => {
+    buscarMural.mockResolvedValueOnce(BRUTO);
+    const h = montar({ colecaoIds: ["c1"], textos: [] });
+    await h.esperar(() => h.saida.atual.entrada !== null);
+    leituraManual(BRUTO2);
+    h.mudar({ filtro: { colecaoIds: ["c1", "c2"], textos: [] } });
+    expect(h.saida.atual).toMatchObject({ entrada: null, carregando: true });
+    h.desmontar();
+  });
+
+  it("outra loja com a mesma chave da vista NUNCA mostra o desenho da loja anterior", async () => {
+    buscarMural.mockResolvedValueOnce(BRUTO);
+    const h = montar({ colecaoIds: ["c1"], textos: [] }, false, TODAS);
+    await h.esperar(() => h.saida.atual.entrada !== null);
+    leituraManual(BRUTO2);
+    Object.assign(tenant, { tenantId: "loja-2" });
+    h.mudar({ filtro: { colecaoIds: ["x1"], textos: [] } });
+    expect(h.saida.atual).toMatchObject({ entrada: null, faixas: [], carregando: true });
+    Object.assign(tenant, { tenantId: "loja-1" });
+    h.desmontar();
+  });
+
+  it("a leitura nova FALHA: o desenho antigo vale só enquanto ela anda; falhou = erro com 'Tentar de novo' (nunca um quadro velho calado), e tentar de novo recupera", async () => {
+    buscarMural.mockResolvedValueOnce(BRUTO).mockRejectedValueOnce(new Error("rede")).mockRejectedValueOnce(new Error("rede")).mockResolvedValue(BRUTO2);
+    const h = montar({ colecaoIds: ["c1"], textos: [] }, false, TODAS);
+    await h.esperar(() => h.saida.atual.entrada !== null);
+    h.mudar({ filtro: { colecaoIds: ["c1", "c2"], textos: [] } });
+    await h.esperar(() => h.saida.atual.erro);
+    expect(h.saida.atual).toMatchObject({ entrada: null, faixas: [], carregando: false, erro: true });
+    act(() => h.saida.atual.tentarDeNovo());
+    await h.esperar(() => h.saida.atual.entrada !== null);
+    expect(h.saida.atual.faixas.map((f) => f.nome)).toEqual(["FALL 27", "WINTER 27"]);
     expect(h.saida.atual).toMatchObject({ carregando: false, erro: false });
     h.desmontar();
   });

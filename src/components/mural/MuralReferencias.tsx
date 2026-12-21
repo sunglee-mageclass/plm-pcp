@@ -1,7 +1,8 @@
 // Mural — as FOTOS DE REFERÊNCIA no topo de cada painel de subcoleção (desenho § 5.4). Nesta parte só as AUTOMÁTICAS: `fotos_referencia` dos cards do painel, sem
 // repetir o mesmo arquivo (só saem tirando do próprio card). As subidas no Mural entram na Parte 2.
-// A área tem ALTURA FIXA (12rem, igual em todo painel): a grade se ajusta à quantidade (colunas = `colunasDaGrade`, linhas = ceil(n / colunas)) e cada foto ocupa a célula
-// (recorte central). Muitas fotos = fotos menores; a área nunca cresce nem rola. Sem legenda: "do card REF X" fica no `title` (passar o mouse) e no `alt`.
+// A área tem ALTURA FIXA (12rem, igual em todo painel). Cada foto é uma célula EM PÉ (largura = 0,75 × altura, proporção 3:4) de tamanho fixo, alinhada à esquerda: ela
+// NUNCA estica com a largura do painel (a sobra fica vazia à direita) e a foto a preenche recortando o centro (`object-cover`). Quantas linhas cabem é de
+// `gradeDasReferencias`: poucas fotos = grandes, muitas = pequenas; a área nunca cresce nem rola. Sem legenda: "do card REF X" fica no `title` (passar o mouse) e no `alt`.
 import { MuralFoto } from "@/components/mural/MuralFoto";
 import type { MuralCard } from "@/lib/mural/tipos";
 
@@ -36,6 +37,29 @@ export function linhasDaGrade(n: number): number {
 
 /** A altura fixa da área de referências (12rem), a mesma com ou sem foto, em todo painel. */
 const ALTURA_DA_AREA = "h-48";
+const ALTURA_DA_AREA_REM = 12;
+/** A largura que a grade pode ocupar (24rem = a largura mínima do painel); passou disso, a grade ganha mais uma linha e as fotos ficam menores. */
+const LARGURA_MAXIMA_REM = 24;
+/** Foto em pé: largura = 0,75 × altura. */
+const PROPORCAO_EM_PE = 0.75;
+
+/**
+ * A grade das fotos de referência para `n` fotos: o MENOR número de linhas `r ≥ 1` em que `ceil(n / r)` fotos em pé, cada uma com `alturaRem / r` de altura e
+ * `0,75 ×` isso de largura, cabem em `larguraMaxRem`. `ladoRem` é a ALTURA de cada foto (a largura é `ladoRem × 0,75`); as `linhas` somam sempre `alturaRem`.
+ * `n` vazio ou sem sentido = uma foto só do tamanho da área.
+ */
+export function gradeDasReferencias(n: number, alturaRem: number = ALTURA_DA_AREA_REM, larguraMaxRem: number = LARGURA_MAXIMA_REM): { linhas: number; colunas: number; ladoRem: number } {
+  const total = Number.isFinite(n) && n > 0 ? Math.trunc(n) : 0;
+  if (total === 0) return { linhas: 1, colunas: 1, ladoRem: alturaRem };
+  for (let linhas = 1; linhas <= total; linhas++) {
+    const colunas = Math.ceil(total / linhas);
+    if (colunas * (alturaRem / linhas) * PROPORCAO_EM_PE <= larguraMaxRem + 1e-9) return { linhas, colunas, ladoRem: alturaRem / linhas };
+  }
+  return { linhas: total, colunas: 1, ladoRem: alturaRem / total }; // (só com parâmetros absurdos: uma foto por linha)
+}
+
+/** Medida em rem para o estilo, sem ruído de ponto flutuante (`2.4 × 0.75` dá `1.7999999999999998`). */
+const rem = (n: number) => `${Math.round(n * 10_000) / 10_000}rem`;
 
 export function MuralReferencias({ referencias }: { referencias: readonly ReferenciaDoPainel[] }) {
   if (referencias.length === 0) {
@@ -45,19 +69,18 @@ export function MuralReferencias({ referencias }: { referencias: readonly Refere
       </p>
     );
   }
-  const colunas = colunasDaGrade(referencias.length);
-  const linhas = linhasDaGrade(referencias.length);
+  const { colunas, ladoRem } = gradeDasReferencias(referencias.length);
   return (
     <div
       data-mural-referencias
-      className={`grid ${ALTURA_DA_AREA} shrink-0 gap-1`}
-      style={{ gridTemplateColumns: `repeat(${colunas}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${linhas}, minmax(0, 1fr))` }}
+      className={`grid ${ALTURA_DA_AREA} shrink-0 content-start justify-start`}
+      style={{ gridTemplateColumns: `repeat(${colunas}, ${rem(ladoRem * PROPORCAO_EM_PE)})`, gridAutoRows: rem(ladoRem) }}
     >
       {referencias.map((r) => {
         const selo = r.ref ? `do card REF ${r.ref}` : "do card sem REF";
         return (
-          <figure key={r.path} data-mural-referencia={r.path} title={selo} className="relative m-0 h-full min-h-0 overflow-hidden rounded bg-muted">
-            <MuralFoto fonte={r.path} alt={`Foto de referência ${selo}`} />
+          <figure key={r.path} data-mural-referencia={r.path} title={selo} className="relative m-0 h-full min-h-0 w-full min-w-0 overflow-hidden rounded bg-muted border-2 border-card">
+            <MuralFoto fonte={r.path} alt={`Foto de referência ${selo}`} rotulo={r.ref} />
           </figure>
         );
       })}

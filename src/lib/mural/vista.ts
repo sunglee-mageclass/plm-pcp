@@ -5,8 +5,11 @@
 export type Vista = { zoom: number; x: number; y: number };
 export type Tamanho = { w: number; h: number };
 
-export const ZOOM_MIN = 0.1;
+/** 5%: o "Tudo" com TODAS as coleções (~13 650 px de largura) precisa de ~8% numa janela comum. */
+export const ZOOM_MIN = 0.05;
 export const ZOOM_MAX = 2;
+/** Abaixo deste zoom (35%) a peça não pede foto: mostra só a REF no lugar (as fotos ficam ilegíveis e pesadas de baixar). */
+export const ZOOM_MIN_FOTOS = 0.35;
 /** Respiro (px) que "Tudo" deixa em volta do quadro. */
 export const MARGEM_PADRAO = 24;
 /** Quanto do quadro precisa continuar na tela para uma vista guardada valer (px). */
@@ -20,6 +23,11 @@ const medida = (n: number) => Number.isFinite(n) && n > 0;
 export function limitarZoom(z: number): number {
   if (!Number.isFinite(z)) return 1;
   return Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z));
+}
+
+/** As fotos do quadro ficam ligadas neste zoom? (`>=` o limiar; um zoom sem sentido vale como 1.) */
+export function fotosLigadasNoZoom(zoom: number): boolean {
+  return limitarZoom(zoom) >= ZOOM_MIN_FOTOS;
 }
 
 /**
@@ -72,7 +80,7 @@ export function vistaParaPref(v: Vista): string[] {
   return [casas(v.zoom), casas(v.x), casas(v.y)];
 }
 
-/** `[zoom, x, y]` → vista. Qualquer coisa fora disso (tamanho errado, texto, vazio, zero, infinito) é lixo e vira `null`; zoom fora de 0,1–2 é travado. */
+/** `[zoom, x, y]` → vista. Qualquer coisa fora disso (tamanho errado, texto, vazio, zero, infinito) é lixo e vira `null`; zoom fora de 0,05–2 é travado. */
 export function prefParaVista(p: readonly string[]): Vista | null {
   if (!Array.isArray(p) || p.length !== 3) return null;
   const n = p.map((s) => (typeof s === "string" && s.trim() !== "" ? Number(s) : Number.NaN));

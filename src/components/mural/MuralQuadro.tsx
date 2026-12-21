@@ -3,12 +3,13 @@
 // A janela é também a RAIZ do `IntersectionObserver` das fotos (`MuralRaizContext`): sem isso a margem de 600 px não valeria dentro do recorte.
 // ⚠️ "vazio" NUNCA é decidido aqui por `faixas.length === 0` sozinho: o estado `pronto` só existe com a leitura concluída (`entrada !== null`, decidido por quem chama).
 // A caixa (janela + barra) tem o modo TELA CHEIA (`useTelaCheia`): mesma árvore, só a classe muda (`fixed inset-0`), para as ~300 peças não serem refeitas.
+// Abaixo de 35% de zoom as peças não pedem foto (`MuralFotosLigadasContext`; ver `MuralFoto`).
 // A peça aberta no painel lateral ganha `data-selecionada` por um efeito no DOM (a borda azul): passar o id por `ConteudoDoQuadro` redesenharia todas as peças.
 import { memo, useEffect, useLayoutEffect, useState } from "react";
 import { useIsFetching } from "@tanstack/react-query";
 import { Hand, LayoutGrid, Maximize2, Minimize2, Minus, Plus, WifiOff } from "lucide-react";
 import { MuralFaixa } from "@/components/mural/MuralFaixa";
-import { MuralRaizContext } from "@/components/mural/MuralFoto";
+import { MuralFotosLigadasContext, MuralRaizContext } from "@/components/mural/MuralFoto";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -16,6 +17,7 @@ import { useActiveTenant } from "@/hooks/useActiveTenantId";
 import { useTelaCheia } from "@/hooks/useTelaCheia";
 import { useVistaQuadro } from "@/hooks/useVistaQuadro";
 import type { FaixaMural, MuralCard } from "@/lib/mural/tipos";
+import { fotosLigadasNoZoom } from "@/lib/mural/vista";
 import { cn } from "@/lib/utils";
 
 export type EstadoQuadro = "convite" | "carregando" | "erro" | "pronto";
@@ -120,6 +122,8 @@ function QuadroComZoom({ faixas, mostrarDatas, onAbrirPeca, chavePref, seleciona
   const [raiz, setRaiz] = useState<HTMLDivElement | null>(null);
   useLayoutEffect(() => { setRaiz(alvoRef.current); }, [alvoRef]);
   useMarcarPecaAberta(alvoRef, selecionadaId, faixas);
+  // Fotos só a partir de 35% de zoom. É um BOOLEANO: o contexto só muda ao cruzar o limiar (as fotos redesenham uma vez), não a cada passo de zoom nem a cada arrasto.
+  const fotosLigadas = fotosLigadasNoZoom(vista.zoom);
 
   // Tela cheia: `fixed inset-0` acima do topo (z-30) e do menu, e abaixo do painel da peça e dos avisos (Sheet/AlertDialog = z-50, portais no `body`). A vista (zoom e posição) fica como está.
   return (
@@ -136,9 +140,11 @@ function QuadroComZoom({ faixas, mostrarDatas, onAbrirPeca, chavePref, seleciona
         )}
       >
         <MuralRaizContext.Provider value={raiz}>
-          <div ref={conteudoRef} data-testid="mural-conteudo" className="absolute left-0 top-0 w-max p-4">
-            <ConteudoDoQuadro faixas={faixas} mostrarDatas={mostrarDatas} onAbrirPeca={onAbrirPeca} />
-          </div>
+          <MuralFotosLigadasContext.Provider value={fotosLigadas}>
+            <div ref={conteudoRef} data-testid="mural-conteudo" className="absolute left-0 top-0 w-max p-4">
+              <ConteudoDoQuadro faixas={faixas} mostrarDatas={mostrarDatas} onAbrirPeca={onAbrirPeca} />
+            </div>
+          </MuralFotosLigadasContext.Provider>
         </MuralRaizContext.Provider>
       </div>
       <BarraDoQuadro zoom={vista.zoom} onAproximar={aproximar} onAfastar={afastar} onCaber={caber} telaCheia={cheia} onTelaCheia={alternarTelaCheia} />
