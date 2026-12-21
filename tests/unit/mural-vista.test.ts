@@ -447,6 +447,7 @@ describe("Mural — quadro com zoom: roda, botões e Tudo", () => {
     expect(barra).not.toBeNull();
     expect(barra.getAttribute("aria-label")).toBe("Ferramentas do quadro");
     expect(botao("Mover o quadro").getAttribute("aria-pressed")).toBe("true");
+    expect(botao("Mover o quadro").getAttribute("title")).toBe("Arraste para mover. Pinça ou Ctrl/⌘ + roda para aproximar.");
     expect(alvo().contains(barra)).toBe(false);
     expect(alvo().className).toContain("touch-none");
   });

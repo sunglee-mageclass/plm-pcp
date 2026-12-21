@@ -170,6 +170,47 @@ describe("Mural — painel da peça (Task 6)", () => {
     expect(valorDe("Lacre (fechado em)")).toBe("—");
   });
 
+  it("lacre ANTIGO (lacrado, mas sem data) mostra 'Lacrado (sem data)' — como a peça do quadro mostra 'Lacrado' —; sem lacre segue '—'", () => {
+    montar(comPerfil(false, painel(card({ lacrado: true, lacradoEm: null }))));
+    expect(valorDe("Lacre (fechado em)")).toBe("Lacrado (sem data)");
+    act(() => { root?.unmount(); });
+    container!.remove();
+    montar(comPerfil(false, painel(card({ lacrado: false, lacradoEm: null }))));
+    expect(valorDe("Lacre (fechado em)")).toBe("—");
+  });
+
+  it("lacre com data continua mostrando a data (e não o texto do lacre antigo)", () => {
+    montar(comPerfil(false, painel(card({ lacrado: true, lacradoEm: LACRE }))));
+    expect(valorDe("Lacre (fechado em)")).toBe(emHoraLocal(LACRE));
+    expect(textoDoPainel()).not.toContain("sem data");
+  });
+
+  it.each([["revenda", "Acabado (PA)"], ["importado", "Importado (PI)"]] as const)("peça %s (PA/PI) não mostra a linha 'Tecido 1' (comprado não tem tecido), mesmo com artigo no card", (origem, rotulo) => {
+    montar(comPerfil(false, painel(card({ origem, artigoTecido1: "a1" }))));
+    const t = textoDoPainel();
+    expect(t).toContain(rotulo);
+    expect(t).not.toContain("Tecido 1");
+    expect(t).not.toContain("Viscose Lisa");
+    expect(t).toContain("Lançamento: FALL 27 · Fall 1 · Lançamento 1 (18/02/2026)"); // o resto da linha de baixo segue
+  });
+
+  it("peça interna sem tecido mostra 'Tecido 1: —'; e o artigo que o quadro não conhece também", () => {
+    montar(comPerfil(false, painel(card({ artigoTecido1: null }))));
+    expect(textoDoPainel()).toContain("Tecido 1: —");
+    act(() => { root?.unmount(); });
+    container!.remove();
+    montar(comPerfil(false, painel(card({ artigoTecido1: "inexistente" }))));
+    expect(textoDoPainel()).toContain("Tecido 1: —");
+  });
+
+  it("a descrição para leitor de tela é neutra: não diz 'só para consulta' (a Parte 3 põe ações no rodapé)", () => {
+    montar(comPerfil(false, painel(card())));
+    const descricao = document.getElementById(dialogo()!.getAttribute("aria-describedby") ?? "");
+    expect(descricao).not.toBeNull();
+    expect(descricao!.textContent).toBe("Dados da peça no Mural.");
+    expect(textoDoPainel().toLowerCase()).not.toContain("consulta");
+  });
+
   it("leitor: abre a peça no quadro, fecha e chega ao aviso de sair (o controle é role=button e não está desabilitado)", () => {
     carregou(entrada([card()]));
     pagina(true);
@@ -256,12 +297,12 @@ describe("Mural — painel da peça: navegar, perfis e conteúdo", () => {
   });
 
   it("mostra a ordem do mockup: REF · nome · versão · origem, Tecido 1, Lançamento com a data e a foto com a fonte", () => {
-    montar(comPerfil(false, painel(card({ versao: 2, origem: "revenda" }))));
+    montar(comPerfil(false, painel(card({ versao: 2 }))));
     const t = textoDoPainel();
     expect(t).toContain("1234");
     expect(t).toContain("Blusa Lis");
     expect(t).toContain("versão 2");
-    expect(t).toContain("Acabado (PA)");
+    expect(t).toContain("Interno");
     expect(t).toContain("Tecido 1: Viscose Lisa");
     expect(t).toContain("Lançamento: FALL 27 · Fall 1 · Lançamento 1 (18/02/2026)");
     expect(t).toContain("foto: modelo");

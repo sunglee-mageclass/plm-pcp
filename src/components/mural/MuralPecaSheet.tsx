@@ -1,5 +1,5 @@
 // Mural — o PAINEL LATERAL da peça (desenho § 5.3; mockup "Detalhe da peça"): abre ao clicar numa peça do quadro. Só LEITURA: foto maior com a fonte, REF · nome · versão · origem,
-// Tecido 1 e lançamento, as 4 datas (desenho técnico, aprovação, piloto 1, lacre) e "Abrir card no Planejamento" (pergunta antes de sair do Mural).
+// Tecido 1 (só peça interna: comprado não tem) e lançamento, as 4 datas (desenho técnico, aprovação, piloto 1, lacre) e "Abrir card no Planejamento" (pergunta antes de sair do Mural).
 // Quem só VÊ o Planejamento também abre este painel e navega (`SheetContentNavegavel`: o fieldset do Sheet fica livre; ver `ui-edicao.md`, "Somente leitura que NAVEGA"):
 //   · "Abrir card no Planejamento" é `BotaoLeitura` (role=button): um `<button>` morreria sob a trava de leitura, e abrir o card só NAVEGA (a tela de destino trava a escrita);
 //   · o aviso de sair vai dentro de `ReadOnlyScope value={false}`: o `AlertDialogAction` se desabilita sozinho no modo leitura, e o leitor ficaria sem o "Abrir";
@@ -32,6 +32,8 @@ const ORIGEM_NOME: Record<OrigemMural, string> = { interno: "Interno", revenda: 
 const TEXTO_FOTO_ORDEM = "Ordem da foto: modelo › croqui › desenho técnico › referência (a 1ª que existir).";
 const ROTULO_ABRIR = "Abrir card no Planejamento";
 const SEM_DATA = "—";
+const SEM_TECIDO = "—";
+const LACRE_SEM_DATA = "Lacrado (sem data)"; // lacre antigo: `lacrado` sem `lacrado_em` (a peça do quadro mostra "Lacrado")
 
 /** "FALL 27 · Fall 1 · Lançamento 1 (18/02/2026)": a data REAL do lançamento vence a prevista (como na peça) e leva o aviso "real". */
 function textoDoLancamento(card: MuralCard, entrada: EntradaMural): string {
@@ -68,12 +70,14 @@ function ConteudoDaPeca({ card, entrada, rodape, somenteLeitura }: { card: Mural
   const navigate = useNavigate();
   const [perguntando, setPerguntando] = useState(false);
   const nome = card.ref ? `${card.nome} (REF ${card.ref})` : card.nome;
-  const tecido = (card.artigoTecido1 && entrada.artigos[card.artigoTecido1]) || SEM_DATA;
+  // Comprado (PA/PI) não tem Tecido 1: a linha nem aparece (só a peça interna a mostra, com "—" quando falta o tecido)
+  const mostrarTecido = card.origem === "interno";
+  const tecido = (card.artigoTecido1 && entrada.artigos[card.artigoTecido1]) || SEM_TECIDO;
   const datas: Array<[string, string]> = [
     ["Desenho técnico", dataBrTexto(card.dataDesenhoTecnico) ?? SEM_DATA],
     ["Aprovação", dataBrTexto(card.dataAprovacao) ?? SEM_DATA],
     ["Piloto 1", dataBrTexto(card.dataPiloto1) ?? SEM_DATA],
-    ["Lacre (fechado em)", dataBrLocal(card.lacradoEm) ?? SEM_DATA],
+    ["Lacre (fechado em)", dataBrLocal(card.lacradoEm) ?? (card.lacrado ? LACRE_SEM_DATA : SEM_DATA)],
   ];
   const pedido: PedidoConfirmacao | null = perguntando
     ? {
@@ -90,7 +94,7 @@ function ConteudoDaPeca({ card, entrada, rodape, somenteLeitura }: { card: Mural
     <>
       <SheetHeader className="pr-8">
         <SheetTitle>Peça</SheetTitle>
-        <SheetDescription className="sr-only">{`Detalhes de ${nome} no Mural, só para consulta.`}</SheetDescription>
+        <SheetDescription className="sr-only">Dados da peça no Mural.</SheetDescription>
       </SheetHeader>
       <FotoDaPeca card={card} alt={nome} />
       <p className="text-[11px] text-muted-foreground">{TEXTO_FOTO_ORDEM}</p>
@@ -101,7 +105,7 @@ function ConteudoDaPeca({ card, entrada, rodape, somenteLeitura }: { card: Mural
         {` · ${ORIGEM_NOME[card.origem]} (${MURAL_TAG[card.origem].sigla})`}
       </p>
       <div className="space-y-0.5 text-sm text-muted-foreground">
-        <p>{`Tecido 1: ${tecido}`}</p>
+        {mostrarTecido && <p>{`Tecido 1: ${tecido}`}</p>}
         <p>{`Lançamento: ${textoDoLancamento(card, entrada)}`}</p>
       </div>
       <dl className="space-y-1.5 text-sm">
