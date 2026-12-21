@@ -319,4 +319,12 @@ describe("realtime-invalidation-map: Onda 1 Task 2 (tabelas-filha das telas parc
     expect(matchesTable("variantes_etiqueta", ["aviamentos-variantes"])).toBe(false);
     expect(matchesTable("variantes_aviamento", ["etiquetas-cadastro"])).toBe(false);
   });
+
+  it("Mural: o quadro (`mural-dados`) refaz ao vivo quando o card, a coleção ou o NOME DO TECIDO mudam", () => {
+    const chave = ["mural-dados", "loja-1", ["c1"], []];
+    expect(matchesTable("modelos", chave)).toBe(true);
+    expect(matchesTable("colecoes", chave)).toBe(true);
+    expect(matchesTable("artigos", chave)).toBe(true); // a fila do quadro mostra `artigos.nome`
+    expect(matchesTable("empresas", chave)).toBe(false);
+  });
 });

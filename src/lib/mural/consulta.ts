@@ -32,8 +32,8 @@ import { artigoTecido1DoEmbed, type ModeloTecidoEmbed } from "@/lib/tecido-princ
 import type { EntradaMural, MuralCard, MuralColecao, MuralSubcolecao, OrigemMural } from "./tipos";
 
 /**
- * As colunas do card (um literal só, de propósito: o anti-drift da coleção lê literais e exige `colecoes(nome)` junto de `colecao`). O Tecido 1 vem
- * pelo embed `modelo_tecidos` (`artigoTecido1DoEmbed`); a foto, pelas 4 colunas da hierarquia (`fotoPrincipal` decide, na tela).
+ * As colunas do card, em 3 literais concatenados (o anti-drift da coleção lê o 1º literal e exige `colecoes(nome)` junto de `colecao`: o 1º tem de continuar
+ * com os dois). O Tecido 1 vem pelo embed `modelo_tecidos` (`artigoTecido1DoEmbed`); a foto, pelas 4 colunas da hierarquia (`fotoPrincipal` decide, na tela).
  */
 export const COLUNAS_MURAL =
   "id, nome, ref, ref_auto, origem, colecao, colecao_id, colecoes(nome), subcolecao, semana, versao, status_planejamento, status_desenvolvimento, " +

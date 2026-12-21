@@ -233,7 +233,8 @@ export const BUSINESS_KEY_TOKENS: Record<BusinessTable, readonly string[]> = {
     "mural-dados",
   ],
   ocs_tecido: ["ocs_tecido", "ocs_tecido_artigos", "ocs_tecido_qtd_recebida", "rolos", "estoque-tecidos", "plan-tecido-estoque-extra"],
-  // "mural-dados": o quadro do Mural lê `colecoes` (nome/tipo da faixa) e a estrutura da coleção (subcoleções/lançamentos).
+  // "mural-dados": o quadro do Mural lê `colecoes` (nome/tipo da faixa). Só isso: as subcoleções e os lançamentos moram em `colecao_subcolecoes`/`colecao_semanas`,
+  // que ESTE mapa não observa (mexer neles em outra aba só aparece no quadro no refetch de foco/recarga).
   colecoes: ["plan-tecido-colecoes", "plan-tecido-previa", "plan-tecido-estoque-extra", "otb-colecoes", "mural-dados"],
   producao_terceirizados: ["producao-terc-list", "producao-terc-mo-resumo"],
   // Lançamentos também depende do CQ (prontos-para-lançar) → invalida seus cards quando o CQ muda.
@@ -254,7 +255,8 @@ export const BUSINESS_KEY_TOKENS: Record<BusinessTable, readonly string[]> = {
   // Fase 2 (fechamento) — OSs + Cadastros. Só keys de LISTA (detalhe é estado local / token diferente).
   ordens_saida_tecido: ["os-tecido"],
   ordens_saida_aviamento: ["os-aviamento"],
-  artigos: ["artigos", "variantes-thumb"],
+  // "mural-dados": o quadro do Mural mostra o nome do tecido na fila (`artigos.nome`); renomear o tecido atualiza o quadro ao vivo.
+  artigos: ["artigos", "variantes-thumb", "mural-dados"],
   aviamentos: ["aviamentos", "aviamentos-variantes"],
   empresas: ["empresas-multi"],
   representantes: ["representantes"],

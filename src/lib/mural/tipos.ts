@@ -14,7 +14,9 @@ export type MuralCard = {
   id: string; nome: string; ref: string | null; origem: OrigemMural; versao: number;
   colecaoChave: string;            // "id:<uuid>" | "txt:<rótulo>"
   subcolecao: string | null; semana: string | null; artigoTecido1: string | null;
-  reprovado: boolean; lacrado: boolean; lacradoEm: string | null; lancado: boolean;
+  reprovado: boolean; lacrado: boolean; lancado: boolean;
+  /** `lacrado_em` CRU (timestamptz, ex.: "2026-02-04T23:30:00+00:00"): quem mostra formata em HORA LOCAL (`new Date(...)`), NUNCA `.slice(0, 10)` (o dia sairia no fuso do banco). */
+  lacradoEm: string | null;
   dataLancamento: string | null; dataLancamentoReal: string | null;
   dataDesenhoTecnico: string | null; dataAprovacao: string | null; dataPiloto1: string | null;
   fontesFoto: FontesFoto; fotosReferencia: string[];
