@@ -90,6 +90,7 @@ Filtro de coleção no topo (uma ou mais; o mockup mostra FALL 27 e WINTER 27 la
 - A vaga **não** entra no Plan. Tecido, OTB, estoque nem custo. Existe só no Mural.
 - Clicar na vaga: Dialog "Deseja criar este card?" → se sim, cria o card com coleção, subcoleção, lançamento e Tecido 1 da vaga (versão 1 se Novidade; em Repetição pergunta de qual card é a repetição — **[Claude]**), apaga a vaga e mostra "Card criado. Deseja ir para o Plan. Tecido agora?" com **Ficar no Mural** / **Ir para o Plan. Tecido**. Nunca navega sem o sim.
 - Excluir vaga: quem criou ou admin. **[Claude]**
+- **Vagas do Plan. Tecido** (`plan_tecido_slots` sem card): **não aparecem no Mural**, mas **podem ser usadas quando se cria o card pelo Mural** **[dono, 21/dez]**. Forma **[Claude]**: no Dialog "Deseja criar este card?", se existir vaga do Plan. Tecido sem card na mesma coleção e com o mesmo tecido (via a linha do plano, `linha_ref_id`), aparece a escolha "Ocupar a vaga do Plan. Tecido: <nome/posição>" ou "Criar sem usar vaga do plano" (padrão = ocupar a 1ª, se houver só uma). Ocupar = o card novo é ligado àquela vaga (`plan_tecido_slots.modelo_id`), pelo mesmo caminho que o Plan. Tecido usa hoje para criar card a partir da vaga — o construtor acha e reaproveita esse caminho, sem regra duplicada.
 
 ### 5.6 Adesivos **[dono]**
 - Ferramenta "Adesivo" (mockup): clica no quadro, escreve, escolhe a cor.
@@ -147,9 +148,9 @@ Construídas e revisadas nessa ordem; vão ao ar **juntas num deploy** (o dono p
 - Manual: página nova do Mural em `src/lib/manual/conteudo/`. Regras: arquivo novo `docs/regras/mural.md` + linha no mapa do `plm-pcp/CLAUDE.md`.
 - Kit de deploy próprio com volta (`_down` de cada migration).
 
-## 10. Perguntas em aberto para o dono
-1. **Vagas do Plan. Tecido:** o Plan. Tecido já tem "vagas" próprias (`plan_tecido_slots`; na cópia local, 624 sem card e 400 com card), que são peças planejadas no plano de tecido e ainda sem card. Elas devem aparecer no Mural (por exemplo, tracejadas com um selo "do Plan. Tecido"), ou o Mural mostra só os cards e as vagas criadas nele?
-2. **Troca pelo Sheet:** hoje quem edita o card pode mudar coleção/subcoleção/lançamento direto no Sheet, sem aprovação. Continua assim (a aprovação vale só para pedidos feitos no Mural), ou o Sheet passa a exigir a mesma aprovação?
+## 10. Decisões do dono sobre as perguntas em aberto (21/dez)
+1. **Vagas do Plan. Tecido no Mural:** não aparecem; podem ser usadas ao criar o card pelo Mural (ver 5.5).
+2. **Troca de lançamento pelo Sheet:** continua sem aprovação, por enquanto. A aprovação vale só para os pedidos feitos no Mural.
 
 ## 11. O que fica para o construtor
 Nomes finais de tabelas/RPCs/componentes; estrutura de pastas (`src/components/mural/`); a técnica de zoom/arrastar e de carga preguiçosa; o critério exato de "card reprovado/cancelado" para esconder; como reaproveitar o `_core` do salvar card na aprovação; o formato da RPC de leitura.
