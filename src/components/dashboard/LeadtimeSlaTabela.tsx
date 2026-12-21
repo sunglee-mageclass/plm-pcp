@@ -61,9 +61,14 @@ export function LeadtimeSlaTabela({
     [linhas, busca, soComAtraso],
   );
 
+  // Base do Resumo por etapa, do rodapé e da aba "Resumo por etapa" do Excel: todos os produtos do recorte
+  // (filtro global/aba vêm nos `itens`; a busca vale), IGNORANDO "Só com atraso". Esse toggle só esconde
+  // linhas da tabela por produto e da aba "SLA por produto" — senão o resumo nunca sairia "no prazo".
+  const linhasResumo = useMemo(() => filtrarLinhasSla(linhas, { busca }), [linhas, busca]);
+
   const resumo = useMemo(
-    () => calcularResumoEtapasSla(colunas, linhasFiltradas),
-    [colunas, linhasFiltradas],
+    () => calcularResumoEtapasSla(colunas, linhasResumo),
+    [colunas, linhasResumo],
   );
 
   const resumoByEtapa = useMemo(
@@ -71,7 +76,7 @@ export function LeadtimeSlaTabela({
     [resumo],
   );
 
-  const totaisRodape = useMemo(() => calcularTotaisRodapeSla(linhasFiltradas), [linhasFiltradas]);
+  const totaisRodape = useMemo(() => calcularTotaisRodapeSla(linhasResumo), [linhasResumo]);
 
   async function handleExportarExcel() {
     if (linhasFiltradas.length === 0 || exportando) return;
@@ -82,6 +87,7 @@ export function LeadtimeSlaTabela({
         colunas,
         linhas: linhasFiltradas,
         resumo,
+        linhasBase: linhasResumo,
         timeZone: tz,
         nomeArquivo,
       });
@@ -130,7 +136,8 @@ export function LeadtimeSlaTabela({
           <div>
             <h4 className="text-sm font-semibold">Resumo por etapa (média e gargalos)</h4>
             <p className="text-xs text-muted-foreground">
-              Ordenado pelo pior atraso médio e menor % no prazo.
+              Ordenado pelo pior atraso médio e menor % no prazo. Considera {fmtInt(linhasResumo.length)} produto(s)
+              do recorte; o botão &quot;Só com atraso&quot; não muda estes números.
             </p>
           </div>
         </div>
@@ -301,8 +308,12 @@ export function LeadtimeSlaTabela({
                     </span>
                   </th>
                 ))}
-                <th className="py-2 px-3 whitespace-nowrap text-right font-semibold text-foreground">
-                  Total (dias)
+                <th
+                  className="py-2 px-3 whitespace-nowrap text-right font-semibold text-foreground"
+                  title="Soma dos dias de TODAS as etapas mostradas, inclusive as sem SLA (ex.: Compra). O SLA ideal e o desvio do rodapé usam só as etapas com prazo: veja a linha &quot;Média nas etapas com prazo&quot;."
+                >
+                  <span className="block">Total (dias)</span>
+                  <span className="block text-[11px] font-normal text-muted-foreground/80">todas as etapas</span>
                 </th>
               </tr>
             </thead>
@@ -408,7 +419,27 @@ export function LeadtimeSlaTabela({
                     {fmtDiasSla(totaisRodape.mediaTotalDias)}
                   </td>
                 </tr>
-                <tr className="border-b text-muted-foreground">
+                <tr className="border-b text-muted-foreground" data-testid="leadtime-sla-rodape-media-prazo">
+                  <td
+                    colSpan={3}
+                    className="py-1.5 px-3 whitespace-nowrap"
+                    title="Média só dos dias nas etapas que têm SLA: esta linha menos o SLA ideal dá o desvio médio."
+                  >
+                    Média nas etapas com prazo (dias)
+                  </td>
+                  {colunas.map((col) => {
+                    const r = resumoByEtapa.get(col.etapa);
+                    return (
+                      <td key={col.etapa} className="py-1.5 px-2.5 text-right tabular-nums whitespace-nowrap">
+                        {fmtDiasSla(r?.mediaRealComSla)}
+                      </td>
+                    );
+                  })}
+                  <td className="py-1.5 px-3 text-right tabular-nums whitespace-nowrap">
+                    {fmtDiasSla(totaisRodape.mediaTotalDiasComPrazo)}
+                  </td>
+                </tr>
+                <tr className="border-b text-muted-foreground" data-testid="leadtime-sla-rodape-sla">
                   <td colSpan={3} className="py-1.5 px-3 whitespace-nowrap">
                     SLA ideal (dias)
                   </td>
@@ -424,7 +455,7 @@ export function LeadtimeSlaTabela({
                     {fmtDiasSla(totaisRodape.mediaSlaTotal)}
                   </td>
                 </tr>
-                <tr className="text-muted-foreground">
+                <tr className="text-muted-foreground" data-testid="leadtime-sla-rodape-desvio">
                   <td colSpan={3} className="py-1.5 px-3 whitespace-nowrap">
                     Desvio médio (dias)
                   </td>
@@ -465,6 +496,12 @@ export function LeadtimeSlaTabela({
             )}
           </table>
         </div>
+        {soComAtraso && (
+          <p className="border-t px-3 py-2 text-[11px] text-muted-foreground" data-testid="leadtime-sla-nota-rodape">
+            As linhas do rodapé e o Resumo por etapa usam os {fmtInt(linhasResumo.length)} produto(s) do recorte, mesmo
+            com &quot;Só com atraso&quot; ligado.
+          </p>
+        )}
       </Card>
     </section>
   );

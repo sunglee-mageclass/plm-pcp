@@ -311,16 +311,19 @@ const DASHBOARD_LEADTIME: SecaoConteudoManual[] = [
       { campo: "sla_resumo", rotulo: "Resumo por etapa (média e gargalos)", ajuda: [
         p("Mostra, para cada etapa na origem e filtro ativos, quantos produtos passaram por ela, a média real em dias, o SLA ideal, o desvio médio (média − SLA, positivo = atraso) e a % no prazo."),
         p("A lista vem ordenada pelo pior atraso médio (e depois menor % no prazo) e destaca em vermelho as etapas gargalo — para você enxergar imediatamente onde o fluxo está travando."),
+        p("O resumo conta todos os produtos do filtro global e da busca. O botão \"Só com atraso\" NÃO muda estes números: ele só esconde produtos na tabela logo abaixo (se mudasse, o resumo olharia só os produtos atrasados e nunca mostraria uma etapa no prazo)."),
       ] },
       { campo: "sla_tabela_produtos", rotulo: "Tabela por produto × etapa", ajuda: [
         p("Lista cada produto (REF, Produto, Coleção), os dias corridos gastos em cada etapa na ordem do fluxo e o Total em dias. Células que ultrapassaram o SLA da etapa ganham destaque com ▲; passe o mouse para ver o SLA e o desvio em dias."),
-        p("Use a busca rápida por REF/produto/coleção e o filtro \"Só com atraso\" para focar nos itens atrasados. No rodapé ficam as linhas de Média (dias), SLA ideal (dias) e Desvio médio (dias) do recorte atual."),
+        p("Use a busca rápida por REF/produto/coleção e o filtro \"Só com atraso\" para focar nos itens atrasados. O \"Só com atraso\" só esconde linhas desta tabela: o rodapé e o Resumo por etapa continuam com todos os produtos do recorte (a busca vale para os dois)."),
+        p("O \"Total (dias)\" de cada produto soma TODAS as etapas mostradas, inclusive as que não têm SLA (por exemplo, a Compra dos produtos Acabado e Importado). Já o SLA ideal e o desvio só contam as etapas que têm prazo. Por isso o rodapé tem quatro linhas: Média (dias); Média nas etapas com prazo (dias), que é o total só das etapas com SLA; SLA ideal (dias); e Desvio médio (dias). A conta fecha em cada coluna: Média nas etapas com prazo − SLA ideal = Desvio médio. Exemplo: compra 20 dias + CQ feito em 7 dias com SLA de 5 dias dá Total de 27 dias, 7 dias nas etapas com prazo e desvio de +2 dias (7 − 5)."),
       ] },
       { campo: "sla_exportar_excel", rotulo: "Exportar Excel", ajuda: [
         { tipo: "passos", itens: [
           "Ajuste os filtros desejados (coleção, subcoleção, lançamento, origem, busca ou \"Só com atraso\").",
           "Clique em \"Exportar Excel\" no cabeçalho da seção SLA por produto e etapa.",
-          "O sistema baixa um arquivo no padrão leadtime-sla-AAAAMMDD-HHMM.xlsx (no fuso da loja) com 2 abas: \"SLA por produto\" (dias numéricos por etapa + Total + rodapé de Média, SLA ideal e Desvio médio) e \"Resumo por etapa\" (médias, % no prazo e coluna Gargalo Sim/Não).",
+          "O sistema baixa um arquivo no padrão leadtime-sla-AAAAMMDD-HHMM.xlsx (no fuso da loja) com 2 abas: \"SLA por produto\" (dias numéricos por etapa + Total de todas as etapas + rodapé de Média, Média nas etapas com prazo, SLA ideal e Desvio médio) e \"Resumo por etapa\" (médias, % no prazo e coluna Gargalo Sim/Não).",
+          "O \"Só com atraso\" esconde produtos só da aba \"SLA por produto\". A aba \"Resumo por etapa\" (e o rodapé da primeira aba) sempre usam todos os produtos do recorte, com ou sem esse botão.",
         ] },
       ] },
     ],

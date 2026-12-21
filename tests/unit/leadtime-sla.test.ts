@@ -4,6 +4,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { createElement, act, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import * as XLSX from "xlsx";
 
 const writeFileMock = vi.fn();
 vi.mock("xlsx", async () => {
@@ -301,6 +302,8 @@ describe("leadtime-sla · lógica pura (colunas, linhas, filtros, resumo e Excel
     expect(linhas[0].origemLabel).toBe("Acabado");
     expect(linhas[0].etapas["compra"]).toEqual({ dias: 14.5, sla: null, desvio: null, atrasado: false });
     expect(linhas[0].totalDias).toBe(19.5);
+    // "compra" não tem SLA: fica no Total (19,5) mas NÃO entra na base do desvio (CQ 5,0 d − SLA 3 d = +2,0)
+    expect(linhas[0]).toMatchObject({ totalDiasComSla: 5, totalSla: 3, totalDesvio: 2 });
 
     const resumo = calcularResumoEtapasSla(cols, linhas);
     // CQ (+2.0) vem primeiro como gargalo; compra (sem SLA) vai para o fim com gargalo = false
@@ -331,13 +334,13 @@ describe("leadtime-sla · lógica pura (colunas, linhas, filtros, resumo e Excel
       "Corte de Piloto I (dias)",
       "Oficina (dias)",
       "CQ (dias)",
-      "Total (dias)",
+      "Total (dias) — todas as etapas",
     ]);
     // NUNCA existe coluna "Gargalo" na aba por produto
     expect(abaProdutos.linhas[0].join("|")).not.toMatch(/gargalo/i);
 
-    // 1 cabeçalho + 3 produtos + 3 rodapés = 7 linhas
-    expect(abaProdutos.linhas).toHaveLength(7);
+    // 1 cabeçalho + 3 produtos + 4 rodapés = 8 linhas
+    expect(abaProdutos.linhas).toHaveLength(8);
     // Primeira linha de produto = REF-202 (sem passagem em piloto → "")
     expect(abaProdutos.linhas[1]).toEqual([
       "REF-202",
@@ -352,10 +355,27 @@ describe("leadtime-sla · lógica pura (colunas, linhas, filtros, resumo e Excel
       4,
       27.5,
     ]);
-    // Rodapé: Média (dias), SLA ideal (dias), Desvio médio (dias)
+    // Rodapé: Média (dias), Média nas etapas com prazo (dias), SLA ideal (dias), Desvio médio (dias)
     expect(abaProdutos.linhas[4]).toEqual(["Média (dias)", "", "", "", "", 4.1, 6, 2.5, 10, 3, totais.mediaTotalDias]);
-    expect(abaProdutos.linhas[5]).toEqual(["SLA ideal (dias)", "", "", "", "", 7, 4, 5, 10, 3, totais.mediaSlaTotal]);
-    expect(abaProdutos.linhas[6]).toEqual([
+    expect(abaProdutos.linhas[5]).toEqual([
+      "Média nas etapas com prazo (dias)",
+      "",
+      "",
+      "",
+      "",
+      4.1,
+      6,
+      2.5,
+      10,
+      3,
+      totais.mediaTotalDiasComPrazo,
+    ]);
+    expect(abaProdutos.linhas[6]).toEqual(["SLA ideal (dias)", "", "", "", "", 7, 4, 5, 10, 3, totais.mediaSlaTotal]);
+    // Aqui todas as etapas têm SLA: Total = Total com prazo = 23,7 · SLA 26,3 · desvio −2,6 (23,7 − 26,3)
+    expect([totais.mediaTotalDias, totais.mediaTotalDiasComPrazo, totais.mediaSlaTotal, totais.desvioTotalMedio]).toEqual([
+      23.7, 23.7, 26.3, -2.6,
+    ]);
+    expect(abaProdutos.linhas[7]).toEqual([
       "Desvio médio (dias)",
       "",
       "",
@@ -391,6 +411,92 @@ describe("leadtime-sla · lógica pura (colunas, linhas, filtros, resumo e Excel
     expect(fmtDesvioSla(1.5)).toBe("+1,5 d");
     expect(fmtDesvioSla(-0.8)).toBe("−0,8 d");
     expect(fmtDesvioSla(0)).toBe("0,0 d");
+  });
+});
+
+describe("leadtime-sla · I-2: Total, SLA ideal e Desvio fecham entre si (etapa sem SLA fora da conta)", () => {
+  // Exemplo do parecer: compra (sem SLA) 20 d + etapa com SLA 5 d feita em 7 d.
+  const CFG: EtapaSlaConfig[] = [{ etapa: "cq", label: "CQ", tipo: "macro", idealDias: 5 }];
+  const ITENS: ItemLeadtimeRaw[] = [
+    { modelo_id: "p1", ref: "PA-1", origem: "revenda", duracoes: { compra: 20, cq: 7 } },
+    { modelo_id: "p2", ref: "PA-2", origem: "revenda", duracoes: { compra: 10, cq: 3.3 } },
+    { modelo_id: "p3", ref: "PA-3", origem: "revenda", duracoes: { compra: 12, cq: 4.2 } },
+    // só compra medida: tem Total, mas nenhuma etapa com prazo → fora da base de SLA/desvio
+    { modelo_id: "p4", ref: "PA-4", origem: "revenda", duracoes: { compra: 30 } },
+  ];
+  const cols = resolverColunasEtapasSla(CFG, ITENS, { origem: "revenda" });
+  const linhas = calcularLinhasSla(ITENS, cols);
+  const linha = (id: string) => linhas.find((l) => l.modeloId === id)!;
+  const fecha = (a: number, b: number) => Number((a - b).toFixed(1));
+
+  it("desvio do produto = Σdias das etapas COM SLA − ΣSLA dessas etapas (compra não entra)", () => {
+    expect(cols.map((c) => c.etapa)).toEqual(["compra", "cq"]);
+    // exemplo do parecer: Total 27 d, com prazo 7 d, SLA 5 d, desvio +2 d
+    expect(linha("p1")).toMatchObject({ totalDias: 27, totalDiasComSla: 7, totalSla: 5, totalDesvio: 2 });
+    expect(linha("p2")).toMatchObject({ totalDias: 13.3, totalDiasComSla: 3.3, totalSla: 5, totalDesvio: -1.7 });
+    expect(linha("p3")).toMatchObject({ totalDias: 16.2, totalDiasComSla: 4.2, totalSla: 5, totalDesvio: -0.8 });
+    // só compra: sem base de SLA
+    expect(linha("p4")).toMatchObject({ totalDias: 30, totalDiasComSla: null, totalSla: null, totalDesvio: null });
+    // invariante em TODA linha: com prazo − SLA = desvio
+    for (const l of linhas) {
+      if (l.totalDiasComSla == null) continue;
+      expect(fecha(l.totalDiasComSla, l.totalSla!)).toBe(l.totalDesvio);
+    }
+  });
+
+  it("rodapé: média do total com prazo − SLA ideal = desvio, na MESMA base (produto só com compra fica de fora)", () => {
+    const t = calcularTotaisRodapeSla(linhas);
+    // Total (todas as etapas) usa os 4 produtos: (27 + 13,3 + 16,2 + 30) / 4 = 21,6
+    expect(t.mediaTotalDias).toBe(21.6);
+    // Base de prazo = só p1..p3: com prazo (7 + 3,3 + 4,2) / 3 = 4,8 · SLA 5 · desvio −0,2
+    expect(t.mediaTotalDiasComPrazo).toBe(4.8);
+    expect(t.mediaSlaTotal).toBe(5);
+    expect(t.desvioTotalMedio).toBe(-0.2);
+    expect(fecha(t.mediaTotalDiasComPrazo!, t.mediaSlaTotal!)).toBe(t.desvioTotalMedio);
+  });
+
+  it("a conta fecha com médias não exatas e SLA que varia por produto (valores exibidos, sem folga de 0,1)", () => {
+    const cfg: EtapaSlaConfig[] = [
+      { etapa: "cq", label: "CQ", tipo: "macro", idealDias: 3 },
+      { etapa: "lancamento", label: "Lançamento", tipo: "macro", idealDias: 4 },
+    ];
+    const itens: ItemLeadtimeRaw[] = [
+      { modelo_id: "a", duracoes: { cq: 3.4, lancamento: 6.1 } }, // SLA total 7
+      { modelo_id: "b", duracoes: { cq: 2.2 } }, // SLA total 3
+      { modelo_id: "c", duracoes: { cq: 5.7 } }, // SLA total 3
+    ];
+    const c = resolverColunasEtapasSla(cfg, itens);
+    const ls = calcularLinhasSla(itens, c);
+    const t = calcularTotaisRodapeSla(ls);
+    // com prazo (9,5 + 2,2 + 5,7) / 3 = 5,8 · SLA (7 + 3 + 3) / 3 = 4,3 · desvio exibido 5,8 − 4,3 = 1,5
+    expect([t.mediaTotalDiasComPrazo, t.mediaSlaTotal, t.desvioTotalMedio]).toEqual([5.8, 4.3, 1.5]);
+    expect(fecha(t.mediaTotalDiasComPrazo!, t.mediaSlaTotal!)).toBe(t.desvioTotalMedio);
+  });
+
+  it("Excel: coluna Total tem rótulo claro e as 4 linhas do rodapé fecham em cada coluna com SLA", () => {
+    const resumo = calcularResumoEtapasSla(cols, linhas);
+    const { abaProdutos } = montarAbasLeadtimeSla(cols, linhas, resumo);
+    const cab = abaProdutos.linhas[0];
+    expect(cab[cab.length - 1]).toBe("Total (dias) — todas as etapas");
+    // 1 cabeçalho + 4 produtos + 4 rodapés
+    expect(abaProdutos.linhas).toHaveLength(9);
+    const [media, comPrazo, sla, desvio] = abaProdutos.linhas.slice(5);
+    expect([media[0], comPrazo[0], sla[0], desvio[0]]).toEqual([
+      "Média (dias)",
+      "Média nas etapas com prazo (dias)",
+      "SLA ideal (dias)",
+      "Desvio médio (dias)",
+    ]);
+    // colunas: 5 fixas + compra + cq + total
+    const iCq = 6;
+    const iTotal = 7;
+    // etapa compra (sem SLA): média existe, mas não há SLA nem desvio nem "com prazo"
+    expect([media[5], comPrazo[5], sla[5], desvio[5]]).toEqual([18, "", "", ""]);
+    // etapa cq e coluna Total: (média com prazo) − (SLA ideal) = desvio
+    for (const i of [iCq, iTotal]) {
+      expect(fecha(comPrazo[i] as number, sla[i] as number)).toBe(desvio[i]);
+    }
+    expect([comPrazo[iTotal], sla[iTotal], desvio[iTotal]]).toEqual([4.8, 5, -0.2]);
   });
 });
 
@@ -518,5 +624,83 @@ describe("LeadtimeSlaTabela · renderização DOM (happy-dom)", () => {
     await vi.waitFor(() => {
       expect(toastSuccess).toHaveBeenCalledTimes(1);
     }, { timeout: 2000 });
+  });
+
+  it("I-1: 'Só com atraso' esconde linhas da tabela e da aba por produto, mas NÃO muda resumo, rodapé nem a aba Resumo do Excel", async () => {
+    const container = montar(
+      createElement(LeadtimeSlaTabela, {
+        itens: ITENS_INTERNO,
+        etapas: ETAPAS_CFG,
+        slaServico: "servico_cat:oficina",
+        kanbanOrder: KANBAN_ORDER,
+        origem: "interno",
+      }),
+    );
+    const tabelaProdutos = container.querySelector('[data-testid="leadtime-sla-produtos-tabela"]') as HTMLTableElement;
+    const tabelaResumo = container.querySelector('[data-testid="leadtime-sla-resumo-tabela"]') as HTMLTableElement;
+    const txt = (el: Element | null) => (el?.textContent ?? "").replace(/\s+/g, " ").trim();
+
+    const resumoAntes = txt(tabelaResumo.querySelector("tbody"));
+    const rodapeAntes = txt(tabelaProdutos.querySelector("tfoot"));
+    expect(resumoAntes).toContain("Modelagem");
+    expect(resumoAntes).toContain("+2,0 d"); // Modelagem: 3 produtos, desvio +2,0
+    expect(tabelaProdutos.querySelectorAll("tbody tr")).toHaveLength(3);
+    expect(container.querySelector('[data-testid="leadtime-sla-nota-rodape"]')).toBeNull();
+
+    const btnAtraso = Array.from(container.querySelectorAll("button")).find((b) =>
+      (b.textContent ?? "").includes("Só com atraso"),
+    )!;
+    act(() => {
+      btnAtraso.click();
+    });
+
+    // a tabela por produto perde o produto sem atraso (Blusa Tricô) ...
+    expect(tabelaProdutos.querySelectorAll("tbody tr")).toHaveLength(2);
+    // ... mas o resumo e o rodapé (inclusive a coluna Total) ficam IDÊNTICOS, e a tela avisa
+    expect(txt(tabelaResumo.querySelector("tbody"))).toBe(resumoAntes);
+    expect(txt(tabelaProdutos.querySelector("tfoot"))).toBe(rodapeAntes);
+    expect(txt(container.querySelector('[data-testid="leadtime-sla-nota-rodape"]'))).toContain("3 produto(s) do recorte");
+    // rodapé mostra a nova linha e a coluna Total com o rótulo claro
+    expect(rodapeAntes).toContain("Média nas etapas com prazo (dias)");
+    expect(txt(tabelaProdutos.querySelector("thead"))).toContain("todas as etapas");
+
+    // Excel com o toggle ligado: aba por produto só com os 2 produtos atrasados, mas Resumo e rodapé com os 3
+    const btnExport = Array.from(container.querySelectorAll("button")).find((b) =>
+      (b.textContent ?? "").includes("Exportar Excel"),
+    ) as HTMLButtonElement;
+    await act(async () => {
+      btnExport.click();
+    });
+    await vi.waitFor(() => {
+      expect(writeFileMock).toHaveBeenCalledTimes(1);
+    }, { timeout: 2000 });
+    const [wb] = writeFileMock.mock.calls[0] as [import("xlsx").WorkBook, string];
+    const aba = (nome: string) =>
+      XLSX.utils.sheet_to_json<(string | number)[]>(wb.Sheets[nome], { header: 1, defval: "" });
+
+    const prod = aba("SLA por produto");
+    // 1 cabeçalho + 2 produtos (só atrasados) + 4 linhas de rodapé
+    expect(prod).toHaveLength(7);
+    expect(prod.slice(1, 3).map((r) => r[0])).toEqual(["REF-202", "REF-101"]);
+    const [media, comPrazo, sla, desvio] = prod.slice(3);
+    const iTotal = prod[0].length - 1;
+    // Total do rodapé na base dos 3 produtos (26,7 + 27,5 + 17,0) / 3 = 23,7 — e NÃO 27,1 (média só dos 2 atrasados)
+    expect(media[iTotal]).toBe(23.7);
+    expect([comPrazo[iTotal], sla[iTotal], desvio[iTotal]]).toEqual([23.7, 26.3, -2.6]);
+    // Modelagem (1ª coluna de etapa depois de Planejamento): média dos 3 produtos = 6
+    expect(media[6]).toBe(6);
+
+    const resumoXlsx = aba("Resumo por etapa");
+    const esperado = (() => {
+      const cols = resolverColunasEtapasSla(ETAPAS_CFG, ITENS_INTERNO, {
+        slaServico: "servico_cat:oficina",
+        kanbanOrder: KANBAN_ORDER,
+        origem: "interno",
+      });
+      const todas = calcularLinhasSla(ITENS_INTERNO, cols);
+      return montarAbasLeadtimeSla(cols, todas, calcularResumoEtapasSla(cols, todas)).abaResumo.linhas;
+    })();
+    expect(resumoXlsx).toEqual(esperado);
+    expect(resumoXlsx[1]).toEqual(["Modelagem", 3, 6, 4, 2, 33, "Sim"]);
   });
 });

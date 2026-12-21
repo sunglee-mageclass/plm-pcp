@@ -59,11 +59,13 @@ export interface LinhaProdutoSla {
   origemLabel: string;
   sub1: string;
   etapas: Record<string, CelulaEtapaSla>;
-  /** Soma dos dias corridos das colunas presentes neste produto (null se nenhuma). */
+  /** Soma dos dias corridos de TODAS as colunas medidas neste produto, com ou sem SLA (null se nenhuma). */
   totalDias: number | null;
+  /** Soma dos dias só das colunas medidas que TÊM SLA > 0 — a mesma base de `totalSla` e `totalDesvio` (null se nenhuma). */
+  totalDiasComSla: number | null;
   /** Soma dos SLAs das colunas medidas que possuem SLA > 0 (null se nenhuma). */
   totalSla: number | null;
-  /** Soma dos desvios das colunas medidas com SLA > 0 (null se nenhuma). */
+  /** Desvio do produto = `totalDiasComSla − totalSla` (positivo = atraso; null se nenhuma coluna com SLA). */
   totalDesvio: number | null;
   /** true se pelo menos uma etapa do produto ultrapassou o SLA. */
   temAtraso: boolean;
@@ -78,6 +80,8 @@ export interface ResumoEtapaSla {
   usaSlaSub1: boolean;
   produtos: number;
   mediaReal: number | null;
+  /** Média dos dias só dos produtos que TÊM SLA nesta etapa (mesma base do SLA ideal e do desvio); null sem SLA. */
+  mediaRealComSla: number | null;
   slaIdeal: number | null;
   desvioMedio: number | null;
   pctNoPrazo: number | null;
@@ -90,8 +94,12 @@ export interface ResumoEtapaSla {
 }
 
 export interface TotaisRodapeSla {
+  /** Média do "Total (dias)" (todas as etapas medidas, com ou sem SLA) dos produtos com algum dia medido. */
   mediaTotalDias: number | null;
+  /** Média do total só das etapas COM SLA; mesma base (produtos com SLA) do `mediaSlaTotal` e do `desvioTotalMedio`. */
+  mediaTotalDiasComPrazo: number | null;
   mediaSlaTotal: number | null;
+  /** `mediaTotalDiasComPrazo − mediaSlaTotal`, calculado dos valores já arredondados para a conta fechar na tela. */
   desvioTotalMedio: number | null;
 }
 
@@ -307,8 +315,8 @@ export function calcularLinhasSla(
     const etapas: Record<string, CelulaEtapaSla> = {};
     let somaDias = 0;
     let qtdMedicoes = 0;
+    let somaDiasComSla = 0;
     let somaSla = 0;
-    let somaDesvio = 0;
     let qtdComSla = 0;
     let qtdAtrasos = 0;
 
@@ -329,8 +337,8 @@ export function calcularLinhasSla(
       somaDias += dias;
       qtdMedicoes++;
       if (sla != null && sla > 0) {
+        somaDiasComSla += dias;
         somaSla += sla;
-        somaDesvio += dias - sla;
         qtdComSla++;
       }
       if (atrasado) qtdAtrasos++;
@@ -349,8 +357,10 @@ export function calcularLinhasSla(
       sub1: String(it.sub1 ?? "").trim(),
       etapas,
       totalDias: qtdMedicoes > 0 ? round1(somaDias) : null,
+      totalDiasComSla: qtdComSla > 0 ? round1(somaDiasComSla) : null,
       totalSla: qtdComSla > 0 ? round1(somaSla) : null,
-      totalDesvio: qtdComSla > 0 ? round1(somaDesvio) : null,
+      // Desvio = Σdias das etapas COM SLA − ΣSLA dessas mesmas etapas (etapa sem SLA, ex.: compra, não entra).
+      totalDesvio: qtdComSla > 0 ? round1(round1(somaDiasComSla) - round1(somaSla)) : null,
       temAtraso: qtdAtrasos > 0,
       qtdAtrasos,
     });
@@ -391,6 +401,7 @@ export function calcularResumoEtapasSla(
     let n = 0;
     let somaDias = 0;
     let avaliadosSla = 0;
+    let somaDiasComSla = 0;
     let somaSla = 0;
     let somaDesvio = 0;
     let atrasados = 0;
@@ -402,6 +413,7 @@ export function calcularResumoEtapasSla(
       somaDias += c.dias;
       if (c.sla != null && c.sla > 0) {
         avaliadosSla++;
+        somaDiasComSla += c.dias;
         somaSla += c.sla;
         somaDesvio += c.dias - c.sla;
         if (c.atrasado) atrasados++;
@@ -409,6 +421,7 @@ export function calcularResumoEtapasSla(
     }
 
     const mediaReal = n > 0 ? round1(somaDias / n) : null;
+    const mediaRealComSla = avaliadosSla > 0 ? round1(somaDiasComSla / avaliadosSla) : null;
     const slaIdeal =
       avaliadosSla > 0
         ? col.usaSlaSub1
@@ -425,6 +438,7 @@ export function calcularResumoEtapasSla(
       usaSlaSub1: col.usaSlaSub1,
       produtos: n,
       mediaReal,
+      mediaRealComSla,
       slaIdeal,
       desvioMedio,
       pctNoPrazo,
@@ -470,30 +484,39 @@ export function calcularResumoEtapasSla(
   return resumos;
 }
 
-/** Médias globais da coluna "Total (dias)" no rodapé da tabela e da aba 1 do Excel. */
+/**
+ * Médias globais da coluna "Total (dias)" no rodapé da tela e da aba 1 do Excel.
+ * `mediaTotalDias` vale para todos os produtos com algum dia medido (soma TODAS as etapas). Já o total só das
+ * etapas com prazo, o SLA ideal e o desvio usam a MESMA base (produtos com pelo menos 1 etapa com SLA), então
+ * `mediaTotalDiasComPrazo − mediaSlaTotal = desvioTotalMedio` fecha nos valores exibidos.
+ */
 export function calcularTotaisRodapeSla(linhas: readonly LinhaProdutoSla[]): TotaisRodapeSla {
   let nDias = 0;
   let somaDias = 0;
   let nSla = 0;
+  let somaDiasComPrazo = 0;
   let somaSla = 0;
-  let somaDesvio = 0;
 
   for (const l of linhas) {
     if (l.totalDias != null) {
       nDias++;
       somaDias += l.totalDias;
     }
-    if (l.totalSla != null && l.totalSla > 0 && l.totalDesvio != null) {
+    if (l.totalSla != null && l.totalSla > 0 && l.totalDiasComSla != null) {
       nSla++;
+      somaDiasComPrazo += l.totalDiasComSla;
       somaSla += l.totalSla;
-      somaDesvio += l.totalDesvio;
     }
   }
 
+  const mediaTotalDiasComPrazo = nSla > 0 ? round1(somaDiasComPrazo / nSla) : null;
+  const mediaSlaTotal = nSla > 0 ? round1(somaSla / nSla) : null;
   return {
     mediaTotalDias: nDias > 0 ? round1(somaDias / nDias) : null,
-    mediaSlaTotal: nSla > 0 ? round1(somaSla / nSla) : null,
-    desvioTotalMedio: nSla > 0 ? round1(somaDesvio / nSla) : null,
+    mediaTotalDiasComPrazo,
+    mediaSlaTotal,
+    desvioTotalMedio:
+      mediaTotalDiasComPrazo != null && mediaSlaTotal != null ? round1(mediaTotalDiasComPrazo - mediaSlaTotal) : null,
   };
 }
 
@@ -505,16 +528,22 @@ export function nomeArquivoLeadtimeSla(agora?: Date, timeZone?: string): string 
 /**
  * Monta as 2 abas do Excel:
  *  1. `SLA por produto`: REF, Produto, Coleção, Subcoleção, Origem, `<Etapa> (dias)` na ordem do fluxo,
- *     `Total (dias)`, e no rodapé 3 linhas: `Média (dias)`, `SLA ideal (dias)` e `Desvio médio (dias)`.
+ *     `Total (dias) — todas as etapas`, e no rodapé 4 linhas: `Média (dias)`, `Média nas etapas com prazo (dias)`,
+ *     `SLA ideal (dias)` e `Desvio médio (dias)` (a 2ª menos a 3ª dá a 4ª).
  *  2. `Resumo por etapa`: ordenada pelo pior atraso médio / menor % no prazo, com `Gargalo` ("Sim"/"Não").
+ *
+ * `linhas` são as linhas da aba 1 (podem estar escondidas por "Só com atraso"). `linhasBase` são os produtos
+ * do resumo (só a busca vale, "Só com atraso" não): é nelas que se calcula o rodapé da coluna Total, para
+ * ficar na mesma base das médias por etapa. Sem `linhasBase`, usa `linhas`.
  */
 export function montarAbasLeadtimeSla(
   colunas: readonly EtapaSlaColuna[],
   linhas: readonly LinhaProdutoSla[],
   resumo: readonly ResumoEtapaSla[],
+  linhasBase?: readonly LinhaProdutoSla[],
 ): AbasLeadtimeSla {
   const resumoByEtapa = new Map(resumo.map((r) => [r.etapa, r] as const));
-  const totais = calcularTotaisRodapeSla(linhas);
+  const totais = calcularTotaisRodapeSla(linhasBase ?? linhas);
 
   const cabProdutos: string[] = [
     "REF",
@@ -523,7 +552,7 @@ export function montarAbasLeadtimeSla(
     "Subcoleção",
     "Origem",
     ...colunas.map((c) => `${c.label} (dias)`),
-    "Total (dias)",
+    "Total (dias) — todas as etapas",
   ];
 
   const corpoProdutos: (string | number)[][] = linhas.map((l) => [
@@ -550,6 +579,19 @@ export function montarAbasLeadtimeSla(
       return m != null ? m : "";
     }),
     totais.mediaTotalDias != null ? totais.mediaTotalDias : "",
+  ];
+
+  const rodapeMediaComPrazo: (string | number)[] = [
+    "Média nas etapas com prazo (dias)",
+    "",
+    "",
+    "",
+    "",
+    ...colunas.map((c) => {
+      const m = resumoByEtapa.get(c.etapa)?.mediaRealComSla;
+      return m != null ? m : "";
+    }),
+    totais.mediaTotalDiasComPrazo != null ? totais.mediaTotalDiasComPrazo : "",
   ];
 
   const rodapeSla: (string | number)[] = [
@@ -601,8 +643,8 @@ export function montarAbasLeadtimeSla(
   return {
     abaProdutos: {
       nome: "SLA por produto",
-      linhas: [cabProdutos, ...corpoProdutos, rodapeMedia, rodapeSla, rodapeDesvio],
-      colWidths: [14, 30, 18, 16, 12, ...colunas.map((c) => Math.max(15, c.label.length + 8)), 14],
+      linhas: [cabProdutos, ...corpoProdutos, rodapeMedia, rodapeMediaComPrazo, rodapeSla, rodapeDesvio],
+      colWidths: [14, 30, 18, 16, 12, ...colunas.map((c) => Math.max(15, c.label.length + 8)), 30],
     },
     abaResumo: {
       nome: "Resumo por etapa",
@@ -615,13 +657,21 @@ export function montarAbasLeadtimeSla(
 /** Gera o `.xlsx` com 2 abas e dispara o download usando o padrão `leadtime-sla-AAAAMMDD-HHMM.xlsx`. */
 export async function baixarLeadtimeSlaExcel(params: {
   colunas: readonly EtapaSlaColuna[];
+  /** Linhas da aba "SLA por produto" (já sem as escondidas por "Só com atraso"). */
   linhas: readonly LinhaProdutoSla[];
   resumo: readonly ResumoEtapaSla[];
+  /** Produtos do resumo (sem o filtro "Só com atraso"), base do rodapé da coluna Total. */
+  linhasBase?: readonly LinhaProdutoSla[];
   timeZone?: string;
   nomeArquivo?: string;
 }): Promise<string> {
   const nomeArquivo = params.nomeArquivo ?? nomeArquivoLeadtimeSla(undefined, params.timeZone);
-  const { abaProdutos, abaResumo } = montarAbasLeadtimeSla(params.colunas, params.linhas, params.resumo);
+  const { abaProdutos, abaResumo } = montarAbasLeadtimeSla(
+    params.colunas,
+    params.linhas,
+    params.resumo,
+    params.linhasBase,
+  );
   const XLSX = await import("xlsx");
   const wb = XLSX.utils.book_new();
 
