@@ -8,8 +8,9 @@
 //    se a peça foi lacrada depois do pedido (senão o pedido ficaria preso).
 //  · Quem só vê o Planejamento nem monta esta área (`MuralPage` só passa o `rodape` a quem edita). Dentro do `fieldset` do painel, tudo o que grava é `<button>`/`<select>`/`<textarea>` de verdade.
 //  · A Integração a tela não lê (D17): a recusa do servidor aparece no toast, em PT (`mensagemMural`).
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { InfoHover } from "@/components/shared/InfoHover";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -110,12 +111,15 @@ function FormularioTroca({ card, destinos }: { card: MuralCard; destinos: Readon
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-col gap-1.5">
-        <Label htmlFor="mural-troca-colecao">Coleção</Label>
+        {/* informação complementar de campo = InfoHover ao lado do rótulo, nunca texto fixo embaixo (`ui-edicao.md`); fora do <label>, para o clique no "i" não focar o campo */}
+        <div className="flex items-center gap-1">
+          <Label htmlFor="mural-troca-colecao">Coleção</Label>
+          <InfoHover ariaLabel="Sobre as coleções de destino">Só aparecem as coleções que estão no quadro; para mandar a peça a outra, marque-a no filtro.</InfoHover>
+        </div>
         <Select value={colecaoId} onValueChange={aoMudarColecao} disabled={pedindo}>
           <SelectTrigger id="mural-troca-colecao" aria-label="Coleção de destino"><SelectValue placeholder="Escolha a coleção" /></SelectTrigger>
           <SelectContent>{colecoes.map(([id, nome]) => <SelectItem key={id} value={id}>{nome}</SelectItem>)}</SelectContent>
         </Select>
-        <p className="text-[11px] text-muted-foreground">Só aparecem as coleções que estão no quadro; para mandar a peça a outra, marque-a no filtro.</p>
       </div>
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="mural-troca-subcolecao">Subcoleção</Label>
@@ -147,14 +151,24 @@ function AreaDaPeca({ card, pedido, destinos, lancamentos = [] }: MuralTrocaArea
   const pega = pegaDaPeca(card, pedido !== null);
   // só quem pediu ou o admin da loja cancela (o servidor confere de novo: `mural_sem_permissao_autor`)
   const podeCancelar = pedido !== null && (isTenantAdmin || isSuperAdmin || (!!user?.id && pedido.pedidoPor === user.id));
+  // O pedido que o servidor já cancelou segue na tela até o quadro reler (a releitura não é esperada: o aviso de sucesso não espera 8 consultas). Até lá o botão NÃO volta a valer: um
+  // 2º clique daria "mural_troca_ja_decidida". A trava é por id: outro pedido da mesma peça nasce com o botão vivo; se o servidor recusar, a trava solta.
+  const [canceladoId, setCanceladoId] = useState<string | null>(null);
+  /** Segura o clique duplo no mesmo instante: `isPending` só aparece no render seguinte, e o 2º clique chegaria antes. */
+  const emVoo = useRef(false);
+  const jaCancelado = pedido !== null && canceladoId === pedido.id;
 
   async function cancelar() {
-    if (!pedido || cancelarTroca.isPending) return;
+    if (!pedido || cancelarTroca.isPending || emVoo.current || jaCancelado) return;
+    emVoo.current = true;
     try {
       await cancelarTroca.mutateAsync({ pedidoId: pedido.id });
+      setCanceladoId(pedido.id);
       toast.success("Pedido de troca cancelado.");
     } catch (e) {
       toast.error(mensagemErro(e, "Não foi possível cancelar o pedido de troca."));
+    } finally {
+      emVoo.current = false;
     }
   }
 
@@ -169,7 +183,7 @@ function AreaDaPeca({ card, pedido, destinos, lancamentos = [] }: MuralTrocaArea
           <p className="text-xs text-muted-foreground">{`Pedido por ${pedido.pedidoPorNome ?? "alguém"} em ${dataHoraBrLocal(pedido.pedidoEm) ?? "—"}`}</p>
           {pedido.motivo && <p>{`Motivo: ${pedido.motivo}`}</p>}
           {podeCancelar && (
-            <Button type="button" variant="outline" size="sm" className="self-start" onClick={() => void cancelar()} disabled={cancelarTroca.isPending}>Cancelar pedido</Button>
+            <Button type="button" variant="outline" size="sm" className="self-start" onClick={() => void cancelar()} disabled={cancelarTroca.isPending || jaCancelado}>Cancelar pedido</Button>
           )}
         </div>
       )}

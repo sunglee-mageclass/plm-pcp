@@ -71,6 +71,23 @@ describe("destinosDeTroca", () => {
     expect(destinosDeTroca([]).size).toBe(0);
   });
 
+  it("lançamento legado fora de ^[1-9][0-9]{0,8}$ (\"A\", \"02\", \"1.5\", \"0\", 10 dígitos) NÃO é destino: o servidor o recusaria sempre", () => {
+    const so = (semana: string) => destinosDeTroca([{
+      chave: "id:c1", colecaoId: "c1", nome: "FALL 27",
+      paineis: [painel("faixa:id:c1", "sem_subcolecao", null, "Sem subcoleção", [bloco("b", semana, "normal")])],
+    }]).size;
+    for (const ruim of ["A", "02", "1.5", "0", "1234567890", "-1", "1a", " 1"]) expect(so(ruim), `semana ${JSON.stringify(ruim)}`).toBe(0);
+    for (const boa of ["1", "9", "10", "123456789"]) expect(so(boa), `semana ${JSON.stringify(boa)}`).toBe(1);
+  });
+
+  it("o bloco legado some dos destinos mas os vizinhos válidos ficam (mesmo painel)", () => {
+    const mapa = destinosDeTroca([{
+      chave: "id:c1", colecaoId: "c1", nome: "FALL 27",
+      paineis: [painel("sub:sA", "cadastrada", "sA", "A", [bloco("sub:sA:lanc:A", "A", "normal"), bloco("sub:sA:lanc:2", "2", "normal"), bloco("sub:sA:lanc:02", "02", "normal")])],
+    }]);
+    expect([...mapa.keys()]).toEqual(["sub:sA:lanc:2"]);
+  });
+
   it("as chaves de bloco de um quadro montado por organizarMural nao se repetem entre faixas e paineis (2 coleções, mesma subcoleção 'A', mesmo lançamento '1')", () => {
     const col = (id: string, nome: string) => ({ chave: `id:${id}`, id, nome, tipo: "poder_venda" as const, semanasSoltas: [], datasSoltas: {}, anoMesCadastro: null });
     const sub = (id: string, colecaoId: string) => ({ id, colecaoId, nome: "A", ordem: 1, semanas: ["1", "2"], datas: { "1": "2026-02-18", "2": "2026-03-18" }, dataPadrao: null });
@@ -159,6 +176,15 @@ describe("pedidoDaLinha", () => {
   it("status que o banco não conhece é erro (nunca vira 'pendente' calado)", () => {
     expect(() => pedidoDaLinha({ ...linha, status: "outro" })).toThrow();
     expect(() => pedidoDaLinha({ ...linha, status: null })).toThrow();
+  });
+
+  it("linha sem id ou sem modelo_id (texto não vazio) é linha torta e SOBE como erro — nunca vira o texto \"undefined\"", () => {
+    for (const ruim of [undefined, null, "", "   ", 42, {}]) {
+      expect(() => pedidoDaLinha({ ...linha, modelo_id: ruim }), `modelo_id ${JSON.stringify(ruim)}`).toThrow(/modelo_id/);
+      expect(() => pedidoDaLinha({ ...linha, id: ruim }), `id ${JSON.stringify(ruim)}`).toThrow(/\bid\b/);
+    }
+    const { modelo_id: _m, ...semModelo } = linha;
+    expect(() => pedidoDaLinha(semModelo)).toThrow(/modelo_id/);
   });
 
   it("pedidosPorModelo indexa por modelo_id; havendo dois do mesmo card, vale o último da lista", () => {

@@ -45,10 +45,14 @@ export const AVISO_PEGA: Record<Exclude<Pega, "livre">, string> = {
   pendente: "Esta peça já tem um pedido de troca esperando as estilistas.",
 };
 
+/** O lançamento que o servidor aceita como destino (`_mural_pedir_troca_core`): inteiro positivo, sem zero à esquerda, até 9 dígitos. */
+const SEMANA_ACEITA = /^[1-9][0-9]{0,8}$/;
+
 /**
  * Os blocos que podem receber uma peça (D31), na ordem do quadro (faixa › painel › bloco), indexados pela `chave` do bloco. Entra o bloco `normal` (tem `semana`) de faixa com `colecaoId`,
  * em painel `cadastrada` (id e nome da subcoleção) ou `sem_subcolecao` (os dois nulos). Ficam FORA: faixa só em texto (sem id não há destino), painel `nao_cadastrada` (tem `subcolecaoId`
- * nulo igual ao "Sem subcoleção" e mandaria a peça para lá calada), blocos `sem_lancamento` e `fora_da_lista`.
+ * nulo igual ao "Sem subcoleção" e mandaria a peça para lá calada), blocos `sem_lancamento` e `fora_da_lista` e o bloco `normal` cuja `semana` o servidor não aceita (legado "A", "02", "1.5":
+ * `mural_pedir_troca` exige `^[1-9][0-9]{0,8}$` e recusaria SEMPRE com um texto que manda tentar de novo em vão).
  */
 export function destinosDeTroca(faixas: readonly FaixaMural[]): Map<string, DestinoTroca> {
   const mapa = new Map<string, DestinoTroca>();
@@ -59,7 +63,7 @@ export function destinosDeTroca(faixas: readonly FaixaMural[]): Map<string, Dest
       if (!cadastrada && painel.tipo !== "sem_subcolecao") continue;
       if (cadastrada && !painel.subcolecaoId) continue;
       for (const bloco of painel.blocos) {
-        if (bloco.tipo !== "normal" || !bloco.semana) continue;
+        if (bloco.tipo !== "normal" || !bloco.semana || !SEMANA_ACEITA.test(bloco.semana)) continue;
         mapa.set(bloco.chave, {
           blocoChave: bloco.chave, colecaoId: faixa.colecaoId, colecao: faixa.nome,
           subcolecaoId: cadastrada ? painel.subcolecaoId : null, subcolecao: cadastrada ? painel.nome : null,
@@ -82,17 +86,21 @@ export function mesmoLugar(card: Pick<MuralCard, "colecaoChave" | "subcolecao" |
 }
 
 const STATUS: readonly StatusPedidoTroca[] = ["pendente", "aprovado", "recusado", "cancelado"];
+const ehTexto = (v: unknown): v is string => typeof v === "string" && v.trim() !== "";
 const txt = (v: unknown): string | null => (typeof v === "string" || typeof v === "number" ? String(v).trim() || null : null);
 
 /**
  * Uma linha de `mural_pedidos_troca` (colunas próprias, sem embed) como `PedidoTroca`. O banco só aceita os 4 status (CHECK): um status que não é desses é dado torto e SOBE como erro
- * (quem lê é o `queryFn`, que mostra o erro com "Tentar de novo") — nunca vira "pendente" calado.
+ * (quem lê é o `queryFn`, que mostra o erro com "Tentar de novo") — nunca vira "pendente" calado. O mesmo vale para `id` e `modelo_id` ausentes ou vazios.
  */
 export function pedidoDaLinha(linha: Record<string, unknown>): PedidoTroca {
   const status = STATUS.find((s) => s === linha.status);
   if (!status) throw new Error(`mural_pedidos_troca: status desconhecido (${String(linha.status)})`);
+  // `id` e `modelo_id` são a ponte do pedido com o card (borda vermelha, decidir, cancelar): linha sem eles (coluna renomeada, select encurtado) SOBE, em vez de virar o texto "undefined" calado
+  if (!ehTexto(linha.id)) throw new Error("mural_pedidos_troca: linha sem id");
+  if (!ehTexto(linha.modelo_id)) throw new Error("mural_pedidos_troca: linha sem modelo_id");
   return {
-    id: String(linha.id), modeloId: String(linha.modelo_id),
+    id: linha.id, modeloId: linha.modelo_id,
     de: { colecao: txt(linha.de_colecao_nome), subcolecao: txt(linha.de_subcolecao_nome), semana: txt(linha.de_semana) },
     para: {
       colecaoId: txt(linha.para_colecao_id), colecao: txt(linha.para_colecao_nome),

@@ -256,6 +256,20 @@ describe("Mural — área 'Mover para outro lançamento' no painel da peça", ()
     }
   });
 
+  it("o aviso sobre as coleções do quadro é um InfoHover ao lado do rótulo 'Coleção' (nunca texto fixo embaixo do campo)", () => {
+    carregou([card()]);
+    pagina();
+    abrir();
+    expect(textoDaArea()).not.toContain("Só aparecem as coleções");
+    const rotulo = area()!.querySelector<HTMLElement>('label[for="mural-troca-colecao"]')!;
+    const info = rotulo.nextElementSibling as HTMLElement | null;
+    expect(info?.getAttribute("aria-label")).toBe("Sobre as coleções de destino");
+    expect(rotulo.contains(info)).toBe(false);   // ao lado do rótulo, não dentro dele (clicar no "i" não pode focar o campo)
+    expect(rotulo.parentElement!.querySelector("p")).toBeNull();
+    act(() => { info!.click(); });
+    expect(document.body.textContent).toContain("Só aparecem as coleções que estão no quadro; para mandar a peça a outra, marque-a no filtro.");
+  });
+
   it("peça livre: mostra o formulário (coleção, subcoleção, lançamento, motivo) já na coleção e na subcoleção de hoje, e nenhum aviso", () => {
     carregou([card()]);
     pagina();
@@ -450,6 +464,70 @@ describe("Mural — pedido pendente no painel: de → para, quem pediu e cancela
     await tick();
     expect(m.rpc).toHaveBeenCalledWith("mural_cancelar_troca", { _pedido_id: "p1" });
     expect(m.toast.success).toHaveBeenCalledWith("Pedido de troca cancelado.");
+  });
+
+  it("depois do sucesso o Cancelar pedido fica desabilitado até o quadro reler: o 2º clique nem sai (senão o servidor responde 'já decidido')", async () => {
+    comPedido();
+    m.auth.user = { id: "u2" };
+    m.rpc.mockResolvedValue({ data: null, error: null });
+    pagina();
+    abrir();
+    await act(async () => { botao("Cancelar pedido")!.click(); });
+    await tick();
+    expect(m.toast.success).toHaveBeenCalledWith("Pedido de troca cancelado.");
+    // o quadro ainda não releu (o pedido segue na leitura): o botão não volta a valer
+    expect(botao("Cancelar pedido")!.disabled).toBe(true);
+    await act(async () => { botao("Cancelar pedido")!.click(); });
+    await tick();
+    expect(m.rpc.mock.calls.filter((c) => c[0] === "mural_cancelar_troca")).toHaveLength(1);
+    expect(m.toast.error).not.toHaveBeenCalled();
+    // o quadro releu e o pedido saiu: o bloco do pedido some e o formulário volta (peça livre)
+    carregou([card()], []);
+    act(() => { root!.render(createElement(QueryClientProvider, { client: qc }, comPerfil(false, createElement(MuralPage, { aba: "quadro", onAba: () => {} })))); });
+    expect(botao("Cancelar pedido")).toBeNull();
+    expect(botao("Pedir troca")).not.toBeNull();
+  });
+
+  it("dois cliques no MESMO instante em Cancelar pedido mandam um pedido só (o isPending só aparece no render seguinte)", async () => {
+    comPedido();
+    m.auth.user = { id: "u2" };
+    let responder!: (v: unknown) => void;
+    m.rpc.mockReturnValue(new Promise((ok) => { responder = ok; }));
+    pagina();
+    abrir();
+    await act(async () => { const b = botao("Cancelar pedido")!; b.click(); b.click(); });
+    expect(m.rpc.mock.calls.filter((c) => c[0] === "mural_cancelar_troca")).toHaveLength(1);
+    await act(async () => { await new Promise((r) => setTimeout(r, 10)); });   // o TanStack avisa a tela num setTimeout(0)
+    expect(botao("Cancelar pedido")!.disabled).toBe(true);   // durante o envio
+    await act(async () => { responder({ data: null, error: null }); });
+    await tick();
+    expect(m.toast.success).toHaveBeenCalledTimes(1);
+  });
+
+  it("se o servidor recusa o cancelamento, o botão volta a valer (a pessoa pode tentar de novo)", async () => {
+    comPedido();
+    m.auth.user = { id: "u2" };
+    m.rpc.mockResolvedValue({ data: null, error: { code: "P0001", message: "mural_troca_ja_decidida" } });
+    pagina();
+    abrir();
+    await act(async () => { botao("Cancelar pedido")!.click(); });
+    await tick();
+    expect(m.toast.error).toHaveBeenCalled();
+    expect(botao("Cancelar pedido")!.disabled).toBe(false);
+  });
+
+  it("outro pedido da mesma peça (id novo) depois de um cancelado nasce com o botão vivo", async () => {
+    comPedido();
+    m.auth.user = { id: "u2" };
+    m.rpc.mockResolvedValue({ data: null, error: null });
+    pagina();
+    abrir();
+    await act(async () => { botao("Cancelar pedido")!.click(); });
+    await tick();
+    expect(botao("Cancelar pedido")!.disabled).toBe(true);
+    carregou([card()], [pedido({ id: "p2", pedidoPor: "u2" })]);
+    act(() => { root!.render(createElement(QueryClientProvider, { client: qc }, comPerfil(false, createElement(MuralPage, { aba: "quadro", onAba: () => {} })))); });
+    expect(botao("Cancelar pedido")!.disabled).toBe(false);
   });
 
   it("Cancelar que o servidor recusa mostra o texto em PT-BR (pedido que já não existe)", async () => {
