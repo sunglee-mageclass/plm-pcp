@@ -291,7 +291,9 @@ describe("cada campo de NCM usa o filtro único de @/lib/ncm", () => {
     const iMut = d.indexOf("const duplicate = useMutation({");
     const fimMut = d.indexOf("const iniciarDuplicar", iMut);
     const mut = d.slice(iMut, fimMut);
-    expect(mut).toContain("const camposCopia = camposParaDuplicar(draft);");
+    // o corpo do Duplicar mora em `@/lib/duplicar-card` (compartilhado com o Mural); o Sheet só chama a lib e mantém o aviso (onSuccess/onError)
+    expect(mut).toContain("await duplicarCard({ modeloId, draft, isComprado, tecidosDaCopia });");
+    expect(ler("src/lib/duplicar-card.ts")).toContain("const camposCopia = camposParaDuplicar(draft);");
     expect(mut).toContain("toast.warning(avisoNcm)"); // sucesso e etapaFalha === "tecidos"
     expect(mut.match(/toast\.warning\(avisoNcm\)/g)!.length).toBe(2);
     const iClique = d.indexOf("const handleDuplicate = async () => {");

@@ -113,7 +113,7 @@ import { CorvoMascote } from "@/components/planejamento/planejamento-detail/corv
 import { CorvoJanela } from "@/components/planejamento/planejamento-detail/corvo/CorvoJanela";
 import { useStoreTimezone } from "@/hooks/useStoreTimezone";
 import { estaFechado, fechamentoDaLinha, qtdPrecosFechados, type AcaoFechamento } from "@/lib/fechamento";
-import { rotuloConflitoPlan, invalidarAposAprovarMO, camposParaDuplicar } from "@/components/planejamento/planejamento-detail/helpers";
+import { rotuloConflitoPlan, invalidarAposAprovarMO } from "@/components/planejamento/planejamento-detail/helpers";
 import { statusLiberaOrdem, statusAoEnviarOrdem, rotuloStatusPlanejamento, TEXTO_GATE_ORDEM } from "@/lib/status-planejamento";
 import { resolverPermissoesSheet } from "@/components/planejamento/planejamento-detail/permissoes-sheet";
 import { InfoGeraisSecao } from "@/components/planejamento/planejamento-detail/InfoGeraisSecao";
@@ -157,8 +157,7 @@ import { BomSecoes, AvisoDistribuicao } from "@/components/planejamento/planejam
 import { baseCustoPlanejamento, baseMarkupComMO, estimativaComCustosAdicionais, moEmbutidaDoCusto, previstoDaFicha } from "@/components/planejamento/planejamento-detail/custo-base";
 import { somaCustosAdicionais } from "@/lib/custo";
 import { artigosTecidoPrincipais, insumoNovo } from "@/components/planejamento/planejamento-detail/ficha/ficha-calc";
-import { gravarTecidosIniciais, gravarBomCompletoDuplicado } from "@/components/planejamento/planejamento-detail/ficha/persistir-bom";
-import { buscarModeloParaCopia } from "@/components/desenvolvimento/importar/useModeloParaCopia";
+import { duplicarCard } from "@/lib/duplicar-card";
 import { ehLinhaModelista, equipeTemPessoa, equipeVazia, equipeVisivel, TIPO_MODELISTA, TIPOS_COLABORADOR_FIXOS } from "@/lib/equipe/colaboradores";
 import {
   alinharIdsEquipe, idsTocadosEquipe, mergeDraftComEquipe, resolverConflitoEquipe, resumoLinhaEquipe, rotuloConflitoEquipe,
@@ -1487,65 +1486,17 @@ function PlanejamentoDetailConteudo({
   const duplicate = useMutation({
     mutationFn: async () => {
       if (!modeloId) return;
-      // NCM de origem (o INSERT do servidor confere SEMPRE): a cópia leva só o NCM NORMALIZADO que fecha 8 números (mesmo vindo de cadastro
-      // antigo com ponto); se a origem não fecha 8 (ex.: "111111"), a cópia NASCE SEM NCM e o `onSuccess` avisa — o Duplicar não é bloqueado.
-      const camposCopia = camposParaDuplicar(draft);
-      // Raiz da família de versões: o original (cópias apontam para ele via modelo_base_id).
-      const root = draft.modelo_base_id ?? modeloId;
-      // Próxima versão = maior versão existente na família + 1.
-      const { data: fam, error: eFam } = await supabase
-        .from("modelos")
-        .select("versao")
-        .or(`id.eq.${root},modelo_base_id.eq.${root}`);
-      if (eFam) throw eFam;
-      const maxV = (fam ?? []).reduce((m, r: any) => Math.max(m, r.versao ?? 1), 1);
-      // A cópia mantém o nome do original; a versão é que diferencia. `camposParaDuplicar` (helpers.ts,
-      // decisão F3 #9): herda o de hoje (Planejamento + tecidos + Obs. Gerais + Descrição); NÃO herda a REF
-      // (a nova versão gera a própria ao chegar ao Desenvolvimento — ref_auto, invariante #11) nem os demais
-      // campos do Desenvolvimento (nascem vazios).
-      const payload: any = {
-        ...camposCopia,
-        status_planejamento: "em_planejamento",
-        data_lancamento: null, // a cópia (nova versão) não nasce lançada (lancado default false)
-        data_lancamento_real: null,
-        versao: maxV + 1,
-        modelo_base_id: root,
-      };
-      // F5 (dono, nov/2026) — Duplicar com BOM COMPLETO: a nova versão também herda grade/proporções e
-      // custos adicionais (antes nasciam vazios — `camposParaDuplicar` os remove via CAMPOS_DEV_DRAFT).
-      // `proporcoes`/`custos_adicionais` vêm da ORIGEM (do banco, lido abaixo) p/ não depender do rascunho.
-      // Origem do BOM = o card ABERTO (`modeloId`), que é o que está sendo duplicado.
-      let origemBom: Awaited<ReturnType<typeof buscarModeloParaCopia>> | null = null;
-      if (!isComprado) {
-        origemBom = await buscarModeloParaCopia(modeloId);
-        payload.proporcoes = origemBom.proporcoes ?? {};
-        payload.custos_adicionais = origemBom.custos_adicionais ?? [];
-        payload.observacoes_tecnicas = origemBom.observacoes_tecnicas ?? "";
-      }
-      // `tecidos_planejados` é a coluna DERIVADA/legada da lista de tecidos (texto). Para o não-comprado o BOM
-      // real é gravado por `gravarBomCompletoDuplicado` (abaixo); aqui só preenchemos a coluna derivada (artigos
-      // principais da ficha, ou a lista salva) — ela ainda alimenta o Plan. Tecido e serve de rede p/ o
-      // `etapaFalha === "tecidos"` (o próximo Salvar regrava ao menos os tecidos a partir dela). Comprado
-      // (revenda/importado) não tem BOM manufaturado (F3 #4): leva a lista INTEIRA, sem truncar (T13 m1).
+      // O corpo do Duplicar (cabeçalho por `camposParaDuplicar`, raiz da família, versão = maior + 1, BOM completo) mora em `@/lib/duplicar-card`,
+      // compartilhado com o Mural (card branco); aqui fica só o que depende do estado da tela. `tecidosDaCopia` = a coluna DERIVADA/legada
+      // `tecidos_planejados` (artigos principais da ficha, ou a lista salva): ainda alimenta o Plan. Tecido e serve de rede p/ o
+      // `etapaFalha === "tecidos"` (o próximo Salvar regrava ao menos os tecidos a partir dela). Comprado (revenda/importado) não tem BOM
+      // manufaturado (F3 #4): leva a lista INTEIRA, sem truncar (T13 m1).
       const tecidosDaCopia = isComprado
         ? draft.tecidos_planejados
         : fichaRef.current.carregado
           ? artigosTecidoPrincipais(fichaRef.current.estado.blocks)
           : draft.tecidos_planejados.slice(0, 3);
-      payload.tecidos_planejados = tecidosDaCopia;
-      const { data: novo, error } = await supabase.from("modelos").insert(payload).select("id").single();
-      if (error) throw error;
-      // F5 — grava o BOM COMPLETO da origem no novo modelo (tecidos c/ variantes/forro/entretela/consumo +
-      // aviamentos + insumos + grade) via `gravarBomCompletoDuplicado`. Comprado não tem BOM manufaturado.
-      if (novo?.id && !ehOrigemComprada(payload.origem ?? draft.origem)) {
-        try {
-          if (origemBom) await gravarBomCompletoDuplicado(novo.id, origemBom);
-          else await gravarTecidosIniciais(novo.id, tecidosDaCopia); // fallback (não deveria ocorrer p/ não-comprado)
-        } catch (eT) {
-          (eT as any).etapaFalha = "tecidos";
-          throw eT;
-        }
-      }
+      await duplicarCard({ modeloId, draft, isComprado, tecidosDaCopia });
     },
     onSuccess: () => {
       toast.success("Card duplicado");
@@ -1555,8 +1506,8 @@ function PlanejamentoDetailConteudo({
       qc.invalidateQueries({ queryKey: ["otb-orcamento"] }); qc.invalidateQueries({ queryKey: ["versoes-familia"] }); onSaved(); onClose();
     },
     onError: (e: any) => {
-      // Acréscimo do controlador (item b) — o INSERT já criou a cópia mesmo quando `gravarTecidosIniciais`
-      // falha depois dele: não desfazer. Mesmo padrão do card NOVO no Salvar (usePlanejamentoSave.ts,
+      // Acréscimo do controlador (item b) — o INSERT já criou a cópia mesmo quando a gravação do BOM
+      // (`duplicarCard`, `etapaFalha === "tecidos"`) falha depois dele: não desfazer. Mesmo padrão do card NOVO no Salvar (usePlanejamentoSave.ts,
       // `etapaFalha === "tecidos"`) — o `prefillPendenteRef` (useFichaBom.ts) faz o PRÓXIMO Salvar, já na
       // nova versão, regravar o BOM sozinho a partir de `tecidos_planejados` (gravado no INSERT acima).
       if (e?.etapaFalha === "tecidos") {

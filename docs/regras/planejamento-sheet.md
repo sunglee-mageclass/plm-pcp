@@ -138,7 +138,9 @@ BEFORE DELETE só anota na fila `modelo_versao_congelar_fila`; CONSTRAINT TRIGGE
 sumiram, ex. v1+v2 apagadas juntas); NÃO congela Integrável/Integrado (retrato já guarda; trava #14); **falha fechada**;
 sobe o `rev` e audita em nome de quem excluiu. Não há backfill. **Aviso de versões (P-152)** no Replicar/Duplicar:
 `VersoesExistentesAviso.tsx` + `src/lib/versoes-familia*.ts` lista a família (1 checkbox por lote, agrupada por família;
-Duplicar sem diálogo se não há outras versões; erro na consulta = falha fechada, sem replicar). Integração › Produtos:
+Duplicar sem diálogo se não há outras versões; erro na consulta = falha fechada, sem replicar). **O corpo do Duplicar mora em `src/lib/duplicar-card.ts`** (`duplicarCard`, o `mutationFn` do Sheet só o chama e mantém `onSuccess`/`onError`;
+`duplicarCardPorId` lê o card pelo id): o Mural (card branco) usa a MESMA lib com `destino` (coleção/subcoleção/semana/lançamento da vaga, gravados como vierem; `modelo_base_id` = raiz da família).
+Falha do BOM depois do INSERT sobe com `etapaFalha = "tecidos"` e `cardCriadoId`; teste: `tests/unit/duplicar-card.test.ts`. Integração › Produtos:
 "vN já integrada" (invariante 14). Volta LIFO: os inversos de `20261018110000` e `20261018100000` rodam ANTES dos de
 `20261014100000`/`20261013100000` (o retrato/replicar de antes é exigido pelas guardas md5); valores congelados por exclusões
 depois do deploy ficam gravados. Plano e revisões:

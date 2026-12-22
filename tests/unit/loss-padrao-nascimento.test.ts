@@ -349,7 +349,8 @@ describe("[RF-7] cópias mantêm o loss da origem, qualquer que seja o padrão d
     expect(args._bom.tecidos.map((t: any) => t.loss_percent)).toEqual([5]);
     expect(args._bom.aviamentos.map((a: any) => a.loss_percent)).toEqual([7]);
     expect(args._etiquetas.map((e: any) => e.loss_percent)).toEqual([3]);
-    expect(ler("src/components/planejamento/PlanejamentoDetail.tsx")).toContain("await gravarTecidosIniciais(novo.id, tecidosDaCopia); // fallback");
+    // o corpo do Duplicar mora em `@/lib/duplicar-card` (compartilhado com o Mural)
+    expect(ler("src/lib/duplicar-card.ts")).toContain("await gravarTecidosIniciais(novo.id, tecidosDaCopia); // fallback");
   });
   it("`gravarTecidosIniciais` ('+ Novo') recebe o padrão e grava os blocos com ele; sem padrão grava 0", async () => {
     rpcMock.mockClear();
