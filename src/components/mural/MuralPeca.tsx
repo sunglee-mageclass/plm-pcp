@@ -3,6 +3,7 @@
 // de lançamento (pedido do dono, 22/dez): pendente = AMARELO (`border-warning`), recusado = VERMELHO (`border-destructive`), aprovado = VERDE (`border-success`), nenhum = `border-border`.
 // Recusado/aprovado ficam até quem pediu confirmar o resultado (Task 16C); o pedido pendente vence o resultado antigo (na cor; o painel mostra os dois). Peça LACRADA: borda ESQUERDA mais grossa e verde (`border-l-4 border-l-success`,
 // somada ao contorno de cima); a peça aberta no painel lateral pinta TODAS as bordas de azul (`primary`), a esquerda grossa da lacrada também. Só tokens (nada de cor solta): ui-edicao.md.
+// O estado nunca é SÓ cor (ui-padroes R3; vermelho × verde é o par pior para daltonismo): a dica da peça (`title`) diz "Troca pedida", "Troca recusada", "Troca aprovada" e "Lacrada", e o leitor de tela também (`aria-label`).
 // Fluxo normal (flex): a peça nunca é posicionada na mão no quadro. Só os selos (tag, ↻ vN) sobrepõem a PRÓPRIA peça.
 import { MuralFoto } from "@/components/mural/MuralFoto";
 import { MURAL_TAG, TONE_BG, TONE_FG } from "@/lib/chart-colors";
@@ -34,11 +35,11 @@ function textoDoLacre(card: MuralCard): string {
   return card.lacrado ? "Lacrado" : "sem lacre";
 }
 
-/** O contorno e o texto de leitor de tela de cada estado da troca; a peça mostra UM só: pendente › recusado/aprovado (a cor do pedido novo vale mais que a do resultado antigo). */
+/** O contorno, o texto de leitor de tela e o rótulo da dica (`title`) de cada estado da troca; a peça mostra UM só: pendente › recusado/aprovado (a cor do pedido novo vale mais que a do resultado antigo). */
 const TROCA_DA_PECA = {
-  pendente: { contorno: "border-warning", aria: ", com pedido de troca pendente" },
-  recusado: { contorno: "border-destructive", aria: ", troca recusada" },
-  aprovado: { contorno: "border-success", aria: ", troca aprovada" },
+  pendente: { contorno: "border-warning", aria: ", com pedido de troca pendente", rotulo: "Troca pedida" },
+  recusado: { contorno: "border-destructive", aria: ", troca recusada", rotulo: "Troca recusada" },
+  aprovado: { contorno: "border-success", aria: ", troca aprovada", rotulo: "Troca aprovada" },
 } as const;
 
 export function MuralPeca({ card, mostrarDatas, pendente = false, resultado, pega, onAbrir }: MuralPecaProps) {
@@ -48,14 +49,16 @@ export function MuralPeca({ card, mostrarDatas, pendente = false, resultado, peg
   const repeticao = Number.isFinite(card.versao) && card.versao >= 2;
   const nome = card.ref ? `${card.nome} (REF ${card.ref})` : card.nome;
   const troca = pendente ? TROCA_DA_PECA.pendente : resultado ? TROCA_DA_PECA[resultado] : null;
+  // o estado em palavras (R3): a dica traz o estado da troca e o lacre; o aria-label já dizia a troca e ganha o lacre
+  const estados = [troca?.rotulo, card.lacrado ? "Lacrada" : null].filter(Boolean).join(" · ");
 
   return (
     <button
       type="button"
       data-mural-peca={card.id}
       data-mural-pega={pega}
-      title={nome}
-      aria-label={`${nome}, ${tag.sigla}${troca?.aria ?? ""}`}
+      title={estados ? `${nome} · ${estados}` : nome}
+      aria-label={`${nome}, ${tag.sigla}${troca?.aria ?? ""}${card.lacrado ? ", lacrada" : ""}`}
       onClick={() => onAbrir?.(card)}
       className={cn(
         "relative flex w-20 shrink-0 flex-col gap-0.5 rounded-md border-2 bg-card p-0.5 text-left shadow-sm transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",

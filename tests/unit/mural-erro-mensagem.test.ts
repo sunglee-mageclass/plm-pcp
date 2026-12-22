@@ -10,7 +10,7 @@ const erro = (code: string, message: string) => ({ code, message });
 describe("mensagemMural", () => {
   it("traduz os codigos de troca do Mural", () => {
     expect(mensagemMural("P0001", "mural_troca_integracao")).toBe("Esta peça já foi enviada à Integração. Desfaça o envio antes de pedir a troca.");
-    expect(mensagemMural("P0001", "mural_troca_pendente_existe")).toBe("Esta peça já tem um pedido de troca esperando as estilistas.");
+    expect(mensagemMural("P0001", "mural_troca_pendente_existe")).toBe("Esta peça já tem um pedido de troca esperando aprovação.");
     expect(mensagemMural("P0001", "mural_troca_card_mudou")).toBe("O card mudou desde o pedido. Peça a troca de novo.");
     expect(mensagemMural("P0001", "mural_troca_destino_invalido")).toBe("O lançamento de destino não existe mais. Peça a troca de novo.");
     expect(mensagemMural("P0001", "mural_troca_lacrado")).toBe(AVISO_PEGA.lacrada);
@@ -97,7 +97,7 @@ describe("mensagemMural — confirmar o resultado e a leitura de quem aprova (Ta
 describe("mensagemErro (Mural)", () => {
   it("mensagemErro usa mensagemMural e o P0002 do pedido tem texto", () => {
     expect(mensagemErro(erro("P0001", "mural_troca_lacrado"))).toBe(AVISO_PEGA.lacrada);
-    expect(mensagemErro(erro("P0001", "mural_troca_pendente_existe"))).toBe("Esta peça já tem um pedido de troca esperando as estilistas.");
+    expect(mensagemErro(erro("P0001", "mural_troca_pendente_existe"))).toBe("Esta peça já tem um pedido de troca esperando aprovação.");
     expect(mensagemErro(erro("P0001", "mural_troca_motivo_obrigatorio"))).toBe("Escreva o motivo da recusa.");
     // 42501 com texto PRÓPRIO: sem isso cairia no "Você não tem permissão" genérico e esconderia o motivo (só o autor ou o admin cancela)
     expect(mensagemErro(erro("42501", "mural_sem_permissao_autor"))).toBe("Só quem criou (ou um administrador) pode fazer isso.");
@@ -108,7 +108,7 @@ describe("mensagemErro (Mural)", () => {
   it("o card que sumiu (P0002 'modelo') segue com o texto de antes, e o erro de outra tela não vira texto do Mural", () => {
     expect(mensagemErro(erro("P0002", "nao_encontrado: modelo"))).toBe(TEXTOS_NAO_ENCONTRADO.modelo);
     expect(mensagemErro(erro("P0001", "Informe a Data de Lançamento."))).toBe("Informe a Data de Lançamento.");
-    expect(mensagemErro(erro("P0001", "mural_outra_coisa"), "Erro ao pedir a troca.")).not.toContain("esperando as estilistas");
+    expect(mensagemErro(erro("P0001", "mural_outra_coisa"), "Erro ao pedir a troca.")).not.toContain("esperando aprovação");
   });
 
   it("uma recusa do Mural nunca vira o texto genérico da Integração/estoque (precedência)", () => {

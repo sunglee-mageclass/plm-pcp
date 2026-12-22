@@ -140,12 +140,15 @@ function resultado(status: "aprovado" | "recusado", over: Partial<PedidoTroca> =
     motivoDecisao: status === "recusado" ? "fora do prazo da fábrica" : null, ...over,
   });
 }
+/** `resultados` na ordem do `useMuralDados`: do MAIS RECENTE ao mais antigo (a lista de cada card sai na mesma ordem). */
 function carregou(cards: MuralCard[], pedidos: PedidoTroca[] = [], resultados: PedidoTroca[] = []): FaixaMural[] {
   const e = entrada(cards);
   const faixas = organizarMural(e);
+  const porCard: Record<string, PedidoTroca[]> = {};
+  for (const r of resultados) (porCard[r.modeloId] ??= []).push(r);
   Object.assign(m.dados, {
     faixas, entrada: e, carregando: false, erro: false,
-    pedidosPendentes: Object.fromEntries(pedidos.map((p) => [p.modeloId, p])), resultadosTroca: Object.fromEntries(resultados.map((p) => [p.modeloId, p])),
+    pedidosPendentes: Object.fromEntries(pedidos.map((p) => [p.modeloId, p])), resultadosTroca: porCard,
   });
   return faixas;
 }
@@ -916,7 +919,7 @@ describe("Mural — resultado da troca no painel da peça e o botão Confirmar (
     expect(dialogo()!.querySelector("[data-mural-rodape]")).not.toBeNull();
   });
 
-  it("LEITOR: peça sem resultado segue sem rodapé (com pedido pendente também: o aviso e o Cancelar são de quem pede); com resultado E pendente vê só o resultado", () => {
+  it("LEITOR: peça sem resultado segue sem rodapé (com pedido pendente também: o aviso e o Cancelar são de quem pede); com resultado E pendente vê os DOIS blocos, só leitura", () => {
     carregou(
       [card(), card({ id: "k2", ref: "2" }), card({ id: "k3", ref: "3" })],
       [pedido({ modeloId: "k2", id: "p2" }), pedido({ modeloId: "k3", id: "p3" })], [resultado("recusado", { modeloId: "k3", id: "r3" })],
@@ -930,8 +933,127 @@ describe("Mural — resultado da troca no painel da peça e o botão Confirmar (
     act(() => { porTexto(dialogo()!, "button", "Close")!.click(); });
     abrir("k3");
     expect(blocoResultado()).not.toBeNull();
+    // o amarelo da peça agora tem explicação para o leitor: o bloco do pedido esperando vem junto do resultado, sem Cancelar e sem a área de pedir
+    const pendente = dialogo()!.querySelector<HTMLElement>("[data-mural-troca-pedido]");
+    expect(pendente).not.toBeNull();
+    expect(pendente!.textContent).toContain("Para: SPRING 27 · Spring 1 · Lançamento 3");
+    expect(pendente!.textContent).toContain("Pedido por Ana");
     expect(area()).toBeNull();
+    expect(dialogo()!.textContent).not.toContain("Mover para outro lançamento");
     expect(porTexto(dialogo()!, "button", "Confirmar")).toBeNull();
+    expect(porTexto(dialogo()!, "button", "Cancelar pedido")).toBeNull();
+    expect(dialogo()!.querySelector("select, textarea")).toBeNull();
+  });
+});
+
+// ───────────────────────── vários resultados no mesmo card (rodada de correção 1) ─────────────────────────
+describe("Mural — vários resultados não confirmados na MESMA peça (rodada de correção 1)", () => {
+  const blocos = () => Array.from(document.querySelectorAll<HTMLElement>("[data-mural-troca-resultado]"));
+  const idsDosBlocos = () => blocos().map((b) => b.getAttribute("data-mural-resultado-id"));
+  const confirmarDe = (bloco: HTMLElement) => porTexto(bloco, "button", "Confirmar") as HTMLButtonElement | null;
+  const doBloco = (id: string) => blocos().find((b) => b.getAttribute("data-mural-resultado-id") === id)!;
+  const confirmadoNoServidor = () => m.rpc.mock.calls.filter((c) => c[0] === "mural_confirmar_resultado_troca");
+  /** Ana (u2) foi recusada e não confirmou; depois Caio (u3) pediu a mesma peça e foi aprovado. */
+  const ana = (status: "aprovado" | "recusado", over: Partial<PedidoTroca> = {}) => resultado(status, { id: "r1", pedidoPor: "u2", pedidoPorNome: "Ana", ...over });
+  const caio = (status: "aprovado" | "recusado", over: Partial<PedidoTroca> = {}) =>
+    resultado(status, { id: "r2", pedidoPor: "u3", pedidoPorNome: "Caio", decididoEm: "2026-12-22T16:00:00-03:00", motivoDecisao: status === "recusado" ? "sem verba" : null, ...over });
+
+  it("Ana recusada e sem confirmar, depois Caio aprovado: os DOIS blocos aparecem (cada um com quem pediu, o resultado e o motivo) e a peça fica VERDE", () => {
+    carregou([card()], [], [caio("aprovado"), ana("recusado")]);   // do mais recente ao mais antigo
+    pagina();
+    expect(pecaDoQuadro("k1").className).toContain("border-success");
+    expect(pecaDoQuadro("k1").className).not.toMatch(/border-(warning|destructive)\b/);
+    abrir();
+    expect(idsDosBlocos()).toEqual(["r2", "r1"]);   // quem está logado (u1) não pediu nenhum: do mais recente ao mais antigo
+    const [aprovado, recusado] = blocos();
+    expect(aprovado.getAttribute("data-mural-troca-resultado")).toBe("aprovado");
+    expect(aprovado.textContent).toContain("Troca aprovada");
+    expect(aprovado.textContent).toContain("Pedido por Caio");
+    expect(recusado.getAttribute("data-mural-troca-resultado")).toBe("recusado");
+    expect(recusado.textContent).toContain("Troca recusada");
+    expect(recusado.textContent).toContain("Pedido por Ana");
+    expect(recusado.textContent).toContain("Motivo da recusa: fora do prazo da fábrica");
+    // u1 não pediu nenhum e não é admin: nenhum botão, e cada bloco diz de quem espera a confirmação
+    expect(confirmarDe(aprovado)).toBeNull();
+    expect(confirmarDe(recusado)).toBeNull();
+    expect(aprovado.textContent).toContain("Aguardando Caio confirmar o resultado.");
+    expect(recusado.textContent).toContain("Aguardando Ana confirmar o resultado.");
+  });
+
+  it("os blocos de quem está logado vêm PRIMEIRO; os outros depois; cada grupo do mais recente ao mais antigo; e o Confirmar é só do bloco que a pessoa pediu", () => {
+    const lista = [ana("aprovado", { id: "r3" }), caio("recusado", { id: "r2" }), ana("recusado", { id: "r1" })];   // do mais recente ao mais antigo
+    carregou([card()], [], lista);
+    m.auth.user = { id: "u3" };   // Caio
+    pagina(); abrir();
+    expect(idsDosBlocos()).toEqual(["r2", "r3", "r1"]);
+    expect(confirmarDe(doBloco("r2"))).not.toBeNull();
+    expect(confirmarDe(doBloco("r3"))).toBeNull();
+    expect(confirmarDe(doBloco("r1"))).toBeNull();
+    act(() => { porTexto(dialogo()!, "button", "Close")!.click(); });
+    act(() => { root!.unmount(); }); container!.remove();
+
+    m.auth.user = { id: "u2" };   // Ana: os dois dela primeiro (r3 e r1, nessa ordem), depois o do Caio
+    pagina(); abrir();
+    expect(idsDosBlocos()).toEqual(["r3", "r1", "r2"]);
+    expect(confirmarDe(doBloco("r3"))).not.toBeNull();
+    expect(confirmarDe(doBloco("r1"))).not.toBeNull();
+    expect(confirmarDe(doBloco("r2"))).toBeNull();
+    expect(pecaDoQuadro("k1").className).toContain("border-success");   // a cor segue o mais recente (r3, aprovado), qualquer que seja a ordem dos blocos
+  });
+
+  it("o admin vê o Confirmar em TODOS os blocos; cada botão manda o _pedido_id do PRÓPRIO bloco e a trava de um não trava o outro", async () => {
+    carregou([card()], [], [caio("aprovado"), ana("recusado")]);
+    m.auth.user = { id: "u9" }; m.auth.isTenantAdmin = true;
+    m.rpc.mockResolvedValue({ data: null, error: null });
+    pagina(); abrir();
+    expect(idsDosBlocos()).toEqual(["r2", "r1"]);
+    expect(confirmarDe(doBloco("r2"))).not.toBeNull();
+    expect(confirmarDe(doBloco("r1"))).not.toBeNull();
+    await act(async () => { confirmarDe(doBloco("r1"))!.click(); });   // o 2º bloco (o mais antigo), não o primeiro
+    await tick();
+    expect(confirmadoNoServidor().map((c) => c[1])).toEqual([{ _pedido_id: "r1" }]);
+    expect(confirmarDe(doBloco("r1"))!.disabled).toBe(true);
+    expect(confirmarDe(doBloco("r2"))!.disabled).toBe(false);
+    await act(async () => { confirmarDe(doBloco("r2"))!.click(); });
+    await tick();
+    expect(confirmadoNoServidor().map((c) => c[1])).toEqual([{ _pedido_id: "r1" }, { _pedido_id: "r2" }]);
+    expect(m.toast.success).toHaveBeenCalledTimes(2);
+  });
+
+  it("a cor da peça é a do resultado MAIS RECENTE: recusado por último = vermelho; pedido esperando vence os dois = amarelo", () => {
+    carregou([card()], [], [caio("recusado"), ana("aprovado")]);
+    pagina();
+    expect(pecaDoQuadro("k1").className).toContain("border-destructive");
+    expect(pecaDoQuadro("k1").className).not.toMatch(/border-(warning|success)\b/);
+    expect(pecaDoQuadro("k1").getAttribute("aria-label")).toContain("troca recusada");
+    carregou([card()], [pedido({ id: "p9", pedidoPor: "u4", pedidoPorNome: "Dani" })], [caio("recusado"), ana("aprovado")]);
+    act(() => { root!.render(createElement(QueryClientProvider, { client: qc }, comPerfil(false, createElement(MuralPage, { aba: "quadro", onAba: () => {} })))); });
+    expect(pecaDoQuadro("k1").className).toContain("border-warning");
+    expect(pecaDoQuadro("k1").className).not.toMatch(/border-(destructive|success)\b/);
+  });
+
+  it("com pedido esperando: os dois resultados e o bloco do pedido juntos, e o formulário de pedir fora", () => {
+    carregou([card()], [pedido({ id: "p9", pedidoPor: "u4", pedidoPorNome: "Dani" })], [caio("aprovado"), ana("recusado")]);
+    pagina(); abrir();
+    expect(idsDosBlocos()).toEqual(["r2", "r1"]);
+    expect(area()!.querySelector("[data-mural-troca-pedido]")).not.toBeNull();
+    expect(botao("Pedir troca")).toBeNull();
+  });
+
+  it("LEITOR: vê os dois resultados (os dele primeiro) e o pedido esperando, tudo só leitura: sem Confirmar, sem Cancelar, sem a área de pedir, sem campo", () => {
+    carregou([card()], [pedido({ id: "p9", pedidoPor: "u4", pedidoPorNome: "Dani" })], [caio("aprovado"), ana("recusado")]);
+    m.auth.user = { id: "u2" };   // Ana, que perdeu a edição: mesmo assim os dela vêm primeiro
+    pagina(true); abrir();
+    expect(pecaDoQuadro("k1").className).toContain("border-warning");
+    expect(idsDosBlocos()).toEqual(["r1", "r2"]);
+    expect(dialogo()!.querySelector("[data-mural-troca-pedido]")!.textContent).toContain("Pedido por Dani");
+    for (const b of blocos()) expect(confirmarDe(b)).toBeNull();
+    expect(porTexto(dialogo()!, "button", "Cancelar pedido")).toBeNull();
+    expect(area()).toBeNull();
+    expect(dialogo()!.querySelector("select, textarea")).toBeNull();
+    // os únicos botões do painel do leitor são os do próprio painel (Close): a leitura não ganha controle novo
+    const habilitados = Array.from(dialogo()!.querySelectorAll<HTMLButtonElement>("button")).filter((b) => !b.disabled).map((b) => (b.textContent ?? "").trim());
+    expect(habilitados.filter((t) => t === "Confirmar" || t === "Cancelar pedido" || t === "Pedir troca")).toEqual([]);
   });
 });
 

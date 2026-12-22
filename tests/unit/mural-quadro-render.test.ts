@@ -330,6 +330,34 @@ describe("Mural — peça: datas e selos", () => {
     act(() => { root!.render(createElement(MuralPeca, { card: card(), mostrarDatas: true, resultado: "aprovado", pendente: true })); });
     expect((container!.querySelector("button[data-mural-peca]") as HTMLButtonElement).className).toContain("border-warning");
   });
+
+  // Minor R3 (ui-padroes): o estado nunca é SÓ cor (vermelho × verde é o par pior para daltonismo): a dica da peça (`title`) diz o estado da troca e o lacre, e o leitor de tela também.
+  describe("o estado da troca e o lacre também em palavras (title e aria-label)", () => {
+    const peca = () => container!.querySelector("button[data-mural-peca]") as HTMLButtonElement;
+    it("sem troca e sem lacre: o title é só o nome (REF) e o aria-label o de sempre", () => {
+      montar(createElement(MuralPeca, { card: card(), mostrarDatas: true }));
+      expect(peca().getAttribute("title")).toBe("Blusa Lis (REF 1234)");
+      expect(peca().getAttribute("aria-label")).toBe("Blusa Lis (REF 1234), INT");
+    });
+    it("pedido pendente = 'Troca pedida'; recusado = 'Troca recusada'; aprovado = 'Troca aprovada' (o pendente vence o resultado)", () => {
+      montar(createElement(MuralPeca, { card: card(), mostrarDatas: true, pendente: true }));
+      expect(peca().getAttribute("title")).toBe("Blusa Lis (REF 1234) · Troca pedida");
+      act(() => { root!.render(createElement(MuralPeca, { card: card(), mostrarDatas: true, resultado: "recusado" })); });
+      expect(peca().getAttribute("title")).toBe("Blusa Lis (REF 1234) · Troca recusada");
+      act(() => { root!.render(createElement(MuralPeca, { card: card(), mostrarDatas: true, resultado: "aprovado" })); });
+      expect(peca().getAttribute("title")).toBe("Blusa Lis (REF 1234) · Troca aprovada");
+      act(() => { root!.render(createElement(MuralPeca, { card: card(), mostrarDatas: true, resultado: "recusado", pendente: true })); });
+      expect(peca().getAttribute("title")).toBe("Blusa Lis (REF 1234) · Troca pedida");
+    });
+    it("lacrada = 'Lacrada' (title e aria-label), sozinha ou somada ao estado da troca", () => {
+      montar(createElement(MuralPeca, { card: card({ lacrado: true }), mostrarDatas: true }));
+      expect(peca().getAttribute("title")).toBe("Blusa Lis (REF 1234) · Lacrada");
+      expect(peca().getAttribute("aria-label")).toBe("Blusa Lis (REF 1234), INT, lacrada");
+      act(() => { root!.render(createElement(MuralPeca, { card: card({ lacrado: true }), mostrarDatas: true, resultado: "aprovado" })); });
+      expect(peca().getAttribute("title")).toBe("Blusa Lis (REF 1234) · Troca aprovada · Lacrada");
+      expect(peca().getAttribute("aria-label")).toBe("Blusa Lis (REF 1234), INT, troca aprovada, lacrada");
+    });
+  });
 });
 
 describe("Mural — foto da peça (carga preguiçosa, hierarquia, fonte)", () => {

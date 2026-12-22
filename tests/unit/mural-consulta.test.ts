@@ -11,7 +11,7 @@ import {
 import { EMBED_COLECAO } from "@/lib/colecao-rotulo";
 import { LANCAMENTOS_PADRAO } from "@/lib/lancamentos-opcoes";
 import { organizarMural } from "@/lib/mural/organizar";
-import { pedidosPorModelo } from "@/lib/mural/troca";
+import { pedidosPorModelo, resultadosPorModelo } from "@/lib/mural/troca";
 
 // ───────────────────────────── cliente falso ─────────────────────────────
 type Linha = Record<string, unknown>;
@@ -559,11 +559,12 @@ describe("buscarMural", () => {
       expect(q).toHaveLength(2);
       expect(q[1].select).toBe(COLUNAS_PEDIDO_TROCA);
       expect(q[1].filtros).toEqual([["in", "status", ["aprovado", "recusado"]], ["is", "visto_em", null]]);
-      expect(q[1].ordens.at(-1)).toBe("id");
+      expect(q[0].ordens).toEqual(["pedido_em", "id"]);   // a ordem das duas consultas: do mais antigo ao mais recente (o painel inverte para "mais recente primeiro")
+      expect(q[1].ordens).toEqual(["pedido_em", "id"]);
       expect(q[1].range).toEqual([0, 999]);
     });
 
-    it("os resultados por card (`pedidosPorModelo`): o mais recente da lista vale", async () => {
+    it("os resultados por card (`resultadosPorModelo`): a lista inteira de cada card, do mais recente ao mais antigo (a consulta entrega do mais antigo ao mais recente)", async () => {
       const { cliente } = clienteFalso({
         colecoes: COLECOES,
         mural_pedidos_troca: [
@@ -572,9 +573,9 @@ describe("buscarMural", () => {
         ],
       });
       const r = await buscarMural(cliente, FILTRO);
-      const porModelo = pedidosPorModelo(r.resultados);
+      const porModelo = resultadosPorModelo(r.resultados);
       expect(Object.keys(porModelo)).toEqual(["k1"]);
-      expect(porModelo.k1).toMatchObject({ id: "p2", status: "aprovado" });
+      expect(porModelo.k1.map((x) => [x.id, x.status])).toEqual([["p2", "aprovado"], ["p1", "recusado"]]);
     });
 
     it("o erro da leitura dos RESULTADOS sobe (erro de carga; nunca o quadro sem as cores, calado), mesmo com a dos pendentes boa", async () => {
@@ -593,7 +594,7 @@ describe("buscarMural", () => {
       await expect(buscarMural(cliente, FILTRO)).rejects.toMatchObject({ message: "falha nos pendentes" });
     });
 
-    it("linha torta de resultado (status que não existe) sobe como erro", async () => {
+    it("linha de resultado sem id sobe como erro", async () => {
       const { cliente } = clienteFalso({ colecoes: COLECOES, mural_pedidos_troca: [linha("p1", "k1", "aprovado", { id: "" })] });
       await expect(buscarMural(cliente, FILTRO)).rejects.toThrow(/sem id/);
     });

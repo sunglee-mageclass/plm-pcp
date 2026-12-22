@@ -7,7 +7,8 @@ import { LANCAMENTOS_PADRAO } from "@/lib/lancamentos-opcoes";
 import { organizarMural } from "@/lib/mural/organizar";
 import { dataHoraBrLocal } from "@/lib/mural/formatar";
 import {
-  AVISO_PEGA, AVISO_SEM_DATA_NO_DESTINO, SEM_RESULTADOS, destinosDeTroca, lugarDoPedido, mensagemDecisao, mesmoLugar, mudaColecao, pedidoDaLinha, pedidosPorModelo, pegaDaPeca, resultadosDoQuadro,
+  AVISO_PEGA, AVISO_SEM_DATA_NO_DESTINO, SEM_RESULTADOS, SEM_RESULTADOS_POR_MODELO, destinosDeTroca, lugarDoPedido, mensagemDecisao, mesmoLugar, mudaColecao, pedidoDaLinha, pedidosPorModelo, pegaDaPeca, resultadosDoQuadro,
+  resultadosDoUsuarioPrimeiro, resultadosPorModelo,
   type DestinoTroca, type PedidoTroca,
 } from "@/lib/mural/troca";
 import type { BlocoMural, EntradaMural, FaixaMural, MuralCard, PainelMural } from "@/lib/mural/tipos";
@@ -37,7 +38,7 @@ describe("pegaDaPeca", () => {
   it("os avisos fixos (um por motivo; 'livre' não tem aviso)", () => {
     expect(AVISO_PEGA.lancada).toBe("Peça já lançada: não dá para trocar de lançamento.");
     expect(AVISO_PEGA.lacrada).toBe("Peça lacrada: reabra o lacrado antes de pedir a troca de lançamento.");
-    expect(AVISO_PEGA.pendente).toBe("Esta peça já tem um pedido de troca esperando as estilistas.");
+    expect(AVISO_PEGA.pendente).toBe("Esta peça já tem um pedido de troca esperando aprovação.");
     expect(Object.keys(AVISO_PEGA).sort()).toEqual(["lacrada", "lancada", "pendente"]);
   });
 });
@@ -293,27 +294,63 @@ describe("mensagemDecisao — o toast depois de decidir", () => {
   });
 });
 
-describe("resultadosDoQuadro (cor da peça, Task 16C)", () => {
+describe("resultados por card (Task 16C, rodada de correção 1): lista do mais recente ao mais antigo, cor da peça e a ordem do painel", () => {
   const base = {
     id: "p1", modelo_id: "k1", de_colecao_nome: "FALL 27", de_subcolecao_nome: "A", de_semana: "1",
     para_colecao_id: "c1", para_colecao_nome: "FALL 27", para_subcolecao_id: "sB", para_subcolecao_nome: "B", para_semana: "2",
     motivo: null, status: "aprovado", pedido_por: "u1", pedido_por_nome: "Ana", pedido_em: "2026-12-22T10:00:00+00:00",
     decidido_por_nome: "Bia", decidido_em: "2026-12-22T10:30:00+00:00", motivo_decisao: null,
   };
+  const p = (over: Record<string, unknown>) => pedidoDaLinha({ ...base, ...over });
 
-  it("só aprovado e recusado entram (card → resultado); outro status não pinta peça nenhuma", () => {
-    const porModelo = pedidosPorModelo([
-      pedidoDaLinha({ ...base, id: "p1", modelo_id: "k1", status: "aprovado" }),
-      pedidoDaLinha({ ...base, id: "p2", modelo_id: "k2", status: "recusado", motivo_decisao: "fora do prazo" }),
-      pedidoDaLinha({ ...base, id: "p3", modelo_id: "k3", status: "pendente" }),
-      pedidoDaLinha({ ...base, id: "p4", modelo_id: "k4", status: "cancelado" }),
+  it("resultadosPorModelo: uma LISTA por card, a lista da consulta (do mais antigo ao mais recente) vira do mais recente ao mais antigo; cards não se misturam", () => {
+    const porModelo = resultadosPorModelo([
+      p({ id: "p1", modelo_id: "k1", status: "recusado" }),
+      p({ id: "p2", modelo_id: "k2", status: "aprovado" }),
+      p({ id: "p3", modelo_id: "k1", status: "aprovado", pedido_por: "u2" }),
+    ]);
+    expect(Object.keys(porModelo).sort()).toEqual(["k1", "k2"]);
+    expect(porModelo.k1.map((x) => x.id)).toEqual(["p3", "p1"]);
+    expect(porModelo.k2.map((x) => x.id)).toEqual(["p2"]);
+  });
+
+  it("resultadosPorModelo: só aprovado e recusado entram (pendente e cancelado nunca são resultado); sem nenhum devolve SEMPRE o mesmo vazio", () => {
+    const porModelo = resultadosPorModelo([p({ id: "p1", status: "pendente" }), p({ id: "p2", status: "cancelado" }), p({ id: "p3", modelo_id: "k3", status: "recusado" })]);
+    expect(Object.keys(porModelo)).toEqual(["k3"]);
+    expect(resultadosPorModelo([])).toBe(SEM_RESULTADOS_POR_MODELO);
+    expect(resultadosPorModelo([p({ status: "pendente" })])).toBe(SEM_RESULTADOS_POR_MODELO);
+    expect(Object.keys(SEM_RESULTADOS_POR_MODELO)).toEqual([]);
+  });
+
+  it("resultadosPorModelo: modelo_id com nome de propriedade do Object não vira lixo", () => {
+    const porModelo = resultadosPorModelo([p({ modelo_id: "constructor" })]);
+    expect(Object.keys(porModelo)).toEqual(["constructor"]);
+    expect(porModelo.constructor).toHaveLength(1);
+  });
+
+  it("resultadosDoQuadro: a cor da peça é a do resultado MAIS RECENTE do card (o primeiro da lista); cada card tem a sua", () => {
+    const porModelo = resultadosPorModelo([
+      p({ id: "p1", modelo_id: "k1", status: "recusado" }),
+      p({ id: "p2", modelo_id: "k2", status: "recusado" }),
+      p({ id: "p3", modelo_id: "k1", status: "aprovado" }),
     ]);
     expect([...resultadosDoQuadro(porModelo)]).toEqual([["k1", "aprovado"], ["k2", "recusado"]]);
   });
 
-  it("sem resultado devolve SEMPRE o mesmo mapa vazio (o contexto do quadro não muda à toa)", () => {
+  it("resultadosDoQuadro: sem resultado devolve SEMPRE o mesmo mapa vazio (o contexto do quadro não muda à toa)", () => {
     expect(resultadosDoQuadro({})).toBe(SEM_RESULTADOS);
-    expect(resultadosDoQuadro(pedidosPorModelo([pedidoDaLinha({ ...base, status: "pendente" })]))).toBe(SEM_RESULTADOS);
+    expect(resultadosDoQuadro(resultadosPorModelo([p({ status: "pendente" })]))).toBe(SEM_RESULTADOS);
     expect(SEM_RESULTADOS.size).toBe(0);
+  });
+
+  it("resultadosDoUsuarioPrimeiro: os de quem está logado vêm antes, os outros depois, e cada grupo mantém a ordem do mais recente ao mais antigo", () => {
+    const lista = [
+      p({ id: "p4", pedido_por: "u3" }), p({ id: "p3", pedido_por: "u1" }), p({ id: "p2", pedido_por: "u3" }), p({ id: "p1", pedido_por: "u1" }),
+    ];
+    expect(resultadosDoUsuarioPrimeiro(lista, "u1").map((x) => x.id)).toEqual(["p3", "p1", "p4", "p2"]);
+    expect(resultadosDoUsuarioPrimeiro(lista, "u9").map((x) => x.id)).toEqual(["p4", "p3", "p2", "p1"]);   // ninguém é o usuário: a ordem de sempre
+    expect(resultadosDoUsuarioPrimeiro(lista, null).map((x) => x.id)).toEqual(["p4", "p3", "p2", "p1"]);   // sem usuário logado
+    expect(resultadosDoUsuarioPrimeiro([], "u1")).toEqual([]);
+    expect(lista.map((x) => x.id)).toEqual(["p4", "p3", "p2", "p1"]);   // a lista de entrada não é mexida
   });
 });

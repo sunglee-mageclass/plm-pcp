@@ -1,10 +1,10 @@
 /**
  * Mural em Estilo & Engenharia — o PEDIDO DE TROCA de lançamento (Parte 3), parte PURA. Desenho § 5.3 e § 6.4; plano D31.
- * Trocar uma peça de lançamento NÃO muda o card na hora: abre um pedido (`mural_pedidos_troca`) que as estilistas aprovam ou recusam. Aqui só há regra de tela, sem React e sem Supabase:
+ * Trocar uma peça de lançamento NÃO muda o card na hora: abre um pedido (`mural_pedidos_troca`) que a equipe aprova ou recusa. Aqui só há regra de tela, sem React e sem Supabase:
  *  · `pegaDaPeca` — a peça pode sair do lugar? Vale para o formulário do painel (Task 15) e para o arrasto da peça (Task 15B): lançada › lacrada › com pedido › livre;
  *  · `destinosDeTroca` — quais blocos do quadro podem RECEBER a peça (D31). A chave do bloco nunca é lida como texto: o mapa chave → destino é a única ponte;
  *  · `mesmoLugar` — o destino é onde a peça já está? (a mesma comparação que o servidor faz: coleção pelo id, subcoleção e lançamento aparados);
- *  · `pedidoDaLinha`/`pedidosPorModelo` — a linha de `mural_pedidos_troca` como `PedidoTroca`, e o índice por card; `resultadosDoQuadro` — o resultado ainda não confirmado de cada card (cor da peça);
+ *  · `pedidoDaLinha`/`pedidosPorModelo` — a linha de `mural_pedidos_troca` como `PedidoTroca`, e o índice por card; `resultadosPorModelo` — TODOS os resultados ainda não confirmados de cada card, do mais recente ao mais antigo (painel da peça); `resultadosDoQuadro` — o resultado mais recente de cada card (cor da peça); `resultadosDoUsuarioPrimeiro` — a ordem dos blocos do painel;
  *  · `lugarDoPedido`/`mudaColecao`/`mensagemDecisao` — o texto "de → para" do pedido (painel da peça e aba Aprovações) e o toast de quem aprova ou recusa (Task 16).
  * Nenhuma regra daqui decide nada sozinha: o servidor é a autoridade (`mural_pedir_troca` recusa lacrada, lançada, na Integração, destino igual e destino inexistente).
  */
@@ -52,7 +52,7 @@ export function pegaDaPeca(card: Pick<MuralCard, "lacrado" | "lancado">, pendent
 export const AVISO_PEGA: Record<Exclude<Pega, "livre">, string> = {
   lancada: "Peça já lançada: não dá para trocar de lançamento.",
   lacrada: "Peça lacrada: reabra o lacrado antes de pedir a troca de lançamento.",
-  pendente: "Esta peça já tem um pedido de troca esperando as estilistas.",
+  pendente: "Esta peça já tem um pedido de troca esperando aprovação.",
 };
 
 /** O lançamento que o servidor aceita como destino (`_mural_pedir_troca_core`): inteiro positivo, sem zero à esquerda, até 9 dígitos. */
@@ -138,16 +138,51 @@ export type ResultadoTroca = Extract<StatusPedidoTroca, "aprovado" | "recusado">
 /** Nenhum resultado (o objeto é sempre o MESMO: o contexto do quadro não muda à toa enquanto nada carregou). */
 export const SEM_RESULTADOS: ReadonlyMap<string, ResultadoTroca> = new Map();
 
+/** Os resultados ainda NÃO confirmados, por `modelo_id` do card: a lista de cada card vai do resultado mais recente ao mais antigo. */
+export type ResultadosPorModelo = Readonly<Record<string, readonly PedidoTroca[]>>;
+
+/** Nenhum resultado por card (o objeto é sempre o MESMO: a referência só muda quando a leitura muda). Sem protótipo, como o índice. */
+export const SEM_RESULTADOS_POR_MODELO: ResultadosPorModelo = Object.freeze(Object.create(null) as Record<string, readonly PedidoTroca[]>);
+
 /**
- * Os resultados ainda NÃO confirmados, por `modelo_id` do card (a peça fica verde ou vermelha até quem pediu confirmar): do índice `pedidosPorModelo` só entra o que é aprovado ou recusado
- * (qualquer outro status que viesse aqui não pinta peça nenhuma). Sem resultados devolve sempre o MESMO mapa vazio.
+ * Os resultados ainda NÃO confirmados indexados pelo `modelo_id` do card, TODOS (não só o mais recente): o gatilho do banco só confirma sozinho o resultado da MESMA pessoa que pede de novo, então a
+ * recusa da Ana pode ficar sem confirmar enquanto o Caio pede a mesma peça e é aprovado, e quem pediu antes precisa continuar sabendo do seu resultado. Recebe a lista na ordem da consulta
+ * (`pedido_em`, `id`: do mais antigo ao mais recente) e devolve cada card do mais recente ao mais antigo. Só aprovado e recusado são resultado (pendente e cancelado ficam de fora). Sem nenhum devolve
+ * sempre `SEM_RESULTADOS_POR_MODELO`. Objeto sem protótipo: id nenhum cai numa propriedade do `Object`.
  */
-export function resultadosDoQuadro(porModelo: Readonly<Record<string, PedidoTroca>>): ReadonlyMap<string, ResultadoTroca> {
+export function resultadosPorModelo(pedidos: readonly PedidoTroca[]): ResultadosPorModelo {
+  const porModelo: Record<string, PedidoTroca[]> = Object.create(null);
+  let achou = false;
+  for (const p of pedidos) {
+    if (p.status !== "aprovado" && p.status !== "recusado") continue;
+    (porModelo[p.modeloId] ??= []).push(p);
+    achou = true;
+  }
+  if (!achou) return SEM_RESULTADOS_POR_MODELO;
+  for (const lista of Object.values(porModelo)) lista.reverse();
+  return porModelo;
+}
+
+/**
+ * O resultado que pinta cada peça (a peça fica verde ou vermelha até quem pediu confirmar): o MAIS RECENTE do card, o primeiro da lista. Resultado mais antigo que o primeiro não muda a cor. Sem resultados
+ * devolve sempre o MESMO mapa vazio.
+ */
+export function resultadosDoQuadro(porModelo: ResultadosPorModelo): ReadonlyMap<string, ResultadoTroca> {
   const mapa = new Map<string, ResultadoTroca>();
-  for (const [modeloId, p] of Object.entries(porModelo)) {
-    if (p.status === "aprovado" || p.status === "recusado") mapa.set(modeloId, p.status);
+  for (const [modeloId, lista] of Object.entries(porModelo)) {
+    const maisRecente = lista[0];
+    if (maisRecente && (maisRecente.status === "aprovado" || maisRecente.status === "recusado")) mapa.set(modeloId, maisRecente.status);
   }
   return mapa.size === 0 ? SEM_RESULTADOS : mapa;
+}
+
+/**
+ * A ordem dos blocos de resultado no painel da peça: primeiro os pedidos de quem está logado, depois os dos outros; cada grupo segue do mais recente ao mais antigo (a ordem da lista de entrada). Sem usuário
+ * logado a ordem é a de entrada. Devolve uma lista nova; a de entrada não é mexida.
+ */
+export function resultadosDoUsuarioPrimeiro(lista: readonly PedidoTroca[], userId: string | null | undefined): readonly PedidoTroca[] {
+  if (!userId) return lista;
+  return [...lista.filter((p) => p.pedidoPor === userId), ...lista.filter((p) => p.pedidoPor !== userId)];
 }
 
 const NOME_SEM_SUBCOLECAO = "Sem subcoleção";

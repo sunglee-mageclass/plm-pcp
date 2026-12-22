@@ -10,7 +10,7 @@ import { MuralAprovacoes } from "@/components/mural/MuralAprovacoes";
 import { MuralCabecalho } from "@/components/mural/MuralCabecalho";
 import { MuralPecaSheet } from "@/components/mural/MuralPecaSheet";
 import { MuralQuadro, type EstadoQuadro } from "@/components/mural/MuralQuadro";
-import { MuralResultadoTroca, MuralTrocaArea } from "@/components/mural/MuralTrocaArea";
+import { MuralTrocaArea, MuralTrocaLeitura } from "@/components/mural/MuralTrocaArea";
 import { MuralTrocaDialog } from "@/components/mural/MuralTrocaDialog";
 import { MuralTrocaContext, type MuralTroca } from "@/components/mural/mural-troca-contexto";
 import { useReadOnly } from "@/components/RequirePermission";
@@ -23,10 +23,13 @@ import type { PecasDoQuadro } from "@/hooks/useVistaQuadro";
 import { useUserPref } from "@/hooks/useUiPrefs";
 import { filtroComTodas } from "@/lib/mural/filtro";
 import type { MuralCard } from "@/lib/mural/tipos";
-import { AVISO_PEGA, destinosDeTroca, mesmoLugar, resultadosDoQuadro, type DestinoTroca } from "@/lib/mural/troca";
+import { AVISO_PEGA, destinosDeTroca, mesmoLugar, resultadosDoQuadro, type DestinoTroca, type PedidoTroca } from "@/lib/mural/troca";
 import { chaveDaVista } from "@/lib/mural/vista";
 
 export type AbaMural = "quadro" | "aprovacoes";
+
+/** Nenhum resultado para a peça aberta (a lista é sempre a MESMA: o painel não se redesenha à toa). */
+const SEM_RESULTADOS_DA_PECA: readonly PedidoTroca[] = [];
 
 /**
  * A aba do quadro. O filtro de coleção é guardado por usuário (`filtro:mural:colecoes`, as CHAVES das coleções) e pode ter coleção que não existe mais: só o que está nas
@@ -84,11 +87,13 @@ function AbaQuadro() {
   // a peça sumiu da leitura com o Dialog aberto (outra pessoa a moveu, excluiu ou a leitura mudou): fecha, o pedido não teria mais o que pedir
   useEffect(() => { if (solta && entrada && !cardSolto) setSolta(null); }, [solta, entrada, cardSolto]);
   const fecharSolta = useCallback(() => setSolta(null), []);
-  // O painel da peça: quem edita ganha a área de troca (com o resultado dentro); o leitor não pede, mas vê o RESULTADO ainda não confirmado, só leitura e sem o botão (todos devem saber por que a peça está verde ou vermelha).
-  const resultadoAberto = aberta ? resultadosTroca[aberta.id] ?? null : null;
+  // O painel da peça: quem edita ganha a área de troca (com os resultados dentro, um bloco por pedido); o leitor não pede, mas vê os RESULTADOS ainda não confirmados e, junto deles, o pedido esperando (se houver),
+  // só leitura e sem botões (todos devem saber por que a peça está verde, vermelha ou amarela). Leitor com pedido esperando e SEM resultado segue sem rodapé.
+  const resultadosAbertos = aberta ? resultadosTroca[aberta.id] ?? SEM_RESULTADOS_DA_PECA : SEM_RESULTADOS_DA_PECA;
+  const pedidoAberto = aberta ? pedidosPendentes[aberta.id] ?? null : null;
   const rodape = !aberta || !entrada ? undefined
-    : podePedir ? <MuralTrocaArea card={aberta} pedido={pedidosPendentes[aberta.id] ?? null} resultado={resultadoAberto} destinos={destinos} lancamentos={entrada.lancamentos} />
-    : resultadoAberto ? <MuralResultadoTroca resultado={resultadoAberto} lancamentos={entrada.lancamentos} podeConfirmar={false} />
+    : podePedir ? <MuralTrocaArea card={aberta} pedido={pedidoAberto} resultados={resultadosAbertos} destinos={destinos} lancamentos={entrada.lancamentos} />
+    : resultadosAbertos.length > 0 ? <MuralTrocaLeitura pedido={pedidoAberto} resultados={resultadosAbertos} lancamentos={entrada.lancamentos} />
     : undefined;
 
   // Ordem importa: erro e carregamento vêm ANTES do convite. Depois deles `opcoes === null` só quer dizer que a leitura nem foi pedida (loja resolvida e sem loja ativa, ex.: super

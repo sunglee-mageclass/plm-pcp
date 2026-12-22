@@ -156,7 +156,7 @@ describe("useMuralDados", () => {
     h.desmontar();
   });
 
-  it("resultadosTroca (Task 16C): {} (sempre o MESMO objeto) enquanto não carregou; depois, o resultado não confirmado por modelo_id (o mais recente por card) — alternar reprovados NÃO refaz o objeto", async () => {
+  it("resultadosTroca (Task 16C): {} (sempre o MESMO objeto) enquanto não carregou; depois, a LISTA de resultados não confirmados por modelo_id (do mais recente ao mais antigo) — alternar reprovados NÃO refaz o objeto", async () => {
     const resultado = (id: string, modeloId: string, status: "aprovado" | "recusado") => ({ ...pedido(id, modeloId), status, decididoPorNome: "Bia", decididoEm: "2026-12-22T11:00:00+00:00" });
     buscarMural.mockResolvedValue({
       ...BRUTO,
@@ -169,8 +169,8 @@ describe("useMuralDados", () => {
     await h.esperar(() => h.saida.atual.entrada !== null);
     const lidos = h.saida.atual.resultadosTroca;
     expect(Object.keys(lidos).sort()).toEqual(["ok", "rep"]);
-    expect(lidos.ok).toMatchObject({ id: "p2", status: "aprovado" });   // dois no mesmo card: vale o mais recente (o último da lista)
-    expect(lidos.rep).toMatchObject({ id: "p3", status: "recusado" });
+    expect(lidos.ok.map((x) => [x.id, x.status])).toEqual([["p2", "aprovado"], ["p1", "recusado"]]);   // dois no mesmo card: os DOIS, o mais recente (o último da consulta) primeiro
+    expect(lidos.rep.map((x) => x.id)).toEqual(["p3"]);
     expect(Object.keys(h.saida.atual.pedidosPendentes)).toEqual(["rep"]);   // pendente e resultado não se misturam
     h.mudar({ reprovados: true });
     expect(h.saida.atual.resultadosTroca).toBe(lidos);

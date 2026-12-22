@@ -96,7 +96,6 @@ function Cartao({ item, lancamentos, podeDecidir, travado, jaDecidido, onAprovar
             {`Aprovado por ${pedido.decididoPorNome ?? "alguém"} em ${dataHoraBrLocal(pedido.decididoEm) ?? "—"} — a peça já está no novo lançamento.`}
           </p>
         )}
-        {pedido.status === "aprovado" && <p data-mural-pedido-confirmacao={confirmadoPor ? "confirmado" : "aguardando"} className="text-sm text-muted-foreground">{textoConfirmacao}</p>}
         {pedido.status === "recusado" && (
           <>
             <p className="flex items-start gap-1.5 text-sm font-semibold">
@@ -104,8 +103,10 @@ function Cartao({ item, lancamentos, podeDecidir, travado, jaDecidido, onAprovar
               {`Recusado por ${pedido.decididoPorNome ?? "alguém"} em ${dataHoraBrLocal(pedido.decididoEm) ?? "—"} — a peça ficou onde estava.`}
             </p>
             <p className="text-sm">{`Motivo da recusa: ${pedido.motivoDecisao ?? "sem motivo"}`}</p>
-            <p data-mural-pedido-confirmacao={confirmadoPor ? "confirmado" : "aguardando"} className="text-sm text-muted-foreground">{textoConfirmacao}</p>
           </>
+        )}
+        {(pedido.status === "aprovado" || pedido.status === "recusado") && (
+          <p data-mural-pedido-confirmacao={confirmadoPor ? "confirmado" : "aguardando"} className="text-sm text-muted-foreground">{textoConfirmacao}</p>
         )}
       </div>
       {podeDecidir && pedido.status === "pendente" && (

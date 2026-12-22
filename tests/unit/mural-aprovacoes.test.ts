@@ -490,6 +490,19 @@ describe("Mural › Aprovações — o resultado foi confirmado por quem pediu? 
     expect(cartao("p4")!.textContent).toContain("Motivo da recusa: O fornecedor não entrega a tempo.");   // o motivo segue à mostra
   });
 
+  it("cada cartão decidido tem UMA só linha de confirmação, depois das linhas do resultado (a linha não se repete por ramo)", async () => {
+    await abrirAba();
+    act(() => { chip("Aprovados")!.click(); });
+    await esperar(() => cartao("p3") !== null);
+    for (const id of ["p3", "p5"]) expect(cartao(id)!.querySelectorAll("[data-mural-pedido-confirmacao]"), id).toHaveLength(1);
+    act(() => { chip("Recusados")!.click(); });
+    await esperar(() => cartao("p4") !== null);
+    for (const id of ["p4", "p6", "p7"]) expect(cartao(id)!.querySelectorAll("[data-mural-pedido-confirmacao]"), id).toHaveLength(1);
+    const textos = Array.from(cartao("p4")!.querySelectorAll("p")).map((p) => p.textContent ?? "");   // a confirmação vem por último, depois do motivo da recusa
+    expect(textos.at(-1)).toBe("Aguardando quem pediu confirmar");
+    expect(textos.findIndex((t) => t.startsWith("Motivo da recusa"))).toBe(textos.length - 2);
+  });
+
   it("Esperando não tem linha de confirmação (pendente não tem resultado)", async () => {
     await abrirAba();
     expect(cartao("p1")).not.toBeNull();
