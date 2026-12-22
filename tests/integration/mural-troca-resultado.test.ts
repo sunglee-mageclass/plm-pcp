@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import { hasDb, ehBancoLocal, withTx, um, semJwt, TENANT_TESTE } from "./db";
 import { aplicarArquivo } from "./mig-txn";
 import { MURAL_ARQ, MARCA_NEUTRO, aplicaMural, muralViva, semeiaMural, chama, erro, sucesso, type CenaMural, type Res } from "./mural-helpers";
+import { volta980SePreciso } from "./mural-ajustes-helpers";
 
 const RODA = hasDb && ehBancoLocal();
 const RAIZ = fileURLToPath(new URL("../../", import.meta.url));
@@ -37,12 +38,12 @@ const U = {
 type K = CenaMural & { aprova: string; editaAprova: string };
 
 /**
- * Cada caso: txn nova, as migrations do Mural vivas NESTA txn (ate a 970000), a cena semeada e o `card` posicionado: colecao Poder de Venda, subcolecao A, lancamento 1.
+ * Cada caso: txn nova, as migrations do Mural vivas NESTA txn (ate a 970000; a 980000, se esta na copia ou no MURAL_TXN=1, segue viva), a cena semeada e o `card` posicionado: colecao Poder de Venda, subcolecao A, lancamento 1.
  * (a subcolecao A tem datas por lancamento: 1 = 2027-02-18, 2 = 2027-03-04; a B so tem a data da subcolecao, 2027-05-05)
  */
 async function cena(fn: (c: Client, k: K) => Promise<void>): Promise<void> {
   await withTx(async (c) => {
-    await aplicaMural(c);
+    await aplicaMural(c, "970000"); // esta suite descreve a 970000 (a 980000 tem a suite propria: mural-troca-ajustes.test.ts; com ela viva na copia ou no MURAL_TXN=1 tudo aqui segue valendo)
     const k = await semeiaMural(c);
     await semJwt(c, async () => {
       for (const [nome, uid] of Object.entries(U)) {
@@ -78,14 +79,14 @@ async function cena(fn: (c: Client, k: K) => Promise<void>): Promise<void> {
 }
 
 type PedirArgs = { card?: string; colecao?: string | null; sub?: string | null; semana?: string | null; motivo?: string | null };
-/** Padrao: o card (A, lancamento 1) pede a subcolecao B, lancamento 2. */
+/** Padrao: o card (A, lancamento 1) pede a subcolecao B, lancamento 2, COM motivo (a 980000 o exige; a 960000 o aceita). */
 const pedir = (c: Client, user: string | null, k: K, o: PedirArgs = {}): Promise<Res> =>
   chama(c, user, `SELECT public.mural_pedir_troca($1::uuid,$2::uuid,$3::uuid,$4::text,$5::text) AS id`, [
     o.card ?? k.card,
     o.colecao === undefined ? k.colecao : o.colecao,
     o.sub === undefined ? k.subB : o.sub,
     o.semana === undefined ? "2" : o.semana,
-    o.motivo === undefined ? null : o.motivo,
+    o.motivo === undefined ? "motivo do teste" : o.motivo,
   ]);
 const pedido = async (c: Client, user: string, k: K, o: PedirArgs = {}): Promise<string> => sucesso<string>(await pedir(c, user, k, o));
 const cancelar = (c: Client, user: string | null, id: string): Promise<Res> => chama(c, user, `SELECT public.mural_cancelar_troca($1::uuid)`, [id]);
@@ -661,6 +662,14 @@ describe.skipIf(!RODA)("Mural (banco): resultado da troca — privilegios", () =
 });
 
 // ───────────────────────────────────────────── inversos ─────────────────────────────────────────────
+/** Como `cena`, mas com a 980000 DESFEITA (se esta viva): os inversos testados aqui sao os da 970000/960000, que RECUSAM enquanto a 980000 esta viva (LIFO: o `_down` dela vem antes; mural-troca-ajustes.test.ts prova a recusa). */
+async function cenaInv(fn: (c: Client, k: K) => Promise<void>): Promise<void> {
+  await cena(async (c, k) => {
+    await volta980SePreciso(c);
+    await fn(c, k);
+  });
+}
+
 describe.skipIf(!RODA)("Mural (banco): resultado da troca — inversos (_down neutraliza; _down_drop apaga)", () => {
   const confirma = (c: Client) => c.query(`SET LOCAL app.confirmo_apagar_mural_troca_visto = 'sim'`);
   const tenta = async (c: Client, arq: string): Promise<{ code: string; msg: string } | null> => {
@@ -677,7 +686,7 @@ describe.skipIf(!RODA)("Mural (banco): resultado da troca — inversos (_down ne
   };
 
   it("_down NEUTRALIZA: a RPC e o _core recusam (mural_desativado), o gatilho vira passa-direto; colunas, indice, dados e o gatilho FICAM; a 960000 segue; reaplicar a ida revive", async () => {
-    await cena(async (c, k) => {
+    await cenaInv(async (c, k) => {
       const r1 = await recusado(c, k);
       sucesso(await confirmar(c, k.editor, r1)); // um dado em visto_*
       const r2 = await recusado(c, k, { sub: k.subB, semana: "1" }); // um nao visto
@@ -707,7 +716,7 @@ describe.skipIf(!RODA)("Mural (banco): resultado da troca — inversos (_down ne
   });
 
   it("_down e idempotente (2x) e recusa texto inesperado de uma das funcoes (outra frente mexeu)", async () => {
-    await cena(async (c) => {
+    await cenaInv(async (c) => {
       await aplicarArquivo(c, M.down);
       await aplicarArquivo(c, M.down);
       await aplicarArquivo(c, M.mig);
@@ -721,7 +730,7 @@ describe.skipIf(!RODA)("Mural (banco): resultado da troca — inversos (_down ne
   });
 
   it("_down recusa se a ida nao esta aplicada (funcao ausente)", async () => {
-    await cena(async (c) => {
+    await cenaInv(async (c) => {
       await aplicarArquivo(c, M.down);
       await confirma(c);
       await aplicarArquivo(c, M.downDrop);
@@ -732,7 +741,7 @@ describe.skipIf(!RODA)("Mural (banco): resultado da troca — inversos (_down ne
   });
 
   it("reaplicar a ida 2x nao muda nada: mesmo md5 das 3 funcoes, mesma ACL, mesmo gatilho, mesmas colunas e indices, 1 policy, 1 publicacao, linhas intactas", async () => {
-    await cena(async (c, k) => {
+    await cenaInv(async (c, k) => {
       const id = await recusado(c, k);
       sucesso(await confirmar(c, k.editor, id));
       const retrato = async (): Promise<unknown> =>
@@ -761,7 +770,7 @@ describe.skipIf(!RODA)("Mural (banco): resultado da troca — inversos (_down ne
   });
 
   it("reaplicar a ida sobre o NEUTRO do _down tambem passa e deixa o mesmo md5 do DEPOIS", async () => {
-    await cena(async (c) => {
+    await cenaInv(async (c) => {
       const antes = await md5Todas(c);
       expect(antes.every((m) => m)).toBe(true);
       await aplicarArquivo(c, M.down);
@@ -773,7 +782,7 @@ describe.skipIf(!RODA)("Mural (banco): resultado da troca — inversos (_down ne
 
   it("a ida RECUSA (mural_resultado_dep) se a 960000 esta neutralizada, se o pedir ou o decidir da 960000 mudaram, se a tabela sumiu, ou se uma funcao da 970000 ja existe com texto inesperado", async () => {
     // 960000 neutralizada (o _down dela): o pedir e o decidir viram o texto NEUTRO
-    await cena(async (c) => {
+    await cenaInv(async (c) => {
       await aplicarArquivo(c, M.down);
       await aplicarArquivo(c, M960.down);
       const e = await tenta(c, M.mig);
@@ -786,7 +795,7 @@ describe.skipIf(!RODA)("Mural (banco): resultado da troca — inversos (_down ne
       ["public._mural_pedir_troca_core(uuid,uuid,uuid,text,text)", "_mural_pedir_troca_core"],
       ["public._mural_decidir_troca_core(uuid,boolean,text)", "_mural_decidir_troca_core"],
     ] as const) {
-      await cena(async (c) => {
+      await cenaInv(async (c) => {
         const def = (await fnDef(c, sig))!;
         const fim = def.lastIndexOf("$function$");
         await c.query(`${def.slice(0, fim)}\n-- mexida por outra frente\n${def.slice(fim)}`);
@@ -796,7 +805,7 @@ describe.skipIf(!RODA)("Mural (banco): resultado da troca — inversos (_down ne
       });
     }
     // a tabela sumiu (a 960000 inteira foi desinstalada, LIFO)
-    await cena(async (c) => {
+    await cenaInv(async (c) => {
       await aplicarArquivo(c, M.down);
       await confirma(c); // a tabela tem pedidos ja confirmados (de outra loja): apagar as colunas exige a confirmacao
       await aplicarArquivo(c, M.downDrop);
@@ -809,7 +818,7 @@ describe.skipIf(!RODA)("Mural (banco): resultado da troca — inversos (_down ne
       expect(e?.msg).toMatch(/^mural_resultado_dep/);
     });
     // uma funcao da 970000 com texto inesperado
-    await cena(async (c) => {
+    await cenaInv(async (c) => {
       const def = (await fnDef(c, CORE))!;
       const fim = def.lastIndexOf("$function$");
       await c.query(`${def.slice(0, fim)}\n-- mexida por outra frente\n${def.slice(fim)}`);
@@ -820,7 +829,7 @@ describe.skipIf(!RODA)("Mural (banco): resultado da troca — inversos (_down ne
   });
 
   it("_down_drop RECUSA enquanto a ida esta viva (funcoes nao neutras) e enquanto outra funcao citar o pedido e as colunas novas", async () => {
-    await cena(async (c) => {
+    await cenaInv(async (c) => {
       const vivo = await tenta(c, M.downDrop);
       expect(vivo?.code).toBe("P0001");
       expect(vivo?.msg).toMatch(/^mural_resultado_down_drop/);
@@ -836,7 +845,7 @@ describe.skipIf(!RODA)("Mural (banco): resultado da troca — inversos (_down ne
   });
 
   it("_down_drop com DADO gravado nas colunas e SEM a confirmacao recusa tudo (nada e apagado); com a confirmacao apaga gatilho, 3 funcoes, indice e as 3 colunas; a tabela, os pedidos e a 960000 ficam", async () => {
-    await cena(async (c, k) => {
+    await cenaInv(async (c, k) => {
       const r1 = await recusado(c, k);
       sucesso(await confirmar(c, k.editor, r1)); // dado em visto_*
       await aplicarArquivo(c, M.down);
@@ -868,7 +877,7 @@ describe.skipIf(!RODA)("Mural (banco): resultado da troca — inversos (_down ne
   });
 
   it("_down_drop SEM dado nas colunas apaga sem a confirmacao (nada se perde); depois dele a ida volta limpa, com as colunas vazias", async () => {
-    await cena(async (c, k) => {
+    await cenaInv(async (c, k) => {
       const r1 = await recusado(c, k); // nao visto
       // a cena tem um pedido ja confirmado de OUTRA loja (como a previa): zera os visto_* de TODAS as linhas, nesta txn, para as 3 colunas so terem NULL
       await prepara(c, () => c.query(`UPDATE public.mural_pedidos_troca SET visto_em = NULL, visto_por = NULL, visto_por_nome = NULL`));
@@ -887,7 +896,7 @@ describe.skipIf(!RODA)("Mural (banco): resultado da troca — inversos (_down ne
   });
 
   it("se a tabela dos pedidos cair (a 960000 inteira, com a confirmacao dela) as colunas visto_* vao junto, e o _down_drop da 970000 ainda roda (sem tabela, so tira o que sobrou)", async () => {
-    await cena(async (c) => {
+    await cenaInv(async (c) => {
       await aplicarArquivo(c, M.down);
       await aplicarArquivo(c, M960.down);
       await c.query(`SET LOCAL app.confirmo_apagar_mural_pedidos_troca = 'sim'`);
@@ -900,7 +909,7 @@ describe.skipIf(!RODA)("Mural (banco): resultado da troca — inversos (_down ne
   });
 
   it("ordem LIFO: o _down_drop da 960000 RECUSA enquanto as funcoes da 970000 estao vivas (citam o pedido); depois do _down da 970000 ele passa, e o _down_drop da 970000 ainda roda", async () => {
-    await cena(async (c) => {
+    await cenaInv(async (c) => {
       await aplicarArquivo(c, M960.down); // errado: o inverso da 960000 antes do da 970000
       const preso = await tenta(c, M960.downDrop);
       expect(preso?.code).toBe("P0001");

@@ -121,12 +121,12 @@ class Cena {
 
   /** Os argumentos do pedido padrao: o card vai para a subcolecao B, lancamento 2. */
   args(card: string): unknown[] {
-    return [card, this.colecao, this.subB, "2", null];
+    return [card, this.colecao, this.subB, "2", "motivo do teste"]; // com motivo: a 980000 o exige (a 960000 o aceita)
   }
 
   /** O pedido para OUTRA colecao (a 2a, sem subcolecao), lancamento 2: o destino nao e a colecao do card nem a do Salvar que renomeia a subcolecao de origem. */
   args2(card: string): unknown[] {
-    return [card, this.colecao2, null, "2", null];
+    return [card, this.colecao2, null, "2", "motivo do teste"];
   }
 
   /** Os passos da limpeza, em ordem (respeita as FKs). Publico so para o ensaio dentro de uma txn revertida executa-los com savepoint. */

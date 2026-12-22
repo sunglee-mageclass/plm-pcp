@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { hasDb, ehBancoLocal, withTx, um, semJwt, TENANT_TESTE } from "./db";
 import { aplicarArquivo } from "./mig-txn";
 import { MURAL_ARQ, MARCA_NEUTRO, aplicaMural, voltaMuralSePreciso, muralViva, semeiaMural, chama, erro, sucesso, type CenaMural, type Res } from "./mural-helpers";
+import { aplica980, viva980, volta980SePreciso } from "./mural-ajustes-helpers";
 
 const RODA = hasDb && ehBancoLocal();
 const RAIZ = fileURLToPath(new URL("../../", import.meta.url));
@@ -44,7 +45,8 @@ type K = CenaMural & { aprova: string; editaAprova: string };
  */
 async function cena(fn: (c: Client, k: K) => Promise<void>): Promise<void> {
   await withTx(async (c) => {
-    await aplicaMural(c, "960000"); // esta suite descreve a 960000 SOZINHA (a 970000 tem a suite propria: mural-troca-resultado.test.ts)
+    await aplicaMural(c, "960000"); // esta suite descreve a 960000 (a 970000 tem a suite propria: mural-troca-resultado.test.ts; a 980000, mural-troca-ajustes.test.ts)
+    if (process.env.MURAL_TXN === "1") await aplica980(c); // MURAL_TXN=1 = todas as migrations do Mural que existem no disco: a 980000 tambem (sem ela na copia, os casos marcados "980000" mudam de expectativa)
     const k = await semeiaMural(c);
     await semJwt(c, async () => {
       for (const [nome, uid] of Object.entries(U)) {
@@ -69,14 +71,14 @@ async function cena(fn: (c: Client, k: K) => Promise<void>): Promise<void> {
 }
 
 type PedirArgs = { card?: string; colecao?: string | null; sub?: string | null; semana?: string | null; motivo?: string | null };
-/** Padrao: o card (A, lancamento 1) pede a subcolecao B, lancamento 2. */
+/** Padrao: o card (A, lancamento 1) pede a subcolecao B, lancamento 2, COM motivo (a 980000 o exige; a 960000 o aceita). */
 const pedir = (c: Client, user: string | null, k: K, o: PedirArgs = {}): Promise<Res> =>
   chama(c, user, `SELECT public.mural_pedir_troca($1::uuid,$2::uuid,$3::uuid,$4::text,$5::text) AS id`, [
     o.card ?? k.card,
     o.colecao === undefined ? k.colecao : o.colecao,
     o.sub === undefined ? k.subB : o.sub,
     o.semana === undefined ? "2" : o.semana,
-    o.motivo === undefined ? null : o.motivo,
+    o.motivo === undefined ? "motivo do teste" : o.motivo,
   ]);
 /** Pede como `user` e devolve o id do pedido (lanca se falhar). */
 async function pedido(c: Client, user: string, k: K, o: PedirArgs = {}): Promise<string> {
@@ -223,7 +225,7 @@ describe.skipIf(!RODA)("Mural (banco): pedidos de troca — pedir", () => {
     });
   });
 
-  it("recusa card lacrado, lancado e na Integracao (integravel e integrado): 4 casos, 3 codigos; nada e gravado", async () => {
+  it("recusa card lacrado, lancado e na Integracao (integravel e integrado): 4 casos, 3 codigos; nada e gravado (980000: o lacrado deixa de recusar, ver mural-troca-ajustes)", async () => {
     for (const [nome, prep, codigo] of [
       ["lacrado", (c: Client, k: K) => c.query(`UPDATE public.modelos SET lacrado = true WHERE id = $1`, [k.card]), "mural_troca_lacrado"],
       ["lancado", (c: Client, k: K) => c.query(`UPDATE public.modelos SET lancado = true WHERE id = $1`, [k.card]), "mural_troca_lancado"],
@@ -232,6 +234,10 @@ describe.skipIf(!RODA)("Mural (banco): pedidos de troca — pedir", () => {
     ] as const) {
       await cena(async (c, k) => {
         await prepara(c, () => prep(c, k));
+        if (nome === "lacrado" && (await viva980(c))) {
+          expect(await pedido(c, k.editor, k)).toBeTruthy(); // 980000: peca lacrada pede normalmente
+          return;
+        }
         expect(erro(await pedir(c, k.editor, k)), nome).toEqual({ code: "P0001", msg: codigo });
         expect(await nPedidos(c), nome).toBe(0);
       });
@@ -271,8 +277,9 @@ describe.skipIf(!RODA)("Mural (banco): pedidos de troca — pedir", () => {
     });
   });
 
-  it("recusa destino invalido: colecao inexistente/nula/de OUTRA loja, subcolecao de OUTRA colecao ou inexistente, lancamento vazio ou que nao e numero", async () => {
+  it("recusa destino invalido: colecao inexistente/nula/de OUTRA loja, subcolecao de OUTRA colecao ou inexistente, lancamento vazio ou que nao e numero (980000: vazio vale)", async () => {
     await cena(async (c, k) => {
+      const nova = await viva980(c);
       const inexistente = "0b0b0b0b-0000-4000-8000-0000009499ff";
       for (const [over, nome] of [
         [{ colecao: inexistente, sub: null }, "colecao inexistente"],
@@ -285,6 +292,8 @@ describe.skipIf(!RODA)("Mural (banco): pedidos de troca — pedir", () => {
         [{ semana: "abc" }, "lancamento que nao e numero"],
         [{ semana: "02" }, "lancamento com zero a esquerda"],
       ] as const) {
+        // 980000: lancamento vazio/nulo = "sem lancamento" e VALE (mural-troca-ajustes); so o que nao e numero segue invalido
+        if (nova && "semana" in over && (over.semana === null || over.semana === "   ")) continue;
         expect(erro(await pedir(c, k.editor, k, over as PedirArgs)), nome).toEqual({ code: "P0001", msg: "mural_troca_destino_invalido" });
       }
       expect(await nPedidos(c)).toBe(0);
@@ -327,14 +336,19 @@ describe.skipIf(!RODA)("Mural (banco): pedidos de troca — pedir", () => {
     });
   });
 
-  it("pedir sem motivo grava motivo NULL (motivo so de espacos tambem); motivo com 600 letras e cortado em 500", async () => {
+  it("pedir sem motivo grava motivo NULL (motivo so de espacos tambem; a 980000 o torna obrigatorio: P0001 mural_troca_motivo_obrigatorio); motivo com 600 letras e cortado em 500", async () => {
     await cena(async (c, k) => {
-      const a = await pedido(c, k.editor, k);
-      expect((await pedidoDe(c, a)).motivo).toBeNull();
-      await cancelar(c, k.editor, a);
-      const b = await pedido(c, k.editor, k, { motivo: "   " });
-      expect((await pedidoDe(c, b)).motivo).toBeNull();
-      await cancelar(c, k.editor, b);
+      if (await viva980(c)) {
+        for (const m of [null, "", "   "]) expect(erro(await pedir(c, k.editor, k, { motivo: m })), String(m)).toEqual({ code: "P0001", msg: "mural_troca_motivo_obrigatorio" });
+        expect(await nPedidos(c)).toBe(0);
+      } else {
+        const a = await pedido(c, k.editor, k, { motivo: null });
+        expect((await pedidoDe(c, a)).motivo).toBeNull();
+        await cancelar(c, k.editor, a);
+        const b = await pedido(c, k.editor, k, { motivo: "   " });
+        expect((await pedidoDe(c, b)).motivo).toBeNull();
+        await cancelar(c, k.editor, b);
+      }
       const d = await pedido(c, k.editor, k, { motivo: `  ${"x".repeat(600)}  ` });
       expect((await pedidoDe(c, d)).motivo).toBe("x".repeat(500));
     });
@@ -689,7 +703,7 @@ describe.skipIf(!RODA)("Mural (banco): pedidos de troca — aprovar move o card"
     });
   });
 
-  it("aprovar recusa se o card foi lacrado, lancado ou entrou na Integracao depois do pedido (o pedido segue pendente e o card nao muda)", async () => {
+  it("aprovar recusa se o card foi lacrado, lancado ou entrou na Integracao depois do pedido (o pedido segue pendente e o card nao muda; 980000: o lacrado nao recusa)", async () => {
     for (const [nome, prep, codigo] of [
       ["lacrado", (c: Client, k: K) => c.query(`UPDATE public.modelos SET lacrado = true WHERE id = $1`, [k.card]), "mural_troca_lacrado"],
       ["lancado", (c: Client, k: K) => c.query(`UPDATE public.modelos SET lancado = true WHERE id = $1`, [k.card]), "mural_troca_lancado"],
@@ -699,6 +713,10 @@ describe.skipIf(!RODA)("Mural (banco): pedidos de troca — aprovar move o card"
       await cena(async (c, k) => {
         const id = await pedido(c, k.editor, k);
         await prepara(c, () => prep(c, k));
+        if (nome === "lacrado" && (await viva980(c))) {
+          expect(sucesso<any>(await decidir(c, k.aprova, id, true)).status).toBe("aprovado"); // 980000: peca lacrada aprova normalmente
+          return;
+        }
         expect(erro(await decidir(c, k.aprova, id, true)), nome).toEqual({ code: "P0001", msg: codigo });
         expect((await pedidoDe(c, id)).status, nome).toBe("pendente");
         expect(await cardDe(c, k.card), nome).toMatchObject({ subcolecao: "A", semana: "1", data_lancamento: "2027-02-18" });
@@ -1026,6 +1044,14 @@ describe.skipIf(!RODA)("Mural (banco): pedidos de troca — privilegios", () => 
 });
 
 // ───────────────────────────────────────────── inversos ─────────────────────────────────────────────
+/** Como `cena`, mas com a 980000 DESFEITA (se esta viva): os inversos testados aqui sao os da 960000, que RECUSAM enquanto a 980000 esta viva (LIFO: o `_down` dela vem antes; mural-troca-ajustes.test.ts prova a recusa). */
+async function cenaInv(fn: (c: Client, k: K) => Promise<void>): Promise<void> {
+  await cena(async (c, k) => {
+    await volta980SePreciso(c);
+    await fn(c, k);
+  });
+}
+
 describe.skipIf(!RODA)("Mural (banco): pedidos de troca — inversos (_down neutraliza; _down_drop apaga)", () => {
   const tabela = async (c: Client): Promise<boolean> => (await um<{ t: boolean }>(c, `SELECT to_regclass('public.mural_pedidos_troca') IS NOT NULL AS t`)).t;
   const nGat = async (c: Client): Promise<number> =>
@@ -1050,7 +1076,7 @@ describe.skipIf(!RODA)("Mural (banco): pedidos de troca — inversos (_down neut
   };
 
   it("_down NEUTRALIZA: as 3 RPCs recusam (mural_desativado), os 2 gatilhos viram passa-direto, a tabela e as linhas FICAM; reaplicar a ida revive", async () => {
-    await cena(async (c, k) => {
+    await cenaInv(async (c, k) => {
       const id = await pedido(c, k.editor, k);
       expect(await muralViva(c, "960000")).toBe(true);
       await aplicarArquivo(c, M.down);
@@ -1087,7 +1113,7 @@ describe.skipIf(!RODA)("Mural (banco): pedidos de troca — inversos (_down neut
   });
 
   it("_down e idempotente (2x) e recusa texto inesperado de uma das funcoes (outra frente mexeu)", async () => {
-    await cena(async (c) => {
+    await cenaInv(async (c) => {
       await aplicarArquivo(c, M.down);
       await aplicarArquivo(c, M.down);
       await aplicarArquivo(c, M.mig);
@@ -1101,7 +1127,7 @@ describe.skipIf(!RODA)("Mural (banco): pedidos de troca — inversos (_down neut
   });
 
   it("reaplicar a ida 2x nao muda nada: mesmo md5 das 8 funcoes, mesma ACL, 2 gatilhos, 1 policy, 1 publicacao, linhas intactas", async () => {
-    await cena(async (c, k) => {
+    await cenaInv(async (c, k) => {
       const id = await pedido(c, k.editor, k);
       const retrato = async (): Promise<unknown> =>
         um(
@@ -1127,7 +1153,7 @@ describe.skipIf(!RODA)("Mural (banco): pedidos de troca — inversos (_down neut
   });
 
   it("reaplicar a ida sobre o NEUTRO do _down tambem passa e deixa o mesmo md5 do DEPOIS", async () => {
-    await cena(async (c) => {
+    await cenaInv(async (c) => {
       const antes = await md5Todas(c);
       await aplicarArquivo(c, M.down);
       expect(await md5Todas(c)).not.toEqual(antes);
@@ -1137,19 +1163,19 @@ describe.skipIf(!RODA)("Mural (banco): pedidos de troca — inversos (_down neut
   });
 
   it("a ida RECUSA (mural_troca_dep) se o auxiliar da data do lancamento (940000) sumiu ou mudou, ou se uma funcao da 960000 ja existe com texto inesperado", async () => {
-    await cena(async (c) => {
+    await cenaInv(async (c) => {
       await c.query(`CREATE OR REPLACE FUNCTION public._mural_data_lancamento(_colecao_id uuid, _subcolecao_id uuid, _semana text) RETURNS date LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'public' AS $f$ SELECT NULL::date $f$`);
       const e1 = await tenta(c, M.mig);
       expect(e1?.code).toBe("P0001");
       expect(e1?.msg).toMatch(/^mural_troca_dep: .*_mural_data_lancamento/);
     });
-    await cena(async (c) => {
+    await cenaInv(async (c) => {
       await c.query(`DROP FUNCTION public._mural_data_lancamento(uuid, uuid, text) CASCADE`);
       const e2 = await tenta(c, M.mig);
       expect(e2?.code).toBe("P0001");
       expect(e2?.msg).toMatch(/^mural_troca_dep/);
     });
-    await cena(async (c) => {
+    await cenaInv(async (c) => {
       const def = (await fnDef(c, CORES.decidir))!;
       const fim = def.lastIndexOf("$function$");
       await c.query(`${def.slice(0, fim)}\n-- mexida por outra frente\n${def.slice(fim)}`);
@@ -1160,7 +1186,7 @@ describe.skipIf(!RODA)("Mural (banco): pedidos de troca — inversos (_down neut
   });
 
   it("_down_drop RECUSA enquanto as funcoes nao estao neutras (a ida viva) e enquanto outra funcao citar a tabela", async () => {
-    await cena(async (c) => {
+    await cenaInv(async (c) => {
       // LIFO: com a 970000 viva na copia (ou no MURAL_TXN=1) as funcoes dela JA citam a tabela e fariam a recusa sozinhas; neutralizadas, so a funcao de teste abaixo pode causar a ultima recusa (no-op se a 970000 nao esta)
       await voltaMuralSePreciso(c, "970000");
       await confirma(c);
@@ -1180,7 +1206,7 @@ describe.skipIf(!RODA)("Mural (banco): pedidos de troca — inversos (_down neut
   });
 
   it("_down_drop (depois do _down): apaga as 8 funcoes e os 2 gatilhos; a tabela so cai com a confirmacao; a 940000 fica; reaplicar a ida funciona", async () => {
-    await cena(async (c, k) => {
+    await cenaInv(async (c, k) => {
       await voltaMuralSePreciso(c, "970000"); // LIFO: se a 970000 esta viva na copia, o inverso dela vem antes (neutras, as funcoes dela deixam de citar a tabela); no-op se nao esta
       await aplicarArquivo(c, M.down);
       // sem a confirmacao: funcoes e gatilhos caem, a tabela FICA
