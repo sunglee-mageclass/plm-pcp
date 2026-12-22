@@ -355,8 +355,8 @@ export const NUMJSON_DINHEIRO: string[] = [
   "produtos_importados.markup_atacado", "produtos_importados.markup_varejo", "produtos_importados.preco_atacado_fixo", "produtos_importados.preco_varejo_fixo",
   "produtos_importados.transporte_m2", "produtos_importados.valor_unitario_m1", "variantes_aviamento.historico_precos", "variantes_aviamento.preco",
   "variantes_tecido.historico_precos", "variantes_tecido.preco", "etiquetas.preco", "variantes_etiqueta.preco", "modelo_etiquetas.custo_previsto",
-  // Mural (950000): NAO sao dinheiro. Ficam aqui porque a funcao _auditoria_numjson_ok (650000) ainda nao os conhece e ela esconde o que nao esta na lista (fail closed): a Auditoria mostra oculto para quem nao ve custo. Para mostrar, uma migration futura ensina a funcao e a lista da tela (src/lib/auditoria/mascara.ts), e estas 7 passam para NUMJSON_SEGURAS.
-  "mural_adesivos.rev", "mural_adesivos.x", "mural_adesivos.y", "mural_aparencia.rev", "mural_referencias_arranjo.escondidas", "mural_referencias_arranjo.ordem", "mural_referencias_arranjo.rev",
+  // Mural (950000 e 990000): NAO sao dinheiro. Ficam aqui porque a funcao _auditoria_numjson_ok (650000) ainda nao os conhece e ela esconde o que nao esta na lista (fail closed): a Auditoria mostra oculto para quem nao ve custo. Para mostrar, uma migration futura ensina a funcao e a lista da tela (src/lib/auditoria/mascara.ts), e estas 9 passam para NUMJSON_SEGURAS. `largura` e `altura` do adesivo (990000, tamanho) seguem o padrao de x e y da 950000.
+  "mural_adesivos.altura", "mural_adesivos.largura", "mural_adesivos.rev", "mural_adesivos.x", "mural_adesivos.y", "mural_aparencia.rev", "mural_referencias_arranjo.escondidas", "mural_referencias_arranjo.ordem", "mural_referencias_arranjo.rev",
 ];
 /**
  * Tabelas que a 630000 (Task 3) liga (ou pode ligar) ao gatilho de auditoria: os itens das 3 OCs (gatilho próprio, não o fn_audit) e as de insumo. O teste de deriva confere as colunas delas

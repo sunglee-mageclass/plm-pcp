@@ -1666,7 +1666,7 @@ describe.skipIf(!ehLocal)("auditoria global T4 — leitura da Auditoria (650000/
           await prepara(c);
           await aplicarArquivo(c, AUDG_ARQUIVOS["630000"].mig); // as 27 tabelas novas da Task 3
           await zeraTravas(c);
-          await aplicaMural(c, "950000"); // as 4 tabelas do Mural (adesivos, fotos de referencia, aparencia): as 7 colunas delas estao na fixture e `sobras` as exige no catalogo
+          await aplicaMural(c, "990000"); // as 4 tabelas do Mural (adesivos, fotos de referencia, aparencia) e o tamanho do adesivo (990000): as 9 colunas delas estao na fixture e `sobras` as exige no catalogo
           const base = await classificaNumJson(c);
           expect(base.total).toBeGreaterThan(150);
           expect(base.sem, "coluna numérica/JSON de tabela auditada sem classificação: ponha em NUMJSON_SEGURAS ou NUMJSON_DINHEIRO (fixture) e na função").toEqual([]);

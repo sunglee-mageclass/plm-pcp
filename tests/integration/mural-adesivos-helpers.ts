@@ -6,7 +6,7 @@
  */
 import type { Client } from "pg";
 import { withTx, um, semJwt, TENANT_TESTE } from "./db";
-import { aplicaMural, semeiaMural, chama, type CenaMural, type Res } from "./mural-helpers";
+import { aplicaMural, voltaMuralSePreciso, semeiaMural, chama, type CenaMural, type Res } from "./mural-helpers";
 
 export const T = TENANT_TESTE;
 
@@ -32,10 +32,15 @@ export const TABELAS = ["mural_adesivos", "mural_referencias", "mural_referencia
 export const FONTES = ["outfit", "figtree", "playfair", "cormorant", "dm_serif", "bodoni", "bebas", "caveat"] as const;
 export const TAMANHOS = ["P", "M", "G", "GG"] as const;
 
-/** Cada caso: txn nova, as migrations do Mural vivas ATE a 950000 NESTA txn e a cena semeada. */
+/**
+ * Cada caso: txn nova, as migrations do Mural vivas ATE a 950000 NESTA txn e a cena semeada.
+ * LIFO: a 990000 (tamanho do adesivo), se ja esta viva (na copia ou com MURAL_TXN=1), sai ANTES: o _core dela usa `mural_adesivos` e o `_down_drop` da 950000 RECUSA com ela viva (a suite da 990000 prova isso:
+ * mural-adesivo-tamanho.test.ts). A 960000/970000/980000 nao tocam nas tabelas da 950000 e ficam como estao. No-op se a 990000 nao esta viva.
+ */
 export async function cena950(fn: (c: Client, k: CenaMural) => Promise<void>): Promise<void> {
   await withTx(async (c) => {
     await aplicaMural(c, "950000");
+    await voltaMuralSePreciso(c, "990000");
     const k = await semeiaMural(c);
     await fn(c, k);
   });
