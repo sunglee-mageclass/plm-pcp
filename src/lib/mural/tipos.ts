@@ -56,6 +56,12 @@ export const CORES_ADESIVO = ["amarelo", "rosa", "azul", "verde", "laranja"] as 
 export type CorAdesivo = (typeof CORES_ADESIVO)[number];
 /** O texto do adesivo: de 1 a 500 caracteres depois de aparado (o servidor confere de novo: `mural_adesivo_texto_vazio` / `_longo`). */
 export const MAX_TEXTO_ADESIVO = 500;
+/** O tamanho do adesivo, em px do quadro a 100% (o servidor confere de novo: `mural_adesivo_invalido: tamanho`). Sem tamanho guardado (`largura`/`altura` nulas) vale a largura padrão e a altura do conteúdo. */
+export const ADESIVO_LARGURA_PADRAO = 176;
+export const ADESIVO_LARGURA_MIN = 128;
+export const ADESIVO_LARGURA_MAX = 480;
+export const ADESIVO_ALTURA_MIN = 96;
+export const ADESIVO_ALTURA_MAX = 480;
 
 /**
  * Um adesivo do quadro (Task 12; `mural_adesivos`). `subcolecaoId` nulo = a faixa da coleção (colado fora de qualquer painel, ou a subcoleção foi apagada no OTB: `SET NULL`). `x`/`y` são o canto de cima e à
@@ -65,6 +71,8 @@ export const MAX_TEXTO_ADESIVO = 500;
 export type MuralAdesivo = {
   id: string; colecaoId: string; subcolecaoId: string | null; x: number; y: number; texto: string; cor: CorAdesivo;
   autorId: string | null; autorNome: string | null; rev: number;
+  /** O tamanho que alguém escolheu (px do quadro a 100%): as duas nulas = o padrão (largura 176, altura do conteúdo); as duas preenchidas, inteiras e nos limites. */
+  largura: number | null; altura: number | null;
 };
 
 export type EntradaMural = {

@@ -37,6 +37,11 @@ export type ResultadoRepeticao = { cardId: string; bomFalhou: boolean; avisoNcm:
 export type SalvarAdesivoArgs = { id: string | null; colecaoId: string; subcolecaoId: string | null; x: number; y: number; texto: string; cor: CorAdesivo; revBase: number | null };
 export type ResultadoAdesivo = { id: string; rev: number };
 export type ExcluirAdesivoArgs = { adesivoId: string };
+/**
+ * Mudar o tamanho do adesivo (`mural_redimensionar_adesivo`; Task 12R): `adesivo` = o adesivo que a pessoa viu (o `rev` dele é a versão base: outra pessoa que salvou no meio = P0409); `largura`/`altura` em px do quadro a 100%, vão
+ * arredondadas (o servidor recusa fora de 128–480 e 96–480: `mural_adesivo_invalido: tamanho`). Só o autor ou o administrador. Devolve `{id, rev}`.
+ */
+export type RedimensionarAdesivoArgs = { adesivo: MuralAdesivo; largura: number; altura: number };
 /** `aviso` = `sem_data_no_destino` quando o lançamento de destino não tem data (o card ficou com a dele); senão `null`. */
 export type ResultadoDecisao = { status: string; aviso: string | null };
 
@@ -51,6 +56,7 @@ export function useMuralAcoes(): {
   repetir: UseMutationResult<ResultadoRepeticao, unknown, RepetirArgs>;
   salvarAdesivo: UseMutationResult<ResultadoAdesivo, unknown, SalvarAdesivoArgs>;
   excluirAdesivo: UseMutationResult<void, unknown, ExcluirAdesivoArgs>;
+  redimensionarAdesivo: UseMutationResult<ResultadoAdesivo, unknown, RedimensionarAdesivoArgs>;
 } {
   const qc = useQueryClient();
   const invalidar = () => {
@@ -170,7 +176,22 @@ export function useMuralAcoes(): {
     onSettled: invalidarAdesivos,
   });
 
-  return { pedirTroca, cancelarTroca, decidirTroca, confirmarResultado, criarVaga, excluirVaga, virarCard, repetir, salvarAdesivo, excluirAdesivo };
+  const redimensionarAdesivo = useMutation<ResultadoAdesivo, unknown, RedimensionarAdesivoArgs>({
+    mutationFn: async (v) => {
+      const { data, error } = await supabase.rpc("mural_redimensionar_adesivo" as any, {
+        _id: v.adesivo.id, _largura: Math.round(v.largura), _altura: Math.round(v.altura), _rev_base: v.adesivo.rev,
+      });
+      if (error) throw error;
+      const r = (data ?? {}) as { id?: unknown; rev?: unknown };
+      if (typeof r.id !== "string" || r.id === "" || typeof r.rev !== "number" || !Number.isInteger(r.rev)) throw new Error("O servidor respondeu o adesivo de um jeito que a tela não entende.");
+      return { id: r.id, rev: r.rev };
+    },
+    // o tamanho e a versão nova entram no cache já (sem esperar a releitura): esticar o mesmo adesivo duas vezes seguidas não manda o `rev` velho; o resto do adesivo (posição, texto, cor) fica como está
+    onSuccess: (r, v) => noCache((lista) => lista.map((x) => (x.id === r.id ? { ...x, largura: Math.round(v.largura), altura: Math.round(v.altura), rev: r.rev } : x))),
+    onSettled: invalidarAdesivos,
+  });
+
+  return { pedirTroca, cancelarTroca, decidirTroca, confirmarResultado, criarVaga, excluirVaga, virarCard, repetir, salvarAdesivo, excluirAdesivo, redimensionarAdesivo };
 }
 
 // ───────────────────────────── Repetição ─────────────────────────────

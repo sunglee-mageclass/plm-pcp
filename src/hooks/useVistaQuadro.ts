@@ -19,12 +19,17 @@
 //  · ARRASTAR O ADESIVO (Task 12): o adesivo que a pessoa pode mexer leva `data-mural-pega="adesivo"` (+ `data-mural-adesivo=<id>`); o aperto vai à MESMA máquina (`criarGestoPeca`, segunda instância: mesmo limiar do mouse, mesmo
 //    segurar do toque, mesmo zoom mínimo de 35%, mesmo Escape/2º dedo/blur) e a MESMA sombra. Soltar dentro da janela entrega o canto do adesivo (coordenadas do quadro, `telaParaQuadro`) a `adesivos.aoSoltar`; soltar fora não grava. Com a ferramenta
 //    "Adesivo" ligada (`adesivos.colando()`), o clique que NÃO foi arrasto cola em vez de abrir a peça: passa pelo `click` de captura que já engole o clique do fim do arrasto, antes de a peça ou a vaga de baixo o verem.
+//  · ESTICAR O ADESIVO (Task 12R): a alça do canto de baixo e da direita da nota leva `data-mural-pega="adesivo-alca"` (testada ANTES da marca do adesivo, que a contém) e o aperto vai à 3ª máquina (`criarGestoEsticar`, `@/lib/mural/estica`):
+//    mesmo limiar do mouse, mesmo segurar do toque, mesmo zoom mínimo de 35%, mesmo Escape/2º dedo/blur. Sem sombra e sem auto-scroll: o quadro fica parado e o tamanho novo é escrito DIRETO na nota (`style.width/height`) durante o gesto
+//    (nenhuma peça é redesenhada); UMA gravação ao soltar (`adesivos.aoEsticar`) e o clique do fim do gesto é engolido. Se a gravação não vale (recusa, conflito de versão), a nota volta ao que o React tinha escrito nela.
+//    A máquina é um item da lista `maquinas`: as três respondem juntas a mover/soltar/cancelar. O hook também mantém `--mural-zoom` no quadro (o tamanho do alvo de toque da alça, em CSS, é dividido por ele).
 // A vista é guardada com atraso de 800 ms (`useUserPref("ui", "mural", chavePref)`), só quando a PESSOA mexe: o "caber" automático da abertura nunca é gravado.
 // `chavePref` não muda sem remontar o componente (o `MuralQuadro` usa `key={chavePref}`): `mexeuRef`/`iniciouRef` nunca zeram e o `useUserPref` guarda a chave do 1º render.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { useUserPref } from "@/hooks/useUiPrefs";
 import { telaParaQuadro } from "@/lib/mural/ancora";
 import { LIMIAR_ARRASTO, LIMIAR_ARRASTO_TOQUE, criarGestoPeca, passoAutoScroll, type AlvoDoGesto, type FaseGesto, type GestoPeca } from "@/lib/mural/arrasto";
+import { criarGestoEsticar, type AlvoDaEstica, type FaseEstica, type TamanhoAdesivo } from "@/lib/mural/estica";
 import type { Pega } from "@/lib/mural/troca";
 import { caberNaTela, prefParaVista, transformDaVista, vistaParaPref, vistaVisivel, zoomNoPonto, type Vista } from "@/lib/mural/vista";
 
@@ -40,7 +45,7 @@ const MAX_EXPOENTE_RODA = 0.25;
 
 type Ponto = { x: number; y: number };
 /** O que o árbitro pede a cada máquina de gesto (a da peça, a do adesivo e, depois, a de esticar): quem está com o ponteiro responde, as outras estão em "nada". */
-type Maquina = Pick<GestoPeca, "fase" | "mover" | "soltar" | "cancelar" | "reavaliar">;
+type Maquina = Pick<GestoPeca, "mover" | "soltar" | "cancelar" | "reavaliar"> & { fase(): FaseGesto | FaseEstica };
 /** `x`/`y` = onde o ponteiro estava no último movimento (antes de passar o limiar, onde apertou): o arrasto soma só o que andou desde lá, sobre a vista de AGORA. */
 type Arrasto = { id: number; x: number; y: number; passou: boolean };
 /** O `GestureEvent` do Safari (não padrão; o TS não o conhece). */
@@ -65,6 +70,8 @@ export type AdesivosDoQuadro = {
   aoColar(p: { x: number; y: number }): void;
   /** Soltou o adesivo dentro da janela: `p` = o canto de cima e à esquerda dele, em coordenadas do quadro (sem zoom). */
   aoSoltar(adesivoId: string, p: { x: number; y: number }): void;
+  /** Soltou a alça de tamanho com um tamanho diferente (Task 12R): `tamanho` em px do quadro, já arredondado e dentro dos limites. Devolve `true` (ou uma promessa de `true`) quando a gravação valeu; `false` devolve a nota ao tamanho de antes. */
+  aoEsticar(adesivoId: string, tamanho: TamanhoAdesivo): boolean | Promise<boolean>;
 };
 
 const PEGAS: readonly Pega[] = ["livre", "lancada", "pendente"];
@@ -118,7 +125,10 @@ export function useVistaQuadro(chavePref: string, pecas?: PecasDoQuadro, adesivo
   const aplicar = useCallback((v: Vista) => {
     vistaRef.current = v;
     const c = conteudoRef.current;
-    if (c) c.style.transform = transformDaVista(v);
+    if (c) {
+      c.style.transform = transformDaVista(v);
+      c.style.setProperty("--mural-zoom", String(v.zoom)); // o alvo de toque da alça de tamanho do adesivo é dividido por ele (CSS)
+    }
     setVista(v);
   }, []);
 
@@ -228,7 +238,7 @@ export function useVistaQuadro(chavePref: string, pecas?: PecasDoQuadro, adesivo
       clone.style.transform = `translate(${p.x - pega.x * z}px, ${p.y - pega.y * z}px) scale(${z})`;
     };
     const aoTecla = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || fase() !== "arrastando") return;
+      if (e.key !== "Escape" || (fase() !== "arrastando" && fase() !== "esticando")) return;
       e.preventDefault(); // é do arrasto: não sai também da tela cheia
       cancelarGestos();
     };
@@ -261,6 +271,7 @@ export function useVistaQuadro(chavePref: string, pecas?: PecasDoQuadro, adesivo
         pega = { x: noIntervalo((p.x - (r.left - a.left)) / z, 0, r.width / z), y: noIntervalo((p.y - (r.top - a.top)) / z, 0, r.height / z) };
         clone = el.cloneNode(true) as HTMLElement;
         for (const atributo of ATRIBUTOS_FORA_DO_CLONE) clone.removeAttribute(atributo);
+        for (const alca of Array.from(clone.querySelectorAll("[data-mural-pega]"))) alca.remove(); // a alça de tamanho do adesivo (Task 12R) não vai na sombra: a sombra não é "um adesivo que se estica"
         clone.setAttribute("aria-hidden", "true");
         clone.tabIndex = -1;
         clone.style.transformOrigin = "0 0";
@@ -320,10 +331,50 @@ export function useVistaQuadro(chavePref: string, pecas?: PecasDoQuadro, adesivo
       aoSoltar: (adesivoId) => adesivosRef.current?.aoSoltar(adesivoId, cantoDoAdesivo()),
       aoAvisar: () => {},
     });
+    // ── a alça de tamanho do adesivo na mão (Task 12R): a 3ª máquina; sem sombra, sem destino, sem auto-scroll ──
+    /** A nota (`data-mural-adesivo`) que está sendo esticada e o que o React tinha escrito nela (`style.width/height`) quando o gesto começou: é o que volta se o gesto não vale. */
+    let elEstica: HTMLElement | null = null;
+    let escritoPeloReact: { largura: string; altura: string } | null = null;
+    const devolverTamanho = (el: HTMLElement, antes: { largura: string; altura: string }, aindaMeu?: TamanhoAdesivo) => {
+      // só devolve o que o gesto escreveu: se o React já pôs um tamanho novo (a releitura do quadro chegou), esse vale
+      if (aindaMeu && (el.style.width !== `${aindaMeu.largura}px` || el.style.height !== `${aindaMeu.altura}px`)) return;
+      el.style.width = antes.largura;
+      el.style.height = antes.altura;
+    };
+    const gestoEs = criarGestoEsticar({
+      aoPegar: () => {
+        moveu = true; // houve gesto de verdade: o clique que o navegador manda em seguida é engolido
+        capturar(idDaPeca);
+        if (elEstica) escritoPeloReact = { largura: elEstica.style.width, altura: elEstica.style.height };
+        alvo.style.cursor = "nwse-resize"; // a captura do ponteiro faz valer o cursor da janela, não o da alça
+        window.addEventListener("keydown", aoTecla, true);
+        teclaEscutada = true;
+      },
+      aoAndar: (_id, tam) => {
+        if (!elEstica) return;
+        elEstica.style.width = `${tam.largura}px`;
+        elEstica.style.height = `${tam.altura}px`;
+      },
+      aoSoltar: (id, tam) => {
+        const el = elEstica, antes = escritoPeloReact;
+        // o tamanho novo fica na nota enquanto o servidor responde (nada pisca de volta); se a gravação não vale, a nota volta
+        void Promise.resolve(adesivosRef.current?.aoEsticar(id, tam) ?? false)
+          .catch(() => false)
+          .then((valeu) => { if (!valeu && el && antes) devolverTamanho(el, antes, tam); });
+      },
+      aoDesistir: () => { if (elEstica && escritoPeloReact) devolverTamanho(elEstica, escritoPeloReact); },
+      aoLargar: () => {
+        alvo.style.cursor = "";
+        if (teclaEscutada) { window.removeEventListener("keydown", aoTecla, true); teclaEscutada = false; }
+        elEstica = null;
+        escritoPeloReact = null;
+      },
+    });
+
     // A cola das máquinas é uma LISTA (Task 12R): quem está com o ponteiro é UMA delas; as outras estão em "nada" e devolvem `false`/não fazem nada. Ferramenta nova = uma máquina a mais aqui
     // (e o `apertar` dela em `aoApertar`), nunca um `||` a mais em cada função.
-    const maquinas: readonly Maquina[] = [gesto, gestoAd];
-    const fase = (): FaseGesto => maquinas.find((mq) => mq.fase() !== "nada")?.fase() ?? "nada";
+    const maquinas: readonly Maquina[] = [gesto, gestoAd, gestoEs];
+    const fase = (): FaseGesto | FaseEstica => maquinas.find((mq) => mq.fase() !== "nada")?.fase() ?? "nada";
     const cancelarGestos = () => { for (const mq of maquinas) mq.cancelar(); };
     const moverGesto = (e: { id: number } & Ponto): boolean => { for (const mq of maquinas) if (mq.mover(e)) return true; return false; };
     const soltarGesto = (e: { id: number } & Ponto): boolean => { for (const mq of maquinas) if (mq.soltar(e)) return true; return false; };
@@ -338,6 +389,18 @@ export function useVistaQuadro(chavePref: string, pecas?: PecasDoQuadro, adesivo
       const pecaId = el.getAttribute("data-mural-peca");
       if (!pecaId || !pegaDaPeca || !PEGAS.includes(pegaDaPeca)) return null;
       return { el, alvo: { pecaId, pega: pegaDaPeca, blocoChave: el.closest("[data-mural-bloco]")?.getAttribute("data-mural-bloco") ?? null } };
+    };
+
+    /** A ALÇA de tamanho sob o aperto (marcada `data-mural-pega="adesivo-alca"`: só nos adesivos que a pessoa pode mexer), com a nota dela e o tamanho de AGORA em px do quadro (a medida da tela dividida pelo zoom); `null` = não é a alça. */
+    const alcaDoAperto = (e: PointerEvent): { el: HTMLElement; alvo: AlvoDaEstica } | null => {
+      if (!adesivosRef.current) return null;
+      const alca = (e.target as Element | null)?.closest?.('[data-mural-pega="adesivo-alca"]');
+      if (!alca || !alvo.contains(alca)) return null;
+      const el = alca.closest("[data-mural-adesivo]") as HTMLElement | null;
+      const id = el?.getAttribute("data-mural-adesivo");
+      if (!el || !id) return null;
+      const r = el.getBoundingClientRect(), z = vistaRef.current.zoom;
+      return { el, alvo: { adesivoId: id, largura: r.width / z, altura: r.height / z } };
     };
 
     /** O adesivo sob o aperto (marcado `data-mural-pega="adesivo"`: só os que a pessoa pode mexer), com o que a máquina precisa saber dele; `null` = não é adesivo (ou o quadro não recebeu `adesivos`). */
@@ -363,6 +426,19 @@ export function useVistaQuadro(chavePref: string, pecas?: PecasDoQuadro, adesivo
       if (ponteiros.size === 1) {
         pinca = null;
         moveu = false;
+        // a ALÇA do adesivo é testada antes do adesivo (que a contém): puxá-la estica, nunca move a nota. Se a máquina não a pega (zoom abaixo de 35%), quem arrasta é o quadro
+        const daAlca = alcaDoAperto(e);
+        if (daAlca) {
+          if (gestoEs.apertar({ id: e.pointerId, mouse: e.pointerType === "mouse", x: p.x, y: p.y }, daAlca.alvo, vistaRef.current.zoom)) {
+            idDaPeca = e.pointerId;
+            apertouEm = p;
+            elEstica = daAlca.el;
+            arrasto = null;
+            return;
+          }
+          arrasto = { id: e.pointerId, x: p.x, y: p.y, passou: false };
+          return;
+        }
         // o ADESIVO fica por cima das peças: se o aperto é nele, é dele
         const doAdesivo = adesivoDoAperto(e);
         if (doAdesivo && gestoAd.apertar({ id: e.pointerId, mouse: e.pointerType === "mouse", x: p.x, y: p.y }, doAdesivo.alvo, vistaRef.current.zoom)) {
@@ -465,7 +541,17 @@ export function useVistaQuadro(chavePref: string, pecas?: PecasDoQuadro, adesivo
     /** Toque longo (Android, iPad) abriria o menu do navegador no meio do gesto da peça. */
     const semMenuNoGesto = (e: Event) => { if (fase() !== "nada") e.preventDefault(); };
 
+    /** A roda sobre um texto de adesivo que ainda tem para onde rolar naquele sentido (`data-mural-rolavel`, Task 12R): rola o texto (o navegador faz), o quadro não anda. No começo ou no fim do texto, ou sem sobra, a roda volta a ser do quadro. */
+    const rolaPorDentro = (e: WheelEvent): boolean => {
+      const el = (e.target as Element | null)?.closest?.("[data-mural-rolavel]") as HTMLElement | null | undefined;
+      if (!el || !alvo.contains(el) || e.ctrlKey || e.metaKey || e.shiftKey) return false;
+      const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1);
+      if (!Number.isFinite(dy) || dy === 0 || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return false;
+      if (el.scrollHeight - el.clientHeight <= 1) return false;
+      return dy < 0 ? el.scrollTop > 0 : el.scrollTop + el.clientHeight < el.scrollHeight - 1;
+    };
     const aoRolar = (e: WheelEvent) => {
+      if (rolaPorDentro(e)) return;
       e.preventDefault();
       const unidade = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1; // linhas / páginas → px
       if (e.ctrlKey || e.metaKey) {

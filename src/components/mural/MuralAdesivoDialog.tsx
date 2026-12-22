@@ -4,13 +4,17 @@
 //    diálogo CONTINUA aberto — menos no conflito de versão (P0409): outra pessoa salvou este adesivo no meio, o quadro já está relendo o adesivo e o diálogo FECHA para mostrar a versão nova (o aviso diz para conferir e refazer).
 //  · `revBase` é a versão que a pessoa VIU ao abrir: se outra pessoa salvar com o diálogo aberto, o salvar dá P0409 (nunca sobrescreve calado).
 //  · Montagem condicional (o `Host` só monta enquanto há pedido): cada abertura nasce com o formulário do adesivo de agora. Clique duplo salva UMA vez só (`emVoo`). Enquanto vai, Esc e clique fora não fecham.
+//  · Regra do projeto (`docs/regras/ui-edicao.md`; Task 12R, M8): o rodapé é Voltar (esquerda) · Excluir adesivo · Salvar (direita) e há guarda de "alterações não salvas" (`useUnsavedGuard` + `UnsavedChangesGuard`): Voltar, o ×, o Esc e o clique fora
+//    com o texto ou a cor mudados perguntam "Descartar alterações?" antes de largar o que foi escrito. O "Novo adesivo" segue Dialog e segue a mesma regra (Voltar · Colar adesivo). Gravar com sucesso e o conflito de versão fecham sem perguntar.
 import { useRef, useState } from "react";
-import { Check } from "lucide-react";
+import { ArrowLeft, Check } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { UnsavedChangesGuard, useUnsavedGuard } from "@/components/shared/UnsavedChangesGuard";
+import { useDirtySnapshot } from "@/hooks/useDirtySnapshot";
 import { MURAL_ADESIVO_COR, MURAL_ADESIVO_TEXTO } from "@/lib/chart-colors";
 import { mensagemErro } from "@/lib/erro-mensagem";
 import type { LugarDoAdesivo } from "@/lib/mural/ancora";
@@ -35,6 +39,9 @@ export function MuralAdesivoDialog({ pedido, onFechar, onExcluir }: { pedido: Pe
   const [cor, setCor] = useState<CorAdesivo>(editando?.cor ?? COR_PADRAO);
   const salvando = salvarAdesivo.isPending;
   const emVoo = useRef(false);
+  // "alterações não salvas": o texto ou a cor diferentes de quando abriu (voltar ao que estava limpa o aviso). Modal: o guarda age no fechar (sem `blockNav`)
+  const { dirty } = useDirtySnapshot({ texto, cor });
+  const { requestClose, confirm } = useUnsavedGuard({ dirty, onClose: onFechar });
   const aparado = texto.trim();
   const valido = aparado !== "" && aparado.length <= MAX_TEXTO_ADESIVO;
 
@@ -63,7 +70,7 @@ export function MuralAdesivoDialog({ pedido, onFechar, onExcluir }: { pedido: Pe
 
   return (
     // enquanto o adesivo vai, Esc e clique fora não fecham (o pedido já está a caminho)
-    <Dialog open onOpenChange={(aberto) => { if (!aberto && !salvando) onFechar(); }}>
+    <Dialog open onOpenChange={(aberto) => { if (!aberto && !salvando) requestClose(); }}>
       <DialogContent data-mural-adesivo-dialog>
         <DialogHeader>
           <DialogTitle>{editando ? "Editar adesivo" : "Novo adesivo"}</DialogTitle>
@@ -113,8 +120,9 @@ export function MuralAdesivoDialog({ pedido, onFechar, onExcluir }: { pedido: Pe
             })}
           </div>
         </div>
+        <UnsavedChangesGuard confirm={confirm} message="O texto ou a cor deste adesivo foram mudados e não foram salvos." />
         <DialogFooter>
-          <Button type="button" variant="outline" onClick={onFechar} disabled={salvando}>Cancelar</Button>
+          <Button type="button" variant="outline" onClick={requestClose} disabled={salvando}><ArrowLeft className="mr-1 h-4 w-4" />Voltar</Button>
           {editando && (
             <Button type="button" variant="destructive" onClick={() => onExcluir(editando)} disabled={salvando}>Excluir adesivo</Button>
           )}

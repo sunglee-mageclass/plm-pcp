@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Mural — Task 12: as AÇÕES dos adesivos (`useMuralAcoes().salvarAdesivo` / `.excluirAdesivo`). O servidor é a autoridade (autor ou administrador, `rev`, texto de 1 a 500, cor da lista): a tela só manda e
+// Mural — Task 12 e 12R: as AÇÕES dos adesivos (`useMuralAcoes().salvarAdesivo` / `.excluirAdesivo` / `.redimensionarAdesivo`). O servidor é a autoridade (autor ou administrador, `rev`, texto de 1 a 500, cor da lista): a tela só manda e
 // traduz o erro. O que se trava aqui: o mapeamento dos argumentos da RPC, o `rev` devolvido que entra no cache ANTES da releitura (mover duas vezes seguidas não manda o `rev` velho e dá um P0409 falso),
 // a exclusão que some do cache na hora e a releitura do quadro (`["mural-dados"]`) em qualquer desfecho (também quando o servidor recusa).
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -16,7 +16,7 @@ vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc: (...a: unkno
 const { useMuralAcoes } = await import("@/hooks/useMuralAcoes");
 
 const CHAVE = ["mural-dados", "loja-1", ["c1"], []] as const;
-const a = (id: string, over: Partial<MuralAdesivo> = {}): MuralAdesivo => ({ id, colecaoId: "c1", subcolecaoId: "s1", x: 10, y: 20, texto: "oi", cor: "amarelo", autorId: "u1", autorNome: "Ana", rev: 1, ...over });
+const a = (id: string, over: Partial<MuralAdesivo> = {}): MuralAdesivo => ({ id, colecaoId: "c1", subcolecaoId: "s1", x: 10, y: 20, texto: "oi", cor: "amarelo", autorId: "u1", autorNome: "Ana", rev: 1, largura: null, altura: null, ...over });
 const bruto = (adesivos: MuralAdesivo[]): BrutoMural => ({
   colecoes: [], textos: [], subcolecoes: [], semanasSoltas: [], modelos: [], artigos: [], lancamentos: [], pedidos: [], resultados: [], vagas: [], adesivos,
 });
@@ -101,6 +101,77 @@ describe("excluirAdesivo", () => {
     h.qc.setQueryData(CHAVE, bruto([a("a1")]));
     await act(async () => { await expect(h.saida.acoes.excluirAdesivo.mutateAsync({ adesivoId: "a1" })).rejects.toMatchObject({ code: "42501" }); });
     expect((h.qc.getQueryData(CHAVE) as BrutoMural).adesivos).toHaveLength(1);
+    h.fim();
+  });
+});
+
+describe("redimensionarAdesivo (Task 12R)", () => {
+  it("manda a RPC com o id, o tamanho em inteiros e o `rev` do adesivo que a pessoa viu; devolve {id, rev}", async () => {
+    rpc.mockResolvedValue({ data: { id: "a1", rev: 4 }, error: null });
+    const h = montar();
+    let r: unknown;
+    await act(async () => { r = await h.saida.acoes.redimensionarAdesivo.mutateAsync({ adesivo: a("a1", { rev: 3 }), largura: 250.4, altura: 180.6 }); });
+    expect(rpc).toHaveBeenCalledWith("mural_redimensionar_adesivo", { _id: "a1", _largura: 250, _altura: 181, _rev_base: 3 });
+    expect(r).toEqual({ id: "a1", rev: 4 });
+    h.fim();
+  });
+
+  it("o resultado entra no cache antes da releitura: só tamanho e `rev` mudam (posição, texto e cor ficam), e os outros adesivos e as opções do filtro não são tocados", async () => {
+    rpc.mockResolvedValue({ data: { id: "a1", rev: 2 }, error: null });
+    const h = montar();
+    h.qc.setQueryData(CHAVE, bruto([a("a1", { x: 7, y: 8, texto: "meu", cor: "rosa" }), a("a2")]));
+    h.qc.setQueryData(["mural-dados", "opcoes", "loja-1"], [{ chave: "id:c1" }]);
+    await act(async () => { await h.saida.acoes.redimensionarAdesivo.mutateAsync({ adesivo: a("a1", { x: 7, y: 8, texto: "meu", cor: "rosa" }), largura: 300, altura: 200 }); });
+    const lista = (h.qc.getQueryData(CHAVE) as BrutoMural).adesivos;
+    expect(lista[0]).toEqual(a("a1", { x: 7, y: 8, texto: "meu", cor: "rosa", largura: 300, altura: 200, rev: 2 }));
+    expect(lista[1]).toEqual(a("a2"));
+    expect(h.qc.getQueryData(["mural-dados", "opcoes", "loja-1"])).toEqual([{ chave: "id:c1" }]);
+    h.fim();
+  });
+
+  it("esticar duas vezes seguidas: a 2ª manda o `rev` que a 1ª devolveu (sem P0409 falso) quando quem chama usa o adesivo do cache", async () => {
+    rpc.mockResolvedValueOnce({ data: { id: "a1", rev: 2 }, error: null }).mockResolvedValueOnce({ data: { id: "a1", rev: 3 }, error: null });
+    const h = montar();
+    h.qc.setQueryData(CHAVE, bruto([a("a1")]));
+    await act(async () => { await h.saida.acoes.redimensionarAdesivo.mutateAsync({ adesivo: a("a1"), largura: 200, altura: 150 }); });
+    const doCache = (h.qc.getQueryData(CHAVE) as BrutoMural).adesivos[0];
+    await act(async () => { await h.saida.acoes.redimensionarAdesivo.mutateAsync({ adesivo: doCache, largura: 220, altura: 160 }); });
+    expect(rpc).toHaveBeenLastCalledWith("mural_redimensionar_adesivo", { _id: "a1", _largura: 220, _altura: 160, _rev_base: 2 });
+    h.fim();
+  });
+
+  it("sempre relê o quadro; a recusa (P0409) chega como erro, o cache fica como estava", async () => {
+    rpc.mockResolvedValue({ data: null, error: { code: "P0409", message: "conflito_versao: mural_adesivo" } });
+    const h = montar();
+    h.qc.setQueryData(CHAVE, bruto([a("a1")]));
+    const invalidar = vi.spyOn(h.qc, "invalidateQueries");
+    await act(async () => {
+      await expect(h.saida.acoes.redimensionarAdesivo.mutateAsync({ adesivo: a("a1"), largura: 200, altura: 150 })).rejects.toMatchObject({ code: "P0409" });
+    });
+    expect(invalidar).toHaveBeenCalledWith({ queryKey: ["mural-dados"] });
+    expect((h.qc.getQueryData(CHAVE) as BrutoMural).adesivos).toEqual([a("a1")]);
+    h.fim();
+  });
+
+  it("resposta sem {id, rev} legíveis é erro (nunca grava um `rev` inventado no cache)", async () => {
+    rpc.mockResolvedValue({ data: { id: "a1" }, error: null });
+    const h = montar();
+    h.qc.setQueryData(CHAVE, bruto([a("a1")]));
+    await act(async () => {
+      await expect(h.saida.acoes.redimensionarAdesivo.mutateAsync({ adesivo: a("a1"), largura: 200, altura: 150 })).rejects.toThrow();
+    });
+    expect((h.qc.getQueryData(CHAVE) as BrutoMural).adesivos[0].rev).toBe(1);
+    h.fim();
+  });
+});
+
+describe("salvarAdesivo preserva o tamanho no cache (Task 12R)", () => {
+  it("editar ou mover um adesivo com tamanho não zera a largura e a altura que o cache já tem", async () => {
+    rpc.mockResolvedValue({ data: { id: "a1", rev: 2 }, error: null });
+    const h = montar();
+    h.qc.setQueryData(CHAVE, bruto([a("a1", { largura: 300, altura: 200 })]));
+    await act(async () => { await h.saida.acoes.salvarAdesivo.mutateAsync({ id: "a1", colecaoId: "c1", subcolecaoId: "s1", x: 40, y: 50, texto: "novo", cor: "azul", revBase: 1 }); });
+    expect((h.qc.getQueryData(CHAVE) as BrutoMural).adesivos[0]).toMatchObject({ x: 40, y: 50, texto: "novo", largura: 300, altura: 200, rev: 2 });
     h.fim();
   });
 });

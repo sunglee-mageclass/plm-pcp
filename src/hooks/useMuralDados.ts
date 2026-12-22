@@ -78,7 +78,13 @@ export function useMuralDados(filtro: FiltroMural, mostrarReprovados: boolean, m
   // O dado que vale para a tela: o dado mantido de outra chave (`isPlaceholderData`) só serve enquanto ESTA chave ainda não falhou. Depois de uma falha
   // (`errorUpdateCount > 0`), o "Tentar de novo" volta a query a "pending" e o `placeholderData` reapareceria: aqui ele é descartado (nunca quadro velho calado).
   const dado = q.isPlaceholderData && q.errorUpdateCount > 0 ? undefined : q.data;
-  const entrada = useMemo<EntradaMural | null>(() => (dado ? montarEntradaMural(dado, mostrarReprovados) : null), [dado, mostrarReprovados]);
+  // M9 (Task 12R): a `entrada` depende SÓ dos pedaços do bruto que `montarEntradaMural` lê. Mover, editar ou redimensionar um adesivo (e cada evento do Realtime de `mural_adesivos`, e o pedido de troca) troca `dado`
+  // por um objeto novo mas deixa estes pedaços com a mesma referência: sem isto cada gravação de adesivo refaria `organizarMural`, redesenharia as ~300 peças e mediria as âncoras de novo.
+  const entrada = useMemo<EntradaMural | null>(
+    () => (dado ? montarEntradaMural(dado, mostrarReprovados) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [dado?.colecoes, dado?.textos, dado?.subcolecoes, dado?.semanasSoltas, dado?.modelos, dado?.artigos, dado?.lancamentos, dado?.vagas, dado === undefined, mostrarReprovados],
+  );
   const faixas = useMemo<FaixaMural[]>(() => (entrada ? organizarMural(entrada) : []), [entrada]);
 
   // Os pedidos pendentes por card. `dado.pedidos` pode faltar num cache no formato antigo (a prévia recarrega este arquivo por HMR sem refazer o cache do TanStack): vale `{}` até a próxima leitura.

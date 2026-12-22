@@ -56,7 +56,7 @@ const linha = (id: string, over: Linha = {}): Linha => ({
 
 describe("adesivos do Mural: leitura (Task 12)", () => {
   it("lê mural_adesivos das coleções do filtro: colunas fixas, .in(colecao_id) e ordem estável (criado_em, id: o mais novo fica por cima)", async () => {
-    expect(COLUNAS_ADESIVO).toBe("id, colecao_id, subcolecao_id, x, y, texto, cor, autor_id, autor_nome, rev");
+    expect(COLUNAS_ADESIVO).toBe("id, colecao_id, subcolecao_id, x, y, texto, cor, autor_id, autor_nome, rev, largura, altura");
     const { cliente, chamadas } = clienteFalso({ colecoes: COL, mural_adesivos: [linha("a1"), linha("a2", { colecao_id: "c-outra" })] });
     const r = await buscarMural(cliente, FILTRO);
     const q = chamadas.find((c) => c.tabela === "mural_adesivos")!;
@@ -65,8 +65,27 @@ describe("adesivos do Mural: leitura (Task 12)", () => {
     expect(q.ordens).toEqual(["criado_em", "id"]);
     expect(q.range).toEqual([0, 999]);
     expect(r.adesivos).toEqual([
-      { id: "a1", colecaoId: "c1", subcolecaoId: "s1", x: 50, y: 30, texto: "Trocar o botão", cor: "amarelo", autorId: "u1", autorNome: "Ana", rev: 1 },
+      { id: "a1", colecaoId: "c1", subcolecaoId: "s1", x: 50, y: 30, texto: "Trocar o botão", cor: "amarelo", autorId: "u1", autorNome: "Ana", rev: 1, largura: null, altura: null },
     ]);
+  });
+
+  it("o tamanho (Task 12R): as duas colunas nulas = o padrão (null/null); as duas preenchidas chegam como número ou texto (numeric); linha de antes da migration (sem as colunas) também é o padrão", async () => {
+    const { cliente } = clienteFalso({
+      colecoes: COL,
+      mural_adesivos: [linha("a1", { largura: 200, altura: 150 }), linha("a2", { largura: "128", altura: "480" }), linha("a3", { largura: null, altura: null }), linha("a4")],
+    });
+    const lista = (await buscarMural(cliente, FILTRO)).adesivos;
+    expect(lista.map((a) => [a.id, a.largura, a.altura])).toEqual([["a1", 200, 150], ["a2", 128, 480], ["a3", null, null], ["a4", null, null]]);
+  });
+
+  it("tamanho torto SOBE (só uma das medidas, fora dos limites, sem sentido): o adesivo calado sumiria do quadro", async () => {
+    for (const torta of [
+      linha("a1", { largura: 200, altura: null }), linha("a1", { largura: null, altura: 150 }), linha("a1", { largura: 127, altura: 150 }), linha("a1", { largura: 481, altura: 150 }),
+      linha("a1", { largura: 200, altura: 95 }), linha("a1", { largura: 200, altura: 481 }), linha("a1", { largura: "abc", altura: 150 }), linha("a1", { largura: 200.5, altura: 150 }),
+    ]) {
+      const { cliente } = clienteFalso({ colecoes: COL, mural_adesivos: [torta] });
+      await expect(buscarMural(cliente, FILTRO), JSON.stringify(torta)).rejects.toThrow();
+    }
   });
 
   it("x e y chegam como número ou texto (numeric do Postgres); subcoleção apagada (SET NULL) = null; autor sem nome fica nulo", async () => {
@@ -105,7 +124,7 @@ describe("adesivos do Mural: leitura (Task 12)", () => {
   it("montarEntradaMural NÃO leva os adesivos (a EntradaMural segue só com o que a função pura usa); cache de antes dos adesivos não quebra", () => {
     const bruto: BrutoMural = {
       colecoes: [{ id: "c1", nome: "FALL 27", tipo: "poder_venda" }], textos: [], subcolecoes: [], semanasSoltas: [], modelos: [], artigos: [], lancamentos: [],
-      pedidos: [], resultados: [], vagas: [], adesivos: [{ id: "a1", colecaoId: "c1", subcolecaoId: null, x: 1, y: 2, texto: "x", cor: "azul", autorId: null, autorNome: null, rev: 1 }],
+      pedidos: [], resultados: [], vagas: [], adesivos: [{ id: "a1", colecaoId: "c1", subcolecaoId: null, x: 1, y: 2, texto: "x", cor: "azul", autorId: null, autorNome: null, rev: 1, largura: null, altura: null }],
     };
     expect(montarEntradaMural(bruto, false)).not.toHaveProperty("adesivos");
     const antigo = { ...bruto } as Partial<BrutoMural>;
@@ -116,7 +135,7 @@ describe("adesivos do Mural: leitura (Task 12)", () => {
 
 // ── o hook ──
 const adesivo = (id: string, over: Partial<BrutoMural["adesivos"][number]> = {}): BrutoMural["adesivos"][number] => ({
-  id, colecaoId: "c1", subcolecaoId: null, x: 1, y: 2, texto: "oi", cor: "amarelo", autorId: "u1", autorNome: "Ana", rev: 1, ...over,
+  id, colecaoId: "c1", subcolecaoId: null, x: 1, y: 2, texto: "oi", cor: "amarelo", autorId: "u1", autorNome: "Ana", rev: 1, largura: null, altura: null, ...over,
 });
 const bruto = (adesivos?: BrutoMural["adesivos"]): BrutoMural => ({
   colecoes: [{ id: "c1", nome: "FALL 27", tipo: "poder_venda" }], textos: [], subcolecoes: [], semanasSoltas: [], modelos: [], artigos: [], lancamentos: [], pedidos: [], resultados: [], vagas: [],
@@ -131,7 +150,7 @@ function montar(filtro = FILTRO) {
   document.body.appendChild(container);
   const root = createRoot(container);
   act(() => { root.render(createElement(QueryClientProvider, { client: qc }, createElement(Probe))); });
-  return { saida, esperar: (c: () => boolean) => act(async () => { await vi.waitFor(() => { if (!c()) throw new Error("ainda não"); }); }), fim: () => { act(() => { root.unmount(); }); container.remove(); qc.clear(); } };
+  return { saida, qc, esperar: (c: () => boolean) => act(async () => { await vi.waitFor(() => { if (!c()) throw new Error("ainda não"); }); }), fim: () => { act(() => { root.unmount(); }); container.remove(); qc.clear(); } };
 }
 beforeEach(() => { buscar.mockReset(); Object.assign(tenant, { tenantId: "loja-1", resolvido: true, erro: false, tentando: false }); });
 
@@ -161,6 +180,20 @@ describe("useMuralDados: `adesivos`", () => {
     const lista = h.saida.atual.adesivos;
     act(() => { /* re-render sem dado novo */ });
     expect(h.saida.atual.adesivos).toBe(lista);
+    h.fim();
+  });
+
+  it("M9: mover, editar ou redimensionar um adesivo (o cache troca só `adesivos`) NÃO refaz a organização do quadro: `entrada` e `faixas` seguem as mesmas referências", async () => {
+    buscar.mockResolvedValue(bruto([adesivo("a1")]));
+    const h = montar();
+    await h.esperar(() => h.saida.atual.entrada !== null);
+    const { entrada, faixas } = h.saida.atual;
+    const chave = h.qc.getQueryCache().getAll().find((q) => q.queryKey[0] === "mural-dados")!.queryKey;
+    await act(async () => { h.qc.setQueryData(chave, (antigo: BrutoMural) => ({ ...antigo, adesivos: [adesivo("a1", { x: 99, rev: 2, largura: 300, altura: 200 })] })); });
+    await h.esperar(() => h.saida.atual.adesivos[0]?.rev === 2);
+    expect(h.saida.atual.adesivos[0]).toMatchObject({ x: 99, rev: 2, largura: 300, altura: 200 });   // a lista nova chegou…
+    expect(h.saida.atual.entrada).toBe(entrada);                                                      // …e o quadro não foi refeito
+    expect(h.saida.atual.faixas).toBe(faixas);
     h.fim();
   });
 });

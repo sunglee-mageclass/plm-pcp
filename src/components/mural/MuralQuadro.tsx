@@ -190,6 +190,12 @@ function QuadroComZoom({ faixas, mostrarDatas, onAbrirPeca, chavePref, seleciona
       const mesmo = r.lugar.subcolecaoId === a.subcolecaoId && Math.abs(r.lugar.x - a.x) < 1 && Math.abs(r.lugar.y - a.y) < 1;
       if (!mesmo) adesivosRef.current.aoMover(a, r.lugar);
     },
+    // soltou a alça de tamanho (Task 12R): o adesivo de agora (o `rev` que o cache já tem), só se a pessoa ainda pode mexer nele
+    aoEsticar: (id, tamanho) => {
+      const a = adesivosRef.current.lista.find((x) => x.id === id);
+      if (!a || !podeMexerNoAdesivo(adesivosRef.current, a)) return false;
+      return adesivosRef.current.aoRedimensionar(a, tamanho);
+    },
   }), []);
   const { vista, alvoRef, conteudoRef, sombraRef, aproximar, afastar, caber, arrastando, vistaAtual } = useVistaQuadro(chavePref, pecas, doQuadro);
   const { retangulos, medir } = useRetangulosDoQuadro(alvoRef, conteudoRef, vistaAtual, faixas, adesivos.lista.length > 0);

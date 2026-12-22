@@ -1043,6 +1043,7 @@ export const MENSAGENS_MURAL_APROVAR: Record<string, string> = {
   mural_troca_card_mudou: "O card mudou de lugar depois do pedido. Recuse este pedido.",
   mural_troca_destino_invalido: "O lançamento de destino não existe mais. Recuse este pedido.",
 };
+const TEXTO_MURAL_ADESIVO_TAMANHO = "Tamanho fora do limite do adesivo.";
 const TEXTO_MURAL_SEM_PERMISSAO_AUTOR = "Só quem criou (ou um administrador) pode fazer isso.";
 const TEXTO_MURAL_PLANO_SEM_PERMISSAO = "Você não pode usar vaga do Plan. Tecido (falta a permissão de editá-lo). Crie o card sem usar vaga do plano.";
 // `mural_vaga_invalida` chega com o MOTIVO depois dos dois pontos (`: artigo`, `: card`…; migration 20261231940000): cada motivo tem a sua frase; motivo novo ou ausente cai na geral.
@@ -1069,6 +1070,8 @@ export function mensagemMural(code: string, msg: string, leitor: "pedir" | "apro
     const motivo = achado?.[2] ?? "";
     return Object.prototype.hasOwnProperty.call(MENSAGENS_MURAL_VAGA_INVALIDA, motivo) ? MENSAGENS_MURAL_VAGA_INVALIDA[motivo] : TEXTO_MURAL_VAGA_INVALIDA_GERAL;
   }
+  // o tamanho do adesivo fora de 128–480 × 96–480 (20261231990000): a tela já prende nos limites; só chega em aba velha ou cliente de fora
+  if (codigo === "mural_adesivo_invalido" && achado?.[2] === "tamanho") return TEXTO_MURAL_ADESIVO_TAMANHO;
   if (leitor === "aprovar" && Object.prototype.hasOwnProperty.call(MENSAGENS_MURAL_APROVAR, codigo)) return MENSAGENS_MURAL_APROVAR[codigo];
   return Object.prototype.hasOwnProperty.call(MENSAGENS_MURAL_P0001, codigo) ? MENSAGENS_MURAL_P0001[codigo] : null;
 }
