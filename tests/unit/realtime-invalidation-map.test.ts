@@ -97,6 +97,8 @@ describe("realtime-invalidation-map: tabelas", () => {
         "variantes_aviamento",
         // Mural em Estilo & Engenharia (Parte 3) — os pedidos de troca de lançamento
         "mural_pedidos_troca",
+        // Mural em Estilo & Engenharia (Parte 2, Task 10) — as vagas do quadro
+        "mural_vagas",
       ].sort(),
     );
   });
@@ -344,6 +346,15 @@ describe("realtime-invalidation-map: Onda 1 Task 2 (tabelas-filha das telas parc
     }
     expect(matchesTable("modelos", ["mural-pedidos", "loja-1", "pendente"])).toBe(false);   // o card mudar não refaz a lista de pedidos (quem muda o lugar do card cancela o pedido, que é a tabela acima)
     expect(matchesTable("mural_pedidos_troca", ["mural-dados", "loja-1", ["c1"], []])).toBe(true);   // o quadro continua refazendo
+  });
+
+  it("Mural (Task 10): uma vaga criada, excluída ou usada por outra pessoa refaz o quadro ao vivo (e só o quadro)", () => {
+    const chave = ["mural-dados", "loja-1", ["c1"], []];
+    expect(matchesTable("mural_vagas", chave)).toBe(true);
+    expect(matchesTable("mural_vagas", ["mural-dados", "opcoes", "loja-1"])).toBe(true);   // as opções do filtro leem o mesmo token (refazer a mais é inofensivo)
+    expect(matchesTable("mural_vagas", ["mural-pedidos", "loja-1", "pendente"])).toBe(false);   // a aba Aprovações não lê vagas
+    expect(matchesTable("mural_vagas", ["modelos-planejamento"])).toBe(false);
+    expect(matchesTable("mural_vagas", ["plan-tecido-colecoes"])).toBe(false);
   });
 
   it("Mural (Task 16E): a ETAPA da peça ('Dev: …' / 'PL: …') acompanha ao vivo: o status do card refaz o quadro e o nome da coluna (Config da Loja) refaz `tenant-mural-etapas`", () => {

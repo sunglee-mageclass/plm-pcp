@@ -14,8 +14,11 @@ export function cardsDoPainel(painel: PainelMural): MuralCard[] {
   return painel.blocos.flatMap((b) => [...b.novidades.filas, ...b.repeticoes.filas].flatMap((f) => f.cards));
 }
 
-export function MuralPainel({ painel, mostrarDatas, onAbrirPeca }: { painel: PainelMural; mostrarDatas: boolean; onAbrirPeca?: (card: MuralCard) => void }) {
+export function MuralPainel({ painel, colecaoId, mostrarDatas, onAbrirPeca }: { painel: PainelMural; colecaoId: string | null; mostrarDatas: boolean; onAbrirPeca?: (card: MuralCard) => void }) {
   const referencias = useMemo(() => referenciasDoPainel(cardsDoPainel(painel)), [painel]);
+  // VAGAS (Task 10): a vaga precisa do id da coleção (a FK) e de uma subcoleção cadastrada (ou "Sem subcoleção" de verdade): a coleção só em texto e o painel de subcoleção que não existe na coleção NÃO aceitam vaga
+  // (a vaga cairia em "Sem subcoleção", o lugar errado).
+  const destinoVaga = colecaoId && painel.tipo !== "nao_cadastrada" ? { colecaoId, subcolecaoId: painel.subcolecaoId } : null;
   return (
     <article
       data-mural-ancora={painel.chave}
@@ -32,7 +35,7 @@ export function MuralPainel({ painel, mostrarDatas, onAbrirPeca }: { painel: Pai
       )}
       <MuralReferencias referencias={referencias} />
       <div className="flex items-start gap-3">
-        {painel.blocos.map((b) => <MuralBloco key={b.chave} bloco={b} mostrarDatas={mostrarDatas} onAbrirPeca={onAbrirPeca} />)}
+        {painel.blocos.map((b) => <MuralBloco key={b.chave} bloco={b} mostrarDatas={mostrarDatas} onAbrirPeca={onAbrirPeca} destinoVaga={destinoVaga} />)}
       </div>
     </article>
   );

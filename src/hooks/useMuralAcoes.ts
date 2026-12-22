@@ -1,10 +1,13 @@
 import { useMutation, useQueryClient, type UseMutationResult } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { duplicarCardPorId, type DestinoDuplicar } from "@/lib/duplicar-card";
+import { ncmParaDuplicar } from "@/lib/ncm";
+import type { MuralVaga } from "@/lib/mural/tipos";
 
 /**
- * Mural — as AÇÕES que gravam: o pedido de troca de lançamento (Parte 3) e, depois, as das vagas/adesivos/referências (Tasks 10, 12 e 12B só ACRESCENTAM aqui).
- * Cada ação é uma RPC (`mural_pedir_troca`, `mural_cancelar_troca`, `mural_decidir_troca`, `mural_confirmar_resultado_troca`: o servidor é a autoridade — permissão, lacre, lançada, Integração, destino igual); a tela não grava
- * em tabela. Todas invalidam a leitura do quadro (`["mural-dados"]`: o contorno da peça e o lugar dela) e a lista de pedidos (`["mural-pedidos"]`: a aba Aprovações) — também quando o servidor recusa
+ * Mural — as AÇÕES que gravam: o pedido de troca de lançamento (Parte 3), as VAGAS (Task 10) e, depois, as dos adesivos/referências (Tasks 12 e 12B só ACRESCENTAM aqui).
+ * Cada ação é uma RPC (`mural_pedir_troca`, `mural_cancelar_troca`, `mural_decidir_troca`, `mural_confirmar_resultado_troca`; `mural_criar_vaga`, `mural_excluir_vaga`, `mural_vaga_virar_card`, `mural_vaga_concluir`: o servidor é a autoridade —
+ * permissão, lacre, lançada, Integração, destino igual, a vaga que já foi usada); a tela não grava em tabela. Todas invalidam a leitura do quadro (`["mural-dados"]`: o contorno da peça e o lugar dela) e a lista de pedidos (`["mural-pedidos"]`: a aba Aprovações) — também quando o servidor recusa
  * (a recusa quase sempre quer dizer "o quadro que a pessoa vê está velho"). A releitura NÃO é esperada (o aviso de sucesso não espera o quadro inteiro refazer).
  * O ERRO NÃO vira toast aqui: quem chama mostra `mensagemErro(e, "…")` (`@/lib/erro-mensagem`; os textos do Mural estão em `mensagemMural`).
  */
@@ -13,6 +16,19 @@ export type CancelarTrocaArgs = { pedidoId: string };
 export type DecidirTrocaArgs = { pedidoId: string; aprovar: boolean; motivo: string };
 /** Quem pediu (ou o admin) confirma o RESULTADO da troca (aprovada ou recusada): a peça deixa de ficar verde ou vermelha. */
 export type ConfirmarResultadoArgs = { pedidoId: string };
+/** A vaga nasce no lugar da fila: coleção, subcoleção (nula = "Sem subcoleção"), lançamento (nulo = "Sem lançamento"), grupo e tecido (obrigatório); o nome provisório é opcional (nulo = o card nasce "Novo — <tecido>"). */
+export type CriarVagaArgs = { colecaoId: string; subcolecaoId: string | null; semana: string | null; grupo: "novidade" | "repeticao"; artigoId: string; nomeProvisorio: string | null };
+export type ExcluirVagaArgs = { vagaId: string };
+/** Novidade vira card novo; `slotPlanoId` = a vaga do Plan. Tecido que o card ocupa (nulo = sem usar vaga do plano). Devolve o id do card. */
+export type VirarCardArgs = { vagaId: string; slotPlanoId: string | null };
+/**
+ * Repetição (D9): `duplicarCardPorId` (a cópia do card base, no lugar da vaga) + `mural_vaga_concluir` (a vaga some). `dataLancamento` = a data do lançamento da vaga, como o quadro a mostra (`lugarDaVaga`).
+ * `modeloCriadoId` = o card que JÁ nasceu numa tentativa anterior cuja conclusão da vaga falhou: com ele a ação só conclui (NUNCA duplica outra vez); `bomFalhou` = a tentativa anterior já sabia que a ficha (BOM) do card não foi gravada
+ * (o erro de `mural_vaga_concluir` o devolve em `bomFalhou`, e o aviso do BOM não se perde na nova tentativa).
+ */
+export type RepetirArgs = { vaga: MuralVaga; baseId: string; dataLancamento: string | null; modeloCriadoId?: string | null; bomFalhou?: boolean };
+/** `bomFalhou` = o card nasceu mas a ficha (BOM) não foi gravada (o mesmo caso do Duplicar do Sheet); `avisoNcm` = o NCM do card base não fechava 8 números e a cópia nasceu sem NCM. */
+export type ResultadoRepeticao = { cardId: string; bomFalhou: boolean; avisoNcm: string | null };
 /** `aviso` = `sem_data_no_destino` quando o lançamento de destino não tem data (o card ficou com a dele); senão `null`. */
 export type ResultadoDecisao = { status: string; aviso: string | null };
 
@@ -21,11 +37,23 @@ export function useMuralAcoes(): {
   cancelarTroca: UseMutationResult<void, unknown, CancelarTrocaArgs>;
   decidirTroca: UseMutationResult<ResultadoDecisao, unknown, DecidirTrocaArgs>;
   confirmarResultado: UseMutationResult<void, unknown, ConfirmarResultadoArgs>;
+  criarVaga: UseMutationResult<string, unknown, CriarVagaArgs>;
+  excluirVaga: UseMutationResult<void, unknown, ExcluirVagaArgs>;
+  virarCard: UseMutationResult<string, unknown, VirarCardArgs>;
+  repetir: UseMutationResult<ResultadoRepeticao, unknown, RepetirArgs>;
 } {
   const qc = useQueryClient();
   const invalidar = () => {
     void qc.invalidateQueries({ queryKey: ["mural-dados"] });
     void qc.invalidateQueries({ queryKey: ["mural-pedidos"] });
+  };
+  // vagas: o quadro refaz (a vaga some ou nasce) e a lista de vagas do Plan. Tecido também (o card pode ter ocupado uma; a recusa "não está mais livre" pede a lista de novo). A repetição e o card novo
+  // também mexem no que o Planejamento/OTB mostram (o mesmo que o Duplicar do Sheet invalida).
+  const invalidarVagas = () => {
+    void qc.invalidateQueries({ queryKey: ["mural-dados"] });
+    void qc.invalidateQueries({ queryKey: ["mural-vagas-plano"] });
+    void qc.invalidateQueries({ queryKey: ["otb-orcamento"] });
+    void qc.invalidateQueries({ queryKey: ["versoes-familia"] });
   };
 
   const pedirTroca = useMutation<string, unknown, PedirTrocaArgs>({
@@ -65,5 +93,120 @@ export function useMuralAcoes(): {
     onSettled: invalidar,
   });
 
-  return { pedirTroca, cancelarTroca, decidirTroca, confirmarResultado };
+  const criarVaga = useMutation<string, unknown, CriarVagaArgs>({
+    mutationFn: async (v) => {
+      const { data, error } = await supabase.rpc("mural_criar_vaga" as any, {
+        _colecao_id: v.colecaoId, _subcolecao_id: v.subcolecaoId, _semana: v.semana, _grupo: v.grupo, _artigo_id: v.artigoId, _nome_provisorio: v.nomeProvisorio,
+      });
+      if (error) throw error;
+      return data as unknown as string;
+    },
+    onSettled: invalidarVagas,
+  });
+
+  const excluirVaga = useMutation<void, unknown, ExcluirVagaArgs>({
+    mutationFn: async (v) => {
+      const { error } = await supabase.rpc("mural_excluir_vaga" as any, { _vaga_id: v.vagaId });
+      if (error) throw error;
+    },
+    onSettled: invalidarVagas,
+  });
+
+  const virarCard = useMutation<string, unknown, VirarCardArgs>({
+    mutationFn: async (v) => {
+      const { data, error } = await supabase.rpc("mural_vaga_virar_card" as any, { _vaga_id: v.vagaId, _slot_plano_id: v.slotPlanoId });
+      if (error) throw error;
+      return data as unknown as string;
+    },
+    onSettled: invalidarVagas,
+  });
+
+  const repetir = useMutation<ResultadoRepeticao, unknown, RepetirArgs>({
+    mutationFn: (v) => emFila(() => repetirVaga(v)),
+    onSettled: invalidarVagas,
+  });
+
+  return { pedirTroca, cancelarTroca, decidirTroca, confirmarResultado, criarVaga, excluirVaga, virarCard, repetir };
+}
+
+// ───────────────────────────── Repetição ─────────────────────────────
+
+/**
+ * As duplicações rodam UMA DE CADA VEZ (a lib `duplicar-card` não trava duas ao mesmo tempo: a versão da cópia é "a maior da família + 1", e duas juntas dariam a mesma): esta fila é do módulo (vale
+ * para qualquer tela e para qualquer instância do hook). Uma que falha não trava a seguinte.
+ */
+let duplicando: Promise<unknown> = Promise.resolve();
+function emFila<T>(tarefa: () => Promise<T>): Promise<T> {
+  const p = duplicando.then(tarefa, tarefa);
+  duplicando = p.catch(() => undefined);
+  return p;
+}
+
+/** Lê UMA linha pelo id (a leitura que não acha nada é erro: P0002 `nao_encontrado: mural_vaga` para a vaga, para o texto sair em português). */
+async function lerLinha(tabela: string, colunas: string, id: string, naoAchou: { code: string; message: string }): Promise<Record<string, unknown>> {
+  const { data, error } = await (supabase.from(tabela as any) as any).select(colunas).eq("id", id);
+  if (error) throw error;
+  const linha = (data as Array<Record<string, unknown>> | null)?.[0];
+  if (!linha) throw naoAchou;
+  return linha;
+}
+
+const SUMIU_VAGA = { code: "P0002", message: "nao_encontrado: mural_vaga" };
+const SUMIU_COLECAO = { code: "P0001", message: "mural_vaga_invalida: colecao" };
+const SUMIU_SUBCOLECAO = { code: "P0001", message: "mural_vaga_invalida: subcolecao" };
+
+/** `mural_vaga_concluir` com o card que nasceu. Se falha, o erro leva `cardCriadoId` (o card JÁ existe: quem chama refaz só esta parte) e `bomFalhou` (a ficha dele não foi gravada). */
+async function concluirVaga(vagaId: string, cardId: string, bomFalhou = false): Promise<void> {
+  const { error } = await supabase.rpc("mural_vaga_concluir" as any, { _vaga_id: vagaId, _modelo_id: cardId });
+  if (error) {
+    (error as any).cardCriadoId = cardId;
+    (error as any).bomFalhou = bomFalhou;
+    throw error;
+  }
+}
+
+/** O aviso do NCM do Duplicar do Sheet (`ncmParaDuplicar`), para o card base. A cópia já existe: se a leitura falha, sem aviso (nunca derruba a repetição). */
+async function avisoDoNcm(baseId: string): Promise<string | null> {
+  try {
+    const { data, error } = await (supabase.from("modelos") as any).select("ncm").eq("id", baseId);
+    if (error) return null;
+    const ncm = (data as Array<{ ncm?: string | null }> | null)?.[0]?.ncm;
+    return ncmParaDuplicar(ncm).aviso;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * O contrato do banco (`mural_vaga_concluir`): a vaga só conclui se o card novo foi duplicado (`modelo_base_id`), nasceu DEPOIS da vaga, na MESMA semana e subcoleção (o nome de agora) e é interno. Por isso o destino sai
+ * do BANCO e não da tela: a vaga relida agora (se outra pessoa já a usou ou excluiu, NADA é duplicado), a coleção (nome e o mês/ano dela, como o Criar card e o Replicar) e o nome da subcoleção de agora; a semana e a
+ * subcoleção da vaga vão EXATAMENTE como estão. Só a data do lançamento vem da tela (a que o quadro mostra).
+ */
+async function repetirVaga(v: RepetirArgs): Promise<ResultadoRepeticao> {
+  // 2ª tentativa depois de a vaga não concluir: o card já existe, só conclui (nunca duplica outra vez)
+  if (v.modeloCriadoId) {
+    await concluirVaga(v.vaga.id, v.modeloCriadoId, !!v.bomFalhou);
+    return { cardId: v.modeloCriadoId, bomFalhou: !!v.bomFalhou, avisoNcm: await avisoDoNcm(v.baseId) };
+  }
+  const vagaAgora = await lerLinha("mural_vagas", "id, colecao_id, subcolecao_id, semana", v.vaga.id, SUMIU_VAGA);
+  const colecaoId = String(vagaAgora.colecao_id);
+  const subId = typeof vagaAgora.subcolecao_id === "string" && vagaAgora.subcolecao_id ? vagaAgora.subcolecao_id : null;
+  const colecao = await lerLinha("colecoes", "id, nome, mes_id, ano_id", colecaoId, SUMIU_COLECAO);
+  const subcolecao = subId ? String((await lerLinha("colecao_subcolecoes", "id, nome", subId, SUMIU_SUBCOLECAO)).nome ?? "") : null;
+  const destino: DestinoDuplicar = {
+    colecao_id: colecaoId, colecao: String(colecao.nome ?? ""), subcolecao, semana: (vagaAgora.semana as string | null) ?? null,
+    data_lancamento: v.dataLancamento, mes_id: (colecao.mes_id as string | null) ?? null, ano_id: (colecao.ano_id as string | null) ?? null,
+  };
+
+  let cardId: string;
+  let bomFalhou = false;
+  try {
+    cardId = (await duplicarCardPorId(v.baseId, destino)).id;
+  } catch (e: any) {
+    // o card JÁ nasceu e só a gravação da ficha (BOM) falhou: não desfaz; a vaga é concluída com ele (senão a vaga ficaria e o próximo clique faria outra cópia)
+    if (e?.etapaFalha === "tecidos" && typeof e?.cardCriadoId === "string") { cardId = e.cardCriadoId; bomFalhou = true; }
+    else throw e;
+  }
+  await concluirVaga(v.vaga.id, cardId, bomFalhou);
+  return { cardId, bomFalhou, avisoNcm: await avisoDoNcm(v.baseId) };
 }

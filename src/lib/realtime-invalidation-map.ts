@@ -79,6 +79,8 @@ export const REALTIME_INVALIDATION_TABLES = [
   "variantes_aviamento",
   // Mural em Estilo & Engenharia (Parte 3) — pedidos de troca de lançamento: criar, cancelar ou decidir (outra pessoa) refaz o quadro (contorno da peça: amarelo pendente, verde/vermelho até quem pediu confirmar o resultado).
   "mural_pedidos_troca",
+  // Mural em Estilo & Engenharia (Parte 2, Task 10) — as vagas do quadro: criar, excluir ou virar card (outra pessoa) refaz o quadro ao vivo.
+  "mural_vagas",
 ] as const;
 
 export type RealtimeTable = (typeof REALTIME_INVALIDATION_TABLES)[number];
@@ -113,6 +115,7 @@ export const BUSINESS_TABLES = [
   "variantes_etiqueta",
   "variantes_aviamento",
   "mural_pedidos_troca",
+  "mural_vagas",
 ] as const;
 export type BusinessTable = (typeof BUSINESS_TABLES)[number];
 type TaxonomyTable = Exclude<RealtimeTable, "tenant_config" | BusinessTable>;
@@ -242,6 +245,9 @@ export const BUSINESS_KEY_TOKENS: Record<BusinessTable, readonly string[]> = {
   // "mural-dados": o quadro do Mural lê os pedidos de troca PENDENTES e os RESULTADOS ainda não confirmados (o contorno da peça); pedir, cancelar, decidir ou CONFIRMAR o resultado (UPDATE de `visto_em`) em outra aba/pessoa refaz o quadro ao vivo.
   // "mural-pedidos": a aba Aprovações (uma chave por status: Esperando / Aprovados / Recusados) e o contador da aba.
   mural_pedidos_troca: ["mural-dados", "mural-pedidos"],
+  // "mural-dados": o quadro lê as VAGAS (o lugar tracejado); criar, excluir ou usar uma vaga (virou card ou repetição) em outra aba/pessoa refaz o quadro ao vivo. A lista de vagas do Plan. Tecido (`mural-vagas-plano`) NÃO vem daqui:
+  // ela é lida ao abrir o diálogo "Deseja criar este card?" e o servidor confere de novo ao criar.
+  mural_vagas: ["mural-dados"],
   producao_terceirizados: ["producao-terc-list", "producao-terc-mo-resumo"],
   // Lançamentos também depende do CQ (prontos-para-lançar) → invalida seus cards quando o CQ muda.
   controle_qualidade: ["producao-cq-list", "lancamentos-cards"],

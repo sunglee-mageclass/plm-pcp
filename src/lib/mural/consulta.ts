@@ -26,7 +26,10 @@
  * Os RESULTADOS NÃO CONFIRMADOS (Task 16C; migration 970000): numa 2ª consulta da loja inteira, `status IN ('aprovado','recusado') AND visto_em IS NULL` (o índice parcial
  * `mural_pedidos_troca_nao_visto_idx` cobre; poucas linhas: só o que quem pediu ainda não confirmou). A peça fica verde (aprovado) ou vermelha (recusado) e o painel mostra o resultado até a confirmação.
  * O erro dessa leitura SOBE também: sem ela o quadro esconderia, calado, o resultado que quem pediu espera.
- * Vagas (Parte 2), adesivos e referências ainda não existem: `vagas` sai vazia.
+ * Vagas (Parte 2, Task 10): `buscarMural` lê `mural_vagas` das coleções cadastradas do filtro (`.in("colecao_id", ids)`, ordem estável por `criado_em` e `id`, paginada) e devolve `MuralVaga` (`vagaDaLinha`: linha torta
+ * SOBE, como o pedido de troca; a coleção só em texto não tem vaga, sem id para a FK). O tecido de cada vaga entra na leitura dos artigos (a fila só com vaga mostra o nome do tecido, não "Tecido sem nome").
+ * `montarEntradaMural` ainda confere a coleção (o `organizarMural` inventaria uma faixa "Coleção sem nome" para vaga de fora do filtro) e tolera o `BrutoMural` de cache antigo sem `vagas`.
+ * Adesivos e referências ainda não existem aqui.
  */
 import { buscarTodas } from "@/lib/buscar-todas";
 import { comRotuloColecaoLista, rotuloColecaoDoModelo } from "@/lib/colecao-rotulo";
@@ -36,7 +39,7 @@ import {
 } from "@/lib/lancamentos-opcoes";
 import { ehReprovado } from "@/lib/reprovado";
 import { artigoTecido1DoEmbed, type ModeloTecidoEmbed } from "@/lib/tecido-principal";
-import type { EntradaMural, MuralCard, MuralColecao, MuralSubcolecao, OrigemMural } from "./tipos";
+import type { EntradaMural, MuralCard, MuralColecao, MuralSubcolecao, MuralVaga, OrigemMural } from "./tipos";
 import { pedidoDaLinha, type PedidoTroca } from "./troca";
 
 /**
@@ -55,6 +58,9 @@ export const COLUNAS_MURAL =
 export const COLUNAS_PEDIDO_TROCA =
   "id, modelo_id, de_colecao_nome, de_subcolecao_nome, de_semana, para_colecao_id, para_colecao_nome, para_subcolecao_id, para_subcolecao_nome, para_semana, " +
   "motivo, status, pedido_por, pedido_por_nome, pedido_em, decidido_por_nome, decidido_em, motivo_decisao, visto_em, visto_por_nome";
+
+/** As colunas da vaga (`mural_vagas`; migration 20261231940000). O `tenant_id` não é lido: a RLS já isola a loja. */
+export const COLUNAS_VAGA = "id, colecao_id, subcolecao_id, semana, grupo, artigo_id, nome_provisorio, criado_por, criado_por_nome, criado_em";
 
 /** As colunas da coleção do quadro: o ano (`anos.ano`) e o mês (`meses.ordem`, 1..12) do CADASTRO vêm por embed e só ordenam a faixa quando nenhum lançamento tem data. */
 export const SELECT_COLECOES_MURAL = "id, nome, tipo, anos(ano), meses(ordem)";
@@ -102,6 +108,8 @@ export type BrutoMural = {
   modelos: LinhaModeloMural[]; artigos: Array<{ id: string; nome: string | null }>; lancamentos: LancamentoOpcao[];
   pedidos: PedidoTroca[];
   resultados: PedidoTroca[];
+  /** As vagas das coleções cadastradas do filtro (Task 10), da mais antiga à mais nova. Cache antigo pode não ter o campo: quem lê usa `?? []`. */
+  vagas: MuralVaga[];
 };
 
 // ───────────────────────────── utilitários ─────────────────────────────
@@ -127,6 +135,18 @@ const chaveDoTexto = (rotulo: string): string => `txt:${rotulo}`;
 /** Uma consulta paginada: `montar()` cria a consulta NOVA a cada página (o construtor do supabase-js não se reaproveita). */
 const paginada = <T>(montar: () => any): Promise<T[]> => buscarTodas<T>((de, ate) => montar().range(de, ate));
 
+/** A linha de `mural_vagas` como `MuralVaga`. Linha torta (sem id, sem coleção ou com grupo desconhecido) LANÇA: a vaga calada sumiria do quadro sem ninguém saber por quê. */
+function vagaDaLinha(l: Record<string, unknown>): MuralVaga {
+  const id = txt(l.id);
+  const colecaoId = txt(l.colecao_id);
+  const grupo = l.grupo;
+  if (!id || !colecaoId || (grupo !== "novidade" && grupo !== "repeticao")) throw new Error("Vaga do Mural ilegível: a linha veio sem id, sem coleção ou com grupo desconhecido.");
+  return {
+    id, colecaoId, subcolecaoId: txt(l.subcolecao_id), semana: txt(l.semana), grupo,
+    artigoId: txt(l.artigo_id), nomeProvisorio: txt(l.nome_provisorio), criadoPor: txt(l.criado_por), criadoPorNome: txt(l.criado_por_nome),
+  };
+}
+
 // ───────────────────────────── leitura ─────────────────────────────
 async function buscarLancamentos(cliente: ClienteMural): Promise<LancamentoOpcao[]> {
   const { data, error } = await cliente.from("lancamento_opcoes").select("id, numero, nome").order("numero");
@@ -150,11 +170,11 @@ export async function buscarMural(cliente: ClienteMural, filtro: FiltroMural): P
   const ids = unicos(filtro.colecaoIds);
   const textos = unicos(filtro.textos);
   if (ids.length === 0 && textos.length === 0) {
-    return { colecoes: [], textos: [], subcolecoes: [], semanasSoltas: [], modelos: [], artigos: [], lancamentos: [], pedidos: [], resultados: [] };
+    return { colecoes: [], textos: [], subcolecoes: [], semanasSoltas: [], modelos: [], artigos: [], lancamentos: [], pedidos: [], resultados: [], vagas: [] };
   }
   const vazio = <T>(): Promise<T[]> => Promise.resolve([]);   // lista vazia PEDIDA (filtro sem ids/textos), nunca resposta de consulta que falhou
 
-  const [colecoes, subcolecoes, semanasSoltas, modelosPorId, modelosSoTexto, lancamentos, linhasPedidos, linhasResultados] = await Promise.all([
+  const [colecoes, subcolecoes, semanasSoltas, modelosPorId, modelosSoTexto, lancamentos, linhasPedidos, linhasResultados, linhasVagas] = await Promise.all([
     ids.length === 0 ? vazio<LinhaColecaoMural>()
       : paginada<LinhaColecaoMural>(() => cliente.from("colecoes").select(SELECT_COLECOES_MURAL).in("id", ids).order("nome").order("id")),
     ids.length === 0 ? vazio<LinhaSubcolecaoMural>()
@@ -174,15 +194,20 @@ export async function buscarMural(cliente: ClienteMural, filtro: FiltroMural): P
     paginada<Record<string, unknown>>(() => cliente.from("mural_pedidos_troca").select(COLUNAS_PEDIDO_TROCA).eq("status", "pendente").order("pedido_em").order("id")),
     // os resultados que quem pediu ainda não confirmou (o índice parcial por loja cobre o filtro): a peça fica verde ou vermelha até a confirmação
     paginada<Record<string, unknown>>(() => cliente.from("mural_pedidos_troca").select(COLUNAS_PEDIDO_TROCA).in("status", ["aprovado", "recusado"]).is("visto_em", null).order("pedido_em").order("id")),
+    // as vagas das coleções cadastradas (a coleção só em texto não tem id para a FK): a ordem estável é a da criação
+    ids.length === 0 ? vazio<Record<string, unknown>>()
+      : paginada<Record<string, unknown>>(() => cliente.from("mural_vagas").select(COLUNAS_VAGA).in("colecao_id", ids).order("criado_em").order("id")),
   ]);
+  const vagas = linhasVagas.map(vagaDaLinha);
 
   // Coleção só em texto: o filtro é pelo RÓTULO (texto aparado), no cliente — nunca `.in("colecao", …)` no banco.
   const escolhidos = new Set(textos);
   const doTexto = comRotuloColecaoLista(modelosSoTexto).filter((m) => m.colecao !== null && escolhidos.has(m.colecao));
   const modelos = [...comRotuloColecaoLista(modelosPorId), ...doTexto];
 
-  const artigos = await buscarArtigos(cliente, unicos(modelos.map((m) => artigoTecido1DoEmbed(m.modelo_tecidos))).sort());
-  return { colecoes, textos, subcolecoes, semanasSoltas, modelos, artigos, lancamentos, pedidos: linhasPedidos.map(pedidoDaLinha), resultados: linhasResultados.map(pedidoDaLinha) };
+  // os tecidos usados pelas peças (Tecido 1) e pelas vagas
+  const artigos = await buscarArtigos(cliente, unicos([...modelos.map((m) => artigoTecido1DoEmbed(m.modelo_tecidos)), ...vagas.map((v) => v.artigoId)]).sort());
+  return { colecoes, textos, subcolecoes, semanasSoltas, modelos, artigos, lancamentos, pedidos: linhasPedidos.map(pedidoDaLinha), resultados: linhasResultados.map(pedidoDaLinha), vagas };
 }
 
 /**
@@ -309,5 +334,9 @@ export function montarEntradaMural(bruto: BrutoMural, mostrarReprovados: boolean
     if (nome) artigos[a.id] = nome;
   }
 
-  return { colecoes, subcolecoes, cards, vagas: [], artigos, lancamentos: bruto.lancamentos, mostrarReprovados };
+  // as vagas só das coleções do filtro (o `organizarMural` mostra tudo o que recebe); `?? []` = cache de antes das vagas (a prévia recarrega este arquivo por HMR sem refazer o cache)
+  const colecaoIdsDoFiltro = new Set(colecoes.map((c) => c.id).filter((id): id is string => id !== null));
+  const vagas = (bruto.vagas ?? []).filter((v) => colecaoIdsDoFiltro.has(v.colecaoId));
+
+  return { colecoes, subcolecoes, cards, vagas, artigos, lancamentos: bruto.lancamentos, mostrarReprovados };
 }

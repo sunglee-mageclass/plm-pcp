@@ -5,7 +5,7 @@
 // sobre as linhas e fatiando por `range` — assim o teste vê o que a consulta realmente pediria ao banco.
 import { describe, it, expect } from "vitest";
 import {
-  COLUNAS_MURAL, COLUNAS_PEDIDO_TROCA, buscarMural, montarEntradaMural, opcoesDeColecao,
+  COLUNAS_MURAL, COLUNAS_PEDIDO_TROCA, COLUNAS_VAGA, buscarMural, montarEntradaMural, opcoesDeColecao,
   type BrutoMural, type ClienteMural, type LinhaModeloMural, type LinhaSubcolecaoMural,
 } from "@/lib/mural/consulta";
 import { EMBED_COLECAO } from "@/lib/colecao-rotulo";
@@ -69,7 +69,7 @@ function subcolecao(o: Partial<LinhaSubcolecaoMural> & { id: string }): LinhaSub
 function bruto(o: Partial<BrutoMural> = {}): BrutoMural {
   return {
     colecoes: [{ id: "c1", nome: "FALL 27", tipo: "poder_venda" }], textos: [], subcolecoes: [], semanasSoltas: [],
-    modelos: [], artigos: [], lancamentos: [], pedidos: [], resultados: [], ...o,
+    modelos: [], artigos: [], lancamentos: [], pedidos: [], resultados: [], vagas: [], ...o,
   };
 }
 
@@ -625,6 +625,109 @@ describe("buscarMural", () => {
 });
 
 // ───────────────────────────── opcoesDeColecao ─────────────────────────────
+// ───────────────────────────── vagas (Task 10; migration 20261231940000) ─────────────────────────────
+describe("vagas do Mural: leitura (Task 10)", () => {
+  const linhaVaga = (id: string, over: Record<string, unknown> = {}) => ({
+    id, tenant_id: "t1", colecao_id: "c1", subcolecao_id: "s1", semana: "2", grupo: "novidade", artigo_id: "art-9", nome_provisorio: null,
+    criado_por: "u1", criado_por_nome: "Ana", criado_em: "2026-12-22T10:00:00+00:00", ...over,
+  });
+  const COL = [{ id: "c1", nome: "FALL 27", tipo: "poder_venda" }];
+
+  it("lê mural_vagas das coleções do filtro: colunas fixas, .in(colecao_id) e ordem estável (criado_em, id)", async () => {
+    expect(COLUNAS_VAGA).toBe("id, colecao_id, subcolecao_id, semana, grupo, artigo_id, nome_provisorio, criado_por, criado_por_nome, criado_em");
+    const { cliente, chamadas } = clienteFalso({ colecoes: COL, mural_vagas: [linhaVaga("v1"), linhaVaga("v2", { colecao_id: "c-outra" })] });
+    const r = await buscarMural(cliente, FILTRO);
+    const q = chamadas.find((c) => c.tabela === "mural_vagas")!;
+    expect(q.select).toBe(COLUNAS_VAGA);
+    expect(q.filtros).toEqual([["in", "colecao_id", ["c1"]]]);
+    expect(q.ordens).toEqual(["criado_em", "id"]);
+    expect(q.range).toEqual([0, 999]);
+    expect(r.vagas).toEqual([
+      { id: "v1", colecaoId: "c1", subcolecaoId: "s1", semana: "2", grupo: "novidade", artigoId: "art-9", nomeProvisorio: null, criadoPor: "u1", criadoPorNome: "Ana" },
+    ]);
+  });
+
+  it("semana e nome aparados (vazio = null); subcoleção apagada (SET NULL) = null; repetição e nome provisório seguem o dado", async () => {
+    const { cliente } = clienteFalso({
+      colecoes: COL,
+      mural_vagas: [linhaVaga("v1", { semana: "  3 ", subcolecao_id: null, grupo: "repeticao", nome_provisorio: "  Vestido longo  " }), linhaVaga("v2", { semana: "", nome_provisorio: "   " })],
+    });
+    const r = await buscarMural(cliente, FILTRO);
+    expect(r.vagas[0]).toMatchObject({ id: "v1", semana: "3", subcolecaoId: null, grupo: "repeticao", nomeProvisorio: "Vestido longo" });
+    expect(r.vagas[1]).toMatchObject({ id: "v2", semana: null, nomeProvisorio: null });
+  });
+
+  it("o tecido da vaga entra na leitura dos artigos (a fila só com vaga mostra o nome, não 'Tecido sem nome')", async () => {
+    const { cliente, chamadas } = clienteFalso({
+      colecoes: COL,
+      modelos: [modelo({ id: "m1", modelo_tecidos: [{ artigo_id: "art-1", numero: 1, tipo: "tecido" }] }) as unknown as Linha],
+      mural_vagas: [linhaVaga("v1", { artigo_id: "art-9" }), linhaVaga("v2", { artigo_id: "art-1" })],
+      artigos: [{ id: "art-1", nome: "Algodão" }, { id: "art-9", nome: "Linho" }],
+    });
+    const r = await buscarMural(cliente, FILTRO);
+    expect(r.artigos.map((a) => a.id).sort()).toEqual(["art-1", "art-9"]);
+    expect(chamadas.find((c) => c.tabela === "artigos")!.filtros).toEqual([["in", "id", ["art-1", "art-9"]]]);
+    const e = montarEntradaMural(r, false);
+    expect(e.artigos).toEqual({ "art-1": "Algodão", "art-9": "Linho" });
+  });
+
+  it("só vagas, sem nenhum card: ainda pede os tecidos; sem vaga e sem card, nunca .in com lista vazia", async () => {
+    const so = clienteFalso({ colecoes: COL, mural_vagas: [linhaVaga("v1")], artigos: [{ id: "art-9", nome: "Linho" }] });
+    expect((await buscarMural(so.cliente, FILTRO)).artigos).toEqual([{ id: "art-9", nome: "Linho" }]);
+    const nada = clienteFalso({ colecoes: COL });
+    await buscarMural(nada.cliente, FILTRO);
+    expect(nada.chamadas.some((c) => c.tabela === "artigos")).toBe(false);
+  });
+
+  it("coleção só em TEXTO não tem vaga (sem id para a FK): não lê mural_vagas; filtro vazio também não", async () => {
+    const t = clienteFalso({ mural_vagas: [linhaVaga("v1")] });
+    const r = await buscarMural(t.cliente, { colecaoIds: [], textos: ["Verão 26"] });
+    expect(t.chamadas.some((c) => c.tabela === "mural_vagas")).toBe(false);
+    expect(r.vagas).toEqual([]);
+    const v = clienteFalso({});
+    expect((await buscarMural(v.cliente, { colecaoIds: [], textos: [] })).vagas).toEqual([]);
+  });
+
+  it("mais de 1.000 vagas: junta todas as páginas", async () => {
+    const vagas = Array.from({ length: 1250 }, (_, i) => linhaVaga(`v${i}`));
+    const { cliente, chamadas } = clienteFalso({ colecoes: COL, mural_vagas: vagas, artigos: [{ id: "art-9", nome: "Linho" }] });
+    const r = await buscarMural(cliente, FILTRO);
+    expect(r.vagas).toHaveLength(1250);
+    expect(chamadas.filter((c) => c.tabela === "mural_vagas").map((c) => c.range)).toEqual([[0, 999], [1000, 1999]]);
+  });
+
+  it("erro na leitura das vagas SOBE (nunca vira 'sem vagas'), e linha torta também (grupo desconhecido ou sem id)", async () => {
+    const f = clienteFalso({ colecoes: COL }, { mural_vagas: { message: "falha vagas" } });
+    await expect(buscarMural(f.cliente, FILTRO)).rejects.toMatchObject({ message: "falha vagas" });
+    for (const torta of [linhaVaga("v1", { grupo: "outro" }), linhaVaga("v1", { grupo: null }), linhaVaga("", {})]) {
+      const { cliente } = clienteFalso({ colecoes: COL, mural_vagas: [torta] });
+      await expect(buscarMural(cliente, FILTRO)).rejects.toThrow();
+    }
+  });
+
+  it("montarEntradaMural: as vagas vão para a entrada, só as das coleções do filtro; bruto de cache antigo (sem `vagas`) = lista vazia", () => {
+    const v = (id: string, colecaoId: string) => ({ id, colecaoId, subcolecaoId: null, semana: "1", grupo: "novidade" as const, artigoId: "art-9", nomeProvisorio: null, criadoPor: null, criadoPorNome: null });
+    const e = montarEntradaMural(bruto({ vagas: [v("v1", "c1"), v("v2", "c-fora")] }), false);
+    expect(e.vagas.map((x) => x.id)).toEqual(["v1"]);
+    const antigo = { ...bruto() } as Partial<BrutoMural>;
+    delete antigo.vagas;
+    expect(montarEntradaMural(antigo as BrutoMural, false).vagas).toEqual([]);
+  });
+
+  it("a vaga chega à fila certa pelo organizarMural (subcoleção pelo id; sem tecido nenhum nunca: a vaga sempre tem tecido)", async () => {
+    const { cliente } = clienteFalso({
+      colecoes: COL,
+      colecao_subcolecoes: [{ id: "s1", colecao_id: "c1", nome: "Cápsula", ordem: 1, semanas: [2], datas_semanas: {}, data_lancamento: null, colecao_semanas: [] }],
+      mural_vagas: [linhaVaga("v1"), linhaVaga("v2", { grupo: "repeticao" })],
+      artigos: [{ id: "art-9", nome: "Linho" }],
+    });
+    const faixas = organizarMural(montarEntradaMural(await buscarMural(cliente, FILTRO), false));
+    const bloco = faixas[0].paineis[0].blocos[0];
+    expect(bloco.novidades.filas.map((f) => [f.nome, f.vagas.map((x) => x.id)])).toEqual([["Linho", ["v1"]]]);
+    expect(bloco.repeticoes.filas.map((f) => [f.nome, f.vagas.map((x) => x.id)])).toEqual([["Linho", ["v2"]]]);
+  });
+});
+
 describe("opcoesDeColecao", () => {
   it("cadastradas (por nome, com tipo) e depois as só-texto (rótulo aparado, sem repetir)", async () => {
     const { cliente, chamadas } = clienteFalso({

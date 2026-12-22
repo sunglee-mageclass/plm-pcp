@@ -2,6 +2,8 @@
 // e os interruptores, e as faixas › painéis › lançamentos › filas › peças, numa janela com zoom e arrastar (Task 5; a vista é guardada por pessoa e por conjunto de coleções).
 // Clicar numa peça abre o painel lateral (Task 6); quem edita o Planejamento ganha nele a área "Mover para outro lançamento" (Task 15: pedido de troca, com o contorno amarelo na peça que tem
 // pedido pendente; Task 16C: vermelho/verde até quem pediu confirmar o resultado, que o painel mostra também para o leitor, só leitura). A aba "Aprovações" (Task 16) lista os pedidos da loja inteira e quem tem a seção "Aprovar troca de lançamento" aprova ou recusa; o nome da aba leva o número de pedidos esperando.
+// VAGAS (Task 10): o "+ vaga" no fim de cada fila de tecido (e um por grupo, com seletor de tecido), a vaga tracejada que vira card ("Deseja criar este card?" › "Card criado": Ficar no Mural ou Ir para o Plan. Tecido) e, na Repetição, o card base
+// (`MuralVagasHost`, `CriarCardDaVagaDialog`). Quem só vê o Planejamento VÊ as vagas, mas não abre, não exclui e não cria.
 // Quem edita também ARRASTA a peça até outro lançamento (Task 15B; D29–D32): o quadro entrega `pecas` ao hook do zoom, e soltar sobre um destino válido abre o `MuralTrocaDialog`.
 // Soltar fora de um lançamento (Task 16E): sobre o painel da subcoleção = essa subcoleção, sem lançamento; sobre a faixa da coleção = essa coleção, sem subcoleção e sem lançamento; fora de qualquer faixa = nada.
 // Cada peça escreve, abaixo da REF, a etapa dela no kanban de Desenvolvimento e nas Etapas PL (Task 16E; `useMuralEtapas`, `MuralEtapasPeca`); o painel lateral, que fica fora do Provider, as recebe por prop e escreve o nome inteiro.
@@ -14,6 +16,7 @@ import { MuralPecaSheet } from "@/components/mural/MuralPecaSheet";
 import { MuralQuadro, type EstadoQuadro } from "@/components/mural/MuralQuadro";
 import { MuralTrocaArea, MuralTrocaLeitura } from "@/components/mural/MuralTrocaArea";
 import { MuralTrocaDialog } from "@/components/mural/MuralTrocaDialog";
+import { MuralVagasHost } from "@/components/mural/MuralVagasHost";
 import { MuralEtapasContext } from "@/components/mural/mural-etapas-contexto";
 import { MuralTrocaContext, type MuralTroca } from "@/components/mural/mural-troca-contexto";
 import { useReadOnly } from "@/components/RequirePermission";
@@ -136,7 +139,10 @@ function AbaQuadro() {
       />
       <MuralEtapasContext.Provider value={etapas.etapas}>
         <MuralTrocaContext.Provider value={trocaNoQuadro}>
-          <MuralQuadro estado={estado} faixas={dados.faixas} mostrarDatas={mostrarDatas} chavePref={chaveVista} onAbrirPeca={abrirPeca} pecas={podePedir ? pecas : undefined} selecionadaId={aberta?.id ?? null} onTentarDeNovo={tentarDeNovo} />
+          {/* as VAGAS (Task 10): o contexto do quadro (quem edita + os 3 cliques) e os diálogos, fora da janela com zoom */}
+          <MuralVagasHost entrada={entrada} podeEditar={podePedir}>
+            <MuralQuadro estado={estado} faixas={dados.faixas} mostrarDatas={mostrarDatas} chavePref={chaveVista} onAbrirPeca={abrirPeca} pecas={podePedir ? pecas : undefined} selecionadaId={aberta?.id ?? null} onTentarDeNovo={tentarDeNovo} />
+          </MuralVagasHost>
         </MuralTrocaContext.Provider>
       </MuralEtapasContext.Provider>
       {entrada && <MuralPecaSheet card={aberta} entrada={entrada} onFechar={fecharPeca} rodape={rodape} etapas={etapas.etapas} />}

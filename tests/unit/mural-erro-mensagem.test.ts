@@ -122,3 +122,56 @@ describe("mensagemErro (Mural)", () => {
     }
   });
 });
+
+// ───────────────────────── Vagas (Task 10; migration 20261231940000) ─────────────────────────
+describe("mensagemMural — vagas (Task 10)", () => {
+  it("traduz os codigos do Mural", () => {
+    expect(mensagemMural("42501", "mural_sem_permissao_autor")).toBe("Só quem criou (ou um administrador) pode fazer isso.");
+    expect(mensagemMural("P0001", "mural_plano_vaga_indisponivel")).toBe("Essa vaga do Plan. Tecido não está mais livre. Escolha outra ou crie sem usar vaga do plano.");
+    expect(mensagemMural("P0001", "mural_vaga_invalida: artigo")).toBe("Esta vaga está sem tecido. Exclua a vaga e crie outra.");
+    expect(mensagemMural("P0001", "outro_erro")).toBeNull();
+  });
+
+  it("'mural_vaga_invalida' diz o motivo certo (o detalhe depois dos dois pontos) e o detalhe desconhecido cai numa frase geral", () => {
+    const esperado: Array<[string, string]> = [
+      ["colecao", "A coleção desta vaga não existe mais. Atualize o Mural."],
+      ["subcolecao", "A subcoleção desta vaga não existe mais. Atualize o Mural."],
+      ["artigo", "Esta vaga está sem tecido. Exclua a vaga e crie outra."],
+      ["semana", "O lançamento desta vaga não é válido. Atualize o Mural."],
+      ["nome", "O nome provisório da vaga aceita no máximo 200 caracteres."],
+      ["repeticao", "Uma vaga de Repetição não vira card novo: escolha o card base da repetição."],
+      ["novidade", "Uma vaga de Novidade vira card novo, não repetição. Atualize o Mural."],
+    ];
+    for (const [detalhe, texto] of esperado) expect(mensagemMural("P0001", `mural_vaga_invalida: ${detalhe}`), detalhe).toBe(texto);
+    expect(mensagemMural("P0001", "mural_vaga_invalida: card")).toMatch(/^Este card não serve para esta vaga/);
+    expect(mensagemMural("P0001", "mural_vaga_invalida: card")).toContain("A vaga continua no quadro.");
+    const geral = mensagemMural("P0001", "mural_vaga_invalida: grupo");
+    expect(geral).toBe("Não foi possível usar esta vaga. Atualize o Mural e tente de novo.");
+    expect(mensagemMural("P0001", "mural_vaga_invalida")).toBe(geral);
+    expect(mensagemMural("P0001", "mural_vaga_invalida: coisa_nova")).toBe(geral);
+  });
+
+  it("a vaga do plano sem permissão é 42501 (e só nesse código); a do plano indisponível é P0001", () => {
+    expect(mensagemMural("42501", "mural_plano_sem_permissao")).toBe("Você não pode usar vaga do Plan. Tecido (falta a permissão de editá-lo). Crie o card sem usar vaga do plano.");
+    expect(mensagemMural("P0001", "mural_plano_sem_permissao")).toBeNull();
+    expect(mensagemMural("42501", "mural_plano_vaga_indisponivel")).toBeNull();
+    expect(mensagemMural("42501", "mural_vaga_invalida: artigo")).toBeNull();
+  });
+
+  it("'nao_encontrado: mural_vaga' tem texto próprio (outra pessoa pode ter usado a vaga)", () => {
+    expect(TEXTOS_NAO_ENCONTRADO.mural_vaga).toBe("Esta vaga não existe mais (outra pessoa pode tê-la usado). Atualize o Mural.");
+    expect(mensagemErro(erro("P0002", "nao_encontrado: mural_vaga"))).toBe("Esta vaga não existe mais (outra pessoa pode tê-la usado). Atualize o Mural.");
+  });
+
+  it("mensagemErro usa os textos das vagas antes dos genéricos, e nenhum texto devolve o código cru", () => {
+    expect(mensagemErro(erro("P0001", "mural_vaga_invalida: artigo"))).toBe("Esta vaga está sem tecido. Exclua a vaga e crie outra.");
+    expect(mensagemErro(erro("P0001", "mural_plano_vaga_indisponivel"))).toBe(mensagemMural("P0001", "mural_plano_vaga_indisponivel"));
+    expect(mensagemErro(erro("42501", "mural_plano_sem_permissao"))).toBe(mensagemMural("42501", "mural_plano_sem_permissao"));
+    for (const d of ["colecao", "subcolecao", "artigo", "grupo", "semana", "nome", "repeticao", "novidade", "card"]) {
+      const t = mensagemMural("P0001", `mural_vaga_invalida: ${d}`);
+      expect(t, d).not.toBeNull();
+      expect(t, d).not.toContain("mural_");
+      expect(t, d).toMatch(/[ãáâéêíóôõúç]|\s/);
+    }
+  });
+});

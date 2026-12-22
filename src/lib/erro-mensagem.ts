@@ -637,6 +637,8 @@ export const TEXTOS_NAO_ENCONTRADO: Record<string, string> = {
   // [Mural, adesivos e fotos de referência; migration 20261231950000] `mural_excluir_adesivo`/`mural_salvar_adesivo` (adesivo apagado por outra pessoa ou de outra loja) e `mural_salvar_referencias` (foto subida já removida).
   mural_adesivo: "Este adesivo não existe mais (outra pessoa pode tê-lo apagado). Atualize o Mural.",
   mural_referencia: "Esta foto de referência não existe mais (outra pessoa pode tê-la removido). Atualize o Mural.",
+  // [Mural, vagas; migration 20261231940000] `mural_excluir_vaga`/`mural_vaga_virar_card`/`mural_vaga_concluir`: a vaga sumiu (outra pessoa a usou ou excluiu) ou é de outra loja.
+  mural_vaga: "Esta vaga não existe mais (outra pessoa pode tê-la usado). Atualize o Mural.",
 };
 export const TEXTO_OC_NUMERO_DUPLICADO = "Já existe uma OC com esse número nesta loja. Escolha outro número ou deixe em branco para gerar automaticamente.";
 export const TEXTO_NAO_ENCONTRADO_GENERICO = "Este registro não existe mais (outra pessoa pode tê-lo excluído). Recarregue a tela.";
@@ -1027,6 +1029,8 @@ export const MENSAGENS_MURAL_P0001: Record<string, string> = {
   mural_aparencia_invalida: "Não foi possível salvar a aparência: a coleção ou a subcoleção não existe mais, ou algum valor é inválido. Atualize o Mural.",
   mural_aparencia_duplicada: "Outra pessoa acabou de definir a aparência deste quadro. Atualize o Mural e tente de novo.",
   mural_referencias_arranjo_duplicado: "Outra pessoa acabou de organizar estas fotos. Atualize o Mural e tente de novo.",
+  // Vagas (20261231940000): a vaga do plano que já não está livre (outra pessoa a ocupou no Plan. Tecido no meio).
+  mural_plano_vaga_indisponivel: "Essa vaga do Plan. Tecido não está mais livre. Escolha outra ou crie sem usar vaga do plano.",
   // o inverso (`_down`) da migration deixa as RPCs recusando com este código
   mural_desativado: "O Mural está temporariamente bloqueado para edição. Tente de novo mais tarde.",
 };
@@ -1040,12 +1044,31 @@ export const MENSAGENS_MURAL_APROVAR: Record<string, string> = {
   mural_troca_destino_invalido: "O lançamento de destino não existe mais. Recuse este pedido.",
 };
 const TEXTO_MURAL_SEM_PERMISSAO_AUTOR = "Só quem criou (ou um administrador) pode fazer isso.";
+const TEXTO_MURAL_PLANO_SEM_PERMISSAO = "Você não pode usar vaga do Plan. Tecido (falta a permissão de editá-lo). Crie o card sem usar vaga do plano.";
+// `mural_vaga_invalida` chega com o MOTIVO depois dos dois pontos (`: artigo`, `: card`…; migration 20261231940000): cada motivo tem a sua frase; motivo novo ou ausente cai na geral.
+const TEXTO_MURAL_VAGA_INVALIDA_GERAL = "Não foi possível usar esta vaga. Atualize o Mural e tente de novo.";
+export const MENSAGENS_MURAL_VAGA_INVALIDA: Record<string, string> = {
+  colecao: "A coleção desta vaga não existe mais. Atualize o Mural.",
+  subcolecao: "A subcoleção desta vaga não existe mais. Atualize o Mural.",
+  artigo: "Esta vaga está sem tecido. Exclua a vaga e crie outra.",
+  semana: "O lançamento desta vaga não é válido. Atualize o Mural.",
+  nome: "O nome provisório da vaga aceita no máximo 200 caracteres.",
+  repeticao: "Uma vaga de Repetição não vira card novo: escolha o card base da repetição.",
+  novidade: "Uma vaga de Novidade vira card novo, não repetição. Atualize o Mural.",
+  // a repetição fica no quadro: o card base foi copiado, mas a cópia não é "deste lugar" (versão 2+, criada depois da vaga, mesma subcoleção e mesmo lançamento)
+  card: "Este card não serve para esta vaga: ele precisa ser uma cópia (versão 2 em diante) criada depois da vaga, na mesma subcoleção e no mesmo lançamento. A vaga continua no quadro.",
+};
 /** `leitor` = quem lê a recusa: `pedir` (padrão: quem pede ou cancela a troca) ou `aprovar` (quem decide o pedido na aba Aprovações: as 5 recusas de `MENSAGENS_MURAL_APROVAR` dizem a saída dele). */
 export function mensagemMural(code: string, msg: string, leitor: "pedir" | "aprovar" = "pedir"): string | null {
-  const codigo = /^(mural_[a-z_]+)\b/.exec(msg.trim())?.[1];
+  const achado = /^(mural_[a-z_]+)\b(?::\s*([a-z_]+))?/.exec(msg.trim());
+  const codigo = achado?.[1];
   if (!codigo) return null;
-  if (code === "42501") return codigo === "mural_sem_permissao_autor" ? TEXTO_MURAL_SEM_PERMISSAO_AUTOR : null;
+  if (code === "42501") return codigo === "mural_sem_permissao_autor" ? TEXTO_MURAL_SEM_PERMISSAO_AUTOR : codigo === "mural_plano_sem_permissao" ? TEXTO_MURAL_PLANO_SEM_PERMISSAO : null;
   if (code !== "P0001") return null;
+  if (codigo === "mural_vaga_invalida") {
+    const motivo = achado?.[2] ?? "";
+    return Object.prototype.hasOwnProperty.call(MENSAGENS_MURAL_VAGA_INVALIDA, motivo) ? MENSAGENS_MURAL_VAGA_INVALIDA[motivo] : TEXTO_MURAL_VAGA_INVALIDA_GERAL;
+  }
   if (leitor === "aprovar" && Object.prototype.hasOwnProperty.call(MENSAGENS_MURAL_APROVAR, codigo)) return MENSAGENS_MURAL_APROVAR[codigo];
   return Object.prototype.hasOwnProperty.call(MENSAGENS_MURAL_P0001, codigo) ? MENSAGENS_MURAL_P0001[codigo] : null;
 }

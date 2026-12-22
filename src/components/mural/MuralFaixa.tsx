@@ -22,7 +22,7 @@ export function MuralFaixa({ faixa, mostrarDatas, onAbrirPeca }: { faixa: FaixaM
         </p>
       ) : (
         <div className="flex items-start gap-4">
-          {faixa.paineis.map((p) => <MuralPainel key={p.chave} painel={p} mostrarDatas={mostrarDatas} onAbrirPeca={onAbrirPeca} />)}
+          {faixa.paineis.map((p) => <MuralPainel key={p.chave} painel={p} colecaoId={faixa.colecaoId} mostrarDatas={mostrarDatas} onAbrirPeca={onAbrirPeca} />)}
         </div>
       )}
     </section>
