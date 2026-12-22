@@ -1229,7 +1229,7 @@ export function useMuralAcoes(): {
 export function mensagemMural(code: string, msg: string): string | null;   // chamada de dentro de `mensagemErro`; código que não é do Mural = null
 ```
 
-Textos fixos: `AVISO_PEGA.lancada` = "Peça já lançada: não dá para trocar de lançamento."; `.lacrada` = "Peça lacrada: reabra o lacrado antes de pedir a troca de lançamento."; `.pendente` = "Esta peça já tem um pedido de troca esperando as estilistas.".
+Textos fixos: `AVISO_PEGA.lancada` = "Peça já lançada: não dá para trocar de lançamento."; `.lacrada` = "Peça lacrada: reabra o lacrado antes de pedir a troca de lançamento."; `.pendente` = "Esta peça já tem um pedido de troca esperando aprovação.".
 
 `destinosDeTroca` (D31): entra o bloco `tipo === "normal"` (tem `semana`) de faixa com `colecaoId` (D7), em painel `cadastrada` (`subcolecaoId` e `subcolecao` = id e nome do painel) ou `sem_subcolecao` (os dois `null`). **Ficam fora:** faixa só em texto, painel `nao_cadastrada` (tem `subcolecaoId` nulo igual ao "Sem subcoleção" e mandaria a peça para lá calada), blocos `sem_lancamento` e `fora_da_lista`. A chave do bloco nunca é lida como texto: o mapa é a única ponte chave → destino.
 
@@ -1269,7 +1269,7 @@ it("a leitura dos pedidos falha: o quadro mostra o erro com Tentar de novo (nunc
 // mural-erro-mensagem.test.ts
 it("traduz os codigos de troca do Mural", () => {
   expect(mensagemMural("P0001", "mural_troca_integracao")).toBe("Esta peça já foi enviada à Integração. Desfaça o envio antes de pedir a troca.");
-  expect(mensagemMural("P0001", "mural_troca_pendente_existe")).toBe("Esta peça já tem um pedido de troca esperando as estilistas.");
+  expect(mensagemMural("P0001", "mural_troca_pendente_existe")).toBe("Esta peça já tem um pedido de troca esperando aprovação.");
   expect(mensagemMural("P0001", "mural_troca_card_mudou")).toBe("O card mudou desde o pedido. Peça a troca de novo.");
   expect(mensagemMural("P0001", "mural_troca_destino_invalido")).toBe("O lançamento de destino não existe mais. Peça a troca de novo.");
   expect(mensagemMural("P0001", "mural_troca_lacrado")).toBe(AVISO_PEGA.lacrada);
