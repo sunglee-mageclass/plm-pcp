@@ -10,7 +10,7 @@ import { MuralEtapasContext } from "@/components/mural/mural-etapas-contexto";
 import { linhaDev, linhaPl } from "@/lib/mural/etapas";
 import type { MuralCard } from "@/lib/mural/tipos";
 
-const CLASSE = "block w-full line-clamp-2 break-words text-center text-[11px] leading-tight text-muted-foreground";
+const CLASSE = "w-full line-clamp-2 break-words text-center text-[11px] leading-tight text-muted-foreground";
 
 export function LinhasDeEtapa({ card }: { card: Pick<MuralCard, "lancado" | "statusDesenvolvimento" | "statusEtapaPl"> }) {
   const etapas = useContext(MuralEtapasContext);

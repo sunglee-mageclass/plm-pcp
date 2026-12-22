@@ -329,7 +329,7 @@
   --corvo-bico: oklch(0.76 0.13 70);
   --corvo-anel: var(--warning);
   /* Mural, pedido de troca esperando (escuro): o --warning cru passa de 3:1 mas é o MESMO amarelo da REF da peça (fica igual ao contorno). Misturado 80/20 em oklab com o par escuro dele (--warning-foreground),
-     como no tema claro, o contorno fica ainda âmbar, mais escuro que a REF (1,55:1 de diferença) e com 4,34:1 (pior caso: accent) a 5,5:1 contra as superfícies. Conferido por tests/unit/mural-pedido-contraste.test.ts. */
+     como no tema claro, o contorno fica ainda âmbar, mais escuro que a REF (1,55:1 de diferença) e com 4,34:1 (pior caso: accent) a 6,16:1 (fundo) contra as superfícies. Conferido por tests/unit/mural-pedido-contraste.test.ts. */
   --mural-pedido: color-mix(in oklab, var(--warning) 80%, var(--warning-foreground));
 }
 

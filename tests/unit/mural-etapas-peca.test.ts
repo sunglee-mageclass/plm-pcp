@@ -125,6 +125,7 @@ describe("Mural — as linhas de etapa da peça (Task 16E)", () => {
       const el = linha(tipo)!;
       expect(el.className, tipo).toContain("line-clamp-2");
       expect(el.className, tipo).not.toMatch(/\btruncate\b/);
+      expect(el.className, tipo).not.toMatch(/(^|\s)(block|inline|inline-block|flex|inline-flex)(\s|$)/);   // `line-clamp` é `display: -webkit-box`: outra utilidade de `display` na mesma classe pode vencer e desligar o corte (o happy-dom não aplica CSS: só a classe prova)
       expect(el.className, tipo).toContain("break-words");   // palavra comprida sem espaço quebra em vez de estourar a peça
       expect(el.className, tipo).toContain("text-[11px]");
       expect(el.className, tipo).toContain("text-muted-foreground");
