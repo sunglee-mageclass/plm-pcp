@@ -11,6 +11,7 @@ import { pedidoDaLinha, type PedidoTroca } from "@/lib/mural/troca";
  * Mural › aba Aprovações — a LEITURA dos pedidos de troca de lançamento de UM status. Desenho § 6.4; Task 16.
  * A aba lista TODOS os pedidos da loja (RLS de loja; nenhum filtro de coleção: ela não depende do filtro do quadro), do mais novo ao mais antigo, cada um com a peça embedada (foto, REF, nome).
  * O erro SOBE no `queryFn` (padrão Backend F1: refetch que falha mantém a última lista boa; 1ª carga com erro vira `erro` e a tela mostra "Tentar de novo" — nunca "Nenhum pedido").
+ * As colunas são as de `COLUNAS_PEDIDO_TROCA`, que desde a Task 16C trazem `visto_em` e `visto_por_nome`: Aprovados e Recusados dizem se quem pediu já confirmou o resultado.
  */
 export type StatusAbaPedidos = "pendente" | "aprovado" | "recusado";
 

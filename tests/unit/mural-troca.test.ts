@@ -7,7 +7,7 @@ import { LANCAMENTOS_PADRAO } from "@/lib/lancamentos-opcoes";
 import { organizarMural } from "@/lib/mural/organizar";
 import { dataHoraBrLocal } from "@/lib/mural/formatar";
 import {
-  AVISO_PEGA, AVISO_SEM_DATA_NO_DESTINO, destinosDeTroca, lugarDoPedido, mensagemDecisao, mesmoLugar, mudaColecao, pedidoDaLinha, pedidosPorModelo, pegaDaPeca,
+  AVISO_PEGA, AVISO_SEM_DATA_NO_DESTINO, SEM_RESULTADOS, destinosDeTroca, lugarDoPedido, mensagemDecisao, mesmoLugar, mudaColecao, pedidoDaLinha, pedidosPorModelo, pegaDaPeca, resultadosDoQuadro,
   type DestinoTroca, type PedidoTroca,
 } from "@/lib/mural/troca";
 import type { BlocoMural, EntradaMural, FaixaMural, MuralCard, PainelMural } from "@/lib/mural/tipos";
@@ -161,8 +161,18 @@ describe("pedidoDaLinha", () => {
       de: { colecaoId: null, colecao: "FALL 27", subcolecao: "A", semana: "1" },
       para: { colecaoId: "c2", colecao: "SPRING 27", subcolecaoId: "sB", subcolecao: "B", semana: "2" },
       motivo: "cliente pediu", status: "pendente", pedidoPor: "u1", pedidoPorNome: "Ana", pedidoEm: "2026-12-22T10:00:00+00:00",
-      decididoPorNome: null, decididoEm: null, motivoDecisao: null,
+      decididoPorNome: null, decididoEm: null, motivoDecisao: null, vistoEm: null, vistoPorNome: null,
     });
+  });
+
+  it("a confirmação do resultado (`visto_em`, `visto_por_nome`; Task 16C): lê as duas colunas; leitura sem elas (ou vazias) = nulos", () => {
+    const visto = pedidoDaLinha({ ...linha, status: "recusado", visto_em: "2026-12-22T11:00:00+00:00", visto_por_nome: "Ana" });
+    expect(visto.vistoEm).toBe("2026-12-22T11:00:00+00:00");
+    expect(visto.vistoPorNome).toBe("Ana");
+    const semColuna = pedidoDaLinha(linha);
+    expect([semColuna.vistoEm, semColuna.vistoPorNome]).toEqual([null, null]);
+    const vazio = pedidoDaLinha({ ...linha, visto_em: null, visto_por_nome: "  " });
+    expect([vazio.vistoEm, vazio.vistoPorNome]).toEqual([null, null]);
   });
 
   it("o id da coleção de ORIGEM (`de_colecao_id`) entra no `de`: a aba Aprovações compara coleção pelo id; sem ele (coleção só em texto, select antigo) fica null", () => {
@@ -280,5 +290,30 @@ describe("mensagemDecisao — o toast depois de decidir", () => {
     expect(mensagemDecisao(false, null)).toBe("Pedido de troca recusado.");
     expect(mensagemDecisao(false, "sem_data_no_destino")).toBe("Pedido de troca recusado.");
     expect(mensagemDecisao(true, "outra_coisa")).toBe("Troca aprovada.");
+  });
+});
+
+describe("resultadosDoQuadro (cor da peça, Task 16C)", () => {
+  const base = {
+    id: "p1", modelo_id: "k1", de_colecao_nome: "FALL 27", de_subcolecao_nome: "A", de_semana: "1",
+    para_colecao_id: "c1", para_colecao_nome: "FALL 27", para_subcolecao_id: "sB", para_subcolecao_nome: "B", para_semana: "2",
+    motivo: null, status: "aprovado", pedido_por: "u1", pedido_por_nome: "Ana", pedido_em: "2026-12-22T10:00:00+00:00",
+    decidido_por_nome: "Bia", decidido_em: "2026-12-22T10:30:00+00:00", motivo_decisao: null,
+  };
+
+  it("só aprovado e recusado entram (card → resultado); outro status não pinta peça nenhuma", () => {
+    const porModelo = pedidosPorModelo([
+      pedidoDaLinha({ ...base, id: "p1", modelo_id: "k1", status: "aprovado" }),
+      pedidoDaLinha({ ...base, id: "p2", modelo_id: "k2", status: "recusado", motivo_decisao: "fora do prazo" }),
+      pedidoDaLinha({ ...base, id: "p3", modelo_id: "k3", status: "pendente" }),
+      pedidoDaLinha({ ...base, id: "p4", modelo_id: "k4", status: "cancelado" }),
+    ]);
+    expect([...resultadosDoQuadro(porModelo)]).toEqual([["k1", "aprovado"], ["k2", "recusado"]]);
+  });
+
+  it("sem resultado devolve SEMPRE o mesmo mapa vazio (o contexto do quadro não muda à toa)", () => {
+    expect(resultadosDoQuadro({})).toBe(SEM_RESULTADOS);
+    expect(resultadosDoQuadro(pedidosPorModelo([pedidoDaLinha({ ...base, status: "pendente" })]))).toBe(SEM_RESULTADOS);
+    expect(SEM_RESULTADOS.size).toBe(0);
   });
 });

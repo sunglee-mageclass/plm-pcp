@@ -100,7 +100,7 @@ const linha = (over: Record<string, unknown> = {}) => ({
   de_colecao_id: "c1", de_colecao_nome: "FALL 27", de_subcolecao_nome: "Fall 1", de_semana: "1",
   para_colecao_id: "c1", para_colecao_nome: "FALL 27", para_subcolecao_id: "s2", para_subcolecao_nome: "Fall 2", para_semana: "1",
   motivo: "O tule estampado chega só no fim de janeiro.", status: "pendente", pedido_por: "u2", pedido_por_nome: "Carla",
-  pedido_em: "2026-12-21T08:40:00-03:00", decidido_por_nome: null, decidido_em: null, motivo_decisao: null, modelos: peca(), ...over,
+  pedido_em: "2026-12-21T08:40:00-03:00", decidido_por_nome: null, decidido_em: null, motivo_decisao: null, visto_em: null, visto_por_nome: null, modelos: peca(), ...over,
 });
 const aprovado = (over: Record<string, unknown> = {}) => linha({
   id: "p3", modelo_id: "k3", status: "aprovado", decidido_por_nome: "Ana (Estilo)", decidido_em: "2026-12-18T14:30:00-03:00", modelos: peca({ id: "k3", nome: "Blusa Lis", ref: "VC1530" }), ...over,
@@ -231,7 +231,7 @@ describe("Mural › Aprovações — aprovar", () => {
     act(() => { botaoDe("p1", "Aprovar a troca")!.click(); });
     await act(async () => { porTexto(confirmacao()!, "button", "Aprovar a troca")!.click(); });
     await tick();
-    expect(m.toast.error).toHaveBeenCalledWith("O card mudou desde o pedido. Peça a troca de novo.");
+    expect(m.toast.error).toHaveBeenCalledWith("O card mudou de lugar depois do pedido. Recuse este pedido.");   // quem APROVA lê a saída dele (Task 16C), não o 'peça a troca de novo' de quem pede
     expect(m.toast.success).not.toHaveBeenCalled();
     expect(botaoDe("p1", "Aprovar a troca")!.disabled).toBe(false);
     expect(botaoDe("p1", "Recusar")!.disabled).toBe(false);
@@ -410,6 +410,7 @@ describe("Mural › Aprovações — Esperando / Aprovados / Recusados", () => {
     expect(c.ordens).toEqual([["pedido_em", false], ["id", true]]);   // pedido_em desc + desempate estável para a paginação
     expect(c.select).toContain("modelos(id, nome, ref, ref_auto, versao, fotos_modelo, croqui_url, desenho_tecnico_url, fotos_referencia)");
     expect(c.select).toContain("de_colecao_id");
+    expect(c.select).toContain("visto_em, visto_por_nome");   // Task 16C: a aba diz se quem pediu já confirmou o resultado
   });
 
   it("Aprovados mostra quem aprovou e quando, e que a peça já está no novo lançamento; sem botões", async () => {
@@ -453,6 +454,122 @@ describe("Mural › Aprovações — Esperando / Aprovados / Recusados", () => {
 });
 
 // ───────────────────────── carga ─────────────────────────
+describe("Mural › Aprovações — o resultado foi confirmado por quem pediu? (Task 16C)", () => {
+  beforeEach(() => {
+    m.tabelas = {
+      mural_pedidos_troca: [
+        linha({ id: "p1" }),
+        aprovado({ id: "p3" }),
+        aprovado({ id: "p5", modelo_id: "k5", visto_em: "2026-12-19T10:15:00-03:00", visto_por_nome: "Carla", modelos: peca({ id: "k5", nome: "Saia Mar", ref: "VC1888" }) }),
+        recusado({ id: "p4" }),
+        recusado({ id: "p6", modelo_id: "k6", visto_em: "2026-12-20T16:45:00-03:00", visto_por_nome: "Carla", modelos: peca({ id: "k6", nome: "Short Sol", ref: "VC1999" }) }),
+        recusado({ id: "p7", modelo_id: "k7", visto_em: "2026-12-20T17:00:00-03:00", visto_por_nome: null, modelos: peca({ id: "k7", nome: "Calça Pó", ref: "VC2000" }) }),
+      ],
+    };
+  });
+  const confirmacaoDe = (id: string) => cartao(id)!.querySelector<HTMLElement>("[data-mural-pedido-confirmacao]");
+
+  it("Aprovados: 'Aguardando quem pediu confirmar' sem visto_em; 'Confirmado por <nome>' com ele", async () => {
+    await abrirAba();
+    act(() => { chip("Aprovados")!.click(); });
+    await esperar(() => cartao("p3") !== null);
+    expect(confirmacaoDe("p3")!.textContent).toBe("Aguardando quem pediu confirmar");
+    expect(confirmacaoDe("p3")!.getAttribute("data-mural-pedido-confirmacao")).toBe("aguardando");
+    expect(confirmacaoDe("p5")!.textContent).toBe(`Confirmado por Carla em ${emHoraLocal("2026-12-19T10:15:00-03:00")}`);
+    expect(confirmacaoDe("p5")!.getAttribute("data-mural-pedido-confirmacao")).toBe("confirmado");
+  });
+
+  it("Recusados: idem, e a data de confirmação decide (confirmado por pedido novo da peça, sem nome, não vira 'Aguardando')", async () => {
+    await abrirAba();
+    act(() => { chip("Recusados")!.click(); });
+    await esperar(() => cartao("p4") !== null);
+    expect(confirmacaoDe("p4")!.textContent).toBe("Aguardando quem pediu confirmar");
+    expect(confirmacaoDe("p6")!.textContent).toBe(`Confirmado por Carla em ${emHoraLocal("2026-12-20T16:45:00-03:00")}`);
+    expect(confirmacaoDe("p7")!.textContent).toBe(`Confirmado em ${emHoraLocal("2026-12-20T17:00:00-03:00")}`);
+    expect(confirmacaoDe("p7")!.getAttribute("data-mural-pedido-confirmacao")).toBe("confirmado");
+    expect(cartao("p4")!.textContent).toContain("Motivo da recusa: O fornecedor não entrega a tempo.");   // o motivo segue à mostra
+  });
+
+  it("Esperando não tem linha de confirmação (pendente não tem resultado)", async () => {
+    await abrirAba();
+    expect(cartao("p1")).not.toBeNull();
+    expect(confirmacaoDe("p1")).toBeNull();
+    expect(cartao("p1")!.textContent).not.toContain("confirm");
+  });
+});
+
+describe("Mural › Aprovações — a cor do estado na seta e na etiqueta 'para' (Task 16C)", () => {
+  beforeEach(() => {
+    m.tabelas = { mural_pedidos_troca: [linha({ id: "p1" }), aprovado({ id: "p3" }), recusado({ id: "p4" })] };
+  });
+  const cores = (id: string) => {
+    const seta = cartao(id)!.querySelector<SVGElement>('svg[aria-label="para"]')!;
+    const para = cartao(id)!.querySelector<HTMLElement>("[data-mural-pedido-para]")!;
+    return { seta: (seta as unknown as HTMLElement).style.color, fundo: para.style.backgroundColor, texto: para.style.color, classe: `${seta.getAttribute("class") ?? ""} ${para.className}` };
+  };
+
+  it("Esperando = amarelo, Aprovados = verde, Recusados = vermelho (tons semânticos do tema, texto legível); nada fica vermelho em todos", async () => {
+    await abrirAba();
+    expect(cores("p1")).toMatchObject({ seta: "var(--tone-warning-fg)", fundo: "var(--tone-warning-bg)", texto: "var(--tone-warning-fg)" });
+    act(() => { chip("Aprovados")!.click(); });
+    await esperar(() => cartao("p3") !== null);
+    expect(cores("p3")).toMatchObject({ seta: "var(--tone-success-fg)", fundo: "var(--tone-success-bg)", texto: "var(--tone-success-fg)" });
+    act(() => { chip("Recusados")!.click(); });
+    await esperar(() => cartao("p4") !== null);
+    expect(cores("p4")).toMatchObject({ seta: "var(--tone-danger-fg)", fundo: "var(--tone-danger-bg)", texto: "var(--tone-danger-fg)" });
+  });
+
+  it("a seta e a etiqueta não carregam mais o vermelho fixo (destructive) em todos os pedidos", async () => {
+    await abrirAba();
+    expect(cores("p1").classe).not.toContain("destructive");
+    act(() => { chip("Aprovados")!.click(); });
+    await esperar(() => cartao("p3") !== null);
+    expect(cores("p3").classe).not.toContain("destructive");
+  });
+});
+
+describe("Mural › Aprovações — a recusa do servidor ao APROVAR é lida por quem aprova (Task 16C)", () => {
+  const CASOS: Array<[string, string]> = [
+    ["mural_troca_lacrado", "A peça foi lacrada depois do pedido. Recuse o pedido ou peça para reabrirem o lacrado."],
+    ["mural_troca_lancado", "A peça já foi lançada. Recuse o pedido."],
+    ["mural_troca_integracao", "A peça foi enviada à Integração depois do pedido. Recuse o pedido ou desfaça o envio."],
+    ["mural_troca_card_mudou", "O card mudou de lugar depois do pedido. Recuse este pedido."],
+    ["mural_troca_destino_invalido", "O lançamento de destino não existe mais. Recuse este pedido."],
+  ];
+
+  it("cada um dos 5 códigos mostra a saída de quem aprova (recusar o pedido…), e o botão volta a valer", async () => {
+    await abrirAba();
+    for (const [codigo, texto] of CASOS) {
+      m.toast.error.mockReset();
+      m.rpc.mockResolvedValue({ data: null, error: { code: "P0001", message: codigo } });
+      act(() => { botaoDe("p1", "Aprovar a troca")!.click(); });
+      await act(async () => { porTexto(confirmacao()!, "button", "Aprovar a troca")!.click(); });
+      await tick();
+      expect(m.toast.error, codigo).toHaveBeenCalledWith(texto);
+      expect(botaoDe("p1", "Aprovar a troca")!.disabled, codigo).toBe(false);
+    }
+  });
+
+  it("os outros erros ao aprovar seguem como antes (o pedido que sumiu, o já decidido)", async () => {
+    await abrirAba();
+    m.rpc.mockResolvedValue({ data: null, error: { code: "P0001", message: "mural_troca_ja_decidida" } });
+    act(() => { botaoDe("p1", "Aprovar a troca")!.click(); });
+    await act(async () => { porTexto(confirmacao()!, "button", "Aprovar a troca")!.click(); });
+    await tick();
+    expect(m.toast.error).toHaveBeenCalledWith("Este pedido já foi decidido ou cancelado. Atualize o Mural.");
+  });
+
+  it("ao RECUSAR o texto é o de sempre (a recusa do servidor ao recusar nunca é 'peça lacrada')", async () => {
+    await abrirAba();
+    m.rpc.mockResolvedValue({ data: null, error: { code: "P0001", message: "mural_troca_ja_decidida" } });
+    act(() => { botaoDe("p1", "Recusar")!.click(); });
+    digitar(dialogo()!.querySelector("textarea")!, "sem prazo");
+    await act(async () => { porTexto(dialogo()!, "button", "Recusar pedido")!.click(); });
+    await tick();
+    expect(m.toast.error).toHaveBeenCalledWith("Este pedido já foi decidido ou cancelado. Atualize o Mural.");
+  });
+});
+
 describe("Mural › Aprovações — carga sem enganar", () => {
   it("carregando NÃO mostra 'Nenhum pedido' (nem 'Tentar de novo')", async () => {
     m.segurar = true;

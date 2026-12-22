@@ -4,7 +4,7 @@
  *  · `pegaDaPeca` — a peça pode sair do lugar? Vale para o formulário do painel (Task 15) e para o arrasto da peça (Task 15B): lançada › lacrada › com pedido › livre;
  *  · `destinosDeTroca` — quais blocos do quadro podem RECEBER a peça (D31). A chave do bloco nunca é lida como texto: o mapa chave → destino é a única ponte;
  *  · `mesmoLugar` — o destino é onde a peça já está? (a mesma comparação que o servidor faz: coleção pelo id, subcoleção e lançamento aparados);
- *  · `pedidoDaLinha`/`pedidosPorModelo` — a linha de `mural_pedidos_troca` como `PedidoTroca`, e o índice por card;
+ *  · `pedidoDaLinha`/`pedidosPorModelo` — a linha de `mural_pedidos_troca` como `PedidoTroca`, e o índice por card; `resultadosDoQuadro` — o resultado ainda não confirmado de cada card (cor da peça);
  *  · `lugarDoPedido`/`mudaColecao`/`mensagemDecisao` — o texto "de → para" do pedido (painel da peça e aba Aprovações) e o toast de quem aprova ou recusa (Task 16).
  * Nenhuma regra daqui decide nada sozinha: o servidor é a autoridade (`mural_pedir_troca` recusa lacrada, lançada, na Integração, destino igual e destino inexistente).
  */
@@ -25,6 +25,11 @@ export type PedidoTroca = {
   /** `timestamptz` CRU: quem mostra formata em HORA LOCAL (`dataHoraBrLocal`). */
   pedidoEm: string;
   decididoPorNome: string | null; decididoEm: string | null; motivoDecisao: string | null;
+  /**
+   * A CONFIRMAÇÃO do resultado (Task 16C; migration 970000): `vistoEm` nulo = quem pediu ainda não confirmou o resultado (aprovado ou recusado), e a peça segue verde/vermelha com o resultado
+   * no painel; preenchido = já confirmado (por `vistoPorNome`, ou pelo gatilho quando a MESMA pessoa pede uma troca nova da peça). Pendente e cancelado nunca são confirmados. Leitura sem a coluna = nulo.
+   */
+  vistoEm: string | null; vistoPorNome: string | null;
 };
 
 /** Um bloco de lançamento que pode receber peça. */
@@ -101,7 +106,7 @@ const txt = (v: unknown): string | null => (typeof v === "string" || typeof v ==
 export function pedidoDaLinha(linha: Record<string, unknown>): PedidoTroca {
   const status = STATUS.find((s) => s === linha.status);
   if (!status) throw new Error(`mural_pedidos_troca: status desconhecido (${String(linha.status)})`);
-  // `id` e `modelo_id` são a ponte do pedido com o card (borda vermelha, decidir, cancelar): linha sem eles (coluna renomeada, select encurtado) SOBE, em vez de virar o texto "undefined" calado
+  // `id` e `modelo_id` são a ponte do pedido com o card (contorno da peça, decidir, cancelar): linha sem eles (coluna renomeada, select encurtado) SOBE, em vez de virar o texto "undefined" calado
   if (!ehTexto(linha.id)) throw new Error("mural_pedidos_troca: linha sem id");
   if (!ehTexto(linha.modelo_id)) throw new Error("mural_pedidos_troca: linha sem modelo_id");
   return {
@@ -113,6 +118,7 @@ export function pedidoDaLinha(linha: Record<string, unknown>): PedidoTroca {
     },
     motivo: txt(linha.motivo), status, pedidoPor: txt(linha.pedido_por), pedidoPorNome: txt(linha.pedido_por_nome), pedidoEm: String(linha.pedido_em ?? ""),
     decididoPorNome: txt(linha.decidido_por_nome), decididoEm: txt(linha.decidido_em), motivoDecisao: txt(linha.motivo_decisao),
+    vistoEm: txt(linha.visto_em), vistoPorNome: txt(linha.visto_por_nome),
   };
 }
 
@@ -124,6 +130,24 @@ export function pedidosPorModelo(pedidos: readonly PedidoTroca[]): Record<string
   const porModelo: Record<string, PedidoTroca> = Object.create(null);
   for (const p of pedidos) porModelo[p.modeloId] = p;
   return porModelo;
+}
+
+/** O resultado de uma troca já decidida (aprovada ou recusada); pendente e cancelado não têm resultado. */
+export type ResultadoTroca = Extract<StatusPedidoTroca, "aprovado" | "recusado">;
+
+/** Nenhum resultado (o objeto é sempre o MESMO: o contexto do quadro não muda à toa enquanto nada carregou). */
+export const SEM_RESULTADOS: ReadonlyMap<string, ResultadoTroca> = new Map();
+
+/**
+ * Os resultados ainda NÃO confirmados, por `modelo_id` do card (a peça fica verde ou vermelha até quem pediu confirmar): do índice `pedidosPorModelo` só entra o que é aprovado ou recusado
+ * (qualquer outro status que viesse aqui não pinta peça nenhuma). Sem resultados devolve sempre o MESMO mapa vazio.
+ */
+export function resultadosDoQuadro(porModelo: Readonly<Record<string, PedidoTroca>>): ReadonlyMap<string, ResultadoTroca> {
+  const mapa = new Map<string, ResultadoTroca>();
+  for (const [modeloId, p] of Object.entries(porModelo)) {
+    if (p.status === "aprovado" || p.status === "recusado") mapa.set(modeloId, p.status);
+  }
+  return mapa.size === 0 ? SEM_RESULTADOS : mapa;
 }
 
 const NOME_SEM_SUBCOLECAO = "Sem subcoleção";

@@ -15,7 +15,7 @@ import { AVISO_PEGA, destinosDeTroca, type DestinoTroca } from "@/lib/mural/troc
 
 // ───────────────────────── mocks ─────────────────────────
 const m = vi.hoisted(() => ({
-  dados: { faixas: [] as unknown[], entrada: null as unknown, carregando: false, erro: false, tentarDeNovo: () => {}, pedidosPendentes: {} as Record<string, unknown> },
+  dados: { faixas: [] as unknown[], entrada: null as unknown, carregando: false, erro: false, tentarDeNovo: () => {}, pedidosPendentes: {} as Record<string, unknown>, resultadosTroca: {} as Record<string, unknown> },
   colecoes: { opcoes: null as unknown, carregando: false, erro: false, tentarDeNovo: () => {} },
   pref: { valor: [] as string[] },
   rpc: vi.fn(),

@@ -21,8 +21,11 @@
  *
  * Datas = texto `AAAA-MM-DD` como vêm do banco (nunca `new Date()`). `lacrado_em` (timestamptz) passa CRU: quem mostra formata em HORA LOCAL de quem olha (`diaMesLocal`).
  * Pedidos de troca de lançamento (Parte 3): `buscarMural` lê TODOS os pendentes da loja (`mural_pedidos_troca`, `status = 'pendente'`, sem filtro de coleção: o quadro só precisa saber quais cards
- * têm pedido), por `buscarTodas`, e o erro SOBE (sem eles o quadro desenharia peças sem a borda vermelha, calado). Entram no `BrutoMural` já como `PedidoTroca` (`pedidoDaLinha`: linha torta
+ * têm pedido), por `buscarTodas`, e o erro SOBE (sem eles o quadro desenharia peças sem o contorno amarelo, calado). Entram no `BrutoMural` já como `PedidoTroca` (`pedidoDaLinha`: linha torta
  * também sobe); o índice por card (`pedidosPorModelo`) é de quem usa (`useMuralDados`) e NÃO entra na `EntradaMural`.
+ * Os RESULTADOS NÃO CONFIRMADOS (Task 16C; migration 970000): numa 2ª consulta da loja inteira, `status IN ('aprovado','recusado') AND visto_em IS NULL` (o índice parcial
+ * `mural_pedidos_troca_nao_visto_idx` cobre; poucas linhas: só o que quem pediu ainda não confirmou). A peça fica verde (aprovado) ou vermelha (recusado) e o painel mostra o resultado até a confirmação.
+ * O erro dessa leitura SOBE também: sem ela o quadro esconderia, calado, o resultado que quem pediu espera.
  * Vagas (Parte 2), adesivos e referências ainda não existem: `vagas` sai vazia.
  */
 import { buscarTodas } from "@/lib/buscar-todas";
@@ -45,10 +48,13 @@ export const COLUNAS_MURAL =
   "lacrado, lacrado_em, lancado, data_lancamento, data_lancamento_real, data_desenho_tecnico, data_aprovacao, data_piloto1, " +
   "fotos_modelo, croqui_url, desenho_tecnico_url, fotos_referencia, modelo_tecidos(artigo_id, numero, tipo)";
 
-/** As colunas do pedido de troca: as da própria tabela (os nomes de coleção e subcoleção são o retrato do pedido; nada de embed, que não acharia coleção só em texto). */
+/**
+ * As colunas do pedido de troca: as da própria tabela (os nomes de coleção e subcoleção são o retrato do pedido; nada de embed, que não acharia coleção só em texto). `visto_em` e `visto_por_nome`
+ * (migration 970000, Task 16C): quando quem pediu confirmou o resultado, e quem foi. Banco sem a 970000 recusa a leitura: o site novo só vai depois do banco.
+ */
 export const COLUNAS_PEDIDO_TROCA =
   "id, modelo_id, de_colecao_nome, de_subcolecao_nome, de_semana, para_colecao_id, para_colecao_nome, para_subcolecao_id, para_subcolecao_nome, para_semana, " +
-  "motivo, status, pedido_por, pedido_por_nome, pedido_em, decidido_por_nome, decidido_em, motivo_decisao";
+  "motivo, status, pedido_por, pedido_por_nome, pedido_em, decidido_por_nome, decidido_em, motivo_decisao, visto_em, visto_por_nome";
 
 /** As colunas da coleção do quadro: o ano (`anos.ano`) e o mês (`meses.ordem`, 1..12) do CADASTRO vêm por embed e só ordenam a faixa quando nenhum lançamento tem data. */
 export const SELECT_COLECOES_MURAL = "id, nome, tipo, anos(ano), meses(ordem)";
@@ -88,13 +94,14 @@ export type LinhaModeloMural = {
 
 /**
  * O que `buscarMural` leu, sem decisão nenhuma. `textos` = o filtro de coleções só-texto (aparado, sem repetir). `pedidos` = os pedidos de troca PENDENTES da loja inteira (não só das coleções do
- * filtro), do mais antigo ao mais novo.
+ * filtro), do mais antigo ao mais novo. `resultados` = os pedidos APROVADOS ou RECUSADOS da loja inteira que quem pediu ainda não confirmou (`visto_em` nulo), do mais antigo ao mais novo.
  */
 export type BrutoMural = {
   colecoes: LinhaColecaoMural[]; textos: string[];
   subcolecoes: LinhaSubcolecaoMural[]; semanasSoltas: LinhaSemanaSolta[];
   modelos: LinhaModeloMural[]; artigos: Array<{ id: string; nome: string | null }>; lancamentos: LancamentoOpcao[];
   pedidos: PedidoTroca[];
+  resultados: PedidoTroca[];
 };
 
 // ───────────────────────────── utilitários ─────────────────────────────
@@ -143,11 +150,11 @@ export async function buscarMural(cliente: ClienteMural, filtro: FiltroMural): P
   const ids = unicos(filtro.colecaoIds);
   const textos = unicos(filtro.textos);
   if (ids.length === 0 && textos.length === 0) {
-    return { colecoes: [], textos: [], subcolecoes: [], semanasSoltas: [], modelos: [], artigos: [], lancamentos: [], pedidos: [] };
+    return { colecoes: [], textos: [], subcolecoes: [], semanasSoltas: [], modelos: [], artigos: [], lancamentos: [], pedidos: [], resultados: [] };
   }
   const vazio = <T>(): Promise<T[]> => Promise.resolve([]);   // lista vazia PEDIDA (filtro sem ids/textos), nunca resposta de consulta que falhou
 
-  const [colecoes, subcolecoes, semanasSoltas, modelosPorId, modelosSoTexto, lancamentos, linhasPedidos] = await Promise.all([
+  const [colecoes, subcolecoes, semanasSoltas, modelosPorId, modelosSoTexto, lancamentos, linhasPedidos, linhasResultados] = await Promise.all([
     ids.length === 0 ? vazio<LinhaColecaoMural>()
       : paginada<LinhaColecaoMural>(() => cliente.from("colecoes").select(SELECT_COLECOES_MURAL).in("id", ids).order("nome").order("id")),
     ids.length === 0 ? vazio<LinhaSubcolecaoMural>()
@@ -165,6 +172,8 @@ export async function buscarMural(cliente: ClienteMural, filtro: FiltroMural): P
     buscarLancamentos(cliente),
     // a loja inteira, só os pendentes: a RLS já isola a loja; o índice por (loja, status) cobre o filtro
     paginada<Record<string, unknown>>(() => cliente.from("mural_pedidos_troca").select(COLUNAS_PEDIDO_TROCA).eq("status", "pendente").order("pedido_em").order("id")),
+    // os resultados que quem pediu ainda não confirmou (o índice parcial por loja cobre o filtro): a peça fica verde ou vermelha até a confirmação
+    paginada<Record<string, unknown>>(() => cliente.from("mural_pedidos_troca").select(COLUNAS_PEDIDO_TROCA).in("status", ["aprovado", "recusado"]).is("visto_em", null).order("pedido_em").order("id")),
   ]);
 
   // Coleção só em texto: o filtro é pelo RÓTULO (texto aparado), no cliente — nunca `.in("colecao", …)` no banco.
@@ -173,7 +182,7 @@ export async function buscarMural(cliente: ClienteMural, filtro: FiltroMural): P
   const modelos = [...comRotuloColecaoLista(modelosPorId), ...doTexto];
 
   const artigos = await buscarArtigos(cliente, unicos(modelos.map((m) => artigoTecido1DoEmbed(m.modelo_tecidos))).sort());
-  return { colecoes, textos, subcolecoes, semanasSoltas, modelos, artigos, lancamentos, pedidos: linhasPedidos.map(pedidoDaLinha) };
+  return { colecoes, textos, subcolecoes, semanasSoltas, modelos, artigos, lancamentos, pedidos: linhasPedidos.map(pedidoDaLinha), resultados: linhasResultados.map(pedidoDaLinha) };
 }
 
 /**

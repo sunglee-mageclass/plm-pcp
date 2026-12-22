@@ -20,7 +20,8 @@ type Chamada = {
 };
 type Falha = { message: string; code?: string };
 
-function clienteFalso(dados: Record<string, Linha[]>, falhas: Record<string, Falha> = {}) {
+/** `falhaDaChamada` falha SÓ a consulta que casa (a tabela dos pedidos tem duas: pendentes e resultados; falhar a tabela inteira deixaria uma esconder a outra). */
+function clienteFalso(dados: Record<string, Linha[]>, falhas: Record<string, Falha> = {}, falhaDaChamada?: (c: Chamada) => Falha | undefined) {
   const chamadas: Chamada[] = [];
   const from = (tabela: string) => {
     const c: Chamada = { tabela, select: null, filtros: [], ordens: [], range: null };
@@ -33,7 +34,7 @@ function clienteFalso(dados: Record<string, Linha[]>, falhas: Record<string, Fal
       order(col: string) { c.ordens.push(col); return b; },
       range(de: number, ate: number) { c.range = [de, ate]; return b; },
       then(ok: (v: unknown) => unknown, ko: (e: unknown) => unknown) {
-        const falha = falhas[tabela];
+        const falha = falhas[tabela] ?? falhaDaChamada?.(c);
         if (falha) return Promise.resolve({ data: null, error: falha }).then(ok, ko);
         let rows = dados[tabela] ?? [];
         for (const [op, col, v] of c.filtros) {
@@ -68,7 +69,7 @@ function subcolecao(o: Partial<LinhaSubcolecaoMural> & { id: string }): LinhaSub
 function bruto(o: Partial<BrutoMural> = {}): BrutoMural {
   return {
     colecoes: [{ id: "c1", nome: "FALL 27", tipo: "poder_venda" }], textos: [], subcolecoes: [], semanasSoltas: [],
-    modelos: [], artigos: [], lancamentos: [], pedidos: [], ...o,
+    modelos: [], artigos: [], lancamentos: [], pedidos: [], resultados: [], ...o,
   };
 }
 
@@ -465,7 +466,7 @@ describe("buscarMural", () => {
     const { cliente, chamadas } = clienteFalso({});
     const r = await buscarMural(cliente, { colecaoIds: [], textos: ["  "] });
     expect(chamadas).toEqual([]);
-    expect(r).toMatchObject({ colecoes: [], modelos: [], subcolecoes: [], semanasSoltas: [], artigos: [], textos: [], pedidos: [] });
+    expect(r).toMatchObject({ colecoes: [], modelos: [], subcolecoes: [], semanasSoltas: [], artigos: [], textos: [], pedidos: [], resultados: [] });
   });
 
   it("erro em qualquer consulta é lançado (não vira lista vazia)", async () => {
@@ -521,10 +522,81 @@ describe("buscarMural", () => {
   it("pedidos de troca: o select traz os nomes das colunas do próprio pedido (sem embed), e sem pedido o quadro vem com lista vazia", async () => {
     expect(COLUNAS_PEDIDO_TROCA).toBe(
       "id, modelo_id, de_colecao_nome, de_subcolecao_nome, de_semana, para_colecao_id, para_colecao_nome, para_subcolecao_id, para_subcolecao_nome, para_semana, " +
-      "motivo, status, pedido_por, pedido_por_nome, pedido_em, decidido_por_nome, decidido_em, motivo_decisao",
+      "motivo, status, pedido_por, pedido_por_nome, pedido_em, decidido_por_nome, decidido_em, motivo_decisao, visto_em, visto_por_nome",
     );
     const { cliente } = clienteFalso({ colecoes: [{ id: "c1", nome: "FALL 27", tipo: "poder_venda" }] });
-    expect((await buscarMural(cliente, FILTRO)).pedidos).toEqual([]);
+    const r = await buscarMural(cliente, FILTRO);
+    expect(r.pedidos).toEqual([]);
+    expect(r.resultados).toEqual([]);
+  });
+
+  describe("resultados de troca ainda NÃO confirmados (Task 16C)", () => {
+    const linha = (id: string, modelo: string, status: string, over: Record<string, unknown> = {}) => ({
+      id, modelo_id: modelo, de_colecao_nome: "FALL 27", de_subcolecao_nome: "A", de_semana: "1",
+      para_colecao_id: "c1", para_colecao_nome: "FALL 27", para_subcolecao_id: "sB", para_subcolecao_nome: "B", para_semana: "2",
+      motivo: null, status, pedido_por: "u1", pedido_por_nome: "Ana", pedido_em: "2026-12-22T10:00:00+00:00",
+      decidido_por_nome: "Bia", decidido_em: "2026-12-22T11:00:00+00:00", motivo_decisao: null, visto_em: null, visto_por_nome: null, ...over,
+    });
+    const COLECOES = [{ id: "c1", nome: "FALL 27", tipo: "poder_venda" }];
+
+    it("lê os pendentes E os resultados não confirmados: aprovado e recusado com visto_em nulo; o já confirmado, o pendente e o cancelado ficam de fora dos resultados", async () => {
+      const { cliente, chamadas } = clienteFalso({
+        colecoes: COLECOES,
+        mural_pedidos_troca: [
+          linha("p1", "k1", "pendente"),
+          linha("p2", "k2", "aprovado"),
+          linha("p3", "k3", "recusado", { motivo_decisao: "fora do prazo", pedido_em: "2026-12-22T09:00:00+00:00" }),
+          linha("p4", "k4", "aprovado", { visto_em: "2026-12-22T12:00:00+00:00", visto_por_nome: "Ana" }),   // já confirmado
+          linha("p5", "k5", "cancelado"),
+        ],
+      });
+      const r = await buscarMural(cliente, FILTRO);
+      expect(r.pedidos.map((p) => p.id)).toEqual(["p1"]);
+      expect(r.resultados.map((p) => [p.id, p.status])).toEqual([["p2", "aprovado"], ["p3", "recusado"]]);
+      expect(r.resultados[1]).toMatchObject({ modeloId: "k3", motivoDecisao: "fora do prazo", decididoPorNome: "Bia", vistoEm: null, vistoPorNome: null });
+      // duas consultas à tabela, a dos pendentes primeiro e a dos resultados com os filtros certos (loja inteira: nenhum filtro de coleção)
+      const q = chamadas.filter((c) => c.tabela === "mural_pedidos_troca");
+      expect(q).toHaveLength(2);
+      expect(q[1].select).toBe(COLUNAS_PEDIDO_TROCA);
+      expect(q[1].filtros).toEqual([["in", "status", ["aprovado", "recusado"]], ["is", "visto_em", null]]);
+      expect(q[1].ordens.at(-1)).toBe("id");
+      expect(q[1].range).toEqual([0, 999]);
+    });
+
+    it("os resultados por card (`pedidosPorModelo`): o mais recente da lista vale", async () => {
+      const { cliente } = clienteFalso({
+        colecoes: COLECOES,
+        mural_pedidos_troca: [
+          linha("p1", "k1", "recusado", { pedido_em: "2026-12-20T10:00:00+00:00" }),
+          linha("p2", "k1", "aprovado", { pedido_em: "2026-12-22T10:00:00+00:00" }),
+        ],
+      });
+      const r = await buscarMural(cliente, FILTRO);
+      const porModelo = pedidosPorModelo(r.resultados);
+      expect(Object.keys(porModelo)).toEqual(["k1"]);
+      expect(porModelo.k1).toMatchObject({ id: "p2", status: "aprovado" });
+    });
+
+    it("o erro da leitura dos RESULTADOS sobe (erro de carga; nunca o quadro sem as cores, calado), mesmo com a dos pendentes boa", async () => {
+      const { cliente } = clienteFalso(
+        { colecoes: COLECOES, mural_pedidos_troca: [linha("p1", "k1", "pendente")] }, {},
+        (c) => (c.tabela === "mural_pedidos_troca" && c.filtros.some(([, col]) => col === "visto_em") ? { message: "falha nos resultados", code: "42703" } : undefined),
+      );
+      await expect(buscarMural(cliente, FILTRO)).rejects.toMatchObject({ message: "falha nos resultados" });
+    });
+
+    it("o erro da leitura dos PENDENTES continua subindo com a dos resultados boa", async () => {
+      const { cliente } = clienteFalso(
+        { colecoes: COLECOES }, {},
+        (c) => (c.tabela === "mural_pedidos_troca" && c.filtros.some(([op, col]) => op === "eq" && col === "status") ? { message: "falha nos pendentes" } : undefined),
+      );
+      await expect(buscarMural(cliente, FILTRO)).rejects.toMatchObject({ message: "falha nos pendentes" });
+    });
+
+    it("linha torta de resultado (status que não existe) sobe como erro", async () => {
+      const { cliente } = clienteFalso({ colecoes: COLECOES, mural_pedidos_troca: [linha("p1", "k1", "aprovado", { id: "" })] });
+      await expect(buscarMural(cliente, FILTRO)).rejects.toThrow(/sem id/);
+    });
   });
 
   it("lancamento_opcoes ausente no banco (42P01) = padrão 1..5; outro erro sobe", async () => {

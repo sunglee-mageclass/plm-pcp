@@ -1,20 +1,24 @@
 // Mural — a PEÇA (um card do Planejamento no quadro). Desenho § 5.3: foto pela hierarquia (fonte no canto inferior direito), tag de origem INT/PA/PI no canto superior
-// esquerdo, REF em destaque amarelo, "Lanç. dd/mm" (a data REAL vence a prevista e leva o selo "real"), "Lacre dd/mm" ou "sem lacre", selo ↻ vN nas repetições e
-// borda vermelha quando há pedido de troca pendente, borda azul (primary) quando é a peça aberta no painel lateral.
+// esquerdo, REF em destaque amarelo, "Lanç. dd/mm" (a data REAL vence a prevista e leva o selo "real"), "Lacre dd/mm" ou "sem lacre", selo ↻ vN nas repetições e o CONTORNO do pedido de troca
+// de lançamento (pedido do dono, 22/dez): pendente = AMARELO (`border-warning`), recusado = VERMELHO (`border-destructive`), aprovado = VERDE (`border-success`), nenhum = `border-border`.
+// Recusado/aprovado ficam até quem pediu confirmar o resultado (Task 16C); o pedido pendente vence o resultado antigo (na cor; o painel mostra os dois). Peça LACRADA: borda ESQUERDA mais grossa e verde (`border-l-4 border-l-success`,
+// somada ao contorno de cima); a peça aberta no painel lateral pinta TODAS as bordas de azul (`primary`), a esquerda grossa da lacrada também. Só tokens (nada de cor solta): ui-edicao.md.
 // Fluxo normal (flex): a peça nunca é posicionada na mão no quadro. Só os selos (tag, ↻ vN) sobrepõem a PRÓPRIA peça.
 import { MuralFoto } from "@/components/mural/MuralFoto";
 import { MURAL_TAG, TONE_BG, TONE_FG } from "@/lib/chart-colors";
 import { diaMes, diaMesLocal } from "@/lib/mural/formatar";
 import type { MuralCard } from "@/lib/mural/tipos";
-import type { Pega } from "@/lib/mural/troca";
+import type { Pega, ResultadoTroca } from "@/lib/mural/troca";
 import { cn } from "@/lib/utils";
 
 export type MuralPecaProps = {
   card: MuralCard;
   /** Mostra "Lanç." e "Lacre" (interruptor "Mostrar datas nas peças" do cabeçalho). */
   mostrarDatas: boolean;
-  /** Existe pedido de troca de lançamento pendente para esta peça (Parte 3): borda vermelha. */
+  /** Existe pedido de troca de lançamento pendente para esta peça (Parte 3): contorno amarelo. Vence `resultado`. */
   pendente?: boolean;
+  /** O resultado da última troca ainda NÃO confirmado por quem pediu (Task 16C): `aprovado` = contorno verde, `recusado` = vermelho. */
+  resultado?: ResultadoTroca;
   /**
    * Esta peça pode ser ARRASTADA para pedir a troca de lançamento (Task 15B)? Só quem edita o Planejamento recebe a prop; escreve `data-mural-pega` no botão, a marca que o `useVistaQuadro`
    * lê ("isto não é fundo do quadro"). Sem a prop, sem o atributo: arrastar sobre a peça move o quadro, como sempre.
@@ -30,12 +34,20 @@ function textoDoLacre(card: MuralCard): string {
   return card.lacrado ? "Lacrado" : "sem lacre";
 }
 
-export function MuralPeca({ card, mostrarDatas, pendente = false, pega, onAbrir }: MuralPecaProps) {
+/** O contorno e o texto de leitor de tela de cada estado da troca; a peça mostra UM só: pendente › recusado/aprovado (a cor do pedido novo vale mais que a do resultado antigo). */
+const TROCA_DA_PECA = {
+  pendente: { contorno: "border-warning", aria: ", com pedido de troca pendente" },
+  recusado: { contorno: "border-destructive", aria: ", troca recusada" },
+  aprovado: { contorno: "border-success", aria: ", troca aprovada" },
+} as const;
+
+export function MuralPeca({ card, mostrarDatas, pendente = false, resultado, pega, onAbrir }: MuralPecaProps) {
   const tag = MURAL_TAG[card.origem];
   const real = diaMes(card.dataLancamentoReal);
   const lancamento = real ?? diaMes(card.dataLancamento);
   const repeticao = Number.isFinite(card.versao) && card.versao >= 2;
   const nome = card.ref ? `${card.nome} (REF ${card.ref})` : card.nome;
+  const troca = pendente ? TROCA_DA_PECA.pendente : resultado ? TROCA_DA_PECA[resultado] : null;
 
   return (
     <button
@@ -43,7 +55,7 @@ export function MuralPeca({ card, mostrarDatas, pendente = false, pega, onAbrir 
       data-mural-peca={card.id}
       data-mural-pega={pega}
       title={nome}
-      aria-label={`${nome}, ${tag.sigla}${pendente ? ", com pedido de troca pendente" : ""}`}
+      aria-label={`${nome}, ${tag.sigla}${troca?.aria ?? ""}`}
       onClick={() => onAbrir?.(card)}
       className={cn(
         "relative flex w-20 shrink-0 flex-col gap-0.5 rounded-md border-2 bg-card p-0.5 text-left shadow-sm transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
@@ -51,7 +63,9 @@ export function MuralPeca({ card, mostrarDatas, pendente = false, pega, onAbrir 
         "data-[selecionada=true]:border-primary",
         // peça na mão (arrasto): a sombra segue o ponteiro e a de origem fica apagada; a marca é posta direto no DOM pelo hook (nada é redesenhado)
         "data-[mural-arrastando=true]:opacity-40",
-        pendente ? "border-destructive" : "border-border",
+        troca?.contorno ?? "border-border",
+        // peça lacrada: a borda ESQUERDA fica mais grossa e verde (depois do contorno: o `cn` descarta a cor da esquerda se uma cor de contorno viesse depois dela)
+        card.lacrado && "border-l-4 border-l-success",
       )}
     >
       <span className="relative block aspect-[3/4] w-full overflow-hidden rounded">

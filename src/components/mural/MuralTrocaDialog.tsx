@@ -2,7 +2,7 @@
 // É uma CONFIRMAÇÃO de criar um pedido, então é Dialog (`docs/regras/ui-edicao.md`: criar/confirmar = Dialog; editar registro = Sheet). Mostra a peça, "De → Para" (a coleção só quando
 // muda) e pede o motivo (opcional); a peça NÃO muda de lugar na hora: só depois que alguém com a seção "Aprovar troca de lançamento" aprovar.
 //  · O destino vem pronto do quadro (`DestinoTroca`, de `destinosDeTroca`); a chave do bloco nunca é lida como texto.
-//  · Enviar → `mural_pedir_troca` (`useMuralAcoes().pedirTroca`). Sucesso: toast e fecha (a peça ganha a borda vermelha pela releitura). Erro: toast com o texto em PT e o Dialog CONTINUA
+//  · Enviar → `mural_pedir_troca` (`useMuralAcoes().pedirTroca`). Sucesso: toast e fecha (a peça ganha o contorno amarelo pela releitura). Erro: toast com o texto em PT e o Dialog CONTINUA
 //    aberto — é aqui que aparece a recusa do servidor (lacrada, lançada, Integração, destino que sumiu; D17).
 //  · Montagem condicional (`card` e `destino` nulos = nada montado): cada soltura nasce com o motivo limpo.
 import { useRef, useState } from "react";

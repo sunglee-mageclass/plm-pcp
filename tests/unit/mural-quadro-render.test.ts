@@ -16,7 +16,7 @@ import type { EntradaMural, FaixaMural, MuralCard, MuralColecao, MuralSubcolecao
 // ───────────────────────── mocks ─────────────────────────
 const m = vi.hoisted(() => ({
   assinadas: [] as Array<[string | null | undefined, string | undefined]>,
-  dados: { faixas: [] as unknown[], entrada: null as unknown, carregando: false, erro: false, tentarDeNovo: () => {}, pedidosPendentes: {} as Record<string, unknown> },
+  dados: { faixas: [] as unknown[], entrada: null as unknown, carregando: false, erro: false, tentarDeNovo: () => {}, pedidosPendentes: {} as Record<string, unknown>, resultadosTroca: {} as Record<string, unknown> },
   chamadasDados: [] as Array<[unknown, boolean, unknown]>,
   colecoes: { opcoes: null as unknown, carregando: false, erro: false, tentarDeNovo: () => {} },
   pref: { valor: [] as string[], gravacoes: [] as string[][], chamadas: [] as string[][] },
@@ -305,11 +305,12 @@ describe("Mural — peça: datas e selos", () => {
     expect(tag.getAttribute("style")).toContain("var(--mural-tag-pa)");
   });
 
-  it("borda vermelha só quando há pedido pendente; clicar abre (devolve o card)", () => {
+  it("contorno amarelo só quando há pedido pendente; clicar abre (devolve o card)", () => {
     const abertos: string[] = [];
     montar(createElement(MuralPeca, { card: card(), mostrarDatas: true, pendente: true, onAbrir: (c: MuralCard) => abertos.push(c.id) }));
     const botao = container!.querySelector("button[data-mural-peca]") as HTMLButtonElement;
-    expect(botao.className).toContain("border-destructive");
+    expect(botao.className).toContain("border-warning");
+    expect(botao.className).not.toContain("border-destructive");
     act(() => { botao.click(); });
     expect(abertos).toEqual(["k1"]);
   });
@@ -317,7 +318,17 @@ describe("Mural — peça: datas e selos", () => {
   it("sem pedido pendente a borda é a comum", () => {
     montar(createElement(MuralPeca, { card: card(), mostrarDatas: true }));
     const botao = container!.querySelector("button[data-mural-peca]") as HTMLButtonElement;
-    expect(botao.className).not.toContain("border-destructive");
+    expect(botao.className).toContain("border-border");
+    expect(botao.className).not.toMatch(/border-(warning|destructive|success)\b/);
+  });
+
+  it("resultado não confirmado: recusado = vermelho, aprovado = verde (a peça sozinha, por prop); pendente vence o resultado", () => {
+    montar(createElement(MuralPeca, { card: card(), mostrarDatas: true, resultado: "recusado" }));
+    expect((container!.querySelector("button[data-mural-peca]") as HTMLButtonElement).className).toContain("border-destructive");
+    act(() => { root!.render(createElement(MuralPeca, { card: card(), mostrarDatas: true, resultado: "aprovado" })); });
+    expect((container!.querySelector("button[data-mural-peca]") as HTMLButtonElement).className).toContain("border-success");
+    act(() => { root!.render(createElement(MuralPeca, { card: card(), mostrarDatas: true, resultado: "aprovado", pendente: true })); });
+    expect((container!.querySelector("button[data-mural-peca]") as HTMLButtonElement).className).toContain("border-warning");
   });
 });
 

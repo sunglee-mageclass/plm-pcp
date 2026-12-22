@@ -106,8 +106,8 @@ let root: Root | null = null;
 let container: HTMLElement | null = null;
 const aberturas: string[] = [];
 const pecas = { destinoValido: vi.fn<(k: string) => boolean>(), aoSoltar: vi.fn<(id: string, k: string) => void>(), aoAvisar: vi.fn<(p: string) => void>() };
-const CTX_EDITOR = { pendentes: new Set<string>(), podePedir: true };
-const CTX_LEITOR = { pendentes: new Set<string>(), podePedir: false };
+const CTX_EDITOR = { pendentes: new Set<string>(), resultados: new Map<string, "aprovado" | "recusado">(), podePedir: true };
+const CTX_LEITOR = { pendentes: new Set<string>(), resultados: new Map<string, "aprovado" | "recusado">(), podePedir: false };
 function props(over: Record<string, unknown> = {}) {
   return { estado: "pronto", faixas: FAIXAS, mostrarDatas: true, chavePref: CHAVE, pecas, onAbrirPeca: (c: MuralCard) => { aberturas.push(c.id); }, onTentarDeNovo: () => {}, ...over };
 }

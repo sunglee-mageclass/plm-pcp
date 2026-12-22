@@ -7,6 +7,9 @@
 //    e um `ref` segura o clique duplo no mesmo instante. Se o servidor recusar, a trava solta e o texto em PT-BR vai para o toast (`mensagemErro`).
 //  · Carga sem enganar: carregando, erro (com "Tentar de novo") e lista vazia de verdade são estados diferentes; "Nenhum pedido nesta aba." só aparece com a leitura concluída.
 //  · A foto é a da hierarquia (`MuralFoto` ← `useFotoUrl` ← `fotoPrincipal`): esta tela nunca escolhe foto.
+//  · Cor do estado (Task 16C), a mesma da peça no quadro: a seta e a etiqueta "para" são AMARELAS no Esperando, VERDES nos Aprovados e VERMELHAS nos Recusados (tons semânticos `TONE_BG/TONE_FG`,
+//    texto legível; o estado também vem escrito, nunca só a cor). Aprovados e Recusados dizem se quem pediu já CONFIRMOU o resultado ("Confirmado por …") ou se ainda se espera por ele.
+//  · A recusa do servidor ao APROVAR é lida por quem aprova: o texto diz a saída dele (recusar o pedido…), e não o "peça de novo" de quem pede (`mensagemErroAoAprovar`).
 import { useRef, useState } from "react";
 import { ArrowRight, CheckCircle2, WifiOff, XCircle } from "lucide-react";
 import { toast } from "sonner";
@@ -23,11 +26,12 @@ import { useAuth } from "@/hooks/useAuth";
 import { useLancamentoOpcoes } from "@/hooks/useLancamentoOpcoes";
 import { useMuralAcoes } from "@/hooks/useMuralAcoes";
 import { useMuralPedidos, type PedidoComPeca, type StatusAbaPedidos } from "@/hooks/useMuralPedidos";
-import { mensagemErro } from "@/lib/erro-mensagem";
+import { TONE_BG, TONE_FG, type Tone } from "@/lib/chart-colors";
+import { mensagemErro, mensagemErroAoAprovar } from "@/lib/erro-mensagem";
 import type { LancamentoOpcao } from "@/lib/lancamentos-opcoes";
 import { dataHoraBrLocal } from "@/lib/mural/formatar";
 import { CHAVE_APROVAR_TROCA } from "@/lib/mural/tipos";
-import { lugarDoPedido, mensagemDecisao, mudaColecao } from "@/lib/mural/troca";
+import { lugarDoPedido, mensagemDecisao, mudaColecao, type StatusPedidoTroca } from "@/lib/mural/troca";
 
 const MAX_MOTIVO = 500;
 const ABAS: ReadonlyArray<{ status: StatusAbaPedidos; rotulo: string }> = [
@@ -35,6 +39,8 @@ const ABAS: ReadonlyArray<{ status: StatusAbaPedidos; rotulo: string }> = [
   { status: "aprovado", rotulo: "Aprovados" },
   { status: "recusado", rotulo: "Recusados" },
 ];
+/** O tom de cada estado do pedido: o mesmo par amarelo/verde/vermelho do contorno da peça no quadro (pendente, aprovado, recusado). */
+const TOM_DO_PEDIDO: Partial<Record<StatusPedidoTroca, Tone>> = { pendente: "warning", aprovado: "success", recusado: "danger" };
 const TEXTO_SEM_PERMISSAO = 'Só quem tem a permissão "Aprovar troca de lançamento" vê os botões Aprovar e Recusar.';
 
 /** O "de" e o "para" do pedido em uma linha cada; a coleção só aparece quando ela muda. */
@@ -62,6 +68,10 @@ function Cartao({ item, lancamentos, podeDecidir, travado, jaDecidido, onAprovar
   const { de, para } = lugaresDoPedido(item, lancamentos);
   const nome = peca?.nome.trim() || "Peça indisponível";
   const ref = peca?.ref ?? null;
+  const tom: Tone = TOM_DO_PEDIDO[pedido.status] ?? "neutral";
+  // O resultado já foi confirmado? Vale a DATA (`vistoEm`), nunca o nome: o gatilho do pedido novo da MESMA pessoa na peça também confirma, e um nome vazio não pode virar "aguardando"
+  const confirmadoPor = pedido.vistoEm ? (pedido.vistoPorNome ? `Confirmado por ${pedido.vistoPorNome}` : "Confirmado") : null;
+  const textoConfirmacao = confirmadoPor ? `${confirmadoPor} em ${dataHoraBrLocal(pedido.vistoEm) ?? "—"}` : "Aguardando quem pediu confirmar";
   return (
     <article data-mural-pedido={pedido.id} className="flex flex-wrap items-center gap-5 rounded-xl border bg-card p-4 text-card-foreground">
       <span className="relative block aspect-[3/4] w-24 shrink-0 overflow-hidden rounded-lg border bg-muted">
@@ -75,8 +85,8 @@ function Cartao({ item, lancamentos, podeDecidir, travado, jaDecidido, onAprovar
         </div>
         <div className="flex flex-wrap items-center gap-2.5 text-sm">
           <span data-mural-pedido-de className="rounded-md bg-muted px-2.5 py-1">{de}</span>
-          <ArrowRight role="img" aria-label="para" className="h-5 w-5 shrink-0 text-destructive" />
-          <span data-mural-pedido-para className="rounded-md bg-destructive/10 px-2.5 py-1 font-semibold text-destructive">{para}</span>
+          <ArrowRight role="img" aria-label="para" className="h-5 w-5 shrink-0" style={{ color: TONE_FG[tom] }} />
+          <span data-mural-pedido-para style={{ backgroundColor: TONE_BG[tom], color: TONE_FG[tom] }} className="rounded-md px-2.5 py-1 font-semibold">{para}</span>
         </div>
         <p className="text-sm">Pedido por <b>{pedido.pedidoPorNome ?? "alguém"}</b> em <span className="tabular-nums">{dataHoraBrLocal(pedido.pedidoEm) ?? "—"}</span></p>
         <p className="text-sm">{`Motivo: ${pedido.motivo ?? "sem motivo"}`}</p>
@@ -86,6 +96,7 @@ function Cartao({ item, lancamentos, podeDecidir, travado, jaDecidido, onAprovar
             {`Aprovado por ${pedido.decididoPorNome ?? "alguém"} em ${dataHoraBrLocal(pedido.decididoEm) ?? "—"} — a peça já está no novo lançamento.`}
           </p>
         )}
+        {pedido.status === "aprovado" && <p data-mural-pedido-confirmacao={confirmadoPor ? "confirmado" : "aguardando"} className="text-sm text-muted-foreground">{textoConfirmacao}</p>}
         {pedido.status === "recusado" && (
           <>
             <p className="flex items-start gap-1.5 text-sm font-semibold">
@@ -93,6 +104,7 @@ function Cartao({ item, lancamentos, podeDecidir, travado, jaDecidido, onAprovar
               {`Recusado por ${pedido.decididoPorNome ?? "alguém"} em ${dataHoraBrLocal(pedido.decididoEm) ?? "—"} — a peça ficou onde estava.`}
             </p>
             <p className="text-sm">{`Motivo da recusa: ${pedido.motivoDecisao ?? "sem motivo"}`}</p>
+            <p data-mural-pedido-confirmacao={confirmadoPor ? "confirmado" : "aguardando"} className="text-sm text-muted-foreground">{textoConfirmacao}</p>
           </>
         )}
       </div>
@@ -164,7 +176,8 @@ export function MuralAprovacoes() {
       toast.success(mensagemDecisao(aprovar, r.aviso));
       return true;
     } catch (e) {
-      toast.error(mensagemErro(e, aprovar ? "Não foi possível aprovar a troca." : "Não foi possível recusar o pedido de troca."));
+      // quem APROVA lê a recusa do servidor com a saída dele (recusar o pedido…); quem recusa recebe o texto de sempre
+      toast.error(aprovar ? mensagemErroAoAprovar(e, "Não foi possível aprovar a troca.") : mensagemErro(e, "Não foi possível recusar o pedido de troca."));
       return false;
     } finally {
       emVoo.current = false;

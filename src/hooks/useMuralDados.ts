@@ -21,10 +21,16 @@ export type MuralDados = {
   /** O que alimentou o quadro (cards, subcoleções, artigos, lançamentos). `null` = ainda não há dado desta seleção. */
   entrada: EntradaMural | null;
   /**
-   * Os pedidos de troca de lançamento PENDENTES da loja, por `modelo_id` do card (a peça com pedido ganha a borda vermelha). Fica FORA da `EntradaMural`. `{}` enquanto não carregou (sempre
+   * Os pedidos de troca de lançamento PENDENTES da loja, por `modelo_id` do card (a peça com pedido ganha o contorno amarelo). Fica FORA da `EntradaMural`. `{}` enquanto não carregou (sempre
    * o MESMO objeto) e a referência só muda quando a leitura muda: o contexto do quadro depende dela. Nunca quer dizer "sem pedidos" sozinho: vale junto de `entrada !== null`.
    */
   pedidosPendentes: Readonly<Record<string, PedidoTroca>>;
+  /**
+   * Os RESULTADOS de troca ainda NÃO confirmados da loja (aprovado ou recusado e `visto_em` nulo), por `modelo_id` do card; havendo mais de um por card, vale o mais recente (a troca nova de OUTRA pessoa não confirma o resultado de quem pediu antes: confirmado o mais recente, o anterior aparece na releitura). A peça fica verde
+   * (aprovado) ou vermelha (recusado) e o painel mostra o resultado até quem pediu confirmar. Mesmas regras de `pedidosPendentes`: `{}` (sempre o MESMO objeto) enquanto não carregou, referência
+   * nova só quando a leitura muda, e só vale junto de `entrada !== null`.
+   */
+  resultadosTroca: Readonly<Record<string, PedidoTroca>>;
   /** 1ª carga em andamento (loja ainda resolvendo OU leitura sem dado). Sem filtro, não há o que carregar: `false`. */
   carregando: boolean;
   /** A 1ª carga falhou (sem dado anterior): a tela mostra o erro + "Tentar de novo", nunca um quadro vazio. Falha de REFETCH mantém o último quadro bom. */
@@ -70,6 +76,9 @@ export function useMuralDados(filtro: FiltroMural, mostrarReprovados: boolean, m
   // Os pedidos pendentes por card. `dado.pedidos` pode faltar num cache no formato antigo (a prévia recarrega este arquivo por HMR sem refazer o cache do TanStack): vale `{}` até a próxima leitura.
   const pedidos = dado?.pedidos;
   const pedidosPendentes = useMemo<Readonly<Record<string, PedidoTroca>>>(() => (pedidos ? pedidosPorModelo(pedidos) : SEM_PEDIDOS), [pedidos]);
+  // Idem os resultados não confirmados (`dado.resultados` também pode faltar no cache antigo).
+  const resultados = dado?.resultados;
+  const resultadosTroca = useMemo<Readonly<Record<string, PedidoTroca>>>(() => (resultados ? pedidosPorModelo(resultados) : SEM_PEDIDOS), [resultados]);
 
   // `errorUpdateCount > 0` (e não `isError`): durante o "Tentar de novo" o status volta a "pending" (sem dado), mas o erro NÃO some da tela.
   const falhouALeitura = habilitado && dado === undefined && q.errorUpdateCount > 0;
@@ -84,5 +93,5 @@ export function useMuralDados(filtro: FiltroMural, mostrarReprovados: boolean, m
     else void refetch();
   }, [loja.erro, tentarDeNovoLoja, refetch]);
 
-  return { faixas, entrada, pedidosPendentes, carregando, erro, tentarDeNovo };
+  return { faixas, entrada, pedidosPendentes, resultadosTroca, carregando, erro, tentarDeNovo };
 }

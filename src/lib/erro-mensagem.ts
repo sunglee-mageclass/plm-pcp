@@ -1008,13 +1008,26 @@ export const MENSAGENS_MURAL_P0001: Record<string, string> = {
   mural_troca_destino_igual: "A peça já está nesse lançamento.",
   mural_troca_ja_decidida: "Este pedido já foi decidido ou cancelado. Atualize o Mural.",
   mural_troca_motivo_obrigatorio: "Escreva o motivo da recusa.",
+  // Confirmar o resultado (20261231970000): pendente ou cancelado não tem resultado a confirmar (a tela só oferece o botão com o resultado à mostra: é o quadro velho).
+  mural_troca_sem_resultado: "Este pedido ainda não tem resultado para confirmar.",
+};
+// As 5 recusas do servidor que as frases de cima escrevem para quem PEDE a troca ("peça de novo") mudam de dono quando é quem APROVA que as lê na aba Aprovações: a saída dele é recusar o pedido
+// (ou, no lacre e na Integração, desfazer o que travou). Os outros códigos dizem o mesmo para os dois e ficam como estão.
+export const MENSAGENS_MURAL_APROVAR: Record<string, string> = {
+  mural_troca_lacrado: "A peça foi lacrada depois do pedido. Recuse o pedido ou peça para reabrirem o lacrado.",
+  mural_troca_lancado: "A peça já foi lançada. Recuse o pedido.",
+  mural_troca_integracao: "A peça foi enviada à Integração depois do pedido. Recuse o pedido ou desfaça o envio.",
+  mural_troca_card_mudou: "O card mudou de lugar depois do pedido. Recuse este pedido.",
+  mural_troca_destino_invalido: "O lançamento de destino não existe mais. Recuse este pedido.",
 };
 const TEXTO_MURAL_SEM_PERMISSAO_AUTOR = "Só quem criou (ou um administrador) pode fazer isso.";
-export function mensagemMural(code: string, msg: string): string | null {
+/** `leitor` = quem lê a recusa: `pedir` (padrão: quem pede ou cancela a troca) ou `aprovar` (quem decide o pedido na aba Aprovações: as 5 recusas de `MENSAGENS_MURAL_APROVAR` dizem a saída dele). */
+export function mensagemMural(code: string, msg: string, leitor: "pedir" | "aprovar" = "pedir"): string | null {
   const codigo = /^(mural_[a-z_]+)\b/.exec(msg.trim())?.[1];
   if (!codigo) return null;
   if (code === "42501") return codigo === "mural_sem_permissao_autor" ? TEXTO_MURAL_SEM_PERMISSAO_AUTOR : null;
   if (code !== "P0001") return null;
+  if (leitor === "aprovar" && Object.prototype.hasOwnProperty.call(MENSAGENS_MURAL_APROVAR, codigo)) return MENSAGENS_MURAL_APROVAR[codigo];
   return Object.prototype.hasOwnProperty.call(MENSAGENS_MURAL_P0001, codigo) ? MENSAGENS_MURAL_P0001[codigo] : null;
 }
 
@@ -1194,6 +1207,11 @@ function traduzPadrao(msg: string): string | null {
 // A mensagem já parece português? (evita devolver texto cru em inglês).
 const PARECE_PT =
   /[áàâãéêíóôõúüç]|\b(n[aã]o|j[aá]|usu[aá]rio|loja|rolo|estoque|parcela|tecido|erro|inv[aá]lid|obrigat[oó]ri|permiss|registro|excluir|salvar|nenhum|quantidade|metragem)\b/i;
+
+/** O texto do erro de quem APROVA um pedido de troca (aba Aprovações): as recusas do servidor que dependem do ponto de vista saem com a saída de quem aprova (`MENSAGENS_MURAL_APROVAR`); o resto é o `mensagemErro` de sempre. */
+export function mensagemErroAoAprovar(e: unknown, fallback?: string): string {
+  return mensagemMural(getCode(e), getMessage(e), "aprovar") ?? mensagemErro(e, fallback);
+}
 
 export function mensagemErro(e: unknown, fallback?: string): string {
   // Validação do próprio front (RecusaEsperadaError): o texto já é o final em PT — devolve direto,

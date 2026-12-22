@@ -1,6 +1,10 @@
 // Mural — a área "Mover para outro lançamento" do painel lateral da peça (Parte 3; desenho § 5.3 e § 6.4; plano D31). Vai no `rodape` do `MuralPecaSheet`.
 // Trocar de lançamento NÃO move a peça na hora: abre um PEDIDO (`mural_pedir_troca`) que quem tem a seção "Aprovar troca de lançamento" aprova ou recusa; até lá a peça fica onde está,
-// com a borda vermelha. Quem pediu (ou o admin) cancela o pedido pendente.
+// com o contorno amarelo. Quem pediu (ou o admin) cancela o pedido pendente.
+//  · O RESULTADO (Task 16C): aprovado ou recusado, a peça fica verde ou vermelha e este painel mostra "Troca aprovada/recusada", de → para, quem decidiu e quando e, na recusa, o MOTIVO, até
+//    quem pediu (ou o admin) clicar em "Confirmar" (`mural_confirmar_resultado_troca`). `MuralResultadoTroca` é exportado: o leitor também vê o bloco (só leitura, sem o botão).
+//    O bloco não depende de `pegaDaPeca` nem do pedido pendente: peça aprovada e depois lacrada ou lançada continua com o resultado à mostra (senão ficaria verde para sempre, sem como confirmar), e o
+//    pedido novo de OUTRA pessoa não apaga o resultado de quem pediu antes (só a MESMA pessoa pedindo de novo o confirma sozinha). A cor da peça, sim, é a do pendente (pendente › resultado).
 //  · As opções do formulário saem SÓ de `destinos` (`destinosDeTroca(faixas do quadro)`): as coleções que estão no quadro, as subcoleções cadastradas e "Sem subcoleção", os lançamentos
 //    `normal` de cada uma. Para mandar a peça a uma coleção fora do filtro, a pessoa a marca no filtro. A chave do bloco guardada no estado é só uma CHAVE: o destino sai sempre de `destinos.get()`
 //    (se o quadro for relido e o bloco sumir, o botão desabilita; a chave nunca é lida como texto).
@@ -9,6 +13,7 @@
 //  · Quem só vê o Planejamento nem monta esta área (`MuralPage` só passa o `rodape` a quem edita). Dentro do `fieldset` do painel, tudo o que grava é `<button>`/`<select>`/`<textarea>` de verdade.
 //  · A Integração a tela não lê (D17): a recusa do servidor aparece no toast, em PT (`mensagemMural`).
 import { useMemo, useRef, useState } from "react";
+import { CheckCircle2, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { InfoHover } from "@/components/shared/InfoHover";
 import { Button } from "@/components/ui/button";
@@ -22,11 +27,14 @@ import type { LancamentoOpcao } from "@/lib/lancamentos-opcoes";
 import { dataBrTexto, dataHoraBrLocal } from "@/lib/mural/formatar";
 import type { MuralCard } from "@/lib/mural/tipos";
 import { AVISO_PEGA, lugarDoPedido, mesmoLugar, pegaDaPeca, type DestinoTroca, type PedidoTroca } from "@/lib/mural/troca";
+import { cn } from "@/lib/utils";
 
 export type MuralTrocaAreaProps = {
   card: MuralCard;
   /** O pedido de troca PENDENTE desta peça; `null` = nenhum. */
   pedido: PedidoTroca | null;
+  /** O resultado (aprovado ou recusado) da última troca desta peça que quem pediu ainda NÃO confirmou; `null`/ausente = nenhum. Aparece também com pedido pendente: o pedido novo de OUTRA pessoa não apaga o resultado de quem pediu antes. */
+  resultado?: PedidoTroca | null;
   /** Os blocos que podem receber a peça: `destinosDeTroca(dados.faixas)`. */
   destinos: ReadonlyMap<string, DestinoTroca>;
   /** Os nomes dos lançamentos (para escrever "de → para" do pedido); sem eles o lançamento aparece pelo número. */
@@ -139,12 +147,70 @@ function FormularioTroca({ card, destinos }: { card: MuralCard; destinos: Readon
   );
 }
 
-function AreaDaPeca({ card, pedido, destinos, lancamentos = [] }: MuralTrocaAreaProps) {
+export type MuralResultadoTrocaProps = {
+  /** O pedido já decidido (aprovado ou recusado) e ainda não confirmado. */
+  resultado: PedidoTroca;
+  lancamentos?: readonly LancamentoOpcao[];
+  /** Mostra o botão "Confirmar" (quem pediu ou o admin). O leitor e os outros veem o bloco sem ele. */
+  podeConfirmar: boolean;
+};
+
+function ResultadoDaTroca({ resultado, lancamentos = [], podeConfirmar }: MuralResultadoTrocaProps) {
+  const { confirmarResultado } = useMuralAcoes();
+  // Depois do sucesso o botão NÃO volta a valer até o quadro reler (a releitura não é esperada): o 2º clique nem sairia (o servidor aceitaria, sem efeito), mas o aviso se repetiria. Se o servidor
+  // recusar, a trava solta. O bloco é montado com `key` = o pedido (`MuralResultadoTroca`): outro resultado da mesma peça nasce com o botão vivo.
+  const [confirmado, setConfirmado] = useState(false);
+  /** Segura o clique duplo no mesmo instante: `isPending` só aparece no render seguinte, e o 2º clique chegaria antes. */
+  const emVoo = useRef(false);
+  const aprovado = resultado.status === "aprovado";
+  const Icone = aprovado ? CheckCircle2 : XCircle;
+
+  async function confirmar() {
+    if (confirmarResultado.isPending || emVoo.current || confirmado) return;
+    emVoo.current = true;
+    try {
+      await confirmarResultado.mutateAsync({ pedidoId: resultado.id });
+      setConfirmado(true);
+      toast.success("Resultado confirmado.");
+    } catch (e) {
+      toast.error(mensagemErro(e, "Não foi possível confirmar o resultado."));
+    } finally {
+      emVoo.current = false;
+    }
+  }
+
+  return (
+    <div data-mural-troca-resultado={resultado.status} className={cn("flex flex-col gap-1 rounded-md border-2 p-3 text-sm", aprovado ? "border-success" : "border-destructive")}>
+      <p className="flex items-center gap-1.5 font-semibold">
+        <Icone aria-hidden className={cn("h-4 w-4 shrink-0", aprovado ? "text-success" : "text-destructive")} />
+        {aprovado ? "Troca aprovada" : "Troca recusada"}
+      </p>
+      <p><span className="text-muted-foreground">De: </span>{lugarDoPedido(resultado.de, lancamentos)}</p>
+      <p><span className="text-muted-foreground">Para: </span>{lugarDoPedido(resultado.para, lancamentos)}</p>
+      <p className="text-xs text-muted-foreground">{`Por ${resultado.decididoPorNome ?? "alguém"} em ${dataHoraBrLocal(resultado.decididoEm) ?? "—"}`}</p>
+      {!aprovado && <p>{`Motivo da recusa: ${resultado.motivoDecisao ?? "sem motivo"}`}</p>}
+      {podeConfirmar ? (
+        <Button type="button" size="sm" className="mt-1 self-start" onClick={() => void confirmar()} disabled={confirmarResultado.isPending || confirmado}>Confirmar</Button>
+      ) : (
+        <p className="text-xs text-muted-foreground">{`Aguardando ${resultado.pedidoPorNome ?? "quem pediu"} confirmar o resultado.`}</p>
+      )}
+    </div>
+  );
+}
+
+/** O bloco do resultado da troca. `key` = o pedido: outro resultado da mesma peça recomeça o botão. Vale para quem edita (dentro da área) e para o leitor (sozinho, sem botão). */
+export function MuralResultadoTroca(props: MuralResultadoTrocaProps) {
+  return <ResultadoDaTroca key={props.resultado.id} {...props} />;
+}
+
+function AreaDaPeca({ card, pedido, resultado = null, destinos, lancamentos = [] }: MuralTrocaAreaProps) {
   const { user, isTenantAdmin, isSuperAdmin } = useAuth();
   const { cancelarTroca } = useMuralAcoes();
   const pega = pegaDaPeca(card, pedido !== null);
   // só quem pediu ou o admin da loja cancela (o servidor confere de novo: `mural_sem_permissao_autor`)
   const podeCancelar = pedido !== null && (isTenantAdmin || isSuperAdmin || (!!user?.id && pedido.pedidoPor === user.id));
+  // idem o botão Confirmar do resultado: só quem pediu ou o admin (o servidor confere de novo: `mural_sem_permissao_autor`)
+  const podeConfirmar = resultado !== null && (isTenantAdmin || isSuperAdmin || (!!user?.id && resultado.pedidoPor === user.id));
   // O pedido que o servidor já cancelou segue na tela até o quadro reler (a releitura não é esperada: o aviso de sucesso não espera 8 consultas). Até lá o botão NÃO volta a valer: um
   // 2º clique daria "mural_troca_ja_decidida". A trava é por id: outro pedido da mesma peça nasce com o botão vivo; se o servidor recusar, a trava solta.
   const [canceladoId, setCanceladoId] = useState<string | null>(null);
@@ -169,6 +235,7 @@ function AreaDaPeca({ card, pedido, destinos, lancamentos = [] }: MuralTrocaArea
   return (
     <section data-mural-troca className="flex flex-col gap-3">
       <h3 className="text-sm font-semibold">Mover para outro lançamento</h3>
+      {resultado && <MuralResultadoTroca resultado={resultado} lancamentos={lancamentos} podeConfirmar={podeConfirmar} />}
       {pega !== "livre" && <p role="status" className="rounded-md border border-border bg-muted p-2 text-sm">{AVISO_PEGA[pega]}</p>}
       {pedido && (
         <div data-mural-troca-pedido className="flex flex-col gap-1 text-sm">

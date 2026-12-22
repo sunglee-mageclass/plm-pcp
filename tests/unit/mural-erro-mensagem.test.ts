@@ -2,7 +2,7 @@
 // O banco manda ASCII (`P0001`/`42501`/`P0002`; o PostgREST devolve P0002 como 500 e o texto com acento sumiria); a tela traduz em `erro-mensagem.ts`.
 // `mensagemMural` é chamada de dentro de `mensagemErro`, ANTES dos ramos genéricos (o 42501 sem texto próprio e o "P0001 já vem em PT").
 import { describe, it, expect } from "vitest";
-import { TEXTOS_NAO_ENCONTRADO, mensagemErro, mensagemMural } from "@/lib/erro-mensagem";
+import { TEXTOS_NAO_ENCONTRADO, mensagemErro, mensagemErroAoAprovar, mensagemMural } from "@/lib/erro-mensagem";
 import { AVISO_PEGA } from "@/lib/mural/troca";
 
 const erro = (code: string, message: string) => ({ code, message });
@@ -41,6 +41,56 @@ describe("mensagemMural", () => {
       expect(t, c).not.toContain("mural_");
       expect(t, c).toMatch(/[ãáâéêíóôõúç]|\s/);
     }
+  });
+});
+
+describe("mensagemMural — confirmar o resultado e a leitura de quem aprova (Task 16C)", () => {
+  it("'sem resultado': pedido pendente ou cancelado não tem resultado para confirmar", () => {
+    expect(mensagemMural("P0001", "mural_troca_sem_resultado")).toBe("Este pedido ainda não tem resultado para confirmar.");
+    expect(mensagemErro(erro("P0001", "mural_troca_sem_resultado"))).toBe("Este pedido ainda não tem resultado para confirmar.");
+    expect(mensagemMural("42501", "mural_troca_sem_resultado")).toBeNull();   // o código é do P0001
+  });
+
+  const PARA_QUEM_APROVA: Array<[string, string]> = [
+    ["mural_troca_lacrado", "A peça foi lacrada depois do pedido. Recuse o pedido ou peça para reabrirem o lacrado."],
+    ["mural_troca_lancado", "A peça já foi lançada. Recuse o pedido."],
+    ["mural_troca_integracao", "A peça foi enviada à Integração depois do pedido. Recuse o pedido ou desfaça o envio."],
+    ["mural_troca_card_mudou", "O card mudou de lugar depois do pedido. Recuse este pedido."],
+    ["mural_troca_destino_invalido", "O lançamento de destino não existe mais. Recuse este pedido."],
+  ];
+
+  it("quem APROVA lê as 5 recusas com a saída dele; quem PEDE segue com o texto de antes (padrão)", () => {
+    for (const [codigo, texto] of PARA_QUEM_APROVA) {
+      expect(mensagemMural("P0001", codigo, "aprovar"), codigo).toBe(texto);
+      expect(mensagemMural("P0001", codigo), codigo).toBe(mensagemMural("P0001", codigo, "pedir"));
+      expect(mensagemMural("P0001", codigo), codigo).not.toBe(texto);
+    }
+    expect(mensagemMural("P0001", "mural_troca_card_mudou")).toBe("O card mudou desde o pedido. Peça a troca de novo.");
+    expect(mensagemMural("P0001", "mural_troca_lacrado", "pedir")).toBe(AVISO_PEGA.lacrada);
+  });
+
+  it("os outros códigos dizem o mesmo para os dois, e nenhum código estranho ganha texto", () => {
+    for (const c of ["destino_igual", "ja_decidida", "motivo_obrigatorio", "pendente_existe", "sem_resultado"]) {
+      expect(mensagemMural("P0001", `mural_troca_${c}`, "aprovar"), c).toBe(mensagemMural("P0001", `mural_troca_${c}`));
+    }
+    expect(mensagemMural("P0001", "mural_outra_coisa", "aprovar")).toBeNull();
+    expect(mensagemMural("23505", "mural_troca_lacrado", "aprovar")).toBeNull();
+    expect(mensagemMural("42501", "mural_sem_permissao_autor", "aprovar")).toBe("Só quem criou (ou um administrador) pode fazer isso.");
+  });
+
+  it("os textos de quem aprova saem em PT-BR sem o código cru, e dizem a saída (recusar o pedido ou desfazer o que travou)", () => {
+    for (const [codigo, texto] of PARA_QUEM_APROVA) {
+      expect(texto, codigo).not.toContain("mural_");
+      expect(texto, codigo).toMatch(/Recuse/);
+    }
+  });
+
+  it("mensagemErroAoAprovar usa o texto de quem aprova; o resto cai no mensagemErro de sempre (com o fallback)", () => {
+    expect(mensagemErroAoAprovar(erro("P0001", "mural_troca_lancado"))).toBe("A peça já foi lançada. Recuse o pedido.");
+    expect(mensagemErroAoAprovar(erro("P0001", "mural_troca_ja_decidida"))).toBe("Este pedido já foi decidido ou cancelado. Atualize o Mural.");
+    expect(mensagemErroAoAprovar(erro("P0002", "nao_encontrado: mural_pedido"))).toBe(TEXTOS_NAO_ENCONTRADO.mural_pedido);
+    expect(mensagemErroAoAprovar(erro("XX000", "x"), "Não foi possível aprovar a troca.")).toBe("Não foi possível aprovar a troca.");
+    expect(mensagemErro(erro("P0001", "mural_troca_lancado"))).toBe(AVISO_PEGA.lancada);   // mensagemErro (de quem pede) não mudou
   });
 });
 

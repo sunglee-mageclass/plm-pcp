@@ -77,7 +77,7 @@ export const REALTIME_INVALIDATION_TABLES = [
   "enderecamento_tecido",
   "variantes_etiqueta",
   "variantes_aviamento",
-  // Mural em Estilo & Engenharia (Parte 3) — pedidos de troca de lançamento: criar, cancelar ou decidir (outra pessoa) refaz o quadro (borda vermelha da peça).
+  // Mural em Estilo & Engenharia (Parte 3) — pedidos de troca de lançamento: criar, cancelar ou decidir (outra pessoa) refaz o quadro (contorno da peça: amarelo pendente, verde/vermelho até quem pediu confirmar o resultado).
   "mural_pedidos_troca",
 ] as const;
 
@@ -239,7 +239,7 @@ export const BUSINESS_KEY_TOKENS: Record<BusinessTable, readonly string[]> = {
   // "mural-dados": o quadro do Mural lê `colecoes` (nome/tipo da faixa). Só isso: as subcoleções e os lançamentos moram em `colecao_subcolecoes`/`colecao_semanas`,
   // que ESTE mapa não observa (mexer neles em outra aba só aparece no quadro no refetch de foco/recarga).
   colecoes: ["plan-tecido-colecoes", "plan-tecido-previa", "plan-tecido-estoque-extra", "otb-colecoes", "mural-dados"],
-  // "mural-dados": o quadro do Mural lê os pedidos de troca PENDENTES (a borda vermelha da peça); pedir, cancelar ou decidir em outra aba/pessoa refaz o quadro ao vivo.
+  // "mural-dados": o quadro do Mural lê os pedidos de troca PENDENTES e os RESULTADOS ainda não confirmados (o contorno da peça); pedir, cancelar, decidir ou CONFIRMAR o resultado (UPDATE de `visto_em`) em outra aba/pessoa refaz o quadro ao vivo.
   // "mural-pedidos": a aba Aprovações (uma chave por status: Esperando / Aprovados / Recusados) e o contador da aba.
   mural_pedidos_troca: ["mural-dados", "mural-pedidos"],
   producao_terceirizados: ["producao-terc-list", "producao-terc-mo-resumo"],

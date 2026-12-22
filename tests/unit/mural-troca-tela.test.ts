@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-// Mural — Task 15: o PEDIDO DE TROCA de lançamento pelo painel da peça (`MuralTrocaArea`), a borda vermelha da peça com pedido pendente e a permissão nova
-// "Aprovar troca de lançamento". Desenho § 5.3 e § 6.4; plano D31. Molde: `mural-peca-sheet-leitor.test.ts` (happy-dom, `createElement`, sem testing-library).
+// Mural — Task 15: o PEDIDO DE TROCA de lançamento pelo painel da peça (`MuralTrocaArea`), o contorno da peça com pedido pendente (amarelo; Task 16C: vermelho/verde até quem pediu confirmar o
+// resultado, lacrada com a borda esquerda verde grossa, e o bloco do resultado com o botão "Confirmar" no painel) e a permissão nova "Aprovar troca de lançamento". Desenho § 5.3 e § 6.4; plano D31. Molde: `mural-peca-sheet-leitor.test.ts` (happy-dom, `createElement`, sem testing-library).
 // ⚠️ O cliente do supabase é SEMPRE de mentira aqui (o `.env` aponta para produção): nenhum teste deste arquivo chega ao banco.
 // O `Select` do Radix não abre em happy-dom: o mock o troca por um <select> nativo (mesma API value/onValueChange; o aria-label do SelectTrigger vai para o <select>).
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -17,7 +17,7 @@ import { AVISO_PEGA, type PedidoTroca } from "@/lib/mural/troca";
 
 // ───────────────────────── mocks ─────────────────────────
 const m = vi.hoisted(() => ({
-  dados: { faixas: [] as unknown[], entrada: null as unknown, carregando: false, erro: false, tentarDeNovo: () => {}, pedidosPendentes: {} as Record<string, unknown> },
+  dados: { faixas: [] as unknown[], entrada: null as unknown, carregando: false, erro: false, tentarDeNovo: () => {}, pedidosPendentes: {} as Record<string, unknown>, resultadosTroca: {} as Record<string, unknown> },
   colecoes: { opcoes: null as unknown, carregando: false, erro: false, tentarDeNovo: () => {} },
   pref: { valor: [] as string[] },
   real: false,                        // true = o `useMuralDados` de verdade, lendo o cliente de mentira
@@ -130,13 +130,23 @@ function pedido(over: Partial<PedidoTroca> = {}): PedidoTroca {
     id: "p1", modeloId: "k1", de: { colecao: "FALL 27", subcolecao: "Fall 1", semana: "1" },
     para: { colecaoId: "c2", colecao: "SPRING 27", subcolecaoId: "s3", subcolecao: "Spring 1", semana: "3" },
     motivo: "o cliente pediu", status: "pendente", pedidoPor: "u2", pedidoPorNome: "Ana", pedidoEm: "2026-12-22T10:05:00-03:00",
-    decididoPorNome: null, decididoEm: null, motivoDecisao: null, ...over,
+    decididoPorNome: null, decididoEm: null, motivoDecisao: null, vistoEm: null, vistoPorNome: null, ...over,
   };
 }
-function carregou(cards: MuralCard[], pedidos: PedidoTroca[] = []): FaixaMural[] {
+/** Um resultado ainda NÃO confirmado: pedido de `u2` (Ana), decidido por Bia. */
+function resultado(status: "aprovado" | "recusado", over: Partial<PedidoTroca> = {}): PedidoTroca {
+  return pedido({
+    id: "r1", status, pedidoPor: "u2", pedidoPorNome: "Ana", decididoPorNome: "Bia", decididoEm: "2026-12-22T14:30:00-03:00",
+    motivoDecisao: status === "recusado" ? "fora do prazo da fábrica" : null, ...over,
+  });
+}
+function carregou(cards: MuralCard[], pedidos: PedidoTroca[] = [], resultados: PedidoTroca[] = []): FaixaMural[] {
   const e = entrada(cards);
   const faixas = organizarMural(e);
-  Object.assign(m.dados, { faixas, entrada: e, carregando: false, erro: false, pedidosPendentes: Object.fromEntries(pedidos.map((p) => [p.modeloId, p])) });
+  Object.assign(m.dados, {
+    faixas, entrada: e, carregando: false, erro: false,
+    pedidosPendentes: Object.fromEntries(pedidos.map((p) => [p.modeloId, p])), resultadosTroca: Object.fromEntries(resultados.map((p) => [p.modeloId, p])),
+  });
   return faixas;
 }
 
@@ -186,7 +196,7 @@ beforeEach(() => {
   m.real = false;
   m.pref.valor = ["id:c1", "id:c2"];
   Object.assign(m.colecoes, { opcoes: [COL1, COL2], carregando: false, erro: false });
-  Object.assign(m.dados, { faixas: [], entrada: null, carregando: false, erro: false, pedidosPendentes: {} });
+  Object.assign(m.dados, { faixas: [], entrada: null, carregando: false, erro: false, pedidosPendentes: {}, resultadosTroca: {} });
   Object.assign(m.auth, { user: { id: "u1" }, isTenantAdmin: false, isSuperAdmin: false });
   m.rpc.mockReset().mockResolvedValue({ data: "pedido-novo", error: null });
   m.toast.success.mockReset(); m.toast.error.mockReset();
@@ -214,26 +224,146 @@ describe("Mural — permissão 'Aprovar troca de lançamento'", () => {
   });
 });
 
-// ───────────────────────── a borda vermelha ─────────────────────────
+// ───────────────────────── o contorno da peça ─────────────────────────
 describe("Mural — peça com pedido de troca pendente", () => {
-  it("peca com pedido pendente tem borda vermelha (classe border-destructive) e o aria-label diz pendente", () => {
+  it("peca com pedido pendente tem contorno AMARELO (border-warning) e o aria-label diz pendente", () => {
     carregou([card(), card({ id: "k2", ref: "2000" })], [pedido()]);
     pagina();
     const comPedido = pecaDoQuadro("k1");
     const semPedido = pecaDoQuadro("k2");
-    expect(comPedido.className).toContain("border-destructive");
+    expect(comPedido.className).toContain("border-warning");
+    expect(comPedido.className).not.toContain("border-destructive");
     expect(comPedido.getAttribute("aria-label")).toContain("com pedido de troca pendente");
-    expect(semPedido.className).not.toContain("border-destructive");
+    expect(semPedido.className).toContain("border-border");
+    expect(semPedido.className).not.toMatch(/border-(warning|destructive|success)/);
     expect(semPedido.getAttribute("aria-label")).not.toContain("pendente");
   });
 
-  it("quando o pedido some da leitura (aprovado, recusado, cancelado), a borda vermelha sai", () => {
+  it("quando o pedido some da leitura (aprovado, recusado, cancelado), o contorno amarelo sai", () => {
     carregou([card()], [pedido()]);
     pagina(true);
-    expect(pecaDoQuadro("k1").className).toContain("border-destructive");
+    expect(pecaDoQuadro("k1").className).toContain("border-warning");
     carregou([card()], []);
     act(() => { root!.render(createElement(QueryClientProvider, { client: qc }, comPerfil(true, createElement(MuralPage, { aba: "quadro", onAba: () => {} })))); });
-    expect(pecaDoQuadro("k1").className).not.toContain("border-destructive");
+    expect(pecaDoQuadro("k1").className).not.toContain("border-warning");
+    expect(pecaDoQuadro("k1").className).toContain("border-border");
+  });
+});
+
+describe("Mural — o resultado da troca na peça (Task 16C): recusado vermelho, aprovado verde, até quem pediu confirmar", () => {
+  it("recusado = contorno vermelho (border-destructive) e aria-label 'troca recusada'", () => {
+    carregou([card()], [], [resultado("recusado")]);
+    pagina();
+    const peca = pecaDoQuadro("k1");
+    expect(peca.className).toContain("border-destructive");
+    expect(peca.className).not.toMatch(/border-(warning|success)\b/);
+    expect(peca.getAttribute("aria-label")).toBe("Blusa Lis (REF 1234), INT, troca recusada");
+  });
+
+  it("aprovado = contorno verde (border-success) e aria-label 'troca aprovada'", () => {
+    carregou([card()], [], [resultado("aprovado")]);
+    pagina();
+    const peca = pecaDoQuadro("k1");
+    expect(peca.className).toContain("border-success");
+    expect(peca.className).not.toMatch(/border-(warning|destructive)\b/);
+    expect(peca.getAttribute("aria-label")).toBe("Blusa Lis (REF 1234), INT, troca aprovada");
+  });
+
+  it("as 3 cores são de TOKEN do tema (nada de cor solta) e só pinta a peça do resultado: a vizinha segue com border-border", () => {
+    carregou([card(), card({ id: "k2", ref: "2000" }), card({ id: "k3", ref: "3000" })], [pedido({ modeloId: "k3", id: "p3" })], [resultado("recusado")]);
+    pagina();
+    expect(pecaDoQuadro("k1").className).toContain("border-destructive");
+    expect(pecaDoQuadro("k2").className).toContain("border-border");
+    expect(pecaDoQuadro("k3").className).toContain("border-warning");
+    for (const id of ["k1", "k2", "k3"]) expect(pecaDoQuadro(id).className, id).not.toMatch(/#[0-9a-f]{3,6}|oklch|hsl|rgb\(|bg-\[|border-\[|(red|green|yellow|amber)-\d/i);
+  });
+
+  it("o pedido PENDENTE vence o resultado antigo (um pedido novo já confirma o anterior): amarelo, aria 'pendente'", () => {
+    carregou([card()], [pedido()], [resultado("recusado")]);
+    pagina();
+    const peca = pecaDoQuadro("k1");
+    expect(peca.className).toContain("border-warning");
+    expect(peca.className).not.toContain("border-destructive");
+    expect(peca.getAttribute("aria-label")).toContain("pendente");
+    expect(peca.getAttribute("aria-label")).not.toContain("recusada");
+  });
+
+  it("resultado confirmado (sai da leitura): a peça volta ao contorno normal", () => {
+    carregou([card()], [], [resultado("aprovado")]);
+    pagina(true);
+    expect(pecaDoQuadro("k1").className).toContain("border-success");
+    carregou([card()], [], []);
+    act(() => { root!.render(createElement(QueryClientProvider, { client: qc }, comPerfil(true, createElement(MuralPage, { aba: "quadro", onAba: () => {} })))); });
+    expect(pecaDoQuadro("k1").className).toContain("border-border");
+    expect(pecaDoQuadro("k1").className).not.toMatch(/border-(success|destructive|warning)\b/);
+  });
+
+  it("o leitor também vê a cor do resultado (só o painel muda para ele)", () => {
+    carregou([card(), card({ id: "k2", ref: "2000" })], [], [resultado("recusado"), resultado("aprovado", { id: "r2", modeloId: "k2" })]);
+    pagina(true);
+    expect(pecaDoQuadro("k1").className).toContain("border-destructive");
+    expect(pecaDoQuadro("k2").className).toContain("border-success");
+  });
+
+  it("a peça aberta no painel continua azul (primary) por cima, com o contorno do estado no className", () => {
+    carregou([card()], [], [resultado("recusado")]);
+    pagina();
+    const peca = pecaDoQuadro("k1");
+    expect(peca.className).toContain("data-[selecionada=true]:border-primary");   // a marca é posta pelo quadro direto no DOM; o azul vem desta classe (variante: vence a cor base)
+    abrir();
+    expect(peca.getAttribute("data-selecionada")).toBe("true");
+    expect(peca.className).toContain("border-destructive");
+  });
+});
+
+describe("Mural — peça LACRADA: borda esquerda mais grossa e verde (Task 16C)", () => {
+  const esquerdaVerdeGrossa = (el: HTMLElement) => {
+    const classes = el.className.split(/\s+/);
+    return classes.includes("border-l-4") && classes.includes("border-l-success");
+  };
+
+  it("lacrada ganha border-l-4 + border-l-success; a que não está lacrada não", () => {
+    carregou([card({ lacrado: true, lacradoEm: "2026-12-10T12:00:00-03:00" }), card({ id: "k2", ref: "2000" })]);
+    pagina();
+    expect(esquerdaVerdeGrossa(pecaDoQuadro("k1"))).toBe(true);
+    expect(esquerdaVerdeGrossa(pecaDoQuadro("k2"))).toBe(false);
+    expect(pecaDoQuadro("k2").className).not.toContain("border-l-");
+  });
+
+  it("SOMA com o contorno de cima: lacrada + pendente (amarelo), + recusado (vermelho), + aprovado (verde), + nada (cinza) — as classes dos dois valem juntas", () => {
+    const casos: Array<[string, string, PedidoTroca[], PedidoTroca[]]> = [
+      ["k1", "border-warning", [pedido()], []],
+      ["k2", "border-destructive", [], [resultado("recusado", { modeloId: "k2", id: "r2" })]],
+      ["k3", "border-success", [], [resultado("aprovado", { modeloId: "k3", id: "r3" })]],
+      ["k4", "border-border", [], []],
+    ];
+    carregou(
+      casos.map(([id]) => card({ id, ref: id, lacrado: true })),
+      casos.flatMap(([, , pend]) => pend), casos.flatMap(([, , , res]) => res),
+    );
+    pagina();
+    for (const [id, contorno] of casos) {
+      const el = pecaDoQuadro(id);
+      expect(el.className, id).toContain(contorno);
+      expect(esquerdaVerdeGrossa(el), id).toBe(true);
+      expect(el.className, id).toContain("border-2");
+    }
+  });
+
+  it("o leitor também vê a lacrada", () => {
+    carregou([card({ lacrado: true })]);
+    pagina(true);
+    expect(esquerdaVerdeGrossa(pecaDoQuadro("k1"))).toBe(true);
+  });
+
+  it("aberta: o azul continua por cima (a classe do estado selecionado segue no className junto da esquerda grossa)", () => {
+    carregou([card({ lacrado: true })]);
+    pagina();
+    abrir();
+    const peca = pecaDoQuadro("k1");
+    expect(peca.getAttribute("data-selecionada")).toBe("true");
+    expect(peca.className).toContain("data-[selecionada=true]:border-primary");
+    expect(esquerdaVerdeGrossa(peca)).toBe(true);
   });
 });
 
@@ -552,6 +682,259 @@ describe("Mural — pedido pendente no painel: de → para, quem pediu e cancela
   });
 });
 
+// ───────────────────────── o resultado no painel + Confirmar ─────────────────────────
+describe("Mural — resultado da troca no painel da peça e o botão Confirmar (Task 16C)", () => {
+  const blocoResultado = () => document.querySelector<HTMLElement>("[data-mural-troca-resultado]");
+  const botaoConfirmar = () => porTexto(blocoResultado()!, "button", "Confirmar") as HTMLButtonElement | null;
+  const comResultado = (status: "aprovado" | "recusado" = "recusado", cardOver: Partial<MuralCard> = {}, resOver: Partial<PedidoTroca> = {}) => {
+    carregou([card(cardOver)], [], [resultado(status, resOver)]);
+  };
+  const confirmadoNoServidor = () => m.rpc.mock.calls.filter((c) => c[0] === "mural_confirmar_resultado_troca");
+
+  it("recusado: 'Troca recusada', de → para, quem decidiu e quando e o MOTIVO da recusa", () => {
+    comResultado("recusado");
+    pagina();
+    abrir();
+    expect(blocoResultado()).not.toBeNull();
+    const t = blocoResultado()!.textContent ?? "";
+    expect(t).toContain("Troca recusada");
+    expect(t).not.toContain("Troca aprovada");
+    expect(t).toContain("De: FALL 27 · Fall 1 · Lançamento 1");
+    expect(t).toContain("Para: SPRING 27 · Spring 1 · Lançamento 3");
+    expect(t).toContain(`Por Bia em ${emHoraLocal("2026-12-22T14:30:00-03:00")}`);
+    expect(t).toContain("Motivo da recusa: fora do prazo da fábrica");
+    expect(blocoResultado()!.getAttribute("data-mural-troca-resultado")).toBe("recusado");
+  });
+
+  it("recusa sem motivo gravado: o bloco diz 'sem motivo' (nunca some nem mostra 'null')", () => {
+    comResultado("recusado", {}, { motivoDecisao: null });
+    pagina();
+    abrir();
+    expect(blocoResultado()!.textContent).toContain("Motivo da recusa: sem motivo");
+    expect(blocoResultado()!.textContent).not.toContain("null");
+  });
+
+  it("aprovado: 'Troca aprovada', de → para e quem decidiu; sem linha de motivo da recusa", () => {
+    comResultado("aprovado");
+    pagina();
+    abrir();
+    const t = blocoResultado()!.textContent ?? "";
+    expect(t).toContain("Troca aprovada");
+    expect(t).not.toContain("Troca recusada");
+    expect(t).not.toContain("Motivo da recusa");
+    expect(t).toContain("Para: SPRING 27 · Spring 1 · Lançamento 3");
+    expect(t).toContain("Por Bia em");
+    expect(blocoResultado()!.getAttribute("data-mural-troca-resultado")).toBe("aprovado");
+  });
+
+  it("peça sem resultado: nenhum bloco no painel", () => {
+    carregou([card()]);
+    pagina();
+    abrir();
+    expect(blocoResultado()).toBeNull();
+    expect(porTexto(area()!, "button", "Confirmar")).toBeNull();
+  });
+
+  it("Confirmar aparece SÓ para quem pediu (o pedido é de u2) e para o admin; os outros veem o bloco sem o botão e com quem se espera", () => {
+    comResultado("recusado");
+    pagina();
+    abrir();
+    // u1 não pediu e não é admin
+    expect(botaoConfirmar()).toBeNull();
+    expect(blocoResultado()!.textContent).toContain("Aguardando Ana confirmar o resultado.");
+    act(() => { porTexto(dialogo()!, "button", "Close")!.click(); });
+    act(() => { root!.unmount(); }); container!.remove();
+
+    m.auth.user = { id: "u2" };   // quem pediu
+    pagina(); abrir();
+    expect(botaoConfirmar()).not.toBeNull();
+    expect(blocoResultado()!.textContent).not.toContain("Aguardando");
+    act(() => { root!.unmount(); }); container!.remove();
+
+    m.auth.user = { id: "u9" }; m.auth.isTenantAdmin = true;   // admin da loja
+    pagina(); abrir();
+    expect(botaoConfirmar()).not.toBeNull();
+    act(() => { root!.unmount(); }); container!.remove();
+
+    m.auth.isTenantAdmin = false; m.auth.isSuperAdmin = true;   // super admin
+    pagina(); abrir();
+    expect(botaoConfirmar()).not.toBeNull();
+  });
+
+  it("sem usuário logado ninguém confirma (nem pedido sem autor)", () => {
+    comResultado("aprovado", {}, { pedidoPor: null, pedidoPorNome: null });
+    m.auth.user = null;
+    pagina();
+    abrir();
+    expect(botaoConfirmar()).toBeNull();
+    expect(blocoResultado()!.textContent).toContain("Aguardando quem pediu confirmar o resultado.");
+  });
+
+  it("Confirmar chama mural_confirmar_resultado_troca com _pedido_id, avisa 'Resultado confirmado.' e invalida o quadro e a lista de pedidos", async () => {
+    comResultado("recusado");
+    m.auth.user = { id: "u2" };
+    m.rpc.mockResolvedValue({ data: null, error: null });
+    pagina();
+    const invalidar = vi.spyOn(qc, "invalidateQueries");
+    abrir();
+    await act(async () => { botaoConfirmar()!.click(); });
+    await tick();
+    expect(m.rpc).toHaveBeenCalledWith("mural_confirmar_resultado_troca", { _pedido_id: "r1" });
+    expect(m.toast.success).toHaveBeenCalledWith("Resultado confirmado.");
+    const chaves = invalidar.mock.calls.map((c) => (c[0] as { queryKey: unknown[] }).queryKey);
+    expect(chaves).toContainEqual(["mural-dados"]);
+    expect(chaves).toContainEqual(["mural-pedidos"]);
+  });
+
+  it("depois do sucesso o Confirmar fica desabilitado até o quadro reler: o 2º clique nem sai", async () => {
+    comResultado("aprovado");
+    m.auth.user = { id: "u2" };
+    m.rpc.mockResolvedValue({ data: null, error: null });
+    pagina();
+    abrir();
+    await act(async () => { botaoConfirmar()!.click(); });
+    await tick();
+    expect(botaoConfirmar()!.disabled).toBe(true);
+    await act(async () => { botaoConfirmar()!.click(); });
+    await tick();
+    expect(confirmadoNoServidor()).toHaveLength(1);
+    expect(m.toast.success).toHaveBeenCalledTimes(1);
+  });
+
+  it("dois cliques no MESMO instante em Confirmar mandam um pedido só, e o botão fica desabilitado durante o envio", async () => {
+    comResultado("recusado");
+    m.auth.user = { id: "u2" };
+    let responder!: (v: unknown) => void;
+    m.rpc.mockReturnValue(new Promise((ok) => { responder = ok; }));
+    pagina();
+    abrir();
+    await act(async () => { const b = botaoConfirmar()!; b.click(); b.click(); });
+    expect(confirmadoNoServidor()).toHaveLength(1);
+    await act(async () => { await new Promise((r) => setTimeout(r, 10)); });   // o TanStack avisa a tela num setTimeout(0)
+    expect(botaoConfirmar()!.disabled).toBe(true);
+    await act(async () => { responder({ data: null, error: null }); });
+    await tick();
+    expect(m.toast.success).toHaveBeenCalledTimes(1);
+  });
+
+  it("o servidor recusa ('sem resultado'): o texto em PT-BR vai para o toast e o botão volta a valer", async () => {
+    comResultado("aprovado");
+    m.auth.user = { id: "u2" };
+    m.rpc.mockResolvedValue({ data: null, error: { code: "P0001", message: "mural_troca_sem_resultado" } });
+    pagina();
+    abrir();
+    await act(async () => { botaoConfirmar()!.click(); });
+    await tick();
+    expect(m.toast.error).toHaveBeenCalledWith("Este pedido ainda não tem resultado para confirmar.");
+    expect(m.toast.success).not.toHaveBeenCalled();
+    expect(botaoConfirmar()!.disabled).toBe(false);
+  });
+
+  it("sem pedido pendente o formulário de pedir continua abaixo do resultado (pedir de novo confirma sozinho)", () => {
+    comResultado("recusado");
+    pagina();
+    abrir();
+    expect(blocoResultado()).not.toBeNull();
+    expect(botao("Pedir troca")).not.toBeNull();
+    expect(area()!.querySelector('select[aria-label="Coleção de destino"]')).not.toBeNull();
+  });
+
+  it("com pedido pendente de OUTRA pessoa o resultado de quem pediu antes continua à mostra (e dá para confirmar); a cor da peça é a do pendente", () => {
+    carregou([card()], [pedido({ id: "p9", pedidoPor: "u3", pedidoPorNome: "Caio" })], [resultado("recusado")]);
+    m.auth.user = { id: "u2" };   // Ana pediu a troca antiga e ainda não confirmou
+    pagina();
+    expect(pecaDoQuadro("k1").className).toContain("border-warning");
+    abrir();
+    expect(blocoResultado()).not.toBeNull();
+    expect(botaoConfirmar()).not.toBeNull();
+    expect(textoDaArea()).toContain(AVISO_PEGA.pendente);
+    expect(textoDaArea()).toContain("Pedido por Caio");
+    expect(porTexto(area()!, "button", "Cancelar pedido")).toBeNull();   // o pedido pendente é do Caio: Ana não o cancela
+  });
+
+  it("caso MISTO: os DOIS blocos juntos no painel (resultado com motivo + Confirmar, e o pedido pendente com de → para) e o formulário de pedir fora", () => {
+    carregou([card()], [pedido({ id: "p9", pedidoPor: "u3", pedidoPorNome: "Caio" })], [resultado("recusado")]);
+    m.auth.user = { id: "u2" };
+    pagina();
+    abrir();
+    const pendenteBloco = area()!.querySelector<HTMLElement>("[data-mural-troca-pedido]");
+    expect(blocoResultado()).not.toBeNull();
+    expect(pendenteBloco).not.toBeNull();
+    expect(blocoResultado()!.contains(pendenteBloco)).toBe(false);
+    expect(blocoResultado()!.textContent).toContain("Motivo da recusa: fora do prazo da fábrica");
+    expect(pendenteBloco!.textContent).toContain("Para: SPRING 27 · Spring 1 · Lançamento 3");
+    expect(botao("Pedir troca")).toBeNull();   // há pedido pendente: o formulário não aparece
+    // quem confirma é quem pediu o RESULTADO (Ana), não o dono do pedido pendente (Caio) — a outra pessoa vê o resultado sem o botão
+    act(() => { porTexto(dialogo()!, "button", "Close")!.click(); });
+    act(() => { root!.unmount(); }); container!.remove();
+    m.auth.user = { id: "u3" };
+    pagina(); abrir();
+    expect(blocoResultado()).not.toBeNull();
+    expect(porTexto(blocoResultado()!, "button", "Confirmar")).toBeNull();
+    expect(porTexto(area()!, "button", "Cancelar pedido")).not.toBeNull();   // o pedido pendente é do Caio
+  });
+
+  it("peça aprovada e depois LACRADA: o resultado continua à mostra (com o aviso do lacre), senão ficaria verde para sempre", () => {
+    comResultado("aprovado", { lacrado: true });
+    m.auth.user = { id: "u2" };
+    pagina();
+    abrir();
+    expect(blocoResultado()).not.toBeNull();
+    expect(botaoConfirmar()).not.toBeNull();
+    expect(textoDaArea()).toContain(AVISO_PEGA.lacrada);
+    expect(botao("Pedir troca")).toBeNull();
+  });
+
+  it("outro resultado da mesma peça (id novo) nasce com o botão vivo", async () => {
+    comResultado("recusado");
+    m.auth.user = { id: "u2" };
+    m.rpc.mockResolvedValue({ data: null, error: null });
+    pagina();
+    abrir();
+    await act(async () => { botaoConfirmar()!.click(); });
+    await tick();
+    expect(botaoConfirmar()!.disabled).toBe(true);
+    carregou([card()], [], [resultado("aprovado", { id: "r2" })]);
+    act(() => { root!.render(createElement(QueryClientProvider, { client: qc }, comPerfil(false, createElement(MuralPage, { aba: "quadro", onAba: () => {} })))); });
+    expect(blocoResultado()!.getAttribute("data-mural-troca-resultado")).toBe("aprovado");
+    expect(botaoConfirmar()!.disabled).toBe(false);
+  });
+
+  it("LEITOR: vê o bloco do resultado (e o motivo da recusa) só para leitura — sem Confirmar, sem a área de pedir, sem campo nenhum", () => {
+    comResultado("recusado");
+    m.auth.user = { id: "u2" };   // mesmo sendo quem pediu: o leitor não confirma
+    pagina(true);
+    abrir();
+    expect(blocoResultado()).not.toBeNull();
+    const t = blocoResultado()!.textContent ?? "";
+    expect(t).toContain("Troca recusada");
+    expect(t).toContain("Motivo da recusa: fora do prazo da fábrica");
+    expect(porTexto(dialogo()!, "button", "Confirmar")).toBeNull();
+    expect(area()).toBeNull();
+    expect(dialogo()!.textContent).not.toContain("Mover para outro lançamento");
+    expect(dialogo()!.querySelector("select, textarea")).toBeNull();
+    expect(dialogo()!.querySelector("[data-mural-rodape]")).not.toBeNull();
+  });
+
+  it("LEITOR: peça sem resultado segue sem rodapé (com pedido pendente também: o aviso e o Cancelar são de quem pede); com resultado E pendente vê só o resultado", () => {
+    carregou(
+      [card(), card({ id: "k2", ref: "2" }), card({ id: "k3", ref: "3" })],
+      [pedido({ modeloId: "k2", id: "p2" }), pedido({ modeloId: "k3", id: "p3" })], [resultado("recusado", { modeloId: "k3", id: "r3" })],
+    );
+    pagina(true);
+    abrir("k1");
+    expect(dialogo()!.querySelector("[data-mural-rodape]")).toBeNull();
+    act(() => { porTexto(dialogo()!, "button", "Close")!.click(); });
+    abrir("k2");
+    expect(dialogo()!.querySelector("[data-mural-rodape]")).toBeNull();
+    act(() => { porTexto(dialogo()!, "button", "Close")!.click(); });
+    abrir("k3");
+    expect(blocoResultado()).not.toBeNull();
+    expect(area()).toBeNull();
+    expect(porTexto(dialogo()!, "button", "Confirmar")).toBeNull();
+  });
+});
+
 describe("Mural — leitor", () => {
   it("leitor: o painel da peca nao tem a area de troca (nem controle novo habilitado)", () => {
     carregou([card()]);
@@ -571,10 +954,10 @@ describe("Mural — leitor", () => {
     expect(area()).not.toBeNull();
   });
 
-  it("leitor ainda vê a borda vermelha da peça com pedido (só a área some)", () => {
+  it("leitor ainda vê o contorno amarelo da peça com pedido (só a área some)", () => {
     carregou([card()], [pedido()]);
     pagina(true);
-    expect(pecaDoQuadro("k1").className).toContain("border-destructive");
+    expect(pecaDoQuadro("k1").className).toContain("border-warning");
   });
 });
 
@@ -606,13 +989,17 @@ describe("Mural — a leitura dos pedidos de troca", () => {
   };
   const esperar = (cond: () => boolean) => act(async () => { await vi.waitFor(() => { if (!cond()) throw new Error("ainda não"); }, { timeout: 4000 }); });
 
-  it("lê só os pedidos pendentes da loja e o quadro mostra a borda vermelha só nas peças deles", async () => {
+  it("lê os pedidos da loja: pendente = contorno amarelo; aprovado ainda não confirmado = verde; aprovado JÁ confirmado não pinta nada", async () => {
     base();
+    m.tabelas.modelos.push(modelo("k3"));
+    m.tabelas.mural_pedidos_troca.push(linhaPedido({ id: "p10", modelo_id: "k3", status: "aprovado", visto_em: "2026-12-22T15:00:00+00:00", visto_por_nome: "Ana" }));
     pagina();
     await esperar(() => container!.querySelector("[data-mural-peca]") !== null);
     expect(m.lidas).toContain("mural_pedidos_troca");
-    expect(pecaDoQuadro("k1").className).toContain("border-destructive");
-    expect(pecaDoQuadro("k2").className).not.toContain("border-destructive");   // pedido já aprovado não conta
+    expect(pecaDoQuadro("k1").className).toContain("border-warning");
+    expect(pecaDoQuadro("k2").className).toContain("border-success");   // aprovado e ainda não confirmado: verde
+    expect(pecaDoQuadro("k2").className).not.toContain("border-warning");
+    expect(pecaDoQuadro("k3").className).toContain("border-border");    // aprovado e já confirmado: nada
   });
 
   it("a leitura dos pedidos falha: o quadro mostra o erro com Tentar de novo (nunca sem as bordas, calado)", async () => {
@@ -625,6 +1012,6 @@ describe("Mural — a leitura dos pedidos de troca", () => {
     m.falha.mural_pedidos_troca = undefined;
     act(() => { porTexto(container!, "button", "Tentar de novo")!.click(); });
     await esperar(() => container!.querySelector("[data-mural-peca]") !== null);
-    expect(pecaDoQuadro("k1").className).toContain("border-destructive");
+    expect(pecaDoQuadro("k1").className).toContain("border-warning");
   });
 });

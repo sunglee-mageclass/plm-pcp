@@ -30,13 +30,13 @@ const modeloBruto = (id: string, extra: Record<string, unknown> = {}) => ({
 });
 const BRUTO: BrutoMural = {
   colecoes: [{ id: "c1", nome: "FALL 27", tipo: "poder_venda" }], textos: [], subcolecoes: [], semanasSoltas: [],
-  modelos: [modeloBruto("ok"), modeloBruto("rep", { status_desenvolvimento: "reprovado" })] as any, artigos: [], lancamentos: [], pedidos: [],
+  modelos: [modeloBruto("ok"), modeloBruto("rep", { status_desenvolvimento: "reprovado" })] as any, artigos: [], lancamentos: [], pedidos: [], resultados: [],
 };
 const pedido = (id: string, modeloId: string) => ({
   id, modeloId, de: { colecao: "FALL 27", subcolecao: "A", semana: "1" },
   para: { colecaoId: "c1", colecao: "FALL 27", subcolecaoId: "sB", subcolecao: "B", semana: "2" },
   motivo: null, status: "pendente" as const, pedidoPor: "u1", pedidoPorNome: "Ana", pedidoEm: "2026-12-22T10:00:00+00:00",
-  decididoPorNome: null, decididoEm: null, motivoDecisao: null,
+  decididoPorNome: null, decididoEm: null, motivoDecisao: null, vistoEm: null, vistoPorNome: null,
 });
 
 type Filtro = { colecaoIds: string[]; textos: string[] };
@@ -153,6 +153,40 @@ describe("useMuralDados", () => {
     const h = montar({ colecaoIds: ["c1"], textos: [] });
     await h.esperar(() => h.saida.atual.entrada !== null);
     expect(h.saida.atual.pedidosPendentes).toEqual({});
+    h.desmontar();
+  });
+
+  it("resultadosTroca (Task 16C): {} (sempre o MESMO objeto) enquanto não carregou; depois, o resultado não confirmado por modelo_id (o mais recente por card) — alternar reprovados NÃO refaz o objeto", async () => {
+    const resultado = (id: string, modeloId: string, status: "aprovado" | "recusado") => ({ ...pedido(id, modeloId), status, decididoPorNome: "Bia", decididoEm: "2026-12-22T11:00:00+00:00" });
+    buscarMural.mockResolvedValue({
+      ...BRUTO,
+      pedidos: [pedido("p9", "rep")],   // o pendente continua no seu campo
+      resultados: [resultado("p1", "ok", "recusado"), resultado("p2", "ok", "aprovado"), resultado("p3", "rep", "recusado")],
+    });
+    const h = montar({ colecaoIds: ["c1"], textos: [] });
+    const vazio = h.saida.atual.resultadosTroca;
+    expect(vazio).toEqual({});
+    await h.esperar(() => h.saida.atual.entrada !== null);
+    const lidos = h.saida.atual.resultadosTroca;
+    expect(Object.keys(lidos).sort()).toEqual(["ok", "rep"]);
+    expect(lidos.ok).toMatchObject({ id: "p2", status: "aprovado" });   // dois no mesmo card: vale o mais recente (o último da lista)
+    expect(lidos.rep).toMatchObject({ id: "p3", status: "recusado" });
+    expect(Object.keys(h.saida.atual.pedidosPendentes)).toEqual(["rep"]);   // pendente e resultado não se misturam
+    h.mudar({ reprovados: true });
+    expect(h.saida.atual.resultadosTroca).toBe(lidos);
+    h.desmontar();
+
+    const h2 = montar({ colecaoIds: [], textos: [] });
+    expect(h2.saida.atual.resultadosTroca).toBe(vazio);   // sem filtro (nada lido): o MESMO {} de antes
+    h2.desmontar();
+  });
+
+  it("cache no formato antigo (sem `resultados`) também vale {}", async () => {
+    const { resultados: _fora, ...antigo } = BRUTO;
+    buscarMural.mockResolvedValue(antigo);
+    const h = montar({ colecaoIds: ["c1"], textos: [] });
+    await h.esperar(() => h.saida.atual.entrada !== null);
+    expect(h.saida.atual.resultadosTroca).toEqual({});
     h.desmontar();
   });
 
