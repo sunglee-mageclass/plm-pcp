@@ -7,10 +7,13 @@
 // Quem edita também ARRASTA a peça até outro lançamento (Task 15B; D29–D32): o quadro entrega `pecas` ao hook do zoom, e soltar sobre um destino válido abre o `MuralTrocaDialog`.
 // Soltar fora de um lançamento (Task 16E): sobre o painel da subcoleção = essa subcoleção, sem lançamento; sobre a faixa da coleção = essa coleção, sem subcoleção e sem lançamento; fora de qualquer faixa = nada.
 // Cada peça escreve, abaixo da REF, a etapa dela no kanban de Desenvolvimento e nas Etapas PL (Task 16E; `useMuralEtapas`, `MuralEtapasPeca`); o painel lateral, que fica fora do Provider, as recebe por prop e escreve o nome inteiro.
+// ADESIVOS (Task 12): anotações coladas no quadro, presas à subcoleção ou à coleção (`MuralAdesivosHost`: o contexto do quadro e os diálogos de criar/editar/excluir, fora da janela com zoom). Quem só vê o Planejamento VÊ o adesivo e o nome de quem colou;
+// colar exige editá-lo; editar, mover e excluir é só do autor (ou do admin).
 // Sem permissão própria para VER: quem vê o Planejamento de Produto vê o Mural (a rota usa `criacao_planejamento`); pedir a troca exige editá-lo; aprovar/recusar é a seção "Aprovar troca de lançamento".
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { MuralAprovacoes } from "@/components/mural/MuralAprovacoes";
+import { MuralAdesivosHost } from "@/components/mural/MuralAdesivosHost";
 import { MuralCabecalho } from "@/components/mural/MuralCabecalho";
 import { MuralPecaSheet } from "@/components/mural/MuralPecaSheet";
 import { MuralQuadro, type EstadoQuadro } from "@/components/mural/MuralQuadro";
@@ -140,9 +143,11 @@ function AbaQuadro() {
       <MuralEtapasContext.Provider value={etapas.etapas}>
         <MuralTrocaContext.Provider value={trocaNoQuadro}>
           {/* as VAGAS (Task 10): o contexto do quadro (quem edita + os 3 cliques) e os diálogos, fora da janela com zoom */}
-          <MuralVagasHost entrada={entrada} podeEditar={podePedir}>
-            <MuralQuadro estado={estado} faixas={dados.faixas} mostrarDatas={mostrarDatas} chavePref={chaveVista} onAbrirPeca={abrirPeca} pecas={podePedir ? pecas : undefined} selecionadaId={aberta?.id ?? null} onTentarDeNovo={tentarDeNovo} />
-          </MuralVagasHost>
+          <MuralAdesivosHost adesivos={dados.adesivos} podeEditar={podePedir}>
+            <MuralVagasHost entrada={entrada} podeEditar={podePedir}>
+              <MuralQuadro estado={estado} faixas={dados.faixas} mostrarDatas={mostrarDatas} chavePref={chaveVista} onAbrirPeca={abrirPeca} pecas={podePedir ? pecas : undefined} selecionadaId={aberta?.id ?? null} onTentarDeNovo={tentarDeNovo} />
+            </MuralVagasHost>
+          </MuralAdesivosHost>
         </MuralTrocaContext.Provider>
       </MuralEtapasContext.Provider>
       {entrada && <MuralPecaSheet card={aberta} entrada={entrada} onFechar={fecharPeca} rodape={rodape} etapas={etapas.etapas} />}

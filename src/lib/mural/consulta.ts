@@ -29,7 +29,8 @@
  * Vagas (Parte 2, Task 10): `buscarMural` lê `mural_vagas` das coleções cadastradas do filtro (`.in("colecao_id", ids)`, ordem estável por `criado_em` e `id`, paginada) e devolve `MuralVaga` (`vagaDaLinha`: linha torta
  * SOBE, como o pedido de troca; a coleção só em texto não tem vaga, sem id para a FK). O tecido de cada vaga entra na leitura dos artigos (a fila só com vaga mostra o nome do tecido, não "Tecido sem nome").
  * `montarEntradaMural` ainda confere a coleção (o `organizarMural` inventaria uma faixa "Coleção sem nome" para vaga de fora do filtro) e tolera o `BrutoMural` de cache antigo sem `vagas`.
- * Adesivos e referências ainda não existem aqui.
+ * Adesivos (Parte 2, Task 12): `buscarMural` lê `mural_adesivos` das coleções cadastradas do filtro (`.in("colecao_id", ids)`, ordem estável por `criado_em` e `id`: o mais novo fica por cima, paginada) e devolve `MuralAdesivo`
+ * (`adesivoDaLinha`: linha torta SOBE). Ficam FORA da `EntradaMural` (`montarEntradaMural` não os toca: a função pura de organização não os usa); `useMuralDados` os devolve ao lado. Referências ainda não existem aqui.
  */
 import { buscarTodas } from "@/lib/buscar-todas";
 import { comRotuloColecaoLista, rotuloColecaoDoModelo } from "@/lib/colecao-rotulo";
@@ -39,7 +40,7 @@ import {
 } from "@/lib/lancamentos-opcoes";
 import { ehReprovado } from "@/lib/reprovado";
 import { artigoTecido1DoEmbed, type ModeloTecidoEmbed } from "@/lib/tecido-principal";
-import type { EntradaMural, MuralCard, MuralColecao, MuralSubcolecao, MuralVaga, OrigemMural } from "./tipos";
+import { CORES_ADESIVO, MAX_TEXTO_ADESIVO, type CorAdesivo, type EntradaMural, type MuralAdesivo, type MuralCard, type MuralColecao, type MuralSubcolecao, type MuralVaga, type OrigemMural } from "./tipos";
 import { pedidoDaLinha, type PedidoTroca } from "./troca";
 
 /**
@@ -61,6 +62,9 @@ export const COLUNAS_PEDIDO_TROCA =
 
 /** As colunas da vaga (`mural_vagas`; migration 20261231940000). O `tenant_id` não é lido: a RLS já isola a loja. */
 export const COLUNAS_VAGA = "id, colecao_id, subcolecao_id, semana, grupo, artigo_id, nome_provisorio, criado_por, criado_por_nome, criado_em";
+
+/** As colunas do adesivo (`mural_adesivos`; migration 20261231950000). O `tenant_id` não é lido: a RLS já isola a loja. */
+export const COLUNAS_ADESIVO = "id, colecao_id, subcolecao_id, x, y, texto, cor, autor_id, autor_nome, rev";
 
 /** As colunas da coleção do quadro: o ano (`anos.ano`) e o mês (`meses.ordem`, 1..12) do CADASTRO vêm por embed e só ordenam a faixa quando nenhum lançamento tem data. */
 export const SELECT_COLECOES_MURAL = "id, nome, tipo, anos(ano), meses(ordem)";
@@ -110,6 +114,8 @@ export type BrutoMural = {
   resultados: PedidoTroca[];
   /** As vagas das coleções cadastradas do filtro (Task 10), da mais antiga à mais nova. Cache antigo pode não ter o campo: quem lê usa `?? []`. */
   vagas: MuralVaga[];
+  /** Os adesivos das coleções cadastradas do filtro (Task 12), do mais antigo ao mais novo (o mais novo fica por cima). Cache antigo pode não ter o campo: quem lê usa `?? []`. */
+  adesivos: MuralAdesivo[];
 };
 
 // ───────────────────────────── utilitários ─────────────────────────────
@@ -147,6 +153,20 @@ function vagaDaLinha(l: Record<string, unknown>): MuralVaga {
   };
 }
 
+/** A linha de `mural_adesivos` como `MuralAdesivo`. Linha torta (sem id ou coleção, cor fora da lista, posição, texto ou versão sem sentido) LANÇA: o adesivo calado sumiria do quadro sem ninguém saber por quê. */
+function adesivoDaLinha(l: Record<string, unknown>): MuralAdesivo {
+  const id = txt(l.id);
+  const colecaoId = txt(l.colecao_id);
+  const cor = (CORES_ADESIVO as readonly unknown[]).includes(l.cor) ? (l.cor as CorAdesivo) : null;
+  const numero = (v: unknown): number => (typeof v === "number" || (typeof v === "string" && v.trim() !== "") ? Number(v) : Number.NaN);   // `numeric` chega como número ou texto
+  const x = numero(l.x), y = numero(l.y), rev = numero(l.rev);
+  const texto = typeof l.texto === "string" && l.texto.trim() !== "" && l.texto.length <= MAX_TEXTO_ADESIVO * 2 ? l.texto : null;
+  if (!id || !colecaoId || !cor || !Number.isFinite(x) || !Number.isFinite(y) || !Number.isInteger(rev) || rev < 1 || texto === null) {
+    throw new Error("Adesivo do Mural ilegível: a linha veio sem id, sem coleção, com cor, posição, texto ou versão sem sentido.");
+  }
+  return { id, colecaoId, subcolecaoId: txt(l.subcolecao_id), x, y, texto, cor, autorId: txt(l.autor_id), autorNome: txt(l.autor_nome), rev };
+}
+
 // ───────────────────────────── leitura ─────────────────────────────
 async function buscarLancamentos(cliente: ClienteMural): Promise<LancamentoOpcao[]> {
   const { data, error } = await cliente.from("lancamento_opcoes").select("id, numero, nome").order("numero");
@@ -170,11 +190,11 @@ export async function buscarMural(cliente: ClienteMural, filtro: FiltroMural): P
   const ids = unicos(filtro.colecaoIds);
   const textos = unicos(filtro.textos);
   if (ids.length === 0 && textos.length === 0) {
-    return { colecoes: [], textos: [], subcolecoes: [], semanasSoltas: [], modelos: [], artigos: [], lancamentos: [], pedidos: [], resultados: [], vagas: [] };
+    return { colecoes: [], textos: [], subcolecoes: [], semanasSoltas: [], modelos: [], artigos: [], lancamentos: [], pedidos: [], resultados: [], vagas: [], adesivos: [] };
   }
   const vazio = <T>(): Promise<T[]> => Promise.resolve([]);   // lista vazia PEDIDA (filtro sem ids/textos), nunca resposta de consulta que falhou
 
-  const [colecoes, subcolecoes, semanasSoltas, modelosPorId, modelosSoTexto, lancamentos, linhasPedidos, linhasResultados, linhasVagas] = await Promise.all([
+  const [colecoes, subcolecoes, semanasSoltas, modelosPorId, modelosSoTexto, lancamentos, linhasPedidos, linhasResultados, linhasVagas, linhasAdesivos] = await Promise.all([
     ids.length === 0 ? vazio<LinhaColecaoMural>()
       : paginada<LinhaColecaoMural>(() => cliente.from("colecoes").select(SELECT_COLECOES_MURAL).in("id", ids).order("nome").order("id")),
     ids.length === 0 ? vazio<LinhaSubcolecaoMural>()
@@ -197,8 +217,12 @@ export async function buscarMural(cliente: ClienteMural, filtro: FiltroMural): P
     // as vagas das coleções cadastradas (a coleção só em texto não tem id para a FK): a ordem estável é a da criação
     ids.length === 0 ? vazio<Record<string, unknown>>()
       : paginada<Record<string, unknown>>(() => cliente.from("mural_vagas").select(COLUNAS_VAGA).in("colecao_id", ids).order("criado_em").order("id")),
+    // os adesivos das coleções cadastradas, do mais antigo ao mais novo (a ordem do DOM é a de quem fica por cima)
+    ids.length === 0 ? vazio<Record<string, unknown>>()
+      : paginada<Record<string, unknown>>(() => cliente.from("mural_adesivos").select(COLUNAS_ADESIVO).in("colecao_id", ids).order("criado_em").order("id")),
   ]);
   const vagas = linhasVagas.map(vagaDaLinha);
+  const adesivos = linhasAdesivos.map(adesivoDaLinha);
 
   // Coleção só em texto: o filtro é pelo RÓTULO (texto aparado), no cliente — nunca `.in("colecao", …)` no banco.
   const escolhidos = new Set(textos);
@@ -207,7 +231,7 @@ export async function buscarMural(cliente: ClienteMural, filtro: FiltroMural): P
 
   // os tecidos usados pelas peças (Tecido 1) e pelas vagas
   const artigos = await buscarArtigos(cliente, unicos([...modelos.map((m) => artigoTecido1DoEmbed(m.modelo_tecidos)), ...vagas.map((v) => v.artigoId)]).sort());
-  return { colecoes, textos, subcolecoes, semanasSoltas, modelos, artigos, lancamentos, pedidos: linhasPedidos.map(pedidoDaLinha), resultados: linhasResultados.map(pedidoDaLinha), vagas };
+  return { colecoes, textos, subcolecoes, semanasSoltas, modelos, artigos, lancamentos, pedidos: linhasPedidos.map(pedidoDaLinha), resultados: linhasResultados.map(pedidoDaLinha), vagas, adesivos };
 }
 
 /**

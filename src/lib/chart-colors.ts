@@ -14,7 +14,7 @@
 //  • Status (ok/atenção/erro) → tom semântico §Q9 + ícone (nunca só cor) → TONE_BG/TONE_FG.
 //  • Divergente (medida × meta) → CHART_DIVERGE_NEG (abaixo) / CHART_DIVERGE_POS (acima).
 
-import type { OrigemMural } from "@/lib/mural/tipos";
+import type { CorAdesivo, OrigemMural } from "@/lib/mural/tipos";
 
 /** Série única (magnitude) = 1 matiz navy. Use em TODO gráfico de 1 série. */
 export const CHART_SERIE = "var(--chart-1)";
@@ -71,3 +71,16 @@ export const MURAL_TAG: Record<OrigemMural, { sigla: "INT" | "PA" | "PI"; cor: s
   revenda: { sigla: "PA", cor: "var(--mural-tag-pa)" },
   importado: { sigla: "PI", cor: "var(--mural-tag-pi)" },
 };
+
+/**
+ * Mural em Estilo & Engenharia — o ADESIVO (Task 12): o papel de cada uma das 5 cores gravadas no banco (`mural_adesivos.cor`) e o texto, que é sempre escuro. Cor = token de `styles.css` (`--mural-adesivo-*`), nunca
+ * valor solto. `nome` é o que a pessoa lê ao escolher a cor (a cor nunca é só pelo tom).
+ */
+export const MURAL_ADESIVO_COR: Record<CorAdesivo, { nome: string; fundo: string }> = {
+  amarelo: { nome: "Amarelo", fundo: "var(--mural-adesivo-amarelo)" },
+  rosa: { nome: "Rosa", fundo: "var(--mural-adesivo-rosa)" },
+  azul: { nome: "Azul", fundo: "var(--mural-adesivo-azul)" },
+  verde: { nome: "Verde", fundo: "var(--mural-adesivo-verde)" },
+  laranja: { nome: "Laranja", fundo: "var(--mural-adesivo-laranja)" },
+};
+export const MURAL_ADESIVO_TEXTO = "var(--mural-adesivo-texto)";

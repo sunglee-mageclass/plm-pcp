@@ -245,6 +245,14 @@
      ainda âmbar mas mais escuro que a REF. No escuro (.dark, mais abaixo) a mesma ideia, 80/20. Conferido por tests/unit/mural-pedido-contraste.test.ts a partir destes tokens.
      Consumido como `border-mural-pedido` (@theme inline acima), só em MuralPeca/MuralLegenda. */
   --mural-pedido: color-mix(in oklab, var(--warning) 70%, var(--warning-foreground));
+  /* Mural, ADESIVOS (Task 12; desenho § 5.6): o papel de cada uma das 5 cores do banco (`mural_adesivos.cor`) e o texto, SEMPRE escuro. Papel claro nos dois temas, como um post-it; o texto passa de 4,5:1 sobre
+     cada um e as 5 são distintas entre si (tests/unit/mural-adesivo-cores.test.ts, conta feita a partir destes tokens). Consumidos SÓ via MURAL_ADESIVO_COR / MURAL_ADESIVO_TEXTO em src/lib/chart-colors.ts. */
+  --mural-adesivo-texto: oklch(0.25 0.03 70);
+  --mural-adesivo-amarelo: oklch(0.93 0.12 98);
+  --mural-adesivo-rosa: oklch(0.9 0.07 355);
+  --mural-adesivo-azul: oklch(0.9 0.06 235);
+  --mural-adesivo-verde: oklch(0.91 0.09 150);
+  --mural-adesivo-laranja: oklch(0.89 0.1 55);
 }
 
 .dark {
@@ -331,6 +339,13 @@
   /* Mural, pedido de troca esperando (escuro): o --warning cru passa de 3:1 mas é o MESMO amarelo da REF da peça (fica igual ao contorno). Misturado 80/20 em oklab com o par escuro dele (--warning-foreground),
      como no tema claro, o contorno fica ainda âmbar, mais escuro que a REF (1,55:1 de diferença) e com 4,34:1 (pior caso: accent) a 6,16:1 (fundo) contra as superfícies. Conferido por tests/unit/mural-pedido-contraste.test.ts. */
   --mural-pedido: color-mix(in oklab, var(--warning) 80%, var(--warning-foreground));
+  /* Mural, adesivos (escuro): o mesmo papel, um pouco mais fundo para não ofuscar sobre o quadro escuro; o texto escuro é o mesmo do tema claro (contraste conferido no mesmo teste). */
+  --mural-adesivo-texto: oklch(0.25 0.03 70);
+  --mural-adesivo-amarelo: oklch(0.86 0.11 98);
+  --mural-adesivo-rosa: oklch(0.83 0.07 355);
+  --mural-adesivo-azul: oklch(0.83 0.06 235);
+  --mural-adesivo-verde: oklch(0.84 0.09 150);
+  --mural-adesivo-laranja: oklch(0.82 0.1 55);
 }
 
 

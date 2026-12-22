@@ -4,7 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useActiveTenant } from "@/hooks/useActiveTenantId";
 import { buscarMural, montarEntradaMural, type ClienteMural, type FiltroMural } from "@/lib/mural/consulta";
 import { organizarMural } from "@/lib/mural/organizar";
-import type { EntradaMural, FaixaMural } from "@/lib/mural/tipos";
+import type { EntradaMural, FaixaMural, MuralAdesivo } from "@/lib/mural/tipos";
 import { SEM_PEDIDOS, SEM_RESULTADOS_POR_MODELO, pedidosPorModelo, resultadosPorModelo, type PedidoTroca, type ResultadosPorModelo } from "@/lib/mural/troca";
 
 /**
@@ -14,6 +14,9 @@ import { SEM_PEDIDOS, SEM_RESULTADOS_POR_MODELO, pedidosPorModelo, resultadosPor
  */
 export const chaveMuralDados = (tenantId: string, filtro: FiltroMural) =>
   ["mural-dados", tenantId, [...filtro.colecaoIds].sort(), [...filtro.textos].sort()] as const;
+
+/** A MESMA lista vazia de adesivos enquanto não há dado: a camada dos adesivos depende da referência. */
+const SEM_ADESIVOS: MuralAdesivo[] = [];
 
 export type MuralDados = {
   /** O quadro organizado. `[]` NÃO quer dizer "sem peças": só vale com `entrada !== null` (carregou). Carregando, com erro ou sem filtro, é `[]` e `entrada` é `null`. */
@@ -31,6 +34,11 @@ export type MuralDados = {
    * regras de `pedidosPendentes`: `{}` (sempre o MESMO objeto) enquanto não carregou, referência nova só quando a leitura muda, e só vale junto de `entrada !== null`.
    */
   resultadosTroca: ResultadosPorModelo;
+  /**
+   * Os adesivos das coleções do filtro (Task 12), do mais antigo ao mais novo. Ficam FORA da `EntradaMural` (a função pura de organização não os usa). `[]` (sempre o MESMO objeto) enquanto não carregou; a
+   * referência só muda quando a leitura muda. Só vale junto de `entrada !== null`.
+   */
+  adesivos: MuralAdesivo[];
   /** 1ª carga em andamento (loja ainda resolvendo OU leitura sem dado). Sem filtro, não há o que carregar: `false`. */
   carregando: boolean;
   /** A 1ª carga falhou (sem dado anterior): a tela mostra o erro + "Tentar de novo", nunca um quadro vazio. Falha de REFETCH mantém o último quadro bom. */
@@ -80,6 +88,9 @@ export function useMuralDados(filtro: FiltroMural, mostrarReprovados: boolean, m
   const resultados = dado?.resultados;
   const resultadosTroca = useMemo<ResultadosPorModelo>(() => (resultados ? resultadosPorModelo(resultados) : SEM_RESULTADOS_POR_MODELO), [resultados]);
 
+  // Os adesivos: `dado.adesivos` também pode faltar num cache no formato antigo (idem): vale a lista vazia até a próxima leitura.
+  const adesivos = dado?.adesivos ?? SEM_ADESIVOS;
+
   // `errorUpdateCount > 0` (e não `isError`): durante o "Tentar de novo" o status volta a "pending" (sem dado), mas o erro NÃO some da tela.
   const falhouALeitura = habilitado && dado === undefined && q.errorUpdateCount > 0;
   const erro = loja.erro || falhouALeitura;
@@ -93,5 +104,5 @@ export function useMuralDados(filtro: FiltroMural, mostrarReprovados: boolean, m
     else void refetch();
   }, [loja.erro, tentarDeNovoLoja, refetch]);
 
-  return { faixas, entrada, pedidosPendentes, resultadosTroca, carregando, erro, tentarDeNovo };
+  return { faixas, entrada, pedidosPendentes, resultadosTroca, adesivos, carregando, erro, tentarDeNovo };
 }

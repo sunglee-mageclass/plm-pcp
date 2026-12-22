@@ -2,10 +2,11 @@ import { useMutation, useQueryClient, type UseMutationResult } from "@tanstack/r
 import { supabase } from "@/integrations/supabase/client";
 import { duplicarCardPorId, type DestinoDuplicar } from "@/lib/duplicar-card";
 import { ncmParaDuplicar } from "@/lib/ncm";
-import type { MuralVaga } from "@/lib/mural/tipos";
+import type { BrutoMural } from "@/lib/mural/consulta";
+import type { CorAdesivo, MuralAdesivo, MuralVaga } from "@/lib/mural/tipos";
 
 /**
- * Mural — as AÇÕES que gravam: o pedido de troca de lançamento (Parte 3), as VAGAS (Task 10) e, depois, as dos adesivos/referências (Tasks 12 e 12B só ACRESCENTAM aqui).
+ * Mural — as AÇÕES que gravam: o pedido de troca de lançamento (Parte 3), as VAGAS (Task 10), os ADESIVOS (Task 12) e, depois, as das referências (Task 12B só ACRESCENTA aqui).
  * Cada ação é uma RPC (`mural_pedir_troca`, `mural_cancelar_troca`, `mural_decidir_troca`, `mural_confirmar_resultado_troca`; `mural_criar_vaga`, `mural_excluir_vaga`, `mural_vaga_virar_card`, `mural_vaga_concluir`: o servidor é a autoridade —
  * permissão, lacre, lançada, Integração, destino igual, a vaga que já foi usada); a tela não grava em tabela. Todas invalidam a leitura do quadro (`["mural-dados"]`: o contorno da peça e o lugar dela) e a lista de pedidos (`["mural-pedidos"]`: a aba Aprovações) — também quando o servidor recusa
  * (a recusa quase sempre quer dizer "o quadro que a pessoa vê está velho"). A releitura NÃO é esperada (o aviso de sucesso não espera o quadro inteiro refazer).
@@ -29,6 +30,13 @@ export type VirarCardArgs = { vagaId: string; slotPlanoId: string | null };
 export type RepetirArgs = { vaga: MuralVaga; baseId: string; dataLancamento: string | null; modeloCriadoId?: string | null; bomFalhou?: boolean };
 /** `bomFalhou` = o card nasceu mas a ficha (BOM) não foi gravada (o mesmo caso do Duplicar do Sheet); `avisoNcm` = o NCM do card base não fechava 8 números e a cópia nasceu sem NCM. */
 export type ResultadoRepeticao = { cardId: string; bomFalhou: boolean; avisoNcm: string | null };
+/**
+ * Colar (`id` nulo) ou editar/mover um adesivo (`mural_salvar_adesivo`). `x`/`y` = o canto do adesivo RELATIVO ao canto do painel (ou da faixa) em px do quadro (sem zoom); vão arredondados. `subcolecaoId` nulo = a faixa
+ * da coleção. `revBase` = a versão que a pessoa viu (`null` ao colar; edição com versão velha = P0409). O servidor só deixa o autor ou o administrador editar. Devolve `{id, rev}`.
+ */
+export type SalvarAdesivoArgs = { id: string | null; colecaoId: string; subcolecaoId: string | null; x: number; y: number; texto: string; cor: CorAdesivo; revBase: number | null };
+export type ResultadoAdesivo = { id: string; rev: number };
+export type ExcluirAdesivoArgs = { adesivoId: string };
 /** `aviso` = `sem_data_no_destino` quando o lançamento de destino não tem data (o card ficou com a dele); senão `null`. */
 export type ResultadoDecisao = { status: string; aviso: string | null };
 
@@ -41,6 +49,8 @@ export function useMuralAcoes(): {
   excluirVaga: UseMutationResult<void, unknown, ExcluirVagaArgs>;
   virarCard: UseMutationResult<string, unknown, VirarCardArgs>;
   repetir: UseMutationResult<ResultadoRepeticao, unknown, RepetirArgs>;
+  salvarAdesivo: UseMutationResult<ResultadoAdesivo, unknown, SalvarAdesivoArgs>;
+  excluirAdesivo: UseMutationResult<void, unknown, ExcluirAdesivoArgs>;
 } {
   const qc = useQueryClient();
   const invalidar = () => {
@@ -54,6 +64,13 @@ export function useMuralAcoes(): {
     void qc.invalidateQueries({ queryKey: ["mural-vagas-plano"] });
     void qc.invalidateQueries({ queryKey: ["otb-orcamento"] });
     void qc.invalidateQueries({ queryKey: ["versoes-familia"] });
+  };
+
+  // adesivos: só o quadro os lê. O resultado BOM entra no cache antes da releitura (que não é esperada): sem isso, mover o mesmo adesivo duas vezes seguidas mandaria o `rev` velho e o servidor daria um P0409 falso.
+  const invalidarAdesivos = () => { void qc.invalidateQueries({ queryKey: ["mural-dados"] }); };
+  /** Troca a lista de adesivos de todo cache de leitura do quadro. A key `["mural-dados", …]` também guarda as OPÇÕES do filtro (outro formato): só mexe em quem tem `adesivos`. */
+  const noCache = (f: (lista: MuralAdesivo[]) => MuralAdesivo[]) => {
+    qc.setQueriesData<BrutoMural>({ queryKey: ["mural-dados"] }, (antigo) => (antigo && typeof antigo === "object" && Array.isArray(antigo.adesivos) ? { ...antigo, adesivos: f(antigo.adesivos) } : antigo));
   };
 
   const pedirTroca = useMutation<string, unknown, PedirTrocaArgs>({
@@ -126,7 +143,34 @@ export function useMuralAcoes(): {
     onSettled: invalidarVagas,
   });
 
-  return { pedirTroca, cancelarTroca, decidirTroca, confirmarResultado, criarVaga, excluirVaga, virarCard, repetir };
+  const salvarAdesivo = useMutation<ResultadoAdesivo, unknown, SalvarAdesivoArgs>({
+    mutationFn: async (v) => {
+      const { data, error } = await supabase.rpc("mural_salvar_adesivo" as any, {
+        _id: v.id, _colecao_id: v.colecaoId, _subcolecao_id: v.subcolecaoId, _x: Math.round(v.x), _y: Math.round(v.y), _texto: v.texto.trim(), _cor: v.cor, _rev_base: v.revBase,
+      });
+      if (error) throw error;
+      const r = (data ?? {}) as { id?: unknown; rev?: unknown };
+      if (typeof r.id !== "string" || r.id === "" || typeof r.rev !== "number" || !Number.isInteger(r.rev)) throw new Error("O servidor respondeu o adesivo de um jeito que a tela não entende.");
+      return { id: r.id, rev: r.rev };
+    },
+    onSuccess: (r, v) => {
+      // colar: o adesivo novo (com o nome de quem colou) vem da releitura; editar/mover: o resultado entra já, com a versão nova
+      if (v.id === null) return;
+      noCache((lista) => lista.map((x) => (x.id === r.id ? { ...x, subcolecaoId: v.subcolecaoId, x: Math.round(v.x), y: Math.round(v.y), texto: v.texto.trim(), cor: v.cor, rev: r.rev } : x)));
+    },
+    onSettled: invalidarAdesivos,
+  });
+
+  const excluirAdesivo = useMutation<void, unknown, ExcluirAdesivoArgs>({
+    mutationFn: async (v) => {
+      const { error } = await supabase.rpc("mural_excluir_adesivo" as any, { _id: v.adesivoId });
+      if (error) throw error;
+    },
+    onSuccess: (_r, v) => noCache((lista) => lista.filter((x) => x.id !== v.adesivoId)),
+    onSettled: invalidarAdesivos,
+  });
+
+  return { pedirTroca, cancelarTroca, decidirTroca, confirmarResultado, criarVaga, excluirVaga, virarCard, repetir, salvarAdesivo, excluirAdesivo };
 }
 
 // ───────────────────────────── Repetição ─────────────────────────────

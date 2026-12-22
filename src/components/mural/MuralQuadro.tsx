@@ -5,9 +5,15 @@
 // A caixa (janela + barra) tem o modo TELA CHEIA (`useTelaCheia`): mesma árvore, só a classe muda (`fixed inset-0`), para as ~300 peças não serem refeitas.
 // Abaixo de 35% de zoom as peças não pedem foto (`MuralFotosLigadasContext`; ver `MuralFoto`).
 // A peça aberta no painel lateral ganha `data-selecionada` por um efeito no DOM (a borda azul): passar o id por `ConteudoDoQuadro` redesenharia todas as peças.
-import { memo, useEffect, useLayoutEffect, useState } from "react";
+// ADESIVOS (Task 12): uma CAMADA irmã das faixas, dentro do quadro que recebe o zoom (`MuralAdesivosCamada`), e a ferramenta "Adesivo" da barra (só para quem edita o Planejamento): com ela ligada, o clique no quadro abre o diálogo do
+// adesivo novo no lugar do clique (o hook do zoom entrega o clique; ver `AdesivosDoQuadro`). Os dados e os 3 cliques vêm por `MuralAdesivosContext` (o quadro solto, sem Provider, não tem adesivo). Os retângulos dos painéis e das faixas
+// (a âncora de cada adesivo) são medidos só quando o quadro muda (`useRetangulosDoQuadro`), nunca a cada pan/zoom.
+import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useIsFetching } from "@tanstack/react-query";
-import { Hand, LayoutGrid, Maximize2, Minimize2, Minus, Plus, WifiOff } from "lucide-react";
+import { Hand, LayoutGrid, Maximize2, Minimize2, Minus, Plus, StickyNote, WifiOff } from "lucide-react";
+import { toast } from "sonner";
+import { MuralAdesivosCamada } from "@/components/mural/MuralAdesivosCamada";
+import { MuralAdesivosContext, podeMexerNoAdesivo } from "@/components/mural/mural-adesivos-contexto";
 import { MuralFaixa } from "@/components/mural/MuralFaixa";
 import { MuralFotosLigadasContext, MuralRaizContext } from "@/components/mural/MuralFoto";
 import { EmptyState } from "@/components/shared/EmptyState";
@@ -15,7 +21,9 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useActiveTenant } from "@/hooks/useActiveTenantId";
 import { useTelaCheia } from "@/hooks/useTelaCheia";
-import { useVistaQuadro, type PecasDoQuadro } from "@/hooks/useVistaQuadro";
+import { useRetangulosDoQuadro, type Medidas } from "@/hooks/useRetangulosDoQuadro";
+import { useVistaQuadro, type AdesivosDoQuadro, type PecasDoQuadro } from "@/hooks/useVistaQuadro";
+import { lugarDoAdesivo } from "@/lib/mural/ancora";
 import type { FaixaMural, MuralCard } from "@/lib/mural/tipos";
 import { fotosLigadasNoZoom } from "@/lib/mural/vista";
 import { cn } from "@/lib/utils";
@@ -65,13 +73,18 @@ const ConteudoDoQuadro = memo(function ConteudoDoQuadro({ faixas, mostrarDatas, 
   );
 });
 
-type BarraProps = { zoom: number; onAproximar: () => void; onAfastar: () => void; onCaber: () => void; telaCheia: boolean; onTelaCheia: () => void; arrastaPeca: boolean };
+/** A ferramenta "Adesivo" da barra: só quem edita o Planejamento a recebe. `ligada` = o próximo clique no quadro cola um adesivo. */
+type FerramentaAdesivo = { ligada: boolean; onAlternar: () => void };
+type BarraProps = {
+  zoom: number; onAproximar: () => void; onAfastar: () => void; onCaber: () => void; telaCheia: boolean; onTelaCheia: () => void; arrastaPeca: boolean;
+  adesivo?: FerramentaAdesivo; onMover: () => void;
+};
 
 const DICA_MOVER = "Arraste para mover. Pinça ou Ctrl/⌘ + roda para aproximar.";
 const DICA_MOVER_COM_PECAS = "Arraste o fundo para mover. Arraste uma peça até outro lançamento para pedir a troca. Pinça ou Ctrl/⌘ + roda para aproximar.";
 
 /** A barra do quadro (desenho § 5.7; mockup aprovado): Mover (a única ferramenta desta parte, sempre marcada), "+", o zoom em %, "−", "Tudo" e "Tela cheia". Fica FORA da janela que arrasta. */
-function BarraDoQuadro({ zoom, onAproximar, onAfastar, onCaber, telaCheia, onTelaCheia, arrastaPeca }: BarraProps) {
+function BarraDoQuadro({ zoom, onAproximar, onAfastar, onCaber, telaCheia, onTelaCheia, arrastaPeca, adesivo, onMover }: BarraProps) {
   const botao = "h-11 w-11";
   const rotuloTela = telaCheia ? "Sair da tela cheia" : "Tela cheia";
   const IconeTela = telaCheia ? Minimize2 : Maximize2;
@@ -81,13 +94,28 @@ function BarraDoQuadro({ zoom, onAproximar, onAfastar, onCaber, telaCheia, onTel
         type="button"
         variant="ghost"
         size="icon"
-        aria-pressed="true"
+        aria-pressed={!adesivo?.ligada}
         aria-label="Mover o quadro"
         title={arrastaPeca ? DICA_MOVER_COM_PECAS : DICA_MOVER}
-        className={cn(botao, "bg-accent text-accent-foreground")}
+        onClick={onMover}
+        className={cn(botao, !adesivo?.ligada && "bg-accent text-accent-foreground")}
       >
         <Hand aria-hidden />
       </Button>
+      {adesivo && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          aria-pressed={adesivo.ligada}
+          aria-label="Adesivo: clique no quadro para colar"
+          title="Adesivo: ligue e clique no quadro para colar uma anotação"
+          onClick={adesivo.onAlternar}
+          className={cn(botao, adesivo.ligada && "bg-accent text-accent-foreground")}
+        >
+          <StickyNote aria-hidden />
+        </Button>
+      )}
       <div className="my-0.5 h-px w-8 bg-border" aria-hidden />
       <Button type="button" variant="ghost" size="icon" aria-label="Aproximar" title="Aproximar" onClick={onAproximar} className={botao}>
         <Plus aria-hidden />
@@ -124,7 +152,44 @@ function useMarcarPecaAberta(janela: { current: HTMLElement | null }, selecionad
 
 /** O quadro pronto, com zoom e arrastar. Componente próprio (e com `key={chavePref}` em quem o usa) para o hook só existir com a janela montada e a vista recomeçar ao trocar de coleção. */
 function QuadroComZoom({ faixas, mostrarDatas, onAbrirPeca, chavePref, selecionadaId, pecas }: ConteudoProps & { chavePref: string; selecionadaId?: string | null; pecas?: PecasDoQuadro }) {
-  const { vista, alvoRef, conteudoRef, sombraRef, aproximar, afastar, caber, arrastando } = useVistaQuadro(chavePref, pecas);
+  const adesivos = useContext(MuralAdesivosContext);
+  const [ferramenta, setFerramenta] = useState<"mover" | "adesivo">("mover");
+  // O que o gesto precisa saber de agora (o hook guarda `doQuadro` numa ref e nunca refaz os ouvintes por ele): por REFS, para o objeto ser estável.
+  const ferramentaRef = useRef(ferramenta);
+  const adesivosRef = useRef(adesivos);
+  const faixasRef = useRef(faixas);
+  const medirRef = useRef<() => Medidas>(() => ({ paineis: [], faixas: [] }));
+  useEffect(() => { ferramentaRef.current = ferramenta; adesivosRef.current = adesivos; faixasRef.current = faixas; });
+  const doQuadro = useMemo<AdesivosDoQuadro>(() => ({
+    colando: () => ferramentaRef.current === "adesivo" && adesivosRef.current.podeEditar,
+    aoColar: (p) => {
+      const m = medirRef.current();
+      const r = lugarDoAdesivo(p, m.paineis, m.faixas, faixasRef.current);
+      if ("motivo" in r) {
+        toast.info(r.motivo === "fora" ? "Cole o adesivo sobre uma coleção do quadro." : "Esta coleção não está cadastrada: não dá para colar adesivo nela.", { id: "mural-adesivo-aviso" });
+        return;
+      }
+      setFerramenta("mover");
+      adesivosRef.current.aoNovo(r.lugar);
+    },
+    aoSoltar: (id, p) => {
+      const a = adesivosRef.current.lista.find((x) => x.id === id);
+      if (!a || !podeMexerNoAdesivo(adesivosRef.current, a)) return;
+      const m = medirRef.current();
+      const r = lugarDoAdesivo(p, m.paineis, m.faixas, faixasRef.current);
+      if ("motivo" in r) {
+        // fora de qualquer faixa: o adesivo volta (não grava); coleção só em texto: avisa
+        if (r.motivo === "sem_cadastro") toast.info("Esta coleção não está cadastrada: não dá para colar adesivo nela.", { id: "mural-adesivo-aviso" });
+        return;
+      }
+      const mesmo = r.lugar.colecaoId === a.colecaoId && r.lugar.subcolecaoId === a.subcolecaoId && Math.abs(r.lugar.x - a.x) < 1 && Math.abs(r.lugar.y - a.y) < 1;
+      if (!mesmo) adesivosRef.current.aoMover(a, r.lugar);
+    },
+  }), []);
+  const { vista, alvoRef, conteudoRef, sombraRef, aproximar, afastar, caber, arrastando, vistaAtual } = useVistaQuadro(chavePref, pecas, doQuadro);
+  const { retangulos, medir } = useRetangulosDoQuadro(alvoRef, conteudoRef, vistaAtual, faixas, adesivos.lista.length > 0);
+  useEffect(() => { medirRef.current = medir; }, [medir]);
+  const colando = ferramenta === "adesivo";
   const { cheia, alternar: alternarTelaCheia } = useTelaCheia();
   // a janela em ESTADO (não só em ref): as fotos só começam a observar depois que ela existe (`MuralRaizContext` = `null` espera)
   const [raiz, setRaiz] = useState<HTMLDivElement | null>(null);
@@ -144,13 +209,21 @@ function QuadroComZoom({ faixas, mostrarDatas, onAbrirPeca, chavePref, seleciona
         className={cn(
           "relative touch-none select-none overflow-clip bg-muted/30 [-webkit-touch-callout:none]",
           cheia ? "h-full" : "h-[75vh] min-h-[24rem] rounded-lg border",
-          arrastando ? "cursor-grabbing" : "cursor-grab",
+          colando ? "cursor-crosshair" : arrastando ? "cursor-grabbing" : "cursor-grab",
         )}
       >
         <MuralRaizContext.Provider value={raiz}>
           <MuralFotosLigadasContext.Provider value={fotosLigadas}>
             <div ref={conteudoRef} data-testid="mural-conteudo" className="absolute left-0 top-0 w-max p-4">
               <ConteudoDoQuadro faixas={faixas} mostrarDatas={mostrarDatas} onAbrirPeca={onAbrirPeca} />
+              <MuralAdesivosCamada
+                adesivos={adesivos.lista}
+                retangulos={retangulos}
+                podeEditar={adesivos.podeEditar}
+                usuarioId={adesivos.usuarioId}
+                ehAdmin={adesivos.ehAdmin}
+                onAbrir={adesivos.aoAbrir}
+              />
             </div>
           </MuralFotosLigadasContext.Provider>
         </MuralRaizContext.Provider>
@@ -163,7 +236,15 @@ function QuadroComZoom({ faixas, mostrarDatas, onAbrirPeca, chavePref, seleciona
         aria-hidden="true"
         className={cn("pointer-events-none absolute inset-0 z-20 overflow-clip", !cheia && "rounded-lg")}
       />
-      <BarraDoQuadro arrastaPeca={pecas !== undefined} zoom={vista.zoom} onAproximar={aproximar} onAfastar={afastar} onCaber={caber} telaCheia={cheia} onTelaCheia={alternarTelaCheia} />
+      {colando && (
+        <p role="status" className="pointer-events-none absolute left-1/2 top-3 z-10 -translate-x-1/2 rounded-full border bg-card px-3 py-1 text-xs text-card-foreground shadow-md">
+          Clique no quadro para colar o adesivo
+        </p>
+      )}
+      <BarraDoQuadro
+        adesivo={adesivos.podeEditar ? { ligada: colando, onAlternar: () => setFerramenta((f) => (f === "adesivo" ? "mover" : "adesivo")) } : undefined}
+        onMover={() => setFerramenta("mover")}
+        arrastaPeca={pecas !== undefined} zoom={vista.zoom} onAproximar={aproximar} onAfastar={afastar} onCaber={caber} telaCheia={cheia} onTelaCheia={alternarTelaCheia} />
     </div>
   );
 }

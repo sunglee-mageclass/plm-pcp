@@ -1,0 +1,628 @@
+// @vitest-environment happy-dom
+// Mural — Task 12: os ADESIVOS no quadro, de ponta a ponta na tela (camada + ferramenta "Adesivo" + diálogo + arrasto pelo `useVistaQuadro`). Desenho § 5.6.
+// O `MuralQuadro` e o `MuralAdesivosHost` são desenhados de verdade (react-dom/client + happy-dom, molde de `mural-arrasto-quadro.test.ts`); só o servidor (`useMuralAcoes`) e o toast são trocados por espiões.
+// O happy-dom não tem layout: a tela (1000 × 600) vem de `lay`, o canto de cada painel/faixa vem de `lay.ancoras` (por `data-mural-tipo` + `data-mural-ancora`) e o canto de cada nota de `lay.rects`.
+// ⚠️ É `.test.ts` (não `.tsx`) e usa `createElement`: o `vitest.config.ts` só coleta `tests/**/*.test.ts` e o projeto NÃO tem `@testing-library`.
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { act, createElement, type ReactElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { LANCAMENTOS_PADRAO } from "@/lib/lancamentos-opcoes";
+import { organizarMural } from "@/lib/mural/organizar";
+import type { EntradaMural, MuralAdesivo, MuralCard, MuralColecao, MuralSubcolecao } from "@/lib/mural/tipos";
+
+(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+
+const m = vi.hoisted(() => ({
+  pref: {} as Record<string, string[]>,
+  auth: { user: { id: "u1" } as { id: string } | null, isTenantAdmin: false, isSuperAdmin: false },
+  salvar: vi.fn(),
+  excluir: vi.fn(),
+  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
+}));
+
+vi.mock("sonner", () => ({ toast: m.toast }));
+vi.mock("@/hooks/useSignedUrl", () => ({ useSignedUrl: (path: string | null | undefined, bucket?: string) => (path ? `https://assinada/${bucket}/${path}` : null) }));
+vi.mock("@/hooks/useUiPrefs", () => ({
+  useUserPref: (_scope: string, _screen: string, key: string, initial: string[]) => [m.pref[key] ?? initial, () => {}],
+}));
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ ...m.auth, canView: () => true, canEdit: () => true, session: null, loading: false }),
+}));
+vi.mock("@/hooks/useActiveTenantId", () => ({
+  useActiveTenant: () => ({ tenantId: "loja-1", resolvido: true, erro: false, tentando: false, tentarDeNovo: () => {} }),
+}));
+// o servidor: as duas gravações do adesivo (o que elas mandam e como o cache reage está em `mural-adesivos-acoes.test.ts`)
+vi.mock("@/hooks/useMuralAcoes", () => ({
+  useMuralAcoes: () => ({ salvarAdesivo: { mutateAsync: m.salvar, isPending: false }, excluirAdesivo: { mutateAsync: m.excluir, isPending: false } }),
+}));
+
+class IOFalso {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+  takeRecords() { return []; }
+}
+
+const { MuralQuadro } = await import("@/components/mural/MuralQuadro");
+const { MuralAdesivosHost } = await import("@/components/mural/MuralAdesivosHost");
+const { MuralTrocaContext } = await import("@/components/mural/mural-troca-contexto");
+const { mensagemErro } = await import("@/lib/erro-mensagem");
+
+// ── fixtures: uma coleção cadastrada (c1) com a subcoleção s1 (2 lançamentos, 3 peças) e uma coleção só em texto ──
+const COLECAO: MuralColecao = { chave: "id:c1", id: "c1", nome: "FALL 27", tipo: "poder_venda", semanasSoltas: [], datasSoltas: {}, anoMesCadastro: null };
+const COL_TEXTO: MuralColecao = { chave: "txt:Verão 26", id: null, nome: "Verão 26", tipo: null, semanasSoltas: [], datasSoltas: {}, anoMesCadastro: null };
+const SUB: MuralSubcolecao = { id: "s1", colecaoId: "c1", nome: "Fall 1", ordem: 1, semanas: ["1", "2"], datas: { "1": "2026-02-18", "2": "2026-03-04" }, dataPadrao: null };
+function card(over: Partial<MuralCard> = {}): MuralCard {
+  return {
+    id: "k1", nome: "Blusa Lis", ref: "1234", origem: "interno", versao: 1, colecaoChave: "id:c1", subcolecao: "Fall 1", semana: "1", artigoTecido1: "a1",
+    reprovado: false, lacrado: false, lacradoEm: null, lancado: false, dataLancamento: "2026-02-18", dataLancamentoReal: null,
+    dataDesenhoTecnico: null, dataAprovacao: null, dataPiloto1: null, statusDesenvolvimento: null, statusEtapaPl: null, fontesFoto: { fotos_modelo: ["loja/lis.jpg"] }, fotosReferencia: [], ...over,
+  };
+}
+function entrada(cards: MuralCard[], colecoes: MuralColecao[] = [COLECAO]): EntradaMural {
+  return { colecoes, subcolecoes: [SUB], cards, vagas: [], artigos: { a1: "Viscose Lisa" }, lancamentos: [...LANCAMENTOS_PADRAO], mostrarReprovados: false };
+}
+const CARDS = [card(), card({ id: "k2", ref: "2000", semana: "2" })];
+const faixasDe = (cards: MuralCard[] = CARDS, colecoes: MuralColecao[] = [COLECAO]) => organizarMural(entrada(cards, colecoes));
+const FAIXAS = faixasDe();
+const BLOCOS = FAIXAS[0].paineis[0].blocos;
+const CHAVE = "vista:id:c1";
+
+const AD1: MuralAdesivo = { id: "a1", colecaoId: "c1", subcolecaoId: "s1", x: 20, y: 30, texto: "Revisar a cartela de cores", cor: "amarelo", autorId: "u1", autorNome: "Maria Souza", rev: 1 };
+const AD2: MuralAdesivo = { id: "a2", colecaoId: "c1", subcolecaoId: null, x: 40, y: 470, texto: "Falta o croqui da calça", cor: "rosa", autorId: "u2", autorNome: "João Lima", rev: 3 };
+
+// ── layout falso: tela 1000 × 600, conteúdo 3000 × 500; a faixa ocupa o conteúdo todo e o painel da subcoleção está dentro dela ──
+const lay = {
+  tela: { w: 1000, h: 600 }, conteudo: { w: 3000, h: 500 },
+  ancoras: new Map<string, { left: number; top: number; width: number; height: number }>(),
+  rects: new Map<Element, { left: number; top: number; width: number; height: number }>(),
+};
+const ANCORA_PAINEL = "painel|sub:s1";
+const ANCORA_FAIXA = "faixa|faixa:id:c1";
+const ehAlvo = (el: Element) => el.getAttribute("data-testid") === "mural-quadro";
+const ehConteudo = (el: Element) => el.getAttribute("data-testid") === "mural-conteudo";
+const originais: Array<[object, string, PropertyDescriptor | undefined]> = [];
+function trocar(proto: object, nome: string, get: (el: Element, orig: () => unknown) => unknown) {
+  const orig = Object.getOwnPropertyDescriptor(proto, nome);
+  originais.push([proto, nome, orig]);
+  Object.defineProperty(proto, nome, { configurable: true, get() { return get(this as Element, () => orig?.get?.call(this)); } });
+}
+const comoRect = (r: { left: number; top: number; width: number; height: number }) =>
+  ({ left: r.left, top: r.top, right: r.left + r.width, bottom: r.top + r.height, x: r.left, y: r.top, width: r.width, height: r.height, toJSON: () => ({}) }) as DOMRect;
+function instalarLayout() {
+  trocar(HTMLElement.prototype, "clientWidth", (el, o) => (ehAlvo(el) ? lay.tela.w : o()));
+  trocar(HTMLElement.prototype, "clientHeight", (el, o) => (ehAlvo(el) ? lay.tela.h : o()));
+  trocar(HTMLElement.prototype, "offsetWidth", (el, o) => (ehConteudo(el) ? lay.conteudo.w : o()));
+  trocar(HTMLElement.prototype, "offsetHeight", (el, o) => (ehConteudo(el) ? lay.conteudo.h : o()));
+  originais.push([Element.prototype, "getBoundingClientRect", Object.getOwnPropertyDescriptor(Element.prototype, "getBoundingClientRect")]);
+  const origRect = Element.prototype.getBoundingClientRect;
+  Element.prototype.getBoundingClientRect = function (this: Element) {
+    const r = lay.rects.get(this);
+    if (r) return comoRect(r);
+    const chave = this.getAttribute("data-mural-ancora");
+    if (chave) { const a = lay.ancoras.get(`${this.getAttribute("data-mural-tipo")}|${chave}`); if (a) return comoRect(a); }
+    if (!ehAlvo(this)) return origRect.call(this);
+    return comoRect({ left: 0, top: 0, width: lay.tela.w, height: lay.tela.h });
+  };
+}
+function desinstalarLayout() {
+  for (const [proto, nome, d] of originais.reverse()) { if (d) Object.defineProperty(proto, nome, d); else delete (proto as any)[nome]; }
+  originais.length = 0;
+}
+
+// `document.elementFromPoint` / `elementsFromPoint`: o happy-dom não faz layout; o teste diz qual elemento está "sob o ponteiro"
+const sob = { el: null as Element | null, pilha: [] as Element[] };
+let efp: PropertyDescriptor | undefined;
+let efps: PropertyDescriptor | undefined;
+
+// ── harness ──
+let root: Root | null = null;
+let container: HTMLElement | null = null;
+const aberturas: string[] = [];
+const pecas = { destinoValido: vi.fn<(k: string, pecaId?: string) => boolean>(), aoSoltar: vi.fn<(id: string, k: string) => void>(), aoAvisar: vi.fn<(p: string) => void>() };
+const CTX_EDITOR = { pendentes: new Set<string>(), resultados: new Map<string, "aprovado" | "recusado">(), podePedir: true };
+const CTX_LEITOR = { pendentes: new Set<string>(), resultados: new Map<string, "aprovado" | "recusado">(), podePedir: false };
+type Opcoes = { leitor?: boolean; adesivos?: MuralAdesivo[]; faixas?: typeof FAIXAS };
+let qc: QueryClient;
+function arvore(o: Opcoes): ReactElement {
+  const props = { estado: "pronto", faixas: o.faixas ?? FAIXAS, mostrarDatas: true, chavePref: CHAVE, pecas: o.leitor ? undefined : pecas, onAbrirPeca: (c: MuralCard) => { aberturas.push(c.id); }, onTentarDeNovo: () => {} };
+  const quadro = createElement(MuralQuadro as any, props);
+  const host = createElement(MuralAdesivosHost, { adesivos: o.adesivos ?? [AD1, AD2], podeEditar: !o.leitor }, quadro);
+  return createElement(QueryClientProvider, { client: qc }, createElement(MuralTrocaContext.Provider, { value: o.leitor ? CTX_LEITOR : CTX_EDITOR }, host));
+}
+function montar(o: Opcoes = {}) {
+  container = document.createElement("div");
+  document.body.appendChild(container);
+  root = createRoot(container);
+  qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  act(() => { root!.render(arvore(o)); });
+}
+/** Re-desenha o mesmo quadro com outros dados (a releitura que o Realtime/invalidação traria). */
+function redesenhar(o: Opcoes) { act(() => { root!.render(arvore(o)); }); }
+
+const alvo = () => container!.querySelector('[data-testid="mural-quadro"]') as HTMLElement;
+const conteudo = () => container!.querySelector('[data-testid="mural-conteudo"]') as HTMLElement;
+const sombra = () => container!.querySelector('[data-testid="mural-sombra"]') as HTMLElement;
+const peca = (id = "k1") => container!.querySelector(`button[data-mural-peca="${id}"]`) as HTMLButtonElement;
+const nota = (id: string) => container!.querySelector(`[data-mural-adesivo="${id}"]`) as HTMLElement | null;
+const posicao = (id: string) => { const w = nota(id)!.parentElement as HTMLElement; return { x: w.style.left, y: w.style.top }; };
+const botao = (rotulo: string) => container!.querySelector(`[aria-label="${rotulo}"]`) as HTMLButtonElement | null;
+const BOTAO_ADESIVO = "Adesivo: clique no quadro para colar";
+const bloco = (i: number) => container!.querySelector(`[data-mural-bloco="${BLOCOS[i].chave}"]`) as HTMLElement;
+const dialogo = () => document.querySelector<HTMLElement>('[role="dialog"]');
+const confirmacao = () => document.querySelector<HTMLElement>('[role="alertdialog"]');
+const botaoDe = (raiz: ParentNode, texto: string) => Array.from(raiz.querySelectorAll("button")).find((b) => b.textContent?.trim() === texto) as HTMLButtonElement | undefined;
+const marcados = (atributo: string) => container!.querySelectorAll(`[${atributo}]`).length;
+function vista() {
+  const r = /^translate\((-?[\d.e-]+)px, (-?[\d.e-]+)px\) scale\(([\d.e-]+)\)$/.exec(conteudo().style.transform);
+  if (!r) throw new Error(`transform inesperado: "${conteudo().style.transform}"`);
+  return { zoom: Number(r[3]), x: Number(r[1]), y: Number(r[2]) };
+}
+function ponteiro(el: Element, tipo: "pointerdown" | "pointermove" | "pointerup" | "pointercancel", x: number, y: number, init: Record<string, unknown> = {}) {
+  act(() => {
+    const buttons = tipo === "pointerup" || tipo === "pointercancel" ? 0 : 1;
+    el.dispatchEvent(new PointerEvent(tipo, { bubbles: true, cancelable: true, pointerId: 1, pointerType: "mouse", button: 0, buttons, isPrimary: true, clientX: x, clientY: y, ...init }));
+  });
+}
+/** Um clique de verdade (`detail` 1, com o ponto): o que o mouse faz; o do teclado tem `detail` 0 e não cola. */
+function clicar(el: Element, x = 0, y = 0, detail = 1) {
+  const e = new MouseEvent("click", { bubbles: true, cancelable: true, detail, clientX: x, clientY: y });
+  act(() => { el.dispatchEvent(e); });
+  return e;
+}
+/** Escreve num campo controlado do React (o `value` nativo + o evento `input`). */
+function digitar(campo: HTMLTextAreaElement, texto: string) {
+  const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
+  act(() => { set.call(campo, texto); campo.dispatchEvent(new Event("input", { bubbles: true })); });
+}
+/** Espera as promessas (o `await mutateAsync` do diálogo) dentro do `act`. */
+async function esperar() { await act(async () => { await Promise.resolve(); await Promise.resolve(); }); }
+/** O canto da nota na tela (a nota de 176 × 60 px) para o arrasto medir de onde a pegaram. */
+function cantoDaNota(id: string, left: number, top: number) { lay.rects.set(nota(id)!, { left, top, width: 176, height: 60 }); }
+
+beforeEach(() => {
+  instalarLayout();
+  (globalThis as any).IntersectionObserver = IOFalso;
+  efp = Object.getOwnPropertyDescriptor(document, "elementFromPoint");
+  efps = Object.getOwnPropertyDescriptor(document, "elementsFromPoint");
+  Object.defineProperty(document, "elementFromPoint", { configurable: true, writable: true, value: vi.fn((): Element | null => sob.el) });
+  Object.defineProperty(document, "elementsFromPoint", { configurable: true, writable: true, value: vi.fn((): Element[] => sob.pilha) });
+  sob.el = null; sob.pilha = [];
+  for (const k of Object.keys(m.pref)) delete m.pref[k];
+  m.pref[CHAVE] = ["1", "0", "0"];
+  m.auth.user = { id: "u1" }; m.auth.isTenantAdmin = false; m.auth.isSuperAdmin = false;
+  m.salvar.mockReset().mockResolvedValue({ id: "a1", rev: 2 });
+  m.excluir.mockReset().mockResolvedValue(undefined);
+  for (const f of Object.values(m.toast)) f.mockReset();
+  aberturas.length = 0;
+  lay.tela = { w: 1000, h: 600 }; lay.conteudo = { w: 3000, h: 500 }; lay.rects.clear(); lay.ancoras.clear();
+  lay.ancoras.set(ANCORA_FAIXA, { left: 0, top: 0, width: 3000, height: 500 });
+  lay.ancoras.set(ANCORA_PAINEL, { left: 100, top: 50, width: 1500, height: 400 });
+  const validos = new Set(BLOCOS.map((b) => b.chave));
+  pecas.destinoValido.mockReset().mockImplementation((k: string) => validos.has(k));
+  pecas.aoSoltar.mockReset(); pecas.aoAvisar.mockReset();
+});
+afterEach(() => {
+  vi.useRealTimers();
+  act(() => { root?.unmount(); });
+  root = null; container?.remove(); container = null;
+  document.body.innerHTML = "";
+  if (efp) Object.defineProperty(document, "elementFromPoint", efp); else delete (document as any).elementFromPoint;
+  if (efps) Object.defineProperty(document, "elementsFromPoint", efps); else delete (document as any).elementsFromPoint;
+  desinstalarLayout();
+});
+
+describe("Mural — adesivos: ver", () => {
+  it("o adesivo aparece no canto da subcoleção (ou da faixa) + o deslocamento, com o nome de quem colou e o texto", () => {
+    montar();
+    expect(posicao("a1")).toEqual({ x: "120px", y: "80px" });   // painel (100, 50) + (20, 30)
+    expect(posicao("a2")).toEqual({ x: "40px", y: "470px" });   // faixa (0, 0) + (40, 470): o adesivo sem subcoleção é da faixa
+    expect(nota("a1")!.textContent).toContain("Adesivo · Maria Souza");
+    expect(nota("a1")!.textContent).toContain("Revisar a cartela de cores");
+    expect(nota("a2")!.textContent).toContain("Adesivo · João Lima");
+  });
+
+  it("a camada de adesivos é irmã do conteúdo das faixas, dentro do quadro que recebe o zoom, e não pega o ponteiro (só a nota pega)", () => {
+    montar();
+    const camada = container!.querySelector("[data-mural-adesivos]") as HTMLElement;
+    expect(conteudo().contains(camada)).toBe(true);
+    expect(camada.className).toContain("pointer-events-none");
+    expect(nota("a1")!.className).toContain("pointer-events-auto");
+  });
+
+  it("a nota anda com o painel: quando o painel muda de lugar, a leitura nova do quadro reposiciona o adesivo", () => {
+    montar();
+    expect(posicao("a1")).toEqual({ x: "120px", y: "80px" });
+    lay.ancoras.set(ANCORA_PAINEL, { left: 300, top: 90, width: 1500, height: 400 });
+    redesenhar({ faixas: faixasDe() });   // dados novos (outra referência): o quadro mede de novo
+    expect(posicao("a1")).toEqual({ x: "320px", y: "120px" });
+  });
+
+  it("adesivo cuja coleção/subcoleção não está no quadro (filtro, subcoleção apagada) não aparece e não quebra", () => {
+    montar({ adesivos: [AD1, { ...AD2, id: "a3", colecaoId: "outra" }, { ...AD1, id: "a4", subcolecaoId: "sumiu" }] });
+    expect(nota("a1")).not.toBeNull();
+    expect(nota("a3")).toBeNull();
+    expect(nota("a4")).toBeNull();
+  });
+
+  it("LEITOR vê o adesivo e o nome de quem colou, sem editar nem excluir: sem marca de arrasto, sem botão, sem ferramenta; clicar não abre nada", () => {
+    montar({ leitor: true });
+    expect(nota("a1")!.textContent).toContain("Adesivo · Maria Souza");
+    expect(container!.querySelectorAll('[data-mural-pega="adesivo"]').length).toBe(0);
+    expect(nota("a1")!.getAttribute("role")).toBe("note");
+    expect(nota("a1")!.getAttribute("tabindex")).toBeNull();
+    expect(botao(BOTAO_ADESIVO)).toBeNull();
+    clicar(nota("a1")!, 130, 90);
+    expect(dialogo()).toBeNull();
+    // arrastar sobre o adesivo move o quadro (o adesivo não pega) e nada é gravado
+    ponteiro(nota("a1")!, "pointerdown", 130, 90);
+    ponteiro(nota("a1")!, "pointermove", 190, 120);
+    expect(vista()).toEqual({ zoom: 1, x: 60, y: 30 });
+    ponteiro(nota("a1")!, "pointerup", 190, 120);
+    expect(m.salvar).not.toHaveBeenCalled();
+  });
+
+  it("editor que NÃO é o autor lê a nota mas não mexe nela (sem marca, sem botão); o autor e o administrador mexem", () => {
+    montar();   // u1 = autor do a1; o a2 é do u2
+    expect(nota("a1")!.getAttribute("data-mural-pega")).toBe("adesivo");
+    expect(nota("a1")!.getAttribute("role")).toBe("button");
+    expect(nota("a2")!.getAttribute("data-mural-pega")).toBeNull();
+    expect(nota("a2")!.getAttribute("role")).toBe("note");
+    clicar(nota("a2")!, 50, 480);
+    expect(dialogo()).toBeNull();   // nem diálogo, nem "Excluir adesivo"
+    act(() => { root!.unmount(); }); container!.remove();
+    m.auth.isTenantAdmin = true;
+    montar();
+    expect(nota("a2")!.getAttribute("data-mural-pega")).toBe("adesivo");   // o administrador mexe em todos
+    expect(nota("a1")!.getAttribute("data-mural-pega")).toBe("adesivo");
+  });
+});
+
+describe("Mural — adesivos: a ferramenta, o diálogo e colar", () => {
+  it("editor: o botão Adesivo fica na barra (desligado); clicar liga (aria-pressed, cursor de mira, aviso) e o Mover desliga", () => {
+    montar();
+    const b = botao(BOTAO_ADESIVO)!;
+    expect(b.getAttribute("aria-pressed")).toBe("false");
+    expect(botao("Mover o quadro")!.getAttribute("aria-pressed")).toBe("true");
+    act(() => { b.click(); });
+    expect(botao(BOTAO_ADESIVO)!.getAttribute("aria-pressed")).toBe("true");
+    expect(botao("Mover o quadro")!.getAttribute("aria-pressed")).toBe("false");
+    expect(alvo().className).toContain("cursor-crosshair");
+    expect(container!.querySelector('[role="status"]')?.textContent).toContain("Clique no quadro para colar o adesivo");
+    act(() => { botao("Mover o quadro")!.click(); });
+    expect(botao(BOTAO_ADESIVO)!.getAttribute("aria-pressed")).toBe("false");
+    expect(alvo().className).not.toContain("cursor-crosshair");
+  });
+
+  it("com a ferramenta ligada, clicar sobre a subcoleção abre 'Novo adesivo'; 'Colar adesivo' grava ancorado nela (canto = clique − canto do painel) e a ferramenta volta ao Mover", async () => {
+    montar({ adesivos: [] });
+    act(() => { botao(BOTAO_ADESIVO)!.click(); });
+    const e = clicar(alvo(), 400, 200);
+    expect(e.defaultPrevented).toBe(true);
+    expect(dialogo()!.textContent).toContain("Novo adesivo");
+    expect(botaoDe(dialogo()!, "Colar adesivo")!.disabled).toBe(true);   // sem texto não cola
+    digitar(dialogo()!.querySelector("textarea")!, "  Conferir o tecido do forro  ");
+    act(() => { botaoDe(dialogo()!, "Rosa")!.click(); });
+    expect(botaoDe(dialogo()!, "Rosa")!.getAttribute("aria-checked")).toBe("true");
+    act(() => { botaoDe(dialogo()!, "Colar adesivo")!.click(); });
+    await esperar();
+    expect(m.salvar).toHaveBeenCalledTimes(1);
+    expect(m.salvar).toHaveBeenCalledWith({ id: null, colecaoId: "c1", subcolecaoId: "s1", x: 300, y: 150, texto: "Conferir o tecido do forro", cor: "rosa", revBase: null });
+    expect(m.toast.success).toHaveBeenCalledWith("Adesivo colado.");
+    expect(dialogo()).toBeNull();
+    expect(botao(BOTAO_ADESIVO)!.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("clicar na faixa FORA de qualquer painel cola na coleção (sem subcoleção); com o zoom, o ponto vale no quadro (sem zoom)", async () => {
+    m.pref[CHAVE] = ["0.5", "0", "0"];
+    montar({ adesivos: [] });
+    act(() => { botao(BOTAO_ADESIVO)!.click(); });
+    clicar(alvo(), 25, 200);   // na tela, a 50%: (50, 400) no quadro: dentro da faixa e à esquerda do painel (que começa em x = 100)
+    digitar(dialogo()!.querySelector("textarea")!, "Faixa");
+    act(() => { botaoDe(dialogo()!, "Colar adesivo")!.click(); });
+    await esperar();
+    expect(m.salvar).toHaveBeenCalledWith(expect.objectContaining({ colecaoId: "c1", subcolecaoId: null, x: 50, y: 400 }));
+  });
+
+  it("o clique que cola NÃO chega à peça de baixo (a peça não abre) e o clique do teclado (detail 0) não cola", () => {
+    montar({ adesivos: [] });
+    act(() => { botao(BOTAO_ADESIVO)!.click(); });
+    clicar(peca("k1"), 400, 200);
+    expect(aberturas).toEqual([]);
+    expect(dialogo()!.textContent).toContain("Novo adesivo");
+    act(() => { botaoDe(dialogo()!, "Cancelar")!.click(); });
+    expect(dialogo()).toBeNull();
+    act(() => { botao(BOTAO_ADESIVO)!.click(); });
+    clicar(peca("k1"), 0, 0, 0);   // Enter/Espaço numa peça: não tem ponto
+    expect(dialogo()).toBeNull();
+  });
+
+  it("clicar fora de qualquer faixa avisa e mantém a ferramenta; coleção só em texto avisa que não está cadastrada", () => {
+    montar({ adesivos: [] });
+    act(() => { botao(BOTAO_ADESIVO)!.click(); });
+    clicar(alvo(), 400, 560);   // abaixo da faixa (que acaba em y = 500)
+    expect(dialogo()).toBeNull();
+    expect(m.toast.info).toHaveBeenCalledWith("Cole o adesivo sobre uma coleção do quadro.", { id: "mural-adesivo-aviso" });
+    expect(botao(BOTAO_ADESIVO)!.getAttribute("aria-pressed")).toBe("true");
+    act(() => { root!.unmount(); }); container!.remove();
+    lay.ancoras.set("faixa|faixa:txt:Verão 26", { left: 0, top: 0, width: 3000, height: 500 });
+    montar({ adesivos: [], faixas: faixasDe([card({ colecaoChave: "txt:Verão 26", subcolecao: null })], [COL_TEXTO]) });
+    act(() => { botao(BOTAO_ADESIVO)!.click(); });
+    clicar(alvo(), 400, 200);
+    expect(dialogo()).toBeNull();
+    expect(m.toast.info).toHaveBeenLastCalledWith("Esta coleção não está cadastrada: não dá para colar adesivo nela.", { id: "mural-adesivo-aviso" });
+  });
+
+  it("LEITOR não tem a ferramenta; o quadro que não recebe adesivos nenhum funciona igual (sem camada)", () => {
+    montar({ leitor: true, adesivos: [] });
+    expect(botao(BOTAO_ADESIVO)).toBeNull();
+    expect(container!.querySelector("[data-mural-adesivos]")).toBeNull();
+    clicar(alvo(), 400, 200);
+    expect(dialogo()).toBeNull();
+  });
+
+  it("texto acima de 500 não cola (o botão trava e o contador avisa)", () => {
+    montar({ adesivos: [] });
+    act(() => { botao(BOTAO_ADESIVO)!.click(); });
+    clicar(alvo(), 400, 200);
+    const campo = dialogo()!.querySelector("textarea")!;
+    expect(campo.getAttribute("maxlength")).toBe("500");
+    digitar(campo, "a".repeat(500));
+    expect(botaoDe(dialogo()!, "Colar adesivo")!.disabled).toBe(false);
+    expect(dialogo()!.textContent).toContain("500/500");
+  });
+});
+
+describe("Mural — adesivos: editar, excluir e o conflito", () => {
+  it("o autor abre o adesivo (clique), vê o texto e a cor atuais e 'Excluir adesivo'; o administrador também", () => {
+    montar();
+    clicar(nota("a1")!, 130, 90);
+    expect(dialogo()!.textContent).toContain("Editar adesivo");
+    expect(dialogo()!.querySelector("textarea")!.value).toBe("Revisar a cartela de cores");
+    expect(botaoDe(dialogo()!, "Amarelo")!.getAttribute("aria-checked")).toBe("true");
+    expect(botaoDe(dialogo()!, "Excluir adesivo")).toBeDefined();
+    act(() => { botaoDe(dialogo()!, "Cancelar")!.click(); });
+    act(() => { root!.unmount(); }); container!.remove();
+    m.auth.user = { id: "u9" }; m.auth.isTenantAdmin = true;
+    montar();
+    clicar(nota("a2")!, 50, 480);
+    expect(botaoDe(dialogo()!, "Excluir adesivo")).toBeDefined();
+  });
+
+  it("o teclado abre o adesivo (Enter) de quem pode mexer", () => {
+    montar();
+    act(() => { nota("a1")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+    expect(dialogo()!.textContent).toContain("Editar adesivo");
+  });
+
+  it("Salvar manda a versão que a pessoa VIU (revBase), o texto aparado e a cor; fecha e avisa", async () => {
+    montar();
+    clicar(nota("a1")!, 130, 90);
+    digitar(dialogo()!.querySelector("textarea")!, " Cartela revisada ");
+    act(() => { botaoDe(dialogo()!, "Verde")!.click(); });
+    act(() => { botaoDe(dialogo()!, "Salvar")!.click(); });
+    await esperar();
+    expect(m.salvar).toHaveBeenCalledWith({ id: "a1", colecaoId: "c1", subcolecaoId: "s1", x: 20, y: 30, texto: "Cartela revisada", cor: "verde", revBase: 1 });
+    expect(m.toast.success).toHaveBeenCalledWith("Adesivo salvo.");
+    expect(dialogo()).toBeNull();
+  });
+
+  it("clique duplo em Salvar grava UMA vez só", async () => {
+    let solta!: (v: unknown) => void;
+    m.salvar.mockReturnValue(new Promise((r) => { solta = r; }));
+    montar();
+    clicar(nota("a1")!, 130, 90);
+    digitar(dialogo()!.querySelector("textarea")!, "Outro texto");
+    const salvar = botaoDe(dialogo()!, "Salvar")!;
+    act(() => { salvar.click(); salvar.click(); });
+    expect(m.salvar).toHaveBeenCalledTimes(1);
+    await act(async () => { solta({ id: "a1", rev: 2 }); await Promise.resolve(); });
+  });
+
+  it("conflito de versão (P0409): o aviso aparece em PT, o diálogo fecha e a leitura nova do adesivo vale (o próximo Salvar manda a versão nova)", async () => {
+    const erro = Object.assign(new Error("conflito_versao: mural_adesivo"), { code: "P0409" });
+    m.salvar.mockRejectedValueOnce(erro);
+    montar();
+    clicar(nota("a1")!, 130, 90);
+    digitar(dialogo()!.querySelector("textarea")!, "Minha versão");
+    act(() => { botaoDe(dialogo()!, "Salvar")!.click(); });
+    await esperar();
+    expect(m.toast.error).toHaveBeenCalledWith(mensagemErro(erro, "x"), { id: "mural-adesivo-erro" });
+    expect(String(m.toast.error.mock.calls[0][0])).toMatch(/Outra pessoa salvou/);
+    expect(dialogo()).toBeNull();
+    // a releitura traz o adesivo como a outra pessoa o deixou (rev 2): a nota mostra o texto novo e o diálogo reabre com ele
+    redesenhar({ adesivos: [{ ...AD1, texto: "Texto da outra pessoa", rev: 2 }, AD2] });
+    expect(nota("a1")!.textContent).toContain("Texto da outra pessoa");
+    clicar(nota("a1")!, 130, 90);
+    expect(dialogo()!.querySelector("textarea")!.value).toBe("Texto da outra pessoa");
+    act(() => { botaoDe(dialogo()!, "Salvar")!.click(); });
+    await esperar();
+    expect(m.salvar).toHaveBeenLastCalledWith(expect.objectContaining({ id: "a1", revBase: 2 }));
+  });
+
+  it("outro erro (sem permissão, texto): o aviso aparece e o diálogo CONTINUA aberto com o que a pessoa escreveu", async () => {
+    const erro = Object.assign(new Error("mural_sem_permissao_autor"), { code: "42501" });
+    m.salvar.mockRejectedValueOnce(erro);
+    montar();
+    clicar(nota("a1")!, 130, 90);
+    digitar(dialogo()!.querySelector("textarea")!, "Texto que fica");
+    act(() => { botaoDe(dialogo()!, "Salvar")!.click(); });
+    await esperar();
+    expect(m.toast.error).toHaveBeenCalledWith("Só quem criou (ou um administrador) pode fazer isso.", { id: "mural-adesivo-erro" });
+    expect(dialogo()!.querySelector("textarea")!.value).toBe("Texto que fica");
+  });
+
+  it("Excluir adesivo pergunta antes e só depois exclui (pelo id), com aviso", async () => {
+    montar();
+    clicar(nota("a1")!, 130, 90);
+    act(() => { botaoDe(dialogo()!, "Excluir adesivo")!.click(); });
+    expect(confirmacao()!.textContent).toContain("Excluir este adesivo?");
+    expect(m.excluir).not.toHaveBeenCalled();
+    act(() => { botaoDe(confirmacao()!, "Excluir adesivo")!.click(); });
+    await esperar();
+    expect(m.excluir).toHaveBeenCalledWith({ adesivoId: "a1" });
+    expect(m.toast.success).toHaveBeenCalledWith("Adesivo excluído.");
+    expect(dialogo()).toBeNull();
+  });
+
+  it("se outra pessoa exclui o adesivo com o diálogo aberto, o diálogo fecha (o adesivo vem sempre da leitura de agora)", () => {
+    montar();
+    clicar(nota("a1")!, 130, 90);
+    expect(dialogo()).not.toBeNull();
+    redesenhar({ adesivos: [AD2] });
+    expect(dialogo()).toBeNull();
+    expect(nota("a1")).toBeNull();
+  });
+});
+
+describe("Mural — adesivos: arrastar (pelo MESMO árbitro de ponteiros do quadro)", () => {
+  it("arrastar o adesivo NÃO move o quadro: nasce a sombra (sem as marcas do adesivo), a nota fica apagada e soltar grava o canto novo ancorado onde caiu", () => {
+    montar();
+    cantoDaNota("a1", 120, 80);
+    ponteiro(nota("a1")!, "pointerdown", 130, 90);
+    ponteiro(nota("a1")!, "pointermove", 135, 95);   // passou do limiar: pega a nota com o ponteiro a (15, 15) px do canto dela
+    ponteiro(nota("a1")!, "pointermove", 230, 190);
+    expect(vista()).toEqual({ zoom: 1, x: 0, y: 0 });
+    expect(sombra().children.length).toBe(1);
+    const clone = sombra().firstElementChild as HTMLElement;
+    expect(clone.getAttribute("data-mural-adesivo")).toBeNull();   // o clone nunca vira "o adesivo"
+    expect(clone.getAttribute("data-mural-pega")).toBeNull();
+    expect(clone.getAttribute("role")).toBeNull();
+    expect(clone.textContent).toContain("Revisar a cartela de cores");
+    expect(nota("a1")!.getAttribute("data-mural-arrastando")).toBe("true");
+    ponteiro(nota("a1")!, "pointerup", 230, 190);
+    // canto da nota = ponteiro − pega = (215, 175) na tela = (215, 175) no quadro; o painel começa em (100, 50)
+    expect(m.salvar).toHaveBeenCalledTimes(1);
+    expect(m.salvar).toHaveBeenCalledWith({ id: "a1", colecaoId: "c1", subcolecaoId: "s1", x: 115, y: 125, texto: "Revisar a cartela de cores", cor: "amarelo", revBase: 1 });
+    expect(sombra().children.length).toBe(0);
+    expect(marcados("data-mural-arrastando")).toBe(0);
+  });
+
+  it("soltar na parte da faixa fora do painel muda a âncora para a coleção (sem subcoleção)", () => {
+    montar();
+    cantoDaNota("a1", 120, 80);
+    ponteiro(nota("a1")!, "pointerdown", 130, 90);
+    ponteiro(nota("a1")!, "pointermove", 135, 95);   // pega a (15, 15) px do canto
+    ponteiro(nota("a1")!, "pointermove", 100, 300);
+    ponteiro(nota("a1")!, "pointerup", 65, 305);   // canto (50, 290): à esquerda do painel
+    expect(m.salvar).toHaveBeenCalledWith(expect.objectContaining({ id: "a1", colecaoId: "c1", subcolecaoId: null, x: 50, y: 290 }));
+  });
+
+  it("o clique que termina o arrasto é engolido (não abre o diálogo); o clique sem arrasto abre", () => {
+    montar();
+    cantoDaNota("a1", 120, 80);
+    ponteiro(nota("a1")!, "pointerdown", 130, 90);
+    ponteiro(nota("a1")!, "pointermove", 230, 190);
+    ponteiro(nota("a1")!, "pointerup", 230, 190);
+    clicar(nota("a1")!, 230, 190);
+    expect(dialogo()).toBeNull();
+    ponteiro(nota("a1")!, "pointerdown", 130, 90);
+    ponteiro(nota("a1")!, "pointerup", 130, 90);
+    expect(m.salvar).toHaveBeenCalledTimes(1);   // só o arrasto de antes
+    clicar(nota("a1")!, 130, 90);
+    expect(dialogo()!.textContent).toContain("Editar adesivo");
+  });
+
+  it("mexer menos que o limiar do mouse (5 px) é clique, não arrasto", () => {
+    montar();
+    cantoDaNota("a1", 120, 80);
+    ponteiro(nota("a1")!, "pointerdown", 130, 90);
+    ponteiro(nota("a1")!, "pointermove", 132, 92);
+    expect(sombra().children.length).toBe(0);
+    ponteiro(nota("a1")!, "pointerup", 132, 92);
+    expect(m.salvar).not.toHaveBeenCalled();
+  });
+
+  it("Escape durante o arrasto cancela: nada é gravado e a sombra some", () => {
+    montar();
+    cantoDaNota("a1", 120, 80);
+    ponteiro(nota("a1")!, "pointerdown", 130, 90);
+    ponteiro(nota("a1")!, "pointermove", 230, 190);
+    expect(sombra().children.length).toBe(1);
+    act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    expect(sombra().children.length).toBe(0);
+    ponteiro(nota("a1")!, "pointerup", 230, 190);
+    expect(m.salvar).not.toHaveBeenCalled();
+  });
+
+  it("soltar fora de qualquer faixa (abaixo dela) não grava: o adesivo volta ao lugar", () => {
+    montar();
+    cantoDaNota("a1", 120, 80);
+    ponteiro(nota("a1")!, "pointerdown", 130, 90);
+    ponteiro(nota("a1")!, "pointermove", 135, 95);   // pega a (15, 15) px do canto
+    ponteiro(nota("a1")!, "pointermove", 200, 580);
+    ponteiro(nota("a1")!, "pointerup", 215, 595);   // o canto cai em y = 580, abaixo do fim da faixa (500)
+    expect(m.salvar).not.toHaveBeenCalled();
+  });
+
+  it("com o zoom abaixo de 35% o adesivo não é pego: arrastar sobre ele move o quadro", () => {
+    m.pref[CHAVE] = ["0.3", "0", "0"];
+    montar();
+    cantoDaNota("a1", 36, 24);
+    ponteiro(nota("a1")!, "pointerdown", 40, 30);
+    ponteiro(nota("a1")!, "pointermove", 100, 60);
+    expect(vista()).toEqual({ zoom: 0.3, x: 60, y: 30 });
+    expect(sombra().children.length).toBe(0);
+    ponteiro(nota("a1")!, "pointerup", 100, 60);
+    expect(m.salvar).not.toHaveBeenCalled();
+  });
+
+  it("o adesivo arrastado com o zoom de 50%: o canto sai em coordenadas do quadro (sem zoom)", () => {
+    m.pref[CHAVE] = ["0.5", "0", "0"];
+    montar();
+    // na tela a 50%, as âncoras medem a metade (o painel em (50, 25)); a nota de AD1 está em (60, 40) com o canto pego a (4, 4) px
+    lay.ancoras.set(ANCORA_FAIXA, { left: 0, top: 0, width: 1500, height: 250 });
+    lay.ancoras.set(ANCORA_PAINEL, { left: 50, top: 25, width: 750, height: 200 });
+    act(() => { root!.render(arvore({ faixas: faixasDe() })); });
+    cantoDaNota("a1", 60, 40);
+    ponteiro(nota("a1")!, "pointerdown", 64, 44);
+    ponteiro(nota("a1")!, "pointermove", 69, 49);   // pega a (9, 9) px da nota na tela = (18, 18) px do quadro
+    ponteiro(nota("a1")!, "pointermove", 120, 100);
+    ponteiro(nota("a1")!, "pointerup", 164, 144);   // canto na tela (155, 135) → quadro (310, 270); painel em (100, 50) no quadro
+    expect(m.salvar).toHaveBeenCalledWith(expect.objectContaining({ id: "a1", subcolecaoId: "s1", x: 210, y: 220 }));
+  });
+
+  it("a recusa do servidor ao mover vira aviso em PT (e nada fica pendurado)", async () => {
+    m.salvar.mockRejectedValueOnce(Object.assign(new Error("mural_sem_permissao_autor"), { code: "42501" }));
+    montar();
+    cantoDaNota("a1", 120, 80);
+    ponteiro(nota("a1")!, "pointerdown", 130, 90);
+    ponteiro(nota("a1")!, "pointermove", 230, 190);
+    ponteiro(nota("a1")!, "pointerup", 230, 190);
+    await esperar();
+    expect(m.toast.error).toHaveBeenCalledWith("Só quem criou (ou um administrador) pode fazer isso.", { id: "mural-adesivo-erro" });
+  });
+});
+
+describe("Mural — adesivos e peças convivem", () => {
+  it("soltar uma PEÇA sobre um adesivo acha o lançamento que está por baixo dele (o adesivo não é destino nem esconde o destino)", () => {
+    montar();
+    const cabecalho = bloco(1).querySelector("header") as HTMLElement;
+    sob.el = nota("a1");               // o ponteiro está sobre o adesivo…
+    sob.pilha = [nota("a1")!, cabecalho];   // …e por baixo dele está o cabeçalho do lançamento 2
+    ponteiro(peca("k1"), "pointerdown", 100, 100);
+    ponteiro(peca("k1"), "pointermove", 160, 130);
+    ponteiro(peca("k1"), "pointermove", 600, 130);
+    expect(bloco(1).getAttribute("data-mural-destino")).toBe("true");
+    ponteiro(peca("k1"), "pointerup", 600, 130);
+    expect(pecas.aoSoltar).toHaveBeenCalledWith("k1", BLOCOS[1].chave);
+  });
+
+  it("com a ferramenta desligada, clicar numa peça abre a peça (o adesivo não rouba o clique)", () => {
+    montar();
+    clicar(peca("k1"), 100, 100);
+    expect(aberturas).toEqual(["k1"]);
+    expect(dialogo()).toBeNull();
+  });
+
+  it("arrastar a peça continua não mexendo nos adesivos (nenhuma nota é redesenhada nem apagada)", () => {
+    montar();
+    sob.el = bloco(1).querySelector("header");
+    ponteiro(peca("k1"), "pointerdown", 100, 100);
+    ponteiro(peca("k1"), "pointermove", 160, 130);
+    expect(nota("a1")!.getAttribute("data-mural-arrastando")).toBeNull();
+    ponteiro(peca("k1"), "pointerup", 160, 130);
+    expect(m.salvar).not.toHaveBeenCalled();
+  });
+});

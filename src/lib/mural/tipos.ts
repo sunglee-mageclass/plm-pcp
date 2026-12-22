@@ -51,6 +51,22 @@ export type MuralVaga = {
   grupo: "novidade" | "repeticao"; artigoId: string | null; nomeProvisorio: string | null; criadoPor: string | null; criadoPorNome: string | null;
 };
 
+/** As 5 cores do adesivo (o CHECK do banco, `mural_adesivos.cor`): o nome é a CHAVE gravada; o tom de cada uma é de `MURAL_ADESIVO_COR` (`chart-colors.ts`). */
+export const CORES_ADESIVO = ["amarelo", "rosa", "azul", "verde", "laranja"] as const;
+export type CorAdesivo = (typeof CORES_ADESIVO)[number];
+/** O texto do adesivo: de 1 a 500 caracteres depois de aparado (o servidor confere de novo: `mural_adesivo_texto_vazio` / `_longo`). */
+export const MAX_TEXTO_ADESIVO = 500;
+
+/**
+ * Um adesivo do quadro (Task 12; `mural_adesivos`). `subcolecaoId` nulo = a faixa da coleção (colado fora de qualquer painel, ou a subcoleção foi apagada no OTB: `SET NULL`). `x`/`y` são o canto de cima e à
+ * esquerda do adesivo RELATIVO ao canto do painel (ou da faixa) em px do quadro sem zoom (`@/lib/mural/ancora`). `rev` é a versão otimista: toda edição manda a que viu (`P0409` se outra pessoa salvou no meio).
+ * Só o autor ou o administrador edita e exclui; `autorId` pode ser nulo (usuário apagado).
+ */
+export type MuralAdesivo = {
+  id: string; colecaoId: string; subcolecaoId: string | null; x: number; y: number; texto: string; cor: CorAdesivo;
+  autorId: string | null; autorNome: string | null; rev: number;
+};
+
 export type EntradaMural = {
   colecoes: MuralColecao[]; subcolecoes: MuralSubcolecao[]; cards: MuralCard[]; vagas: MuralVaga[];
   artigos: Record<string, string>; lancamentos: LancamentoOpcao[]; mostrarReprovados: boolean;

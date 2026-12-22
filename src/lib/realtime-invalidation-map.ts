@@ -81,6 +81,8 @@ export const REALTIME_INVALIDATION_TABLES = [
   "mural_pedidos_troca",
   // Mural em Estilo & Engenharia (Parte 2, Task 10) — as vagas do quadro: criar, excluir ou virar card (outra pessoa) refaz o quadro ao vivo.
   "mural_vagas",
+  // Mural em Estilo & Engenharia (Parte 2, Task 12) — os adesivos do quadro: colar, editar, mover ou excluir (outra pessoa) refaz o quadro ao vivo.
+  "mural_adesivos",
 ] as const;
 
 export type RealtimeTable = (typeof REALTIME_INVALIDATION_TABLES)[number];
@@ -116,6 +118,7 @@ export const BUSINESS_TABLES = [
   "variantes_aviamento",
   "mural_pedidos_troca",
   "mural_vagas",
+  "mural_adesivos",
 ] as const;
 export type BusinessTable = (typeof BUSINESS_TABLES)[number];
 type TaxonomyTable = Exclude<RealtimeTable, "tenant_config" | BusinessTable>;
@@ -248,6 +251,8 @@ export const BUSINESS_KEY_TOKENS: Record<BusinessTable, readonly string[]> = {
   // "mural-dados": o quadro lê as VAGAS (o lugar tracejado); criar, excluir ou usar uma vaga (virou card ou repetição) em outra aba/pessoa refaz o quadro ao vivo. A lista de vagas do Plan. Tecido (`mural-vagas-plano`) NÃO vem daqui:
   // ela é lida ao abrir o diálogo "Deseja criar este card?" e o servidor confere de novo ao criar.
   mural_vagas: ["mural-dados"],
+  // "mural-dados": o quadro lê os ADESIVOS (a nota colada no painel ou na faixa); colar, editar, mover (muda de painel) ou excluir em outra aba/pessoa refaz o quadro ao vivo.
+  mural_adesivos: ["mural-dados"],
   producao_terceirizados: ["producao-terc-list", "producao-terc-mo-resumo"],
   // Lançamentos também depende do CQ (prontos-para-lançar) → invalida seus cards quando o CQ muda.
   controle_qualidade: ["producao-cq-list", "lancamentos-cards"],

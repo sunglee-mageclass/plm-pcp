@@ -1,0 +1,125 @@
+// Mural — o diálogo do ADESIVO (Task 12; desenho § 5.6): "Novo adesivo" (a ferramenta "Adesivo" clicou no quadro) e "Editar adesivo" (a nota foi aberta por quem pode mexer nela). Texto de 1 a 500 caracteres e uma das 5 cores;
+// ao editar também "Excluir adesivo" (com a pergunta "Tem certeza?"). Fica FORA da janela com zoom (`MuralAdesivosHost`): um diálogo dentro dela herdaria o `transform`.
+//  · Colar/Salvar → `mural_salvar_adesivo` (`useMuralAcoes().salvarAdesivo`). Sucesso: toast e fecha (o adesivo novo aparece pela releitura do quadro; o editado já entra no cache). Erro: toast com o texto em PT (`mensagemErro`) e o
+//    diálogo CONTINUA aberto — menos no conflito de versão (P0409): outra pessoa salvou este adesivo no meio, o quadro já está relendo o adesivo e o diálogo FECHA para mostrar a versão nova (o aviso diz para conferir e refazer).
+//  · `revBase` é a versão que a pessoa VIU ao abrir: se outra pessoa salvar com o diálogo aberto, o salvar dá P0409 (nunca sobrescreve calado).
+//  · Montagem condicional (o `Host` só monta enquanto há pedido): cada abertura nasce com o formulário do adesivo de agora. Clique duplo salva UMA vez só (`emVoo`). Enquanto vai, Esc e clique fora não fecham.
+import { useRef, useState } from "react";
+import { Check } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { MURAL_ADESIVO_COR, MURAL_ADESIVO_TEXTO } from "@/lib/chart-colors";
+import { mensagemErro } from "@/lib/erro-mensagem";
+import type { LugarDoAdesivo } from "@/lib/mural/ancora";
+import { CORES_ADESIVO, MAX_TEXTO_ADESIVO, type CorAdesivo, type MuralAdesivo } from "@/lib/mural/tipos";
+import { useMuralAcoes } from "@/hooks/useMuralAcoes";
+import { cn } from "@/lib/utils";
+
+/** O pedido do diálogo: um adesivo NOVO neste lugar, ou a edição de um que já existe (a foto de quando abriu: o resto vem sempre da leitura de agora). */
+export type PedidoAdesivo = { tipo: "novo"; lugar: LugarDoAdesivo } | { tipo: "editar"; adesivo: MuralAdesivo };
+
+const COR_PADRAO: CorAdesivo = "amarelo";
+/** O adesivo mudou ou sumiu por fora (P0409 = outra pessoa salvou no meio; P0002 = outra pessoa o excluiu): o que a pessoa está editando já não vale. */
+const ehConflito = (e: unknown): boolean => ["P0409", "P0002"].includes((e as { code?: string } | null)?.code ?? "");
+
+export function MuralAdesivoDialog({ pedido, onFechar, onExcluir }: { pedido: PedidoAdesivo; onFechar: () => void; onExcluir: (adesivo: MuralAdesivo) => void }) {
+  const { salvarAdesivo } = useMuralAcoes();
+  const editando = pedido.tipo === "editar" ? pedido.adesivo : null;
+  const [texto, setTexto] = useState(editando?.texto ?? "");
+  const [cor, setCor] = useState<CorAdesivo>(editando?.cor ?? COR_PADRAO);
+  const salvando = salvarAdesivo.isPending;
+  const emVoo = useRef(false);
+  const aparado = texto.trim();
+  const valido = aparado !== "" && aparado.length <= MAX_TEXTO_ADESIVO;
+
+  async function salvar() {
+    if (salvando || emVoo.current || !valido) return;
+    emVoo.current = true;
+    try {
+      if (editando) {
+        await salvarAdesivo.mutateAsync({
+          id: editando.id, colecaoId: editando.colecaoId, subcolecaoId: editando.subcolecaoId, x: editando.x, y: editando.y, texto: aparado, cor, revBase: editando.rev,
+        });
+        toast.success("Adesivo salvo.");
+      } else if (pedido.tipo === "novo") {
+        const l = pedido.lugar;
+        await salvarAdesivo.mutateAsync({ id: null, colecaoId: l.colecaoId, subcolecaoId: l.subcolecaoId, x: l.x, y: l.y, texto: aparado, cor, revBase: null });
+        toast.success("Adesivo colado.");
+      }
+      onFechar();
+    } catch (e) {
+      toast.error(mensagemErro(e, "Não foi possível salvar o adesivo."), { id: "mural-adesivo-erro" });
+      if (ehConflito(e)) onFechar(); // o quadro relê o adesivo (onSettled): o diálogo sai para a pessoa ver a versão nova
+    } finally {
+      emVoo.current = false;
+    }
+  }
+
+  return (
+    // enquanto o adesivo vai, Esc e clique fora não fecham (o pedido já está a caminho)
+    <Dialog open onOpenChange={(aberto) => { if (!aberto && !salvando) onFechar(); }}>
+      <DialogContent data-mural-adesivo-dialog>
+        <DialogHeader>
+          <DialogTitle>{editando ? "Editar adesivo" : "Novo adesivo"}</DialogTitle>
+          <DialogDescription>
+            {editando
+              ? `Anotação de ${editando.autorNome?.trim() || "Sem nome"}. Todos veem; só quem colou (ou um administrador) edita e exclui.`
+              : "Uma anotação no quadro. Todos veem; só quem colou (ou um administrador) edita e exclui."}
+          </DialogDescription>
+        </DialogHeader>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="mural-adesivo-texto">Texto</Label>
+          <Textarea
+            id="mural-adesivo-texto"
+            value={texto}
+            maxLength={MAX_TEXTO_ADESIVO}
+            rows={4}
+            autoFocus
+            disabled={salvando}
+            onChange={(e) => setTexto(e.target.value)}
+            placeholder="Escreva a anotação"
+          />
+          <p className="self-end text-[11px] tabular-nums text-muted-foreground" aria-live="off">{`${texto.length}/${MAX_TEXTO_ADESIVO}`}</p>
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <span id="mural-adesivo-cor-rotulo" className="text-sm font-medium">Cor</span>
+          <div role="radiogroup" aria-labelledby="mural-adesivo-cor-rotulo" className="flex flex-wrap gap-2">
+            {CORES_ADESIVO.map((c) => {
+              const marcada = c === cor;
+              return (
+                <button
+                  key={c}
+                  type="button"
+                  role="radio"
+                  aria-checked={marcada}
+                  disabled={salvando}
+                  onClick={() => setCor(c)}
+                  className={cn(
+                    "flex h-11 min-w-20 items-center justify-center gap-1 rounded-md border px-2 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
+                    marcada ? "border-2 border-primary" : "border-border",
+                  )}
+                  style={{ backgroundColor: MURAL_ADESIVO_COR[c].fundo, color: MURAL_ADESIVO_TEXTO }}
+                >
+                  {marcada && <Check className="h-4 w-4" aria-hidden />}
+                  {MURAL_ADESIVO_COR[c].nome}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={onFechar} disabled={salvando}>Cancelar</Button>
+          {editando && (
+            <Button type="button" variant="destructive" onClick={() => onExcluir(editando)} disabled={salvando}>Excluir adesivo</Button>
+          )}
+          <Button type="button" className="ml-auto" onClick={() => void salvar()} disabled={salvando || !valido} aria-busy={salvando}>
+            {editando ? "Salvar" : "Colar adesivo"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
