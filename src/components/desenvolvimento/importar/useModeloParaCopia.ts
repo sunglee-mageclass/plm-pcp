@@ -5,7 +5,12 @@ import type { ModeloParaCopia } from "./importar-copia";
 
 /** Lê o BOM COMPLETO e granular de um modelo (tecidos+variantes, aviamentos, insumos, grade, custos,
  *  proporções, obs). Fonte única usada pelo hook `useModeloParaCopia` (Importar) E pelo Duplicar com BOM
- *  completo (F5). Puro-fetch, sem React Query. */
+ *  completo (F5, `src/lib/duplicar-card.ts`). Puro-fetch, sem React Query.
+ *
+ *  Se QUALQUER uma das 6 consultas falhar, LANÇA o erro dela: nunca devolve uma ficha com aquela parte vazia
+ *  (`data ?? []` só vale para consulta que NÃO falhou). Uma ficha vazia por falha seria copiada/gravada como se
+ *  fosse a do card de origem ("Card duplicado" sem ficha). Quem chama trata o erro (o Duplicar lê isto ANTES de
+ *  criar o card; o Importar fica sem origem e o botão Copiar segue desabilitado). */
 export async function buscarModeloParaCopia(modeloId: string): Promise<ModeloParaCopia> {
   const [m, tec, avi, etq, gra, obs] = await Promise.all([
     supabase.from("modelos").select("observacoes_tecnicas, custos_adicionais, proporcoes").eq("id", modeloId).single(),
@@ -15,6 +20,12 @@ export async function buscarModeloParaCopia(modeloId: string): Promise<ModeloPar
     supabase.from("modelo_grades").select("variante_numero, grades, grade_total, sobra_confirmada_em").eq("modelo_id", modeloId),
     supabase.from("modelo_observacoes" as any).select("ordem, descricao, observacao").eq("modelo_id", modeloId).order("ordem"),
   ]);
+  if (m.error) throw m.error;
+  if (tec.error) throw tec.error;
+  if (avi.error) throw avi.error;
+  if (etq.error) throw etq.error;
+  if (gra.error) throw gra.error;
+  if (obs.error) throw obs.error;
   const blocks = makeEmptyBlocks();
   for (const t of (tec.data ?? []) as any[]) {
     const b = blocks.find((x) => x.tipo === t.tipo && x.numero === t.numero);

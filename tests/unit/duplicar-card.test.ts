@@ -5,7 +5,9 @@
 //       a vaga só conclui com `modelo_base_id` não nulo, `created_at` depois da vaga e a MESMA `semana` e `subcolecao` da vaga;
 //   (3) não herda REF nem lacrado; (4) falha ao gravar o BOM: lança com `etapaFalha = "tecidos"` e a cópia já criada fica (o INSERT já foi);
 //   (5) `duplicarCardPorId` lê o card sozinho (o Mural só tem o id) e monta o draft pelo mesmo `draftFromModeloRow`;
-//   (6) o `mutationFn` do Sheet só chama a lib (`onSuccess`/`onError` seguem no Sheet).
+//   (6) o `mutationFn` do Sheet só chama a lib (`onSuccess`/`onError` seguem no Sheet);
+//   (7) correção 9a (I1): se a LEITURA do BOM da origem falha (`buscarModeloParaCopia` lança), o Duplicar lança ANTES do INSERT — nunca cria card com ficha vazia;
+//   (8) correção 9a (I2): `destino.mes_id`/`destino.ano_id` (opcionais) substituem os do card base quando VÊM; sem eles, ficam os do base.
 // O "cliente falso" imita só o que a lib usa do supabase-js: `from("modelos").select().or()` (família), `.insert().select().single()` e `.select().eq().single()`.
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { readFileSync } from "node:fs";
@@ -211,6 +213,60 @@ describe("duplicarCard — COM destino (o card branco do Mural)", () => {
     expect(h.buscarBom).toHaveBeenCalledWith("card-2");
     expect(h.gravarBom).toHaveBeenCalledWith("novo-1", h.origemBom);
   });
+
+  it("mes_id/ano_id do destino (quando vêm) substituem os do card base; o resto do payload não muda", async () => {
+    const draft = draftOriginal({ mes_id: "mes-base", ano_id: "ano-base" });
+    await duplicarCard({ modeloId: "card-2", draft, isComprado: false, tecidosDaCopia: ["art-1"], destino: destino({ mes_id: "mes-novo", ano_id: "ano-novo" }) });
+    expect(insertDoLog()).toStrictEqual({
+      ...camposParaDuplicar(draft),
+      mes_id: "mes-novo",
+      ano_id: "ano-novo",
+      colecao_id: "col-novo",
+      colecao: "Inverno 27",
+      subcolecao: "Montanha",
+      semana: "S9",
+      data_lancamento: "2027-06-14",
+      data_lancamento_real: null,
+      status_planejamento: "em_planejamento",
+      versao: 4,
+      modelo_base_id: "raiz-1",
+      proporcoes: { P: 2, M: 3 },
+      custos_adicionais: [{ descricao: "bordado", valor: 5 }],
+      observacoes_tecnicas: "obs da origem",
+      tecidos_planejados: ["art-1"],
+    });
+  });
+
+  it("destino SEM mes_id/ano_id: ficam os do card base (como hoje); a chave não aparece nem some do INSERT", async () => {
+    const draft = draftOriginal({ mes_id: "mes-base", ano_id: "ano-base" });
+    await duplicarCard({ modeloId: "card-2", draft, isComprado: false, tecidosDaCopia: [], destino: destino() });
+    expect(insertDoLog()).toMatchObject({ mes_id: "mes-base", ano_id: "ano-base" });
+    // card base sem mês/ano: a chave segue como o Draft a traz (null), sem virar undefined
+    h.log.length = 0;
+    await duplicarCard({ modeloId: "card-2", draft: draftOriginal({ mes_id: null, ano_id: null }), isComprado: false, tecidosDaCopia: [], destino: destino() });
+    expect(insertDoLog()).toMatchObject({ mes_id: null, ano_id: null });
+  });
+
+  it("só um dos dois vem (mes_id sem ano_id): troca só o que veio", async () => {
+    const draft = draftOriginal({ mes_id: "mes-base", ano_id: "ano-base" });
+    await duplicarCard({ modeloId: "card-2", draft, isComprado: false, tecidosDaCopia: [], destino: destino({ mes_id: "mes-novo" }) });
+    expect(insertDoLog()).toMatchObject({ mes_id: "mes-novo", ano_id: "ano-base" });
+    h.log.length = 0;
+    await duplicarCard({ modeloId: "card-2", draft, isComprado: false, tecidosDaCopia: [], destino: destino({ ano_id: "ano-novo" }) });
+    expect(insertDoLog()).toMatchObject({ mes_id: "mes-base", ano_id: "ano-novo" });
+  });
+
+  it("mes_id/ano_id NULOS no destino (coleção sem mês/ano) chegam nulos: o que veio ganha do card base, null inclusive", async () => {
+    const draft = draftOriginal({ mes_id: "mes-base", ano_id: "ano-base" });
+    await duplicarCard({ modeloId: "card-2", draft, isComprado: false, tecidosDaCopia: [], destino: destino({ mes_id: null, ano_id: null }) });
+    expect(insertDoLog()).toMatchObject({ mes_id: null, ano_id: null });
+  });
+
+  it("sem destino nenhum (Sheet): mes_id/ano_id do card base seguem como estão", async () => {
+    const draft = draftOriginal({ mes_id: "mes-base", ano_id: "ano-base" });
+    await duplicarCard({ modeloId: "card-2", draft, isComprado: false, tecidosDaCopia: [] });
+    expect(insertDoLog()).toMatchObject({ mes_id: "mes-base", ano_id: "ano-base" });
+  });
 });
 
 describe("duplicarCard — não herda REF nem lacrado", () => {
@@ -250,6 +306,26 @@ describe("duplicarCard — falhas", () => {
     h.erroFamilia = { message: "sem acesso" };
     await expect(duplicarCard({ modeloId: "c", draft: draftOriginal(), isComprado: false, tecidosDaCopia: [] })).rejects.toBe(h.erroFamilia);
     expect(h.log.some((l) => l.op === "insert")).toBe(false);
+  });
+
+  it("leitura do BOM da origem FALHA (`buscarModeloParaCopia` lança): lança o MESMO erro, NADA é inserido, sem etapaFalha, sem gravar ficha vazia", async () => {
+    const erroLeituraBom = new Error("modelo_tecidos: timeout");
+    h.buscarBom.mockRejectedValue(erroLeituraBom);
+    const erro = await duplicarCard({ modeloId: "card-2", draft: draftOriginal(), isComprado: false, tecidosDaCopia: ["art-1"] }).catch((e) => e);
+    expect(erro).toBe(erroLeituraBom);
+    expect(h.log.some((l) => l.op === "insert")).toBe(false); // o card NÃO nasce (a ficha vazia nunca é copiada dizendo "Card duplicado")
+    expect(erro.etapaFalha).toBeUndefined(); // não é "card criado sem tecidos": nada foi criado
+    expect(erro.cardCriadoId).toBeUndefined();
+    expect(h.gravarBom).not.toHaveBeenCalled();
+    expect(h.gravarTecidos).not.toHaveBeenCalled();
+  });
+
+  it("leitura do BOM falha com destino (Mural): idem — nada inserido, o erro sobe sem etapaFalha", async () => {
+    h.buscarBom.mockRejectedValue(new Error("RLS"));
+    const erro = await duplicarCard({ modeloId: "card-2", draft: draftOriginal(), isComprado: false, tecidosDaCopia: [], destino: destino() }).catch((e) => e);
+    expect(erro.message).toBe("RLS");
+    expect(h.log.some((l) => l.op === "insert")).toBe(false);
+    expect(erro.etapaFalha).toBeUndefined();
   });
 
   it("erro no INSERT: lança sem etapaFalha (o card NÃO foi criado) e o BOM não roda", async () => {
@@ -307,6 +383,15 @@ describe("duplicarCardPorId — o Mural só tem o id do card base", () => {
     const erro = await duplicarCardPorId("base-9", destino()).catch((e) => e);
     expect(erro.etapaFalha).toBe("tecidos");
     expect(erro.cardCriadoId).toBe("novo-1");
+  });
+
+  it("leitura do BOM do card base falha: o erro sobe e o card branco NÃO nasce", async () => {
+    h.linhaOrigem = linha();
+    h.buscarBom.mockRejectedValue(new Error("rede caiu"));
+    const erro = await duplicarCardPorId("base-9", destino()).catch((e) => e);
+    expect(erro.message).toBe("rede caiu");
+    expect(erro.etapaFalha).toBeUndefined();
+    expect(h.log.some((l) => l.op === "insert")).toBe(false);
   });
 
   it("card base que não existe (ou sem acesso): lança o erro da leitura e não insere nada", async () => {

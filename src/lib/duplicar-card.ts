@@ -13,6 +13,10 @@
 // COM `destino` (Mural): os 5 campos do destino SUBSTITUEM os do original, exatamente como vierem — `null` fica `null`, texto não é aparado.
 //   É o contrato do banco das vagas (`mural_vaga_concluir`): a vaga só conclui se o card novo tem `modelo_base_id` NÃO nulo, `created_at`
 //   depois da vaga e a MESMA `semana` e o mesmo nome de `subcolecao` da vaga (a lib nunca grava `created_at`: nasce no banco).
+//   `destino.mes_id`/`destino.ano_id` (opcionais) também substituem os do card base quando a chave vem; sem elas, ficam os do base.
+//
+// Leitura do BOM da origem (`buscarModeloParaCopia`): se QUALQUER consulta dela falhar, ela LANÇA e o Duplicar sobe o erro ANTES do INSERT
+// (nenhum card nasce, sem `etapaFalha`/`cardCriadoId`) — nunca copia uma ficha vazia dizendo "Card duplicado".
 //
 // Falha ao gravar o BOM DEPOIS do INSERT: a cópia JÁ existe (não se desfaz). O erro sobe com `etapaFalha = "tecidos"` (o Sheet avisa e o
 // PRÓXIMO Salvar regrava o BOM a partir de `tecidos_planejados`) e com `cardCriadoId` (o Mural sabe qual card nasceu).
@@ -24,13 +28,17 @@ import { camposParaDuplicar } from "@/components/planejamento/planejamento-detai
 import { gravarTecidosIniciais, gravarBomCompletoDuplicado } from "@/components/planejamento/planejamento-detail/ficha/persistir-bom";
 import { buscarModeloParaCopia } from "@/components/desenvolvimento/importar/useModeloParaCopia";
 
-/** Onde o card novo nasce (Mural). Os 5 campos vão ao INSERT como estão. */
+/** Onde o card novo nasce (Mural). Os 5 campos vão ao INSERT como estão. `mes_id`/`ano_id` são OPCIONAIS: quando a chave vem (inclusive `null`),
+ *  substitui o mês/ano do card base — o mesmo que `_plan_tecido_criar_card_core` e o Replicar fazem (o card nasce com o mês/ano DA coleção
+ *  onde nasce); sem a chave (`undefined`), ficam os do card base, como no Duplicar do Sheet. */
 export type DestinoDuplicar = {
   colecao_id: string;
   colecao: string;
   subcolecao: string | null;
   semana: string | null;
   data_lancamento: string | null;
+  mes_id?: string | null;
+  ano_id?: string | null;
 };
 
 export async function duplicarCard(o: {
@@ -70,6 +78,9 @@ export async function duplicarCard(o: {
     payload.subcolecao = destino.subcolecao;
     payload.semana = destino.semana;
     payload.data_lancamento = destino.data_lancamento;
+    // Mês/ano da coleção de destino (opcionais): só trocam se a chave veio (`null` também troca); sem ela, ficam os do card base.
+    if (destino.mes_id !== undefined) payload.mes_id = destino.mes_id;
+    if (destino.ano_id !== undefined) payload.ano_id = destino.ano_id;
   }
   // F5 (dono, nov/2026) — Duplicar com BOM COMPLETO: a nova versão também herda grade/proporções e custos adicionais (antes nasciam vazios —
   // `camposParaDuplicar` os remove via CAMPOS_DEV_DRAFT). `proporcoes`/`custos_adicionais` vêm da ORIGEM (do banco, lido abaixo) p/ não

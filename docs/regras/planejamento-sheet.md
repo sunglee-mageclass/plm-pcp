@@ -140,7 +140,9 @@ sobe o `rev` e audita em nome de quem excluiu. Não há backfill. **Aviso de ver
 `VersoesExistentesAviso.tsx` + `src/lib/versoes-familia*.ts` lista a família (1 checkbox por lote, agrupada por família;
 Duplicar sem diálogo se não há outras versões; erro na consulta = falha fechada, sem replicar). **O corpo do Duplicar mora em `src/lib/duplicar-card.ts`** (`duplicarCard`, o `mutationFn` do Sheet só o chama e mantém `onSuccess`/`onError`;
 `duplicarCardPorId` lê o card pelo id): o Mural (card branco) usa a MESMA lib com `destino` (coleção/subcoleção/semana/lançamento da vaga, gravados como vierem; `modelo_base_id` = raiz da família).
-Falha do BOM depois do INSERT sobe com `etapaFalha = "tecidos"` e `cardCriadoId`; teste: `tests/unit/duplicar-card.test.ts`. Integração › Produtos:
+`destino.mes_id`/`destino.ano_id` (opcionais) trocam o mês/ano do card base quando a chave vem (o Mural manda os da coleção de destino, como Criar card/Replicar); sem elas, ficam os do base.
+A leitura do BOM da origem (`buscarModeloParaCopia`, também usada pelo Importar) confere o `.error` das 6 consultas e LANÇA: falha de leitura = erro ANTES do INSERT (nenhum card nasce), nunca ficha vazia com "Card duplicado".
+Falha do BOM depois do INSERT sobe com `etapaFalha = "tecidos"` e `cardCriadoId`; testes: `tests/unit/duplicar-card.test.ts`, `tests/unit/buscar-modelo-para-copia-erro.test.ts`. Integração › Produtos:
 "vN já integrada" (invariante 14). Volta LIFO: os inversos de `20261018110000` e `20261018100000` rodam ANTES dos de
 `20261014100000`/`20261013100000` (o retrato/replicar de antes é exigido pelas guardas md5); valores congelados por exclusões
 depois do deploy ficam gravados. Plano e revisões:
