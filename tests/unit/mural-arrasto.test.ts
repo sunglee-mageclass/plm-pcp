@@ -3,8 +3,8 @@
 // Plano D29–D32; brief `task-15B-brief.md`.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
-  LIMIAR_ARRASTO, LIMIAR_ARRASTO_TOQUE, MARGEM_AUTO, SEGURAR_TOQUE_MS, VEL_AUTO, ZOOM_MIN_ARRASTO, criarGestoPeca, passoAutoScroll,
-  type AlvoDoGesto,
+  LIMIAR_ARRASTO, LIMIAR_ARRASTO_TOQUE, MARGEM_AUTO, QUADRO_MS, SEGURAR_TOQUE_MS, TETO_QUADRO_MS, VEL_AUTO, ZOOM_MIN_ARRASTO, criarGestoPeca, passoAutoScroll,
+  type AlvoDoGesto, type Ponto,
 } from "@/lib/mural/arrasto";
 import { ZOOM_MIN_FOTOS } from "@/lib/mural/vista";
 
@@ -33,7 +33,12 @@ describe("Mural — arrasto da peça: constantes e auto-scroll", () => {
     expect(ZOOM_MIN_ARRASTO).toBe(0.35);
   });
 
-  it("passoAutoScroll", () => {
+  it("o auto-scroll é por TEMPO: 16 px a cada 16,7 ms na borda (≈ 0,96 px/ms), e um quadro conta no máximo 50 ms", () => {
+    expect([QUADRO_MS, TETO_QUADRO_MS]).toEqual([16.7, 50]);
+    expect(VEL_AUTO / QUADRO_MS).toBeCloseTo(0.958, 3);
+  });
+
+  it("passoAutoScroll (sem tempo = um quadro de 60 Hz)", () => {
     const tela = { w: 1000, h: 600 };
     expect(passoAutoScroll({ x: 500, y: 300 }, tela)).toEqual({ x: 0, y: 0 });
     expect(passoAutoScroll({ x: 0, y: 300 }, tela)).toEqual({ x: 16, y: 0 });
@@ -41,18 +46,71 @@ describe("Mural — arrasto da peça: constantes e auto-scroll", () => {
     expect(passoAutoScroll({ x: 28, y: 600 }, tela)).toEqual({ x: 8, y: -16 });
   });
 
-  it("passoAutoScroll: 0 a 56 px da borda, linear, sem -0; fora da janela vale o máximo; tela ou ponto sem sentido não anda", () => {
+  it("passoAutoScroll: 0 a 56 px da borda, linear (sem arredondar), sem -0; fora da janela vale o máximo; tela ou ponto sem sentido não anda", () => {
     const tela = { w: 1000, h: 600 };
     expect(passoAutoScroll({ x: 56, y: 56 }, tela)).toEqual({ x: 0, y: 0 });          // exatamente na margem: ainda parado
     expect(passoAutoScroll({ x: 57, y: 543 }, tela)).toEqual({ x: 0, y: 0 });
     expect(Object.is(passoAutoScroll({ x: 944, y: 300 }, tela).x, 0)).toBe(true);     // nunca -0
-    expect(passoAutoScroll({ x: 55, y: 300 }, tela).x).toBe(0);                       // arredonda 0,29 → 0
+    expect(passoAutoScroll({ x: 55, y: 300 }, tela).x).toBeCloseTo(16 / 56, 10);      // 1/56 da margem: 0,29 px (não é arredondado: arredondar por quadro faria a distância depender da taxa de quadros)
     expect(passoAutoScroll({ x: 42, y: 300 }, tela).x).toBe(4);                       // 14/56 · 16
     expect(passoAutoScroll({ x: 972, y: 300 }, tela).x).toBe(-8);                     // 28 da borda direita
     expect(passoAutoScroll({ x: -300, y: 300 }, tela).x).toBe(16);                    // ponteiro fora da janela (capturado): máximo
     expect(passoAutoScroll({ x: 5000, y: -40 }, tela)).toEqual({ x: -16, y: 16 });
     expect(passoAutoScroll({ x: Number.NaN, y: 300 }, tela)).toEqual({ x: 0, y: 0 });
     expect(passoAutoScroll({ x: 0, y: 0 }, { w: 0, h: 0 })).toEqual({ x: 0, y: 0 });  // janela sem medida (happy-dom): nunca anda sozinho
+  });
+
+  it("passoAutoScroll por tempo: proporcional ao tempo do quadro; 0, negativo ou NaN não anda; um quadro atrasado conta no máximo 50 ms", () => {
+    const tela = { w: 1000, h: 600 };
+    const naBorda = { x: 0, y: 300 };
+    expect(passoAutoScroll(naBorda, tela, QUADRO_MS).x).toBe(16);                     // 60 Hz: o passo de sempre
+    expect(passoAutoScroll(naBorda, tela, QUADRO_MS / 2).x).toBeCloseTo(8, 10);       // 120 Hz: metade por quadro
+    expect(passoAutoScroll(naBorda, tela, 2 * QUADRO_MS).x).toBeCloseTo(32, 10);      // um quadro perdido: o dobro
+    expect(passoAutoScroll({ x: 1000, y: 300 }, tela, QUADRO_MS / 2).x).toBeCloseTo(-8, 10);
+    expect(passoAutoScroll({ x: 28, y: 600 }, tela, QUADRO_MS / 2)).toEqual({ x: 4, y: -8 }); // meia margem, meio quadro: 16 · 0,5 · 0,5
+    for (const dt of [0, -5, Number.NaN, Number.NEGATIVE_INFINITY]) {
+      expect(passoAutoScroll(naBorda, tela, dt)).toEqual({ x: 0, y: 0 });
+      expect(Object.is(passoAutoScroll({ x: 1000, y: 600 }, tela, dt).x, 0)).toBe(true); // nem -0
+    }
+    const teto = passoAutoScroll(naBorda, tela, TETO_QUADRO_MS).x;
+    expect(teto).toBeCloseTo((VEL_AUTO * TETO_QUADRO_MS) / QUADRO_MS, 10);            // ≈ 47,9 px
+    expect(passoAutoScroll(naBorda, tela, TETO_QUADRO_MS + 1).x).toBe(teto);
+    expect(passoAutoScroll(naBorda, tela, 5000).x).toBe(teto);                        // aba parada: sem salto
+    expect(passoAutoScroll(naBorda, tela, Number.POSITIVE_INFINITY).x).toBe(0);       // sem sentido (não é finito)
+  });
+
+  /** Simula o laço do hook com um relógio falso: um quadro a cada `1000 / hz` ms durante `ms`; devolve a distância somada num ponto fixo. */
+  function percorrer(hz: number, ms: number, p: Ponto, tela = { w: 1000, h: 600 }): Ponto {
+    const passo = 1000 / hz;
+    const total = { x: 0, y: 0 };
+    let anterior = 0;
+    for (let i = 1; i <= Math.round((ms * hz) / 1000); i++) {
+      const agora = i * passo;
+      const d = passoAutoScroll(p, tela, agora - anterior);
+      total.x += d.x; total.y += d.y;
+      anterior = agora;
+    }
+    return total;
+  }
+
+  it("60 Hz, 90 Hz, 120 Hz e 144 Hz percorrem a MESMA distância no mesmo tempo (na borda e no meio da margem)", () => {
+    const naBorda = { x: 0, y: 600 };       // x: 16 px/16,7 ms para a direita · y: 16 px/16,7 ms para cima
+    const meioDaMargem = { x: 28, y: 300 }; // metade da velocidade
+    for (const hz of [60, 90, 120, 144]) {
+      const a = percorrer(hz, 1000, naBorda);
+      expect(a.x).toBeCloseTo((VEL_AUTO / QUADRO_MS) * 1000, 6);                      // ≈ 958 px em 1 s
+      expect(a.y).toBeCloseTo(-(VEL_AUTO / QUADRO_MS) * 1000, 6);
+      expect(percorrer(hz, 1000, meioDaMargem).x).toBeCloseTo((VEL_AUTO / QUADRO_MS) * 500, 6);
+    }
+    // e no limite da margem (pouco antes de parar) também: sem arredondar por quadro nenhuma taxa "perde" os passos pequenos
+    for (const hz of [60, 120]) expect(percorrer(hz, 1000, { x: 54, y: 300 }).x).toBeCloseTo(((VEL_AUTO / QUADRO_MS) * 1000 * 2) / 56, 6);
+  });
+
+  it("um quadro muito atrasado (aba parada) não dá salto: anda no máximo o equivalente a 50 ms", () => {
+    const tela = { w: 1000, h: 600 };
+    const d = passoAutoScroll({ x: 0, y: 300 }, tela, 3000);
+    expect(d.x).toBeLessThanOrEqual((VEL_AUTO * TETO_QUADRO_MS) / QUADRO_MS + 1e-9);
+    expect(d.x).toBeLessThan(percorrer(60, 1000, { x: 0, y: 300 }).x / 10);
   });
 });
 

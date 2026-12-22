@@ -21,8 +21,12 @@ export const SEGURAR_TOQUE_MS = 300;
 export const ZOOM_MIN_ARRASTO = ZOOM_MIN_FOTOS;
 /** Distância (px) da borda da janela em que o quadro começa a andar sozinho com a peça na mão. */
 export const MARGEM_AUTO = 56;
-/** Quanto o quadro anda (px) por quadro de animação, com o ponteiro encostado na borda. */
+/** Quanto o quadro anda (px) a cada `QUADRO_MS`, com o ponteiro encostado na borda (≈ 0,96 px/ms). É velocidade POR TEMPO, não por quadro: a 60 Hz e a 120 Hz o quadro percorre a mesma distância no mesmo tempo. */
 export const VEL_AUTO = 16;
+/** Duração (ms) de um quadro a 60 Hz: a unidade em que `VEL_AUTO` é dada. */
+export const QUADRO_MS = 16.7;
+/** Teto (ms) do tempo contado em UM quadro: um quadro muito atrasado (aba em segundo plano, travada) não dá salto. */
+export const TETO_QUADRO_MS = 50;
 /** Quanto o mouse precisa andar (px) para ser arrasto e não clique; o dedo treme mais, então precisa andar mais. (Moradia única: o hook do quadro importa daqui.) */
 export const LIMIAR_ARRASTO = 5;
 export const LIMIAR_ARRASTO_TOQUE = 10;
@@ -32,22 +36,24 @@ export type Ponto = { x: number; y: number };
 
 const semMenosZero = (n: number): number => (n === 0 ? 0 : n);
 
-/** O passo (em px) de UM eixo: perto do começo (`pos` pequeno) soma, perto do fim subtrai; linear de 0 (na margem) até `VEL_AUTO` (na borda); fora da janela vale o máximo. */
-function passoDoEixo(pos: number, tam: number): number {
+/** O passo (em px) de UM eixo: perto do começo (`pos` pequeno) soma, perto do fim subtrai; linear de 0 (na margem) até `VEL_AUTO` × `fator` (na borda); fora da janela vale o máximo. Sem arredondar: arredondar por quadro faria a distância depender da taxa de quadros. */
+function passoDoEixo(pos: number, tam: number, fator: number): number {
   if (!Number.isFinite(pos) || !Number.isFinite(tam) || tam <= 0) return 0;
   const noComeco = (MARGEM_AUTO - pos) / MARGEM_AUTO;
-  if (noComeco > 0) return semMenosZero(Math.round(Math.min(1, noComeco) * VEL_AUTO));
+  if (noComeco > 0) return semMenosZero(Math.min(1, noComeco) * VEL_AUTO * fator);
   const noFim = (MARGEM_AUTO - (tam - pos)) / MARGEM_AUTO;
-  if (noFim > 0) return semMenosZero(-Math.round(Math.min(1, noFim) * VEL_AUTO));
+  if (noFim > 0) return semMenosZero(-Math.min(1, noFim) * VEL_AUTO * fator);
   return 0;
 }
 
 /**
- * Quanto SOMAR à vista neste quadro de animação (D32): perto da borda esquerda `x > 0`, da direita `x < 0` (idem `y`); linear de 0 (a `MARGEM_AUTO` px) a `VEL_AUTO` (na borda),
- * arredondado. Janela sem medida (largura ou altura 0) ou ponto sem sentido: não anda.
+ * Quanto SOMAR à vista num quadro de animação que durou `dtMs` (D32; por TEMPO, o relógio é o `timestamp` do `requestAnimationFrame`): perto da borda esquerda `x > 0`, da direita
+ * `x < 0` (idem `y`); linear de 0 (a `MARGEM_AUTO` px) a `VEL_AUTO` px por `QUADRO_MS` (na borda), proporcional ao tempo decorrido, que conta no máximo `TETO_QUADRO_MS`.
+ * Sem `dtMs` vale um quadro de 60 Hz (na borda, `VEL_AUTO`). Tempo ≤ 0 ou sem sentido (NaN), janela sem medida (largura ou altura 0) ou ponto sem sentido: não anda.
  */
-export function passoAutoScroll(p: Ponto, tela: { w: number; h: number }): Ponto {
-  return { x: passoDoEixo(p.x, tela.w), y: passoDoEixo(p.y, tela.h) };
+export function passoAutoScroll(p: Ponto, tela: { w: number; h: number }, dtMs: number = QUADRO_MS): Ponto {
+  const fator = Number.isFinite(dtMs) && dtMs > 0 ? Math.min(dtMs, TETO_QUADRO_MS) / QUADRO_MS : 0;
+  return { x: passoDoEixo(p.x, tela.w, fator), y: passoDoEixo(p.y, tela.h, fator) };
 }
 
 export type FaseGesto = "nada" | "espera" | "arrastando" | "barrado";

@@ -15,7 +15,7 @@
 //  · ARRASTAR A PEÇA (Task 15B; D29–D32): este hook é o ÚNICO árbitro dos ponteiros da janela. Um elemento marcado com `data-mural-pega` ("isto não é fundo do quadro") entrega o aperto
 //    à máquina pura `criarGestoPeca` (`@/lib/mural/arrasto`): se ela pega o ponteiro, o quadro NÃO arrasta naquele gesto. Visual direto no DOM (nenhuma peça é redesenhada): uma SOMBRA
 //    (clone da peça em `sombraRef`, irmã da janela) segue o ponteiro, a peça de origem ganha `data-mural-arrastando` e o bloco válido sob o ponteiro `data-mural-destino`. Perto da borda
-//    o quadro anda sozinho (rAF); Escape, `pointercancel`, 2º dedo e `blur` largam a peça sem pedir nada. Coisa nova que se arrasta (adesivo, Task 12) entra por aqui, nunca com listener próprio.
+//    o quadro anda sozinho (rAF, POR TEMPO: 16 px a cada 16,7 ms na borda, igual a 60 ou 120 Hz); Escape, `pointercancel`, 2º dedo e `blur` largam a peça sem pedir nada. Coisa nova que se arrasta (adesivo, Task 12) entra por aqui, nunca com listener próprio.
 // A vista é guardada com atraso de 800 ms (`useUserPref("ui", "mural", chavePref)`), só quando a PESSOA mexe: o "caber" automático da abertura nunca é gravado.
 // `chavePref` não muda sem remontar o componente (o `MuralQuadro` usa `key={chavePref}`): `mexeuRef`/`iniciouRef` nunca zeram e o `useUserPref` guarda a chave do 1º render.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
@@ -167,6 +167,8 @@ export function useVistaQuadro(chavePref: string, pecas?: PecasDoQuadro): VistaQ
     let pega: Ponto = { x: 0, y: 0 };
     let ultimoPonto: Ponto = { x: 0, y: 0 };
     let raf = 0;
+    /** O `timestamp` do quadro anterior do auto-scroll (`null` = o laço acabou de nascer: o 1º quadro só marca o relógio, não anda). */
+    let ultimoQuadro: number | null = null;
     let teclaEscutada = false;
 
     /** Chave do bloco de lançamento sob o ponto (coordenadas da janela); só vale se o elemento está dentro do quadro (soltar fora dele = nada). */
@@ -197,10 +199,14 @@ export function useVistaQuadro(chavePref: string, pecas?: PecasDoQuadro): VistaQ
       e.preventDefault(); // é do arrasto: não sai também da tela cheia
       gesto.cancelar();
     };
-    const laco = () => {
+    /** Auto-scroll POR TEMPO (D32): a distância depende do tempo decorrido entre os quadros (o `timestamp` do rAF), não de quantos quadros a tela desenha por segundo (60 Hz = 120 Hz). */
+    const laco = (agora: number) => {
       raf = 0;
       if (gesto.fase() !== "arrastando") return;
-      const d = passoAutoScroll(ultimoPonto, { w: alvo.clientWidth, h: alvo.clientHeight });
+      const t = Number.isFinite(agora) ? agora : performance.now();
+      const dt = ultimoQuadro === null ? 0 : t - ultimoQuadro;
+      ultimoQuadro = t;
+      const d = passoAutoScroll(ultimoPonto, { w: alvo.clientWidth, h: alvo.clientHeight }, dt);
       if (d.x !== 0 || d.y !== 0) {
         const v = vistaRef.current;
         mudar({ ...v, x: v.x + d.x, y: v.y + d.y });
@@ -235,6 +241,7 @@ export function useVistaQuadro(chavePref: string, pecas?: PecasDoQuadro): VistaQ
         }
         window.addEventListener("keydown", aoTecla, true); // na captura: antes do Esc da tela cheia
         teclaEscutada = true;
+        ultimoQuadro = null;
         if (!raf) raf = requestAnimationFrame(laco);
       },
       aoAndar: (p, destino) => {
@@ -244,6 +251,7 @@ export function useVistaQuadro(chavePref: string, pecas?: PecasDoQuadro): VistaQ
       },
       aoLargar: () => {
         if (raf) { cancelAnimationFrame(raf); raf = 0; }
+        ultimoQuadro = null;
         if (teclaEscutada) { window.removeEventListener("keydown", aoTecla, true); teclaEscutada = false; }
         elPeca?.removeAttribute("data-mural-arrastando");
         for (const marcada of Array.from(alvo.querySelectorAll("[data-mural-arrastando]"))) marcada.removeAttribute("data-mural-arrastando"); // a peça pode ter sido refeita por uma releitura

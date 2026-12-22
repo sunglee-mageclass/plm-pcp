@@ -8,6 +8,7 @@ import { act, createElement, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { LANCAMENTOS_PADRAO } from "@/lib/lancamentos-opcoes";
+import { QUADRO_MS, VEL_AUTO } from "@/lib/mural/arrasto";
 import { organizarMural } from "@/lib/mural/organizar";
 import type { EntradaMural, MuralCard, MuralColecao, MuralSubcolecao } from "@/lib/mural/tipos";
 
@@ -202,6 +203,25 @@ describe("Mural — arrastar a peça: a marca da peça e quem pega", () => {
     expect(conteudo().contains(sombra())).toBe(false);
     expect(sombra().className).toContain("pointer-events-none");
     expect(sombra().children.length).toBe(0);
+  });
+
+  it("a sombra é uma camada do tamanho da caixa que RECORTA (overflow-clip): a peça arrastada para a borda não sai da janela nem aumenta a rolagem da página", () => {
+    montar();
+    const caixa = container!.querySelector("[data-mural-caixa]") as HTMLElement;
+    expect(sombra().parentElement).toBe(caixa);
+    expect(alvo().parentElement).toBe(caixa);
+    const classes = sombra().className.split(/\s+/);
+    expect(classes).toContain("absolute");
+    expect(classes).toContain("inset-0");    // a mesma caixa da janela (o canto de onde partem as coordenadas da sombra)
+    expect(classes).toContain("overflow-clip"); // recorta (e, ao contrário de overflow-hidden, não vira área rolável)
+    expect(classes).toContain("rounded-lg");   // os mesmos cantos da janela
+    ponteiro(peca(), "pointerdown", 100, 100);
+    ponteiro(peca(), "pointermove", 960, 580); // quase no canto: a sombra passa da borda da janela
+    const clone = sombra().firstElementChild as HTMLElement;
+    expect(clone).not.toBeNull();
+    expect(sombra().contains(clone)).toBe(true); // o clone vive DENTRO da camada que recorta (o happy-dom não tem layout: o recorte em si é do navegador)
+    expect(alvo().contains(clone)).toBe(false);
+    ponteiro(peca(), "pointerup", 960, 580);
   });
 
   it("leitor (sem data-mural-pega): arrastar sobre a peça MOVE o quadro e não cria sombra", () => {
@@ -468,15 +488,22 @@ describe("Mural — arrastar a peça: o gesto com o mouse", () => {
     expect(pecas.aoSoltar).not.toHaveBeenCalled();
   });
 
-  it("fechar o quadro no meio do arrasto: a sombra e os ouvintes se vão (sem erro)", () => {
+  it("desmontar com a peça na mão larga tudo (o keydown da janela e o rAF do auto-scroll)", () => {
+    vi.useFakeTimers({ now: 0 });
     montar();
     sob.el = cabecalho(1);
     ponteiro(peca(), "pointerdown", 100, 100);
     ponteiro(peca(), "pointermove", 200, 100);
+    expect(sombra().children.length).toBe(1); // a peça está na mão: há laço e ouvinte de teclado a desfazer
+    const raf = vi.spyOn(globalThis, "cancelAnimationFrame");
+    const tirou = vi.spyOn(window, "removeEventListener");
     act(() => { root!.unmount(); });
     root = createRoot(container!);
-    act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
-    expect(pecas.aoSoltar).not.toHaveBeenCalled();
+    expect(raf).toHaveBeenCalled();
+    expect(tirou.mock.calls.some(([tipo]) => tipo === "keydown")).toBe(true);
+    expect(pecas.aoSoltar).not.toHaveBeenCalled(); // largar ao desmontar nunca pede a troca
+    raf.mockRestore();
+    tirou.mockRestore();
   });
 
   it("toque longo (contextmenu) sobre a peça na espera ou arrastando é barrado; fora do gesto o menu do navegador segue livre", () => {
@@ -575,18 +602,34 @@ describe("Mural — arrastar a peça: o toque", () => {
   });
 });
 
+/** Quanto o auto-scroll anda (px) em `ms` na borda: `VEL_AUTO` px a cada `QUADRO_MS` (≈ 0,96 px/ms). `frac` = fração da velocidade (1 = encostado na borda). */
+const andar = (ms: number, frac = 1) => ((VEL_AUTO * frac) / QUADRO_MS) * ms;
+
+/** O `requestAnimationFrame` nas mãos do teste: cada `quadro(ts)` entrega UM quadro com o `timestamp` que o teste escolhe (qualquer taxa de quadros, inclusive 120 Hz e quadros atrasados). */
+function relogioDeQuadros() {
+  const fila = new Map<number, FrameRequestCallback>();
+  let n = 0;
+  const pedir = vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((cb: FrameRequestCallback) => { fila.set(++n, cb); return n; });
+  const cancelar = vi.spyOn(globalThis, "cancelAnimationFrame").mockImplementation((id: number) => { fila.delete(id); });
+  return {
+    pendentes: () => fila.size,
+    quadro(ts: number) { const cbs = Array.from(fila.values()); fila.clear(); act(() => { for (const cb of cbs) cb(ts); }); },
+    restaurar() { pedir.mockRestore(); cancelar.mockRestore(); },
+  };
+}
+
 describe("Mural — arrastar a peça: auto-scroll, roda e desempenho", () => {
-  it("com a peça perto da borda esquerda o quadro anda sozinho (a cada quadro de animação), recalcula o bloco sob o ponteiro e para ao soltar", () => {
+  it("com a peça perto da borda esquerda o quadro anda sozinho (por tempo), recalcula o bloco sob o ponteiro e para ao soltar", () => {
     vi.useFakeTimers({ now: 0 });
     montar();
     sob.el = cabecalho(1);
     ponteiro(peca(), "pointerdown", 100, 300);
     ponteiro(peca(), "pointermove", 160, 300);
     expect(vista().x).toBe(0);
-    ponteiro(peca(), "pointermove", 10, 300); // 10 px da borda esquerda: passo de 13
+    ponteiro(peca(), "pointermove", 10, 300); // 10 px da borda esquerda: 46/56 da velocidade
     const consultas = espiaSob.mock.calls.length;
-    act(() => { vi.advanceTimersByTime(16 * 3 + 1); });
-    expect(vista().x).toBe(13 * 3);
+    act(() => { vi.advanceTimersByTime(16 * 3 + 1); }); // quadros em 16, 32 e 48 ms: o 1º só marca o relógio; os outros 2 andam 16 ms cada
+    expect(vista().x).toBeCloseTo(andar(32, 46 / 56), 6);
     expect(vista().y).toBe(0);
     expect(espiaSob.mock.calls.length).toBeGreaterThan(consultas); // reavaliou o bloco sob o ponteiro parado
     expect(sombra().children.length).toBe(1);
@@ -602,12 +645,68 @@ describe("Mural — arrastar a peça: auto-scroll, roda e desempenho", () => {
     montar();
     ponteiro(peca(), "pointerdown", 100, 300);
     ponteiro(peca(), "pointermove", 160, 300);
-    ponteiro(peca(), "pointermove", 1000, 600); // no canto: -16 nos dois eixos
-    act(() => { vi.advanceTimersByTime(16 * 2 + 1); });
-    expect(vista()).toEqual({ zoom: 1, x: -32, y: -32 });
+    ponteiro(peca(), "pointermove", 1000, 600); // no canto: velocidade máxima nos dois eixos
+    act(() => { vi.advanceTimersByTime(16 * 3 + 1); }); // quadros em 16 (marca), 32 e 48
+    const v = vista();
+    expect(v.zoom).toBe(1);
+    expect(v.x).toBeCloseTo(-andar(32), 6);
+    expect(v.y).toBeCloseTo(-andar(32), 6);
     act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     act(() => { vi.advanceTimersByTime(500); });
-    expect(vista()).toEqual({ zoom: 1, x: -32, y: -32 }); // cancelou: o laço parou
+    expect(vista()).toEqual(v); // cancelou: o laço parou
+  });
+
+  it.each([60, 120])("%i Hz: o quadro anda a MESMA distância no mesmo tempo (o auto-scroll é por tempo, não por quadro)", (hz) => {
+    const rel = relogioDeQuadros();
+    try {
+      montar();
+      ponteiro(peca(), "pointerdown", 100, 300);
+      ponteiro(peca(), "pointermove", 160, 300);
+      ponteiro(peca(), "pointermove", 0, 300); // encostado na borda esquerda
+      expect(rel.pendentes()).toBe(1); // o laço nasceu ao pegar a peça
+      const passo = 1000 / hz;
+      rel.quadro(5000); // o 1º quadro só marca o relógio: não anda
+      expect(vista().x).toBe(0);
+      for (let i = 1; i <= hz; i++) rel.quadro(5000 + i * passo); // 1 segundo de quadros
+      expect(vista().x).toBeCloseTo(andar(1000), 6); // ≈ 958 px nas duas taxas
+      expect(vista().y).toBe(0);
+    } finally { rel.restaurar(); }
+  });
+
+  it("um quadro muito atrasado (aba parada) não dá salto: anda no máximo o equivalente a 50 ms", () => {
+    const rel = relogioDeQuadros();
+    try {
+      montar();
+      ponteiro(peca(), "pointerdown", 100, 300);
+      ponteiro(peca(), "pointermove", 160, 300);
+      ponteiro(peca(), "pointermove", 0, 300);
+      rel.quadro(1000);
+      rel.quadro(1000 + 3000); // 3 s sem quadro
+      expect(vista().x).toBeCloseTo(andar(50), 6);
+      expect(vista().x).toBeLessThan(50);
+    } finally { rel.restaurar(); }
+  });
+
+  it("soltar a peça e pegar de novo recomeça o relógio: o 1º quadro do novo arrasto não conta o tempo entre os dois", () => {
+    const rel = relogioDeQuadros();
+    try {
+      montar();
+      ponteiro(peca(), "pointerdown", 100, 300);
+      ponteiro(peca(), "pointermove", 160, 300);
+      ponteiro(peca(), "pointermove", 0, 300);
+      rel.quadro(1000);
+      rel.quadro(1016);
+      ponteiro(peca(), "pointerup", 0, 300);
+      expect(rel.pendentes()).toBe(0); // soltar cancelou o laço
+      const parou = vista().x;
+      ponteiro(peca(), "pointerdown", 100, 300);
+      ponteiro(peca(), "pointermove", 160, 300);
+      ponteiro(peca(), "pointermove", 0, 300);
+      rel.quadro(9000); // 8 s depois do último quadro: só marca o relógio
+      expect(vista().x).toBe(parou);
+      rel.quadro(9016);
+      expect(vista().x).toBeCloseTo(parou + andar(16), 6);
+    } finally { rel.restaurar(); }
   });
 
   it("no meio da janela o quadro não anda sozinho", () => {

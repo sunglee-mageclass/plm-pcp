@@ -155,8 +155,14 @@ function QuadroComZoom({ faixas, mostrarDatas, onAbrirPeca, chavePref, seleciona
           </MuralFotosLigadasContext.Provider>
         </MuralRaizContext.Provider>
       </div>
-      {/* a sombra da peça arrastada (o hook põe o clone aqui): irmã da janela e FORA do quadro que recebe o zoom, vazia e sem ponteiro */}
-      <div ref={sombraRef} data-testid="mural-sombra" aria-hidden="true" className="pointer-events-none absolute left-0 top-0 z-20" />
+      {/* a sombra da peça arrastada (o hook põe o clone aqui): irmã da janela e FORA do quadro que recebe o zoom, vazia e sem ponteiro. A camada tem o tamanho da caixa e RECORTA (`overflow-clip`, não rola):
+          a sombra da peça arrastada para a borda não sai da janela nem aumenta a área de rolagem da página (as coordenadas do clone partem do canto da janela, o mesmo da camada). */}
+      <div
+        ref={sombraRef}
+        data-testid="mural-sombra"
+        aria-hidden="true"
+        className={cn("pointer-events-none absolute inset-0 z-20 overflow-clip", !cheia && "rounded-lg")}
+      />
       <BarraDoQuadro arrastaPeca={pecas !== undefined} zoom={vista.zoom} onAproximar={aproximar} onAfastar={afastar} onCaber={caber} telaCheia={cheia} onTelaCheia={alternarTelaCheia} />
     </div>
   );
