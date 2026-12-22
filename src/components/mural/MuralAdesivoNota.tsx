@@ -5,8 +5,9 @@
 //  · A nota é posicionada pelo pai (`x`/`y` = o canto dela no quadro, em px sem zoom); o papel inclinado fica DENTRO do elemento de medida (`data-mural-adesivo`), que não gira: o canto que se grava e o que se arrasta são os mesmos.
 //  · TAMANHO (Task 12R): sem tamanho guardado (`largura`/`altura` nulas) a nota tem a largura padrão (`w-44`) e a altura do conteúdo; com tamanho, o elemento de medida ganha as duas medidas (px do quadro, o zoom escala tudo) e o texto que
 //    não cabe ROLA dentro do papel (`overflow-y-auto`; a letra nunca muda; o hook do quadro deixa a roda do mouse rolar o texto, `data-mural-rolavel`). A ALÇA do canto de baixo e da direita (`data-mural-pega="adesivo-alca"`) mora no mesmo
-//    elemento que não gira e só existe para quem pode mexer; quem a lê é o `useVistaQuadro` (3ª máquina, `criarGestoEsticar`). O alvo é de 44 px NA TELA no toque (e 20 px com o mouse): o lado é dividido pelo zoom (`--mural-zoom`, posto pelo hook
-//    no quadro), com teto de metade da nota, senão a 35% de zoom a alça cobriria o adesivo inteiro.
+//    elemento que não gira e só existe para quem pode mexer; quem a lê é o `useVistaQuadro` (3ª máquina, `criarGestoEsticar`). O ALVO é uma área invisível que sai para FORA do canto (só uma faixa dela cobre a nota, o resto passa da
+//    borda): 44 px NA TELA com toque (`any-pointer-coarse`) e 20 px com o mouse; o lado é dividido pelo zoom (`--mural-zoom`, posto pelo hook no quadro), então a medida na tela não muda com o zoom e a alça não come a nota a 35%.
+//    A marca visível (o cantinho) é outro elemento, dentro da nota.
 //  · Cor: só `MURAL_ADESIVO_COR`/`MURAL_ADESIVO_TEXTO` (tokens de `styles.css`; o texto é sempre escuro, o papel é claro nos dois temas).
 import { memo, type KeyboardEvent } from "react";
 import { MURAL_ADESIVO_COR, MURAL_ADESIVO_TEXTO } from "@/lib/chart-colors";
@@ -24,6 +25,16 @@ export type MuralAdesivoNotaProps = {
 };
 
 const NOME_SEM_AUTOR = "Sem nome";
+/**
+ * A área da alça: um quadrado de `--alca` px NA TELA (dividido pelo zoom, que escala o quadro todo) cujo canto de baixo e da direita passa `--alca-fora` px (na tela) da borda da nota; o que fica dentro dela é `--alca` − `--alca-fora`
+ * (14 px com o mouse, 15 px com o dedo). Sem teto pelo tamanho da nota: o alvo de toque é de 44 px na tela em qualquer zoom (a 35% o quadrado tem 126 px do quadro, e só 43 cobrem a nota).
+ */
+const ESTILO_ALCA = {
+  width: "calc(var(--alca) / var(--mural-zoom, 1))",
+  height: "calc(var(--alca) / var(--mural-zoom, 1))",
+  right: "calc(var(--alca-fora) / var(--mural-zoom, 1) * -1)",
+  bottom: "calc(var(--alca-fora) / var(--mural-zoom, 1) * -1)",
+} as const;
 
 export const MuralAdesivoNota = memo(function MuralAdesivoNota({ adesivo, x, y, podeMexer, onAbrir }: MuralAdesivoNotaProps) {
   const autor = adesivo.autorNome?.trim() || NOME_SEM_AUTOR;
@@ -66,18 +77,21 @@ export const MuralAdesivoNota = memo(function MuralAdesivoNota({ adesivo, x, y, 
           <p data-mural-rolavel className="mt-1 min-h-0 flex-1 overflow-y-auto whitespace-pre-wrap break-words text-sm leading-snug">{adesivo.texto}</p>
         </div>
         {podeMexer && (
-          <div
-            data-mural-pega="adesivo-alca"
-            aria-hidden="true"
-            // um clique na alça (sem puxar) não abre o diálogo da nota
-            onClick={(e) => e.stopPropagation()}
-            className="absolute bottom-0 right-0 z-10 h-[min(50%,calc(20px/var(--mural-zoom,1)))] w-[min(50%,calc(20px/var(--mural-zoom,1)))] cursor-nwse-resize touch-none pointer-coarse:h-[min(50%,calc(44px/var(--mural-zoom,1)))] pointer-coarse:w-[min(50%,calc(44px/var(--mural-zoom,1)))]"
-          >
+          <>
             <span
+              aria-hidden="true"
               style={{ borderColor: MURAL_ADESIVO_TEXTO }}
               className="pointer-events-none absolute bottom-1 right-1 block h-2.5 w-2.5 rounded-br-sm border-b-2 border-r-2 opacity-60"
             />
-          </div>
+            <div
+              data-mural-pega="adesivo-alca"
+              aria-hidden="true"
+              // um clique na alça (sem puxar) não abre o diálogo da nota
+              onClick={(e) => e.stopPropagation()}
+              style={ESTILO_ALCA}
+              className="absolute z-10 cursor-nwse-resize touch-none [--alca:20px] [--alca-fora:6px] any-pointer-coarse:[--alca:44px] any-pointer-coarse:[--alca-fora:29px]"
+            />
+          </>
         )}
       </div>
     </div>

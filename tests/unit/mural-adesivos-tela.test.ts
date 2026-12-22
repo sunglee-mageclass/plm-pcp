@@ -814,8 +814,8 @@ describe("Mural — adesivos: o tamanho e a alça de esticar (Task 12R)", () => 
     montar();   // u1 = autor do a1; o a2 é do u2
     expect(alca("a1")).not.toBeNull();
     expect(nota("a1")!.contains(alca("a1"))).toBe(true);
-    expect(alca("a1")!.className).toMatch(/bottom-0/);
-    expect(alca("a1")!.className).toMatch(/right-0/);
+    expect(alca("a1")!.style.bottom).not.toBe("");   // ancorada pelo canto de baixo e da direita (a posição é do estilo: sai um pouco da borda)
+    expect(alca("a1")!.style.right).not.toBe("");
     expect(alca("a2")).toBeNull();                 // o editor que não é o autor não vê a alça
     act(() => { root!.unmount(); }); container!.remove();
     m.auth.isTenantAdmin = true;
@@ -824,12 +824,20 @@ describe("Mural — adesivos: o tamanho e a alça de esticar (Task 12R)", () => 
     expect(alca("a2")).not.toBeNull();             // o administrador estica todos
   });
 
-  it("o alvo de toque da alça é ≥ 44 px NA TELA: o lado é 44 px dividido pelo zoom (--mural-zoom), e o hook mantém a variável em dia", () => {
+  it("o alvo da alça é ≥ 44 px NA TELA no toque (20 px com o mouse) em qualquer zoom: a área é 44 px dividido pelo zoom (--mural-zoom), SEM teto pelo tamanho da nota e sai para FORA do canto; o hook mantém a variável em dia", () => {
     m.pref[CHAVE] = ["0.5", "0", "0"];
     montar();
     expect(conteudo().style.getPropertyValue("--mural-zoom")).toBe("0.5");
-    expect(alca("a1")!.className).toMatch(/var\(--mural-zoom/);
-    expect(alca("a1")!.className).toMatch(/44px/);
+    const a = alca("a1")!;
+    // 44 px de toque e 20 px de mouse (variáveis CSS na classe); o lado, a saída pela borda e nenhum teto (`min(`) no estilo
+    expect(a.className).toMatch(/any-pointer-coarse:\[--alca:44px\]/);
+    expect(a.className).toMatch(/\[--alca:20px\]/);
+    expect(a.style.width).toBe("calc(var(--alca) / var(--mural-zoom, 1))");
+    expect(a.style.height).toBe("calc(var(--alca) / var(--mural-zoom, 1))");
+    expect(a.style.right).toBe("calc(var(--alca-fora) / var(--mural-zoom, 1) * -1)");
+    expect(a.style.bottom).toBe("calc(var(--alca-fora) / var(--mural-zoom, 1) * -1)");
+    expect(`${a.className} ${a.getAttribute("style")}`).not.toMatch(/min\(/);
+    expect(a.className).toMatch(/\[--alca-fora:29px\]/);   // 44 − 29 = 15 px da área cobrem a nota; o resto passa da borda (com o mouse: 20 − 6 = 14)
     act(() => { botao("Aproximar")!.click(); });
     expect(conteudo().style.getPropertyValue("--mural-zoom")).toBe(String(vista().zoom));
   });

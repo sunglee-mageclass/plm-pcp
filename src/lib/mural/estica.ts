@@ -76,8 +76,14 @@ export function criarGestoEsticar(o: OpcoesGestoEsticar): GestoEsticar {
   /** O tamanho com o ponteiro em `p`: partida + o que andou, no zoom do aperto. */
   const tamanhoEm = (p: Ponto): TamanhoAdesivo =>
     limitarTamanho({ largura: (alvo?.largura ?? 0) + (p.x - inicio.x) / zoom, altura: (alvo?.altura ?? 0) + (p.y - inicio.y) / zoom });
-  /** Mudou o que já está na tela? (a partida arredondada: o que se vê ao soltar é o que se grava) */
-  const mudou = (t: TamanhoAdesivo): boolean => alvo !== null && (t.largura !== Math.round(alvo.largura) || t.altura !== Math.round(alvo.altura));
+  /**
+   * Mudou o que já está na tela? O que se vê ao soltar é o que se grava (a partida arredondada), MENOS quando o ponteiro voltou ao ponto onde apertou: aí a pessoa desistiu, mesmo que a altura do conteúdo (sem tamanho guardado)
+   * esteja abaixo do mínimo e os limites a subissem para 96.
+   */
+  const mudou = (t: TamanhoAdesivo, p: Ponto): boolean =>
+    alvo !== null
+    && (Math.round((p.x - inicio.x) / zoom) !== 0 || Math.round((p.y - inicio.y) / zoom) !== 0)
+    && (t.largura !== Math.round(alvo.largura) || t.altura !== Math.round(alvo.altura));
 
   const agir = (p: Ponto): void => {
     if (!alvo) return;
@@ -135,7 +141,7 @@ export function criarGestoEsticar(o: OpcoesGestoEsticar): GestoEsticar {
       const estava = fase, a = alvo;
       if (estava === "esticando" && a) {
         const tam = tamanhoEm({ x: e.x, y: e.y });
-        const gravar = mudou(tam);
+        const gravar = mudou(tam, { x: e.x, y: e.y });
         zerar();
         try {
           if (gravar) o.aoSoltar(a.adesivoId, tam);

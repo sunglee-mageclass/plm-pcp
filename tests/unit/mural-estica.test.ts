@@ -125,6 +125,28 @@ describe("Mural — esticar o adesivo: o gesto do MOUSE", () => {
     expect(e.aoLargar).toHaveBeenCalledTimes(1);
   });
 
+  it("sem tamanho guardado e com a altura do conteúdo ABAIXO do mínimo: voltar ao ponto de partida não grava (os limites não 'criam' um tamanho de 96); puxar para baixo até 96 grava", () => {
+    const volta = montar();
+    volta.g.apertar(mouse(100, 100), alvo({ largura: 176, altura: 60 }), 1);
+    volta.g.mover(mouse(140, 140));
+    volta.g.mover(mouse(100, 100));
+    expect(volta.g.soltar(mouse(100, 100))).toBe(true);
+    expect(volta.e.aoSoltar).not.toHaveBeenCalled();
+    expect(volta.e.aoDesistir).toHaveBeenCalledWith("a1");
+    const desce = montar();
+    desce.g.apertar(mouse(100, 100), alvo({ largura: 176, altura: 60 }), 1);
+    desce.g.mover(mouse(100, 120));
+    desce.g.mover(mouse(100, 136));   // +36: 60 → 96
+    desce.g.soltar(mouse(100, 136));
+    expect(desce.e.aoSoltar).toHaveBeenCalledWith("a1", { largura: 176, altura: 96 });
+    const fracao = montar();           // andou menos de meio pixel do quadro em cada eixo: é o mesmo ponto
+    fracao.g.apertar(mouse(100, 100), alvo({ largura: 176, altura: 60 }), 2);
+    fracao.g.mover(mouse(110, 100));
+    fracao.g.mover(mouse(100.4, 100.4));
+    fracao.g.soltar(mouse(100.4, 100.4));
+    expect(fracao.e.aoSoltar).not.toHaveBeenCalled();
+  });
+
   it("cancelar (Escape, 2º dedo, perdeu o foco) larga sem gravar e desfaz o visual; depois, o soltar do ponteiro não faz nada", () => {
     const { g, e } = montar();
     g.apertar(mouse(100, 100), alvo(), 1);
