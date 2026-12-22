@@ -992,7 +992,7 @@ describe.skipIf(!RODA)("Mural (banco): pedidos de troca — privilegios", () => 
       expect(
         await um(c, `SELECT count(*)::int AS n FROM pg_trigger t WHERE t.tgrelid = 'public.mural_pedidos_troca'::regclass AND NOT t.tgisinternal AND t.tgfoid = 'public.fn_audit()'::regprocedure`),
       ).toEqual({ n: 0 });
-      const gat = (await c.query(`SELECT tgname, tgenabled, pg_get_triggerdef(oid) AS def FROM pg_trigger WHERE tgrelid = 'public.mural_pedidos_troca'::regclass AND NOT tgisinternal`)).rows;
+      const gat = (await c.query(`SELECT tgname, tgenabled, pg_get_triggerdef(oid) AS def FROM pg_trigger WHERE tgrelid = 'public.mural_pedidos_troca'::regclass AND NOT tgisinternal AND tgname = 'trg_mural_pedido_unico'`)).rows; // so o da 960000: a 970000 poe outro gatilho na tabela
       expect(gat).toHaveLength(1);
       expect(gat[0]).toMatchObject({ tgname: "trg_mural_pedido_unico", tgenabled: "O" });
       expect(gat[0].def).toMatch(/BEFORE INSERT ON public\.mural_pedidos_troca FOR EACH ROW EXECUTE FUNCTION fn_mural_pedido_unico\(\)/);
@@ -1000,7 +1000,7 @@ describe.skipIf(!RODA)("Mural (banco): pedidos de troca — privilegios", () => 
       expect(vel).toHaveLength(1);
       expect(vel[0].tgenabled).toBe("O");
       expect(vel[0].def).toMatch(/AFTER UPDATE OF colecao_id, subcolecao, semana ON public\.modelos FOR EACH ROW/);
-      const idx = (await c.query(`SELECT indexdef FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'mural_pedidos_troca' AND indexname <> 'mural_pedidos_troca_pkey' ORDER BY indexname`)).rows.map((r) => r.indexdef as string);
+      const idx = (await c.query(`SELECT indexdef FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'mural_pedidos_troca' AND indexname NOT IN ('mural_pedidos_troca_pkey', 'mural_pedidos_troca_nao_visto_idx') ORDER BY indexname`)).rows.map((r) => r.indexdef as string);
       expect(idx).toHaveLength(2);
       expect(idx.some((d) => /\(modelo_id\)$/.test(d))).toBe(true);
       expect(idx.some((d) => /\(tenant_id, status\)$/.test(d))).toBe(true);
@@ -1113,7 +1113,7 @@ describe.skipIf(!RODA)("Mural (banco): pedidos de troca — inversos (_down neut
                   (SELECT count(*)::int FROM pg_publication_tables WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'mural_pedidos_troca') AS pub,
                   (SELECT relacl::text FROM pg_class WHERE oid = 'public.mural_pedidos_troca'::regclass) AS acl,
                   (SELECT relreplident::text FROM pg_class WHERE oid = 'public.mural_pedidos_troca'::regclass) AS replident,
-                  (SELECT count(*)::int FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'mural_pedidos_troca') AS indices,
+                  (SELECT count(*)::int FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'mural_pedidos_troca' AND indexname <> 'mural_pedidos_troca_nao_visto_idx') AS indices,
                   (SELECT count(*)::int FROM public.mural_pedidos_troca WHERE tenant_id = '${T}') AS linhas`,
           [TODAS],
         );
@@ -1178,6 +1178,7 @@ describe.skipIf(!RODA)("Mural (banco): pedidos de troca — inversos (_down neut
 
   it("_down_drop (depois do _down): apaga as 8 funcoes e os 2 gatilhos; a tabela so cai com a confirmacao; a 940000 fica; reaplicar a ida funciona", async () => {
     await cena(async (c, k) => {
+      await voltaMuralSePreciso(c, "970000"); // LIFO: se a 970000 esta viva na copia, o inverso dela vem antes (neutras, as funcoes dela deixam de citar a tabela); no-op se nao esta
       await aplicarArquivo(c, M.down);
       // sem a confirmacao: funcoes e gatilhos caem, a tabela FICA
       await aplicarArquivo(c, M.downDrop);

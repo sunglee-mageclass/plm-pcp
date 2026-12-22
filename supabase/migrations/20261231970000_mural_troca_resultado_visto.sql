@@ -48,7 +48,8 @@
 -- ====================================================================================
 -- Volta: supabase/rollback/20261231970000_mural_troca_resultado_visto_down.sql (NEUTRO: a RPC e o _core recusam 'mural_desativado' e a funcao do gatilho vira passa-direto; as COLUNAS, o INDICE, os dados e o gatilho FICAM) e,
 -- opcional e DEPOIS, supabase/rollback/20261231970000_mural_troca_resultado_visto_down_drop.sql (DROP do gatilho, das funcoes, do indice e das 3 colunas; apagar colunas COM DADO exige a confirmacao explicita).
--- Ordem LIFO: SITE primeiro, depois o inverso desta, antes dos da 960000 (o _down_drop da 960000 RECUSA enquanto estas funcoes existirem: elas citam a tabela dos pedidos), da 950000 (se viva) e da 940000.
+-- Ordem LIFO: SITE primeiro, depois o inverso desta, antes dos da 960000, da 950000 (se viva) e da 940000. O _down_drop da 960000 RECUSA enquanto estas funcoes estiverem VIVAS (texto DEPOIS: elas citam a tabela dos pedidos); com elas
+-- neutras (o _down desta) ele passa, e se a tabela dos pedidos for apagada com a confirmacao da 960000 as colunas visto_* vao junto (o _down_drop desta, depois, ainda roda: nao ha mais o que apagar).
 -- Enquanto esta migration estiver viva, os _down_drop mais antigos que varrem o texto das funcoes por nomes (auditoria, T1, kanban) podem recusar: o que esta aqui usa _audit_acao, _exige_modulos e _seg_exige_pagina, por design.
 SET client_encoding = 'UTF8';
 BEGIN;

@@ -1,14 +1,16 @@
 -- DROP opcional de supabase/migrations/20261231970000_mural_troca_resultado_visto.sql.
--- Rodar SO depois do 20261231970000_mural_troca_resultado_visto_down.sql (as 3 funcoes no texto NEUTRO) e com o SITE ja voltado, em HORARIO CALMO. TRAVAS (medidas na copia por diferenca de pg_locks, numa txn revertida): o ALTER TABLE ... DROP COLUMN e o
--- DROP INDEX tomam AccessExclusive so em public.mural_pedidos_troca (so o Mural a usa); o DROP TRIGGER prende ~23 tabelas de auth/storage/realtime (AccessExclusive, hook supautils: login/upload/Realtime esperam) ate o COMMIT, por isso e o
--- ULTIMO comando de trava (a janela e so o resto do arquivo: 3 DROP FUNCTION de catalogo e a pos-condicao); o DROP FUNCTION so mexe no catalogo. Transacao curtissima; lock_timeout 1500ms (55P03 ou 40P01 = nada mudou, rodar de novo).
+-- Rodar SO depois do 20261231970000_mural_troca_resultado_visto_down.sql (as 3 funcoes no texto NEUTRO) e com o SITE ja voltado, em HORARIO CALMO. TRAVAS: o ALTER TABLE ... DROP COLUMN e o DROP INDEX tomam AccessExclusive em
+-- public.mural_pedidos_troca (so o Mural a usa; ler ou escrever nela espera ate o COMMIT) - e a trava ESPERADA desses comandos, NAO medida (a medicao por pg_locks, numa txn revertida, nao a distingue: a ida da mesma txn ja a segurava);
+-- MEDIDO na copia: nenhum desses dois, nem o DROP FUNCTION (so catalogo), toma trava em OUTRA tabela; so o DROP TRIGGER prende ~23 tabelas de auth/storage/realtime (AccessExclusive, hook supautils: login/upload/Realtime esperam) ate
+-- o COMMIT, por isso e o ULTIMO comando de trava (a janela e so o resto do arquivo: 3 DROP FUNCTION de catalogo e a pos-condicao). Transacao curtissima; lock_timeout 1500ms (55P03 ou 40P01 = nada mudou, rodar de novo).
 -- Apaga o gatilho trg_mural_pedido_confirma_anterior, as 3 funcoes, o indice parcial e as 3 COLUNAS (visto_em, visto_por, visto_por_nome). A tabela, os pedidos e a 960000 inteira NAO sao tocados.
 -- APAGAR AS COLUNAS PERDE quem confirmou cada resultado e quando: se ALGUMA linha tem visto_em, visto_por ou visto_por_nome preenchido, este arquivo RECUSA (tudo ou nada: nao apaga nem o gatilho) ate haver a confirmacao
 -- explicita, no mesmo arquivo de comando:
 --   psql -v ON_ERROR_STOP=1 -c "SET app.confirmo_apagar_mural_troca_visto = 'sim'" -f <este arquivo>      (a configuracao vale para a sessao; NAO use SET LOCAL fora de uma transacao)
 -- Sem nenhum dado nas colunas elas caem sem a confirmacao (nada se perde). Idempotente (roda de novo sem erro depois de aplicado). RECUSA enquanto alguma funcao de public (fora as 3 daqui) citar a tabela dos pedidos
 -- E uma das colunas novas: plpgsql nao registra dependencia, e o DROP deixaria essa funcao quebrando com 42703.
--- Ordem LIFO: ESTE arquivo vem ANTES do inverso da 960000 (o _down_drop da 960000 recusa enquanto as funcoes daqui existirem: elas citam a tabela dos pedidos), do da 950000 (se viva) e do da 940000.
+-- Ordem LIFO: ESTE arquivo vem ANTES do inverso da 960000, do da 950000 (se viva) e do da 940000. O _down_drop da 960000 recusa enquanto as funcoes daqui estiverem VIVAS (texto DEPOIS: elas citam a tabela dos pedidos); com elas
+-- neutras (o _down) ele passa - e, se a tabela dos pedidos cair com a confirmacao dele, as colunas visto_* vao junto (rode este depois assim mesmo: sem tabela, so apaga o que sobrou).
 -- Aplicar fora de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>. NUNCA \i dentro de BEGIN...ROLLBACK (o COMMIT vaza).
 SET client_encoding = 'UTF8';
 BEGIN;

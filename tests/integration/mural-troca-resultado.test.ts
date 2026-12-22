@@ -60,6 +60,17 @@ async function cena(fn: (c: Client, k: K) => Promise<void>): Promise<void> {
       await perm(U.editaAprova, T, SECAO);
       await perm(k.outraLoja, k.outraLojaId, SECAO);
       await c.query(`UPDATE public.modelos SET subcolecao = 'A', semana = '1', data_lancamento = '2027-02-18' WHERE id = $1`, [k.card]);
+      // SUJEIRA de proposito, como os pedidos reais da previa: 2 pedidos ja decididos de OUTRA loja, um JA confirmado (visto_*) e um nao. Nenhum teste daqui pode depender de a tabela so ter as linhas dele
+      // (contar tudo, achar "sem dado" ou "sem nada para confirmar"): quem depender, quebra aqui e nao so depois que o dono confirmar algo na previa.
+      const cardOutra = (
+        await um<{ id: string }>(c, `INSERT INTO public.modelos (tenant_id, nome, origem, colecao_id, versao) VALUES ($1, 'MURAL sujeira outra loja', 'interno', $2, 1) RETURNING id`, [k.outraLojaId, k.colecaoOutraLoja])
+      ).id;
+      await c.query(`DELETE FROM public.custo_recalculo_fila WHERE modelo_id = $1`, [cardOutra]);
+      await c.query(
+        `INSERT INTO public.mural_pedidos_troca (tenant_id, modelo_id, status, pedido_por, pedido_por_nome, decidido_em, motivo_decisao, visto_em, visto_por, visto_por_nome) VALUES ($1, $2, 'recusado', $3, 'Sujeira', now(), 'x', now(), $3, 'Sujeira')`,
+        [k.outraLojaId, cardOutra, k.outraLoja],
+      );
+      await c.query(`INSERT INTO public.mural_pedidos_troca (tenant_id, modelo_id, status, pedido_por, pedido_por_nome, decidido_em) VALUES ($1, $2, 'aprovado', $3, 'Sujeira', now())`, [k.outraLojaId, cardOutra, k.outraLoja]);
     });
     await fn(c, { ...k, aprova: U.aprova, editaAprova: U.editaAprova });
   });
@@ -637,7 +648,7 @@ describe.skipIf(!RODA)("Mural (banco): resultado da troca — inversos (_down ne
                   (SELECT relreplident::text FROM pg_class WHERE oid = 'public.mural_pedidos_troca'::regclass) AS replident,
                   (SELECT string_agg(indexname || '=' || indexdef, ';' ORDER BY indexname) FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'mural_pedidos_troca') AS indices,
                   (SELECT string_agg(column_name || ':' || data_type, ';' ORDER BY ordinal_position) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'mural_pedidos_troca') AS cols,
-                  (SELECT count(*)::int FROM public.mural_pedidos_troca WHERE visto_por IS NOT NULL) AS vistos,
+                  (SELECT count(*)::int FROM public.mural_pedidos_troca WHERE visto_por IS NOT NULL AND modelo_id = $2) AS vistos,
                   (SELECT count(*)::int FROM public.mural_pedidos_troca WHERE modelo_id = $2) AS linhas`,
           [TODAS, k.card],
         );
@@ -688,6 +699,7 @@ describe.skipIf(!RODA)("Mural (banco): resultado da troca — inversos (_down ne
     // a tabela sumiu (a 960000 inteira foi desinstalada, LIFO)
     await cena(async (c) => {
       await aplicarArquivo(c, M.down);
+      await confirma(c); // a tabela tem pedidos ja confirmados (de outra loja): apagar as colunas exige a confirmacao
       await aplicarArquivo(c, M.downDrop);
       await aplicarArquivo(c, M960.down);
       await c.query(`SET LOCAL app.confirmo_apagar_mural_pedidos_troca = 'sim'`);
@@ -758,7 +770,9 @@ describe.skipIf(!RODA)("Mural (banco): resultado da troca — inversos (_down ne
 
   it("_down_drop SEM dado nas colunas apaga sem a confirmacao (nada se perde); depois dele a ida volta limpa, com as colunas vazias", async () => {
     await cena(async (c, k) => {
-      const r1 = await recusado(c, k); // nao visto: as 3 colunas so tem NULL
+      const r1 = await recusado(c, k); // nao visto
+      // a cena tem um pedido ja confirmado de OUTRA loja (como a previa): zera os visto_* de TODAS as linhas, nesta txn, para as 3 colunas so terem NULL
+      await prepara(c, () => c.query(`UPDATE public.mural_pedidos_troca SET visto_em = NULL, visto_por = NULL, visto_por_nome = NULL`));
       await aplicarArquivo(c, M.down);
       await aplicarArquivo(c, M.downDrop);
       expect(await colunas(c)).toEqual([]);
@@ -773,6 +787,19 @@ describe.skipIf(!RODA)("Mural (banco): resultado da troca — inversos (_down ne
     });
   });
 
+  it("se a tabela dos pedidos cair (a 960000 inteira, com a confirmacao dela) as colunas visto_* vao junto, e o _down_drop da 970000 ainda roda (sem tabela, so tira o que sobrou)", async () => {
+    await cena(async (c) => {
+      await aplicarArquivo(c, M.down);
+      await aplicarArquivo(c, M960.down);
+      await c.query(`SET LOCAL app.confirmo_apagar_mural_pedidos_troca = 'sim'`);
+      await aplicarArquivo(c, M960.downDrop);
+      expect((await um<{ t: boolean }>(c, `SELECT to_regclass('public.mural_pedidos_troca') IS NOT NULL AS t`)).t).toBe(false);
+      expect(await nGatilhos(c)).toBe(0);
+      await aplicarArquivo(c, M.downDrop); // sem tabela e sem a confirmacao das colunas: nao ha dado para perder
+      for (const sig of TODAS) expect(await fnDef(c, sig), sig).toBeNull();
+    });
+  });
+
   it("ordem LIFO: o _down_drop da 960000 RECUSA enquanto as funcoes da 970000 estao vivas (citam o pedido); depois do _down da 970000 ele passa, e o _down_drop da 970000 ainda roda", async () => {
     await cena(async (c) => {
       await aplicarArquivo(c, M960.down); // errado: o inverso da 960000 antes do da 970000
@@ -783,7 +810,8 @@ describe.skipIf(!RODA)("Mural (banco): resultado da troca — inversos (_down ne
       await aplicarArquivo(c, M.down); // certo: o da 970000 primeiro
       await aplicarArquivo(c, M960.downDrop);
       expect(await fnDef(c, "public.mural_pedir_troca(uuid,uuid,uuid,text,text)")).toBeNull();
-      await aplicarArquivo(c, M.downDrop); // sem dado e sem a 960000: segue passando
+      await confirma(c); // a tabela tem pedidos ja confirmados (de outra loja)
+      await aplicarArquivo(c, M.downDrop); // sem a 960000: segue passando
       for (const sig of TODAS) expect(await fnDef(c, sig), sig).toBeNull();
       expect(await colunas(c)).toEqual([]);
     });
