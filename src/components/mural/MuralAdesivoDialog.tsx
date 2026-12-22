@@ -26,8 +26,8 @@ import { CORES_ADESIVO, MAX_TEXTO_ADESIVO, type CorAdesivo, type MuralAdesivo } 
 import { useMuralAcoes } from "@/hooks/useMuralAcoes";
 import { cn } from "@/lib/utils";
 
-/** O pedido do diálogo: um adesivo NOVO neste lugar, a edição de um que já existe (a foto de quando abriu: o resto vem sempre da leitura de agora) ou a LEITURA de um adesivo que a pessoa não pode mexer (o adesivo de agora). */
-export type PedidoAdesivo = { tipo: "novo"; lugar: LugarDoAdesivo } | { tipo: "editar"; adesivo: MuralAdesivo } | { tipo: "ler"; adesivo: MuralAdesivo };
+/** O pedido do diálogo: um adesivo NOVO neste lugar (`lugarComTexto`, Task 12R3: ao gravar, o lugar livre mais perto para o texto digitado, que dá a altura da nota; `null` = sem lugar), a edição de um que já existe (a foto de quando abriu: o resto vem sempre da leitura de agora) ou a LEITURA de um adesivo que a pessoa não pode mexer (o adesivo de agora). */
+export type PedidoAdesivo = { tipo: "novo"; lugar: LugarDoAdesivo; lugarComTexto?: (texto: string) => LugarDoAdesivo | null } | { tipo: "editar"; adesivo: MuralAdesivo } | { tipo: "ler"; adesivo: MuralAdesivo };
 
 const NOME_SEM_AUTOR = "Sem nome";
 
@@ -104,7 +104,9 @@ function MuralAdesivoFormulario({ pedido, onFechar, onExcluir }: DialogProps & {
         });
         toast.success("Adesivo salvo.");
       } else if (pedido.tipo === "novo") {
-        const l = pedido.lugar;
+        // os adesivos não se sobrepõem (Task 12R3): a altura da nota nova vem do texto, que só existe agora; sem lugar livre para ele, avisa e o diálogo fica aberto com o que foi escrito
+        const l = pedido.lugarComTexto ? pedido.lugarComTexto(aparado) : pedido.lugar;
+        if (!l) { toast.info("Não há espaço livre para o adesivo aqui.", { id: "mural-adesivo-aviso" }); return; }
         await salvarAdesivo.mutateAsync({ id: null, colecaoId: l.colecaoId, subcolecaoId: l.subcolecaoId, x: l.x, y: l.y, texto: aparado, cor, revBase: null });
         toast.success("Adesivo colado.");
       }

@@ -25,7 +25,7 @@ import { useActiveTenant } from "@/hooks/useActiveTenantId";
 import { useTelaCheia } from "@/hooks/useTelaCheia";
 import { useRetangulosDoQuadro, type Medidas } from "@/hooks/useRetangulosDoQuadro";
 import { useVistaQuadro, type AdesivosDoQuadro, type PecasDoQuadro } from "@/hooks/useVistaQuadro";
-import { ancoraParaPonto, chaveDaAncoraDoAdesivo, lugarDoAdesivo } from "@/lib/mural/ancora";
+import { ancoraParaPonto, chaveDaAncoraDoAdesivo, lugarDoAdesivo, type LugarDoAdesivo } from "@/lib/mural/ancora";
 import { MEDIDA_ADESIVO_NOVO, acharLugarDoAdesivo, caixasDosAdesivos, limitarTamanhoPelosVizinhos, medidaDoAdesivo } from "@/lib/mural/sem-sobrepor";
 import type { FaixaMural, MuralCard } from "@/lib/mural/tipos";
 import { fotosLigadasNoZoom } from "@/lib/mural/vista";
@@ -174,14 +174,24 @@ function QuadroComZoom({ faixas, mostrarDatas, onAbrirPeca, chavePref, seleciona
     colando: () => ferramentaRef.current === "adesivo" && adesivosRef.current.podeEditar,
     aoColar: (p) => {
       const m = medirRef.current();
-      // o adesivo novo nasce no lugar livre mais perto do clique (Task 12R3: os adesivos não se sobrepõem)
+      // o adesivo novo nasce no lugar livre mais perto do clique (Task 12R3: os adesivos não se sobrepõem). Aqui ainda não há texto: o aviso cedo (sem lugar nem para o menor adesivo) e um lugar provisório vêm do tamanho de um adesivo novo
       const r = acharLugarDoAdesivo(p, MEDIDA_ADESIVO_NOVO, adesivosRef.current.lista, m, faixasRef.current);
       if ("motivo" in r) {
         toast.info(MOTIVO_COLAR[r.motivo], { id: "mural-adesivo-aviso" });
         return;
       }
+      // …e o lugar de VERDADE é refeito ao gravar, com o texto digitado (a altura da nota vem dele): parte do ponto clicado (preso à âncora, que acompanha o quadro se ele se reorganizar) e olha os adesivos e as medidas de AGORA
+      const pedido = lugarDoAdesivo(p, m.paineis, m.faixas, faixasRef.current);
+      const origem = "lugar" in pedido ? pedido.lugar : r.lugar;
+      const lugarComTexto = (texto: string): LugarDoAdesivo | null => {
+        const agora = medirRef.current();
+        const ponto = ancoraParaPonto({ chave: chaveDaAncoraDoAdesivo(origem), dx: origem.x, dy: origem.y }, [...agora.paineis, ...agora.faixas]);
+        if (!ponto) return r.lugar; // a coleção saiu da tela: não há como conferir, vale o lugar provisório
+        const novo = acharLugarDoAdesivo(ponto, medidaDoAdesivo({ largura: null, altura: null, texto }), adesivosRef.current.lista, agora, faixasRef.current);
+        return "lugar" in novo ? novo.lugar : null;
+      };
       setFerramenta("mover");
-      adesivosRef.current.aoNovo(r.lugar);
+      adesivosRef.current.aoNovo(r.lugar, lugarComTexto);
     },
     aoSoltar: (id, p) => {
       const a = adesivosRef.current.lista.find((x) => x.id === id);

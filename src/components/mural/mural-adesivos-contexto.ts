@@ -15,8 +15,11 @@ export type MuralAdesivos = {
   podeEditar: boolean;
   usuarioId: string | null;
   ehAdmin: boolean;
-  /** Clicou no quadro com a ferramenta "Adesivo": abre o diálogo do adesivo novo neste lugar. */
-  aoNovo: (lugar: LugarDoAdesivo) => void;
+  /**
+   * Clicou no quadro com a ferramenta "Adesivo": abre o diálogo do adesivo novo neste lugar. `lugarComTexto` (Task 12R3): o texto só existe depois, no diálogo, e a altura da nota vem do texto; ao gravar o diálogo pergunta o lugar livre
+   * mais perto para o texto digitado (`null` = não há lugar livre: avisa e o diálogo fica aberto). Sem ele vale o `lugar`.
+   */
+  aoNovo: (lugar: LugarDoAdesivo, lugarComTexto?: (texto: string) => LugarDoAdesivo | null) => void;
   /** Clicou num adesivo (qualquer pessoa, Task 12R I2): abre o diálogo dele: "Editar adesivo" para quem pode mexer nele, a mesma janela só para ler para os outros (quem decide é o `MuralAdesivosHost`). */
   aoAbrir: (adesivo: MuralAdesivo) => void;
   /** Soltou o adesivo em outro lugar do quadro (outro painel, outra faixa ou outra posição): grava. */

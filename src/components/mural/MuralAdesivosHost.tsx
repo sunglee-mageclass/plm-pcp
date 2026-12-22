@@ -72,7 +72,7 @@ export function MuralAdesivosHost({ adesivos: adesivosRecebidos, podeEditar, mos
   const usuarioId = user?.id ?? null;
   const ehAdmin = !!(isTenantAdmin || isSuperAdmin);
   // o diálogo guarda só o pedido: "novo" = o lugar; "editar" = o id (o adesivo vem SEMPRE da lista de agora)
-  const [novo, setNovo] = useState<LugarDoAdesivo | null>(null);
+  const [novo, setNovo] = useState<{ lugar: LugarDoAdesivo; lugarComTexto?: (texto: string) => LugarDoAdesivo | null } | null>(null);
   const [abertoId, setAbertoId] = useState<string | null>(null);
   const [paraExcluir, setParaExcluir] = useState<MuralAdesivo | null>(null);
   const movendo = useRef(new Set<string>());
@@ -91,7 +91,7 @@ export function MuralAdesivosHost({ adesivos: adesivosRecebidos, podeEditar, mos
     gravar(proximos);
   }, []);
 
-  const aoNovo = useCallback((lugar: LugarDoAdesivo) => setNovo(lugar), []);
+  const aoNovo = useCallback((lugar: LugarDoAdesivo, lugarComTexto?: (texto: string) => LugarDoAdesivo | null) => setNovo({ lugar, lugarComTexto }), []);
   const aoAbrir = useCallback((a: MuralAdesivo) => setAbertoId(a.id), []);
   const aoMover = useCallback((a: MuralAdesivo, lugar: LugarDoAdesivo) => {
     if (movendo.current.has(a.id)) return;
@@ -122,7 +122,7 @@ export function MuralAdesivosHost({ adesivos: adesivosRecebidos, podeEditar, mos
 
   const aberto = abertoId ? adesivos.find((a) => a.id === abertoId) ?? null : null;
   const pedido: PedidoAdesivo | null = novo && podeEditar
-    ? { tipo: "novo", lugar: novo }
+    ? { tipo: "novo", lugar: novo.lugar, lugarComTexto: novo.lugarComTexto }
     : aberto ? { tipo: podeMexerNoAdesivo({ podeEditar, usuarioId, ehAdmin }, aberto) ? "editar" : "ler", adesivo: aberto } : null;
   const fecharDialogo = useCallback(() => { setNovo(null); setAbertoId(null); }, []);
   const fecharExcluir = useCallback(() => setParaExcluir(null), []);

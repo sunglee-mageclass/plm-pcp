@@ -1654,7 +1654,7 @@ describe("Mural — adesivos: não se sobrepõem (Task 12R3)", () => {
   it("CRIAR: colar sobre um adesivo existente abre 'Novo adesivo' já no lugar livre mais perto do clique, e é esse o lugar que se grava", async () => {
     montar({ adesivos: [AD1] });
     act(() => { botao(BOTAO_ADESIVO)!.click(); });
-    clicar(alvo(), 130, 90);   // em cima do AD1 (120,80)–(296,160)
+    clicar(alvo(), 130, 100);   // em cima do AD1 (120,80)–(296,160), mais perto da borda de baixo do que da de cima
     expect(dialogo()!.textContent).toContain("Novo adesivo");
     digitar(dialogo()!.querySelector("textarea")!, "Conferir o forro");
     act(() => { botaoDe(dialogo()!, "Colar adesivo")!.click(); });
@@ -1671,6 +1671,51 @@ describe("Mural — adesivos: não se sobrepõem (Task 12R3)", () => {
     expect(dialogo()).toBeNull();
     expect(m.toast.info).toHaveBeenCalledWith(AVISO_SEM_ESPACO, { id: "mural-adesivo-aviso" });
     expect(botao(BOTAO_ADESIVO)!.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("CRIAR: o lugar é refeito ao GRAVAR, com o texto digitado (a altura da nota vem dele): o mesmo clique grava num lugar com 1 linha e em outro com 5 linhas, que não bateria no vizinho de baixo", async () => {
+    const abaixo: MuralAdesivo = { ...AD2, x: 130, y: 280 };   // na faixa: (130,280)–(306,360), logo abaixo de onde uma nota de 1 linha cabe
+    // 1 linha (60 de altura): cabe embaixo do AD1 (80 + 80 + 8 = 168), com folga até o vizinho (168 + 96 + 8 = 272 ≤ 280 − 8 + 8)
+    montar({ adesivos: [AD1, abaixo] });
+    act(() => { botao(BOTAO_ADESIVO)!.click(); });
+    clicar(alvo(), 130, 100);
+    digitar(dialogo()!.querySelector("textarea")!, "Uma linha");
+    act(() => { botaoDe(dialogo()!, "Colar adesivo")!.click(); });
+    await esperar();
+    expect(m.salvar).toHaveBeenLastCalledWith(expect.objectContaining({ id: null, subcolecaoId: "s1", x: 30, y: 118 }));
+    // 5 linhas (140 de altura): embaixo bateria no vizinho; o lugar livre mais perto passa a ser à direita do AD1 (296 + 8 = 304)
+    act(() => { root!.unmount(); }); container!.remove(); document.body.innerHTML = "";
+    m.salvar.mockClear();
+    montar({ adesivos: [AD1, abaixo] });
+    act(() => { botao(BOTAO_ADESIVO)!.click(); });
+    clicar(alvo(), 130, 100);
+    digitar(dialogo()!.querySelector("textarea")!, "um\ndois\ntrês\nquatro\ncinco");
+    act(() => { botaoDe(dialogo()!, "Colar adesivo")!.click(); });
+    await esperar();
+    expect(m.salvar).toHaveBeenCalledTimes(1);
+    expect(m.salvar).toHaveBeenCalledWith(expect.objectContaining({ id: null, subcolecaoId: "s1", x: 204, y: 50 }));
+  });
+
+  it("CRIAR: sem lugar livre para o texto digitado (cabia o adesivo vazio, não cabe o de 5 linhas) avisa, não grava e o diálogo CONTINUA aberto com o que foi escrito", async () => {
+    faixaPequena();
+    // dois adesivos largos deixam só um corredor de 104 px (de y = 108 a 212): cabe uma nota de 96, não uma de 140
+    const de = (id: string, y: number, altura: number): MuralAdesivo => ({ ...ENORME, id, y, altura });
+    montar({ adesivos: [de("o1", 0, 100), de("o2", 220, 260)] });
+    act(() => { botao(BOTAO_ADESIVO)!.click(); });
+    clicar(alvo(), 200, 150);
+    expect(dialogo()!.textContent).toContain("Novo adesivo");   // ao clicar ainda cabe (176 × 96)
+    digitar(dialogo()!.querySelector("textarea")!, "um\ndois\ntrês\nquatro\ncinco");
+    act(() => { botaoDe(dialogo()!, "Colar adesivo")!.click(); });
+    await esperar();
+    expect(m.salvar).not.toHaveBeenCalled();
+    expect(m.toast.info).toHaveBeenCalledWith(AVISO_SEM_ESPACO, { id: "mural-adesivo-aviso" });
+    expect(dialogo()).not.toBeNull();
+    expect(dialogo()!.querySelector("textarea")!.value).toBe("um\ndois\ntrês\nquatro\ncinco");
+    // o botão destrava: a pessoa pode apagar texto e tentar de novo (1 linha cabe)
+    digitar(dialogo()!.querySelector("textarea")!, "curto");
+    act(() => { botaoDe(dialogo()!, "Colar adesivo")!.click(); });
+    await esperar();
+    expect(m.salvar).toHaveBeenCalledTimes(1);
   });
 
   describe("ESTICAR", () => {
