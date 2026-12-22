@@ -202,6 +202,8 @@ export const AREAS_POR_TABELA: Record<string, AreaAudit> = {
   modelos: "planejamento", modelo_tecidos: "planejamento", modelo_aviamentos: "planejamento", modelo_etiquetas: "planejamento", modelo_grades: "planejamento", modelo_servico_mo: "planejamento",
   modelo_skus: "planejamento", modelo_peca_teste_mini: "planejamento", modelo_peca_teste_mini_linhas: "planejamento", modelo_peca_teste_mini_tentativas: "planejamento",
   plan_tecido_slots: "planejamento", colecoes: "planejamento", colecao_semanas: "planejamento", colecao_subcolecoes: "planejamento", colecao_pv_itens: "planejamento", otb_simulacoes: "planejamento",
+  // Mural (20261231940000/950000/960000): toda tabela `mural_*` cai em planejamento (a _auditoria_area ensina o PREFIXO, na 950000; as tabelas das outras migrations do Mural entram pelo mesmo prefixo)
+  mural_vagas: "planejamento", mural_pedidos_troca: "planejamento", mural_adesivos: "planejamento", mural_referencias: "planejamento", mural_referencias_arranjo: "planejamento", mural_aparencia: "planejamento",
   mix_padroes: "planejamento", produtos_acabados: "planejamento", produto_acabado_variantes: "planejamento", produtos_importados: "planejamento", produto_importado_variantes: "planejamento",
   // explosão
   cad: "explosao", cad_tecidos: "explosao", cad_tecido_variantes: "explosao", cad_grades: "explosao", cad_aviamentos: "explosao", cad_etiquetas: "explosao",
@@ -353,6 +355,8 @@ export const NUMJSON_DINHEIRO: string[] = [
   "produtos_importados.markup_atacado", "produtos_importados.markup_varejo", "produtos_importados.preco_atacado_fixo", "produtos_importados.preco_varejo_fixo",
   "produtos_importados.transporte_m2", "produtos_importados.valor_unitario_m1", "variantes_aviamento.historico_precos", "variantes_aviamento.preco",
   "variantes_tecido.historico_precos", "variantes_tecido.preco", "etiquetas.preco", "variantes_etiqueta.preco", "modelo_etiquetas.custo_previsto",
+  // Mural (950000): NAO sao dinheiro. Ficam aqui porque a funcao _auditoria_numjson_ok (650000) ainda nao os conhece e ela esconde o que nao esta na lista (fail closed): a Auditoria mostra oculto para quem nao ve custo. Para mostrar, uma migration futura ensina a funcao e a lista da tela (src/lib/auditoria/mascara.ts), e estas 7 passam para NUMJSON_SEGURAS.
+  "mural_adesivos.rev", "mural_adesivos.x", "mural_adesivos.y", "mural_aparencia.rev", "mural_referencias_arranjo.escondidas", "mural_referencias_arranjo.ordem", "mural_referencias_arranjo.rev",
 ];
 /**
  * Tabelas que a 630000 (Task 3) liga (ou pode ligar) ao gatilho de auditoria: os itens das 3 OCs (gatilho próprio, não o fn_audit) e as de insumo. O teste de deriva confere as colunas delas

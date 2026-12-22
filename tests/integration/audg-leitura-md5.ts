@@ -26,3 +26,9 @@ export const MD5_650: Record<string, string> = {
 export const MD5_650_ALTERADAS: Record<string, { antes: string; depois: string }> = {
   "public.historico_modelo(uuid)": { antes: "dc0828e89f5c166a0802b6d36ca60523", depois: "0068c1b72c42582d297ceed3b0791a5f" },
 };
+// ESCRITO A MAO (NAO vem do 650-gera.py: se o arquivo for regerado, reponha este bloco). SUCESSORES: funcoes que uma frente POSTERIOR a 650000 redefine, com o md5 do texto da 650000 (antes) e o do texto novo (depois).
+// A `_auditoria_area` e redefinida pela 20261231950000_mural_adesivos_referencias (Mural: toda tabela `mural_*` cai na area Planejamento; o `_down` dela devolve o texto da 650000). MD5_650 continua o da 650000
+// (o teste do arquivo dela o confere contra o texto do SQL); quem confere o banco usa `md5AudgSucessor` (audg-helpers), que aceita o DEPOIS daqui. LIFO: o `_down` da 950000 vem ANTES de reaplicar ou desfazer a 650000.
+export const MD5_650_SUCESSORES: Record<string, { antes: string; depois: string }> = {
+  "public._auditoria_area(text)": { antes: MD5_650["public._auditoria_area(text)"], depois: "4d0254b7752424a01a8c9d5292fc5e11" },
+};

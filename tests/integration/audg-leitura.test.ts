@@ -13,7 +13,8 @@ import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { hasDb, withTx, comoUsuario, semUsuario, um, ehBancoLocal, TENANT_TESTE as T, USER_TESTE as SUPER } from "./db";
 import { aplicarArquivo } from "./mig-txn";
-import { AUDG_ARQUIVOS, ROOT, dropAudgSePreciso, zeraTravas, criaUsuario, comoLogin, erroDe, tentaSql, lerArquivo, UID } from "./audg-helpers";
+import { aplicaMural } from "./mural-helpers";
+import { AUDG_ARQUIVOS, ROOT, dropAudgSePreciso, desfazMuralAreaSePreciso, zeraTravas, criaUsuario, comoLogin, erroDe, tentaSql, lerArquivo, UID } from "./audg-helpers";
 import { MD5_650, MD5_650_ALTERADAS } from "./audg-leitura-md5";
 import { HISTQ_DOWN, HISTQ_MIG, HISTQ_MD5 } from "./histq-helpers";
 import { AREAS, AREAS_POR_TABELA, CASOS_CAMPO, COLUNAS_DINHEIRO, EXCECOES_DINHEIRO, JSON_CHAVEADAS_PELA_LOJA, JSON_CHAVE_DE_DADO, JSON_CHAVES_INTERNAS, NUMJSON_DINHEIRO, NUMJSON_SEGURAS, TABELAS_AUDITORIA_PENDENTE, OCS_SEGURAS, OCS_SENSIVEIS, PALAVRAS_DINHEIRO, ROTULOS_NUMERICOS_SEGUROS, TABELAS_DINHEIRO } from "../fixtures/audit-campos-sensiveis";
@@ -47,6 +48,7 @@ const textoHistAntes = (down: string): string => {
 // ───────────────────────── infraestrutura ─────────────────────────
 /** 600000 → 610000 → 620000 → 650000, uma a uma (nunca `aplicaAudg(c, "650000")`: ele aplicaria também os arquivos das outras Tasks que já estiverem no disco). */
 async function prepara(c: Client): Promise<void> {
+  await desfazMuralAreaSePreciso(c); // o Mural (950000) redefine a `_auditoria_area`: a 650000 so reaplica sobre o texto dela (LIFO)
   for (const id of ["600000", "610000", "620000", "650000"] as const) {
     await aplicarArquivo(c, AUDG_ARQUIVOS[id].mig);
     await zeraTravas(c);
@@ -678,9 +680,10 @@ describe.skipIf(!ehLocal)("auditoria global T4 — leitura da Auditoria (650000/
         expect(await G([])).toBe("editou");
       });
     });
-    it("_auditoria_area: a fixture (inclui tabelas novas: OCs e itens, papéis, variantes, coleções) e tabela desconhecida = 'outros'; toda tabela AUDITADA cai numa área própria", async () => {
+    it("_auditoria_area: a fixture (inclui tabelas novas: OCs e itens, papéis, variantes, coleções, Mural) e tabela desconhecida = 'outros'; toda tabela AUDITADA cai numa área própria", async () => {
       await withTx(async (c) => {
         await prepara(c);
+        await aplicaMural(c, "950000"); // as tabelas `mural_*` (fixture e fn_audit da 940000) so caem em planejamento com o prefixo que a 950000 ensina
         const erros: string[] = [];
         for (const [t, a] of Object.entries(AREAS_POR_TABELA)) {
           const r = await um<{ a: string }>(c, `SELECT public._auditoria_area($1) AS a`, [t]);

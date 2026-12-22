@@ -1,6 +1,6 @@
 /**
  * Frente MURAL em Estilo & Engenharia (plano docs/superpowers/plans/2026-12-21-mural-estilo-engenharia.md): as migrations de banco da Parte 2/3
- *   940000 = vagas (`mural_vagas` + 5 RPCs + 1 auxiliar), 950000 = adesivos + fotos de referencia, 960000 = pedidos de troca de lancamento,
+ *   940000 = vagas (`mural_vagas` + 5 RPCs + 1 auxiliar), 950000 = adesivos + fotos de referencia + aparencia (4 tabelas + 5 RPCs + a `_auditoria_area` ensinada), 960000 = pedidos de troca de lancamento,
  *   970000 = o resultado da troca fica ate quem pediu confirmar (colunas visto_* + 1 RPC + 1 gatilho)
  * aplicadas DENTRO da transacao do teste (mig-txn: sem BEGIN/COMMIT, nunca \i), SO na copia local. Usado pelo gancho `MURAL_TXN=1` de `db.ts` (ensaio do estado "depois" na suite
  * inteira sem tocar a copia) e por quem precisar do estado "depois"/"antes" num teste. Mesmo molde do `lacrado-helpers.ts`/`lancamento` (lanc-helpers.ts).
@@ -13,7 +13,7 @@
  *
  * SENTINELAS: o `_down` NEUTRALIZA os wrappers (continuam existindo, mas com o texto `mural_desativado`), entao "a funcao existe" nao basta: a sentinela e
  * "o wrapper principal existe E nao esta neutro".
- *   940000 = mural_criar_vaga(uuid,uuid,text,text,uuid,text); 950000 = mural_salvar_adesivo(uuid,uuid,uuid,numeric,numeric,text,text,integer);
+ *   940000 = mural_criar_vaga(uuid,uuid,text,text,uuid,text); 950000 = mural_salvar_referencias(uuid,uuid,text[],text[],text[],uuid[],integer);
  *   960000 = mural_pedir_troca(uuid,uuid,uuid,text,text); 970000 = mural_confirmar_resultado_troca(uuid).
  *
  * TRAVAS DO ARQUIVO: cada migration faz `SET LOCAL lock_timeout`/`transaction_timeout` (valem para a txn INTEIRA do teste): o helper devolve o `lock_timeout` de 3 s da suite ao sair.
@@ -57,7 +57,7 @@ export const MURAL_ARQ: Record<MuralId, { mig: string; down: string; downDrop: s
 
 const SENTINELA: Record<MuralId, string> = {
   "940000": "public.mural_criar_vaga(uuid,uuid,text,text,uuid,text)",
-  "950000": "public.mural_salvar_adesivo(uuid,uuid,uuid,numeric,numeric,text,text,integer)",
+  "950000": "public.mural_salvar_referencias(uuid,uuid,text[],text[],text[],uuid[],integer)",
   "960000": "public.mural_pedir_troca(uuid,uuid,uuid,text,text)",
   "970000": "public.mural_confirmar_resultado_troca(uuid)",
 };

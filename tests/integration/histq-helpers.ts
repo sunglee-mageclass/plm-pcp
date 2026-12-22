@@ -19,7 +19,7 @@
  */
 import type { Client } from "pg";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
-import { AUDG_ARQUIVOS } from "./audg-helpers";
+import { AUDG_ARQUIVOS, desfazMuralAreaSePreciso } from "./audg-helpers";
 import { MD5_650_ALTERADAS } from "./audg-leitura-md5";
 
 export const HISTQ_MIG = "supabase/migrations/20261231120000_historico_quem_moveu.sql";
@@ -81,6 +81,7 @@ export async function voltaHistqSePreciso(c: Client): Promise<void> {
   exigeBancoLocal();
   const m = (await c.query("SELECT md5(pg_get_functiondef(to_regprocedure($1))) AS m", [HISTQ_SIG])).rows[0]?.m;
   if (m === HQ_650) {
+    await desfazMuralAreaSePreciso(c); // o Mural (950000) redefine a `_auditoria_area` da 650000: sai ANTES dela (LIFO)
     try {
       await aplicarArquivo(c, AUDG_ARQUIVOS["650000"].down);
     } finally {

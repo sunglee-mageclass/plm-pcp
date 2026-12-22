@@ -197,7 +197,7 @@ describe("linhas do Histórico do produto (qualquer ação do registro): entidad
     expect([...achados.keys()].sort()).toEqual([
       "Auditoria", "Categorias da Empresa", "Categorias do Tecido", "Explosão", "Faltas do corte", "Integração",
       "Itens da OC de Aviamento", "Itens da OC de Insumo", "Itens da OC de Tecido", "Itens do Armário",
-      "Linhas do Padrão do Mix", "Loja", "Markup", "Mão de obra", "Papel", "Permissões de Usuário",
+      "Linhas do Padrão do Mix", "Loja", "Markup", "Mural", "Mão de obra", "Papel", "Permissões de Usuário",
       "Permissões do Papel", "Plan. Tecido", "Poder de Venda", "Semanas do OTB",
     ]);
     for (const [entidade, tabela] of achados) expect(TABELA_POR_ENTIDADE[entidade], entidade).toBe(tabela);

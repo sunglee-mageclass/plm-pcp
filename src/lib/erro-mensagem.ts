@@ -634,6 +634,9 @@ export const TEXTOS_NAO_ENCONTRADO: Record<string, string> = {
   cad: "Este CAD não existe mais (outra pessoa pode tê-lo excluído). Recarregue a tela.",
   // [Mural, Parte 3] `mural_cancelar_troca`/`mural_decidir_troca` devolvem `nao_encontrado: mural_pedido` quando o pedido sumiu (a loja o apagou ou ele é de outra loja).
   mural_pedido: "Este pedido de troca não existe mais. Atualize o Mural.",
+  // [Mural, adesivos e fotos de referência; migration 20261231950000] `mural_excluir_adesivo`/`mural_salvar_adesivo` (adesivo apagado por outra pessoa ou de outra loja) e `mural_salvar_referencias` (foto subida já removida).
+  mural_adesivo: "Este adesivo não existe mais (outra pessoa pode tê-lo apagado). Atualize o Mural.",
+  mural_referencia: "Esta foto de referência não existe mais (outra pessoa pode tê-la removido). Atualize o Mural.",
 };
 export const TEXTO_OC_NUMERO_DUPLICADO = "Já existe uma OC com esse número nesta loja. Escolha outro número ou deixe em branco para gerar automaticamente.";
 export const TEXTO_NAO_ENCONTRADO_GENERICO = "Este registro não existe mais (outra pessoa pode tê-lo excluído). Recarregue a tela.";
@@ -995,7 +998,7 @@ export function textoLancamentoEmUso(n: number | null): string {
   const quem = n == null ? "" : n === 1 ? " (1 ocorrência)" : ` (${n} ocorrências)`;
   return `Este lançamento está em uso${quem} e não pode ser removido. Troque o lançamento desses registros antes (ou apenas renomeie).`;
 }
-// Mural em Estilo & Engenharia (Parte 3; migration 20261231960000): prefixos ASCII das RPCs `mural_pedir_troca`/`mural_cancelar_troca`/`mural_decidir_troca` (P0001, e 42501 para
+// Mural em Estilo & Engenharia (Parte 3; migrations 20261231960000 e 20261231950000): prefixos ASCII das RPCs `mural_pedir_troca`/`mural_cancelar_troca`/`mural_decidir_troca` e das de adesivo, fotos e aparência (P0001, e 42501 para
 // `mural_sem_permissao_autor`) → texto PT. Casa pelo começo do texto e SÓ no código do banco certo (um `P0001` nunca ganha o texto do 42501, nem o contrário); código que não é do Mural = null.
 // Os 3 avisos da peça (`lacrado`, `lancado`, `pendente_existe`) são os MESMOS da área do painel (`AVISO_PEGA`): a tela e o servidor falam igual.
 export const MENSAGENS_MURAL_P0001: Record<string, string> = {
@@ -1010,6 +1013,20 @@ export const MENSAGENS_MURAL_P0001: Record<string, string> = {
   mural_troca_motivo_obrigatorio: "Escreva o motivo da recusa.",
   // Confirmar o resultado (20261231970000): pendente ou cancelado não tem resultado a confirmar (a tela só oferece o botão com o resultado à mostra: é o quadro velho).
   mural_troca_sem_resultado: "Este pedido ainda não tem resultado para confirmar.",
+  // Adesivos, fotos de referência e aparência (20261231950000). `mural_adesivo_invalido`, `mural_referencia_invalida` e `mural_aparencia_invalida` chegam com o detalhe depois dos dois pontos (`: posicao`, `: colecao`…):
+  // a tela já impede quase todos; o que sobra é a coleção ou subcoleção que sumiu no meio, e a frase serve a todos.
+  mural_adesivo_texto_vazio: "Escreva algo no adesivo.",
+  mural_adesivo_texto_longo: "O adesivo aceita no máximo 500 caracteres.",
+  mural_cor_invalida: "Escolha uma das cores do adesivo.",
+  mural_adesivo_invalido: "Não foi possível colocar o adesivo aí: a coleção ou a subcoleção não existe mais, ou a posição é inválida. Atualize o Mural.",
+  mural_referencia_invalida: "Não foi possível salvar as fotos de referência (a coleção ou a subcoleção não existe mais, ou o pedido veio inconsistente). Atualize o Mural e tente de novo.",
+  mural_path_invalido: "Uma das fotos enviadas não é desta coleção ou já estava no Mural. Atualize o Mural e envie de novo.",
+  mural_referencias_limite: "Há fotos demais para salvar de uma vez. Salve em partes menores.",
+  mural_aparencia_invalida: "Não foi possível salvar a aparência: a coleção ou a subcoleção não existe mais, ou algum valor é inválido. Atualize o Mural.",
+  mural_aparencia_duplicada: "Outra pessoa acabou de definir a aparência deste quadro. Atualize o Mural e tente de novo.",
+  mural_referencias_arranjo_duplicado: "Outra pessoa acabou de organizar estas fotos. Atualize o Mural e tente de novo.",
+  // o inverso (`_down`) da migration deixa as RPCs recusando com este código
+  mural_desativado: "O Mural está temporariamente bloqueado para edição. Tente de novo mais tarde.",
 };
 // As 5 recusas do servidor que as frases de cima escrevem para quem PEDE a troca ("peça de novo") mudam de dono quando é quem APROVA que as lê na aba Aprovações: a saída dele é recusar o pedido
 // (ou, no lacre e na Integração, desfazer o que travou). Os outros códigos dizem o mesmo para os dois e ficam como estão.

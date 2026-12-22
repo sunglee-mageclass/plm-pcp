@@ -26,7 +26,7 @@ import { fileURLToPath } from "node:url";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
 import { MD5_610, MD5_620, MD5_690 } from "./audg-md5";
 import { MD5_630, MD5_640 } from "./audg3-md5";
-import { MD5_650, MD5_650_ALTERADAS } from "./audg-leitura-md5";
+import { MD5_650, MD5_650_ALTERADAS, MD5_650_SUCESSORES } from "./audg-leitura-md5";
 import { REG_670 } from "./audg-passado-md5";
 
 export const ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -187,6 +187,9 @@ export function md5AudgSucessor(sig: string, pinado: string, reg: Partial<Record
     const m = reg[id]?.MD5[chave];
     if (m && m.antes !== null && out.includes(m.antes) && !out.includes(m.depois)) out.push(m.depois);
   }
+  // sucessores de frentes POSTERIORES ao deploy da Auditoria (ex.: a `_auditoria_area` que o Mural redefine na 950000): o ANTES deles ja esta em `out` quando o pino e o da 650000
+  const suc = MD5_650_SUCESSORES[chave];
+  if (suc && out.includes(suc.antes) && !out.includes(suc.depois)) out.push(suc.depois);
   return out;
 }
 
@@ -271,8 +274,27 @@ export async function aplicaAudg(c: Client, ate?: AudgId, o: AplicaOpcoes = {}):
   }
 }
 
+/** O `_down` do Mural 950000 (adesivos/fotos/aparencia), que devolve a `_auditoria_area` ao texto da 650000. Lido do disco: ausente = no-op. */
+const DOWN_MURAL_950 = "supabase/rollback/20261231950000_mural_adesivos_referencias_down.sql";
+
+/**
+ * LIFO com o Mural: a 950000 redefine a `_auditoria_area` da 650000 (`MD5_650_SUCESSORES`), e a 650000 so reaplica/desfaz sobre o texto dela (`audg650_texto` / `audg650_down_texto`). Se a `_auditoria_area` esta no texto
+ * do Mural (a 950000 viva, ex.: `MURAL_TXN=1` ou a copia ja com ela), aplica NESTA txn o `_down` dela (SO a 950000: as 960000/970000 nao tocam a Auditoria) antes de a Auditoria ser mexida. No-op se nao esta viva.
+ */
+export async function desfazMuralAreaSePreciso(c: Client): Promise<void> {
+  const suc = MD5_650_SUCESSORES["public._auditoria_area(text)"];
+  if ((await md5De(c, "public._auditoria_area(text)")) !== suc.depois || !existsSync(ROOT + DOWN_MURAL_950)) return;
+  exigeBancoLocal();
+  try {
+    await aplicarArquivo(c, DOWN_MURAL_950);
+  } finally {
+    await zeraTravas(c);
+  }
+}
+
 /** Desfaz NESTA txn, em LIFO, os blocos REGISTRADOS que têm alguma função no DEPOIS. No-op se nenhum. Colunas e tabela da 610000 FICAM (o `_down` dela é só guarda). A 600000 nunca é desfeita. */
 export async function voltaAudgSePreciso(c: Client): Promise<void> {
+  await desfazMuralAreaSePreciso(c);
   for (const b of audgBlocos().reverse()) {
     if (!b.reg || !(await blocoAlgumaViva(c, b.reg))) continue;
     exigeBancoLocal();
@@ -310,6 +332,7 @@ export async function dropAudgSePreciso(c: Client): Promise<void> {
  * mais antigo (ex.: 610000): ele recusa (`audg610x_em_uso`) enquanto uma função de um bloco SEGUINTE citar as dele (a passagem do passado cita `_audit_verbo`), então o teste tira os seguintes primeiro.
  */
 export async function desfazAudgDepoisDe(c: Client, depoisDe: AudgId): Promise<void> {
+  if (depoisDe < "650000") await desfazMuralAreaSePreciso(c); // a 650000 vai ser desfeita: o Mural (950000) sai antes
   for (const b of audgBlocos().reverse()) {
     if (b.id <= depoisDe) break;
     if (!b.reg) continue;

@@ -13,7 +13,7 @@ import { existsSync } from "node:fs";
 import { hasDb, withTx, comoUsuario, um, ehBancoLocal, TENANT_TESTE as T, USER_TESTE as UT } from "./db";
 import { aplicarArquivo } from "./mig-txn";
 import {
-  ROOT, AUDG_ARQUIVOS, AUDG_REG, AUDG_ORDEM, AUDG_FORA_DO_GANCHO, SIG, MD5_ANTES, aplicaAudg, voltaAudgSePreciso, dropAudgSePreciso, desfazAudgDepoisDe, blocoViva, audgBlocos, md5AudgSucessor, zeraTravas, lerArquivo,
+  ROOT, AUDG_ARQUIVOS, AUDG_REG, AUDG_ORDEM, AUDG_FORA_DO_GANCHO, SIG, MD5_ANTES, aplicaAudg, voltaAudgSePreciso, dropAudgSePreciso, desfazAudgDepoisDe, desfazMuralAreaSePreciso, blocoViva, audgBlocos, md5AudgSucessor, zeraTravas, lerArquivo,
   viva600, reaplica600SeFaltar, UID, criaUsuario, comoLogin, comoServico, semClaims, setClaims, setHeaders, erroDe, tentaSql,
 } from "./audg-helpers";
 import { CASOS_VERBO, VERBOS, VERBOS_SO_POR_ACAO, TABELAS_CRITICAS_SEMPRE } from "../fixtures/audit-verbo-casos";
@@ -52,6 +52,7 @@ async function aplica690(c: Client): Promise<void> {
 async function tiraLeituraSeViva(c: Client): Promise<void> {
   const a = AUDG_ARQUIVOS["650000"];
   if (!existsSync(ROOT + a.down) || !(await existeFn(c, "public.auditoria_listar(jsonb,jsonb,integer)"))) return;
+  await desfazMuralAreaSePreciso(c); // o Mural (950000) redefine a `_auditoria_area` da 650000: sai ANTES dela (LIFO)
   try {
     await aplicarArquivo(c, a.down);
   } finally {
