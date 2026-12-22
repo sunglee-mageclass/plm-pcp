@@ -31,7 +31,11 @@ function MuralGrupo({ tipo, grupo, mostrarDatas, onAbrirPeca }: { tipo: keyof ty
 export function MuralBloco({ bloco, mostrarDatas, onAbrirPeca }: { bloco: BlocoMural } & Props) {
   const data = diaMes(bloco.data);
   return (
-    <section data-mural-bloco={bloco.chave} className="flex w-[26.5rem] shrink-0 flex-col gap-2">
+    <section
+      data-mural-bloco={bloco.chave}
+      // lançamento de destino sob a peça arrastada: a marca (`data-mural-destino`) é posta direto no DOM pelo `useVistaQuadro` (as peças não são redesenhadas)
+      className="flex w-[26.5rem] shrink-0 flex-col gap-2 rounded-md data-[mural-destino=true]:bg-primary/5 data-[mural-destino=true]:ring-2 data-[mural-destino=true]:ring-primary"
+    >
       <header style={{ backgroundColor: TONE_BG.info, color: TONE_FG.info }} className="flex items-baseline justify-between gap-2 rounded px-2 py-1.5">
         <h4 className="text-sm font-semibold">{bloco.titulo}</h4>
         {data && <span className="text-xs font-medium">{data}</span>}

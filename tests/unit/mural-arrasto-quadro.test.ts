@@ -1,0 +1,648 @@
+// @vitest-environment happy-dom
+// Mural — Task 15B: arrastar a PEÇA no quadro (costura do `useVistaQuadro` com `criarGestoPeca`). Desenho § 2 ("Ajuste do dono na prévia"); plano D29–D32.
+// O `MuralQuadro` é desenhado de verdade (react-dom/client + happy-dom, molde de `mural-vista.test.ts`); o happy-dom não tem layout nem `elementFromPoint` útil:
+// o tamanho da tela vem de `lay` (acessores trocados no protótipo) e `document.elementFromPoint` é um espião que devolve o elemento que o teste escolhe.
+// ⚠️ É `.test.ts` (não `.tsx`) e usa `createElement`: o `vitest.config.ts` só coleta `tests/**/*.test.ts` e o projeto NÃO tem `@testing-library`.
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { act, createElement, type ReactElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { LANCAMENTOS_PADRAO } from "@/lib/lancamentos-opcoes";
+import { organizarMural } from "@/lib/mural/organizar";
+import type { EntradaMural, MuralCard, MuralColecao, MuralSubcolecao } from "@/lib/mural/tipos";
+
+(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+
+const m = vi.hoisted(() => ({
+  pref: {} as Record<string, string[]>,
+  rendersPeca: 0,
+}));
+
+vi.mock("@/hooks/useSignedUrl", () => ({ useSignedUrl: (path: string | null | undefined, bucket?: string) => (path ? `https://assinada/${bucket}/${path}` : null) }));
+vi.mock("@/hooks/useUiPrefs", () => ({
+  useUserPref: (_scope: string, _screen: string, key: string, initial: string[]) => [m.pref[key] ?? initial, () => {}],
+}));
+vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ user: { id: "u1" }, canView: () => true, canEdit: () => true, session: null, loading: false }) }));
+vi.mock("@/hooks/useActiveTenantId", () => ({
+  useActiveTenant: () => ({ tenantId: "loja-1", resolvido: true, erro: false, tentando: false, tentarDeNovo: () => {} }),
+}));
+
+// `IntersectionObserver` falso (o do happy-dom nunca dispara)
+class IOFalso {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+  takeRecords() { return []; }
+}
+
+// conta quantas vezes uma PEÇA é redesenhada (o arrasto da peça não pode redesenhar peça nenhuma)
+vi.mock("@/components/mural/MuralPeca", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/components/mural/MuralPeca")>();
+  const { createElement: h } = await import("react");
+  return { ...real, MuralPeca: (p: Parameters<typeof real.MuralPeca>[0]) => { m.rendersPeca++; return h(real.MuralPeca, p); } };
+});
+
+const { MuralQuadro } = await import("@/components/mural/MuralQuadro");
+const { MuralTrocaContext } = await import("@/components/mural/mural-troca-contexto");
+
+// ── fixtures: uma coleção, uma subcoleção com 2 lançamentos (2 blocos), 3 peças ──
+const COLECAO: MuralColecao = { chave: "id:c1", id: "c1", nome: "FALL 27", tipo: "poder_venda", semanasSoltas: [], datasSoltas: {}, anoMesCadastro: null };
+const SUB: MuralSubcolecao = { id: "s1", colecaoId: "c1", nome: "Fall 1", ordem: 1, semanas: ["1", "2"], datas: { "1": "2026-02-18", "2": "2026-03-04" }, dataPadrao: null };
+function card(over: Partial<MuralCard> = {}): MuralCard {
+  return {
+    id: "k1", nome: "Blusa Lis", ref: "1234", origem: "interno", versao: 1, colecaoChave: "id:c1", subcolecao: "Fall 1", semana: "1", artigoTecido1: "a1",
+    reprovado: false, lacrado: false, lacradoEm: null, lancado: false, dataLancamento: "2026-02-18", dataLancamentoReal: null,
+    dataDesenhoTecnico: null, dataAprovacao: null, dataPiloto1: null, fontesFoto: { fotos_modelo: ["loja/lis.jpg"] }, fotosReferencia: [], ...over,
+  };
+}
+const ENTRADA: EntradaMural = {
+  colecoes: [COLECAO], subcolecoes: [SUB],
+  cards: [card(), card({ id: "k2", ref: "2000", semana: "2" }), card({ id: "k3", ref: "3000", lacrado: true })],
+  vagas: [], artigos: { a1: "Viscose Lisa" }, lancamentos: [...LANCAMENTOS_PADRAO], mostrarReprovados: false,
+};
+const FAIXAS = organizarMural(ENTRADA);
+const BLOCOS = FAIXAS[0].paineis[0].blocos;
+const CHAVE = "vista:id:c1";
+const TITULO_COM_PECAS = "Arraste o fundo para mover. Arraste uma peça até outro lançamento para pedir a troca. Pinça ou Ctrl/⌘ + roda para aproximar.";
+const TITULO_SEM_PECAS = "Arraste para mover. Pinça ou Ctrl/⌘ + roda para aproximar.";
+
+// ── layout falso: tela 1000 × 600 e conteúdo 3000 × 500 ──
+const lay = { tela: { w: 1000, h: 600 }, conteudo: { w: 3000, h: 500 }, rects: new Map<Element, { left: number; top: number; width: number; height: number }>() };
+const ehAlvo = (el: Element) => el.getAttribute("data-testid") === "mural-quadro";
+const ehConteudo = (el: Element) => el.getAttribute("data-testid") === "mural-conteudo";
+const originais: Array<[object, string, PropertyDescriptor | undefined]> = [];
+function trocar(proto: object, nome: string, get: (el: Element, orig: () => unknown) => unknown) {
+  const orig = Object.getOwnPropertyDescriptor(proto, nome);
+  originais.push([proto, nome, orig]);
+  Object.defineProperty(proto, nome, { configurable: true, get() { return get(this as Element, () => orig?.get?.call(this)); } });
+}
+function instalarLayout() {
+  trocar(HTMLElement.prototype, "clientWidth", (el, o) => (ehAlvo(el) ? lay.tela.w : o()));
+  trocar(HTMLElement.prototype, "clientHeight", (el, o) => (ehAlvo(el) ? lay.tela.h : o()));
+  trocar(HTMLElement.prototype, "offsetWidth", (el, o) => (ehConteudo(el) ? lay.conteudo.w : o()));
+  trocar(HTMLElement.prototype, "offsetHeight", (el, o) => (ehConteudo(el) ? lay.conteudo.h : o()));
+  originais.push([Element.prototype, "getBoundingClientRect", Object.getOwnPropertyDescriptor(Element.prototype, "getBoundingClientRect")]);
+  const origRect = Element.prototype.getBoundingClientRect;
+  Element.prototype.getBoundingClientRect = function (this: Element) {
+    const r = lay.rects.get(this);
+    if (r) return { left: r.left, top: r.top, right: r.left + r.width, bottom: r.top + r.height, x: r.left, y: r.top, width: r.width, height: r.height, toJSON: () => ({}) } as DOMRect;
+    if (!ehAlvo(this)) return origRect.call(this);
+    return { left: 0, top: 0, right: lay.tela.w, bottom: lay.tela.h, x: 0, y: 0, width: lay.tela.w, height: lay.tela.h, toJSON: () => ({}) } as DOMRect;
+  };
+}
+function desinstalarLayout() {
+  for (const [proto, nome, d] of originais.reverse()) { if (d) Object.defineProperty(proto, nome, d); else delete (proto as any)[nome]; }
+  originais.length = 0;
+}
+
+// `document.elementFromPoint`: o happy-dom não faz layout; o teste diz qual elemento está "sob o ponteiro"
+const sob = { el: null as Element | null };
+let elementFromPointOriginal: PropertyDescriptor | undefined;
+const espiaSob = vi.fn((): Element | null => sob.el);
+
+// ── harness ──
+let root: Root | null = null;
+let container: HTMLElement | null = null;
+const aberturas: string[] = [];
+const pecas = { destinoValido: vi.fn<(k: string) => boolean>(), aoSoltar: vi.fn<(id: string, k: string) => void>(), aoAvisar: vi.fn<(p: string) => void>() };
+const CTX_EDITOR = { pendentes: new Set<string>(), podePedir: true };
+const CTX_LEITOR = { pendentes: new Set<string>(), podePedir: false };
+function props(over: Record<string, unknown> = {}) {
+  return { estado: "pronto", faixas: FAIXAS, mostrarDatas: true, chavePref: CHAVE, pecas, onAbrirPeca: (c: MuralCard) => { aberturas.push(c.id); }, onTentarDeNovo: () => {}, ...over };
+}
+function montar(opcoes: { leitor?: boolean; props?: Record<string, unknown> } = {}) {
+  container = document.createElement("div");
+  document.body.appendChild(container);
+  root = createRoot(container);
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const quadro = createElement(MuralQuadro as any, props(opcoes.props)) as ReactElement;
+  act(() => { root!.render(createElement(QueryClientProvider, { client: qc }, createElement(MuralTrocaContext.Provider, { value: opcoes.leitor ? CTX_LEITOR : CTX_EDITOR }, quadro))); });
+}
+const alvo = () => container!.querySelector('[data-testid="mural-quadro"]') as HTMLElement;
+const conteudo = () => container!.querySelector('[data-testid="mural-conteudo"]') as HTMLElement;
+const sombra = () => container!.querySelector('[data-testid="mural-sombra"]') as HTMLElement;
+const peca = (id = "k1") => container!.querySelector(`button[data-mural-peca="${id}"]`) as HTMLButtonElement;
+const botao = (rotulo: string) => container!.querySelector(`[aria-label="${rotulo}"]`) as HTMLButtonElement;
+const bloco = (i: number) => container!.querySelector(`[data-mural-bloco="${BLOCOS[i].chave}"]`) as HTMLElement;
+const cabecalho = (i: number) => bloco(i).querySelector("header") as HTMLElement;
+function vista() {
+  const r = /^translate\((-?[\d.e-]+)px, (-?[\d.e-]+)px\) scale\(([\d.e-]+)\)$/.exec(conteudo().style.transform);
+  if (!r) throw new Error(`transform inesperado: "${conteudo().style.transform}"`);
+  return { zoom: Number(r[3]), x: Number(r[1]), y: Number(r[2]) };
+}
+function ponteiro(el: Element, tipo: "pointerdown" | "pointermove" | "pointerup" | "pointercancel", x: number, y: number, init: Record<string, unknown> = {}) {
+  act(() => {
+    const buttons = tipo === "pointerup" || tipo === "pointercancel" ? 0 : 1;
+    el.dispatchEvent(new PointerEvent(tipo, { bubbles: true, cancelable: true, pointerId: 1, pointerType: "mouse", button: 0, buttons, isPrimary: true, clientX: x, clientY: y, ...init }));
+  });
+}
+function clicar(el: Element) {
+  const e = new MouseEvent("click", { bubbles: true, cancelable: true });
+  act(() => { el.dispatchEvent(e); });
+  return e;
+}
+const marcados = (atributo: string) => container!.querySelectorAll(`[${atributo}]`).length;
+const DEDO = { pointerType: "touch" };
+
+beforeEach(() => {
+  instalarLayout();
+  (globalThis as any).IntersectionObserver = IOFalso;
+  elementFromPointOriginal = Object.getOwnPropertyDescriptor(document, "elementFromPoint");
+  espiaSob.mockClear();
+  Object.defineProperty(document, "elementFromPoint", { configurable: true, writable: true, value: espiaSob });
+  sob.el = null;
+  for (const k of Object.keys(m.pref)) delete m.pref[k];
+  m.pref[CHAVE] = ["1", "0", "0"];
+  m.rendersPeca = 0; aberturas.length = 0;
+  lay.tela = { w: 1000, h: 600 }; lay.conteudo = { w: 3000, h: 500 }; lay.rects.clear();
+  const validos = new Set(BLOCOS.map((b) => b.chave));
+  pecas.destinoValido.mockReset().mockImplementation((k: string) => validos.has(k));
+  pecas.aoSoltar.mockReset(); pecas.aoAvisar.mockReset();
+});
+afterEach(() => {
+  vi.useRealTimers();
+  act(() => { root?.unmount(); });
+  root = null; container?.remove(); container = null;
+  if (elementFromPointOriginal) Object.defineProperty(document, "elementFromPoint", elementFromPointOriginal); else delete (document as any).elementFromPoint;
+  desinstalarLayout();
+});
+
+describe("Mural — arrastar a peça: a marca da peça e quem pega", () => {
+  it("o fixture tem 2 blocos de lançamento (a origem e o destino)", () => {
+    montar();
+    expect(BLOCOS.map((b) => b.semana)).toEqual(["1", "2"]);
+    expect(bloco(0)).not.toBeNull();
+    expect(bloco(1)).not.toBeNull();
+    expect(bloco(0).contains(peca("k1"))).toBe(true);
+    expect(bloco(1).contains(peca("k2"))).toBe(true);
+  });
+
+  it("editor: a peça leva data-mural-pega (livre | lacrada); leitor: nenhuma peça leva", () => {
+    montar();
+    expect(peca("k1").getAttribute("data-mural-pega")).toBe("livre");
+    expect(peca("k3").getAttribute("data-mural-pega")).toBe("lacrada");
+    act(() => { root!.unmount(); }); container!.remove();
+    montar({ leitor: true });
+    expect(marcados("data-mural-pega")).toBe(0);
+  });
+
+  it("o botão Mover descreve o arrasto da peça quando o quadro recebe `pecas`; sem `pecas` (leitor) fica o texto de antes", () => {
+    montar();
+    expect(botao("Mover o quadro").getAttribute("title")).toBe(TITULO_COM_PECAS);
+    act(() => { root!.unmount(); }); container!.remove();
+    montar({ props: { pecas: undefined } });
+    expect(botao("Mover o quadro").getAttribute("title")).toBe(TITULO_SEM_PECAS);
+  });
+
+  it("a janela do quadro não abre o menu de toque longo (touch-callout) e a sombra é irmã da janela, fora do conteúdo que recebe o zoom", () => {
+    montar();
+    expect(alvo().className).toContain("[-webkit-touch-callout:none]");
+    expect(sombra()).not.toBeNull();
+    expect(alvo().contains(sombra())).toBe(false);
+    expect(conteudo().contains(sombra())).toBe(false);
+    expect(sombra().className).toContain("pointer-events-none");
+    expect(sombra().children.length).toBe(0);
+  });
+
+  it("leitor (sem data-mural-pega): arrastar sobre a peça MOVE o quadro e não cria sombra", () => {
+    montar({ leitor: true });
+    ponteiro(peca(), "pointerdown", 100, 100);
+    ponteiro(peca(), "pointermove", 160, 130);
+    expect(vista()).toEqual({ zoom: 1, x: 60, y: 30 });
+    expect(sombra().children.length).toBe(0);
+    expect(marcados("data-mural-arrastando")).toBe(0);
+    ponteiro(peca(), "pointerup", 160, 130);
+    expect(pecas.aoSoltar).not.toHaveBeenCalled();
+  });
+
+  it("editor com zoom abaixo de 35%: arrastar sobre a peça move o quadro (nasce nem sombra)", () => {
+    m.pref[CHAVE] = ["0.3", "0", "0"];
+    montar();
+    ponteiro(peca(), "pointerdown", 100, 100);
+    ponteiro(peca(), "pointermove", 160, 130);
+    expect(vista()).toEqual({ zoom: 0.3, x: 60, y: 30 });
+    expect(sombra().children.length).toBe(0);
+    expect(pecas.aoAvisar).not.toHaveBeenCalled();
+  });
+
+  it("editor com zoom a partir de 35%: já pega a peça", () => {
+    m.pref[CHAVE] = ["0.35", "0", "0"];
+    montar();
+    ponteiro(peca(), "pointerdown", 100, 100);
+    ponteiro(peca(), "pointermove", 160, 130);
+    expect(vista()).toEqual({ zoom: 0.35, x: 0, y: 0 });
+    expect(sombra().children.length).toBe(1);
+  });
+});
+
+describe("Mural — arrastar a peça: o gesto com o mouse", () => {
+  it("editor: arrastar a peça NÃO move o quadro; nasce a sombra, a peça fica com data-mural-arrastando e o bloco sob o ponteiro com data-mural-destino", () => {
+    montar();
+    sob.el = cabecalho(1);
+    ponteiro(peca(), "pointerdown", 100, 100);
+    ponteiro(peca(), "pointermove", 160, 130);
+    expect(vista()).toEqual({ zoom: 1, x: 0, y: 0 });
+    expect(alvo().className).toContain("cursor-grabbing");
+
+    expect(sombra().children.length).toBe(1);
+    const clone = sombra().firstElementChild as HTMLElement;
+    expect(clone.getAttribute("data-mural-peca")).toBeNull();      // o clone nunca vira "a peça"
+    expect(clone.getAttribute("data-mural-pega")).toBeNull();
+    expect(clone.getAttribute("aria-hidden")).toBe("true");
+    expect(clone.style.transformOrigin).toBe("0 0");
+    expect(clone.style.transform).toMatch(/^translate\(.*\) scale\(1\)$/);
+    expect(clone.textContent).toContain("1234");                    // é a mesma peça (REF)
+    expect(container!.querySelectorAll('button[data-mural-peca="k1"]').length).toBe(1);
+
+    expect(peca("k1").getAttribute("data-mural-arrastando")).toBe("true");
+    expect(bloco(1).getAttribute("data-mural-destino")).toBe("true");
+    expect(bloco(0).getAttribute("data-mural-destino")).toBeNull();  // a origem nunca é destino
+  });
+
+  it("a sombra segue o ponteiro: o ponto em que a peça foi pega fica sob o ponteiro (e o zoom escala a sombra)", () => {
+    m.pref[CHAVE] = ["0.5", "0", "0"];
+    montar();
+    ponteiro(peca(), "pointerdown", 100, 100);
+    ponteiro(peca(), "pointermove", 140, 100);
+    const t1 = (sombra().firstElementChild as HTMLElement).style.transform;
+    ponteiro(peca(), "pointermove", 240, 160);
+    const t2 = (sombra().firstElementChild as HTMLElement).style.transform;
+    const nums = (t: string) => /translate\((-?[\d.]+)px, (-?[\d.]+)px\) scale\(([\d.]+)\)/.exec(t)!.slice(1).map(Number);
+    const [x1, y1, z1] = nums(t1), [x2, y2, z2] = nums(t2);
+    expect(z1).toBe(0.5);
+    expect(z2).toBe(0.5);
+    expect([x2 - x1, y2 - y1]).toEqual([100, 60]);
+  });
+
+  it("a sombra nasce EXATAMENTE sobre a peça (o retângulo medido, já escalado pelo zoom) e o ponto pego fica sob o ponteiro", () => {
+    m.pref[CHAVE] = ["0.5", "0", "0"];
+    montar();
+    lay.rects.set(peca(), { left: 200, top: 150, width: 40, height: 60 }); // a peça de 80 × 120 px, vista a 50%
+    ponteiro(peca(), "pointerdown", 210, 160);
+    ponteiro(peca(), "pointermove", 220, 160); // 10 px: pega a peça com o ponteiro a (20, 10) px da quina, que no tamanho real são (40, 20)
+    const nums = (t: string) => /translate\((-?[\d.]+)px, (-?[\d.]+)px\) scale\(([\d.]+)\)/.exec(t)!.slice(1).map(Number);
+    expect(nums((sombra().firstElementChild as HTMLElement).style.transform)).toEqual([200, 150, 0.5]);
+    ponteiro(peca(), "pointermove", 320, 200);
+    expect(nums((sombra().firstElementChild as HTMLElement).style.transform)).toEqual([300, 190, 0.5]);
+  });
+
+  it("a sombra tem o look de peça levantada (translúcida e com sombra)", () => {
+    montar();
+    ponteiro(peca(), "pointerdown", 100, 100);
+    ponteiro(peca(), "pointermove", 160, 130);
+    const clone = sombra().firstElementChild as HTMLElement;
+    expect(clone.style.opacity).toBe("0.85");
+    expect(clone.className).toContain("shadow-xl");
+  });
+
+  it("editor: soltar sobre o outro bloco chama pecas.aoSoltar(pecaId, chave do bloco) e limpa sombra e atributos; o clique seguinte não abre o painel", () => {
+    montar();
+    sob.el = cabecalho(1);
+    ponteiro(peca(), "pointerdown", 100, 100);
+    ponteiro(peca(), "pointermove", 160, 130);
+    ponteiro(peca(), "pointermove", 600, 130);
+    ponteiro(peca(), "pointerup", 600, 130);
+    expect(pecas.aoSoltar).toHaveBeenCalledTimes(1);
+    expect(pecas.aoSoltar).toHaveBeenCalledWith("k1", BLOCOS[1].chave);
+    expect(sombra().children.length).toBe(0);
+    expect(marcados("data-mural-arrastando")).toBe(0);
+    expect(marcados("data-mural-destino")).toBe(0);
+    expect(alvo().className).not.toContain("cursor-grabbing");
+    clicar(peca());
+    expect(aberturas).toEqual([]);
+    expect(vista()).toEqual({ zoom: 1, x: 0, y: 0 });
+  });
+
+  it("o destaque acompanha o ponteiro: sai de um bloco quando o ponteiro sai dele", () => {
+    montar();
+    ponteiro(peca(), "pointerdown", 100, 100);
+    sob.el = cabecalho(1);
+    ponteiro(peca(), "pointermove", 160, 130);
+    expect(bloco(1).getAttribute("data-mural-destino")).toBe("true");
+    sob.el = alvo(); // o fundo do quadro, fora de qualquer bloco
+    ponteiro(peca(), "pointermove", 700, 400);
+    expect(marcados("data-mural-destino")).toBe(0);
+    sob.el = cabecalho(0); // de volta ao bloco de origem
+    ponteiro(peca(), "pointermove", 120, 130);
+    expect(marcados("data-mural-destino")).toBe(0);
+  });
+
+  it("soltar no fundo, no bloco de origem ou fora do quadro: nada é pedido e o clique é engolido", () => {
+    for (const alvoSob of [() => alvo() as Element | null, () => cabecalho(0) as Element | null, () => document.body as Element | null, () => null]) {
+      montar();
+      sob.el = alvoSob();
+      ponteiro(peca(), "pointerdown", 100, 100);
+      ponteiro(peca(), "pointermove", 200, 100);
+      ponteiro(peca(), "pointerup", 200, 100);
+      expect(pecas.aoSoltar).not.toHaveBeenCalled();
+      expect(sombra().children.length).toBe(0);
+      clicar(peca());
+      expect(aberturas).toEqual([]);
+      act(() => { root!.unmount(); }); container!.remove();
+    }
+  });
+
+  it("soltar sobre um bloco que o quadro não aceita (destinoValido false): nada é pedido", () => {
+    montar();
+    pecas.destinoValido.mockReturnValue(false);
+    sob.el = cabecalho(1);
+    ponteiro(peca(), "pointerdown", 100, 100);
+    ponteiro(peca(), "pointermove", 200, 100);
+    expect(marcados("data-mural-destino")).toBe(0);
+    ponteiro(peca(), "pointerup", 200, 100);
+    expect(pecas.aoSoltar).not.toHaveBeenCalled();
+  });
+
+  it("editor: clique simples na peça continua abrindo o painel (e tremida de menos de 5 px também)", () => {
+    montar();
+    ponteiro(peca(), "pointerdown", 100, 100);
+    ponteiro(peca(), "pointerup", 100, 100);
+    clicar(peca());
+    expect(aberturas).toEqual(["k1"]);
+    ponteiro(peca(), "pointerdown", 100, 100);
+    ponteiro(peca(), "pointermove", 102, 101);
+    ponteiro(peca(), "pointerup", 102, 101);
+    clicar(peca());
+    expect(aberturas).toEqual(["k1", "k1"]);
+    expect(sombra().children.length).toBe(0);
+    expect(vista()).toEqual({ zoom: 1, x: 0, y: 0 });
+  });
+
+  it("editor: arrastar começando no FUNDO (cabeçalho do bloco) continua movendo o quadro", () => {
+    montar();
+    ponteiro(cabecalho(0), "pointerdown", 100, 100);
+    ponteiro(cabecalho(0), "pointermove", 160, 130);
+    expect(vista()).toEqual({ zoom: 1, x: 60, y: 30 });
+    expect(sombra().children.length).toBe(0);
+    ponteiro(cabecalho(0), "pointerup", 160, 130);
+    expect(pecas.aoSoltar).not.toHaveBeenCalled();
+  });
+
+  it("peça lacrada: aoAvisar('lacrada') uma vez, sem sombra, e o transform do quadro não muda (nem depois de soltar)", () => {
+    montar();
+    ponteiro(peca("k3"), "pointerdown", 100, 100);
+    ponteiro(peca("k3"), "pointermove", 160, 130);
+    ponteiro(peca("k3"), "pointermove", 300, 200);
+    expect(pecas.aoAvisar).toHaveBeenCalledTimes(1);
+    expect(pecas.aoAvisar).toHaveBeenCalledWith("lacrada");
+    expect(vista()).toEqual({ zoom: 1, x: 0, y: 0 });
+    expect(sombra().children.length).toBe(0);
+    ponteiro(peca("k3"), "pointerup", 300, 200);
+    clicar(peca("k3"));
+    expect(aberturas).toEqual([]);       // o gesto foi engolido
+    expect(pecas.aoSoltar).not.toHaveBeenCalled();
+  });
+
+  it("apertou na peça e o mouse volta com o botão já solto (buttons 0): não pega a peça nem move o quadro", () => {
+    montar();
+    sob.el = cabecalho(1);
+    ponteiro(peca(), "pointerdown", 100, 100);
+    ponteiro(peca(), "pointermove", 300, 100, { buttons: 0 });
+    ponteiro(peca(), "pointermove", 500, 100, { buttons: 0 });
+    expect(vista()).toEqual({ zoom: 1, x: 0, y: 0 });
+    expect(sombra().children.length).toBe(0);
+    expect(pecas.aoSoltar).not.toHaveBeenCalled();
+    expect(alvo().className).not.toContain("cursor-grabbing");
+  });
+
+  it("mouse volta sem o botão no meio do arrasto da peça: cancela (nada é pedido) e limpa a sombra", () => {
+    montar();
+    sob.el = cabecalho(1);
+    ponteiro(peca(), "pointerdown", 100, 100);
+    ponteiro(peca(), "pointermove", 200, 100);
+    expect(sombra().children.length).toBe(1);
+    ponteiro(peca(), "pointermove", 400, 100, { buttons: 0 });
+    expect(sombra().children.length).toBe(0);
+    expect(marcados("data-mural-arrastando")).toBe(0);
+    expect(pecas.aoSoltar).not.toHaveBeenCalled();
+  });
+
+  it("Escape durante o arrasto cancela: sem aoSoltar, sombra e atributos limpos, e o quadro não anda no resto do gesto", () => {
+    montar();
+    sob.el = cabecalho(1);
+    ponteiro(peca(), "pointerdown", 100, 100);
+    ponteiro(peca(), "pointermove", 200, 100);
+    expect(sombra().children.length).toBe(1);
+    act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    expect(sombra().children.length).toBe(0);
+    expect(marcados("data-mural-arrastando")).toBe(0);
+    expect(marcados("data-mural-destino")).toBe(0);
+    ponteiro(peca(), "pointermove", 400, 100);
+    ponteiro(peca(), "pointerup", 400, 100);
+    expect(pecas.aoSoltar).not.toHaveBeenCalled();
+    expect(vista()).toEqual({ zoom: 1, x: 0, y: 0 });
+  });
+
+  it("Escape sem arrasto não faz nada e a tecla não fica escutada depois de largar a peça", () => {
+    montar();
+    const antes = vi.spyOn(window, "removeEventListener");
+    sob.el = cabecalho(1);
+    ponteiro(peca(), "pointerdown", 100, 100);
+    ponteiro(peca(), "pointermove", 200, 100);
+    ponteiro(peca(), "pointerup", 200, 100);
+    expect(antes.mock.calls.some(([t]) => t === "keydown")).toBe(true);
+    antes.mockRestore();
+    act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    expect(sombra().children.length).toBe(0);
+  });
+
+  it("pointercancel no meio do arrasto cancela (não vira pedido de troca)", () => {
+    montar();
+    sob.el = cabecalho(1);
+    ponteiro(peca(), "pointerdown", 100, 100);
+    ponteiro(peca(), "pointermove", 200, 100);
+    ponteiro(peca(), "pointercancel", 200, 100);
+    expect(pecas.aoSoltar).not.toHaveBeenCalled();
+    expect(sombra().children.length).toBe(0);
+    expect(marcados("data-mural-arrastando")).toBe(0);
+  });
+
+  it("a janela perdeu o foco (blur) no meio do arrasto: cancela", () => {
+    montar();
+    sob.el = cabecalho(1);
+    ponteiro(peca(), "pointerdown", 100, 100);
+    ponteiro(peca(), "pointermove", 200, 100);
+    act(() => { window.dispatchEvent(new Event("blur")); });
+    expect(sombra().children.length).toBe(0);
+    ponteiro(peca(), "pointerup", 200, 100);
+    expect(pecas.aoSoltar).not.toHaveBeenCalled();
+  });
+
+  it("fechar o quadro no meio do arrasto: a sombra e os ouvintes se vão (sem erro)", () => {
+    montar();
+    sob.el = cabecalho(1);
+    ponteiro(peca(), "pointerdown", 100, 100);
+    ponteiro(peca(), "pointermove", 200, 100);
+    act(() => { root!.unmount(); });
+    root = createRoot(container!);
+    act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    expect(pecas.aoSoltar).not.toHaveBeenCalled();
+  });
+
+  it("toque longo (contextmenu) sobre a peça na espera ou arrastando é barrado; fora do gesto o menu do navegador segue livre", () => {
+    montar();
+    const menu = () => { const e = new Event("contextmenu", { bubbles: true, cancelable: true }); act(() => { peca().dispatchEvent(e); }); return e; };
+    expect(menu().defaultPrevented).toBe(false);
+    ponteiro(peca(), "pointerdown", 100, 100, DEDO);
+    expect(menu().defaultPrevented).toBe(true);
+    ponteiro(peca(), "pointerup", 100, 100, DEDO);
+    expect(menu().defaultPrevented).toBe(false);
+  });
+});
+
+describe("Mural — arrastar a peça: o toque", () => {
+  it("dedo: andou 12 px antes dos 300 ms → o quadro anda (sem zona morta) e a peça nunca é pega", () => {
+    vi.useFakeTimers({ now: 0 });
+    montar();
+    ponteiro(peca(), "pointerdown", 100, 100, DEDO);
+    ponteiro(peca(), "pointermove", 112, 100, DEDO);
+    expect(vista()).toEqual({ zoom: 1, x: 12, y: 0 });
+    act(() => { vi.advanceTimersByTime(1000); });
+    expect(sombra().children.length).toBe(0);
+    ponteiro(peca(), "pointermove", 130, 100, DEDO);
+    expect(vista()).toEqual({ zoom: 1, x: 30, y: 0 });
+    ponteiro(peca(), "pointerup", 130, 100, DEDO);
+    expect(pecas.aoSoltar).not.toHaveBeenCalled();
+  });
+
+  it("dedo: 300 ms parado pega a peça; soltar sobre o outro bloco pede a troca", () => {
+    vi.useFakeTimers({ now: 0 });
+    montar();
+    sob.el = cabecalho(1);
+    ponteiro(peca(), "pointerdown", 100, 100, DEDO);
+    act(() => { vi.advanceTimersByTime(300); });
+    expect(sombra().children.length).toBe(1);
+    expect(peca("k1").getAttribute("data-mural-arrastando")).toBe("true");
+    expect(bloco(1).getAttribute("data-mural-destino")).toBe("true");
+    ponteiro(peca(), "pointermove", 500, 200, DEDO);
+    expect(vista()).toEqual({ zoom: 1, x: 0, y: 0 });
+    ponteiro(peca(), "pointerup", 500, 200, DEDO);
+    expect(pecas.aoSoltar).toHaveBeenCalledWith("k1", BLOCOS[1].chave);
+    expect(sombra().children.length).toBe(0);
+  });
+
+  it("dedo: toque curto é clique e abre o painel", () => {
+    vi.useFakeTimers({ now: 0 });
+    montar();
+    ponteiro(peca(), "pointerdown", 100, 100, DEDO);
+    act(() => { vi.advanceTimersByTime(100); });
+    ponteiro(peca(), "pointerup", 100, 100, DEDO);
+    clicar(peca());
+    expect(aberturas).toEqual(["k1"]);
+    act(() => { vi.advanceTimersByTime(1000); });
+    expect(sombra().children.length).toBe(0);
+  });
+
+  it("dedo em peça lacrada: segurar 300 ms dá o aviso e o quadro não anda no resto do gesto", () => {
+    vi.useFakeTimers({ now: 0 });
+    montar();
+    ponteiro(peca("k3"), "pointerdown", 100, 100, DEDO);
+    act(() => { vi.advanceTimersByTime(300); });
+    expect(pecas.aoAvisar).toHaveBeenCalledWith("lacrada");
+    ponteiro(peca("k3"), "pointermove", 300, 100, DEDO);
+    expect(vista()).toEqual({ zoom: 1, x: 0, y: 0 });
+  });
+
+  it("2º dedo durante o arrasto cancela (sem aoSoltar), limpa a sombra e a pinça funciona", () => {
+    vi.useFakeTimers({ now: 0 });
+    montar();
+    sob.el = cabecalho(1);
+    ponteiro(peca(), "pointerdown", 100, 100, { ...DEDO, pointerId: 1 });
+    act(() => { vi.advanceTimersByTime(300); });
+    expect(sombra().children.length).toBe(1);
+    ponteiro(alvo(), "pointerdown", 600, 300, { ...DEDO, pointerId: 2, isPrimary: false });
+    expect(sombra().children.length).toBe(0);
+    expect(marcados("data-mural-arrastando")).toBe(0);
+    expect(marcados("data-mural-destino")).toBe(0);
+    const antes = vista();
+    ponteiro(alvo(), "pointermove", 800, 300, { ...DEDO, pointerId: 2, isPrimary: false });
+    expect(vista().zoom).toBeGreaterThan(antes.zoom);
+    ponteiro(alvo(), "pointerup", 800, 300, { ...DEDO, pointerId: 2, isPrimary: false });
+    ponteiro(alvo(), "pointerup", 100, 100, { ...DEDO, pointerId: 1 });
+    expect(pecas.aoSoltar).not.toHaveBeenCalled();
+  });
+
+  it("2º dedo na ESPERA (antes dos 300 ms): o timer morre, a peça não é pega e a pinça funciona", () => {
+    vi.useFakeTimers({ now: 0 });
+    montar();
+    ponteiro(peca(), "pointerdown", 100, 100, { ...DEDO, pointerId: 1 });
+    ponteiro(alvo(), "pointerdown", 600, 300, { ...DEDO, pointerId: 2, isPrimary: false });
+    act(() => { vi.advanceTimersByTime(1000); });
+    expect(sombra().children.length).toBe(0);
+    const antes = vista();
+    ponteiro(alvo(), "pointermove", 800, 300, { ...DEDO, pointerId: 2, isPrimary: false });
+    expect(vista().zoom).toBeGreaterThan(antes.zoom);
+  });
+});
+
+describe("Mural — arrastar a peça: auto-scroll, roda e desempenho", () => {
+  it("com a peça perto da borda esquerda o quadro anda sozinho (a cada quadro de animação), recalcula o bloco sob o ponteiro e para ao soltar", () => {
+    vi.useFakeTimers({ now: 0 });
+    montar();
+    sob.el = cabecalho(1);
+    ponteiro(peca(), "pointerdown", 100, 300);
+    ponteiro(peca(), "pointermove", 160, 300);
+    expect(vista().x).toBe(0);
+    ponteiro(peca(), "pointermove", 10, 300); // 10 px da borda esquerda: passo de 13
+    const consultas = espiaSob.mock.calls.length;
+    act(() => { vi.advanceTimersByTime(16 * 3 + 1); });
+    expect(vista().x).toBe(13 * 3);
+    expect(vista().y).toBe(0);
+    expect(espiaSob.mock.calls.length).toBeGreaterThan(consultas); // reavaliou o bloco sob o ponteiro parado
+    expect(sombra().children.length).toBe(1);
+
+    ponteiro(peca(), "pointerup", 10, 300);
+    const parou = vista().x;
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(vista().x).toBe(parou);
+  });
+
+  it("perto da borda de baixo e da direita anda no sentido contrário (o quadro sobe e vai para a esquerda)", () => {
+    vi.useFakeTimers({ now: 0 });
+    montar();
+    ponteiro(peca(), "pointerdown", 100, 300);
+    ponteiro(peca(), "pointermove", 160, 300);
+    ponteiro(peca(), "pointermove", 1000, 600); // no canto: -16 nos dois eixos
+    act(() => { vi.advanceTimersByTime(16 * 2 + 1); });
+    expect(vista()).toEqual({ zoom: 1, x: -32, y: -32 });
+    act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(vista()).toEqual({ zoom: 1, x: -32, y: -32 }); // cancelou: o laço parou
+  });
+
+  it("no meio da janela o quadro não anda sozinho", () => {
+    vi.useFakeTimers({ now: 0 });
+    montar();
+    ponteiro(peca(), "pointerdown", 400, 300);
+    ponteiro(peca(), "pointermove", 460, 300);
+    act(() => { vi.advanceTimersByTime(1000); });
+    expect(vista()).toEqual({ zoom: 1, x: 0, y: 0 });
+  });
+
+  it("a roda (Ctrl + roda) no meio do arrasto muda o zoom, a sombra acompanha a escala e o bloco sob o ponteiro é recalculado", () => {
+    montar();
+    sob.el = cabecalho(1);
+    ponteiro(peca(), "pointerdown", 400, 300);
+    ponteiro(peca(), "pointermove", 460, 300);
+    const consultas = espiaSob.mock.calls.length;
+    const e = new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: -100 });
+    Object.defineProperties(e, { clientX: { value: 460 }, clientY: { value: 300 }, ctrlKey: { value: true }, metaKey: { value: false }, shiftKey: { value: false } });
+    act(() => { alvo().dispatchEvent(e); });
+    expect(vista().zoom).toBeGreaterThan(1);
+    expect(espiaSob.mock.calls.length).toBeGreaterThan(consultas);
+    expect((sombra().firstElementChild as HTMLElement).style.transform).toContain(`scale(${vista().zoom})`);
+    expect(sombra().children.length).toBe(1);
+  });
+
+  it("o arrasto da peça não redesenha as peças (o contador de render de MuralPeca não sobe)", () => {
+    montar();
+    sob.el = cabecalho(1);
+    const antes = m.rendersPeca;
+    expect(antes).toBeGreaterThan(0);
+    ponteiro(peca(), "pointerdown", 100, 100);
+    ponteiro(peca(), "pointermove", 160, 130);
+    ponteiro(peca(), "pointermove", 600, 200);
+    ponteiro(peca(), "pointerup", 600, 200);
+    expect(m.rendersPeca).toBe(antes);
+  });
+});

@@ -2,12 +2,15 @@
 // e os interruptores, e as faixas › painéis › lançamentos › filas › peças, numa janela com zoom e arrastar (Task 5; a vista é guardada por pessoa e por conjunto de coleções).
 // Clicar numa peça abre o painel lateral (Task 6); quem edita o Planejamento ganha nele a área "Mover para outro lançamento" (Task 15: pedido de troca, com a borda vermelha na peça que tem
 // pedido pendente); "Aprovações" fica "Em construção" até a Task 16.
+// Quem edita também ARRASTA a peça até outro lançamento (Task 15B; D29–D32): o quadro entrega `pecas` ao hook do zoom, e soltar sobre um destino válido abre o `MuralTrocaDialog`.
 // Sem permissão própria para VER: quem vê o Planejamento de Produto vê o Mural (a rota usa `criacao_planejamento`); pedir a troca exige editá-lo; aprovar/recusar é a seção "Aprovar troca de lançamento".
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
 import { MuralCabecalho } from "@/components/mural/MuralCabecalho";
 import { MuralPecaSheet } from "@/components/mural/MuralPecaSheet";
 import { MuralQuadro, type EstadoQuadro } from "@/components/mural/MuralQuadro";
 import { MuralTrocaArea } from "@/components/mural/MuralTrocaArea";
+import { MuralTrocaDialog } from "@/components/mural/MuralTrocaDialog";
 import { MuralTrocaContext, type MuralTroca } from "@/components/mural/mural-troca-contexto";
 import { useReadOnly } from "@/components/RequirePermission";
 import { Breadcrumb } from "@/components/shared/Breadcrumb";
@@ -15,10 +18,11 @@ import { EmptyState } from "@/components/shared/EmptyState";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useMuralColecoes } from "@/hooks/useMuralColecoes";
 import { useMuralDados } from "@/hooks/useMuralDados";
+import type { PecasDoQuadro } from "@/hooks/useVistaQuadro";
 import { useUserPref } from "@/hooks/useUiPrefs";
 import { filtroComTodas } from "@/lib/mural/filtro";
 import type { MuralCard } from "@/lib/mural/tipos";
-import { destinosDeTroca } from "@/lib/mural/troca";
+import { AVISO_PEGA, destinosDeTroca, mesmoLugar, type DestinoTroca } from "@/lib/mural/troca";
 import { chaveDaVista } from "@/lib/mural/vista";
 
 export type AbaMural = "quadro" | "aprovacoes";
@@ -52,8 +56,28 @@ function AbaQuadro() {
   const pedidosPendentes = dados.pedidosPendentes;
   const trocaNoQuadro = useMemo<MuralTroca>(() => ({ pendentes: new Set(Object.keys(pedidosPendentes)), podePedir }), [pedidosPendentes, podePedir]);
   const destinos = useMemo(() => destinosDeTroca(dados.faixas), [dados.faixas]);
+  // Arrastar a peça (Task 15B): o gesto vive no hook do zoom e chama `pecas`, que tem de ser ESTÁVEL (o hook o guarda numa ref e o quadro é `memo`); por isso `pecas` lê o que muda por REFS.
+  const destinosRef = useRef(destinos);
+  const entradaRef = useRef(entrada);
+  useEffect(() => { destinosRef.current = destinos; entradaRef.current = entrada; });
+  // a peça solta e o bloco onde caiu: abre o Dialog do pedido. Só o id da peça e o destino (a peça vem sempre da leitura de agora, como no painel)
+  const [solta, setSolta] = useState<{ cardId: string; destino: DestinoTroca } | null>(null);
+  const pecas = useMemo<PecasDoQuadro>(() => ({
+    destinoValido: (blocoChave) => destinosRef.current.has(blocoChave),
+    aoAvisar: (pega) => { toast.info(AVISO_PEGA[pega], { id: "mural-pega" }); }, // id fixo: o aviso repetido não empilha
+    aoSoltar: (pecaId, blocoChave) => {
+      const card = entradaRef.current?.cards.find((c) => c.id === pecaId);
+      const destino = destinosRef.current.get(blocoChave);
+      if (!card || !destino || mesmoLugar(card, destino)) return;
+      setSolta({ cardId: card.id, destino });
+    },
+  }), []);
   const aberta = useMemo(() => (abertaId && entrada ? entrada.cards.find((c) => c.id === abertaId) ?? null : null), [abertaId, entrada]);
   useEffect(() => { if (abertaId && entrada && !aberta) setAbertaId(null); }, [abertaId, entrada, aberta]);
+  const cardSolto = useMemo(() => (solta && entrada ? entrada.cards.find((c) => c.id === solta.cardId) ?? null : null), [solta, entrada]);
+  // a peça sumiu da leitura com o Dialog aberto (outra pessoa a moveu, excluiu ou a leitura mudou): fecha, o pedido não teria mais o que pedir
+  useEffect(() => { if (solta && entrada && !cardSolto) setSolta(null); }, [solta, entrada, cardSolto]);
+  const fecharSolta = useCallback(() => setSolta(null), []);
 
   // Ordem importa: erro e carregamento vêm ANTES do convite. Depois deles `opcoes === null` só quer dizer que a leitura nem foi pedida (loja resolvida e sem loja ativa, ex.: super
   // admin sem loja em visualização): é "loja sem coleção", e não carregamento eterno. `pronto` só com a leitura concluída (`entrada !== null`).
@@ -82,7 +106,7 @@ function AbaQuadro() {
         onMostrarReprovados={setMostrarReprovados}
       />
       <MuralTrocaContext.Provider value={trocaNoQuadro}>
-        <MuralQuadro estado={estado} faixas={dados.faixas} mostrarDatas={mostrarDatas} chavePref={chaveVista} onAbrirPeca={abrirPeca} selecionadaId={aberta?.id ?? null} onTentarDeNovo={tentarDeNovo} />
+        <MuralQuadro estado={estado} faixas={dados.faixas} mostrarDatas={mostrarDatas} chavePref={chaveVista} onAbrirPeca={abrirPeca} pecas={podePedir ? pecas : undefined} selecionadaId={aberta?.id ?? null} onTentarDeNovo={tentarDeNovo} />
       </MuralTrocaContext.Provider>
       {entrada && (
         <MuralPecaSheet
@@ -92,6 +116,7 @@ function AbaQuadro() {
           rodape={podePedir && aberta ? <MuralTrocaArea card={aberta} pedido={pedidosPendentes[aberta.id] ?? null} destinos={destinos} lancamentos={entrada.lancamentos} /> : undefined}
         />
       )}
+      <MuralTrocaDialog card={cardSolto} destino={solta?.destino ?? null} onFechar={fecharSolta} entrada={entrada ?? undefined} />
     </div>
   );
 }

@@ -11,19 +11,22 @@
 //    pela razão entre o `scale` de agora e o anterior, com o ponto fixo em (clientX, clientY);
 //  · 1 ponteiro = arrastar, mas só depois de andar `LIMIAR_ARRASTO` px: antes disso é um CLIQUE e chega à peça. O ponteiro só é capturado depois do limiar (capturar na
 //    descida redireciona o clique para a caixa e a peça nunca abriria). Depois de um arrasto de verdade, o clique que o navegador manda é engolido na fase de captura;
-//  · 2 ponteiros = pinça (razão das distâncias; o centro entre os dedos é o ponto fixo e também arrasta). Nunca vira clique.
+//  · 2 ponteiros = pinça (razão das distâncias; o centro entre os dedos é o ponto fixo e também arrasta). Nunca vira clique;
+//  · ARRASTAR A PEÇA (Task 15B; D29–D32): este hook é o ÚNICO árbitro dos ponteiros da janela. Um elemento marcado com `data-mural-pega` ("isto não é fundo do quadro") entrega o aperto
+//    à máquina pura `criarGestoPeca` (`@/lib/mural/arrasto`): se ela pega o ponteiro, o quadro NÃO arrasta naquele gesto. Visual direto no DOM (nenhuma peça é redesenhada): uma SOMBRA
+//    (clone da peça em `sombraRef`, irmã da janela) segue o ponteiro, a peça de origem ganha `data-mural-arrastando` e o bloco válido sob o ponteiro `data-mural-destino`. Perto da borda
+//    o quadro anda sozinho (rAF); Escape, `pointercancel`, 2º dedo e `blur` largam a peça sem pedir nada. Coisa nova que se arrasta (adesivo, Task 12) entra por aqui, nunca com listener próprio.
 // A vista é guardada com atraso de 800 ms (`useUserPref("ui", "mural", chavePref)`), só quando a PESSOA mexe: o "caber" automático da abertura nunca é gravado.
 // `chavePref` não muda sem remontar o componente (o `MuralQuadro` usa `key={chavePref}`): `mexeuRef`/`iniciouRef` nunca zeram e o `useUserPref` guarda a chave do 1º render.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { useUserPref } from "@/hooks/useUiPrefs";
+import { LIMIAR_ARRASTO, LIMIAR_ARRASTO_TOQUE, criarGestoPeca, passoAutoScroll, type AlvoDoGesto } from "@/lib/mural/arrasto";
+import type { Pega } from "@/lib/mural/troca";
 import { caberNaTela, prefParaVista, transformDaVista, vistaParaPref, vistaVisivel, zoomNoPonto, type Vista } from "@/lib/mural/vista";
 
 /** Quanto cada clique em "+" / "−" aproxima / afasta. */
 const PASSO = 1.25;
 const ATRASO_GRAVAR_MS = 800;
-/** Quanto o mouse precisa andar (px) para ser arrasto e não clique; o dedo treme mais, então precisa andar mais. */
-const LIMIAR_ARRASTO = 5;
-const LIMIAR_ARRASTO_TOQUE = 10;
 /** Depois de um arrasto, o clique que o navegador manda em seguida é engolido; passado este tempo, o próximo clique (ex.: Enter no teclado) vale. */
 const ENGOLIR_CLIQUE_MS = 300;
 /** Folga (px) que o foco por teclado deixa entre a peça e a borda da caixa. */
@@ -38,6 +41,21 @@ type Arrasto = { id: number; x: number; y: number; passou: boolean };
 type EventoGesto = Event & { scale: number; clientX: number; clientY: number };
 type Pinca = { dist: number; cx: number; cy: number };
 
+/** O que o quadro pede a quem o usa para a peça poder ser arrastada. O objeto tem de ser ESTÁVEL (`useMemo`): o hook guarda numa ref e nunca refaz os ouvintes por ele. */
+export type PecasDoQuadro = {
+  /** A chave deste bloco de lançamento pode receber a peça? */
+  destinoValido(blocoChave: string): boolean;
+  /** Soltou a peça sobre um destino válido (≠ o de origem): abre o pedido de troca. */
+  aoSoltar(pecaId: string, blocoChave: string): void;
+  /** Tentou pegar uma peça que não sai do lugar (lacrada, lançada ou com pedido). */
+  aoAvisar(pega: Exclude<Pega, "livre">): void;
+};
+
+const PEGAS: readonly Pega[] = ["livre", "lacrada", "lancada", "pendente"];
+/** O que se tira do clone da peça: nada da sombra pode ser "a peça" (para o quadro, a marca da peça aberta, o foco, o leitor de tela). */
+const ATRIBUTOS_FORA_DO_CLONE = ["data-mural-peca", "data-mural-pega", "data-mural-arrastando", "data-selecionada", "title", "aria-label"];
+const noIntervalo = (n: number, min: number, max: number): number => (Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : min);
+
 export type VistaQuadro = {
   vista: Vista;
   alvoRef: RefObject<HTMLDivElement | null>;
@@ -48,11 +66,16 @@ export type VistaQuadro = {
   arrastando: boolean;
 };
 
-export function useVistaQuadro(chavePref: string): VistaQuadro {
+export function useVistaQuadro(chavePref: string, pecas?: PecasDoQuadro): VistaQuadro & { sombraRef: RefObject<HTMLDivElement | null> } {
   // `[]` literal de propósito: `initial` do `useUserPref` tem de ser estático
   const [guardada, guardar] = useUserPref("ui", "mural", chavePref, []);
   const alvoRef = useRef<HTMLDivElement>(null);
   const conteudoRef = useRef<HTMLDivElement>(null);
+  /** Onde a sombra da peça arrastada nasce: um <div> vazio, irmão da janela, FORA do quadro que recebe o zoom (quem usa o hook o desenha). */
+  const sombraRef = useRef<HTMLDivElement>(null);
+  /** O que o quadro pede para arrastar a peça, sempre o de agora: os ouvintes são feitos uma vez só (dependem só de `mudar`). */
+  const pecasRef = useRef(pecas);
+  useEffect(() => { pecasRef.current = pecas; });
   const vistaRef = useRef<Vista>({ zoom: 1, x: 0, y: 0 });
   const [vista, setVista] = useState<Vista>(vistaRef.current);
   const [arrastando, setArrastando] = useState(false);
@@ -133,10 +156,124 @@ export function useVistaQuadro(chavePref: string): VistaQuadro {
     const capturar = (id: number) => { try { alvo.setPointerCapture?.(id); } catch { /* o ponteiro já se foi */ } };
     const soltar = (id: number) => { try { if (alvo.hasPointerCapture?.(id)) alvo.releasePointerCapture?.(id); } catch { /* idem */ } };
 
+    // ── a peça na mão (Task 15B) ──
+    /** O ponteiro e o ponto em que a peça foi apertada; a peça (botão) e o bloco de destino destacado agora. */
+    let idDaPeca = -1;
+    let apertouEm: Ponto = { x: 0, y: 0 };
+    let elPeca: HTMLElement | null = null;
+    let destaque: { chave: string; el: Element } | null = null;
+    /** O clone que segue o ponteiro e o ponto da peça (em px SEM zoom) que está sob o ponteiro. */
+    let clone: HTMLElement | null = null;
+    let pega: Ponto = { x: 0, y: 0 };
+    let ultimoPonto: Ponto = { x: 0, y: 0 };
+    let raf = 0;
+    let teclaEscutada = false;
+
+    /** Chave do bloco de lançamento sob o ponto (coordenadas da janela); só vale se o elemento está dentro do quadro (soltar fora dele = nada). */
+    const blocoSob = (p: Ponto): string | null => {
+      const r = alvo.getBoundingClientRect();
+      const el = document.elementFromPoint?.(p.x + r.left, p.y + r.top);
+      if (!el || !alvo.contains(el)) return null;
+      return el.closest("[data-mural-bloco]")?.getAttribute("data-mural-bloco") ?? null;
+    };
+    const marcarDestino = (chave: string | null) => {
+      if (chave !== null && chave === destaque?.chave && destaque.el.isConnected) return;
+      destaque?.el.removeAttribute("data-mural-destino");
+      destaque = null;
+      if (chave === null) return;
+      const el = Array.from(alvo.querySelectorAll("[data-mural-bloco]")).find((b) => b.getAttribute("data-mural-bloco") === chave);
+      if (!el) return;
+      el.setAttribute("data-mural-destino", "true");
+      destaque = { chave, el };
+    };
+    /** A sombra: o ponto da peça que foi pego fica sob o ponteiro, na escala de agora (a roda no meio do arrasto muda o zoom). */
+    const posicionarSombra = (p: Ponto) => {
+      if (!clone) return;
+      const z = vistaRef.current.zoom;
+      clone.style.transform = `translate(${p.x - pega.x * z}px, ${p.y - pega.y * z}px) scale(${z})`;
+    };
+    const aoTecla = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || gesto.fase() !== "arrastando") return;
+      e.preventDefault(); // é do arrasto: não sai também da tela cheia
+      gesto.cancelar();
+    };
+    const laco = () => {
+      raf = 0;
+      if (gesto.fase() !== "arrastando") return;
+      const d = passoAutoScroll(ultimoPonto, { w: alvo.clientWidth, h: alvo.clientHeight });
+      if (d.x !== 0 || d.y !== 0) {
+        const v = vistaRef.current;
+        mudar({ ...v, x: v.x + d.x, y: v.y + d.y });
+        gesto.reavaliar(); // o quadro andou por baixo do ponteiro parado: o bloco sob ele pode ser outro
+      }
+      raf = requestAnimationFrame(laco);
+    };
+
+    const gesto = criarGestoPeca({
+      blocoSob,
+      destinoValido: (k) => pecasRef.current?.destinoValido(k) ?? false,
+      aoPegar: (_pecaId, p) => {
+        moveu = true; // houve arrasto de verdade: o clique que o navegador manda em seguida é engolido
+        ultimoPonto = p;
+        capturar(idDaPeca);
+        setArrastando(true);
+        const el = elPeca, sombra = sombraRef.current;
+        if (el) el.setAttribute("data-mural-arrastando", "true");
+        if (el && sombra) {
+          const a = alvo.getBoundingClientRect(), r = el.getBoundingClientRect(), z = vistaRef.current.zoom;
+          pega = { x: noIntervalo((p.x - (r.left - a.left)) / z, 0, r.width / z), y: noIntervalo((p.y - (r.top - a.top)) / z, 0, r.height / z) };
+          clone = el.cloneNode(true) as HTMLElement;
+          for (const atributo of ATRIBUTOS_FORA_DO_CLONE) clone.removeAttribute(atributo);
+          clone.setAttribute("aria-hidden", "true");
+          clone.tabIndex = -1;
+          clone.style.transformOrigin = "0 0";
+          clone.style.opacity = "0.85";
+          clone.classList.add("shadow-xl");
+          sombra.textContent = "";
+          sombra.appendChild(clone);
+          posicionarSombra(p);
+        }
+        window.addEventListener("keydown", aoTecla, true); // na captura: antes do Esc da tela cheia
+        teclaEscutada = true;
+        if (!raf) raf = requestAnimationFrame(laco);
+      },
+      aoAndar: (p, destino) => {
+        ultimoPonto = p;
+        posicionarSombra(p);
+        marcarDestino(destino);
+      },
+      aoLargar: () => {
+        if (raf) { cancelAnimationFrame(raf); raf = 0; }
+        if (teclaEscutada) { window.removeEventListener("keydown", aoTecla, true); teclaEscutada = false; }
+        elPeca?.removeAttribute("data-mural-arrastando");
+        for (const marcada of Array.from(alvo.querySelectorAll("[data-mural-arrastando]"))) marcada.removeAttribute("data-mural-arrastando"); // a peça pode ter sido refeita por uma releitura
+        marcarDestino(null);
+        for (const marcado of Array.from(alvo.querySelectorAll("[data-mural-destino]"))) marcado.removeAttribute("data-mural-destino");
+        if (sombraRef.current) sombraRef.current.textContent = "";
+        clone = null;
+        elPeca = null;
+        setArrastando(false); // no cancelamento o ponteiro segue apertado: o 2º dedo (pinça) liga de novo logo em seguida
+      },
+      aoSoltar: (pecaId, blocoChave) => pecasRef.current?.aoSoltar(pecaId, blocoChave),
+      aoAvisar: (pegaDaPeca) => pecasRef.current?.aoAvisar(pegaDaPeca),
+    });
+
+    /** O elemento marcado `data-mural-pega` sob o aperto (a peça), com o que a máquina precisa saber dele; `null` = é o fundo do quadro. */
+    const pecaDoAperto = (e: PointerEvent): { el: HTMLElement; alvo: AlvoDoGesto } | null => {
+      if (!pecasRef.current) return null;
+      const el = (e.target as Element | null)?.closest?.("[data-mural-pega]") as HTMLElement | null | undefined;
+      if (!el || !alvo.contains(el)) return null;
+      const pegaDaPeca = el.getAttribute("data-mural-pega") as Pega | null;
+      const pecaId = el.getAttribute("data-mural-peca");
+      if (!pecaId || !pegaDaPeca || !PEGAS.includes(pegaDaPeca)) return null;
+      return { el, alvo: { pecaId, pega: pegaDaPeca, blocoChave: el.closest("[data-mural-bloco]")?.getAttribute("data-mural-bloco") ?? null } };
+    };
+
     const aoApertar = (e: PointerEvent) => {
       if (e.pointerType === "mouse") {
         if (e.button !== 0) return;
         ponteiros.clear(); // mouse é um só: sobra de um "soltar" fora da janela não vira pinça
+        gesto.cancelar(); // …nem sobra de uma peça que ficou na mão
       }
       engolir = false;
       clearTimeout(timerEngolir);
@@ -144,12 +281,22 @@ export function useVistaQuadro(chavePref: string): VistaQuadro {
       const p = local(e);
       ponteiros.set(e.pointerId, p);
       if (ponteiros.size === 1) {
-        arrasto = { id: e.pointerId, x: p.x, y: p.y, passou: false };
         pinca = null;
         moveu = false;
+        const daPeca = pecaDoAperto(e);
+        if (daPeca && gesto.apertar({ id: e.pointerId, mouse: e.pointerType === "mouse", x: p.x, y: p.y }, daPeca.alvo, vistaRef.current.zoom)) {
+          // a peça fica com este ponteiro: o quadro só arrasta se a máquina ceder (toque que andou antes de segurar)
+          idDaPeca = e.pointerId;
+          apertouEm = p;
+          elPeca = daPeca.el;
+          arrasto = null;
+          return;
+        }
+        arrasto = { id: e.pointerId, x: p.x, y: p.y, passou: false };
         return;
       }
       // 2º ponteiro: vira pinça, que nunca é clique
+      gesto.cancelar();
       const [a, b] = Array.from(ponteiros.values());
       pinca = { dist: Math.hypot(a.x - b.x, a.y - b.y), cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2 };
       arrasto = null;
@@ -161,7 +308,8 @@ export function useVistaQuadro(chavePref: string): VistaQuadro {
     const aoMover = (e: PointerEvent) => {
       if (!ponteiros.has(e.pointerId)) return;
       // Soltou o mouse FORA da janela antes de o arrasto começar (sem captura ainda): o `pointerup` não chegou aqui. Quando o mouse volta com o botão já solto, é um "soltar".
-      if (e.pointerType === "mouse" && (e.buttons & 1) === 0) { aoSoltar(e); return; }
+      // (a peça que estava na mão NÃO é largada em lugar nenhum: não se sabe onde o botão foi solto)
+      if (e.pointerType === "mouse" && (e.buttons & 1) === 0) { gesto.cancelar(); aoSoltar(e); return; }
       const p = local(e);
       ponteiros.set(e.pointerId, p);
       if (ponteiros.size === 2 && pinca) {
@@ -174,6 +322,11 @@ export function useVistaQuadro(chavePref: string): VistaQuadro {
         pinca = { dist, cx, cy };
         mudar({ zoom: v.zoom, x: v.x + (cx - antes.cx), y: v.y + (cy - antes.cy) }); // …e anda junto com os dedos
         return;
+      }
+      if (gesto.fase() !== "nada") {
+        // a peça apertada é dona deste ponteiro; só devolve `false` quando cede (toque que andou antes de segurar): aí o QUADRO arrasta, desde o ponto em que se apertou (sem zona morta)
+        if (gesto.mover({ id: e.pointerId, x: p.x, y: p.y })) return;
+        arrasto = { id: e.pointerId, x: apertouEm.x, y: apertouEm.y, passou: false };
       }
       if (arrasto && arrasto.id === e.pointerId) {
         const dx = p.x - arrasto.x, dy = p.y - arrasto.y;
@@ -195,6 +348,7 @@ export function useVistaQuadro(chavePref: string): VistaQuadro {
       if (!ponteiros.has(e.pointerId)) return;
       ponteiros.delete(e.pointerId);
       soltar(e.pointerId);
+      if (gesto.soltar({ id: e.pointerId, ...local(e) })) moveu = true; // peça arrastada ou barrada: o clique seguinte é engolido (soltar sobre um destino abre o pedido)
       if (ponteiros.size === 1) {
         // da pinça para um dedo: o dedo que ficou continua arrastando a partir de onde está, sem pulo
         const [id, p] = Array.from(ponteiros.entries())[0];
@@ -215,6 +369,12 @@ export function useVistaQuadro(chavePref: string): VistaQuadro {
       }
     };
 
+    /** `pointercancel` (o navegador tomou o gesto, ex.: ligação, alerta): a peça na mão é largada SEM pedir nada. */
+    const aoCancelarPonteiro = (e: PointerEvent) => { gesto.cancelar(); aoSoltar(e); };
+    const aoPerderFoco = () => gesto.cancelar();
+    /** Toque longo (Android, iPad) abriria o menu do navegador no meio do gesto da peça. */
+    const semMenuNoGesto = (e: Event) => { if (gesto.fase() !== "nada") e.preventDefault(); };
+
     const aoRolar = (e: WheelEvent) => {
       e.preventDefault();
       const unidade = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1; // linhas / páginas → px
@@ -223,6 +383,7 @@ export function useVistaQuadro(chavePref: string): VistaQuadro {
         const p = local(e);
         const expoente = -e.deltaY * unidade * (e.ctrlKey ? 0.01 : 0.0015);
         mudar(zoomNoPonto(vistaRef.current, Math.exp(Math.max(-MAX_EXPOENTE_RODA, Math.min(MAX_EXPOENTE_RODA, expoente))), p.x, p.y));
+        gesto.reavaliar();
         return;
       }
       // sem modificador = arrastar o quadro (dois dedos no trackpad); Shift + roda comum (só deltaY) = na horizontal (o macOS já manda como deltaX)
@@ -231,6 +392,7 @@ export function useVistaQuadro(chavePref: string): VistaQuadro {
       if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
       const v = vistaRef.current;
       mudar({ ...v, x: v.x - dx, y: v.y - dy });
+      gesto.reavaliar();
     };
 
     // Safari desktop: pinça do trackpad. `scale` é acumulado desde o `gesturestart` (começa em 1), então o zoom vai pela razão com o `scale` anterior.
@@ -249,6 +411,7 @@ export function useVistaQuadro(chavePref: string): VistaQuadro {
       if (pinca) return; // o iOS manda estes eventos JUNTO com a pinça por ponteiros: quem faz o zoom são os ponteiros (senão aplicaria duas vezes)
       const p = local(g);
       mudar(zoomNoPonto(vistaRef.current, razao, p.x, p.y));
+      gesto.reavaliar();
     };
     const aoTerminarGesto = (e: Event) => {
       e.preventDefault();
@@ -283,7 +446,7 @@ export function useVistaQuadro(chavePref: string): VistaQuadro {
     alvo.addEventListener("pointerdown", aoApertar);
     alvo.addEventListener("pointermove", aoMover);
     alvo.addEventListener("pointerup", aoSoltar);
-    alvo.addEventListener("pointercancel", aoSoltar);
+    alvo.addEventListener("pointercancel", aoCancelarPonteiro);
     alvo.addEventListener("wheel", aoRolar, { passive: false });
     alvo.addEventListener("gesturestart", aoIniciarGesto);
     alvo.addEventListener("gesturechange", aoMudarGesto);
@@ -291,11 +454,13 @@ export function useVistaQuadro(chavePref: string): VistaQuadro {
     alvo.addEventListener("click", aoClicar, true);
     alvo.addEventListener("focusin", aoFocar);
     alvo.addEventListener("dragstart", semArrastoNativo);
+    alvo.addEventListener("contextmenu", semMenuNoGesto);
+    window.addEventListener("blur", aoPerderFoco);
     return () => {
       alvo.removeEventListener("pointerdown", aoApertar);
       alvo.removeEventListener("pointermove", aoMover);
       alvo.removeEventListener("pointerup", aoSoltar);
-      alvo.removeEventListener("pointercancel", aoSoltar);
+      alvo.removeEventListener("pointercancel", aoCancelarPonteiro);
       alvo.removeEventListener("wheel", aoRolar);
       alvo.removeEventListener("gesturestart", aoIniciarGesto);
       alvo.removeEventListener("gesturechange", aoMudarGesto);
@@ -303,6 +468,9 @@ export function useVistaQuadro(chavePref: string): VistaQuadro {
       alvo.removeEventListener("click", aoClicar, true);
       alvo.removeEventListener("focusin", aoFocar);
       alvo.removeEventListener("dragstart", semArrastoNativo);
+      alvo.removeEventListener("contextmenu", semMenuNoGesto);
+      window.removeEventListener("blur", aoPerderFoco);
+      gesto.cancelar(); // fechou o quadro com a peça na mão (ou esperando o toque): larga, e some o laço e o ouvinte do Escape
       clearTimeout(timerEngolir);
     };
   }, [mudar]);
@@ -318,5 +486,5 @@ export function useVistaQuadro(chavePref: string): VistaQuadro {
     if (m) mudar(caberNaTela(m.conteudo, m.tela));
   }, [medir, mudar]);
 
-  return { vista, alvoRef, conteudoRef, aproximar, afastar, caber, arrastando };
+  return { vista, alvoRef, conteudoRef, sombraRef, aproximar, afastar, caber, arrastando };
 }

@@ -15,7 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useActiveTenant } from "@/hooks/useActiveTenantId";
 import { useTelaCheia } from "@/hooks/useTelaCheia";
-import { useVistaQuadro } from "@/hooks/useVistaQuadro";
+import { useVistaQuadro, type PecasDoQuadro } from "@/hooks/useVistaQuadro";
 import type { FaixaMural, MuralCard } from "@/lib/mural/tipos";
 import { fotosLigadasNoZoom } from "@/lib/mural/vista";
 import { cn } from "@/lib/utils";
@@ -29,6 +29,11 @@ export type MuralQuadroProps = {
   /** Chave da vista guardada (zoom e posição) por pessoa: `chaveDaVista(chaves das coleções)`. Trocou a seleção de coleções = outra vista. */
   chavePref: string;
   onAbrirPeca?: (card: MuralCard) => void;
+  /**
+   * Arrastar a peça para outro lançamento (Task 15B). OBJETO ESTÁVEL (`useMemo`): o hook o guarda numa ref. Sem ele o quadro não deixa arrastar peça (só o fundo move o quadro) e a
+   * dica do botão Mover não fala da peça — é o caso de quem só vê o Planejamento.
+   */
+  pecas?: PecasDoQuadro;
   /** O id da peça aberta no painel lateral (ganha a borda azul); `null` = nenhuma. */
   selecionadaId?: string | null;
   onTentarDeNovo: () => void;
@@ -60,10 +65,13 @@ const ConteudoDoQuadro = memo(function ConteudoDoQuadro({ faixas, mostrarDatas, 
   );
 });
 
-type BarraProps = { zoom: number; onAproximar: () => void; onAfastar: () => void; onCaber: () => void; telaCheia: boolean; onTelaCheia: () => void };
+type BarraProps = { zoom: number; onAproximar: () => void; onAfastar: () => void; onCaber: () => void; telaCheia: boolean; onTelaCheia: () => void; arrastaPeca: boolean };
+
+const DICA_MOVER = "Arraste para mover. Pinça ou Ctrl/⌘ + roda para aproximar.";
+const DICA_MOVER_COM_PECAS = "Arraste o fundo para mover. Arraste uma peça até outro lançamento para pedir a troca. Pinça ou Ctrl/⌘ + roda para aproximar.";
 
 /** A barra do quadro (desenho § 5.7; mockup aprovado): Mover (a única ferramenta desta parte, sempre marcada), "+", o zoom em %, "−", "Tudo" e "Tela cheia". Fica FORA da janela que arrasta. */
-function BarraDoQuadro({ zoom, onAproximar, onAfastar, onCaber, telaCheia, onTelaCheia }: BarraProps) {
+function BarraDoQuadro({ zoom, onAproximar, onAfastar, onCaber, telaCheia, onTelaCheia, arrastaPeca }: BarraProps) {
   const botao = "h-11 w-11";
   const rotuloTela = telaCheia ? "Sair da tela cheia" : "Tela cheia";
   const IconeTela = telaCheia ? Minimize2 : Maximize2;
@@ -75,7 +83,7 @@ function BarraDoQuadro({ zoom, onAproximar, onAfastar, onCaber, telaCheia, onTel
         size="icon"
         aria-pressed="true"
         aria-label="Mover o quadro"
-        title="Arraste para mover. Pinça ou Ctrl/⌘ + roda para aproximar."
+        title={arrastaPeca ? DICA_MOVER_COM_PECAS : DICA_MOVER}
         className={cn(botao, "bg-accent text-accent-foreground")}
       >
         <Hand aria-hidden />
@@ -115,8 +123,8 @@ function useMarcarPecaAberta(janela: { current: HTMLElement | null }, selecionad
 }
 
 /** O quadro pronto, com zoom e arrastar. Componente próprio (e com `key={chavePref}` em quem o usa) para o hook só existir com a janela montada e a vista recomeçar ao trocar de coleção. */
-function QuadroComZoom({ faixas, mostrarDatas, onAbrirPeca, chavePref, selecionadaId }: ConteudoProps & { chavePref: string; selecionadaId?: string | null }) {
-  const { vista, alvoRef, conteudoRef, aproximar, afastar, caber, arrastando } = useVistaQuadro(chavePref);
+function QuadroComZoom({ faixas, mostrarDatas, onAbrirPeca, chavePref, selecionadaId, pecas }: ConteudoProps & { chavePref: string; selecionadaId?: string | null; pecas?: PecasDoQuadro }) {
+  const { vista, alvoRef, conteudoRef, sombraRef, aproximar, afastar, caber, arrastando } = useVistaQuadro(chavePref, pecas);
   const { cheia, alternar: alternarTelaCheia } = useTelaCheia();
   // a janela em ESTADO (não só em ref): as fotos só começam a observar depois que ela existe (`MuralRaizContext` = `null` espera)
   const [raiz, setRaiz] = useState<HTMLDivElement | null>(null);
@@ -134,7 +142,7 @@ function QuadroComZoom({ faixas, mostrarDatas, onAbrirPeca, chavePref, seleciona
         aria-label="Quadro do Mural"
         data-testid="mural-quadro"
         className={cn(
-          "relative touch-none select-none overflow-clip bg-muted/30",
+          "relative touch-none select-none overflow-clip bg-muted/30 [-webkit-touch-callout:none]",
           cheia ? "h-full" : "h-[75vh] min-h-[24rem] rounded-lg border",
           arrastando ? "cursor-grabbing" : "cursor-grab",
         )}
@@ -147,12 +155,14 @@ function QuadroComZoom({ faixas, mostrarDatas, onAbrirPeca, chavePref, seleciona
           </MuralFotosLigadasContext.Provider>
         </MuralRaizContext.Provider>
       </div>
-      <BarraDoQuadro zoom={vista.zoom} onAproximar={aproximar} onAfastar={afastar} onCaber={caber} telaCheia={cheia} onTelaCheia={alternarTelaCheia} />
+      {/* a sombra da peça arrastada (o hook põe o clone aqui): irmã da janela e FORA do quadro que recebe o zoom, vazia e sem ponteiro */}
+      <div ref={sombraRef} data-testid="mural-sombra" aria-hidden="true" className="pointer-events-none absolute left-0 top-0 z-20" />
+      <BarraDoQuadro arrastaPeca={pecas !== undefined} zoom={vista.zoom} onAproximar={aproximar} onAfastar={afastar} onCaber={caber} telaCheia={cheia} onTelaCheia={alternarTelaCheia} />
     </div>
   );
 }
 
-export function MuralQuadro({ estado, faixas, mostrarDatas, chavePref, onAbrirPeca, selecionadaId, onTentarDeNovo }: MuralQuadroProps) {
+export function MuralQuadro({ estado, faixas, mostrarDatas, chavePref, onAbrirPeca, pecas, selecionadaId, onTentarDeNovo }: MuralQuadroProps) {
   if (estado === "convite") {
     // "convite" = a loja não tem coleção nenhuma (com o filtro vazio o quadro mostra TODAS; ele nunca pede para escolher)
     return (
@@ -188,5 +198,5 @@ export function MuralQuadro({ estado, faixas, mostrarDatas, chavePref, onAbrirPe
   if (faixas.length === 0) {
     return <EmptyState icon={LayoutGrid} title="Nada para mostrar" description="As coleções escolhidas não têm subcoleção nem peça." className="min-h-[40vh]" />;
   }
-  return <QuadroComZoom key={chavePref} faixas={faixas} mostrarDatas={mostrarDatas} onAbrirPeca={onAbrirPeca} chavePref={chavePref} selecionadaId={selecionadaId} />;
+  return <QuadroComZoom key={chavePref} faixas={faixas} mostrarDatas={mostrarDatas} onAbrirPeca={onAbrirPeca} chavePref={chavePref} selecionadaId={selecionadaId} pecas={pecas} />;
 }

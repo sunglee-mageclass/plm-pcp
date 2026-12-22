@@ -6,6 +6,7 @@ import { MuralFoto } from "@/components/mural/MuralFoto";
 import { MURAL_TAG, TONE_BG, TONE_FG } from "@/lib/chart-colors";
 import { diaMes, diaMesLocal } from "@/lib/mural/formatar";
 import type { MuralCard } from "@/lib/mural/tipos";
+import type { Pega } from "@/lib/mural/troca";
 import { cn } from "@/lib/utils";
 
 export type MuralPecaProps = {
@@ -14,6 +15,11 @@ export type MuralPecaProps = {
   mostrarDatas: boolean;
   /** Existe pedido de troca de lançamento pendente para esta peça (Parte 3): borda vermelha. */
   pendente?: boolean;
+  /**
+   * Esta peça pode ser ARRASTADA para pedir a troca de lançamento (Task 15B)? Só quem edita o Planejamento recebe a prop; escreve `data-mural-pega` no botão, a marca que o `useVistaQuadro`
+   * lê ("isto não é fundo do quadro"). Sem a prop, sem o atributo: arrastar sobre a peça move o quadro, como sempre.
+   */
+  pega?: Pega;
   onAbrir?: (card: MuralCard) => void;
 };
 
@@ -24,7 +30,7 @@ function textoDoLacre(card: MuralCard): string {
   return card.lacrado ? "Lacrado" : "sem lacre";
 }
 
-export function MuralPeca({ card, mostrarDatas, pendente = false, onAbrir }: MuralPecaProps) {
+export function MuralPeca({ card, mostrarDatas, pendente = false, pega, onAbrir }: MuralPecaProps) {
   const tag = MURAL_TAG[card.origem];
   const real = diaMes(card.dataLancamentoReal);
   const lancamento = real ?? diaMes(card.dataLancamento);
@@ -35,6 +41,7 @@ export function MuralPeca({ card, mostrarDatas, pendente = false, onAbrir }: Mur
     <button
       type="button"
       data-mural-peca={card.id}
+      data-mural-pega={pega}
       title={nome}
       aria-label={`${nome}, ${tag.sigla}${pendente ? ", com pedido de troca pendente" : ""}`}
       onClick={() => onAbrir?.(card)}
@@ -42,6 +49,8 @@ export function MuralPeca({ card, mostrarDatas, pendente = false, onAbrir }: Mur
         "relative flex w-20 shrink-0 flex-col gap-0.5 rounded-md border-2 bg-card p-0.5 text-left shadow-sm transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
         // peça aberta no painel lateral: a marca (`data-selecionada`) é posta pelo quadro direto no DOM (não por prop: abrir o painel não pode redesenhar as peças)
         "data-[selecionada=true]:border-primary",
+        // peça na mão (arrasto): a sombra segue o ponteiro e a de origem fica apagada; a marca é posta direto no DOM pelo hook (nada é redesenhado)
+        "data-[mural-arrastando=true]:opacity-40",
         pendente ? "border-destructive" : "border-border",
       )}
     >
