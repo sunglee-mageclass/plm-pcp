@@ -436,8 +436,8 @@ describe("Mural — área 'Mover para outro lançamento' no painel da peça", ()
     expect(campo("Lançamento de destino").value).toBe("");
     expect(area()!.querySelector("textarea")).not.toBeNull();
     expect(Object.values(AVISO_PEGA).some((a) => textoDaArea().includes(a))).toBe(false);
-    // o motivo é obrigatório (Task 16E): o rótulo é só "Motivo", sem "(opcional)"
-    expect(area()!.querySelector('label[for="mural-troca-motivo"]')!.textContent).toBe("Motivo");
+    // o motivo é obrigatório (Task 16E): o rótulo diz "(obrigatório)" (o botão desligado sem motivo precisa de motivo visível), como o "Motivo da recusa (obrigatório)" da aba Aprovações
+    expect(area()!.querySelector('label[for="mural-troca-motivo"]')!.textContent).toBe("Motivo (obrigatório)");
     expect(textoDaArea()).not.toContain("(opcional)");
     expect(area()!.querySelector<HTMLTextAreaElement>("textarea")!.required).toBe(true);
   });

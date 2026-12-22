@@ -147,7 +147,7 @@ function FormularioTroca({ card, destinos }: { card: MuralCard; destinos: Readon
         {igual && <p role="status" className="text-xs text-muted-foreground">A peça já está nesse lançamento.</p>}
       </div>
       <div className="flex flex-col gap-1.5">
-        <Label htmlFor="mural-troca-motivo">Motivo</Label>
+        <Label htmlFor="mural-troca-motivo">Motivo (obrigatório)</Label>
         <Textarea id="mural-troca-motivo" rows={2} maxLength={MAX_MOTIVO} value={motivo} onChange={(e) => setMotivo(e.target.value)} disabled={pedindo} required aria-required="true" placeholder="Por que trocar de lançamento?" />
       </div>
       <Button type="button" onClick={() => void pedir()} disabled={!destino || igual || pedindo || !motivoOk} aria-busy={pedindo}>Pedir troca</Button>

@@ -93,7 +93,7 @@ function ConteudoDoDialog({ card, destino, onFechar, entrada }: { card: MuralCar
           <p data-mural-troca-para><span className="text-muted-foreground">Para: </span>{para}</p>
         </div>
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor="mural-troca-dialog-motivo">Motivo</Label>
+          <Label htmlFor="mural-troca-dialog-motivo">Motivo (obrigatório)</Label>
           <Textarea
             id="mural-troca-dialog-motivo"
             rows={3}

@@ -14,6 +14,7 @@ import { act, createElement, type ReactElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { LANCAMENTOS_PADRAO } from "@/lib/lancamentos-opcoes";
+import { etapasDoQuadro } from "@/lib/mural/etapas";
 import { organizarMural } from "@/lib/mural/organizar";
 import { dataBrLocal, dataBrTexto } from "@/lib/mural/formatar";
 import type { EntradaMural, FaixaMural, MuralCard, MuralColecao, MuralSubcolecao } from "@/lib/mural/tipos";
@@ -344,6 +345,43 @@ describe("Mural — painel da peça: navegar, perfis e conteúdo", () => {
     montar(comPerfil(false, painel(card(), { onFechar })));
     act(() => { porTexto(dialogo()!, "button", "Close")!.click(); });
     expect(onFechar).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Mural — painel da peça: a etapa no Desenvolvimento e nas Etapas PL (Task 16E, rodada 1)", () => {
+  const LOJA = { status_kanban: ["Em Modelagem", "Corte de Piloto I", "Prova de Roupa III"], etapas_pl_kanban: ["Corte", "Costura"] };
+  const comEtapa = (over: Partial<MuralCard> = {}) => card({ statusDesenvolvimento: "prova_roupa_3", statusEtapaPl: "costura", ...over });
+
+  it.each([["leitor", true], ["quem edita", false]])("%s: escreve 'Etapa no Desenvolvimento: <nome inteiro>' e 'Etapa PL: <nome inteiro>' (a peça corta em 2 linhas; o toque não tem title)", (_n, leitor) => {
+    montar(comPerfil(leitor, painel(comEtapa(), { etapas: etapasDoQuadro(LOJA, true) })));
+    const t = textoDoPainel();
+    expect(t).toContain("Etapa no Desenvolvimento: Prova de Roupa III");
+    expect(t).toContain("Etapa PL: Costura");
+  });
+
+  it("as duas linhas ficam junto do Tecido 1 e do Lançamento (antes das datas)", () => {
+    montar(comPerfil(false, painel(comEtapa(), { etapas: etapasDoQuadro(LOJA, true) })));
+    const dev = porTexto(dialogo()!, "p", "Etapa no Desenvolvimento: Prova de Roupa III")!;
+    const pl = porTexto(dialogo()!, "p", "Etapa PL: Costura")!;
+    expect(dev).not.toBeNull();
+    expect(dev.compareDocumentPosition(dialogo()!.querySelector("dl")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(dev.compareDocumentPosition(pl) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();   // Dev antes de PL
+  });
+
+  it("sem etapa PL (módulo desligado ou peça fora do PL): só a do Desenvolvimento; sem status de desenvolvimento: '—'", () => {
+    montar(comPerfil(false, painel(comEtapa(), { etapas: etapasDoQuadro(LOJA, false) })));
+    expect(textoDoPainel()).toContain("Etapa no Desenvolvimento: Prova de Roupa III");
+    expect(textoDoPainel()).not.toContain("Etapa PL");
+    act(() => { root?.unmount(); }); container!.remove(); document.body.textContent = "";
+    montar(comPerfil(false, painel(comEtapa({ statusDesenvolvimento: null, statusEtapaPl: null }), { etapas: etapasDoQuadro(LOJA, true) })));
+    expect(textoDoPainel()).toContain("Etapa no Desenvolvimento: —");
+    expect(textoDoPainel()).not.toContain("Etapa PL");
+  });
+
+  it("sem as etapas (config ainda não lida ou prop ausente): nenhuma das duas linhas", () => {
+    montar(comPerfil(false, painel(comEtapa())));
+    expect(textoDoPainel()).not.toContain("Etapa no Desenvolvimento");
+    expect(textoDoPainel()).not.toContain("Etapa PL");
   });
 });
 

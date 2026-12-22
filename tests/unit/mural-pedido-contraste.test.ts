@@ -1,6 +1,7 @@
 // Mural — Task 16E, item 5 (dono, 22/dez: "melhor escurecer um pouco o amarelo"): o contorno da peça com PEDIDO DE TROCA esperando.
 // O âmbar dos avisos (`--warning`) tem só ~1,7–2:1 contra as superfícies do tema CLARO (WCAG 1.4.11 pede ≥ 3:1 para um componente gráfico) e é o MESMO amarelo da REF da peça: o contorno
-// ficava fraco e se confundia com ela. O token novo `--mural-pedido` (claro: o âmbar misturado com o par escuro dele, como o `--corvo-anel`; escuro: o `--warning`, que já passa) resolve os dois.
+// ficava fraco e se confundia com ela. O token novo `--mural-pedido` (o âmbar misturado com o par escuro dele, como o `--corvo-anel`) resolve os dois. No tema ESCURO o `--warning` cru já passa de 3:1, mas era o MESMO amarelo
+// da REF (rodada de correção 1 da 16E): o token escuro também é o âmbar escurecido, diferente da REF.
 // A conta sai dos TOKENS de `styles.css` (nada de número copiado): oklch → oklab → sRGB linear → luminância; `color-mix(in oklab, A p%, B)` = mistura em oklab. Molde: `corvo-mascote-render.test.ts`.
 import { describe, it, expect } from "vitest";
 import fs from "node:fs";
@@ -61,13 +62,15 @@ describe("Mural — o contorno do pedido de troca esperando (--mural-pedido)", (
     expect(pior).toBeLessThan(3);
   });
 
-  it("claro: é MAIS ESCURO e diferente do amarelo da REF (`--warning`): não é o mesmo token nem a mesma luz", () => {
-    expect(token(temas.claro, "mural-pedido")).not.toBe("var(--warning)");
-    expect(token(temas.claro, "mural-pedido")).not.toBe(token(temas.claro, "warning"));
-    const [pedidoClaro, ref] = [pedido(temas.claro), cor(temas.claro, "warning")];
-    expect(luz(pedidoClaro)).toBeLessThan(luz(ref));
-    expect(razao(pedidoClaro, ref), "contraste entre o contorno e a REF").toBeGreaterThanOrEqual(1.4);
-  });
+  for (const nome of ["claro", "escuro"] as const) {
+    it(`${nome}: é MAIS ESCURO e diferente do amarelo da REF (\`--warning\`): não é o mesmo token nem a mesma luz`, () => {
+      expect(token(temas[nome], "mural-pedido")).not.toBe("var(--warning)");
+      expect(token(temas[nome], "mural-pedido")).not.toBe(token(temas[nome], "warning"));
+      const [pedidoDoTema, ref] = [pedido(temas[nome]), cor(temas[nome], "warning")];
+      expect(luz(pedidoDoTema)).toBeLessThan(luz(ref));
+      expect(razao(pedidoDoTema, ref), `${nome}: contraste entre o contorno e a REF`).toBeGreaterThanOrEqual(1.4);
+    });
+  }
 
   it("a peça usa o token (nada de cor solta) e não o `border-warning` da REF; os outros estados seguem nos tokens deles", () => {
     const peca = ler("src/components/mural/MuralPeca.tsx");

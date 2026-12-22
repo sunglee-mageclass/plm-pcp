@@ -242,7 +242,7 @@
   --mural-tag-pi: #5b2a86;
   /* Mural: o CONTORNO da peça com pedido de troca esperando (dono, 22/dez: "melhor escurecer um pouco o amarelo"). O âmbar dos avisos (--warning, o mesmo da REF da peça) tem só ~1,7-2:1 contra as
      superfícies do tema CLARO (WCAG 1.4.11 pede 3:1); misturado 70/30 em oklab com o par escuro dele (--warning-foreground), igual ao --corvo-anel, fica em 3,28:1 (pior caso: accent) a 3,90:1 (card),
-     ainda âmbar mas mais escuro que a REF. No escuro o --warning já passa (6,74:1 a 9,57:1): fica como está. Conferido por tests/unit/mural-pedido-contraste.test.ts a partir destes tokens.
+     ainda âmbar mas mais escuro que a REF. No escuro (.dark, mais abaixo) a mesma ideia, 80/20. Conferido por tests/unit/mural-pedido-contraste.test.ts a partir destes tokens.
      Consumido como `border-mural-pedido` (@theme inline acima), só em MuralPeca/MuralLegenda. */
   --mural-pedido: color-mix(in oklab, var(--warning) 70%, var(--warning-foreground));
 }
@@ -328,7 +328,9 @@
   --corvo-sheen: oklch(0.36 0.08 255);
   --corvo-bico: oklch(0.76 0.13 70);
   --corvo-anel: var(--warning);
-  --mural-pedido: var(--warning);
+  /* Mural, pedido de troca esperando (escuro): o --warning cru passa de 3:1 mas é o MESMO amarelo da REF da peça (fica igual ao contorno). Misturado 80/20 em oklab com o par escuro dele (--warning-foreground),
+     como no tema claro, o contorno fica ainda âmbar, mais escuro que a REF (1,55:1 de diferença) e com 4,34:1 (pior caso: accent) a 5,5:1 contra as superfícies. Conferido por tests/unit/mural-pedido-contraste.test.ts. */
+  --mural-pedido: color-mix(in oklab, var(--warning) 80%, var(--warning-foreground));
 }
 
 

@@ -5,7 +5,7 @@
 //  • o ERRO sobe (nunca "vazio" por `data ?? []`): 1ª carga com erro = `erro` + "Tentar de novo"; refetch que falha MANTÉM a última config boa;
 //  • loja sem linha em `tenant_config` (sem erro) é SUCESSO: o quadro padrão do Desenvolvimento e o PL desligado.
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { act, createElement } from "react";
+import { act, createElement, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { linhaDev, linhaPl } from "@/lib/mural/etapas";
@@ -37,9 +37,12 @@ const LINHA = {
 
 function montar() {
   const qc = new QueryClient({ defaultOptions: { queries: { retryDelay: 0, gcTime: Infinity } } });
-  const saida: { atual: ReturnType<typeof useMuralEtapas> } = { atual: undefined as never };
+  const saida: { atual: ReturnType<typeof useMuralEtapas>; renders: number; redesenhar: () => void } = { atual: undefined as never, renders: 0, redesenhar: () => {} };
   function Probe() {
+    const [, setVez] = useState(0);
+    saida.redesenhar = () => setVez((v) => v + 1);   // força um redesenho do Probe SEM mexer na query (o que o pai de um quadro faz a cada gravação da vista)
     saida.atual = useMuralEtapas();
+    saida.renders += 1;
     return null;
   }
   const container = document.createElement("div");
@@ -107,13 +110,17 @@ describe("useMuralEtapas", () => {
     h.desmontar();
   });
 
-  it("o valor é ESTÁVEL entre renders (o contexto do quadro não redesenha as peças à toa)", async () => {
+  it("o valor é ESTÁVEL entre renders: o pai redesenha e as etapas são o MESMO objeto (o contexto do quadro não redesenha as peças à toa)", async () => {
     lido.resposta.mockResolvedValue({ data: LINHA, error: null });
     const h = montar();
     await h.esperar(() => h.saida.atual.etapas !== null);
     const primeiro = h.saida.atual.etapas;
-    await act(async () => { await h.qc.invalidateQueries({ queryKey: ["outra-coisa"] }); });
-    expect(h.saida.atual.etapas).toBe(primeiro);
+    const rendersAntes = h.saida.renders;
+    act(() => { h.saida.redesenhar(); });
+    act(() => { h.saida.redesenhar(); });
+    expect(h.saida.renders, "o Probe redesenhou de verdade").toBeGreaterThanOrEqual(rendersAntes + 2);
+    expect(h.saida.atual.etapas).toBe(primeiro);   // sem o `useMemo` do hook, cada redesenho refaria `etapasDoQuadro` e a referência mudaria
+    expect(lido.resposta).toHaveBeenCalledTimes(1);   // e o redesenho não leu a config de novo
     h.desmontar();
   });
 

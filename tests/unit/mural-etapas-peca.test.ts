@@ -2,7 +2,7 @@
 // Mural — Task 16E: as 2 linhas de etapa NA PEÇA ("Dev: <coluna>" e "PL: <etapa>", logo ABAIXO da REF amarela e antes das datas). Molde: `mural-fotos.test.ts` (happy-dom, `createElement`, sem testing-library).
 //  · as linhas vêm do CONTEXTO do quadro (`MuralEtapasContext`, posto por quem lê a config da loja UMA vez); sem contexto (peça solta, painel) não há linha nenhuma;
 //  · aparecem com ou sem o interruptor "Mostrar datas nas peças" (não são data), somem abaixo de 35% de zoom (`MuralFotosLigadasContext`, o mesmo contexto que desliga as fotos);
-//  · texto pequeno (11px, o piso), truncado, com o nome inteiro no `title`; PL só quando há (módulo ligado + etapa);
+//  · texto pequeno (11px, o piso), em até 2 linhas (`line-clamp-2`: "Corte de Piloto I/II/III" e "Prova de Roupa I…V" não podem sair todos iguais), com o nome inteiro no `title`; PL só quando há (módulo ligado + etapa);
 //  · quem lê os contextos é um filho da peça: cruzar 35% de zoom ou chegar a config NÃO redesenha a peça (o `mural-fotos.test.ts` trava isso).
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, createElement, type ReactElement } from "react";
@@ -86,9 +86,12 @@ describe("Mural — as linhas de etapa da peça (Task 16E)", () => {
     expect(linha("dev")!.textContent).toBe("Dev: coluna_que_sumiu");
   });
 
-  it("peça comprada (PA/PI) usa o quadro de revenda/importado: a coluna que ele tem aparece com o nome da loja", () => {
+  it("peça comprada (PA/PI) escreve o MESMO rótulo do quadro da loja (como a tela do card), esteja a coluna em revenda_kanban_colunas ou não", () => {
     montar(card({ origem: "revenda", statusDesenvolvimento: "aprovado" }));
     expect(linha("dev")!.textContent).toBe("Dev: Aprovado");
+    act(() => { root!.unmount(); }); container!.remove();
+    montar(card({ origem: "importado", statusDesenvolvimento: "corte_piloto_1" }));   // coluna que o quadro de revenda não tem: o nome da loja
+    expect(linha("dev")!.textContent).toBe("Dev: Corte de Piloto I");
   });
 
   it("PL: só com o módulo ligado E a peça com etapa", () => {
@@ -116,11 +119,13 @@ describe("Mural — as linhas de etapa da peça (Task 16E)", () => {
     expect(linha("dev")).not.toBeNull();
   });
 
-  it("texto pequeno (11px, o piso) e TRUNCADO, com o nome inteiro no title; só tokens do tema", () => {
+  it("texto pequeno (11px, o piso) em até 2 LINHAS (não corta em 1), com o nome inteiro no title; só tokens do tema", () => {
     montar(card({ statusDesenvolvimento: "corte_piloto_1" }));
     for (const tipo of ["dev", "pl"] as const) {
       const el = linha(tipo)!;
-      expect(el.className, tipo).toContain("truncate");
+      expect(el.className, tipo).toContain("line-clamp-2");
+      expect(el.className, tipo).not.toMatch(/\btruncate\b/);
+      expect(el.className, tipo).toContain("break-words");   // palavra comprida sem espaço quebra em vez de estourar a peça
       expect(el.className, tipo).toContain("text-[11px]");
       expect(el.className, tipo).toContain("text-muted-foreground");
       expect(el.className, tipo).not.toMatch(/text-\[(8|9|10)px\]|#[0-9a-f]{3,6}|oklch|rgb\(|hsl\(/i);

@@ -187,7 +187,7 @@ describe("Mural — MuralTrocaDialog", () => {
     expect(texto).toContain("Blusa Lis");
     expect(dialogo()!.querySelector("[data-mural-troca-de]")!.textContent).toBe(`De: Fall 1 · Lançamento ${nomeLancamento(LANCAMENTOS_PADRAO, "1")}`);
     expect(dialogo()!.querySelector("[data-mural-troca-para]")!.textContent).toBe(`Para: Fall 1 · ${d.titulo} (18/03)`);
-    expect(texto).toContain("Motivo");
+    expect(dialogo()!.querySelector('label[for="mural-troca-dialog-motivo"]')!.textContent).toBe("Motivo (obrigatório)");
     expect(texto).not.toContain("(opcional)");   // o motivo é obrigatório (Task 16E)
     expect(dialogo()!.querySelector<HTMLTextAreaElement>("textarea")!.maxLength).toBe(500);
     expect(dialogo()!.querySelector<HTMLTextAreaElement>("textarea")!.required).toBe(true);

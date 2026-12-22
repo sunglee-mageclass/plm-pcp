@@ -1,11 +1,12 @@
 // Mural — Task 16E: a etapa do kanban e do PL em CADA peça ("Dev: <coluna>" e "PL: <etapa>", logo abaixo da REF). Parte PURA (`src/lib/mural/etapas.ts`):
-// o nome da coluna é o que a LOJA dá (`tenant_config.status_kanban`, `normalizeKanbanStatuses`); peça comprada (PA/PI) olha o quadro de revenda/importado
-// (`revenda_kanban_colunas`, `fluxoDoModelo`); status sem coluna conhecida mostra a chave crua; sem status, "Dev: —". O PL só vale com o módulo `etapas_pl` LIGADO e a peça com etapa
+// o nome da coluna é o que a LOJA dá (`tenant_config.status_kanban`, `normalizeKanbanStatuses`); a peça comprada (PA/PI) usa os MESMOS rótulos do quadro da loja, como a tela do card
+// (`statusEfetivoFicha` usa `boardDaLoja` para qualquer origem: `revenda_kanban_colunas` só restringe as transições, não renomeia nada); status sem coluna conhecida mostra a chave crua; sem status, "Dev: —".
+// O PL só vale com o módulo `etapas_pl` LIGADO e a peça com etapa
 // (a coluna é a EFETIVA do board PL, `colunaEfetivaPl`: etapa órfã cai na 1ª coluna, como no quadro; produto lançado = "Finalizado").
 import { describe, it, expect } from "vitest";
 import { colunaEfetivaPl } from "@/lib/etapas-pl-config";
 import { colunaEfetivaPl as colunaEfetivaPlDoQuadro } from "@/components/producao/etapas/EtapasPlKanban";
-import { etapasDoQuadro, linhaDev, linhaPl, type EtapasDoQuadro } from "@/lib/mural/etapas";
+import { etapaDev, etapaPl, etapasDoQuadro, linhaDev, linhaPl, type EtapasDoQuadro } from "@/lib/mural/etapas";
 import type { MuralCard } from "@/lib/mural/tipos";
 
 const carta = (over: Partial<Pick<MuralCard, "origem" | "lancado" | "statusDesenvolvimento" | "statusEtapaPl">> = {}) => ({
@@ -42,25 +43,22 @@ describe("etapasDoQuadro + linhaDev (o kanban do Desenvolvimento)", () => {
     expect(linhaDev(carta({ statusDesenvolvimento: "EM_MODELAGEM" }), e)).toBe("Dev: Em Modelagem");
   });
 
-  it("peça COMPRADA (revenda ou importado) usa as colunas do quadro de revenda/importado (revenda_kanban_colunas); peça interna, o quadro todo", () => {
+  it("peça COMPRADA (revenda ou importado) escreve o MESMO rótulo do quadro da loja, esteja a coluna em revenda_kanban_colunas ou não (como a tela do card)", () => {
     for (const origem of ["revenda", "importado"] as const) {
-      expect(linhaDev(carta({ origem, statusDesenvolvimento: "aprovado" }), e), origem).toBe("Dev: Aprovado");
-      expect(linhaDev(carta({ origem, statusDesenvolvimento: "em_modelagem" }), e), origem).toBe("Dev: Em Modelagem");
+      expect(linhaDev(carta({ origem, statusDesenvolvimento: "aprovado" }), e), origem).toBe("Dev: Aprovado");               // coluna que o quadro de revenda tem
+      expect(linhaDev(carta({ origem, statusDesenvolvimento: "corte_piloto_1" }), e), origem).toBe("Dev: Corte de Piloto I");   // coluna que ele NÃO tem: ainda é a coluna da loja
+      expect(linhaDev(carta({ origem, statusDesenvolvimento: "coluna_que_sumiu" }), e), origem).toBe("Dev: coluna_que_sumiu");   // nenhum quadro a conhece: a chave crua
     }
-    // a coluna que o quadro de revenda não tem: a chave está no quadro da loja, então o nome dela aparece (a chave crua é só para o que nenhum quadro conhece)
-    expect(linhaDev(carta({ origem: "revenda", statusDesenvolvimento: "corte_piloto_1" }), e)).toBe("Dev: Corte de Piloto I");
-    expect(linhaDev(carta({ origem: "importado", statusDesenvolvimento: "coluna_que_sumiu" }), e)).toBe("Dev: coluna_que_sumiu");
+    // peça interna e comprada dão o MESMO texto para qualquer status
+    for (const status of ["em_modelagem", "corte_piloto_1", "prova_final", "aprovado", "coluna_que_sumiu", null]) {
+      expect(linhaDev(carta({ origem: "revenda", statusDesenvolvimento: status }), e), String(status)).toBe(linhaDev(carta({ origem: "interno", statusDesenvolvimento: status }), e));
+    }
   });
 
-  it("o nome da coluna do quadro de revenda vem do quadro da loja, na ORDEM do quadro (não na ordem de revenda_kanban_colunas)", () => {
+  it("o contrato das etapas NÃO carrega um 2º quadro 'comprado' (não há mapa que a linha ignore): só o quadro da loja, na ordem dele", () => {
     const so = etapasDoQuadro({ status_kanban: ["Um", "Dois"], revenda_kanban_colunas: ["dois"] }, false);
-    expect([...so.devComprado.values()]).toEqual(["Dois"]);
+    expect(so).not.toHaveProperty("devComprado");
     expect([...so.dev.values()]).toEqual(["Um", "Dois"]);
-  });
-
-  it("revenda_kanban_colunas vazio = o quadro todo (como o fluxoDoModelo)", () => {
-    const todas = etapasDoQuadro({ status_kanban: ["Um", "Dois"], revenda_kanban_colunas: [] }, false);
-    expect([...todas.devComprado.values()]).toEqual(["Um", "Dois"]);
   });
 
   it("loja SEM configuração (linha ausente ou vazia) cai no quadro padrão do Desenvolvimento, como a tela do Desenvolvimento", () => {
@@ -121,5 +119,25 @@ describe("EtapasDoQuadro", () => {
     expect(e.pl.fluxo).toEqual(["corte", "costura", "acabamento"]);
     expect(e.dev.get("corte_piloto_1")).toBe("Corte de Piloto I");
     expect(etapasDoQuadro(LOJA, false).pl.ligado).toBe(false);
+  });
+});
+
+describe("etapaDev / etapaPl (o NOME inteiro, sem o prefixo: o painel lateral da peça os escreve)", () => {
+  const e = etapasDoQuadro(LOJA, true);
+
+  it("etapaDev é o nome da coluna da loja, '—' sem status e a chave crua para o que nenhum quadro conhece; linhaDev é 'Dev: ' + ele", () => {
+    expect(etapaDev(carta({ statusDesenvolvimento: "corte_piloto_1" }), e)).toBe("Corte de Piloto I");
+    expect(etapaDev(carta({ statusDesenvolvimento: null }), e)).toBe("—");
+    expect(etapaDev(carta({ statusDesenvolvimento: "coluna_que_sumiu" }), e)).toBe("coluna_que_sumiu");
+    for (const status of ["corte_piloto_1", null, "coluna_que_sumiu"]) expect(linhaDev(carta({ statusDesenvolvimento: status }), e)).toBe(`Dev: ${etapaDev(carta({ statusDesenvolvimento: status }), e)}`);
+  });
+
+  it("etapaPl é o nome da etapa (efetiva, 'Finalizado' se lançado) ou null (módulo desligado, sem etapa); linhaPl é 'PL: ' + ela", () => {
+    expect(etapaPl(carta({ statusEtapaPl: "costura" }), e)).toBe("Costura");
+    expect(etapaPl(carta({ statusEtapaPl: "etapa_que_sumiu" }), e)).toBe("Corte");
+    expect(etapaPl(carta({ statusEtapaPl: "costura", lancado: true }), e)).toBe("Finalizado");
+    expect(etapaPl(carta({ statusEtapaPl: null }), e)).toBeNull();
+    expect(etapaPl(carta({ statusEtapaPl: "costura" }), etapasDoQuadro(LOJA, false))).toBeNull();
+    for (const status of ["costura", "etapa_que_sumiu", null]) expect(linhaPl(carta({ statusEtapaPl: status }), e)).toBe(status === null ? null : `PL: ${etapaPl(carta({ statusEtapaPl: status }), e)}`);
   });
 });

@@ -4,6 +4,8 @@
 //   · "Abrir card no Planejamento" é `BotaoLeitura` (role=button): um `<button>` morreria sob a trava de leitura, e abrir o card só NAVEGA (a tela de destino trava a escrita);
 //   · o aviso de sair vai dentro de `ReadOnlyScope value={false}`: o `AlertDialogAction` se desabilita sozinho no modo leitura, e o leitor ficaria sem o "Abrir";
 //   · `rodape` (a Parte 3 põe ali a troca de lançamento) vai dentro de um `fieldset disabled={somenteLeitura}`: com o fieldset do Sheet livre, controle novo nasceria VIVO para o leitor.
+// Etapa (Task 16E, rodada 1): "Etapa no Desenvolvimento: <nome inteiro>" e, com o módulo Etapas PL ligado e a peça com etapa, "Etapa PL: <nome inteiro>". A peça de 80 px corta o nome em 2 linhas e no toque não há `title`:
+//   o painel é onde o nome inteiro se lê. A config da loja chega por prop (`etapas`; o painel fica FORA do Provider do quadro); sem ela (ainda não lida) as 2 linhas não aparecem.
 // A foto é SEMPRE a da hierarquia (`useFotoUrl` ← `fotoPrincipal`); este arquivo nunca escolhe foto, só mostra de onde ela veio.
 import { useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "@tanstack/react-router";
@@ -15,6 +17,7 @@ import { Sheet, SheetDescription, SheetHeader, SheetTitle } from "@/components/u
 import { useFotoUrl } from "@/hooks/useFotoUrl";
 import { MURAL_TAG } from "@/lib/chart-colors";
 import { nomeLancamento } from "@/lib/lancamentos-opcoes";
+import { etapaDev, etapaPl, type EtapasDoQuadro } from "@/lib/mural/etapas";
 import { dataBrLocal, dataBrTexto, rotuloDaFonteFoto } from "@/lib/mural/formatar";
 import type { EntradaMural, MuralCard, OrigemMural } from "@/lib/mural/tipos";
 
@@ -26,6 +29,8 @@ export type MuralPecaSheetProps = {
   onFechar: () => void;
   /** Ponto de extensão: a área "Mover para outro lançamento" (Parte 3). Nasce travada para quem só vê. */
   rodape?: ReactNode;
+  /** As etapas da loja (nomes das colunas do Desenvolvimento e das Etapas PL) para escrever a etapa da peça INTEIRA; `null`/ausente = config ainda não lida: sem as linhas. */
+  etapas?: EtapasDoQuadro | null;
 };
 
 const ORIGEM_NOME: Record<OrigemMural, string> = { interno: "Interno", revenda: "Acabado", importado: "Importado" };
@@ -66,13 +71,15 @@ function FotoDaPeca({ card, alt }: { card: MuralCard; alt: string }) {
   );
 }
 
-function ConteudoDaPeca({ card, entrada, rodape, somenteLeitura }: { card: MuralCard; entrada: EntradaMural; rodape: ReactNode; somenteLeitura: boolean }) {
+function ConteudoDaPeca({ card, entrada, rodape, somenteLeitura, etapas }: { card: MuralCard; entrada: EntradaMural; rodape: ReactNode; somenteLeitura: boolean; etapas: EtapasDoQuadro | null }) {
   const navigate = useNavigate();
   const [perguntando, setPerguntando] = useState(false);
   const nome = card.ref ? `${card.nome} (REF ${card.ref})` : card.nome;
   // Comprado (PA/PI) não tem Tecido 1: a linha nem aparece (só a peça interna a mostra, com "—" quando falta o tecido)
   const mostrarTecido = card.origem === "interno";
   const tecido = (card.artigoTecido1 && entrada.artigos[card.artigoTecido1]) || SEM_TECIDO;
+  const dev = etapas ? etapaDev(card, etapas) : null;
+  const pl = etapas ? etapaPl(card, etapas) : null;
   const datas: Array<[string, string]> = [
     ["Desenho técnico", dataBrTexto(card.dataDesenhoTecnico) ?? SEM_DATA],
     ["Aprovação", dataBrTexto(card.dataAprovacao) ?? SEM_DATA],
@@ -107,6 +114,8 @@ function ConteudoDaPeca({ card, entrada, rodape, somenteLeitura }: { card: Mural
       <div className="space-y-0.5 text-sm text-muted-foreground">
         {mostrarTecido && <p>{`Tecido 1: ${tecido}`}</p>}
         <p>{`Lançamento: ${textoDoLancamento(card, entrada)}`}</p>
+        {dev !== null && <p>{`Etapa no Desenvolvimento: ${dev}`}</p>}
+        {pl !== null && <p>{`Etapa PL: ${pl}`}</p>}
       </div>
       <dl className="space-y-1.5 text-sm">
         {datas.map(([rotulo, valor]) => (
@@ -133,7 +142,7 @@ function ConteudoDaPeca({ card, entrada, rodape, somenteLeitura }: { card: Mural
   );
 }
 
-export function MuralPecaSheet({ card, entrada, onFechar, rodape }: MuralPecaSheetProps) {
+export function MuralPecaSheet({ card, entrada, onFechar, rodape, etapas = null }: MuralPecaSheetProps) {
   const somenteLeitura = useReadOnly();
   // guarda a última peça: durante a animação de fechar o conteúdo não pisca vazio
   const ultima = useRef<MuralCard | null>(null);
@@ -142,7 +151,7 @@ export function MuralPecaSheet({ card, entrada, onFechar, rodape }: MuralPecaShe
   return (
     <Sheet open={card !== null} onOpenChange={(aberto) => { if (!aberto) onFechar(); }}>
       <SheetContentNavegavel somenteLeitura={somenteLeitura} side="right" className="flex w-full flex-col gap-4 overflow-y-auto sm:max-w-md">
-        {mostrada && <ConteudoDaPeca card={mostrada} entrada={entrada} rodape={rodape} somenteLeitura={somenteLeitura} />}
+        {mostrada && <ConteudoDaPeca card={mostrada} entrada={entrada} rodape={rodape} somenteLeitura={somenteLeitura} etapas={etapas} />}
       </SheetContentNavegavel>
     </Sheet>
   );

@@ -132,4 +132,35 @@ describe("Mural — as etapas da peça na página (Task 16E)", () => {
     expect(m.etapas.tentarDeNovo).toHaveBeenCalledTimes(1);
     expect(m.dados.tentarDeNovo).toHaveBeenCalledTimes(1);
   });
+
+  // ── o painel lateral da peça (Task 16E, rodada 1): na peça de 80 px o nome pode ser cortado em 2 linhas, e no toque não há `title`: o painel escreve o NOME INTEIRO ──
+  const dialogo = () => document.querySelector<HTMLElement>('[role="dialog"]');
+  const abrirPainel = () => act(() => { container!.querySelector<HTMLElement>("button[data-mural-peca]")!.click(); });
+
+  it("o painel lateral da peça escreve a etapa no Desenvolvimento e a etapa PL, com o nome INTEIRO da loja (a config vem do mesmo hook do quadro)", () => {
+    carregou([card()]);
+    pagina();
+    abrirPainel();
+    expect(dialogo()).not.toBeNull();
+    const t = dialogo()!.textContent ?? "";
+    expect(t).toContain("Etapa no Desenvolvimento: Corte de Piloto I");
+    expect(t).toContain("Etapa PL: Costura");
+  });
+
+  it("painel: sem etapa PL (módulo desligado ou peça fora do PL) não escreve 'Etapa PL'; sem status de desenvolvimento escreve '—'", () => {
+    carregou([card({ statusDesenvolvimento: null })]);
+    m.etapas.etapas = etapasDoQuadro(LOJA, false);
+    pagina();
+    abrirPainel();
+    const t = dialogo()!.textContent ?? "";
+    expect(t).toContain("Etapa no Desenvolvimento: —");
+    expect(t).not.toContain("Etapa PL");
+    act(() => { root!.unmount(); }); container!.remove(); document.body.textContent = "";
+    carregou([card({ statusEtapaPl: null })]);
+    m.etapas.etapas = etapasDoQuadro(LOJA, true);
+    pagina();
+    abrirPainel();
+    expect(dialogo()!.textContent).toContain("Etapa no Desenvolvimento: Corte de Piloto I");
+    expect(dialogo()!.textContent).not.toContain("Etapa PL");
+  });
 });
