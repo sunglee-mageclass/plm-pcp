@@ -24,7 +24,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { useUserPref } from "@/hooks/useUiPrefs";
 import { telaParaQuadro } from "@/lib/mural/ancora";
-import { LIMIAR_ARRASTO, LIMIAR_ARRASTO_TOQUE, criarGestoPeca, passoAutoScroll, type AlvoDoGesto, type FaseGesto } from "@/lib/mural/arrasto";
+import { LIMIAR_ARRASTO, LIMIAR_ARRASTO_TOQUE, criarGestoPeca, passoAutoScroll, type AlvoDoGesto, type FaseGesto, type GestoPeca } from "@/lib/mural/arrasto";
 import type { Pega } from "@/lib/mural/troca";
 import { caberNaTela, prefParaVista, transformDaVista, vistaParaPref, vistaVisivel, zoomNoPonto, type Vista } from "@/lib/mural/vista";
 
@@ -39,6 +39,8 @@ const MARGEM_FOCO = 16;
 const MAX_EXPOENTE_RODA = 0.25;
 
 type Ponto = { x: number; y: number };
+/** O que o árbitro pede a cada máquina de gesto (a da peça, a do adesivo e, depois, a de esticar): quem está com o ponteiro responde, as outras estão em "nada". */
+type Maquina = Pick<GestoPeca, "fase" | "mover" | "soltar" | "cancelar" | "reavaliar">;
 /** `x`/`y` = onde o ponteiro estava no último movimento (antes de passar o limiar, onde apertou): o arrasto soma só o que andou desde lá, sobre a vista de AGORA. */
 type Arrasto = { id: number; x: number; y: number; passou: boolean };
 /** O `GestureEvent` do Safari (não padrão; o TS não o conhece). */
@@ -318,12 +320,14 @@ export function useVistaQuadro(chavePref: string, pecas?: PecasDoQuadro, adesivo
       aoSoltar: (adesivoId) => adesivosRef.current?.aoSoltar(adesivoId, cantoDoAdesivo()),
       aoAvisar: () => {},
     });
-    // quem está com o ponteiro é UMA das duas máquinas; a outra está em "nada" e devolve `false`/não faz nada
-    const fase = (): FaseGesto => (gesto.fase() !== "nada" ? gesto.fase() : gestoAd.fase());
-    const cancelarGestos = () => { gesto.cancelar(); gestoAd.cancelar(); };
-    const moverGesto = (e: { id: number } & Ponto) => gesto.mover(e) || gestoAd.mover(e);
-    const soltarGesto = (e: { id: number } & Ponto) => gesto.soltar(e) || gestoAd.soltar(e);
-    const reavaliarGestos = () => { gesto.reavaliar(); gestoAd.reavaliar(); };
+    // A cola das máquinas é uma LISTA (Task 12R): quem está com o ponteiro é UMA delas; as outras estão em "nada" e devolvem `false`/não fazem nada. Ferramenta nova = uma máquina a mais aqui
+    // (e o `apertar` dela em `aoApertar`), nunca um `||` a mais em cada função.
+    const maquinas: readonly Maquina[] = [gesto, gestoAd];
+    const fase = (): FaseGesto => maquinas.find((mq) => mq.fase() !== "nada")?.fase() ?? "nada";
+    const cancelarGestos = () => { for (const mq of maquinas) mq.cancelar(); };
+    const moverGesto = (e: { id: number } & Ponto): boolean => { for (const mq of maquinas) if (mq.mover(e)) return true; return false; };
+    const soltarGesto = (e: { id: number } & Ponto): boolean => { for (const mq of maquinas) if (mq.soltar(e)) return true; return false; };
+    const reavaliarGestos = () => { for (const mq of maquinas) mq.reavaliar(); };
 
     /** O elemento marcado `data-mural-pega` sob o aperto (a peça), com o que a máquina precisa saber dele; `null` = é o fundo do quadro. */
     const pecaDoAperto = (e: PointerEvent): { el: HTMLElement; alvo: AlvoDoGesto } | null => {
