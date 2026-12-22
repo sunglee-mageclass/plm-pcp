@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { Card } from "@/components/ui/card";
 import { useAuth } from "@/hooks/useAuth";
-import { useIsMobile } from "@/hooks/use-mobile";
+import { useEhCelular } from "@/hooks/useEhCelular";
 import { useSidebarBadges } from "@/hooks/useSidebarBadges";
 import { useTenantModules } from "@/hooks/useTenantModules";
 import { useTabLabels } from "@/hooks/useTabLabels";
@@ -20,7 +20,7 @@ import { LojaErroAviso } from "@/components/shared/LojaErroAviso";
  */
 export function SectionHub({ module, subtitle }: { module: string; subtitle?: string }) {
   const { isAdmin, isSuperAdmin, isTenantAdmin, canView } = useAuth();
-  const celular = useIsMobile(); // largura < 768 px: o Mural não abre no celular (`LINKS_EXTRAS`, `soComputador`)
+  const celular = useEhCelular(); // menor lado da tela do aparelho < 600 px: o Mural não abre no celular (`LINKS_EXTRAS`, `soComputador`)
   const { isStockOnly, isModuleEnabled, isLoading, erro, tentando, tentarDeNovo } = useTenantModules();
   const tabLabels = useTabLabels();
   const badges = useSidebarBadges();

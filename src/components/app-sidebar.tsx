@@ -45,7 +45,7 @@ import {
 import { useAuth } from "@/hooks/useAuth";
 import { useAcessoAuditoria } from "@/hooks/useAcessoAuditoria";
 import { useSidebarBadges } from "@/hooks/useSidebarBadges";
-import { useIsMobile } from "@/hooks/use-mobile";
+import { useEhCelular } from "@/hooks/useEhCelular";
 import { useTenantModules } from "@/hooks/useTenantModules";
 import { useTabLabels } from "@/hooks/useTabLabels";
 import { Button } from "@/components/ui/button";
@@ -80,7 +80,7 @@ const MANUAL_VISIVEL = true;
 
 export function AppSidebar() {
   const { state, setOpenMobile } = useSidebar();
-  const celular = useIsMobile(); // largura < 768 px: o Mural não abre no celular (`LINKS_EXTRAS`, `soComputador`)
+  const celular = useEhCelular(); // menor lado da tela do aparelho < 600 px: o Mural não abre no celular (`LINKS_EXTRAS`, `soComputador`)
   const collapsed = state === "collapsed";
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   // No mobile, ao navegar (clicar num item), esconde a sidebar automaticamente.
