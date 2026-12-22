@@ -25,8 +25,9 @@ export type Caixa = { x: number; y: number; w: number; h: number };
 export type Medida = { w: number; h: number };
 
 /**
- * O que a nota ocupa na altura quando NÃO tem altura guardada: o cabeçalho (o respiro do papel, o nome de quem criou e a margem do texto) mais as linhas do texto. É uma ESTIMATIVA do dado (nunca a medida da tela),
- * de propósito para MAIS: errar para menos deixaria a nota passar por cima do vizinho. O papel tem 156 px de texto a 14 px de letra (uns 22 letras por linha; contamos 20 por causa da quebra de palavras) e 20 px por linha.
+ * O que a nota ocupa na altura quando NÃO tem altura guardada: o cabeçalho (o respiro do papel, o nome de quem criou e a margem do texto) mais as linhas do texto. É uma ESTIMATIVA do dado (nunca a medida da tela) e
+ * AINDA NÃO FOI CALIBRADA contra uma nota desenhada: o papel tem 156 px de texto a 14 px de letra (uns 22 letras por linha; contamos 20 por causa da quebra de palavras) e 20 px por linha. Errar para menos deixa a nota passar
+ * por cima do vizinho; errar para mais deixa um vão. Se a medida real for outra, é aqui (as 3 constantes) que se ajusta.
  */
 const ALTURA_CABECALHO = 40;
 const ALTURA_LINHA = 20;
