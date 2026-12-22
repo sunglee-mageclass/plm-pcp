@@ -1,7 +1,7 @@
 // MURAL em Estilo & Engenharia (Parte 3, Tarefa 16B, BANCO) — migration 20261231970000_mural_troca_resultado_visto (+ _down e _down_drop em supabase/rollback/).
 // Pedido do dono (22/dez): o resultado da troca de lancamento (aprovada = verde, recusada = vermelho) e o MOTIVO ficam para quem pediu ATE ELE CONFIRMAR. A migration:
 //   3 colunas em mural_pedidos_troca (visto_em, visto_por, visto_por_nome) + indice parcial plano do quadro + a RPC mural_confirmar_resultado_troca (wrapper + `_core`, so quem pediu ou o admin da loja)
-//   + o gatilho BEFORE INSERT trg_mural_pedido_confirma_anterior (pedir uma NOVA troca da peca confirma sozinho o resultado anterior dela).
+//   + o gatilho BEFORE INSERT trg_mural_pedido_confirma_anterior (pedir uma NOVA troca da peca confirma sozinho o resultado anterior dela, SO o do MESMO pedidor, e deixa 1 registro na Auditoria por pedido confirmado).
 // Roda SO na copia local, cada caso em `withTx` (BEGIN…ROLLBACK); as migrations entram DENTRO da txn pelo harness (mig-txn: sem BEGIN/COMMIT, NUNCA \i): a copia NAO recebe a 970000 de forma permanente.
 // A 970000 exige a 960000 VIVA (o texto DEPOIS do pedir e do decidir) e nao cita, nao exige nem recusa a 950000. Usuario COMUM (so o `admin` e tenant_admin). Erros ASCII `prefixo: detalhe`.
 // A corrida (2 conexoes) fica em mural-troca-corrida.test.ts (precisa da migration confirmada na copia).
@@ -27,6 +27,7 @@ const TODAS = [SIG, CORE, GAT];
 const COLUNAS = ["visto_em", "visto_por", "visto_por_nome"];
 const INDICE = "mural_pedidos_troca_nao_visto_idx";
 const DESCRICAO = "Resultado da troca de lancamento confirmado";
+const DESCRICAO_AUTO = "Resultado da troca de lancamento confirmado ao pedir de novo"; // a confirmacao AUTOMATICA do gatilho (texto diferente da RPC, de proposito)
 
 /** Mais 2 pessoas da cena: so a secao de aprovar (NAO edita o Planejamento) e quem edita o Planejamento E aprova. Faixa 9400xx do Mural (as mesmas do mural-troca.test.ts). */
 const U = {
@@ -109,7 +110,7 @@ const pedidoDe = (c: Client, id: string) => um(c, `SELECT * FROM public.mural_pe
 const auditoria = async (c: Client, card: string, descricao = DESCRICAO): Promise<any[]> =>
   (
     await c.query(
-      `SELECT acao, verbo, entidade, tabela, descricao, dados, user_id, modelo_id, tenant_id FROM public.audit_log
+      `SELECT acao, verbo, entidade, tabela, descricao, dados, user_id, modelo_id, tenant_id, origem, motivo FROM public.audit_log
         WHERE tabela = 'mural_pedidos_troca' AND registro_id = $1 AND descricao = $2 ORDER BY ctid`,
       [card, descricao],
     )
@@ -308,13 +309,44 @@ describe.skipIf(!RODA)("Mural (banco): resultado da troca — o que o quadro ain
 
 // ───────────────────────────────────────────── pedir nova troca confirma o anterior ─────────────────────────────────────────────
 describe.skipIf(!RODA)("Mural (banco): resultado da troca — pedir uma nova troca da peca confirma sozinho o resultado anterior", () => {
-  it("recusado nao confirmado: o novo pedido (de OUTRA pessoa) o confirma e visto_por e visto_por_nome sao de quem pediu a nova; o motivo da recusa fica", async () => {
+  it("recusado nao confirmado: a MESMA pessoa pede de novo e o resultado sai sozinho (visto_por e visto_por_nome sao dela; o motivo da recusa fica)", async () => {
     await cena(async (c, k) => {
       const r1 = await recusado(c, k, {}, k.editor, "fora do mix");
-      const novo = await pedido(c, k.editor2, k, { sub: k.subB, semana: "1" }); // o card segue em A/1: outro destino
-      expect(await pedidoDe(c, r1)).toMatchObject({ status: "recusado", visto_por: k.editor2, visto_por_nome: "Mural editor2", motivo_decisao: "fora do mix" });
+      const novo = await pedido(c, k.editor, k, { sub: k.subB, semana: "1" }); // o card segue em A/1: outro destino
+      expect(await pedidoDe(c, r1)).toMatchObject({ status: "recusado", visto_por: k.editor, visto_por_nome: "Mural editor", motivo_decisao: "fora do mix" });
       expect((await pedidoDe(c, r1)).visto_em).toBeInstanceOf(Date);
       expect(await pedidoDe(c, novo)).toMatchObject({ status: "pendente", visto_em: null, visto_por: null, visto_por_nome: null }); // o novo nasce sem visto
+    });
+  });
+
+  it("pedido de OUTRA pessoa NAO apaga o resultado de quem pediu antes: o recusado do editor fica nao visto (com o motivo) e continua no quadro dele, sem Auditoria de confirmacao", async () => {
+    await cena(async (c, k) => {
+      const r1 = await recusado(c, k, {}, k.editor, "fora do mix");
+      const antes = await pedidoDe(c, r1);
+      const novo = await pedido(c, k.editor2, k, { sub: k.subB, semana: "1" }); // outra pessoa pede a mesma peca
+      expect(await pedidoDe(c, r1)).toEqual(antes);
+      expect(await pedidoDe(c, r1)).toMatchObject({ status: "recusado", visto_em: null, visto_por: null, visto_por_nome: null, motivo_decisao: "fora do mix" });
+      expect(await pedidoDe(c, novo)).toMatchObject({ status: "pendente", visto_em: null });
+      expect(await naoVistos(c, k.editor)).toEqual([r1]);
+      expect(await auditoria(c, k.card, DESCRICAO_AUTO)).toHaveLength(0);
+      expect(await auditoria(c, k.card)).toHaveLength(0);
+      // o autor ainda confirma (e o admin tambem): so a RPC tira o resultado do quadro
+      sucesso(await confirmar(c, k.editor, r1));
+      expect(await pedidoDe(c, r1)).toMatchObject({ visto_por: k.editor, visto_por_nome: "Mural editor" });
+    });
+  });
+
+  it("dois resultados de pessoas diferentes na mesma peca: o novo pedido de cada uma tira so o DELA do quadro", async () => {
+    await cena(async (c, k) => {
+      const r1 = await recusado(c, k, {}, k.editor, "fora do mix"); // resultado do editor
+      const n2 = await pedido(c, k.editor2, k, { sub: k.subB, semana: "1" }); // o editor2 pede (nao confirma o do editor)
+      sucesso(await decidir(c, k.aprova, n2, false, "de novo nao")); // resultado do editor2
+      expect(await naoVistos(c, k.editor)).toEqual([r1, n2].sort());
+      await pedido(c, k.editor, k); // o editor pede de novo: sai so o dele
+      expect(await pedidoDe(c, r1)).toMatchObject({ visto_por: k.editor, visto_por_nome: "Mural editor" });
+      expect((await pedidoDe(c, r1)).visto_em).toBeInstanceOf(Date);
+      expect(await pedidoDe(c, n2)).toMatchObject({ status: "recusado", visto_em: null, visto_por: null, visto_por_nome: null, motivo_decisao: "de novo nao" });
+      expect(await naoVistos(c, k.editor)).toEqual([n2]);
     });
   });
 
@@ -328,14 +360,15 @@ describe.skipIf(!RODA)("Mural (banco): resultado da troca — pedir uma nova tro
     });
   });
 
-  it("resultado JA confirmado nao e reescrito (visto_em e visto_por ficam)", async () => {
+  it("resultado JA confirmado nao e reescrito (visto_em e visto_por ficam) e nao gera Auditoria automatica", async () => {
     await cena(async (c, k) => {
       const r1 = await recusado(c, k);
       sucesso(await confirmar(c, k.editor, r1));
       await prepara(c, () => c.query(`UPDATE public.mural_pedidos_troca SET visto_em = '2026-01-01T10:00:00Z' WHERE id = $1`, [r1]));
       const antes = await pedidoDe(c, r1);
-      await pedido(c, k.editor2, k, { sub: k.subB, semana: "1" });
+      await pedido(c, k.editor, k, { sub: k.subB, semana: "1" });
       expect(await pedidoDe(c, r1)).toEqual(antes);
+      expect(await auditoria(c, k.card, DESCRICAO_AUTO)).toHaveLength(0);
     });
   });
 
@@ -351,20 +384,64 @@ describe.skipIf(!RODA)("Mural (banco): resultado da troca — pedir uma nova tro
       expect(await pedidoDe(c, cancelado)).toMatchObject({ status: "cancelado", visto_em: null, visto_por: null });
       expect(await pedidoDe(c, c2)).toMatchObject({ status: "pendente", visto_em: null });
       expect((await pedidoDe(c, r1)).visto_em).toBeNull();
+      expect(await auditoria(c, k.card, DESCRICAO_AUTO)).toHaveLength(0);
+      expect(await auditoria(c, k.cardV2, DESCRICAO_AUTO)).toHaveLength(0);
+      expect(await auditoria(c, k.cardRevendaV2, DESCRICAO_AUTO)).toHaveLength(0);
     });
   });
 
-  it("a confirmacao automatica NAO grava Auditoria propria (o pedir ja deixa o dele); so a confirmacao pela RPC grava", async () => {
+  it("a confirmacao automatica deixa UM registro na Auditoria por pedido confirmado: no historico do card, com o autor = quem fez o novo pedido, o pedido confirmado e o que acionou", async () => {
     await cena(async (c, k) => {
       const r1 = await recusado(c, k);
-      await pedido(c, k.editor, k, { sub: k.subB, semana: "1" });
+      const novo = await pedido(c, k.editor, k, { sub: k.subB, semana: "1" });
       expect((await pedidoDe(c, r1)).visto_em).toBeInstanceOf(Date);
-      expect(await auditoria(c, k.card)).toHaveLength(0);
-      expect((await auditoria(c, k.card, "Pedido de troca de lancamento")).length).toBeGreaterThan(0);
+      const aud = await auditoria(c, k.card, DESCRICAO_AUTO);
+      expect(aud).toHaveLength(1);
+      expect(aud[0]).toMatchObject({
+        verbo: "editou",
+        entidade: "Mural",
+        tabela: "mural_pedidos_troca",
+        modelo_id: k.card,
+        tenant_id: T,
+        user_id: k.editor,
+        origem: "pessoa",
+        dados: { pedido_id: r1, status: "recusado", novo_pedido: novo, automatico: true },
+      });
+      expect(await auditoria(c, k.card)).toHaveLength(0); // o texto da RPC ("... confirmado") e outro: a automatica nao se confunde com a confirmacao a mao
+      expect((await auditoria(c, k.card, "Pedido de troca de lancamento")).length).toBeGreaterThan(0); // o pedir deixa o dele, como antes
     });
   });
 
-  it("gatilho BEFORE INSERT por linha, ligado, que roda ANTES do gatilho do 'so 1 pendente' (ordem alfabetica); INSERT direto de pendente (sem JWT) tambem confirma o anterior (visto_por NULL)", async () => {
+  it("2 resultados nao vistos do MESMO pedidor (inseridos direto) saem juntos e deixam 2 registros, cada um com o seu pedido_id e status; sem nada para confirmar, nenhum registro", async () => {
+    await cena(async (c, k) => {
+      const p0 = await pedido(c, k.editor, k, { sub: k.subB, semana: "1" }); // nada para confirmar ainda
+      expect(await auditoria(c, k.card, DESCRICAO_AUTO)).toHaveLength(0);
+      sucesso(await cancelar(c, k.editor, p0)); // sem pendente vivo, para o proximo pedir passar
+      const ins = (status: string) =>
+        prepara(c, async () =>
+          (
+            await um<{ id: string }>(
+              c,
+              `INSERT INTO public.mural_pedidos_troca (tenant_id, modelo_id, status, pedido_por, pedido_por_nome, decidido_em) VALUES ($1, $2, $3, $4, 'Mural editor', now()) RETURNING id`,
+              [T, k.card, status, k.editor],
+            )
+          ).id,
+        );
+      const ids = { rec: await ins("recusado"), apr: await ins("aprovado") };
+      const novo = await pedido(c, k.editor, k, { sub: k.subB, semana: "1" });
+      for (const id of [ids.rec, ids.apr]) expect(await pedidoDe(c, id)).toMatchObject({ visto_por: k.editor, visto_por_nome: "Mural editor" });
+      const aud = await auditoria(c, k.card, DESCRICAO_AUTO);
+      expect(aud).toHaveLength(2);
+      expect(aud.map((a) => a.dados).sort((a, b) => String(a.pedido_id).localeCompare(String(b.pedido_id)))).toEqual(
+        [
+          { pedido_id: ids.rec, status: "recusado", novo_pedido: novo, automatico: true },
+          { pedido_id: ids.apr, status: "aprovado", novo_pedido: novo, automatico: true },
+        ].sort((a, b) => a.pedido_id.localeCompare(b.pedido_id)),
+      );
+    });
+  });
+
+  it("gatilho BEFORE INSERT por linha, ligado, que roda ANTES do gatilho do 'so 1 pendente' (ordem alfabetica); INSERT direto de pendente (sem JWT) confirma o anterior do MESMO pedidor, com a Auditoria do sistema", async () => {
     await cena(async (c, k) => {
       const gat = (
         await c.query(
@@ -376,30 +453,52 @@ describe.skipIf(!RODA)("Mural (banco): resultado da troca — pedir uma nova tro
       expect(gat.every((g) => g.tgenabled === "O")).toBe(true);
       expect(gat[0].def).toMatch(/BEFORE INSERT ON public\.mural_pedidos_troca FOR EACH ROW EXECUTE FUNCTION fn_mural_pedido_confirma_anterior\(\)/);
       const r1 = await recusado(c, k);
-      await prepara(c, () => c.query(`INSERT INTO public.mural_pedidos_troca (tenant_id, modelo_id, status) VALUES ($1, $2, 'pendente')`, [T, k.card]));
+      await prepara(c, () =>
+        c.query(`INSERT INTO public.mural_pedidos_troca (tenant_id, modelo_id, status, pedido_por, pedido_por_nome) VALUES ($1, $2, 'pendente', $3, 'Mural editor')`, [T, k.card, k.editor]),
+      );
       const p = await pedidoDe(c, r1);
       expect(p.visto_em).toBeInstanceOf(Date);
-      expect(p.visto_por).toBeNull();
+      expect(p).toMatchObject({ visto_por: k.editor, visto_por_nome: "Mural editor" });
+      const aud = await auditoria(c, k.card, DESCRICAO_AUTO);
+      expect(aud).toHaveLength(1); // sem login o autor e o sistema
+      expect(aud[0]).toMatchObject({ user_id: null, origem: "sistema" });
     });
   });
 
-  it("a ordem dos gatilhos nao importa: se o 'so 1 pendente' recusa o INSERT, a confirmacao do anterior e desfeita junto (o resultado segue nao visto)", async () => {
+  it("INSERT direto de pendente sem pedidor (pedido_por nulo) nao confirma nada: pedidor nulo nao e 'o mesmo pedidor' de ninguem (nem do resultado tambem sem pedidor)", async () => {
     await cena(async (c, k) => {
-      // pendente ja existente + um resultado nao visto inserido direto (status nao-pendente nao aciona a confirmacao automatica)
+      const r1 = await recusado(c, k); // do editor
+      const orfao = await prepara(c, async () =>
+        (await um<{ id: string }>(c, `INSERT INTO public.mural_pedidos_troca (tenant_id, modelo_id, status, decidido_em, motivo_decisao) VALUES ($1, $2, 'recusado', now(), 'x') RETURNING id`, [T, k.card])).id,
+      );
+      await prepara(c, () => c.query(`INSERT INTO public.mural_pedidos_troca (tenant_id, modelo_id, status) VALUES ($1, $2, 'pendente')`, [T, k.card]));
+      expect(await pedidoDe(c, r1)).toMatchObject({ visto_em: null, visto_por: null });
+      expect(await pedidoDe(c, orfao)).toMatchObject({ visto_em: null, visto_por: null });
+      expect(await auditoria(c, k.card, DESCRICAO_AUTO)).toHaveLength(0);
+    });
+  });
+
+  it("a ordem dos gatilhos nao importa: se o 'so 1 pendente' recusa o INSERT, a confirmacao do anterior e a Auditoria dela sao desfeitas junto (o resultado segue nao visto)", async () => {
+    await cena(async (c, k) => {
+      // pendente ja existente + um resultado nao visto do MESMO pedidor, inserido direto (status nao-pendente nao aciona a confirmacao automatica)
       await pedido(c, k.editor, k);
       const rec = await prepara(c, async () =>
         (
           await um<{ id: string }>(
             c,
-            `INSERT INTO public.mural_pedidos_troca (tenant_id, modelo_id, status, decidido_em, motivo_decisao) VALUES ($1, $2, 'recusado', now(), 'x') RETURNING id`,
-            [T, k.card],
+            `INSERT INTO public.mural_pedidos_troca (tenant_id, modelo_id, status, pedido_por, pedido_por_nome, decidido_em, motivo_decisao) VALUES ($1, $2, 'recusado', $3, 'Mural editor', now(), 'x') RETURNING id`,
+            [T, k.card, k.editor],
           )
         ).id,
       );
       expect((await pedidoDe(c, rec)).visto_em).toBeNull(); // INSERT de status nao-pendente nao confirma ninguem
-      const e = await prepara(c, () => tentaSql(c, `INSERT INTO public.mural_pedidos_troca (tenant_id, modelo_id, status) VALUES ($1, $2, 'pendente')`, [T, k.card]));
+      // este INSERT, se passasse, confirmaria o `rec` (mesmo pedidor): o gatilho do anterior roda primeiro e a recusa do "so 1 pendente" desfaz tudo
+      const e = await prepara(c, () =>
+        tentaSql(c, `INSERT INTO public.mural_pedidos_troca (tenant_id, modelo_id, status, pedido_por, pedido_por_nome) VALUES ($1, $2, 'pendente', $3, 'Mural editor')`, [T, k.card, k.editor]),
+      );
       expect(e).toMatchObject({ code: "P0001", msg: "mural_troca_pendente_existe" });
       expect(await pedidoDe(c, rec)).toMatchObject({ visto_em: null, visto_por: null }); // o UPDATE do gatilho anterior foi desfeito com a recusa
+      expect(await auditoria(c, k.card, DESCRICAO_AUTO)).toHaveLength(0); // e a Auditoria dele tambem
     });
   });
 });

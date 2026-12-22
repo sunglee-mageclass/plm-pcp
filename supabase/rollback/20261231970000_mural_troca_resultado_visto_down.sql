@@ -18,7 +18,7 @@ DECLARE
   r record;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-      ('public.fn_mural_pedido_confirma_anterior()', '971bb0f471119e5f557ca7666077a64f', '6445c3c04dd9edbb79352b682f773fcd'),
+      ('public.fn_mural_pedido_confirma_anterior()', '0ab86a0d16b9b1d22428817e06d77de3', '6445c3c04dd9edbb79352b682f773fcd'),
       ('public._mural_confirmar_resultado_troca_core(uuid)', 'b469e26f1a58678fc297c64f2a932dc7', '3156313661a0ae023980cb46a0154a80'),
       ('public.mural_confirmar_resultado_troca(uuid)', 'd76509100864bdc5fa2acc47796b16e5', 'fba55bfe300bec7dec56c58e24ec3173')
     ) AS f(sig, depois, neutro)

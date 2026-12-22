@@ -1161,6 +1161,8 @@ describe.skipIf(!RODA)("Mural (banco): pedidos de troca — inversos (_down neut
 
   it("_down_drop RECUSA enquanto as funcoes nao estao neutras (a ida viva) e enquanto outra funcao citar a tabela", async () => {
     await cena(async (c) => {
+      // LIFO: com a 970000 viva na copia (ou no MURAL_TXN=1) as funcoes dela JA citam a tabela e fariam a recusa sozinhas; neutralizadas, so a funcao de teste abaixo pode causar a ultima recusa (no-op se a 970000 nao esta)
+      await voltaMuralSePreciso(c, "970000");
       await confirma(c);
       const vivo = await tenta(c, M.downDrop);
       expect(vivo?.code).toBe("P0001");
@@ -1170,7 +1172,8 @@ describe.skipIf(!RODA)("Mural (banco): pedidos de troca — inversos (_down neut
       await confirma(c);
       const cita = await tenta(c, M.downDrop);
       expect(cita?.code).toBe("P0001");
-      expect(cita?.msg).toMatch(/^mural_down_drop/);
+      expect(cita?.msg).toMatch(/^mural_down_drop: outras funcoes citam public\.mural_pedidos_troca/);
+      expect(cita?.msg).toContain("_mural_teste_cita");
       expect(await tabela(c)).toBe(true);
       expect(await nGat(c)).toBe(2);
     });

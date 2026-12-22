@@ -16,15 +16,21 @@
 --        e) senao grava visto_em = now(), visto_por, visto_por_nome (o nome como o pedido_por_nome da 960000: users.nome, ou 'Sem nome') e deixa 1 registro na Auditoria: acao 'editou', entidade Mural, tabela mural_pedidos_troca,
 --           registro = o CARD (aparece no historico dele), 'Resultado da troca de lancamento confirmado', dados {pedido_id, status, mesma_pessoa = quem confirma e quem pediu}. Autor = quem confirmou.
 --      O motivo da recusa (motivo_decisao) e o resto do pedido NAO mudam: confirmar so "baixa" o aviso.
---   3) GATILHO trg_mural_pedido_confirma_anterior (BEFORE INSERT em mural_pedidos_troca; funcao fn_mural_pedido_confirma_anterior, DEFINER): pedir uma NOVA troca da peca confirma sozinho o resultado anterior dela.
---      Para o pedido novo PENDENTE, marca visto_em = now(), visto_por = NEW.pedido_por e visto_por_nome = NEW.pedido_por_nome nos pedidos do MESMO card e loja com status aprovado ou recusado e ainda nao vistos. So pendente
---      aciona (como o gatilho do "so 1 pendente": linha inserida ja decidida por fora nao engole resultado nenhum). Sem Auditoria propria (o proprio pedir ja deixa o dele). Outra peca nao e tocada; cancelado nao e resultado.
+--   3) GATILHO trg_mural_pedido_confirma_anterior (BEFORE INSERT em mural_pedidos_troca; funcao fn_mural_pedido_confirma_anterior, DEFINER): pedir uma NOVA troca da peca confirma sozinho o resultado anterior DELA, mas SO o do
+--      MESMO pedidor (decisao do dono: a cor fica ate QUEM PEDIU confirmar; o pedido de OUTRA pessoa nao apaga o resultado de quem pediu antes, esse so sai pela RPC, por quem pediu ou pelo admin da loja).
+--      Para o pedido novo PENDENTE, marca visto_em = now(), visto_por = NEW.pedido_por e visto_por_nome = NEW.pedido_por_nome nos pedidos do MESMO card, da MESMA loja e do MESMO pedidor (pedido_por igual;
+--      pedidor nulo nao casa com nada) com status aprovado ou recusado e ainda nao vistos. So pendente aciona (como o gatilho do "so 1 pendente": linha inserida ja decidida por fora nao engole resultado nenhum).
+--      Outra peca nao e tocada; cancelado nao e resultado.
+--      AUDITORIA: 1 registro por pedido confirmado sozinho (o molde de fn_mural_pedido_velho na 960000): acao 'editou', entidade Mural, tabela mural_pedidos_troca, registro = o CARD (aparece no historico dele),
+--        'Resultado da troca de lancamento confirmado ao pedir de novo', dados {pedido_id, status, novo_pedido = o pedido que acionou, automatico = true}. Autor = quem fez o novo pedido (o login; sem login, o sistema).
+--        O texto difere do da RPC ('... confirmado') de proposito: o historico distingue a confirmacao a mao da automatica.
 --      ORDEM dos 2 gatilhos BEFORE INSERT da tabela: pelo nome, alfabetica: trg_mural_pedido_confirma_anterior roda ANTES de trg_mural_pedido_unico. NAO importa: se o "so 1 pendente" recusa o INSERT (P0001
 --      'mural_troca_pendente_existe'), o comando inteiro volta atras e a confirmacao do anterior vai junto (provado no teste "a ordem dos gatilhos nao importa").
 --      TRAVAS: o pedir (960000) ja trava a colecao de destino, a subcolecao de destino e a de ORIGEM (FOR KEY SHARE) e depois o card (FOR UPDATE) antes do INSERT; o gatilho so mexe em linhas de pedido DO MESMO CARD, e a
 --      confirmacao pela RPC trava SO a linha do pedido e nunca espera outra trava: entre as RPCs do Mural a ordem segue card -> pedido, sem ciclo. Um ciclo so aparece na MESMA classe do LIMITE CONHECIDO da 960000
 --      (ANALISE, nao medido com 2 conexoes): o Salvar do OTB que APAGA uma subcolecao ligada (de_/para_subcolecao_id, SET NULL) a um pedido ja decidido e ainda nao confirmado toma a linha desse pedido e depois grava
 --      o card; um pedir da mesma peca em andamento (card -> linha do pedido antigo) cruza em ordem inversa = 40P01, sem gravar nada (tentar de novo). A subcolecao de origem do card o pedir ja segura, e e ela a que costuma apagar.
+--      A Auditoria do gatilho so LE o card (SELECT simples, sem trava) e grava em audit_log (sem FK): nao espera o card nem cria ciclo.
 --
 -- Erros: ASCII. As 3 funcoes: DEFINER + search_path=public; _core e funcao do gatilho com EXECUTE revogado de PUBLIC, anon E authenticated (invariante 9); o wrapper: authenticated e service_role.
 -- NAO MEXE EM nenhuma funcao existente (so CREATE de funcoes novas) nem em outra tabela. Mexe SO na tabela da 960000 (colunas, 1 indice, 1 gatilho).
@@ -42,7 +48,7 @@
 --     public._mural_pedir_troca_core(uuid,uuid,uuid,text,text)    c6a1078938ee8d72b220768fff51130b
 --     public._mural_decidir_troca_core(uuid,boolean,text)         6274e4e91a4f51dd29cc20cac4849d66
 --   As 3 funcoes desta migration: cada uma tem de estar ausente OU no DEPOIS OU no NEUTRO (o texto do _down):
---     fn_mural_pedido_confirma_anterior()                         DEPOIS 971bb0f471119e5f557ca7666077a64f  NEUTRO 6445c3c04dd9edbb79352b682f773fcd
+--     fn_mural_pedido_confirma_anterior()                         DEPOIS 0ab86a0d16b9b1d22428817e06d77de3  NEUTRO 6445c3c04dd9edbb79352b682f773fcd
 --     _mural_confirmar_resultado_troca_core(uuid)                 DEPOIS b469e26f1a58678fc297c64f2a932dc7  NEUTRO 3156313661a0ae023980cb46a0154a80
 --     mural_confirmar_resultado_troca(uuid)                       DEPOIS d76509100864bdc5fa2acc47796b16e5  NEUTRO fba55bfe300bec7dec56c58e24ec3173
 -- ====================================================================================
@@ -92,7 +98,7 @@ BEGIN
   END LOOP;
   -- as 3 funcoes proprias: ausente, DEPOIS ou NEUTRO
   FOR r IN SELECT * FROM (VALUES
-      ('public.fn_mural_pedido_confirma_anterior()', '971bb0f471119e5f557ca7666077a64f', '6445c3c04dd9edbb79352b682f773fcd'),
+      ('public.fn_mural_pedido_confirma_anterior()', '0ab86a0d16b9b1d22428817e06d77de3', '6445c3c04dd9edbb79352b682f773fcd'),
       ('public._mural_confirmar_resultado_troca_core(uuid)', 'b469e26f1a58678fc297c64f2a932dc7', '3156313661a0ae023980cb46a0154a80'),
       ('public.mural_confirmar_resultado_troca(uuid)', 'd76509100864bdc5fa2acc47796b16e5', 'fba55bfe300bec7dec56c58e24ec3173')
     ) AS f(sig, depois, neutro)
@@ -108,7 +114,7 @@ END
 $guarda$;
 
 -- ======================================================================================================================================
--- 1) FUNCAO DO GATILHO: pedir uma nova troca da peca confirma sozinho o resultado anterior
+-- 1) FUNCAO DO GATILHO: pedir uma nova troca da peca confirma sozinho o resultado anterior DO MESMO PEDIDOR (e deixa 1 registro na Auditoria por pedido confirmado)
 -- ======================================================================================================================================
 CREATE OR REPLACE FUNCTION public.fn_mural_pedido_confirma_anterior()
  RETURNS trigger
@@ -116,12 +122,24 @@ CREATE OR REPLACE FUNCTION public.fn_mural_pedido_confirma_anterior()
  SECURITY DEFINER
  SET search_path TO 'public'
 AS $function$
+DECLARE
+  r record;
 BEGIN
-  -- so um pedido NOVO (pendente) confirma; mexe so em pedidos do MESMO card e loja que ja tem resultado e ainda nao foram vistos
+  -- so um pedido NOVO (pendente) confirma, e so o resultado de quem pediu antes: mesmo card, mesma loja e MESMO pedidor, ja decidido (aprovado ou recusado) e ainda nao visto; o de outra pessoa fica para ela ou para o admin
   IF NEW.status = 'pendente' THEN
-    UPDATE public.mural_pedidos_troca t
-       SET visto_em = now(), visto_por = NEW.pedido_por, visto_por_nome = NEW.pedido_por_nome
-     WHERE t.modelo_id = NEW.modelo_id AND t.tenant_id = NEW.tenant_id AND t.status IN ('aprovado', 'recusado') AND t.visto_em IS NULL;
+    FOR r IN
+      WITH u AS (
+        UPDATE public.mural_pedidos_troca t
+           SET visto_em = now(), visto_por = NEW.pedido_por, visto_por_nome = NEW.pedido_por_nome
+         WHERE t.modelo_id = NEW.modelo_id AND t.tenant_id = NEW.tenant_id AND t.pedido_por = NEW.pedido_por
+           AND t.status IN ('aprovado', 'recusado') AND t.visto_em IS NULL
+        RETURNING t.id, t.status, t.pedido_em)
+      SELECT u.id, u.status FROM u ORDER BY u.pedido_em, u.id
+    LOOP
+      -- um registro por pedido confirmado sozinho (o autor e quem faz o novo pedido)
+      PERFORM public._audit_acao('editou', 'Mural', 'mural_pedidos_troca', NEW.modelo_id, NEW.tenant_id, 'Resultado da troca de lancamento confirmado ao pedir de novo',
+        jsonb_build_object('pedido_id', r.id, 'status', r.status, 'novo_pedido', NEW.id, 'automatico', true), false);
+    END LOOP;
   END IF;
   RETURN NEW;
 END
@@ -224,7 +242,7 @@ DECLARE
   r record;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-      ('public.fn_mural_pedido_confirma_anterior()', '971bb0f471119e5f557ca7666077a64f'),
+      ('public.fn_mural_pedido_confirma_anterior()', '0ab86a0d16b9b1d22428817e06d77de3'),
       ('public._mural_confirmar_resultado_troca_core(uuid)', 'b469e26f1a58678fc297c64f2a932dc7'),
       ('public.mural_confirmar_resultado_troca(uuid)', 'd76509100864bdc5fa2acc47796b16e5')
     ) AS f(sig, depois)
