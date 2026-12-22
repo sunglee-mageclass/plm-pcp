@@ -27,7 +27,10 @@ const ehConflito = (e: unknown): boolean => ["P0409", "P0002"].includes((e as { 
 
 export function MuralAdesivoDialog({ pedido, onFechar, onExcluir }: { pedido: PedidoAdesivo; onFechar: () => void; onExcluir: (adesivo: MuralAdesivo) => void }) {
   const { salvarAdesivo } = useMuralAcoes();
-  const editando = pedido.tipo === "editar" ? pedido.adesivo : null;
+  // A FOTO de quando abriu: o `Host` passa o adesivo de AGORA (a nota já mostra a releitura), mas o que se grava parte do que a pessoa VIU. Se outra pessoa salvar com o diálogo aberto, a `rev` daqui continua a velha e o servidor
+  // responde P0409; com a `rev` nova e o texto velho ele aceitaria e apagaria a edição dela em silêncio.
+  const aoAbrir = useRef(pedido.tipo === "editar" ? pedido.adesivo : null);
+  const editando = aoAbrir.current;
   const [texto, setTexto] = useState(editando?.texto ?? "");
   const [cor, setCor] = useState<CorAdesivo>(editando?.cor ?? COR_PADRAO);
   const salvando = salvarAdesivo.isPending;

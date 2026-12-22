@@ -182,7 +182,12 @@ function QuadroComZoom({ faixas, mostrarDatas, onAbrirPeca, chavePref, seleciona
         if (r.motivo === "sem_cadastro") toast.info("Esta coleção não está cadastrada: não dá para colar adesivo nela.", { id: "mural-adesivo-aviso" });
         return;
       }
-      const mesmo = r.lugar.colecaoId === a.colecaoId && r.lugar.subcolecaoId === a.subcolecaoId && Math.abs(r.lugar.x - a.x) < 1 && Math.abs(r.lugar.y - a.y) < 1;
+      // o servidor só muda o adesivo DENTRO da coleção dele (subcoleção ↔ faixa): outra coleção seria recusada, então nem pede
+      if (r.lugar.colecaoId !== a.colecaoId) {
+        toast.info("O adesivo fica na coleção em que foi colado: arraste-o só dentro dela.", { id: "mural-adesivo-aviso" });
+        return;
+      }
+      const mesmo = r.lugar.subcolecaoId === a.subcolecaoId && Math.abs(r.lugar.x - a.x) < 1 && Math.abs(r.lugar.y - a.y) < 1;
       if (!mesmo) adesivosRef.current.aoMover(a, r.lugar);
     },
   }), []);
