@@ -5,12 +5,13 @@
 // sobre as linhas e fatiando por `range` — assim o teste vê o que a consulta realmente pediria ao banco.
 import { describe, it, expect } from "vitest";
 import {
-  COLUNAS_MURAL, buscarMural, montarEntradaMural, opcoesDeColecao,
+  COLUNAS_MURAL, COLUNAS_PEDIDO_TROCA, buscarMural, montarEntradaMural, opcoesDeColecao,
   type BrutoMural, type ClienteMural, type LinhaModeloMural, type LinhaSubcolecaoMural,
 } from "@/lib/mural/consulta";
 import { EMBED_COLECAO } from "@/lib/colecao-rotulo";
 import { LANCAMENTOS_PADRAO } from "@/lib/lancamentos-opcoes";
 import { organizarMural } from "@/lib/mural/organizar";
+import { pedidosPorModelo } from "@/lib/mural/troca";
 
 // ───────────────────────────── cliente falso ─────────────────────────────
 type Linha = Record<string, unknown>;
@@ -28,6 +29,7 @@ function clienteFalso(dados: Record<string, Linha[]>, falhas: Record<string, Fal
       select(s: string) { c.select = s; return b; },
       in(col: string, v: unknown[]) { c.filtros.push(["in", col, v]); return b; },
       is(col: string, v: unknown) { c.filtros.push(["is", col, v]); return b; },
+      eq(col: string, v: unknown) { c.filtros.push(["eq", col, v]); return b; },
       order(col: string) { c.ordens.push(col); return b; },
       range(de: number, ate: number) { c.range = [de, ate]; return b; },
       then(ok: (v: unknown) => unknown, ko: (e: unknown) => unknown) {
@@ -35,7 +37,7 @@ function clienteFalso(dados: Record<string, Linha[]>, falhas: Record<string, Fal
         if (falha) return Promise.resolve({ data: null, error: falha }).then(ok, ko);
         let rows = dados[tabela] ?? [];
         for (const [op, col, v] of c.filtros) {
-          rows = rows.filter((r) => (op === "in" ? (v as unknown[]).includes(r[col]) : r[col] == null));
+          rows = rows.filter((r) => (op === "in" ? (v as unknown[]).includes(r[col]) : op === "eq" ? r[col] === v : r[col] == null));
         }
         if (c.range) rows = rows.slice(c.range[0], c.range[1] + 1);
         return Promise.resolve({ data: rows, error: null }).then(ok, ko);
@@ -66,7 +68,7 @@ function subcolecao(o: Partial<LinhaSubcolecaoMural> & { id: string }): LinhaSub
 function bruto(o: Partial<BrutoMural> = {}): BrutoMural {
   return {
     colecoes: [{ id: "c1", nome: "FALL 27", tipo: "poder_venda" }], textos: [], subcolecoes: [], semanasSoltas: [],
-    modelos: [], artigos: [], lancamentos: [], ...o,
+    modelos: [], artigos: [], lancamentos: [], pedidos: [], ...o,
   };
 }
 
@@ -463,13 +465,13 @@ describe("buscarMural", () => {
     const { cliente, chamadas } = clienteFalso({});
     const r = await buscarMural(cliente, { colecaoIds: [], textos: ["  "] });
     expect(chamadas).toEqual([]);
-    expect(r).toMatchObject({ colecoes: [], modelos: [], subcolecoes: [], semanasSoltas: [], artigos: [], textos: [] });
+    expect(r).toMatchObject({ colecoes: [], modelos: [], subcolecoes: [], semanasSoltas: [], artigos: [], textos: [], pedidos: [] });
   });
 
   it("erro em qualquer consulta é lançado (não vira lista vazia)", async () => {
     const todas = clienteFalso({}, {
       colecoes: { message: "x" }, colecao_subcolecoes: { message: "x" }, colecao_semanas: { message: "x" },
-      modelos: { message: "x" }, artigos: { message: "x" }, lancamento_opcoes: { message: "x" },
+      modelos: { message: "x" }, artigos: { message: "x" }, lancamento_opcoes: { message: "x" }, mural_pedidos_troca: { message: "x" },
     });
     await expect(buscarMural(todas.cliente, { colecaoIds: ["x"], textos: [] })).rejects.toBeTruthy();
 
@@ -478,13 +480,51 @@ describe("buscarMural", () => {
       modelos: [modelo({ id: "m1", modelo_tecidos: [{ artigo_id: "art-1", numero: 1, tipo: "tecido" }] }) as unknown as Linha],
       artigos: [{ id: "art-1", nome: "Algodão" }],
     };
-    for (const tabela of ["colecoes", "colecao_subcolecoes", "colecao_semanas", "modelos", "artigos", "lancamento_opcoes"]) {
+    for (const tabela of ["colecoes", "colecao_subcolecoes", "colecao_semanas", "modelos", "artigos", "lancamento_opcoes", "mural_pedidos_troca"]) {
       const { cliente } = clienteFalso(dados, { [tabela]: { message: `falha em ${tabela}` } });
       await expect(buscarMural(cliente, FILTRO), tabela).rejects.toMatchObject({ message: `falha em ${tabela}` });
     }
     // idem na leitura dos cards só-texto
     const { cliente } = clienteFalso({}, { modelos: { message: "falha texto" } });
     await expect(buscarMural(cliente, { colecaoIds: [], textos: ["Verão 26"] })).rejects.toMatchObject({ message: "falha texto" });
+  });
+
+  it("pedidos de troca: lê só os PENDENTES da loja inteira (não só das coleções do filtro), ordem estável por id, e devolve por modelo_id", async () => {
+    const linha = (id: string, modelo: string, status: string, over: Record<string, unknown> = {}) => ({
+      id, modelo_id: modelo, de_colecao_nome: "FALL 27", de_subcolecao_nome: "A", de_semana: "1",
+      para_colecao_id: "c1", para_colecao_nome: "FALL 27", para_subcolecao_id: "sB", para_subcolecao_nome: "B", para_semana: "2",
+      motivo: null, status, pedido_por: "u1", pedido_por_nome: "Ana", pedido_em: "2026-12-22T10:00:00+00:00",
+      decidido_por_nome: null, decidido_em: null, motivo_decisao: null, ...over,
+    });
+    const { cliente, chamadas } = clienteFalso({
+      colecoes: [{ id: "c1", nome: "FALL 27", tipo: "poder_venda" }],
+      mural_pedidos_troca: [
+        linha("p1", "k1", "pendente"),
+        linha("p2", "k2", "aprovado"),
+        linha("p3", "k3", "pendente", { de_colecao_nome: "OUTRA COLEÇÃO" }),   // card de coleção que o filtro não tem: o pedido vem do mesmo jeito
+        linha("p4", "k4", "cancelado"), linha("p5", "k5", "recusado"),
+      ],
+    });
+    const r = await buscarMural(cliente, FILTRO);
+    const q = chamadas.find((c) => c.tabela === "mural_pedidos_troca")!;
+    expect(q.select).toBe(COLUNAS_PEDIDO_TROCA);
+    expect(q.filtros).toEqual([["eq", "status", "pendente"]]);   // sem filtro de coleção: "todas da loja"
+    expect(q.ordens.at(-1)).toBe("id");
+    expect(q.range).toEqual([0, 999]);
+    expect(r.pedidos.map((p) => p.id)).toEqual(["p1", "p3"]);
+    const porModelo = pedidosPorModelo(r.pedidos);
+    expect(Object.keys(porModelo)).toEqual(["k1", "k3"]);
+    expect(porModelo.k1).toMatchObject({ id: "p1", modeloId: "k1", status: "pendente", pedidoPorNome: "Ana", para: { colecaoId: "c1", subcolecaoId: "sB", semana: "2" } });
+    expect(porModelo.k3.de.colecao).toBe("OUTRA COLEÇÃO");
+  });
+
+  it("pedidos de troca: o select traz os nomes das colunas do próprio pedido (sem embed), e sem pedido o quadro vem com lista vazia", async () => {
+    expect(COLUNAS_PEDIDO_TROCA).toBe(
+      "id, modelo_id, de_colecao_nome, de_subcolecao_nome, de_semana, para_colecao_id, para_colecao_nome, para_subcolecao_id, para_subcolecao_nome, para_semana, " +
+      "motivo, status, pedido_por, pedido_por_nome, pedido_em, decidido_por_nome, decidido_em, motivo_decisao",
+    );
+    const { cliente } = clienteFalso({ colecoes: [{ id: "c1", nome: "FALL 27", tipo: "poder_venda" }] });
+    expect((await buscarMural(cliente, FILTRO)).pedidos).toEqual([]);
   });
 
   it("lancamento_opcoes ausente no banco (42P01) = padrão 1..5; outro erro sobe", async () => {

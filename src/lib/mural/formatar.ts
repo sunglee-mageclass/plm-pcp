@@ -50,6 +50,14 @@ export function dataBrLocal(instante: string | null | undefined): string | null 
   return `${dois(d.getDate())}/${dois(d.getMonth() + 1)}/${d.getFullYear()}`;
 }
 
+/** `timestamptz` → `dd/mm/aaaa hh:mm` no fuso LOCAL de quem olha (o painel mostra assim quando o pedido de troca foi feito); vazio, nulo ou torto → null. */
+export function dataHoraBrLocal(instante: string | null | undefined): string | null {
+  const dia = dataBrLocal(instante);
+  if (!dia) return null;
+  const d = new Date((instante ?? "").trim());
+  return `${dia} ${dois(d.getHours())}:${dois(d.getMinutes())}`;
+}
+
 export type RotuloFonteFoto = "modelo" | "croqui" | "desenho técnico" | "referência";
 
 const aparado = (v: unknown): string => (typeof v === "string" ? v.trim() : "");

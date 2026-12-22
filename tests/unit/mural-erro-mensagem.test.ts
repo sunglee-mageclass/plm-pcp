@@ -1,0 +1,69 @@
+// Mural — Task 15: os textos de recusa do banco (`mural_troca_*`, `mural_sem_permissao_autor`, `nao_encontrado: mural_pedido`) em PT-BR.
+// O banco manda ASCII (`P0001`/`42501`/`P0002`; o PostgREST devolve P0002 como 500 e o texto com acento sumiria); a tela traduz em `erro-mensagem.ts`.
+// `mensagemMural` é chamada de dentro de `mensagemErro`, ANTES dos ramos genéricos (o 42501 sem texto próprio e o "P0001 já vem em PT").
+import { describe, it, expect } from "vitest";
+import { TEXTOS_NAO_ENCONTRADO, mensagemErro, mensagemMural } from "@/lib/erro-mensagem";
+import { AVISO_PEGA } from "@/lib/mural/troca";
+
+const erro = (code: string, message: string) => ({ code, message });
+
+describe("mensagemMural", () => {
+  it("traduz os codigos de troca do Mural", () => {
+    expect(mensagemMural("P0001", "mural_troca_integracao")).toBe("Esta peça já foi enviada à Integração. Desfaça o envio antes de pedir a troca.");
+    expect(mensagemMural("P0001", "mural_troca_pendente_existe")).toBe("Esta peça já tem um pedido de troca esperando as estilistas.");
+    expect(mensagemMural("P0001", "mural_troca_card_mudou")).toBe("O card mudou desde o pedido. Peça a troca de novo.");
+    expect(mensagemMural("P0001", "mural_troca_destino_invalido")).toBe("O lançamento de destino não existe mais. Peça a troca de novo.");
+    expect(mensagemMural("P0001", "mural_troca_lacrado")).toBe(AVISO_PEGA.lacrada);
+    expect(mensagemMural("P0001", "mural_troca_lancado")).toBe(AVISO_PEGA.lancada);
+    expect(mensagemMural("42501", "mural_sem_permissao_autor")).toBe("Só quem criou (ou um administrador) pode fazer isso.");
+    expect(mensagemMural("P0001", "outro_erro")).toBeNull();
+  });
+
+  it("os 3 códigos que o teste acima não fixa também têm texto", () => {
+    expect(mensagemMural("P0001", "mural_troca_destino_igual")).toBe("A peça já está nesse lançamento.");
+    expect(mensagemMural("P0001", "mural_troca_ja_decidida")).toBe("Este pedido já foi decidido ou cancelado. Atualize o Mural.");
+    expect(mensagemMural("P0001", "mural_troca_motivo_obrigatorio")).toBe("Escreva o motivo da recusa.");
+  });
+
+  it("casa pelo começo do texto (com ou sem detalhe depois), e só com o código certo do banco", () => {
+    expect(mensagemMural("P0001", "  mural_troca_lacrado: detalhe  ")).toBe(AVISO_PEGA.lacrada);
+    expect(mensagemMural("P0001", "mural_troca_lacrado_outra_coisa")).toBeNull();   // prefixo de outro código: não é o mesmo código
+    expect(mensagemMural("23505", "mural_troca_lacrado")).toBeNull();
+    expect(mensagemMural("P0001", "mural_sem_permissao_autor")).toBeNull();         // o 42501 é do 42501
+    expect(mensagemMural("42501", "mural_troca_lacrado")).toBeNull();
+    expect(mensagemMural("P0001", "")).toBeNull();
+  });
+
+  it("todo texto sai em PT-BR (com acento) e nenhum devolve o código cru", () => {
+    for (const c of ["card_mudou", "destino_igual", "destino_invalido", "integracao", "ja_decidida", "lacrado", "lancado", "motivo_obrigatorio", "pendente_existe"]) {
+      const t = mensagemMural("P0001", `mural_troca_${c}`);
+      expect(t, c).not.toBeNull();
+      expect(t, c).not.toContain("mural_");
+      expect(t, c).toMatch(/[ãáâéêíóôõúç]|\s/);
+    }
+  });
+});
+
+describe("mensagemErro (Mural)", () => {
+  it("mensagemErro usa mensagemMural e o P0002 do pedido tem texto", () => {
+    expect(mensagemErro(erro("P0001", "mural_troca_lacrado"))).toBe(AVISO_PEGA.lacrada);
+    expect(mensagemErro(erro("P0001", "mural_troca_pendente_existe"))).toBe("Esta peça já tem um pedido de troca esperando as estilistas.");
+    expect(mensagemErro(erro("P0001", "mural_troca_motivo_obrigatorio"))).toBe("Escreva o motivo da recusa.");
+    // 42501 com texto PRÓPRIO: sem isso cairia no "Você não tem permissão" genérico e esconderia o motivo (só o autor ou o admin cancela)
+    expect(mensagemErro(erro("42501", "mural_sem_permissao_autor"))).toBe("Só quem criou (ou um administrador) pode fazer isso.");
+    expect(mensagemErro(erro("P0002", "nao_encontrado: mural_pedido"))).toBe("Este pedido de troca não existe mais. Atualize o Mural.");
+    expect(TEXTOS_NAO_ENCONTRADO.mural_pedido).toBe("Este pedido de troca não existe mais. Atualize o Mural.");
+  });
+
+  it("o card que sumiu (P0002 'modelo') segue com o texto de antes, e o erro de outra tela não vira texto do Mural", () => {
+    expect(mensagemErro(erro("P0002", "nao_encontrado: modelo"))).toBe(TEXTOS_NAO_ENCONTRADO.modelo);
+    expect(mensagemErro(erro("P0001", "Informe a Data de Lançamento."))).toBe("Informe a Data de Lançamento.");
+    expect(mensagemErro(erro("P0001", "mural_outra_coisa"), "Erro ao pedir a troca.")).not.toContain("esperando as estilistas");
+  });
+
+  it("uma recusa do Mural nunca vira o texto genérico da Integração/estoque (precedência)", () => {
+    for (const c of ["card_mudou", "destino_igual", "destino_invalido", "integracao", "ja_decidida", "lacrado", "lancado", "motivo_obrigatorio", "pendente_existe"]) {
+      expect(mensagemErro(erro("P0001", `mural_troca_${c}`)), c).toBe(mensagemMural("P0001", `mural_troca_${c}`));
+    }
+  });
+});

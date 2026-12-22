@@ -95,6 +95,8 @@ describe("realtime-invalidation-map: tabelas", () => {
         "enderecamento_tecido",
         "variantes_etiqueta",
         "variantes_aviamento",
+        // Mural em Estilo & Engenharia (Parte 3) — os pedidos de troca de lançamento
+        "mural_pedidos_troca",
       ].sort(),
     );
   });
@@ -326,5 +328,13 @@ describe("realtime-invalidation-map: Onda 1 Task 2 (tabelas-filha das telas parc
     expect(matchesTable("colecoes", chave)).toBe(true);
     expect(matchesTable("artigos", chave)).toBe(true); // a fila do quadro mostra `artigos.nome`
     expect(matchesTable("empresas", chave)).toBe(false);
+  });
+
+  it("Mural: um pedido de troca criado, cancelado ou decidido por outra pessoa refaz o quadro (borda vermelha) ao vivo", () => {
+    const chave = ["mural-dados", "loja-1", ["c1"], []];
+    expect(matchesTable("mural_pedidos_troca", chave)).toBe(true);
+    expect(matchesTable("mural_pedidos_troca", ["mural-dados", "opcoes", "loja-1"])).toBe(true);   // as opções do filtro leem o mesmo token (refazer a mais é inofensivo)
+    expect(matchesTable("mural_pedidos_troca", ["modelos-planejamento"])).toBe(false);
+    expect(matchesTable("mural_pedidos_troca", ["os-tecido"])).toBe(false);
   });
 });

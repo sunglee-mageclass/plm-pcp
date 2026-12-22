@@ -30,8 +30,14 @@ const modeloBruto = (id: string, extra: Record<string, unknown> = {}) => ({
 });
 const BRUTO: BrutoMural = {
   colecoes: [{ id: "c1", nome: "FALL 27", tipo: "poder_venda" }], textos: [], subcolecoes: [], semanasSoltas: [],
-  modelos: [modeloBruto("ok"), modeloBruto("rep", { status_desenvolvimento: "reprovado" })] as any, artigos: [], lancamentos: [],
+  modelos: [modeloBruto("ok"), modeloBruto("rep", { status_desenvolvimento: "reprovado" })] as any, artigos: [], lancamentos: [], pedidos: [],
 };
+const pedido = (id: string, modeloId: string) => ({
+  id, modeloId, de: { colecao: "FALL 27", subcolecao: "A", semana: "1" },
+  para: { colecaoId: "c1", colecao: "FALL 27", subcolecaoId: "sB", subcolecao: "B", semana: "2" },
+  motivo: null, status: "pendente" as const, pedidoPor: "u1", pedidoPorNome: "Ana", pedidoEm: "2026-12-22T10:00:00+00:00",
+  decididoPorNome: null, decididoEm: null, motivoDecisao: null,
+});
 
 type Filtro = { colecaoIds: string[]; textos: string[] };
 function montar(filtroInicial: Filtro, reprovadosInicial = false, vistaInicial?: string) {
@@ -119,6 +125,34 @@ describe("useMuralDados", () => {
     expect(so(h.saida.atual)).toEqual(["ok", "rep"]);
     expect(h.saida.atual.entrada!.mostrarReprovados).toBe(true);
     expect(buscarMural).toHaveBeenCalledTimes(1); // não releu
+    h.desmontar();
+  });
+
+  it("pedidosPendentes: {} (sempre o MESMO objeto) enquanto não carregou; depois, os pedidos pendentes por modelo_id — alternar reprovados NÃO refaz o objeto", async () => {
+    buscarMural.mockResolvedValue({ ...BRUTO, pedidos: [pedido("p1", "ok"), pedido("p2", "rep")] });
+    const h = montar({ colecaoIds: ["c1"], textos: [] });
+    const vazio = h.saida.atual.pedidosPendentes;
+    expect(vazio).toEqual({});
+    await h.esperar(() => h.saida.atual.entrada !== null);
+    const lidos = h.saida.atual.pedidosPendentes;
+    expect(Object.keys(lidos).sort()).toEqual(["ok", "rep"]);
+    expect(lidos.ok).toMatchObject({ id: "p1", modeloId: "ok", status: "pendente" });
+    h.mudar({ reprovados: true });
+    expect(h.saida.atual.pedidosPendentes).toBe(lidos);   // o mesmo objeto: o contexto do quadro não muda à toa
+    h.desmontar();
+
+    // sem filtro (nada lido): o MESMO {} de antes (referência estável entre montagens)
+    const h2 = montar({ colecaoIds: [], textos: [] });
+    expect(h2.saida.atual.pedidosPendentes).toBe(vazio);
+    h2.desmontar();
+  });
+
+  it("cache no formato antigo (sem `pedidos`, como o do HMR da prévia) não derruba o quadro: vale {}", async () => {
+    const { pedidos: _fora, ...antigo } = BRUTO;
+    buscarMural.mockResolvedValue(antigo);
+    const h = montar({ colecaoIds: ["c1"], textos: [] });
+    await h.esperar(() => h.saida.atual.entrada !== null);
+    expect(h.saida.atual.pedidosPendentes).toEqual({});
     h.desmontar();
   });
 

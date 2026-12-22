@@ -77,6 +77,8 @@ export const REALTIME_INVALIDATION_TABLES = [
   "enderecamento_tecido",
   "variantes_etiqueta",
   "variantes_aviamento",
+  // Mural em Estilo & Engenharia (Parte 3) — pedidos de troca de lançamento: criar, cancelar ou decidir (outra pessoa) refaz o quadro (borda vermelha da peça).
+  "mural_pedidos_troca",
 ] as const;
 
 export type RealtimeTable = (typeof REALTIME_INVALIDATION_TABLES)[number];
@@ -110,6 +112,7 @@ export const BUSINESS_TABLES = [
   "enderecamento_tecido",
   "variantes_etiqueta",
   "variantes_aviamento",
+  "mural_pedidos_troca",
 ] as const;
 export type BusinessTable = (typeof BUSINESS_TABLES)[number];
 type TaxonomyTable = Exclude<RealtimeTable, "tenant_config" | BusinessTable>;
@@ -236,6 +239,8 @@ export const BUSINESS_KEY_TOKENS: Record<BusinessTable, readonly string[]> = {
   // "mural-dados": o quadro do Mural lê `colecoes` (nome/tipo da faixa). Só isso: as subcoleções e os lançamentos moram em `colecao_subcolecoes`/`colecao_semanas`,
   // que ESTE mapa não observa (mexer neles em outra aba só aparece no quadro no refetch de foco/recarga).
   colecoes: ["plan-tecido-colecoes", "plan-tecido-previa", "plan-tecido-estoque-extra", "otb-colecoes", "mural-dados"],
+  // "mural-dados": o quadro do Mural lê os pedidos de troca PENDENTES (a borda vermelha da peça); pedir, cancelar ou decidir em outra aba/pessoa refaz o quadro ao vivo.
+  mural_pedidos_troca: ["mural-dados"],
   producao_terceirizados: ["producao-terc-list", "producao-terc-mo-resumo"],
   // Lançamentos também depende do CQ (prontos-para-lançar) → invalida seus cards quando o CQ muda.
   controle_qualidade: ["producao-cq-list", "lancamentos-cards"],

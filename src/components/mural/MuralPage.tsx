@@ -1,11 +1,15 @@
 // Mural em Estilo & Engenharia: a coleção "na parede" (peças por lançamento e tecido). Casca da página (Task 1) + o QUADRO (Task 4): cabeçalho com o filtro de coleção
 // e os interruptores, e as faixas › painéis › lançamentos › filas › peças, numa janela com zoom e arrastar (Task 5; a vista é guardada por pessoa e por conjunto de coleções).
-// Clicar numa peça abre o painel lateral (Task 6; só leitura); "Aprovações" fica "Em construção" até a Task 16.
-// Sem permissão própria: quem vê o Planejamento de Produto vê o Mural (a rota usa `criacao_planejamento`).
+// Clicar numa peça abre o painel lateral (Task 6); quem edita o Planejamento ganha nele a área "Mover para outro lançamento" (Task 15: pedido de troca, com a borda vermelha na peça que tem
+// pedido pendente); "Aprovações" fica "Em construção" até a Task 16.
+// Sem permissão própria para VER: quem vê o Planejamento de Produto vê o Mural (a rota usa `criacao_planejamento`); pedir a troca exige editá-lo; aprovar/recusar é a seção "Aprovar troca de lançamento".
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { MuralCabecalho } from "@/components/mural/MuralCabecalho";
 import { MuralPecaSheet } from "@/components/mural/MuralPecaSheet";
 import { MuralQuadro, type EstadoQuadro } from "@/components/mural/MuralQuadro";
+import { MuralTrocaArea } from "@/components/mural/MuralTrocaArea";
+import { MuralTrocaContext, type MuralTroca } from "@/components/mural/mural-troca-contexto";
+import { useReadOnly } from "@/components/RequirePermission";
 import { Breadcrumb } from "@/components/shared/Breadcrumb";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -14,6 +18,7 @@ import { useMuralDados } from "@/hooks/useMuralDados";
 import { useUserPref } from "@/hooks/useUiPrefs";
 import { filtroComTodas } from "@/lib/mural/filtro";
 import type { MuralCard } from "@/lib/mural/tipos";
+import { destinosDeTroca } from "@/lib/mural/troca";
 import { chaveDaVista } from "@/lib/mural/vista";
 
 export type AbaMural = "quadro" | "aprovacoes";
@@ -41,6 +46,12 @@ function AbaQuadro() {
   const abrirPeca = useCallback((card: MuralCard) => setAbertaId(card.id), []);
   const fecharPeca = useCallback(() => setAbertaId(null), []);
   const entrada = dados.entrada;
+  // Pedido de troca de lançamento (Parte 3): o quadro só precisa saber QUAIS peças têm pedido pendente (borda vermelha) e se quem olha pode pedir; o `value` é estável (`useMemo` sobre
+  // referências estáveis) para não redesenhar as ~300 peças à toa. Quem só vê o Planejamento não pede (nem monta a área do painel).
+  const podePedir = !useReadOnly();
+  const pedidosPendentes = dados.pedidosPendentes;
+  const trocaNoQuadro = useMemo<MuralTroca>(() => ({ pendentes: new Set(Object.keys(pedidosPendentes)), podePedir }), [pedidosPendentes, podePedir]);
+  const destinos = useMemo(() => destinosDeTroca(dados.faixas), [dados.faixas]);
   const aberta = useMemo(() => (abertaId && entrada ? entrada.cards.find((c) => c.id === abertaId) ?? null : null), [abertaId, entrada]);
   useEffect(() => { if (abertaId && entrada && !aberta) setAbertaId(null); }, [abertaId, entrada, aberta]);
 
@@ -70,8 +81,17 @@ function AbaQuadro() {
         mostrarReprovados={mostrarReprovados}
         onMostrarReprovados={setMostrarReprovados}
       />
-      <MuralQuadro estado={estado} faixas={dados.faixas} mostrarDatas={mostrarDatas} chavePref={chaveVista} onAbrirPeca={abrirPeca} selecionadaId={aberta?.id ?? null} onTentarDeNovo={tentarDeNovo} />
-      {entrada && <MuralPecaSheet card={aberta} entrada={entrada} onFechar={fecharPeca} />}
+      <MuralTrocaContext.Provider value={trocaNoQuadro}>
+        <MuralQuadro estado={estado} faixas={dados.faixas} mostrarDatas={mostrarDatas} chavePref={chaveVista} onAbrirPeca={abrirPeca} selecionadaId={aberta?.id ?? null} onTentarDeNovo={tentarDeNovo} />
+      </MuralTrocaContext.Provider>
+      {entrada && (
+        <MuralPecaSheet
+          card={aberta}
+          entrada={entrada}
+          onFechar={fecharPeca}
+          rodape={podePedir && aberta ? <MuralTrocaArea card={aberta} pedido={pedidosPendentes[aberta.id] ?? null} destinos={destinos} lancamentos={entrada.lancamentos} /> : undefined}
+        />
+      )}
     </div>
   );
 }

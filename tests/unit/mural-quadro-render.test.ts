@@ -16,7 +16,7 @@ import type { EntradaMural, FaixaMural, MuralCard, MuralColecao, MuralSubcolecao
 // ───────────────────────── mocks ─────────────────────────
 const m = vi.hoisted(() => ({
   assinadas: [] as Array<[string | null | undefined, string | undefined]>,
-  dados: { faixas: [] as unknown[], entrada: null as unknown, carregando: false, erro: false, tentarDeNovo: () => {} },
+  dados: { faixas: [] as unknown[], entrada: null as unknown, carregando: false, erro: false, tentarDeNovo: () => {}, pedidosPendentes: {} as Record<string, unknown> },
   chamadasDados: [] as Array<[unknown, boolean, unknown]>,
   colecoes: { opcoes: null as unknown, carregando: false, erro: false, tentarDeNovo: () => {} },
   pref: { valor: [] as string[], gravacoes: [] as string[][], chamadas: [] as string[][] },

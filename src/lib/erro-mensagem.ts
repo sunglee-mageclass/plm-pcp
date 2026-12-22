@@ -20,6 +20,7 @@ import { MSG_NCM_INVALIDO } from "@/lib/ncm";
 import { mensagemCodigoSku } from "@/lib/codigo-sku-auto";
 import { mensagemTonalidade } from "@/lib/tonalidade";
 import { RespostaAuditoriaInvalida } from "@/lib/auditoria/leitor";
+import { AVISO_PEGA } from "@/lib/mural/troca";
 import { MOTIVO_LACRADO_SEM_PERMISSAO, textoCardLacradoNaoExclui, textoGradeLacrada, textoLacradoNaoExcluiOc, textoLacradoNaoSaiDaOc, textoPedidoDifere, textoPedidoLacrado } from "@/lib/lacrado";
 
 /** Texto ÚNICO de sessão expirada no app (JWT expirado do PostgREST, padrão "jwt" em inglês e a sessão ausente
@@ -631,6 +632,8 @@ export const TEXTOS_NAO_ENCONTRADO: Record<string, string> = {
   item: "Este produto não está mais nesta OC (outra pessoa pode tê-lo tirado). Recarregue a tela.",
   // [Explosão RPC única] `salvar_explosao` devolve `nao_encontrado: cad` quando o CAD sumiu entre abrir a tela e salvar/enviar.
   cad: "Este CAD não existe mais (outra pessoa pode tê-lo excluído). Recarregue a tela.",
+  // [Mural, Parte 3] `mural_cancelar_troca`/`mural_decidir_troca` devolvem `nao_encontrado: mural_pedido` quando o pedido sumiu (a loja o apagou ou ele é de outra loja).
+  mural_pedido: "Este pedido de troca não existe mais. Atualize o Mural.",
 };
 export const TEXTO_OC_NUMERO_DUPLICADO = "Já existe uma OC com esse número nesta loja. Escolha outro número ou deixe em branco para gerar automaticamente.";
 export const TEXTO_NAO_ENCONTRADO_GENERICO = "Este registro não existe mais (outra pessoa pode tê-lo excluído). Recarregue a tela.";
@@ -992,6 +995,29 @@ export function textoLancamentoEmUso(n: number | null): string {
   const quem = n == null ? "" : n === 1 ? " (1 ocorrência)" : ` (${n} ocorrências)`;
   return `Este lançamento está em uso${quem} e não pode ser removido. Troque o lançamento desses registros antes (ou apenas renomeie).`;
 }
+// Mural em Estilo & Engenharia (Parte 3; migration 20261231960000): prefixos ASCII das RPCs `mural_pedir_troca`/`mural_cancelar_troca`/`mural_decidir_troca` (P0001, e 42501 para
+// `mural_sem_permissao_autor`) → texto PT. Casa pelo começo do texto e SÓ no código do banco certo (um `P0001` nunca ganha o texto do 42501, nem o contrário); código que não é do Mural = null.
+// Os 3 avisos da peça (`lacrado`, `lancado`, `pendente_existe`) são os MESMOS da área do painel (`AVISO_PEGA`): a tela e o servidor falam igual.
+export const MENSAGENS_MURAL_P0001: Record<string, string> = {
+  mural_troca_lacrado: AVISO_PEGA.lacrada,
+  mural_troca_lancado: AVISO_PEGA.lancada,
+  mural_troca_pendente_existe: AVISO_PEGA.pendente,
+  mural_troca_integracao: "Esta peça já foi enviada à Integração. Desfaça o envio antes de pedir a troca.",
+  mural_troca_card_mudou: "O card mudou desde o pedido. Peça a troca de novo.",
+  mural_troca_destino_invalido: "O lançamento de destino não existe mais. Peça a troca de novo.",
+  mural_troca_destino_igual: "A peça já está nesse lançamento.",
+  mural_troca_ja_decidida: "Este pedido já foi decidido ou cancelado. Atualize o Mural.",
+  mural_troca_motivo_obrigatorio: "Escreva o motivo da recusa.",
+};
+const TEXTO_MURAL_SEM_PERMISSAO_AUTOR = "Só quem criou (ou um administrador) pode fazer isso.";
+export function mensagemMural(code: string, msg: string): string | null {
+  const codigo = /^(mural_[a-z_]+)\b/.exec(msg.trim())?.[1];
+  if (!codigo) return null;
+  if (code === "42501") return codigo === "mural_sem_permissao_autor" ? TEXTO_MURAL_SEM_PERMISSAO_AUTOR : null;
+  if (code !== "P0001") return null;
+  return Object.prototype.hasOwnProperty.call(MENSAGENS_MURAL_P0001, codigo) ? MENSAGENS_MURAL_P0001[codigo] : null;
+}
+
 export function mensagemLancamentos(code: string, msg: string): string | null {
   if (code !== "P0001") return null;
   const m = /^(lancamento_[a-z_]+)\b:?\s*(.*)$/s.exec(msg.trim());
@@ -1199,6 +1225,10 @@ export function mensagemErro(e: unknown, fallback?: string): string {
   if (code === "P0001" && msg.startsWith(PREFIXO_ETAPA_SEM_COTACAO)) return TEXTO_ETAPA_SEM_COTACAO; // P-207 A (L8)
   const versao = mensagemVersao(code, msg);
   if (versao) return versao;
+
+  // Mural (Parte 3): `mural_troca_*` (P0001) e `mural_sem_permissao_autor` (42501) → texto PT, ANTES dos ramos genéricos (o 42501 sem texto próprio e o "P0001 já vem em PT").
+  const mural = mensagemMural(code, msg);
+  if (mural) return mural;
 
   // Auditoria global + troca de acesso (`auditoria_*`, `acesso_*`, `sem_permissao_ver: auditoria`): casa pelo começo do texto, com ou sem código,
   // e guarda a nota depois do " — ". ANTES do `mensagemSegS3` (texto genérico de estoque) e do ramo "P0001 = já em PT".

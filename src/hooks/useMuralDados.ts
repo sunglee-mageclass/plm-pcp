@@ -5,6 +5,7 @@ import { useActiveTenant } from "@/hooks/useActiveTenantId";
 import { buscarMural, montarEntradaMural, type ClienteMural, type FiltroMural } from "@/lib/mural/consulta";
 import { organizarMural } from "@/lib/mural/organizar";
 import type { EntradaMural, FaixaMural } from "@/lib/mural/tipos";
+import { SEM_PEDIDOS, pedidosPorModelo, type PedidoTroca } from "@/lib/mural/troca";
 
 /**
  * queryKey ÚNICA da leitura do Mural (o token `"mural-dados"` está em `BUSINESS_KEY_TOKENS` de `modelos` e `colecoes`: outra pessoa salvar um card
@@ -19,6 +20,11 @@ export type MuralDados = {
   faixas: FaixaMural[];
   /** O que alimentou o quadro (cards, subcoleções, artigos, lançamentos). `null` = ainda não há dado desta seleção. */
   entrada: EntradaMural | null;
+  /**
+   * Os pedidos de troca de lançamento PENDENTES da loja, por `modelo_id` do card (a peça com pedido ganha a borda vermelha). Fica FORA da `EntradaMural`. `{}` enquanto não carregou (sempre
+   * o MESMO objeto) e a referência só muda quando a leitura muda: o contexto do quadro depende dela. Nunca quer dizer "sem pedidos" sozinho: vale junto de `entrada !== null`.
+   */
+  pedidosPendentes: Readonly<Record<string, PedidoTroca>>;
   /** 1ª carga em andamento (loja ainda resolvendo OU leitura sem dado). Sem filtro, não há o que carregar: `false`. */
   carregando: boolean;
   /** A 1ª carga falhou (sem dado anterior): a tela mostra o erro + "Tentar de novo", nunca um quadro vazio. Falha de REFETCH mantém o último quadro bom. */
@@ -61,6 +67,10 @@ export function useMuralDados(filtro: FiltroMural, mostrarReprovados: boolean, m
   const entrada = useMemo<EntradaMural | null>(() => (dado ? montarEntradaMural(dado, mostrarReprovados) : null), [dado, mostrarReprovados]);
   const faixas = useMemo<FaixaMural[]>(() => (entrada ? organizarMural(entrada) : []), [entrada]);
 
+  // Os pedidos pendentes por card. `dado.pedidos` pode faltar num cache no formato antigo (a prévia recarrega este arquivo por HMR sem refazer o cache do TanStack): vale `{}` até a próxima leitura.
+  const pedidos = dado?.pedidos;
+  const pedidosPendentes = useMemo<Readonly<Record<string, PedidoTroca>>>(() => (pedidos ? pedidosPorModelo(pedidos) : SEM_PEDIDOS), [pedidos]);
+
   // `errorUpdateCount > 0` (e não `isError`): durante o "Tentar de novo" o status volta a "pending" (sem dado), mas o erro NÃO some da tela.
   const falhouALeitura = habilitado && dado === undefined && q.errorUpdateCount > 0;
   const erro = loja.erro || falhouALeitura;
@@ -74,5 +84,5 @@ export function useMuralDados(filtro: FiltroMural, mostrarReprovados: boolean, m
     else void refetch();
   }, [loja.erro, tentarDeNovoLoja, refetch]);
 
-  return { faixas, entrada, carregando, erro, tentarDeNovo };
+  return { faixas, entrada, pedidosPendentes, carregando, erro, tentarDeNovo };
 }

@@ -21,9 +21,9 @@ describe("preco-permissao — chaves próprias, independentes de custos", () => 
     expect(ALL_PAGE_KEYS).not.toContain("criacao_planejamento:ver_preco_atacado");
   });
 
-  it("catálogo: labels e ordem (Custos, Preço de venda (varejo), Preço de atacado, Fechar custo, Fechar preço, Fechar/reabrir lacrado, Peça Teste)", () => {
+  it("catálogo: labels e ordem (Custos, Preço de venda (varejo), Preço de atacado, Fechar custo, Fechar preço, Fechar/reabrir lacrado, Aprovar troca de lançamento, Peça Teste)", () => {
     const pag = PAGES_CATALOG.flatMap((m) => m.pages).find((p) => p.key === "criacao_planejamento");
-    expect((pag?.sections ?? []).map((x) => x.label)).toEqual(["Custos", "Preço de venda (varejo)", "Preço de atacado", "Fechar custo", "Fechar preço", "Fechar/reabrir lacrado", "Peça Teste"]);
+    expect((pag?.sections ?? []).map((x) => x.label)).toEqual(["Custos", "Preço de venda (varejo)", "Preço de atacado", "Fechar custo", "Fechar preço", "Fechar/reabrir lacrado", "Aprovar troca de lançamento", "Peça Teste"]);
   });
 
   it("ver varejo/atacado = canView da chave única do respectivo preço", () => {

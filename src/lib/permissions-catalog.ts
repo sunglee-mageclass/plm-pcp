@@ -187,6 +187,9 @@ export const PAGES_CATALOG: ModuleDef[] = [
           { key: "criacao_planejamento:fechar_preco", label: "Fechar preço" },
           // Lacrado (dez/2026): quem pode FECHAR e REABRIR o lacrado do card (a mesma permissão para os dois; conferido no servidor pelas RPCs `fechar_lacrado`/`reabrir_lacrado`).
           { key: "criacao_planejamento:fechar_lacrado", label: "Fechar/reabrir lacrado" },
+          // Mural (dez/2026, Parte 3): quem pode APROVAR ou RECUSAR os pedidos de troca de lançamento feitos no Mural (conferido no servidor por `mural_decidir_troca`). Seção comum: o admin da loja a concede.
+          // A chave é literal aqui de propósito (o teste do catálogo a compara com `CHAVE_APROVAR_TROCA` de `@/lib/mural/tipos`).
+          { key: "criacao_planejamento:aprovar_troca_lancamento", label: "Aprovar troca de lançamento", hint: "Editor aprova ou recusa os pedidos de troca feitos no Mural." },
           // R9: seção "Peça Teste" do Sheet do Planejamento (conferida no servidor, `salvar_peca_teste`; backfill 195000).
           { key: "criacao_planejamento:peca_teste", label: "Peça Teste", hint: "Leitor vê a seção no card; Editor lança tentativas, datas e aprovação. Sem Leitor, a seção some do card." },
         ] },
