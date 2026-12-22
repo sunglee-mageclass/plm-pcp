@@ -5,7 +5,7 @@
  * Mesmas regras de gesto da peça e do adesivo (uma pessoa só aprende um jeito de pegar): MOUSE pega depois de andar `LIMIAR_ARRASTO` px; TOQUE pega SEGURANDO parado `SEGURAR_TOQUE_MS` (quem anda `LIMIAR_ARRASTO_TOQUE` px antes
  * cede e o hook arrasta o quadro); abaixo de `ZOOM_MIN_ARRASTO` (35%) não pega. Diferenças: não há sombra, nem destino, nem auto-scroll (o quadro fica parado), e o resultado é um TAMANHO.
  *  · O tamanho é o de partida (medido na tela e dividido pelo zoom: `alvo`) + quanto o ponteiro andeu desde o aperto, DIVIDIDO PELO ZOOM de quando apertou (50% de zoom: 40 px na tela são 80 px do quadro), arredondado e preso
- *    nos limites do adesivo (`limitarTamanho`). Largura e altura mudam JUNTAS, cada uma pelo seu eixo.
+ *    nos limites do adesivo (`limitarTamanho`) e, se o quadro entrega `alvo.limitar` (Task 12R3), cortado onde encosta num adesivo vizinho. Largura e altura mudam JUNTAS, cada uma pelo seu eixo.
  *  · Durante o gesto só o visual (`aoAndar`); UMA gravação ao soltar (`aoSoltar`), e só se o tamanho de agora é outro. Soltar no tamanho de partida, Escape, 2º dedo e `blur` DESISTEM (`aoDesistir`: o hook devolve o visual).
  *  · Soltar com a alça na mão devolve `true` (houve gesto: o hook engole o clique que abriria o diálogo); um toque ou clique simples devolve `false`.
  */
@@ -22,8 +22,11 @@ export function limitarTamanho(t: TamanhoAdesivo): TamanhoAdesivo {
 }
 
 export type FaseEstica = "nada" | "espera" | "esticando";
-/** O adesivo apertado e o tamanho de AGORA dele, em px do quadro sem zoom (a medida da tela já dividida pelo zoom). */
-export type AlvoDaEstica = { adesivoId: string; largura: number; altura: number };
+/**
+ * O adesivo apertado e o tamanho de AGORA dele, em px do quadro sem zoom (a medida da tela já dividida pelo zoom). `limitar` (Task 12R3): quem conhece os vizinhos corta o tamanho pedido até o adesivo não encostar em outro
+ * (`limitarTamanhoPelosVizinhos`); ela recebe o tamanho JÁ preso nos limites de 128–480 × 96–480 e devolve um tamanho que também está neles. Sem `limitar` só valem os limites.
+ */
+export type AlvoDaEstica = { adesivoId: string; largura: number; altura: number; limitar?: (pedido: TamanhoAdesivo) => TamanhoAdesivo };
 
 export type GestoEsticar = {
   fase(): FaseEstica;
@@ -73,9 +76,11 @@ export function criarGestoEsticar(o: OpcoesGestoEsticar): GestoEsticar {
   const limparTimer = () => { parar?.(); parar = null; };
   const zerar = () => { limparTimer(); fase = "nada"; alvo = null; };
 
-  /** O tamanho com o ponteiro em `p`: partida + o que andou, no zoom do aperto. */
-  const tamanhoEm = (p: Ponto): TamanhoAdesivo =>
-    limitarTamanho({ largura: (alvo?.largura ?? 0) + (p.x - inicio.x) / zoom, altura: (alvo?.altura ?? 0) + (p.y - inicio.y) / zoom });
+  /** O tamanho com o ponteiro em `p`: partida + o que andou, no zoom do aperto, preso nos limites e cortado nos vizinhos (`alvo.limitar`). É o MESMO valor que se vê durante o gesto e que se grava ao soltar. */
+  const tamanhoEm = (p: Ponto): TamanhoAdesivo => {
+    const pedido = limitarTamanho({ largura: (alvo?.largura ?? 0) + (p.x - inicio.x) / zoom, altura: (alvo?.altura ?? 0) + (p.y - inicio.y) / zoom });
+    return alvo?.limitar ? limitarTamanho(alvo.limitar(pedido)) : pedido;
+  };
   /**
    * Mudou o que já está na tela? O que se vê ao soltar é o que se grava (a partida arredondada), MENOS quando o ponteiro voltou ao ponto onde apertou: aí a pessoa desistiu, mesmo que a altura do conteúdo (sem tamanho guardado)
    * esteja abaixo do mínimo e os limites a subissem para 96.

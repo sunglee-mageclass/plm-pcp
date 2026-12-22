@@ -19,7 +19,7 @@ describe("mensagemMural — tamanho do adesivo", () => {
   it("o conflito de versão, o adesivo que sumiu e a falta de permissão do redimensionar usam os textos do adesivo", () => {
     expect(mensagemErro(erro("P0409", "conflito_versao: mural_adesivo"))).toMatch(/Outra pessoa salvou/);
     expect(mensagemErro(erro("P0002", "nao_encontrado: mural_adesivo"))).toBe(TEXTOS_NAO_ENCONTRADO.mural_adesivo);
-    expect(mensagemErro(erro("42501", "mural_sem_permissao_autor"))).toBe("Só quem criou (ou um administrador) pode fazer isso.");
+    expect(mensagemErro(erro("42501", "mural_sem_permissao_autor"))).toBe("Só quem criou (ou quem administra a loja) pode fazer isso.");
   });
 
   // anti-drift: o servidor só levanta estes erros de tela; um RAISE novo sem texto aqui deixa o teste vermelho (só roda com o arquivo da migration presente)

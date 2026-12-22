@@ -9,8 +9,12 @@
 // Cada peça escreve, abaixo da REF, a etapa dela no kanban de Desenvolvimento e nas Etapas PL (Task 16E; `useMuralEtapas`, `MuralEtapasPeca`); o painel lateral, que fica fora do Provider, as recebe por prop e escreve o nome inteiro.
 // ADESIVOS (Task 12): anotações coladas no quadro, presas à subcoleção ou à coleção (`MuralAdesivosHost`: o contexto do quadro e os diálogos de criar/editar/excluir, fora da janela com zoom). Quem só vê o Planejamento VÊ o adesivo e o nome de quem colou;
 // colar exige editá-lo; editar, mover e excluir é só do autor (ou de quem administra a loja). Qualquer pessoa RECOLHE o adesivo na própria vista (Task 12R2; preferência dela, `mostraTodasAsColecoes` só deixa o Host limpar ids de adesivo excluído quando o quadro mostra todas as coleções).
+// CELULAR (Task 12R3; decisão do dono, 22/dez: "não deve existir a tela do mural em celular"): abaixo de 768 px (`useIsMobile`) a rota só mostra o aviso "O Mural só abre no computador ou no tablet." com o Voltar para Estilo & Engenharia;
+// NADA do Mural é montado nem consultado lá (a casca `MuralPage` decide ANTES de qualquer hook do Mural, inclusive o das Aprovações), e o item "Mural" sai do menu e do hub (`LINKS_EXTRAS`, `soComputador`). O tablet (≥ 768 px) abre normal.
 // Sem permissão própria para VER: quem vê o Planejamento de Produto vê o Mural (a rota usa `criacao_planejamento`); pedir a troca exige editá-lo; aprovar/recusar é a seção "Aprovar troca de lançamento".
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "@tanstack/react-router";
+import { Monitor } from "lucide-react";
 import { toast } from "sonner";
 import { MuralAprovacoes } from "@/components/mural/MuralAprovacoes";
 import { MuralAdesivosHost } from "@/components/mural/MuralAdesivosHost";
@@ -24,7 +28,9 @@ import { MuralEtapasContext } from "@/components/mural/mural-etapas-contexto";
 import { MuralTrocaContext, type MuralTroca } from "@/components/mural/mural-troca-contexto";
 import { useReadOnly } from "@/components/RequirePermission";
 import { Breadcrumb } from "@/components/shared/Breadcrumb";
+import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { useMuralColecoes } from "@/hooks/useMuralColecoes";
 import { useMuralDados } from "@/hooks/useMuralDados";
 import { useMuralEtapas } from "@/hooks/useMuralEtapas";
@@ -156,7 +162,31 @@ function AbaQuadro() {
   );
 }
 
-export function MuralPage({ aba, onAba }: { aba: AbaMural; onAba: (aba: AbaMural) => void }) {
+/**
+ * O que o celular vê no lugar do Mural: só o aviso, centralizado, e o Voltar. O Voltar é um LINK (`<a>`), não um `<button>`: quem só lê a página (o `fieldset disabled` do `RequirePermission`) também precisa conseguir sair.
+ * Alvo de toque de 44 px (`h-11`).
+ */
+function MuralSoNoComputador() {
+  return (
+    <div data-testid="mural-so-computador" className="flex min-h-[60vh] flex-col items-center justify-center gap-4 px-6 text-center">
+      <div className="grid h-12 w-12 place-items-center rounded-full bg-muted text-muted-foreground">
+        <Monitor className="h-6 w-6" aria-hidden />
+      </div>
+      <p role="status" className="max-w-xs font-medium">O Mural só abre no computador ou no tablet.</p>
+      <Button asChild variant="outline" className="h-11 px-6">
+        <Link to="/criacao">Voltar</Link>
+      </Button>
+    </div>
+  );
+}
+
+/** A casca: no celular só o aviso (nenhum hook do Mural roda); do tablet para cima, a página inteira. */
+export function MuralPage(props: { aba: AbaMural; onAba: (aba: AbaMural) => void }) {
+  const celular = useIsMobile();
+  return celular ? <MuralSoNoComputador /> : <MuralPaginaCompleta {...props} />;
+}
+
+function MuralPaginaCompleta({ aba, onAba }: { aba: AbaMural; onAba: (aba: AbaMural) => void }) {
   // O número de pedidos esperando no nome da aba (a mesma leitura do "Esperando" da aba: uma consulta só). Sem dado (carregando ou erro) o nome fica sem número: nunca "(0)" no escuro.
   const esperando = useMuralPedidos("pendente").itens?.length ?? 0;
   return (

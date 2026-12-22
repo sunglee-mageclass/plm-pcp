@@ -45,6 +45,7 @@ import {
 import { useAuth } from "@/hooks/useAuth";
 import { useAcessoAuditoria } from "@/hooks/useAcessoAuditoria";
 import { useSidebarBadges } from "@/hooks/useSidebarBadges";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { useTenantModules } from "@/hooks/useTenantModules";
 import { useTabLabels } from "@/hooks/useTabLabels";
 import { Button } from "@/components/ui/button";
@@ -79,6 +80,7 @@ const MANUAL_VISIVEL = true;
 
 export function AppSidebar() {
   const { state, setOpenMobile } = useSidebar();
+  const celular = useIsMobile(); // largura < 768 px: o Mural não abre no celular (`LINKS_EXTRAS`, `soComputador`)
   const collapsed = state === "collapsed";
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   // No mobile, ao navegar (clicar num item), esconde a sidebar automaticamente.
@@ -169,7 +171,7 @@ export function AppSidebar() {
         .map((p) => ({ key: p.key, label: labelFor(p.key, p.label), url: PAGE_URLS[p.key] }));
       // Links extras do módulo (ex.: Mural; `LINKS_EXTRAS` em nav.ts): sem chave própria no catálogo, a visibilidade segue a permissão da página `pageKey`
       // (mesma regra dos subs acima). Entram logo DEPOIS dessa página; se ela não estiver na lista, no fim.
-      for (const l of linksExtrasVisiveis(m.module, (k) => isAdmin || isSuperAdmin || isTenantAdmin || canView(k))) {
+      for (const l of linksExtrasVisiveis(m.module, (k) => isAdmin || isSuperAdmin || isTenantAdmin || canView(k), celular)) {
         const i = subs.findIndex((x) => x.key === l.pageKey);
         subs.splice(i < 0 ? subs.length : i + 1, 0, { key: l.key, label: l.label, url: l.url });
       }

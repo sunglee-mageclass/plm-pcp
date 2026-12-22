@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { Card } from "@/components/ui/card";
 import { useAuth } from "@/hooks/useAuth";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { useSidebarBadges } from "@/hooks/useSidebarBadges";
 import { useTenantModules } from "@/hooks/useTenantModules";
 import { useTabLabels } from "@/hooks/useTabLabels";
@@ -19,6 +20,7 @@ import { LojaErroAviso } from "@/components/shared/LojaErroAviso";
  */
 export function SectionHub({ module, subtitle }: { module: string; subtitle?: string }) {
   const { isAdmin, isSuperAdmin, isTenantAdmin, canView } = useAuth();
+  const celular = useIsMobile(); // largura < 768 px: o Mural não abre no celular (`LINKS_EXTRAS`, `soComputador`)
   const { isStockOnly, isModuleEnabled, isLoading, erro, tentando, tentarDeNovo } = useTenantModules();
   const tabLabels = useTabLabels();
   const badges = useSidebarBadges();
@@ -47,7 +49,7 @@ export function SectionHub({ module, subtitle }: { module: string; subtitle?: st
   // Links extras do setor (ex.: Mural; `LINKS_EXTRAS` em nav.ts): a visibilidade segue a permissão da página `pageKey` — mesma regra dos blocos acima. Entram logo
   // DEPOIS dessa página (igual à sidebar); se ela não estiver nos blocos, no fim. Sem contador de pendência (n: 0).
   if (!moduleOff) {
-    for (const l of linksExtrasVisiveis(module, (k) => isAdmin || isSuperAdmin || isTenantAdmin || canView(k))) {
+    for (const l of linksExtrasVisiveis(module, (k) => isAdmin || isSuperAdmin || isTenantAdmin || canView(k), celular)) {
       const i = blocks.findIndex((x) => x.key === l.pageKey);
       blocks.splice(i < 0 ? blocks.length : i + 1, 0, { key: l.key, label: l.label, description: l.description, url: l.url, Icon: l.icon, n: 0 });
     }

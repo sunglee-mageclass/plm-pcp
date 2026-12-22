@@ -1044,7 +1044,7 @@ export const MENSAGENS_MURAL_APROVAR: Record<string, string> = {
   mural_troca_destino_invalido: "O lançamento de destino não existe mais. Recuse este pedido.",
 };
 const TEXTO_MURAL_ADESIVO_TAMANHO = "Tamanho fora do limite do adesivo.";
-const TEXTO_MURAL_SEM_PERMISSAO_AUTOR = "Só quem criou (ou um administrador) pode fazer isso.";
+const TEXTO_MURAL_SEM_PERMISSAO_AUTOR = "Só quem criou (ou quem administra a loja) pode fazer isso.";
 const TEXTO_MURAL_PLANO_SEM_PERMISSAO = "Você não pode usar vaga do Plan. Tecido (falta a permissão de editá-lo). Crie o card sem usar vaga do plano.";
 // `mural_vaga_invalida` chega com o MOTIVO depois dos dois pontos (`: artigo`, `: card`…; migration 20261231940000): cada motivo tem a sua frase; motivo novo ou ausente cai na geral.
 const TEXTO_MURAL_VAGA_INVALIDA_GERAL = "Não foi possível usar esta vaga. Atualize o Mural e tente de novo.";

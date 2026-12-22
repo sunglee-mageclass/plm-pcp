@@ -239,3 +239,56 @@ describe("Mural — esticar o adesivo: o gesto do TOQUE (segurar e puxar)", () =
     expect(g.fase()).toBe("nada");
   });
 });
+
+// ── Task 12R3: os adesivos não se sobrepõem. O quadro entrega `alvo.limitar` (o corte nos vizinhos); a máquina o aplica ao tamanho pedido e é o MESMO valor no gesto e ao soltar ──
+describe("Mural — esticar o adesivo: parar onde encosta no vizinho (`alvo.limitar`)", () => {
+  /** Um vizinho à direita: a largura não passa de 200. */
+  const ate200 = (t: { largura: number; altura: number }) => ({ largura: Math.min(t.largura, 200), altura: t.altura });
+
+  it("durante o gesto e ao soltar vale o tamanho já cortado: a largura para no vizinho e a altura segue", () => {
+    const { g, e } = montar();
+    g.apertar(mouse(100, 100), alvo({ limitar: ate200 }), 1);
+    g.mover(mouse(300, 130));      // pediu largura 376 e altura 150
+    expect(e.aoAndar).toHaveBeenLastCalledWith("a1", { largura: 200, altura: 150 });
+    g.mover(mouse(500, 190));      // continua puxando para a direita: a largura não passa de 200, a altura sim
+    expect(e.aoAndar).toHaveBeenLastCalledWith("a1", { largura: 200, altura: 210 });
+    expect(g.soltar(mouse(500, 190))).toBe(true);
+    expect(e.aoSoltar).toHaveBeenCalledTimes(1);
+    expect(e.aoSoltar).toHaveBeenCalledWith("a1", { largura: 200, altura: 210 });
+  });
+
+  it("o corte recebe o tamanho JÁ preso nos limites e o que ele devolve também é preso (nunca abaixo de 128 × 96, nem acima de 480)", () => {
+    const visto: { largura: number; altura: number }[] = [];
+    const { g, e } = montar();
+    g.apertar(mouse(500, 500), alvo({ largura: 300, altura: 300, limitar: (t) => { visto.push(t); return { largura: 10, altura: 5000 }; } }), 1);
+    g.mover(mouse(0, 0));
+    expect(visto[visto.length - 1]).toEqual({ largura: 128, altura: 96 });   // chegou preso nos limites (−500 dos dois lados)
+    expect(e.aoAndar).toHaveBeenLastCalledWith("a1", { largura: 128, altura: 480 });   // e o que ele devolveu foi preso de novo
+  });
+
+  it("esticar até o limite que é o tamanho de partida não grava: desiste (o quadro volta o visual) e engole o clique", () => {
+    const { g, e } = montar();
+    g.apertar(mouse(100, 100), alvo({ largura: 176, altura: 120, limitar: (t) => ({ largura: Math.min(t.largura, 176), altura: t.altura }) }), 1);
+    g.mover(mouse(180, 100));      // pediu 256 de largura: o vizinho já está encostado
+    expect(e.aoAndar).toHaveBeenLastCalledWith("a1", { largura: 176, altura: 120 });
+    expect(g.soltar(mouse(180, 100))).toBe(true);
+    expect(e.aoSoltar).not.toHaveBeenCalled();
+    expect(e.aoDesistir).toHaveBeenCalledWith("a1");
+  });
+
+  it("sem `limitar` só valem os limites (o mesmo de antes)", () => {
+    const { g, e } = montar();
+    g.apertar(mouse(100, 100), alvo(), 1);
+    g.mover(mouse(300, 100));
+    expect(e.aoAndar).toHaveBeenLastCalledWith("a1", { largura: 376, altura: 120 });
+  });
+
+  it("o corte vale para o toque também (segurar e puxar)", () => {
+    const { g, e } = montar();
+    g.apertar(dedo(100, 100), alvo({ limitar: ate200 }), 1);
+    vi.advanceTimersByTime(SEGURAR_TOQUE_MS);
+    g.mover(dedo(300, 100));
+    g.soltar(dedo(300, 100));
+    expect(e.aoSoltar).toHaveBeenCalledWith("a1", { largura: 200, altura: 120 });
+  });
+});

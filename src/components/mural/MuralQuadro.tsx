@@ -8,6 +8,8 @@
 // ADESIVOS (Task 12): uma CAMADA irmã das faixas, dentro do quadro que recebe o zoom (`MuralAdesivosCamada`), e a ferramenta "Adesivo" da barra (só para quem edita o Planejamento): com ela ligada, o clique no quadro abre o diálogo do
 // adesivo novo no lugar do clique (o hook do zoom entrega o clique; ver `AdesivosDoQuadro`). Os dados e os 3 cliques vêm por `MuralAdesivosContext` (o quadro solto, sem Provider, não tem adesivo). Os retângulos dos painéis e das faixas
 // (a âncora de cada adesivo) são medidos só quando o quadro muda (`useRetangulosDoQuadro`), nunca a cada pan/zoom.
+// Os adesivos NUNCA se sobrepõem (Task 12R3; `@/lib/mural/sem-sobrepor`, 8 px de folga, o retângulo cheio do DADO de cada adesivo, recolhido ou não): colar e soltar vão para o lugar livre mais perto do ponto (sem lugar na faixa da coleção:
+// aviso e nada é gravado), e esticar para onde encosta no vizinho (`limitarEstica`). As contas usam as medidas de AGORA (`medirRef`) e a lista de agora (`adesivosRef`), nunca a medida de uma nota na tela.
 import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useIsFetching } from "@tanstack/react-query";
 import { Hand, LayoutGrid, Maximize2, Minimize2, Minus, Plus, StickyNote, WifiOff } from "lucide-react";
@@ -23,7 +25,8 @@ import { useActiveTenant } from "@/hooks/useActiveTenantId";
 import { useTelaCheia } from "@/hooks/useTelaCheia";
 import { useRetangulosDoQuadro, type Medidas } from "@/hooks/useRetangulosDoQuadro";
 import { useVistaQuadro, type AdesivosDoQuadro, type PecasDoQuadro } from "@/hooks/useVistaQuadro";
-import { lugarDoAdesivo } from "@/lib/mural/ancora";
+import { ancoraParaPonto, chaveDaAncoraDoAdesivo, lugarDoAdesivo } from "@/lib/mural/ancora";
+import { MEDIDA_ADESIVO_NOVO, acharLugarDoAdesivo, caixasDosAdesivos, limitarTamanhoPelosVizinhos, medidaDoAdesivo } from "@/lib/mural/sem-sobrepor";
 import type { FaixaMural, MuralCard } from "@/lib/mural/tipos";
 import { fotosLigadasNoZoom } from "@/lib/mural/vista";
 import { cn } from "@/lib/utils";
@@ -150,6 +153,13 @@ function useMarcarPecaAberta(janela: { current: HTMLElement | null }, selecionad
   }, [janela, selecionadaId, faixas]);
 }
 
+/** O que o toast diz quando não dá para colar (ou mover) o adesivo ali. */
+const MOTIVO_COLAR = {
+  fora: "Cole o adesivo sobre uma coleção do quadro.",
+  sem_cadastro: "Esta coleção não está cadastrada: não dá para colar adesivo nela.",
+  sem_espaco: "Não há espaço livre para o adesivo aqui.",
+} as const;
+
 /** O quadro pronto, com zoom e arrastar. Componente próprio (e com `key={chavePref}` em quem o usa) para o hook só existir com a janela montada e a vista recomeçar ao trocar de coleção. */
 function QuadroComZoom({ faixas, mostrarDatas, onAbrirPeca, chavePref, selecionadaId, pecas }: ConteudoProps & { chavePref: string; selecionadaId?: string | null; pecas?: PecasDoQuadro }) {
   const adesivos = useContext(MuralAdesivosContext);
@@ -164,9 +174,10 @@ function QuadroComZoom({ faixas, mostrarDatas, onAbrirPeca, chavePref, seleciona
     colando: () => ferramentaRef.current === "adesivo" && adesivosRef.current.podeEditar,
     aoColar: (p) => {
       const m = medirRef.current();
-      const r = lugarDoAdesivo(p, m.paineis, m.faixas, faixasRef.current);
+      // o adesivo novo nasce no lugar livre mais perto do clique (Task 12R3: os adesivos não se sobrepõem)
+      const r = acharLugarDoAdesivo(p, MEDIDA_ADESIVO_NOVO, adesivosRef.current.lista, m, faixasRef.current);
       if ("motivo" in r) {
-        toast.info(r.motivo === "fora" ? "Cole o adesivo sobre uma coleção do quadro." : "Esta coleção não está cadastrada: não dá para colar adesivo nela.", { id: "mural-adesivo-aviso" });
+        toast.info(MOTIVO_COLAR[r.motivo], { id: "mural-adesivo-aviso" });
         return;
       }
       setFerramenta("mover");
@@ -176,25 +187,44 @@ function QuadroComZoom({ faixas, mostrarDatas, onAbrirPeca, chavePref, seleciona
       const a = adesivosRef.current.lista.find((x) => x.id === id);
       if (!a || !podeMexerNoAdesivo(adesivosRef.current, a)) return;
       const m = medirRef.current();
-      const r = lugarDoAdesivo(p, m.paineis, m.faixas, faixasRef.current);
-      if ("motivo" in r) {
+      const pedido = lugarDoAdesivo(p, m.paineis, m.faixas, faixasRef.current);
+      if ("motivo" in pedido) {
         // fora de qualquer faixa: o adesivo volta (não grava); coleção só em texto: avisa
-        if (r.motivo === "sem_cadastro") toast.info("Esta coleção não está cadastrada: não dá para colar adesivo nela.", { id: "mural-adesivo-aviso" });
+        if (pedido.motivo === "sem_cadastro") toast.info(MOTIVO_COLAR.sem_cadastro, { id: "mural-adesivo-aviso" });
         return;
       }
       // o servidor só muda o adesivo DENTRO da coleção dele (subcoleção ↔ faixa): outra coleção seria recusada, então nem pede
-      if (r.lugar.colecaoId !== a.colecaoId) {
+      if (pedido.lugar.colecaoId !== a.colecaoId) {
         toast.info("O adesivo fica na coleção em que foi colado: arraste-o só dentro dela.", { id: "mural-adesivo-aviso" });
         return;
       }
-      const mesmo = r.lugar.subcolecaoId === a.subcolecaoId && Math.abs(r.lugar.x - a.x) < 1 && Math.abs(r.lugar.y - a.y) < 1;
-      if (!mesmo) adesivosRef.current.aoMover(a, r.lugar);
+      const mesmoQue = (l: { subcolecaoId: string | null; x: number; y: number }) => l.subcolecaoId === a.subcolecaoId && Math.abs(l.x - a.x) < 1 && Math.abs(l.y - a.y) < 1;
+      // soltar onde ele já está não grava nem desloca: um adesivo que já estava sobreposto (criado antes da regra) fica como está até alguém o mover de verdade
+      if (mesmoQue(pedido.lugar)) return;
+      // Os adesivos não se sobrepõem (Task 12R3): se o lugar pedido pega outro adesivo, vai para o lugar livre mais perto, na faixa da mesma coleção; sem lugar, fica onde estava e avisa
+      const r = acharLugarDoAdesivo(p, medidaDoAdesivo(a), adesivosRef.current.lista, m, faixasRef.current, a.id);
+      if ("motivo" in r) {
+        toast.info(MOTIVO_COLAR.sem_espaco, { id: "mural-adesivo-aviso" });
+        return;
+      }
+      if (!mesmoQue(r.lugar)) adesivosRef.current.aoMover(a, r.lugar);
     },
     // soltou a alça de tamanho (Task 12R): o adesivo de agora (o `rev` que o cache já tem), só se a pessoa ainda pode mexer nele
     aoEsticar: (id, tamanho) => {
       const a = adesivosRef.current.lista.find((x) => x.id === id);
       if (!a || !podeMexerNoAdesivo(adesivosRef.current, a)) return false;
       return adesivosRef.current.aoRedimensionar(a, tamanho);
+    },
+    // ao pegar a alça (Task 12R3): o canto do adesivo e os vizinhos são resolvidos UMA vez (o quadro fica parado durante o gesto); o corte vale a cada passo e ao soltar
+    limitarEstica: (id) => {
+      const a = adesivosRef.current.lista.find((x) => x.id === id);
+      if (!a) return undefined;
+      const m = medirRef.current();
+      const todos = [...m.paineis, ...m.faixas];
+      const canto = ancoraParaPonto({ chave: chaveDaAncoraDoAdesivo(a), dx: a.x, dy: a.y }, todos);
+      if (!canto) return undefined;
+      const vizinhos = caixasDosAdesivos(adesivosRef.current.lista, todos, id);
+      return (pedido) => limitarTamanhoPelosVizinhos(canto, pedido, vizinhos);
     },
   }), []);
   const { vista, alvoRef, conteudoRef, sombraRef, aproximar, afastar, caber, arrastando, vistaAtual } = useVistaQuadro(chavePref, pecas, doQuadro);

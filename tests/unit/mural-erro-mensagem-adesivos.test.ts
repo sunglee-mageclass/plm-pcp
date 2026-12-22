@@ -41,7 +41,7 @@ describe("mensagemMural — adesivos, fotos de referência e aparência", () => 
 
   it("o 42501 `mural_sem_permissao_autor` (o adesivo é de outra pessoa) tem o texto próprio; o P0001 do mesmo nome não", () => {
     expect(SQL).toContain("RAISE EXCEPTION 'mural_sem_permissao_autor' USING ERRCODE = '42501'");
-    expect(mensagemErro(erro("42501", "mural_sem_permissao_autor"))).toBe("Só quem criou (ou um administrador) pode fazer isso.");
+    expect(mensagemErro(erro("42501", "mural_sem_permissao_autor"))).toBe("Só quem criou (ou quem administra a loja) pode fazer isso.");
     expect(mensagemMural("P0001", "mural_sem_permissao_autor")).toBeNull();
   });
 

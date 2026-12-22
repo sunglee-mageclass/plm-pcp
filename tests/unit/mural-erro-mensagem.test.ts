@@ -18,7 +18,7 @@ describe("mensagemMural", () => {
     expect(mensagemMural("P0001", "mural_troca_destino_invalido")).toBe("O lançamento de destino não existe mais. Peça a troca de novo.");
     expect(mensagemMural("P0001", "mural_troca_lacrado")).toBe(TEXTO_LACRADO);
     expect(mensagemMural("P0001", "mural_troca_lancado")).toBe(AVISO_PEGA.lancada);
-    expect(mensagemMural("42501", "mural_sem_permissao_autor")).toBe("Só quem criou (ou um administrador) pode fazer isso.");
+    expect(mensagemMural("42501", "mural_sem_permissao_autor")).toBe("Só quem criou (ou quem administra a loja) pode fazer isso.");
     expect(mensagemMural("P0001", "outro_erro")).toBeNull();
   });
 
@@ -78,7 +78,7 @@ describe("mensagemMural — confirmar o resultado e a leitura de quem aprova (Ta
     }
     expect(mensagemMural("P0001", "mural_outra_coisa", "aprovar")).toBeNull();
     expect(mensagemMural("23505", "mural_troca_lacrado", "aprovar")).toBeNull();
-    expect(mensagemMural("42501", "mural_sem_permissao_autor", "aprovar")).toBe("Só quem criou (ou um administrador) pode fazer isso.");
+    expect(mensagemMural("42501", "mural_sem_permissao_autor", "aprovar")).toBe("Só quem criou (ou quem administra a loja) pode fazer isso.");
   });
 
   it("os textos de quem aprova saem em PT-BR sem o código cru, e dizem a saída (recusar o pedido ou desfazer o que travou)", () => {
@@ -105,7 +105,7 @@ describe("mensagemErro (Mural)", () => {
     expect(mensagemErro(erro("P0001", "mural_troca_motivo_obrigatorio"))).toBe("Escreva o motivo.");
     expect(mensagemErro(erro("P0001", "mural_troca_motivo_obrigatorio"))).not.toContain("recusa");
     // 42501 com texto PRÓPRIO: sem isso cairia no "Você não tem permissão" genérico e esconderia o motivo (só o autor ou o admin cancela)
-    expect(mensagemErro(erro("42501", "mural_sem_permissao_autor"))).toBe("Só quem criou (ou um administrador) pode fazer isso.");
+    expect(mensagemErro(erro("42501", "mural_sem_permissao_autor"))).toBe("Só quem criou (ou quem administra a loja) pode fazer isso.");
     expect(mensagemErro(erro("P0002", "nao_encontrado: mural_pedido"))).toBe("Este pedido de troca não existe mais. Atualize o Mural.");
     expect(TEXTOS_NAO_ENCONTRADO.mural_pedido).toBe("Este pedido de troca não existe mais. Atualize o Mural.");
   });
@@ -126,7 +126,7 @@ describe("mensagemErro (Mural)", () => {
 // ───────────────────────── Vagas (Task 10; migration 20261231940000) ─────────────────────────
 describe("mensagemMural — vagas (Task 10)", () => {
   it("traduz os codigos do Mural", () => {
-    expect(mensagemMural("42501", "mural_sem_permissao_autor")).toBe("Só quem criou (ou um administrador) pode fazer isso.");
+    expect(mensagemMural("42501", "mural_sem_permissao_autor")).toBe("Só quem criou (ou quem administra a loja) pode fazer isso.");
     expect(mensagemMural("P0001", "mural_plano_vaga_indisponivel")).toBe("Essa vaga do Plan. Tecido não está mais livre. Escolha outra ou crie sem usar vaga do plano.");
     expect(mensagemMural("P0001", "mural_vaga_invalida: artigo")).toBe("Esta vaga está sem tecido. Exclua a vaga e crie outra.");
     expect(mensagemMural("P0001", "outro_erro")).toBeNull();

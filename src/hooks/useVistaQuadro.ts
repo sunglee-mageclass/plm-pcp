@@ -20,7 +20,7 @@
 //    segurar do toque, mesmo zoom mínimo de 35%, mesmo Escape/2º dedo/blur) e a MESMA sombra. Soltar dentro da janela entrega o canto do adesivo (coordenadas do quadro, `telaParaQuadro`) a `adesivos.aoSoltar`; soltar fora não grava. Com a ferramenta
 //    "Adesivo" ligada (`adesivos.colando()`), o clique que NÃO foi arrasto cola em vez de abrir a peça: passa pelo `click` de captura que já engole o clique do fim do arrasto, antes de a peça ou a vaga de baixo o verem.
 //  · ESTICAR O ADESIVO (Task 12R): a alça do canto de baixo e da direita da nota leva `data-mural-pega="adesivo-alca"` (testada ANTES da marca do adesivo, que a contém) e o aperto vai à 3ª máquina (`criarGestoEsticar`, `@/lib/mural/estica`):
-//    mesmo limiar do mouse, mesmo segurar do toque, mesmo zoom mínimo de 35%, mesmo Escape/2º dedo/blur. Sem sombra e sem auto-scroll: o quadro fica parado e o tamanho novo é escrito DIRETO na nota (`style.width/height`) durante o gesto
+//    mesmo limiar do mouse, mesmo segurar do toque, mesmo zoom mínimo de 35%, mesmo Escape/2º dedo/blur. Os adesivos não se sobrepõem (Task 12R3): ao pegar a alça o quadro entrega quem corta o tamanho nos vizinhos (`limitarEstica`), e o corte vale durante o gesto e ao soltar. Sem sombra e sem auto-scroll: o quadro fica parado e o tamanho novo é escrito DIRETO na nota (`style.width/height`) durante o gesto
 //    (nenhuma peça é redesenhada); UMA gravação ao soltar (`adesivos.aoEsticar`) e o clique do fim do gesto é engolido. Se a gravação não vale (recusa, conflito de versão), a nota volta ao que o React tinha escrito nela.
 //    A máquina é um item da lista `maquinas`: as três respondem juntas a mover/soltar/cancelar. O hook também mantém `--mural-zoom` no quadro (o tamanho do alvo de toque da alça, em CSS, é dividido por ele).
 // A vista é guardada com atraso de 800 ms (`useUserPref("ui", "mural", chavePref)`), só quando a PESSOA mexe: o "caber" automático da abertura nunca é gravado.
@@ -72,6 +72,11 @@ export type AdesivosDoQuadro = {
   aoSoltar(adesivoId: string, p: { x: number; y: number }): void;
   /** Soltou a alça de tamanho com um tamanho diferente (Task 12R): `tamanho` em px do quadro, já arredondado e dentro dos limites. Devolve `true` (ou uma promessa de `true`) quando a gravação valeu; `false` devolve a nota ao tamanho de antes. */
   aoEsticar(adesivoId: string, tamanho: TamanhoAdesivo): boolean | Promise<boolean>;
+  /**
+   * Os adesivos não se sobrepõem (Task 12R3): chamado UMA vez ao pegar a alça, devolve quem corta o tamanho pedido até o adesivo não encostar num vizinho (com os vizinhos já resolvidos, sem medir a cada movimento do ponteiro),
+   * ou `undefined` quando não há o que cortar. Sem este membro só valem os limites de 128–480 × 96–480.
+   */
+  limitarEstica?(adesivoId: string): ((pedido: TamanhoAdesivo) => TamanhoAdesivo) | undefined;
 };
 
 const PEGAS: readonly Pega[] = ["livre", "lancada", "pendente"];
@@ -401,7 +406,7 @@ export function useVistaQuadro(chavePref: string, pecas?: PecasDoQuadro, adesivo
       const id = el?.getAttribute("data-mural-adesivo");
       if (!el || !id) return null;
       const r = el.getBoundingClientRect(), z = vistaRef.current.zoom;
-      return { el, alvo: { adesivoId: id, largura: r.width / z, altura: r.height / z } };
+      return { el, alvo: { adesivoId: id, largura: r.width / z, altura: r.height / z, limitar: adesivosRef.current.limitarEstica?.(id) } };
     };
 
     /** O adesivo sob o aperto (marcado `data-mural-pega="adesivo"`: só os que a pessoa pode mexer), com o que a máquina precisa saber dele; `null` = não é adesivo (ou o quadro não recebeu `adesivos`). */

@@ -107,15 +107,20 @@ export type LinkExtra = {
   url: string;
   pageKey: string;
   icon: LucideIcon;
+  /** Só abre no computador e no tablet (largura ≥ 768 px): no celular o link some do menu e do hub (decisão do dono, 22/dez: o Mural não existe no celular). */
+  soComputador?: boolean;
 };
 
 export const LINKS_EXTRAS: LinkExtra[] = [
-  { modulo: "criacao", key: "mural", label: "Mural", description: "A coleção como na parede: peças por lançamento e tecido.", url: "/criacao/mural", pageKey: "criacao_planejamento", icon: LayoutGrid },
+  { modulo: "criacao", key: "mural", label: "Mural", description: "A coleção como na parede: peças por lançamento e tecido.", url: "/criacao/mural", pageKey: "criacao_planejamento", icon: LayoutGrid, soComputador: true },
 ];
 
-/** Links extras do módulo que o usuário pode ver. `pode` é a MESMA regra de visibilidade que quem chama já usa para as páginas do catálogo. */
-export function linksExtrasVisiveis(modulo: string, pode: (pageKey: string) => boolean): LinkExtra[] {
-  return LINKS_EXTRAS.filter((l) => l.modulo === modulo && pode(l.pageKey));
+/**
+ * Links extras do módulo que o usuário pode ver. `pode` é a MESMA regra de visibilidade que quem chama já usa para as páginas do catálogo. `celular` (`useIsMobile()`, largura < 768 px): os links `soComputador` (o Mural)
+ * ficam de fora. Sem o 3º argumento vale o computador.
+ */
+export function linksExtrasVisiveis(modulo: string, pode: (pageKey: string) => boolean, celular: boolean = false): LinkExtra[] {
+  return LINKS_EXTRAS.filter((l) => l.modulo === modulo && pode(l.pageKey) && !(celular && l.soComputador));
 }
 
 // ── Badges de pendência por PÁGINA (RPC sidebar_badges) — SSOT sidebar + hubs de setor ──

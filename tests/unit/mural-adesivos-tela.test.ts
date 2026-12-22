@@ -545,7 +545,7 @@ describe("Mural — adesivos: editar, excluir e o conflito", () => {
     digitar(dialogo()!.querySelector("textarea")!, "Texto que fica");
     act(() => { botaoDe(dialogo()!, "Salvar")!.click(); });
     await esperar();
-    expect(m.toast.error).toHaveBeenCalledWith("Só quem criou (ou um administrador) pode fazer isso.", { id: "mural-adesivo-erro" });
+    expect(m.toast.error).toHaveBeenCalledWith("Só quem criou (ou quem administra a loja) pode fazer isso.", { id: "mural-adesivo-erro" });
     expect(dialogo()!.querySelector("textarea")!.value).toBe("Texto que fica");
   });
 
@@ -702,7 +702,7 @@ describe("Mural — adesivos: arrastar (pelo MESMO árbitro de ponteiros do quad
     ponteiro(nota("a1")!, "pointermove", 230, 190);
     ponteiro(nota("a1")!, "pointerup", 230, 190);
     await esperar();
-    expect(m.toast.error).toHaveBeenCalledWith("Só quem criou (ou um administrador) pode fazer isso.", { id: "mural-adesivo-erro" });
+    expect(m.toast.error).toHaveBeenCalledWith("Só quem criou (ou quem administra a loja) pode fazer isso.", { id: "mural-adesivo-erro" });
   });
 });
 
@@ -1049,7 +1049,7 @@ describe("Mural — adesivos: o tamanho e a alça de esticar (Task 12R)", () => 
     ponteiro(alca()!, "pointermove", 360, 270);
     ponteiro(alca()!, "pointerup", 360, 270);
     await esperar();
-    expect(m.toast.error).toHaveBeenCalledWith("Só quem criou (ou um administrador) pode fazer isso.", { id: "mural-adesivo-erro" });
+    expect(m.toast.error).toHaveBeenCalledWith("Só quem criou (ou quem administra a loja) pode fazer isso.", { id: "mural-adesivo-erro" });
     expect(px()).toEqual({ largura: "200px", altura: "150px" });
   });
 
@@ -1586,5 +1586,136 @@ describe("Mural — adesivos: RECOLHER, só para quem recolheu (Task 12R2)", () 
     const pagina = fs.readFileSync(path.resolve(__dirname, "../../src/components/mural/MuralPage.tsx"), "utf8");
     expect(pagina).toMatch(/const \{ chaves, filtro, todas \} = useMemo\(\(\) => filtroComTodas\(/);
     expect(pagina).toMatch(/<MuralAdesivosHost [^>]*mostraTodasAsColecoes=\{todas\}/);
+  });
+});
+
+// ── Task 12R3: os adesivos NUNCA se sobrepõem (a conta pura está em `mural-sem-sobrepor.test.ts`; aqui, a ligação no quadro: mover, criar, esticar). ──
+// Layout: a faixa vai de (0,0) a (3000,500) e o painel da subcoleção começa em (100,50). O AD1 (painel, 20/30) fica em (120,80) e o AD2 (faixa, 40/470) em (40,470); como não têm tamanho guardado, o retângulo de cada um é
+// 176 × a altura estimada pelo texto (AD1: 80, AD2: 80). Folga de 8 px.
+describe("Mural — adesivos: não se sobrepõem (Task 12R3)", () => {
+  const AVISO_SEM_ESPACO = "Não há espaço livre para o adesivo aqui.";
+  /** Uma faixa pequena (400 × 300) com o painel dentro dela: com um adesivo grande lá, não sobra lugar para o corpo de outro. */
+  const faixaPequena = () => {
+    lay.ancoras.set(ANCORA_FAIXA, { left: 0, top: 0, width: 400, height: 300 });
+    lay.ancoras.set(ANCORA_PAINEL, { left: 100, top: 50, width: 300, height: 200 });
+  };
+  const ENORME: MuralAdesivo = { id: "a3", colecaoId: "c1", subcolecaoId: null, x: 0, y: 0, texto: "Aviso grande", cor: "azul", autorId: "u2", autorNome: "João Lima", rev: 1, largura: 480, altura: 480 };
+  /** Pega o adesivo pelo canto de cima e à esquerda (a 15 px do ponteiro) e solta com o canto em (cx, cy). */
+  function arrastarAte(id: string, canto: { left: number; top: number }, cx: number, cy: number) {
+    cantoDaNota(id, canto.left, canto.top);
+    ponteiro(nota(id)!, "pointerdown", canto.left + 10, canto.top + 10);
+    ponteiro(nota(id)!, "pointermove", canto.left + 15, canto.top + 15);   // passou do limiar: pega o adesivo a (15, 15) px do canto
+    ponteiro(nota(id)!, "pointermove", cx + 15, cy + 15);
+    ponteiro(nota(id)!, "pointerup", cx + 15, cy + 15);
+  }
+
+  it("MOVER: soltar sobre outro adesivo grava o lugar livre MAIS PERTO (encostado a 8 px dele), na mesma coleção", () => {
+    montar();
+    arrastarAte("a1", { left: 120, top: 80 }, 60, 460);   // o canto cai em (60, 460): em cima do AD2 (40,470)–(216,550)
+    // o lugar livre mais perto: acima do AD2 (470 − 8 − 80 = 382), na faixa, no mesmo x
+    expect(m.salvar).toHaveBeenCalledTimes(1);
+    expect(m.salvar).toHaveBeenCalledWith({ id: "a1", colecaoId: "c1", subcolecaoId: null, x: 60, y: 382, texto: "Revisar a cartela de cores", cor: "amarelo", revBase: 1 });
+    expect(m.toast.info).not.toHaveBeenCalled();
+  });
+
+  it("MOVER: soltar em lugar livre grava exatamente onde caiu, mesmo sobre o PRÓPRIO lugar antigo (o adesivo movido não é vizinho de si mesmo)", () => {
+    montar();
+    arrastarAte("a1", { left: 120, top: 80 }, 130, 90);   // 10 px para o lado: o novo retângulo ainda cobre quase todo o antigo
+    expect(m.salvar).toHaveBeenCalledWith(expect.objectContaining({ id: "a1", subcolecaoId: "s1", x: 30, y: 40 }));
+  });
+
+  it("MOVER: sem lugar livre na faixa da coleção o adesivo fica onde estava, nada é gravado e o aviso diz 'Não há espaço livre para o adesivo aqui.'", () => {
+    faixaPequena();
+    montar({ adesivos: [AD1, ENORME] });
+    arrastarAte("a1", { left: 120, top: 80 }, 60, 260);
+    expect(m.salvar).not.toHaveBeenCalled();
+    expect(m.toast.info).toHaveBeenCalledWith(AVISO_SEM_ESPACO, { id: "mural-adesivo-aviso" });
+    expect(posicao("a1")).toEqual({ x: "120px", y: "80px" });
+  });
+
+  it("MOVER: o adesivo que JÁ estava sobreposto (criado antes da regra) fica como está: soltar no mesmo lugar não grava nem desloca", () => {
+    const sobre: MuralAdesivo = { ...AD2, x: 60, y: 30 };   // na faixa, em (60,30): por cima do AD1 (120,80)
+    montar({ adesivos: [AD1, sobre] });
+    arrastarAte("a1", { left: 120, top: 80 }, 120, 80);
+    expect(m.salvar).not.toHaveBeenCalled();
+    expect(m.toast.info).not.toHaveBeenCalled();
+  });
+
+  it("MOVER: o adesivo RECOLHIDO por esta pessoa conta pelo tamanho CHEIO (400 × 300), não pela etiqueta: soltar dentro dele desloca", () => {
+    const grande: MuralAdesivo = { ...ENORME, x: 400, y: 100, largura: 400, altura: 300 };   // (400,100)–(800,400)
+    m.pref.recolhidos = ["a3"];
+    montar({ adesivos: [AD1, grande] });
+    expect(nota("a3")!.getAttribute("data-mural-recolhido")).toBe("true");
+    arrastarAte("a1", { left: 120, top: 80 }, 500, 300);   // dentro dos 400 × 300 cheios, longe da etiqueta pequena
+    // o lugar livre mais perto: embaixo do adesivo (100 + 300 + 8 = 408), no mesmo x; dentro do painel da subcoleção (100,50)
+    expect(m.salvar).toHaveBeenCalledWith(expect.objectContaining({ id: "a1", subcolecaoId: "s1", x: 400, y: 358 }));
+  });
+
+  it("CRIAR: colar sobre um adesivo existente abre 'Novo adesivo' já no lugar livre mais perto do clique, e é esse o lugar que se grava", async () => {
+    montar({ adesivos: [AD1] });
+    act(() => { botao(BOTAO_ADESIVO)!.click(); });
+    clicar(alvo(), 130, 90);   // em cima do AD1 (120,80)–(296,160)
+    expect(dialogo()!.textContent).toContain("Novo adesivo");
+    digitar(dialogo()!.querySelector("textarea")!, "Conferir o forro");
+    act(() => { botaoDe(dialogo()!, "Colar adesivo")!.click(); });
+    await esperar();
+    // o mais perto: embaixo do AD1 (80 + 80 + 8 = 168), no mesmo x; relativo ao painel da subcoleção (100, 50)
+    expect(m.salvar).toHaveBeenCalledWith({ id: null, colecaoId: "c1", subcolecaoId: "s1", x: 30, y: 118, texto: "Conferir o forro", cor: "amarelo", revBase: null });
+  });
+
+  it("CRIAR: sem lugar livre na faixa avisa, não abre o diálogo e a ferramenta continua ligada", () => {
+    faixaPequena();
+    montar({ adesivos: [ENORME] });
+    act(() => { botao(BOTAO_ADESIVO)!.click(); });
+    clicar(alvo(), 200, 150);
+    expect(dialogo()).toBeNull();
+    expect(m.toast.info).toHaveBeenCalledWith(AVISO_SEM_ESPACO, { id: "mural-adesivo-aviso" });
+    expect(botao(BOTAO_ADESIVO)!.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  describe("ESTICAR", () => {
+    const AD_GRANDE: MuralAdesivo = { ...AD1, largura: 200, altura: 150 };   // (120,80)–(320,230)
+    const VIZINHO: MuralAdesivo = { ...AD2, x: 450, y: 60 };                  // na faixa: (450,60)–(626,140)
+    const alca = (id = "a1") => container!.querySelector(`[data-mural-adesivo="${id}"] [data-mural-pega="adesivo-alca"]`) as HTMLElement | null;
+    const px = (id = "a1") => ({ largura: nota(id)!.style.width, altura: nota(id)!.style.height });
+    const medida = (id: string, w: number, h: number) => lay.rects.set(nota(id)!, { left: 120, top: 80, width: w, height: h });
+
+    it("a largura PARA a 8 px do vizinho (450 − 8 − 120 = 322), durante o gesto e na gravação; a altura segue livre", () => {
+      montar({ adesivos: [AD_GRANDE, VIZINHO] });
+      medida("a1", 200, 150);
+      ponteiro(alca()!, "pointerdown", 320, 230);
+      ponteiro(alca()!, "pointermove", 326, 236);   // passa do limiar
+      ponteiro(alca()!, "pointermove", 420, 250);   // pede 300 × 170
+      expect(px()).toEqual({ largura: "300px", altura: "170px" });
+      ponteiro(alca()!, "pointermove", 520, 250);   // pede 400 × 170: a largura para no vizinho
+      expect(px()).toEqual({ largura: "322px", altura: "170px" });
+      ponteiro(alca()!, "pointerup", 520, 250);
+      expect(m.redimensionar).toHaveBeenCalledTimes(1);
+      expect(m.redimensionar).toHaveBeenCalledWith({ adesivo: AD_GRANDE, largura: 322, altura: 170 });
+    });
+
+    it("sem vizinho no caminho o tamanho é o pedido (a regra só corta onde encosta)", () => {
+      montar({ adesivos: [AD_GRANDE, { ...VIZINHO, y: 400 }] });
+      medida("a1", 200, 150);
+      ponteiro(alca()!, "pointerdown", 320, 230);
+      ponteiro(alca()!, "pointermove", 326, 236);
+      ponteiro(alca()!, "pointermove", 520, 250);   // 400 de largura, 170 de altura: o vizinho está mais abaixo (y = 400): a altura 170 chega a 250, antes dele
+      expect(px()).toEqual({ largura: "400px", altura: "170px" });
+      ponteiro(alca()!, "pointerup", 520, 250);
+      expect(m.redimensionar).toHaveBeenCalledWith({ adesivo: AD_GRANDE, largura: 400, altura: 170 });
+    });
+
+    it("o adesivo RECOLHIDO de outra pessoa conta pelo tamanho cheio também ao esticar", () => {
+      const recolhido: MuralAdesivo = { ...VIZINHO, id: "a2", largura: 300, altura: 200 };
+      m.pref.recolhidos = ["a2"];
+      montar({ adesivos: [AD_GRANDE, recolhido] });
+      medida("a1", 200, 150);
+      ponteiro(alca()!, "pointerdown", 320, 230);
+      ponteiro(alca()!, "pointermove", 326, 236);
+      ponteiro(alca()!, "pointermove", 520, 250);
+      expect(px()).toEqual({ largura: "322px", altura: "170px" });
+      ponteiro(alca()!, "pointerup", 520, 250);
+      expect(m.redimensionar).toHaveBeenCalledWith({ adesivo: AD_GRANDE, largura: 322, altura: 170 });
+    });
   });
 });
