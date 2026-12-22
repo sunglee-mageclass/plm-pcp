@@ -18,6 +18,9 @@
  *  - Nada some: coleção de card/vaga que não veio em `colecoes` ganha faixa própria (texto → o rótulo; id desconhecido → "Coleção sem nome"), depois
  *    das faixas da entrada, em ordem alfabética. Quem monta a entrada (filtro de coleção) é quem decide o que entra.
  *  - Não altera a entrada (ela pode ser dado de cache do TanStack Query): toda ordenação é feita em cópia.
+ *  - Faixas em ORDEM CRONOLÓGICA (todas: as da entrada e as derivadas). Chave de cada faixa = texto "AAAA-MM": (a) a MENOR data de lançamento entre
+ *    os blocos de todos os painéis (as mesmas datas que alimentam `mesDoPainel`); (b) sem nenhuma data, o ano e mês do CADASTRO da coleção
+ *    (`anoMesCadastro`; só ano, sem mês = "AAAA-00"); (c) sem nada, vai para o fim. Chave crescente; empate e as do fim: nome (`cmp`), depois chave.
  *
  * Datas = texto `AAAA-MM-DD`; nunca `new Date()` (fuso). Ordenação: `Intl.Collator("pt-BR", { numeric: true })` (o mesmo de `localeCompare("pt-BR", { numeric: true })`,
  * criado uma vez só).
@@ -50,25 +53,28 @@ const proprio = <T>(r: Record<string, T> | null | undefined, k: string): T | und
 
 // ───────────────────────────── funções públicas pequenas ─────────────────────────────
 
+/** "AAAA-MM" de uma data `AAAA-MM-DD…` (mês de 01 a 12); data vazia, torta ou de mês inválido → null. Texto puro, nunca `Date`. */
+function anoMesDaData(d: string | null | undefined): string | null {
+  const m = ANO_MES.exec((d ?? "").trim());
+  const mes = m ? Number(m[2]) : 0;
+  return m && mes >= 1 && mes <= 12 ? `${m[1]}-${m[2]}` : null;
+}
+
 /**
- * O mês do painel a partir das datas dos lançamentos: "FEVEREIRO", "FEVEREIRO & MARÇO", "JANEIRO, FEVEREIRO & MARÇO". Ordem pela DATA (ano-mês),
- * não pelo número do mês (dez/26 e jan/27 → "DEZEMBRO & JANEIRO"). Sem data válida → null.
+ * O mês do painel a partir das datas dos lançamentos, SEMPRE com o ano. Ordem pela DATA (ano-mês), não pelo número do mês.
+ *  - todos os meses no MESMO ano → o ano UMA vez, no fim: "FEVEREIRO 2027", "FEVEREIRO & MARÇO 2027", "JANEIRO, FEVEREIRO & MARÇO 2027";
+ *  - anos DIFERENTES → cada mês com o seu ano: "DEZEMBRO 2026 & JANEIRO 2027", "NOVEMBRO 2026, DEZEMBRO 2026 & JANEIRO 2027" (o mesmo mês em dois
+ *    anos aparece duas vezes: "DEZEMBRO 2026 & DEZEMBRO 2027").
+ * Sem data válida → null.
  */
 export function mesDoPainel(datasIso: (string | null)[]): string | null {
-  const anoMes = new Set<string>();
-  for (const d of datasIso) {
-    const m = ANO_MES.exec((d ?? "").trim());
-    const mes = m ? Number(m[2]) : 0;
-    if (m && mes >= 1 && mes <= 12) anoMes.add(`${m[1]}-${m[2]}`);
-  }
-  const nomes: string[] = [];
-  for (const k of [...anoMes].sort()) {
-    const nome = MESES[Number(k.slice(5)) - 1];
-    if (!nomes.includes(nome)) nomes.push(nome);
-  }
-  if (nomes.length === 0) return null;
-  if (nomes.length === 1) return nomes[0];
-  return `${nomes.slice(0, -1).join(", ")} & ${nomes[nomes.length - 1]}`;
+  const anoMes = [...new Set(datasIso.map(anoMesDaData).filter((k): k is string => k !== null))].sort();
+  if (anoMes.length === 0) return null;
+  const nomeDe = (k: string): string => MESES[Number(k.slice(5)) - 1];
+  const mesmoAno = new Set(anoMes.map((k) => k.slice(0, 4))).size === 1;
+  const nomes = anoMes.map((k) => (mesmoAno ? nomeDe(k) : `${nomeDe(k)} ${k.slice(0, 4)}`));
+  const texto = nomes.length === 1 ? nomes[0] : `${nomes.slice(0, -1).join(", ")} & ${nomes[nomes.length - 1]}`;
+  return mesmoAno ? `${texto} ${anoMes[0].slice(0, 4)}` : texto;
 }
 
 /**
@@ -132,7 +138,7 @@ export function organizarMural(e: EntradaMural): FaixaMural[] {
     derivadas.set(chave, {
       chave, id: chave.startsWith("id:") ? chave.slice(3) : null,
       nome: txtColecao ? txt(chave.slice(4)) ?? NOME_COLECAO_SEM_NOME : NOME_COLECAO_SEM_NOME,
-      tipo: null, semanasSoltas: [], datasSoltas: {},
+      tipo: null, semanasSoltas: [], datasSoltas: {}, anoMesCadastro: null,
     });
   };
 
@@ -286,6 +292,24 @@ export function organizarMural(e: EntradaMural): FaixaMural[] {
     return { chave: col.chave, colecaoId: col.id, nome: col.nome, paineis: accs.map(montarPainel) };
   }
 
-  const derivadasOrdenadas = [...derivadas.values()].sort((a, b) => cmp(a.nome, b.nome) || cmp(a.chave, b.chave));
-  return [...colecoes.values(), ...derivadasOrdenadas].map(montarFaixa);
+  /** A chave cronológica da faixa: a menor data de lançamento dos blocos; sem data, o ano-mês do cadastro; sem nada, null (fim). */
+  function chaveCronologica(col: MuralColecao, faixa: FaixaMural): string | null {
+    const datas = faixa.paineis.flatMap((p) => p.blocos.map((b) => anoMesDaData(b.data))).filter((k): k is string => k !== null);
+    if (datas.length > 0) return datas.reduce((menor, k) => (k < menor ? k : menor));
+    return txt(col.anoMesCadastro);
+  }
+
+  const montadas = [...colecoes.values(), ...derivadas.values()].map((col) => {
+    const faixa = montarFaixa(col);
+    return { faixa, chave: chaveCronologica(col, faixa) };
+  });
+  montadas.sort((a, b) => {
+    if (a.chave !== b.chave) {
+      if (a.chave === null) return 1;
+      if (b.chave === null) return -1;
+      return a.chave < b.chave ? -1 : 1;
+    }
+    return cmp(a.faixa.nome, b.faixa.nome) || cmp(a.faixa.chave, b.faixa.chave);
+  });
+  return montadas.map((m) => m.faixa);
 }

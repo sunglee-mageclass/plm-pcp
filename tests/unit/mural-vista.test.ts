@@ -181,7 +181,7 @@ vi.mock("@/components/mural/MuralFaixa", async (importOriginal) => {
 const { MuralQuadro } = await import("@/components/mural/MuralQuadro");
 
 // ── fixtures ──
-const COLECAO: MuralColecao = { chave: "id:c1", id: "c1", nome: "FALL 27", tipo: "poder_venda", semanasSoltas: [], datasSoltas: {} };
+const COLECAO: MuralColecao = { chave: "id:c1", id: "c1", nome: "FALL 27", tipo: "poder_venda", semanasSoltas: [], datasSoltas: {}, anoMesCadastro: null };
 const SUB: MuralSubcolecao = { id: "s1", colecaoId: "c1", nome: "Fall 1", ordem: 1, semanas: ["1", "2"], datas: { "1": "2026-02-18", "2": "2026-03-04" }, dataPadrao: null };
 function card(over: Partial<MuralCard> = {}): MuralCard {
   return {

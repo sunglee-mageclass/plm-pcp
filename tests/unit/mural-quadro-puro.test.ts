@@ -65,7 +65,7 @@ describe("rotuloDaFonteFoto (de onde veio a foto que o `useFotoUrl` escolheu)", 
 });
 
 describe("filtroDeChaves (o que está guardado × as coleções que existem)", () => {
-  const col = (chave: string, id: string | null, nome: string): MuralColecao => ({ chave, id, nome, tipo: null, semanasSoltas: [], datasSoltas: {} });
+  const col = (chave: string, id: string | null, nome: string): MuralColecao => ({ chave, id, nome, tipo: null, semanasSoltas: [], datasSoltas: {}, anoMesCadastro: null });
   const opcoes = [col("id:c1", "c1", "FALL 27"), col("id:c2", "c2", "WINTER 27"), col("txt:Verão antigo", null, "Verão antigo")];
 
   it("separa ids (cadastradas) de rótulos (só em texto), na ordem das opções", () => {
@@ -90,7 +90,7 @@ describe("filtroDeChaves (o que está guardado × as coleções que existem)", (
 });
 
 describe("filtroComTodas (sem marcação = TODAS as coleções que o filtro oferece)", () => {
-  const col = (chave: string, id: string | null, nome: string): MuralColecao => ({ chave, id, nome, tipo: null, semanasSoltas: [], datasSoltas: {} });
+  const col = (chave: string, id: string | null, nome: string): MuralColecao => ({ chave, id, nome, tipo: null, semanasSoltas: [], datasSoltas: {}, anoMesCadastro: null });
   const opcoes = [col("id:c1", "c1", "FALL 27"), col("id:c2", "c2", "WINTER 27"), col("txt:Verão antigo", null, "Verão antigo")];
 
   it("com marcação: o mesmo que filtroDeChaves, e todas = false", () => {

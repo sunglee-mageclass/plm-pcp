@@ -10,6 +10,7 @@
  *     · lançamentos da subcoleção JÁ resolvidos: PV = `semanas[]` + `datas_semanas`; ORÇAMENTO (D20) = `semanas[]` ∪ `colecao_semanas.semana`, datas de
  *       `colecao_semanas.data` (na cópia local as 13 subcoleções de orçamento têm `semanas[]` vazio: sem esta união todo card cairia em "fora da lista");
  *       `colecao_semanas` sem subcoleção vira `semanasSoltas`/`datasSoltas` da coleção;
+ *     · `anoMesCadastro` da coleção ("AAAA-MM" / "AAAA-00" / null) a partir do embed `anos(ano)` + `meses(ordem)`: só ordena a faixa quando nenhum lançamento tem data;
  *     · SÓ as coleções do filtro: card de outra coleção é descartado aqui (o `organizarMural` mostra tudo o que recebe e inventaria uma faixa
  *       "Coleção sem nome").
  *
@@ -40,13 +41,21 @@ export const COLUNAS_MURAL =
   "lacrado, lacrado_em, lancado, data_lancamento, data_lancamento_real, data_desenho_tecnico, data_aprovacao, data_piloto1, " +
   "fotos_modelo, croqui_url, desenho_tecnico_url, fotos_referencia, modelo_tecidos(artigo_id, numero, tipo)";
 
+/** As colunas da coleção do quadro: o ano (`anos.ano`) e o mês (`meses.ordem`, 1..12) do CADASTRO vêm por embed e só ordenam a faixa quando nenhum lançamento tem data. */
+export const SELECT_COLECOES_MURAL = "id, nome, tipo, anos(ano), meses(ordem)";
+
 /** O que a leitura usa do supabase-js (o cliente real entra por cast; o teste usa um falso). */
 export type ClienteMural = { from: (tabela: string) => any };
 
 /** O filtro de coleções do quadro: ids das cadastradas + rótulos das que existem só em texto (`modelos.colecao` sem `colecao_id`). */
 export type FiltroMural = { colecaoIds: string[]; textos: string[] };
 
-export type LinhaColecaoMural = { id: string; nome: string; tipo: string | null };
+/** `anos`/`meses` = embed por FK (`colecoes.ano_id`/`mes_id`): objeto (to-one) ou null; a lista é aceita por segurança. Só o quadro os pede (`buscarMural`). */
+type EmbedUm<T> = T | T[] | null;
+export type LinhaColecaoMural = {
+  id: string; nome: string; tipo: string | null;
+  anos?: EmbedUm<{ ano: string | number | null }>; meses?: EmbedUm<{ ordem: number | null }>;
+};
 export type LinhaSemanaMural = { semana: string | number | null; data: string | null };
 export type LinhaSemanaSolta = LinhaSemanaMural & { colecao_id: string };
 export type LinhaSubcolecaoMural = {
@@ -127,7 +136,7 @@ export async function buscarMural(cliente: ClienteMural, filtro: FiltroMural): P
 
   const [colecoes, subcolecoes, semanasSoltas, modelosPorId, modelosSoTexto, lancamentos] = await Promise.all([
     ids.length === 0 ? vazio<LinhaColecaoMural>()
-      : paginada<LinhaColecaoMural>(() => cliente.from("colecoes").select("id, nome, tipo").in("id", ids).order("nome").order("id")),
+      : paginada<LinhaColecaoMural>(() => cliente.from("colecoes").select(SELECT_COLECOES_MURAL).in("id", ids).order("nome").order("id")),
     ids.length === 0 ? vazio<LinhaSubcolecaoMural>()
       : paginada<LinhaSubcolecaoMural>(() => cliente.from("colecao_subcolecoes")
         .select("id, colecao_id, nome, ordem, semanas, datas_semanas, data_lancamento, colecao_semanas(semana, data)")
@@ -164,9 +173,9 @@ export async function opcoesDeColecao(cliente: ClienteMural): Promise<MuralColec
   ]);
   const cadastradas: MuralColecao[] = [...colecoes]
     .sort((a, b) => cmp(a.nome, b.nome) || cmp(a.id, b.id))
-    .map((c) => ({ chave: chaveDoId(c.id), id: c.id, nome: c.nome, tipo: tipoDaColecao(c.tipo), semanasSoltas: [], datasSoltas: {} }));
+    .map((c) => ({ chave: chaveDoId(c.id), id: c.id, nome: c.nome, tipo: tipoDaColecao(c.tipo), semanasSoltas: [], datasSoltas: {}, anoMesCadastro: null }));
   const rotulos = unicos(comRotuloColecaoLista(soTexto).map((m) => m.colecao)).sort(cmp);
-  const apenasTexto: MuralColecao[] = rotulos.map((r) => ({ chave: chaveDoTexto(r), id: null, nome: r, tipo: null, semanasSoltas: [], datasSoltas: {} }));
+  const apenasTexto: MuralColecao[] = rotulos.map((r) => ({ chave: chaveDoTexto(r), id: null, nome: r, tipo: null, semanasSoltas: [], datasSoltas: {}, anoMesCadastro: null }));
   return [...cadastradas, ...apenasTexto];
 }
 
@@ -183,6 +192,21 @@ function datasDoJsonb(j: Record<string, unknown> | null | undefined): Record<str
     if (semana && data) out[semana] = data;
   }
   return out;
+}
+
+/** O embed do PostgREST de uma FK to-one chega como objeto; aceita lista de um (o 1º) e qualquer outra coisa vira null. */
+const umEmbed = <T>(v: EmbedUm<T> | undefined): T | null => (Array.isArray(v) ? v[0] ?? null : v ?? null);
+
+/**
+ * O ano e mês do cadastro da coleção como texto: "AAAA-MM" (mês de 1 dígito com zero à esquerda), "AAAA-00" (ano sem mês) ou null (sem ano).
+ * Ano = 4 dígitos (`anos.ano` aparado); mês = `meses.ordem` de 1 a 12 (o nome do mês é rótulo editável da loja, a ordem é a identidade). Texto puro.
+ */
+export function anoMesDoCadastro(c: Pick<LinhaColecaoMural, "anos" | "meses">): string | null {
+  const ano = /^\d{4}$/.exec(String(umEmbed(c.anos)?.ano ?? "").trim())?.[0];
+  if (!ano) return null;
+  const ordem = Number(umEmbed(c.meses)?.ordem);
+  const mes = Number.isInteger(ordem) && ordem >= 1 && ordem <= 12 ? String(ordem).padStart(2, "0") : "00";
+  return `${ano}-${mes}`;
 }
 
 function montarSubcolecao(s: LinhaSubcolecaoMural, tipo: MuralColecao["tipo"]): MuralSubcolecao {
@@ -234,9 +258,9 @@ export function montarEntradaMural(bruto: BrutoMural, mostrarReprovados: boolean
         const data = txt(w.data);
         if (semana && data) datasSoltas[semana] = data;
       }
-      return { chave: chaveDoId(c.id), id: c.id, nome: c.nome, tipo: tipoDaColecao(c.tipo), semanasSoltas, datasSoltas };
+      return { chave: chaveDoId(c.id), id: c.id, nome: c.nome, tipo: tipoDaColecao(c.tipo), semanasSoltas, datasSoltas, anoMesCadastro: anoMesDoCadastro(c) };
     }),
-    ...textos.map((t): MuralColecao => ({ chave: chaveDoTexto(t), id: null, nome: t, tipo: null, semanasSoltas: [], datasSoltas: {} })),
+    ...textos.map((t): MuralColecao => ({ chave: chaveDoTexto(t), id: null, nome: t, tipo: null, semanasSoltas: [], datasSoltas: {}, anoMesCadastro: null })),
   ];
   const tipoPorId = new Map(colecoes.filter((c) => c.id).map((c) => [c.id as string, c.tipo]));
   const chavesDoFiltro = new Set(colecoes.map((c) => c.chave));

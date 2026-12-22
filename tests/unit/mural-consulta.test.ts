@@ -290,6 +290,26 @@ describe("montarEntradaMural: coleções, subcoleções e lançamentos", () => {
     for (const c of e.colecoes) expect(c).toMatchObject({ semanasSoltas: expect.any(Array), datasSoltas: expect.any(Object) });
   });
 
+  it("anoMesCadastro = anos.ano + meses.ordem: 'AAAA-MM' (mês de 1 dígito com zero), 'AAAA-00' sem mês, null sem ano", () => {
+    const e = montarEntradaMural(bruto({
+      colecoes: [
+        { id: "c1", nome: "A", tipo: "poder_venda", anos: { ano: "2027" }, meses: { ordem: 3 } },
+        { id: "c2", nome: "B", tipo: "poder_venda", anos: { ano: "2027" }, meses: { ordem: 12 } },
+        { id: "c3", nome: "C", tipo: "poder_venda", anos: { ano: "2027" }, meses: null },
+        { id: "c4", nome: "D", tipo: "poder_venda", anos: null, meses: { ordem: 5 } },
+        { id: "c5", nome: "E", tipo: "poder_venda" },                                          // sem embed nenhum
+        { id: "c6", nome: "F", tipo: "poder_venda", anos: { ano: " 2026 " }, meses: [{ ordem: 7 }] },   // ano aparado; embed em lista
+        { id: "c7", nome: "G", tipo: "poder_venda", anos: { ano: "FW27" }, meses: { ordem: 2 } },       // ano que não é AAAA → sem ano
+        { id: "c8", nome: "H", tipo: "poder_venda", anos: { ano: "2027" }, meses: { ordem: 13 } },      // mês fora de 1..12 → sem mês
+        { id: "c9", nome: "I", tipo: "poder_venda", anos: { ano: 2028 as unknown as string }, meses: { ordem: 1 } },   // ano numérico
+      ],
+      textos: ["Verão 26"],
+    }), false);
+    expect(Object.fromEntries(e.colecoes.map((c) => [c.nome, c.anoMesCadastro]))).toEqual({
+      A: "2027-03", B: "2027-12", C: "2027-00", D: null, E: null, F: "2026-07", G: null, H: "2027-00", I: "2028-01", "Verão 26": null,
+    });
+  });
+
   it("subcoleção de coleção fora do filtro é ignorada; ordem e nome seguem o cadastro", () => {
     const e = montarEntradaMural(bruto({
       subcolecoes: [
@@ -325,6 +345,18 @@ describe("buscarMural", () => {
     expect(new Set(r.modelos.map((m) => m.id)).size).toBe(2250);
     const paginas = chamadas.filter((c) => c.tabela === "modelos").map((c) => c.range);
     expect(paginas).toEqual([[0, 999], [1000, 1999], [2000, 2999]]);
+  });
+
+  it("coleções: o select pede o ano e o mês do cadastro (embed por FK) e devolve as linhas como vieram", async () => {
+    const linha = { id: "c1", nome: "FALL 27", tipo: "poder_venda", anos: { ano: "2027" }, meses: { ordem: 3 } };
+    const { cliente, chamadas } = clienteFalso({ colecoes: [linha] });
+    const r = await buscarMural(cliente, FILTRO);
+    const q = chamadas.find((c) => c.tabela === "colecoes")!;
+    expect(q.select).toBe("id, nome, tipo, anos(ano), meses(ordem)");
+    expect(q.filtros).toEqual([["in", "id", ["c1"]]]);
+    expect(q.ordens.at(-1)).toBe("id");
+    expect(r.colecoes).toEqual([linha]);
+    expect(montarEntradaMural(r, false).colecoes[0].anoMesCadastro).toBe("2027-03");
   });
 
   it("modelos: select = COLUNAS_MURAL, filtro por colecao_id e ORDEM estável por id (paginação)", async () => {
@@ -487,7 +519,7 @@ describe("opcoesDeColecao", () => {
       ["id:c2", "c2", "Zebra", "orcamento"],
       ["txt:Verão 26", null, "Verão 26", null],
     ]);
-    for (const c of r) expect(c).toMatchObject({ semanasSoltas: [], datasSoltas: {} });
+    for (const c of r) expect(c).toMatchObject({ semanasSoltas: [], datasSoltas: {}, anoMesCadastro: null });   // a lista do filtro não ordena por data
     const q = chamadas.find((c) => c.tabela === "modelos")!;
     expect(q.filtros).toEqual([["is", "colecao_id", null]]);
     expect(q.select).toContain("colecoes(nome)");

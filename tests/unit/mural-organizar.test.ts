@@ -22,7 +22,7 @@ function sub(o: Partial<MuralSubcolecao> & { id: string }): MuralSubcolecao {
   return { colecaoId: "col-1", nome: o.id, ordem: 1, semanas: ["1"], datas: {}, dataPadrao: null, ...o };
 }
 function colecao(o: Partial<MuralColecao> = {}): MuralColecao {
-  return { chave: COL, id: "col-1", nome: "FALL 27", tipo: "poder_venda", semanasSoltas: [], datasSoltas: {}, ...o };
+  return { chave: COL, id: "col-1", nome: "FALL 27", tipo: "poder_venda", semanasSoltas: [], datasSoltas: {}, anoMesCadastro: null, ...o };
 }
 function vaga(o: Partial<MuralVaga> & { id: string }): MuralVaga {
   return {
@@ -249,7 +249,7 @@ describe("organizarMural", () => {
       ["Lançamento 1", "normal", "2027-03-04"],
       ["Lançamento 2", "normal", "2027-04-01"],
     ]);
-    expect(p.mes).toBe("MARÇO & ABRIL");
+    expect(p.mes).toBe("MARÇO & ABRIL 2027");
     expect(p.blocos[0].novidades.filas).toEqual([]);
   });
 
@@ -338,7 +338,7 @@ describe("organizarMural", () => {
     );
   });
 
-  it("faixas: na ordem da entrada; coleção que só aparece nos cards entra depois, em ordem alfabética", () => {
+  it("faixas sem nenhuma data nem cadastro (as da entrada e as só dos cards): todas em ordem de nome (cmp), depois chave", () => {
     const f = organizarMural(entrada({
       colecoes: [colecao({ chave: "id:col-2", id: "col-2", nome: "WINTER 27" }), colecao()],
       cards: [
@@ -347,8 +347,8 @@ describe("organizarMural", () => {
       ],
       vagas: [vaga({ id: "vg", colecaoId: "col-outra", subcolecaoId: null })],
     }));
-    expect(f.map((x) => x.nome)).toEqual(["WINTER 27", "FALL 27", "Alfa", "Coleção sem nome", "Coleção sem nome", "Zeta"]);
-    expect(f.map((x) => x.chave)).toEqual(["id:col-2", "id:col-1", "txt:Alfa", "id:col-outra", "id:col-sumiu", "txt:Zeta"]);
+    expect(f.map((x) => x.nome)).toEqual(["Alfa", "Coleção sem nome", "Coleção sem nome", "FALL 27", "WINTER 27", "Zeta"]);
+    expect(f.map((x) => x.chave)).toEqual(["txt:Alfa", "id:col-outra", "id:col-sumiu", "id:col-1", "id:col-2", "txt:Zeta"]);
     expect(todosOsCards(f)).toHaveLength(3);
     expect(todasAsVagas(f)).toHaveLength(1);
   });
@@ -360,7 +360,7 @@ describe("organizarMural", () => {
         sub({ id: "sub-b", nome: "B", ordem: 2, semanas: ["1"] }),
       ],
     }));
-    expect(f[0].paineis.map((p) => p.mes)).toEqual(["FEVEREIRO & MARÇO", null]);
+    expect(f[0].paineis.map((p) => p.mes)).toEqual(["FEVEREIRO & MARÇO 2027", null]);
   });
 
   it("não altera a entrada (dados de cache congelados) e é determinística", () => {
@@ -435,19 +435,108 @@ describe("organizarMural", () => {
 });
 
 describe("mesDoPainel", () => {
-  it("mesDoPainel", () => {
-    expect(mesDoPainel(["2027-02-18", "2027-03-04"])).toBe("FEVEREIRO & MARÇO");
-    expect(mesDoPainel(["2027-02-18", "2027-02-25"])).toBe("FEVEREIRO");
+  it("todos os meses no mesmo ano: o ano UMA vez, no fim", () => {
+    expect(mesDoPainel(["2027-02-18", "2027-02-25"])).toBe("FEVEREIRO 2027");
+    expect(mesDoPainel(["2027-02-18", "2027-03-04"])).toBe("FEVEREIRO & MARÇO 2027");
+    expect(mesDoPainel(["2027-03-01", "2027-01-10", "2027-02-20", "2027-02-01"])).toBe("JANEIRO, FEVEREIRO & MARÇO 2027");
     expect(mesDoPainel([null])).toBeNull();
   });
-  it("ordena pela data (não pelo número do mês), repete nada e junta 3 ou mais com vírgula", () => {
-    expect(mesDoPainel(["2027-01-10", "2026-12-20"])).toBe("DEZEMBRO & JANEIRO");
-    expect(mesDoPainel(["2027-04-01", "2027-02-01", "2027-03-01", "2027-02-20"])).toBe("FEVEREIRO, MARÇO & ABRIL");
+  it("anos diferentes: cada mês com o seu ano, em ordem de data (não pelo número do mês)", () => {
+    expect(mesDoPainel(["2027-01-10", "2026-12-20"])).toBe("DEZEMBRO 2026 & JANEIRO 2027");
+    expect(mesDoPainel(["2027-01-05", "2026-11-02", "2026-12-20", "2026-12-28"])).toBe("NOVEMBRO 2026, DEZEMBRO 2026 & JANEIRO 2027");
+  });
+  it("o mesmo mês em anos diferentes aparece duas vezes, cada um com o ano", () => {
+    expect(mesDoPainel(["2027-12-05", "2026-12-05"])).toBe("DEZEMBRO 2026 & DEZEMBRO 2027");
+  });
+  it("sem data válida → null; repete nada e junta 3 ou mais com vírgula", () => {
     expect(mesDoPainel([])).toBeNull();
+    expect(mesDoPainel(["2027-04-01", "2027-02-01", "2027-03-01", "2027-02-20"])).toBe("FEVEREIRO, MARÇO & ABRIL 2027");
   });
   it("ignora data vazia ou que não é AAAA-MM-DD", () => {
-    expect(mesDoPainel(["", "lixo", "2027-13-01", null, "2027-05-02"])).toBe("MAIO");
-    expect(mesDoPainel(["2027-05-02T10:00:00Z"])).toBe("MAIO");
+    expect(mesDoPainel(["", "lixo", "2027-13-01", "2027-00-10", null, "2027-05-02"])).toBe("MAIO 2027");
+    expect(mesDoPainel(["2027-05-02T10:00:00Z"])).toBe("MAIO 2027");
+    expect(mesDoPainel(["", "lixo", "2027-13-01"])).toBeNull();
+  });
+});
+
+describe("organizarMural: faixas em ordem cronológica", () => {
+  /** Uma coleção (cadastrada) com uma subcoleção cujo lançamento 1 tem a data dada (ou nenhuma). */
+  const comData = (id: string, nome: string, data: string | null, extra: Partial<MuralColecao> = {}) => ({
+    colecao: colecao({ chave: `id:${id}`, id, nome, ...extra }),
+    sub: sub({ id: `sub-${id}`, colecaoId: id, nome: "A", semanas: ["1"], datas: data ? { "1": data } : {} }),
+  });
+  const nomes = (f: FaixaMural[]) => f.map((x) => x.nome);
+
+  it("a coleção com a 1ª data mais cedo vem antes, mesmo com o nome depois no alfabeto", () => {
+    const a = comData("a", "ALFA 27", "2027-03-10");
+    const b = comData("b", "BETA 26", "2026-12-05");
+    const f = organizarMural(entrada({ colecoes: [a.colecao, b.colecao], subcolecoes: [a.sub, b.sub] }));
+    expect(nomes(f)).toEqual(["BETA 26", "ALFA 27"]);
+  });
+
+  it("a chave é a MENOR data entre todos os blocos de todos os painéis da faixa", () => {
+    const x = comData("x", "X", "2027-05-01");
+    const x2 = sub({ id: "sub-x2", colecaoId: "x", nome: "B", ordem: 2, semanas: ["1", "2"], datas: { "1": "2027-09-01", "2": "2027-01-20" } });
+    const y = comData("y", "Y", "2027-03-01");
+    const f = organizarMural(entrada({ colecoes: [y.colecao, x.colecao], subcolecoes: [y.sub, x.sub, x2] }));
+    expect(nomes(f)).toEqual(["X", "Y"]);   // X tem 2027-01 (painel B), Y tem 2027-03
+  });
+
+  it("a data de um bloco 'fora da lista' também conta (é a mesma data que alimenta o mês do painel)", () => {
+    const x = comData("x", "X", "2027-08-01");
+    const y = comData("y", "Y", "2027-06-01");
+    const f = organizarMural(entrada({
+      colecoes: [y.colecao, x.colecao], subcolecoes: [{ ...x.sub, dataPadrao: "2027-02-01" }, y.sub],
+      cards: [card({ id: "c1", colecaoChave: "id:x", subcolecao: "A", semana: "9" })],   // lançamento 9 fora da lista: data padrão 2027-02
+    }));
+    expect(nomes(f)).toEqual(["X", "Y"]);
+  });
+
+  it("sem nenhuma data: vale o ano e mês do cadastro; só o ano, sem mês, é 'AAAA-00' (antes de janeiro)", () => {
+    const sem = comData("sem", "SEM DATA", null, { anoMesCadastro: "2027-02" });
+    const com = comData("com", "COM DATA", "2027-03-04");
+    const soAno = comData("ano", "SO ANO", null, { anoMesCadastro: "2027-00" });
+    const jan = comData("jan", "JANEIRO", null, { anoMesCadastro: "2027-01" });
+    const f = organizarMural(entrada({
+      colecoes: [com.colecao, jan.colecao, sem.colecao, soAno.colecao], subcolecoes: [com.sub, jan.sub, sem.sub, soAno.sub],
+    }));
+    expect(nomes(f)).toEqual(["SO ANO", "JANEIRO", "SEM DATA", "COM DATA"]);
+  });
+
+  it("a data vence o cadastro quando as duas existem", () => {
+    const x = comData("x", "X", "2027-06-01", { anoMesCadastro: "2025-01" });
+    const y = comData("y", "Y", "2027-03-01", { anoMesCadastro: "2030-01" });
+    const f = organizarMural(entrada({ colecoes: [x.colecao, y.colecao], subcolecoes: [x.sub, y.sub] }));
+    expect(nomes(f)).toEqual(["Y", "X"]);
+  });
+
+  it("sem data e sem cadastro: vai para o fim, em ordem de nome; empate de chave também desempata pelo nome", () => {
+    const a = comData("a", "ZEBRA", null);
+    const b = comData("b", "ALFA", null);
+    const c = comData("c", "MEIO", "2027-04-01");
+    const d = comData("d", "BETA", "2027-04-20");   // mesmo mês de MEIO: empate → nome
+    const f = organizarMural(entrada({ colecoes: [a.colecao, b.colecao, c.colecao, d.colecao], subcolecoes: [a.sub, b.sub, c.sub, d.sub] }));
+    expect(nomes(f)).toEqual(["BETA", "MEIO", "ALFA", "ZEBRA"]);
+  });
+
+  it("faixa só em texto (id null) entra pela data como as outras; as derivadas dos cards (sem cadastro) vão para o fim", () => {
+    const antiga = colecao({ chave: "txt:Verão antigo", id: null, nome: "Verão antigo", tipo: "orcamento", semanasSoltas: ["1"], datasSoltas: { "1": "2026-11-05" } });
+    const nova = comData("n", "NOVA 27", "2027-01-10");
+    const f = organizarMural(entrada({
+      colecoes: [nova.colecao, antiga], subcolecoes: [nova.sub],
+      cards: [card({ id: "z", colecaoChave: "txt:Alfa solta", subcolecao: null, semana: null })],
+    }));
+    expect(nomes(f)).toEqual(["Verão antigo", "NOVA 27", "Alfa solta"]);
+  });
+
+  it("não altera a entrada (colecoes congeladas) e é determinística", () => {
+    const a = comData("a", "A", "2027-03-10");
+    const b = comData("b", "B", "2026-12-05");
+    const e = congelar(entrada({ colecoes: [a.colecao, b.colecao], subcolecoes: [a.sub, b.sub] }));
+    const antes = JSON.stringify(e);
+    expect(JSON.stringify(organizarMural(e))).toBe(JSON.stringify(organizarMural(e)));
+    expect(JSON.stringify(e)).toBe(antes);
+    expect(e.colecoes.map((c) => c.nome)).toEqual(["A", "B"]);
   });
 });
 

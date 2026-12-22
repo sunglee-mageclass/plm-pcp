@@ -73,7 +73,7 @@ const { MuralPeca } = await import("@/components/mural/MuralPeca");
 const { referenciasDoPainel, colunasDaGrade, gradeDasReferencias } = await import("@/components/mural/MuralReferencias");
 
 // ───────────────────────── fixtures ─────────────────────────
-const COLECAO: MuralColecao = { chave: "id:c1", id: "c1", nome: "FALL 27", tipo: "poder_venda", semanasSoltas: [], datasSoltas: {} };
+const COLECAO: MuralColecao = { chave: "id:c1", id: "c1", nome: "FALL 27", tipo: "poder_venda", semanasSoltas: [], datasSoltas: {}, anoMesCadastro: null };
 const SUB: MuralSubcolecao = {
   id: "s1", colecaoId: "c1", nome: "Fall 1", ordem: 1, semanas: ["1", "2"], datas: { "1": "2026-02-18", "2": "2026-03-04" }, dataPadrao: null,
 };
@@ -395,8 +395,8 @@ describe("Mural — leitura em andamento não mexe no quadro (Task 4, Minor 1 e 
 });
 
 // ───────────────────────── Correção 7c (achados do dono na prévia da Parte 1) ─────────────────────────
-const COLECAO2: MuralColecao = { chave: "id:c2", id: "c2", nome: "WINTER 27", tipo: "poder_venda", semanasSoltas: [], datasSoltas: {} };
-const COLECAO_TXT: MuralColecao = { chave: "txt:Verão antigo", id: null, nome: "Verão antigo", tipo: null, semanasSoltas: [], datasSoltas: {} };
+const COLECAO2: MuralColecao = { chave: "id:c2", id: "c2", nome: "WINTER 27", tipo: "poder_venda", semanasSoltas: [], datasSoltas: {}, anoMesCadastro: null };
+const COLECAO_TXT: MuralColecao = { chave: "txt:Verão antigo", id: null, nome: "Verão antigo", tipo: null, semanasSoltas: [], datasSoltas: {}, anoMesCadastro: null };
 const SUB2: MuralSubcolecao = { id: "s2", colecaoId: "c2", nome: "Winter 1", ordem: 1, semanas: ["1"], datas: { "1": "2026-06-10" }, dataPadrao: null };
 const entradaDuas = () => entrada(
   [card(), card({ id: "k9", ref: "9000", colecaoChave: "id:c2", subcolecao: "Winter 1" })],

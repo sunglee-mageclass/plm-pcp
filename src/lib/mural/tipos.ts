@@ -25,6 +25,8 @@ export type MuralCard = {
 export type MuralColecao = {
   chave: string; id: string | null; nome: string; tipo: "poder_venda" | "orcamento" | null;
   semanasSoltas: string[]; datasSoltas: Record<string, string>;   // lançamentos sem subcoleção (orçamento, D20)
+  /** Ano e mês do CADASTRO da coleção (`colecoes.ano_id`/`mes_id`), em texto: "AAAA-MM", "AAAA-00" (só o ano) ou null (sem ano). Só ordena a faixa quando nenhum lançamento tem data. */
+  anoMesCadastro: string | null;
 };
 
 export type MuralSubcolecao = {

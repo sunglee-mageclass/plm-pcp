@@ -19,7 +19,7 @@ vi.mock("@/lib/mural/consulta", async (original) => ({ ...(await original<typeof
 
 import { chaveOpcoesMural, useMuralColecoes } from "@/hooks/useMuralColecoes";
 
-const OPCOES: MuralColecao[] = [{ chave: "id:c1", id: "c1", nome: "FALL 27", tipo: "poder_venda", semanasSoltas: [], datasSoltas: {} }];
+const OPCOES: MuralColecao[] = [{ chave: "id:c1", id: "c1", nome: "FALL 27", tipo: "poder_venda", semanasSoltas: [], datasSoltas: {}, anoMesCadastro: null }];
 
 function montar() {
   const qc = new QueryClient({ defaultOptions: { queries: { retryDelay: 0, gcTime: Infinity } } });
