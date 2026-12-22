@@ -198,6 +198,8 @@ export const TABELA_POR_ENTIDADE: Record<string, string> = {
   "Integração": "integracao_acessos", "Plan. Tecido": "plan_tecido", "Auditoria": "audit_log",
   "Categorias da Empresa": "empresas", "Categorias do Tecido": "artigos", "Itens do Armário": "armarios",
   "Linhas do Padrão do Mix": "mix_padroes", "Markup": "markup_arquitetura", "Poder de Venda": "colecoes", "Semanas do OTB": "colecoes",
+  // Mural em Estilo & Engenharia (Parte 3): o pedido de troca de lançamento (`mural_pedir_troca`/`mural_decidir_troca`, via `_audit_acao`)
+  "Mural": "mural_pedidos_troca",
 };
 
 /** A tabela da entidade; desconhecida = `null` (quem chama trata como tabela de dinheiro, falha fechado). */
