@@ -6,9 +6,13 @@
 //  · Montagem condicional (o `Host` só monta enquanto há pedido): cada abertura nasce com o formulário do adesivo de agora. Clique duplo salva UMA vez só (`emVoo`). Enquanto vai, Esc e clique fora não fecham.
 //  · Regra do projeto (`docs/regras/ui-edicao.md`; Task 12R, M8): o rodapé é Voltar (esquerda) · Excluir adesivo · Salvar (direita) e há guarda de "alterações não salvas" (`useUnsavedGuard` + `UnsavedChangesGuard`): Voltar, o ×, o Esc e o clique fora
 //    com o texto ou a cor mudados perguntam "Descartar alterações?" antes de largar o que foi escrito. O "Novo adesivo" segue Dialog e segue a mesma regra (Voltar · Colar adesivo). Gravar com sucesso e o conflito de versão fecham sem perguntar.
+//  · SÓ LEITURA (revisão da Task 12R, I2): quem não pode mexer no adesivo (o leitor, ou o editor que não é o autor nem administrador) também abre a nota, e vê esta MESMA janela sem nada editável (`tipo: "ler"`, `MuralAdesivoLeitura`): o nome
+//    de quem criou no título, o texto INTEIRO (rolável, sem corte) no papel da cor do adesivo e o nome da cor; o rodapé é só "Voltar". Não há alteração a perder, então Voltar, ×, Esc e clique fora fecham sem perguntar. O adesivo é sempre o da leitura de agora
+//    (quem o editou por fora aparece; se for excluído, a janela fecha). A janela só LÊ e não herda a trava de "somente leitura" da página (`ReadOnlyScope value={false}`): o `DialogContent` põe os botões sob um `fieldset disabled` e o Voltar morreria.
 import { useRef, useState } from "react";
 import { ArrowLeft, Check } from "lucide-react";
 import { toast } from "sonner";
+import { ReadOnlyScope } from "@/components/RequirePermission";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
@@ -22,14 +26,59 @@ import { CORES_ADESIVO, MAX_TEXTO_ADESIVO, type CorAdesivo, type MuralAdesivo } 
 import { useMuralAcoes } from "@/hooks/useMuralAcoes";
 import { cn } from "@/lib/utils";
 
-/** O pedido do diálogo: um adesivo NOVO neste lugar, ou a edição de um que já existe (a foto de quando abriu: o resto vem sempre da leitura de agora). */
-export type PedidoAdesivo = { tipo: "novo"; lugar: LugarDoAdesivo } | { tipo: "editar"; adesivo: MuralAdesivo };
+/** O pedido do diálogo: um adesivo NOVO neste lugar, a edição de um que já existe (a foto de quando abriu: o resto vem sempre da leitura de agora) ou a LEITURA de um adesivo que a pessoa não pode mexer (o adesivo de agora). */
+export type PedidoAdesivo = { tipo: "novo"; lugar: LugarDoAdesivo } | { tipo: "editar"; adesivo: MuralAdesivo } | { tipo: "ler"; adesivo: MuralAdesivo };
+
+const NOME_SEM_AUTOR = "Sem nome";
 
 const COR_PADRAO: CorAdesivo = "amarelo";
 /** O adesivo mudou ou sumiu por fora (P0409 = outra pessoa salvou no meio; P0002 = outra pessoa o excluiu): o que a pessoa está editando já não vale. */
 const ehConflito = (e: unknown): boolean => ["P0409", "P0002"].includes((e as { code?: string } | null)?.code ?? "");
 
-export function MuralAdesivoDialog({ pedido, onFechar, onExcluir }: { pedido: PedidoAdesivo; onFechar: () => void; onExcluir: (adesivo: MuralAdesivo) => void }) {
+type DialogProps = { pedido: PedidoAdesivo; onFechar: () => void; onExcluir: (adesivo: MuralAdesivo) => void };
+
+export function MuralAdesivoDialog({ pedido, onFechar, onExcluir }: DialogProps) {
+  // dois componentes, cada um com os seus hooks: o formulário (novo/editar) e a leitura (sem estado, sem gravação, sem guarda). O `Host` troca a `key` quando o tipo muda, então nunca um vira o outro com estado.
+  if (pedido.tipo === "ler") return <MuralAdesivoLeitura adesivo={pedido.adesivo} onFechar={onFechar} />;
+  return <MuralAdesivoFormulario pedido={pedido} onFechar={onFechar} onExcluir={onExcluir} />;
+}
+
+/** A janela SÓ PARA LER do adesivo de outra pessoa (ou de quem só lê o Planejamento): título = o nome de quem criou, o texto inteiro no papel da cor, e só "Voltar". */
+function MuralAdesivoLeitura({ adesivo, onFechar }: { adesivo: MuralAdesivo; onFechar: () => void }) {
+  const autor = adesivo.autorNome?.trim() || NOME_SEM_AUTOR;
+  const cor = MURAL_ADESIVO_COR[adesivo.cor];
+  return (
+    <Dialog open onOpenChange={(aberto) => { if (!aberto) onFechar(); }}>
+      {/* só lê: não herda a trava de "somente leitura" da página (senão o Voltar ficaria sob o `fieldset disabled` do DialogContent) */}
+      <ReadOnlyScope value={false}>
+        <DialogContent data-mural-adesivo-dialog data-mural-adesivo-leitura>
+          <DialogHeader>
+            <DialogTitle>{autor}</DialogTitle>
+            <DialogDescription>Anotação do quadro, só para ler. Só quem colou (ou um administrador) edita e exclui.</DialogDescription>
+          </DialogHeader>
+          {/* o texto INTEIRO: a janela tem altura limitada e o papel rola (focável, para rolar também pelo teclado) */}
+          <div
+            data-mural-adesivo-papel
+            data-cor={adesivo.cor}
+            role="region"
+            aria-label={`Texto da nota de ${autor}`}
+            tabIndex={0}
+            style={{ backgroundColor: cor.fundo, color: MURAL_ADESIVO_TEXTO }}
+            className="max-h-[50dvh] overflow-y-auto whitespace-pre-wrap break-words rounded-sm p-3 text-sm leading-snug shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {adesivo.texto}
+          </div>
+          <p className="text-xs text-muted-foreground">{`Cor: ${cor.nome}`}</p>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onFechar}><ArrowLeft className="mr-1 h-4 w-4" />Voltar</Button>
+          </DialogFooter>
+        </DialogContent>
+      </ReadOnlyScope>
+    </Dialog>
+  );
+}
+
+function MuralAdesivoFormulario({ pedido, onFechar, onExcluir }: DialogProps & { pedido: Exclude<PedidoAdesivo, { tipo: "ler" }> }) {
   const { salvarAdesivo } = useMuralAcoes();
   // A FOTO de quando abriu: o `Host` passa o adesivo de AGORA (a nota já mostra a releitura), mas o que se grava parte do que a pessoa VIU. Se outra pessoa salvar com o diálogo aberto, a `rev` daqui continua a velha e o servidor
   // responde P0409; com a `rev` nova e o texto velho ele aceitaria e apagaria a edição dela em silêncio.
@@ -76,7 +125,7 @@ export function MuralAdesivoDialog({ pedido, onFechar, onExcluir }: { pedido: Pe
           <DialogTitle>{editando ? "Editar adesivo" : "Novo adesivo"}</DialogTitle>
           <DialogDescription>
             {editando
-              ? `Anotação de ${editando.autorNome?.trim() || "Sem nome"}. Todos veem; só quem colou (ou um administrador) edita e exclui.`
+              ? `Anotação de ${editando.autorNome?.trim() || NOME_SEM_AUTOR}. Todos veem; só quem colou (ou um administrador) edita e exclui.`
               : "Uma anotação no quadro. Todos veem; só quem colou (ou um administrador) edita e exclui."}
           </DialogDescription>
         </DialogHeader>

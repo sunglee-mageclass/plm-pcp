@@ -1,12 +1,14 @@
 // Mural — o ANFITRIÃO dos adesivos (Task 12): dá ao quadro o contexto (`MuralAdesivosContext`: a lista, quem edita e os 3 cliques) e é dono dos diálogos e das gravações, FORA da janela com zoom do quadro (um diálogo ali dentro
 // herdaria o `transform`): "Novo adesivo" / "Editar adesivo" (`MuralAdesivoDialog`), o "Tem certeza?" do excluir e o MOVER (arrastar o adesivo para outro lugar grava na hora, sem diálogo).
-// Cada diálogo só é montado enquanto aberto e guarda só o PEDIDO (o adesivo aberto é pelo id: se outra pessoa o excluir com o diálogo aberto, ele fecha). O `value` do Provider só muda quando a lista muda.
+// Cada diálogo só é montado enquanto aberto e guarda só o PEDIDO (o adesivo aberto é pelo id: se outra pessoa o excluir com o diálogo aberto, ele fecha).
+// ABRIR a nota é de qualquer pessoa (revisão da Task 12R, I2): quem pode mexer no adesivo (`podeMexerNoAdesivo`) abre "Editar adesivo"; os outros (o leitor, ou o editor que não é o autor nem administrador) abrem a MESMA janela só para ler (`tipo: "ler"`). Só o
+// "Novo adesivo" exige `podeEditar` (a ferramenta que o cria já é só de quem edita). O `value` do Provider só muda quando a lista muda.
 // Mover e ESTICAR (Task 12R, a alça de tamanho; `redimensionarAdesivo`): um adesivo por vez (`movendo`, o mesmo para os dois: os dois gravam com o `rev` do adesivo); o cache já recebe o resultado (`useMuralAcoes`), então a nota não pula de volta.
 // Recusa do servidor (não é o autor, versão velha: P0409, adesivo excluído) vira toast em PT, a releitura do quadro é da gravação (`onSettled`) e a nota fica como o servidor a tem.
 import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { MuralAdesivoDialog, type PedidoAdesivo } from "@/components/mural/MuralAdesivoDialog";
-import { MuralAdesivosContext, type MuralAdesivos } from "@/components/mural/mural-adesivos-contexto";
+import { MuralAdesivosContext, podeMexerNoAdesivo, type MuralAdesivos } from "@/components/mural/mural-adesivos-contexto";
 import { ConfirmarAcaoDialog, type PedidoConfirmacao } from "@/components/shared/ConfirmarAcaoDialog";
 import { useAuth } from "@/hooks/useAuth";
 import { useMuralAcoes } from "@/hooks/useMuralAcoes";
@@ -91,14 +93,16 @@ export function MuralAdesivosHost({ adesivos: adesivosRecebidos, podeEditar, chi
   );
 
   const aberto = abertoId ? adesivos.find((a) => a.id === abertoId) ?? null : null;
-  const pedido: PedidoAdesivo | null = novo ? { tipo: "novo", lugar: novo } : aberto ? { tipo: "editar", adesivo: aberto } : null;
+  const pedido: PedidoAdesivo | null = novo && podeEditar
+    ? { tipo: "novo", lugar: novo }
+    : aberto ? { tipo: podeMexerNoAdesivo({ podeEditar, usuarioId, ehAdmin }, aberto) ? "editar" : "ler", adesivo: aberto } : null;
   const fecharDialogo = useCallback(() => { setNovo(null); setAbertoId(null); }, []);
   const fecharExcluir = useCallback(() => setParaExcluir(null), []);
   return (
     <MuralAdesivosContext.Provider value={valor}>
       {children}
-      {/* a `key` refaz o formulário quando o pedido muda de adesivo (nunca mostra o texto de um no outro) */}
-      {pedido && podeEditar && <MuralAdesivoDialog key={pedido.tipo === "novo" ? "novo" : pedido.adesivo.id} pedido={pedido} onFechar={fecharDialogo} onExcluir={setParaExcluir} />}
+      {/* a `key` refaz o formulário quando o pedido muda de adesivo ou de tipo (nunca mostra o texto de um no outro, nem a leitura vira edição com o estado da outra) */}
+      {pedido && <MuralAdesivoDialog key={pedido.tipo === "novo" ? "novo" : `${pedido.tipo}-${pedido.adesivo.id}`} pedido={pedido} onFechar={fecharDialogo} onExcluir={setParaExcluir} />}
       {paraExcluir && <ExcluirAdesivoConfirmar adesivo={paraExcluir} onFechar={fecharExcluir} onExcluido={() => { setParaExcluir(null); fecharDialogo(); }} />}
     </MuralAdesivosContext.Provider>
   );

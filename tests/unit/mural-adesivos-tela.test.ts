@@ -55,6 +55,7 @@ const { MuralQuadro } = await import("@/components/mural/MuralQuadro");
 const { MuralAdesivosHost } = await import("@/components/mural/MuralAdesivosHost");
 const { MuralTrocaContext } = await import("@/components/mural/mural-troca-contexto");
 const { mensagemErro } = await import("@/lib/erro-mensagem");
+const { ReadOnlyScope } = await import("@/components/RequirePermission");
 
 // ── fixtures: uma coleção cadastrada (c1) com a subcoleção s1 (2 lançamentos, 3 peças) e uma coleção só em texto ──
 const COLECAO: MuralColecao = { chave: "id:c1", id: "c1", nome: "FALL 27", tipo: "poder_venda", semanasSoltas: [], datasSoltas: {}, anoMesCadastro: null };
@@ -139,13 +140,15 @@ const aberturas: string[] = [];
 const pecas = { destinoValido: vi.fn<(k: string, pecaId?: string) => boolean>(), aoSoltar: vi.fn<(id: string, k: string) => void>(), aoAvisar: vi.fn<(p: string) => void>() };
 const CTX_EDITOR = { pendentes: new Set<string>(), resultados: new Map<string, "aprovado" | "recusado">(), podePedir: true };
 const CTX_LEITOR = { pendentes: new Set<string>(), resultados: new Map<string, "aprovado" | "recusado">(), podePedir: false };
-type Opcoes = { leitor?: boolean; adesivos?: MuralAdesivo[]; faixas?: typeof FAIXAS };
+/** `travado` = a página inteira em "somente leitura" (o `ReadOnlyScope` que `RequirePermission` põe para quem não edita a tela): todo `<button>` de um Dialog fica sob um `fieldset disabled`. */
+type Opcoes = { leitor?: boolean; adesivos?: MuralAdesivo[]; faixas?: typeof FAIXAS; travado?: boolean };
 let qc: QueryClient;
 function arvore(o: Opcoes): ReactElement {
   const props = { estado: "pronto", faixas: o.faixas ?? FAIXAS, mostrarDatas: true, chavePref: CHAVE, pecas: o.leitor ? undefined : pecas, onAbrirPeca: (c: MuralCard) => { aberturas.push(c.id); }, onTentarDeNovo: () => {} };
   const quadro = createElement(MuralQuadro as any, props);
   const host = createElement(MuralAdesivosHost, { adesivos: o.adesivos ?? [AD1, AD2], podeEditar: !o.leitor }, quadro);
-  return createElement(QueryClientProvider, { client: qc }, createElement(MuralTrocaContext.Provider, { value: o.leitor ? CTX_LEITOR : CTX_EDITOR }, host));
+  const tudo = createElement(QueryClientProvider, { client: qc }, createElement(MuralTrocaContext.Provider, { value: o.leitor ? CTX_LEITOR : CTX_EDITOR }, host));
+  return o.travado ? createElement(ReadOnlyScope, { value: true }, tudo) : tudo;
 }
 function montar(o: Opcoes = {}) {
   container = document.createElement("div");
@@ -248,9 +251,9 @@ describe("Mural — adesivos: ver", () => {
     }
     expect(nota("a1")!.textContent!.startsWith("Maria Souza")).toBe(true);
     expect(nota("a1")!.getAttribute("title")).toBe("Maria Souza. Clique para editar, arraste para mudar de lugar.");
-    expect(nota("a2")!.getAttribute("title")).toBe("João Lima");   // quem só lê: o nome
+    expect(nota("a2")!.getAttribute("title")).toBe("João Lima. Clique para ler o texto inteiro.");   // quem só lê: o nome e a dica de que abre para ler
     expect(nota("a1")!.getAttribute("aria-label")).toMatch(/^Nota de Maria Souza \(amarelo\): Revisar a cartela de cores/);
-    expect(nota("a2")!.getAttribute("aria-label")).toMatch(/^Nota de João Lima \(rosa\): /);
+    expect(nota("a2")!.getAttribute("aria-label")).toMatch(/^Nota de João Lima \(rosa\): .*\. Abrir para ler$/);
   });
 
   it("a camada de adesivos é irmã do conteúdo das faixas, dentro do quadro que recebe o zoom, e não pega o ponteiro (só a nota pega)", () => {
@@ -276,15 +279,18 @@ describe("Mural — adesivos: ver", () => {
     expect(nota("a4")).toBeNull();
   });
 
-  it("leitor ve o adesivo e o nome de quem colou, sem editar nem excluir (sem marca de arrasto, sem botão, sem ferramenta; clicar não abre nada)", () => {
+  it("leitor ve o adesivo e o nome de quem colou, sem editar nem excluir (sem marca de arrasto, sem alça, sem ferramenta); a nota abre SÓ PARA LER (I2) e arrastar sobre ela move o quadro", () => {
     montar({ leitor: true });
     expect(nota("a1")!.textContent).toContain("Maria Souza");
     expect(container!.querySelectorAll('[data-mural-pega="adesivo"]').length).toBe(0);
     expect(container!.querySelectorAll('[data-mural-pega="adesivo-alca"]').length).toBe(0);   // e nenhuma alça de tamanho
-    expect(nota("a1")!.getAttribute("role")).toBe("note");
-    expect(nota("a1")!.getAttribute("tabindex")).toBeNull();
+    expect(nota("a1")!.getAttribute("role")).toBe("button");   // abre para ler
+    expect(nota("a1")!.getAttribute("tabindex")).toBe("0");
     expect(botao(BOTAO_ADESIVO)).toBeNull();
     clicar(nota("a1")!, 130, 90);
+    expect(dialogo()!.hasAttribute("data-mural-adesivo-leitura")).toBe(true);
+    expect(dialogo()!.querySelector("textarea")).toBeNull();
+    act(() => { botaoDe(dialogo()!, "Voltar")!.click(); });
     expect(dialogo()).toBeNull();
     // arrastar sobre o adesivo move o quadro (o adesivo não pega) e nada é gravado
     ponteiro(nota("a1")!, "pointerdown", 130, 90);
@@ -294,14 +300,15 @@ describe("Mural — adesivos: ver", () => {
     expect(m.salvar).not.toHaveBeenCalled();
   });
 
-  it("editor que nao e o autor nao ve excluir; admin ve (o não autor lê a nota sem marca nem botão; o autor e o administrador mexem)", () => {
+  it("editor que nao e o autor nao ve excluir; admin ve (o não autor lê a nota sem marca de arrasto e a abre só para ler; o autor e o administrador mexem)", () => {
     montar();   // u1 = autor do a1; o a2 é do u2
     expect(nota("a1")!.getAttribute("data-mural-pega")).toBe("adesivo");
     expect(nota("a1")!.getAttribute("role")).toBe("button");
     expect(nota("a2")!.getAttribute("data-mural-pega")).toBeNull();
-    expect(nota("a2")!.getAttribute("role")).toBe("note");
+    expect(nota("a2")!.getAttribute("role")).toBe("button");
     clicar(nota("a2")!, 50, 480);
-    expect(dialogo()).toBeNull();   // nem diálogo, nem "Excluir adesivo"
+    expect(dialogo()!.hasAttribute("data-mural-adesivo-leitura")).toBe(true);   // só leitura: nem campo, nem "Excluir adesivo"
+    expect(botaoDe(dialogo()!, "Excluir adesivo")).toBeUndefined();
     act(() => { root!.unmount(); }); container!.remove();
     m.auth.isTenantAdmin = true;
     montar();
@@ -824,6 +831,23 @@ describe("Mural — adesivos: o tamanho e a alça de esticar (Task 12R)", () => 
     expect(alca("a2")).not.toBeNull();             // o administrador estica todos
   });
 
+  it("I1 (revisão): a alça NÃO leva classe z-* (a de uma nota antiga não pode pintar acima das notas mais novas) e cada nota é um contexto de empilhamento próprio (isolate): a alça só fica acima do conteúdo da PRÓPRIA nota", () => {
+    m.auth.isTenantAdmin = true;   // o administrador tem a alça em todas as notas
+    montar();
+    for (const id of ["a1", "a2"]) {
+      expect(alca(id), id).not.toBeNull();
+      expect(alca(id)!.className, id).not.toMatch(/(^|\s)(\S+:)*-?z-/);                          // nem `z-10`, nem `md:z-10`
+      expect(nota(id)!.className.split(/\s+/), id).toContain("isolate");                        // a pilha da alça fica presa dentro da nota
+      for (const filho of Array.from(nota(id)!.querySelectorAll("*"))) {
+        expect(String(filho.getAttribute("class") ?? ""), id).not.toMatch(/(^|\s)(\S+:)*-?z-/);   // nada dentro da nota cria pilha por z-index
+      }
+    }
+    act(() => { root!.unmount(); }); container!.remove();
+    m.auth.isTenantAdmin = false;
+    montar();   // o isolate vale também para a nota de quem só lê (a1 é do autor; a2 é só leitura)
+    expect(nota("a2")!.className.split(/\s+/)).toContain("isolate");
+  });
+
   it("o alvo da alça é ≥ 44 px NA TELA no toque (20 px com o mouse) em qualquer zoom: a área é 44 px dividido pelo zoom (--mural-zoom), SEM teto pelo tamanho da nota e sai para FORA do canto; o hook mantém a variável em dia", () => {
     m.pref[CHAVE] = ["0.5", "0", "0"];
     montar();
@@ -1050,6 +1074,141 @@ describe("Mural — adesivos: o tamanho e a alça de esticar (Task 12R)", () => 
     const zoom = roda({ deltaY: -100, ctrlKey: true });
     expect(zoom.defaultPrevented).toBe(true);
     expect(vista().zoom).toBeGreaterThan(1);
+  });
+});
+
+describe("Mural — adesivos: quem não pode editar a nota a abre SÓ PARA LER (revisão da Task 12R, I2)", () => {
+  const botoesDoRodape = () => Array.from(dialogo()!.querySelectorAll("button")).map((b) => b.textContent?.trim()).filter((t) => t !== "Close");
+  const papel = () => dialogo()!.querySelector("[data-mural-adesivo-papel]") as HTMLElement;
+  const esc = () => act(() => { dialogo()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+  const TEXTO_LONGO = Array.from({ length: 60 }, (_, i) => `Linha ${i + 1} da anotação`).join("\n");
+
+  it("o editor que NÃO é o autor clica na nota de outra pessoa: abre só leitura — título = o nome de quem criou, o texto inteiro e a cor; nenhum campo; rodapé só com Voltar (sem Excluir nem Salvar)", () => {
+    montar();   // u1 edita o Planejamento e é autor do a1; o a2 é do u2
+    clicar(nota("a2")!, 50, 480);
+    const d = dialogo()!;
+    expect(d.querySelector("h2")!.textContent).toBe("João Lima");
+    expect(d.hasAttribute("data-mural-adesivo-leitura")).toBe(true);
+    expect(papel().textContent).toBe("Falta o croqui da calça");
+    expect(papel().getAttribute("data-cor")).toBe("rosa");
+    expect(d.textContent).toContain("Rosa");
+    expect(d.textContent).not.toContain("Editar adesivo");
+    // nada editável: nem campo de texto, nem as cores como botões de escolha
+    expect(d.querySelectorAll("textarea, input, select, [contenteditable], [role=radio], [role=radiogroup]").length).toBe(0);
+    expect(botoesDoRodape()).toEqual(["Voltar"]);
+    expect(botaoDe(d, "Excluir adesivo")).toBeUndefined();
+    expect(botaoDe(d, "Salvar")).toBeUndefined();
+    expect(m.salvar).not.toHaveBeenCalled();
+    expect(m.excluir).not.toHaveBeenCalled();
+  });
+
+  it("quem só lê (a página sem permissão de editar) abre a nota do mesmo jeito, com o nome de quem criou; o texto longo aparece INTEIRO e rola dentro da janela", () => {
+    montar({ leitor: true, adesivos: [{ ...AD1, texto: TEXTO_LONGO }] });
+    clicar(nota("a1")!, 130, 90);
+    expect(dialogo()!.querySelector("h2")!.textContent).toBe("Maria Souza");
+    expect(papel().textContent).toBe(TEXTO_LONGO);   // sem corte: as 60 linhas
+    expect(papel().className).toContain("overflow-y-auto");
+    expect(papel().className).toMatch(/\bmax-h-/);   // a altura é limitada e o resto rola
+    expect(papel().className).not.toMatch(/line-clamp|truncate/);
+    expect(papel().getAttribute("tabindex")).toBe("0");   // rola também pelo teclado
+    expect(botoesDoRodape()).toEqual(["Voltar"]);
+  });
+
+  it("com a página inteira travada em 'somente leitura' (ReadOnlyScope) o Voltar continua vivo: a janela só lê, então não herda a trava dos botões", () => {
+    montar({ leitor: true, travado: true });
+    clicar(nota("a1")!, 130, 90);
+    const voltar = botaoDe(dialogo()!, "Voltar")!;
+    expect(voltar.closest("fieldset[disabled]")).toBeNull();
+    act(() => { voltar.click(); });
+    expect(dialogo()).toBeNull();
+  });
+
+  it("fechar não pergunta nada: Voltar, Esc e o × fecham direto (não há 'Descartar alterações?')", () => {
+    montar({ leitor: true });
+    const alerta = () => document.querySelector<HTMLElement>('[role="alertdialog"]');
+    clicar(nota("a1")!, 130, 90);
+    act(() => { botaoDe(dialogo()!, "Voltar")!.click(); });
+    expect(dialogo()).toBeNull();
+    expect(alerta()).toBeNull();
+    clicar(nota("a1")!, 130, 90);
+    esc();
+    expect(dialogo()).toBeNull();
+    expect(alerta()).toBeNull();
+    clicar(nota("a1")!, 130, 90);
+    act(() => { (Array.from(dialogo()!.querySelectorAll("button")).find((b) => b.textContent === "Close") as HTMLButtonElement).click(); });
+    expect(dialogo()).toBeNull();
+    expect(alerta()).toBeNull();
+  });
+
+  it("quem PODE editar (o autor, e o administrador em qualquer nota) continua abrindo a janela de EDITAR, com campo, cores, Excluir e Salvar", () => {
+    montar();
+    clicar(nota("a1")!, 130, 90);
+    expect(dialogo()!.hasAttribute("data-mural-adesivo-leitura")).toBe(false);
+    expect(dialogo()!.textContent).toContain("Editar adesivo");
+    expect(dialogo()!.querySelector("textarea")).not.toBeNull();
+    expect(botoesDoRodape()).toEqual(expect.arrayContaining(["Voltar", "Excluir adesivo", "Salvar"]));
+    act(() => { botaoDe(dialogo()!, "Voltar")!.click(); });
+    act(() => { root!.unmount(); }); container!.remove();
+    m.auth.isTenantAdmin = true;
+    montar();
+    clicar(nota("a2")!, 50, 480);
+    expect(dialogo()!.hasAttribute("data-mural-adesivo-leitura")).toBe(false);
+    expect(dialogo()!.querySelector("textarea")!.value).toBe("Falta o croqui da calça");
+  });
+
+  it("o teclado abre a nota só para ler (Enter e Espaço) e a nota é um botão que entra na ordem do Tab", () => {
+    montar();
+    const n = nota("a2")!;
+    expect(n.getAttribute("role")).toBe("button");
+    expect(n.getAttribute("tabindex")).toBe("0");
+    act(() => { n.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+    expect(dialogo()!.hasAttribute("data-mural-adesivo-leitura")).toBe(true);
+    act(() => { botaoDe(dialogo()!, "Voltar")!.click(); });
+    act(() => { n.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true })); });
+    expect(dialogo()!.hasAttribute("data-mural-adesivo-leitura")).toBe(true);
+  });
+
+  it("o clique que TERMINA um arrasto da vista sobre a nota não abre nada (mesma regra do fim de arrasto); o toque sem arrasto abre", () => {
+    montar({ leitor: true });
+    ponteiro(nota("a1")!, "pointerdown", 130, 90);
+    ponteiro(nota("a1")!, "pointermove", 190, 120);   // arrastou a VISTA (a nota não pega)
+    expect(vista()).toEqual({ zoom: 1, x: 60, y: 30 });
+    ponteiro(nota("a1")!, "pointerup", 190, 120);
+    clicar(nota("a1")!, 190, 120);                    // o clique que o navegador manda ao soltar
+    expect(dialogo()).toBeNull();
+    ponteiro(nota("a1")!, "pointerdown", 190, 120);
+    ponteiro(nota("a1")!, "pointerup", 190, 120);
+    clicar(nota("a1")!, 190, 120);
+    expect(dialogo()!.hasAttribute("data-mural-adesivo-leitura")).toBe(true);
+  });
+
+  it("o mesmo vale para o editor sobre a nota de outra pessoa: arrastar a vista por cima dela não abre a leitura", () => {
+    montar();   // o a2 é do u2
+    ponteiro(nota("a2")!, "pointerdown", 50, 480);
+    ponteiro(nota("a2")!, "pointermove", 110, 500);
+    expect(vista()).toEqual({ zoom: 1, x: 60, y: 20 });
+    ponteiro(nota("a2")!, "pointerup", 110, 500);
+    clicar(nota("a2")!, 110, 500);
+    expect(dialogo()).toBeNull();
+    expect(m.salvar).not.toHaveBeenCalled();
+  });
+
+  it("a leitura mostra o adesivo de AGORA (outra pessoa mudou o texto: aparece) e fecha se ele for excluído", () => {
+    montar();
+    clicar(nota("a2")!, 50, 480);
+    expect(papel().textContent).toBe("Falta o croqui da calça");
+    redesenhar({ adesivos: [AD1, { ...AD2, texto: "Croqui da calça entregue", rev: 4 }] });
+    expect(papel().textContent).toBe("Croqui da calça entregue");
+    redesenhar({ adesivos: [AD1] });
+    expect(dialogo()).toBeNull();
+  });
+
+  it("com a ferramenta Adesivo ligada, clicar numa nota que a pessoa não edita continua colando (a leitura não rouba o clique da ferramenta)", () => {
+    montar();
+    act(() => { botao(BOTAO_ADESIVO)!.click(); });
+    clicar(nota("a2")!, 50, 480);
+    expect(dialogo()!.textContent).toContain("Novo adesivo");
+    expect(dialogo()!.hasAttribute("data-mural-adesivo-leitura")).toBe(false);
   });
 });
 
