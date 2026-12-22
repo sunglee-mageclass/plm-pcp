@@ -44,7 +44,7 @@ type K = CenaMural & { aprova: string; editaAprova: string };
  */
 async function cena(fn: (c: Client, k: K) => Promise<void>): Promise<void> {
   await withTx(async (c) => {
-    await aplicaMural(c);
+    await aplicaMural(c, "960000"); // esta suite descreve a 960000 SOZINHA (a 970000 tem a suite propria: mural-troca-resultado.test.ts)
     const k = await semeiaMural(c);
     await semJwt(c, async () => {
       for (const [nome, uid] of Object.entries(U)) {
@@ -93,7 +93,7 @@ const cardDe = (c: Client, id: string) =>
     [id],
   );
 const pedidoDe = (c: Client, id: string) => um(c, `SELECT * FROM public.mural_pedidos_troca WHERE id = $1`, [id]);
-const nPedidos = async (c: Client, filtro = "true", p: unknown[] = []): Promise<number> =>
+const nPedidos = async (c: Client, filtro = `tenant_id = '${T}'`, p: unknown[] = []): Promise<number> => // padrao: so a Loja Teste (a copia tem pedidos reais de outra loja, da previa)
   (await um<{ n: number }>(c, `SELECT count(*)::int AS n FROM public.mural_pedidos_troca WHERE ${filtro}`, p)).n;
 const auditoria = async (c: Client, card: string): Promise<any[]> =>
   (
@@ -1114,7 +1114,7 @@ describe.skipIf(!RODA)("Mural (banco): pedidos de troca — inversos (_down neut
                   (SELECT relacl::text FROM pg_class WHERE oid = 'public.mural_pedidos_troca'::regclass) AS acl,
                   (SELECT relreplident::text FROM pg_class WHERE oid = 'public.mural_pedidos_troca'::regclass) AS replident,
                   (SELECT count(*)::int FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'mural_pedidos_troca') AS indices,
-                  (SELECT count(*)::int FROM public.mural_pedidos_troca) AS linhas`,
+                  (SELECT count(*)::int FROM public.mural_pedidos_troca WHERE tenant_id = '${T}') AS linhas`,
           [TODAS],
         );
       const antes = await retrato();
