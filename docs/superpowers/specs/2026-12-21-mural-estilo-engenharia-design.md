@@ -149,6 +149,14 @@ Todas com `tenant_id`, RLS por loja, RPC = wrapper + `_core`, módulo `criacao` 
 - **Pedido que ficou velho:** se coleção, subcoleção ou lançamento do card mudarem por outro caminho (Sheet, edição em massa, OTB, Importar — todos continuam sem aprovação, decisão do dono), um gatilho cancela o pedido pendente com o motivo "o card mudou por outro caminho"; assim nunca fica preso. **[Claude]**
 - Aba **Aprovações**: Esperando / Aprovados / Recusados, cada pedido com foto, REF, de → para (com coleção quando muda), quem pediu, quando, motivo e Aprovar/Recusar (só para quem tem a permissão). **[dono]**
 
+
+**Cores e resultado da troca (pedido do dono na prévia, 22/dez) [dono]:**
+- Peça com pedido **pendente** = contorno **AMARELO** (substitui a borda vermelha de antes).
+- Troca **recusada** = contorno **VERMELHO**; troca **aprovada** (peça trocada) = contorno **VERDE**. A cor e o resultado ficam até **quem pediu clicar em "Confirmar"** no painel da peça (resposta do dono). O painel mostra o resultado, quem decidiu, quando e o **motivo da recusa**. **[dono]** Um admin também pode confirmar (para não ficar preso se a pessoa saiu da loja); pedir uma nova troca da peça confirma o resultado anterior sozinho. **[Claude]**
+- Peça **lacrada** = borda **ESQUERDA mais grossa em VERDE** (soma com as outras cores). **[dono]**
+- Peça aberta no painel continua com o contorno azul; vaga continua tracejada. Pedido cancelado não pinta nada. **[Claude]**
+- Banco: `mural_pedidos_troca` ganha `visto_em`/`visto_por`/`visto_por_nome`; RPC `mural_confirmar_resultado_troca(_pedido_id)` (quem pediu ou admin; só pedido aprovado/recusado; Auditoria). Migration nova `20261231970000` (a `960000` já foi revisada e aplicada na cópia). **[Claude]**
+
 ### 6.5 Efeitos de mudar coleção/subcoleção/lançamento de um card (impacto cruzado)
 Hoje o Sheet já muda esses campos; a aprovação faz a mesma coisa, então os efeitos são os de hoje: gatilho `trg_kanban_fila_upd_campos_d` (fila do kanban), Plan. Tecido/OTB (o card passa a contar no plano da outra coleção/lançamento), grade E1 (plano × card), Produto Acabado/Importado espelho (`produto-acabado-importado.md`). Mudanças de estrutura feitas no OTB (renomear, apagar ou renumerar subcoleção/lançamento) também atingem vagas, adesivos, fotos e pedidos do Mural: o construtor define o comportamento de cada um (padrão: vai para "Sem subcoleção"/"Sem lançamento", nada se apaga). **O construtor mapeia cada um antes de escrever** (regra de impacto cruzado; ler `otb-plan-tecido.md`, `grade-e1-plano-x-card.md`, `kanban.md`, `lacrado.md`, `produto-acabado-importado.md`) e lista no plano o que muda em cada tela.
 
