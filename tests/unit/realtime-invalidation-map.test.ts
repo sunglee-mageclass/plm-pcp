@@ -337,4 +337,12 @@ describe("realtime-invalidation-map: Onda 1 Task 2 (tabelas-filha das telas parc
     expect(matchesTable("mural_pedidos_troca", ["modelos-planejamento"])).toBe(false);
     expect(matchesTable("mural_pedidos_troca", ["os-tecido"])).toBe(false);
   });
+
+  it("Mural: a aba Aprovações (`mural-pedidos`, uma chave por status) refaz ao vivo quando outra pessoa pede, cancela ou decide um pedido", () => {
+    for (const status of ["pendente", "aprovado", "recusado"]) {
+      expect(matchesTable("mural_pedidos_troca", ["mural-pedidos", "loja-1", status]), status).toBe(true);
+    }
+    expect(matchesTable("modelos", ["mural-pedidos", "loja-1", "pendente"])).toBe(false);   // o card mudar não refaz a lista de pedidos (quem muda o lugar do card cancela o pedido, que é a tabela acima)
+    expect(matchesTable("mural_pedidos_troca", ["mural-dados", "loja-1", ["c1"], []])).toBe(true);   // o quadro continua refazendo
+  });
 });

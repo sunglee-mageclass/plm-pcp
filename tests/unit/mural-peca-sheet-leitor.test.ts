@@ -38,6 +38,8 @@ vi.mock("@/hooks/useSignedUrl", () => ({
 }));
 vi.mock("@/hooks/useMuralDados", () => ({ useMuralDados: () => m.dados }));
 vi.mock("@/hooks/useMuralColecoes", () => ({ useMuralColecoes: () => m.colecoes }));
+// o contador de "Aprovações" no nome da aba (Task 16) lê os pedidos pendentes: aqui nada chega ao cliente do supabase (o `.env` aponta para produção)
+vi.mock("@/hooks/useMuralPedidos", () => ({ useMuralPedidos: () => ({ itens: undefined, carregando: false, erro: false, tentando: false, tentarDeNovo: () => {} }) }));
 vi.mock("@/hooks/useUiPrefs", () => ({ useUserPref: () => [m.pref.valor, () => {}] }));
 vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ user: { id: "u1" }, canView: () => true, canEdit: () => true, session: null, loading: false }) }));
 vi.mock("@/hooks/useActiveTenantId", () => ({

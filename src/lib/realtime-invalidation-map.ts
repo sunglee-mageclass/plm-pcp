@@ -240,7 +240,8 @@ export const BUSINESS_KEY_TOKENS: Record<BusinessTable, readonly string[]> = {
   // que ESTE mapa não observa (mexer neles em outra aba só aparece no quadro no refetch de foco/recarga).
   colecoes: ["plan-tecido-colecoes", "plan-tecido-previa", "plan-tecido-estoque-extra", "otb-colecoes", "mural-dados"],
   // "mural-dados": o quadro do Mural lê os pedidos de troca PENDENTES (a borda vermelha da peça); pedir, cancelar ou decidir em outra aba/pessoa refaz o quadro ao vivo.
-  mural_pedidos_troca: ["mural-dados"],
+  // "mural-pedidos": a aba Aprovações (uma chave por status: Esperando / Aprovados / Recusados) e o contador da aba.
+  mural_pedidos_troca: ["mural-dados", "mural-pedidos"],
   producao_terceirizados: ["producao-terc-list", "producao-terc-mo-resumo"],
   // Lançamentos também depende do CQ (prontos-para-lançar) → invalida seus cards quando o CQ muda.
   controle_qualidade: ["producao-cq-list", "lancamentos-cards"],

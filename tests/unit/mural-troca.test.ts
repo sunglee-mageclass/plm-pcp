@@ -7,7 +7,8 @@ import { LANCAMENTOS_PADRAO } from "@/lib/lancamentos-opcoes";
 import { organizarMural } from "@/lib/mural/organizar";
 import { dataHoraBrLocal } from "@/lib/mural/formatar";
 import {
-  AVISO_PEGA, destinosDeTroca, mesmoLugar, pedidoDaLinha, pedidosPorModelo, pegaDaPeca, type DestinoTroca, type PedidoTroca,
+  AVISO_PEGA, AVISO_SEM_DATA_NO_DESTINO, destinosDeTroca, lugarDoPedido, mensagemDecisao, mesmoLugar, mudaColecao, pedidoDaLinha, pedidosPorModelo, pegaDaPeca,
+  type DestinoTroca, type PedidoTroca,
 } from "@/lib/mural/troca";
 import type { BlocoMural, EntradaMural, FaixaMural, MuralCard, PainelMural } from "@/lib/mural/tipos";
 
@@ -157,11 +158,17 @@ describe("pedidoDaLinha", () => {
     const p = pedidoDaLinha(linha);
     expect(p).toEqual<PedidoTroca>({
       id: "p1", modeloId: "k1",
-      de: { colecao: "FALL 27", subcolecao: "A", semana: "1" },
+      de: { colecaoId: null, colecao: "FALL 27", subcolecao: "A", semana: "1" },
       para: { colecaoId: "c2", colecao: "SPRING 27", subcolecaoId: "sB", subcolecao: "B", semana: "2" },
       motivo: "cliente pediu", status: "pendente", pedidoPor: "u1", pedidoPorNome: "Ana", pedidoEm: "2026-12-22T10:00:00+00:00",
       decididoPorNome: null, decididoEm: null, motivoDecisao: null,
     });
+  });
+
+  it("o id da coleção de ORIGEM (`de_colecao_id`) entra no `de`: a aba Aprovações compara coleção pelo id; sem ele (coleção só em texto, select antigo) fica null", () => {
+    expect(pedidoDaLinha({ ...linha, de_colecao_id: "c1" }).de.colecaoId).toBe("c1");
+    expect(pedidoDaLinha({ ...linha, de_colecao_id: "  " }).de.colecaoId).toBeNull();
+    expect(pedidoDaLinha(linha).de.colecaoId).toBeNull();
   });
 
   it("texto vazio ou só de espaços vira null; destino 'Sem subcoleção' fica com id e nome nulos", () => {
@@ -217,5 +224,61 @@ describe("dataHoraBrLocal", () => {
     expect(dataHoraBrLocal(undefined)).toBeNull();
     expect(dataHoraBrLocal("")).toBeNull();
     expect(dataHoraBrLocal("ontem")).toBeNull();
+  });
+});
+
+// ───────────────────────── aba Aprovações (Task 16) ─────────────────────────
+describe("lugarDoPedido / mudaColecao — o 'de → para' do pedido", () => {
+  const L = [...LANCAMENTOS_PADRAO];
+  const lugar = { colecao: "FALL 27", subcolecao: "Fall 1", semana: "1" };
+
+  it("escreve 'Coleção · Subcoleção · Lançamento N'; sem a coleção quando pedido; sem subcoleção/lançamento vira o texto fixo", () => {
+    expect(lugarDoPedido(lugar, L)).toBe("FALL 27 · Fall 1 · Lançamento 1");
+    expect(lugarDoPedido(lugar, L, false)).toBe("Fall 1 · Lançamento 1");
+    expect(lugarDoPedido({ colecao: null, subcolecao: null, semana: null }, L)).toBe("Sem subcoleção · Sem lançamento");
+    expect(lugarDoPedido({ colecao: "FALL 27", subcolecao: null, semana: "  " }, L)).toBe("FALL 27 · Sem subcoleção · Sem lançamento");
+  });
+
+  it("o nome do lançamento vem da lista da loja (órfão aparece pelo número)", () => {
+    const nomes = [{ id: "1", numero: 1, nome: "Verão" }];
+    expect(lugarDoPedido({ colecao: null, subcolecao: "A", semana: "1" }, nomes)).toBe("A · Lançamento Verão");
+    expect(lugarDoPedido({ colecao: null, subcolecao: "A", semana: "7" }, nomes)).toBe("A · Lançamento 7");
+  });
+
+  const pedidoCom = (de: PedidoTroca["de"], para: PedidoTroca["para"]) => ({ de, para });
+  const dePara = (colecaoId: string | null, colecao: string | null) => ({ colecaoId, colecao, subcolecao: "A", semana: "1" });
+  const paraPara = (colecaoId: string | null, colecao: string | null) => ({ colecaoId, colecao, subcolecaoId: null, subcolecao: "A", semana: "2" });
+
+  it("mudaColecao: com os dois ids vale o id (renomear a coleção não conta como troca)", () => {
+    expect(mudaColecao(pedidoCom(dePara("c1", "FALL 27"), paraPara("c1", "FALL 27 (nova)")))).toBe(false);
+    expect(mudaColecao(pedidoCom(dePara("c1", "FALL 27"), paraPara("c2", "FALL 27")))).toBe(true);
+  });
+
+  it("mudaColecao: sem o id de origem (coleção só em texto) compara o nome aparado, sem maiúsculas; nome que falta = mostra a coleção", () => {
+    expect(mudaColecao(pedidoCom(dePara(null, " fall 27 "), paraPara("c1", "FALL 27")))).toBe(false);
+    expect(mudaColecao(pedidoCom(dePara(null, "Verão"), paraPara("c1", "FALL 27")))).toBe(true);
+    expect(mudaColecao(pedidoCom(dePara(null, null), paraPara("c1", "FALL 27")))).toBe(true);
+    expect(mudaColecao(pedidoCom(dePara(null, "FALL 27"), paraPara("c1", null)))).toBe(true);
+  });
+
+  it("mudaColecao aceita o `de` antigo, sem `colecaoId` (fixtures e caches de antes)", () => {
+    expect(mudaColecao(pedidoCom({ colecao: "FALL 27", subcolecao: "A", semana: "1" }, paraPara("c1", "FALL 27")))).toBe(false);
+  });
+});
+
+describe("mensagemDecisao — o toast depois de decidir", () => {
+  it("aprovar sem aviso: 'Troca aprovada.'", () => {
+    expect(mensagemDecisao(true, null)).toBe("Troca aprovada.");
+  });
+
+  it("aprovar com aviso sem_data_no_destino: o texto do desenho (a peça ficou com a data que já tinha)", () => {
+    expect(AVISO_SEM_DATA_NO_DESTINO).toBe("sem_data_no_destino");
+    expect(mensagemDecisao(true, "sem_data_no_destino")).toBe("Troca aprovada. O lançamento de destino não tem data: a peça ficou com a data que já tinha.");
+  });
+
+  it("recusar: 'Pedido de troca recusado.' (o aviso é só da aprovação); aviso desconhecido na aprovação não vira texto solto", () => {
+    expect(mensagemDecisao(false, null)).toBe("Pedido de troca recusado.");
+    expect(mensagemDecisao(false, "sem_data_no_destino")).toBe("Pedido de troca recusado.");
+    expect(mensagemDecisao(true, "outra_coisa")).toBe("Troca aprovada.");
   });
 });

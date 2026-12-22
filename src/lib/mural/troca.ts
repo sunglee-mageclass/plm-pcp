@@ -4,17 +4,22 @@
  *  · `pegaDaPeca` — a peça pode sair do lugar? Vale para o formulário do painel (Task 15) e para o arrasto da peça (Task 15B): lançada › lacrada › com pedido › livre;
  *  · `destinosDeTroca` — quais blocos do quadro podem RECEBER a peça (D31). A chave do bloco nunca é lida como texto: o mapa chave → destino é a única ponte;
  *  · `mesmoLugar` — o destino é onde a peça já está? (a mesma comparação que o servidor faz: coleção pelo id, subcoleção e lançamento aparados);
- *  · `pedidoDaLinha`/`pedidosPorModelo` — a linha de `mural_pedidos_troca` como `PedidoTroca`, e o índice por card.
+ *  · `pedidoDaLinha`/`pedidosPorModelo` — a linha de `mural_pedidos_troca` como `PedidoTroca`, e o índice por card;
+ *  · `lugarDoPedido`/`mudaColecao`/`mensagemDecisao` — o texto "de → para" do pedido (painel da peça e aba Aprovações) e o toast de quem aprova ou recusa (Task 16).
  * Nenhuma regra daqui decide nada sozinha: o servidor é a autoridade (`mural_pedir_troca` recusa lacrada, lançada, na Integração, destino igual e destino inexistente).
  */
+import { nomeLancamento, type LancamentoOpcao } from "@/lib/lancamentos-opcoes";
 import type { FaixaMural, MuralCard } from "./tipos";
 
 export type StatusPedidoTroca = "pendente" | "aprovado" | "recusado" | "cancelado";
 
 export type PedidoTroca = {
   id: string; modeloId: string;
-  /** O "de" é o retrato do momento do pedido (só para mostrar "de → para"); nenhuma regra compara por esses nomes. */
-  de: { colecao: string | null; subcolecao: string | null; semana: string | null };
+  /**
+   * O "de" é o retrato do momento do pedido (só para mostrar "de → para"); nenhuma regra compara por esses nomes. `colecaoId` = `de_colecao_id` (sem FK; nulo na coleção só em texto) e só vem
+   * quando quem leu o pedido o pediu (a aba Aprovações pede; o quadro não): ausente ou nulo = a tela compara pelo nome (`mudaColecao`).
+   */
+  de: { colecaoId?: string | null; colecao: string | null; subcolecao: string | null; semana: string | null };
   para: { colecaoId: string | null; colecao: string | null; subcolecaoId: string | null; subcolecao: string | null; semana: string | null };
   motivo: string | null; status: StatusPedidoTroca; pedidoPor: string | null; pedidoPorNome: string | null;
   /** `timestamptz` CRU: quem mostra formata em HORA LOCAL (`dataHoraBrLocal`). */
@@ -101,7 +106,7 @@ export function pedidoDaLinha(linha: Record<string, unknown>): PedidoTroca {
   if (!ehTexto(linha.modelo_id)) throw new Error("mural_pedidos_troca: linha sem modelo_id");
   return {
     id: linha.id, modeloId: linha.modelo_id,
-    de: { colecao: txt(linha.de_colecao_nome), subcolecao: txt(linha.de_subcolecao_nome), semana: txt(linha.de_semana) },
+    de: { colecaoId: txt(linha.de_colecao_id), colecao: txt(linha.de_colecao_nome), subcolecao: txt(linha.de_subcolecao_nome), semana: txt(linha.de_semana) },
     para: {
       colecaoId: txt(linha.para_colecao_id), colecao: txt(linha.para_colecao_nome),
       subcolecaoId: txt(linha.para_subcolecao_id), subcolecao: txt(linha.para_subcolecao_nome), semana: txt(linha.para_semana),
@@ -119,4 +124,42 @@ export function pedidosPorModelo(pedidos: readonly PedidoTroca[]): Record<string
   const porModelo: Record<string, PedidoTroca> = Object.create(null);
   for (const p of pedidos) porModelo[p.modeloId] = p;
   return porModelo;
+}
+
+const NOME_SEM_SUBCOLECAO = "Sem subcoleção";
+
+/**
+ * O "de" ou o "para" do pedido em uma linha: "FALL 27 · Fall 1 · Lançamento 1" (`comColecao` falso tira a coleção: "Fall 1 · Lançamento 1"). Sem subcoleção = "Sem subcoleção";
+ * sem lançamento (vazio ou só espaços) = "Sem lançamento"; o lançamento aparece pelo NOME da loja (`lancamentos`), e o que não está na lista pelo próprio número.
+ */
+export function lugarDoPedido(l: { colecao: string | null; subcolecao: string | null; semana: string | null }, lancamentos: readonly LancamentoOpcao[], comColecao = true): string {
+  const semana = apara(l.semana);
+  const lancamento = semana ? `Lançamento ${nomeLancamento(lancamentos, semana)}` : "Sem lançamento";
+  return [comColecao ? apara(l.colecao) : null, apara(l.subcolecao) ?? NOME_SEM_SUBCOLECAO, lancamento].filter(Boolean).join(" · ");
+}
+
+const minusculo = (v: string | null): string => (v ?? "").trim().toLocaleLowerCase("pt-BR");
+
+/**
+ * O pedido muda de COLEÇÃO? (a aba Aprovações só escreve a coleção no "de → para" quando muda; desenho § 6.4.) Só EXIBIÇÃO, nenhuma regra: com os dois ids vale o id (renomear a coleção
+ * depois do pedido não é troca); sem o id de origem (coleção só em texto, ou leitura sem a coluna) compara o nome aparado e sem maiúsculas; nome que falta de um lado = mostra a coleção.
+ */
+export function mudaColecao(p: { de: PedidoTroca["de"]; para: Pick<PedidoTroca["para"], "colecaoId" | "colecao"> }): boolean {
+  const deId = apara(p.de.colecaoId);
+  const paraId = apara(p.para.colecaoId);
+  if (deId && paraId) return deId !== paraId;
+  const de = minusculo(p.de.colecao);
+  const para = minusculo(p.para.colecao);
+  return !de || !para || de !== para;
+}
+
+/** O aviso que `mural_decidir_troca` devolve quando o lançamento de destino não tem data: o card ficou com a data que já tinha. */
+export const AVISO_SEM_DATA_NO_DESTINO = "sem_data_no_destino";
+
+/** O toast de sucesso de quem decide. O aviso é só da APROVAÇÃO; um aviso que a tela não conhece não vira texto solto. */
+export function mensagemDecisao(aprovar: boolean, aviso: string | null): string {
+  if (!aprovar) return "Pedido de troca recusado.";
+  return aviso === AVISO_SEM_DATA_NO_DESTINO
+    ? "Troca aprovada. O lançamento de destino não tem data: a peça ficou com a data que já tinha."
+    : "Troca aprovada.";
 }

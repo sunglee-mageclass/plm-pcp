@@ -18,10 +18,10 @@ import { Textarea } from "@/components/ui/textarea";
 import { useAuth } from "@/hooks/useAuth";
 import { useMuralAcoes } from "@/hooks/useMuralAcoes";
 import { mensagemErro } from "@/lib/erro-mensagem";
-import { nomeLancamento, type LancamentoOpcao } from "@/lib/lancamentos-opcoes";
+import type { LancamentoOpcao } from "@/lib/lancamentos-opcoes";
 import { dataBrTexto, dataHoraBrLocal } from "@/lib/mural/formatar";
 import type { MuralCard } from "@/lib/mural/tipos";
-import { AVISO_PEGA, mesmoLugar, pegaDaPeca, type DestinoTroca, type PedidoTroca } from "@/lib/mural/troca";
+import { AVISO_PEGA, lugarDoPedido, mesmoLugar, pegaDaPeca, type DestinoTroca, type PedidoTroca } from "@/lib/mural/troca";
 
 export type MuralTrocaAreaProps = {
   card: MuralCard;
@@ -42,12 +42,6 @@ const rotuloDoLancamento = (d: DestinoTroca): string => {
   const data = dataBrTexto(d.data);
   return data ? `${d.titulo} (${data})` : d.titulo;
 };
-
-/** O "de" ou o "para" do pedido em uma linha: "FALL 27 · Fall 1 · Lançamento 1". */
-function lugarDoPedido(l: { colecao: string | null; subcolecao: string | null; semana: string | null }, lancamentos: readonly LancamentoOpcao[]): string {
-  const lancamento = l.semana ? `Lançamento ${nomeLancamento(lancamentos, l.semana)}` : "Sem lançamento";
-  return [l.colecao, l.subcolecao ?? NOME_SEM_SUBCOLECAO, lancamento].filter(Boolean).join(" · ");
-}
 
 /** Onde o formulário começa: na coleção e na subcoleção de hoje da peça (se estão entre os destinos); o lançamento sempre começa vazio. */
 function escolhaInicial(card: MuralCard, destinos: readonly DestinoTroca[]): { colecaoId: string; subKey: string } {

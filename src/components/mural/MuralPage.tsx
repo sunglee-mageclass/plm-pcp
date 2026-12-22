@@ -1,11 +1,12 @@
 // Mural em Estilo & Engenharia: a coleção "na parede" (peças por lançamento e tecido). Casca da página (Task 1) + o QUADRO (Task 4): cabeçalho com o filtro de coleção
 // e os interruptores, e as faixas › painéis › lançamentos › filas › peças, numa janela com zoom e arrastar (Task 5; a vista é guardada por pessoa e por conjunto de coleções).
 // Clicar numa peça abre o painel lateral (Task 6); quem edita o Planejamento ganha nele a área "Mover para outro lançamento" (Task 15: pedido de troca, com a borda vermelha na peça que tem
-// pedido pendente); "Aprovações" fica "Em construção" até a Task 16.
+// pedido pendente). A aba "Aprovações" (Task 16) lista os pedidos da loja inteira e quem tem a seção "Aprovar troca de lançamento" aprova ou recusa; o nome da aba leva o número de pedidos esperando.
 // Quem edita também ARRASTA a peça até outro lançamento (Task 15B; D29–D32): o quadro entrega `pecas` ao hook do zoom, e soltar sobre um destino válido abre o `MuralTrocaDialog`.
 // Sem permissão própria para VER: quem vê o Planejamento de Produto vê o Mural (a rota usa `criacao_planejamento`); pedir a troca exige editá-lo; aprovar/recusar é a seção "Aprovar troca de lançamento".
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { MuralAprovacoes } from "@/components/mural/MuralAprovacoes";
 import { MuralCabecalho } from "@/components/mural/MuralCabecalho";
 import { MuralPecaSheet } from "@/components/mural/MuralPecaSheet";
 import { MuralQuadro, type EstadoQuadro } from "@/components/mural/MuralQuadro";
@@ -14,10 +15,10 @@ import { MuralTrocaDialog } from "@/components/mural/MuralTrocaDialog";
 import { MuralTrocaContext, type MuralTroca } from "@/components/mural/mural-troca-contexto";
 import { useReadOnly } from "@/components/RequirePermission";
 import { Breadcrumb } from "@/components/shared/Breadcrumb";
-import { EmptyState } from "@/components/shared/EmptyState";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useMuralColecoes } from "@/hooks/useMuralColecoes";
 import { useMuralDados } from "@/hooks/useMuralDados";
+import { useMuralPedidos } from "@/hooks/useMuralPedidos";
 import type { PecasDoQuadro } from "@/hooks/useVistaQuadro";
 import { useUserPref } from "@/hooks/useUiPrefs";
 import { filtroComTodas } from "@/lib/mural/filtro";
@@ -122,6 +123,8 @@ function AbaQuadro() {
 }
 
 export function MuralPage({ aba, onAba }: { aba: AbaMural; onAba: (aba: AbaMural) => void }) {
+  // O número de pedidos esperando no nome da aba (a mesma leitura do "Esperando" da aba: uma consulta só). Sem dado (carregando ou erro) o nome fica sem número: nunca "(0)" no escuro.
+  const esperando = useMuralPedidos("pendente").itens?.length ?? 0;
   return (
     <div className="space-y-4">
       <Breadcrumb items={[{ label: "Estilo & Engenharia", to: "/criacao" }, { label: "Mural" }]} />
@@ -132,13 +135,13 @@ export function MuralPage({ aba, onAba }: { aba: AbaMural; onAba: (aba: AbaMural
       <Tabs value={aba} onValueChange={(v) => onAba(v === "aprovacoes" ? "aprovacoes" : "quadro")}>
         <TabsList>
           <TabsTrigger value="quadro">Quadro</TabsTrigger>
-          <TabsTrigger value="aprovacoes">Aprovações</TabsTrigger>
+          <TabsTrigger value="aprovacoes">{esperando > 0 ? `Aprovações (${esperando})` : "Aprovações"}</TabsTrigger>
         </TabsList>
         <TabsContent value="quadro">
           <AbaQuadro />
         </TabsContent>
         <TabsContent value="aprovacoes">
-          <EmptyState title="Em construção" description="As aprovações do Mural chegam em breve." />
+          <MuralAprovacoes />
         </TabsContent>
       </Tabs>
     </div>
