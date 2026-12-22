@@ -54,7 +54,7 @@ function MuralAdesivoLeitura({ adesivo, onFechar }: { adesivo: MuralAdesivo; onF
         <DialogContent data-mural-adesivo-dialog data-mural-adesivo-leitura>
           <DialogHeader>
             <DialogTitle>{autor}</DialogTitle>
-            <DialogDescription>Anotação do quadro, só para ler. Só quem colou (ou um administrador) edita e exclui.</DialogDescription>
+            <DialogDescription>Anotação do quadro, só para ler. Só quem colou (ou quem administra a loja) edita e exclui.</DialogDescription>
           </DialogHeader>
           {/* o texto INTEIRO: a janela tem altura limitada e o papel rola (focável, para rolar também pelo teclado) */}
           <div
@@ -125,8 +125,8 @@ function MuralAdesivoFormulario({ pedido, onFechar, onExcluir }: DialogProps & {
           <DialogTitle>{editando ? "Editar adesivo" : "Novo adesivo"}</DialogTitle>
           <DialogDescription>
             {editando
-              ? `Anotação de ${editando.autorNome?.trim() || NOME_SEM_AUTOR}. Todos veem; só quem colou (ou um administrador) edita e exclui.`
-              : "Uma anotação no quadro. Todos veem; só quem colou (ou um administrador) edita e exclui."}
+              ? `Anotação de ${editando.autorNome?.trim() || NOME_SEM_AUTOR}. Todos veem; só quem colou (ou quem administra a loja) edita e exclui.`
+              : "Uma anotação no quadro. Todos veem; só quem colou (ou quem administra a loja) edita e exclui."}
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-1.5">

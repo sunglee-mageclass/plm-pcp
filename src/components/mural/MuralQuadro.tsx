@@ -234,6 +234,8 @@ function QuadroComZoom({ faixas, mostrarDatas, onAbrirPeca, chavePref, seleciona
                 usuarioId={adesivos.usuarioId}
                 ehAdmin={adesivos.ehAdmin}
                 onAbrir={adesivos.aoAbrir}
+                recolhidos={adesivos.recolhidos}
+                onRecolher={adesivos.aoRecolher}
               />
             </div>
           </MuralFotosLigadasContext.Provider>

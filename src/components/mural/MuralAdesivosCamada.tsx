@@ -15,16 +15,19 @@ export type MuralAdesivosCamadaProps = {
   usuarioId: string | null;
   ehAdmin: boolean;
   onAbrir?: (adesivo: MuralAdesivo) => void;
+  /** Os adesivos que ESTA pessoa recolheu (Task 12R2): cada um é desenhado como etiqueta, no mesmo lugar. Só os que mudam de aberto para recolhido redesenham (a nota é `memo` e recebe só um booleano). */
+  recolhidos?: ReadonlySet<string>;
+  onRecolher?: (adesivoId: string, recolher: boolean) => void;
 };
 
-export const MuralAdesivosCamada = memo(function MuralAdesivosCamada({ adesivos, retangulos, podeEditar, usuarioId, ehAdmin, onAbrir }: MuralAdesivosCamadaProps) {
+export const MuralAdesivosCamada = memo(function MuralAdesivosCamada({ adesivos, retangulos, podeEditar, usuarioId, ehAdmin, onAbrir, recolhidos, onRecolher }: MuralAdesivosCamadaProps) {
   if (adesivos.length === 0) return null;
   return (
     <div data-mural-adesivos aria-label="Adesivos do quadro" role="group" className="pointer-events-none absolute left-0 top-0">
       {adesivos.map((a) => {
         const p = ancoraParaPonto({ chave: chaveDaAncoraDoAdesivo(a), dx: a.x, dy: a.y }, retangulos);
         if (!p) return null;
-        return <MuralAdesivoNota key={a.id} adesivo={a} x={p.x} y={p.y} podeMexer={podeMexerNoAdesivo({ podeEditar, usuarioId, ehAdmin }, a)} onAbrir={onAbrir} />;
+        return <MuralAdesivoNota key={a.id} adesivo={a} x={p.x} y={p.y} podeMexer={podeMexerNoAdesivo({ podeEditar, usuarioId, ehAdmin }, a)} onAbrir={onAbrir} recolhido={recolhidos?.has(a.id) ?? false} onRecolher={onRecolher} />;
       })}
     </div>
   );

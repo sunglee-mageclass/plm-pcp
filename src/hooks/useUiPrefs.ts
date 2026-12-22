@@ -20,7 +20,8 @@ import { STORAGE_PREFIX, migrarPrefixoStorage } from "@/lib/storage-prefix-migra
  * `value` é sempre `string[]` (seleção do filtro; dimensões ativas do agrupamento).
  */
 
-export type UiPrefScope = "filtro" | "agrupar" | "export" | "ui";
+// "mural" (Task 12R2): as preferências de vista do Mural que não são filtro (hoje, os adesivos que a pessoa recolheu). `scope` é TEXT livre no banco (sem CHECK): ampliar a união é só de tipo.
+export type UiPrefScope = "filtro" | "agrupar" | "export" | "ui" | "mural";
 
 const QK = (uid: string) => ["user-ui-prefs", uid] as const;
 

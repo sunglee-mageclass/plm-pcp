@@ -12,8 +12,14 @@
 //    A marca visível (o cantinho) é outro elemento, dentro da nota.
 //  · EMPILHAMENTO (I1 da revisão): a nota é um contexto de empilhamento próprio (`isolate`) e a alça NÃO leva `z-*`. A camada dos adesivos não cria contexto (as notas são irmãs, a mais nova por cima), então um `z-10` na alça de uma nota antiga pintaria
 //    a área invisível dela ACIMA de uma nota mais nova que a cubra e apertar o canto da nova esticaria a antiga. Com `isolate` a alça só fica acima do conteúdo da PRÓPRIA nota (vem depois do papel no DOM e é `absolute`, então pinta por cima sem z-index).
+//  · RECOLHER (Task 12R2): QUALQUER pessoa recolhe a nota, inclusive quem só lê e quem não pode mexer nela: um botão pequeno ("−", `aria-label="Recolher"`) no topo da nota, IRMÃO dela (não dentro do `role="button"`: botão dentro de botão não vale para o
+//    leitor de tela, e o Enter do botão não pode abrir a janela). Ele não leva `data-mural-pega`, então apertá-lo nunca começa arrasto da nota, e o clique nele não abre a janela. A nota recolhida vira uma ETIQUETA (chip) na MESMA posição, com a cor
+//    e SÓ o nome de quem criou (truncado); sem o texto e sem a alça. Um clique (ou Enter/Espaço) abre de novo. A etiqueta é OUTRO elemento (`key` diferente: nada do `width`/`height` que o hook escreve na nota sobra nela) e leva as mesmas marcas da nota
+//    (`data-mural-adesivo`, e `data-mural-pega="adesivo"` só para quem pode mexer), então quem pode mexer a arrasta pelo MESMO árbitro de ponteiros e o clique que termina o arrasto é engolido pelo hook (não abre). É só a vista de quem recolheu: o adesivo
+//    gravado (posição e tamanho) não muda. Teclado: ao recolher/abrir de novo o foco vai para o elemento novo (o que tinha o foco sai da tela).
 //  · Cor: só `MURAL_ADESIVO_COR`/`MURAL_ADESIVO_TEXTO` (tokens de `styles.css`; o texto é sempre escuro, o papel é claro nos dois temas).
-import { memo, type KeyboardEvent } from "react";
+import { Minus } from "lucide-react";
+import { memo, useEffect, useRef, type KeyboardEvent } from "react";
 import { MURAL_ADESIVO_COR, MURAL_ADESIVO_TEXTO } from "@/lib/chart-colors";
 import type { MuralAdesivo } from "@/lib/mural/tipos";
 import { cn } from "@/lib/utils";
@@ -27,6 +33,10 @@ export type MuralAdesivoNotaProps = {
   podeMexer: boolean;
   /** A nota foi aberta (qualquer pessoa): o `Host` decide entre a janela de editar e a de só leitura. */
   onAbrir?: (adesivo: MuralAdesivo) => void;
+  /** Esta pessoa recolheu o adesivo (Task 12R2): a nota vira uma etiqueta com o nome de quem criou. */
+  recolhido?: boolean;
+  /** Recolheu (`true`) ou abriu de novo (`false`) o adesivo, só na vista desta pessoa. */
+  onRecolher?: (adesivoId: string, recolher: boolean) => void;
 };
 
 const NOME_SEM_AUTOR = "Sem nome";
@@ -41,20 +51,56 @@ const ESTILO_ALCA = {
   bottom: "calc(var(--alca-fora) / var(--mural-zoom, 1) * -1)",
 } as const;
 
-export const MuralAdesivoNota = memo(function MuralAdesivoNota({ adesivo, x, y, podeMexer, onAbrir }: MuralAdesivoNotaProps) {
+export const MuralAdesivoNota = memo(function MuralAdesivoNota({ adesivo, x, y, podeMexer, onAbrir, recolhido = false, onRecolher }: MuralAdesivoNotaProps) {
   const autor = adesivo.autorNome?.trim() || NOME_SEM_AUTOR;
   const cor = MURAL_ADESIVO_COR[adesivo.cor];
   const comTamanho = adesivo.largura !== null && adesivo.altura !== null;
   const abrir = () => onAbrir?.(adesivo);
+  // Recolher/abrir troca o elemento que tem o foco por outro (a nota some e entra a etiqueta, ou o contrário): quem acabou de pedir (clique ou teclado) leva o foco para o novo, em vez de perdê-lo no quadro
+  const alvoRef = useRef<HTMLDivElement>(null);
+  const levarFoco = useRef(false);
+  useEffect(() => {
+    if (!levarFoco.current) return;
+    levarFoco.current = false;
+    alvoRef.current?.focus({ preventScroll: true });
+  }, [recolhido]);
+  const recolher = (valor: boolean) => { levarFoco.current = true; onRecolher?.(adesivo.id, valor); };
   const aoTeclar = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key !== "Enter" && e.key !== " ") return;
     e.preventDefault();
-    abrir();
+    if (recolhido) recolher(false);
+    else abrir();
   };
+  if (recolhido) {
+    return (
+      <div className="absolute" style={{ left: x, top: y }}>
+        <div
+          key="etiqueta"
+          ref={alvoRef}
+          data-mural-adesivo={adesivo.id}
+          data-mural-recolhido="true"
+          data-mural-pega={podeMexer ? "adesivo" : undefined}
+          role="button"
+          tabIndex={0}
+          aria-expanded={false}
+          aria-label={`Nota de ${autor}, recolhida. Abrir`}
+          title={`${autor} — clique para abrir`}
+          onClick={() => recolher(false)}
+          onKeyDown={aoTeclar}
+          className="pointer-events-auto block max-w-44 cursor-pointer select-none rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-[mural-arrastando=true]:opacity-40"
+        >
+          {/* o elemento de medida não gira (o canto que se grava e o que se arrasta são os mesmos); quem gira é o papelzinho */}
+          <span style={{ backgroundColor: cor.fundo, color: MURAL_ADESIVO_TEXTO }} className="-rotate-1 block truncate rounded-sm px-2 py-1 text-[11px] font-bold leading-tight shadow-md">{autor}</span>
+        </div>
+      </div>
+    );
+  }
   return (
     // o pai da camada não pega o ponteiro (os cliques no fundo vão ao quadro); só a nota pega
     <div className="absolute" style={{ left: x, top: y }}>
       <div
+        key="nota"
+        ref={alvoRef}
         data-mural-adesivo={adesivo.id}
         data-mural-pega={podeMexer ? "adesivo" : undefined}
         role="button"
@@ -66,8 +112,8 @@ export const MuralAdesivoNota = memo(function MuralAdesivoNota({ adesivo, x, y, 
         // o tamanho guardado vai em `style` (px do quadro); o hook do quadro também escreve `width`/`height` direto aqui enquanto a alça está na mão (e devolve o que estava se a gravação não vale)
         style={comTamanho ? { width: adesivo.largura!, height: adesivo.altura! } : undefined}
         className={cn(
-          // `isolate`: a nota é uma pilha própria (ver o cabeçalho, I1): a alça não pode passar por cima das notas mais novas
-          "pointer-events-auto relative isolate cursor-pointer select-none rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          // `isolate`: a nota é uma pilha própria (ver o cabeçalho, I1): a alça não pode passar por cima das notas mais novas. `peer`: o botão de recolher (irmão) some junto com a nota na mão
+          "peer pointer-events-auto relative isolate cursor-pointer select-none rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
           !comTamanho && "w-44",
           // o adesivo na mão (arrasto): a sombra segue o ponteiro e a nota de origem fica apagada; a marca é posta direto no DOM pelo hook
           "data-[mural-arrastando=true]:opacity-40",
@@ -78,7 +124,8 @@ export const MuralAdesivoNota = memo(function MuralAdesivoNota({ adesivo, x, y, 
           style={{ backgroundColor: cor.fundo, color: MURAL_ADESIVO_TEXTO }}
           className="-rotate-1 flex h-full flex-col rounded-sm p-2.5 shadow-md"
         >
-          <p className="shrink-0 text-[11px] font-bold leading-tight">{autor}</p>
+          {/* `pr-6`: o nome não passa por baixo do botão de recolher, que fica no canto de cima e da direita */}
+          <p className="shrink-0 pr-6 text-[11px] font-bold leading-tight">{autor}</p>
           <p data-mural-rolavel className="mt-1 min-h-0 flex-1 overflow-y-auto whitespace-pre-wrap break-words text-sm leading-snug">{adesivo.texto}</p>
         </div>
         {podeMexer && (
@@ -99,6 +146,19 @@ export const MuralAdesivoNota = memo(function MuralAdesivoNota({ adesivo, x, y, 
           </>
         )}
       </div>
+      {/* IRMÃO da nota (não dentro do `role="button"`) e sem `data-mural-pega`: apertá-lo nunca começa arrasto e o Enter dele não abre a janela. Vem DEPOIS da nota no DOM e é `absolute`: pinta por cima dela sem `z-*`
+          (e abaixo das notas mais novas, como a própria nota). Qualquer pessoa vê e usa, inclusive quem só lê. `data-mural-adesivo-ctl`: o arrasto de uma peça não o conta como "destino" (ver `blocoSob`). */}
+      <button
+        type="button"
+        data-mural-adesivo-ctl="recolher"
+        aria-label="Recolher"
+        title="Recolher (só para você)"
+        onClick={() => recolher(true)}
+        style={{ color: MURAL_ADESIVO_TEXTO }}
+        className="pointer-events-auto absolute right-1 top-1 flex size-6 cursor-pointer items-center justify-center rounded-sm opacity-60 hover:bg-current/10 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring peer-data-[mural-arrastando=true]:opacity-0 any-pointer-coarse:size-9"
+      >
+        <Minus aria-hidden="true" className="size-3.5" />
+      </button>
     </div>
   );
 });

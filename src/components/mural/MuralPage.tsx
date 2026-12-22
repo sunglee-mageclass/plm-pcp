@@ -8,7 +8,7 @@
 // Soltar fora de um lançamento (Task 16E): sobre o painel da subcoleção = essa subcoleção, sem lançamento; sobre a faixa da coleção = essa coleção, sem subcoleção e sem lançamento; fora de qualquer faixa = nada.
 // Cada peça escreve, abaixo da REF, a etapa dela no kanban de Desenvolvimento e nas Etapas PL (Task 16E; `useMuralEtapas`, `MuralEtapasPeca`); o painel lateral, que fica fora do Provider, as recebe por prop e escreve o nome inteiro.
 // ADESIVOS (Task 12): anotações coladas no quadro, presas à subcoleção ou à coleção (`MuralAdesivosHost`: o contexto do quadro e os diálogos de criar/editar/excluir, fora da janela com zoom). Quem só vê o Planejamento VÊ o adesivo e o nome de quem colou;
-// colar exige editá-lo; editar, mover e excluir é só do autor (ou do admin).
+// colar exige editá-lo; editar, mover e excluir é só do autor (ou de quem administra a loja). Qualquer pessoa RECOLHE o adesivo na própria vista (Task 12R2; preferência dela, `mostraTodasAsColecoes` só deixa o Host limpar ids de adesivo excluído quando o quadro mostra todas as coleções).
 // Sem permissão própria para VER: quem vê o Planejamento de Produto vê o Mural (a rota usa `criacao_planejamento`); pedir a troca exige editá-lo; aprovar/recusar é a seção "Aprovar troca de lançamento".
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -55,7 +55,7 @@ function AbaQuadro() {
   const [mostrarReprovados, setMostrarReprovados] = useState(false);
 
   const opcoes = colecoes.opcoes;
-  const { chaves, filtro } = useMemo(() => filtroComTodas(guardadas, opcoes ?? []), [guardadas, opcoes]);
+  const { chaves, filtro, todas } = useMemo(() => filtroComTodas(guardadas, opcoes ?? []), [guardadas, opcoes]);
   // Coleção nova (de outra pessoa) em "todas" muda a chave da leitura, mas não a da vista: o quadro mantém o desenho até a leitura nova chegar (sem "carregando", sem desmontar).
   const chaveVista = chaveDaVista(chaves);
   const dados = useMuralDados(filtro, mostrarReprovados, chaveVista);
@@ -143,7 +143,7 @@ function AbaQuadro() {
       <MuralEtapasContext.Provider value={etapas.etapas}>
         <MuralTrocaContext.Provider value={trocaNoQuadro}>
           {/* as VAGAS (Task 10): o contexto do quadro (quem edita + os 3 cliques) e os diálogos, fora da janela com zoom */}
-          <MuralAdesivosHost adesivos={dados.adesivos} podeEditar={podePedir}>
+          <MuralAdesivosHost adesivos={dados.adesivos} podeEditar={podePedir} mostraTodasAsColecoes={todas}>
             <MuralVagasHost entrada={entrada} podeEditar={podePedir}>
               <MuralQuadro estado={estado} faixas={dados.faixas} mostrarDatas={mostrarDatas} chavePref={chaveVista} onAbrirPeca={abrirPeca} pecas={podePedir ? pecas : undefined} selecionadaId={aberta?.id ?? null} onTentarDeNovo={tentarDeNovo} />
             </MuralVagasHost>

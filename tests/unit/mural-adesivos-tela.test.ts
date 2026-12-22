@@ -1,8 +1,10 @@
 // @vitest-environment happy-dom
-// Mural — Task 12 e 12R: os ADESIVOS no quadro, de ponta a ponta na tela (camada + ferramenta "Adesivo" + diálogo + arrasto e ESTICAR pela alça, os dois pelo `useVistaQuadro`). Desenho § 5.6.
+// Mural — Task 12, 12R e 12R2: os ADESIVOS no quadro, de ponta a ponta na tela (camada + ferramenta "Adesivo" + diálogo + arrasto e ESTICAR pela alça, os dois pelo `useVistaQuadro`, + RECOLHER só para quem recolheu). Desenho § 5.6.
 // O `MuralQuadro` e o `MuralAdesivosHost` são desenhados de verdade (react-dom/client + happy-dom, molde de `mural-arrasto-quadro.test.ts`); só o servidor (`useMuralAcoes`) e o toast são trocados por espiões.
 // O happy-dom não tem layout: a tela (1000 × 600) vem de `lay`, o canto de cada painel/faixa vem de `lay.ancoras` (por `data-mural-tipo` + `data-mural-ancora`) e o canto de cada nota de `lay.rects`.
 // ⚠️ É `.test.ts` (não `.tsx`) e usa `createElement`: o `vitest.config.ts` só coleta `tests/**/*.test.ts` e o projeto NÃO tem `@testing-library`.
+import fs from "node:fs";
+import path from "node:path";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, createElement, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -15,6 +17,8 @@ import type { EntradaMural, MuralAdesivo, MuralCard, MuralColecao, MuralSubcolec
 
 const m = vi.hoisted(() => ({
   pref: {} as Record<string, string[]>,
+  /** Tudo o que a tela mandou gravar como preferência (escopo, tela, chave e a lista nova). */
+  gravacoes: [] as Array<{ scope: string; screen: string; key: string; valor: string[] }>,
   auth: { user: { id: "u1" } as { id: string } | null, isTenantAdmin: false, isSuperAdmin: false },
   salvar: vi.fn(),
   excluir: vi.fn(),
@@ -26,9 +30,20 @@ vi.mock("sonner", () => ({ toast: m.toast }));
 // o diálogo do adesivo usa `useUnsavedGuard` (`useBlocker` do roteador): aqui não há roteador, e o guarda age só no fechar (modal)
 vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<typeof import("@tanstack/react-router")>()), useBlocker: () => ({ status: "idle" }) }));
 vi.mock("@/hooks/useSignedUrl", () => ({ useSignedUrl: (path: string | null | undefined, bucket?: string) => (path ? `https://assinada/${bucket}/${path}` : null) }));
-vi.mock("@/hooks/useUiPrefs", () => ({
-  useUserPref: (_scope: string, _screen: string, key: string, initial: string[]) => [m.pref[key] ?? initial, () => {}],
-}));
+// A preferência do Mural (escopo "mural": os adesivos recolhidos, Task 12R2) é VIVA aqui: o gravador anota o que recebeu, guarda em `m.pref` e redesenha quem a usa (como o banco faria). As outras (a vista, o filtro) seguem como antes: leem
+// `m.pref` e o gravador não muda nada (só anota).
+vi.mock("@/hooks/useUiPrefs", async () => {
+  const { useReducer } = await import("react");
+  return {
+    useUserPref: (scope: string, screen: string, key: string, initial: string[]) => {
+      const [, redesenhar] = useReducer((n: number) => n + 1, 0);
+      return [m.pref[key] ?? initial, (valor: string[]) => {
+        m.gravacoes.push({ scope, screen, key, valor: [...valor] });
+        if (scope === "mural") { m.pref[key] = valor; redesenhar(); }
+      }];
+    },
+  };
+});
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ ...m.auth, canView: () => true, canEdit: () => true, session: null, loading: false }),
 }));
@@ -141,12 +156,12 @@ const pecas = { destinoValido: vi.fn<(k: string, pecaId?: string) => boolean>(),
 const CTX_EDITOR = { pendentes: new Set<string>(), resultados: new Map<string, "aprovado" | "recusado">(), podePedir: true };
 const CTX_LEITOR = { pendentes: new Set<string>(), resultados: new Map<string, "aprovado" | "recusado">(), podePedir: false };
 /** `travado` = a página inteira em "somente leitura" (o `ReadOnlyScope` que `RequirePermission` põe para quem não edita a tela): todo `<button>` de um Dialog fica sob um `fieldset disabled`. */
-type Opcoes = { leitor?: boolean; adesivos?: MuralAdesivo[]; faixas?: typeof FAIXAS; travado?: boolean };
+type Opcoes = { leitor?: boolean; adesivos?: MuralAdesivo[]; faixas?: typeof FAIXAS; travado?: boolean; todas?: boolean };
 let qc: QueryClient;
 function arvore(o: Opcoes): ReactElement {
   const props = { estado: "pronto", faixas: o.faixas ?? FAIXAS, mostrarDatas: true, chavePref: CHAVE, pecas: o.leitor ? undefined : pecas, onAbrirPeca: (c: MuralCard) => { aberturas.push(c.id); }, onTentarDeNovo: () => {} };
   const quadro = createElement(MuralQuadro as any, props);
-  const host = createElement(MuralAdesivosHost, { adesivos: o.adesivos ?? [AD1, AD2], podeEditar: !o.leitor }, quadro);
+  const host = createElement(MuralAdesivosHost, { adesivos: o.adesivos ?? [AD1, AD2], podeEditar: !o.leitor, mostraTodasAsColecoes: o.todas }, quadro);
   const tudo = createElement(QueryClientProvider, { client: qc }, createElement(MuralTrocaContext.Provider, { value: o.leitor ? CTX_LEITOR : CTX_EDITOR }, host));
   return o.travado ? createElement(ReadOnlyScope, { value: true }, tudo) : tudo;
 }
@@ -209,6 +224,7 @@ beforeEach(() => {
   Object.defineProperty(document, "elementsFromPoint", { configurable: true, writable: true, value: vi.fn((): Element[] => sob.pilha) });
   sob.el = null; sob.pilha = [];
   for (const k of Object.keys(m.pref)) delete m.pref[k];
+  m.gravacoes.length = 0;
   m.pref[CHAVE] = ["1", "0", "0"];
   m.auth.user = { id: "u1" }; m.auth.isTenantAdmin = false; m.auth.isSuperAdmin = false;
   m.salvar.mockReset().mockResolvedValue({ id: "a1", rev: 2 });
@@ -1241,5 +1257,334 @@ describe("Mural — adesivos e peças convivem", () => {
     expect(nota("a1")!.getAttribute("data-mural-arrastando")).toBeNull();
     ponteiro(peca("k1"), "pointerup", 160, 130);
     expect(m.salvar).not.toHaveBeenCalled();
+  });
+});
+
+describe("Mural — adesivos: RECOLHER, só para quem recolheu (Task 12R2)", () => {
+  /** O botão "Recolher" da nota (irmão dela, no mesmo invólucro). */
+  const recolher = (id: string) => nota(id)!.parentElement!.querySelector('[aria-label="Recolher"]') as HTMLButtonElement | null;
+  const recolhido = (id: string) => nota(id)?.getAttribute("data-mural-recolhido") === "true";
+  /** O que a tela mandou gravar na preferência dos recolhidos (a última lista) e quantas vezes. */
+  const gravadosDoMural = () => m.gravacoes.filter((g) => g.scope === "mural");
+  const ultimaLista = () => gravadosDoMural().at(-1)?.valor;
+  const tecla = (el: Element, key: string) => act(() => { el.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); });
+  const nadaDoServidor = () => { expect(m.salvar).not.toHaveBeenCalled(); expect(m.excluir).not.toHaveBeenCalled(); expect(m.redimensionar).not.toHaveBeenCalled(); };
+  const AD_GRANDE: MuralAdesivo = { ...AD1, largura: 220, altura: 130 };
+  const NOME_LONGO = "Maria Aparecida de Souza Albuquerque Montenegro";
+  const px = (id = "a1") => ({ largura: nota(id)!.style.width, altura: nota(id)!.style.height });
+
+  it("todo adesivo aberto tem o botão Recolher (ícone, aria-label e title), irmão da nota e não dentro dela; para o editor, o leitor e a página travada", () => {
+    for (const o of [{}, { leitor: true }, { leitor: true, travado: true }] as Opcoes[]) {
+      montar(o);
+      for (const id of ["a1", "a2"]) {
+        const b = recolher(id)!;
+        expect(b, `${id} ${JSON.stringify(o)}`).not.toBeNull();
+        expect(b.tagName).toBe("BUTTON");
+        expect(b.getAttribute("type")).toBe("button");
+        expect(b.getAttribute("title")).toBe("Recolher (só para você)");
+        expect(b.textContent).toBe("");                         // só ícone
+        expect(b.querySelector("svg")).not.toBeNull();
+        expect(b.disabled).toBe(false);
+        expect(b.closest("[data-mural-adesivo]")).toBeNull();   // não é um botão dentro do botão da nota
+        expect(b.hasAttribute("data-mural-pega")).toBe(false);  // apertá-lo nunca é pegar o adesivo
+        expect(nota(id)!.querySelector("button")).toBeNull();
+        expect(nota(id)!.nextElementSibling).toBe(b);
+        expect(b.className).not.toMatch(/(^|\s)z-/);            // sem z-*: o botão de uma nota antiga fica abaixo das mais novas (I1)
+      }
+      act(() => { root!.unmount(); }); container!.remove(); document.body.innerHTML = "";
+    }
+  });
+
+  it("o nome continua sendo a 1ª coisa do texto da nota, sem a palavra 'Adesivo' em lugar nenhum (o botão é só ícone)", () => {
+    montar();
+    expect(nota("a1")!.textContent!.startsWith("Maria Souza")).toBe(true);
+    expect(nota("a1")!.parentElement!.textContent).not.toMatch(/adesivo/i);
+    expect(nota("a1")!.parentElement!.innerHTML).not.toMatch(/title="[^"]*adesivo/i);
+  });
+
+  it("quem SÓ LÊ (página travada) clica em Recolher: a nota vira etiqueta, a preferência dela é gravada (mural › adesivos › recolhidos), nenhuma janela abre e nada vai ao servidor", () => {
+    montar({ leitor: true, travado: true });
+    const outra = nota("a2");
+    clicar(recolher("a1")!, 130, 90);
+    expect(recolhido("a1")).toBe(true);
+    expect(recolhido("a2")).toBe(false);
+    expect(gravadosDoMural()).toEqual([{ scope: "mural", screen: "adesivos", key: "recolhidos", valor: ["a1"] }]);
+    expect(dialogo()).toBeNull();
+    nadaDoServidor();
+    expect(nota("a2")).toBe(outra);   // a outra nota nem foi refeita
+  });
+
+  it("o editor recolhe o PRÓPRIO adesivo e o de outra pessoa: o clique no botão nunca abre a janela de editar nem a de ler", () => {
+    montar();
+    clicar(recolher("a1")!);
+    clicar(recolher("a2")!);
+    expect(dialogo()).toBeNull();
+    expect(ultimaLista()).toEqual(["a1", "a2"]);
+    expect(recolhido("a1") && recolhido("a2")).toBe(true);
+    nadaDoServidor();
+  });
+
+  it("o Enter e o Espaço no botão recolhem (e NÃO abrem a janela); o botão é focável e entra no Tab logo depois da nota", () => {
+    montar();
+    const b = recolher("a1")!;
+    expect(b.tabIndex).toBe(0);
+    tecla(b, "Enter");
+    expect(dialogo()).toBeNull();
+    act(() => { b.click(); });   // o Enter/Espaço de um <button> vira clique no navegador
+    expect(ultimaLista()).toEqual(["a1"]);
+  });
+
+  it("a etiqueta recolhida: só o nome de quem criou (sem texto, sem alça, sem botão Recolher), na MESMA posição, com a cor do adesivo e title 'nome — clique para abrir'", () => {
+    m.pref.recolhidos = ["a1", "a2"];
+    montar({ adesivos: [AD_GRANDE, AD2] });
+    const e = nota("a1")!;
+    expect(e.getAttribute("data-mural-recolhido")).toBe("true");
+    expect(e.textContent).toBe("Maria Souza");
+    expect(e.getAttribute("title")).toBe("Maria Souza — clique para abrir");
+    expect(e.getAttribute("role")).toBe("button");
+    expect(e.getAttribute("tabindex")).toBe("0");
+    expect(e.getAttribute("aria-expanded")).toBe("false");
+    expect(e.querySelector("[data-mural-rolavel]")).toBeNull();
+    expect(container!.querySelectorAll('[data-mural-pega="adesivo-alca"]').length).toBe(0);
+    expect(container!.querySelectorAll('[aria-label="Recolher"]').length).toBe(0);
+    expect(e.getAttribute("style") ?? "").toBe("");                       // nada do tamanho gravado (220 × 130) sobra na etiqueta
+    expect((e.firstElementChild as HTMLElement).getAttribute("style")).toContain("--mural-adesivo-amarelo");
+    expect(nota("a2")!.firstElementChild!.getAttribute("style")).toContain("--mural-adesivo-rosa");
+    expect(posicao("a1")).toEqual({ x: "120px", y: "80px" });             // o mesmo canto do adesivo aberto
+    expect(posicao("a2")).toEqual({ x: "40px", y: "470px" });
+    expect(e.textContent).not.toMatch(/adesivo/i);
+    expect(e.getAttribute("title")).not.toMatch(/adesivo/i);
+  });
+
+  it("o nome comprido é truncado com reticências (a etiqueta nunca passa da largura padrão da nota)", () => {
+    m.pref.recolhidos = ["a1"];
+    montar({ adesivos: [{ ...AD1, autorNome: NOME_LONGO }, AD2] });
+    const e = nota("a1")!;
+    expect(e.textContent).toBe(NOME_LONGO);                                // o texto inteiro fica no DOM; quem corta é o CSS
+    expect(e.className).toContain("max-w-44");
+    expect((e.firstElementChild as HTMLElement).className).toContain("truncate");
+    expect(e.getAttribute("title")).toBe(`${NOME_LONGO} — clique para abrir`);
+  });
+
+  it("adesivo sem autor: a etiqueta diz 'Sem nome'", () => {
+    m.pref.recolhidos = ["a1"];
+    montar({ adesivos: [{ ...AD1, autorNome: null }, AD2] });
+    expect(nota("a1")!.textContent).toBe("Sem nome");
+  });
+
+  it("o adesivo que a pessoa NÃO recolheu segue aberto (com texto, alça e botão), e o que outra pessoa recolheu não muda a vista desta", () => {
+    m.pref.recolhidos = ["a1"];
+    montar();
+    expect(recolhido("a1")).toBe(true);
+    expect(recolhido("a2")).toBe(false);
+    expect(nota("a2")!.textContent).toContain("Falta o croqui da calça");
+    expect(recolher("a2")).not.toBeNull();
+    act(() => { root!.unmount(); }); container!.remove(); document.body.innerHTML = "";
+    delete m.pref.recolhidos;   // outra pessoa: a lista dela é vazia
+    montar();
+    expect(recolhido("a1")).toBe(false);
+    expect(nota("a1")!.textContent).toContain("Revisar a cartela de cores");
+  });
+
+  it("um clique na etiqueta ABRE de novo (volta ao tamanho gravado, com texto, alça e botão); grava a lista sem o id; não abre janela nem grava o adesivo", () => {
+    m.pref.recolhidos = ["a1", "a2"];
+    montar({ adesivos: [AD_GRANDE, AD2] });
+    clicar(nota("a1")!, 130, 90);
+    expect(dialogo()).toBeNull();
+    expect(ultimaLista()).toEqual(["a2"]);
+    expect(recolhido("a1")).toBe(false);
+    expect(nota("a1")!.textContent).toContain("Revisar a cartela de cores");
+    expect(px("a1")).toEqual({ largura: "220px", altura: "130px" });      // o tamanho gravado voltou, sem ninguém mexer nele
+    expect(container!.querySelector('[data-mural-adesivo="a1"] [data-mural-pega="adesivo-alca"]')).not.toBeNull();
+    expect(recolher("a1")).not.toBeNull();
+    expect(recolhido("a2")).toBe(true);
+    nadaDoServidor();
+  });
+
+  it("o teclado abre a etiqueta (Enter e Espaço) e o foco vai para a nota nova; recolher pelo botão leva o foco para a etiqueta (o botão sai da tela)", () => {
+    montar();
+    act(() => { recolher("a1")!.focus(); });
+    act(() => { recolher("a1")!.click(); });
+    expect(recolhido("a1")).toBe(true);
+    expect(document.activeElement).toBe(nota("a1"));
+    tecla(nota("a1")!, "Enter");
+    expect(recolhido("a1")).toBe(false);
+    expect(document.activeElement).toBe(nota("a1"));
+    expect(dialogo()).toBeNull();
+    act(() => { recolher("a1")!.click(); });
+    tecla(nota("a1")!, " ");
+    expect(recolhido("a1")).toBe(false);
+    expect(ultimaLista()).toEqual([]);
+    expect(dialogo()).toBeNull();
+  });
+
+  it("depois de abrir de novo, o clique na nota ABERTA segue a regra de sempre: o autor abre 'Editar adesivo' e quem não pode mexer abre só para ler", () => {
+    m.pref.recolhidos = ["a1", "a2"];
+    montar();
+    clicar(nota("a1")!); clicar(nota("a2")!);
+    expect(dialogo()).toBeNull();
+    clicar(nota("a1")!, 130, 90);
+    expect(dialogo()!.textContent).toContain("Editar adesivo");
+    act(() => { botaoDe(dialogo()!, "Voltar")!.click(); });
+    clicar(nota("a2")!, 50, 480);
+    expect(dialogo()!.hasAttribute("data-mural-adesivo-leitura")).toBe(true);
+  });
+
+  it("quem pode mexer ARRASTA a etiqueta (o mesmo gesto da nota): sombra, grava o canto novo; o clique que termina o arrasto NÃO abre a etiqueta", () => {
+    m.pref.recolhidos = ["a1"];
+    montar();
+    expect(nota("a1")!.getAttribute("data-mural-pega")).toBe("adesivo");
+    cantoDaNota("a1", 120, 80);
+    ponteiro(nota("a1")!, "pointerdown", 130, 90);
+    ponteiro(nota("a1")!, "pointermove", 135, 95);
+    ponteiro(nota("a1")!, "pointermove", 230, 190);
+    expect(vista()).toEqual({ zoom: 1, x: 0, y: 0 });                      // a etiqueta foi pega: o quadro não anda
+    expect(sombra().children.length).toBe(1);
+    expect((sombra().firstElementChild as HTMLElement).textContent).toBe("Maria Souza");
+    expect(nota("a1")!.getAttribute("data-mural-arrastando")).toBe("true");
+    ponteiro(nota("a1")!, "pointerup", 230, 190);
+    expect(m.salvar).toHaveBeenCalledTimes(1);
+    expect(m.salvar).toHaveBeenCalledWith({ id: "a1", colecaoId: "c1", subcolecaoId: "s1", x: 115, y: 125, texto: "Revisar a cartela de cores", cor: "amarelo", revBase: 1 });
+    clicar(nota("a1")!, 230, 190);                                         // o clique que o navegador manda ao soltar
+    expect(recolhido("a1")).toBe(true);
+    expect(gravadosDoMural()).toEqual([]);                                 // não abriu: nada foi gravado na preferência
+    // e o clique sem arrasto abre
+    ponteiro(nota("a1")!, "pointerdown", 130, 90);
+    ponteiro(nota("a1")!, "pointerup", 130, 90);
+    clicar(nota("a1")!, 130, 90);
+    expect(recolhido("a1")).toBe(false);
+    expect(ultimaLista()).toEqual([]);
+    expect(m.salvar).toHaveBeenCalledTimes(1);
+  });
+
+  it("quem NÃO pode mexer (o leitor; o editor sobre o adesivo de outra pessoa): a etiqueta não leva a marca de arrasto, arrastar sobre ela move o quadro, e o clique do fim do arrasto não abre", () => {
+    m.pref.recolhidos = ["a2"];
+    montar();   // o a2 é do u2
+    expect(nota("a2")!.hasAttribute("data-mural-pega")).toBe(false);
+    ponteiro(nota("a2")!, "pointerdown", 50, 480);
+    ponteiro(nota("a2")!, "pointermove", 110, 500);
+    expect(vista()).toEqual({ zoom: 1, x: 60, y: 20 });
+    ponteiro(nota("a2")!, "pointerup", 110, 500);
+    clicar(nota("a2")!, 110, 500);
+    expect(recolhido("a2")).toBe(true);
+    expect(gravadosDoMural()).toEqual([]);
+    expect(m.salvar).not.toHaveBeenCalled();
+    ponteiro(nota("a2")!, "pointerdown", 110, 500);
+    ponteiro(nota("a2")!, "pointerup", 110, 500);
+    clicar(nota("a2")!, 110, 500);
+    expect(recolhido("a2")).toBe(false);
+    expect(dialogo()).toBeNull();   // só abre a nota: a janela é do próximo clique, na nota aberta
+  });
+
+  it("apertar e arrastar a partir do botão Recolher NÃO pega o adesivo (move o quadro) e o clique que termina esse arrasto não recolhe", () => {
+    montar();
+    const b = recolher("a1")!;
+    ponteiro(b, "pointerdown", 130, 90);
+    ponteiro(b, "pointermove", 190, 120);
+    expect(vista()).toEqual({ zoom: 1, x: 60, y: 30 });
+    expect(sombra().children.length).toBe(0);
+    expect(marcados("data-mural-arrastando")).toBe(0);
+    ponteiro(b, "pointerup", 190, 120);
+    clicar(b, 190, 120);
+    expect(recolhido("a1")).toBe(false);
+    expect(gravadosDoMural()).toEqual([]);
+    nadaDoServidor();
+    clicar(b, 190, 120);   // um clique de verdade
+    expect(recolhido("a1")).toBe(true);
+  });
+
+  it("com a ferramenta Adesivo ligada, o clique no botão Recolher continua sendo o da ferramenta (cola), como em qualquer ponto do quadro", () => {
+    montar();
+    act(() => { botao(BOTAO_ADESIVO)!.click(); });
+    clicar(recolher("a1")!, 130, 90);
+    expect(dialogo()!.textContent).toContain("Novo adesivo");
+    expect(gravadosDoMural()).toEqual([]);
+  });
+
+  it("soltar uma PEÇA sobre o botão Recolher (ou sobre a etiqueta) acha o lançamento que está por baixo: nenhum dos dois é destino nem esconde o destino", () => {
+    m.pref.recolhidos = ["a2"];
+    montar();
+    const cabecalho = bloco(1).querySelector("header") as HTMLElement;
+    for (const sobre of [recolher("a1")!, nota("a2")!]) {
+      sob.el = sobre;
+      sob.pilha = [sobre, cabecalho];
+      ponteiro(peca("k1"), "pointerdown", 100, 100);
+      ponteiro(peca("k1"), "pointermove", 160, 130);
+      ponteiro(peca("k1"), "pointermove", 600, 130);
+      expect(bloco(1).getAttribute("data-mural-destino")).toBe("true");
+      ponteiro(peca("k1"), "pointerup", 600, 130);
+      expect(pecas.aoSoltar).toHaveBeenLastCalledWith("k1", BLOCOS[1].chave);
+    }
+  });
+
+  it("o botão de uma nota some enquanto a nota está na mão (arrasto) e volta ao soltar", () => {
+    montar();
+    expect(nota("a1")!.className).toContain("peer");
+    expect(recolher("a1")!.className).toContain("peer-data-[mural-arrastando=true]:opacity-0");
+  });
+
+  it("ao gravar, o id de adesivo EXCLUÍDO sai da lista (quadro com todas as coleções); os que existem ficam, na ordem", () => {
+    m.pref.recolhidos = ["a1", "excluido-1", "excluido-2"];
+    montar({ todas: true });
+    clicar(recolher("a2")!);
+    expect(ultimaLista()).toEqual(["a1", "a2"]);
+    clicar(nota("a1")!);   // abrir de novo também limpa
+    expect(ultimaLista()).toEqual(["a2"]);
+  });
+
+  it("com o filtro em ALGUMAS coleções a lista do quadro não é a de todos: o id que não está nela (pode ser de outra coleção) é GUARDADO", () => {
+    m.pref.recolhidos = ["a1", "de-outra-colecao"];
+    montar();   // sem `todas`: o que o quadro tem é só o que o filtro mostra
+    clicar(recolher("a2")!);
+    expect(ultimaLista()).toEqual(["a1", "de-outra-colecao", "a2"]);
+    clicar(nota("a1")!);
+    expect(ultimaLista()).toEqual(["de-outra-colecao", "a2"]);
+  });
+
+  it("o adesivo NOVO (recém-criado, outro id) nasce aberto, e o que já estava recolhido segue recolhido", () => {
+    m.pref.recolhidos = ["a1"];
+    montar();
+    redesenhar({ adesivos: [AD1, AD2, { ...AD2, id: "a9", autorId: "u1", autorNome: "Maria Souza", texto: "Conferir o forro" }] });
+    expect(recolhido("a9")).toBe(false);
+    expect(nota("a9")!.textContent).toContain("Conferir o forro");
+    expect(recolhido("a1")).toBe(true);
+  });
+
+  it("recolher e abrir não gravam NADA do adesivo (posição, tamanho, texto, versão): só a preferência da pessoa", () => {
+    montar({ adesivos: [AD_GRANDE, AD2] });
+    clicar(recolher("a1")!);
+    clicar(nota("a1")!);
+    expect(gravadosDoMural().length).toBe(2);
+    nadaDoServidor();
+    expect(px("a1")).toEqual({ largura: "220px", altura: "130px" });
+  });
+
+  it("o adesivo recolhido que outra pessoa EXCLUI some do quadro sem erro (e a janela dele, se estava aberta, fecha)", () => {
+    m.pref.recolhidos = ["a1"];
+    montar();
+    redesenhar({ adesivos: [AD2] });
+    expect(nota("a1")).toBeNull();
+    expect(nota("a2")).not.toBeNull();
+  });
+
+  it("os diálogos do adesivo (novo, editar e ler) não dizem 'administrador': dizem 'quem administra a loja'", () => {
+    montar();
+    clicar(nota("a1")!, 130, 90);
+    expect(dialogo()!.textContent).toContain("só quem colou (ou quem administra a loja) edita e exclui.");
+    act(() => { botaoDe(dialogo()!, "Voltar")!.click(); });
+    clicar(nota("a2")!, 50, 480);
+    expect(dialogo()!.textContent).toContain("Só quem colou (ou quem administra a loja) edita e exclui.");
+    act(() => { botaoDe(dialogo()!, "Voltar")!.click(); });
+    act(() => { botao(BOTAO_ADESIVO)!.click(); });
+    clicar(alvo(), 400, 200);
+    expect(dialogo()!.textContent).toContain("Novo adesivo");
+    expect(dialogo()!.textContent).toContain("só quem colou (ou quem administra a loja) edita e exclui.");
+    expect(dialogo()!.textContent).not.toMatch(/administrador/i);
+  });
+
+  it("a MuralPage só deixa o Host limpar os ids excluídos quando o quadro mostra TODAS as coleções (o filtro em algumas guarda os ids das outras)", () => {
+    const pagina = fs.readFileSync(path.resolve(__dirname, "../../src/components/mural/MuralPage.tsx"), "utf8");
+    expect(pagina).toMatch(/const \{ chaves, filtro, todas \} = useMemo\(\(\) => filtroComTodas\(/);
+    expect(pagina).toMatch(/<MuralAdesivosHost [^>]*mostraTodasAsColecoes=\{todas\}/);
   });
 });

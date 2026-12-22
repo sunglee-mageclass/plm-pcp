@@ -212,8 +212,9 @@ export function useVistaQuadro(chavePref: string, pecas?: PecasDoQuadro, adesivo
       zonaSob = null;
       const r = alvo.getBoundingClientRect();
       let el = document.elementFromPoint?.(p.x + r.left, p.y + r.top);
-      // um ADESIVO por cima do ponto (Task 12) nunca esconde o destino da troca: vale o que está por baixo dele
-      if (el?.closest?.("[data-mural-adesivo]")) el = document.elementsFromPoint?.(p.x + r.left, p.y + r.top)?.find((o) => !o.closest("[data-mural-adesivo]")) ?? null;
+      // um ADESIVO por cima do ponto (Task 12) nunca esconde o destino da troca: vale o que está por baixo dele (a nota, a etiqueta recolhida e o botão de recolher, `data-mural-adesivo-ctl`, Task 12R2)
+      const doAdesivo = "[data-mural-adesivo], [data-mural-adesivo-ctl]";
+      if (el?.closest?.(doAdesivo)) el = document.elementsFromPoint?.(p.x + r.left, p.y + r.top)?.find((o) => !o.closest(doAdesivo)) ?? null;
       if (!el || !alvo.contains(el)) return null;
       const zona = el.closest("[data-mural-bloco], [data-mural-zona]");
       const chave = zona?.getAttribute("data-mural-bloco") ?? zona?.getAttribute("data-mural-zona") ?? null;

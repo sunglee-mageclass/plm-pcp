@@ -2,16 +2,20 @@
 // herdaria o `transform`): "Novo adesivo" / "Editar adesivo" (`MuralAdesivoDialog`), o "Tem certeza?" do excluir e o MOVER (arrastar o adesivo para outro lugar grava na hora, sem diálogo).
 // Cada diálogo só é montado enquanto aberto e guarda só o PEDIDO (o adesivo aberto é pelo id: se outra pessoa o excluir com o diálogo aberto, ele fecha).
 // ABRIR a nota é de qualquer pessoa (revisão da Task 12R, I2): quem pode mexer no adesivo (`podeMexerNoAdesivo`) abre "Editar adesivo"; os outros (o leitor, ou o editor que não é o autor nem administrador) abrem a MESMA janela só para ler (`tipo: "ler"`). Só o
-// "Novo adesivo" exige `podeEditar` (a ferramenta que o cria já é só de quem edita). O `value` do Provider só muda quando a lista muda.
+// "Novo adesivo" exige `podeEditar` (a ferramenta que o cria já é só de quem edita). O `value` do Provider só muda quando a lista (ou a lista dos recolhidos) muda.
 // Mover e ESTICAR (Task 12R, a alça de tamanho; `redimensionarAdesivo`): um adesivo por vez (`movendo`, o mesmo para os dois: os dois gravam com o `rev` do adesivo); o cache já recebe o resultado (`useMuralAcoes`), então a nota não pula de volta.
 // Recusa do servidor (não é o autor, versão velha: P0409, adesivo excluído) vira toast em PT, a releitura do quadro é da gravação (`onSettled`) e a nota fica como o servidor a tem.
-import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
+// RECOLHER (Task 12R2): a lista dos adesivos que ESTA pessoa recolheu é uma preferência dela (`useUserPref("mural", "adesivos", "recolhidos")`: ids, no banco `user_ui_prefs`, segue a pessoa em qualquer aparelho) e vai ao quadro pelo contexto.
+// Não toca o banco do adesivo, vale para qualquer pessoa (inclusive quem só lê) e o adesivo novo nasce aberto. A cada gravação a lista perde os ids de adesivo EXCLUÍDO, mas só com o quadro mostrando TODAS as coleções (`mostraTodasAsColecoes`):
+// com o filtro em algumas coleções a lista do quadro só tem os adesivos delas, e um id que não está nela pode ser de outra coleção (a pessoa volta a ela depois): é preciso guardá-lo. (Excluir um adesivo recolhido: abrir a etiqueta e usar a janela de editar.)
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { MuralAdesivoDialog, type PedidoAdesivo } from "@/components/mural/MuralAdesivoDialog";
 import { MuralAdesivosContext, podeMexerNoAdesivo, type MuralAdesivos } from "@/components/mural/mural-adesivos-contexto";
 import { ConfirmarAcaoDialog, type PedidoConfirmacao } from "@/components/shared/ConfirmarAcaoDialog";
 import { useAuth } from "@/hooks/useAuth";
 import { useMuralAcoes } from "@/hooks/useMuralAcoes";
+import { useUserPref } from "@/hooks/useUiPrefs";
 import { mensagemErro } from "@/lib/erro-mensagem";
 import type { LugarDoAdesivo } from "@/lib/mural/ancora";
 import type { TamanhoAdesivo } from "@/lib/mural/estica";
@@ -48,8 +52,18 @@ function ExcluirAdesivoConfirmar({ adesivo, onFechar, onExcluido }: { adesivo: M
 }
 
 const SEM_ADESIVOS: readonly MuralAdesivo[] = [];
+/** O `initial` de `useUserPref` tem de ser ESTÁTICO (ver `useUiPrefs.ts`). */
+const NENHUM_RECOLHIDO: string[] = [];
 
-export function MuralAdesivosHost({ adesivos: adesivosRecebidos, podeEditar, children }: { adesivos?: readonly MuralAdesivo[]; podeEditar: boolean; children: ReactNode }) {
+type Props = {
+  adesivos?: readonly MuralAdesivo[];
+  podeEditar: boolean;
+  /** O quadro mostra TODAS as coleções (nada marcado no filtro): só então a lista de adesivos é a de todos e um id recolhido que não está nela é de adesivo excluído. Sem isto (padrão) a lista dos recolhidos não é limpa. */
+  mostraTodasAsColecoes?: boolean;
+  children: ReactNode;
+};
+
+export function MuralAdesivosHost({ adesivos: adesivosRecebidos, podeEditar, mostraTodasAsColecoes = false, children }: Props) {
   const adesivos = adesivosRecebidos ?? SEM_ADESIVOS; // leitura que ainda não trouxe a lista (ou testes com a leitura simulada): quadro sem adesivos, nunca erro
   const { user, isTenantAdmin, isSuperAdmin } = useAuth();
   const acoes = useMuralAcoes();
@@ -62,6 +76,20 @@ export function MuralAdesivosHost({ adesivos: adesivosRecebidos, podeEditar, chi
   const [abertoId, setAbertoId] = useState<string | null>(null);
   const [paraExcluir, setParaExcluir] = useState<MuralAdesivo | null>(null);
   const movendo = useRef(new Set<string>());
+
+  // Os adesivos RECOLHIDOS por esta pessoa (preferência dela). O gravador do hook é uma função nova a cada desenho: `aoRecolher` lê o de agora por ref e fica estável (o `value` do Provider só muda quando a lista muda).
+  const [recolhidosGuardados, gravarRecolhidos] = useUserPref("mural", "adesivos", "recolhidos", NENHUM_RECOLHIDO);
+  const recolhidos = useMemo<ReadonlySet<string>>(() => new Set(recolhidosGuardados), [recolhidosGuardados]);
+  const prefRef = useRef({ recolhidosGuardados, gravarRecolhidos, adesivos, limpar: mostraTodasAsColecoes });
+  useEffect(() => { prefRef.current = { recolhidosGuardados, gravarRecolhidos, adesivos, limpar: mostraTodasAsColecoes }; });
+  const aoRecolher = useCallback((adesivoId: string, recolher: boolean) => {
+    const { recolhidosGuardados: atuais, gravarRecolhidos: gravar, adesivos: doQuadro, limpar } = prefRef.current;
+    let proximos = atuais.filter((id) => id !== adesivoId);
+    if (limpar) { const existem = new Set(doQuadro.map((a) => a.id)); proximos = proximos.filter((id) => existem.has(id)); } // o adesivo excluído sai da lista
+    if (recolher) proximos.push(adesivoId);
+    if (proximos.length === atuais.length && proximos.every((id, i) => id === atuais[i])) return; // nada mudou: não grava
+    gravar(proximos);
+  }, []);
 
   const aoNovo = useCallback((lugar: LugarDoAdesivo) => setNovo(lugar), []);
   const aoAbrir = useCallback((a: MuralAdesivo) => setAbertoId(a.id), []);
@@ -88,8 +116,8 @@ export function MuralAdesivosHost({ adesivos: adesivosRecebidos, podeEditar, chi
   }, [redimensionar]);
 
   const valor = useMemo<MuralAdesivos>(
-    () => ({ lista: adesivos, podeEditar, usuarioId, ehAdmin, aoNovo, aoAbrir, aoMover, aoRedimensionar }),
-    [adesivos, podeEditar, usuarioId, ehAdmin, aoNovo, aoAbrir, aoMover, aoRedimensionar],
+    () => ({ lista: adesivos, podeEditar, usuarioId, ehAdmin, aoNovo, aoAbrir, aoMover, aoRedimensionar, recolhidos, aoRecolher }),
+    [adesivos, podeEditar, usuarioId, ehAdmin, aoNovo, aoAbrir, aoMover, aoRedimensionar, recolhidos, aoRecolher],
   );
 
   const aberto = abertoId ? adesivos.find((a) => a.id === abertoId) ?? null : null;
