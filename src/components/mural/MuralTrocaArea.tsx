@@ -223,7 +223,7 @@ export function PedidoPendenteTroca({ pedido, lancamentos = [], children }: { pe
 
 /**
  * O que o LEITOR vê no painel da peça (quem só lê o Planejamento): os blocos de resultado ainda não confirmados (os de quem está logado primeiro) e, se houver, o do pedido esperando, para o amarelo da
- * peça ter explicação. Só leitura: nenhum botão, nenhum campo, nem o título "Mover para outro lançamento" (esta NÃO é a área `[data-mural-troca]`). O `MuralPage` só o monta com resultado a mostrar.
+ * peça ter explicação. Só leitura: nenhum botão, nenhum campo, nem o título "Mover para outro lançamento" (esta NÃO é a área `[data-mural-troca]`). O `MuralPage` só o monta com pedido esperando ou resultado a mostrar.
  */
 export function MuralTrocaLeitura({ pedido, resultados, lancamentos = [] }: { pedido: PedidoTroca | null; resultados: readonly PedidoTroca[]; lancamentos?: readonly LancamentoOpcao[] }) {
   const { user } = useAuth();

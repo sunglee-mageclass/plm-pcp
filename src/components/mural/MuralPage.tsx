@@ -87,13 +87,13 @@ function AbaQuadro() {
   // a peça sumiu da leitura com o Dialog aberto (outra pessoa a moveu, excluiu ou a leitura mudou): fecha, o pedido não teria mais o que pedir
   useEffect(() => { if (solta && entrada && !cardSolto) setSolta(null); }, [solta, entrada, cardSolto]);
   const fecharSolta = useCallback(() => setSolta(null), []);
-  // O painel da peça: quem edita ganha a área de troca (com os resultados dentro, um bloco por pedido); o leitor não pede, mas vê os RESULTADOS ainda não confirmados e, junto deles, o pedido esperando (se houver),
-  // só leitura e sem botões (todos devem saber por que a peça está verde, vermelha ou amarela). Leitor com pedido esperando e SEM resultado segue sem rodapé.
+  // O painel da peça: quem edita ganha a área de troca (com os resultados dentro, um bloco por pedido); o leitor não pede, mas vê os RESULTADOS ainda não confirmados e o pedido esperando (um, outro ou os dois),
+  // só leitura e sem botões (todos devem saber por que a peça está verde, vermelha ou amarela). Só sem pedido e sem resultado o leitor fica sem rodapé.
   const resultadosAbertos = aberta ? resultadosTroca[aberta.id] ?? SEM_RESULTADOS_DA_PECA : SEM_RESULTADOS_DA_PECA;
   const pedidoAberto = aberta ? pedidosPendentes[aberta.id] ?? null : null;
   const rodape = !aberta || !entrada ? undefined
     : podePedir ? <MuralTrocaArea card={aberta} pedido={pedidoAberto} resultados={resultadosAbertos} destinos={destinos} lancamentos={entrada.lancamentos} />
-    : resultadosAbertos.length > 0 ? <MuralTrocaLeitura pedido={pedidoAberto} resultados={resultadosAbertos} lancamentos={entrada.lancamentos} />
+    : resultadosAbertos.length > 0 || pedidoAberto ? <MuralTrocaLeitura pedido={pedidoAberto} resultados={resultadosAbertos} lancamentos={entrada.lancamentos} />
     : undefined;
 
   // Ordem importa: erro e carregamento vêm ANTES do convite. Depois deles `opcoes === null` só quer dizer que a leitura nem foi pedida (loja resolvida e sem loja ativa, ex.: super

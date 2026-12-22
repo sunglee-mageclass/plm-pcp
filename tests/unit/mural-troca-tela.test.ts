@@ -919,7 +919,7 @@ describe("Mural — resultado da troca no painel da peça e o botão Confirmar (
     expect(dialogo()!.querySelector("[data-mural-rodape]")).not.toBeNull();
   });
 
-  it("LEITOR: peça sem resultado segue sem rodapé (com pedido pendente também: o aviso e o Cancelar são de quem pede); com resultado E pendente vê os DOIS blocos, só leitura", () => {
+  it("LEITOR: peça sem nada segue sem rodapé; só com pedido esperando (sem resultado) vê o bloco do pedido, só leitura; com resultado E pendente vê os DOIS blocos, só leitura", () => {
     carregou(
       [card(), card({ id: "k2", ref: "2" }), card({ id: "k3", ref: "3" })],
       [pedido({ modeloId: "k2", id: "p2" }), pedido({ modeloId: "k3", id: "p3" })], [resultado("recusado", { modeloId: "k3", id: "r3" })],
@@ -929,7 +929,17 @@ describe("Mural — resultado da troca no painel da peça e o botão Confirmar (
     expect(dialogo()!.querySelector("[data-mural-rodape]")).toBeNull();
     act(() => { porTexto(dialogo()!, "button", "Close")!.click(); });
     abrir("k2");
-    expect(dialogo()!.querySelector("[data-mural-rodape]")).toBeNull();
+    // só pedido esperando, sem resultado: o amarelo da peça tem explicação (o bloco do pedido), sem Cancelar, sem Confirmar, sem a área de pedir
+    expect(dialogo()!.querySelector("[data-mural-rodape]")).not.toBeNull();
+    const soPendente = dialogo()!.querySelector<HTMLElement>("[data-mural-troca-pedido]");
+    expect(soPendente).not.toBeNull();
+    expect(soPendente!.textContent).toContain("Pedido por Ana");
+    expect(blocoResultado()).toBeNull();
+    expect(area()).toBeNull();
+    expect(dialogo()!.textContent).not.toContain("Mover para outro lançamento");
+    expect(porTexto(dialogo()!, "button", "Cancelar pedido")).toBeNull();
+    expect(porTexto(dialogo()!, "button", "Confirmar")).toBeNull();
+    expect(dialogo()!.querySelector("select, textarea")).toBeNull();
     act(() => { porTexto(dialogo()!, "button", "Close")!.click(); });
     abrir("k3");
     expect(blocoResultado()).not.toBeNull();
