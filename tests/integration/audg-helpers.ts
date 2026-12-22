@@ -26,7 +26,8 @@ import { fileURLToPath } from "node:url";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
 import { MD5_610, MD5_620, MD5_690 } from "./audg-md5";
 import { MD5_630, MD5_640 } from "./audg3-md5";
-import { MD5_650, MD5_650_ALTERADAS, MD5_650_SUCESSORES } from "./audg-leitura-md5";
+import { MD5_650, MD5_650_ALTERADAS } from "./audg-leitura-md5";
+import { MD5_650_SUCESSORES } from "./audg-sucessores-md5";
 import { REG_670 } from "./audg-passado-md5";
 
 export const ROOT = fileURLToPath(new URL("../../", import.meta.url));

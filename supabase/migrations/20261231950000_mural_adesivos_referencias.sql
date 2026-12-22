@@ -18,6 +18,7 @@
 --          (42501 mural_sem_permissao_autor); rev diferente = P0409 conflito_versao: mural_adesivo; P0001 mural_adesivo_texto_vazio | mural_adesivo_texto_longo (500) | mural_cor_invalida | mural_adesivo_invalido: colecao|subcolecao|posicao.
 --        mural_excluir_adesivo(id) -> void: o autor ou o admin; inexistente ou de outra loja = P0002 nao_encontrado: mural_adesivo (o mesmo erro, sem oraculo).
 --        mural_salvar_referencias(colecao, subcolecao, ordem, escondidas, adicionar, remover, rev_base) -> {rev, removidos, adicionados:[{id, path}]}: a UNICA porta de escrita das 2 tabelas de referencias; a janela grava tudo de uma vez.
+--          `removidos` = so os caminhos cujo ARQUIVO a tela apaga do bucket: o caminho removido que volta em `adicionar` na MESMA chamada NAO entra (a linha nova usa o mesmo arquivo) e fica na posicao que a ordem enviada deu; a Auditoria (removeu/adicionou) conta os dois.
 --          Ordem das checagens: colecao/subcolecao da loja (mural_referencia_invalida), trava por escopo (pg_advisory_xact_lock), versao (P0409 conflito_versao: mural_referencias), listas limpas e limitadas (mural_referencias_limite),
 --          remover (P0002 nao_encontrado: mural_referencia), adicionar (mural_path_invalido), escondidas (mural_referencia_invalida: escondida - foto subida se EXCLUI, nao se esconde), depois as gravacoes e UM registro na Auditoria.
 --        mural_salvar_aparencia(colecao, subcolecao, alvo, cor_fundo, cor_titulo, fonte, tamanho, rev_base) -> {id, rev}: cores #rrggbb (so minusculas gravadas; #AABBCC e aceito), em par; fonte e tamanho da lista; ao menos um campo;
@@ -31,7 +32,7 @@
 --   4) _auditoria_area(text) REDEFINIDA (a da 20261231650000): toda tabela cujo nome comeca por `mural_` cai na area Planejamento (hoje cairiam em "outros"). So a lista fechada de prefixos ganha 1 clausula; a ACL
 --      (so service_role) e a pureza ficam. Por prefixo, nao por nome: serve para as tabelas das outras migrations do Mural, na ordem em que forem aplicadas (nenhuma precisa existir). O `_down` devolve o texto EXATO de antes.
 --      ATENCAO: Com esta viva o md5 de _auditoria_area NAO e o pinado pela 650000: reaplicar a 650000 ou rodar o `_down` dela RECUSA (audg650_texto / audg650_down_texto) - desfaca ESTA antes (LIFO). O espelho do teste vive em
---      tests/integration/audg-leitura-md5.ts (MD5_650_SUCESSORES) e na fixture AREAS_POR_TABELA.
+--      tests/integration/audg-sucessores-md5.ts (MD5_650_SUCESSORES) e na fixture AREAS_POR_TABELA.
 --
 -- DEPENDENCIAS: a 940000 (as vagas) VIVA - nao neutralizada - e a 650000 da Auditoria (a _auditoria_area). NAO exige nem recusa a 960000/970000 (nada aqui as cita; na copia local elas ja estao vivas, no kit vem depois).
 -- NAO MEXE EM tabela nem funcao ja existente, EXCETO `_auditoria_area` (item 4).
@@ -49,7 +50,7 @@
 --     mural_salvar_adesivo(uuid,uuid,uuid,numeric,numeric,text,text,integer)                             DEPOIS 7365d2ee522b8a2f176a0fe4f912f7e9  NEUTRO 48621fb584a77dda6896666fa88cec94
 --     _mural_excluir_adesivo_core(uuid,uuid)                                                             DEPOIS f5127e62488ffd21366a4fb0ce9695b7  NEUTRO 882bcd9b0d757bd381f17ed3f41402c4
 --     mural_excluir_adesivo(uuid)                                                                        DEPOIS 7ba41d4f41567e96011ebb6996d48694  NEUTRO 3aba9721438f0772423a55618a980dd7
---     _mural_salvar_referencias_core(uuid,uuid,uuid,text[],text[],text[],uuid[],integer)                 DEPOIS 5ca93c3e3242b1280b6434c16448f33f  NEUTRO 0e49b8f3187609a7c2b0b89bc30e9030
+--     _mural_salvar_referencias_core(uuid,uuid,uuid,text[],text[],text[],uuid[],integer)                 DEPOIS 21929e3c83eada011d120fb9d3861282  NEUTRO 0e49b8f3187609a7c2b0b89bc30e9030
 --     mural_salvar_referencias(uuid,uuid,text[],text[],text[],uuid[],integer)                            DEPOIS 8171228415bbb5e37783651e21679a65  NEUTRO 04110a928e1fa22a7b56a5987c62e868
 --     _mural_salvar_aparencia_core(uuid,uuid,uuid,text,text,text,text,text,integer)                      DEPOIS 862054aac9a784b6e03b04ce8d83b591  NEUTRO 2cff8e1bff407cae7996bf9140658a80
 --     mural_salvar_aparencia(uuid,uuid,text,text,text,text,text,integer)                                 DEPOIS 0527a7e8a6c31bec0df4c6dfa8949ef0  NEUTRO a5b12eed818b796d631fba9d89e89059
@@ -109,7 +110,7 @@ BEGIN
       ('public.mural_salvar_adesivo(uuid,uuid,uuid,numeric,numeric,text,text,integer)', '7365d2ee522b8a2f176a0fe4f912f7e9', '48621fb584a77dda6896666fa88cec94'),
       ('public._mural_excluir_adesivo_core(uuid,uuid)', 'f5127e62488ffd21366a4fb0ce9695b7', '882bcd9b0d757bd381f17ed3f41402c4'),
       ('public.mural_excluir_adesivo(uuid)', '7ba41d4f41567e96011ebb6996d48694', '3aba9721438f0772423a55618a980dd7'),
-      ('public._mural_salvar_referencias_core(uuid,uuid,uuid,text[],text[],text[],uuid[],integer)', '5ca93c3e3242b1280b6434c16448f33f', '0e49b8f3187609a7c2b0b89bc30e9030'),
+      ('public._mural_salvar_referencias_core(uuid,uuid,uuid,text[],text[],text[],uuid[],integer)', '21929e3c83eada011d120fb9d3861282', '0e49b8f3187609a7c2b0b89bc30e9030'),
       ('public.mural_salvar_referencias(uuid,uuid,text[],text[],text[],uuid[],integer)', '8171228415bbb5e37783651e21679a65', '04110a928e1fa22a7b56a5987c62e868'),
       ('public._mural_salvar_aparencia_core(uuid,uuid,uuid,text,text,text,text,text,integer)', '862054aac9a784b6e03b04ce8d83b591', '2cff8e1bff407cae7996bf9140658a80'),
       ('public.mural_salvar_aparencia(uuid,uuid,text,text,text,text,text,integer)', '0527a7e8a6c31bec0df4c6dfa8949ef0', 'a5b12eed818b796d631fba9d89e89059'),
@@ -470,6 +471,7 @@ DECLARE
   v_add text[];
   v_rem uuid[];
   v_removidos text[] := '{}';
+  v_apagar text[] := '{}';
   v_adicionados jsonb := '[]'::jsonb;
   v_prefixo text := _tenant::text || '/mural/' || _colecao_id::text || '/';
   v_n integer;
@@ -530,14 +532,16 @@ BEGIN
       RAISE EXCEPTION 'mural_path_invalido' USING ERRCODE = 'P0001';
     END IF;
   END IF;
+  -- os caminhos cujo ARQUIVO a tela apaga do bucket: so os que ninguem mais usa; o caminho removido que entra de novo nesta mesma chamada fica com a linha nova (o arquivo e o mesmo) e na posicao que a ordem enviada deu
+  v_apagar := ARRAY(SELECT u.x FROM unnest(v_removidos) WITH ORDINALITY AS u(x, n) WHERE u.x <> ALL (v_add) ORDER BY u.n);
   -- 7) foto subida se EXCLUI, nao se esconde: nenhum caminho de `mural_referencias` da loja (os que sobram e os que entram) pode estar em escondidas; o que sai de vez nao fica na lista
-  v_esc := ARRAY(SELECT u.x FROM unnest(v_esc) WITH ORDINALITY AS u(x, n) WHERE u.x <> ALL (v_removidos) ORDER BY u.n);
+  v_esc := ARRAY(SELECT u.x FROM unnest(v_esc) WITH ORDINALITY AS u(x, n) WHERE u.x <> ALL (v_apagar) ORDER BY u.n);
   IF EXISTS (SELECT 1 FROM unnest(v_esc) AS u(p)
               WHERE u.p = ANY (v_add) OR EXISTS (SELECT 1 FROM public.mural_referencias x WHERE x.tenant_id = _tenant AND x.path = u.p AND x.id <> ALL (v_rem))) THEN
     RAISE EXCEPTION 'mural_referencia_invalida: escondida' USING ERRCODE = 'P0001';
   END IF;
   -- a ordem nova: sem as removidas; as adicionadas que a ordem nao citou vao para o fim dela (na ordem em que vieram)
-  v_ordem := ARRAY(SELECT u.x FROM unnest(v_ordem) WITH ORDINALITY AS u(x, n) WHERE u.x <> ALL (v_removidos) ORDER BY u.n);
+  v_ordem := ARRAY(SELECT u.x FROM unnest(v_ordem) WITH ORDINALITY AS u(x, n) WHERE u.x <> ALL (v_apagar) ORDER BY u.n);
   v_ordem := v_ordem || ARRAY(SELECT u.x FROM unnest(v_add) WITH ORDINALITY AS u(x, n) WHERE u.x <> ALL (v_ordem) ORDER BY u.n);
   -- as gravacoes: os gatilhos das 2 tabelas ficam calados SO aqui dentro (a funcao grava o proprio registro); o valor de antes da configuracao e devolvido antes de sair
   v_sil := coalesce(current_setting('app.audit_silencio', true), '');
@@ -574,7 +578,7 @@ BEGIN
       'escondeu', to_jsonb(ARRAY(SELECT u.x FROM unnest(v_esc) AS u(x) WHERE u.x <> ALL (v_esc_antes))),
       'voltou_a_mostrar', to_jsonb(ARRAY(SELECT u.x FROM unnest(v_esc_antes) AS u(x) WHERE u.x <> ALL (v_esc))),
       'adicionou', to_jsonb(v_add), 'removeu', to_jsonb(v_removidos)), false);
-  RETURN jsonb_build_object('rev', v_rev, 'removidos', to_jsonb(v_removidos), 'adicionados', v_adicionados);
+  RETURN jsonb_build_object('rev', v_rev, 'removidos', to_jsonb(v_apagar), 'adicionados', v_adicionados);
 END
 $function$;
 
@@ -839,7 +843,7 @@ BEGIN
       ('public.mural_salvar_adesivo(uuid,uuid,uuid,numeric,numeric,text,text,integer)', '7365d2ee522b8a2f176a0fe4f912f7e9'),
       ('public._mural_excluir_adesivo_core(uuid,uuid)', 'f5127e62488ffd21366a4fb0ce9695b7'),
       ('public.mural_excluir_adesivo(uuid)', '7ba41d4f41567e96011ebb6996d48694'),
-      ('public._mural_salvar_referencias_core(uuid,uuid,uuid,text[],text[],text[],uuid[],integer)', '5ca93c3e3242b1280b6434c16448f33f'),
+      ('public._mural_salvar_referencias_core(uuid,uuid,uuid,text[],text[],text[],uuid[],integer)', '21929e3c83eada011d120fb9d3861282'),
       ('public.mural_salvar_referencias(uuid,uuid,text[],text[],text[],uuid[],integer)', '8171228415bbb5e37783651e21679a65'),
       ('public._mural_salvar_aparencia_core(uuid,uuid,uuid,text,text,text,text,text,integer)', '862054aac9a784b6e03b04ce8d83b591'),
       ('public.mural_salvar_aparencia(uuid,uuid,text,text,text,text,text,integer)', '0527a7e8a6c31bec0df4c6dfa8949ef0'),

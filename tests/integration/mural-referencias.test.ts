@@ -204,16 +204,43 @@ describe.skipIf(!RODA)("Mural (banco): fotos de referencia - adicionar e remover
     });
   });
 
-  it("remover e adicionar o MESMO caminho na mesma chamada: a linha nova substitui a velha; o caminho removido sai de escondidas (nunca esteve)", async () => {
+  it("remover e adicionar o MESMO caminho na mesma chamada: a linha nova substitui a velha; o caminho NAO sai em removidos (a tela nao apaga o arquivo) e fica onde a ordem enviada o poe", async () => {
     await cena950(async (c, k) => {
-      const m1 = mp(k, "volta.jpg");
-      const id1 = jDe<any>(await salvaRef(c, k.editor, k, { adicionar: [m1] })).adicionados[0].id as string;
-      const r = jDe<any>(await salvaRef(c, k.editor, k, { ordem: [m1], remover: [id1], adicionar: [m1], rev: 1 }));
-      expect(r.removidos).toEqual([m1]);
+      const [m1, m2] = [mp(k, "volta.jpg"), mp(k, "sai.jpg")];
+      const ini = jDe<any>(await salvaRef(c, k.editor, k, { ordem: ["cards/a.jpg", m1, "cards/b.jpg", m2], adicionar: [m1, m2] })).adicionados as Array<{ id: string; path: string }>;
+      const id1 = ini.find((x) => x.path === m1)!.id;
+      const id2 = ini.find((x) => x.path === m2)!.id;
+      // m1 sai e volta na mesma chamada; m2 sai de vez
+      const r = jDe<any>(await salvaRef(c, k.editor2, k, { ordem: ["cards/a.jpg", m1, "cards/b.jpg", m2], remover: [id1, id2], adicionar: [m1], rev: 1 }));
+      // so o arquivo que ninguem mais usa vai para o bucket-apagar: o de m1 continua em uso pela linha nova
+      expect(r.removidos).toEqual([m2]);
       expect(r.adicionados).toHaveLength(1);
+      expect(r.adicionados[0].path).toBe(m1);
       expect(r.adicionados[0].id).not.toBe(id1);
+      // a linha existe (so a nova); a velha de m1 e a de m2 se foram
       expect((await fotosDe(c, k.colecao, k.subA)).map((x) => x.id)).toEqual([r.adicionados[0].id]);
-      expect((await arranjoDe(c, k.colecao, k.subA)).ordem).toEqual([m1]);
+      // m1 NAO cai para o fim: fica na posicao que o arranjo enviado deu; m2 (removida de vez) sai da ordem
+      expect((await arranjoDe(c, k.colecao, k.subA)).ordem).toEqual(["cards/a.jpg", m1, "cards/b.jpg"]);
+      // a Auditoria conta a verdade: as duas linhas sairam e a m1 entrou
+      const arr = await arranjoDe(c, k.colecao, k.subA);
+      const reg = (await auditoriaDeTodas(c, [arr.id])).find((x) => x.user_id === k.editor2);
+      expect([...reg.dados.removeu].sort()).toEqual([m1, m2].sort());
+      expect(reg.dados.adicionou).toEqual([m1]);
+    });
+  });
+
+  it("remover e adicionar o MESMO caminho sem citar na ordem: vai para o fim como qualquer adicionada; e uma foto subida continua sem poder ficar em escondidas", async () => {
+    await cena950(async (c, k) => {
+      const m1 = mp(k, "volta2.jpg");
+      const id1 = jDe<any>(await salvaRef(c, k.editor, k, { ordem: [m1, "cards/a.jpg"], adicionar: [m1] })).adicionados[0].id as string;
+      const r = jDe<any>(await salvaRef(c, k.editor, k, { ordem: ["cards/a.jpg"], remover: [id1], adicionar: [m1], rev: 1 }));
+      expect(r.removidos).toEqual([]);
+      expect((await arranjoDe(c, k.colecao, k.subA)).ordem).toEqual(["cards/a.jpg", m1]);
+      const id2 = r.adicionados[0].id as string;
+      // o caminho que fica (a linha nova) nao pode estar em escondidas: recusa e nada muda
+      expect(erro(await salvaRef(c, k.editor, k, { escondidas: [m1], remover: [id2], adicionar: [m1], rev: 2 }))).toMatchObject({ code: "P0001", msg: "mural_referencia_invalida: escondida" });
+      expect((await arranjoDe(c, k.colecao, k.subA)).rev).toBe(2);
+      expect((await fotosDe(c, k.colecao, k.subA)).map((x) => x.id)).toEqual([id2]);
     });
   });
 

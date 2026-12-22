@@ -35,7 +35,7 @@ BEGIN
       ('public._mural_aparencia_unica()', 'd3029e9671fc16437018c697b875a814', '8e2a465c73d5c1600d6338c3110bf624'),
       ('public._mural_salvar_adesivo_core(uuid,uuid,uuid,uuid,numeric,numeric,text,text,integer)', '00a474c41523c52331890905486885de', 'b9cfc569f4477991b1177cf627303650'),
       ('public._mural_excluir_adesivo_core(uuid,uuid)', 'f5127e62488ffd21366a4fb0ce9695b7', '882bcd9b0d757bd381f17ed3f41402c4'),
-      ('public._mural_salvar_referencias_core(uuid,uuid,uuid,text[],text[],text[],uuid[],integer)', '5ca93c3e3242b1280b6434c16448f33f', '0e49b8f3187609a7c2b0b89bc30e9030'),
+      ('public._mural_salvar_referencias_core(uuid,uuid,uuid,text[],text[],text[],uuid[],integer)', '21929e3c83eada011d120fb9d3861282', '0e49b8f3187609a7c2b0b89bc30e9030'),
       ('public._mural_salvar_aparencia_core(uuid,uuid,uuid,text,text,text,text,text,integer)', '862054aac9a784b6e03b04ce8d83b591', '2cff8e1bff407cae7996bf9140658a80'),
       ('public._mural_limpar_aparencia_core(uuid,uuid,uuid,text,integer)', '3eea4b00fe545cbd425e035e7eee4695', '3d8c5d2cce70ee3ec3dbe624f135b95b'),
       ('public.mural_salvar_adesivo(uuid,uuid,uuid,numeric,numeric,text,text,integer)', '7365d2ee522b8a2f176a0fe4f912f7e9', '48621fb584a77dda6896666fa88cec94'),
