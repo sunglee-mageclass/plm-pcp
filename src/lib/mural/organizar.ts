@@ -15,8 +15,8 @@
  *    ficaria toda marcada com aviso).
  *  - Filas de um grupo: uma por tecido (alfabética pelo nome) › Acabado › Importado › Sem tecido. A ORIGEM manda: comprado nunca vai para fila de
  *    tecido, mesmo que o dado traga Tecido 1.
- *  - Nada some: coleção de card/vaga que não veio em `colecoes` ganha faixa própria (texto → o rótulo; id desconhecido → "Coleção sem nome"), depois
- *    das faixas da entrada, em ordem alfabética. Quem monta a entrada (filtro de coleção) é quem decide o que entra.
+ *  - Nada some: coleção de card/vaga que não veio em `colecoes` ganha faixa própria (texto → o rótulo; id desconhecido → "Coleção sem nome"), sem
+ *    cadastro e sem data (vai para o fim, na ordem cronológica das faixas abaixo). Quem monta a entrada (filtro de coleção) é quem decide o que entra.
  *  - Não altera a entrada (ela pode ser dado de cache do TanStack Query): toda ordenação é feita em cópia.
  *  - Faixas em ORDEM CRONOLÓGICA (todas: as da entrada e as derivadas). Chave de cada faixa = texto "AAAA-MM": (a) a MENOR data de lançamento entre
  *    os blocos de todos os painéis (as mesmas datas que alimentam `mesDoPainel`); (b) sem nenhuma data, o ano e mês do CADASTRO da coleção
@@ -125,7 +125,7 @@ const ORDEM_TIPO_FILA: Record<FilaMural["tipo"], number> = { tecido: 0, acabado:
 export function organizarMural(e: EntradaMural): FaixaMural[] {
   const cards = e.mostrarReprovados ? e.cards : e.cards.filter((c) => !c.reprovado);
 
-  // ── faixas: as da entrada (na ordem dela) + as que só existem nos cards/vagas (depois, em ordem alfabética)
+  // ── faixas: as da entrada + as que só existem nos cards/vagas (derivadas, sem cadastro); a ordem final (cronológica) é aplicada no fim da função
   const colecoes = new Map<string, MuralColecao>();
   for (const c of e.colecoes) if (!colecoes.has(c.chave)) colecoes.set(c.chave, c);
   const chavePorId = new Map<string, string>();
