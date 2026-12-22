@@ -63,8 +63,8 @@ export const COLUNAS_PEDIDO_TROCA =
 /** As colunas da vaga (`mural_vagas`; migration 20261231940000). O `tenant_id` não é lido: a RLS já isola a loja. */
 export const COLUNAS_VAGA = "id, colecao_id, subcolecao_id, semana, grupo, artigo_id, nome_provisorio, criado_por, criado_por_nome, criado_em";
 
-/** As colunas do adesivo (`mural_adesivos`; migrations 20261231950000 e, para `largura`/`altura`, 20261231990000). O `tenant_id` não é lido: a RLS já isola a loja. */
-export const COLUNAS_ADESIVO = "id, colecao_id, subcolecao_id, x, y, texto, cor, autor_id, autor_nome, rev, largura, altura";
+/** As colunas do adesivo (`mural_adesivos`; migrations 20261231950000 e, para `largura`/`altura`, 20261231990000; `criado_em` é da tabela desde a primeira). O `tenant_id` não é lido: a RLS já isola a loja. */
+export const COLUNAS_ADESIVO = "id, colecao_id, subcolecao_id, x, y, texto, cor, autor_id, autor_nome, rev, largura, altura, criado_em";
 
 /** As colunas da coleção do quadro: o ano (`anos.ano`) e o mês (`meses.ordem`, 1..12) do CADASTRO vêm por embed e só ordenam a faixa quando nenhum lançamento tem data. */
 export const SELECT_COLECOES_MURAL = "id, nome, tipo, anos(ano), meses(ordem)";
@@ -170,7 +170,7 @@ function adesivoDaLinha(l: Record<string, unknown>): MuralAdesivo {
   if (!id || !colecaoId || !cor || !Number.isFinite(x) || !Number.isFinite(y) || !Number.isInteger(rev) || rev < 1 || texto === null || !tamanhoOk) {
     throw new Error("Adesivo do Mural ilegível: a linha veio sem id, sem coleção, com cor, posição, texto, versão ou tamanho sem sentido.");
   }
-  return { id, colecaoId, subcolecaoId: txt(l.subcolecao_id), x, y, texto, cor, autorId: txt(l.autor_id), autorNome: txt(l.autor_nome), rev, largura: larg, altura: alt };
+  return { id, colecaoId, subcolecaoId: txt(l.subcolecao_id), x, y, texto, cor, autorId: txt(l.autor_id), autorNome: txt(l.autor_nome), rev, largura: larg, altura: alt, criadoEm: txt(l.criado_em) };
 }
 
 // ───────────────────────────── leitura ─────────────────────────────

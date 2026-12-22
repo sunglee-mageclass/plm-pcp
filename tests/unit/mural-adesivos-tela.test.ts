@@ -11,6 +11,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { LANCAMENTOS_PADRAO } from "@/lib/lancamentos-opcoes";
 import { organizarMural } from "@/lib/mural/organizar";
+import { sobrepoe } from "@/lib/mural/sem-sobrepor";
 import type { EntradaMural, MuralAdesivo, MuralCard, MuralColecao, MuralSubcolecao } from "@/lib/mural/tipos";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -212,8 +213,8 @@ function digitar(campo: HTMLTextAreaElement, texto: string) {
 }
 /** Espera as promessas (o `await mutateAsync` do diálogo) dentro do `act`. */
 async function esperar() { await act(async () => { await Promise.resolve(); await Promise.resolve(); }); }
-/** O canto da nota na tela (a nota de 176 × 60 px) para o arrasto medir de onde a pegaram. */
-function cantoDaNota(id: string, left: number, top: number) { lay.rects.set(nota(id)!, { left, top, width: 176, height: 60 }); }
+/** O canto da nota na tela (a nota padrão de 176 × 104 px) para o arrasto medir de onde a pegaram. */
+function cantoDaNota(id: string, left: number, top: number) { lay.rects.set(nota(id)!, { left, top, width: 176, height: 104 }); }
 
 beforeEach(() => {
   instalarLayout();
@@ -814,14 +815,24 @@ describe("Mural — adesivos: o tamanho e a alça de esticar (Task 12R)", () => 
   const alca = (id = "a1") => container!.querySelector(`[data-mural-adesivo="${id}"] [data-mural-pega="adesivo-alca"]`) as HTMLElement | null;
   const medida = (id: string, w: number, h: number) => lay.rects.set(nota(id)!, { left: 120, top: 80, width: w, height: h });
   const px = (id = "a1") => ({ largura: nota(id)!.style.width, altura: nota(id)!.style.height });
+  const AD_GRANDE_OUTRO: MuralAdesivo = { ...AD2, id: "a9", x: 900, y: 300, largura: 300, altura: 200 };
 
-  it("a nota sem tamanho guardado fica com a largura padrão (w-44) e a altura do conteúdo, sem estilo próprio; o texto rola por dentro (overflow-y-auto)", () => {
-    montar();
-    expect(nota("a1")!.className).toContain("w-44");
-    expect(px()).toEqual({ largura: "", altura: "" });
+  it("a nota sem tamanho guardado tem o tamanho padrão FIXO (176 × 104 px, a mesma medida que a conta de sobreposição usa); o texto, qualquer que seja, não muda o retângulo e rola por dentro (overflow-y-auto)", () => {
+    montar({ adesivos: [AD1, { ...AD2, texto: "um\ndois\ntrês\nquatro\ncinco\nseis\nsete" }] });
+    expect(px("a1")).toEqual({ largura: "176px", altura: "104px" });
+    expect(px("a2")).toEqual({ largura: "176px", altura: "104px" });   // o texto longo não cresce a nota
+    expect(nota("a1")!.className).not.toContain("w-44");
     const texto = nota("a1")!.querySelector("[data-mural-rolavel]") as HTMLElement;
     expect(texto.textContent).toBe("Revisar a cartela de cores");
     expect(texto.className).toContain("overflow-y-auto");
+    expect(texto.className).toContain("min-h-0");
+  });
+
+  it("editar o TEXTO nunca muda o retângulo: a leitura nova com o texto mais longo mantém 176 × 104 (e o tamanho guardado, quando há, também)", () => {
+    montar({ adesivos: [AD1, AD_GRANDE_OUTRO] });
+    redesenhar({ adesivos: [{ ...AD1, texto: "x".repeat(400), rev: 2 }, { ...AD_GRANDE_OUTRO, texto: "y".repeat(400), rev: 2 }] });
+    expect(px("a1")).toEqual({ largura: "176px", altura: "104px" });
+    expect(px("a9")).toEqual({ largura: "300px", altura: "200px" });
   });
 
   it("a nota COM tamanho guardado usa a largura e a altura dele (em px do quadro, sem w-44) e o texto que não cabe rola dentro", () => {
@@ -901,13 +912,13 @@ describe("Mural — adesivos: o tamanho e a alça de esticar (Task 12R)", () => 
     expect(vista()).toEqual({ zoom: 1, x: 0, y: 0 });
   });
 
-  it("o adesivo sem tamanho guardado parte do tamanho que se VÊ (176 de largura e a altura do conteúdo, medida na tela) e passa a ter tamanho", () => {
+  it("o adesivo sem tamanho guardado parte do tamanho que se VÊ (o padrão: 176 × 104, medido na tela) e passa a ter tamanho", () => {
     montar();
-    medida("a1", 176, 100);
-    ponteiro(alca()!, "pointerdown", 296, 180);
-    ponteiro(alca()!, "pointermove", 316, 200);
-    ponteiro(alca()!, "pointerup", 316, 200);
-    expect(m.redimensionar).toHaveBeenCalledWith({ adesivo: AD1, largura: 196, altura: 120 });
+    medida("a1", 176, 104);
+    ponteiro(alca()!, "pointerdown", 296, 184);
+    ponteiro(alca()!, "pointermove", 316, 204);
+    ponteiro(alca()!, "pointerup", 316, 204);
+    expect(m.redimensionar).toHaveBeenCalledWith({ adesivo: AD1, largura: 196, altura: 124 });
   });
 
   it("com o zoom de 50% o delta é dividido pelo zoom: 20 px na tela são 40 px do quadro (e a partida é a medida da tela dividida pelo zoom)", () => {
@@ -951,16 +962,16 @@ describe("Mural — adesivos: o tamanho e a alça de esticar (Task 12R)", () => 
     expect(dialogo()!.textContent).toContain("Editar adesivo");
   });
 
-  it("soltar no mesmo tamanho não grava e devolve a nota ao que estava (nenhum estilo sobra no elemento)", () => {
+  it("soltar no mesmo tamanho não grava e devolve a nota ao que estava (o padrão 176 × 104 que o React escreveu: nada do gesto sobra no elemento)", () => {
     montar();
-    medida("a1", 176, 100);
-    ponteiro(alca()!, "pointerdown", 296, 180);
-    ponteiro(alca()!, "pointermove", 336, 220);
+    medida("a1", 176, 104);
+    ponteiro(alca()!, "pointerdown", 296, 184);
+    ponteiro(alca()!, "pointermove", 336, 224);
     expect(px().largura).toBe("216px");
-    ponteiro(alca()!, "pointermove", 296, 180);
-    ponteiro(alca()!, "pointerup", 296, 180);
+    ponteiro(alca()!, "pointermove", 296, 184);
+    ponteiro(alca()!, "pointerup", 296, 184);
     expect(m.redimensionar).not.toHaveBeenCalled();
-    expect(px()).toEqual({ largura: "", altura: "" });
+    expect(px()).toEqual({ largura: "176px", altura: "104px" });
   });
 
   it("Escape durante o esticar cancela: nada é gravado e a nota volta ao tamanho de antes", () => {
@@ -1612,9 +1623,9 @@ describe("Mural — adesivos: não se sobrepõem (Task 12R3)", () => {
   it("MOVER: soltar sobre outro adesivo grava o lugar livre MAIS PERTO (encostado a 8 px dele), na mesma coleção", () => {
     montar();
     arrastarAte("a1", { left: 120, top: 80 }, 60, 460);   // o canto cai em (60, 460): em cima do AD2 (40,470)–(216,550)
-    // o lugar livre mais perto: acima do AD2 (470 − 8 − 80 = 382), na faixa, no mesmo x
+    // o lugar livre mais perto: acima do AD2 (470 − 8 − 104 = 358, a nota padrão mede 176 × 104), na faixa, no mesmo x
     expect(m.salvar).toHaveBeenCalledTimes(1);
-    expect(m.salvar).toHaveBeenCalledWith({ id: "a1", colecaoId: "c1", subcolecaoId: null, x: 60, y: 382, texto: "Revisar a cartela de cores", cor: "amarelo", revBase: 1 });
+    expect(m.salvar).toHaveBeenCalledWith({ id: "a1", colecaoId: "c1", subcolecaoId: null, x: 60, y: 358, texto: "Revisar a cartela de cores", cor: "amarelo", revBase: 1 });
     expect(m.toast.info).not.toHaveBeenCalled();
   });
 
@@ -1647,20 +1658,21 @@ describe("Mural — adesivos: não se sobrepõem (Task 12R3)", () => {
     montar({ adesivos: [AD1, grande] });
     expect(nota("a3")!.getAttribute("data-mural-recolhido")).toBe("true");
     arrastarAte("a1", { left: 120, top: 80 }, 500, 300);   // dentro dos 400 × 300 cheios, longe da etiqueta pequena
-    // o lugar livre mais perto: embaixo do adesivo (100 + 300 + 8 = 408), no mesmo x; dentro do painel da subcoleção (100,50)
-    expect(m.salvar).toHaveBeenCalledWith(expect.objectContaining({ id: "a1", subcolecaoId: "s1", x: 400, y: 358 }));
+    // o lugar livre mais perto: embaixo do adesivo seria y = 408, mas a nota (104) passaria do fim da faixa (500): o corpo todo fica DENTRO dela (M4). Sobra a esquerda do adesivo grande (400 − 8 − 176 = 216), no mesmo y (300);
+    // dentro do painel da subcoleção (100,50): x = 116, y = 250
+    expect(m.salvar).toHaveBeenCalledWith(expect.objectContaining({ id: "a1", subcolecaoId: "s1", x: 116, y: 250 }));
   });
 
   it("CRIAR: colar sobre um adesivo existente abre 'Novo adesivo' já no lugar livre mais perto do clique, e é esse o lugar que se grava", async () => {
     montar({ adesivos: [AD1] });
     act(() => { botao(BOTAO_ADESIVO)!.click(); });
-    clicar(alvo(), 130, 100);   // em cima do AD1 (120,80)–(296,160), mais perto da borda de baixo do que da de cima
+    clicar(alvo(), 130, 100);   // em cima do AD1 (120,80)–(296,184), mais perto da borda de baixo do que da direita
     expect(dialogo()!.textContent).toContain("Novo adesivo");
     digitar(dialogo()!.querySelector("textarea")!, "Conferir o forro");
     act(() => { botaoDe(dialogo()!, "Colar adesivo")!.click(); });
     await esperar();
-    // o mais perto: embaixo do AD1 (80 + 80 + 8 = 168), no mesmo x; relativo ao painel da subcoleção (100, 50)
-    expect(m.salvar).toHaveBeenCalledWith({ id: null, colecaoId: "c1", subcolecaoId: "s1", x: 30, y: 118, texto: "Conferir o forro", cor: "amarelo", revBase: null });
+    // o mais perto: embaixo do AD1 (80 + 104 + 8 = 192), no mesmo x; relativo ao painel da subcoleção (100, 50)
+    expect(m.salvar).toHaveBeenCalledWith({ id: null, colecaoId: "c1", subcolecaoId: "s1", x: 30, y: 142, texto: "Conferir o forro", cor: "amarelo", revBase: null });
   });
 
   it("CRIAR: sem lugar livre na faixa avisa, não abre o diálogo e a ferramenta continua ligada", () => {
@@ -1673,49 +1685,153 @@ describe("Mural — adesivos: não se sobrepõem (Task 12R3)", () => {
     expect(botao(BOTAO_ADESIVO)!.getAttribute("aria-pressed")).toBe("true");
   });
 
-  it("CRIAR: o lugar é refeito ao GRAVAR, com o texto digitado (a altura da nota vem dele): o mesmo clique grava num lugar com 1 linha e em outro com 5 linhas, que não bateria no vizinho de baixo", async () => {
-    const abaixo: MuralAdesivo = { ...AD2, x: 130, y: 280 };   // na faixa: (130,280)–(306,360), logo abaixo de onde uma nota de 1 linha cabe
-    // 1 linha (60 de altura): cabe embaixo do AD1 (80 + 80 + 8 = 168), com folga até o vizinho (168 + 96 + 8 = 272 ≤ 280 − 8 + 8)
-    montar({ adesivos: [AD1, abaixo] });
-    act(() => { botao(BOTAO_ADESIVO)!.click(); });
-    clicar(alvo(), 130, 100);
-    digitar(dialogo()!.querySelector("textarea")!, "Uma linha");
-    act(() => { botaoDe(dialogo()!, "Colar adesivo")!.click(); });
-    await esperar();
-    expect(m.salvar).toHaveBeenLastCalledWith(expect.objectContaining({ id: null, subcolecaoId: "s1", x: 30, y: 118 }));
-    // 5 linhas (140 de altura): embaixo bateria no vizinho; o lugar livre mais perto passa a ser à direita do AD1 (296 + 8 = 304)
-    act(() => { root!.unmount(); }); container!.remove(); document.body.innerHTML = "";
-    m.salvar.mockClear();
-    montar({ adesivos: [AD1, abaixo] });
-    act(() => { botao(BOTAO_ADESIVO)!.click(); });
-    clicar(alvo(), 130, 100);
-    digitar(dialogo()!.querySelector("textarea")!, "um\ndois\ntrês\nquatro\ncinco");
-    act(() => { botaoDe(dialogo()!, "Colar adesivo")!.click(); });
-    await esperar();
-    expect(m.salvar).toHaveBeenCalledTimes(1);
-    expect(m.salvar).toHaveBeenCalledWith(expect.objectContaining({ id: null, subcolecaoId: "s1", x: 204, y: 50 }));
+  it("CRIAR: o texto NÃO muda o lugar nem o retângulo: o mesmo clique grava no mesmo lugar com 1 e com 5 linhas (a nota nova mede 176 × 104 e o texto rola)", async () => {
+    const abaixo: MuralAdesivo = { ...AD2, x: 130, y: 320 };   // na faixa: (130,320)–(306,424), a 24 px de onde a nota nova cai
+    const gravar = async (texto: string) => {
+      montar({ adesivos: [AD1, abaixo] });
+      act(() => { botao(BOTAO_ADESIVO)!.click(); });
+      clicar(alvo(), 130, 100);
+      digitar(dialogo()!.querySelector("textarea")!, texto);
+      act(() => { botaoDe(dialogo()!, "Colar adesivo")!.click(); });
+      await esperar();
+      const chamada = m.salvar.mock.calls.at(-1)![0];
+      act(() => { root!.unmount(); }); container!.remove(); document.body.innerHTML = "";
+      return chamada;
+    };
+    const uma = await gravar("Uma linha");
+    const cinco = await gravar("um\ndois\ntrês\nquatro\ncinco");
+    // o lugar livre mais perto do clique (130, 100): embaixo do AD1 (80 + 104 + 8 = 192), dentro do painel (100,50): x = 30, y = 142
+    expect(uma).toEqual(expect.objectContaining({ id: null, subcolecaoId: "s1", x: 30, y: 142, texto: "Uma linha" }));
+    expect(cinco).toEqual(expect.objectContaining({ id: null, subcolecaoId: "s1", x: 30, y: 142 }));
+    expect(m.salvar).toHaveBeenCalledTimes(2);
   });
 
-  it("CRIAR: sem lugar livre para o texto digitado (cabia o adesivo vazio, não cabe o de 5 linhas) avisa, não grava e o diálogo CONTINUA aberto com o que foi escrito", async () => {
+  it("CRIAR (M5): o lugar que se grava é o conferido no clique, com o tamanho padrão (sem uma 2ª conta ao Salvar): um vão de 104 px entre dois adesivos (a altura da nota nova) basta; com 1 px a menos avisa e nem abre o diálogo", async () => {
     faixaPequena();
-    // dois adesivos largos deixam só um corredor de 104 px (de y = 108 a 212): cabe uma nota de 96, não uma de 140
+    // dois adesivos largos deixam um corredor de 104 px (de y = 108 a 212): a nota nova (176 × 104) cabe exatamente
     const de = (id: string, y: number, altura: number): MuralAdesivo => ({ ...ENORME, id, y, altura });
     montar({ adesivos: [de("o1", 0, 100), de("o2", 220, 260)] });
     act(() => { botao(BOTAO_ADESIVO)!.click(); });
     clicar(alvo(), 200, 150);
-    expect(dialogo()!.textContent).toContain("Novo adesivo");   // ao clicar ainda cabe (176 × 96)
-    digitar(dialogo()!.querySelector("textarea")!, "um\ndois\ntrês\nquatro\ncinco");
+    expect(dialogo()!.textContent).toContain("Novo adesivo");
+    digitar(dialogo()!.querySelector("textarea")!, "um\ndois\ntrês\nquatro\ncinco");   // texto longo: não pede lugar nenhum de novo
     act(() => { botaoDe(dialogo()!, "Colar adesivo")!.click(); });
     await esperar();
-    expect(m.salvar).not.toHaveBeenCalled();
-    expect(m.toast.info).toHaveBeenCalledWith(AVISO_SEM_ESPACO, { id: "mural-adesivo-aviso" });
-    expect(dialogo()).not.toBeNull();
-    expect(dialogo()!.querySelector("textarea")!.value).toBe("um\ndois\ntrês\nquatro\ncinco");
-    // o botão destrava: a pessoa pode apagar texto e tentar de novo (1 linha cabe)
-    digitar(dialogo()!.querySelector("textarea")!, "curto");
-    act(() => { botaoDe(dialogo()!, "Colar adesivo")!.click(); });
-    await esperar();
+    expect(m.toast.info).not.toHaveBeenCalled();
+    // o corredor começa em y = 108 (100 + 8): dentro do painel da subcoleção (100,50), y = 58; o canto de x ficou onde o clique pediu (200 − 100 = 100)
     expect(m.salvar).toHaveBeenCalledTimes(1);
+    expect(m.salvar).toHaveBeenCalledWith(expect.objectContaining({ id: null, subcolecaoId: "s1", x: 100, y: 58 }));
+    // 1 px a menos no corredor: não cabe nem o adesivo vazio
+    act(() => { root!.unmount(); }); container!.remove(); document.body.innerHTML = "";
+    m.salvar.mockClear(); m.toast.info.mockClear();
+    montar({ adesivos: [de("o1", 0, 100), de("o2", 219, 261)] });
+    act(() => { botao(BOTAO_ADESIVO)!.click(); });
+    clicar(alvo(), 200, 150);
+    expect(dialogo()).toBeNull();
+    expect(m.toast.info).toHaveBeenCalledWith(AVISO_SEM_ESPACO, { id: "mural-adesivo-aviso" });
+    expect(m.salvar).not.toHaveBeenCalled();
+  });
+
+  describe("I1: a nota que nasce sobreposta (sem gesto) é resolvida no DESENHO, sem gravar", () => {
+    const ANTIGA: MuralAdesivo = { ...AD1, id: "antiga", criadoEm: "2026-12-01T10:00:00+00:00" };                                  // painel s1: (120,80)–(296,184)
+    const NOVA: MuralAdesivo = { ...AD2, id: "nova", autorId: "u1", autorNome: "Maria Souza", subcolecaoId: null, x: 150, y: 80, criadoEm: "2026-12-05T10:00:00+00:00" };   // faixa: (150,80): bate na antiga; é da pessoa que edita (mexe e estica)
+    const dobradas = [ANTIGA, NOVA];
+    const alca = (id: string) => container!.querySelector(`[data-mural-adesivo="${id}"] [data-mural-pega="adesivo-alca"]`) as HTMLElement | null;
+
+    it("a mais ANTIGA fica onde está e a mais NOVA é desenhada no lugar livre mais perto (encostada a 8 px); nada é gravado", () => {
+      montar({ adesivos: dobradas });
+      expect(posicao("antiga")).toEqual({ x: "120px", y: "80px" });
+      expect(posicao("nova")).toEqual({ x: "150px", y: "192px" });   // embaixo da antiga: 80 + 104 + 8
+      expect(m.salvar).not.toHaveBeenCalled();
+      expect(m.redimensionar).not.toHaveBeenCalled();
+    });
+
+    it("a ordem da lista não decide quem fica: a idade (criado_em) decide, igual para todas as pessoas", () => {
+      montar({ adesivos: [NOVA, ANTIGA] });
+      expect(posicao("antiga")).toEqual({ x: "120px", y: "80px" });
+      expect(posicao("nova")).toEqual({ x: "150px", y: "192px" });
+    });
+
+    it("sem sobreposição pelo dado nada muda de lugar; e ao sumir a sobreposição (a antiga é excluída) a nova volta ao canto da âncora", () => {
+      montar({ adesivos: [AD1, AD2] });
+      expect(posicao("a1")).toEqual({ x: "120px", y: "80px" });
+      expect(posicao("a2")).toEqual({ x: "40px", y: "470px" });
+      act(() => { root!.unmount(); }); container!.remove(); document.body.innerHTML = "";
+      montar({ adesivos: dobradas });
+      redesenhar({ adesivos: [NOVA] });
+      expect(posicao("nova")).toEqual({ x: "150px", y: "80px" });
+    });
+
+    it("MOVER parte da posição DESENHADA: soltar a nota deslocada onde ela é desenhada não grava; soltar outra nota sobre esse lugar a desloca (a vizinha é a desenhada, não a do dado)", () => {
+      const tercera: MuralAdesivo = { ...AD1, id: "terceira", subcolecaoId: null, x: 900, y: 300, criadoEm: "2026-12-10T10:00:00+00:00" };
+      montar({ adesivos: [ANTIGA, NOVA, tercera] });
+      // a nova mexe 3 px (a menos que o limiar do arrasto, mas passa dele no gesto) e volta ao lugar onde é desenhada (150, 192): não há o que gravar
+      arrastarAte("nova", { left: 150, top: 192 }, 150, 192);
+      expect(m.salvar).not.toHaveBeenCalled();
+      // (prova de que a nota se mexe: soltada num lugar livre de verdade, ela grava)
+      arrastarAte("nova", { left: 150, top: 192 }, 700, 150);
+      expect(m.salvar).toHaveBeenCalledTimes(1);
+      expect(m.salvar).toHaveBeenCalledWith(expect.objectContaining({ id: "nova", subcolecaoId: "s1", x: 600, y: 100 }));
+      m.salvar.mockClear();
+      // a terceira é solta em (160, 200): o dado da nova (150, 80) não bate nela, mas o DESENHO da nova (150, 192)–(326, 296) sim
+      arrastarAte("terceira", { left: 900, top: 300 }, 160, 200);
+      expect(m.salvar).toHaveBeenCalledTimes(1);
+      const g = m.salvar.mock.calls[0][0];
+      expect(g.id).toBe("terceira");
+      const abs = { x: g.x + (g.subcolecaoId ? 100 : 0), y: g.y + (g.subcolecaoId ? 50 : 0), w: 176, h: 104 };
+      expect(sobrepoe(abs, { x: 150, y: 192, w: 176, h: 104 })).toBe(false);   // fora da nova DESENHADA
+      expect(sobrepoe(abs, { x: 120, y: 80, w: 176, h: 104 })).toBe(false);    // e da antiga
+      expect([abs.x, abs.y]).not.toEqual([160, 200]);                           // não ficou onde caiu: foi deslocada
+    });
+
+    it("ESTICAR parte da posição DESENHADA: o limite vem do canto desenhado (150, 192), não do canto do dado (150, 80)", () => {
+      // um vizinho a (400, 220): a nota desenhada em y = 192 (192–296) o encontra ao esticar a largura; a do dado (80–184) não o encontraria
+      const vizinho: MuralAdesivo = { ...AD2, id: "vizinho", x: 400, y: 220, criadoEm: "2026-12-03T10:00:00+00:00" };
+      montar({ adesivos: [ANTIGA, NOVA, vizinho] });
+      lay.rects.set(nota("nova")!, { left: 150, top: 192, width: 176, height: 104 });
+      ponteiro(alca("nova")!, "pointerdown", 326, 296);
+      ponteiro(alca("nova")!, "pointermove", 332, 296);   // passa do limiar
+      ponteiro(alca("nova")!, "pointermove", 526, 296);   // pede 176 + 200 = 376 de largura
+      expect({ l: nota("nova")!.style.width, a: nota("nova")!.style.height }).toEqual({ l: "242px", a: "104px" });   // 400 − 8 − 150 = 242
+      ponteiro(alca("nova")!, "pointerup", 526, 296);
+      expect(m.redimensionar).toHaveBeenCalledWith({ adesivo: NOVA, largura: 242, altura: 104 });
+    });
+  });
+
+  describe("M1/M2: a folga gravada e a nota que já estava encostada", () => {
+    const alca = (id: string) => container!.querySelector(`[data-mural-adesivo="${id}"] [data-mural-pega="adesivo-alca"]`) as HTMLElement | null;
+    const px = (id: string) => ({ l: nota(id)!.style.width, a: nota(id)!.style.height });
+
+    it("M1: um vizinho a 7,5 px (a folga que o arredondamento da gravação pode deixar) NÃO é sobreposição: nada é deslocado no desenho e esticar a largura não encolhe a nota (nem 1 px)", () => {
+      lay.ancoras.set(ANCORA_PAINEL, { left: 100.5, top: 50, width: 1500, height: 400 });   // a âncora é fracionária: o adesivo do painel fica em x = 120,5 (até 296,5)
+      const vizinho: MuralAdesivo = { ...AD2, id: "viz", subcolecaoId: null, x: 304, y: 80, criadoEm: "2026-12-05T10:00:00+00:00" };   // faixa: começa em 304 = 296,5 + 7,5
+      montar({ adesivos: [AD1, vizinho] });
+      expect(posicao("viz")).toEqual({ x: "304px", y: "80px" });   // o vão de 7,5 px não desloca ninguém no desenho
+      lay.rects.set(nota("a1")!, { left: 120.5, top: 80, width: 176, height: 104 });
+      ponteiro(alca("a1")!, "pointerdown", 296, 184);
+      ponteiro(alca("a1")!, "pointermove", 302, 184);
+      ponteiro(alca("a1")!, "pointermove", 396, 184);   // pede 176 + 94 de largura: o vizinho está a 7,5 px
+      expect(px("a1")).toEqual({ l: "176px", a: "104px" });            // para na partida: não corta para 175
+      ponteiro(alca("a1")!, "pointerup", 396, 184);
+      expect(m.redimensionar).not.toHaveBeenCalled();                 // nada mudou, nada grava
+    });
+
+    it("M2: esticar uma nota que JÁ estava sobreposta (sem lugar livre, dado antigo) NÃO a encolhe: o vizinho que já a encostava não limita e o tamanho pedido vale", () => {
+      lay.ancoras.set(ANCORA_FAIXA, { left: 0, top: 0, width: 400, height: 300 });
+      lay.ancoras.set(ANCORA_PAINEL, { left: 100, top: 50, width: 300, height: 200 });
+      // o vizinho antigo ocupa de x = 147 até o fim da faixa, em toda a altura: a nota nova (200 × 100, de 5 a 205) bate nele e não tem para onde ir
+      const bloco: MuralAdesivo = { ...AD2, id: "bloco", subcolecaoId: null, x: 147, y: 0, largura: 203, altura: 300, criadoEm: "2026-12-01T10:00:00+00:00" };
+      const presa: MuralAdesivo = { ...AD1, id: "presa", subcolecaoId: null, x: 5, y: 20, largura: 200, altura: 100, criadoEm: "2026-12-05T10:00:00+00:00" };
+      montar({ adesivos: [bloco, presa] });
+      expect(posicao("presa")).toEqual({ x: "5px", y: "20px" });      // sem lugar: fica onde está
+      lay.rects.set(nota("presa")!, { left: 5, top: 20, width: 200, height: 100 });
+      ponteiro(alca("presa")!, "pointerdown", 205, 120);
+      ponteiro(alca("presa")!, "pointermove", 211, 120);
+      ponteiro(alca("presa")!, "pointermove", 305, 120);   // pede +100 de largura
+      expect(px("presa")).toEqual({ l: "300px", a: "100px" });         // sem o filtro da partida o corte levaria a largura a 134 (147 − 8 − 5)
+      ponteiro(alca("presa")!, "pointerup", 305, 120);
+      expect(m.redimensionar).toHaveBeenCalledWith({ adesivo: presa, largura: 300, altura: 100 });
+    });
   });
 
   describe("ESTICAR", () => {

@@ -82,8 +82,8 @@ export function criarGestoEsticar(o: OpcoesGestoEsticar): GestoEsticar {
     return alvo?.limitar ? limitarTamanho(alvo.limitar(pedido)) : pedido;
   };
   /**
-   * Mudou o que já está na tela? O que se vê ao soltar é o que se grava (a partida arredondada), MENOS quando o ponteiro voltou ao ponto onde apertou: aí a pessoa desistiu, mesmo que a altura do conteúdo (sem tamanho guardado)
-   * esteja abaixo do mínimo e os limites a subissem para 96.
+   * Mudou o que já está na tela? O que se vê ao soltar é o que se grava (a partida arredondada), MENOS quando o ponteiro voltou ao ponto onde apertou: aí a pessoa desistiu, mesmo que a medida de partida
+   * esteja fora dos limites e eles a movessem (a nota sempre tem tamanho, o guardado ou o padrão de 176 × 104; isto só protege uma partida fracionária ou sem sentido).
    */
   const mudou = (t: TamanhoAdesivo, p: Ponto): boolean =>
     alvo !== null

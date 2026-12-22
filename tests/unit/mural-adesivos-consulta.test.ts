@@ -56,7 +56,7 @@ const linha = (id: string, over: Linha = {}): Linha => ({
 
 describe("adesivos do Mural: leitura (Task 12)", () => {
   it("lê mural_adesivos das coleções do filtro: colunas fixas, .in(colecao_id) e ordem estável (criado_em, id: o mais novo fica por cima)", async () => {
-    expect(COLUNAS_ADESIVO).toBe("id, colecao_id, subcolecao_id, x, y, texto, cor, autor_id, autor_nome, rev, largura, altura");
+    expect(COLUNAS_ADESIVO).toBe("id, colecao_id, subcolecao_id, x, y, texto, cor, autor_id, autor_nome, rev, largura, altura, criado_em");
     const { cliente, chamadas } = clienteFalso({ colecoes: COL, mural_adesivos: [linha("a1"), linha("a2", { colecao_id: "c-outra" })] });
     const r = await buscarMural(cliente, FILTRO);
     const q = chamadas.find((c) => c.tabela === "mural_adesivos")!;
@@ -65,8 +65,14 @@ describe("adesivos do Mural: leitura (Task 12)", () => {
     expect(q.ordens).toEqual(["criado_em", "id"]);
     expect(q.range).toEqual([0, 999]);
     expect(r.adesivos).toEqual([
-      { id: "a1", colecaoId: "c1", subcolecaoId: "s1", x: 50, y: 30, texto: "Trocar o botão", cor: "amarelo", autorId: "u1", autorNome: "Ana", rev: 1, largura: null, altura: null },
+      { id: "a1", colecaoId: "c1", subcolecaoId: "s1", x: 50, y: 30, texto: "Trocar o botão", cor: "amarelo", autorId: "u1", autorNome: "Ana", rev: 1, largura: null, altura: null, criadoEm: "2026-12-22T10:00:00+00:00" },
     ]);
+  });
+
+  it("a idade (Task 12R3, rodada 1): `criado_em` chega como `criadoEm` (o texto do banco); linha sem a coluna (cache de antes) = null", async () => {
+    const { cliente } = clienteFalso({ colecoes: COL, mural_adesivos: [linha("a1", { criado_em: "2026-12-20T08:15:30.123456+00:00" }), linha("a2", { criado_em: undefined }), linha("a3", { criado_em: null })] });
+    const lista = (await buscarMural(cliente, FILTRO)).adesivos;
+    expect(lista.map((a) => [a.id, a.criadoEm])).toEqual([["a1", "2026-12-20T08:15:30.123456+00:00"], ["a2", null], ["a3", null]]);
   });
 
   it("o tamanho (Task 12R): as duas colunas nulas = o padrão (null/null); as duas preenchidas chegam como número ou texto (numeric); linha de antes da migration (sem as colunas) também é o padrão", async () => {

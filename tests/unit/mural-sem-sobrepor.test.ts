@@ -1,18 +1,20 @@
 // Mural — Task 12R3: os adesivos NUNCA se sobrepõem (parte PURA de `src/lib/mural/sem-sobrepor.ts`; sem DOM nem React). Tudo em coordenadas do QUADRO (sem zoom). Molde: `mural-ancora.test.ts` e `mural-estica.test.ts`.
-// A regra: 8 px de folga entre dois adesivos; mover e criar vão para o lugar livre MAIS PERTO do ponto pedido (na faixa da mesma coleção; sem lugar = null); esticar para onde encosta no vizinho.
+// A regra: 8 px de folga entre dois adesivos; mover e criar vão para o lugar livre MAIS PERTO do ponto pedido (com o corpo inteiro na faixa da mesma coleção; sem lugar = null); esticar para onde encosta no vizinho (sem encolher);
+// o que nasce sem gesto (o painel que cresce) é resolvido no DESENHO: a nota mais antiga fica e a mais nova vai para o lugar livre mais perto (Task 12R3, rodada 1: tamanho padrão fixo 176 × 104, M1, M2, M4 e I1).
 import { describe, it, expect } from "vitest";
 import type { Retangulo } from "@/lib/mural/ancora";
 import { chavePainel } from "@/lib/mural/organizar";
 import {
-  FOLGA_ADESIVOS, MEDIDA_ADESIVO_NOVO, acharLugarDoAdesivo, alturaDoAdesivo, areaDaColecao, caixasDosAdesivos, larguraDoAdesivo, limitarTamanhoPelosVizinhos, lugarLivreMaisPerto, medidaDoAdesivo, sobrepoe, type Caixa,
+  FOLGA_ADESIVOS, FOLGA_GRAVADA_MIN, MEDIDA_ADESIVO_NOVO, acharLugarDoAdesivo, areaDaColecao, caixasDosAdesivos, jaSobrepoe, limitarTamanhoPelosVizinhos, lugarLivreMaisPerto, maisAntigoPrimeiro, medidaDoAdesivo, posicoesDesenhadas,
+  sobrepoe, type Caixa,
 } from "@/lib/mural/sem-sobrepor";
-import type { FaixaMural, MuralAdesivo } from "@/lib/mural/tipos";
+import { ADESIVO_ALTURA_MIN, ADESIVO_ALTURA_PADRAO, ADESIVO_LARGURA_PADRAO, type FaixaMural, type MuralAdesivo } from "@/lib/mural/tipos";
 
 const caixa = (x: number, y: number, w = 176, h = 96): Caixa => ({ x, y, w, h });
 const T = { w: 176, h: 96 };
 const AREA = caixa(0, 0, 2000, 1500);
 const adesivo = (id: string, over: Partial<MuralAdesivo> = {}): MuralAdesivo => ({
-  id, colecaoId: "c1", subcolecaoId: null, x: 0, y: 0, texto: "oi", cor: "amarelo", autorId: "u1", autorNome: "Ana", rev: 1, largura: null, altura: null, ...over,
+  id, colecaoId: "c1", subcolecaoId: null, x: 0, y: 0, texto: "oi", cor: "amarelo", autorId: "u1", autorNome: "Ana", rev: 1, largura: null, altura: null, criadoEm: "2026-12-20T10:00:00+00:00", ...over,
 });
 
 describe("Mural — adesivos sem sobreposição: o retângulo cheio de um adesivo", () => {
@@ -20,18 +22,26 @@ describe("Mural — adesivos sem sobreposição: o retângulo cheio de um adesiv
     expect(FOLGA_ADESIVOS).toBe(8);
   });
 
-  it("sem tamanho guardado: largura padrão (176) e altura estimada pelo TEXTO (cabeçalho de 40 + 20 por linha de ~20 letras); com tamanho guardado vale o guardado", () => {
-    expect(medidaDoAdesivo(adesivo("a", { texto: "oi" }))).toEqual({ w: 176, h: 60 });
-    expect(alturaDoAdesivo(adesivo("a", { texto: "x".repeat(20) }))).toBe(60);
-    expect(alturaDoAdesivo(adesivo("a", { texto: "x".repeat(21) }))).toBe(80);
-    expect(alturaDoAdesivo(adesivo("a", { texto: "um\ndois\n\ntrês" }))).toBe(40 + 4 * 20);   // linha em branco também ocupa uma linha
-    expect(alturaDoAdesivo(adesivo("a", { texto: "x".repeat(500) }))).toBe(40 + 25 * 20);
-    expect(medidaDoAdesivo(adesivo("a", { largura: 300, altura: 200, texto: "x".repeat(500) }))).toEqual({ w: 300, h: 200 });
-    expect(larguraDoAdesivo(adesivo("a", { largura: null }))).toBe(176);
+  it("o tamanho padrão é FIXO: 176 × 104 (a altura ≥ 96 e múltiplo de 8); o texto não entra na conta, nem o tamanho do texto", () => {
+    expect(ADESIVO_LARGURA_PADRAO).toBe(176);
+    expect(ADESIVO_ALTURA_PADRAO).toBe(104);
+    expect(ADESIVO_ALTURA_PADRAO).toBeGreaterThanOrEqual(ADESIVO_ALTURA_MIN);
+    expect(ADESIVO_ALTURA_PADRAO % 8).toBe(0);
+    expect(medidaDoAdesivo(adesivo("a", { texto: "oi" }))).toEqual({ w: 176, h: 104 });
+    expect(medidaDoAdesivo(adesivo("a", { texto: "x".repeat(500) }))).toEqual({ w: 176, h: 104 });
+    expect(medidaDoAdesivo(adesivo("a", { texto: "um\ndois\n\ntrês\nquatro\ncinco" }))).toEqual({ w: 176, h: 104 });
   });
 
-  it("o adesivo NOVO (sem texto ainda) ocupa a largura padrão e a altura mínima", () => {
-    expect(MEDIDA_ADESIVO_NOVO).toEqual({ w: 176, h: 96 });
+  it("com tamanho guardado vale o guardado; só uma das medidas (o servidor nunca grava assim) ou medida sem sentido valem o padrão, como a nota desenha", () => {
+    expect(medidaDoAdesivo(adesivo("a", { largura: 300, altura: 200, texto: "x".repeat(500) }))).toEqual({ w: 300, h: 200 });
+    expect(medidaDoAdesivo(adesivo("a", { largura: 300, altura: null }))).toEqual({ w: 176, h: 104 });
+    expect(medidaDoAdesivo(adesivo("a", { largura: null, altura: 200 }))).toEqual({ w: 176, h: 104 });
+    expect(medidaDoAdesivo(adesivo("a", { largura: Number.NaN, altura: 200 }))).toEqual({ w: 176, h: 104 });
+  });
+
+  it("o adesivo NOVO (sem texto ainda) ocupa o tamanho padrão: o que a nota nova desenha", () => {
+    expect(MEDIDA_ADESIVO_NOVO).toEqual({ w: 176, h: 104 });
+    expect(MEDIDA_ADESIVO_NOVO).toEqual(medidaDoAdesivo(adesivo("a")));
   });
 
   it("sobrepoe: a folga conta; encostar na folga exata (8 px) é livre", () => {
@@ -44,6 +54,30 @@ describe("Mural — adesivos sem sobreposição: o retângulo cheio de um adesiv
     expect(sobrepoe(a, caixa(-108, 0, 100, 100))).toBe(false);
     expect(sobrepoe(a, caixa(-107, 0, 100, 100))).toBe(true);
   });
+
+  it("M1: o que já está GRAVADO é julgado com 7,5 px (a folga menos o arredondamento da gravação): 7,5 de vão é livre, 7,49 sobrepõe", () => {
+    expect(FOLGA_GRAVADA_MIN).toBe(7.5);
+    const a = caixa(0, 0, 100, 100);
+    expect(jaSobrepoe(a, caixa(107.5, 0, 100, 100))).toBe(false);
+    expect(jaSobrepoe(a, caixa(107.49, 0, 100, 100))).toBe(true);
+    expect(jaSobrepoe(a, caixa(0, 107.5, 100, 100))).toBe(false);
+    expect(jaSobrepoe(a, caixa(0, 107.49, 100, 100))).toBe(true);
+    // a conta que ACHA lugar continua pedindo os 8 px cheios
+    expect(sobrepoe(a, caixa(107.5, 0, 100, 100))).toBe(true);
+  });
+});
+
+describe("Mural — adesivos sem sobreposição: a idade (maisAntigoPrimeiro)", () => {
+  const com = (id: string, criadoEm: string | null) => ({ id, criadoEm });
+  it("o mais antigo vem primeiro; o empate é do texto cru (microssegundos) e depois do id; sem `criadoEm` conta como o mais antigo", () => {
+    expect(maisAntigoPrimeiro(com("b", "2026-12-20T10:00:00+00:00"), com("a", "2026-12-21T10:00:00+00:00"))).toBeLessThan(0);
+    expect(maisAntigoPrimeiro(com("a", "2026-12-21T10:00:00+00:00"), com("b", "2026-12-20T10:00:00+00:00"))).toBeGreaterThan(0);
+    expect(maisAntigoPrimeiro(com("b", "2026-12-20T10:00:00.000100+00:00"), com("a", "2026-12-20T10:00:00.000200+00:00"))).toBeLessThan(0);   // o mesmo milissegundo
+    expect(maisAntigoPrimeiro(com("a", "2026-12-20T10:00:00+00:00"), com("b", "2026-12-20T10:00:00+00:00"))).toBeLessThan(0);                 // empate: o id
+    expect(maisAntigoPrimeiro(com("z", null), com("a", "2026-12-20T10:00:00+00:00"))).toBeLessThan(0);
+    expect(maisAntigoPrimeiro(com("a", null), com("b", null))).toBeLessThan(0);
+    expect(maisAntigoPrimeiro(com("a", "2026-12-20T10:00:00+00:00"), com("a", "2026-12-20T10:00:00+00:00"))).toBe(0);
+  });
 });
 
 describe("Mural — adesivos sem sobreposição: caixasDosAdesivos (de onde vêm os vizinhos)", () => {
@@ -54,7 +88,14 @@ describe("Mural — adesivos sem sobreposição: caixasDosAdesivos (de onde vêm
 
   it("resolve a âncora de cada adesivo (painel da subcoleção ou faixa) para coordenadas do quadro, com o tamanho cheio", () => {
     const lista = [adesivo("a", { x: 10, y: 20, largura: 300, altura: 200 }), adesivo("b", { subcolecaoId: "s1", x: 5, y: 6 })];
-    expect(caixasDosAdesivos(lista, retangulos)).toEqual([{ x: 110, y: 70, w: 300, h: 200 }, { x: 205, y: 306, w: 176, h: 60 }]);
+    expect(caixasDosAdesivos(lista, retangulos)).toEqual([{ x: 110, y: 70, w: 300, h: 200 }, { x: 205, y: 306, w: 176, h: 104 }]);
+  });
+
+  it("com `posicoes` (onde a nota é DESENHADA) o canto vem de lá, não da âncora; a nota que não está no mapa cai na âncora", () => {
+    const lista = [adesivo("a", { x: 10, y: 20 }), adesivo("b", { x: 400, y: 20 })];
+    const posicoes = new Map([["a", { x: 777, y: 888 }]]);
+    expect(caixasDosAdesivos(lista, retangulos, null, posicoes)).toEqual([{ x: 777, y: 888, w: 176, h: 104 }, { x: 500, y: 70, w: 176, h: 104 }]);
+    expect(caixasDosAdesivos(lista, retangulos, "a", posicoes)).toEqual([{ x: 500, y: 70, w: 176, h: 104 }]);
   });
 
   it("o próprio adesivo não conta como vizinho (`ignorarId`)", () => {
@@ -112,13 +153,39 @@ describe("Mural — adesivos sem sobreposição: lugarLivreMaisPerto", () => {
     expect(d(r)).toBeLessThanOrEqual(melhor + 1e-9);
   });
 
-  it("o canto fica DENTRO dos limites (a faixa da coleção): o alvo é preso nela e o lugar achado nunca sai dela", () => {
-    const limites = caixa(100, 100, 400, 300);
+  it("o pedido livre fica onde está (só o canto preso dentro da faixa, como sempre); o lugar ACHADO leva o corpo INTEIRO para dentro dela (M4)", () => {
+    const limites = caixa(100, 100, 400, 300);   // x de 100 a 500, y de 100 a 400
     expect(lugarLivreMaisPerto({ x: 50, y: 50 }, T, [], limites)).toEqual({ x: 100, y: 100 });
     expect(lugarLivreMaisPerto({ x: 900, y: 900 }, T, [], limites)).toEqual({ x: 499, y: 399 });
-    const r = lugarLivreMaisPerto({ x: 100, y: 100 }, T, [caixa(100, 100)], limites)!;
+    // o canto livre na borda direita passa da faixa: sem vizinho, vale o pedido (a pessoa pôs ali)
+    expect(lugarLivreMaisPerto({ x: 450, y: 150 }, T, [], limites)).toEqual({ x: 450, y: 150 });
+    // …mas se precisa PROCURAR, o corpo todo cabe: x ≤ 500 − 176 = 324 e y ≤ 400 − 96 = 304
+    const r = lugarLivreMaisPerto({ x: 450, y: 150 }, T, [caixa(450, 150)], limites)!;
+    expect(r).not.toBeNull();
     expect(r.x).toBeGreaterThanOrEqual(100); expect(r.y).toBeGreaterThanOrEqual(100);
-    expect(r.x).toBeLessThanOrEqual(499); expect(r.y).toBeLessThanOrEqual(399);
+    expect(r.x + T.w).toBeLessThanOrEqual(500); expect(r.y + T.h).toBeLessThanOrEqual(400);
+    expect(sobrepoe({ ...r, ...T }, caixa(450, 150))).toBe(false);
+  });
+
+  it("M4: a nota deslocada na borda direita NÃO nasce pendurada na faixa vizinha: o lugar achado encosta na borda de dentro (x = 500 − 176) e não passa dela", () => {
+    const limites = caixa(100, 100, 400, 300);
+    // o vizinho ocupa a coluna do meio; o lugar livre mais perto do pedido (440, 200) pelo canto seria à direita dele (x = 308 + 8 = 316 … ou além), que deixaria o corpo passar de x = 500
+    const outros = [caixa(250, 100, 100, 300)];   // x de 250 a 350, a faixa toda na altura
+    const r = lugarLivreMaisPerto({ x: 300, y: 200 }, T, outros, limites);
+    // à direita do vizinho só sobram 500 − 358 = 142 px (< 176): não cabe; à esquerda: 250 − 8 − 100 = 142 (< 176) também não: não há lugar
+    expect(r).toBeNull();
+    // se o vizinho encolhe, passa a caber à direita, com o corpo dentro
+    const r2 = lugarLivreMaisPerto({ x: 260, y: 200 }, T, [caixa(250, 100, 40, 300)], limites)!;
+    expect(r2).toEqual({ x: 250 + 40 + 8, y: 200 });
+    expect(r2.x + T.w).toBeLessThanOrEqual(500);
+  });
+
+  it("M4: a faixa MENOR que a nota em algum eixo não comporta o adesivo inteiro: sobre outro adesivo = null (a tela avisa); livre, vale o pedido", () => {
+    const estreita = caixa(100, 100, 150, 600);   // 150 de largura < 176
+    expect(lugarLivreMaisPerto({ x: 120, y: 200 }, T, [caixa(120, 200)], estreita)).toBeNull();
+    expect(lugarLivreMaisPerto({ x: 120, y: 200 }, T, [], estreita)).toEqual({ x: 120, y: 200 });
+    const baixa = caixa(100, 100, 600, 80);       // 80 de altura < 96
+    expect(lugarLivreMaisPerto({ x: 120, y: 120 }, T, [caixa(120, 120)], baixa)).toBeNull();
   });
 
   it("sem espaço livre na área = null", () => {
@@ -136,7 +203,7 @@ describe("Mural — adesivos sem sobreposição: lugarLivreMaisPerto", () => {
     expect(a).toEqual(b);
   });
 
-  it("propriedade: em 150 quadros sorteados, o resultado é livre, está nos limites e é tão perto quanto o melhor ponto inteiro da varredura de 1 em 1 px (null só quando a varredura não acha nada)", () => {
+  it("propriedade: em 150 quadros sorteados, o resultado é livre, tem o corpo DENTRO dos limites e é tão perto quanto o melhor ponto inteiro da varredura de 1 em 1 px sobre o MESMO domínio (null só quando a varredura não acha nada)", () => {
     let s = 12345;
     const rnd = (n: number) => { s = (s * 1103515245 + 12345) & 0x7fffffff; return s % n; };
     const limites = caixa(0, 0, 420, 300);
@@ -146,15 +213,18 @@ describe("Mural — adesivos sem sobreposição: lugarLivreMaisPerto", () => {
       const tam = { w: 128 + rnd(100), h: 96 + rnd(60) };
       const alvo = { x: rnd(420), y: rnd(300) };
       const r = lugarLivreMaisPerto(alvo, tam, outros, limites);
+      // o pedido (canto preso na faixa) livre vale como está
+      if (!outros.some((o) => sobrepoe({ ...alvo, ...tam }, o))) { expect(r).toEqual(alvo); continue; }
+      // senão: só os cantos com o corpo inteiro na faixa (x de 0 a 420 − w, y de 0 a 300 − h)
       let melhor = Infinity;
-      for (let x = 0; x <= 419; x++) for (let y = 0; y <= 299; y++) {
+      for (let x = 0; x <= limites.w - tam.w; x++) for (let y = 0; y <= limites.h - tam.h; y++) {
         if (outros.some((o) => sobrepoe({ x, y, ...tam }, o))) continue;
         melhor = Math.min(melhor, Math.hypot(x - alvo.x, y - alvo.y));
       }
       if (r === null) { expect(melhor).toBe(Infinity); continue; }
       expect(outros.some((o) => sobrepoe({ ...r, ...tam }, o))).toBe(false);
-      expect(r.x).toBeGreaterThanOrEqual(0); expect(r.x).toBeLessThanOrEqual(419);
-      expect(r.y).toBeGreaterThanOrEqual(0); expect(r.y).toBeLessThanOrEqual(299);
+      expect(r.x).toBeGreaterThanOrEqual(0); expect(r.x + tam.w).toBeLessThanOrEqual(limites.w);
+      expect(r.y).toBeGreaterThanOrEqual(0); expect(r.y + tam.h).toBeLessThanOrEqual(limites.h);
       expect(Math.hypot(r.x - alvo.x, r.y - alvo.y)).toBeLessThanOrEqual(melhor + 1e-9);
     }
   });
@@ -209,7 +279,7 @@ describe("Mural — adesivos sem sobreposição: acharLugarDoAdesivo (mover e cr
     expect(r.lugar).toEqual({ colecaoId: "c1", subcolecaoId: "s1", x: 50, y: 108 });
   });
 
-  it("os adesivos de OUTRA coleção também são vizinhos (o corpo do adesivo pode passar da borda da faixa)", () => {
+  it("os adesivos de OUTRA coleção também são vizinhos (o corpo do adesivo pode passar da borda da faixa), mas a nota deslocada fica com o corpo todo na faixa da PRÓPRIA coleção (M4)", () => {
     // faixa da c1 vai até x=1000 e a da c2 começa em 1032; o canto em x=990 com 176 de largura entra na c2, onde há um adesivo
     const naC2 = adesivo("o", { colecaoId: "c2", x: 20, y: 20, largura: 200, altura: 100 });   // (1052,20)–(1252,120)
     const r = acharLugarDoAdesivo({ x: 990, y: 30 }, T, [naC2], MEDIDAS, FAIXAS);
@@ -217,6 +287,9 @@ describe("Mural — adesivos sem sobreposição: acharLugarDoAdesivo (mover e cr
     if (!("lugar" in r)) return;
     expect(r.lugar.colecaoId).toBe("c1");
     expect(sobrepoe({ x: r.lugar.x, y: r.lugar.y, ...T }, caixa(1052, 20, 200, 100))).toBe(false);
+    expect(r.lugar.x + T.w).toBeLessThanOrEqual(1000);   // a faixa da c1 acaba em 1000: o corpo todo dentro
+    // sem o vizinho da c2 o pedido (canto em 990) está livre e vale como está: só o canto precisa estar na faixa
+    expect(acharLugarDoAdesivo({ x: 990, y: 30 }, T, [], MEDIDAS, FAIXAS)).toEqual({ lugar: { colecaoId: "c1", subcolecaoId: null, x: 990, y: 30 } });
   });
 
   it("sem lugar livre na faixa da coleção: motivo 'sem_espaco' (a tela avisa e não grava)", () => {
@@ -232,6 +305,113 @@ describe("Mural — adesivos sem sobreposição: acharLugarDoAdesivo (mover e cr
   it("areaDaColecao: o retângulo da faixa da coleção; coleção que não está na tela = null", () => {
     expect(areaDaColecao("c2", FAIXAS, [...MEDIDAS.paineis, ...MEDIDAS.faixas])).toEqual({ x: 1032, y: 0, w: 600, h: 800 });
     expect(areaDaColecao("nada", FAIXAS, [...MEDIDAS.paineis, ...MEDIDAS.faixas])).toBeNull();
+  });
+
+  it("M1: o lugar já vem em INTEIROS (o que se confere é o que o banco guarda) e, com a âncora FRACIONÁRIA, o que sai depois de arredondar não sobrepõe nem é cortado ao esticar (folga ≥ 7,5)", () => {
+    // a faixa da c1 começa em (0,4 ; 0,3): as coordenadas medidas na tela são fracionárias
+    const medidas = { paineis: [] as Retangulo[], faixas: [{ chave: chavePainel("id:c1", null), x: 0.4, y: 0.3, w: 1000, h: 800 }] as Retangulo[] };
+    const vizinho = adesivo("v", { x: 300, y: 200, largura: 200, altura: 120 });
+    const caixaVizinho = caixa(300.4, 200.3, 200, 120);
+    const pontos = [{ x: 310.3, y: 205.7 }, { x: 399.9, y: 250.1 }, { x: 495.6, y: 311.4 }, { x: 301.5, y: 190.2 }, { x: 250.2, y: 260.8 }, { x: 420.7, y: 100.5 }];
+    for (const ponto of pontos) {
+      const r = acharLugarDoAdesivo(ponto, T, [vizinho], medidas, FAIXAS, null);
+      expect("lugar" in r).toBe(true);
+      if (!("lugar" in r)) continue;
+      expect(Number.isInteger(r.lugar.x) && Number.isInteger(r.lugar.y)).toBe(true);
+      // volta: a caixa que a tela desenha = canto da faixa (fracionário) + o lugar gravado (inteiro)
+      const nova: Caixa = { x: 0.4 + r.lugar.x, y: 0.3 + r.lugar.y, ...T };
+      expect(jaSobrepoe(nova, caixaVizinho), JSON.stringify(ponto)).toBe(false);
+      expect(sobrepoe(nova, caixaVizinho, FOLGA_GRAVADA_MIN)).toBe(false);
+      // …e esticar a nova só em altura NÃO corta a largura do pedido por causa do vizinho que ela já tinha ao lado
+      const esticada = limitarTamanhoPelosVizinhos({ x: nova.x, y: nova.y }, { largura: T.w, altura: T.h + 60 }, [caixaVizinho], FOLGA_ADESIVOS, { largura: T.w, altura: T.h });
+      expect(esticada.largura).toBeGreaterThanOrEqual(T.w);
+    }
+  });
+});
+
+describe("Mural — adesivos sem sobreposição: posicoesDesenhadas (o que nasce sem gesto, resolvido no desenho; I1)", () => {
+  const retangulos: Retangulo[] = [...MEDIDAS.paineis, ...MEDIDAS.faixas];
+  const ANTIGO = "2026-12-01T10:00:00+00:00", NOVO = "2026-12-05T10:00:00+00:00", NOVISSIMO = "2026-12-09T10:00:00+00:00";
+  const nota = (id: string, x: number, y: number, criadoEm: string | null, over: Partial<MuralAdesivo> = {}) => adesivo(id, { x, y, criadoEm, ...over });
+
+  it("sem sobreposição pelo dado: todas as notas ficam no canto da âncora (nada muda)", () => {
+    const lista = [nota("a", 300, 300, ANTIGO), nota("b", 600, 300, NOVO), nota("c", 300, 600, NOVISSIMO, { subcolecaoId: "s1", x: 20, y: 20 })];
+    const p = posicoesDesenhadas(lista, retangulos, FAIXAS);
+    expect(p.get("a")).toEqual({ x: 300, y: 300 });
+    expect(p.get("b")).toEqual({ x: 600, y: 300 });
+    expect(p.get("c")).toEqual({ x: 120, y: 420 });   // painel s1 em (100,400)
+  });
+
+  it("duas notas que se sobrepõem pelo dado: a mais ANTIGA fica onde está e a mais NOVA vai para o lugar livre mais perto (encostada a 8 px), dentro da faixa", () => {
+    const lista = [nota("antiga", 300, 300, ANTIGO), nota("nova", 350, 320, NOVO)];
+    const p = posicoesDesenhadas(lista, retangulos, FAIXAS);
+    expect(p.get("antiga")).toEqual({ x: 300, y: 300 });
+    // o mais perto de (350, 320): por baixo da antiga (300 + 104 + 8 = 412), no mesmo x
+    expect(p.get("nova")).toEqual({ x: 350, y: 412 });
+    expect(sobrepoe({ ...p.get("nova")!, w: 176, h: 104 }, caixa(300, 300, 176, 104))).toBe(false);
+  });
+
+  it("o resultado é igual em QUALQUER ordem de entrada (a idade decide, nunca a posição na lista)", () => {
+    const base = [nota("a", 300, 300, ANTIGO), nota("b", 350, 320, NOVO), nota("c", 330, 340, NOVISSIMO), nota("d", 600, 300, NOVO, { id: "d" })];
+    const esperado = posicoesDesenhadas(base, retangulos, FAIXAS);
+    for (const ordem of [[...base].reverse(), [base[2], base[0], base[3], base[1]], [base[1], base[3], base[2], base[0]]]) {
+      expect([...posicoesDesenhadas(ordem, retangulos, FAIXAS)].sort()).toEqual([...esperado].sort());
+    }
+    // nenhuma das 4 sobrepõe outra no desenho
+    const caixas = base.map((n) => ({ ...esperado.get(n.id)!, w: 176, h: 104 }));
+    for (let i = 0; i < caixas.length; i++) for (let j = i + 1; j < caixas.length; j++) expect(jaSobrepoe(caixas[i], caixas[j]), `${i}×${j}`).toBe(false);
+  });
+
+  it("empate de idade: o `id` decide quem fica; a mesma conta em qualquer ordem", () => {
+    const lista = [nota("b", 300, 300, ANTIGO), nota("a", 310, 310, ANTIGO)];
+    const p = posicoesDesenhadas(lista, retangulos, FAIXAS);
+    expect(p.get("a")).toEqual({ x: 310, y: 310 });          // "a" < "b": é a mais antiga, fica
+    expect(p.get("b")).not.toEqual({ x: 300, y: 300 });      // "b" sai do lugar
+    expect(posicoesDesenhadas([...lista].reverse(), retangulos, FAIXAS)).toEqual(p);
+  });
+
+  it("sem `criadoEm` (cache antigo) a nota conta como a mais antiga; com `criadoEm`, a datada é a mais nova", () => {
+    const p = posicoesDesenhadas([nota("a", 300, 300, ANTIGO), nota("z", 310, 310, null)], retangulos, FAIXAS);
+    expect(p.get("z")).toEqual({ x: 310, y: 310 });
+    expect(p.get("a")).not.toEqual({ x: 300, y: 300 });
+  });
+
+  it("a nota presa ao PAINEL e a presa à FAIXA que passam a se sobrepor quando o painel anda: a mais nova se afasta, sem mexer no dado", () => {
+    const antes: Retangulo[] = [{ chave: chavePainel("id:c1", "s1"), x: 100, y: 400, w: 400, h: 300 }, ...MEDIDAS.faixas];
+    const noPainel = nota("p", 20, 20, NOVO, { subcolecaoId: "s1" });      // (120,420) com o painel em (100,400)
+    const naFaixa = nota("f", 250, 560, ANTIGO);                              // (250,560)–(426,664): 36 px abaixo da nota do painel (420–524), sem se tocarem
+    expect(posicoesDesenhadas([noPainel, naFaixa], antes, FAIXAS).get("p")).toEqual({ x: 120, y: 420 });
+    // o painel de cima cresceu e desceu 60 px: a nota do painel agora cai em (120, 480)–(296, 584) e bate na da faixa
+    const depois: Retangulo[] = [{ chave: chavePainel("id:c1", "s1"), x: 100, y: 460, w: 400, h: 300 }, ...MEDIDAS.faixas];
+    const p = posicoesDesenhadas([noPainel, naFaixa], depois, FAIXAS);
+    expect(p.get("f")).toEqual({ x: 250, y: 560 });                           // a antiga fica
+    const nova = p.get("p")!;
+    expect(nova).not.toEqual({ x: 120, y: 480 });                              // a nova sai
+    expect(sobrepoe({ ...nova, w: 176, h: 104 }, caixa(250, 560, 176, 104))).toBe(false);
+    // o dado do adesivo não mudou
+    expect([noPainel.x, noPainel.y, noPainel.subcolecaoId]).toEqual([20, 20, "s1"]);
+  });
+
+  it("sem lugar livre na faixa: a nota nova FICA onde está (e vira obstáculo para as seguintes)", () => {
+    const pequena: Retangulo[] = [{ chave: chavePainel("id:c1", null), x: 0, y: 0, w: 200, h: 120 }];   // só cabe UMA nota de 176 × 104
+    const p = posicoesDesenhadas([nota("a", 10, 5, ANTIGO), nota("b", 20, 10, NOVO)], pequena, FAIXAS);
+    expect(p.get("a")).toEqual({ x: 10, y: 5 });
+    expect(p.get("b")).toEqual({ x: 20, y: 10 });
+  });
+
+  it("nota cuja âncora não está na tela não entra; coleção sem faixa medida não desloca ninguém", () => {
+    const p = posicoesDesenhadas([nota("a", 300, 300, ANTIGO), nota("fora", 0, 0, ANTIGO, { colecaoId: "outra" }), nota("b", 310, 310, NOVO, { colecaoId: "c2" })], retangulos, FAIXAS);
+    expect([...p.keys()].sort()).toEqual(["a", "b"]);
+    expect(p.get("a")).toEqual({ x: 300, y: 300 });
+  });
+
+  it("uma nota de OUTRA coleção também é obstáculo (o corpo passa da borda da faixa): a nova de uma coleção vai para o lugar livre dentro da faixa dela", () => {
+    // faixa c1 até x = 1000; a nota ANTIGA da c2 em (1040, 50); a NOVA da c1 em (900, 50) tem o corpo até 1076 e bate na da c2 (1040 − 8 < 1076)
+    const p = posicoesDesenhadas([nota("c2antiga", 8, 50, ANTIGO, { colecaoId: "c2" }), nota("c1nova", 900, 50, NOVO)], retangulos, FAIXAS);
+    expect(p.get("c2antiga")).toEqual({ x: 1040, y: 50 });
+    const nova = p.get("c1nova")!;
+    expect(nova.x + 176).toBeLessThanOrEqual(1000);
+    expect(sobrepoe({ ...nova, w: 176, h: 104 }, caixa(1040, 50, 176, 104))).toBe(false);
   });
 });
 
@@ -272,6 +452,37 @@ describe("Mural — adesivos sem sobreposição: esticar para onde encosta no vi
     // e o resultado respeita os mínimos
     const r = limitarTamanhoPelosVizinhos(canto, { largura: 128, altura: 96 }, [caixa(135, 0, 50, 50)]);
     expect(r.largura).toBeGreaterThanOrEqual(128); expect(r.altura).toBeGreaterThanOrEqual(96);
+  });
+
+  it("M2: esticar uma nota que JÁ estava sobreposta (dado antigo) NÃO a encolhe: o vizinho que já encostava na partida não limita", () => {
+    // a nota mede 210 × 100 e o vizinho começa em x = 150, dentro dela; sem `inicial` o corte levaria a largura a 142
+    const vizinho = caixa(150, 0, 100, 100);
+    expect(limitarTamanhoPelosVizinhos(canto, { largura: 300, altura: 200 }, [vizinho], FOLGA_ADESIVOS).largura).toBe(142);
+    expect(limitarTamanhoPelosVizinhos(canto, { largura: 300, altura: 200 }, [vizinho], FOLGA_ADESIVOS, { largura: 210, altura: 100 })).toEqual({ largura: 300, altura: 200 });
+    // outro vizinho que ela NÃO toca na partida continua limitando
+    const longe = caixa(0, 160, 100, 100);   // começa em y = 160: a altura para em 152
+    expect(limitarTamanhoPelosVizinhos(canto, { largura: 300, altura: 200 }, [vizinho, longe], FOLGA_ADESIVOS, { largura: 210, altura: 100 })).toEqual({ largura: 300, altura: 152 });
+  });
+
+  it("M2: um vizinho a 7,5 px (a folga gravada, arredondada) CONTINUA limitando e a nota não encolhe: a largura fica na partida; a 7,49 px ele já encostava na partida e não limita", () => {
+    const partida = { largura: 176, altura: 104 };
+    expect(limitarTamanhoPelosVizinhos(canto, { largura: 300, altura: 104 }, [caixa(183.5, 0, 100, 104)], FOLGA_ADESIVOS, partida)).toEqual({ largura: 176, altura: 104 });
+    // puxar só a altura também não corta a largura
+    expect(limitarTamanhoPelosVizinhos(canto, { largura: 176, altura: 200 }, [caixa(183.5, 0, 100, 104)], FOLGA_ADESIVOS, partida)).toEqual({ largura: 176, altura: 200 });
+    // um vizinho a 20 px de folga limita normalmente (192 − 8 = 184 de largura máxima)
+    expect(limitarTamanhoPelosVizinhos(canto, { largura: 300, altura: 104 }, [caixa(196, 0, 100, 104)], FOLGA_ADESIVOS, partida)).toEqual({ largura: 188, altura: 104 });
+    // a 7,49 px já "encostava" na partida (sobrepõe pelo critério gravado): não limita
+    expect(limitarTamanhoPelosVizinhos(canto, { largura: 300, altura: 104 }, [caixa(183.49, 0, 100, 104)], FOLGA_ADESIVOS, partida)).toEqual({ largura: 300, altura: 104 });
+  });
+
+  it("esticar nunca devolve menos que a partida (com `inicial`), e encolher o pedido continua valendo", () => {
+    const partida = { largura: 200, altura: 150 };
+    for (const pedido of [{ largura: 128, altura: 96 }, { largura: 150, altura: 300 }, { largura: 480, altura: 100 }]) {
+      const r = limitarTamanhoPelosVizinhos(canto, pedido, [caixa(210, 0, 100, 400), caixa(0, 160, 400, 100)], FOLGA_ADESIVOS, partida);
+      expect(r.largura).toBeGreaterThanOrEqual(Math.min(pedido.largura, partida.largura));
+      expect(r.altura).toBeGreaterThanOrEqual(Math.min(pedido.altura, partida.altura));
+      expect(r.largura).toBeLessThanOrEqual(pedido.largura); expect(r.altura).toBeLessThanOrEqual(pedido.altura);
+    }
   });
 
   it("vários vizinhos: o resultado não encosta em nenhum (propriedade em 150 sorteios) e é sempre inteiro e dentro de 128–480 × 96–480", () => {

@@ -106,7 +106,7 @@ describe("Mural — esticar o adesivo: o gesto do MOUSE", () => {
     expect(e.aoSoltar).toHaveBeenCalledWith("a1", { largura: 236, altura: 120 });
   });
 
-  it("o tamanho de partida fracionado (medida da tela) sai arredondado; sem tamanho guardado a altura do conteúdo pode estar abaixo do mínimo e sobe para 96", () => {
+  it("o tamanho de partida fracionado (medida da tela) sai arredondado; uma partida abaixo do mínimo (defensivo: a nota sempre tem o tamanho padrão de 176 × 104 ou o guardado) sobe para 96", () => {
     const { g, e } = montar();
     g.apertar(mouse(0, 0), alvo({ largura: 176, altura: 61.4 }), 1);
     g.mover(mouse(10.2, 10));
@@ -125,7 +125,7 @@ describe("Mural — esticar o adesivo: o gesto do MOUSE", () => {
     expect(e.aoLargar).toHaveBeenCalledTimes(1);
   });
 
-  it("sem tamanho guardado e com a altura do conteúdo ABAIXO do mínimo: voltar ao ponto de partida não grava (os limites não 'criam' um tamanho de 96); puxar para baixo até 96 grava", () => {
+  it("com a partida ABAIXO do mínimo (defensivo, não acontece na tela): voltar ao ponto de partida não grava (os limites não 'criam' um tamanho de 96); puxar para baixo até 96 grava", () => {
     const volta = montar();
     volta.g.apertar(mouse(100, 100), alvo({ largura: 176, altura: 60 }), 1);
     volta.g.mover(mouse(140, 140));

@@ -5,8 +5,9 @@
 //    `useVistaQuadro` lê para arrastar o adesivo pelo MESMO árbitro de ponteiros da peça (D29; nenhum listener próprio aqui) e a alça de tamanho. Quem só lê não leva marca: apertar e arrastar sobre a nota move o quadro, e o clique que termina esse arrasto é
 //    engolido pelo hook (a mesma regra do fim de arrasto da peça), então só o toque/clique sem arrasto abre a leitura.
 //  · A nota é posicionada pelo pai (`x`/`y` = o canto dela no quadro, em px sem zoom); o papel inclinado fica DENTRO do elemento de medida (`data-mural-adesivo`), que não gira: o canto que se grava e o que se arrasta são os mesmos.
-//  · TAMANHO (Task 12R): sem tamanho guardado (`largura`/`altura` nulas) a nota tem a largura padrão (`w-44`) e a altura do conteúdo; com tamanho, o elemento de medida ganha as duas medidas (px do quadro, o zoom escala tudo) e o texto que
-//    não cabe ROLA dentro do papel (`overflow-y-auto`; a letra nunca muda; o hook do quadro deixa a roda do mouse rolar o texto, `data-mural-rolavel`). A ALÇA do canto de baixo e da direita (`data-mural-pega="adesivo-alca"`) mora no mesmo
+//  · TAMANHO (Task 12R; padrão fixo na rodada 1 da 12R3): o elemento de medida SEMPRE tem as duas medidas (px do quadro, o zoom escala tudo): as guardadas ou, sem tamanho guardado (`largura`/`altura` nulas), o tamanho padrão fixo de
+//    `tipos.ts` (176 × 104, a MESMA medida que a conta de sobreposição usa). O texto que não cabe ROLA dentro do papel (`overflow-y-auto`; a letra nunca muda; o hook do quadro deixa a roda do mouse rolar o texto, `data-mural-rolavel`) e editar
+//    o texto nunca muda o retângulo. A ALÇA do canto de baixo e da direita (`data-mural-pega="adesivo-alca"`) mora no mesmo
 //    elemento que não gira e só existe para quem pode mexer; quem a lê é o `useVistaQuadro` (3ª máquina, `criarGestoEsticar`). O ALVO é uma área invisível que sai para FORA do canto (só uma faixa dela cobre a nota, o resto passa da
 //    borda): 44 px NA TELA com toque (`any-pointer-coarse`) e 20 px com o mouse; o lado é dividido pelo zoom (`--mural-zoom`, posto pelo hook no quadro), então a medida na tela não muda com o zoom e a alça não come a nota a 35%.
 //    A marca visível (o cantinho) é outro elemento, dentro da nota.
@@ -21,6 +22,7 @@
 import { Minus } from "lucide-react";
 import { memo, useEffect, useRef, type KeyboardEvent } from "react";
 import { MURAL_ADESIVO_COR, MURAL_ADESIVO_TEXTO } from "@/lib/chart-colors";
+import { medidaDoAdesivo } from "@/lib/mural/sem-sobrepor";
 import type { MuralAdesivo } from "@/lib/mural/tipos";
 import { cn } from "@/lib/utils";
 
@@ -54,7 +56,7 @@ const ESTILO_ALCA = {
 export const MuralAdesivoNota = memo(function MuralAdesivoNota({ adesivo, x, y, podeMexer, onAbrir, recolhido = false, onRecolher }: MuralAdesivoNotaProps) {
   const autor = adesivo.autorNome?.trim() || NOME_SEM_AUTOR;
   const cor = MURAL_ADESIVO_COR[adesivo.cor];
-  const comTamanho = adesivo.largura !== null && adesivo.altura !== null;
+  const medida = medidaDoAdesivo(adesivo); // o tamanho guardado ou o padrão fixo: a mesma conta da sobreposição
   const abrir = () => onAbrir?.(adesivo);
   // Recolher/abrir troca o elemento que tem o foco por outro (a nota some e entra a etiqueta, ou o contrário): quem acabou de pedir (clique ou teclado) leva o foco para o novo, em vez de perdê-lo no quadro
   const alvoRef = useRef<HTMLDivElement>(null);
@@ -109,17 +111,16 @@ export const MuralAdesivoNota = memo(function MuralAdesivoNota({ adesivo, x, y, 
         title={podeMexer ? `${autor}. Clique para editar, arraste para mudar de lugar.` : `${autor}. Clique para ler o texto inteiro.`}
         onClick={abrir}
         onKeyDown={aoTeclar}
-        // o tamanho guardado vai em `style` (px do quadro); o hook do quadro também escreve `width`/`height` direto aqui enquanto a alça está na mão (e devolve o que estava se a gravação não vale)
-        style={comTamanho ? { width: adesivo.largura!, height: adesivo.altura! } : undefined}
+        // o tamanho (guardado ou o padrão) vai em `style` (px do quadro); o hook do quadro também escreve `width`/`height` direto aqui enquanto a alça está na mão (e devolve o que estava se a gravação não vale)
+        style={{ width: medida.w, height: medida.h }}
         className={cn(
           // `isolate`: a nota é uma pilha própria (ver o cabeçalho, I1): a alça não pode passar por cima das notas mais novas. `peer`: o botão de recolher (irmão) some junto com a nota na mão
           "peer pointer-events-auto relative isolate cursor-pointer select-none rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-          !comTamanho && "w-44",
           // o adesivo na mão (arrasto): a sombra segue o ponteiro e a nota de origem fica apagada; a marca é posta direto no DOM pelo hook
           "data-[mural-arrastando=true]:opacity-40",
         )}
       >
-        {/* o papel enche o elemento de medida (`h-full`; sem altura guardada o elemento tem a altura do conteúdo e o papel também): quem encolhe e rola é o texto */}
+        {/* o papel enche o elemento de medida (`h-full`, que sempre tem altura): quem encolhe e rola é o texto */}
         <div
           style={{ backgroundColor: cor.fundo, color: MURAL_ADESIVO_TEXTO }}
           className="-rotate-1 flex h-full flex-col rounded-sm p-2.5 shadow-md"

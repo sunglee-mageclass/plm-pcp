@@ -8,8 +8,10 @@
 // ADESIVOS (Task 12): uma CAMADA irmã das faixas, dentro do quadro que recebe o zoom (`MuralAdesivosCamada`), e a ferramenta "Adesivo" da barra (só para quem edita o Planejamento): com ela ligada, o clique no quadro abre o diálogo do
 // adesivo novo no lugar do clique (o hook do zoom entrega o clique; ver `AdesivosDoQuadro`). Os dados e os 3 cliques vêm por `MuralAdesivosContext` (o quadro solto, sem Provider, não tem adesivo). Os retângulos dos painéis e das faixas
 // (a âncora de cada adesivo) são medidos só quando o quadro muda (`useRetangulosDoQuadro`), nunca a cada pan/zoom.
-// Os adesivos NUNCA se sobrepõem (Task 12R3; `@/lib/mural/sem-sobrepor`, 8 px de folga, o retângulo cheio do DADO de cada adesivo, recolhido ou não): colar e soltar vão para o lugar livre mais perto do ponto (sem lugar na faixa da coleção:
-// aviso e nada é gravado), e esticar para onde encosta no vizinho (`limitarEstica`). As contas usam as medidas de AGORA (`medirRef`) e a lista de agora (`adesivosRef`), nunca a medida de uma nota na tela.
+// Os adesivos NUNCA se sobrepõem (Task 12R3; `@/lib/mural/sem-sobrepor`, 8 px de folga, o retângulo cheio do DADO de cada adesivo, recolhido ou não, com o tamanho padrão fixo de 176 × 104 quando não há tamanho guardado): colar e soltar vão para
+// o lugar livre mais perto do ponto (sem lugar na faixa da coleção: aviso e nada é gravado), e esticar para onde encosta no vizinho (`limitarEstica`). As contas usam as medidas de AGORA (`medirRef`) e a lista de agora (`adesivosRef`), nunca a medida
+// de uma nota na tela. O que nasce sem gesto (um painel que cresce e passa uma nota por cima de outra) é resolvido NO DESENHO, sem gravar: `desenhadas` (`posicoesDesenhadas`, em `useMemo` sobre os dados e as medidas: o zoom e o arrasto não a refazem)
+// diz onde cada nota é desenhada, e a nota mais antiga fica. Mover, colar e esticar partem dessa posição DESENHADA e os vizinhos são os desenhados.
 import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useIsFetching } from "@tanstack/react-query";
 import { Hand, LayoutGrid, Maximize2, Minimize2, Minus, Plus, StickyNote, WifiOff } from "lucide-react";
@@ -25,8 +27,8 @@ import { useActiveTenant } from "@/hooks/useActiveTenantId";
 import { useTelaCheia } from "@/hooks/useTelaCheia";
 import { useRetangulosDoQuadro, type Medidas } from "@/hooks/useRetangulosDoQuadro";
 import { useVistaQuadro, type AdesivosDoQuadro, type PecasDoQuadro } from "@/hooks/useVistaQuadro";
-import { ancoraParaPonto, chaveDaAncoraDoAdesivo, lugarDoAdesivo, type LugarDoAdesivo } from "@/lib/mural/ancora";
-import { MEDIDA_ADESIVO_NOVO, acharLugarDoAdesivo, caixasDosAdesivos, limitarTamanhoPelosVizinhos, medidaDoAdesivo } from "@/lib/mural/sem-sobrepor";
+import { ancoraParaPonto, chaveDaAncoraDoAdesivo, lugarDoAdesivo, type Ponto } from "@/lib/mural/ancora";
+import { FOLGA_ADESIVOS, MEDIDA_ADESIVO_NOVO, acharLugarDoAdesivo, caixasDosAdesivos, limitarTamanhoPelosVizinhos, medidaDoAdesivo, posicoesDesenhadas } from "@/lib/mural/sem-sobrepor";
 import type { FaixaMural, MuralCard } from "@/lib/mural/tipos";
 import { fotosLigadasNoZoom } from "@/lib/mural/vista";
 import { cn } from "@/lib/utils";
@@ -153,6 +155,9 @@ function useMarcarPecaAberta(janela: { current: HTMLElement | null }, selecionad
   }, [janela, selecionadaId, faixas]);
 }
 
+/** Antes da primeira conta (e para o gesto de um quadro sem adesivos): ninguém é desenhado em lugar nenhum. */
+const SEM_POSICOES: ReadonlyMap<string, Ponto> = new Map();
+
 /** O que o toast diz quando não dá para colar (ou mover) o adesivo ali. */
 const MOTIVO_COLAR = {
   fora: "Cole o adesivo sobre uma coleção do quadro.",
@@ -168,30 +173,20 @@ function QuadroComZoom({ faixas, mostrarDatas, onAbrirPeca, chavePref, seleciona
   const ferramentaRef = useRef(ferramenta);
   const adesivosRef = useRef(adesivos);
   const faixasRef = useRef(faixas);
+  const desenhadasRef = useRef<ReadonlyMap<string, Ponto>>(SEM_POSICOES);
   const medirRef = useRef<() => Medidas>(() => ({ paineis: [], faixas: [] }));
-  useEffect(() => { ferramentaRef.current = ferramenta; adesivosRef.current = adesivos; faixasRef.current = faixas; });
   const doQuadro = useMemo<AdesivosDoQuadro>(() => ({
     colando: () => ferramentaRef.current === "adesivo" && adesivosRef.current.podeEditar,
     aoColar: (p) => {
       const m = medirRef.current();
-      // o adesivo novo nasce no lugar livre mais perto do clique (Task 12R3: os adesivos não se sobrepõem). Aqui ainda não há texto: o aviso cedo (sem lugar nem para o menor adesivo) e um lugar provisório vêm do tamanho de um adesivo novo
-      const r = acharLugarDoAdesivo(p, MEDIDA_ADESIVO_NOVO, adesivosRef.current.lista, m, faixasRef.current);
+      // o adesivo novo nasce no lugar livre mais perto do clique (Task 12R3: os adesivos não se sobrepõem), com o tamanho padrão que a nota nova desenha: o lugar que se confere aqui é o que se grava, sem reconferir ao Salvar
+      const r = acharLugarDoAdesivo(p, MEDIDA_ADESIVO_NOVO, adesivosRef.current.lista, m, faixasRef.current, null, desenhadasRef.current);
       if ("motivo" in r) {
         toast.info(MOTIVO_COLAR[r.motivo], { id: "mural-adesivo-aviso" });
         return;
       }
-      // …e o lugar de VERDADE é refeito ao gravar, com o texto digitado (a altura da nota vem dele): parte do ponto clicado (preso à âncora, que acompanha o quadro se ele se reorganizar) e olha os adesivos e as medidas de AGORA
-      const pedido = lugarDoAdesivo(p, m.paineis, m.faixas, faixasRef.current);
-      const origem = "lugar" in pedido ? pedido.lugar : r.lugar;
-      const lugarComTexto = (texto: string): LugarDoAdesivo | null => {
-        const agora = medirRef.current();
-        const ponto = ancoraParaPonto({ chave: chaveDaAncoraDoAdesivo(origem), dx: origem.x, dy: origem.y }, [...agora.paineis, ...agora.faixas]);
-        if (!ponto) return r.lugar; // a coleção saiu da tela: não há como conferir, vale o lugar provisório
-        const novo = acharLugarDoAdesivo(ponto, medidaDoAdesivo({ largura: null, altura: null, texto }), adesivosRef.current.lista, agora, faixasRef.current);
-        return "lugar" in novo ? novo.lugar : null;
-      };
       setFerramenta("mover");
-      adesivosRef.current.aoNovo(r.lugar, lugarComTexto);
+      adesivosRef.current.aoNovo(r.lugar);
     },
     aoSoltar: (id, p) => {
       const a = adesivosRef.current.lista.find((x) => x.id === id);
@@ -209,10 +204,11 @@ function QuadroComZoom({ faixas, mostrarDatas, onAbrirPeca, chavePref, seleciona
         return;
       }
       const mesmoQue = (l: { subcolecaoId: string | null; x: number; y: number }) => l.subcolecaoId === a.subcolecaoId && Math.abs(l.x - a.x) < 1 && Math.abs(l.y - a.y) < 1;
-      // soltar onde ele já está não grava nem desloca: um adesivo que já estava sobreposto (criado antes da regra) fica como está até alguém o mover de verdade
-      if (mesmoQue(pedido.lugar)) return;
-      // Os adesivos não se sobrepõem (Task 12R3): se o lugar pedido pega outro adesivo, vai para o lugar livre mais perto, na faixa da mesma coleção; sem lugar, fica onde estava e avisa
-      const r = acharLugarDoAdesivo(p, medidaDoAdesivo(a), adesivosRef.current.lista, m, faixasRef.current, a.id);
+      // soltar onde ele já está (onde é DESENHADO agora) não grava nem desloca: um adesivo que já estava sobreposto (criado antes da regra) fica como está até alguém o mover de verdade
+      const desenhada = desenhadasRef.current.get(a.id);
+      if (desenhada ? Math.abs(p.x - desenhada.x) < 1 && Math.abs(p.y - desenhada.y) < 1 : mesmoQue(pedido.lugar)) return;
+      // Os adesivos não se sobrepõem (Task 12R3): se o lugar pedido pega outro adesivo (do jeito que está desenhado), vai para o lugar livre mais perto, na faixa da mesma coleção; sem lugar, fica onde estava e avisa
+      const r = acharLugarDoAdesivo(p, medidaDoAdesivo(a), adesivosRef.current.lista, m, faixasRef.current, a.id, desenhadasRef.current);
       if ("motivo" in r) {
         toast.info(MOTIVO_COLAR.sem_espaco, { id: "mural-adesivo-aviso" });
         return;
@@ -225,20 +221,25 @@ function QuadroComZoom({ faixas, mostrarDatas, onAbrirPeca, chavePref, seleciona
       if (!a || !podeMexerNoAdesivo(adesivosRef.current, a)) return false;
       return adesivosRef.current.aoRedimensionar(a, tamanho);
     },
-    // ao pegar a alça (Task 12R3): o canto do adesivo e os vizinhos são resolvidos UMA vez (o quadro fica parado durante o gesto); o corte vale a cada passo e ao soltar
+    // ao pegar a alça (Task 12R3): o canto do adesivo (onde ele é DESENHADO) e os vizinhos (também os desenhados) são resolvidos UMA vez (o quadro fica parado durante o gesto); o corte vale a cada passo e ao soltar.
+    // Vizinho que já encostava na partida (dado antigo) não limita e esticar nunca encolhe (`inicial`)
     limitarEstica: (id) => {
       const a = adesivosRef.current.lista.find((x) => x.id === id);
       if (!a) return undefined;
       const m = medirRef.current();
       const todos = [...m.paineis, ...m.faixas];
-      const canto = ancoraParaPonto({ chave: chaveDaAncoraDoAdesivo(a), dx: a.x, dy: a.y }, todos);
+      const canto = desenhadasRef.current.get(id) ?? ancoraParaPonto({ chave: chaveDaAncoraDoAdesivo(a), dx: a.x, dy: a.y }, todos);
       if (!canto) return undefined;
-      const vizinhos = caixasDosAdesivos(adesivosRef.current.lista, todos, id);
-      return (pedido) => limitarTamanhoPelosVizinhos(canto, pedido, vizinhos);
+      const vizinhos = caixasDosAdesivos(adesivosRef.current.lista, todos, id, desenhadasRef.current);
+      const { w, h } = medidaDoAdesivo(a);
+      return (pedido) => limitarTamanhoPelosVizinhos(canto, pedido, vizinhos, FOLGA_ADESIVOS, { largura: w, altura: h });
     },
   }), []);
   const { vista, alvoRef, conteudoRef, sombraRef, aproximar, afastar, caber, arrastando, vistaAtual } = useVistaQuadro(chavePref, pecas, doQuadro);
   const { retangulos, medir } = useRetangulosDoQuadro(alvoRef, conteudoRef, vistaAtual, faixas, adesivos.lista.length > 0);
+  // Onde cada nota é DESENHADA: o canto da âncora, e as mais novas que bateriam numa mais antiga vão para o lugar livre mais perto (sem gravar nada). Só os dados e as medidas a refazem; o zoom e o arrasto da vista não
+  const desenhadas = useMemo(() => posicoesDesenhadas(adesivos.lista, retangulos, faixas), [adesivos.lista, retangulos, faixas]);
+  useEffect(() => { ferramentaRef.current = ferramenta; adesivosRef.current = adesivos; faixasRef.current = faixas; desenhadasRef.current = desenhadas; });
   useEffect(() => { medirRef.current = medir; }, [medir]);
   const colando = ferramenta === "adesivo";
   const { cheia, alternar: alternarTelaCheia } = useTelaCheia();
@@ -270,6 +271,7 @@ function QuadroComZoom({ faixas, mostrarDatas, onAbrirPeca, chavePref, seleciona
               <MuralAdesivosCamada
                 adesivos={adesivos.lista}
                 retangulos={retangulos}
+                posicoes={desenhadas}
                 podeEditar={adesivos.podeEditar}
                 usuarioId={adesivos.usuarioId}
                 ehAdmin={adesivos.ehAdmin}

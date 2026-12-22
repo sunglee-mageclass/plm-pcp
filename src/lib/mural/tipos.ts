@@ -56,8 +56,13 @@ export const CORES_ADESIVO = ["amarelo", "rosa", "azul", "verde", "laranja"] as 
 export type CorAdesivo = (typeof CORES_ADESIVO)[number];
 /** O texto do adesivo: de 1 a 500 caracteres depois de aparado (o servidor confere de novo: `mural_adesivo_texto_vazio` / `_longo`). */
 export const MAX_TEXTO_ADESIVO = 500;
-/** O tamanho do adesivo, em px do quadro a 100% (o servidor confere de novo: `mural_adesivo_invalido: tamanho`). Sem tamanho guardado (`largura`/`altura` nulas) vale a largura padrão e a altura do conteúdo. */
+/**
+ * O tamanho do adesivo, em px do quadro a 100% (o servidor confere de novo: `mural_adesivo_invalido: tamanho`). Sem tamanho guardado (`largura`/`altura` nulas) vale o tamanho PADRÃO, fixo nas duas medidas (176 × 104; Task 12R3, rodada 1):
+ * o texto que não couber ROLA dentro da nota, como numa nota com tamanho guardado, e editar o texto nunca muda o retângulo. A altura padrão é a de uma nota de 3 linhas de texto (20 de respiro + 13,75 do nome + 4 de margem + 3 × 19,25 de
+ * linha = 95,5), subida ao múltiplo de 8 seguinte: 104, acima do mínimo de 96. É a MESMA medida que a nota desenha (`MuralAdesivoNota`) e que a conta de sobreposição usa (`sem-sobrepor`).
+ */
 export const ADESIVO_LARGURA_PADRAO = 176;
+export const ADESIVO_ALTURA_PADRAO = 104;
 export const ADESIVO_LARGURA_MIN = 128;
 export const ADESIVO_LARGURA_MAX = 480;
 export const ADESIVO_ALTURA_MIN = 96;
@@ -71,8 +76,13 @@ export const ADESIVO_ALTURA_MAX = 480;
 export type MuralAdesivo = {
   id: string; colecaoId: string; subcolecaoId: string | null; x: number; y: number; texto: string; cor: CorAdesivo;
   autorId: string | null; autorNome: string | null; rev: number;
-  /** O tamanho que alguém escolheu (px do quadro a 100%): as duas nulas = o padrão (largura 176, altura do conteúdo); as duas preenchidas, inteiras e nos limites. */
+  /** O tamanho que alguém escolheu (px do quadro a 100%): as duas nulas = o padrão (176 × 104, `ADESIVO_LARGURA_PADRAO` e `ADESIVO_ALTURA_PADRAO`); as duas preenchidas, inteiras e nos limites. */
   largura: number | null; altura: number | null;
+  /**
+   * Quando o adesivo foi criado (`criado_em`, texto como o banco manda). É a idade que decide quem fica onde está quando duas notas se sobrepõem no desenho (Task 12R3, rodada 1: a mais ANTIGA fica; empate: o `id`). `null` = a leitura não trouxe
+   * (cache no formato antigo): conta como a mais antiga e o `id` desempata.
+   */
+  criadoEm: string | null;
 };
 
 export type EntradaMural = {
