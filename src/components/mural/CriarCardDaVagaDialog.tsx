@@ -9,7 +9,9 @@
 //    Ficha (BOM) que falhou e NCM que não fechava 8 números dão os mesmos avisos do Duplicar do Sheet.
 //  · A vaga é uma FOTO tirada ao abrir (o quadro relê e a vaga some depois de criada): no passo 1, a vaga sumir da leitura (outra pessoa a usou ou excluiu) fecha o Dialog com um aviso; no passo 2 o "Card criado" fica.
 //  · Clique duplo cria UM card só (`emVoo`); enquanto vai, Esc e clique fora não fecham.
+//  · Card criado = o cache do Plan. Tecido DESSA coleção (`plan-tecido-modelos` e `plan-tecido-arvore`) é apagado (`limparCachePlanTecido`): senão "Ir para o Plan. Tecido" abre com a lista velha, não acha o card e perde o foco (Task 10a, I1).
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -21,6 +23,7 @@ import { useMuralAcoes } from "@/hooks/useMuralAcoes";
 import { useMuralVagasPlano } from "@/hooks/useMuralVagas";
 import { useTenantModules } from "@/hooks/useTenantModules";
 import { mensagemErro } from "@/lib/erro-mensagem";
+import { limparCachePlanTecido } from "@/lib/mural/cache-plan-tecido";
 import { diaMes } from "@/lib/mural/formatar";
 import type { EntradaMural, MuralCard, MuralVaga } from "@/lib/mural/tipos";
 import { basesDaRepeticao, filtrarBases, lugarDaVaga, vagaDoPlanoPadrao, type LugarDaVaga } from "@/lib/mural/vagas";
@@ -79,6 +82,7 @@ function Conteudo({ vaga, entrada, existe, onFechar }: CriarCardDaVagaDialogProp
   const { isModuleEnabled } = useTenantModules();
   const { canView, canEdit } = useAuth();
   const navigate = useNavigate();
+  const qc = useQueryClient();
   const otb = isModuleEnabled("otb");
   const usaPlano = !repeticao && otb && canEdit("criacao_plan_tecido");
   const podeIrAoPlano = otb && canView("criacao_plan_tecido");
@@ -133,6 +137,7 @@ function Conteudo({ vaga, entrada, existe, onFechar }: CriarCardDaVagaDialogProp
     try {
       const id = await virarCard.mutateAsync({ vagaId: vaga.id, slotPlanoId: slotEscolhido });
       criouRef.current = true;
+      limparCachePlanTecido(qc, vaga.colecaoId);
       setCardId(id);
       setEtapa("criado");
     } catch (e: any) {
@@ -152,6 +157,7 @@ function Conteudo({ vaga, entrada, existe, onFechar }: CriarCardDaVagaDialogProp
     try {
       const r = await repetir.mutateAsync({ vaga, baseId, dataLancamento: lugar.data, modeloCriadoId: jaCriado?.id ?? null, bomFalhou: jaCriado?.bomFalhou });
       criouRef.current = true;
+      limparCachePlanTecido(qc, vaga.colecaoId);
       if (r.bomFalhou) toast.error(canEdit("criacao_desenvolvimento") ? AVISO_BOM_EDITA : AVISO_BOM_NAO_EDITA);
       if (r.avisoNcm) toast.warning(r.avisoNcm);
       setCardId(r.cardId);
@@ -160,6 +166,7 @@ function Conteudo({ vaga, entrada, existe, onFechar }: CriarCardDaVagaDialogProp
       const criado = typeof e?.cardCriadoId === "string" ? e.cardCriadoId : null;
       if (criado) {
         // o card JÁ existe (a ficha foi gravada ou não): só a vaga não concluiu. Dizer isto com todas as letras, e o botão só conclui.
+        limparCachePlanTecido(qc, vaga.colecaoId);
         setJaCriado({ id: criado, bomFalhou: !!e.bomFalhou });
         toast.error(`O card foi criado, mas a vaga não foi concluída. ${mensagemErro(e, "Não foi possível concluir a vaga.")} Use “Concluir a vaga” para tentar de novo (não crie outro card).`);
       } else {

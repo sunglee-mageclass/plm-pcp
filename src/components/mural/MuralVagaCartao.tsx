@@ -8,7 +8,9 @@ import { useAuth } from "@/hooks/useAuth";
 import type { MuralVaga } from "@/lib/mural/tipos";
 import { podeExcluirVaga } from "@/lib/mural/vagas";
 
-const MOLDE = "flex aspect-[3/4] w-20 flex-col items-center justify-center gap-0.5 rounded-md border-2 border-dashed border-border bg-card p-1 text-center text-[11px] leading-tight text-muted-foreground";
+/** O traço da vaga (tracejado, cor da borda do tema): a LEGENDA do quadro desenha a amostra com esta mesma classe (Task 10a, M1). */
+export const CONTORNO_VAGA = "border-dashed border-border";
+const MOLDE = `flex aspect-[3/4] w-20 flex-col items-center justify-center gap-0.5 rounded-md border-2 ${CONTORNO_VAGA} bg-card p-1 text-center text-[11px] leading-tight text-muted-foreground`;
 
 export function MuralVagaCartao({ vaga }: { vaga: MuralVaga }) {
   const { podeEditar, aoAbrirVaga, aoExcluirVaga } = useContext(MuralVagasContext);

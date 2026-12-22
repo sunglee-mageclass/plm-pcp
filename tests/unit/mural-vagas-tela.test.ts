@@ -689,6 +689,76 @@ describe("Mural — depois de criar o card: ficar no Mural (padrão) ou ir para 
   });
 });
 
+// ───────────────────────── Plan. Tecido sem cache velho (Task 10a, I1) ─────────────────────────
+// "Ir para o Plan. Tecido" abre a tela com `?focoModelo=<card novo>`. Se a lista de cards (`plan-tecido-modelos`) ou a árvore (`plan-tecido-arvore`) dessa coleção ficou em cache de uma visita de poucos
+// minutos atrás, o Plan. Tecido monta com a lista VELHA, não acha o card, mostra "não está mais nesta coleção" e gasta o foco. `invalidateQueries` não basta (query inativa serve o dado velho no 1º render):
+// depois de CRIAR o card (Novidade ou Repetição) as duas chaves da coleção da vaga saem do cache.
+describe("Mural — depois de criar o card, o Plan. Tecido não serve cache velho (Task 10a, I1)", () => {
+  const CHAVES_C1 = [["plan-tecido-modelos", "c1"], ["plan-tecido-arvore", "c1"]] as const;
+  const VIZINHAS = [["plan-tecido-modelos", "c-outra"], ["plan-tecido-arvore", "c-outra"], ["plan-tecido-modelos-da-oc", "c1"]] as const;
+  const noCache = (chave: readonly unknown[]) => qc.getQueryCache().find({ queryKey: chave as unknown[], exact: true }) !== undefined;
+  const semearCache = () => {
+    for (const c of [...CHAVES_C1, ...VIZINHAS]) qc.setQueryData(c as unknown as unknown[], [{ id: "velho" }]);
+    for (const c of [...CHAVES_C1, ...VIZINHAS]) expect(noCache(c), `semente ${JSON.stringify(c)}`).toBe(true);
+  };
+  const BASES_REP = [card({ id: "k-base", nome: "Blusa Lis", ref: "100", artigoTecido1: "art-1" })];
+
+  it("Novidade: criar o card tira do cache as 2 chaves da coleção da vaga (e só elas)", async () => {
+    carregou([card()], [vaga()]);
+    pagina();
+    semearCache();
+    clicar(botaoDaVaga());
+    await tick();
+    clicar(botaoDoDialogo("Sim, criar o card"));
+    await tick();
+    expect(textoDoDialogo()).toContain("Card criado");
+    for (const c of CHAVES_C1) expect(noCache(c), JSON.stringify(c)).toBe(false);
+    for (const c of VIZINHAS) expect(noCache(c), JSON.stringify(c)).toBe(true);   // outra coleção / outra consulta: intactas
+  });
+
+  it("Repetição: criar a repetição tira do cache as 2 chaves da coleção da vaga (e só elas)", async () => {
+    carregou(BASES_REP, [vaga({ id: "v-rep", grupo: "repeticao" })]);
+    pagina();
+    semearCache();
+    clicar(botaoDaVaga("v-rep"));
+    await tick();
+    clicar(dialogo()!.querySelector<HTMLElement>('[role="option"][data-mural-base="k-base"]'));
+    clicar(botaoDoDialogo("Sim, criar a repetição"));
+    await tick();
+    expect(textoDoDialogo()).toContain("Repetição criada");
+    for (const c of CHAVES_C1) expect(noCache(c), JSON.stringify(c)).toBe(false);
+    for (const c of VIZINHAS) expect(noCache(c), JSON.stringify(c)).toBe(true);
+  });
+
+  it("o card NÃO nasceu (o servidor recusou): o cache do Plan. Tecido fica como estava", async () => {
+    carregou([card()], [vaga()]);
+    m.resp.mural_vaga_virar_card = { data: null, error: { code: "P0002", message: "nao_encontrado: mural_vaga" } };
+    pagina();
+    semearCache();
+    clicar(botaoDaVaga());
+    await tick();
+    clicar(botaoDoDialogo("Sim, criar o card"));
+    await tick();
+    expect(textoDoDialogo()).not.toContain("Card criado");
+    for (const c of [...CHAVES_C1, ...VIZINHAS]) expect(noCache(c), JSON.stringify(c)).toBe(true);
+  });
+
+  it("o card nasceu mas a vaga não concluiu: o cache sai também (o card já existe no banco)", async () => {
+    carregou(BASES_REP, [vaga({ id: "v-rep", grupo: "repeticao" })]);
+    m.resp.mural_vaga_concluir = { data: null, error: { code: "P0001", message: "mural_vaga_invalida: lancamento" } };
+    pagina();
+    semearCache();
+    clicar(botaoDaVaga("v-rep"));
+    await tick();
+    clicar(dialogo()!.querySelector<HTMLElement>('[role="option"][data-mural-base="k-base"]'));
+    clicar(botaoDoDialogo("Sim, criar a repetição"));
+    await tick();
+    expect(botaoDoDialogo("Concluir a vaga")).not.toBeNull();   // o card existe, a vaga não fechou
+    for (const c of CHAVES_C1) expect(noCache(c), JSON.stringify(c)).toBe(false);
+    for (const c of VIZINHAS) expect(noCache(c), JSON.stringify(c)).toBe(true);
+  });
+});
+
 // ───────────────────────── Repetição ─────────────────────────
 describe("Mural — vaga de Repetição: o card base e a cópia", () => {
   const BASES = [

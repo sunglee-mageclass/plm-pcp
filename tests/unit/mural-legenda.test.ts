@@ -35,10 +35,10 @@ describe("Mural — a legenda do quadro (Task 16E)", () => {
     for (const sigla of ["INT", "PA", "PI"]) expect(t).toContain(sigla);
   });
 
-  it("ganha 4 itens novos, na ordem: pedido esperando, troca aprovada, troca recusada, lacrada", () => {
+  it("ganha 5 itens novos, na ordem: pedido esperando, troca aprovada, troca recusada, lacrada, vaga (Task 10a, M1)", () => {
     montar();
     const ids = Array.from(container!.querySelectorAll<HTMLElement>("[data-mural-legenda-item]")).map((e) => e.getAttribute("data-mural-legenda-item"));
-    expect(ids).toEqual(["pedido", "aprovada", "recusada", "lacrada"]);
+    expect(ids).toEqual(["pedido", "aprovada", "recusada", "lacrada", "vaga"]);
   });
 
   it("cada item diz o estado em PALAVRAS (nunca só cor)", () => {
@@ -47,6 +47,7 @@ describe("Mural — a legenda do quadro (Task 16E)", () => {
     expect(item("aprovada")!.textContent).toBe("Verde = troca aprovada (até quem pediu confirmar)");
     expect(item("recusada")!.textContent).toBe("Vermelho = troca recusada (até quem pediu confirmar)");
     expect(item("lacrada")!.textContent).toBe("Borda verde grossa à esquerda = peça lacrada");
+    expect(item("vaga")!.textContent).toBe("Tracejado = vaga (peça que ainda não existe)");
   });
 
   it("a amostra de cada item usa as MESMAS classes do contorno da peça (um só lugar)", () => {
@@ -60,11 +61,14 @@ describe("Mural — a legenda do quadro (Task 16E)", () => {
     expect(TROCA_DA_PECA.aprovado.contorno).toBe("border-success");
     expect(TROCA_DA_PECA.recusado.contorno).toBe("border-destructive");
     expect(CONTORNO_LACRADA).toBe("border-l-4 border-l-success");
+    // a vaga: o MESMO traço da vaga do quadro (tracejado, cor da borda do tema)
+    expect(amostra("vaga").className).toContain("border-dashed");
+    expect(amostra("vaga").className).toContain("border-border");
   });
 
   it("a amostra é só enfeite para o leitor de tela (o texto do item já diz tudo) e só usa tokens (nada de cor solta)", () => {
     montar();
-    for (const id of ["pedido", "aprovada", "recusada", "lacrada"]) {
+    for (const id of ["pedido", "aprovada", "recusada", "lacrada", "vaga"]) {
       expect(amostra(id).getAttribute("aria-hidden"), id).toBe("true");
       expect(amostra(id).className, id).not.toMatch(/#[0-9a-f]{3,6}|oklch|hsl|rgb\(|bg-\[|border-\[|(red|green|yellow|amber)-\d/i);
     }

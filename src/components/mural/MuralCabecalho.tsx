@@ -1,8 +1,9 @@
 // Mural — o CABEÇALHO do quadro: filtro de coleção (uma ou mais), interruptores "Mostrar datas nas peças" e "Mostrar reprovados" e a legenda.
-// Só desenha: quem guarda o filtro (`useUserPref`) e lê os dados é a `MuralPage`. A legenda traz o que existe nesta parte do quadro; vagas entram com a Parte 2.
+// Só desenha: quem guarda o filtro (`useUserPref`) e lê os dados é a `MuralPage`. A legenda traz o que existe no quadro (a vaga tracejada entrou na Task 10a).
 // Task 16E: a legenda ganha as cores do contorno da peça (amarelo = pedido esperando; verde = aprovada; vermelho = recusada; borda verde grossa à esquerda = lacrada). Cada uma é uma AMOSTRA com as mesmas
 // classes da peça (`TROCA_DA_PECA`, `CONTORNO_LACRADA`) e o estado em palavras: nunca só cor (ui-padroes R3; vermelho × verde é o par pior para daltonismo).
 import { CONTORNO_LACRADA, TROCA_DA_PECA } from "@/components/mural/MuralPeca";
+import { CONTORNO_VAGA } from "@/components/mural/MuralVagaCartao";
 import { FilterButton } from "@/components/shared/filters";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -37,12 +38,14 @@ function Interruptor({ id, rotulo, marcado, onMudar }: { id: string; rotulo: str
   );
 }
 
-/** Os 4 estados do contorno da peça: o `id` (marca do teste), a classe da amostra (a MESMA da peça) e o texto. */
+/** Os 5 itens do contorno (os 4 estados da peça + a vaga): o `id` (marca do teste), a classe da amostra (a MESMA da peça) e o texto. */
 const CONTORNOS: Array<{ id: string; classe: string; texto: string }> = [
   { id: "pedido", classe: TROCA_DA_PECA.pendente.contorno, texto: "Amarelo = pedido de troca esperando" },
   { id: "aprovada", classe: TROCA_DA_PECA.aprovado.contorno, texto: "Verde = troca aprovada (até quem pediu confirmar)" },
   { id: "recusada", classe: TROCA_DA_PECA.recusado.contorno, texto: "Vermelho = troca recusada (até quem pediu confirmar)" },
   { id: "lacrada", classe: cn("border-border", CONTORNO_LACRADA), texto: "Borda verde grossa à esquerda = peça lacrada" },
+  // Task 10a (M1): a vaga (peça que ainda não existe) é tracejada; a amostra usa a classe do `MuralVagaCartao`.
+  { id: "vaga", classe: CONTORNO_VAGA, texto: "Tracejado = vaga (peça que ainda não existe)" },
 ];
 
 export function MuralLegenda() {
