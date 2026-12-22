@@ -1,13 +1,14 @@
 /**
  * Frente MURAL em Estilo & Engenharia (plano docs/superpowers/plans/2026-12-21-mural-estilo-engenharia.md): as migrations de banco da Parte 2/3
  *   940000 = vagas (`mural_vagas` + 5 RPCs + 1 auxiliar), 950000 = adesivos + fotos de referencia + aparencia (4 tabelas + 5 RPCs + a `_auditoria_area` ensinada), 960000 = pedidos de troca de lancamento,
- *   970000 = o resultado da troca fica ate quem pediu confirmar (colunas visto_* + 1 RPC + 1 gatilho)
+ *   970000 = o resultado da troca fica ate quem pediu confirmar (colunas visto_* + 1 RPC + 1 gatilho),
+ *   980000 = ajustes do dono na troca (SO o texto de `_mural_pedir_troca_core` e `_mural_decidir_troca_core`: lacrado nao bloqueia, lancamento real bloqueia, motivo obrigatorio, destino "sem lancamento")
  * aplicadas DENTRO da transacao do teste (mig-txn: sem BEGIN/COMMIT, nunca \i), SO na copia local. Usado pelo gancho `MURAL_TXN=1` de `db.ts` (ensaio do estado "depois" na suite
  * inteira sem tocar a copia) e por quem precisar do estado "depois"/"antes" num teste. Mesmo molde do `lacrado-helpers.ts`/`lancamento` (lanc-helpers.ts).
  *
  *   • `muralViva(c, id)`             = a migration `id` esta viva (sentinela por migration, abaixo);
  *   • `aplicaMural(c, ate?)`         = aplica NESTA txn as migrations que EXISTEM NO DISCO, em ordem (arquivo ausente = no-op; ja viva = pula); `ate` corta a cadeia;
- *   • `voltaMuralSePreciso(c, ate?)` = aplica os `_down` NESTA txn em LIFO (de 970000 ate `ate`, inclusive; default = todos), so dos que estao vivos;
+ *   • `voltaMuralSePreciso(c, ate?)` = aplica os `_down` NESTA txn em LIFO (de 980000 ate `ate`, inclusive; default = todos), so dos que estao vivos;
  *   • `semeiaMural(c)`               = a cena dos testes (colecoes, subcolecoes, tecido, card, usuarios): tudo criado na transacao e desfeito no ROLLBACK;
  *   • `chama(c, user, sql, params)`  = roda `sql` como o PAPEL authenticated com o JWT do usuario (PostgREST real), dentro de um savepoint.
  *
@@ -15,6 +16,7 @@
  * "o wrapper principal existe E nao esta neutro".
  *   940000 = mural_criar_vaga(uuid,uuid,text,text,uuid,text); 950000 = mural_salvar_referencias(uuid,uuid,text[],text[],text[],uuid[],integer);
  *   960000 = mural_pedir_troca(uuid,uuid,uuid,text,text); 970000 = mural_confirmar_resultado_troca(uuid).
+ *   980000 NAO cria objeto (o `_down` volta o texto da 960000, que tambem "existe e nao esta neutro"): a sentinela dela e POSITIVA no texto, `_mural_pedir_troca_core` citando `data_lancamento_real` (MARCA_VIVA).
  *
  * TRAVAS DO ARQUIVO: cada migration faz `SET LOCAL lock_timeout`/`transaction_timeout` (valem para a txn INTEIRA do teste): o helper devolve o `lock_timeout` de 3 s da suite ao sair.
  * ⚠️ Com `MURAL_TXN=1`, teste que abre 2a conexao tocando `colecoes`/`artigos`/`tenants` pode levar 55P03 so nesse modo (a ida pega ShareRowExclusive nelas ate o fim da txn; mesma classe do
@@ -29,8 +31,8 @@ import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
 const RAIZ = fileURLToPath(new URL("../../", import.meta.url));
 const T = TENANT_TESTE;
 
-export type MuralId = "940000" | "950000" | "960000" | "970000";
-export const MURAL_ORDEM: readonly MuralId[] = ["940000", "950000", "960000", "970000"];
+export type MuralId = "940000" | "950000" | "960000" | "970000" | "980000";
+export const MURAL_ORDEM: readonly MuralId[] = ["940000", "950000", "960000", "970000", "980000"];
 
 export const MURAL_ARQ: Record<MuralId, { mig: string; down: string; downDrop: string }> = {
   "940000": {
@@ -53,6 +55,11 @@ export const MURAL_ARQ: Record<MuralId, { mig: string; down: string; downDrop: s
     down: "supabase/rollback/20261231970000_mural_troca_resultado_visto_down.sql",
     downDrop: "supabase/rollback/20261231970000_mural_troca_resultado_visto_down_drop.sql",
   },
+  "980000": {
+    mig: "supabase/migrations/20261231980000_mural_troca_ajustes_dono.sql",
+    down: "supabase/rollback/20261231980000_mural_troca_ajustes_dono_down.sql",
+    downDrop: "supabase/rollback/20261231980000_mural_troca_ajustes_dono_down_drop.sql",
+  },
 };
 
 const SENTINELA: Record<MuralId, string> = {
@@ -60,7 +67,11 @@ const SENTINELA: Record<MuralId, string> = {
   "950000": "public.mural_salvar_referencias(uuid,uuid,text[],text[],text[],uuid[],integer)",
   "960000": "public.mural_pedir_troca(uuid,uuid,uuid,text,text)",
   "970000": "public.mural_confirmar_resultado_troca(uuid)",
+  "980000": "public._mural_pedir_troca_core(uuid,uuid,uuid,text,text)",
 };
+
+/** Sentinela POSITIVA (a migration so troca o texto de uma funcao que a anterior cria): viva = o texto da funcao CITA a marca. As demais usam "existe e nao esta neutro". */
+const MARCA_VIVA: Partial<Record<MuralId, string>> = { "980000": "data_lancamento_real" };
 
 /** O texto que o `_down` grava no lugar do corpo dos wrappers (a sentinela olha por ele). */
 export const MARCA_NEUTRO = "mural_desativado";
@@ -76,15 +87,18 @@ async function zeraTravas(c: Client): Promise<void> {
 
 /** A migration `id` esta viva NESTA txn? (o wrapper principal existe e nao esta neutro). */
 export async function muralViva(c: Client, id: MuralId): Promise<boolean> {
+  const marca = MARCA_VIVA[id];
   const r = await c.query(
-    `SELECT coalesce(to_regprocedure($1) IS NOT NULL AND pg_get_functiondef(to_regprocedure($1)) !~ $2, false) AS ok`,
-    [SENTINELA[id], MARCA_NEUTRO],
+    marca
+      ? `SELECT coalesce(to_regprocedure($1) IS NOT NULL AND pg_get_functiondef(to_regprocedure($1)) ~ $2, false) AS ok`
+      : `SELECT coalesce(to_regprocedure($1) IS NOT NULL AND pg_get_functiondef(to_regprocedure($1)) !~ $2, false) AS ok`,
+    [SENTINELA[id], marca ?? MARCA_NEUTRO],
   );
   return r.rows[0].ok === true;
 }
 
 /** Aplica NESTA txn as migrations do Mural que existem no disco, em ordem (ate `ate`, inclusive). Ja viva = pula; arquivo ausente = pula. */
-export async function aplicaMural(c: Client, ate: MuralId = "970000"): Promise<void> {
+export async function aplicaMural(c: Client, ate: MuralId = "980000"): Promise<void> {
   exigeBancoLocal();
   try {
     for (const id of MURAL_ORDEM) {
@@ -96,7 +110,7 @@ export async function aplicaMural(c: Client, ate: MuralId = "970000"): Promise<v
   }
 }
 
-/** Desfaz NESTA txn, em LIFO, os `_down` dos que estao vivos (de 970000 ate `ate`, inclusive; default = TODOS). No-op se nenhum esta vivo. */
+/** Desfaz NESTA txn, em LIFO, os `_down` dos que estao vivos (de 980000 ate `ate`, inclusive; default = TODOS). No-op se nenhum esta vivo. */
 export async function voltaMuralSePreciso(c: Client, ate: MuralId = "940000"): Promise<void> {
   exigeBancoLocal();
   try {
