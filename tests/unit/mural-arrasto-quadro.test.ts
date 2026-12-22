@@ -9,7 +9,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { LANCAMENTOS_PADRAO } from "@/lib/lancamentos-opcoes";
 import { QUADRO_MS, VEL_AUTO } from "@/lib/mural/arrasto";
-import { organizarMural } from "@/lib/mural/organizar";
+import { chavePainel, chaveSemLancamento, organizarMural } from "@/lib/mural/organizar";
 import type { EntradaMural, MuralCard, MuralColecao, MuralSubcolecao } from "@/lib/mural/tipos";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -53,12 +53,12 @@ function card(over: Partial<MuralCard> = {}): MuralCard {
   return {
     id: "k1", nome: "Blusa Lis", ref: "1234", origem: "interno", versao: 1, colecaoChave: "id:c1", subcolecao: "Fall 1", semana: "1", artigoTecido1: "a1",
     reprovado: false, lacrado: false, lacradoEm: null, lancado: false, dataLancamento: "2026-02-18", dataLancamentoReal: null,
-    dataDesenhoTecnico: null, dataAprovacao: null, dataPiloto1: null, fontesFoto: { fotos_modelo: ["loja/lis.jpg"] }, fotosReferencia: [], ...over,
+    dataDesenhoTecnico: null, dataAprovacao: null, dataPiloto1: null, statusDesenvolvimento: null, statusEtapaPl: null, fontesFoto: { fotos_modelo: ["loja/lis.jpg"] }, fotosReferencia: [], ...over,
   };
 }
 const ENTRADA: EntradaMural = {
   colecoes: [COLECAO], subcolecoes: [SUB],
-  cards: [card(), card({ id: "k2", ref: "2000", semana: "2" }), card({ id: "k3", ref: "3000", lacrado: true })],
+  cards: [card(), card({ id: "k2", ref: "2000", semana: "2" }), card({ id: "k3", ref: "3000", lancado: true }), card({ id: "k5", ref: "5000", lacrado: true })],
   vagas: [], artigos: { a1: "Viscose Lisa" }, lancamentos: [...LANCAMENTOS_PADRAO], mostrarReprovados: false,
 };
 const FAIXAS = organizarMural(ENTRADA);
@@ -105,7 +105,7 @@ const espiaSob = vi.fn((): Element | null => sob.el);
 let root: Root | null = null;
 let container: HTMLElement | null = null;
 const aberturas: string[] = [];
-const pecas = { destinoValido: vi.fn<(k: string) => boolean>(), aoSoltar: vi.fn<(id: string, k: string) => void>(), aoAvisar: vi.fn<(p: string) => void>() };
+const pecas = { destinoValido: vi.fn<(k: string, pecaId?: string) => boolean>(), aoSoltar: vi.fn<(id: string, k: string) => void>(), aoAvisar: vi.fn<(p: string) => void>() };
 const CTX_EDITOR = { pendentes: new Set<string>(), resultados: new Map<string, "aprovado" | "recusado">(), podePedir: true };
 const CTX_LEITOR = { pendentes: new Set<string>(), resultados: new Map<string, "aprovado" | "recusado">(), podePedir: false };
 function props(over: Record<string, unknown> = {}) {
@@ -178,10 +178,11 @@ describe("Mural — arrastar a peça: a marca da peça e quem pega", () => {
     expect(bloco(1).contains(peca("k2"))).toBe(true);
   });
 
-  it("editor: a peça leva data-mural-pega (livre | lacrada); leitor: nenhuma peça leva", () => {
+  it("editor: a peça leva data-mural-pega (livre | lancada); a LACRADA também é livre (Task 16E); leitor: nenhuma peça leva", () => {
     montar();
     expect(peca("k1").getAttribute("data-mural-pega")).toBe("livre");
-    expect(peca("k3").getAttribute("data-mural-pega")).toBe("lacrada");
+    expect(peca("k3").getAttribute("data-mural-pega")).toBe("lancada");
+    expect(peca("k5").getAttribute("data-mural-pega")).toBe("livre");
     act(() => { root!.unmount(); }); container!.remove();
     montar({ leitor: true });
     expect(marcados("data-mural-pega")).toBe(0);
@@ -398,13 +399,24 @@ describe("Mural — arrastar a peça: o gesto com o mouse", () => {
     expect(pecas.aoSoltar).not.toHaveBeenCalled();
   });
 
-  it("peça lacrada: aoAvisar('lacrada') uma vez, sem sombra, e o transform do quadro não muda (nem depois de soltar)", () => {
+  it("peça LACRADA (Task 16E): é pega como qualquer outra — nasce a sombra, nenhum aviso, e soltar sobre outro lançamento pede a troca", () => {
+    montar();
+    sob.el = cabecalho(1);
+    ponteiro(peca("k5"), "pointerdown", 100, 100);
+    ponteiro(peca("k5"), "pointermove", 160, 130);
+    expect(pecas.aoAvisar).not.toHaveBeenCalled();
+    expect(sombra().children.length).toBe(1);
+    ponteiro(peca("k5"), "pointerup", 160, 130);
+    expect(pecas.aoSoltar).toHaveBeenCalledWith("k5", BLOCOS[1].chave);
+  });
+
+  it("peça lançada: aoAvisar('lancada') uma vez, sem sombra, e o transform do quadro não muda (nem depois de soltar)", () => {
     montar();
     ponteiro(peca("k3"), "pointerdown", 100, 100);
     ponteiro(peca("k3"), "pointermove", 160, 130);
     ponteiro(peca("k3"), "pointermove", 300, 200);
     expect(pecas.aoAvisar).toHaveBeenCalledTimes(1);
-    expect(pecas.aoAvisar).toHaveBeenCalledWith("lacrada");
+    expect(pecas.aoAvisar).toHaveBeenCalledWith("lancada");
     expect(vista()).toEqual({ zoom: 1, x: 0, y: 0 });
     expect(sombra().children.length).toBe(0);
     ponteiro(peca("k3"), "pointerup", 300, 200);
@@ -560,12 +572,12 @@ describe("Mural — arrastar a peça: o toque", () => {
     expect(sombra().children.length).toBe(0);
   });
 
-  it("dedo em peça lacrada: segurar 300 ms dá o aviso e o quadro não anda no resto do gesto", () => {
+  it("dedo em peça lançada: segurar 300 ms dá o aviso e o quadro não anda no resto do gesto", () => {
     vi.useFakeTimers({ now: 0 });
     montar();
     ponteiro(peca("k3"), "pointerdown", 100, 100, DEDO);
     act(() => { vi.advanceTimersByTime(300); });
-    expect(pecas.aoAvisar).toHaveBeenCalledWith("lacrada");
+    expect(pecas.aoAvisar).toHaveBeenCalledWith("lancada");
     ponteiro(peca("k3"), "pointermove", 300, 100, DEDO);
     expect(vista()).toEqual({ zoom: 1, x: 0, y: 0 });
   });
@@ -743,5 +755,114 @@ describe("Mural — arrastar a peça: auto-scroll, roda e desempenho", () => {
     ponteiro(peca(), "pointermove", 600, 200);
     ponteiro(peca(), "pointerup", 600, 200);
     expect(m.rendersPeca).toBe(antes);
+  });
+});
+
+// ═════════════ Task 16E: soltar FORA dos blocos — no painel = sem lançamento; na faixa = sem subcoleção e sem lançamento ═════════════
+// A zona mais interna sob o ponteiro decide: bloco (`data-mural-bloco`) › painel (`data-mural-zona` = chave do "Sem lançamento" do painel) › faixa (`data-mural-zona` = chave do "Sem lançamento" do
+// painel "Sem subcoleção"). O quadro só entrega a CHAVE; quem diz se serve é `pecas.destinoValido(chave, pecaId)`. Zona sem destino válido não faz nada e NÃO cai para a de fora.
+describe("Mural — soltar fora dos blocos: o painel e a faixa também recebem a peça (Task 16E)", () => {
+  const PAINEL = FAIXAS[0].paineis[0];
+  const CHAVE_PAINEL = chaveSemLancamento(PAINEL.chave);                          // "sub:s1:sem-lancamento": sem lançamento NA subcoleção
+  const CHAVE_FAIXA = chaveSemLancamento(chavePainel(FAIXAS[0].chave, null));      // "faixa:id:c1:sem-lancamento": sem subcoleção e sem lançamento NA coleção
+  const painelEl = () => container!.querySelector(`[data-mural-tipo="painel"][data-mural-ancora="${PAINEL.chave}"]`) as HTMLElement;
+  const faixaEl = () => container!.querySelector('[data-mural-tipo="faixa"]') as HTMLElement;
+  const tituloDoPainel = () => painelEl().querySelector("h3") as HTMLElement;
+  const tituloDaFaixa = () => faixaEl().querySelector("h2") as HTMLElement;
+
+  beforeEach(() => {
+    const validos = new Set([...BLOCOS.map((b) => b.chave), CHAVE_PAINEL, CHAVE_FAIXA]);
+    pecas.destinoValido.mockReset().mockImplementation((k: string) => validos.has(k));
+  });
+
+  it("o painel e a faixa levam a zona de soltura (a chave do 'Sem lançamento' deles); o bloco segue só com data-mural-bloco", () => {
+    montar();
+    expect(CHAVE_PAINEL).toBe("sub:s1:sem-lancamento");
+    expect(CHAVE_FAIXA).toBe("faixa:id:c1:sem-lancamento");
+    expect(painelEl().getAttribute("data-mural-zona")).toBe(CHAVE_PAINEL);
+    expect(faixaEl().getAttribute("data-mural-zona")).toBe(CHAVE_FAIXA);
+    expect(bloco(0).getAttribute("data-mural-zona")).toBeNull();
+    expect(painelEl().className).toContain("data-[mural-destino=true]:ring-primary");   // a moldura azul também no painel…
+    expect(faixaEl().className).toContain("data-[mural-destino=true]:ring-primary");    // …e na faixa
+  });
+
+  it("sobre o painel, fora dos blocos: a moldura azul vai para o PAINEL e soltar pede aoSoltar(peça, chave do 'sem lançamento' do painel)", () => {
+    montar();
+    sob.el = tituloDoPainel();
+    ponteiro(peca(), "pointerdown", 100, 100);
+    ponteiro(peca(), "pointermove", 160, 130);
+    expect(painelEl().getAttribute("data-mural-destino")).toBe("true");
+    expect(faixaEl().getAttribute("data-mural-destino")).toBeNull();
+    expect(bloco(0).getAttribute("data-mural-destino")).toBeNull();
+    expect(bloco(1).getAttribute("data-mural-destino")).toBeNull();
+    ponteiro(peca(), "pointerup", 160, 130);
+    expect(pecas.aoSoltar).toHaveBeenCalledTimes(1);
+    expect(pecas.aoSoltar).toHaveBeenCalledWith("k1", CHAVE_PAINEL);
+    expect(marcados("data-mural-destino")).toBe(0);
+    expect(sombra().children.length).toBe(0);
+  });
+
+  it("sobre a faixa, fora dos painéis (o nome da coleção): a moldura vai para a FAIXA e soltar pede aoSoltar(peça, chave do 'sem lançamento' do 'Sem subcoleção')", () => {
+    montar();
+    sob.el = tituloDaFaixa();
+    ponteiro(peca(), "pointerdown", 100, 100);
+    ponteiro(peca(), "pointermove", 160, 130);
+    expect(faixaEl().getAttribute("data-mural-destino")).toBe("true");
+    expect(painelEl().getAttribute("data-mural-destino")).toBeNull();
+    ponteiro(peca(), "pointerup", 160, 130);
+    expect(pecas.aoSoltar).toHaveBeenCalledWith("k1", CHAVE_FAIXA);
+    expect(marcados("data-mural-destino")).toBe(0);
+  });
+
+  it("a zona mais interna decide: o bloco vale mais que o painel, e o painel mais que a faixa; a moldura acompanha o ponteiro de uma zona para outra", () => {
+    montar();
+    ponteiro(peca(), "pointerdown", 100, 100);
+    sob.el = tituloDaFaixa();
+    ponteiro(peca(), "pointermove", 160, 130);
+    expect(faixaEl().getAttribute("data-mural-destino")).toBe("true");
+    sob.el = tituloDoPainel();
+    ponteiro(peca(), "pointermove", 170, 130);
+    expect(faixaEl().getAttribute("data-mural-destino")).toBeNull();
+    expect(painelEl().getAttribute("data-mural-destino")).toBe("true");
+    sob.el = cabecalho(1);
+    ponteiro(peca(), "pointermove", 180, 130);
+    expect(painelEl().getAttribute("data-mural-destino")).toBeNull();
+    expect(bloco(1).getAttribute("data-mural-destino")).toBe("true");
+    expect(marcados("data-mural-destino")).toBe(1);
+    ponteiro(peca(), "pointerup", 180, 130);
+    expect(pecas.aoSoltar).toHaveBeenCalledWith("k1", BLOCOS[1].chave);
+  });
+
+  it("zona SEM destino válido (destinoValido false) não faz nada e NÃO cai para a zona de fora: sem moldura, sem pedido, o clique é engolido", () => {
+    montar();
+    pecas.destinoValido.mockImplementation((k: string) => k === CHAVE_FAIXA);   // só a faixa serve; o painel não
+    sob.el = tituloDoPainel();
+    ponteiro(peca(), "pointerdown", 100, 100);
+    ponteiro(peca(), "pointermove", 160, 130);
+    expect(marcados("data-mural-destino")).toBe(0);
+    ponteiro(peca(), "pointerup", 160, 130);
+    expect(pecas.aoSoltar).not.toHaveBeenCalled();
+    clicar(peca());
+    expect(aberturas).toEqual([]);
+  });
+
+  it("o quadro pergunta `destinoValido(chave, idDaPeca)`: quem sabe se o destino é o lugar de hoje da peça é quem decide (2º argumento)", () => {
+    montar();
+    sob.el = tituloDoPainel();
+    ponteiro(peca("k2"), "pointerdown", 100, 100);
+    ponteiro(peca("k2"), "pointermove", 160, 130);
+    expect(pecas.destinoValido).toHaveBeenCalledWith(CHAVE_PAINEL, "k2");
+    ponteiro(peca("k2"), "pointerup", 160, 130);
+  });
+
+  it("peça já sem lançamento solta no painel dela: destinoValido(…) false = destino igual à origem, nenhuma moldura e nada é pedido", () => {
+    montar();
+    pecas.destinoValido.mockImplementation((k: string, id?: string) => !(k === CHAVE_PAINEL && id === "k1"));   // "k1 já está aí"
+    sob.el = tituloDoPainel();
+    ponteiro(peca(), "pointerdown", 100, 100);
+    ponteiro(peca(), "pointermove", 160, 130);
+    expect(marcados("data-mural-destino")).toBe(0);
+    ponteiro(peca(), "pointerup", 160, 130);
+    expect(pecas.aoSoltar).not.toHaveBeenCalled();
   });
 });

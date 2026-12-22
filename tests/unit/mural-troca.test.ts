@@ -1,10 +1,11 @@
 // Mural — Task 15: a parte PURA do pedido de troca de lançamento (`src/lib/mural/troca.ts`). Desenho § 5.3 e § 6.4; plano D31.
-// O que se trava aqui: quem pode sair do lugar (`pegaDaPeca`, a mesma regra do formulário e do arrasto da Task 15B), quais blocos podem RECEBER a peça
-// (`destinosDeTroca`: só o bloco `normal` de coleção cadastrada, em painel cadastrado ou "Sem subcoleção"), a comparação com o lugar de hoje (`mesmoLugar`, igual à
-// do servidor: coleção pelo id, subcoleção e lançamento aparados) e a leitura da linha de `mural_pedidos_troca` (`pedidoDaLinha`).
+// O que se trava aqui: quem pode sair do lugar (`pegaDaPeca`, a mesma regra do formulário e do arrasto da Task 15B; Task 16E: a LACRADA sai do lugar, o LANÇAMENTO REAL — marca de lançada ou data real — não),
+// quais lugares podem RECEBER a peça (`destinosDeTroca`: o bloco `normal` de coleção cadastrada, em painel cadastrado ou "Sem subcoleção" e, Task 16E, o "Sem lançamento" de cada subcoleção cadastrada
+// e o "Sem subcoleção · Sem lançamento" de cada coleção cadastrada, mesmo sem peça lá), a comparação com o lugar de hoje (`mesmoLugar`, igual à do servidor: coleção pelo id, subcoleção e lançamento
+// aparados) e a leitura da linha de `mural_pedidos_troca` (`pedidoDaLinha`).
 import { describe, it, expect } from "vitest";
 import { LANCAMENTOS_PADRAO } from "@/lib/lancamentos-opcoes";
-import { organizarMural } from "@/lib/mural/organizar";
+import { chavePainel, chaveSemLancamento, organizarMural } from "@/lib/mural/organizar";
 import { dataHoraBrLocal } from "@/lib/mural/formatar";
 import {
   AVISO_PEGA, AVISO_SEM_DATA_NO_DESTINO, SEM_RESULTADOS, SEM_RESULTADOS_POR_MODELO, destinosDeTroca, lugarDoPedido, mensagemDecisao, mesmoLugar, mudaColecao, pedidoDaLinha, pedidosPorModelo, pegaDaPeca, resultadosDoQuadro,
@@ -23,23 +24,30 @@ const painel = (chave: string, tipo: PainelMural["tipo"], subcolecaoId: string |
 });
 
 describe("pegaDaPeca", () => {
-  it("lancada vence lacrada, que vence pendente", () => {
-    expect(pegaDaPeca({ lacrado: true, lancado: true }, true)).toBe("lancada");
-    expect(pegaDaPeca({ lacrado: true, lancado: false }, true)).toBe("lacrada");
-    expect(pegaDaPeca({ lacrado: false, lancado: false }, true)).toBe("pendente");
-    expect(pegaDaPeca({ lacrado: false, lancado: false }, false)).toBe("livre");
+  const pega = (over: { lancado?: boolean; dataLancamentoReal?: string | null }, pendente: boolean) => pegaDaPeca({ lancado: false, dataLancamentoReal: null, ...over }, pendente);
+
+  it("a LACRADA não bloqueia mais (Task 16E, dono: 'lacrado não tem a ver'): só lançada e pedido pendente travam; lançada vence pendente", () => {
+    expect(pegaDaPeca({ lacrado: true, lancado: false, dataLancamentoReal: null } as never, false)).toBe("livre");
+    expect(pegaDaPeca({ lacrado: true, lancado: false, dataLancamentoReal: null } as never, true)).toBe("pendente");
+    expect(pega({ lancado: true }, true)).toBe("lancada");
+    expect(pega({}, true)).toBe("pendente");
+    expect(pega({}, false)).toBe("livre");
   });
 
-  it("lançada sem lacre também é 'lancada'; só lacrada sem pedido é 'lacrada'", () => {
-    expect(pegaDaPeca({ lacrado: false, lancado: true }, false)).toBe("lancada");
-    expect(pegaDaPeca({ lacrado: true, lancado: false }, false)).toBe("lacrada");
+  it("o LANÇAMENTO REAL bloqueia: a marca de lançada OU a data real do lançamento preenchida (data só de espaços não conta)", () => {
+    expect(pega({ lancado: true }, false)).toBe("lancada");
+    expect(pega({ dataLancamentoReal: "2026-03-10" }, false)).toBe("lancada");
+    expect(pega({ dataLancamentoReal: "2026-03-10" }, true)).toBe("lancada");   // vence o pedido pendente
+    expect(pega({ dataLancamentoReal: "   " }, false)).toBe("livre");
+    expect(pega({ dataLancamentoReal: "" }, false)).toBe("livre");
+    expect(pega({ dataLancamentoReal: null }, false)).toBe("livre");
+    expect(pegaDaPeca({ lancado: false } as never, false)).toBe("livre");       // card de antes (sem o campo): não decide como lançada
   });
 
-  it("os avisos fixos (um por motivo; 'livre' não tem aviso)", () => {
+  it("os avisos fixos (um por motivo; 'livre' não tem aviso; lacrada não tem mais)", () => {
     expect(AVISO_PEGA.lancada).toBe("Peça já lançada: não dá para trocar de lançamento.");
-    expect(AVISO_PEGA.lacrada).toBe("Peça lacrada: reabra o lacrado antes de pedir a troca de lançamento.");
     expect(AVISO_PEGA.pendente).toBe("Esta peça já tem um pedido de troca esperando aprovação.");
-    expect(Object.keys(AVISO_PEGA).sort()).toEqual(["lacrada", "lancada", "pendente"]);
+    expect(Object.keys(AVISO_PEGA).sort()).toEqual(["lancada", "pendente"]);
   });
 });
 
@@ -60,13 +68,65 @@ describe("destinosDeTroca", () => {
     { chave: "txt:Verão", colecaoId: null, nome: "Verão", paineis: [painel("faixa:txt:Verão", "sem_subcolecao", null, "Sem subcoleção", [bloco("faixa:txt:Verão:lanc:1", "1", "normal")])] },
   ];
 
-  it("só bloco normal de coleção cadastrada, em painel cadastrado ou 'Sem subcoleção' (nunca texto, não cadastrada, sem lançamento nem fora da lista)", () => {
+  it("os lançamentos numerados: só o bloco normal de coleção cadastrada, em painel cadastrado ou 'Sem subcoleção' (nunca texto, não cadastrada nem fora da lista) — e, DEPOIS deles, o 'Sem lançamento' de cada painel (Task 16E)", () => {
     const mapa = destinosDeTroca(faixas);
-    expect([...mapa.keys()]).toEqual(["sub:sA:lanc:1", "faixa:id:c1:lanc:1"]);
+    expect([...mapa.keys()]).toEqual(["sub:sA:lanc:1", "sub:sA:sem-lancamento", "faixa:id:c1:lanc:1", "faixa:id:c1:sem-lancamento"]);
     expect(mapa.get("sub:sA:lanc:1")).toMatchObject({
       blocoChave: "sub:sA:lanc:1", colecaoId: "c1", colecao: "FALL 27", subcolecaoId: "sA", subcolecao: "A", semana: "1", titulo: "Lançamento 1", data: "2026-02-18",
     });
     expect(mapa.get("faixa:id:c1:lanc:1")).toMatchObject({ colecaoId: "c1", subcolecaoId: null, subcolecao: null, semana: "1", data: null });
+  });
+
+  it("'Sem lançamento' da subcoleção cadastrada: a peça fica NA subcoleção, sem lançamento (semana nula, título fixo, sem data); a chave é a do bloco 'sem lançamento' do painel", () => {
+    expect(destinosDeTroca(faixas).get("sub:sA:sem-lancamento")).toEqual<DestinoTroca>({
+      blocoChave: "sub:sA:sem-lancamento", colecaoId: "c1", colecao: "FALL 27", subcolecaoId: "sA", subcolecao: "A", semana: null, titulo: "Sem lançamento", data: null,
+    });
+  });
+
+  it("'Sem subcoleção · Sem lançamento' da coleção: a peça fica na coleção, sem subcoleção e sem lançamento (a chave é a do bloco 'sem lançamento' do painel 'Sem subcoleção')", () => {
+    expect(destinosDeTroca(faixas).get("faixa:id:c1:sem-lancamento")).toEqual<DestinoTroca>({
+      blocoChave: "faixa:id:c1:sem-lancamento", colecaoId: "c1", colecao: "FALL 27", subcolecaoId: null, subcolecao: null, semana: null, titulo: "Sem lançamento", data: null,
+    });
+  });
+
+  it("TODA coleção cadastrada e TODA subcoleção cadastrada têm destino sem lançamento, mesmo sem peça lá (acaba a limitação D31): painel vazio, faixa sem o painel 'Sem subcoleção'", () => {
+    const mapa = destinosDeTroca([
+      { chave: "id:c1", colecaoId: "c1", nome: "FALL 27", paineis: [painel("sub:sA", "cadastrada", "sA", "A", []), painel("sub:sB", "cadastrada", "sB", "B", [bloco("sub:sB:lanc:2", "2", "normal")])] },
+      { chave: "id:c2", colecaoId: "c2", nome: "SPRING 27", paineis: [] },
+    ]);
+    expect([...mapa.keys()]).toEqual(["sub:sA:sem-lancamento", "sub:sB:lanc:2", "sub:sB:sem-lancamento", "faixa:id:c1:sem-lancamento", "faixa:id:c2:sem-lancamento"]);
+    expect(mapa.get("faixa:id:c2:sem-lancamento")).toMatchObject({ colecaoId: "c2", colecao: "SPRING 27", subcolecaoId: null, subcolecao: null, semana: null });
+    expect(mapa.get("sub:sA:sem-lancamento")).toMatchObject({ subcolecaoId: "sA", subcolecao: "A", semana: null });
+  });
+
+  it("o painel 'Sem subcoleção' existente NÃO duplica o destino da coleção (um só 'Sem subcoleção · Sem lançamento' por coleção); a chave é a da faixa", () => {
+    const mapa = destinosDeTroca([
+      { chave: "id:c1", colecaoId: "c1", nome: "FALL 27", paineis: [painel("faixa:id:c1", "sem_subcolecao", null, "Sem subcoleção", [bloco("faixa:id:c1:sem-lancamento", null, "sem_lancamento")])] },
+    ]);
+    expect([...mapa.keys()]).toEqual(["faixa:id:c1:sem-lancamento"]);
+  });
+
+  it("painel não cadastrado, coleção só em texto e bloco fora da lista NÃO ganham destino sem lançamento (soltar ali não faz nada)", () => {
+    const mapa = destinosDeTroca([
+      { chave: "id:c1", colecaoId: "c1", nome: "FALL 27", paineis: [painel("solta:id:c1:X", "nao_cadastrada", null, "X", [bloco("solta:id:c1:X:lanc:1", "1", "normal"), bloco("solta:id:c1:X:sem-lancamento", null, "sem_lancamento")])] },
+      { chave: "txt:Verão", colecaoId: null, nome: "Verão", paineis: [painel("faixa:txt:Verão", "sem_subcolecao", null, "Sem subcoleção", [bloco("faixa:txt:Verão:sem-lancamento", null, "sem_lancamento")])] },
+    ]);
+    expect([...mapa.keys()]).toEqual(["faixa:id:c1:sem-lancamento"]);   // só o da coleção cadastrada
+  });
+
+  it("chaveSemLancamento: a MESMA chave que o `organizarMural` dá ao bloco 'Sem lançamento' do painel (a tela e o quadro falam a mesma língua)", () => {
+    expect(chaveSemLancamento("sub:sA")).toBe("sub:sA:sem-lancamento");
+    expect(chaveSemLancamento(chavePainel("id:c1", null))).toBe("faixa:id:c1:sem-lancamento");
+    const col = { chave: "id:c1", id: "c1", nome: "FALL 27", tipo: "poder_venda" as const, semanasSoltas: [], datasSoltas: {}, anoMesCadastro: null };
+    const card: MuralCard = {
+      id: "k", nome: "k", ref: "k", origem: "interno", versao: 1, colecaoChave: "id:c1", subcolecao: null, semana: null, artigoTecido1: null,
+      reprovado: false, lacrado: false, lacradoEm: null, lancado: false, dataLancamento: null, dataLancamentoReal: null,
+      dataDesenhoTecnico: null, dataAprovacao: null, dataPiloto1: null, statusDesenvolvimento: null, statusEtapaPl: null, fontesFoto: {}, fotosReferencia: [],
+    };
+    const faixasReais = organizarMural({ colecoes: [col], subcolecoes: [], cards: [card], vagas: [], artigos: {}, lancamentos: [...LANCAMENTOS_PADRAO], mostrarReprovados: false });
+    const semLanc = faixasReais[0].paineis[0].blocos.find((b) => b.tipo === "sem_lancamento")!;
+    expect(semLanc.chave).toBe(chaveSemLancamento(faixasReais[0].paineis[0].chave));
+    expect(destinosDeTroca(faixasReais).has(semLanc.chave)).toBe(true);   // soltar sobre o bloco 'Sem lançamento' do quadro é destino válido
   });
 
   it("sem faixas, sem destino", () => {
@@ -74,10 +134,10 @@ describe("destinosDeTroca", () => {
   });
 
   it("lançamento legado fora de ^[1-9][0-9]{0,8}$ (\"A\", \"02\", \"1.5\", \"0\", 10 dígitos) NÃO é destino: o servidor o recusaria sempre", () => {
-    const so = (semana: string) => destinosDeTroca([{
+    const so = (semana: string) => [...destinosDeTroca([{
       chave: "id:c1", colecaoId: "c1", nome: "FALL 27",
       paineis: [painel("faixa:id:c1", "sem_subcolecao", null, "Sem subcoleção", [bloco("b", semana, "normal")])],
-    }]).size;
+    }]).values()].filter((d) => d.semana !== null).length;   // só os numerados: o "Sem lançamento" da coleção existe sempre
     for (const ruim of ["A", "02", "1.5", "0", "1234567890", "-1", "1a", " 1"]) expect(so(ruim), `semana ${JSON.stringify(ruim)}`).toBe(0);
     for (const boa of ["1", "9", "10", "123456789"]) expect(so(boa), `semana ${JSON.stringify(boa)}`).toBe(1);
   });
@@ -87,7 +147,7 @@ describe("destinosDeTroca", () => {
       chave: "id:c1", colecaoId: "c1", nome: "FALL 27",
       paineis: [painel("sub:sA", "cadastrada", "sA", "A", [bloco("sub:sA:lanc:A", "A", "normal"), bloco("sub:sA:lanc:2", "2", "normal"), bloco("sub:sA:lanc:02", "02", "normal")])],
     }]);
-    expect([...mapa.keys()]).toEqual(["sub:sA:lanc:2"]);
+    expect([...mapa.keys()]).toEqual(["sub:sA:lanc:2", "sub:sA:sem-lancamento", "faixa:id:c1:sem-lancamento"]);   // os numerados válidos e os 2 "sem lançamento"
   });
 
   it("as chaves de bloco de um quadro montado por organizarMural nao se repetem entre faixas e paineis (2 coleções, mesma subcoleção 'A', mesmo lançamento '1')", () => {
@@ -96,7 +156,7 @@ describe("destinosDeTroca", () => {
     const card = (id: string, chave: string): MuralCard => ({
       id, nome: id, ref: id, origem: "interno", versao: 1, colecaoChave: chave, subcolecao: "A", semana: "1", artigoTecido1: null,
       reprovado: false, lacrado: false, lacradoEm: null, lancado: false, dataLancamento: null, dataLancamentoReal: null,
-      dataDesenhoTecnico: null, dataAprovacao: null, dataPiloto1: null, fontesFoto: {}, fotosReferencia: [],
+      dataDesenhoTecnico: null, dataAprovacao: null, dataPiloto1: null, statusDesenvolvimento: null, statusEtapaPl: null, fontesFoto: {}, fotosReferencia: [],
     });
     const e: EntradaMural = {
       colecoes: [col("c1", "FALL 27"), col("c2", "SPRING 27")], subcolecoes: [sub("s1", "c1"), sub("s2", "c2")],
@@ -109,7 +169,10 @@ describe("destinosDeTroca", () => {
 
     const mapa = destinosDeTroca(montadas);
     const normais = montadas.flatMap((f) => f.paineis.filter((p) => p.tipo !== "nao_cadastrada").flatMap((p) => p.blocos.filter((b) => b.tipo === "normal")));
-    expect(mapa.size).toBe(normais.length);
+    for (const b of normais) expect(mapa.has(b.chave), b.chave).toBe(true);
+    // + 1 "Sem lançamento" por subcoleção cadastrada (2) + 1 "Sem subcoleção · Sem lançamento" por coleção (2)
+    expect(mapa.size).toBe(normais.length + 4);
+    expect(new Set([...mapa.values()].map((d) => `${d.colecaoId}|${d.subcolecaoId}|${d.semana}`)).size).toBe(mapa.size);   // nenhum destino repetido
     // cada destino aponta para a coleção da faixa onde o bloco está (nunca a de outra faixa com a mesma subcoleção/lançamento)
     for (const f of montadas) for (const p of f.paineis) for (const b of p.blocos) {
       const d = mapa.get(b.chave);
@@ -135,6 +198,16 @@ describe("mesmoLugar", () => {
   it("apara os dois lados (o servidor usa btrim) e é sensível a maiúsculas, como o servidor", () => {
     expect(mesmoLugar(lugar("id:c1", "  A ", " 1 "), d)).toBe(true);
     expect(mesmoLugar(lugar("id:c1", "a", "1"), d)).toBe(false);
+  });
+
+  it("'Sem lançamento' (semana nula) é o lançamento vazio, nulo ou só de espaços do card; o card COM lançamento não está lá", () => {
+    const semLanc: DestinoTroca = { ...d, semana: null, titulo: "Sem lançamento" };
+    expect(mesmoLugar(lugar("id:c1", "A", null), semLanc)).toBe(true);
+    expect(mesmoLugar(lugar("id:c1", "A", ""), semLanc)).toBe(true);
+    expect(mesmoLugar(lugar("id:c1", "A", "  "), semLanc)).toBe(true);
+    expect(mesmoLugar(lugar("id:c1", "A", "1"), semLanc)).toBe(false);
+    expect(mesmoLugar(lugar("id:c1", "B", null), semLanc)).toBe(false);
+    expect(mesmoLugar(lugar("id:c1", null, null), { ...semLanc, subcolecaoId: null, subcolecao: null })).toBe(true);   // coleção, sem subcoleção, sem lançamento = o mesmo lugar
   });
 
   it("'Sem subcoleção' é a subcoleção vazia, nula ou só de espaços do card", () => {
@@ -248,6 +321,14 @@ describe("lugarDoPedido / mudaColecao — o 'de → para' do pedido", () => {
     expect(lugarDoPedido(lugar, L, false)).toBe("Fall 1 · Lançamento 1");
     expect(lugarDoPedido({ colecao: null, subcolecao: null, semana: null }, L)).toBe("Sem subcoleção · Sem lançamento");
     expect(lugarDoPedido({ colecao: "FALL 27", subcolecao: null, semana: "  " }, L)).toBe("FALL 27 · Sem subcoleção · Sem lançamento");
+  });
+
+  it("destino 'Sem lançamento' e/ou 'Sem subcoleção' (Task 16E): o cartão do pedido e a aba Aprovações escrevem os textos fixos, com e sem a coleção", () => {
+    expect(lugarDoPedido({ colecao: "FALL 27", subcolecao: "Fall 1", semana: null }, L)).toBe("FALL 27 · Fall 1 · Sem lançamento");
+    expect(lugarDoPedido({ colecao: "FALL 27", subcolecao: null, semana: null }, L)).toBe("FALL 27 · Sem subcoleção · Sem lançamento");
+    expect(lugarDoPedido({ colecao: "FALL 27", subcolecao: null, semana: null }, L, false)).toBe("Sem subcoleção · Sem lançamento");
+    expect(pedidoDaLinha({ id: "p", modelo_id: "k", status: "pendente", para_colecao_id: "c1", para_colecao_nome: "FALL 27", para_subcolecao_id: null, para_subcolecao_nome: null, para_semana: null }).para)
+      .toEqual({ colecaoId: "c1", colecao: "FALL 27", subcolecaoId: null, subcolecao: null, semana: null });   // a linha do banco com o destino vazio lê sem erro
   });
 
   it("o nome do lançamento vem da lista da loja (órfão aparece pelo número)", () => {

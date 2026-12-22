@@ -45,7 +45,7 @@ import { pedidoDaLinha, type PedidoTroca } from "./troca";
  */
 export const COLUNAS_MURAL =
   "id, nome, ref, ref_auto, origem, colecao, colecao_id, colecoes(nome), subcolecao, semana, versao, status_planejamento, status_desenvolvimento, " +
-  "lacrado, lacrado_em, lancado, data_lancamento, data_lancamento_real, data_desenho_tecnico, data_aprovacao, data_piloto1, " +
+  "status_etapa_pl, lacrado, lacrado_em, lancado, data_lancamento, data_lancamento_real, data_desenho_tecnico, data_aprovacao, data_piloto1, " +
   "fotos_modelo, croqui_url, desenho_tecnico_url, fotos_referencia, modelo_tecidos(artigo_id, numero, tipo)";
 
 /**
@@ -84,7 +84,7 @@ export type LinhaModeloMural = {
   id: string; nome: string; ref: string | null; ref_auto: string | null; origem: string | null;
   colecao: string | null; colecao_id: string | null; colecoes?: unknown;
   subcolecao: string | null; semana: string | null; versao: number | null;
-  status_planejamento: string | null; status_desenvolvimento: string | null;
+  status_planejamento: string | null; status_desenvolvimento: string | null; status_etapa_pl: string | null;
   lacrado: boolean | null; lacrado_em: string | null; lancado: boolean | null;
   data_lancamento: string | null; data_lancamento_real: string | null;
   data_desenho_tecnico: string | null; data_aprovacao: string | null; data_piloto1: string | null;
@@ -258,6 +258,8 @@ function montarCard(m: LinhaModeloMural, chave: string): MuralCard {
     colecaoChave: chave, subcolecao: m.subcolecao ?? null, semana: txt(m.semana),
     artigoTecido1: artigoTecido1DoEmbed(m.modelo_tecidos),
     reprovado: ehReprovado(m),
+    // as etapas vão CRUAS (a tela dá o nome que a loja usa: `useMuralEtapas`); vazio = sem etapa
+    statusDesenvolvimento: txt(m.status_desenvolvimento), statusEtapaPl: txt(m.status_etapa_pl),
     lacrado: m.lacrado === true, lacradoEm: m.lacrado_em ?? null, lancado: m.lancado === true,
     dataLancamento: m.data_lancamento ?? null, dataLancamentoReal: m.data_lancamento_real ?? null,
     dataDesenhoTecnico: m.data_desenho_tecnico ?? null, dataAprovacao: m.data_aprovacao ?? null, dataPiloto1: m.data_piloto1 ?? null,

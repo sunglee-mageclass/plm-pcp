@@ -1000,9 +1000,10 @@ export function textoLancamentoEmUso(n: number | null): string {
 }
 // Mural em Estilo & Engenharia (Parte 3; migrations 20261231960000 e 20261231950000): prefixos ASCII das RPCs `mural_pedir_troca`/`mural_cancelar_troca`/`mural_decidir_troca` e das de adesivo, fotos e aparência (P0001, e 42501 para
 // `mural_sem_permissao_autor`) → texto PT. Casa pelo começo do texto e SÓ no código do banco certo (um `P0001` nunca ganha o texto do 42501, nem o contrário); código que não é do Mural = null.
-// Os 3 avisos da peça (`lacrado`, `lancado`, `pendente_existe`) são os MESMOS da área do painel (`AVISO_PEGA`): a tela e o servidor falam igual.
+// Os 2 avisos da peça (`lancado`, `pendente_existe`) são os MESMOS da área do painel (`AVISO_PEGA`): a tela e o servidor falam igual. A peça lacrada deixou de bloquear (Task 16E; migration 980000): o servidor nem
+// levanta mais `mural_troca_lacrado`, mas o texto fica (literal, já não é um `AVISO_PEGA`) caso um cliente velho o receba.
 export const MENSAGENS_MURAL_P0001: Record<string, string> = {
-  mural_troca_lacrado: AVISO_PEGA.lacrada,
+  mural_troca_lacrado: "Peça lacrada: reabra o lacrado antes de pedir a troca de lançamento.",
   mural_troca_lancado: AVISO_PEGA.lancada,
   mural_troca_pendente_existe: AVISO_PEGA.pendente,
   mural_troca_integracao: "Esta peça já foi enviada à Integração. Desfaça o envio antes de pedir a troca.",
@@ -1010,7 +1011,8 @@ export const MENSAGENS_MURAL_P0001: Record<string, string> = {
   mural_troca_destino_invalido: "O lançamento de destino não existe mais. Peça a troca de novo.",
   mural_troca_destino_igual: "A peça já está nesse lançamento.",
   mural_troca_ja_decidida: "Este pedido já foi decidido ou cancelado. Atualize o Mural.",
-  mural_troca_motivo_obrigatorio: "Escreva o motivo da recusa.",
+  // serve a quem PEDE e a quem RECUSA (o motivo é obrigatório nos dois; Task 16E): não fala "da recusa"
+  mural_troca_motivo_obrigatorio: "Escreva o motivo.",
   // Confirmar o resultado (20261231970000): pendente ou cancelado não tem resultado a confirmar (a tela só oferece o botão com o resultado à mostra: é o quadro velho).
   mural_troca_sem_resultado: "Este pedido ainda não tem resultado para confirmar.",
   // Adesivos, fotos de referência e aparência (20261231950000). `mural_adesivo_invalido`, `mural_referencia_invalida` e `mural_aparencia_invalida` chegam com o detalhe depois dos dois pontos (`: posicao`, `: colecao`…):

@@ -1,14 +1,17 @@
 /**
  * Mural em Estilo & Engenharia — o PEDIDO DE TROCA de lançamento (Parte 3), parte PURA. Desenho § 5.3 e § 6.4; plano D31.
  * Trocar uma peça de lançamento NÃO muda o card na hora: abre um pedido (`mural_pedidos_troca`) que a equipe aprova ou recusa. Aqui só há regra de tela, sem React e sem Supabase:
- *  · `pegaDaPeca` — a peça pode sair do lugar? Vale para o formulário do painel (Task 15) e para o arrasto da peça (Task 15B): lançada › lacrada › com pedido › livre;
- *  · `destinosDeTroca` — quais blocos do quadro podem RECEBER a peça (D31). A chave do bloco nunca é lida como texto: o mapa chave → destino é a única ponte;
- *  · `mesmoLugar` — o destino é onde a peça já está? (a mesma comparação que o servidor faz: coleção pelo id, subcoleção e lançamento aparados);
+ *  · `pegaDaPeca` — a peça pode sair do lugar? Vale para o formulário do painel (Task 15) e para o arrasto da peça (Task 15B): lançada › com pedido › livre. A LACRADA sai do lugar como qualquer outra
+ *    (Task 16E, dono: "lacrado não tem a ver"); o que trava é o LANÇAMENTO REAL: a marca de lançada (`lancado`) ou a data real do lançamento preenchida;
+ *  · `destinosDeTroca` — quais lugares do quadro podem RECEBER a peça (D31): cada bloco de lançamento `normal`; e (Task 16E) o "Sem lançamento" de cada subcoleção cadastrada e o "Sem subcoleção · Sem lançamento"
+ *    de cada coleção cadastrada, mesmo sem peça lá — são onde cai a peça solta no painel ou na faixa, fora dos blocos. A chave do destino nunca é lida como texto: o mapa chave → destino é a única ponte;
+ *  · `mesmoLugar` — o destino é onde a peça já está? (a mesma comparação que o servidor faz: coleção pelo id, subcoleção e lançamento aparados; sem lançamento = vazio);
  *  · `pedidoDaLinha`/`pedidosPorModelo` — a linha de `mural_pedidos_troca` como `PedidoTroca`, e o índice por card; `resultadosPorModelo` — TODOS os resultados ainda não confirmados de cada card, do mais recente ao mais antigo (painel da peça); `resultadosDoQuadro` — o resultado mais recente de cada card (cor da peça); `resultadosDoUsuarioPrimeiro` — a ordem dos blocos do painel;
- *  · `lugarDoPedido`/`mudaColecao`/`mensagemDecisao` — o texto "de → para" do pedido (painel da peça e aba Aprovações) e o toast de quem aprova ou recusa (Task 16).
- * Nenhuma regra daqui decide nada sozinha: o servidor é a autoridade (`mural_pedir_troca` recusa lacrada, lançada, na Integração, destino igual e destino inexistente).
+ *  · `lugarDoPedido`/`mudaColecao`/`mensagemDecisao` — o texto "de → para" do pedido (painel da peça e aba Aprovações; destino vazio = "Sem subcoleção"/"Sem lançamento") e o toast de quem aprova ou recusa (Task 16).
+ * Nenhuma regra daqui decide nada sozinha: o servidor é a autoridade (`mural_pedir_troca` recusa lançada (marca ou data real), na Integração, sem motivo, destino igual e destino inexistente).
  */
 import { nomeLancamento, type LancamentoOpcao } from "@/lib/lancamentos-opcoes";
+import { NOME_SEM_LANCAMENTO, chavePainel, chaveSemLancamento } from "./organizar";
 import type { FaixaMural, MuralCard } from "./tipos";
 
 export type StatusPedidoTroca = "pendente" | "aprovado" | "recusado" | "cancelado";
@@ -32,26 +35,30 @@ export type PedidoTroca = {
   vistoEm: string | null; vistoPorNome: string | null;
 };
 
-/** Um bloco de lançamento que pode receber peça. */
+/**
+ * Um lugar do quadro que pode receber peça. `semana` nula = "Sem lançamento" (título fixo, sem data): a subcoleção ou a coleção sem lançamento. `subcolecaoId`/`subcolecao` nulos = "Sem subcoleção".
+ * `blocoChave` é a chave do destino (a do bloco de lançamento, ou a do bloco "Sem lançamento" do painel — que é também a do painel e, no "Sem subcoleção", a da faixa).
+ */
 export type DestinoTroca = {
   blocoChave: string; colecaoId: string; colecao: string; subcolecaoId: string | null; subcolecao: string | null;
-  semana: string; titulo: string; data: string | null;
+  semana: string | null; titulo: string; data: string | null;
 };
 
-/** A peça pode sair do lugar? `livre` = pode; os outros três dizem por que não (um aviso cada, `AVISO_PEGA`). */
-export type Pega = "livre" | "lacrada" | "lancada" | "pendente";
+/** A peça pode sair do lugar? `livre` = pode; os outros dois dizem por que não (um aviso cada, `AVISO_PEGA`). */
+export type Pega = "livre" | "lancada" | "pendente";
 
-/** Precedência: lançada › lacrada › com pedido pendente › livre. */
-export function pegaDaPeca(card: Pick<MuralCard, "lacrado" | "lancado">, pendente: boolean): Pega {
-  if (card.lancado) return "lancada";
-  if (card.lacrado) return "lacrada";
+/**
+ * Precedência: lançada › com pedido pendente › livre. "Lançada" = o LANÇAMENTO REAL existe: a marca `lancado` OU a data real do lançamento preenchida (texto só de espaços não conta). A lacrada NÃO trava
+ * (Task 16E): lacrar fecha a grade, e a troca não toca nem a grade nem a quantidade.
+ */
+export function pegaDaPeca(card: Pick<MuralCard, "lancado" | "dataLancamentoReal">, pendente: boolean): Pega {
+  if (card.lancado || (card.dataLancamentoReal ?? "").trim() !== "") return "lancada";
   if (pendente) return "pendente";
   return "livre";
 }
 
 export const AVISO_PEGA: Record<Exclude<Pega, "livre">, string> = {
   lancada: "Peça já lançada: não dá para trocar de lançamento.",
-  lacrada: "Peça lacrada: reabra o lacrado antes de pedir a troca de lançamento.",
   pendente: "Esta peça já tem um pedido de troca esperando aprovação.",
 };
 
@@ -59,28 +66,40 @@ export const AVISO_PEGA: Record<Exclude<Pega, "livre">, string> = {
 const SEMANA_ACEITA = /^[1-9][0-9]{0,8}$/;
 
 /**
- * Os blocos que podem receber uma peça (D31), na ordem do quadro (faixa › painel › bloco), indexados pela `chave` do bloco. Entra o bloco `normal` (tem `semana`) de faixa com `colecaoId`,
- * em painel `cadastrada` (id e nome da subcoleção) ou `sem_subcolecao` (os dois nulos). Ficam FORA: faixa só em texto (sem id não há destino), painel `nao_cadastrada` (tem `subcolecaoId`
- * nulo igual ao "Sem subcoleção" e mandaria a peça para lá calada), blocos `sem_lancamento` e `fora_da_lista` e o bloco `normal` cuja `semana` o servidor não aceita (legado "A", "02", "1.5":
- * `mural_pedir_troca` exige `^[1-9][0-9]{0,8}$` e recusaria SEMPRE com um texto que manda tentar de novo em vão).
+ * Os lugares que podem receber uma peça (D31), indexados pela chave do destino, na ordem do quadro (faixa › painel › bloco). Entram, em faixa com `colecaoId`:
+ *  · cada bloco `normal` (tem `semana`) de painel `cadastrada` (id e nome da subcoleção) ou `sem_subcolecao` (os dois nulos);
+ *  · (Task 16E) DEPOIS dos blocos de cada painel assim, o "Sem lançamento" dele (`semana` nula): é onde cai a peça solta no painel, fora dos blocos — e o painel vazio, sem peça, também o tem;
+ *  · (Task 16E) no fim da faixa, o "Sem subcoleção · Sem lançamento" da coleção (o mesmo do painel "Sem subcoleção", se ele existe, sem repetir): onde cai a peça solta na faixa, fora dos painéis.
+ * Ficam FORA: faixa só em texto (sem id não há destino), painel `nao_cadastrada` (tem `subcolecaoId` nulo igual ao "Sem subcoleção" e mandaria a peça para lá calada), blocos `fora_da_lista` e o bloco `normal`
+ * cuja `semana` o servidor não aceita (legado "A", "02", "1.5": `mural_pedir_troca` exige `^[1-9][0-9]{0,8}$` e recusaria SEMPRE com um texto que manda tentar de novo em vão).
+ * O bloco "Sem lançamento" que o quadro desenha tem a mesma chave do destino do painel (`chaveSemLancamento`): soltar sobre ele é soltar no destino.
  */
 export function destinosDeTroca(faixas: readonly FaixaMural[]): Map<string, DestinoTroca> {
   const mapa = new Map<string, DestinoTroca>();
   for (const faixa of faixas) {
     if (!faixa.colecaoId) continue;
+    const colecaoId = faixa.colecaoId;
+    const semLancamento = (painelChave: string, subcolecaoId: string | null, subcolecao: string | null): void => {
+      const chave = chaveSemLancamento(painelChave);
+      if (mapa.has(chave)) return;
+      mapa.set(chave, { blocoChave: chave, colecaoId, colecao: faixa.nome, subcolecaoId, subcolecao, semana: null, titulo: NOME_SEM_LANCAMENTO, data: null });
+    };
     for (const painel of faixa.paineis) {
       const cadastrada = painel.tipo === "cadastrada";
       if (!cadastrada && painel.tipo !== "sem_subcolecao") continue;
       if (cadastrada && !painel.subcolecaoId) continue;
+      const subcolecaoId = cadastrada ? painel.subcolecaoId : null;
+      const subcolecao = cadastrada ? painel.nome : null;
       for (const bloco of painel.blocos) {
         if (bloco.tipo !== "normal" || !bloco.semana || !SEMANA_ACEITA.test(bloco.semana)) continue;
         mapa.set(bloco.chave, {
-          blocoChave: bloco.chave, colecaoId: faixa.colecaoId, colecao: faixa.nome,
-          subcolecaoId: cadastrada ? painel.subcolecaoId : null, subcolecao: cadastrada ? painel.nome : null,
+          blocoChave: bloco.chave, colecaoId, colecao: faixa.nome, subcolecaoId, subcolecao,
           semana: bloco.semana, titulo: bloco.titulo, data: bloco.data,
         });
       }
+      semLancamento(painel.chave, subcolecaoId, subcolecao);
     }
+    semLancamento(chavePainel(faixa.chave, null), null, null);
   }
   return mapa;
 }

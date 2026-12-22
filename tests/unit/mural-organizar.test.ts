@@ -14,6 +14,7 @@ function card(o: Partial<MuralCard> & { id: string }): MuralCard {
     reprovado: false, lacrado: false, lacradoEm: null, lancado: false,
     dataLancamento: null, dataLancamentoReal: null,
     dataDesenhoTecnico: null, dataAprovacao: null, dataPiloto1: null,
+    statusDesenvolvimento: null, statusEtapaPl: null,
     fontesFoto: {}, fotosReferencia: [],
     ...o,
   };

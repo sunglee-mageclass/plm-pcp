@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 // Mural — Task 15B: o que acontece DEPOIS de soltar a peça sobre outro lançamento — o `MuralTrocaDialog` (pedir a troca) e a ligação na página (`MuralPage` › `AbaQuadro`).
 // Complementa `mural-arrasto-quadro.test.ts` (o gesto) e `mural-troca-tela.test.ts` (o formulário do painel). Molde: o do segundo (happy-dom, `createElement`, sem testing-library).
+// Task 16E: o motivo é OBRIGATÓRIO (o botão só liga com texto), a peça LACRADA pede como qualquer outra, a data de lançamento REAL trava (como `lancado`), e soltar FORA de um lançamento vale: sobre o painel
+// da subcoleção = essa subcoleção sem lançamento; sobre a faixa da coleção = essa coleção sem subcoleção e sem lançamento; fora de qualquer faixa = nada.
 // ⚠️ O cliente do supabase é SEMPRE de mentira aqui (o `.env` aponta para produção): nenhum teste deste arquivo chega ao banco.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, createElement, type ReactElement, type ReactNode } from "react";
@@ -25,6 +27,7 @@ const m = vi.hoisted(() => ({
 vi.mock("@/hooks/useSignedUrl", () => ({ useSignedUrl: (path: string | null | undefined, bucket?: string) => (path ? `https://assinada/${bucket}/${path}` : null) }));
 vi.mock("@/hooks/useMuralDados", () => ({ useMuralDados: () => m.dados }));
 vi.mock("@/hooks/useMuralColecoes", () => ({ useMuralColecoes: () => m.colecoes }));
+vi.mock("@/hooks/useMuralEtapas", () => ({ useMuralEtapas: () => ({ etapas: null, carregando: false, erro: false, tentarDeNovo: () => {} }) }));   // Task 16E: a config das etapas da peça não é o assunto deste arquivo (o supabase de mentira daqui não a lê)
 vi.mock("@/hooks/useUiPrefs", () => ({ useUserPref: () => [m.pref.valor, () => {}] }));
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: { id: "u1" }, isTenantAdmin: false, isSuperAdmin: false, canView: () => true, canEdit: () => true, session: null, loading: false }),
@@ -65,13 +68,16 @@ function card(over: Partial<MuralCard> = {}): MuralCard {
   return {
     id: "k1", nome: "Blusa Lis", ref: "1234", origem: "interno", versao: 1, colecaoChave: "id:c1", subcolecao: "Fall 1", semana: "1", artigoTecido1: null,
     reprovado: false, lacrado: false, lacradoEm: null, lancado: false, dataLancamento: "2026-02-18", dataLancamentoReal: null,
-    dataDesenhoTecnico: null, dataAprovacao: null, dataPiloto1: null, fontesFoto: { fotos_modelo: ["loja/lis.jpg"] }, fotosReferencia: [], ...over,
+    dataDesenhoTecnico: null, dataAprovacao: null, dataPiloto1: null, statusDesenvolvimento: null, statusEtapaPl: null, fontesFoto: { fotos_modelo: ["loja/lis.jpg"] }, fotosReferencia: [], ...over,
   };
 }
 function entrada(cards: MuralCard[]): EntradaMural {
   return { colecoes: [COL1, COL2], subcolecoes: SUBS, cards, vagas: [], artigos: {}, lancamentos: [...LANCAMENTOS_PADRAO], mostrarReprovados: false };
 }
-const CARDS = [card(), card({ id: "k2", ref: "2000", semana: "2" }), card({ id: "k3", ref: "3000", lacrado: true }), card({ id: "k4", ref: "4000", lancado: true })];
+const CARDS = [
+  card(), card({ id: "k2", ref: "2000", semana: "2" }), card({ id: "k3", ref: "3000", lacrado: true }), card({ id: "k4", ref: "4000", lancado: true }),
+  card({ id: "k6", ref: "6000", dataLancamentoReal: "2026-02-20" }),
+];
 function carregou(cards: MuralCard[]): { faixas: FaixaMural[]; destinos: Map<string, DestinoTroca> } {
   const e = entrada(cards);
   const faixas = organizarMural(e);
@@ -125,6 +131,9 @@ const digitar = (el: HTMLTextAreaElement, valor: string) => {
   act(() => { set.call(el, valor); el.dispatchEvent(new Event("input", { bubbles: true })); });
 };
 const tick = () => act(async () => { await Promise.resolve(); await Promise.resolve(); });
+const motivoDoDialogo = () => dialogo()!.querySelector<HTMLTextAreaElement>("textarea")!;
+/** O motivo é obrigatório (Task 16E): quem pede escreve algum. */
+const escrever = (texto = "o cliente pediu") => digitar(motivoDoDialogo(), texto);
 /** O TanStack Query avisa os componentes num `setTimeout(0)`: o estado "enviando" só aparece depois de um tique de verdade. */
 const esperar = () => act(async () => { await new Promise((r) => setTimeout(r, 10)); });
 const sob = { el: null as Element | null };
@@ -178,10 +187,13 @@ describe("Mural — MuralTrocaDialog", () => {
     expect(texto).toContain("Blusa Lis");
     expect(dialogo()!.querySelector("[data-mural-troca-de]")!.textContent).toBe(`De: Fall 1 · Lançamento ${nomeLancamento(LANCAMENTOS_PADRAO, "1")}`);
     expect(dialogo()!.querySelector("[data-mural-troca-para]")!.textContent).toBe(`Para: Fall 1 · ${d.titulo} (18/03)`);
-    expect(texto).toContain("Motivo (opcional)");
+    expect(texto).toContain("Motivo");
+    expect(texto).not.toContain("(opcional)");   // o motivo é obrigatório (Task 16E)
     expect(dialogo()!.querySelector<HTMLTextAreaElement>("textarea")!.maxLength).toBe(500);
+    expect(dialogo()!.querySelector<HTMLTextAreaElement>("textarea")!.required).toBe(true);
     expect(botao("Cancelar")).not.toBeNull();
     expect(botao("Enviar pedido")).not.toBeNull();
+    expect(botao("Enviar pedido")!.disabled).toBe(true);   // sem motivo o botão nasce desligado
   });
 
   it("outra coleção: o de e o para levam o nome da coleção", () => {
@@ -199,6 +211,29 @@ describe("Mural — MuralTrocaDialog", () => {
     expect(dialogo()!.querySelector("[data-mural-troca-de]")!.textContent).toBe("De: Sem subcoleção · Sem lançamento");
   });
 
+  it("destino 'Sem lançamento' (semana nula): o para diz 'Sem lançamento' e o pedido leva _para_semana nulo", async () => {
+    const { destinos } = carregou(CARDS);
+    const d = destinos.get("sub:s1:sem-lancamento")!;
+    expect(d.semana).toBeNull();
+    abrirDialog(card(), d);
+    expect(dialogo()!.querySelector("[data-mural-troca-para]")!.textContent).toBe("Para: Fall 1 · Sem lançamento");
+    escrever();
+    act(() => { botao("Enviar pedido")!.click(); });
+    await tick();
+    expect(m.rpc).toHaveBeenCalledWith("mural_pedir_troca", { _modelo_id: "k1", _para_colecao_id: "c1", _para_subcolecao_id: "s1", _para_semana: null, _motivo: "o cliente pediu" });
+  });
+
+  it("destino 'Sem subcoleção · Sem lançamento' (a coleção): o para diz os dois e o pedido leva subcoleção e semana nulas", async () => {
+    const { destinos } = carregou(CARDS);
+    const d = destinos.get("faixa:id:c1:sem-lancamento")!;
+    abrirDialog(card(), d);
+    expect(dialogo()!.querySelector("[data-mural-troca-para]")!.textContent).toBe("Para: Sem subcoleção · Sem lançamento");
+    escrever();
+    act(() => { botao("Enviar pedido")!.click(); });
+    await tick();
+    expect(m.rpc).toHaveBeenCalledWith("mural_pedir_troca", { _modelo_id: "k1", _para_colecao_id: "c1", _para_subcolecao_id: null, _para_semana: null, _motivo: "o cliente pediu" });
+  });
+
   it("Enviar chama mural_pedir_troca com o destino do bloco e o motivo; sucesso = toast e fecha", async () => {
     const { destinos } = carregou(CARDS);
     const d = destinoDe(destinos, "FALL 27", "Fall 1", "2");
@@ -212,18 +247,49 @@ describe("Mural — MuralTrocaDialog", () => {
     expect(onFechar).toHaveBeenCalledTimes(1);
   });
 
-  it("o motivo é opcional: vai vazio quando não escreveu", async () => {
+  it("o motivo é OBRIGATÓRIO: vazio ou só espaços desliga o 'Enviar pedido' e nada é pedido; com texto liga", async () => {
     const { destinos } = carregou(CARDS);
     abrirDialog(card(), destinoDe(destinos, "FALL 27", "Fall 1", "2"));
+    expect(botao("Enviar pedido")!.disabled).toBe(true);
     act(() => { botao("Enviar pedido")!.click(); });
     await tick();
-    expect(m.rpc.mock.calls[0][1]).toMatchObject({ _motivo: "" });
+    expect(m.rpc).not.toHaveBeenCalled();
+    escrever("    ");
+    expect(botao("Enviar pedido")!.disabled).toBe(true);   // espaços não valem
+    act(() => { botao("Enviar pedido")!.click(); });
+    await tick();
+    expect(m.rpc).not.toHaveBeenCalled();
+    escrever("  porque sim  ");
+    expect(botao("Enviar pedido")!.disabled).toBe(false);
+    act(() => { botao("Enviar pedido")!.click(); });
+    await tick();
+    expect(m.rpc).toHaveBeenCalledTimes(1);
+    expect(m.rpc.mock.calls[0][1]).toMatchObject({ _motivo: "porque sim" });
+  });
+
+  it("apagar o texto desliga o botão de novo", () => {
+    const { destinos } = carregou(CARDS);
+    abrirDialog(card(), destinoDe(destinos, "FALL 27", "Fall 1", "2"));
+    escrever("algum motivo");
+    expect(botao("Enviar pedido")!.disabled).toBe(false);
+    escrever("");
+    expect(botao("Enviar pedido")!.disabled).toBe(true);
+  });
+
+  it("a peça LACRADA pede a troca como qualquer outra (Task 16E: só o lançamento real trava)", async () => {
+    const { destinos } = carregou(CARDS);
+    abrirDialog(card({ lacrado: true }), destinoDe(destinos, "FALL 27", "Fall 1", "2"));
+    escrever();
+    act(() => { botao("Enviar pedido")!.click(); });
+    await tick();
+    expect(m.rpc).toHaveBeenCalledWith("mural_pedir_troca", expect.objectContaining({ _modelo_id: "k1" }));
   });
 
   it("erro do servidor: toast em PT e o Dialog CONTINUA aberto (nada fecha)", async () => {
     m.rpc.mockResolvedValue({ data: null, error: { message: "mural_troca_integracao", code: "P0001" } });
     const { destinos } = carregou(CARDS);
     const onFechar = abrirDialog(card(), destinoDe(destinos, "FALL 27", "Fall 1", "2"));
+    escrever();
     act(() => { botao("Enviar pedido")!.click(); });
     await tick();
     expect(m.toast.error).toHaveBeenCalledWith("Esta peça já foi enviada à Integração. Desfaça o envio antes de pedir a troca.");
@@ -238,6 +304,7 @@ describe("Mural — MuralTrocaDialog", () => {
     m.rpc.mockReturnValue(new Promise((r) => { resolver = r; }));
     const { destinos } = carregou(CARDS);
     const onFechar = abrirDialog(card(), destinoDe(destinos, "FALL 27", "Fall 1", "2"));
+    escrever();
     act(() => { botao("Enviar pedido")!.click(); });
     act(() => { botao("Enviar pedido")!.click(); }); // duplo clique antes do render seguinte
     await esperar();
@@ -269,9 +336,10 @@ describe("Mural — soltar a peça sobre outro lançamento (página)", () => {
     expect(dialogo()).not.toBeNull();
     expect(dialogo()!.querySelector("[data-mural-troca-para]")!.textContent).toBe(`Para: Fall 1 · ${d.titulo} (18/03)`);
     expect(m.rpc).not.toHaveBeenCalled(); // soltar só ABRE o pedido: nada grava antes do Enviar
+    escrever();
     act(() => { botao("Enviar pedido")!.click(); });
     await tick();
-    expect(m.rpc).toHaveBeenCalledWith("mural_pedir_troca", { _modelo_id: "k1", _para_colecao_id: "c1", _para_subcolecao_id: "s1", _para_semana: "2", _motivo: "" });
+    expect(m.rpc).toHaveBeenCalledWith("mural_pedir_troca", { _modelo_id: "k1", _para_colecao_id: "c1", _para_subcolecao_id: "s1", _para_semana: "2", _motivo: "o cliente pediu" });
     expect(dialogo()).toBeNull(); // sucesso fecha
   });
 
@@ -298,19 +366,25 @@ describe("Mural — soltar a peça sobre outro lançamento (página)", () => {
     expect(m.rpc).not.toHaveBeenCalled();
   });
 
-  it("peça de origem 'Sem lançamento' (bloco fora da lista de destinos): soltar nele não abre o Dialog", () => {
+  it("o bloco 'Sem lançamento' é destino (Task 16E): soltar nele abre o Dialog 'Para: … Sem lançamento'; a peça que JÁ está nele não abre nada", () => {
     const { faixas, destinos } = carregou([...CARDS, card({ id: "k5", ref: "5000", semana: null })]);
     const semLanc = faixas.flatMap((f) => f.paineis.flatMap((p) => p.blocos)).find((b) => b.tipo === "sem_lancamento")!;
-    expect(destinos.has(semLanc.chave)).toBe(false);
+    expect(destinos.has(semLanc.chave)).toBe(true);   // antes (limitação D31) o bloco 'Sem lançamento' não era destino
     montarPagina();
     arrastar("k1", container!.querySelector(`[data-mural-bloco="${semLanc.chave}"] header`));
+    expect(dialogo()).not.toBeNull();
+    expect(dialogo()!.querySelector("[data-mural-troca-para]")!.textContent).toBe("Para: Fall 1 · Sem lançamento");
+    act(() => { botao("Cancelar")!.click(); });
+    arrastar("k5", container!.querySelector(`[data-mural-bloco="${semLanc.chave}"] header`));   // já está ali: mesmo lugar
     expect(dialogo()).toBeNull();
+    expect(m.rpc).not.toHaveBeenCalled();
   });
 
-  it("peça lacrada ou lançada: aviso (toast.info com id fixo), o quadro não anda e nada abre", () => {
+  it("peça LANÇADA (flag) ou com data de lançamento REAL: aviso (toast.info com id fixo), o quadro não anda e nada abre", () => {
     carregou(CARDS);
     montarPagina();
-    for (const id of ["k3", "k4"] as const) {
+    for (const id of ["k4", "k6"] as const) {
+      expect(peca(id).getAttribute("data-mural-pega"), id).toBe("lancada");
       const antes = x();
       ponteiro(peca(id), "pointerdown", 100, 100);
       ponteiro(peca(id), "pointermove", 160, 100);
@@ -319,9 +393,19 @@ describe("Mural — soltar a peça sobre outro lançamento (página)", () => {
       expect(x()).toBe(antes);
     }
     expect(m.toast.info).toHaveBeenCalledTimes(2);
-    expect(m.toast.info).toHaveBeenNthCalledWith(1, AVISO_PEGA.lacrada, { id: "mural-pega" });
+    expect(m.toast.info).toHaveBeenNthCalledWith(1, AVISO_PEGA.lancada, { id: "mural-pega" });
     expect(m.toast.info).toHaveBeenNthCalledWith(2, AVISO_PEGA.lancada, { id: "mural-pega" });
     expect(dialogo()).toBeNull();
+  });
+
+  it("peça LACRADA arrasta e pede como qualquer outra (Task 16E): pega 'livre', sem aviso, e soltar abre o Dialog", () => {
+    const { destinos } = carregou(CARDS);
+    montarPagina();
+    expect(peca("k3").getAttribute("data-mural-pega")).toBe("livre");
+    arrastar("k3", blocoDe(destinoDe(destinos, "FALL 27", "Fall 1", "2")).querySelector("header"));
+    expect(m.toast.info).not.toHaveBeenCalled();
+    expect(dialogo()).not.toBeNull();
+    expect(dialogo()!.textContent).toContain("3000");
   });
 
   it("peça com pedido pendente: aviso 'já tem um pedido'", () => {
@@ -369,5 +453,102 @@ describe("Mural — soltar a peça sobre outro lançamento (página)", () => {
     expect(dialogo()).toBeNull();
     arrastar("k1", blocoDe(d).querySelector("header"));
     expect(dialogo()!.querySelector<HTMLTextAreaElement>("textarea")!.value).toBe("");
+  });
+});
+
+// ═════════════════════════════ soltar FORA de um lançamento (Task 16E) ═════════════════════════════
+describe("Mural — soltar fora de um lançamento: painel = subcoleção sem lançamento; faixa = coleção sem subcoleção e sem lançamento (Task 16E)", () => {
+  const zona = (chave: string) => container!.querySelector<HTMLElement>(`[data-mural-zona="${chave}"]`)!;
+  const tituloDoPainel = (chave: string) => zona(chave).querySelector<HTMLElement>("h3")!;
+  const tituloDaFaixa = (chave: string) => zona(chave).querySelector<HTMLElement>("h2")!;
+  const para = () => dialogo()!.querySelector("[data-mural-troca-para]")!.textContent;
+
+  it("sobre o PAINEL da subcoleção, fora dos blocos: pede 'essa subcoleção, sem lançamento' (_para_semana nulo)", async () => {
+    carregou(CARDS);
+    montarPagina();
+    arrastar("k1", tituloDoPainel("sub:s1:sem-lancamento"));
+    expect(dialogo()).not.toBeNull();
+    expect(para()).toBe("Para: Fall 1 · Sem lançamento");
+    expect(dialogo()!.querySelector("[data-mural-troca-de]")!.textContent).toBe(`De: Fall 1 · Lançamento ${nomeLancamento(LANCAMENTOS_PADRAO, "1")}`);
+    expect(m.rpc).not.toHaveBeenCalled();   // soltar só abre o pedido
+    escrever();
+    act(() => { botao("Enviar pedido")!.click(); });
+    await tick();
+    expect(m.rpc).toHaveBeenCalledWith("mural_pedir_troca", { _modelo_id: "k1", _para_colecao_id: "c1", _para_subcolecao_id: "s1", _para_semana: null, _motivo: "o cliente pediu" });
+  });
+
+  it("sobre a FAIXA da coleção, fora dos painéis: pede 'essa coleção, sem subcoleção e sem lançamento' (_para_subcolecao_id e _para_semana nulos)", async () => {
+    carregou(CARDS);
+    montarPagina();
+    arrastar("k1", tituloDaFaixa("faixa:id:c1:sem-lancamento"));
+    expect(dialogo()).not.toBeNull();
+    expect(para()).toBe("Para: Sem subcoleção · Sem lançamento");
+    escrever();
+    act(() => { botao("Enviar pedido")!.click(); });
+    await tick();
+    expect(m.rpc).toHaveBeenCalledWith("mural_pedir_troca", { _modelo_id: "k1", _para_colecao_id: "c1", _para_subcolecao_id: null, _para_semana: null, _motivo: "o cliente pediu" });
+  });
+
+  it("a faixa de OUTRA coleção: o para leva o nome da coleção", () => {
+    carregou(CARDS);
+    montarPagina();
+    arrastar("k1", tituloDaFaixa("faixa:id:c2:sem-lancamento"));
+    expect(para()).toBe("Para: SPRING 27 · Sem subcoleção · Sem lançamento");
+  });
+
+  it("o painel de OUTRA coleção: a subcoleção dela, sem lançamento", () => {
+    carregou(CARDS);
+    montarPagina();
+    arrastar("k1", tituloDoPainel("sub:s3:sem-lancamento"));
+    expect(para()).toBe("Para: SPRING 27 · Spring 1 · Sem lançamento");
+  });
+
+  it("fora de qualquer faixa (o fundo do conteúdo, a janela, a página) NÃO abre nada", () => {
+    carregou(CARDS);
+    montarPagina();
+    arrastar("k1", conteudo());
+    expect(dialogo()).toBeNull();
+    arrastar("k1", container!.querySelector('[data-testid="mural-quadro"]'));
+    expect(dialogo()).toBeNull();
+    arrastar("k1", document.body);
+    expect(dialogo()).toBeNull();
+    expect(m.rpc).not.toHaveBeenCalled();
+  });
+
+  it("destino igual à origem não faz nada: peça já 'sem lançamento' solta no painel dela; peça 'sem subcoleção e sem lançamento' solta na faixa dela", () => {
+    carregou([...CARDS, card({ id: "k5", ref: "5000", semana: null }), card({ id: "k7", ref: "7000", subcolecao: null, semana: null })]);
+    montarPagina();
+    arrastar("k5", tituloDoPainel("sub:s1:sem-lancamento"));
+    expect(dialogo()).toBeNull();
+    arrastar("k7", tituloDaFaixa("faixa:id:c1:sem-lancamento"));
+    expect(dialogo()).toBeNull();
+    expect(m.rpc).not.toHaveBeenCalled();
+    // …mas a peça 'sem lançamento' solta na FAIXA muda de subcoleção (sai de Fall 1 para Sem subcoleção): pede
+    arrastar("k5", tituloDaFaixa("faixa:id:c1:sem-lancamento"));
+    expect(para()).toBe("Para: Sem subcoleção · Sem lançamento");
+  });
+
+  it("a moldura azul de destino vai para o painel (e depois para a faixa) enquanto a peça está na mão; no mesmo lugar da origem, nenhuma", () => {
+    carregou([...CARDS, card({ id: "k5", ref: "5000", semana: null })]);
+    montarPagina();
+    const marcado = () => container!.querySelectorAll('[data-mural-destino="true"]').length;
+    ponteiro(peca("k1"), "pointerdown", 100, 100);
+    sob.el = tituloDoPainel("sub:s1:sem-lancamento");
+    ponteiro(peca("k1"), "pointermove", 160, 130);
+    expect(zona("sub:s1:sem-lancamento").getAttribute("data-mural-destino")).toBe("true");
+    sob.el = tituloDaFaixa("faixa:id:c1:sem-lancamento");
+    ponteiro(peca("k1"), "pointermove", 170, 130);
+    expect(zona("sub:s1:sem-lancamento").getAttribute("data-mural-destino")).toBeNull();
+    expect(zona("faixa:id:c1:sem-lancamento").getAttribute("data-mural-destino")).toBe("true");
+    ponteiro(peca("k1"), "pointerup", 170, 130);
+    act(() => { botao("Cancelar")!.click(); });
+    expect(marcado()).toBe(0);
+    // a peça que já está 'sem lançamento' na subcoleção: o painel dela NÃO é destino (mesmo lugar) — nenhuma moldura
+    ponteiro(peca("k5"), "pointerdown", 100, 100);
+    sob.el = tituloDoPainel("sub:s1:sem-lancamento");
+    ponteiro(peca("k5"), "pointermove", 160, 130);
+    expect(marcado()).toBe(0);
+    ponteiro(peca("k5"), "pointerup", 160, 130);
+    expect(dialogo()).toBeNull();
   });
 });

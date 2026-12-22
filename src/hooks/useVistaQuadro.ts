@@ -43,15 +43,15 @@ type Pinca = { dist: number; cx: number; cy: number };
 
 /** O que o quadro pede a quem o usa para a peça poder ser arrastada. O objeto tem de ser ESTÁVEL (`useMemo`): o hook guarda numa ref e nunca refaz os ouvintes por ele. */
 export type PecasDoQuadro = {
-  /** A chave deste bloco de lançamento pode receber a peça? */
-  destinoValido(blocoChave: string): boolean;
+  /** Esta chave de destino (bloco de lançamento, painel ou faixa) pode receber ESTA peça? Quem responde também recusa o lugar onde ela já está. */
+  destinoValido(blocoChave: string, pecaId: string): boolean;
   /** Soltou a peça sobre um destino válido (≠ o de origem): abre o pedido de troca. */
   aoSoltar(pecaId: string, blocoChave: string): void;
-  /** Tentou pegar uma peça que não sai do lugar (lacrada, lançada ou com pedido). */
+  /** Tentou pegar uma peça que não sai do lugar (lançada ou com pedido). */
   aoAvisar(pega: Exclude<Pega, "livre">): void;
 };
 
-const PEGAS: readonly Pega[] = ["livre", "lacrada", "lancada", "pendente"];
+const PEGAS: readonly Pega[] = ["livre", "lancada", "pendente"];
 /** O que se tira do clone da peça: nada da sombra pode ser "a peça" (para o quadro, a marca da peça aberta, o foco, o leitor de tela). */
 const ATRIBUTOS_FORA_DO_CLONE = ["data-mural-peca", "data-mural-pega", "data-mural-arrastando", "data-selecionada", "title", "aria-label"];
 const noIntervalo = (n: number, min: number, max: number): number => (Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : min);
@@ -171,19 +171,29 @@ export function useVistaQuadro(chavePref: string, pecas?: PecasDoQuadro): VistaQ
     let ultimoQuadro: number | null = null;
     let teclaEscutada = false;
 
-    /** Chave do bloco de lançamento sob o ponto (coordenadas da janela); só vale se o elemento está dentro do quadro (soltar fora dele = nada). */
+    /**
+     * Chave do destino sob o ponto (coordenadas da janela); só vale se o elemento está dentro do quadro (soltar fora dele = nada). A zona MAIS INTERNA decide: o bloco de lançamento
+     * (`data-mural-bloco`), senão o painel da subcoleção ou a faixa da coleção (`data-mural-zona`; Task 16E). O mesmo lugar pode ter a mesma chave em mais de um elemento (o painel e o bloco
+     * "Sem lançamento" dele): por isso o ELEMENTO achado fica guardado (`zonaSob`) e é ele que ganha a moldura, nunca "o primeiro com esta chave".
+     */
+    let zonaSob: { chave: string; el: Element } | null = null;
     const blocoSob = (p: Ponto): string | null => {
+      zonaSob = null;
       const r = alvo.getBoundingClientRect();
       const el = document.elementFromPoint?.(p.x + r.left, p.y + r.top);
       if (!el || !alvo.contains(el)) return null;
-      return el.closest("[data-mural-bloco]")?.getAttribute("data-mural-bloco") ?? null;
+      const zona = el.closest("[data-mural-bloco], [data-mural-zona]");
+      const chave = zona?.getAttribute("data-mural-bloco") ?? zona?.getAttribute("data-mural-zona") ?? null;
+      if (zona && chave !== null) zonaSob = { chave, el: zona };
+      return chave;
     };
     const marcarDestino = (chave: string | null) => {
-      if (chave !== null && chave === destaque?.chave && destaque.el.isConnected) return;
+      if (chave !== null && chave === destaque?.chave && destaque.el.isConnected && destaque.el === zonaSob?.el) return;
       destaque?.el.removeAttribute("data-mural-destino");
       destaque = null;
       if (chave === null) return;
-      const el = Array.from(alvo.querySelectorAll("[data-mural-bloco]")).find((b) => b.getAttribute("data-mural-bloco") === chave);
+      // o elemento é o que `blocoSob` acabou de achar (a máquina do gesto o chama logo antes de cada `aoAndar`); sem ele, o 1º bloco com a chave
+      const el = zonaSob?.chave === chave ? zonaSob.el : Array.from(alvo.querySelectorAll("[data-mural-bloco]")).find((b) => b.getAttribute("data-mural-bloco") === chave);
       if (!el) return;
       el.setAttribute("data-mural-destino", "true");
       destaque = { chave, el };
@@ -217,7 +227,7 @@ export function useVistaQuadro(chavePref: string, pecas?: PecasDoQuadro): VistaQ
 
     const gesto = criarGestoPeca({
       blocoSob,
-      destinoValido: (k) => pecasRef.current?.destinoValido(k) ?? false,
+      destinoValido: (k, pecaId) => pecasRef.current?.destinoValido(k, pecaId) ?? false,
       aoPegar: (_pecaId, p) => {
         moveu = true; // houve arrasto de verdade: o clique que o navegador manda em seguida é engolido
         ultimoPonto = p;

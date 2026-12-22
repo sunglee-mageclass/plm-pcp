@@ -1,9 +1,12 @@
 // Mural — o PAINEL de uma subcoleção: nome + MÊS (das datas dos lançamentos) em cima, as fotos de referência dos cards, e os blocos de lançamento lado a lado.
 // Desenho § 5.2 item 2 e § 5.4. A âncora (`data-mural-ancora`) é a chave estável que adesivos e cursores das Partes 2 e 3 usam para "grudar" no painel.
+// ZONA DE SOLTURA (Task 16E): soltar a peça no painel, FORA dos blocos, é pedir a troca para esta subcoleção SEM lançamento. `data-mural-zona` = a chave do "Sem lançamento" do painel
+// (`chaveSemLancamento`); quem decide se ela serve é `destinosDeTroca` (painel de subcoleção só em texto não serve). A moldura azul do destino é posta direto no DOM pelo `useVistaQuadro`.
 import { useMemo } from "react";
 import { MuralBloco } from "@/components/mural/MuralBloco";
 import { MuralReferencias, referenciasDoPainel } from "@/components/mural/MuralReferencias";
 import { StatusBadge } from "@/components/shared/StatusBadge";
+import { chaveSemLancamento } from "@/lib/mural/organizar";
 import type { MuralCard, PainelMural } from "@/lib/mural/tipos";
 
 /** Todos os cards do painel, na ordem em que aparecem (lançamento › novidades/repetições › fila). */
@@ -17,7 +20,8 @@ export function MuralPainel({ painel, mostrarDatas, onAbrirPeca }: { painel: Pai
     <article
       data-mural-ancora={painel.chave}
       data-mural-tipo="painel"
-      className="flex w-max min-w-[24rem] flex-col gap-3 rounded-lg border bg-card p-4 text-card-foreground shadow-sm"
+      data-mural-zona={chaveSemLancamento(painel.chave)}
+      className="flex w-max min-w-[24rem] flex-col gap-3 rounded-lg border bg-card p-4 text-card-foreground shadow-sm data-[mural-destino=true]:bg-primary/5 data-[mural-destino=true]:ring-2 data-[mural-destino=true]:ring-primary"
     >
       <header className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <h3 className="font-display text-xl font-medium">{painel.nome}</h3>

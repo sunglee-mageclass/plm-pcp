@@ -38,6 +38,7 @@ vi.mock("@/hooks/useSignedUrl", () => ({
 }));
 vi.mock("@/hooks/useMuralDados", () => ({ useMuralDados: () => m.dados }));
 vi.mock("@/hooks/useMuralColecoes", () => ({ useMuralColecoes: () => m.colecoes }));
+vi.mock("@/hooks/useMuralEtapas", () => ({ useMuralEtapas: () => ({ etapas: null, carregando: false, erro: false, tentarDeNovo: () => {} }) }));   // Task 16E: a config das etapas da peça não é o assunto deste arquivo (o supabase de mentira daqui não a lê)
 // o contador de "Aprovações" no nome da aba (Task 16) lê os pedidos pendentes: aqui nada chega ao cliente do supabase (o `.env` aponta para produção)
 vi.mock("@/hooks/useMuralPedidos", () => ({ useMuralPedidos: () => ({ itens: undefined, carregando: false, erro: false, tentando: false, tentarDeNovo: () => {} }) }));
 vi.mock("@/hooks/useUiPrefs", () => ({ useUserPref: () => [m.pref.valor, () => {}] }));
@@ -84,7 +85,7 @@ function card(over: Partial<MuralCard> = {}): MuralCard {
   return {
     id: "k1", nome: "Blusa Lis", ref: "1234", origem: "interno", versao: 1, colecaoChave: "id:c1", subcolecao: "Fall 1", semana: "1", artigoTecido1: "a1",
     reprovado: false, lacrado: true, lacradoEm: LACRE, lancado: false, dataLancamento: "2026-02-18", dataLancamentoReal: null,
-    dataDesenhoTecnico: "2026-01-05", dataAprovacao: "2026-01-12", dataPiloto1: "2026-01-20", fontesFoto: { fotos_modelo: ["loja/lis.jpg"] }, fotosReferencia: [], ...over,
+    dataDesenhoTecnico: "2026-01-05", dataAprovacao: "2026-01-12", dataPiloto1: "2026-01-20", statusDesenvolvimento: null, statusEtapaPl: null, fontesFoto: { fotos_modelo: ["loja/lis.jpg"] }, fotosReferencia: [], ...over,
   };
 }
 function entrada(cards: MuralCard[]): EntradaMural {

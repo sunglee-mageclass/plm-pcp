@@ -32,6 +32,7 @@ vi.mock("@/hooks/useMuralDados", () => ({
   useMuralDados: (filtro: unknown, reprovados: boolean, vista?: unknown) => { m.chamadasDados.push([filtro, reprovados, vista]); return m.dados; },
 }));
 vi.mock("@/hooks/useMuralColecoes", () => ({ useMuralColecoes: () => m.colecoes }));
+vi.mock("@/hooks/useMuralEtapas", () => ({ useMuralEtapas: () => ({ etapas: null, carregando: false, erro: false, tentarDeNovo: () => {} }) }));   // Task 16E: a config das etapas da peça não é o assunto deste arquivo (o supabase de mentira daqui não a lê)
 // o contador de "Aprovações" no nome da aba (Task 16) lê os pedidos pendentes: aqui nada chega ao cliente do supabase (o `.env` aponta para produção)
 vi.mock("@/hooks/useMuralPedidos", () => ({ useMuralPedidos: () => ({ itens: undefined, carregando: false, erro: false, tentando: false, tentarDeNovo: () => {} }) }));
 vi.mock("@/hooks/useUiPrefs", () => ({
@@ -83,7 +84,7 @@ function card(over: Partial<MuralCard> = {}): MuralCard {
   return {
     id: "k1", nome: "Blusa Lis", ref: "1234", origem: "interno", versao: 1, colecaoChave: "id:c1", subcolecao: "Fall 1", semana: "1", artigoTecido1: "a1",
     reprovado: false, lacrado: false, lacradoEm: null, lancado: false, dataLancamento: "2026-02-18", dataLancamentoReal: null,
-    dataDesenhoTecnico: null, dataAprovacao: null, dataPiloto1: null, fontesFoto: { fotos_modelo: ["loja/lis.jpg"] }, fotosReferencia: [], ...over,
+    dataDesenhoTecnico: null, dataAprovacao: null, dataPiloto1: null, statusDesenvolvimento: null, statusEtapaPl: null, fontesFoto: { fotos_modelo: ["loja/lis.jpg"] }, fotosReferencia: [], ...over,
   };
 }
 function entrada(cards: MuralCard[], over: Partial<EntradaMural> = {}): EntradaMural {
@@ -309,7 +310,7 @@ describe("Mural — peça: datas e selos", () => {
     const abertos: string[] = [];
     montar(createElement(MuralPeca, { card: card(), mostrarDatas: true, pendente: true, onAbrir: (c: MuralCard) => abertos.push(c.id) }));
     const botao = container!.querySelector("button[data-mural-peca]") as HTMLButtonElement;
-    expect(botao.className).toContain("border-warning");
+    expect(botao.className).toContain("border-mural-pedido");
     expect(botao.className).not.toContain("border-destructive");
     act(() => { botao.click(); });
     expect(abertos).toEqual(["k1"]);
@@ -319,7 +320,7 @@ describe("Mural — peça: datas e selos", () => {
     montar(createElement(MuralPeca, { card: card(), mostrarDatas: true }));
     const botao = container!.querySelector("button[data-mural-peca]") as HTMLButtonElement;
     expect(botao.className).toContain("border-border");
-    expect(botao.className).not.toMatch(/border-(warning|destructive|success)\b/);
+    expect(botao.className).not.toMatch(/border-(mural-pedido|destructive|success)\b/);
   });
 
   it("resultado não confirmado: recusado = vermelho, aprovado = verde (a peça sozinha, por prop); pendente vence o resultado", () => {
@@ -328,7 +329,7 @@ describe("Mural — peça: datas e selos", () => {
     act(() => { root!.render(createElement(MuralPeca, { card: card(), mostrarDatas: true, resultado: "aprovado" })); });
     expect((container!.querySelector("button[data-mural-peca]") as HTMLButtonElement).className).toContain("border-success");
     act(() => { root!.render(createElement(MuralPeca, { card: card(), mostrarDatas: true, resultado: "aprovado", pendente: true })); });
-    expect((container!.querySelector("button[data-mural-peca]") as HTMLButtonElement).className).toContain("border-warning");
+    expect((container!.querySelector("button[data-mural-peca]") as HTMLButtonElement).className).toContain("border-mural-pedido");
   });
 
   // Minor R3 (ui-padroes): o estado nunca é SÓ cor (vermelho × verde é o par pior para daltonismo): a dica da peça (`title`) diz o estado da troca e o lacre, e o leitor de tela também.

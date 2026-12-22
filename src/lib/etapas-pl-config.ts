@@ -67,6 +67,13 @@ export function fluxoEtapasPl(cfg: EtapasPlConfig): string[] {
   return boardEtapasPl(cfg).map((c) => c.key);
 }
 
+/** Coluna onde o card APARECE no quadro das Etapas PL: o status se ele é do fluxo, senão (nulo/órfão) a 1ª coluna. `null` = fluxo vazio.
+ *  Mora aqui (e o quadro `EtapasPlKanban` a reexporta) para quem só precisa do NOME da coluna — o Mural — não puxar o componente. */
+export function colunaEfetivaPl(status: string | null | undefined, fluxo: readonly string[]): string | null {
+  const s = String(status ?? "").trim();
+  return s && fluxo.includes(s) ? s : (fluxo[0] ?? null);
+}
+
 /** Requisitos PRÓPRIOS configurados na coluna (a herança da cascata é computada na derivação). */
 export function reqsDaColuna(cfg: EtapasPlConfig, key: string): string[] {
   return cfg.requisitos[normKey(key)] ?? [];

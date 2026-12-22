@@ -345,4 +345,12 @@ describe("realtime-invalidation-map: Onda 1 Task 2 (tabelas-filha das telas parc
     expect(matchesTable("modelos", ["mural-pedidos", "loja-1", "pendente"])).toBe(false);   // o card mudar não refaz a lista de pedidos (quem muda o lugar do card cancela o pedido, que é a tabela acima)
     expect(matchesTable("mural_pedidos_troca", ["mural-dados", "loja-1", ["c1"], []])).toBe(true);   // o quadro continua refazendo
   });
+
+  it("Mural (Task 16E): a ETAPA da peça ('Dev: …' / 'PL: …') acompanha ao vivo: o status do card refaz o quadro e o nome da coluna (Config da Loja) refaz `tenant-mural-etapas`", () => {
+    // o status do card (`status_desenvolvimento`/`status_etapa_pl`) mudar = `modelos` mudou: já refaz o quadro
+    expect(matchesTable("modelos", ["mural-dados", "loja-1", ["c1"], []])).toBe(true);
+    // o NOME da coluna e o módulo `etapas_pl` moram em `tenant_config`: a key da config das etapas começa por "tenant-"
+    expect(matchesTable("tenant_config", ["tenant-mural-etapas", "loja-1"])).toBe(true);
+    expect(matchesTable("modelos", ["tenant-mural-etapas", "loja-1"])).toBe(false);   // o card mudar não refaz a config (só o quadro)
+  });
 });

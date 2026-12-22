@@ -3,18 +3,21 @@
 // com o contorno amarelo. Quem pediu (ou o admin) cancela o pedido pendente.
 //  · O RESULTADO (Task 16C): aprovado ou recusado, a peça fica verde ou vermelha e este painel mostra "Troca aprovada/recusada", quem pediu, de → para, quem decidiu e quando e, na recusa, o MOTIVO, até
 //    quem pediu (ou o admin) clicar em "Confirmar" (`mural_confirmar_resultado_troca`). `MuralResultadoTroca` é exportado: o leitor também vê o bloco (só leitura, sem o botão).
-//    O bloco não depende de `pegaDaPeca` nem do pedido pendente: peça aprovada e depois lacrada ou lançada continua com o resultado à mostra (senão ficaria verde para sempre, sem como confirmar), e o
+//    O bloco não depende de `pegaDaPeca` nem do pedido pendente: peça aprovada e depois lançada continua com o resultado à mostra (senão ficaria verde para sempre, sem como confirmar), e o
 //    pedido novo de OUTRA pessoa não apaga o resultado de quem pediu antes (só a MESMA pessoa pedindo de novo o confirma sozinha). A cor da peça, sim, é a do pendente (pendente › resultado).
 //  · VÁRIOS resultados na mesma peça (rodada de correção 1): a Ana é recusada e não confirma; o Caio pede a mesma peça e é aprovado → são DOIS blocos, um por pedido (`key` = o pedido, cada um com a sua trava),
 //    primeiro os de quem está logado e depois os outros, do mais recente ao mais antigo (`resultadosDoUsuarioPrimeiro`); o botão Confirmar de cada bloco é só de quem pediu AQUELE pedido ou do admin.
 //    A cor da peça é a do resultado mais recente (`resultadosDoQuadro`).
 //  · O LEITOR (`MuralTrocaLeitura`) vê os mesmos blocos de resultado e o do pedido esperando (`PedidoPendenteTroca`), tudo só leitura: sem Confirmar, sem Cancelar, sem a área de pedir.
-//  · As opções do formulário saem SÓ de `destinos` (`destinosDeTroca(faixas do quadro)`): as coleções que estão no quadro, as subcoleções cadastradas e "Sem subcoleção", os lançamentos
-//    `normal` de cada uma. Para mandar a peça a uma coleção fora do filtro, a pessoa a marca no filtro. A chave do bloco guardada no estado é só uma CHAVE: o destino sai sempre de `destinos.get()`
+//  · As opções do formulário saem SÓ de `destinos` (`destinosDeTroca(faixas do quadro)`): as coleções que estão no quadro, as subcoleções cadastradas e "Sem subcoleção" (as DUAS, de TODA coleção,
+//    mesmo vazias), os lançamentos `normal` de cada uma e, por último, "Sem lançamento" (Task 16E: a peça pode ficar na subcoleção/coleção sem lançamento; o servidor tira a data de lançamento).
+//    Para mandar a peça a uma coleção fora do filtro, a pessoa a marca no filtro. A chave do bloco guardada no estado é só uma CHAVE: o destino sai sempre de `destinos.get()`
 //    (se o quadro for relido e o bloco sumir, o botão desabilita; a chave nunca é lida como texto).
-//  · Peça lançada, lacrada ou com pedido (`pegaDaPeca`) mostra o aviso e NÃO o formulário. Com pedido pendente mostra também de → para, quem pediu e quando — e o Cancelar — MESMO
-//    se a peça foi lacrada depois do pedido (senão o pedido ficaria preso).
+//  · Peça lançada (flag `lancado` OU data de lançamento real preenchida) ou com pedido (`pegaDaPeca`) mostra o aviso e NÃO o formulário. A peça LACRADA troca como qualquer outra (Task 16E: só o
+//    lançamento real trava); o borda verde grossa dela continua no quadro. Com pedido pendente mostra também de → para, quem pediu e quando — e o Cancelar — MESMO
+//    se a peça foi lançada depois do pedido (senão o pedido ficaria preso).
 //  · Quem só vê o Planejamento nem monta esta área (`MuralPage` só passa o `rodape` a quem edita). Dentro do `fieldset` do painel, tudo o que grava é `<button>`/`<select>`/`<textarea>` de verdade.
+//  · O MOTIVO do pedido é OBRIGATÓRIO (Task 16E): o botão "Pedir troca" só vale com algum texto (espaços não contam); o servidor confere de novo (`mural_troca_motivo_obrigatorio`).
 //  · A Integração a tela não lê (D17): a recusa do servidor aparece no toast, em PT (`mensagemMural`).
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { CheckCircle2, XCircle } from "lucide-react";
@@ -86,6 +89,7 @@ function FormularioTroca({ card, destinos }: { card: MuralCard; destinos: Readon
   const destino = escolhido && escolhido.colecaoId === colecaoId && chaveSub(escolhido) === subKey ? escolhido : null;
   const igual = destino !== null && mesmoLugar(card, destino);
   const pedindo = pedirTroca.isPending;
+  const motivoOk = motivo.trim() !== "";   // o motivo é obrigatório (Task 16E): só espaços não vale
 
   function aoMudarColecao(id: string) {
     setColecaoId(id);
@@ -100,7 +104,7 @@ function FormularioTroca({ card, destinos }: { card: MuralCard; destinos: Readon
   }
 
   async function pedir() {
-    if (!destino || igual || pedindo) return;
+    if (!destino || igual || pedindo || !motivoOk) return;
     try {
       await pedirTroca.mutateAsync({ modeloId: card.id, colecaoId: destino.colecaoId, subcolecaoId: destino.subcolecaoId, semana: destino.semana, motivo: motivo.trim() });
       toast.success("Pedido de troca enviado para aprovação.");
@@ -143,10 +147,10 @@ function FormularioTroca({ card, destinos }: { card: MuralCard; destinos: Readon
         {igual && <p role="status" className="text-xs text-muted-foreground">A peça já está nesse lançamento.</p>}
       </div>
       <div className="flex flex-col gap-1.5">
-        <Label htmlFor="mural-troca-motivo">Motivo (opcional)</Label>
-        <Textarea id="mural-troca-motivo" rows={2} maxLength={MAX_MOTIVO} value={motivo} onChange={(e) => setMotivo(e.target.value)} disabled={pedindo} placeholder="Por que trocar de lançamento?" />
+        <Label htmlFor="mural-troca-motivo">Motivo</Label>
+        <Textarea id="mural-troca-motivo" rows={2} maxLength={MAX_MOTIVO} value={motivo} onChange={(e) => setMotivo(e.target.value)} disabled={pedindo} required aria-required="true" placeholder="Por que trocar de lançamento?" />
       </div>
-      <Button type="button" onClick={() => void pedir()} disabled={!destino || igual || pedindo} aria-busy={pedindo}>Pedir troca</Button>
+      <Button type="button" onClick={() => void pedir()} disabled={!destino || igual || pedindo || !motivoOk} aria-busy={pedindo}>Pedir troca</Button>
     </div>
   );
 }

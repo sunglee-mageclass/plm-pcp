@@ -5,6 +5,9 @@ import { describe, it, expect } from "vitest";
 import { TEXTOS_NAO_ENCONTRADO, mensagemErro, mensagemErroAoAprovar, mensagemMural } from "@/lib/erro-mensagem";
 import { AVISO_PEGA } from "@/lib/mural/troca";
 
+// A peça lacrada deixou de bloquear (Task 16E; migration 980000): o servidor nem levanta mais esse código, mas o texto fica caso um cliente velho o receba. NÃO é mais um `AVISO_PEGA`.
+const TEXTO_LACRADO = "Peça lacrada: reabra o lacrado antes de pedir a troca de lançamento.";
+
 const erro = (code: string, message: string) => ({ code, message });
 
 describe("mensagemMural", () => {
@@ -13,7 +16,7 @@ describe("mensagemMural", () => {
     expect(mensagemMural("P0001", "mural_troca_pendente_existe")).toBe("Esta peça já tem um pedido de troca esperando aprovação.");
     expect(mensagemMural("P0001", "mural_troca_card_mudou")).toBe("O card mudou desde o pedido. Peça a troca de novo.");
     expect(mensagemMural("P0001", "mural_troca_destino_invalido")).toBe("O lançamento de destino não existe mais. Peça a troca de novo.");
-    expect(mensagemMural("P0001", "mural_troca_lacrado")).toBe(AVISO_PEGA.lacrada);
+    expect(mensagemMural("P0001", "mural_troca_lacrado")).toBe(TEXTO_LACRADO);
     expect(mensagemMural("P0001", "mural_troca_lancado")).toBe(AVISO_PEGA.lancada);
     expect(mensagemMural("42501", "mural_sem_permissao_autor")).toBe("Só quem criou (ou um administrador) pode fazer isso.");
     expect(mensagemMural("P0001", "outro_erro")).toBeNull();
@@ -22,11 +25,11 @@ describe("mensagemMural", () => {
   it("os 3 códigos que o teste acima não fixa também têm texto", () => {
     expect(mensagemMural("P0001", "mural_troca_destino_igual")).toBe("A peça já está nesse lançamento.");
     expect(mensagemMural("P0001", "mural_troca_ja_decidida")).toBe("Este pedido já foi decidido ou cancelado. Atualize o Mural.");
-    expect(mensagemMural("P0001", "mural_troca_motivo_obrigatorio")).toBe("Escreva o motivo da recusa.");
+    expect(mensagemMural("P0001", "mural_troca_motivo_obrigatorio")).toBe("Escreva o motivo.");
   });
 
   it("casa pelo começo do texto (com ou sem detalhe depois), e só com o código certo do banco", () => {
-    expect(mensagemMural("P0001", "  mural_troca_lacrado: detalhe  ")).toBe(AVISO_PEGA.lacrada);
+    expect(mensagemMural("P0001", "  mural_troca_lacrado: detalhe  ")).toBe(TEXTO_LACRADO);
     expect(mensagemMural("P0001", "mural_troca_lacrado_outra_coisa")).toBeNull();   // prefixo de outro código: não é o mesmo código
     expect(mensagemMural("23505", "mural_troca_lacrado")).toBeNull();
     expect(mensagemMural("P0001", "mural_sem_permissao_autor")).toBeNull();         // o 42501 é do 42501
@@ -66,7 +69,7 @@ describe("mensagemMural — confirmar o resultado e a leitura de quem aprova (Ta
       expect(mensagemMural("P0001", codigo), codigo).not.toBe(texto);
     }
     expect(mensagemMural("P0001", "mural_troca_card_mudou")).toBe("O card mudou desde o pedido. Peça a troca de novo.");
-    expect(mensagemMural("P0001", "mural_troca_lacrado", "pedir")).toBe(AVISO_PEGA.lacrada);
+    expect(mensagemMural("P0001", "mural_troca_lacrado", "pedir")).toBe(TEXTO_LACRADO);
   });
 
   it("os outros códigos dizem o mesmo para os dois, e nenhum código estranho ganha texto", () => {
@@ -96,9 +99,11 @@ describe("mensagemMural — confirmar o resultado e a leitura de quem aprova (Ta
 
 describe("mensagemErro (Mural)", () => {
   it("mensagemErro usa mensagemMural e o P0002 do pedido tem texto", () => {
-    expect(mensagemErro(erro("P0001", "mural_troca_lacrado"))).toBe(AVISO_PEGA.lacrada);
+    expect(mensagemErro(erro("P0001", "mural_troca_lacrado"))).toBe(TEXTO_LACRADO);
     expect(mensagemErro(erro("P0001", "mural_troca_pendente_existe"))).toBe("Esta peça já tem um pedido de troca esperando aprovação.");
-    expect(mensagemErro(erro("P0001", "mural_troca_motivo_obrigatorio"))).toBe("Escreva o motivo da recusa.");
+    // o motivo agora é obrigatório TAMBÉM ao pedir (Task 16E): a frase serve a quem pede e a quem recusa (não fala "da recusa")
+    expect(mensagemErro(erro("P0001", "mural_troca_motivo_obrigatorio"))).toBe("Escreva o motivo.");
+    expect(mensagemErro(erro("P0001", "mural_troca_motivo_obrigatorio"))).not.toContain("recusa");
     // 42501 com texto PRÓPRIO: sem isso cairia no "Você não tem permissão" genérico e esconderia o motivo (só o autor ou o admin cancela)
     expect(mensagemErro(erro("42501", "mural_sem_permissao_autor"))).toBe("Só quem criou (ou um administrador) pode fazer isso.");
     expect(mensagemErro(erro("P0002", "nao_encontrado: mural_pedido"))).toBe("Este pedido de troca não existe mais. Atualize o Mural.");

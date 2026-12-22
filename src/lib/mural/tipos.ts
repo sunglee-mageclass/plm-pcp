@@ -26,6 +26,11 @@ export type MuralCard = {
   lacradoEm: string | null;
   dataLancamento: string | null; dataLancamentoReal: string | null;
   dataDesenhoTecnico: string | null; dataAprovacao: string | null; dataPiloto1: string | null;
+  /**
+   * Onde o card está nos kanbans (Task 16E; as linhas "Dev:" e "PL:" da peça): `status_desenvolvimento` = a CHAVE da coluna do kanban do Desenvolvimento e `status_etapa_pl` = a chave da etapa das
+   * Etapas PL, ambas CRUAS (texto aparado, nulo se vazio). Quem escreve o NOME que a loja dá à coluna é `@/lib/mural/etapas` (a config da loja não vem na peça).
+   */
+  statusDesenvolvimento: string | null; statusEtapaPl: string | null;
   fontesFoto: FontesFoto; fotosReferencia: string[];
 };
 

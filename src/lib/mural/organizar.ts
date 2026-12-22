@@ -37,7 +37,7 @@ const MESES = ["JANEIRO", "FEVEREIRO", "MARÇO", "ABRIL", "MAIO", "JUNHO", "JULH
 const ANO_MES = /^(\d{4})-(\d{2})(?:-|$|T)/;
 
 const NOME_SEM_SUBCOLECAO = "Sem subcoleção";
-const NOME_SEM_LANCAMENTO = "Sem lançamento";
+export const NOME_SEM_LANCAMENTO = "Sem lançamento";
 const NOME_SEM_TECIDO = "Sem tecido";
 const NOME_TECIDO_SEM_NOME = "Tecido sem nome";
 const NOME_COLECAO_SEM_NOME = "Coleção sem nome";
@@ -93,6 +93,11 @@ export function chavePainel(colecaoChave: string, subcolecaoId: string | null, n
   if (subcolecaoId) return `sub:${subcolecaoId}`;
   const nome = txt(nomeSolto);
   return nome ? `solta:${colecaoChave}:${nome}` : `faixa:${colecaoChave}`;
+}
+
+/** Chave estável do bloco "Sem lançamento" de um painel (a do bloco que `organizarMural` monta). A troca de lançamento (`destinosDeTroca`) e o quadro usam a MESMA: soltar a peça no painel, fora dos blocos, é soltá-la aí. */
+export function chaveSemLancamento(painelChave: string): string {
+  return `${painelChave}:sem-lancamento`;
 }
 
 // ───────────────────────────── montagem ─────────────────────────────
@@ -199,7 +204,7 @@ export function organizarMural(e: EntradaMural): FaixaMural[] {
   function montarBloco(
     acc: PainelAcc, semana: string | null, tipo: BlocoMural["tipo"], itens: Itens,
   ): BlocoMural {
-    const chave = semana ? `${acc.chave}:lanc:${semana}` : `${acc.chave}:sem-lancamento`;
+    const chave = semana ? `${acc.chave}:lanc:${semana}` : chaveSemLancamento(acc.chave);
     const grupo = (rep: boolean): GrupoMural => ({
       filas: montarFilas(
         `${chave}:${rep ? "repeticoes" : "novidades"}`,

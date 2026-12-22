@@ -8,7 +8,7 @@ import { supabase } from "@/integrations/supabase/client";
  * (a recusa quase sempre quer dizer "o quadro que a pessoa vê está velho"). A releitura NÃO é esperada (o aviso de sucesso não espera o quadro inteiro refazer).
  * O ERRO NÃO vira toast aqui: quem chama mostra `mensagemErro(e, "…")` (`@/lib/erro-mensagem`; os textos do Mural estão em `mensagemMural`).
  */
-export type PedirTrocaArgs = { modeloId: string; colecaoId: string; subcolecaoId: string | null; semana: string; motivo: string };
+export type PedirTrocaArgs = { modeloId: string; colecaoId: string; subcolecaoId: string | null; semana: string | null; motivo: string };
 export type CancelarTrocaArgs = { pedidoId: string };
 export type DecidirTrocaArgs = { pedidoId: string; aprovar: boolean; motivo: string };
 /** Quem pediu (ou o admin) confirma o RESULTADO da troca (aprovada ou recusada): a peça deixa de ficar verde ou vermelha. */

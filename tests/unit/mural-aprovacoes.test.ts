@@ -24,6 +24,7 @@ const m = vi.hoisted(() => ({
   consultas: [] as Array<{ tabela: string; select: string; filtros: Array<[string, unknown]>; ordens: Array<[string, boolean]> }>,
 }));
 
+vi.mock("@/hooks/useMuralEtapas", () => ({ useMuralEtapas: () => ({ etapas: null, carregando: false, erro: false, tentarDeNovo: () => {} }) }));   // Task 16E: a config das etapas da peça não é o assunto deste arquivo (o supabase de mentira daqui não a lê)
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
     user: m.auth.user, isTenantAdmin: false, isSuperAdmin: false, session: null, loading: false,
@@ -342,6 +343,20 @@ describe("Mural › Aprovações — o cartão do pedido", () => {
     expect(para("p1")).toBe("Fall 2 · Lançamento 1");
     expect(de("p2")).toBe("FALL 27 · Fall 1 · Lançamento 1");
     expect(para("p2")).toBe("SPRING 27 · Spring 1 · Lançamento 3");
+  });
+
+  it("destino vazio (Task 16E): sem lançamento = 'Sem lançamento'; sem subcoleção = 'Sem subcoleção' (nunca um espaço vazio nem 'null')", async () => {
+    m.tabelas = { mural_pedidos_troca: [
+      linha({ id: "p1", para_subcolecao_id: "s2", para_subcolecao_nome: "Fall 2", para_semana: null }),                                   // a subcoleção, sem lançamento
+      linha({ id: "p2", modelo_id: "k2", para_subcolecao_id: null, para_subcolecao_nome: null, para_semana: "", modelos: peca({ id: "k2", ref: "VC9" }) }),   // a coleção, sem subcoleção e sem lançamento
+      linha({ id: "p3", modelo_id: "k3", para_colecao_id: "c2", para_colecao_nome: "SPRING 27", para_subcolecao_id: null, para_subcolecao_nome: null, para_semana: null, modelos: peca({ id: "k3", ref: "VC8" }) }),
+    ] };
+    await abrirAba();
+    const para = (id: string) => cartao(id)!.querySelector("[data-mural-pedido-para]")!.textContent;
+    expect(para("p1")).toBe("Fall 2 · Sem lançamento");
+    expect(para("p2")).toBe("Sem subcoleção · Sem lançamento");
+    expect(para("p3")).toBe("SPRING 27 · Sem subcoleção · Sem lançamento");
+    for (const id of ["p1", "p2", "p3"]) expect(cartao(id)!.textContent, id).not.toMatch(/null|undefined/);
   });
 
   it("foto, REF, nome, versão, quem pediu, quando (hora local) e o motivo", async () => {

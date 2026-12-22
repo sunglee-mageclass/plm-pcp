@@ -3,7 +3,7 @@ import { ChevronRight } from "lucide-react";
 import { toast } from "sonner";
 import { ModoColunaBadge } from "@/components/admin/ModoColunaBadge";
 import { SegmentedTabs } from "@/components/dashboard/mobile";
-import { destinoDropPl, fluxoEtapasPl, type DestinoDropPl, type EtapasPlConfig } from "@/lib/etapas-pl-config";
+import { colunaEfetivaPl, destinoDropPl, fluxoEtapasPl, type DestinoDropPl, type EtapasPlConfig } from "@/lib/etapas-pl-config";
 import {
   ETAPA_PL_FILTRO_LANCADO, dropBloqueadoPl, etapaDoProduto, modoColunaPl, notaMoverPlPara, subtituloColunaPl,
   textoFaixaDropPl, toastDoMoverPl, type EtapaSeloPl,
@@ -26,11 +26,8 @@ const TERMINAL = { key: ETAPA_PL_FILTRO_LANCADO, label: "Finalizado", color: "va
 const COR_NEUTRA = "var(--muted-foreground)";
 const SEM_SATISFEITAS: Record<string, boolean> = {};
 
-/** Coluna onde o card APARECE: o status se ele é do fluxo, senão (nulo/órfão) a 1ª coluna. `null` = fluxo vazio. */
-export function colunaEfetivaPl(status: string | null | undefined, fluxo: string[]): string | null {
-  const s = String(status ?? "").trim();
-  return s && fluxo.includes(s) ? s : (fluxo[0] ?? null);
-}
+/** Coluna onde o card APARECE: o status se ele é do fluxo, senão (nulo/órfão) a 1ª coluna. `null` = fluxo vazio. Mora em `etapas-pl-config` (o Mural a usa sem puxar este componente); aqui só se reexporta. */
+export { colunaEfetivaPl };
 
 /** Distribuição por coluna (ordem de entrada preservada): lançado → terminal "Finalizado"; status órfão/nulo → 1ª coluna.
  *  Fluxo vazio: só os lançados aparecem (na terminal) — os demais ficam de fora (inércia). */

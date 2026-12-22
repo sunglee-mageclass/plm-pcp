@@ -3,14 +3,15 @@
  * Quem escuta os ponteiros é UM SÓ: o `useVistaQuadro` (D29). Ele pergunta a esta máquina "este aperto é meu?" e, se for, repassa os movimentos; a máquina responde com
  * as saídas visuais (`aoPegar`, `aoAndar`, `aoLargar`) e com o pedido (`aoSoltar`), que o hook liga ao DOM e à tela.
  *
- * Fases: `nada` → `espera` (apertou na peça, ainda não é arrasto nem clique) → `arrastando` (a peça está "na mão") ou `barrado` (a peça não sai do lugar: lacrada, lançada ou com pedido).
+ * Fases: `nada` → `espera` (apertou na peça, ainda não é arrasto nem clique) → `arrastando` (a peça está "na mão") ou `barrado` (a peça não sai do lugar: lançada ou com pedido; a lacrada sai, Task 16E).
  *  · MOUSE: depois de andar `LIMIAR_ARRASTO` px a peça livre é pega (e a barrada dá o aviso uma vez).
  *  · TOQUE: o dedo treme e arrastar o quadro é o gesto comum, então a peça só é pega SEGURANDO parado `SEGURAR_TOQUE_MS`; quem anda `LIMIAR_ARRASTO_TOQUE` px antes disso desiste
  *    do gesto da peça (`mover` devolve `false`) e o hook trata como arrastar o quadro.
  *  · Barrada: o quadro NÃO anda naquele gesto (era a queixa do dono: "fica movendo a tela toda").
- *  · Soltar com a peça na mão: pede a troca só se o ponto está sobre um bloco de lançamento VÁLIDO e diferente do de origem; em qualquer outro lugar não pede nada, mas o gesto é
+ *  · Soltar com a peça na mão: pede a troca só se o ponto está sobre um destino VÁLIDO e diferente do de origem; em qualquer outro lugar não pede nada, mas o gesto é
  *    "de arrasto" (o hook engole o clique que o navegador manda em seguida).
- * O destino nunca é lido como texto: o bloco é uma CHAVE opaca (`blocoSob`), e quem diz se serve é `destinoValido`.
+ * O destino nunca é lido como texto: o lugar sob o ponteiro (bloco de lançamento, painel da subcoleção ou faixa da coleção; a zona mais interna decide) é uma CHAVE opaca (`blocoSob`),
+ * e quem diz se serve — inclusive se já é o lugar de hoje da peça — é `destinoValido(chave, pecaId)`.
  */
 import { ZOOM_MIN_FOTOS } from "./vista";
 import type { Pega } from "./troca";
@@ -74,12 +75,13 @@ export type GestoPeca = {
 };
 
 export type OpcoesGestoPeca = {
-  /** Chave do bloco de lançamento sob o ponto (o hook resolve no DOM); `null` = fundo ou fora do quadro. */
+  /** Chave do destino sob o ponto: o bloco de lançamento, ou (Task 16E) o painel ou a faixa, quando o ponto está neles fora dos blocos (o hook resolve no DOM); `null` = fundo ou fora do quadro. */
   blocoSob(p: Ponto): string | null;
-  destinoValido(blocoChave: string): boolean;
+  /** Este destino serve para ESTA peça? (existe no quadro e não é o lugar onde ela já está). */
+  destinoValido(blocoChave: string, pecaId: string): boolean;
   /** Visual: nasce a sombra (`p` = onde o ponteiro está agora). */
   aoPegar(pecaId: string, p: Ponto): void;
-  /** Visual: a sombra segue; `destino` = bloco VÁLIDO sob o ponteiro (≠ o de origem) ou `null`. */
+  /** Visual: a sombra segue; `destino` = destino VÁLIDO sob o ponteiro (≠ o de origem) ou `null`. */
   aoAndar(p: Ponto, destino: string | null): void;
   /** Visual: some a sombra e o destaque (sempre, com ou sem pedido). */
   aoLargar(): void;
@@ -115,10 +117,10 @@ export function criarGestoPeca(o: OpcoesGestoPeca): GestoPeca {
     if (estava === "arrastando") o.aoLargar();
   };
 
-  /** O bloco sob o ponto vale como destino? (nunca o de origem; só o que o quadro aceita) */
+  /** O que está sob o ponto vale como destino? (nunca o bloco de origem; só o que o quadro aceita para esta peça) */
   const destinoDe = (p: Ponto): string | null => {
     const k = o.blocoSob(p);
-    return k !== null && k !== alvo?.blocoChave && o.destinoValido(k) ? k : null;
+    return k !== null && alvo !== null && k !== alvo.blocoChave && o.destinoValido(k, alvo.pecaId) ? k : null;
   };
 
   /** A peça entra em `arrastando` (livre) ou em `barrado` (com o aviso, uma vez). */

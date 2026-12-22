@@ -54,7 +54,7 @@ function modelo(o: Partial<LinhaModeloMural> & { id: string }): LinhaModeloMural
   return {
     nome: `Peça ${o.id}`, ref: null, ref_auto: null, origem: "interno", colecao: null, colecao_id: "c1",
     colecoes: { nome: "FALL 27" }, subcolecao: "A", semana: "1", versao: 1,
-    status_planejamento: "em_planejamento", status_desenvolvimento: null,
+    status_planejamento: "em_planejamento", status_desenvolvimento: null, status_etapa_pl: null,
     lacrado: false, lacrado_em: null, lancado: false,
     data_lancamento: null, data_lancamento_real: null, data_desenho_tecnico: null, data_aprovacao: null, data_piloto1: null,
     fotos_modelo: null, croqui_url: null, desenho_tecnico_url: null, fotos_referencia: null, modelo_tecidos: [],
@@ -82,7 +82,7 @@ describe("COLUNAS_MURAL", () => {
   it("tem exatamente as colunas do desenho (e o Tecido 1 pelo embed de modelo_tecidos)", () => {
     expect(COLUNAS_MURAL).toBe(
       "id, nome, ref, ref_auto, origem, colecao, colecao_id, colecoes(nome), subcolecao, semana, versao, status_planejamento, status_desenvolvimento, " +
-      "lacrado, lacrado_em, lancado, data_lancamento, data_lancamento_real, data_desenho_tecnico, data_aprovacao, data_piloto1, " +
+      "status_etapa_pl, lacrado, lacrado_em, lancado, data_lancamento, data_lancamento_real, data_desenho_tecnico, data_aprovacao, data_piloto1, " +
       "fotos_modelo, croqui_url, desenho_tecnico_url, fotos_referencia, modelo_tecidos(artigo_id, numero, tipo)",
     );
   });
@@ -163,6 +163,20 @@ describe("montarEntradaMural: cards", () => {
       dataDesenhoTecnico: "2026-10-01", dataAprovacao: "2026-10-05", dataPiloto1: "2026-10-09",
     });
     expect(por.e.semana).toBeNull();
+  });
+
+  it("a etapa do card (Task 16E): o kanban do Desenvolvimento e o das Etapas PL vão CRUS (a tela dá o nome da loja); vazio = null", () => {
+    const e = montarEntradaMural(bruto({
+      modelos: [
+        modelo({ id: "a", status_desenvolvimento: " corte_piloto_1 ", status_etapa_pl: "costura" }),
+        modelo({ id: "b", status_desenvolvimento: "   ", status_etapa_pl: "" }),
+        modelo({ id: "c" }),
+      ],
+    }), false);
+    const por = Object.fromEntries(e.cards.map((c) => [c.id, c]));
+    expect([por.a.statusDesenvolvimento, por.a.statusEtapaPl]).toEqual(["corte_piloto_1", "costura"]);
+    expect([por.b.statusDesenvolvimento, por.b.statusEtapaPl]).toEqual([null, null]);
+    expect([por.c.statusDesenvolvimento, por.c.statusEtapaPl]).toEqual([null, null]);
   });
 
   it("fotos: as 4 fontes do card (hierarquia fica com fotoPrincipal) + as de referência em lista limpa", () => {

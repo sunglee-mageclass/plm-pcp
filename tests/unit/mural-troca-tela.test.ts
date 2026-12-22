@@ -35,6 +35,7 @@ vi.mock("@/hooks/useMuralDados", async (importOriginal) => {
   return { ...real, useMuralDados: (...a: Parameters<typeof real.useMuralDados>) => (m.real ? real.useMuralDados(...a) : m.dados) };
 });
 vi.mock("@/hooks/useMuralColecoes", () => ({ useMuralColecoes: () => m.colecoes }));
+vi.mock("@/hooks/useMuralEtapas", () => ({ useMuralEtapas: () => ({ etapas: null, carregando: false, erro: false, tentarDeNovo: () => {} }) }));   // Task 16E: a config das etapas da peça não é o assunto deste arquivo (o supabase de mentira daqui não a lê)
 vi.mock("@/hooks/useUiPrefs", () => ({ useUserPref: () => [m.pref.valor, () => {}] }));
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ ...m.auth, canView: () => true, canEdit: () => true, session: null, loading: false }),
@@ -119,7 +120,7 @@ function card(over: Partial<MuralCard> = {}): MuralCard {
   return {
     id: "k1", nome: "Blusa Lis", ref: "1234", origem: "interno", versao: 1, colecaoChave: "id:c1", subcolecao: "Fall 1", semana: "1", artigoTecido1: null,
     reprovado: false, lacrado: false, lacradoEm: null, lancado: false, dataLancamento: "2026-02-18", dataLancamentoReal: null,
-    dataDesenhoTecnico: null, dataAprovacao: null, dataPiloto1: null, fontesFoto: {}, fotosReferencia: [], ...over,
+    dataDesenhoTecnico: null, dataAprovacao: null, dataPiloto1: null, statusDesenvolvimento: null, statusEtapaPl: null, fontesFoto: {}, fotosReferencia: [], ...over,
   };
 }
 function entrada(cards: MuralCard[]): EntradaMural {
@@ -190,6 +191,8 @@ const textosDasOpcoes = (rotulo: string) => Array.from(campo(rotulo).options).fi
 /** O `value` da opção de `rotulo` cujo texto é `texto` (a chave interna da opção nunca é lida como texto pelo teste). */
 const valorDe = (rotulo: string, texto: string): string => Array.from(campo(rotulo).options).find((o) => o.textContent === texto)!.value;
 const tick = () => act(async () => { await Promise.resolve(); await Promise.resolve(); });
+/** O motivo do pedido é OBRIGATÓRIO (Task 16E): o botão "Pedir troca" só liga com algum texto. */
+const escrever = (texto = "o cliente pediu") => digitar(area()!.querySelector<HTMLTextAreaElement>("textarea")!, texto);
 const dois = (n: number) => String(n).padStart(2, "0");
 /** "dd/mm/aaaa hh:mm" em HORA LOCAL (o esperado sai dos getters locais: o teste vale em qualquer fuso). */
 const emHoraLocal = (iso: string) => { const d = new Date(iso); return `${dois(d.getDate())}/${dois(d.getMonth() + 1)}/${d.getFullYear()} ${dois(d.getHours())}:${dois(d.getMinutes())}`; };
@@ -229,26 +232,27 @@ describe("Mural — permissão 'Aprovar troca de lançamento'", () => {
 
 // ───────────────────────── o contorno da peça ─────────────────────────
 describe("Mural — peça com pedido de troca pendente", () => {
-  it("peca com pedido pendente tem contorno AMARELO (border-warning) e o aria-label diz pendente", () => {
+  it("peca com pedido pendente tem contorno AMARELO (border-mural-pedido) e o aria-label diz pendente", () => {
     carregou([card(), card({ id: "k2", ref: "2000" })], [pedido()]);
     pagina();
     const comPedido = pecaDoQuadro("k1");
     const semPedido = pecaDoQuadro("k2");
-    expect(comPedido.className).toContain("border-warning");
+    expect(comPedido.className).toContain("border-mural-pedido");   // o amarelo ESCURO do tema (Task 16E), não o âmbar da REF
+    expect(comPedido.className).not.toContain("border-warning");
     expect(comPedido.className).not.toContain("border-destructive");
     expect(comPedido.getAttribute("aria-label")).toContain("com pedido de troca pendente");
     expect(semPedido.className).toContain("border-border");
-    expect(semPedido.className).not.toMatch(/border-(warning|destructive|success)/);
+    expect(semPedido.className).not.toMatch(/border-(mural-pedido|destructive|success)/);
     expect(semPedido.getAttribute("aria-label")).not.toContain("pendente");
   });
 
   it("quando o pedido some da leitura (aprovado, recusado, cancelado), o contorno amarelo sai", () => {
     carregou([card()], [pedido()]);
     pagina(true);
-    expect(pecaDoQuadro("k1").className).toContain("border-warning");
+    expect(pecaDoQuadro("k1").className).toContain("border-mural-pedido");
     carregou([card()], []);
     act(() => { root!.render(createElement(QueryClientProvider, { client: qc }, comPerfil(true, createElement(MuralPage, { aba: "quadro", onAba: () => {} })))); });
-    expect(pecaDoQuadro("k1").className).not.toContain("border-warning");
+    expect(pecaDoQuadro("k1").className).not.toContain("border-mural-pedido");
     expect(pecaDoQuadro("k1").className).toContain("border-border");
   });
 });
@@ -259,7 +263,7 @@ describe("Mural — o resultado da troca na peça (Task 16C): recusado vermelho,
     pagina();
     const peca = pecaDoQuadro("k1");
     expect(peca.className).toContain("border-destructive");
-    expect(peca.className).not.toMatch(/border-(warning|success)\b/);
+    expect(peca.className).not.toMatch(/border-(mural-pedido|success)\b/);
     expect(peca.getAttribute("aria-label")).toBe("Blusa Lis (REF 1234), INT, troca recusada");
   });
 
@@ -268,7 +272,7 @@ describe("Mural — o resultado da troca na peça (Task 16C): recusado vermelho,
     pagina();
     const peca = pecaDoQuadro("k1");
     expect(peca.className).toContain("border-success");
-    expect(peca.className).not.toMatch(/border-(warning|destructive)\b/);
+    expect(peca.className).not.toMatch(/border-(mural-pedido|destructive)\b/);
     expect(peca.getAttribute("aria-label")).toBe("Blusa Lis (REF 1234), INT, troca aprovada");
   });
 
@@ -277,7 +281,7 @@ describe("Mural — o resultado da troca na peça (Task 16C): recusado vermelho,
     pagina();
     expect(pecaDoQuadro("k1").className).toContain("border-destructive");
     expect(pecaDoQuadro("k2").className).toContain("border-border");
-    expect(pecaDoQuadro("k3").className).toContain("border-warning");
+    expect(pecaDoQuadro("k3").className).toContain("border-mural-pedido");
     for (const id of ["k1", "k2", "k3"]) expect(pecaDoQuadro(id).className, id).not.toMatch(/#[0-9a-f]{3,6}|oklch|hsl|rgb\(|bg-\[|border-\[|(red|green|yellow|amber)-\d/i);
   });
 
@@ -285,7 +289,7 @@ describe("Mural — o resultado da troca na peça (Task 16C): recusado vermelho,
     carregou([card()], [pedido()], [resultado("recusado")]);
     pagina();
     const peca = pecaDoQuadro("k1");
-    expect(peca.className).toContain("border-warning");
+    expect(peca.className).toContain("border-mural-pedido");
     expect(peca.className).not.toContain("border-destructive");
     expect(peca.getAttribute("aria-label")).toContain("pendente");
     expect(peca.getAttribute("aria-label")).not.toContain("recusada");
@@ -298,7 +302,7 @@ describe("Mural — o resultado da troca na peça (Task 16C): recusado vermelho,
     carregou([card()], [], []);
     act(() => { root!.render(createElement(QueryClientProvider, { client: qc }, comPerfil(true, createElement(MuralPage, { aba: "quadro", onAba: () => {} })))); });
     expect(pecaDoQuadro("k1").className).toContain("border-border");
-    expect(pecaDoQuadro("k1").className).not.toMatch(/border-(success|destructive|warning)\b/);
+    expect(pecaDoQuadro("k1").className).not.toMatch(/border-(success|destructive|mural-pedido)\b/);
   });
 
   it("o leitor também vê a cor do resultado (só o painel muda para ele)", () => {
@@ -335,7 +339,7 @@ describe("Mural — peça LACRADA: borda esquerda mais grossa e verde (Task 16C)
 
   it("SOMA com o contorno de cima: lacrada + pendente (amarelo), + recusado (vermelho), + aprovado (verde), + nada (cinza) — as classes dos dois valem juntas", () => {
     const casos: Array<[string, string, PedidoTroca[], PedidoTroca[]]> = [
-      ["k1", "border-warning", [pedido()], []],
+      ["k1", "border-mural-pedido", [pedido()], []],
       ["k2", "border-destructive", [], [resultado("recusado", { modeloId: "k2", id: "r2" })]],
       ["k3", "border-success", [], [resultado("aprovado", { modeloId: "k3", id: "r3" })]],
       ["k4", "border-border", [], []],
@@ -372,13 +376,13 @@ describe("Mural — peça LACRADA: borda esquerda mais grossa e verde (Task 16C)
 
 // ───────────────────────── a área "Mover para outro lançamento" ─────────────────────────
 describe("Mural — área 'Mover para outro lançamento' no painel da peça", () => {
-  it("lacrada, lancada e pendente mostram o aviso e nao o formulario", () => {
+  it("lançada (flag), com data de lançamento REAL e com pedido pendente mostram o aviso e nao o formulario", () => {
     carregou(
-      [card({ id: "k1", lacrado: true }), card({ id: "k2", ref: "2", lancado: true, lacrado: true }), card({ id: "k3", ref: "3" })],
+      [card({ id: "k1", lancado: true }), card({ id: "k2", ref: "2", dataLancamentoReal: "2026-02-20" }), card({ id: "k3", ref: "3" })],
       [pedido({ modeloId: "k3", id: "p3" })],
     );
     pagina();
-    const casos: Array<[string, string]> = [["k1", AVISO_PEGA.lacrada], ["k2", AVISO_PEGA.lancada], ["k3", AVISO_PEGA.pendente]];
+    const casos: Array<[string, string]> = [["k1", AVISO_PEGA.lancada], ["k2", AVISO_PEGA.lancada], ["k3", AVISO_PEGA.pendente]];
     for (const [id, aviso] of casos) {
       abrir(id);
       expect(area(), id).not.toBeNull();
@@ -387,6 +391,21 @@ describe("Mural — área 'Mover para outro lançamento' no painel da peça", ()
       expect(botao("Pedir troca"), id).toBeNull();
       act(() => { porTexto(dialogo()!, "button", "Close")!.click(); });
     }
+  });
+
+  it("a peça LACRADA pega e pede como qualquer outra (Task 16E): formulário e nenhum aviso; a borda verde grossa continua no quadro", async () => {
+    carregou([card({ lacrado: true, lacradoEm: "2026-12-10T12:00:00-03:00" })]);
+    pagina();
+    expect(pecaDoQuadro("k1").className).toContain("border-l-4");
+    abrir();
+    expect(Object.values(AVISO_PEGA).some((a) => textoDaArea().includes(a))).toBe(false);
+    expect(textoDaArea()).not.toContain("lacrad");   // nada de aviso de lacre
+    expect(area()!.querySelector("textarea")).not.toBeNull();
+    escolher("Lançamento de destino", opcoes("Lançamento de destino")[1]);
+    escrever();
+    await act(async () => { botao("Pedir troca")!.click(); });
+    await tick();
+    expect(m.rpc).toHaveBeenCalledWith("mural_pedir_troca", expect.objectContaining({ _modelo_id: "k1", _para_semana: "2" }));
   });
 
   it("o aviso sobre as coleções do quadro é um InfoHover ao lado do rótulo 'Coleção' (nunca texto fixo embaixo do campo)", () => {
@@ -411,11 +430,16 @@ describe("Mural — área 'Mover para outro lançamento' no painel da peça", ()
     expect(opcoes("Coleção de destino")).toEqual(["c1", "c2"]);
     expect(campo("Coleção de destino").value).toBe("c1");
     expect(campo("Subcoleção de destino").value).toBe("s1");
-    expect(opcoes("Subcoleção de destino")).toEqual(["s1", "s2"]);
-    expect(textosDasOpcoes("Subcoleção de destino")).toEqual(["Fall 1", "Fall 2"]);
+    // toda coleção ganha "Sem subcoleção", mesmo sem peça lá (Task 16E: acaba a limitação D31)
+    expect(textosDasOpcoes("Subcoleção de destino")).toEqual(["Fall 1", "Fall 2", "Sem subcoleção"]);
+    expect(opcoes("Subcoleção de destino").slice(0, 2)).toEqual(["s1", "s2"]);
     expect(campo("Lançamento de destino").value).toBe("");
     expect(area()!.querySelector("textarea")).not.toBeNull();
     expect(Object.values(AVISO_PEGA).some((a) => textoDaArea().includes(a))).toBe(false);
+    // o motivo é obrigatório (Task 16E): o rótulo é só "Motivo", sem "(opcional)"
+    expect(area()!.querySelector('label[for="mural-troca-motivo"]')!.textContent).toBe("Motivo");
+    expect(textoDaArea()).not.toContain("(opcional)");
+    expect(area()!.querySelector<HTMLTextAreaElement>("textarea")!.required).toBe(true);
   });
 
   it("as opções saem SÓ do que está no quadro: coleção fora do quadro não aparece, 'Sem subcoleção' aparece quando há bloco nela", () => {
@@ -434,26 +458,50 @@ describe("Mural — área 'Mover para outro lançamento' no painel da peça", ()
     carregou([card()]);
     pagina();
     abrir();
-    expect(textosDasOpcoes("Lançamento de destino")).toEqual(["Lançamento 1 (18/02/2026)", "Lançamento 2 (18/03/2026)"]);
+    // …e o último é "Sem lançamento" (a peça fica na subcoleção sem lançamento)
+    expect(textosDasOpcoes("Lançamento de destino")).toEqual(["Lançamento 1 (18/02/2026)", "Lançamento 2 (18/03/2026)", "Sem lançamento"]);
   });
 
-  it("pedir chama mural_pedir_troca com _para_colecao_id, _para_subcolecao_id, _para_semana e _motivo; motivo vazio passa", async () => {
+  it("pedir chama mural_pedir_troca com _para_colecao_id, _para_subcolecao_id, _para_semana e _motivo", async () => {
     carregou([card()]);
     pagina();
     abrir();
     escolher("Coleção de destino", "c2");
-    expect(campo("Subcoleção de destino").value).toBe("s3");   // coleção com uma subcoleção só: já vem escolhida
+    expect(campo("Subcoleção de destino").value).toBe("");     // a coleção agora tem 2 opções (a subcoleção + "Sem subcoleção"): a pessoa escolhe
+    escolher("Subcoleção de destino", "s3");
     expect(botao("Pedir troca")!.disabled).toBe(true);          // falta o lançamento
     const lancamentos = opcoes("Lançamento de destino");
-    expect(lancamentos).toHaveLength(2);
+    expect(lancamentos).toHaveLength(3);                        // dois lançamentos + "Sem lançamento"
     escolher("Lançamento de destino", lancamentos[1]);          // Spring 1 › lançamento 3
+    expect(botao("Pedir troca")!.disabled).toBe(true);          // falta o motivo (obrigatório)
+    escrever();
     expect(botao("Pedir troca")!.disabled).toBe(false);
     await act(async () => { botao("Pedir troca")!.click(); });
     await tick();
     expect(m.rpc).toHaveBeenCalledTimes(1);
-    expect(m.rpc).toHaveBeenCalledWith("mural_pedir_troca", { _modelo_id: "k1", _para_colecao_id: "c2", _para_subcolecao_id: "s3", _para_semana: "3", _motivo: "" });
+    expect(m.rpc).toHaveBeenCalledWith("mural_pedir_troca", { _modelo_id: "k1", _para_colecao_id: "c2", _para_subcolecao_id: "s3", _para_semana: "3", _motivo: "o cliente pediu" });
     expect(m.toast.success).toHaveBeenCalledWith("Pedido de troca enviado para aprovação.");
     expect(m.toast.error).not.toHaveBeenCalled();
+  });
+
+  it("o motivo é OBRIGATÓRIO: sem texto (ou só espaços) o Pedir troca fica desligado e nada é pedido", async () => {
+    carregou([card()]);
+    pagina();
+    abrir();
+    escolher("Lançamento de destino", opcoes("Lançamento de destino")[1]);
+    expect(botao("Pedir troca")!.disabled).toBe(true);
+    await act(async () => { botao("Pedir troca")!.click(); });
+    await tick();
+    expect(m.rpc).not.toHaveBeenCalled();
+    escrever("     ");
+    expect(botao("Pedir troca")!.disabled).toBe(true);
+    await act(async () => { botao("Pedir troca")!.click(); });
+    await tick();
+    expect(m.rpc).not.toHaveBeenCalled();
+    escrever("com texto");
+    expect(botao("Pedir troca")!.disabled).toBe(false);
+    escrever("");
+    expect(botao("Pedir troca")!.disabled).toBe(true);   // apagar desliga de novo
   });
 
   it("o motivo digitado vai aparado (e o campo aceita no máximo 500 letras)", async () => {
@@ -475,12 +523,50 @@ describe("Mural — área 'Mover para outro lançamento' no painel da peça", ()
     abrir();
     escolher("Subcoleção de destino", valorDe("Subcoleção de destino", "Sem subcoleção"));
     const lancamentos = opcoes("Lançamento de destino");
-    expect(lancamentos).toHaveLength(1);
+    expect(lancamentos).toHaveLength(2);                      // o lançamento 2 da peça sem subcoleção + "Sem lançamento"
     expect(campo("Lançamento de destino").value).toBe("");   // o lançamento nunca vem escolhido sozinho
     escolher("Lançamento de destino", lancamentos[0]);
+    escrever();
     await act(async () => { botao("Pedir troca")!.click(); });
     await tick();
-    expect(m.rpc).toHaveBeenCalledWith("mural_pedir_troca", { _modelo_id: "k1", _para_colecao_id: "c1", _para_subcolecao_id: null, _para_semana: "2", _motivo: "" });
+    expect(m.rpc).toHaveBeenCalledWith("mural_pedir_troca", { _modelo_id: "k1", _para_colecao_id: "c1", _para_subcolecao_id: null, _para_semana: "2", _motivo: "o cliente pediu" });
+  });
+
+  it("destino 'Sem lançamento' da subcoleção: pede com _para_semana nulo (a peça fica na subcoleção, sem lançamento)", async () => {
+    carregou([card()]);
+    pagina();
+    abrir();
+    const opcao = valorDe("Lançamento de destino", "Sem lançamento");
+    escolher("Lançamento de destino", opcao);
+    escrever();
+    expect(botao("Pedir troca")!.disabled).toBe(false);
+    await act(async () => { botao("Pedir troca")!.click(); });
+    await tick();
+    expect(m.rpc).toHaveBeenCalledWith("mural_pedir_troca", { _modelo_id: "k1", _para_colecao_id: "c1", _para_subcolecao_id: "s1", _para_semana: null, _motivo: "o cliente pediu" });
+  });
+
+  it("'Sem subcoleção' + 'Sem lançamento' existem para TODA coleção, mesmo sem peça nenhuma lá (a coleção SPRING 27 não tem peça)", async () => {
+    carregou([card()]);
+    pagina();
+    abrir();
+    escolher("Coleção de destino", "c2");
+    expect(textosDasOpcoes("Subcoleção de destino")).toEqual(["Spring 1", "Sem subcoleção"]);
+    escolher("Subcoleção de destino", valorDe("Subcoleção de destino", "Sem subcoleção"));
+    expect(textosDasOpcoes("Lançamento de destino")).toEqual(["Sem lançamento"]);
+    escolher("Lançamento de destino", opcoes("Lançamento de destino")[0]);
+    escrever();
+    await act(async () => { botao("Pedir troca")!.click(); });
+    await tick();
+    expect(m.rpc).toHaveBeenCalledWith("mural_pedir_troca", { _modelo_id: "k1", _para_colecao_id: "c2", _para_subcolecao_id: null, _para_semana: null, _motivo: "o cliente pediu" });
+  });
+
+  it("a peça que já está 'sem lançamento' na subcoleção: escolher 'Sem lançamento' dela é o mesmo lugar (botão desligado, aviso)", () => {
+    carregou([card({ semana: null })]);
+    pagina();
+    abrir();
+    escolher("Lançamento de destino", valorDe("Lançamento de destino", "Sem lançamento"));
+    expect(botao("Pedir troca")!.disabled).toBe(true);
+    expect(textoDaArea()).toContain("A peça já está nesse lançamento.");
   });
 
   it("recusa do servidor: o texto em PT-BR vai para o toast de erro e o formulário continua (nada de sucesso)", async () => {
@@ -489,6 +575,7 @@ describe("Mural — área 'Mover para outro lançamento' no painel da peça", ()
     pagina();
     abrir();
     escolher("Lançamento de destino", opcoes("Lançamento de destino")[1]);
+    escrever();
     await act(async () => { botao("Pedir troca")!.click(); });
     await tick();
     expect(m.toast.error).toHaveBeenCalledWith("Esta peça já foi enviada à Integração. Desfaça o envio antes de pedir a troca.");
@@ -502,6 +589,7 @@ describe("Mural — área 'Mover para outro lançamento' no painel da peça", ()
     const invalidar = vi.spyOn(qc, "invalidateQueries");
     abrir();
     escolher("Lançamento de destino", opcoes("Lançamento de destino")[1]);
+    escrever();
     await act(async () => { botao("Pedir troca")!.click(); });
     await tick();
     const chaves = invalidar.mock.calls.map((c) => (c[0] as { queryKey: unknown[] }).queryKey);
@@ -514,9 +602,11 @@ describe("Mural — área 'Mover para outro lançamento' no painel da peça", ()
     pagina();
     abrir();
     escolher("Lançamento de destino", opcoes("Lançamento de destino")[0]);   // Fall 1 › lançamento 1 = onde a peça já está
+    escrever();   // com motivo: o que desliga o botão aqui é o MESMO lugar
     expect(botao("Pedir troca")!.disabled).toBe(true);
     expect(textoDaArea()).toContain("A peça já está nesse lançamento.");
     escolher("Lançamento de destino", opcoes("Lançamento de destino")[1]);
+    escrever();
     expect(botao("Pedir troca")!.disabled).toBe(false);
     expect(textoDaArea()).not.toContain("A peça já está nesse lançamento.");
   });
@@ -674,11 +764,11 @@ describe("Mural — pedido pendente no painel: de → para, quem pediu e cancela
     expect(m.toast.error).toHaveBeenCalledWith("Este pedido de troca não existe mais. Atualize o Mural.");
   });
 
-  it("peça lacrada com pedido preso: o aviso é o do lacre, mas os detalhes e o Cancelar do pedido continuam (não fica preso)", () => {
-    carregou([card({ lacrado: true })], [pedido({ pedidoPor: "u1" })]);
+  it("peça LANÇADA depois do pedido (data real): o aviso é o da peça lançada, mas os detalhes e o Cancelar do pedido continuam (não fica preso)", () => {
+    carregou([card({ dataLancamentoReal: "2026-02-20" })], [pedido({ pedidoPor: "u1" })]);
     pagina();
     abrir();
-    expect(textoDaArea()).toContain(AVISO_PEGA.lacrada);
+    expect(textoDaArea()).toContain(AVISO_PEGA.lancada);
     expect(textoDaArea()).toContain("Para: SPRING 27 · Spring 1 · Lançamento 3");
     expect(botao("Cancelar pedido")).not.toBeNull();
     expect(botao("Pedir troca")).toBeNull();
@@ -846,7 +936,7 @@ describe("Mural — resultado da troca no painel da peça e o botão Confirmar (
     carregou([card()], [pedido({ id: "p9", pedidoPor: "u3", pedidoPorNome: "Caio" })], [resultado("recusado")]);
     m.auth.user = { id: "u2" };   // Ana pediu a troca antiga e ainda não confirmou
     pagina();
-    expect(pecaDoQuadro("k1").className).toContain("border-warning");
+    expect(pecaDoQuadro("k1").className).toContain("border-mural-pedido");
     abrir();
     expect(blocoResultado()).not.toBeNull();
     expect(botaoConfirmar()).not.toBeNull();
@@ -877,14 +967,14 @@ describe("Mural — resultado da troca no painel da peça e o botão Confirmar (
     expect(porTexto(area()!, "button", "Cancelar pedido")).not.toBeNull();   // o pedido pendente é do Caio
   });
 
-  it("peça aprovada e depois LACRADA: o resultado continua à mostra (com o aviso do lacre), senão ficaria verde para sempre", () => {
-    comResultado("aprovado", { lacrado: true });
+  it("peça aprovada e depois LANÇADA: o resultado continua à mostra (com o aviso de peça lançada), senão ficaria verde para sempre", () => {
+    comResultado("aprovado", { lancado: true });
     m.auth.user = { id: "u2" };
     pagina();
     abrir();
     expect(blocoResultado()).not.toBeNull();
     expect(botaoConfirmar()).not.toBeNull();
-    expect(textoDaArea()).toContain(AVISO_PEGA.lacrada);
+    expect(textoDaArea()).toContain(AVISO_PEGA.lancada);
     expect(botao("Pedir troca")).toBeNull();
   });
 
@@ -972,7 +1062,7 @@ describe("Mural — vários resultados não confirmados na MESMA peça (rodada d
     carregou([card()], [], [caio("aprovado"), ana("recusado")]);   // do mais recente ao mais antigo
     pagina();
     expect(pecaDoQuadro("k1").className).toContain("border-success");
-    expect(pecaDoQuadro("k1").className).not.toMatch(/border-(warning|destructive)\b/);
+    expect(pecaDoQuadro("k1").className).not.toMatch(/border-(mural-pedido|destructive)\b/);
     abrir();
     expect(idsDosBlocos()).toEqual(["r2", "r1"]);   // quem está logado (u1) não pediu nenhum: do mais recente ao mais antigo
     const [aprovado, recusado] = blocos();
@@ -1034,11 +1124,11 @@ describe("Mural — vários resultados não confirmados na MESMA peça (rodada d
     carregou([card()], [], [caio("recusado"), ana("aprovado")]);
     pagina();
     expect(pecaDoQuadro("k1").className).toContain("border-destructive");
-    expect(pecaDoQuadro("k1").className).not.toMatch(/border-(warning|success)\b/);
+    expect(pecaDoQuadro("k1").className).not.toMatch(/border-(mural-pedido|success)\b/);
     expect(pecaDoQuadro("k1").getAttribute("aria-label")).toContain("troca recusada");
     carregou([card()], [pedido({ id: "p9", pedidoPor: "u4", pedidoPorNome: "Dani" })], [caio("recusado"), ana("aprovado")]);
     act(() => { root!.render(createElement(QueryClientProvider, { client: qc }, comPerfil(false, createElement(MuralPage, { aba: "quadro", onAba: () => {} })))); });
-    expect(pecaDoQuadro("k1").className).toContain("border-warning");
+    expect(pecaDoQuadro("k1").className).toContain("border-mural-pedido");
     expect(pecaDoQuadro("k1").className).not.toMatch(/border-(destructive|success)\b/);
   });
 
@@ -1054,7 +1144,7 @@ describe("Mural — vários resultados não confirmados na MESMA peça (rodada d
     carregou([card()], [pedido({ id: "p9", pedidoPor: "u4", pedidoPorNome: "Dani" })], [caio("aprovado"), ana("recusado")]);
     m.auth.user = { id: "u2" };   // Ana, que perdeu a edição: mesmo assim os dela vêm primeiro
     pagina(true); abrir();
-    expect(pecaDoQuadro("k1").className).toContain("border-warning");
+    expect(pecaDoQuadro("k1").className).toContain("border-mural-pedido");
     expect(idsDosBlocos()).toEqual(["r1", "r2"]);
     expect(dialogo()!.querySelector("[data-mural-troca-pedido]")!.textContent).toContain("Pedido por Dani");
     for (const b of blocos()) expect(confirmarDe(b)).toBeNull();
@@ -1089,7 +1179,7 @@ describe("Mural — leitor", () => {
   it("leitor ainda vê o contorno amarelo da peça com pedido (só a área some)", () => {
     carregou([card()], [pedido()]);
     pagina(true);
-    expect(pecaDoQuadro("k1").className).toContain("border-warning");
+    expect(pecaDoQuadro("k1").className).toContain("border-mural-pedido");
   });
 });
 
@@ -1128,9 +1218,9 @@ describe("Mural — a leitura dos pedidos de troca", () => {
     pagina();
     await esperar(() => container!.querySelector("[data-mural-peca]") !== null);
     expect(m.lidas).toContain("mural_pedidos_troca");
-    expect(pecaDoQuadro("k1").className).toContain("border-warning");
+    expect(pecaDoQuadro("k1").className).toContain("border-mural-pedido");
     expect(pecaDoQuadro("k2").className).toContain("border-success");   // aprovado e ainda não confirmado: verde
-    expect(pecaDoQuadro("k2").className).not.toContain("border-warning");
+    expect(pecaDoQuadro("k2").className).not.toContain("border-mural-pedido");
     expect(pecaDoQuadro("k3").className).toContain("border-border");    // aprovado e já confirmado: nada
   });
 
@@ -1144,6 +1234,6 @@ describe("Mural — a leitura dos pedidos de troca", () => {
     m.falha.mural_pedidos_troca = undefined;
     act(() => { porTexto(container!, "button", "Tentar de novo")!.click(); });
     await esperar(() => container!.querySelector("[data-mural-peca]") !== null);
-    expect(pecaDoQuadro("k1").className).toContain("border-warning");
+    expect(pecaDoQuadro("k1").className).toContain("border-mural-pedido");
   });
 });

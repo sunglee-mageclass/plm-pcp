@@ -3,6 +3,8 @@
 // Clicar numa peça abre o painel lateral (Task 6); quem edita o Planejamento ganha nele a área "Mover para outro lançamento" (Task 15: pedido de troca, com o contorno amarelo na peça que tem
 // pedido pendente; Task 16C: vermelho/verde até quem pediu confirmar o resultado, que o painel mostra também para o leitor, só leitura). A aba "Aprovações" (Task 16) lista os pedidos da loja inteira e quem tem a seção "Aprovar troca de lançamento" aprova ou recusa; o nome da aba leva o número de pedidos esperando.
 // Quem edita também ARRASTA a peça até outro lançamento (Task 15B; D29–D32): o quadro entrega `pecas` ao hook do zoom, e soltar sobre um destino válido abre o `MuralTrocaDialog`.
+// Soltar fora de um lançamento (Task 16E): sobre o painel da subcoleção = essa subcoleção, sem lançamento; sobre a faixa da coleção = essa coleção, sem subcoleção e sem lançamento; fora de qualquer faixa = nada.
+// Cada peça escreve, abaixo da REF, a etapa dela no kanban de Desenvolvimento e nas Etapas PL (Task 16E; `useMuralEtapas`, `MuralEtapasPeca`).
 // Sem permissão própria para VER: quem vê o Planejamento de Produto vê o Mural (a rota usa `criacao_planejamento`); pedir a troca exige editá-lo; aprovar/recusar é a seção "Aprovar troca de lançamento".
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -12,12 +14,14 @@ import { MuralPecaSheet } from "@/components/mural/MuralPecaSheet";
 import { MuralQuadro, type EstadoQuadro } from "@/components/mural/MuralQuadro";
 import { MuralTrocaArea, MuralTrocaLeitura } from "@/components/mural/MuralTrocaArea";
 import { MuralTrocaDialog } from "@/components/mural/MuralTrocaDialog";
+import { MuralEtapasContext } from "@/components/mural/mural-etapas-contexto";
 import { MuralTrocaContext, type MuralTroca } from "@/components/mural/mural-troca-contexto";
 import { useReadOnly } from "@/components/RequirePermission";
 import { Breadcrumb } from "@/components/shared/Breadcrumb";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useMuralColecoes } from "@/hooks/useMuralColecoes";
 import { useMuralDados } from "@/hooks/useMuralDados";
+import { useMuralEtapas } from "@/hooks/useMuralEtapas";
 import { useMuralPedidos } from "@/hooks/useMuralPedidos";
 import type { PecasDoQuadro } from "@/hooks/useVistaQuadro";
 import { useUserPref } from "@/hooks/useUiPrefs";
@@ -38,6 +42,8 @@ const SEM_RESULTADOS_DA_PECA: readonly PedidoTroca[] = [];
  */
 function AbaQuadro() {
   const colecoes = useMuralColecoes();
+  // As etapas da peça ("Dev: …", "PL: …"; Task 16E): a config da loja é lida UMA vez para o quadro todo (nada por peça) e vai às peças por contexto. Falha ao ler = erro do quadro, nunca "sem etapas" calado.
+  const etapas = useMuralEtapas();
   const [guardadas, setGuardadas] = useUserPref("filtro", "mural", "colecoes", []);
   const [mostrarDatas, setMostrarDatas] = useState(true);
   const [mostrarReprovados, setMostrarReprovados] = useState(false);
@@ -72,7 +78,12 @@ function AbaQuadro() {
   // a peça solta e o bloco onde caiu: abre o Dialog do pedido. Só o id da peça e o destino (a peça vem sempre da leitura de agora, como no painel)
   const [solta, setSolta] = useState<{ cardId: string; destino: DestinoTroca } | null>(null);
   const pecas = useMemo<PecasDoQuadro>(() => ({
-    destinoValido: (blocoChave) => destinosRef.current.has(blocoChave),
+    // destino que existe (bloco, painel ou faixa) E que não é onde a peça já está: soltar no mesmo lugar não faz nada (nem moldura azul, nem pedido)
+    destinoValido: (blocoChave, pecaId) => {
+      const destino = destinosRef.current.get(blocoChave);
+      const card = entradaRef.current?.cards.find((c) => c.id === pecaId);
+      return !!destino && !!card && !mesmoLugar(card, destino);
+    },
     aoAvisar: (pega) => { toast.info(AVISO_PEGA[pega], { id: "mural-pega" }); }, // id fixo: o aviso repetido não empilha
     aoSoltar: (pecaId, blocoChave) => {
       const card = entradaRef.current?.cards.find((c) => c.id === pecaId);
@@ -100,15 +111,16 @@ function AbaQuadro() {
   // admin sem loja em visualização): é "loja sem coleção", e não carregamento eterno. `pronto` só com a leitura concluída (`entrada !== null`).
   const lojaSemColecao = (opcoes ?? []).length === 0;
   const estado: EstadoQuadro =
-    colecoes.erro || dados.erro ? "erro"
+    colecoes.erro || dados.erro || etapas.erro ? "erro"
     : colecoes.carregando ? "carregando"
     : lojaSemColecao ? "convite"
-    : dados.carregando || dados.entrada === null ? "carregando"
+    : dados.carregando || dados.entrada === null || etapas.carregando ? "carregando"   // as linhas de etapa só nascem com a config lida: sem isso o quadro mudaria de altura ao chegar
     : "pronto";
 
   const tentarDeNovo = () => {
     if (colecoes.erro) colecoes.tentarDeNovo();
     if (dados.erro) dados.tentarDeNovo();
+    if (etapas.erro) etapas.tentarDeNovo();
   };
 
   return (
@@ -122,9 +134,11 @@ function AbaQuadro() {
         mostrarReprovados={mostrarReprovados}
         onMostrarReprovados={setMostrarReprovados}
       />
-      <MuralTrocaContext.Provider value={trocaNoQuadro}>
-        <MuralQuadro estado={estado} faixas={dados.faixas} mostrarDatas={mostrarDatas} chavePref={chaveVista} onAbrirPeca={abrirPeca} pecas={podePedir ? pecas : undefined} selecionadaId={aberta?.id ?? null} onTentarDeNovo={tentarDeNovo} />
-      </MuralTrocaContext.Provider>
+      <MuralEtapasContext.Provider value={etapas.etapas}>
+        <MuralTrocaContext.Provider value={trocaNoQuadro}>
+          <MuralQuadro estado={estado} faixas={dados.faixas} mostrarDatas={mostrarDatas} chavePref={chaveVista} onAbrirPeca={abrirPeca} pecas={podePedir ? pecas : undefined} selecionadaId={aberta?.id ?? null} onTentarDeNovo={tentarDeNovo} />
+        </MuralTrocaContext.Provider>
+      </MuralEtapasContext.Provider>
       {entrada && <MuralPecaSheet card={aberta} entrada={entrada} onFechar={fecharPeca} rodape={rodape} />}
       <MuralTrocaDialog card={cardSolto} destino={solta?.destino ?? null} onFechar={fecharSolta} entrada={entrada ?? undefined} />
     </div>

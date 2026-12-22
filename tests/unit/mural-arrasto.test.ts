@@ -184,8 +184,8 @@ describe("Mural — arrasto da peça: mouse", () => {
     for (const f of [e.aoPegar, e.aoAndar, e.aoLargar, e.aoSoltar, e.aoAvisar]) expect(f).not.toHaveBeenCalled();
   });
 
-  it("peça lacrada, lançada ou pendente: aoAvisar 1 vez, aoPegar nunca, mover devolve true (o quadro não anda) e soltar devolve true", () => {
-    for (const pega of ["lacrada", "lancada", "pendente"] as const) {
+  it("peça lançada ou com pedido pendente: aoAvisar 1 vez, aoPegar nunca, mover devolve true (o quadro não anda) e soltar devolve true", () => {
+    for (const pega of ["lancada", "pendente"] as const) {
       const { g, e, estado } = montar();
       g.apertar(mouse(100, 100), alvo({ pega }), 1);
       estado.sob = "B";
@@ -205,7 +205,7 @@ describe("Mural — arrasto da peça: mouse", () => {
 
   it("peça barrada, mas só tremida (menos de 5 px): é clique, sem aviso", () => {
     const { g, e } = montar();
-    g.apertar(mouse(100, 100), alvo({ pega: "lacrada" }), 1);
+    g.apertar(mouse(100, 100), alvo({ pega: "lancada" }), 1);
     g.mover({ id: 1, x: 102, y: 100 });
     expect(g.soltar({ id: 1, x: 102, y: 100 })).toBe(false);
     expect(e.aoAvisar).not.toHaveBeenCalled();
@@ -304,13 +304,13 @@ describe("Mural — arrasto da peça: toque", () => {
     expect(e.aoPegar).toHaveBeenCalledWith("p1", { x: 104, y: 103 });
   });
 
-  it("peça lacrada: 300 ms parado dá o aviso (1 vez), não pega, e o quadro não anda depois", () => {
+  it("peça lançada: 300 ms parado dá o aviso (1 vez), não pega, e o quadro não anda depois", () => {
     const { g, e } = montar();
-    g.apertar(dedo(100, 100), alvo({ pega: "lacrada" }), 1);
+    g.apertar(dedo(100, 100), alvo({ pega: "lancada" }), 1);
     vi.advanceTimersByTime(300);
     expect(g.fase()).toBe("barrado");
     expect(e.aoAvisar).toHaveBeenCalledTimes(1);
-    expect(e.aoAvisar).toHaveBeenCalledWith("lacrada");
+    expect(e.aoAvisar).toHaveBeenCalledWith("lancada");
     expect(g.mover({ id: 1, x: 300, y: 100 })).toBe(true);
     expect(e.aoAvisar).toHaveBeenCalledTimes(1);
     expect(e.aoPegar).not.toHaveBeenCalled();
@@ -404,7 +404,7 @@ describe("Mural — arrasto da peça: cancelar e reavaliar", () => {
     expect(e.destinoValido).not.toHaveBeenCalled();
     estado.sob = "B";
     g.mover({ id: 1, x: 250, y: 100 });
-    expect(e.destinoValido).toHaveBeenCalledWith("B");
+    expect(e.destinoValido).toHaveBeenCalledWith("B", "p1");   // Task 16E: com o id da peça (o lugar de hoje dela nunca é destino)
   });
 
   it("peça sem bloco de origem (blocoChave null): qualquer bloco válido serve de destino", () => {

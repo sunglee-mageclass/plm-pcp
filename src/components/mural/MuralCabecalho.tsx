@@ -1,11 +1,14 @@
 // Mural — o CABEÇALHO do quadro: filtro de coleção (uma ou mais), interruptores "Mostrar datas nas peças" e "Mostrar reprovados" e a legenda.
-// Só desenha: quem guarda o filtro (`useUserPref`) e lê os dados é a `MuralPage`. A legenda traz o que existe nesta parte do quadro; vagas e pedidos de troca
-// entram com as Partes 2 e 3.
+// Só desenha: quem guarda o filtro (`useUserPref`) e lê os dados é a `MuralPage`. A legenda traz o que existe nesta parte do quadro; vagas entram com a Parte 2.
+// Task 16E: a legenda ganha as cores do contorno da peça (amarelo = pedido esperando; verde = aprovada; vermelho = recusada; borda verde grossa à esquerda = lacrada). Cada uma é uma AMOSTRA com as mesmas
+// classes da peça (`TROCA_DA_PECA`, `CONTORNO_LACRADA`) e o estado em palavras: nunca só cor (ui-padroes R3; vermelho × verde é o par pior para daltonismo).
+import { CONTORNO_LACRADA, TROCA_DA_PECA } from "@/components/mural/MuralPeca";
 import { FilterButton } from "@/components/shared/filters";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { MURAL_TAG, TONE_FG } from "@/lib/chart-colors";
 import type { OrigemMural, MuralColecao } from "@/lib/mural/tipos";
+import { cn } from "@/lib/utils";
 
 export type MuralCabecalhoProps = {
   /** As coleções que o filtro pode escolher (cadastradas e só em texto). */
@@ -34,6 +37,14 @@ function Interruptor({ id, rotulo, marcado, onMudar }: { id: string; rotulo: str
   );
 }
 
+/** Os 4 estados do contorno da peça: o `id` (marca do teste), a classe da amostra (a MESMA da peça) e o texto. */
+const CONTORNOS: Array<{ id: string; classe: string; texto: string }> = [
+  { id: "pedido", classe: TROCA_DA_PECA.pendente.contorno, texto: "Amarelo = pedido de troca esperando" },
+  { id: "aprovada", classe: TROCA_DA_PECA.aprovado.contorno, texto: "Verde = troca aprovada (até quem pediu confirmar)" },
+  { id: "recusada", classe: TROCA_DA_PECA.recusado.contorno, texto: "Vermelho = troca recusada (até quem pediu confirmar)" },
+  { id: "lacrada", classe: cn("border-border", CONTORNO_LACRADA), texto: "Borda verde grossa à esquerda = peça lacrada" },
+];
+
 export function MuralLegenda() {
   return (
     <div data-mural-legenda className="flex flex-wrap items-center gap-x-5 gap-y-1 rounded-lg border bg-card px-3 py-2 text-xs text-muted-foreground">
@@ -47,6 +58,12 @@ export function MuralLegenda() {
           </span>
         ))}
       </span>
+      {CONTORNOS.map(({ id, classe, texto }) => (
+        <span key={id} data-mural-legenda-item={id} className="flex items-center gap-1.5">
+          <span data-mural-legenda-amostra aria-hidden="true" className={cn("inline-block h-3.5 w-5 shrink-0 rounded-sm border-2 bg-card", classe)} />
+          {texto}
+        </span>
+      ))}
     </div>
   );
 }

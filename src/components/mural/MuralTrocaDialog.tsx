@@ -1,9 +1,10 @@
 // Mural — o pedido de troca ABERTO ao soltar uma peça sobre outro lançamento (Task 15B; desenho § 2 "Ajuste do dono na prévia" e § 6.4; plano D29–D31).
 // É uma CONFIRMAÇÃO de criar um pedido, então é Dialog (`docs/regras/ui-edicao.md`: criar/confirmar = Dialog; editar registro = Sheet). Mostra a peça, "De → Para" (a coleção só quando
-// muda) e pede o motivo (opcional); a peça NÃO muda de lugar na hora: só depois que alguém com a seção "Aprovar troca de lançamento" aprovar.
+// muda) e pede o motivo (OBRIGATÓRIO, Task 16E); a peça NÃO muda de lugar na hora: só depois que alguém com a seção "Aprovar troca de lançamento" aprovar.
 //  · O destino vem pronto do quadro (`DestinoTroca`, de `destinosDeTroca`); a chave do bloco nunca é lida como texto.
 //  · Enviar → `mural_pedir_troca` (`useMuralAcoes().pedirTroca`). Sucesso: toast e fecha (a peça ganha o contorno amarelo pela releitura). Erro: toast com o texto em PT e o Dialog CONTINUA
-//    aberto — é aqui que aparece a recusa do servidor (lacrada, lançada, Integração, destino que sumiu; D17).
+//    aberto — é aqui que aparece a recusa do servidor (lançada, Integração, destino que sumiu, motivo vazio; D17). A peça LACRADA pode pedir; o destino pode ser "Sem lançamento" (semana nula).
+//  · O botão "Enviar pedido" só vale com algum texto no motivo (espaços não contam).
 //  · Montagem condicional (`card` e `destino` nulos = nada montado): cada soltura nasce com o motivo limpo.
 import { useRef, useState } from "react";
 import { toast } from "sonner";
@@ -43,6 +44,7 @@ function ConteudoDoDialog({ card, destino, onFechar, entrada }: { card: MuralCar
   const { pedirTroca } = useMuralAcoes();
   const [motivo, setMotivo] = useState("");
   const enviando = pedirTroca.isPending;
+  const motivoOk = motivo.trim() !== "";
   /** Segura o duplo clique: `isPending` só aparece no render seguinte, e o segundo clique chegaria antes. */
   const emVoo = useRef(false);
   const nome = card.ref ? `${card.nome} (REF ${card.ref})` : card.nome;
@@ -56,7 +58,7 @@ function ConteudoDoDialog({ card, destino, onFechar, entrada }: { card: MuralCar
   const para = [mudaColecao ? destino.colecao : "", destino.subcolecao ?? NOME_SEM_SUBCOLECAO, data ? `${destino.titulo} (${data})` : destino.titulo].filter(Boolean).join(" · ");
 
   async function enviar() {
-    if (enviando || emVoo.current) return;
+    if (enviando || emVoo.current || !motivoOk) return;
     emVoo.current = true;
     try {
       await pedirTroca.mutateAsync({ modeloId: card.id, colecaoId: destino.colecaoId, subcolecaoId: destino.subcolecaoId, semana: destino.semana, motivo: motivo.trim() });
@@ -91,7 +93,7 @@ function ConteudoDoDialog({ card, destino, onFechar, entrada }: { card: MuralCar
           <p data-mural-troca-para><span className="text-muted-foreground">Para: </span>{para}</p>
         </div>
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor="mural-troca-dialog-motivo">Motivo (opcional)</Label>
+          <Label htmlFor="mural-troca-dialog-motivo">Motivo</Label>
           <Textarea
             id="mural-troca-dialog-motivo"
             rows={3}
@@ -99,12 +101,14 @@ function ConteudoDoDialog({ card, destino, onFechar, entrada }: { card: MuralCar
             value={motivo}
             onChange={(e) => setMotivo(e.target.value)}
             disabled={enviando}
+            required
+            aria-required="true"
             placeholder="Por que trocar de lançamento?"
           />
         </div>
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onFechar} disabled={enviando}>Cancelar</Button>
-          <Button type="button" className="ml-auto" onClick={() => void enviar()} disabled={enviando} aria-busy={enviando}>Enviar pedido</Button>
+          <Button type="button" className="ml-auto" onClick={() => void enviar()} disabled={enviando || !motivoOk} aria-busy={enviando}>Enviar pedido</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
