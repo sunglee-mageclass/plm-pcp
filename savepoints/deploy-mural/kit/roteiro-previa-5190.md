@@ -39,8 +39,8 @@ A prévia é a **cópia local** do banco (as 7 migrations do Mural já aplicadas
 
 ## 5. Fotos de referência
 
-- [ ] **5a. Subir e ordenar.** *Faça:* clique na área de fotos no alto de um painel (abre **Fotos de referência — nome**); suba 2 ou 3 fotos (JPG e PNG) por **Adicionar fotos**, solte mais uma em **qualquer ponto da janela**, tente um PDF; arraste uma foto para outro lugar; **Salvar**.
-  *Deve ver:* PDF ou imagem estragada é **recusado** com o nome do arquivo; depois do Salvar as fotos aparecem no painel, na ordem (ficam gravadas em WebP). Computador: arrasta a própria foto; tablet: **pela alça** do canto (o resto rola).
+- [ ] **5a. Subir e ordenar.** *Faça:* clique na área de fotos no alto de um painel (abre **Fotos de referência — nome**); suba 2 ou 3 fotos (JPG e PNG) por **Adicionar fotos**, solte mais uma em **qualquer ponto da janela**, **arraste um PDF** para a janela (pelo botão **Adicionar fotos** o PDF nem aparece para escolher; só dá para testar arrastando); arraste uma foto para outro lugar; **Salvar**. Para testar a imagem estragada, renomeie um arquivo de texto para `foto.png` e solte na janela.
+  *Deve ver:* o **PDF** é recusado **na hora**, com o nome do arquivo. A **imagem estragada** entra na grade com a prévia quebrada e só é recusada **ao Salvar**, com o nome do arquivo, e o Salvar inteiro para: use **Tirar** nela e salve de novo para gravar as outras. Depois do Salvar as fotos aparecem no painel, na ordem (ficam gravadas em WebP). Computador: arrasta a própria foto; tablet: **pela alça** do canto (o resto rola).
 - [ ] **5b. Esconder, excluir, sair.** *Faça:* **Esconder do Mural** (foto de card), **Excluir foto** (subida), **Tirar** (nova); depois **Voltar**.
   *Deve ver:* as escondidas ficam em **Escondidas (n)** (**Mostrar de novo**) e as marcadas em **A excluir ao salvar (n)** (**Desfazer**); o card mantém a foto no Planejamento; **nada grava antes do Salvar**, e **Voltar** com mudança pergunta "Descartar alterações?".
 - [ ] **5c. Leitura e Adesivo ligado.** *Faça:* conta só de leitura abre a janela; com **Adesivo** ligado clique na área de fotos.
@@ -53,7 +53,7 @@ A prévia é a **cópia local** do banco (as 7 migrations do Mural já aplicadas
 - [ ] **6b. Salvar, descartar, padrão.** *Faça:* feche sem salvar; mude e salve; **Voltar ao padrão** e salve; com mudança, tente Voltar, trocar de aba ou de filtro.
   *Deve ver:* sem salvar o quadro volta; com mudança pergunta **"Descartar alterações?"**; **Voltar ao padrão** mostra o visual padrão do sistema (mesmo com aparência salva) e só vale no Salvar.
 - [ ] **6c. 2 janelas no mesmo painel.** *Faça:* abra a aparência do mesmo painel nas duas e **mude algo nas duas**; salve na 1ª e depois na 2ª.
-  *Deve ver:* a 2ª **recebe aviso** de que outra pessoa mudou e **não grava por cima**.
+  *Deve ver:* a 2ª **recebe aviso** de que outra pessoa mudou, **não grava por cima** e a janela continua aberta com as suas escolhas. Se clicar em **Salvar** de novo na 2ª janela, as suas escolhas **valem por cima, de propósito** (depois do aviso): isso **não é defeito**.
 
 ## 7. Ao vivo, tela cheia e celular
 
@@ -65,8 +65,9 @@ A prévia é a **cópia local** do banco (as 7 migrations do Mural já aplicadas
 
 ## 8. Auditoria
 
-- [ ] **8a. Nomes e autor.** *Faça:* **Admin › Auditoria** (área Planejamento), procure o que fez.
-  *Deve ver:* **Vaga do Mural**, **Adesivo do Mural**, **Fotos de referência do Mural**, **Aparência do Mural**, **Pedido de troca de lançamento** (nunca `mural_...`), com **pessoa, dia e hora**; o pedido com "de → para" e motivo.
+- [ ] **8a. Nomes e autor.** *Faça:* **Admin › Auditoria** (área Planejamento), procure o que fez, abra cada linha e depois use **Exportar Excel**.
+  *Deve ver no TÍTULO da linha:* **Vaga do Mural** e **Adesivo do Mural** (criar, editar, excluir), **Fotos de referência do Mural** (arrumar as fotos) e **Aparência do Mural** (mudar ou **Voltar ao padrão**). O **pedido de troca** e cada decisão ficam na linha do **card**: o título é a **REF do card** e, ao abrir, o texto diz **Pedido de troca de lançamento**, **Troca de lançamento aprovada** ou **recusada** (e **cancelado** / **Resultado da troca de lançamento confirmado**), com "de → para" e motivo. O card e a repetição criados pela vaga também mostram a REF no título e dizem **Card criado pela vaga do Mural** / **Repetição criada pela vaga do Mural**.
+  *Em todas:* **pessoa, dia e hora**, frases **com acento** e nunca `mural_...`. No Excel, a coluna **Entidade** traz o nome da ação (**Aparência do Mural**, **Fotos de referência do Mural**, **Pedido de troca de lançamento**; card e repetição criados pela vaga ficam só **Mural**). No Histórico do card o pedido e a decisão aparecem com o nome da seção **Mural**.
 - [ ] **8b. Sem custo.** *Faça:* com uma conta que tem **Ver Auditoria** mas **não vê custo** (não é admin da loja e não tem a seção de custos) abra o registro de um adesivo, o das fotos e o de uma **repetição criada pela vaga**.
   *Deve ver:* **posição e tamanho** do adesivo, a contagem e as listas das fotos e o **número da Versão** aparecem (sem "valor escondido"); dinheiro segue escondido.
 
