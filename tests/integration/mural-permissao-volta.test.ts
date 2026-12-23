@@ -382,6 +382,9 @@ describe.skipIf(!RODA)("Mural — o inverso da 992000 (permissao propria)", () =
         // a 991000 e a 980000 nao tocam os wrappers: rodam com a 992000 viva
         expect(await aplica(c, MURAL_ARQ["991000"].down)).toBeNull();
         expect(await muralViva(c, "991000")).toBe(false);
+        expect(await muralViva(c, "980000")).toBe(true);
+        expect(await aplica(c, MURAL_ARQ["980000"].down)).toBeNull();
+        expect(await muralViva(c, "980000")).toBe(false);
         expect(await muralViva(c, "992000")).toBe(true);
         expect(await foto(c)).toEqual(base);
 
