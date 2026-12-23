@@ -10,9 +10,56 @@ import { rotuloPaginaPermissao, textoSemPermissaoPagina } from "@/lib/erro-mensa
 import { MODULOS } from "@/lib/kanban-condicoes";
 import { AREAS_POR_TABELA } from "../fixtures/audit-campos-sensiveis";
 import { OPCOES_AREA } from "@/lib/auditoria/areas";
+import { COLUNAS_EXCEL, linhasDoExcel } from "@/lib/auditoria/exportar";
+import { nomeDaEntidade } from "@/lib/audit-legivel";
+import type { GrupoAuditoria } from "@/lib/auditoria/leitor";
 
 const RAIZ = resolve(__dirname, "../../");
 const ler = (rel: string) => readFileSync(resolve(RAIZ, rel), "utf8");
+
+// Um grupo da Auditoria com 1 linha cuja entidade é a dada: serve para rodar o `linhasDoExcel` de verdade e olhar a coluna "Entidade" do Excel.
+function grupoComEntidade(entidade: string | null): GrupoAuditoria {
+  return {
+    chave: "g1",
+    quando: "2026-12-18T15:00:00Z",
+    pessoa: { userId: "u1", nome: "Ana", removida: false },
+    origem: "pessoa",
+    motivo: null,
+    verbo: "editou",
+    area: "cq_expedicao",
+    rotulo: "Vestido Suelen",
+    modeloId: "m1",
+    tenantId: "t1",
+    lojaNome: "Loja A",
+    qtd: 1,
+    linhasTruncadas: false,
+    linhas: [
+      {
+        id: 1,
+        quando: "2026-12-18T15:00:00Z",
+        acao: "editar",
+        entidade,
+        tabela: "controle_qualidade",
+        registroId: "r1",
+        descricao: "linha 1",
+        dados: {},
+        verbo: "editou",
+        area: "cq_expedicao",
+        rotulo: "Vestido Suelen",
+        modeloId: "m1",
+        origem: "pessoa",
+        motivo: null,
+        userId: "u1",
+        userNome: "Ana",
+        tenantId: "t1",
+        oculto: false,
+        descricaoResumida: false,
+      },
+    ],
+  };
+}
+const entidadeNoExcel = (entidade: string | null) =>
+  linhasDoExcel([grupoComEntidade(entidade)], { nomes: {}, fuso: "America/Sao_Paulo" })[0][COLUNAS_EXCEL.indexOf("Entidade")];
 
 describe("catálogo: a página producao_cq se chama 'Expedição' para todas as lojas", () => {
   const modulo = PAGES_CATALOG.find((m) => m.module === "expedicao")!;
@@ -61,7 +108,15 @@ describe("o que NÃO muda", () => {
     expect(ler("supabase/migrations/20260626200000_auditoria_log.sql")).toContain("WHEN 'controle_qualidade' THEN 'Controle de Qualidade'");
     expect(AREAS_POR_TABELA.controle_qualidade).toBe("cq_expedicao");
     expect(OPCOES_AREA).toContainEqual({ value: "cq_expedicao", label: "CQ e Expedição" });
-    expect(ler("src/lib/auditoria/exportar.ts")).toContain('l.entidade ?? ""');
+    // O Excel da Auditoria roda a função de verdade: a coluna "Entidade" traz o valor do banco como veio. Só as tabelas do Mural ganham nome amigável (`nomeDaEntidade`); nada vira "Expedição".
+    expect(entidadeNoExcel("Controle de Qualidade")).toBe("Controle de Qualidade");
+    expect(entidadeNoExcel("controle_qualidade")).toBe("controle_qualidade");
+    expect(entidadeNoExcel(null)).toBe("");
+    expect(nomeDaEntidade("Controle de Qualidade")).toBe("Controle de Qualidade");
+    expect(nomeDaEntidade("controle_qualidade")).toBe("controle_qualidade");
+    expect(nomeDaEntidade(null)).toBe("");
+    expect(nomeDaEntidade(undefined)).toBe("");
+    expect(entidadeNoExcel("mural_adesivos")).toBe("Adesivo do Mural"); // o contraste: a troca de nome é só do Mural
   });
   it("conteúdo do Manual segue", () => {
     expect(ler("src/lib/manual/conteudo/pcp-expedicao.ts")).toContain("O Controle de Qualidade (CQ) é onde você confere");
