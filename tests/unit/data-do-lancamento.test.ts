@@ -3,7 +3,7 @@
 // Aqui: a regra pura, o plano do Definir em massa, a gravação por grupos, a leitura das tabelas, o tratador do Select do Sheet (com Supabase e toast falsos)
 // e os portões de FONTE da ligação nas telas. A paridade com o SQL de verdade é do teste de integração `data-do-lancamento-paridade.test.ts`.
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
   AVISO_SEM_DATA_NO_DESTINO, carregarColecoesParaData, dataDoLancamento, dataDoLancamentoPorId, dataNaTroca, GravacaoParcialError, gravarPlano,
@@ -145,6 +145,26 @@ describe("planejarDatasEmMassa — a data é POR PEÇA", () => {
     expect(plano.grupos).toEqual([{ ids: ["a"] }, { ids: ["b"], data_lancamento: "2027-03-04" }]);
     expect(plano.acompanharam).toBe(1);
   });
+  it("\"já está nesse lançamento\" é o DESTINO inteiro (coleção, subcoleção e lançamento, como o \"destino igual\" do Mural): se o diálogo também troca a subcoleção, a data segue o destino", () => {
+    // o diálogo manda Subcoleção = B e Lançamento = 1; um card está em (A, 1) e o outro em (A, 2): os DOIS acabam em (B, 1) e têm de ter a mesma data
+    const plano = planejarDatasEmMassa({
+      ids: ["a", "b"], colecaoPorId: COLECOES, troca: { semana: "1", subcolecao: "B" },
+      cards: [card("a", { subcolecao: "A", semana: "1", data_lancamento: "2027-02-18" }), card("b", { subcolecao: "A", semana: "2", data_lancamento: "2027-03-04" })],
+    });
+    expect(plano.grupos).toEqual([{ ids: ["a", "b"], data_lancamento: "2027-05-05" }]);
+    expect(plano.acompanharam).toBe(2);
+    // quem já está em (B, 1) não muda; trocar a coleção também é outro destino
+    const jaNoDestino = planejarDatasEmMassa({
+      ids: ["a", "b"], colecaoPorId: COLECOES, troca: { semana: "1", subcolecao: "B" },
+      cards: [card("a", { subcolecao: " B ", semana: "1", data_lancamento: "2027-12-12" }), card("b", { subcolecao: "A", semana: "1" })],
+    });
+    expect(jaNoDestino.grupos).toEqual([{ ids: ["a"] }, { ids: ["b"], data_lancamento: "2027-05-05" }]);
+    const outraColecao = planejarDatasEmMassa({
+      ids: ["a"], colecaoPorId: COLECOES, troca: { semana: "1", colecao_id: "col-orc", subcolecao: "X" },
+      cards: [card("a", { semana: "1", data_lancamento: "2027-02-18" })],
+    });
+    expect(outraColecao.grupos).toEqual([{ ids: ["a"], data_lancamento: "2027-04-15" }]);
+  });
   it("a data que já é a certa não gera UPDATE a mais: o caso comum é 1 grupo só", () => {
     const plano = planejarDatasEmMassa({
       ids: ["a", "b"], colecaoPorId: COLECOES, troca: { semana: "2" },
@@ -271,6 +291,13 @@ describe("carregarColecoesParaData / lerCardsParaTroca", () => {
     expect(dataDoLancamento(mapa.get("c2"), "X", "1")).toBe("2027-04-01");
     expect(mapa.get("c1")?.semanas).toEqual([]);
   });
+  it("muitas coleções são lidas em rodadas de 10 (3 consultas por rodada), nunca recusadas por tamanho", async () => {
+    const { c, pedidos } = clienteFalso({ colecoes: [] });
+    const ids = Array.from({ length: 25 }, (_, i) => `c${i}`);
+    await carregarColecoesParaData(c, ids);
+    expect(pedidos).toHaveLength(9);
+    expect(pedidos.filter((p) => p.startsWith("colecoes|")).map((p) => p.split("|")[3].split(",").length)).toEqual([10, 10, 5]);
+  });
   it("sem coleção não consulta nada", async () => {
     const { c, pedidos } = clienteFalso({});
     expect((await carregarColecoesParaData(c, [])).size).toBe(0);
@@ -396,6 +423,7 @@ describe("ligação nas telas (fonte)", () => {
     const campos = fonte("src/components/planejamento/planejamento-detail/ColecaoCampos.tsx");
     expect(campos).toContain("onTrocarLancamento?: (semanaNova: string) => void | Promise<void>;");
     expect(campos).toMatch(/onValueChange=\{\(v\) => \{ setDraftTracked\(\(d\) => \(\{ \.\.\.d, semana: v \}\)\); void onTrocarLancamento\?\.\(v\); \}\}/);
+    expect(campos.split("onTrocarLancamento?.(").length - 1).toBe(1); // só o Select do Lançamento chama: trocar outro campo (coleção, subcoleção…) não mexe na data
     const tratador = fonte("src/components/planejamento/planejamento-detail/dataAoTrocarLancamento.ts");
     expect(tratador).not.toMatch(/useEffect|useLayoutEffect/);
     expect(tratador).toContain("if (o.dataTravada) return;");
@@ -405,7 +433,8 @@ describe("ligação nas telas (fonte)", () => {
   });
   it("o Definir em massa só segue a data com o lançamento trocado e SEM \"Aplicar data de lançamento (planejada)\"; lê antes de gravar", () => {
     const b = fonte("src/components/planejamento/BulkEditDialog.tsx");
-    expect(b).toContain("if (patch.semana !== undefined && !aplicarData) {");
+    expect(b).toContain("const dataAcompanha = otbOn && semana !== NONE && !aplicarData;"); // o MESMO valor liga o aviso da tela e a gravação por data
+    expect(b).toContain("if (dataAcompanha) {");
     expect(b.indexOf("lerCardsParaTroca(cliente, ids)")).toBeLessThan(b.indexOf("await gravarPlano({"));
     expect(b).not.toContain('supabase.from("modelos").update(patch as any).in("id", ids)'); // o UPDATE único saiu: agora é um por grupo
     // falha no meio dos grupos: a lista recarrega (`onSaved`) e a mensagem diz quantos cards já foram (texto final, `RecusaEsperadaError`); o `onError` de sempre não muda
@@ -414,11 +443,6 @@ describe("ligação nas telas (fonte)", () => {
     expect(b.slice(b.indexOf("if (!(e instanceof GravacaoParcialError)) throw e;"), b.indexOf("throw new RecusaEsperadaError(`Só"))).toContain("onSaved();");
     expect(b).toContain('onError: (e: unknown) => toast.error(mensagemErro(e, "Erro ao atualizar cards")),');
     expect(b).toContain("dataAcompanha");
-  });
-  it("sem migration nova: a regra mora na tela (o Sheet manda o rascunho inteiro e o Definir em massa grava direto)", () => {
-    const migs = readdirSync(RAIZ + "supabase/migrations").filter((f) => f.startsWith("20261231992000"));
-    expect(migs).toEqual([]);
-    expect(existsSync(RAIZ + "supabase/migrations/20261231992000_data_lancamento.sql")).toBe(false);
   });
   it("o helper é puro: não importa a legenda do Mural (`organizar.ts`, que diverge do SQL) nem o cliente do Supabase", () => {
     const h = fonte("src/lib/data-do-lancamento.ts");

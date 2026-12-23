@@ -59,6 +59,9 @@ export function BulkEditDialog({
   const [dataLanc, setDataLanc] = useState("");
   const [aplicarDataReal, setAplicarDataReal] = useState(false);
   const [dataLancReal, setDataLancReal] = useState("");
+  // Task 21: com o Lançamento trocado e SEM "Aplicar data de lançamento (planejada)", a data de cada card passa a ser a do lançamento novo na coleção dele
+  // (só com OTB: a data mora nas coleções cadastradas). O MESMO valor diz o aviso da tela e liga a gravação por data.
+  const dataAcompanha = otbOn && semana !== NONE && !aplicarData;
 
   const catOpts = grupo === NONE ? categorias : categorias.filter((c) => c.grupo_id === grupo);
   const s1Opts = categoria === NONE ? [] : sub1.filter((s) => s.categoria_id === categoria);
@@ -138,7 +141,7 @@ export function BulkEditDialog({
       // novo na coleção/subcoleção dele (a mesma regra do Mural). Quem marcou "Aplicar data de lançamento (planejada)" escolheu a data: ela vale. Os cards
       // são lidos antes (nada é gravado se a leitura falhar); um UPDATE por data (o caso comum é um só). Fora disso, o UPDATE único de sempre.
       let plano: PlanoEmMassa = { grupos: [{ ids }], acompanharam: 0, semDataNoDestino: 0 };
-      if (patch.semana !== undefined && !aplicarData) {
+      if (dataAcompanha) {
         const cliente = supabase as unknown as ClienteDatas;
         const cards = await lerCardsParaTroca(cliente, ids);
         const colecaoIds = cards.map((c) => (patch.colecao_id ?? c.colecao_id) as string | null).filter((x): x is string => !!x);
@@ -200,8 +203,6 @@ export function BulkEditDialog({
     aplicarDataReal ? (dataLancReal ? "Data de lançamento real" : "Data de lançamento real (limpar)") : "",
   ].filter(Boolean);
   const [confirmOpen, setConfirmOpen] = useState(false);
-  // Task 21: com o Lançamento trocado e SEM "Aplicar data de lançamento (planejada)", a data de cada card passa a ser a do lançamento novo na coleção dele
-  const dataAcompanha = otbOn && semana !== NONE && !aplicarData;
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>

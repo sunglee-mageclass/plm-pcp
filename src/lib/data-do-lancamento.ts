@@ -118,31 +118,39 @@ async function ler<T>(p: Resp, o: string): Promise<T[]> {
   return linhas;
 }
 
-/** Lê o tipo, as subcoleções e as linhas de lançamento das coleções (3 consultas). Qualquer erro é LANÇADO: nunca vira "coleção sem data". */
+/** Quantas coleções por rodada de consultas: cada rodada fica longe do teto de 1000 linhas do PostgREST (uma coleção tem poucas dezenas de linhas) e a URL curta. */
+const COLECOES_POR_RODADA = 10;
+
+/**
+ * Lê o tipo, as subcoleções e as linhas de lançamento das coleções (3 consultas por rodada de até 10 coleções). Qualquer erro é LANÇADO: nunca vira
+ * "coleção sem data". Uma seleção com muitas coleções é lida em rodadas em vez de recusada; só uma rodada que ainda chega ao teto recusa.
+ */
 export async function carregarColecoesParaData(cliente: ClienteDatas, colecaoIds: readonly string[]): Promise<Map<string, ColecaoParaData>> {
   const ids = [...new Set(colecaoIds.filter((i) => typeof i === "string" && i !== ""))];
   const mapa = new Map<string, ColecaoParaData>();
-  if (ids.length === 0) return mapa;
-  const [colecoes, subs, semanas] = await Promise.all([
-    ler<{ id: string; tipo: string | null }>(cliente.from("colecoes").select("id, tipo").in("id", ids), "colecoes"),
-    ler<SubcolecaoParaData & { colecao_id: string }>(
-      cliente.from("colecao_subcolecoes").select("id, colecao_id, nome, datas_semanas, data_lancamento").in("colecao_id", ids), "colecao_subcolecoes"),
-    ler<SemanaParaData & { colecao_id: string }>(
-      cliente.from("colecao_semanas").select("id, colecao_id, subcolecao_id, semana, data").in("colecao_id", ids), "colecao_semanas"),
-  ]);
-  for (const c of colecoes) {
-    mapa.set(c.id, {
-      id: c.id, tipo: c.tipo ?? null,
-      subcolecoes: subs.filter((s) => s.colecao_id === c.id),
-      semanas: semanas.filter((w) => w.colecao_id === c.id),
-    });
+  for (let i = 0; i < ids.length; i += COLECOES_POR_RODADA) {
+    const rodada = ids.slice(i, i + COLECOES_POR_RODADA);
+    const [colecoes, subs, semanas] = await Promise.all([
+      ler<{ id: string; tipo: string | null }>(cliente.from("colecoes").select("id, tipo").in("id", rodada), "colecoes"),
+      ler<SubcolecaoParaData & { colecao_id: string }>(
+        cliente.from("colecao_subcolecoes").select("id, colecao_id, nome, datas_semanas, data_lancamento").in("colecao_id", rodada), "colecao_subcolecoes"),
+      ler<SemanaParaData & { colecao_id: string }>(
+        cliente.from("colecao_semanas").select("id, colecao_id, subcolecao_id, semana, data").in("colecao_id", rodada), "colecao_semanas"),
+    ]);
+    for (const c of colecoes) {
+      mapa.set(c.id, {
+        id: c.id, tipo: c.tipo ?? null,
+        subcolecoes: subs.filter((s) => s.colecao_id === c.id),
+        semanas: semanas.filter((w) => w.colecao_id === c.id),
+      });
+    }
   }
   return mapa;
 }
 
 // ───────────────────────────── Definir em massa ─────────────────────────────
 export type CardParaTroca = { id: string; colecao_id: string | null; subcolecao: string | null; semana: string | null; data_lancamento: string | null };
-/** O que o diálogo grava no lançamento: a semana nova e, se o diálogo também troca, a coleção e a subcoleção (a efetiva de cada card é a do patch ou a dele). */
+/** O que o diálogo grava no lançamento: a semana nova e, se o diálogo também troca, a coleção e a subcoleção (a efetiva de cada card é a do patch ou a dele; `undefined` = o diálogo não troca). */
 export type TrocaEmMassa = { semana: string; colecao_id?: string; subcolecao?: string };
 /** Um UPDATE: `ids` recebem o patch do diálogo; `data_lancamento` só vai junto quando a chave existe (`"data_lancamento" in grupo`). */
 export type GrupoDeGravacao = { ids: string[]; data_lancamento?: string | null };
@@ -156,8 +164,10 @@ export type PlanoEmMassa = {
 
 /**
  * O plano de gravação do "Definir em massa" quando o lançamento é trocado e a pessoa NÃO marcou "Aplicar data de lançamento (planejada)": a data é
- * POR PEÇA (a subcoleção de cada uma pode ter a sua). Card que já está no lançamento escolhido não trocou: a data dele não é tocada. Card sem coleção
- * cadastrada (OTB desligado, coleção só em texto) também não tem data para seguir. Um grupo (UPDATE) por data; o caso comum é 1 grupo só.
+ * POR PEÇA (a subcoleção de cada uma pode ter a sua). Card que JÁ está no destino efetivo (a mesma coleção, a mesma subcoleção e o mesmo lançamento:
+ * o "destino igual" do pedido de troca do Mural) não trocou: a data dele não é tocada; se o diálogo também troca a coleção ou a subcoleção, o destino
+ * é outro e a data segue o destino, mesmo que o número do lançamento seja o mesmo. Card sem coleção cadastrada (OTB desligado, coleção só em texto)
+ * não tem data para seguir. Um grupo (UPDATE) por data; o caso comum é 1 grupo só.
  */
 export function planejarDatasEmMassa(o: {
   ids: readonly string[];
@@ -173,7 +183,12 @@ export function planejarDatasEmMassa(o: {
   let acompanharam = 0;
   for (const id of o.ids) {
     const c = porId.get(id);
-    if (!c || numeroEmTexto(c.semana) === semNova) { semMexerNaData.push(id); continue; }   // sem leitura, ou já está nesse lançamento
+    if (!c) { semMexerNaData.push(id); continue; }   // sem leitura (o card sumiu)
+    const nome = (v: string | null | undefined): string => (v ?? "").trim();
+    const mesmoLugar = numeroEmTexto(c.semana) === semNova
+      && (o.troca.colecao_id === undefined || o.troca.colecao_id === c.colecao_id)
+      && (o.troca.subcolecao === undefined || nome(o.troca.subcolecao) === nome(c.subcolecao));
+    if (mesmoLugar) { semMexerNaData.push(id); continue; }   // já está nesse destino: nada trocou
     const colecaoId = o.troca.colecao_id ?? c.colecao_id ?? null;
     const colecao = colecaoId ? o.colecaoPorId.get(colecaoId) ?? null : null;
     if (!colecao) { semMexerNaData.push(id); continue; }
