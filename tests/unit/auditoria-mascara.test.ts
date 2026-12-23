@@ -8,6 +8,7 @@ import {
   PREFIXO_TABELA_DINHEIRO,
   RE_ROTULO_VERSAO_GRADE,
   RE_SKU_COM_HASH,
+  ENTIDADE_DA_VERSAO_DO_CARD,
   ROTULO_VERSAO_DO_CARD,
   ROTULOS_NUMERICOS_SEGUROS as ROTULOS_SITE,
   SUFIXOS_SEGUROS_DINHEIRO,
@@ -304,6 +305,21 @@ describe("2º crivo: número e JSON só passam se a chave está na lista permiti
       expect(numeroOuJsonPermitido(tabela, `${chave} do preço`)).toBe(false);
       expect(numeroOuJsonPermitido(tabela, `Tecido 1 · ${chave}`)).toBe(false);
     }
+    // o CAMINHO DA TELA (Histórico do produto): a ficha só tem a ENTIDADE da linha (`Mural`, mapeada para a tabela dos pedidos de troca); a 2ª barreira do site não pode esconder o número que o banco liberou
+    expect(ENTIDADE_DA_VERSAO_DO_CARD).toBe("Mural");
+    expect(tabelaDaEntidade("Mural")).toBe("mural_pedidos_troca");
+    expect(valorEscondidoNaFicha("Mural", "Versão", { para: 2 })).toBe(false);
+    expect(valorEscondidoNaFicha("Mural", "Versão", { de: null, para: 3 })).toBe(false);
+    expect(valorEscondidoNaFicha("Modelo", "Versão", { para: 2 })).toBe(false);
+    // e só essa chave: dinheiro e outros números da entidade `Mural`, e a mesma chave em outra entidade, seguem escondidos
+    expect(valorEscondidoNaFicha("Mural", "Preço", { para: 2 })).toBe(true);
+    expect(valorEscondidoNaFicha("Mural", "Custo", { para: 2 })).toBe(true);
+    expect(valorEscondidoNaFicha("Mural", "Total", { para: 2 })).toBe(true);
+    expect(valorEscondidoNaFicha("Mural", "Versao", { para: 2 })).toBe(true);
+    expect(valorEscondidoNaFicha("Mural", "Versão do preço", { para: 2 })).toBe(true);
+    expect(valorEscondidoNaFicha("Produto Acabado", "Versão", { para: 2 })).toBe(true);
+    expect(valorEscondidoNaFicha("Mão de obra", "Versão", { para: 2 })).toBe(true);
+    expect(valorEscondidoNaFicha("Entidade que o site nao conhece", "Versão", { para: 2 })).toBe(true);
     // dinheiro de `modelos` e a coluna que já passava seguem como antes
     expect(numeroOuJsonPermitido("modelos", "Preço")).toBe(false);
     expect(numeroOuJsonPermitido("modelos", "Custo")).toBe(false);

@@ -128,6 +128,11 @@ export const RE_SKU_COM_HASH = /#[0-9a-f]{8}$/;
  * Par EXATO tabela + chave (com acento e maiúscula, como o servidor grava), não um final de rótulo para qualquer tabela. Versão não é dinheiro.
  */
 export const ROTULO_VERSAO_DO_CARD = { tabela: "modelos", chave: "Versão" } as const;
+/**
+ * A ficha do Histórico do produto só tem a ENTIDADE da linha, não a tabela: o registro da Repetição criada pela vaga chega como entidade `Mural` (`_audit_acao`), que `TABELA_POR_ENTIDADE` mapeia para a tabela dos
+ * pedidos de troca. Para a chave `Versão` (e só ela) a tabela de verdade é `modelos` (a mesma que o banco usa na máscara): sem isto a 2ª barreira do site esconderia o número que o banco já liberou.
+ */
+export const ENTIDADE_DA_VERSAO_DO_CARD = "Mural";
 
 const NUMJSON = new Set<string>(NUMJSON_PERMITIDAS);
 const ROTULOS_NUM = new Set<string>(ROTULOS_NUMERICOS_SEGUROS);
@@ -320,6 +325,8 @@ export function valorEscondidoNaFicha(entidade: string | null | undefined, campo
   const tabela = tabelaDaEntidade(entidade) ?? TABELAS_DINHEIRO[0];
   if (campoSensivel(tabela, campo)) return true;
   if (chaveAninhadaSensivel(ehTabelaDeDinheiro(tabela) ? TABELA_DE_DENTRO_DO_JSON : tabela, d)) return true;
-  if ((temNumero(d) || ehJson(d)) && !numeroOuJsonPermitido(tabela, campo)) return true;
+  // a `Versão` da Repetição do Mural: entidade `Mural` no site, tabela `modelos` no banco (ver `ENTIDADE_DA_VERSAO_DO_CARD`); nenhuma outra chave da entidade `Mural` muda de tabela
+  const tabelaDoNumero = entidade === ENTIDADE_DA_VERSAO_DO_CARD && campo === ROTULO_VERSAO_DO_CARD.chave ? ROTULO_VERSAO_DO_CARD.tabela : tabela;
+  if ((temNumero(d) || ehJson(d)) && !numeroOuJsonPermitido(tabelaDoNumero, campo)) return true;
   return false;
 }

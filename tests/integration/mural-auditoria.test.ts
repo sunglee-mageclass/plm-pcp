@@ -338,6 +338,13 @@ describe.skipIf(!RODA)("Mural (Auditoria 991000): o que cada perfil enxerga", ()
       expect(daVersao(ver).dados["Lan\u00e7amento"]).toEqual({ para: "2" });
       let adm = await auditoria(c, k.admin, k);
       expect(daVersao(adm).dados[VERSAO]).toEqual({ para: 2 });
+      // o Historico do produto (o que a estilista abre no card): a leitora do Planejamento, sem custos, tambem ve o numero escondido
+      const historico = async (user: string) => {
+        const evs = jDe<any[]>(await chama(c, user, `SELECT public.historico_modelo($1::uuid) AS j`, [card]));
+        return evs.find((e) => e.dados && Object.prototype.hasOwnProperty.call(e.dados, VERSAO));
+      };
+      expect((await historico(k.leitor)).dados[VERSAO]).toEqual(OC);
+      expect((await historico(k.admin)).dados[VERSAO]).toEqual({ para: 2 });
 
       // DEPOIS: a MESMA linha, o mesmo numero para os dois
       expect(await tenta(c, M.mig)).toBeNull();
@@ -346,6 +353,9 @@ describe.skipIf(!RODA)("Mural (Auditoria 991000): o que cada perfil enxerga", ()
       expect(daVersao(ver).dados[VERSAO]).toEqual({ para: 2 });
       expect(daVersao(ver).oculto).toBe(false);
       expect(daVersao(ver).dados).toEqual(daVersao(adm).dados);
+      // e no Historico do produto: a leitora sem custos ve o mesmo que o admin (o banco devolve a linha ja mascarada; o site nao a esconde de novo: caso do mascara.ts)
+      expect((await historico(k.leitor)).dados[VERSAO]).toEqual({ para: 2 });
+      expect((await historico(k.leitor)).dados).toEqual((await historico(k.admin)).dados);
     });
   });
 
