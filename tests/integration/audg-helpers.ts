@@ -29,6 +29,7 @@ import { MD5_630, MD5_640 } from "./audg3-md5";
 import { MD5_650, MD5_650_ALTERADAS } from "./audg-leitura-md5";
 import { MD5_650_SUCESSORES, MD5_991_SUPERADO } from "./audg-sucessores-md5";
 import { REG_670 } from "./audg-passado-md5";
+import { muralViva, voltaMuralSePreciso } from "./mural-helpers";
 
 export const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -284,12 +285,19 @@ const DOWN_MURAL_991 = "supabase/rollback/20261231991000_mural_auditoria_down.sq
  * LIFO com o Mural: a 950000 redefine a `_auditoria_area` e a 991000 redefine a `_auditoria_numjson_ok` da 650000 (`MD5_650_SUCESSORES`), e a 650000 so reaplica/desfaz sobre o texto dela (`audg650_texto` /
  * `audg650_down_texto`). Se alguma das duas esta no texto do Mural (a migration viva, ex.: `MURAL_TXN=1` ou a copia ja com ela), aplica NESTA txn o `_down` dela antes de a Auditoria ser mexida: PRIMEIRO o da 991000
  * (a ultima a entrar), DEPOIS o da 950000 (SO ela: as 960000/970000 nao tocam a Auditoria). Cada uma decide pelo md5 da PROPRIA funcao (uma nao esconde a outra). No-op se nenhuma esta viva.
+ * LIFO inteiro: a 992000 (a permissao propria do Mural) troca o texto de wrappers que o `_down` da 950000 fixa por md5 e RECUSA com ela viva. Entao, SO se um dos dois `_down` acima vai rodar, a 992000 sai ANTES
+ * (`voltaMuralSePreciso(c, "992000")`, pela mesma sentinela `muralViva` do `mural-helpers.ts`; ausente o arquivo do `_down` ou nao viva = no-op). Nao desfaz a 992000 a quem nao precisa mexer na Auditoria.
  */
 export async function desfazMuralAreaSePreciso(c: Client): Promise<void> {
   const num = MD5_650_SUCESSORES["public._auditoria_numjson_ok(text,text)"];
   // o DEPOIS atual da 991000 OU o texto superado dela (a copia local o teve antes da correcao da revisao final; o `_down` aceita os dois)
   const mdNum = await md5De(c, "public._auditoria_numjson_ok(text,text)");
-  if ((mdNum === num.depois || mdNum === MD5_991_SUPERADO) && existsSync(ROOT + DOWN_MURAL_991)) {
+  const desfaz991 = (mdNum === num.depois || mdNum === MD5_991_SUPERADO) && existsSync(ROOT + DOWN_MURAL_991);
+  const suc = MD5_650_SUCESSORES["public._auditoria_area(text)"];
+  const desfaz950 = (await md5De(c, "public._auditoria_area(text)")) === suc.depois && existsSync(ROOT + DOWN_MURAL_950);
+  // a 992000 (a ultima do Mural) sai primeiro: com ela viva o `_down` da 950000 recusa (os wrappers dela estao no texto da 992000)
+  if ((desfaz991 || desfaz950) && (await muralViva(c, "992000"))) await voltaMuralSePreciso(c, "992000");
+  if (desfaz991) {
     exigeBancoLocal();
     try {
       await aplicarArquivo(c, DOWN_MURAL_991);
@@ -297,8 +305,7 @@ export async function desfazMuralAreaSePreciso(c: Client): Promise<void> {
       await zeraTravas(c);
     }
   }
-  const suc = MD5_650_SUCESSORES["public._auditoria_area(text)"];
-  if ((await md5De(c, "public._auditoria_area(text)")) !== suc.depois || !existsSync(ROOT + DOWN_MURAL_950)) return;
+  if (!desfaz950) return;
   exigeBancoLocal();
   try {
     await aplicarArquivo(c, DOWN_MURAL_950);

@@ -5,13 +5,13 @@
  *   980000 = ajustes do dono na troca (SO o texto de `_mural_pedir_troca_core` e `_mural_decidir_troca_core`: lacrado nao bloqueia, lancamento real bloqueia, motivo obrigatorio, destino "sem lancamento"),
  *   990000 = o tamanho do adesivo (2 colunas `largura`/`altura` em `mural_adesivos` + 1 CHECK + `mural_redimensionar_adesivo`; o `_down` APAGA a RPC, o CHECK e as colunas),
  *   991000 = a Auditoria mostra a posicao e o tamanho do adesivo, as listas das fotos e a Versao do card da Repeticao a quem nao ve custo (SO o texto de `_auditoria_numjson_ok`, da 650000; o `_down` devolve o texto da 650000; md5 em audg-sucessores-md5.ts)
- *   992000 = a permissao PROPRIA do Mural (SO o texto dos 14 wrappers `mural_*`: portao `criacao_mural` Ver + a chave da acao + a BASE do Planejamento/Desenvolvimento nas escritas; o `_down` e da Tarefa 4 do plano `2026-12-23-mural-permissoes`)
+ *   992000 = a permissao PROPRIA do Mural (SO o texto dos 14 wrappers `mural_*`: portao `criacao_mural` Ver + a chave da acao + a BASE do Planejamento/Desenvolvimento nas escritas, e `ALTER POLICY` nas 6 policies de leitura; o `_down` devolve os 14 wrappers ao md5 do 68o e as 6 policies ao `qual` do 68o)
  * aplicadas DENTRO da transacao do teste (mig-txn: sem BEGIN/COMMIT, nunca \i), SO na copia local. Usado pelo gancho `MURAL_TXN=1` de `db.ts` (ensaio do estado "depois" na suite
  * inteira sem tocar a copia) e por quem precisar do estado "depois"/"antes" num teste. Mesmo molde do `lacrado-helpers.ts`/`lancamento` (lanc-helpers.ts).
  *
  *   • `muralViva(c, id)`             = a migration `id` esta viva (sentinela por migration, abaixo);
  *   • `aplicaMural(c, ate?)`         = aplica NESTA txn as migrations que EXISTEM NO DISCO, em ordem (arquivo ausente = no-op; ja viva = pula); `ate` corta a cadeia;
- *   • `voltaMuralSePreciso(c, ate?)` = aplica os `_down` NESTA txn em LIFO (de 991000 ate `ate`, inclusive; default = todos), so dos que estao vivos;
+ *   • `voltaMuralSePreciso(c, ate?)` = aplica os `_down` NESTA txn em LIFO (de 992000 ate `ate`, inclusive; default = todos), so dos que estao vivos; `ate = "992000"` desfaz SO a 992000;
  *   • `semeiaMural(c)`               = a cena dos testes (colecoes, subcolecoes, tecido, card, usuarios): tudo criado na transacao e desfeito no ROLLBACK;
  *   • `chama(c, user, sql, params)`  = roda `sql` como o PAPEL authenticated com o JWT do usuario (PostgREST real), dentro de um savepoint.
  *
@@ -76,8 +76,8 @@ export const MURAL_ARQ: Record<MuralId, { mig: string; down: string; downDrop: s
     down: "supabase/rollback/20261231991000_mural_auditoria_down.sql",
     downDrop: "supabase/rollback/20261231991000_mural_auditoria_down_drop.sql",
   },
-  // 992000 = a permissao PROPRIA do Mural: SO troca o texto dos 14 wrappers `mural_*` (nao cria objeto, entao nao tem `_down_drop`: `downDrop` vazio; nenhum teste o le).
-  // O `_down` e da Tarefa 4 do plano `2026-12-23-mural-permissoes`: ate la o arquivo nao existe no disco e `voltaMuralSePreciso` o pula (arquivo ausente = no-op).
+  // 992000 = a permissao PROPRIA do Mural: SO troca o texto dos 14 wrappers `mural_*` e das 6 policies de leitura (nao cria objeto, entao nao tem `_down_drop`: `downDrop` vazio; nenhum teste o le).
+  // O `_down` (Tarefa 4 do plano `2026-12-23-mural-permissoes`) e o primeiro da LIFO: com a 992000 viva os `_down` da 940000/950000/960000/970000/990000 recusam, e `voltaMuralSePreciso` o aplica antes deles.
   "992000": {
     mig: "supabase/migrations/20261231992000_mural_permissao_propria.sql",
     down: "supabase/rollback/20261231992000_mural_permissao_propria_down.sql",
@@ -136,7 +136,7 @@ export async function aplicaMural(c: Client, ate: MuralId = "992000"): Promise<v
   }
 }
 
-/** Desfaz NESTA txn, em LIFO, os `_down` dos que estao vivos (de 991000 ate `ate`, inclusive; default = TODOS). No-op se nenhum esta vivo. */
+/** Desfaz NESTA txn, em LIFO, os `_down` dos que estao vivos (de 992000 ate `ate`, inclusive; default = TODOS). No-op se nenhum esta vivo. */
 export async function voltaMuralSePreciso(c: Client, ate: MuralId = "940000"): Promise<void> {
   exigeBancoLocal();
   try {
