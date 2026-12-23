@@ -3,7 +3,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { desdobrarRetratoDoHistorico, paresDaLinha, partesDaDescricao } from "@/lib/auditoria/agrupar";
-import { CAMPO_LABEL, DESCRICAO_DO_MURAL, TEXTO_VALOR_OCULTO, campoLabel, campoNaLinha, descricaoLegivel, ehCampoOculto, nomeDaEntidade, textoComNomesDoMural, valLegivel } from "@/lib/audit-legivel";
+import { CAMPO_LABEL, CAMPOS_FOTO, DESCRICAO_DO_MURAL, TEXTO_VALOR_OCULTO, campoLabel, campoNaLinha, coletarPares, descricaoLegivel, ehCampoOculto, nomeDaEntidade, textoComNomesDoMural, valLegivel } from "@/lib/audit-legivel";
 import { valorEscondidoNaFicha } from "@/lib/auditoria/mascara";
 import type { LinhaAuditoria } from "@/lib/auditoria/leitor";
 import { camposVisiveis } from "@/lib/historico-filtros";
@@ -283,15 +283,16 @@ describe("Auditoria × Mural — anti-drift das frases das migrations", () => {
   });
 });
 
-// ── As chaves da linha "Resultado da troca de lançamento confirmado ao pedir de novo" (o sistema confirma sozinho quando a mesma pessoa pede de novo): `automatico` e `novo_pedido` saíam sem rótulo.
+// ── As chaves da linha "Resultado da troca de lançamento confirmado ao pedir de novo" (o sistema confirma sozinho quando a mesma pessoa pede de novo): `automatico` saía sem rótulo; `novo_pedido` (o UUID do pedido novo) é id técnico.
 describe("Auditoria × Mural — 'Resultado confirmado ao pedir de novo' (automatico, novo_pedido, pedido_id)", () => {
   const novo = "3f2b8c1e-9a4d-4e7b-8c11-0d5e6f7a8b9c";
   // o desenho que a migration 970000 grava (trigger de pedido novo)
   const aoPedirDeNovo: Dados = { pedido_id: valor("a1b2c3d4-0000-4000-8000-000000000001"), status: valor("aprovado"), novo_pedido: valor(novo), automatico: valor(true) };
 
-  it("a linha sai com os rótulos em português: 'Automático' Sim/Não, 'Novo pedido' e o id técnico do pedido antigo escondido", () => {
-    expect(resumo(aoPedirDeNovo)).toEqual(["Status: · → aprovado", `Novo pedido: · → ${novo}`, "Automático: · → Sim"]);
+  it("a linha sai com 'Automático' Sim/Não e SEM os dois ids técnicos (o do pedido antigo e o do pedido novo)", () => {
+    expect(resumo(aoPedirDeNovo)).toEqual(["Status: · → aprovado", "Automático: · → Sim"]);
     expect(resumo({ ...aoPedirDeNovo, automatico: valor(false) })).toContain("Automático: · → Não");
+    expect(resumo(aoPedirDeNovo).join("\n")).not.toContain(novo);
   });
 
   it("'automatico': rótulo com acento, booleano vira Sim/Não (o false não some) e quem não vê custo também lê", () => {
@@ -302,15 +303,14 @@ describe("Auditoria × Mural — 'Resultado confirmado ao pedir de novo' (automa
     expect(valorEscondidoNaFicha("Mural", "automatico", { de: null, para: true })).toBe(false);
   });
 
-  it("'novo_pedido' tem rótulo e aparece; 'pedido_id' (id técnico, só o Mural grava) fica escondido na Auditoria e no Histórico do produto", () => {
-    expect(campoLabel("novo_pedido")).toBe("Novo pedido");
-    expect(ehCampoOculto("novo_pedido")).toBe(false);
+  it("'novo_pedido' e 'pedido_id' (ids técnicos, só o Mural grava) ficam escondidos na Auditoria e no Histórico do produto", () => {
+    expect(ehCampoOculto("novo_pedido")).toBe(true);
     expect(ehCampoOculto("pedido_id")).toBe(true);
     // o "Confirmar" também grava `pedido_id`: sai sem ele, e o resto da linha fica igual
     const confirmar: Dados = { pedido_id: valor("p1"), status: valor("confirmado"), mesma_pessoa: valor(true) };
     expect(resumo(confirmar)).toEqual(["Status: · → confirmado", "Quem confirmou é quem pediu: · → Sim"]);
     // Histórico do produto: o mesmo filtro (`camposVisiveis` usa `ehCampoOculto`)
-    const evento = { tipo: "audit", entidade: "Mural", acao: "editar", quem: "Maria", quando: "2026-12-23T12:00:00Z", dados: { pedido_id: { de: null, para: "p1" }, status: { de: null, para: "confirmado" } } } as unknown as EventoHistorico;
+    const evento = { tipo: "audit", entidade: "Mural", acao: "editar", quem: "Maria", quando: "2026-12-23T12:00:00Z", dados: { pedido_id: { de: null, para: "p1" }, novo_pedido: { de: null, para: "p2" }, status: { de: null, para: "confirmado" } } } as unknown as EventoHistorico;
     expect(camposVisiveis(evento).map(([k]) => k)).toEqual(["status"]);
   });
 });
@@ -363,5 +363,188 @@ describe("Auditoria × Mural — anti-drift das CHAVES gravadas pelas funções"
 
   it("o rótulo que o banco escreve na chave passa como veio (ex.: \"Lançamento\")", () => {
     for (const k of chaves) if (ehRotuloDoBanco(k)) expect(campoLabel(k), k).toBe(k);
+  });
+});
+
+// ── Revisão final, rodada 5: as COLUNAS das tabelas do Mural que o gatilho `fn_audit` cobre (adesivo, vaga, foto de referência, aparência) saíam pelo "prettify" sem acento ("Nome provisorio", "x", "autor_nome"…), com ids de pessoa e carimbos
+// técnicos à vista. Cada coluna ganha rótulo em português ou fica escondida. As linhas abaixo têm o desenho REAL que o gatilho grava (conferido no `audit_log` da cópia local): INSERT sai sem `dados`, UPDATE traz só o que mudou
+// (mais o `atualizado_em`, que muda junto com tudo) e DELETE traz a ficha inteira (`{campo: {de: valor, para: null}}`).
+describe("Auditoria × Mural — colunas das tabelas do Mural nas linhas do gatilho (desenho real)", () => {
+  const troca = (de: unknown, para: unknown) => ({ tipo: "troca" as const, de, para });
+  const COL = "890e16dc-0926-4cf4-adf4-cdb82d28205a";
+  const SUB = "1b2b61e5-9f95-4479-8aa1-e2e3e8234fb9";
+  const PESSOA = "f1378ea4-5f6a-47ed-8ac4-95accd03326e";
+  const TECIDO = "3f2b8c1e-9a4d-4e7b-8c11-0d5e6f7a8b9c";
+  const nomes = { [COL]: "SUMMER 27", [TECIDO]: "Linho Premium" };
+  const lerLinhas = (dados: Dados) => paresDaLinha({ dados }, { nomes, fuso: "America/Sao_Paulo" }).map((p) => `${p.rotulo}: ${p.de ?? "·"} → ${p.para}`);
+  const CARIMBO = troca("2026-12-22T19:43:50.480893+00:00", "2026-12-23T13:16:24.311207+00:00");
+
+  it("adesivo movido: só a posição aparece (o carimbo e a subcoleção que mudou junto ficam escondidos)", () => {
+    expect(lerLinhas({ x: troca(479, 1720), y: troca(108, 44), atualizado_em: CARIMBO, subcolecao_id: troca(SUB, null) })).toEqual(["Posição horizontal: 479 → 1720", "Posição vertical: 108 → 44"]);
+  });
+
+  it("adesivo redimensionado: Largura e Altura, com '—' no lado que estava vazio", () => {
+    expect(lerLinhas({ altura: troca(null, 156), largura: troca(null, 167), atualizado_em: CARIMBO })).toEqual(["Altura: — → 156", "Largura: — → 167"]);
+  });
+
+  it("adesivo excluído (a ficha): texto, cor e autor com nome de gente; coleção pelo nome; id da pessoa, carimbos e subcoleção escondidos", () => {
+    const ficha: Dados = {
+      x: troca(1585, null), y: troca(1008, null), cor: troca("amarelo", null), texto: troca("Testando 1234", null), autor_id: troca(PESSOA, null), criado_em: troca("2026-12-22T17:28:35.465889+00:00", null),
+      autor_nome: troca("Sung Lee", null), colecao_id: troca(COL, null), atualizado_em: troca("2026-12-22T17:29:02.301381+00:00", null), subcolecao_id: troca(SUB, null), largura: troca(167, null), altura: troca(156, null),
+    };
+    expect(lerLinhas(ficha)).toEqual([
+      "Posição horizontal: 1585 → —", "Posição vertical: 1008 → —", "Cor: amarelo → —", "Texto: Testando 1234 → —", "Autor: Sung Lee → —", "Coleção: SUMMER 27 → —", "Largura: 167 → —", "Altura: 156 → —",
+    ]);
+  });
+
+  it("vaga excluída: semana, grupo, tecido (pelo NOME), nome provisório e quem criou", () => {
+    const ficha: Dados = {
+      colecao_id: troca(COL, null), subcolecao_id: troca(SUB, null), semana: troca("3", null), grupo: troca("novidade", null), artigo_id: troca(TECIDO, null), nome_provisorio: troca("Vestido azul", null),
+      criado_por: troca(PESSOA, null), criado_por_nome: troca("Maria", null), criado_em: troca("2026-12-22T17:28:35.465889+00:00", null),
+    };
+    expect(lerLinhas(ficha)).toEqual(["Coleção: SUMMER 27 → —", "Semana: 3 → —", "Grupo: novidade → —", "Tecido: Linho Premium → —", "Nome provisório: Vestido azul → —", "Criado por: Maria → —"]);
+  });
+
+  it("foto de referência excluída: nunca mostra o caminho do arquivo no storage", () => {
+    const ficha: Dados = {
+      colecao_id: troca(COL, null), subcolecao_id: troca(null, null), path: troca("tenant-1/mural/ref-123.jpg", null), enviado_por: troca(PESSOA, null), enviado_por_nome: troca("Maria", null), criado_em: troca("2026-12-22T17:28:35+00:00", null),
+    };
+    const t = lerLinhas(ficha);
+    expect(t).toEqual(["Coleção: SUMMER 27 → —", "Foto: 📷 Arquivo → —", "Enviado por: Maria → —"]);
+    expect(t.join("\n")).not.toContain("ref-123");
+    expect(CAMPOS_FOTO.has("path")).toBe(true);
+  });
+
+  it("arranjo das fotos e aparência (escrita direta no gatilho): rótulos em português, 'Atualizado por' pelo nome, id e carimbo escondidos", () => {
+    expect(lerLinhas({ ordem: troca(["a", "b"], ["b", "a", "c"]), escondidas: troca([], ["a"]), atualizado_por: troca(PESSOA, null), atualizado_por_nome: troca("Ana", "Maria"), atualizado_em: CARIMBO, rev: troca(2, 3) })).toEqual([
+      "Ordem: 2 item(s) → 3 item(s)", "Fotos escondidas: — → 1 item(s)", "Atualizado por: Ana → Maria",
+    ]);
+    expect(lerLinhas({ alvo: troca("faixa", "painel"), cor_fundo: troca("#ffffff", "#1c2742"), tamanho_titulo: troca("M", "G"), atualizado_por_nome: troca("Ana", "Maria"), atualizado_em: CARIMBO })).toEqual([
+      "Parte do quadro: Faixa da coleção → Painel da subcoleção", "Cor de fundo: #ffffff → #1c2742", "Tamanho do título: M → G", "Atualizado por: Ana → Maria",
+    ]);
+  });
+
+  it("aparência e fotos gravadas por `_audit_acao`: a `subcolecao_id` (UUID sem nome) não aparece; a coleção sai pelo nome", () => {
+    const aparencia: Dados = {
+      de: valor(null), alvo: valor("painel"), para: valor({ cor_fundo: "#1a1a1a", cor_titulo: "#ffffff", fonte_titulo: "caveat", tamanho_titulo: "GG" }), colecao_id: valor(COL), subcolecao_id: valor(SUB),
+    };
+    const t = lerLinhas(aparencia);
+    expect(t).toContain("Coleção: · → SUMMER 27");
+    expect(t).toContain("Parte do quadro: · → Painel da subcoleção");
+    expect(t.join("\n")).not.toContain(SUB);
+    expect(t.join("\n")).not.toMatch(/Subcoleção/);
+    const fotos = lerLinhas({ colecao_id: valor(COL), subcolecao_id: valor(SUB), fotos_na_ordem: valor(4), escondeu: valor([]), voltou_a_mostrar: valor([]), adicionou: valor(["a"]), removeu: valor([]) });
+    expect(fotos.join("\n")).not.toContain(SUB);
+  });
+
+  it("o tecido (`artigo_id`) é perguntado ao banco como `tecidos_planejados` e sai pelo nome; id que o banco não acha = '(removido)'; nome de outra chave não muda", () => {
+    expect(coletarPares({ artigo_id: { de: null, para: TECIDO } })).toEqual([{ campo: "tecidos_planejados", id: TECIDO }]);
+    expect(coletarPares({ tecidos_planejados: { de: null, para: [TECIDO] } })).toEqual([{ campo: "tecidos_planejados", id: TECIDO }]);
+    expect(valLegivel("artigo_id", TECIDO, nomes)).toBe("Linho Premium");
+    expect(valLegivel("artigo_id", TECIDO, {})).toBe("(removido)");
+    expect(valLegivel("artigo_id", "texto qualquer", nomes)).toBe("texto qualquer");
+    expect(coletarPares({ nome: { de: TECIDO, para: null } })).toEqual([]);
+    // o resolvedor do banco (`audit_resolver_referencias`) conhece mesmo o nome `tecidos_planejados` → `artigos.nome`: sem isso o alias perguntaria por um campo que o banco ignora
+    expect(readFileSync("supabase/migrations/20260831190000_audit_resolver_referencias.sql", "utf8")).toMatch(/'tecidos_planejados',\s*jsonb_build_array\('artigos',\s*'nome'\)/);
+  });
+
+  it("o que as outras tabelas já mostravam não muda: ordem e semana (mesmos nomes de antes), cor_id, modelo_id e status", () => {
+    expect(lerLinhas({ ordem: troca(1, 2), semana: troca("3", "5"), cor_id: troca(COL, null), status: troca("a", "b") })).toEqual(["Ordem: 1 → 2", "Semana: 3 → 5", "Cor: SUMMER 27 → —", "Status: a → b"]);
+    expect(campoLabel("ordem")).toBe("Ordem");
+    expect(campoLabel("semana")).toBe("Semana");
+    for (const k of ["id", "modelo_id", "status", "ordem", "semana", "cor_id", "colecao_id", "nome"]) expect(ehCampoOculto(k), k).toBe(false);
+  });
+
+  it("Histórico do produto: as colunas técnicas do Mural somem do mesmo jeito", () => {
+    const dados: Record<string, { de: unknown; para: unknown }> = { x: { de: 1, para: 2 }, autor_id: { de: PESSOA, para: null }, criado_em: { de: "2026-12-22T17:28:35+00:00", para: null }, atualizado_em: { de: "a", para: "b" }, subcolecao_id: { de: SUB, para: null }, criado_por: { de: PESSOA, para: null }, enviado_por: { de: PESSOA, para: null }, atualizado_por: { de: PESSOA, para: null } };
+    const evento = { tipo: "audit", entidade: "Adesivo do Mural", acao: "editar", quem: "Maria", quando: "2026-12-23T12:00:00Z", dados } as unknown as EventoHistorico;
+    expect(camposVisiveis(evento).map(([k]) => k)).toEqual(["x"]);
+  });
+});
+
+// Anti-drift das COLUNAS: lê as migrations do Mural (CREATE TABLE e ALTER TABLE ... ADD COLUMN) e exige, para cada coluna das tabelas que o gatilho `fn_audit` cobre, um rótulo em português (`CAMPO_LABEL`) ou "escondida" (`ehCampoOculto`).
+// Coluna nova numa migration do Mural sem uma coisa ou outra faz este teste falhar (a Auditoria mostraria o nome técnico, sem acento).
+describe("Auditoria × Mural — anti-drift das COLUNAS das tabelas mural_*", () => {
+  const PASTA = "supabase/migrations";
+  const arquivos = readdirSync(PASTA).filter((n) => /^20261231(94|95|96|97|98|99)/.test(n) && n.endsWith(".sql") && /mural/.test(n));
+  // tira as linhas de comentário (970000 e 990000 citam `ALTER TABLE ... ADD COLUMN` só no cabeçalho)
+  const semComentarios = (sql: string) => sql.split("\n").filter((l) => !l.trimStart().startsWith("--")).join("\n");
+
+  const colunasDe = new Map<string, Set<string>>();
+  const auditadas = new Set<string>(); // as tabelas com o gatilho `fn_audit`
+  const somar = (t: string, c: string) => colunasDe.set(t, (colunasDe.get(t) ?? new Set<string>()).add(c));
+  for (const n of arquivos) {
+    const sql = semComentarios(readFileSync(`${PASTA}/${n}`, "utf8"));
+    // CREATE TABLE [IF NOT EXISTS] public.mural_x ( <uma coluna por linha>, CONSTRAINT ... ); — a linha de CONSTRAINT começa em maiúscula e não casa
+    for (const m of sql.matchAll(/CREATE TABLE(?: IF NOT EXISTS)?\s+public\.(mural_\w+)\s*\(([\s\S]*?)\n\);/g)) {
+      for (const linha of m[2].split("\n")) {
+        const c = /^\s*([a-z_][a-z0-9_]*)\s+\S/.exec(linha)?.[1];
+        if (c) somar(m[1], c);
+      }
+    }
+    // ALTER TABLE public.mural_x ADD COLUMN [IF NOT EXISTS] a ..., ADD COLUMN [IF NOT EXISTS] b ...;  (vários ADD COLUMN na mesma instrução, na mesma linha ou em linhas seguidas)
+    for (const m of sql.matchAll(/ALTER TABLE\s+(?:ONLY\s+)?public\.(mural_\w+)\b([^;]*);/g)) {
+      for (const c of m[2].matchAll(/ADD COLUMN(?: IF NOT EXISTS)?\s+([a-z_][a-z0-9_]*)/g)) somar(m[1], c[1]);
+    }
+    // gatilho de auditoria: `CREATE TRIGGER audit_mural_x ... fn_audit()` direto, ou `FOREACH t IN ARRAY ARRAY['mural_a', ...] LOOP ... CREATE TRIGGER %I ... fn_audit()`
+    for (const m of sql.matchAll(/CREATE TRIGGER\s+audit_(mural_\w+)\s[^;]*?EXECUTE FUNCTION public\.fn_audit\(\)/g)) auditadas.add(m[1]);
+    for (const m of sql.matchAll(/FOREACH\s+t\s+IN\s+ARRAY\s+ARRAY\[([^\]]*)\]\s+LOOP[\s\S]{0,700}?CREATE TRIGGER %I[^;]*?EXECUTE FUNCTION public\.fn_audit\(\)/g)) {
+      for (const t of m[1].matchAll(/'(mural_\w+)'/g)) auditadas.add(t[1]);
+    }
+  }
+  // `id`: o gatilho tira o `id` da ficha (`_audit_ficha`) e um UPDATE nunca o muda; `tenant_id` e `rev` já estão em `CAMPOS_OCULTOS`. Só `id` precisa de licença aqui.
+  const NUNCA_APARECE = new Set(["id"]);
+  // `mural_pedidos_troca` NÃO tem o gatilho `fn_audit`: o que a Auditoria mostra dela são as chaves que as funções gravam por `_audit_acao` (o teste das CHAVES, acima, cobre essas).
+  const SEM_GATILHO = ["mural_pedidos_troca"];
+
+  it("acha as 6 tabelas do Mural e todas as colunas (se a leitura das migrations falhar, este teste cai antes dos outros)", () => {
+    expect(arquivos.length).toBeGreaterThanOrEqual(5);
+    expect(Object.fromEntries([...colunasDe].map(([t, c]) => [t, [...c].sort()]))).toEqual({
+      mural_adesivos: ["altura", "atualizado_em", "autor_id", "autor_nome", "colecao_id", "cor", "criado_em", "id", "largura", "rev", "subcolecao_id", "tenant_id", "texto", "x", "y"],
+      mural_aparencia: ["alvo", "atualizado_em", "atualizado_por", "atualizado_por_nome", "colecao_id", "cor_fundo", "cor_titulo", "fonte_titulo", "id", "rev", "subcolecao_id", "tamanho_titulo", "tenant_id"],
+      mural_pedidos_troca: [
+        "de_colecao_id", "de_colecao_nome", "de_semana", "de_subcolecao_id", "de_subcolecao_nome", "decidido_em", "decidido_por", "decidido_por_nome", "id", "modelo_id", "motivo", "motivo_decisao",
+        "para_colecao_id", "para_colecao_nome", "para_semana", "para_subcolecao_id", "para_subcolecao_nome", "pedido_em", "pedido_por", "pedido_por_nome", "status", "tenant_id", "visto_em", "visto_por", "visto_por_nome",
+      ],
+      mural_referencias: ["colecao_id", "criado_em", "enviado_por", "enviado_por_nome", "id", "path", "subcolecao_id", "tenant_id"],
+      mural_referencias_arranjo: ["atualizado_em", "atualizado_por", "atualizado_por_nome", "colecao_id", "escondidas", "id", "ordem", "rev", "subcolecao_id", "tenant_id"],
+      mural_vagas: ["artigo_id", "colecao_id", "criado_em", "criado_por", "criado_por_nome", "grupo", "id", "nome_provisorio", "semana", "subcolecao_id", "tenant_id"],
+    });
+  });
+
+  it("o gatilho `fn_audit` cobre exatamente 5 das 6 tabelas (a que fica de fora é a dos pedidos de troca)", () => {
+    expect([...auditadas].sort()).toEqual(["mural_adesivos", "mural_aparencia", "mural_referencias", "mural_referencias_arranjo", "mural_vagas"]);
+    expect([...colunasDe.keys()].filter((t) => !auditadas.has(t)).sort()).toEqual(SEM_GATILHO);
+  });
+
+  it("toda coluna de tabela com o gatilho tem rótulo em CAMPO_LABEL ou está escondida (ehCampoOculto)", () => {
+    for (const t of auditadas) {
+      for (const c of colunasDe.get(t) ?? []) {
+        if (NUNCA_APARECE.has(c)) continue;
+        const comRotulo = Object.prototype.hasOwnProperty.call(CAMPO_LABEL, c);
+        expect(comRotulo || ehCampoOculto(c), `coluna de ${t} sem rótulo nem esconder (sai com o nome técnico): "${c}"`).toBe(true);
+      }
+    }
+  });
+
+  it("os rótulos são em português com acento, sem '_' e com inicial maiúscula (nada de 'Nome provisorio' nem 'x')", () => {
+    const ESPERADO: Record<string, string> = {
+      x: "Posição horizontal", y: "Posição vertical", largura: "Largura", altura: "Altura", texto: "Texto", cor: "Cor", autor_nome: "Autor", criado_por_nome: "Criado por", enviado_por_nome: "Enviado por",
+      atualizado_por_nome: "Atualizado por", nome_provisorio: "Nome provisório", semana: "Semana", grupo: "Grupo", artigo_id: "Tecido", path: "Foto", ordem: "Ordem", escondidas: "Fotos escondidas",
+      alvo: "Parte do quadro", cor_fundo: "Cor de fundo", cor_titulo: "Cor do título", fonte_titulo: "Fonte do título", tamanho_titulo: "Tamanho do título", colecao_id: "Coleção",
+    };
+    for (const [k, rotulo] of Object.entries(ESPERADO)) expect(campoLabel(k), k).toBe(rotulo);
+    // e todo rótulo das colunas que APARECEM (não escondidas) segue o formato: sem '_', inicial maiúscula
+    for (const t of auditadas) {
+      for (const c of colunasDe.get(t) ?? []) {
+        if (NUNCA_APARECE.has(c) || ehCampoOculto(c)) continue;
+        expect(campoLabel(c), `${t}.${c}`).toMatch(/^[A-ZÁÉÍÓÚÂÊÔÃÕÇ][^_]*$/);
+      }
+    }
+  });
+
+  it("as colunas que são id de pessoa, carimbo ou id sem nome ficam escondidas; `id` nunca é escondido por aqui (o banco o tira)", () => {
+    for (const c of ["autor_id", "criado_por", "enviado_por", "atualizado_por", "criado_em", "atualizado_em", "subcolecao_id", "tenant_id", "rev"]) expect(ehCampoOculto(c), c).toBe(true);
+    expect(ehCampoOculto("id")).toBe(false);
   });
 });

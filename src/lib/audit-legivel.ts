@@ -97,9 +97,17 @@ export const CAMPO_LABEL: Record<string, string> = {
   pedido_por_nome: "Pedido por", decidido_por_nome: "Decidido por", mesma_pessoa: "Quem pediu também decidiu", motivo_decisao: "Motivo da decisão",
   // O MESMO campo `mesma_pessoa` quer dizer outra coisa na linha do "Confirmar o resultado" (`campoNaLinha`): quem confirma é quem pediu.
   mesma_pessoa_confirmou: "Quem confirmou é quem pediu",
-  // `motivo` = o motivo do PEDIDO de troca (o `motivo_decisao` acima é o da decisão). `automatico`/`novo_pedido`: a linha "Resultado da troca de lançamento confirmado ao pedir de novo" (o sistema confirmou o resultado
-  // sozinho quando a mesma pessoa fez um pedido novo): `automatico` é Sim/Não (`CAMPOS_SIM_NAO`) e `novo_pedido` é o código do pedido novo. O `pedido_id` dessa linha e da do "Confirmar" é id técnico e fica escondido (`CAMPOS_OCULTOS_SO_NA_EXIBICAO`).
-  motivo: "Motivo", automatico: "Automático", novo_pedido: "Novo pedido",
+  // `motivo` = o motivo do PEDIDO de troca (o `motivo_decisao` acima é o da decisão). `automatico`: a linha "Resultado da troca de lançamento confirmado ao pedir de novo" (o sistema confirmou o resultado sozinho quando a mesma
+  // pessoa fez um pedido novo) é Sim/Não (`CAMPOS_SIM_NAO`). `novo_pedido` (o código do pedido novo) e `pedido_id` (o do antigo, também na linha do "Confirmar") são ids técnicos: ficam escondidos (`CAMPOS_OCULTOS_SO_NA_EXIBICAO`).
+  motivo: "Motivo", automatico: "Automático",
+  // As COLUNAS das tabelas do Mural que o gatilho `fn_audit` cobre (adesivo, vaga, foto de referência, aparência): ele grava o nome técnico da coluna, e na lista, no detalhe, no Histórico e no Excel o nome sai por este mapa.
+  // O mapa é por CHAVE, não por tabela: `ordem` e `semana` também existem em outras tabelas (a `ordem` é número em 8 delas; `semana` é o Lançamento do card), por isso ficam com o nome que o "prettify" já dava ("Ordem", "Semana") e o das
+  // outras tabelas não muda. Os demais só existem nas tabelas do Mural. `artigo_id` (tecido) também está em `variantes_tecido` e `ocs_tecido_itens`: o mesmo nome serve (o id sai pelo nome do tecido; ver `CAMPO_DO_RESOLVEDOR`).
+  // `tests/unit/audit-legivel-mural.test.ts` lê as migrations e exige rótulo ou "escondido" para CADA coluna dessas tabelas.
+  x: "Posição horizontal", y: "Posição vertical", largura: "Largura", altura: "Altura", texto: "Texto", cor: "Cor",
+  autor_nome: "Autor", criado_por_nome: "Criado por", enviado_por_nome: "Enviado por", atualizado_por_nome: "Atualizado por",
+  nome_provisorio: "Nome provisório", semana: "Semana", grupo: "Grupo", artigo_id: "Tecido",
+  path: "Foto", ordem: "Ordem", escondidas: "Fotos escondidas",
 };
 
 /**
@@ -192,11 +200,18 @@ export const CAMPOS_FK = new Set([
   "conjunto_id", "mes_id", "ano_id", "tecidos_planejados",
 ]);
 
+// Campos cujo id o resolvedor do banco conhece por OUTRO nome de campo. `artigo_id` (o tecido: `mural_vagas`, `variantes_tecido`, `ocs_tecido_itens`) é resolvido como `tecidos_planejados` (`artigos.nome`).
+// `coletarPares` pergunta ao banco pelo nome do resolvedor e `valLegivel` mostra o nome achado; sem o alias o id sairia cru. (O banco não muda: o `_map` já tem `tecidos_planejados`.)
+const CAMPO_DO_RESOLVEDOR: Readonly<Record<string, string>> = { artigo_id: "tecidos_planejados" };
+const campoDoResolvedor = (campo: string): string => (Object.prototype.hasOwnProperty.call(CAMPO_DO_RESOLVEDOR, campo) ? CAMPO_DO_RESOLVEDOR[campo] : campo);
+
 // Campos que guardam path(s) de storage — mostrar rótulo amigável, nunca o path.
 export const CAMPOS_FOTO = new Set([
   "croqui_url", "desenho_tecnico_url", "logo_url", "foto_url", "anexo_pedido_url",
   "comprovante_url", "nf_url", "fotos_modelo", "fotos_referencia",
   "etiqueta_lavagem_urls", "nfs", "nf_historico", "fotografado_variantes",
+  // `mural_referencias.path` = o caminho da foto de referência do Mural no storage (só essa tabela grava a chave `path`).
+  "path",
 ]);
 
 // Ruído técnico — não mostrar no diff (decisão do dono: só ruído puro).
@@ -207,7 +222,15 @@ export const CAMPOS_OCULTOS = new Set(["tenant_id", "rev", "ref_auto"]);
 // espelhado no `v_ruido` do SQL `historico_modelo` (anti-drift `tests/unit/historico-ruido-antidrift.test.ts`) — pô-los lá obrigaria a redefinir a RPC.
 //  • `entrada_colecao_id` (OC de Tecido › Entrada): o NOME da coleção já aparece em `entrada_colecao` ("Entrada · Coleção").
 //  • `pedido_id` (Mural › pedido de troca, linhas "Confirmar o resultado" e "…ao pedir de novo"): o id do pedido é técnico (nada o traduz em nome) e a linha já diz qual pedido é (card, status e quem). Só o Mural grava essa chave.
-export const CAMPOS_OCULTOS_SO_NA_EXIBICAO = new Set(["entrada_colecao_id", "pedido_id"]);
+//  • `novo_pedido` (Mural › linha "Resultado da troca confirmado ao pedir de novo"): o valor é o UUID do pedido novo, sem nome que o traduza; a linha já diz o resto (status e que foi automático).
+//  • Colunas das tabelas do Mural que o gatilho `fn_audit` cobre e que são id ou carimbo técnico (revisão final, rodada 5): `autor_id`, `criado_por`, `enviado_por`, `atualizado_por` (o id da pessoa; o NOME vai em `autor_nome`, `criado_por_nome`,
+//    `enviado_por_nome`, `atualizado_por_nome`) e `criado_em`/`atualizado_em` (o carimbo de gravação: o `fn_audit` só tira `created_at`/`updated_at` do diff, e o `atualizado_em` mudava junto com TODA edição do adesivo, em ISO cru).
+//    Só as tabelas do Mural têm essas colunas entre as que o `fn_audit` cobre (conferido em `information_schema` na cópia local). `id` e `tenant_id`: o banco já os tira da ficha (`_audit_ficha`) e um UPDATE não os muda.
+//  • `subcolecao_id` (Mural › aparência, fotos, adesivo, vaga): é um UUID e NADA o traduz em nome (não está em `CAMPOS_FK` nem no `_map` do resolvedor do banco). Escondido até o banco resolver o nome. Só as tabelas do Mural gravam esta chave.
+export const CAMPOS_OCULTOS_SO_NA_EXIBICAO = new Set([
+  "entrada_colecao_id", "pedido_id", "novo_pedido",
+  "autor_id", "criado_por", "enviado_por", "atualizado_por", "criado_em", "atualizado_em", "subcolecao_id",
+]);
 export const ehCampoOculto = (k: string) =>
   CAMPOS_OCULTOS.has(k) || CAMPOS_OCULTOS_SO_NA_EXIBICAO.has(k) || (/_at$/.test(k) && !Object.prototype.hasOwnProperty.call(CAMPO_LABEL, k));
 
@@ -236,7 +259,8 @@ const CAMPOS_DATA_HORA_NEGOCIO = new Set(["lacrado_em"]);
 // só p/ campos FK — alimenta a chamada única do RPC por página.
 export function coletarPares(dados: Record<string, { de: unknown; para: unknown }>): { campo: string; id: string }[] {
   const out: { campo: string; id: string }[] = [];
-  for (const [campo, d] of Object.entries(dados)) {
+  for (const [chave, d] of Object.entries(dados)) {
+    const campo = campoDoResolvedor(chave);
     if (!CAMPOS_FK.has(campo)) continue;
     for (const v of [d?.de, d?.para]) {
       if (typeof v === "string" && UUID_RE.test(v)) out.push({ campo, id: v });
@@ -270,7 +294,7 @@ export function valLegivel(campo: string, v: unknown, nomes: Record<string, stri
   // Array: FK → nomes; senão → contagem.
   if (Array.isArray(v)) {
     if (v.length === 0) return "—";
-    if (CAMPOS_FK.has(campo)) {
+    if (CAMPOS_FK.has(campoDoResolvedor(campo))) {
       const labels = v.map((it) => (typeof it === "string" && nomes[it]) || (typeof it === "string" && UUID_RE.test(it) ? "(removido)" : String(it)));
       return labels.join(", ");
     }
@@ -296,6 +320,6 @@ export function valLegivel(campo: string, v: unknown, nomes: Record<string, stri
 
   // Escalar: UUID de FK → nome; senão o próprio valor.
   const s = String(v);
-  if (CAMPOS_FK.has(campo) && UUID_RE.test(s)) return nomes[s] ?? "(removido)";
+  if (CAMPOS_FK.has(campoDoResolvedor(campo)) && UUID_RE.test(s)) return nomes[s] ?? "(removido)";
   return s;
 }
