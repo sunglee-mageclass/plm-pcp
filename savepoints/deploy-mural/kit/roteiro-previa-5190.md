@@ -85,3 +85,4 @@ Faça primeiro, na ordem, os roteiros que já existem — eles continuam valendo
 3. **A aparência vale para a loja inteira** (todo mundo vê a mesma), e fundo + título são escolhidos juntos. **Você confirma a lista de 8 fontes e a paleta?**
 4. **Desfazer o deploy perde o tamanho dos adesivos** (o resto fica). O kit guarda um arquivo antes (veja o README).
 5. **Horário do deploy:** as 3 primeiras migrations pedem **horário calmo** (prendem login/upload por milissegundos).
+6. **Passo novo para você, antes do dia do deploy:** baixe o **certificado da Supabase** (painel da Supabase → Database → SSL Configuration → "Download certificate") e salve em `~/.sistrama/supabase-ca.crt`. Sem ele o kit para antes de conectar no banco de verdade.

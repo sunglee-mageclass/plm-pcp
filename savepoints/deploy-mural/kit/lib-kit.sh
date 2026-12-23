@@ -38,6 +38,39 @@ SITE_PATHSPEC_TXT="a árvore inteira, menos savepoints/, docs/ e .superpowers/"
 PROD_REF="ruinwcuabilumcspeyjk"
 PROD_URL="https://${PROD_REF}.supabase.co"
 
+# ── TLS COM A PRODUÇÃO (2ª decisão do coordenador, revisão de segurança da Task 19) ───────────────────────────────
+# Fora do ensaio o kit só conecta com `verify-full` (criptografa E confere o certificado e o nome do servidor) contra o
+# certificado da Supabase FIXADO em $HOME/.sistrama/supabase-ca.crt (o dono baixa no painel; o kit nunca baixa nada).
+# `require` só criptografa e NÃO confere quem está do outro lado: recusado. Se o host do pooler não casar com o certificado,
+# o dono roda com KIT_SSL=verify-ca (continua conferindo o MESMO certificado). A URL do banco NUNCA rebaixa o modo.
+# No ensaio (cópia local, 127.0.0.1:54422) nada disto vale.
+# PGREQUIREAUTH=scram-sha-256 NÃO é usado: só o libpq 16+ entende e o psql do host é o 15.18 (o do container é o 17.6): o
+# host ignoraria a variável e passaria a falsa impressão de proteção.
+KIT_CA_ARQ="$HOME/.sistrama/supabase-ca.crt"
+KIT_SSL_EFETIVO=""
+kit_ssl_efetivo() {
+  case "${KIT_SSL:-}" in
+    ""|verify-full) KIT_SSL_EFETIVO="verify-full" ;;
+    verify-ca)      KIT_SSL_EFETIVO="verify-ca" ;;
+    *) die "KIT_SSL='${KIT_SSL}' não vale: o padrão é verify-full e a ÚNICA alternativa aceita é KIT_SSL=verify-ca (mesmo certificado fixado). require, prefer, allow e disable são recusados. NADA foi feito." ;;
+  esac
+}
+kit_confere_ca() {
+  local perm g o
+  if [ ! -f "$KIT_CA_ARQ" ] || [ ! -r "$KIT_CA_ARQ" ] || [ ! -s "$KIT_CA_ARQ" ]; then
+    die "falta o certificado da Supabase (arquivo ausente, ilegível ou vazio): $KIT_CA_ARQ
+     O dono baixa no painel da Supabase → Database → SSL Configuration → \"Download certificate\" e salva exatamente nesse caminho (permissão 600).
+     O kit não baixa nada sozinho. NADA foi feito: nenhuma conexão com o banco foi aberta."
+  fi
+  LC_ALL=C grep -aq 'BEGIN CERTIFICATE' "$KIT_CA_ARQ" || die "$KIT_CA_ARQ não parece um certificado (falta 'BEGIN CERTIFICATE'): baixe de novo no painel da Supabase → Database → SSL Configuration → \"Download certificate\". NADA foi feito."
+  perm=$(stat -f '%Lp' "$KIT_CA_ARQ" 2>/dev/null || stat -c '%a' "$KIT_CA_ARQ" 2>/dev/null || echo "?")
+  case "$perm" in
+    ???) g="${perm:1:1}"; o="${perm:2:1}"; case "$g$o" in *[2367]*) die "$KIT_CA_ARQ está gravável por outras contas (permissão $perm): rode chmod 600 '$KIT_CA_ARQ'. NADA foi feito." ;; esac ;;
+    ??|?) ;;
+    *) ;;
+  esac
+}
+
 # Ordem única do Deploy do Mural (6 migrations; sem chave pós-site nem backfill)
 CHAVES_IDA="940000 950000 960000 970000 980000 990000"
 CHAVES_LIFO="990000 980000 970000 960000 950000 940000"
@@ -203,7 +236,7 @@ kit_trava_escrita() {
 
 kit_esquece_conexao() {
   kit_limpa_pgpass
-  unset PGHOST PGPORT PGUSER PGDATABASE PGPASSFILE PGPASSWORD PGSSLMODE PGCONNECT_TIMEOUT PGOPTIONS PGHOSTADDR PGSERVICE KPG_PASS
+  unset PGHOST PGPORT PGUSER PGDATABASE PGPASSFILE PGPASSWORD PGSSLMODE PGSSLROOTCERT PGCONNECT_TIMEOUT PGOPTIONS PGHOSTADDR PGSERVICE KPG_PASS
   DB=""
 }
 
@@ -230,15 +263,16 @@ kit_pg_de_url() {
   local q_pad="&$query&"
   case "$q_pad" in *"&sslmode="*) KPG_SSL="${q_pad#*&sslmode=}"; KPG_SSL="${KPG_SSL%%&*}" ;; esac
   case "$KPG_SSL" in ""|disable|allow|prefer|require|verify-ca|verify-full) ;; *) return 1 ;; esac
-  # TLS OBRIGATÓRIO com a produção (achado da revisão de segurança, Task 19): FORA do ensaio a conexão tem de ser no mínimo
-  # `require`. Sem sslmode na URL (vazio) assume `require`; `disable`/`allow`/`prefer` (aceitam falar sem criptografia) são
-  # RECUSADOS; `verify-ca`/`verify-full` continuam aceitos. No MODO_ENSAIO (cópia local, 127.0.0.1) nada muda: pode ser sem SSL.
+  # TLS fora do ensaio: o modo é do KIT (verify-full, ou verify-ca por KIT_SSL=verify-ca), nunca da URL. URL sem sslmode vale
+  # (o kit impõe o dele); URL que peça require/prefer/allow/disable (ou verify-ca sem KIT_SSL=verify-ca) é RECUSADA.
   if [ "$MODO_ENSAIO" != "1" ]; then
+    kit_ssl_efetivo
     case "$KPG_SSL" in
-      "") KPG_SSL="require" ;;
-      require|verify-ca|verify-full) ;;
-      *) echo "PARE: a URL do banco pede sslmode=$KPG_SSL (aceita conexão sem TLS). Fora do ensaio o kit exige require, verify-ca ou verify-full (sem sslmode na URL = require)." >&2; return 1 ;;
+      ""|verify-full) ;;
+      verify-ca) [ "$KIT_SSL_EFETIVO" = "verify-ca" ] || { echo "PARE: a URL do banco pede sslmode=verify-ca; o kit usa verify-full (só rebaixa com KIT_SSL=verify-ca, decisão sua)." >&2; return 1; } ;;
+      *) echo "PARE: a URL do banco pede sslmode=$KPG_SSL: fora do ensaio o kit usa verify-full com o certificado fixado e NÃO aceita que a URL rebaixe (require/prefer/allow/disable)." >&2; return 1 ;;
     esac
+    KPG_SSL="$KIT_SSL_EFETIVO"
   fi
   return 0
 }
@@ -255,13 +289,24 @@ kit_cria_pgpass() {
 docker_com_pg() {
   local url="$1"; shift
   (
-    kit_pg_de_url "$url" || { echo "PARE: URL inválida para container (ou sslmode sem TLS obrigatório)" >&2; exit 1; }
-    if [ "$MODO_ENSAIO" != "1" ]; then
-      case "$KPG_SSL" in require|verify-ca|verify-full) ;; *) echo "PARE: container sem TLS obrigatório com a produção (sslmode='$KPG_SSL')" >&2; exit 1 ;; esac
-    fi
+    kit_pg_de_url "$url" || { echo "PARE: URL inválida para container (ou sslmode que rebaixa o TLS)" >&2; exit 1; }
     export PGHOST="$KPG_HOST" PGPORT="$KPG_PORT" PGUSER="$KPG_USER" PGPASSWORD="$KPG_PASS" PGDATABASE="$KPG_DB"
-    if [ -n "$KPG_SSL" ]; then export PGSSLMODE="$KPG_SSL"; exec docker exec -i -e PGHOST -e PGPORT -e PGUSER -e PGPASSWORD -e PGDATABASE -e PGSSLMODE supabase_db_banco-local "$@"
-    else exec docker exec -i -e PGHOST -e PGPORT -e PGUSER -e PGPASSWORD -e PGDATABASE supabase_db_banco-local "$@"; fi
+    if [ "$MODO_ENSAIO" = "1" ]; then
+      if [ -n "$KPG_SSL" ]; then export PGSSLMODE="$KPG_SSL"; exec docker exec -i -e PGHOST -e PGPORT -e PGUSER -e PGPASSWORD -e PGDATABASE -e PGSSLMODE supabase_db_banco-local "$@"
+      else exec docker exec -i -e PGHOST -e PGPORT -e PGUSER -e PGPASSWORD -e PGDATABASE supabase_db_banco-local "$@"; fi
+    fi
+    # Produção: o container também confere o certificado fixado (cópia temporária em /tmp do container, apagada ao terminar).
+    case "$KPG_SSL" in verify-full|verify-ca) ;; *) echo "PARE: container sem verify-full/verify-ca com a produção (sslmode='$KPG_SSL')" >&2; exit 1 ;; esac
+    kit_confere_ca
+    local cpath rc
+    cpath="/tmp/kit-supabase-ca-$$-$RANDOM.crt"
+    docker cp "$KIT_CA_ARQ" "supabase_db_banco-local:$cpath" >/dev/null || { echo "PARE: não consegui copiar o certificado para o container" >&2; exit 1; }
+    docker exec -u root supabase_db_banco-local chmod 644 "$cpath" >/dev/null 2>&1 || true
+    export PGSSLMODE="$KPG_SSL"
+    rc=0
+    docker exec -i -e PGHOST -e PGPORT -e PGUSER -e PGPASSWORD -e PGDATABASE -e PGSSLMODE -e "PGSSLROOTCERT=$cpath" supabase_db_banco-local "$@" || rc=$?
+    docker exec supabase_db_banco-local rm -f "$cpath" >/dev/null 2>&1 || true
+    exit "$rc"
   )
 }
 
@@ -290,7 +335,8 @@ db_init() {
   elif ! alvo_e_producao "$DB"; then
     die "alvo ($(db_alvo_seguro "$DB")) NÃO é o banco de produção esperado ($PROD_REF)."
   fi
-  kit_pg_de_url "$DB" || die "URL do banco em formato inesperado ou com sslmode sem TLS obrigatório (senha não mostrada)."
+  if [ "$MODO_ENSAIO" != "1" ]; then kit_ssl_efetivo; kit_confere_ca; fi   # ANTES de qualquer conexão
+  kit_pg_de_url "$DB" || die "URL do banco em formato inesperado ou com sslmode que rebaixa o TLS (senha não mostrada)."
   case "$KPG_HOST:$KPG_PORT" in
     *.pooler.supabase.com:6543) die "pooler em porta 6543 (transaction mode) não serve: use Session pooler (5432) ou conexão direta (5432)." ;;
   esac
@@ -300,9 +346,12 @@ db_init() {
   fi
   unset PGHOSTADDR PGSERVICE PGSERVICEFILE PGPASSWORD PGOPTIONS PGTARGETSESSIONATTRS PGSSLCERT PGSSLKEY PGSSLROOTCERT PGSSLCRL PGSYSCONFDIR PGREQUIREAUTH PGCHANNELBINDING PGKRBSRVNAME PGGSSLIB
   export PGHOST="$KPG_HOST" PGPORT="$KPG_PORT" PGUSER="$KPG_USER" PGDATABASE="$KPG_DB"
-  if [ -n "$KPG_SSL" ]; then export PGSSLMODE="$KPG_SSL"; else unset PGSSLMODE; fi
-  if [ "$MODO_ENSAIO" != "1" ]; then
-    case "${PGSSLMODE:-}" in require|verify-ca|verify-full) ;; *) die "PGSSLMODE='${PGSSLMODE:-}' não é require/verify-ca/verify-full: conexão com a produção SEM TLS obrigatório. NADA foi feito." ;; esac
+  if [ "$MODO_ENSAIO" = "1" ]; then
+    if [ -n "$KPG_SSL" ]; then export PGSSLMODE="$KPG_SSL"; else unset PGSSLMODE; fi
+  else
+    export PGSSLMODE="$KIT_SSL_EFETIVO" PGSSLROOTCERT="$KIT_CA_ARQ"
+    case "$PGSSLMODE" in verify-full|verify-ca) ;; *) die "PGSSLMODE='$PGSSLMODE' não é verify-full/verify-ca: conexão com a produção SEM conferir o certificado. NADA foi feito." ;; esac
+    [ "$PGSSLROOTCERT" = "$KIT_CA_ARQ" ] || die "PGSSLROOTCERT não é o certificado fixado. NADA foi feito."
   fi
   kit_cria_pgpass || die "não consegui criar PGPASSFILE"
   KPG_PASS=""

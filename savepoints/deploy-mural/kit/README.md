@@ -23,6 +23,7 @@ Molde: kit do Deploy D (67º), que veio dos Deploys C e B. O `lib-kit.sh` lê a 
 
 ## Para o dono — o que vai acontecer (em palavras simples)
 
+0. **Uma vez, antes do dia (passo novo):** baixe o **certificado da Supabase** (painel da Supabase → Database → SSL Configuration → "Download certificate") e salve em `~/.sistrama/supabase-ca.crt`. É o que permite ao kit ter certeza de que está falando com o banco de verdade; sem esse arquivo o kit **para antes de conectar** e explica.
 1. **Conferência (`./passo0.sh`)** — só olha, não muda nada. Confere que o deploy de antes (67º) está inteiro, que as peças do sistema que o Mural usa existem do jeito esperado, que **nada do Mural existe pela metade** e que o **armazenamento de fotos** (`modelos`) deixa subir e apagar foto pela tela. Se algo não bater, **para** e explica; nada é aplicado.
 2. **Backup completo (`./backup.sh`)** — uma cópia inteira do banco antes de qualquer mudança.
 3. **Ida do banco (`./ida.sh`)** — 6 passos pequenos, um de cada vez; em cada um o kit mostra o que faz e pede **SIM**. Os **3 primeiros** (`940000`, `950000`, `960000`) pedem **horário calmo**: por alguns milissegundos prendem login, envio de foto e atualização ao vivo. Se a trava não sair em 1,5 s, o passo **desiste sozinho sem mudar nada** e repete (até 3 vezes). Depois de cada passo o kit confere o resultado antes de seguir. Parou no meio? É só rodar de novo: ele pula o que já foi.
@@ -81,9 +82,16 @@ cd "/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/mural/savepoints/de
 
 Os md5 do `passo0.sql` vêm dos blocos `$guarda$` das 6 migrations (ida e `_down`). **Editou uma migration do Mural? Regere os md5 do `passo0.sql`** — o `./repin.sh` confere os dois sentidos e recusa se divergir.
 
-### Conexão com a produção: TLS obrigatório
+### Conexão com a produção: `verify-full` com o certificado da Supabase fixado
 
-Fora do ensaio, o `lib-kit.sh` só conecta com `sslmode` **`require`**, `verify-ca` ou `verify-full`. Sem `sslmode` na URL o kit assume `require`; `disable`, `allow` e `prefer` (aceitam falar sem criptografia) são **recusados** (PARE, nada é feito). A mesma regra vale para o `pg_dump` pelo container (`docker_com_pg` repassa o `PGSSLMODE`). No ensaio (cópia local, `127.0.0.1`) continua sem SSL. *(Os kits anteriores, até o Deploy D, aceitavam vazio/`disable`/`allow`/`prefer`; só este kit foi endurecido.)*
+Fora do ensaio o kit conecta **só** com `PGSSLMODE=verify-full` e `PGSSLROOTCERT=$HOME/.sistrama/supabase-ca.crt` (criptografa **e** confere o certificado e o nome do servidor; `require` só criptografa e deixaria passar quem estivesse no meio do caminho).
+
+- **Passo novo para o dono, uma vez, antes do deploy:** abrir o painel da Supabase → **Database → SSL Configuration → "Download certificate"** e salvar o arquivo exatamente em `~/.sistrama/supabase-ca.crt` (permissão 600). O kit **não baixa nada sozinho**; sem o arquivo (ausente, vazio, ilegível ou sem `BEGIN CERTIFICATE`) **todo script PARA** antes de abrir qualquer conexão, com essa mesma explicação.
+- **Se o `verify-full` falhar** (o Passo 0, que só lê, é quem descobre primeiro; ex.: o nome do host do pooler não casa com o certificado): rodar com `KIT_SSL=verify-ca ./passo0.sh` (e os outros scripts do mesmo jeito). Continua conferindo o **mesmo** certificado fixado. A mensagem de erro do Passo 0 já sugere isso e diz que nada foi gravado.
+- **A URL nunca rebaixa o modo:** URL sem `sslmode` vale (o kit impõe o dele); URL com `require`, `prefer`, `allow` ou `disable` é **recusada** (PARE). `KIT_SSL` só aceita `verify-ca` (qualquer outro valor = PARE).
+- `docker_com_pg` (o `pg_dump` do backup) copia o certificado para `/tmp` do container, passa `PGSSLROOTCERT`/`PGSSLMODE` e apaga a cópia ao terminar.
+- `PGREQUIREAUTH=scram-sha-256` **não** é usado: só o libpq 16+ entende e o `psql` do host é o 15.18 (o do container é o 17.6).
+- **Ensaio local** (`--local-copia`, `127.0.0.1:54422`): nada disto vale; continua sem SSL. *(Os kits anteriores, até o Deploy D, aceitavam `sslmode` vazio, `disable`, `allow` ou `prefer` e não fixavam certificado; só este kit foi endurecido.)*
 
 ### Ensaio local (NUNCA em produção)
 
@@ -100,7 +108,7 @@ Qualquer script aceita `--local-copia <banco>`, onde o nome tem de casar `ensaio
 
 1. Reler o `handoff.md` (o 67º ainda é o que está no ar? Version ID inteiro confere com `lib-kit.sh`).
 2. Com **todas** as tarefas do Mural commitadas (12B, 12C, 13, 17, 18…): `./repin.sh` e commitar só o `pins.txt`. O `SITE_REF` e as linhas `EXPECT` do `pins.txt` só valem para o commit em que foram geradas.
-3. A **liberação explícita do dono** para ESTE deploy, no horário que ele marcar (horário calmo). URL do banco só em `~/.sistrama/producao-db-url`.
+3. A **liberação explícita do dono** para ESTE deploy, no horário que ele marcar (horário calmo). URL do banco só em `~/.sistrama/producao-db-url`; **certificado da Supabase** em `~/.sistrama/supabase-ca.crt` (o dono baixa no painel: Database → SSL Configuration → "Download certificate").
 4. O primeiro `./passo0.sh` real é o que confirma, contra a produção de verdade, os md5 de `_plan_tecido_criar_card_core` e `_auditoria_area` e as policies do storage. **Nenhuma ida antes disso.** Se PARE: nada foi aplicado; avisar o coordenador (não improvisar).
 5. Erro **antes** de gravar = parar e explicar. Erro **depois** de gravar = `./volta.sh` primeiro; correção só testada na cópia e com nova liberação.
 

@@ -30,7 +30,14 @@ esac
 echo
 
 OUT="$(PGOPTIONS='-c default_transaction_read_only=on' psql -X -q -v ON_ERROR_STOP=1 -f "$PASSO0_SQL" 2>&1)" \
-  || { printf '%s\n' "$OUT"; pare "não consegui ler o estado do banco (conexão? SQL?)"; }
+  || {
+    # Não imprime o endereço do servidor que o psql põe na mensagem de erro de conexão.
+    printf '%s\n' "$OUT" | sed -E 's/(server at )"[^"]*"( \([^)]*\))?/\1"<servidor>"/; s/(host )"[^"]*"/\1"<servidor>"/' | cut -c1-300
+    if [ "$MODO_ENSAIO" != "1" ]; then
+      echo "DICA: se a mensagem acima fala de SSL/certificado/nome do servidor, o verify-full não passou (o nome do servidor pode não casar com o certificado, ex.: pooler). Tente  KIT_SSL=verify-ca ./passo0.sh  (continua conferindo o MESMO certificado em $KIT_CA_ARQ). NADA foi gravado: o Passo 0 só lê." >&2
+    fi
+    pare "não consegui ler o estado do banco (conexão/SSL? SQL?)"
+  }
 NORM="$(printf '%s\n' "$OUT" | sed -E 's/^psql:[^:]+:[0-9]+: INFO:[[:space:]]+//; s/^INFO:[[:space:]]+//')"
 printf '%s\n' "$NORM"
 echo
