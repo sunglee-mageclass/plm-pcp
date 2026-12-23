@@ -407,6 +407,34 @@ describe("Mural — setas ao vivo: a minha posição vai para os outros", () => 
     expect(m.mover).toHaveBeenCalled();
   });
 
+  // Correção 1 da 13L: o ouvinte das setas tem de ler a vista JÁ atualizada pelo gesto do quadro (o do `useVistaQuadro`, na janela), não a do passo anterior.
+  it("arrastar o quadro: o ponto do quadro sob o mouse não muda, então o que sai é SEMPRE a mesma âncora (a vista de AGORA, não a do passo anterior)", () => {
+    montarComCompanhia();
+    ponteiro(alvo(), "pointerdown", 500, 150);   // vista {0,5; 40; 20} → quadro (920, 260) → painel s1 { dx 820, dy 210 }
+    const enviadas: unknown[] = [];
+    for (const [x, y] of [[560, 190], [620, 230], [640, 240]]) {
+      m.mover.mockClear();
+      ponteiro(alvo(), "pointermove", x, y);
+      expect(m.mover, `(${x}, ${y})`).toHaveBeenCalledTimes(1);
+      enviadas.push(m.mover.mock.lastCall![0]);
+    }
+    ponteiro(alvo(), "pointerup", 640, 240);
+    // o quadro andou junto com o mouse (a vista mudou) e a posição do conteúdo sob ele ficou onde estava
+    expect(vista().x).toBe(40 + 140);
+    expect(vista().y).toBe(20 + 90);
+    expect(enviadas).toEqual([{ chave: "sub:s1", dx: 820, dy: 210 }, { chave: "sub:s1", dx: 820, dy: 210 }, { chave: "sub:s1", dx: 820, dy: 210 }]);
+  });
+
+  it("o ponteiro na barra de ferramentas (irmã da janela, dentro da caixa) conta como FORA do quadro: a seta some para os outros, sem tocar no gesto", () => {
+    montarComCompanhia();
+    ponteiro(alvo(), "pointermove", 340, 120);
+    expect(m.mover).toHaveBeenLastCalledWith({ chave: "sub:s1", dx: 500, dy: 150 });
+    const antes = vista();
+    ponteiro(botao("Aproximar"), "pointermove", 340, 120);
+    expect(m.mover).toHaveBeenLastCalledWith(null);
+    expect(vista()).toEqual(antes);
+  });
+
   it("o ouvinte sai junto com o quadro: depois de fechar o quadro nenhum movimento chega ao hook", () => {
     montarComCompanhia();
     const janela = alvo();
