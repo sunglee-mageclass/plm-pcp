@@ -50,6 +50,7 @@ describe("Manual — Mural (criacao_planejamento)", () => {
     expect(t).toMatch(/Mostrar datas nas peças/);
     expect(t).toMatch(/Mostrar reprovados/);
     expect(t).toMatch(/Tela cheia/);
+    expect(t).toMatch(/na tela cheia, a legenda fica fixa no alto/i); // Task 12L
     expect(t).toMatch(/Ver o quadro inteiro/);
     expect(t).toMatch(/35%/);
     expect(t).toMatch(/Abrir card no Planejamento/);

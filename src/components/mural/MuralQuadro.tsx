@@ -2,7 +2,7 @@
 // dentro de uma JANELA com zoom e arrastar (Task 5). A janela (`alvoRef`, `overflow-clip`) recorta; o quadro dentro dela recebe `transform` (`useVistaQuadro`).
 // A janela é também a RAIZ do `IntersectionObserver` das fotos (`MuralRaizContext`): sem isso a margem de 600 px não valeria dentro do recorte.
 // ⚠️ "vazio" NUNCA é decidido aqui por `faixas.length === 0` sozinho: o estado `pronto` só existe com a leitura concluída (`entrada !== null`, decidido por quem chama).
-// A caixa (janela + barra) tem o modo TELA CHEIA (`useTelaCheia`): mesma árvore, só a classe muda (`fixed inset-0`), para as ~300 peças não serem refeitas.
+// A caixa (janela + barra) tem o modo TELA CHEIA (`useTelaCheia`): mesma árvore, só a classe muda (`fixed inset-0`), para as ~300 peças não serem refeitas. Em tela cheia a legenda vira um cabeçalho FIXO no alto da caixa (Task 12L): a janela fica com o resto da altura.
 // Abaixo de 35% de zoom as peças não pedem foto (`MuralFotosLigadasContext`; ver `MuralFoto`).
 // A peça aberta no painel lateral ganha `data-selecionada` por um efeito no DOM (a borda azul): passar o id por `ConteudoDoQuadro` redesenharia todas as peças.
 // ADESIVOS (Task 12): uma CAMADA irmã das faixas, dentro do quadro que recebe o zoom (`MuralAdesivosCamada`), e a ferramenta "Adesivo" da barra (só para quem edita o Planejamento): com ela ligada, o clique no quadro abre o diálogo do
@@ -27,6 +27,7 @@ import { MuralAdesivosCamada } from "@/components/mural/MuralAdesivosCamada";
 import { MuralAdesivosContext, podeMexerNoAdesivo } from "@/components/mural/mural-adesivos-contexto";
 import { MuralAparenciaDialog } from "@/components/mural/MuralAparenciaDialog";
 import { MuralAparenciaEstilo } from "@/components/mural/MuralAparenciaEstilo";
+import { MuralLegenda } from "@/components/mural/MuralCabecalho";
 import { MuralCursores } from "@/components/mural/MuralCursores";
 import { MuralFaixa } from "@/components/mural/MuralFaixa";
 import { MuralFotosLigadasContext, MuralRaizContext } from "@/components/mural/MuralFoto";
@@ -333,62 +334,69 @@ function QuadroComZoom({ faixas, mostrarDatas, onAbrirPeca, chavePref, seleciona
   const fotosLigadas = fotosLigadasNoZoom(vista.zoom);
 
   // Tela cheia: `fixed inset-0` acima do topo (z-30) e do menu, e abaixo do painel da peça e dos avisos (Sheet/AlertDialog = z-50, portais no `body`). A vista (zoom e posição) fica como está.
+  // A LEGENDA vira um cabeçalho FIXO no alto da caixa (Task 12L): a MESMA `MuralLegenda` da página (que a tela cheia cobre), numa faixa de largura inteira ANTES da área do quadro. Ela é irmã da janela que recebe os gestos (`alvoRef`), fora dela e do conteúdo com zoom:
+  // não rola, não se aproxima nem se afasta, não começa arrasto do quadro nem cola adesivo (todos os ouvintes do hook estão na janela). Só existe com a tela cheia ligada; fora dela quem mostra a legenda é o cabeçalho da página, então nunca aparece duas vezes.
+  // A ÁREA (`data-mural-area`) é o pai da janela, da sombra, da barra e do aviso do adesivo: ela existe nos dois modos (a árvore não muda, as peças não são refeitas) e em tela cheia ocupa o que sobra da altura (`flex-1`). Assim a janela, e portanto "Tudo" e o centro do zoom (que medem a janela),
+  // já usam a altura ÚTIL, sem a faixa, e a sombra da peça arrastada e a barra continuam presas ao canto da janela (as coordenadas do clone partem dele).
   return (
-    <div data-mural-caixa data-tela-cheia={cheia ? "true" : "false"} className={cheia ? "fixed inset-0 z-40 bg-background" : "relative"}>
-      <div
-        ref={alvoRef}
-        role="region"
-        aria-label="Quadro do Mural"
-        data-testid="mural-quadro"
-        data-mural-aparencia-aberta={aparenciaDaJanela ? "" : undefined}
-        className={cn(
-          "relative touch-none select-none overflow-clip bg-muted/30 [-webkit-touch-callout:none]",
-          cheia ? "h-full" : "h-[75vh] min-h-[24rem] rounded-lg border",
-          colando ? "cursor-crosshair" : arrastando ? "cursor-grabbing" : "cursor-grab",
+    <div data-mural-caixa data-tela-cheia={cheia ? "true" : "false"} className={cheia ? "fixed inset-0 z-40 flex flex-col bg-background" : "relative"}>
+      {cheia && <MuralLegenda data-mural-legenda-fixa="" className="shrink-0 rounded-none border-x-0 border-t-0 px-4" />}
+      <div data-mural-area className={cheia ? "relative min-h-0 flex-1" : "relative"}>
+        <div
+          ref={alvoRef}
+          role="region"
+          aria-label="Quadro do Mural"
+          data-testid="mural-quadro"
+          data-mural-aparencia-aberta={aparenciaDaJanela ? "" : undefined}
+          className={cn(
+            "relative touch-none select-none overflow-clip bg-muted/30 [-webkit-touch-callout:none]",
+            cheia ? "h-full" : "h-[75vh] min-h-[24rem] rounded-lg border",
+            colando ? "cursor-crosshair" : arrastando ? "cursor-grabbing" : "cursor-grab",
+          )}
+        >
+          <MuralRaizContext.Provider value={raiz}>
+            <MuralFotosLigadasContext.Provider value={fotosLigadas}>
+              <div ref={conteudoRef} data-testid="mural-conteudo" className="absolute left-0 top-0 w-max p-4">
+                <MuralReferenciasContext.Provider value={referenciasNoQuadro}>
+                  <ConteudoDoQuadro faixas={faixas} mostrarDatas={mostrarDatas} onAbrirPeca={onAbrirPeca} onAbrirAparencia={abrirAparencia} />
+                </MuralReferenciasContext.Provider>
+                {/* a aparência de cada faixa e painel: UM `<style>`, irmão do conteúdo com `memo` (nenhuma peça se redesenha quando ele muda) */}
+                <MuralAparenciaEstilo aparencias={listaDeAparencias} previa={previaDoAlvo} />
+                <MuralAdesivosCamada
+                  adesivos={adesivos.lista}
+                  retangulos={retangulos}
+                  posicoes={desenhadas}
+                  podeEditar={adesivos.podeEditar}
+                  usuarioId={adesivos.usuarioId}
+                  ehAdmin={adesivos.ehAdmin}
+                  onAbrir={adesivos.aoAbrir}
+                  recolhidos={adesivos.recolhidos}
+                  onRecolher={adesivos.aoRecolher}
+                />
+                {/* as setas ao vivo de quem mais está no quadro: UM filho pequeno (ele chama o hook da presença; as setas mexem ~8 vezes por segundo e NÃO podem redesenhar o `QuadroComZoom`) */}
+                <MuralCursores alvoRef={alvoRef} conteudoRef={conteudoRef} vistaAtual={vistaAtual} faixas={faixas} zoom={vista.zoom} />
+              </div>
+            </MuralFotosLigadasContext.Provider>
+          </MuralRaizContext.Provider>
+        </div>
+        {/* a sombra da peça arrastada (o hook põe o clone aqui): irmã da janela e FORA do quadro que recebe o zoom, vazia e sem ponteiro. A camada tem o tamanho da área da janela e RECORTA (`overflow-clip`, não rola):
+            a sombra da peça arrastada para a borda não sai da janela nem aumenta a área de rolagem da página (as coordenadas do clone partem do canto da janela, o mesmo da camada). */}
+        <div
+          ref={sombraRef}
+          data-testid="mural-sombra"
+          aria-hidden="true"
+          className={cn("pointer-events-none absolute inset-0 z-20 overflow-clip", !cheia && "rounded-lg")}
+        />
+        {colando && (
+          <p role="status" className="pointer-events-none absolute left-1/2 top-3 z-10 -translate-x-1/2 rounded-full border bg-card px-3 py-1 text-xs text-card-foreground shadow-md">
+            Clique no quadro para colar o adesivo
+          </p>
         )}
-      >
-        <MuralRaizContext.Provider value={raiz}>
-          <MuralFotosLigadasContext.Provider value={fotosLigadas}>
-            <div ref={conteudoRef} data-testid="mural-conteudo" className="absolute left-0 top-0 w-max p-4">
-              <MuralReferenciasContext.Provider value={referenciasNoQuadro}>
-                <ConteudoDoQuadro faixas={faixas} mostrarDatas={mostrarDatas} onAbrirPeca={onAbrirPeca} onAbrirAparencia={abrirAparencia} />
-              </MuralReferenciasContext.Provider>
-              {/* a aparência de cada faixa e painel: UM `<style>`, irmão do conteúdo com `memo` (nenhuma peça se redesenha quando ele muda) */}
-              <MuralAparenciaEstilo aparencias={listaDeAparencias} previa={previaDoAlvo} />
-              <MuralAdesivosCamada
-                adesivos={adesivos.lista}
-                retangulos={retangulos}
-                posicoes={desenhadas}
-                podeEditar={adesivos.podeEditar}
-                usuarioId={adesivos.usuarioId}
-                ehAdmin={adesivos.ehAdmin}
-                onAbrir={adesivos.aoAbrir}
-                recolhidos={adesivos.recolhidos}
-                onRecolher={adesivos.aoRecolher}
-              />
-              {/* as setas ao vivo de quem mais está no quadro: UM filho pequeno (ele chama o hook da presença; as setas mexem ~8 vezes por segundo e NÃO podem redesenhar o `QuadroComZoom`) */}
-              <MuralCursores alvoRef={alvoRef} conteudoRef={conteudoRef} vistaAtual={vistaAtual} faixas={faixas} zoom={vista.zoom} />
-            </div>
-          </MuralFotosLigadasContext.Provider>
-        </MuralRaizContext.Provider>
+        <BarraDoQuadro
+          adesivo={adesivos.podeEditar ? { ligada: colando, onAlternar: () => setFerramenta((f) => (f === "adesivo" ? "mover" : "adesivo")) } : undefined}
+          onMover={() => setFerramenta("mover")}
+          arrastaPeca={pecas !== undefined} zoom={vista.zoom} onAproximar={aproximar} onAfastar={afastar} onCaber={caber} telaCheia={cheia} onTelaCheia={alternarTelaCheia} />
       </div>
-      {/* a sombra da peça arrastada (o hook põe o clone aqui): irmã da janela e FORA do quadro que recebe o zoom, vazia e sem ponteiro. A camada tem o tamanho da caixa e RECORTA (`overflow-clip`, não rola):
-          a sombra da peça arrastada para a borda não sai da janela nem aumenta a área de rolagem da página (as coordenadas do clone partem do canto da janela, o mesmo da camada). */}
-      <div
-        ref={sombraRef}
-        data-testid="mural-sombra"
-        aria-hidden="true"
-        className={cn("pointer-events-none absolute inset-0 z-20 overflow-clip", !cheia && "rounded-lg")}
-      />
-      {colando && (
-        <p role="status" className="pointer-events-none absolute left-1/2 top-3 z-10 -translate-x-1/2 rounded-full border bg-card px-3 py-1 text-xs text-card-foreground shadow-md">
-          Clique no quadro para colar o adesivo
-        </p>
-      )}
-      <BarraDoQuadro
-        adesivo={adesivos.podeEditar ? { ligada: colando, onAlternar: () => setFerramenta((f) => (f === "adesivo" ? "mover" : "adesivo")) } : undefined}
-        onMover={() => setFerramenta("mover")}
-        arrastaPeca={pecas !== undefined} zoom={vista.zoom} onAproximar={aproximar} onAfastar={afastar} onCaber={caber} telaCheia={cheia} onTelaCheia={alternarTelaCheia} />
       {/* a janela das fotos do painel: irmã da janela com zoom (e fora do quadro que recebe o `transform`); só existe aberta, então cada abertura nasce com o estado de agora */}
       {painelDasFotos && (
         <MuralReferenciasDialog

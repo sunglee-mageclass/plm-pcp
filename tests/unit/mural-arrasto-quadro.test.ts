@@ -215,8 +215,11 @@ describe("Mural — arrastar a peça: a marca da peça e quem pega", () => {
   it("a sombra é uma camada do tamanho da caixa que RECORTA (overflow-clip): a peça arrastada para a borda não sai da janela nem aumenta a rolagem da página", () => {
     montar();
     const caixa = container!.querySelector("[data-mural-caixa]") as HTMLElement;
-    expect(sombra().parentElement).toBe(caixa);
-    expect(alvo().parentElement).toBe(caixa);
+    // Task 12L: a janela, a sombra e a barra são filhas da ÁREA do quadro (`data-mural-area`, filha da caixa): em tela cheia a legenda fixa ocupa o alto da caixa e a sombra tem de partir do canto da JANELA, não do da caixa
+    const area = container!.querySelector("[data-mural-area]") as HTMLElement;
+    expect(area.parentElement).toBe(caixa);
+    expect(sombra().parentElement).toBe(area);
+    expect(alvo().parentElement).toBe(area);
     const classes = sombra().className.split(/\s+/);
     expect(classes).toContain("absolute");
     expect(classes).toContain("inset-0");    // a mesma caixa da janela (o canto de onde partem as coordenadas da sombra)

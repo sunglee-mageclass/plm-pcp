@@ -2,6 +2,7 @@
 // Só desenha: quem guarda o filtro (`useUserPref`) e lê os dados é a `MuralPage`. A legenda traz o que existe no quadro (a vaga tracejada entrou na Task 10a).
 // Task 16E: a legenda ganha as cores do contorno da peça (amarelo = pedido esperando; verde = aprovada; vermelho = recusada; borda verde grossa à esquerda = lacrada). Cada uma é uma AMOSTRA com as mesmas
 // classes da peça (`TROCA_DA_PECA`, `CONTORNO_LACRADA`) e o estado em palavras: nunca só cor (ui-padroes R3; vermelho × verde é o par pior para daltonismo).
+import type { ComponentProps } from "react";
 import { CONTORNO_LACRADA, TROCA_DA_PECA } from "@/components/mural/MuralPeca";
 import { CONTORNO_VAGA } from "@/components/mural/MuralVagaCartao";
 import { FilterButton } from "@/components/shared/filters";
@@ -48,9 +49,13 @@ const CONTORNOS: Array<{ id: string; classe: string; texto: string }> = [
   { id: "vaga", classe: CONTORNO_VAGA, texto: "Tracejado = vaga (peça que ainda não existe)" },
 ];
 
-export function MuralLegenda() {
+/**
+ * A legenda do quadro. É UM componente só, com dois lugares: o cabeçalho da página (aqui embaixo) e, com o quadro em TELA CHEIA, o cabeçalho fixo no alto da caixa (Task 12L; `MuralQuadro`),
+ * que a cobre. O segundo lugar só muda o jeito da faixa (`className`, marcas `data-*`); as amostras e os textos são os mesmos.
+ */
+export function MuralLegenda({ className, ...resto }: ComponentProps<"div">) {
   return (
-    <div data-mural-legenda className="flex flex-wrap items-center gap-x-5 gap-y-1 rounded-lg border bg-card px-3 py-2 text-xs text-muted-foreground">
+    <div data-mural-legenda {...resto} className={cn("flex flex-wrap items-center gap-x-5 gap-y-1 rounded-lg border bg-card px-3 py-2 text-xs text-muted-foreground", className)}>
       <span><b style={{ color: TONE_FG.success }}>NOVIDADES</b> = versão v1</span>
       <span><b style={{ color: TONE_FG.danger }}>REPETIÇÕES</b> = v2 em diante (selo ↻ vN)</span>
       <span className="flex items-center gap-1.5">

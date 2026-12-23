@@ -768,6 +768,25 @@ describe("Mural — botão de tela cheia (7c, item 3)", () => {
     expect(janela.className).not.toContain("h-[75vh]");
   });
 
+  it("Task 12L: a legenda não aparece duas vezes — fora da tela cheia só a do cabeçalho; em tela cheia a do cabeçalho fica coberta e a FIXA, no alto da caixa, é a que se vê; ao sair, some", () => {
+    preparaTelaCheia();
+    abrirQuadro();
+    const legendas = () => Array.from(container!.querySelectorAll<HTMLElement>("[data-mural-legenda]"));
+    expect(legendas().length).toBe(1);                       // a do cabeçalho da página
+    expect(caixa().contains(legendas()[0])).toBe(false);     // fora da caixa do quadro
+    expect(container!.querySelector("[data-mural-legenda-fixa]")).toBeNull();
+    act(() => { botaoTela().click(); });
+    expect(legendas().length).toBe(2);
+    const dentro = legendas().filter((l) => caixa().contains(l));
+    expect(dentro.length).toBe(1);                           // dentro da caixa há UMA, a fixa
+    expect(dentro[0].hasAttribute("data-mural-legenda-fixa")).toBe(true);
+    expect(caixa().firstElementChild).toBe(dentro[0]);       // e é a primeira coisa da caixa, antes do quadro
+    expect(legendas().find((l) => !caixa().contains(l))!.textContent).toBe(dentro[0].textContent); // a mesma legenda
+    act(() => { botaoTela().click(); });
+    expect(legendas().length).toBe(1);
+    expect(container!.querySelector("[data-mural-legenda-fixa]")).toBeNull();
+  });
+
   it("o navegador sair da tela cheia (Esc → fullscreenchange com fullscreenElement nulo) desliga o modo", () => {
     preparaTelaCheia();
     abrirQuadro();

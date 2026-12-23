@@ -1031,6 +1031,7 @@ const MURAL: SecaoConteudoManual[] = [
       { campo: "barra-do-quadro", rotulo: "Mover, zoom e tela cheia", ajuda: [
         p("A barra do quadro tem “Mover” (para arrastar o quadro com o mouse ou o dedo), “Adesivo” (só para quem edita), os botões de aproximar e afastar com a porcentagem de zoom no meio, “Ver o quadro inteiro” e “Tela cheia”. O zoom vai de 5% a 200%. Ctrl (ou ⌘) com a roda do mouse, ou o gesto de pinça no trackpad, também muda o zoom; a roda comum e dois dedos rolam o quadro."),
         p("Abaixo de 35% de zoom as peças deixam de carregar as fotos, para o quadro continuar leve, e arrastar uma peça passa a mover o quadro. Aproxime o quadro para voltar a ver as fotos e a arrastar peças. O quadro lembra, para cada pessoa, o zoom e o ponto em que ela deixou cada conjunto de coleções."),
+        p("Na tela cheia, a legenda fica fixa no alto, numa faixa acima do quadro: ela não anda com o zoom nem com o arrasto, e o quadro usa o resto da altura da tela."),
       ] },
       { campo: "peca", rotulo: "O que a peça mostra", ajuda: [
         p("Cada peça mostra a foto, a etiqueta de origem (INT, PA ou PI), a REF e a data do lançamento (“Lanç.”). Quando a data é a do lançamento real, aparece o selo “real”. Peça lacrada mostra “Lacre” e a borda verde. As linhas “Dev:” e “PL:” dizem em que etapa a peça está: “Dev: Piloto 1”, por exemplo, é a coluna do Desenvolvimento; a linha “PL:” só aparece quando a loja usa as Etapas PL e a peça já tem etapa preenchida. Abaixo de 35% de zoom essas linhas somem."),
