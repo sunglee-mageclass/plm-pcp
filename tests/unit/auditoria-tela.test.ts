@@ -82,6 +82,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { montar, esperar, aguardar, clicar, digitar, botaoPorTexto } from "./_fix_hidratacao/dom-helpers";
 import { Route } from "@/routes/_authenticated/admin/auditoria";
 import { deveRepetirConsultaAuditoria } from "@/components/auditoria/useAuditoria";
+import { COLUNAS_EXCEL } from "@/lib/auditoria/exportar";
 import { RespostaAuditoriaInvalida } from "@/lib/auditoria/leitor";
 import { AREAS_POR_TABELA } from "../fixtures/audit-campos-sensiveis";
 import { TEXTO_VALOR_OCULTO } from "@/lib/audit-legivel";
@@ -1192,5 +1193,49 @@ describe("Rodada 1 — I-2, auditoria_registrar_exportacao (§12.1), M-1, M-4, M
     await aguardar(() => { const b = botaoPorTexto("Exportar Excel") as HTMLButtonElement | null; return Boolean(b) && !b!.disabled; }, "botão Exportar liberado de novo");
     // já registrada na Auditoria: o arquivo tem de ser entregue (senão a Auditoria diria que exportou algo que ninguém recebeu)
     expect(h.xlsxCount).toBe(1);
+  });
+});
+
+// ── Mural: o banco (`fn_audit`) escreve o NOME DA TABELA em `entidade` e na `descricao` de adesivo e vaga, e deixa o `rotulo` vazio (medido na cópia local: 27 linhas de `mural_adesivos`, 1 de `mural_vagas`).
+// A pessoa nunca vê "mural_adesivos": nem no título da linha da lista, nem nas colunas Entidade e Descrição do Excel. (Revisão final, rodada 2 — o `leitor.ts` não muda: a máscara de custo usa a entidade CRUA.)
+describe("Auditoria × Mural — nome amigável na lista e no Excel (nunca o nome da tabela)", () => {
+  const COL_ENTIDADE = COLUNAS_EXCEL.indexOf("Entidade");
+  const COL_DESCRICAO = COLUNAS_EXCEL.indexOf("Descrição");
+  const G_ADESIVO = grupo({
+    chave: `t:2026-12-20T10:00:00.000000|${ANA}|${LOJA_A}`, verbo: "criou", area: "planejamento", rotulo: null, modelo_id: null,
+    linhas: [linha({ id: "ma1", acao: "criar", entidade: "mural_adesivos", tabela: "mural_adesivos", descricao: "Criou mural_adesivos", rotulo: null, modelo_id: null, verbo: "criou", dados: { texto: { de: null, para: "Chegou o tecido" } } })],
+  });
+  const G_VAGA = grupo({
+    chave: `t:2026-12-20T11:00:00.000000|${ANA}|${LOJA_A}`, verbo: "criou", area: "planejamento", rotulo: null, modelo_id: null,
+    linhas: [linha({ id: "mv1", acao: "criar", entidade: "mural_vagas", tabela: "mural_vagas", descricao: "Criou mural_vagas", rotulo: null, modelo_id: null, verbo: "criou", dados: { numero: { de: null, para: 2 } } })],
+  });
+  const G_ADESIVO_COM_ROTULO = grupo({
+    chave: `t:2026-12-20T12:00:00.000000|${ANA}|${LOJA_A}`, verbo: "editou", area: "planejamento", rotulo: "Mural do Verão", modelo_id: null,
+    linhas: [linha({ id: "ma2", entidade: "mural_adesivos", tabela: "mural_adesivos", descricao: "Editou mural_adesivos", rotulo: "Mural do Verão", modelo_id: null, dados: { texto: { de: "a", para: "b" } } })],
+  });
+  const servidorMural = (n: string, a: unknown) => (n === "auditoria_listar" ? ok(pagina([G_ADESIVO, G_VAGA, G_ADESIVO_COM_ROTULO])) : (servidorPadrao as (n: string, a: unknown) => Resp)(n, a));
+
+  it("o título de cada linha da lista é o nome amigável (adesivo e vaga sem rótulo); com rótulo, o rótulo manda", async () => {
+    h.rpc = servidorMural;
+    await abrirELer();
+    const titulos = gruposNaTela().map((g) => g.querySelector(".line-clamp-2")?.textContent ?? "");
+    expect(titulos).toEqual(["Adesivo do Mural", "Vaga do Mural", "Mural do Verão"]);
+    expect(gruposNaTela().map((g) => g.textContent ?? "").join(" ")).not.toMatch(/mural_(adesivos|vagas)/);
+  });
+
+  it("o Excel traz o nome amigável nas colunas Entidade e Descrição, e nenhum `mural_*` em lugar nenhum da planilha", async () => {
+    h.rpc = servidorMural;
+    await abrirELer();
+    await clicar(botaoPorTexto("Exportar Excel")!);
+    await aguardar(() => h.xlsx !== null, "arquivo gerado");
+    const [cabecalho, ...linhas] = h.xlsx!.abas[0].matriz;
+    expect(cabecalho[COL_ENTIDADE]).toBe("Entidade");
+    expect(cabecalho[COL_DESCRICAO]).toBe("Descrição");
+    expect(linhas.map((l) => [l[COL_ENTIDADE], l[COL_DESCRICAO]])).toEqual([
+      ["Adesivo do Mural", "Criou Adesivo do Mural"],
+      ["Vaga do Mural", "Criou Vaga do Mural"],
+      ["Adesivo do Mural", "Editou Adesivo do Mural"],
+    ]);
+    expect(JSON.stringify(h.xlsx!.abas)).not.toMatch(/mural_(adesivos|vagas)/);
   });
 });

@@ -5,7 +5,7 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 
 import { Card } from "@/components/ui/card";
 import { StatusBadge } from "@/components/shared/StatusBadge";
-import { fmtDataHoraFuso } from "@/lib/audit-legivel";
+import { fmtDataHoraFuso, nomeDaEntidade } from "@/lib/audit-legivel";
 import { resumoDoGrupo, rotuloPessoa, tituloDoGrupo } from "@/lib/auditoria/agrupar";
 import { rotuloArea } from "@/lib/auditoria/areas";
 import type { FiltrosTela } from "@/lib/auditoria/filtros";
@@ -15,7 +15,7 @@ import { AuditoriaDetalhe } from "@/components/auditoria/AuditoriaDetalhe";
 
 /** O nome do produto/registro da gravação; sem nome, a entidade da 1ª linha ("Modelo"); sem nada, um texto neutro. */
 function nomeDoRegistro(g: GrupoAuditoria): string {
-  return g.rotulo?.trim() || g.linhas[0]?.entidade?.trim() || "Registro sem nome";
+  return g.rotulo?.trim() || nomeDaEntidade(g.linhas[0]?.entidade?.trim()) || "Registro sem nome";
 }
 
 export function AuditoriaGrupo({ grupo, fuso, mostrarLoja, nomesExtras, onFiltrar }: {
