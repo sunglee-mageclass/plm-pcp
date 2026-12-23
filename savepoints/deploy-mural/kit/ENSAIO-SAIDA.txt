@@ -1,0 +1,668 @@
+ENSAIO DO KIT DE DEPLOY DO MURAL (Tarefa 19) — saída real, NUNCA em produção
+Banco de ensaio: `ensaiomural` (mesmo servidor local 127.0.0.1:54422, banco SEPARADO da prévia 5190 `postgres`), criado com pg_dump|pg_restore da
+cópia local e com o Mural REMOVIDO por completo (_down + _down_drop, par a par em LIFO): 0 tabelas mural_*, 0 funções mural, _auditoria_area=e961103c,
+_plan_tecido_criar_card_core=4fc98f6c, e o `passo0.sql` do Deploy D dando "base66 OK" nele. É uma RECONSTRUÇÃO local, não um restore da produção.
+Kit rodado de um clone git no commit 230e2523 (kit) + pins.txt gerado por ./repin.sh nesse clone + cherry-pick das 2 correções de TLS (ee7a9dbe/6f852f51 no clone).
+Policies de storage de produção ("modelos tenant insert/delete", migration 20260612125741) criadas SÓ em `ensaiomural` (a cópia local só tem as previa_local_*).
+Todos os scripts com --local-copia ensaiomural (ensaio; --sim onde indicado). Caminhos temporários trocados por <...>.
+SEQUÊNCIA: 01 passo0 (PARE: storage) → 02 policies de produção → 03 passo0 PRE-IDA → 04 backup → 05 ida (6/6) → 06 passo0 POS-IDA → [3 adesivos com tamanho + 1 pedido sem lançamento]
+ → 07 volta completa (VOLTOU; CSV dos tamanhos) → 08 ida interrompida no 960000 → 09 passo0 MEIO → 10 volta a partir do MEIO → 11 ida completa de novo → POS-IDA (impressão digital do schema idêntica à 1ª ida)
+ → 12 falhas esperadas (PARE) → 13/13b trava 55P03 (3 falhas = PARE sem mudar nada; repete e passa na 3ª) → 14 TLS verify-full (sem produção) → 15 portão: conferência das fontes numa dist fabricada.
+COMPARAÇÕES: impressão digital (funções+md5+ACL, colunas, gatilhos, policies, publicação, índices, constraints do schema public/storage): idêntica antes da ida 1 e DEPOIS DA VOLTA (fora objetos mural: 0 diferenças; _auditoria_area voltou a e961103c);
+ idêntica entre a ida 1 e a ida 2. Dados do Mural (3 adesivos, 1 pedido) intactos depois da volta (md5 igual); só largura/altura dos adesivos perdidas, guardadas no CSV (2 linhas).
+
+==============================================================================================================
+01 — passo0 no banco SEM as policies de produção do storage → tem de PARAR (só existem previa_local_*)
+==============================================================================================================
+banco alvo: 127.0.0.1:54422/ensaiomural   [ENSAIO — não é produção]
+OK git: 67º (0964ce7a) contido; HEAD acrescenta 6 migrations da ida (+ rollbacks) e 168 arquivos EXPECT; sha256 dos 19 arquivos conferem; SITE_REF=180c828d.
+     migrations entre o 67º (0964ce7a) e o HEAD:
+       7071dba2 2026-12-21 feat(mural): tabela e RPCs das vagas
+       904439d1 2026-12-21 fix(mural): vagas — concluir ligado ao lugar, ordem de travas e forro ligado
+       ab1190d0 2026-12-21 feat(mural): pedidos de troca de lancamento com aprovacao
+       08a5c940 2026-12-21 fix(mural): pedir troca trava a subcolecao de origem antes do card
+       6a45933a 2026-12-21 fix(mural): aprovar troca trava a subcolecao de origem antes do card
+       a4b76b3c 2026-12-22 feat(mural): resultado da troca fica ate quem pediu confirmar
+       9028e28c 2026-12-22 fix(mural): suites do resultado da troca tolerantes a pedidos reais da previa e a 970000 viva
+       9b8adce2 2026-12-22 fix(mural): confirmacao automatica so do mesmo pedidor e com auditoria
+       7625be4f 2026-12-22 feat(mural): ajustes do dono na troca de lancamento (banco, 980000)
+       56fbb53a 2026-12-22 feat(mural): tabelas e RPCs de adesivos, fotos de referencia e aparencia
+       223fbe4a 2026-12-22 fix(mural): salvar referencias nao manda apagar o arquivo de uma foto que volta na mesma chamada (I1) e sucessores do md5 da Audit
+       58058590 2026-12-22 feat(mural): tamanho do adesivo (banco, 990000)
+
+INESPERADO storage do bucket modelos: policy INSERT por pasta da loja=AUSENTE | policy DELETE por pasta da loja=AUSENTE | bucket existe=t | allowed_mime_types=NULO | (policies previa_local_* nao valem: so existem na copia local)
+
+INESPERADO storage do bucket modelos: policy INSERT por pasta da loja=AUSENTE | policy DELETE por pasta da loja=AUSENTE | bucket existe=t | allowed_mime_types=NULO | (policies previa_local_* nao valem: so existem na copia local)
+VEREDITO PARE STORAGE do bucket 'modelos' não está como o Mural precisa: policy de INSERT e de DELETE por pasta da loja e allowed_mime_types NULO (insert=AUSENTE, delete=AUSENTE, bucket=EXISTE, mime=NULO). Sem isso a foto de referência não sobe nem apaga. Nada foi aplicado — avise o coordenador.
+PARE: STORAGE do bucket 'modelos' não está como o Mural precisa: policy de INSERT e de DELETE por pasta da loja e allowed_mime_types NULO (insert=AUSENTE, delete=AUSENTE, bucket=EXISTE, mime=NULO). Sem isso a foto de referência não sobe nem apaga. Nada foi aplicado — avise o coordenador.
+[exit=1]
+
+==============================================================================================================
+02 — policies de produção criadas só no banco de ensaio
+==============================================================================================================
+-- (ensaio) policies de produção 'modelos tenant insert/delete' (migration 20260612125741) criadas SÓ no banco ensaiomural --
+
+==============================================================================================================
+03 — passo0 PRE-IDA (saída COMPLETA, com os RESULTADO)
+==============================================================================================================
+banco alvo: 127.0.0.1:54422/ensaiomural   [ENSAIO — não é produção]
+OK git: 67º (0964ce7a) contido; HEAD acrescenta 6 migrations da ida (+ rollbacks) e 168 arquivos EXPECT; sha256 dos 19 arquivos conferem; SITE_REF=180c828d.
+     migrations entre o 67º (0964ce7a) e o HEAD:
+       7071dba2 2026-12-21 feat(mural): tabela e RPCs das vagas
+       904439d1 2026-12-21 fix(mural): vagas — concluir ligado ao lugar, ordem de travas e forro ligado
+       ab1190d0 2026-12-21 feat(mural): pedidos de troca de lancamento com aprovacao
+       08a5c940 2026-12-21 fix(mural): pedir troca trava a subcolecao de origem antes do card
+       6a45933a 2026-12-21 fix(mural): aprovar troca trava a subcolecao de origem antes do card
+       a4b76b3c 2026-12-22 feat(mural): resultado da troca fica ate quem pediu confirmar
+       9028e28c 2026-12-22 fix(mural): suites do resultado da troca tolerantes a pedidos reais da previa e a 970000 viva
+       9b8adce2 2026-12-22 fix(mural): confirmacao automatica so do mesmo pedidor e com auditoria
+       7625be4f 2026-12-22 feat(mural): ajustes do dono na troca de lancamento (banco, 980000)
+       56fbb53a 2026-12-22 feat(mural): tabelas e RPCs de adesivos, fotos de referencia e aparencia
+       223fbe4a 2026-12-22 fix(mural): salvar referencias nao manda apagar o arquivo de uma foto que volta na mesma chamada (I1) e sucessores do md5 da Audit
+       58058590 2026-12-22 feat(mural): tamanho do adesivo (banco, 990000)
+
+RESULTADO base67 OK
+RESULTADO base67_falhas nenhuma
+RESULTADO dep OK
+RESULTADO dep_faltam nenhuma
+RESULTADO dep_criar_card 4fc98f6c83c88103176530315e6e7c07
+RESULTADO dep_auditoria_area ANTES
+RESULTADO m940000 ANTES
+RESULTADO m950000 ANTES
+RESULTADO m960000 ANTES
+RESULTADO m970000 ANTES
+RESULTADO m980000 ANTES
+RESULTADO m990000 ANTES
+RESULTADO mural_tabelas 0
+RESULTADO mural_realtime 0
+RESULTADO mural_extras nenhum
+RESULTADO ordem OK
+RESULTADO situacao PRE-IDA
+RESULTADO storage OK
+RESULTADO storage_insert modelos_tenant_insert
+RESULTADO storage_delete modelos_tenant_delete
+RESULTADO storage_nomes_de_producao SIM
+RESULTADO storage_restritivas 0
+RESULTADO bucket_modelos EXISTE
+RESULTADO bucket_mime NULO
+RESULTADO bucket_tamanho_max NENHUM
+RESULTADO lojas 9
+RESULTADO modelos 754
+RESULTADO colecoes 22
+RESULTADO subcolecoes 28
+RESULTADO audit_log 42924
+RESULTADO secao_nova_usuarios 0
+RESULTADO secao_nova_papeis 0
+RESULTADO secao_nova_pessoas 0
+RESULTADO comprados_acabados 312
+RESULTADO comprados_acabados_divergem_subcolecao 11
+RESULTADO comprados_acabados_divergem_de_verdade 6
+RESULTADO comprados_importados 8
+RESULTADO comprados_importados_divergem_subcolecao 0
+RESULTADO comprados_importados_divergem_de_verdade 0
+RESULTADO mural_vagas 0
+RESULTADO mural_adesivos 0
+RESULTADO mural_adesivos_com_tamanho 0
+RESULTADO mural_referencias 0
+RESULTADO mural_pedidos 0
+RESULTADO mural_pedidos_pendentes 0
+RESULTADO mural_pedidos_pendentes_sem_lancamento 0
+RESULTADO consultas_ativas 0
+RESULTADO transacoes_longas 0
+RESULTADO conexoes_abertas 1
+RESULTADO auditoria_15min 0
+RESULTADO auditoria_1h 0
+
+RESUMO DO PASSO 0:
+  OK    deploy anterior (67º Deploy D, que herda o 66º Deploy C): 17 md5 vivos conferidos, 16 gatilhos do 910000/920000, 690000 LIGADA.
+  OK    dependências do Mural: tabelas e funções de base, colunas de modelos, loop do _wipe_tenant_core, _plan_tecido_criar_card_core 4fc98f6c, _auditoria_area=ANTES.
+  OK    situação do Mural: PRE-IDA   (ordem=OK; tabelas mural_*=0, no Realtime=0).
+  OK    20261231940000_mural_vagas: ANTES (a ida aplica)
+  OK    20261231950000_mural_adesivos_referencias: ANTES (a ida aplica)
+  OK    20261231960000_mural_pedidos_troca: ANTES (a ida aplica)
+  OK    20261231970000_mural_troca_resultado_visto: ANTES (a ida aplica)
+  OK    20261231980000_mural_troca_ajustes_dono: ANTES (a ida aplica)
+  OK    20261231990000_mural_adesivo_tamanho: ANTES (a ida aplica)
+  OK    storage do bucket modelos: INSERT=modelos_tenant_insert | DELETE=modelos_tenant_delete | allowed_mime_types=NULO | tamanho máximo=NENHUM | restritivas no storage=0.
+  OK    dados hoje: 9 loja(s), 754 modelo(s), 22 coleção(ões), 28 subcoleção(ões), 42924 registro(s) na audit_log.
+  OK    ninguém tem a seção nova 'Aprovar troca de lançamento' (esperado 0): só admins aprovam até o dono dar a seção a alguém.
+  INFO  produtos comprados cuja subcoleção JÁ difere da do card: 11 de 312 Acabados (6 com texto realmente diferente; o resto é vazio × nulo) e 0 de 8 Importados. Depois do Mural, a troca APROVADA move o produto junto (D19); o Sheet segue como hoje. Para o dono saber.
+  OK    horário calmo: 0 ativa(s), 0 longa(s), 1 conexões, 0 auditoria(s) em 15 min.
+VEREDITO ok. situacao=PRE-IDA | 940000=ANTES 950000=ANTES 960000=ANTES 970000=ANTES 980000=ANTES 990000=ANTES | lojas=9 modelos=754 colecoes=22 subcolecoes=28 audit_log=42924
+  => PRONTO para backup e ida (./backup.sh e depois ./ida.sh).
+[exit=0]
+
+==============================================================================================================
+04 — backup.sh (pg_dump PG17 + conferência)
+==============================================================================================================
+banco alvo: 127.0.0.1:54422/ensaiomural   [ENSAIO — não é produção]
+>>> 1/4 funções e ACLs de ANTES -> <backup-ensaio>/20261223-085048/funcoes-antes.sql e funcoes-acl-antes.txt
+OK 2 funções salvas.
+>>> 2/4 contagens e md5 das tabelas críticas + policies do storage -> <backup-ensaio>/20261223-085048/tabelas-antes.txt, storage-antes.txt
+OK 5 tabelas conferidas (Mural já existente: nenhuma).
+OK storage: 5 policies em storage.objects; bucket modelos presente.
+>>> 3/4 estado atual das migrations -> <backup-ensaio>/20261223-085048/estado.txt
+OK estado: PRE-IDA (67º=OK).
+>>> 4/4 pg_dump dos schemas public + auth (container PG 17) -> <backup-ensaio>/20261223-085048/prod-public-auth.dump
+OK  16M conferido (sumário + leitura inteira + sha256).
+Marcador OK-COMPLETO gravado em <backup-ensaio>/20261223-085048 (válido por 6 h).
+[exit=0]
+
+==============================================================================================================
+05 — ida.sh --sim (6 migrations, PRE-IDA → POS-IDA)
+==============================================================================================================
+banco alvo: 127.0.0.1:54422/ensaiomural   [ENSAIO — não é produção]
+== estado ANTES da ida (Passo 0 inteiro, estrito) ==
+OK git: 67º (0964ce7a) contido; HEAD acrescenta 6 migrations da ida (+ rollbacks) e 168 arquivos EXPECT; sha256 dos 19 arquivos conferem; SITE_REF=180c828d.
+RESULTADO situacao PRE-IDA
+RESUMO DO PASSO 0:
+  OK    deploy anterior (67º Deploy D, que herda o 66º Deploy C): 17 md5 vivos conferidos, 16 gatilhos do 910000/920000, 690000 LIGADA.
+  OK    dependências do Mural: tabelas e funções de base, colunas de modelos, loop do _wipe_tenant_core, _plan_tecido_criar_card_core 4fc98f6c, _auditoria_area=ANTES.
+  OK    situação do Mural: PRE-IDA   (ordem=OK; tabelas mural_*=0, no Realtime=0).
+  OK    20261231940000_mural_vagas: ANTES (a ida aplica)
+  OK    20261231950000_mural_adesivos_referencias: ANTES (a ida aplica)
+  OK    20261231960000_mural_pedidos_troca: ANTES (a ida aplica)
+  OK    20261231970000_mural_troca_resultado_visto: ANTES (a ida aplica)
+  OK    20261231980000_mural_troca_ajustes_dono: ANTES (a ida aplica)
+  OK    20261231990000_mural_adesivo_tamanho: ANTES (a ida aplica)
+  OK    storage do bucket modelos: INSERT=modelos_tenant_insert | DELETE=modelos_tenant_delete | allowed_mime_types=NULO | tamanho máximo=NENHUM | restritivas no storage=0.
+  OK    dados hoje: 9 loja(s), 754 modelo(s), 22 coleção(ões), 28 subcoleção(ões), 42924 registro(s) na audit_log.
+  OK    ninguém tem a seção nova 'Aprovar troca de lançamento' (esperado 0): só admins aprovam até o dono dar a seção a alguém.
+  OK    horário calmo: 0 ativa(s), 0 longa(s), 1 conexões, 0 auditoria(s) em 15 min.
+VEREDITO ok. situacao=PRE-IDA | 940000=ANTES 950000=ANTES 960000=ANTES 970000=ANTES 980000=ANTES 990000=ANTES | lojas=9 modelos=754 colecoes=22 subcolecoes=28 audit_log=42924
+  => PRONTO para backup e ida (./backup.sh e depois ./ida.sh).
+Backup conferido: <backup-ensaio>/20261223-085048
+
+── PASSO: 20261231940000_mural_vagas   [estado ANTES]
+   O que faz: Mural: tabela de VAGAS (card branco do quadro) + 11 funções (criar, mover, excluir vaga etc.), com permissão e auditoria.
+   Trava    : HORÁRIO CALMO — CREATE TABLE com chave estrangeira (trava curta em tenants/colecoes/colecao_subcolecoes) + CREATE POLICY (trava curta em tabelas de login/arquivos/Realtime até o COMMIT); lock_timeout 1,5 s; 55P03 repete
+   Atividade AGORA: 0 ativa(s); 0 longa(s) >1min
+   [ENSAIO --sim] confirmando automaticamente: Aplicar 20261231940000_mural_vagas?
+
+>>> aplicando 20261231940000_mural_vagas (tentativa 1 de 3)
+<<< 20261231940000_mural_vagas OK (levou 0.13 s; tentativa 1)
+   estado: m940000 = DEPOIS ✔
+
+── PASSO: 20261231950000_mural_adesivos_referencias   [estado ANTES]
+   O que faz: Mural: ADESIVOS, REFERÊNCIAS (fotos) e APARÊNCIA por coleção/subcoleção — 4 tabelas, 12 funções; redefine _auditoria_area (e961103c → 4d0254b7).
+   Trava    : HORÁRIO CALMO — 4 tabelas novas com chave estrangeira + CREATE POLICY (mesma trava curta do 940000); lock_timeout 1,5 s; 55P03 repete
+   Atividade AGORA: 0 ativa(s); 0 longa(s) >1min
+   [ENSAIO --sim] confirmando automaticamente: Aplicar 20261231950000_mural_adesivos_referencias?
+
+>>> aplicando 20261231950000_mural_adesivos_referencias (tentativa 1 de 3)
+<<< 20261231950000_mural_adesivos_referencias OK (levou 0.19 s; tentativa 1)
+   estado: m950000 = DEPOIS ✔
+
+── PASSO: 20261231960000_mural_pedidos_troca   [estado ANTES]
+   O que faz: Mural: PEDIDOS DE TROCA de lançamento (tabela + gatilho em modelos) + 8 funções (pedir, aprovar, recusar, cancelar).
+   Trava    : HORÁRIO CALMO — tabela nova + GATILHO em modelos (trava curta em modelos) + CREATE POLICY; lock_timeout 1,5 s; 55P03 repete
+   Atividade AGORA: 0 ativa(s); 0 longa(s) >1min
+   [ENSAIO --sim] confirmando automaticamente: Aplicar 20261231960000_mural_pedidos_troca?
+
+>>> aplicando 20261231960000_mural_pedidos_troca (tentativa 1 de 3)
+<<< 20261231960000_mural_pedidos_troca OK (levou 0.12 s; tentativa 1)
+   estado: m960000 = DEPOIS ✔
+
+── PASSO: 20261231970000_mural_troca_resultado_visto   [estado ANTES]
+   O que faz: Mural: resultado da troca 'já visto' (3 colunas + índice + gatilho + 3 funções) — o aviso some depois que a pessoa vê.
+   Trava    : trava curta SÓ na tabela mural_pedidos_troca (colunas novas + gatilho); lock_timeout 1,5 s; 55P03 repete
+   [ENSAIO --sim] confirmando automaticamente: Aplicar 20261231970000_mural_troca_resultado_visto?
+
+>>> aplicando 20261231970000_mural_troca_resultado_visto (tentativa 1 de 3)
+<<< 20261231970000_mural_troca_resultado_visto OK (levou 0.08 s; tentativa 1)
+   estado: m970000 = DEPOIS ✔
+
+── PASSO: 20261231980000_mural_troca_ajustes_dono   [estado ANTES]
+   O que faz: Mural: ajustes do dono na troca (lacrado não bloqueia mais; motivo obrigatório; destino sem lançamento/subcoleção) — reescreve só 2 funções.
+   Trava    : só catálogo (reescreve 2 funções; sem trava de tabela)
+   [ENSAIO --sim] confirmando automaticamente: Aplicar 20261231980000_mural_troca_ajustes_dono?
+
+>>> aplicando 20261231980000_mural_troca_ajustes_dono (tentativa 1 de 3)
+<<< 20261231980000_mural_troca_ajustes_dono OK (levou 0.07 s; tentativa 1)
+   estado: m980000 = DEPOIS ✔
+
+── PASSO: 20261231990000_mural_adesivo_tamanho   [estado ANTES]
+   O que faz: Mural: TAMANHO do adesivo (colunas largura/altura + trava de valores + 2 funções).
+   Trava    : trava curta SÓ na tabela mural_adesivos (colunas novas + CHECK); lock_timeout 1,5 s; 55P03 repete
+   [ENSAIO --sim] confirmando automaticamente: Aplicar 20261231990000_mural_adesivo_tamanho?
+
+>>> aplicando 20261231990000_mural_adesivo_tamanho (tentativa 1 de 3)
+<<< 20261231990000_mural_adesivo_tamanho OK (levou 0.10 s; tentativa 1)
+   estado: m990000 = DEPOIS ✔
+
+=== OK: IDA DO DEPLOY DO MURAL CONCLUÍDA (6/6 DEPOIS | situação POS-IDA) ===
+Tempos:
+   20261231940000_mural_vagas: 0.13 s
+   20261231950000_mural_adesivos_referencias: 0.19 s
+   20261231960000_mural_pedidos_troca: 0.12 s
+   20261231970000_mural_troca_resultado_visto: 0.08 s
+   20261231980000_mural_troca_ajustes_dono: 0.07 s
+   20261231990000_mural_adesivo_tamanho: 0.10 s
+Log: <backup-ensaio>/ida-20261223-085100.log
+Próximos passos:
+  1) Portão do site (cópia limpa):         ./portao-site.sh
+  2) Publicar site (wrangler deploy) e:    ./portao-site.sh --no-ar --versao <ID>
+  (o banco do Mural já está no ar: o site ANTIGO continua funcionando — as funções novas só são chamadas pelo site novo)
+[exit=0]
+
+==============================================================================================================
+06 — passo0 POS-IDA
+==============================================================================================================
+RESUMO DO PASSO 0:
+  OK    deploy anterior (67º Deploy D, que herda o 66º Deploy C): 17 md5 vivos conferidos, 16 gatilhos do 910000/920000, 690000 LIGADA.
+  OK    dependências do Mural: tabelas e funções de base, colunas de modelos, loop do _wipe_tenant_core, _plan_tecido_criar_card_core 4fc98f6c, _auditoria_area=DEPOIS.
+  OK    situação do Mural: POS-IDA   (ordem=OK; tabelas mural_*=6, no Realtime=6).
+  OK    20261231940000_mural_vagas: DEPOIS (já aplicada; a ida pula)
+  OK    20261231950000_mural_adesivos_referencias: DEPOIS (já aplicada; a ida pula)
+  OK    20261231960000_mural_pedidos_troca: DEPOIS (já aplicada; a ida pula)
+  OK    20261231970000_mural_troca_resultado_visto: DEPOIS (já aplicada; a ida pula)
+  OK    20261231980000_mural_troca_ajustes_dono: DEPOIS (já aplicada; a ida pula)
+  OK    20261231990000_mural_adesivo_tamanho: DEPOIS (já aplicada; a ida pula)
+  OK    storage do bucket modelos: INSERT=modelos_tenant_insert | DELETE=modelos_tenant_delete | allowed_mime_types=NULO | tamanho máximo=NENHUM | restritivas no storage=0.
+  OK    dados hoje: 9 loja(s), 754 modelo(s), 22 coleção(ões), 28 subcoleção(ões), 42924 registro(s) na audit_log.
+  OK    ninguém tem a seção nova 'Aprovar troca de lançamento' (esperado 0): só admins aprovam até o dono dar a seção a alguém.
+  INFO  produtos comprados cuja subcoleção JÁ difere da do card: 11 de 312 Acabados (6 com texto realmente diferente; o resto é vazio × nulo) e 0 de 8 Importados. Depois do Mural, a troca APROVADA move o produto junto (D19); o Sheet segue como hoje. Para o dono saber.
+  OK    horário calmo: 0 ativa(s), 0 longa(s), 1 conexões, 0 auditoria(s) em 15 min.
+VEREDITO ok. situacao=POS-IDA | 940000=DEPOIS 950000=DEPOIS 960000=DEPOIS 970000=DEPOIS 980000=DEPOIS 990000=DEPOIS | lojas=9 modelos=754 colecoes=22 subcolecoes=28 audit_log=42924
+  => IDA do banco concluída (6/6 DEPOIS): rode ./portao-site.sh → wrangler deploy → ./portao-site.sh --no-ar --versao <ID>.
+[exit=0]
+
+==============================================================================================================
+07 — volta.sh --sim (a partir de POS-IDA; 2 adesivos com tamanho → CSV; 1 pedido pendente sem lançamento → aviso)
+==============================================================================================================
+banco alvo: 127.0.0.1:54422/ensaiomural   [ENSAIO — não é produção]
+Estado atual: situacao=POS-IDA | alvo=127.0.0.1:54422/ensaiomural
+  migrations: 940000=DEPOIS 950000=DEPOIS 960000=DEPOIS 970000=DEPOIS 980000=DEPOIS 990000=DEPOIS
+A volta fará: SITE voltar ao 67º (4364e4c4-fc4f-4900-a057-1832d91cbd7c) -> LIFO (990000 980000 970000 960000 950000 940000).
+Nota: *_down_drop.sql NÃO são executados: as tabelas, as linhas e as fotos do Mural FICAM; só as funções viram neutras.
+AVISO: a volta do 990000 APAGA o tamanho dos adesivos (2 adesivo(s) com tamanho hoje); o kit grava um CSV (id, largura, altura) antes. O resto do adesivo não muda.
+(ENSAIO local sem simulação Cloudflare: pulando conferência do site)
+── tamanhos dos adesivos guardados em <backup-ensaio>/mural-tamanhos-adesivos-20261223-085236.csv (2 linha(s)). O 990000_down vai APAGAR as colunas.
+
+>>> aplicando 20261231990000_mural_adesivo_tamanho_down (tentativa 1 de 3)
+psql:<clone-do-ensaio>/supabase/rollback/20261231990000_mural_adesivo_tamanho_down.sql:44: NOTICE:  00000: mural_tamanho_down: 2 adesivo(s) com tamanho gravado voltam ao tamanho padrao (largura e altura serao apagadas)
+<<< 20261231990000_mural_adesivo_tamanho_down OK (levou 0.07 s; tentativa 1)
+── 20261231990000_mural_adesivo_tamanho_down aplicado.
+── AVISO: 1 pedido(s) de troca PENDENTE(S) sem lançamento de destino. Com o texto da 960000 a aprovação deles manteria a data antiga do card (aviso 'sem_data_no_destino'); como o Mural volta neutro, ninguém os decide até a nova ida. Os pedidos ficam na tabela (nada é apagado).
+
+>>> aplicando 20261231980000_mural_troca_ajustes_dono_down (tentativa 1 de 3)
+<<< 20261231980000_mural_troca_ajustes_dono_down OK (levou 0.06 s; tentativa 1)
+── 20261231980000_mural_troca_ajustes_dono_down aplicado.
+
+>>> aplicando 20261231970000_mural_troca_resultado_visto_down (tentativa 1 de 3)
+<<< 20261231970000_mural_troca_resultado_visto_down OK (levou 0.06 s; tentativa 1)
+── 20261231970000_mural_troca_resultado_visto_down aplicado.
+
+>>> aplicando 20261231960000_mural_pedidos_troca_down (tentativa 1 de 3)
+<<< 20261231960000_mural_pedidos_troca_down OK (levou 0.06 s; tentativa 1)
+── 20261231960000_mural_pedidos_troca_down aplicado.
+
+>>> aplicando 20261231950000_mural_adesivos_referencias_down (tentativa 1 de 3)
+<<< 20261231950000_mural_adesivos_referencias_down OK (levou 0.06 s; tentativa 1)
+── 20261231950000_mural_adesivos_referencias_down aplicado.
+
+>>> aplicando 20261231940000_mural_vagas_down (tentativa 1 de 3)
+<<< 20261231940000_mural_vagas_down OK (levou 0.06 s; tentativa 1)
+── 20261231940000_mural_vagas_down aplicado.
+
+=== VOLTA DO DEPLOY DO MURAL CONCLUÍDA ===
+Estado final: situacao=VOLTOU | 940000=NEUTRO 950000=NEUTRO 960000=NEUTRO 970000=NEUTRO 980000=ANTES 990000=ANTES | log: <backup-ensaio>/volta-20261223-085236.log
+Nota: tabelas, linhas e fotos do Mural ficaram; as funções estão neutras (nenhum _down_drop rodou). Nova ida reaplica por cima (./ida.sh).
+[exit=0]
+
+==============================================================================================================
+08 — ida interrompida: SIM, SIM e Enter (para no 960000) — estado MEIO
+==============================================================================================================
+banco alvo: 127.0.0.1:54422/ensaiomural   [ENSAIO — não é produção]
+== estado ANTES da ida (Passo 0 inteiro, estrito) ==
+OK git: 67º (0964ce7a) contido; HEAD acrescenta 6 migrations da ida (+ rollbacks) e 168 arquivos EXPECT; sha256 dos 19 arquivos conferem; SITE_REF=180c828d.
+RESULTADO situacao VOLTOU
+RESUMO DO PASSO 0:
+  OK    deploy anterior (67º Deploy D, que herda o 66º Deploy C): 17 md5 vivos conferidos, 16 gatilhos do 910000/920000, 690000 LIGADA.
+  OK    dependências do Mural: tabelas e funções de base, colunas de modelos, loop do _wipe_tenant_core, _plan_tecido_criar_card_core 4fc98f6c, _auditoria_area=ANTES.
+  OK    situação do Mural: VOLTOU   (ordem=OK; tabelas mural_*=6, no Realtime=6).
+  OK    20261231940000_mural_vagas: NEUTRO (a volta já passou; a ida reaplica por cima)
+  OK    20261231950000_mural_adesivos_referencias: NEUTRO (a volta já passou; a ida reaplica por cima)
+  OK    20261231960000_mural_pedidos_troca: NEUTRO (a volta já passou; a ida reaplica por cima)
+  OK    20261231970000_mural_troca_resultado_visto: NEUTRO (a volta já passou; a ida reaplica por cima)
+  OK    20261231980000_mural_troca_ajustes_dono: ANTES (a ida aplica)
+  OK    20261231990000_mural_adesivo_tamanho: ANTES (a ida aplica)
+  OK    storage do bucket modelos: INSERT=modelos_tenant_insert | DELETE=modelos_tenant_delete | allowed_mime_types=NULO | tamanho máximo=NENHUM | restritivas no storage=0.
+  OK    dados hoje: 9 loja(s), 754 modelo(s), 22 coleção(ões), 28 subcoleção(ões), 42927 registro(s) na audit_log.
+  OK    ninguém tem a seção nova 'Aprovar troca de lançamento' (esperado 0): só admins aprovam até o dono dar a seção a alguém.
+  AVISO HORÁRIO NÃO PARECE CALMO: 0 ativa(s), 0 longa(s) (>1 min), 1 conexões, 3 auditoria(s) em 15 min (3 em 1 h). 940000/950000/960000 criam policy e gatilho (prendem login/upload/Realtime por milissegundos): prefira horário calmo.
+VEREDITO ok. situacao=VOLTOU | 940000=NEUTRO 950000=NEUTRO 960000=NEUTRO 970000=NEUTRO 980000=ANTES 990000=ANTES | lojas=9 modelos=754 colecoes=22 subcolecoes=28 audit_log=42927
+  => VOLTA aplicada (funções neutras; tabelas e dados do Mural ficaram): pronto para nova ida se desejado.
+Backup conferido: <backup-ensaio>/20261223-085048
+
+── PASSO: 20261231940000_mural_vagas   [estado NEUTRO]
+   O que faz: Mural: tabela de VAGAS (card branco do quadro) + 11 funções (criar, mover, excluir vaga etc.), com permissão e auditoria.
+   Trava    : HORÁRIO CALMO — CREATE TABLE com chave estrangeira (trava curta em tenants/colecoes/colecao_subcolecoes) + CREATE POLICY (trava curta em tabelas de login/arquivos/Realtime até o COMMIT); lock_timeout 1,5 s; 55P03 repete
+   Atividade AGORA: 0 ativa(s); 0 longa(s) >1min
+
+>>> aplicando 20261231940000_mural_vagas (tentativa 1 de 3)
+<<< 20261231940000_mural_vagas OK (levou 0.09 s; tentativa 1)
+   estado: m940000 = DEPOIS ✔
+
+── PASSO: 20261231950000_mural_adesivos_referencias   [estado NEUTRO]
+   O que faz: Mural: ADESIVOS, REFERÊNCIAS (fotos) e APARÊNCIA por coleção/subcoleção — 4 tabelas, 12 funções; redefine _auditoria_area (e961103c → 4d0254b7).
+   Trava    : HORÁRIO CALMO — 4 tabelas novas com chave estrangeira + CREATE POLICY (mesma trava curta do 940000); lock_timeout 1,5 s; 55P03 repete
+   Atividade AGORA: 0 ativa(s); 0 longa(s) >1min
+
+>>> aplicando 20261231950000_mural_adesivos_referencias (tentativa 1 de 3)
+<<< 20261231950000_mural_adesivos_referencias OK (levou 0.11 s; tentativa 1)
+   estado: m950000 = DEPOIS ✔
+
+── PASSO: 20261231960000_mural_pedidos_troca   [estado NEUTRO]
+   O que faz: Mural: PEDIDOS DE TROCA de lançamento (tabela + gatilho em modelos) + 8 funções (pedir, aprovar, recusar, cancelar).
+   Trava    : HORÁRIO CALMO — tabela nova + GATILHO em modelos (trava curta em modelos) + CREATE POLICY; lock_timeout 1,5 s; 55P03 repete
+   Atividade AGORA: 0 ativa(s); 0 longa(s) >1min
+parado por você. Nada deste passo foi aplicado.
+[exit=1]
+
+==============================================================================================================
+09 — passo0 em MEIO
+==============================================================================================================
+VEREDITO ok. situacao=MEIO | 940000=DEPOIS 950000=DEPOIS 960000=NEUTRO 970000=NEUTRO 980000=ANTES 990000=ANTES | lojas=9 modelos=754 colecoes=22 subcolecoes=28 audit_log=42927
+  => RETOMADA: ./ida.sh aplica apenas o que NÃO está DEPOIS.
+[exit=0]
+
+==============================================================================================================
+10 — volta a partir do MEIO (pula ANTES e NEUTRO, desfaz só o que estava DEPOIS)
+==============================================================================================================
+banco alvo: 127.0.0.1:54422/ensaiomural   [ENSAIO — não é produção]
+Estado atual: situacao=MEIO | alvo=127.0.0.1:54422/ensaiomural
+  migrations: 940000=DEPOIS 950000=DEPOIS 960000=NEUTRO 970000=NEUTRO 980000=ANTES 990000=ANTES
+A volta fará: SITE voltar ao 67º (4364e4c4-fc4f-4900-a057-1832d91cbd7c) -> LIFO (990000 980000 970000 960000 950000 940000).
+Nota: *_down_drop.sql NÃO são executados: as tabelas, as linhas e as fotos do Mural FICAM; só as funções viram neutras.
+(ENSAIO local sem simulação Cloudflare: pulando conferência do site)
+── 20261231990000_mural_adesivo_tamanho_down: pulado (esta migration não está aplicada; estado ANTES).
+── 20261231980000_mural_troca_ajustes_dono_down: pulado (esta migration não está aplicada; estado ANTES).
+── 20261231970000_mural_troca_resultado_visto_down: pulado (já está neutra; estado NEUTRO).
+── 20261231960000_mural_pedidos_troca_down: pulado (já está neutra; estado NEUTRO).
+
+>>> aplicando 20261231950000_mural_adesivos_referencias_down (tentativa 1 de 3)
+<<< 20261231950000_mural_adesivos_referencias_down OK (levou 0.06 s; tentativa 1)
+── 20261231950000_mural_adesivos_referencias_down aplicado.
+
+>>> aplicando 20261231940000_mural_vagas_down (tentativa 1 de 3)
+<<< 20261231940000_mural_vagas_down OK (levou 0.06 s; tentativa 1)
+── 20261231940000_mural_vagas_down aplicado.
+
+=== VOLTA DO DEPLOY DO MURAL CONCLUÍDA ===
+Estado final: situacao=VOLTOU | 940000=NEUTRO 950000=NEUTRO 960000=NEUTRO 970000=NEUTRO 980000=ANTES 990000=ANTES | log: <backup-ensaio>/volta-20261223-085318.log
+Nota: tabelas, linhas e fotos do Mural ficaram; as funções estão neutras (nenhum _down_drop rodou). Nova ida reaplica por cima (./ida.sh).
+[exit=0]
+
+==============================================================================================================
+11 — ida completa de novo a partir de VOLTOU (NEUTRO reaplicado por cima)
+==============================================================================================================
+banco alvo: 127.0.0.1:54422/ensaiomural   [ENSAIO — não é produção]
+== estado ANTES da ida (Passo 0 inteiro, estrito) ==
+OK git: 67º (0964ce7a) contido; HEAD acrescenta 6 migrations da ida (+ rollbacks) e 168 arquivos EXPECT; sha256 dos 19 arquivos conferem; SITE_REF=180c828d.
+RESULTADO situacao VOLTOU
+RESUMO DO PASSO 0:
+  OK    deploy anterior (67º Deploy D, que herda o 66º Deploy C): 17 md5 vivos conferidos, 16 gatilhos do 910000/920000, 690000 LIGADA.
+  OK    dependências do Mural: tabelas e funções de base, colunas de modelos, loop do _wipe_tenant_core, _plan_tecido_criar_card_core 4fc98f6c, _auditoria_area=ANTES.
+  OK    situação do Mural: VOLTOU   (ordem=OK; tabelas mural_*=6, no Realtime=6).
+  OK    20261231940000_mural_vagas: NEUTRO (a volta já passou; a ida reaplica por cima)
+  OK    20261231950000_mural_adesivos_referencias: NEUTRO (a volta já passou; a ida reaplica por cima)
+  OK    20261231960000_mural_pedidos_troca: NEUTRO (a volta já passou; a ida reaplica por cima)
+  OK    20261231970000_mural_troca_resultado_visto: NEUTRO (a volta já passou; a ida reaplica por cima)
+  OK    20261231980000_mural_troca_ajustes_dono: ANTES (a ida aplica)
+  OK    20261231990000_mural_adesivo_tamanho: ANTES (a ida aplica)
+  OK    storage do bucket modelos: INSERT=modelos_tenant_insert | DELETE=modelos_tenant_delete | allowed_mime_types=NULO | tamanho máximo=NENHUM | restritivas no storage=0.
+  OK    dados hoje: 9 loja(s), 754 modelo(s), 22 coleção(ões), 28 subcoleção(ões), 42927 registro(s) na audit_log.
+  OK    ninguém tem a seção nova 'Aprovar troca de lançamento' (esperado 0): só admins aprovam até o dono dar a seção a alguém.
+  AVISO HORÁRIO NÃO PARECE CALMO: 0 ativa(s), 0 longa(s) (>1 min), 1 conexões, 3 auditoria(s) em 15 min (3 em 1 h). 940000/950000/960000 criam policy e gatilho (prendem login/upload/Realtime por milissegundos): prefira horário calmo.
+VEREDITO ok. situacao=VOLTOU | 940000=NEUTRO 950000=NEUTRO 960000=NEUTRO 970000=NEUTRO 980000=ANTES 990000=ANTES | lojas=9 modelos=754 colecoes=22 subcolecoes=28 audit_log=42927
+  => VOLTA aplicada (funções neutras; tabelas e dados do Mural ficaram): pronto para nova ida se desejado.
+Backup conferido: <backup-ensaio>/20261223-085048
+
+── PASSO: 20261231940000_mural_vagas   [estado NEUTRO]
+   O que faz: Mural: tabela de VAGAS (card branco do quadro) + 11 funções (criar, mover, excluir vaga etc.), com permissão e auditoria.
+   Trava    : HORÁRIO CALMO — CREATE TABLE com chave estrangeira (trava curta em tenants/colecoes/colecao_subcolecoes) + CREATE POLICY (trava curta em tabelas de login/arquivos/Realtime até o COMMIT); lock_timeout 1,5 s; 55P03 repete
+   Atividade AGORA: 0 ativa(s); 0 longa(s) >1min
+   [ENSAIO --sim] confirmando automaticamente: Aplicar 20261231940000_mural_vagas?
+
+>>> aplicando 20261231940000_mural_vagas (tentativa 1 de 3)
+<<< 20261231940000_mural_vagas OK (levou 0.08 s; tentativa 1)
+   estado: m940000 = DEPOIS ✔
+
+── PASSO: 20261231950000_mural_adesivos_referencias   [estado NEUTRO]
+   O que faz: Mural: ADESIVOS, REFERÊNCIAS (fotos) e APARÊNCIA por coleção/subcoleção — 4 tabelas, 12 funções; redefine _auditoria_area (e961103c → 4d0254b7).
+   Trava    : HORÁRIO CALMO — 4 tabelas novas com chave estrangeira + CREATE POLICY (mesma trava curta do 940000); lock_timeout 1,5 s; 55P03 repete
+   Atividade AGORA: 0 ativa(s); 0 longa(s) >1min
+   [ENSAIO --sim] confirmando automaticamente: Aplicar 20261231950000_mural_adesivos_referencias?
+
+>>> aplicando 20261231950000_mural_adesivos_referencias (tentativa 1 de 3)
+<<< 20261231950000_mural_adesivos_referencias OK (levou 0.10 s; tentativa 1)
+   estado: m950000 = DEPOIS ✔
+
+── PASSO: 20261231960000_mural_pedidos_troca   [estado NEUTRO]
+   O que faz: Mural: PEDIDOS DE TROCA de lançamento (tabela + gatilho em modelos) + 8 funções (pedir, aprovar, recusar, cancelar).
+   Trava    : HORÁRIO CALMO — tabela nova + GATILHO em modelos (trava curta em modelos) + CREATE POLICY; lock_timeout 1,5 s; 55P03 repete
+   Atividade AGORA: 0 ativa(s); 0 longa(s) >1min
+   [ENSAIO --sim] confirmando automaticamente: Aplicar 20261231960000_mural_pedidos_troca?
+
+>>> aplicando 20261231960000_mural_pedidos_troca (tentativa 1 de 3)
+<<< 20261231960000_mural_pedidos_troca OK (levou 0.08 s; tentativa 1)
+   estado: m960000 = DEPOIS ✔
+
+── PASSO: 20261231970000_mural_troca_resultado_visto   [estado NEUTRO]
+   O que faz: Mural: resultado da troca 'já visto' (3 colunas + índice + gatilho + 3 funções) — o aviso some depois que a pessoa vê.
+   Trava    : trava curta SÓ na tabela mural_pedidos_troca (colunas novas + gatilho); lock_timeout 1,5 s; 55P03 repete
+   [ENSAIO --sim] confirmando automaticamente: Aplicar 20261231970000_mural_troca_resultado_visto?
+
+>>> aplicando 20261231970000_mural_troca_resultado_visto (tentativa 1 de 3)
+<<< 20261231970000_mural_troca_resultado_visto OK (levou 0.07 s; tentativa 1)
+   estado: m970000 = DEPOIS ✔
+
+── PASSO: 20261231980000_mural_troca_ajustes_dono   [estado ANTES]
+   O que faz: Mural: ajustes do dono na troca (lacrado não bloqueia mais; motivo obrigatório; destino sem lançamento/subcoleção) — reescreve só 2 funções.
+   Trava    : só catálogo (reescreve 2 funções; sem trava de tabela)
+   [ENSAIO --sim] confirmando automaticamente: Aplicar 20261231980000_mural_troca_ajustes_dono?
+
+>>> aplicando 20261231980000_mural_troca_ajustes_dono (tentativa 1 de 3)
+<<< 20261231980000_mural_troca_ajustes_dono OK (levou 0.07 s; tentativa 1)
+   estado: m980000 = DEPOIS ✔
+
+── PASSO: 20261231990000_mural_adesivo_tamanho   [estado ANTES]
+   O que faz: Mural: TAMANHO do adesivo (colunas largura/altura + trava de valores + 2 funções).
+   Trava    : trava curta SÓ na tabela mural_adesivos (colunas novas + CHECK); lock_timeout 1,5 s; 55P03 repete
+   [ENSAIO --sim] confirmando automaticamente: Aplicar 20261231990000_mural_adesivo_tamanho?
+
+>>> aplicando 20261231990000_mural_adesivo_tamanho (tentativa 1 de 3)
+<<< 20261231990000_mural_adesivo_tamanho OK (levou 0.07 s; tentativa 1)
+   estado: m990000 = DEPOIS ✔
+
+=== OK: IDA DO DEPLOY DO MURAL CONCLUÍDA (6/6 DEPOIS | situação POS-IDA) ===
+Tempos:
+   20261231940000_mural_vagas: 0.08 s
+   20261231950000_mural_adesivos_referencias: 0.10 s
+   20261231960000_mural_pedidos_troca: 0.08 s
+   20261231970000_mural_troca_resultado_visto: 0.07 s
+   20261231980000_mural_troca_ajustes_dono: 0.07 s
+   20261231990000_mural_adesivo_tamanho: 0.07 s
+Log: <backup-ensaio>/ida-20261223-085320.log
+Próximos passos:
+  1) Portão do site (cópia limpa):         ./portao-site.sh
+  2) Publicar site (wrangler deploy) e:    ./portao-site.sh --no-ar --versao <ID>
+  (o banco do Mural já está no ar: o site ANTIGO continua funcionando — as funções novas só são chamadas pelo site novo)
+[exit=0]
+
+==============================================================================================================
+12 — falhas esperadas (todas PARAM com "Nada foi aplicado")
+==============================================================================================================
+(saída transcrita da execução; 1ª rodada de N1/N5/N6 usou um sed que não alterava o texto — refeita como N1b/N5b/N6b com a alteração confirmada)
+Banco `ensaiomuralneg` = cópia (CREATE DATABASE ... TEMPLATE) de `ensaiomural` no estado VOLTOU.
+
+### N0 controle: passo0 deve dar VEREDITO ok
+   VEREDITO ok. situacao=VOLTOU | 940000=NEUTRO 950000=NEUTRO 960000=NEUTRO 970000=NEUTRO 980000=ANTES 990000=ANTES | lojas=9 modelos=754 colecoes=22 subcolecoes=28 audit_log=42927
+### N1b _plan_tecido_criar_card_core com texto alterado -> PARE (dependência)
+   VEREDITO PARE faltam dependências do Mural no banco (faltam: _plan_tecido_criar_card_core-md5=6ed6a45bea3e835cbc01b87ea72d9ae2). Nada foi aplicado.
+### N2 tabela mural_zz_extra desconhecida -> PARE (extras INESPERADO)
+   VEREDITO PARE alguma migration, função ou tabela do Mural está fora do esperado (situação=INESPERADO, ordem=OK, extras=mural_zz_extra). Nada foi aplicado.
+### N3 bucket modelos com allowed_mime_types definido -> PARE (storage)
+   VEREDITO PARE STORAGE do bucket 'modelos' não está como o Mural precisa: ... (insert=modelos_tenant_insert, delete=modelos_tenant_delete, bucket=EXISTE, mime=DEFINIDO). ... Nada foi aplicado
+### N4 policy de INSERT de produção removida (só sobra previa_local_*) -> PARE (storage)
+   VEREDITO PARE STORAGE do bucket 'modelos' não está como o Mural precisa: ... (insert=AUSENTE, delete=modelos_tenant_delete, bucket=EXISTE, mime=NULO). ... Nada foi aplicado
+### N5b função mural_criar_vaga com texto desconhecido -> PARE (estado INESPERADO)
+   VEREDITO PARE alguma migration, função ou tabela do Mural está fora do esperado (situação=INESPERADO, ordem=PARE, extras=nenhum). Nada foi aplicado.
+### N6b _auditoria_area com texto desconhecido -> PARE (dependência)
+   VEREDITO PARE faltam dependências do Mural no banco (faltam: _auditoria_area-md5=9ff5998cf34683913579753cfa1de688). Nada foi aplicado.
+### N7b controle final: tudo restaurado -> VEREDITO ok
+   VEREDITO ok. situacao=VOLTOU | 940000=NEUTRO 950000=NEUTRO 960000=NEUTRO 970000=NEUTRO 980000=ANTES 990000=ANTES | lojas=9 modelos=754 colecoes=22 subcolecoes=28 audit_log=42927
+
+==============================================================================================================
+13 — trava (55P03): `LOCK TABLE tenants IN ROW EXCLUSIVE MODE` segurado 30 s, banco PRE-IDA: as 3 tentativas falham, PARE, NADA mudou (passo0 depois: PRE-IDA)
+==============================================================================================================
+  AVISO HORÁRIO NÃO PARECE CALMO: 1 ativa(s), 0 longa(s) (>1 min), 2 conexões, 3 auditoria(s) em 15 min (3 em 1 h). 940000/950000/960000 criam policy e gatilho (prendem login/upload/Realtime por milissegundos): prefira horário calmo.
+   Trava    : HORÁRIO CALMO — CREATE TABLE com chave estrangeira (trava curta em tenants/colecoes/colecao_subcolecoes) + CREATE POLICY (trava curta em tabelas de login/arquivos/Realtime até o COMMIT); lock_timeout 1,5 s; 55P03 repete
+>>> aplicando 20261231940000_mural_vagas (tentativa 1 de 3)
+psql:<clone-do-ensaio>/supabase/migrations/20261231940000_mural_vagas.sql:139: ERROR:  55P03: canceling statement due to lock timeout
+55P03/40P01 = NADA mudou nesta tentativa (trava/deadlock): repetindo em 0 s (2/3).
+>>> aplicando 20261231940000_mural_vagas (tentativa 2 de 3)
+psql:<clone-do-ensaio>/supabase/migrations/20261231940000_mural_vagas.sql:139: ERROR:  55P03: canceling statement due to lock timeout
+55P03/40P01 = NADA mudou nesta tentativa (trava/deadlock): repetindo em 0 s (3/3).
+>>> aplicando 20261231940000_mural_vagas (tentativa 3 de 3)
+psql:<clone-do-ensaio>/supabase/migrations/20261231940000_mural_vagas.sql:139: ERROR:  55P03: canceling statement due to lock timeout
+PARE: 55P03/40P01 nas 3 tentativas em 20261231940000_mural_vagas = NADA mudou. Tente em horário mais calmo. Log: <backup-ensaio-neg>/ida-20261223-085750.log
+[exit=1]
+--- passo0 depois: VEREDITO ok. situacao=PRE-IDA | 940000=ANTES 950000=ANTES 960000=ANTES 970000=ANTES 980000=ANTES 990000=ANTES (nada mudou)
+
+==============================================================================================================
+13b — mesma trava segurada só 6 s: tentativas 1 e 2 falham, a 3ª passa; a ida segue até 6/6 (exit=0)
+==============================================================================================================
+  AVISO HORÁRIO NÃO PARECE CALMO: 1 ativa(s), 0 longa(s) (>1 min), 2 conexões, 3 auditoria(s) em 15 min (3 em 1 h). 940000/950000/960000 criam policy e gatilho (prendem login/upload/Realtime por milissegundos): prefira horário calmo.
+   Trava    : HORÁRIO CALMO — CREATE TABLE com chave estrangeira (trava curta em tenants/colecoes/colecao_subcolecoes) + CREATE POLICY (trava curta em tabelas de login/arquivos/Realtime até o COMMIT); lock_timeout 1,5 s; 55P03 repete
+>>> aplicando 20261231940000_mural_vagas (tentativa 1 de 3)
+psql:<clone-do-ensaio>/supabase/migrations/20261231940000_mural_vagas.sql:139: ERROR:  55P03: canceling statement due to lock timeout
+55P03/40P01 = NADA mudou nesta tentativa (trava/deadlock): repetindo em 0 s (2/3).
+>>> aplicando 20261231940000_mural_vagas (tentativa 2 de 3)
+psql:<clone-do-ensaio>/supabase/migrations/20261231940000_mural_vagas.sql:139: ERROR:  55P03: canceling statement due to lock timeout
+55P03/40P01 = NADA mudou nesta tentativa (trava/deadlock): repetindo em 0 s (3/3).
+>>> aplicando 20261231940000_mural_vagas (tentativa 3 de 3)
+<<< 20261231940000_mural_vagas OK (levou 0.86 s; tentativa 3)
+   estado: m940000 = DEPOIS ✔
+   Trava    : HORÁRIO CALMO — 4 tabelas novas com chave estrangeira + CREATE POLICY (mesma trava curta do 940000); lock_timeout 1,5 s; 55P03 repete
+>>> aplicando 20261231950000_mural_adesivos_referencias (tentativa 1 de 3)
+<<< 20261231950000_mural_adesivos_referencias OK (levou 0.13 s; tentativa 1)
+   estado: m950000 = DEPOIS ✔
+   Trava    : HORÁRIO CALMO — tabela nova + GATILHO em modelos (trava curta em modelos) + CREATE POLICY; lock_timeout 1,5 s; 55P03 repete
+>>> aplicando 20261231960000_mural_pedidos_troca (tentativa 1 de 3)
+<<< 20261231960000_mural_pedidos_troca OK (levou 0.10 s; tentativa 1)
+   estado: m960000 = DEPOIS ✔
+   Trava    : trava curta SÓ na tabela mural_pedidos_troca (colunas novas + gatilho); lock_timeout 1,5 s; 55P03 repete
+>>> aplicando 20261231970000_mural_troca_resultado_visto (tentativa 1 de 3)
+<<< 20261231970000_mural_troca_resultado_visto OK (levou 0.07 s; tentativa 1)
+   estado: m970000 = DEPOIS ✔
+>>> aplicando 20261231980000_mural_troca_ajustes_dono (tentativa 1 de 3)
+<<< 20261231980000_mural_troca_ajustes_dono OK (levou 0.06 s; tentativa 1)
+   estado: m980000 = DEPOIS ✔
+   Trava    : trava curta SÓ na tabela mural_adesivos (colunas novas + CHECK); lock_timeout 1,5 s; 55P03 repete
+>>> aplicando 20261231990000_mural_adesivo_tamanho (tentativa 1 de 3)
+<<< 20261231990000_mural_adesivo_tamanho OK (levou 0.08 s; tentativa 1)
+   estado: m990000 = DEPOIS ✔
+=== OK: IDA DO DEPLOY DO MURAL CONCLUÍDA (6/6 DEPOIS | situação POS-IDA) ===
+[exit=0]
+
+==============================================================================================================
+14 — TLS verify-full com certificado fixado (testes SEM conectar em lugar nenhum)
+==============================================================================================================
+# TLS com a produção — testes SEM conectar em lugar nenhum (HOME falso, URL falsa com senha falsa; só db_init/docker_com_pg com host inexistente)
+T1 sem ~/.sistrama/supabase-ca.crt:
+   PARE: falta o certificado da Supabase (arquivo ausente, ilegível ou vazio): <HOME-falso>/.sistrama/supabase-ca.crt
+        O dono baixa no painel da Supabase → Database → SSL Configuration → "Download certificate" e salva exatamente nesse caminho (permissão 600).
+        O kit não baixa nada sozinho. NADA foi feito: nenhuma conexão com o banco foi aberta.
+T2 com certificado FALSO de teste (URL sem sslmode):
+   banco alvo: db.ruinwcuabilumcspeyjk.supabase.co:5432/postgres
+     => PGSSLMODE=[verify-full] PGSSLROOTCERT=[~/.sistrama/supabase-ca.crt]
+T3a KIT_SSL=verify-ca:
+   banco alvo: db.ruinwcuabilumcspeyjk.supabase.co:5432/postgres
+     => PGSSLMODE=[verify-ca] PGSSLROOTCERT=[~/.sistrama/supabase-ca.crt]
+T3b KIT_SSL=require:
+   PARE: KIT_SSL='require' não vale: o padrão é verify-full e a ÚNICA alternativa aceita é KIT_SSL=verify-ca (mesmo certificado fixado). require, prefer, allow e disable são recusados. NADA foi feito.
+T4a URL com ?sslmode=require:
+   PARE: a URL do banco pede sslmode=require: fora do ensaio o kit usa verify-full com o certificado fixado e NÃO aceita que a URL rebaixe (require/prefer/allow/disable).
+   PARE: URL do banco em formato inesperado ou com sslmode que rebaixa o TLS (senha não mostrada).
+T4b URL com ?sslmode=prefer:
+   PARE: a URL do banco pede sslmode=prefer: fora do ensaio o kit usa verify-full com o certificado fixado e NÃO aceita que a URL rebaixe (require/prefer/allow/disable).
+   PARE: URL do banco em formato inesperado ou com sslmode que rebaixa o TLS (senha não mostrada).
+T4c URL com ?sslmode=disable (mesmo com KIT_SSL=verify-ca):
+   PARE: a URL do banco pede sslmode=disable: fora do ensaio o kit usa verify-full com o certificado fixado e NÃO aceita que a URL rebaixe (require/prefer/allow/disable).
+   PARE: URL do banco em formato inesperado ou com sslmode que rebaixa o TLS (senha não mostrada).
+T4d URL com ?sslmode=verify-full:
+   banco alvo: db.ruinwcuabilumcspeyjk.supabase.co:5432/postgres
+     => PGSSLMODE=[verify-full] PGSSLROOTCERT=[~/.sistrama/supabase-ca.crt]
+T4e URL com ?sslmode=verify-ca, sem KIT_SSL:
+   PARE: a URL do banco pede sslmode=verify-ca; o kit usa verify-full (só rebaixa com KIT_SSL=verify-ca, decisão sua).
+   PARE: URL do banco em formato inesperado ou com sslmode que rebaixa o TLS (senha não mostrada).
+T5a certificado sem BEGIN CERTIFICATE:
+   PARE: <HOME-falso>/.sistrama/supabase-ca.crt não parece um certificado (falta 'BEGIN CERTIFICATE'): baixe de novo no painel da Supabase → Database → SSL Configuration → "Downloa
+T5b certificado gravavel por grupo/outros (664):
+   PARE: <HOME-falso>/.sistrama/supabase-ca.crt está gravável por outras contas (permissão 664): rode chmod 600 '<HOME-falso>/.
+T6 docker_com_pg (container real, host inexistente): certificado copiado, variaveis passadas, copia apagada
+   PGSSLMODE=verify-full
+   PGSSLROOTCERT=/tmp/kit-supabase-ca-68558-29823.crt
+   -----BEGIN CERTIFICATE-----
+      rc=0
+   PARE: a URL do banco pede sslmode=require: fora do ensaio o kit usa verify-full com o certificado fixado e NÃO aceita que a URL rebaixe (require/prefer/allow/disable).
+   PARE: URL inválida para container (ou sslmode que rebaixa o TLS)
+      (URL require) rc=1
+   /tmp do container: nada sobrou
+T7 ensaio local inalterado (rodado no clone do ensaio):
+   banco alvo: 127.0.0.1:54422/ensaiomural   [ENSAIO — não é produção]
+   VEREDITO ok. situacao=POS-IDA | 940000=DEPOIS 950000=DEPOIS 960000=DEPOIS 970000=DEPOIS 980000=DEPOIS 990000=DEPOIS | lojas=9 modelos=754 co
+
+==============================================================================================================
+15 — portão do site: confere_fontes_mural numa dist fabricada (o portão inteiro NÃO foi rodado: exige o .env do projeto, proibido aqui)
+==============================================================================================================
+# confere_fontes_mural (portão do site) — dist FABRICADA no scratchpad (sem rodar o build nem o .env)
+F1 positivo: 6 .woff2 iguais aos de public/ e nenhum em dist/server:
+   fontes do Mural: 6 .woff2 em dist/client/fonts/mural (iguais às de public/fonts/mural), nenhuma em dist/server.
+F2 só 5 arquivos em dist/client/fonts/mural:
+   PARE: <dist-fabricada>/cinco/dist/client/fonts/mural tem 5 arquivo(s) .woff2 (esperado exatamente 6)
+F3 uma fonte do dist difere da de public/ (byte a byte):
+   PARE: a fonte f3.woff2 do dist difere da de public/fonts/mural
+F4 um .woff2 dentro de dist/server:
+   PARE: dist/server contém .woff2 (<dist-fabricada>/vazou/dist/server/vazou.woff2 ): fonte dentro do Worker NÃO pode ir
+F5 pasta dist/client/fonts/mural ausente:
+   PARE: <dist-fabricada>/semfontes/dist/client/fonts/mural ausente: as 6 fontes da aparência do Mural não entraram no build
+
+==============================================================================================================
+16 — volta e ida com os scripts FINAIS (depois das 2 mudanças de TLS)
+==============================================================================================================
+# 16 — volta e ida de novo com os scripts FINAIS (depois das 2 mudanças de TLS), no banco ensaiomuralneg (POS-IDA após a 13b)
+Estado atual: situacao=POS-IDA | alvo=127.0.0.1:54422/ensaiomuralneg
+  migrations: 940000=DEPOIS 950000=DEPOIS 960000=DEPOIS 970000=DEPOIS 980000=DEPOIS 990000=DEPOIS
+── tamanhos dos adesivos guardados em <backup-ensaio-neg>/mural-tamanhos-adesivos-20261223-085957.csv (0 linha(s)). O 990000_dow
+── 20261231990000_mural_adesivo_tamanho_down aplicado.
+── 20261231980000_mural_troca_ajustes_dono_down aplicado.
+── 20261231970000_mural_troca_resultado_visto_down aplicado.
+── 20261231960000_mural_pedidos_troca_down aplicado.
+── 20261231950000_mural_adesivos_referencias_down aplicado.
+── 20261231940000_mural_vagas_down aplicado.
+=== VOLTA DO DEPLOY DO MURAL CONCLUÍDA ===
+Estado final: situacao=VOLTOU | 940000=NEUTRO 950000=NEUTRO 960000=NEUTRO 970000=NEUTRO 980000=ANTES 990000=ANTES | log: <ensaio>/tmp/backup-deploy-mural-local-en
+RESUMO DO PASSO 0:
+  AVISO HORÁRIO NÃO PARECE CALMO: 0 ativa(s), 0 longa(s) (>1 min), 1 conexões, 3 auditoria(s) em 15 min (3 em 1 h). 940000/950000/960000 criam policy e gatilho 
+PARE: só há backup OK-SEM-DUMP: a ida EXIGE ./backup.sh completo (ou decisão do dono: ./ida.sh --aceito-sem-dump).
+VEREDITO ok. situacao=VOLTOU | 940000=NEUTRO 950000=NEUTRO 960000=NEUTRO 970000=NEUTRO 980000=ANTES 990000=ANTES | lojas=9 modelos=754 colecoes=22 subcolecoes=28 audit_log=42927
+# (a ida sem --aceito-sem-dump foi RECUSADA: só havia backup OK-SEM-DUMP — trava funcionando; refeita com --aceito-sem-dump)
+RESUMO DO PASSO 0:
+  AVISO HORÁRIO NÃO PARECE CALMO: 0 ativa(s), 0 longa(s) (>1 min), 1 conexões, 3 auditoria(s) em 15 min (3 em 1 h). 940000/950000/960000 criam policy e gatilho 
+── PASSO: 20261231940000_mural_vagas   [estado NEUTRO]
+   estado: m940000 = DEPOIS ✔
+── PASSO: 20261231950000_mural_adesivos_referencias   [estado NEUTRO]
+   estado: m950000 = DEPOIS ✔
+── PASSO: 20261231960000_mural_pedidos_troca   [estado NEUTRO]
+   estado: m960000 = DEPOIS ✔
+── PASSO: 20261231970000_mural_troca_resultado_visto   [estado NEUTRO]
+   estado: m970000 = DEPOIS ✔
+── PASSO: 20261231980000_mural_troca_ajustes_dono   [estado ANTES]
+   estado: m980000 = DEPOIS ✔
+── PASSO: 20261231990000_mural_adesivo_tamanho   [estado ANTES]
+   estado: m990000 = DEPOIS ✔
+=== OK: IDA DO DEPLOY DO MURAL CONCLUÍDA (6/6 DEPOIS | situação POS-IDA) ===
+VEREDITO ok. situacao=POS-IDA | 940000=DEPOIS 950000=DEPOIS 960000=DEPOIS 970000=DEPOIS 980000=DEPOIS 990000=DEPOIS | lojas=9 modelos=754 colecoes=22 subcolecoes=28 audit_log=42927
