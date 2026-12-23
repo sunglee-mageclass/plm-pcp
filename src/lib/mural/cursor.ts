@@ -4,7 +4,8 @@
 //  · O emissor é um LIMITE de envios (não uma espera): o 1º ponto sai na hora, depois no máximo 1 a cada 125 ms, e o envio atrasado leva sempre a ÚLTIMA posição. O timer é agendado UMA vez por janela (não reinicia a cada chamada),
 //    senão o mouse sempre mexendo nunca enviaria nada.
 //  · Quem para de mexer some em 5 s (`limparCursoresParados`): a seta parada de uma aba esquecida não fica no quadro para sempre.
-//  · O que chega pela rede nunca é confiável: `lerAncora` só aceita uma âncora bem formada.
+//  · O que chega pela rede nunca é confiável: `lerAncora` só aceita uma âncora bem formada, `chavePresencaValida` só aceita a chave `userId::abaId` no formato que o próprio hook gera, e o mapa de posições de quem recebe
+//    tem expiração (`podarPosicoes`, com ou sem nome) e teto duro de entradas (`guardarPosicao`): uma chave que nunca aparece na presença não enche a memória nem fica para sempre.
 import type { Ancora } from "./ancora";
 import { CHART_CATEGORICAL } from "@/lib/chart-colors";
 
@@ -49,10 +50,51 @@ export function criarEmissorCursor(enviar: (a: Ancora) => void, agora: () => num
   };
 }
 
+/** Passou de `CURSOR_PARADO_MS` sem posição nova? Exatamente 5 s ainda não passou. */
+const parado = (visto: number, agora: number): boolean => agora - visto > CURSOR_PARADO_MS;
+
 /** Tira os cursores que passaram de `CURSOR_PARADO_MS` sem posição nova (exatamente 5 s ainda fica). Ninguém saiu = devolve a MESMA lista (quem a guarda em estado não redesenha à toa). Não altera a lista de entrada. */
 export function limparCursoresParados(lista: CursorRemoto[], agora: number): CursorRemoto[] {
-  const vivos = lista.filter((c) => agora - c.visto <= CURSOR_PARADO_MS);
+  const vivos = lista.filter((c) => !parado(c.visto, agora));
   return vivos.length === lista.length ? lista : vivos;
+}
+
+/** No máximo tantas posições guardadas por quem recebe (a loja inteira cabe folgada; o que passar disso é lixo ou ataque). */
+export const MAX_POSICOES = 100;
+
+/** Poda o mapa de posições de quem recebe: tira TODA entrada parada há mais de `CURSOR_PARADO_MS`, tenha ela nome na presença ou não (uma chave que nunca aparece na presença não fica para sempre). Devolve quantas saíram. */
+export function podarPosicoes(posicoes: Map<string, { visto: number }>, agora: number): number {
+  let saiu = 0;
+  for (const [chave, p] of [...posicoes]) if (parado(p.visto, agora)) { posicoes.delete(chave); saiu++; }
+  return saiu;
+}
+
+/**
+ * Guarda (ou atualiza) a posição de uma chave com TETO DURO: a chave guardada vai para o fim do mapa (a ordem do `Map` é do mais antigo ao mais novo) e, acima de `max` entradas, as MAIS VELHAS saem.
+ * Uma chave já conhecida só se atualiza (nunca cresce o mapa); mil chaves distintas deixam só as `max` mais recentes.
+ */
+export function guardarPosicao<T>(posicoes: Map<string, T>, chave: string, valor: T, max: number = MAX_POSICOES): void {
+  posicoes.delete(chave);
+  posicoes.set(chave, valor);
+  while (posicoes.size > max) {
+    const maisVelha = posicoes.keys().next();
+    if (maisVelha.done) break;
+    posicoes.delete(maisVelha.value);
+  }
+}
+
+/** O formato da chave de presença que o PRÓPRIO hook gera: `userId::abaId` (uuid::uuid, ou `epoch-número` na reserva); cada metade só com letras, números, `_` e `-`, de 1 a 64 caracteres. */
+const CHAVE_PRESENCA = /^[\w-]{1,64}::[\w-]{1,64}$/;
+
+/** A chave que chegou pela rede (presença ou broadcast) tem o formato esperado? Qualquer outra coisa (outro tipo, sem `::`, gigante, com símbolos) é ignorada: ela vira chave de `Map`, `key` do React e atributo do DOM. */
+export const chavePresencaValida = (x: unknown): x is string => typeof x === "string" && CHAVE_PRESENCA.test(x);
+
+/** O nome que esta aba anuncia aos outros: nunca o e-mail da pessoa (a reserva do nome é o e-mail quando a consulta volta sem linha) nem texto com "@"; nesse caso, "Alguém". Nome vazio também vira "Alguém". */
+export function nomeParaPublicar(nome: string, email?: string | null): string {
+  const n = nome.trim();
+  if (n === "" || n.includes("@")) return "Alguém";
+  if (email && n.toLowerCase() === email.trim().toLowerCase()) return "Alguém";
+  return nome;
 }
 
 /** Tamanho máximo aceito para a chave de uma âncora vinda da rede (`faixa:`/`sub:` + id é bem menor). */

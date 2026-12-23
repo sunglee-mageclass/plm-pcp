@@ -4,7 +4,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import type { Ancora } from "@/lib/mural/ancora";
 import { CHART_CATEGORICAL } from "@/lib/chart-colors";
 import {
-  CURSOR_PARADO_MS, INTERVALO_CURSOR_MS, corDoCursor, criarEmissorCursor, lerAncora, limparCursoresParados, userIdDaChave, type CursorRemoto,
+  CURSOR_PARADO_MS, INTERVALO_CURSOR_MS, MAX_POSICOES, chavePresencaValida, corDoCursor, criarEmissorCursor, guardarPosicao, lerAncora, limparCursoresParados, nomeParaPublicar, podarPosicoes, userIdDaChave,
+  type CursorRemoto,
 } from "@/lib/mural/cursor";
 
 beforeEach(() => { vi.useFakeTimers(); });
@@ -170,5 +171,87 @@ describe("corDoCursor / userIdDaChave", () => {
   it("userIdDaChave tira a aba (`userId::abaId`)", () => {
     expect(userIdDaChave("u-1::aba-9")).toBe("u-1");
     expect(userIdDaChave("sem-aba")).toBe("sem-aba");
+  });
+});
+
+describe("chavePresencaValida (a chave que chega pela rede tem o formato `userId::abaId` que o hook gera)", () => {
+  it("aceita o que o próprio hook gera: uuid::uuid e a reserva `epoch-número`", () => {
+    expect(chavePresencaValida("11111111-2222-3333-4444-555555555555::aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")).toBe(true);
+    expect(chavePresencaValida("11111111-2222-3333-4444-555555555555::1735000000000-123456789")).toBe(true);
+    expect(chavePresencaValida("ana::aba1")).toBe(true);
+    expect(chavePresencaValida("a::b")).toBe(true);
+    expect(chavePresencaValida(`${"x".repeat(64)}::${"y".repeat(64)}`)).toBe(true);   // o limite: 64 de cada lado
+  });
+  it("recusa o que não é texto, não tem `::` exato, é gigante ou tem símbolo", () => {
+    const ruins: unknown[] = [
+      undefined, null, 7, {}, [], true,
+      "", "::", "a::", "::b", "semdoispontos", "a:b", "a::b::c", "a:::b",
+      `${"x".repeat(65)}::a`, `a::${"y".repeat(65)}`, "x".repeat(5000),
+      "a b::c", "a::b c", "a/b::c", "<img src=x>::a", "a::b\n", "\na::b", "a\u0000::b", "ação::b", "a::b;c",
+    ];
+    for (const r of ruins) expect(chavePresencaValida(r), JSON.stringify(r)).toBe(false);
+  });
+});
+
+describe("podarPosicoes (toda posição guardada expira, com ou sem nome na presença)", () => {
+  it("tira a que passou de 5 s e devolve quantas saíram; exatamente 5 s ainda fica", () => {
+    const m = new Map([["velha::a", { visto: 0 }], ["no-limite::a", { visto: 1000 }], ["nova::a", { visto: 5900 }]]);
+    expect(podarPosicoes(m, 1000 + CURSOR_PARADO_MS)).toBe(1);
+    expect([...m.keys()]).toEqual(["no-limite::a", "nova::a"]);
+    expect(podarPosicoes(m, 1000 + CURSOR_PARADO_MS + 1)).toBe(1);
+    expect([...m.keys()]).toEqual(["nova::a"]);
+  });
+  it("não tira ninguém quando todos estão em dia, e mapa vazio fica vazio", () => {
+    const m = new Map([["a::a", { visto: 100 }]]);
+    expect(podarPosicoes(m, 200)).toBe(0);
+    expect(m.size).toBe(1);
+    expect(podarPosicoes(new Map(), 999999)).toBe(0);
+  });
+});
+
+describe("guardarPosicao (teto duro: acima do teto as mais velhas saem)", () => {
+  it("o teto é 100 por padrão", () => { expect(MAX_POSICOES).toBe(100); });
+  it("mil chaves distintas deixam só as MAX_POSICOES mais recentes, e as mais velhas são as que saem", () => {
+    const m = new Map<string, number>();
+    for (let i = 0; i < 1000; i++) guardarPosicao(m, `k${i}::a`, i);
+    expect(m.size).toBe(MAX_POSICOES);
+    const chaves = [...m.keys()];
+    expect(chaves[0]).toBe(`k${1000 - MAX_POSICOES}::a`);
+    expect(chaves[chaves.length - 1]).toBe("k999::a");
+  });
+  it("atualizar uma chave já conhecida nunca cresce o mapa e a põe como a mais nova (não é a próxima a sair)", () => {
+    const m = new Map<string, number>();
+    guardarPosicao(m, "a::a", 1, 3);
+    guardarPosicao(m, "b::a", 2, 3);
+    guardarPosicao(m, "c::a", 3, 3);
+    guardarPosicao(m, "a::a", 10, 3);                     // `a` ficou a mais nova
+    expect(m.size).toBe(3);
+    expect([...m.keys()]).toEqual(["b::a", "c::a", "a::a"]);
+    guardarPosicao(m, "d::a", 4, 3);                      // acima do teto: sai a mais velha (`b`), não a `a` que acabou de mexer
+    expect([...m.entries()]).toEqual([["c::a", 3], ["a::a", 10], ["d::a", 4]]);
+  });
+  it("abaixo do teto nada sai", () => {
+    const m = new Map<string, number>();
+    for (let i = 0; i < 5; i++) guardarPosicao(m, `k${i}::a`, i, 5);
+    expect(m.size).toBe(5);
+  });
+});
+
+describe("nomeParaPublicar (nunca o e-mail da pessoa nem texto com '@' como nome)", () => {
+  it("nome normal passa como está", () => {
+    expect(nomeParaPublicar("Maria Souza", "maria@x.com")).toBe("Maria Souza");
+    expect(nomeParaPublicar("Maria Souza", undefined)).toBe("Maria Souza");
+    expect(nomeParaPublicar("Maria Souza", null)).toBe("Maria Souza");
+  });
+  it("igual ao e-mail (sem diferenciar maiúscula/espaço) ou com '@' em qualquer parte vira 'Alguém'", () => {
+    expect(nomeParaPublicar("maria@x.com", "maria@x.com")).toBe("Alguém");
+    expect(nomeParaPublicar("  Maria@X.com ", "maria@x.com")).toBe("Alguém");
+    expect(nomeParaPublicar("outra@pessoa.com", "maria@x.com")).toBe("Alguém");
+    expect(nomeParaPublicar("Maria (maria@x.com)", "maria@x.com")).toBe("Alguém");
+    expect(nomeParaPublicar("@maria", undefined)).toBe("Alguém");
+  });
+  it("nome vazio ou só espaço vira 'Alguém'", () => {
+    expect(nomeParaPublicar("", "maria@x.com")).toBe("Alguém");
+    expect(nomeParaPublicar("   ", "maria@x.com")).toBe("Alguém");
   });
 });

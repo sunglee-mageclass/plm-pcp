@@ -2,6 +2,7 @@
 // Mural — Task 13: `useCursoresAoVivo` (o canal da presença por posição) com um canal Supabase FALSO (molde de `use-coedicao-ao-vivo.test.ts`), RENDER de verdade (react-dom/client + happy-dom, sem testing-library).
 // O que se trava aqui: canal próprio e sem eco · nada enviado antes de `SUBSCRIBED` (o `send` antes disso cairia num POST REST) · ritmo · "saí do quadro" · aba em segundo plano · quem sai da presença perde a seta ·
 // quem para some em 5 s · payload ruim é ignorado · canal remanescente é removido e o canal é fechado ao desmontar.
+// Correção 1 (revisão 13): posição de quem nunca aparece na presença expira e o mapa tem teto · chave fora do formato `userId::abaId` é ignorada · `pronto` cai com CLOSED/CHANNEL_ERROR/TIMED_OUT · nunca anuncia o e-mail como nome.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -24,7 +25,7 @@ type Falso = {
 const mock = vi.hoisted(() => ({
   canais: [] as any[], criados: [] as any[], removidos: [] as any[],
   user: { id: "eu", email: "eu@x.com" } as { id: string; email: string } | null,
-  nome: "Eu Mesmo",
+  nome: "Eu Mesmo" as string | undefined,
 }));
 function fabricar(nome: string, config: any): Falso {
   const ch: Falso = {
@@ -48,7 +49,7 @@ vi.mock("@/integrations/supabase/client", () => ({
 vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ user: mock.user }) }));
 
 import { useCursoresAoVivo } from "@/hooks/useCursoresAoVivo";
-import { CURSOR_PARADO_MS, INTERVALO_CURSOR_MS } from "@/lib/mural/cursor";
+import { CURSOR_PARADO_MS, INTERVALO_CURSOR_MS, MAX_POSICOES } from "@/lib/mural/cursor";
 import type { Ancora } from "@/lib/mural/ancora";
 
 const CANAL = "colab-cursor:mural:loja-1";
@@ -89,6 +90,7 @@ function visibilidade(v: "visible" | "hidden") {
 beforeEach(() => {
   mock.canais = []; mock.criados = []; mock.removidos = [];
   mock.user = { id: "eu", email: "eu@x.com" };
+  mock.nome = "Eu Mesmo";
   apis.length = 0;
   vi.useFakeTimers();
   Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
@@ -348,5 +350,190 @@ describe("useCursoresAoVivo — receber", () => {
     receber(ch, { key: "y::a", ancora: pt(2) });
     expect(api.cursores[0].nome.length).toBeLessThanOrEqual(80);
     expect(api.cursores[1].nome).toBe("Alguém");
+  });
+});
+
+describe("useCursoresAoVivo — o mapa de posições tem expiração e teto (Correção 1, I-1)", () => {
+  it("a posição de uma chave que NUNCA aparece na presença é apagada depois de 5 s (a próxima mensagem de qualquer um confere)", async () => {
+    await montar();
+    assinar();
+    const ch = canal();
+    presenca(ch, { "ana::a": [{ nome: "Ana" }] });
+    receber(ch, { key: "fantasma::a", ancora: pt(1) });      // nunca vira presença: não há nome nem seta
+    expect(api.cursores).toEqual([]);
+    // quem observa: o `Map` da posição apaga a entrada (o resto do hook só mostra o que tem nome, então de fora nada se vê)
+    const apagadas: unknown[] = [];
+    const orig = Map.prototype.delete;
+    const espiao = vi.spyOn(Map.prototype, "delete").mockImplementation(function (this: Map<unknown, unknown>, k: unknown) { apagadas.push(k); return orig.call(this, k); });
+    try {
+      avancar(CURSOR_PARADO_MS);                              // exatamente 5 s ainda não expirou
+      receber(ch, { key: "ana::a", ancora: pt(2) });
+      expect(apagadas).not.toContain("fantasma::a");
+      apagadas.length = 0;
+      avancar(1);                                              // passou de 5 s
+      receber(ch, { key: "ana::a", ancora: pt(3) });
+      expect(apagadas).toContain("fantasma::a");
+    } finally { espiao.mockRestore(); }
+    expect(api.cursores.map((c) => c.nome)).toEqual(["Ana"]);
+  });
+
+  it("acima do teto as posições MAIS VELHAS saem: 150 chaves que ninguém anunciou deixam só as MAX_POSICOES mais recentes", async () => {
+    await montar();
+    assinar();
+    const ch = canal();
+    const total = MAX_POSICOES + 50;
+    const chaveDe = (i: number) => `k${i}::a`;
+    for (let i = 0; i < total; i++) receber(ch, { key: chaveDe(i), ancora: pt(i) });
+    expect(api.cursores).toEqual([]);                          // ninguém na presença: nenhuma seta
+    const estado: Falso["estado"] = {};
+    for (let i = 0; i < total; i++) estado[chaveDe(i)] = [{ nome: `P${i}` }];
+    presenca(ch, estado);                                      // todos entram na presença: aparece o que a memória guardou
+    expect(api.cursores).toHaveLength(MAX_POSICOES);
+    expect(api.cursores[0].chave).toBe(chaveDe(50));          // as 50 mais velhas saíram
+    expect(api.cursores[MAX_POSICOES - 1].chave).toBe(chaveDe(total - 1));
+  });
+
+  it("quem já tem posição guardada só atualiza (nunca ocupa uma 2ª vaga) e fica como o mais novo", async () => {
+    await montar();
+    assinar();
+    const ch = canal();
+    for (let i = 0; i < MAX_POSICOES; i++) receber(ch, { key: `k${i}::a`, ancora: pt(i) });
+    receber(ch, { key: "k0::a", ancora: pt(999) });           // a mais velha mexe de novo: vira a mais nova
+    receber(ch, { key: "novo::a", ancora: pt(1) });           // 1 a mais que o teto: sai a mais velha agora (`k1`), não a `k0`
+    const estado: Falso["estado"] = { "novo::a": [{ nome: "Novo" }], "k0::a": [{ nome: "K0" }], "k1::a": [{ nome: "K1" }] };
+    presenca(ch, estado);
+    expect(api.cursores.map((c) => c.chave).sort()).toEqual(["k0::a", "novo::a"]);
+  });
+
+  it("o `sync` da presença apaga a posição de quem nunca esteve na presença (percorre as posições, não os nomes)", async () => {
+    await montar();
+    assinar();
+    const ch = canal();
+    receber(ch, { key: "orfa::a", ancora: pt(1) });            // o broadcast chegou e a pessoa nunca foi anunciada
+    presenca(ch, { "ana::a": [{ nome: "Ana" }] });             // um sync sem ela: a posição guardada é descartada
+    presenca(ch, { "ana::a": [{ nome: "Ana" }], "orfa::a": [{ nome: "Órfã" }] });   // agora ela aparece na presença, mas ainda não mexeu
+    expect(api.cursores).toEqual([]);
+    receber(ch, { key: "orfa::a", ancora: pt(2) });
+    expect(api.cursores.map((c) => c.nome)).toEqual(["Órfã"]);
+  });
+});
+
+describe("useCursoresAoVivo — chave de presença e de broadcast só no formato `userId::abaId` (Correção 1, I-2)", () => {
+  const RUINS = ["semdoispontos", "a::b::c", "::b", "a::", "a b::c", "<img src=x>::a", `${"x".repeat(65)}::a`, `a::${"y".repeat(65)}`, "x".repeat(5000)];
+
+  it("broadcast com chave fora do formato é ignorado, mesmo que a chave esteja na presença", async () => {
+    await montar();
+    assinar();
+    const ch = canal();
+    const estado: Falso["estado"] = { "ana::a": [{ nome: "Ana" }] };
+    for (const k of RUINS) estado[k] = [{ nome: "Intruso" }];
+    presenca(ch, estado);
+    for (const k of RUINS) receber(ch, { key: k, ancora: pt(1) });
+    receber(ch, { key: "ana::a", ancora: pt(2) });
+    expect(api.cursores.map((c) => c.chave)).toEqual(["ana::a"]);
+  });
+
+  it("a presença com chave fora do formato não vira seta, não conta como companhia e não guarda nada", async () => {
+    await montar();
+    assinar();
+    const ch = canal();
+    const estado: Falso["estado"] = {};
+    for (const k of RUINS) estado[k] = [{ nome: "Intruso" }];
+    presenca(ch, estado);
+    expect(api.outros).toBe(0);                                 // ninguém de verdade
+    act(() => api.mover(pt(1)));
+    avancar(2 * INTERVALO_CURSOR_MS);
+    expect(ch.sends).toHaveLength(0);                           // sem companhia nada é enviado
+    presenca(ch, { ...estado, "ana::a": [{ nome: "Ana" }] });
+    expect(api.outros).toBe(1);                                 // só a chave certa conta
+  });
+
+  it("chave ruim não é guardada: uma enxurrada delas não ocupa o teto nem expulsa a posição de quem é de verdade", async () => {
+    await montar();
+    assinar();
+    const ch = canal();
+    receber(ch, { key: "ana::a", ancora: pt(1) });                                      // chegou antes da presença
+    for (let i = 0; i < 2 * MAX_POSICOES; i++) receber(ch, { key: `lixo-sem-aba-${i}`, ancora: pt(i) });
+    presenca(ch, { "ana::a": [{ nome: "Ana" }] });
+    expect(api.cursores.map((c) => c.chave)).toEqual(["ana::a"]);                      // a posição da Ana continua guardada
+  });
+
+  it("'saí do quadro' (ancora null) com chave ruim também é ignorado", async () => {
+    await montar();
+    assinar();
+    const ch = canal();
+    presenca(ch, { "ana::a": [{ nome: "Ana" }] });
+    receber(ch, { key: "ana::a", ancora: pt(1) });
+    receber(ch, { key: "semdoispontos", ancora: null });
+    expect(api.cursores).toHaveLength(1);
+  });
+
+  it("a própria chave de presença gerada pelo hook casa com o formato (uuid::uuid)", async () => {
+    await montar();
+    expect(canal().config.presence.key).toMatch(/^[\w-]{1,64}::[\w-]{1,64}$/);
+  });
+});
+
+describe("useCursoresAoVivo — `pronto` acompanha o canal (Correção 1, I-3)", () => {
+  it.each(["CLOSED", "CHANNEL_ERROR", "TIMED_OUT"])("depois de %s nada é enviado, e ao voltar a SUBSCRIBED volta a enviar e refaz a presença", async (queda) => {
+    await montar();
+    assinar();
+    const ch = canal();
+    comCompanhia(ch);
+    act(() => api.mover(pt(1)));
+    expect(enviados(ch).map((p) => p.ancora)).toEqual([pt(1)]);
+    expect(ch.tracks).toHaveLength(1);
+
+    act(() => ch.statusCb?.(queda));
+    avancar(INTERVALO_CURSOR_MS + 1);
+    act(() => api.mover(pt(2)));                                // envio imediato (janela livre) com o canal fora: nada sai
+    act(() => api.mover(pt(3)));                                // e o atrasado também não
+    avancar(3 * INTERVALO_CURSOR_MS);
+    act(() => api.mover(null));                                 // nem o "saí do quadro"
+    expect(ch.sends).toHaveLength(1);
+    expect(ch.tracks).toHaveLength(1);                          // e a presença não é refeita fora do SUBSCRIBED
+
+    assinar();                                                  // o realtime-js chama de novo com SUBSCRIBED ao reentrar
+    expect(ch.tracks).toEqual([{ nome: "Eu Mesmo" }, { nome: "Eu Mesmo" }]);
+    avancar(INTERVALO_CURSOR_MS + 1);
+    act(() => api.mover(pt(4)));
+    expect(enviados(ch).map((p) => p.ancora)).toEqual([pt(1), pt(4)]);
+  });
+
+  it("um status que não é SUBSCRIBED antes da 1ª vez também não libera o envio", async () => {
+    await montar();
+    const ch = canal();
+    comCompanhia(ch);
+    act(() => ch.statusCb?.("CHANNEL_ERROR"));
+    act(() => api.mover(pt(1)));
+    avancar(2 * INTERVALO_CURSOR_MS);
+    expect(ch.sends).toHaveLength(0);
+    expect(ch.tracks).toHaveLength(0);
+  });
+});
+
+describe("useCursoresAoVivo — nunca anuncia o e-mail como nome (Correção 1, M-1)", () => {
+  it("nome vindo da consulta, normal: é o que se anuncia", async () => {
+    mock.nome = "Maria Souza";
+    await montar();
+    assinar();
+    expect(canal().tracks).toEqual([{ nome: "Maria Souza" }]);
+  });
+
+  it("a consulta volta sem linha (a reserva é o e-mail da pessoa): anuncia 'Alguém', nunca o e-mail", async () => {
+    mock.nome = undefined;
+    await montar();
+    assinar();
+    expect(canal().tracks).toEqual([{ nome: "Alguém" }]);
+    expect(JSON.stringify(canal().tracks)).not.toContain("@");
+  });
+
+  it("nome igual ao e-mail (também com outra caixa) e qualquer nome com '@' viram 'Alguém'", async () => {
+    for (const nome of ["eu@x.com", "EU@X.COM", "Maria (maria@empresa.com)", "@maria"]) {
+      mock.nome = nome;
+      await montar();
+      assinar();
+      expect(canal().tracks, nome).toEqual([{ nome: "Alguém" }]);
+    }
   });
 });

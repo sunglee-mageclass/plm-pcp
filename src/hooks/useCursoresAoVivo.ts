@@ -5,20 +5,25 @@
 //   - a POSIÇÃO (efêmera, 8 por segundo) trafega por BROADCAST `self: false`: o re-track de presença não propaga bem dado que muda toda hora;
 //   - canal remanescente do mesmo tópico é removido antes de criar (StrictMode, troca rápida de tela).
 // Regras próprias da posição:
-//   - só envia com o canal em `SUBSCRIBED`: antes disso o `send()` do realtime-js cairia num POST REST, e a 8 por segundo seriam 8 POSTs por segundo;
+//   - só envia com o canal em `SUBSCRIBED`, e só ENQUANTO ele estiver nesse estado (`CLOSED`/`CHANNEL_ERROR`/`TIMED_OUT` = para de enviar; o realtime-js chama de novo com `SUBSCRIBED` ao reentrar e a presença é refeita):
+//     fora disso o `send()` do realtime-js cairia num POST REST, e a 8 por segundo seriam 8 POSTs por segundo;
 //   - só envia se há OUTRA aba na presença (`outros > 0`): sozinho, 8 mensagens por segundo iriam para ninguém e gastariam a cota de mensagens do Realtime da loja toda; quem entra na presença faz o envio começar no próximo movimento;
 //   - o emissor limita o ritmo (`criarEmissorCursor`: o 1º na hora, depois ≤ 8 por segundo, sempre com a última posição);
 //   - `mover(null)` (o ponteiro saiu do quadro) cancela o envio pendente e avisa os outros NA HORA (um envio atrasado nunca redesenha a seta depois da saída);
 //   - aba em segundo plano para de enviar (e avisa que saiu): o navegador estrangula o que roda nela, e a seta ficaria parada onde o ponteiro estava;
-//   - quem recebe guarda `visto` com o PRÓPRIO relógio e tira quem passou de 5 s sem posição nova (`limparCursoresParados`); quem sai da presença perde a seta e a posição guardada;
-//   - o que chega pela rede é validado (`lerAncora`): payload mal formado é ignorado.
+//   - quem recebe guarda `visto` com o PRÓPRIO relógio e tira quem passou de 5 s sem posição nova: TODA posição guardada expira (`podarPosicoes`, com ou sem nome na presença), há um teto duro de posições (`guardarPosicao`:
+//     acima de `MAX_POSICOES` as mais velhas saem) e quem sai da presença perde a seta e a posição guardada (o `sync` poda por `posicoes.keys()`, o que pega também a posição de quem nunca esteve na presença);
+//   - o que chega pela rede é validado: a âncora por `lerAncora`, a chave (de presença e de broadcast) por `chavePresencaValida` (`userId::abaId`); o que não casa é ignorado;
+//   - o nome anunciado nunca é o e-mail da pessoa nem texto com "@" (`nomeParaPublicar`): vira "Alguém".
 // A posição é uma ÂNCORA (`@/lib/mural/ancora`), não pixel. Quem usa decide como transformar o ponteiro em âncora e a âncora em ponto (ver o cabeçalho de `CursoresAoVivo`).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import type { Ancora } from "@/lib/mural/ancora";
-import { criarEmissorCursor, lerAncora, limparCursoresParados, userIdDaChave, type CursorRemoto } from "@/lib/mural/cursor";
+import {
+  chavePresencaValida, criarEmissorCursor, guardarPosicao, lerAncora, nomeParaPublicar, podarPosicoes, userIdDaChave, type CursorRemoto,
+} from "@/lib/mural/cursor";
 
 const EVENTO = "cursor";
 /** De quanto em quanto tempo quem tem seta na tela confere se alguém parou há mais de 5 s. */
@@ -55,6 +60,10 @@ export function useCursoresAoVivo(o: {
       ?? user!.email ?? "Alguém",
   });
 
+  // o que esta aba anuncia aos outros: nunca o e-mail (a reserva do nome acima) nem texto com "@"
+  const emailMeu = user?.email;
+  const nomePublico = useMemo(() => (meuNome ? nomeParaPublicar(meuNome, emailMeu) : undefined), [meuNome, emailMeu]);
+
   // depende de "tem usuário", não do objeto `user` (que pode ser refeito a cada renovação da sessão): o canal não é recriado à toa
   const logado = !!user;
   const chave = useMemo(() => (o.canal && logado ? o.canal : null), [o.canal, logado]);
@@ -65,27 +74,26 @@ export function useCursoresAoVivo(o: {
   const varrerRef = useRef<() => void>(() => {});
 
   useEffect(() => {
-    if (!chave || !meuNome) return;
+    if (!chave || !nomePublico) return;
     const remanescente = supabase.getChannels().find((c) => c.topic === `realtime:${chave}`);
     if (remanescente) void supabase.removeChannel(remanescente);
 
     // posição (com o `visto` desta aba) por chave de presença, e quem está na presença agora (chave → nome)
     const posicoes = new Map<string, { ancora: Ancora; visto: number }>();
     let nomes = new Map<string, string>();
-    let pronto = false;   // `SUBSCRIBED`: antes disso nada é enviado
+    let pronto = false;   // o canal está em `SUBSCRIBED` AGORA (antes da 1ª vez e depois de uma queda nada é enviado)
     let companhia = false;   // há outra aba na presença: sozinho nada é enviado
 
     const publicar = (lista: CursorRemoto[]) => { listaRef.current = lista; setCursores(lista); };
     /** Refaz a lista a partir do que se sabe; `soSeMudouQuem` = a varredura de 1 s, que só redesenha se alguém sumiu. */
     const reconstruir = (soSeMudouQuem = false) => {
-      const bruta: CursorRemoto[] = [];
+      podarPosicoes(posicoes, Date.now());   // TODA posição expira em 5 s, tenha nome na presença ou não
+      const lista: CursorRemoto[] = [];
       for (const [key, p] of posicoes) {
         const nome = nomes.get(key);
-        if (nome === undefined) continue;   // ainda não apareceu na presença (o broadcast chegou antes do sync): espera
-        bruta.push({ chave: key, userId: userIdDaChave(key), nome, ancora: p.ancora, visto: p.visto });
+        if (nome === undefined) continue;   // ainda não apareceu na presença (o broadcast chegou antes do sync): espera (e expira se nunca aparecer)
+        lista.push({ chave: key, userId: userIdDaChave(key), nome, ancora: p.ancora, visto: p.visto });
       }
-      const lista = limparCursoresParados(bruta, Date.now());
-      if (lista.length !== bruta.length) for (const c of bruta) if (!lista.includes(c)) posicoes.delete(c.chave);
       if (soSeMudouQuem && lista.length === listaRef.current.length) return;
       publicar(lista);
     };
@@ -96,22 +104,25 @@ export function useCursoresAoVivo(o: {
     });
     ch.on("broadcast", { event: EVENTO }, (msg) => {
       const p = msg.payload as { key?: unknown; ancora?: unknown } | undefined;
-      if (!p || typeof p.key !== "string" || p.key === presenceKey) return;
+      if (!p || !chavePresencaValida(p.key) || p.key === presenceKey) return;   // chave fora do formato `userId::abaId` é ignorada
       if (p.ancora === null) {                       // "saí do quadro": some na hora
         if (posicoes.delete(p.key)) reconstruir();
         return;
       }
       const ancora = lerAncora(p.ancora);
       if (!ancora) return;
-      posicoes.set(p.key, { ancora, visto: Date.now() });
+      guardarPosicao(posicoes, p.key, { ancora, visto: Date.now() });   // teto duro: acima de MAX_POSICOES as mais velhas saem
       reconstruir();
     });
     ch.on("presence", { event: "sync" }, () => {
       const state = ch.presenceState<{ nome?: string }>();
-      const novos = new Map<string, string>(
-        Object.entries(state).map(([k, metas]) => [k, String(metas[0]?.nome ?? "Alguém").slice(0, MAX_NOME)]),
-      );
-      for (const k of nomes.keys()) if (!novos.has(k)) posicoes.delete(k);   // saiu da presença: perde a seta e a posição
+      const novos = new Map<string, string>();
+      for (const [k, metas] of Object.entries(state)) {
+        if (!chavePresencaValida(k)) continue;   // chave fora do formato: nem entra na lista nem conta como companhia
+        novos.set(k, String(metas[0]?.nome ?? "Alguém").slice(0, MAX_NOME));
+      }
+      // quem não está na presença perde a posição guardada: percorre as POSIÇÕES (e não os nomes), senão a de quem nunca esteve na presença nunca sairia
+      for (const k of [...posicoes.keys()]) if (!novos.has(k)) posicoes.delete(k);
       nomes = novos;
       const quantos = [...novos.keys()].filter((k) => k !== presenceKey).length;
       companhia = quantos > 0;
@@ -140,10 +151,9 @@ export function useCursoresAoVivo(o: {
     document.addEventListener("visibilitychange", aoMudarVisibilidade);
 
     ch.subscribe((status) => {
-      if (status === "SUBSCRIBED") {
-        pronto = true;
-        void ch.track({ nome: meuNome });
-      }
+      // `pronto` acompanha o canal: cai com CLOSED / CHANNEL_ERROR / TIMED_OUT (senão o `send()` viraria 8 POST REST por segundo) e volta quando o realtime-js chama de novo com SUBSCRIBED
+      pronto = status === "SUBSCRIBED";
+      if (pronto) void ch.track({ nome: nomePublico });
     });
 
     return () => {
@@ -158,7 +168,7 @@ export function useCursoresAoVivo(o: {
       setCursores([]);
       setOutros(0);
     };
-  }, [chave, meuNome, presenceKey]);
+  }, [chave, nomePublico, presenceKey]);
 
   // Quem tem seta na tela confere a cada 1 s se alguém parou há mais de 5 s (sem seta na tela, nenhum timer).
   const temCursores = cursores.length > 0;
