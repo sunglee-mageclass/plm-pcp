@@ -13,9 +13,10 @@ import type { GrupoAuditoria } from "@/lib/auditoria/leitor";
 import { tomDoVerbo } from "@/lib/auditoria/verbos";
 import { AuditoriaDetalhe } from "@/components/auditoria/AuditoriaDetalhe";
 
-/** O nome do produto/registro da gravação; sem nome, a entidade da 1ª linha ("Modelo"); sem nada, um texto neutro. */
+/** O nome do produto/registro da gravação; sem nome, a entidade da 1ª linha ("Modelo"; as ações do Mural saem com o nome da ação, pela tabela); sem nada, um texto neutro. */
 function nomeDoRegistro(g: GrupoAuditoria): string {
-  return g.rotulo?.trim() || nomeDaEntidade(g.linhas[0]?.entidade?.trim()) || "Registro sem nome";
+  const l = g.linhas[0];
+  return g.rotulo?.trim() || nomeDaEntidade(l?.entidade?.trim(), l?.tabela) || "Registro sem nome";
 }
 
 export function AuditoriaGrupo({ grupo, fuso, mostrarLoja, nomesExtras, onFiltrar }: {

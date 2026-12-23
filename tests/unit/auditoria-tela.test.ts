@@ -1239,3 +1239,65 @@ describe("Auditoria × Mural — nome amigável na lista e no Excel (nunca o nom
     expect(JSON.stringify(h.xlsx!.abas)).not.toMatch(/mural_(adesivos|vagas)/);
   });
 });
+
+// ── Mural, rodada 4: as ações que o Mural grava por `_audit_acao` (aparência, fotos de referência, pedido de troca) chegam com entidade 'Mural' e a TABELA diz qual é. A frase do banco vem sem acento.
+// Os formatos abaixo são os da cópia local (medidos no `audit_log`): aparência e fotos sem rótulo nem produto; o pedido de troca é do CARD (rótulo = a REF, `modelo_id` do card); o card criado pela vaga grava na `modelos`.
+describe("Auditoria × Mural — ações da entidade 'Mural': nome pela tabela e frase com acento (lista, detalhe e Excel)", () => {
+  const COL_ENTIDADE = COLUNAS_EXCEL.indexOf("Entidade");
+  const COL_DESCRICAO = COLUNAS_EXCEL.indexOf("Descrição");
+  const doMural = (id: string, quandoSeg: string, tabela: string, descricao: string, extra: Record<string, unknown>, dados: Record<string, unknown>) => grupo({
+    chave: `t:2026-12-20T10:00:${quandoSeg}.000000|${ANA}|${LOJA_A}`, verbo: "editou", area: "planejamento", rotulo: null, modelo_id: null, ...extra,
+    linhas: [linha({ id, acao: "editar", entidade: "Mural", tabela, descricao, rotulo: null, modelo_id: null, registro_id: id, verbo: "editou", dados, ...extra })],
+  });
+  const G_APARENCIA = doMural("ap1", "01", "mural_aparencia", "Aparencia do Mural alterada", {}, { alvo: { de: null, para: "faixa" }, para: { de: null, para: { cor_fundo: "#f8dfe3" } } });
+  const G_FOTOS = doMural("fo1", "02", "mural_referencias_arranjo", "Fotos de referencia do Mural reorganizadas", {}, { fotos_na_ordem: { de: null, para: 3 } });
+  const G_TROCA = doMural("tr1", "03", "mural_pedidos_troca", "Pedido de troca de lancamento", { rotulo: "REF 4821", modelo_id: MODELO }, { motivo: { de: null, para: "atraso do tecido" } });
+  const G_CARD_DA_VAGA = doMural("cv1", "04", "modelos", "Card criado pela vaga do Mural", { rotulo: "REF 4822", modelo_id: MODELO, verbo: "criou", acao: "criar" }, { "Coleção": { de: null, para: "SUMMER 27" } });
+  const G_REPETICAO = doMural("rp1", "05", "modelos", "Repeticao criada pela vaga do Mural", { rotulo: "REF 4823", modelo_id: MODELO, verbo: "criou", acao: "criar" }, { "Coleção": { de: null, para: "SUMMER 27" } });
+  const G_DE_FORA = grupo({
+    chave: `t:2026-12-20T10:00:06.000000|${ANA}|${LOJA_A}`, verbo: "editou", area: "financeiro", rotulo: null, modelo_id: null,
+    linhas: [linha({ id: "of1", entidade: "Parcela", tabela: "parcelas", descricao: "Editou Parcela — lancamento do fornecedor", rotulo: null, modelo_id: null, dados: { valor: { de: 1, para: 2 } } })],
+  });
+  const todos = [G_APARENCIA, G_FOTOS, G_TROCA, G_CARD_DA_VAGA, G_REPETICAO, G_DE_FORA];
+  const servidor = (n: string, a: unknown) => (n === "auditoria_listar" ? ok(pagina(todos)) : (servidorPadrao as (n: string, a: unknown) => Resp)(n, a));
+
+  it("lista: aparência e fotos (sem rótulo) saem com o nome da ação; troca e cards da vaga mostram o rótulo (a REF); o que não é do Mural segue como estava", async () => {
+    h.rpc = servidor;
+    await abrirELer();
+    const titulos = gruposNaTela().map((g) => g.querySelector(".line-clamp-2")?.textContent ?? "");
+    expect(titulos).toEqual(["Aparência do Mural", "Fotos de referência do Mural", "REF 4821", "REF 4822", "REF 4823", "Parcela"]);
+    expect(titulos.join(" ")).not.toMatch(/^Mural$|mural_/);
+  });
+
+  it("detalhe: a frase de cada ação do Mural aparece com acento; frase que já é certa e texto de fora do Mural ficam como vieram", async () => {
+    h.rpc = servidor;
+    await abrirELer();
+    for (let i = 0; i < todos.length; i++) await ABRIR_GRUPO(i);
+    await aguardar(() => qa('[data-testid="auditoria-detalhe"]').length === todos.length && !gruposNaTela().some((g) => (g.textContent ?? "").includes("Carregando")), "os 6 detalhes");
+    const dets = qa('[data-testid="auditoria-detalhe"]').map((d) => d.textContent ?? "");
+    expect(dets[0]).toContain("Aparência do Mural alterada");
+    expect(dets[1]).toContain("Fotos de referência do Mural reorganizadas");
+    expect(dets[2]).toContain("Pedido de troca de lançamento");
+    expect(dets[3]).toContain("Card criado pela vaga do Mural");
+    expect(dets[4]).toContain("Repetição criada pela vaga do Mural");
+    expect(dets[5]).toContain("Editou Parcela");
+    expect(dets[5]).toContain("lancamento do fornecedor");
+    expect(dets.join(" ")).not.toMatch(/Aparencia|referencia do Mural|Repeticao|troca de lancamento/);
+  });
+
+  it("Excel: a coluna Entidade traz o nome da ação pela tabela e a coluna Descrição a frase com acento", async () => {
+    h.rpc = servidor;
+    await abrirELer();
+    await clicar(botaoPorTexto("Exportar Excel")!);
+    await aguardar(() => h.xlsx !== null, "arquivo gerado");
+    const [, ...linhas] = h.xlsx!.abas[0].matriz;
+    expect(linhas.map((l) => [l[COL_ENTIDADE], l[COL_DESCRICAO]])).toEqual([
+      ["Aparência do Mural", "Aparência do Mural alterada"],
+      ["Fotos de referência do Mural", "Fotos de referência do Mural reorganizadas"],
+      ["Pedido de troca de lançamento", "Pedido de troca de lançamento"],
+      ["Mural", "Card criado pela vaga do Mural"],
+      ["Mural", "Repetição criada pela vaga do Mural"],
+      ["Parcela", "Editou Parcela — lancamento do fornecedor"],
+    ]);
+  });
+});

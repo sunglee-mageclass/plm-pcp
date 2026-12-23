@@ -121,15 +121,51 @@ export const NOME_DA_TABELA_DO_MURAL: Readonly<Record<string, string>> = {
   mural_pedidos_troca: "Pedido de troca de lançamento",
 };
 
-/** O nome de uma entidade da Auditoria: tabela do Mural vira o nome amigável; qualquer outra coisa (o nome que o banco já escreveu) volta como veio. */
-export function nomeDaEntidade(entidade: string | null | undefined): string {
+/** A entidade que as ações do Mural gravam por `_audit_acao` (aparência, fotos de referência, pedido de troca, card criado pela vaga): a ENTIDADE é só "Mural" e a TABELA diz qual ação foi. */
+export const ENTIDADE_DO_MURAL = "Mural";
+
+/**
+ * O nome de uma entidade da Auditoria. Tabela do Mural escrita pelo gatilho (`mural_adesivos`) vira o nome amigável. A entidade `Mural` das ações gravadas por `_audit_acao` (a linha traz a
+ * `tabela`) vira o nome da ação: `mural_aparencia` → "Aparência do Mural", `mural_referencias_arranjo` → "Fotos de referência do Mural", `mural_pedidos_troca` → "Pedido de troca de lançamento".
+ * `Mural` com outra tabela (o card criado pela vaga grava na `modelos`) e qualquer outra entidade (o nome que o banco já escreveu) voltam como vieram.
+ */
+export function nomeDaEntidade(entidade: string | null | undefined, tabela?: string | null): string {
   const e = typeof entidade === "string" ? entidade : "";
-  return Object.prototype.hasOwnProperty.call(NOME_DA_TABELA_DO_MURAL, e) ? NOME_DA_TABELA_DO_MURAL[e] : e;
+  if (Object.prototype.hasOwnProperty.call(NOME_DA_TABELA_DO_MURAL, e)) return NOME_DA_TABELA_DO_MURAL[e];
+  if (e === ENTIDADE_DO_MURAL && typeof tabela === "string" && Object.prototype.hasOwnProperty.call(NOME_DA_TABELA_DO_MURAL, tabela)) return NOME_DA_TABELA_DO_MURAL[tabela];
+  return e;
 }
 
 /** Num texto livre (a descrição da linha: "Criou mural_adesivos"), troca cada nome de tabela do Mural pelo nome amigável. Resto do texto, e `mural_*` que não conhecemos, ficam como estão. */
 export function textoComNomesDoMural(texto: string): string {
   return texto.replace(/\bmural_[a-z_]+\b/g, (t) => (Object.prototype.hasOwnProperty.call(NOME_DA_TABELA_DO_MURAL, t) ? NOME_DA_TABELA_DO_MURAL[t] : t));
+}
+
+/**
+ * As frases FIXAS que as funções do Mural gravam na `descricao` por `_audit_acao` (migrations 940000 a 980000). O banco escreve só ASCII (mensagem de banco não leva acento), então a
+ * exibição devolve o acento. É FRASE INTEIRA, nunca palavra solta: texto de fora do Mural ("lancamento" digitado por alguém) não muda. Frase nova do Mural sem entrada aqui é pega por
+ * `tests/unit/audit-legivel-mural.test.ts` (lê as migrations). Frase que já está certa em ASCII ("Card criado pela vaga do Mural") não precisa de entrada.
+ */
+export const DESCRICAO_DO_MURAL: Readonly<Record<string, string>> = {
+  "Repeticao criada pela vaga do Mural": "Repetição criada pela vaga do Mural",
+  "Fotos de referencia do Mural reorganizadas": "Fotos de referência do Mural reorganizadas",
+  "Aparencia do Mural alterada": "Aparência do Mural alterada",
+  "Aparencia do Mural voltou ao padrao": "Aparência do Mural voltou ao padrão",
+  "Pedido de troca de lancamento": "Pedido de troca de lançamento",
+  "Pedido de troca de lancamento cancelado": "Pedido de troca de lançamento cancelado",
+  "Pedido de troca de lancamento cancelado: o card mudou por outro caminho": "Pedido de troca de lançamento cancelado: o card mudou por outro caminho",
+  "Troca de lancamento recusada": "Troca de lançamento recusada",
+  "Troca de lancamento aprovada": "Troca de lançamento aprovada",
+  "Resultado da troca de lancamento confirmado": "Resultado da troca de lançamento confirmado",
+  "Resultado da troca de lancamento confirmado ao pedir de novo": "Resultado da troca de lançamento confirmado ao pedir de novo",
+};
+
+/** A descrição da linha pronta para a tela e para o Excel: a frase do Mural ganha o acento (só se for exatamente uma das frases conhecidas, com ou sem " — detalhe" depois) e as tabelas do Mural ganham o nome amigável. Qualquer outro texto passa como veio. */
+export function descricaoLegivel(texto: string): string {
+  const i = texto.indexOf(" — ");
+  const inicio = i < 0 ? texto : texto.slice(0, i);
+  const acentuada = Object.prototype.hasOwnProperty.call(DESCRICAO_DO_MURAL, inicio) ? DESCRICAO_DO_MURAL[inicio] + texto.slice(inicio.length) : texto;
+  return textoComNomesDoMural(acentuada);
 }
 export const campoLabel = (k: string) =>
   CAMPO_LABEL[k] ??

@@ -1,6 +1,6 @@
 // Textos e formatação da Auditoria global: título e resumo do grupo, nome da pessoa, aviso de linhas não mostradas, descrição e valores de cada campo.
 // Lê os tipos de `leitor.ts` (nunca o formato cru do banco). Puro: sem React, sem Supabase.
-import { TEXTO_VALOR_OCULTO, campoLabel, campoNaLinha, ehCampoOculto, fmtDataHoraFuso, textoComNomesDoMural, valLegivel } from "@/lib/audit-legivel";
+import { TEXTO_VALOR_OCULTO, campoLabel, campoNaLinha, descricaoLegivel, ehCampoOculto, fmtDataHoraFuso, valLegivel } from "@/lib/audit-legivel";
 import { rotuloArea } from "@/lib/auditoria/areas";
 import { lerDado, type DadoAuditoria, type GrupoAuditoria, type LinhaAuditoria, type OrigemAuditoria, type PessoaAuditoria } from "@/lib/auditoria/leitor";
 import { rotuloVerbo } from "@/lib/auditoria/verbos";
@@ -65,8 +65,8 @@ export function avisoLinhasNaoMostradas(g: Pick<GrupoAuditoria, "qtd" | "linhas"
  * O detalhe é guardado como veio (inclusive outros travessões): juntar `inicio + " — " + detalhe` devolve o texto original. Sem " — " = só o começo.
  */
 export function partesDaDescricao(descricao: string | null | undefined): { inicio: string; detalhe: string | null } {
-  // tabela do Mural escrita pelo banco ("Criou mural_adesivos") vira o nome que a pessoa entende ("Criou Adesivo do Mural")
-  const d = typeof descricao === "string" ? textoComNomesDoMural(descricao) : "";
+  // tabela do Mural escrita pelo banco ("Criou mural_adesivos") vira o nome que a pessoa entende ("Criou Adesivo do Mural"), e a frase fixa do Mural sem acento ganha o acento ("Aparência do Mural alterada")
+  const d = typeof descricao === "string" ? descricaoLegivel(descricao) : "";
   const i = d.indexOf(SEPARADOR_DESCRICAO);
   if (i < 0) return { inicio: d, detalhe: null };
   return { inicio: d.slice(0, i), detalhe: d.slice(i + SEPARADOR_DESCRICAO.length) };

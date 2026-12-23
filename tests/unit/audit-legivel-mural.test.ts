@@ -1,8 +1,9 @@
 // Auditoria × Mural (Task 17): as linhas que o Mural grava (pedido de troca, aparência, fotos de referência) saem legíveis. O "de" e o "para" delas são RETRATOS (um objeto chato),
 // não um valor só: a tela mostra um par por chave ("Lançamento: 1 → —") em vez de "De: 3 item(s)". Puro: só `paresDaLinha` e `valLegivel`.
+import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { desdobrarRetratoDoHistorico, paresDaLinha, partesDaDescricao } from "@/lib/auditoria/agrupar";
-import { TEXTO_VALOR_OCULTO, campoLabel, campoNaLinha, ehCampoOculto, nomeDaEntidade, textoComNomesDoMural, valLegivel } from "@/lib/audit-legivel";
+import { DESCRICAO_DO_MURAL, TEXTO_VALOR_OCULTO, campoLabel, campoNaLinha, descricaoLegivel, ehCampoOculto, nomeDaEntidade, textoComNomesDoMural, valLegivel } from "@/lib/audit-legivel";
 import { valorEscondidoNaFicha } from "@/lib/auditoria/mascara";
 import type { LinhaAuditoria } from "@/lib/auditoria/leitor";
 
@@ -184,5 +185,98 @@ describe("Auditoria × Mural — o nome da tabela vira nome de gente (a UUID e o
     expect(textoComNomesDoMural("Criou mural_outra_coisa")).toBe("Criou mural_outra_coisa");
     expect(textoComNomesDoMural("o mural_ do quadro")).toBe("o mural_ do quadro");
     expect(partesDaDescricao(null)).toEqual({ inicio: "", detalhe: null });
+  });
+});
+
+// ── Entidade `Mural` (as ações gravadas por `_audit_acao`): o nome da ação vem da TABELA; a frase do banco (só ASCII) ganha o acento na exibição. Revisão final, rodada 4.
+describe("Auditoria × Mural — a entidade 'Mural' ganha o nome da ação pela tabela", () => {
+  it("aparência, fotos de referência e pedido de troca saem com o nome da ação", () => {
+    expect(nomeDaEntidade("Mural", "mural_aparencia")).toBe("Aparência do Mural");
+    expect(nomeDaEntidade("Mural", "mural_referencias_arranjo")).toBe("Fotos de referência do Mural");
+    expect(nomeDaEntidade("Mural", "mural_pedidos_troca")).toBe("Pedido de troca de lançamento");
+  });
+
+  it("'Mural' com outra tabela (o card criado pela vaga grava na `modelos`), sem tabela ou com tabela estranha fica 'Mural'", () => {
+    expect(nomeDaEntidade("Mural", "modelos")).toBe("Mural");
+    expect(nomeDaEntidade("Mural", null)).toBe("Mural");
+    expect(nomeDaEntidade("Mural")).toBe("Mural");
+    expect(nomeDaEntidade("Mural", "constructor")).toBe("Mural");
+  });
+
+  it("a tabela só vale para a entidade 'Mural': outra entidade com tabela do Mural não muda, e a entidade que já é tabela do Mural segue pelo nome dela", () => {
+    expect(nomeDaEntidade("Modelo", "mural_aparencia")).toBe("Modelo");
+    expect(nomeDaEntidade("Controle de Qualidade", "mural_pedidos_troca")).toBe("Controle de Qualidade");
+    expect(nomeDaEntidade("mural_adesivos", "mural_aparencia")).toBe("Adesivo do Mural");
+  });
+});
+
+describe("Auditoria × Mural — a frase do banco sem acento sai com acento (frase inteira, nunca palavra solta)", () => {
+  const ESPERADO: Record<string, string> = {
+    "Repeticao criada pela vaga do Mural": "Repetição criada pela vaga do Mural",
+    "Fotos de referencia do Mural reorganizadas": "Fotos de referência do Mural reorganizadas",
+    "Aparencia do Mural alterada": "Aparência do Mural alterada",
+    "Aparencia do Mural voltou ao padrao": "Aparência do Mural voltou ao padrão",
+    "Pedido de troca de lancamento": "Pedido de troca de lançamento",
+    "Pedido de troca de lancamento cancelado": "Pedido de troca de lançamento cancelado",
+    "Pedido de troca de lancamento cancelado: o card mudou por outro caminho": "Pedido de troca de lançamento cancelado: o card mudou por outro caminho",
+    "Troca de lancamento recusada": "Troca de lançamento recusada",
+    "Troca de lancamento aprovada": "Troca de lançamento aprovada",
+    "Resultado da troca de lancamento confirmado": "Resultado da troca de lançamento confirmado",
+    "Resultado da troca de lancamento confirmado ao pedir de novo": "Resultado da troca de lançamento confirmado ao pedir de novo",
+  };
+
+  it.each(Object.entries(ESPERADO))("%s", (banco, tela) => {
+    expect(descricaoLegivel(banco)).toBe(tela);
+    expect(partesDaDescricao(banco)).toEqual({ inicio: tela, detalhe: null });
+  });
+
+  it("o mapa tem exatamente estas frases (nenhuma a mais, nenhuma a menos)", () => {
+    expect({ ...DESCRICAO_DO_MURAL }).toEqual(ESPERADO);
+  });
+
+  it("com detalhe depois do travessão, o começo ganha o acento e o detalhe fica como veio", () => {
+    expect(partesDaDescricao("Troca de lancamento aprovada — lancamento 3")).toEqual({ inicio: "Troca de lançamento aprovada", detalhe: "lancamento 3" });
+  });
+
+  it("frase que já está certa em ASCII, texto de fora do Mural e frase parecida (maiúscula, espaço, a mais, só um pedaço) NÃO mudam", () => {
+    for (const t of [
+      "Card criado pela vaga do Mural", "Criou Modelo", "Editou Parcela — lancamento do fornecedor", "Aprovou a lancamento", "referencia", "Aparencia",
+      "troca de lancamento aprovada", "Troca de lancamento aprovada.", " Troca de lancamento aprovada", "Troca de lancamento aprovada de novo", "Pedido de troca de lancamento cancelado!",
+      "Alterou a data de lancamento do pedido", "",
+    ]) {
+      expect(descricaoLegivel(t), t).toBe(t);
+    }
+    expect(descricaoLegivel("constructor")).toBe("constructor");
+    expect(descricaoLegivel("__proto__")).toBe("__proto__");
+  });
+
+  it("o nome da tabela do Mural dentro da descrição continua virando nome amigável", () => {
+    expect(descricaoLegivel("Criou mural_adesivos")).toBe("Criou Adesivo do Mural");
+    expect(descricaoLegivel("Criou mural_outra_coisa")).toBe("Criou mural_outra_coisa");
+  });
+});
+
+// Anti-drift: toda frase fixa que uma função do Mural grava por `_audit_acao` com entidade 'Mural' está no mapa de acentos, ou está na lista das que já são corretas em ASCII.
+// Frase nova numa migration do Mural sem entrada aqui faz este teste falhar (a Auditoria mostraria a frase sem acento).
+describe("Auditoria × Mural — anti-drift das frases das migrations", () => {
+  const JA_CORRETAS_EM_ASCII = new Set(["Card criado pela vaga do Mural"]);
+  const PASTA = "supabase/migrations";
+  const arquivos = readdirSync(PASTA).filter((n) => /^2026123194|^2026123195|^2026123196|^2026123197|^2026123198|^2026123199/.test(n) && n.endsWith(".sql") && /mural/.test(n));
+  // _audit_acao(<verbo>, 'Mural', <tabela>, <registro>, <tenant>, '<frase>', ...  (a frase é a 6ª, literal entre aspas; nenhuma frase do Mural tem aspas dentro)
+  const RE = /_audit_acao\(\s*'[a-z]+'\s*,\s*'Mural'\s*,\s*'[a-z_]+'\s*,\s*[A-Za-z_.]+\s*,\s*[A-Za-z_.]+\s*,\s*'([^']+)'/g;
+  const frases = new Set<string>();
+  for (const n of arquivos) for (const m of readFileSync(`${PASTA}/${n}`, "utf8").matchAll(RE)) frases.add(m[1]);
+
+  it("acha as migrations do Mural e as 12 frases fixas conhecidas", () => {
+    expect(arquivos.length).toBeGreaterThanOrEqual(5);
+    expect(frases.size).toBe(12);
+  });
+
+  it("cada frase está no mapa de acentos ou na lista das já corretas", () => {
+    for (const f of frases) expect(f in DESCRICAO_DO_MURAL || JA_CORRETAS_EM_ASCII.has(f), `frase sem acento a pôr: "${f}"`).toBe(true);
+  });
+
+  it("e o mapa não guarda frase que nenhuma migration grava", () => {
+    for (const f of Object.keys(DESCRICAO_DO_MURAL)) expect(frases.has(f), `frase do mapa que sumiu das migrations: "${f}"`).toBe(true);
   });
 });
