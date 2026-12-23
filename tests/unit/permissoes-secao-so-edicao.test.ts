@@ -296,39 +296,48 @@ describe.each(Object.entries(grades) as ["usuario" | "papel", Grade][])("grade d
 
   it("as 6 opções aparecem com o '—' no lugar da coluna Leitor e UMA caixa só (a do Editor); a página `criacao_mural` segue com as 2 caixas", async () => {
     const v = await g.montarEditor();
-    for (const chave of CHAVES_OPCOES_MURAL) {
-      expect(cel(idVer(chave)), `${chave}: sem caixa de Leitor`).toBeNull();
-      expect(caixas(chave), chave).toHaveLength(1);
-      const traco = Array.from(linha(chave).querySelectorAll<HTMLElement>("span[title]")).find((s) => s.textContent === "—");
-      expect(traco?.getAttribute("title"), chave).toBe("Permissão só de ação — use a coluna Editor");
+    try {
+      for (const chave of CHAVES_OPCOES_MURAL) {
+        expect(cel(idVer(chave)), `${chave}: sem caixa de Leitor`).toBeNull();
+        expect(caixas(chave), chave).toHaveLength(1);
+        const traco = Array.from(linha(chave).querySelectorAll<HTMLElement>("span[title]")).find((s) => s.textContent === "—");
+        expect(traco?.getAttribute("title"), chave).toBe("Permissão só de ação — use a coluna Editor");
+      }
+      expect(caixasPagina()).toHaveLength(2);
+      expect(document.body.textContent).toContain("Mover card para outro lançamento");
+    } finally {
+      v.unmount();
     }
-    expect(caixasPagina()).toHaveLength(2);
-    expect(document.body.textContent).toContain("Mover card para outro lançamento");
-    v.unmount();
   });
 
   it("seção COMUM não mudou: `criacao_planejamento:custos` segue com as 2 caixas", async () => {
     const v = await g.montarEditor();
-    expect(cel(idVer(CUSTOS))).not.toBeNull();
-    expect(Array.from(cel(idVer(CUSTOS))!.closest("div.grid")!.querySelectorAll("button[role=checkbox]"))).toHaveLength(2);
-    v.unmount();
+    try {
+      expect(cel(idVer(CUSTOS))).not.toBeNull();
+      expect(Array.from(cel(idVer(CUSTOS))!.closest("div.grid")!.querySelectorAll("button[role=checkbox]"))).toHaveLength(2);
+    } finally {
+      v.unmount();
+    }
   });
 
   it("marcar a opção liga o Ver da página e NÃO o Editar dela; o Salvar leva 2 linhas; desmarcar a opção deixa o Ver da página", async () => {
     const v = await g.montarEditor();
-    expect(marcada(idVer(CHAVE_MURAL))).toBe(false);
-    await clicar(cel(idEditar(CHAVE_VAGAS))!);
-    expect(marcada(idEditar(CHAVE_VAGAS))).toBe(true);
-    expect(marcada(idVer(CHAVE_MURAL))).toBe(true);
-    expect(caixasPagina()[1].getAttribute("data-state")).toBe("unchecked");
-    expect(await salvar(v)).toEqual([
-      { pagina: CHAVE_MURAL, pode_ver: true, pode_editar: false },
-      { pagina: CHAVE_VAGAS, pode_ver: true, pode_editar: true },
-    ]);
-    await clicar(cel(idEditar(CHAVE_VAGAS))!);
-    expect(marcada(idEditar(CHAVE_VAGAS))).toBe(false);
-    expect(marcada(idVer(CHAVE_MURAL))).toBe(true);
-    v.unmount();
+    try {
+      expect(marcada(idVer(CHAVE_MURAL))).toBe(false);
+      await clicar(cel(idEditar(CHAVE_VAGAS))!);
+      expect(marcada(idEditar(CHAVE_VAGAS))).toBe(true);
+      expect(marcada(idVer(CHAVE_MURAL))).toBe(true);
+      expect(caixasPagina()[1].getAttribute("data-state")).toBe("unchecked");
+      expect(await salvar(v)).toEqual([
+        { pagina: CHAVE_MURAL, pode_ver: true, pode_editar: false },
+        { pagina: CHAVE_VAGAS, pode_ver: true, pode_editar: true },
+      ]);
+      await clicar(cel(idEditar(CHAVE_VAGAS))!);
+      expect(marcada(idEditar(CHAVE_VAGAS))).toBe(false);
+      expect(marcada(idVer(CHAVE_MURAL))).toBe(true);
+    } finally {
+      v.unmount();
+    }
   });
 
   it("tirar o Leitor da página `criacao_mural` desliga as opções que estavam marcadas", async () => {
@@ -337,20 +346,26 @@ describe.each(Object.entries(grades) as ["usuario" | "papel", Grade][])("grade d
       { pagina: CHAVE_MOVER, pode_ver: true, pode_editar: true },
       { pagina: CHAVE_APROVAR_TROCA, pode_ver: true, pode_editar: true },
     ]);
-    expect(marcada(idEditar(CHAVE_MOVER))).toBe(true);
-    expect(marcada(idEditar(CHAVE_APROVAR_TROCA))).toBe(true);
-    await clicar(cel(idVer(CHAVE_MURAL))!);
-    expect(marcada(idVer(CHAVE_MURAL))).toBe(false);
-    for (const chave of CHAVES_OPCOES_MURAL) expect(marcada(idEditar(chave)), chave).toBe(false);
-    v.unmount();
+    try {
+      expect(marcada(idEditar(CHAVE_MOVER))).toBe(true);
+      expect(marcada(idEditar(CHAVE_APROVAR_TROCA))).toBe(true);
+      await clicar(cel(idVer(CHAVE_MURAL))!);
+      expect(marcada(idVer(CHAVE_MURAL))).toBe(false);
+      for (const chave of CHAVES_OPCOES_MURAL) expect(marcada(idEditar(chave)), chave).toBe(false);
+    } finally {
+      v.unmount();
+    }
   });
 
   it("marcar o Editor da página `criacao_mural` não marca nenhuma opção", async () => {
     const v = await g.montarEditor();
-    await clicar(caixasPagina()[1]);
-    expect(caixasPagina().map((c) => c.getAttribute("data-state"))).toEqual(["checked", "checked"]);
-    for (const chave of CHAVES_OPCOES_MURAL) expect(marcada(idEditar(chave)), chave).toBe(false);
-    v.unmount();
+    try {
+      await clicar(caixasPagina()[1]);
+      expect(caixasPagina().map((c) => c.getAttribute("data-state"))).toEqual(["checked", "checked"]);
+      for (const chave of CHAVES_OPCOES_MURAL) expect(marcada(idEditar(chave)), chave).toBe(false);
+    } finally {
+      v.unmount();
+    }
   });
 });
 

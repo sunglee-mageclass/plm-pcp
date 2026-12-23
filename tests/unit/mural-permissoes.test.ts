@@ -31,7 +31,7 @@ vi.mock("@/hooks/useTenantModules", () => ({
 }));
 
 import {
-  AVISO_ABRIR_FICHA, AVISO_DUPLICAR, AVISO_FALTA_BASE, AVISO_SEM_MOVER,
+  AVISO_ABRIR_FICHA, AVISO_DUPLICAR, AVISO_DUPLICAR_SEM_MURAL, AVISO_FALTA_BASE, AVISO_SEM_MOVER,
   CHAVE_ADESIVOS, CHAVE_APARENCIA, CHAVE_APROVAR_TROCA, CHAVE_MOVER, CHAVE_MURAL, CHAVE_REFERENCIAS, CHAVE_VAGAS, CHAVES_OPCOES_MURAL,
   permissoesDoMural, type PermissoesMural,
 } from "@/lib/mural/permissoes";
@@ -41,9 +41,10 @@ import { CHAVES_SO_COMPUTADOR, LINKS_EXTRAS, PAGE_URLS, linksExtrasVisiveis, mod
 import { PAGES_CATALOG } from "@/lib/permissions-catalog";
 
 // Os textos escritos por extenso, de propósito (não lidos do código): mudar uma palavra tem de quebrar este teste.
-const TEXTO_SEM_MOVER = "Você não tem a permissão “Mover card para outro lançamento”. Peça ao administrador da loja.";
-const TEXTO_FALTA_BASE = "Para isto é preciso também poder editar o Planejamento de Produto ou o Desenvolvimento. Peça ao administrador da loja.";
-const TEXTO_DUPLICAR = "Duplicar exige também poder editar o Planejamento de Produto. Peça ao administrador da loja.";
+const TEXTO_SEM_MOVER = "Você não tem a permissão “Mover card para outro lançamento”. Peça a quem administra a loja.";
+const TEXTO_FALTA_BASE = "Para isto é preciso também poder editar o Planejamento de Produto ou o Desenvolvimento. Peça a quem administra a loja.";
+const TEXTO_DUPLICAR = "Duplicar exige também poder editar o Planejamento de Produto. Peça a quem administra a loja.";
+const TEXTO_DUPLICAR_SEM_MURAL = "Duplicar exige poder editar o Mural e o Planejamento de Produto. Peça a quem administra a loja.";
 const TEXTO_ABRIR_FICHA = "Você vê a peça no Mural, mas a ficha do card abre só para quem tem o Planejamento de Produto.";
 
 const PLAN = "criacao_planejamento";
@@ -68,7 +69,13 @@ describe("permissoesDoMural — os textos dos avisos", () => {
     expect(AVISO_SEM_MOVER).toBe(TEXTO_SEM_MOVER);
     expect(AVISO_FALTA_BASE).toBe(TEXTO_FALTA_BASE);
     expect(AVISO_DUPLICAR).toBe(TEXTO_DUPLICAR);
+    expect(AVISO_DUPLICAR_SEM_MURAL).toBe(TEXTO_DUPLICAR_SEM_MURAL);
     expect(AVISO_ABRIR_FICHA).toBe(TEXTO_ABRIR_FICHA);
+  });
+
+  it("linguagem neutra: nenhum aviso diz \"o administrador\" nem \"o admin\" (pede \"a quem administra a loja\")", () => {
+    for (const aviso of [AVISO_SEM_MOVER, AVISO_FALTA_BASE, AVISO_DUPLICAR, AVISO_DUPLICAR_SEM_MURAL, AVISO_ABRIR_FICHA]) expect(aviso).not.toMatch(/administrador|\badmin\b/i);
+    for (const aviso of [AVISO_SEM_MOVER, AVISO_FALTA_BASE, AVISO_DUPLICAR, AVISO_DUPLICAR_SEM_MURAL]) expect(aviso).toMatch(/Peça a quem administra a loja\.$/);
   });
 });
 
@@ -199,25 +206,31 @@ describe("useMuralPermissoes", () => {
     const p = pessoa([CHAVE_MURAL, PLAN], [CHAVE_MOVER, PLAN, CHAVE_VAGAS]);
     h.auth = p;
     const { root } = await desenhar();
-    expect(ultimo).toEqual(permissoesDoMural(p.canView, p.canEdit));
-    expect(ultimo!.mover).toBe(true);
-    expect(ultimo!.vagas).toBe(true);
-    expect(ultimo!.aprovar).toBe(false);
-    act(() => root.unmount());
+    try {
+      expect(ultimo).toEqual(permissoesDoMural(p.canView, p.canEdit));
+      expect(ultimo!.mover).toBe(true);
+      expect(ultimo!.vagas).toBe(true);
+      expect(ultimo!.aprovar).toBe(false);
+    } finally {
+      act(() => root.unmount());
+    }
   });
 
   it("é memoizado: o MESMO objeto enquanto canView/canEdit não mudam, e outro quando mudam", async () => {
     const p = pessoa([CHAVE_MURAL], [CHAVE_MOVER]);
     h.auth = p;
     const { root, redesenhar } = await desenhar();
-    const primeiro = ultimo;
-    await redesenhar();
-    expect(ultimo).toBe(primeiro);
-    h.auth = pessoa([CHAVE_MURAL], [CHAVE_MOVER, CHAVE_APROVAR_TROCA]);   // as permissões mudaram (novas funções)
-    await redesenhar();
-    expect(ultimo).not.toBe(primeiro);
-    expect(ultimo!.aprovar).toBe(true);
-    act(() => root.unmount());
+    try {
+      const primeiro = ultimo;
+      await redesenhar();
+      expect(ultimo).toBe(primeiro);
+      h.auth = pessoa([CHAVE_MURAL], [CHAVE_MOVER, CHAVE_APROVAR_TROCA]);   // as permissões mudaram (novas funções)
+      await redesenhar();
+      expect(ultimo).not.toBe(primeiro);
+      expect(ultimo!.aprovar).toBe(true);
+    } finally {
+      act(() => root.unmount());
+    }
   });
 });
 
@@ -226,12 +239,14 @@ describe("a rota do Mural — RequirePermission page=criacao_mural, editarCom=as
     h.auth = p;
     const container = document.createElement("div");
     const root = createRoot(container);
-    await act(async () => {
-      root.render(createElement(RequirePermission, { page: "criacao_mural", editarCom: [...CHAVES_OPCOES_MURAL] }, createElement("main", null, "CONTEUDO")));
-    });
-    const out = container.innerHTML;
-    act(() => root.unmount());
-    return out;
+    try {
+      await act(async () => {
+        root.render(createElement(RequirePermission, { page: "criacao_mural", editarCom: [...CHAVES_OPCOES_MURAL] }, createElement("main", null, "CONTEUDO")));
+      });
+      return container.innerHTML;
+    } finally {
+      act(() => root.unmount());
+    }
   }
   const SELO = "Modo somente leitura";
 

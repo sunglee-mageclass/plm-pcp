@@ -1004,7 +1004,7 @@ describe("Mural — vagas e Duplicar pela permissão própria (a opção Vagas, 
     clicar(botaoDoDialogo("Sim, criar a repetição"));
     await tick();
   };
-  const AVISO_DUPLICAR_SEM_MURAL = "Duplicar exige poder editar o Mural e o Planejamento de Produto. Peça ao administrador da loja.";
+  const AVISO_DUPLICAR_SEM_MURAL = "Duplicar exige poder editar o Mural e o Planejamento de Produto. Peça a quem administra a loja.";
 
   describe("sem a opção Vagas = os controles somem", () => {
     it("(a) '+ vaga' e '×' não existem e a vaga não é botão (como o leitor de antes), mesmo editando o Mural, o Planejamento e o Desenvolvimento", () => {
@@ -1152,6 +1152,24 @@ describe("Mural — vagas e Duplicar pela permissão própria (a opção Vagas, 
       await tick();
       expect(m.duplicar).not.toHaveBeenCalled();
       expect(chamadas("mural_vaga_concluir")).toHaveLength(0);
+    });
+
+    it("a trava INTERNA do Duplicar: se o clique chegasse ao handler (botão desligado contornado), `criarRepeticao` sai antes de duplicar e de concluir a vaga", async () => {
+      comVagas();
+      edita(CHAVE_VAGAS, "criacao_mural", DEV);   // sem Editar do Planejamento: não pode duplicar
+      pagina();
+      clicar(botaoDaVaga("v-rep"));
+      await tick();
+      clicar(opcaoDe("k-base"));
+      const criar = botaoDoDialogo("Sim, criar a repetição")!;
+      expect(criar.disabled).toBe(true);
+      // o React não entrega clique a botão `disabled`: chamamos o `onClick` do botão direto, como se a trava de fora tivesse falhado
+      const props = (criar as unknown as Record<string, { onClick: () => unknown }>)[Object.keys(criar).find((k) => k.startsWith("__reactProps"))!];
+      await act(async () => { await props.onClick(); });
+      await tick();
+      expect(m.duplicar).not.toHaveBeenCalled();
+      expect(chamadas("mural_vaga_concluir")).toHaveLength(0);
+      expect(textoDoDialogo()).toContain("Deseja criar esta repetição?");   // nada mudou: o diálogo segue na pergunta
     });
 
     it("COM Duplicar (Vagas + Editar do Mural + Editar do Planejamento): sem aviso e o fluxo de hoje segue igual (duplica e depois conclui a vaga)", async () => {

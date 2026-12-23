@@ -19,8 +19,8 @@ const textoSecao = (id: string) => {
 
 /** Nada de termo de programação no texto (a equipe da loja não os conhece). */
 const JARGAO = /gatilho|trigger|RPC|migration|jsonb|deploy|banco de dados|booleano|payload|query|\bAPI\b/i;
-/** A frase do dono, palavra por palavra (23/dez): é o único lugar em que o Manual diz "o administrador da loja" (o papel se chama assim nos avisos da tela). O resto usa "quem administra a loja". */
-const FRASE_DO_DONO = "Só o administrador da loja vê o Mural até dar acesso a cada pessoa.";
+/** A frase de abertura do verbete "quem pode" (23/dez). Linguagem neutra: o Manual NUNCA diz "o administrador da loja", em lugar nenhum (vale `GENERO`); diz "quem administra a loja". */
+const FRASE_DE_ABERTURA = "Só quem administra a loja vê o Mural até dar acesso a cada pessoa.";
 /** Palavras que marcam gênero: o Manual usa "quem", "a pessoa", "a equipe". */
 const GENERO = /\b(o|os|um|aos?|dos?|nos?) (usuário|usuários|estilista|estilistas|designer|designers|criador|criadores|autor|autores|editor|editores|aprovador|aprovadores|administrador|administradores)\b|\b(usuário|estilista|estilistas|administrador|administradores)s?\b|\b(o|um) dono\b/i;
 
@@ -45,7 +45,7 @@ describe("Manual — Mural (criacao_mural)", () => {
 
   it("'Mural › quem pode': começa fechado, é item próprio com Ver e Editar, e as 6 opções têm o nome da tela de permissões", () => {
     const t = textoSecao("mural");
-    expect(t).toContain(FRASE_DO_DONO);
+    expect(t).toContain(FRASE_DE_ABERTURA);
     expect(t).toMatch(/item próprio da tela de permissões/);
     expect(t).toMatch(/Ver e Editar/);
     for (const opcao of ["Mover card para outro lançamento", "Aprovar troca de lançamento", "Vagas", "Adesivos", "Fotos de referência", "Aparência"]) {
@@ -334,7 +334,7 @@ describe("Manual — Mural (criacao_mural)", () => {
     for (const [id] of SECOES) {
       const t = textoSecao(id);
       expect(t, `${id}: jargão`).not.toMatch(JARGAO);
-      expect(t.split(FRASE_DO_DONO).join(""), `${id}: gênero`).not.toMatch(GENERO);
+      expect(t, `${id}: gênero`).not.toMatch(GENERO);
     }
   });
 

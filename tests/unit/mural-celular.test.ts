@@ -461,7 +461,7 @@ describe("Mural — a posição do item no menu e no hub (fica logo depois de 'P
     expect(links.indexOf(DESENVOLVIMENTO)).toBe(links.indexOf(MURAL) + 1);
   });
 
-  it.each(telas)("%s (quem vê o Mural mas NÃO vê o Planejamento): o Mural aparece, no fim da lista do setor, uma única vez", (_nome, tela) => {
+  it.each(telas)("%s (quem vê o Mural mas NÃO vê o Planejamento): sem o Planejamento para ficar depois dele, o Mural vai para o fim da lista do setor, uma única vez", (_nome, tela) => {
     m.auth = { admin: false, canView: (k) => k !== "criacao_planejamento" };
     desenhar(tela());
     const links = doSetor();

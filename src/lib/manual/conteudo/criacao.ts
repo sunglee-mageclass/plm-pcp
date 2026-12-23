@@ -1014,7 +1014,7 @@ const MURAL: SecaoConteudoManual[] = [
     ],
     campos: [
       { campo: "quem-ve-edita-aprova", rotulo: "Quem vê, quem edita e quem aprova", ajuda: [
-        p("O Mural é um item próprio da tela de permissões de cada pessoa, com Ver e Editar, e começa fechado. Só o administrador da loja vê o Mural até dar acesso a cada pessoa. Quem administra a loja passa por todas as opções, sem precisar recebê-las, e o super admin também."),
+        p("O Mural é um item próprio da tela de permissões de cada pessoa, com Ver e Editar, e começa fechado. Só quem administra a loja vê o Mural até dar acesso a cada pessoa. Quem administra a loja passa por todas as opções, sem precisar recebê-las, e o super admin também."),
         p("Ver abre o Mural para olhar. Além do Ver, há 6 opções de ligar e desligar: “Mover card para outro lançamento”, “Aprovar troca de lançamento”, “Vagas”, “Adesivos”, “Fotos de referência” e “Aparência”. Sem a opção, o botão dela some."),
         { tipo: "lista", itens: [
           "Ver ou editar o Mural não basta para pedir troca: é preciso a permissão “Mover card para outro lançamento”. Ela serve para pedir e cancelar a troca de lançamento, inclusive arrastando a peça, e para confirmar o resultado. Sem ela, arrastar a peça não faz nada e a tela mostra um aviso.",

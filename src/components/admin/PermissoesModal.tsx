@@ -32,6 +32,8 @@ export type PermissoesModalProps = {
 };
 
 const emptyPerm = { pode_ver: false, pode_editar: false };
+/** O "—" no lugar da coluna Leitor das permissões só de ação (as `soEdicao`: as 6 opções do Mural e `producao_servico_aprovacao`), nas 2 grades (usuário e papel). */
+const TEXTO_SO_ACAO = "Permissão só de ação — use a coluna Editor";
 
 // P-107 A (set/2026, D7-tela) + Exportar dados (nov/2026) + Auditoria (dez/2026): a Integração, o "Exportar dados" e a "Auditoria" só aparecem/editam com a
 // permissão dada PELO SUPER ADMIN no próprio usuário. A linha dessas keys no editor de USUÁRIO só aparece quando quem está editando é o super admin (mode="super");
@@ -324,7 +326,7 @@ export function PermissoesModal({ user, mode, onClose }: PermissoesModalProps) {
                   </Label>
                   <div className="flex justify-center">
                     {p.soEdicao ? (
-                      <span className="text-muted-foreground/40 text-xs" title="Permissão só de ação — use a coluna Editor">—</span>
+                      <span className="text-muted-foreground/40 text-xs" title={TEXTO_SO_ACAO}>—</span>
                     ) : (
                     <Checkbox
                       id={`${p.key}-ver`}
@@ -360,7 +362,7 @@ export function PermissoesModal({ user, mode, onClose }: PermissoesModalProps) {
                     </Label>
                     <div className="flex justify-center">
                       {s.soEdicao ? (
-                        <span className="text-muted-foreground/40 text-xs" title="Permissão só de ação — use a coluna Editor">—</span>
+                        <span className="text-muted-foreground/40 text-xs" title={TEXTO_SO_ACAO}>—</span>
                       ) : (
                       <Checkbox
                         id={`${s.key}-ver`}
@@ -640,7 +642,7 @@ export function PapelEditor({ papel, onClose, onSaved }: PapelEditorProps) {
                     </Label>
                     <div className="flex justify-center">
                       {p.soEdicao ? (
-                        <span className="text-muted-foreground/40 text-xs" title="Permissão só de ação — use a coluna Editor">—</span>
+                        <span className="text-muted-foreground/40 text-xs" title={TEXTO_SO_ACAO}>—</span>
                       ) : (
                         <Checkbox id={`papel-${p.key}-ver`} disabled={travada(p.key)} checked={state[p.key]?.pode_ver ?? false} onCheckedChange={(v) => toggle(p.key, "pode_ver", !!v)} />
                       )}
@@ -658,7 +660,7 @@ export function PapelEditor({ papel, onClose, onSaved }: PapelEditorProps) {
                       </Label>
                       <div className="flex justify-center">
                         {s.soEdicao ? (
-                          <span className="text-muted-foreground/40 text-xs" title="Permissão só de ação — use a coluna Editor">—</span>
+                          <span className="text-muted-foreground/40 text-xs" title={TEXTO_SO_ACAO}>—</span>
                         ) : (
                           <Checkbox id={`papel-${s.key}-ver`} disabled={travada(p.key) || precoTrava(s.key)} checked={state[s.key]?.pode_ver ?? false} onCheckedChange={(v) => toggle(s.key, "pode_ver", !!v)} />
                         )}

@@ -11,7 +11,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { LANCAMENTOS_PADRAO, nomeLancamento } from "@/lib/lancamentos-opcoes";
 import { organizarMural } from "@/lib/mural/organizar";
 import type { EntradaMural, FaixaMural, MuralCard, MuralColecao, MuralSubcolecao } from "@/lib/mural/tipos";
-import { CHAVE_MOVER, CHAVE_MURAL, AVISO_SEM_MOVER } from "@/lib/mural/permissoes";
+import { CHAVE_APROVAR_TROCA, CHAVE_MOVER, CHAVE_MURAL, AVISO_SEM_MOVER } from "@/lib/mural/permissoes";
 import { AVISO_PEGA, destinosDeTroca, type DestinoTroca, type PedidoTroca } from "@/lib/mural/troca";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -26,6 +26,8 @@ const m = vi.hoisted(() => ({
   pref: { valor: [] as string[] },
   /** QUEM está olhando: `concede` (quando existe) = as ÚNICAS chaves que a pessoa edita; sem ele, edita tudo menos `nega`, e `leitor` (o `comPerfil`) tira o editar de tudo. Ver vale tudo menos `negaVer`. */
   perfil: { leitor: false, concede: null as Set<string> | null, nega: new Set<string>(), negaVer: new Set<string>() },
+  /** As `pecas` que a `MuralPage` entregou ao quadro na última vez (o espião do `MuralQuadro` logo abaixo): dão acesso direto às travas `destinoValido`/`aoSoltar`, sem passar pelo gesto. */
+  capturado: { pecas: null as { destinoValido(blocoChave: string, pecaId: string): boolean; aoSoltar(pecaId: string, blocoChave: string): void } | null },
   rpc: vi.fn(),
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
 }));
@@ -46,6 +48,12 @@ vi.mock("@/hooks/useActiveTenantId", () => ({
   useActiveTenant: () => ({ tenantId: "loja-1", resolvido: true, erro: false, tentando: false, tentarDeNovo: () => {} }),
 }));
 vi.mock("sonner", () => ({ toast: m.toast }));
+// O quadro de verdade, só com um espião nas `pecas` (para provar a 2ª trava do Mover direto, sem o gesto).
+vi.mock("@/components/mural/MuralQuadro", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/components/mural/MuralQuadro")>();
+  const { createElement: h } = await import("react");
+  return { ...real, MuralQuadro: (p: Parameters<typeof real.MuralQuadro>[0]) => { m.capturado.pecas = (p.pecas ?? null) as typeof m.capturado.pecas; return h(real.MuralQuadro, p); } };
+});
 vi.mock("@tanstack/react-router", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@tanstack/react-router")>();
   const { createElement: h } = await import("react");
@@ -159,6 +167,7 @@ beforeEach(() => {
   Object.defineProperty(document, "elementFromPoint", { configurable: true, writable: true, value: () => sob.el });
   sob.el = null;
   m.pref.valor = ["id:c1", "id:c2"];
+  m.capturado.pecas = null;
   Object.assign(m.perfil, { leitor: false, concede: null, nega: new Set<string>(), negaVer: new Set<string>() });
   Object.assign(m.colecoes, { opcoes: [COL1, COL2], carregando: false, erro: false });
   Object.assign(m.dados, { faixas: [], entrada: null, carregando: false, erro: false, pedidosPendentes: {} });
@@ -735,5 +744,48 @@ describe("Mural — arrastar e pedir a troca dependem SÓ da opção Mover", () 
     const rodape = rodapeDoPainel()!;
     expect(rodape.querySelector("fieldset[disabled]")).not.toBeNull();   // a trava é a da opção, não a da página (que está livre)
     expect(document.querySelector("[data-mural-troca]")).toBeNull();
+  });
+
+  it("SÓ Ver + Aprovar (sem Mover): o resultado que a própria pessoa pediu aparece só para ler — nem 'Confirmar' nem 'Pedir troca' — e nenhuma RPC sai", () => {
+    carregou(CARDS);
+    // o pedido é de `u1` (quem está olhando): com Mover ele veria o "Confirmar"; Aprovar é outra opção e NÃO o dá
+    const resultado: PedidoTroca = { ...PEDIDO_PENDENTE, id: "r1", status: "aprovado", decididoPorNome: "Bia", decididoEm: "2026-12-22T14:30:00-03:00" };
+    Object.assign(m.dados, { resultadosTroca: { k1: [resultado] } });
+    m.perfil.concede = new Set([CHAVE_APROVAR_TROCA]);
+    montarPagina(false);
+    abrirPainel("k1");
+    const rodape = rodapeDoPainel()!;
+    expect(rodape.querySelector("[data-mural-troca-leitura]")).not.toBeNull();
+    expect(rodape.textContent).toContain("Troca aprovada");
+    expect(document.querySelector("[data-mural-troca]")).toBeNull();
+    const textos = Array.from(rodape.querySelectorAll("button")).map((b) => (b.textContent ?? "").trim());
+    expect(textos).not.toContain("Confirmar");
+    expect(textos).not.toContain("Pedir troca");
+    expect(rodape.textContent).toContain("Aguardando Eu confirmar o resultado.");
+    expect(m.rpc).not.toHaveBeenCalled();
+  });
+
+  it("2ª trava do Mover: sem a opção, chamar `aoSoltar` direto (sem o gesto) NÃO abre o Dialog, e `destinoValido` diz que nada é destino", () => {
+    const { destinos } = carregou(CARDS);
+    const d = destinoDe(destinos, "FALL 27", "Fall 1", "2");
+    editaTudoMenosMover();
+    montarPagina(false);
+    const pecas = m.capturado.pecas!;
+    expect(pecas).not.toBeNull();
+    expect(pecas.destinoValido(d.blocoChave, "k1")).toBe(false);
+    act(() => { pecas.aoSoltar("k1", d.blocoChave); });
+    expect(dialogo()).toBeNull();
+    expect(m.rpc).not.toHaveBeenCalled();
+  });
+
+  it("... e com Mover os MESMOS dois chamados valem (o teste de cima enxerga a trava, não um destino inválido)", () => {
+    const { destinos } = carregou(CARDS);
+    const d = destinoDe(destinos, "FALL 27", "Fall 1", "2");
+    soMover();
+    montarPagina(false);
+    const pecas = m.capturado.pecas!;
+    expect(pecas.destinoValido(d.blocoChave, "k1")).toBe(true);
+    act(() => { pecas.aoSoltar("k1", d.blocoChave); });
+    expect(dialogo()).not.toBeNull();
   });
 });

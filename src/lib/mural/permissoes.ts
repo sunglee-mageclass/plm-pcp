@@ -38,9 +38,11 @@ const PAGINA_PLANEJAMENTO = "criacao_planejamento";
 const PAGINA_DESENVOLVIMENTO = "criacao_desenvolvimento";
 
 /** O texto de cada aviso: aparece no lugar do controle desligado (ou do arrasto sem efeito) e diz o que falta, sem jargão. */
-export const AVISO_SEM_MOVER = "Você não tem a permissão “Mover card para outro lançamento”. Peça ao administrador da loja.";
-export const AVISO_FALTA_BASE = "Para isto é preciso também poder editar o Planejamento de Produto ou o Desenvolvimento. Peça ao administrador da loja.";
-export const AVISO_DUPLICAR = "Duplicar exige também poder editar o Planejamento de Produto. Peça ao administrador da loja.";
+export const AVISO_SEM_MOVER = "Você não tem a permissão “Mover card para outro lançamento”. Peça a quem administra a loja.";
+export const AVISO_FALTA_BASE = "Para isto é preciso também poder editar o Planejamento de Produto ou o Desenvolvimento. Peça a quem administra a loja.";
+export const AVISO_DUPLICAR = "Duplicar exige também poder editar o Planejamento de Produto. Peça a quem administra a loja.";
+/** Quem NÃO edita o Mural: `permissoesDoMural().aviso.duplicar` fica nulo (o aviso acima só vale para quem edita o Mural e falta o Planejamento, e seria falso para quem edita o Planejamento). Usado pelo Dialog da vaga de Repetição. */
+export const AVISO_DUPLICAR_SEM_MURAL = "Duplicar exige poder editar o Mural e o Planejamento de Produto. Peça a quem administra a loja.";
 export const AVISO_ABRIR_FICHA = "Você vê a peça no Mural, mas a ficha do card abre só para quem tem o Planejamento de Produto.";
 
 /**

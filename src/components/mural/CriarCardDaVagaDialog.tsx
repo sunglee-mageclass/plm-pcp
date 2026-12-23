@@ -1,4 +1,4 @@
-// Mural — "Deseja criar este card?" / "Deseja criar esta repetição?" (Task 10; desenho § 5.5; plano D8–D10 e D21; mockup). Clicar numa vaga (quem edita) abre este Dialog; criar = Dialog (`docs/regras/ui-edicao.md`).
+// Mural — "Deseja criar este card?" / "Deseja criar esta repetição?" (Task 10; desenho § 5.5; plano D8–D10 e D21; mockup). Clicar numa vaga abre este Dialog (quem pode abrir: a vaga de Novidade pede a opção Vagas + a BASE, editar o Planejamento ou o Desenvolvimento; a de Repetição abre com Vagas OU Duplicar; quem decide é o `MuralVagasHost`); criar = Dialog (`docs/regras/ui-edicao.md`).
 // DOIS passos no MESMO Dialog: 1) a pergunta, 2) "Card criado" / "Repetição criada" — "Ficar no Mural" (o botão em foco: o Enter não leva ninguém a outra tela) ou "Ir para o Plan. Tecido" (só com o módulo otb ligado E a
 // permissão de ver o Plan. Tecido). Nunca navega sem o clique.
 //  · NOVIDADE: mostra o que o card nasce tendo (coleção, subcoleção, lançamento com a data, grupo, Tecido 1, nome provisório). Com o módulo otb e a permissão de EDITAR o Plan. Tecido, lê a lista de vagas do Plan. Tecido que o
@@ -28,6 +28,7 @@ import { useTenantModules } from "@/hooks/useTenantModules";
 import { mensagemErro } from "@/lib/erro-mensagem";
 import { limparCachePlanTecido } from "@/lib/mural/cache-plan-tecido";
 import { diaMes } from "@/lib/mural/formatar";
+import { AVISO_DUPLICAR_SEM_MURAL } from "@/lib/mural/permissoes";
 import type { EntradaMural, MuralCard, MuralVaga } from "@/lib/mural/tipos";
 import { basesDaRepeticao, filtrarBases, lugarDaVaga, vagaDoPlanoPadrao, type LugarDaVaga } from "@/lib/mural/vagas";
 
@@ -45,8 +46,6 @@ export type CriarCardDaVagaDialogProps = {
 const MAX_BASES = 100;
 
 const AVISO_BOM_EDITA = "A nova versão foi criada, mas os tecidos NÃO foram para a Ficha (BOM). Abra a nova versão e salve de novo para gravá-los.";
-/** Quem não edita o Mural: `aviso.duplicar` fica nulo (o aviso do catálogo só vale para quem edita o Mural e falta o Planejamento, e seria falso para quem edita o Planejamento). */
-const AVISO_DUPLICAR_SEM_MURAL = "Duplicar exige poder editar o Mural e o Planejamento de Produto. Peça ao administrador da loja.";
 const AVISO_BOM_NAO_EDITA = "A nova versão foi criada, mas os tecidos NÃO foram para a Ficha (BOM). Peça a quem edita o Desenvolvimento para salvar a nova versão.";
 
 function LugarDaVagaLinhas({ lugar, vaga }: { lugar: LugarDaVaga; vaga: MuralVaga }) {

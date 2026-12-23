@@ -1,14 +1,14 @@
 // Mural — a área "Mover para outro lançamento" do painel lateral da peça (Parte 3; desenho § 5.3 e § 6.4; plano D31). Vai no `rodape` do `MuralPecaSheet`.
-// Trocar de lançamento NÃO move a peça na hora: abre um PEDIDO (`mural_pedir_troca`) que quem tem a seção "Aprovar troca de lançamento" aprova ou recusa; até lá a peça fica onde está,
-// com o contorno amarelo. Quem pediu (ou o admin) cancela o pedido pendente.
+// Trocar de lançamento NÃO move a peça na hora: abre um PEDIDO (`mural_pedir_troca`) que quem tem a opção "Aprovar troca de lançamento" aprova ou recusa (outra opção, separada de "Mover card para outro lançamento"; na aba Aprovações); até lá a peça fica onde está,
+// com o contorno amarelo. Quem pediu (ou quem administra a loja) cancela o pedido pendente.
 //  · O RESULTADO (Task 16C): aprovado ou recusado, a peça fica verde ou vermelha e este painel mostra "Troca aprovada/recusada", quem pediu, de → para, quem decidiu e quando e, na recusa, o MOTIVO, até
 //    quem pediu (ou o admin) clicar em "Confirmar" (`mural_confirmar_resultado_troca`). `MuralResultadoTroca` é exportado: o leitor também vê o bloco (só leitura, sem o botão).
 //    O bloco não depende de `pegaDaPeca` nem do pedido pendente: peça aprovada e depois lançada continua com o resultado à mostra (senão ficaria verde para sempre, sem como confirmar), e o
 //    pedido novo de OUTRA pessoa não apaga o resultado de quem pediu antes (só a MESMA pessoa pedindo de novo o confirma sozinha). A cor da peça, sim, é a do pendente (pendente › resultado).
 //  · VÁRIOS resultados na mesma peça (rodada de correção 1): a Ana é recusada e não confirma; o Caio pede a mesma peça e é aprovado → são DOIS blocos, um por pedido (`key` = o pedido, cada um com a sua trava),
-//    primeiro os de quem está logado e depois os outros, do mais recente ao mais antigo (`resultadosDoUsuarioPrimeiro`); o botão Confirmar de cada bloco é só de quem pediu AQUELE pedido ou do admin.
+//    primeiro os de quem está logado e depois os outros, do mais recente ao mais antigo (`resultadosDoUsuarioPrimeiro`); o botão Confirmar de cada bloco é só de quem pediu AQUELE pedido ou de quem administra a loja (e só aparece dentro desta área, que exige a opção Mover).
 //    A cor da peça é a do resultado mais recente (`resultadosDoQuadro`).
-//  · O LEITOR (`MuralTrocaLeitura`) vê os mesmos blocos de resultado e o do pedido esperando (`PedidoPendenteTroca`), tudo só leitura: sem Confirmar, sem Cancelar, sem a área de pedir.
+//  · Quem NÃO tem a opção Mover (o leitor, e também quem só tem Aprovar) usa `MuralTrocaLeitura`: os mesmos blocos de resultado e o do pedido esperando (`PedidoPendenteTroca`), tudo só leitura: sem Confirmar, sem Cancelar, sem a área de pedir.
 //  · As opções do formulário saem SÓ de `destinos` (`destinosDeTroca(faixas do quadro)`): as coleções que estão no quadro, as subcoleções cadastradas e "Sem subcoleção" (as DUAS, de TODA coleção,
 //    mesmo vazias), os lançamentos `normal` de cada uma e, por último, "Sem lançamento" (Task 16E: a peça pode ficar na subcoleção/coleção sem lançamento; o servidor tira a data de lançamento).
 //    Para mandar a peça a uma coleção fora do filtro, a pessoa a marca no filtro. A chave do bloco guardada no estado é só uma CHAVE: o destino sai sempre de `destinos.get()`
@@ -16,7 +16,7 @@
 //  · Peça lançada (flag `lancado` OU data de lançamento real preenchida) ou com pedido (`pegaDaPeca`) mostra o aviso e NÃO o formulário. A peça LACRADA troca como qualquer outra (Task 16E: só o
 //    lançamento real trava); o borda verde grossa dela continua no quadro. Com pedido pendente mostra também de → para, quem pediu e quando — e o Cancelar — MESMO
 //    se a peça foi lançada depois do pedido (senão o pedido ficaria preso).
-//  · Quem só vê o Planejamento nem monta esta área (`MuralPage` só passa o `rodape` a quem edita). Dentro do `fieldset` do painel, tudo o que grava é `<button>`/`<select>`/`<textarea>` de verdade.
+//  · Esta área só é montada para quem tem a opção "Mover card para outro lançamento" (`permissoesDoMural().mover`; Ver ou Editar do Mural, sozinhos, não bastam, e Aprovar também não): `MuralPage` só lhe passa o `rodape` com `podePedir`. Dentro do `fieldset` do painel, tudo o que grava é `<button>`/`<select>`/`<textarea>` de verdade.
 //  · O MOTIVO do pedido é OBRIGATÓRIO (Task 16E): o botão "Pedir troca" só vale com algum texto (espaços não contam); o servidor confere de novo (`mural_troca_motivo_obrigatorio`).
 //  · A Integração a tela não lê (D17): a recusa do servidor aparece no toast, em PT (`mensagemMural`).
 import { useMemo, useRef, useState, type ReactNode } from "react";
@@ -226,7 +226,7 @@ export function PedidoPendenteTroca({ pedido, lancamentos = [], children }: { pe
 }
 
 /**
- * O que o LEITOR vê no painel da peça (quem só lê o Planejamento): os blocos de resultado ainda não confirmados (os de quem está logado primeiro) e, se houver, o do pedido esperando, para o amarelo da
+ * O que vê no painel da peça quem NÃO tem a opção Mover (quem só lê, ou só aprova): os blocos de resultado ainda não confirmados (os de quem está logado primeiro) e, se houver, o do pedido esperando, para o amarelo da
  * peça ter explicação. Só leitura: nenhum botão, nenhum campo, nem o título "Mover para outro lançamento" (esta NÃO é a área `[data-mural-troca]`). O `MuralPage` só o monta com pedido esperando ou resultado a mostrar.
  */
 export function MuralTrocaLeitura({ pedido, resultados, lancamentos = [] }: { pedido: PedidoTroca | null; resultados: readonly PedidoTroca[]; lancamentos?: readonly LancamentoOpcao[] }) {
