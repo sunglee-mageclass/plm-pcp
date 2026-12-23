@@ -107,7 +107,7 @@ Qualquer script aceita `--local-copia <banco>`, onde o nome tem de casar `ensaio
 ### Antes de rodar de verdade (coordenador)
 
 1. Reler o `handoff.md` (o 67º ainda é o que está no ar? Version ID inteiro confere com `lib-kit.sh`).
-2. Com **todas** as tarefas do Mural commitadas (12B, 12C, 13, 17, 18…): `./repin.sh` e commitar só o `pins.txt`. O `SITE_REF` e as linhas `EXPECT` do `pins.txt` só valem para o commit em que foram geradas.
+2. Com **todas** as tarefas do Mural commitadas (12B, 12C, 13, 17, 18…): `./repin.sh` e commitar só o `pins.txt`. O `SITE_REF` e as linhas `EXPECT` do `pins.txt` só valem para o commit em que foram geradas — **o `pins.txt` que veio com este kit foi gerado no commit `230e2523` (quando o site ainda estava em construção) e está VELHO de propósito**: sem o repin, `passo0.sh` PARA com "arquivos do site mudaram desde o repin". Os sha256 dos 18 SQL e do `passo0.sql` (o que realmente vai para o banco) só mudam se alguém editar migration/rollback.
 3. A **liberação explícita do dono** para ESTE deploy, no horário que ele marcar (horário calmo). URL do banco só em `~/.sistrama/producao-db-url`; **certificado da Supabase** em `~/.sistrama/supabase-ca.crt` (o dono baixa no painel: Database → SSL Configuration → "Download certificate").
 4. O primeiro `./passo0.sh` real é o que confirma, contra a produção de verdade, os md5 de `_plan_tecido_criar_card_core` e `_auditoria_area` e as policies do storage. **Nenhuma ida antes disso.** Se PARE: nada foi aplicado; avisar o coordenador (não improvisar).
 5. Erro **antes** de gravar = parar e explicar. Erro **depois** de gravar = `./volta.sh` primeiro; correção só testada na cópia e com nova liberação.
