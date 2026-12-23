@@ -9,7 +9,8 @@
 //    `null` (a tela avisa e não grava). A busca é EXATA, não em anéis: a melhor posição de um retângulo que desvia de outros encosta numa borda de vizinho (com a folga) ou fica onde o ponteiro pediu, então basta olhar essas coordenadas;
 //    o resultado é o lugar livre mais perto de verdade e encosta a 8 px do vizinho, sem as sobras de uma grade de 8 px. O lugar que sai já vem em inteiros (o que o banco guarda).
 //  · ESTICAR (`limitarTamanhoPelosVizinhos`): o canto de cima e à esquerda não sai do lugar; a largura e a altura pedidas são cortadas até não encostar no vizinho, e nunca abaixo do tamanho de partida (esticar não encolhe) nem por
-//    causa de um vizinho que já encostava na partida. É a ÚNICA função com este nome de assunto: `limitarTamanho` de `estica.ts` só prende nos limites de 128–480 × 96–480.
+//    causa de um vizinho que já encostava na partida. As duas regras valem JUNTAS: com o tamanho de partida, um eixo só é saída para um vizinho se o corte desse eixo não ficar abaixo da partida (senão o outro eixo é cortado), e o
+//    vizinho que a nota não tocava na partida nunca é atravessado. É a ÚNICA função com este nome de assunto: `limitarTamanho` de `estica.ts` só prende nos limites de 128–480 × 96–480.
 //  · O DESENHO (`posicoesDesenhadas`): o que NASCE sem gesto (um painel que cresce, uma nota presa ao painel e outra presa à faixa) também não se sobrepõe: depois de resolver a posição de todas as notas, a mais ANTIGA (`criadoEm`,
 //    desempate por `id`) fica onde está e cada mais nova vai para o lugar livre mais perto, pela mesma conta; sem lugar, fica onde está. Nada é gravado: é só onde a nota é desenhada, igual para todas as pessoas. Mover e esticar partem
 //    dessa posição DESENHADA, e os vizinhos também são os desenhados (`caixasDosAdesivos(…, posicoes)`).
@@ -189,25 +190,35 @@ export function posicoesDesenhadas(adesivos: readonly MuralAdesivo[], retangulos
  * O tamanho que o adesivo pode ter ao ser ESTICADO sem encostar nos vizinhos (`outros`): o canto de cima e à esquerda (`canto`) fica parado, e a largura e a altura pedidas (já dentro de 128–480 × 96–480) são cortadas.
  * Cada vizinho que ainda atrapalha deixa duas saídas: parar a largura antes dele, ou parar a altura antes dele; fica a que tira MENOS do que se pediu (empate: a largura). Nunca abaixo dos mínimos: um vizinho que não dá para
  * evitar nem no tamanho mínimo (já sobreposto, ou perto demais) não limita. Devolve inteiros (o servidor só aceita inteiros).
- * `inicial` = o tamanho com que o gesto COMEÇOU: o vizinho que já encostava nele (dado antigo, sobreposto; `jaSobrepoe`) não limita, e o resultado nunca fica menor que a partida (esticar não encolhe, nem por causa dos 0,5 px que o
- * arredondamento da gravação pode ter comido da folga). Sem `inicial` valem só as regras de cima.
+ * `inicial` = o tamanho com que o gesto COMEÇOU. Duas regras valem juntas:
+ *  · o vizinho que já encostava nele (dado antigo, sobreposto; `jaSobrepoe`) não limita, e esticar nunca encolhe a nota por causa de um vizinho: o corte de um eixo nunca fica abaixo do MENOR entre o pedido e a partida;
+ *  · o vizinho que a nota NÃO encostava na partida nunca é atravessado: um eixo cujo corte ficaria abaixo da partida simplesmente não é saída para ele (corta-se o outro eixo, que sempre existe: a partida estava livre do vizinho
+ *    por pelo menos um eixo). O vão gravado de 7,5 a 8 px (`FOLGA_GRAVADA_MIN`, o arredondamento do banco) conta como livre, então o eixo em que a partida estava a 7,5–8 px do vizinho pode parar EXATAMENTE na partida.
+ * Sem `inicial` valem só as regras de cima.
  */
 export function limitarTamanhoPelosVizinhos(canto: Ponto, pedido: TamanhoAdesivo, outros: readonly Caixa[], folga: number = FOLGA_ADESIVOS, inicial?: TamanhoAdesivo): TamanhoAdesivo {
   let largura = pedido.largura, altura = pedido.altura;
   const partida: Caixa | null = inicial ? { x: canto.x, y: canto.y, w: inicial.largura, h: inicial.altura } : null;
+  // o menor tamanho a que um vizinho pode levar cada eixo: o mínimo da tela e, com partida, nunca menos que o menor entre o pedido e a partida (esticar não encolhe)
+  const pisoL = Math.max(ADESIVO_LARGURA_MIN, inicial ? Math.min(pedido.largura, inicial.largura) : 0);
+  const pisoA = Math.max(ADESIVO_ALTURA_MIN, inicial ? Math.min(pedido.altura, inicial.altura) : 0);
+  const folgaGravada = Math.min(folga, FOLGA_GRAVADA_MIN);
+  // O corte de UM eixo: `distancia` = de onde o adesivo começa até onde o vizinho começa nesse eixo. Devolve o maior tamanho que deixa o adesivo todo antes do vizinho (com a folga), ou `null` se esse tamanho fica abaixo
+  // de `piso` (não é saída). Com partida, o vão gravado (7,5 px) também vale, para o eixo em que a partida estava a 7,5–8 px do vizinho parar na partida em vez de encolher.
+  const cortar = (distancia: number, piso: number): number | null => {
+    const cheio = Math.floor(distancia - folga + EPS);
+    if (cheio >= piso) return cheio;
+    const gravado = partida ? Math.floor(distancia - folgaGravada + EPS) : -Infinity;
+    return gravado >= piso ? gravado : null;
+  };
   for (const o of outros) {
     if (partida && jaSobrepoe(partida, o)) continue; // já encostava na partida: a pessoa está aumentando, não criando a sobreposição
     if (!sobrepoe({ x: canto.x, y: canto.y, w: largura, h: altura }, o, folga)) continue;
-    const maxL = Math.floor(o.x - folga - canto.x + EPS); // a largura que deixa o adesivo todo à esquerda do vizinho
-    const maxA = Math.floor(o.y - folga - canto.y + EPS); // a altura que o deixa todo acima dele
-    const podeL = maxL >= ADESIVO_LARGURA_MIN, podeA = maxA >= ADESIVO_ALTURA_MIN;
-    if (!podeL && !podeA) continue; // não dá para evitar este vizinho nem no mínimo: fica como está
-    const tiraL = podeL ? largura - maxL : Infinity, tiraA = podeA ? altura - maxA : Infinity;
-    if (tiraL <= tiraA) largura = maxL; else altura = maxA;
-  }
-  if (inicial) {
-    largura = Math.max(largura, Math.min(pedido.largura, inicial.largura));
-    altura = Math.max(altura, Math.min(pedido.altura, inicial.altura));
+    const cortL = cortar(o.x - canto.x, pisoL); // a largura que deixa o adesivo todo à esquerda do vizinho
+    const cortA = cortar(o.y - canto.y, pisoA); // a altura que o deixa todo acima dele
+    if (cortL === null && cortA === null) continue; // não dá para evitar este vizinho (nem no mínimo, nem sem encolher abaixo da partida): fica como está
+    const tiraL = cortL === null ? Infinity : largura - cortL, tiraA = cortA === null ? Infinity : altura - cortA;
+    if (tiraL <= tiraA) largura = Math.min(largura, cortL as number); else altura = Math.min(altura, cortA as number);
   }
   return limitarTamanho({ largura, altura });
 }

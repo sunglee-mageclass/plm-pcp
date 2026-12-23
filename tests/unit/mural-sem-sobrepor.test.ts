@@ -485,6 +485,78 @@ describe("Mural — adesivos sem sobreposição: esticar para onde encosta no vi
     }
   });
 
+  it("Correção 3: vizinho que a nota NÃO tocava na partida (abaixo e deslocado para a direita) nunca é atravessado ao esticar, mesmo com `inicial`", () => {
+    // nota 176 × 104 em (0, 0); o vizinho começa em (140, 150): 46 px abaixo da partida, então não a toca. Parar a largura (132) seria ficar ABAIXO da partida (176): só a altura pode parar (142).
+    const partida = { largura: 176, altura: 104 };
+    const vizinho = caixa(140, 150, 176, 104);
+    const esperado = [
+      { pedido: { largura: 176, altura: 200 }, saida: { largura: 176, altura: 142 } },
+      { pedido: { largura: 190, altura: 200 }, saida: { largura: 190, altura: 142 } },
+      { pedido: { largura: 176, altura: 300 }, saida: { largura: 176, altura: 142 } },
+      { pedido: { largura: 200, altura: 300 }, saida: { largura: 200, altura: 142 } },
+    ];
+    for (const { pedido, saida } of esperado) {
+      const r = limitarTamanhoPelosVizinhos(canto, pedido, [vizinho], FOLGA_ADESIVOS, partida);
+      expect(r).toEqual(saida);
+      expect(sobrepoe({ x: 0, y: 0, w: r.largura, h: r.altura }, vizinho)).toBe(false);
+    }
+  });
+
+  it("Correção 3: o mesmo vizinho com partidas mais estreitas: a largura só é saída quando o corte (132) não fica abaixo da partida", () => {
+    const viz = caixa(140, 150, 176, 104);
+    // partida de 150 de largura: parar a largura em 132 ficaria abaixo dela: só a altura
+    expect(limitarTamanhoPelosVizinhos(canto, { largura: 300, altura: 300 }, [viz], FOLGA_ADESIVOS, { largura: 150, altura: 104 })).toEqual({ largura: 300, altura: 142 });
+    // partida de 130: a largura PODE parar em 132 (≥ 130), mas tira 168 contra 158 da altura: continua a altura
+    expect(limitarTamanhoPelosVizinhos(canto, { largura: 300, altura: 300 }, [viz], FOLGA_ADESIVOS, { largura: 130, altura: 104 })).toEqual({ largura: 300, altura: 142 });
+    // pedindo pouca largura e muita altura, a largura é a que tira menos (150 − 132 = 18 contra 300 − 142 = 158): para em 132
+    expect(limitarTamanhoPelosVizinhos(canto, { largura: 150, altura: 300 }, [viz], FOLGA_ADESIVOS, { largura: 130, altura: 104 })).toEqual({ largura: 132, altura: 300 });
+  });
+
+  it("Correção 3: com vão gravado de 7,5 a 8 px num eixo, esse eixo para na partida (não encolhe) e o outro eixo pode ser a saída", () => {
+    const partida = { largura: 176, altura: 104 };
+    // vizinho a 7,5 px à direita da partida e 16 px abaixo dela: a largura só pode parar na partida (176: o vão gravado 7,5 conta como livre), a altura para em 112 (≥ 104)
+    const viz = caixa(183.5, 120, 100, 104);
+    expect(limitarTamanhoPelosVizinhos(canto, { largura: 300, altura: 200 }, [viz], FOLGA_ADESIVOS, partida)).toEqual({ largura: 300, altura: 112 });
+    // sem saída pela altura (vizinho encostado embaixo): a largura para NA partida, e o resultado não se sobrepõe pelo critério gravado
+    const colado = caixa(183.5, 104.5, 100, 104);
+    const r = limitarTamanhoPelosVizinhos(canto, { largura: 300, altura: 200 }, [colado], FOLGA_ADESIVOS, partida);
+    expect(r.largura).toBeGreaterThanOrEqual(176);
+    expect(jaSobrepoe({ x: 0, y: 0, w: r.largura, h: r.altura }, colado)).toBe(false);
+  });
+
+  it("Correção 3 (propriedade, 300 sorteios, COM `inicial`): não se sobrepõe a vizinho que a nota não tocava na partida; nunca fica abaixo da partida (nem do pedido); sempre inteiro e dentro de 128–480 × 96–480", () => {
+    let s = 4321;
+    const rnd = (n: number) => { s = (s * 1103515245 + 12345) & 0x7fffffff; return s % n; };
+    let cortou = 0, atravessavaAntes = 0;
+    for (let i = 0; i < 300; i++) {
+      const fracionario = i % 2 === 1;   // metade dos sorteios com vizinhos em décimos de px, para cair nos vãos de 7,5 a 8 px
+      const coord = (min: number, n: number) => (fracionario ? (rnd(n * 10) / 10) : rnd(n)) + min;
+      const outros: Caixa[] = Array.from({ length: 1 + rnd(5) }, () => caixa(coord(-100, 700), coord(-100, 700), 100 + rnd(150), 80 + rnd(120)));
+      const partida = { largura: 128 + rnd(250), altura: 96 + rnd(250) };
+      const pedido = { largura: 128 + rnd(353), altura: 96 + rnd(385) };
+      const r = limitarTamanhoPelosVizinhos(canto, pedido, outros, FOLGA_ADESIVOS, partida);
+      const caixaR: Caixa = { x: 0, y: 0, w: r.largura, h: r.altura };
+      expect(Number.isInteger(r.largura) && Number.isInteger(r.altura)).toBe(true);
+      expect(r.largura).toBeGreaterThanOrEqual(128); expect(r.largura).toBeLessThanOrEqual(480);
+      expect(r.altura).toBeGreaterThanOrEqual(96); expect(r.altura).toBeLessThanOrEqual(480);
+      // (b) esticar não encolhe por causa de vizinho: nunca abaixo do menor entre o pedido e a partida; e nunca acima do pedido
+      expect(r.largura).toBeGreaterThanOrEqual(Math.min(pedido.largura, partida.largura)); expect(r.altura).toBeGreaterThanOrEqual(Math.min(pedido.altura, partida.altura));
+      expect(r.largura).toBeLessThanOrEqual(pedido.largura); expect(r.altura).toBeLessThanOrEqual(pedido.altura);
+      for (const o of outros) {
+        const tocavaNaPartida = jaSobrepoe({ x: 0, y: 0, w: partida.largura, h: partida.altura }, o);
+        // (a) quem a nota NÃO tocava no início do gesto nunca é atravessado
+        if (!tocavaNaPartida) {
+          expect(jaSobrepoe(caixaR, o)).toBe(false);
+          if (jaSobrepoe({ x: 0, y: 0, w: pedido.largura, h: pedido.altura }, o)) atravessavaAntes++;
+        }
+      }
+      if (r.largura !== pedido.largura || r.altura !== pedido.altura) cortou++;
+    }
+    // os sorteios exercitam de verdade o corte (não é uma propriedade vazia)
+    expect(atravessavaAntes).toBeGreaterThan(50);
+    expect(cortou).toBeGreaterThan(50);
+  });
+
   it("vários vizinhos: o resultado não encosta em nenhum (propriedade em 150 sorteios) e é sempre inteiro e dentro de 128–480 × 96–480", () => {
     let s = 987;
     const rnd = (n: number) => { s = (s * 1103515245 + 12345) & 0x7fffffff; return s % n; };
