@@ -19,7 +19,7 @@ export type ColecaoOtbOpt = { id: string; nome: string; mes_id: string | null; a
 
 export function ColecaoCampos({
   draft, setDraftTracked, fl, otbOn, colecoes, orc, subcolecoesOpts, linhas, meses, anos,
-  lancamentos, lancPronto, lancErro, lancRefetch, compartilhadoBloqueado, planBloqueado,
+  lancamentos, lancPronto, lancErro, lancRefetch, compartilhadoBloqueado, planBloqueado, onTrocarLancamento,
 }: {
   draft: Draft;
   setDraftTracked: Dispatch<SetStateAction<Draft>>;
@@ -42,6 +42,8 @@ export function ColecaoCampos({
   compartilhadoBloqueado: boolean;
   /** Fix 2 (item 2): a Coleção em texto livre (sem OTB) era campo só do Planejamento — trava extra SÓ nela. */
   planBloqueado: boolean;
+  /** Task 21: depois de gravar a semana nova no rascunho, o orquestrador acerta a Data de Lançamento (planejada) pela data do lançamento (`criarAoTrocarLancamento`). */
+  onTrocarLancamento?: (semanaNova: string) => void | Promise<void>;
 }) {
   return (
     <fieldset disabled={compartilhadoBloqueado} className="contents">
@@ -81,7 +83,8 @@ export function ColecaoCampos({
       <div className="grid gap-1">
         <Label>Lançamento</Label>
         {/* M2: sem a lista da loja (carregando / 1ª carga com erro) o select NÃO oferece o padrão 1..5 — gravaria um número que a loja removeu */}
-        <Select value={draft.semana || ""} onValueChange={(v) => setDraftTracked((d) => ({ ...d, semana: v }))} disabled={!lancPronto}>
+        {/* Task 21: trocar o Lançamento troca também a Data de Lançamento (planejada) do rascunho, pela data do lançamento novo na coleção (`onTrocarLancamento`; só a troca, nunca um efeito) */}
+        <Select value={draft.semana || ""} onValueChange={(v) => { setDraftTracked((d) => ({ ...d, semana: v })); void onTrocarLancamento?.(v); }} disabled={!lancPronto}>
           <SelectTrigger data-corvo-alvo="lancamento_semana_preenchido"><SelectValue placeholder={lancPronto ? "Selecione…" : "Carregando…"} /></SelectTrigger>
           <SelectContent>
             {opcoesLancamento(lancamentos, draft.semana).map((o) => <SelectItem key={o.id} value={o.id}>{o.nome}</SelectItem>)}

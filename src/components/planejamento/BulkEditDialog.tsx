@@ -18,9 +18,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Checkbox } from "@/components/ui/checkbox";
 import { DateField } from "@/components/shared/DateField";
 import { aplicarDataLancamentoNoPatch, aplicarDataLancamentoRealNoPatch } from "@/lib/lancar";
+import {
+  carregarColecoesParaData, gravarPlano, GravacaoParcialError, lerCardsParaTroca, planejarDatasEmMassa, type ClienteDatas, type PlanoEmMassa,
+} from "@/lib/data-do-lancamento";
 
 type Opt = { id: string; nome: string };
 const NONE = "__keep__"; // "não alterar"
+const TEXTO_DATA_ACOMPANHA = "A data de lançamento (planejada) de cada card passa a ser a data desse lançamento na coleção dele (quem já está nesse lançamento não muda). Para escolher outra data, marque \"Aplicar data de lançamento (planejada)\".";
 
 export function BulkEditDialog({
   ids, otbOn, defaultColecaoId, colecoes, grupos, categorias, sub1, sub2, estilistas, linhas, meses, anos, statusOpts, onClose, onSaved,
@@ -130,12 +134,37 @@ export function BulkEditDialog({
         });
         if (bloqueados.length > 0) throw new RecusaEsperadaError(textoBloqueioCategoriaLote(bloqueados));
       }
-      const { error } = await supabase.from("modelos").update(patch as any).in("id", ids);
-      if (error) throw error;
-      return ids.length;
+      // Task 21 (dono, 23/dez: "a data deve mudar sozinha"): trocar o Lançamento troca a data de lançamento (planejada) DE CADA CARD pela data do lançamento
+      // novo na coleção/subcoleção dele (a mesma regra do Mural). Quem marcou "Aplicar data de lançamento (planejada)" escolheu a data: ela vale. Os cards
+      // são lidos antes (nada é gravado se a leitura falhar); um UPDATE por data (o caso comum é um só). Fora disso, o UPDATE único de sempre.
+      let plano: PlanoEmMassa = { grupos: [{ ids }], acompanharam: 0, semDataNoDestino: 0 };
+      if (patch.semana !== undefined && !aplicarData) {
+        const cliente = supabase as unknown as ClienteDatas;
+        const cards = await lerCardsParaTroca(cliente, ids);
+        const colecaoIds = cards.map((c) => (patch.colecao_id ?? c.colecao_id) as string | null).filter((x): x is string => !!x);
+        const colecaoPorId = await carregarColecoesParaData(cliente, colecaoIds);
+        plano = planejarDatasEmMassa({
+          ids, cards, colecaoPorId,
+          troca: { semana: patch.semana, colecao_id: patch.colecao_id, subcolecao: patch.subcolecao },
+        });
+      }
+      try {
+        await gravarPlano({
+          plano, patch,
+          atualizar: (patch, grupoIds) => supabase.from("modelos").update(patch as any).in("id", grupoIds),
+        });
+      } catch (e) {
+        if (!(e instanceof GravacaoParcialError)) throw e;
+        // as gravações anteriores ficaram: a lista é recarregada e o diálogo continua aberto (repetir é seguro: card que já está no lançamento novo não é tocado)
+        onSaved();
+        throw new RecusaEsperadaError(`Só ${e.gravados} de ${e.total} card(s) foram atualizados; o restante não foi (${mensagemErro(e.causa, "erro ao gravar")}). Confira a lista e aplique de novo nos que faltam.`);
+      }
+      return { n: ids.length, acompanharam: plano.acompanharam, semDataNoDestino: plano.semDataNoDestino };
     },
-    onSuccess: (n) => {
+    onSuccess: ({ n, acompanharam, semDataNoDestino }) => {
       toast.success(`${n} card(s) atualizado(s)`);
+      if (acompanharam > 0) toast.info(`A data de lançamento (planejada) acompanhou o novo lançamento em ${acompanharam} card(s).`);
+      if (semDataNoDestino > 0) toast.warning(`${semDataNoDestino} card(s) ficaram com a data de lançamento (planejada) que já tinham: o lançamento escolhido não tem data cadastrada na coleção deles.`);
       onSaved();
       onClose();
     },
@@ -171,6 +200,8 @@ export function BulkEditDialog({
     aplicarDataReal ? (dataLancReal ? "Data de lançamento real" : "Data de lançamento real (limpar)") : "",
   ].filter(Boolean);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  // Task 21: com o Lançamento trocado e SEM "Aplicar data de lançamento (planejada)", a data de cada card passa a ser a do lançamento novo na coleção dele
+  const dataAcompanha = otbOn && semana !== NONE && !aplicarData;
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
@@ -209,7 +240,10 @@ export function BulkEditDialog({
             {field("Estilista", estilista, setEstilista, estilistas)}
             {field("Linha", linha, setLinha, linhas)}
             {field("Origem", origem, setOrigem, [{ id: "interno", nome: "Interno" }, { id: "revenda", nome: "Revenda" }])}
-            {field("Lançamento", semana, setSemana, lancPronto ? opcoesLancamento(lancamentos) : [] /* M2: sem a lista da loja não oferece o padrão 1..5 */)}
+            <div className="grid gap-1">
+              {field("Lançamento", semana, setSemana, lancPronto ? opcoesLancamento(lancamentos) : [] /* M2: sem a lista da loja não oferece o padrão 1..5 */)}
+              {dataAcompanha && <p className="text-[11px] text-muted-foreground">{TEXTO_DATA_ACOMPANHA}</p>}
+            </div>
             {field("Mês", mes, setMes, meses)}
             {field("Ano", ano, setAno, anos)}
             {field("Status", status, setStatus, statusOpts)}
@@ -261,6 +295,7 @@ export function BulkEditDialog({
             <AlertDialogTitle>Aplicar em {ids.length} card(s)?</AlertDialogTitle>
             <AlertDialogDescription>
               Vai gravar <b>{alterados.join(", ")}</b> em <b>{ids.length}</b> card(s). Os demais campos não mudam.
+              {dataAcompanha && <> {TEXTO_DATA_ACOMPANHA}</>}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
