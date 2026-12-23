@@ -326,6 +326,8 @@ function JanelaEdicao({ titulo, colecaoId, subcolecaoId, doCard, doMural, arranj
   const escondidas = m.rascunho.escondidas.map(fotoDe).filter((f): f is FotoReferencia => f !== null);
   const aExcluir = m.rascunho.remover.map((id) => fotosPorId.get(id)).filter((f): f is FotoReferencia => f !== undefined);
   const grade = m.rascunho.ordem;
+  // a grade some no meio de um arrasto (o servidor trouxe um painel sem fotos): o `DndContext` sai de cena sem avisar fim nem cancelamento; sem isto o Esc ficaria preso e nunca mais fecharia a janela
+  useEffect(() => { if (grade.length === 0) arrastando.current = false; }, [grade.length]);
 
   // SOLTAR ARQUIVOS em QUALQUER ponto da janela. `dragover` e `drop` são sempre cancelados (sem isso o navegador abre o arquivo e a pessoa sai do app, inclusive quando a janela está bloqueada); bloqueada só ignora:
   // salvando = silêncio; limite de 50 fotos novas = `adicionar` mostra o aviso do limite e não põe nada. A caixa tracejada só acende (`sobre`).

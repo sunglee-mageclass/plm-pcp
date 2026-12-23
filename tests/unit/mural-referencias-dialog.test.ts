@@ -613,6 +613,17 @@ describe("M1 — Esc no meio do arrasto por teclado cancela só o arrasto", () =
     expect(onFechar).toHaveBeenCalledTimes(1);
   });
 
+  it("a grade some NO MEIO do arrasto (o servidor trouxe um painel sem fotos): o Esc não fica preso, fecha a janela", async () => {
+    montar(janela(props()));
+    tecla(alca(), "Space");
+    await esperar();
+    expect(alca().getAttribute("aria-pressed")).toBe("true");
+    desenhar(janela(props({ doCard: [], doMural: [], arranjo: null })));   // sem mudança no rascunho: a janela é refeita do estado novo, vazio
+    expect(grade()).toEqual([]);
+    tecla(dialogo()!, "Escape");
+    expect(onFechar).toHaveBeenCalledTimes(1);
+  });
+
   it("soltar o arrasto (Espaço) também libera o Esc para fechar", async () => {
     montar(janela(props()));
     tecla(alca(), "Space");
