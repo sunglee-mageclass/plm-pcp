@@ -57,6 +57,32 @@ describe('Mural — legibilidade do "+ vaga" sobre o fundo do painel (Task 12C, 
     });
   }
 
+  // 23/dez (fix da revisão da Task 11): TODO controle do Mural que fica à vista mas desligado (aria-disabled, o clique precisa chegar para mostrar o aviso) usa o MESMO visual SÓLIDO de token da receita do `BotaoLeitura`
+  // (`docs/design/ui-padroes.md` Q4/Q10: "disabled: bg muted + texto muted-foreground, nunca opacity"), sem `pointer-events-none`. O par do desligado (texto `--muted-foreground` × fundo `--muted`) é o mesmo par do hover conferido acima (≥ 4,5:1 nos dois temas).
+  describe("o desligado é um bloco SÓLIDO de token, nunca `opacity` (6 pontos)", () => {
+    const RECEITA = "aria-disabled:cursor-not-allowed aria-disabled:border-transparent aria-disabled:bg-muted aria-disabled:text-muted-foreground aria-disabled:shadow-none aria-disabled:hover:bg-muted aria-disabled:hover:text-muted-foreground";
+    const PONTOS: Array<[string, number]> = [
+      ["src/components/mural/MuralFila.tsx", 1],
+      ["src/components/mural/MuralBloco.tsx", 1],
+      ["src/components/mural/MuralVagaCartao.tsx", 2],   // a vaga e o "×"
+      ["src/components/mural/MuralPincel.tsx", 1],
+      ["src/components/mural/MuralQuadro.tsx", 1],       // a ferramenta "Adesivo"
+    ];
+    for (const [arquivo, vezes] of PONTOS) {
+      it(`${arquivo.split("/").pop()}: a receita do desligado aparece ${vezes}× e não sobra nenhum \`opacity\` de desligado nem \`pointer-events-none\` (o clique precisa chegar)`, () => {
+        const fonte = ler(arquivo);
+        expect(fonte.split(RECEITA).length - 1, `${arquivo}: receita`).toBe(vezes);
+        // só `aria-disabled:opacity-100` é aceito (o pincel o usa para desfazer o `opacity-40` de repouso)
+        expect(fonte, `${arquivo}: opacity de desligado`).not.toMatch(/aria-disabled:(?:hover:)?opacity-(?!100\b)\d+/);
+        expect(fonte, `${arquivo}: pointer-events`).not.toMatch(/aria-disabled:pointer-events-none/);
+      });
+    }
+
+    it("o pincel desligado perde o `style` inline com a cor do título (um `style` venceria o `text-muted-foreground`)", () => {
+      expect(ler("src/components/mural/MuralPincel.tsx")).toMatch(/style=\{desligado \? undefined : \{ color: COR_DO_PINCEL\[alvo\.alvo\] \}\}/);
+    });
+  });
+
   it("os DOIS botões têm fundo próprio de token (bg-card), texto de token e a borda tracejada mantida — nada de depender do fundo do painel", () => {
     for (const arquivo of ["src/components/mural/MuralFila.tsx", "src/components/mural/MuralBloco.tsx"]) {
       const fonte = ler(arquivo);

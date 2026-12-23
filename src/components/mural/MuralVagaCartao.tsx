@@ -2,6 +2,7 @@
 //  · NÃO leva `data-mural-pega` nem `data-mural-peca`: arrastar sobre a vaga move o quadro (só a PEÇA se arrasta) e o painel lateral da peça nunca procura a vaga.
 //  · Quem abre (23/dez): a vaga de Novidade, a opção Vagas + a BASE (`podeEditar`); a de Repetição, Vagas OU Duplicar (`podeAbrirRepeticao`). Com a opção Vagas e SEM a BASE (`aviso`) a vaga é um botão DESLIGADO (`aria-disabled`) e o clique só mostra o aviso
 //    (a decisão é do anfitrião, `MuralVagasHost`). Sem a opção ela é só para olhar: nada abre, nada exclui, nada avisa.
+//  · O visual do desligado (a vaga e o "×") é o bloco SÓLIDO de token (`aria-disabled:bg-muted` + `text-muted-foreground`, sem borda nem sombra), nunca `opacity` (`docs/design/ui-padroes.md`); as classes ficam LITERAIS no `className` (`mural-vaga-contraste.test.ts` lê o fonte).
 //  · O "×" é só de quem criou a vaga ou do administrador (o servidor confere de novo: `mural_sem_permissao_autor`) e só para quem tem a opção Vagas (desligado, com o aviso, se falta a BASE).
 import { useContext } from "react";
 import { MuralVagasContext } from "@/components/mural/mural-vagas-contexto";
@@ -38,7 +39,7 @@ export function MuralVagaCartao({ vaga }: { vaga: MuralVaga }) {
           title={abreDesligada ? `${dica} — ${aviso}` : `${dica} — clique para criar o card`}
           aria-label={abreDesligada ? `${dica}. ${aviso}` : `${dica}. Clique para criar o card`}
           onClick={() => aoAbrirVaga(vaga)}
-          className={`${MOLDE} hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-disabled:cursor-not-allowed aria-disabled:opacity-60 aria-disabled:hover:bg-card`}
+          className={`${MOLDE} hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-disabled:cursor-not-allowed aria-disabled:border-transparent aria-disabled:bg-muted aria-disabled:text-muted-foreground aria-disabled:shadow-none aria-disabled:hover:bg-muted aria-disabled:hover:text-muted-foreground`}
         >
           {corpo}
         </button>
@@ -53,7 +54,7 @@ export function MuralVagaCartao({ vaga }: { vaga: MuralVaga }) {
           aria-label={excluirDesligado ? `Excluir vaga. ${aviso}` : "Excluir vaga"}
           title={excluirDesligado ? `Excluir vaga — ${aviso}` : "Excluir vaga"}
           onClick={() => aoExcluirVaga(vaga)}
-          className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full border bg-card text-xs font-bold leading-none text-muted-foreground shadow-sm hover:bg-destructive hover:text-destructive-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-disabled:cursor-not-allowed aria-disabled:opacity-60 aria-disabled:hover:bg-card aria-disabled:hover:text-muted-foreground"
+          className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full border bg-card text-xs font-bold leading-none text-muted-foreground shadow-sm hover:bg-destructive hover:text-destructive-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-disabled:cursor-not-allowed aria-disabled:border-transparent aria-disabled:bg-muted aria-disabled:text-muted-foreground aria-disabled:shadow-none aria-disabled:hover:bg-muted aria-disabled:hover:text-muted-foreground"
         >
           ×
         </button>

@@ -42,7 +42,7 @@ function MuralGrupo({ tipo, grupo, semana, blocoChave, mostrarDatas, onAbrirPeca
           aria-disabled={desligada ? true : undefined}
           title={desligada ? `Adicionar uma vaga de outro tecido em ${titulo.toLowerCase()} — ${aviso}` : `Adicionar uma vaga de outro tecido em ${titulo.toLowerCase()}`}
           onClick={() => aoNovaVaga({ ...lugar, artigoId: null })}
-          className="self-start rounded-md border-2 border-dashed border-border bg-card px-2 py-1 text-[11px] font-medium text-muted-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-disabled:cursor-not-allowed aria-disabled:opacity-60 aria-disabled:hover:bg-card"
+          className="self-start rounded-md border-2 border-dashed border-border bg-card px-2 py-1 text-[11px] font-medium text-muted-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-disabled:cursor-not-allowed aria-disabled:border-transparent aria-disabled:bg-muted aria-disabled:text-muted-foreground aria-disabled:shadow-none aria-disabled:hover:bg-muted aria-disabled:hover:text-muted-foreground"
         >
           + vaga em outro tecido
         </button>

@@ -42,7 +42,7 @@ export function MuralFila({ fila, mostrarDatas, onAbrirPeca, novaVaga = null }: 
           aria-disabled={desligada ? true : undefined}
           title={desligada ? `Adicionar uma vaga de ${fila.nome} — ${aviso}` : `Adicionar uma vaga de ${fila.nome}`}
           onClick={() => aoNovaVaga({ ...novaVaga, artigoId })}
-          className="h-7 self-start rounded-md border-2 border-dashed border-border bg-card px-2 text-[11px] font-medium text-muted-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-disabled:cursor-not-allowed aria-disabled:opacity-60 aria-disabled:hover:bg-card"
+          className="h-7 self-start rounded-md border-2 border-dashed border-border bg-card px-2 text-[11px] font-medium text-muted-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-disabled:cursor-not-allowed aria-disabled:border-transparent aria-disabled:bg-muted aria-disabled:text-muted-foreground aria-disabled:shadow-none aria-disabled:hover:bg-muted aria-disabled:hover:text-muted-foreground"
         >
           + vaga
         </button>

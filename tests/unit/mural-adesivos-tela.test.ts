@@ -1652,7 +1652,7 @@ describe("Mural — adesivos: RECOLHER, só para quem recolheu (Task 12R2)", () 
     expect(dialogo()!.textContent).toContain("só quem colou (ou quem administra a loja) edita e exclui.");
     act(() => { botaoDe(dialogo()!, "Voltar")!.click(); });
     clicar(nota("a2")!, 50, 480);
-    expect(dialogo()!.textContent).toContain("Só quem colou (ou quem administra a loja) edita e exclui.");
+    expect(dialogo()!.textContent).toContain("Só quem colou (com a opção “Adesivos”) ou quem administra a loja edita e exclui.");   // leitura: verdadeiro também para o autor SEM a opção
     act(() => { botaoDe(dialogo()!, "Voltar")!.click(); });
     act(() => { botao(BOTAO_ADESIVO)!.click(); });
     clicar(alvo(), 400, 200);
@@ -1969,6 +1969,9 @@ describe("Mural — adesivos: a opção Adesivos e a BASE (23/dez)", () => {
       expect(b.disabled).toBe(false);
       expect(b.getAttribute("title")).toBe(`Adesivo — ${AVISO_FALTA_BASE}`);
       expect(b.className).toContain("aria-disabled:cursor-not-allowed");
+      expect(b.className).toContain("aria-disabled:bg-muted");   // o desligado é SÓLIDO de token, nunca `opacity` (ui-padroes Q10)
+      expect(b.className).toContain("aria-disabled:text-muted-foreground");
+      expect(b.className).not.toMatch(/aria-disabled:opacity/);
       act(() => { b.click(); });
       expect(m.toast.info).toHaveBeenCalledWith(AVISO_FALTA_BASE, { id: "mural-perm" });
       expect(b.getAttribute("aria-pressed")).toBe("false");

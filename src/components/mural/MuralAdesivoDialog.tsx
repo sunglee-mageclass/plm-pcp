@@ -56,7 +56,7 @@ function MuralAdesivoLeitura({ adesivo, aviso, onFechar }: { adesivo: MuralAdesi
         <DialogContent data-mural-adesivo-dialog data-mural-adesivo-leitura>
           <DialogHeader>
             <DialogTitle>{autor}</DialogTitle>
-            <DialogDescription>Anotação do quadro, só para ler. Só quem colou (ou quem administra a loja) edita e exclui.</DialogDescription>
+            <DialogDescription>Anotação do quadro, só para ler. Só quem colou (com a opção “Adesivos”) ou quem administra a loja edita e exclui.</DialogDescription>
           </DialogHeader>
           {aviso && <p role="note" data-mural-adesivo-aviso className="text-sm text-muted-foreground">{aviso}</p>}
           {/* o texto INTEIRO: a janela tem altura limitada e o papel rola (focável, para rolar também pelo teclado) */}

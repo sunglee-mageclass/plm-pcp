@@ -115,7 +115,7 @@ const ConteudoDoQuadro = memo(function ConteudoDoQuadro({ faixas, mostrarDatas, 
 
 /**
  * A ferramenta "Adesivo" da barra: só quem tem a opção Adesivos a recebe. `ligada` = o próximo clique no quadro cola um adesivo.
- * `aviso` (a opção sem a BASE): a ferramenta fica à vista mas DESLIGADA (`aria-disabled`, nunca `disabled`: o clique precisa chegar para mostrar o aviso) e `onAlternar` só mostra o aviso.
+ * `aviso` (a opção sem a BASE): a ferramenta fica à vista mas DESLIGADA (`aria-disabled`, nunca `disabled`: o clique precisa chegar para mostrar o aviso) e `onAlternar` só mostra o aviso. O visual do desligado é o SÓLIDO de token (`bg-muted` + `text-muted-foreground`, sem `pointer-events-none`), nunca `opacity`: `docs/design/ui-padroes.md`.
  */
 type FerramentaAdesivo = { ligada: boolean; aviso: string | null; onAlternar: () => void };
 type BarraProps = {
@@ -160,7 +160,7 @@ function BarraDoQuadro({ zoom, onAproximar, onAfastar, onCaber, telaCheia, onTel
           aria-label="Adesivo: clique no quadro para colar"
           title={adesivo.aviso ? `Adesivo — ${adesivo.aviso}` : "Adesivo: ligue e clique no quadro para colar uma anotação"}
           onClick={adesivo.onAlternar}
-          className={cn(botao, adesivo.ligada && "bg-accent text-accent-foreground", "aria-disabled:cursor-not-allowed aria-disabled:opacity-60 aria-disabled:hover:bg-transparent")}
+          className={cn(botao, adesivo.ligada && "bg-accent text-accent-foreground", "aria-disabled:cursor-not-allowed aria-disabled:border-transparent aria-disabled:bg-muted aria-disabled:text-muted-foreground aria-disabled:shadow-none aria-disabled:hover:bg-muted aria-disabled:hover:text-muted-foreground")}
         >
           <StickyNote aria-hidden />
         </Button>

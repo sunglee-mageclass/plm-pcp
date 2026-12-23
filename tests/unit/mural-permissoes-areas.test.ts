@@ -142,6 +142,8 @@ describe("Mural — a ferramenta Adesivo obedece a opção Adesivos (+ a BASE)",
     expect(b.disabled).toBe(false);   // `aria-disabled`, nunca `disabled`: o clique precisa chegar para mostrar o aviso
     expect(b.getAttribute("title")).toContain(AVISO_FALTA_BASE);
     expect(b.className).toContain("aria-disabled:cursor-not-allowed");
+    expect(b.className).toContain("aria-disabled:bg-muted");   // sólido de token, nunca `opacity` (ui-padroes Q10)
+    expect(b.className).not.toMatch(/aria-disabled:opacity/);
     clicar(b);
     expect(m.toast.info).toHaveBeenCalledTimes(1);
     expect(m.toast.info).toHaveBeenCalledWith(AVISO_FALTA_BASE, { id: "mural-perm" });
@@ -176,6 +178,9 @@ describe("Mural — o pincel da aparência obedece a opção Aparência (+ a BAS
       expect(p.getAttribute("aria-disabled")).toBe("true");
       expect(p.disabled).toBe(false);
       expect(p.getAttribute("title")).toContain(AVISO_FALTA_BASE);
+      expect(p.className).toContain("aria-disabled:bg-muted");
+      expect(p.className).toContain("aria-disabled:text-muted-foreground");
+      expect(p.getAttribute("style")).toBeNull();   // sem a cor inline do título: o `text-muted-foreground` pega
     }
     clicar(pinceis()[0]);
     expect(m.toast.info).toHaveBeenCalledWith(AVISO_FALTA_BASE, { id: "mural-perm" });
@@ -184,7 +189,7 @@ describe("Mural — o pincel da aparência obedece a opção Aparência (+ a BAS
 
   it("COM a opção e a BASE só pelo Desenvolvimento, e a página inteira em 'somente leitura': o pincel abre a janela e ela NÃO fica sob o fieldset desligado", () => {
     pagina(opcaoComBase(CHAVE_APARENCIA), true);
-    for (const p of pinceis()) expect(p.getAttribute("aria-disabled")).toBeNull();
+    for (const p of pinceis()) { expect(p.getAttribute("aria-disabled")).toBeNull(); expect(p.getAttribute("style")).toContain("color"); }   // ligado: a cor do título
     clicar(pinceis()[0]);
     expect(janelaAparencia()).not.toBeNull();
     expect(janelaAparencia()!.closest("fieldset[disabled]")).toBeNull();

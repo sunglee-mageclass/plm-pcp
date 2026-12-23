@@ -857,6 +857,9 @@ describe("Mural — o pincel obedece a opção Aparência do Mural (+ a BASE: ed
     expect(p.disabled).toBe(false);
     expect(p.getAttribute("title")).toBe(`Mudar cores e letra — ${AVISO_FALTA_BASE}`);
     expect(p.className).toContain("aria-disabled:cursor-not-allowed");
+    expect(p.className).toContain("aria-disabled:bg-muted");   // sólido de token, nunca `opacity` (ui-padroes Q10)
+    expect(p.className).not.toMatch(/aria-disabled:opacity-(?!100\b)/);
+    expect(p.getAttribute("style")).toBeNull();                 // sem a cor inline do título: o `text-muted-foreground` pega
     clicar(p);
     await esperar();
     expect(m.toast.info).toHaveBeenCalledWith(AVISO_FALTA_BASE, { id: "mural-perm" });
