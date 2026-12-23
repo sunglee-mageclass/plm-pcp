@@ -11,7 +11,7 @@ import type { Client } from "pg";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { hasDb, ehBancoLocal, withTx, um, semJwt, TENANT_TESTE } from "./db";
+import { hasDb, ehBancoLocal, withTx, um, semJwt, TENANT_TESTE, USER_TESTE } from "./db";
 import { aplicarArquivo } from "./mig-txn";
 import { MURAL_ARQ, aplicaMural, muralViva, semeiaMural, chama, erro, sucesso, CHAVES_MURAL, CHAVE_APROVAR_ANTIGA, type CenaMural, type Res } from "./mural-helpers";
 import { adesivo, criaAdesivo, salvaRef, salvaApar, jDe } from "./mural-adesivos-helpers";
@@ -70,6 +70,7 @@ const PESSOA = {
   opcaoSemVer: "0b0b0b0b-0000-4000-8000-000000942008",
   porPapel: "0b0b0b0b-0000-4000-8000-000000942009",
   porPapelSemVer: "0b0b0b0b-0000-4000-8000-000000942010",
+  vagasBaseSemEditar: "0b0b0b0b-0000-4000-8000-000000942011",
 } as const;
 type Pessoa = keyof typeof PESSOA;
 type Linha = readonly [pagina: string, ver: boolean, editar: boolean];
@@ -89,6 +90,8 @@ const LINHAS: Record<Pessoa, Linha[]> = {
   opcaoSemVer: [[C.mover, true, true]],
   porPapel: [], // sem linha propria: o papel traz `criacao_mural` (ver) + `mover_lancamento`
   porPapelSemVer: [], // sem linha propria: o papel traz SO `mover_lancamento` (nenhuma linha de `criacao_mural`)
+  // so VE o Mural (sem Editar a pagina) + a opcao Vagas + a BASE (Planejamento): tudo de Vagas, menos o Duplicar (que exige EDITAR a pagina do Mural)
+  vagasBaseSemEditar: [[C.pagina, true, false], [C.vagas, true, true], ["criacao_planejamento", true, true]],
 };
 
 type K = CenaMural & Record<Pessoa, string>;
@@ -452,6 +455,34 @@ describe.skipIf(!RODA)("Mural (banco): permissao propria — mover e aprovar sao
     });
   });
 
+  it("soAprovar: depois de aprovar o card MUDOU de verdade em `modelos` (subcolecao, lancamento e data; e a colecao, num pedido para outra colecao); o pedido recusado nao mexe no card", async () => {
+    await cena(async (c, k) => {
+      const lido = async (card: string) =>
+        um<{ colecao_id: string; subcolecao: string | null; semana: string | null; data: string | null }>(c, `SELECT colecao_id, subcolecao, semana, to_char(data_lancamento, 'YYYY-MM-DD') AS data FROM public.modelos WHERE id = $1`, [card]);
+      const nomeDe = async (sub: string) => (await um<{ nome: string }>(c, `SELECT nome FROM public.colecao_subcolecoes WHERE id = $1`, [sub])).nome;
+      const dataB = (await um<{ d: string | null }>(c, `SELECT to_char(public._mural_data_lancamento($1, $2, '2'), 'YYYY-MM-DD') AS d`, [k.colecao, k.subB])).d;
+      const aprova = new Map<string, string>();
+      const c1 = await novoCard(c, k);
+      const c2 = await novoCard(c, k);
+      const c3 = await novoCard(c, k);
+      const antes = { colecao_id: k.colecao, subcolecao: "A", semana: "1", data: "2027-02-18" };
+      for (const card of [c1, c2, c3]) expect(await lido(card), "o card de partida").toEqual(antes);
+      // 3 pedidos de quem so pede (soMover): c1 e c3 para a subcolecao B no lancamento 2, c2 (que sera RECUSADO) idem; c3 para OUTRA colecao
+      aprova.set("c1", sucesso<string>(await pedirDe(c, k.soMover, k, c1, "p1")));
+      aprova.set("c2", sucesso<string>(await pedirDe(c, k.soMover, k, c2, "p2")));
+      aprova.set("c3", sucesso<string>(await chama(c, k.soMover, `SELECT public.mural_pedir_troca($1::uuid,$2::uuid,$3::uuid,$4::text,$5::text) AS id`, [c3, k.colecaoOutra, k.subOutra, "1", "p3"])));
+      // quem so aprova (soAprovar) decide: aprova c1 e c3, recusa c2
+      sucesso(await chama(c, k.soAprovar, `SELECT public.mural_decidir_troca($1::uuid,true,NULL) AS r`, [aprova.get("c1")]));
+      sucesso(await chama(c, k.soAprovar, `SELECT public.mural_decidir_troca($1::uuid,false,'nao agora') AS r`, [aprova.get("c2")]));
+      sucesso(await chama(c, k.soAprovar, `SELECT public.mural_decidir_troca($1::uuid,true,NULL) AS r`, [aprova.get("c3")]));
+      expect(await lido(c1), "aprovado: o card foi para a subcolecao B, lancamento 2").toEqual({ colecao_id: k.colecao, subcolecao: await nomeDe(k.subB), semana: "2", data: dataB ?? antes.data });
+      expect(await lido(c2), "recusado: o card nao se mexeu").toEqual(antes);
+      expect(await lido(c3), "aprovado para outra colecao: a colecao mudou").toEqual({ colecao_id: k.colecaoOutra, subcolecao: await nomeDe(k.subOutra), semana: "1", data: expect.anything() });
+      expect(await pedidoDe(c, aprova.get("c1")!)).toMatchObject({ status: "aprovado", decidido_por: k.soAprovar });
+      expect(await pedidoDe(c, aprova.get("c2")!)).toMatchObject({ status: "recusado", decidido_por: k.soAprovar });
+    });
+  });
+
   it("Auditoria: depois de soMover pedir e soAprovar aprovar, o audit_log tem as 2 linhas, cada uma com o user_id de quem fez", async () => {
     await cena(async (c, k) => {
       const id = sucesso<string>(await pedirDe(c, k.soMover, k, k.card, "auditar"));
@@ -565,6 +596,49 @@ describe.skipIf(!RODA)("Mural (banco): permissao propria — a chave antiga, a o
       // a pessoa da outra loja tem Ver + Editar + mover na LOJA DELA: nao mexe no card desta
       const e = erro(await chama(c, k.outraLoja, `SELECT public.mural_pedir_troca($1::uuid,$2::uuid,$3::uuid,$4::text,$5::text)`, [k.card, k.colecaoOutraLoja, null, null, "x"]));
       expect(e.code).toBe("P0002");
+    });
+  });
+
+  it("super admin (sem NENHUMA linha de permissao do Mural, do Planejamento ou do Desenvolvimento): as 14 funcionam; passa pelo bypass, nao por linha", async () => {
+    await cena(async (c, k) => {
+      await semJwt(c, async () => {
+        await c.query(`UPDATE public.users SET tenant_id = $1 WHERE id = $2`, [T, USER_TESTE]); // fixo na Loja Teste (o `comoUsuario` faz o mesmo)
+        await c.query(`DELETE FROM public.user_permissions WHERE user_id = $1 AND (pagina LIKE 'criacao_mural%' OR pagina IN ('criacao_planejamento', 'criacao_desenvolvimento'))`, [USER_TESTE]);
+      });
+      expect(sucesso<boolean>(await chama(c, USER_TESTE, `SELECT public.is_super_admin() AS s`))).toBe(true);
+      expect((await um<{ n: number }>(c, `SELECT count(*)::int AS n FROM public.user_roles WHERE user_id = $1 AND role = 'super_admin'`, [USER_TESTE])).n).toBe(1);
+      expect((await um<{ n: number }>(c, `SELECT count(*)::int AS n FROM public.user_permissions WHERE user_id = $1 AND pagina LIKE 'criacao_%'`, [USER_TESTE])).n).toBe(0);
+      const a = await alvos(c, k);
+      // as 4 da troca (o `alvos` ja pediu e aprovou como admin)
+      sucesso(await roda(c, USER_TESTE, "mural_pedir_troca", k, a));
+      sucesso(await roda(c, USER_TESTE, "mural_cancelar_troca", k, a));
+      sucesso(await roda(c, USER_TESTE, "mural_confirmar_resultado_troca", k, a));
+      const p = sucesso<string>(await pedirDe(c, USER_TESTE, k, await novoCard(c, k), "x"));
+      expect(sucesso<{ status: string }>(await chama(c, USER_TESTE, `SELECT public.mural_decidir_troca($1::uuid,true,NULL) AS r`, [p])).status).toBe("aprovado");
+      // as 10 sobre os objetos do admin
+      for (const nome of DEZ) expect((await roda(c, USER_TESTE, nome, k, a)).ok, nome).toBe(true);
+      // e nenhuma das 14 foi recusada por falta de linha: ainda nao ha linha nenhuma
+      expect((await um<{ n: number }>(c, `SELECT count(*)::int AS n FROM public.user_permissions WHERE user_id = $1 AND pagina LIKE 'criacao_%'`, [USER_TESTE])).n).toBe(0);
+    });
+  });
+
+  it("Vagas + BASE, mas SO VER o Mural (sem Editar a pagina): cria e exclui vaga, mas o Duplicar (`mural_vaga_concluir`) recusa com 42501 `criacao_mural`; com o Editar da pagina devolvido o MESMO chamado passa", async () => {
+    await cena(async (c, k) => {
+      const a = await alvos(c, k, k.vagasBaseSemEditar); // as vagas dela (as regras "so o autor ou o admin" dos `_core` seguem como estao)
+      // ve o Mural e a BASE/Vagas funcionam: a recusa abaixo nao e por falta do Ver, da opcao nem da BASE
+      expect(sucesso<boolean>(await chama(c, k.vagasBaseSemEditar, `SELECT public.user_can_view('criacao_mural') AS v`))).toBe(true);
+      expect(sucesso<boolean>(await chama(c, k.vagasBaseSemEditar, `SELECT public.user_can_edit('criacao_mural') AS e`))).toBe(false);
+      const nova = sucesso<string>(await roda(c, k.vagasBaseSemEditar, "mural_criar_vaga", k, a));
+      expect(nova).toMatch(/^[0-9a-f-]{36}$/);
+      sucesso(await roda(c, k.vagasBaseSemEditar, "mural_excluir_vaga", k, a));
+      const antes = await retrato(c, k);
+      expect(erro(await roda(c, k.vagasBaseSemEditar, "mural_vaga_concluir", k, a))).toEqual(negou(C.pagina));
+      expect(await retrato(c, k), "a recusa nao concluiu a vaga nem mexeu em card").toEqual(antes);
+      expect(await um(c, `SELECT count(*)::int AS n FROM public.mural_vagas WHERE id = $1`, [a.vagaRep])).toEqual({ n: 1 });
+      // a mesma pessoa, com o Editar da pagina do Mural: o Duplicar passa (a vaga de Repeticao some)
+      await semJwt(c, () => c.query(`UPDATE public.user_permissions SET pode_editar = true WHERE user_id = $1 AND pagina = $2`, [k.vagasBaseSemEditar, C.pagina]));
+      sucesso(await roda(c, k.vagasBaseSemEditar, "mural_vaga_concluir", k, a));
+      expect(await um(c, `SELECT count(*)::int AS n FROM public.mural_vagas WHERE id = $1`, [a.vagaRep])).toEqual({ n: 0 });
     });
   });
 

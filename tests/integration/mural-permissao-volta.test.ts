@@ -199,6 +199,25 @@ describe.skipIf(!RODA)("Mural — o inverso da 992000 (permissao propria)", () =
       expect(SQL_DOWN.trimEnd().endsWith("$pol$;\n\nCOMMIT;")).toBe(true);
       expect(SQL_DOWN).not.toMatch(/^(?!--).*\b(user_permissions|papel_permissoes)\b/m); // so os comentarios do cabecalho os citam
     });
+    it("o `qual` e comparado por IGUALDADE (nenhum LIKE nem filtro por `OR`); a guarda confere o dono das 6 tabelas, o FORCE ROW LEVEL SECURITY e o dono das funcoes DEFINER; as travas das 6 vem ANTES do 1o ALTER, so se houver ALTER a fazer", () => {
+      const semComentario = SQL_DOWN.replace(/--[^\n]*/g, "");
+      const guarda = semComentario.slice(semComentario.indexOf("DO $guarda$"), semComentario.indexOf("$guarda$;"));
+      const pol = semComentario.slice(semComentario.indexOf("DO $pol$"));
+      expect(semComentario).not.toMatch(/\bLIKE\b/i);
+      expect(SQL_DOWN).toContain("'((tenant_id = get_user_tenant_id()) AND ( SELECT user_can_view(''criacao_mural''::text) AS user_can_view))'");
+      expect(SQL_DOWN).toContain("'(tenant_id = get_user_tenant_id())'");
+      expect(guarda).toMatch(/v_antes|v_depois/);
+      for (const palavra of ["relforcerowsecurity", "relowner", "proowner", "prosecdef"]) expect(guarda, palavra).toContain(palavra);
+      expect(guarda).toMatch(/mural_perm_down: FORCE ROW LEVEL SECURITY ligado em public\./);
+      expect(guarda).toMatch(/mural_perm_down: as 6 tabelas do Mural tem donos diferentes/);
+      expect(guarda).toMatch(/mural_perm_down: funcao DEFINER com dono diferente/);
+      const alter = pol.indexOf("ALTER POLICY");
+      const lock = pol.indexOf("LOCK TABLE");
+      expect(lock).toBeGreaterThan(0);
+      expect(lock).toBeLessThan(alter);
+      expect(pol.slice(0, lock)).toMatch(/IF [a-z_]+ IS NOT NULL THEN\s+SET LOCAL lock_timeout = '1s';\s+EXECUTE format\('$/);
+      expect(semComentario.indexOf("SET LOCAL lock_timeout = '1500ms'")).toBeLessThan(semComentario.indexOf("DO $guarda$"));
+    });
     it("os 14 corpos sao os do 68o: sem a chave nova, sem o Ver do Mural, sem comentario, com o portao antigo; cada um fixa o md5 de ANTES e de DEPOIS na guarda", () => {
       for (const w of WRAPPERS) {
         const nome = w.sig.split("(")[0];
@@ -340,6 +359,9 @@ describe.skipIf(!RODA)("Mural — o inverso da 992000 (permissao propria)", () =
         ["ausente", `DROP POLICY mural_adesivos_sel ON public.mural_adesivos`, /^mural_perm_down: policy mural_adesivos_sel ausente/],
         ["de outro texto", `ALTER POLICY mural_aparencia_sel ON public.mural_aparencia USING (true)`, /^mural_perm_down: policy mural_aparencia_sel com texto ou formato inesperado/],
         ["com OR (qual alargado)", `ALTER POLICY mural_referencias_sel ON public.mural_referencias USING (tenant_id = get_user_tenant_id() OR (SELECT public.user_can_view('criacao_mural')))`, /^mural_perm_down: policy mural_referencias_sel com texto ou formato inesperado/],
+        ["com o Ver negado (NOT)", `ALTER POLICY mural_referencias_sel ON public.mural_referencias USING (tenant_id = get_user_tenant_id() AND NOT (SELECT public.user_can_view('criacao_mural')))`, /^mural_perm_down: policy mural_referencias_sel com texto ou formato inesperado/],
+        ["com IS NOT FALSE (um NULL passaria)", `ALTER POLICY mural_referencias_sel ON public.mural_referencias USING (tenant_id = get_user_tenant_id() AND (SELECT public.user_can_view('criacao_mural')) IS NOT FALSE)`, /^mural_perm_down: policy mural_referencias_sel com texto ou formato inesperado/],
+        ["com OR true no fim", `ALTER POLICY mural_referencias_sel ON public.mural_referencias USING (tenant_id = get_user_tenant_id() AND (SELECT public.user_can_view('criacao_mural')) OR true)`, /^mural_perm_down: policy mural_referencias_sel com texto ou formato inesperado/],
       ];
       for (const [, sql, esperado] of casos) {
         await cena(async (c) => {
@@ -347,6 +369,30 @@ describe.skipIf(!RODA)("Mural — o inverso da 992000 (permissao propria)", () =
           const antes = await foto(c);
           expect(await aplica(c, M.down)).toMatch(esperado);
           expect(await foto(c)).toEqual(antes);
+        });
+      }
+    });
+    it("dono das 6 tabelas que nao e um so, FORCE ROW LEVEL SECURITY ou funcao DEFINER que as le com outro dono = recusa; nada muda", async () => {
+      const outroDono = async (c: Client): Promise<string> => {
+        const nome = `zz_dono_${randomUUID().slice(0, 8)}`;
+        await c.query(`CREATE ROLE ${nome} NOLOGIN`);
+        // o nome do papel e dito por extenso: `GRANT ... TO CURRENT_USER` derruba o servidor (SIGSEGV) na copia local com o gancho do Supabase
+        await c.query(`GRANT ${nome} TO postgres WITH SET TRUE`);
+        await c.query(`GRANT CREATE ON SCHEMA public TO ${nome}`);
+        return nome;
+      };
+      const casos: Array<[string, (o: string) => string, RegExp]> = [
+        ["FORCE ROW LEVEL SECURITY", () => `ALTER TABLE public.mural_adesivos FORCE ROW LEVEL SECURITY`, /^mural_perm_down: FORCE ROW LEVEL SECURITY ligado em public\.mural_adesivos/],
+        ["uma das 6 com outro dono", (o) => `ALTER TABLE public.mural_aparencia OWNER TO ${o}`, /^mural_perm_down: as 6 tabelas do Mural tem donos diferentes/],
+        ["um _core que le as tabelas com outro dono", (o) => `ALTER FUNCTION public._mural_decidir_troca_core(uuid,boolean,text) OWNER TO ${o}`, /^mural_perm_down: funcao DEFINER com dono diferente .*_mural_decidir_troca_core/],
+        ["a funcao do gatilho do pedido unico com outro dono", (o) => `ALTER FUNCTION public.fn_mural_pedido_unico() OWNER TO ${o}`, /^mural_perm_down: funcao DEFINER com dono diferente .*fn_mural_pedido_unico/],
+      ];
+      for (const [nome, estraga, esperado] of casos) {
+        await cena(async (c) => {
+          await c.query(estraga(await outroDono(c)));
+          const antes = await foto(c);
+          expect(await aplica(c, M.down), nome).toMatch(esperado);
+          expect(await foto(c), `${nome}: a recusa nao mudou nada`).toEqual(antes);
         });
       }
     });

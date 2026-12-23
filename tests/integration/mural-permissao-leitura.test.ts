@@ -17,6 +17,7 @@ import { aplicarArquivo } from "./mig-txn";
 import { MURAL_ARQ, aplicaMural, muralViva, semeiaMural, chama, erro, sucesso, CHAVES_MURAL, CHAVE_APROVAR_ANTIGA, type CenaMural } from "./mural-helpers";
 import { criaAdesivo, salvaRef, salvaApar, jDe } from "./mural-adesivos-helpers";
 import { UID, criaUsuario, zeraTravas } from "./audg-helpers";
+import { conecta } from "./lacrado-corrida-helpers";
 
 const RODA = hasDb && ehBancoLocal();
 const RAIZ = fileURLToPath(new URL("../../", import.meta.url));
@@ -199,6 +200,46 @@ describe("Mural (banco): leitura exige o Ver do Mural — o texto da migration",
     expect(sql).toContain("HORARIO CALMO");
     expect(sql).toContain("55P03");
     expect(sql).toMatch(/23 tabelas de auth\/storage\/realtime/);
+  });
+
+  it("o `qual` e comparado por IGUALDADE com o texto do 68o ou o da ida (nenhum LIKE, nenhum filtro por `OR`): na guarda, no ALTER e na pos-condicao; a pos-condicao tambem le o `qual` sem o `public.`", () => {
+    const guarda = semComentario.slice(semComentario.indexOf("DO $guarda$"), semComentario.indexOf("$guarda$;"));
+    const pol = semComentario.slice(semComentario.indexOf("DO $pol$"));
+    const ida = "((tenant_id = get_user_tenant_id()) AND ( SELECT user_can_view(''criacao_mural''::text) AS user_can_view))";
+    expect(sql).toContain(`'${ida}'`);
+    expect(sql).toContain("'(tenant_id = get_user_tenant_id())'");
+    // o `qual` nunca passa por LIKE (nem por `NOT LIKE '% OR %'`) em lugar nenhum do arquivo
+    expect(semComentario).not.toMatch(/\bLIKE\b/i);
+    expect(guarda).toMatch(/v_antes|v_depois/);
+    // a pos-condicao normaliza o `public.` como a guarda (senao a igualdade dependeria do search_path de quem aplica)
+    expect(pol).toMatch(/replace\(coalesce\(p\.qual, ''\), 'public\.', ''\)/);
+    // o ALTER so entra quando o `qual` e o do 68o; qualquer outro texto diferente do da ida e recusado ali tambem (defesa em profundidade)
+    expect(pol).toMatch(/ELSIF v IS DISTINCT FROM v_depois THEN/);
+  });
+
+  it("o bloco das policies trava as tabelas ANTES do 1o ALTER (so se houver ALTER a fazer) e tem o proprio lock_timeout, mais curto que o do arquivo", () => {
+    const pol = semComentario.slice(semComentario.indexOf("DO $pol$"));
+    const alter = pol.indexOf("ALTER POLICY");
+    const lock = pol.indexOf("LOCK TABLE");
+    expect(alter).toBeGreaterThan(0);
+    expect(lock).toBeGreaterThan(0);
+    expect(lock).toBeLessThan(alter);
+    // as 6 de uma vez so (uma lista), e so DENTRO do `IF` das pendentes: reaplicar sobre o DEPOIS nao tem ALTER e nao pega trava nenhuma
+    expect(pol).toMatch(/LOCK TABLE %s IN ACCESS EXCLUSIVE MODE/);
+    expect(pol.slice(0, lock)).toMatch(/IF [a-z_]+ IS NOT NULL THEN\s+SET LOCAL lock_timeout = '1s';\s+EXECUTE format\('$/);
+    expect(semComentario).toMatch(/SET LOCAL lock_timeout = '1500ms';/); // o do arquivo inteiro segue o padrao da casa (a 1a trava do arquivo)
+    expect(semComentario.indexOf("SET LOCAL lock_timeout = '1500ms'")).toBeLessThan(semComentario.indexOf("DO $guarda$"));
+  });
+
+  it("a guarda confere o dono das 6 tabelas (um so), o `FORCE ROW LEVEL SECURITY` desligado e o dono das funcoes DEFINER que as leem (e dos gatilhos do pedido)", () => {
+    const guarda = semComentario.slice(semComentario.indexOf("DO $guarda$"), semComentario.indexOf("$guarda$;"));
+    expect(guarda).toContain("relforcerowsecurity");
+    expect(guarda).toContain("relowner");
+    expect(guarda).toContain("proowner");
+    expect(guarda).toContain("prosecdef");
+    expect(guarda).toMatch(/mural_perm: FORCE ROW LEVEL SECURITY ligado em public\./);
+    expect(guarda).toMatch(/mural_perm: as 6 tabelas do Mural tem donos diferentes/);
+    expect(guarda).toMatch(/mural_perm: funcao DEFINER com dono diferente/);
   });
 
   it("a guarda recusa policy de outro texto, policy a mais e policy ausente, ANTES de mexer em qualquer funcao; a pos-condicao confere as 6", () => {
@@ -551,5 +592,142 @@ describe.skipIf(!RODA)("Mural (banco): leitura exige o Ver do Mural — a ida da
         expect(await retrato(c), `${nome}: voltou ao estado de antes`).toEqual(antes);
       }
     });
+  });
+
+  it("recusa, sem mudar NADA, um `qual` que ALARGA a leitura mesmo contendo a loja E o Ver do Mural (OR, NOT, IS NOT FALSE, OR true): a guarda compara o texto EXATO, tanto sobre o 68o quanto com a ida ja aplicada", async () => {
+    const alargados: Array<[string, string]> = [
+      ["OR entre a loja e o Ver (quem ve o Mural leria as linhas de TODAS as lojas)", `tenant_id = get_user_tenant_id() OR (SELECT public.user_can_view('criacao_mural'))`],
+      ["o Ver negado (NOT)", `tenant_id = get_user_tenant_id() AND NOT (SELECT public.user_can_view('criacao_mural'))`],
+      ["IS NOT FALSE (um NULL passaria)", `tenant_id = get_user_tenant_id() AND (SELECT public.user_can_view('criacao_mural')) IS NOT FALSE`],
+      ["OR true no fim", `tenant_id = get_user_tenant_id() AND (SELECT public.user_can_view('criacao_mural')) OR true`],
+    ];
+    for (const comIda of [false, true]) {
+      await withTx(async (c) => {
+        await aplicaMural(c, comIda ? "992000" : "991000");
+        if (comIda) expect(await muralViva(c, "992000"), "a ida ja esta na txn").toBe(true);
+        const base = await retrato(c);
+        for (const [nome, qual] of alargados) {
+          await c.query("SAVEPOINT alarga");
+          await c.query(`ALTER POLICY mural_referencias_sel ON public.mural_referencias USING (${qual})`);
+          const estragado = await retrato(c);
+          expect(estragado.policies, nome).not.toEqual(base.policies);
+          const e = await tenta(c, M.mig);
+          expect(e?.code, `${nome} (ida ja aplicada: ${comIda})`).toBe("P0001");
+          expect(e?.message, nome).toMatch(/^mural_perm: policy mural_referencias_sel com texto ou formato inesperado/);
+          expect(await retrato(c), `${nome}: a recusa nao mudou nada`).toEqual(estragado);
+          await c.query("ROLLBACK TO SAVEPOINT alarga");
+          await c.query("RELEASE SAVEPOINT alarga");
+          expect(await retrato(c), `${nome}: voltou ao estado de antes`).toEqual(base);
+        }
+      });
+    }
+  });
+
+  it("a ida entra pelo texto EXATO: `qual` do 68o ou o da ida terminam sem erro (ja coberto acima) e o texto impresso pela copia e o que a migration fixa", async () => {
+    await withTx(async (c) => {
+      await aplicaMural(c);
+      const vistos = (await c.query(`SELECT DISTINCT replace(p.qual, 'public.', '') AS q FROM pg_policies p WHERE p.schemaname = 'public' AND p.tablename = ANY($1::text[])`, [[...TABELAS]])).rows.map((r) => r.q);
+      expect(vistos).toEqual([QUAL_DEPOIS]);
+      expect(readFileSync(RAIZ + M.mig, "utf8")).toContain(`'${QUAL_DEPOIS.replace(/'/g, "''")}'`);
+    });
+  });
+
+  // ─────────────── o dono das tabelas e das funcoes DEFINER, e o FORCE ROW LEVEL SECURITY ───────────────
+  /** Um papel NOVO (so existe nesta txn) que pode ser dono de tabela e de funcao em `public`. */
+  async function outroDono(c: Client): Promise<string> {
+    const nome = `zz_dono_${randomUUID().slice(0, 8)}`;
+    await c.query(`CREATE ROLE ${nome} NOLOGIN`);
+    // o nome do papel e dito por extenso: `GRANT ... TO CURRENT_USER` derruba o servidor (SIGSEGV) na copia local com o gancho do Supabase
+    await c.query(`GRANT ${nome} TO postgres WITH SET TRUE`);
+    await c.query(`GRANT CREATE ON SCHEMA public TO ${nome}`);
+    return nome;
+  }
+
+  it("recusa, sem mudar NADA, quando o dono das 6 tabelas nao e um so, quando alguma tem FORCE ROW LEVEL SECURITY ou quando uma funcao DEFINER que as le tem outro dono (a policy nova a esconderia)", async () => {
+    await withTx(async (c) => {
+      await aplicaMural(c, "991000");
+      const antes = await retrato(c);
+      const outro = await outroDono(c);
+      const estados: Array<[string, string, RegExp]> = [
+        ["FORCE ROW LEVEL SECURITY em uma das 6", `ALTER TABLE public.mural_pedidos_troca FORCE ROW LEVEL SECURITY`, /^mural_perm: FORCE ROW LEVEL SECURITY ligado em public\.mural_pedidos_troca/],
+        ["uma das 6 com outro dono", `ALTER TABLE public.mural_vagas OWNER TO ${outro}`, /^mural_perm: as 6 tabelas do Mural tem donos diferentes/],
+        ["as 6 com outro dono e as funcoes DEFINER no dono antigo", `DO $x$ DECLARE t text; BEGIN FOREACH t IN ARRAY ARRAY['mural_vagas','mural_adesivos','mural_referencias','mural_referencias_arranjo','mural_aparencia','mural_pedidos_troca'] LOOP EXECUTE format('ALTER TABLE public.%I OWNER TO ${outro}', t); END LOOP; END $x$`, /^mural_perm: funcao DEFINER com dono diferente .*_mural_/],
+        ["um _core que le as tabelas com outro dono", `ALTER FUNCTION public._mural_cancelar_troca_core(uuid) OWNER TO ${outro}`, /^mural_perm: funcao DEFINER com dono diferente .*_mural_cancelar_troca_core/],
+        ["a funcao do gatilho do pedido velho com outro dono", `ALTER FUNCTION public.fn_mural_pedido_velho() OWNER TO ${outro}`, /^mural_perm: funcao DEFINER com dono diferente .*fn_mural_pedido_velho/],
+      ];
+      for (const [nome, estraga, msg] of estados) {
+        await c.query("SAVEPOINT dono");
+        await c.query(estraga);
+        const estragado = await retrato(c);
+        const e = await tenta(c, M.mig);
+        expect(e?.code, nome).toBe("P0001");
+        expect(e?.message, nome).toMatch(msg);
+        expect(await retrato(c), `${nome}: a recusa nao mudou nada`).toEqual(estragado);
+        await c.query("ROLLBACK TO SAVEPOINT dono");
+        await c.query("RELEASE SAVEPOINT dono");
+        expect(await retrato(c), `${nome}: voltou ao estado de antes`).toEqual(antes);
+      }
+      // sem nenhum desses estados a ida entra (o dono e o `postgres` em tudo)
+      expect(await tenta(c, M.mig)).toBeNull();
+      expect(await muralViva(c, "992000")).toBe(true);
+    });
+  });
+
+  // ─────────────── as travas ───────────────
+  it("as travas que o cabecalho declara (medidas): a ida (ou o `_down`, se a ida ja esta na copia) pega AccessExclusive nas 6 tabelas do Mural e nas 23 de auth/storage/realtime, e em nenhuma outra de `public`", async () => {
+    if (process.env.MURAL_TXN) return; // com MURAL_TXN=1 a ida ja entrou na txn pelo gancho: nao ha como medir so a dela
+    await withTx(async (c) => {
+      const arq = (await muralViva(c, "992000")) ? M.down : M.mig;
+      await aplicarArquivo(c, arq);
+      await zeraTravas(c);
+      const r = await c.query(
+        `SELECT ns.nspname, cl.relname FROM pg_locks l JOIN pg_class cl ON cl.oid = l.relation JOIN pg_namespace ns ON ns.oid = cl.relnamespace
+          WHERE l.pid = pg_backend_pid() AND l.mode = 'AccessExclusiveLock' AND l.locktype = 'relation' AND ns.nspname IN ('public', 'auth', 'storage', 'realtime') ORDER BY 1, 2`,
+      );
+      const porEsquema = (e: string) => r.rows.filter((x) => x.nspname === e).map((x) => x.relname);
+      expect(porEsquema("public").sort(), arq).toEqual([...TABELAS].sort());
+      expect(porEsquema("auth")).toHaveLength(16);
+      expect(porEsquema("storage")).toHaveLength(5);
+      expect(porEsquema("realtime")).toHaveLength(2);
+    });
+  });
+
+  it("a espera pelas tabelas do Mural acontece ANTES de a ida prender auth/storage/realtime: com o Mural ocupado por outra conexao, o login (auth) continua passando enquanto a ida espera", async () => {
+    // 3 conexoes reais na copia local, todas SEM commit: A aplica a ida, B segura uma das 6 tabelas, C e o "login" (le auth.users). Nada e gravado; tudo termina em ROLLBACK.
+    const a = await conecta();
+    const b = await conecta();
+    const cc = await conecta();
+    try {
+      // a ida, se a copia ainda e o 68o; o `_down`, se a ida ja esta nela (os dois travam as 6 antes do 1o ALTER)
+      const arq = (await muralViva(cc, "992000")) ? M.down : M.mig;
+      await b.query("BEGIN");
+      await b.query("LOCK TABLE public.mural_adesivos IN ACCESS SHARE MODE"); // basta para a ida (AccessExclusive) esperar
+      await a.query("BEGIN");
+      const pidA = (await a.query("SELECT pg_backend_pid() AS p")).rows[0].p as number;
+      let erroA: unknown = null;
+      const ida = aplicarArquivo(a, arq).catch((e) => {
+        erroA = e;
+      });
+      // espera A ficar parado numa trava (a que B segura)
+      let esperando = false;
+      for (let i = 0; i < 200 && !esperando; i++) {
+        esperando = (await cc.query(`SELECT 1 FROM pg_stat_activity WHERE pid = $1 AND wait_event_type = 'Lock'`, [pidA])).rowCount === 1;
+        if (!esperando) await new Promise((r) => setTimeout(r, 10));
+      }
+      expect(esperando, "a ida tinha de ficar esperando a tabela ocupada").toBe(true);
+      // o "login": ler auth.users pede AccessShare; se a ida ja tivesse prendido as tabelas de auth (AccessExclusive), esta leitura esperaria e estouraria o lock_timeout
+      await cc.query("SET lock_timeout = '300ms'");
+      const login = await cc.query("SELECT count(*)::int AS n FROM auth.users").then((r) => ({ ok: true as const, n: r.rows[0].n }), (e: { code: string }) => ({ ok: false as const, code: e.code }));
+      await b.query("ROLLBACK"); // solta a tabela: a ida segue
+      await ida;
+      expect(login, "o login nao pode esperar pela ida enquanto ela so espera o Mural").toMatchObject({ ok: true });
+      expect(erroA, "com a tabela solta a tempo a ida termina").toBeNull();
+    } finally {
+      await b.query("ROLLBACK").catch(() => {});
+      await a.query("ROLLBACK").catch(() => {});
+      await a.end().catch(() => {});
+      await b.end().catch(() => {});
+      await cc.end().catch(() => {});
+    }
   });
 });
