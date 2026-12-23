@@ -75,6 +75,7 @@ const { MuralAdesivosHost } = await import("@/components/mural/MuralAdesivosHost
 const { MuralTrocaContext } = await import("@/components/mural/mural-troca-contexto");
 const { mensagemErro } = await import("@/lib/erro-mensagem");
 const { ReadOnlyScope } = await import("@/components/RequirePermission");
+const { AVISO_FALTA_BASE } = await import("@/lib/mural/permissoes");
 
 // ── fixtures: uma coleção cadastrada (c1) com a subcoleção s1 (2 lançamentos, 3 peças) e uma coleção só em texto ──
 const COLECAO: MuralColecao = { chave: "id:c1", id: "c1", nome: "FALL 27", tipo: "poder_venda", semanasSoltas: [], datasSoltas: {}, anoMesCadastro: null };
@@ -160,12 +161,12 @@ const pecas = { destinoValido: vi.fn<(k: string, pecaId?: string) => boolean>(),
 const CTX_EDITOR = { pendentes: new Set<string>(), resultados: new Map<string, "aprovado" | "recusado">(), podePedir: true };
 const CTX_LEITOR = { pendentes: new Set<string>(), resultados: new Map<string, "aprovado" | "recusado">(), podePedir: false };
 /** `travado` = a página inteira em "somente leitura" (o `ReadOnlyScope` que `RequirePermission` põe para quem não edita a tela): todo `<button>` de um Dialog fica sob um `fieldset disabled`. */
-type Opcoes = { leitor?: boolean; adesivos?: MuralAdesivo[]; faixas?: typeof FAIXAS; travado?: boolean; todas?: boolean };
+type Opcoes = { leitor?: boolean; adesivos?: MuralAdesivo[]; faixas?: typeof FAIXAS; travado?: boolean; todas?: boolean; aviso?: string | null };
 let qc: QueryClient;
 function arvore(o: Opcoes): ReactElement {
   const props = { estado: "pronto", faixas: o.faixas ?? FAIXAS, mostrarDatas: true, chavePref: CHAVE, pecas: o.leitor ? undefined : pecas, onAbrirPeca: (c: MuralCard) => { aberturas.push(c.id); }, onTentarDeNovo: () => {} };
   const quadro = createElement(MuralQuadro as any, props);
-  const host = createElement(MuralAdesivosHost, { adesivos: o.adesivos ?? [AD1, AD2], podeEditar: !o.leitor, mostraTodasAsColecoes: o.todas }, quadro);
+  const host = createElement(MuralAdesivosHost, { adesivos: o.adesivos ?? [AD1, AD2], podeEditar: !o.leitor, aviso: o.aviso ?? null, mostraTodasAsColecoes: o.todas }, quadro);
   const tudo = createElement(QueryClientProvider, { client: qc }, createElement(MuralTrocaContext.Provider, { value: o.leitor ? CTX_LEITOR : CTX_EDITOR }, host));
   return o.travado ? createElement(ReadOnlyScope, { value: true }, tudo) : tudo;
 }
@@ -1945,5 +1946,107 @@ describe("Mural — adesivos: não se sobrepõem (Task 12R3)", () => {
       ponteiro(alca()!, "pointerup", 520, 250);
       expect(m.redimensionar).toHaveBeenCalledWith({ adesivo: AD_GRANDE, largura: 322, altura: 170 });
     });
+  });
+});
+
+// ── 23/dez: a opção Adesivos (+ a BASE: editar o Planejamento ou o Desenvolvimento). O `MuralPage` decide `podeEditar` (opção + BASE) e `aviso` (a opção sem a BASE); a ligação da página está em `mural-permissoes-areas.test.ts`. ──
+describe("Mural — adesivos: a opção Adesivos e a BASE (23/dez)", () => {
+  it("SEM a opção (podeEditar falso, sem aviso): a ferramenta some; todos VEEM os adesivos e abrem a nota só para ler, sem aviso", () => {
+    montar({ leitor: true });
+    expect(botao(BOTAO_ADESIVO)).toBeNull();
+    expect(nota("a1")).not.toBeNull();
+    clicar(nota("a1")!, 130, 90);   // até o autor, sem a opção, só lê
+    expect(dialogo()!.hasAttribute("data-mural-adesivo-leitura")).toBe(true);
+    expect(dialogo()!.querySelector("[data-mural-adesivo-aviso]")).toBeNull();
+  });
+
+  describe("COM a opção e SEM a BASE (podeEditar falso + aviso)", () => {
+    it("a ferramenta fica à vista e DESLIGADA (aria-disabled, não disabled): o clique mostra o aviso, não liga a colagem e clicar no quadro não abre nada", () => {
+      montar({ leitor: true, aviso: AVISO_FALTA_BASE });
+      const b = botao(BOTAO_ADESIVO)!;
+      expect(b).not.toBeNull();
+      expect(b.getAttribute("aria-disabled")).toBe("true");
+      expect(b.disabled).toBe(false);
+      expect(b.getAttribute("title")).toBe(`Adesivo — ${AVISO_FALTA_BASE}`);
+      expect(b.className).toContain("aria-disabled:cursor-not-allowed");
+      act(() => { b.click(); });
+      expect(m.toast.info).toHaveBeenCalledWith(AVISO_FALTA_BASE, { id: "mural-perm" });
+      expect(b.getAttribute("aria-pressed")).toBe("false");
+      expect(botao("Mover o quadro")!.getAttribute("aria-pressed")).toBe("true");
+      expect(container!.querySelector('[role="status"]')).toBeNull();
+      clicar(alvo(), 400, 200);
+      expect(dialogo()).toBeNull();
+      expect(m.salvar).not.toHaveBeenCalled();
+    });
+
+    it("o autor não arrasta nem estica a própria nota (sem marca de arrasto, sem alça) e a abre só para ler, com o AVISO na janela; a nota de OUTRA pessoa abre sem aviso", () => {
+      montar({ leitor: true, aviso: AVISO_FALTA_BASE });   // u1 é o autor do a1
+      expect(nota("a1")!.getAttribute("data-mural-pega")).toBeNull();
+      expect(container!.querySelectorAll('[data-mural-pega="adesivo-alca"]')).toHaveLength(0);
+      clicar(nota("a1")!, 130, 90);
+      expect(dialogo()!.hasAttribute("data-mural-adesivo-leitura")).toBe(true);
+      expect(dialogo()!.querySelector("[data-mural-adesivo-aviso]")!.textContent).toBe(AVISO_FALTA_BASE);
+      expect(botaoDe(dialogo()!, "Excluir adesivo")).toBeUndefined();
+      act(() => { botaoDe(dialogo()!, "Voltar")!.click(); });
+      clicar(nota("a2")!, 50, 480);
+      expect(dialogo()!.hasAttribute("data-mural-adesivo-leitura")).toBe(true);
+      expect(dialogo()!.querySelector("[data-mural-adesivo-aviso]")).toBeNull();   // o aviso não é sobre a nota dos outros
+    });
+
+    it("o administrador da loja sem a BASE lê QUALQUER nota com o aviso (ele a editaria)", () => {
+      m.auth.user = { id: "u9" }; m.auth.isTenantAdmin = true;
+      montar({ leitor: true, aviso: AVISO_FALTA_BASE });
+      clicar(nota("a2")!, 50, 480);
+      expect(dialogo()!.querySelector("[data-mural-adesivo-aviso]")!.textContent).toBe(AVISO_FALTA_BASE);
+    });
+  });
+
+  describe("COM a opção e a BASE (podeEditar verdadeiro), MESMO sem Editar da página (a página inteira travada em 'somente leitura')", () => {
+    it("a ferramenta cola: o 'Novo adesivo' abre FORA do fieldset desligado e o 'Colar adesivo' grava", async () => {
+      montar({ adesivos: [], travado: true });
+      act(() => { botao(BOTAO_ADESIVO)!.click(); });
+      clicar(alvo(), 400, 200);
+      expect(dialogo()!.textContent).toContain("Novo adesivo");
+      expect(dialogo()!.querySelector("fieldset[disabled]")).toBeNull();
+      expect(dialogo()!.closest("fieldset[disabled]")).toBeNull();
+      digitar(dialogo()!.querySelector("textarea")!, "Com a página travada");
+      act(() => { botaoDe(dialogo()!, "Colar adesivo")!.click(); });
+      await esperar();
+      expect(m.salvar).toHaveBeenCalledTimes(1);
+    });
+
+    it("o autor edita (o 'Editar adesivo' fora do fieldset desligado) e o 'Tem certeza?' do Excluir também (AlertDialog fora da trava)", async () => {
+      montar({ travado: true });
+      clicar(nota("a1")!, 130, 90);
+      expect(dialogo()!.textContent).toContain("Editar adesivo");
+      expect(dialogo()!.querySelector("fieldset[disabled]")).toBeNull();
+      act(() => { botaoDe(dialogo()!, "Excluir adesivo")!.click(); });
+      expect(confirmacao()).not.toBeNull();
+      expect(confirmacao()!.closest("fieldset[disabled]")).toBeNull();
+      expect(confirmacao()!.querySelector("fieldset[disabled]")).toBeNull();
+      act(() => { botaoDe(confirmacao()!, "Excluir adesivo")!.click(); });
+      await esperar();
+      expect(m.excluir).toHaveBeenCalledWith({ adesivoId: "a1" });
+    });
+
+    it("a regra de sempre continua: nota de OUTRA pessoa fica só para ler para quem não é administrador", () => {
+      montar({ travado: true });   // u1 não é o autor do a2
+      expect(nota("a2")!.getAttribute("data-mural-pega")).toBeNull();
+      clicar(nota("a2")!, 50, 480);
+      expect(dialogo()!.hasAttribute("data-mural-adesivo-leitura")).toBe(true);
+      expect(dialogo()!.querySelector("[data-mural-adesivo-aviso]")).toBeNull();
+    });
+  });
+
+  it("a pessoa que PERDE a permissão com a ferramenta ligada deixa de colar na hora (a mira some e o clique no quadro não abre nada)", () => {
+    montar({ adesivos: [] });
+    act(() => { botao(BOTAO_ADESIVO)!.click(); });
+    expect(container!.querySelector('[role="status"]')).not.toBeNull();
+    redesenhar({ adesivos: [], leitor: true, aviso: AVISO_FALTA_BASE });
+    expect(container!.querySelector('[role="status"]')).toBeNull();
+    expect(alvo().className).not.toContain("cursor-crosshair");
+    expect(botao(BOTAO_ADESIVO)!.getAttribute("aria-pressed")).toBe("false");
+    clicar(alvo(), 400, 200);
+    expect(dialogo()).toBeNull();
   });
 });

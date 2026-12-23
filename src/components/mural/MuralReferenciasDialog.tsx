@@ -11,8 +11,9 @@
 //  · SOLTAR ARQUIVOS vale em QUALQUER ponto da janela (o tratamento fica no `DialogContent`; a caixa tracejada é só a dica visual e acende quando se arrasta arquivo por cima de qualquer ponto). Enquanto a janela está aberta, soltar arquivo
 //    em qualquer ponto da tela (o fundo escuro inclusive) nunca faz o navegador abrir o arquivo e sair do app (`useSegurarSoltar`); bloqueada (salvando, ou 50 fotos novas já escolhidas) só ignora, com o aviso do limite.
 //  · ESC no meio do arrasto por teclado só cancela o arrasto (`onEscapeKeyDown`); sem arrasto, fecha como sempre.
-//  · SÓ PARA OLHAR (`useReadOnly()` ou painel sem escopo: `editavel` falso): a mesma grade só com as visíveis, sem arrasto (a célula nem é `useSortable`), sem Esconder/Excluir/Adicionar, sem área de soltar, sem `input[type=file]`, sem as seções
-//    Escondidas/A excluir e sem Salvar. O `fieldset disabled` do `DialogContent` mata `<button>` para o leitor: o Voltar é `BotaoLeitura` (o × fica fora dele). Editor em painel que não tem escopo vê "Cadastre a subcoleção na coleção…".
+//  · QUEM EDITA (23/dez): só quem tem a opção Fotos de referência do Mural + a BASE (editar o Planejamento ou o Desenvolvimento; `useMuralPermissoes().referencias`); a janela que grava vai fora da trava de "somente leitura" da PÁGINA (`ReadOnlyScope value={false}`: o `Dialog` a herdaria e desligaria por cima da opção). Todos que veem o Mural abrem a janela e veem as fotos.
+//  · SÓ PARA OLHAR (sem a opção, ou painel sem escopo: `editavel` falso): a mesma grade só com as visíveis, sem arrasto (a célula nem é `useSortable`), sem Esconder/Excluir/Adicionar, sem área de soltar, sem `input[type=file]`, sem as seções
+//    Escondidas/A excluir e sem Salvar. O `fieldset disabled` do `DialogContent` mata `<button>` para o leitor: o Voltar é `BotaoLeitura` (o × fica fora dele). Editor em painel que não tem escopo vê "Cadastre a subcoleção na coleção…". Quem TEM a opção e NÃO a BASE vê a grade só para olhar com o aviso (`AVISO_FALTA_BASE`) no topo (`data-mural-referencias-aviso`); quem não tem a opção não vê aviso nenhum.
 //  · O contexto do React atravessa o Portal: a grade vai dentro de `MuralRaizContext = undefined` e `MuralFotosLigadasContext = true` (abaixo de 35% de zoom as fotos do quadro não carregam; as da janela sim, e o observador usa a janela do navegador, não a caixa do quadro).
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type HTMLAttributes, type DragEvent as ReactDragEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
@@ -22,7 +23,7 @@ import { ArrowLeft, GripVertical, ImagePlus } from "lucide-react";
 import { toast } from "sonner";
 import { MuralFoto, MuralFotosLigadasContext, MuralRaizContext } from "@/components/mural/MuralFoto";
 import { seloDaFoto } from "@/components/mural/MuralReferencias";
-import { useReadOnly } from "@/components/RequirePermission";
+import { ReadOnlyScope } from "@/components/RequirePermission";
 import { UnsavedChangesGuard, useUnsavedGuard } from "@/components/shared/UnsavedChangesGuard";
 import { UnsavedIndicator } from "@/components/shared/UnsavedIndicator";
 import { BotaoLeitura } from "@/components/shared/leitura-navegavel";
@@ -30,6 +31,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { serializeSnapshot } from "@/hooks/useDirtySnapshot";
 import { useMuralAcoes } from "@/hooks/useMuralAcoes";
+import { useMuralPermissoes } from "@/hooks/useMuralPermissoes";
 import { ehImagemComprimivel } from "@/lib/comprimir-imagem";
 import { mensagemErro, textoFotosRecusadas } from "@/lib/erro-mensagem";
 import {
@@ -156,7 +158,7 @@ function CelulaOrdenavel({ chave, selo, imagem, acao, desabilitada }: Omit<Celul
 
 // ───────────────────────────── só para olhar ─────────────────────────────
 
-function JanelaLeitura({ titulo, doCard, doMural, arranjo, editavelPorEscopo, leitor, onFechar }: Pick<MuralReferenciasDialogProps, "titulo" | "doCard" | "doMural" | "arranjo" | "onFechar"> & { editavelPorEscopo: boolean; leitor: boolean }) {
+function JanelaLeitura({ titulo, doCard, doMural, arranjo, editavelPorEscopo, leitor, aviso, onFechar }: Pick<MuralReferenciasDialogProps, "titulo" | "doCard" | "doMural" | "arranjo" | "onFechar"> & { editavelPorEscopo: boolean; leitor: boolean; aviso: string | null }) {
   // as fotos são sempre as de agora (outra pessoa pode arrumar com a janela aberta): não há rascunho a proteger
   const { visiveis } = useMemo(() => ordenarReferencias(doCard, doMural, arranjo), [doCard, doMural, arranjo]);
   const frase = !leitor && !editavelPorEscopo ? FRASE_SEM_ESCOPO : null;
@@ -169,6 +171,8 @@ function JanelaLeitura({ titulo, doCard, doMural, arranjo, editavelPorEscopo, le
           <DialogDescription>{frase ?? "As fotos de referência deste painel, só para olhar."}</DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-3">
+          {/* a pessoa tem a opção Fotos de referência e falta a BASE: o que falta, no topo (quem nem tem a opção não recebe aviso) */}
+          {aviso && <p role="note" data-mural-referencias-aviso className="rounded-md border bg-muted px-3 py-2 text-sm text-muted-foreground">{aviso}</p>}
           {visiveis.length === 0 ? (
             <p className="rounded-md border border-dashed px-3 py-6 text-center text-sm text-muted-foreground">{SEM_FOTOS}</p>
           ) : (
@@ -469,11 +473,13 @@ function AreaDeAdicionar({ desabilitada, cheia, sobre, onArquivos }: { desabilit
 // ───────────────────────────── a janela ─────────────────────────────
 
 export function MuralReferenciasDialog(props: MuralReferenciasDialogProps) {
-  const leitor = useReadOnly();
+  const { referencias: podeEditar, aviso: { referencias: aviso } } = useMuralPermissoes();
+  const leitor = !podeEditar;
   const { editavel, colecaoId, ...resto } = props;
-  // dois componentes, cada um com os seus hooks: quem só olha (o leitor, ou o painel sem escopo para gravar) não tem rascunho, nem arrasto, nem gravação
+  // dois componentes, cada um com os seus hooks: quem só olha (sem a opção, ou o painel sem escopo para gravar) não tem rascunho, nem arrasto, nem gravação
   if (leitor || !editavel || colecaoId === null) {
-    return <JanelaLeitura titulo={resto.titulo} doCard={resto.doCard} doMural={resto.doMural} arranjo={resto.arranjo} onFechar={resto.onFechar} editavelPorEscopo={editavel && colecaoId !== null} leitor={leitor} />;
+    return <JanelaLeitura titulo={resto.titulo} doCard={resto.doCard} doMural={resto.doMural} arranjo={resto.arranjo} onFechar={resto.onFechar} editavelPorEscopo={editavel && colecaoId !== null} leitor={leitor} aviso={aviso} />;
   }
-  return <JanelaEdicao {...resto} colecaoId={colecaoId} />;
+  // quem grava já foi liberado pela opção + a BASE: a trava de "somente leitura" da página (que o `Dialog` herda) não pode desligar a janela por cima
+  return <ReadOnlyScope value={false}><JanelaEdicao {...resto} colecaoId={colecaoId} /></ReadOnlyScope>;
 }

@@ -5,7 +5,7 @@
 // A caixa (janela + barra) tem o modo TELA CHEIA (`useTelaCheia`): mesma árvore, só a classe muda (`fixed inset-0`), para as ~300 peças não serem refeitas. Em tela cheia a legenda vira um cabeçalho FIXO no alto da caixa (Task 12L): a janela fica com o resto da altura.
 // Abaixo de 35% de zoom as peças não pedem foto (`MuralFotosLigadasContext`; ver `MuralFoto`).
 // A peça aberta no painel lateral ganha `data-selecionada` por um efeito no DOM (a borda azul): passar o id por `ConteudoDoQuadro` redesenharia todas as peças.
-// ADESIVOS (Task 12): uma CAMADA irmã das faixas, dentro do quadro que recebe o zoom (`MuralAdesivosCamada`), e a ferramenta "Adesivo" da barra (só para quem edita o Planejamento): com ela ligada, o clique no quadro abre o diálogo do
+// ADESIVOS (Task 12): uma CAMADA irmã das faixas, dentro do quadro que recebe o zoom (`MuralAdesivosCamada`), e a ferramenta "Adesivo" da barra (só para quem tem a opção Adesivos + a BASE, 23/dez; quem tem a opção e não a BASE a vê desligada, com o aviso; quem não a tem nem a vê): com ela ligada, o clique no quadro abre o diálogo do
 // adesivo novo no lugar do clique (o hook do zoom entrega o clique; ver `AdesivosDoQuadro`). Os dados e os 3 cliques vêm por `MuralAdesivosContext` (o quadro solto, sem Provider, não tem adesivo). Os retângulos dos painéis e das faixas
 // (a âncora de cada adesivo) são medidos só quando o quadro muda (`useRetangulosDoQuadro`), nunca a cada pan/zoom.
 // Os adesivos NUNCA se sobrepõem (Task 12R3; `@/lib/mural/sem-sobrepor`, 8 px de folga, o retângulo cheio do DADO de cada adesivo, recolhido ou não, com o tamanho padrão fixo de 176 × 104 quando não há tamanho guardado): colar e soltar vão para
@@ -37,6 +37,7 @@ import { referenciasDoPainel } from "@/components/mural/MuralReferencias";
 import { MuralReferenciasDialog } from "@/components/mural/MuralReferenciasDialog";
 import { MuralReferenciasContext, type MuralReferenciasNoQuadro } from "@/components/mural/mural-referencias-contexto";
 import { MuralTrocaContext } from "@/components/mural/mural-troca-contexto";
+import { ReadOnlyScope } from "@/components/RequirePermission";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -112,8 +113,11 @@ const ConteudoDoQuadro = memo(function ConteudoDoQuadro({ faixas, mostrarDatas, 
   );
 });
 
-/** A ferramenta "Adesivo" da barra: só quem edita o Planejamento a recebe. `ligada` = o próximo clique no quadro cola um adesivo. */
-type FerramentaAdesivo = { ligada: boolean; onAlternar: () => void };
+/**
+ * A ferramenta "Adesivo" da barra: só quem tem a opção Adesivos a recebe. `ligada` = o próximo clique no quadro cola um adesivo.
+ * `aviso` (a opção sem a BASE): a ferramenta fica à vista mas DESLIGADA (`aria-disabled`, nunca `disabled`: o clique precisa chegar para mostrar o aviso) e `onAlternar` só mostra o aviso.
+ */
+type FerramentaAdesivo = { ligada: boolean; aviso: string | null; onAlternar: () => void };
 type BarraProps = {
   zoom: number; onAproximar: () => void; onAfastar: () => void; onCaber: () => void; telaCheia: boolean; onTelaCheia: () => void; arrastaPeca: boolean;
   adesivo?: FerramentaAdesivo; onMover: () => void;
@@ -152,10 +156,11 @@ function BarraDoQuadro({ zoom, onAproximar, onAfastar, onCaber, telaCheia, onTel
           variant="ghost"
           size="icon"
           aria-pressed={adesivo.ligada}
+          aria-disabled={adesivo.aviso ? true : undefined}
           aria-label="Adesivo: clique no quadro para colar"
-          title="Adesivo: ligue e clique no quadro para colar uma anotação"
+          title={adesivo.aviso ? `Adesivo — ${adesivo.aviso}` : "Adesivo: ligue e clique no quadro para colar uma anotação"}
           onClick={adesivo.onAlternar}
-          className={cn(botao, adesivo.ligada && "bg-accent text-accent-foreground")}
+          className={cn(botao, adesivo.ligada && "bg-accent text-accent-foreground", "aria-disabled:cursor-not-allowed aria-disabled:opacity-60 aria-disabled:hover:bg-transparent")}
         >
           <StickyNote aria-hidden />
         </Button>
@@ -335,7 +340,12 @@ function QuadroComZoom({ faixas, mostrarDatas, onAbrirPeca, chavePref, seleciona
   const desenhadas = useMemo(() => posicoesDesenhadas(adesivos.lista, retangulos, faixas), [adesivos.lista, retangulos, faixas]);
   useEffect(() => { ferramentaRef.current = ferramenta; adesivosRef.current = adesivos; faixasRef.current = faixas; desenhadasRef.current = desenhadas; });
   useEffect(() => { medirRef.current = medir; }, [medir]);
-  const colando = ferramenta === "adesivo";
+  // a ferramenta só vale com a opção Adesivos + a BASE: se a pessoa a perde com ela ligada (a permissão muda ao vivo), o quadro deixa de colar e a mira some
+  const colando = ferramenta === "adesivo" && adesivos.podeEditar;
+  const avisoDoAdesivo = adesivos.aviso;
+  const ferramentaAdesivo: FerramentaAdesivo | undefined = adesivos.podeEditar
+    ? { ligada: colando, aviso: null, onAlternar: () => setFerramenta((f) => (f === "adesivo" ? "mover" : "adesivo")) }
+    : avisoDoAdesivo ? { ligada: false, aviso: avisoDoAdesivo, onAlternar: () => { toast.info(avisoDoAdesivo, { id: "mural-perm" }); } } : undefined;
   const { cheia, alternar: alternarTelaCheia } = useTelaCheia();
   // a janela em ESTADO (não só em ref): as fotos só começam a observar depois que ela existe (`MuralRaizContext` = `null` espera)
   const [raiz, setRaiz] = useState<HTMLDivElement | null>(null);
@@ -404,7 +414,7 @@ function QuadroComZoom({ faixas, mostrarDatas, onAbrirPeca, chavePref, seleciona
           </p>
         )}
         <BarraDoQuadro
-          adesivo={adesivos.podeEditar ? { ligada: colando, onAlternar: () => setFerramenta((f) => (f === "adesivo" ? "mover" : "adesivo")) } : undefined}
+          adesivo={ferramentaAdesivo}
           onMover={() => setFerramenta("mover")}
           arrastaPeca={pecas !== undefined} zoom={vista.zoom} onAproximar={aproximar} onAfastar={afastar} onCaber={caber} telaCheia={cheia} onTelaCheia={alternarTelaCheia} />
       </div>
@@ -422,19 +432,22 @@ function QuadroComZoom({ faixas, mostrarDatas, onAbrirPeca, chavePref, seleciona
           onFechar={fecharReferencias}
         />
       )}
-      {/* a janela de aparência: irmã da janela com zoom (fora do quadro que recebe o `transform`), sem película; só existe aberta, então cada abertura nasce com a aparência de agora */}
+      {/* a janela de aparência: irmã da janela com zoom (fora do quadro que recebe o `transform`), sem película; só existe aberta, então cada abertura nasce com a aparência de agora. Só abre pelo pincel, que só vale com a opção Aparência + a BASE:
+          fora da trava de "somente leitura" da PÁGINA (que o `Dialog` herdaria e desligaria por cima da opção) */}
       {aparenciaDaJanela && tituloDaAparencia !== null && (
-        <MuralAparenciaDialog
-          key={`${aparenciaDaJanela.alvo}:${aparenciaDaJanela.colecaoId}:${aparenciaDaJanela.subcolecaoId ?? ""}`}
-          alvo={aparenciaDaJanela.alvo}
-          colecaoId={aparenciaDaJanela.colecaoId}
-          subcolecaoId={aparenciaDaJanela.subcolecaoId}
-          titulo={tituloDaAparencia}
-          salva={salvaDaJanela}
-          onPrevia={setPrevia}
-          onFechar={fecharAparencia}
-          onSuja={onAparenciaSuja}
-        />
+        <ReadOnlyScope value={false}>
+          <MuralAparenciaDialog
+            key={`${aparenciaDaJanela.alvo}:${aparenciaDaJanela.colecaoId}:${aparenciaDaJanela.subcolecaoId ?? ""}`}
+            alvo={aparenciaDaJanela.alvo}
+            colecaoId={aparenciaDaJanela.colecaoId}
+            subcolecaoId={aparenciaDaJanela.subcolecaoId}
+            titulo={tituloDaAparencia}
+            salva={salvaDaJanela}
+            onPrevia={setPrevia}
+            onFechar={fecharAparencia}
+            onSuja={onAparenciaSuja}
+          />
+        </ReadOnlyScope>
       )}
     </div>
   );

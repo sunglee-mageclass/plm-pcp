@@ -23,6 +23,8 @@ const m = vi.hoisted(() => ({
   comprimir: vi.fn(),
   assinadas: [] as Array<[string | null | undefined, string | undefined]>,
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
+  /** Quem olha (Task 11): `null` = edita tudo; um conjunto = as ÚNICAS chaves que edita (a opção Fotos de referência do Mural + a BASE: editar o Planejamento ou o Desenvolvimento). */
+  perm: { concede: null as Set<string> | null },
 }));
 
 vi.mock("sonner", () => ({ toast: m.toast }));
@@ -34,7 +36,7 @@ vi.mock("@/hooks/useSignedUrl", () => ({
     return path ? `https://assinada/${bucket}/${path}` : null;
   },
 }));
-vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ user: { id: "u1" }, canView: () => true, canEdit: () => true, session: null, loading: false }) }));
+vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ user: { id: "u1" }, canView: () => true, canEdit: (chave: string) => m.perm.concede === null || m.perm.concede.has(chave), session: null, loading: false }) }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc: m.rpc, storage: { from: () => ({ remove: m.remove }) } } }));
 vi.mock("@/lib/storage-tenant", async (orig) => ({ ...(await orig<typeof import("@/lib/storage-tenant")>()), uploadToBucket: m.upload }));
 // o happy-dom não tem canvas: a "redução" vira um arquivo WebP com o mesmo conteúdo
@@ -57,6 +59,7 @@ class IOFalso {
 const { MuralReferenciasDialog } = await import("@/components/mural/MuralReferenciasDialog");
 const { MuralFotosLigadasContext, MuralRaizContext } = await import("@/components/mural/MuralFoto");
 const { ReadOnlyScope } = await import("@/components/RequirePermission");
+const { AVISO_FALTA_BASE, CHAVE_REFERENCIAS } = await import("@/lib/mural/permissoes");
 
 // ───────────────────────── fixtures ─────────────────────────
 const C1 = "loja/c1.jpg", C2 = "loja/c2.jpg", M1 = "loja/mural/col-1/u1.webp";
@@ -73,7 +76,11 @@ const props = (over: Record<string, unknown> = {}) => ({
 let root: Root | null = null;
 let container: HTMLElement | null = null;
 let qc: QueryClient;
-const janela = (p: Record<string, unknown>, leitor = false) => createElement(ReadOnlyScope, { value: leitor }, createElement(MuralReferenciasDialog, p as never));
+/** `leitor` = quem NÃO tem a opção Fotos de referência, com a página inteira em "somente leitura" (o `fieldset disabled` que o `Dialog` herda); `quem` = as únicas chaves que a pessoa edita e `travada` = a trava da página (sobrepõem o `leitor`). */
+const janela = (p: Record<string, unknown>, leitor = false, quem?: { chaves: string[]; travada?: boolean }) => {
+  m.perm.concede = quem ? new Set(quem.chaves) : leitor ? new Set<string>() : null;
+  return createElement(ReadOnlyScope, { value: quem ? quem.travada ?? false : leitor }, createElement(MuralReferenciasDialog, p as never));
+};
 const desenhar = (el: ReactElement) => act(() => { root!.render(createElement(QueryClientProvider, { client: qc }, el)); });
 function montar(el: ReactElement) {
   container = document.createElement("div");
@@ -119,6 +126,7 @@ const urlOriginal = { criar: URL.createObjectURL, revogar: URL.revokeObjectURL }
 beforeEach(() => {
   (globalThis as any).IntersectionObserver = IOFalso;
   m.ordem.length = 0; m.assinadas.length = 0; criadas.length = 0; revogadas.length = 0; previas = 0;
+  m.perm.concede = null;
   for (const f of [m.rpc, m.remove, m.upload, m.comprimir, onFechar, ...Object.values(m.toast)]) f.mockReset();
   m.comprimir.mockImplementation(comoWebp);
   let n = 0;
@@ -937,6 +945,64 @@ describe("só para olhar", () => {
 
   it("o leitor NÃO vê a frase de cadastro (ela é de quem poderia editar)", () => {
     montar(janela(props({ editavel: false }), true));
+    expect(dialogo()!.textContent).not.toContain("Cadastre a subcoleção");
+  });
+});
+
+describe("a opção Fotos de referência do Mural (23/dez): os 3 estados", () => {
+  const avisoDaJanela = () => dialogo()!.querySelector<HTMLElement>("[data-mural-referencias-aviso]");
+
+  it("SEM a opção (e editando o Mural, o Planejamento e o Desenvolvimento): a janela abre só para olhar, sem aviso nenhum", () => {
+    montar(janela(props(), false, { chaves: ["criacao_mural", "criacao_planejamento", "criacao_desenvolvimento"] }));
+    expect(dialogo()!.hasAttribute("data-mural-referencias-leitura")).toBe(true);
+    expect(grade()).toEqual([C1, C2, M1]);
+    expect(avisoDaJanela()).toBeNull();
+    expect(dialogo()!.querySelector('input[type="file"]')).toBeNull();
+    expect(salvar()).toBeNull();
+  });
+
+  it("COM a opção e SEM a BASE: a grade só olha e o AVISO fica no topo do corpo da janela (antes das fotos)", () => {
+    montar(janela(props(), false, { chaves: [CHAVE_REFERENCIAS] }));
+    expect(dialogo()!.hasAttribute("data-mural-referencias-leitura")).toBe(true);
+    expect(avisoDaJanela()!.textContent).toBe(AVISO_FALTA_BASE);
+    expect(avisoDaJanela()!.compareDocumentPosition(dialogo()!.querySelector('[aria-label="Fotos de referência"]')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();   // o aviso vem ANTES da grade
+    expect(grade()).toEqual([C1, C2, M1]);
+    expect(dialogo()!.querySelector('input[type="file"]')).toBeNull();
+    expect(dialogo()!.querySelectorAll('[aria-roledescription="sortable"]')).toHaveLength(0);
+    expect(salvar()).toBeNull();
+    // só olhar também não cala o Voltar
+    clicar(voltar());
+    expect(onFechar).toHaveBeenCalledTimes(1);
+  });
+
+  it("COM a opção e a BASE só pelo Desenvolvimento (sem Editar do Mural nem do Planejamento) e a página em 'somente leitura': a janela EDITA, fora do fieldset desligado", () => {
+    montar(janela(props(), false, { chaves: [CHAVE_REFERENCIAS, "criacao_desenvolvimento"], travada: true }));
+    expect(dialogo()!.hasAttribute("data-mural-referencias-leitura")).toBe(false);
+    expect(avisoDaJanela()).toBeNull();
+    expect(dialogo()!.querySelector("fieldset[disabled]")).toBeNull();
+    expect(dialogo()!.closest("fieldset[disabled]")).toBeNull();
+    expect(dialogo()!.querySelector('input[type="file"]')).not.toBeNull();
+    expect(travado(porTexto("button", "Adicionar fotos")!)).toBe(false);
+    expect(salvar()).not.toBeNull();
+    expect(habilitados()).toContain("Adicionar fotos");
+  });
+
+  it("COM a opção e a BASE só pelo Planejamento: edita igual (a BASE vale por qualquer dos dois)", () => {
+    montar(janela(props(), false, { chaves: [CHAVE_REFERENCIAS, "criacao_planejamento"] }));
+    expect(dialogo()!.hasAttribute("data-mural-referencias-leitura")).toBe(false);
+    expect(salvar()).not.toBeNull();
+  });
+
+  it("COM a opção e a BASE num painel SEM escopo para gravar: lê e diz 'Cadastre a subcoleção…' (e nenhum aviso de BASE)", () => {
+    montar(janela(props({ editavel: false }), false, { chaves: [CHAVE_REFERENCIAS, "criacao_desenvolvimento"] }));
+    expect(dialogo()!.hasAttribute("data-mural-referencias-leitura")).toBe(true);
+    expect(dialogo()!.textContent).toContain("Cadastre a subcoleção na coleção");
+    expect(avisoDaJanela()).toBeNull();
+  });
+
+  it("COM a opção e SEM a BASE num painel sem escopo: o aviso da BASE vale (a pessoa não edita nem num painel com escopo) e a frase de cadastro NÃO aparece (ela é de quem poderia editar)", () => {
+    montar(janela(props({ editavel: false }), false, { chaves: [CHAVE_REFERENCIAS] }));
+    expect(avisoDaJanela()!.textContent).toBe(AVISO_FALTA_BASE);
     expect(dialogo()!.textContent).not.toContain("Cadastre a subcoleção");
   });
 });

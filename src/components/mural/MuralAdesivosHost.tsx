@@ -1,8 +1,10 @@
 // Mural — o ANFITRIÃO dos adesivos (Task 12): dá ao quadro o contexto (`MuralAdesivosContext`: a lista, quem edita e os 3 cliques) e é dono dos diálogos e das gravações, FORA da janela com zoom do quadro (um diálogo ali dentro
 // herdaria o `transform`): "Novo adesivo" / "Editar adesivo" (`MuralAdesivoDialog`), o "Tem certeza?" do excluir e o MOVER (arrastar o adesivo para outro lugar grava na hora, sem diálogo).
 // Cada diálogo só é montado enquanto aberto e guarda só o PEDIDO (o adesivo aberto é pelo id: se outra pessoa o excluir com o diálogo aberto, ele fecha).
-// ABRIR a nota é de qualquer pessoa (revisão da Task 12R, I2): quem pode mexer no adesivo (`podeMexerNoAdesivo`) abre "Editar adesivo"; os outros (o leitor, ou o editor que não é o autor nem administrador) abrem a MESMA janela só para ler (`tipo: "ler"`). Só o
-// "Novo adesivo" exige `podeEditar` (a ferramenta que o cria já é só de quem edita). O `value` do Provider só muda quando a lista (ou a lista dos recolhidos) muda.
+// QUEM EDITA (23/dez): `podeEditar` = a opção Adesivos + a BASE (editar o Planejamento ou o Desenvolvimento), decidido pelo `MuralPage` (`permissoesDoMural().adesivos`); o servidor confere de novo. `aviso` = o que falta (só para quem TEM a opção e não a BASE): a ferramenta "Adesivo" fica à vista, desligada,
+// e o clique mostra o aviso (o quadro decide; aqui ele só vai ao contexto). Os diálogos que GRAVAM (novo, editar, excluir) vão em `ReadOnlyScope value={false}`: quem chega a abri-los já foi liberado por `podeEditar`, e a trava de "somente leitura" da PÁGINA (que o `Dialog` herda) não pode desligá-los por cima.
+// ABRIR a nota é de qualquer pessoa que vê o Mural (revisão da Task 12R, I2): quem pode mexer no adesivo (`podeMexerNoAdesivo`) abre "Editar adesivo"; os outros (quem não tem a opção, ou o editor que não é o autor nem administrador) abrem a MESMA janela só para ler (`tipo: "ler"`). Só o
+// "Novo adesivo" exige `podeEditar` (a ferramenta que o cria já é só de quem a tem). Quem seria dono da nota (o autor ou o administrador) mas falta a BASE lê a nota com o `aviso` na janela. O `value` do Provider só muda quando a lista (ou a lista dos recolhidos) muda.
 // Mover e ESTICAR (Task 12R, a alça de tamanho; `redimensionarAdesivo`): um adesivo por vez (`movendo`, o mesmo para os dois: os dois gravam com o `rev` do adesivo); o cache já recebe o resultado (`useMuralAcoes`), então a nota não pula de volta.
 // Recusa do servidor (não é o autor, versão velha: P0409, adesivo excluído) vira toast em PT, a releitura do quadro é da gravação (`onSettled`) e a nota fica como o servidor a tem.
 // RECOLHER (Task 12R2): a lista dos adesivos que ESTA pessoa recolheu é uma preferência dela (`useUserPref("mural", "adesivos", "recolhidos")`: ids, no banco `user_ui_prefs`, segue a pessoa em qualquer aparelho) e vai ao quadro pelo contexto.
@@ -12,6 +14,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { toast } from "sonner";
 import { MuralAdesivoDialog, type PedidoAdesivo } from "@/components/mural/MuralAdesivoDialog";
 import { MuralAdesivosContext, podeMexerNoAdesivo, type MuralAdesivos } from "@/components/mural/mural-adesivos-contexto";
+import { ReadOnlyScope } from "@/components/RequirePermission";
 import { ConfirmarAcaoDialog, type PedidoConfirmacao } from "@/components/shared/ConfirmarAcaoDialog";
 import { useAuth } from "@/hooks/useAuth";
 import { useMuralAcoes } from "@/hooks/useMuralAcoes";
@@ -57,13 +60,16 @@ const NENHUM_RECOLHIDO: string[] = [];
 
 type Props = {
   adesivos?: readonly MuralAdesivo[];
+  /** A opção Adesivos + a BASE (`permissoesDoMural().adesivos`). */
   podeEditar: boolean;
+  /** O que falta (`permissoesDoMural().aviso.adesivos`): só com a opção Adesivos e sem a BASE. Sem ele (padrão) a pessoa nem tem a opção e a ferramenta some. */
+  aviso?: string | null;
   /** O quadro mostra TODAS as coleções (nada marcado no filtro): só então a lista de adesivos é a de todos e um id recolhido que não está nela é de adesivo excluído. Sem isto (padrão) a lista dos recolhidos não é limpa. */
   mostraTodasAsColecoes?: boolean;
   children: ReactNode;
 };
 
-export function MuralAdesivosHost({ adesivos: adesivosRecebidos, podeEditar, mostraTodasAsColecoes = false, children }: Props) {
+export function MuralAdesivosHost({ adesivos: adesivosRecebidos, podeEditar, aviso = null, mostraTodasAsColecoes = false, children }: Props) {
   const adesivos = adesivosRecebidos ?? SEM_ADESIVOS; // leitura que ainda não trouxe a lista (ou testes com a leitura simulada): quadro sem adesivos, nunca erro
   const { user, isTenantAdmin, isSuperAdmin } = useAuth();
   const acoes = useMuralAcoes();
@@ -116,22 +122,26 @@ export function MuralAdesivosHost({ adesivos: adesivosRecebidos, podeEditar, mos
   }, [redimensionar]);
 
   const valor = useMemo<MuralAdesivos>(
-    () => ({ lista: adesivos, podeEditar, usuarioId, ehAdmin, aoNovo, aoAbrir, aoMover, aoRedimensionar, recolhidos, aoRecolher }),
-    [adesivos, podeEditar, usuarioId, ehAdmin, aoNovo, aoAbrir, aoMover, aoRedimensionar, recolhidos, aoRecolher],
+    () => ({ lista: adesivos, podeEditar, aviso, usuarioId, ehAdmin, aoNovo, aoAbrir, aoMover, aoRedimensionar, recolhidos, aoRecolher }),
+    [adesivos, podeEditar, aviso, usuarioId, ehAdmin, aoNovo, aoAbrir, aoMover, aoRedimensionar, recolhidos, aoRecolher],
   );
 
   const aberto = abertoId ? adesivos.find((a) => a.id === abertoId) ?? null : null;
   const pedido: PedidoAdesivo | null = novo && podeEditar
     ? { tipo: "novo", lugar: novo }
     : aberto ? { tipo: podeMexerNoAdesivo({ podeEditar, usuarioId, ehAdmin }, aberto) ? "editar" : "ler", adesivo: aberto } : null;
+  // a nota que a pessoa editaria (é o autor, ou administra a loja) mas não pode por falta da BASE: a janela de leitura diz o que falta (a de outra pessoa não: o aviso não é sobre ela)
+  const avisoDaLeitura = pedido?.tipo === "ler" && aviso && (ehAdmin || (usuarioId !== null && pedido.adesivo.autorId === usuarioId)) ? aviso : null;
   const fecharDialogo = useCallback(() => { setNovo(null); setAbertoId(null); }, []);
   const fecharExcluir = useCallback(() => setParaExcluir(null), []);
   return (
     <MuralAdesivosContext.Provider value={valor}>
       {children}
       {/* a `key` refaz o formulário quando o pedido muda de adesivo ou de tipo (nunca mostra o texto de um no outro, nem a leitura vira edição com o estado da outra) */}
-      {pedido && <MuralAdesivoDialog key={pedido.tipo === "novo" ? "novo" : `${pedido.tipo}-${pedido.adesivo.id}`} pedido={pedido} onFechar={fecharDialogo} onExcluir={setParaExcluir} />}
-      {paraExcluir && <ExcluirAdesivoConfirmar adesivo={paraExcluir} onFechar={fecharExcluir} onExcluido={() => { setParaExcluir(null); fecharDialogo(); }} />}
+      <ReadOnlyScope value={false}>
+        {pedido && <MuralAdesivoDialog key={pedido.tipo === "novo" ? "novo" : `${pedido.tipo}-${pedido.adesivo.id}`} pedido={pedido} aviso={avisoDaLeitura} onFechar={fecharDialogo} onExcluir={setParaExcluir} />}
+        {paraExcluir && <ExcluirAdesivoConfirmar adesivo={paraExcluir} onFechar={fecharExcluir} onExcluido={() => { setParaExcluir(null); fecharDialogo(); }} />}
+      </ReadOnlyScope>
     </MuralAdesivosContext.Provider>
   );
 }

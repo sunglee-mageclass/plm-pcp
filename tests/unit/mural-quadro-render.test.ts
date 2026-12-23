@@ -23,6 +23,8 @@ const m = vi.hoisted(() => ({
   chamadasDados: [] as Array<[unknown, boolean, unknown]>,
   colecoes: { opcoes: null as unknown, carregando: false, erro: false, tentarDeNovo: () => {} },
   pref: { valor: [] as string[], gravacoes: [] as string[][], chamadas: [] as string[][] },
+  /** Quem olha: `null` = edita tudo; um conjunto = as ÚNICAS chaves que edita (a opção Fotos de referência do Mural + a BASE, e assim por diante; Task 11). */
+  perm: { concede: null as Set<string> | null },
 }));
 
 vi.mock("@/hooks/useSignedUrl", () => ({
@@ -41,7 +43,7 @@ vi.mock("@/hooks/useMuralPedidos", () => ({ useMuralPedidos: () => ({ itens: und
 vi.mock("@/hooks/useUiPrefs", () => ({
   useUserPref: (tipo: string, tela: string, chave: string) => { m.pref.chamadas.push([tipo, tela, chave]); return [m.pref.valor, (v: string[]) => { m.pref.gravacoes.push(v); }]; },
 }));
-vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ user: { id: "u1" }, canView: () => true, canEdit: () => true, session: null, loading: false }) }));
+vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ user: { id: "u1" }, canView: () => true, canEdit: (chave: string) => m.perm.concede === null || m.perm.concede.has(chave), session: null, loading: false }) }));
 vi.mock("@/hooks/useActiveTenantId", () => ({
   useActiveTenant: () => ({ tenantId: "loja-1", resolvido: true, erro: false, tentando: false, tentarDeNovo: () => {} }),
 }));
@@ -125,6 +127,7 @@ beforeEach(() => {
   io.modo = "imediato"; io.instancias.length = 0;
   m.assinadas.length = 0; m.chamadasDados.length = 0; m.pref.gravacoes.length = 0; m.pref.chamadas.length = 0;
   m.pref.valor = ["id:c1"];
+  m.perm.concede = null;
   Object.assign(m.colecoes, { opcoes: [COLECAO], carregando: false, erro: false, tentarDeNovo: () => {} });
   Object.assign(m.dados, { faixas: [], entrada: null, carregando: false, erro: false, tentarDeNovo: () => {}, referencias: [], arranjos: [], aparencias: [] });
 });
@@ -1042,10 +1045,11 @@ describe("Mural — fotos de referência do painel: subidas, ordem, escondidas e
     expect(Array.from(janela()!.querySelectorAll("[data-mural-ref-celula]"))).toHaveLength(1);
   });
 
-  it("o leitor abre a janela só para olhar: as visíveis, sem arrastar, sem adicionar, sem Salvar", () => {
+  it("quem não tem a opção Fotos de referência abre a janela só para olhar: as visíveis, sem arrastar, sem adicionar, sem Salvar (mesmo editando o Planejamento e o Mural)", () => {
     carregou(entrada([cardComFotos("loja/r1.jpg", "loja/r2.jpg")]));
     Object.assign(m.dados, { referencias: [], arranjos: [arranjo({ escondidas: ["loja/r2.jpg"] })] });
-    montar(createElement(ReadOnlyScope, { value: true }, createElement(MuralPage, { aba: "quadro", onAba: () => {} })));
+    m.perm.concede = new Set(["criacao_mural", "criacao_planejamento", "criacao_desenvolvimento"]);   // tudo menos a opção `criacao_mural:referencias`
+    montar(createElement(ReadOnlyScope, { value: false }, createElement(MuralPage, { aba: "quadro", onAba: () => {} })));
     act(() => { areaDe("Fall 1").click(); });
     expect(janela()).not.toBeNull();
     expect(janela()!.hasAttribute("data-mural-referencias-leitura")).toBe(true);

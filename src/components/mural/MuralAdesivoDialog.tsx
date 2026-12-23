@@ -6,9 +6,10 @@
 //  · Montagem condicional (o `Host` só monta enquanto há pedido): cada abertura nasce com o formulário do adesivo de agora. Clique duplo salva UMA vez só (`emVoo`). Enquanto vai, Esc e clique fora não fecham.
 //  · Regra do projeto (`docs/regras/ui-edicao.md`; Task 12R, M8): o rodapé é Voltar (esquerda) · Excluir adesivo · Salvar (direita) e há guarda de "alterações não salvas" (`useUnsavedGuard` + `UnsavedChangesGuard`): Voltar, o ×, o Esc e o clique fora
 //    com o texto ou a cor mudados perguntam "Descartar alterações?" antes de largar o que foi escrito. O "Novo adesivo" segue Dialog e segue a mesma regra (Voltar · Colar adesivo). Gravar com sucesso e o conflito de versão fecham sem perguntar.
-//  · SÓ LEITURA (revisão da Task 12R, I2): quem não pode mexer no adesivo (o leitor, ou o editor que não é o autor nem administrador) também abre a nota, e vê esta MESMA janela sem nada editável (`tipo: "ler"`, `MuralAdesivoLeitura`): o nome
+//  · SÓ LEITURA (revisão da Task 12R, I2): quem não pode mexer no adesivo (quem não tem a opção Adesivos, ou o editor que não é o autor nem administrador) também abre a nota, e vê esta MESMA janela sem nada editável (`tipo: "ler"`, `MuralAdesivoLeitura`): o nome
 //    de quem criou no título, o texto INTEIRO (rolável, sem corte) no papel da cor do adesivo e o nome da cor; o rodapé é só "Voltar". Não há alteração a perder, então Voltar, ×, Esc e clique fora fecham sem perguntar. O adesivo é sempre o da leitura de agora
 //    (quem o editou por fora aparece; se for excluído, a janela fecha). A janela só LÊ e não herda a trava de "somente leitura" da página (`ReadOnlyScope value={false}`): o `DialogContent` põe os botões sob um `fieldset disabled` e o Voltar morreria.
+//    Quem seria dono da nota (o autor, ou o administrador) mas tem a opção SEM a BASE (editar o Planejamento ou o Desenvolvimento) lê a nota com o aviso do que falta no alto (`aviso`, `data-mural-adesivo-aviso`); a nota de outra pessoa não leva aviso.
 import { useRef, useState, type ClipboardEvent } from "react";
 import { ArrowLeft, Check } from "lucide-react";
 import { toast } from "sonner";
@@ -37,14 +38,15 @@ const ehConflito = (e: unknown): boolean => ["P0409", "P0002"].includes((e as { 
 
 type DialogProps = { pedido: PedidoAdesivo; onFechar: () => void; onExcluir: (adesivo: MuralAdesivo) => void };
 
-export function MuralAdesivoDialog({ pedido, onFechar, onExcluir }: DialogProps) {
+/** `aviso` (só na leitura): o que falta à pessoa que seria dona desta nota (é o autor ou administra a loja) e não pode editar por falta da BASE (`AVISO_FALTA_BASE`); `null` = nada a dizer. */
+export function MuralAdesivoDialog({ pedido, onFechar, onExcluir, aviso = null }: DialogProps & { aviso?: string | null }) {
   // dois componentes, cada um com os seus hooks: o formulário (novo/editar) e a leitura (sem estado, sem gravação, sem guarda). O `Host` troca a `key` quando o tipo muda, então nunca um vira o outro com estado.
-  if (pedido.tipo === "ler") return <MuralAdesivoLeitura adesivo={pedido.adesivo} onFechar={onFechar} />;
+  if (pedido.tipo === "ler") return <MuralAdesivoLeitura adesivo={pedido.adesivo} aviso={aviso} onFechar={onFechar} />;
   return <MuralAdesivoFormulario pedido={pedido} onFechar={onFechar} onExcluir={onExcluir} />;
 }
 
 /** A janela SÓ PARA LER do adesivo de outra pessoa (ou de quem só lê o Planejamento): título = o nome de quem criou, o texto inteiro no papel da cor, e só "Voltar". */
-function MuralAdesivoLeitura({ adesivo, onFechar }: { adesivo: MuralAdesivo; onFechar: () => void }) {
+function MuralAdesivoLeitura({ adesivo, aviso, onFechar }: { adesivo: MuralAdesivo; aviso: string | null; onFechar: () => void }) {
   const autor = adesivo.autorNome?.trim() || NOME_SEM_AUTOR;
   const cor = MURAL_ADESIVO_COR[adesivo.cor];
   return (
@@ -56,6 +58,7 @@ function MuralAdesivoLeitura({ adesivo, onFechar }: { adesivo: MuralAdesivo; onF
             <DialogTitle>{autor}</DialogTitle>
             <DialogDescription>Anotação do quadro, só para ler. Só quem colou (ou quem administra a loja) edita e exclui.</DialogDescription>
           </DialogHeader>
+          {aviso && <p role="note" data-mural-adesivo-aviso className="text-sm text-muted-foreground">{aviso}</p>}
           {/* o texto INTEIRO: a janela tem altura limitada e o papel rola (focável, para rolar também pelo teclado) */}
           <div
             data-mural-adesivo-papel

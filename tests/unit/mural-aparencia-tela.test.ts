@@ -20,6 +20,8 @@ vi.mock("@/hooks/useCursoresAoVivo", () => ({ useCursoresAoVivo: () => ({ cursor
 const m = vi.hoisted(() => ({
   rpc: vi.fn(),
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
+  /** Quem olha (Task 11): `null` = edita tudo; um conjunto = as ÚNICAS chaves que edita (a opção Aparência do Mural + a BASE: editar o Planejamento ou o Desenvolvimento). */
+  perm: { concede: null as Set<string> | null },
 }));
 
 vi.mock("sonner", () => ({ toast: m.toast }));
@@ -27,7 +29,7 @@ vi.mock("sonner", () => ({ toast: m.toast }));
 vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<typeof import("@tanstack/react-router")>()), useBlocker: () => ({ status: "idle" }) }));
 vi.mock("@/hooks/useSignedUrl", () => ({ useSignedUrl: (path: string | null | undefined, bucket?: string) => (path ? `https://assinada/${bucket}/${path}` : null) }));
 vi.mock("@/hooks/useUiPrefs", () => ({ useUserPref: (_s: string, _t: string, _k: string, initial: string[]) => [initial, () => {}] }));
-vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ user: { id: "u1" }, isTenantAdmin: false, isSuperAdmin: false, canView: () => true, canEdit: () => true, session: null, loading: false }) }));
+vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ user: { id: "u1" }, isTenantAdmin: false, isSuperAdmin: false, canView: () => true, canEdit: (chave: string) => m.perm.concede === null || m.perm.concede.has(chave), session: null, loading: false }) }));
 vi.mock("@/hooks/useActiveTenantId", () => ({ useActiveTenant: () => ({ tenantId: "loja-1", resolvido: true, erro: false, tentando: false, tentarDeNovo: () => {} }) }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc: m.rpc, from: vi.fn(), storage: { from: () => ({ remove: vi.fn() }) } } }));
 
@@ -40,6 +42,7 @@ class IOFalso {
 
 const { MuralQuadro } = await import("@/components/mural/MuralQuadro");
 const { ReadOnlyScope } = await import("@/components/RequirePermission");
+const { AVISO_FALTA_BASE, CHAVE_APARENCIA, CHAVE_MURAL } = await import("@/lib/mural/permissoes");
 
 // ───────────────────────── fixtures ─────────────────────────
 const U_COL = "c0a00001-0000-4000-8000-000000000001";
@@ -87,14 +90,17 @@ function Tela({ faixas }: { faixas: FaixaMural[] }) {
   });
   return createElement(MuralQuadro as any, { estado: "pronto", faixas, mostrarDatas: true, chavePref: "vista:teste", aparencias: q.data, onTentarDeNovo: () => {} });
 }
-const arvore = (faixas: FaixaMural[], leitor: boolean): ReactElement =>
-  createElement(QueryClientProvider, { client: qc }, createElement(ReadOnlyScope, { value: leitor }, createElement(Tela, { faixas })));
-async function montar(opcoes: { leitor?: boolean; faixas?: FaixaMural[] } = {}) {
+/** `travada` = a página inteira em "somente leitura" (o `ReadOnlyScope` que `RequirePermission` põe para quem não edita a tela): a opção Aparência + a BASE funcionam MESMO assim. */
+const arvore = (faixas: FaixaMural[], travada: boolean): ReactElement =>
+  createElement(QueryClientProvider, { client: qc }, createElement(ReadOnlyScope, { value: travada }, createElement(Tela, { faixas })));
+/** `leitor` = quem NÃO tem a opção Aparência (mesmo editando o Planejamento, o Desenvolvimento e o Mural); `chaves` = as únicas chaves que a pessoa edita. */
+async function montar(opcoes: { leitor?: boolean; faixas?: FaixaMural[]; chaves?: string[]; travada?: boolean } = {}) {
+  m.perm.concede = opcoes.chaves ? new Set(opcoes.chaves) : opcoes.leitor ? new Set([CHAVE_MURAL, "criacao_planejamento", "criacao_desenvolvimento"]) : null;
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
   qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  act(() => { root!.render(arvore(opcoes.faixas ?? FAIXAS, opcoes.leitor ?? false)); });
+  act(() => { root!.render(arvore(opcoes.faixas ?? FAIXAS, opcoes.travada ?? false)); });
   await esperar();
 }
 const redesenhar = (faixas: FaixaMural[]) => act(() => { root!.render(arvore(faixas, false)); });
@@ -131,6 +137,7 @@ const chamadas = (nome: string) => m.rpc.mock.calls.filter((c) => c[0] === nome)
 beforeEach(() => {
   (globalThis as any).IntersectionObserver = IOFalso;
   servidor.aparencias = [];
+  m.perm.concede = null;
   leitura.n = 0; leitura.porta = null;
   m.rpc.mockReset();
   for (const f of Object.values(m.toast)) f.mockReset();
@@ -183,7 +190,7 @@ describe("Mural — o pincel da aparência", () => {
     expect(pincel("FALL 27")!.closest("section")?.querySelector("h2")?.textContent).toBe("FALL 27");
   });
 
-  it("leitor: nenhum [data-mural-pincel] no quadro", async () => {
+  it("quem não tem a opção Aparência: nenhum [data-mural-pincel] no quadro", async () => {
     await montar({ leitor: true });
     expect(container!.querySelectorAll("[data-mural-pincel]")).toHaveLength(0);
     // o quadro continua com as marcas dos alvos (a aparência já gravada é vista por todos)
@@ -830,5 +837,43 @@ describe("Mural — conflito de versão, outros erros e o dado novo com a janela
     expect(estilo()).toContain(`[data-mural-ap="faixa:${U_COL}"]{--mural-faixa-fundo:#f5efe6;--mural-faixa-titulo-cor:#1a1a1a}`);
     expect(container!.querySelectorAll("[data-mural-pincel]")).toHaveLength(0);
     expect(janela()).toBeNull();
+  });
+});
+
+// ───────────────────────── a opção Aparência (23/dez): os 3 estados ─────────────────────────
+describe("Mural — o pincel obedece a opção Aparência do Mural (+ a BASE: editar o Planejamento ou o Desenvolvimento)", () => {
+  it("SEM a opção: nenhum pincel, mesmo editando o Mural, o Planejamento e o Desenvolvimento; a aparência gravada aparece a todos", async () => {
+    servidor.aparencias = [ap("faixa", null, { corFundo: "#f5efe6", corTitulo: "#1a1a1a", rev: 1 })];
+    await montar({ leitor: true });
+    expect(pinceis()).toEqual([]);
+    expect(estilo()).toContain(`[data-mural-ap="faixa:${U_COL}"]{--mural-faixa-fundo:#f5efe6;--mural-faixa-titulo-cor:#1a1a1a}`);
+  });
+
+  it("COM a opção e SEM a BASE: o pincel fica à vista e DESLIGADO (aria-disabled, não disabled), com o aviso na dica; o clique avisa e nenhuma janela abre", async () => {
+    await montar({ chaves: [CHAVE_APARENCIA] });
+    expect(pinceis()).toHaveLength(4);
+    const p = pincel("Fall 1")!;
+    expect(p.getAttribute("aria-disabled")).toBe("true");
+    expect(p.disabled).toBe(false);
+    expect(p.getAttribute("title")).toBe(`Mudar cores e letra — ${AVISO_FALTA_BASE}`);
+    expect(p.className).toContain("aria-disabled:cursor-not-allowed");
+    clicar(p);
+    await esperar();
+    expect(m.toast.info).toHaveBeenCalledWith(AVISO_FALTA_BASE, { id: "mural-perm" });
+    expect(janela()).toBeNull();
+    expect(chamadas("mural_salvar_aparencia")).toHaveLength(0);
+  });
+
+  it("COM a opção e a BASE só pelo Desenvolvimento (sem Editar do Mural nem do Planejamento): o pincel vale, e a janela grava MESMO com a página inteira em 'somente leitura'", async () => {
+    await montar({ chaves: [CHAVE_APARENCIA, "criacao_desenvolvimento"], travada: true });
+    expect(pincel("Fall 1")!.getAttribute("aria-disabled")).toBeNull();
+    await abrir("Fall 1");
+    expect(janela()!.closest("fieldset[disabled]")).toBeNull();
+    expect(janela()!.querySelector("fieldset[disabled]")).toBeNull();
+    clicar(cor("Cor de fundo", "Creme"));
+    expect(salvar().hasAttribute("disabled")).toBe(false);
+    await clicarEEsperar(salvar());
+    expect(chamadas("mural_salvar_aparencia")).toHaveLength(1);
+    expect(m.toast.info).not.toHaveBeenCalled();
   });
 });

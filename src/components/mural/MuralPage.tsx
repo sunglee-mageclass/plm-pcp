@@ -9,12 +9,12 @@
 // Quem NÃO tem a opção (Ver ou Editar do Mural, sozinhos, não bastam; Task 9) recebe `pecas` do mesmo jeito, mas toda peça leva `sem_permissao` (`pegaDaPeca`): arrastar não move a peça nem o quadro e o aviso `AVISO_SEM_MOVER` aparece (toast de id fixo "mural-perm").
 // Soltar fora de um lançamento (Task 16E): sobre o painel da subcoleção = essa subcoleção, sem lançamento; sobre a faixa da coleção = essa coleção, sem subcoleção e sem lançamento; fora de qualquer faixa = nada.
 // Cada peça escreve, abaixo da REF, a etapa dela no kanban de Desenvolvimento e nas Etapas PL (Task 16E; `useMuralEtapas`, `MuralEtapasPeca`); o painel lateral, que fica fora do Provider, as recebe por prop e escreve o nome inteiro.
-// ADESIVOS (Task 12): anotações coladas no quadro, presas à subcoleção ou à coleção (`MuralAdesivosHost`: o contexto do quadro e os diálogos de criar/editar/excluir, fora da janela com zoom). Quem só vê o Planejamento VÊ o adesivo e o nome de quem colou;
-// colar exige editá-lo; editar, mover e excluir é só do autor (ou de quem administra a loja). Qualquer pessoa RECOLHE o adesivo na própria vista (Task 12R2; preferência dela, `mostraTodasAsColecoes` só deixa o Host limpar ids de adesivo excluído quando o quadro mostra todas as coleções).
+// ADESIVOS (Task 12): anotações coladas no quadro, presas à subcoleção ou à coleção (`MuralAdesivosHost`: o contexto do quadro e os diálogos de criar/editar/excluir, fora da janela com zoom). Todo mundo que vê o Mural VÊ o adesivo e o nome de quem colou;
+// colar exige a opção Adesivos + a BASE (editar o Planejamento ou o Desenvolvimento; sem a BASE a ferramenta fica à vista, desligada, com o aviso); editar, mover e excluir é só do autor (ou de quem administra a loja). Qualquer pessoa RECOLHE o adesivo na própria vista (Task 12R2; preferência dela, `mostraTodasAsColecoes` só deixa o Host limpar ids de adesivo excluído quando o quadro mostra todas as coleções).
 // CELULAR (Task 12R3; decisão do dono, 22/dez: "não deve existir a tela do mural em celular"): num CELULAR (`useEhCelular`: ponteiro de toque E sem hover E menor lado da tela abaixo de 600 px; não é a largura da janela nem o zoom, então o celular deitado continua bloqueado, o tablet pequeno em retrato abre e o computador nunca é bloqueado) a rota só mostra o aviso "O Mural só abre no computador ou no tablet." com o Voltar para Estilo & Engenharia;
 // NADA do Mural é montado nem consultado lá (a casca `MuralPage` decide ANTES de qualquer hook do Mural, inclusive o das Aprovações), e o item "Mural" sai do menu e do hub (`LINKS_EXTRAS`, `soComputador`). O tablet e o computador (mesmo com a janela estreita) abrem normal.
 // PERMISSÃO PRÓPRIA (23/dez): a página `criacao_mural` (Ver abre o Mural; Editar vale só para o Duplicar da vaga de Repetição) e 6 opções (`src/lib/mural/permissoes.ts`: mover, aprovar, vagas, adesivos, referências, aparência). A rota exige o Ver do Mural
-// (quem só vê o Planejamento de Produto não o abre); `permissoesDoMural` / `useMuralPermissoes` dão a bandeira de cada área. Já leem a própria bandeira: Mover (pedir, cancelar, arrastar, "Confirmar" o resultado: `mover`), Aprovar (aba Aprovações: `aprovar`), a ficha do card (`abrirFicha`, no painel), as vagas e o Duplicar (`vagas`, `duplicar` e o aviso da BASE: `MuralVagasHost`). Os adesivos ainda decidem pelo "somente leitura" da página (os trechos acima sobre eles descrevem o modelo anterior) até a tarefa que os liga a `adesivos`.
+// (quem só vê o Planejamento de Produto não o abre); `permissoesDoMural` / `useMuralPermissoes` dão a bandeira de cada área. Já leem a própria bandeira: Mover (pedir, cancelar, arrastar, "Confirmar" o resultado: `mover`), Aprovar (aba Aprovações: `aprovar`), a ficha do card (`abrirFicha`, no painel), as vagas e o Duplicar (`vagas`, `duplicar` e o aviso da BASE: `MuralVagasHost`). Os adesivos (`adesivos` + o aviso da BASE: `MuralAdesivosHost`), as fotos de referência (`referencias`: `MuralReferenciasDialog`) e a aparência (`aparencia`: `MuralPincel`) também. Quem não tem a opção da área vê o resultado (adesivos, fotos, cores) do mesmo jeito; só o controle some (ou, com a opção e sem a BASE, fica desligado e avisa). Nenhuma área lê mais o "somente leitura" da página.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { Monitor } from "lucide-react";
@@ -29,7 +29,7 @@ import { MuralTrocaDialog } from "@/components/mural/MuralTrocaDialog";
 import { MuralVagasHost } from "@/components/mural/MuralVagasHost";
 import { MuralEtapasContext } from "@/components/mural/mural-etapas-contexto";
 import { MuralTrocaContext, type MuralTroca } from "@/components/mural/mural-troca-contexto";
-import { ReadOnlyScope, useReadOnly } from "@/components/RequirePermission";
+import { ReadOnlyScope } from "@/components/RequirePermission";
 import { Breadcrumb } from "@/components/shared/Breadcrumb";
 import { UnsavedChangesGuard, type UnsavedConfirm } from "@/components/shared/UnsavedChangesGuard";
 import { Button } from "@/components/ui/button";
@@ -92,9 +92,8 @@ function AbaQuadro() {
   // e se quem olha pode pedir; o `value` é estável (`useMemo` sobre referências estáveis) para não redesenhar as ~300 peças à toa. Só a opção Mover pede, cancela, arrasta e confirma (não monta a área do painel sem ela).
   // Só o BOOLEANO entra nos `useMemo`s: o objeto das bandeiras de `useMuralPermissoes` muda quando as permissões mudam, e a árvore das ~300 peças não pode se redesenhar por isso.
   // Vagas e Duplicar entram igual: só primitivos (booleanos e o texto do aviso) saem do objeto, para o valor do contexto das vagas ficar estável.
-  const { mover: podePedir, vagas: podeVagas, duplicar: podeDuplicar, aviso: { vagas: avisoVagas } } = useMuralPermissoes();
-  // TEMPORÁRIO: os adesivos ainda decidem pelo "somente leitura" da página (como antes das opções próprias). A tarefa dos adesivos troca por `adesivos` e tira este `useReadOnly`.
-  const paginaEdita = !useReadOnly();
+  // Os adesivos entram igual (23/dez): a opção Adesivos + a BASE e o aviso de quando só falta a BASE. As fotos de referência e a aparência leem a própria bandeira onde são usadas (`MuralReferenciasDialog`, `MuralPincel`).
+  const { mover: podePedir, vagas: podeVagas, duplicar: podeDuplicar, adesivos: podeAdesivos, aviso: { vagas: avisoVagas, adesivos: avisoAdesivos } } = useMuralPermissoes();
   const pedidosPendentes = dados.pedidosPendentes;
   const resultadosTroca = dados.resultadosTroca;
   const resultadosNoQuadro = useMemo(() => resultadosDoQuadro(resultadosTroca), [resultadosTroca]);
@@ -173,7 +172,7 @@ function AbaQuadro() {
       <MuralEtapasContext.Provider value={etapas.etapas}>
         <MuralTrocaContext.Provider value={trocaNoQuadro}>
           {/* as VAGAS (Task 10): o contexto do quadro (quem pode, o aviso e os 3 cliques) e os diálogos, fora da janela com zoom. A de Repetição abre para quem tem Vagas OU Duplicar */}
-          <MuralAdesivosHost adesivos={dados.adesivos} podeEditar={paginaEdita} mostraTodasAsColecoes={todas}>
+          <MuralAdesivosHost adesivos={dados.adesivos} podeEditar={podeAdesivos} aviso={avisoAdesivos} mostraTodasAsColecoes={todas}>
             <MuralVagasHost entrada={entrada} podeEditar={podeVagas} podeAbrirRepeticao={podeVagas || podeDuplicar} aviso={avisoVagas}>
               <MuralQuadro estado={estado} faixas={dados.faixas} mostrarDatas={mostrarDatas} chavePref={chaveVista} onAbrirPeca={abrirPeca} pecas={pecas} selecionadaId={aberta?.id ?? null} referencias={dados.referencias} arranjos={dados.arranjos} aparencias={dados.aparencias} onAparenciaSuja={setAparenciaSuja} onTentarDeNovo={tentarDeNovo} />
             </MuralVagasHost>
