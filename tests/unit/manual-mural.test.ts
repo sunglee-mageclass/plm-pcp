@@ -181,16 +181,12 @@ describe("Manual — Mural (criacao_planejamento)", () => {
     expect(ajuda).toMatch(/clique em Salvar de novo: aí elas valem por cima/);
   });
 
-  it("'Mural': a Auditoria cita o card e a repetição criados pela vaga e os nomes fáceis de ler das linhas do Mural", () => {
+  it("'Mural': a Auditoria cita o card e a repetição criados pela vaga e os nomes fáceis de ler das linhas do Mural (adesivo, vaga, fotos, aparência, pedido de troca)", () => {
     const campo = secao("mural")!.campos?.find((c) => c.campo === "auditoria");
     expect(campo, "verbete da Auditoria do Mural").toBeTruthy();
     const ajuda = JSON.stringify(campo);
     expect(ajuda).toMatch(/o card ou a repetição criado pela vaga/);
-    expect(ajuda).toMatch(/“Adesivo do Mural”/);
-    expect(ajuda).toMatch(/“Vaga do Mural”/);
-    expect(ajuda).toMatch(/“Fotos de referência do Mural”/);
-    expect(ajuda).toMatch(/“Aparência do Mural”/);
-    expect(ajuda).toMatch(/“Pedido de troca de lançamento”/);
+    expect(ajuda).toMatch(/nomes fáceis de ler \(adesivo, vaga, fotos de referência, aparência e pedido de troca de lançamento\)/);
     expect(ajuda).toMatch(/não com o nome interno das tabelas/);
   });
 

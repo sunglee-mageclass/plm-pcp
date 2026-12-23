@@ -1046,7 +1046,7 @@ const MURAL: SecaoConteudoManual[] = [
       ] },
       { campo: "auditoria", rotulo: "Auditoria do Mural", ajuda: [
         p("Tudo o que muda no Mural fica na Auditoria (Admin › Auditoria), na área do Planejamento, com a pessoa, o dia e a hora: criar e excluir vaga, o card ou a repetição criado pela vaga, colar, editar e excluir adesivo, arrumar as fotos de referência, mudar a aparência e cada pedido de troca, com quem pediu, quem decidiu, o motivo e o “de → para”."),
-        p("As linhas do Mural aparecem com nomes fáceis de ler, como “Adesivo do Mural”, “Vaga do Mural”, “Fotos de referência do Mural”, “Aparência do Mural” e “Pedido de troca de lançamento”, e não com o nome interno das tabelas."),
+        p("As linhas do Mural aparecem com nomes fáceis de ler (adesivo, vaga, fotos de referência, aparência e pedido de troca de lançamento), e não com o nome interno das tabelas."),
       ] },
     ],
   },
