@@ -1,5 +1,5 @@
 # pins.txt — gerado por ./repin.sh (não editar à mão). Deploy do Mural: SITE_REF + sha256 dos 22 arquivos SQL/passo0 + EXPECT além do 67º (0964ce7a).
-SITE_REF 2e68b749
+SITE_REF 37f42155
 FILE supabase/migrations/20261231940000_mural_vagas.sql 39086edcc473141352ccef6e7784a1af2a0b0e2e67b8bd9b398a1406a0c17207
 FILE supabase/migrations/20261231950000_mural_adesivos_referencias.sql 8950eba248f0a5fed3f7531bed8a96cbd14bcfb88ebd58ee6c4f138a691b5d92
 FILE supabase/migrations/20261231960000_mural_pedidos_troca.sql 9fc4f22be04ce9857b5a55d82920a03f2079a7badd298ced3a682bf74ffa80dd
