@@ -177,3 +177,14 @@ export function montarSalvar(
   };
   return { ordem: r.ordem.map(caminho), escondidas: [...r.escondidas], adicionar: r.novas.map(caminho), remover: [...r.remover] };
 }
+
+/**
+ * O `onPointerDown` do arrasto SÓ para o mouse: o dedo (ou a caneta) sobre a foto rola a janela; para arrastar no toque há a alça do canto (`data-mural-ref-toque`, com `touch-none`).
+ * `pointerType` vazio (teste, navegador antigo) conta como mouse. Sem tratador, devolve `undefined`.
+ */
+export function soAMouse<E extends { pointerType?: string }>(aoApertar: ((e: E) => void) | undefined): ((e: E) => void) | undefined {
+  return aoApertar && ((e: E) => {
+    if (e.pointerType === "touch" || e.pointerType === "pen") return;
+    aoApertar(e);
+  });
+}

@@ -3,7 +3,7 @@
 import { describe, it, expect } from "vitest";
 import {
   aplicarNoRascunho, chaveEscopoReferencias, escoposDeReferencias, moverReferencia, montarSalvar, ordenarReferencias, rascunhoInicial, rascunhoMudou,
-  SEM_ESCOPOS_REFERENCIAS, type FotoReferencia, type RascunhoReferencias,
+  SEM_ESCOPOS_REFERENCIAS, soAMouse, type FotoReferencia, type RascunhoReferencias,
 } from "@/lib/mural/referencias";
 import type { MuralArranjoReferencias, MuralReferencia } from "@/lib/mural/tipos";
 
@@ -202,5 +202,22 @@ describe("escoposDeReferencias (o mapa por painel do quadro)", () => {
 
   it("arranjo repetido no mesmo painel fica o de maior rev", () => {
     expect(escoposDeReferencias([], [arr({ rev: 2 }), arr({ rev: 5 }), arr({ rev: 3 })]).get("c1:s1")!.arranjo!.rev).toBe(5);
+  });
+});
+
+// Correção 1 (M3): o arrasto da foto é só do mouse; o dedo rola a janela e arrasta pela alça do canto.
+describe("soAMouse — o onPointerDown do arrasto só para o mouse", () => {
+  it("mouse e tipo vazio chamam o tratador; toque e caneta não", () => {
+    const chamadas: string[] = [];
+    const filtrado = soAMouse((e: { pointerType?: string }) => { chamadas.push(e.pointerType ?? "(vazio)"); })!;
+    filtrado({ pointerType: "mouse" });
+    filtrado({ pointerType: "" });
+    filtrado({});
+    filtrado({ pointerType: "touch" });
+    filtrado({ pointerType: "pen" });
+    expect(chamadas).toEqual(["mouse", "", "(vazio)"]);
+  });
+  it("sem tratador devolve undefined", () => {
+    expect(soAMouse(undefined)).toBeUndefined();
   });
 });

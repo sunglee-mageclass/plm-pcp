@@ -69,6 +69,11 @@ describe("mensagemMural — adesivos, fotos de referência e aparência", () => 
     expect(mensagemErro(new Error("mural_foto_invalida"))).toBe("Não foi possível usar esta foto. Envie JPG, PNG ou WebP.");
     expect(mensagemErro(new Error("mural_foto_grande"))).toBe("Foto grande demais (máximo de 8 MB depois de reduzida).");
     expect(mensagemMural("P0001", "conflito_versao: mural_referencias")).toBeNull();
+    // Correção 1 (I2): com o NOME da foto (o envio sabe qual foto falhou); sem nome, o texto de antes
+    expect(mensagemErro(new Error("mural_foto_invalida: c.heic"))).toBe("Não deu para usar a foto c.heic: envie JPG, PNG ou WebP.");
+    expect(mensagemErro(new Error("mural_foto_grande: enorme.png"))).toBe("Não deu para usar a foto enorme.png: ela passa de 8 MB mesmo depois de reduzida.");
+    expect(mensagemErro(new Error("mural_foto_invalida: foto: v2 (1).heic"))).toBe("Não deu para usar a foto foto: v2 (1).heic: envie JPG, PNG ou WebP.");
+    expect(mensagemMural("", "mural_foto_invalida:   ")).toBe("Não foi possível usar esta foto. Envie JPG, PNG ou WebP.");
     expect(mensagemMural("P0409", "mural_path_invalido")).toBeNull();
     expect(mensagemMural("P0409", "conflito_versao: mural_adesivo")).toBeNull();   // o dos adesivos segue no texto genérico
     expect(mensagemMural("", "mural_foto_invalida_outra")).toBeNull();

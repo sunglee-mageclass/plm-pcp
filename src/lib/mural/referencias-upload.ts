@@ -3,7 +3,9 @@
  * ao bucket `modelos` na pasta da loja e da coleção: `<loja>/mural/<coleção>/<uuid>-<nome sanitizado>.<ext do tipo final>` (`uploadToBucket`: o prefixo da loja e o nome sanitizado vêm de `storage-tenant`; a leitura é por `useSignedUrl`).
  *
  * O caminho leva um UUID novo a cada envio: a foto enviada de novo, mesmo com o mesmo nome, é um arquivo NOVO (nunca sobrescreve outro), e a RPC `mural_salvar_referencias` só roda DEPOIS de todos os arquivos estarem no bucket.
- * Quem sobe e quem apaga (`useMuralAcoes().salvarReferencias`) é a mesma ação: falhou no meio, o que subiu nesta tentativa é apagado (`apagarFotosDoMural`, que NUNCA lança: falha ao apagar = arquivo órfão e um aviso no console).
+ * Quem sobe e quem apaga (`useMuralAcoes().salvarReferencias`) é a mesma ação: falhou ANTES da gravação, ou o banco RECUSOU (`ehRecusaDoBanco`), o que subiu nesta tentativa é apagado (`apagarFotosDoMural`, que NUNCA lança: falha ao apagar = arquivo órfão e um aviso no console);
+ * falha sem resposta do banco (queda, 502/504, resposta torta) deixa os arquivos: a gravação pode ter acontecido e a linha nova aponta para eles (o Salvar seguinte reenvia os MESMOS caminhos em vez de subir de novo).
+ * Todas as fotos novas são preparadas (`prepararFotosDoMural`) ANTES do primeiro envio: foto que não serve não deixa as outras subirem à toa, e o erro diz o NOME dela.
  */
 import { supabase } from "@/integrations/supabase/client";
 import { comprimirImagem } from "@/lib/comprimir-imagem";
@@ -29,9 +31,40 @@ export async function prepararFotoDoMural(file: File): Promise<File> {
   return pronta;
 }
 
-/** Prepara a foto e a sobe em `modelos` na pasta `mural/<colecaoId>` da loja. Devolve o caminho (sem o bucket), pronto para a RPC. */
+/**
+ * Prepara TODAS as fotos (uma por vez, na ordem) ANTES de qualquer envio. A primeira que não serve interrompe tudo com o erro dela, que leva o NOME do arquivo que a pessoa escolheu
+ * (`mural_foto_invalida: <nome>` / `mural_foto_grande: <nome>`; `mensagemMural` escreve "Não deu para usar a foto <nome>: …"). Devolve a foto reduzida de cada chave, na mesma ordem.
+ */
+export async function prepararFotosDoMural(fotos: ReadonlyArray<readonly [chave: string, file: File]>): Promise<Map<string, File>> {
+  const prontas = new Map<string, File>();
+  for (const [chave, file] of fotos) {
+    try {
+      prontas.set(chave, await prepararFotoDoMural(file));
+    } catch (e) {
+      const motivo = e instanceof Error ? e.message : "";
+      throw motivo === "mural_foto_invalida" || motivo === "mural_foto_grande" ? new Error(`${motivo}: ${file.name}`) : e;
+    }
+  }
+  return prontas;
+}
+
+/** Sobe em `modelos`, na pasta `mural/<colecaoId>` da loja, a foto que JÁ foi preparada (`prepararFotosDoMural`: não reduz de novo). Devolve o caminho (sem o bucket), pronto para a RPC. */
+export async function subirFotoPreparada(colecaoId: string, pronta: File): Promise<string> {
+  return uploadToBucket("modelos", `mural/${colecaoId}`, pronta);
+}
+
+/** Prepara UMA foto e a sobe (`prepararFotoDoMural` + `subirFotoPreparada`). */
 export async function subirFotoDoMural(colecaoId: string, file: File): Promise<string> {
-  return uploadToBucket("modelos", `mural/${colecaoId}`, await prepararFotoDoMural(file));
+  return subirFotoPreparada(colecaoId, await prepararFotoDoMural(file));
+}
+
+/**
+ * O erro é uma RECUSA do banco, que desfez a gravação inteira (a RPC roda numa transação só)? Só o erro com código do Postgres (5 caracteres: P0409, P0001, 42501…) prova isso. Queda de rede, 502/504 do gateway, resposta torta
+ * e erro do próprio PostgREST (`PGRST…`) NÃO provam: a gravação pode ter acontecido e a resposta se perdido. Quem decide apagar arquivo do bucket depois de a RPC ter sido enviada usa isto, nunca o contrário.
+ */
+export function ehRecusaDoBanco(e: unknown): boolean {
+  const code = (e as { code?: unknown } | null | undefined)?.code;
+  return typeof code === "string" && /^[0-9A-Z]{5}$/.test(code);
 }
 
 /** Apaga os arquivos do bucket `modelos`. NUNCA lança: a gravação já foi decidida e o arquivo que sobra só ocupa espaço (aviso no console). Lista vazia não chama o storage. */

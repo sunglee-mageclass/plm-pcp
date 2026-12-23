@@ -13,7 +13,7 @@ vi.mock("@/lib/storage-tenant", () => ({ uploadToBucket: m.upload }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { storage: { from: m.from } } }));
 
 import {
-  apagarFotosDoMural, FOTO_MURAL, prepararFotoDoMural, subirFotoDoMural, TAMANHO_MAXIMO_FOTO_MURAL, TIPOS_FOTO_MURAL,
+  apagarFotosDoMural, ehRecusaDoBanco, FOTO_MURAL, prepararFotoDoMural, prepararFotosDoMural, subirFotoDoMural, subirFotoPreparada, TAMANHO_MAXIMO_FOTO_MURAL, TIPOS_FOTO_MURAL,
 } from "@/lib/mural/referencias-upload";
 
 const arquivo = (nome: string, tipo: string, tamanho = 10) => new File([new Uint8Array(tamanho)], nome, { type: tipo });
@@ -115,5 +115,59 @@ describe("apagarFotosDoMural", () => {
     m.remove.mockRejectedValueOnce(new Error("Failed to fetch"));
     await expect(apagarFotosDoMural(["a/b.webp"])).resolves.toBeUndefined();
     expect(console.warn).toHaveBeenCalled();
+  });
+});
+
+// Correção 1 (I2): TODAS as fotos novas são preparadas antes do primeiro envio; quem falha leva o NOME do arquivo.
+describe("prepararFotosDoMural (todas antes de subir qualquer uma)", () => {
+  it("prepara todas, na ordem, e devolve a foto reduzida de cada chave", async () => {
+    m.comprimir.mockImplementation(async (f: File) => arquivo(`${f.name}.webp`, "image/webp"));
+    const a = arquivo("a.png", "image/png"), b = arquivo("b.png", "image/png");
+    const r = await prepararFotosDoMural([["nova:1", a], ["nova:2", b]]);
+    expect([...r.keys()]).toEqual(["nova:1", "nova:2"]);
+    expect(r.get("nova:1")!.name).toBe("a.png.webp");
+    expect(m.comprimir.mock.calls.map((c) => (c[0] as File).name)).toEqual(["a.png", "b.png"]);
+    expect(m.upload).not.toHaveBeenCalled();
+  });
+
+  it("a 3ª inválida: o erro leva o NOME ORIGINAL da 3ª (não o do arquivo reduzido) e nada é enviado", async () => {
+    m.comprimir.mockImplementation(async (f: File) => (f.name === "c.heic" ? arquivo("c.heic", "image/heic") : arquivo("ok.webp", "image/webp")));
+    const fotos: Array<[string, File]> = [["nova:1", arquivo("a.png", "image/png")], ["nova:2", arquivo("b.png", "image/png")], ["nova:3", arquivo("c.heic", "image/heic")]];
+    await expect(prepararFotosDoMural(fotos)).rejects.toThrow("mural_foto_invalida: c.heic");
+    expect(m.upload).not.toHaveBeenCalled();
+  });
+
+  it("grande demais mesmo reduzida: mural_foto_grande com o nome", async () => {
+    m.comprimir.mockResolvedValue(arquivo("g.webp", "image/webp", TAMANHO_MAXIMO_FOTO_MURAL + 1));
+    await expect(prepararFotosDoMural([["nova:1", arquivo("enorme.png", "image/png")]])).rejects.toThrow("mural_foto_grande: enorme.png");
+  });
+
+  it("lista vazia: devolve vazio sem comprimir", async () => {
+    const r = await prepararFotosDoMural([]);
+    expect(r.size).toBe(0);
+    expect(m.comprimir).not.toHaveBeenCalled();
+  });
+});
+
+describe("subirFotoPreparada", () => {
+  it("sobe a foto que já foi reduzida, SEM reduzir de novo", async () => {
+    const pronta = arquivo("foto.webp", "image/webp");
+    await expect(subirFotoPreparada("col-1", pronta)).resolves.toBe("loja/mural/col-1/uuid-foto.webp");
+    expect(m.comprimir).not.toHaveBeenCalled();
+    expect(m.upload).toHaveBeenCalledWith("modelos", "mural/col-1", pronta);
+  });
+});
+
+describe("ehRecusaDoBanco (a gravação foi RECUSADA, nada ficou gravado)", () => {
+  it("erro do banco com código de 5 caracteres (SQLSTATE) é recusa: P0409, P0001, P0002, 42501, 23505", () => {
+    for (const code of ["P0409", "P0001", "P0002", "42501", "23505"]) expect(ehRecusaDoBanco({ code, message: "x" }), code).toBe(true);
+  });
+  it("sem código (queda de rede, 502/504 do gateway, resposta torta), código do PostgREST ou nada: NÃO é recusa (a gravação pode ter acontecido)", () => {
+    expect(ehRecusaDoBanco(new Error("Failed to fetch"))).toBe(false);
+    expect(ehRecusaDoBanco({ code: "", message: "Bad Gateway" })).toBe(false);
+    expect(ehRecusaDoBanco({ code: "PGRST301", message: "JWT expired" })).toBe(false);
+    expect(ehRecusaDoBanco(new Error("O servidor respondeu as fotos de um jeito que a tela não entende."))).toBe(false);
+    expect(ehRecusaDoBanco(null)).toBe(false);
+    expect(ehRecusaDoBanco(undefined)).toBe(false);
   });
 });

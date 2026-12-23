@@ -1049,6 +1049,9 @@ const TEXTO_MURAL_ADESIVO_TAMANHO = "Tamanho fora do limite do adesivo.";
 export const TEXTO_MURAL_REFERENCIAS_CONFLITO = "Outra pessoa arrumou as fotos deste painel agora há pouco. A janela foi atualizada: confira e salve de novo.";
 export const TEXTO_MURAL_FOTO_INVALIDA = "Não foi possível usar esta foto. Envie JPG, PNG ou WebP.";
 export const TEXTO_MURAL_FOTO_GRANDE = "Foto grande demais (máximo de 8 MB depois de reduzida).";
+// O Salvar sabe QUAL foto não serviu: o erro vem como `mural_foto_invalida: <nome>` / `mural_foto_grande: <nome>` (nome do arquivo que a pessoa escolheu) e o texto diz o nome. Sem nome, valem os dois textos de cima.
+const textoMuralFotoInvalidaNome = (nome: string) => `Não deu para usar a foto ${nome}: envie JPG, PNG ou WebP.`;
+const textoMuralFotoGrandeNome = (nome: string) => `Não deu para usar a foto ${nome}: ela passa de 8 MB mesmo depois de reduzida.`;
 const TEXTO_MURAL_SEM_PERMISSAO_AUTOR = "Só quem criou (ou quem administra a loja) pode fazer isso.";
 const TEXTO_MURAL_PLANO_SEM_PERMISSAO = "Você não pode usar vaga do Plan. Tecido (falta a permissão de editá-lo). Crie o card sem usar vaga do plano.";
 // `mural_vaga_invalida` chega com o MOTIVO depois dos dois pontos (`: artigo`, `: card`…; migration 20261231940000): cada motivo tem a sua frase; motivo novo ou ausente cai na geral.
@@ -1068,7 +1071,13 @@ export const MENSAGENS_MURAL_VAGA_INVALIDA: Record<string, string> = {
 export function mensagemMural(code: string, msg: string, leitor: "pedir" | "aprovar" = "pedir"): string | null {
   // as fotos de referência (Task 12B): o conflito de versão tem prefixo `conflito_versao:` (não `mural_`) e os 2 erros do envio da foto não têm código
   if (code === "P0409") return /^conflito_versao:\s*mural_referencias\b/.test(msg.trim()) ? TEXTO_MURAL_REFERENCIAS_CONFLITO : null;
-  if (code === "") return msg.trim() === "mural_foto_invalida" ? TEXTO_MURAL_FOTO_INVALIDA : msg.trim() === "mural_foto_grande" ? TEXTO_MURAL_FOTO_GRANDE : null;
+  if (code === "") {
+    const foto = /^(mural_foto_invalida|mural_foto_grande)(?::\s*([\s\S]*))?$/.exec(msg.trim());
+    if (!foto) return null;
+    const nome = (foto[2] ?? "").trim();
+    if (foto[1] === "mural_foto_invalida") return nome ? textoMuralFotoInvalidaNome(nome) : TEXTO_MURAL_FOTO_INVALIDA;
+    return nome ? textoMuralFotoGrandeNome(nome) : TEXTO_MURAL_FOTO_GRANDE;
+  }
   const achado = /^(mural_[a-z_]+)\b(?::\s*([a-z_]+))?/.exec(msg.trim());
   const codigo = achado?.[1];
   if (!codigo) return null;

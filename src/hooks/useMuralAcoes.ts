@@ -1,11 +1,10 @@
 import { useMutation, useQueryClient, type UseMutationResult } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { duplicarCardPorId, type DestinoDuplicar } from "@/lib/duplicar-card";
-import { ehFalhaDeConexao } from "@/lib/erro-mensagem";
 import { ncmParaDuplicar } from "@/lib/ncm";
 import type { BrutoMural } from "@/lib/mural/consulta";
 import { montarSalvar, type RascunhoReferencias } from "@/lib/mural/referencias";
-import { apagarFotosDoMural, subirFotoDoMural } from "@/lib/mural/referencias-upload";
+import { apagarFotosDoMural, ehRecusaDoBanco, prepararFotosDoMural, subirFotoPreparada } from "@/lib/mural/referencias-upload";
 import type { CorAdesivo, MuralAdesivo, MuralVaga } from "@/lib/mural/tipos";
 
 /**
@@ -49,7 +48,14 @@ export type RedimensionarAdesivoArgs = { adesivo: MuralAdesivo; largura: number;
  * Salvar a janela das fotos de referência de UM painel (`mural_salvar_referencias`; Task 12B): `rascunho` = o que a janela montou (ver `RascunhoReferencias`), `arquivos` = o `File` de cada foto nova (chave `nova:<n>` do rascunho), `revBase` =
  * a versão do arranjo do rascunho (a que a pessoa VIU quando o rascunho foi montado: `arranjo?.rev ?? 0`; nunca a "de agora": o servidor responde P0409 se outra pessoa arrumou o painel no meio). `subcolecaoId` nulo = o painel "Sem subcoleção".
  */
-export type SalvarReferenciasArgs = { colecaoId: string; subcolecaoId: string | null; revBase: number; rascunho: RascunhoReferencias; arquivos: ReadonlyMap<string, File> };
+export type SalvarReferenciasArgs = {
+  colecaoId: string; subcolecaoId: string | null; revBase: number; rascunho: RascunhoReferencias; arquivos: ReadonlyMap<string, File>;
+  /**
+   * O caderno de caminhos (chave `nova:<n>` → caminho no bucket) das fotos que JÁ subiram numa tentativa anterior cuja gravação ficou sem resposta (queda de rede, 502/504, resposta torta): a RPC pode ter gravado a linha delas.
+   * Quem chama guarda o mesmo `Map` entre os Salvares; a ação o lê (não sobe de novo, reenvia o MESMO caminho) e o completa. Sem ele, cada Salvar começa do zero.
+   */
+  subidas?: Map<string, string>;
+};
 /** `rev` = a versão nova do arranjo; `removidos` = os caminhos de arquivo que o servidor tirou de vez (a ação já os apagou do bucket); `ordem`/`escondidas` = o que foi enviado (entram no cache até a releitura). */
 export type ResultadoReferencias = { rev: number; removidos: string[]; ordem: string[]; escondidas: string[] };
 /** `aviso` = `sem_data_no_destino` quando o lançamento de destino não tem data (o card ficou com a dele); senão `null`. */
@@ -202,36 +208,45 @@ export function useMuralAcoes(): {
     onSettled: invalidarAdesivos,
   });
 
-  // FOTOS DE REFERÊNCIA (Task 12B): (1) sobe cada foto nova ao bucket, em série; (2) `mural_salvar_referencias` com tudo de uma vez; (3) deu certo: apaga do bucket o que o servidor tirou de vez (`removidos`, já sem o que entrou de novo).
-  // Falhou em (1) ou (2): apaga o que subiu NESTA tentativa e o erro sobe (quem chama mantém o rascunho). Exceção: falha de CONEXÃO depois de a RPC ter ido embora (a resposta pode ter se perdido DEPOIS de gravar): os arquivos ficam
-  // (um órfão ocupa espaço; uma linha apontando para arquivo apagado mostraria foto quebrada). O resultado bom entra no cache antes da releitura (que não é esperada): sem isso, abrir a janela de novo logo em seguida mandaria o `rev` velho
-  // e o servidor daria um P0409 falso.
+  // FOTOS DE REFERÊNCIA (Task 12B): (1) prepara TODAS as fotos novas (reduz e confere; uma que não serve para tudo antes de subir qualquer uma, e o erro leva o NOME dela); (2) sobe cada uma, em série; (3) `mural_salvar_referencias`
+  // com tudo de uma vez; (4) deu certo: apaga do bucket o que o servidor tirou de vez (`removidos`, já sem o que entrou de novo).
+  // O QUE SE APAGA DO BUCKET quando falha: só o que subiu NESTA tentativa, e só se a gravação certamente não aconteceu — falha antes da RPC, ou RECUSA do banco (erro com código do Postgres: `ehRecusaDoBanco`; a transação foi desfeita).
+  // Falha SEM resposta do banco depois de a RPC ter ido embora (queda de rede, 502/504 do gateway, resposta torta): a RPC pode ter gravado e a linha nova aponta para o arquivo; apagar deixaria foto quebrada. Esses arquivos ficam no
+  // caderno `v.subidas` e o Salvar seguinte reenvia os MESMOS caminhos (nada sobe duas vezes, nada duplica). O que pode sobrar: se a pessoa desiste (Descartar) depois dessa falha, os arquivos ficam órfãos no bucket (só ocupam espaço).
+  // Nunca se apaga arquivo de tentativa anterior (a linha dele pode existir): uma recusa do banco no Salvar seguinte apaga só o que subiu nele. O resultado bom entra no cache antes da releitura (que não é esperada): sem isso, abrir a janela
+  // de novo logo em seguida mandaria o `rev` velho e o servidor daria um P0409 falso.
   const salvarReferencias = useMutation<ResultadoReferencias, unknown, SalvarReferenciasArgs>({
     mutationFn: async (v) => {
-      const subidos: string[] = [];
-      const pathDaNova: Record<string, string> = {};
+      const subidas = v.subidas ?? new Map<string, string>();
+      const agora = new Map<string, string>();
       let enviada = false;
+      let recusada = false;
       try {
-        for (const chave of v.rascunho.novas) {
+        const faltam = v.rascunho.novas.filter((chave) => !subidas.has(chave)).map((chave) => {
           const arquivo = v.arquivos.get(chave);
           if (!arquivo) throw new Error("mural_foto_invalida");
-          const path = await subirFotoDoMural(v.colecaoId, arquivo);
-          subidos.push(path);
-          pathDaNova[chave] = path;
-        }
-        const corpo = montarSalvar(v.rascunho, pathDaNova);
+          return [chave, arquivo] as const;
+        });
+        const prontas = await prepararFotosDoMural(faltam);
+        for (const [chave, pronta] of prontas) agora.set(chave, await subirFotoPreparada(v.colecaoId, pronta));
+        const corpo = montarSalvar(v.rascunho, { ...Object.fromEntries(subidas), ...Object.fromEntries(agora) });
         enviada = true;
         const { data, error } = await supabase.rpc("mural_salvar_referencias" as any, {
           _colecao_id: v.colecaoId, _subcolecao_id: v.subcolecaoId, _ordem: corpo.ordem, _escondidas: corpo.escondidas, _adicionar: corpo.adicionar, _remover: corpo.remover, _rev_base: v.revBase,
         });
-        if (error) throw error;
+        if (error) {
+          recusada = ehRecusaDoBanco(error);
+          throw error;
+        }
         const r = (data ?? {}) as { rev?: unknown; removidos?: unknown };
         if (typeof r.rev !== "number" || !Number.isInteger(r.rev)) throw new Error("O servidor respondeu as fotos de um jeito que a tela não entende.");
         const removidos = Array.isArray(r.removidos) ? r.removidos.filter((x): x is string => typeof x === "string") : [];
+        for (const chave of v.rascunho.novas) subidas.delete(chave);
         await apagarFotosDoMural(removidos);
         return { rev: r.rev, removidos, ordem: corpo.ordem, escondidas: corpo.escondidas };
       } catch (e) {
-        if (!(enviada && ehFalhaDeConexao(e))) await apagarFotosDoMural(subidos);
+        if (!enviada || recusada) await apagarFotosDoMural([...agora.values()]);
+        else for (const [chave, path] of agora) subidas.set(chave, path);
         throw e;
       }
     },
