@@ -12,13 +12,15 @@
  *  • coleção Orçamento: a data da linha do lançamento na subcoleção ou, sem ela, a da linha sem subcoleção (NUNCA a data da subcoleção);
  *  • coleção só em texto (sem cadastro) ou de outro tipo: sem data.
  * A paridade com o SQL é guardada por `tests/integration/data-do-lancamento-paridade.test.ts` (mesmas fixtures, helper × função do banco).
- * ⚠️ Não usa `src/lib/mural/organizar.ts` (`dataDoLancamento` da legenda): ele cai na data da subcoleção também no Orçamento e olha as datas soltas no
- * Poder de Venda sem subcoleção, que o SQL não faz. Divergência anotada no relatório da Task 21; a aprovação do Mural segue o SQL.
+ * A LEGENDA do bloco do Mural (`src/lib/mural/organizar.ts`, `dataDoLancamento`) usa ESTA mesma conta (rodada 2 da revisão final): ela recebe a estrutura já lida do
+ * quadro (`MuralColecao`/`MuralSubcolecao`) e `colecaoDoMural` a põe no formato da regra. Antes a legenda divergia do SQL no Orçamento com subcoleção (caía na data da
+ * subcoleção, que o SQL nunca usa, em vez da linha sem subcoleção) e no Poder de Venda sem subcoleção (mostrava a data solta da coleção, que o SQL não olha).
  *
  * Só a tela decide: o Sheet manda o rascunho inteiro no Salvar e o Definir em massa grava direto em `modelos`; nenhum gatilho no banco (ele também
  * dispararia no Importar, no OTB, no Duplicar e no Mural, e não distingue a data digitada à mão depois da troca).
  */
 import { numeroEmTexto } from "@/lib/lancamentos-opcoes";
+import type { MuralColecao, MuralSubcolecao } from "@/lib/mural/tipos";
 
 export type SubcolecaoParaData = { id: string; nome: string; datas_semanas: unknown; data_lancamento: string | null };
 export type SemanaParaData = { id: string; subcolecao_id: string | null; semana: string | number | null; data: string | null };
@@ -44,6 +46,30 @@ function dataDoProprioLancamento(datas: unknown, semana: string): string | null 
   if (v === null || v === undefined) return null;
   const t = String(v).trim();
   return t === "" ? null : t;
+}
+
+/**
+ * A coleção do Mural (já lida e resolvida por `montarEntradaMural`) no formato da regra, para a LEGENDA do quadro usar a MESMA conta da aprovação:
+ *  • Poder de Venda: `MuralSubcolecao.datas` = `datas_semanas` e `dataPadrao` = `data_lancamento` da subcoleção;
+ *  • Orçamento: `MuralSubcolecao.datas` = só as linhas de `colecao_semanas` DA subcoleção e `MuralColecao.datasSoltas` = as linhas SEM subcoleção (cada par
+ *    coleção × subcoleção × lançamento tem uma linha só: índice único). Coleção sem tipo conhecido (só em texto) não tem data.
+ */
+export function colecaoDoMural(
+  col: Pick<MuralColecao, "id" | "tipo" | "datasSoltas"> | null | undefined,
+  subs: readonly Pick<MuralSubcolecao, "id" | "nome" | "datas" | "dataPadrao">[],
+): ColecaoParaData | null {
+  if (!col) return null;
+  const orcamento = col.tipo === "orcamento";
+  const semanas: SemanaParaData[] = [];
+  if (orcamento) {
+    for (const [semana, data] of Object.entries(col.datasSoltas ?? {})) semanas.push({ id: `solta:${semana}`, subcolecao_id: null, semana, data });
+    for (const s of subs) for (const [semana, data] of Object.entries(s.datas ?? {})) semanas.push({ id: `sub:${s.id}:${semana}`, subcolecao_id: s.id, semana, data });
+  }
+  return {
+    id: col.id ?? "", tipo: col.tipo,
+    subcolecoes: subs.map((s) => ({ id: s.id, nome: s.nome, datas_semanas: orcamento ? {} : s.datas, data_lancamento: s.dataPadrao })),
+    semanas,
+  };
 }
 
 /** O id da subcoleção pelo NOME dentro da coleção (o card guarda o nome; o nome é único por coleção). Nome vazio ou que não existe → null. */

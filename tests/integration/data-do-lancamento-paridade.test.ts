@@ -1,6 +1,7 @@
 // Task 21 — PARIDADE entre o helper da tela (`src/lib/data-do-lancamento.ts`) e o banco: a data planejada que acompanha o Lançamento trocado fora do Mural
 // tem de ser a MESMA que a aprovação do Mural grava (`_mural_data_lancamento`, 940000, e o `coalesce` do `_mural_decidir_troca_core`, 980000).
 // 1) a data do lançamento: o helper × a função SQL, em toda combinação de coleção (Poder de Venda e Orçamento) × subcoleção × lançamento;
+// 1b) a LEGENDA do bloco do Mural (`organizar.ts`, o que o quadro escreve em "Lançamento 2 · 04/03") × a mesma função SQL, passando pelas linhas lidas do banco e por `montarEntradaMural`;
 // 2) a aprovação de VERDADE (pedir + decidir como pessoas da loja): a data que o card fica no banco = a data que o helper manda, nos 3 ramos
 //    (lançamento com data, lançamento sem data, "sem lançamento") e o aviso `sem_data_no_destino` também.
 // Roda SÓ na cópia local, tudo em `withTx` (BEGIN…ROLLBACK); as migrations do Mural entram dentro da txn pelo harness (mig-txn), nada vai ao banco de verdade.
@@ -10,6 +11,9 @@ import { hasDb, ehBancoLocal, withTx, um, semJwt, TENANT_TESTE } from "./db";
 import { aplicaMural, chama, semeiaMural, sucesso, type CenaMural } from "./mural-helpers";
 import { aplica980 } from "./mural-ajustes-helpers";
 import { carregarColecoesParaData, dataDoLancamento, dataDoLancamentoPorId, dataNaTroca, type ClienteDatas } from "@/lib/data-do-lancamento";
+import { montarEntradaMural, type BrutoMural, type LinhaSubcolecaoMural } from "@/lib/mural/consulta";
+import { dataDoLancamento as dataDaLegenda, organizarMural } from "@/lib/mural/organizar";
+import type { MuralCard } from "@/lib/mural/tipos";
 
 const RODA = hasDb && ehBancoLocal();
 const T = TENANT_TESTE;
@@ -109,6 +113,53 @@ describe.skipIf(!RODA)("data do lançamento (banco × tela): o helper dá a MESM
         }
       }
       expect(dataDoLancamento(colecoes.get(k.pv), "Nome que não existe", "1")).toBe(await sqlData(c, k.pv, null, "1"));
+    });
+  });
+});
+
+describe.skipIf(!RODA)("data do lançamento (banco × legenda do Mural): o bloco do quadro mostra a MESMA data que `_mural_data_lancamento`", () => {
+  const card = (colecaoId: string, subcolecao: string | null, semana: string): MuralCard => ({
+    id: `card-${subcolecao ?? "sem"}-${semana}`, nome: "Peça", ref: null, origem: "interno", versao: 1, colecaoChave: `id:${colecaoId}`, subcolecao, semana, artigoTecido1: null,
+    reprovado: false, lacrado: false, lacradoEm: null, lancado: false, dataLancamento: null, dataLancamentoReal: null, dataDesenhoTecnico: null, dataAprovacao: null, dataPiloto1: null,
+    statusDesenvolvimento: null, statusEtapaPl: null, fontesFoto: {}, fotosReferencia: [],
+  });
+
+  it("toda combinação coleção × subcoleção (ou sem subcoleção) × lançamento, lida do banco e montada como o quadro monta", async () => {
+    await withTx(async (c) => {
+      await aplicaMural(c, "940000");
+      const k = await semeiaDatas(c);
+      // as linhas como o PostgREST as devolve ao Mural (`buscarMural`): datas `AAAA-MM-DD`, o embed `colecao_semanas` dentro da subcoleção e as linhas sem subcoleção à parte
+      const ids = [k.pv, k.orc];
+      const colecoes = (await c.query(`SELECT id, nome, tipo FROM public.colecoes WHERE id = ANY($1::uuid[])`, [[...ids, ...(await c.query(`SELECT colecao_id AS id FROM public.colecao_subcolecoes WHERE id = $1`, [k.subDeFora])).rows.map((r) => r.id)]])).rows;
+      const semanasDb = (await c.query(`SELECT colecao_id, subcolecao_id, semana, to_char(data, 'YYYY-MM-DD') AS data FROM public.colecao_semanas WHERE colecao_id = ANY($1::uuid[])`, [colecoes.map((x) => x.id)])).rows;
+      const subs = (await c.query(
+        `SELECT id, colecao_id, nome, ordem, semanas, datas_semanas, to_char(data_lancamento, 'YYYY-MM-DD') AS data_lancamento FROM public.colecao_subcolecoes WHERE colecao_id = ANY($1::uuid[])`,
+        [colecoes.map((x) => x.id)])).rows as Omit<LinhaSubcolecaoMural, "colecao_semanas">[];
+      const bruto = {
+        colecoes, textos: [], semanasSoltas: semanasDb.filter((w) => w.subcolecao_id === null), modelos: [], artigos: [], lancamentos: [], pedidos: [], resultados: [], vagas: [], adesivos: [], referencias: [], arranjos: [], aparencias: [],
+        subcolecoes: subs.map((s) => ({ ...s, colecao_semanas: semanasDb.filter((w) => w.subcolecao_id === s.id).map((w) => ({ semana: w.semana, data: w.data })) })),
+      } as unknown as BrutoMural;
+      const entrada = montarEntradaMural(bruto, false);
+      const semanas = ["1", "2", "3", "4", "5", "9"];
+      let comparados = 0;
+      let comData = 0;
+      for (const col of colecoes.map((x) => x.id as string)) {
+        for (const subId of [...subs.filter((s) => s.colecao_id === col).map((s) => s.id), null]) {
+          const sub = subId ? entrada.subcolecoes.find((s) => s.id === subId)! : null;
+          for (const sem of semanas) {
+            const esperado = await sqlData(c, col, subId, sem);
+            const faixas = organizarMural({ ...entrada, cards: [card(col, sub?.nome ?? null, sem)] });
+            const painel = faixas.find((f) => f.colecaoId === col)!.paineis.find((p) => (subId ? p.subcolecaoId === subId : p.tipo === "sem_subcolecao"))!;
+            const onde = `col=${col} sub=${subId} semana=${sem}`;
+            expect(painel.blocos.find((b) => b.semana === sem)!.data, `bloco: ${onde}`).toBe(esperado);
+            expect(dataDaLegenda(sub, sem, entrada.colecoes.find((x) => x.id === col)), `função: ${onde}`).toBe(esperado);
+            comparados++;
+            if (esperado) comData++;
+          }
+        }
+      }
+      expect(comparados).toBe((subs.length + colecoes.length) * semanas.length);
+      expect(comData).toBeGreaterThan(12);
     });
   });
 });

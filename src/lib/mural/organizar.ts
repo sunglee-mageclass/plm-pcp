@@ -25,6 +25,7 @@
  * Datas = texto `AAAA-MM-DD`; nunca `new Date()` (fuso). Ordenação: `Intl.Collator("pt-BR", { numeric: true })` (o mesmo de `localeCompare("pt-BR", { numeric: true })`,
  * criado uma vez só).
  */
+import { colecaoDoMural, dataDoLancamentoPorId } from "@/lib/data-do-lancamento";
 import { nomeLancamento, numeroEmTexto } from "@/lib/lancamentos-opcoes";
 import type {
   BlocoMural, EntradaMural, FaixaMural, FilaMural, GrupoMural, MuralCard, MuralColecao, MuralSubcolecao, MuralVaga, PainelMural,
@@ -78,14 +79,14 @@ export function mesDoPainel(datasIso: (string | null)[]): string | null {
 }
 
 /**
- * A data do lançamento `semana`. Com subcoleção: a data DO lançamento (`datas[semana]`) vence a data padrão da subcoleção. Sem subcoleção: a data
- * solta da coleção (orçamento, `colecao_semanas`). Sem lançamento ou sem data → null.
+ * A data do lançamento `semana` que a LEGENDA do bloco mostra: a MESMA conta da aprovação da troca (`_mural_data_lancamento`, via `@/lib/data-do-lancamento`), senão o
+ * cabeçalho do bloco diria uma data e o card aprovado ficaria com outra. A regra depende do TIPO da coleção, por isso ela é obrigatória:
+ *  • Poder de Venda: sem subcoleção não há data; com ela vale a data DO lançamento (`datas[semana]`) e, ausente ou ilegível, a data padrão da subcoleção;
+ *  • Orçamento: a linha do lançamento na subcoleção ou, sem ela, a linha SEM subcoleção (`datasSoltas`) — nunca a data padrão da subcoleção;
+ *  • coleção sem tipo conhecido (só em texto), sem lançamento ou sem data → null.
  */
-export function dataDoLancamento(sub: MuralSubcolecao | null, semana: string | null, colecao?: MuralColecao): string | null {
-  const s = numeroEmTexto(semana);
-  if (!s) return null;
-  if (sub) return txt(proprio(sub.datas, s)) ?? txt(sub.dataPadrao);
-  return colecao ? txt(proprio(colecao.datasSoltas, s)) : null;
+export function dataDoLancamento(sub: MuralSubcolecao | null, semana: string | null, colecao: MuralColecao | null | undefined): string | null {
+  return dataDoLancamentoPorId(colecaoDoMural(colecao, sub ? [sub] : []), sub?.id ?? null, semana);
 }
 
 /** Chave estável do painel: "sub:<uuid>" | "faixa:<colecaoChave>" (Sem subcoleção) | "solta:<colecaoChave>:<nome>" (subcoleção só em texto). */
@@ -255,9 +256,10 @@ export function organizarMural(e: EntradaMural): FaixaMural[] {
   function montarFaixa(col: MuralColecao): FaixaMural {
     const subs = col.id ? [...(subsPorColecao.get(col.id) ?? [])].sort((a, b) => a.ordem - b.ordem || cmp(a.nome, b.nome) || cmp(a.id, b.id)) : [];
 
+    const regraDaColecao = colecaoDoMural(col, subs); // a conta da data é a da aprovação (`@/lib/data-do-lancamento`), uma por faixa
     const cadastradas: PainelAcc[] = subs.map((s) => ({
       chave: chavePainel(col.chave, s.id), subcolecaoId: s.id, nome: s.nome, tipo: "cadastrada", lista: s.semanas,
-      dataDe: (semana) => dataDoLancamento(s, semana), itens: vazio(),
+      dataDe: (semana) => dataDoLancamentoPorId(regraDaColecao, s.id, semana), itens: vazio(),
     }));
     const porId = new Map(cadastradas.map((p) => [p.subcolecaoId!, p]));
     const porNome = new Map<string, PainelAcc>();
@@ -267,7 +269,7 @@ export function organizarMural(e: EntradaMural): FaixaMural[] {
     const semSubcolecao: PainelAcc = {
       chave: chavePainel(col.chave, null), subcolecaoId: null, nome: NOME_SEM_SUBCOLECAO, tipo: "sem_subcolecao",
       lista: col.semanasSoltas.length > 0 ? col.semanasSoltas : null,
-      dataDe: (semana) => dataDoLancamento(null, semana, col), itens: vazio(),
+      dataDe: (semana) => dataDoLancamentoPorId(regraDaColecao, null, semana), itens: vazio(),
     };
 
     for (const c of cardsPorFaixa.get(col.chave) ?? []) {

@@ -14,12 +14,13 @@ import { FieldSelect, FieldText } from "@/components/planejamento/planejamento-d
 import type { Draft, Opt } from "@/components/planejamento/modelo-shared";
 import type { useFieldLabels } from "@/hooks/useFieldLabels";
 import { BotaoNavegacao } from "@/components/shared/leitura-navegavel";
+import type { MudouNoDestino } from "@/components/planejamento/planejamento-detail/dataAoTrocarDestino";
 
 export type ColecaoOtbOpt = { id: string; nome: string; mes_id: string | null; ano_id: string | null };
 
 export function ColecaoCampos({
   draft, setDraftTracked, fl, otbOn, colecoes, orc, subcolecoesOpts, linhas, meses, anos,
-  lancamentos, lancPronto, lancErro, lancRefetch, compartilhadoBloqueado, planBloqueado, onTrocarLancamento,
+  lancamentos, lancPronto, lancErro, lancRefetch, compartilhadoBloqueado, planBloqueado, onTrocarDestino,
 }: {
   draft: Draft;
   setDraftTracked: Dispatch<SetStateAction<Draft>>;
@@ -42,8 +43,8 @@ export function ColecaoCampos({
   compartilhadoBloqueado: boolean;
   /** Fix 2 (item 2): a Coleção em texto livre (sem OTB) era campo só do Planejamento — trava extra SÓ nela. */
   planBloqueado: boolean;
-  /** Task 21: depois de gravar a semana nova no rascunho, o orquestrador acerta a Data de Lançamento (planejada) pela data do lançamento (`criarAoTrocarLancamento`). */
-  onTrocarLancamento?: (semanaNova: string) => void | Promise<void>;
+  /** Task 21 (rodada 2): depois de gravar a Coleção, a Subcoleção OU o Lançamento novo no rascunho, o orquestrador acerta a Data de Lançamento (planejada) pela data do DESTINO inteiro (`criarAoTrocarDestino`). */
+  onTrocarDestino?: (mudou: MudouNoDestino) => void | Promise<void>;
 }) {
   return (
     <fieldset disabled={compartilhadoBloqueado} className="contents">
@@ -56,6 +57,7 @@ export function ColecaoCampos({
             const col = colecoes.find((c) => c.id === v);
             setDraftTracked((d) => ({ ...d, colecao_id: v, colecao: col?.nome ?? d.colecao,
               mes_id: d.mes_id ?? col?.mes_id ?? null, ano_id: d.ano_id ?? col?.ano_id ?? null }));
+            void onTrocarDestino?.({ colecao_id: v });
           }}
           options={colecoes.map((c) => ({ id: c.id, nome: orcLabel(c.nome, orc.colecao(c.id)) }))}
           corvoAlvo="colecao_preenchida"
@@ -72,7 +74,7 @@ export function ColecaoCampos({
         <FieldSelect
           label="Subcoleção"
           value={draft.subcolecao || null}
-          onChange={(v) => setDraftTracked((d) => ({ ...d, subcolecao: v }))}
+          onChange={(v) => { setDraftTracked((d) => ({ ...d, subcolecao: v })); void onTrocarDestino?.({ subcolecao: v }); }}
           options={Array.from(new Set([...subcolecoesOpts, ...(draft.subcolecao ? [draft.subcolecao] : [])])).map((s) => ({ id: s, nome: orcLabel(s, orc.subcolecao(draft.colecao_id, s)) }))}
           corvoAlvo="subcolecao_preenchida"
         />
@@ -83,8 +85,8 @@ export function ColecaoCampos({
       <div className="grid gap-1">
         <Label>Lançamento</Label>
         {/* M2: sem a lista da loja (carregando / 1ª carga com erro) o select NÃO oferece o padrão 1..5 — gravaria um número que a loja removeu */}
-        {/* Task 21: trocar o Lançamento troca também a Data de Lançamento (planejada) do rascunho, pela data do lançamento novo na coleção (`onTrocarLancamento`; só a troca, nunca um efeito) */}
-        <Select value={draft.semana || ""} onValueChange={(v) => { setDraftTracked((d) => ({ ...d, semana: v })); void onTrocarLancamento?.(v); }} disabled={!lancPronto}>
+        {/* Task 21: trocar o Lançamento (como a Coleção e a Subcoleção acima, só no OTB) troca também a Data de Lançamento (planejada) do rascunho, pela data do destino inteiro (`onTrocarDestino`; só a troca, nunca um efeito) */}
+        <Select value={draft.semana || ""} onValueChange={(v) => { setDraftTracked((d) => ({ ...d, semana: v })); void onTrocarDestino?.({ semana: v }); }} disabled={!lancPronto}>
           <SelectTrigger data-corvo-alvo="lancamento_semana_preenchido"><SelectValue placeholder={lancPronto ? "Selecione…" : "Carregando…"} /></SelectTrigger>
           <SelectContent>
             {opcoesLancamento(lancamentos, draft.semana).map((o) => <SelectItem key={o.id} value={o.id}>{o.nome}</SelectItem>)}

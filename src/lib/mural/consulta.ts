@@ -374,7 +374,8 @@ export function anoMesDoCadastro(c: Pick<LinhaColecaoMural, "anos" | "meses">): 
 
 function montarSubcolecao(s: LinhaSubcolecaoMural, tipo: MuralColecao["tipo"]): MuralSubcolecao {
   const semanas = unicos((s.semanas ?? []).map(numeroEmTexto));
-  const datas = datasDoJsonb(s.datas_semanas);
+  // Orçamento: as datas vêm SÓ de `colecao_semanas` (o SQL da aprovação, `_mural_data_lancamento`, nunca olha `datas_semanas` numa coleção de orçamento)
+  const datas = tipo === "orcamento" ? {} : datasDoJsonb(s.datas_semanas);
   if (tipo === "orcamento") {
     // D20: o lançamento da subcoleção de orçamento mora em `colecao_semanas` (a lista `semanas[]` fica vazia no dado real)
     for (const w of s.colecao_semanas ?? []) {

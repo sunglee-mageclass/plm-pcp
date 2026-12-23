@@ -118,7 +118,7 @@ import { statusLiberaOrdem, statusAoEnviarOrdem, rotuloStatusPlanejamento, TEXTO
 import { resolverPermissoesSheet } from "@/components/planejamento/planejamento-detail/permissoes-sheet";
 import { InfoGeraisSecao } from "@/components/planejamento/planejamento-detail/InfoGeraisSecao";
 import { ColecaoCampos } from "@/components/planejamento/planejamento-detail/ColecaoCampos";
-import { criarAoTrocarLancamento } from "@/components/planejamento/planejamento-detail/dataAoTrocarLancamento";
+import { criarAoTrocarDestino } from "@/components/planejamento/planejamento-detail/dataAoTrocarDestino";
 import { ncmParaDuplicar } from "@/lib/ncm";
 import { useVersaoAnterior } from "@/hooks/useVersaoAnterior";
 import { useRevendaPlanejamento } from "@/components/planejamento/planejamento-detail/useRevendaPlanejamento";
@@ -476,9 +476,9 @@ function PlanejamentoDetailConteudo({
       return (data ?? []).map((r: any) => r.nome as string);
     },
   });
-  // Task 21 (dono, 23/dez: "a data deve mudar sozinha"): trocar o Lançamento troca a Data de Lançamento (planejada) do rascunho pela data do lançamento
-  // novo na coleção, a mesma regra do Mural; travada (`planBloqueado`) ela não muda. Só pelo Select do Lançamento (`ColecaoCampos`), nunca por efeito.
-  const aoTrocarLancamento = criarAoTrocarLancamento({ draftLiveRef, setDraftTracked, dataTravada: perm.planBloqueado, lancamentos });
+  // Task 21 (dono, 23/dez: "a data deve mudar sozinha"): trocar a Coleção, a Subcoleção OU o Lançamento troca a Data de Lançamento (planejada) do rascunho pela data
+  // do DESTINO inteiro, a mesma regra do Mural; travada (`planBloqueado`) ela não muda. Só pelos Selects de `ColecaoCampos` (com OTB), nunca por efeito.
+  const aoTrocarDestino = criarAoTrocarDestino({ draftLiveRef, setDraftTracked, dataTravada: perm.planBloqueado, lancamentos });
 
   // Estoque por artigo (físico/disponível) para mostrar ao selecionar o tecido.
   const { data: estoqueArr = [] } = useQuery({
@@ -2200,7 +2200,7 @@ function PlanejamentoDetailConteudo({
                 draft={draft} setDraftTracked={setDraftTracked} fl={fl}
                 otbOn={otbOn} colecoes={colecoes} orc={orc} subcolecoesOpts={subcolecoesOpts}
                 linhas={linhas} meses={meses} anos={anos}
-                lancamentos={lancamentos} lancPronto={lancPronto} lancErro={lancErro} lancRefetch={lancRefetch} onTrocarLancamento={aoTrocarLancamento}
+                lancamentos={lancamentos} lancPronto={lancPronto} lancErro={lancErro} lancRefetch={lancRefetch} onTrocarDestino={aoTrocarDestino}
                 compartilhadoBloqueado={perm.compartilhadoBloqueado} planBloqueado={perm.planBloqueado}
               />
             )}

@@ -1,5 +1,6 @@
 // Task 21 — a data de lançamento (planejada) acompanha o Lançamento trocado FORA do Mural (Sheet do Planejamento e "Definir em massa").
 // Decisão do dono (23/dez): "a data deve mudar sozinha"; a regra é a da aprovação do Mural (`_mural_data_lancamento` + `coalesce` da 980000).
+// Rodada 2 (coordenador): no Sheet a data segue o DESTINO inteiro: trocar a Coleção, a Subcoleção OU o Lançamento refaz a data (como o Definir em massa e o Mural).
 // Aqui: a regra pura, o plano do Definir em massa, a gravação por grupos, a leitura das tabelas, o tratador do Select do Sheet (com Supabase e toast falsos)
 // e os portões de FONTE da ligação nas telas. A paridade com o SQL de verdade é do teste de integração `data-do-lancamento-paridade.test.ts`.
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -27,7 +28,7 @@ vi.mock("@/integrations/supabase/client", () => ({
   },
 }));
 
-import { criarAoTrocarLancamento, textoDataLancSemData, textoDataLancTrocou, TEXTO_DATA_LANC_ERRO } from "@/components/planejamento/planejamento-detail/dataAoTrocarLancamento";
+import { criarAoTrocarDestino, textoDataLancSemData, textoDataLancTrocou, TEXTO_DATA_LANC_ERRO } from "@/components/planejamento/planejamento-detail/dataAoTrocarDestino";
 
 const RAIZ = fileURLToPath(new URL("../../", import.meta.url));
 const fonte = (rel: string) => readFileSync(RAIZ + rel, "utf8");
@@ -325,25 +326,36 @@ describe("carregarColecoesParaData / lerCardsParaTroca", () => {
 type D = { semana: string; colecao_id: string | null; subcolecao: string; data_lancamento: string | null; nome?: string };
 const LANC = [{ id: "l1", numero: 1, nome: "Verão" }, { id: "l2", numero: 2, nome: "Alto verão" }];
 const dadosDaColecao = {
-  colecoes: [{ id: "col-pv", tipo: "poder_venda" }],
+  colecoes: [{ id: "col-pv", tipo: "poder_venda" }, { id: "col-pv2", tipo: "poder_venda" }, { id: "col-orc", tipo: "orcamento" }],
   colecao_subcolecoes: [
     { id: "sub-a", colecao_id: "col-pv", nome: "A", datas_semanas: { "1": "2027-02-18", "2": "2027-03-04" }, data_lancamento: null },
+    { id: "sub-b", colecao_id: "col-pv", nome: "B", datas_semanas: { "1": "2027-05-06", "2": "2027-05-20" }, data_lancamento: null },
     { id: "sub-d", colecao_id: "col-pv", nome: "D", datas_semanas: {}, data_lancamento: null },
+    // outra coleção, com a MESMA subcoleção "A" e datas próprias
+    { id: "sub-a2", colecao_id: "col-pv2", nome: "A", datas_semanas: { "1": "2028-01-10", "2": "2028-01-24" }, data_lancamento: null },
+    { id: "sub-x", colecao_id: "col-orc", nome: "X", datas_semanas: {}, data_lancamento: null },
   ],
-  colecao_semanas: [],
+  colecao_semanas: [
+    { id: "w1", colecao_id: "col-orc", subcolecao_id: null, semana: "1", data: "2027-04-01" },
+    { id: "w2", colecao_id: "col-orc", subcolecao_id: "sub-x", semana: "2", data: "2027-04-22" },
+  ],
 };
 /** O rascunho vivo + um `setDraftTracked` falso que aplica o updater, como o React faria. */
 function cenaSheet(inicial: D, dataTravada = false) {
   const vivo = { current: { ...inicial } as unknown as never } as { current: any };
   let setCalls = 0;
   const setDraftTracked = (upd: any) => { setCalls++; vivo.current = typeof upd === "function" ? upd(vivo.current) : upd; };
-  const aoTrocar = criarAoTrocarLancamento({ draftLiveRef: vivo, setDraftTracked, dataTravada, lancamentos: LANC });
-  /** Como o Select: grava a semana no rascunho e CHAMA o tratador. */
-  const trocar = (semana: string) => { vivo.current = { ...vivo.current, semana }; return aoTrocar(semana); };
-  return { vivo, trocar, aoTrocar, setCalls: () => setCalls };
+  const aoTrocar = criarAoTrocarDestino({ draftLiveRef: vivo, setDraftTracked, dataTravada, lancamentos: LANC });
+  /** Como o Select do Lançamento: grava a semana no rascunho e CHAMA o tratador. */
+  const trocar = (semana: string) => { vivo.current = { ...vivo.current, semana }; return aoTrocar({ semana }); };
+  /** Como o Select da Subcoleção. */
+  const trocarSub = (subcolecao: string) => { vivo.current = { ...vivo.current, subcolecao }; return aoTrocar({ subcolecao }); };
+  /** Como o Select da Coleção (a subcoleção do card não muda sozinha). */
+  const trocarColecao = (colecao_id: string) => { vivo.current = { ...vivo.current, colecao_id }; return aoTrocar({ colecao_id }); };
+  return { vivo, trocar, trocarSub, trocarColecao, aoTrocar, setCalls: () => setCalls };
 }
 
-describe("Sheet: trocar o Lançamento troca a data planejada do rascunho", () => {
+describe("Sheet: trocar a Coleção, a Subcoleção ou o Lançamento troca a data planejada do rascunho (o destino inteiro)", () => {
   beforeEach(() => {
     avisos.erro.mockClear(); avisos.warning.mockClear(); avisos.info.mockClear();
     tabelas.dados = dadosDaColecao; tabelas.erro = null; tabelas.leituras = [];
@@ -365,13 +377,70 @@ describe("Sheet: trocar o Lançamento troca a data planejada do rascunho", () =>
     expect(avisos.warning).toHaveBeenCalledWith(textoDataLancSemData("Alto verão", true));
     expect(textoDataLancSemData("2", false)).toContain("continua vazia");
   });
-  it("a data digitada à mão DEPOIS da troca vale: a troca de outro campo não passa por aqui, e uma 2ª troca refaz a data", async () => {
+  it("trocar o Lançamento para 2 e DEPOIS a Subcoleção para B deixa a data de B/2 (não a de A/2)", async () => {
+    const s = cenaSheet({ semana: "1", colecao_id: "col-pv", subcolecao: "A", data_lancamento: "2027-02-18" });
+    await s.trocar("2");
+    expect(s.vivo.current.data_lancamento).toBe("2027-03-04"); // A/2
+    await s.trocarSub("B");
+    expect(s.vivo.current).toMatchObject({ semana: "2", subcolecao: "B", data_lancamento: "2027-05-20" }); // B/2
+    expect(avisos.info).toHaveBeenLastCalledWith(textoDataLancTrocou("2027-05-20", "Alto verão"));
+  });
+  it("na ordem inversa (Subcoleção B, depois Lançamento 2) dá a mesma data: B/2", async () => {
+    const s = cenaSheet({ semana: "1", colecao_id: "col-pv", subcolecao: "A", data_lancamento: "2027-02-18" });
+    await s.trocarSub("B");
+    expect(s.vivo.current.data_lancamento).toBe("2027-05-06"); // B/1: o lançamento que o card já tinha
+    await s.trocar("2");
+    expect(s.vivo.current).toMatchObject({ semana: "2", subcolecao: "B", data_lancamento: "2027-05-20" });
+  });
+  it("trocar só a Coleção refaz a data pelo lançamento e pela subcoleção que o card já tem (a subcoleção A da outra coleção)", async () => {
+    const s = cenaSheet({ semana: "2", colecao_id: "col-pv", subcolecao: "A", data_lancamento: "2027-03-04" });
+    await s.trocarColecao("col-pv2");
+    expect(s.vivo.current).toMatchObject({ colecao_id: "col-pv2", subcolecao: "A", semana: "2", data_lancamento: "2028-01-24" });
+    expect(avisos.info).toHaveBeenCalledWith(textoDataLancTrocou("2028-01-24", "Alto verão"));
+    expect(tabelas.leituras.every((l) => l.includes("col-pv2"))).toBe(true); // lê a coleção NOVA (a do destino), não a que o card tinha
+  });
+  it("trocar a Subcoleção para uma sem data para esse lançamento: a data que o card tinha continua, com o aviso do Mural", async () => {
+    const s = cenaSheet({ semana: "2", colecao_id: "col-pv", subcolecao: "A", data_lancamento: "2027-03-04" });
+    await s.trocarSub("D");
+    expect(s.vivo.current).toMatchObject({ subcolecao: "D", data_lancamento: "2027-03-04" });
+    expect(s.setCalls()).toBe(0);
+    expect(avisos.warning).toHaveBeenCalledWith(textoDataLancSemData("Alto verão", true));
+  });
+  it("coleção de Orçamento: a data é a da linha do lançamento na subcoleção (ou a da linha sem subcoleção)", async () => {
+    const s = cenaSheet({ semana: "1", colecao_id: "col-pv", subcolecao: "A", data_lancamento: "2027-02-18" });
+    await s.trocarColecao("col-orc");
+    expect(s.vivo.current).toMatchObject({ colecao_id: "col-orc", subcolecao: "A", data_lancamento: "2027-04-01" }); // "A" não existe lá: vale a linha sem subcoleção
+    await s.trocarSub("X");
+    expect(s.vivo.current).toMatchObject({ subcolecao: "X", data_lancamento: "2027-04-01" }); // X/1 não tem linha própria: a sem subcoleção
+    await s.trocar("2");
+    expect(s.vivo.current).toMatchObject({ semana: "2", data_lancamento: "2027-04-22" }); // X/2 tem linha própria
+  });
+  it("sem lançamento escolhido no card não há data a seguir: trocar a Subcoleção/Coleção nem consulta e a data (inclusive a digitada à mão) fica", async () => {
+    const s = cenaSheet({ semana: "", colecao_id: "col-pv", subcolecao: "A", data_lancamento: "2027-12-25" });
+    await s.trocarSub("B");
+    await s.trocarColecao("col-pv2");
+    expect(s.vivo.current.data_lancamento).toBe("2027-12-25");
+    expect(tabelas.leituras).toHaveLength(0);
+    expect(avisos.warning).not.toHaveBeenCalled();
+    expect(avisos.info).not.toHaveBeenCalled();
+  });
+  it("data travada: trocar Coleção ou Subcoleção também não muda a data nem consulta", async () => {
+    const s = cenaSheet({ semana: "2", colecao_id: "col-pv", subcolecao: "A", data_lancamento: "2027-03-04" }, true);
+    await s.trocarSub("B");
+    await s.trocarColecao("col-pv2");
+    expect(s.vivo.current).toMatchObject({ subcolecao: "B", colecao_id: "col-pv2", data_lancamento: "2027-03-04" });
+    expect(tabelas.leituras).toHaveLength(0);
+  });
+  it("a data digitada à mão DEPOIS da troca vale: nada refaz a data sozinho, e uma nova troca de destino a refaz", async () => {
     const s = cenaSheet({ semana: "1", colecao_id: "col-pv", subcolecao: "A", data_lancamento: "2027-02-18" });
     await s.trocar("2");
     s.vivo.current = { ...s.vivo.current, data_lancamento: "2027-12-25" }; // digitada à mão
     expect(s.vivo.current.data_lancamento).toBe("2027-12-25");           // o tratador não roda sozinho: nada a refazer
     await s.trocar("1");                                                  // trocar o lançamento de novo refaz a data
     expect(s.vivo.current.data_lancamento).toBe("2027-02-18");
+    s.vivo.current = { ...s.vivo.current, data_lancamento: "2027-12-25" }; // digitada de novo
+    await s.trocarSub("B");                                               // trocar a subcoleção também refaz
+    expect(s.vivo.current.data_lancamento).toBe("2027-05-06");
   });
   it("data travada (sem a chave do Planejamento): não muda e nem consulta", async () => {
     const s = cenaSheet({ semana: "1", colecao_id: "col-pv", subcolecao: "A", data_lancamento: "2027-02-18" }, true);
@@ -404,7 +473,7 @@ describe("Sheet: trocar o Lançamento troca a data planejada do rascunho", () =>
     for (const mexida of [{ semana: "1" }, { subcolecao: "D" }, { data_lancamento: "2027-12-25" }, { colecao_id: "outra" }]) {
       const s = cenaSheet({ semana: "1", colecao_id: "col-pv", subcolecao: "A", data_lancamento: "2027-02-18" });
       s.vivo.current = { ...s.vivo.current, semana: "2" };
-      const p = s.aoTrocar("2");                                   // a consulta começa…
+      const p = s.aoTrocar({ semana: "2" });                       // a consulta começa…
       s.vivo.current = { ...s.vivo.current, ...mexida };           // …e a pessoa mexe antes de ela voltar
       await p;
       expect(s.setCalls(), JSON.stringify(mexida)).toBe(0);
@@ -419,17 +488,20 @@ describe("Sheet: trocar o Lançamento troca a data planejada do rascunho", () =>
 
 // ───────────────────────────── portões de fonte ─────────────────────────────
 describe("ligação nas telas (fonte)", () => {
-  it("o Select do Lançamento troca a semana e chama o tratador; o tratador NÃO roda por efeito sobre `draft.semana`", () => {
+  it("os Selects de Coleção, Subcoleção e Lançamento chamam o tratador do destino (cada um com o que trocou); texto livre e outros campos não; o tratador NÃO roda por efeito sobre o rascunho", () => {
     const campos = fonte("src/components/planejamento/planejamento-detail/ColecaoCampos.tsx");
-    expect(campos).toContain("onTrocarLancamento?: (semanaNova: string) => void | Promise<void>;");
-    expect(campos).toMatch(/onValueChange=\{\(v\) => \{ setDraftTracked\(\(d\) => \(\{ \.\.\.d, semana: v \}\)\); void onTrocarLancamento\?\.\(v\); \}\}/);
-    expect(campos.split("onTrocarLancamento?.(").length - 1).toBe(1); // só o Select do Lançamento chama: trocar outro campo (coleção, subcoleção…) não mexe na data
-    const tratador = fonte("src/components/planejamento/planejamento-detail/dataAoTrocarLancamento.ts");
+    expect(campos).toContain("onTrocarDestino?: (mudou: MudouNoDestino) => void | Promise<void>;");
+    expect(campos).toContain("void onTrocarDestino?.({ colecao_id: v });");
+    expect(campos).toContain("onChange={(v) => { setDraftTracked((d) => ({ ...d, subcolecao: v })); void onTrocarDestino?.({ subcolecao: v }); }}");
+    expect(campos).toMatch(/onValueChange=\{\(v\) => \{ setDraftTracked\(\(d\) => \(\{ \.\.\.d, semana: v \}\)\); void onTrocarDestino\?\.\(\{ semana: v \}\); \}\}/);
+    expect(campos.split("onTrocarDestino?.(").length - 1).toBe(3); // só os 3 Selects: Coleção/Subcoleção em texto livre (sem OTB; um clique por letra), Linha, Mês e Ano não mexem na data
+    expect(campos).toContain('<FieldText label="Subcoleção" value={draft.subcolecao ?? ""} onChange={(v) => setDraftTracked((d) => ({ ...d, subcolecao: v }))}');
+    const tratador = fonte("src/components/planejamento/planejamento-detail/dataAoTrocarDestino.ts");
     expect(tratador).not.toMatch(/useEffect|useLayoutEffect/);
     expect(tratador).toContain("if (o.dataTravada) return;");
     const sheet = fonte("src/components/planejamento/PlanejamentoDetail.tsx");
-    expect(sheet).toContain("criarAoTrocarLancamento({ draftLiveRef, setDraftTracked, dataTravada: perm.planBloqueado, lancamentos })");
-    expect(sheet).toContain("onTrocarLancamento={aoTrocarLancamento}");
+    expect(sheet).toContain("criarAoTrocarDestino({ draftLiveRef, setDraftTracked, dataTravada: perm.planBloqueado, lancamentos })");
+    expect(sheet).toContain("onTrocarDestino={aoTrocarDestino}");
   });
   it("o Definir em massa só segue a data com o lançamento trocado e SEM \"Aplicar data de lançamento (planejada)\"; lê antes de gravar", () => {
     const b = fonte("src/components/planejamento/BulkEditDialog.tsx");
@@ -444,9 +516,14 @@ describe("ligação nas telas (fonte)", () => {
     expect(b).toContain('onError: (e: unknown) => toast.error(mensagemErro(e, "Erro ao atualizar cards")),');
     expect(b).toContain("dataAcompanha");
   });
-  it("o helper é puro: não importa a legenda do Mural (`organizar.ts`, que diverge do SQL) nem o cliente do Supabase", () => {
+  it("o helper é puro: não importa a legenda do Mural (`organizar.ts`: é ELA que importa o helper), só os tipos do Mural, nem o cliente do Supabase", () => {
     const h = fonte("src/lib/data-do-lancamento.ts");
-    expect(h).not.toMatch(/from "@\/lib\/mural\//);
+    expect(h).not.toMatch(/from "@\/lib\/mural\/organizar"/);
+    expect([...h.matchAll(/^import .* from "@\/lib\/mural\/[^"]+";$/gm)].map((m) => m[0])).toEqual(['import type { MuralColecao, MuralSubcolecao } from "@/lib/mural/tipos";']);
     expect(h).not.toMatch(/from "@\/integrations\/supabase\/client"/);
+    // a legenda do bloco do Mural usa a MESMA conta (rodada 2): nenhuma regra própria de data em `organizar.ts`
+    const l = fonte("src/lib/mural/organizar.ts");
+    expect(l).toContain('import { colecaoDoMural, dataDoLancamentoPorId } from "@/lib/data-do-lancamento";');
+    expect(l).not.toMatch(/proprio\(sub\.datas|sub\.dataPadrao|proprio\(colecao\.datasSoltas/);
   });
 });

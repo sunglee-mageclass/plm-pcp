@@ -556,19 +556,29 @@ describe("organizarMural: faixas em ordem cronológica", () => {
 });
 
 describe("dataDoLancamento", () => {
-  it("dataDoLancamento: a data do lançamento vence a data padrão da subcoleção", () => {
+  // A conta é a da aprovação da troca (`_mural_data_lancamento`, via `@/lib/data-do-lancamento`); a paridade completa com as linhas do banco está em `mural-data-legenda-paridade.test.ts`.
+  it("Poder de Venda: a data do lançamento vence a data padrão da subcoleção", () => {
     const s = sub({ id: "s", datas: { "1": "2027-02-18" }, dataPadrao: "2027-02-01" });
-    expect(dataDoLancamento(s, "1")).toBe("2027-02-18");
-    expect(dataDoLancamento(s, "2")).toBe("2027-02-01"); // sem data própria: a padrão
-    expect(dataDoLancamento(sub({ id: "s2" }), "1")).toBeNull();
+    expect(dataDoLancamento(s, "1", colecao())).toBe("2027-02-18");
+    expect(dataDoLancamento(s, "2", colecao())).toBe("2027-02-01"); // sem data própria: a padrão
+    expect(dataDoLancamento(sub({ id: "s2" }), "1", colecao())).toBeNull();
   });
-  it("sem subcoleção: a data solta da coleção; sem nada, nulo", () => {
+  it("Poder de Venda sem subcoleção não tem data (a linha solta da coleção não conta); sem coleção, sem lançamento ou sem data, nulo", () => {
     const c = colecao({ datasSoltas: { "1": "2027-03-04" } });
+    expect(dataDoLancamento(null, "1", c)).toBeNull();
+    expect(dataDoLancamento(null, "2", c)).toBeNull();
+    expect(dataDoLancamento(sub({ id: "s", dataPadrao: "2027-02-01" }), "1", null)).toBeNull(); // o tipo da coleção decide a regra: sem ela, sem data
+    expect(dataDoLancamento(sub({ id: "s", dataPadrao: "2027-02-01" }), null, colecao())).toBeNull();
+    expect(dataDoLancamento(null, null, c)).toBeNull();
+  });
+  it("Orçamento: a linha da subcoleção, senão a linha sem subcoleção (a data padrão da subcoleção nunca conta)", () => {
+    const c = colecao({ tipo: "orcamento", datasSoltas: { "1": "2027-03-04" } });
     expect(dataDoLancamento(null, "1", c)).toBe("2027-03-04");
     expect(dataDoLancamento(null, "2", c)).toBeNull();
-    expect(dataDoLancamento(null, "1")).toBeNull();
-    expect(dataDoLancamento(sub({ id: "s", dataPadrao: "2027-02-01" }), null)).toBeNull();
-    expect(dataDoLancamento(null, null, c)).toBeNull();
+    const s = sub({ id: "s", datas: { "2": "2027-04-20" }, dataPadrao: "2027-02-01" });
+    expect(dataDoLancamento(s, "2", c)).toBe("2027-04-20");   // a própria
+    expect(dataDoLancamento(s, "1", c)).toBe("2027-03-04");   // a sem subcoleção
+    expect(dataDoLancamento(s, "3", c)).toBeNull();           // nenhuma: NÃO a data padrão 2027-02-01
   });
 });
 
