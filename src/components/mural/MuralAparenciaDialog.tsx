@@ -7,8 +7,9 @@
 //    Conflito de versão (P0409): a janela fica aberta com o rascunho e a prévia, avisa, e o próximo Salvar já usa o `rev` novo. Voltar, o ×, o Esc com mudança perguntam "Descartar alterações?" (`useUnsavedGuard`).
 //  · Com a janela aberta e SEM mudança, uma aparência nova vinda do servidor (outra pessoa salvou) refaz o rascunho; COM mudança o rascunho fica (o conflito aparece no Salvar).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, ArrowLeft, Check } from "lucide-react";
+import { ArrowLeft, Check } from "lucide-react";
 import { toast } from "sonner";
+import { StatusBadge } from "@/components/shared/StatusBadge";
 import { UnsavedChangesGuard, useUnsavedGuard } from "@/components/shared/UnsavedChangesGuard";
 import { UnsavedIndicator } from "@/components/shared/UnsavedIndicator";
 import { Button } from "@/components/ui/button";
@@ -232,9 +233,9 @@ export function MuralAparenciaDialog({ alvo, colecaoId, subcolecaoId, titulo, sa
           <CampoDeCor rotulo="Cor de fundo" paleta={PALETA_FUNDO} valor={m.rascunho.corFundo} seletorNeutro={PALETA_FUNDO[0].hex} onEscolher={escolherFundo} />
           <CampoDeCor rotulo="Cor do título" paleta={PALETA_TITULO} valor={m.rascunho.corTitulo} seletorNeutro={PALETA_TITULO[0].hex} onEscolher={escolherTitulo} />
           {baixo && (
-            <div role="status" className="flex items-start gap-2 rounded-md border border-warning/50 bg-warning/10 px-3 py-2 text-xs">
-              <AlertTriangle size={16} aria-hidden="true" className="mt-px shrink-0" />
-              <p>O título pode ficar difícil de ler sobre este fundo (contraste {umaCasa(baixo.razao)}:1; o recomendado é {umaCasa(baixo.limiar)}:1).</p>
+            <div role="status" className="flex flex-col items-start gap-1.5">
+              <StatusBadge tone="warning">Contraste baixo</StatusBadge>
+              <p className="text-xs">O título pode ficar difícil de ler sobre este fundo (contraste {umaCasa(baixo.razao)}:1; o recomendado é {umaCasa(baixo.limiar)}:1).</p>
             </div>
           )}
           <div className="space-y-2">

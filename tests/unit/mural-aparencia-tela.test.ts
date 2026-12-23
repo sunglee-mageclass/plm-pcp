@@ -463,6 +463,25 @@ describe("Mural — Salvar, Voltar ao padrão e fechar", () => {
     expect(quadro().hasAttribute("data-mural-aparencia-aberta")).toBe(false);
   });
 
+  it("ao salvar, o quadro NUNCA passa por um instante com a janela fechada e a aparência de antes (nada pisca): a janela só fecha com o dado gravado já na tela", async () => {
+    await montar();
+    await abrir("Fall 1");
+    clicar(cor("Cor de fundo", "Navy"));
+    const comPrevia = estilo();
+    expect(comPrevia).toContain("--mural-painel-fundo:#1c2742");
+    // todo estado do DOM visto depois do clique em Salvar: cada mutação (a leitura nova, o fechar) é observada à parte, em tarefas diferentes
+    const vistos: Array<{ aberta: boolean; estilo: string }> = [];
+    const observador = new MutationObserver(() => { vistos.push({ aberta: janela() !== null, estilo: estilo() }); });
+    observador.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true });
+    await clicarEEsperar(salvar());
+    await esperar();
+    observador.disconnect();
+    expect(janela()).toBeNull();
+    expect(vistos.length).toBeGreaterThan(0);
+    // com a janela já fechada, o quadro mostra SEMPRE a aparência gravada (a mesma da prévia): nunca "" (a de antes)
+    for (const v of vistos.filter((x) => !x.aberta)) expect(v.estilo).toBe(comPrevia);
+  });
+
   it("a primeira aparência de um alvo sem linha manda _rev_base 0; a faixa manda _subcolecao_id null e _alvo faixa", async () => {
     await montar();
     await abrir("FALL 27");
