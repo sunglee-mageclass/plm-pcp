@@ -1,19 +1,19 @@
 # pins.txt — gerado por ./repin.sh (não editar à mão). Deploy do Mural: SITE_REF + sha256 dos 22 arquivos SQL/passo0 + EXPECT além do 67º (0964ce7a).
-SITE_REF dbd5f38d
+SITE_REF 2e68b749
 FILE supabase/migrations/20261231940000_mural_vagas.sql 39086edcc473141352ccef6e7784a1af2a0b0e2e67b8bd9b398a1406a0c17207
 FILE supabase/migrations/20261231950000_mural_adesivos_referencias.sql 8950eba248f0a5fed3f7531bed8a96cbd14bcfb88ebd58ee6c4f138a691b5d92
-FILE supabase/migrations/20261231960000_mural_pedidos_troca.sql dc843e527b6d705714b2b943cd032e544c41e99a6098b773f405d8dd5c3c60ce
+FILE supabase/migrations/20261231960000_mural_pedidos_troca.sql 9fc4f22be04ce9857b5a55d82920a03f2079a7badd298ced3a682bf74ffa80dd
 FILE supabase/migrations/20261231970000_mural_troca_resultado_visto.sql f05e213ab2bbb3e950216f5f33f3d10b6e70015fbf4829eb49ef30644d38a4dc
-FILE supabase/migrations/20261231980000_mural_troca_ajustes_dono.sql 949eb594b124c39ae1eff333d539b8cb700dff353950dd13f772f75db84fa7bf
-FILE supabase/migrations/20261231990000_mural_adesivo_tamanho.sql c065ad6b1c1d8978bb5a1b370365d7bd0fd9420d113044ba3994b37013aa15fe
-FILE supabase/migrations/20261231991000_mural_auditoria.sql 0c22afcfb40ed45a3287deb753f5a4e8ac914167a89802f19c1619ee94cef0da
+FILE supabase/migrations/20261231980000_mural_troca_ajustes_dono.sql 986e5f8d869c9af992c7b8cd66bfff108b3185cc25094dac6ea72b7e5d32207d
+FILE supabase/migrations/20261231990000_mural_adesivo_tamanho.sql f6c4fb63e3ce6b2d0c757a01b76e827340f9c2acbc7fb1bde530ac3383f0375c
+FILE supabase/migrations/20261231991000_mural_auditoria.sql dcb77e3efae0d3e1a676737f7fe654e1df3b8f067aea31bdec437e1406719aa2
 FILE supabase/rollback/20261231940000_mural_vagas_down.sql 8047e61451c8f047eca9d4034e66a17b9e49d7f23e0d3db8e0dbd6e0cf01ea26
 FILE supabase/rollback/20261231950000_mural_adesivos_referencias_down.sql 0e4b3a9304ed165c0bc56619df038ff79b3c6ba5b9803087bb9c1c28d2445e5d
 FILE supabase/rollback/20261231960000_mural_pedidos_troca_down.sql 78e4d7154a58f55d349ce49b6d7bc66ac237a2b5e0bc26a7db0750f5fb34814e
 FILE supabase/rollback/20261231970000_mural_troca_resultado_visto_down.sql 3bf7feec8a9aff8c4e38fdb4c7c87cd2c92a6f59e32441cf3bb5538a67f29a39
 FILE supabase/rollback/20261231980000_mural_troca_ajustes_dono_down.sql 1931c9f384509fd6cecfd898cf498dbd292ad12905df076eed81dfc20797db32
 FILE supabase/rollback/20261231990000_mural_adesivo_tamanho_down.sql ec45a04fa305f469836fb945716b3bf823b2a3db6857cfa6944b29e0b35479cb
-FILE supabase/rollback/20261231991000_mural_auditoria_down.sql 2ca59d674f298a226d2e72498bb089c1d1fe856f23d22e9f1986742d1f8be068
+FILE supabase/rollback/20261231991000_mural_auditoria_down.sql 4e88683f9c276ff9d38e4b3129e7a555a3c57148282e76666ec748555f05e393
 FILE supabase/rollback/20261231940000_mural_vagas_down_drop.sql f3a0c014a8e218037bfc93d3b61e2c6c86997720c671a2807bba99696f2306cd
 FILE supabase/rollback/20261231950000_mural_adesivos_referencias_down_drop.sql d479dfc9f4924e751339698042ad31dd850c139cfffa5208290bbc9840f5bf32
 FILE supabase/rollback/20261231960000_mural_pedidos_troca_down_drop.sql 9f73c5943b9a20beaef26aa1b84e5fabbfd90ecf7543746eea96ca403401d779
@@ -21,7 +21,7 @@ FILE supabase/rollback/20261231970000_mural_troca_resultado_visto_down_drop.sql 
 FILE supabase/rollback/20261231980000_mural_troca_ajustes_dono_down_drop.sql b78e9221911ff18ffe2d7c4b8c23ccb8e4f87743b9e5770120135650fe3436e0
 FILE supabase/rollback/20261231990000_mural_adesivo_tamanho_down_drop.sql ebbb1ba6d1a0ab4c87e55d48b5e95563d4838eefdf8452dff88cdac83960b1d0
 FILE supabase/rollback/20261231991000_mural_auditoria_down_drop.sql 49ed3c2070cba54ff7e17ac779079300a0199a54ee6551106d5fdf0c5f7f11ac
-FILE savepoints/deploy-mural/kit/passo0.sql 9a59927eef2353f7070c32d65f18d0f72ba65deec7c4c8b691f43f9b834308fc
+FILE savepoints/deploy-mural/kit/passo0.sql f6477532364f92f05a162cdfef2f9d993138998a927936cb8c5a995281041cc1
 EXPECT CLAUDE.md
 EXPECT public/fonts/mural/LICENCAS.txt
 EXPECT public/fonts/mural/bebas-neue-latin-400-normal.woff2
@@ -32,6 +32,7 @@ EXPECT public/fonts/mural/dm-serif-display-latin-400-normal.woff2
 EXPECT public/fonts/mural/playfair-display-latin-600-normal.woff2
 EXPECT src/components/SectionHub.tsx
 EXPECT src/components/app-sidebar.tsx
+EXPECT src/components/auditoria/AuditoriaGrupo.tsx
 EXPECT src/components/desenvolvimento/importar/useModeloParaCopia.ts
 EXPECT src/components/mural/CriarCardDaVagaDialog.tsx
 EXPECT src/components/mural/MuralAdesivoDialog.tsx
@@ -43,6 +44,7 @@ EXPECT src/components/mural/MuralAparenciaEstilo.tsx
 EXPECT src/components/mural/MuralAprovacoes.tsx
 EXPECT src/components/mural/MuralBloco.tsx
 EXPECT src/components/mural/MuralCabecalho.tsx
+EXPECT src/components/mural/MuralCursores.tsx
 EXPECT src/components/mural/MuralEtapasPeca.tsx
 EXPECT src/components/mural/MuralFaixa.tsx
 EXPECT src/components/mural/MuralFila.tsx
@@ -65,8 +67,11 @@ EXPECT src/components/mural/mural-etapas-contexto.ts
 EXPECT src/components/mural/mural-referencias-contexto.ts
 EXPECT src/components/mural/mural-troca-contexto.ts
 EXPECT src/components/mural/mural-vagas-contexto.ts
+EXPECT src/components/planejamento/BulkEditDialog.tsx
 EXPECT src/components/planejamento/HistoricoProdutoSheet.tsx
 EXPECT src/components/planejamento/PlanejamentoDetail.tsx
+EXPECT src/components/planejamento/planejamento-detail/ColecaoCampos.tsx
+EXPECT src/components/planejamento/planejamento-detail/dataAoTrocarDestino.ts
 EXPECT src/components/producao/etapas/EtapasPlKanban.tsx
 EXPECT src/components/shared/CursoresAoVivo.tsx
 EXPECT src/hooks/useCursoresAoVivo.ts
@@ -83,13 +88,16 @@ EXPECT src/hooks/useUiPrefs.ts
 EXPECT src/hooks/useVistaQuadro.ts
 EXPECT src/lib/audit-legivel.ts
 EXPECT src/lib/auditoria/agrupar.ts
+EXPECT src/lib/auditoria/exportar.ts
 EXPECT src/lib/auditoria/leitor.ts
 EXPECT src/lib/auditoria/mascara.ts
 EXPECT src/lib/chart-colors.ts
 EXPECT src/lib/comprimir-imagem.ts
+EXPECT src/lib/data-do-lancamento.ts
 EXPECT src/lib/duplicar-card.ts
 EXPECT src/lib/erro-mensagem.ts
 EXPECT src/lib/etapas-pl-config.ts
+EXPECT src/lib/historico-filtros.ts
 EXPECT src/lib/manual/conteudo/criacao.ts
 EXPECT src/lib/mural/ancora.ts
 EXPECT src/lib/mural/aparencia-paleta.ts
@@ -104,6 +112,7 @@ EXPECT src/lib/mural/fila-fotos.ts
 EXPECT src/lib/mural/filtro.ts
 EXPECT src/lib/mural/formatar.ts
 EXPECT src/lib/mural/organizar.ts
+EXPECT src/lib/mural/referencias-acessibilidade.ts
 EXPECT src/lib/mural/referencias-upload.ts
 EXPECT src/lib/mural/referencias.ts
 EXPECT src/lib/mural/sem-sobrepor.ts
@@ -143,6 +152,7 @@ EXPECT tests/integration/audg-gravadores.test.ts
 EXPECT tests/integration/audg-helpers.ts
 EXPECT tests/integration/audg-leitura.test.ts
 EXPECT tests/integration/audg-sucessores-md5.ts
+EXPECT tests/integration/data-do-lancamento-paridade.test.ts
 EXPECT tests/integration/db.ts
 EXPECT tests/integration/histq-helpers.ts
 EXPECT tests/integration/mod-antidrift.test.ts
@@ -165,11 +175,15 @@ EXPECT tests/integration/mural-vagas-corrida.test.ts
 EXPECT tests/integration/mural-vagas.test.ts
 EXPECT tests/unit/audit-legivel-mural.test.ts
 EXPECT tests/unit/auditoria-mascara.test.ts
+EXPECT tests/unit/auditoria-tela.test.ts
 EXPECT tests/unit/buscar-modelo-para-copia-erro.test.ts
 EXPECT tests/unit/cadastro-exige-peca-teste.test.ts
 EXPECT tests/unit/comprimir-imagem.test.ts
 EXPECT tests/unit/cursores-ao-vivo-render.test.ts
+EXPECT tests/unit/data-do-lancamento.test.ts
 EXPECT tests/unit/duplicar-card.test.ts
+EXPECT tests/unit/expedicao-rename.test.ts
+EXPECT tests/unit/historico-filtros.test.ts
 EXPECT tests/unit/historico-produto-sheet.test.ts
 EXPECT tests/unit/loss-padrao-nascimento.test.ts
 EXPECT tests/unit/manual-mural.test.ts
@@ -178,7 +192,9 @@ EXPECT tests/unit/mural-adesivos-acoes.test.ts
 EXPECT tests/unit/mural-adesivos-consulta.test.ts
 EXPECT tests/unit/mural-adesivos-tela.test.ts
 EXPECT tests/unit/mural-ancora.test.ts
+EXPECT tests/unit/mural-aparencia-aba-guarda.test.ts
 EXPECT tests/unit/mural-aparencia-fontes.test.ts
+EXPECT tests/unit/mural-aparencia-guarda.test.ts
 EXPECT tests/unit/mural-aparencia-pura.test.ts
 EXPECT tests/unit/mural-aparencia-tela.test.ts
 EXPECT tests/unit/mural-aprovacoes.test.ts
@@ -189,7 +205,9 @@ EXPECT tests/unit/mural-celular.test.ts
 EXPECT tests/unit/mural-colecoes-hook.test.ts
 EXPECT tests/unit/mural-consulta.test.ts
 EXPECT tests/unit/mural-cursor.test.ts
+EXPECT tests/unit/mural-cursores.test.ts
 EXPECT tests/unit/mural-dados-hook.test.ts
+EXPECT tests/unit/mural-data-legenda-paridade.test.ts
 EXPECT tests/unit/mural-erro-mensagem-adesivos.test.ts
 EXPECT tests/unit/mural-erro-mensagem-tamanho.test.ts
 EXPECT tests/unit/mural-erro-mensagem.test.ts
@@ -200,6 +218,7 @@ EXPECT tests/unit/mural-etapas-peca.test.ts
 EXPECT tests/unit/mural-etapas.test.ts
 EXPECT tests/unit/mural-fila-fotos.test.ts
 EXPECT tests/unit/mural-fotos.test.ts
+EXPECT tests/unit/mural-legenda-fixa.test.ts
 EXPECT tests/unit/mural-legenda.test.ts
 EXPECT tests/unit/mural-nav.test.ts
 EXPECT tests/unit/mural-organizar.test.ts
@@ -207,17 +226,20 @@ EXPECT tests/unit/mural-peca-sheet-leitor.test.ts
 EXPECT tests/unit/mural-pedido-contraste.test.ts
 EXPECT tests/unit/mural-quadro-puro.test.ts
 EXPECT tests/unit/mural-quadro-render.test.ts
+EXPECT tests/unit/mural-referencias-acessibilidade.test.ts
 EXPECT tests/unit/mural-referencias-dialog.test.ts
 EXPECT tests/unit/mural-referencias-ordem.test.ts
 EXPECT tests/unit/mural-referencias-upload.test.ts
 EXPECT tests/unit/mural-sem-sobrepor.test.ts
 EXPECT tests/unit/mural-troca-tela.test.ts
 EXPECT tests/unit/mural-troca.test.ts
+EXPECT tests/unit/mural-vaga-contraste.test.ts
 EXPECT tests/unit/mural-vagas-arrasto.test.ts
 EXPECT tests/unit/mural-vagas-puro.test.ts
 EXPECT tests/unit/mural-vagas-tela.test.ts
 EXPECT tests/unit/mural-vista.test.ts
 EXPECT tests/unit/ncm.test.ts
+EXPECT tests/unit/planejamento-massa-data-destino.test.ts
 EXPECT tests/unit/preco-permissao.test.ts
 EXPECT tests/unit/realtime-invalidation-map.test.ts
 EXPECT tests/unit/ui-padroes-antidrift.test.ts
