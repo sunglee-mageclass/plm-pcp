@@ -9,7 +9,7 @@ import { useModulosDaLoja } from "@/hooks/useModulosDaLoja";
 import { useAuth } from "@/hooks/useAuth";
 import { precoTravadoNoEditor, ehChavePreco, textoDelegacaoTravada } from "@/lib/preco-permissao";
 import { MODULOS_SEM_BYPASS_DO_ALVO, MODULOS_SO_SUPER, TEXTO_SO_VER, ehChaveSemBypassDeAdmin, ehChaveSoSuper, ehChaveSoVer } from "@/lib/auditoria/permissao";
-import { marcarTodosNoModulo, montarPermsPayload, voltarAoPapelEstado } from "@/lib/permissoes-estado";
+import { alternarPermissao, marcarTodosNoModulo, montarPermsPayload, voltarAoPapelEstado, type PermState } from "@/lib/permissoes-estado";
 import { savePermissions } from "@/lib/tenant-admin.functions";
 import { savePermissionsAsSuperAdmin } from "@/lib/admin.functions";
 import { salvarPapel } from "@/lib/papeis.functions";
@@ -24,8 +24,6 @@ import { useUnsavedGuard, UnsavedChangesGuard } from "@/components/shared/Unsave
 import { UnsavedIndicator } from "@/components/shared/UnsavedIndicator";
 import { Breadcrumb } from "@/components/shared/Breadcrumb";
 import { InfoHover } from "@/components/shared/InfoHover";
-
-type PermState = Record<string, { pode_ver: boolean; pode_editar: boolean }>;
 
 export type PermissoesModalProps = {
   user: { id: string; nome: string; tenant_id?: string | null; role?: string; papel_id?: string | null };
@@ -174,14 +172,9 @@ export function PermissoesModal({ user, mode, onClose }: PermissoesModalProps) {
   useEffect(() => { resetBaseline(initial); }, [initial]); // re-baseline quando dados chegam
   const { requestClose, confirm } = useUnsavedGuard({ dirty: changed, onClose: onClose });
 
+  // A regra do clique (Editar liga o Ver; tirar o Ver desliga o Editar; opção `soEdicao` do Mural liga/desliga e puxa o Ver da página) mora em `alternarPermissao`.
   const toggle = (key: string, field: "pode_ver" | "pode_editar", v: boolean) => {
-    if (field === "pode_editar" && ehChaveSoVer(key)) return; // M-6: a Auditoria só tem "ver"
-    setState((s) => {
-      const next = { ...s, [key]: { ...s[key], [field]: v } };
-      if (field === "pode_editar" && v) next[key].pode_ver = true;
-      if (field === "pode_ver" && !v) next[key].pode_editar = false;
-      return next;
-    });
+    setState((s) => alternarPermissao(s, key, field, v, catalogo));
   };
 
   const toggleAllInModule = (moduleKey: string, field: "pode_ver" | "pode_editar", v: boolean) => {
@@ -360,12 +353,15 @@ export function PermissoesModal({ user, mode, onClose }: PermissoesModalProps) {
                     regra da página-mãe, caso uma seção `integracao:*` apareça no futuro). */}
                 {p.sections?.map((s) => (
                   <div key={s.key} className={"grid grid-cols-[1fr_80px_80px] gap-2 px-3 py-1.5 items-center bg-muted/20" + (desligada(p.key) ? LINHA_DESLIGADA : "")}>
-                    <Label htmlFor={`${s.key}-ver`} className="text-xs font-normal cursor-pointer text-muted-foreground pl-6">
+                    <Label htmlFor={s.soEdicao ? `${s.key}-editar` : `${s.key}-ver`} className="text-xs font-normal cursor-pointer text-muted-foreground pl-6">
                       ↳ {s.label}
                       {s.hint && <span className="block text-xs font-normal text-muted-foreground/80">{s.hint}</span>}
                       {precoTrava(s.key) && <span className="block text-xs font-normal text-amber-600 dark:text-amber-400">{textoDelegacaoTravada(s.key)}</span>}
                     </Label>
                     <div className="flex justify-center">
+                      {s.soEdicao ? (
+                        <span className="text-muted-foreground/40 text-xs" title="Permissão só de ação — use a coluna Editor">—</span>
+                      ) : (
                       <Checkbox
                         id={`${s.key}-ver`}
                         disabled={(isAdminRole && !ehChaveSemBypassAlvo(s.key)) || travada(p.key) || precoTrava(s.key)}
@@ -373,9 +369,11 @@ export function PermissoesModal({ user, mode, onClose }: PermissoesModalProps) {
                         checked={state[s.key]?.pode_ver ?? false}
                         onCheckedChange={(v) => toggle(s.key, "pode_ver", !!v)}
                       />
+                      )}
                     </div>
                     <div className="flex justify-center">
                       <Checkbox
+                        id={s.soEdicao ? `${s.key}-editar` : undefined}
                         disabled={(isAdminRole && !ehChaveSemBypassAlvo(s.key)) || travada(p.key) || precoTrava(s.key)}
                         className={temPapel && !isAdminRole && herdadaDoPapel(s.key, "pode_editar") ? "opacity-40" : undefined}
                         checked={state[s.key]?.pode_editar ?? false}
@@ -539,13 +537,7 @@ export function PapelEditor({ papel, onClose, onSaved }: PapelEditorProps) {
   const { requestClose, confirm } = useUnsavedGuard({ dirty: changed, onClose });
 
   const toggle = (key: string, field: "pode_ver" | "pode_editar", v: boolean) => {
-    if (field === "pode_editar" && ehChaveSoVer(key)) return; // M-6: a Auditoria só tem "ver"
-    setState((s) => {
-      const next = { ...s, [key]: { ...s[key], [field]: v } };
-      if (field === "pode_editar" && v) next[key].pode_ver = true;
-      if (field === "pode_ver" && !v) next[key].pode_editar = false;
-      return next;
-    });
+    setState((s) => alternarPermissao(s, key, field, v, catalogoSemSoSuper));
   };
   const toggleAllInModule = (moduleKey: string, field: "pode_ver" | "pode_editar", v: boolean) => {
     if (carregandoModulos) return;
@@ -659,16 +651,20 @@ export function PapelEditor({ papel, onClose, onSaved }: PapelEditorProps) {
                   </div>
                   {p.sections?.map((s) => (
                     <div key={s.key} className={"grid grid-cols-[1fr_80px_80px] gap-2 px-3 py-1.5 items-center bg-muted/20" + (desligada(p.key) ? LINHA_DESLIGADA : "")}>
-                      <Label htmlFor={`papel-${s.key}-ver`} className="text-xs font-normal cursor-pointer text-muted-foreground pl-6">
+                      <Label htmlFor={s.soEdicao ? `papel-${s.key}-editar` : `papel-${s.key}-ver`} className="text-xs font-normal cursor-pointer text-muted-foreground pl-6">
                         ↳ {s.label}
                         {s.hint && <span className="block text-xs font-normal text-muted-foreground/80">{s.hint}</span>}
                       {precoTrava(s.key) && <span className="block text-xs font-normal text-amber-600 dark:text-amber-400">{textoDelegacaoTravada(s.key)}</span>}
                       </Label>
                       <div className="flex justify-center">
-                        <Checkbox id={`papel-${s.key}-ver`} disabled={travada(p.key) || precoTrava(s.key)} checked={state[s.key]?.pode_ver ?? false} onCheckedChange={(v) => toggle(s.key, "pode_ver", !!v)} />
+                        {s.soEdicao ? (
+                          <span className="text-muted-foreground/40 text-xs" title="Permissão só de ação — use a coluna Editor">—</span>
+                        ) : (
+                          <Checkbox id={`papel-${s.key}-ver`} disabled={travada(p.key) || precoTrava(s.key)} checked={state[s.key]?.pode_ver ?? false} onCheckedChange={(v) => toggle(s.key, "pode_ver", !!v)} />
+                        )}
                       </div>
                       <div className="flex justify-center">
-                        <Checkbox disabled={travada(p.key) || precoTrava(s.key)} checked={state[s.key]?.pode_editar ?? false} onCheckedChange={(v) => toggle(s.key, "pode_editar", !!v)} />
+                        <Checkbox id={s.soEdicao ? `papel-${s.key}-editar` : undefined} disabled={travada(p.key) || precoTrava(s.key)} checked={state[s.key]?.pode_editar ?? false} onCheckedChange={(v) => toggle(s.key, "pode_editar", !!v)} />
                       </div>
                     </div>
                   ))}
