@@ -42,6 +42,10 @@
 --          espera a linha do card e recebe 'mural_troca_pendente_existe'.
 --      LIMITE CONHECIDO (nenhuma ordem de travas nas RPCs resolve): o Salvar do OTB que APAGA a subcolecao de origem ou de destino de um pedido pendente toma a linha do pedido (SET NULL) e depois grava o card; qualquer OUTRA
 --      sessao que mude o card sem passar por estas RPCs (Sheet do Planejamento, UPDATE direto: card -> gatilho velho -> pedido) cruza com ele em ordem inversa = 40P01, sem gravar nada (o Salvar ou a sessao tenta de novo).
+--      LIMITE CONHECIDO, 2o CASO (revisao final, A-M3; mesma classe do residual R5c/Ruling 30 de docs/regras/grade-e1-plano-x-card.md): SALVAR a grade do card no Sheet do Planejamento cruzando com PEDIR ou APROVAR uma troca
+--      desse MESMO card dentro da MESMA colecao. O Salvar do Sheet toma o card FOR UPDATE e, se a copia da grade no plano muda, depois a colecao FOR UPDATE (derivar o plano); pedir e aprovar tomam a colecao de destino
+--      FOR KEY SHARE e depois o card FOR UPDATE: ordens inversas entre duas frentes, e nenhuma ordem de travas das RPCs do Mural resolve os dois lados. O resultado e 40P01 em UMA das duas pessoas: o Postgres desfaz so essa
+--      transacao, NADA SE PERDE (nem card, nem pedido) e quem recebe o erro ve o texto de "tente de novo" (erro-mensagem.ts); tentar de novo passa. Raro (exige duas pessoas no mesmo card no mesmo instante).
 --
 -- NAO MEXE EM funcao nenhuma ja existente (so CREATE de funcoes novas) e em nenhuma tabela existente (so o gatilho novo em modelos). Depende da 940000 SO pelo auxiliar _mural_data_lancamento(uuid,uuid,text) (a data do lancamento
 -- na subcolecao/colecao): a guarda abaixo exige que ele exista com este texto (md5 fe1fe681acb4239b4c7ebf4f5f4b2e1f) e e SO isso que ela confere da 940000: o texto e o MESMO no DEPOIS e no NEUTRO da 940000, entao uma 940000 apenas neutralizada

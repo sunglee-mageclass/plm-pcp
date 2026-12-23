@@ -13,7 +13,8 @@
 --      O mural_salvar_adesivo NAO muda (assinatura e texto iguais): editar o texto, a cor ou a posicao PRESERVA o tamanho (o UPDATE dele nao toca nas colunas novas).
 --      O _core recebe a LOJA por parametro (o wrapper passa get_user_tenant_id()) e o autor vem de auth.uid(). O _core: EXECUTE revogado de PUBLIC, anon e authenticated (invariante 9); o wrapper: authenticated e service_role.
 --   3) AUDITORIA: nada a mudar. O gatilho fn_audit de mural_adesivos compara todas as colunas (menos rev e datas) e grava o autor de quem chamou: redimensionar grava 1 registro "editar" com largura e altura (de -> para).
---      Para quem NAO ve custo, largura e altura saem ocultas, como x e y (a funcao _auditoria_numjson_ok e fail closed e ainda nao as conhece; a fixture tests/fixtures/audit-campos-sensiveis.ts as lista ao lado de x e y).
+--      Quem NAO ve custo ve largura e altura, como x e y: ate esta migration a funcao _auditoria_numjson_ok (fail closed) ainda nao as conhecia e saiam ocultas; a 991000 as liberou (decisao do dono, 22/dez: tamanho e posicao do adesivo
+--      nao sao custo) e a fixture tests/fixtures/audit-campos-sensiveis.ts as lista ao lado de x e y.
 --
 -- DEPENDENCIAS: a 950000 (adesivos) VIVA - o wrapper e o _core do mural_salvar_adesivo no texto DEPOIS dela (md5 abaixo; neutra ou outro texto = recusa). Nada aqui cita a 960000, a 970000 nem a 980000.
 -- NAO MEXE EM funcao ja existente: so cria 2 e acrescenta 2 colunas + 1 CHECK a uma tabela da 950000.

@@ -16,6 +16,9 @@
 --      importado) recebe semana NULL junto. Para destino COM lancamento nada muda: data do destino, ou a do card com o aviso 'sem_data_no_destino'.
 --      O gatilho do pedido velho e a ordem de travas (colecao e subcolecoes de destino e de origem KEY SHARE -> card FOR UPDATE -> pedido FOR UPDATE) NAO mudam. A Auditoria grava como antes (sem a chave Lancamento quando e sem lancamento).
 --
+-- LIMITE CONHECIDO (o da 960000, com o 2o caso da revisao final): a ordem de travas daqui (colecao KEY SHARE -> card FOR UPDATE) cruza em ordem inversa com o Salvar do Sheet do Planejamento (card FOR UPDATE -> colecao
+-- FOR UPDATE ao derivar o plano) quando as duas pessoas mexem no MESMO card da MESMA colecao no mesmo instante: 40P01 em uma delas, nada se perde, a mensagem pede para tentar de novo. Texto completo no cabecalho da 960000.
+--
 -- PEDIDOS JA FEITOS: seguem valendo. Um pendente de peca lacrada passa a poder ser aprovado; um pendente de peca que depois ganhou data de lancamento real passa a recusar na aprovacao (e pode ser recusado). O pedido que ja
 -- esta sem motivo e antigo e nao e tocado (o motivo e exigido so ao PEDIR).
 -- A TELA vem depois (Tarefa 16E): ate la a tela antiga ainda manda lancamento obrigatorio e motivo opcional; o banco novo devolve 'mural_troca_motivo_obrigatorio' para o motivo vazio.

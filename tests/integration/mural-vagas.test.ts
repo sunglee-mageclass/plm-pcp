@@ -878,9 +878,10 @@ describe.skipIf(!RODA)("Mural (banco): inversos (_down neutraliza; _down_drop ap
                   (SELECT count(*)::int FROM pg_publication_tables WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'mural_vagas') AS pub,
                   (SELECT relacl::text FROM pg_class WHERE oid = 'public.mural_vagas'::regclass) AS acl,
                   (SELECT relreplident::text FROM pg_class WHERE oid = 'public.mural_vagas'::regclass) AS replident,
-                  (SELECT count(*)::int FROM public.mural_vagas) AS linhas`,
+                  (SELECT count(*)::int FROM public.mural_vagas WHERE tenant_id = '${T}') AS linhas`,
         );
       const antes = await retrato();
+      // so as linhas da loja da cena: a copia local tem vagas de outras lojas (do dono) que nao sao desta txn
       expect(antes).toMatchObject({ gatilhos: 1, policies: 1, pub: 1, replident: "f", linhas: 1 });
       await aplicarArquivo(c, A.mig);
       await aplicarArquivo(c, A.mig);
