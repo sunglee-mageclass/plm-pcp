@@ -78,6 +78,8 @@ const assinar = () => act(() => { canal().statusCb?.("SUBSCRIBED"); });
 const avancar = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
 const receber = (ch: Falso, payload: unknown) => act(() => { ch.handlers["broadcast:cursor"]?.({ payload }); });
 const presenca = (ch: Falso, estado: Falso["estado"]) => act(() => { ch.estado = estado; ch.handlers["presence:sync"]?.({}); });
+/** Outra aba entra na presença: sem companhia nada é enviado. */
+const comCompanhia = (ch: Falso, extra: Falso["estado"] = {}) => presenca(ch, { "outro::a": [{ nome: "Outro" }], ...extra });
 const enviados = (ch: Falso) => ch.sends.filter((s) => s.event === "cursor").map((s) => s.payload);
 function visibilidade(v: "visible" | "hidden") {
   Object.defineProperty(document, "visibilityState", { value: v, configurable: true });
@@ -132,6 +134,7 @@ describe("useCursoresAoVivo — o canal", () => {
     const { desmontar } = await montar();
     assinar();
     const ch = canal();
+    comCompanhia(ch);
     act(() => api.mover(pt(1)));
     act(() => api.mover(pt(2)));   // pendente
     desmontar();
@@ -145,6 +148,7 @@ describe("useCursoresAoVivo — enviar", () => {
   it("nada é enviado antes de SUBSCRIBED (o send de um canal que não entrou cairia num POST REST)", async () => {
     await montar();
     const ch = canal();
+    comCompanhia(ch);                       // há companhia, mas o canal ainda não entrou
     act(() => api.mover(pt(1)));
     avancar(2 * INTERVALO_CURSOR_MS);
     expect(ch.sends).toHaveLength(0);
@@ -158,6 +162,7 @@ describe("useCursoresAoVivo — enviar", () => {
     await montar();
     assinar();
     const ch = canal();
+    comCompanhia(ch);
     for (let i = 0; i < 100; i++) { act(() => api.mover(pt(i))); avancar(10); }
     avancar(INTERVALO_CURSOR_MS);
     const env = enviados(ch);
@@ -171,6 +176,7 @@ describe("useCursoresAoVivo — enviar", () => {
     await montar();
     assinar();
     const ch = canal();
+    comCompanhia(ch);
     act(() => api.mover(pt(1)));
     act(() => api.mover(pt(2)));            // pendente
     act(() => api.mover(null));
@@ -184,9 +190,43 @@ describe("useCursoresAoVivo — enviar", () => {
     expect(enviados(ch).map((p) => p.ancora)).toEqual([pt(1), null, pt(3)]);
   });
 
+  it("sozinho na presença nada é enviado; quando outra aba entra o envio começa, e quando ela sai para de novo", async () => {
+    await montar();
+    assinar();
+    const ch = canal();
+    presenca(ch, { [ch.config.presence.key]: [{ nome: "Eu Mesmo" }] });   // só eu (a minha própria aba não conta como companhia)
+    expect(api.outros).toBe(0);
+    act(() => api.mover(pt(1)));
+    avancar(2 * INTERVALO_CURSOR_MS);
+    act(() => api.mover(pt(2)));
+    expect(ch.sends).toHaveLength(0);
+    comCompanhia(ch);
+    expect(api.outros).toBe(1);
+    avancar(INTERVALO_CURSOR_MS + 1);
+    act(() => api.mover(pt(3)));
+    expect(enviados(ch).map((p) => p.ancora)).toEqual([pt(3)]);
+    presenca(ch, { [ch.config.presence.key]: [{ nome: "Eu Mesmo" }] });   // a outra aba saiu
+    expect(api.outros).toBe(0);
+    avancar(INTERVALO_CURSOR_MS + 1);
+    act(() => api.mover(pt(4)));
+    avancar(2 * INTERVALO_CURSOR_MS);
+    expect(enviados(ch)).toHaveLength(1);
+  });
+
+  it("`outros` conta as OUTRAS abas (2 abas da mesma pessoa contam 2) e volta a 0 ao desmontar", async () => {
+    const { desmontar } = await montar();
+    assinar();
+    const ch = canal();
+    expect(api.outros).toBe(0);
+    presenca(ch, { [ch.config.presence.key]: [{ nome: "Eu" }], "ana::1": [{ nome: "Ana" }], "ana::2": [{ nome: "Ana" }], "eu::outra-aba": [{ nome: "Eu" }] });
+    expect(api.outros).toBe(3);
+    desmontar();
+  });
+
   it("mover(null) sem nunca ter mexido não envia nada", async () => {
     await montar();
     assinar();
+    comCompanhia(canal());
     act(() => api.mover(null));
     expect(enviados(canal())).toHaveLength(0);
   });
@@ -195,6 +235,7 @@ describe("useCursoresAoVivo — enviar", () => {
     await montar();
     assinar();
     const ch = canal();
+    comCompanhia(ch);
     act(() => api.mover(pt(1)));
     act(() => api.mover(pt(2)));            // pendente
     visibilidade("hidden");
@@ -210,6 +251,7 @@ describe("useCursoresAoVivo — enviar", () => {
   it("`mover` tem identidade estável (vai direto num ouvinte de pointermove)", async () => {
     await montar();
     assinar();
+    comCompanhia(canal());
     act(() => api.mover(pt(1)));
     avancar(INTERVALO_CURSOR_MS + 1);
     expect(new Set(apis.map((a) => a.mover)).size).toBe(1);

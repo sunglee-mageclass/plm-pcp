@@ -6,6 +6,7 @@
 //   - canal remanescente do mesmo tópico é removido antes de criar (StrictMode, troca rápida de tela).
 // Regras próprias da posição:
 //   - só envia com o canal em `SUBSCRIBED`: antes disso o `send()` do realtime-js cairia num POST REST, e a 8 por segundo seriam 8 POSTs por segundo;
+//   - só envia se há OUTRA aba na presença (`outros > 0`): sozinho, 8 mensagens por segundo iriam para ninguém e gastariam a cota de mensagens do Realtime da loja toda; quem entra na presença faz o envio começar no próximo movimento;
 //   - o emissor limita o ritmo (`criarEmissorCursor`: o 1º na hora, depois ≤ 8 por segundo, sempre com a última posição);
 //   - `mover(null)` (o ponteiro saiu do quadro) cancela o envio pendente e avisa os outros NA HORA (um envio atrasado nunca redesenha a seta depois da saída);
 //   - aba em segundo plano para de enviar (e avisa que saiu): o navegador estrangula o que roda nela, e a seta ficaria parada onde o ponteiro estava;
@@ -29,9 +30,11 @@ type Saida = { emissor: ReturnType<typeof criarEmissorCursor>; fora: boolean; sa
 
 export function useCursoresAoVivo(o: {
   canal: string | null;   // null = desliga (ex.: enquanto a loja não resolveu)
-}): { cursores: CursorRemoto[]; mover(a: Ancora | null): void } {
+}): { cursores: CursorRemoto[]; mover(a: Ancora | null): void; outros: number } {
   const { user } = useAuth();
   const [cursores, setCursores] = useState<CursorRemoto[]>([]);
+  /** Quantas OUTRAS abas estão na presença agora (a minha não conta): quem usa liga o que só serve com companhia (ex.: medir o quadro) por `outros > 0`. */
+  const [outros, setOutros] = useState(0);
 
   // Chave de presença ÚNICA POR ABA (idêntico ao useColabPresencaPagina).
   const abaIdRef = useRef<string>("");
@@ -70,6 +73,7 @@ export function useCursoresAoVivo(o: {
     const posicoes = new Map<string, { ancora: Ancora; visto: number }>();
     let nomes = new Map<string, string>();
     let pronto = false;   // `SUBSCRIBED`: antes disso nada é enviado
+    let companhia = false;   // há outra aba na presença: sozinho nada é enviado
 
     const publicar = (lista: CursorRemoto[]) => { listaRef.current = lista; setCursores(lista); };
     /** Refaz a lista a partir do que se sabe; `soSeMudouQuem` = a varredura de 1 s, que só redesenha se alguém sumiu. */
@@ -109,11 +113,14 @@ export function useCursoresAoVivo(o: {
       );
       for (const k of nomes.keys()) if (!novos.has(k)) posicoes.delete(k);   // saiu da presença: perde a seta e a posição
       nomes = novos;
+      const quantos = [...novos.keys()].filter((k) => k !== presenceKey).length;
+      companhia = quantos > 0;
+      setOutros(quantos);
       reconstruir();
     });
 
     const enviar = (ancora: Ancora | null) => {
-      if (!pronto) return;
+      if (!pronto || !companhia) return;
       void ch.send({ type: "broadcast", event: EVENTO, payload: { key: presenceKey, ancora } });
     };
     const emissor = criarEmissorCursor((a) => enviar(a));
@@ -149,6 +156,7 @@ export function useCursoresAoVivo(o: {
       posicoes.clear();
       listaRef.current = [];
       setCursores([]);
+      setOutros(0);
     };
   }, [chave, meuNome, presenceKey]);
 
@@ -170,5 +178,5 @@ export function useCursoresAoVivo(o: {
     s.emissor.mover(a);
   }, []);
 
-  return { cursores, mover };
+  return { cursores, mover, outros };
 }
