@@ -11,7 +11,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { LANCAMENTOS_PADRAO } from "@/lib/lancamentos-opcoes";
 import { organizarMural } from "@/lib/mural/organizar";
-import type { CursorRemoto } from "@/lib/mural/cursor";
+import { lerAncora, type CursorRemoto } from "@/lib/mural/cursor";
 import type { EntradaMural, MuralCard, MuralColecao, MuralSubcolecao } from "@/lib/mural/tipos";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -93,6 +93,8 @@ const ENTRADA: EntradaMural = {
   vagas: [], artigos: { a1: "Viscose Lisa" }, lancamentos: [...LANCAMENTOS_PADRAO], mostrarReprovados: false,
 };
 const FAIXAS = organizarMural(ENTRADA);
+const COL_TEXTO: MuralColecao = { chave: "txt:Verão 26", id: null, nome: "Verão 26", tipo: null, semanasSoltas: [], datasSoltas: {}, anoMesCadastro: null };
+const FAIXAS_COM_TEXTO = organizarMural({ ...ENTRADA, colecoes: [COLECAO, COL_TEXTO], cards: [...ENTRADA.cards, card({ id: "k9", ref: "9000", colecaoChave: "txt:Verão 26", subcolecao: null })] });
 const CHAVE = "vista:id:c1";
 /** A vista guardada: zoom 50%, o quadro deslocado 40 px para a direita e 20 px para baixo. */
 const VISTA_GUARDADA = ["0.5", "40", "20"];
@@ -147,12 +149,12 @@ let container: HTMLElement | null = null;
 const pecas = { destinoValido: vi.fn<(k: string, pecaId?: string) => boolean>(), aoSoltar: vi.fn<(id: string, k: string) => void>(), aoAvisar: vi.fn<(p: string) => void>() };
 const CTX_EDITOR = { pendentes: new Set<string>(), resultados: new Map<string, "aprovado" | "recusado">(), podePedir: true };
 const CTX_LEITOR = { pendentes: new Set<string>(), resultados: new Map<string, "aprovado" | "recusado">(), podePedir: false };
-function montar(o: { leitor?: boolean } = {}) {
+function montar(o: { leitor?: boolean; faixas?: typeof FAIXAS } = {}) {
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const props = { estado: "pronto", faixas: FAIXAS, mostrarDatas: true, chavePref: CHAVE, pecas: o.leitor ? undefined : pecas, onAbrirPeca: () => {}, onTentarDeNovo: () => {} };
+  const props = { estado: "pronto", faixas: o.faixas ?? FAIXAS, mostrarDatas: true, chavePref: CHAVE, pecas: o.leitor ? undefined : pecas, onAbrirPeca: () => {}, onTentarDeNovo: () => {} };
   const quadro = createElement(MuralQuadro as any, props) as ReactElement;
   act(() => { root!.render(createElement(QueryClientProvider, { client: qc }, createElement(MuralTrocaContext.Provider, { value: o.leitor ? CTX_LEITOR : CTX_EDITOR }, quadro))); });
 }
@@ -317,6 +319,25 @@ describe("Mural — setas ao vivo: a minha posição vai para os outros", () => 
     montarComCompanhia();
     ponteiro(peca("k1"), "pointermove", 340, 120);
     expect(m.mover).toHaveBeenLastCalledWith({ chave: "sub:s1", dx: 500, dy: 150 });
+  });
+
+  it("o que sai daqui passa pela validação de quem recebe (`lerAncora`): chave com espaço e acento (coleção só em texto) e deslocamento fracionário na casa dos milhares", () => {
+    montar({ faixas: FAIXAS_COM_TEXTO });
+    expect(FAIXAS_COM_TEXTO.map((f) => f.chave)).toContain("txt:Verão 26");
+    // a faixa do texto fica abaixo da primeira (quadro y 520 a 1000, largura 3000); o quadro é medido quando alguém entra
+    const v = vista();
+    const naTela = (q: { x: number; y: number; w: number; h: number }) => ({ left: v.x + q.x * v.zoom, top: v.y + q.y * v.zoom, width: q.w * v.zoom, height: q.h * v.zoom });
+    lay.ancoras.set("faixa|faixa:id:c1", naTela(FAIXA_Q));
+    lay.ancoras.set("faixa|faixa:txt:Verão 26", naTela({ x: 0, y: 520, w: 3000, h: 480 }));
+    presenca({ outros: 1 });
+    // tela (x, y) → quadro ((x − 40) / 0,5 ; (y − 20) / 0,5) = (1799,5 ; 700,25)
+    ponteiro(alvo(), "pointermove", 939.75, 370.125);
+    const enviada = m.mover.mock.lastCall![0] as { chave: string; dx: number; dy: number };
+    expect(enviada.chave).toBe("faixa:txt:Verão 26");
+    expect(enviada.dx).toBeCloseTo(1799.5, 6);
+    expect(enviada.dy).toBeCloseTo(180.25, 6);
+    // pela rede: JSON de ida e volta
+    expect(lerAncora(JSON.parse(JSON.stringify(enviada)))).toEqual(enviada);
   });
 
   it("o mouse no fundo do quadro, fora de qualquer faixa, manda null (a seta some para os outros)", () => {
