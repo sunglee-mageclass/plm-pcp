@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { CAMPO_LABEL } from "@/lib/audit-legivel";
 import {
-  CAMPOS_CUSTO_DERIVADOS, FILTROS_HISTORICO_VAZIOS, camposVisiveis, ehRecalculoAutomatico, filtrarHistorico, pessoaDoEvento, pessoasDe, quemDoEvento, secoesDe,
+  CAMPOS_CUSTO_DERIVADOS, FILTROS_HISTORICO_VAZIOS, camposVisiveis, ehRecalculoAutomatico, filtrarHistorico, pessoaDoEvento, pessoasDe, quemDoEvento, secaoDoEvento, secoesDe,
   type FiltrosHistorico,
 } from "@/lib/historico-filtros";
 import type { EventoHistorico } from "@/hooks/useHistoricoModelo";
@@ -253,5 +253,38 @@ describe("pessoasDe / secoesDe", () => {
     expect(pessoasDe([])).toEqual([]);
     expect(secoesDe([])).toEqual([]);
     expect(secoesDe([audit({ entidade: "Mão de obra" }), audit({ entidade: "CAD" }), audit({ entidade: "Aviamentos" })])).toEqual(["Aviamentos", "CAD", "Mão de obra"]);
+  });
+});
+
+// ── Mural, rodada 4: as ações do Mural chegam ao Histórico todas como entidade "Mural" (a RPC não manda a tabela nem a descrição); o pedido de troca e as decisões dele se reconhecem pelas chaves do `dados`.
+describe("secaoDoEvento — o pedido de troca do Mural ganha o nome; o resto do Mural e das outras seções não muda", () => {
+  const retrato = { Coleção: "SUMMER 27", Lançamento: "1" };
+  const mural = (dados: EventoHistorico["dados"], over: Partial<EventoHistorico> = {}): EventoHistorico => ({ tipo: "audit", entidade: "Mural", acao: "editar", quem: "Ana", quando: "2026-03-12T15:00:00Z", dados, ...over });
+  // as formas REAIS das linhas da troca (cópia local) e do card criado pela vaga (migrations 940000 e 960000..980000)
+  const PEDIDO = mural({ de: retrato, para: { ...retrato, Lançamento: "2" }, motivo: "atraso" } as never);
+  const DECISAO = mural({ de: retrato, para: retrato, mesma_pessoa: true, pedido_por_nome: "Ana", decidido_por_nome: "Bia", motivo_decisao: "ok" } as never);
+  const CONFIRMAR = mural({ pedido_id: "p1", status: "aprovado", mesma_pessoa: true } as never);
+  const CARD_DA_VAGA = mural({ Coleção: { de: null, para: "SUMMER 27" }, Tecido: { de: null, para: "Linho" }, Lançamento: { de: null, para: "1" } } as never, { acao: "criar" });
+  const REPETICAO = mural({ Coleção: { de: null, para: "SUMMER 27" }, Versão: { de: null, para: 2 } } as never, { acao: "criar" });
+
+  it("pedido, decisão e confirmação do resultado viram 'Pedido de troca de lançamento'", () => {
+    for (const e of [PEDIDO, DECISAO, CONFIRMAR]) expect(secaoDoEvento(e)).toBe("Pedido de troca de lançamento");
+  });
+  it("o card e a repetição criados pela vaga seguem 'Mural'; Mural sem dados também", () => {
+    expect(secaoDoEvento(CARD_DA_VAGA)).toBe("Mural");
+    expect(secaoDoEvento(REPETICAO)).toBe("Mural");
+    expect(secaoDoEvento(mural(null))).toBe("Mural");
+    expect(secaoDoEvento(mural({} as never))).toBe("Mural");
+  });
+  it("só vale para a entidade 'Mural' de auditoria: outra seção com chaves `de`/`para` e a etapa do kanban não mudam", () => {
+    expect(secaoDoEvento(audit({ entidade: "Modelo", dados: { de: 1, para: 2 } as never }))).toBe("Modelo");
+    expect(secaoDoEvento(etapa())).toBe("Etapa");
+    expect(secaoDoEvento(etapa({ entidade: "Mural", dados: { de: 1, para: 2 } as never }))).toBe("Mural");
+  });
+  it("o filtro 'Seção' e as opções usam o mesmo nome do cabeçalho (nunca o filtro 'Mural' pegando a troca sem o cabeçalho dizer isso)", () => {
+    const todos = [PEDIDO, CARD_DA_VAGA, audit({ entidade: "Tecidos" })];
+    expect(secoesDe(todos)).toEqual(["Mural", "Pedido de troca de lançamento", "Tecidos"]);
+    expect(filtrarHistorico(todos, filtros({ secoes: ["Pedido de troca de lançamento"] }), FUSO)).toEqual([PEDIDO]);
+    expect(filtrarHistorico(todos, filtros({ secoes: ["Mural"] }), FUSO)).toEqual([CARD_DA_VAGA]);
   });
 });

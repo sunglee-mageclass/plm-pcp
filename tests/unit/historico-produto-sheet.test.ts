@@ -259,6 +259,27 @@ const clicarLabel = async (texto: string) => {
 const checkboxRecalculo = () =>
   Array.from(document.body.querySelectorAll("label")).find((l) => l.textContent?.trim() === TEXTO_RECALCULO)?.querySelector('[role="checkbox"]') as HTMLElement;
 
+describe("HistoricoProdutoSheet — Mural (rodada 4): o pedido de troca aparece com o nome e o resto do Mural segue 'Mural' (a máscara de custo segue pela entidade crua: o teste do retrato, acima, fica vermelho se ela usar o nome da seção)", () => {
+  const retrato = { Coleção: "SUMMER 27", Lançamento: "1" };
+  const EV_MURAL: EventoHistorico[] = [
+    { tipo: "audit", entidade: "Mural", acao: "editar", quem: "Ana", quando: "2026-03-13T15:00:00Z", dados: { de: retrato, para: { ...retrato, Lançamento: "2" }, motivo: "atraso do tecido" } as never },
+    { tipo: "audit", entidade: "Mural", acao: "criar", quem: "Bia", quando: "2026-03-12T15:00:00Z", dados: { Coleção: { de: null, para: "SUMMER 27" }, Tecido: { de: null, para: "Linho" } } as never },
+  ];
+  it("o cabeçalho de cada linha e as opções do filtro 'Seção' dizem o mesmo nome, e o filtro pega a linha certa", async () => {
+    await abrir(EV_MURAL);
+    const cabecalhos = itens().map((li) => li.querySelector("span.text-sm.font-medium")?.textContent);
+    expect(cabecalhos).toEqual(["Pedido de troca de lançamento", "Mural"]);
+    await abrirFiltros();
+    await act(async () => { gatilhoDoFiltro("Seção").click(); });
+    const opcoes = Array.from(document.body.querySelectorAll("label")).map((l) => l.textContent?.trim());
+    expect(opcoes).toContain("Pedido de troca de lançamento");
+    expect(opcoes).toContain("Mural");
+    await clicarLabel("Pedido de troca de lançamento");
+    expect(itens()).toHaveLength(1);
+    expect(itens()[0].textContent).toContain("Pedido de troca de lançamento");
+  });
+});
+
 describe("HistoricoProdutoSheet — quem moveu (T12)", () => {
   it("etapa com `quem` manual mostra o NOME (não 'Manual'); com origem automática, 'Automático — disparado por X'", async () => {
     const eventos: EventoHistorico[] = [

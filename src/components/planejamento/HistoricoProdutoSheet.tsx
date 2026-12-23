@@ -22,7 +22,7 @@ import { desdobrarRetratoDoHistorico } from "@/lib/auditoria/agrupar";
 import { podeVerValoresDeCusto, textoDaFichaSemValor, valorEscondidoNaFicha } from "@/lib/auditoria/mascara";
 import { mensagemErro } from "@/lib/erro-mensagem";
 import {
-  FILTROS_HISTORICO_VAZIOS, camposVisiveis, filtrarHistorico, pessoasDe, quemDoEvento, secoesDe, type FiltrosHistorico,
+  FILTROS_HISTORICO_VAZIOS, camposVisiveis, filtrarHistorico, pessoasDe, quemDoEvento, secaoDoEvento, secoesDe, type FiltrosHistorico,
 } from "@/lib/historico-filtros";
 import { boardDaLoja } from "@/lib/kanban-auto";
 import { DEFAULT_STATUSES, labelColunaKanban, type KanbanStatus } from "@/lib/kanban-status";
@@ -80,7 +80,7 @@ function ItemTimeline({ e, fuso, nomes, board, podeVerCustos }: ItemProps) {
   const cabecalho = (
     <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 text-left">
       <StatusBadge tone={meta.tone}>{meta.label}</StatusBadge>
-      <span className="text-sm font-medium">{e.entidade}</span>
+      <span className="text-sm font-medium">{secaoDoEvento(e)}</span>
       {e.tipo === "etapa" && status && <span className="text-sm">→ {rotuloEtapa(status, board)}</span>}
       {expansivel && (
         <span className="text-xs text-muted-foreground">

@@ -5,7 +5,7 @@
 // `quemDoEvento` e `camposVisiveis` moram AQUI (e não no componente) porque o filtro precisa deles e uma lib não importa de `src/components/`;
 // o `HistoricoProdutoSheet` os re-exporta, então quem importava do Sheet segue funcionando.
 import type { DadosEtapa, DiffHistorico, EventoHistorico } from "@/hooks/useHistoricoModelo";
-import { ehCampoOculto } from "@/lib/audit-legivel";
+import { ENTIDADE_DO_MURAL, NOME_DA_TABELA_DO_MURAL, ehCampoOculto } from "@/lib/audit-legivel";
 import { diaNoFuso } from "@/lib/estoque-extrato";
 
 /** Estado dos filtros do Sheet. Tudo vazio = nada filtrado. NADA aqui persiste (é `useState` do Sheet, que nasce limpo a cada abertura). */
@@ -89,9 +89,23 @@ export function ehRecalculoAutomatico(e: EventoHistorico): boolean {
 const DIA_ISO = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
+ * A SEÇÃO do evento para a tela: o cabeçalho de cada linha e o filtro "Seção" usam o MESMO nome. É a `entidade` que a RPC devolve, com uma exceção: as ações do Mural chegam todas como `Mural`
+ * (a RPC não manda a tabela nem a descrição), e o pedido de troca de lançamento e as decisões dele se reconhecem pelas chaves do `dados` (`de` e `para` do retrato, ou `pedido_id` do "Confirmar o
+ * resultado"; nenhuma tabela de campo grava uma coluna com esses nomes, e o card criado pela vaga só traz `Coleção`, `Tecido`, `Versão`…). Esses viram "Pedido de troca de lançamento"; o resto do Mural segue
+ * "Mural". Só o TEXTO muda: quem decide a máscara de custo (`valorEscondidoNaFicha`) continua usando a `entidade` crua.
+ */
+export function secaoDoEvento(e: Pick<EventoHistorico, "tipo" | "entidade" | "dados">): string {
+  if (e.tipo !== "audit" || e.entidade !== ENTIDADE_DO_MURAL) return e.entidade;
+  const d = e.dados;
+  if (d === null || typeof d !== "object" || Array.isArray(d)) return e.entidade;
+  const tem = (chave: string) => Object.prototype.hasOwnProperty.call(d, chave);
+  return tem("de") || tem("para") || tem("pedido_id") ? NOME_DA_TABELA_DO_MURAL.mural_pedidos_troca : e.entidade;
+}
+
+/**
  * Aplica os filtros (todos em E; dentro de pessoa e de seção, OU). O PERÍODO é pelo DIA no fuso da loja, inclusivo nas duas pontas
  * (às 23h30 locais de `ate` o evento ainda entra, mesmo já sendo o dia seguinte em UTC). Data digitada pela metade (≠ yyyy-MM-dd) é
- * ignorada; evento com `quando` ilegível some só quando há período. `pessoas` compara com `pessoaDoEvento` (o nome), `secoes` com `entidade`.
+ * ignorada; evento com `quando` ilegível some só quando há período. `pessoas` compara com `pessoaDoEvento` (o nome), `secoes` com `secaoDoEvento` (a `entidade`, com o nome do pedido de troca do Mural).
  */
 export function filtrarHistorico(eventos: EventoHistorico[], f: FiltrosHistorico, fuso: string): EventoHistorico[] {
   const pessoas = f.pessoas.length > 0 ? new Set(f.pessoas) : null;
@@ -102,7 +116,7 @@ export function filtrarHistorico(eventos: EventoHistorico[], f: FiltrosHistorico
     if (f.tipo === "etapa" && e.tipo !== "etapa") return false;
     if (f.tipo === "edicao" && e.tipo !== "audit") return false;
     if (pessoas && !pessoas.has(pessoaDoEvento(e))) return false;
-    if (secoes && !secoes.has(e.entidade)) return false;
+    if (secoes && !secoes.has(secaoDoEvento(e))) return false;
     if (de !== null || ate !== null) {
       const t = Date.parse(e.quando);
       if (Number.isNaN(t)) return false;
@@ -122,7 +136,7 @@ export function pessoasDe(eventos: EventoHistorico[]): string[] {
   return [...new Set(eventos.map(pessoaDoEvento))].sort(colador.compare);
 }
 
-/** Opções do filtro "Seção": as `entidade` distintas, em ordem alfabética. */
+/** Opções do filtro "Seção": as seções distintas (`secaoDoEvento`), em ordem alfabética. */
 export function secoesDe(eventos: EventoHistorico[]): string[] {
-  return [...new Set(eventos.map((e) => e.entidade))].sort(colador.compare);
+  return [...new Set(eventos.map(secaoDoEvento))].sort(colador.compare);
 }
