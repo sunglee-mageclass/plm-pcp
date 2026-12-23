@@ -1,4 +1,4 @@
-ENSAIO DO KIT DE DEPLOY DO MURAL — CORREÇÃO 2 da Tarefa 19 (991000 no kit, N1–N4, P7) — saída real, NUNCA em produção
+ENSAIO DO KIT DE DEPLOY DO MURAL — CORREÇÃO 2 da Tarefa 19 (991000 no kit, N1–N4, P7 + guarda dos tamanhos pela mesma condição do laço) — saída real, NUNCA em produção
 Banco de ensaio: `ensaiomural` (mesmo servidor local 127.0.0.1:54422, banco SEPARADO da prévia 5190 `postgres`), recriado do zero para esta rodada:
 dump NOVO da cópia local (10h27 de 23/dez, JÁ com a 991000 viva: `_auditoria_numjson_ok` = d5137cad) restaurado em `ensaiomural` (2 erros esperados: chaves estrangeiras de
 `ocs_etiqueta_itens_*`) + Mural REMOVIDO par a par em LIFO, com a 991000 PRIMEIRO (`991000_down` + `_down_drop`, depois 990000 … 940000): 0 tabelas mural_*, 0 funções mural,
@@ -15,10 +15,14 @@ SEQUÊNCIA: 00 base → passo0 (PARE sem policies; PRE-IDA com m991000=ANTES) �
  → volta com FALHAS FORÇADAS e confirmações erradas/CANCELAMENTO (N1: nada apagado, NENHUMA migration desfeita, mensagem diz o que fazer) → volta com APAGAR-TAMANHOS (CSV conferido;
  ordem 991000_down → 990000_down → 980 … 940) → nova ida + RECEITA M8 do README, texto literal (P7/N3: autor inexistente e SQL sem SET LOCAL são desfeitos; autor válido grava a pessoa)
  → volta que PARA depois do 990000_down e é retomada (N4: mensagem final lista o CSV) → volta --sim (com e sem tamanhos) → ida que PARA no meio (M1a–e, a nova M1e na 991000)
- → N2: Ctrl-C/TERM durante a releitura do estado (com controle sem o N2) → TLS/GSS/dono e pasta do certificado/ensaio manual (M3, M4, M5) e Passo 0 com conexão falha.
+ → N2: Ctrl-C/TERM durante a releitura do estado (com controle sem o N2) → TLS/GSS/dono e pasta do certificado/ensaio manual (M3, M4, M5) e Passo 0 com conexão falha
+ → 16 RULING do coordenador: a guarda dos tamanhos roda em QUALQUER estado em que o 990000_down roda (tudo que não é ANTES/NEUTRO), não só em DEPOIS, + 2ª camada (marca TAM_GUARDA_OK):
+   CONTROLE com o volta.sh anterior (m990000 forçado INESPERADO, 2 adesivos com tamanho: apaga SEM CSV e SEM pergunta) × volta.sh novo (guarda roda; cancelar não apaga nada; sem a marca o laço recusa; estado REAL parcial sem shim).
+As seções 09–14 (volta com falhas … ida parada) foram REFEITAS depois dessa correção do volta.sh; N1 e N4 saem com o texto final (o passo do site "só confere que o 67º continua no ar"; o ID da versão do Mural vem de `versao_no_ar` com a ressalva da linha `data`).
 COMPARAÇÕES: impressão digital do schema (funções+md5+ACL, colunas, gatilhos, policies, publicação, índices, constraints de public/storage) IDÊNTICA entre a ida 1 e a ida 2 (5587 itens);
  ANTES da ida × DEPOIS da volta, fora dos objetos do Mural: 0 linhas diferentes; dados do Mural (adesivos sem largura/altura, pedido) com md5 igual antes e depois da volta; só largura/altura
  perdidas, guardadas no CSV (2 linhas) e devolvidas pela receita M8, que também deixa o rastro na Auditoria com a PESSOA (user_id, user_nome, origem=pessoa) e não "Sistema (manutenção)".
+
 
 
 ==============================================================================================================
@@ -183,11 +187,11 @@ Estado atual: situacao=POS-IDA | alvo=127.0.0.1:54422/ensaiomural
 Nota: *_down_drop.sql NÃO são executados: as tabelas, as linhas e as fotos do Mural FICAM; só as funções viram neutras.
       ÚNICA exceção (dado que se PERDE): o tamanho próprio dos adesivos (colunas largura/altura, 990000_down).
 AVISO: a volta do 990000 APAGA o tamanho próprio dos adesivos (2 adesivo(s) com tamanho hoje; o adesivo volta ao padrão 176×104). O kit grava um CSV (id, largura, altura), confere o número de linhas com o banco e vai pedir uma confirmação PRÓPRIA: APAGAR-TAMANHOS. O resto do adesivo não muda.
-PARE: não consegui consultar o banco para saber se os tamanhos dos adesivos existem. NADA foi apagado (o 990000_down NÃO rodou). Rode ./volta.sh de novo. Log: <backup-ensaio>/volta-20261223-103217.log
+PARE: não consegui consultar o banco para saber se os tamanhos dos adesivos existem. NADA foi apagado (o 990000_down NÃO rodou). Rode ./volta.sh de novo. Log: <backup-ensaio>/volta-20261223-104747.log
 [exit=1]
 ESTADO: 2 coluna(s) de tamanho; adesivos com tamanho: 2; _auditoria_numjson_ok=d5137cad
 VEREDITO ok (modo volta). situacao=POS-IDA | 940000=DEPOIS 950000=DEPOIS 960000=DEPOIS 970000=DEPOIS 980000=DEPOIS 990000=DEPOIS 991000=DEPOIS
-CSVs na pasta de backup: 0 (a falha não deixa CSV incompleto)
+CSVs novos na pasta de backup: 0 (a falha não deixa CSV incompleto)
 
 =============== FALHA FORÇADA (tam-conta): um psql FALSO falha só nessa consulta → PARE antes de desfazer QUALQUER migration ===============
 $ printf 'VOLTA\n' | SHIM_MODO=tam-conta ./volta.sh --local-copia ensaiomural 
@@ -197,11 +201,11 @@ Estado atual: situacao=POS-IDA | alvo=127.0.0.1:54422/ensaiomural
 Nota: *_down_drop.sql NÃO são executados: as tabelas, as linhas e as fotos do Mural FICAM; só as funções viram neutras.
       ÚNICA exceção (dado que se PERDE): o tamanho próprio dos adesivos (colunas largura/altura, 990000_down).
 AVISO: a volta do 990000 APAGA o tamanho próprio dos adesivos (2 adesivo(s) com tamanho hoje; o adesivo volta ao padrão 176×104). O kit grava um CSV (id, largura, altura), confere o número de linhas com o banco e vai pedir uma confirmação PRÓPRIA: APAGAR-TAMANHOS. O resto do adesivo não muda.
-PARE: não consegui contar os adesivos com tamanho próprio. NADA foi apagado (o 990000_down NÃO rodou). Rode ./volta.sh de novo. Log: <backup-ensaio>/volta-20261223-103219.log
+PARE: não consegui contar os adesivos com tamanho próprio. NADA foi apagado (o 990000_down NÃO rodou). Rode ./volta.sh de novo. Log: <backup-ensaio>/volta-20261223-104751.log
 [exit=1]
 ESTADO: 2 coluna(s) de tamanho; adesivos com tamanho: 2; _auditoria_numjson_ok=d5137cad
 VEREDITO ok (modo volta). situacao=POS-IDA | 940000=DEPOIS 950000=DEPOIS 960000=DEPOIS 970000=DEPOIS 980000=DEPOIS 990000=DEPOIS 991000=DEPOIS
-CSVs na pasta de backup: 0 (a falha não deixa CSV incompleto)
+CSVs novos na pasta de backup: 0 (a falha não deixa CSV incompleto)
 
 =============== FALHA FORÇADA (tam-copy): um psql FALSO falha só nessa consulta → PARE antes de desfazer QUALQUER migration ===============
 $ printf 'VOLTA\n' | SHIM_MODO=tam-copy ./volta.sh --local-copia ensaiomural 
@@ -211,11 +215,11 @@ Estado atual: situacao=POS-IDA | alvo=127.0.0.1:54422/ensaiomural
 Nota: *_down_drop.sql NÃO são executados: as tabelas, as linhas e as fotos do Mural FICAM; só as funções viram neutras.
       ÚNICA exceção (dado que se PERDE): o tamanho próprio dos adesivos (colunas largura/altura, 990000_down).
 AVISO: a volta do 990000 APAGA o tamanho próprio dos adesivos (2 adesivo(s) com tamanho hoje; o adesivo volta ao padrão 176×104). O kit grava um CSV (id, largura, altura), confere o número de linhas com o banco e vai pedir uma confirmação PRÓPRIA: APAGAR-TAMANHOS. O resto do adesivo não muda.
-PARE: não consegui gravar o CSV dos tamanhos dos adesivos. NADA foi apagado (o 990000_down NÃO rodou); o arquivo incompleto foi removido. Log: <backup-ensaio>/volta-20261223-103221.log
+PARE: não consegui gravar o CSV dos tamanhos dos adesivos. NADA foi apagado (o 990000_down NÃO rodou); o arquivo incompleto foi removido. Log: <backup-ensaio>/volta-20261223-104756.log
 [exit=1]
 ESTADO: 2 coluna(s) de tamanho; adesivos com tamanho: 2; _auditoria_numjson_ok=d5137cad
 VEREDITO ok (modo volta). situacao=POS-IDA | 940000=DEPOIS 950000=DEPOIS 960000=DEPOIS 970000=DEPOIS 980000=DEPOIS 990000=DEPOIS 991000=DEPOIS
-CSVs na pasta de backup: 0 (a falha não deixa CSV incompleto)
+CSVs novos na pasta de backup: 0 (a falha não deixa CSV incompleto)
 
 =============== FALHA FORÇADA (tam-trunca): um psql FALSO falha só nessa consulta → PARE antes de desfazer QUALQUER migration ===============
 $ printf 'VOLTA\n' | SHIM_MODO=tam-trunca ./volta.sh --local-copia ensaiomural 
@@ -229,7 +233,7 @@ PARE: o CSV tem 1 linha(s) de dados e o banco tem 2 adesivo(s) com tamanho: NÃO
 [exit=1]
 ESTADO: 2 coluna(s) de tamanho; adesivos com tamanho: 2; _auditoria_numjson_ok=d5137cad
 VEREDITO ok (modo volta). situacao=POS-IDA | 940000=DEPOIS 950000=DEPOIS 960000=DEPOIS 970000=DEPOIS 980000=DEPOIS 990000=DEPOIS 991000=DEPOIS
-CSVs na pasta de backup: 0 (a falha não deixa CSV incompleto)
+CSVs novos na pasta de backup: 0 (a falha não deixa CSV incompleto)
 
 =============== DERIVA: confirma certo, mas um tamanho muda durante a espera → PARE na reconferência (CSV x banco) ===============
 $ printf 'VOLTA\nAPAGAR-TAMANHOS\n' | SHIM_MODO=tam-deriva ./volta.sh --local-copia ensaiomural 
@@ -239,15 +243,15 @@ Estado atual: situacao=POS-IDA | alvo=127.0.0.1:54422/ensaiomural
 Nota: *_down_drop.sql NÃO são executados: as tabelas, as linhas e as fotos do Mural FICAM; só as funções viram neutras.
       ÚNICA exceção (dado que se PERDE): o tamanho próprio dos adesivos (colunas largura/altura, 990000_down).
 AVISO: a volta do 990000 APAGA o tamanho próprio dos adesivos (2 adesivo(s) com tamanho hoje; o adesivo volta ao padrão 176×104). O kit grava um CSV (id, largura, altura), confere o número de linhas com o banco e vai pedir uma confirmação PRÓPRIA: APAGAR-TAMANHOS. O resto do adesivo não muda.
-── tamanhos dos adesivos guardados e CONFERIDOS (arquivo = banco = 2 linha(s)): <backup-ensaio>/mural-tamanhos-adesivos-20261223-103225.csv
+── tamanhos dos adesivos guardados e CONFERIDOS (arquivo = banco = 2 linha(s)): <backup-ensaio>/mural-tamanhos-adesivos-20261223-104804.csv
 ══ ATENÇÃO — ESTE PASSO APAGA DADO ═════════════════════════════════════════════════════════════════════
    2 adesivo(s) têm TAMANHO PRÓPRIO (largura e altura). O 990000_down APAGA essas colunas: o adesivo volta ao tamanho
    padrão (176×104). Texto, cor, posição e autor do adesivo NÃO mudam.
    Os tamanhos ficam guardados (id, largura, altura; 2 linha(s), já conferido contra o banco) em:
-     <backup-ensaio>/mural-tamanhos-adesivos-20261223-103225.csv
+     <backup-ensaio>/mural-tamanhos-adesivos-20261223-104804.csv
    Para devolvê-los depois de uma nova ida: README, 'Reaplicar os tamanhos depois de uma nova ida'.
 ════════════════════════════════════════════════════════════════════════════════════════════════════════
-PARE: os tamanhos dos adesivos MUDARAM depois do CSV (alguém redimensionou durante a confirmação). NADA foi apagado (o 990000_down NÃO rodou). Rode ./volta.sh de novo para guardar a versão nova. Log: <backup-ensaio>/volta-20261223-103225.log
+PARE: os tamanhos dos adesivos MUDARAM depois do CSV (alguém redimensionou durante a confirmação). NADA foi apagado (o 990000_down NÃO rodou). Rode ./volta.sh de novo para guardar a versão nova. Log: <backup-ensaio>/volta-20261223-104804.log
 [exit=1]
 ESTADO: 2 coluna(s) de tamanho; adesivos com tamanho: 2; _auditoria_numjson_ok=d5137cad
 VEREDITO ok (modo volta). situacao=POS-IDA | 940000=DEPOIS 950000=DEPOIS 960000=DEPOIS 970000=DEPOIS 980000=DEPOIS 990000=DEPOIS 991000=DEPOIS
@@ -261,19 +265,20 @@ Estado atual: situacao=POS-IDA | alvo=127.0.0.1:54422/ensaiomural
 Nota: *_down_drop.sql NÃO são executados: as tabelas, as linhas e as fotos do Mural FICAM; só as funções viram neutras.
       ÚNICA exceção (dado que se PERDE): o tamanho próprio dos adesivos (colunas largura/altura, 990000_down).
 AVISO: a volta do 990000 APAGA o tamanho próprio dos adesivos (2 adesivo(s) com tamanho hoje; o adesivo volta ao padrão 176×104). O kit grava um CSV (id, largura, altura), confere o número de linhas com o banco e vai pedir uma confirmação PRÓPRIA: APAGAR-TAMANHOS. O resto do adesivo não muda.
-── tamanhos dos adesivos guardados e CONFERIDOS (arquivo = banco = 2 linha(s)): <backup-ensaio>/mural-tamanhos-adesivos-20261223-103227.csv
+── tamanhos dos adesivos guardados e CONFERIDOS (arquivo = banco = 2 linha(s)): <backup-ensaio>/mural-tamanhos-adesivos-20261223-104806.csv
 ══ ATENÇÃO — ESTE PASSO APAGA DADO ═════════════════════════════════════════════════════════════════════
    2 adesivo(s) têm TAMANHO PRÓPRIO (largura e altura). O 990000_down APAGA essas colunas: o adesivo volta ao tamanho
    padrão (176×104). Texto, cor, posição e autor do adesivo NÃO mudam.
    Os tamanhos ficam guardados (id, largura, altura; 2 linha(s), já conferido contra o banco) em:
-     <backup-ensaio>/mural-tamanhos-adesivos-20261223-103227.csv
+     <backup-ensaio>/mural-tamanhos-adesivos-20261223-104806.csv
    Para devolvê-los depois de uma nova ida: README, 'Reaplicar os tamanhos depois de uma nova ida'.
 ════════════════════════════════════════════════════════════════════════════════════════════════════════
-cancelado: NADA foi apagado e NENHUMA migration foi desfeita (o banco segue com o Mural inteiro: todas as migrations em DEPOIS). O CSV conferido ficou em <backup-ensaio>/mural-tamanhos-adesivos-20261223-103227.csv.
+cancelado: NADA foi apagado e NENHUMA migration foi desfeita (o banco segue com o Mural inteiro: todas as migrations em DEPOIS). O CSV conferido ficou em <backup-ensaio>/mural-tamanhos-adesivos-20261223-104806.csv.
   • (ENSAIO: o passo do site é pulado; em produção o SITE já teria voltado ao 67º, sem o Mural, e o Mural ficaria fora do ar até alguém decidir.)
-  • Para TERMINAR a volta: rode ./volta.sh de novo (ele pula o passo do site e continua dali; guarda os tamanhos de novo).
-  • Para DESISTIR da volta: publique de novo a versão do site com o Mural (npx wrangler rollback <ID da linha 'versao_no_ar' de <backup-ensaio>/site-no-ar-conferido.txt);
-    o banco já está no estado certo para ela, não precisa de ida.
+  • Para TERMINAR a volta: rode ./volta.sh de novo (o passo do site só confere que o 67º continua no ar e segue; os tamanhos são guardados de novo).
+  • Para DESISTIR da volta: publique de novo a versão do site que tinha o Mural: rode  npx wrangler rollback <ID> --name sistrama  com o Version ID da linha 'versao_no_ar' de
+    <backup-ensaio>/site-no-ar-conferido.txt (gravada pelo portão --no-ar DEPOIS do deploy do Mural; confira a linha 'data'). Se esse arquivo não existir ou for de um deploy mais antigo,
+    pegue o ID do deploy do Mural em  npx wrangler deployments list  (o anterior ao rollback para o 67º). O banco já está no estado certo para essa versão, não precisa de ida.
 [exit=1]
 ESTADO: 2 coluna(s) de tamanho; adesivos com tamanho: 2; _auditoria_numjson_ok=d5137cad
 VEREDITO ok (modo volta). situacao=POS-IDA | 940000=DEPOIS 950000=DEPOIS 960000=DEPOIS 970000=DEPOIS 980000=DEPOIS 990000=DEPOIS 991000=DEPOIS
@@ -286,19 +291,20 @@ Estado atual: situacao=POS-IDA | alvo=127.0.0.1:54422/ensaiomural
 Nota: *_down_drop.sql NÃO são executados: as tabelas, as linhas e as fotos do Mural FICAM; só as funções viram neutras.
       ÚNICA exceção (dado que se PERDE): o tamanho próprio dos adesivos (colunas largura/altura, 990000_down).
 AVISO: a volta do 990000 APAGA o tamanho próprio dos adesivos (2 adesivo(s) com tamanho hoje; o adesivo volta ao padrão 176×104). O kit grava um CSV (id, largura, altura), confere o número de linhas com o banco e vai pedir uma confirmação PRÓPRIA: APAGAR-TAMANHOS. O resto do adesivo não muda.
-── tamanhos dos adesivos guardados e CONFERIDOS (arquivo = banco = 2 linha(s)): <backup-ensaio>/mural-tamanhos-adesivos-20261223-103229.csv
+── tamanhos dos adesivos guardados e CONFERIDOS (arquivo = banco = 2 linha(s)): <backup-ensaio>/mural-tamanhos-adesivos-20261223-104808.csv
 ══ ATENÇÃO — ESTE PASSO APAGA DADO ═════════════════════════════════════════════════════════════════════
    2 adesivo(s) têm TAMANHO PRÓPRIO (largura e altura). O 990000_down APAGA essas colunas: o adesivo volta ao tamanho
    padrão (176×104). Texto, cor, posição e autor do adesivo NÃO mudam.
    Os tamanhos ficam guardados (id, largura, altura; 2 linha(s), já conferido contra o banco) em:
-     <backup-ensaio>/mural-tamanhos-adesivos-20261223-103229.csv
+     <backup-ensaio>/mural-tamanhos-adesivos-20261223-104808.csv
    Para devolvê-los depois de uma nova ida: README, 'Reaplicar os tamanhos depois de uma nova ida'.
 ════════════════════════════════════════════════════════════════════════════════════════════════════════
-cancelado: NADA foi apagado e NENHUMA migration foi desfeita (o banco segue com o Mural inteiro: todas as migrations em DEPOIS). O CSV conferido ficou em <backup-ensaio>/mural-tamanhos-adesivos-20261223-103229.csv.
+cancelado: NADA foi apagado e NENHUMA migration foi desfeita (o banco segue com o Mural inteiro: todas as migrations em DEPOIS). O CSV conferido ficou em <backup-ensaio>/mural-tamanhos-adesivos-20261223-104808.csv.
   • (ENSAIO: o passo do site é pulado; em produção o SITE já teria voltado ao 67º, sem o Mural, e o Mural ficaria fora do ar até alguém decidir.)
-  • Para TERMINAR a volta: rode ./volta.sh de novo (ele pula o passo do site e continua dali; guarda os tamanhos de novo).
-  • Para DESISTIR da volta: publique de novo a versão do site com o Mural (npx wrangler rollback <ID da linha 'versao_no_ar' de <backup-ensaio>/site-no-ar-conferido.txt);
-    o banco já está no estado certo para ela, não precisa de ida.
+  • Para TERMINAR a volta: rode ./volta.sh de novo (o passo do site só confere que o 67º continua no ar e segue; os tamanhos são guardados de novo).
+  • Para DESISTIR da volta: publique de novo a versão do site que tinha o Mural: rode  npx wrangler rollback <ID> --name sistrama  com o Version ID da linha 'versao_no_ar' de
+    <backup-ensaio>/site-no-ar-conferido.txt (gravada pelo portão --no-ar DEPOIS do deploy do Mural; confira a linha 'data'). Se esse arquivo não existir ou for de um deploy mais antigo,
+    pegue o ID do deploy do Mural em  npx wrangler deployments list  (o anterior ao rollback para o 67º). O banco já está no estado certo para essa versão, não precisa de ida.
 [exit=1]
 ESTADO: 2 coluna(s) de tamanho; adesivos com tamanho: 2; _auditoria_numjson_ok=d5137cad
 
@@ -310,19 +316,20 @@ Estado atual: situacao=POS-IDA | alvo=127.0.0.1:54422/ensaiomural
 Nota: *_down_drop.sql NÃO são executados: as tabelas, as linhas e as fotos do Mural FICAM; só as funções viram neutras.
       ÚNICA exceção (dado que se PERDE): o tamanho próprio dos adesivos (colunas largura/altura, 990000_down).
 AVISO: a volta do 990000 APAGA o tamanho próprio dos adesivos (2 adesivo(s) com tamanho hoje; o adesivo volta ao padrão 176×104). O kit grava um CSV (id, largura, altura), confere o número de linhas com o banco e vai pedir uma confirmação PRÓPRIA: APAGAR-TAMANHOS. O resto do adesivo não muda.
-── tamanhos dos adesivos guardados e CONFERIDOS (arquivo = banco = 2 linha(s)): <backup-ensaio>/mural-tamanhos-adesivos-20261223-103230.csv
+── tamanhos dos adesivos guardados e CONFERIDOS (arquivo = banco = 2 linha(s)): <backup-ensaio>/mural-tamanhos-adesivos-20261223-104811.csv
 ══ ATENÇÃO — ESTE PASSO APAGA DADO ═════════════════════════════════════════════════════════════════════
    2 adesivo(s) têm TAMANHO PRÓPRIO (largura e altura). O 990000_down APAGA essas colunas: o adesivo volta ao tamanho
    padrão (176×104). Texto, cor, posição e autor do adesivo NÃO mudam.
    Os tamanhos ficam guardados (id, largura, altura; 2 linha(s), já conferido contra o banco) em:
-     <backup-ensaio>/mural-tamanhos-adesivos-20261223-103230.csv
+     <backup-ensaio>/mural-tamanhos-adesivos-20261223-104811.csv
    Para devolvê-los depois de uma nova ida: README, 'Reaplicar os tamanhos depois de uma nova ida'.
 ════════════════════════════════════════════════════════════════════════════════════════════════════════
-cancelado: NADA foi apagado e NENHUMA migration foi desfeita (o banco segue com o Mural inteiro: todas as migrations em DEPOIS). O CSV conferido ficou em <backup-ensaio>/mural-tamanhos-adesivos-20261223-103230.csv.
+cancelado: NADA foi apagado e NENHUMA migration foi desfeita (o banco segue com o Mural inteiro: todas as migrations em DEPOIS). O CSV conferido ficou em <backup-ensaio>/mural-tamanhos-adesivos-20261223-104811.csv.
   • (ENSAIO: o passo do site é pulado; em produção o SITE já teria voltado ao 67º, sem o Mural, e o Mural ficaria fora do ar até alguém decidir.)
-  • Para TERMINAR a volta: rode ./volta.sh de novo (ele pula o passo do site e continua dali; guarda os tamanhos de novo).
-  • Para DESISTIR da volta: publique de novo a versão do site com o Mural (npx wrangler rollback <ID da linha 'versao_no_ar' de <backup-ensaio>/site-no-ar-conferido.txt);
-    o banco já está no estado certo para ela, não precisa de ida.
+  • Para TERMINAR a volta: rode ./volta.sh de novo (o passo do site só confere que o 67º continua no ar e segue; os tamanhos são guardados de novo).
+  • Para DESISTIR da volta: publique de novo a versão do site que tinha o Mural: rode  npx wrangler rollback <ID> --name sistrama  com o Version ID da linha 'versao_no_ar' de
+    <backup-ensaio>/site-no-ar-conferido.txt (gravada pelo portão --no-ar DEPOIS do deploy do Mural; confira a linha 'data'). Se esse arquivo não existir ou for de um deploy mais antigo,
+    pegue o ID do deploy do Mural em  npx wrangler deployments list  (o anterior ao rollback para o 67º). O banco já está no estado certo para essa versão, não precisa de ida.
 [exit=1]
 ESTADO: 2 coluna(s) de tamanho; adesivos com tamanho: 2; _auditoria_numjson_ok=d5137cad
 
@@ -334,19 +341,20 @@ Estado atual: situacao=POS-IDA | alvo=127.0.0.1:54422/ensaiomural
 Nota: *_down_drop.sql NÃO são executados: as tabelas, as linhas e as fotos do Mural FICAM; só as funções viram neutras.
       ÚNICA exceção (dado que se PERDE): o tamanho próprio dos adesivos (colunas largura/altura, 990000_down).
 AVISO: a volta do 990000 APAGA o tamanho próprio dos adesivos (2 adesivo(s) com tamanho hoje; o adesivo volta ao padrão 176×104). O kit grava um CSV (id, largura, altura), confere o número de linhas com o banco e vai pedir uma confirmação PRÓPRIA: APAGAR-TAMANHOS. O resto do adesivo não muda.
-── tamanhos dos adesivos guardados e CONFERIDOS (arquivo = banco = 2 linha(s)): <backup-ensaio>/mural-tamanhos-adesivos-20261223-103232.csv
+── tamanhos dos adesivos guardados e CONFERIDOS (arquivo = banco = 2 linha(s)): <backup-ensaio>/mural-tamanhos-adesivos-20261223-104813.csv
 ══ ATENÇÃO — ESTE PASSO APAGA DADO ═════════════════════════════════════════════════════════════════════
    2 adesivo(s) têm TAMANHO PRÓPRIO (largura e altura). O 990000_down APAGA essas colunas: o adesivo volta ao tamanho
    padrão (176×104). Texto, cor, posição e autor do adesivo NÃO mudam.
    Os tamanhos ficam guardados (id, largura, altura; 2 linha(s), já conferido contra o banco) em:
-     <backup-ensaio>/mural-tamanhos-adesivos-20261223-103232.csv
+     <backup-ensaio>/mural-tamanhos-adesivos-20261223-104813.csv
    Para devolvê-los depois de uma nova ida: README, 'Reaplicar os tamanhos depois de uma nova ida'.
 ════════════════════════════════════════════════════════════════════════════════════════════════════════
-cancelado: NADA foi apagado e NENHUMA migration foi desfeita (o banco segue com o Mural inteiro: todas as migrations em DEPOIS). O CSV conferido ficou em <backup-ensaio>/mural-tamanhos-adesivos-20261223-103232.csv.
+cancelado: NADA foi apagado e NENHUMA migration foi desfeita (o banco segue com o Mural inteiro: todas as migrations em DEPOIS). O CSV conferido ficou em <backup-ensaio>/mural-tamanhos-adesivos-20261223-104813.csv.
   • (ENSAIO: o passo do site é pulado; em produção o SITE já teria voltado ao 67º, sem o Mural, e o Mural ficaria fora do ar até alguém decidir.)
-  • Para TERMINAR a volta: rode ./volta.sh de novo (ele pula o passo do site e continua dali; guarda os tamanhos de novo).
-  • Para DESISTIR da volta: publique de novo a versão do site com o Mural (npx wrangler rollback <ID da linha 'versao_no_ar' de <backup-ensaio>/site-no-ar-conferido.txt);
-    o banco já está no estado certo para ela, não precisa de ida.
+  • Para TERMINAR a volta: rode ./volta.sh de novo (o passo do site só confere que o 67º continua no ar e segue; os tamanhos são guardados de novo).
+  • Para DESISTIR da volta: publique de novo a versão do site que tinha o Mural: rode  npx wrangler rollback <ID> --name sistrama  com o Version ID da linha 'versao_no_ar' de
+    <backup-ensaio>/site-no-ar-conferido.txt (gravada pelo portão --no-ar DEPOIS do deploy do Mural; confira a linha 'data'). Se esse arquivo não existir ou for de um deploy mais antigo,
+    pegue o ID do deploy do Mural em  npx wrangler deployments list  (o anterior ao rollback para o 67º). O banco já está no estado certo para essa versão, não precisa de ida.
 [exit=1]
 ESTADO: 2 coluna(s) de tamanho; adesivos com tamanho: 2; _auditoria_numjson_ok=d5137cad
 
@@ -358,19 +366,20 @@ Estado atual: situacao=POS-IDA | alvo=127.0.0.1:54422/ensaiomural
 Nota: *_down_drop.sql NÃO são executados: as tabelas, as linhas e as fotos do Mural FICAM; só as funções viram neutras.
       ÚNICA exceção (dado que se PERDE): o tamanho próprio dos adesivos (colunas largura/altura, 990000_down).
 AVISO: a volta do 990000 APAGA o tamanho próprio dos adesivos (2 adesivo(s) com tamanho hoje; o adesivo volta ao padrão 176×104). O kit grava um CSV (id, largura, altura), confere o número de linhas com o banco e vai pedir uma confirmação PRÓPRIA: APAGAR-TAMANHOS. O resto do adesivo não muda.
-── tamanhos dos adesivos guardados e CONFERIDOS (arquivo = banco = 2 linha(s)): <backup-ensaio>/mural-tamanhos-adesivos-20261223-103233.csv
+── tamanhos dos adesivos guardados e CONFERIDOS (arquivo = banco = 2 linha(s)): <backup-ensaio>/mural-tamanhos-adesivos-20261223-104817.csv
 ══ ATENÇÃO — ESTE PASSO APAGA DADO ═════════════════════════════════════════════════════════════════════
    2 adesivo(s) têm TAMANHO PRÓPRIO (largura e altura). O 990000_down APAGA essas colunas: o adesivo volta ao tamanho
    padrão (176×104). Texto, cor, posição e autor do adesivo NÃO mudam.
    Os tamanhos ficam guardados (id, largura, altura; 2 linha(s), já conferido contra o banco) em:
-     <backup-ensaio>/mural-tamanhos-adesivos-20261223-103233.csv
+     <backup-ensaio>/mural-tamanhos-adesivos-20261223-104817.csv
    Para devolvê-los depois de uma nova ida: README, 'Reaplicar os tamanhos depois de uma nova ida'.
 ════════════════════════════════════════════════════════════════════════════════════════════════════════
-cancelado: NADA foi apagado e NENHUMA migration foi desfeita (o banco segue com o Mural inteiro: todas as migrations em DEPOIS). O CSV conferido ficou em <backup-ensaio>/mural-tamanhos-adesivos-20261223-103233.csv.
+cancelado: NADA foi apagado e NENHUMA migration foi desfeita (o banco segue com o Mural inteiro: todas as migrations em DEPOIS). O CSV conferido ficou em <backup-ensaio>/mural-tamanhos-adesivos-20261223-104817.csv.
   • (ENSAIO: o passo do site é pulado; em produção o SITE já teria voltado ao 67º, sem o Mural, e o Mural ficaria fora do ar até alguém decidir.)
-  • Para TERMINAR a volta: rode ./volta.sh de novo (ele pula o passo do site e continua dali; guarda os tamanhos de novo).
-  • Para DESISTIR da volta: publique de novo a versão do site com o Mural (npx wrangler rollback <ID da linha 'versao_no_ar' de <backup-ensaio>/site-no-ar-conferido.txt);
-    o banco já está no estado certo para ela, não precisa de ida.
+  • Para TERMINAR a volta: rode ./volta.sh de novo (o passo do site só confere que o 67º continua no ar e segue; os tamanhos são guardados de novo).
+  • Para DESISTIR da volta: publique de novo a versão do site que tinha o Mural: rode  npx wrangler rollback <ID> --name sistrama  com o Version ID da linha 'versao_no_ar' de
+    <backup-ensaio>/site-no-ar-conferido.txt (gravada pelo portão --no-ar DEPOIS do deploy do Mural; confira a linha 'data'). Se esse arquivo não existir ou for de um deploy mais antigo,
+    pegue o ID do deploy do Mural em  npx wrangler deployments list  (o anterior ao rollback para o 67º). O banco já está no estado certo para essa versão, não precisa de ida.
 [exit=1]
 ESTADO: 2 coluna(s) de tamanho; adesivos com tamanho: 2; _auditoria_numjson_ok=d5137cad
 VEREDITO ok (modo volta). situacao=POS-IDA | 940000=DEPOIS 950000=DEPOIS 960000=DEPOIS 970000=DEPOIS 980000=DEPOIS 990000=DEPOIS 991000=DEPOIS
@@ -390,12 +399,12 @@ Estado atual: situacao=POS-IDA | alvo=127.0.0.1:54422/ensaiomural
 Nota: *_down_drop.sql NÃO são executados: as tabelas, as linhas e as fotos do Mural FICAM; só as funções viram neutras.
       ÚNICA exceção (dado que se PERDE): o tamanho próprio dos adesivos (colunas largura/altura, 990000_down).
 AVISO: a volta do 990000 APAGA o tamanho próprio dos adesivos (2 adesivo(s) com tamanho hoje; o adesivo volta ao padrão 176×104). O kit grava um CSV (id, largura, altura), confere o número de linhas com o banco e vai pedir uma confirmação PRÓPRIA: APAGAR-TAMANHOS. O resto do adesivo não muda.
-── tamanhos dos adesivos guardados e CONFERIDOS (arquivo = banco = 2 linha(s)): <backup-ensaio>/mural-tamanhos-adesivos-20261223-103244.csv
+── tamanhos dos adesivos guardados e CONFERIDOS (arquivo = banco = 2 linha(s)): <backup-ensaio>/mural-tamanhos-adesivos-20261223-104819.csv
 ══ ATENÇÃO — ESTE PASSO APAGA DADO ═════════════════════════════════════════════════════════════════════
    2 adesivo(s) têm TAMANHO PRÓPRIO (largura e altura). O 990000_down APAGA essas colunas: o adesivo volta ao tamanho
    padrão (176×104). Texto, cor, posição e autor do adesivo NÃO mudam.
    Os tamanhos ficam guardados (id, largura, altura; 2 linha(s), já conferido contra o banco) em:
-     <backup-ensaio>/mural-tamanhos-adesivos-20261223-103244.csv
+     <backup-ensaio>/mural-tamanhos-adesivos-20261223-104819.csv
    Para devolvê-los depois de uma nova ida: README, 'Reaplicar os tamanhos depois de uma nova ida'.
 ════════════════════════════════════════════════════════════════════════════════════════════════════════
 ── reconferido: nada mudou desde o CSV; seguindo para o 990000_down.
@@ -408,9 +417,9 @@ AVISO: a volta do 990000 APAGA o tamanho próprio dos adesivos (2 adesivo(s) com
 ── 20261231950000_mural_adesivos_referencias_down aplicado.
 ── 20261231940000_mural_vagas_down aplicado.
 === VOLTA DO DEPLOY DO MURAL CONCLUÍDA ===
-Estado final: situacao=VOLTOU | 940000=NEUTRO 950000=NEUTRO 960000=NEUTRO 970000=NEUTRO 980000=ANTES 990000=ANTES 991000=ANTES | log: <backup-ensaio>/volta-20261223-103244.log
+Estado final: situacao=VOLTOU | 940000=NEUTRO 950000=NEUTRO 960000=NEUTRO 970000=NEUTRO 980000=ANTES 990000=ANTES 991000=ANTES | log: <backup-ensaio>/volta-20261223-104819.log
 Nota: tabelas, linhas e fotos do Mural ficaram; as funções estão neutras (nenhum _down_drop rodou). Nova ida reaplica por cima (./ida.sh).
-Os tamanhos próprios de 2 adesivo(s) foram APAGADOS do banco (voltaram ao padrão 176×104) e estão guardados em <backup-ensaio>/mural-tamanhos-adesivos-20261223-103244.csv
+Os tamanhos próprios de 2 adesivo(s) foram APAGADOS do banco (voltaram ao padrão 176×104) e estão guardados em <backup-ensaio>/mural-tamanhos-adesivos-20261223-104819.csv
 (para devolvê-los depois de uma nova ida: README, 'Reaplicar os tamanhos depois de uma nova ida').
 [exit=0]
 ESTADO: 0 coluna(s) de tamanho; adesivos com tamanho: -; _auditoria_numjson_ok=174c19ff
@@ -477,8 +486,8 @@ ESTADO: 2 coluna(s) de tamanho; adesivos com tamanho: 0; _auditoria_numjson_ok=d
    UPDATE 2
    DO
 ESTADO: 2 coluna(s) de tamanho; adesivos com tamanho: 2; _auditoria_numjson_ok=d5137cad
-adesivo | adesivo A (tamanho proprio) | 200x150 | rev=2
-adesivo | adesivo B (tamanho proprio) | 300.5x200 | rev=2
+adesivo | adesivo A (tamanho proprio) | 200x150 | rev=6
+adesivo | adesivo B (tamanho proprio) | 300.5x200 | rev=6
 adesivo | adesivo C (padrao) | -x- | rev=1
 --- rastro na Auditoria dos 2 UPDATE (a pessoa, não 'sistema'):
 editar | Editou mural_adesivos | user_id confere=true | user_nome preenchido=true | origem=pessoa
@@ -502,19 +511,19 @@ Estado atual: situacao=POS-IDA | alvo=127.0.0.1:54422/ensaiomural
 Nota: *_down_drop.sql NÃO são executados: as tabelas, as linhas e as fotos do Mural FICAM; só as funções viram neutras.
       ÚNICA exceção (dado que se PERDE): o tamanho próprio dos adesivos (colunas largura/altura, 990000_down).
 AVISO: a volta do 990000 APAGA o tamanho próprio dos adesivos (2 adesivo(s) com tamanho hoje; o adesivo volta ao padrão 176×104). O kit grava um CSV (id, largura, altura), confere o número de linhas com o banco e vai pedir uma confirmação PRÓPRIA: APAGAR-TAMANHOS. O resto do adesivo não muda.
-── tamanhos dos adesivos guardados e CONFERIDOS (arquivo = banco = 2 linha(s)): <backup-ensaio>/mural-tamanhos-adesivos-20261223-103426.csv
+── tamanhos dos adesivos guardados e CONFERIDOS (arquivo = banco = 2 linha(s)): <backup-ensaio>/mural-tamanhos-adesivos-20261223-104840.csv
 ══ ATENÇÃO — ESTE PASSO APAGA DADO ═════════════════════════════════════════════════════════════════════
    2 adesivo(s) têm TAMANHO PRÓPRIO (largura e altura). O 990000_down APAGA essas colunas: o adesivo volta ao tamanho
    padrão (176×104). Texto, cor, posição e autor do adesivo NÃO mudam.
    Os tamanhos ficam guardados (id, largura, altura; 2 linha(s), já conferido contra o banco) em:
-     <backup-ensaio>/mural-tamanhos-adesivos-20261223-103426.csv
+     <backup-ensaio>/mural-tamanhos-adesivos-20261223-104840.csv
    Para devolvê-los depois de uma nova ida: README, 'Reaplicar os tamanhos depois de uma nova ida'.
 ════════════════════════════════════════════════════════════════════════════════════════════════════════
 ── reconferido: nada mudou desde o CSV; seguindo para o 990000_down.
 ── 20261231991000_mural_auditoria_down aplicado.
 ── 20261231990000_mural_adesivo_tamanho_down aplicado.
 ── AVISO: 1 pedido(s) de troca PENDENTE(S) sem lançamento de destino. Com o texto da 960000 a aprovação deles manteria a data antiga do card (aviso 'sem_data_no_destino'); como o Mural volta neutro, ninguém os decide até a nova ida. Os pedidos ficam na tabela (nada é apagado).
-PARE: A CONEXÃO COM O BANCO CAIU NO MEIO de 20261231980000_mural_troca_ajustes_dono_down: rode volta.sh DE NOVO (ele lê o estado real e continua de onde parou; não rode SQL à mão). Log: <backup-ensaio>/volta-20261223-103426.log
+PARE: A CONEXÃO COM O BANCO CAIU NO MEIO de 20261231980000_mural_troca_ajustes_dono_down: rode volta.sh DE NOVO (ele lê o estado real e continua de onde parou; não rode SQL à mão). Log: <backup-ensaio>/volta-20261223-104839.log
 [exit=1]
 ESTADO: 0 coluna(s) de tamanho; adesivos com tamanho: -; _auditoria_numjson_ok=174c19ff
 VEREDITO ok (modo volta). situacao=MEIO | 940000=DEPOIS 950000=DEPOIS 960000=DEPOIS 970000=DEPOIS 980000=DEPOIS 990000=ANTES 991000=ANTES
@@ -535,17 +544,17 @@ Nota: *_down_drop.sql NÃO são executados: as tabelas, as linhas e as fotos do 
 ── 20261231950000_mural_adesivos_referencias_down aplicado.
 ── 20261231940000_mural_vagas_down aplicado.
 === VOLTA DO DEPLOY DO MURAL CONCLUÍDA ===
-Estado final: situacao=VOLTOU | 940000=NEUTRO 950000=NEUTRO 960000=NEUTRO 970000=NEUTRO 980000=ANTES 990000=ANTES 991000=ANTES | log: <backup-ensaio>/volta-20261223-103428.log
+Estado final: situacao=VOLTOU | 940000=NEUTRO 950000=NEUTRO 960000=NEUTRO 970000=NEUTRO 980000=ANTES 990000=ANTES 991000=ANTES | log: <backup-ensaio>/volta-20261223-104842.log
 Nota: tabelas, linhas e fotos do Mural ficaram; as funções estão neutras (nenhum _down_drop rodou). Nova ida reaplica por cima (./ida.sh).
-Tamanhos dos adesivos: esta execução não apagou tamanho nenhum, mas se uma volta ANTERIOR (retomada agora) apagou o tamanho próprio de algum adesivo, o CSV com id, largura e altura está em:
-    <backup-ensaio>/mural-tamanhos-adesivos-20261223-103225.csv
-    <backup-ensaio>/mural-tamanhos-adesivos-20261223-103227.csv
-    <backup-ensaio>/mural-tamanhos-adesivos-20261223-103229.csv
-    <backup-ensaio>/mural-tamanhos-adesivos-20261223-103230.csv
-    <backup-ensaio>/mural-tamanhos-adesivos-20261223-103232.csv
-    <backup-ensaio>/mural-tamanhos-adesivos-20261223-103233.csv
-    <backup-ensaio>/mural-tamanhos-adesivos-20261223-103244.csv
-    <backup-ensaio>/mural-tamanhos-adesivos-20261223-103426.csv
+Tamanhos dos adesivos: esta execução não apagou tamanho nenhum, mas se uma volta ANTERIOR (retomada agora) apagou o tamanho próprio de algum adesivo, o CSV com id, largura e altura está em (se houver mais de um, o MAIS RECENTE é o último da lista):
+    <backup-ensaio>/mural-tamanhos-adesivos-20261223-104804.csv
+    <backup-ensaio>/mural-tamanhos-adesivos-20261223-104806.csv
+    <backup-ensaio>/mural-tamanhos-adesivos-20261223-104808.csv
+    <backup-ensaio>/mural-tamanhos-adesivos-20261223-104811.csv
+    <backup-ensaio>/mural-tamanhos-adesivos-20261223-104813.csv
+    <backup-ensaio>/mural-tamanhos-adesivos-20261223-104817.csv
+    <backup-ensaio>/mural-tamanhos-adesivos-20261223-104819.csv
+    <backup-ensaio>/mural-tamanhos-adesivos-20261223-104840.csv
 (para devolvê-los depois de uma nova ida: README, 'Reaplicar os tamanhos depois de uma nova ida').
 [exit=0]
 ESTADO: 0 coluna(s) de tamanho; adesivos com tamanho: -; _auditoria_numjson_ok=174c19ff
@@ -574,12 +583,12 @@ Estado atual: situacao=POS-IDA | alvo=127.0.0.1:54422/ensaiomural
 Nota: *_down_drop.sql NÃO são executados: as tabelas, as linhas e as fotos do Mural FICAM; só as funções viram neutras.
       ÚNICA exceção (dado que se PERDE): o tamanho próprio dos adesivos (colunas largura/altura, 990000_down).
 AVISO: a volta do 990000 APAGA o tamanho próprio dos adesivos (2 adesivo(s) com tamanho hoje; o adesivo volta ao padrão 176×104). O kit grava um CSV (id, largura, altura), confere o número de linhas com o banco e vai pedir uma confirmação PRÓPRIA: APAGAR-TAMANHOS. O resto do adesivo não muda.
-── tamanhos dos adesivos guardados e CONFERIDOS (arquivo = banco = 2 linha(s)): <backup-ensaio>/mural-tamanhos-adesivos-20261223-103442.csv
+── tamanhos dos adesivos guardados e CONFERIDOS (arquivo = banco = 2 linha(s)): <backup-ensaio>/mural-tamanhos-adesivos-20261223-104855.csv
 ══ ATENÇÃO — ESTE PASSO APAGA DADO ═════════════════════════════════════════════════════════════════════
    2 adesivo(s) têm TAMANHO PRÓPRIO (largura e altura). O 990000_down APAGA essas colunas: o adesivo volta ao tamanho
    padrão (176×104). Texto, cor, posição e autor do adesivo NÃO mudam.
    Os tamanhos ficam guardados (id, largura, altura; 2 linha(s), já conferido contra o banco) em:
-     <backup-ensaio>/mural-tamanhos-adesivos-20261223-103442.csv
+     <backup-ensaio>/mural-tamanhos-adesivos-20261223-104855.csv
    Para devolvê-los depois de uma nova ida: README, 'Reaplicar os tamanhos depois de uma nova ida'.
 ════════════════════════════════════════════════════════════════════════════════════════════════════════
 ── reconferido: nada mudou desde o CSV; seguindo para o 990000_down.
@@ -592,9 +601,9 @@ AVISO: a volta do 990000 APAGA o tamanho próprio dos adesivos (2 adesivo(s) com
 ── 20261231950000_mural_adesivos_referencias_down aplicado.
 ── 20261231940000_mural_vagas_down aplicado.
 === VOLTA DO DEPLOY DO MURAL CONCLUÍDA ===
-Estado final: situacao=VOLTOU | 940000=NEUTRO 950000=NEUTRO 960000=NEUTRO 970000=NEUTRO 980000=ANTES 990000=ANTES 991000=ANTES | log: <backup-ensaio>/volta-20261223-103442.log
+Estado final: situacao=VOLTOU | 940000=NEUTRO 950000=NEUTRO 960000=NEUTRO 970000=NEUTRO 980000=ANTES 990000=ANTES 991000=ANTES | log: <backup-ensaio>/volta-20261223-104855.log
 Nota: tabelas, linhas e fotos do Mural ficaram; as funções estão neutras (nenhum _down_drop rodou). Nova ida reaplica por cima (./ida.sh).
-Os tamanhos próprios de 2 adesivo(s) foram APAGADOS do banco (voltaram ao padrão 176×104) e estão guardados em <backup-ensaio>/mural-tamanhos-adesivos-20261223-103442.csv
+Os tamanhos próprios de 2 adesivo(s) foram APAGADOS do banco (voltaram ao padrão 176×104) e estão guardados em <backup-ensaio>/mural-tamanhos-adesivos-20261223-104855.csv
 (para devolvê-los depois de uma nova ida: README, 'Reaplicar os tamanhos depois de uma nova ida').
 [exit=0]
 ESTADO: 0 coluna(s) de tamanho; adesivos com tamanho: -; _auditoria_numjson_ok=174c19ff
@@ -623,18 +632,18 @@ Tamanho dos adesivos: hoje nenhum adesivo tem tamanho próprio; a volta do 99000
 ── 20261231950000_mural_adesivos_referencias_down aplicado.
 ── 20261231940000_mural_vagas_down aplicado.
 === VOLTA DO DEPLOY DO MURAL CONCLUÍDA ===
-Estado final: situacao=VOLTOU | 940000=NEUTRO 950000=NEUTRO 960000=NEUTRO 970000=NEUTRO 980000=ANTES 990000=ANTES 991000=ANTES | log: <backup-ensaio>/volta-20261223-103452.log
+Estado final: situacao=VOLTOU | 940000=NEUTRO 950000=NEUTRO 960000=NEUTRO 970000=NEUTRO 980000=ANTES 990000=ANTES 991000=ANTES | log: <backup-ensaio>/volta-20261223-104908.log
 Nota: tabelas, linhas e fotos do Mural ficaram; as funções estão neutras (nenhum _down_drop rodou). Nova ida reaplica por cima (./ida.sh).
-Tamanhos dos adesivos: esta execução não apagou tamanho nenhum, mas se uma volta ANTERIOR (retomada agora) apagou o tamanho próprio de algum adesivo, o CSV com id, largura e altura está em:
-    <backup-ensaio>/mural-tamanhos-adesivos-20261223-103225.csv
-    <backup-ensaio>/mural-tamanhos-adesivos-20261223-103227.csv
-    <backup-ensaio>/mural-tamanhos-adesivos-20261223-103229.csv
-    <backup-ensaio>/mural-tamanhos-adesivos-20261223-103230.csv
-    <backup-ensaio>/mural-tamanhos-adesivos-20261223-103232.csv
-    <backup-ensaio>/mural-tamanhos-adesivos-20261223-103233.csv
-    <backup-ensaio>/mural-tamanhos-adesivos-20261223-103244.csv
-    <backup-ensaio>/mural-tamanhos-adesivos-20261223-103426.csv
-    <backup-ensaio>/mural-tamanhos-adesivos-20261223-103442.csv
+Tamanhos dos adesivos: esta execução não apagou tamanho nenhum, mas se uma volta ANTERIOR (retomada agora) apagou o tamanho próprio de algum adesivo, o CSV com id, largura e altura está em (se houver mais de um, o MAIS RECENTE é o último da lista):
+    <backup-ensaio>/mural-tamanhos-adesivos-20261223-104804.csv
+    <backup-ensaio>/mural-tamanhos-adesivos-20261223-104806.csv
+    <backup-ensaio>/mural-tamanhos-adesivos-20261223-104808.csv
+    <backup-ensaio>/mural-tamanhos-adesivos-20261223-104811.csv
+    <backup-ensaio>/mural-tamanhos-adesivos-20261223-104813.csv
+    <backup-ensaio>/mural-tamanhos-adesivos-20261223-104817.csv
+    <backup-ensaio>/mural-tamanhos-adesivos-20261223-104819.csv
+    <backup-ensaio>/mural-tamanhos-adesivos-20261223-104840.csv
+    <backup-ensaio>/mural-tamanhos-adesivos-20261223-104855.csv
 (para devolvê-los depois de uma nova ida: README, 'Reaplicar os tamanhos depois de uma nova ida').
 [exit=0]
 ESTADO: 0 coluna(s) de tamanho; adesivos com tamanho: -; _auditoria_numjson_ok=174c19ff
@@ -649,13 +658,13 @@ CSVs na pasta: antes 9, depois 9 (nenhum novo: nada a guardar)
 $ printf '' | SHIM_MODO=ida960 ./ida.sh --local-copia ensaiomural --sim 
 banco alvo: 127.0.0.1:54422/ensaiomural   [ENSAIO — não é produção]
 ── PASSO: 20261231940000_mural_vagas   [estado NEUTRO]
-<<< 20261231940000_mural_vagas OK (levou 0.08 s; tentativa 1)
+<<< 20261231940000_mural_vagas OK (levou 0.10 s; tentativa 1)
    estado: m940000 = DEPOIS ✔
 ── PASSO: 20261231950000_mural_adesivos_referencias   [estado NEUTRO]
-<<< 20261231950000_mural_adesivos_referencias OK (levou 0.11 s; tentativa 1)
+<<< 20261231950000_mural_adesivos_referencias OK (levou 0.10 s; tentativa 1)
    estado: m950000 = DEPOIS ✔
 ── PASSO: 20261231960000_mural_pedidos_troca   [estado NEUTRO]
-PARE: A CONEXÃO COM O BANCO CAIU NO MEIO de 20261231960000_mural_pedidos_troca: rode ida.sh DE NOVO (ele lê o estado real e continua de onde parou; não rode SQL à mão). Log: <backup-ensaio>/ida-20261223-103458.log
+PARE: A CONEXÃO COM O BANCO CAIU NO MEIO de 20261231960000_mural_pedidos_troca: rode ida.sh DE NOVO (ele lê o estado real e continua de onde parou; não rode SQL à mão). Log: <backup-ensaio>/ida-20261223-104911.log
 (relendo o estado real do banco para dizer o que já foi gravado; só leitura, pode levar alguns segundos…)
 === A IDA PAROU (código de saída 1) ===
 O banco JÁ MUDOU: migrations do Mural gravadas (estado relido agora no banco): 940000 950000
@@ -671,7 +680,7 @@ O site ANTIGO segue funcionando (nada dele chama o Mural): não há pressa.
 $ printf '' | SHIM_MODO=ida960caiu ./ida.sh --local-copia ensaiomural --sim 
 banco alvo: 127.0.0.1:54422/ensaiomural   [ENSAIO — não é produção]
 ── PASSO: 20261231960000_mural_pedidos_troca   [estado NEUTRO]
-PARE: A CONEXÃO COM O BANCO CAIU NO MEIO de 20261231960000_mural_pedidos_troca: rode ida.sh DE NOVO (ele lê o estado real e continua de onde parou; não rode SQL à mão). Log: <backup-ensaio>/ida-20261223-103502.log
+PARE: A CONEXÃO COM O BANCO CAIU NO MEIO de 20261231960000_mural_pedidos_troca: rode ida.sh DE NOVO (ele lê o estado real e continua de onde parou; não rode SQL à mão). Log: <backup-ensaio>/ida-20261223-104915.log
 (relendo o estado real do banco para dizer o que já foi gravado; só leitura, pode levar alguns segundos…)
 === A IDA PAROU (código de saída 1) ===
 O banco JÁ MUDOU: migrations do Mural gravadas (NÃO consegui reler o banco; esta é a lista que este script gravou/encontrou): 940000 950000
@@ -687,7 +696,7 @@ O site ANTIGO segue funcionando (nada dele chama o Mural): não há pressa.
 $ printf 'SIM\nn\n' | ./ida.sh --local-copia ensaiomural 
 banco alvo: 127.0.0.1:54422/ensaiomural   [ENSAIO — não é produção]
 ── PASSO: 20261231960000_mural_pedidos_troca   [estado NEUTRO]
-<<< 20261231960000_mural_pedidos_troca OK (levou 0.14 s; tentativa 1)
+<<< 20261231960000_mural_pedidos_troca OK (levou 0.08 s; tentativa 1)
    estado: m960000 = DEPOIS ✔
 ── PASSO: 20261231970000_mural_troca_resultado_visto   [estado NEUTRO]
 parado por você. Nada deste passo foi aplicado.
@@ -703,16 +712,16 @@ O site ANTIGO segue funcionando (nada dele chama o Mural): não há pressa.
 $ printf '' | SHIM_MODO=ida991 ./ida.sh --local-copia ensaiomural --sim 
 banco alvo: 127.0.0.1:54422/ensaiomural   [ENSAIO — não é produção]
 ── PASSO: 20261231970000_mural_troca_resultado_visto   [estado NEUTRO]
-<<< 20261231970000_mural_troca_resultado_visto OK (levou 0.09 s; tentativa 1)
+<<< 20261231970000_mural_troca_resultado_visto OK (levou 0.07 s; tentativa 1)
    estado: m970000 = DEPOIS ✔
 ── PASSO: 20261231980000_mural_troca_ajustes_dono   [estado ANTES]
-<<< 20261231980000_mural_troca_ajustes_dono OK (levou 0.08 s; tentativa 1)
+<<< 20261231980000_mural_troca_ajustes_dono OK (levou 0.06 s; tentativa 1)
    estado: m980000 = DEPOIS ✔
 ── PASSO: 20261231990000_mural_adesivo_tamanho   [estado ANTES]
-<<< 20261231990000_mural_adesivo_tamanho OK (levou 0.08 s; tentativa 1)
+<<< 20261231990000_mural_adesivo_tamanho OK (levou 0.06 s; tentativa 1)
    estado: m990000 = DEPOIS ✔
 ── PASSO: 20261231991000_mural_auditoria   [estado ANTES]
-PARE: erro fora de 55P03/40P01 em 20261231991000_mural_auditoria = PARE e avise. Log: <backup-ensaio>/ida-20261223-103512.log
+PARE: erro fora de 55P03/40P01 em 20261231991000_mural_auditoria = PARE e avise. Log: <backup-ensaio>/ida-20261223-104920.log
 (relendo o estado real do banco para dizer o que já foi gravado; só leitura, pode levar alguns segundos…)
 === A IDA PAROU (código de saída 1) ===
 O banco JÁ MUDOU: migrations do Mural gravadas (estado relido agora no banco): 940000 950000 960000 970000 980000 990000
@@ -732,14 +741,14 @@ $ printf '' | ./ida.sh --local-copia ensaiomural --sim
 =============== volta --sim (sem tamanhos) para ter 'nada gravado' ===============
 $ printf '' | ./volta.sh --local-copia ensaiomural --sim 
 === VOLTA DO DEPLOY DO MURAL CONCLUÍDA ===
-Estado final: situacao=VOLTOU | 940000=NEUTRO 950000=NEUTRO 960000=NEUTRO 970000=NEUTRO 980000=ANTES 990000=ANTES 991000=ANTES | log: <backup-ensaio>/volta-20261223-103521.log
+Estado final: situacao=VOLTOU | 940000=NEUTRO 950000=NEUTRO 960000=NEUTRO 970000=NEUTRO 980000=ANTES 990000=ANTES 991000=ANTES | log: <backup-ensaio>/volta-20261223-104928.log
 [exit=0]
 
 =============== M1d: erro de SQL na 1ª migration; nada gravado antes (NÃO manda voltar) ===============
 $ printf '' | SHIM_MODO=ida940 ./ida.sh --local-copia ensaiomural --sim 
 banco alvo: 127.0.0.1:54422/ensaiomural   [ENSAIO — não é produção]
 ── PASSO: 20261231940000_mural_vagas   [estado NEUTRO]
-PARE: erro fora de 55P03/40P01 em 20261231940000_mural_vagas = PARE e avise. Log: <backup-ensaio>/ida-20261223-103525.log
+PARE: erro fora de 55P03/40P01 em 20261231940000_mural_vagas = PARE e avise. Log: <backup-ensaio>/ida-20261223-104931.log
 (relendo o estado real do banco para dizer o que já foi gravado; só leitura, pode levar alguns segundos…)
 === A IDA PAROU (código de saída 1) ===
 Nada deste deploy foi gravado no banco (estado relido agora no banco): nenhuma migration do Mural está em DEPOIS. Pode rodar ./ida.sh de novo quando resolver.
@@ -753,7 +762,7 @@ $ printf '' | ./ida.sh --local-copia ensaiomural --sim
 =============== passo0 final ===============
 $ printf '' | ./passo0.sh --local-copia ensaiomural 
 banco alvo: 127.0.0.1:54422/ensaiomural   [ENSAIO — não é produção]
-VEREDITO ok. situacao=POS-IDA | 940000=DEPOIS 950000=DEPOIS 960000=DEPOIS 970000=DEPOIS 980000=DEPOIS 990000=DEPOIS 991000=DEPOIS | lojas=9 modelos=754 colecoes=22 subcolecoes=28 audit_log=42938
+VEREDITO ok. situacao=POS-IDA | 940000=DEPOIS 950000=DEPOIS 960000=DEPOIS 970000=DEPOIS 980000=DEPOIS 990000=DEPOIS 991000=DEPOIS | lojas=9 modelos=754 colecoes=22 subcolecoes=28 audit_log=42964
 [exit=0]
 
 
@@ -870,4 +879,191 @@ T10 Passo 0 com falha de conexão (banco ensaio inexistente): endereço mascarad
    psql: error: connection to server at "<servidor>", port 54422 failed: FATAL:  database "ensaionaoexiste" does not exist
    VEREDITO PARE não consegui ler o estado do banco (conexão/SSL? SQL?)
    exit=1
+
+
+==============================================================================================================
+16 — Ruling do coordenador: a guarda dos tamanhos usa a MESMA condição do laço (tudo que não é ANTES/NEUTRO) + 2ª camada (marca TAM_GUARDA_OK)
+==============================================================================================================
+ESTADO: 2 coluna(s) de tamanho; adesivos com tamanho: 0; _auditoria_numjson_ok=d5137cad
+   (preparo) VEREDITO ok (modo volta). situacao=POS-IDA | 940000=DEPOIS 950000=DEPOIS 960000=DEPOIS 970000=DEPOIS 980000=DEPOIS 990000=DEPOIS 991000=DEPOIS
+   (preparo) ESTADO: 2 coluna(s) de tamanho; adesivos com tamanho: 2; _auditoria_numjson_ok=d5137cad
+
+=============== G0 CONTROLE (volta.sh de ANTES desta correção, no HEAD 8bff2627) com m990000 forçado INESPERADO e 2 adesivos COM tamanho: a guarda NÃO roda → o 990000_down apaga sem CSV e sem pergunta ===============
+$ printf 'VOLTA\n' | SHIM_MODO=est990 ./volta-controle-antes.sh --local-copia ensaiomural 
+banco alvo: 127.0.0.1:54422/ensaiomural   [ENSAIO — não é produção]
+Estado atual: situacao=POS-IDA | alvo=127.0.0.1:54422/ensaiomural
+  migrations: 940000=DEPOIS 950000=DEPOIS 960000=DEPOIS 970000=DEPOIS 980000=DEPOIS 990000=INESPERADO 991000=DEPOIS
+Nota: *_down_drop.sql NÃO são executados: as tabelas, as linhas e as fotos do Mural FICAM; só as funções viram neutras.
+      ÚNICA exceção (dado que se PERDE): o tamanho próprio dos adesivos (colunas largura/altura, 990000_down).
+── 20261231991000_mural_auditoria_down aplicado.
+── 20261231990000_mural_adesivo_tamanho_down aplicado.
+── AVISO: 1 pedido(s) de troca PENDENTE(S) sem lançamento de destino. Com o texto da 960000 a aprovação deles manteria a data antiga do card (aviso 'sem_data_no_destino'); como o Mural volta neutro, ninguém os decide até a nova ida. Os pedidos ficam na tabela (nada é apagado).
+── 20261231980000_mural_troca_ajustes_dono_down aplicado.
+── 20261231970000_mural_troca_resultado_visto_down aplicado.
+── 20261231960000_mural_pedidos_troca_down aplicado.
+── 20261231950000_mural_adesivos_referencias_down aplicado.
+── 20261231940000_mural_vagas_down aplicado.
+=== VOLTA DO DEPLOY DO MURAL CONCLUÍDA ===
+Estado final: situacao=VOLTOU | 940000=NEUTRO 950000=NEUTRO 960000=NEUTRO 970000=NEUTRO 980000=ANTES 990000=ANTES 991000=ANTES | log: <backup-ensaio>/volta-20261223-104956.log
+Nota: tabelas, linhas e fotos do Mural ficaram; as funções estão neutras (nenhum _down_drop rodou). Nova ida reaplica por cima (./ida.sh).
+Tamanhos dos adesivos: nenhum CSV em <backup-ensaio> (o kit só grava CSV quando algum adesivo tem tamanho próprio).
+[exit=0]
+ESTADO: 0 coluna(s) de tamanho; adesivos com tamanho: -; _auditoria_numjson_ok=174c19ff
+CSVs novos: 0 (esperado 0 = tamanhos perdidos SEM CSV: o defeito)
+   (preparo) VEREDITO ok (modo volta). situacao=POS-IDA | 940000=DEPOIS 950000=DEPOIS 960000=DEPOIS 970000=DEPOIS 980000=DEPOIS 990000=DEPOIS 991000=DEPOIS
+   (preparo) ESTADO: 2 coluna(s) de tamanho; adesivos com tamanho: 2; _auditoria_numjson_ok=d5137cad
+
+=============== G1 volta.sh NOVO, mesmo estado forçado (INESPERADO, 2 adesivos com tamanho): a guarda RODA e pede APAGAR-TAMANHOS; digitado → CSV conferido e só então o 990000_down ===============
+$ printf 'VOLTA\nAPAGAR-TAMANHOS\n' | SHIM_MODO=est990 ./volta.sh --local-copia ensaiomural 
+banco alvo: 127.0.0.1:54422/ensaiomural   [ENSAIO — não é produção]
+Estado atual: situacao=POS-IDA | alvo=127.0.0.1:54422/ensaiomural
+  migrations: 940000=DEPOIS 950000=DEPOIS 960000=DEPOIS 970000=DEPOIS 980000=DEPOIS 990000=INESPERADO 991000=DEPOIS
+Nota: *_down_drop.sql NÃO são executados: as tabelas, as linhas e as fotos do Mural FICAM; só as funções viram neutras.
+      ÚNICA exceção (dado que se PERDE): o tamanho próprio dos adesivos (colunas largura/altura, 990000_down).
+AVISO: a volta do 990000 APAGA o tamanho próprio dos adesivos (2 adesivo(s) com tamanho hoje; o adesivo volta ao padrão 176×104). O kit grava um CSV (id, largura, altura), confere o número de linhas com o banco e vai pedir uma confirmação PRÓPRIA: APAGAR-TAMANHOS. O resto do adesivo não muda.
+── tamanhos dos adesivos guardados e CONFERIDOS (arquivo = banco = 2 linha(s)): <backup-ensaio>/mural-tamanhos-adesivos-20261223-105011.csv
+══ ATENÇÃO — ESTE PASSO APAGA DADO ═════════════════════════════════════════════════════════════════════
+   2 adesivo(s) têm TAMANHO PRÓPRIO (largura e altura). O 990000_down APAGA essas colunas: o adesivo volta ao tamanho
+   padrão (176×104). Texto, cor, posição e autor do adesivo NÃO mudam.
+   Os tamanhos ficam guardados (id, largura, altura; 2 linha(s), já conferido contra o banco) em:
+     <backup-ensaio>/mural-tamanhos-adesivos-20261223-105011.csv
+   Para devolvê-los depois de uma nova ida: README, 'Reaplicar os tamanhos depois de uma nova ida'.
+════════════════════════════════════════════════════════════════════════════════════════════════════════
+── reconferido: nada mudou desde o CSV; seguindo para o 990000_down.
+── 20261231991000_mural_auditoria_down aplicado.
+── 20261231990000_mural_adesivo_tamanho_down aplicado.
+── AVISO: 1 pedido(s) de troca PENDENTE(S) sem lançamento de destino. Com o texto da 960000 a aprovação deles manteria a data antiga do card (aviso 'sem_data_no_destino'); como o Mural volta neutro, ninguém os decide até a nova ida. Os pedidos ficam na tabela (nada é apagado).
+── 20261231980000_mural_troca_ajustes_dono_down aplicado.
+── 20261231970000_mural_troca_resultado_visto_down aplicado.
+── 20261231960000_mural_pedidos_troca_down aplicado.
+── 20261231950000_mural_adesivos_referencias_down aplicado.
+── 20261231940000_mural_vagas_down aplicado.
+=== VOLTA DO DEPLOY DO MURAL CONCLUÍDA ===
+Estado final: situacao=VOLTOU | 940000=NEUTRO 950000=NEUTRO 960000=NEUTRO 970000=NEUTRO 980000=ANTES 990000=ANTES 991000=ANTES | log: <backup-ensaio>/volta-20261223-105011.log
+Nota: tabelas, linhas e fotos do Mural ficaram; as funções estão neutras (nenhum _down_drop rodou). Nova ida reaplica por cima (./ida.sh).
+Os tamanhos próprios de 2 adesivo(s) foram APAGADOS do banco (voltaram ao padrão 176×104) e estão guardados em <backup-ensaio>/mural-tamanhos-adesivos-20261223-105011.csv
+(para devolvê-los depois de uma nova ida: README, 'Reaplicar os tamanhos depois de uma nova ida').
+[exit=0]
+ESTADO: 0 coluna(s) de tamanho; adesivos com tamanho: -; _auditoria_numjson_ok=174c19ff
+CSVs novos: 1 (esperado 1, com 2 linhas de dados: 3 linhas contando o cabeçalho)
+   (preparo) VEREDITO ok (modo volta). situacao=POS-IDA | 940000=DEPOIS 950000=DEPOIS 960000=DEPOIS 970000=DEPOIS 980000=DEPOIS 990000=DEPOIS 991000=DEPOIS
+   (preparo) ESTADO: 2 coluna(s) de tamanho; adesivos com tamanho: 2; _auditoria_numjson_ok=d5137cad
+
+=============== G2 volta.sh NOVO, estado forçado, mas a pessoa NÃO digita APAGAR-TAMANHOS: cancela; nada apagado, nenhuma migration desfeita ===============
+$ printf 'VOLTA\nnao\n' | SHIM_MODO=est990 ./volta.sh --local-copia ensaiomural 
+banco alvo: 127.0.0.1:54422/ensaiomural   [ENSAIO — não é produção]
+Estado atual: situacao=POS-IDA | alvo=127.0.0.1:54422/ensaiomural
+  migrations: 940000=DEPOIS 950000=DEPOIS 960000=DEPOIS 970000=DEPOIS 980000=DEPOIS 990000=INESPERADO 991000=DEPOIS
+Nota: *_down_drop.sql NÃO são executados: as tabelas, as linhas e as fotos do Mural FICAM; só as funções viram neutras.
+      ÚNICA exceção (dado que se PERDE): o tamanho próprio dos adesivos (colunas largura/altura, 990000_down).
+AVISO: a volta do 990000 APAGA o tamanho próprio dos adesivos (2 adesivo(s) com tamanho hoje; o adesivo volta ao padrão 176×104). O kit grava um CSV (id, largura, altura), confere o número de linhas com o banco e vai pedir uma confirmação PRÓPRIA: APAGAR-TAMANHOS. O resto do adesivo não muda.
+── tamanhos dos adesivos guardados e CONFERIDOS (arquivo = banco = 2 linha(s)): <backup-ensaio>/mural-tamanhos-adesivos-20261223-105024.csv
+══ ATENÇÃO — ESTE PASSO APAGA DADO ═════════════════════════════════════════════════════════════════════
+   2 adesivo(s) têm TAMANHO PRÓPRIO (largura e altura). O 990000_down APAGA essas colunas: o adesivo volta ao tamanho
+   padrão (176×104). Texto, cor, posição e autor do adesivo NÃO mudam.
+   Os tamanhos ficam guardados (id, largura, altura; 2 linha(s), já conferido contra o banco) em:
+     <backup-ensaio>/mural-tamanhos-adesivos-20261223-105024.csv
+   Para devolvê-los depois de uma nova ida: README, 'Reaplicar os tamanhos depois de uma nova ida'.
+════════════════════════════════════════════════════════════════════════════════════════════════════════
+cancelado: NADA foi apagado e NENHUMA migration foi desfeita (o banco segue com o Mural inteiro: todas as migrations em DEPOIS). O CSV conferido ficou em <backup-ensaio>/mural-tamanhos-adesivos-20261223-105024.csv.
+  • (ENSAIO: o passo do site é pulado; em produção o SITE já teria voltado ao 67º, sem o Mural, e o Mural ficaria fora do ar até alguém decidir.)
+  • Para TERMINAR a volta: rode ./volta.sh de novo (o passo do site só confere que o 67º continua no ar e segue; os tamanhos são guardados de novo).
+  • Para DESISTIR da volta: publique de novo a versão do site que tinha o Mural: rode  npx wrangler rollback <ID> --name sistrama  com o Version ID da linha 'versao_no_ar' de
+    <backup-ensaio>/site-no-ar-conferido.txt (gravada pelo portão --no-ar DEPOIS do deploy do Mural; confira a linha 'data'). Se esse arquivo não existir ou for de um deploy mais antigo,
+    pegue o ID do deploy do Mural em  npx wrangler deployments list  (o anterior ao rollback para o 67º). O banco já está no estado certo para essa versão, não precisa de ida.
+[exit=1]
+ESTADO: 2 coluna(s) de tamanho; adesivos com tamanho: 2; _auditoria_numjson_ok=d5137cad
+VEREDITO ok (modo volta). situacao=POS-IDA | 940000=DEPOIS 950000=DEPOIS 960000=DEPOIS 970000=DEPOIS 980000=DEPOIS 990000=DEPOIS 991000=DEPOIS
+   (preparo) VEREDITO ok (modo volta). situacao=POS-IDA | 940000=DEPOIS 950000=DEPOIS 960000=DEPOIS 970000=DEPOIS 980000=DEPOIS 990000=DEPOIS 991000=DEPOIS
+   (preparo) ESTADO: 2 coluna(s) de tamanho; adesivos com tamanho: 2; _auditoria_numjson_ok=d5137cad
+
+=============== G3 2ª CAMADA: cópia do volta.sh NOVO com a guarda REMOVIDA (a marca fica 0), estado real DEPOIS e 2 adesivos com tamanho → o laço recusa o 990000_down ===============
+$ printf 'VOLTA\n' | ./volta-controle-sem-guarda.sh --local-copia ensaiomural 
+banco alvo: 127.0.0.1:54422/ensaiomural   [ENSAIO — não é produção]
+Estado atual: situacao=POS-IDA | alvo=127.0.0.1:54422/ensaiomural
+  migrations: 940000=DEPOIS 950000=DEPOIS 960000=DEPOIS 970000=DEPOIS 980000=DEPOIS 990000=DEPOIS 991000=DEPOIS
+Nota: *_down_drop.sql NÃO são executados: as tabelas, as linhas e as fotos do Mural FICAM; só as funções viram neutras.
+      ÚNICA exceção (dado que se PERDE): o tamanho próprio dos adesivos (colunas largura/altura, 990000_down).
+AVISO: a volta do 990000 APAGA o tamanho próprio dos adesivos (2 adesivo(s) com tamanho hoje; o adesivo volta ao padrão 176×104). O kit grava um CSV (id, largura, altura), confere o número de linhas com o banco e vai pedir uma confirmação PRÓPRIA: APAGAR-TAMANHOS. O resto do adesivo não muda.
+── 20261231991000_mural_auditoria_down aplicado.
+PARE: guarda dos tamanhos não rodou (marca ausente) e o 990000_down apagaria as colunas largura/altura; nada foi apagado (o 990000_down NÃO rodou). Rode ./volta.sh de novo e avise o coordenador se repetir. Log: <backup-ensaio>/volta-20261223-105039.log
+[exit=1]
+ESTADO: 2 coluna(s) de tamanho; adesivos com tamanho: 2; _auditoria_numjson_ok=174c19ff
+VEREDITO ok (modo volta). situacao=MEIO | 940000=DEPOIS 950000=DEPOIS 960000=DEPOIS 970000=DEPOIS 980000=DEPOIS 990000=DEPOIS 991000=ANTES
+
+=============== G3b o volta.sh NOVO retoma dali (991000 já desfeita, 990000 ainda DEPOIS com tamanhos): a guarda roda e pede APAGAR-TAMANHOS ===============
+$ printf 'VOLTA\nAPAGAR-TAMANHOS\n' | ./volta.sh --local-copia ensaiomural 
+banco alvo: 127.0.0.1:54422/ensaiomural   [ENSAIO — não é produção]
+Estado atual: situacao=MEIO | alvo=127.0.0.1:54422/ensaiomural
+  migrations: 940000=DEPOIS 950000=DEPOIS 960000=DEPOIS 970000=DEPOIS 980000=DEPOIS 990000=DEPOIS 991000=ANTES
+Nota: *_down_drop.sql NÃO são executados: as tabelas, as linhas e as fotos do Mural FICAM; só as funções viram neutras.
+      ÚNICA exceção (dado que se PERDE): o tamanho próprio dos adesivos (colunas largura/altura, 990000_down).
+AVISO: a volta do 990000 APAGA o tamanho próprio dos adesivos (2 adesivo(s) com tamanho hoje; o adesivo volta ao padrão 176×104). O kit grava um CSV (id, largura, altura), confere o número de linhas com o banco e vai pedir uma confirmação PRÓPRIA: APAGAR-TAMANHOS. O resto do adesivo não muda.
+── tamanhos dos adesivos guardados e CONFERIDOS (arquivo = banco = 2 linha(s)): <backup-ensaio>/mural-tamanhos-adesivos-20261223-105040.csv
+══ ATENÇÃO — ESTE PASSO APAGA DADO ═════════════════════════════════════════════════════════════════════
+   2 adesivo(s) têm TAMANHO PRÓPRIO (largura e altura). O 990000_down APAGA essas colunas: o adesivo volta ao tamanho
+   padrão (176×104). Texto, cor, posição e autor do adesivo NÃO mudam.
+   Os tamanhos ficam guardados (id, largura, altura; 2 linha(s), já conferido contra o banco) em:
+     <backup-ensaio>/mural-tamanhos-adesivos-20261223-105040.csv
+   Para devolvê-los depois de uma nova ida: README, 'Reaplicar os tamanhos depois de uma nova ida'.
+════════════════════════════════════════════════════════════════════════════════════════════════════════
+── reconferido: nada mudou desde o CSV; seguindo para o 990000_down.
+── 20261231991000_mural_auditoria_down: pulado (esta migration não está aplicada; estado ANTES).
+── 20261231990000_mural_adesivo_tamanho_down aplicado.
+── AVISO: 1 pedido(s) de troca PENDENTE(S) sem lançamento de destino. Com o texto da 960000 a aprovação deles manteria a data antiga do card (aviso 'sem_data_no_destino'); como o Mural volta neutro, ninguém os decide até a nova ida. Os pedidos ficam na tabela (nada é apagado).
+── 20261231980000_mural_troca_ajustes_dono_down aplicado.
+── 20261231970000_mural_troca_resultado_visto_down aplicado.
+── 20261231960000_mural_pedidos_troca_down aplicado.
+── 20261231950000_mural_adesivos_referencias_down aplicado.
+── 20261231940000_mural_vagas_down aplicado.
+=== VOLTA DO DEPLOY DO MURAL CONCLUÍDA ===
+Estado final: situacao=VOLTOU | 940000=NEUTRO 950000=NEUTRO 960000=NEUTRO 970000=NEUTRO 980000=ANTES 990000=ANTES 991000=ANTES | log: <backup-ensaio>/volta-20261223-105040.log
+Nota: tabelas, linhas e fotos do Mural ficaram; as funções estão neutras (nenhum _down_drop rodou). Nova ida reaplica por cima (./ida.sh).
+Os tamanhos próprios de 2 adesivo(s) foram APAGADOS do banco (voltaram ao padrão 176×104) e estão guardados em <backup-ensaio>/mural-tamanhos-adesivos-20261223-105040.csv
+(para devolvê-los depois de uma nova ida: README, 'Reaplicar os tamanhos depois de uma nova ida').
+[exit=0]
+ESTADO: 0 coluna(s) de tamanho; adesivos com tamanho: -; _auditoria_numjson_ok=174c19ff
+VEREDITO ok (modo volta). situacao=VOLTOU | 940000=NEUTRO 950000=NEUTRO 960000=NEUTRO 970000=NEUTRO 980000=ANTES 990000=ANTES 991000=ANTES
+   (preparo) VEREDITO ok (modo volta). situacao=POS-IDA | 940000=DEPOIS 950000=DEPOIS 960000=DEPOIS 970000=DEPOIS 980000=DEPOIS 990000=DEPOIS 991000=DEPOIS
+   (preparo) ESTADO: 2 coluna(s) de tamanho; adesivos com tamanho: 2; _auditoria_numjson_ok=d5137cad
+   (estado REAL parcial, sem shim: apago o CHECK 'mural_adesivos_tamanho_valido' da 990000; as colunas e os tamanhos ficam)
+   INESPERADO 990000: funcoes={"aus": 0, "dep": 2, "neu": 0, "tot": 2} objetos=2/3
+   VEREDITO ok (modo volta). situacao=INESPERADO | 940000=DEPOIS 950000=DEPOIS 960000=DEPOIS 970000=DEPOIS 980000=DEPOIS 990000=INESPERADO 991000=DEPOIS
+
+=============== G4 volta.sh NOVO com o estado REAL parcial (CHECK ausente → m990000=INESPERADO, sem shim) ===============
+$ printf 'VOLTA\nAPAGAR-TAMANHOS\n' | ./volta.sh --local-copia ensaiomural 
+banco alvo: 127.0.0.1:54422/ensaiomural   [ENSAIO — não é produção]
+Estado atual: situacao=INESPERADO | alvo=127.0.0.1:54422/ensaiomural
+  migrations: 940000=DEPOIS 950000=DEPOIS 960000=DEPOIS 970000=DEPOIS 980000=DEPOIS 990000=INESPERADO 991000=DEPOIS
+Nota: *_down_drop.sql NÃO são executados: as tabelas, as linhas e as fotos do Mural FICAM; só as funções viram neutras.
+      ÚNICA exceção (dado que se PERDE): o tamanho próprio dos adesivos (colunas largura/altura, 990000_down).
+AVISO: a volta do 990000 APAGA o tamanho próprio dos adesivos (2 adesivo(s) com tamanho hoje; o adesivo volta ao padrão 176×104). O kit grava um CSV (id, largura, altura), confere o número de linhas com o banco e vai pedir uma confirmação PRÓPRIA: APAGAR-TAMANHOS. O resto do adesivo não muda.
+── tamanhos dos adesivos guardados e CONFERIDOS (arquivo = banco = 2 linha(s)): <backup-ensaio>/mural-tamanhos-adesivos-20261223-105052.csv
+══ ATENÇÃO — ESTE PASSO APAGA DADO ═════════════════════════════════════════════════════════════════════
+   2 adesivo(s) têm TAMANHO PRÓPRIO (largura e altura). O 990000_down APAGA essas colunas: o adesivo volta ao tamanho
+   padrão (176×104). Texto, cor, posição e autor do adesivo NÃO mudam.
+   Os tamanhos ficam guardados (id, largura, altura; 2 linha(s), já conferido contra o banco) em:
+     <backup-ensaio>/mural-tamanhos-adesivos-20261223-105052.csv
+   Para devolvê-los depois de uma nova ida: README, 'Reaplicar os tamanhos depois de uma nova ida'.
+════════════════════════════════════════════════════════════════════════════════════════════════════════
+── reconferido: nada mudou desde o CSV; seguindo para o 990000_down.
+── 20261231991000_mural_auditoria_down aplicado.
+── 20261231990000_mural_adesivo_tamanho_down aplicado.
+── AVISO: 1 pedido(s) de troca PENDENTE(S) sem lançamento de destino. Com o texto da 960000 a aprovação deles manteria a data antiga do card (aviso 'sem_data_no_destino'); como o Mural volta neutro, ninguém os decide até a nova ida. Os pedidos ficam na tabela (nada é apagado).
+── 20261231980000_mural_troca_ajustes_dono_down aplicado.
+── 20261231970000_mural_troca_resultado_visto_down aplicado.
+── 20261231960000_mural_pedidos_troca_down aplicado.
+── 20261231950000_mural_adesivos_referencias_down aplicado.
+── 20261231940000_mural_vagas_down aplicado.
+=== VOLTA DO DEPLOY DO MURAL CONCLUÍDA ===
+Estado final: situacao=VOLTOU | 940000=NEUTRO 950000=NEUTRO 960000=NEUTRO 970000=NEUTRO 980000=ANTES 990000=ANTES 991000=ANTES | log: <backup-ensaio>/volta-20261223-105052.log
+Nota: tabelas, linhas e fotos do Mural ficaram; as funções estão neutras (nenhum _down_drop rodou). Nova ida reaplica por cima (./ida.sh).
+Os tamanhos próprios de 2 adesivo(s) foram APAGADOS do banco (voltaram ao padrão 176×104) e estão guardados em <backup-ensaio>/mural-tamanhos-adesivos-20261223-105052.csv
+(para devolvê-los depois de uma nova ida: README, 'Reaplicar os tamanhos depois de uma nova ida').
+[exit=0]
+ESTADO: 0 coluna(s) de tamanho; adesivos com tamanho: -; _auditoria_numjson_ok=174c19ff
+VEREDITO ok (modo volta). situacao=VOLTOU | 940000=NEUTRO 950000=NEUTRO 960000=NEUTRO 970000=NEUTRO 980000=ANTES 990000=ANTES 991000=ANTES
+CSVs novos: 1
+--- devolvo o banco ao estado normal para o resto do ensaio
+VEREDITO ok (modo volta). situacao=VOLTOU | 940000=NEUTRO 950000=NEUTRO 960000=NEUTRO 970000=NEUTRO 980000=ANTES 990000=ANTES 991000=ANTES
 

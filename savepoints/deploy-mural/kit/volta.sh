@@ -31,6 +31,7 @@ done
 # O caminho do CSV NÃO entra no SQL (M9): os dados saem pelo stdout (COPY … TO STDOUT) e quem grava o arquivo é o shell.
 TAM_OPCOES="-c default_transaction_read_only=on"
 TAM_N=0; TAM_CSV=""
+TAM_GUARDA_OK=0   # marca: só vira 1 DEPOIS de tam_guarda + tam_confirma terminarem (2ª camada: o laço da volta exige a marca para rodar o 990000_down)
 SITE_TXT="O SITE já voltou ao 67º (sem o Mural): o Mural fica fora do ar para as pessoas até alguém decidir."   # redefinida no passo do site
 tam_psql() { PGOPTIONS="$TAM_OPCOES" psql -X -At -v ON_ERROR_STOP=1 "$@"; }
 tam_exporta() {
@@ -79,9 +80,10 @@ tam_confirma() {
     [ "$ok" = "APAGAR-TAMANHOS" ] || {
       echo "cancelado: NADA foi apagado e NENHUMA migration foi desfeita (o banco segue com o Mural inteiro: todas as migrations em DEPOIS). O CSV conferido ficou em $TAM_CSV."
       echo "  • $SITE_TXT"
-      echo "  • Para TERMINAR a volta: rode ./volta.sh de novo (ele pula o passo do site e continua dali; guarda os tamanhos de novo)."
-      echo "  • Para DESISTIR da volta: publique de novo a versão do site com o Mural (npx wrangler rollback <ID da linha 'versao_no_ar' de $BKP_RAIZ/$SITE_NO_AR_ARQ_NOME);"
-      echo "    o banco já está no estado certo para ela, não precisa de ida."
+      echo "  • Para TERMINAR a volta: rode ./volta.sh de novo (o passo do site só confere que o 67º continua no ar e segue; os tamanhos são guardados de novo)."
+      echo "  • Para DESISTIR da volta: publique de novo a versão do site que tinha o Mural: rode  npx wrangler rollback <ID> --name sistrama  com o Version ID da linha 'versao_no_ar' de"
+      echo "    $BKP_RAIZ/$SITE_NO_AR_ARQ_NOME (gravada pelo portão --no-ar DEPOIS do deploy do Mural; confira a linha 'data'). Se esse arquivo não existir ou for de um deploy mais antigo,"
+      echo "    pegue o ID do deploy do Mural em  npx wrangler deployments list  (o anterior ao rollback para o 67º). O banco já está no estado certo para essa versão, não precisa de ida."
       exit 1
     }
   fi
@@ -108,14 +110,17 @@ echo "  migrations:${estados}"
 echo "A volta fará: SITE voltar ao 67º ($VERSAO_67) -> LIFO ($CHAVES_LIFO)."
 echo "Nota: *_down_drop.sql NÃO são executados: as tabelas, as linhas e as fotos do Mural FICAM; só as funções viram neutras."
 echo "      ÚNICA exceção (dado que se PERDE): o tamanho próprio dos adesivos (colunas largura/altura, 990000_down)."
-if [ "$(resultado "$EST" m990000)" = "DEPOIS" ]; then
-  NT="$(resultado "$EST" mural_adesivos_com_tamanho)"
-  if [ "$NT" = "0" ]; then
-    echo "Tamanho dos adesivos: hoje nenhum adesivo tem tamanho próprio; a volta do 990000 só tira as colunas (sem perder dado). O kit confere de novo na hora."
-  else
-    echo "AVISO: a volta do 990000 APAGA o tamanho próprio dos adesivos (${NT:-?} adesivo(s) com tamanho hoje; o adesivo volta ao padrão 176×104). O kit grava um CSV (id, largura, altura), confere o número de linhas com o banco e vai pedir uma confirmação PRÓPRIA: APAGAR-TAMANHOS. O resto do adesivo não muda."
-  fi
-fi
+# MESMA condição do laço da volta (mais abaixo): o 990000_down roda em QUALQUER estado que não seja ANTES/NEUTRO (DEPOIS, INESPERADO…).
+case "$(resultado "$EST" m990000)" in
+  ANTES|NEUTRO) ;;
+  *)
+    NT="$(resultado "$EST" mural_adesivos_com_tamanho)"
+    if [ "$NT" = "0" ]; then
+      echo "Tamanho dos adesivos: hoje nenhum adesivo tem tamanho próprio; a volta do 990000 só tira as colunas (sem perder dado). O kit confere de novo na hora."
+    else
+      echo "AVISO: a volta do 990000 APAGA o tamanho próprio dos adesivos (${NT:-?} adesivo(s) com tamanho hoje; o adesivo volta ao padrão 176×104). O kit grava um CSV (id, largura, altura), confere o número de linhas com o banco e vai pedir uma confirmação PRÓPRIA: APAGAR-TAMANHOS. O resto do adesivo não muda."
+    fi ;;
+esac
 case "$SIT" in
   VOLTOU|PRE-IDA) echo "Nada a voltar neste banco (situação $SIT)." ;;
 esac
@@ -158,11 +163,16 @@ fi
 # 1b) Tamanho próprio dos adesivos: guarda (e CONFERE) o CSV e pede APAGAR-TAMANHOS ANTES de desfazer QUALQUER migration. Com a 991000 na frente da
 # LIFO, se o portão ficasse só antes do 990000_down um cancelamento já teria desfeito a 991000 ("nenhuma migration foi desfeita" seria falso);
 # aqui ele deixa o banco inteiro em POS-IDA. A volta do 991000 é só catálogo e rápida: a janela até o 990000_down continua de milissegundos.
-# (Arquivo só do dono: umask 077.) Se a 990000 já não está DEPOIS (retomada, ou nunca foi aplicada), não há o que guardar.
-if [ "$(resultado "$EST" m990000)" = "DEPOIS" ]; then
-  tam_guarda
-  if [ "$TAM_N" -gt 0 ]; then tam_confirma; fi
-fi
+# (Arquivo só do dono: umask 077.) A guarda usa a MESMA condição do laço abaixo: o 990000_down roda em QUALQUER estado que não seja ANTES/NEUTRO
+# (inclusive um estado parcial ou INESPERADO, que o Passo 0 em modo volta deixa passar), e as colunas largura/altura podem ter tamanhos nesse estado.
+# `tam_guarda` já trata colunas ausentes (0 = nada a guardar) e só uma coluna (PARE). Só depois de guardar E confirmar a marca TAM_GUARDA_OK vira 1.
+case "$(resultado "$EST" m990000)" in
+  ANTES|NEUTRO) ;;
+  *)
+    tam_guarda
+    if [ "$TAM_N" -gt 0 ]; then tam_confirma; fi
+    TAM_GUARDA_OK=1 ;;
+esac
 
 # 2) LIFO das 7 migrations (cada _down: sem trava de tabela, exceto 990000_down em mural_adesivos e 970000_down em mural_pedidos_troca)
 for k in $CHAVES_LIFO; do
@@ -180,6 +190,10 @@ for k in $CHAVES_LIFO; do
     if [ "$PSL" != "0" ]; then
       echo "── AVISO: $PSL pedido(s) de troca PENDENTE(S) sem lançamento de destino. Com o texto da 960000 a aprovação deles manteria a data antiga do card (aviso 'sem_data_no_destino'); como o Mural volta neutro, ninguém os decide até a nova ida. Os pedidos ficam na tabela (nada é apagado)."
     fi
+  fi
+  # 2ª camada (defesa em profundidade): o 990000_down é o ÚNICO que apaga dado; sem a marca da guarda dos tamanhos ele NÃO roda.
+  if [ "$k" = "990000" ] && [ "$TAM_GUARDA_OK" != "1" ]; then
+    die "guarda dos tamanhos não rodou (marca ausente) e o 990000_down apagaria as colunas largura/altura; nada foi apagado (o 990000_down NÃO rodou). Rode ./volta.sh de novo e avise o coordenador se repetir. Log: $LOG"
   fi
   confere_file_pin "supabase/rollback/${n}_down.sql"
   aplica_sql "$ROLL/${n}_down.sql" "${n}_down" "$LOG"; rm -f "$LOG_ULTIMO"
@@ -210,7 +224,7 @@ else
     $f"
   done
   if [ -n "$CSVS_ANTIGOS" ]; then
-    echo "Tamanhos dos adesivos: esta execução não apagou tamanho nenhum, mas se uma volta ANTERIOR (retomada agora) apagou o tamanho próprio de algum adesivo, o CSV com id, largura e altura está em:$CSVS_ANTIGOS"
+    echo "Tamanhos dos adesivos: esta execução não apagou tamanho nenhum, mas se uma volta ANTERIOR (retomada agora) apagou o tamanho próprio de algum adesivo, o CSV com id, largura e altura está em (se houver mais de um, o MAIS RECENTE é o último da lista):$CSVS_ANTIGOS"
     echo "(para devolvê-los depois de uma nova ida: README, 'Reaplicar os tamanhos depois de uma nova ida')."
   else
     echo "Tamanhos dos adesivos: nenhum CSV em $BKP_RAIZ (o kit só grava CSV quando algum adesivo tem tamanho próprio)."
