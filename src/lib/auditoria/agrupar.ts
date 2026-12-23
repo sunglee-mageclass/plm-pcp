@@ -1,6 +1,6 @@
 // Textos e formatação da Auditoria global: título e resumo do grupo, nome da pessoa, aviso de linhas não mostradas, descrição e valores de cada campo.
 // Lê os tipos de `leitor.ts` (nunca o formato cru do banco). Puro: sem React, sem Supabase.
-import { TEXTO_VALOR_OCULTO, campoLabel, ehCampoOculto, fmtDataHoraFuso, valLegivel } from "@/lib/audit-legivel";
+import { TEXTO_VALOR_OCULTO, campoLabel, campoNaLinha, ehCampoOculto, fmtDataHoraFuso, textoComNomesDoMural, valLegivel } from "@/lib/audit-legivel";
 import { rotuloArea } from "@/lib/auditoria/areas";
 import { lerDado, type DadoAuditoria, type GrupoAuditoria, type LinhaAuditoria, type OrigemAuditoria, type PessoaAuditoria } from "@/lib/auditoria/leitor";
 import { rotuloVerbo } from "@/lib/auditoria/verbos";
@@ -65,7 +65,8 @@ export function avisoLinhasNaoMostradas(g: Pick<GrupoAuditoria, "qtd" | "linhas"
  * O detalhe é guardado como veio (inclusive outros travessões): juntar `inicio + " — " + detalhe` devolve o texto original. Sem " — " = só o começo.
  */
 export function partesDaDescricao(descricao: string | null | undefined): { inicio: string; detalhe: string | null } {
-  const d = typeof descricao === "string" ? descricao : "";
+  // tabela do Mural escrita pelo banco ("Criou mural_adesivos") vira o nome que a pessoa entende ("Criou Adesivo do Mural")
+  const d = typeof descricao === "string" ? textoComNomesDoMural(descricao) : "";
   const i = d.indexOf(SEPARADOR_DESCRICAO);
   if (i < 0) return { inicio: d, detalhe: null };
   return { inicio: d.slice(0, i), detalhe: d.slice(i + SEPARADOR_DESCRICAO.length) };
@@ -164,6 +165,7 @@ function parDoCampo(campo: string, dado: DadoAuditoria, ctx: ContextoDeValores):
  */
 export function paresDaLinha(linha: Pick<LinhaAuditoria, "dados">, ctx: ContextoDeValores): ParDaLinha[] {
   const retrato = camposDoRetrato(linha.dados);
+  const chaves = Object.keys(linha.dados);
   const entradas: [string, DadoAuditoria][] = [];
   let retratoFeito = false;
   for (const e of Object.entries(linha.dados)) {
@@ -174,7 +176,7 @@ export function paresDaLinha(linha: Pick<LinhaAuditoria, "dados">, ctx: Contexto
   }
   const out: ParDaLinha[] = [];
   for (const [campo, dado] of entradas) {
-    const par = parDoCampo(campo, dado, ctx);
+    const par = parDoCampo(campoNaLinha(campo, chaves), dado, ctx);
     if (par) out.push(par);
   }
   return out;
@@ -190,11 +192,13 @@ export function desdobrarRetratoDoHistorico<V>(campos: readonly (readonly [strin
   const dados: LinhaAuditoria["dados"] = {};
   for (const [campo, v] of campos) dados[campo] = lerDado(v);
   const retrato = camposDoRetrato(dados);
-  if (!retrato) return campos.map(([campo, v]) => [campo, v]);
+  // O Histórico lê campo a campo e o nome do campo vem só da chave: aqui, com a linha inteira à mão, o `mesma_pessoa` do "Confirmar" ganha o nome certo (`campoNaLinha`), como na Auditoria. Linha sem retrato volta igual, na mesma ordem.
+  const chaves = campos.map(([campo]) => campo);
+  if (!retrato) return campos.map(([campo, v]) => [campoNaLinha(campo, chaves), v]);
   const saida: [string, V | { de: unknown; para: unknown }][] = [];
   let retratoFeito = false;
   for (const [campo, v] of campos) {
-    if (campo !== "de" && campo !== "para") saida.push([campo, v]);
+    if (campo !== "de" && campo !== "para") saida.push([campoNaLinha(campo, chaves), v]);
     else if (!retratoFeito) {
       for (const [k, d] of retrato) saida.push([k, d.tipo === "troca" ? { de: d.de, para: d.para } : { de: undefined, para: undefined }]);
       retratoFeito = true;

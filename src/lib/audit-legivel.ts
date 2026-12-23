@@ -95,7 +95,42 @@ export const CAMPO_LABEL: Record<string, string> = {
   cor_fundo: "Cor de fundo", cor_titulo: "Cor do título", fonte_titulo: "Fonte do título", tamanho_titulo: "Tamanho do título", alvo: "Parte do quadro",
   colecao_id: "Coleção", subcolecao_id: "Subcoleção", fotos_na_ordem: "Fotos na ordem", escondeu: "Escondeu do Mural", voltou_a_mostrar: "Voltou a mostrar", adicionou: "Adicionou", removeu: "Removeu",
   pedido_por_nome: "Pedido por", decidido_por_nome: "Decidido por", mesma_pessoa: "Quem pediu também decidiu", motivo_decisao: "Motivo da decisão",
+  // O MESMO campo `mesma_pessoa` quer dizer outra coisa na linha do "Confirmar o resultado" (`campoNaLinha`): quem confirma é quem pediu.
+  mesma_pessoa_confirmou: "Quem confirmou é quem pediu",
 };
+
+/**
+ * O nome do campo NESTA linha. `mesma_pessoa` é gravado por duas ações do Mural com sentidos diferentes: ao DECIDIR a troca (aprovar/recusar) é "quem pediu também decidiu" e a linha traz `decidido_por_nome`; ao CONFIRMAR o resultado é "quem confirmou
+ * é quem pediu" e a linha NÃO traz `decidido_por_nome` (só `pedido_id`, `status` e `mesma_pessoa`; migrations 970000 e 980000). Com a linha à mão, o confirmar ganha o nome próprio `mesma_pessoa_confirmou`; o valor (Sim/Não) é o mesmo e já estava certo.
+ * `chavesDaLinha` = as chaves do `dados` da linha INTEIRA (a Auditoria e o Histórico do produto usam a mesma regra). Qualquer outro campo volta como veio.
+ */
+export function campoNaLinha(campo: string, chavesDaLinha: readonly string[]): string {
+  return campo === "mesma_pessoa" && !chavesDaLinha.includes("decidido_por_nome") ? "mesma_pessoa_confirmou" : campo;
+}
+
+/**
+ * `fn_audit` grava o NOME DA TABELA quando não conhece a entidade, e as tabelas do Mural que ela cobre (adesivo, vaga, fotos) caem nesse caso: "Criou mural_adesivos". Aqui cada uma ganha o nome que a pessoa entende. Tabela do Mural
+ * que não está aqui fica como veio (nunca some). O mapa do banco (o `CASE` de `fn_audit`) é o das outras tabelas e não muda por aqui.
+ */
+export const NOME_DA_TABELA_DO_MURAL: Readonly<Record<string, string>> = {
+  mural_adesivos: "Adesivo do Mural",
+  mural_vagas: "Vaga do Mural",
+  mural_referencias: "Foto de referência do Mural",
+  mural_referencias_arranjo: "Fotos de referência do Mural",
+  mural_aparencia: "Aparência do Mural",
+  mural_pedidos_troca: "Pedido de troca de lançamento",
+};
+
+/** O nome de uma entidade da Auditoria: tabela do Mural vira o nome amigável; qualquer outra coisa (o nome que o banco já escreveu) volta como veio. */
+export function nomeDaEntidade(entidade: string | null | undefined): string {
+  const e = typeof entidade === "string" ? entidade : "";
+  return Object.prototype.hasOwnProperty.call(NOME_DA_TABELA_DO_MURAL, e) ? NOME_DA_TABELA_DO_MURAL[e] : e;
+}
+
+/** Num texto livre (a descrição da linha: "Criou mural_adesivos"), troca cada nome de tabela do Mural pelo nome amigável. Resto do texto, e `mural_*` que não conhecemos, ficam como estão. */
+export function textoComNomesDoMural(texto: string): string {
+  return texto.replace(/\bmural_[a-z_]+\b/g, (t) => (Object.prototype.hasOwnProperty.call(NOME_DA_TABELA_DO_MURAL, t) ? NOME_DA_TABELA_DO_MURAL[t] : t));
+}
 export const campoLabel = (k: string) =>
   CAMPO_LABEL[k] ??
   k.replace(/_id$/, "").replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
@@ -153,7 +188,7 @@ export function fmtDataHoraFuso(iso: string, fuso: string = STORE_TIMEZONE): str
 }
 
 // Booleanos de NEGÓCIO que o histórico mostra como Sim/Não (o `false` NÃO some). Os outros booleanos seguem como texto cru.
-const CAMPOS_SIM_NAO = new Set(["lacrado", "custo_terceirizados_aprovado", "ordem_criacao_enviada", "mesma_pessoa"]);
+const CAMPOS_SIM_NAO = new Set(["lacrado", "custo_terceirizados_aprovado", "ordem_criacao_enviada", "mesma_pessoa", "mesma_pessoa_confirmou"]);
 // Datas de NEGÓCIO que NÃO terminam em `_at` e também saem como data e hora no fuso da loja (nunca o ISO cru).
 const CAMPOS_DATA_HORA_NEGOCIO = new Set(["lacrado_em"]);
 
@@ -216,7 +251,7 @@ export function valLegivel(campo: string, v: unknown, nomes: Record<string, stri
   if (campo === "entrada_mes" && (typeof v === "number" || typeof v === "string")) return nomeMesPt(Number(v)) ?? String(v);
   // Aparência do Mural: a parte do quadro (`faixa` = a coleção toda; `painel` = uma subcoleção).
   if (campo === "alvo" && typeof v === "string") return v === "faixa" ? "Faixa da coleção" : v === "painel" ? "Painel da subcoleção" : v;
-  // Lacrado, Mão de obra aprovada, Ordem de Criação enviada e (Mural) "quem pediu também decidiu": booleano → Sim/Não (o `false` NÃO some). Só estes campos — os outros booleanos seguem como texto cru.
+  // Lacrado, Mão de obra aprovada, Ordem de Criação enviada e (Mural) "quem pediu também decidiu" / "quem confirmou é quem pediu": booleano → Sim/Não (o `false` NÃO some). Só estes campos — os outros booleanos seguem como texto cru.
   if (CAMPOS_SIM_NAO.has(campo) && typeof v === "boolean") return v ? "Sim" : "Não";
 
   // Escalar: UUID de FK → nome; senão o próprio valor.
