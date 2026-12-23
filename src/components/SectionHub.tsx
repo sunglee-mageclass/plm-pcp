@@ -46,11 +46,11 @@ export function SectionHub({ module, subtitle }: { module: string; subtitle?: st
       Icon: PAGE_ICONS[p.key] ?? meta?.icon,
       n: counts[p.key] ?? 0,
     }));
-  // Links extras do setor (ex.: Mural; `LINKS_EXTRAS` em nav.ts): a visibilidade segue a permissão da página `pageKey` — mesma regra dos blocos acima. Entram logo
-  // DEPOIS dessa página (igual à sidebar); se ela não estiver nos blocos, no fim. Sem contador de pendência (n: 0).
+  // Links extras do setor (ex.: Mural; `LINKS_EXTRAS` em nav.ts): a visibilidade segue a permissão da página `pageKey` (o Mural tem a PRÓPRIA, `criacao_mural`) — mesma regra dos blocos acima. Entram logo
+  // DEPOIS da página `depoisDe` (igual à sidebar; sem ela, de `pageKey`); se ela não estiver nos blocos, no fim. Sem contador de pendência (n: 0).
   if (!moduleOff) {
     for (const l of linksExtrasVisiveis(module, (k) => isAdmin || isSuperAdmin || isTenantAdmin || canView(k), celular)) {
-      const i = blocks.findIndex((x) => x.key === l.pageKey);
+      const i = blocks.findIndex((x) => x.key === (l.depoisDe ?? l.pageKey));
       blocks.splice(i < 0 ? blocks.length : i + 1, 0, { key: l.key, label: l.label, description: l.description, url: l.url, Icon: l.icon, n: 0 });
     }
   }

@@ -38,6 +38,8 @@ const m = vi.hoisted(() => ({
   semMatchMedia: false,
   /** O caminho atual do roteador de mentira. */
   caminho: "/criacao/planejamento",
+  /** Quem está logado: `admin` = admin da loja (passa em tudo); senão só o que `canView` deixa ver. */
+  auth: { admin: true, canView: (_k: string) => true },
 }));
 
 // os 4 hooks de leitura do Mural: cada chamada é anotada (no celular nenhum pode rodar)
@@ -48,7 +50,7 @@ vi.mock("@/hooks/useMuralPedidos", () => ({ useMuralPedidos: () => { m.chamadas.
 vi.mock("@/hooks/useSignedUrl", () => ({ useSignedUrl: (p: string | null | undefined, bucket?: string) => (p ? `https://assinada/${bucket}/${p}` : null) }));
 vi.mock("@/hooks/useUiPrefs", () => ({ useUserPref: () => [m.pref.valor, () => {}] }));
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: { id: "u1" }, isAdmin: true, isTenantAdmin: true, isSuperAdmin: false, canView: () => true, canEdit: () => true, session: null, loading: false }),
+  useAuth: () => ({ user: { id: "u1" }, isAdmin: m.auth.admin, isTenantAdmin: m.auth.admin, isSuperAdmin: false, canView: m.auth.canView, canEdit: () => true, session: null, loading: false }),
 }));
 vi.mock("@/hooks/useActiveTenantId", () => ({ useActiveTenant: () => ({ tenantId: "loja-1", resolvido: true, erro: false, tentando: false, tentarDeNovo: () => {} }) }));
 vi.mock("@/hooks/useTenantModules", () => ({
@@ -152,6 +154,7 @@ beforeEach(() => {
   instalarTela();
   aparelho(COMPUTADOR, 1280);
   m.caminho = "/criacao/planejamento";
+  m.auth = { admin: true, canView: () => true };
   for (const f of Object.values(m.chamadas)) f.mockReset();
   m.pref.valor = ["id:c1"];
   const e: EntradaMural = { colecoes: [COL1], subcolecoes: [SUB], cards: [card()], vagas: [], artigos: {}, lancamentos: [...LANCAMENTOS_PADRAO], mostrarReprovados: false };
@@ -436,5 +439,44 @@ describe("Mural — o item do menu e do hub no celular (Task 12R3)", () => {
       desenhar(menu());
       expect(hrefs(), JSON.stringify(a)).toContain("/criacao/mural");
     }
+  });
+});
+
+describe("Mural — a posição do item no menu e no hub (fica logo depois de 'Plan. Produto')", () => {
+  const MURAL = "/criacao/mural";
+  const PLANEJAMENTO = "/criacao/planejamento";
+  const DESENVOLVIMENTO = "/criacao/desenvolvimento";
+  /** Só os links do setor Estilo & Engenharia, na ordem em que foram desenhados. */
+  const doSetor = () => Array.from(container!.querySelectorAll("a")).map((a) => a.getAttribute("href") ?? "").filter((h) => h.startsWith("/criacao/"));
+  const hub = () => createElement(SectionHub, { module: "criacao" });
+  const menu = () => createElement(SidebarProvider, null, createElement(AppSidebar));
+  const telas: Array<[string, () => ReturnType<typeof createElement>]> = [["o hub", hub], ["o menu lateral", menu]];
+
+  it.each(telas)("%s (admin da loja): o Mural vem logo depois do Planejamento, antes do Desenvolvimento, uma única vez", (_nome, tela) => {
+    desenhar(tela());
+    const links = doSetor();
+    expect(links.filter((h) => h === MURAL)).toHaveLength(1);
+    expect(links.indexOf(PLANEJAMENTO)).toBeGreaterThanOrEqual(0);
+    expect(links.indexOf(MURAL)).toBe(links.indexOf(PLANEJAMENTO) + 1);
+    expect(links.indexOf(DESENVOLVIMENTO)).toBe(links.indexOf(MURAL) + 1);
+  });
+
+  it.each(telas)("%s (quem vê o Mural mas NÃO vê o Planejamento): o Mural aparece, no fim da lista do setor, uma única vez", (_nome, tela) => {
+    m.auth = { admin: false, canView: (k) => k !== "criacao_planejamento" };
+    desenhar(tela());
+    const links = doSetor();
+    expect(links).not.toContain(PLANEJAMENTO);
+    expect(links.filter((h) => h === MURAL)).toHaveLength(1);
+    expect(links.indexOf(DESENVOLVIMENTO)).toBeGreaterThanOrEqual(0);
+    expect(links.at(-1)).toBe(MURAL);
+  });
+
+  it.each(telas)("%s (quem vê o Planejamento mas NÃO vê o Mural): o Mural não aparece e o resto do setor continua", (_nome, tela) => {
+    m.auth = { admin: false, canView: (k) => k !== "criacao_mural" };
+    desenhar(tela());
+    const links = doSetor();
+    expect(links).not.toContain(MURAL);
+    expect(links).toContain(PLANEJAMENTO);
+    expect(links).toContain(DESENVOLVIMENTO);
   });
 });

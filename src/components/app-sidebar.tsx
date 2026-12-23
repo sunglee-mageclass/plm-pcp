@@ -169,10 +169,10 @@ export function AppSidebar() {
         // também precisa migrar pro Collapsible.
         .filter((p) => PAGE_URLS[p.key] && (isAdmin || isSuperAdmin || isTenantAdmin || canView(p.key)))
         .map((p) => ({ key: p.key, label: labelFor(p.key, p.label), url: PAGE_URLS[p.key] }));
-      // Links extras do módulo (ex.: Mural; `LINKS_EXTRAS` em nav.ts): sem chave própria no catálogo, a visibilidade segue a permissão da página `pageKey`
-      // (mesma regra dos subs acima). Entram logo DEPOIS dessa página; se ela não estiver na lista, no fim.
+      // Links extras do módulo (ex.: Mural; `LINKS_EXTRAS` em nav.ts): sem URL em `PAGE_URLS`, a visibilidade segue a permissão da página `pageKey` (o Mural tem a PRÓPRIA, `criacao_mural`;
+      // mesma regra dos subs acima). Entram logo DEPOIS da página `depoisDe` (sem ela, de `pageKey`, que o Mural nunca tem na lista); se ela não estiver na lista, no fim.
       for (const l of linksExtrasVisiveis(m.module, (k) => isAdmin || isSuperAdmin || isTenantAdmin || canView(k), celular)) {
-        const i = subs.findIndex((x) => x.key === l.pageKey);
+        const i = subs.findIndex((x) => x.key === (l.depoisDe ?? l.pageKey));
         subs.splice(i < 0 ? subs.length : i + 1, 0, { key: l.key, label: l.label, url: l.url });
       }
       return {

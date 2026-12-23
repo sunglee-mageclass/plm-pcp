@@ -108,12 +108,14 @@ export type LinkExtra = {
   url: string;
   pageKey: string;
   icon: LucideIcon;
+  /** Depois de qual página da lista o link entra (a posição NO MENU, não a permissão). Sem ele vale `pageKey`. O Mural tem página própria no catálogo mas nenhuma URL em `PAGE_URLS`, então `pageKey` nunca está na lista: sem `depoisDe` ele cairia no fim. */
+  depoisDe?: string;
   /** Só abre no computador e no tablet (não é celular: `useEhCelular` = toque + sem hover + menor lado da tela < 600 px): no celular o link some do menu e do hub (decisão do dono, 22/dez: o Mural não existe no celular). */
   soComputador?: boolean;
 };
 
 export const LINKS_EXTRAS: LinkExtra[] = [
-  { modulo: "criacao", key: "mural", label: "Mural", description: "A coleção como na parede: peças por lançamento e tecido.", url: "/criacao/mural", pageKey: "criacao_mural", icon: LayoutGrid, soComputador: true },
+  { modulo: "criacao", key: "mural", label: "Mural", description: "A coleção como na parede: peças por lançamento e tecido.", url: "/criacao/mural", pageKey: "criacao_mural", depoisDe: "criacao_planejamento", icon: LayoutGrid, soComputador: true },
 ];
 
 /** As páginas do catálogo cujo ÚNICO destino é um link `soComputador` (hoje `criacao_mural`): não contam como tela para quem está no celular (`moduloTemTelaNoCelular`). */
