@@ -260,6 +260,12 @@ export function useMuralAcoes(): {
 
   // APARÊNCIA (Task 12C): a ação ESPERA a releitura do quadro antes de resolver (a janela só fecha com o dado gravado já na tela; sem isso o quadro piscaria o estilo de antes) e, num conflito de versão (P0409), também a espera:
   // a janela fica aberta com o rascunho e o `rev` novo já lido, então o próximo Salvar não repete o conflito. A releitura que falha não derruba a gravação (o `invalidateQueries` não lança).
+  // ⚠️ `invalidateQueries` resolve quando a leitura TERMINA, mas o TanStack só AVISA os componentes num `setTimeout(0)` logo depois: sem ceder uma tarefa, a janela fecharia (e a prévia sairia) um instante ANTES de o dado novo chegar à tela
+  // e o quadro piscaria a aparência de antes. O aviso foi agendado antes do nosso `setTimeout(0)` (mesmo prazo: a ordem de agendamento vale), então ele chega primeiro (provado em `mural-aparencia-tela.test.ts`: "nada pisca").
+  const releituraDoQuadro = async () => {
+    await qc.invalidateQueries({ queryKey: ["mural-dados"] });
+    await new Promise<void>((resolve) => { setTimeout(resolve, 0); });
+  };
   const salvarAparencia = useMutation<ResultadoAparencia, unknown, SalvarAparenciaArgs>({
     mutationFn: async (v) => {
       let resultado: ResultadoAparencia;
@@ -279,10 +285,10 @@ export function useMuralAcoes(): {
           resultado = { rev: r.rev, removida: false };
         }
       } catch (e) {
-        if ((e as { code?: unknown } | null)?.code === "P0409") await qc.invalidateQueries({ queryKey: ["mural-dados"] });
+        if ((e as { code?: unknown } | null)?.code === "P0409") await releituraDoQuadro();
         throw e;
       }
-      await qc.invalidateQueries({ queryKey: ["mural-dados"] });
+      await releituraDoQuadro();
       return resultado;
     },
   });
