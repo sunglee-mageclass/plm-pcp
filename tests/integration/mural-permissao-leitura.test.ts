@@ -325,7 +325,7 @@ describe.skipIf(!RODA)("Mural (banco): leitura exige o Ver do Mural — as 6 pol
     });
   });
 
-  it("quem escreve por dentro nao e afetado: as funcoes que leem as 6 tabelas (_core, gatilhos de unicidade e de pedido velho) seguem DEFINER; as duas unicas outras citam so NOMES", async () => {
+  it("quem escreve por dentro nao e afetado: as funcoes que leem as 6 tabelas (_core, gatilhos de unicidade e de pedido velho) seguem DEFINER e do MESMO dono das tabelas; a unica outra cita so NOMES", async () => {
     await withTx(async (c) => {
       await aplicaMural(c);
       const fora = (
@@ -345,6 +345,19 @@ describe.skipIf(!RODA)("Mural (banco): leitura exige o Ver do Mural — as 6 pol
       ).rows;
       expect(gatilhos.length).toBeGreaterThanOrEqual(10);
       for (const g of gatilhos) expect(g.prosecdef, `${g.relname}.${g.tgname}`).toBe(true);
+      // POR QUE o DEFINER le sem RLS: o dono da tabela nao e sujeito a ela (sem FORCE) e as funcoes DEFINER pertencem a ESSE MESMO dono. Se um dia o dono de uma funcao for outro papel,
+      // a policy nova passa a esconder as linhas dela (pedido velho, 1 pendente por card e os `_core` deixariam de enxergar o pedido): esta igualdade e a prova que carrega para producao.
+      const donoTabelas = (await c.query(`SELECT DISTINCT c.relowner::regrole::text AS d FROM pg_class c WHERE c.oid = ANY($1::regclass[])`, [TABELAS.map(tabelaDe)])).rows.map((r) => r.d);
+      expect(donoTabelas).toHaveLength(1);
+      const donoFuncoes = (
+        await c.query(
+          `SELECT DISTINCT p.proowner::regrole::text AS d FROM pg_proc p
+            WHERE p.pronamespace = 'public'::regnamespace AND p.prosecdef AND p.prosrc ~ 'mural_(vagas|adesivos|referencias|aparencia|pedidos_troca)'`,
+        )
+      ).rows.map((r) => r.d);
+      expect(donoFuncoes).toEqual(donoTabelas);
+      const donoGatilhos = (await c.query(`SELECT DISTINCT p.proowner::regrole::text AS d FROM pg_trigger t JOIN pg_proc p ON p.oid = t.tgfoid WHERE t.tgname = ANY($1::text[])`, [["trg_mural_pedido_velho", "trg_mural_pedido_unico", "trg_mural_pedido_confirma_anterior", "trg_mural_aparencia_unica", "trg_mural_referencias_arranjo_unico"]])).rows.map((r) => r.d);
+      expect(donoGatilhos).toEqual(donoTabelas);
     });
   });
 });
