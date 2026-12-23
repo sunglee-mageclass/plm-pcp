@@ -646,3 +646,74 @@
   .corvo-anel,
   .corvo-anel.corvo-anel-dentro { animation: none; }
 }
+
+/* Mural, aparência das faixas e dos painéis (Task 12C; desenho § 5.9; D36–D41).
+   As 6 fontes do título que NÃO são do sistema são servidas pelo próprio site (`public/fonts/mural/`, subconjunto latino, licença OFL em LICENCAS.txt). Sem carregador em JS e sem <link>/preload: o navegador só baixa o arquivo
+   quando algum texto da tela usa a família (a janela de aparência escreve cada opção na própria fonte; um Mural sem fonte escolhida não baixa nenhuma). O nome e o peso daqui são os de `FONTES_TITULO` (teste mural-aparencia-fontes). */
+@font-face {
+  font-family: "Playfair Display";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("/fonts/mural/playfair-display-latin-600-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Cormorant Garamond";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("/fonts/mural/cormorant-garamond-latin-600-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "DM Serif Display";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/mural/dm-serif-display-latin-400-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Bodoni Moda";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("/fonts/mural/bodoni-moda-latin-600-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Bebas Neue";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/mural/bebas-neue-latin-400-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Caveat";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("/fonts/mural/caveat-latin-700-normal.woff2") format("woff2");
+}
+
+/* As classes do quadro leem as variáveis que o `<style data-mural-aparencia>` define por alvo (`cssDaAparencia`); o valor depois da vírgula é o de HOJE, então sem aparência gravada o quadro fica idêntico.
+   Ficam em `@layer components` DE PROPÓSITO: uma classe fora de camada venceria as utilidades do Tailwind e apagaria o realce `data-[mural-destino=true]:bg-primary/5` do painel de destino. */
+@layer components {
+  .mural-faixa-fundo { background-color: var(--mural-faixa-fundo, color-mix(in oklab, var(--muted) 60%, transparent)); }
+  .mural-faixa-titulo {
+    color: var(--mural-faixa-titulo-cor, var(--foreground));
+    font-family: var(--mural-faixa-titulo-fonte, var(--font-display));
+    font-weight: var(--mural-faixa-titulo-peso, 600);
+    font-size: var(--mural-faixa-titulo-tam, 1.875rem);
+    line-height: 1.2;
+  }
+  .mural-painel-fundo { background-color: var(--mural-painel-fundo, var(--card)); }
+  .mural-painel-titulo {
+    color: var(--mural-painel-titulo-cor, var(--card-foreground));
+    font-family: var(--mural-painel-titulo-fonte, var(--font-display));
+    font-weight: var(--mural-painel-titulo-peso, 500);
+    font-size: var(--mural-painel-titulo-tam, 1.25rem);
+    line-height: 1.4;
+  }
+  /* os 3 textos que ficam direto sobre o fundo do painel (mês, nome da fila, "Sem peças") */
+  .mural-tinta-suave { color: var(--mural-painel-tinta-suave, var(--muted-foreground)); }
+}
+/* Com a janela de aparência aberta os pincéis ficam apagados e não clicam. Fora de camada de propósito: precisa vencer as utilidades do próprio pincel (opacidade, ponteiro). */
+[data-mural-aparencia-aberta] [data-mural-pincel] { pointer-events: none; opacity: 0.4; }

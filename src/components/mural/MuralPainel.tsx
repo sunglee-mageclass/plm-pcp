@@ -4,11 +4,16 @@
 // (`chaveSemLancamento`); quem decide se ela serve é `destinosDeTroca` (painel de subcoleção só em texto não serve). A moldura azul do destino é posta direto no DOM pelo `useVistaQuadro`.
 // FOTOS DE REFERÊNCIA (Task 12B): as dos cards do painel + as subidas no Mural, na ordem do arranjo e sem as escondidas (`ordenarReferencias`); só o painel de coleção cadastrada, de subcoleção cadastrada ou "Sem subcoleção" tem escopo (arranjo e fotos
 // subidas). O painel "não cadastrada" e a coleção só em texto mostram só as fotos dos cards, na ordem dos cards. Quem lê o contexto das fotos é um filho (`MuralReferenciasDoPainel`), não o painel: uma foto nova ou outra ordem redesenha só a área das fotos.
+// APARÊNCIA (Task 12C): o painel NÃO recebe a aparência por prop (isso redesenharia as peças). Leva `data-mural-ap` (a chave que o `<style>` do quadro usa) e as classes `mural-painel-fundo` e `mural-painel-titulo`, que leem as variáveis do `<style>` e, sem
+// aparência gravada, caem no fundo e na letra de sempre; o mês leva `mural-tinta-suave` (o texto direto sobre o fundo escolhido). SÓ o painel de subcoleção cadastrada e o "Sem subcoleção" de coleção cadastrada têm onde gravar (marca e pincel); o de
+// subcoleção "não cadastrada" e o de coleção só em texto não têm.
 import { useContext, useMemo } from "react";
 import { MuralBloco } from "@/components/mural/MuralBloco";
+import { MuralPincel, type AlvoDaAparencia } from "@/components/mural/MuralPincel";
 import { MuralReferencias, referenciasDoPainel } from "@/components/mural/MuralReferencias";
 import { MuralReferenciasContext } from "@/components/mural/mural-referencias-contexto";
 import { StatusBadge } from "@/components/shared/StatusBadge";
+import { chaveAparencia } from "@/lib/mural/aparencia";
 import { chaveSemLancamento } from "@/lib/mural/organizar";
 import { chaveEscopoReferencias, ordenarReferencias, type FotoReferencia } from "@/lib/mural/referencias";
 import type { MuralCard, PainelMural } from "@/lib/mural/tipos";
@@ -38,20 +43,28 @@ function MuralReferenciasDoPainel({ painel, colecaoId }: { painel: PainelMural; 
   return <MuralReferencias fotos={fotos} nomePainel={painel.nome} onAbrir={() => onAbrir(painel.chave)} />;
 }
 
-export function MuralPainel({ painel, colecaoId, mostrarDatas, onAbrirPeca }: { painel: PainelMural; colecaoId: string | null; mostrarDatas: boolean; onAbrirPeca?: (card: MuralCard) => void }) {
+type PainelProps = { painel: PainelMural; colecaoId: string | null; mostrarDatas: boolean; onAbrirPeca?: (card: MuralCard) => void; onAbrirAparencia?: (alvo: AlvoDaAparencia) => void };
+
+export function MuralPainel({ painel, colecaoId, mostrarDatas, onAbrirPeca, onAbrirAparencia }: PainelProps) {
   // VAGAS (Task 10): a vaga precisa do id da coleção (a FK) e de uma subcoleção cadastrada (ou "Sem subcoleção" de verdade): a coleção só em texto e o painel de subcoleção que não existe na coleção NÃO aceitam vaga
   // (a vaga cairia em "Sem subcoleção", o lugar errado).
   const destinoVaga = colecaoId && painel.tipo !== "nao_cadastrada" ? { colecaoId, subcolecaoId: painel.subcolecaoId } : null;
+  // a aparência tem o MESMO escopo da vaga: onde dá para gravar (coleção cadastrada e subcoleção cadastrada ou "Sem subcoleção")
+  const ap = destinoVaga ? chaveAparencia("painel", destinoVaga.colecaoId, destinoVaga.subcolecaoId) : undefined;
   return (
     <article
       data-mural-ancora={painel.chave}
       data-mural-tipo="painel"
       data-mural-zona={chaveSemLancamento(painel.chave)}
-      className="flex w-max min-w-[24rem] flex-col gap-3 rounded-lg border bg-card p-4 text-card-foreground shadow-sm data-[mural-destino=true]:bg-primary/5 data-[mural-destino=true]:ring-2 data-[mural-destino=true]:ring-primary"
+      data-mural-ap={ap}
+      className="mural-painel-fundo flex w-max min-w-[24rem] flex-col gap-3 rounded-lg border p-4 text-card-foreground shadow-sm data-[mural-destino=true]:bg-primary/5 data-[mural-destino=true]:ring-2 data-[mural-destino=true]:ring-primary"
     >
       <header className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h3 className="font-display text-xl font-medium">{painel.nome}</h3>
-        {painel.mes && <span className="text-xs font-bold tracking-wider text-muted-foreground">{painel.mes}</span>}
+        <div className="flex min-w-0 items-center gap-1.5">
+          <h3 className="mural-painel-titulo">{painel.nome}</h3>
+          {destinoVaga && <MuralPincel alvo={{ alvo: "painel", colecaoId: destinoVaga.colecaoId, subcolecaoId: destinoVaga.subcolecaoId, titulo: painel.nome }} onAbrir={onAbrirAparencia} />}
+        </div>
+        {painel.mes && <span className="mural-tinta-suave text-xs font-bold tracking-wider">{painel.mes}</span>}
       </header>
       {painel.tipo === "nao_cadastrada" && (
         <StatusBadge tone="warning" className="self-start text-[11px]" title="Os cards apontam para uma subcoleção que não existe na coleção">subcoleção não cadastrada</StatusBadge>

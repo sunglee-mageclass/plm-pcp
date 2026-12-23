@@ -4,7 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useActiveTenant } from "@/hooks/useActiveTenantId";
 import { buscarMural, montarEntradaMural, type ClienteMural, type FiltroMural } from "@/lib/mural/consulta";
 import { organizarMural } from "@/lib/mural/organizar";
-import type { EntradaMural, FaixaMural, MuralAdesivo, MuralArranjoReferencias, MuralReferencia } from "@/lib/mural/tipos";
+import type { EntradaMural, FaixaMural, MuralAdesivo, MuralAparencia, MuralArranjoReferencias, MuralReferencia } from "@/lib/mural/tipos";
 import { SEM_PEDIDOS, SEM_RESULTADOS_POR_MODELO, pedidosPorModelo, resultadosPorModelo, type PedidoTroca, type ResultadosPorModelo } from "@/lib/mural/troca";
 
 /**
@@ -20,6 +20,8 @@ const SEM_ADESIVOS: MuralAdesivo[] = [];
 /** As MESMAS listas vazias de fotos de referência subidas e de arranjos enquanto não há dado: o mapa dos painéis do quadro depende da referência. */
 const SEM_REFERENCIAS: MuralReferencia[] = [];
 const SEM_ARRANJOS: MuralArranjoReferencias[] = [];
+/** A MESMA lista vazia de aparências enquanto não há dado: o `<style>` do quadro depende da referência. */
+const SEM_APARENCIAS: MuralAparencia[] = [];
 
 export type MuralDados = {
   /** O quadro organizado. `[]` NÃO quer dizer "sem peças": só vale com `entrada !== null` (carregou). Carregando, com erro ou sem filtro, é `[]` e `entrada` é `null`. */
@@ -48,6 +50,11 @@ export type MuralDados = {
    */
   referencias: MuralReferencia[];
   arranjos: MuralArranjoReferencias[];
+  /**
+   * A aparência (cores e letra do título) das faixas e dos painéis das coleções cadastradas do filtro (Task 12C). Fica FORA da `EntradaMural` e da `faixas`: mudar a aparência troca só esta lista (e o `<style>` do quadro), nunca as ~300 peças.
+   * `[]` (sempre o MESMO objeto) enquanto não carregou ou num cache no formato antigo. Só vale junto de `entrada !== null`.
+   */
+  aparencias: MuralAparencia[];
   /** 1ª carga em andamento (loja ainda resolvendo OU leitura sem dado). Sem filtro, não há o que carregar: `false`. */
   carregando: boolean;
   /** A 1ª carga falhou (sem dado anterior): a tela mostra o erro + "Tentar de novo", nunca um quadro vazio. Falha de REFETCH mantém o último quadro bom. */
@@ -109,6 +116,8 @@ export function useMuralDados(filtro: FiltroMural, mostrarReprovados: boolean, m
   // (a `entrada` leva `colecoesComFotoSolta`), o que é raro.
   const referencias = dado?.referencias ?? SEM_REFERENCIAS;
   const arranjos = dado?.arranjos ?? SEM_ARRANJOS;
+  // A aparência: idem. NÃO entra nas dependências da `entrada` acima (a organização do quadro não a usa).
+  const aparencias = dado?.aparencias ?? SEM_APARENCIAS;
 
   // `errorUpdateCount > 0` (e não `isError`): durante o "Tentar de novo" o status volta a "pending" (sem dado), mas o erro NÃO some da tela.
   const falhouALeitura = habilitado && dado === undefined && q.errorUpdateCount > 0;
@@ -123,5 +132,5 @@ export function useMuralDados(filtro: FiltroMural, mostrarReprovados: boolean, m
     else void refetch();
   }, [loja.erro, tentarDeNovoLoja, refetch]);
 
-  return { faixas, entrada, pedidosPendentes, resultadosTroca, adesivos, referencias, arranjos, carregando, erro, tentarDeNovo };
+  return { faixas, entrada, pedidosPendentes, resultadosTroca, adesivos, referencias, arranjos, aparencias, carregando, erro, tentarDeNovo };
 }

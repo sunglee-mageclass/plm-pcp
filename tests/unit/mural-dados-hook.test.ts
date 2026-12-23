@@ -368,3 +368,46 @@ describe("useMuralDados — coleção nova em 'todas' mantém o desenho anterior
     h.desmontar();
   });
 });
+
+describe("useMuralDados — aparência (Task 12C)", () => {
+  const ap = (id: string, tamanhoTitulo: "P" | "M" | "G" | "GG", rev = 1) => ({
+    id, colecaoId: "c1", subcolecaoId: "s1", alvo: "painel" as const, corFundo: null, corTitulo: null, fonteTitulo: null, tamanhoTitulo, rev,
+  });
+
+  it("aparencias: [] (sempre a MESMA lista) enquanto não carregou; depois, a lida; cache no formato antigo (sem o campo) também vale []", async () => {
+    buscarMural.mockResolvedValue({ ...BRUTO, aparencias: [ap("a1", "G")] });
+    const h = montar({ colecaoIds: ["c1"], textos: [] });
+    const vazia = h.saida.atual.aparencias;
+    expect(vazia).toEqual([]);
+    await h.esperar(() => h.saida.atual.entrada !== null);
+    expect(h.saida.atual.aparencias).toEqual([ap("a1", "G")]);
+    // a aparência fica FORA da EntradaMural
+    expect(Object.keys(h.saida.atual.entrada!)).not.toContain("aparencias");
+    h.desmontar();
+
+    buscarMural.mockResolvedValue(BRUTO);   // sem o campo (cache de antes)
+    const h2 = montar({ colecaoIds: ["c1"], textos: [] });
+    await h2.esperar(() => h2.saida.atual.entrada !== null);
+    expect(h2.saida.atual.aparencias).toEqual([]);
+    expect(h2.saida.atual.aparencias).toBe(vazia);   // a MESMA lista vazia
+    h2.desmontar();
+  });
+
+  it("uma releitura em que SÓ a aparência mudou mantém a MESMA referência de entrada e de faixas (o quadro não se refaz)", async () => {
+    buscarMural.mockResolvedValue({ ...BRUTO, aparencias: [ap("a1", "P", 1)] });
+    const h = montar({ colecaoIds: ["c1"], textos: [] });
+    await h.esperar(() => h.saida.atual.entrada !== null);
+    const antes = h.saida.atual;
+    expect(antes.aparencias).toEqual([ap("a1", "P", 1)]);
+
+    // a releitura traz objetos NOVOS para tudo (como o banco faz), com a aparência mudada; o React Query mantém a referência do que não mudou
+    buscarMural.mockImplementation(async () => JSON.parse(JSON.stringify({ ...BRUTO, aparencias: [ap("a1", "GG", 2)] })));
+    await act(async () => { await h.qc.invalidateQueries({ queryKey: ["mural-dados"] }); });
+    await h.esperar(() => h.saida.atual.aparencias[0]?.rev === 2);
+    expect(h.saida.atual.aparencias).toEqual([ap("a1", "GG", 2)]);
+    expect(h.saida.atual.faixas).toBe(antes.faixas);
+    expect(h.saida.atual.entrada).toBe(antes.entrada);
+    expect(buscarMural).toHaveBeenCalledTimes(2);
+    h.desmontar();
+  });
+});

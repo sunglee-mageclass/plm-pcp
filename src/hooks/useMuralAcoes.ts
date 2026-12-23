@@ -2,13 +2,14 @@ import { useMutation, useQueryClient, type UseMutationResult } from "@tanstack/r
 import { supabase } from "@/integrations/supabase/client";
 import { duplicarCardPorId, type DestinoDuplicar } from "@/lib/duplicar-card";
 import { ncmParaDuplicar } from "@/lib/ncm";
+import { aparenciaVazia } from "@/lib/mural/aparencia";
 import type { BrutoMural } from "@/lib/mural/consulta";
 import { montarSalvar, type RascunhoReferencias } from "@/lib/mural/referencias";
 import { apagarFotosDoMural, ehRecusaDoBanco, prepararFotosDoMural, subirFotoPreparada } from "@/lib/mural/referencias-upload";
-import type { CorAdesivo, MuralAdesivo, MuralVaga } from "@/lib/mural/tipos";
+import type { AlvoAparencia, CorAdesivo, MuralAdesivo, MuralVaga, ValoresAparencia } from "@/lib/mural/tipos";
 
 /**
- * Mural — as AÇÕES que gravam: o pedido de troca de lançamento (Parte 3), as VAGAS (Task 10), os ADESIVOS (Task 12) e as FOTOS DE REFERÊNCIA (Task 12B: `salvarReferencias`).
+ * Mural — as AÇÕES que gravam: o pedido de troca de lançamento (Parte 3), as VAGAS (Task 10), os ADESIVOS (Task 12), as FOTOS DE REFERÊNCIA (Task 12B: `salvarReferencias`) e a APARÊNCIA das faixas e dos painéis (Task 12C: `salvarAparencia`).
  * Cada ação é uma RPC (`mural_pedir_troca`, `mural_cancelar_troca`, `mural_decidir_troca`, `mural_confirmar_resultado_troca`; `mural_criar_vaga`, `mural_excluir_vaga`, `mural_vaga_virar_card`, `mural_vaga_concluir`: o servidor é a autoridade —
  * permissão, lacre, lançada, Integração, destino igual, a vaga que já foi usada); a tela não grava em tabela. Todas invalidam a leitura do quadro (`["mural-dados"]`: o contorno da peça e o lugar dela) e a lista de pedidos (`["mural-pedidos"]`: a aba Aprovações) — também quando o servidor recusa
  * (a recusa quase sempre quer dizer "o quadro que a pessoa vê está velho"). A releitura NÃO é esperada (o aviso de sucesso não espera o quadro inteiro refazer).
@@ -58,6 +59,13 @@ export type SalvarReferenciasArgs = {
 };
 /** `rev` = a versão nova do arranjo; `removidos` = os caminhos de arquivo que o servidor tirou de vez (a ação já os apagou do bucket); `ordem`/`escondidas` = o que foi enviado (entram no cache até a releitura). */
 export type ResultadoReferencias = { rev: number; removidos: string[]; ordem: string[]; escondidas: string[] };
+/**
+ * Salvar a aparência de UMA faixa ou de UM painel (Task 12C): `valores` = o rascunho da janela. Os 4 campos nulos = "sem aparência": a ação CHAMA `mural_limpar_aparencia` (apaga a linha); senão `mural_salvar_aparencia` (grava ou troca a linha).
+ * `revBase` = a versão da aparência que a pessoa tem na tela AGORA (`0` = o alvo ainda não tem linha); outra pessoa que salvou no meio = P0409. `subcolecaoId` nulo = a faixa, ou o painel "Sem subcoleção".
+ */
+export type SalvarAparenciaArgs = { alvo: AlvoAparencia; colecaoId: string; subcolecaoId: string | null; valores: ValoresAparencia; revBase: number };
+/** `rev` = a versão nova (nulo ao limpar); `removida` = a linha existia e foi apagada (só ao limpar). */
+export type ResultadoAparencia = { rev: number | null; removida: boolean };
 /** `aviso` = `sem_data_no_destino` quando o lançamento de destino não tem data (o card ficou com a dele); senão `null`. */
 export type ResultadoDecisao = { status: string; aviso: string | null };
 
@@ -74,6 +82,7 @@ export function useMuralAcoes(): {
   excluirAdesivo: UseMutationResult<void, unknown, ExcluirAdesivoArgs>;
   redimensionarAdesivo: UseMutationResult<ResultadoAdesivo, unknown, RedimensionarAdesivoArgs>;
   salvarReferencias: UseMutationResult<ResultadoReferencias, unknown, SalvarReferenciasArgs>;
+  salvarAparencia: UseMutationResult<ResultadoAparencia, unknown, SalvarAparenciaArgs>;
 } {
   const qc = useQueryClient();
   const invalidar = () => {
@@ -264,7 +273,36 @@ export function useMuralAcoes(): {
     onSettled: () => { void qc.invalidateQueries({ queryKey: ["mural-dados"] }); },
   });
 
-  return { pedirTroca, cancelarTroca, decidirTroca, confirmarResultado, criarVaga, excluirVaga, virarCard, repetir, salvarAdesivo, excluirAdesivo, redimensionarAdesivo, salvarReferencias };
+  // APARÊNCIA (Task 12C): a ação ESPERA a releitura do quadro antes de resolver (a janela só fecha com o dado gravado já na tela; sem isso o quadro piscaria o estilo de antes) e, num conflito de versão (P0409), também a espera:
+  // a janela fica aberta com o rascunho e o `rev` novo já lido, então o próximo Salvar não repete o conflito. A releitura que falha não derruba a gravação (o `invalidateQueries` não lança).
+  const salvarAparencia = useMutation<ResultadoAparencia, unknown, SalvarAparenciaArgs>({
+    mutationFn: async (v) => {
+      let resultado: ResultadoAparencia;
+      try {
+        if (aparenciaVazia(v.valores)) {
+          const { data, error } = await supabase.rpc("mural_limpar_aparencia" as any, { _colecao_id: v.colecaoId, _subcolecao_id: v.subcolecaoId, _alvo: v.alvo, _rev_base: v.revBase });
+          if (error) throw error;
+          resultado = { rev: null, removida: ((data ?? {}) as { removida?: unknown }).removida === true };
+        } else {
+          const { data, error } = await supabase.rpc("mural_salvar_aparencia" as any, {
+            _colecao_id: v.colecaoId, _subcolecao_id: v.subcolecaoId, _alvo: v.alvo,
+            _cor_fundo: v.valores.corFundo, _cor_titulo: v.valores.corTitulo, _fonte_titulo: v.valores.fonteTitulo, _tamanho_titulo: v.valores.tamanhoTitulo, _rev_base: v.revBase,
+          });
+          if (error) throw error;
+          const r = (data ?? {}) as { id?: unknown; rev?: unknown };
+          if (typeof r.id !== "string" || r.id === "" || typeof r.rev !== "number" || !Number.isInteger(r.rev)) throw new Error("O servidor respondeu a aparência de um jeito que a tela não entende.");
+          resultado = { rev: r.rev, removida: false };
+        }
+      } catch (e) {
+        if ((e as { code?: unknown } | null)?.code === "P0409") await qc.invalidateQueries({ queryKey: ["mural-dados"] });
+        throw e;
+      }
+      await qc.invalidateQueries({ queryKey: ["mural-dados"] });
+      return resultado;
+    },
+  });
+
+  return { pedirTroca, cancelarTroca, decidirTroca, confirmarResultado, criarVaga, excluirVaga, virarCard, repetir, salvarAdesivo, excluirAdesivo, redimensionarAdesivo, salvarReferencias, salvarAparencia };
 }
 
 // ───────────────────────────── Repetição ─────────────────────────────

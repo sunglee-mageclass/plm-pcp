@@ -1026,8 +1026,9 @@ export const MENSAGENS_MURAL_P0001: Record<string, string> = {
   mural_referencia_invalida: "Não foi possível salvar as fotos de referência (a coleção ou a subcoleção não existe mais, ou o pedido veio inconsistente). Atualize o Mural e tente de novo.",
   mural_path_invalido: "Não foi possível gravar a foto enviada. Envie de novo.",
   mural_referencias_limite: "Fotos demais neste painel.",
-  mural_aparencia_invalida: "Não foi possível salvar a aparência: a coleção ou a subcoleção não existe mais, ou algum valor é inválido. Atualize o Mural.",
-  mural_aparencia_duplicada: "Outra pessoa acabou de definir a aparência deste quadro. Atualize o Mural e tente de novo.",
+  // a aparência (Task 12C): `mural_aparencia_invalida` tem uma frase por motivo (`MENSAGENS_MURAL_APARENCIA_INVALIDA`, abaixo); a de cá é a geral, que também serve a "duas pessoas criaram a 1ª aparência do mesmo alvo ao mesmo tempo"
+  mural_aparencia_invalida: "Não foi possível gravar a aparência. Atualize o Mural e tente de novo.",
+  mural_aparencia_duplicada: "Não foi possível gravar a aparência. Atualize o Mural e tente de novo.",
   mural_referencias_arranjo_duplicado: "Outra pessoa acabou de organizar estas fotos. Atualize o Mural e tente de novo.",
   // Vagas (20261231940000): a vaga do plano que já não está livre (outra pessoa a ocupou no Plan. Tecido no meio).
   mural_plano_vaga_indisponivel: "Essa vaga do Plan. Tecido não está mais livre. Escolha outra ou crie sem usar vaga do plano.",
@@ -1052,6 +1053,22 @@ export const TEXTO_MURAL_FOTO_GRANDE = "Foto grande demais (máximo de 8 MB depo
 // O Salvar sabe QUAL foto não serviu: o erro vem como `mural_foto_invalida: <nome>` / `mural_foto_grande: <nome>` (nome do arquivo que a pessoa escolheu) e o texto diz o nome. Sem nome, valem os dois textos de cima.
 const textoMuralFotoInvalidaNome = (nome: string) => `Não deu para usar a foto ${nome}: envie JPG, PNG ou WebP.`;
 const textoMuralFotoGrandeNome = (nome: string) => `Não deu para usar a foto ${nome}: ela passa de 8 MB mesmo depois de reduzida.`;
+// Aparência (Task 12C): o P0409 `conflito_versao: mural_aparencia` (outra pessoa mudou a aparência do mesmo alvo: a janela continua aberta com o que a pessoa escolheu) e uma frase por motivo de `mural_aparencia_invalida: <motivo>`.
+// A tela já impede quase todos; o que sobra chega em aba velha, cliente de fora ou coleção/subcoleção que sumiu no meio. `vazia` (4 campos nulos) e motivo novo ou ausente caem na frase geral (`MENSAGENS_MURAL_P0001`).
+export const TEXTO_MURAL_APARENCIA_CONFLITO = "Outra pessoa mudou esta aparência agora há pouco. Confira no quadro e salve de novo.";
+const TEXTO_MURAL_APARENCIA_COR = "Cor inválida. Escolha uma cor da paleta ou use o formato #rrggbb.";
+const TEXTO_MURAL_APARENCIA_LETRA = "Opção de letra inválida. Atualize a página e tente de novo.";
+const TEXTO_MURAL_APARENCIA_SUMIU = "Esta coleção ou subcoleção não existe mais. Atualize o Mural.";
+export const MENSAGENS_MURAL_APARENCIA_INVALIDA: Record<string, string> = {
+  cor_fundo: TEXTO_MURAL_APARENCIA_COR,
+  cor_titulo: TEXTO_MURAL_APARENCIA_COR,
+  cores: TEXTO_MURAL_APARENCIA_COR,
+  fonte: TEXTO_MURAL_APARENCIA_LETRA,
+  tamanho: TEXTO_MURAL_APARENCIA_LETRA,
+  colecao: TEXTO_MURAL_APARENCIA_SUMIU,
+  subcolecao: TEXTO_MURAL_APARENCIA_SUMIU,
+  alvo: TEXTO_MURAL_APARENCIA_SUMIU,
+};
 const TEXTO_MURAL_SEM_PERMISSAO_AUTOR = "Só quem criou (ou quem administra a loja) pode fazer isso.";
 const TEXTO_MURAL_PLANO_SEM_PERMISSAO = "Você não pode usar vaga do Plan. Tecido (falta a permissão de editá-lo). Crie o card sem usar vaga do plano.";
 // `mural_vaga_invalida` chega com o MOTIVO depois dos dois pontos (`: artigo`, `: card`…; migration 20261231940000): cada motivo tem a sua frase; motivo novo ou ausente cai na geral.
@@ -1069,8 +1086,11 @@ export const MENSAGENS_MURAL_VAGA_INVALIDA: Record<string, string> = {
 };
 /** `leitor` = quem lê a recusa: `pedir` (padrão: quem pede ou cancela a troca) ou `aprovar` (quem decide o pedido na aba Aprovações: as 5 recusas de `MENSAGENS_MURAL_APROVAR` dizem a saída dele). */
 export function mensagemMural(code: string, msg: string, leitor: "pedir" | "aprovar" = "pedir"): string | null {
-  // as fotos de referência (Task 12B): o conflito de versão tem prefixo `conflito_versao:` (não `mural_`) e os 2 erros do envio da foto não têm código
-  if (code === "P0409") return /^conflito_versao:\s*mural_referencias\b/.test(msg.trim()) ? TEXTO_MURAL_REFERENCIAS_CONFLITO : null;
+  // as fotos de referência (Task 12B) e a aparência (Task 12C): o conflito de versão tem prefixo `conflito_versao:` (não `mural_`) e os 2 erros do envio da foto não têm código
+  if (code === "P0409") {
+    const m409 = msg.trim();
+    return /^conflito_versao:\s*mural_referencias\b/.test(m409) ? TEXTO_MURAL_REFERENCIAS_CONFLITO : /^conflito_versao:\s*mural_aparencia\b/.test(m409) ? TEXTO_MURAL_APARENCIA_CONFLITO : null;
+  }
   if (code === "") {
     const foto = /^(mural_foto_invalida|mural_foto_grande)(?::\s*([\s\S]*))?$/.exec(msg.trim());
     if (!foto) return null;
@@ -1087,6 +1107,8 @@ export function mensagemMural(code: string, msg: string, leitor: "pedir" | "apro
     const motivo = achado?.[2] ?? "";
     return Object.prototype.hasOwnProperty.call(MENSAGENS_MURAL_VAGA_INVALIDA, motivo) ? MENSAGENS_MURAL_VAGA_INVALIDA[motivo] : TEXTO_MURAL_VAGA_INVALIDA_GERAL;
   }
+  // a aparência inválida: uma frase por motivo (cor, letra, lugar que sumiu); `vazia`, motivo novo ou ausente caem na geral (`MENSAGENS_MURAL_P0001`)
+  if (codigo === "mural_aparencia_invalida" && Object.prototype.hasOwnProperty.call(MENSAGENS_MURAL_APARENCIA_INVALIDA, achado?.[2] ?? "")) return MENSAGENS_MURAL_APARENCIA_INVALIDA[achado![2]];
   // o tamanho do adesivo fora de 128–480 × 96–480 (20261231990000): a tela já prende nos limites; só chega em aba velha ou cliente de fora
   if (codigo === "mural_adesivo_invalido" && achado?.[2] === "tamanho") return TEXTO_MURAL_ADESIVO_TAMANHO;
   if (leitor === "aprovar" && Object.prototype.hasOwnProperty.call(MENSAGENS_MURAL_APROVAR, codigo)) return MENSAGENS_MURAL_APROVAR[codigo];

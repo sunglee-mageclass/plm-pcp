@@ -77,7 +77,7 @@ export function MuralReferencias({ fotos, onAbrir, nomePainel }: { fotos: readon
   const rotulo = `Fotos de referência${nomePainel ? ` de ${nomePainel}` : ""}: abrir`;
   if (fotos.length === 0) {
     const vazio = (
-      <p className={`flex ${ALTURA_DA_AREA} shrink-0 items-center justify-center rounded bg-muted/50 px-2 text-center text-xs text-muted-foreground`}>
+      <p className={`flex ${ALTURA_DA_AREA} shrink-0 items-center justify-center rounded bg-muted px-2 text-center text-xs text-muted-foreground`}>
         Sem fotos de referência neste painel.
       </p>
     );

@@ -5,7 +5,7 @@
 // sobre as linhas e fatiando por `range` — assim o teste vê o que a consulta realmente pediria ao banco.
 import { describe, it, expect } from "vitest";
 import {
-  COLUNAS_ARRANJO_REFERENCIAS, COLUNAS_MURAL, COLUNAS_PEDIDO_TROCA, COLUNAS_REFERENCIA, COLUNAS_VAGA, buscarMural, montarEntradaMural, opcoesDeColecao,
+  COLUNAS_APARENCIA, COLUNAS_ARRANJO_REFERENCIAS, COLUNAS_MURAL, COLUNAS_PEDIDO_TROCA, COLUNAS_REFERENCIA, COLUNAS_VAGA, buscarMural, montarEntradaMural, opcoesDeColecao,
   type BrutoMural, type ClienteMural, type LinhaModeloMural, type LinhaSubcolecaoMural,
 } from "@/lib/mural/consulta";
 import { EMBED_COLECAO } from "@/lib/colecao-rotulo";
@@ -816,6 +816,77 @@ describe("fotos de referência do Mural: leitura (Task 12B)", () => {
     const { cliente } = clienteFalso({ colecoes: COL, mural_referencias: [linhaRef("r1", { subcolecao_id: null })] });
     const faixas = organizarMural(montarEntradaMural(await buscarMural(cliente, FILTRO), false));
     expect(faixas[0].paineis.map((p) => [p.tipo, p.nome])).toEqual([["sem_subcolecao", "Sem subcoleção"]]);
+  });
+});
+
+describe("a aparência das coleções e subcoleções: leitura (Task 12C)", () => {
+  const linha = (id: string, over: Record<string, unknown> = {}) => ({
+    id, tenant_id: "t1", colecao_id: "c1", subcolecao_id: "s1", alvo: "painel", cor_fundo: "#1c2742", cor_titulo: "#ffffff", fonte_titulo: "playfair", tamanho_titulo: "G", rev: 3,
+    atualizado_por: "u1", atualizado_por_nome: "Maria", atualizado_em: "2027-01-01T10:00:00+00:00", ...over,
+  });
+  const COL = [{ id: "c1", nome: "FALL 27", tipo: "poder_venda" }];
+
+  it("lê a aparência das coleções do filtro: colunas fixas, .in(colecao_id), ordem estável e paginada; devolve em camelCase", async () => {
+    expect(COLUNAS_APARENCIA).toBe("id, colecao_id, subcolecao_id, alvo, cor_fundo, cor_titulo, fonte_titulo, tamanho_titulo, rev");
+    const { cliente, chamadas } = clienteFalso({ colecoes: COL, mural_aparencia: [linha("a1"), linha("a2", { colecao_id: "c-outra" })] });
+    const r = await buscarMural(cliente, FILTRO);
+    const q = chamadas.find((c) => c.tabela === "mural_aparencia")!;
+    expect(q.select).toBe(COLUNAS_APARENCIA);
+    expect(q.filtros).toEqual([["in", "colecao_id", ["c1"]]]);
+    expect(q.ordens).toEqual(["colecao_id", "id"]);
+    expect(q.range).toEqual([0, 999]);
+    expect(r.aparencias).toEqual([{ id: "a1", colecaoId: "c1", subcolecaoId: "s1", alvo: "painel", corFundo: "#1c2742", corTitulo: "#ffffff", fonteTitulo: "playfair", tamanhoTitulo: "G", rev: 3 }]);
+  });
+
+  it("campos vazios viram null, a faixa não tem subcoleção, a cor em maiúsculas é normalizada e o rev em texto numérico vale", async () => {
+    const { cliente } = clienteFalso({
+      colecoes: COL,
+      mural_aparencia: [
+        linha("f1", { alvo: "faixa", subcolecao_id: null, cor_fundo: null, cor_titulo: null, fonte_titulo: "bebas", tamanho_titulo: null, rev: "7" }),
+        linha("p1", { subcolecao_id: null, cor_fundo: " #F5EFE6 ", cor_titulo: "#1A1A1A", fonte_titulo: null, tamanho_titulo: null }),
+      ],
+    });
+    const r = await buscarMural(cliente, FILTRO);
+    expect(r.aparencias[0]).toEqual({ id: "f1", colecaoId: "c1", subcolecaoId: null, alvo: "faixa", corFundo: null, corTitulo: null, fonteTitulo: "bebas", tamanhoTitulo: null, rev: 7 });
+    expect(r.aparencias[1]).toMatchObject({ subcolecaoId: null, alvo: "painel", corFundo: "#f5efe6", corTitulo: "#1a1a1a" });
+  });
+
+  it("coleção só em TEXTO não tem aparência (sem id para a FK): não lê a tabela; filtro vazio também não", async () => {
+    const t = clienteFalso({ mural_aparencia: [linha("a1")] });
+    const r = await buscarMural(t.cliente, { colecaoIds: [], textos: ["Verão 26"] });
+    expect(t.chamadas.some((c) => c.tabela === "mural_aparencia")).toBe(false);
+    expect(r.aparencias).toEqual([]);
+    const v = await buscarMural(clienteFalso({}).cliente, { colecaoIds: [], textos: [] });
+    expect(v.aparencias).toEqual([]);
+  });
+
+  it("mais de 1.000 linhas: junta todas as páginas", async () => {
+    const { cliente, chamadas } = clienteFalso({ colecoes: COL, mural_aparencia: Array.from({ length: 1250 }, (_, i) => linha(`a${i}`)) });
+    const r = await buscarMural(cliente, FILTRO);
+    expect(r.aparencias).toHaveLength(1250);
+    expect(chamadas.filter((c) => c.tabela === "mural_aparencia").map((c) => c.range)).toEqual([[0, 999], [1000, 1999]]);
+  });
+
+  it("erro na leitura SOBE (nunca vira 'sem aparência'); linha torta também (sem id ou alvo; versão sem sentido; valor fora da lista)", async () => {
+    const f = clienteFalso({ colecoes: COL }, { mural_aparencia: { message: "falha mural_aparencia" } });
+    await expect(buscarMural(f.cliente, FILTRO)).rejects.toMatchObject({ message: "falha mural_aparencia" });
+    const tortas = [
+      linha("", {}), linha("a1", { alvo: null }), linha("a1", { alvo: "tela" }), linha("a1", { rev: 0 }), linha("a1", { rev: 1.5 }), linha("a1", { rev: null }), linha("a1", { rev: "x" }),
+      linha("a1", { cor_fundo: "azul" }), linha("a1", { cor_titulo: "#12" }), linha("a1", { fonte_titulo: "arial" }), linha("a1", { tamanho_titulo: "XL" }),
+    ];
+    for (const torta of tortas) await expect(buscarMural(clienteFalso({ colecoes: COL, mural_aparencia: [torta] }).cliente, FILTRO), JSON.stringify(torta)).rejects.toThrow();
+  });
+
+  it("montarEntradaMural NÃO leva a aparência (a função pura de organização não a conhece)", async () => {
+    const { cliente } = clienteFalso({ colecoes: COL, mural_aparencia: [linha("a1")] });
+    const b = await buscarMural(cliente, FILTRO);
+    expect(b.aparencias).toHaveLength(1);
+    const e = montarEntradaMural(b, false);
+    expect(Object.keys(e)).not.toContain("aparencias");
+    // cache de antes da aparência (sem o campo) também monta a entrada
+    const antigo = { ...b } as Partial<BrutoMural>;
+    delete antigo.aparencias;
+    expect(() => montarEntradaMural(antigo as BrutoMural, false)).not.toThrow();
   });
 });
 

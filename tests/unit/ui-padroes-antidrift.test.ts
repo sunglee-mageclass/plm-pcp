@@ -72,10 +72,13 @@ const EXCECAO_IMPRESSAO = [
 //    Sheets). A cor identifica a PESSOA (dado), não é acento de UI — tem que ser FIXA e
 //    idêntica no claro e no escuro (se seguisse o tema, a "cor da Maria" mudaria entre modos
 //    e perderia a função de identificar), exatamente como as cores de gráfico por série.
+//  - mural/aparencia-paleta.ts: as cores que a pessoa ESCOLHE para o fundo e o título das faixas e dos painéis do Mural. A cor é gravada no banco (`mural_aparencia`) e vale igual
+//    no claro e no escuro: é um valor de dado, não um acento de UI. É o ÚNICO arquivo da aparência com hex; o resto lê dele.
 const EXCECAO_DADO_REAL = [
   "src/lib/cor-hex.ts",
   "src/lib/error-page.ts",
   "src/lib/colab/presenca-cor.ts",
+  "src/lib/mural/aparencia-paleta.ts", // Mural, Task 12C: a paleta da aparência — a cor que a pessoa ESCOLHE e grava para o fundo e o título (dado, igual nos dois temas)
 ].map((p) => path.join(ROOT, p));
 
 const EXCECAO_COR = new Set([...EXCECAO_IMPRESSAO, ...EXCECAO_DADO_REAL]);
