@@ -1019,7 +1019,7 @@ const MURAL: SecaoConteudoManual[] = [
         { tipo: "lista", itens: [
           "Ver ou editar o Mural não basta para pedir troca: é preciso a permissão “Mover card para outro lançamento”. Ela serve para pedir e cancelar a troca de lançamento, inclusive arrastando a peça, e para confirmar o resultado. Sem ela, arrastar a peça não faz nada e a tela mostra um aviso.",
           "Pedir a troca e aprovar a troca são duas permissões separadas. A pessoa pode ter uma, a outra ou as duas. Aprovar ou recusar um pedido é a permissão “Aprovar troca de lançamento”. Sem ela, a aba Aprovações mostra os pedidos, mas não tem os botões de decidir. Nenhuma das duas exige poder editar o Planejamento de Produto nem o Desenvolvimento.",
-          "“Vagas”, “Adesivos”, “Fotos de referência” e “Aparência” valem só para quem tem a opção e também poder editar o Planejamento de Produto ou o Desenvolvimento. Com a opção e sem poder editar nenhum dos dois, o botão fica à vista, desligado, com um aviso.",
+          "“Vagas”, “Adesivos”, “Fotos de referência” e “Aparência” pedem a opção e também poder editar o Planejamento de Produto ou o Desenvolvimento. Com a opção e sem poder editar nenhum dos dois, o botão fica à vista, desligado, com um aviso.",
           "Duplicar (criar a repetição de uma vaga de Repetição) é o “Editar” do Mural. Duplicar exige também poder editar o Planejamento de Produto: poder editar só o Desenvolvimento não basta.",
           "A ficha do card (o botão “Abrir card no Planejamento”) abre só para quem tem o Planejamento de Produto. Quem não o tem vê a peça no quadro, mas o botão fica desligado, com um aviso.",
         ] },
@@ -1081,7 +1081,7 @@ const MURAL: SecaoConteudoManual[] = [
         p("Quando a criação termina, a janela “Card criado” (ou “Repetição criada”) oferece “Ficar no Mural” ou “Ir para o Plan. Tecido”; a segunda só aparece para quem tem o módulo OTB e a permissão de abrir o Plan. Tecido."),
       ] },
       { campo: "excluir-vaga", rotulo: "Excluir uma vaga", ajuda: [
-        p("O “×” da vaga pergunta “Excluir esta vaga?” e, confirmando, exclui. Só quem criou a vaga ou quem administra a loja pode excluir, e é preciso ter a opção “Vagas”. Quem não a tem enxerga as vagas, mas não abre, não cria e não exclui."),
+        p("O “×” da vaga pergunta “Excluir esta vaga?” e, confirmando, exclui. Só quem criou a vaga ou quem administra a loja pode excluir, e é preciso ter a opção “Vagas”. Quem não a tem enxerga as vagas, mas não cria nem exclui e não abre a vaga de Novidades; a vaga de Repetição também abre para quem pode duplicar (veja “Transformar a vaga em card”)."),
       ] },
     ],
   },
@@ -1110,8 +1110,8 @@ const MURAL: SecaoConteudoManual[] = [
     id: "mural-fotos-referencia",
     titulo: "Mural: fotos de referência",
     intro: [
-      p("Ordenar, esconder, adicionar e excluir fotos pede a opção “Fotos de referência” e também poder editar o Planejamento de Produto ou o Desenvolvimento."),
       p("No alto de cada painel há uma área com as fotos de referência da subcoleção: as fotos dos próprios cards (aparecem sozinhas) e as que a equipe sobe. Clicar nessa área abre a janela “Fotos de referência — <painel>”, onde se arruma tudo de uma vez (com a ferramenta “Adesivo” ligada, o clique cola um adesivo em vez de abrir a janela)."),
+      p("Ordenar, esconder, adicionar e excluir fotos pede a opção “Fotos de referência” e também poder editar o Planejamento de Produto ou o Desenvolvimento."),
     ],
     campos: [
       { campo: "ordenar", rotulo: "Ordenar as fotos", quando: "quem tem “Fotos de referência”", ajuda: [
