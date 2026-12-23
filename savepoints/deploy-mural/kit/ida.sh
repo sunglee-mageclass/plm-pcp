@@ -85,7 +85,7 @@ desc_mig() {
     970000) echo "Mural: resultado da troca 'já visto' (3 colunas + índice + gatilho + 3 funções) — o aviso some depois que a pessoa vê." ;;
     980000) echo "Mural: ajustes do dono na troca (lacrado não bloqueia mais; motivo obrigatório; destino sem lançamento/subcoleção) — reescreve só 2 funções." ;;
     990000) echo "Mural: TAMANHO do adesivo (colunas largura/altura + trava de valores + 2 funções)." ;;
-    991000) echo "Mural: AUDITORIA passa a mostrar posição e tamanho do adesivo e as listas das fotos de referência a quem não vê custo (redefine SÓ _auditoria_numjson_ok, 174c19ff → d5137cad; nenhum dado muda)." ;;
+    991000) echo "Mural: AUDITORIA passa a mostrar posição e tamanho do adesivo e as listas das fotos de referência a quem não vê custo (redefine SÓ _auditoria_numjson_ok, 174c19ff → af1eb242; nenhum dado muda)." ;;
     *) die "desc_mig: chave desconhecida $1" ;;
   esac
 }

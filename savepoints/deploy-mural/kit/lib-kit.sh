@@ -85,7 +85,7 @@ kit_confere_ca() {
 }
 
 # Ordem única do Deploy do Mural (7 migrations; sem chave pós-site nem backfill). A 991000 (Auditoria, Tarefa 17D) só redefine
-# `_auditoria_numjson_ok` (catálogo, sem dado): o estado dela é dado pelo md5 dessa função (174c19ff = ANTES, d5137cad = DEPOIS).
+# `_auditoria_numjson_ok` (catálogo, sem dado): o estado dela é dado pelo md5 dessa função (174c19ff = ANTES, af1eb242 = DEPOIS; d5137cad é texto SUPERADO, só da cópia local/prévia, e conta como INESPERADO).
 CHAVES_IDA="940000 950000 960000 970000 980000 990000 991000"
 CHAVES_LIFO="991000 990000 980000 970000 960000 950000 940000"
 CHAVES_COM_DROP="940000 950000 960000 970000 980000 990000 991000"   # todas têm _down_drop (só PINADO; o kit nunca o roda)

@@ -1,88 +1,92 @@
-# Mural — roteiro de verificação na prévia local (`http://localhost:5190`)
+# Mural — roteiro da prévia (`http://localhost:5190`)
 
-> **Rascunho da Tarefa 19.** A Tarefa 20 fecha este roteiro com a prévia final (cópia local com as 7 migrations aplicadas, 940000 a 991000). Itens marcados **(se já entrou)** dependem de telas que, na hora em que este kit foi montado, ainda estavam em construção: se o item não existir na prévia, anote "não existe ainda" e siga.
+**Para:** você · **Loja:** Ave Rara · **Chrome**, tema claro · mesmo e-mail e senha das prévias anteriores.
 
-**Para:** o dono do produto · **Loja de exemplo:** Ave Rara · **Navegador:** Chrome, tema claro.
+A prévia é a **cópia local** do banco (as 7 migrations do Mural já aplicadas); nada vai para o site de verdade. Se algo sair diferente de **Deve ver**, anote só o **número do passo**; se a cópia não permitir (ex.: não há peça lançada), escreva "não deu". Passos **(2 janelas)**: duas janelas do Chrome **lado a lado** (a mesma conta serve; aba escondida não manda seta nem atualiza).
 
-A prévia usa a **cópia local** do banco; nada vai para o site de verdade, e o que você fizer aqui muda só a cópia. Entre com o mesmo e-mail e a mesma senha das prévias anteriores. Marque cada caixa; se algo não sair como está em **"O que você deve ver"**, anote o número do passo.
+## 1. O quadro
+
+- [ ] **1a. Abrir.** *Faça:* **Estilo & Engenharia › Mural**; marque uma coleção (ex.: FALL 27), depois duas; use **+**, **−**, **Tudo**; feche e reabra.
+  *Deve ver:* abas **Quadro** e **Aprovações**; faixa por coleção, painel por subcoleção, bloco por lançamento (**NOVIDADES** = versão 1; **REPETIÇÕES** = versão 2+, com ↻). Abaixo de **35%** as fotos somem e arrastar move o quadro. Ao reabrir, zoom e ponto ficam guardados.
+- [ ] **1b. Dev e PL.** *Faça:* olhe abaixo da REF de uma peça da casa e de uma comprada; clique numa peça.
+  *Deve ver:* **Dev:** = a **coluna do Desenvolvimento** da peça (a comprada usa o quadro de revenda); **PL:** só com Etapas PL ligadas e etapa preenchida; abaixo de 35% as duas linhas somem. O clique abre o painel lateral; **Abrir card no Planejamento** pergunta antes de sair.
+
+## 2. Troca de lançamento, Aprovações e cores
+
+- [ ] **2a. Pedir.** *Faça:* arraste uma peça (zoom ≥ 35%) para outro lançamento; tente enviar sem motivo e com motivo. Depois use, no painel de outra peça, **Mover para outro lançamento › Pedir troca** e **Cancelar pedido**.
+  *Deve ver:* a janela **Pedir troca de lançamento** (De / Para); **sem motivo não envia**; a peça fica com **contorno amarelo** e o card **não muda de lugar**. Soltar no painel da subcoleção, fora dos blocos, pede "Sem lançamento"; na faixa, fora dos painéis, pede "Sem subcoleção".
+- [ ] **2b. Lacrada, lançada, Integração.** *Faça:* peça a troca de uma peça **lacrada**, de uma **lançada** e de uma já na **Integração**.
+  *Deve ver:* a lacrada **pode** (a borda verde grossa continua); lançada e Integração recebem aviso claro e **nenhum pedido nasce**.
+- [ ] **2c. Aprovar, recusar, Confirmar.** *Faça:* em **Aprovações** (conta com a permissão, ou admin da loja) aprove um pedido (confirme) e recuse outro (motivo obrigatório); volte ao quadro com a conta de quem pediu e clique em **Confirmar**.
+  *Deve ver:* listas **Esperando / Aprovados / Recusados**; a peça **só muda de lugar na aprovação** e ganha a data do lançamento de destino (destino sem data: fica a que tinha e a tela avisa; peça comprada leva o produto). Contorno **verde** = aprovada, **vermelho** = recusada (motivo no painel; a legenda explica as cores), até o **Confirmar** de quem pediu.
+- [ ] **2d. Sem permissão e só leitura.** *Faça:* entre com uma conta **sem** "Aprovar troca de lançamento" e com uma que **só lê** o Planejamento.
+  *Deve ver:* sem a permissão, Aprovações lista **sem** os botões de decidir. Quem só lê vê quadro, contornos, adesivos e setas, mas não pede, não decide, não confirma (arrastar peça só move o quadro).
+
+## 3. Vagas (card branco)
+
+- [ ] **3a. Criar e virar card.** *Faça:* no fim da fila de um tecido clique em **+ vaga** (ou **+ vaga em outro tecido**); depois clique na vaga: em **Novidades** ocupe uma vaga do plano, se a lista mostrar, ou **Criar sem usar vaga do plano**; em **Repetições** escolha o card base.
+  *Deve ver:* card **branco tracejado** no lugar certo, que **não** aparece no Plan. Tecido; ao virar card, a vaga some, a peça nasce no mesmo lugar, e a janela **Card criado** (ou **Repetição criada**) oferece **Ficar no Mural** e **Ir para o Plan. Tecido** (onde o card agora aparece).
+- [ ] **3b. Excluir.** *Faça:* **×** na vaga e confirme. *Deve ver:* ela some; só quem criou, ou quem administra a loja, exclui.
+
+## 4. Adesivos
+
+- [ ] **4a. Colar e editar.** *Faça:* ligue **Adesivo**, clique no quadro, escolha cor e escreva; cole um texto enorme; abra o adesivo, mude algo e use **Voltar**.
+  *Deve ver:* só o **nome de quem colou**; o texto **para em 500**, com contador "n/500" e aviso (texto colado maior diz que foi cortado: nada calado); **Voltar** com mudança pergunta "Descartar alterações?".
+- [ ] **4b. Mover, esticar, não sobrepor.** *Faça:* arraste um adesivo, estique pela **alça** do canto, cole ou solte um em cima de outro, encha um painel.
+  *Deve ver:* mover grava na hora (só na mesma coleção); tamanho de 128 a 480 × 96 a 480, e **para ao encontrar o vizinho**; adesivos **nunca se encostam** (vão ao lugar livre mais perto); sem espaço: "Não há espaço livre para o adesivo aqui."
+- [ ] **4c. Recolher e quem não é autor.** *Faça:* **−** num adesivo **(2 janelas)**. Com outra conta (não admin) tente editar um adesivo alheio; com a conta só de leitura abra um.
+  *Deve ver:* vira etiqueta só com o nome, **só para quem recolheu**; adesivo alheio abre em **leitura**, sem excluir; quem só lê nem vê o botão **Adesivo**.
+
+## 5. Fotos de referência
+
+- [ ] **5a. Subir e ordenar.** *Faça:* clique na área de fotos no alto de um painel (abre **Fotos de referência — nome**); suba 2 ou 3 fotos (JPG e PNG) por **Adicionar fotos**, solte mais uma em **qualquer ponto da janela**, tente um PDF; arraste uma foto para outro lugar; **Salvar**.
+  *Deve ver:* PDF ou imagem estragada é **recusado** com o nome do arquivo; depois do Salvar as fotos aparecem no painel, na ordem, e numa aba nova o nome da imagem termina em **.webp**. Computador: arrasta a própria foto; tablet: **pela alça** do canto (o resto rola).
+- [ ] **5b. Esconder, excluir, sair.** *Faça:* **Esconder do Mural** (foto de card), **Excluir foto** (subida), **Tirar** (nova); depois **Voltar**.
+  *Deve ver:* as escondidas ficam em **Escondidas (n)** (**Mostrar de novo**) e as marcadas em **A excluir ao salvar (n)** (**Desfazer**); o card mantém a foto no Planejamento; **nada grava antes do Salvar**, e **Voltar** com mudança pergunta "Descartar alterações?".
+- [ ] **5c. Leitura e Adesivo ligado.** *Faça:* conta só de leitura abre a janela; com **Adesivo** ligado clique na área de fotos.
+  *Deve ver:* sem botões para quem só lê; com **Adesivo** ligado o clique **cola um adesivo** e não abre a janela.
+
+## 6. Aparência
+
+- [ ] **6a. Mudar.** *Faça:* pincel da faixa e do painel; fundo (12 cores ou "Outra cor"), cor e fonte do título (8 fontes), tamanho P/M/G/GG; escolha fundo e título parecidos; use um fundo escuro.
+  *Deve ver:* a mudança aparece **no quadro antes de salvar** (dá para mexer no quadro com a janela aberta); **aviso de contraste** que não impede salvar; escolher uma cor sugere a outra; em fundo escuro o "+ vaga" continua legível.
+- [ ] **6b. Salvar, descartar, padrão.** *Faça:* feche sem salvar; mude e salve; **Voltar ao padrão** e salve; com mudança, tente Voltar, trocar de aba ou de filtro.
+  *Deve ver:* sem salvar o quadro volta; com mudança pergunta **"Descartar alterações?"**; **Voltar ao padrão** mostra o visual padrão do sistema (mesmo com aparência salva) e só vale no Salvar. Vale para a loja inteira.
+- [ ] **6c. 2 janelas no mesmo painel.** *Faça:* abra a aparência do mesmo painel nas duas; salve na 1ª e depois na 2ª.
+  *Deve ver:* a 2ª **recebe aviso** de que outra pessoa mudou e **não grava por cima**.
+
+## 7. Ao vivo, tela cheia e celular
+
+- [ ] **7a. Setas e exclusão. (2 janelas)** *Faça:* mexa o mouse num painel na 1ª; pare; leve-o ao fundo entre coleções; filtre outra coleção na 2ª. Depois exclua um adesivo e uma vaga na 1ª.
+  *Deve ver:* na outra uma seta com **nome** que **desliza** e some com uns 5 s parada; fundo entre coleções = sem seta; quem filtrou outra coleção não vê a de quem está na que não tem; quem só lê também vê as setas e aparece nelas. Adesivo e vaga excluídos **somem na hora**, sem recarregar.
+- [ ] **7b. Tela cheia.** *Faça:* **Tela cheia**, aproxime e arraste. *Deve ver:* a **legenda fica fixa** na 1ª linha da caixa, sem andar com zoom nem arrasto.
+- [ ] **7c. Celular e tablet.** *Faça:* **F12**, ícone de celular, **iPhone 12**, recarregue; depois **iPad Air**; por fim estreite a janela no computador.
+  *Deve ver:* iPhone: **"O Mural só abre no computador ou no tablet."** + **Voltar**; iPad: abre, segurar 0,3 s e arrastar pede troca, o **dedo não mostra seta**; janela estreita no computador **não** bloqueia.
+
+## 8. Auditoria
+
+- [ ] **8a. Nomes e autor.** *Faça:* **Admin › Auditoria** (área Planejamento), procure o que fez.
+  *Deve ver:* **Vaga do Mural**, **Adesivo do Mural**, **Fotos de referência do Mural**, **Aparência do Mural**, **Pedido de troca de lançamento** (nunca `mural_...`), com **pessoa, dia e hora**; o pedido com "de → para" e motivo.
+- [ ] **8b. Sem custo.** *Faça:* com uma conta que **não vê custo** (não admin, sem a seção de custos) abra um adesivo, as fotos e uma **repetição criada pela vaga**.
+  *Deve ver:* **posição e tamanho** do adesivo, a contagem e as listas das fotos e o **número da Versão** aparecem (sem "valor escondido"); dinheiro segue escondido.
+
+## 9. Data planejada acompanha o Lançamento
+
+*(OTB ligado, coleção cadastrada, conta que edita a data planejada.)*
+
+- [ ] **9a. Sheet do Planejamento.** *Faça:* abra um card, anote a **Data de lançamento (planejada)**, troque o **Lançamento** e depois a subcoleção; feche **sem salvar**; repita e **salve**.
+  *Deve ver:* a data **muda sozinha** para a do destino (com aviso); **só grava no Salvar**; lançamento **sem data** no destino: a data fica como estava e um aviso diz isso; sem permissão para a data, ela não muda.
+- [ ] **9b. Definir em massa.** *Faça:* selecione 2+ cards › **Definir em massa**, troque o Lançamento **sem** marcar "Aplicar data de lançamento (planejada)" e confirme; repita marcando e digitando uma data.
+  *Deve ver:* sem marcar, a janela diz que a data de cada card passa a ser a do lançamento na coleção dele, e ao confirmar muda, com aviso da quantidade; marcando, **vale a sua data**. No Mural a data da peça e a do bloco batem.
 
 ---
 
-## 0. O que já está escrito (não repito aqui)
+## Avisos (diga se concorda)
 
-Faça primeiro, na ordem, os roteiros que já existem — eles continuam valendo:
-
-- [ ] **Parte 1 — abrir o Mural, escolher coleções, casos especiais, zoom e mover:** `docs/superpowers/plans/2026-12-21-mural-roteiro-previa-parte1.md`
-- [ ] **Parte 3 — ordem das coleções e ano, arrastar uma peça, pedir troca pelo painel, peça lacrada, aba Aprovações (aprovar e recusar), avisos do resultado:** `docs/superpowers/plans/2026-12-21-mural-roteiro-previa-parte3.md`
-  - **Mudou depois dele** (decisões do dono de 22/dez): peça **lacrada não bloqueia mais** o pedido (só **lançada**/lançamento real bloqueia); o **motivo do pedido é obrigatório**; é possível pedir destino **sem lançamento** e **sem subcoleção**; o contorno da peça com pedido é mais escuro; a legenda explica as cores. Onde o roteiro da Parte 3 diz o contrário, vale esta linha.
-
-## 1. Vagas (card branco) e virar card
-
-- [ ] **1a. Criar uma vaga.** No Mural, use o botão de nova vaga e escolha coleção, subcoleção, grupo (novidade ou repetição), tecido do Plan. Tecido e (se pedir) card base.
-  **Deve ver:** um card **branco com contorno tracejado** no lugar certo do quadro (a legenda diz "Tracejado = vaga").
-- [ ] **1b. Vaga ocupando a vaga do plano.** Crie uma vaga num tecido que já tem vaga reservada no Plan. Tecido.
-  **Deve ver:** o Plan. Tecido recarrega a lista e a vaga aparece lá também.
-- [ ] **1c. Virar card.** Abra a vaga e crie o card dela.
-  **Deve ver:** a vaga some e a peça nasce no Planejamento de Produto, no mesmo lugar do quadro. Teste os dois caminhos: **ficar no Mural** e **ir para o Plan. Tecido**.
-- [ ] **1d. Excluir vaga.** Exclua uma vaga (**Excluir vaga**).
-  **Deve ver:** ela some do quadro e do Plan. Tecido. Conferir na **Auditoria** (entidade Mural): criar, virar card e excluir aparecem com o seu nome e a hora.
-
-## 2. Adesivos
-
-- [ ] **2a. Colar.** Ligue **Adesivo**, clique no quadro e escreva a anotação.
-  **Deve ver:** a anotação colada no ponto clicado, com autor.
-- [ ] **2b. Editar e outra pessoa.** Edite o seu adesivo. Entre com **outra conta** (outra aba anônima) e tente editar/apagar o adesivo da primeira.
-  **Deve ver:** a outra pessoa **vê** o adesivo (ao vivo, sem recarregar), mas **não apaga** o que não é dela.
-- [ ] **2c. Tamanho do adesivo (se já entrou).** Redimensione o adesivo pela alça.
-  **Deve ver:** o tamanho fica salvo, e vale para os outros. Tamanho fora dos limites é recusado.
-
-## 3. Fotos de referência
-
-- [ ] **3a. Subir.** Em um painel, abra **Fotos de referência** e suba uma foto (se puder, uma grande).
-  **Deve ver:** a foto entra no painel, comprimida, e os outros a veem.
-- [ ] **3b. Tirar.** Esconda/exclua uma foto (**Fotos escondidas** / **Fotos a excluir**).
-  **Deve ver:** a foto sai do painel e não volta ao recarregar. Confira também na Auditoria.
-
-## 4. Aparência por coleção/subcoleção **(se já entrou)**
-
-- [ ] **4a. Pincel na faixa e num painel.** Clique no pincel da faixa da coleção e depois no de um painel de subcoleção.
-  **Deve ver:** cor de fundo (paleta e cor livre), fonte (lista de 8), tamanho e cor do título; a mudança aparece **no quadro antes de salvar**.
-- [ ] **4b. Cancelar × Salvar.** **Cancelar** descarta; **Salvar** grava.
-  **Deve ver:** depois de salvar, **outra pessoa** (outra aba) vê a nova aparência.
-- [ ] **4c. Voltar ao padrão.** Use **Voltar ao padrão**.
-  **Deve ver:** o painel volta à aparência de antes.
-- [ ] **4d. Aviso de contraste.** Escolha fundo e título muito parecidos.
-  **Deve ver:** um aviso de contraste (cor de fundo e cor do título são escolhidas **juntas**: escolheu uma, a outra é sugerida).
-- [ ] **4e. Auditoria.** Conferir que a mudança de aparência aparece na Auditoria com autor e hora.
-
-## 5. Duas abas, com setas **(se já entrou)**
-
-- [ ] Abra o Mural em **duas abas ou duas contas ao mesmo tempo**.
-  **Deve ver:** as **setas** (ponteiros) de cada pessoa aparecem para a outra, e o adesivo colado por uma aparece para a outra. (Texto exato a confirmar na Tarefa 20.)
-
-## 6. Linhas "Dev" e "PL" na peça
-
-- [ ] Em qualquer card do Mural, olhe logo abaixo da **REF**.
-  **Deve ver:** as linhas **Dev** e **PL** (quem desenvolve / quem planeja), em todos os cards — internos e comprados.
-
-## 7. Peça lançada, lacrada e na Integração
-
-- [ ] **Lacrada:** pode pedir troca (não bloqueia mais); a borda verde grossa na esquerda continua.
-- [ ] **Lançada** (com lançamento real) **ou na Integração** (produto integrável/integrado): tentar arrastar ou pedir pelo painel. **Deve ver:** aviso claro, nenhum pedido criado.
-
-## 8. Aprovar e recusar com duas contas
-
-- [ ] **Conta SEM a permissão** "Aprovar troca de lançamento": **não** vê os botões Aprovar/Recusar.
-- [ ] **Conta COM a permissão** (ou admin da loja): aprova um pedido e recusa outro (recusa exige motivo).
-  **Deve ver:** a peça só muda de lugar na **aprovação**; a **Auditoria** mostra pedir, aprovar e recusar com autor e hora; quem pediu vê o resultado e o aviso some depois de visto.
-
----
-
-## Avisos que você precisa ler (e dizer se concorda)
-
-1. **Produto comprado muda junto.** Quando a troca de um **produto comprado** (Acabado/Importado) é aprovada, o produto muda de **coleção/subcoleção** também na tela de Produto Acabado/Importado. Pelo Sheet do Planejamento continua **não** mudando, como hoje. **Você confirma que é isso?**
-2. **Ninguém aprova até a permissão existir.** Hoje **ninguém** tem a seção nova **"Aprovar troca de lançamento"** (o Passo 0 conta: esperado 0). Só os admins da loja aprovam até você dar a seção a alguém, em Planejamento de Produto, nas permissões da pessoa.
-3. **A aparência vale para a loja inteira** (todo mundo vê a mesma), e fundo + título são escolhidos juntos. **Você confirma a lista de 8 fontes e a paleta?**
-4. **Desfazer o deploy perde o tamanho dos adesivos** (o resto fica). O kit guarda um arquivo antes (veja o README).
-5. **Horário do deploy:** as 3 primeiras migrations pedem **horário calmo** (prendem login/upload por milissegundos).
-6. **Passo novo para você, antes do dia do deploy:** baixe o **certificado da Supabase** (painel da Supabase → Database → SSL Configuration → "Download certificate") e salve em `~/.sistrama/supabase-ca.crt`. Sem ele o kit para antes de conectar no banco de verdade.
+1. **Produto comprado muda junto:** aprovada a troca, o Produto Acabado/Importado também muda de coleção e subcoleção; pelo Sheet do Planejamento continua **não** mudando. **Confirma?**
+2. **Ninguém aprova até a permissão existir:** hoje ninguém tem "Aprovar troca de lançamento" (o Passo 0 espera 0). Quem administra a loja já aprova; às outras pessoas dê a seção em Planejamento de Produto.
+3. **A aparência vale para a loja inteira** (fundo e título em par). **Confirma as 8 fontes e as paletas?**
+4. **A data planejada segue o destino inteiro:** data digitada à mão **antes** de trocar o destino é trocada pela do destino; Excel, Importar e a grade **não** a mudam sozinhos. **Confirma?**
+5. **Desfazer o deploy perde o tamanho dos adesivos** (o resto fica); o kit guarda um arquivo antes (README).
+6. **Horário calmo:** as 3 primeiras migrations prendem login e envio de foto por milissegundos.
+7. **Antes do dia:** baixe o **certificado da Supabase** (Database › SSL Configuration › "Download certificate") e salve em `~/.sistrama/supabase-ca.crt`; sem ele o kit para antes de conectar.

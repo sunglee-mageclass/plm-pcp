@@ -7,7 +7,8 @@
 # O que SE PERDE (o ÚNICO dado apagado): o TAMANHO PRÓPRIO dos adesivos (990000_down apaga as colunas largura/altura; o adesivo volta
 # ao tamanho padrão). Antes de desfazer QUALQUER migration (inclusive a 991000, que vem primeiro na LIFO) o kit grava um CSV (id, largura,
 # altura), CONFERE o número de linhas com o banco e só segue se o dono digitar APAGAR-TAMANHOS (o "VOLTA" genérico não vale). Qualquer
-# dúvida nessa checagem = PARE antes de desfazer qualquer coisa; cancelar deixa o banco inteiro como estava (todas as migrations DEPOIS).
+# dúvida nessa checagem = PARE antes de desfazer qualquer coisa; cancelar NÃO desfaz nada (o banco fica como estava) e a mensagem diz o estado
+# REAL lido pelo Passo 0 (POS-IDA = Mural inteiro; qualquer outra situação = diz quais migrations estão em DEPOIS e manda rodar ./ida.sh antes de republicar o site do Mural).
 # Uso: ./volta.sh [--site-voltou-no-painel] [--local-copia <nome_do_banco>] [--sim (só em KIT_ENSAIO=1)]
 set -euo pipefail
 umask 077
@@ -63,6 +64,29 @@ tam_guarda() {
     || { rm -f "$TAM_CSV"; die "o CSV tem $((linhas - 1)) linha(s) de dados e o banco tem $n adesivo(s) com tamanho: NÃO confere (leitura incompleta, ou alguém redimensionou agora). NADA foi apagado (o 990000_down NÃO rodou); o CSV incompleto foi removido. Rode ./volta.sh de novo. Log: $LOG"; }
   echo "── tamanhos dos adesivos guardados e CONFERIDOS (arquivo = banco = $n linha(s)): $TAM_CSV"
 }
+# Frase do cancelamento sobre o BANCO, montada pelo estado REAL do Passo 0 desta rodada ($SIT e $EST), nunca por texto fixo: "Mural inteiro / todas em DEPOIS /
+# não precisa de ida" só vale em POS-IDA. Em MEIO ou INESPERADO diz quais migrations estão em DEPOIS e quais não, e o caminho de desistir passa por ./ida.sh.
+cancela_banco_msg() {
+  local k est doe="" fora=""
+  for k in $ORDEM_DEPLOY; do
+    est="$(resultado "$EST" "m$k")"
+    if [ "$est" = "DEPOIS" ]; then doe="$doe $k"; else fora="$fora $k=${est:-?}"; fi
+  done
+  doe="${doe# }"; fora="${fora# }"
+  if [ "$SIT" = "POS-IDA" ]; then
+    echo "  • O BANCO segue com o Mural inteiro (situação POS-IDA: as $N_MIGS migrations em DEPOIS)."
+  else
+    echo "  • O BANCO NÃO está com o Mural inteiro (situação $SIT). Em DEPOIS: ${doe:-nenhuma}. Fora de DEPOIS: ${fora:-nenhuma}."
+  fi
+}
+cancela_desistir_msg() {
+  if [ "$SIT" = "POS-IDA" ]; then
+    echo "  • Para DESISTIR da volta: publique de novo a versão do site que tinha o Mural: rode  npx wrangler rollback <ID> --name sistrama  com o Version ID da linha 'versao_no_ar' de"
+  else
+    echo "  • Para DESISTIR da volta: o banco ainda NÃO está inteiro. PRIMEIRO rode ./ida.sh (até a situação POS-IDA, as $N_MIGS migrations em DEPOIS) e SÓ DEPOIS publique de novo a versão do site"
+    echo "    que tinha o Mural: rode  npx wrangler rollback <ID> --name sistrama  com o Version ID da linha 'versao_no_ar' de"
+  fi
+}
 tam_confirma() {
   local ok="" novo
   echo
@@ -78,12 +102,18 @@ tam_confirma() {
   else
     read -r -p "Digite APAGAR-TAMANHOS para apagar esses tamanhos (qualquer outra coisa cancela; NADA foi apagado até agora): " ok || ok=""
     [ "$ok" = "APAGAR-TAMANHOS" ] || {
-      echo "cancelado: NADA foi apagado e NENHUMA migration foi desfeita (o banco segue com o Mural inteiro: todas as migrations em DEPOIS). O CSV conferido ficou em $TAM_CSV."
+      echo "cancelado: NADA foi apagado e NENHUMA migration foi desfeita nesta rodada. O CSV conferido ficou em $TAM_CSV."
       echo "  • $SITE_TXT"
+      cancela_banco_msg
       echo "  • Para TERMINAR a volta: rode ./volta.sh de novo (o passo do site só confere que o 67º continua no ar e segue; os tamanhos são guardados de novo)."
-      echo "  • Para DESISTIR da volta: publique de novo a versão do site que tinha o Mural: rode  npx wrangler rollback <ID> --name sistrama  com o Version ID da linha 'versao_no_ar' de"
+      cancela_desistir_msg
       echo "    $BKP_RAIZ/$SITE_NO_AR_ARQ_NOME (gravada pelo portão --no-ar DEPOIS do deploy do Mural; confira a linha 'data'). Se esse arquivo não existir ou for de um deploy mais antigo,"
-      echo "    pegue o ID do deploy do Mural em  npx wrangler deployments list  (o anterior ao rollback para o 67º). O banco já está no estado certo para essa versão, não precisa de ida."
+      echo "    pegue o ID do deploy do Mural em  npx wrangler deployments list  (o anterior ao rollback para o 67º)."
+      if [ "$SIT" = "POS-IDA" ]; then
+        echo "    O banco já está no estado certo para essa versão, não precisa de ida."
+      else
+        echo "    Com o banco inteiro (POS-IDA) ele fica no estado certo para essa versão; se o ./ida.sh PARAR por estado inesperado, não improvise: avise o coordenador."
+      fi
       exit 1
     }
   fi
@@ -162,7 +192,7 @@ fi
 
 # 1b) Tamanho próprio dos adesivos: guarda (e CONFERE) o CSV e pede APAGAR-TAMANHOS ANTES de desfazer QUALQUER migration. Com a 991000 na frente da
 # LIFO, se o portão ficasse só antes do 990000_down um cancelamento já teria desfeito a 991000 ("nenhuma migration foi desfeita" seria falso);
-# aqui ele deixa o banco inteiro em POS-IDA. A volta do 991000 é só catálogo e rápida: a janela até o 990000_down continua de milissegundos.
+# aqui ele deixa o banco como estava (inteiro, se a situação lida era POS-IDA; senão a mensagem do cancelamento diz o estado real). A volta do 991000 é só catálogo e rápida: a janela até o 990000_down continua de segundos.
 # (Arquivo só do dono: umask 077.) A guarda usa a MESMA condição do laço abaixo: o 990000_down roda em QUALQUER estado que não seja ANTES/NEUTRO
 # (inclusive um estado parcial ou INESPERADO, que o Passo 0 em modo volta deixa passar), e as colunas largura/altura podem ter tamanhos nesse estado.
 # `tam_guarda` já trata colunas ausentes (0 = nada a guardar) e só uma coluna (PARE). Só depois de guardar E confirmar a marca TAM_GUARDA_OK vira 1.

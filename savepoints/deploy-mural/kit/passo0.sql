@@ -9,7 +9,8 @@
 --   (3) o ESTADO de cada uma das 7 migrations (ANTES | DEPOIS | NEUTRO | INESPERADO) pelo md5 vivo de cada função e pela
 --       presença de tabelas, gatilhos, policies, publicação do Realtime, colunas e CHECK; ordem e situação global. A 991000
 --       (Auditoria, só redefine `_auditoria_numjson_ok`) NÃO cria objeto algum: o estado dela é SÓ o md5 dessa função
---       (174c19ff… = ANTES, d5137cad… = DEPOIS; qualquer outro texto = INESPERADO = PARE). A busca de "extras" por nome `mural`
+--       (174c19ff… = ANTES, af1eb242… = DEPOIS; qualquer outro texto = INESPERADO = PARE, inclusive o d5137cad…, texto SUPERADO que só
+--       a cópia local e a prévia chegaram a ter: a produção nunca). A busca de "extras" por nome `mural`
 --       não a enxerga (o nome da função não tem `mural`): por isso o md5 é conferido de forma explícita;
 --   (4) o STORAGE: bucket `modelos` com as policies de INSERT e de DELETE por pasta da loja (as de produção vêm da
 --       20260612125741; policy `previa_local_*` NÃO vale) e `allowed_mime_types` nulo (o Mural sobe WebP e apaga arquivo);
@@ -361,10 +362,12 @@ BEGIN
     WHEN (v_cnt->'990000'->>'aus')::int = (v_cnt->'990000'->>'tot')::int AND v_o990 = 0 THEN 'ANTES'
     ELSE 'INESPERADO' END;
 
-  -- 991000 (Auditoria): SÓ o md5 de `_auditoria_numjson_ok(text,text)`; a ida aceita o ANTES (a da 650000) e o DEPOIS; o _down devolve o ANTES (não há NEUTRO).
+  -- 991000 (Auditoria): SÓ o md5 de `_auditoria_numjson_ok(text,text)`; ANTES = a da 650000 (o que a produção tem), DEPOIS = a desta migration; o _down devolve o ANTES (não há NEUTRO).
+  -- `d5137cad…` (texto superado, sem a "Versão" do card) NÃO é estado válido: a guarda da MIGRATION o aceita como ponto de partida só para a cópia local/prévia
+  -- (o kit roda em produção ou no ensaio, que parte de base sem o Mural); em produção ele nunca existiu: se aparecer, algo mudou o banco por fora = INESPERADO = PARE.
   v_numjson := v_m->>'public._auditoria_numjson_ok(text,text)';
   v_s991 := CASE v_numjson
-    WHEN 'd5137cad461ac8190618dfecb29cc8c9' THEN 'DEPOIS'
+    WHEN 'af1eb24268cb6096a3fa01631495b4fc' THEN 'DEPOIS'
     WHEN '174c19ff1ae94ea7658a40e10e1eac09' THEN 'ANTES'
     ELSE 'INESPERADO' END;
 
@@ -526,7 +529,7 @@ BEGIN
   IF v_s970 = 'INESPERADO' THEN RAISE INFO 'INESPERADO 970000: funcoes=% objetos=%/5', v_cnt->'970000', v_o970; END IF;
   IF v_s980 = 'INESPERADO' THEN RAISE INFO 'INESPERADO 980000: pedir=% decidir=%', coalesce(v_p, 'ausente'), coalesce(v_d, 'ausente'); END IF;
   IF v_s990 = 'INESPERADO' THEN RAISE INFO 'INESPERADO 990000: funcoes=% objetos=%/3', v_cnt->'990000', v_o990; END IF;
-  IF v_s991 = 'INESPERADO' THEN RAISE INFO 'INESPERADO 991000: _auditoria_numjson_ok md5=% (esperado 174c19ff... ANTES ou d5137cad... DEPOIS)', coalesce(v_numjson, 'ausente'); END IF;
+  IF v_s991 = 'INESPERADO' THEN RAISE INFO 'INESPERADO 991000: _auditoria_numjson_ok md5=% (esperado 174c19ff... ANTES ou af1eb242... DEPOIS)%', coalesce(v_numjson, 'ausente'), CASE WHEN v_numjson = 'd5137cad461ac8190618dfecb29cc8c9' THEN ' - d5137cad e o texto SUPERADO (so copia local/previa): nao devia existir aqui' ELSE '' END; END IF;
   IF cardinality(v_tab_extras) > 0 OR cardinality(v_fn_extras) > 0 THEN RAISE INFO 'INESPERADO objetos do Mural que o kit nao conhece: %', array_to_string(v_tab_extras || v_fn_extras, '; '); END IF;
   IF v_ordem <> 'OK' THEN RAISE INFO 'INESPERADO ordem das migrations: 940=% 950=% 960=% 970=% 980=% 990=% 991=%', v_s940, v_s950, v_s960, v_s970, v_s980, v_s990, v_s991; END IF;
   IF cardinality(v_ant_falhas) > 0 THEN RAISE INFO 'INESPERADO deploy anterior (67o) incompleto ou diferente: %', array_to_string(v_ant_falhas, '; '); END IF;
