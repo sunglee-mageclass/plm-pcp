@@ -14,8 +14,8 @@ FALTAM="$(while IFS= read -r f; do [ -f "$ROOT/$f" ] || printf '  %s\n' "$f"; do
 confere_supabase_so_esta_frente
 
 # Conferência cruzada dos md5 (32 hex) do passo0.sql — pega "editei uma migration e esqueci de regerar o passo0.sql":
-#  (a) todo md5 do passo0.sql existe nos 18 SQL do Mural OU no passo0.sql do Deploy D (o "deploy anterior");
-#  (b) todo md5 que aparece nos 18 SQL do Mural existe no passo0.sql.
+#  (a) todo md5 do passo0.sql existe nos 21 SQL do Mural OU no passo0.sql do Deploy D (o "deploy anterior");
+#  (b) todo md5 que aparece nos 21 SQL do Mural existe no passo0.sql.
 D_PASSO0="savepoints/deploy-d/kit/passo0.sql"
 [ -f "$ROOT/$D_PASSO0" ] || die "falta $D_PASSO0 (md5 do 67º que o Passo 0 do Mural confere)"
 H18="$(mktemp "${TMPDIR:-/tmp}/hex18-m.XXXXXX")"; HP0="$(mktemp "${TMPDIR:-/tmp}/hexp0-m.XXXXXX")"; HDD="$(mktemp "${TMPDIR:-/tmp}/hexd-m.XXXXXX")"

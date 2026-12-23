@@ -3,10 +3,14 @@
 -- Confere, antes de qualquer mudança:
 --   (1) o DEPLOY ANTERIOR INTEIRO (67º = Deploy D, e o 66º = Deploy C que ele herda): os md5 vivos das funções que eles
 --       trocaram, os 16 gatilhos do 910000/920000 e a 690000 LIGADA;
---   (2) as DEPENDÊNCIAS que as 6 migrations do Mural exigem nos guardas delas (tabelas, funções, colunas de `modelos`, o loop
---       genérico do `_wipe_tenant_core`, `_plan_tecido_criar_card_core` 4fc98f6c e `_auditoria_area` no texto ANTES);
---   (3) o ESTADO de cada uma das 6 migrations (ANTES | DEPOIS | NEUTRO | INESPERADO) pelo md5 vivo de cada função e pela
---       presença de tabelas, gatilhos, policies, publicação do Realtime, colunas e CHECK; ordem e situação global;
+--   (2) as DEPENDÊNCIAS que as 7 migrations do Mural exigem nos guardas delas (tabelas, funções, colunas de `modelos`, o loop
+--       genérico do `_wipe_tenant_core`, `_plan_tecido_criar_card_core` 4fc98f6c, `_auditoria_area` no texto ANTES e a
+--       `_auditoria_numjson_ok` da Auditoria);
+--   (3) o ESTADO de cada uma das 7 migrations (ANTES | DEPOIS | NEUTRO | INESPERADO) pelo md5 vivo de cada função e pela
+--       presença de tabelas, gatilhos, policies, publicação do Realtime, colunas e CHECK; ordem e situação global. A 991000
+--       (Auditoria, só redefine `_auditoria_numjson_ok`) NÃO cria objeto algum: o estado dela é SÓ o md5 dessa função
+--       (174c19ff… = ANTES, d5137cad… = DEPOIS; qualquer outro texto = INESPERADO = PARE). A busca de "extras" por nome `mural`
+--       não a enxerga (o nome da função não tem `mural`): por isso o md5 é conferido de forma explícita;
 --   (4) o STORAGE: bucket `modelos` com as policies de INSERT e de DELETE por pasta da loja (as de produção vêm da
 --       20260612125741; policy `previa_local_*` NÃO vale) e `allowed_mime_types` nulo (o Mural sobe WebP e apaga arquivo);
 --   (5) contagens informativas (usuários que já têm a seção nova, produtos comprados que já divergem do card em subcoleção).
@@ -36,9 +40,10 @@ DECLARE
   v_p text;
   v_d text;
   v_o940 int; v_o950 int; v_o960 int; v_o970 int; v_o990 int;
+  v_numjson text;
   v_tab_extras text[];
   v_fn_extras text[];
-  v_s940 text; v_s950 text; v_s960 text; v_s970 text; v_s980 text; v_s990 text;
+  v_s940 text; v_s950 text; v_s960 text; v_s970 text; v_s980 text; v_s990 text; v_s991 text;
   v_estados text[];
   v_rank int;
   v_rank_ant int := 0;
@@ -95,6 +100,7 @@ BEGIN
       -- dependências do Mural que o kit PINA por md5
       'public._plan_tecido_criar_card_core(uuid,uuid,jsonb)',
       'public._auditoria_area(text)',
+      'public._auditoria_numjson_ok(text,text)',
       -- as funções do Mural (os 2 _core compartilhados entre a 960000 e a 980000 por último)
       'public._mural_data_lancamento(uuid,uuid,text)',
       'public._mural_criar_vaga_core(uuid,uuid,text,text,uuid,text)',
@@ -192,7 +198,7 @@ BEGIN
   RAISE INFO 'RESULTADO base67_falhas %', coalesce(nullif(array_to_string(v_ant_falhas, ';'), ''), 'nenhuma');
 
   -- ════════════════════════════════════════════════════════════════════════════════════════════════════════════
-  -- (2) DEPENDÊNCIAS do Mural (o que os guardas das 6 migrations exigem; se faltar, a migration recusa — aqui é antes)
+  -- (2) DEPENDÊNCIAS do Mural (o que os guardas das 7 migrations exigem; se faltar, a migration recusa — aqui é antes)
   -- ════════════════════════════════════════════════════════════════════════════════════════════════════════════
   FOR r IN SELECT unnest(ARRAY['tenants', 'colecoes', 'colecao_subcolecoes', 'colecao_semanas', 'artigos', 'modelos', 'users', 'audit_log',
                                'plan_tecido', 'plan_tecido_subcolecoes', 'plan_tecido_linhas', 'plan_tecido_slots', 'plan_tecido_materiais',
@@ -204,7 +210,7 @@ BEGIN
   FOR r IN SELECT unnest(ARRAY['public.get_user_tenant_id()', 'public.fn_audit()', 'public._exige_modulos(text[])', 'public._seg_exige_pagina(text[])',
                                'public.user_can_edit(text)', 'public.is_tenant_admin()', 'public.is_super_admin()', 'public._tenant_modulo_ligado(uuid,text)',
                                'public._audit_acao(text,text,text,uuid,uuid,text,jsonb,boolean)', 'public._plan_tecido_criar_card_core(uuid,uuid,jsonb)',
-                               'public._wipe_tenant_core(uuid,boolean)', 'public._auditoria_area(text)']) AS s
+                               'public._wipe_tenant_core(uuid,boolean)', 'public._auditoria_area(text)', 'public._auditoria_numjson_ok(text,text)']) AS s
   LOOP
     IF to_regprocedure(r.s) IS NULL THEN v_dep_faltam := v_dep_faltam || ('funcao:' || r.s); END IF;
   END LOOP;
@@ -233,7 +239,7 @@ BEGIN
   RAISE INFO 'RESULTADO dep_auditoria_area %', v_aud_estado;
 
   -- ════════════════════════════════════════════════════════════════════════════════════════════════════════════
-  -- (3) ESTADO das 6 migrations do Mural
+  -- (3) ESTADO das 7 migrations do Mural
   -- ════════════════════════════════════════════════════════════════════════════════════════════════════════════
   -- funções PRÓPRIAS de cada migration (os 2 _core que a 980000 reescreve são tratados à parte, abaixo)
   FOR r IN SELECT k.mig,
@@ -355,6 +361,13 @@ BEGIN
     WHEN (v_cnt->'990000'->>'aus')::int = (v_cnt->'990000'->>'tot')::int AND v_o990 = 0 THEN 'ANTES'
     ELSE 'INESPERADO' END;
 
+  -- 991000 (Auditoria): SÓ o md5 de `_auditoria_numjson_ok(text,text)`; a ida aceita o ANTES (a da 650000) e o DEPOIS; o _down devolve o ANTES (não há NEUTRO).
+  v_numjson := v_m->>'public._auditoria_numjson_ok(text,text)';
+  v_s991 := CASE v_numjson
+    WHEN 'd5137cad461ac8190618dfecb29cc8c9' THEN 'DEPOIS'
+    WHEN '174c19ff1ae94ea7658a40e10e1eac09' THEN 'ANTES'
+    ELSE 'INESPERADO' END;
+
   -- nada de Mural que o kit não conhece (7ª tabela, função ou gatilho de uma frente nova = o kit está desatualizado)
   SELECT coalesce(array_agg(c.relname::text ORDER BY c.relname), ARRAY[]::text[]) INTO v_tab_extras
     FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'v', 'm', 'p', 'f', 'S') AND c.relname LIKE 'mural%'
@@ -371,12 +384,13 @@ BEGIN
   RAISE INFO 'RESULTADO m970000 %', v_s970;
   RAISE INFO 'RESULTADO m980000 %', v_s980;
   RAISE INFO 'RESULTADO m990000 %', v_s990;
+  RAISE INFO 'RESULTADO m991000 %', v_s991;
   RAISE INFO 'RESULTADO mural_tabelas %', v_mural_tabelas;
   RAISE INFO 'RESULTADO mural_realtime %', v_mural_pub;
   RAISE INFO 'RESULTADO mural_extras %', coalesce(nullif(array_to_string(v_tab_extras || v_fn_extras, ';'), ''), 'nenhum');
 
   -- ordem: depois do 1º que não está DEPOIS, nenhum DEPOIS; e NEUTRO nunca vem depois de ANTES (ranks DEPOIS=0, NEUTRO=1, ANTES=2 sem diminuir)
-  v_estados := ARRAY[v_s940, v_s950, v_s960, v_s970, v_s980, v_s990];
+  v_estados := ARRAY[v_s940, v_s950, v_s960, v_s970, v_s980, v_s990, v_s991];
   FOREACH v_est IN ARRAY v_estados LOOP
     v_rank := CASE v_est WHEN 'DEPOIS' THEN 0 WHEN 'NEUTRO' THEN 1 WHEN 'ANTES' THEN 2 ELSE NULL END;
     IF v_rank IS NULL THEN
@@ -389,11 +403,11 @@ BEGIN
 
   IF cardinality(v_tab_extras) > 0 OR cardinality(v_fn_extras) > 0 OR v_ordem <> 'OK' THEN
     v_sit := 'INESPERADO';
-  ELSIF v_s940 = 'DEPOIS' AND v_s950 = 'DEPOIS' AND v_s960 = 'DEPOIS' AND v_s970 = 'DEPOIS' AND v_s980 = 'DEPOIS' AND v_s990 = 'DEPOIS' THEN
+  ELSIF v_s940 = 'DEPOIS' AND v_s950 = 'DEPOIS' AND v_s960 = 'DEPOIS' AND v_s970 = 'DEPOIS' AND v_s980 = 'DEPOIS' AND v_s990 = 'DEPOIS' AND v_s991 = 'DEPOIS' THEN
     v_sit := 'POS-IDA';
-  ELSIF v_s940 = 'ANTES' AND v_s950 = 'ANTES' AND v_s960 = 'ANTES' AND v_s970 = 'ANTES' AND v_s980 = 'ANTES' AND v_s990 = 'ANTES' THEN
+  ELSIF v_s940 = 'ANTES' AND v_s950 = 'ANTES' AND v_s960 = 'ANTES' AND v_s970 = 'ANTES' AND v_s980 = 'ANTES' AND v_s990 = 'ANTES' AND v_s991 = 'ANTES' THEN
     v_sit := 'PRE-IDA';
-  ELSIF v_s940 = 'NEUTRO' AND v_s950 = 'NEUTRO' AND v_s960 = 'NEUTRO' AND v_s970 = 'NEUTRO' AND v_s980 = 'ANTES' AND v_s990 = 'ANTES' THEN
+  ELSIF v_s940 = 'NEUTRO' AND v_s950 = 'NEUTRO' AND v_s960 = 'NEUTRO' AND v_s970 = 'NEUTRO' AND v_s980 = 'ANTES' AND v_s990 = 'ANTES' AND v_s991 = 'ANTES' THEN
     v_sit := 'VOLTOU';
   ELSE
     v_sit := 'MEIO';
@@ -512,8 +526,9 @@ BEGIN
   IF v_s970 = 'INESPERADO' THEN RAISE INFO 'INESPERADO 970000: funcoes=% objetos=%/5', v_cnt->'970000', v_o970; END IF;
   IF v_s980 = 'INESPERADO' THEN RAISE INFO 'INESPERADO 980000: pedir=% decidir=%', coalesce(v_p, 'ausente'), coalesce(v_d, 'ausente'); END IF;
   IF v_s990 = 'INESPERADO' THEN RAISE INFO 'INESPERADO 990000: funcoes=% objetos=%/3', v_cnt->'990000', v_o990; END IF;
+  IF v_s991 = 'INESPERADO' THEN RAISE INFO 'INESPERADO 991000: _auditoria_numjson_ok md5=% (esperado 174c19ff... ANTES ou d5137cad... DEPOIS)', coalesce(v_numjson, 'ausente'); END IF;
   IF cardinality(v_tab_extras) > 0 OR cardinality(v_fn_extras) > 0 THEN RAISE INFO 'INESPERADO objetos do Mural que o kit nao conhece: %', array_to_string(v_tab_extras || v_fn_extras, '; '); END IF;
-  IF v_ordem <> 'OK' THEN RAISE INFO 'INESPERADO ordem das migrations: 940=% 950=% 960=% 970=% 980=% 990=%', v_s940, v_s950, v_s960, v_s970, v_s980, v_s990; END IF;
+  IF v_ordem <> 'OK' THEN RAISE INFO 'INESPERADO ordem das migrations: 940=% 950=% 960=% 970=% 980=% 990=% 991=%', v_s940, v_s950, v_s960, v_s970, v_s980, v_s990, v_s991; END IF;
   IF cardinality(v_ant_falhas) > 0 THEN RAISE INFO 'INESPERADO deploy anterior (67o) incompleto ou diferente: %', array_to_string(v_ant_falhas, '; '); END IF;
   IF cardinality(v_dep_faltam) > 0 THEN RAISE INFO 'INESPERADO dependencias do Mural: %', array_to_string(v_dep_faltam, '; '); END IF;
   IF v_st = 'PARE' THEN

@@ -26,12 +26,12 @@ OUT="$BKP_RAIZ/$(date +%Y%m%d-%H%M%S)"
 mkdir "$OUT" && chmod 700 "$OUT"
 falhou() { rm -f "$OUT"/* 2>/dev/null || true; rmdir "$OUT" 2>/dev/null || true; die "$1 (nada aplicado; pasta parcial removida)"; }
 
-# Funções que a ida redefine ou cria: _auditoria_area (EXISTENTE, redefinida pela 950000), _plan_tecido_criar_card_core (dependência
-# que a ida só confere) e TODAS as funções do Mural que já existirem (lista dinâmica: 'mural' no nome; vazia se o Mural ainda não entrou).
+# Funções que a ida redefine ou cria: _auditoria_area (EXISTENTE, redefinida pela 950000), _auditoria_numjson_ok (EXISTENTE, redefinida pela
+# 991000), _plan_tecido_criar_card_core (dependência que a ida só confere) e TODAS as funções do Mural que já existirem (lista dinâmica: 'mural' no nome; vazia se o Mural ainda não entrou).
 LISTA_SIGS="$(psql -X -At -v ON_ERROR_STOP=1 -c "
 SELECT string_agg(quote_literal(p.oid::regprocedure::text), ',' ORDER BY p.oid::regprocedure::text)
 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-WHERE n.nspname = 'public' AND (p.proname LIKE '%mural%' OR p.proname IN ('_auditoria_area','_plan_tecido_criar_card_core'))" )" || falhou "falhou a lista de funções"
+WHERE n.nspname = 'public' AND (p.proname LIKE '%mural%' OR p.proname IN ('_auditoria_area','_auditoria_numjson_ok','_plan_tecido_criar_card_core'))" )" || falhou "falhou a lista de funções"
 [ -n "$LISTA_SIGS" ] || falhou "nenhuma função encontrada (nem _auditoria_area): banco inesperado"
 
 echo ">>> 1/4 funções e ACLs de ANTES -> $OUT/funcoes-antes.sql e funcoes-acl-antes.txt"
@@ -43,6 +43,7 @@ psql -X -At -v ON_ERROR_STOP=1 -c "
 SELECT s || '|' || coalesce((SELECT coalesce(p.proacl::text, '(padrao)') FROM pg_proc p WHERE p.oid = to_regprocedure(s)), '(ausente)')
 FROM unnest(ARRAY[$LISTA_SIGS]) AS s ORDER BY 1" > "$OUT/funcoes-acl-antes.txt" || falhou "falhou leitura de ACLs"
 grep -q '_auditoria_area' "$OUT/funcoes-antes.sql" || falhou "_auditoria_area não foi salva"
+grep -q '_auditoria_numjson_ok' "$OUT/funcoes-antes.sql" || falhou "_auditoria_numjson_ok não foi salva"
 echo "OK $(grep -c '^CREATE OR REPLACE FUNCTION' "$OUT/funcoes-antes.sql" || true) funções salvas."
 
 echo ">>> 2/4 contagens e md5 das tabelas críticas + policies do storage -> $OUT/tabelas-antes.txt, storage-antes.txt"

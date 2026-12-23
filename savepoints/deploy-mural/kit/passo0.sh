@@ -121,5 +121,5 @@ case "$SIT" in
   PRE-IDA) echo "  => PRONTO para backup e ida (./backup.sh e depois ./ida.sh)." ;;
   VOLTOU)  echo "  => VOLTA aplicada (funções neutras; tabelas e dados do Mural ficaram): pronto para nova ida se desejado." ;;
   MEIO)    echo "  => RETOMADA: ./ida.sh aplica apenas o que NÃO está DEPOIS." ;;
-  POS-IDA) echo "  => IDA do banco concluída (6/6 DEPOIS): rode ./portao-site.sh → wrangler deploy → ./portao-site.sh --no-ar --versao <ID>." ;;
+  POS-IDA) echo "  => IDA do banco concluída ($N_MIGS/$N_MIGS DEPOIS): rode ./portao-site.sh → wrangler deploy → ./portao-site.sh --no-ar --versao <ID>." ;;
 esac

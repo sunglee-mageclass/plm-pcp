@@ -91,3 +91,7 @@ estão em `integracao-releases.md`; Importar fotos por cor (57º), em `cadastro-
 `insumos-padrao`, `integracao-tela-fonte`, `modularidade-f2-puras`, `plan-tecido-distribuicao-fonte`). **Harness/testes do 64º:** ganchos `LOSSG_TXN=1` (`lossg-helpers.ts`: `aplicaLossg(c, ate?)` aplica 400000…450000 que existam, a 450000 SÓ por
 `aplicaLossg(c,"450000")`; `voltaLossgSePreciso`), `CORVO2_TXN=1` (`corvo2-helpers.ts`) e `LACRADO_TXN=1|470000` (`lacrado-helpers.ts`: `aplicaLacrado`, `md5LacradoSucessor`); integração `loss-geral*`, `explosao-*`, `corvo-quem-pode`, `corvo-transicoes`, `lacrado-*`
 (`lacrado-corrida.test.ts` exige o DDL aplicado); Manual `manual-loss-geral.test.ts`.
+
+## Deploy do Mural (7 migrations `20261231940000…991000`; kit `savepoints/deploy-mural/kit/`; ainda NÃO no ar)
+
+Ida: `940000 → 950000 → 960000 → 970000 → 980000 → 990000 → 991000 → SITE` (banco ANTES do site). Volta LIFO: SITE → `991000_down → 990000_down → … → 940000_down`; o kit nunca roda `_down_drop`. **Desfazer a 650000 (Auditoria, 65º) exige ANTES o `991000_down` e o `950000_down`** (a `_auditoria_numjson_ok` e a `_auditoria_area` do Mural recusam o inverso da 650000). **`_down` e `_down_drop` só PAR A PAR em LIFO** (achado do ensaio): nunca "todos os `_down`, depois todos os `_down_drop`": o `980000_down_drop` recusa depois do `960000_down` e o `950000_down_drop` recusa com a 991000 viva. O estado da 991000 é dado só pelo md5 de `_auditoria_numjson_ok` (`auditoria.md`).

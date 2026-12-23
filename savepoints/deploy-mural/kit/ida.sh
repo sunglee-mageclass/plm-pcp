@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # DEPLOY DO MURAL — IDA DO BANCO (roda ANTES do site; molde endurecido do Deploy D / Deploy C / Deploy B).
-# ORDEM ÚNICA (6 migrations pré-site): 940000 → 950000 → 960000 → 970000 → 980000 → 990000.
+# ORDEM ÚNICA (7 migrations pré-site): 940000 → 950000 → 960000 → 970000 → 980000 → 990000 → 991000.
 # Cada migration pede o seu SIM; cada uma é conferida pelo Passo 0 logo depois; o que já está DEPOIS é pulado (retomável).
 # Um estado NEUTRO (depois de uma volta) é reaplicado por cima; o 970000 NÃO reaplica com o 980000 vivo (a própria migration recusa).
 # Uso: ./ida.sh [--aceito-sem-dump] [--so-passo0] [--local-copia <db>] [--sim (só em KIT_ENSAIO=1)]
@@ -43,6 +43,13 @@ ida_aviso_parada() {
   set +e
   [ "$rc" -ne 0 ] || return 0
   [ "$IDA_FASE" = "aplicando" ] || return 0
+  # N2: Ctrl-C/TERM durante a releitura NÃO pode pular a limpeza (arquivo temporário com a senha + trava do kit). O `trap 'exit 130' INT` da
+  # lib-kit, disparado AQUI DENTRO do trap de saída, sairia sem rodar a limpeza (o bash não repete o trap de EXIT): troca por handlers que
+  # limpam e saem. NÃO usar `trap '' INT`: o processo filho (passo0.sh) herdaria "ignorar" e o Ctrl-C não o pararia. A limpeza NÃO vem antes
+  # da releitura: no ensaio o arquivo temporário da URL local é um dos que ela apaga, e o passo0.sh filho precisa dele.
+  trap 'kit_limpa_pgpass; exit 130' INT; trap 'kit_limpa_pgpass; exit 143' TERM; trap 'kit_limpa_pgpass; exit 131' QUIT; trap 'kit_limpa_pgpass; exit 129' HUP
+  echo
+  echo "(relendo o estado real do banco para dizer o que já foi gravado; só leitura, pode levar alguns segundos…)"
   lido="$("$KIT/passo0.sh" --volta 2>&1)"
   if [ $? -eq 0 ] && [ -n "$(resultado "$lido" situacao)" ]; then
     for k in $ORDEM_DEPLOY; do [ "$(resultado "$lido" "m$k")" = "DEPOIS" ] && lista="$lista $k"; done
@@ -78,6 +85,7 @@ desc_mig() {
     970000) echo "Mural: resultado da troca 'já visto' (3 colunas + índice + gatilho + 3 funções) — o aviso some depois que a pessoa vê." ;;
     980000) echo "Mural: ajustes do dono na troca (lacrado não bloqueia mais; motivo obrigatório; destino sem lançamento/subcoleção) — reescreve só 2 funções." ;;
     990000) echo "Mural: TAMANHO do adesivo (colunas largura/altura + trava de valores + 2 funções)." ;;
+    991000) echo "Mural: AUDITORIA passa a mostrar posição e tamanho do adesivo e as listas das fotos de referência a quem não vê custo (redefine SÓ _auditoria_numjson_ok, 174c19ff → d5137cad; nenhum dado muda)." ;;
     *) die "desc_mig: chave desconhecida $1" ;;
   esac
 }
@@ -89,6 +97,7 @@ trava_mig() {
     970000) echo "trava curta SÓ na tabela mural_pedidos_troca (colunas novas + gatilho); lock_timeout 1,5 s; 55P03 repete" ;;
     980000) echo "só catálogo (reescreve 2 funções; sem trava de tabela)" ;;
     990000) echo "trava curta SÓ na tabela mural_adesivos (colunas novas + CHECK); lock_timeout 1,5 s; 55P03 repete" ;;
+    991000) echo "só catálogo (CREATE OR REPLACE de 1 função; sem trava de tabela; qualquer hora)" ;;
     *) die "trava_mig: chave desconhecida $1" ;;
   esac
 }

@@ -1,6 +1,6 @@
 # Mural — roteiro de verificação na prévia local (`http://localhost:5190`)
 
-> **Rascunho da Tarefa 19.** A Tarefa 20 fecha este roteiro com a prévia final (cópia local com as 6 migrations aplicadas). Itens marcados **(se já entrou)** dependem de telas que, na hora em que este kit foi montado, ainda estavam em construção: se o item não existir na prévia, anote "não existe ainda" e siga.
+> **Rascunho da Tarefa 19.** A Tarefa 20 fecha este roteiro com a prévia final (cópia local com as 7 migrations aplicadas, 940000 a 991000). Itens marcados **(se já entrou)** dependem de telas que, na hora em que este kit foi montado, ainda estavam em construção: se o item não existir na prévia, anote "não existe ainda" e siga.
 
 **Para:** o dono do produto · **Loja de exemplo:** Ave Rara · **Navegador:** Chrome, tema claro.
 

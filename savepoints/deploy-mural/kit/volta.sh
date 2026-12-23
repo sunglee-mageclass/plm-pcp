@@ -2,11 +2,12 @@
 # DEPLOY DO MURAL — VOLTA (LIFO fixa, retomável; NUNCA roda _down_drop).
 # Ordem fixa:
 #   1) VOLTAR O SITE NO CLOUDFLARE PARA O 67º (4364e4c4-fc4f-4900-a057-1832d91cbd7c)  — o site novo chama as funções do Mural
-#   2) 990000_down → 980000_down → 970000_down → 960000_down → 950000_down → 940000_down
+#   2) 991000_down → 990000_down → 980000_down → 970000_down → 960000_down → 950000_down → 940000_down
 # O que FICA depois da volta: tabelas do Mural, as linhas e as fotos; as funções viram "neutras" (recusam). Nenhum _down_drop roda.
 # O que SE PERDE (o ÚNICO dado apagado): o TAMANHO PRÓPRIO dos adesivos (990000_down apaga as colunas largura/altura; o adesivo volta
-# ao tamanho padrão). Antes disso o kit grava um CSV (id, largura, altura), CONFERE o número de linhas com o banco e só segue se o
-# dono digitar APAGAR-TAMANHOS (o "VOLTA" genérico não vale). Qualquer dúvida nessa checagem = PARE antes do 990000_down.
+# ao tamanho padrão). Antes de desfazer QUALQUER migration (inclusive a 991000, que vem primeiro na LIFO) o kit grava um CSV (id, largura,
+# altura), CONFERE o número de linhas com o banco e só segue se o dono digitar APAGAR-TAMANHOS (o "VOLTA" genérico não vale). Qualquer
+# dúvida nessa checagem = PARE antes de desfazer qualquer coisa; cancelar deixa o banco inteiro como estava (todas as migrations DEPOIS).
 # Uso: ./volta.sh [--site-voltou-no-painel] [--local-copia <nome_do_banco>] [--sim (só em KIT_ENSAIO=1)]
 set -euo pipefail
 umask 077
@@ -30,6 +31,7 @@ done
 # O caminho do CSV NÃO entra no SQL (M9): os dados saem pelo stdout (COPY … TO STDOUT) e quem grava o arquivo é o shell.
 TAM_OPCOES="-c default_transaction_read_only=on"
 TAM_N=0; TAM_CSV=""
+SITE_TXT="O SITE já voltou ao 67º (sem o Mural): o Mural fica fora do ar para as pessoas até alguém decidir."   # redefinida no passo do site
 tam_psql() { PGOPTIONS="$TAM_OPCOES" psql -X -At -v ON_ERROR_STOP=1 "$@"; }
 tam_exporta() {
   PGOPTIONS="$TAM_OPCOES" psql -X -q -v ON_ERROR_STOP=1 -c "COPY (SELECT id, largura, altura FROM public.mural_adesivos WHERE largura IS NOT NULL OR altura IS NOT NULL ORDER BY id) TO STDOUT WITH (FORMAT csv, HEADER true)" > "$1"
@@ -74,7 +76,14 @@ tam_confirma() {
     echo "   [ENSAIO --sim] confirmando automaticamente: APAGAR-TAMANHOS"
   else
     read -r -p "Digite APAGAR-TAMANHOS para apagar esses tamanhos (qualquer outra coisa cancela; NADA foi apagado até agora): " ok || ok=""
-    [ "$ok" = "APAGAR-TAMANHOS" ] || { echo "cancelado: NADA foi apagado (o 990000_down não rodou; nenhuma migration foi desfeita). O CSV ficou em $TAM_CSV."; exit 1; }
+    [ "$ok" = "APAGAR-TAMANHOS" ] || {
+      echo "cancelado: NADA foi apagado e NENHUMA migration foi desfeita (o banco segue com o Mural inteiro: todas as migrations em DEPOIS). O CSV conferido ficou em $TAM_CSV."
+      echo "  • $SITE_TXT"
+      echo "  • Para TERMINAR a volta: rode ./volta.sh de novo (ele pula o passo do site e continua dali; guarda os tamanhos de novo)."
+      echo "  • Para DESISTIR da volta: publique de novo a versão do site com o Mural (npx wrangler rollback <ID da linha 'versao_no_ar' de $BKP_RAIZ/$SITE_NO_AR_ARQ_NOME);"
+      echo "    o banco já está no estado certo para ela, não precisa de ida."
+      exit 1
+    }
   fi
   # A pessoa demorou para digitar: confere de novo, byte a byte, que ninguém mudou um tamanho nesse meio-tempo.
   novo="${TAM_CSV%.csv}.reconferencia.csv"
@@ -122,6 +131,7 @@ LOG="$BKP_RAIZ/volta-$(date +%Y%m%d-%H%M%S).log"
 # 1) Site voltar ao 67º
 if [ "$MODO_ENSAIO" = "1" ] && [ -z "${KIT_ENSAIO_VERSAO_ATIVA_ARQ:-}" ]; then
   echo "(ENSAIO local sem simulação Cloudflare: pulando conferência do site)"
+  SITE_TXT="(ENSAIO: o passo do site é pulado; em produção o SITE já teria voltado ao 67º, sem o Mural, e o Mural ficaria fora do ar até alguém decidir.)"
 elif [ "$SITE_PAINEL" = "1" ]; then
   echo; echo "Volte o site no painel Cloudflare para o 67º ($VERSAO_67)."
   if [ "$AUTO_SIM" = "0" ]; then
@@ -145,7 +155,16 @@ else
   done
 fi
 
-# 2) LIFO das 6 migrations (cada _down: sem trava de tabela, exceto 990000_down em mural_adesivos e 970000_down em mural_pedidos_troca)
+# 1b) Tamanho próprio dos adesivos: guarda (e CONFERE) o CSV e pede APAGAR-TAMANHOS ANTES de desfazer QUALQUER migration. Com a 991000 na frente da
+# LIFO, se o portão ficasse só antes do 990000_down um cancelamento já teria desfeito a 991000 ("nenhuma migration foi desfeita" seria falso);
+# aqui ele deixa o banco inteiro em POS-IDA. A volta do 991000 é só catálogo e rápida: a janela até o 990000_down continua de milissegundos.
+# (Arquivo só do dono: umask 077.) Se a 990000 já não está DEPOIS (retomada, ou nunca foi aplicada), não há o que guardar.
+if [ "$(resultado "$EST" m990000)" = "DEPOIS" ]; then
+  tam_guarda
+  if [ "$TAM_N" -gt 0 ]; then tam_confirma; fi
+fi
+
+# 2) LIFO das 7 migrations (cada _down: sem trava de tabela, exceto 990000_down em mural_adesivos e 970000_down em mural_pedidos_troca)
 for k in $CHAVES_LIFO; do
   n="$(nome_mig "$k")"
   est="$(resultado "$EST" "m$k")"
@@ -155,11 +174,6 @@ for k in $CHAVES_LIFO; do
     ANTES)  echo "── ${n}_down: pulado (esta migration não está aplicada; estado ANTES)."; continue ;;
     NEUTRO) echo "── ${n}_down: pulado (já está neutra; estado NEUTRO)."; continue ;;
   esac
-  if [ "$k" = "990000" ]; then
-    # O ÚNICO _down que perde dado: guarda (e CONFERE) o tamanho dos adesivos e pede APAGAR-TAMANHOS ANTES (arquivo só do dono: umask 077).
-    tam_guarda
-    if [ "$TAM_N" -gt 0 ]; then tam_confirma; fi
-  fi
   if [ "$k" = "980000" ]; then
     PSL="$(resultado "$EST" mural_pedidos_pendentes_sem_lancamento)"
     case "$PSL" in ""|*[!0-9]*) PSL="?" ;; esac
@@ -186,4 +200,19 @@ echo "Nota: tabelas, linhas e fotos do Mural ficaram; as funções estão neutra
 if [ -n "$TAM_CSV" ]; then
   echo "Os tamanhos próprios de $TAM_N adesivo(s) foram APAGADOS do banco (voltaram ao padrão 176×104) e estão guardados em $TAM_CSV"
   echo "(para devolvê-los depois de uma nova ida: README, 'Reaplicar os tamanhos depois de uma nova ida')."
+else
+  # N4: volta RETOMADA (o 990000_down rodou numa execução anterior): o CSV daquela execução continua na pasta; lembra onde está.
+  CSVS_ANTIGOS=""
+  for f in "$BKP_RAIZ"/mural-tamanhos-adesivos-*.csv; do
+    [ -e "$f" ] || continue
+    case "$f" in *.reconferencia.csv) continue ;; esac
+    CSVS_ANTIGOS="$CSVS_ANTIGOS
+    $f"
+  done
+  if [ -n "$CSVS_ANTIGOS" ]; then
+    echo "Tamanhos dos adesivos: esta execução não apagou tamanho nenhum, mas se uma volta ANTERIOR (retomada agora) apagou o tamanho próprio de algum adesivo, o CSV com id, largura e altura está em:$CSVS_ANTIGOS"
+    echo "(para devolvê-los depois de uma nova ida: README, 'Reaplicar os tamanhos depois de uma nova ida')."
+  else
+    echo "Tamanhos dos adesivos: nenhum CSV em $BKP_RAIZ (o kit só grava CSV quando algum adesivo tem tamanho próprio)."
+  fi
 fi

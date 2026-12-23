@@ -2,8 +2,8 @@
 # DEPLOY DO MURAL — Mural em Estilo & Engenharia (Task 19). Molde: kit do Deploy D (67º), que veio do Deploy B / Deploy C.
 # Funções comuns do kit. NÃO roda sozinho: os outros scripts fazem `. "$(dirname "$0")/lib-kit.sh"`.
 # bash 3.2 do macOS: sem declare -A, sem mapfile, sem ${x,,}, sem echo|grep sob pipefail. Tudo com umask 077.
-# ORDEM ÚNICA (6 migrations, banco ANTES do site): 940000 → 950000 → 960000 → 970000 → 980000 → 990000 → SITE.
-# VOLTA (LIFO): SITE (volta para o deploy anterior abaixo) → 990000_down → 980000_down → 970000_down → 960000_down → 950000_down → 940000_down.
+# ORDEM ÚNICA (7 migrations, banco ANTES do site): 940000 → 950000 → 960000 → 970000 → 980000 → 990000 → 991000 → SITE.
+# VOLTA (LIFO): SITE (volta para o deploy anterior abaixo) → 991000_down → 990000_down → 980000_down → 970000_down → 960000_down → 950000_down → 940000_down.
 # NUNCA roda `_down_drop` (as tabelas e os dados do Mural ficam; só as funções viram "neutras").
 umask 077
 
@@ -84,10 +84,11 @@ kit_confere_ca() {
   esac
 }
 
-# Ordem única do Deploy do Mural (6 migrations; sem chave pós-site nem backfill)
-CHAVES_IDA="940000 950000 960000 970000 980000 990000"
-CHAVES_LIFO="990000 980000 970000 960000 950000 940000"
-CHAVES_COM_DROP="940000 950000 960000 970000 980000 990000"   # todas têm _down_drop (só PINADO; o kit nunca o roda)
+# Ordem única do Deploy do Mural (7 migrations; sem chave pós-site nem backfill). A 991000 (Auditoria, Tarefa 17D) só redefine
+# `_auditoria_numjson_ok` (catálogo, sem dado): o estado dela é dado pelo md5 dessa função (174c19ff = ANTES, d5137cad = DEPOIS).
+CHAVES_IDA="940000 950000 960000 970000 980000 990000 991000"
+CHAVES_LIFO="991000 990000 980000 970000 960000 950000 940000"
+CHAVES_COM_DROP="940000 950000 960000 970000 980000 990000 991000"   # todas têm _down_drop (só PINADO; o kit nunca o roda)
 ORDEM_DEPLOY="$CHAVES_IDA"
 
 N_MIGS=$(set -- $CHAVES_IDA; echo $#)
@@ -103,6 +104,7 @@ nome_mig() {
     970000) echo "20261231970000_mural_troca_resultado_visto" ;;
     980000) echo "20261231980000_mural_troca_ajustes_dono" ;;
     990000) echo "20261231990000_mural_adesivo_tamanho" ;;
+    991000) echo "20261231991000_mural_auditoria" ;;
     *) die "chave de migration desconhecida: $1" ;;
   esac
 }
