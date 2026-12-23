@@ -97,6 +97,17 @@ export type MuralReferencia = { id: string; colecaoId: string; subcolecaoId: str
  */
 export type MuralArranjoReferencias = { colecaoId: string; subcolecaoId: string | null; ordem: string[]; escondidas: string[]; rev: number };
 
+/**
+ * A APARÊNCIA da faixa de uma coleção e do painel de uma subcoleção (Task 12C; `mural_aparencia`): cor de fundo, cor, fonte e tamanho do TÍTULO. Cada campo nulo = o padrão do sistema; as duas cores andam em par (as duas ou nenhuma).
+ * `alvo` "faixa" é o título da coleção (sem subcoleção); "painel" é o de uma subcoleção, ou do painel "Sem subcoleção" (`subcolecaoId` nulo). `rev` é a versão otimista: gravar manda a que viu (`P0409` se outra pessoa gravou no meio).
+ * A cor é `#rrggbb` minúsculo (o formato que o banco aceita); a fonte e o tamanho são as CHAVES de `FONTES_TITULO` e de `TAMANHOS_TITULO` (`@/lib/mural/aparencia`).
+ */
+export type AlvoAparencia = "faixa" | "painel";
+export type TamanhoTitulo = "P" | "M" | "G" | "GG";
+export type FonteTitulo = "outfit" | "figtree" | "playfair" | "cormorant" | "dm_serif" | "bodoni" | "bebas" | "caveat";
+export type ValoresAparencia = { corFundo: string | null; corTitulo: string | null; fonteTitulo: FonteTitulo | null; tamanhoTitulo: TamanhoTitulo | null };
+export type MuralAparencia = ValoresAparencia & { id: string; colecaoId: string; subcolecaoId: string | null; alvo: AlvoAparencia; rev: number };
+
 export type EntradaMural = {
   colecoes: MuralColecao[]; subcolecoes: MuralSubcolecao[]; cards: MuralCard[]; vagas: MuralVaga[];
   artigos: Record<string, string>; lancamentos: LancamentoOpcao[]; mostrarReprovados: boolean;

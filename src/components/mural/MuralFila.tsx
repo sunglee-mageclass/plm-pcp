@@ -26,7 +26,7 @@ export function MuralFila({ fila, mostrarDatas, onAbrirPeca, novaVaga = null }: 
   const podeNovaVaga = podeEditar && novaVaga !== null && fila.tipo === "tecido" && !!artigoId;
   return (
     <div data-mural-fila={fila.chave} className="flex flex-col gap-1">
-      <p title={fila.nome} className="truncate text-[11px] font-medium text-muted-foreground">{fila.nome}</p>
+      <p title={fila.nome} className="mural-tinta-suave truncate text-[11px] font-medium">{fila.nome}</p>
       <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${PECAS_POR_LINHA}, 5rem)` }}>
         {fila.cards.map((c) => {
           const pendente = pendentes.has(c.id);

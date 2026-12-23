@@ -30,7 +30,7 @@ function MuralGrupo({ tipo, grupo, semana, blocoChave, mostrarDatas, onAbrirPeca
     <div data-mural-grupo={tipo} className="flex flex-col gap-2">
       <p style={{ backgroundColor: TONE_BG[tom], color: TONE_FG[tom] }} className="rounded-sm px-2 py-0.5 text-[11px] font-bold tracking-wider">{titulo}</p>
       {grupo.filas.length === 0 ? (
-        <p className="px-1 text-[11px] text-muted-foreground">Sem peças</p>
+        <p className="mural-tinta-suave px-1 text-[11px]">Sem peças</p>
       ) : (
         grupo.filas.map((f) => <MuralFila key={f.chave} fila={f} mostrarDatas={mostrarDatas} onAbrirPeca={onAbrirPeca} novaVaga={lugar} />)
       )}

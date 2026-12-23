@@ -56,7 +56,8 @@ describe("mensagemMural — adesivos, fotos de referência e aparência", () => 
       expect(SQL).toContain(`RAISE EXCEPTION 'conflito_versao: ${e}' USING ERRCODE = 'P0409'`);
       const t = mensagemErro(erro("P0409", `conflito_versao: ${e}`));
       // as fotos de referência (Task 12B) têm texto próprio: a janela é refeita do estado novo; os outros usam o P0409 genérico
-      expect(t, e).toMatch(e === "mural_referencias" ? /Outra pessoa arrumou as fotos deste painel/ : /Outra pessoa salvou/);
+      // a aparência (Task 12C) também tem texto próprio: o quadro mostra a escolha na hora e quem salva só confere e salva de novo
+      expect(t, e).toMatch(e === "mural_referencias" ? /Outra pessoa arrumou as fotos deste painel/ : e === "mural_aparencia" ? /Outra pessoa mudou esta aparência/ : /Outra pessoa salvou/);
     }
   });
 

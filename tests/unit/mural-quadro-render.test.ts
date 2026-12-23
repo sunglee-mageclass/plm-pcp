@@ -123,7 +123,7 @@ beforeEach(() => {
   m.assinadas.length = 0; m.chamadasDados.length = 0; m.pref.gravacoes.length = 0; m.pref.chamadas.length = 0;
   m.pref.valor = ["id:c1"];
   Object.assign(m.colecoes, { opcoes: [COLECAO], carregando: false, erro: false, tentarDeNovo: () => {} });
-  Object.assign(m.dados, { faixas: [], entrada: null, carregando: false, erro: false, tentarDeNovo: () => {}, referencias: [], arranjos: [] });
+  Object.assign(m.dados, { faixas: [], entrada: null, carregando: false, erro: false, tentarDeNovo: () => {}, referencias: [], arranjos: [], aparencias: [] });
 });
 afterEach(() => {
   act(() => { root?.unmount(); });
@@ -1042,5 +1042,115 @@ describe("Mural — fotos de referência do painel: subidas, ordem, escondidas e
     act(() => { root!.render(createElement(QueryClientProvider, { client: qcAtual! }, createElement(MuralPage, { aba: "quadro", onAba: () => {} }))); });
     expect(Array.from(janela()!.querySelectorAll("[data-mural-ref-celula]")).map((c) => c.getAttribute("data-mural-ref-celula"))).toEqual(["loja/r1.jpg", X1]);
     expect(caminhos(areaDe("Fall 1"))).toEqual(["loja/r1.jpg", X1]);
+  });
+});
+
+// ───────────────────────── Task 12C: a aparência das faixas e dos painéis ─────────────────────────
+// Os ids precisam ter FORMATO de uuid: `cssDaAparencia` descarta o alvo cujo id não é uuid (nada vindo do banco entra no texto do `<style>` sem passar por isso).
+const U_COL = "c0a00001-0000-4000-8000-000000000001";
+const U_SUB = "50b00001-0000-4000-8000-000000000001";
+const U_SUB2 = "50b00002-0000-4000-8000-000000000002";
+const COL_U: MuralColecao = { chave: `id:${U_COL}`, id: U_COL, nome: "FALL 27", tipo: "poder_venda", semanasSoltas: [], datasSoltas: {}, anoMesCadastro: null };
+const COL_TXT_U: MuralColecao = { chave: "txt:Verão antigo", id: null, nome: "Verão antigo", tipo: null, semanasSoltas: [], datasSoltas: {}, anoMesCadastro: null };
+const SUB_U: MuralSubcolecao = { id: U_SUB, colecaoId: U_COL, nome: "Fall 1", ordem: 1, semanas: ["1"], datas: { "1": "2026-02-18" }, dataPadrao: null };
+const SUB_U2: MuralSubcolecao = { id: U_SUB2, colecaoId: U_COL, nome: "Fall 2", ordem: 2, semanas: ["1"], datas: { "1": "2026-03-18" }, dataPadrao: null };
+const cardU = (over: Partial<MuralCard> = {}) => card({ colecaoChave: `id:${U_COL}`, ...over });
+/** Uma coleção cadastrada (2 subcoleções cadastradas + peça sem subcoleção + peça de subcoleção que não existe) e uma só em texto. */
+const entradaU = () => entrada(
+  [
+    cardU({ id: "u1", subcolecao: "Fall 1" }), cardU({ id: "u2", ref: "2000", subcolecao: "Fall 2" }), cardU({ id: "u3", ref: "3000", subcolecao: null }),
+    cardU({ id: "u4", ref: "4000", subcolecao: "Fantasma" }), card({ id: "u5", ref: "5000", colecaoChave: "txt:Verão antigo", subcolecao: null }),
+  ],
+  { colecoes: [COL_U, COL_TXT_U], subcolecoes: [SUB_U, SUB_U2] },
+);
+const apU = (alvo: "faixa" | "painel", subcolecaoId: string | null, over: Record<string, unknown> = {}) => ({
+  id: `ap-${alvo}-${subcolecaoId ?? "x"}`, colecaoId: U_COL, subcolecaoId, alvo, corFundo: null, corTitulo: null, fonteTitulo: null, tamanhoTitulo: null, rev: 1, ...over,
+});
+const estilo = () => container!.querySelectorAll<HTMLStyleElement>("style[data-mural-aparencia]");
+const marcaDe = (tipo: "faixa" | "painel", chave: string) => container!.querySelector(`[data-mural-tipo="${tipo}"][data-mural-ancora="${chave}"]`);
+function abrirTudo(aparencias: unknown[] = []) {
+  m.pref.valor = [];
+  Object.assign(m.colecoes, { opcoes: [COL_U, COL_TXT_U] });
+  carregou(entradaU());
+  Object.assign(m.dados, { aparencias });
+  pagina();
+}
+
+describe("Mural — a aparência no quadro (Task 12C)", () => {
+  it("faixa e painel cadastrados levam data-mural-ap; coleção só em texto e painel de subcoleção não cadastrada NÃO levam", () => {
+    abrirTudo();
+    const ap = (el: Element | null) => el?.getAttribute("data-mural-ap") ?? null;
+    expect(ap(marcaDe("faixa", `faixa:id:${U_COL}`))).toBe(`faixa:${U_COL}`);
+    expect(ap(marcaDe("painel", `sub:${U_SUB}`))).toBe(`painel:${U_COL}:${U_SUB}`);
+    expect(ap(marcaDe("painel", `sub:${U_SUB2}`))).toBe(`painel:${U_COL}:${U_SUB2}`);
+    // o painel "Sem subcoleção" de coleção cadastrada tem o seu (subcoleção vazia); a faixa e ele têm a MESMA âncora, mas tipos diferentes
+    expect(ap(marcaDe("painel", `faixa:id:${U_COL}`))).toBe(`painel:${U_COL}:`);
+    // subcoleção que não existe na coleção: sem onde gravar
+    expect(ap(container!.querySelector('[data-mural-tipo="painel"][data-mural-ancora^="solta:"]'))).toBeNull();
+    // coleção só em texto: faixa e painel sem id
+    expect(ap(marcaDe("faixa", "faixa:txt:Verão antigo"))).toBeNull();
+    expect(ap(marcaDe("painel", "faixa:txt:Verão antigo"))).toBeNull();
+    // no total: a faixa, os 2 painéis de subcoleção cadastrada e o "Sem subcoleção" da coleção cadastrada
+    expect(container!.querySelectorAll("[data-mural-ap]")).toHaveLength(4);
+  });
+
+  it("o quadro tem UM <style data-mural-aparencia> fora do conteúdo com memo, com a regra de cada aparência lida", () => {
+    abrirTudo([apU("faixa", null, { corFundo: "#1c2742", corTitulo: "#ffffff", tamanhoTitulo: "G" }), apU("painel", U_SUB, { fonteTitulo: "bebas" })]);
+    expect(estilo()).toHaveLength(1);
+    const css = estilo()[0].textContent!;
+    expect(css).toContain(`[data-mural-ap="faixa:${U_COL}"]{--mural-faixa-fundo:#1c2742;--mural-faixa-titulo-cor:#ffffff;--mural-faixa-titulo-tam:2.5rem}`);
+    expect(css).toContain(`[data-mural-ap="painel:${U_COL}:${U_SUB}"]{--mural-painel-titulo-fonte:"Bebas Neue", Impact, sans-serif;--mural-painel-titulo-peso:400}`);
+    // fora do conteúdo que recebe o `memo` (as faixas e as peças)
+    const faixa = marcaDe("faixa", `faixa:id:${U_COL}`)!;
+    expect(estilo()[0].contains(faixa)).toBe(false);
+    expect(faixa.contains(estilo()[0])).toBe(false);
+    expect(container!.querySelector('[data-testid="mural-quadro"]')!.contains(estilo()[0])).toBe(true);
+  });
+
+  it("sem aparência gravada o <style> fica vazio e a faixa e o painel usam as classes mural-faixa-fundo / mural-painel-fundo / mural-*-titulo (e nenhuma das de cor de antes)", () => {
+    abrirTudo([]);
+    expect(estilo()).toHaveLength(1);
+    expect(estilo()[0].textContent).toBe("");
+    const faixa = marcaDe("faixa", `faixa:id:${U_COL}`)!;
+    const painel = marcaDe("painel", `sub:${U_SUB}`)!;
+    expect(faixa.classList.contains("mural-faixa-fundo")).toBe(true);
+    expect(faixa.classList.contains("bg-muted/60")).toBe(false);
+    const h2 = faixa.querySelector("h2")!;
+    expect(h2.classList.contains("mural-faixa-titulo")).toBe(true);
+    for (const velha of ["font-display", "text-3xl", "font-semibold", "text-foreground"]) expect(h2.classList.contains(velha), velha).toBe(false);
+    expect(painel.classList.contains("mural-painel-fundo")).toBe(true);
+    expect(painel.classList.contains("bg-card")).toBe(false);
+    const h3 = painel.querySelector("h3")!;
+    expect(h3.classList.contains("mural-painel-titulo")).toBe(true);
+    for (const velha of ["font-display", "text-xl", "font-medium"]) expect(h3.classList.contains(velha), velha).toBe(false);
+    // os 3 textos direto sobre o fundo do painel (mês, nome da fila, "Sem peças") leem a tinta suave
+    expect(painel.querySelector("header span")!.classList.contains("mural-tinta-suave")).toBe(true);
+    expect(painel.querySelector("[data-mural-fila] > p")!.classList.contains("mural-tinta-suave")).toBe(true);
+    expect(Array.from(painel.querySelectorAll("p")).find((p) => p.textContent === "Sem peças")!.classList.contains("mural-tinta-suave")).toBe(true);
+    for (const el of [painel.querySelector("header span"), painel.querySelector("[data-mural-fila] > p")]) expect(el!.classList.contains("text-muted-foreground")).toBe(false);
+    // a área vazia das fotos de referência: bg-muted (D41), não mais bg-muted/50
+    const vazia = painel.querySelector("[data-mural-referencias] p, p[data-mural-referencias]")!;
+    expect(vazia.classList.contains("bg-muted")).toBe(true);
+    expect(vazia.classList.contains("bg-muted/50")).toBe(false);
+  });
+
+  it("trocar a aparência (dado novo) e trocar a prévia NÃO re-renderizam nenhuma peça", async () => {
+    abrirTudo([apU("painel", U_SUB, { tamanhoTitulo: "G" })]);
+    const assinaturas = m.assinadas.length;
+    expect(assinaturas).toBeGreaterThan(0);
+    // 1) dado novo: a releitura traz outra aparência (a lista é nova; as faixas são as mesmas)
+    Object.assign(m.dados, { aparencias: [apU("painel", U_SUB, { tamanhoTitulo: "GG", rev: 2 }), apU("faixa", null, { corFundo: "#f5efe6", corTitulo: "#1a1a1a", rev: 1 })] });
+    act(() => { root!.render(createElement(QueryClientProvider, { client: qcAtual! }, createElement(MuralPage, { aba: "quadro", onAba: () => {} }))); });
+    expect(estilo()[0].textContent).toContain("--mural-painel-titulo-tam:2.125rem");
+    expect(estilo()[0].textContent).toContain("--mural-faixa-fundo:#f5efe6");
+    expect(m.assinadas.length).toBe(assinaturas);
+    // 2) prévia: abre a janela do painel e escolhe o Navy no fundo (só mexe no <style>)
+    const pincel = container!.querySelector<HTMLButtonElement>(`[data-mural-tipo="painel"][data-mural-ancora="sub:${U_SUB}"] [data-mural-pincel]`)!;
+    expect(pincel).not.toBeNull();
+    act(() => { pincel.click(); });
+    const fundo = document.querySelector<HTMLElement>('[role="group"][aria-label="Cor de fundo"]')!;
+    act(() => { fundo.querySelector<HTMLButtonElement>('button[aria-label="Navy"]')!.click(); });
+    expect(estilo()[0].textContent).toContain("--mural-painel-fundo:#1c2742");
+    expect(m.assinadas.length).toBe(assinaturas);
   });
 });

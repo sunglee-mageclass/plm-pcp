@@ -34,6 +34,8 @@
  * Fotos de referência (Parte 2, Task 12B): `buscarMural` lê `mural_referencias` (as SUBIDAS no Mural, por `criado_em` e `id`) e `mural_referencias_arranjo` (a ordem, as escondidas e o `rev` de cada painel) das coleções cadastradas do filtro,
  * paginadas, com o erro SUBINDO (sem elas o painel mostraria só as fotos dos cards, calado). Ficam FORA da `EntradaMural` como os adesivos; a única coisa que a entrada leva delas é `colecoesComFotoSolta` (as coleções com foto subida sem
  * subcoleção: o painel "Sem subcoleção" delas existe mesmo sem peça; D25).
+ * Aparência (Parte 2, Task 12C): `buscarMural` lê `mural_aparencia` das coleções cadastradas do filtro (`.in("colecao_id", ids)`, ordem por `colecao_id` e `id`, paginada) e devolve `MuralAparencia` (`aparenciaDaLinha`: linha torta SOBE; cor em
+ * minúscula). Fica FORA da `EntradaMural` (a função pura de organização não a usa); `useMuralDados` a devolve ao lado e o quadro a pinta por um `<style>` (`cssDaAparencia`), sem redesenhar as peças.
  */
 import { buscarTodas } from "@/lib/buscar-todas";
 import { comRotuloColecaoLista, rotuloColecaoDoModelo } from "@/lib/colecao-rotulo";
@@ -43,9 +45,10 @@ import {
 } from "@/lib/lancamentos-opcoes";
 import { ehReprovado } from "@/lib/reprovado";
 import { artigoTecido1DoEmbed, type ModeloTecidoEmbed } from "@/lib/tecido-principal";
+import { FONTES_TITULO, TAMANHOS_TITULO, normalizarCor } from "./aparencia";
 import {
   ADESIVO_ALTURA_MAX, ADESIVO_ALTURA_MIN, ADESIVO_LARGURA_MAX, ADESIVO_LARGURA_MIN, CORES_ADESIVO, MAX_TEXTO_ADESIVO,
-  type CorAdesivo, type EntradaMural, type MuralAdesivo, type MuralArranjoReferencias, type MuralCard, type MuralColecao, type MuralReferencia, type MuralSubcolecao, type MuralVaga, type OrigemMural,
+  type AlvoAparencia, type CorAdesivo, type EntradaMural, type FonteTitulo, type MuralAdesivo, type MuralAparencia, type MuralArranjoReferencias, type MuralCard, type MuralColecao, type MuralReferencia, type MuralSubcolecao, type MuralVaga, type OrigemMural, type TamanhoTitulo,
 } from "./tipos";
 import { pedidoDaLinha, type PedidoTroca } from "./troca";
 
@@ -77,6 +80,9 @@ export const COLUNAS_REFERENCIA = "id, colecao_id, subcolecao_id, path, enviado_
 
 /** As colunas do arranjo das fotos de um painel (`mural_referencias_arranjo`; migration 20261231950000). */
 export const COLUNAS_ARRANJO_REFERENCIAS = "colecao_id, subcolecao_id, ordem, escondidas, rev";
+
+/** As colunas da aparência de uma faixa ou de um painel (`mural_aparencia`; migration 20261231950000). O `tenant_id` e o autor não são lidos: a RLS já isola a loja e a janela não os mostra. */
+export const COLUNAS_APARENCIA = "id, colecao_id, subcolecao_id, alvo, cor_fundo, cor_titulo, fonte_titulo, tamanho_titulo, rev";
 
 /** As colunas da coleção do quadro: o ano (`anos.ano`) e o mês (`meses.ordem`, 1..12) do CADASTRO vêm por embed e só ordenam a faixa quando nenhum lançamento tem data. */
 export const SELECT_COLECOES_MURAL = "id, nome, tipo, anos(ano), meses(ordem)";
@@ -132,6 +138,8 @@ export type BrutoMural = {
   referencias: MuralReferencia[];
   /** O arranjo (ordem, escondidas, `rev`) das fotos de cada painel das coleções cadastradas do filtro (Task 12B). Cache antigo pode não ter o campo: quem lê usa `?? []`. */
   arranjos: MuralArranjoReferencias[];
+  /** A aparência (cores e letra do título) das faixas e dos painéis das coleções cadastradas do filtro (Task 12C), por coleção e id. Cache antigo pode não ter o campo: quem lê usa `?? []`. */
+  aparencias: MuralAparencia[];
 };
 
 // ───────────────────────────── utilitários ─────────────────────────────
@@ -214,6 +222,30 @@ function arranjoDaLinha(l: Record<string, unknown>): MuralArranjoReferencias {
   return { colecaoId, subcolecaoId: txt(l.subcolecao_id), ordem: caminhosDaLinha(l.ordem), escondidas: caminhosDaLinha(l.escondidas), rev };
 }
 
+/** Uma cor da aparência do banco: vazia = sem cor; `#rrggbb` (qualquer caixa) vira minúscula. Valor que não é cor LANÇA (o CHECK do banco garante; linha torta sumiria com o fundo sem ninguém saber por quê). */
+function corDaLinha(v: unknown): string | null {
+  if (v === null || v === undefined) return null;
+  const cor = typeof v === "string" ? normalizarCor(v) : null;
+  if (cor === null) throw new Error("Aparência do Mural ilegível: uma cor veio fora do formato #rrggbb.");
+  return cor;
+}
+
+/** A linha de `mural_aparencia` como `MuralAparencia`. Linha torta (sem id ou coleção, alvo desconhecido, cor, fonte ou tamanho fora da lista, versão sem sentido) LANÇA: errar o `rev` faria o Salvar sobrescrever a aparência de outra pessoa. */
+function aparenciaDaLinha(l: Record<string, unknown>): MuralAparencia {
+  const id = txt(l.id);
+  const colecaoId = txt(l.colecao_id);
+  const alvo: AlvoAparencia | null = l.alvo === "faixa" || l.alvo === "painel" ? l.alvo : null;
+  const rev = typeof l.rev === "number" || (typeof l.rev === "string" && l.rev.trim() !== "") ? Number(l.rev) : Number.NaN;
+  if (!id || !colecaoId || !alvo || !Number.isInteger(rev) || rev < 1) throw new Error("Aparência do Mural ilegível: a linha veio sem id, sem coleção, com alvo desconhecido ou com versão sem sentido.");
+  const semFonte = l.fonte_titulo === null || l.fonte_titulo === undefined;
+  const fonteTitulo: FonteTitulo | null = semFonte ? null : FONTES_TITULO.find((f) => f.chave === l.fonte_titulo)?.chave ?? null;
+  if (!semFonte && fonteTitulo === null) throw new Error("Aparência do Mural ilegível: a fonte do título veio fora da lista.");
+  const semTamanho = l.tamanho_titulo === null || l.tamanho_titulo === undefined;
+  const tamanhoTitulo: TamanhoTitulo | null = semTamanho ? null : typeof l.tamanho_titulo === "string" && Object.prototype.hasOwnProperty.call(TAMANHOS_TITULO[alvo], l.tamanho_titulo) ? (l.tamanho_titulo as TamanhoTitulo) : null;
+  if (!semTamanho && tamanhoTitulo === null) throw new Error("Aparência do Mural ilegível: o tamanho do título veio fora da lista.");
+  return { id, colecaoId, subcolecaoId: txt(l.subcolecao_id), alvo, corFundo: corDaLinha(l.cor_fundo), corTitulo: corDaLinha(l.cor_titulo), fonteTitulo, tamanhoTitulo, rev };
+}
+
 // ───────────────────────────── leitura ─────────────────────────────
 async function buscarLancamentos(cliente: ClienteMural): Promise<LancamentoOpcao[]> {
   const { data, error } = await cliente.from("lancamento_opcoes").select("id, numero, nome").order("numero");
@@ -237,11 +269,11 @@ export async function buscarMural(cliente: ClienteMural, filtro: FiltroMural): P
   const ids = unicos(filtro.colecaoIds);
   const textos = unicos(filtro.textos);
   if (ids.length === 0 && textos.length === 0) {
-    return { colecoes: [], textos: [], subcolecoes: [], semanasSoltas: [], modelos: [], artigos: [], lancamentos: [], pedidos: [], resultados: [], vagas: [], adesivos: [], referencias: [], arranjos: [] };
+    return { colecoes: [], textos: [], subcolecoes: [], semanasSoltas: [], modelos: [], artigos: [], lancamentos: [], pedidos: [], resultados: [], vagas: [], adesivos: [], referencias: [], arranjos: [], aparencias: [] };
   }
   const vazio = <T>(): Promise<T[]> => Promise.resolve([]);   // lista vazia PEDIDA (filtro sem ids/textos), nunca resposta de consulta que falhou
 
-  const [colecoes, subcolecoes, semanasSoltas, modelosPorId, modelosSoTexto, lancamentos, linhasPedidos, linhasResultados, linhasVagas, linhasAdesivos, linhasReferencias, linhasArranjos] = await Promise.all([
+  const [colecoes, subcolecoes, semanasSoltas, modelosPorId, modelosSoTexto, lancamentos, linhasPedidos, linhasResultados, linhasVagas, linhasAdesivos, linhasReferencias, linhasArranjos, linhasAparencia] = await Promise.all([
     ids.length === 0 ? vazio<LinhaColecaoMural>()
       : paginada<LinhaColecaoMural>(() => cliente.from("colecoes").select(SELECT_COLECOES_MURAL).in("id", ids).order("nome").order("id")),
     ids.length === 0 ? vazio<LinhaSubcolecaoMural>()
@@ -272,11 +304,15 @@ export async function buscarMural(cliente: ClienteMural, filtro: FiltroMural): P
       : paginada<Record<string, unknown>>(() => cliente.from("mural_referencias").select(COLUNAS_REFERENCIA).in("colecao_id", ids).order("criado_em").order("id")),
     ids.length === 0 ? vazio<Record<string, unknown>>()
       : paginada<Record<string, unknown>>(() => cliente.from("mural_referencias_arranjo").select(COLUNAS_ARRANJO_REFERENCIAS).in("colecao_id", ids).order("colecao_id").order("id")),
+    // a aparência (cores e letra do título) de cada faixa e painel das coleções cadastradas (Task 12C): ordem estável por coleção e id
+    ids.length === 0 ? vazio<Record<string, unknown>>()
+      : paginada<Record<string, unknown>>(() => cliente.from("mural_aparencia").select(COLUNAS_APARENCIA).in("colecao_id", ids).order("colecao_id").order("id")),
   ]);
   const vagas = linhasVagas.map(vagaDaLinha);
   const adesivos = linhasAdesivos.map(adesivoDaLinha);
   const referencias = linhasReferencias.map(referenciaDaLinha);
   const arranjos = linhasArranjos.map(arranjoDaLinha);
+  const aparencias = linhasAparencia.map(aparenciaDaLinha);
 
   // Coleção só em texto: o filtro é pelo RÓTULO (texto aparado), no cliente — nunca `.in("colecao", …)` no banco.
   const escolhidos = new Set(textos);
@@ -285,7 +321,7 @@ export async function buscarMural(cliente: ClienteMural, filtro: FiltroMural): P
 
   // os tecidos usados pelas peças (Tecido 1) e pelas vagas
   const artigos = await buscarArtigos(cliente, unicos([...modelos.map((m) => artigoTecido1DoEmbed(m.modelo_tecidos)), ...vagas.map((v) => v.artigoId)]).sort());
-  return { colecoes, textos, subcolecoes, semanasSoltas, modelos, artigos, lancamentos, pedidos: linhasPedidos.map(pedidoDaLinha), resultados: linhasResultados.map(pedidoDaLinha), vagas, adesivos, referencias, arranjos };
+  return { colecoes, textos, subcolecoes, semanasSoltas, modelos, artigos, lancamentos, pedidos: linhasPedidos.map(pedidoDaLinha), resultados: linhasResultados.map(pedidoDaLinha), vagas, adesivos, referencias, arranjos, aparencias };
 }
 
 /**

@@ -14,14 +14,20 @@
 // diz onde cada nota é desenhada, e a nota mais antiga fica. Mover, colar e esticar partem dessa posição DESENHADA e os vizinhos são os desenhados.
 // FOTOS DE REFERÊNCIA (Task 12B): o mapa "painel › fotos subidas + arranjo" (`escoposDeReferencias`) é montado UMA vez por leitura e vai aos painéis por contexto (`MuralReferenciasContext`: o zoom e o arrasto não os redesenham); clicar na área das fotos de um painel abre a
 // janela dele (`MuralReferenciasDialog`), cuja chave (a do painel) mora aqui, num `onAbrir` estável. A janela fica FORA da janela com zoom (um diálogo ali dentro herdaria o `transform`) e some se o painel sumir do quadro.
+// APARÊNCIA (Task 12C): as cores e a letra do título de cada faixa e painel chegam por UM `<style data-mural-aparencia>` (`MuralAparenciaEstilo`), irmão do `ConteudoDoQuadro` (que é `memo`): mudar a aparência ou a prévia só troca o texto dele e nunca
+// redesenha uma peça. O estado da janela de aparência (`aparenciaAberta`, o alvo; `previa`, o rascunho dela) mora aqui; `onAbrirAparencia` é estável e desce até o pincel de cada título (com a janela aberta ele não troca o alvo). Com a janela aberta a janela
+// do quadro leva `data-mural-aparencia-aberta` (o CSS apaga os pincéis). Se o alvo sumir do quadro (subcoleção apagada, filtro mudou) a janela fecha e a prévia é jogada fora.
 import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useIsFetching } from "@tanstack/react-query";
 import { Hand, LayoutGrid, Maximize2, Minimize2, Minus, Plus, StickyNote, WifiOff } from "lucide-react";
 import { toast } from "sonner";
 import { MuralAdesivosCamada } from "@/components/mural/MuralAdesivosCamada";
 import { MuralAdesivosContext, podeMexerNoAdesivo } from "@/components/mural/mural-adesivos-contexto";
+import { MuralAparenciaDialog } from "@/components/mural/MuralAparenciaDialog";
+import { MuralAparenciaEstilo } from "@/components/mural/MuralAparenciaEstilo";
 import { MuralFaixa } from "@/components/mural/MuralFaixa";
 import { MuralFotosLigadasContext, MuralRaizContext } from "@/components/mural/MuralFoto";
+import type { AlvoDaAparencia } from "@/components/mural/MuralPincel";
 import { cardsDoPainel, escopoDasFotos } from "@/components/mural/MuralPainel";
 import { referenciasDoPainel } from "@/components/mural/MuralReferencias";
 import { MuralReferenciasDialog } from "@/components/mural/MuralReferenciasDialog";
@@ -36,7 +42,8 @@ import { useVistaQuadro, type AdesivosDoQuadro, type PecasDoQuadro } from "@/hoo
 import { ancoraParaPonto, chaveDaAncoraDoAdesivo, lugarDoAdesivo, type Ponto } from "@/lib/mural/ancora";
 import { escoposDeReferencias } from "@/lib/mural/referencias";
 import { FOLGA_ADESIVOS, MEDIDA_ADESIVO_NOVO, acharLugarDoAdesivo, caixasDosAdesivos, limitarTamanhoPelosVizinhos, medidaDoAdesivo, posicoesDesenhadas } from "@/lib/mural/sem-sobrepor";
-import type { FaixaMural, MuralArranjoReferencias, MuralCard, MuralReferencia } from "@/lib/mural/tipos";
+import type { AparenciaDoAlvo } from "@/lib/mural/aparencia";
+import type { FaixaMural, MuralAparencia, MuralArranjoReferencias, MuralCard, MuralReferencia, ValoresAparencia } from "@/lib/mural/tipos";
 import { fotosLigadasNoZoom } from "@/lib/mural/vista";
 import { cn } from "@/lib/utils";
 
@@ -62,6 +69,10 @@ export type MuralQuadroProps = {
    */
   referencias?: readonly MuralReferencia[];
   arranjos?: readonly MuralArranjoReferencias[];
+  /**
+   * A aparência (cores e letra do título) das faixas e dos painéis (Task 12C; `useMuralDados`). Sem ela o quadro fica como sempre foi. Passe a MESMA lista enquanto a leitura não muda: ela só refaz o `<style>` do quadro, nunca as peças.
+   */
+  aparencias?: readonly MuralAparencia[];
   onTentarDeNovo: () => void;
 };
 
@@ -83,10 +94,10 @@ function BotaoTentarDeNovo({ onTentarDeNovo }: { onTentarDeNovo: () => void }) {
 type ConteudoProps = { faixas: readonly FaixaMural[]; mostrarDatas: boolean; onAbrirPeca?: (card: MuralCard) => void };
 
 /** As faixas. `memo`: o zoom e o arrasto mudam a vista dezenas de vezes por segundo e NÃO podem re-renderizar as ~300 peças (a vista é só o `transform` do pai). */
-const ConteudoDoQuadro = memo(function ConteudoDoQuadro({ faixas, mostrarDatas, onAbrirPeca }: ConteudoProps) {
+const ConteudoDoQuadro = memo(function ConteudoDoQuadro({ faixas, mostrarDatas, onAbrirPeca, onAbrirAparencia }: ConteudoProps & { onAbrirAparencia?: (alvo: AlvoDaAparencia) => void }) {
   return (
     <div className="flex w-max items-start gap-8">
-      {faixas.map((f) => <MuralFaixa key={f.chave} faixa={f} mostrarDatas={mostrarDatas} onAbrirPeca={onAbrirPeca} />)}
+      {faixas.map((f) => <MuralFaixa key={f.chave} faixa={f} mostrarDatas={mostrarDatas} onAbrirPeca={onAbrirPeca} onAbrirAparencia={onAbrirAparencia} />)}
     </div>
   );
 });
@@ -182,10 +193,41 @@ const MOTIVO_COLAR = {
 const SEM_REFERENCIAS: readonly MuralReferencia[] = [];
 const SEM_ARRANJOS: readonly MuralArranjoReferencias[] = [];
 const SEM_DOCARD: ReturnType<typeof referenciasDoPainel> = [];
+/** A MESMA lista vazia de antes de a leitura trazer a aparência. */
+const SEM_APARENCIAS: readonly MuralAparencia[] = [];
+
+/** O nome atual do alvo da janela de aparência no quadro de AGORA, ou `null` se ele não está mais lá (a faixa/painel sumiu, ou o painel virou "subcoleção não cadastrada", que não tem onde gravar). */
+function nomeDoAlvoNoQuadro(faixas: readonly FaixaMural[], a: AlvoDaAparencia): string | null {
+  for (const f of faixas) {
+    if (f.colecaoId !== a.colecaoId) continue;
+    if (a.alvo === "faixa") return f.nome;
+    const p = f.paineis.find((x) => x.tipo !== "nao_cadastrada" && x.subcolecaoId === a.subcolecaoId);
+    if (p) return p.nome;
+  }
+  return null;
+}
 
 /** O quadro pronto, com zoom e arrastar. Componente próprio (e com `key={chavePref}` em quem o usa) para o hook só existir com a janela montada e a vista recomeçar ao trocar de coleção. */
-function QuadroComZoom({ faixas, mostrarDatas, onAbrirPeca, chavePref, selecionadaId, pecas, referencias, arranjos }: ConteudoProps & { chavePref: string; selecionadaId?: string | null; pecas?: PecasDoQuadro; referencias?: readonly MuralReferencia[]; arranjos?: readonly MuralArranjoReferencias[] }) {
+function QuadroComZoom({ faixas, mostrarDatas, onAbrirPeca, chavePref, selecionadaId, pecas, referencias, arranjos, aparencias }: ConteudoProps & { chavePref: string; selecionadaId?: string | null; pecas?: PecasDoQuadro; referencias?: readonly MuralReferencia[]; arranjos?: readonly MuralArranjoReferencias[]; aparencias?: readonly MuralAparencia[] }) {
   const adesivos = useContext(MuralAdesivosContext);
+  // A aparência: o alvo da janela aberta (um por vez; clicar em outro pincel com ela aberta não troca o alvo nem joga fora o rascunho) e a PRÉVIA (o rascunho dela), que o `<style>` aplica por cima da gravada. Fechar tira as duas.
+  const listaDeAparencias = aparencias ?? SEM_APARENCIAS;
+  const [aparenciaAberta, setAparenciaAberta] = useState<AlvoDaAparencia | null>(null);
+  const [previa, setPrevia] = useState<ValoresAparencia | null>(null);
+  const abrirAparencia = useCallback((alvo: AlvoDaAparencia) => setAparenciaAberta((atual) => atual ?? alvo), []);
+  const fecharAparencia = useCallback(() => { setAparenciaAberta(null); setPrevia(null); }, []);
+  // o alvo da janela vem SEMPRE do quadro de agora; se ele sumir, a janela fecha e a prévia vai embora (o painel que voltar depois não herda uma prévia velha)
+  const tituloDaAparencia = useMemo(() => (aparenciaAberta ? nomeDoAlvoNoQuadro(faixas, aparenciaAberta) : null), [aparenciaAberta, faixas]);
+  useEffect(() => { if (aparenciaAberta && tituloDaAparencia === null) fecharAparencia(); }, [aparenciaAberta, tituloDaAparencia, fecharAparencia]);
+  const aparenciaDaJanela = aparenciaAberta && tituloDaAparencia !== null ? aparenciaAberta : null;
+  const salvaDaJanela = useMemo(
+    () => (aparenciaDaJanela ? listaDeAparencias.find((a) => a.alvo === aparenciaDaJanela.alvo && a.colecaoId === aparenciaDaJanela.colecaoId && a.subcolecaoId === aparenciaDaJanela.subcolecaoId) ?? null : null),
+    [aparenciaDaJanela, listaDeAparencias],
+  );
+  const previaDoAlvo = useMemo<AparenciaDoAlvo | null>(
+    () => (aparenciaDaJanela && previa ? { ...previa, alvo: aparenciaDaJanela.alvo, colecaoId: aparenciaDaJanela.colecaoId, subcolecaoId: aparenciaDaJanela.subcolecaoId } : null),
+    [aparenciaDaJanela, previa],
+  );
   // As fotos de referência: o mapa por painel (uma vez por leitura) e a chave do painel cuja janela está aberta. `abrirReferencias` é ESTÁVEL: o contexto só muda quando a leitura das fotos muda.
   const escopos = useMemo(() => escoposDeReferencias(referencias ?? SEM_REFERENCIAS, arranjos ?? SEM_ARRANJOS), [referencias, arranjos]);
   const [painelAberto, setPainelAberto] = useState<string | null>(null);
@@ -295,6 +337,7 @@ function QuadroComZoom({ faixas, mostrarDatas, onAbrirPeca, chavePref, seleciona
         role="region"
         aria-label="Quadro do Mural"
         data-testid="mural-quadro"
+        data-mural-aparencia-aberta={aparenciaDaJanela ? "" : undefined}
         className={cn(
           "relative touch-none select-none overflow-clip bg-muted/30 [-webkit-touch-callout:none]",
           cheia ? "h-full" : "h-[75vh] min-h-[24rem] rounded-lg border",
@@ -305,8 +348,10 @@ function QuadroComZoom({ faixas, mostrarDatas, onAbrirPeca, chavePref, seleciona
           <MuralFotosLigadasContext.Provider value={fotosLigadas}>
             <div ref={conteudoRef} data-testid="mural-conteudo" className="absolute left-0 top-0 w-max p-4">
               <MuralReferenciasContext.Provider value={referenciasNoQuadro}>
-                <ConteudoDoQuadro faixas={faixas} mostrarDatas={mostrarDatas} onAbrirPeca={onAbrirPeca} />
+                <ConteudoDoQuadro faixas={faixas} mostrarDatas={mostrarDatas} onAbrirPeca={onAbrirPeca} onAbrirAparencia={abrirAparencia} />
               </MuralReferenciasContext.Provider>
+              {/* a aparência de cada faixa e painel: UM `<style>`, irmão do conteúdo com `memo` (nenhuma peça se redesenha quando ele muda) */}
+              <MuralAparenciaEstilo aparencias={listaDeAparencias} previa={previaDoAlvo} />
               <MuralAdesivosCamada
                 adesivos={adesivos.lista}
                 retangulos={retangulos}
@@ -353,11 +398,24 @@ function QuadroComZoom({ faixas, mostrarDatas, onAbrirPeca, chavePref, seleciona
           onFechar={fecharReferencias}
         />
       )}
+      {/* a janela de aparência: irmã da janela com zoom (fora do quadro que recebe o `transform`), sem película; só existe aberta, então cada abertura nasce com a aparência de agora */}
+      {aparenciaDaJanela && tituloDaAparencia !== null && (
+        <MuralAparenciaDialog
+          key={`${aparenciaDaJanela.alvo}:${aparenciaDaJanela.colecaoId}:${aparenciaDaJanela.subcolecaoId ?? ""}`}
+          alvo={aparenciaDaJanela.alvo}
+          colecaoId={aparenciaDaJanela.colecaoId}
+          subcolecaoId={aparenciaDaJanela.subcolecaoId}
+          titulo={tituloDaAparencia}
+          salva={salvaDaJanela}
+          onPrevia={setPrevia}
+          onFechar={fecharAparencia}
+        />
+      )}
     </div>
   );
 }
 
-export function MuralQuadro({ estado, faixas, mostrarDatas, chavePref, onAbrirPeca, pecas, selecionadaId, referencias, arranjos, onTentarDeNovo }: MuralQuadroProps) {
+export function MuralQuadro({ estado, faixas, mostrarDatas, chavePref, onAbrirPeca, pecas, selecionadaId, referencias, arranjos, aparencias, onTentarDeNovo }: MuralQuadroProps) {
   if (estado === "convite") {
     // "convite" = a loja não tem coleção nenhuma (com o filtro vazio o quadro mostra TODAS; ele nunca pede para escolher)
     return (
@@ -393,5 +451,5 @@ export function MuralQuadro({ estado, faixas, mostrarDatas, chavePref, onAbrirPe
   if (faixas.length === 0) {
     return <EmptyState icon={LayoutGrid} title="Nada para mostrar" description="As coleções escolhidas não têm subcoleção nem peça." className="min-h-[40vh]" />;
   }
-  return <QuadroComZoom key={chavePref} faixas={faixas} mostrarDatas={mostrarDatas} onAbrirPeca={onAbrirPeca} chavePref={chavePref} selecionadaId={selecionadaId} pecas={pecas} referencias={referencias} arranjos={arranjos} />;
+  return <QuadroComZoom key={chavePref} faixas={faixas} mostrarDatas={mostrarDatas} onAbrirPeca={onAbrirPeca} chavePref={chavePref} selecionadaId={selecionadaId} pecas={pecas} referencias={referencias} arranjos={arranjos} aparencias={aparencias} />;
 }

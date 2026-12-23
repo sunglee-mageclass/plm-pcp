@@ -175,3 +175,40 @@ describe("mensagemMural — vagas (Task 10)", () => {
     }
   });
 });
+
+describe("mensagemMural — a aparência das coleções e subcoleções (Task 12C)", () => {
+  const CONFLITO = "Outra pessoa mudou esta aparência agora há pouco. Confira no quadro e salve de novo.";
+  const COR = "Cor inválida. Escolha uma cor da paleta ou use o formato #rrggbb.";
+  const LETRA = "Opção de letra inválida. Atualize a página e tente de novo.";
+  const SUMIU = "Esta coleção ou subcoleção não existe mais. Atualize o Mural.";
+  const GERAL = "Não foi possível gravar a aparência. Atualize o Mural e tente de novo.";
+
+  it("o conflito de versão (P0409 `conflito_versao: mural_aparencia`) tem texto próprio, só no P0409", () => {
+    expect(mensagemMural("P0409", "conflito_versao: mural_aparencia")).toBe(CONFLITO);
+    expect(mensagemErro(erro("P0409", "conflito_versao: mural_aparencia"))).toBe(CONFLITO);
+    expect(mensagemMural("P0001", "conflito_versao: mural_aparencia")).toBeNull();
+    expect(mensagemMural("P0409", "conflito_versao: mural_adesivo")).toBeNull();   // o dos adesivos segue no genérico
+    expect(mensagemMural("P0409", "conflito_versao: mural_aparencias")).toBeNull();   // outro nome: não é o mesmo código
+  });
+
+  it("`mural_aparencia_invalida` tem uma frase por motivo (cor, letra, lugar que sumiu, vazia) e uma geral para motivo novo ou ausente", () => {
+    for (const d of ["cor_fundo", "cor_titulo", "cores"]) expect(mensagemErro(erro("P0001", `mural_aparencia_invalida: ${d}`)), d).toBe(COR);
+    for (const d of ["fonte", "tamanho"]) expect(mensagemErro(erro("P0001", `mural_aparencia_invalida: ${d}`)), d).toBe(LETRA);
+    for (const d of ["colecao", "subcolecao", "alvo"]) expect(mensagemErro(erro("P0001", `mural_aparencia_invalida: ${d}`)), d).toBe(SUMIU);
+    expect(mensagemErro(erro("P0001", "mural_aparencia_invalida: vazia"))).toBe(GERAL);
+    expect(mensagemMural("P0001", "mural_aparencia_invalida: coisa_nova")).toBe(GERAL);
+    expect(mensagemMural("P0001", "mural_aparencia_invalida")).toBe(GERAL);
+  });
+
+  it("`mural_aparencia_duplicada` (duas pessoas criaram a 1ª aparência do mesmo alvo ao mesmo tempo) usa a frase geral", () => {
+    expect(mensagemErro(erro("P0001", "mural_aparencia_duplicada"))).toBe(GERAL);
+    expect(mensagemMural("42501", "mural_aparencia_duplicada")).toBeNull();
+  });
+
+  it("nenhum dos textos devolve o código cru, todos em PT-BR", () => {
+    for (const t of [CONFLITO, COR, LETRA, SUMIU, GERAL]) {
+      expect(t).not.toContain("mural_");
+      expect(t).toMatch(/[ãáâéêíóôõúç]|\s/);
+    }
+  });
+});

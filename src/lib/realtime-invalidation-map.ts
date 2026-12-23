@@ -86,6 +86,8 @@ export const REALTIME_INVALIDATION_TABLES = [
   // Mural em Estilo & Engenharia (Parte 2, Task 12B) — as fotos de referência subidas no Mural e o arranjo delas (ordem, escondidas, versão): salvar a janela das fotos (outra pessoa) refaz o quadro ao vivo.
   "mural_referencias",
   "mural_referencias_arranjo",
+  // Mural em Estilo & Engenharia (Parte 2, Task 12C) — a aparência (cores e letra do título) das faixas e dos painéis: salvar ou voltar ao padrão (outra pessoa) refaz o quadro ao vivo.
+  "mural_aparencia",
 ] as const;
 
 export type RealtimeTable = (typeof REALTIME_INVALIDATION_TABLES)[number];
@@ -124,6 +126,7 @@ export const BUSINESS_TABLES = [
   "mural_adesivos",
   "mural_referencias",
   "mural_referencias_arranjo",
+  "mural_aparencia",
 ] as const;
 export type BusinessTable = (typeof BUSINESS_TABLES)[number];
 type TaxonomyTable = Exclude<RealtimeTable, "tenant_config" | BusinessTable>;
@@ -261,6 +264,8 @@ export const BUSINESS_KEY_TOKENS: Record<BusinessTable, readonly string[]> = {
   // "mural-dados": o quadro lê as fotos de referência SUBIDAS e o arranjo de cada painel (a ordem, as escondidas e o `rev`); subir, excluir, reordenar ou esconder (outra aba/pessoa) refaz o quadro ao vivo. Com a janela das fotos aberta e sem mudança, ela se refaz do dado novo.
   mural_referencias: ["mural-dados"],
   mural_referencias_arranjo: ["mural-dados"],
+  // "mural-dados": o quadro lê a aparência de cada faixa e painel (cores, fonte, tamanho e o `rev`); salvar ou voltar ao padrão (outra aba/pessoa) refaz o quadro ao vivo. Com a janela de aparência aberta e sem mudança, ela se refaz do dado novo.
+  mural_aparencia: ["mural-dados"],
   producao_terceirizados: ["producao-terc-list", "producao-terc-mo-resumo"],
   // Lançamentos também depende do CQ (prontos-para-lançar) → invalida seus cards quando o CQ muda.
   controle_qualidade: ["producao-cq-list", "lancamentos-cards"],
