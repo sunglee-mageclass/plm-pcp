@@ -26,10 +26,9 @@ import type { Client } from "pg";
 import { randomUUID } from "node:crypto";
 import { hasDb, ehBancoLocal, withTx, TENANT_TESTE } from "./db";
 import { destinoDaCorrida, conecta, entra, sai, dispara, esperaBloqueio, pidDe, type Res } from "./lacrado-corrida-helpers";
-import { aplicaMural, muralViva, chama, sucesso } from "./mural-helpers";
+import { aplicaMural, muralViva, concedeMural, chama, sucesso } from "./mural-helpers";
 
 const T = TENANT_TESTE;
-const SECAO = "criacao_planejamento:aprovar_troca_lancamento";
 const SQL = {
   pedir: `SELECT public.mural_pedir_troca($1::uuid, $2::uuid, $3::uuid, $4::text, $5::text) AS r`,
   cancelar: `SELECT public.mural_cancelar_troca($1::uuid) AS r`,
@@ -82,12 +81,13 @@ class Cena {
       this.modulosAntes = { tinha: tc.modules !== null, valor: tc.modules };
       await c.query(`UPDATE public.tenant_config SET modules = coalesce(modules, '{}'::jsonb) || '{"criacao": true}'::jsonb WHERE tenant_id = $1`, [T]);
     }
-    const paginas: Record<string, string[]> = { ed: ["criacao_planejamento", "criacao_plan_tecido"], ed2: ["criacao_planejamento", "criacao_plan_tecido"], ap: [SECAO] };
     for (const [k, id] of Object.entries(this.u)) {
       await c.query(`INSERT INTO auth.users (id, email) VALUES ($1, $2)`, [id, `${id}@mcorrida.teste`]);
       this.r.users.push(id);
       await c.query(`INSERT INTO public.users (id, tenant_id, email, nome, role) VALUES ($1, $2, $3, $4, 'user')`, [id, T, `${id}@mcorrida.teste`, `${this.marca} ${k}`]);
-      for (const p of paginas[k]) await c.query(`INSERT INTO public.user_permissions (user_id, tenant_id, pagina, pode_ver, pode_editar) VALUES ($1, $2, $3, true, true)`, [id, T, p]);
+      // as chaves novas E as antigas do Mural (vale antes e depois da 992000): ed/ed2 editam (e movem a peca) e tem o Plan. Tecido; ap SO aprova (NAO edita o Planejamento nem move peca)
+      await concedeMural(c, id, T, k === "ap" ? "aprovador" : "editorCompleto");
+      if (k !== "ap") await c.query(`INSERT INTO public.user_permissions (user_id, tenant_id, pagina, pode_ver, pode_editar) VALUES ($1, $2, 'criacao_plan_tecido', true, true)`, [id, T]);
     }
     const col = await c.query(`INSERT INTO public.colecoes (tenant_id, nome, tipo) VALUES ($1, $2, 'poder_venda') RETURNING id`, [T, `${this.marca} colecao`]);
     this.colecao = col.rows[0].id as string;

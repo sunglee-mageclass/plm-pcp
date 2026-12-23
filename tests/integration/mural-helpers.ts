@@ -180,12 +180,12 @@ export function sucesso<T = any>(r: Res): T {
 // ───────────────────────────────────────────── a cena ─────────────────────────────────────────────
 /** Ids fixos dos usuarios da cena (faixa 0b0b0b0b-…-0000009400xx; nao colidem com os de outros testes). */
 export const USR = {
-  editor: "0b0b0b0b-0000-4000-8000-000000940001", // Planejamento + Plan. Tecido (editar)
+  editor: "0b0b0b0b-0000-4000-8000-000000940001", // perfil `editorCompleto` (Mural + Planejamento, editar) + Plan. Tecido (editar); NAO aprova troca
   editor2: "0b0b0b0b-0000-4000-8000-000000940002", // idem, outra pessoa
-  leitor: "0b0b0b0b-0000-4000-8000-000000940003", // Planejamento so VER
+  leitor: "0b0b0b0b-0000-4000-8000-000000940003", // perfil `leitor` (Mural e Planejamento so VER)
   admin: "0b0b0b0b-0000-4000-8000-000000940004", // tenant_admin
-  semPlano: "0b0b0b0b-0000-4000-8000-000000940005", // Planejamento (editar) SEM Plan. Tecido
-  outraLoja: "0b0b0b0b-0000-4000-8000-000000940006", // tudo, mas em OUTRA loja
+  semPlano: "0b0b0b0b-0000-4000-8000-000000940005", // `editorCompleto` SEM Plan. Tecido
+  outraLoja: "0b0b0b0b-0000-4000-8000-000000940006", // `editorCompleto` + Plan. Tecido, mas em OUTRA loja
 } as const;
 
 export type CenaMural = {
@@ -218,10 +218,73 @@ export type CenaMural = {
   outraLoja: string;
 };
 
+// ───────────────────────────────────────────── as permissões do Mural (as chaves novas E as antigas) ─────────────────────────────────────────────
+/**
+ * As chaves da permissão PRÓPRIA do Mural (migration 992000; plano `2026-12-23-mural-permissoes`): a página `criacao_mural` (Ver/Editar) e as 6 seções `soEdicao`.
+ * Antes da 992000 o banco NÃO lê nenhuma delas (as RPCs do Mural olham `criacao_planejamento`); depois, lê só elas (mais o Ver do Mural e a BASE do Planejamento/Desenvolvimento).
+ */
+export const CHAVES_MURAL = {
+  pagina: "criacao_mural",
+  mover: "criacao_mural:mover_lancamento",
+  aprovar: "criacao_mural:aprovar_troca_lancamento",
+  vagas: "criacao_mural:vagas",
+  adesivos: "criacao_mural:adesivos",
+  referencias: "criacao_mural:referencias",
+  aparencia: "criacao_mural:aparencia",
+} as const;
+/** A seção ANTIGA de aprovar a troca (a que o 68º lê). Fica concedida junto da nova: as suítes passam nos dois estados do banco. */
+export const CHAVE_APROVAR_ANTIGA = "criacao_planejamento:aprovar_troca_lancamento";
+
+/**
+ * Os perfis das cenas (cada um vale nos DOIS estados do banco, antes e depois da 992000):
+ *   • `editorCompleto` = Ver+Editar do Mural, as 5 opções que NÃO são aprovar (mover, vagas, adesivos, fotos, aparência) e Ver+Editar do Planejamento (a BASE; é a do 68º);
+ *   • `leitor`         = só VER o Mural e só VER o Planejamento (não faz nenhuma ação);
+ *   • `aprovador`      = só VER o Mural + a opção de aprovar (a nova e a antiga); NÃO edita o Planejamento nem move peça.
+ */
+export type PerfilMural = "editorCompleto" | "leitor" | "aprovador";
+
+const PERFIS: Record<PerfilMural, ReadonlyArray<readonly [pagina: string, ver: boolean, editar: boolean]>> = {
+  editorCompleto: [
+    [CHAVES_MURAL.pagina, true, true],
+    [CHAVES_MURAL.mover, true, true],
+    [CHAVES_MURAL.vagas, true, true],
+    [CHAVES_MURAL.adesivos, true, true],
+    [CHAVES_MURAL.referencias, true, true],
+    [CHAVES_MURAL.aparencia, true, true],
+    ["criacao_planejamento", true, true],
+  ],
+  leitor: [
+    [CHAVES_MURAL.pagina, true, false],
+    ["criacao_planejamento", true, false],
+  ],
+  aprovador: [
+    [CHAVES_MURAL.pagina, true, false],
+    [CHAVES_MURAL.aprovar, true, true],
+    [CHAVE_APROVAR_ANTIGA, true, true],
+  ],
+};
+
+/**
+ * Concede um perfil a uma pessoa NA txn/conexão do chamador: INSERT puro (sem `semJwt`, sem transação própria: serve também às conexões em autocommit das corridas).
+ * ADITIVO: se a linha já existe (UNIQUE `user_id, pagina`), o Ver e o Editar só SOBEM (OR), nunca descem; então os perfis se combinam em qualquer ordem
+ * (quem edita e aprova = `editorCompleto` + `aprovador`: o Editar do Mural de um não é apagado pelo Ver-só do outro). Para tirar permissão, apague a linha antes.
+ */
+export async function concedeMural(c: Client, userId: string, tenantId: string, perfil: PerfilMural): Promise<void> {
+  for (const [pagina, ver, editar] of PERFIS[perfil]) {
+    await c.query(
+      `INSERT INTO public.user_permissions (user_id, tenant_id, pagina, pode_ver, pode_editar) VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT (user_id, pagina) DO UPDATE
+         SET pode_ver = coalesce(public.user_permissions.pode_ver, false) OR excluded.pode_ver,
+             pode_editar = coalesce(public.user_permissions.pode_editar, false) OR excluded.pode_editar`,
+      [userId, tenantId, pagina, ver, editar],
+    );
+  }
+}
+
 let seq = 0;
 /**
  * Semeia a cena do Mural na txn do teste (SEM JWT, como migration/psql): modulos criacao+otb ligados na Loja Teste, 6 usuarios COMUNS (so o `admin` e tenant_admin),
- * colecoes, subcolecoes, tecido e cards. Nada vai ao banco de verdade: o `withTx` faz ROLLBACK.
+ * colecoes, subcolecoes, tecido e cards. As permissoes saem de `concedeMural` (chaves novas E antigas do Mural). Nada vai ao banco de verdade: o `withTx` faz ROLLBACK.
  */
 export async function semeiaMural(c: Client): Promise<CenaMural> {
   return semJwt(c, async () => {
@@ -253,10 +316,10 @@ export async function semeiaMural(c: Client): Promise<CenaMural> {
     await c.query(`INSERT INTO public.user_roles (user_id, role) VALUES ($1, 'tenant_admin'::app_role) ON CONFLICT DO NOTHING`, [USR.admin]);
     const perm = (u: string, tenant: string, pagina: string, ver: boolean, edt: boolean) =>
       c.query(`INSERT INTO public.user_permissions (user_id, tenant_id, pagina, pode_ver, pode_editar) VALUES ($1,$2,$3,$4,$5)`, [u, tenant, pagina, ver, edt]);
-    for (const u of [USR.editor, USR.editor2, USR.semPlano]) await perm(u, T, "criacao_planejamento", true, true);
+    for (const u of [USR.editor, USR.editor2, USR.semPlano]) await concedeMural(c, u, T, "editorCompleto");
     for (const u of [USR.editor, USR.editor2]) await perm(u, T, "criacao_plan_tecido", true, true);
-    await perm(USR.leitor, T, "criacao_planejamento", true, false);
-    await perm(USR.outraLoja, outraLojaId, "criacao_planejamento", true, true);
+    await concedeMural(c, USR.leitor, T, "leitor");
+    await concedeMural(c, USR.outraLoja, outraLojaId, "editorCompleto");
     await perm(USR.outraLoja, outraLojaId, "criacao_plan_tecido", true, true);
 
     // coleção Poder de Venda com as subcoleções A (datas por lançamento) e B (só a data da subcoleção)

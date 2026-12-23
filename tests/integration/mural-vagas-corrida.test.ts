@@ -22,10 +22,9 @@ import type { Client } from "pg";
 import { randomUUID } from "node:crypto";
 import { hasDb, ehBancoLocal, withTx, TENANT_TESTE } from "./db";
 import { destinoDaCorrida, conecta, entra, sai, dispara, esperaBloqueio, pidDe, type Res } from "./lacrado-corrida-helpers";
-import { aplicaMural, muralViva, chama, sucesso } from "./mural-helpers";
+import { aplicaMural, muralViva, concedeMural, chama, sucesso } from "./mural-helpers";
 
 const T = TENANT_TESTE;
-const PAGINAS = ["criacao_planejamento", "criacao_plan_tecido"];
 const SQL = {
   criar: `SELECT public.mural_criar_vaga($1::uuid, $2::uuid, $3::text, $4::text, $5::uuid, $6::text) AS r`,
   virar: `SELECT public.mural_vaga_virar_card($1::uuid, $2::uuid) AS r`,
@@ -84,7 +83,8 @@ class Cena {
       await c.query(`INSERT INTO auth.users (id, email) VALUES ($1, $2)`, [id, `${id}@mcorrida.teste`]);
       this.r.users.push(id);
       await c.query(`INSERT INTO public.users (id, tenant_id, email, nome, role) VALUES ($1, $2, $3, $4, 'user')`, [id, T, `${id}@mcorrida.teste`, `${this.marca} ${k}`]);
-      for (const p of PAGINAS) await c.query(`INSERT INTO public.user_permissions (user_id, tenant_id, pagina, pode_ver, pode_editar) VALUES ($1, $2, $3, true, true)`, [id, T, p]);
+      await concedeMural(c, id, T, "editorCompleto"); // as chaves novas E as antigas do Mural (vale antes e depois da 992000)
+      await c.query(`INSERT INTO public.user_permissions (user_id, tenant_id, pagina, pode_ver, pode_editar) VALUES ($1, $2, 'criacao_plan_tecido', true, true)`, [id, T]);
     }
     this.colecao = await this.id(c, `INSERT INTO public.colecoes (tenant_id, nome, tipo) VALUES ($1, $2, 'poder_venda') RETURNING id`, [T, `${this.marca} colecao`], "colecoes");
     this.sub = await this.id(

@@ -10,13 +10,12 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { hasDb, ehBancoLocal, withTx, um, semJwt, TENANT_TESTE } from "./db";
 import { aplicarArquivo } from "./mig-txn";
-import { MURAL_ARQ, aplicaMural, semeiaMural, chama, erro, sucesso, type CenaMural, type Res } from "./mural-helpers";
+import { MURAL_ARQ, aplicaMural, semeiaMural, concedeMural, chama, erro, sucesso, type CenaMural, type Res } from "./mural-helpers";
 import { ARQ_980, PEDIR_CORE, DECIDIR_CORE, MD5_960, MD5_980, md5Funcao, viva980, aplica980, volta980SePreciso } from "./mural-ajustes-helpers";
 
 const RODA = hasDb && ehBancoLocal();
 const RAIZ = fileURLToPath(new URL("../../", import.meta.url));
 const T = TENANT_TESTE;
-const SECAO = "criacao_planejamento:aprovar_troca_lancamento";
 const M960 = MURAL_ARQ["960000"];
 const M970 = MURAL_ARQ["970000"];
 const MOTIVO = "motivo do teste";
@@ -44,11 +43,10 @@ async function cena(fn: (c: Client, k: K) => Promise<void>): Promise<void> {
         );
         await c.query(`DELETE FROM public.user_permissions WHERE user_id = $1`, [uid]);
       }
-      const perm = (u: string, tenant: string, pagina: string) =>
-        c.query(`INSERT INTO public.user_permissions (user_id, tenant_id, pagina, pode_ver, pode_editar) VALUES ($1, $2, $3, true, true)`, [u, tenant, pagina]);
-      await perm(U.aprova, T, SECAO);
-      await perm(U.editaAprova, T, "criacao_planejamento");
-      await perm(U.editaAprova, T, SECAO);
+      // as chaves novas E as antigas do Mural (vale antes e depois da 992000): `aprova` SO aprova; `editaAprova` edita E aprova
+      await concedeMural(c, U.aprova, T, "aprovador");
+      await concedeMural(c, U.editaAprova, T, "editorCompleto");
+      await concedeMural(c, U.editaAprova, T, "aprovador");
       await c.query(`UPDATE public.modelos SET subcolecao = 'A', semana = '1', data_lancamento = '2027-02-18' WHERE id = $1`, [k.card]);
     });
     await fn(c, { ...k, aprova: U.aprova, editaAprova: U.editaAprova });

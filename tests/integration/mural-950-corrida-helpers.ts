@@ -14,10 +14,9 @@ import type { Client } from "pg";
 import { randomUUID } from "node:crypto";
 import { TENANT_TESTE } from "./db";
 import { destinoDaCorrida, conecta } from "./lacrado-corrida-helpers";
-import { muralViva } from "./mural-helpers";
+import { muralViva, concedeMural } from "./mural-helpers";
 
 export const T = TENANT_TESTE;
-export const PAGINAS = ["criacao_planejamento"];
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export const SQL = {
@@ -78,7 +77,7 @@ export class Cena950 {
       await c.query(`INSERT INTO auth.users (id, email) VALUES ($1, $2)`, [id, `${id}@mcorrida.teste`]);
       this.r.users.push(id);
       await c.query(`INSERT INTO public.users (id, tenant_id, email, nome, role) VALUES ($1, $2, $3, $4, 'user')`, [id, T, `${id}@mcorrida.teste`, `${this.marca} ${k}`]);
-      for (const p of PAGINAS) await c.query(`INSERT INTO public.user_permissions (user_id, tenant_id, pagina, pode_ver, pode_editar) VALUES ($1, $2, $3, true, true)`, [id, T, p]);
+      await concedeMural(c, id, T, "editorCompleto"); // as chaves novas E as antigas do Mural (vale antes e depois da 992000)
     }
   }
 

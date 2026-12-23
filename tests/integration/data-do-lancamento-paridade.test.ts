@@ -8,7 +8,7 @@
 import { describe, it, expect } from "vitest";
 import type { Client } from "pg";
 import { hasDb, ehBancoLocal, withTx, um, semJwt, TENANT_TESTE } from "./db";
-import { aplicaMural, chama, semeiaMural, sucesso, type CenaMural } from "./mural-helpers";
+import { aplicaMural, chama, concedeMural, semeiaMural, sucesso, type CenaMural } from "./mural-helpers";
 import { aplica980 } from "./mural-ajustes-helpers";
 import { carregarColecoesParaData, dataDoLancamento, dataDoLancamentoPorId, dataNaTroca, type ClienteDatas } from "@/lib/data-do-lancamento";
 import { montarEntradaMural, type BrutoMural, type LinhaSubcolecaoMural } from "@/lib/mural/consulta";
@@ -17,7 +17,6 @@ import type { MuralCard } from "@/lib/mural/tipos";
 
 const RODA = hasDb && ehBancoLocal();
 const T = TENANT_TESTE;
-const SECAO = "criacao_planejamento:aprovar_troca_lancamento";
 const APROVA = "0b0b0b0b-0000-4000-8000-000000940007";
 
 /** O `ClienteDatas` do helper em cima da conexão do teste (o PostgREST devolve as colunas `date` como texto `AAAA-MM-DD`: aqui o `to_char` faz o mesmo). */
@@ -181,7 +180,7 @@ describe.skipIf(!RODA)("data do lançamento (banco × tela): a aprovação do Mu
           [APROVA, T, `${APROVA}@teste`],
         );
         await c.query(`DELETE FROM public.user_permissions WHERE user_id = $1`, [APROVA]);
-        await c.query(`INSERT INTO public.user_permissions (user_id, tenant_id, pagina, pode_ver, pode_editar) VALUES ($1, $2, $3, true, true)`, [APROVA, T, SECAO]);
+        await concedeMural(c, APROVA, T, "aprovador"); // as chaves novas E as antigas do Mural: SO aprova (vale antes e depois da 992000)
         await c.query(`UPDATE public.modelos SET subcolecao = 'A', semana = '1', data_lancamento = '2027-02-18' WHERE id = $1`, [k.card]);
       });
       await fn(c, { ...k, aprova: APROVA });

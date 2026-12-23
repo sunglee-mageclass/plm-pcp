@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { hasDb, ehBancoLocal, withTx, um, semJwt, TENANT_TESTE } from "./db";
 import { aplicarArquivo } from "./mig-txn";
-import { MURAL_ARQ, MARCA_NEUTRO, aplicaMural, muralViva, semeiaMural, chama, erro, sucesso, type CenaMural, type Res } from "./mural-helpers";
+import { MURAL_ARQ, MARCA_NEUTRO, aplicaMural, muralViva, semeiaMural, concedeMural, chama, erro, sucesso, type CenaMural, type Res } from "./mural-helpers";
 import { volta980SePreciso } from "./mural-ajustes-helpers";
 
 const RODA = hasDb && ehBancoLocal();
@@ -19,7 +19,6 @@ const RAIZ = fileURLToPath(new URL("../../", import.meta.url));
 const T = TENANT_TESTE;
 const M = MURAL_ARQ["970000"];
 const M960 = MURAL_ARQ["960000"];
-const SECAO = "criacao_planejamento:aprovar_troca_lancamento";
 
 const SIG = "public.mural_confirmar_resultado_troca(uuid)";
 const CORE = "public._mural_confirmar_resultado_troca_core(uuid)";
@@ -55,12 +54,11 @@ async function cena(fn: (c: Client, k: K) => Promise<void>): Promise<void> {
         );
         await c.query(`DELETE FROM public.user_permissions WHERE user_id = $1`, [uid]);
       }
-      const perm = (u: string, tenant: string, pagina: string) =>
-        c.query(`INSERT INTO public.user_permissions (user_id, tenant_id, pagina, pode_ver, pode_editar) VALUES ($1, $2, $3, true, true)`, [u, tenant, pagina]);
-      await perm(U.aprova, T, SECAO);
-      await perm(U.editaAprova, T, "criacao_planejamento");
-      await perm(U.editaAprova, T, SECAO);
-      await perm(k.outraLoja, k.outraLojaId, SECAO);
+      // as chaves novas E as antigas do Mural (vale antes e depois da 992000): `aprova` SO aprova; `editaAprova` edita E aprova; a `outraLoja` (ja editora) tambem aprova, na loja dela
+      await concedeMural(c, U.aprova, T, "aprovador");
+      await concedeMural(c, U.editaAprova, T, "editorCompleto");
+      await concedeMural(c, U.editaAprova, T, "aprovador");
+      await concedeMural(c, k.outraLoja, k.outraLojaId, "aprovador");
       await c.query(`UPDATE public.modelos SET subcolecao = 'A', semana = '1', data_lancamento = '2027-02-18' WHERE id = $1`, [k.card]);
       // SUJEIRA de proposito, como os pedidos reais da previa: 2 pedidos ja decididos de OUTRA loja, um JA confirmado (visto_*) e um nao. Nenhum teste daqui pode depender de a tabela so ter as linhas dele
       // (contar tudo, achar "sem dado" ou "sem nada para confirmar"): quem depender, quebra aqui e nao so depois que o dono confirmar algo na previa.

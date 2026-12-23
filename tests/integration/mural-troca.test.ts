@@ -10,14 +10,13 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { hasDb, ehBancoLocal, withTx, um, semJwt, TENANT_TESTE } from "./db";
 import { aplicarArquivo } from "./mig-txn";
-import { MURAL_ARQ, MARCA_NEUTRO, aplicaMural, voltaMuralSePreciso, muralViva, semeiaMural, chama, erro, sucesso, type CenaMural, type Res } from "./mural-helpers";
+import { MURAL_ARQ, MARCA_NEUTRO, aplicaMural, voltaMuralSePreciso, muralViva, semeiaMural, concedeMural, chama, erro, sucesso, type CenaMural, type Res } from "./mural-helpers";
 import { aplica980, viva980, volta980SePreciso } from "./mural-ajustes-helpers";
 
 const RODA = hasDb && ehBancoLocal();
 const RAIZ = fileURLToPath(new URL("../../", import.meta.url));
 const T = TENANT_TESTE;
 const M = MURAL_ARQ["960000"];
-const SECAO = "criacao_planejamento:aprovar_troca_lancamento";
 
 const SIG = {
   pedir: "public.mural_pedir_troca(uuid,uuid,uuid,text,text)",
@@ -58,12 +57,11 @@ async function cena(fn: (c: Client, k: K) => Promise<void>): Promise<void> {
         );
         await c.query(`DELETE FROM public.user_permissions WHERE user_id = $1`, [uid]);
       }
-      const perm = (u: string, tenant: string, pagina: string) =>
-        c.query(`INSERT INTO public.user_permissions (user_id, tenant_id, pagina, pode_ver, pode_editar) VALUES ($1, $2, $3, true, true)`, [u, tenant, pagina]);
-      await perm(U.aprova, T, SECAO);
-      await perm(U.editaAprova, T, "criacao_planejamento");
-      await perm(U.editaAprova, T, SECAO);
-      await perm(k.outraLoja, k.outraLojaId, SECAO);
+      // as chaves novas E as antigas do Mural (vale antes e depois da 992000): `aprova` SO aprova; `editaAprova` edita E aprova; a `outraLoja` (ja editora) tambem aprova, na loja dela
+      await concedeMural(c, U.aprova, T, "aprovador");
+      await concedeMural(c, U.editaAprova, T, "editorCompleto");
+      await concedeMural(c, U.editaAprova, T, "aprovador");
+      await concedeMural(c, k.outraLoja, k.outraLojaId, "aprovador");
       await c.query(`UPDATE public.modelos SET subcolecao = 'A', semana = '1', data_lancamento = '2027-02-18' WHERE id = $1`, [k.card]);
     });
     await fn(c, { ...k, aprova: U.aprova, editaAprova: U.editaAprova });
@@ -485,7 +483,7 @@ describe.skipIf(!RODA)("Mural (banco): pedidos de troca — decidir (permissao)"
         const e = erro(await decidir(c, k.editor, id, aprovar, "x"));
         expect(e.code).toBe("42501");
         expect(e.msg).toContain("sem_permissao_pagina");
-        expect(e.msg).toContain(SECAO);
+        expect(e.msg).toContain("aprovar_troca_lancamento"); // a opcao que falta (a antiga no 68o, a do Mural depois da 992000)
       }
       // o leitor e a outra editora (sem a secao) tambem nao
       for (const u of [k.leitor, k.editor2]) expect(erro(await decidir(c, u, id, true)).code).toBe("42501");
