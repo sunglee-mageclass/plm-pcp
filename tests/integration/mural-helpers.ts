@@ -5,6 +5,7 @@
  *   980000 = ajustes do dono na troca (SO o texto de `_mural_pedir_troca_core` e `_mural_decidir_troca_core`: lacrado nao bloqueia, lancamento real bloqueia, motivo obrigatorio, destino "sem lancamento"),
  *   990000 = o tamanho do adesivo (2 colunas `largura`/`altura` em `mural_adesivos` + 1 CHECK + `mural_redimensionar_adesivo`; o `_down` APAGA a RPC, o CHECK e as colunas),
  *   991000 = a Auditoria mostra a posicao e o tamanho do adesivo, as listas das fotos e a Versao do card da Repeticao a quem nao ve custo (SO o texto de `_auditoria_numjson_ok`, da 650000; o `_down` devolve o texto da 650000; md5 em audg-sucessores-md5.ts)
+ *   992000 = a permissao PROPRIA do Mural (SO o texto dos 14 wrappers `mural_*`: portao `criacao_mural` Ver + a chave da acao + a BASE do Planejamento/Desenvolvimento nas escritas; o `_down` e da Tarefa 4 do plano `2026-12-23-mural-permissoes`)
  * aplicadas DENTRO da transacao do teste (mig-txn: sem BEGIN/COMMIT, nunca \i), SO na copia local. Usado pelo gancho `MURAL_TXN=1` de `db.ts` (ensaio do estado "depois" na suite
  * inteira sem tocar a copia) e por quem precisar do estado "depois"/"antes" num teste. Mesmo molde do `lacrado-helpers.ts`/`lancamento` (lanc-helpers.ts).
  *
@@ -21,6 +22,7 @@
  *   980000 NAO cria objeto (o `_down` volta o texto da 960000, que tambem "existe e nao esta neutro"): a sentinela dela e POSITIVA no texto, `_mural_pedir_troca_core` citando `data_lancamento_real` (MARCA_VIVA).
  *   990000 = mural_redimensionar_adesivo(uuid,numeric,numeric,integer): o `_down` a APAGA (nao ha texto neutro), entao "a funcao existe" ja e "a migration esta viva".
  *   991000 NAO cria objeto (so troca o texto de `_auditoria_numjson_ok`, que existe ANTES e DEPOIS): a sentinela e POSITIVA no texto, como a da 980000 (MARCA_VIVA = a chave `mural_adesivos.x` na lista).
+ *   992000 NAO cria objeto (so troca o texto dos 14 wrappers: a permissao propria do Mural): a sentinela e POSITIVA no texto de `mural_pedir_troca` (MARCA_VIVA = a chave `criacao_mural:mover_lancamento`).
  *
  * TRAVAS DO ARQUIVO: cada migration faz `SET LOCAL lock_timeout`/`transaction_timeout` (valem para a txn INTEIRA do teste): o helper devolve o `lock_timeout` de 3 s da suite ao sair.
  * ⚠️ Com `MURAL_TXN=1`, teste que abre 2a conexao tocando `colecoes`/`artigos`/`tenants` pode levar 55P03 so nesse modo (a ida pega ShareRowExclusive nelas ate o fim da txn; mesma classe do
@@ -35,8 +37,8 @@ import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
 const RAIZ = fileURLToPath(new URL("../../", import.meta.url));
 const T = TENANT_TESTE;
 
-export type MuralId = "940000" | "950000" | "960000" | "970000" | "980000" | "990000" | "991000";
-export const MURAL_ORDEM: readonly MuralId[] = ["940000", "950000", "960000", "970000", "980000", "990000", "991000"];
+export type MuralId = "940000" | "950000" | "960000" | "970000" | "980000" | "990000" | "991000" | "992000";
+export const MURAL_ORDEM: readonly MuralId[] = ["940000", "950000", "960000", "970000", "980000", "990000", "991000", "992000"];
 
 export const MURAL_ARQ: Record<MuralId, { mig: string; down: string; downDrop: string }> = {
   "940000": {
@@ -74,6 +76,13 @@ export const MURAL_ARQ: Record<MuralId, { mig: string; down: string; downDrop: s
     down: "supabase/rollback/20261231991000_mural_auditoria_down.sql",
     downDrop: "supabase/rollback/20261231991000_mural_auditoria_down_drop.sql",
   },
+  // 992000 = a permissao PROPRIA do Mural: SO troca o texto dos 14 wrappers `mural_*` (nao cria objeto, entao nao tem `_down_drop`: `downDrop` vazio; nenhum teste o le).
+  // O `_down` e da Tarefa 4 do plano `2026-12-23-mural-permissoes`: ate la o arquivo nao existe no disco e `voltaMuralSePreciso` o pula (arquivo ausente = no-op).
+  "992000": {
+    mig: "supabase/migrations/20261231992000_mural_permissao_propria.sql",
+    down: "supabase/rollback/20261231992000_mural_permissao_propria_down.sql",
+    downDrop: "",
+  },
 };
 
 const SENTINELA: Record<MuralId, string> = {
@@ -84,10 +93,11 @@ const SENTINELA: Record<MuralId, string> = {
   "980000": "public._mural_pedir_troca_core(uuid,uuid,uuid,text,text)",
   "990000": "public.mural_redimensionar_adesivo(uuid,numeric,numeric,integer)",
   "991000": "public._auditoria_numjson_ok(text,text)",
+  "992000": "public.mural_pedir_troca(uuid,uuid,uuid,text,text)",
 };
 
 /** Sentinela POSITIVA (a migration so troca o texto de uma funcao que a anterior cria): viva = o texto da funcao CITA a marca. As demais usam "existe e nao esta neutro". */
-const MARCA_VIVA: Partial<Record<MuralId, string>> = { "980000": "data_lancamento_real", "991000": "mural_adesivos\\.x" };
+const MARCA_VIVA: Partial<Record<MuralId, string>> = { "980000": "data_lancamento_real", "991000": "mural_adesivos\\.x", "992000": "criacao_mural:mover_lancamento" };
 
 /** O texto que o `_down` grava no lugar do corpo dos wrappers (a sentinela olha por ele). */
 export const MARCA_NEUTRO = "mural_desativado";
@@ -114,7 +124,7 @@ export async function muralViva(c: Client, id: MuralId): Promise<boolean> {
 }
 
 /** Aplica NESTA txn as migrations do Mural que existem no disco, em ordem (ate `ate`, inclusive). Ja viva = pula; arquivo ausente = pula. */
-export async function aplicaMural(c: Client, ate: MuralId = "991000"): Promise<void> {
+export async function aplicaMural(c: Client, ate: MuralId = "992000"): Promise<void> {
   exigeBancoLocal();
   try {
     for (const id of MURAL_ORDEM) {

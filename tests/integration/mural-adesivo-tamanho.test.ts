@@ -15,7 +15,11 @@ const A950 = MURAL_ARQ["950000"];
 
 const REDIM = "public.mural_redimensionar_adesivo(uuid,numeric,numeric,integer)";
 const REDIM_CORE = "public._mural_redimensionar_adesivo_core(uuid,uuid,numeric,numeric,integer)";
-/** Os textos DEPOIS da 950000 das 4 funcoes de adesivo (a 990000 NAO mexe em nenhuma; o `_down` dela volta a este estado exato). */
+/**
+ * Os textos DEPOIS da 950000 das 4 funcoes de adesivo (a 990000 NAO mexe em nenhuma; o `_down` dela volta a este estado exato).
+ * A 992000 (permissao propria do Mural) troca o texto dos 2 wrappers daqui (`SIG.adesivo` e `SIG.excluir`), mas estes pinos NAO a aceitam de proposito: com a 992000 viva a ida e o `_down` da 990000
+ * recusam por esse mesmo md5 (`mural_tamanho_dep`/`mural_tamanho_down`), e `cena990` desfaz a 992000 ANTES (LIFO, via `voltaMuralSePreciso`; o `_down` dela e da Tarefa 4 do plano `2026-12-23-mural-permissoes`).
+ */
 const MD5_950: Record<string, string> = {
   [CORES.adesivo]: "00a474c41523c52331890905486885de",
   [SIG.adesivo]: "7365d2ee522b8a2f176a0fe4f912f7e9",
@@ -31,6 +35,7 @@ const redim = (c: Client, user: string | null, id: string, l: Arg, a: Arg, rev: 
 /**
  * Cada caso: txn nova, as migrations do Mural vivas ATE a 990000 NESTA txn e a cena semeada. A 991000 (a Auditoria mostra posicao e tamanho; o texto da funcao dela CITA `mural_adesivos`), se ja esta viva
  * (na copia ou com MURAL_TXN=1), sai ANTES: o `_down_drop` da 950000 recusa com ela viva (a suite dela prova isso: mural-auditoria.test.ts) e este arquivo e a suite da 990000, nao da 991000.
+ * A 992000 (so o texto dos wrappers) tambem sai ANTES, na frente da 991000 (LIFO): a ida e o `_down` da 990000 conferem o texto do wrapper de adesivo e recusam com ela viva.
  */
 async function cena990(fn: (c: Client, k: CenaMural) => Promise<void>): Promise<void> {
   await withTx(async (c) => {
