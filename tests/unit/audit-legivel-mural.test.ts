@@ -86,6 +86,7 @@ describe("Auditoria × Mural — aparência e fotos de referência", () => {
     expect(t).toContain("Voltou a mostrar: · → —");
     expect(t).toContain("Adicionou: · → 2 item(s)");
     expect(campoLabel("removeu")).toBe("Removeu");
+    expect(campoLabel("colecao_id")).toBe("Coleção");
     expect(campoLabel("subcolecao_id")).toBe("Subcoleção");
   });
 });

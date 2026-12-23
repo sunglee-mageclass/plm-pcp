@@ -17,7 +17,7 @@ const textoSecao = (id: string) => {
 /** Nada de termo de programação no texto (a equipe da loja não os conhece). */
 const JARGAO = /gatilho|trigger|RPC|migration|jsonb|deploy|banco de dados|booleano|payload|query|\bAPI\b/i;
 /** Palavras que marcam gênero: o Manual usa "quem", "a pessoa", "a equipe". */
-const GENERO = /\b(o|os|um|aos?|dos?|nos?) (usuário|usuários|estilista|estilistas|designer|designers|criador|criadores|autor|autores|editor|editores|aprovador|aprovadores)\b|\b(usuário|estilista|estilistas)s?\b|\b(o|um) dono\b/i;
+const GENERO = /\b(o|os|um|aos?|dos?|nos?) (usuário|usuários|estilista|estilistas|designer|designers|criador|criadores|autor|autores|editor|editores|aprovador|aprovadores|administrador|administradores)\b|\b(usuário|estilista|estilistas|administrador|administradores)s?\b|\b(o|um) dono\b/i;
 
 const SECOES = [
   ["mural", "Mural"],

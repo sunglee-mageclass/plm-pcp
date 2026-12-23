@@ -93,7 +93,7 @@ export const CAMPO_LABEL: Record<string, string> = {
   ordem_criacao_enviada_at: "Ordem de Criação enviada em",
   // Mural em Estilo & Engenharia (Task 17): aparência da faixa/painel, fotos de referência e pedido de troca de lançamento (as chaves que `mural_*` grava na Auditoria).
   cor_fundo: "Cor de fundo", cor_titulo: "Cor do título", fonte_titulo: "Fonte do título", tamanho_titulo: "Tamanho do título", alvo: "Parte do quadro",
-  subcolecao_id: "Subcoleção", fotos_na_ordem: "Fotos na ordem", escondeu: "Escondeu do Mural", voltou_a_mostrar: "Voltou a mostrar", adicionou: "Adicionou", removeu: "Removeu",
+  colecao_id: "Coleção", subcolecao_id: "Subcoleção", fotos_na_ordem: "Fotos na ordem", escondeu: "Escondeu do Mural", voltou_a_mostrar: "Voltou a mostrar", adicionou: "Adicionou", removeu: "Removeu",
   pedido_por_nome: "Pedido por", decidido_por_nome: "Decidido por", mesma_pessoa: "Quem pediu também decidiu", motivo_decisao: "Motivo da decisão",
 };
 export const campoLabel = (k: string) =>

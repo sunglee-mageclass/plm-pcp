@@ -1011,7 +1011,7 @@ const MURAL: SecaoConteudoManual[] = [
     campos: [
       { campo: "quem-ve-edita-aprova", rotulo: "Quem vê, quem edita e quem aprova", ajuda: [
         p("Vê o Mural quem vê o Planejamento. Edita (cria vaga, cola adesivo, arruma as fotos de referência, muda a aparência, pede troca de lançamento) quem edita o Planejamento. Quem só pode ver abre tudo para olhar, sem alterar nada."),
-        p("Aprovar ou recusar um pedido de troca é uma permissão à parte, em Permissões por seção do Planejamento: “Aprovar troca de lançamento”. O administrador da loja dá essa permissão a quem precisar. Sem ela, a aba Aprovações mostra os pedidos, mas não tem os botões de decidir."),
+        p("Aprovar ou recusar um pedido de troca é uma permissão à parte, em Permissões por seção do Planejamento: “Aprovar troca de lançamento”. Quem administra a loja dá essa permissão a quem precisar. Sem ela, a aba Aprovações mostra os pedidos, mas não tem os botões de decidir."),
         p("Quem tem permissão de editar o Planejamento não aprova troca só por isso, e quem aprova troca não ganha o direito de editar o resto."),
       ] },
       { campo: "celular", rotulo: "Computador, tablet e celular", ajuda: [
