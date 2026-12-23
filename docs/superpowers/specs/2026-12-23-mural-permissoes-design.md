@@ -24,6 +24,17 @@ Hoje o Mural não aparece na tela de permissões do usuário: quem tem "Planejam
 - **Duplicar e "virar card"** criam card do Planejamento: passam a aceitar a permissão do Mural (Editar ou Vagas) quando chamados do Mural, sem abrir outras portas do Planejamento.
 - Mudança de permissão já vai para a Auditoria pelo caminho atual (`admin_trocar_acesso`). Manual, `docs/regras/mural.md` e `modulos-e-papeis.md` são atualizados junto.
 
+## O que a leitura em dupla do código mostrou (23/dez ~17h10) e como fica
+Relatórios: scratchpad `recon-mural-perm-batedor.md` e `recon-mural-perm-conferente.md` (as duas buscas batem).
+- `_seg_exige_pagina` confere só EDITAR (OU entre chaves; admin/super admin passam; sem linha nem papel = bloqueado; herda de `papel_permissoes` via `_perm_efetiva`). Ver = `user_can_view` (como `peca_teste_modelo`). Chave nova sem linha nenhuma = fechada para todos, menos admin: é exatamente o "começa fechado" do dono, sem backfill.
+- 14 wrappers `mural_*` conferem `criacao_planejamento` (`mural_decidir_troca` confere a seção de aprovar). Trocam para as chaves novas (Editar do Mural ou a seção da ação).
+- **Ver no servidor (decisão minha):** hoje as 6 tabelas `mural_*` deixam qualquer usuário da loja ler pela API. Como o dono quer o Mural FECHADO, as policies de SELECT passam a exigir `user_can_view('criacao_mural')` (admin passa). Conferir antes quem mais lê essas tabelas (Auditoria, Planejamento) para não quebrar.
+- **Seções liga/desliga:** `SectionDef` ganha `soEdicao` (hoje só a página tem), para as 5 opções mostrarem um botão único.
+- **Menu:** o Mural continua em `LINKS_EXTRAS` (com o bloqueio de celular), só troca a chave para `criacao_mural`; não entra em `PAGE_URLS` (senão aparece 2× no menu).
+- **Manual:** a página nova vira tela do Manual sozinha (`estrutura.ts`) — resolve o PARK "Mural sem item no menu do Manual".
+- **Virar card** (core DEFINER) pode aceitar a opção Vagas sem abrir porta. **Duplicar NÃO:** é feito pela tela com INSERT direto em `modelos`, guardado pelo gatilho `fn_seg_pagina_modelos` (mesmo ramo do DELETE). Aceitar o Mural ali deixaria todo editor do Mural criar e APAGAR card pela API. **Pergunta ao dono** (muda a decisão 5).
+- Testes que mudam: `mural-troca-tela`, `cadastro-exige-peca-teste`, `preco-permissao`, `mural-nav`, `mural-aprovacoes` + `mural-helpers.ts` e 7 suítes de integração. `docs/regras/mural.md` está no teto de 8 KB: a parte de permissão vai enxuta ou para `modulos-e-papeis.md`.
+
 ## Fora do escopo
 - Mudar quem aprova (continua valendo "quem pediu pode aprovar o próprio").
 - Permissão por coleção ou por loja de destino.
