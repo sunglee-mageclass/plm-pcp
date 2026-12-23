@@ -207,7 +207,7 @@ function ResultadoDaTroca({ resultado, lancamentos = [], podeConfirmar }: MuralR
   );
 }
 
-/** O bloco do resultado da troca. `key` = o pedido: outro resultado da mesma peça recomeça o botão. Vale para quem edita (dentro da área) e para o leitor (sozinho, sem botão). */
+/** O bloco do resultado da troca. `key` = o pedido: outro resultado da mesma peça recomeça o botão. Com a opção Mover ele vive dentro da área (o "Confirmar" é só de quem fez AQUELE pedido ou de quem administra a loja); sem a opção (o leitor, ou quem só tem Aprovar) ele aparece sozinho dentro de `MuralTrocaLeitura`, sem botão. */
 export function MuralResultadoTroca(props: MuralResultadoTrocaProps) {
   return <ResultadoDaTroca key={props.resultado.id} {...props} />;
 }

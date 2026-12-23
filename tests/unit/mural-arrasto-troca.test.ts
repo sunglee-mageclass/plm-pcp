@@ -170,7 +170,7 @@ beforeEach(() => {
   m.capturado.pecas = null;
   Object.assign(m.perfil, { leitor: false, concede: null, nega: new Set<string>(), negaVer: new Set<string>() });
   Object.assign(m.colecoes, { opcoes: [COL1, COL2], carregando: false, erro: false });
-  Object.assign(m.dados, { faixas: [], entrada: null, carregando: false, erro: false, pedidosPendentes: {} });
+  Object.assign(m.dados, { faixas: [], entrada: null, carregando: false, erro: false, pedidosPendentes: {}, resultadosTroca: {} });
   m.rpc.mockReset().mockResolvedValue({ data: "pedido-novo", error: null });
   m.toast.success.mockReset(); m.toast.error.mockReset(); m.toast.info.mockReset();
 });
