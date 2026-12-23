@@ -317,7 +317,7 @@ VEREDITO ok. situacao=POS-IDA | 940000=DEPOIS 950000=DEPOIS 960000=DEPOIS 970000
 (dados de teste em ensaiomural: 3 adesivos na 1ª coleção, 2 com tamanho próprio: 300.5×200 e 200×150)
 
 =============== 06 volta CANCELADA em POS-IDA (digita 'nao' no APAGAR-TAMANHOS) → nada apagado, banco inteiro ===============
-$ printf 'VOLTA\\nnao\\n' | ./volta.sh --local-copia ensaiomural
+$ printf 'VOLTA\nnao\n' | ./volta.sh --local-copia ensaiomural
 banco alvo: 127.0.0.1:54422/ensaiomural   [ENSAIO — não é produção]
 Estado atual: situacao=POS-IDA | alvo=127.0.0.1:54422/ensaiomural
   migrations: 940000=DEPOIS 950000=DEPOIS 960000=DEPOIS 970000=DEPOIS 980000=DEPOIS 990000=DEPOIS 991000=DEPOIS
@@ -347,7 +347,7 @@ cancelado: NADA foi apagado e NENHUMA migration foi desfeita nesta rodada. O CSV
 ESTADO depois do cancelamento: 3 adesivos, 2 com tamanho; _auditoria_numjson_ok=af1eb242
 
 =============== 07 volta com VOLTA + APAGAR-TAMANHOS ===============
-$ printf 'VOLTA\\nAPAGAR-TAMANHOS\\n' | ./volta.sh --local-copia ensaiomural
+$ printf 'VOLTA\nAPAGAR-TAMANHOS\n' | ./volta.sh --local-copia ensaiomural
 banco alvo: 127.0.0.1:54422/ensaiomural   [ENSAIO — não é produção]
 Estado atual: situacao=POS-IDA | alvo=127.0.0.1:54422/ensaiomural
   migrations: 940000=DEPOIS 950000=DEPOIS 960000=DEPOIS 970000=DEPOIS 980000=DEPOIS 990000=DEPOIS 991000=DEPOIS
