@@ -393,16 +393,38 @@ describe("useCursoresAoVivo — o mapa de posições tem expiração e teto (Cor
     expect(api.cursores[MAX_POSICOES - 1].chave).toBe(chaveDe(total - 1));
   });
 
-  it("quem já tem posição guardada só atualiza (nunca ocupa uma 2ª vaga) e fica como o mais novo", async () => {
+  it("quem já tem posição guardada só atualiza (nunca ocupa uma 2ª vaga) e, com o `visto` novo, não é a próxima a sair", async () => {
     await montar();
     assinar();
     const ch = canal();
     for (let i = 0; i < MAX_POSICOES; i++) receber(ch, { key: `k${i}::a`, ancora: pt(i) });
-    receber(ch, { key: "k0::a", ancora: pt(999) });           // a mais velha mexe de novo: vira a mais nova
-    receber(ch, { key: "novo::a", ancora: pt(1) });           // 1 a mais que o teto: sai a mais velha agora (`k1`), não a `k0`
+    avancar(1);
+    receber(ch, { key: "k0::a", ancora: pt(999) });           // a mais velha mexe de novo (continua na frente do mapa, mas com `visto` novo)
+    receber(ch, { key: "novo::a", ancora: pt(1) });           // 1 a mais que o teto: sai a de menor `visto` agora (`k1`), não a `k0`
     const estado: Falso["estado"] = { "novo::a": [{ nome: "Novo" }], "k0::a": [{ nome: "K0" }], "k1::a": [{ nome: "K1" }] };
     presenca(ch, estado);
-    expect(api.cursores.map((c) => c.chave).sort()).toEqual(["k0::a", "novo::a"]);
+    expect(api.cursores.map((c) => c.chave)).toEqual(["k0::a", "novo::a"]);   // e na ordem de 1ª aparição
+  });
+
+  it("a ordem de `cursores` NÃO muda quando 2+ pessoas se mexem alternadamente (a seta desliza em vez de pular: o React não reinsere o nó)", async () => {
+    await montar();
+    assinar();
+    const ch = canal();
+    presenca(ch, { "a::a": [{ nome: "A" }], "b::a": [{ nome: "B" }], "c::a": [{ nome: "C" }] });
+    const ordem = () => api.cursores.map((c) => c.chave);
+    receber(ch, { key: "a::a", ancora: pt(1) });
+    receber(ch, { key: "b::a", ancora: pt(2) });
+    expect(ordem()).toEqual(["a::a", "b::a"]);
+    const sequencia: Array<[string, number]> = [["a::a", 3], ["b::a", 4], ["a::a", 5], ["b::a", 6], ["a::a", 7]];
+    for (const [key, dx] of sequencia) {
+      avancar(125);
+      receber(ch, { key, ancora: pt(dx) });
+      expect(ordem()).toEqual(["a::a", "b::a"]);              // `a` e `b` continuam na ordem de 1ª aparição
+      expect(api.cursores.find((c) => c.chave === key)?.ancora.dx).toBe(dx);   // e o que mexeu mostra a posição nova
+    }
+    receber(ch, { key: "c::a", ancora: pt(8) });              // quem aparece depois entra no fim
+    receber(ch, { key: "a::a", ancora: pt(9) });
+    expect(ordem()).toEqual(["a::a", "b::a", "c::a"]);
   });
 
   it("o `sync` da presença apaga a posição de quem nunca esteve na presença (percorre as posições, não os nomes)", async () => {

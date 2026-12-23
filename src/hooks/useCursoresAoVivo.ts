@@ -12,7 +12,7 @@
 //   - `mover(null)` (o ponteiro saiu do quadro) cancela o envio pendente e avisa os outros NA HORA (um envio atrasado nunca redesenha a seta depois da saída);
 //   - aba em segundo plano para de enviar (e avisa que saiu): o navegador estrangula o que roda nela, e a seta ficaria parada onde o ponteiro estava;
 //   - quem recebe guarda `visto` com o PRÓPRIO relógio e tira quem passou de 5 s sem posição nova: TODA posição guardada expira (`podarPosicoes`, com ou sem nome na presença), há um teto duro de posições (`guardarPosicao`:
-//     acima de `MAX_POSICOES` as mais velhas saem) e quem sai da presença perde a seta e a posição guardada (o `sync` poda por `posicoes.keys()`, o que pega também a posição de quem nunca esteve na presença);
+//     atualiza NO LUGAR, então a ordem de `cursores` é a de 1ª aparição e a seta desliza em vez de pular; acima de `MAX_POSICOES` sai a de menor `visto`) e quem sai da presença perde a seta e a posição guardada (o `sync` poda por `posicoes.keys()`, o que pega também a posição de quem nunca esteve na presença);
 //   - o que chega pela rede é validado: a âncora por `lerAncora`, a chave (de presença e de broadcast) por `chavePresencaValida` (`userId::abaId`); o que não casa é ignorado;
 //   - o nome anunciado nunca é o e-mail da pessoa nem texto com "@" (`nomeParaPublicar`): vira "Alguém".
 // A posição é uma ÂNCORA (`@/lib/mural/ancora`), não pixel. Quem usa decide como transformar o ponteiro em âncora e a âncora em ponto (ver o cabeçalho de `CursoresAoVivo`).
@@ -60,7 +60,8 @@ export function useCursoresAoVivo(o: {
       ?? user!.email ?? "Alguém",
   });
 
-  // o que esta aba anuncia aos outros: nunca o e-mail (a reserva do nome acima) nem texto com "@"
+  // o que esta aba anuncia aos outros: nunca o e-mail (a reserva do nome acima) nem texto com "@".
+  // Nome literalmente "" (`meuNome` falsy): o hook nem entra no canal (`!nomePublico` no efeito); só o nome só-espaço vira "Alguém" aqui (comportamento de sempre, de propósito).
   const emailMeu = user?.email;
   const nomePublico = useMemo(() => (meuNome ? nomeParaPublicar(meuNome, emailMeu) : undefined), [meuNome, emailMeu]);
 
@@ -111,7 +112,7 @@ export function useCursoresAoVivo(o: {
       }
       const ancora = lerAncora(p.ancora);
       if (!ancora) return;
-      guardarPosicao(posicoes, p.key, { ancora, visto: Date.now() });   // teto duro: acima de MAX_POSICOES as mais velhas saem
+      guardarPosicao(posicoes, p.key, { ancora, visto: Date.now() });   // atualiza no lugar (ordem de 1ª aparição); teto duro: acima de MAX_POSICOES sai a de menor `visto`
       reconstruir();
     });
     ch.on("presence", { event: "sync" }, () => {

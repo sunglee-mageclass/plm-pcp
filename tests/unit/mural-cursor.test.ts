@@ -209,30 +209,56 @@ describe("podarPosicoes (toda posição guardada expira, com ou sem nome na pres
   });
 });
 
-describe("guardarPosicao (teto duro: acima do teto as mais velhas saem)", () => {
+describe("guardarPosicao (teto duro: acima do teto sai a de MENOR `visto`; chave conhecida atualiza NO LUGAR)", () => {
+  const v = (visto: number) => ({ visto });
   it("o teto é 100 por padrão", () => { expect(MAX_POSICOES).toBe(100); });
   it("mil chaves distintas deixam só as MAX_POSICOES mais recentes, e as mais velhas são as que saem", () => {
-    const m = new Map<string, number>();
-    for (let i = 0; i < 1000; i++) guardarPosicao(m, `k${i}::a`, i);
+    const m = new Map<string, { visto: number }>();
+    for (let i = 0; i < 1000; i++) guardarPosicao(m, `k${i}::a`, v(i));
     expect(m.size).toBe(MAX_POSICOES);
     const chaves = [...m.keys()];
     expect(chaves[0]).toBe(`k${1000 - MAX_POSICOES}::a`);
     expect(chaves[chaves.length - 1]).toBe("k999::a");
   });
-  it("atualizar uma chave já conhecida nunca cresce o mapa e a põe como a mais nova (não é a próxima a sair)", () => {
-    const m = new Map<string, number>();
-    guardarPosicao(m, "a::a", 1, 3);
-    guardarPosicao(m, "b::a", 2, 3);
-    guardarPosicao(m, "c::a", 3, 3);
-    guardarPosicao(m, "a::a", 10, 3);                     // `a` ficou a mais nova
+  it("chave nova entra no FIM do mapa", () => {
+    const m = new Map<string, { visto: number }>();
+    guardarPosicao(m, "a::a", v(1), 5);
+    guardarPosicao(m, "b::a", v(2), 5);
+    guardarPosicao(m, "c::a", v(3), 5);
+    expect([...m.keys()]).toEqual(["a::a", "b::a", "c::a"]);
+  });
+  it("atualizar uma chave já conhecida a atualiza NO LUGAR: nunca cresce o mapa, NÃO muda a ordem e rejuvenesce o `visto` (não é a próxima a sair)", () => {
+    const m = new Map<string, { visto: number }>();
+    guardarPosicao(m, "a::a", v(1), 3);
+    guardarPosicao(m, "b::a", v(2), 3);
+    guardarPosicao(m, "c::a", v(3), 3);
+    guardarPosicao(m, "a::a", v(10), 3);                  // `a` mexeu de novo
     expect(m.size).toBe(3);
-    expect([...m.keys()]).toEqual(["b::a", "c::a", "a::a"]);
-    guardarPosicao(m, "d::a", 4, 3);                      // acima do teto: sai a mais velha (`b`), não a `a` que acabou de mexer
-    expect([...m.entries()]).toEqual([["c::a", 3], ["a::a", 10], ["d::a", 4]]);
+    expect([...m.keys()]).toEqual(["a::a", "b::a", "c::a"]);   // a ordem é a de 1ª aparição: `a` continua na frente
+    expect(m.get("a::a")).toEqual(v(10));
+    guardarPosicao(m, "d::a", v(4), 3);                   // acima do teto: sai a de menor `visto` (`b`), não a `a` que está na frente mas acabou de mexer
+    expect([...m.entries()]).toEqual([["a::a", v(10)], ["c::a", v(3)], ["d::a", v(4)]]);
+  });
+  it("acima do teto sai a de MENOR `visto`, não a primeira do mapa", () => {
+    const m = new Map<string, { visto: number }>();
+    guardarPosicao(m, "a::a", v(5), 3);                   // a 1ª do mapa, mas não a mais velha
+    guardarPosicao(m, "b::a", v(1), 3);                   // a mais velha
+    guardarPosicao(m, "c::a", v(3), 3);
+    guardarPosicao(m, "d::a", v(6), 3);
+    expect([...m.keys()]).toEqual(["a::a", "c::a", "d::a"]);
+  });
+  it("empate de `visto`: sai a que entrou primeiro no mapa; a recém-chegada nunca é a que sai", () => {
+    const m = new Map<string, { visto: number }>();
+    guardarPosicao(m, "a::a", v(7), 2);
+    guardarPosicao(m, "b::a", v(7), 2);
+    guardarPosicao(m, "c::a", v(7), 2);
+    expect([...m.keys()]).toEqual(["b::a", "c::a"]);
+    guardarPosicao(m, "d::a", v(1), 2);                   // relógio andou para trás: ainda assim a que acabou de chegar fica
+    expect([...m.keys()]).toEqual(["c::a", "d::a"]);
   });
   it("abaixo do teto nada sai", () => {
-    const m = new Map<string, number>();
-    for (let i = 0; i < 5; i++) guardarPosicao(m, `k${i}::a`, i, 5);
+    const m = new Map<string, { visto: number }>();
+    for (let i = 0; i < 5; i++) guardarPosicao(m, `k${i}::a`, v(i), 5);
     expect(m.size).toBe(5);
   });
 });

@@ -3,9 +3,9 @@
 // então só "perto de qual bloco" é o mesmo para todos.
 //  · O emissor é um LIMITE de envios (não uma espera): o 1º ponto sai na hora, depois no máximo 1 a cada 125 ms, e o envio atrasado leva sempre a ÚLTIMA posição. O timer é agendado UMA vez por janela (não reinicia a cada chamada),
 //    senão o mouse sempre mexendo nunca enviaria nada.
-//  · Quem para de mexer some em 5 s (`limparCursoresParados`): a seta parada de uma aba esquecida não fica no quadro para sempre.
+//  · Quem para de mexer some em 5 s (`CURSOR_PARADO_MS`; no hook, quem poda é `podarPosicoes`): a seta parada de uma aba esquecida não fica no quadro para sempre.
 //  · O que chega pela rede nunca é confiável: `lerAncora` só aceita uma âncora bem formada, `chavePresencaValida` só aceita a chave `userId::abaId` no formato que o próprio hook gera, e o mapa de posições de quem recebe
-//    tem expiração (`podarPosicoes`, com ou sem nome) e teto duro de entradas (`guardarPosicao`): uma chave que nunca aparece na presença não enche a memória nem fica para sempre.
+//    tem expiração (`podarPosicoes`, com ou sem nome) e teto duro de entradas (`guardarPosicao`: atualiza no lugar, a ordem é a de 1ª aparição; acima do teto sai a de menor `visto`): uma chave que nunca aparece na presença não enche a memória nem fica para sempre.
 import type { Ancora } from "./ancora";
 import { CHART_CATEGORICAL } from "@/lib/chart-colors";
 
@@ -53,7 +53,7 @@ export function criarEmissorCursor(enviar: (a: Ancora) => void, agora: () => num
 /** Passou de `CURSOR_PARADO_MS` sem posição nova? Exatamente 5 s ainda não passou. */
 const parado = (visto: number, agora: number): boolean => agora - visto > CURSOR_PARADO_MS;
 
-/** Tira os cursores que passaram de `CURSOR_PARADO_MS` sem posição nova (exatamente 5 s ainda fica). Ninguém saiu = devolve a MESMA lista (quem a guarda em estado não redesenha à toa). Não altera a lista de entrada. */
+/** Tira os cursores que passaram de `CURSOR_PARADO_MS` sem posição nova (exatamente 5 s ainda fica). Ninguém saiu = devolve a MESMA lista (quem a guarda em estado não redesenha à toa). Não altera a lista de entrada. O hook NÃO a chama (poda o mapa de posições por `podarPosicoes`); fica como helper puro de lista, com teste. */
 export function limparCursoresParados(lista: CursorRemoto[], agora: number): CursorRemoto[] {
   const vivos = lista.filter((c) => !parado(c.visto, agora));
   return vivos.length === lista.length ? lista : vivos;
@@ -70,16 +70,22 @@ export function podarPosicoes(posicoes: Map<string, { visto: number }>, agora: n
 }
 
 /**
- * Guarda (ou atualiza) a posição de uma chave com TETO DURO: a chave guardada vai para o fim do mapa (a ordem do `Map` é do mais antigo ao mais novo) e, acima de `max` entradas, as MAIS VELHAS saem.
- * Uma chave já conhecida só se atualiza (nunca cresce o mapa); mil chaves distintas deixam só as `max` mais recentes.
+ * Guarda (ou atualiza) a posição de uma chave com TETO DURO. A ordem do `Map` é a de 1ª APARIÇÃO e NÃO muda quando alguém se mexe: uma chave já conhecida é atualizada NO LUGAR (sem `delete`), e a lista de setas
+ * (montada nessa ordem) não é reordenada — o React não reinsere o nó, então a seta desliza em vez de pular. Chave nova entra no fim. Passou de `max` entradas: sai a de MENOR `visto` (a que está há mais tempo sem posição nova;
+ * empate = a que entrou primeiro no mapa) — nunca a que acabou de chegar, mesmo que o relógio tenha andado para trás. Mil chaves distintas deixam só as `max` mais recentes.
  */
-export function guardarPosicao<T>(posicoes: Map<string, T>, chave: string, valor: T, max: number = MAX_POSICOES): void {
-  posicoes.delete(chave);
-  posicoes.set(chave, valor);
+export function guardarPosicao<T extends { visto: number }>(posicoes: Map<string, T>, chave: string, valor: T, max: number = MAX_POSICOES): void {
+  const jaExistia = posicoes.has(chave);
+  posicoes.set(chave, valor);   // `Map.set` de chave existente mantém o lugar; chave nova vai para o fim
+  if (jaExistia) return;        // não cresceu: nada a podar
   while (posicoes.size > max) {
-    const maisVelha = posicoes.keys().next();
-    if (maisVelha.done) break;
-    posicoes.delete(maisVelha.value);
+    let menor: string | undefined;
+    for (const [k, p] of posicoes) {
+      if (k === chave) continue;
+      if (menor === undefined || p.visto < posicoes.get(menor)!.visto) menor = k;
+    }
+    if (menor === undefined) break;
+    posicoes.delete(menor);
   }
 }
 
