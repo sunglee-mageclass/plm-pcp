@@ -24,6 +24,13 @@ Hoje o Mural não aparece na tela de permissões do usuário: quem tem "Planejam
 - **Duplicar e "virar card"** criam card do Planejamento: passam a aceitar a permissão do Mural (Editar ou Vagas) quando chamados do Mural, sem abrir outras portas do Planejamento.
 - Mudança de permissão já vai para a Auditoria pelo caminho atual (`admin_trocar_acesso`). Manual, `docs/regras/mural.md` e `modulos-e-papeis.md` são atualizados junto.
 
+## Regra final do dono (23/dez ~17h20-17h30) — PREVALECE sobre os itens acima
+"quem não tem planejamento de produto ou desenvolvimento, não poderá editar nada além de mover o card para outro lançamento (que deve ter permissionamento próprio), ou seja, não poderá criar vaga e nem duplicar e nem excluir." + "aprovar a troca seria apenas pra quem tem permissionamento também".
+- **6 opções** no Mural: (1) **Mover card para outro lançamento** (= pedir/cancelar troca, inclusive arrastar; opção própria), (2) **Aprovar troca de lançamento**, (3) Vagas, (4) Adesivos, (5) Fotos de referência, (6) Aparência.
+- (1) e (2) valem SÓ pela própria opção (+ ver o Mural): NÃO exigem Planejamento/Desenvolvimento (leitura minha de "apenas pra quem tem permissionamento também").
+- (3)–(6), **Duplicar** e **excluir** exigem a opção (Duplicar = Editar do Mural) **E** poder EDITAR `criacao_planejamento` OU `criacao_desenvolvimento`. Sem um dos dois, os botões ficam desligados com aviso, e o servidor recusa.
+- Duplicar segue pelo caminho de hoje (gatilho de `modelos`): exige Editar do Planejamento no servidor; quem só tem Desenvolvimento vê o Duplicar desligado com aviso, salvo se o plano achar caminho seguro sem abrir DELETE.
+
 ## O que a leitura em dupla do código mostrou (23/dez ~17h10) e como fica
 Relatórios: scratchpad `recon-mural-perm-batedor.md` e `recon-mural-perm-conferente.md` (as duas buscas batem).
 - `_seg_exige_pagina` confere só EDITAR (OU entre chaves; admin/super admin passam; sem linha nem papel = bloqueado; herda de `papel_permissoes` via `_perm_efetiva`). Ver = `user_can_view` (como `peca_teste_modelo`). Chave nova sem linha nenhuma = fechada para todos, menos admin: é exatamente o "começa fechado" do dono, sem backfill.
