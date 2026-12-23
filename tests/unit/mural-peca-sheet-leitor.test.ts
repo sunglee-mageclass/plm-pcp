@@ -17,6 +17,7 @@ import { LANCAMENTOS_PADRAO } from "@/lib/lancamentos-opcoes";
 import { etapasDoQuadro } from "@/lib/mural/etapas";
 import { organizarMural } from "@/lib/mural/organizar";
 import { dataBrLocal, dataBrTexto } from "@/lib/mural/formatar";
+import { AVISO_ABRIR_FICHA, CHAVE_MOVER } from "@/lib/mural/permissoes";
 import type { EntradaMural, FaixaMural, MuralCard, MuralColecao, MuralSubcolecao } from "@/lib/mural/tipos";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -32,6 +33,8 @@ const m = vi.hoisted(() => ({
   pref: { valor: [] as string[] },
   rendersPeca: [] as string[],
   navegar: vi.fn(),
+  /** QUEM está olhando: `leitor` (o `comPerfil`) tira o editar de tudo; `nega`/`negaVer` tiram só as chaves nomeadas. */
+  perfil: { leitor: false, nega: new Set<string>(), negaVer: new Set<string>() },
 }));
 
 vi.mock("@/hooks/useSignedUrl", () => ({
@@ -46,7 +49,13 @@ vi.mock("@/hooks/useMuralEtapas", () => ({ useMuralEtapas: () => ({ etapas: null
 // o contador de "Aprovações" no nome da aba (Task 16) lê os pedidos pendentes: aqui nada chega ao cliente do supabase (o `.env` aponta para produção)
 vi.mock("@/hooks/useMuralPedidos", () => ({ useMuralPedidos: () => ({ itens: undefined, carregando: false, erro: false, tentando: false, tentarDeNovo: () => {} }) }));
 vi.mock("@/hooks/useUiPrefs", () => ({ useUserPref: () => [m.pref.valor, () => {}] }));
-vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ user: { id: "u1" }, canView: () => true, canEdit: () => true, session: null, loading: false }) }));
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({
+    user: { id: "u1" }, session: null, loading: false,
+    canView: (chave: string) => !m.perfil.negaVer.has(chave),
+    canEdit: (chave: string) => !m.perfil.leitor && !m.perfil.nega.has(chave),
+  }),
+}));
 vi.mock("@/hooks/useActiveTenantId", () => ({
   useActiveTenant: () => ({ tenantId: "loja-1", resolvido: true, erro: false, tentando: false, tentarDeNovo: () => {} }),
 }));
@@ -115,7 +124,8 @@ const rerender = (el: ReactElement) => {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   act(() => { root!.render(createElement(QueryClientProvider, { client: qc }, el)); });
 };
-const comPerfil = (leitor: boolean, filho: ReactNode) => createElement(ReadOnlyScope, { value: leitor }, filho);
+/** `leitor` = só VÊ (a trava da página e nenhuma chave de edição). Para cruzar os eixos (a trava da página × a opção Mover), monte o `ReadOnlyScope` na mão e mexa em `m.perfil`. */
+const comPerfil = (leitor: boolean, filho: ReactNode) => { m.perfil.leitor = leitor; return createElement(ReadOnlyScope, { value: leitor }, filho); };
 const pagina = (leitor: boolean) => montar(comPerfil(leitor, createElement(MuralPage, { aba: "quadro", onAba: () => {} })));
 const painel = (c: MuralCard | null, over: Record<string, unknown> = {}) =>
   createElement(MuralPecaSheet, { card: c, entrada: entrada(c ? [c] : []), onFechar: () => {}, ...over } as never);
@@ -148,6 +158,7 @@ const TITULO_AVISO = "Sair do Mural e abrir o card no Planejamento?";
 beforeEach(() => {
   (globalThis as any).IntersectionObserver = IOFalso;
   m.assinadas.length = 0; m.rendersPeca.length = 0; m.navegar.mockClear();
+  Object.assign(m.perfil, { leitor: false, nega: new Set<string>(), negaVer: new Set<string>() });
   m.pref.valor = ["id:c1"];
   Object.assign(m.colecoes, { opcoes: [COLECAO], carregando: false, erro: false });
   Object.assign(m.dados, { faixas: [], entrada: null, carregando: false, erro: false });
@@ -496,5 +507,66 @@ describe("Mural — datas puras (formatar.ts)", () => {
     expect(dataBrLocal(null)).toBeNull();
     expect(dataBrLocal("")).toBeNull();
     expect(dataBrLocal("ontem")).toBeNull();
+  });
+});
+
+
+// ═════════════════════════════ "Abrir card no Planejamento" e o rodapé pela permissão do Mural (23/dez) ═════════════════════════════
+describe("Mural — painel da peça: a ficha do card e o rodapé pela permissão do Mural", () => {
+  const semPlanejamento = () => { m.perfil.negaVer = new Set(["criacao_planejamento"]); };
+  const textoDoAviso = () => Array.from(dialogo()!.querySelectorAll("p")).find((p) => (p.textContent ?? "").trim() === AVISO_ABRIR_FICHA) ?? null;
+
+  it("SEM ver o Planejamento: 'Abrir card no Planejamento' fica desligado (aria-disabled), o aviso aparece ABAIXO dele e o clique não abre a pergunta", () => {
+    semPlanejamento();
+    montar(comPerfil(false, painel(card())));
+    const abrir = botaoAbrir()!;
+    expect(abrir).not.toBeNull();
+    expect(abrir.getAttribute("aria-disabled")).toBe("true");
+    const aviso1 = textoDoAviso();
+    expect(aviso1).not.toBeNull();
+    expect(abrir.compareDocumentPosition(aviso1!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(abrir.getAttribute("aria-describedby")).toBe(aviso1!.id);   // o leitor de tela lê o motivo junto do botão
+    act(() => { abrir.click(); });
+    act(() => { abrir.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+    expect(aviso()).toBeNull();
+    expect(m.navegar).not.toHaveBeenCalled();
+    expect(habilitados()).toEqual(["Close"]);   // o desligado não conta como controle vivo
+  });
+
+  it("SEM ver o Planejamento, no quadro: abre a peça, o botão segue desligado com o aviso, e nada navega", () => {
+    semPlanejamento();
+    carregou(entrada([card()]));
+    pagina(false);
+    act(() => { pecaDoQuadro().click(); });
+    expect(dialogo()).not.toBeNull();
+    expect(botaoAbrir()!.getAttribute("aria-disabled")).toBe("true");
+    expect(textoDoAviso()).not.toBeNull();
+    act(() => { botaoAbrir()!.click(); });
+    expect(aviso()).toBeNull();
+    expect(m.navegar).not.toHaveBeenCalled();
+  });
+
+  it("vendo o Planejamento (mesmo só vendo, sem editar) nada muda: botão vivo, sem aviso, a pergunta abre", () => {
+    m.perfil.nega = new Set(["criacao_planejamento"]);   // só VÊ o Planejamento: o editar não é o que decide
+    montar(comPerfil(false, painel(card())));
+    const abrir = botaoAbrir()!;
+    expect(abrir.getAttribute("aria-disabled")).toBeNull();
+    expect(abrir.getAttribute("aria-describedby")).toBeNull();
+    expect(textoDoAviso()).toBeNull();
+    act(() => { abrir.click(); });
+    expect(aviso()).not.toBeNull();
+    expect(aviso()!.textContent).toContain(TITULO_AVISO);
+  });
+
+  it("o rodapé obedece à opção Mover, não à trava da página: SEM Mover (página livre) ele nasce travado; COM Mover (página travada) ele vive", () => {
+    const rodape = () => createElement("button", { type: "button" }, "Pedir aprovação");
+    m.perfil.nega = new Set([CHAVE_MOVER]);
+    montar(comPerfil(false, painel(card(), { rodape: rodape() })));
+    expect(travado(porTexto(dialogo()!, "button", "Pedir aprovação")!)).toBe(true);
+    act(() => { root?.unmount(); });
+    container!.remove();
+    m.perfil.nega = new Set();
+    montar(createElement(ReadOnlyScope, { value: true }, painel(card(), { rodape: rodape() })));   // a página só LÊ, mas a pessoa tem Mover
+    expect(travado(porTexto(dialogo()!, "button", "Pedir aprovação")!)).toBe(false);
   });
 });

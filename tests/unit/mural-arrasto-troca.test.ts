@@ -11,7 +11,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { LANCAMENTOS_PADRAO, nomeLancamento } from "@/lib/lancamentos-opcoes";
 import { organizarMural } from "@/lib/mural/organizar";
 import type { EntradaMural, FaixaMural, MuralCard, MuralColecao, MuralSubcolecao } from "@/lib/mural/tipos";
-import { AVISO_PEGA, destinosDeTroca, type DestinoTroca } from "@/lib/mural/troca";
+import { CHAVE_MOVER, CHAVE_MURAL, AVISO_SEM_MOVER } from "@/lib/mural/permissoes";
+import { AVISO_PEGA, destinosDeTroca, type DestinoTroca, type PedidoTroca } from "@/lib/mural/troca";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -23,6 +24,8 @@ const m = vi.hoisted(() => ({
   dados: { faixas: [] as unknown[], entrada: null as unknown, carregando: false, erro: false, tentarDeNovo: () => {}, pedidosPendentes: {} as Record<string, unknown>, resultadosTroca: {} as Record<string, unknown> },
   colecoes: { opcoes: null as unknown, carregando: false, erro: false, tentarDeNovo: () => {} },
   pref: { valor: [] as string[] },
+  /** QUEM está olhando: `concede` (quando existe) = as ÚNICAS chaves que a pessoa edita; sem ele, edita tudo menos `nega`, e `leitor` (o `comPerfil`) tira o editar de tudo. Ver vale tudo menos `negaVer`. */
+  perfil: { leitor: false, concede: null as Set<string> | null, nega: new Set<string>(), negaVer: new Set<string>() },
   rpc: vi.fn(),
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
 }));
@@ -33,7 +36,11 @@ vi.mock("@/hooks/useMuralColecoes", () => ({ useMuralColecoes: () => m.colecoes 
 vi.mock("@/hooks/useMuralEtapas", () => ({ useMuralEtapas: () => ({ etapas: null, carregando: false, erro: false, tentarDeNovo: () => {} }) }));   // Task 16E: a config das etapas da peça não é o assunto deste arquivo (o supabase de mentira daqui não a lê)
 vi.mock("@/hooks/useUiPrefs", () => ({ useUserPref: () => [m.pref.valor, () => {}] }));
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: { id: "u1" }, isTenantAdmin: false, isSuperAdmin: false, canView: () => true, canEdit: () => true, session: null, loading: false }),
+  useAuth: () => ({
+    user: { id: "u1" }, isTenantAdmin: false, isSuperAdmin: false, session: null, loading: false,
+    canView: (chave: string) => !m.perfil.negaVer.has(chave),
+    canEdit: (chave: string) => (m.perfil.concede ? m.perfil.concede.has(chave) : !m.perfil.leitor && !m.perfil.nega.has(chave)),
+  }),
 }));
 vi.mock("@/hooks/useActiveTenantId", () => ({
   useActiveTenant: () => ({ tenantId: "loja-1", resolvido: true, erro: false, tentando: false, tentarDeNovo: () => {} }),
@@ -105,7 +112,8 @@ function montar(el: ReactElement) {
   qc = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 }, mutations: { retry: false } } });
   act(() => { root!.render(createElement(QueryClientProvider, { client: qc }, el)); });
 }
-const comPerfil = (leitor: boolean, filho: ReactNode) => createElement(ReadOnlyScope, { value: leitor }, filho);
+/** `leitor` = só VÊ (a trava da página e nenhuma chave de edição). Para cruzar os eixos (a trava da página × a opção Mover), monte o `ReadOnlyScope` na mão e mexa em `m.perfil`. */
+const comPerfil = (leitor: boolean, filho: ReactNode) => { m.perfil.leitor = leitor; return createElement(ReadOnlyScope, { value: leitor }, filho); };
 const pagina = (leitor = false) => comPerfil(leitor, createElement(MuralPage, { aba: "quadro", onAba: () => {} }));
 const montarPagina = (leitor = false) => montar(pagina(leitor));
 
@@ -148,6 +156,7 @@ beforeEach(() => {
   Object.defineProperty(document, "elementFromPoint", { configurable: true, writable: true, value: () => sob.el });
   sob.el = null;
   m.pref.valor = ["id:c1", "id:c2"];
+  Object.assign(m.perfil, { leitor: false, concede: null, nega: new Set<string>(), negaVer: new Set<string>() });
   Object.assign(m.colecoes, { opcoes: [COL1, COL2], carregando: false, erro: false });
   Object.assign(m.dados, { faixas: [], entrada: null, carregando: false, erro: false, pedidosPendentes: {} });
   m.rpc.mockReset().mockResolvedValue({ data: "pedido-novo", error: null });
@@ -421,18 +430,19 @@ describe("Mural — soltar a peça sobre outro lançamento (página)", () => {
     expect(m.toast.info).toHaveBeenCalledWith(AVISO_PEGA.pendente, { id: "mural-pega" });
   });
 
-  it("LEITOR: a peça não leva a marca, arrastar sobre ela move o quadro e nunca abre o Dialog", () => {
+  it("só VÊ o Mural (sem Mover): a peça leva a marca `sem_permissao`, arrastar NÃO move o quadro, avisa (id fixo) e nunca abre o Dialog", () => {
     const { destinos } = carregou(CARDS);
     montarPagina(true);
-    expect(container!.querySelectorAll("[data-mural-pega]").length).toBe(0);
+    expect(peca("k1").getAttribute("data-mural-pega")).toBe("sem_permissao");
     const antes = x();
     sob.el = blocoDe(destinoDe(destinos, "FALL 27", "Fall 1", "2")).querySelector("header");
     ponteiro(peca("k1"), "pointerdown", 100, 100);
     ponteiro(peca("k1"), "pointermove", 160, 100);
     ponteiro(peca("k1"), "pointerup", 160, 100);
-    expect(x()).toBe(antes + 60);
+    expect(x()).toBe(antes);
     expect(dialogo()).toBeNull();
-    expect(m.toast.info).not.toHaveBeenCalled();
+    expect(m.toast.info).toHaveBeenCalledWith(AVISO_SEM_MOVER, { id: "mural-perm" });
+    expect(m.rpc).not.toHaveBeenCalled();
   });
 
   it("a peça sumiu da leitura com o Dialog aberto: o Dialog fecha", () => {
@@ -553,5 +563,153 @@ describe("Mural — soltar fora de um lançamento: painel = subcoleção sem lan
     expect(marcado()).toBe(0);
     ponteiro(peca("k5"), "pointerup", 160, 130);
     expect(dialogo()).toBeNull();
+  });
+});
+
+
+// ═════════════════════════════ Mover é uma opção PRÓPRIA (23/dez): Ver/Editar do Mural não bastam, e o Planejamento não é exigido ═════════════════════════════
+describe("Mural — arrastar e pedir a troca dependem SÓ da opção Mover", () => {
+  const PEDIDO_PENDENTE: PedidoTroca = {
+    id: "p1", modeloId: "k1", de: { colecao: "FALL 27", subcolecao: "Fall 1", semana: "1" },
+    para: { colecaoId: "c2", colecao: "SPRING 27", subcolecaoId: "s3", subcolecao: "Spring 1", semana: "3" },
+    motivo: "o cliente pediu", status: "pendente", pedidoPor: "u1", pedidoPorNome: "Eu", pedidoEm: "2026-12-22T10:05:00-03:00",
+    decididoPorNome: null, decididoEm: null, motivoDecisao: null, vistoEm: null, vistoPorNome: null,
+  };
+  const marcados = () => container!.querySelectorAll('[data-mural-destino="true"]').length;
+  const pecasMarcadas = () => Array.from(container!.querySelectorAll("button[data-mural-peca]")).map((p) => p.getAttribute("data-mural-pega"));
+  const rodapeDoPainel = () => document.querySelector<HTMLElement>("[data-mural-rodape]");
+  const abrirPainel = (id = "k1") => { act(() => { peca(id).click(); }); };
+  /** Editar do Mural, do Planejamento e do Desenvolvimento, MAS NÃO a opção Mover. */
+  const editaTudoMenosMover = () => { m.perfil.nega = new Set([CHAVE_MOVER]); };
+  /** SÓ a opção Mover (nada do Planejamento nem do Desenvolvimento; nem o Editar do Mural). */
+  const soMover = () => { m.perfil.concede = new Set([CHAVE_MOVER]); };
+
+  it("com Editar do Mural, do Planejamento e do Desenvolvimento, SEM Mover: toda peça leva `sem_permissao` e o quadro segue recebendo `pecas`, mas nada vira destino (nenhuma moldura azul)", () => {
+    const { destinos } = carregou(CARDS);
+    editaTudoMenosMover();
+    montarPagina(false);   // a trava da PÁGINA está livre: quem decide é a opção
+    expect(pecasMarcadas()).toEqual(CARDS.map(() => "sem_permissao"));
+    expect(container!.querySelector('[aria-label="Mover o quadro"]')?.getAttribute("title")).toContain("Arraste uma peça");   // o quadro recebeu `pecas`
+    sob.el = blocoDe(destinoDe(destinos, "FALL 27", "Fall 1", "2")).querySelector("header");
+    ponteiro(peca("k1"), "pointerdown", 100, 100);
+    ponteiro(peca("k1"), "pointermove", 160, 100);
+    ponteiro(peca("k1"), "pointermove", 300, 100);
+    expect(marcados()).toBe(0);
+    expect(container!.querySelector('[data-testid="mural-sombra"]')!.children.length).toBe(0);   // nem sombra
+    ponteiro(peca("k1"), "pointerup", 300, 100);
+  });
+
+  it("sem Mover: o gesto de arrastar avisa UMA vez por gesto com `toast.info(AVISO_SEM_MOVER, { id: \"mural-perm\" })`, o quadro não anda, nenhum Dialog abre e nenhuma RPC é chamada", () => {
+    const { destinos } = carregou(CARDS);
+    editaTudoMenosMover();
+    montarPagina(false);
+    const antes = x();
+    arrastar("k1", blocoDe(destinoDe(destinos, "FALL 27", "Fall 1", "2")).querySelector("header"));
+    expect(x()).toBe(antes);
+    expect(m.toast.info).toHaveBeenCalledTimes(1);
+    expect(m.toast.info).toHaveBeenCalledWith(AVISO_SEM_MOVER, { id: "mural-perm" });
+    expect(dialogo()).toBeNull();
+    expect(m.rpc).not.toHaveBeenCalled();
+  });
+
+  it("sem Mover, a peça LANÇADA e a com pedido também recebem o aviso de PERMISSÃO (a falta da opção vem antes do motivo da peça)", () => {
+    carregou(CARDS);
+    Object.assign(m.dados, { pedidosPendentes: { k2: PEDIDO_PENDENTE } });
+    editaTudoMenosMover();
+    montarPagina(false);
+    for (const id of ["k4", "k6", "k2"]) {
+      expect(peca(id).getAttribute("data-mural-pega"), id).toBe("sem_permissao");
+      ponteiro(peca(id), "pointerdown", 100, 100);
+      ponteiro(peca(id), "pointermove", 160, 100);
+      ponteiro(peca(id), "pointerup", 160, 100);
+    }
+    expect(m.toast.info).toHaveBeenCalledTimes(3);
+    for (const [texto, opcoes] of m.toast.info.mock.calls) {
+      expect(texto).toBe(AVISO_SEM_MOVER);
+      expect(opcoes).toEqual({ id: "mural-perm" });
+    }
+    expect(m.toast.info).not.toHaveBeenCalledWith(AVISO_PEGA.lancada, expect.anything());
+  });
+
+  it("sem Mover, o rodapé da peça é o de LEITURA: mostra o pedido esperando, sem 'Pedir troca' nem 'Cancelar pedido' e sem a área de troca", () => {
+    carregou(CARDS);
+    Object.assign(m.dados, { pedidosPendentes: { k1: PEDIDO_PENDENTE } });
+    editaTudoMenosMover();
+    montarPagina(false);
+    abrirPainel("k1");
+    expect(rodapeDoPainel()).not.toBeNull();
+    expect(rodapeDoPainel()!.querySelector("[data-mural-troca-leitura]")).not.toBeNull();
+    expect(document.querySelector("[data-mural-troca]")).toBeNull();
+    const botoes = Array.from(rodapeDoPainel()!.querySelectorAll("button")).map((b) => (b.textContent ?? "").trim());
+    expect(botoes).toEqual([]);
+    expect(rodapeDoPainel()!.querySelector('[role="button"]:not([aria-disabled="true"])')).toBeNull();
+  });
+
+  it("sem Mover e sem pedido nem resultado: a peça aberta nem tem rodapé", () => {
+    carregou(CARDS);
+    editaTudoMenosMover();
+    montarPagina(false);
+    abrirPainel("k1");
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(rodapeDoPainel()).toBeNull();
+    expect(document.querySelector("[data-mural-troca]")).toBeNull();
+  });
+
+  it("COM Mover e SEM Editar da página (nem Planejamento nem Desenvolvimento): a peça é 'livre', soltar abre o Dialog e o pedido sai", async () => {
+    const { destinos } = carregou(CARDS);
+    soMover();
+    montarPagina(false);
+    expect(peca("k1").getAttribute("data-mural-pega")).toBe("livre");
+    arrastar("k1", blocoDe(destinoDe(destinos, "FALL 27", "Fall 1", "2")).querySelector("header"));
+    expect(dialogo()).not.toBeNull();
+    expect(botao("Enviar pedido")!.closest("fieldset[disabled]")).toBeNull();
+    escrever();
+    expect(botao("Enviar pedido")!.disabled).toBe(false);
+    act(() => { botao("Enviar pedido")!.click(); });
+    await tick();
+    expect(m.rpc).toHaveBeenCalledWith("mural_pedir_troca", expect.objectContaining({ _modelo_id: "k1", _para_semana: "2" }));
+    expect(m.toast.info).not.toHaveBeenCalled();
+  });
+
+  it("COM Mover e SEM Editar da página: a área de troca do painel aparece e os botões estão habilitados", () => {
+    carregou(CARDS);
+    soMover();
+    montarPagina(false);
+    abrirPainel("k1");
+    const area = document.querySelector<HTMLElement>("[data-mural-troca]");
+    expect(area).not.toBeNull();
+    expect(area!.closest("fieldset[disabled]")).toBeNull();
+    const pedir = Array.from(area!.querySelectorAll<HTMLButtonElement>("button")).find((b) => (b.textContent ?? "").trim() === "Pedir troca")!;
+    expect(pedir).toBeDefined();
+    expect(pedir.closest("fieldset[disabled]")).toBeNull();
+  });
+
+  it("COM Mover mesmo sob a trava de 'somente leitura' da PÁGINA (eixos cruzados): a opção manda — a área do painel está viva, arrasta e o Dialog vale", () => {
+    const { destinos } = carregou(CARDS);
+    soMover();
+    montar(createElement(ReadOnlyScope, { value: true }, createElement(MuralPage, { aba: "quadro", onAba: () => {} })));
+    abrirPainel("k1");
+    const area = document.querySelector<HTMLElement>("[data-mural-troca]")!;
+    expect(area).not.toBeNull();
+    expect(area.closest("fieldset[disabled]")).toBeNull();
+    expect(Array.from(area.querySelectorAll<HTMLButtonElement>("button")).find((b) => (b.textContent ?? "").trim() === "Pedir troca")!.closest("fieldset[disabled]")).toBeNull();
+    act(() => { Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')).find((b) => (b.textContent ?? "").trim() === "Close")!.click(); });
+    expect(peca("k1").getAttribute("data-mural-pega")).toBe("livre");
+    arrastar("k1", blocoDe(destinoDe(destinos, "FALL 27", "Fall 1", "2")).querySelector("header"));
+    expect(dialogo()).not.toBeNull();
+    expect(botao("Cancelar")!.closest("fieldset[disabled]")).toBeNull();
+    escrever();
+    expect(botao("Enviar pedido")!.disabled).toBe(false);
+  });
+
+  it("SEM Mover mesmo com a página livre (Editar do Mural): o rodapé da peça fica TRAVADO (o pedido esperando aparece só para ler), não decidido pela trava da página", () => {
+    carregou(CARDS);
+    Object.assign(m.dados, { pedidosPendentes: { k1: PEDIDO_PENDENTE } });
+    m.perfil.concede = new Set([CHAVE_MURAL]);   // Editar do Mural, e só
+    montarPagina(false);
+    abrirPainel("k1");
+    const rodape = rodapeDoPainel()!;
+    expect(rodape.querySelector("fieldset[disabled]")).not.toBeNull();   // a trava é a da opção, não a da página (que está livre)
+    expect(document.querySelector("[data-mural-troca]")).toBeNull();
   });
 });

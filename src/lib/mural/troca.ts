@@ -1,7 +1,7 @@
 /**
  * Mural em Estilo & Engenharia — o PEDIDO DE TROCA de lançamento (Parte 3), parte PURA. Desenho § 5.3 e § 6.4; plano D31.
  * Trocar uma peça de lançamento NÃO muda o card na hora: abre um pedido (`mural_pedidos_troca`) que a equipe aprova ou recusa. Aqui só há regra de tela, sem React e sem Supabase:
- *  · `pegaDaPeca` — a peça pode sair do lugar? Vale para o formulário do painel (Task 15) e para o arrasto da peça (Task 15B): lançada › com pedido › livre. A LACRADA sai do lugar como qualquer outra
+ *  · `pegaDaPeca` — a peça pode sair do lugar? Vale para o formulário do painel (Task 15) e para o arrasto da peça (Task 15B): sem a opção Mover › lançada › com pedido › livre. A LACRADA sai do lugar como qualquer outra
  *    (Task 16E, dono: "lacrado não tem a ver"); o que trava é o LANÇAMENTO REAL: a marca de lançada (`lancado`) ou a data real do lançamento preenchida;
  *  · `destinosDeTroca` — quais lugares do quadro podem RECEBER a peça (D31): cada bloco de lançamento `normal`; e (Task 16E) o "Sem lançamento" de cada subcoleção cadastrada e o "Sem subcoleção · Sem lançamento"
  *    de cada coleção cadastrada, mesmo sem peça lá — são onde cai a peça solta no painel ou na faixa, fora dos blocos. A chave do destino nunca é lida como texto: o mapa chave → destino é a única ponte;
@@ -12,6 +12,7 @@
  */
 import { nomeLancamento, type LancamentoOpcao } from "@/lib/lancamentos-opcoes";
 import { NOME_SEM_LANCAMENTO, chavePainel, chaveSemLancamento } from "./organizar";
+import { AVISO_SEM_MOVER } from "./permissoes";
 import type { FaixaMural, MuralCard } from "./tipos";
 
 export type StatusPedidoTroca = "pendente" | "aprovado" | "recusado" | "cancelado";
@@ -44,14 +45,18 @@ export type DestinoTroca = {
   semana: string | null; titulo: string; data: string | null;
 };
 
-/** A peça pode sair do lugar? `livre` = pode; os outros dois dizem por que não (um aviso cada, `AVISO_PEGA`). */
-export type Pega = "livre" | "lancada" | "pendente";
+/**
+ * A peça pode sair do lugar? `livre` = pode; os outros dizem por que não (um aviso cada, `AVISO_PEGA`). `sem_permissao` = a pessoa não tem a opção "Mover card para outro lançamento"
+ * (`CHAVE_MOVER`): vem ANTES dos motivos da peça, porque sem a opção nenhuma peça sai do lugar, lançada ou não.
+ */
+export type Pega = "livre" | "lancada" | "pendente" | "sem_permissao";
 
 /**
- * Precedência: lançada › com pedido pendente › livre. "Lançada" = o LANÇAMENTO REAL existe: a marca `lancado` OU a data real do lançamento preenchida (texto só de espaços não conta). A lacrada NÃO trava
- * (Task 16E): lacrar fecha a grade, e a troca não toca nem a grade nem a quantidade.
+ * Precedência: sem a opção Mover › lançada › com pedido pendente › livre. "Lançada" = o LANÇAMENTO REAL existe: a marca `lancado` OU a data real do lançamento preenchida (texto só de espaços não conta). A lacrada NÃO trava
+ * (Task 16E): lacrar fecha a grade, e a troca não toca nem a grade nem a quantidade. `podeMover` (a bandeira `mover` de `permissoesDoMural`) vale `true` por padrão: o painel da peça só monta a área de troca para quem a tem.
  */
-export function pegaDaPeca(card: Pick<MuralCard, "lancado" | "dataLancamentoReal">, pendente: boolean): Pega {
+export function pegaDaPeca(card: Pick<MuralCard, "lancado" | "dataLancamentoReal">, pendente: boolean, podeMover: boolean = true): Pega {
+  if (!podeMover) return "sem_permissao";
   if (card.lancado || (card.dataLancamentoReal ?? "").trim() !== "") return "lancada";
   if (pendente) return "pendente";
   return "livre";
@@ -60,6 +65,7 @@ export function pegaDaPeca(card: Pick<MuralCard, "lancado" | "dataLancamentoReal
 export const AVISO_PEGA: Record<Exclude<Pega, "livre">, string> = {
   lancada: "Peça já lançada: não dá para trocar de lançamento.",
   pendente: "Esta peça já tem um pedido de troca esperando aprovação.",
+  sem_permissao: AVISO_SEM_MOVER,
 };
 
 /** O lançamento que o servidor aceita como destino (`_mural_pedir_troca_core`): inteiro positivo, sem zero à esquerda, até 9 dígitos. */

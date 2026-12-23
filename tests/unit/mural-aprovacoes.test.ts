@@ -12,7 +12,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 // ───────────────────────── mocks ─────────────────────────
 const m = vi.hoisted(() => ({
-  auth: { user: { id: "u1" } as { id: string } | null, podeAprovar: true },
+  auth: { user: { id: "u1" } as { id: string } | null, podeAprovar: true, /** quando existe, as ÚNICAS chaves que a pessoa edita (`podeAprovar` deixa de valer) */ concede: null as Set<string> | null },
   rpc: vi.fn(),
   toast: { success: vi.fn(), error: vi.fn() },
   tabelas: {} as Record<string, Array<Record<string, unknown>>>,
@@ -28,7 +28,7 @@ vi.mock("@/hooks/useMuralEtapas", () => ({ useMuralEtapas: () => ({ etapas: null
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
     user: m.auth.user, isTenantAdmin: false, isSuperAdmin: false, session: null, loading: false,
-    canView: () => true, canEdit: (chave: string) => m.auth.podeAprovar && chave === "criacao_mural:aprovar_troca_lancamento",
+    canView: () => true, canEdit: (chave: string) => (m.auth.concede ? m.auth.concede.has(chave) : m.auth.podeAprovar && chave === "criacao_mural:aprovar_troca_lancamento"),
   }),
 }));
 vi.mock("@/hooks/useActiveTenantId", () => ({
@@ -149,7 +149,7 @@ const decisoes = () => m.rpc.mock.calls.filter((c) => c[0] === "mural_decidir_tr
 
 beforeEach(() => {
   (globalThis as any).IntersectionObserver = IOFalso;
-  Object.assign(m.auth, { user: { id: "u1" }, podeAprovar: true });
+  Object.assign(m.auth, { user: { id: "u1" }, podeAprovar: true, concede: null });
   m.rpc.mockReset().mockResolvedValue({ data: { status: "aprovado", aviso: null }, error: null });
   m.toast.success.mockReset(); m.toast.error.mockReset();
   m.tabelas = { mural_pedidos_troca: [linha()] };
@@ -178,6 +178,36 @@ describe("Mural › Aprovações — permissão 'Aprovar troca de lançamento'",
     expect(botaoDe("p1", "Aprovar a troca")).not.toBeNull();
     expect(botaoDe("p1", "Recusar")).not.toBeNull();
     expect(container!.textContent).not.toContain("Só quem tem a permissão");
+  });
+
+  it("a chave ANTIGA (`criacao_planejamento:aprovar_troca_lancamento`) não aprova mais: nem Aprovar nem Recusar", async () => {
+    m.auth.concede = new Set(["criacao_planejamento:aprovar_troca_lancamento", "criacao_planejamento", "criacao_desenvolvimento", "criacao_mural"]);
+    await abrirAba();
+    expect(cartao("p1")).not.toBeNull();
+    expect(porTexto(cartao("p1")!, "button", "Aprovar a troca")).toBeNull();
+    expect(porTexto(cartao("p1")!, "button", "Recusar")).toBeNull();
+    expect(container!.textContent).toContain("Só quem tem a permissão");
+  });
+
+  it("só a opção MOVER (pedir/arrastar) não aprova: quem pede não aprova só por pedir", async () => {
+    m.auth.concede = new Set(["criacao_mural:mover_lancamento"]);
+    await abrirAba();
+    expect(cartao("p1")).not.toBeNull();
+    expect(porTexto(cartao("p1")!, "button", "Aprovar a troca")).toBeNull();
+    expect(porTexto(cartao("p1")!, "button", "Recusar")).toBeNull();
+  });
+
+  it("com a opção APROVAR e SEM a opção Mover (nem Planejamento, nem Desenvolvimento, nem Editar do Mural): Aprovar e Recusar aparecem e valem", async () => {
+    m.auth.concede = new Set(["criacao_mural:aprovar_troca_lancamento"]);
+    await abrirAba();
+    expect(botaoDe("p1", "Aprovar a troca")).not.toBeNull();
+    expect(botaoDe("p1", "Recusar")).not.toBeNull();
+    expect(botaoDe("p1", "Aprovar a troca")!.disabled).toBe(false);
+    expect(container!.textContent).not.toContain("Só quem tem a permissão");
+    act(() => { botaoDe("p1", "Aprovar a troca")!.click(); });
+    await act(async () => { (porTexto(confirmacao()!, "button", "Aprovar a troca") as HTMLButtonElement).click(); });
+    await tick();
+    expect(decisoes()).toHaveLength(1);
   });
 
   it("quem só LÊ a página mas tem a seção decide (a seção não exige editar a página; o servidor também não exige)", async () => {

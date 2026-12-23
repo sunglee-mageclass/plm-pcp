@@ -23,8 +23,8 @@ export type MuralPecaProps = {
   /** O resultado da última troca ainda NÃO confirmado por quem pediu (Task 16C): `aprovado` = contorno verde, `recusado` = vermelho. */
   resultado?: ResultadoTroca;
   /**
-   * Esta peça pode ser ARRASTADA para pedir a troca de lançamento (Task 15B)? Só quem edita o Planejamento recebe a prop; escreve `data-mural-pega` no botão, a marca que o `useVistaQuadro`
-   * lê ("isto não é fundo do quadro"). Sem a prop, sem o atributo: arrastar sobre a peça move o quadro, como sempre.
+   * Esta peça pode ser ARRASTADA para pedir a troca de lançamento (Task 15B)? Só quem tem a opção Mover recebe `livre`/`lancada`/`pendente`; quem não a tem, no `MuralPage`, recebe `sem_permissao` (o arrasto avisa
+   * e não move nada). Escreve `data-mural-pega` no botão, a marca que o `useVistaQuadro` lê ("isto não é fundo do quadro"). Sem a prop, sem o atributo: arrastar sobre a peça move o quadro, como sempre.
    */
   pega?: Pega;
   onAbrir?: (card: MuralCard) => void;

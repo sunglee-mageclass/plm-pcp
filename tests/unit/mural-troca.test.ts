@@ -5,6 +5,7 @@
 // aparados) e a leitura da linha de `mural_pedidos_troca` (`pedidoDaLinha`).
 import { describe, it, expect } from "vitest";
 import { LANCAMENTOS_PADRAO } from "@/lib/lancamentos-opcoes";
+import { AVISO_SEM_MOVER } from "@/lib/mural/permissoes";
 import { chavePainel, chaveSemLancamento, organizarMural } from "@/lib/mural/organizar";
 import { dataHoraBrLocal } from "@/lib/mural/formatar";
 import {
@@ -47,7 +48,18 @@ describe("pegaDaPeca", () => {
   it("os avisos fixos (um por motivo; 'livre' não tem aviso; lacrada não tem mais)", () => {
     expect(AVISO_PEGA.lancada).toBe("Peça já lançada: não dá para trocar de lançamento.");
     expect(AVISO_PEGA.pendente).toBe("Esta peça já tem um pedido de troca esperando aprovação.");
-    expect(Object.keys(AVISO_PEGA).sort()).toEqual(["lancada", "pendente"]);
+    expect(AVISO_PEGA.sem_permissao).toBe(AVISO_SEM_MOVER);
+    expect(Object.keys(AVISO_PEGA).sort()).toEqual(["lancada", "pendente", "sem_permissao"]);
+  });
+
+  it("SEM a opção Mover (`podeMover` falso) nenhuma peça sai do lugar e a falta da opção vence os motivos da peça; sem o 3º argumento vale `true` (o painel só monta a área para quem tem a opção)", () => {
+    const livre = { lancado: false, dataLancamentoReal: null };
+    expect(pegaDaPeca(livre, false, false)).toBe("sem_permissao");
+    expect(pegaDaPeca(livre, true, false)).toBe("sem_permissao");
+    expect(pegaDaPeca({ lancado: true, dataLancamentoReal: null }, true, false)).toBe("sem_permissao");
+    expect(pegaDaPeca({ lancado: false, dataLancamentoReal: "2026-03-10" }, false, false)).toBe("sem_permissao");
+    expect(pegaDaPeca(livre, false, true)).toBe("livre");
+    expect(pegaDaPeca(livre, false)).toBe("livre");
   });
 });
 

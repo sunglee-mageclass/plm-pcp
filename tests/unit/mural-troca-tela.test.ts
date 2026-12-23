@@ -25,6 +25,8 @@ const m = vi.hoisted(() => ({
   pref: { valor: [] as string[] },
   real: false,                        // true = o `useMuralDados` de verdade, lendo o cliente de mentira
   auth: { user: { id: "u1" } as { id: string } | null, isTenantAdmin: false, isSuperAdmin: false },
+  /** QUEM está olhando: `leitor` (o `comPerfil`) = só VÊ (nenhuma chave de edição); `nega` tira só as chaves nomeadas. */
+  perfil: { leitor: false, nega: new Set<string>() },
   rpc: vi.fn(),
   toast: { success: vi.fn(), error: vi.fn() },
   tabelas: {} as Record<string, Array<Record<string, unknown>>>,
@@ -41,7 +43,7 @@ vi.mock("@/hooks/useMuralColecoes", () => ({ useMuralColecoes: () => m.colecoes 
 vi.mock("@/hooks/useMuralEtapas", () => ({ useMuralEtapas: () => ({ etapas: null, carregando: false, erro: false, tentarDeNovo: () => {} }) }));   // Task 16E: a config das etapas da peça não é o assunto deste arquivo (o supabase de mentira daqui não a lê)
 vi.mock("@/hooks/useUiPrefs", () => ({ useUserPref: () => [m.pref.valor, () => {}] }));
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ ...m.auth, canView: () => true, canEdit: () => true, session: null, loading: false }),
+  useAuth: () => ({ ...m.auth, canView: () => true, canEdit: (chave: string) => !m.perfil.leitor && !m.perfil.nega.has(chave), session: null, loading: false }),
 }));
 vi.mock("@/hooks/useActiveTenantId", () => ({
   useActiveTenant: () => ({ tenantId: "loja-1", resolvido: true, erro: false, tentando: false, tentarDeNovo: () => {} }),
@@ -168,7 +170,8 @@ function montar(el: ReactElement) {
   qc = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 }, mutations: { retry: false } } });
   act(() => { root!.render(createElement(QueryClientProvider, { client: qc }, el)); });
 }
-const comPerfil = (leitor: boolean, filho: ReactNode) => createElement(ReadOnlyScope, { value: leitor }, filho);
+/** `leitor` = só VÊ o Mural: a trava da página e nenhuma chave de edição (nem a opção Mover). */
+const comPerfil = (leitor: boolean, filho: ReactNode) => { m.perfil.leitor = leitor; return createElement(ReadOnlyScope, { value: leitor }, filho); };
 const pagina = (leitor = false) => montar(comPerfil(leitor, createElement(MuralPage, { aba: "quadro", onAba: () => {} })));
 
 const dialogo = () => document.querySelector<HTMLElement>('[role="dialog"]');
@@ -207,6 +210,7 @@ beforeEach(() => {
   Object.assign(m.colecoes, { opcoes: [COL1, COL2], carregando: false, erro: false });
   Object.assign(m.dados, { faixas: [], entrada: null, carregando: false, erro: false, pedidosPendentes: {}, resultadosTroca: {} });
   Object.assign(m.auth, { user: { id: "u1" }, isTenantAdmin: false, isSuperAdmin: false });
+  Object.assign(m.perfil, { leitor: false, nega: new Set<string>() });
   m.rpc.mockReset().mockResolvedValue({ data: "pedido-novo", error: null });
   m.toast.success.mockReset(); m.toast.error.mockReset();
   m.tabelas = {}; m.falha = {}; m.lidas.length = 0;
@@ -1180,6 +1184,17 @@ describe("Mural — leitor", () => {
     pagina(false);
     abrir();
     expect(area()).not.toBeNull();
+  });
+
+  it("Editar do Mural, do Planejamento e do Desenvolvimento, mas SEM a opção Mover: o painel NÃO tem a área de troca (a opção é que decide)", () => {
+    m.perfil.nega = new Set(["criacao_mural:mover_lancamento"]);
+    carregou([card()]);
+    pagina(false);   // a trava da página está livre
+    abrir();
+    expect(dialogo()).not.toBeNull();
+    expect(area()).toBeNull();
+    expect(dialogo()!.textContent).not.toContain("Mover para outro lançamento");
+    expect(dialogo()!.querySelector("select, textarea")).toBeNull();
   });
 
   it("leitor ainda vê o contorno amarelo da peça com pedido (só a área some)", () => {

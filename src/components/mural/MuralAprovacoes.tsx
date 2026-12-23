@@ -31,7 +31,7 @@ import { TONE_BG, TONE_FG, type Tone } from "@/lib/chart-colors";
 import { mensagemErro, mensagemErroAoAprovar } from "@/lib/erro-mensagem";
 import type { LancamentoOpcao } from "@/lib/lancamentos-opcoes";
 import { dataHoraBrLocal } from "@/lib/mural/formatar";
-import { CHAVE_APROVAR_TROCA } from "@/lib/mural/tipos";
+import { CHAVE_APROVAR_TROCA } from "@/lib/mural/permissoes";
 import { lugarDoPedido, mensagemDecisao, mudaColecao, type StatusPedidoTroca } from "@/lib/mural/troca";
 
 const MAX_MOTIVO = 500;
@@ -57,7 +57,7 @@ const nomeDaPeca = (item: PedidoComPeca): string => {
 
 type CartaoProps = {
   item: PedidoComPeca; lancamentos: readonly LancamentoOpcao[];
-  /** Mostra Aprovar/Recusar (só pedido pendente, só para quem tem a seção). */
+  /** Mostra Aprovar/Recusar (só pedido pendente, só para quem tem a opção "Aprovar troca de lançamento"). */
   podeDecidir: boolean;
   /** Desabilita os botões: uma decisão em andamento ou este pedido já decidido (a lista ainda não releu). */
   travado: boolean; jaDecidido: boolean;
@@ -233,7 +233,7 @@ export function MuralAprovacoes() {
   }
 
   return (
-    // a seção decide a escrita: a trava de "somente leitura" da PÁGINA não vale aqui (sem a seção, nem há botão)
+    // a opção decide a escrita: a trava de "somente leitura" da PÁGINA não vale aqui (sem a opção, nem há botão)
     <ReadOnlyScope value={!podeDecidir}>
       <div data-mural-aprovacoes className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center gap-2">

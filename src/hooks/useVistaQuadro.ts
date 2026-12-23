@@ -58,7 +58,7 @@ export type PecasDoQuadro = {
   destinoValido(blocoChave: string, pecaId: string): boolean;
   /** Soltou a peça sobre um destino válido (≠ o de origem): abre o pedido de troca. */
   aoSoltar(pecaId: string, blocoChave: string): void;
-  /** Tentou pegar uma peça que não sai do lugar (lançada ou com pedido). */
+  /** Tentou pegar uma peça que não sai do lugar (lançada, com pedido, ou a pessoa não tem a opção Mover). */
   aoAvisar(pega: Exclude<Pega, "livre">): void;
 };
 
@@ -79,7 +79,7 @@ export type AdesivosDoQuadro = {
   limitarEstica?(adesivoId: string): ((pedido: TamanhoAdesivo) => TamanhoAdesivo) | undefined;
 };
 
-const PEGAS: readonly Pega[] = ["livre", "lancada", "pendente"];
+const PEGAS: readonly Pega[] = ["livre", "lancada", "pendente", "sem_permissao"];
 /** O que se tira do clone da peça: nada da sombra pode ser "a peça" (para o quadro, a marca da peça aberta, o foco, o leitor de tela). */
 const ATRIBUTOS_FORA_DO_CLONE = ["data-mural-peca", "data-mural-pega", "data-mural-adesivo", "data-mural-arrastando", "data-selecionada", "title", "aria-label", "role"];
 const noIntervalo = (n: number, min: number, max: number): number => (Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : min);

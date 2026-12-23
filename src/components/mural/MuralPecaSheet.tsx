@@ -1,20 +1,23 @@
 // Mural — o PAINEL LATERAL da peça (desenho § 5.3; mockup "Detalhe da peça"): abre ao clicar numa peça do quadro. Só LEITURA: foto maior com a fonte, REF · nome · versão · origem,
 // Tecido 1 (só peça interna: comprado não tem) e lançamento, as 4 datas (desenho técnico, aprovação, piloto 1, lacre) e "Abrir card no Planejamento" (pergunta antes de sair do Mural).
-// Quem só VÊ o Planejamento também abre este painel e navega (`SheetContentNavegavel`: o fieldset do Sheet fica livre; ver `ui-edicao.md`, "Somente leitura que NAVEGA"):
-//   · "Abrir card no Planejamento" é `BotaoLeitura` (role=button): um `<button>` morreria sob a trava de leitura, e abrir o card só NAVEGA (a tela de destino trava a escrita);
+// Quem só VÊ o Mural também abre este painel e navega (`SheetContentNavegavel`: o fieldset do Sheet fica livre; ver `ui-edicao.md`, "Somente leitura que NAVEGA"):
+//   · "Abrir card no Planejamento" é `BotaoLeitura` (role=button): um `<button>` morreria sob a trava de leitura, e abrir o card só NAVEGA (a tela de destino trava a escrita). Quem NÃO vê o Planejamento de Produto
+//     (`abrirFicha` de `useMuralPermissoes`) vê a peça, mas o botão fica DESLIGADO (`desabilitado`, aria-disabled) com o aviso `AVISO_ABRIR_FICHA` logo abaixo: a rota de destino lhe daria "acesso negado";
 //   · o aviso de sair vai dentro de `ReadOnlyScope value={false}`: o `AlertDialogAction` se desabilita sozinho no modo leitura, e o leitor ficaria sem o "Abrir";
-//   · `rodape` (a Parte 3 põe ali a troca de lançamento) vai dentro de um `fieldset disabled={somenteLeitura}`: com o fieldset do Sheet livre, controle novo nasceria VIVO para o leitor.
+//   · `rodape` (a troca de lançamento) vai dentro de um `fieldset disabled={somenteLeitura}`: com o fieldset do Sheet livre, controle novo nasceria VIVO para o leitor. `somenteLeitura` é `!mover` (a opção "Mover card para
+//     outro lançamento"), não a trava de "somente leitura" da PÁGINA: Ver ou Editar do Mural, sozinhos, não destravam o rodapé, e quem tem a opção sem editar a página (ou o Planejamento) o usa.
 // Etapa (Task 16E, rodada 1): "Etapa no Desenvolvimento: <nome inteiro>" e, com o módulo Etapas PL ligado e a peça com etapa, "Etapa PL: <nome inteiro>". A peça de 80 px corta o nome em 2 linhas e no toque não há `title`:
 //   o painel é onde o nome inteiro se lê. A config da loja chega por prop (`etapas`; o painel fica FORA do Provider do quadro); sem ela (ainda não lida) as 2 linhas não aparecem.
 // A foto é SEMPRE a da hierarquia (`useFotoUrl` ← `fotoPrincipal`); este arquivo nunca escolhe foto, só mostra de onde ela veio.
-import { useRef, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { ExternalLink, ImageOff } from "lucide-react";
-import { ReadOnlyScope, useReadOnly } from "@/components/RequirePermission";
+import { ReadOnlyScope } from "@/components/RequirePermission";
 import { ConfirmarAcaoDialog, type PedidoConfirmacao } from "@/components/shared/ConfirmarAcaoDialog";
 import { BotaoLeitura, SheetContentNavegavel } from "@/components/shared/leitura-navegavel";
 import { Sheet, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useFotoUrl } from "@/hooks/useFotoUrl";
+import { useMuralPermissoes } from "@/hooks/useMuralPermissoes";
 import { MURAL_TAG } from "@/lib/chart-colors";
 import { nomeLancamento } from "@/lib/lancamentos-opcoes";
 import { etapaDev, etapaPl, type EtapasDoQuadro } from "@/lib/mural/etapas";
@@ -27,7 +30,7 @@ export type MuralPecaSheetProps = {
   /** O que alimentou o quadro (nome do tecido, da coleção e do lançamento). */
   entrada: EntradaMural;
   onFechar: () => void;
-  /** Ponto de extensão: a área "Mover para outro lançamento" (Parte 3). Nasce travada para quem só vê. */
+  /** Ponto de extensão: a área "Mover para outro lançamento" (Parte 3). Nasce travada para quem não tem a opção Mover. */
   rodape?: ReactNode;
   /** As etapas da loja (nomes das colunas do Desenvolvimento e das Etapas PL) para escrever a etapa da peça INTEIRA; `null`/ausente = config ainda não lida: sem as linhas. */
   etapas?: EtapasDoQuadro | null;
@@ -73,6 +76,8 @@ function FotoDaPeca({ card, alt }: { card: MuralCard; alt: string }) {
 
 function ConteudoDaPeca({ card, entrada, rodape, somenteLeitura, etapas }: { card: MuralCard; entrada: EntradaMural; rodape: ReactNode; somenteLeitura: boolean; etapas: EtapasDoQuadro | null }) {
   const navigate = useNavigate();
+  const { abrirFicha, aviso } = useMuralPermissoes();
+  const idAvisoFicha = useId();
   const [perguntando, setPerguntando] = useState(false);
   const nome = card.ref ? `${card.nome} (REF ${card.ref})` : card.nome;
   // Comprado (PA/PI) não tem Tecido 1: a linha nem aparece (só a peça interna a mostra, com "—" quando falta o tecido)
@@ -125,10 +130,11 @@ function ConteudoDaPeca({ card, entrada, rodape, somenteLeitura, etapas }: { car
           </div>
         ))}
       </dl>
-      <BotaoLeitura variant="outline" onAtivar={() => setPerguntando(true)} className="w-full">
+      <BotaoLeitura variant="outline" onAtivar={() => setPerguntando(true)} desabilitado={!abrirFicha} aria-describedby={aviso.abrirFicha ? idAvisoFicha : undefined} className="w-full">
         <ExternalLink aria-hidden />
         {ROTULO_ABRIR}
       </BotaoLeitura>
+      {aviso.abrirFicha && <p id={idAvisoFicha} className="text-xs text-muted-foreground">{aviso.abrirFicha}</p>}
       {rodape ? (
         <div data-mural-rodape className="flex flex-col gap-3 border-t pt-4">
           <fieldset disabled={somenteLeitura} className="contents">{rodape}</fieldset>
@@ -143,7 +149,8 @@ function ConteudoDaPeca({ card, entrada, rodape, somenteLeitura, etapas }: { car
 }
 
 export function MuralPecaSheet({ card, entrada, onFechar, rodape, etapas = null }: MuralPecaSheetProps) {
-  const somenteLeitura = useReadOnly();
+  // o rodapé (a troca de lançamento) vale pela opção Mover, e não pela trava de "somente leitura" da página
+  const somenteLeitura = !useMuralPermissoes().mover;
   // guarda a última peça: durante a animação de fechar o conteúdo não pisca vazio
   const ultima = useRef<MuralCard | null>(null);
   if (card) ultima.current = card;
