@@ -185,7 +185,7 @@ describe("Manual — Mural (criacao_planejamento)", () => {
     expect(t).toMatch(/“Recusar” abre a janela “Recusar o pedido de troca”[^"]*“Recusar pedido”/);
     expect(t).toMatch(/sobre o painel de uma subcoleção, fora dos blocos, pede “Sem lançamento” naquela subcoleção/);
     expect(t).toMatch(/sobre a faixa da coleção, fora dos painéis, pede “Sem subcoleção” e “Sem lançamento”/);
-    expect(t).toMatch(/Integração só é conferida na hora de “Enviar pedido”/);
+    expect(t).toMatch(/Integração só é conferida na hora de enviar o pedido \(“Enviar pedido” na janela, ou “Pedir troca” no painel da peça\)/);
     expect(t).toMatch(/só quem pediu \(ou quem administra a loja\) pode cancelar/);
     expect(t).toMatch(/quem pediu \(ou quem administra a loja\) clica em “Confirmar”/);
     expect(t).toMatch(/“Histórico do produto” do card[^"]*“de → para” campo a campo/); // I-2: a troca também sai legível no histórico do card

@@ -1161,7 +1161,7 @@ const MURAL: SecaoConteudoManual[] = [
         { tipo: "lista", itens: [
           "Peça com pedido ainda esperando: “Esta peça já tem um pedido de troca esperando aprovação.” Cancele o pedido ou espere a decisão.",
         ] },
-        p("A Integração só é conferida na hora de “Enviar pedido”: se a peça já foi enviada à Integração, a janela continua aberta e mostra “Esta peça já foi enviada à Integração. Desfaça o envio antes de pedir a troca.”"),
+        p("A Integração só é conferida na hora de enviar o pedido (“Enviar pedido” na janela, ou “Pedir troca” no painel da peça): se a peça já foi enviada à Integração, o aviso “Esta peça já foi enviada à Integração. Desfaça o envio antes de pedir a troca.” aparece e o pedido não é criado. Na janela, ela continua aberta."),
       ] },
       { campo: "aprovacoes", rotulo: "Aba Aprovações", quando: "quem tem “Aprovar troca de lançamento”", ajuda: [
         p("A aba Aprovações separa os pedidos em Esperando, Aprovados e Recusados, cada um com a peça, o de → para, o motivo e quem pediu. Em Esperando há dois botões:"),
