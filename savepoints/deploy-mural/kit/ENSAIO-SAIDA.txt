@@ -11,7 +11,7 @@ Todos os scripts com --local-copia ensaiomural. Caminhos temporários trocados p
 SEQUÊNCIA: 00 repin no clone → 01 passo0 (PARE sem policies) → 02 passo0 PRE-IDA → 03 backup → 04 ida 7/7 → 05 passo0 POS-IDA (991000 DEPOIS = af1eb242…)
  → dados de teste (3 adesivos, 2 com tamanho) → 06 volta CANCELADA no APAGAR-TAMANHOS (mensagem pelo estado real: POS-IDA, banco inteiro) → 07 volta com APAGAR-TAMANHOS (CSV 2 linhas)
  → 08 passo0 VOLTOU → 09 nova ida 7/7 → 10 passo0 POS-IDA → 11 portão do site em cópia limpa (build, 6 fontes, Worker) SEM wrangler e com .env FALSO.
-NÃO REFEITO nesta rodada (vale o ensaio da Tarefa 19, correção 2, nos mesmos scripts .sh — nenhum .sh do kit mudou desde então além de textos da Task 20a): falhas forçadas com psql falso
+NÃO REFEITO nesta rodada (vale o ensaio da Tarefa 19, correção 2, nos scripts .sh; desde então só a Task 20a mexeu neles: ida.sh/lib-kit.sh = textos; volta.sh = mensagem do cancelamento montada pelo estado real, cujo caminho POS-IDA está na seção 06 e o de MEIO/INESPERADO NÃO foi exercitado aqui): falhas forçadas com psql falso
 (consulta/COPY/CSV truncado/deriva), receita M8 (reaplicar tamanhos com autor), volta retomada (N4), ida parada no meio (M1), N2 (Ctrl-C), TLS/GSS/dono e pasta do certificado, guarda em INESPERADO (seção 16).
 COMPARAÇÕES (impressão digital do schema public+storage: funções+md5+ACL, colunas, gatilhos, policies, índices, constraints, publicação Realtime):
  ANTES da ida × DEPOIS da volta, fora dos objetos do Mural: 0 linhas diferentes; ida 1 × ida 2: 0 linhas diferentes (5727 itens);
