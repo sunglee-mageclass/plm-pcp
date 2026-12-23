@@ -2,7 +2,7 @@
 
 > Leia ao mexer em: `/criacao/mural`, `mural_*` (tabelas e RPCs), `src/lib/mural/`, `useCursoresAoVivo`, `public/fonts/mural/`, as seções "Mural…" do Manual.
 
-NO AR desde o 68º deploy (23/dez/2026, Version ID `928026a4`; volta = 67º `4364e4c4`). Desenho: `docs/superpowers/specs/2026-12-21-mural-estilo-engenharia-design.md`; plano
+NO AR desde o 68º deploy (23/dez, Version ID `928026a4`; volta = 67º `4364e4c4`). Desenho: `docs/superpowers/specs/2026-12-21-mural-estilo-engenharia-design.md`; plano
 e decisões D1–D45: `docs/superpowers/plans/2026-12-21-mural-estilo-engenharia.md`. O cabeçalho de cada migration `20261231940000..991000` é a fonte de guardas e volta.
 
 - **O que é:** outra VISÃO dos cards do Planejamento: faixa = coleção › painel = subcoleção › bloco = lançamento › peça = card. Abas "Quadro" e "Aprovações".
