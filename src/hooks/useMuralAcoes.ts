@@ -61,7 +61,7 @@ export type SalvarReferenciasArgs = {
 export type ResultadoReferencias = { rev: number; removidos: string[]; ordem: string[]; escondidas: string[] };
 /**
  * Salvar a aparência de UMA faixa ou de UM painel (Task 12C): `valores` = o rascunho da janela. Os 4 campos nulos = "sem aparência": a ação CHAMA `mural_limpar_aparencia` (apaga a linha); senão `mural_salvar_aparencia` (grava ou troca a linha).
- * `revBase` = a versão da aparência que a pessoa tem na tela AGORA (`0` = o alvo ainda não tem linha); outra pessoa que salvou no meio = P0409. `subcolecaoId` nulo = a faixa, ou o painel "Sem subcoleção".
+ * `revBase` = a versão da aparência em que o rascunho da pessoa COMEÇOU (`0` = o alvo ainda não tinha linha; a janela guarda e manda esse, nunca o de agora); outra pessoa que salvou no meio = P0409. `subcolecaoId` nulo = a faixa, ou o painel "Sem subcoleção".
  */
 export type SalvarAparenciaArgs = { alvo: AlvoAparencia; colecaoId: string; subcolecaoId: string | null; valores: ValoresAparencia; revBase: number };
 /** `rev` = a versão nova (nulo ao limpar); `removida` = a linha existia e foi apagada (só ao limpar). */

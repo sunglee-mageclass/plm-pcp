@@ -1,10 +1,12 @@
-// Mural — a JANELA de aparência de UMA faixa ou de UM painel (Task 12C; desenho § 5.9; D35–D45): cor do fundo, cor do título, fonte e tamanho do título. Abre pelo pincel ao lado do título e fica FORA da janela com zoom do quadro (`MuralQuadro` a monta).
+// Mural — a JANELA de aparência de UMA faixa ou de UM painel (Task 12C; desenho § 5.9; D35–D44): cor do fundo, cor do título, fonte e tamanho do título. Abre pelo pincel ao lado do título e fica FORA da janela com zoom do quadro (`MuralQuadro` a monta).
 //  · NÃO É MODAL (D39): sem película, o quadro por trás segue à mão (arrastar, zoom, tela cheia) e clicar fora NÃO fecha; ela fica presa à direita (embaixo, no celular). Só Voltar, o ×, o Esc e o Salvar a fecham.
 //  · PRÉVIA AO VIVO (D44): cada escolha vai ao quadro na hora por `onPrevia` (o `<style>` do quadro troca de texto; nenhuma peça se redesenha). NADA grava antes do Salvar (D23). Fechar sem salvar tira a prévia (o `MuralQuadro` a limpa).
 //  · CORES EM PAR (D35): `escolherCor` (escolher uma põe a outra no par certo; "Padrão" zera as duas). Fonte Outfit e tamanho M são o padrão: a tela grava NULO, nunca a chave (assim "o rascunho é o padrão" é o que a pessoa vê marcado).
 //  · CONTRASTE (D42): só AVISA (nunca impede de salvar), com o limiar certo para o tamanho e o peso da letra (`contrasteBaixo`).
-//  · SALVAR: `salvarAparencia` (os 4 campos nulos = "Voltar ao padrão" gravado, que apaga a linha). Manda o `rev` da aparência que a tela tem AGORA (lido da linha atual, nunca o de quando a janela abriu) e ESPERA a releitura do quadro antes de fechar.
-//    Conflito de versão (P0409): a janela fica aberta com o rascunho e a prévia, avisa, e o próximo Salvar já usa o `rev` novo. Voltar, o ×, o Esc com mudança perguntam "Descartar alterações?" (`useUnsavedGuard`).
+//  · SALVAR: `salvarAparencia` (os 4 campos nulos = "Voltar ao padrão" gravado, que apaga a linha) e ESPERA a releitura do quadro antes de fechar. Manda o `rev` da base em que o RASCUNHO COMEÇOU (`Montagem.rev`), nunca o de agora: se outra pessoa salvou
+//    o mesmo alvo no meio, o servidor recusa (P0409) e ninguém apaga a gravação de ninguém sem aviso (Debugger C-033). Conflito: a janela fica aberta com o rascunho e a prévia, avisa (`mensagemErro`), e só ENTÃO o `rev` avança para o do servidor
+//    (`aceitaNova`): o Salvar seguinte grava por cima, de propósito. O rascunho que volta a ser igual ao gravado adota o `rev` de agora (nada a avisar). Sem mesclar campo a campo: quem salva de novo grava o rascunho inteiro.
+//    Voltar, o ×, o Esc com mudança perguntam "Descartar alterações?" (`useUnsavedGuard`; `blockNav` pega o menu, as abas e o Voltar do navegador, e `onSuja` leva o aviso à página, que guarda o filtro de coleção, que também remonta o quadro).
 //  · Com a janela aberta e SEM mudança, uma aparência nova vinda do servidor (outra pessoa salvou) refaz o rascunho; COM mudança o rascunho fica (o conflito aparece no Salvar).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Check } from "lucide-react";
@@ -35,6 +37,11 @@ export type MuralAparenciaDialogProps = {
   /** A prévia: os valores do rascunho enquanto há mudança não salva; `null` = nenhuma (vale a gravada). */
   onPrevia: (valores: ValoresAparencia | null) => void;
   onFechar: () => void;
+  /**
+   * Avisa a página quando o rascunho passa a ter (ou deixa de ter) mudança não salva. Trocar o FILTRO de coleção remonta o quadro e leva esta janela junto, sem passar por aqui: quem chama guarda o filtro enquanto for `true`. Ao
+   * desmontar, avisa `false`.
+   */
+  onSuja?: (suja: boolean) => void;
 };
 
 /** A janela presa à direita em tela larga e embaixo no celular (até 60% da altura); estreita, sem a película do modal. Sobrepõe o centro do `DialogContent` do projeto (que não se altera). */
@@ -47,9 +54,26 @@ const TAMANHOS: ReadonlyArray<{ chave: TamanhoTitulo; rotulo: string }> = [
 /** Um número para o aviso de contraste: 1 casa decimal, em português, SEM arredondar para cima (4,478 é "4,4", nunca "4,5": o aviso não pode dizer "4,5 de 4,5"). */
 const umaCasa = (n: number): string => (Math.floor(n * 10 + 1e-9) / 10).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
-/** O estado da janela: o rascunho, a base (a aparência gravada que o rascunho tinha por base) e a chave dela (para saber quando o servidor trouxe outra). */
-type Montagem = { chave: string; base: ValoresAparencia; rascunho: ValoresAparencia };
+/**
+ * O estado da janela: o rascunho; a base (a aparência gravada que o servidor tem, ou tinha da última vez que a janela soube) e a versão dela (`baseRev`); a chave da base (para saber quando o servidor trouxe outra); e o `rev` DO RASCUNHO, a versão
+ * em que ele começou, que é o que o Salvar manda (0 = o alvo não tinha linha). `rev` só avança com o rascunho limpo (então é igual a `baseRev`) ou depois do aviso de conflito (`aceitaNova`: o próximo `rev` do servidor que a janela vir vale).
+ */
+type Montagem = { chave: string; base: ValoresAparencia; baseRev: number; rev: number; rascunho: ValoresAparencia; aceitaNova: boolean };
+type Servidor = { base: ValoresAparencia; rev: number; chave: string };
 const chaveDaBase = (rev: number, v: ValoresAparencia): string => JSON.stringify([rev, v.corFundo, v.corTitulo, v.fonteTitulo, v.tamanhoTitulo]);
+const montagemDe = (s: Servidor): Montagem => ({ chave: s.chave, base: s.base, baseRev: s.rev, rev: s.rev, rascunho: s.base, aceitaNova: false });
+
+/** Junta o que o servidor tem agora com a montagem da janela (pura; devolve a MESMA montagem quando nada muda). Sem mudança no rascunho, tudo é refeito; com mudança, o rascunho e o `rev` dele ficam (o Salvar será recusado, de propósito). */
+function reconciliar(a: Montagem, s: Servidor): Montagem {
+  const mudouServidor = a.chave !== s.chave;
+  if (!aparenciaMudou(a.base, a.rascunho)) return mudouServidor || a.aceitaNova ? montagemDe(s) : a;
+  let r: Montagem = mudouServidor ? { ...a, chave: s.chave, base: s.base, baseRev: s.rev } : a;
+  // o servidor passou a ter exatamente o que o rascunho tem: nada mais a decidir
+  if (!aparenciaMudou(r.base, r.rascunho)) return { ...r, rev: r.baseRev, aceitaNova: false };
+  // o aviso de conflito já foi mostrado e a janela já viu a versão nova: o próximo Salvar vale
+  if (r.aceitaNova && s.rev !== r.rev) r = { ...r, rev: s.rev, aceitaNova: false };
+  return r;
+}
 
 /** Um grupo de cor: "Padrão", as cores da paleta (bolinhas) e "Outra cor" (o seletor do navegador e o campo `#rrggbb`). */
 function CampoDeCor({ rotulo, paleta, valor, seletorNeutro, onEscolher }: {
@@ -163,33 +187,37 @@ function Opcoes<T extends string>({ rotulo, itens, marcada, onEscolher }: {
   );
 }
 
-export function MuralAparenciaDialog({ alvo, colecaoId, subcolecaoId, titulo, salva, onPrevia, onFechar }: MuralAparenciaDialogProps) {
+export function MuralAparenciaDialog({ alvo, colecaoId, subcolecaoId, titulo, salva, onPrevia, onFechar, onSuja }: MuralAparenciaDialogProps) {
   const { salvarAparencia } = useMuralAcoes();
   const salvando = salvarAparencia.isPending;
   const emVoo = useRef(false);
 
   // a aparência gravada de AGORA (a leitura do quadro) e uma chave dela: a leitura devolve objetos novos sem que nada tenha mudado
-  const servidor = useMemo(() => {
+  const servidor = useMemo<Servidor>(() => {
     const base = valoresDaAparencia(salva);
-    return { base, chave: chaveDaBase(salva?.rev ?? 0, base) };
+    const rev = salva?.rev ?? 0;
+    return { base, rev, chave: chaveDaBase(rev, base) };
   }, [salva]);
-  const [m, setM] = useState<Montagem>(() => ({ chave: servidor.chave, base: servidor.base, rascunho: servidor.base }));
+  const [m, setM] = useState<Montagem>(() => montagemDe(servidor));
   const dirty = aparenciaMudou(m.base, m.rascunho);
 
-  // o servidor trouxe outra aparência com a janela aberta: SEM mudança no rascunho ele é refeito; COM mudança fica (o Salvar usa o `rev` de agora e o servidor decide)
-  useEffect(() => {
-    setM((a) => (a.chave === servidor.chave ? a : { chave: servidor.chave, base: servidor.base, rascunho: aparenciaMudou(a.base, a.rascunho) ? a.rascunho : servidor.base }));
-  }, [servidor]);
+  // o servidor trouxe outra aparência com a janela aberta (ou o aviso de conflito acabou de sair): SEM mudança no rascunho ele é refeito; COM mudança fica, com o `rev` de quando começou (o Salvar é recusado e a pessoa decide)
+  useEffect(() => { setM((a) => reconciliar(a, servidor)); }, [servidor, m.aceitaNova]);
 
   // a prévia no quadro: o rascunho enquanto difere do gravado (inclui o "Voltar ao padrão" ainda não salvo); igual ao gravado = nenhuma prévia
   useEffect(() => { onPrevia(dirty ? m.rascunho : null); }, [dirty, m.rascunho, onPrevia]);
 
-  // o `rev` de AGORA, para quem roda depois de um `await` (o Salvar): o desenho em que ele começou já ficou para trás
-  const salvaRef = useRef(salva);
-  salvaRef.current = salva;
-  const { requestClose, confirm } = useUnsavedGuard({ dirty, onClose: onFechar });
+  // a página guarda o FILTRO de coleção enquanto há mudança (trocar o filtro remonta o quadro, e esta janela some sem passar pelo guarda daqui); ao sair, a página volta a "sem mudança"
+  useEffect(() => { onSuja?.(dirty); }, [dirty, onSuja]);
+  useEffect(() => () => onSuja?.(false), [onSuja]);
+  // `blockNav`: a janela NÃO é modal, então o menu, as abas (Quadro/Aprovações), o Voltar do navegador e "Abrir no Planejamento" seguem à mão com o rascunho aberto: todos passam por "Descartar alterações?"
+  const { requestClose, confirm } = useUnsavedGuard({ dirty, onClose: onFechar, blockNav: true });
 
-  const mudar = useCallback((f: (v: ValoresAparencia) => ValoresAparencia) => setM((a) => ({ ...a, rascunho: f(a.rascunho) })), []);
+  // voltar ao que estava gravado (rascunho limpo) adota o `rev` de agora e esquece um conflito que esperava aviso
+  const mudar = useCallback((f: (v: ValoresAparencia) => ValoresAparencia) => setM((a) => {
+    const rascunho = f(a.rascunho);
+    return aparenciaMudou(a.base, rascunho) ? { ...a, rascunho } : { ...a, rascunho, rev: a.baseRev, aceitaNova: false };
+  }), []);
   const escolherFundo = useCallback((hex: string | null) => mudar((v) => escolherCor(v, "corFundo", hex)), [mudar]);
   const escolherTitulo = useCallback((hex: string | null) => mudar((v) => escolherCor(v, "corTitulo", hex)), [mudar]);
 
@@ -197,12 +225,15 @@ export function MuralAparenciaDialog({ alvo, colecaoId, subcolecaoId, titulo, sa
     if (salvando || emVoo.current || !dirty) return;
     emVoo.current = true;
     try {
-      await salvarAparencia.mutateAsync({ alvo, colecaoId, subcolecaoId, valores: m.rascunho, revBase: salvaRef.current?.rev ?? 0 });
+      // o `rev` da base em que o rascunho COMEÇOU (nunca o de agora): outra pessoa que salvou no meio faz o servidor recusar
+      await salvarAparencia.mutateAsync({ alvo, colecaoId, subcolecaoId, valores: m.rascunho, revBase: m.rev });
       toast.success(aparenciaVazia(m.rascunho) ? "Aparência voltou ao padrão." : "Aparência salva.");
       onFechar();
     } catch (e) {
       // o conflito (P0409) e os outros erros: a janela, o rascunho e a prévia ficam; o texto de cada um vem de `mensagemErro`
       toast.error(mensagemErro(e, "Não foi possível salvar a aparência."), { id: "mural-aparencia-erro" });
+      // depois do aviso, a próxima versão do servidor que a janela vir vale para o Salvar seguinte (por cima, se a pessoa quiser); o efeito acima a adota quando a releitura já chegou
+      if ((e as { code?: unknown } | null)?.code === "P0409") setM((a) => ({ ...a, aceitaNova: true }));
     } finally {
       emVoo.current = false;
     }
@@ -220,7 +251,12 @@ export function MuralAparenciaDialog({ alvo, colecaoId, subcolecaoId, titulo, sa
         data-mural-aparencia-dialog
         // sem película e sem fechar por clique fora: o quadro por trás segue à mão (arrastar, zoom, tela cheia); o Esc passa pelo guarda de "Descartar alterações?"
         onInteractOutside={(e) => e.preventDefault()}
-        onEscapeKeyDown={(e) => { e.preventDefault(); if (!salvando) requestClose(); }}
+        onEscapeKeyDown={(e) => {
+          // o Esc que largou um gesto do quadro (peça, adesivo, alça: `useVistaQuadro` o marca com `preventDefault` na captura da janela) é do gesto: a janela e o rascunho ficam. Ler ANTES do nosso `preventDefault`
+          if (e.defaultPrevented) return;
+          e.preventDefault();
+          if (!salvando) requestClose();
+        }}
       >
         <DialogHeader>
           <div className="flex items-center gap-2 pr-8">

@@ -28,6 +28,7 @@ import { MuralEtapasContext } from "@/components/mural/mural-etapas-contexto";
 import { MuralTrocaContext, type MuralTroca } from "@/components/mural/mural-troca-contexto";
 import { useReadOnly } from "@/components/RequirePermission";
 import { Breadcrumb } from "@/components/shared/Breadcrumb";
+import { UnsavedChangesGuard, type UnsavedConfirm } from "@/components/shared/UnsavedChangesGuard";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useEhCelular } from "@/hooks/useEhCelular";
@@ -59,6 +60,17 @@ function AbaQuadro() {
   const [guardadas, setGuardadas] = useUserPref("filtro", "mural", "colecoes", []);
   const [mostrarDatas, setMostrarDatas] = useState(true);
   const [mostrarReprovados, setMostrarReprovados] = useState(false);
+  // O FILTRO de coleção troca a vista e remonta o quadro, e a janela de aparência (não modal: o filtro segue à mão) some junto com o rascunho: com mudança não salva ele pergunta "Descartar alterações?" antes de trocar.
+  // A janela avisa por `onAparenciaSuja` (função ESTÁVEL: o quadro é `memo`); o menu, as abas e o Voltar do navegador a janela guarda sozinha (`blockNav`). Aqui NÃO há `useBlocker` (rota não muda): só a pergunta, no mesmo diálogo do guarda.
+  const [aparenciaSuja, setAparenciaSuja] = useState(false);
+  const [colecoesPendentes, setColecoesPendentes] = useState<string[] | null>(null);
+  const selecionarColecoes = useCallback((chaves: string[]) => (aparenciaSuja ? setColecoesPendentes(chaves) : setGuardadas(chaves)), [aparenciaSuja, setGuardadas]);
+  const confirmaTroca = useMemo<UnsavedConfirm>(() => ({
+    open: colecoesPendentes !== null,
+    onKeepEditing: () => setColecoesPendentes(null),
+    // fechar a pergunta e trocar (que desmonta a janela) em momentos diferentes: o mesmo cuidado do `useUnsavedGuard` com o foco e o `pointer-events` do corpo
+    onDiscard: () => { const chaves = colecoesPendentes; setColecoesPendentes(null); if (chaves) queueMicrotask(() => setGuardadas(chaves)); },
+  }), [colecoesPendentes, setGuardadas]);
 
   const opcoes = colecoes.opcoes;
   const { chaves, filtro, todas } = useMemo(() => filtroComTodas(guardadas, opcoes ?? []), [guardadas, opcoes]);
@@ -140,7 +152,7 @@ function AbaQuadro() {
       <MuralCabecalho
         opcoes={opcoes ?? []}
         selecionadas={chaves}
-        onSelecionar={setGuardadas}
+        onSelecionar={selecionarColecoes}
         mostrarDatas={mostrarDatas}
         onMostrarDatas={setMostrarDatas}
         mostrarReprovados={mostrarReprovados}
@@ -151,13 +163,14 @@ function AbaQuadro() {
           {/* as VAGAS (Task 10): o contexto do quadro (quem edita + os 3 cliques) e os diálogos, fora da janela com zoom */}
           <MuralAdesivosHost adesivos={dados.adesivos} podeEditar={podePedir} mostraTodasAsColecoes={todas}>
             <MuralVagasHost entrada={entrada} podeEditar={podePedir}>
-              <MuralQuadro estado={estado} faixas={dados.faixas} mostrarDatas={mostrarDatas} chavePref={chaveVista} onAbrirPeca={abrirPeca} pecas={podePedir ? pecas : undefined} selecionadaId={aberta?.id ?? null} referencias={dados.referencias} arranjos={dados.arranjos} aparencias={dados.aparencias} onTentarDeNovo={tentarDeNovo} />
+              <MuralQuadro estado={estado} faixas={dados.faixas} mostrarDatas={mostrarDatas} chavePref={chaveVista} onAbrirPeca={abrirPeca} pecas={podePedir ? pecas : undefined} selecionadaId={aberta?.id ?? null} referencias={dados.referencias} arranjos={dados.arranjos} aparencias={dados.aparencias} onAparenciaSuja={setAparenciaSuja} onTentarDeNovo={tentarDeNovo} />
             </MuralVagasHost>
           </MuralAdesivosHost>
         </MuralTrocaContext.Provider>
       </MuralEtapasContext.Provider>
       {entrada && <MuralPecaSheet card={aberta} entrada={entrada} onFechar={fecharPeca} rodape={rodape} etapas={etapas.etapas} />}
       <MuralTrocaDialog card={cardSolto} destino={solta?.destino ?? null} onFechar={fecharSolta} entrada={entrada ?? undefined} />
+      <UnsavedChangesGuard confirm={confirmaTroca} message="As cores e a letra escolhidas para um título do quadro não foram salvas." />
     </div>
   );
 }

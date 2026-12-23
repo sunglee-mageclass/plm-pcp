@@ -77,6 +77,11 @@ export type MuralQuadroProps = {
    * A aparência (cores e letra do título) das faixas e dos painéis (Task 12C; `useMuralDados`). Sem ela o quadro fica como sempre foi. Passe a MESMA lista enquanto a leitura não muda: ela só refaz o `<style>` do quadro, nunca as peças.
    */
   aparencias?: readonly MuralAparencia[];
+  /**
+   * A janela de aparência está aberta com mudança não salva? Trocar o filtro de coleção remonta o quadro (`key={chavePref}`) e a janela some junto: quem guarda o filtro (a página) precisa saber (`MuralAparenciaDialog` › `onSuja`).
+   * Passe uma função ESTÁVEL (o quadro é `memo`).
+   */
+  onAparenciaSuja?: (suja: boolean) => void;
   onTentarDeNovo: () => void;
 };
 
@@ -212,7 +217,7 @@ function nomeDoAlvoNoQuadro(faixas: readonly FaixaMural[], a: AlvoDaAparencia): 
 }
 
 /** O quadro pronto, com zoom e arrastar. Componente próprio (e com `key={chavePref}` em quem o usa) para o hook só existir com a janela montada e a vista recomeçar ao trocar de coleção. */
-function QuadroComZoom({ faixas, mostrarDatas, onAbrirPeca, chavePref, selecionadaId, pecas, referencias, arranjos, aparencias }: ConteudoProps & { chavePref: string; selecionadaId?: string | null; pecas?: PecasDoQuadro; referencias?: readonly MuralReferencia[]; arranjos?: readonly MuralArranjoReferencias[]; aparencias?: readonly MuralAparencia[] }) {
+function QuadroComZoom({ faixas, mostrarDatas, onAbrirPeca, chavePref, selecionadaId, pecas, referencias, arranjos, aparencias, onAparenciaSuja }: ConteudoProps & { chavePref: string; selecionadaId?: string | null; pecas?: PecasDoQuadro; referencias?: readonly MuralReferencia[]; arranjos?: readonly MuralArranjoReferencias[]; aparencias?: readonly MuralAparencia[]; onAparenciaSuja?: (suja: boolean) => void }) {
   const adesivos = useContext(MuralAdesivosContext);
   // A aparência: o alvo da janela aberta (um por vez; clicar em outro pincel com ela aberta não troca o alvo nem joga fora o rascunho) e a PRÉVIA (o rascunho dela), que o `<style>` aplica por cima da gravada. Fechar tira as duas.
   const listaDeAparencias = aparencias ?? SEM_APARENCIAS;
@@ -422,13 +427,14 @@ function QuadroComZoom({ faixas, mostrarDatas, onAbrirPeca, chavePref, seleciona
           salva={salvaDaJanela}
           onPrevia={setPrevia}
           onFechar={fecharAparencia}
+          onSuja={onAparenciaSuja}
         />
       )}
     </div>
   );
 }
 
-export function MuralQuadro({ estado, faixas, mostrarDatas, chavePref, onAbrirPeca, pecas, selecionadaId, referencias, arranjos, aparencias, onTentarDeNovo }: MuralQuadroProps) {
+export function MuralQuadro({ estado, faixas, mostrarDatas, chavePref, onAbrirPeca, pecas, selecionadaId, referencias, arranjos, aparencias, onAparenciaSuja, onTentarDeNovo }: MuralQuadroProps) {
   if (estado === "convite") {
     // "convite" = a loja não tem coleção nenhuma (com o filtro vazio o quadro mostra TODAS; ele nunca pede para escolher)
     return (
@@ -464,5 +470,5 @@ export function MuralQuadro({ estado, faixas, mostrarDatas, chavePref, onAbrirPe
   if (faixas.length === 0) {
     return <EmptyState icon={LayoutGrid} title="Nada para mostrar" description="As coleções escolhidas não têm subcoleção nem peça." className="min-h-[40vh]" />;
   }
-  return <QuadroComZoom key={chavePref} faixas={faixas} mostrarDatas={mostrarDatas} onAbrirPeca={onAbrirPeca} chavePref={chavePref} selecionadaId={selecionadaId} pecas={pecas} referencias={referencias} arranjos={arranjos} aparencias={aparencias} />;
+  return <QuadroComZoom key={chavePref} faixas={faixas} mostrarDatas={mostrarDatas} onAbrirPeca={onAbrirPeca} chavePref={chavePref} selecionadaId={selecionadaId} pecas={pecas} referencias={referencias} arranjos={arranjos} aparencias={aparencias} onAparenciaSuja={onAparenciaSuja} />;
 }

@@ -134,9 +134,13 @@ beforeEach(() => {
   leitura.n = 0; leitura.porta = null;
   m.rpc.mockReset();
   for (const f of Object.values(m.toast)) f.mockReset();
-  // o servidor de mentira: salvar guarda a linha (rev + 1) e limpar a tira; a releitura devolve o que ficou
+  // o servidor de mentira: salvar guarda a linha (rev + 1) e limpar a tira; a releitura devolve o que ficou. Como o de verdade (`_mural_salvar_aparencia_core` e `_mural_limpar_aparencia_core`, 950000), RECUSA com P0409 o `_rev_base` que não é o da
+  // linha de agora (0 = alvo sem linha): sem isso nenhum teste provaria que a tela manda o rev certo.
   m.rpc.mockImplementation(async (nome: string, a: Record<string, unknown>) => {
     const mesmo = (x: MuralAparencia) => x.colecaoId === a._colecao_id && x.subcolecaoId === a._subcolecao_id && x.alvo === a._alvo;
+    if ((nome === "mural_salvar_aparencia" || nome === "mural_limpar_aparencia") && a._rev_base !== (servidor.aparencias.find(mesmo)?.rev ?? 0)) {
+      return { data: null, error: { code: "P0409", message: "conflito_versao: mural_aparencia" } };
+    }
     if (nome === "mural_salvar_aparencia") {
       const antes = servidor.aparencias.find(mesmo);
       const nova: MuralAparencia = {
@@ -574,6 +578,25 @@ describe("Mural — Salvar, Voltar ao padrão e fechar", () => {
     expect(alerta()).not.toBeNull();
   });
 
+  it("o Esc que larga um gesto do quadro (peça, adesivo, alça) NÃO fecha nem pergunta: é do gesto (final-B B1)", async () => {
+    await montar();
+    await abrir("Fall 1");
+    clicar(tamanho("G"));
+    // o quadro, no meio de um arrasto, marca o Esc com `preventDefault` na captura da janela (`useVistaQuadro`): chega à janela de aparência já "cancelado"
+    const doGesto = (e: Event) => e.preventDefault();
+    window.addEventListener("keydown", doGesto, true);
+    act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    await esperar();
+    window.removeEventListener("keydown", doGesto, true);
+    expect(alerta()).toBeNull();
+    expect(janela()).not.toBeNull();
+    expect(marcado(tamanho("G"))).toBe(true);
+    // sem gesto, o Esc volta a perguntar
+    act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    await esperar();
+    expect(alerta()).not.toBeNull();
+  });
+
   it("fechar sem mudança fecha direto, sem pergunta e sem chamada", async () => {
     await montar();
     await abrir("Fall 1");
@@ -623,25 +646,143 @@ describe("Mural — conflito de versão, outros erros e o dado novo com a janela
     expect(salvar().disabled).toBe(false);
   });
 
-  it("com a janela aberta e SEM mudança, a aparência nova vinda do servidor refaz o rascunho; COM mudança, o rascunho fica", async () => {
+  it("com a janela aberta e SEM mudança, a aparência nova vinda do servidor refaz o rascunho e o Salvar manda o rev novo", async () => {
     await montar();
     await abrir("Fall 1");
     expect(marcado(tamanho("M"))).toBe(true);
-    // outra pessoa salva o tamanho G: a janela (sem mudança) se refaz
+    // outra pessoa salva o tamanho G (rev 1): a janela (sem mudança) se refaz, base e rev
     servidor.aparencias = [ap("painel", U_SUB, { tamanhoTitulo: "G", rev: 1 })];
     await act(async () => { await qc.invalidateQueries({ queryKey: ["mural-dados"] }); });
     await esperar();
     expect(marcado(tamanho("G"))).toBe(true);
     expect(salvar().disabled).toBe(true);
-    // agora a pessoa mexe e outra pessoa muda de novo: o rascunho dela fica
+    // a pessoa mexe DEPOIS de ver o que a outra salvou: o rascunho começa no rev 1, e é isso que o servidor aceita
     clicar(tamanho("GG"));
-    servidor.aparencias = [ap("painel", U_SUB, { tamanhoTitulo: "P", rev: 2 })];
-    await act(async () => { await qc.invalidateQueries({ queryKey: ["mural-dados"] }); });
-    await esperar();
-    expect(marcado(tamanho("GG"))).toBe(true);
-    expect(estilo()).toContain("--mural-painel-titulo-tam:2.125rem");   // a prévia dela vale sobre o que veio
     await clicarEEsperar(salvar());
-    expect(m.rpc.mock.calls[0][1]).toMatchObject({ _tamanho_titulo: "GG", _rev_base: 2 });   // o rev é o de AGORA, lido da linha salva atual
+    expect(m.rpc).toHaveBeenCalledTimes(1);
+    expect(m.rpc.mock.calls[0][1]).toMatchObject({ _tamanho_titulo: "GG", _rev_base: 1 });
+    expect(m.toast.error).not.toHaveBeenCalled();
+    expect(servidor.aparencias[0]).toMatchObject({ tamanhoTitulo: "GG", rev: 2 });
+    expect(janela()).toBeNull();
+  });
+
+  // Debugger E1 / C-033: duas pessoas salvam o MESMO alvo e a última apagava a outra sem aviso, porque o Salvar mandava o rev de AGORA (o que o Realtime já tinha trazido).
+  describe("duas pessoas no mesmo alvo (C-033)", () => {
+    /** O Realtime traz a gravação da outra pessoa com a janela já aberta e o rascunho sujo (a releitura chega em até 0,8 s). */
+    async function outraPessoaSalva(nova: MuralAparencia) {
+      servidor.aparencias = [nova];
+      await act(async () => { await qc.invalidateQueries({ queryKey: ["mural-dados"] }); });
+      await esperar();
+    }
+
+    it("o Realtime traz a outra gravação com o rascunho SUJO: o rascunho fica, o Salvar manda o rev de quando ele começou, o servidor recusa e NADA é apagado", async () => {
+      await montar();
+      await abrir("Fall 1");
+      clicar(tamanho("G"));                                        // A mexe só no tamanho (rascunho começou sem linha: rev 0)
+      await outraPessoaSalva(ap("painel", U_SUB, { corFundo: "#1c2742", corTitulo: "#ffffff", rev: 1 }));   // B salva a cor e o Realtime chega
+      expect(marcado(tamanho("G"))).toBe(true);                    // o rascunho de A ficou
+      await clicarEEsperar(salvar());
+      // ia com o rev de AGORA (1) e apagava a cor de B em silêncio; agora vai com o de quando começou (0)
+      expect(m.rpc).toHaveBeenCalledTimes(1);
+      expect(m.rpc.mock.calls[0][1]).toMatchObject({ _rev_base: 0, _tamanho_titulo: "G" });
+      expect(m.toast.error).toHaveBeenCalledWith("Outra pessoa mudou esta aparência agora há pouco. Confira no quadro e salve de novo.", expect.anything());
+      expect(servidor.aparencias[0]).toMatchObject({ corFundo: "#1c2742", tamanhoTitulo: null, rev: 1 });   // a cor de B continua no servidor
+      // a janela, o rascunho e a prévia ficam
+      expect(janela()).not.toBeNull();
+      expect(marcado(tamanho("G"))).toBe(true);
+      expect(salvar().disabled).toBe(false);
+    });
+
+    it("depois do aviso, o Salvar seguinte grava POR CIMA, com o rev que a janela viu ao avisar", async () => {
+      await montar();
+      await abrir("Fall 1");
+      clicar(tamanho("G"));
+      await outraPessoaSalva(ap("painel", U_SUB, { corFundo: "#1c2742", corTitulo: "#ffffff", rev: 1 }));
+      await clicarEEsperar(salvar());
+      expect(m.rpc).toHaveBeenCalledTimes(1);
+      await clicarEEsperar(salvar());
+      expect(m.rpc).toHaveBeenCalledTimes(2);
+      expect(m.rpc.mock.calls[1][1]).toMatchObject({ _rev_base: 1, _tamanho_titulo: "G" });
+      expect(servidor.aparencias[0]).toMatchObject({ tamanhoTitulo: "G", rev: 2 });
+      expect(m.toast.success).toHaveBeenCalledWith("Aparência salva.");
+      expect(janela()).toBeNull();
+    });
+
+    it("uma 3ª gravação depois do aviso e antes do 2º Salvar: o 2º Salvar volta a ser recusado (quem viu o aviso viu a versão de antes)", async () => {
+      await montar();
+      await abrir("Fall 1");
+      clicar(tamanho("G"));
+      await outraPessoaSalva(ap("painel", U_SUB, { corFundo: "#1c2742", corTitulo: "#ffffff", rev: 1 }));
+      await clicarEEsperar(salvar());                              // aviso; a janela agora vale o rev 1
+      await outraPessoaSalva(ap("painel", U_SUB, { corFundo: "#5b6b3a", corTitulo: "#ffffff", rev: 2 }));    // C salva no meio
+      await clicarEEsperar(salvar());
+      expect(m.rpc).toHaveBeenCalledTimes(2);
+      expect(m.rpc.mock.calls[1][1]).toMatchObject({ _rev_base: 1 });
+      expect(m.toast.error).toHaveBeenCalledTimes(2);              // recusado de novo, com aviso
+      expect(servidor.aparencias[0]).toMatchObject({ corFundo: "#5b6b3a", rev: 2 });   // a cor de C continua
+      expect(janela()).not.toBeNull();
+      await clicarEEsperar(salvar());                              // agora sim: viu o aviso 2 e a versão 2
+      expect(m.rpc.mock.calls[2][1]).toMatchObject({ _rev_base: 2, _tamanho_titulo: "G" });
+      expect(janela()).toBeNull();
+    });
+
+    it("a outra pessoa apagou a aparência (Voltar ao padrão) com o meu rascunho sujo: recusa, e depois salvo por cima (rev 0)", async () => {
+      servidor.aparencias = [ap("painel", U_SUB, { tamanhoTitulo: "P", rev: 3 })];
+      await montar();
+      await abrir("Fall 1");
+      clicar(tamanho("G"));
+      servidor.aparencias = [];
+      await act(async () => { await qc.invalidateQueries({ queryKey: ["mural-dados"] }); });
+      await esperar();
+      await clicarEEsperar(salvar());
+      expect(m.rpc.mock.calls[0][1]).toMatchObject({ _rev_base: 3 });
+      expect(m.toast.error).toHaveBeenCalledTimes(1);
+      await clicarEEsperar(salvar());
+      expect(m.rpc.mock.calls[1][1]).toMatchObject({ _rev_base: 0, _tamanho_titulo: "G" });
+      expect(janela()).toBeNull();
+    });
+
+    it("o rascunho que volta a ser IGUAL ao gravado adota o rev de agora: nenhum aviso à toa na mudança seguinte", async () => {
+      await montar();
+      await abrir("Fall 1");
+      clicar(tamanho("G"));
+      await outraPessoaSalva(ap("painel", U_SUB, { tamanhoTitulo: "P", rev: 1 }));
+      clicar(tamanho("P"));                                        // igual ao que o servidor tem: sem mudança
+      expect(salvar().disabled).toBe(true);
+      clicar(tamanho("GG"));                                       // muda DEPOIS de ver a versão 1
+      await clicarEEsperar(salvar());
+      expect(m.rpc.mock.calls[0][1]).toMatchObject({ _rev_base: 1, _tamanho_titulo: "GG" });
+      expect(m.toast.error).not.toHaveBeenCalled();
+      expect(janela()).toBeNull();
+    });
+
+    it("a outra pessoa salvou o MESMO que o rascunho tem: nada a avisar, fica sem mudança e o Salvar seguinte usa o rev novo", async () => {
+      await montar();
+      await abrir("Fall 1");
+      clicar(tamanho("G"));
+      await outraPessoaSalva(ap("painel", U_SUB, { tamanhoTitulo: "G", rev: 1 }));
+      expect(salvar().disabled).toBe(true);                        // o servidor já tem o que eu queria
+      clicar(tamanho("GG"));
+      await clicarEEsperar(salvar());
+      expect(m.rpc.mock.calls[0][1]).toMatchObject({ _rev_base: 1, _tamanho_titulo: "GG" });
+      expect(m.toast.error).not.toHaveBeenCalled();
+    });
+
+    it("'Voltar ao padrão' também manda o rev de quando o rascunho começou (mural_limpar_aparencia recusa o velho)", async () => {
+      servidor.aparencias = [ap("painel", U_SUB, { tamanhoTitulo: "P", rev: 1 })];
+      await montar();
+      await abrir("Fall 1");
+      clicar(voltarAoPadrao());
+      await outraPessoaSalva(ap("painel", U_SUB, { tamanhoTitulo: "GG", rev: 2 }));
+      await clicarEEsperar(salvar());
+      expect(chamadas("mural_limpar_aparencia")).toHaveLength(1);
+      expect(chamadas("mural_limpar_aparencia")[0][1]).toMatchObject({ _rev_base: 1 });
+      expect(servidor.aparencias).toHaveLength(1);                 // a gravação de B não foi apagada
+      expect(m.toast.error).toHaveBeenCalledWith("Outra pessoa mudou esta aparência agora há pouco. Confira no quadro e salve de novo.", expect.anything());
+      await clicarEEsperar(salvar());
+      expect(chamadas("mural_limpar_aparencia")[1][1]).toMatchObject({ _rev_base: 2 });
+      expect(servidor.aparencias).toHaveLength(0);
+    });
   });
 
   it("o alvo sai do quadro com a janela aberta: a janela fecha e a prévia é limpa", async () => {
