@@ -122,6 +122,8 @@ const tamanho = (t: "M" | "G") => botaoDe(janela()!.querySelector<HTMLElement>('
 const mexer = () => clicar(tamanho("G"));
 /** Alguma guarda de rota (o `useBlocker` da janela) bloquearia a navegação para outra tela agora? */
 const rotaBloqueada = () => Array.from(m.blockers).some((r) => r.current.shouldBlockFn?.({ next: { pathname: "/criacao/planejamento" } }) === true);
+/** E a troca de ABA (Quadro ↔ Aprovações)? Ela é um `navigate` na MESMA rota, só mudando `?aba=` (ver `criacao.mural.tsx`): nenhuma exceção (`navPermitida`) pode deixá-la passar com rascunho. */
+const abaBloqueada = () => Array.from(m.blockers).some((r) => r.current.shouldBlockFn?.({ next: { pathname: "/criacao/mural", search: { aba: "aprovacoes" } } }) === true);
 
 beforeEach(() => {
   (globalThis as any).IntersectionObserver = IOFalso;
@@ -144,8 +146,10 @@ describe("Mural — o rascunho da Aparência não se perde calado (B2): rota", (
     expect(rotaBloqueada()).toBe(false);          // sem janela: nada a perder
     await abrirAparencia();
     expect(rotaBloqueada()).toBe(false);          // janela aberta, sem mudança
+    expect(abaBloqueada()).toBe(false);
     mexer();
     expect(rotaBloqueada()).toBe(true);           // com mudança: pergunta antes de sair
+    expect(abaBloqueada()).toBe(true);            // e a troca de aba (mesma rota, só `?aba=`) também
     clicar(botaoDe(janela()!, "Voltar"));
     clicar(botaoDe(alerta()!, "Descartar"));
     await esperar();

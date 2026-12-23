@@ -693,6 +693,27 @@ describe("Mural — conflito de versão, outros erros e o dado novo com a janela
       expect(salvar().disabled).toBe(false);
     });
 
+    it("o OUTRO caminho: a tela ainda tem a linha velha (o Realtime não chegou) — o Salvar é recusado, a releitura que a própria recusa dispara traz o rev novo, e o Salvar seguinte grava por cima", async () => {
+      await montar();
+      await abrir("Fall 1");
+      clicar(tamanho("G"));
+      // B grava no servidor e a tela de A NÃO é avisada: ela ainda acha que o alvo não tem linha (rev 0)
+      servidor.aparencias = [ap("painel", U_SUB, { corFundo: "#1c2742", corTitulo: "#ffffff", rev: 1 })];
+      await clicarEEsperar(salvar());
+      expect(m.rpc).toHaveBeenCalledTimes(1);
+      expect(m.rpc.mock.calls[0][1]).toMatchObject({ _rev_base: 0, _tamanho_titulo: "G" });
+      expect(m.toast.error).toHaveBeenCalledWith("Outra pessoa mudou esta aparência agora há pouco. Confira no quadro e salve de novo.", expect.anything());
+      expect(servidor.aparencias[0]).toMatchObject({ corFundo: "#1c2742", tamanhoTitulo: null, rev: 1 });   // a cor de B continua
+      expect(janela()).not.toBeNull();
+      expect(marcado(tamanho("G"))).toBe(true);
+      await clicarEEsperar(salvar());                              // a releitura já trouxe o rev 1: grava por cima, sem recusar de novo
+      expect(m.rpc).toHaveBeenCalledTimes(2);
+      expect(m.rpc.mock.calls[1][1]).toMatchObject({ _rev_base: 1, _tamanho_titulo: "G" });
+      expect(m.toast.error).toHaveBeenCalledTimes(1);
+      expect(servidor.aparencias[0]).toMatchObject({ tamanhoTitulo: "G", rev: 2 });
+      expect(janela()).toBeNull();
+    });
+
     it("depois do aviso, o Salvar seguinte grava POR CIMA, com o rev que a janela viu ao avisar", async () => {
       await montar();
       await abrir("Fall 1");
