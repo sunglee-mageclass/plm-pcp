@@ -30,13 +30,13 @@ A prévia é a **cópia local** do banco (com o Mural já aplicado); nada vai pa
 
 ## 4. Adesivos
 
-- [ ] **4a. Adesivos.** *Faça:* ligue **Adesivo**, clique no quadro, escolha cor e escreva; cole um texto enorme; abra o adesivo, mude algo e use **Voltar**. Arraste um adesivo, estique pela **alça**, solte um em cima de outro, encha um painel. **−** num adesivo **(2 janelas, outra conta na 2ª)**; na 2ª (não admin) tente editar o adesivo da 1ª; com a conta só de leitura abra um.
+- [ ] **4a. Adesivos.** *Faça:* ligue **Adesivo**, clique no quadro, escolha cor e escreva; cole um texto enorme; abra o adesivo, mude algo e use **Voltar**. Arraste um adesivo, estique pela **alça**, cole ou solte um em cima de outro, encha um painel. **−** num adesivo **(2 janelas, outra conta na 2ª)**; na 2ª (não admin) tente editar o adesivo da 1ª; com a conta só de leitura abra um.
   *Deve ver:* (1) só o **nome de quem colou**; (2) o texto **para em 500**, com contador "n/500" e aviso (texto colado maior avisa que foi cortado); (3) **Voltar** com mudança pergunta "Descartar alterações?"; (4) mover grava na hora (só na mesma coleção), a alça **para ao encontrar o vizinho**, adesivos **nunca se encostam** (vão ao lugar livre mais perto) e sem espaço aparece "Não há espaço livre para o adesivo aqui."; (5) **−** vira etiqueta só com o nome, **só para quem recolheu** (na outra conta segue aberto); (6) adesivo alheio abre em **leitura**, sem excluir; quem só lê nem vê o botão **Adesivo**.
 
 ## 5. Fotos de referência
 
 - [ ] **5a. Fotos.** *Faça:* clique na área de fotos no alto de um painel (abre **Fotos de referência — nome**); suba 2 ou 3 fotos (JPG e PNG) por **Adicionar fotos**, solte mais uma em **qualquer ponto da janela**, **arraste um PDF** (pelo botão ele nem aparece), mude uma foto de lugar, renomeie um texto para `foto.png` e solte; **Salvar**. Reabra e use **Esconder do Mural** (foto de card), **Excluir foto** (subida) e **Tirar** (nova); depois **Voltar**. Com a conta só de leitura abra a janela; com **Adesivo** ligado clique na área de fotos.
-  *Deve ver:* (1) o **PDF** é recusado **na hora**, com o nome do arquivo; (2) a **imagem estragada** entra na grade com a prévia quebrada e só é recusada **ao Salvar**, com o nome, e o Salvar inteiro para: use **Tirar** nela e salve de novo; (3) depois do Salvar as fotos aparecem no painel, na ordem (ficam gravadas em WebP); computador: arrasta a própria foto; tablet: **pela alça** do canto (o resto rola); (4) as escondidas ficam em **Escondidas (n)** (**Mostrar de novo**) e as marcadas em **A excluir ao salvar (n)** (**Desfazer**); o card mantém a foto no Planejamento; (5) **nada grava antes do Salvar**, e **Voltar** com mudança pergunta "Descartar alterações?"; (6) sem botões para quem só lê; com **Adesivo** ligado o clique **cola um adesivo** e não abre a janela.
+  *Deve ver:* (1) o **PDF** é recusado **na hora**, com o nome do arquivo; (2) a **imagem estragada** entra na grade com a prévia quebrada e só é recusada **ao Salvar**, com o nome, e o Salvar inteiro para: use **Tirar** nela e salve de novo para gravar as outras; (3) depois do Salvar as fotos aparecem no painel, na ordem (ficam gravadas em WebP); computador: arrasta a própria foto; tablet: **pela alça** do canto (o resto rola); (4) as escondidas ficam em **Escondidas (n)** (**Mostrar de novo**) e as marcadas em **A excluir ao salvar (n)** (**Desfazer**); o card mantém a foto no Planejamento; (5) **nada grava antes do Salvar**, e **Voltar** com mudança pergunta "Descartar alterações?"; (6) sem botões para quem só lê; com **Adesivo** ligado o clique **cola um adesivo** e não abre a janela.
 
 ## 6. Aparência
 
@@ -76,7 +76,7 @@ A prévia é a **cópia local** do banco (com o Mural já aplicado); nada vai pa
 ## Avisos (decisões já tomadas; só para você saber)
 
 1. **Produto comprado muda junto** na aprovação (coleção e subcoleção); pelo Sheet do Planejamento continua **não** mudando.
-2. **Ninguém aprova até a permissão existir:** só quem administra a loja aprova; às outras pessoas dê a seção em Planejamento de Produto.
+2. **Ninguém aprova até a permissão existir:** hoje ninguém tem "Aprovar troca de lançamento" (o Passo 0 espera 0); quem administra a loja já aprova, e às outras pessoas dê a seção em Planejamento de Produto.
 3. **A aparência vale para a loja inteira** (fundo e título em par).
 4. **A data planejada segue o destino inteiro:** data digitada à mão **antes** de trocar o destino é trocada pela do destino; Excel, Importar e a grade **não** a mudam sozinhos.
 5. **Deploy (README do kit):** desfazer perde o tamanho dos adesivos (o kit guarda um arquivo antes); as 3 primeiras migrations pedem horário calmo; antes do dia, baixe o certificado da Supabase (Database › SSL Configuration) em `~/.sistrama/supabase-ca.crt`.
