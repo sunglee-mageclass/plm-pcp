@@ -6,6 +6,7 @@
 Hoje o Mural não aparece na tela de permissões do usuário: quem tem "Planejamento de Produto" vê e mexe no Mural inteiro, e "Aprovar troca de lançamento" fica escondida dentro do Planejamento de Produto. O admin da loja não consegue deixar alguém só olhar o Mural, nem dar o Mural sem dar o Planejamento, nem controlar cada ação.
 
 ## Decidido pelo dono
+0. **Começa fechado (correção do dono ao desenho, 23/dez):** "ninguém tem acesso ao mural, somente quem tiver admin, e ele poderá dar acesso aos demais". O deploy NÃO copia nada do Planejamento de Produto: depois dele só o admin da loja (e o super admin) vê e usa o Mural, inclusive aprovar troca, até conceder o item "Mural" e as opções a cada pessoa. A seção antiga `criacao_planejamento:aprovar_troca_lancamento` sai do catálogo (as linhas antigas ficam no banco, sem uso, para a volta ser simples). Usuário sem nenhuma linha de permissão também NÃO vê o Mural (ver o padrão de `_seg_exige_pagina` no plano).
 1. **Opção A:** o Mural vira um **item próprio** na tela de permissões (módulo Estilo & Engenharia), com **Ver** e **Editar** separados do Planejamento de Produto.
 2. **Ver** abre o Mural sem mexer em nada. **Editar** cobre o uso normal: arrastar card, pedir e cancelar troca, Duplicar.
 3. **5 opções dentro do Mural:**
@@ -15,8 +16,7 @@ Hoje o Mural não aparece na tela de permissões do usuário: quem tem "Planejam
    4. **Fotos de referência** (adicionar, tirar, mudar a ordem);
    5. **Aparência** (cores e fontes da coleção e da subcoleção).
 
-## Decisões minhas (o dono pode corrigir)
-- **Ninguém perde acesso no dia do deploy:** quem tem "Planejamento de Produto" recebe o Mural no mesmo nível (Leitor → Leitor, Editor → Editor). As opções Vagas, Adesivos, Fotos e Aparência vêm no mesmo nível do Planejamento, porque hoje editar o Planejamento já dá todas elas. Quem tem "Aprovar troca" no Planejamento recebe a nova no Mural. As linhas antigas ficam no banco, sem uso, para a volta do deploy ser simples.
+## Decisões minhas (aceitas pelo dono: "o restante concordo")
 - **Admin da loja e super admin** continuam podendo tudo, como hoje.
 - **O servidor confere** cada ação com a chave nova (as funções `mural_*` trocam a chave que conferem). A tela só esconde ou desliga os botões.
 - **Opções de ação** valem só pelo "Editar" (botão liga/desliga, como "Aprovar M.O."). Quem vê o Mural vê os adesivos, as vagas, as fotos e as cores.
