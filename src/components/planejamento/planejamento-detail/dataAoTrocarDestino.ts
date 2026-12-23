@@ -15,8 +15,14 @@ import { dataParaTela } from "@/lib/produto-grade/celulas";
 export const TEXTO_DATA_LANC_ERRO = "Não consegui conferir a data do lançamento. A data de lançamento (planejada) não foi alterada: confira na seção Lançamento.";
 export const textoDataLancTrocou = (data: string, nomeLanc: string): string =>
   `A data de lançamento (planejada) passou a ser ${dataParaTela(data) ?? data}, a data do lançamento ${nomeLanc} na coleção. Ela só é gravada quando você salvar.`;
-export const textoDataLancSemData = (nomeLanc: string, temData: boolean): string =>
-  `O lançamento ${nomeLanc} não tem data cadastrada nesta coleção: a data de lançamento (planejada) ${temData ? "continua como estava" : "continua vazia"}.`;
+/**
+ * O aviso de "sem data no destino". A causa não é só o lançamento: a data é a do lançamento DENTRO da subcoleção, na coleção escolhida, e trocar só a Coleção mantém o nome da subcoleção que o card já tinha
+ * (que pode nem existir na coleção nova). Por isso o texto diz "esta coleção não tem data para o lançamento X na subcoleção Y"; sem subcoleção no card, fala só do lançamento.
+ */
+export const textoDataLancSemData = (nomeLanc: string, temData: boolean, subcolecao?: string): string => {
+  const sub = (subcolecao ?? "").trim();
+  return `Esta coleção não tem data cadastrada para o lançamento ${nomeLanc}${sub ? ` na subcoleção ${sub}` : ""}: a data de lançamento (planejada) ${temData ? "continua como estava" : "continua vazia"}.`;
+};
 
 /** O que o Select trocou: só os campos do destino que mudaram (os outros vêm do rascunho vivo). */
 export type MudouNoDestino = Partial<Pick<Draft, "colecao_id" | "subcolecao" | "semana">>;
@@ -52,7 +58,7 @@ export function criarAoTrocarDestino(o: {
     const r = dataNaTroca({ semanaNova: semana, dataDoNovo: dataDoLancamento(colecao, subcolecao, semana), dataAtual: agora.data_lancamento });
     const nomeLanc = nomeLancamento(o.lancamentos, semana) || semana;
     if (r.aviso) {
-      toast.warning(textoDataLancSemData(nomeLanc, !!agora.data_lancamento));
+      toast.warning(textoDataLancSemData(nomeLanc, !!agora.data_lancamento, subcolecao));
       return;
     }
     if (r.data === (agora.data_lancamento ? agora.data_lancamento : null)) return; // já era essa

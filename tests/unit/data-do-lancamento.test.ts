@@ -460,7 +460,7 @@ describe("Sheet: trocar a Coleção, a Subcoleção ou o Lançamento troca a dat
     await s.trocar("2");
     expect(s.vivo.current).toMatchObject({ semana: "2", data_lancamento: "2027-02-18" });
     expect(s.setCalls()).toBe(0);
-    expect(avisos.warning).toHaveBeenCalledWith(textoDataLancSemData("Alto verão", true));
+    expect(avisos.warning).toHaveBeenCalledWith(textoDataLancSemData("Alto verão", true, "D"));
     expect(textoDataLancSemData("2", false)).toContain("continua vazia");
   });
   it("trocar o Lançamento para 2 e DEPOIS a Subcoleção para B deixa a data de B/2 (não a de A/2)", async () => {
@@ -481,7 +481,7 @@ describe("Sheet: trocar a Coleção, a Subcoleção ou o Lançamento troca a dat
     s.vivo.current = { ...s.vivo.current, colecao_id: "col-pv2" };
     await q;                                                          // "B" não existe na outra coleção: sem data no destino = a que tinha, com aviso
     expect(s.vivo.current).toMatchObject({ colecao_id: "col-pv2", subcolecao: "B", data_lancamento: "2027-05-20" });
-    expect(avisos.warning).toHaveBeenLastCalledWith(textoDataLancSemData("Alto verão", true));
+    expect(avisos.warning).toHaveBeenLastCalledWith(textoDataLancSemData("Alto verão", true, "B"));
   });
   it("na ordem inversa (Subcoleção B, depois Lançamento 2) dá a mesma data: B/2", async () => {
     const s = cenaSheet({ semana: "1", colecao_id: "col-pv", subcolecao: "A", data_lancamento: "2027-02-18" });
@@ -502,7 +502,22 @@ describe("Sheet: trocar a Coleção, a Subcoleção ou o Lançamento troca a dat
     await s.trocarSub("D");
     expect(s.vivo.current).toMatchObject({ subcolecao: "D", data_lancamento: "2027-03-04" });
     expect(s.setCalls()).toBe(0);
-    expect(avisos.warning).toHaveBeenCalledWith(textoDataLancSemData("Alto verão", true));
+    expect(avisos.warning).toHaveBeenCalledWith(textoDataLancSemData("Alto verão", true, "D"));
+  });
+  it("trocar SÓ a Coleção com uma subcoleção que a coleção nova não tem: o aviso diz a causa certa (a coleção não tem data para esse lançamento NESSA subcoleção), não culpa só o lançamento", async () => {
+    const s = cenaSheet({ semana: "2", colecao_id: "col-pv", subcolecao: "B", data_lancamento: "2027-05-20" });
+    await s.trocarColecao("col-pv2");
+    expect(s.vivo.current).toMatchObject({ colecao_id: "col-pv2", subcolecao: "B", semana: "2", data_lancamento: "2027-05-20" }); // a data não muda
+    expect(s.setCalls()).toBe(0);
+    expect(avisos.warning).toHaveBeenCalledTimes(1);
+    const texto = String(avisos.warning.mock.calls[0][0]);
+    expect(texto).toBe("Esta coleção não tem data cadastrada para o lançamento Alto verão na subcoleção B: a data de lançamento (planejada) continua como estava.");
+    expect(texto).not.toMatch(/^O lançamento/);
+  });
+  it("o aviso sem subcoleção no card fala só do lançamento e, sem data no card, diz que a data continua vazia", () => {
+    expect(textoDataLancSemData("Alto verão", false)).toBe("Esta coleção não tem data cadastrada para o lançamento Alto verão: a data de lançamento (planejada) continua vazia.");
+    expect(textoDataLancSemData("Alto verão", true, "  ")).toBe("Esta coleção não tem data cadastrada para o lançamento Alto verão: a data de lançamento (planejada) continua como estava.");
+    expect(textoDataLancSemData("Alto verão", true, "Vestidos")).toContain("na subcoleção Vestidos");
   });
   it("coleção de Orçamento: a data é a da linha do lançamento na subcoleção (ou a da linha sem subcoleção)", async () => {
     const s = cenaSheet({ semana: "1", colecao_id: "col-pv", subcolecao: "A", data_lancamento: "2027-02-18" });
@@ -580,7 +595,7 @@ describe("Sheet: trocar a Coleção, a Subcoleção ou o Lançamento troca a dat
   it("sem nome cadastrado para o lançamento, o aviso usa o número", async () => {
     const s = cenaSheet({ semana: "1", colecao_id: "col-pv", subcolecao: "D", data_lancamento: null });
     await s.trocar("7");
-    expect(avisos.warning).toHaveBeenCalledWith(textoDataLancSemData("7", false));
+    expect(avisos.warning).toHaveBeenCalledWith(textoDataLancSemData("7", false, "D"));
   });
 });
 
