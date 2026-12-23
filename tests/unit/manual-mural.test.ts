@@ -228,6 +228,8 @@ describe("Manual — Mural (criacao_planejamento)", () => {
     expect(t).toMatch(/só quem pediu \(ou quem administra a loja\) pode cancelar/);
     expect(t).toMatch(/quem pediu \(ou quem administra a loja\) clica em “Confirmar”/);
     expect(t).toMatch(/“Histórico do produto” do card[^"]*“de → para” campo a campo/); // I-2: a troca também sai legível no histórico do card
+    expect(t).toMatch(/“Histórico do produto” do card[^"]*na seção “Pedido de troca de lançamento”[^"]*“de → para” campo a campo/); // a troca fica na seção do pedido (cabeçalho e filtro “Seção”), não em “Mural” (essa é a do card e da repetição criados pela vaga)
+    expect(t).not.toMatch(/em “Mural”/);
   });
 
   it("'Mural: troca de lançamento': a lacrada PODE pedir (o texto não diz que lacrada trava); a lançada não; os avisos são os mesmos da tela", () => {

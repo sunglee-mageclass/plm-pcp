@@ -1190,7 +1190,7 @@ const MURAL: SecaoConteudoManual[] = [
       ] },
       { campo: "auditoria-troca", rotulo: "O que a Auditoria guarda", ajuda: [
         p("Cada pedido, cada decisão e cada confirmação ficam na Auditoria, com quem fez, quando, o motivo e o “de → para” (coleção, subcoleção e lançamento). Na troca para “Sem lançamento”, a linha “Lançamento” mostra o número de antes e “—” no lugar do novo."),
-        p("As trocas também aparecem no “Histórico do produto” do card (item “Histórico” do menu ⋯ do card no Planejamento), em “Mural”, com o mesmo “de → para” campo a campo: coleção, subcoleção e lançamento."),
+        p("As trocas também aparecem no “Histórico do produto” do card (item “Histórico” do menu ⋯ do card no Planejamento), na seção “Pedido de troca de lançamento” (no cabeçalho da linha e no filtro “Seção”), com o mesmo “de → para” campo a campo: coleção, subcoleção e lançamento."),
       ] },
     ],
   },
