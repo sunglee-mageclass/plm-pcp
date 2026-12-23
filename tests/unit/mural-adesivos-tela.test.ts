@@ -386,6 +386,17 @@ describe("Mural — adesivos: a ferramenta, o diálogo e colar", () => {
     expect(botao(BOTAO_ADESIVO)!.getAttribute("aria-pressed")).toBe("false");
   });
 
+  it("Task 12B: com a ferramenta ligada, clicar sobre a ÁREA DAS FOTOS de referência cola o adesivo (abre 'Novo adesivo') e NÃO abre a janela das fotos", () => {
+    montar({ adesivos: [] });
+    act(() => { botao(BOTAO_ADESIVO)!.click(); });
+    const area = container!.querySelector<HTMLElement>("[data-mural-referencias]")!;
+    expect(area).not.toBeNull();
+    const e = clicar(area, 400, 200);   // o `useMuralAcoes` deste arquivo não tem `salvarReferencias`: se a janela das fotos abrisse, a tela quebraria aqui
+    expect(e.defaultPrevented).toBe(true);
+    expect(dialogo()!.textContent).toContain("Novo adesivo");
+    expect(document.querySelector("[data-mural-referencias-dialog]")).toBeNull();
+  });
+
   it("clicar na faixa FORA de qualquer painel cola na coleção (sem subcoleção); com o zoom, o ponto vale no quadro (sem zoom)", async () => {
     m.pref[CHAVE] = ["0.5", "0", "0"];
     montar({ adesivos: [] });
