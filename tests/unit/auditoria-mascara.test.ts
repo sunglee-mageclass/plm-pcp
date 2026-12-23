@@ -8,6 +8,7 @@ import {
   PREFIXO_TABELA_DINHEIRO,
   RE_ROTULO_VERSAO_GRADE,
   RE_SKU_COM_HASH,
+  ROTULO_VERSAO_DO_CARD,
   ROTULOS_NUMERICOS_SEGUROS as ROTULOS_SITE,
   SUFIXOS_SEGUROS_DINHEIRO,
   TABELAS_DINHEIRO,
@@ -28,6 +29,7 @@ import {
   COLUNAS_DINHEIRO,
   EXCECOES_DINHEIRO,
   NUMJSON_DINHEIRO,
+  NUMJSON_ROTULOS_POR_TABELA,
   NUMJSON_SEGURAS,
   NUMJSON_SEGURAS_ACAO,
   OCS_SEGURAS,
@@ -40,7 +42,7 @@ import {
 
 const SQL_LEITURA = readFileSync("supabase/migrations/20261231650000_auditoria_leitura.sql", "utf8");
 const SQL_GRAVADORES = readFileSync("supabase/migrations/20261231620000_auditoria_gravadores.sql", "utf8");
-/** A 991000 (Mural: a Auditoria mostra posição, tamanho e listas de fotos): redefine `_auditoria_numjson_ok` com o texto da 650000 + 9 itens no fim da lista. */
+/** A 991000 (Mural: a Auditoria mostra posição, tamanho e listas de fotos e a Versão do card): redefine `_auditoria_numjson_ok` com o texto da 650000 + 9 itens no fim da lista + a condição da Versão no fim do RETURN. */
 const SQL_MURAL_AUDITORIA = readFileSync("supabase/migrations/20261231991000_mural_auditoria.sql", "utf8");
 
 /** Corpo da função `_auditoria_campo_sensivel` na 650000. */
@@ -54,11 +56,14 @@ function corpoFuncaoNumjson650(): string {
   const i = SQL_LEITURA.indexOf("FUNCTION public._auditoria_numjson_ok");
   return SQL_LEITURA.slice(i, SQL_LEITURA.indexOf("$function$;", i));
 }
-/** Corpo VIGENTE da função `_auditoria_numjson_ok`: o da 991000 (a 650000 + as 9 chaves do Mural). É a que o espelho do site copia. */
+/** Corpo VIGENTE da função `_auditoria_numjson_ok`: o da 991000 (a 650000 + as 9 chaves do Mural + a Versão do card). É a que o espelho do site copia. */
 function corpoFuncaoNumjson(): string {
   const i = SQL_MURAL_AUDITORIA.indexOf("FUNCTION public._auditoria_numjson_ok");
   return SQL_MURAL_AUDITORIA.slice(i, SQL_MURAL_AUDITORIA.indexOf("$function$;", i));
 }
+/** O corpo sem a UMA condição da Versão do card (revisão final A-M1): o que sobra é o texto anterior da 991000 (md5 `d5137cad…`, superado) com as 9 chaves. */
+const CONDICAO_VERSAO = "\n      OR (_tabela = 'modelos' AND v_k = U&'Vers\\00E3o')";
+const semCondicaoDaVersao = (corpo: string): string => corpo.replace(CONDICAO_VERSAO, "");
 const listaColunas = (corpo: string): string[] => {
   const linha = corpo.split("\n").find((l) => l.includes("RETURN (_tabela || '.' || v_k) = ANY (ARRAY["))!;
   return literais(linha.slice(linha.indexOf("ARRAY[")));
@@ -268,8 +273,8 @@ describe("2º crivo: número e JSON só passam se a chave está na lista permiti
     ];
     expect(antes.length).toBeGreaterThan(150);
     expect(depois).toEqual([...antes, ...mural]);
-    // o resto do corpo da função (finais de rótulo, versão da grade, SKU, guardas) é o MESMO texto da 650000
-    expect(corpoFuncaoNumjson().replace(/'producao_terceirizados\.nf_saida', ([^\]]*)\]\)/, "'producao_terceirizados.nf_saida'])")).toBe(corpoFuncaoNumjson650());
+    // o resto do corpo da função (finais de rótulo, versão da grade, SKU, guardas) é o MESMO texto da 650000, fora a condição da Versão do card no fim do RETURN (o teste "Versão" abaixo a confere)
+    expect(semCondicaoDaVersao(corpoFuncaoNumjson()).replace(/'producao_terceirizados\.nf_saida', ([^\]]*)\]\)/, "'producao_terceirizados.nf_saida'])")).toBe(corpoFuncaoNumjson650());
     // o espelho do site reconhece cada uma (e só elas) para quem não vê custo
     for (const m of mural) {
       const [t, c] = m.split(".");
@@ -279,6 +284,31 @@ describe("2º crivo: número e JSON só passam se a chave está na lista permiti
     expect(numeroOuJsonPermitido("mural_referencias_arranjo", "ordem")).toBe(false);
     expect(numeroOuJsonPermitido("modelos", "x")).toBe(false); // a lista é por 'tabela.coluna': `x` de outra tabela não passa
     expect(numeroOuJsonPermitido("mural_adesivos", "preco_venda")).toBe(false);
+  });
+
+  it("Versão do card (991000, revisão final): a função SQL tem UMA condição `modelos` + `Versão` exata, o espelho do site a repete e nada mais cruza (dinheiro, outra tabela, outro rótulo)", () => {
+    const corpo = corpoFuncaoNumjson();
+    // a condição está no fim do RETURN, depois da do SKU, e é a ÚNICA diferença para o texto anterior da 991000
+    expect(corpo).toContain(`      OR (_tabela = 'modelo_skus' AND v_k ~ '${RE_SKU_COM_HASH.source}')${CONDICAO_VERSAO};`);
+    expect(corpo.split(CONDICAO_VERSAO)).toHaveLength(2);
+    expect(ROTULO_VERSAO_DO_CARD).toEqual({ tabela: "modelos", chave: "Versão" });
+    expect(NUMJSON_ROTULOS_POR_TABELA).toEqual([{ ...ROTULO_VERSAO_DO_CARD }]);
+    for (const { tabela, chave } of NUMJSON_ROTULOS_POR_TABELA) {
+      expect(numeroOuJsonPermitido(tabela, chave), `${tabela}.${chave}`).toBe(true);
+      expect(numeroOuJsonPermitido(tabela, `  ${chave} `), "btrim").toBe(true);
+      // outra tabela, outra grafia (minúscula/sem acento caem na regra de COLUNA ou de final de rótulo, que não os conhece) e outro rótulo: tudo escondido
+      expect(numeroOuJsonPermitido("mural_adesivos", chave)).toBe(false);
+      expect(numeroOuJsonPermitido("produtos_acabados", chave)).toBe(false);
+      expect(numeroOuJsonPermitido(tabela, "Versao")).toBe(false);
+      expect(numeroOuJsonPermitido(tabela, "VERSÃO")).toBe(false);
+      expect(numeroOuJsonPermitido(tabela, `${chave} do preço`)).toBe(false);
+      expect(numeroOuJsonPermitido(tabela, `Tecido 1 · ${chave}`)).toBe(false);
+    }
+    // dinheiro de `modelos` e a coluna que já passava seguem como antes
+    expect(numeroOuJsonPermitido("modelos", "Preço")).toBe(false);
+    expect(numeroOuJsonPermitido("modelos", "Custo")).toBe(false);
+    expect(numeroOuJsonPermitido("modelos", "preco_venda")).toBe(false);
+    expect(numeroOuJsonPermitido("modelos", "versao")).toBe(true);
   });
 
   it("anti-drift: os finais de rótulo, a expressão da versão da grade e a do SKU são os da função SQL (com os 2 rótulos da exportação do §12)", () => {

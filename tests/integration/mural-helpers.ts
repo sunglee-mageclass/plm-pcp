@@ -4,7 +4,7 @@
  *   970000 = o resultado da troca fica ate quem pediu confirmar (colunas visto_* + 1 RPC + 1 gatilho),
  *   980000 = ajustes do dono na troca (SO o texto de `_mural_pedir_troca_core` e `_mural_decidir_troca_core`: lacrado nao bloqueia, lancamento real bloqueia, motivo obrigatorio, destino "sem lancamento"),
  *   990000 = o tamanho do adesivo (2 colunas `largura`/`altura` em `mural_adesivos` + 1 CHECK + `mural_redimensionar_adesivo`; o `_down` APAGA a RPC, o CHECK e as colunas),
- *   991000 = a Auditoria mostra a posicao e o tamanho do adesivo e as listas das fotos a quem nao ve custo (SO o texto de `_auditoria_numjson_ok`, da 650000; o `_down` devolve o texto da 650000)
+ *   991000 = a Auditoria mostra a posicao e o tamanho do adesivo, as listas das fotos e a Versao do card da Repeticao a quem nao ve custo (SO o texto de `_auditoria_numjson_ok`, da 650000; o `_down` devolve o texto da 650000; md5 em audg-sucessores-md5.ts)
  * aplicadas DENTRO da transacao do teste (mig-txn: sem BEGIN/COMMIT, nunca \i), SO na copia local. Usado pelo gancho `MURAL_TXN=1` de `db.ts` (ensaio do estado "depois" na suite
  * inteira sem tocar a copia) e por quem precisar do estado "depois"/"antes" num teste. Mesmo molde do `lacrado-helpers.ts`/`lancamento` (lanc-helpers.ts).
  *

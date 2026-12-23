@@ -1,15 +1,19 @@
--- Mural em Estilo & Engenharia, Tarefa 17D (BANCO): a Auditoria passa a MOSTRAR, para quem nao ve custo, a posicao e o tamanho do adesivo e as listas das fotos de referencia.
+-- Mural em Estilo & Engenharia, Tarefa 17D (BANCO): a Auditoria passa a MOSTRAR, para quem nao ve custo, a posicao e o tamanho do adesivo, as listas das fotos de referencia e a VERSAO do card criado pela vaga.
 -- Origem: decisao do dono (22/dez): "nao sei o que o custo tem a ver com o adesivo" - x, y, largura e altura do adesivo NAO sao custo e nao podem ficar escondidos de quem nao ve custo.
 -- A mascara mora no BANCO: a funcao `_auditoria_numjson_ok` (20261231650000) so deixa passar NUMERO ou JSON de uma coluna que esta na lista segura de 'tabela.coluna' (fail closed: o que
 -- ela nao conhece some, porque a regra por nome de coluna ja deixou passar dinheiro). As tabelas do Mural nasceram DEPOIS dela e por isso a Auditoria mostrava `oculto` nessas chaves.
 --
 -- O QUE MUDA (UMA funcao, so catalogo):
---   1) `_auditoria_numjson_ok(text,text)`: CREATE OR REPLACE com o texto EXATO da 650000 e 9 itens a mais, no FIM da lista de 'tabela.coluna' (mesma linha, mesma ordem do espelho
---      NUMJSON_PERMITIDAS em src/lib/auditoria/mascara.ts):
+--   1) `_auditoria_numjson_ok(text,text)`: CREATE OR REPLACE com o texto EXATO da 650000, 9 itens a mais no FIM da lista de 'tabela.coluna' (mesma linha, mesma ordem do espelho
+--      NUMJSON_PERMITIDAS em src/lib/auditoria/mascara.ts) e UMA condicao a mais no fim do RETURN (item 2):
 --        mural_adesivos.x, mural_adesivos.y, mural_adesivos.largura, mural_adesivos.altura                       - posicao e tamanho do adesivo (pixels do quadro);
 --        mural_referencias_arranjo.fotos_na_ordem (quantas fotos), .escondeu, .voltou_a_mostrar, .adicionou, .removeu  - as chaves do registro `Fotos de referencia reorganizadas`
 --          (feito por `_audit_acao`; sao a CONTAGEM e as LISTAS DE CAMINHOS das fotos: nenhuma e dinheiro).
---      Nada mais muda: o resto da lista, os finais de rotulo, a versao da grade e o SKU ficam como estavam. Continuam ESCONDIDOS de quem nao ve custo: as colunas `rev` do Mural, as colunas
+--   2) CORRECAO DA REVISAO FINAL (A-M1): o registro `Repeticao criada pela vaga do Mural` (tabela `modelos`) grava o NUMERO da versao do card na chave de ROTULO `Versao` (com til). O final de rotulo `versao` nao esta na
+--      lista de finais, entao quem nao ve custo via "valor escondido" no numero da versao. Versao NAO e dinheiro (a mesma decisao do dono sobre o adesivo: "nao sei o que o custo tem a ver"). A funcao ganha UMA condicao no fim do
+--      RETURN: `OR (_tabela = 'modelos' AND v_k = U&'Vers\00E3o')` = o PAR tabela + chave EXATA (nao um final de rotulo valido para qualquer tabela; U& porque o arquivo e ASCII). A coluna `modelos.versao` ja passava;
+--      dinheiro e qualquer outra chave de `modelos` seguem escondidos. O espelho no site e `numeroOuJsonPermitido` (mascara.ts).
+--      Nada mais muda: o resto da lista, os finais de rotulo, a versao da grade (`v1 PP`) e o SKU ficam como estavam. Continuam ESCONDIDOS de quem nao ve custo: as colunas `rev` do Mural, as colunas
 --      `ordem` e `escondidas` do arranjo de fotos (escrita direta no banco, nao pela RPC) e todo o dinheiro de qualquer outra tabela (a lista e por 'tabela.coluna': `x` de outra tabela nao passa).
 --      A ACL e a mesma (EXECUTE so service_role; sem PUBLIC, anon nem authenticated); a funcao segue pura (IMMUTABLE), sem SECURITY DEFINER.
 --   Quem ve custo (admin da loja, super admin e quem tem a secao de custos) recebe EXATAMENTE o que recebia: a lista so afeta quem nao ve custo.
@@ -19,7 +23,9 @@
 -- DEPLOY: banco ANTES do site; site velho + banco novo = inofensivo (so mostra mais). Aplicar FORA de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>. NUNCA \i dentro de BEGIN...ROLLBACK (o COMMIT vaza).
 -- TRAVAS: nenhuma de tabela (CREATE OR REPLACE FUNCTION so mexe no catalogo); lock_timeout 1500ms: 55P03 = nada mudou, rodar de novo. Qualquer hora. Idempotente: aceita reaplicar sobre o DEPOIS.
 -- ============================== ACCEPTED-MD5 (guarda) ==============================
---   public._auditoria_numjson_ok(text,text)   ANTES 174c19ff1ae94ea7658a40e10e1eac09 (a da 650000)  DEPOIS d5137cad461ac8190618dfecb29cc8c9   (o _down devolve o ANTES)
+--   public._auditoria_numjson_ok(text,text)   ANTES 174c19ff1ae94ea7658a40e10e1eac09 (a da 650000)  DEPOIS af1eb24268cb6096a3fa01631495b4fc   (o _down devolve o ANTES)
+--   TAMBEM ACEITO como ponto de partida (texto SUPERADO desta mesma migration, sem a condicao da Versao): d5137cad461ac8190618dfecb29cc8c9. So a copia local e a previa o tiveram (foi aplicado antes da correcao da revisao final);
+--   a producao nunca. A ida troca esse texto pelo DEPOIS e o _down o devolve ao ANTES da 650000.
 -- ====================================================================================
 -- ATENCAO (LIFO): com esta viva o md5 da funcao NAO e o pinado pela 650000: reaplicar a 650000 ou rodar o `_down` dela RECUSA (audg650_texto / audg650_down_texto) - desfaca ESTA antes. O texto desta funcao
 -- tambem cita as tabelas do Mural: o `_down_drop` da 950000 RECUSA ("outras funcoes citam as tabelas do Mural") enquanto ela estiver viva - rode o `_down` desta antes. O espelho nos testes vive em
@@ -32,7 +38,7 @@ SET LOCAL lock_timeout = '1500ms';
 SET LOCAL transaction_timeout = '30s';
 
 -- ======================================================================================================================================
--- 0) GUARDA: a funcao existe e esta no texto da 650000 (ANTES) ou ja no desta migration (DEPOIS); outro texto = outra frente mexeu
+-- 0) GUARDA: a funcao existe e esta no texto da 650000 (ANTES), no texto superado desta migration (copia local) ou ja no atual (DEPOIS); outro texto = outra frente mexeu
 -- ======================================================================================================================================
 DO $guarda$
 DECLARE
@@ -42,14 +48,14 @@ BEGIN
     RAISE EXCEPTION 'mural_auditoria_dep: public._auditoria_numjson_ok(text,text) ausente - aplique antes a 20261231650000_auditoria_leitura (nada foi mudado)' USING ERRCODE = 'P0001';
   END IF;
   v := md5(pg_get_functiondef(to_regprocedure('public._auditoria_numjson_ok(text,text)')));
-  IF v NOT IN ('174c19ff1ae94ea7658a40e10e1eac09', 'd5137cad461ac8190618dfecb29cc8c9') THEN
+  IF v NOT IN ('174c19ff1ae94ea7658a40e10e1eac09', 'af1eb24268cb6096a3fa01631495b4fc', 'd5137cad461ac8190618dfecb29cc8c9') THEN
     RAISE EXCEPTION 'mural_auditoria_dep: public._auditoria_numjson_ok(text,text) com texto inesperado (md5 %) - outra frente mexeu; confira e gere de novo (nada foi mudado)', v USING ERRCODE = 'P0001';
   END IF;
 END
 $guarda$;
 
 -- ======================================================================================================================================
--- 1) _auditoria_numjson_ok: o texto da 650000 + os 9 itens no fim da lista de 'tabela.coluna'
+-- 1) _auditoria_numjson_ok: o texto da 650000 + os 9 itens no fim da lista de 'tabela.coluna' + a condicao da Versao do card no fim do RETURN
 -- ======================================================================================================================================
 -- _auditoria_numjson_ok
 CREATE OR REPLACE FUNCTION public._auditoria_numjson_ok(_tabela text, _chave text)
@@ -84,7 +90,8 @@ BEGIN
   END IF;
   RETURN v_suf = ANY (ARRAY['consumo', 'perda (%)', 'qtd folhas', 'metragem planejada', 'tamanho da folha', 'a enviar', 'a separar', 'enviada (m)', 'baixada (m)', 'falta (m)', 'variantes', 'processadas', 'cads', 'metros', 'adiadas', 'erros', 'cads com falta', 'produtos novos', 'produtos relidos', 'fotos descartadas', 'fotos ausentes', 'cards enviados', 'cards pulados', 'avisos', 'quantidade pedida', 'quantidade recebida', 'rendimento', 'rolos planejados', 'linhas exportadas', 'filtros usados'])
       OR v_n ~ '^(grade )?v[0-9]+ [^ ]+$'
-      OR (_tabela = 'modelo_skus' AND v_k ~ '#[0-9a-f]{8}$');
+      OR (_tabela = 'modelo_skus' AND v_k ~ '#[0-9a-f]{8}$')
+      OR (_tabela = 'modelos' AND v_k = U&'Vers\00E3o');
 END
 $function$;
 
@@ -96,7 +103,7 @@ GRANT EXECUTE ON FUNCTION public._auditoria_numjson_ok(text,text) TO service_rol
 -- ======================================================================================================================================
 DO $pos$
 BEGIN
-  IF md5(pg_get_functiondef(to_regprocedure('public._auditoria_numjson_ok(text,text)'))) IS DISTINCT FROM 'd5137cad461ac8190618dfecb29cc8c9' THEN
+  IF md5(pg_get_functiondef(to_regprocedure('public._auditoria_numjson_ok(text,text)'))) IS DISTINCT FROM 'af1eb24268cb6096a3fa01631495b4fc' THEN
     RAISE EXCEPTION 'mural_auditoria_pos: public._auditoria_numjson_ok(text,text) nao ficou no DEPOIS esperado' USING ERRCODE = 'P0001';
   END IF;
   -- pura e fechada: IMMUTABLE, sem SECURITY DEFINER, search_path fixo; EXECUTE so service_role
@@ -118,6 +125,12 @@ BEGIN
      OR public._auditoria_numjson_ok('modelos', 'x') OR public._auditoria_numjson_ok('modelos', 'preco_venda') OR public._auditoria_numjson_ok('produtos_acabados', 'insumos_total')
      OR NOT public._auditoria_numjson_ok('modelos', 'peso_kg') THEN
     RAISE EXCEPTION 'mural_auditoria_pos: a lista permitida mudou alem das 9 chaves do Mural' USING ERRCODE = 'P0001';
+  END IF;
+  -- a Versao do card (rotulo `Versao`): so na tabela `modelos`, so a chave exata; em outra tabela, com outro rotulo ou com dinheiro continua escondida
+  IF NOT public._auditoria_numjson_ok('modelos', U&'Vers\00E3o')
+     OR public._auditoria_numjson_ok('produtos_acabados', U&'Vers\00E3o') OR public._auditoria_numjson_ok('mural_adesivos', U&'Vers\00E3o') OR public._auditoria_numjson_ok('modelos', U&'Vers\00E3o do preco')
+     OR public._auditoria_numjson_ok('modelos', U&'Pre\00E7o') OR public._auditoria_numjson_ok('modelos', 'Custo') THEN
+    RAISE EXCEPTION 'mural_auditoria_pos: a Versao do card (so em modelos) nao ficou como esperado' USING ERRCODE = 'P0001';
   END IF;
 END
 $pos$;

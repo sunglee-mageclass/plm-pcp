@@ -342,6 +342,11 @@ export const NUMJSON_SEGURAS: string[] = [
 export const NUMJSON_SEGURAS_ACAO: string[] = [
   "mural_referencias_arranjo.fotos_na_ordem", "mural_referencias_arranjo.escondeu", "mural_referencias_arranjo.voltou_a_mostrar", "mural_referencias_arranjo.adicionou", "mural_referencias_arranjo.removeu",
 ];
+/**
+ * Chaves de ROTULO (linha de ação, não coluna) cujo número é seguro só numa TABELA (991000, revisão final A-M1): o registro "Repetição criada pela vaga do Mural" grava o número da versão do card em `Versão` na tabela
+ * `modelos`. Par EXATO tabela + chave (com acento e maiúscula). Não entra em `NUMJSON_SEGURAS` (não é coluna) nem na lista de finais de rótulo (valeria para qualquer tabela): a função SQL e o espelho do site têm uma condição própria.
+ */
+export const NUMJSON_ROTULOS_POR_TABELA: { tabela: string; chave: string }[] = [{ tabela: "modelos", chave: "Versão" }];
 /** Colunas numéricas/JSON de tabelas auditadas que são DINHEIRO (ou têm palavra de dinheiro no nome): o valor some. */
 export const NUMJSON_DINHEIRO: string[] = [
   "artigos.historico_precos", "artigos.preco", "artigos.preco_por_metro", "aviamentos.preco", "categorias_terceirizado.valor_padrao", "colecoes.orcamento",

@@ -1,7 +1,8 @@
 -- Inverso de supabase/migrations/20261231991000_mural_auditoria.sql (Mural: a Auditoria mostra posicao, tamanho e listas de fotos a quem nao ve custo).
--- O que faz: devolve `_auditoria_numjson_ok(text,text)` ao texto EXATO da 20261231650000 (md5 174c19ff1ae94ea7658a40e10e1eac09): as 9 chaves do Mural voltam a sair "valor escondido" para quem nao ve custo.
+-- O que faz: devolve `_auditoria_numjson_ok(text,text)` ao texto EXATO da 20261231650000 (md5 174c19ff1ae94ea7658a40e10e1eac09): as 9 chaves do Mural e a Versao do card (rotulo `Versao`, so em `modelos`) voltam a sair "valor escondido" para quem nao ve custo.
 --   Nenhum dado muda (so a funcao de leitura); os registros ja gravados na Auditoria nao mudam, so o que cada perfil enxerga. Ausente = nada a devolver (o `_down` da 650000 a apaga).
--- Guarda: a funcao esta no texto DEPOIS desta migration (md5 d5137cad461ac8190618dfecb29cc8c9) ou ja no ANTES (idempotente); outro texto = recusa (P0001 mural_auditoria_down), NADA muda.
+-- Guarda: a funcao esta no texto DEPOIS desta migration (md5 af1eb24268cb6096a3fa01631495b4fc), no texto SUPERADO dela (d5137cad461ac8190618dfecb29cc8c9: a copia local o teve antes da correcao da revisao final; producao nunca)
+--   ou ja no ANTES (idempotente); outro texto = recusa (P0001 mural_auditoria_down), NADA muda.
 -- Trava: nenhuma de tabela (so catalogo). Qualquer hora.
 -- Ordem (LIFO): SITE primeiro, depois ESTE, depois o inverso da 990000, o da 980000, o da 970000, o da 960000, o da 950000 e o da 940000. E ESTE vem ANTES de qualquer reaplicacao ou inverso da 650000 e ANTES do
 -- `_down_drop` da 950000 (que recusa enquanto a funcao citar as tabelas do Mural).
@@ -17,7 +18,7 @@ DECLARE
 BEGIN
   IF to_regprocedure('public._auditoria_numjson_ok(text,text)') IS NOT NULL THEN
     v := md5(pg_get_functiondef(to_regprocedure('public._auditoria_numjson_ok(text,text)')));
-    IF v NOT IN ('174c19ff1ae94ea7658a40e10e1eac09', 'd5137cad461ac8190618dfecb29cc8c9') THEN
+    IF v NOT IN ('174c19ff1ae94ea7658a40e10e1eac09', 'af1eb24268cb6096a3fa01631495b4fc', 'd5137cad461ac8190618dfecb29cc8c9') THEN
       RAISE EXCEPTION 'mural_auditoria_down: public._auditoria_numjson_ok(text,text) com texto inesperado (md5 %) - outra frente mexeu; desfaca-a antes (nada foi mudado)', v USING ERRCODE = 'P0001';
     END IF;
   END IF;

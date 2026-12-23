@@ -27,7 +27,7 @@ import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
 import { MD5_610, MD5_620, MD5_690 } from "./audg-md5";
 import { MD5_630, MD5_640 } from "./audg3-md5";
 import { MD5_650, MD5_650_ALTERADAS } from "./audg-leitura-md5";
-import { MD5_650_SUCESSORES } from "./audg-sucessores-md5";
+import { MD5_650_SUCESSORES, MD5_991_SUPERADO } from "./audg-sucessores-md5";
 import { REG_670 } from "./audg-passado-md5";
 
 export const ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -287,7 +287,9 @@ const DOWN_MURAL_991 = "supabase/rollback/20261231991000_mural_auditoria_down.sq
  */
 export async function desfazMuralAreaSePreciso(c: Client): Promise<void> {
   const num = MD5_650_SUCESSORES["public._auditoria_numjson_ok(text,text)"];
-  if ((await md5De(c, "public._auditoria_numjson_ok(text,text)")) === num.depois && existsSync(ROOT + DOWN_MURAL_991)) {
+  // o DEPOIS atual da 991000 OU o texto superado dela (a copia local o teve antes da correcao da revisao final; o `_down` aceita os dois)
+  const mdNum = await md5De(c, "public._auditoria_numjson_ok(text,text)");
+  if ((mdNum === num.depois || mdNum === MD5_991_SUPERADO) && existsSync(ROOT + DOWN_MURAL_991)) {
     exigeBancoLocal();
     try {
       await aplicarArquivo(c, DOWN_MURAL_991);

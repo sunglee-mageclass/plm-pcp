@@ -5,13 +5,13 @@
 import { describe, it, expect } from "vitest";
 import type { Client } from "pg";
 import { createHash } from "node:crypto";
-import { hasDb, ehBancoLocal, withTx, comoUsuario, semUsuario, um, USER_TESTE as SUPER, TENANT_TESTE as T } from "./db";
+import { hasDb, ehBancoLocal, withTx, comoUsuario, semUsuario, semJwt, um, USER_TESTE as SUPER, TENANT_TESTE as T } from "./db";
 import { aplicarArquivo } from "./mig-txn";
-import { MURAL_ARQ, aplicaMural, voltaMuralSePreciso, muralViva, semeiaMural, chama, type CenaMural } from "./mural-helpers";
+import { MURAL_ARQ, aplicaMural, voltaMuralSePreciso, muralViva, semeiaMural, chama, sucesso, type CenaMural } from "./mural-helpers";
 import { adesivo, criaAdesivo, salvaRef, jDe, linhas } from "./mural-adesivos-helpers";
 import { AUDG_ARQUIVOS, criaUsuario, comoLogin, desfazMuralAreaSePreciso, zeraTravas, lerArquivo, UID } from "./audg-helpers";
 import { MD5_650 } from "./audg-leitura-md5";
-import { MD5_650_SUCESSORES } from "./audg-sucessores-md5";
+import { MD5_650_SUCESSORES, MD5_991_SUPERADO } from "./audg-sucessores-md5";
 
 const RODA = hasDb && ehBancoLocal();
 const M = MURAL_ARQ["991000"];
@@ -27,6 +27,10 @@ const LISTA_9 = [
   ["mural_referencias_arranjo", "adicionou"], ["mural_referencias_arranjo", "removeu"],
 ] as const;
 
+/** A UNICA condicao que a revisao final (A-M1) acrescentou ao texto da funcao: o par `modelos` + `Versao` (com til) exato. Sem ela o texto e o SUPERADO (md5 `d5137cad...`). */
+const CONDICAO_VERSAO = "\n      OR (_tabela = 'modelos' AND v_k = U&'Vers\\00E3o')";
+/** A chave que a Repeticao criada pela vaga grava para a versao do card (940000): "Versao" com til. */
+const VERSAO = "Vers\u00e3o";
 const md5Texto = (s: string): string => createHash("md5").update(s, "utf8").digest("hex");
 const md5De = async (c: Client, sig: string): Promise<string | null> => (await c.query("SELECT md5(pg_get_functiondef(to_regprocedure($1))) AS m", [sig])).rows[0]?.m ?? null;
 const ok = async (c: Client, t: string | null, k: string | null): Promise<boolean> => (await um<{ ok: boolean }>(c, `SELECT public._auditoria_numjson_ok($1, $2) AS ok`, [t, k])).ok;
@@ -114,13 +118,17 @@ describe("Mural (Auditoria 991000): os 3 arquivos", () => {
     const f991 = a991.slice(0, a991.indexOf("\n$function$;") + 1) + "$function$\n";
     expect(md5Texto(f650)).toBe(MD_650);
     expect(md5Texto(f991)).toBe(MD_991);
-    expect(f991.replace(/, 'mural_adesivos\.x'[^\]]*\]\)/, "])")).toBe(f650);
+    // o texto vigente = o SUPERADO (a 650000 + as 9 chaves; o que a copia local teve) + UMA condicao (a Versao do card, no fim do RETURN)
+    expect(f991.split(CONDICAO_VERSAO)).toHaveLength(2);
+    expect(md5Texto(f991.replace(CONDICAO_VERSAO, ""))).toBe(MD5_991_SUPERADO);
+    expect(f991.replace(CONDICAO_VERSAO, "").replace(/, 'mural_adesivos\.x'[^\]]*\]\)/, "])")).toBe(f650);
     expect(mig).toContain(`${SIG}   ANTES ${MD_650} (a da 650000)  DEPOIS ${MD_991}`);
   });
 
-  it("o _down guarda o texto EXATO da 650000 (md5 de antes) e aceita so o DEPOIS ou o ANTES; o _down_drop so confere", () => {
+  it("o _down guarda o texto EXATO da 650000 (md5 de antes) e aceita so o DEPOIS, o SUPERADO (copia local) ou o ANTES; o _down_drop so confere", () => {
     expect(md5Texto(textoDoDown(down))).toBe(MD_650);
-    expect(down).toContain(`'${MD_650}', '${MD_991}'`);
+    expect(down).toContain(`'${MD_650}', '${MD_991}', '${MD5_991_SUPERADO}'`);
+    expect(mig).toContain(`'${MD_650}', '${MD_991}', '${MD5_991_SUPERADO}'`);
     expect(down).toContain("mural_auditoria_down:");
     expect(drop).toContain("mural_auditoria_down_drop:");
     expect(mig).toContain("mural_auditoria_dep:");
@@ -161,6 +169,60 @@ describe.skipIf(!RODA)("Mural (Auditoria 991000): a ida", () => {
         ["colecoes", "altura"], ["mural_vagas", "x"], ["mural_adesivos", "preco"], ["mural_adesivos", "X"], ["mural_adesivos", "largura_total"], ["mural_adesivos", ""], ["mural_adesivos", null], [null, "x"]] as const) {
         expect(await ok(c, t, k), `${t}.${k}`).toBe(false);
       }
+    });
+  });
+
+  it("Versao do card (revisao final A-M1): a chave `Versao` de `modelos` deixa de sair oculta; so ela (outra tabela, outro rotulo e dinheiro seguem escondidos); o mascarador devolve o numero", async () => {
+    await cena(async (c) => {
+      const mascara = async (tabela: string, dados: unknown) => (await um<{ j: any }>(c, `SELECT public._auditoria_dados_mascarados($1, $2::jsonb) AS j`, [tabela, JSON.stringify(dados)])).j;
+      // ANTES (texto da 650000): o numero da versao some
+      expect(await ok(c, "modelos", VERSAO)).toBe(false);
+      expect(await mascara("modelos", { [VERSAO]: { para: 2 } })).toEqual({ [VERSAO]: OC });
+      expect(await tenta(c, M.mig)).toBeNull();
+      // DEPOIS: a Versao do card aparece
+      expect(await ok(c, "modelos", VERSAO)).toBe(true);
+      expect(await ok(c, "modelos", `  ${VERSAO} `)).toBe(true); // btrim, como as outras
+      expect(await mascara("modelos", { [VERSAO]: { para: 2 } })).toEqual({ [VERSAO]: { para: 2 } });
+      // e o dinheiro na MESMA linha continua oculto
+      expect(await mascara("modelos", { [VERSAO]: { para: 2 }, "Pre\u00e7o": { para: 49.9 }, Custo: { para: 12 }, preco_venda: { de: 10, para: 12.5 }, "Coleção": { para: "Verao" } })).toEqual({
+        [VERSAO]: { para: 2 }, "Pre\u00e7o": OC, Custo: OC, preco_venda: OC, "Coleção": { para: "Verao" },
+      });
+      // o par e EXATO: outra tabela, outra grafia e outro rotulo continuam escondidos
+      for (const [t, k] of [["produtos_acabados", VERSAO], ["mural_adesivos", VERSAO], ["modelo_grades", VERSAO], ["modelos", "Versao"], ["modelos", "VERS\u00c3O"], ["modelos", "versao_real"], ["modelos", `${VERSAO} do preco`],
+        ["modelos", `Tecido 1 \u00b7 ${VERSAO}`], ["modelos", "Pre\u00e7o"], ["modelos", "Custo"], ["modelos", "Total"], [null, VERSAO], ["modelos", null]] as const) {
+        expect(await ok(c, t, k), `${t}.${k}`).toBe(false);
+      }
+      // a coluna `versao` ja passava e segue passando; as 9 chaves do Mural nao mudaram
+      expect(await ok(c, "modelos", "versao")).toBe(true);
+      for (const [t, k] of LISTA_9) expect(await ok(c, t, k), `${t}.${k}`).toBe(true);
+    });
+  });
+
+  it("o texto SUPERADO (md5 d5137cad, o da copia local): a ida o troca pelo DEPOIS e o _down o devolve ao ANTES da 650000 (nada precisa ser desfeito antes)", async () => {
+    await cena(async (c) => {
+      const mig = lerArquivo(M.mig);
+      const j = mig.indexOf("-- _auditoria_numjson_ok\nCREATE OR REPLACE FUNCTION");
+      const a = mig.slice(j).replace(/^-- [^\n]*\n/, "");
+      const textoNovo = a.slice(0, a.indexOf("\n$function$;") + "\n$function$;".length);
+      const poSuperado = async () => {
+        await semUsuario(c);
+        await c.query(textoNovo.replace(CONDICAO_VERSAO, "")); // CREATE OR REPLACE: a ACL e o dono ficam
+        expect(await md5De(c, SIG)).toBe(MD5_991_SUPERADO);
+        expect(await ok(c, "modelos", VERSAO)).toBe(false);
+        expect(await ok(c, "mural_adesivos", "x")).toBe(true); // o superado ja tinha as 9 chaves
+      };
+      await poSuperado();
+      expect(await tenta(c, M.mig)).toBeNull();
+      expect(await md5De(c, SIG)).toBe(MD_991);
+      expect(await ok(c, "modelos", VERSAO)).toBe(true);
+      await poSuperado();
+      expect(await tenta(c, M.down)).toBeNull();
+      expect(await md5De(c, SIG)).toBe(MD_650);
+      expect(await muralViva(c, "991000")).toBe(false);
+      // o helper do harness tambem desfaz o superado (a copia local, ate o coordenador atualizar)
+      await poSuperado();
+      await desfazMuralAreaSePreciso(c);
+      expect(await md5De(c, SIG)).toBe(MD_650);
     });
   });
 
@@ -251,6 +313,39 @@ describe.skipIf(!RODA)("Mural (Auditoria 991000): o que cada perfil enxerga", ()
       expect(a).toMatchObject({ fotos_na_ordem: 3, escondeu: ["cards/a.jpg"], voltou_a_mostrar: [], adicionou: [m1, m2], removeu: [] });
       expect(b).toMatchObject({ fotos_na_ordem: 2, escondeu: ["cards/b.jpg"], voltou_a_mostrar: ["cards/a.jpg"], adicionou: [], removeu: [m1] });
       expect(typeof a.colecao_id).toBe("string"); // a chave que ja aparecia continua aparecendo
+    });
+  });
+
+  it("Repeticao criada pela vaga do Mural (revisao final A-M1): quem nao ve custo passa a ver a Versao do card (antes: oculto); quem ve custo ve igual nas duas", async () => {
+    await cena(async (c, k) => {
+      const vaga = sucesso<string>(await chama(c, k.editor, `SELECT public.mural_criar_vaga($1::uuid,$2::uuid,$3::text,$4::text,$5::uuid,$6::text) AS id`, [k.colecao, k.subA, "2", "repeticao", k.artigo, null]));
+      // o card que o Duplicar cria no lugar da vaga: interno, versao 2, filho de k.card, mesma colecao, semana "2" e subcolecao "A"
+      const card = await semJwt(c, async () => {
+        const r = await um<{ id: string }>(
+          c,
+          `INSERT INTO public.modelos (tenant_id, nome, origem, colecao_id, versao, modelo_base_id, semana, subcolecao) VALUES ($1, 'MURAL dup auditoria', 'interno', $2, 2, $3, '2', 'A') RETURNING id`,
+          [T, k.colecao, k.card],
+        );
+        await c.query(`DELETE FROM public.custo_recalculo_fila WHERE modelo_id = $1`, [r.id]);
+        return r.id;
+      });
+      expect((await chama(c, k.editor, `SELECT public.mural_vaga_concluir($1::uuid,$2::uuid)`, [vaga, card])).ok).toBe(true);
+      const daVersao = (ls: any[]) => ls.find((l) => l.dados && Object.prototype.hasOwnProperty.call(l.dados, VERSAO) && l.registro_id === card);
+
+      // ANTES: o texto da 650000 esconde o numero (e so ele: a colecao e o lancamento ja apareciam)
+      let ver = await auditoria(c, VER, k);
+      expect(daVersao(ver).dados[VERSAO]).toEqual(OC);
+      expect(daVersao(ver).dados["Lan\u00e7amento"]).toEqual({ para: "2" });
+      let adm = await auditoria(c, k.admin, k);
+      expect(daVersao(adm).dados[VERSAO]).toEqual({ para: 2 });
+
+      // DEPOIS: a MESMA linha, o mesmo numero para os dois
+      expect(await tenta(c, M.mig)).toBeNull();
+      ver = await auditoria(c, VER, k);
+      adm = await auditoria(c, k.admin, k);
+      expect(daVersao(ver).dados[VERSAO]).toEqual({ para: 2 });
+      expect(daVersao(ver).oculto).toBe(false);
+      expect(daVersao(ver).dados).toEqual(daVersao(adm).dados);
     });
   });
 

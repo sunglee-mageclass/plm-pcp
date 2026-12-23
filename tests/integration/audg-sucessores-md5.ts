@@ -4,9 +4,14 @@
 // (o teste do arquivo dela o confere contra o texto do SQL); quem confere o banco usa `md5AudgSucessor` (audg-helpers), que aceita o DEPOIS daqui. LIFO: o `_down` da 950000 vem ANTES de reaplicar ou desfazer a 650000
 // A `_auditoria_numjson_ok` e redefinida pela 20261231991000_mural_auditoria (Mural: a lista permitida ganha `mural_adesivos.{x,y,largura,altura}` e as 5 chaves do registro das fotos de referencia; o `_down` dela devolve o
 // texto da 650000). LIFO: o `_down` da 991000 vem ANTES do da 950000 e de reaplicar ou desfazer a 650000 (`desfazMuralAreaSePreciso`, audg-helpers).
+// REVISAO FINAL (A-M1): a 991000 ganhou a condicao da `Versao` do card (so em `modelos`) e o md5 DEPOIS passou de `d5137cad461ac8190618dfecb29cc8c9` (texto SUPERADO: so a copia local o teve; a producao nunca) para o de baixo.
+// A ida e o `_down` da 991000 ainda ACEITAM o superado como ponto de partida (MD5_991_SUPERADO), para a copia poder ser atualizada sem desfazer nada.
 import { MD5_650 } from "./audg-leitura-md5";
 
 export const MD5_650_SUCESSORES: Record<string, { antes: string; depois: string }> = {
   "public._auditoria_area(text)": { antes: MD5_650["public._auditoria_area(text)"], depois: "4d0254b7752424a01a8c9d5292fc5e11" },
-  "public._auditoria_numjson_ok(text,text)": { antes: MD5_650["public._auditoria_numjson_ok(text,text)"], depois: "d5137cad461ac8190618dfecb29cc8c9" },
+  "public._auditoria_numjson_ok(text,text)": { antes: MD5_650["public._auditoria_numjson_ok(text,text)"], depois: "af1eb24268cb6096a3fa01631495b4fc" },
 };
+
+/** O texto ANTERIOR da 991000 (sem a condicao da `Versao` do card): a copia local o teve antes da revisao final; a ida e o `_down` o aceitam como estado de partida. Nunca existiu em producao. */
+export const MD5_991_SUPERADO = "d5137cad461ac8190618dfecb29cc8c9";

@@ -56,7 +56,7 @@ export const TABELAS_SEM_VALOR_DE_CUSTO = ["user_permissions", "papeis", "papel_
 
 /**
  * LISTA PERMITIDA de NÚMERO/JSON (`_auditoria_numjson_ok`, coluna de gatilho `tabela.coluna`): fora dela o valor some para quem não vê custos (a regra por NOME falhava aberta:
- * `produtos_acabados.insumos_total` é dinheiro e não tem palavra de dinheiro no nome). Cópia do texto da função SQL VIGENTE (a da 991000 do Mural: a da 650000 + as 9 chaves do Mural no fim); o teste compara.
+ * `produtos_acabados.insumos_total` é dinheiro e não tem palavra de dinheiro no nome). Cópia do texto da função SQL VIGENTE (a da 991000 do Mural: a da 650000 + as 9 chaves do Mural no fim da lista + a condição da `Versão` do card no fim do RETURN, `ROTULO_VERSAO_DO_CARD`); o teste compara.
  */
 export const NUMJSON_PERMITIDAS = [
   "artigos.largura_estimada", "artigos.rendimento", "artigos.rev", "aviamentos.largura_exata", "aviamentos.largura_exata_vazado",
@@ -123,6 +123,11 @@ export const ROTULOS_NUMERICOS_SEGUROS = [
 export const RE_ROTULO_VERSAO_GRADE = /^(grade )?v[0-9]+ [^ ]+$/;
 /** SKU (`... #1a2b3c4d`) só é seguro na tabela `modelo_skus`. */
 export const RE_SKU_COM_HASH = /#[0-9a-f]{8}$/;
+/**
+ * Rótulo de AÇÃO cujo número é seguro só numa TABELA (991000, revisão final A-M1): o registro "Repetição criada pela vaga do Mural" grava o número da versão do card na chave `Versão` da tabela `modelos`.
+ * Par EXATO tabela + chave (com acento e maiúscula, como o servidor grava), não um final de rótulo para qualquer tabela. Versão não é dinheiro.
+ */
+export const ROTULO_VERSAO_DO_CARD = { tabela: "modelos", chave: "Versão" } as const;
 
 const NUMJSON = new Set<string>(NUMJSON_PERMITIDAS);
 const ROTULOS_NUM = new Set<string>(ROTULOS_NUMERICOS_SEGUROS);
@@ -225,7 +230,7 @@ const PROFUNDIDADE_MAXIMA = 8;
 
 /**
  * Espelho de `_auditoria_numjson_ok(tabela, chave)`: o NÚMERO ou JSON desta chave pode aparecer para quem não vê custos? Chave de COLUNA (`[a-z_][a-z0-9_]*`) só se `tabela.coluna` está na lista;
- * chave de RÓTULO (linha de seção/ação) pelo FINAL do rótulo, pela versão da grade, ou pelo SKU (só em `modelo_skus`). Vazia = não.
+ * chave de RÓTULO (linha de seção/ação) pelo FINAL do rótulo, pela versão da grade, pelo SKU (só em `modelo_skus`) ou pela `Versão` do card (só em `modelos`, 991000). Vazia = não.
  */
 export function numeroOuJsonPermitido(tabela: string | null | undefined, chave: string | null | undefined): boolean {
   if (tabela === null || tabela === undefined || chave === null || chave === undefined || aparar(chave) === "") return false;
@@ -235,7 +240,8 @@ export function numeroOuJsonPermitido(tabela: string | null | undefined, chave: 
   let sufixo = n;
   if (n.includes("|")) sufixo = aparar(/\|([^|]*)$/.exec(n)?.[1] ?? "");
   else if (n.includes(": ")) sufixo = aparar(/:\s([^:]*)$/.exec(n)?.[1] ?? "");
-  return ROTULOS_NUM.has(sufixo) || RE_ROTULO_VERSAO_GRADE.test(n) || (tabela === "modelo_skus" && RE_SKU_COM_HASH.test(k));
+  return ROTULOS_NUM.has(sufixo) || RE_ROTULO_VERSAO_GRADE.test(n) || (tabela === "modelo_skus" && RE_SKU_COM_HASH.test(k))
+    || (tabela === ROTULO_VERSAO_DO_CARD.tabela && k === ROTULO_VERSAO_DO_CARD.chave);
 }
 
 /** Há algum NÚMERO em qualquer ponto do valor (`$.** ? (@.type() == "number")`)? */
