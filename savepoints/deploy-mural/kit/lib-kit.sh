@@ -264,9 +264,11 @@ kit_pg_de_url() {
   case "$q_pad" in *"&sslmode="*) KPG_SSL="${q_pad#*&sslmode=}"; KPG_SSL="${KPG_SSL%%&*}" ;; esac
   case "$KPG_SSL" in ""|disable|allow|prefer|require|verify-ca|verify-full) ;; *) return 1 ;; esac
   # TLS fora do ensaio: o modo é do KIT (verify-full, ou verify-ca por KIT_SSL=verify-ca), nunca da URL. URL sem sslmode vale
-  # (o kit impõe o dele); URL que peça require/prefer/allow/disable (ou verify-ca sem KIT_SSL=verify-ca) é RECUSADA.
+  # (o kit impõe o dele); URL com `sslmode=` presente e VAZIO, ou que peça require/prefer/allow/disable (ou verify-ca sem
+  # KIT_SSL=verify-ca), é RECUSADA.
   if [ "$MODO_ENSAIO" != "1" ]; then
     kit_ssl_efetivo
+    case "$q_pad" in *"&sslmode=&"*) echo "PARE: a URL do banco traz 'sslmode=' VAZIO (presente e sem valor): tire o parâmetro ou ponha sslmode=verify-full. Fora do ensaio o kit não aceita que a URL deixe o modo em branco." >&2; return 1 ;; esac
     case "$KPG_SSL" in
       ""|verify-full) ;;
       verify-ca) [ "$KIT_SSL_EFETIVO" = "verify-ca" ] || { echo "PARE: a URL do banco pede sslmode=verify-ca; o kit usa verify-full (só rebaixa com KIT_SSL=verify-ca, decisão sua)." >&2; return 1; } ;;
