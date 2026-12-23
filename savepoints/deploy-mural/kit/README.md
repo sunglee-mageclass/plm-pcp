@@ -88,7 +88,7 @@ Fora do ensaio o kit conecta **só** com `PGSSLMODE=verify-full` e `PGSSLROOTCER
 
 - **Passo novo para o dono, uma vez, antes do deploy:** abrir o painel da Supabase → **Database → SSL Configuration → "Download certificate"** e salvar o arquivo exatamente em `~/.sistrama/supabase-ca.crt` (permissão 600). O kit **não baixa nada sozinho**; sem o arquivo (ausente, vazio, ilegível ou sem `BEGIN CERTIFICATE`) **todo script PARA** antes de abrir qualquer conexão, com essa mesma explicação.
 - **Se o `verify-full` falhar** (o Passo 0, que só lê, é quem descobre primeiro; ex.: o nome do host do pooler não casa com o certificado): rodar com `KIT_SSL=verify-ca ./passo0.sh` (e os outros scripts do mesmo jeito). Continua conferindo o **mesmo** certificado fixado. A mensagem de erro do Passo 0 já sugere isso e diz que nada foi gravado.
-- **A URL nunca rebaixa o modo:** URL sem `sslmode` vale (o kit impõe o dele); URL com `require`, `prefer`, `allow` ou `disable` é **recusada** (PARE). `KIT_SSL` só aceita `verify-ca` (qualquer outro valor = PARE).
+- **A URL nunca rebaixa o modo:** URL **sem** o parâmetro `sslmode` vale (o kit impõe o dele); URL com `sslmode=` **presente e vazio**, ou com `require`, `prefer`, `allow` ou `disable`, é **recusada** (PARE). `KIT_SSL` só aceita `verify-ca` (qualquer outro valor = PARE).
 - `docker_com_pg` (o `pg_dump` do backup) copia o certificado para `/tmp` do container, passa `PGSSLROOTCERT`/`PGSSLMODE` e apaga a cópia ao terminar.
 - `PGREQUIREAUTH=scram-sha-256` **não** é usado: só o libpq 16+ entende e o `psql` do host é o 15.18 (o do container é o 17.6).
 - **Ensaio local** (`--local-copia`, `127.0.0.1:54422`): nada disto vale; continua sem SSL. *(Os kits anteriores, até o Deploy D, aceitavam `sslmode` vazio, `disable`, `allow` ou `prefer` e não fixavam certificado; só este kit foi endurecido.)*
@@ -103,6 +103,16 @@ Qualquer script aceita `--local-copia <banco>`, onde o nome tem de casar `ensaio
 ./ida.sh    --local-copia ensaiomural --sim
 ./volta.sh  --local-copia ensaiomural --sim
 ```
+
+### Como montar a base de ensaio LIMPA (para "ensaie de novo" depois do repin final ou se uma migration mudar)
+
+Banco **separado** da prévia 5190 (`postgres`), no mesmo servidor local; o nome tem de começar por `ensaio` (o kit recusa o resto).
+
+1. **Copiar a cópia local:** `docker exec supabase_db_banco-local pg_dump -U postgres -Fc postgres > base-full.dump` (fora do repositório); `CREATE DATABASE ensaiomural;` (a partir do banco `postgres`); `pg_restore` **como superusuário** (`-U supabase_admin`; como `postgres` falha por `SET ROLE`/`ALTER OWNER`). Erros esperados: **2** — as FKs `ocs_etiqueta_itens_etiqueta_id_fkey` e `ocs_etiqueta_itens_oc_etiqueta_id_fkey` (linhas órfãs da cópia local; nada a ver com o Mural).
+2. **Tirar o Mural**, **par a par em LIFO** (`_down` e logo em seguida o `_down_drop` da MESMA migration; nunca "todos os `_down` e depois todos os `_down_drop`" — o `980000_down_drop` recusa depois do `960000_down`): `990000`, `980000`, `970000`, `960000`, `950000`, `940000`. Os `_down_drop` pedem confirmação por sessão: `psql -c "SET app.confirmo_apagar_mural_troca_visto='sim'" -f …970000…_down_drop.sql` (e `…_mural_pedidos_troca` para a 960000, `…_mural_adesivos_referencias` para a 950000, `…_mural_vagas` para a 940000; a 980000 e a 990000 não pedem).
+3. **Conferir:** 0 tabelas e 0 funções com `mural`; `_auditoria_area` = `e961103c…`; `_plan_tecido_criar_card_core` = `4fc98f6c…`; o `passo0.sql` do Deploy D dá `base66 OK` (ou o do 67º que estiver em vigor).
+4. **Criar as 2 policies de produção do storage** só nesse banco (a cópia local só tem as `previa_local_*`): `"modelos tenant insert"` (INSERT, `WITH CHECK`) e `"modelos tenant delete"` (DELETE, `USING`), ambas `TO authenticated` com `bucket_id = 'modelos' AND (storage.foldername(name))[1] = get_user_tenant_id()::text` (texto na migration `20260612125741`).
+5. Rodar o kit **de um clone git** (a worktree costuma estar suja por outros agentes): `git clone` da worktree, `./repin.sh` no clone e commit local do `pins.txt`, e então `./passo0.sh --local-copia ensaiomural` → `./backup.sh …` → `./ida.sh … --sim` → `./volta.sh … --sim`. Nunca rodar o portão (precisa do `.env` de produção).
 
 ### Antes de rodar de verdade (coordenador)
 

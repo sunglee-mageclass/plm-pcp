@@ -2,7 +2,7 @@ ENSAIO DO KIT DE DEPLOY DO MURAL (Tarefa 19) — saída real, NUNCA em produçã
 Banco de ensaio: `ensaiomural` (mesmo servidor local 127.0.0.1:54422, banco SEPARADO da prévia 5190 `postgres`), criado com pg_dump|pg_restore da
 cópia local e com o Mural REMOVIDO por completo (_down + _down_drop, par a par em LIFO): 0 tabelas mural_*, 0 funções mural, _auditoria_area=e961103c,
 _plan_tecido_criar_card_core=4fc98f6c, e o `passo0.sql` do Deploy D dando "base66 OK" nele. É uma RECONSTRUÇÃO local, não um restore da produção.
-Kit rodado de um clone git no commit 230e2523 (kit) + pins.txt gerado por ./repin.sh nesse clone + cherry-pick das 2 correções de TLS (ee7a9dbe/6f852f51 no clone).
+Kit rodado de um clone git no commit 230e2523 (kit) + pins.txt gerado por ./repin.sh nesse clone + cherry-pick das 3 correções de TLS (as 3 também estão no kit commitado; `diff -rq` clone × worktree: só README.md e ENSAIO-SAIDA.txt diferem).
 Policies de storage de produção ("modelos tenant insert/delete", migration 20260612125741) criadas SÓ em `ensaiomural` (a cópia local só tem as previa_local_*).
 Todos os scripts com --local-copia ensaiomural (ensaio; --sim onde indicado). Caminhos temporários trocados por <...>.
 SEQUÊNCIA: 01 passo0 (PARE: storage) → 02 policies de produção → 03 passo0 PRE-IDA → 04 backup → 05 ida (6/6) → 06 passo0 POS-IDA → [3 adesivos com tamanho + 1 pedido sem lançamento]
@@ -568,14 +568,14 @@ psql:<clone-do-ensaio>/supabase/migrations/20261231940000_mural_vagas.sql:139: E
 [exit=0]
 
 ==============================================================================================================
-14 — TLS verify-full com certificado fixado (testes SEM conectar em lugar nenhum)
-==============================================================================================================
+14 — TLS verify-full com certificado fixado (testes SEM conectar em lugar nenhum; refeita com os scripts finais, inclui `sslmode=` vazio e T8)
+
 # TLS com a produção — testes SEM conectar em lugar nenhum (HOME falso, URL falsa com senha falsa; só db_init/docker_com_pg com host inexistente)
 T1 sem ~/.sistrama/supabase-ca.crt:
    PARE: falta o certificado da Supabase (arquivo ausente, ilegível ou vazio): <HOME-falso>/.sistrama/supabase-ca.crt
         O dono baixa no painel da Supabase → Database → SSL Configuration → "Download certificate" e salva exatamente nesse caminho (permissão 600).
         O kit não baixa nada sozinho. NADA foi feito: nenhuma conexão com o banco foi aberta.
-T2 com certificado FALSO de teste (URL sem sslmode):
+T2 com certificado FALSO de teste (URL sem sslmode — aceita, o kit impõe verify-full):
    banco alvo: db.ruinwcuabilumcspeyjk.supabase.co:5432/postgres
      => PGSSLMODE=[verify-full] PGSSLROOTCERT=[~/.sistrama/supabase-ca.crt]
 T3a KIT_SSL=verify-ca:
@@ -598,22 +598,39 @@ T4d URL com ?sslmode=verify-full:
 T4e URL com ?sslmode=verify-ca, sem KIT_SSL:
    PARE: a URL do banco pede sslmode=verify-ca; o kit usa verify-full (só rebaixa com KIT_SSL=verify-ca, decisão sua).
    PARE: URL do banco em formato inesperado ou com sslmode que rebaixa o TLS (senha não mostrada).
+T4f URL com ?sslmode= (presente e VAZIO):
+   PARE: a URL do banco traz 'sslmode=' VAZIO (presente e sem valor): tire o parâmetro ou ponha sslmode=verify-full. Fora do ensaio o kit não aceita que a URL deixe o modo em branco.
+   PARE: URL do banco em formato inesperado ou com sslmode que rebaixa o TLS (senha não mostrada).
+T4g URL com ?x=1&sslmode= (presente e VAZIO, no meio dos parâmetros):
+   PARE: a URL do banco traz 'sslmode=' VAZIO (presente e sem valor): tire o parâmetro ou ponha sslmode=verify-full. Fora do ensaio o kit não aceita que a URL deixe o modo em branco.
+   PARE: URL do banco em formato inesperado ou com sslmode que rebaixa o TLS (senha não mostrada).
+T4h URL com outro parâmetro e sem sslmode (aceita):
+   banco alvo: db.ruinwcuabilumcspeyjk.supabase.co:5432/postgres
+     => PGSSLMODE=[verify-full] PGSSLROOTCERT=[~/.sistrama/supabase-ca.crt]
 T5a certificado sem BEGIN CERTIFICATE:
    PARE: <HOME-falso>/.sistrama/supabase-ca.crt não parece um certificado (falta 'BEGIN CERTIFICATE'): baixe de novo no painel da Supabase → Database → SSL Configuration → "Downloa
 T5b certificado gravavel por grupo/outros (664):
    PARE: <HOME-falso>/.sistrama/supabase-ca.crt está gravável por outras contas (permissão 664): rode chmod 600 '<HOME-falso>/.
 T6 docker_com_pg (container real, host inexistente): certificado copiado, variaveis passadas, copia apagada
    PGSSLMODE=verify-full
-   PGSSLROOTCERT=/tmp/kit-supabase-ca-68558-29823.crt
+   PGSSLROOTCERT=/tmp/kit-supabase-ca-89616-19821.crt
    -----BEGIN CERTIFICATE-----
       rc=0
    PARE: a URL do banco pede sslmode=require: fora do ensaio o kit usa verify-full com o certificado fixado e NÃO aceita que a URL rebaixe (require/prefer/allow/disable).
    PARE: URL inválida para container (ou sslmode que rebaixa o TLS)
       (URL require) rc=1
+   PARE: a URL do banco traz 'sslmode=' VAZIO (presente e sem valor): tire o parâmetro ou ponha sslmode=verify-full. Fora do ensaio o kit não aceita que a URL deixe o modo em branco.
+   PARE: URL inválida para container (ou sslmode que rebaixa o TLS)
+      (URL sslmode= vazio) rc=1
    /tmp do container: nada sobrou
 T7 ensaio local inalterado (rodado no clone do ensaio):
    banco alvo: 127.0.0.1:54422/ensaiomural   [ENSAIO — não é produção]
    VEREDITO ok. situacao=POS-IDA | 940000=DEPOIS 950000=DEPOIS 960000=DEPOIS 970000=DEPOIS 980000=DEPOIS 990000=DEPOIS | lojas=9 modelos=754 co
+T8 Passo 0 com falha de conexão (banco inexistente, ensaio): endereço mascarado, VEREDITO PARE, exit 1
+   psql: error: connection to server at "<servidor>", port 54422 failed: FATAL:  database "ensaionaoexiste" does not exist
+   VEREDITO PARE não consegui ler o estado do banco (conexão/SSL? SQL?)
+   exit=1
+   (a linha DICA do verify-ca só sai fora do ensaio; NÃO foi exercitada porque exigiria tentar conectar no host de produção)
 
 ==============================================================================================================
 15 — portão do site: confere_fontes_mural numa dist fabricada (o portão inteiro NÃO foi rodado: exige o .env do projeto, proibido aqui)
