@@ -1038,7 +1038,9 @@ const MURAL: SecaoConteudoManual[] = [
         p("Clicar na peça abre o painel lateral dela, com a foto, a REF, o nome, a versão, o tecido principal (só nas peças da casa), o lançamento, a etapa no Desenvolvimento, a etapa PL e as datas de desenho técnico, aprovação, piloto 1 e lacre. O botão “Abrir card no Planejamento” leva ao card completo; ele pergunta antes de sair, para não perder o que estiver aberto."),
       ] },
       { campo: "setas-ao-vivo", rotulo: "Setas ao vivo: quem está no Mural", ajuda: [
-        p("Quando mais de uma pessoa está com o Mural aberto, cada uma aparece para as outras como uma seta com o nome. A seta fica presa ao painel em que a pessoa está, então acompanha o quadro quando alguém muda o zoom. Ela se mexe várias vezes por segundo e some depois de uns 5 segundos parada, ou quando a pessoa sai."),
+        p("Quando mais de uma pessoa está com o Mural aberto, cada uma aparece para as outras como uma seta com o nome. Vale para todo mundo que abre o Mural, inclusive quem só pode ver o Planejamento. A seta fica presa ao painel (ou à coleção) sobre o qual a pessoa está, então cada pessoa a vê no lugar certo, mesmo com zoom e posição diferentes no quadro."),
+        p("Você só vê a seta de quem está sobre uma coleção que também aparece no seu quadro: se você filtrou outra coleção, a seta de quem está nela não aparece. Quando o ponteiro passa pelo fundo, entre as coleções, ou sai do quadro, a seta some para as outras pessoas. No tablet, o dedo move o quadro e não mostra seta; mouse e caneta mostram."),
+        p("A seta se mexe várias vezes por segundo e some depois de uns 5 segundos parada, quando a pessoa deixa o Mural em segundo plano ou quando ela sai. Nada disso fica gravado: não existe histórico das setas nem registro na Auditoria."),
         p("O quadro também se atualiza sozinho quando outra pessoa cria uma vaga, cola um adesivo, pede uma troca ou decide um pedido: não precisa recarregar a página."),
       ] },
       { campo: "auditoria", rotulo: "Auditoria do Mural", ajuda: [

@@ -14,6 +14,8 @@
 // diz onde cada nota é desenhada, e a nota mais antiga fica. Mover, colar e esticar partem dessa posição DESENHADA e os vizinhos são os desenhados.
 // FOTOS DE REFERÊNCIA (Task 12B): o mapa "painel › fotos subidas + arranjo" (`escoposDeReferencias`) é montado UMA vez por leitura e vai aos painéis por contexto (`MuralReferenciasContext`: o zoom e o arrasto não os redesenham); clicar na área das fotos de um painel abre a
 // janela dele (`MuralReferenciasDialog`), cuja chave (a do painel) mora aqui, num `onAbrir` estável. A janela fica FORA da janela com zoom (um diálogo ali dentro herdaria o `transform`) e some se o painel sumir do quadro.
+// SETAS AO VIVO (Task 13L): a seta e o nome de quem mais está no quadro (`MuralCursores`, filho pequeno DENTRO do conteúdo que recebe o zoom, logo depois da camada dos adesivos): ele é o único que chama o hook da presença, para as setas (~8 mudanças por segundo)
+// nunca redesenharem o `QuadroComZoom` nem as faixas. Âncora = painel ou faixa (`@/lib/mural/ancora`); nada disso grava no banco.
 // APARÊNCIA (Task 12C): as cores e a letra do título de cada faixa e painel chegam por UM `<style data-mural-aparencia>` (`MuralAparenciaEstilo`), irmão do `ConteudoDoQuadro` (que é `memo`): mudar a aparência ou a prévia só troca o texto dele e nunca
 // redesenha uma peça. O estado da janela de aparência (`aparenciaAberta`, o alvo; `previa`, o rascunho dela) mora aqui; `onAbrirAparencia` é estável e desce até o pincel de cada título (com a janela aberta ele não troca o alvo). Com a janela aberta a janela
 // do quadro leva `data-mural-aparencia-aberta` (o CSS apaga os pincéis). Se o alvo sumir do quadro (subcoleção apagada, filtro mudou) a janela fecha e a prévia é jogada fora.
@@ -25,6 +27,7 @@ import { MuralAdesivosCamada } from "@/components/mural/MuralAdesivosCamada";
 import { MuralAdesivosContext, podeMexerNoAdesivo } from "@/components/mural/mural-adesivos-contexto";
 import { MuralAparenciaDialog } from "@/components/mural/MuralAparenciaDialog";
 import { MuralAparenciaEstilo } from "@/components/mural/MuralAparenciaEstilo";
+import { MuralCursores } from "@/components/mural/MuralCursores";
 import { MuralFaixa } from "@/components/mural/MuralFaixa";
 import { MuralFotosLigadasContext, MuralRaizContext } from "@/components/mural/MuralFoto";
 import type { AlvoDaAparencia } from "@/components/mural/MuralPincel";
@@ -363,6 +366,8 @@ function QuadroComZoom({ faixas, mostrarDatas, onAbrirPeca, chavePref, seleciona
                 recolhidos={adesivos.recolhidos}
                 onRecolher={adesivos.aoRecolher}
               />
+              {/* as setas ao vivo de quem mais está no quadro: UM filho pequeno (ele chama o hook da presença; as setas mexem ~8 vezes por segundo e NÃO podem redesenhar o `QuadroComZoom`) */}
+              <MuralCursores alvoRef={alvoRef} conteudoRef={conteudoRef} vistaAtual={vistaAtual} faixas={faixas} zoom={vista.zoom} />
             </div>
           </MuralFotosLigadasContext.Provider>
         </MuralRaizContext.Provider>

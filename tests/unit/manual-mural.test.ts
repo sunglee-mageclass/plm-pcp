@@ -209,6 +209,18 @@ describe("Manual — Mural (criacao_planejamento)", () => {
     expect(textoSecao("mural")).toMatch(/setas ao vivo/i);
   });
 
+  it("as setas ao vivo (Task 13L): o texto diz o que a ligação ao quadro faz — todo mundo vê e aparece, só aparece quem está numa coleção do seu quadro, fundo e saída tiram a seta, dedo não aponta, nada é gravado", () => {
+    const campo = secao("mural")!.campos?.find((c) => c.campo === "setas-ao-vivo");
+    expect(campo, "verbete das setas ao vivo").toBeTruthy();
+    const ajuda = JSON.stringify(campo);
+    expect(ajuda).toMatch(/inclusive quem só pode ver o Planejamento/);
+    expect(ajuda).toMatch(/filtrou outra coleção/);
+    expect(ajuda).toMatch(/fundo, entre as coleções/);
+    expect(ajuda).toMatch(/o dedo move o quadro e não mostra seta/);
+    expect(ajuda).toMatch(/não existe histórico das setas nem registro na Auditoria/);
+    expect(ajuda).not.toMatch(/só quem está no mesmo painel/i);
+  });
+
   it("português simples e sem gênero: sem termo de programação nem palavra marcada por gênero", () => {
     for (const [id] of SECOES) {
       const t = textoSecao(id);

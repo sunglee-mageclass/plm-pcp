@@ -39,7 +39,9 @@ e decisões D1–D45: `docs/superpowers/plans/2026-12-21-mural-estilo-engenharia
   dentro da árvore com `memo`; "Voltar ao padrão" só zera o rascunho (`mural_limpar_aparencia` roda no Salvar). `src/lib/mural/aparencia-paleta.ts` tem cor fixa de propósito (`ui-edicao.md`).
 - **Arrasto (D29–D32):** arrasto próprio no `useVistaQuadro`; peça só com zoom ≥ 35%; mouse 5 px, toque segura 300 ms; auto-rolagem POR TEMPO (16 px a cada
   ~16,7 ms; margem 56 px; quadro limitado a 50 ms): `src/lib/mural/arrasto.ts`.
-- **Setas ao vivo** (`useCursoresAoVivo`, `CursoresAoVivo`): seta com o nome de quem está no Mural, ~8×/s, ancorada no painel; some em ~5 s parada ou ao sair.
+- **Setas ao vivo** (`MuralCursores` + `useCursoresAoVivo` + `CursoresAoVivo`): seta com o nome de quem está no Mural, ~8×/s, ancorada no painel ou na faixa; some em ~5 s parada ou ao sair. `MuralCursores` é o ÚNICO que chama o hook
+  (no `QuadroComZoom` cada seta redesenharia o quadro); só mede e envia com `outros > 0`; mouse e caneta, dedo não; leitor também; fundo entre coleções = sem seta; 1 canal por LOJA; não grava nem audita.
+  Teste que monte o quadro: `vi.mock("@/hooks/useCursoresAoVivo", …)` (o real abre canal no Supabase); o das setas é `mural-cursores.test.ts`.
 
 ## Impacto cruzado
 
@@ -56,7 +58,6 @@ e decisões D1–D45: `docs/superpowers/plans/2026-12-21-mural-estilo-engenharia
 | `lancamento_opcoes` | nome do bloco de lançamento |
 | `user_ui_prefs` | filtro, vista e adesivos recolhidos (por pessoa) |
 | canal `colab-cursor:mural:<loja>` | gasta a cota de mensagens do Realtime da loja, junto do `tenant-sync` |
-| `FONTES_TITULO`/`TAMANHOS_TITULO` | mesma lista no CHECK de `mural_aparencia` e na tela |
 
 ## Ida e volta
 
