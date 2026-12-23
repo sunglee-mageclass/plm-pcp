@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { hasDb, ehBancoLocal, withTx, um, semJwt, TENANT_TESTE } from "./db";
 import { aplicarArquivo } from "./mig-txn";
-import { MURAL_ARQ, aplicaMural, semeiaMural, concedeMural, chama, erro, sucesso, type CenaMural, type Res } from "./mural-helpers";
+import { MURAL_ARQ, aplicaMural, voltaMuralSePreciso, semeiaMural, concedeMural, chama, erro, sucesso, type CenaMural, type Res } from "./mural-helpers";
 import { ARQ_980, PEDIR_CORE, DECIDIR_CORE, MD5_960, MD5_980, md5Funcao, viva980, aplica980, volta980SePreciso } from "./mural-ajustes-helpers";
 
 const RODA = hasDb && ehBancoLocal();
@@ -31,6 +31,7 @@ type K = CenaMural & { aprova: string; editaAprova: string };
 async function cena(fn: (c: Client, k: K) => Promise<void>): Promise<void> {
   await withTx(async (c) => {
     await aplicaMural(c, "970000");
+    await voltaMuralSePreciso(c, "992000"); // a 992000 (permissao propria) so e testada em mural-permissao*; aqui sai da txn (ela e a ultima da LIFO: com ela viva, a ida e o `_down` antigos recusam). No-op se nao esta viva
     await aplica980(c);
     const k = await semeiaMural(c);
     await semJwt(c, async () => {

@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { hasDb, ehBancoLocal, withTx, um, semJwt, TENANT_TESTE } from "./db";
 import { aplicarArquivo } from "./mig-txn";
-import { MURAL_ARQ, MARCA_NEUTRO, aplicaMural, muralViva, semeiaMural, concedeMural, chama, erro, sucesso, type CenaMural, type Res } from "./mural-helpers";
+import { MURAL_ARQ, MARCA_NEUTRO, aplicaMural, voltaMuralSePreciso, muralViva, semeiaMural, concedeMural, chama, erro, sucesso, type CenaMural, type Res } from "./mural-helpers";
 import { volta980SePreciso } from "./mural-ajustes-helpers";
 
 const RODA = hasDb && ehBancoLocal();
@@ -43,6 +43,7 @@ type K = CenaMural & { aprova: string; editaAprova: string };
 async function cena(fn: (c: Client, k: K) => Promise<void>): Promise<void> {
   await withTx(async (c) => {
     await aplicaMural(c, "970000"); // esta suite descreve a 970000 (a 980000 tem a suite propria: mural-troca-ajustes.test.ts; com ela viva na copia ou no MURAL_TXN=1 tudo aqui segue valendo)
+    await voltaMuralSePreciso(c, "992000"); // a 992000 (permissao propria) so e testada em mural-permissao*; aqui sai da txn (ela e a ultima da LIFO: com ela viva, a ida e o `_down` antigos recusam). No-op se nao esta viva
     const k = await semeiaMural(c);
     await semJwt(c, async () => {
       for (const [nome, uid] of Object.entries(U)) {

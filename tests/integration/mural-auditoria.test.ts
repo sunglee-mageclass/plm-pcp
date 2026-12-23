@@ -59,6 +59,7 @@ const textoDoDown = (down: string): string => {
 async function cena(fn: (c: Client, k: CenaMural) => Promise<void>): Promise<void> {
   await withTx(async (c) => {
     await aplicaMural(c, "990000");
+    await voltaMuralSePreciso(c, "992000"); // a 992000 (permissao propria) so e testada em mural-permissao*; aqui sai da txn (ela e a ultima da LIFO: com ela viva, a ida e o `_down` antigos recusam). No-op se nao esta viva
     await voltaMuralSePreciso(c, "991000");
     const k = await semeiaMural(c);
     await criaUsuario(c, VER, T, "Vera Leitora");

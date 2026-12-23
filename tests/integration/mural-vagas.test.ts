@@ -8,7 +8,7 @@ import type { Client } from "pg";
 import { randomUUID } from "node:crypto";
 import { hasDb, ehBancoLocal, withTx, um, semJwt, TENANT_TESTE } from "./db";
 import { aplicarArquivo } from "./mig-txn";
-import { MURAL_ARQ, MARCA_NEUTRO, aplicaMural, muralViva, semeiaMural, semeiaVagaPlano, chama, erro, sucesso, type CenaMural, type Res } from "./mural-helpers";
+import { MURAL_ARQ, MARCA_NEUTRO, aplicaMural, voltaMuralSePreciso, muralViva, semeiaMural, semeiaVagaPlano, chama, erro, sucesso, type CenaMural, type Res } from "./mural-helpers";
 
 const RODA = hasDb && ehBancoLocal();
 const T = TENANT_TESTE;
@@ -34,6 +34,7 @@ const CORES = {
 async function cena(fn: (c: Client, k: CenaMural) => Promise<void>): Promise<void> {
   await withTx(async (c) => {
     await aplicaMural(c, "940000");
+    await voltaMuralSePreciso(c, "992000"); // a 992000 (permissao propria) so e testada em mural-permissao*; aqui sai da txn (ela e a ultima da LIFO: com ela viva, a ida e o `_down` antigos recusam). No-op se nao esta viva
     const k = await semeiaMural(c);
     await fn(c, k);
   });

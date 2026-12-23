@@ -45,6 +45,7 @@ type K = CenaMural & { aprova: string; editaAprova: string };
 async function cena(fn: (c: Client, k: K) => Promise<void>): Promise<void> {
   await withTx(async (c) => {
     await aplicaMural(c, "960000"); // esta suite descreve a 960000 (a 970000 tem a suite propria: mural-troca-resultado.test.ts; a 980000, mural-troca-ajustes.test.ts)
+    await voltaMuralSePreciso(c, "992000"); // a 992000 (permissao propria) so e testada em mural-permissao*; aqui sai da txn (ela e a ultima da LIFO: com ela viva, a ida e o `_down` antigos recusam). No-op se nao esta viva
     if (process.env.MURAL_TXN === "1") await aplica980(c); // MURAL_TXN=1 = todas as migrations do Mural que existem no disco: a 980000 tambem (sem ela na copia, os casos marcados "980000" mudam de expectativa)
     const k = await semeiaMural(c);
     await semJwt(c, async () => {
