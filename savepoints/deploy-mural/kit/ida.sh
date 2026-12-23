@@ -31,6 +31,45 @@ fi
 db_init
 kit_trava_escrita "ida.sh"
 
+# ── Aviso quando a ida PARA no meio (M1 da revisão) ────────────────────────────────────────────────────────────────────
+# Cada migration é gravada inteira (BEGIN…COMMIT): ao parar na 3ª, a 1ª e a 2ª JÁ estão no banco. A mensagem do erro em si (lib-kit,
+# aplica_sql) também serve à volta e não sabe disso; por isso o aviso nasce aqui, num trap de saída: relê o estado real no banco
+# (Passo 0 --volta, só leitura) e, se não conseguir (ex.: a conexão caiu), usa a lista que ESTE script sabe que gravou/encontrou.
+IDA_FASE="antes"          # antes -> aplicando (loop das migrations) -> fim (só no sucesso)
+IDA_PARADA_PELO_DONO=0    # 1 = o dono respondeu algo diferente de SIM (não é erro)
+IDA_GRAVADAS=""           # DEPOIS ao começar o loop + as que ESTE script aplicou (reserva, se a releitura falhar)
+ida_aviso_parada() {
+  local rc="$1" lido fonte lista="" k
+  set +e
+  [ "$rc" -ne 0 ] || return 0
+  [ "$IDA_FASE" = "aplicando" ] || return 0
+  lido="$("$KIT/passo0.sh" --volta 2>&1)"
+  if [ $? -eq 0 ] && [ -n "$(resultado "$lido" situacao)" ]; then
+    for k in $ORDEM_DEPLOY; do [ "$(resultado "$lido" "m$k")" = "DEPOIS" ] && lista="$lista $k"; done
+    fonte="estado relido agora no banco"
+  else
+    lista="$IDA_GRAVADAS"
+    fonte="NÃO consegui reler o banco; esta é a lista que este script gravou/encontrou"
+  fi
+  lista="${lista# }"
+  echo
+  if [ "$IDA_PARADA_PELO_DONO" = "1" ]; then echo "=== IDA PARADA POR VOCÊ (nada deste passo foi aplicado) ==="; else echo "=== A IDA PAROU (código de saída $rc) ==="; fi
+  if [ -n "$lista" ]; then
+    echo "O banco JÁ MUDOU: migrations do Mural gravadas ($fonte): $lista"
+    echo "O site ANTIGO segue funcionando (nada dele chama o Mural): não há pressa."
+    echo "  • Para CONTINUAR: ./ida.sh de novo (lê o estado real e segue de onde parou)."
+    if [ "$IDA_PARADA_PELO_DONO" != "1" ]; then
+      echo "  • Se o motivo foi só trava, conexão ou outra falha passageira (a mensagem acima diz): é isso mesmo, rode ./ida.sh de novo."
+      echo "  • Se foi erro de SQL, estado inesperado ou algo que exija CORRIGIR alguma coisa: NÃO corrija no escuro. Rode ./volta.sh PRIMEIRO"
+      echo "    (a ordem do README: erro depois de gravar = volta primeiro); correção só testada na cópia local e com nova liberação do dono."
+    fi
+    echo "  • Para DESFAZER: ./volta.sh."
+  else
+    echo "Nada deste deploy foi gravado no banco ($fonte): nenhuma migration do Mural está em DEPOIS. Pode rodar ./ida.sh de novo quando resolver."
+  fi
+}
+trap 'ida_aviso_parada "$?"; kit_limpa_pgpass' EXIT
+
 desc_mig() {
   case "$1" in
     940000) echo "Mural: tabela de VAGAS (card branco do quadro) + 11 funções (criar, mover, excluir vaga etc.), com permissão e auditoria." ;;
@@ -64,7 +103,7 @@ pede_sim() {
   if [ "$AUTO_SIM" = "1" ]; then echo "   [ENSAIO --sim] confirmando automaticamente: $1"; return 0; fi
   local ok=""
   read -r -p "$1 Digite SIM para aplicar (Enter para parar; retomável): " ok || ok=""
-  [ "$ok" = "SIM" ] || { echo "parado por você. Nada deste passo foi aplicado."; exit 1; }
+  [ "$ok" = "SIM" ] || { echo "parado por você. Nada deste passo foi aplicado."; IDA_PARADA_PELO_DONO=1; exit 1; }
 }
 
 OUTV=""; TEMPOS=""
@@ -81,6 +120,7 @@ aplica_mig() {
   le_estado
   [ "$(resultado "$OUTV" "m$k")" = "DEPOIS" ] || { mostra_falha_passo0 "$OUTV"; die "após aplicar $n o estado ficou '$(resultado "$OUTV" "m$k")'. Log: $LOG"; }
   [ "$(resultado "$OUTV" ordem)" = "OK" ] || { mostra_falha_passo0 "$OUTV"; die "ordem fora do esperado após $n. Log: $LOG"; }
+  IDA_GRAVADAS="${IDA_GRAVADAS:+$IDA_GRAVADAS }$k"
   echo "   estado: m$k = DEPOIS ✔"
 }
 
@@ -124,11 +164,13 @@ COL_ANTES="$(resultado "$OUTV" colecoes)"
 SUB_ANTES="$(resultado "$OUTV" subcolecoes)"
 AUDIT_ANTES="$(resultado "$OUTV" audit_log)"
 
+IDA_FASE="aplicando"
 for k in $CHAVES_IDA; do
   n="$(nome_mig "$k")"
   est="$(resultado "$OUTV" "m$k")"
   if [ "$est" = "DEPOIS" ]; then
     echo "   ($n já está DEPOIS: pulo)"
+    IDA_GRAVADAS="${IDA_GRAVADAS:+$IDA_GRAVADAS }$k"
     continue
   fi
   echo; echo "── PASSO: $n   [estado $est]"
@@ -146,6 +188,7 @@ confere_contagem "colecoes" "$COL_ANTES" "$(resultado "$OUTV" colecoes)"
 confere_contagem "subcolecoes" "$SUB_ANTES" "$(resultado "$OUTV" subcolecoes)"
 confere_contagem "audit_log" "$AUDIT_ANTES" "$(resultado "$OUTV" audit_log)"
 
+IDA_FASE="fim"
 echo
 echo "=== OK: IDA DO DEPLOY DO MURAL CONCLUÍDA ($N_MIGS/$N_MIGS DEPOIS | situação POS-IDA) ==="
 echo "Tempos:$TEMPOS"

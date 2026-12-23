@@ -69,6 +69,19 @@ kit_confere_ca() {
     ??|?) ;;
     *) ;;
   esac
+  # Dono e pasta (M5 da revisão): quem puder gravar na pasta ~/.sistrama (ou for dono do certificado) troca o certificado e o
+  # verify-full passaria contra um servidor falso. Segue links (-L): vale o dono/permissão do que está de fato no disco.
+  local dir meu uid_arq uid_dir perm_dir
+  dir="$(dirname "$KIT_CA_ARQ")"; meu="$(id -u)"
+  uid_arq=$(stat -L -f '%u' "$KIT_CA_ARQ" 2>/dev/null || stat -L -c '%u' "$KIT_CA_ARQ" 2>/dev/null || echo "?")
+  uid_dir=$(stat -L -f '%u' "$dir" 2>/dev/null || stat -L -c '%u' "$dir" 2>/dev/null || echo "?")
+  perm_dir=$(stat -L -f '%Lp' "$dir" 2>/dev/null || stat -L -c '%a' "$dir" 2>/dev/null || echo "?")
+  [ "$uid_arq" = "$meu" ] || die "o certificado $KIT_CA_ARQ não é da sua conta (dono uid $uid_arq; a sua é $meu): baixe de novo no painel da Supabase e salve com a sua conta. NADA foi feito."
+  [ "$uid_dir" = "$meu" ] || die "a pasta $dir não é da sua conta (dono uid $uid_dir; a sua é $meu): outra conta poderia trocar o certificado. Crie a pasta com a sua conta. NADA foi feito."
+  case "$perm_dir" in
+    *00) ;;
+    *) die "a pasta $dir está com permissão $perm_dir (grupo/outros não podem ter nenhuma): rode  chmod 700 '$dir'  e rode de novo. NADA foi feito." ;;
+  esac
 }
 
 # Ordem única do Deploy do Mural (6 migrations; sem chave pós-site nem backfill)
@@ -236,7 +249,7 @@ kit_trava_escrita() {
 
 kit_esquece_conexao() {
   kit_limpa_pgpass
-  unset PGHOST PGPORT PGUSER PGDATABASE PGPASSFILE PGPASSWORD PGSSLMODE PGSSLROOTCERT PGCONNECT_TIMEOUT PGOPTIONS PGHOSTADDR PGSERVICE KPG_PASS
+  unset PGHOST PGPORT PGUSER PGDATABASE PGPASSFILE PGPASSWORD PGSSLMODE PGSSLROOTCERT PGGSSENCMODE PGCONNECT_TIMEOUT PGOPTIONS PGHOSTADDR PGSERVICE KPG_PASS
   DB=""
 }
 
@@ -293,9 +306,10 @@ docker_com_pg() {
   (
     kit_pg_de_url "$url" || { echo "PARE: URL inválida para container (ou sslmode que rebaixa o TLS)" >&2; exit 1; }
     export PGHOST="$KPG_HOST" PGPORT="$KPG_PORT" PGUSER="$KPG_USER" PGPASSWORD="$KPG_PASS" PGDATABASE="$KPG_DB"
+    export PGGSSENCMODE=disable   # M3: criptografia GSS (Kerberos) nunca substitui o TLS verificado
     if [ "$MODO_ENSAIO" = "1" ]; then
-      if [ -n "$KPG_SSL" ]; then export PGSSLMODE="$KPG_SSL"; exec docker exec -i -e PGHOST -e PGPORT -e PGUSER -e PGPASSWORD -e PGDATABASE -e PGSSLMODE supabase_db_banco-local "$@"
-      else exec docker exec -i -e PGHOST -e PGPORT -e PGUSER -e PGPASSWORD -e PGDATABASE supabase_db_banco-local "$@"; fi
+      if [ -n "$KPG_SSL" ]; then export PGSSLMODE="$KPG_SSL"; exec docker exec -i -e PGHOST -e PGPORT -e PGUSER -e PGPASSWORD -e PGDATABASE -e PGGSSENCMODE -e PGSSLMODE supabase_db_banco-local "$@"
+      else exec docker exec -i -e PGHOST -e PGPORT -e PGUSER -e PGPASSWORD -e PGDATABASE -e PGGSSENCMODE supabase_db_banco-local "$@"; fi
     fi
     # Produção: o container também confere o certificado fixado (cópia temporária em /tmp do container, apagada ao terminar).
     case "$KPG_SSL" in verify-full|verify-ca) ;; *) echo "PARE: container sem verify-full/verify-ca com a produção (sslmode='$KPG_SSL')" >&2; exit 1 ;; esac
@@ -306,7 +320,7 @@ docker_com_pg() {
     docker exec -u root supabase_db_banco-local chmod 644 "$cpath" >/dev/null 2>&1 || true
     export PGSSLMODE="$KPG_SSL"
     rc=0
-    docker exec -i -e PGHOST -e PGPORT -e PGUSER -e PGPASSWORD -e PGDATABASE -e PGSSLMODE -e "PGSSLROOTCERT=$cpath" supabase_db_banco-local "$@" || rc=$?
+    docker exec -i -e PGHOST -e PGPORT -e PGUSER -e PGPASSWORD -e PGDATABASE -e PGGSSENCMODE -e PGSSLMODE -e "PGSSLROOTCERT=$cpath" supabase_db_banco-local "$@" || rc=$?
     docker exec supabase_db_banco-local rm -f "$cpath" >/dev/null 2>&1 || true
     exit "$rc"
   )
@@ -339,6 +353,11 @@ db_init() {
   fi
   if [ "$MODO_ENSAIO" != "1" ]; then kit_ssl_efetivo; kit_confere_ca; fi   # ANTES de qualquer conexão
   kit_pg_de_url "$DB" || die "URL do banco em formato inesperado ou com sslmode que rebaixa o TLS (senha não mostrada)."
+  # M4: o ensaio (por --local-copia OU montado à mão com KIT_ENSAIO_DBURL_FILE) só aceita banco DESCARTÁVEL: nome ensaio<algo>.
+  # Nunca `postgres` na 54422: é a prévia 5190 e os testes dos outros agentes.
+  if [ "$MODO_ENSAIO" = "1" ]; then
+    LC_ALL=C grep -Eq '^ensaio[a-z0-9_]*$' <<<"$KPG_DB" || die "MODO ENSAIO só aceita banco de ensaio com nome ensaio<algo>; a URL aponta para '$KPG_DB'. NUNCA o banco da prévia (postgres). NADA foi feito."
+  fi
   case "$KPG_HOST:$KPG_PORT" in
     *.pooler.supabase.com:6543) die "pooler em porta 6543 (transaction mode) não serve: use Session pooler (5432) ou conexão direta (5432)." ;;
   esac
@@ -346,7 +365,7 @@ db_init() {
     case "$KPG_HOST" in "db.${PROD_REF}.supabase.co"|*.pooler.supabase.com) ;; *) die "host fora da produção: $KPG_HOST" ;; esac
     case "$KPG_USER" in postgres|"postgres.${PROD_REF}") ;; *) die "usuário fora da produção" ;; esac
   fi
-  unset PGHOSTADDR PGSERVICE PGSERVICEFILE PGPASSWORD PGOPTIONS PGTARGETSESSIONATTRS PGSSLCERT PGSSLKEY PGSSLROOTCERT PGSSLCRL PGSYSCONFDIR PGREQUIREAUTH PGCHANNELBINDING PGKRBSRVNAME PGGSSLIB
+  unset PGHOSTADDR PGSERVICE PGSERVICEFILE PGPASSWORD PGOPTIONS PGTARGETSESSIONATTRS PGSSLCERT PGSSLKEY PGSSLROOTCERT PGSSLCRL PGSYSCONFDIR PGREQUIREAUTH PGCHANNELBINDING PGKRBSRVNAME PGGSSLIB PGGSSENCMODE
   export PGHOST="$KPG_HOST" PGPORT="$KPG_PORT" PGUSER="$KPG_USER" PGDATABASE="$KPG_DB"
   if [ "$MODO_ENSAIO" = "1" ]; then
     if [ -n "$KPG_SSL" ]; then export PGSSLMODE="$KPG_SSL"; else unset PGSSLMODE; fi
@@ -355,6 +374,8 @@ db_init() {
     case "$PGSSLMODE" in verify-full|verify-ca) ;; *) die "PGSSLMODE='$PGSSLMODE' não é verify-full/verify-ca: conexão com a produção SEM conferir o certificado. NADA foi feito." ;; esac
     [ "$PGSSLROOTCERT" = "$KIT_CA_ARQ" ] || die "PGSSLROOTCERT não é o certificado fixado. NADA foi feito."
   fi
+  # M3: com o padrão `prefer`, a criptografia GSS (Kerberos) poderia ser negociada NO LUGAR do TLS e o verify-full não valeria.
+  export PGGSSENCMODE=disable
   kit_cria_pgpass || die "não consegui criar PGPASSFILE"
   KPG_PASS=""
   trap 'exit 130' INT; trap 'exit 143' TERM; trap 'exit 131' QUIT

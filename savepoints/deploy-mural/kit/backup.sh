@@ -16,6 +16,9 @@ done
 
 db_init
 [ -f "$PINS_TXT" ] || die "pins.txt ausente (rode ./repin.sh)"
+# M2: o backup só LÊ. Todas as consultas psql abaixo herdam esta opção (o servidor recusa qualquer escrita nestas sessões). O pg_dump
+# roda dentro do container (docker_com_pg não repassa PGOPTIONS) e é só leitura por natureza; o passo0.sh põe a opção dele.
+export PGOPTIONS='-c default_transaction_read_only=on'
 
 mkdir -p "$BKP_RAIZ" && chmod 700 "$BKP_RAIZ"
 OUT="$BKP_RAIZ/$(date +%Y%m%d-%H%M%S)"
@@ -45,11 +48,22 @@ echo "OK $(grep -c '^CREATE OR REPLACE FUNCTION' "$OUT/funcoes-antes.sql" || tru
 echo ">>> 2/4 contagens e md5 das tabelas críticas + policies do storage -> $OUT/tabelas-antes.txt, storage-antes.txt"
 TABELAS="modelos colecoes colecao_subcolecoes tenant_config audit_log"
 MURAL_T="$(psql -X -At -v ON_ERROR_STOP=1 -c "SELECT string_agg(relname, ' ' ORDER BY relname) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relname LIKE 'mural\_%'")" || falhou "falhou a lista de tabelas do Mural"
-: > "$OUT/tabelas-antes.txt"
-for t in $TABELAS $MURAL_T; do
-  r="$(psql -X -At -F '|' -v ON_ERROR_STOP=1 -c "SELECT count(*), coalesce(md5(string_agg(md5(x::text), '' ORDER BY md5(x::text))), 'vazia') FROM public.$t x")" || falhou "falhou leitura de $t"
-  printf '%s|%s\n' "$t" "$r" >> "$OUT/tabelas-antes.txt"
-done
+# O nome de cada tabela entra no SQL SÓ por format('%I') (e %L), dentro do próprio servidor (\gexec): nada de montar SQL no shell com
+# um relname lido do banco. Mesmo formato de antes: <tabela>|<linhas>|<md5>. Tabela fixa ausente = o SELECT falha = o backup PARA.
+psql -X -At -F '|' -v ON_ERROR_STOP=1 -v "fixas=$TABELAS" > "$OUT/tabelas-antes.txt" <<'SQL' || falhou "falhou leitura das tabelas críticas/do Mural"
+SELECT format('SELECT %L, count(*), coalesce(md5(string_agg(md5(x::text), %L ORDER BY md5(x::text))), %L) FROM public.%I x', t, '', 'vazia', t)
+FROM (
+  SELECT u.t::text AS t, 0 AS grupo, lpad(u.ord::text, 6, '0') AS ordem
+  FROM unnest(string_to_array(:'fixas', ' ')) WITH ORDINALITY AS u(t, ord)
+  UNION ALL
+  SELECT c.relname::text, 1, c.relname::text
+  FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+  WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relname LIKE 'mural\_%'
+) s
+ORDER BY grupo, ordem
+\gexec
+SQL
+[ "$(wc -l < "$OUT/tabelas-antes.txt" | tr -d ' ')" -ge 5 ] || falhou "tabelas-antes.txt saiu com menos de 5 linhas"
 echo "OK $(wc -l < "$OUT/tabelas-antes.txt" | tr -d ' ') tabelas conferidas (Mural já existente: ${MURAL_T:-nenhuma})."
 psql -X -At -v ON_ERROR_STOP=1 -c "
 SELECT 'policy|' || policyname || '|' || cmd || '|' || permissive || '|' || coalesce(qual,'') || '|' || coalesce(with_check,'')

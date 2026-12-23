@@ -23,7 +23,7 @@ Molde: kit do Deploy D (67º), que veio dos Deploys C e B. O `lib-kit.sh` lê a 
 
 ## Para o dono — o que vai acontecer (em palavras simples)
 
-0. **Uma vez, antes do dia (passo novo):** baixe o **certificado da Supabase** (painel da Supabase → Database → SSL Configuration → "Download certificate") e salve em `~/.sistrama/supabase-ca.crt`. É o que permite ao kit ter certeza de que está falando com o banco de verdade; sem esse arquivo o kit **para antes de conectar** e explica.
+0. **Uma vez, antes do dia (passo novo):** baixe o **certificado da Supabase** (painel da Supabase → Database → SSL Configuration → "Download certificate") e salve em `~/.sistrama/supabase-ca.crt`. É o que permite ao kit ter certeza de que está falando com o banco de verdade; sem esse arquivo o kit **para antes de conectar** e explica. O kit também confere que a pasta `~/.sistrama` e o certificado são **da sua conta** e que a pasta **não dá nenhuma permissão a grupo/outros**: se `ls -ld ~/.sistrama` não mostrar `drwx------`, rode `chmod 700 ~/.sistrama` (e `chmod 600 ~/.sistrama/supabase-ca.crt`). Sem isso o kit **para antes de conectar** e diz o comando.
 1. **Conferência (`./passo0.sh`)** — só olha, não muda nada. Confere que o deploy de antes (67º) está inteiro, que as peças do sistema que o Mural usa existem do jeito esperado, que **nada do Mural existe pela metade** e que o **armazenamento de fotos** (`modelos`) deixa subir e apagar foto pela tela. Se algo não bater, **para** e explica; nada é aplicado.
 2. **Backup completo (`./backup.sh`)** — uma cópia inteira do banco antes de qualquer mudança.
 3. **Ida do banco (`./ida.sh`)** — 6 passos pequenos, um de cada vez; em cada um o kit mostra o que faz e pede **SIM**. Os **3 primeiros** (`940000`, `950000`, `960000`) pedem **horário calmo**: por alguns milissegundos prendem login, envio de foto e atualização ao vivo. Se a trava não sair em 1,5 s, o passo **desiste sozinho sem mudar nada** e repete (até 3 vezes). Depois de cada passo o kit confere o resultado antes de seguir. Parou no meio? É só rodar de novo: ele pula o que já foi.
@@ -38,9 +38,18 @@ Ordem fixa, retomável:
 1. **Voltar o site** para o 67º: `npx wrangler rollback 4364e4c4-fc4f-4900-a057-1832d91cbd7c --name sistrama` (o `volta.sh` confere e espera).
 2. **Banco**, na ordem inversa: `990000_down` → `980000_down` → `970000_down` → `960000_down` → `950000_down` → `940000_down`.
 
-**O que FICA depois da volta:** as tabelas do Mural, todas as linhas (vagas, adesivos, pedidos, aparência) e as fotos. As funções viram "neutras" (recusam se alguém chamar) e o site velho não as usa. Os `_down_drop` **nunca** rodam pelo kit.
+**O que FICA depois da volta:** as tabelas do Mural, as linhas (vagas, adesivos, pedidos, aparência) e as fotos. As funções viram "neutras" (recusam se alguém chamar) e o site velho não as usa. Os `_down_drop` **nunca** rodam pelo kit.
 
-**O que SE PERDE na volta:** só o **tamanho dos adesivos** (o `990000_down` apaga as colunas `largura`/`altura`; o adesivo volta ao tamanho padrão, o resto dele não muda). O `volta.sh` grava antes um arquivo `mural-tamanhos-adesivos-<data>.csv` (id, largura, altura) em `~/backup-deploy-mural/` e avisa o caminho. Pedidos de troca pendentes sem lançamento de destino ficam na tabela (nada é apagado).
+**⚠️ O que SE PERDE na volta (a ÚNICA exceção; o resto fica):** o **tamanho próprio dos adesivos**. O `990000_down` apaga as colunas `largura`/`altura`: todo adesivo que alguém redimensionou **volta ao tamanho padrão (176×104)**; o resto do adesivo (texto, cor, posição, autor) não muda. O CSV `mural-tamanhos-adesivos-<data>.csv` (id, largura, altura de **todos** os adesivos com tamanho próprio) guarda tudo o que se perde, em `~/backup-deploy-mural/`. Antes de apagar, o `volta.sh`:
+
+1. consulta o banco e **grava o CSV**; **confere que o número de linhas do arquivo é igual ao número de adesivos com tamanho no banco** (agora, não o número lido lá no início). Qualquer falha ou diferença (a consulta cair, o arquivo sair incompleto, alguém redimensionar naquele instante) = **PARE antes do `990000_down`: "NADA foi apagado"**, e o arquivo incompleto é removido;
+2. mostra **quantos adesivos** têm tamanho próprio e **o caminho do CSV já conferido**;
+3. pede uma confirmação **própria**: digitar **`APAGAR-TAMANHOS`** (o `VOLTA` do início **não serve**; qualquer outra resposta, Enter vazio ou falta de resposta **cancela sem apagar nada**; nenhuma migration chegou a ser desfeita nesse ponto);
+4. depois de digitado, **relê os tamanhos e compara byte a byte com o CSV**: se alguém mexeu num tamanho enquanto você decidia = PARE, nada apagado (rode o `volta.sh` de novo).
+
+Se **nenhum** adesivo tem tamanho próprio, não há CSV nem pergunta (nada a perder). Em **ensaio** (`--sim`) a confirmação é automática. Pedidos de troca pendentes sem lançamento de destino ficam na tabela (nada é apagado).
+
+**Devolver os tamanhos depois de uma nova ida:** veja "Reaplicar os tamanhos depois de uma nova ida" na parte técnica.
 
 ---
 
@@ -64,8 +73,8 @@ Ordem fixa, retomável:
 ```bash
 cd "/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/mural/savepoints/deploy-mural/kit"
 ./passo0.sh                                             # 1. só leitura; tem de terminar em VEREDITO ok, PRE-IDA
-./backup.sh                                             # 2. pg_dump PG 17 (public + auth) + conferência inteira
-./ida.sh                                                # 3. 6 passos, cada um pede SIM; termina em POS-IDA
+./backup.sh                                             # 2. só LÊ (sessão read-only) + pg_dump PG 17 (public + auth) + conferência inteira
+./ida.sh                                                # 3. 6 passos, cada um pede SIM; termina em POS-IDA; se PARAR no meio, diz quais já foram gravadas
 ./portao-site.sh                                        # 4. cópia limpa ~/deploy-build/deploy-mural (build, fontes, Worker < 2.950 KiB)
 ( cd ~/deploy-build/deploy-mural && npx wrangler deploy )   # 5. publicar (COM liberação do dono) — anotar o Version ID novo
 ./portao-site.sh --no-ar --versao <Version ID novo>     # 6. confere o site no ar e grava site-no-ar-conferido.txt
@@ -89,13 +98,40 @@ Fora do ensaio o kit conecta **só** com `PGSSLMODE=verify-full` e `PGSSLROOTCER
 - **Passo novo para o dono, uma vez, antes do deploy:** abrir o painel da Supabase → **Database → SSL Configuration → "Download certificate"** e salvar o arquivo exatamente em `~/.sistrama/supabase-ca.crt` (permissão 600). O kit **não baixa nada sozinho**; sem o arquivo (ausente, vazio, ilegível ou sem `BEGIN CERTIFICATE`) **todo script PARA** antes de abrir qualquer conexão, com essa mesma explicação.
 - **Se o `verify-full` falhar** (o Passo 0, que só lê, é quem descobre primeiro; ex.: o nome do host do pooler não casa com o certificado): rodar com `KIT_SSL=verify-ca ./passo0.sh` (e os outros scripts do mesmo jeito). Continua conferindo o **mesmo** certificado fixado. A mensagem de erro do Passo 0 já sugere isso e diz que nada foi gravado.
 - **A URL nunca rebaixa o modo:** URL **sem** o parâmetro `sslmode` vale (o kit impõe o dele); URL com `sslmode=` **presente e vazio**, ou com `require`, `prefer`, `allow` ou `disable`, é **recusada** (PARE). `KIT_SSL` só aceita `verify-ca` (qualquer outro valor = PARE).
-- `docker_com_pg` (o `pg_dump` do backup) copia o certificado para `/tmp` do container, passa `PGSSLROOTCERT`/`PGSSLMODE` e apaga a cópia ao terminar.
+- **Dono e pasta do certificado (M5):** antes de conectar, o kit confere que `~/.sistrama/supabase-ca.crt` e a pasta `~/.sistrama` são **da conta que está rodando** (`id -u`) e que a pasta **não tem permissão para grupo/outros** (700). Quem pudesse gravar na pasta trocaria o certificado e o `verify-full` passaria contra um servidor falso. Segue links simbólicos (vale o que está de fato no disco). Falhou = PARE em português com o comando (`chmod 700 ~/.sistrama`).
+- **GSS desligado (M3):** o kit exporta `PGGSSENCMODE=disable` junto do TLS (no host e dentro do container): sem isso, com o padrão `prefer`, uma criptografia GSS/Kerberos poderia ser negociada **no lugar** do TLS verificado.
+- `docker_com_pg` (o `pg_dump` do backup) copia o certificado para `/tmp` do container, passa `PGSSLROOTCERT`/`PGSSLMODE`/`PGGSSENCMODE` e apaga a cópia ao terminar.
 - `PGREQUIREAUTH=scram-sha-256` **não** é usado: só o libpq 16+ entende e o `psql` do host é o 15.18 (o do container é o 17.6).
 - **Ensaio local** (`--local-copia`, `127.0.0.1:54422`): nada disto vale; continua sem SSL. *(Os kits anteriores, até o Deploy D, aceitavam `sslmode` vazio, `disable`, `allow` ou `prefer` e não fixavam certificado; só este kit foi endurecido.)*
 
+### Se a ida PARAR no meio (M1)
+
+Cada migration é gravada inteira (`BEGIN … COMMIT`): parou na 3ª = a 1ª e a 2ª **já estão no banco**. Ao parar por qualquer motivo (erro, queda, trava 3×, ou você respondendo algo diferente de `SIM`), o `ida.sh` relê o estado real e escreve **quais migrations já foram gravadas** (se não conseguir reler, usa a lista do próprio script e avisa). O site **antigo** segue funcionando. Duas saídas: falha passageira (trava, conexão) = `./ida.sh` de novo continua de onde parou; erro de SQL, estado inesperado ou qualquer coisa que exija **corrigir** algo = **`./volta.sh` primeiro**, correção só testada na cópia e com nova liberação do dono. Se nada foi gravado, a mensagem diz isso.
+
+### Reaplicar os tamanhos depois de uma nova ida (M8)
+
+Depois da volta, o adesivo está no padrão; depois de uma **nova ida** (`./ida.sh` até `POS-IDA`, a 990000 em DEPOIS) as colunas `largura`/`altura` existem de novo, **nulas**. Para devolver os tamanhos do CSV que a volta guardou (UPDATE por `id`, **só onde o adesivo ainda existe e ainda não tem tamanho** — não sobrescreve um tamanho refeito depois da ida). É **ESCRITA no banco**: só com liberação do dono, só com a ida concluída, na pasta do kit:
+
+```bash
+cd "<pasta do kit>"
+CSV="$HOME/backup-deploy-mural/mural-tamanhos-adesivos-AAAAMMDD-HHMMSS.csv"   # o arquivo que a volta mostrou
+head -1 "$CSV"                                       # tem de ser: id,largura,altura
+echo "$(( $(wc -l < "$CSV") - 1 )) linha(s) de dados no CSV"
+bash -c '. ./lib-kit.sh; db_init; psql -X -v ON_ERROR_STOP=1 -1 \
+  -c "CREATE TEMP TABLE _tam (id uuid, largura numeric, altura numeric) ON COMMIT DROP" \
+  -c "COPY _tam FROM STDIN WITH (FORMAT csv, HEADER true)" \
+  -c "UPDATE public.mural_adesivos a SET largura = t.largura, altura = t.altura, atualizado_em = now(), rev = a.rev + 1 FROM _tam t WHERE a.id = t.id AND a.largura IS NULL AND a.altura IS NULL" \
+  < "$1"' _ "$CSV"
+```
+
+- Tem de ser `bash -c` (o `lib-kit.sh` é bash; no zsh ele não funciona). `db_init` usa a **mesma conexão do kit** (URL em `~/.sistrama/producao-db-url`, `verify-full`). A saída mostra `COPY n` (linhas do CSV) e `UPDATE m`: `m` é menor que `n` só se algum adesivo foi apagado, ou já tem tamanho, desde a volta. Tudo numa transação (`-1`): erro = nada muda.
+- `rev + 1` e `atualizado_em` imitam a função oficial de redimensionar: quem está com o Mural aberto recebe a mudança ao vivo e não grava por cima de uma versão velha.
+- A **Auditoria** registra cada UPDATE como "Editou mural_adesivos", **origem `sistema`, sem autor de pessoa** (é uma sessão do banco, não uma pessoa): é o rastro da reaplicação.
+- Para treinar no ensaio: `bash -c '. ./lib-kit.sh; ativa_local_copia ensaiomural; db_init; …'` (o mesmo comando; o resultado está em `ENSAIO-SAIDA.txt`).
+
 ### Ensaio local (NUNCA em produção)
 
-Qualquer script aceita `--local-copia <banco>`, onde o nome tem de casar `ensaio[a-z0-9_]*` (recusa `postgres`): conecta em `127.0.0.1:54422/<banco>` (sem tocar na prévia 5190) e usa o container `supabase_db_banco-local` para o `pg_dump`. Em ensaio, `ida.sh`/`volta.sh` aceitam `--sim`. A saída do ensaio feito para este kit está em `ENSAIO-SAIDA.txt`.
+Qualquer script aceita `--local-copia <banco>`, onde o nome tem de casar `ensaio[a-z0-9_]*` (recusa `postgres`): conecta em `127.0.0.1:54422/<banco>` (sem tocar na prévia 5190) e usa o container `supabase_db_banco-local` para o `pg_dump`. Em ensaio, `ida.sh`/`volta.sh` aceitam `--sim` (confirma tudo sozinho, inclusive `APAGAR-TAMANHOS`). **Ensaio montado à mão** (`KIT_ENSAIO=1` + `KIT_ENSAIO_DBURL_FILE`) também só aceita banco `ensaio*`: `db_init` PARA se a URL apontar para outro nome (nunca o `postgres` da prévia 5190) (M4). A saída do ensaio feito para este kit está em `ENSAIO-SAIDA.txt`.
 
 ```bash
 ./passo0.sh --local-copia ensaiomural
@@ -118,9 +154,13 @@ Banco **separado** da prévia 5190 (`postgres`), no mesmo servidor local; o nome
 
 1. Reler o `handoff.md` (o 67º ainda é o que está no ar? Version ID inteiro confere com `lib-kit.sh`).
 2. Com **todas** as tarefas do Mural commitadas (12B, 12C, 13, 17, 18…): `./repin.sh` e commitar só o `pins.txt`. O `SITE_REF` e as linhas `EXPECT` do `pins.txt` só valem para o commit em que foram geradas — **o `pins.txt` que veio com este kit foi gerado no commit `230e2523` (quando o site ainda estava em construção) e está VELHO de propósito**: sem o repin, `passo0.sh` PARA com "arquivos do site mudaram desde o repin". Os sha256 dos 18 SQL e do `passo0.sql` (o que realmente vai para o banco) só mudam se alguém editar migration/rollback.
-3. A **liberação explícita do dono** para ESTE deploy, no horário que ele marcar (horário calmo). URL do banco só em `~/.sistrama/producao-db-url`; **certificado da Supabase** em `~/.sistrama/supabase-ca.crt` (o dono baixa no painel: Database → SSL Configuration → "Download certificate").
+3. A **liberação explícita do dono** para ESTE deploy, no horário que ele marcar (horário calmo). URL do banco só em `~/.sistrama/producao-db-url`; **certificado da Supabase** em `~/.sistrama/supabase-ca.crt` (o dono baixa no painel: Database → SSL Configuration → "Download certificate"). **A pasta `~/.sistrama` tem de estar `drwx------` e ser da conta do dono** (`chmod 700 ~/.sistrama`): senão o primeiro script PARA antes de conectar (M5).
 4. O primeiro `./passo0.sh` real é o que confirma, contra a produção de verdade, os md5 de `_plan_tecido_criar_card_core` e `_auditoria_area` e as policies do storage. **Nenhuma ida antes disso.** Se PARE: nada foi aplicado; avisar o coordenador (não improvisar).
 5. Erro **antes** de gravar = parar e explicar. Erro **depois** de gravar = `./volta.sh` primeiro; correção só testada na cópia e com nova liberação.
+
+### ⚠️ Pendência conhecida: a migration 991000 (Auditoria, Tarefa 17D) já está commitada e o kit ainda NÃO a conhece (M6)
+
+O commit `43a90348` acrescentou `supabase/migrations/20261231991000_mural_auditoria.sql` (+ `_down`/`_down_drop`). O kit continua com **6** migrations (940000…990000): no HEAD de hoje `passo0.sh`/`repin.sh` **PARAM** com "supabase/ do HEAD difere do 67º além das migrations/rollbacks do Deploy do Mural" (é de propósito: não aplica no escuro). Antes do deploy é preciso incluir a 991000 (`nome_mig`, `CHAVES_*`, `desc_mig`/`trava_mig`, estado e ordem no `passo0.sql`, LIFO da volta, este README), refazer o `repin.sh` e **ensaiar de novo**. As correções desta seção "Correção 1" foram ensaiadas num clone no commit `b0773766` (o último sem a 991000).
 
 ### Limitações conhecidas
 

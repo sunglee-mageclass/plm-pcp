@@ -3,8 +3,10 @@
 # Ordem fixa:
 #   1) VOLTAR O SITE NO CLOUDFLARE PARA O 67º (4364e4c4-fc4f-4900-a057-1832d91cbd7c)  — o site novo chama as funções do Mural
 #   2) 990000_down → 980000_down → 970000_down → 960000_down → 950000_down → 940000_down
-# O que FICA depois da volta: tabelas do Mural, as linhas e as fotos (nada é apagado); as funções viram "neutras" (recusam).
-# O que SE PERDE: só o TAMANHO dos adesivos (990000_down apaga as colunas largura/altura). O kit grava um CSV antes.
+# O que FICA depois da volta: tabelas do Mural, as linhas e as fotos; as funções viram "neutras" (recusam). Nenhum _down_drop roda.
+# O que SE PERDE (o ÚNICO dado apagado): o TAMANHO PRÓPRIO dos adesivos (990000_down apaga as colunas largura/altura; o adesivo volta
+# ao tamanho padrão). Antes disso o kit grava um CSV (id, largura, altura), CONFERE o número de linhas com o banco e só segue se o
+# dono digitar APAGAR-TAMANHOS (o "VOLTA" genérico não vale). Qualquer dúvida nessa checagem = PARE antes do 990000_down.
 # Uso: ./volta.sh [--site-voltou-no-painel] [--local-copia <nome_do_banco>] [--sim (só em KIT_ENSAIO=1)]
 set -euo pipefail
 umask 077
@@ -21,6 +23,70 @@ while [ $# -gt 0 ]; do
 done
 [ "$AUTO_SIM" = "0" ] || [ "$MODO_ENSAIO" = "1" ] || die "--sim só em modo ensaio"
 
+# ── Tamanho próprio dos adesivos (990000_down): o ÚNICO _down que apaga dado ───────────────────────────────────────────
+# Regra: qualquer dúvida = PARE ANTES do 990000_down ("nada foi apagado"). NUNCA `[ "$(psql …)" = … ]` nem `local v="$(psql …)"`:
+# com `set -e` a falha do psql seria engolida e o kit seguiria para apagar as colunas sem CSV (defeito I1 da revisão). Aqui cada
+# consulta vai numa atribuição própria com `|| die`, e o resultado é validado (só dígitos). Tudo só leitura (o servidor recusa escrita).
+# O caminho do CSV NÃO entra no SQL (M9): os dados saem pelo stdout (COPY … TO STDOUT) e quem grava o arquivo é o shell.
+TAM_OPCOES="-c default_transaction_read_only=on"
+TAM_N=0; TAM_CSV=""
+tam_psql() { PGOPTIONS="$TAM_OPCOES" psql -X -At -v ON_ERROR_STOP=1 "$@"; }
+tam_exporta() {
+  PGOPTIONS="$TAM_OPCOES" psql -X -q -v ON_ERROR_STOP=1 -c "COPY (SELECT id, largura, altura FROM public.mural_adesivos WHERE largura IS NOT NULL OR altura IS NOT NULL ORDER BY id) TO STDOUT WITH (FORMAT csv, HEADER true)" > "$1"
+}
+tam_guarda() {
+  local ncol n linhas cab
+  ncol="$(tam_psql -c "SELECT count(*) FROM pg_attribute WHERE attrelid = to_regclass('public.mural_adesivos') AND attname IN ('largura','altura') AND attnum > 0 AND NOT attisdropped")" \
+    || die "não consegui consultar o banco para saber se os tamanhos dos adesivos existem. NADA foi apagado (o 990000_down NÃO rodou). Rode ./volta.sh de novo. Log: $LOG"
+  case "$ncol" in
+    0) echo "── (as colunas de tamanho não existem neste banco: nada para guardar)"; return 0 ;;
+    2) ;;
+    *) die "só uma das 2 colunas de tamanho existe (achei '$ncol'): estado estranho. NADA foi apagado (o 990000_down NÃO rodou). Avise o coordenador. Log: $LOG" ;;
+  esac
+  n="$(tam_psql -c "SELECT count(*) FROM public.mural_adesivos WHERE largura IS NOT NULL OR altura IS NOT NULL")" \
+    || die "não consegui contar os adesivos com tamanho próprio. NADA foi apagado (o 990000_down NÃO rodou). Rode ./volta.sh de novo. Log: $LOG"
+  case "$n" in ""|*[!0-9]*) die "a contagem dos adesivos com tamanho veio inválida ('$n'). NADA foi apagado (o 990000_down NÃO rodou). Log: $LOG" ;; esac
+  if [ "$n" = "0" ]; then echo "── nenhum adesivo tem tamanho próprio: nada para guardar nem confirmar."; return 0; fi
+  TAM_N="$n"
+  TAM_CSV="$BKP_RAIZ/mural-tamanhos-adesivos-$(date +%Y%m%d-%H%M%S).csv"
+  # Um CSV que falhou na conferência NÃO fica na pasta (parece válido e não é): sai antes do PARE.
+  tam_exporta "$TAM_CSV" \
+    || { rm -f "$TAM_CSV"; die "não consegui gravar o CSV dos tamanhos dos adesivos. NADA foi apagado (o 990000_down NÃO rodou); o arquivo incompleto foi removido. Log: $LOG"; }
+  chmod 600 "$TAM_CSV"
+  cab="$(head -n 1 "$TAM_CSV")"
+  [ "$cab" = "id,largura,altura" ] || { rm -f "$TAM_CSV"; die "o CSV dos tamanhos saiu com cabeçalho inesperado ('$cab'). NADA foi apagado (o 990000_down NÃO rodou); o arquivo foi removido. Log: $LOG"; }
+  linhas="$(wc -l < "$TAM_CSV" | tr -d ' ')"
+  [ $((linhas - 1)) -eq "$n" ] \
+    || { rm -f "$TAM_CSV"; die "o CSV tem $((linhas - 1)) linha(s) de dados e o banco tem $n adesivo(s) com tamanho: NÃO confere (leitura incompleta, ou alguém redimensionou agora). NADA foi apagado (o 990000_down NÃO rodou); o CSV incompleto foi removido. Rode ./volta.sh de novo. Log: $LOG"; }
+  echo "── tamanhos dos adesivos guardados e CONFERIDOS (arquivo = banco = $n linha(s)): $TAM_CSV"
+}
+tam_confirma() {
+  local ok="" novo
+  echo
+  echo "══ ATENÇÃO — ESTE PASSO APAGA DADO ═════════════════════════════════════════════════════════════════════"
+  echo "   $TAM_N adesivo(s) têm TAMANHO PRÓPRIO (largura e altura). O 990000_down APAGA essas colunas: o adesivo volta ao tamanho"
+  echo "   padrão (176×104). Texto, cor, posição e autor do adesivo NÃO mudam."
+  echo "   Os tamanhos ficam guardados (id, largura, altura; $TAM_N linha(s), já conferido contra o banco) em:"
+  echo "     $TAM_CSV"
+  echo "   Para devolvê-los depois de uma nova ida: README, 'Reaplicar os tamanhos depois de uma nova ida'."
+  echo "════════════════════════════════════════════════════════════════════════════════════════════════════════"
+  if [ "$AUTO_SIM" = "1" ]; then
+    echo "   [ENSAIO --sim] confirmando automaticamente: APAGAR-TAMANHOS"
+  else
+    read -r -p "Digite APAGAR-TAMANHOS para apagar esses tamanhos (qualquer outra coisa cancela; NADA foi apagado até agora): " ok || ok=""
+    [ "$ok" = "APAGAR-TAMANHOS" ] || { echo "cancelado: NADA foi apagado (o 990000_down não rodou; nenhuma migration foi desfeita). O CSV ficou em $TAM_CSV."; exit 1; }
+  fi
+  # A pessoa demorou para digitar: confere de novo, byte a byte, que ninguém mudou um tamanho nesse meio-tempo.
+  novo="${TAM_CSV%.csv}.reconferencia.csv"
+  tam_exporta "$novo" || { rm -f "$novo"; die "não consegui reler os tamanhos antes de apagar. NADA foi apagado (o 990000_down NÃO rodou). Log: $LOG"; }
+  if ! cmp -s "$TAM_CSV" "$novo"; then
+    rm -f "$novo"
+    die "os tamanhos dos adesivos MUDARAM depois do CSV (alguém redimensionou durante a confirmação). NADA foi apagado (o 990000_down NÃO rodou). Rode ./volta.sh de novo para guardar a versão nova. Log: $LOG"
+  fi
+  rm -f "$novo"
+  echo "── reconferido: nada mudou desde o CSV; seguindo para o 990000_down."
+}
+
 db_init
 kit_trava_escrita "volta.sh"
 pins_ok
@@ -32,8 +98,14 @@ echo "Estado atual: situacao=$SIT | alvo=$(db_alvo_seguro "$DB")"
 echo "  migrations:${estados}"
 echo "A volta fará: SITE voltar ao 67º ($VERSAO_67) -> LIFO ($CHAVES_LIFO)."
 echo "Nota: *_down_drop.sql NÃO são executados: as tabelas, as linhas e as fotos do Mural FICAM; só as funções viram neutras."
+echo "      ÚNICA exceção (dado que se PERDE): o tamanho próprio dos adesivos (colunas largura/altura, 990000_down)."
 if [ "$(resultado "$EST" m990000)" = "DEPOIS" ]; then
-  echo "AVISO: a volta do 990000 APAGA o tamanho dos adesivos ($(resultado "$EST" mural_adesivos_com_tamanho) adesivo(s) com tamanho hoje); o kit grava um CSV (id, largura, altura) antes. O resto do adesivo não muda."
+  NT="$(resultado "$EST" mural_adesivos_com_tamanho)"
+  if [ "$NT" = "0" ]; then
+    echo "Tamanho dos adesivos: hoje nenhum adesivo tem tamanho próprio; a volta do 990000 só tira as colunas (sem perder dado). O kit confere de novo na hora."
+  else
+    echo "AVISO: a volta do 990000 APAGA o tamanho próprio dos adesivos (${NT:-?} adesivo(s) com tamanho hoje; o adesivo volta ao padrão 176×104). O kit grava um CSV (id, largura, altura), confere o número de linhas com o banco e vai pedir uma confirmação PRÓPRIA: APAGAR-TAMANHOS. O resto do adesivo não muda."
+  fi
 fi
 case "$SIT" in
   VOLTOU|PRE-IDA) echo "Nada a voltar neste banco (situação $SIT)." ;;
@@ -84,16 +156,9 @@ for k in $CHAVES_LIFO; do
     NEUTRO) echo "── ${n}_down: pulado (já está neutra; estado NEUTRO)."; continue ;;
   esac
   if [ "$k" = "990000" ]; then
-    # O ÚNICO _down que perde dado: guarda o tamanho dos adesivos ANTES (arquivo só do dono: umask 077).
-    CSV="$BKP_RAIZ/mural-tamanhos-adesivos-$(date +%Y%m%d-%H%M%S).csv"
-    if [ "$(PGOPTIONS='-c default_transaction_read_only=on' psql -X -At -v ON_ERROR_STOP=1 -c "SELECT to_regclass('public.mural_adesivos') IS NOT NULL AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='mural_adesivos' AND column_name IN ('largura','altura'))")" = "t" ]; then
-      PGOPTIONS='-c default_transaction_read_only=on' psql -X -q -v ON_ERROR_STOP=1 -c "\\copy (SELECT id, largura, altura FROM public.mural_adesivos WHERE largura IS NOT NULL OR altura IS NOT NULL ORDER BY id) TO '$CSV' WITH (FORMAT csv, HEADER true)" \
-        || die "não consegui gravar o CSV dos tamanhos dos adesivos (nada foi desfeito ainda). Log: $LOG"
-      chmod 600 "$CSV"
-      echo "── tamanhos dos adesivos guardados em $CSV ($(($(wc -l < "$CSV") - 1)) linha(s)). O 990000_down vai APAGAR as colunas."
-    else
-      echo "── (a tabela/colunas de tamanho não existem: nada para guardar)"
-    fi
+    # O ÚNICO _down que perde dado: guarda (e CONFERE) o tamanho dos adesivos e pede APAGAR-TAMANHOS ANTES (arquivo só do dono: umask 077).
+    tam_guarda
+    if [ "$TAM_N" -gt 0 ]; then tam_confirma; fi
   fi
   if [ "$k" = "980000" ]; then
     PSL="$(resultado "$EST" mural_pedidos_pendentes_sem_lancamento)"
@@ -118,3 +183,7 @@ echo
 echo "=== VOLTA DO DEPLOY DO MURAL CONCLUÍDA ==="
 echo "Estado final: situacao=$SIT2 |${estados2} | log: $LOG"
 echo "Nota: tabelas, linhas e fotos do Mural ficaram; as funções estão neutras (nenhum _down_drop rodou). Nova ida reaplica por cima (./ida.sh)."
+if [ -n "$TAM_CSV" ]; then
+  echo "Os tamanhos próprios de $TAM_N adesivo(s) foram APAGADOS do banco (voltaram ao padrão 176×104) e estão guardados em $TAM_CSV"
+  echo "(para devolvê-los depois de uma nova ida: README, 'Reaplicar os tamanhos depois de uma nova ida')."
+fi
