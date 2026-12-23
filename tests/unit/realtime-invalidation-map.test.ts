@@ -101,6 +101,9 @@ describe("realtime-invalidation-map: tabelas", () => {
         "mural_vagas",
         // Mural em Estilo & Engenharia (Parte 2, Task 12) — os adesivos do quadro
         "mural_adesivos",
+        // Mural em Estilo & Engenharia (Parte 2, Task 12B) — as fotos de referência subidas e o arranjo delas
+        "mural_referencias",
+        "mural_referencias_arranjo",
       ].sort(),
     );
   });
@@ -368,6 +371,18 @@ describe("realtime-invalidation-map: Onda 1 Task 2 (tabelas-filha das telas parc
     expect(matchesTable("mural_adesivos", ["plan-tecido-colecoes"])).toBe(false);
     expect(REALTIME_INVALIDATION_TABLES).toContain("mural_adesivos");
     expect(BUSINESS_TABLES).toContain("mural_adesivos");
+  });
+
+  it("Mural: mural_referencias e mural_referencias_arranjo refazem o quadro (mural-dados)", () => {
+    const chave = ["mural-dados", "loja-1", ["c1"], []];
+    for (const tabela of ["mural_referencias", "mural_referencias_arranjo"] as const) {
+      expect(matchesTable(tabela, chave), tabela).toBe(true);
+      expect(matchesTable(tabela, ["mural-dados", "opcoes", "loja-1"]), tabela).toBe(true);   // as opções do filtro leem o mesmo token (refazer a mais é inofensivo)
+      expect(matchesTable(tabela, ["mural-pedidos", "loja-1", "pendente"]), tabela).toBe(false);   // a aba Aprovações não lê fotos
+      expect(matchesTable(tabela, ["modelos-planejamento"]), tabela).toBe(false);
+      expect(REALTIME_INVALIDATION_TABLES).toContain(tabela);
+      expect(BUSINESS_TABLES).toContain(tabela);
+    }
   });
 
   it("Mural (Task 16E): a ETAPA da peça ('Dev: …' / 'PL: …') acompanha ao vivo: o status do card refaz o quadro e o nome da coluna (Config da Loja) refaz `tenant-mural-etapas`", () => {

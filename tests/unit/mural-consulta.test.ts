@@ -5,7 +5,7 @@
 // sobre as linhas e fatiando por `range` — assim o teste vê o que a consulta realmente pediria ao banco.
 import { describe, it, expect } from "vitest";
 import {
-  COLUNAS_MURAL, COLUNAS_PEDIDO_TROCA, COLUNAS_VAGA, buscarMural, montarEntradaMural, opcoesDeColecao,
+  COLUNAS_ARRANJO_REFERENCIAS, COLUNAS_MURAL, COLUNAS_PEDIDO_TROCA, COLUNAS_REFERENCIA, COLUNAS_VAGA, buscarMural, montarEntradaMural, opcoesDeColecao,
   type BrutoMural, type ClienteMural, type LinhaModeloMural, type LinhaSubcolecaoMural,
 } from "@/lib/mural/consulta";
 import { EMBED_COLECAO } from "@/lib/colecao-rotulo";
@@ -725,6 +725,97 @@ describe("vagas do Mural: leitura (Task 10)", () => {
     const bloco = faixas[0].paineis[0].blocos[0];
     expect(bloco.novidades.filas.map((f) => [f.nome, f.vagas.map((x) => x.id)])).toEqual([["Linho", ["v1"]]]);
     expect(bloco.repeticoes.filas.map((f) => [f.nome, f.vagas.map((x) => x.id)])).toEqual([["Linho", ["v2"]]]);
+  });
+});
+
+describe("fotos de referência do Mural: leitura (Task 12B)", () => {
+  const linhaRef = (id: string, over: Record<string, unknown> = {}) => ({
+    id, tenant_id: "t1", colecao_id: "c1", subcolecao_id: "s1", path: `loja/mural/c1/${id}.webp`, enviado_por: "u1", enviado_por_nome: "Maria",
+    criado_em: "2027-01-01T10:00:00+00:00", ...over,
+  });
+  const linhaArranjo = (over: Record<string, unknown> = {}) => ({ id: "a1", tenant_id: "t1", colecao_id: "c1", subcolecao_id: "s1", ordem: ["x.jpg", "y.webp"], escondidas: ["z.jpg"], rev: 3, ...over });
+  const COL = [{ id: "c1", nome: "FALL 27", tipo: "poder_venda" }];
+
+  it("lê as subidas e o arranjo das coleções do filtro: colunas fixas, .in(colecao_id), ordem estável e paginada; devolve em camelCase", async () => {
+    expect(COLUNAS_REFERENCIA).toBe("id, colecao_id, subcolecao_id, path, enviado_por_nome, criado_em");
+    expect(COLUNAS_ARRANJO_REFERENCIAS).toBe("colecao_id, subcolecao_id, ordem, escondidas, rev");
+    const { cliente, chamadas } = clienteFalso({
+      colecoes: COL,
+      mural_referencias: [linhaRef("r1"), linhaRef("r2", { colecao_id: "c-outra" })],
+      mural_referencias_arranjo: [linhaArranjo(), linhaArranjo({ colecao_id: "c-outra" })],
+    });
+    const r = await buscarMural(cliente, FILTRO);
+    const q = chamadas.find((c) => c.tabela === "mural_referencias")!;
+    expect(q.select).toBe(COLUNAS_REFERENCIA);
+    expect(q.filtros).toEqual([["in", "colecao_id", ["c1"]]]);
+    expect(q.ordens).toEqual(["criado_em", "id"]);
+    expect(q.range).toEqual([0, 999]);
+    const a = chamadas.find((c) => c.tabela === "mural_referencias_arranjo")!;
+    expect(a.select).toBe(COLUNAS_ARRANJO_REFERENCIAS);
+    expect(a.filtros).toEqual([["in", "colecao_id", ["c1"]]]);
+    expect(a.ordens).toEqual(["colecao_id", "id"]);
+    expect(a.range).toEqual([0, 999]);
+    expect(r.referencias).toEqual([{ id: "r1", colecaoId: "c1", subcolecaoId: "s1", path: "loja/mural/c1/r1.webp", enviadoPorNome: "Maria", criadoEm: "2027-01-01T10:00:00+00:00" }]);
+    expect(r.arranjos).toEqual([{ colecaoId: "c1", subcolecaoId: "s1", ordem: ["x.jpg", "y.webp"], escondidas: ["z.jpg"], rev: 3 }]);
+  });
+
+  it("subcoleção nula (painel Sem subcoleção) e nome vazio = null; caminhos aparados e sem vazios; lista nula = vazia; rev em texto numérico vale", async () => {
+    const { cliente } = clienteFalso({
+      colecoes: COL,
+      mural_referencias: [linhaRef("r1", { subcolecao_id: null, enviado_por_nome: "   " })],
+      mural_referencias_arranjo: [linhaArranjo({ subcolecao_id: null, ordem: [" a.jpg ", "", "b.jpg"], escondidas: null, rev: "7" })],
+    });
+    const r = await buscarMural(cliente, FILTRO);
+    expect(r.referencias[0]).toMatchObject({ subcolecaoId: null, enviadoPorNome: null });
+    expect(r.arranjos[0]).toEqual({ colecaoId: "c1", subcolecaoId: null, ordem: ["a.jpg", "b.jpg"], escondidas: [], rev: 7 });
+  });
+
+  it("coleção só em TEXTO não tem foto subida (sem id para a FK): não lê as duas tabelas; filtro vazio também não", async () => {
+    const t = clienteFalso({ mural_referencias: [linhaRef("r1")], mural_referencias_arranjo: [linhaArranjo()] });
+    const r = await buscarMural(t.cliente, { colecaoIds: [], textos: ["Verão 26"] });
+    expect(t.chamadas.some((c) => c.tabela === "mural_referencias" || c.tabela === "mural_referencias_arranjo")).toBe(false);
+    expect([r.referencias, r.arranjos]).toEqual([[], []]);
+    const v = await buscarMural(clienteFalso({}).cliente, { colecaoIds: [], textos: [] });
+    expect([v.referencias, v.arranjos]).toEqual([[], []]);
+  });
+
+  it("mais de 1.000 fotos: junta todas as páginas", async () => {
+    const { cliente, chamadas } = clienteFalso({ colecoes: COL, mural_referencias: Array.from({ length: 1250 }, (_, i) => linhaRef(`r${i}`)) });
+    const r = await buscarMural(cliente, FILTRO);
+    expect(r.referencias).toHaveLength(1250);
+    expect(chamadas.filter((c) => c.tabela === "mural_referencias").map((c) => c.range)).toEqual([[0, 999], [1000, 1999]]);
+  });
+
+  it("erro em QUALQUER das duas tabelas SOBE (nunca vira 'sem fotos'); linha torta também (sem id, caminho ou data; rev sem sentido; lista torta)", async () => {
+    for (const tabela of ["mural_referencias", "mural_referencias_arranjo"]) {
+      const f = clienteFalso({ colecoes: COL }, { [tabela]: { message: `falha ${tabela}` } });
+      await expect(buscarMural(f.cliente, FILTRO)).rejects.toMatchObject({ message: `falha ${tabela}` });
+    }
+    for (const torta of [linhaRef("", {}), linhaRef("r1", { path: "  " }), linhaRef("r1", { criado_em: null })]) {
+      await expect(buscarMural(clienteFalso({ colecoes: COL, mural_referencias: [torta] }).cliente, FILTRO)).rejects.toThrow();
+    }
+    for (const torto of [linhaArranjo({ rev: 0 }), linhaArranjo({ rev: 1.5 }), linhaArranjo({ rev: null }), linhaArranjo({ rev: "x" }), linhaArranjo({ ordem: "a.jpg" }), linhaArranjo({ escondidas: [1] })]) {
+      await expect(buscarMural(clienteFalso({ colecoes: COL, mural_referencias_arranjo: [torto] }).cliente, FILTRO)).rejects.toThrow();
+    }
+  });
+
+  it("montarEntradaMural: colecoesComFotoSolta = só as coleções do filtro com foto subida SEM subcoleção (sem repetir, em ordem); cache antigo (sem `referencias`) = vazia", () => {
+    const ref = (id: string, colecaoId: string, subcolecaoId: string | null) => ({ id, colecaoId, subcolecaoId, path: `p/${id}`, enviadoPorNome: null, criadoEm: "2027-01-01T10:00:00+00:00" });
+    const b = bruto({
+      colecoes: [{ id: "c1", nome: "FALL 27", tipo: "poder_venda" }, { id: "c2", nome: "SPRING 28", tipo: "poder_venda" }],
+      referencias: [ref("r1", "c2", null), ref("r2", "c1", "s1"), ref("r3", "c2", null), ref("r4", "c-fora", null), ref("r5", "c1", null)],
+    });
+    expect(montarEntradaMural(b, false).colecoesComFotoSolta).toEqual(["c1", "c2"]);
+    expect(montarEntradaMural(bruto({ referencias: [ref("r2", "c1", "s1")] }), false).colecoesComFotoSolta).toEqual([]);
+    const antigo = { ...bruto() } as Partial<BrutoMural>;
+    delete antigo.referencias;
+    expect(montarEntradaMural(antigo as BrutoMural, false).colecoesComFotoSolta).toEqual([]);
+  });
+
+  it("a foto subida sem subcoleção faz o painel Sem subcoleção aparecer pelo organizarMural (coleção sem peça nenhuma)", async () => {
+    const { cliente } = clienteFalso({ colecoes: COL, mural_referencias: [linhaRef("r1", { subcolecao_id: null })] });
+    const faixas = organizarMural(montarEntradaMural(await buscarMural(cliente, FILTRO), false));
+    expect(faixas[0].paineis.map((p) => [p.tipo, p.nome])).toEqual([["sem_subcolecao", "Sem subcoleção"]]);
   });
 });
 

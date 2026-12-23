@@ -12,7 +12,9 @@
 // o lugar livre mais perto do ponto (sem lugar na faixa da coleção: aviso e nada é gravado), e esticar para onde encosta no vizinho (`limitarEstica`). As contas usam as medidas de AGORA (`medirRef`) e a lista de agora (`adesivosRef`), nunca a medida
 // de uma nota na tela. O que nasce sem gesto (um painel que cresce e passa uma nota por cima de outra) é resolvido NO DESENHO, sem gravar: `desenhadas` (`posicoesDesenhadas`, em `useMemo` sobre os dados e as medidas: o zoom e o arrasto não a refazem)
 // diz onde cada nota é desenhada, e a nota mais antiga fica. Mover, colar e esticar partem dessa posição DESENHADA e os vizinhos são os desenhados.
-import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+// FOTOS DE REFERÊNCIA (Task 12B): o mapa "painel › fotos subidas + arranjo" (`escoposDeReferencias`) é montado UMA vez por leitura e vai aos painéis por contexto (`MuralReferenciasContext`: o zoom e o arrasto não os redesenham); clicar na área das fotos de um painel abre a
+// janela dele (`MuralReferenciasDialog`), cuja chave (a do painel) mora aqui, num `onAbrir` estável. A janela fica FORA da janela com zoom (um diálogo ali dentro herdaria o `transform`) e some se o painel sumir do quadro.
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useIsFetching } from "@tanstack/react-query";
 import { Hand, LayoutGrid, Maximize2, Minimize2, Minus, Plus, StickyNote, WifiOff } from "lucide-react";
 import { toast } from "sonner";
@@ -20,6 +22,10 @@ import { MuralAdesivosCamada } from "@/components/mural/MuralAdesivosCamada";
 import { MuralAdesivosContext, podeMexerNoAdesivo } from "@/components/mural/mural-adesivos-contexto";
 import { MuralFaixa } from "@/components/mural/MuralFaixa";
 import { MuralFotosLigadasContext, MuralRaizContext } from "@/components/mural/MuralFoto";
+import { cardsDoPainel, escopoDasFotos } from "@/components/mural/MuralPainel";
+import { referenciasDoPainel } from "@/components/mural/MuralReferencias";
+import { MuralReferenciasDialog } from "@/components/mural/MuralReferenciasDialog";
+import { MuralReferenciasContext, type MuralReferenciasNoQuadro } from "@/components/mural/mural-referencias-contexto";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -28,8 +34,9 @@ import { useTelaCheia } from "@/hooks/useTelaCheia";
 import { useRetangulosDoQuadro, type Medidas } from "@/hooks/useRetangulosDoQuadro";
 import { useVistaQuadro, type AdesivosDoQuadro, type PecasDoQuadro } from "@/hooks/useVistaQuadro";
 import { ancoraParaPonto, chaveDaAncoraDoAdesivo, lugarDoAdesivo, type Ponto } from "@/lib/mural/ancora";
+import { escoposDeReferencias } from "@/lib/mural/referencias";
 import { FOLGA_ADESIVOS, MEDIDA_ADESIVO_NOVO, acharLugarDoAdesivo, caixasDosAdesivos, limitarTamanhoPelosVizinhos, medidaDoAdesivo, posicoesDesenhadas } from "@/lib/mural/sem-sobrepor";
-import type { FaixaMural, MuralCard } from "@/lib/mural/tipos";
+import type { FaixaMural, MuralArranjoReferencias, MuralCard, MuralReferencia } from "@/lib/mural/tipos";
 import { fotosLigadasNoZoom } from "@/lib/mural/vista";
 import { cn } from "@/lib/utils";
 
@@ -49,6 +56,12 @@ export type MuralQuadroProps = {
   pecas?: PecasDoQuadro;
   /** O id da peça aberta no painel lateral (ganha a borda azul); `null` = nenhuma. */
   selecionadaId?: string | null;
+  /**
+   * As fotos de referência SUBIDAS no Mural e o arranjo (ordem, escondidas, `rev`) de cada painel (Task 12B; `useMuralDados`). Sem elas o quadro mostra só as fotos dos cards, na ordem dos cards. O quadro monta o mapa por painel uma vez por leitura:
+   * passe listas com a MESMA referência enquanto a leitura não muda.
+   */
+  referencias?: readonly MuralReferencia[];
+  arranjos?: readonly MuralArranjoReferencias[];
   onTentarDeNovo: () => void;
 };
 
@@ -165,9 +178,33 @@ const MOTIVO_COLAR = {
   sem_espaco: "Não há espaço livre para o adesivo aqui.",
 } as const;
 
+/** As MESMAS listas vazias de antes de a leitura trazer as fotos (o mapa dos painéis depende da referência). */
+const SEM_REFERENCIAS: readonly MuralReferencia[] = [];
+const SEM_ARRANJOS: readonly MuralArranjoReferencias[] = [];
+const SEM_DOCARD: ReturnType<typeof referenciasDoPainel> = [];
+
 /** O quadro pronto, com zoom e arrastar. Componente próprio (e com `key={chavePref}` em quem o usa) para o hook só existir com a janela montada e a vista recomeçar ao trocar de coleção. */
-function QuadroComZoom({ faixas, mostrarDatas, onAbrirPeca, chavePref, selecionadaId, pecas }: ConteudoProps & { chavePref: string; selecionadaId?: string | null; pecas?: PecasDoQuadro }) {
+function QuadroComZoom({ faixas, mostrarDatas, onAbrirPeca, chavePref, selecionadaId, pecas, referencias, arranjos }: ConteudoProps & { chavePref: string; selecionadaId?: string | null; pecas?: PecasDoQuadro; referencias?: readonly MuralReferencia[]; arranjos?: readonly MuralArranjoReferencias[] }) {
   const adesivos = useContext(MuralAdesivosContext);
+  // As fotos de referência: o mapa por painel (uma vez por leitura) e a chave do painel cuja janela está aberta. `abrirReferencias` é ESTÁVEL: o contexto só muda quando a leitura das fotos muda.
+  const escopos = useMemo(() => escoposDeReferencias(referencias ?? SEM_REFERENCIAS, arranjos ?? SEM_ARRANJOS), [referencias, arranjos]);
+  const [painelAberto, setPainelAberto] = useState<string | null>(null);
+  const abrirReferencias = useCallback((chave: string) => setPainelAberto(chave), []);
+  const fecharReferencias = useCallback(() => setPainelAberto(null), []);
+  const referenciasNoQuadro = useMemo<MuralReferenciasNoQuadro>(() => ({ porEscopo: escopos, onAbrir: abrirReferencias }), [escopos, abrirReferencias]);
+  // o painel da janela vem SEMPRE da leitura de agora; se ele sumir (outra pessoa apagou a subcoleção, o filtro mudou), a janela some
+  const painelDasFotos = useMemo(() => {
+    if (!painelAberto) return null;
+    for (const faixa of faixas) {
+      const painel = faixa.paineis.find((p) => p.chave === painelAberto);
+      if (painel) return { faixa, painel };
+    }
+    return null;
+  }, [painelAberto, faixas]);
+  useEffect(() => { if (painelAberto && !painelDasFotos) setPainelAberto(null); }, [painelAberto, painelDasFotos]);
+  const doCardDaJanela = useMemo(() => (painelDasFotos ? referenciasDoPainel(cardsDoPainel(painelDasFotos.painel)) : SEM_DOCARD), [painelDasFotos]);
+  const chaveEscopoDaJanela = painelDasFotos ? escopoDasFotos(painelDasFotos.painel, painelDasFotos.faixa.colecaoId) : null;
+  const escopoDaJanela = chaveEscopoDaJanela ? escopos.get(chaveEscopoDaJanela) : undefined;
   const [ferramenta, setFerramenta] = useState<"mover" | "adesivo">("mover");
   // O que o gesto precisa saber de agora (o hook guarda `doQuadro` numa ref e nunca refaz os ouvintes por ele): por REFS, para o objeto ser estável.
   const ferramentaRef = useRef(ferramenta);
@@ -267,7 +304,9 @@ function QuadroComZoom({ faixas, mostrarDatas, onAbrirPeca, chavePref, seleciona
         <MuralRaizContext.Provider value={raiz}>
           <MuralFotosLigadasContext.Provider value={fotosLigadas}>
             <div ref={conteudoRef} data-testid="mural-conteudo" className="absolute left-0 top-0 w-max p-4">
-              <ConteudoDoQuadro faixas={faixas} mostrarDatas={mostrarDatas} onAbrirPeca={onAbrirPeca} />
+              <MuralReferenciasContext.Provider value={referenciasNoQuadro}>
+                <ConteudoDoQuadro faixas={faixas} mostrarDatas={mostrarDatas} onAbrirPeca={onAbrirPeca} />
+              </MuralReferenciasContext.Provider>
               <MuralAdesivosCamada
                 adesivos={adesivos.lista}
                 retangulos={retangulos}
@@ -300,11 +339,25 @@ function QuadroComZoom({ faixas, mostrarDatas, onAbrirPeca, chavePref, seleciona
         adesivo={adesivos.podeEditar ? { ligada: colando, onAlternar: () => setFerramenta((f) => (f === "adesivo" ? "mover" : "adesivo")) } : undefined}
         onMover={() => setFerramenta("mover")}
         arrastaPeca={pecas !== undefined} zoom={vista.zoom} onAproximar={aproximar} onAfastar={afastar} onCaber={caber} telaCheia={cheia} onTelaCheia={alternarTelaCheia} />
+      {/* a janela das fotos do painel: irmã da janela com zoom (e fora do quadro que recebe o `transform`); só existe aberta, então cada abertura nasce com o estado de agora */}
+      {painelDasFotos && (
+        <MuralReferenciasDialog
+          key={painelDasFotos.painel.chave}
+          titulo={`Fotos de referência — ${painelDasFotos.painel.nome}`}
+          colecaoId={painelDasFotos.faixa.colecaoId}
+          subcolecaoId={painelDasFotos.painel.subcolecaoId}
+          editavel={chaveEscopoDaJanela !== null}
+          doCard={doCardDaJanela}
+          doMural={escopoDaJanela?.doMural ?? SEM_REFERENCIAS}
+          arranjo={escopoDaJanela?.arranjo ?? null}
+          onFechar={fecharReferencias}
+        />
+      )}
     </div>
   );
 }
 
-export function MuralQuadro({ estado, faixas, mostrarDatas, chavePref, onAbrirPeca, pecas, selecionadaId, onTentarDeNovo }: MuralQuadroProps) {
+export function MuralQuadro({ estado, faixas, mostrarDatas, chavePref, onAbrirPeca, pecas, selecionadaId, referencias, arranjos, onTentarDeNovo }: MuralQuadroProps) {
   if (estado === "convite") {
     // "convite" = a loja não tem coleção nenhuma (com o filtro vazio o quadro mostra TODAS; ele nunca pede para escolher)
     return (
@@ -340,5 +393,5 @@ export function MuralQuadro({ estado, faixas, mostrarDatas, chavePref, onAbrirPe
   if (faixas.length === 0) {
     return <EmptyState icon={LayoutGrid} title="Nada para mostrar" description="As coleções escolhidas não têm subcoleção nem peça." className="min-h-[40vh]" />;
   }
-  return <QuadroComZoom key={chavePref} faixas={faixas} mostrarDatas={mostrarDatas} onAbrirPeca={onAbrirPeca} chavePref={chavePref} selecionadaId={selecionadaId} pecas={pecas} />;
+  return <QuadroComZoom key={chavePref} faixas={faixas} mostrarDatas={mostrarDatas} onAbrirPeca={onAbrirPeca} chavePref={chavePref} selecionadaId={selecionadaId} pecas={pecas} referencias={referencias} arranjos={arranjos} />;
 }

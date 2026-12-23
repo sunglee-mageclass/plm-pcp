@@ -266,6 +266,20 @@ describe("organizarMural", () => {
     expect(f[0].paineis[1].blocos.map((b) => b.tipo)).toEqual(["normal", "fora_da_lista"]);
   });
 
+  it("Task 12B: foto de referência SUBIDA sem subcoleção faz o painel Sem subcoleção existir, mesmo sem peça, vaga ou lançamento solto (só na coleção da foto)", () => {
+    const f = organizarMural(entrada({ colecoes: [colecao(), colecao({ chave: "id:col-2", id: "col-2", nome: "SPRING 28" })], colecoesComFotoSolta: ["col-1"] }));
+    expect(f.map((x) => [x.nome, x.paineis.map((p) => [p.tipo, p.nome])])).toEqual([["FALL 27", [["sem_subcolecao", "Sem subcoleção"]]], ["SPRING 28", []]]);
+    expect(f[0].paineis[0].blocos).toEqual([]);
+
+    // com subcoleção cadastrada, o painel Sem subcoleção vem DEPOIS dela
+    const g = organizarMural(entrada({ subcolecoes: [sub({ id: "sub-a", nome: "A" })], colecoesComFotoSolta: ["col-1"] }));
+    expect(g[0].paineis.map((p) => p.tipo)).toEqual(["cadastrada", "sem_subcolecao"]);
+
+    // sem a lista (ou vazia), nada muda; coleção só em texto (sem id) nunca ganha o painel por foto subida
+    expect(organizarMural(entrada({ colecoesComFotoSolta: [] }))[0].paineis).toEqual([]);
+    expect(organizarMural(entrada({ colecoes: [colecao({ chave: "txt:Verão 26", id: null, nome: "Verão 26", tipo: null })], colecoesComFotoSolta: ["col-1"] }))[0].paineis).toEqual([]);
+  });
+
   it("subcoleção cadastrada com semanas[] vazio: a lista manda, então todo lançamento usado é fora_da_lista (diferente do Sem subcoleção sem lista)", () => {
     const f = organizarMural(entrada({
       subcolecoes: [sub({ id: "sub-a", nome: "A", semanas: [] })],

@@ -30,7 +30,10 @@
  * SOBE, como o pedido de troca; a coleção só em texto não tem vaga, sem id para a FK). O tecido de cada vaga entra na leitura dos artigos (a fila só com vaga mostra o nome do tecido, não "Tecido sem nome").
  * `montarEntradaMural` ainda confere a coleção (o `organizarMural` inventaria uma faixa "Coleção sem nome" para vaga de fora do filtro) e tolera o `BrutoMural` de cache antigo sem `vagas`.
  * Adesivos (Parte 2, Task 12): `buscarMural` lê `mural_adesivos` das coleções cadastradas do filtro (`.in("colecao_id", ids)`, ordem estável por `criado_em` e `id`: o mais novo fica por cima, paginada) e devolve `MuralAdesivo`
- * (`adesivoDaLinha`: linha torta SOBE). Ficam FORA da `EntradaMural` (`montarEntradaMural` não os toca: a função pura de organização não os usa); `useMuralDados` os devolve ao lado. Referências ainda não existem aqui.
+ * (`adesivoDaLinha`: linha torta SOBE). Ficam FORA da `EntradaMural` (`montarEntradaMural` não os toca: a função pura de organização não os usa); `useMuralDados` os devolve ao lado.
+ * Fotos de referência (Parte 2, Task 12B): `buscarMural` lê `mural_referencias` (as SUBIDAS no Mural, por `criado_em` e `id`) e `mural_referencias_arranjo` (a ordem, as escondidas e o `rev` de cada painel) das coleções cadastradas do filtro,
+ * paginadas, com o erro SUBINDO (sem elas o painel mostraria só as fotos dos cards, calado). Ficam FORA da `EntradaMural` como os adesivos; a única coisa que a entrada leva delas é `colecoesComFotoSolta` (as coleções com foto subida sem
+ * subcoleção: o painel "Sem subcoleção" delas existe mesmo sem peça; D25).
  */
 import { buscarTodas } from "@/lib/buscar-todas";
 import { comRotuloColecaoLista, rotuloColecaoDoModelo } from "@/lib/colecao-rotulo";
@@ -40,7 +43,10 @@ import {
 } from "@/lib/lancamentos-opcoes";
 import { ehReprovado } from "@/lib/reprovado";
 import { artigoTecido1DoEmbed, type ModeloTecidoEmbed } from "@/lib/tecido-principal";
-import { ADESIVO_ALTURA_MAX, ADESIVO_ALTURA_MIN, ADESIVO_LARGURA_MAX, ADESIVO_LARGURA_MIN, CORES_ADESIVO, MAX_TEXTO_ADESIVO, type CorAdesivo, type EntradaMural, type MuralAdesivo, type MuralCard, type MuralColecao, type MuralSubcolecao, type MuralVaga, type OrigemMural } from "./tipos";
+import {
+  ADESIVO_ALTURA_MAX, ADESIVO_ALTURA_MIN, ADESIVO_LARGURA_MAX, ADESIVO_LARGURA_MIN, CORES_ADESIVO, MAX_TEXTO_ADESIVO,
+  type CorAdesivo, type EntradaMural, type MuralAdesivo, type MuralArranjoReferencias, type MuralCard, type MuralColecao, type MuralReferencia, type MuralSubcolecao, type MuralVaga, type OrigemMural,
+} from "./tipos";
 import { pedidoDaLinha, type PedidoTroca } from "./troca";
 
 /**
@@ -65,6 +71,12 @@ export const COLUNAS_VAGA = "id, colecao_id, subcolecao_id, semana, grupo, artig
 
 /** As colunas do adesivo (`mural_adesivos`; migrations 20261231950000 e, para `largura`/`altura`, 20261231990000; `criado_em` é da tabela desde a primeira). O `tenant_id` não é lido: a RLS já isola a loja. */
 export const COLUNAS_ADESIVO = "id, colecao_id, subcolecao_id, x, y, texto, cor, autor_id, autor_nome, rev, largura, altura, criado_em";
+
+/** As colunas da foto de referência subida (`mural_referencias`; migration 20261231950000). O `tenant_id` não é lido: a RLS já isola a loja. */
+export const COLUNAS_REFERENCIA = "id, colecao_id, subcolecao_id, path, enviado_por_nome, criado_em";
+
+/** As colunas do arranjo das fotos de um painel (`mural_referencias_arranjo`; migration 20261231950000). */
+export const COLUNAS_ARRANJO_REFERENCIAS = "colecao_id, subcolecao_id, ordem, escondidas, rev";
 
 /** As colunas da coleção do quadro: o ano (`anos.ano`) e o mês (`meses.ordem`, 1..12) do CADASTRO vêm por embed e só ordenam a faixa quando nenhum lançamento tem data. */
 export const SELECT_COLECOES_MURAL = "id, nome, tipo, anos(ano), meses(ordem)";
@@ -116,6 +128,10 @@ export type BrutoMural = {
   vagas: MuralVaga[];
   /** Os adesivos das coleções cadastradas do filtro (Task 12), do mais antigo ao mais novo (o mais novo fica por cima). Cache antigo pode não ter o campo: quem lê usa `?? []`. */
   adesivos: MuralAdesivo[];
+  /** As fotos de referência SUBIDAS no Mural das coleções cadastradas do filtro (Task 12B), da mais antiga à mais nova. Cache antigo pode não ter o campo: quem lê usa `?? []`. */
+  referencias: MuralReferencia[];
+  /** O arranjo (ordem, escondidas, `rev`) das fotos de cada painel das coleções cadastradas do filtro (Task 12B). Cache antigo pode não ter o campo: quem lê usa `?? []`. */
+  arranjos: MuralArranjoReferencias[];
 };
 
 // ───────────────────────────── utilitários ─────────────────────────────
@@ -173,6 +189,31 @@ function adesivoDaLinha(l: Record<string, unknown>): MuralAdesivo {
   return { id, colecaoId, subcolecaoId: txt(l.subcolecao_id), x, y, texto, cor, autorId: txt(l.autor_id), autorNome: txt(l.autor_nome), rev, largura: larg, altura: alt, criadoEm: txt(l.criado_em) };
 }
 
+/** A linha de `mural_referencias` como `MuralReferencia`. Linha torta (sem id, coleção ou caminho) LANÇA: a foto calada sumiria do painel sem ninguém saber por quê. */
+function referenciaDaLinha(l: Record<string, unknown>): MuralReferencia {
+  const id = txt(l.id);
+  const colecaoId = txt(l.colecao_id);
+  const path = txt(l.path);
+  const criadoEm = txt(l.criado_em);
+  if (!id || !colecaoId || !path || !criadoEm) throw new Error("Foto de referência do Mural ilegível: a linha veio sem id, sem coleção, sem caminho ou sem data.");
+  return { id, colecaoId, subcolecaoId: txt(l.subcolecao_id), path, enviadoPorNome: txt(l.enviado_por_nome), criadoEm };
+}
+
+/** Lista de caminhos do banco (`text[]`): só texto aparado, sem vazios. Que não seja lista (ou tenha item que não é texto) é linha torta: LANÇA. */
+function caminhosDaLinha(v: unknown): string[] {
+  if (v === null || v === undefined) return [];
+  if (!Array.isArray(v) || v.some((x) => typeof x !== "string")) throw new Error("Arranjo das fotos do Mural ilegível: a lista de caminhos veio torta.");
+  return (v as string[]).map((x) => x.trim()).filter((x) => x !== "");
+}
+
+/** A linha de `mural_referencias_arranjo` como `MuralArranjoReferencias`. Linha torta (sem coleção, lista torta ou versão sem sentido) LANÇA: errar o `rev` faria o Salvar sobrescrever a arrumação de outra pessoa. */
+function arranjoDaLinha(l: Record<string, unknown>): MuralArranjoReferencias {
+  const colecaoId = txt(l.colecao_id);
+  const rev = typeof l.rev === "number" || (typeof l.rev === "string" && l.rev.trim() !== "") ? Number(l.rev) : Number.NaN;
+  if (!colecaoId || !Number.isInteger(rev) || rev < 1) throw new Error("Arranjo das fotos do Mural ilegível: a linha veio sem coleção ou com versão sem sentido.");
+  return { colecaoId, subcolecaoId: txt(l.subcolecao_id), ordem: caminhosDaLinha(l.ordem), escondidas: caminhosDaLinha(l.escondidas), rev };
+}
+
 // ───────────────────────────── leitura ─────────────────────────────
 async function buscarLancamentos(cliente: ClienteMural): Promise<LancamentoOpcao[]> {
   const { data, error } = await cliente.from("lancamento_opcoes").select("id, numero, nome").order("numero");
@@ -196,11 +237,11 @@ export async function buscarMural(cliente: ClienteMural, filtro: FiltroMural): P
   const ids = unicos(filtro.colecaoIds);
   const textos = unicos(filtro.textos);
   if (ids.length === 0 && textos.length === 0) {
-    return { colecoes: [], textos: [], subcolecoes: [], semanasSoltas: [], modelos: [], artigos: [], lancamentos: [], pedidos: [], resultados: [], vagas: [], adesivos: [] };
+    return { colecoes: [], textos: [], subcolecoes: [], semanasSoltas: [], modelos: [], artigos: [], lancamentos: [], pedidos: [], resultados: [], vagas: [], adesivos: [], referencias: [], arranjos: [] };
   }
   const vazio = <T>(): Promise<T[]> => Promise.resolve([]);   // lista vazia PEDIDA (filtro sem ids/textos), nunca resposta de consulta que falhou
 
-  const [colecoes, subcolecoes, semanasSoltas, modelosPorId, modelosSoTexto, lancamentos, linhasPedidos, linhasResultados, linhasVagas, linhasAdesivos] = await Promise.all([
+  const [colecoes, subcolecoes, semanasSoltas, modelosPorId, modelosSoTexto, lancamentos, linhasPedidos, linhasResultados, linhasVagas, linhasAdesivos, linhasReferencias, linhasArranjos] = await Promise.all([
     ids.length === 0 ? vazio<LinhaColecaoMural>()
       : paginada<LinhaColecaoMural>(() => cliente.from("colecoes").select(SELECT_COLECOES_MURAL).in("id", ids).order("nome").order("id")),
     ids.length === 0 ? vazio<LinhaSubcolecaoMural>()
@@ -226,9 +267,16 @@ export async function buscarMural(cliente: ClienteMural, filtro: FiltroMural): P
     // os adesivos das coleções cadastradas, do mais antigo ao mais novo (a ordem do DOM é a de quem fica por cima)
     ids.length === 0 ? vazio<Record<string, unknown>>()
       : paginada<Record<string, unknown>>(() => cliente.from("mural_adesivos").select(COLUNAS_ADESIVO).in("colecao_id", ids).order("criado_em").order("id")),
+    // as fotos de referência subidas e o arranjo de cada painel (Task 12B), das coleções cadastradas: a ordem das subidas é a da criação
+    ids.length === 0 ? vazio<Record<string, unknown>>()
+      : paginada<Record<string, unknown>>(() => cliente.from("mural_referencias").select(COLUNAS_REFERENCIA).in("colecao_id", ids).order("criado_em").order("id")),
+    ids.length === 0 ? vazio<Record<string, unknown>>()
+      : paginada<Record<string, unknown>>(() => cliente.from("mural_referencias_arranjo").select(COLUNAS_ARRANJO_REFERENCIAS).in("colecao_id", ids).order("colecao_id").order("id")),
   ]);
   const vagas = linhasVagas.map(vagaDaLinha);
   const adesivos = linhasAdesivos.map(adesivoDaLinha);
+  const referencias = linhasReferencias.map(referenciaDaLinha);
+  const arranjos = linhasArranjos.map(arranjoDaLinha);
 
   // Coleção só em texto: o filtro é pelo RÓTULO (texto aparado), no cliente — nunca `.in("colecao", …)` no banco.
   const escolhidos = new Set(textos);
@@ -237,7 +285,7 @@ export async function buscarMural(cliente: ClienteMural, filtro: FiltroMural): P
 
   // os tecidos usados pelas peças (Tecido 1) e pelas vagas
   const artigos = await buscarArtigos(cliente, unicos([...modelos.map((m) => artigoTecido1DoEmbed(m.modelo_tecidos)), ...vagas.map((v) => v.artigoId)]).sort());
-  return { colecoes, textos, subcolecoes, semanasSoltas, modelos, artigos, lancamentos, pedidos: linhasPedidos.map(pedidoDaLinha), resultados: linhasResultados.map(pedidoDaLinha), vagas, adesivos };
+  return { colecoes, textos, subcolecoes, semanasSoltas, modelos, artigos, lancamentos, pedidos: linhasPedidos.map(pedidoDaLinha), resultados: linhasResultados.map(pedidoDaLinha), vagas, adesivos, referencias, arranjos };
 }
 
 /**
@@ -368,5 +416,8 @@ export function montarEntradaMural(bruto: BrutoMural, mostrarReprovados: boolean
   const colecaoIdsDoFiltro = new Set(colecoes.map((c) => c.id).filter((id): id is string => id !== null));
   const vagas = (bruto.vagas ?? []).filter((v) => colecaoIdsDoFiltro.has(v.colecaoId));
 
-  return { colecoes, subcolecoes, cards, vagas, artigos, lancamentos: bruto.lancamentos, mostrarReprovados };
+  // as coleções com foto SUBIDA sem subcoleção (D25): o painel "Sem subcoleção" delas existe mesmo sem peça (`?? []` = cache de antes das fotos de referência)
+  const colecoesComFotoSolta = [...new Set((bruto.referencias ?? []).filter((r) => r.subcolecaoId === null && colecaoIdsDoFiltro.has(r.colecaoId)).map((r) => r.colecaoId))].sort();
+
+  return { colecoes, subcolecoes, cards, vagas, artigos, lancamentos: bruto.lancamentos, mostrarReprovados, colecoesComFotoSolta };
 }

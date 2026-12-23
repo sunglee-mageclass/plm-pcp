@@ -55,8 +55,23 @@ describe("mensagemMural — adesivos, fotos de referência e aparência", () => 
     for (const e of ["mural_adesivo", "mural_referencias", "mural_aparencia"]) {
       expect(SQL).toContain(`RAISE EXCEPTION 'conflito_versao: ${e}' USING ERRCODE = 'P0409'`);
       const t = mensagemErro(erro("P0409", `conflito_versao: ${e}`));
-      expect(t, e).toMatch(/Outra pessoa salvou/);
+      // as fotos de referência (Task 12B) têm texto próprio: a janela é refeita do estado novo; os outros usam o P0409 genérico
+      expect(t, e).toMatch(e === "mural_referencias" ? /Outra pessoa arrumou as fotos deste painel/ : /Outra pessoa salvou/);
     }
+  });
+
+  it("as fotos de referência (Task 12B): os 6 textos novos do brief, e o código do banco certo (um P0001 não ganha o texto do P0409, nem o contrário)", () => {
+    expect(mensagemErro(erro("P0409", "conflito_versao: mural_referencias"))).toBe("Outra pessoa arrumou as fotos deste painel agora há pouco. A janela foi atualizada: confira e salve de novo.");
+    expect(mensagemErro(erro("P0001", "mural_path_invalido"))).toBe("Não foi possível gravar a foto enviada. Envie de novo.");
+    expect(mensagemErro(erro("P0001", "mural_referencias_limite"))).toBe("Fotos demais neste painel.");
+    expect(mensagemErro(erro("P0002", "nao_encontrado: mural_referencia"))).toBe("Esta foto não existe mais (outra pessoa pode tê-la excluído). Atualize o Mural.");
+    // os 2 erros do próprio envio (sem código do banco): `Error("mural_foto_invalida")` e `Error("mural_foto_grande")`
+    expect(mensagemErro(new Error("mural_foto_invalida"))).toBe("Não foi possível usar esta foto. Envie JPG, PNG ou WebP.");
+    expect(mensagemErro(new Error("mural_foto_grande"))).toBe("Foto grande demais (máximo de 8 MB depois de reduzida).");
+    expect(mensagemMural("P0001", "conflito_versao: mural_referencias")).toBeNull();
+    expect(mensagemMural("P0409", "mural_path_invalido")).toBeNull();
+    expect(mensagemMural("P0409", "conflito_versao: mural_adesivo")).toBeNull();   // o dos adesivos segue no texto genérico
+    expect(mensagemMural("", "mural_foto_invalida_outra")).toBeNull();
   });
 
   it("`mural_desativado` (o `_down` neutro) tem texto; código de outro código do banco não ganha texto do Mural", () => {

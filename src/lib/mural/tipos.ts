@@ -85,9 +85,26 @@ export type MuralAdesivo = {
   criadoEm: string | null;
 };
 
+/**
+ * Uma foto de referência SUBIDA no Mural (Task 12B; `mural_referencias`: só as subidas, a foto de card nunca ganha linha). `subcolecaoId` nulo = a coleção sem subcoleção (o painel "Sem subcoleção"; também a de uma subcoleção
+ * apagada no OTB: `SET NULL`). `path` = o arquivo no bucket `modelos` (`<loja>/mural/<coleção>/<uuid>-<nome>.<ext>`). `enviadoPorNome` pode ser nulo (usuário apagado). `criadoEm` = texto como o banco manda: a ordem das subidas.
+ */
+export type MuralReferencia = { id: string; colecaoId: string; subcolecaoId: string | null; path: string; enviadoPorNome: string | null; criadoEm: string };
+
+/**
+ * O arranjo das fotos de UM painel (`mural_referencias_arranjo`; uma linha por coleção + subcoleção): `ordem` = os caminhos na ordem escolhida, `escondidas` = os caminhos das fotos DE CARD escondidas do Mural, `rev` = a versão
+ * otimista (o Salvar manda a que viu; `P0409` se outra pessoa salvou no meio). Painel sem linha = ninguém arrumou ainda (`rev` 0 ao gravar a 1ª vez).
+ */
+export type MuralArranjoReferencias = { colecaoId: string; subcolecaoId: string | null; ordem: string[]; escondidas: string[]; rev: number };
+
 export type EntradaMural = {
   colecoes: MuralColecao[]; subcolecoes: MuralSubcolecao[]; cards: MuralCard[]; vagas: MuralVaga[];
   artigos: Record<string, string>; lancamentos: LancamentoOpcao[]; mostrarReprovados: boolean;
+  /**
+   * Os ids das coleções com foto de referência SUBIDA e sem subcoleção (Task 12B, D25): o painel "Sem subcoleção" delas existe mesmo sem card, vaga ou lançamento solto lá (a foto subida não pode sumir da tela).
+   * Opcional: quem monta a entrada sem fotos subidas (testes, cache de antes) não manda.
+   */
+  colecoesComFotoSolta?: string[];
 };
 
 export type FilaMural = {

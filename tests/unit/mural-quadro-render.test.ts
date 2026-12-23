@@ -45,7 +45,8 @@ vi.mock("@/hooks/useActiveTenantId", () => ({
 vi.mock("@tanstack/react-router", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@tanstack/react-router")>();
   const { createElement: h } = await import("react");
-  return { ...actual, Link: (p: { to?: string; children?: unknown }) => h("a", { href: p.to }, p.children as never) };
+  // `useBlocker`: a janela das fotos de referência (Task 12B) usa o guarda de "alterações não salvas"; aqui não há roteador e, em modal, o guarda age só no fechar
+  return { ...actual, Link: (p: { to?: string; children?: unknown }) => h("a", { href: p.to }, p.children as never), useBlocker: () => ({ status: "idle" }) };
 });
 
 // `IntersectionObserver` falso: `modo = "imediato"` marca tudo como perto na hora; "manual" guarda os observados até o teste disparar.
@@ -74,6 +75,7 @@ const dispararPerto = (el: Element) => { for (const i of io.instancias) if (i.al
 const { MuralPage } = await import("@/components/mural/MuralPage");
 const { MuralPeca } = await import("@/components/mural/MuralPeca");
 const { referenciasDoPainel, colunasDaGrade, gradeDasReferencias } = await import("@/components/mural/MuralReferencias");
+const { ReadOnlyScope } = await import("@/components/RequirePermission");
 
 // ───────────────────────── fixtures ─────────────────────────
 const COLECAO: MuralColecao = { chave: "id:c1", id: "c1", nome: "FALL 27", tipo: "poder_venda", semanasSoltas: [], datasSoltas: {}, anoMesCadastro: null };
@@ -121,7 +123,7 @@ beforeEach(() => {
   m.assinadas.length = 0; m.chamadasDados.length = 0; m.pref.gravacoes.length = 0; m.pref.chamadas.length = 0;
   m.pref.valor = ["id:c1"];
   Object.assign(m.colecoes, { opcoes: [COLECAO], carregando: false, erro: false, tentarDeNovo: () => {} });
-  Object.assign(m.dados, { faixas: [], entrada: null, carregando: false, erro: false, tentarDeNovo: () => {} });
+  Object.assign(m.dados, { faixas: [], entrada: null, carregando: false, erro: false, tentarDeNovo: () => {}, referencias: [], arranjos: [] });
 });
 afterEach(() => {
   act(() => { root?.unmount(); });
@@ -896,5 +898,149 @@ describe("Mural — coleção nova entre as opções não derruba o quadro (7d, 
     expect(container!.querySelector("button[data-mural-peca]")).toBe(peca); // a mesma peça no DOM (nada foi refeito do zero)
     expect(container!.querySelector('[data-testid="mural-quadro"]')).toBe(quadro);
     expect(caixa().getAttribute("data-tela-cheia")).toBe("true");
+  });
+});
+
+// ───────────────────────── Task 12B: as fotos de referência do painel (as dos cards + as subidas no Mural, na ordem do arranjo) e a janela ─────────────────────────
+describe("Mural — fotos de referência do painel: subidas, ordem, escondidas e a janela (Task 12B)", () => {
+  const X1 = "loja/mural/c1/x1.webp";
+  const subida = (id: string, over: Record<string, unknown> = {}) => ({ id, colecaoId: "c1", subcolecaoId: "s1", path: `loja/mural/c1/${id}.webp`, enviadoPorNome: "Maria", criadoEm: "2027-01-01T10:00:00+00:00", ...over });
+  const arranjo = (over: Record<string, unknown> = {}) => ({ colecaoId: "c1", subcolecaoId: "s1", ordem: [] as string[], escondidas: [] as string[], rev: 2, ...over });
+  const cardComFotos = (...fotos: string[]) => card({ fotosReferencia: fotos });
+  const painelDe = (nome: string) => Array.from(container!.querySelectorAll<HTMLElement>('[data-mural-tipo="painel"]')).find((a) => a.querySelector("h3")?.textContent === nome)!;
+  const areaDe = (nome: string) => painelDe(nome).querySelector<HTMLElement>("[data-mural-referencias]")!;
+  const caminhos = (a: HTMLElement) => Array.from(a.querySelectorAll("figure")).map((f) => f.getAttribute("data-mural-referencia"));
+  const janela = () => document.querySelector<HTMLElement>("[data-mural-referencias-dialog]");
+
+  it("as subidas entram na área (cards primeiro, depois as subidas por data) e a grade conta só as que aparecem", () => {
+    carregou(entrada([cardComFotos("loja/r1.jpg", "loja/r2.jpg")]));
+    Object.assign(m.dados, { referencias: [subida("x2", { criadoEm: "2027-01-02T10:00:00+00:00" }), subida("x1")], arranjos: [] });
+    pagina();
+    const a = areaDe("Fall 1");
+    expect(caminhos(a)).toEqual(["loja/r1.jpg", "loja/r2.jpg", X1, "loja/mural/c1/x2.webp"]);
+    expect(a.querySelector(`[data-mural-referencia='${X1}']`)!.getAttribute("title")).toBe("subida por Maria");
+    expect(a.getAttribute("style")).toMatch(/repeat\(2,/);   // 4 fotos = 2 colunas (a mesma regra de antes: `gradeDasReferencias(4)`)
+  });
+
+  it("o arranjo manda na ordem (as duas fontes misturadas) e a foto escondida do card some da área, e a grade conta só as visíveis", () => {
+    carregou(entrada([cardComFotos("loja/r1.jpg", "loja/r2.jpg", "loja/r3.jpg")]));
+    Object.assign(m.dados, { referencias: [subida("x1")], arranjos: [arranjo({ ordem: [X1, "loja/r3.jpg", "loja/r1.jpg"], escondidas: ["loja/r2.jpg"] })] });
+    pagina();
+    const a = areaDe("Fall 1");
+    expect(caminhos(a)).toEqual([X1, "loja/r3.jpg", "loja/r1.jpg"]);   // r2 escondida: não aparece
+    expect(a.querySelector("[data-mural-referencia='loja/r2.jpg']")).toBeNull();
+    const estilo = a.getAttribute("style") ?? "";
+    expect(/repeat\((\d+),/.exec(estilo)![1]).toBe("2");   // 3 fotos visíveis (e não 4): 2 colunas de 6rem
+    expect(/grid-auto-rows:\s*([\d.]+)rem/.exec(estilo)![1]).toBe("6");
+    expect(a.querySelectorAll("figure")).toHaveLength(3);
+  });
+
+  it("o painel Sem subcoleção e o painel de OUTRA subcoleção têm cada um o seu arranjo e as suas subidas", () => {
+    carregou(entrada([cardComFotos("loja/r1.jpg"), card({ id: "k8", ref: "8000", subcolecao: null, fotosReferencia: ["loja/s1.jpg"] })]));
+    Object.assign(m.dados, {
+      referencias: [subida("x1"), subida("y1", { subcolecaoId: null })],
+      arranjos: [arranjo({ ordem: [X1, "loja/r1.jpg"] }), arranjo({ subcolecaoId: null, ordem: ["loja/mural/c1/y1.webp", "loja/s1.jpg"] })],
+    });
+    pagina();
+    expect(caminhos(areaDe("Fall 1"))).toEqual([X1, "loja/r1.jpg"]);
+    expect(caminhos(areaDe("Sem subcoleção"))).toEqual(["loja/mural/c1/y1.webp", "loja/s1.jpg"]);
+  });
+
+  it("foto subida sem subcoleção faz o painel Sem subcoleção existir mesmo sem peça nenhuma", () => {
+    carregou(entrada([], { colecoesComFotoSolta: ["c1"] }));
+    Object.assign(m.dados, { referencias: [subida("y1", { subcolecaoId: null })], arranjos: [] });
+    pagina();
+    expect(caminhos(areaDe("Sem subcoleção"))).toEqual(["loja/mural/c1/y1.webp"]);
+  });
+
+  it("painel de subcoleção NÃO cadastrada mostra só as fotos dos cards (sem arranjo nem subidas, que ele não tem)", () => {
+    carregou(entrada([card(), card({ id: "k2", ref: "2000", subcolecao: "Outra", fotosReferencia: ["loja/o1.jpg", "loja/o2.jpg"] })]));
+    Object.assign(m.dados, { referencias: [subida("x1")], arranjos: [arranjo({ ordem: ["loja/o2.jpg", "loja/o1.jpg"], escondidas: ["loja/o1.jpg"] })] });
+    pagina();
+    expect(caminhos(areaDe("Outra"))).toEqual(["loja/o1.jpg", "loja/o2.jpg"]);   // a ordem dos cards, nenhuma escondida
+  });
+
+  it("coleção só em TEXTO: só as fotos dos cards (sem id não há onde gravar)", () => {
+    const c = card({ id: "kt", colecaoChave: "txt:Verão antigo", subcolecao: "Praia", fotosReferencia: ["loja/t1.jpg", "loja/t2.jpg"] });
+    carregou(entrada([c], { colecoes: [COLECAO_TXT], subcolecoes: [] }));
+    Object.assign(m.dados, { referencias: [subida("x1")], arranjos: [arranjo({ escondidas: ["loja/t1.jpg"] })] });
+    pagina();
+    expect(caminhos(areaDe("Praia"))).toEqual(["loja/t1.jpg", "loja/t2.jpg"]);
+  });
+
+  it("a área é um botão (com o nome do painel); clicar abre a janela do painel, com as fotos na ordem e o botão da origem certa", () => {
+    carregou(entrada([cardComFotos("loja/r1.jpg")]));
+    Object.assign(m.dados, { referencias: [subida("x1")], arranjos: [arranjo({ ordem: [X1, "loja/r1.jpg"] })] });
+    pagina();
+    const a = areaDe("Fall 1");
+    expect(a.getAttribute("role")).toBe("button");
+    expect(a.getAttribute("aria-label")).toBe("Fotos de referência de Fall 1: abrir");
+    expect(janela()).toBeNull();
+    act(() => { a.click(); });
+    expect(janela()).not.toBeNull();
+    expect(janela()!.textContent).toContain("Fotos de referência — Fall 1");
+    expect(Array.from(janela()!.querySelectorAll("[data-mural-ref-celula]")).map((c) => c.getAttribute("data-mural-ref-celula"))).toEqual([X1, "loja/r1.jpg"]);
+    expect(janela()!.querySelector("button[aria-label^='Excluir a foto']")).not.toBeNull();            // a subida se EXCLUI
+    expect(janela()!.querySelector("button[aria-label^='Esconder do Mural']")).not.toBeNull();         // a do card se ESCONDE
+    expect(container!.querySelector("[data-mural-referencias-dialog]")).toBeNull();                       // fica FORA da janela com zoom do quadro (no Portal)
+    // sem mudança, Voltar fecha direto
+    act(() => { Array.from(janela()!.querySelectorAll("button")).find((b) => b.textContent?.trim() === "Voltar")!.click(); });
+    expect(janela()).toBeNull();
+  });
+
+  it("o teclado também abre: Enter na área", () => {
+    carregou(entrada([cardComFotos("loja/r1.jpg")]));
+    pagina();
+    const a = areaDe("Fall 1");
+    expect(a.tabIndex).toBe(0);
+    act(() => { a.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+    expect(janela()).not.toBeNull();
+  });
+
+  it("a área VAZIA também abre a janela (é por ela que se adiciona a primeira foto)", () => {
+    carregou(entrada([card()]));
+    pagina();
+    const a = areaDe("Fall 1");
+    expect(a.querySelectorAll("figure")).toHaveLength(0);
+    expect(a.textContent).toContain("Sem fotos de referência neste painel.");
+    act(() => { a.click(); });
+    expect(janela()).not.toBeNull();
+    expect(janela()!.textContent).toContain("Este painel ainda não tem fotos de referência.");
+    expect(janela()!.querySelector('input[type="file"]')).not.toBeNull();   // quem edita pode adicionar
+  });
+
+  it("painel de subcoleção não cadastrada: a janela abre só para olhar (sem adicionar, sem esconder) e diz por quê", () => {
+    carregou(entrada([card({ id: "k2", ref: "2000", subcolecao: "Outra", fotosReferencia: ["loja/o1.jpg"] })]));
+    pagina();
+    act(() => { areaDe("Outra").click(); });
+    expect(janela()).not.toBeNull();
+    expect(janela()!.querySelector('input[type="file"]')).toBeNull();
+    expect(janela()!.querySelector("button[aria-label^='Esconder']")).toBeNull();
+    expect(janela()!.textContent).toContain("Cadastre a subcoleção na coleção");
+    expect(Array.from(janela()!.querySelectorAll("[data-mural-ref-celula]"))).toHaveLength(1);
+  });
+
+  it("o leitor abre a janela só para olhar: as visíveis, sem arrastar, sem adicionar, sem Salvar", () => {
+    carregou(entrada([cardComFotos("loja/r1.jpg", "loja/r2.jpg")]));
+    Object.assign(m.dados, { referencias: [], arranjos: [arranjo({ escondidas: ["loja/r2.jpg"] })] });
+    montar(createElement(ReadOnlyScope, { value: true }, createElement(MuralPage, { aba: "quadro", onAba: () => {} })));
+    act(() => { areaDe("Fall 1").click(); });
+    expect(janela()).not.toBeNull();
+    expect(janela()!.hasAttribute("data-mural-referencias-leitura")).toBe(true);
+    expect(Array.from(janela()!.querySelectorAll("[data-mural-ref-celula]")).map((c) => c.getAttribute("data-mural-ref-celula"))).toEqual(["loja/r1.jpg"]);
+    expect(janela()!.querySelector('[aria-roledescription="sortable"]')).toBeNull();
+    expect(janela()!.querySelector('input[type="file"]')).toBeNull();
+    expect(Array.from(janela()!.querySelectorAll("button")).some((b) => b.textContent?.trim() === "Salvar")).toBe(false);
+  });
+
+  it("o dado que chega com a janela aberta (outra pessoa subiu uma foto) aparece na janela e na área, sem fechar nada", () => {
+    carregou(entrada([cardComFotos("loja/r1.jpg")]));
+    pagina();
+    act(() => { areaDe("Fall 1").click(); });
+    expect(Array.from(janela()!.querySelectorAll("[data-mural-ref-celula]"))).toHaveLength(1);
+    Object.assign(m.dados, { referencias: [subida("x1")], arranjos: [] });
+    act(() => { root!.render(createElement(QueryClientProvider, { client: qcAtual! }, createElement(MuralPage, { aba: "quadro", onAba: () => {} }))); });
+    expect(Array.from(janela()!.querySelectorAll("[data-mural-ref-celula]")).map((c) => c.getAttribute("data-mural-ref-celula"))).toEqual(["loja/r1.jpg", X1]);
+    expect(caminhos(areaDe("Fall 1"))).toEqual(["loja/r1.jpg", X1]);
   });
 });

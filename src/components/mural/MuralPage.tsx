@@ -151,7 +151,7 @@ function AbaQuadro() {
           {/* as VAGAS (Task 10): o contexto do quadro (quem edita + os 3 cliques) e os diálogos, fora da janela com zoom */}
           <MuralAdesivosHost adesivos={dados.adesivos} podeEditar={podePedir} mostraTodasAsColecoes={todas}>
             <MuralVagasHost entrada={entrada} podeEditar={podePedir}>
-              <MuralQuadro estado={estado} faixas={dados.faixas} mostrarDatas={mostrarDatas} chavePref={chaveVista} onAbrirPeca={abrirPeca} pecas={podePedir ? pecas : undefined} selecionadaId={aberta?.id ?? null} onTentarDeNovo={tentarDeNovo} />
+              <MuralQuadro estado={estado} faixas={dados.faixas} mostrarDatas={mostrarDatas} chavePref={chaveVista} onAbrirPeca={abrirPeca} pecas={podePedir ? pecas : undefined} selecionadaId={aberta?.id ?? null} referencias={dados.referencias} arranjos={dados.arranjos} onTentarDeNovo={tentarDeNovo} />
             </MuralVagasHost>
           </MuralAdesivosHost>
         </MuralTrocaContext.Provider>

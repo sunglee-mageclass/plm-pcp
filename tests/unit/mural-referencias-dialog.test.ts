@@ -1,0 +1,520 @@
+// @vitest-environment happy-dom
+// Mural — Task 12B: a JANELA das fotos de referência de um painel (`MuralReferenciasDialog`), desenhada de verdade (react-dom/client + happy-dom). Só o servidor é trocado por espiões: `supabase.rpc` (a RPC `mural_salvar_referencias`),
+// `supabase.storage` (apagar do bucket), `uploadToBucket` (subir) e `comprimirImagem` (o happy-dom não tem canvas); o `useMuralAcoes` é o REAL (a ordem "sobe → RPC → apaga" mora nele).
+// ⚠️ É `.test.ts` (não `.tsx`) e usa `createElement`: o `vitest.config.ts` só coleta `tests/**/*.test.ts` e o projeto NÃO tem `@testing-library`. O arrasto do dnd-kit NÃO é simulado (o happy-dom não tem layout): a ordem
+// por arrasto está coberta em `mural-referencias-ordem.test.ts` (`moverReferencia`); aqui se confere que a alça existe só para quem edita.
+// O happy-dom NÃO propaga `fieldset[disabled]` para `.disabled`: o helper `travado` aplica a regra do navegador (molde: `mural-peca-sheet-leitor.test.ts`).
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { act, createElement, type ReactElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { TEXTO_MURAL_FOTO_INVALIDA, TEXTO_MURAL_REFERENCIAS_CONFLITO } from "@/lib/erro-mensagem";
+import type { MuralArranjoReferencias, MuralReferencia } from "@/lib/mural/tipos";
+
+(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+
+const m = vi.hoisted(() => ({
+  /** Tudo o que tocou o servidor, na ordem em que tocou ("upload", "rpc", "remove"). */
+  ordem: [] as string[],
+  rpc: vi.fn(),
+  remove: vi.fn(),
+  upload: vi.fn(),
+  assinadas: [] as Array<[string | null | undefined, string | undefined]>,
+  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
+}));
+
+vi.mock("sonner", () => ({ toast: m.toast }));
+// o guarda de "alterações não salvas" usa `useBlocker` (roteador): aqui não há roteador, e em modal o guarda age só no fechar
+vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<typeof import("@tanstack/react-router")>()), useBlocker: () => ({ status: "idle" }) }));
+vi.mock("@/hooks/useSignedUrl", () => ({
+  useSignedUrl: (path: string | null | undefined, bucket?: string) => {
+    m.assinadas.push([path, bucket]);
+    return path ? `https://assinada/${bucket}/${path}` : null;
+  },
+}));
+vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ user: { id: "u1" }, canView: () => true, canEdit: () => true, session: null, loading: false }) }));
+vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc: m.rpc, storage: { from: () => ({ remove: m.remove }) } } }));
+vi.mock("@/lib/storage-tenant", async (orig) => ({ ...(await orig<typeof import("@/lib/storage-tenant")>()), uploadToBucket: m.upload }));
+// o happy-dom não tem canvas: a "redução" vira um arquivo WebP com o mesmo conteúdo
+vi.mock("@/lib/comprimir-imagem", async (orig) => ({
+  ...(await orig<typeof import("@/lib/comprimir-imagem")>()),
+  comprimirImagem: async (f: File) => new File([f], `${f.name.replace(/\.[^.]+$/, "")}.webp`, { type: "image/webp" }),
+}));
+
+// `IntersectionObserver` falso: marca tudo como perto na hora (o do happy-dom nunca dispara).
+class IOFalso {
+  cb: (e: unknown[]) => void;
+  constructor(cb: (e: unknown[]) => void) { this.cb = cb; }
+  observe(el: Element) { this.cb([{ target: el, isIntersecting: true }]); }
+  unobserve() {}
+  disconnect() {}
+  takeRecords() { return []; }
+}
+
+const { MuralReferenciasDialog } = await import("@/components/mural/MuralReferenciasDialog");
+const { MuralFotosLigadasContext, MuralRaizContext } = await import("@/components/mural/MuralFoto");
+const { ReadOnlyScope } = await import("@/components/RequirePermission");
+
+// ───────────────────────── fixtures ─────────────────────────
+const C1 = "loja/c1.jpg", C2 = "loja/c2.jpg", M1 = "loja/mural/col-1/u1.webp";
+const SUBIDA: MuralReferencia = { id: "r1", colecaoId: "col-1", subcolecaoId: "sub-1", path: M1, enviadoPorNome: "Maria", criadoEm: "2027-01-01T10:00:00+00:00" };
+const arranjo = (rev: number, ordem: string[], escondidas: string[] = []): MuralArranjoReferencias => ({ colecaoId: "col-1", subcolecaoId: "sub-1", ordem, escondidas, rev });
+const onFechar = vi.fn();
+/** Os dados de um painel de coleção cadastrada: 2 fotos de card (REF 1234 e 1235) e 1 subida por Maria, na ordem gravada (rev 3). Arrays NOVOS a cada chamada, como o quadro os passa. */
+const props = (over: Record<string, unknown> = {}) => ({
+  titulo: "Fotos de referência — Fall 1", colecaoId: "col-1", subcolecaoId: "sub-1", editavel: true,
+  doCard: [{ path: C1, ref: "1234" }, { path: C2, ref: "1235" }], doMural: [{ ...SUBIDA }], arranjo: arranjo(3, [C1, C2, M1]), onFechar, ...over,
+});
+
+// ───────────────────────── harness ─────────────────────────
+let root: Root | null = null;
+let container: HTMLElement | null = null;
+let qc: QueryClient;
+const janela = (p: Record<string, unknown>, leitor = false) => createElement(ReadOnlyScope, { value: leitor }, createElement(MuralReferenciasDialog, p as never));
+const desenhar = (el: ReactElement) => act(() => { root!.render(createElement(QueryClientProvider, { client: qc }, el)); });
+function montar(el: ReactElement) {
+  container = document.createElement("div");
+  document.body.appendChild(container);
+  root = createRoot(container);
+  qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  desenhar(el);
+}
+const esperar = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+const clicar = (el: HTMLElement | null) => { expect(el).not.toBeNull(); act(() => { el!.click(); }); };
+const clicarEEsperar = async (el: HTMLElement | null) => { expect(el).not.toBeNull(); await act(async () => { el!.click(); }); await esperar(); };
+
+const dialogo = () => document.querySelector<HTMLElement>("[data-mural-referencias-dialog]");
+const alerta = () => document.querySelector<HTMLElement>('[role="alertdialog"]');
+const todasAsCelulas = () => Array.from(dialogo()!.querySelectorAll<HTMLElement>("[data-mural-ref-celula]"));
+/** As chaves das fotos da GRADE principal (as das seções "Escondidas" e "A excluir" têm prefixo). */
+const grade = () => todasAsCelulas().map((c) => c.dataset.muralRefCelula!).filter((k) => !k.startsWith("escondida:") && !k.startsWith("excluir:"));
+const secao = (nome: string) => dialogo()!.querySelector<HTMLElement>(`section[aria-label="${nome}"]`);
+const porTexto = (seletor: string, texto: string) => Array.from(dialogo()!.querySelectorAll<HTMLElement>(seletor)).find((e) => (e.textContent ?? "").trim() === texto) ?? null;
+const porRotulo = (inicio: string) => Array.from(dialogo()!.querySelectorAll<HTMLElement>("button")).find((e) => (e.getAttribute("aria-label") ?? "").startsWith(inicio)) ?? null;
+const salvar = () => porTexto("button", "Salvar");
+const voltar = () => porTexto("button, [role=\"button\"]", "Voltar");
+const travado = (el: Element) => /^(BUTTON|INPUT|SELECT|TEXTAREA)$/.test(el.tagName) && ((el as HTMLButtonElement).disabled === true || el.closest("fieldset[disabled]") !== null);
+const nomeDe = (el: Element) => el.getAttribute("aria-label") ?? (el.textContent ?? "").trim();
+const habilitados = (): string[] => [
+  ...Array.from(dialogo()!.querySelectorAll("button, input, select, textarea")).filter((e) => !travado(e)),
+  ...Array.from(dialogo()!.querySelectorAll('[role="button"]:not([aria-disabled="true"])')),
+].map(nomeDe);
+const arquivo = (nome: string, tipo = "image/png") => new File([new Uint8Array(10)], nome, { type: tipo });
+/** Escolhe arquivos como o seletor do navegador faz (o `files` do happy-dom não se preenche à mão). */
+function escolher(...arquivos: File[]) {
+  const entrada = dialogo()!.querySelector<HTMLInputElement>('input[type="file"]')!;
+  Object.defineProperty(entrada, "files", { value: arquivos, configurable: true });
+  act(() => { entrada.dispatchEvent(new Event("change", { bubbles: true })); });
+}
+const seguirComOs = (nomes: string[]) => nomes.map((n) => `loja/mural/col-1/${n}`);
+
+let previas = 0;
+const criadas: string[] = [];
+const revogadas: string[] = [];
+const urlOriginal = { criar: URL.createObjectURL, revogar: URL.revokeObjectURL };
+
+beforeEach(() => {
+  (globalThis as any).IntersectionObserver = IOFalso;
+  m.ordem.length = 0; m.assinadas.length = 0; criadas.length = 0; revogadas.length = 0; previas = 0;
+  for (const f of [m.rpc, m.remove, m.upload, onFechar, ...Object.values(m.toast)]) f.mockReset();
+  let n = 0;
+  m.upload.mockImplementation(async (_bucket: string, prefixo: string, file: File) => { m.ordem.push("upload"); return `loja/${prefixo}/u${++n}-${file.name}`; });
+  m.rpc.mockImplementation(async () => { m.ordem.push("rpc"); return { data: { rev: 4, removidos: [], adicionados: [] }, error: null }; });
+  m.remove.mockImplementation(async () => { m.ordem.push("remove"); return { error: null }; });
+  URL.createObjectURL = ((_: Blob) => { const u = `blob:previa-${++previas}`; criadas.push(u); return u; }) as typeof URL.createObjectURL;
+  URL.revokeObjectURL = ((u: string) => { revogadas.push(u); }) as typeof URL.revokeObjectURL;
+});
+afterEach(() => {
+  act(() => { root?.unmount(); });
+  container?.remove();
+  root = null; container = null;
+  document.body.innerHTML = "";
+  URL.createObjectURL = urlOriginal.criar; URL.revokeObjectURL = urlOriginal.revogar;
+});
+
+describe("a janela de quem edita", () => {
+  it("mostra o título, as fotos na ordem gravada (cada uma dizendo de onde veio), a alça, os botões certos de cada origem e o Salvar desligado", () => {
+    montar(janela(props()));
+    expect(dialogo()!.textContent).toContain("Fotos de referência — Fall 1");
+    expect(grade()).toEqual([C1, C2, M1]);
+    expect(todasAsCelulas().map((c) => c.title)).toEqual(["do card REF 1234", "do card REF 1235", "subida por Maria"]);
+    expect(dialogo()!.querySelectorAll('[aria-roledescription="sortable"]')).toHaveLength(3);
+    // foto de card só se ESCONDE (o card continua com ela); foto subida só se EXCLUI
+    expect(Array.from(dialogo()!.querySelectorAll("button")).map((b) => b.getAttribute("aria-label")).filter(Boolean)).toEqual(expect.arrayContaining([
+      "Esconder do Mural a foto do card REF 1234", "Esconder do Mural a foto do card REF 1235", "Excluir a foto subida por Maria",
+    ]));
+    expect(dialogo()!.querySelectorAll("button[aria-label^='Esconder do Mural']")).toHaveLength(2);
+    expect(dialogo()!.querySelectorAll("button[aria-label^='Excluir a foto']")).toHaveLength(1);
+    expect(dialogo()!.querySelector('input[type="file"]')).not.toBeNull();
+    expect(secao("Fotos escondidas")).toBeNull();
+    expect(secao("Fotos a excluir")).toBeNull();
+    expect(salvar()!.hasAttribute("disabled")).toBe(true);
+    expect(dialogo()!.textContent).not.toContain("alterações não salvas");
+    expect(m.rpc).not.toHaveBeenCalled();
+  });
+
+  it("sem arranjo nenhum: os cards primeiro, depois as subidas (rev 0)", () => {
+    montar(janela(props({ arranjo: null })));
+    expect(grade()).toEqual([C1, C2, M1]);
+  });
+
+  it("a ordem gravada vale (as duas fontes misturadas); foto de card escondida vai para a seção Escondidas, não para a grade", () => {
+    montar(janela(props({ arranjo: arranjo(5, [M1, C2], [C1]) })));
+    expect(grade()).toEqual([M1, C2]);
+    expect(secao("Fotos escondidas")!.textContent).toContain("Escondidas (1)");
+    expect(todasAsCelulas().map((c) => c.dataset.muralRefCelula)).toContain(`escondida:${C1}`);
+  });
+
+  it("Esconder e Mostrar de novo só mexem no rascunho: nenhuma chamada ao servidor", () => {
+    montar(janela(props()));
+    clicar(porRotulo("Esconder do Mural a foto do card REF 1234"));
+    expect(grade()).toEqual([C2, M1]);
+    expect(secao("Fotos escondidas")!.textContent).toContain("Escondidas (1)");
+    expect(dialogo()!.textContent).toContain("alterações não salvas");
+    expect(salvar()!.hasAttribute("disabled")).toBe(false);
+
+    clicar(porRotulo("Mostrar de novo a foto do card REF 1234"));
+    expect(grade()).toEqual([C2, M1, C1]);   // volta para o FIM
+    expect(secao("Fotos escondidas")).toBeNull();
+    expect(m.rpc).not.toHaveBeenCalled();
+    expect(m.upload).not.toHaveBeenCalled();
+    expect(m.remove).not.toHaveBeenCalled();
+  });
+
+  it("Excluir foto (só nas subidas) marca para excluir e mostra em 'A excluir ao salvar'; Desfazer devolve; nada vai ao servidor", () => {
+    montar(janela(props()));
+    clicar(porRotulo("Excluir a foto subida por Maria"));
+    expect(grade()).toEqual([C1, C2]);
+    expect(secao("Fotos a excluir")!.textContent).toContain("A excluir ao salvar (1)");
+    expect(salvar()!.hasAttribute("disabled")).toBe(false);
+
+    clicar(porRotulo("Desfazer a exclusão da foto subida por Maria"));
+    expect(grade()).toEqual([C1, C2, M1]);
+    expect(secao("Fotos a excluir")).toBeNull();
+    expect(salvar()!.hasAttribute("disabled")).toBe(true);   // voltou ao que era: nada a salvar
+    expect(m.rpc).not.toHaveBeenCalled();
+    expect(m.remove).not.toHaveBeenCalled();
+  });
+
+  it("dado igual com arrays novos (o quadro redesenha) NÃO desfaz o rascunho", () => {
+    montar(janela(props()));
+    clicar(porRotulo("Esconder do Mural a foto do card REF 1234"));
+    desenhar(janela(props()));
+    expect(grade()).toEqual([C2, M1]);
+    expect(secao("Fotos escondidas")).not.toBeNull();
+  });
+
+  it("sem mudança no rascunho, o dado novo do servidor (outra pessoa arrumou) refaz a janela; com mudança, o rascunho fica", () => {
+    montar(janela(props()));
+    desenhar(janela(props({ arranjo: arranjo(4, [M1, C1, C2]) })));
+    expect(grade()).toEqual([M1, C1, C2]);
+
+    clicar(porRotulo("Esconder do Mural a foto do card REF 1234"));
+    expect(grade()).toEqual([M1, C2]);
+    desenhar(janela(props({ arranjo: arranjo(5, [C2, C1, M1]) })));
+    expect(grade()).toEqual([M1, C2]);   // o rascunho com mudança não é pisado: o servidor responde P0409 no Salvar
+  });
+});
+
+describe("adicionar fotos (prévia local, nada sobe antes do Salvar)", () => {
+  it("escolher arquivos põe as fotos novas no fim, com prévia local; Tirar a revoga; nada vai ao servidor", () => {
+    montar(janela(props()));
+    escolher(arquivo("a.png"), arquivo("b.jpg", "image/jpeg"));
+    expect(grade()).toEqual([C1, C2, M1, "nova:1", "nova:2"]);
+    expect(criadas).toEqual(["blob:previa-1", "blob:previa-2"]);
+    expect(dialogo()!.querySelector('img[src="blob:previa-1"]')).not.toBeNull();
+    expect(dialogo()!.querySelector('img[src="blob:previa-2"]')).not.toBeNull();
+    expect(salvar()!.hasAttribute("disabled")).toBe(false);
+
+    clicar(porRotulo("Tirar a foto nova a.png"));
+    expect(grade()).toEqual([C1, C2, M1, "nova:2"]);
+    expect(revogadas).toEqual(["blob:previa-1"]);
+    expect(m.upload).not.toHaveBeenCalled();
+    expect(m.rpc).not.toHaveBeenCalled();
+  });
+
+  it("as prévias que sobram são revogadas quando a janela fecha (desmonta)", () => {
+    montar(janela(props()));
+    escolher(arquivo("a.png"), arquivo("b.png"));
+    expect(revogadas).toEqual([]);
+    act(() => { root!.unmount(); });
+    root = null;
+    expect(revogadas.sort()).toEqual(["blob:previa-1", "blob:previa-2"]);
+  });
+
+  it("arquivo que não é imagem (PDF) é recusado com aviso; as imagens do mesmo lote entram", () => {
+    montar(janela(props()));
+    escolher(arquivo("ficha.pdf", "application/pdf"));
+    expect(grade()).toEqual([C1, C2, M1]);
+    expect(m.toast.error).toHaveBeenCalledWith(TEXTO_MURAL_FOTO_INVALIDA, expect.anything());
+
+    m.toast.error.mockClear();
+    escolher(arquivo("ficha.pdf", "application/pdf"), arquivo("ok.png"));
+    expect(grade()).toEqual([C1, C2, M1, "nova:1"]);
+    expect(m.toast.error).toHaveBeenCalledWith(TEXTO_MURAL_FOTO_INVALIDA, expect.anything());
+  });
+
+  it("no máximo 50 fotos novas por Salvar: as demais ficam de fora, com aviso", () => {
+    montar(janela(props()));
+    escolher(...Array.from({ length: 51 }, (_, i) => arquivo(`f${i}.png`)));
+    expect(grade().filter((k) => k.startsWith("nova:"))).toHaveLength(50);
+    expect(m.toast.warning).toHaveBeenCalledWith(expect.stringMatching(/No máximo 50 fotos novas/), expect.anything());
+    expect(dialogo()!.textContent).toContain("Limite de 50 fotos novas por vez");
+    expect(porTexto("button", "Adicionar fotos")!.hasAttribute("disabled")).toBe(true);
+  });
+});
+
+describe("Salvar", () => {
+  it("sobe as novas ANTES, manda UMA RPC com tudo (e o rev que a janela viu) e só então apaga do bucket o que o servidor removeu; sucesso avisa e fecha", async () => {
+    montar(janela(props()));
+    qc.setQueryData(["mural-dados", "k"], { referencias: [{ ...SUBIDA }], arranjos: [arranjo(3, [C1, C2, M1])], adesivos: [] });
+    escolher(arquivo("nova.png"));
+    clicar(porRotulo("Esconder do Mural a foto do card REF 1235"));
+    clicar(porRotulo("Excluir a foto subida por Maria"));
+    const NOVA = "loja/mural/col-1/u1-nova.webp";
+    m.rpc.mockImplementationOnce(async () => { m.ordem.push("rpc"); return { data: { rev: 4, removidos: [M1], adicionados: [NOVA] }, error: null }; });
+
+    await clicarEEsperar(salvar());
+
+    expect(m.ordem).toEqual(["upload", "rpc", "remove"]);
+    expect(m.upload).toHaveBeenCalledWith("modelos", "mural/col-1", expect.objectContaining({ name: "nova.webp", type: "image/webp" }));
+    expect(m.rpc).toHaveBeenCalledTimes(1);
+    expect(m.rpc).toHaveBeenCalledWith("mural_salvar_referencias", {
+      _colecao_id: "col-1", _subcolecao_id: "sub-1", _ordem: [C1, NOVA], _escondidas: [C2], _adicionar: [NOVA], _remover: ["r1"], _rev_base: 3,
+    });
+    expect(m.remove).toHaveBeenCalledWith([M1]);
+    expect(m.toast.success).toHaveBeenCalledWith("Fotos de referência salvas.");
+    expect(onFechar).toHaveBeenCalledTimes(1);
+    // o resultado entra no cache antes da releitura (senão abrir a janela de novo mandaria o rev velho: P0409 falso)
+    const c = qc.getQueryData<{ referencias: MuralReferencia[]; arranjos: MuralArranjoReferencias[] }>(["mural-dados", "k"])!;
+    expect(c.arranjos).toEqual([{ colecaoId: "col-1", subcolecaoId: "sub-1", ordem: [C1, NOVA], escondidas: [C2], rev: 4 }]);
+    expect(c.referencias).toEqual([]);
+  });
+
+  it("sem fotos novas nem exclusões não sobe nem apaga nada: só a RPC (ordem e escondidas)", async () => {
+    montar(janela(props()));
+    clicar(porRotulo("Esconder do Mural a foto do card REF 1234"));
+    await clicarEEsperar(salvar());
+    expect(m.ordem).toEqual(["rpc"]);
+    expect(m.rpc).toHaveBeenCalledWith("mural_salvar_referencias", {
+      _colecao_id: "col-1", _subcolecao_id: "sub-1", _ordem: [C2, M1], _escondidas: [C1], _adicionar: [], _remover: [], _rev_base: 3,
+    });
+    expect(m.upload).not.toHaveBeenCalled();
+    expect(m.remove).not.toHaveBeenCalled();
+    expect(onFechar).toHaveBeenCalledTimes(1);
+  });
+
+  it("o painel Sem subcoleção manda _subcolecao_id nulo; sem arranjo o rev de base é 0", async () => {
+    montar(janela(props({ subcolecaoId: null, arranjo: null, doMural: [] })));
+    clicar(porRotulo("Esconder do Mural a foto do card REF 1234"));
+    await clicarEEsperar(salvar());
+    expect(m.rpc.mock.calls[0][1]).toMatchObject({ _colecao_id: "col-1", _subcolecao_id: null, _rev_base: 0 });
+  });
+
+  it("a RPC recusa: apaga do bucket o que subiu nesta tentativa, a janela fica ABERTA e o rascunho (com a foto nova) fica", async () => {
+    montar(janela(props()));
+    escolher(arquivo("nova.png"));
+    m.rpc.mockImplementationOnce(async () => { m.ordem.push("rpc"); return { data: null, error: { code: "P0001", message: "mural_referencias_limite" } }; });
+
+    await clicarEEsperar(salvar());
+
+    expect(m.ordem).toEqual(["upload", "rpc", "remove"]);
+    expect(m.remove).toHaveBeenCalledWith(["loja/mural/col-1/u1-nova.webp"]);
+    expect(m.toast.error).toHaveBeenCalledWith(expect.stringMatching(/Fotos demais neste painel/), expect.anything());
+    expect(onFechar).not.toHaveBeenCalled();
+    expect(dialogo()).not.toBeNull();
+    expect(grade()).toEqual([C1, C2, M1, "nova:1"]);
+    expect(salvar()!.hasAttribute("disabled")).toBe(false);
+  });
+
+  it("um upload que falha no meio: apaga os que já tinham subido e NÃO chama a RPC", async () => {
+    montar(janela(props()));
+    escolher(arquivo("a.png"), arquivo("b.png"));
+    let n = 0;
+    m.upload.mockImplementation(async (_b: string, prefixo: string, file: File) => {
+      if (++n === 2) throw new Error("Failed to fetch");
+      m.ordem.push("upload");
+      return `loja/${prefixo}/u${n}-${file.name}`;
+    });
+
+    await clicarEEsperar(salvar());
+
+    expect(m.rpc).not.toHaveBeenCalled();
+    expect(m.remove).toHaveBeenCalledWith(["loja/mural/col-1/u1-a.webp"]);
+    expect(onFechar).not.toHaveBeenCalled();
+    expect(grade()).toEqual([C1, C2, M1, "nova:1", "nova:2"]);
+  });
+
+  it("queda de conexão DEPOIS de a RPC ser enviada: NÃO apaga o que subiu (a resposta pode ter se perdido depois de gravar)", async () => {
+    montar(janela(props()));
+    escolher(arquivo("nova.png"));
+    m.rpc.mockImplementationOnce(async () => { m.ordem.push("rpc"); throw new Error("Failed to fetch"); });
+
+    await clicarEEsperar(salvar());
+
+    expect(m.upload).toHaveBeenCalledTimes(1);
+    expect(m.remove).not.toHaveBeenCalled();
+    expect(m.toast.error).toHaveBeenCalled();
+    expect(onFechar).not.toHaveBeenCalled();
+    expect(grade()).toEqual([C1, C2, M1, "nova:1"]);
+  });
+
+  it("foto subida pelo Mural que o servidor não achou mais (P0002): avisa, refaz do estado novo e MANTÉM as fotos novas", async () => {
+    montar(janela(props()));
+    escolher(arquivo("nova.png"));
+    clicar(porRotulo("Excluir a foto subida por Maria"));
+    m.rpc.mockImplementationOnce(async () => { m.ordem.push("rpc"); return { data: null, error: { code: "P0002", message: "nao_encontrado: mural_referencia" } }; });
+
+    await clicarEEsperar(salvar());
+    expect(m.toast.error).toHaveBeenCalledWith(expect.stringMatching(/Esta foto não existe mais/), expect.anything());
+    expect(onFechar).not.toHaveBeenCalled();
+
+    // o quadro relê: a foto subida já não existe, o arranjo é outro
+    desenhar(janela(props({ doMural: [], arranjo: arranjo(4, [C2, C1]) })));
+    expect(grade()).toEqual([C2, C1, "nova:1"]);
+    expect(secao("Fotos a excluir")).toBeNull();
+  });
+});
+
+describe("conflito de versão (P0409): o servidor muda o arranjo no meio", () => {
+  const conflito = { data: null, error: { code: "P0409", message: "conflito_versao: mural_referencias" } };
+  /** O que o servidor tem DEPOIS de outra pessoa arrumar o painel (rev 4): outra ordem. */
+  const estadoNovo = () => props({ arranjo: arranjo(4, [M1, C2, C1]) });
+
+  it("o estado novo chega DEPOIS do erro (a releitura vem da gravação): refaz do estado novo, mantém a foto nova e salva com o rev 4", async () => {
+    montar(janela(props()));
+    escolher(arquivo("nova.png"));
+    clicar(porRotulo("Esconder do Mural a foto do card REF 1235"));
+    m.rpc.mockImplementationOnce(async () => { m.ordem.push("rpc"); return conflito; });
+
+    await clicarEEsperar(salvar());
+    expect(m.toast.error).toHaveBeenCalledWith(TEXTO_MURAL_REFERENCIAS_CONFLITO, expect.anything());
+    expect(m.remove).toHaveBeenCalledWith(["loja/mural/col-1/u1-nova.webp"]);   // o que subiu nesta tentativa não fica órfão
+    expect(onFechar).not.toHaveBeenCalled();
+    expect(grade()).toEqual([C1, M1, "nova:1"]);                                 // ainda o rascunho de antes (o estado novo não chegou)
+
+    desenhar(janela(estadoNovo()));                                              // a releitura chega
+    expect(grade()).toEqual([M1, C2, C1, "nova:1"]);                             // do estado novo + a foto nova; o "esconder" velho foi descartado
+    expect(secao("Fotos escondidas")).toBeNull();
+    expect(salvar()!.hasAttribute("disabled")).toBe(false);
+
+    await clicarEEsperar(salvar());
+    expect(m.upload).toHaveBeenCalledTimes(2);                                   // a foto nova sobe de novo (o arquivo continua na memória)
+    expect(m.rpc.mock.calls[1][1]).toMatchObject({ _rev_base: 4, _ordem: [M1, C2, C1, "loja/mural/col-1/u2-nova.webp"], _escondidas: [], _remover: [] });
+    expect(onFechar).toHaveBeenCalledTimes(1);
+  });
+
+  it("o estado novo chega ANTES do erro (o realtime vem na frente): refaz na hora do erro, mantém a foto nova e salva com o rev 4", async () => {
+    montar(janela(props()));
+    escolher(arquivo("nova.png"));
+    clicar(porRotulo("Esconder do Mural a foto do card REF 1235"));
+    let responder!: (v: unknown) => void;
+    m.rpc.mockImplementationOnce(() => new Promise((r) => { m.ordem.push("rpc"); responder = r; }));
+
+    await clicarEEsperar(salvar());                                              // a RPC está no ar
+    desenhar(janela(estadoNovo()));                                              // o estado novo chega com a RPC ainda pendente
+    expect(grade()).toEqual([C1, M1, "nova:1"]);                                 // o rascunho com mudança não é pisado
+
+    await act(async () => { responder(conflito); });
+    await esperar();
+    expect(m.toast.error).toHaveBeenCalledWith(TEXTO_MURAL_REFERENCIAS_CONFLITO, expect.anything());
+    expect(grade()).toEqual([M1, C2, C1, "nova:1"]);                             // refeito já no erro
+    expect(onFechar).not.toHaveBeenCalled();
+
+    await clicarEEsperar(salvar());
+    expect(m.rpc.mock.calls[1][1]).toMatchObject({ _rev_base: 4, _ordem: [M1, C2, C1, "loja/mural/col-1/u2-nova.webp"] });
+    expect(onFechar).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("fechar com alterações", () => {
+  it("sem mudança, Voltar fecha direto (sem pergunta)", () => {
+    montar(janela(props()));
+    clicar(voltar());
+    expect(alerta()).toBeNull();
+    expect(onFechar).toHaveBeenCalledTimes(1);
+  });
+
+  it("com mudança, Voltar pergunta 'Descartar alterações?'; Continuar editando mantém tudo; Descartar fecha", async () => {
+    montar(janela(props()));
+    clicar(porRotulo("Esconder do Mural a foto do card REF 1234"));
+    clicar(voltar());
+    expect(alerta()).not.toBeNull();
+    expect(alerta()!.textContent).toContain("Descartar alterações?");
+    expect(onFechar).not.toHaveBeenCalled();
+
+    clicar(Array.from(alerta()!.querySelectorAll<HTMLElement>("button")).find((b) => b.textContent === "Continuar editando") ?? null);
+    expect(alerta()).toBeNull();
+    expect(onFechar).not.toHaveBeenCalled();
+    expect(grade()).toEqual([C2, M1]);
+
+    clicar(voltar());
+    clicar(Array.from(alerta()!.querySelectorAll<HTMLElement>("button")).find((b) => b.textContent === "Descartar") ?? null);
+    await esperar();
+    expect(onFechar).toHaveBeenCalledTimes(1);
+    expect(m.rpc).not.toHaveBeenCalled();
+  });
+});
+
+describe("só para olhar", () => {
+  it("o leitor vê só as fotos visíveis, sem alça, sem Esconder/Excluir/Adicionar, sem input de arquivo, sem Salvar e sem seções; só o × e o Voltar respondem", () => {
+    montar(janela(props({ arranjo: arranjo(5, [M1, C2], [C1]) }), true));
+    expect(grade()).toEqual([M1, C2]);
+    expect(dialogo()!.querySelectorAll('[aria-roledescription="sortable"]')).toHaveLength(0);
+    expect(dialogo()!.querySelector('input[type="file"]')).toBeNull();
+    expect(salvar()).toBeNull();
+    expect(porTexto("button", "Adicionar fotos")).toBeNull();
+    expect(dialogo()!.querySelectorAll("button[aria-label^='Esconder'], button[aria-label^='Excluir']")).toHaveLength(0);
+    expect(secao("Fotos escondidas")).toBeNull();
+    expect(secao("Fotos a excluir")).toBeNull();
+    expect(dialogo()!.textContent).not.toContain("Escondidas");
+    expect(habilitados().sort()).toEqual(["Close", "Voltar"]);
+    expect(voltar()!.getAttribute("role")).toBe("button");
+  });
+
+  it("o leitor fecha pelo Voltar (role=button, não é travado pelo fieldset)", () => {
+    montar(janela(props(), true));
+    expect(travado(voltar()!)).toBe(false);
+    clicar(voltar());
+    expect(onFechar).toHaveBeenCalledTimes(1);
+  });
+
+  it("o leitor com painel vazio vê a frase de vazio", () => {
+    montar(janela(props({ doCard: [], doMural: [], arranjo: null }), true));
+    expect(grade()).toEqual([]);
+    expect(dialogo()!.textContent).toContain("Este painel ainda não tem fotos de referência.");
+  });
+
+  it("quem edita num painel SEM escopo para gravar (subcoleção sem cadastro) vê as fotos e a frase 'Cadastre a subcoleção…', sem Salvar nem Adicionar", () => {
+    montar(janela(props({ editavel: false, doMural: [], arranjo: null })));
+    expect(grade()).toEqual([C1, C2]);
+    expect(dialogo()!.textContent).toContain("Cadastre a subcoleção na coleção para organizar as fotos deste painel.");
+    expect(dialogo()!.querySelector('input[type="file"]')).toBeNull();
+    expect(dialogo()!.querySelectorAll('[aria-roledescription="sortable"]')).toHaveLength(0);
+    expect(salvar()).toBeNull();
+    clicar(voltar());
+    expect(onFechar).toHaveBeenCalledTimes(1);
+  });
+
+  it("coleção só em texto (sem id): só olhar, mesmo para quem edita", () => {
+    montar(janela(props({ colecaoId: null, subcolecaoId: null, editavel: true, doMural: [], arranjo: null })));
+    expect(grade()).toEqual([C1, C2]);
+    expect(dialogo()!.textContent).toContain("Cadastre a subcoleção na coleção");
+    expect(salvar()).toBeNull();
+  });
+
+  it("o leitor NÃO vê a frase de cadastro (ela é de quem poderia editar)", () => {
+    montar(janela(props({ editavel: false }), true));
+    expect(dialogo()!.textContent).not.toContain("Cadastre a subcoleção");
+  });
+});
+
+describe("as fotos da janela carregam mesmo com o quadro afastado", () => {
+  it("abaixo de 35% de zoom (fotos desligadas) e com a raiz do observador do quadro, as fotos DA JANELA são pedidas ao bucket", async () => {
+    montar(createElement(MuralFotosLigadasContext.Provider, { value: false },
+      createElement(MuralRaizContext.Provider, { value: null }, janela(props()))));
+    await esperar();
+    const pedidas = m.assinadas.filter(([p]) => !!p).map(([p, b]) => `${b}:${p}`);
+    expect(pedidas).toEqual(expect.arrayContaining([`modelos:${C1}`, `modelos:${C2}`, `modelos:${M1}`]));
+  });
+});

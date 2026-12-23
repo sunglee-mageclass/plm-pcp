@@ -1,12 +1,15 @@
 import { useMutation, useQueryClient, type UseMutationResult } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { duplicarCardPorId, type DestinoDuplicar } from "@/lib/duplicar-card";
+import { ehFalhaDeConexao } from "@/lib/erro-mensagem";
 import { ncmParaDuplicar } from "@/lib/ncm";
 import type { BrutoMural } from "@/lib/mural/consulta";
+import { montarSalvar, type RascunhoReferencias } from "@/lib/mural/referencias";
+import { apagarFotosDoMural, subirFotoDoMural } from "@/lib/mural/referencias-upload";
 import type { CorAdesivo, MuralAdesivo, MuralVaga } from "@/lib/mural/tipos";
 
 /**
- * Mural — as AÇÕES que gravam: o pedido de troca de lançamento (Parte 3), as VAGAS (Task 10), os ADESIVOS (Task 12) e, depois, as das referências (Task 12B só ACRESCENTA aqui).
+ * Mural — as AÇÕES que gravam: o pedido de troca de lançamento (Parte 3), as VAGAS (Task 10), os ADESIVOS (Task 12) e as FOTOS DE REFERÊNCIA (Task 12B: `salvarReferencias`).
  * Cada ação é uma RPC (`mural_pedir_troca`, `mural_cancelar_troca`, `mural_decidir_troca`, `mural_confirmar_resultado_troca`; `mural_criar_vaga`, `mural_excluir_vaga`, `mural_vaga_virar_card`, `mural_vaga_concluir`: o servidor é a autoridade —
  * permissão, lacre, lançada, Integração, destino igual, a vaga que já foi usada); a tela não grava em tabela. Todas invalidam a leitura do quadro (`["mural-dados"]`: o contorno da peça e o lugar dela) e a lista de pedidos (`["mural-pedidos"]`: a aba Aprovações) — também quando o servidor recusa
  * (a recusa quase sempre quer dizer "o quadro que a pessoa vê está velho"). A releitura NÃO é esperada (o aviso de sucesso não espera o quadro inteiro refazer).
@@ -42,6 +45,13 @@ export type ExcluirAdesivoArgs = { adesivoId: string };
  * arredondadas (o servidor recusa fora de 128–480 e 96–480: `mural_adesivo_invalido: tamanho`). Só o autor ou o administrador. Devolve `{id, rev}`.
  */
 export type RedimensionarAdesivoArgs = { adesivo: MuralAdesivo; largura: number; altura: number };
+/**
+ * Salvar a janela das fotos de referência de UM painel (`mural_salvar_referencias`; Task 12B): `rascunho` = o que a janela montou (ver `RascunhoReferencias`), `arquivos` = o `File` de cada foto nova (chave `nova:<n>` do rascunho), `revBase` =
+ * a versão do arranjo do rascunho (a que a pessoa VIU quando o rascunho foi montado: `arranjo?.rev ?? 0`; nunca a "de agora": o servidor responde P0409 se outra pessoa arrumou o painel no meio). `subcolecaoId` nulo = o painel "Sem subcoleção".
+ */
+export type SalvarReferenciasArgs = { colecaoId: string; subcolecaoId: string | null; revBase: number; rascunho: RascunhoReferencias; arquivos: ReadonlyMap<string, File> };
+/** `rev` = a versão nova do arranjo; `removidos` = os caminhos de arquivo que o servidor tirou de vez (a ação já os apagou do bucket); `ordem`/`escondidas` = o que foi enviado (entram no cache até a releitura). */
+export type ResultadoReferencias = { rev: number; removidos: string[]; ordem: string[]; escondidas: string[] };
 /** `aviso` = `sem_data_no_destino` quando o lançamento de destino não tem data (o card ficou com a dele); senão `null`. */
 export type ResultadoDecisao = { status: string; aviso: string | null };
 
@@ -57,6 +67,7 @@ export function useMuralAcoes(): {
   salvarAdesivo: UseMutationResult<ResultadoAdesivo, unknown, SalvarAdesivoArgs>;
   excluirAdesivo: UseMutationResult<void, unknown, ExcluirAdesivoArgs>;
   redimensionarAdesivo: UseMutationResult<ResultadoAdesivo, unknown, RedimensionarAdesivoArgs>;
+  salvarReferencias: UseMutationResult<ResultadoReferencias, unknown, SalvarReferenciasArgs>;
 } {
   const qc = useQueryClient();
   const invalidar = () => {
@@ -191,7 +202,54 @@ export function useMuralAcoes(): {
     onSettled: invalidarAdesivos,
   });
 
-  return { pedirTroca, cancelarTroca, decidirTroca, confirmarResultado, criarVaga, excluirVaga, virarCard, repetir, salvarAdesivo, excluirAdesivo, redimensionarAdesivo };
+  // FOTOS DE REFERÊNCIA (Task 12B): (1) sobe cada foto nova ao bucket, em série; (2) `mural_salvar_referencias` com tudo de uma vez; (3) deu certo: apaga do bucket o que o servidor tirou de vez (`removidos`, já sem o que entrou de novo).
+  // Falhou em (1) ou (2): apaga o que subiu NESTA tentativa e o erro sobe (quem chama mantém o rascunho). Exceção: falha de CONEXÃO depois de a RPC ter ido embora (a resposta pode ter se perdido DEPOIS de gravar): os arquivos ficam
+  // (um órfão ocupa espaço; uma linha apontando para arquivo apagado mostraria foto quebrada). O resultado bom entra no cache antes da releitura (que não é esperada): sem isso, abrir a janela de novo logo em seguida mandaria o `rev` velho
+  // e o servidor daria um P0409 falso.
+  const salvarReferencias = useMutation<ResultadoReferencias, unknown, SalvarReferenciasArgs>({
+    mutationFn: async (v) => {
+      const subidos: string[] = [];
+      const pathDaNova: Record<string, string> = {};
+      let enviada = false;
+      try {
+        for (const chave of v.rascunho.novas) {
+          const arquivo = v.arquivos.get(chave);
+          if (!arquivo) throw new Error("mural_foto_invalida");
+          const path = await subirFotoDoMural(v.colecaoId, arquivo);
+          subidos.push(path);
+          pathDaNova[chave] = path;
+        }
+        const corpo = montarSalvar(v.rascunho, pathDaNova);
+        enviada = true;
+        const { data, error } = await supabase.rpc("mural_salvar_referencias" as any, {
+          _colecao_id: v.colecaoId, _subcolecao_id: v.subcolecaoId, _ordem: corpo.ordem, _escondidas: corpo.escondidas, _adicionar: corpo.adicionar, _remover: corpo.remover, _rev_base: v.revBase,
+        });
+        if (error) throw error;
+        const r = (data ?? {}) as { rev?: unknown; removidos?: unknown };
+        if (typeof r.rev !== "number" || !Number.isInteger(r.rev)) throw new Error("O servidor respondeu as fotos de um jeito que a tela não entende.");
+        const removidos = Array.isArray(r.removidos) ? r.removidos.filter((x): x is string => typeof x === "string") : [];
+        await apagarFotosDoMural(removidos);
+        return { rev: r.rev, removidos, ordem: corpo.ordem, escondidas: corpo.escondidas };
+      } catch (e) {
+        if (!(enviada && ehFalhaDeConexao(e))) await apagarFotosDoMural(subidos);
+        throw e;
+      }
+    },
+    onSuccess: (r, v) => {
+      qc.setQueriesData<BrutoMural>({ queryKey: ["mural-dados"] }, (antigo) => {
+        if (!antigo || typeof antigo !== "object" || !Array.isArray(antigo.arranjos)) return antigo;
+        const novo = { colecaoId: v.colecaoId, subcolecaoId: v.subcolecaoId, ordem: r.ordem, escondidas: r.escondidas, rev: r.rev };
+        const mesmo = (a: { colecaoId: string; subcolecaoId: string | null }) => a.colecaoId === v.colecaoId && a.subcolecaoId === v.subcolecaoId;
+        const arranjos = antigo.arranjos.some(mesmo) ? antigo.arranjos.map((a) => (mesmo(a) ? novo : a)) : [...antigo.arranjos, novo];
+        const removidas = new Set(v.rascunho.remover);
+        const referencias = Array.isArray(antigo.referencias) ? antigo.referencias.filter((x) => !removidas.has(x.id)) : antigo.referencias;
+        return { ...antigo, arranjos, referencias };
+      });
+    },
+    onSettled: () => { void qc.invalidateQueries({ queryKey: ["mural-dados"] }); },
+  });
+
+  return { pedirTroca, cancelarTroca, decidirTroca, confirmarResultado, criarVaga, excluirVaga, virarCard, repetir, salvarAdesivo, excluirAdesivo, redimensionarAdesivo, salvarReferencias };
 }
 
 // ───────────────────────────── Repetição ─────────────────────────────

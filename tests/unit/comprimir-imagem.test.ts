@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { comprimirImagem, ehImagemComprimivel } from "@/lib/comprimir-imagem";
+import { comprimirImagem, ehImagemComprimivel, nomeParaTipo } from "@/lib/comprimir-imagem";
 
 // Ambiente Vitest = node, SEM createImageBitmap/canvas reais: validamos as BORDAS (tolerância a
 // falha e não-imagem). O caminho feliz (canvas de verdade) roda no navegador do usuário.
@@ -97,5 +97,80 @@ describe("comprimirImagem (devolve o PROPRIO arquivo quando nao produz um novo)"
     expect(out.name).toBe("grande.jpg");
     expect(out.type).toBe("image/jpeg");
     expect(out.size).toBe(40);
+  });
+});
+
+// Fotos de referência do Mural (Task 12B, D26): WebP com reserva em JPEG. O canvas falso devolve o tipo que o teste manda para cada pedido (o navegador sem WebP devolve PNG).
+describe("comprimirImagem: tipo WebP e tipo de reserva", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  /** `document` falso cujo `toBlob` responde, para cada tipo pedido, um blob de `tamanho` bytes com o tipo que `devolve(tipoPedido)` mandar (`""` = o navegador não diz o tipo). */
+  function canvasQueDevolve(devolve: (tipoPedido: string) => string, tamanho = 40) {
+    const toBlob = vi.fn((cb: (b: Blob | null) => void, tipoPedido: string) =>
+      cb(new Blob([new Uint8Array(tamanho)], { type: devolve(tipoPedido) })),
+    );
+    vi.stubGlobal("document", { createElement: () => ({ width: 0, height: 0, getContext: () => ({ drawImage: () => {} }), toBlob }) });
+    vi.stubGlobal("createImageBitmap", async () => ({ width: 100, height: 100, close: () => {} }));
+    return toBlob;
+  }
+
+  it("tipo webp aceito pelo navegador: File .webp, image/webp", async () => {
+    const toBlob = canvasQueDevolve((t) => t);
+    const out = await comprimirImagem(arquivo("grande.png", "image/png", 100), { tipo: "image/webp", tipoReserva: "image/jpeg" });
+    expect(out.name).toBe("grande.webp");
+    expect(out.type).toBe("image/webp");
+    expect(toBlob).toHaveBeenCalledTimes(1);
+    expect(toBlob.mock.calls[0][1]).toBe("image/webp");
+  });
+
+  it("navegador devolve outro tipo (png) e ha tipoReserva: codifica de novo em jpeg e o File sai .jpg, image/jpeg", async () => {
+    const toBlob = canvasQueDevolve((t) => (t === "image/webp" ? "image/png" : t));
+    const out = await comprimirImagem(arquivo("grande.png", "image/png", 100), { tipo: "image/webp", tipoReserva: "image/jpeg" });
+    expect(toBlob).toHaveBeenCalledTimes(2);
+    expect(toBlob.mock.calls.map((c) => c[1])).toEqual(["image/webp", "image/jpeg"]);
+    expect(out.name).toBe("grande.jpg");
+    expect(out.type).toBe("image/jpeg");
+  });
+
+  it("blob.type vazio conta como o tipo pedido: nao refaz a codificacao", async () => {
+    const toBlob = canvasQueDevolve(() => "");
+    const out = await comprimirImagem(arquivo("grande.png", "image/png", 100), { tipo: "image/webp", tipoReserva: "image/jpeg" });
+    expect(toBlob).toHaveBeenCalledTimes(1);
+    expect(out.type).toBe("image/webp");
+    expect(out.name).toBe("grande.webp");
+  });
+
+  it("a 2a codificacao que tambem nao reduz devolve o MESMO File (nunca lanca)", async () => {
+    canvasQueDevolve((t) => (t === "image/webp" ? "image/png" : t), 500);
+    const f = arquivo("pequena.png", "image/png", 100);
+    expect(await comprimirImagem(f, { tipo: "image/webp", tipoReserva: "image/jpeg" })).toBe(f);
+  });
+
+  it("sem tipoReserva nada muda: uma codificacao so e o nome segue o tipo que voltou", async () => {
+    const toBlob = canvasQueDevolve((t) => (t === "image/webp" ? "image/png" : t));
+    const out = await comprimirImagem(arquivo("grande.jpeg", "image/jpeg", 100), { tipo: "image/webp" });
+    expect(toBlob).toHaveBeenCalledTimes(1);
+    expect(out.type).toBe("image/png");
+    expect(out.name).toBe("grande.png");
+    // o padrao (sem opcao nenhuma) segue JPEG: 800 px q0,7, .jpg
+    const jpeg = canvasQueDevolve((t) => t);
+    const padrao = await comprimirImagem(arquivo("foto.png", "image/png", 100));
+    expect(jpeg.mock.calls[0][1]).toBe("image/jpeg");
+    expect(jpeg.mock.calls[0][2]).toBe(0.7);
+    expect(padrao.name).toBe("foto.jpg");
+  });
+});
+
+describe("nomeParaTipo", () => {
+  it("jpeg → .jpg, webp → .webp, png → .png; tipo desconhecido mantem o nome", () => {
+    expect(nomeParaTipo("a.png", "image/jpeg")).toBe("a.jpg");
+    expect(nomeParaTipo("a.b.JPG", "image/webp")).toBe("a.b.webp");
+    expect(nomeParaTipo("a.jpeg", "image/png")).toBe("a.png");
+    expect(nomeParaTipo("a.heic", "image/heic")).toBe("a.heic");
+    expect(nomeParaTipo("a.pdf", "application/pdf")).toBe("a.pdf");
+    expect(nomeParaTipo("semextensao", "image/webp")).toBe("semextensao.webp");
+    expect(nomeParaTipo(".png", "image/jpeg")).toBe("foto.jpg");
   });
 });

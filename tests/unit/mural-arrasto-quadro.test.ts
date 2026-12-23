@@ -28,6 +28,9 @@ vi.mock("@/hooks/useActiveTenantId", () => ({
   useActiveTenant: () => ({ tenantId: "loja-1", resolvido: true, erro: false, tentando: false, tentarDeNovo: () => {} }),
 }));
 
+// a janela das fotos de referência (Task 12B) usa o guarda de "alterações não salvas" (`useBlocker`): aqui não há roteador e, em modal, o guarda age só no fechar
+vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<typeof import("@tanstack/react-router")>()), useBlocker: () => ({ status: "idle" }) }));
+
 // `IntersectionObserver` falso (o do happy-dom nunca dispara)
 class IOFalso {
   observe() {}
@@ -864,5 +867,46 @@ describe("Mural — soltar fora dos blocos: o painel e a faixa também recebem a
     expect(marcados("data-mural-destino")).toBe(0);
     ponteiro(peca(), "pointerup", 160, 130);
     expect(pecas.aoSoltar).not.toHaveBeenCalled();
+  });
+});
+
+describe("Mural — fotos de referência: arrastar a partir da área move o quadro e não abre a janela (Task 12B)", () => {
+  const faixasComFotos = () => organizarMural({ ...ENTRADA, cards: [card({ fotosReferencia: ["loja/r1.jpg"] }), ...ENTRADA.cards.slice(1)] });
+  const area = () => container!.querySelector<HTMLElement>("[data-mural-referencias]")!;
+  const janela = () => document.querySelector("[data-mural-referencias-dialog]");
+
+  it("a área das fotos NÃO é uma peça nem uma alça: não leva data-mural-pega (quem pega o arrasto é o quadro)", () => {
+    montar({ props: { faixas: faixasComFotos() } });
+    expect(area()).not.toBeNull();
+    expect(area().closest("[data-mural-pega]")).toBeNull();
+    expect(area().querySelector("[data-mural-pega]")).toBeNull();
+  });
+
+  it("arrastar a partir da área anda com o quadro; o clique que o navegador manda ao soltar é engolido e a janela NÃO abre", () => {
+    montar({ props: { faixas: faixasComFotos() } });
+    ponteiro(area(), "pointerdown", 100, 100);
+    ponteiro(area(), "pointermove", 160, 130);
+    expect(vista()).toEqual({ zoom: 1, x: 60, y: 30 });
+    ponteiro(area(), "pointerup", 160, 130);
+    clicar(area());
+    expect(janela()).toBeNull();
+    expect(vista()).toEqual({ zoom: 1, x: 60, y: 30 });
+  });
+
+  it("clique simples na área (e tremida de menos de 5 px) abre a janela e não mexe no quadro", () => {
+    montar({ props: { faixas: faixasComFotos() } });
+    ponteiro(area(), "pointerdown", 100, 100);
+    ponteiro(area(), "pointerup", 100, 100);
+    clicar(area());
+    expect(janela()).not.toBeNull();
+    act(() => { Array.from(janela()!.querySelectorAll("button")).find((b) => b.textContent?.trim() === "Voltar")!.click(); });
+    expect(janela()).toBeNull();
+
+    ponteiro(area(), "pointerdown", 100, 100);
+    ponteiro(area(), "pointermove", 102, 101);
+    ponteiro(area(), "pointerup", 102, 101);
+    clicar(area());
+    expect(janela()).not.toBeNull();
+    expect(vista()).toEqual({ zoom: 1, x: 0, y: 0 });
   });
 });

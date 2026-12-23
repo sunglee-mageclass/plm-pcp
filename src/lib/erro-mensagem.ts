@@ -636,7 +636,7 @@ export const TEXTOS_NAO_ENCONTRADO: Record<string, string> = {
   mural_pedido: "Este pedido de troca não existe mais. Atualize o Mural.",
   // [Mural, adesivos e fotos de referência; migration 20261231950000] `mural_excluir_adesivo`/`mural_salvar_adesivo` (adesivo apagado por outra pessoa ou de outra loja) e `mural_salvar_referencias` (foto subida já removida).
   mural_adesivo: "Este adesivo não existe mais (outra pessoa pode tê-lo apagado). Atualize o Mural.",
-  mural_referencia: "Esta foto de referência não existe mais (outra pessoa pode tê-la removido). Atualize o Mural.",
+  mural_referencia: "Esta foto não existe mais (outra pessoa pode tê-la excluído). Atualize o Mural.",
   // [Mural, vagas; migration 20261231940000] `mural_excluir_vaga`/`mural_vaga_virar_card`/`mural_vaga_concluir`: a vaga sumiu (outra pessoa a usou ou excluiu) ou é de outra loja.
   mural_vaga: "Esta vaga não existe mais (outra pessoa pode tê-la usado). Atualize o Mural.",
 };
@@ -1024,8 +1024,8 @@ export const MENSAGENS_MURAL_P0001: Record<string, string> = {
   mural_cor_invalida: "Escolha uma das cores do adesivo.",
   mural_adesivo_invalido: "Não foi possível colocar o adesivo aí: a coleção ou a subcoleção não existe mais, ou a posição é inválida. Atualize o Mural.",
   mural_referencia_invalida: "Não foi possível salvar as fotos de referência (a coleção ou a subcoleção não existe mais, ou o pedido veio inconsistente). Atualize o Mural e tente de novo.",
-  mural_path_invalido: "Uma das fotos enviadas não é desta coleção ou já estava no Mural. Atualize o Mural e envie de novo.",
-  mural_referencias_limite: "Há fotos demais para salvar de uma vez. Salve em partes menores.",
+  mural_path_invalido: "Não foi possível gravar a foto enviada. Envie de novo.",
+  mural_referencias_limite: "Fotos demais neste painel.",
   mural_aparencia_invalida: "Não foi possível salvar a aparência: a coleção ou a subcoleção não existe mais, ou algum valor é inválido. Atualize o Mural.",
   mural_aparencia_duplicada: "Outra pessoa acabou de definir a aparência deste quadro. Atualize o Mural e tente de novo.",
   mural_referencias_arranjo_duplicado: "Outra pessoa acabou de organizar estas fotos. Atualize o Mural e tente de novo.",
@@ -1044,6 +1044,11 @@ export const MENSAGENS_MURAL_APROVAR: Record<string, string> = {
   mural_troca_destino_invalido: "O lançamento de destino não existe mais. Recuse este pedido.",
 };
 const TEXTO_MURAL_ADESIVO_TAMANHO = "Tamanho fora do limite do adesivo.";
+// Fotos de referência (Task 12B): o P0409 `conflito_versao: mural_referencias` (outra pessoa arrumou o painel: a janela é refeita) e os 2 erros que o PRÓPRIO envio levanta, sem código do banco (`Error("mural_foto_invalida")`: o tipo final não é uma
+// imagem que o navegador mostre; `Error("mural_foto_grande")`: mais de 8 MB mesmo reduzida; ver `referencias-upload.ts`).
+export const TEXTO_MURAL_REFERENCIAS_CONFLITO = "Outra pessoa arrumou as fotos deste painel agora há pouco. A janela foi atualizada: confira e salve de novo.";
+export const TEXTO_MURAL_FOTO_INVALIDA = "Não foi possível usar esta foto. Envie JPG, PNG ou WebP.";
+export const TEXTO_MURAL_FOTO_GRANDE = "Foto grande demais (máximo de 8 MB depois de reduzida).";
 const TEXTO_MURAL_SEM_PERMISSAO_AUTOR = "Só quem criou (ou quem administra a loja) pode fazer isso.";
 const TEXTO_MURAL_PLANO_SEM_PERMISSAO = "Você não pode usar vaga do Plan. Tecido (falta a permissão de editá-lo). Crie o card sem usar vaga do plano.";
 // `mural_vaga_invalida` chega com o MOTIVO depois dos dois pontos (`: artigo`, `: card`…; migration 20261231940000): cada motivo tem a sua frase; motivo novo ou ausente cai na geral.
@@ -1061,6 +1066,9 @@ export const MENSAGENS_MURAL_VAGA_INVALIDA: Record<string, string> = {
 };
 /** `leitor` = quem lê a recusa: `pedir` (padrão: quem pede ou cancela a troca) ou `aprovar` (quem decide o pedido na aba Aprovações: as 5 recusas de `MENSAGENS_MURAL_APROVAR` dizem a saída dele). */
 export function mensagemMural(code: string, msg: string, leitor: "pedir" | "aprovar" = "pedir"): string | null {
+  // as fotos de referência (Task 12B): o conflito de versão tem prefixo `conflito_versao:` (não `mural_`) e os 2 erros do envio da foto não têm código
+  if (code === "P0409") return /^conflito_versao:\s*mural_referencias\b/.test(msg.trim()) ? TEXTO_MURAL_REFERENCIAS_CONFLITO : null;
+  if (code === "") return msg.trim() === "mural_foto_invalida" ? TEXTO_MURAL_FOTO_INVALIDA : msg.trim() === "mural_foto_grande" ? TEXTO_MURAL_FOTO_GRANDE : null;
   const achado = /^(mural_[a-z_]+)\b(?::\s*([a-z_]+))?/.exec(msg.trim());
   const codigo = achado?.[1];
   if (!codigo) return null;

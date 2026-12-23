@@ -5,8 +5,8 @@
  * Regras de decisão que o desenho deixou em aberto (fixadas aqui e nos testes):
  *  - Card → subcoleção: pelo NOME (`modelos.subcolecao` × `colecao_subcolecoes.nome`, com `trim`, texto exato: renomear a subcoleção regrava o texto em todos os
  *    cards — D12 do plano), só dentro da MESMA coleção. Vaga → pela ID.
- *  - Painéis da faixa: cadastradas (por `ordem`) › não cadastradas (nome do card, alfabético) › "Sem subcoleção" (só se tiver peça, vaga ou
- *    lançamento solto: D20).
+ *  - Painéis da faixa: cadastradas (por `ordem`) › não cadastradas (nome do card, alfabético) › "Sem subcoleção" (só se tiver peça, vaga,
+ *    lançamento solto: D20, ou foto de referência subida sem subcoleção: `colecoesComFotoSolta`, D25).
  *  - Blocos: normais (o número em ordem natural) › `fora_da_lista` › `sem_lancamento`. "Fora da lista" só existe onde HÁ uma lista de lançamentos:
  *    · subcoleção CADASTRADA: a lista é `semanas[]` e ela MANDA, mesmo vazia (`semanas: []` ⇒ todo lançamento com peça/vaga sai como `fora_da_lista`;
  *      é dado inconsistente de verdade: a subcoleção não tem lançamento nenhum e a peça aponta para um);
@@ -129,6 +129,8 @@ const ORDEM_TIPO_FILA: Record<FilaMural["tipo"], number> = { tecido: 0, acabado:
 
 export function organizarMural(e: EntradaMural): FaixaMural[] {
   const cards = e.mostrarReprovados ? e.cards : e.cards.filter((c) => !c.reprovado);
+  // coleções com foto de referência SUBIDA e sem subcoleção (Task 12B, D25): o painel "Sem subcoleção" delas existe mesmo vazio de peças
+  const comFotoSolta = new Set(e.colecoesComFotoSolta ?? []);
 
   // ── faixas: as da entrada + as que só existem nos cards/vagas (derivadas, sem cadastro); a ordem final (cronológica) é aplicada no fim da função
   const colecoes = new Map<string, MuralColecao>();
@@ -292,7 +294,7 @@ export function organizarMural(e: EntradaMural): FaixaMural[] {
       ...cadastradas,
       ...[...naoCadastradas.values()].sort((a, b) => cmp(a.nome, b.nome) || cmp(a.chave, b.chave)),
     ];
-    if (semSubcolecao.itens.cards.length > 0 || semSubcolecao.itens.vagas.length > 0 || col.semanasSoltas.length > 0) accs.push(semSubcolecao);
+    if (semSubcolecao.itens.cards.length > 0 || semSubcolecao.itens.vagas.length > 0 || col.semanasSoltas.length > 0 || (col.id !== null && comFotoSolta.has(col.id))) accs.push(semSubcolecao);
 
     return { chave: col.chave, colecaoId: col.id, nome: col.nome, paineis: accs.map(montarPainel) };
   }

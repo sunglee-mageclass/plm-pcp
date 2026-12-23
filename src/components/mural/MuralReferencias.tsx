@@ -1,9 +1,13 @@
-// Mural — as FOTOS DE REFERÊNCIA no topo de cada painel de subcoleção (desenho § 5.4). Nesta parte só as AUTOMÁTICAS: `fotos_referencia` dos cards do painel, sem
-// repetir o mesmo arquivo (só saem tirando do próprio card). As subidas no Mural entram na Parte 2.
+// Mural — as FOTOS DE REFERÊNCIA no topo de cada painel de subcoleção (desenho § 5.4). Vêm de DUAS fontes, já juntadas e ordenadas por `ordenarReferencias` (`@/lib/mural/referencias`): as `fotos_referencia` dos cards do painel
+// (sem repetir o mesmo arquivo) e as SUBIDAS no Mural; só as VISÍVEIS chegam aqui (as escondidas só aparecem na janela). Esta área só DESENHA; quem decide o que mostrar é `MuralPainel`.
 // A área tem ALTURA FIXA (12rem, igual em todo painel). Cada foto é uma célula EM PÉ (largura = 0,75 × altura, proporção 3:4) de tamanho fixo, alinhada à esquerda: ela
 // NUNCA estica com a largura do painel (a sobra fica vazia à direita) e a foto a preenche recortando o centro (`object-cover`). Quantas linhas cabem é de
-// `gradeDasReferencias`: poucas fotos = grandes, muitas = pequenas; a área nunca cresce nem rola. Sem legenda: "do card REF X" fica no `title` (passar o mouse) e no `alt`.
+// `gradeDasReferencias`: poucas fotos = grandes, muitas = pequenas; a área nunca cresce nem rola. Sem legenda: "do card REF X" / "subida por <nome>" fica no `title` (passar o mouse) e no `alt`.
+// ABRIR A JANELA (Task 12B): a área INTEIRA (com ou sem foto) é um `BotaoNavegacao` (`div role="button"`: o leitor também abre e olha; um `<button>` morreria sob a trava de leitura). Arrastar começando aqui move a VISTA (a área NÃO leva
+// `data-mural-pega`) e o clique do fim do arrasto é engolido pelo `useVistaQuadro`, então só o clique de verdade abre. Sem `onAbrir` (o quadro solto) a área é só um desenho.
 import { MuralFoto } from "@/components/mural/MuralFoto";
+import { BotaoNavegacao } from "@/components/shared/leitura-navegavel";
+import type { FotoReferencia } from "@/lib/mural/referencias";
 import type { MuralCard } from "@/lib/mural/tipos";
 
 export type ReferenciaDoPainel = { path: string; ref: string | null };
@@ -61,29 +65,38 @@ export function gradeDasReferencias(n: number, alturaRem: number = ALTURA_DA_ARE
 /** Medida em rem para o estilo, sem ruído de ponto flutuante (`2.4 × 0.75` dá `1.7999999999999998`). */
 const rem = (n: number) => `${Math.round(n * 10_000) / 10_000}rem`;
 
-export function MuralReferencias({ referencias }: { referencias: readonly ReferenciaDoPainel[] }) {
-  if (referencias.length === 0) {
-    return (
+/** De onde a foto veio, em palavras (o `title` e o `alt` da foto, e a legenda da janela): "do card REF 1234", "do card sem REF", "subida por Maria" (ou "subida no Mural", sem nome). */
+export function seloDaFoto(f: Pick<FotoReferencia, "origem" | "ref" | "enviadoPorNome">): string {
+  if (f.origem === "card") return f.ref ? `do card REF ${f.ref}` : "do card sem REF";
+  return f.enviadoPorNome ? `subida por ${f.enviadoPorNome}` : "subida no Mural";
+}
+
+const FOCO_DA_AREA = "rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+
+export function MuralReferencias({ fotos, onAbrir, nomePainel }: { fotos: readonly FotoReferencia[]; onAbrir?: () => void; nomePainel?: string }) {
+  const rotulo = `Fotos de referência${nomePainel ? ` de ${nomePainel}` : ""}: abrir`;
+  if (fotos.length === 0) {
+    const vazio = (
       <p className={`flex ${ALTURA_DA_AREA} shrink-0 items-center justify-center rounded bg-muted/50 px-2 text-center text-xs text-muted-foreground`}>
-        Sem fotos de referência nos cards desta subcoleção.
+        Sem fotos de referência neste painel.
       </p>
     );
+    return onAbrir
+      ? <BotaoNavegacao data-mural-referencias aria-label={rotulo} onAtivar={onAbrir} className={`block ${FOCO_DA_AREA}`}>{vazio}</BotaoNavegacao>
+      : <div data-mural-referencias>{vazio}</div>;
   }
-  const { colunas, ladoRem } = gradeDasReferencias(referencias.length);
-  return (
-    <div
-      data-mural-referencias
-      className={`grid ${ALTURA_DA_AREA} shrink-0 content-start justify-start`}
-      style={{ gridTemplateColumns: `repeat(${colunas}, ${rem(ladoRem * PROPORCAO_EM_PE)})`, gridAutoRows: rem(ladoRem) }}
-    >
-      {referencias.map((r) => {
-        const selo = r.ref ? `do card REF ${r.ref}` : "do card sem REF";
-        return (
-          <figure key={r.path} data-mural-referencia={r.path} title={selo} className="relative m-0 h-full min-h-0 w-full min-w-0 overflow-hidden rounded bg-muted border-2 border-card">
-            <MuralFoto fonte={r.path} alt={`Foto de referência ${selo}`} rotulo={r.ref} />
-          </figure>
-        );
-      })}
-    </div>
-  );
+  const { colunas, ladoRem } = gradeDasReferencias(fotos.length);
+  const estilo = { gridTemplateColumns: `repeat(${colunas}, ${rem(ladoRem * PROPORCAO_EM_PE)})`, gridAutoRows: rem(ladoRem) };
+  const classe = `grid ${ALTURA_DA_AREA} shrink-0 content-start justify-start`;
+  const figuras = fotos.map((f) => {
+    const selo = seloDaFoto(f);
+    return (
+      <figure key={f.path} data-mural-referencia={f.path} title={selo} className="relative m-0 h-full min-h-0 w-full min-w-0 overflow-hidden rounded bg-muted border-2 border-card">
+        <MuralFoto fonte={f.path} alt={`Foto de referência ${selo}`} rotulo={f.ref} />
+      </figure>
+    );
+  });
+  return onAbrir
+    ? <BotaoNavegacao data-mural-referencias aria-label={rotulo} onAtivar={onAbrir} className={`${classe} ${FOCO_DA_AREA}`} style={estilo}>{figuras}</BotaoNavegacao>
+    : <div data-mural-referencias className={classe} style={estilo}>{figuras}</div>;
 }
