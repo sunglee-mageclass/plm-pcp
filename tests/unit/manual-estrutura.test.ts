@@ -121,4 +121,32 @@ describe("montarEstruturaManual", () => {
     expect(plan!.moduloKey).toBe("criacao");
     expect(plan!.moduloDesligado).toBe(false);
   });
+
+  it("o Mural é uma tela do Manual de quem o vê, em Estilo & Engenharia, com a URL do link extra do menu; quem não vê não a ganha", () => {
+    const base = { modules: resolverModulos(null), isStockOnly: false, criacaoLigada: true };
+    const comTudo = montarEstruturaManual({ ...base, podeVer: veTudo });
+    const tela = comTudo.flatMap((m) => m.telas).find((t) => t.pageKey === "criacao_mural");
+    expect(tela, "tela do Mural").toBeTruthy();
+    expect(tela!.url).toBe("/criacao/mural");
+    expect(tela!.label).toBe("Mural");
+    expect(tela!.moduloKey).toBe("criacao");
+    expect(tela!.moduloLabel).toBe("Estilo & Engenharia");
+    // as 6 opções vêm como seções da tela, mas nenhuma vira tela própria
+    expect(tela!.seroes.map((s) => s.key)).toEqual([
+      "criacao_mural:mover_lancamento",
+      "criacao_mural:aprovar_troca_lancamento",
+      "criacao_mural:vagas",
+      "criacao_mural:adesivos",
+      "criacao_mural:referencias",
+      "criacao_mural:aparencia",
+    ]);
+    expect(pageKeys(comTudo).filter((k) => k.startsWith("criacao_mural:"))).toEqual([]);
+
+    const semMural = montarEstruturaManual({ ...base, podeVer: (k) => k !== "criacao_mural" });
+    expect(pageKeys(semMural)).not.toContain("criacao_mural");
+    expect(pageKeys(semMural)).toContain("criacao_planejamento"); // ver o Planejamento não dá a tela do Mural
+    // as telas que já tinham URL no menu seguem com a mesma
+    const plan = semMural.flatMap((m) => m.telas).find((t) => t.pageKey === "criacao_planejamento");
+    expect(plan!.url).toBe("/criacao/planejamento");
+  });
 });

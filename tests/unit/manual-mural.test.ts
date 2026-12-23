@@ -1,5 +1,5 @@
 // Manual × Mural em Estilo & Engenharia (dez/2026, Task 17). O texto descreve o que a tela FAZ de verdade (conferido no código do Mural): quadro, vagas, adesivos, fotos de referência,
-// aparência das coleções e troca de lançamento. As seções moram em `criacao_planejamento` (o Mural é uma visão do Planejamento: abre em /criacao/mural, logo depois dele no menu).
+// aparência das coleções e troca de lançamento. As seções moram em `criacao_mural` (o Mural é um item PRÓPRIO da tela de permissões desde 23/dez; a tela do Manual aparece para quem vê o Mural, em Estilo & Engenharia, e abre em /criacao/mural).
 // Quem lê o Manual é a equipe de estilo e engenharia: português simples, sem termo de programação e sem palavra marcada por gênero.
 import { describe, it, expect } from "vitest";
 import { conteudoDaTela } from "@/lib/manual/tipos-conteudo";
@@ -8,8 +8,9 @@ import { TEXTO_MURAL_APARENCIA_CONFLITO } from "@/lib/erro-mensagem";
 import { NOME_DA_TABELA_DO_MURAL } from "@/lib/audit-legivel";
 
 const PLAN = "criacao_planejamento";
+const MURAL = "criacao_mural";
 const txt = (pageKey: string) => JSON.stringify(conteudoDaTela(pageKey));
-const secao = (id: string) => conteudoDaTela(PLAN).find((s) => s.id === id);
+const secao = (id: string) => conteudoDaTela(MURAL).find((s) => s.id === id);
 const textoSecao = (id: string) => {
   const s = secao(id);
   expect(s, `seção ${id}`).toBeTruthy();
@@ -18,6 +19,8 @@ const textoSecao = (id: string) => {
 
 /** Nada de termo de programação no texto (a equipe da loja não os conhece). */
 const JARGAO = /gatilho|trigger|RPC|migration|jsonb|deploy|banco de dados|booleano|payload|query|\bAPI\b/i;
+/** A frase do dono, palavra por palavra (23/dez): é o único lugar em que o Manual diz "o administrador da loja" (o papel se chama assim nos avisos da tela). O resto usa "quem administra a loja". */
+const FRASE_DO_DONO = "Só o administrador da loja vê o Mural até dar acesso a cada pessoa.";
 /** Palavras que marcam gênero: o Manual usa "quem", "a pessoa", "a equipe". */
 const GENERO = /\b(o|os|um|aos?|dos?|nos?) (usuário|usuários|estilista|estilistas|designer|designers|criador|criadores|autor|autores|editor|editores|aprovador|aprovadores|administrador|administradores)\b|\b(usuário|estilista|estilistas|administrador|administradores)s?\b|\b(o|um) dono\b/i;
 
@@ -30,21 +33,43 @@ const SECOES = [
   ["mural-troca", "Mural: troca de lançamento"],
 ] as const;
 
-describe("Manual — Mural (criacao_planejamento)", () => {
-  it("tem as 6 seções, com o título certo, depois das seções que o Planejamento já tinha", () => {
-    const ids = conteudoDaTela(PLAN).map((s) => s.id);
-    for (const [id, titulo] of SECOES) {
-      expect(secao(id)?.titulo, id).toBe(titulo);
-      expect(ids.filter((x) => x === id), `${id} uma vez só`).toHaveLength(1);
-    }
-    const primeiroMural = ids.indexOf("mural");
-    expect(primeiroMural).toBeGreaterThan(0);
-    expect(ids.slice(primeiroMural)).toEqual(SECOES.map(([id]) => id));
+describe("Manual — Mural (criacao_mural)", () => {
+  it("as 6 seções moram na chave `criacao_mural`, na ordem, com o título certo; o Planejamento não as tem mais", () => {
+    const ids = conteudoDaTela(MURAL).map((s) => s.id);
+    expect(ids).toEqual(SECOES.map(([id]) => id));
+    for (const [id, titulo] of SECOES) expect(secao(id)?.titulo, id).toBe(titulo);
+    const doPlanejamento = conteudoDaTela(PLAN).map((s) => s.id);
+    expect(doPlanejamento.filter((x) => x.startsWith("mural")), "o Planejamento sem nenhuma seção do Mural").toEqual([]);
+    expect(doPlanejamento.length, "o Planejamento continua com as seções dele").toBeGreaterThan(0);
   });
 
-  it("'Mural': quem administra a loja também aprova, sem a seção (o admin passa pela seção comum)", () => {
+  it("'Mural › quem pode': começa fechado, é item próprio com Ver e Editar, e as 6 opções têm o nome da tela de permissões", () => {
     const t = textoSecao("mural");
-    expect(t).toMatch(/Quem administra a loja também aprova e recusa, sem precisar dessa permissão/);
+    expect(t).toContain(FRASE_DO_DONO);
+    expect(t).toMatch(/item próprio da tela de permissões/);
+    expect(t).toMatch(/Ver e Editar/);
+    for (const opcao of ["Mover card para outro lançamento", "Aprovar troca de lançamento", "Vagas", "Adesivos", "Fotos de referência", "Aparência"]) {
+      expect(t, opcao).toContain(`“${opcao}”`);
+    }
+    expect(t).not.toMatch(/Vê o Mural quem vê o Planejamento/);
+    expect(t).not.toMatch(/Permissões por seção do Planejamento/);
+  });
+
+  it("'Mural › quem pode': pedir e aprovar a troca são duas permissões separadas, e Ver ou Editar o Mural não bastam para pedir", () => {
+    const t = textoSecao("mural");
+    expect(t).toContain("Ver ou editar o Mural não basta para pedir troca: é preciso a permissão “Mover card para outro lançamento”.");
+    expect(t).toContain("Pedir a troca e aprovar a troca são duas permissões separadas.");
+    expect(t).toMatch(/Nenhuma das duas exige poder editar o Planejamento de Produto nem o Desenvolvimento/);
+    expect(t).toMatch(/Quem administra a loja passa por todas as opções, sem precisar recebê-las/);
+  });
+
+  it("'Mural › quem pode': vagas, adesivos, fotos e aparência exigem a opção E editar o Planejamento ou o Desenvolvimento; Duplicar exige Editar do Mural E do Planejamento; a ficha do card exige o Planejamento", () => {
+    const t = textoSecao("mural");
+    expect(t).toContain("também poder editar o Planejamento de Produto ou o Desenvolvimento");
+    expect(t).toContain("Duplicar exige também poder editar o Planejamento de Produto");
+    expect(t).toMatch(/ficha do card[^"]*só para quem tem o Planejamento de Produto/);
+    // o Desenvolvimento NÃO basta para o Duplicar: o texto não pode prometer isso
+    expect(t).not.toMatch(/Duplicar[^.]*ou o Desenvolvimento/);
   });
 
   it("'Mural': o que é, quem vê, edita e aprova, as 2 abas, o celular e a Auditoria", () => {
@@ -66,6 +91,45 @@ describe("Manual — Mural (criacao_planejamento)", () => {
     expect(t).toMatch(/Dev:/);
     expect(t).toMatch(/PL:/);
     expect(t).toMatch(/lacrada/);
+  });
+
+  it("cada área diz, no verbete e na abertura, a opção que ela pede (e a base: Planejamento de Produto ou Desenvolvimento, para as 4 que mexem no conteúdo)", () => {
+    const porArea: Array<[string, string]> = [
+      ["mural-vagas", "Vagas"],
+      ["mural-adesivos", "Adesivos"],
+      ["mural-fotos-referencia", "Fotos de referência"],
+      ["mural-aparencia", "Aparência"],
+    ];
+    for (const [id, opcao] of porArea) {
+      const t = textoSecao(id);
+      expect(t, `${id}: nomeia a opção`).toContain(`“${opcao}”`);
+      expect(t, `${id}: a base`).toContain("também poder editar o Planejamento de Produto ou o Desenvolvimento");
+      const chips = (secao(id)!.campos ?? []).map((c) => c.quando ?? "");
+      expect(chips.some((q) => q.includes(`“${opcao}”`)), `${id}: o "quando" cita a opção`).toBe(true);
+      expect(chips.some((q) => /quem edita/.test(q)), `${id}: sem o "quem edita" antigo`).toBe(false);
+    }
+  });
+
+  it("'Mural: troca de lançamento': pedir pede a opção Mover (sem ela arrastar não faz nada e avisa), aprovar pede a própria opção, e nenhuma das duas pede o Planejamento", () => {
+    const pedir = secao("mural-troca")!.campos!.find((c) => c.campo === "pedir")!;
+    expect(pedir.quando).toBe("quem tem “Mover card para outro lançamento”");
+    const t = textoSecao("mural-troca");
+    expect(t).toMatch(/Sem essa permissão, arrastar a peça não faz nada e a tela mostra um aviso/);
+    expect(t).not.toMatch(/quem edita/);
+    const aprovar = secao("mural-troca")!.campos!.find((c) => c.campo === "aprovacoes")!;
+    expect(aprovar.quando).toBe("quem tem “Aprovar troca de lançamento”");
+    expect(JSON.stringify(aprovar)).toMatch(/se tiver as duas permissões/);
+  });
+
+  it("'Mural: vagas': o Duplicar (vaga de Repetição) exige Editar do Mural e poder editar o Planejamento de Produto; o aviso do botão desligado vem dito", () => {
+    const t = textoSecao("mural-vagas");
+    expect(t).toMatch(/Duplicar[^"]*“Editar” do Mural[^"]*Planejamento de Produto/);
+    expect(t).toMatch(/botão fica desligado, com um aviso/);
+  });
+
+  it("'Mural': a ficha do card abre só com o Planejamento de Produto (sem ele o botão fica desligado, com aviso)", () => {
+    const campo = secao("mural")!.campos!.find((c) => c.campo === "peca")!;
+    expect(JSON.stringify(campo)).toMatch(/Abrir card no Planejamento[^"]*só para quem tem o Planejamento de Produto/);
   });
 
   it("'Mural': a legenda e as cores do contorno batem com a tela", () => {
@@ -133,7 +197,8 @@ describe("Manual — Mural (criacao_planejamento)", () => {
     expect(t).not.toMatch(/Mural: adesivos e fotos de referência/); // o título antigo repetia a seção das fotos
     expect(t).toMatch(/128 a 480 pixels de largura e de 96 a 480 pixels de altura/);
     expect(t).toMatch(/Arrastar e esticar o adesivo[^.]*35% ou mais/);
-    expect(t).toMatch(/Mover, esticar, editar e excluir é só de quem colou o adesivo ou de quem administra a loja/);
+    expect(t).toMatch(/Mover, esticar, editar e excluir é só de quem colou o adesivo \(com a opção “Adesivos”\) ou de quem administra a loja/); // o autor também precisa da opção
+    expect(t).toMatch(/Editar e excluir é para quem colou \(e ainda tem a opção “Adesivos”\) ou para quem administra a loja/);
   });
 
   it("'Mural: fotos de referência': ordenar, esconder do Mural, mostrar de novo, excluir foto subida e só vale no Salvar", () => {
@@ -245,8 +310,10 @@ describe("Manual — Mural (criacao_planejamento)", () => {
     const todo = JSON.stringify(SECOES.map(([id]) => secao(id)));
     expect(todo).not.toMatch(/Aviso Global/i);
     expect(todo).not.toMatch(/Presen[çc]a online/i);
-    expect(txt(PLAN)).not.toMatch(/Aviso Global/i);
-    expect(txt(PLAN)).not.toMatch(/Presen[çc]a online/i);
+    for (const chave of [PLAN, MURAL]) {
+      expect(txt(chave)).not.toMatch(/Aviso Global/i);
+      expect(txt(chave)).not.toMatch(/Presen[çc]a online/i);
+    }
     expect(textoSecao("mural")).toMatch(/setas ao vivo/i);
   });
 
@@ -254,7 +321,8 @@ describe("Manual — Mural (criacao_planejamento)", () => {
     const campo = secao("mural")!.campos?.find((c) => c.campo === "setas-ao-vivo");
     expect(campo, "verbete das setas ao vivo").toBeTruthy();
     const ajuda = JSON.stringify(campo);
-    expect(ajuda).toMatch(/inclusive quem só pode ver o Planejamento/);
+    expect(ajuda).toMatch(/inclusive quem só pode ver o Mural/);
+    expect(ajuda).not.toMatch(/só pode ver o Planejamento/);
     expect(ajuda).toMatch(/filtrou outra coleção/);
     expect(ajuda).toMatch(/fundo, entre as coleções/);
     expect(ajuda).toMatch(/o dedo move o quadro e não mostra seta/);
@@ -266,7 +334,7 @@ describe("Manual — Mural (criacao_planejamento)", () => {
     for (const [id] of SECOES) {
       const t = textoSecao(id);
       expect(t, `${id}: jargão`).not.toMatch(JARGAO);
-      expect(t, `${id}: gênero`).not.toMatch(GENERO);
+      expect(t.split(FRASE_DO_DONO).join(""), `${id}: gênero`).not.toMatch(GENERO);
     }
   });
 

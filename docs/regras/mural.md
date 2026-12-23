@@ -2,13 +2,12 @@
 
 > Leia ao mexer em: `/criacao/mural`, `mural_*` (tabelas e RPCs), `src/lib/mural/`, `useCursoresAoVivo`, `public/fonts/mural/`, as seções "Mural…" do Manual.
 
-NO AR desde o 68º deploy (23/dez, Version ID `928026a4`; volta = 67º `4364e4c4`). Desenho: `docs/superpowers/specs/2026-12-21-mural-estilo-engenharia-design.md`; plano
-e decisões D1–D45: `docs/superpowers/plans/2026-12-21-mural-estilo-engenharia.md`. O cabeçalho de cada migration `20261231940000..991000` é a fonte de guardas e volta.
+NO AR desde o 68º deploy (23/dez, Version ID `928026a4`; volta = 67º `4364e4c4`). Desenho e plano (decisões D1–D45): `docs/superpowers/{specs,plans}/2026-12-21-mural-estilo-engenharia*.md`. O cabeçalho de cada migration `20261231940000..991000` é a fonte de guardas e volta.
 
 - **O que é:** outra VISÃO dos cards do Planejamento: faixa = coleção › painel = subcoleção › bloco = lançamento › peça = card. Abas "Quadro" e "Aprovações".
   Celular (toque + sem hover + lado menor < 600 px) não abre: só computador e tablet.
-- **Quem:** ver e editar = página `criacao_planejamento`. Aprovar troca = seção `criacao_planejamento:aprovar_troca_lancamento`, seção COMUM (o admin da
-  loja concede e aprova; ao contrário de `fechar_lacrado`, que ele não fura). Quem pediu pode aprovar o próprio pedido (a Auditoria grava `mesma_pessoa`).
+- **Quem (992000, 69º, EM CONSTRUÇÃO; no ar vale `criacao_planejamento`):** página `criacao_mural` + 6 opções `soEdicao`; mover ≠ aprovar (sem BASE); vagas, adesivos,
+  fotos e aparência = opção E BASE (editar Planejamento OU Desenvolvimento); nasce FECHADO. Tabela: `modulos-e-papeis.md`. Quem pediu pode aprovar o próprio pedido (`mesma_pessoa` na Auditoria).
 - **7 migrations:** 940 vagas · 950 adesivos, fotos de referência e aparência (e REDEFINE `_auditoria_area`) · 960 pedidos de troca ·
   970 resultado visto/"Confirmar" · 980 ajustes do dono · 990 tamanho do adesivo · 991 Auditoria (REDEFINE `_auditoria_numjson_ok`). Tabelas: `mural_vagas`, `mural_adesivos`, `mural_referencias`,
   `mural_referencias_arranjo`, `mural_aparencia`, `mural_pedidos_troca`. Toda RPC é wrapper + `_core`; só escreve por RPC.
@@ -26,8 +25,7 @@ e decisões D1–D45: `docs/superpowers/plans/2026-12-21-mural-estilo-engenharia
   subcoleção cadastrada, "Sem subcoleção", "Sem lançamento" (tira lançamento e data). Pedido velho compara pelo id da subcoleção (D12) e vira
   `cancelado` se o card mudou por outro caminho (Planejamento, edição em massa, OTB e Importar NÃO pedem aprovação). Comprado: o produto espelho
   acompanha (D19). Travas (cabeçalho da 960000): coleção e subcoleções de destino e origem (`KEY SHARE`, por id) → `modelos FOR UPDATE` → pedido (D13). Novo pedido da mesma pessoa confirma o anterior.
-- **Adesivo:** 5 cores, texto 1–500; tamanho 128–480 × 96–480 (padrão 176×104); só o nome de quem colou; editar/excluir = autor ou admin da loja; quem não pode
-  abre em leitura; nunca se sobrepõem (folga 8 px, `src/lib/mural/sem-sobrepor.ts`); recolher é preferência da pessoa (`user_ui_prefs`), não vai ao banco do adesivo.
+- **Adesivo:** 5 cores, texto 1–500; tamanho 128–480 × 96–480 (padrão 176×104); só o nome de quem colou; editar/excluir = autor ou admin da loja; nunca se sobrepõem (folga 8 px, `src/lib/mural/sem-sobrepor.ts`); recolher é preferência da pessoa (`user_ui_prefs`), não vai ao banco do adesivo.
 - **Fotos de referência (D22–D27):** rascunho até o Salvar; `mural_salvar_referencias` confere `rev` do arranjo (P0409); arranjo por escopo (coleção ou
   subcoleção); WebP 1200 px q0,75 com reserva JPEG (`tipoReserva`). Escondida = só some do Mural; excluir só foto subida. Ordenar: mouse e teclado na foto; dedo só pela alça do canto (a lista rola).
 - **Aparência (D35–D44):** uma linha por alvo (`faixa`/`painel`); cores em PAR (fundo e título); 8 fontes fixas (`outfit figtree playfair cormorant dm_serif
@@ -38,7 +36,7 @@ e decisões D1–D45: `docs/superpowers/plans/2026-12-21-mural-estilo-engenharia
 - **Setas ao vivo** (`MuralCursores` + `useCursoresAoVivo` + `CursoresAoVivo`): seta com o nome de quem está no Mural, ~8×/s, ancorada no painel ou na faixa; some em ~5 s parada ou ao sair. `MuralCursores` é o ÚNICO que chama o hook
   (no `QuadroComZoom` cada seta redesenharia o quadro); só mede e envia com `outros > 0`; mouse e caneta, dedo não; leitor também; fundo entre coleções = sem seta; 1 canal por LOJA; não grava nem audita.
   Teste que monte o quadro: `vi.mock("@/hooks/useCursoresAoVivo", …)` (o real abre canal no Supabase); das setas: `mural-cursores.test.ts`.
-- **Tela cheia:** a legenda é a 1ª linha fixa da caixa (`data-mural-area`), fora do zoom e do arrasto (Task 12L).
+- **Tela cheia:** a legenda é a 1ª linha fixa da caixa (`data-mural-area`), fora do zoom e do arrasto.
 
 ## Impacto cruzado
 
@@ -58,7 +56,7 @@ e decisões D1–D45: `docs/superpowers/plans/2026-12-21-mural-estilo-engenharia
 
 ## Ida e volta
 
-Ordem, LIFO com a 650000, md5 de ANTES/DEPOIS e `_down`+`_down_drop` par a par: `deploys-e-volta.md` › "Deploy do Mural".
+Ordem LIFO com a 650000, md5 e `_down`+`_down_drop` par a par: `deploys-e-volta.md` › "Deploy do Mural". A 992000 sai ANTES: › "Deploy da permissão do Mural".
 
 ## Limites conhecidos
 
@@ -71,4 +69,4 @@ Ordem, LIFO com a 650000, md5 de ANTES/DEPOIS e `_down`+`_down_drop` par a par: 
 ## Testes
 
 `tests/unit/mural-*.test.ts` e `tests/integration/mural-*.test.ts` (as de corrida com `--no-file-parallelism`), `manual-mural.test.ts`,
-`audit-legivel-mural.test.ts`. Mudou regra do Mural: atualize o Manual (`src/lib/manual/conteudo/criacao.ts`, seções "Mural…").
+`audit-legivel-mural.test.ts`. Mudou regra do Mural: atualize o Manual (`manual/conteudo/criacao.ts`, `MURAL`).

@@ -24,7 +24,7 @@ Este arquivo tem só o que vale SEMPRE. As regras de cada tela ficam em `docs/re
 | `/otb`, `/criacao/plan-tecido`, `colecoes`, `plan_tecido*`, Poder de Venda | `otb-plan-tecido.md` + `grade-e1-plano-x-card.md` |
 | Grade do card × plano, sobra, proporção, Replicar, `_e1_*`, `modelo_grades` | `grade-e1-plano-x-card.md` + `lacrado.md` |
 | `/criacao/planejamento`, `/criacao/desenvolvimento`, `PlanejamentoDetail`, `planejamento-detail/`, card, versão, título, fotos, PDF, lupa, histórico | `planejamento-sheet.md` |
-| `/criacao/mural`, `mural_*`, `useCursoresAoVivo`, `CursoresAoVivo.tsx`, `public/fonts/mural/` | `mural.md` + `planejamento-sheet.md` |
+| `/criacao/mural`, `mural_*`, `useCursoresAoVivo`, `CursoresAoVivo.tsx`, `public/fonts/mural/` | `mural.md` + `planejamento-sheet.md` (permissão do Mural, `criacao_mural`: + `modulos-e-papeis.md` + `seguranca.md`) |
 | Etapas do kanban, requisitos, kanban automático, "Reprovado" | `kanban.md` |
 | REF, SKU, "Tamanho em", botões Regerar | `ref-e-sku.md` |
 | Custo, preço, markup, fechar custo/preço, `preco.ts`, `_custo_*`, `/cadastro/markup` | `custo-preco-markup.md` |

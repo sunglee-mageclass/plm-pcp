@@ -100,6 +100,10 @@
     `kanban_*`), **Dashboards** (leitura; gate de dado por `user_can_view` nas RPCs `dashboard_*`), e a **Distribuição por loja**
     (sem página própria desde a F5b: o dialog grava pelo Salvar do Plan. Tecido, portão `criacao_plan_tecido`).
   - **Leitura** em geral (SELECT por RLS de loja/módulo) e as colunas de custo (D1 A acima).
+  - **Mural — NÃO é só na tela: ESCRITA por página/seção E LEITURA por policy no servidor (992000, 69º deploy, EM CONSTRUÇÃO; no 68º os wrappers ainda conferem `criacao_planejamento`):** os 14 wrappers `mural_*` conferem o Ver
+    da página `criacao_mural`, a opção da ação (`criacao_mural:<opção>`, seção `soEdicao`) e, nas 4 áreas que mexem no conteúdo do Planejamento, a BASE (editar Planejamento OU Desenvolvimento); mover e aprovar
+    NÃO exigem a BASE. A LEITURA entra por policy: as 6 `<tabela>_sel` das tabelas `mural_*` exigem `user_can_view('criacao_mural')` (admin da loja e super admin passam; quem não vê lê 0 linhas e não recebe nada pelo Realtime).
+    Começa fechado, sem backfill. Tabela de chaves, decisões e limites aceitos: `modulos-e-papeis.md` › "Mural: permissão PRÓPRIA". Volta e LIFO: `deploys-e-volta.md`.
   ⚠️ Frente nova não deve supor "o servidor confere a página" fora desta lista.
 
 - **Regra operacional (S5 B3): objeto novo em `public` SÓ por migration (`postgres`).** O default ACL do `supabase_admin` (painel

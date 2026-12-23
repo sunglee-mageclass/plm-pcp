@@ -14,7 +14,7 @@ import {
   type ModuleDef,
   type PageDef,
 } from "@/lib/permissions-catalog";
-import { PAGE_URLS } from "@/lib/nav";
+import { LINKS_EXTRAS, PAGE_URLS } from "@/lib/nav";
 
 /** Uma seção (sub-permissão) de uma tela, copiada do `PageDef.sections` do catálogo. */
 export type SecaoEstrutura = { key: string; label: string; hint?: string };
@@ -95,7 +95,8 @@ export function montarEstruturaManual(args: MontarEstruturaArgs): ModuloManual[]
       telas.push({
         pageKey: p.key,
         label: p.label,
-        url: PAGE_URLS[p.key],
+        // O Mural não está em `PAGE_URLS` (senão apareceria 2× no menu): a URL dele vem do link extra do menu.
+        url: PAGE_URLS[p.key] ?? LINKS_EXTRAS.find((l) => l.pageKey === p.key)?.url,
         moduloKey: m.module,
         moduloLabel: m.label,
         descricao: p.description,
