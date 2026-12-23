@@ -876,3 +876,96 @@ describe("linhas do registro sem permissão de custos (Auditoria global, D4: cri
     expect(li).not.toContain("sem permissão para ver valores");
   });
 });
+
+// ───────────────────────── Mural (Task 17, correção 1, I-2): troca de lançamento legível no Histórico do produto ─────────────────────────
+// As linhas da troca (`_audit_acao('editou', 'Mural', 'mural_pedidos_troca', …)`) guardam o CARD como registro e `dados = {de: {Coleção, Subcoleção, Lançamento}, para: {…}, motivo}`: o
+// "de" e o "para" são RETRATOS (objeto chato), não um valor. Sem tratamento, `valLegivel` os resume em "3 item(s)". O Histórico usa o MESMO desdobramento da Auditoria (`paresDaLinha`).
+describe("HistoricoProdutoSheet — troca de lançamento do Mural (retrato legível)", () => {
+  const TROCA = (dados: Record<string, unknown>): EventoHistorico => ({
+    tipo: "audit", entidade: "Mural", acao: "editar", quem: "Bia", quando: "2026-03-14T15:00:00Z", dados: dados as unknown as EventoHistorico["dados"],
+  });
+  const PEDIDO = TROCA({
+    de: { Coleção: "SUMMER 27", Subcoleção: "Vestidos", Lançamento: "3" },
+    para: { Coleção: "SUMMER 27", Subcoleção: "Saias", Lançamento: "5" },
+    motivo: "Atraso do tecido",
+  });
+
+  async function abrirEExpandir(ev: EventoHistorico) {
+    await abrir([ev]);
+    const gatilho = document.body.querySelector('[data-testid="historico-item"] button') as HTMLElement;
+    await act(async () => { gatilho.click(); });
+    return itens()[0];
+  }
+  /** "Rótulo: antes → depois" de cada linha da lista aberta (o antes é o texto riscado) */
+  const linhasDoItem = (li: Element) =>
+    Array.from(li.querySelectorAll("ul li")).map((l) => {
+      const riscado = l.querySelector(".line-through")?.textContent;
+      const rotulo = l.querySelector(".font-medium")?.textContent ?? "";
+      const ultimo = l.lastElementChild?.textContent ?? "";
+      return riscado === undefined ? `${rotulo} ${ultimo}` : `${rotulo} ${riscado} → ${ultimo}`;
+    });
+
+  it("o 'de' e o 'para' viram um campo por chave (antes → depois), no lugar de 'De: 3 item(s)'", async () => {
+    const li = await abrirEExpandir(PEDIDO);
+    const t = li.textContent ?? "";
+    expect(t).not.toMatch(/item\(s\)/);
+    expect(t).not.toMatch(/\bDe:|\bPara:/);
+    expect(linhasDoItem(li)).toEqual([
+      "Coleção: SUMMER 27 → SUMMER 27",
+      "Subcoleção: Vestidos → Saias",
+      "Lançamento: 3 → 5",
+      "Motivo: Atraso do tecido",
+    ]);
+    expect(t).toContain("4 alterações"); // o contador conta o que a lista mostra
+  });
+
+  it("'sem lançamento': o banco tira a chave vazia do retrato — o lado sem a chave sai '—' (nunca some a linha)", async () => {
+    const li = await abrirEExpandir(TROCA({
+      de: { Coleção: "SUMMER 27", Subcoleção: "Vestidos", Lançamento: "1" },
+      para: { Coleção: "SUMMER 27", Subcoleção: "Vestidos" },
+    }));
+    expect(linhasDoItem(li)).toContain("Lançamento: 1 → —");
+  });
+
+  it("valor escondido pelo banco continua escondido: o retrato inteiro vira o aviso, sem desdobrar", async () => {
+    const li = await abrirEExpandir(TROCA({
+      de: { de: null, para: null, oculto: true },
+      para: { de: null, para: null, oculto: true },
+    }));
+    const t = li.textContent ?? "";
+    expect(t.match(/sem permissão para ver valores/g)).toHaveLength(2);
+    expect(t).not.toMatch(/item\(s\)/);
+  });
+
+  it("a linha comum (campo → {de, para}) não muda: nenhum desdobramento, mesmo texto de antes", async () => {
+    const li = await abrirEExpandir({
+      tipo: "audit", entidade: "Modelo", acao: "editar", quem: "Bia", quando: "2026-03-14T15:00:00Z",
+      dados: { nome: { de: "A", para: "B" }, observacoes: "texto solto" } as unknown as EventoHistorico["dados"],
+    });
+    expect(linhasDoItem(li)).toEqual(["Nome: A → B", "Observações: texto solto"]);
+  });
+
+  it("quem NÃO vê custos: o retrato só se desdobra se o espelho local não o esconderia inteiro (falha fechado)", async () => {
+    podeCustos = false;
+    // texto puro: desdobra (como o banco, que esconde por chave)
+    const liTexto = await abrirEExpandir(PEDIDO);
+    expect(linhasDoItem(liTexto)).toContain("Lançamento: 3 → 5");
+    desmontarTudo();
+    // um número dentro do retrato: o espelho esconde o retrato todo, e ele continua escondido (não vira 4 linhas soltas)
+    const liNumero = await abrirEExpandir(TROCA({
+      de: { Coleção: "SUMMER 27", Lançamento: "3", extra: { folga: 2 } },
+      para: { Coleção: "SUMMER 27", Lançamento: "5" },
+    }));
+    const t = liNumero.textContent ?? "";
+    expect(t).toContain("sem permissão para ver valores");
+    expect(t).not.toContain("SUMMER 27");
+    expect(linhasDoItem(liNumero).some((l) => l.startsWith("Lançamento:"))).toBe(false);
+  });
+
+  function desmontarTudo() {
+    for (const r of roots) { act(() => { r.root.unmount(); }); r.el.remove(); }
+    roots = [];
+    document.body.innerHTML = "";
+    qc.clear();
+  }
+});

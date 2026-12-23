@@ -18,6 +18,7 @@ import { useStoreTimezone } from "@/hooks/useStoreTimezone";
 import { useAuth } from "@/hooks/useAuth";
 import { useHistoricoModelo, type DadosEtapa, type DiffHistorico, type EventoHistorico } from "@/hooks/useHistoricoModelo";
 import { ACAO_META, TEXTO_VALOR_OCULTO, campoLabel, coletarPares, ehValorOculto, fmtDataHoraFuso, valLegivel } from "@/lib/audit-legivel";
+import { desdobrarRetratoDoHistorico } from "@/lib/auditoria/agrupar";
 import { podeVerValoresDeCusto, textoDaFichaSemValor, valorEscondidoNaFicha } from "@/lib/auditoria/mascara";
 import { mensagemErro } from "@/lib/erro-mensagem";
 import {
@@ -61,15 +62,20 @@ type ItemProps = { e: EventoHistorico; fuso: string; nomes: Record<string, strin
 
 function ItemTimeline({ e, fuso, nomes, board, podeVerCustos }: ItemProps) {
   const meta = e.tipo === "etapa" ? ACAO_ETAPA : ACAO_META[e.acao] ?? { label: e.acao, tone: "neutral" as StatusTone };
-  const campos = camposVisiveis(e);
   const status = e.tipo === "etapa" ? (e.dados as DadosEtapa | null)?.status : null;
-  const expansivel = campos.length > 0;
   // Auditoria global (D4, rodada 1): quem esconde o valor de custo é o BANCO — `historico_modelo` devolve TODA linha do registro (criou, editou, excluiu, salvou) já mascarada
   // para quem não vê custos, com a marca `{"de":null,"para":null,"oculto":true}` no lugar do valor (também no fundo de JSON). Aqui só se mostra o texto de aviso (o nome do
   // campo fica). O espelho local (`valorEscondidoNaFicha`) é a 2ª BARREIRA para site novo com banco velho: vale para QUALQUER ação do registro (`tipo === "audit"`) e só para quem
   // não vê custos — quem vê não nota diferença, e a linha de ETAPA (movimento no kanban) segue como está. Data, REF, grade, consumo, status e texto comum passam (crivos por chave).
   // Dinheiro escrito dentro de TEXTO livre não esconde o campo: só o trecho vira "[valor oculto]" (mesma regra do banco; medida como "1,5 cm" fica).
   const esconderCusto = e.tipo === "audit" && !podeVerCustos;
+  // Troca de lançamento do Mural (e aparência): o "de" e o "para" da linha são um RETRATO (objeto com Coleção/Subcoleção/Lançamento…), não um valor; `valLegivel` o resumiria em "3 item(s)".
+  // Aqui vira um campo por chave ("Lançamento: 3 → 5"), pelo MESMO desdobramento da Auditoria. Quem não vê custos e teria o "de" ou o "para" escondido pelo espelho local não ganha o
+  // desdobramento (falha fechado: o retrato continua escondido inteiro, como antes). Linha comum não muda.
+  const brutos = camposVisiveis(e);
+  const retratoEscondido = esconderCusto && brutos.some(([campo, d]) => (campo === "de" || campo === "para") && valorEscondidoNaFicha(e.entidade, campo, d));
+  const campos = retratoEscondido ? brutos : desdobrarRetratoDoHistorico(brutos);
+  const expansivel = campos.length > 0;
 
   const cabecalho = (
     <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 text-left">

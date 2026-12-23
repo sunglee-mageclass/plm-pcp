@@ -42,7 +42,8 @@ describe("Manual — Mural (criacao_planejamento)", () => {
 
   it("'Mural': o que é, quem vê, edita e aprova, as 2 abas, o celular e a Auditoria", () => {
     const t = textoSecao("mural");
-    expect(t).toMatch(/\/criacao\/mural|Criação › Mural|Mural/);
+    expect(t).toContain("Estilo & Engenharia › Mural"); // o módulo se chama Estilo & Engenharia (menu e breadcrumb), não "Criação"
+    expect(t).not.toContain("Criação › Mural");
     expect(t).toMatch(/Quadro/);
     expect(t).toMatch(/Aprovações/);
     expect(t).toMatch(/Aprovar troca de lançamento/);
@@ -87,6 +88,20 @@ describe("Manual — Mural (criacao_planejamento)", () => {
     expect(t).toMatch(/quem criou a vaga/);
   });
 
+  it("'Mural: vagas': os dois '+ vaga' como a tela faz (fila de tecido traz o tecido; o do grupo pergunta), o grupo decide a pergunta e o que não tem '+ vaga'", () => {
+    const t = textoSecao("mural-vagas");
+    expect(t).toMatch(/No fim da fila de cada tecido, o botão “\+ vaga” já traz aquele tecido/);
+    expect(t).toMatch(/“\+ vaga em outro tecido”[^.]*pede para escolher o tecido/);
+    expect(t).not.toMatch(/cada grupo tem o seu, com o tecido já escolhido/); // a redação antiga trocava os dois botões
+    expect(t).toMatch(/Novidades[^.]*vira um card novo/);
+    expect(t).toMatch(/Repetições[^.]*vira uma repetição de um card que já existe/);
+    expect(t).toMatch(/Acabado, Importado e Sem tecido não têm “\+ vaga”/);
+    expect(t).toMatch(/coleção e a subcoleção precisam estar cadastradas/);
+    expect(t).not.toMatch(/vaga simples/); // jargão do plano: a regra vem dita em português simples
+    expect(t).toMatch(/sem OC ligada, sem divisão por loja e com todas as cores já definidas/);
+    expect(t).toMatch(/Excluir esta vaga\?/);
+  });
+
   it("'Mural: adesivos e fotos de referência': cores, texto, tamanho, nome, leitura, recolher e a regra de nunca se sobrepor", () => {
     const t = textoSecao("mural-adesivos");
     expect(t).toMatch(/Amarelo/);
@@ -104,6 +119,9 @@ describe("Manual — Mural (criacao_planejamento)", () => {
     expect(t).toMatch(/recolh/);
     expect(t).toMatch(/Descartar alterações\?/);
     expect(t).toMatch(/fotos de referência/i);
+    expect(t).toMatch(/128 a 480 pixels de largura e de 96 a 480 pixels de altura/);
+    expect(t).toMatch(/Arrastar e esticar o adesivo[^.]*35% ou mais/);
+    expect(t).toMatch(/Mover, esticar, editar e excluir é só de quem colou o adesivo ou de quem administra a loja/);
   });
 
   it("'Mural: fotos de referência': ordenar, esconder do Mural, mostrar de novo, excluir foto subida e só vale no Salvar", () => {
@@ -132,6 +150,11 @@ describe("Manual — Mural (criacao_planejamento)", () => {
     expect(t).toMatch(/difícil de ler/);
     expect(t).toMatch(/só grava no Salvar|só vale depois de Salvar|só vale no Salvar/);
     expect(t).toMatch(/Outra cor/);
+    expect(t).toMatch(/prévia aparece na hora no próprio quadro/); // a prévia é no quadro; a janela não é modal
+    expect(t).toMatch(/não escurece a tela/);
+    expect(t).toMatch(/andam em par/);
+    expect(t).toMatch(/Se escolher só uma, o sistema completa a outra sozinho/);
+    expect(t).toMatch(/limpa as quatro escolhas/); // "Voltar ao padrão" zera os 4 campos, não volta ao último salvo
   });
 
   it("'Mural: troca de lançamento': arrastar a peça, o pedido, a aprovação, o que a lacrada e a lançada podem, a Integração e a Auditoria", () => {
@@ -155,6 +178,17 @@ describe("Manual — Mural (criacao_planejamento)", () => {
     expect(t).toMatch(/Esperando/);
     expect(t).toMatch(/Aprovados/);
     expect(t).toMatch(/Recusados/);
+  });
+
+  it("'Mural: troca de lançamento': botões e destinos como a tela (Recusar → janela → Recusar pedido), a Integração só no 'Enviar pedido', quem cancela e confirma", () => {
+    const t = textoSecao("mural-troca");
+    expect(t).toMatch(/“Recusar” abre a janela “Recusar o pedido de troca”[^"]*“Recusar pedido”/);
+    expect(t).toMatch(/sobre o painel de uma subcoleção, fora dos blocos, pede “Sem lançamento” naquela subcoleção/);
+    expect(t).toMatch(/sobre a faixa da coleção, fora dos painéis, pede “Sem subcoleção” e “Sem lançamento”/);
+    expect(t).toMatch(/Integração só é conferida na hora de “Enviar pedido”/);
+    expect(t).toMatch(/só quem pediu \(ou quem administra a loja\) pode cancelar/);
+    expect(t).toMatch(/quem pediu \(ou quem administra a loja\) clica em “Confirmar”/);
+    expect(t).toMatch(/“Histórico do produto” do card[^"]*“de → para” campo a campo/); // I-2: a troca também sai legível no histórico do card
   });
 
   it("'Mural: troca de lançamento': a lacrada PODE pedir (o texto não diz que lacrada trava); a lançada não; os avisos são os mesmos da tela", () => {

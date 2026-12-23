@@ -2,7 +2,7 @@
 // Lê os tipos de `leitor.ts` (nunca o formato cru do banco). Puro: sem React, sem Supabase.
 import { TEXTO_VALOR_OCULTO, campoLabel, ehCampoOculto, fmtDataHoraFuso, valLegivel } from "@/lib/audit-legivel";
 import { rotuloArea } from "@/lib/auditoria/areas";
-import type { DadoAuditoria, GrupoAuditoria, LinhaAuditoria, OrigemAuditoria, PessoaAuditoria } from "@/lib/auditoria/leitor";
+import { lerDado, type DadoAuditoria, type GrupoAuditoria, type LinhaAuditoria, type OrigemAuditoria, type PessoaAuditoria } from "@/lib/auditoria/leitor";
 import { rotuloVerbo } from "@/lib/auditoria/verbos";
 
 const SEPARADOR_DESCRICAO = " — ";
@@ -178,4 +178,27 @@ export function paresDaLinha(linha: Pick<LinhaAuditoria, "dados">, ctx: Contexto
     if (par) out.push(par);
   }
   return out;
+}
+
+/**
+ * O mesmo desdobramento do retrato (`camposDoRetrato`, o da Auditoria) para o HISTÓRICO DO PRODUTO do card, que recebe o `dados` cru de `historico_modelo` como pares `[campo, valor]`
+ * (valor = `{de, para}` nas linhas de campo; solto nas linhas de ação). A troca de lançamento do Mural chega ali como `de` e `para` em forma de retrato: no lugar do primeiro dos dois
+ * entra UM par `{de, para}` por chave ("Lançamento": 3 → 5, lado sem a chave = `undefined` = "—") e o segundo some; o resto da linha segue na ordem de sempre. Linha sem esse desenho (campo
+ * comum, valor escondido, texto, lista) volta igual, na mesma ordem. Só desdobra e não decide sobre custo: quem mostra aplica a máscara a cada par, como já fazia.
+ */
+export function desdobrarRetratoDoHistorico<V>(campos: readonly (readonly [string, V])[]): [string, V | { de: unknown; para: unknown }][] {
+  const dados: LinhaAuditoria["dados"] = {};
+  for (const [campo, v] of campos) dados[campo] = lerDado(v);
+  const retrato = camposDoRetrato(dados);
+  if (!retrato) return campos.map(([campo, v]) => [campo, v]);
+  const saida: [string, V | { de: unknown; para: unknown }][] = [];
+  let retratoFeito = false;
+  for (const [campo, v] of campos) {
+    if (campo !== "de" && campo !== "para") saida.push([campo, v]);
+    else if (!retratoFeito) {
+      for (const [k, d] of retrato) saida.push([k, d.tipo === "troca" ? { de: d.de, para: d.para } : { de: undefined, para: undefined }]);
+      retratoFeito = true;
+    }
+  }
+  return saida;
 }

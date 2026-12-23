@@ -160,7 +160,8 @@ function lerPessoa(v: unknown): PessoaAuditoria {
   return { userId: textoNaoVazio(o.user_id), nome: texto(o.nome), removida: o.removida === true };
 }
 
-function lerDado(v: unknown): DadoAuditoria {
+/** Um valor cru de `dados` → `DadoAuditoria` (a Auditoria lê a linha inteira por `lerDados`; o Histórico do produto lê campo a campo, ver `desdobrarRetratoDoHistorico`). */
+export function lerDado(v: unknown): DadoAuditoria {
   if (ehObjeto(v)) {
     if (v.oculto === true) return { tipo: "oculto" };
     if ("de" in v || "para" in v) return { tipo: "troca", de: v.de ?? null, para: v.para ?? null };

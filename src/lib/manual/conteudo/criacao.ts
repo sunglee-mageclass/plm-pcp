@@ -1005,7 +1005,7 @@ const MURAL: SecaoConteudoManual[] = [
     id: "mural",
     titulo: "Mural",
     intro: [
-      p("O Mural é um quadro grande, em Criação › Mural, que mostra as peças da coleção como um painel de inspiração. Cada coleção vira uma faixa, cada subcoleção vira um painel dentro da faixa, e cada lançamento vira um bloco dentro do painel. As peças ficam no bloco do lançamento em que estão. O que se vê ali são os mesmos cards do Planejamento, só que organizados para olhar a coleção inteira de uma vez."),
+      p("O Mural é um quadro grande, em Estilo & Engenharia › Mural, que mostra as peças da coleção como um painel de inspiração. Cada coleção vira uma faixa, cada subcoleção vira um painel dentro da faixa, e cada lançamento vira um bloco dentro do painel. As peças ficam no bloco do lançamento em que estão. O que se vê ali são os mesmos cards do Planejamento, só que organizados para olhar a coleção inteira de uma vez."),
       p("O quadro tem duas abas. “Quadro” é o painel. “Aprovações” lista os pedidos de troca de lançamento (veja “Mural: troca de lançamento”); quando há pedidos esperando, o nome da aba traz o número deles entre parênteses."),
     ],
     campos: [
@@ -1054,15 +1054,17 @@ const MURAL: SecaoConteudoManual[] = [
     ],
     campos: [
       { campo: "criar-vaga", rotulo: "Criar uma vaga", quando: "quem edita", ajuda: [
-        p("O botão “+ vaga” fica na fila de peças do tecido e, quando a fila tem vários grupos, cada grupo tem o seu, com o tecido já escolhido. A janela “Nova vaga” pede o “Nome provisório” (opcional). Sem nome, o card nasce chamado “Novo — <tecido>”. A coleção precisa estar cadastrada: coleção que só existe como texto no card não recebe vaga."),
+        p("Há dois lugares com “+ vaga”. No fim da fila de cada tecido, o botão “+ vaga” já traz aquele tecido. No fim de cada grupo (Novidades ou Repetições) de um lançamento, o botão “+ vaga em outro tecido” faz a pergunta: a janela pede para escolher o tecido. As filas de Acabado, Importado e Sem tecido não têm “+ vaga”: a vaga é sempre de um tecido."),
+        p("O grupo onde a vaga nasce decide o que ela vira depois: no grupo Novidades, a vaga vira um card novo; no grupo Repetições, vira uma repetição de um card que já existe (veja “Transformar a vaga em card”)."),
+        p("A janela “Nova vaga” mostra o lugar da vaga (coleção, subcoleção, lançamento e grupo) e pede o “Nome provisório” (opcional). Sem nome, o card nasce chamado “Novo — <tecido>”. A coleção e a subcoleção precisam estar cadastradas (ou a vaga ficar em “Sem subcoleção”): coleção ou subcoleção que só existe como texto no card não recebe vaga."),
       ] },
       { campo: "virar-card", rotulo: "Transformar a vaga em card", quando: "quem edita", ajuda: [
-        p("Clicar na vaga abre a pergunta “Deseja criar este card?”. Se o Plan. Tecido tem uma vaga do plano para aquele tecido, dá para escolher ocupar essa vaga. Se não quiser, escolha “Criar sem usar vaga do plano”. A vaga do Mural só pode ocupar vaga simples do plano."),
+        p("Clicar na vaga abre a pergunta “Deseja criar este card?”. Quem tem o módulo OTB e a permissão de editar o Plan. Tecido vê a lista das vagas do plano para aquele tecido e pode escolher ocupar uma delas. Se não quiser, escolha “Criar sem usar vaga do plano”. Só entram nessa lista as vagas do plano sem OC ligada, sem divisão por loja e com todas as cores já definidas."),
         p("Para uma repetição, a pergunta é “Deseja criar esta repetição?”. Escolha o card base entre os cards da casa que não estão reprovados; os do mesmo tecido aparecem primeiro. A repetição é uma cópia do card base e vai para a fila do tecido dele."),
         p("Quando a criação termina, a janela “Card criado” (ou “Repetição criada”) oferece “Ficar no Mural” ou “Ir para o Plan. Tecido”; a segunda só aparece para quem tem o módulo OTB e a permissão de abrir o Plan. Tecido."),
       ] },
       { campo: "excluir-vaga", rotulo: "Excluir uma vaga", ajuda: [
-        p("O “×” da vaga exclui. Só quem criou a vaga ou quem administra a loja pode excluir. Quem só vê o Mural enxerga as vagas, mas não abre, não cria e não exclui."),
+        p("O “×” da vaga pergunta “Excluir esta vaga?” e, confirmando, exclui. Só quem criou a vaga ou quem administra a loja pode excluir. Quem só vê o Mural enxerga as vagas, mas não abre, não cria e não exclui."),
       ] },
     ],
   },
@@ -1079,8 +1081,8 @@ const MURAL: SecaoConteudoManual[] = [
         p("Só o nome de quem colou aparece no adesivo. Editar e excluir é para quem colou ou para quem administra a loja; quem não pode editar abre o adesivo em leitura."),
       ] },
       { campo: "tamanho-e-lugar", rotulo: "Tamanho, lugar e recolher", ajuda: [
-        p("A alça no canto inferior direito estica o adesivo: de 128 a 480 de largura e de 96 a 480 de altura. O adesivo novo nasce com o tamanho padrão. Se o texto não cabe, o adesivo ganha rolagem."),
-        p("Adesivos nunca se sobrepõem: sempre há uma folga entre eles. Ao colar ou soltar, o adesivo vai para o lugar livre mais perto; ao esticar, ele para quando encontra o vizinho. Se o painel não tem mais espaço, o quadro avisa “Não há espaço livre para o adesivo aqui.”. Para mudar um adesivo de lugar, basta arrastá-lo: a mudança grava na hora, sem janela, e só vale dentro da mesma coleção."),
+        p("A alça no canto inferior direito estica o adesivo: de 128 a 480 pixels de largura e de 96 a 480 pixels de altura. O adesivo novo nasce com o tamanho padrão. Se o texto não cabe, o adesivo ganha rolagem."),
+        p("Adesivos nunca se sobrepõem: sempre há uma folga entre eles. Ao colar ou soltar, o adesivo vai para o lugar livre mais perto; ao esticar, ele para quando encontra o vizinho. Se o painel não tem mais espaço, o quadro avisa “Não há espaço livre para o adesivo aqui.”. Para mudar um adesivo de lugar, basta arrastá-lo: a mudança grava na hora, sem janela, e só vale dentro da mesma coleção. Arrastar e esticar o adesivo, como arrastar uma peça, só funcionam com o zoom em 35% ou mais; abaixo disso o gesto move o quadro. Mover, esticar, editar e excluir é só de quem colou o adesivo ou de quem administra a loja; para as outras pessoas o adesivo fica parado e abre em leitura."),
         p("O botão “−” recolhe o adesivo e ele vira uma etiqueta só com o nome. Recolher vale só para quem recolheu: é uma preferência da pessoa, e as outras continuam vendo o adesivo aberto."),
       ] },
     ],
@@ -1101,7 +1103,7 @@ const MURAL: SecaoConteudoManual[] = [
           "Foto subida pela equipe tem o botão “Excluir foto”. Ela fica na lista “A excluir ao salvar (n)”, com “Desfazer”, até o Salvar apagar de verdade.",
           "“Adicionar fotos” sobe imagens novas (o botão ou arrastar os arquivos para a janela; só imagem, PDF não). A foto nova tem o botão “Tirar”, para desistir antes de salvar.",
         ] },
-        p("Tudo isso só grava no Salvar. Enquanto não salvar, a janela mostra “alterações não salvas”, Voltar pergunta “Descartar alterações?” e nada muda para as outras pessoas. As fotos novas são reduzidas para o quadro carregar rápido."),
+        p("Tudo isso só grava no Salvar. Enquanto não salvar, a janela mostra “alterações não salvas”, Voltar pergunta “Descartar alterações?” e nada muda para as outras pessoas. As fotos novas são reduzidas para o quadro carregar rápido. Cada Salvar aceita até 50 fotos novas; se precisar de mais, salve e adicione o resto em seguida."),
       ] },
       { campo: "conflito-e-leitura", rotulo: "Duas pessoas ao mesmo tempo e quem só lê", ajuda: [
         p("Se outra pessoa arrumou o mesmo painel enquanto a janela estava aberta, o Salvar avisa, refaz a janela com o que ficou salvo e mantém as fotos novas que ainda não tinham sido gravadas. Nada é sobrescrito sem aviso."),
@@ -1124,13 +1126,14 @@ const MURAL: SecaoConteudoManual[] = [
           "a fonte do título, entre 8 opções, das mais sóbrias às mais soltas;",
           "o tamanho do título: P, M, G ou GG.",
         ] },
-        p("A prévia muda na hora, dentro da janela, mas só grava no Salvar. A aparência vale para todos: quem abrir o Mural depois vê as cores e a fonte que você escolheu. Cor de fundo e cor do título andam juntas: ao trocar uma, a outra fica salva também."),
+        p("A prévia aparece na hora no próprio quadro, mas só grava no Salvar; se fechar a janela sem salvar, o quadro volta ao que estava. A janela fica ao lado do quadro e não escurece a tela: dá para clicar, aproximar e arrastar o quadro com ela aberta. A aparência vale para todos: quem abrir o Mural depois vê as cores e a fonte que você escolheu."),
+        p("A cor de fundo e a cor do título andam em par. Se escolher só uma, o sistema completa a outra sozinho (um título que contrasta com o fundo, ou um fundo branco para o título). Com as duas escolhidas, trocar uma não mexe na outra. “Padrão”, em qualquer uma das duas, volta as duas ao padrão."),
       ] },
       { campo: "contraste", rotulo: "Aviso de contraste", ajuda: [
         p("Se a cor do título é parecida com a do fundo, a janela avisa que o título pode ficar difícil de ler. O aviso é só uma ajuda: não impede de salvar."),
       ] },
       { campo: "voltar-ao-padrao", rotulo: "Voltar ao padrão", quando: "quem edita", ajuda: [
-        p("“Voltar ao padrão” desfaz as escolhas que estão na janela e mostra de novo o visual original. Como tudo na janela, só vale de verdade depois do Salvar: se fechar sem salvar, a aparência que estava gravada continua."),
+        p("“Voltar ao padrão” limpa as quatro escolhas (cor de fundo, cor do título, fonte e tamanho) e mostra no quadro o visual padrão do sistema, mesmo que antes houvesse uma aparência salva. Como tudo na janela, só vale de verdade depois do Salvar: se fechar sem salvar, a aparência que estava gravada continua. O botão fica apagado quando as escolhas já são o padrão."),
       ] },
     ],
   },
@@ -1147,33 +1150,34 @@ const MURAL: SecaoConteudoManual[] = [
           "Solte a peça sobre o bloco do lançamento de destino. Abre a janela “Pedir troca de lançamento”, com o lugar de onde ela sai (De) e o de destino (Para).",
           "Escreva o “Motivo (obrigatório)” e clique em “Enviar pedido”.",
         ] },
-        p("A peça também tem esse caminho no painel lateral, na área “Mover para outro lançamento”: escolha a coleção, a subcoleção e o lançamento, escreva o motivo e clique em “Pedir troca”. Enquanto o pedido espera, a peça fica com contorno amarelo; “Cancelar pedido” desfaz o pedido."),
+        p("A peça também tem esse caminho no painel lateral, na área “Mover para outro lançamento”: escolha a coleção, a subcoleção e o lançamento, escreva o motivo e clique em “Pedir troca”. Enquanto o pedido espera, a peça fica com contorno amarelo; “Cancelar pedido” desfaz o pedido, e só quem pediu (ou quem administra a loja) pode cancelar."),
         p("Arrastar a peça só funciona com o zoom em 35% ou mais; abaixo disso o arrasto move o quadro. As bordas do quadro rolam sozinhas quando a peça é levada até elas."),
       ] },
       { campo: "destinos", rotulo: "Para onde dá para trocar", ajuda: [
-        p("Os destinos são os lançamentos de qualquer subcoleção das coleções do filtro, o “Sem subcoleção” e o “Sem lançamento”. Escolher “Sem lançamento” tira da peça o lançamento e a data de lançamento. Coleção que só existe como texto, sem cadastro, não serve de destino."),
+        p("Os destinos são os lançamentos de qualquer subcoleção das coleções do filtro, o “Sem subcoleção” e o “Sem lançamento”. Soltar a peça num bloco de lançamento pede aquele lançamento; soltar sobre o painel de uma subcoleção, fora dos blocos, pede “Sem lançamento” naquela subcoleção; soltar sobre a faixa da coleção, fora dos painéis, pede “Sem subcoleção” e “Sem lançamento”. Escolher “Sem lançamento” tira da peça o lançamento e a data de lançamento. Coleção que só existe como texto, sem cadastro, não serve de destino."),
       ] },
       { campo: "quem-pode", rotulo: "Quais peças podem pedir", ajuda: [
         p("A peça lacrada pode pedir a troca: lacrar fecha a grade, e a troca não mexe na grade nem nas quantidades. A peça lançada não pode. Peça lançada é a que tem a marca de lançada ou a data de lançamento real preenchida; nela a tela avisa “Peça já lançada: não dá para trocar de lançamento.”."),
         { tipo: "lista", itens: [
           "Peça com pedido ainda esperando: “Esta peça já tem um pedido de troca esperando aprovação.” Cancele o pedido ou espere a decisão.",
-          "Peça já enviada à Integração: “Esta peça já foi enviada à Integração. Desfaça o envio antes de pedir a troca.”",
         ] },
+        p("A Integração só é conferida na hora de “Enviar pedido”: se a peça já foi enviada à Integração, a janela continua aberta e mostra “Esta peça já foi enviada à Integração. Desfaça o envio antes de pedir a troca.”"),
       ] },
       { campo: "aprovacoes", rotulo: "Aba Aprovações", quando: "quem tem “Aprovar troca de lançamento”", ajuda: [
         p("A aba Aprovações separa os pedidos em Esperando, Aprovados e Recusados, cada um com a peça, o de → para, o motivo e quem pediu. Em Esperando há dois botões:"),
         { tipo: "lista", itens: [
           "“Aprovar a troca” pede uma confirmação (“Aprovar a troca de lançamento?”) e então muda o card: coleção, subcoleção e lançamento passam para os do destino, e a data de lançamento passa a ser a do destino. Se o destino não tem data, a peça fica com a que já tinha e a tela avisa. Card comprado leva junto o produto acabado ou importado dele.",
-          "“Recusar pedido” exige o “Motivo da recusa”.",
+          "“Recusar” abre a janela “Recusar o pedido de troca”, que exige o “Motivo da recusa” e termina no botão “Recusar pedido”.",
         ] },
         p("Quem pediu pode aprovar o próprio pedido, se tiver a permissão; a Auditoria registra que foi a mesma pessoa. Se o card mudou de lugar por outro caminho enquanto o pedido esperava (pelo Planejamento, pela edição em massa, pelo OTB ou pelo Importar), o pedido é cancelado sozinho. Esses outros caminhos não pedem aprovação."),
       ] },
       { campo: "resultado", rotulo: "Resultado do pedido e o botão Confirmar", ajuda: [
-        p("Depois da decisão, a peça fica com contorno verde (aprovada) ou vermelho (recusada), e o painel dela mostra “Troca aprovada” ou “Troca recusada”, com o “Motivo da recusa”. O contorno só sai quando quem pediu clica em “Confirmar”. Se a mesma pessoa pedir outra troca antes de confirmar, o resultado anterior é confirmado sozinho."),
+        p("Depois da decisão, a peça fica com contorno verde (aprovada) ou vermelho (recusada), e o painel dela mostra “Troca aprovada” ou “Troca recusada”, com o “Motivo da recusa”. O contorno só sai quando quem pediu (ou quem administra a loja) clica em “Confirmar”. Se a mesma pessoa pedir outra troca antes de confirmar, o resultado anterior é confirmado sozinho."),
         p("Quem só lê vê os blocos e os contornos, mas não pede, não decide e não confirma."),
       ] },
       { campo: "auditoria-troca", rotulo: "O que a Auditoria guarda", ajuda: [
         p("Cada pedido, cada decisão e cada confirmação ficam na Auditoria, com quem fez, quando, o motivo e o “de → para” (coleção, subcoleção e lançamento). Na troca para “Sem lançamento”, a linha “Lançamento” mostra o número de antes e “—” no lugar do novo."),
+        p("As trocas também aparecem no “Histórico do produto” do card (item “Histórico” do menu ⋯ do card no Planejamento), em “Mural”, com o mesmo “de → para” campo a campo: coleção, subcoleção e lançamento."),
       ] },
     ],
   },

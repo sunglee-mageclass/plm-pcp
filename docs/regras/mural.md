@@ -18,7 +18,8 @@ e decisões D1–D45: `docs/superpowers/plans/2026-12-21-mural-estilo-engenharia
 - **Recusas** (a tela traduz em `erro-mensagem.ts`): `mural_troca_lancado`, `_pendente_existe`, `_integracao`, `_card_mudou`, `_destino_invalido`,
   `_destino_igual`, `_ja_decidida`, `_motivo_obrigatorio`, `_sem_resultado`; `42501 mural_sem_permissao_autor`; `P0409 conflito_versao:
   mural_adesivo|mural_referencias|mural_aparencia` (versão `rev`); `P0002 nao_encontrado: mural_*`; `mural_adesivo_*`, `mural_aparencia_invalida`,
-  `mural_path_invalido`, `mural_referencias_limite`.
+  `mural_path_invalido`, `mural_referencias_limite`, `mural_vaga_invalida`, `mural_plano_vaga_indisponivel`, `mural_plano_sem_permissao`,
+  `mural_referencia_invalida`, `mural_aparencia_duplicada`, `mural_referencias_arranjo_duplicado`, `mural_cor_invalida`, `mural_desativado`.
 
 ## Regras por parte
 
@@ -28,7 +29,7 @@ e decisões D1–D45: `docs/superpowers/plans/2026-12-21-mural-estilo-engenharia
   não a toca). LANÇADA (`lancado` OU `data_lancamento_real`) não pode; na Integração o servidor recusa. Motivo obrigatório. Destinos: lançamento de
   subcoleção cadastrada, "Sem subcoleção", "Sem lançamento" (tira lançamento e data). Pedido velho compara pelo id da subcoleção (D12) e vira
   `cancelado` se o card mudou por outro caminho (Planejamento, edição em massa, OTB e Importar NÃO pedem aprovação). Comprado: o produto espelho
-  acompanha (D19). Ordem de travas: `modelos FOR UPDATE` → linha do pedido (D13). Novo pedido da mesma pessoa confirma o anterior.
+  acompanha (D19). Travas (cabeçalho da 960000): coleção e subcoleções de destino e origem (`KEY SHARE`, por id) → `modelos FOR UPDATE` → pedido (D13). Novo pedido da mesma pessoa confirma o anterior.
 - **Adesivo:** 5 cores, texto 1–500; tamanho 128–480 × 96–480 (padrão 176×104); só o nome de quem colou; editar/excluir = autor ou admin da loja; quem não pode
   abre em leitura; nunca se sobrepõem (folga 8 px, `src/lib/mural/sem-sobrepor.ts`); recolher é preferência da pessoa (`user_ui_prefs`), não vai ao banco do adesivo.
 - **Fotos de referência (D22–D27):** rascunho até o Salvar; `mural_salvar_referencias` confere `rev` do arranjo (P0409); arranjo por escopo (coleção ou
@@ -49,6 +50,12 @@ e decisões D1–D45: `docs/superpowers/plans/2026-12-21-mural-estilo-engenharia
 | `integracao_produtos` | recusa `mural_troca_integracao` |
 | Plan. Tecido (vagas, fila) | `mural_vagas_plano`, criar card da vaga |
 | `_auditoria_area` | 950000 a redefine: todo `mural_*` cai na área `planejamento` |
+| `tenant_config.status_kanban`, Etapas PL | linhas "Dev:" e "PL:" da peça (`etapas.ts`) |
+| hierarquia de foto do card | foto da peça e fotos de referência vindas de card (`foto-principal.ts`) |
+| `lancamento_opcoes` | nome do bloco de lançamento |
+| `user_ui_prefs` | filtro, vista e adesivos recolhidos (por pessoa) |
+| canal `colab-cursor:mural:<loja>` | gasta a cota de mensagens do Realtime da loja, junto do `tenant-sync` |
+| `FONTES_TITULO`/`TAMANHOS_TITULO` | mesma lista no CHECK de `mural_aparencia` e na tela |
 
 ## Ida e volta
 
@@ -62,7 +69,7 @@ Ordem de ida: 940 → 950 → 960 → 970 → 980 → 990. Volta em LIFO (`SITE 
   `_auditoria_numjson_ok` (migration `650000`, md5 fixado). O dono decidiu (22/dez) que x/y/largura/altura NÃO são custo; falta uma migration nova
   (mexe na função, md5, `NUMJSON_PERMITIDAS` em `mascara.ts` e a fixture `audit-campos-sensiveis.ts`).
 - A coluna `subcolecao_id` sai como UUID cru (`audit_resolver_referencias` não a conhece) e as tabelas `mural_*` aparecem pelo nome da tabela (`fn_audit`).
-- "Sem lançamento": o banco tira a chave vazia (`jsonb_strip_nulls`); a tela desdobra o "de"/"para" e mostra "Lançamento: 1 → —" (`paresDaLinha`).
+- "Sem lançamento": o banco tira a chave vazia (`jsonb_strip_nulls`); a tela desdobra o "de"/"para" e mostra "Lançamento: 1 → —" (`paresDaLinha`; no "Histórico do produto" do card, `desdobrarRetratoDoHistorico`).
 
 ## Testes
 
