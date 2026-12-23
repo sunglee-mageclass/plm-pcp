@@ -44,7 +44,7 @@ e decisões D1–D45: `docs/superpowers/plans/2026-12-21-mural-estilo-engenharia
 
 | Mexeu em | Quem mais lê |
 |---|---|
-| `modelos.colecao_id/colecao/subcolecao/semana/data_lancamento` | peça e bloco do Mural, aprovação de troca, Planejamento, Exportar |
+| `modelos.colecao_id/colecao/subcolecao/semana/data_lancamento` | peça e bloco do Mural, aprovação de troca, Planejamento (`data-do-lancamento.ts`), Exportar |
 | `modelos.lancado`, `data_lancamento_real` | trava de pedir troca (`pegaDaPeca` e o servidor) |
 | `integracao_produtos` | recusa `mural_troca_integracao` |
 | Plan. Tecido (vagas, fila) | `mural_vagas_plano`, criar card da vaga |

@@ -441,7 +441,11 @@ const PLANEJAMENTO: SecaoConteudoManual[] = [
     titulo: "Lançamento",
     intro: [p("A etapa final: definir a data e lançar o produto.")],
     campos: [
-      { campo: "data_lancamento", rotulo: "Data de Lançamento (planejada)", ajuda: [p("A data prevista para o lançamento do produto. Fica separada da data real e nunca é alterada pelo botão Lançar.")] },
+      { campo: "data_lancamento", rotulo: "Data de Lançamento (planejada)", ajuda: [
+        p("A data prevista para o lançamento do produto. Fica separada da data real e nunca é alterada pelo botão Lançar."),
+        p("Nas lojas com coleções cadastradas, ela acompanha o destino do produto: ao trocar a Coleção, a Subcoleção ou o Lançamento no Sheet, a data passa sozinha a ser a data desse lançamento na coleção e na subcoleção escolhidas, e a tela avisa. A nova data só é gravada quando você salva. Em Definir em massa, ao trocar o Lançamento, a data de cada produto escolhido acompanha o destino dele do mesmo jeito (quem já está nesse destino não muda); para escolher outra data, marque “Aplicar data de lançamento (planejada)”. É a mesma regra da aprovação de uma troca no Mural."),
+        p("Se o lançamento não tem data cadastrada na coleção, a data fica como estava e a tela avisa. Você pode digitar outra data depois da troca. Quem não pode editar essa data (sem a permissão do Planejamento) não a vê mudar sozinha."),
+      ] },
       { campo: "data_lancamento_real", rotulo: "Data de Lançamento Real", ajuda: [p("A data real em que o produto é lançado. Nasce vazia e é sempre digitada manualmente (também disponível em Definir em massa e na Tabela/Grade). É ela quem o botão Lançar exige.")] },
       { campo: "lancar", rotulo: "Lançar / Cancelar Lançamento", ajuda: [p("O botão-foguete lança o produto. Para lançar, é preciso ter a Data de Lançamento Real preenchida, a mão de obra aprovada e — nas lojas que usam Produção — o CQ liberado. Lançar grava a Data de Lançamento Real sem alterar a planejada; cancelar o lançamento mantém as datas intactas. Se faltar algo, o botão mostra “Para lançar, falta:” com a lista. Lançado, o produto vai para a coluna final e aparece em Lançamentos.")] },
     ],
