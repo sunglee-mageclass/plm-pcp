@@ -81,6 +81,10 @@ cd "/Users/sunglee/PLM + Criação/plm-pcp/.claude/worktrees/mural/savepoints/de
 
 Os md5 do `passo0.sql` vêm dos blocos `$guarda$` das 6 migrations (ida e `_down`). **Editou uma migration do Mural? Regere os md5 do `passo0.sql`** — o `./repin.sh` confere os dois sentidos e recusa se divergir.
 
+### Conexão com a produção: TLS obrigatório
+
+Fora do ensaio, o `lib-kit.sh` só conecta com `sslmode` **`require`**, `verify-ca` ou `verify-full`. Sem `sslmode` na URL o kit assume `require`; `disable`, `allow` e `prefer` (aceitam falar sem criptografia) são **recusados** (PARE, nada é feito). A mesma regra vale para o `pg_dump` pelo container (`docker_com_pg` repassa o `PGSSLMODE`). No ensaio (cópia local, `127.0.0.1`) continua sem SSL. *(Os kits anteriores, até o Deploy D, aceitavam vazio/`disable`/`allow`/`prefer`; só este kit foi endurecido.)*
+
 ### Ensaio local (NUNCA em produção)
 
 Qualquer script aceita `--local-copia <banco>`, onde o nome tem de casar `ensaio[a-z0-9_]*` (recusa `postgres`): conecta em `127.0.0.1:54422/<banco>` (sem tocar na prévia 5190) e usa o container `supabase_db_banco-local` para o `pg_dump`. Em ensaio, `ida.sh`/`volta.sh` aceitam `--sim`. A saída do ensaio feito para este kit está em `ENSAIO-SAIDA.txt`.

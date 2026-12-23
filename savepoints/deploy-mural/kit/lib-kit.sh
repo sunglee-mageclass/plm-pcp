@@ -230,6 +230,16 @@ kit_pg_de_url() {
   local q_pad="&$query&"
   case "$q_pad" in *"&sslmode="*) KPG_SSL="${q_pad#*&sslmode=}"; KPG_SSL="${KPG_SSL%%&*}" ;; esac
   case "$KPG_SSL" in ""|disable|allow|prefer|require|verify-ca|verify-full) ;; *) return 1 ;; esac
+  # TLS OBRIGATÓRIO com a produção (achado da revisão de segurança, Task 19): FORA do ensaio a conexão tem de ser no mínimo
+  # `require`. Sem sslmode na URL (vazio) assume `require`; `disable`/`allow`/`prefer` (aceitam falar sem criptografia) são
+  # RECUSADOS; `verify-ca`/`verify-full` continuam aceitos. No MODO_ENSAIO (cópia local, 127.0.0.1) nada muda: pode ser sem SSL.
+  if [ "$MODO_ENSAIO" != "1" ]; then
+    case "$KPG_SSL" in
+      "") KPG_SSL="require" ;;
+      require|verify-ca|verify-full) ;;
+      *) echo "PARE: a URL do banco pede sslmode=$KPG_SSL (aceita conexão sem TLS). Fora do ensaio o kit exige require, verify-ca ou verify-full (sem sslmode na URL = require)." >&2; return 1 ;;
+    esac
+  fi
   return 0
 }
 kit_esc_pgpass() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/:/\\:/g'; }
@@ -245,7 +255,10 @@ kit_cria_pgpass() {
 docker_com_pg() {
   local url="$1"; shift
   (
-    kit_pg_de_url "$url" || { echo "PARE: URL inválida para container" >&2; exit 1; }
+    kit_pg_de_url "$url" || { echo "PARE: URL inválida para container (ou sslmode sem TLS obrigatório)" >&2; exit 1; }
+    if [ "$MODO_ENSAIO" != "1" ]; then
+      case "$KPG_SSL" in require|verify-ca|verify-full) ;; *) echo "PARE: container sem TLS obrigatório com a produção (sslmode='$KPG_SSL')" >&2; exit 1 ;; esac
+    fi
     export PGHOST="$KPG_HOST" PGPORT="$KPG_PORT" PGUSER="$KPG_USER" PGPASSWORD="$KPG_PASS" PGDATABASE="$KPG_DB"
     if [ -n "$KPG_SSL" ]; then export PGSSLMODE="$KPG_SSL"; exec docker exec -i -e PGHOST -e PGPORT -e PGUSER -e PGPASSWORD -e PGDATABASE -e PGSSLMODE supabase_db_banco-local "$@"
     else exec docker exec -i -e PGHOST -e PGPORT -e PGUSER -e PGPASSWORD -e PGDATABASE supabase_db_banco-local "$@"; fi
@@ -277,7 +290,7 @@ db_init() {
   elif ! alvo_e_producao "$DB"; then
     die "alvo ($(db_alvo_seguro "$DB")) NÃO é o banco de produção esperado ($PROD_REF)."
   fi
-  kit_pg_de_url "$DB" || die "URL do banco em formato inesperado (senha não mostrada)."
+  kit_pg_de_url "$DB" || die "URL do banco em formato inesperado ou com sslmode sem TLS obrigatório (senha não mostrada)."
   case "$KPG_HOST:$KPG_PORT" in
     *.pooler.supabase.com:6543) die "pooler em porta 6543 (transaction mode) não serve: use Session pooler (5432) ou conexão direta (5432)." ;;
   esac
@@ -288,6 +301,9 @@ db_init() {
   unset PGHOSTADDR PGSERVICE PGSERVICEFILE PGPASSWORD PGOPTIONS PGTARGETSESSIONATTRS PGSSLCERT PGSSLKEY PGSSLROOTCERT PGSSLCRL PGSYSCONFDIR PGREQUIREAUTH PGCHANNELBINDING PGKRBSRVNAME PGGSSLIB
   export PGHOST="$KPG_HOST" PGPORT="$KPG_PORT" PGUSER="$KPG_USER" PGDATABASE="$KPG_DB"
   if [ -n "$KPG_SSL" ]; then export PGSSLMODE="$KPG_SSL"; else unset PGSSLMODE; fi
+  if [ "$MODO_ENSAIO" != "1" ]; then
+    case "${PGSSLMODE:-}" in require|verify-ca|verify-full) ;; *) die "PGSSLMODE='${PGSSLMODE:-}' não é require/verify-ca/verify-full: conexão com a produção SEM TLS obrigatório. NADA foi feito." ;; esac
+  fi
   kit_cria_pgpass || die "não consegui criar PGPASSFILE"
   KPG_PASS=""
   trap 'exit 130' INT; trap 'exit 143' TERM; trap 'exit 131' QUIT
