@@ -3,9 +3,11 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { desdobrarRetratoDoHistorico, paresDaLinha, partesDaDescricao } from "@/lib/auditoria/agrupar";
-import { DESCRICAO_DO_MURAL, TEXTO_VALOR_OCULTO, campoLabel, campoNaLinha, descricaoLegivel, ehCampoOculto, nomeDaEntidade, textoComNomesDoMural, valLegivel } from "@/lib/audit-legivel";
+import { CAMPO_LABEL, DESCRICAO_DO_MURAL, TEXTO_VALOR_OCULTO, campoLabel, campoNaLinha, descricaoLegivel, ehCampoOculto, nomeDaEntidade, textoComNomesDoMural, valLegivel } from "@/lib/audit-legivel";
 import { valorEscondidoNaFicha } from "@/lib/auditoria/mascara";
 import type { LinhaAuditoria } from "@/lib/auditoria/leitor";
+import { camposVisiveis } from "@/lib/historico-filtros";
+import type { EventoHistorico } from "@/hooks/useHistoricoModelo";
 
 type Dados = LinhaAuditoria["dados"];
 const ctx = { nomes: {} as Record<string, string>, fuso: "America/Sao_Paulo" };
@@ -278,5 +280,88 @@ describe("Auditoria × Mural — anti-drift das frases das migrations", () => {
 
   it("e o mapa não guarda frase que nenhuma migration grava", () => {
     for (const f of Object.keys(DESCRICAO_DO_MURAL)) expect(frases.has(f), `frase do mapa que sumiu das migrations: "${f}"`).toBe(true);
+  });
+});
+
+// ── As chaves da linha "Resultado da troca de lançamento confirmado ao pedir de novo" (o sistema confirma sozinho quando a mesma pessoa pede de novo): `automatico` e `novo_pedido` saíam sem rótulo.
+describe("Auditoria × Mural — 'Resultado confirmado ao pedir de novo' (automatico, novo_pedido, pedido_id)", () => {
+  const novo = "3f2b8c1e-9a4d-4e7b-8c11-0d5e6f7a8b9c";
+  // o desenho que a migration 970000 grava (trigger de pedido novo)
+  const aoPedirDeNovo: Dados = { pedido_id: valor("a1b2c3d4-0000-4000-8000-000000000001"), status: valor("aprovado"), novo_pedido: valor(novo), automatico: valor(true) };
+
+  it("a linha sai com os rótulos em português: 'Automático' Sim/Não, 'Novo pedido' e o id técnico do pedido antigo escondido", () => {
+    expect(resumo(aoPedirDeNovo)).toEqual(["Status: · → aprovado", `Novo pedido: · → ${novo}`, "Automático: · → Sim"]);
+    expect(resumo({ ...aoPedirDeNovo, automatico: valor(false) })).toContain("Automático: · → Não");
+  });
+
+  it("'automatico': rótulo com acento, booleano vira Sim/Não (o false não some) e quem não vê custo também lê", () => {
+    expect(campoLabel("automatico")).toBe("Automático");
+    expect(valLegivel("automatico", true, {})).toBe("Sim");
+    expect(valLegivel("automatico", false, {})).toBe("Não");
+    expect(ehCampoOculto("automatico")).toBe(false);
+    expect(valorEscondidoNaFicha("Mural", "automatico", { de: null, para: true })).toBe(false);
+  });
+
+  it("'novo_pedido' tem rótulo e aparece; 'pedido_id' (id técnico, só o Mural grava) fica escondido na Auditoria e no Histórico do produto", () => {
+    expect(campoLabel("novo_pedido")).toBe("Novo pedido");
+    expect(ehCampoOculto("novo_pedido")).toBe(false);
+    expect(ehCampoOculto("pedido_id")).toBe(true);
+    // o "Confirmar" também grava `pedido_id`: sai sem ele, e o resto da linha fica igual
+    const confirmar: Dados = { pedido_id: valor("p1"), status: valor("confirmado"), mesma_pessoa: valor(true) };
+    expect(resumo(confirmar)).toEqual(["Status: · → confirmado", "Quem confirmou é quem pediu: · → Sim"]);
+    // Histórico do produto: o mesmo filtro (`camposVisiveis` usa `ehCampoOculto`)
+    const evento = { tipo: "audit", entidade: "Mural", acao: "editar", quem: "Maria", quando: "2026-12-23T12:00:00Z", dados: { pedido_id: { de: null, para: "p1" }, status: { de: null, para: "confirmado" } } } as unknown as EventoHistorico;
+    expect(camposVisiveis(evento).map(([k]) => k)).toEqual(["status"]);
+  });
+});
+
+// Anti-drift: toda chave que as funções do Mural gravam na Auditoria (`dados` dos registros por `_audit_acao`) tem rótulo em português (`CAMPO_LABEL`) ou está escondida (`ehCampoOculto`).
+// Sem isso a chave nova sai com o nome técnico cru ("Automatico"). Lê as migrations do Mural (940000 a 991000).
+describe("Auditoria × Mural — anti-drift das CHAVES gravadas pelas funções", () => {
+  const PASTA = "supabase/migrations";
+  const arquivos = readdirSync(PASTA).filter((n) => /^20261231(94|95|96|97|98|99)/.test(n) && n.endsWith(".sql") && /mural/.test(n));
+  // só linhas que NÃO são comentário (um comentário pode citar `_audit_acao('…')`)
+  const semComentarios = (sql: string) => sql.split("\n").filter((l) => !l.trimStart().startsWith("--")).join("\n");
+  // O começo de cada chamada: _audit_acao(<verbo>, 'Mural', <tabela>, <registro>, <tenant>, '<frase>'  — o `dados` é o que vem DEPOIS, até o `, false);` que fecha a chamada.
+  const RE_CHAMADA = /_audit_acao\(\s*'[a-z]+'\s*,\s*'Mural'\s*,\s*'[a-z_]+'\s*,\s*[A-Za-z_.]+\s*,\s*[A-Za-z_.]+\s*,\s*'[^']+'/g;
+  // uma CHAVE de jsonb_build_object: um literal que vem logo depois de "(" ou "," e é seguido de ","  (o VALOR literal, como 'ocupada', vem seguido de ")" e não entra)
+  const RE_CHAVE = /(?<=[(,]\s*)'([^']+)'(?=\s*,)/g;
+  const chavesDe = (trecho: string) => [...trecho.matchAll(RE_CHAVE)].map((m) => m[1]);
+
+  const chaves = new Set<string>();
+  for (const n of arquivos) {
+    const sql = semComentarios(readFileSync(`${PASTA}/${n}`, "utf8"));
+    for (const m of sql.matchAll(RE_CHAMADA)) {
+      const ini = m.index! + m[0].length;
+      const fim = sql.indexOf(", false);", ini);
+      for (const k of chavesDe(sql.slice(ini, fim < 0 ? undefined : fim))) chaves.add(k);
+    }
+    // a vaga monta o `dados` numa variável antes de chamar (`v_dados := …;`)
+    for (const m of sql.matchAll(/v_dados\s*:=[^;]*;/g)) for (const k of chavesDe(m[0])) chaves.add(k);
+  }
+  // `de` e `para` são o ENVELOPE do antes/depois (a Auditoria os desdobra em um campo por chave: `camposDoRetrato`), não campo de negócio.
+  const ENVELOPE = new Set(["de", "para"]);
+  // rótulo que o PRÓPRIO banco escreve na chave (já em português, com acento e maiúscula): passa como veio
+  const ehRotuloDoBanco = (k: string) => !/^[a-z][a-z0-9_]*$/.test(k);
+
+  it("acha as 29 chaves conhecidas (se a leitura das migrations falhar, este teste cai antes dos outros)", () => {
+    expect(arquivos.length).toBeGreaterThanOrEqual(5);
+    expect([...chaves].sort()).toEqual([
+      "Coleção", "Lançamento", "Subcoleção", "Tecido", "Vaga do Plan. Tecido", "Versão",
+      "adicionou", "alvo", "automatico", "colecao_id", "cor_fundo", "cor_titulo", "de", "decidido_por_nome", "escondeu", "fonte_titulo", "fotos_na_ordem", "mesma_pessoa", "motivo",
+      "motivo_decisao", "novo_pedido", "para", "pedido_id", "pedido_por_nome", "removeu", "status", "subcolecao_id", "tamanho_titulo", "voltou_a_mostrar",
+    ].sort());
+  });
+
+  it("toda chave tem rótulo em CAMPO_LABEL, está escondida, é o envelope de/para ou já é rótulo escrito pelo banco", () => {
+    for (const k of chaves) {
+      if (ENVELOPE.has(k) || ehRotuloDoBanco(k)) continue;
+      const comRotulo = Object.prototype.hasOwnProperty.call(CAMPO_LABEL, k);
+      expect(comRotulo || ehCampoOculto(k), `chave do Mural sem rótulo nem esconder (sai com o nome técnico): "${k}"`).toBe(true);
+    }
+  });
+
+  it("o rótulo que o banco escreve na chave passa como veio (ex.: \"Lançamento\")", () => {
+    for (const k of chaves) if (ehRotuloDoBanco(k)) expect(campoLabel(k), k).toBe(k);
   });
 });

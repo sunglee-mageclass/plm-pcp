@@ -97,6 +97,9 @@ export const CAMPO_LABEL: Record<string, string> = {
   pedido_por_nome: "Pedido por", decidido_por_nome: "Decidido por", mesma_pessoa: "Quem pediu também decidiu", motivo_decisao: "Motivo da decisão",
   // O MESMO campo `mesma_pessoa` quer dizer outra coisa na linha do "Confirmar o resultado" (`campoNaLinha`): quem confirma é quem pediu.
   mesma_pessoa_confirmou: "Quem confirmou é quem pediu",
+  // `motivo` = o motivo do PEDIDO de troca (o `motivo_decisao` acima é o da decisão). `automatico`/`novo_pedido`: a linha "Resultado da troca de lançamento confirmado ao pedir de novo" (o sistema confirmou o resultado
+  // sozinho quando a mesma pessoa fez um pedido novo): `automatico` é Sim/Não (`CAMPOS_SIM_NAO`) e `novo_pedido` é o código do pedido novo. O `pedido_id` dessa linha e da do "Confirmar" é id técnico e fica escondido (`CAMPOS_OCULTOS_SO_NA_EXIBICAO`).
+  motivo: "Motivo", automatico: "Automático", novo_pedido: "Novo pedido",
 };
 
 /**
@@ -203,7 +206,8 @@ export const CAMPOS_OCULTOS = new Set(["tenant_id", "rev", "ref_auto"]);
 // Escondidos SÓ NA EXIBIÇÃO (a FK/o id que a tela já mostra por outro campo). Ficam FORA de `CAMPOS_OCULTOS` DE PROPÓSITO: aquele conjunto é o ruído técnico
 // espelhado no `v_ruido` do SQL `historico_modelo` (anti-drift `tests/unit/historico-ruido-antidrift.test.ts`) — pô-los lá obrigaria a redefinir a RPC.
 //  • `entrada_colecao_id` (OC de Tecido › Entrada): o NOME da coleção já aparece em `entrada_colecao` ("Entrada · Coleção").
-export const CAMPOS_OCULTOS_SO_NA_EXIBICAO = new Set(["entrada_colecao_id"]);
+//  • `pedido_id` (Mural › pedido de troca, linhas "Confirmar o resultado" e "…ao pedir de novo"): o id do pedido é técnico (nada o traduz em nome) e a linha já diz qual pedido é (card, status e quem). Só o Mural grava essa chave.
+export const CAMPOS_OCULTOS_SO_NA_EXIBICAO = new Set(["entrada_colecao_id", "pedido_id"]);
 export const ehCampoOculto = (k: string) =>
   CAMPOS_OCULTOS.has(k) || CAMPOS_OCULTOS_SO_NA_EXIBICAO.has(k) || (/_at$/.test(k) && !Object.prototype.hasOwnProperty.call(CAMPO_LABEL, k));
 
@@ -224,7 +228,7 @@ export function fmtDataHoraFuso(iso: string, fuso: string = STORE_TIMEZONE): str
 }
 
 // Booleanos de NEGÓCIO que o histórico mostra como Sim/Não (o `false` NÃO some). Os outros booleanos seguem como texto cru.
-const CAMPOS_SIM_NAO = new Set(["lacrado", "custo_terceirizados_aprovado", "ordem_criacao_enviada", "mesma_pessoa", "mesma_pessoa_confirmou"]);
+const CAMPOS_SIM_NAO = new Set(["lacrado", "custo_terceirizados_aprovado", "ordem_criacao_enviada", "mesma_pessoa", "mesma_pessoa_confirmou", "automatico"]);
 // Datas de NEGÓCIO que NÃO terminam em `_at` e também saem como data e hora no fuso da loja (nunca o ISO cru).
 const CAMPOS_DATA_HORA_NEGOCIO = new Set(["lacrado_em"]);
 
@@ -287,7 +291,7 @@ export function valLegivel(campo: string, v: unknown, nomes: Record<string, stri
   if (campo === "entrada_mes" && (typeof v === "number" || typeof v === "string")) return nomeMesPt(Number(v)) ?? String(v);
   // Aparência do Mural: a parte do quadro (`faixa` = a coleção toda; `painel` = uma subcoleção).
   if (campo === "alvo" && typeof v === "string") return v === "faixa" ? "Faixa da coleção" : v === "painel" ? "Painel da subcoleção" : v;
-  // Lacrado, Mão de obra aprovada, Ordem de Criação enviada e (Mural) "quem pediu também decidiu" / "quem confirmou é quem pediu": booleano → Sim/Não (o `false` NÃO some). Só estes campos — os outros booleanos seguem como texto cru.
+  // Lacrado, Mão de obra aprovada, Ordem de Criação enviada e (Mural) "quem pediu também decidiu" / "quem confirmou é quem pediu" / "automático": booleano → Sim/Não (o `false` NÃO some). Só estes campos — os outros booleanos seguem como texto cru.
   if (CAMPOS_SIM_NAO.has(campo) && typeof v === "boolean") return v ? "Sim" : "Não";
 
   // Escalar: UUID de FK → nome; senão o próprio valor.
