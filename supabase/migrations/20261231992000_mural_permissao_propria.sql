@@ -1,8 +1,8 @@
--- Mural em Estilo & Engenharia, permissao PROPRIA (BANCO, Tarefa 2): os 14 wrappers `mural_*` passam a conferir as chaves do MURAL em vez da pagina do Planejamento.
+-- Mural em Estilo & Engenharia, permissao PROPRIA (BANCO, Tarefas 2 e 3): os 14 wrappers `mural_*` passam a conferir as chaves do MURAL em vez da pagina do Planejamento, e as 6 policies de LEITURA das tabelas do Mural passam a exigir o Ver do Mural.
 -- Origem: pedido do dono (23/dez): o Mural vira um item proprio da tela de permissoes (pagina `criacao_mural`, Ver/Editar, + 6 opcoes liga/desliga) e "ter acesso ao Mural nao e obrigatoriamente poder
 -- requisitar troca": pedir a troca e aprovar a troca sao DUAS permissoes separadas (uma pessoa pode ter uma, a outra ou as duas), e nenhuma das duas exige editar o Planejamento.
 --
--- O QUE MUDA (14 funcoes; so o MIOLO do portao): assinatura, tipo de retorno, SECURITY DEFINER, search_path, ACL e a chamada do `_core` ficam EXATAMENTE como estavam; os 15 `_core` NAO mudam.
+-- O QUE MUDA, parte A (14 funcoes; so o MIOLO do portao): assinatura, tipo de retorno, SECURITY DEFINER, search_path, ACL e a chamada do `_core` ficam EXATAMENTE como estavam; os 15 `_core` NAO mudam.
 -- Cada wrapper confere, nesta ordem:
 --   1) login (42501 Nao autenticado) e o modulo `criacao` ligado (como antes);
 --   2) VER a pagina `criacao_mural` (42501 `sem_permissao_pagina: criacao_mural`): opcao sem o Ver nao faz nada, mesmo herdada de papel;
@@ -12,7 +12,7 @@
 -- Pedir, cancelar e confirmar o resultado da troca exigem so `criacao_mural:mover_lancamento`; aprovar/recusar exige so `criacao_mural:aprovar_troca_lancamento`; nenhuma das duas exige a BASE. Ver ou Editar a pagina
 -- do Mural, sozinhos, NAO deixam pedir troca. Vagas, adesivos, fotos de referencia e aparencia exigem a opcao E a BASE; o Duplicar (concluir a vaga de Repeticao) exige EDITAR a pagina `criacao_mural` E a BASE.
 -- A permissao antiga `criacao_planejamento:aprovar_troca_lancamento` deixa de ser lida (as linhas dela ficam no banco; SEM backfill: esta migration nao insere nem apaga linha de permissao).
--- Admin da loja e super admin passam em tudo (os helpers de permissao ja os liberam). EFEITO IMEDIATO: a partir da ida o Mural comeca FECHADO para todo mundo que nao e admin, ate o admin conceder as opcoes na tela de permissoes.
+-- Admin da loja e super admin passam em tudo (os helpers de permissao ja os liberam). EFEITO IMEDIATO: a partir da ida o Mural comeca FECHADO para todo mundo que nao e admin (nao age e nao le nada das 6 tabelas), ate o admin conceder o Ver e as opcoes na tela de permissoes.
 --
 --   wrapper                           chave da acao (EDITAR)                    exige a BASE
 --   mural_cancelar_troca              criacao_mural:mover_lancamento            nao
@@ -30,10 +30,21 @@
 --   mural_vaga_concluir               criacao_mural                             sim
 --   mural_vaga_virar_card             criacao_mural:vagas                       sim
 --
+-- O QUE MUDA, parte B (a LEITURA no servidor): as 6 policies `<tabela>_sel` de mural_vagas, mural_adesivos, mural_referencias, mural_referencias_arranjo, mural_aparencia e mural_pedidos_troca mudam por ALTER POLICY (mesmo nome, mesmo comando,
+-- mesmos papeis; nunca DROP+CREATE: a 970000 e os testes as procuram pelo nome) de
+--     USING (tenant_id = get_user_tenant_id())
+--   para
+--     USING (tenant_id = get_user_tenant_id() AND (SELECT public.user_can_view('criacao_mural'))).
+-- Segue UMA policy por tabela, PERMISSIVA e so de SELECT (nenhuma restritiva: a leitura do Realtime roda sem contexto de loja; nenhuma policy de escrita: authenticated so le, quem escreve sao as RPCs). Quem nao ve o Mural le 0 linhas das 6 tabelas
+-- e nao recebe nada ao vivo (INSERT e UPDATE; o DELETE do Realtime nao passa por RLS e leva so o id da linha, em toda tabela com RLS do sistema); admin da loja e super admin passam. NAO mudam: as RPCs e os gatilhos que leem as 6 tabelas por dentro (todos DEFINER: o dono le sem RLS), o Realtime (publicacao e REPLICA IDENTITY intactas) e a Auditoria (le `audit_log`).
+--
 -- NAO MUDA: `mural_vagas_plano` (leitura do Plan. Tecido; o portao dela fica no `_core`); a guarda confere o md5 dela antes e a pos-condicao depois.
--- DEPENDENCIAS: as 940000..990000 do Mural (os 14 wrappers existem no texto do 68o) e os helpers de permissao e de modulo vivos; qualquer outro texto de wrapper = recusa (outra frente mexeu). Aplicar DEPOIS da 991000.
+-- DEPENDENCIAS: as 940000..990000 do Mural (os 14 wrappers existem no texto do 68o; cada uma das 6 tabelas tem so a policy `<tabela>_sel`, so com a loja no `qual`) e os helpers de permissao e de modulo vivos; qualquer outro texto de wrapper, policy de outro texto,
+-- policy a mais ou ausente = recusa (outra frente mexeu; nada muda). Aplicar DEPOIS da 991000.
 -- DEPLOY: banco ANTES do site (deploy pequeno proprio). Aplicar FORA de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>. NUNCA \i dentro de BEGIN...ROLLBACK (o COMMIT vaza).
--- TRAVAS: nenhuma de tabela (CREATE OR REPLACE FUNCTION so mexe no catalogo); lock_timeout 1500ms: 55P03 = nada mudou, rodar de novo. Qualquer hora. Idempotente: aceita reaplicar sobre o DEPOIS.
+-- TRAVAS (medidas na copia por diferenca de pg_locks, numa txn revertida): os 14 CREATE OR REPLACE FUNCTION so mexem no catalogo (nenhuma trava de tabela). O ALTER POLICY dispara o hook supautils (policy_grants) = AccessExclusive nas 23 tabelas de auth/storage/realtime
+-- E nas 6 tabelas do Mural ATE O COMMIT (login, upload, Realtime e a leitura e a escrita do Mural esperam): por isso as 6 policies sao o ULTIMO bloco antes do COMMIT (janela de ms). HORARIO CALMO; lock_timeout 1500ms: 55P03 ou 40P01 = nada mudou, rodar o arquivo de novo.
+-- Idempotente: aceita reaplicar sobre o DEPOIS (wrapper ja no md5 de DEPOIS; policy que ja tem o Ver do Mural e pulada, sem ALTER e sem trava) e sobre um estado misto (so algumas policies trocadas).
 -- ============================== ACCEPTED-MD5 (guarda) ==============================
 --   public.mural_cancelar_troca(uuid)                                                            ANTES 80013ed28517bd5f400d91015fb511b1  DEPOIS 4b089f1abe281370d71924d6be4b9657
 --   public.mural_confirmar_resultado_troca(uuid)                                                 ANTES d76509100864bdc5fa2acc47796b16e5  DEPOIS 2012e8c370fa877658f11f53d68cea47
@@ -50,9 +61,11 @@
 --   public.mural_vaga_concluir(uuid,uuid)                                                        ANTES 525186a0f5e02a0ab814be86f1e34102  DEPOIS f74174a53aea9ed04616069b766c8079
 --   public.mural_vaga_virar_card(uuid,uuid)                                                      ANTES fba6f3deefe5c7809183b31cb13acb49  DEPOIS ae98ee11bb4779783a30b4bbed9406e1
 --   public.mural_vagas_plano(uuid,uuid)                                                          NAO MUDA  a4d0f6175038f8cd0f4b64d03c23be3e
+--   as 6 policies `<tabela>_sel`                                                                 ANTES (tenant_id = get_user_tenant_id())  DEPOIS o `qual` com get_user_tenant_id() E user_can_view('criacao_mural')
 -- ====================================================================================
 -- ATENCAO (LIFO): com esta viva, os `_down` das 940000, 950000, 960000, 970000 e 990000 fixam o md5 de wrappers que esta migration troca e RECUSAM (mural_down*: texto inesperado); os da 980000 e da 991000 nao os tocam e rodam. Desfaca ESTA antes.
--- Volta: supabase/rollback/20261231992000_mural_permissao_propria_down.sql (devolve os 14 wrappers ao texto EXATO do 68o; nenhum dado muda). Ordem LIFO: SITE primeiro, depois o `_down` DESTA, depois o da 991000 e os demais.
+-- Volta: supabase/rollback/20261231992000_mural_permissao_propria_down.sql (devolve os 14 wrappers ao texto EXATO do 68o e as 6 policies ao `USING (tenant_id = get_user_tenant_id())`; nenhum dado muda; pega as mesmas travas do ALTER POLICY: HORARIO CALMO).
+-- Ordem LIFO: SITE primeiro, depois o `_down` DESTA, depois o da 991000 e os demais.
 SET client_encoding = 'UTF8';
 BEGIN;
 SET LOCAL lock_timeout = '1500ms';
@@ -65,6 +78,7 @@ DO $guarda$
 DECLARE
   r record;
   v text;
+  n integer;
 BEGIN
   IF to_regprocedure('public.user_can_view(text)') IS NULL OR to_regprocedure('public._seg_exige_pagina(text[])') IS NULL OR to_regprocedure('public._exige_modulos(text[])') IS NULL THEN
     RAISE EXCEPTION 'mural_perm: helper de permissao ou de modulo ausente - nada foi mudado' USING ERRCODE = 'P0001';
@@ -116,6 +130,25 @@ BEGIN
     v := md5(pg_get_functiondef(to_regprocedure(r.sig)));
     IF v NOT IN (r.antes, r.depois) THEN
       RAISE EXCEPTION 'mural_perm: % com texto inesperado (md5 %) - outra frente mexeu; confira e gere de novo (nada foi mudado)', r.sig, v USING ERRCODE = 'P0001';
+    END IF;
+  END LOOP;
+  -- as 6 policies de leitura: cada tabela tem EXATAMENTE a policy `<tabela>_sel` (SELECT, permissiva, para public, sem WITH CHECK), com so a loja no `qual` (68o) ou ja com o Ver do Mural (esta migration);
+  -- outro texto, policy a mais (permissiva ou restritiva) ou policy ausente = recusa. O `qual` e lido sem o `public.` (o texto depende do search_path de quem pergunta).
+  FOR r IN SELECT t.tab FROM (VALUES ('mural_vagas'), ('mural_adesivos'), ('mural_referencias'), ('mural_referencias_arranjo'), ('mural_aparencia'), ('mural_pedidos_troca')) AS t(tab) LOOP
+    IF to_regclass('public.' || r.tab) IS NULL THEN
+      RAISE EXCEPTION 'mural_perm: tabela public.% ausente - aplique antes as migrations do Mural (nada foi mudado)', r.tab USING ERRCODE = 'P0001';
+    END IF;
+    SELECT count(*)::integer INTO n FROM pg_policies p WHERE p.schemaname = 'public' AND p.tablename = r.tab;
+    IF NOT EXISTS (SELECT 1 FROM pg_policies p WHERE p.schemaname = 'public' AND p.tablename = r.tab AND p.policyname = r.tab || '_sel') THEN
+      RAISE EXCEPTION 'mural_perm: policy % ausente - aplique antes as migrations do Mural (nada foi mudado)', r.tab || '_sel' USING ERRCODE = 'P0001';
+    END IF;
+    IF n <> 1 THEN
+      RAISE EXCEPTION 'mural_perm: policy a mais em public.% (% no total; so a %_sel pode existir) - outra frente mexeu; confira (nada foi mudado)', r.tab, n, r.tab USING ERRCODE = 'P0001';
+    END IF;
+    SELECT replace(coalesce(p.qual, ''), 'public.', '') INTO v FROM pg_policies p
+     WHERE p.schemaname = 'public' AND p.tablename = r.tab AND p.policyname = r.tab || '_sel' AND p.cmd = 'SELECT' AND p.permissive = 'PERMISSIVE' AND p.roles = '{public}'::name[] AND p.with_check IS NULL;
+    IF v IS NULL OR NOT (v = '(tenant_id = get_user_tenant_id())' OR (v LIKE '%get_user_tenant_id()%' AND v LIKE '%user_can_view(''criacao_mural''%')) THEN
+      RAISE EXCEPTION 'mural_perm: policy % com texto ou formato inesperado (qual %) - outra frente mexeu; confira (nada foi mudado)', r.tab || '_sel', coalesce(v, '(comando, papeis ou WITH CHECK diferentes)') USING ERRCODE = 'P0001';
     END IF;
   END LOOP;
 END
@@ -475,5 +508,40 @@ BEGIN
   END IF;
 END
 $pos$;
+
+-- ======================================================================================================================================
+-- 2) AS 6 POLICIES DE LEITURA (o ULTIMO comando antes do COMMIT: o hook supautils prende as tabelas de auth/storage/realtime e as 6 do Mural ate o COMMIT)
+-- ======================================================================================================================================
+DO $pol$
+DECLARE
+  r record;
+  v text;
+  n integer;
+BEGIN
+  FOR r IN SELECT t.tab FROM (VALUES ('mural_vagas'), ('mural_adesivos'), ('mural_referencias'), ('mural_referencias_arranjo'), ('mural_aparencia'), ('mural_pedidos_troca')) AS t(tab) LOOP
+    SELECT replace(coalesce(p.qual, ''), 'public.', '') INTO v FROM pg_policies p WHERE p.schemaname = 'public' AND p.tablename = r.tab AND p.policyname = r.tab || '_sel';
+    IF v = '(tenant_id = get_user_tenant_id())' THEN
+      EXECUTE format('ALTER POLICY %I ON public.%I USING (tenant_id = get_user_tenant_id() AND (SELECT public.user_can_view(''criacao_mural'')))', r.tab || '_sel', r.tab);
+    END IF;
+  END LOOP;
+  -- pos-condicao: 1 policy por tabela, SELECT, permissiva, para public, sem WITH CHECK, com a loja E o Ver do Mural; RLS ligada; nenhuma policy a mais
+  FOR r IN SELECT t.tab FROM (VALUES ('mural_vagas'), ('mural_adesivos'), ('mural_referencias'), ('mural_referencias_arranjo'), ('mural_aparencia'), ('mural_pedidos_troca')) AS t(tab) LOOP
+    SELECT count(*)::integer INTO n FROM pg_policies p WHERE p.schemaname = 'public' AND p.tablename = r.tab;
+    IF n <> 1 THEN
+      RAISE EXCEPTION 'mural_perm_pos: policy: public.% ficou com % policies (esperado 1)', r.tab, n USING ERRCODE = 'P0001';
+    END IF;
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_policies p
+       WHERE p.schemaname = 'public' AND p.tablename = r.tab AND p.policyname = r.tab || '_sel' AND p.cmd = 'SELECT' AND p.permissive = 'PERMISSIVE' AND p.roles = '{public}'::name[] AND p.with_check IS NULL
+         AND p.qual LIKE '%get_user_tenant_id()%' AND p.qual LIKE '%user_can_view(''criacao_mural''%'
+    ) THEN
+      RAISE EXCEPTION 'mural_perm_pos: policy % nao ficou com a loja e o Ver do Mural', r.tab || '_sel' USING ERRCODE = 'P0001';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_class c WHERE c.oid = to_regclass('public.' || r.tab) AND c.relrowsecurity) THEN
+      RAISE EXCEPTION 'mural_perm_pos: policy: RLS desligada em public.%', r.tab USING ERRCODE = 'P0001';
+    END IF;
+  END LOOP;
+END
+$pol$;
 
 COMMIT;
