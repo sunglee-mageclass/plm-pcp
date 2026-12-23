@@ -3,7 +3,8 @@
 // Clicar numa peça abre o painel lateral (Task 6); quem tem a opção "Mover card para outro lançamento" ganha nele a área "Mover para outro lançamento" (Task 15: pedido de troca, com o contorno amarelo na peça que tem
 // pedido pendente; Task 16C: vermelho/verde até quem pediu confirmar o resultado, que o painel mostra também para quem não tem a opção, só leitura). A aba "Aprovações" (Task 16) lista os pedidos da loja inteira e quem tem a opção "Aprovar troca de lançamento" aprova ou recusa; o nome da aba leva o número de pedidos esperando.
 // VAGAS (Task 10): o "+ vaga" no fim de cada fila de tecido (e um por grupo, com seletor de tecido), a vaga tracejada que vira card ("Deseja criar este card?" › "Card criado": Ficar no Mural ou Ir para o Plan. Tecido) e, na Repetição, o card base
-// (`MuralVagasHost`, `CriarCardDaVagaDialog`). Quem só vê o Planejamento VÊ as vagas, mas não abre, não exclui e não cria.
+// (`MuralVagasHost`, `CriarCardDaVagaDialog`). Pela opção Vagas (+ a BASE: editar o Planejamento ou o Desenvolvimento): criar, excluir e virar card; a vaga de Repetição abre para quem tem Vagas OU Duplicar (Editar do Mural + do Planejamento) e só duplica com o Duplicar.
+// Quem não tem a opção VÊ as vagas, mas não abre, não exclui e não cria (o controle some); com a opção e sem a BASE o controle fica à vista, desligado, com o aviso.
 // Quem tem a opção Mover também ARRASTA a peça até outro lançamento (Task 15B; D29–D32): o quadro entrega `pecas` ao hook do zoom, e soltar sobre um destino válido abre o `MuralTrocaDialog`.
 // Quem NÃO tem a opção (Ver ou Editar do Mural, sozinhos, não bastam; Task 9) recebe `pecas` do mesmo jeito, mas toda peça leva `sem_permissao` (`pegaDaPeca`): arrastar não move a peça nem o quadro e o aviso `AVISO_SEM_MOVER` aparece (toast de id fixo "mural-perm").
 // Soltar fora de um lançamento (Task 16E): sobre o painel da subcoleção = essa subcoleção, sem lançamento; sobre a faixa da coleção = essa coleção, sem subcoleção e sem lançamento; fora de qualquer faixa = nada.
@@ -13,7 +14,7 @@
 // CELULAR (Task 12R3; decisão do dono, 22/dez: "não deve existir a tela do mural em celular"): num CELULAR (`useEhCelular`: ponteiro de toque E sem hover E menor lado da tela abaixo de 600 px; não é a largura da janela nem o zoom, então o celular deitado continua bloqueado, o tablet pequeno em retrato abre e o computador nunca é bloqueado) a rota só mostra o aviso "O Mural só abre no computador ou no tablet." com o Voltar para Estilo & Engenharia;
 // NADA do Mural é montado nem consultado lá (a casca `MuralPage` decide ANTES de qualquer hook do Mural, inclusive o das Aprovações), e o item "Mural" sai do menu e do hub (`LINKS_EXTRAS`, `soComputador`). O tablet e o computador (mesmo com a janela estreita) abrem normal.
 // PERMISSÃO PRÓPRIA (23/dez): a página `criacao_mural` (Ver abre o Mural; Editar vale só para o Duplicar da vaga de Repetição) e 6 opções (`src/lib/mural/permissoes.ts`: mover, aprovar, vagas, adesivos, referências, aparência). A rota exige o Ver do Mural
-// (quem só vê o Planejamento de Produto não o abre); `permissoesDoMural` / `useMuralPermissoes` dão a bandeira de cada área. Já leem a própria bandeira: Mover (pedir, cancelar, arrastar, "Confirmar" o resultado: `mover`), Aprovar (aba Aprovações: `aprovar`) e a ficha do card (`abrirFicha`, no painel). Vagas e adesivos ainda decidem pelo "somente leitura" da página (os trechos acima sobre elas descrevem o modelo anterior) até as tarefas que as ligam a `vagas`/`adesivos`.
+// (quem só vê o Planejamento de Produto não o abre); `permissoesDoMural` / `useMuralPermissoes` dão a bandeira de cada área. Já leem a própria bandeira: Mover (pedir, cancelar, arrastar, "Confirmar" o resultado: `mover`), Aprovar (aba Aprovações: `aprovar`), a ficha do card (`abrirFicha`, no painel), as vagas e o Duplicar (`vagas`, `duplicar` e o aviso da BASE: `MuralVagasHost`). Os adesivos ainda decidem pelo "somente leitura" da página (os trechos acima sobre eles descrevem o modelo anterior) até a tarefa que os liga a `adesivos`.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { Monitor } from "lucide-react";
@@ -90,8 +91,9 @@ function AbaQuadro() {
   // Pedido de troca de lançamento (Parte 3): o quadro só precisa saber QUAIS peças têm pedido pendente (contorno amarelo), QUAIS têm o resultado ainda não confirmado (verde ou vermelho; Task 16C)
   // e se quem olha pode pedir; o `value` é estável (`useMemo` sobre referências estáveis) para não redesenhar as ~300 peças à toa. Só a opção Mover pede, cancela, arrasta e confirma (não monta a área do painel sem ela).
   // Só o BOOLEANO entra nos `useMemo`s: o objeto das bandeiras de `useMuralPermissoes` muda quando as permissões mudam, e a árvore das ~300 peças não pode se redesenhar por isso.
-  const { mover: podePedir } = useMuralPermissoes();
-  // TEMPORÁRIO: vagas e adesivos ainda decidem pelo "somente leitura" da página (como antes das opções próprias). As tarefas das vagas e dos adesivos trocam por `vagas`/`adesivos` e tiram este `useReadOnly`.
+  // Vagas e Duplicar entram igual: só primitivos (booleanos e o texto do aviso) saem do objeto, para o valor do contexto das vagas ficar estável.
+  const { mover: podePedir, vagas: podeVagas, duplicar: podeDuplicar, aviso: { vagas: avisoVagas } } = useMuralPermissoes();
+  // TEMPORÁRIO: os adesivos ainda decidem pelo "somente leitura" da página (como antes das opções próprias). A tarefa dos adesivos troca por `adesivos` e tira este `useReadOnly`.
   const paginaEdita = !useReadOnly();
   const pedidosPendentes = dados.pedidosPendentes;
   const resultadosTroca = dados.resultadosTroca;
@@ -170,9 +172,9 @@ function AbaQuadro() {
       />
       <MuralEtapasContext.Provider value={etapas.etapas}>
         <MuralTrocaContext.Provider value={trocaNoQuadro}>
-          {/* as VAGAS (Task 10): o contexto do quadro (quem edita + os 3 cliques) e os diálogos, fora da janela com zoom */}
+          {/* as VAGAS (Task 10): o contexto do quadro (quem pode, o aviso e os 3 cliques) e os diálogos, fora da janela com zoom. A de Repetição abre para quem tem Vagas OU Duplicar */}
           <MuralAdesivosHost adesivos={dados.adesivos} podeEditar={paginaEdita} mostraTodasAsColecoes={todas}>
-            <MuralVagasHost entrada={entrada} podeEditar={paginaEdita}>
+            <MuralVagasHost entrada={entrada} podeEditar={podeVagas} podeAbrirRepeticao={podeVagas || podeDuplicar} aviso={avisoVagas}>
               <MuralQuadro estado={estado} faixas={dados.faixas} mostrarDatas={mostrarDatas} chavePref={chaveVista} onAbrirPeca={abrirPeca} pecas={pecas} selecionadaId={aberta?.id ?? null} referencias={dados.referencias} arranjos={dados.arranjos} aparencias={dados.aparencias} onAparenciaSuja={setAparenciaSuja} onTentarDeNovo={tentarDeNovo} />
             </MuralVagasHost>
           </MuralAdesivosHost>

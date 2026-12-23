@@ -67,6 +67,8 @@ function desinstalarLayout() {
 let root: Root | null = null;
 let container: HTMLElement | null = null;
 const cliques = { abrir: vi.fn(), nova: vi.fn(), excluir: vi.fn() };
+/** O que o anfitrião das vagas entrega ao quadro: `podeEditar` (a opção Vagas + a BASE) e `aviso` (a opção sem a BASE: os controles ficam à vista, desligados). */
+const ctx = { podeEditar: true, aviso: null as string | null };
 const pecas = { destinoValido: vi.fn(() => true), aoSoltar: vi.fn(), aoAvisar: vi.fn() };
 function montar() {
   container = document.createElement("div");
@@ -74,7 +76,7 @@ function montar() {
   root = createRoot(container);
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const troca = { pendentes: new Set<string>(), resultados: new Map<string, "aprovado" | "recusado">(), podePedir: true };
-  const vagas = { podeEditar: true, aoNovaVaga: cliques.nova, aoAbrirVaga: cliques.abrir, aoExcluirVaga: cliques.excluir };
+  const vagas = { podeEditar: ctx.podeEditar, podeAbrirRepeticao: ctx.podeEditar, aviso: ctx.aviso, aoNovaVaga: cliques.nova, aoAbrirVaga: cliques.abrir, aoExcluirVaga: cliques.excluir };
   const quadro = createElement(MuralQuadro as any, { estado: "pronto", faixas: FAIXAS, mostrarDatas: true, chavePref: "vista:id:c1", pecas, onAbrirPeca: () => {}, onTentarDeNovo: () => {} });
   act(() => {
     root!.render(createElement(QueryClientProvider, { client: qc }, createElement(MuralTrocaContext.Provider, { value: troca }, createElement(MuralVagasContext.Provider, { value: vagas }, quadro))));
@@ -110,6 +112,7 @@ beforeEach(() => {
   (globalThis as any).IntersectionObserver = IOFalso;
   Object.values(cliques).forEach((f) => f.mockReset());
   Object.values(pecas).forEach((f) => f.mockClear());
+  Object.assign(ctx, { podeEditar: true, aviso: null });
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -163,5 +166,29 @@ describe("Mural — o ponteiro sobre a vaga (useVistaQuadro de verdade)", () => 
     clicar(excluir());
     expect(cliques.nova).toHaveBeenCalledWith({ colecaoId: "c1", subcolecaoId: "s1", semana: "1", grupo: "novidade", artigoId: "a1" });
     expect(cliques.excluir).toHaveBeenCalledWith(expect.objectContaining({ id: "v1" }));
+  });
+
+  it("com a opção Vagas e SEM a BASE os 3 controles ficam à vista, desligados (aria-disabled): arrastar sobre eles continua movendo o quadro, e o clique simples chega ao anfitrião (que só avisa)", () => {
+    Object.assign(ctx, { podeEditar: false, aviso: "Falta a BASE." });
+    montar();
+    for (const el of [abrir(), excluir(), nova()]) expect(el.getAttribute("aria-disabled")).toBe("true");
+    expect(arrastarSobre(nova())).toEqual({ zoom: 1, x: 60, y: 30 });
+    clicar(nova());   // o clique do fim do arrasto
+    expect(cliques.nova).not.toHaveBeenCalled();
+    clicar(nova());
+    clicar(excluir());
+    clicar(abrir());
+    expect(cliques.nova).toHaveBeenCalledTimes(1);
+    expect(cliques.excluir).toHaveBeenCalledTimes(1);
+    expect(cliques.abrir).toHaveBeenCalledTimes(1);
+  });
+
+  it("sem a opção Vagas e sem aviso (o leitor) a vaga é só para olhar: nem '+ vaga', nem '×', nem botão na vaga", () => {
+    Object.assign(ctx, { podeEditar: false, aviso: null });
+    montar();
+    expect(container!.querySelector('[data-mural-vaga="v1"]')).not.toBeNull();
+    expect(abrir()).toBeNull();
+    expect(excluir()).toBeNull();
+    expect(nova()).toBeNull();
   });
 });

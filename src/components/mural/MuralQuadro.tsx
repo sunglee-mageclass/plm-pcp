@@ -36,6 +36,7 @@ import { cardsDoPainel, escopoDasFotos } from "@/components/mural/MuralPainel";
 import { referenciasDoPainel } from "@/components/mural/MuralReferencias";
 import { MuralReferenciasDialog } from "@/components/mural/MuralReferenciasDialog";
 import { MuralReferenciasContext, type MuralReferenciasNoQuadro } from "@/components/mural/mural-referencias-contexto";
+import { MuralTrocaContext } from "@/components/mural/mural-troca-contexto";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -120,9 +121,14 @@ type BarraProps = {
 
 const DICA_MOVER = "Arraste para mover. Pinça ou Ctrl/⌘ + roda para aproximar.";
 const DICA_MOVER_COM_PECAS = "Arraste o fundo para mover. Arraste uma peça até outro lançamento para pedir a troca. Pinça ou Ctrl/⌘ + roda para aproximar.";
+/** Quem NÃO tem a opção Mover: arrastar uma peça só avisa (não move a peça nem o quadro); o fundo move o quadro. Nada de "pedir a troca". */
+const DICA_MOVER_SO_FUNDO = "Arraste o fundo para mover. Pinça ou Ctrl/⌘ + roda para aproximar.";
 
 /** A barra do quadro (desenho § 5.7; mockup aprovado): Mover (a única ferramenta desta parte, sempre marcada), "+", o zoom em %, "−", "Tudo" e "Tela cheia". Fica FORA da janela que arrasta. */
 function BarraDoQuadro({ zoom, onAproximar, onAfastar, onCaber, telaCheia, onTelaCheia, arrastaPeca, adesivo, onMover }: BarraProps) {
+  // `avisaSemMover` (o `MuralPage` o liga quando falta a opção Mover): a peça avisa em vez de arrastar, então a dica não promete o pedido de troca. Lido AQUI (e não no quadro `memo`) para só a barra se redesenhar.
+  const { avisaSemMover } = useContext(MuralTrocaContext);
+  const dicaMover = !arrastaPeca ? DICA_MOVER : avisaSemMover ? DICA_MOVER_SO_FUNDO : DICA_MOVER_COM_PECAS;
   const botao = "h-11 w-11";
   const rotuloTela = telaCheia ? "Sair da tela cheia" : "Tela cheia";
   const IconeTela = telaCheia ? Minimize2 : Maximize2;
@@ -134,7 +140,7 @@ function BarraDoQuadro({ zoom, onAproximar, onAfastar, onCaber, telaCheia, onTel
         size="icon"
         aria-pressed={!adesivo?.ligada}
         aria-label="Mover o quadro"
-        title={arrastaPeca ? DICA_MOVER_COM_PECAS : DICA_MOVER}
+        title={dicaMover}
         onClick={onMover}
         className={cn(botao, !adesivo?.ligada && "bg-accent text-accent-foreground")}
       >

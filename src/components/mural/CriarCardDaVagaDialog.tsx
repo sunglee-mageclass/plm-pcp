@@ -7,6 +7,8 @@
 //  · REPETIÇÃO: pede o "Card base" (só cards INTERNOS e não reprovados; o do mesmo Tecido 1 da vaga primeiro; busca por nome, REF ou subcoleção; D21: a cópia vai para a fila do tecido do card base, e o Dialog AVISA
 //    quando é outro). Confirmar → `useMuralAcoes().repetir` (`duplicarCardPorId` + `mural_vaga_concluir`). Se o card nasceu e a vaga NÃO concluiu, o botão vira "Concluir a vaga" e só refaz a conclusão — nunca duplica de novo.
 //    Ficha (BOM) que falhou e NCM que não fechava 8 números dão os mesmos avisos do Duplicar do Sheet.
+//    DUPLICAR (23/dez): criar a repetição e "Concluir a vaga" só valem com `duplicar` (Editar do Mural + Editar do Planejamento; o servidor confere de novo, e o card nasce por um INSERT em `modelos` que exige o Planejamento). A vaga de Repetição ABRE também para quem só
+//    tem a opção Vagas, mas sem o Duplicar o botão fica desligado, o aviso diz o que falta e NADA é gravado (`criarRepeticao` sai antes do duplicar). A de Novidade não depende do Duplicar: quem a abre já foi liberado pela opção Vagas (`MuralVagasHost`).
 //  · A vaga é uma FOTO tirada ao abrir (o quadro relê e a vaga some depois de criada): no passo 1, a vaga sumir da leitura (outra pessoa a usou ou excluiu) fecha o Dialog com um aviso; no passo 2 o "Card criado" fica.
 //  · Clique duplo cria UM card só (`emVoo`); enquanto vai, Esc e clique fora não fecham.
 //  · Card criado = o cache do Plan. Tecido DESSA coleção (`plan-tecido-modelos` e `plan-tecido-arvore`) é apagado (`limparCachePlanTecido`): senão "Ir para o Plan. Tecido" abre com a lista velha, não acha o card e perde o foco (Task 10a, I1).
@@ -20,6 +22,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAuth } from "@/hooks/useAuth";
 import { useMuralAcoes } from "@/hooks/useMuralAcoes";
+import { useMuralPermissoes } from "@/hooks/useMuralPermissoes";
 import { useMuralVagasPlano } from "@/hooks/useMuralVagas";
 import { useTenantModules } from "@/hooks/useTenantModules";
 import { mensagemErro } from "@/lib/erro-mensagem";
@@ -42,6 +45,8 @@ export type CriarCardDaVagaDialogProps = {
 const MAX_BASES = 100;
 
 const AVISO_BOM_EDITA = "A nova versão foi criada, mas os tecidos NÃO foram para a Ficha (BOM). Abra a nova versão e salve de novo para gravá-los.";
+/** Quem não edita o Mural: `aviso.duplicar` fica nulo (o aviso do catálogo só vale para quem edita o Mural e falta o Planejamento, e seria falso para quem edita o Planejamento). */
+const AVISO_DUPLICAR_SEM_MURAL = "Duplicar exige poder editar o Mural e o Planejamento de Produto. Peça ao administrador da loja.";
 const AVISO_BOM_NAO_EDITA = "A nova versão foi criada, mas os tecidos NÃO foram para a Ficha (BOM). Peça a quem edita o Desenvolvimento para salvar a nova versão.";
 
 function LugarDaVagaLinhas({ lugar, vaga }: { lugar: LugarDaVaga; vaga: MuralVaga }) {
@@ -81,6 +86,7 @@ function Conteudo({ vaga, entrada, existe, onFechar }: CriarCardDaVagaDialogProp
   const { virarCard, repetir } = useMuralAcoes();
   const { isModuleEnabled } = useTenantModules();
   const { canView, canEdit } = useAuth();
+  const { duplicar: podeDuplicar, aviso: { duplicar: avisoDuplicar } } = useMuralPermissoes();
   const navigate = useNavigate();
   const qc = useQueryClient();
   const otb = isModuleEnabled("otb");
@@ -150,7 +156,7 @@ function Conteudo({ vaga, entrada, existe, onFechar }: CriarCardDaVagaDialogProp
   }
 
   async function criarRepeticao() {
-    if (ocupado || emVoo.current) return;
+    if (!podeDuplicar || ocupado || emVoo.current) return;   // sem o Duplicar nada é gravado (nem o card, nem a vaga)
     const baseId = jaCriado ? base : baseCard?.id ?? null;
     if (!baseId) return;
     emVoo.current = true;
@@ -241,12 +247,15 @@ function Conteudo({ vaga, entrada, existe, onFechar }: CriarCardDaVagaDialogProp
                 )}
               </div>
             )}
+            {!podeDuplicar && (
+              <p id="mural-vaga-sem-duplicar" role="status" data-mural-sem-duplicar className="rounded border border-warning bg-warning/10 px-2 py-1.5 text-sm">{avisoDuplicar ?? AVISO_DUPLICAR_SEM_MURAL}</p>
+            )}
             <DialogFooter>
               <Button type="button" variant="outline" onClick={onFechar} disabled={ocupado}>Cancelar</Button>
               {jaCriado ? (
-                <Button type="button" className="ml-auto" onClick={() => void criarRepeticao()} disabled={ocupado} aria-busy={ocupado}>Concluir a vaga</Button>
+                <Button type="button" className="ml-auto" onClick={() => void criarRepeticao()} disabled={ocupado || !podeDuplicar} aria-busy={ocupado} aria-describedby={podeDuplicar ? undefined : "mural-vaga-sem-duplicar"}>Concluir a vaga</Button>
               ) : (
-                <Button type="button" className="ml-auto" onClick={() => void criarRepeticao()} disabled={ocupado || !baseCard} aria-busy={ocupado}>Sim, criar a repetição</Button>
+                <Button type="button" className="ml-auto" onClick={() => void criarRepeticao()} disabled={ocupado || !podeDuplicar || !baseCard} aria-busy={ocupado} aria-describedby={podeDuplicar ? undefined : "mural-vaga-sem-duplicar"}>Sim, criar a repetição</Button>
               )}
             </DialogFooter>
           </>

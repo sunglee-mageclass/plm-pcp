@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 // Mural — Task 10: as VAGAS na tela. Desenho § 5.5; plano D8–D10 e D21; mockup (os 2 diálogos: "Deseja criar este card?" e "Card criado"). Molde: `mural-troca-tela.test.ts` (happy-dom, `createElement`, sem testing-library).
 //  · "+ vaga" no fim da fila de tecido (e um por grupo, com seletor de tecido); a vaga tracejada NÃO leva `data-mural-pega` (arrastar sobre ela move o quadro);
-//  · leitor não vê "+ vaga" nem "×"; coleção só em texto, painel de subcoleção só em texto e filas Acabado/Importado/Sem tecido não têm "+ vaga"; "×" só de quem criou ou do administrador;
+//  · quem não tem a opção Vagas (o leitor inclusive) não vê "+ vaga" nem "×"; com a opção e sem a BASE (editar o Planejamento ou o Desenvolvimento) os controles aparecem DESLIGADOS (aria-disabled) e o clique avisa (toast "mural-perm");
+//    a vaga de Repetição abre para quem tem Vagas OU Duplicar, e a criação só vale com Duplicar (Editar do Mural + Editar do Planejamento); coleção só em texto, painel de subcoleção só em texto e filas Acabado/Importado/Sem tecido não têm "+ vaga"; "×" só de quem criou ou do administrador;
 //  · Novidade: "Deseja criar este card?" → `mural_vaga_virar_card` (com a vaga do Plan. Tecido, se houver; a única já vem marcada) → "Card criado": Ficar no Mural (padrão) ou Ir para o Plan. Tecido;
 //  · Repetição: "Card base" (só internos; o mesmo tecido primeiro; aviso quando o tecido difere) → `duplicarCardPorId` com o destino da vaga → `mural_vaga_concluir`; o duplicar não se refaz.
 // ⚠️ O cliente do supabase e `duplicarCardPorId` são SEMPRE de mentira aqui (o `.env` aponta para produção): nenhum teste deste arquivo chega ao banco.
@@ -25,7 +26,8 @@ const m = vi.hoisted(() => ({
   colecoes: { opcoes: null as unknown, carregando: false, erro: false, tentarDeNovo: () => {} },
   pref: { valor: [] as string[] },
   auth: { user: { id: "u1" } as { id: string } | null, isTenantAdmin: false, isSuperAdmin: false },
-  perm: { canView: true, canEdit: true },
+  /** QUEM está olhando: `canEdit` liga/desliga TUDO; `concede` (quando existe) = as ÚNICAS chaves que a pessoa edita; `nega` = chaves tiradas de quem edita tudo. Ver vale tudo menos `negaVer`. */
+  perm: { canView: true, canEdit: true, concede: null as Set<string> | null, nega: new Set<string>(), negaVer: new Set<string>() },
   modulos: new Set<string>(),
   rpc: vi.fn(),
   resp: {} as Record<string, unknown>,                 // resposta do rpc por nome: { data, error } (função = chamada na hora)
@@ -44,7 +46,11 @@ vi.mock("@/hooks/useMuralEtapas", () => ({ useMuralEtapas: () => ({ etapas: null
 vi.mock("@/hooks/useMuralPedidos", () => ({ useMuralPedidos: () => ({ itens: [], carregando: false, erro: false, tentarDeNovo: () => {} }) }));
 vi.mock("@/hooks/useUiPrefs", () => ({ useUserPref: () => [m.pref.valor, () => {}] }));
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ ...m.auth, canView: () => m.perm.canView, canEdit: () => m.perm.canEdit, session: null, loading: false }),
+  useAuth: () => ({
+    ...m.auth, session: null, loading: false,
+    canView: (chave: string) => m.perm.canView && !m.perm.negaVer.has(chave),
+    canEdit: (chave: string) => (m.perm.concede ? m.perm.concede.has(chave) : m.perm.canEdit && !m.perm.nega.has(chave)),
+  }),
 }));
 vi.mock("@/hooks/useTenantModules", () => ({
   useTenantModules: () => ({ modules: {}, isModuleEnabled: (k: string) => m.modulos.has(k), pronto: true, erro: false, isFetched: true, isLoading: false }),
@@ -109,6 +115,7 @@ class IOFalso {
 
 const { MuralPage } = await import("@/components/mural/MuralPage");
 const { ReadOnlyScope } = await import("@/components/RequirePermission");
+const { AVISO_DUPLICAR, AVISO_FALTA_BASE, CHAVE_MURAL, CHAVE_VAGAS } = await import("@/lib/mural/permissoes");
 
 // ───────────────────────── fixtures ─────────────────────────
 const col = (id: string, nome: string, extra: Partial<MuralColecao> = {}): MuralColecao => ({ chave: `id:${id}`, id, nome, tipo: "poder_venda", semanasSoltas: [], datasSoltas: {}, anoMesCadastro: null, ...extra });
@@ -152,7 +159,7 @@ function montar(el: ReactElement) {
 }
 const comPerfil = (leitor: boolean, filho: ReactNode) => createElement(ReadOnlyScope, { value: leitor }, filho);
 const arvore = () => comPerfil(leitorAtual, createElement(MuralPage, { aba: "quadro", onAba: () => {} }));
-const pagina = (leitor = false) => { leitorAtual = leitor; montar(arvore()); };
+const pagina = (leitor = false) => { leitorAtual = leitor; m.perm.canEdit = !leitor; montar(arvore()); };
 const redesenhar = () => act(() => { root!.render(createElement(QueryClientProvider, { client: qc }, arvore())); });
 
 // O react-query avisa o React por `setTimeout(0)` (e a 2ª tentativa de uma leitura que falhou espera outro `setTimeout(0)`): só microtarefas não bastam, cada volta deixa os dois tipos correr.
@@ -185,7 +192,7 @@ beforeEach(() => {
   Object.assign(m.colecoes, { opcoes: [COL1], carregando: false, erro: false });
   Object.assign(m.dados, { faixas: [], entrada: null, carregando: false, erro: false, pedidosPendentes: {}, resultadosTroca: {} });
   Object.assign(m.auth, { user: { id: "u1" }, isTenantAdmin: false, isSuperAdmin: false });
-  Object.assign(m.perm, { canView: true, canEdit: true });
+  Object.assign(m.perm, { canView: true, canEdit: true, concede: null, nega: new Set<string>(), negaVer: new Set<string>() });
   m.modulos = new Set(["otb"]);
   m.resp = {};
   m.ordem = [];
@@ -259,12 +266,13 @@ describe("Mural — a vaga no quadro", () => {
     expect(dialogo()).toBeNull();
   });
 
-  it("leitor nao ve + vaga nem o x da vaga (mesmo sendo o autor da vaga)", () => {
+  it("quem não tem a opção Vagas não vê '+ vaga' nem o '×', mesmo sendo o autor da vaga e editando o Mural, o Planejamento e o Desenvolvimento", () => {
     carregou([card()], [vaga({ criadoPor: "u1" })]);
-    m.auth.isTenantAdmin = true;   // nem o admin, quando a página é só de leitura
-    pagina(true);
+    m.perm.nega = new Set([CHAVE_VAGAS]);   // edita tudo, menos a opção Vagas; a página NÃO está travada
+    pagina();
     expect(novasVagas()).toHaveLength(0);
     expect(excluirDaVaga()).toBeNull();
+    expect(container!.querySelector("button[data-mural-vaga-abrir]")).toBeNull();
   });
 
   it("quem edita vê '+ vaga' no fim da fila de tecido e um '+ vaga' de outro tecido em cada grupo", () => {
@@ -971,5 +979,265 @@ describe("Mural — vaga de Repetição: o card base e a cópia", () => {
     expect(m.navigate).not.toHaveBeenCalled();
     clicar(botaoDoDialogo("Ir para o Plan. Tecido"));
     expect(m.navigate).toHaveBeenCalledWith({ to: "/criacao/plan-tecido", search: { colecao: "c1", focoModelo: "novo-1" } });
+  });
+});
+
+// ───────────────────────── a permissão própria das vagas e do Duplicar (23/dez) ─────────────────────────
+describe("Mural — vagas e Duplicar pela permissão própria (a opção Vagas, a BASE e o Duplicar)", () => {
+  const PLAN = "criacao_planejamento";
+  const DEV = "criacao_desenvolvimento";
+  /** As ÚNICAS chaves que a pessoa edita (as outras ela só vê). */
+  const edita = (...chaves: string[]) => { m.perm.concede = new Set(chaves); };
+  const BASES = [
+    card({ id: "k-base", nome: "Blusa Lis", ref: "100", artigoTecido1: "art-1" }),
+    card({ id: "k-outro", nome: "Saia Mar", ref: "50", artigoTecido1: "art-2" }),
+  ];
+  const VAGA_REP = vaga({ id: "v-rep", grupo: "repeticao" });
+  const comVagas = () => carregou(BASES, [vaga(), VAGA_REP]);
+  const todosDesligados = (els: Element[]) => els.every((e) => e.getAttribute("aria-disabled") === "true");
+  const nenhumDesligado = (els: Element[]) => els.every((e) => !e.hasAttribute("aria-disabled"));
+  const opcaoDe = (id: string) => dialogo()!.querySelector<HTMLElement>(`[role="option"][data-mural-base="${id}"]`);
+  const criarRepeticaoOk = async () => {
+    clicar(botaoDaVaga("v-rep"));
+    await tick();
+    clicar(opcaoDe("k-base"));
+    clicar(botaoDoDialogo("Sim, criar a repetição"));
+    await tick();
+  };
+  const AVISO_DUPLICAR_SEM_MURAL = "Duplicar exige poder editar o Mural e o Planejamento de Produto. Peça ao administrador da loja.";
+
+  describe("sem a opção Vagas = os controles somem", () => {
+    it("(a) '+ vaga' e '×' não existem e a vaga não é botão (como o leitor de antes), mesmo editando o Mural, o Planejamento e o Desenvolvimento", () => {
+      comVagas();
+      edita("criacao_mural", PLAN, DEV);
+      pagina();
+      expect(vagaNoQuadro("v1")).not.toBeNull();
+      expect(novasVagas()).toHaveLength(0);
+      expect(excluirDaVaga("v1")).toBeNull();
+      expect(botaoDaVaga("v1")).toBeNull();
+      clicar(vagaNoQuadro("v1"));
+      expect(dialogo()).toBeNull();
+      expect(m.toast.info).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("com a opção Vagas e SEM a BASE = visíveis, desligados e com o aviso", () => {
+    it("(b) '+ vaga' (da fila e do grupo), '×' e a vaga têm aria-disabled=\"true\"; o clique mostra AVISO_FALTA_BASE (id fixo) e não abre nada nem chama o banco", async () => {
+      comVagas();
+      edita(CHAVE_VAGAS);
+      pagina();
+      expect(novasVagas().length).toBeGreaterThan(0);
+      expect(novaVagaDaFila().length).toBeGreaterThan(0);
+      expect(novaVagaDoGrupo().length).toBeGreaterThan(0);
+      expect(todosDesligados(novasVagas())).toBe(true);
+      expect(botaoDaVaga("v1")!.getAttribute("aria-disabled")).toBe("true");
+      expect(botaoDaVaga("v-rep")!.getAttribute("aria-disabled")).toBe("true");
+      expect(excluirDaVaga("v1")!.getAttribute("aria-disabled")).toBe("true");
+      // "+ vaga" da fila
+      clicar(novaVagaDaFila()[0]);
+      expect(m.toast.info).toHaveBeenLastCalledWith(AVISO_FALTA_BASE, { id: "mural-perm" });
+      expect(dialogo()).toBeNull();
+      // "+ vaga" do grupo
+      clicar(novaVagaDoGrupo()[0]);
+      expect(m.toast.info).toHaveBeenCalledTimes(2);
+      expect(dialogo()).toBeNull();
+      // a vaga de Novidade e a de Repetição
+      clicar(botaoDaVaga("v1"));
+      clicar(botaoDaVaga("v-rep"));
+      expect(m.toast.info).toHaveBeenCalledTimes(4);
+      expect(dialogo()).toBeNull();
+      // o "×"
+      clicar(excluirDaVaga("v1"));
+      expect(m.toast.info).toHaveBeenCalledTimes(5);
+      for (const [texto, opcoes] of m.toast.info.mock.calls) { expect(texto).toBe(AVISO_FALTA_BASE); expect(opcoes).toEqual({ id: "mural-perm" }); }
+      expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+      await tick();
+      expect(m.rpc).not.toHaveBeenCalled();
+    });
+
+    it("o '×' desligado continua só de quem criou a vaga ou do administrador", () => {
+      carregou([card()], [vaga({ id: "v1", criadoPor: "u1" }), vaga({ id: "v2", criadoPor: "u2", criadoPorNome: "Bia" })]);
+      edita(CHAVE_VAGAS);
+      pagina();
+      expect(excluirDaVaga("v1")).not.toBeNull();
+      expect(excluirDaVaga("v2")).toBeNull();
+    });
+  });
+
+  describe("com a opção Vagas e a BASE (Planejamento OU Desenvolvimento) = tudo vivo", () => {
+    it.each([["o Desenvolvimento", DEV], ["o Planejamento", PLAN]])("BASE = editar %s: nenhum controle fica desligado; '+ vaga' abre 'Nova vaga' e a vaga abre a pergunta", async (_nome, base) => {
+      comVagas();
+      edita(CHAVE_VAGAS, base);
+      pagina();
+      expect(novasVagas().length).toBeGreaterThan(0);
+      expect(nenhumDesligado([...novasVagas(), botaoDaVaga("v1")!, botaoDaVaga("v-rep")!, excluirDaVaga("v1")!])).toBe(true);
+      clicar(novaVagaDaFila()[0]);
+      expect(textoDoDialogo()).toContain("Nova vaga");
+      expect(m.toast.info).not.toHaveBeenCalled();
+    });
+
+    it("(c) vaga de Novidade: 'Sim, criar o card' está habilitado e cria (só a opção Vagas + a BASE; sem Editar do Mural)", async () => {
+      comVagas();
+      edita(CHAVE_VAGAS, DEV);
+      pagina();
+      clicar(botaoDaVaga("v1"));
+      await tick();
+      const criar = botaoDoDialogo("Sim, criar o card")!;
+      expect(criar.disabled).toBe(false);
+      clicar(criar);
+      await tick();
+      expect(chamadas("mural_vaga_virar_card")).toHaveLength(1);
+      expect(textoDoDialogo()).toContain("Card criado");
+    });
+
+    it("a trava da PÁGINA não desliga os diálogos da vaga: com a página travada e a opção Vagas + a BASE, o '+ vaga' abre 'Nova vaga' e 'Criar vaga' cria", async () => {
+      carregou([card()], [vaga()]);
+      edita(CHAVE_VAGAS, DEV);
+      pagina(true);   // página somente leitura (ReadOnlyScope true), mas a pessoa tem a opção
+      clicar(novaVagaDaFila()[0]);
+      expect(textoDoDialogo()).toContain("Nova vaga");
+      expect(dialogo()!.querySelector("fieldset[disabled]")).toBeNull();   // o `Dialog` herdaria a trava da página e desligaria o formulário inteiro
+      clicar(botaoDoDialogo("Criar vaga"));
+      await tick();
+      expect(chamadas("mural_criar_vaga")).toHaveLength(1);
+    });
+
+    it("idem para a pergunta da vaga e o 'Tem certeza?' do '×': nenhum fica sob a trava da página", async () => {
+      comVagas();
+      edita(CHAVE_VAGAS, DEV);
+      pagina(true);
+      clicar(botaoDaVaga("v1"));
+      await tick();
+      expect(textoDoDialogo()).toContain("Deseja criar este card?");
+      expect(dialogo()!.querySelector("fieldset[disabled]")).toBeNull();
+      clicar(botaoDoDialogo("Cancelar"));
+      clicar(excluirDaVaga("v1"));
+      const alerta = document.querySelector<HTMLElement>('[role="alertdialog"]')!;
+      expect(alerta).not.toBeNull();
+      expect(alerta.querySelector("fieldset[disabled]")).toBeNull();
+    });
+  });
+
+  describe("a vaga de Repetição e o Duplicar (Editar do Mural + BASE + Editar do Planejamento)", () => {
+    it("(d) SEM Duplicar por falta do Planejamento (Editar do Mural + Vagas + Desenvolvimento): o diálogo abre, mostra AVISO_DUPLICAR, o botão fica desligado e NADA é gravado", async () => {
+      comVagas();
+      edita(CHAVE_VAGAS, "criacao_mural", DEV);
+      pagina();
+      clicar(botaoDaVaga("v-rep"));
+      await tick();
+      expect(textoDoDialogo()).toContain("Deseja criar esta repetição?");
+      expect(textoDoDialogo()).toContain(AVISO_DUPLICAR);
+      clicar(opcaoDe("k-base"));
+      const criar = botaoDoDialogo("Sim, criar a repetição")!;
+      expect(criar.disabled).toBe(true);
+      clicar(criar);
+      await tick();
+      expect(m.duplicar).not.toHaveBeenCalled();
+      expect(chamadas("mural_vaga_concluir")).toHaveLength(0);
+      expect(m.rpc).not.toHaveBeenCalledWith("mural_vaga_concluir", expect.anything());
+    });
+
+    it("SEM Duplicar por falta do Editar do Mural (Vagas + Planejamento): botão desligado, aviso que cita o Mural (não o do Planejamento, que a pessoa já tem) e nada é gravado", async () => {
+      comVagas();
+      edita(CHAVE_VAGAS, PLAN);
+      pagina();
+      clicar(botaoDaVaga("v-rep"));
+      await tick();
+      expect(textoDoDialogo()).toContain(AVISO_DUPLICAR_SEM_MURAL);
+      expect(textoDoDialogo()).not.toContain(AVISO_DUPLICAR);
+      clicar(opcaoDe("k-base"));
+      const criar = botaoDoDialogo("Sim, criar a repetição")!;
+      expect(criar.disabled).toBe(true);
+      clicar(criar);
+      await tick();
+      expect(m.duplicar).not.toHaveBeenCalled();
+      expect(chamadas("mural_vaga_concluir")).toHaveLength(0);
+    });
+
+    it("COM Duplicar (Vagas + Editar do Mural + Editar do Planejamento): sem aviso e o fluxo de hoje segue igual (duplica e depois conclui a vaga)", async () => {
+      comVagas();
+      edita(CHAVE_VAGAS, "criacao_mural", PLAN);
+      pagina();
+      clicar(botaoDaVaga("v-rep"));
+      await tick();
+      expect(textoDoDialogo()).not.toContain(AVISO_DUPLICAR);
+      expect(textoDoDialogo()).not.toContain(AVISO_DUPLICAR_SEM_MURAL);
+      clicar(opcaoDe("k-base"));
+      expect(botaoDoDialogo("Sim, criar a repetição")!.disabled).toBe(false);
+      clicar(botaoDoDialogo("Sim, criar a repetição"));
+      await tick();
+      expect(m.duplicar).toHaveBeenCalledTimes(1);
+      expect(chamadas("mural_vaga_concluir")).toEqual([["mural_vaga_concluir", { _vaga_id: "v-rep", _modelo_id: "novo-1" }]]);
+      expect(textoDoDialogo()).toContain("Repetição criada");
+    });
+
+    it("(e) 'Concluir a vaga' (o card já nasceu, a vaga não concluiu) obedece ao Duplicar: sem ele fica desligado com o aviso; com ele só refaz o concluir", async () => {
+      comVagas();
+      edita(CHAVE_VAGAS, "criacao_mural", PLAN);
+      pagina();
+      m.resp.mural_vaga_concluir = { data: null, error: { code: "P0001", message: "mural_vaga_invalida: card" } };
+      await criarRepeticaoOk();
+      expect(m.duplicar).toHaveBeenCalledTimes(1);
+      expect(botaoDoDialogo("Concluir a vaga")).not.toBeNull();
+      // a pessoa perde o Editar do Planejamento (o Desenvolvimento garante a BASE): o botão apaga e o aviso aparece
+      edita(CHAVE_VAGAS, "criacao_mural", DEV);
+      redesenhar();
+      await tick();
+      expect(botaoDoDialogo("Concluir a vaga")!.disabled).toBe(true);
+      expect(textoDoDialogo()).toContain(AVISO_DUPLICAR);
+      clicar(botaoDoDialogo("Concluir a vaga"));
+      await tick();
+      expect(chamadas("mural_vaga_concluir")).toHaveLength(1);
+      // volta o Planejamento: refaz SÓ o concluir
+      edita(CHAVE_VAGAS, "criacao_mural", PLAN);
+      m.resp.mural_vaga_concluir = { data: null, error: null };
+      redesenhar();
+      await tick();
+      expect(botaoDoDialogo("Concluir a vaga")!.disabled).toBe(false);
+      clicar(botaoDoDialogo("Concluir a vaga"));
+      await tick();
+      expect(m.duplicar).toHaveBeenCalledTimes(1);
+      expect(chamadas("mural_vaga_concluir")).toHaveLength(2);
+      expect(textoDoDialogo()).toContain("Repetição criada");
+    });
+
+    it("(f) SÓ o Duplicar (Editar do Mural + Planejamento, sem a opção Vagas): a vaga de Repetição abre e duplica; a de Novidade não abre; '+ vaga' e '×' não existem", async () => {
+      comVagas();
+      edita("criacao_mural", PLAN);
+      pagina();
+      expect(novasVagas()).toHaveLength(0);
+      expect(excluirDaVaga("v1")).toBeNull();
+      expect(excluirDaVaga("v-rep")).toBeNull();
+      expect(botaoDaVaga("v1")).toBeNull();                       // a de Novidade não é botão
+      clicar(vagaNoQuadro("v1"));
+      expect(dialogo()).toBeNull();
+      expect(botaoDaVaga("v-rep")).not.toBeNull();                 // a de Repetição abre
+      expect(botaoDaVaga("v-rep")!.hasAttribute("aria-disabled")).toBe(false);
+      await criarRepeticaoOk();
+      expect(m.duplicar).toHaveBeenCalledTimes(1);
+      expect(chamadas("mural_vaga_concluir")).toHaveLength(1);
+      expect(textoDoDialogo()).toContain("Repetição criada");
+      expect(m.toast.info).not.toHaveBeenCalled();
+    });
+
+    it("com a opção Vagas e SEM a BASE a vaga de Repetição também fica desligada (nem Vagas nem Duplicar a abrem): aviso da BASE", () => {
+      comVagas();
+      edita(CHAVE_VAGAS, "criacao_mural");   // Editar do Mural sozinho não é Duplicar (falta o Planejamento)
+      pagina();
+      expect(botaoDaVaga("v-rep")!.getAttribute("aria-disabled")).toBe("true");
+      clicar(botaoDaVaga("v-rep"));
+      expect(dialogo()).toBeNull();
+      expect(m.toast.info).toHaveBeenCalledWith(AVISO_FALTA_BASE, { id: "mural-perm" });
+    });
+
+    it("só Editar do Mural (sem a opção Vagas e sem o Planejamento): nem a vaga de Repetição abre e nada avisa", () => {
+      comVagas();
+      edita("criacao_mural");
+      pagina();
+      expect(botaoDaVaga("v-rep")).toBeNull();
+      clicar(vagaNoQuadro("v-rep"));
+      expect(dialogo()).toBeNull();
+      expect(m.toast.info).not.toHaveBeenCalled();
+    });
   });
 });

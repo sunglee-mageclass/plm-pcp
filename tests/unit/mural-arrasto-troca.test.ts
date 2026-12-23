@@ -112,6 +112,9 @@ function montar(el: ReactElement) {
   qc = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 }, mutations: { retry: false } } });
   act(() => { root!.render(createElement(QueryClientProvider, { client: qc }, el)); });
 }
+/** A dica do botão "Mover o quadro": com Mover (as peças arrastam e pedem a troca) e sem Mover (as peças só avisam; o fundo move o quadro). */
+const DICA_COM_PECAS = "Arraste o fundo para mover. Arraste uma peça até outro lançamento para pedir a troca. Pinça ou Ctrl/⌘ + roda para aproximar.";
+const DICA_SO_FUNDO = "Arraste o fundo para mover. Pinça ou Ctrl/⌘ + roda para aproximar.";
 /** `leitor` = só VÊ (a trava da página e nenhuma chave de edição). Para cruzar os eixos (a trava da página × a opção Mover), monte o `ReadOnlyScope` na mão e mexa em `m.perfil`. */
 const comPerfil = (leitor: boolean, filho: ReactNode) => { m.perfil.leitor = leitor; return createElement(ReadOnlyScope, { value: leitor }, filho); };
 const pagina = (leitor = false) => comPerfil(leitor, createElement(MuralPage, { aba: "quadro", onAba: () => {} }));
@@ -589,7 +592,8 @@ describe("Mural — arrastar e pedir a troca dependem SÓ da opção Mover", () 
     editaTudoMenosMover();
     montarPagina(false);   // a trava da PÁGINA está livre: quem decide é a opção
     expect(pecasMarcadas()).toEqual(CARDS.map(() => "sem_permissao"));
-    expect(container!.querySelector('[aria-label="Mover o quadro"]')?.getAttribute("title")).toContain("Arraste uma peça");   // o quadro recebeu `pecas`
+    // o quadro recebeu `pecas` (as peças avisam), mas quem não tem Mover NÃO lê "Arraste uma peça… para pedir a troca": só o fundo move o quadro
+    expect(container!.querySelector('[aria-label="Mover o quadro"]')?.getAttribute("title")).toBe(DICA_SO_FUNDO);
     sob.el = blocoDe(destinoDe(destinos, "FALL 27", "Fall 1", "2")).querySelector("header");
     ponteiro(peca("k1"), "pointerdown", 100, 100);
     ponteiro(peca("k1"), "pointermove", 160, 100);
@@ -597,6 +601,26 @@ describe("Mural — arrastar e pedir a troca dependem SÓ da opção Mover", () 
     expect(marcados()).toBe(0);
     expect(container!.querySelector('[data-testid="mural-sombra"]')!.children.length).toBe(0);   // nem sombra
     ponteiro(peca("k1"), "pointerup", 300, 100);
+  });
+
+  it("a dica do botão 'Mover o quadro' diz 'Arraste uma peça…' só para quem tem Mover; sem Mover só o fundo move o quadro", () => {
+    carregou(CARDS);
+    soMover();
+    montarPagina(false);
+    const titulo = () => container!.querySelector('[aria-label="Mover o quadro"]')?.getAttribute("title");
+    expect(titulo()).toBe(DICA_COM_PECAS);
+    expect(titulo()).toContain("Arraste uma peça até outro lançamento para pedir a troca");
+    act(() => { root!.unmount(); }); container!.remove();
+    m.perfil.concede = null;
+    editaTudoMenosMover();
+    montarPagina(false);
+    expect(titulo()).toBe(DICA_SO_FUNDO);
+    expect(titulo()).not.toContain("Arraste uma peça");
+    expect(titulo()).not.toContain("pedir a troca");
+    act(() => { root!.unmount(); }); container!.remove();
+    m.perfil.nega = new Set<string>();
+    montarPagina(true);   // só VÊ (a trava da página e nenhuma chave de edição)
+    expect(titulo()).toBe(DICA_SO_FUNDO);
   });
 
   it("sem Mover: o gesto de arrastar avisa UMA vez por gesto com `toast.info(AVISO_SEM_MOVER, { id: \"mural-perm\" })`, o quadro não anda, nenhum Dialog abre e nenhuma RPC é chamada", () => {

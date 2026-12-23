@@ -1,6 +1,6 @@
 // Mural — o BLOCO de um lançamento ("Lançamento <nome>" + a data) com os 2 grupos: NOVIDADES (versão 1, tom verde) e REPETIÇÕES (versão 2 em diante, tom vermelho).
 // Os dois grupos aparecem sempre (um lançamento sem peça dá lugar às vagas, como a parede). Desenho § 5.2 itens 3–5.
-// VAGAS (Task 10): cada grupo fecha com um "+ vaga" de OUTRO tecido (o diálogo pede o tecido; o "+ vaga" de cada fila de tecido já traz o dele) — só quem edita e só onde a coleção tem id e a subcoleção está cadastrada
+// VAGAS (Task 10): cada grupo fecha com um "+ vaga" de OUTRO tecido (o diálogo pede o tecido; o "+ vaga" de cada fila de tecido já traz o dele) — só quem tem a opção Vagas (desligado, com o aviso, se falta a BASE) e só onde a coleção tem id e a subcoleção está cadastrada
 // (`destinoVaga`, de `MuralPainel`; `null` = não aceita vaga). O grupo, a semana do bloco e a subcoleção do painel completam o lugar da vaga nova. Os botões levam fundo PRÓPRIO (`bg-card`): ficam direto sobre a cor escolhida para o painel (Task 12C, correção 1).
 // Largura = 5 peças por linha (`MuralFila`): 5 × 5rem (a peça, `w-20`) + 4 × 0,375rem (o espaço `gap-1.5`) = 26,5rem. Mexeu na peça, na grade ou no espaço: mexa aqui junto.
 import { useContext } from "react";
@@ -23,7 +23,8 @@ const GRUPOS: Record<"novidades" | "repeticoes", { titulo: string; tom: Tone }> 
 
 function MuralGrupo({ tipo, grupo, semana, blocoChave, mostrarDatas, onAbrirPeca, destinoVaga }: { tipo: keyof typeof GRUPOS; grupo: GrupoMural; semana: string | null; blocoChave: string } & Props) {
   const { titulo, tom } = GRUPOS[tipo];
-  const { podeEditar, aoNovaVaga } = useContext(MuralVagasContext);
+  const { podeEditar, aviso, aoNovaVaga } = useContext(MuralVagasContext);
+  const desligada = !podeEditar;   // com a opção e sem a BASE: à vista, desligado (o clique só avisa)
   const grupoDaVaga = tipo === "novidades" ? "novidade" : "repeticao";
   const lugar = destinoVaga ? { ...destinoVaga, semana, grupo: grupoDaVaga } as const : null;
   return (
@@ -34,13 +35,14 @@ function MuralGrupo({ tipo, grupo, semana, blocoChave, mostrarDatas, onAbrirPeca
       ) : (
         grupo.filas.map((f) => <MuralFila key={f.chave} fila={f} mostrarDatas={mostrarDatas} onAbrirPeca={onAbrirPeca} novaVaga={lugar} />)
       )}
-      {podeEditar && lugar && (
+      {(podeEditar || !!aviso) && lugar && (
         <button
           type="button"
           data-mural-nova-vaga={`grupo:${blocoChave}:${tipo}`}
-          title={`Adicionar uma vaga de outro tecido em ${titulo.toLowerCase()}`}
+          aria-disabled={desligada ? true : undefined}
+          title={desligada ? `Adicionar uma vaga de outro tecido em ${titulo.toLowerCase()} — ${aviso}` : `Adicionar uma vaga de outro tecido em ${titulo.toLowerCase()}`}
           onClick={() => aoNovaVaga({ ...lugar, artigoId: null })}
-          className="self-start rounded-md border-2 border-dashed border-border bg-card px-2 py-1 text-[11px] font-medium text-muted-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="self-start rounded-md border-2 border-dashed border-border bg-card px-2 py-1 text-[11px] font-medium text-muted-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-disabled:cursor-not-allowed aria-disabled:opacity-60 aria-disabled:hover:bg-card"
         >
           + vaga em outro tecido
         </button>
