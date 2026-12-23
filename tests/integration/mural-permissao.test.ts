@@ -69,6 +69,7 @@ const PESSOA = {
   soPlanejamento: "0b0b0b0b-0000-4000-8000-000000942007",
   opcaoSemVer: "0b0b0b0b-0000-4000-8000-000000942008",
   porPapel: "0b0b0b0b-0000-4000-8000-000000942009",
+  porPapelSemVer: "0b0b0b0b-0000-4000-8000-000000942010",
 } as const;
 type Pessoa = keyof typeof PESSOA;
 type Linha = readonly [pagina: string, ver: boolean, editar: boolean];
@@ -87,6 +88,7 @@ const LINHAS: Record<Pessoa, Linha[]> = {
   // a opcao de mover SEM linha da pagina do Mural (sem o Ver)
   opcaoSemVer: [[C.mover, true, true]],
   porPapel: [], // sem linha propria: o papel traz `criacao_mural` (ver) + `mover_lancamento`
+  porPapelSemVer: [], // sem linha propria: o papel traz SO `mover_lancamento` (nenhuma linha de `criacao_mural`)
 };
 
 type K = CenaMural & Record<Pessoa, string>;
@@ -117,6 +119,10 @@ async function cena(fn: (c: Client, k: K) => Promise<void>): Promise<void> {
         await c.query(`INSERT INTO public.papel_permissoes (papel_id, tenant_id, pagina, pode_ver, pode_editar) VALUES ($1, $2, $3, $4, $5)`, [papel, T, pagina, ver, editar]);
       }
       await c.query(`UPDATE public.users SET papel_id = $2 WHERE id = $1`, [PESSOA.porPapel, papel]);
+      // o papel de `porPapelSemVer`: SO a opcao de mover (a opcao herdada de papel que nao tem o Ver do Mural)
+      const papelSoOpcao = (await um<{ id: string }>(c, `INSERT INTO public.papeis (tenant_id, nome) VALUES ($1, $2) RETURNING id`, [T, `Mural papel so opcao ${randomUUID().slice(0, 8)}`])).id;
+      await c.query(`INSERT INTO public.papel_permissoes (papel_id, tenant_id, pagina, pode_ver, pode_editar) VALUES ($1, $2, $3, true, true)`, [papelSoOpcao, T, C.mover]);
+      await c.query(`UPDATE public.users SET papel_id = $2 WHERE id = $1`, [PESSOA.porPapelSemVer, papelSoOpcao]);
       await c.query(`UPDATE public.modelos SET subcolecao = 'A', semana = '1', data_lancamento = '2027-02-18' WHERE id = ANY($1::uuid[])`, [[k0.card, k0.cardV2]]);
     });
     await fn(c, { ...k0, ...PESSOA });
@@ -261,9 +267,10 @@ describe("Mural (banco): permissao propria — o texto da migration", () => {
     expect(/[^\x00-\x7F]/.test(sql)).toBe(false);
   });
 
-  it("nao escreve em permissao nenhuma (sem backfill), nao toca policy nem tabela, e so redefine os 14 wrappers", () => {
+  it("nao escreve em permissao nenhuma (sem backfill), nao cria nem apaga tabela ou funcao, e so redefine os 14 wrappers", () => {
+    // as 6 policies de leitura (ALTER POLICY) entram DEPOIS neste mesmo arquivo (Tarefa 3): por isso nao se confere policy aqui
     expect(semComentario).not.toMatch(/\b(INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+(public\.)?(user_permissions|papel_permissoes|papeis)\b/i);
-    expect(semComentario).not.toMatch(/\b(CREATE\s+POLICY|ALTER\s+POLICY|DROP\s+POLICY|ALTER\s+TABLE|CREATE\s+TABLE|DROP\s+TABLE|DROP\s+FUNCTION)\b/i);
+    expect(semComentario).not.toMatch(/\b(ALTER\s+TABLE|CREATE\s+TABLE|DROP\s+TABLE|DROP\s+FUNCTION)\b/i);
     const criadas = [...semComentario.matchAll(/CREATE OR REPLACE FUNCTION public\.(\w+)\(/g)].map((m) => m[1]).sort();
     expect(criadas).toEqual([...NOMES].sort());
   });
@@ -525,6 +532,22 @@ describe.skipIf(!RODA)("Mural (banco): permissao propria — a chave antiga, a o
       // a linha PROPRIA vence o papel: com `mover` desligado na pessoa, o papel nao a salva e ela perde a opcao
       await semJwt(c, () => c.query(`INSERT INTO public.user_permissions (user_id, tenant_id, pagina, pode_ver, pode_editar) VALUES ($1, $2, $3, false, false)`, [k.porPapel, T, C.mover]));
       expect(erro(await pedirDe(c, k.porPapel, k, k.card, "sem a opcao"))).toEqual(negou(C.mover));
+    });
+  });
+
+  it("Review Focus 1: opcao herdada de PAPEL sem linha de `criacao_mural` (porPapelSemVer) e Ver tirado pela linha PROPRIA enquanto o papel da Ver + mover: as 14 recusam com `sem_permissao_pagina: criacao_mural`", async () => {
+    await cena(async (c, k) => {
+      const a = await alvos(c, k);
+      // 1) o papel so traz a opcao `mover_lancamento`: sem o Ver do Mural ela nao vale, nem herdada
+      const antes1 = await retrato(c, k);
+      for (const nome of NOMES) expect(erro(await roda(c, k.porPapelSemVer, nome, k, a)), `porPapelSemVer ${nome}`).toEqual({ code: "42501", msg: SEM_VER });
+      expect(await retrato(c, k)).toEqual(antes1);
+      // 2) `porPapel` (papel com Ver + mover) pede troca; depois a linha PROPRIA tira o Ver (pode_ver = false) e o papel nao a salva: as 14 recusam igual
+      sucesso(await pedirDe(c, k.porPapel, k, await novoCard(c, k), "antes de tirar o Ver"));
+      await semJwt(c, () => c.query(`INSERT INTO public.user_permissions (user_id, tenant_id, pagina, pode_ver, pode_editar) VALUES ($1, $2, $3, false, false)`, [k.porPapel, T, C.pagina]));
+      const antes2 = await retrato(c, k);
+      for (const nome of NOMES) expect(erro(await roda(c, k.porPapel, nome, k, a)), `porPapel sem Ver ${nome}`).toEqual({ code: "42501", msg: SEM_VER });
+      expect(await retrato(c, k)).toEqual(antes2);
     });
   });
 
