@@ -1052,6 +1052,15 @@ export const TEXTO_MURAL_FOTO_INVALIDA = "Não foi possível usar esta foto. Env
 export const TEXTO_MURAL_FOTO_GRANDE = "Foto grande demais (máximo de 8 MB depois de reduzida).";
 // O Salvar sabe QUAL foto não serviu: o erro vem como `mural_foto_invalida: <nome>` / `mural_foto_grande: <nome>` (nome do arquivo que a pessoa escolheu) e o texto diz o nome. Sem nome, valem os dois textos de cima.
 const textoMuralFotoInvalidaNome = (nome: string) => `Não deu para usar a foto ${nome}: envie JPG, PNG ou WebP.`;
+/** Arquivos que a janela das fotos recusa ao ESCOLHER (PDF, SVG, o que não é imagem): diz o nome de cada um (até 3; o resto vira "e mais N"). Um só = a mesma frase de `mural_foto_invalida: <nome>`. */
+export function textoFotosRecusadas(nomes: readonly string[]): string {
+  const limpos = nomes.map((n) => n.trim()).filter((n) => n !== "");
+  if (limpos.length === 0) return TEXTO_MURAL_FOTO_INVALIDA;
+  if (limpos.length === 1) return textoMuralFotoInvalidaNome(limpos[0]);
+  const mostrados = limpos.slice(0, 3).join(", ");
+  const resto = limpos.length - 3;
+  return `Não deu para usar estas fotos: ${mostrados}${resto > 0 ? ` e mais ${resto}` : ""}. Envie JPG, PNG ou WebP.`;
+}
 const textoMuralFotoGrandeNome = (nome: string) => `Não deu para usar a foto ${nome}: ela passa de 8 MB mesmo depois de reduzida.`;
 // Aparência (Task 12C): o P0409 `conflito_versao: mural_aparencia` (outra pessoa mudou a aparência do mesmo alvo: a janela continua aberta com o que a pessoa escolheu) e uma frase por motivo de `mural_aparencia_invalida: <motivo>`.
 // A tela já impede quase todos; o que sobra chega em aba velha, cliente de fora ou coleção/subcoleção que sumiu no meio. `vazia` (4 campos nulos) e motivo novo ou ausente caem na frase geral (`MENSAGENS_MURAL_P0001`).

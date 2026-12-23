@@ -21,12 +21,30 @@ export const TIPOS_FOTO_MURAL: readonly string[] = ["image/webp", "image/jpeg", 
 export const TAMANHO_MAXIMO_FOTO_MURAL = 8 * 1024 * 1024;
 
 /**
- * Reduz e converte a foto (`comprimirImagem` com `FOTO_MURAL`) e confere o resultado. `Error("mural_foto_invalida")` = o tipo final não é um de `TIPOS_FOTO_MURAL` (o navegador não leu a imagem e ela voltou como estava);
- * `Error("mural_foto_grande")` = passa de 8 MB mesmo reduzida. `mensagemErro` escreve as duas em português.
+ * O arquivo abre como imagem neste navegador? `comprimirImagem` nunca falha: arquivo que não decodifica volta INTEIRO como entrou, com o tipo que o nome diz (um texto chamado `foto.png` continua `image/png`); só esta conferência separa esse caso da foto
+ * pequena que já estava boa. Sem `createImageBitmap` (navegador antigo, testes) não há como conferir e vale o tipo (nunca recusa por falta de recurso).
+ */
+export async function abreComoImagem(file: File): Promise<boolean> {
+  if (typeof createImageBitmap !== "function") return true;
+  try {
+    const bitmap = await createImageBitmap(file);
+    const ok = bitmap.width > 0 && bitmap.height > 0;
+    bitmap.close?.();
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Reduz e converte a foto (`comprimirImagem` com `FOTO_MURAL`) e confere o resultado. `Error("mural_foto_invalida")` = o tipo final não é um de `TIPOS_FOTO_MURAL` (o navegador não leu a imagem e ela voltou como estava) ou o arquivo tem nome e
+ * tipo de imagem mas não decodifica (PNG/JPG estragado; Debugger C-011); `Error("mural_foto_grande")` = passa de 8 MB mesmo reduzida. `mensagemErro` escreve as duas em português.
+ * Foto que volta igual por já ser menor que a versão reduzida (ex.: PNG minúsculo) é boa e fica como está: só a que NÃO abre é recusada.
  */
 export async function prepararFotoDoMural(file: File): Promise<File> {
   const pronta = await comprimirImagem(file, FOTO_MURAL);
   if (!TIPOS_FOTO_MURAL.includes(pronta.type)) throw new Error("mural_foto_invalida");
+  if (pronta === file && !(await abreComoImagem(file))) throw new Error("mural_foto_invalida");
   if (pronta.size > TAMANHO_MAXIMO_FOTO_MURAL) throw new Error("mural_foto_grande");
   return pronta;
 }

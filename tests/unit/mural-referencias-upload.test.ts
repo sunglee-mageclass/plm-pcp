@@ -1,5 +1,5 @@
 // Mural — Task 12B: o upload das fotos de referência (`@/lib/mural/referencias-upload`). Mocks de `comprimirImagem`, `uploadToBucket` e do storage: nada vai à rede nem ao banco.
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const m = vi.hoisted(() => ({
   comprimir: vi.fn(),
@@ -13,7 +13,7 @@ vi.mock("@/lib/storage-tenant", () => ({ uploadToBucket: m.upload }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { storage: { from: m.from } } }));
 
 import {
-  apagarFotosDoMural, ehRecusaDoBanco, FOTO_MURAL, prepararFotoDoMural, prepararFotosDoMural, subirFotoDoMural, subirFotoPreparada, TAMANHO_MAXIMO_FOTO_MURAL, TIPOS_FOTO_MURAL,
+  abreComoImagem, apagarFotosDoMural, ehRecusaDoBanco, FOTO_MURAL, prepararFotoDoMural, prepararFotosDoMural, subirFotoDoMural, subirFotoPreparada, TAMANHO_MAXIMO_FOTO_MURAL, TIPOS_FOTO_MURAL,
 } from "@/lib/mural/referencias-upload";
 
 const arquivo = (nome: string, tipo: string, tamanho = 10) => new File([new Uint8Array(tamanho)], nome, { type: tipo });
@@ -66,6 +66,65 @@ describe("FOTO_MURAL e a preparação da foto", () => {
   it("a falha de comprimirImagem passa adiante (a janela mostra o erro e nada sobe)", async () => {
     m.comprimir.mockRejectedValueOnce(new Error("sem canvas"));
     await expect(prepararFotoDoMural(arquivo("a", "image/png"))).rejects.toThrow("sem canvas");
+  });
+});
+
+// Debugger C-011 / S2: um texto chamado `foto.png` não decodifica, `comprimirImagem` o devolve INTEIRO (nunca rejeita) e o tipo continua `image/png`: sem esta conferência ele subia calado e aparecia como foto quebrada.
+describe("arquivo com nome e tipo de imagem que NÃO é imagem (PNG/JPG estragado)", () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+  const decodifica = (largura = 4, altura = 4) => vi.fn(async () => ({ width: largura, height: altura, close: vi.fn() }));
+
+  it("volta como entrou e NÃO decodifica → mural_foto_invalida (recusado antes de subir)", async () => {
+    const estragada = arquivo("foto.png", "image/png", 54);
+    m.comprimir.mockResolvedValueOnce(estragada);
+    vi.stubGlobal("createImageBitmap", vi.fn(async () => { throw new Error("The source image could not be decoded."); }));
+    await expect(prepararFotoDoMural(estragada)).rejects.toThrow("mural_foto_invalida");
+  });
+
+  it("o mesmo para JPG, e a imagem de 0 px de largura ou altura", async () => {
+    const jpg = arquivo("foto.jpg", "image/jpeg", 54);
+    m.comprimir.mockResolvedValueOnce(jpg);
+    vi.stubGlobal("createImageBitmap", vi.fn(async () => { throw new Error("x"); }));
+    await expect(prepararFotoDoMural(jpg)).rejects.toThrow("mural_foto_invalida");
+    const vazia = arquivo("vazia.png", "image/png");
+    m.comprimir.mockResolvedValueOnce(vazia);
+    vi.stubGlobal("createImageBitmap", decodifica(0, 0));
+    await expect(prepararFotoDoMural(vazia)).rejects.toThrow("mural_foto_invalida");
+  });
+
+  it("foto MINÚSCULA que volta igual por já ser menor que a versão reduzida abre como imagem: fica em PNG, sem erro", async () => {
+    const pequena = arquivo("pixel.png", "image/png", 70);
+    m.comprimir.mockResolvedValueOnce(pequena);
+    const abre = decodifica(1, 1);
+    vi.stubGlobal("createImageBitmap", abre);
+    await expect(prepararFotoDoMural(pequena)).resolves.toBe(pequena);
+    expect(abre).toHaveBeenCalledTimes(1);
+  });
+
+  it("foto que foi REDUZIDA (outro File) não é conferida de novo: quem a decodificou foi a própria redução", async () => {
+    const reduzida = arquivo("foto.webp", "image/webp");
+    m.comprimir.mockResolvedValueOnce(reduzida);
+    const nunca = vi.fn(async () => { throw new Error("não devia ser chamada"); });
+    vi.stubGlobal("createImageBitmap", nunca);
+    await expect(prepararFotoDoMural(arquivo("foto.png", "image/png"))).resolves.toBe(reduzida);
+    expect(nunca).not.toHaveBeenCalled();
+  });
+
+  it("sem `createImageBitmap` (navegador antigo, testes) não há como conferir: vale o tipo, nunca recusa por falta de recurso", async () => {
+    const f = arquivo("foto.png", "image/png");
+    m.comprimir.mockResolvedValueOnce(f);
+    vi.stubGlobal("createImageBitmap", undefined);
+    await expect(prepararFotoDoMural(f)).resolves.toBe(f);
+    await expect(abreComoImagem(f)).resolves.toBe(true);
+  });
+
+  it("na janela o erro diz o NOME do arquivo (e as outras fotos não sobem à toa)", async () => {
+    const boa = arquivo("boa.png", "image/png");
+    const ruim = arquivo("ruim.png", "image/png", 54);
+    m.comprimir.mockResolvedValueOnce(arquivo("boa.webp", "image/webp")).mockResolvedValueOnce(ruim);
+    vi.stubGlobal("createImageBitmap", vi.fn(async () => { throw new Error("x"); }));
+    await expect(prepararFotosDoMural([["nova:1", boa], ["nova:2", ruim]])).rejects.toThrow("mural_foto_invalida: ruim.png");
+    expect(m.upload).not.toHaveBeenCalled();
   });
 });
 

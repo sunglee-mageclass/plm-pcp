@@ -2,7 +2,7 @@
 // O banco manda ASCII (`P0001`/`42501`/`P0002`; o PostgREST devolve P0002 como 500 e o texto com acento sumiria); a tela traduz em `erro-mensagem.ts`.
 // `mensagemMural` é chamada de dentro de `mensagemErro`, ANTES dos ramos genéricos (o 42501 sem texto próprio e o "P0001 já vem em PT").
 import { describe, it, expect } from "vitest";
-import { TEXTOS_NAO_ENCONTRADO, mensagemErro, mensagemErroAoAprovar, mensagemMural } from "@/lib/erro-mensagem";
+import { TEXTOS_NAO_ENCONTRADO, TEXTO_MURAL_FOTO_INVALIDA, mensagemErro, mensagemErroAoAprovar, mensagemMural, textoFotosRecusadas } from "@/lib/erro-mensagem";
 import { AVISO_PEGA } from "@/lib/mural/troca";
 
 // A peça lacrada deixou de bloquear (Task 16E; migration 980000): o servidor nem levanta mais esse código, mas o texto fica caso um cliente velho o receba. NÃO é mais um `AVISO_PEGA`.
@@ -210,5 +210,19 @@ describe("mensagemMural — a aparência das coleções e subcoleções (Task 12
       expect(t).not.toContain("mural_");
       expect(t).toMatch(/[ãáâéêíóôõúç]|\s/);
     }
+  });
+});
+
+describe("textoFotosRecusadas — o aviso das fotos que a janela não aceita diz o NOME de cada uma", () => {
+  it("uma só: a mesma frase do erro de envio, com o nome", () => {
+    expect(textoFotosRecusadas(["ficha.pdf"])).toBe("Não deu para usar a foto ficha.pdf: envie JPG, PNG ou WebP.");
+  });
+  it("várias: lista até 3 nomes e conta o resto", () => {
+    expect(textoFotosRecusadas(["a.pdf", "b.svg"])).toBe("Não deu para usar estas fotos: a.pdf, b.svg. Envie JPG, PNG ou WebP.");
+    expect(textoFotosRecusadas(["a.pdf", "b.svg", "c.doc", "d.txt", "e.zip"])).toBe("Não deu para usar estas fotos: a.pdf, b.svg, c.doc e mais 2. Envie JPG, PNG ou WebP.");
+  });
+  it("sem nome (vazio ou só espaços): a frase geral, nunca um nome em branco", () => {
+    expect(textoFotosRecusadas([])).toBe(TEXTO_MURAL_FOTO_INVALIDA);
+    expect(textoFotosRecusadas(["  "])).toBe(TEXTO_MURAL_FOTO_INVALIDA);
   });
 });

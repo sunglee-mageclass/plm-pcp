@@ -31,11 +31,12 @@ import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, Dia
 import { serializeSnapshot } from "@/hooks/useDirtySnapshot";
 import { useMuralAcoes } from "@/hooks/useMuralAcoes";
 import { ehImagemComprimivel } from "@/lib/comprimir-imagem";
-import { mensagemErro } from "@/lib/erro-mensagem";
+import { mensagemErro, textoFotosRecusadas } from "@/lib/erro-mensagem";
 import {
   MAX_FOTOS_NOVAS_POR_SALVAR, aplicarNoRascunho, ordenarReferencias, rascunhoInicial, rascunhoMudou, soAMouse,
   type FotoDoCard, type FotoReferencia, type RascunhoReferencias,
 } from "@/lib/mural/referencias";
+import { INSTRUCOES_DAS_FOTOS, anunciosDasFotos } from "@/lib/mural/referencias-acessibilidade";
 import type { MuralArranjoReferencias, MuralReferencia } from "@/lib/mural/tipos";
 import { cn } from "@/lib/utils";
 
@@ -285,7 +286,8 @@ function JanelaEdicao({ titulo, colecaoId, subcolecaoId, doCard, doMural, arranj
   function adicionar(arquivos: File[]) {
     if (arquivos.length === 0) return;
     const imagens = arquivos.filter(ehImagemComprimivel);
-    if (imagens.length < arquivos.length) toast.error(mensagemErro(new Error("mural_foto_invalida")), { id: "mural-referencias-aviso-tipo" });
+    // o aviso diz o NOME de cada arquivo recusado (não só "uma foto não serve"); o id fixo evita empilhar, e todos os nomes vão juntos num aviso só
+    if (imagens.length < arquivos.length) toast.error(textoFotosRecusadas(arquivos.filter((f) => !ehImagemComprimivel(f)).map((f) => f.name)), { id: "mural-referencias-aviso-tipo" });
     const vaga = Math.max(0, MAX_FOTOS_NOVAS_POR_SALVAR - m.rascunho.novas.length);
     if (imagens.length > vaga) toast.warning(`No máximo ${MAX_FOTOS_NOVAS_POR_SALVAR} fotos novas por vez. Salve e adicione as outras depois.`, { id: "mural-referencias-aviso-limite" });
     const aceitas = imagens.slice(0, vaga).map<Nova>((file) => ({ chave: `nova:${++sequencia.current}`, file, url: criarPrevia(file) }));
@@ -326,6 +328,8 @@ function JanelaEdicao({ titulo, colecaoId, subcolecaoId, doCard, doMural, arranj
   const escondidas = m.rascunho.escondidas.map(fotoDe).filter((f): f is FotoReferencia => f !== null);
   const aExcluir = m.rascunho.remover.map((id) => fotosPorId.get(id)).filter((f): f is FotoReferencia => f !== undefined);
   const grade = m.rascunho.ordem;
+  // o que o leitor de tela diz ao ordenar pelo teclado: em português e pela POSIÇÃO ("foto 2 de 7"), nunca pelo caminho do arquivo
+  const anuncios = useMemo(() => anunciosDasFotos(grade), [grade]);
   // a grade some no meio de um arrasto (o servidor trouxe um painel sem fotos): o `DndContext` sai de cena sem avisar fim nem cancelamento; sem isto o Esc ficaria preso e nunca mais fecharia a janela
   useEffect(() => { if (grade.length === 0) arrastando.current = false; }, [grade.length]);
 
@@ -369,7 +373,7 @@ function JanelaEdicao({ titulo, colecaoId, subcolecaoId, doCard, doMural, arranj
             {grade.length === 0 ? (
               <p className="rounded-md border border-dashed px-3 py-6 text-center text-sm text-muted-foreground">{SEM_FOTOS}</p>
             ) : (
-              <DndContext sensors={sensors} collisionDetection={closestCenter} onDragStart={() => { arrastando.current = true; }} onDragEnd={aoSoltar} onDragCancel={() => { arrastando.current = false; }}>
+              <DndContext sensors={sensors} collisionDetection={closestCenter} accessibility={{ announcements: anuncios, screenReaderInstructions: { draggable: INSTRUCOES_DAS_FOTOS } }} onDragStart={() => { arrastando.current = true; }} onDragEnd={aoSoltar} onDragCancel={() => { arrastando.current = false; }}>
                 <SortableContext items={grade} strategy={rectSortingStrategy} disabled={salvando}>
                   <div className={GRADE} aria-label="Fotos de referência">
                     {grade.map((chave) => {

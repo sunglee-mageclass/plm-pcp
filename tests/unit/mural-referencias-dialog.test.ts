@@ -8,7 +8,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, createElement, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { TEXTO_MURAL_FOTO_INVALIDA, TEXTO_MURAL_REFERENCIAS_CONFLITO } from "@/lib/erro-mensagem";
+import { TEXTO_MURAL_REFERENCIAS_CONFLITO } from "@/lib/erro-mensagem";
+import { INSTRUCOES_DAS_FOTOS } from "@/lib/mural/referencias-acessibilidade";
 import type { MuralArranjoReferencias, MuralReferencia } from "@/lib/mural/tipos";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -156,6 +157,18 @@ describe("a janela de quem edita", () => {
     expect(m.rpc).not.toHaveBeenCalled();
   });
 
+  it("revisão final (12B M2): o leitor de tela recebe as instruções em PORTUGUÊS (o texto escondido que o `dnd-kit` põe na página), e nenhuma frase em inglês dele", () => {
+    montar(janela(props()));
+    const textoDaPagina = document.body.textContent ?? "";
+    expect(textoDaPagina).toContain(INSTRUCOES_DAS_FOTOS);
+    expect(textoDaPagina).not.toMatch(/draggable item|space bar/i);
+    // cada foto aponta para o texto escondido (aria-describedby) e a alça diz que se ordena
+    const alca = dialogo()!.querySelector('[aria-roledescription="sortable"]')!;
+    const descrito = alca.getAttribute("aria-describedby");
+    expect(descrito).toBeTruthy();
+    expect(document.getElementById(descrito!)?.textContent).toBe(INSTRUCOES_DAS_FOTOS);
+  });
+
   it("sem arranjo nenhum: os cards primeiro, depois as subidas (rev 0)", () => {
     montar(janela(props({ arranjo: null })));
     expect(grade()).toEqual([C1, C2, M1]);
@@ -245,16 +258,24 @@ describe("adicionar fotos (prévia local, nada sobe antes do Salvar)", () => {
     expect(revogadas.sort()).toEqual(["blob:previa-1", "blob:previa-2"]);
   });
 
-  it("arquivo que não é imagem (PDF) é recusado com aviso; as imagens do mesmo lote entram", () => {
+  it("arquivo que não é imagem (PDF) é recusado com aviso que diz o NOME do arquivo; as imagens do mesmo lote entram", () => {
     montar(janela(props()));
     escolher(arquivo("ficha.pdf", "application/pdf"));
     expect(grade()).toEqual([C1, C2, M1]);
-    expect(m.toast.error).toHaveBeenCalledWith(TEXTO_MURAL_FOTO_INVALIDA, expect.anything());
+    expect(m.toast.error).toHaveBeenCalledWith("Não deu para usar a foto ficha.pdf: envie JPG, PNG ou WebP.", expect.anything());
 
     m.toast.error.mockClear();
     escolher(arquivo("ficha.pdf", "application/pdf"), arquivo("ok.png"));
     expect(grade()).toEqual([C1, C2, M1, "nova:1"]);
-    expect(m.toast.error).toHaveBeenCalledWith(TEXTO_MURAL_FOTO_INVALIDA, expect.anything());
+    expect(m.toast.error).toHaveBeenCalledWith("Não deu para usar a foto ficha.pdf: envie JPG, PNG ou WebP.", expect.anything());
+  });
+
+  it("vários arquivos recusados de uma vez: UM aviso com os nomes de todos (o aviso tem id fixo; um só nome esconderia os outros)", () => {
+    montar(janela(props()));
+    escolher(arquivo("a.pdf", "application/pdf"), arquivo("ok.png"), arquivo("b.pdf", "application/pdf"));
+    expect(grade()).toEqual([C1, C2, M1, "nova:1"]);
+    expect(m.toast.error).toHaveBeenCalledTimes(1);
+    expect(m.toast.error).toHaveBeenCalledWith("Não deu para usar estas fotos: a.pdf, b.pdf. Envie JPG, PNG ou WebP.", { id: "mural-referencias-aviso-tipo" });
   });
 
   it("no máximo 50 fotos novas por Salvar: as demais ficam de fora, com aviso", () => {
@@ -486,7 +507,7 @@ describe("I1 — soltar fotos em QUALQUER ponto da janela", () => {
     montar(janela(props()));
     arrastar(dialogo()!.querySelector('[data-mural-ref-celula]')!, "drop", [arquivo("ficha.pdf", "application/pdf"), arquivo("ok.png")]);
     expect(notas()).toEqual(["nova:1"]);
-    expect(m.toast.error).toHaveBeenCalledWith(TEXTO_MURAL_FOTO_INVALIDA, expect.anything());
+    expect(m.toast.error).toHaveBeenCalledWith("Não deu para usar a foto ficha.pdf: envie JPG, PNG ou WebP.", expect.anything());
   });
 
   it("janela BLOQUEADA pelo limite de 50: dragover e drop continuam cancelados (o navegador não abre o arquivo), nada entra e o aviso do limite aparece", () => {
