@@ -5,6 +5,7 @@ import { describe, it, expect } from "vitest";
 import { conteudoDaTela } from "@/lib/manual/tipos-conteudo";
 import { AVISO_PEGA } from "@/lib/mural/troca";
 import { TEXTO_MURAL_APARENCIA_CONFLITO } from "@/lib/erro-mensagem";
+import { NOME_DA_TABELA_DO_MURAL } from "@/lib/audit-legivel";
 
 const PLAN = "criacao_planejamento";
 const txt = (pageKey: string) => JSON.stringify(conteudoDaTela(pageKey));
@@ -181,12 +182,15 @@ describe("Manual — Mural (criacao_planejamento)", () => {
     expect(ajuda).toMatch(/clique em Salvar de novo: aí elas valem por cima/);
   });
 
-  it("'Mural': a Auditoria cita o card e a repetição criados pela vaga e os nomes fáceis de ler das linhas do Mural (adesivo, vaga, fotos, aparência, pedido de troca)", () => {
+  it("'Mural': a Auditoria cita o card e a repetição criados pela vaga e os nomes fáceis de ler das linhas do Mural", () => {
     const campo = secao("mural")!.campos?.find((c) => c.campo === "auditoria");
     expect(campo, "verbete da Auditoria do Mural").toBeTruthy();
     const ajuda = JSON.stringify(campo);
     expect(ajuda).toMatch(/o card ou a repetição criado pela vaga/);
-    expect(ajuda).toMatch(/nomes fáceis de ler \(adesivo, vaga, fotos de referência, aparência e pedido de troca de lançamento\)/);
+    // os nomes que o Manual cita são os que a Auditoria mostra de verdade (`NOME_DA_TABELA_DO_MURAL`): se a tela mudar um, o Manual muda junto
+    for (const tabela of ["mural_adesivos", "mural_vagas", "mural_referencias_arranjo", "mural_aparencia", "mural_pedidos_troca"]) {
+      expect(ajuda, tabela).toContain(`“${NOME_DA_TABELA_DO_MURAL[tabela]}”`);
+    }
     expect(ajuda).toMatch(/não com o nome interno das tabelas/);
   });
 
