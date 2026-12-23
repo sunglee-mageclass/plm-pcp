@@ -1,6 +1,7 @@
 // Task 21 — a data de lançamento (planejada) acompanha o Lançamento trocado FORA do Mural (Sheet do Planejamento e "Definir em massa").
 // Decisão do dono (23/dez): "a data deve mudar sozinha"; a regra é a da aprovação do Mural (`_mural_data_lancamento` + `coalesce` da 980000).
-// Rodada 2 (coordenador): no Sheet a data segue o DESTINO inteiro: trocar a Coleção, a Subcoleção OU o Lançamento refaz a data (como o Definir em massa e o Mural).
+// Rodada 2 (coordenador): no Sheet a data segue o DESTINO inteiro: trocar a Coleção, a Subcoleção OU o Lançamento refaz a data (como o Mural).
+// Rodada 3 (coordenador): o Definir em massa fica igual ao Sheet: trocar só a Coleção ou só a Subcoleção (com ou sem Lançamento) também refaz a data de cada card.
 // Aqui: a regra pura, o plano do Definir em massa, a gravação por grupos, a leitura das tabelas, o tratador do Select do Sheet (com Supabase e toast falsos)
 // e os portões de FONTE da ligação nas telas. A paridade com o SQL de verdade é do teste de integração `data-do-lancamento-paridade.test.ts`.
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -210,6 +211,91 @@ describe("planejarDatasEmMassa — a data é POR PEÇA", () => {
     expect(plano.grupos).toEqual([{ ids: ["a", "b", "sumiu"] }]);
     expect(plano.acompanharam).toBe(0);
     expect(plano.semDataNoDestino).toBe(0);
+  });
+  // Rodada 3: o Definir em massa fica igual ao Sheet — qualquer uma das 3 trocas (Coleção, Subcoleção, Lançamento) refaz a data pelo destino FINAL de cada card
+  it("trocar SÓ a Subcoleção refaz a data pelo lançamento que o card já tem, na subcoleção nova (cada card o seu)", () => {
+    const plano = planejarDatasEmMassa({
+      ids: ["a", "b", "c"], colecaoPorId: COLECOES, troca: { subcolecao: "B" },
+      cards: [
+        card("a", { subcolecao: "A", semana: "1", data_lancamento: "2027-02-18" }),
+        card("b", { subcolecao: "A", semana: "2", data_lancamento: "2027-03-04" }),
+        card("c", { subcolecao: "B", semana: "1", data_lancamento: "2027-12-12" }), // já está em B/1: não trocou, a data digitada fica
+      ],
+    });
+    // B não tem data própria por lançamento: os dois que trocaram caem na data da subcoleção B; o que já estava lá não é tocado
+    expect(plano.grupos).toEqual([{ ids: ["c"] }, { ids: ["a", "b"], data_lancamento: "2027-05-05" }]);
+    expect(plano.acompanharam).toBe(2);
+    expect(plano.semDataNoDestino).toBe(0);
+    // a data do lançamento PRÓPRIO na subcoleção nova vale mais: de B para A, o lançamento 1 e o 2 têm cada um a sua data
+    const paraA = planejarDatasEmMassa({
+      ids: ["a", "b"], colecaoPorId: COLECOES, troca: { subcolecao: "A" },
+      cards: [card("a", { subcolecao: "B", semana: "1", data_lancamento: "2027-05-05" }), card("b", { subcolecao: "B", semana: "2", data_lancamento: "2027-05-05" })],
+    });
+    expect(paraA.grupos).toEqual([{ ids: ["a"], data_lancamento: "2027-02-18" }, { ids: ["b"], data_lancamento: "2027-03-04" }]);
+    expect(paraA.acompanharam).toBe(2);
+  });
+  it("trocar SÓ a Coleção refaz a data pela subcoleção e pelo lançamento que o card já tem, lendo a coleção NOVA", () => {
+    // o card está em Poder de Venda A/2 e vai para o Orçamento: a subcoleção "A" não existe lá, vale a linha SEM subcoleção do lançamento 2 (2027-05-01)
+    const plano = planejarDatasEmMassa({
+      ids: ["a", "b"], colecaoPorId: COLECOES, troca: { colecao_id: "col-orc" },
+      cards: [card("a", { subcolecao: "A", semana: "2", data_lancamento: "2027-03-04" }), card("b", { subcolecao: "X", semana: "1", data_lancamento: "2027-12-12" })],
+    });
+    expect(plano.grupos).toEqual([{ ids: ["b"], data_lancamento: "2027-04-15" }, { ids: ["a"], data_lancamento: "2027-05-01" }]);
+    expect(plano.acompanharam).toBe(2);
+    // quem já está na coleção escolhida não trocou: a data fica
+    const jaLa = planejarDatasEmMassa({
+      ids: ["a"], colecaoPorId: COLECOES, troca: { colecao_id: "col-pv" },
+      cards: [card("a", { semana: "2", data_lancamento: "2027-12-12" })],
+    });
+    expect(jaLa.grupos).toEqual([{ ids: ["a"] }]);
+    expect(jaLa.acompanharam).toBe(0);
+  });
+  it("Coleção + Subcoleção sem Lançamento: o destino final inteiro; sem data no destino o card fica com a que tinha e entra no aviso", () => {
+    const plano = planejarDatasEmMassa({
+      ids: ["a", "b"], colecaoPorId: COLECOES, troca: { colecao_id: "col-orc", subcolecao: "X" },
+      cards: [card("a", { semana: "1" }), card("b", { semana: "3", data_lancamento: "2027-03-04" })],
+    });
+    // a: Orçamento X/1 = 2027-04-15; b: o lançamento 3 não tem data no Orçamento: fica a que tinha, com aviso
+    expect(plano.grupos).toEqual([{ ids: ["b"] }, { ids: ["a"], data_lancamento: "2027-04-15" }]);
+    expect(plano.acompanharam).toBe(1);
+    expect(plano.semDataNoDestino).toBe(1);
+  });
+  it("peça SEM lançamento no destino não tem a data mexida (nem aviso): o card não tinha e o diálogo não escolheu um", () => {
+    const plano = planejarDatasEmMassa({
+      ids: ["a", "b", "c"], colecaoPorId: COLECOES, troca: { subcolecao: "B" },
+      cards: [
+        card("a", { semana: null, data_lancamento: "2027-12-12" }),
+        card("b", { semana: "  ", data_lancamento: null }),
+        card("c", { semana: "1", subcolecao: "A", data_lancamento: "2027-02-18" }),
+      ],
+    });
+    expect(plano.grupos).toEqual([{ ids: ["a", "b"] }, { ids: ["c"], data_lancamento: "2027-05-05" }]);
+    expect(plano.acompanharam).toBe(1);
+    expect(plano.semDataNoDestino).toBe(0);
+    // mesma coisa trocando só a Coleção
+    const soColecao = planejarDatasEmMassa({
+      ids: ["a"], colecaoPorId: COLECOES, troca: { colecao_id: "col-orc" },
+      cards: [card("a", { semana: null, data_lancamento: "2027-12-12" })],
+    });
+    expect(soColecao.grupos).toEqual([{ ids: ["a"] }]);
+    expect(soColecao.acompanharam).toBe(0);
+    expect(soColecao.semDataNoDestino).toBe(0);
+  });
+  it("o diálogo que escolhe o Lançamento dá lançamento ao card que não tinha: aí a data segue o destino (coleção, subcoleção e lançamento finais)", () => {
+    const plano = planejarDatasEmMassa({
+      ids: ["a"], colecaoPorId: COLECOES, troca: { semana: "2", subcolecao: "A" },
+      cards: [card("a", { semana: null, subcolecao: "B", data_lancamento: null })],
+    });
+    expect(plano.grupos).toEqual([{ ids: ["a"], data_lancamento: "2027-03-04" }]);
+    expect(plano.acompanharam).toBe(1);
+  });
+  it("card sem coleção cadastrada continua intocado com só Subcoleção trocada (e peça que sumiu da leitura também)", () => {
+    const plano = planejarDatasEmMassa({
+      ids: ["a", "sumiu"], colecaoPorId: COLECOES, troca: { subcolecao: "B" },
+      cards: [card("a", { colecao_id: null })],
+    });
+    expect(plano.grupos).toEqual([{ ids: ["a", "sumiu"] }]);
+    expect(plano.acompanharam).toBe(0);
   });
   it("todo id do lote aparece em exatamente um grupo", () => {
     const ids = ["a", "b", "c", "d", "e"];
@@ -515,9 +601,10 @@ describe("ligação nas telas (fonte)", () => {
     expect(sheet).toContain("criarAoTrocarDestino({ draftLiveRef, setDraftTracked, dataTravada: perm.planBloqueado, lancamentos })");
     expect(sheet).toContain("onTrocarDestino={aoTrocarDestino}");
   });
-  it("o Definir em massa só segue a data com o lançamento trocado e SEM \"Aplicar data de lançamento (planejada)\"; lê antes de gravar", () => {
+  it("o Definir em massa segue a data quando o diálogo troca Coleção, Subcoleção e/ou Lançamento e SEM \"Aplicar data de lançamento (planejada)\"; lê antes de gravar", () => {
     const b = fonte("src/components/planejamento/BulkEditDialog.tsx");
-    expect(b).toContain("const dataAcompanha = otbOn && semana !== NONE && !aplicarData;"); // o MESMO valor liga o aviso da tela e a gravação por data
+    expect(b).toContain("const trocaDestino = semana !== NONE || (otbOn && (colecaoId !== NONE || subcolecao !== NONE));");
+    expect(b).toContain("const dataAcompanha = otbOn && trocaDestino && !aplicarData;"); // o MESMO valor liga o aviso da tela e a gravação por data
     expect(b).toContain("if (dataAcompanha) {");
     expect(b.indexOf("lerCardsParaTroca(cliente, ids)")).toBeLessThan(b.indexOf("await gravarPlano({"));
     expect(b).not.toContain('supabase.from("modelos").update(patch as any).in("id", ids)'); // o UPDATE único saiu: agora é um por grupo

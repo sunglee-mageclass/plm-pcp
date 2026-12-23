@@ -176,8 +176,11 @@ export async function carregarColecoesParaData(cliente: ClienteDatas, colecaoIds
 
 // ───────────────────────────── Definir em massa ─────────────────────────────
 export type CardParaTroca = { id: string; colecao_id: string | null; subcolecao: string | null; semana: string | null; data_lancamento: string | null };
-/** O que o diálogo grava no lançamento: a semana nova e, se o diálogo também troca, a coleção e a subcoleção (a efetiva de cada card é a do patch ou a dele; `undefined` = o diálogo não troca). */
-export type TrocaEmMassa = { semana: string; colecao_id?: string; subcolecao?: string };
+/**
+ * O que o diálogo troca do destino: o lançamento, a coleção e/ou a subcoleção (a efetiva de cada card é a do patch ou a dele; `undefined` = o diálogo não troca).
+ * Pelo menos um dos três vem preenchido (como no Sheet, qualquer um dos 3 Selects refaz a data).
+ */
+export type TrocaEmMassa = { semana?: string; colecao_id?: string; subcolecao?: string };
 /** Um UPDATE: `ids` recebem o patch do diálogo; `data_lancamento` só vai junto quando a chave existe (`"data_lancamento" in grupo`). */
 export type GrupoDeGravacao = { ids: string[]; data_lancamento?: string | null };
 export type PlanoEmMassa = {
@@ -189,11 +192,12 @@ export type PlanoEmMassa = {
 };
 
 /**
- * O plano de gravação do "Definir em massa" quando o lançamento é trocado e a pessoa NÃO marcou "Aplicar data de lançamento (planejada)": a data é
- * POR PEÇA (a subcoleção de cada uma pode ter a sua). Card que JÁ está no destino efetivo (a mesma coleção, a mesma subcoleção e o mesmo lançamento:
- * o "destino igual" do pedido de troca do Mural) não trocou: a data dele não é tocada; se o diálogo também troca a coleção ou a subcoleção, o destino
- * é outro e a data segue o destino, mesmo que o número do lançamento seja o mesmo. Card sem coleção cadastrada (OTB desligado, coleção só em texto)
- * não tem data para seguir. Um grupo (UPDATE) por data; o caso comum é 1 grupo só.
+ * O plano de gravação do "Definir em massa" quando o diálogo troca a Coleção, a Subcoleção e/ou o Lançamento e a pessoa NÃO marcou "Aplicar data de lançamento
+ * (planejada)": a data é POR PEÇA e segue o destino INTEIRO dela (a mesma regra do Sheet: qualquer uma das 3 trocas refaz a data), pela coleção, subcoleção e
+ * lançamento FINAIS de cada card (o do diálogo, se trocou; senão o do card). Card que JÁ está no destino final (a mesma coleção, a mesma subcoleção e o mesmo
+ * lançamento: o "destino igual" do pedido de troca do Mural) não trocou: a data dele não é tocada. Card sem lançamento no destino final (o card não tinha e o
+ * diálogo não escolheu um) não tem data a seguir: a data dele não é tocada e não há aviso. Card sem coleção cadastrada (OTB desligado, coleção só em texto)
+ * também não. Um grupo (UPDATE) por data; o caso comum é 1 grupo só.
  */
 export function planejarDatasEmMassa(o: {
   ids: readonly string[];
@@ -201,7 +205,6 @@ export function planejarDatasEmMassa(o: {
   troca: TrocaEmMassa;
   colecaoPorId: ReadonlyMap<string, ColecaoParaData>;
 }): PlanoEmMassa {
-  const semNova = numeroEmTexto(o.troca.semana);
   const porId = new Map(o.cards.map((c) => [c.id, c] as const));
   const semMexerNaData: string[] = [];
   const porData = new Map<string | null, string[]>();
@@ -211,7 +214,10 @@ export function planejarDatasEmMassa(o: {
     const c = porId.get(id);
     if (!c) { semMexerNaData.push(id); continue; }   // sem leitura (o card sumiu)
     const nome = (v: string | null | undefined): string => (v ?? "").trim();
-    const mesmoLugar = numeroEmTexto(c.semana) === semNova
+    // o lançamento FINAL: o que o diálogo escolheu ou, se não troca o lançamento, o que o card já tem
+    const semFinal = o.troca.semana !== undefined ? numeroEmTexto(o.troca.semana) : numeroEmTexto(c.semana);
+    if (!semFinal) { semMexerNaData.push(id); continue; }   // sem lançamento no destino: não há data a seguir (a que está no card, inclusive a digitada à mão, fica)
+    const mesmoLugar = numeroEmTexto(c.semana) === semFinal
       && (o.troca.colecao_id === undefined || o.troca.colecao_id === c.colecao_id)
       && (o.troca.subcolecao === undefined || nome(o.troca.subcolecao) === nome(c.subcolecao));
     if (mesmoLugar) { semMexerNaData.push(id); continue; }   // já está nesse destino: nada trocou
@@ -219,7 +225,7 @@ export function planejarDatasEmMassa(o: {
     const colecao = colecaoId ? o.colecaoPorId.get(colecaoId) ?? null : null;
     if (!colecao) { semMexerNaData.push(id); continue; }
     const subNome = o.troca.subcolecao !== undefined ? o.troca.subcolecao : c.subcolecao;
-    const r = dataNaTroca({ semanaNova: semNova, dataDoNovo: dataDoLancamento(colecao, subNome, semNova), dataAtual: c.data_lancamento });
+    const r = dataNaTroca({ semanaNova: semFinal, dataDoNovo: dataDoLancamento(colecao, subNome, semFinal), dataAtual: c.data_lancamento });
     if (r.aviso) semDataNoDestino++;
     if (r.data === (c.data_lancamento ? c.data_lancamento : null)) { semMexerNaData.push(id); continue; }  // a data já é essa
     acompanharam++;

@@ -24,7 +24,7 @@ import {
 
 type Opt = { id: string; nome: string };
 const NONE = "__keep__"; // "não alterar"
-const TEXTO_DATA_ACOMPANHA = "A data de lançamento (planejada) de cada card passa a ser a data desse lançamento na coleção dele (quem já está nesse lançamento não muda). Para escolher outra data, marque \"Aplicar data de lançamento (planejada)\".";
+const TEXTO_DATA_ACOMPANHA = "Ao trocar a Coleção, a Subcoleção ou o Lançamento, a data de lançamento (planejada) de cada card passa a ser a data do lançamento dele no destino escolhido (quem já está nesse destino ou não tem lançamento não muda). Para escolher outra data, marque \"Aplicar data de lançamento (planejada)\".";
 
 export function BulkEditDialog({
   ids, otbOn, defaultColecaoId, colecoes, grupos, categorias, sub1, sub2, estilistas, linhas, meses, anos, statusOpts, onClose, onSaved,
@@ -59,9 +59,10 @@ export function BulkEditDialog({
   const [dataLanc, setDataLanc] = useState("");
   const [aplicarDataReal, setAplicarDataReal] = useState(false);
   const [dataLancReal, setDataLancReal] = useState("");
-  // Task 21: com o Lançamento trocado e SEM "Aplicar data de lançamento (planejada)", a data de cada card passa a ser a do lançamento novo na coleção dele
-  // (só com OTB: a data mora nas coleções cadastradas). O MESMO valor diz o aviso da tela e liga a gravação por data.
-  const dataAcompanha = otbOn && semana !== NONE && !aplicarData;
+  // Task 21: com a Coleção, a Subcoleção e/ou o Lançamento trocados e SEM "Aplicar data de lançamento (planejada)", a data de cada card passa a ser a do destino dele
+  // (coleção + subcoleção + lançamento finais; igual ao Sheet) na coleção cadastrada (só com OTB: a data mora nas coleções cadastradas). O MESMO valor diz o aviso da tela e liga a gravação por data.
+  const trocaDestino = semana !== NONE || (otbOn && (colecaoId !== NONE || subcolecao !== NONE));
+  const dataAcompanha = otbOn && trocaDestino && !aplicarData;
 
   const catOpts = grupo === NONE ? categorias : categorias.filter((c) => c.grupo_id === grupo);
   const s1Opts = categoria === NONE ? [] : sub1.filter((s) => s.categoria_id === categoria);
@@ -137,8 +138,8 @@ export function BulkEditDialog({
         });
         if (bloqueados.length > 0) throw new RecusaEsperadaError(textoBloqueioCategoriaLote(bloqueados));
       }
-      // Task 21 (dono, 23/dez: "a data deve mudar sozinha"): trocar o Lançamento troca a data de lançamento (planejada) DE CADA CARD pela data do lançamento
-      // novo na coleção/subcoleção dele (a mesma regra do Mural). Quem marcou "Aplicar data de lançamento (planejada)" escolheu a data: ela vale. Os cards
+      // Task 21 (dono, 23/dez: "a data deve mudar sozinha"): trocar a Coleção, a Subcoleção ou o Lançamento troca a data de lançamento (planejada) DE CADA CARD pela data do
+      // lançamento dele no destino final (a mesma regra do Sheet e do Mural). Quem marcou "Aplicar data de lançamento (planejada)" escolheu a data: ela vale. Os cards
       // são lidos antes (nada é gravado se a leitura falhar); um UPDATE por data (o caso comum é um só). Fora disso, o UPDATE único de sempre.
       let plano: PlanoEmMassa = { grupos: [{ ids }], acompanharam: 0, semDataNoDestino: 0 };
       if (dataAcompanha) {
@@ -148,7 +149,7 @@ export function BulkEditDialog({
         const colecaoPorId = await carregarColecoesParaData(cliente, colecaoIds);
         plano = planejarDatasEmMassa({
           ids, cards, colecaoPorId,
-          troca: { semana: patch.semana, colecao_id: patch.colecao_id, subcolecao: patch.subcolecao },
+          troca: { semana: patch.semana, colecao_id: patch.colecao_id, subcolecao: patch.subcolecao }, // `undefined` = o diálogo não troca aquele campo
         });
       }
       try {
@@ -166,8 +167,8 @@ export function BulkEditDialog({
     },
     onSuccess: ({ n, acompanharam, semDataNoDestino }) => {
       toast.success(`${n} card(s) atualizado(s)`);
-      if (acompanharam > 0) toast.info(`A data de lançamento (planejada) acompanhou o novo lançamento em ${acompanharam} card(s).`);
-      if (semDataNoDestino > 0) toast.warning(`${semDataNoDestino} card(s) ficaram com a data de lançamento (planejada) que já tinham: o lançamento escolhido não tem data cadastrada na coleção deles.`);
+      if (acompanharam > 0) toast.info(`A data de lançamento (planejada) acompanhou o novo destino em ${acompanharam} card(s).`);
+      if (semDataNoDestino > 0) toast.warning(`${semDataNoDestino} card(s) ficaram com a data de lançamento (planejada) que já tinham: o lançamento deles não tem data cadastrada no destino escolhido.`);
       onSaved();
       onClose();
     },
