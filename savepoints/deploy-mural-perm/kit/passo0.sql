@@ -12,7 +12,8 @@
 --   (3b) os DONOS, pelo MESMO predicado da guarda da ida (`$guarda$` da 992000; Passo 0 e ida concordam, o Passo 0 nunca passa onde a ida recusaria): as 6 tabelas têm o
 --       MESMO dono, nenhuma tem FORCE ROW LEVEL SECURITY, e TODA função DEFINER de `public` cujo CORPO cita as 6 tabelas (qualquer nome, não só `mural*`), mais a função de cada um
 --       dos 5 gatilhos do pedido (em qualquer schema), tem esse dono (a função DEFINER lê a tabela como dono; sem FORCE ela passa por cima da policy nova; com outro dono, ou com
---       FORCE, passaria a ser barrada pela policy da 992000) → senão PARE. Função do Mural sem DEFINER a ida aceita: aqui só aparece como INFORMATIVO;
+--       FORCE, passaria a ser barrada pela policy da 992000) → senão PARE. Função do Mural sem DEFINER a ida aceita: a conferência de donos NÃO para por isso (só a lista como INFORMATIVO);
+--       as outras conferências ainda param (função `mural*` desconhecida = `mural_extras` → INESPERADO; função conhecida que deixou de ser DEFINER muda o md5 → `base68`/wrappers);
 --   (4) INFORMATIVO para o dono (nunca PARE): quem tem a chave antiga de aprovar troca e deixa de ter; quantas pessoas já têm o Mural novo (esperado 0 na ida);
 --       pedidos de troca pendentes e de quem; quantas pessoas editam o Planejamento hoje (perdem o Mural até receberem o acesso); consultas ativas/longas.
 -- Cada md5 daqui vem da migration (ACCEPTED-MD5) ou do `passo0.sql` do 68º (`repin.sh` confere nos dois sentidos).
@@ -323,7 +324,7 @@ BEGIN
      AND ((p.pronamespace = 'public'::regnamespace AND p.prosrc ~ 'mural_(vagas|adesivos|referencias|aparencia|pedidos_troca)')
           OR p.oid IN (SELECT t.tgfoid FROM pg_trigger t WHERE NOT t.tgisinternal
                         AND t.tgname IN ('trg_mural_pedido_velho', 'trg_mural_pedido_unico', 'trg_mural_pedido_confirma_anterior', 'trg_mural_aparencia_unica', 'trg_mural_referencias_arranjo_unico')));
-  IF cardinality(v_fn_dono_outro) > 0 THEN v_donos_falhas := v_donos_falhas || ('funcao_DEFINER_com_dono_diferente_do_das_tabelas:' || array_to_string(v_fn_dono_outro, ', ')); END IF;
+  IF cardinality(v_fn_dono_outro) > 0 THEN v_donos_falhas := v_donos_falhas || ('funcao_DEFINER_com_dono_diferente_do_das_tabelas:' || array_to_string(v_fn_dono_outro, ',')); END IF;
   -- INFORMATIVO (nunca PARE: a ida aceita): função do Mural sem DEFINER lê as 6 tabelas sujeita à policy nova
   SELECT coalesce(array_agg(p.oid::regprocedure::text ORDER BY p.oid::regprocedure::text), ARRAY[]::text[]) INTO v_nodef_fns
     FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname ~ '^(_|fn_)?mural' AND NOT p.prosecdef;
