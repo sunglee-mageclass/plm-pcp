@@ -11,11 +11,11 @@ import type { LancamentoOpcao } from "@/lib/lancamentos-opcoes";
 export type OrigemMural = "interno" | "revenda" | "importado";
 
 /**
- * A seção de permissão "Aprovar troca de lançamento" (Parte 3; `permissions-catalog.ts`, página `criacao_planejamento`). Seção COMUM: o admin da loja a concede (e tem o bypass de
- * admin), diferente de `fechar_lacrado`. Quem a tem aprova ou recusa os pedidos de troca feitos no Mural; pedir a troca só exige editar o Planejamento. O servidor é a autoridade
- * (`mural_decidir_troca`); a tela só mostra ou esconde os botões.
+ * A opção de permissão "Aprovar troca de lançamento" (página `criacao_mural`; `permissions-catalog.ts`). Quem a tem aprova ou recusa os pedidos de troca feitos no Mural, sem precisar editar o Planejamento
+ * nem o Desenvolvimento; pedir a troca é OUTRA opção (`CHAVE_MOVER`). O servidor é a autoridade (`mural_decidir_troca`); a tela só mostra ou esconde os botões. A constante mora em `./permissoes`
+ * (junto das outras 6 chaves do Mural); fica reexportada aqui porque a tela de Aprovações e os testes importam daqui.
  */
-export const CHAVE_APROVAR_TROCA = "criacao_planejamento:aprovar_troca_lancamento";
+export { CHAVE_APROVAR_TROCA } from "./permissoes";
 
 export type MuralCard = {
   id: string; nome: string; ref: string | null; origem: OrigemMural; versao: number;

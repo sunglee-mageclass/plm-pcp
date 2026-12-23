@@ -28,7 +28,7 @@ vi.mock("@/hooks/useMuralEtapas", () => ({ useMuralEtapas: () => ({ etapas: null
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
     user: m.auth.user, isTenantAdmin: false, isSuperAdmin: false, session: null, loading: false,
-    canView: () => true, canEdit: (chave: string) => m.auth.podeAprovar && chave === "criacao_planejamento:aprovar_troca_lancamento",
+    canView: () => true, canEdit: (chave: string) => m.auth.podeAprovar && chave === "criacao_mural:aprovar_troca_lancamento",
   }),
 }));
 vi.mock("@/hooks/useActiveTenantId", () => ({

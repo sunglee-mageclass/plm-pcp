@@ -8,9 +8,10 @@ export type StoreProfile = "full" | "stock";
 // `sections`: sub-permissões de uma tela (ex.: esconder Custos/Preço). Cada uma é uma key
 // própria em user_permissions (Ver/Editar), gateada no front (e no banco quando sensível).
 // `hint`: 1 frase mostrada em texto muted sob a seção no editor de permissões (o que Leitor/Editor fazem nela).
-export type SectionDef = { key: PageKey; label: string; hint?: string };
+export type SectionDef = { key: PageKey; label: string; hint?: string; soEdicao?: boolean };
 // `soEdicao`: permissão-só (sem tela/menu) em que apenas "Editar" tem efeito — o modal
-// esconde o "Leitor" e mostra um toggle único (ex.: aprovar/reprovar mão de obra).
+// esconde o "Leitor" e mostra um toggle único (ex.: aprovar/reprovar mão de obra). Vale na PÁGINA e, desde o Mural
+// próprio (dez/2026), também na SEÇÃO (`SectionDef.soEdicao`: as 6 opções de `criacao_mural`).
 // `shortLabel`: forma curta p/ superfícies apertadas (sidebar); `description`: 1 linha de
 // CRITÉRIO DE DECISÃO exibida nos hubs de setor (SSOT — antes duplicada por rota, driftava).
 // `gate`: chave de CONTRATAÇÃO (tenant_config.modules) da PRÓPRIA página — mesmo conceito
@@ -187,11 +188,20 @@ export const PAGES_CATALOG: ModuleDef[] = [
           { key: "criacao_planejamento:fechar_preco", label: "Fechar preço" },
           // Lacrado (dez/2026): quem pode FECHAR e REABRIR o lacrado do card (a mesma permissão para os dois; conferido no servidor pelas RPCs `fechar_lacrado`/`reabrir_lacrado`).
           { key: "criacao_planejamento:fechar_lacrado", label: "Fechar/reabrir lacrado" },
-          // Mural (dez/2026, Parte 3): quem pode APROVAR ou RECUSAR os pedidos de troca de lançamento feitos no Mural (conferido no servidor por `mural_decidir_troca`). Seção comum: o admin da loja a concede.
-          // A chave é literal aqui de propósito (o teste do catálogo a compara com `CHAVE_APROVAR_TROCA` de `@/lib/mural/tipos`).
-          { key: "criacao_planejamento:aprovar_troca_lancamento", label: "Aprovar troca de lançamento", hint: "Editor aprova ou recusa os pedidos de troca feitos no Mural." },
           // R9: seção "Peça Teste" do Sheet do Planejamento (conferida no servidor, `salvar_peca_teste`; backfill 195000).
           { key: "criacao_planejamento:peca_teste", label: "Peça Teste", hint: "Leitor vê a seção no card; Editor lança tentativas, datas e aprovação. Sem Leitor, a seção some do card." },
+        ] },
+      // Mural (dez/2026): página PRÓPRIA, logo depois do Planejamento. "Ver" abre o Mural; "Editar" vale só para o Duplicar da vaga de Repetição. As 6 opções são `soEdicao` (só "Editar" tem efeito) e dependem do Ver,
+      // não do "Editar" da página; as 4 últimas exigem ainda editar o Planejamento de Produto ou o Desenvolvimento (o servidor confere). Seção COMUM: o admin da loja as concede e passa em todas.
+      // As chaves são literais aqui de propósito (o teste do catálogo as compara com as constantes de `@/lib/mural/permissoes`, que não importa nada daqui).
+      { key: "criacao_mural", label: "Mural", description: "A coleção como na parede: peças por lançamento e tecido.",
+        sections: [
+          { key: "criacao_mural:mover_lancamento", label: "Mover card para outro lançamento", soEdicao: true, hint: "Pede e cancela a troca de lançamento, inclusive arrastando a peça. Sem esta opção a pessoa não pede troca, mesmo vendo ou editando o Mural." },
+          { key: "criacao_mural:aprovar_troca_lancamento", label: "Aprovar troca de lançamento", soEdicao: true, hint: "Aprova ou recusa os pedidos de troca feitos no Mural. É separada de \"Mover card\": quem pede não aprova só por pedir." },
+          { key: "criacao_mural:vagas", label: "Vagas", soEdicao: true, hint: "Cria, exclui e transforma vaga em card. Exige também editar o Planejamento de Produto ou o Desenvolvimento." },
+          { key: "criacao_mural:adesivos", label: "Adesivos", soEdicao: true, hint: "Cola, muda e apaga os próprios adesivos. Exige também editar o Planejamento de Produto ou o Desenvolvimento." },
+          { key: "criacao_mural:referencias", label: "Fotos de referência", soEdicao: true, hint: "Adiciona, tira e ordena as fotos. Exige também editar o Planejamento de Produto ou o Desenvolvimento." },
+          { key: "criacao_mural:aparencia", label: "Aparência", soEdicao: true, hint: "Muda cores e fontes da coleção e da subcoleção. Exige também editar o Planejamento de Produto ou o Desenvolvimento." },
         ] },
       { key: "criacao_desenvolvimento", label: "Desenvolvimento", description: "Modelos aprovados: ficha técnica, BOM e kanban.",
         sections: [{ key: "criacao_desenvolvimento:custos", label: "Custos / Preço" }] },

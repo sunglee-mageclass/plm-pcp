@@ -219,17 +219,20 @@ afterEach(() => {
 
 // ───────────────────────── a permissão nova ─────────────────────────
 describe("Mural — permissão 'Aprovar troca de lançamento'", () => {
-  it("a secao nova esta no catalogo e em ALL_PAGE_KEYS", () => {
-    expect(CHAVE_APROVAR_TROCA).toBe("criacao_planejamento:aprovar_troca_lancamento");
-    const pagina = PAGES_CATALOG.flatMap((mod) => mod.pages).find((p) => p.key === "criacao_planejamento")!;
+  it("a secao nova esta no catalogo (pagina criacao_mural) e em ALL_PAGE_KEYS", () => {
+    expect(CHAVE_APROVAR_TROCA).toBe("criacao_mural:aprovar_troca_lancamento");
+    const pagina = PAGES_CATALOG.flatMap((mod) => mod.pages).find((p) => p.key === "criacao_mural")!;
     const chaves = (pagina.sections ?? []).map((s) => s.key);
     expect(chaves).toContain(CHAVE_APROVAR_TROCA);
-    expect(chaves.indexOf(CHAVE_APROVAR_TROCA)).toBe(chaves.indexOf("criacao_planejamento:fechar_lacrado") + 1);   // logo depois de "Fechar/reabrir lacrado"
+    expect(chaves.indexOf(CHAVE_APROVAR_TROCA)).toBe(chaves.indexOf("criacao_mural:mover_lancamento") + 1);   // logo depois de "Mover card para outro lançamento"
     expect(pagina.sections!.find((s) => s.key === CHAVE_APROVAR_TROCA)).toEqual({
-      key: CHAVE_APROVAR_TROCA, label: "Aprovar troca de lançamento", hint: "Editor aprova ou recusa os pedidos de troca feitos no Mural.",
+      key: CHAVE_APROVAR_TROCA, label: "Aprovar troca de lançamento", soEdicao: true,
+      hint: 'Aprova ou recusa os pedidos de troca feitos no Mural. É separada de "Mover card": quem pede não aprova só por pedir.',
     });
     expect(ALL_PAGE_KEYS).toContain(CHAVE_APROVAR_TROCA);
     expect(ALL_PAGE_KEYS.filter((k) => k === CHAVE_APROVAR_TROCA)).toHaveLength(1);
+    // a chave antiga (na página do Planejamento) saiu do catálogo
+    expect(ALL_PAGE_KEYS).not.toContain("criacao_planejamento:aprovar_troca_lancamento");
   });
 });
 

@@ -174,7 +174,7 @@ describe("permissão da seção criacao_planejamento:peca_teste", () => {
     const plan = PAGES_CATALOG.flatMap((m) => m.pages).find((p) => p.key === "criacao_planejamento")!;
     const sec = plan.sections!.find((s) => s.key === CHAVE);
     expect(sec).toEqual({ key: CHAVE, label: "Peça Teste", hint: HINT });
-    // as seções antigas (custos + 1 chave por preço: varejo e atacado + as 3 de fechamento: custo, preço e lacrado + a do Mural: aprovar troca de lançamento) seguem iguais e a nova entra por último
+    // as seções antigas (custos + 1 chave por preço: varejo e atacado + as 3 de fechamento: custo, preço e lacrado) seguem iguais e a nova entra por último (a de aprovar troca do Mural saiu: mora na página `criacao_mural`)
     expect(plan.sections!.map((s) => s.key)).toEqual([
       "criacao_planejamento:custos",
       "criacao_planejamento:preco_venda",
@@ -182,7 +182,6 @@ describe("permissão da seção criacao_planejamento:peca_teste", () => {
       "criacao_planejamento:fechar_custo",
       "criacao_planejamento:fechar_preco",
       "criacao_planejamento:fechar_lacrado",
-      "criacao_planejamento:aprovar_troca_lancamento",
       CHAVE,
     ]);
     expect(new Set(ALL_PAGE_KEYS).size).toBe(ALL_PAGE_KEYS.length);
@@ -203,7 +202,7 @@ describe("permissão da seção criacao_planejamento:peca_teste", () => {
   it("os 2 editores (usuário e papel) mostram a dica em texto muted sob a seção", () => {
     const MODAL = ler("src/components/admin/PermissoesModal.tsx");
     expect(MODAL.split("{s.hint && <span").length - 1).toBe(2);
-    expect(ler("src/lib/permissions-catalog.ts")).toContain("export type SectionDef = { key: PageKey; label: string; hint?: string };");
+    expect(ler("src/lib/permissions-catalog.ts")).toContain("export type SectionDef = { key: PageKey; label: string; hint?: string; soEdicao?: boolean };");
   });
 });
 
