@@ -4,6 +4,7 @@
 import { describe, it, expect } from "vitest";
 import { conteudoDaTela } from "@/lib/manual/tipos-conteudo";
 import { AVISO_PEGA } from "@/lib/mural/troca";
+import { TEXTO_MURAL_APARENCIA_CONFLITO } from "@/lib/erro-mensagem";
 
 const PLAN = "criacao_planejamento";
 const txt = (pageKey: string) => JSON.stringify(conteudoDaTela(pageKey));
@@ -22,7 +23,7 @@ const GENERO = /\b(o|os|um|aos?|dos?|nos?) (usuário|usuários|estilista|estilis
 const SECOES = [
   ["mural", "Mural"],
   ["mural-vagas", "Mural: vagas"],
-  ["mural-adesivos", "Mural: adesivos e fotos de referência"],
+  ["mural-adesivos", "Mural: adesivos"],
   ["mural-fotos-referencia", "Mural: fotos de referência"],
   ["mural-aparencia", "Mural: aparência das coleções"],
   ["mural-troca", "Mural: troca de lançamento"],
@@ -38,6 +39,11 @@ describe("Manual — Mural (criacao_planejamento)", () => {
     const primeiroMural = ids.indexOf("mural");
     expect(primeiroMural).toBeGreaterThan(0);
     expect(ids.slice(primeiroMural)).toEqual(SECOES.map(([id]) => id));
+  });
+
+  it("'Mural': quem administra a loja também aprova, sem a seção (o admin passa pela seção comum)", () => {
+    const t = textoSecao("mural");
+    expect(t).toMatch(/Quem administra a loja também aprova e recusa, sem precisar dessa permissão/);
   });
 
   it("'Mural': o que é, quem vê, edita e aprova, as 2 abas, o celular e a Auditoria", () => {
@@ -103,12 +109,14 @@ describe("Manual — Mural (criacao_planejamento)", () => {
     expect(t).toMatch(/Excluir esta vaga\?/);
   });
 
-  it("'Mural: adesivos e fotos de referência': cores, texto, tamanho, nome, leitura, recolher e a regra de nunca se sobrepor", () => {
+  it("'Mural: adesivos': cores, texto, tamanho, nome, leitura, recolher e a regra de nunca se sobrepor", () => {
     const t = textoSecao("mural-adesivos");
     expect(t).toMatch(/Amarelo/);
     expect(t).toMatch(/Rosa/);
     expect(t).toMatch(/Laranja/);
     expect(t).toMatch(/500 caracteres/);
+    expect(t).toMatch(/o campo para em 500 e um contador \(por exemplo, “480\/500”\)/); // o texto não é cortado calado
+    expect(t).toMatch(/Com “Adesivo” ligado, o clique cola um adesivo[^.]*inclusive sobre a área das fotos de referência[^.]*em vez de abrir a janela/);
     expect(t).toMatch(/Colar adesivo/);
     expect(t).toMatch(/Editar adesivo/);
     expect(t).toMatch(/Excluir adesivo/);
@@ -120,6 +128,7 @@ describe("Manual — Mural (criacao_planejamento)", () => {
     expect(t).toMatch(/recolh/);
     expect(t).toMatch(/Descartar alterações\?/);
     expect(t).toMatch(/fotos de referência/i);
+    expect(t).not.toMatch(/Mural: adesivos e fotos de referência/); // o título antigo repetia a seção das fotos
     expect(t).toMatch(/128 a 480 pixels de largura e de 96 a 480 pixels de altura/);
     expect(t).toMatch(/Arrastar e esticar o adesivo[^.]*35% ou mais/);
     expect(t).toMatch(/Mover, esticar, editar e excluir é só de quem colou o adesivo ou de quem administra a loja/);
@@ -134,7 +143,11 @@ describe("Manual — Mural (criacao_planejamento)", () => {
     expect(t).toMatch(/Excluir foto/);
     expect(t).toMatch(/Adicionar fotos/);
     expect(t).toMatch(/Salvar/);
-    expect(t).toMatch(/vale para todos|valem para todos/);
+    expect(t).toMatch(/A ordem vale para toda a equipe/);
+    expect(t).not.toMatch(/vale para todos/);
+    expect(t).toMatch(/arraste pela alça no canto da foto: o resto da lista rola com o dedo/); // no tablet o dedo só ordena pela alça
+    expect(t).toMatch(/com a ferramenta “Adesivo” ligada, o clique cola um adesivo em vez de abrir a janela/);
+    expect(t).toMatch(/só JPG, PNG ou WebP[^"]*PDF e outros formatos são recusados[^"]*não é uma imagem de verdade[^"]*diz o nome do arquivo recusado/); // arquivo estragado: recusado com o nome
     expect(t).toMatch(/nada grava antes do Salvar|só grava no Salvar|só valem? (depois|no) (de )?Salvar|só vale(m)? no Salvar/);
   });
 
@@ -145,7 +158,8 @@ describe("Manual — Mural (criacao_planejamento)", () => {
     expect(t).toMatch(/fonte/);
     expect(t).toMatch(/tamanho/);
     expect(t).toMatch(/cor do título/);
-    expect(t).toMatch(/vale para todos/);
+    expect(t).toMatch(/A aparência vale para toda a equipe/);
+    expect(t).not.toMatch(/vale para todos/);
     expect(t).toMatch(/Voltar ao padrão/);
     expect(t).toMatch(/contraste/);
     expect(t).toMatch(/difícil de ler/);
@@ -156,6 +170,28 @@ describe("Manual — Mural (criacao_planejamento)", () => {
     expect(t).toMatch(/andam em par/);
     expect(t).toMatch(/Se escolher só uma, o sistema completa a outra sozinho/);
     expect(t).toMatch(/limpa as quatro escolhas/); // "Voltar ao padrão" zera os 4 campos, não volta ao último salvo
+  });
+
+  it("'Mural: aparência das coleções': duas pessoas salvando o mesmo alvo — a segunda recebe o aviso (o mesmo texto da tela) e pode salvar de novo por cima", () => {
+    const campo = secao("mural-aparencia")!.campos?.find((c) => c.campo === "duas-pessoas");
+    expect(campo, "verbete das duas pessoas ao mesmo tempo").toBeTruthy();
+    const ajuda = JSON.stringify(campo);
+    expect(ajuda).toContain(TEXTO_MURAL_APARENCIA_CONFLITO); // se a tela mudar a frase, o Manual muda junto
+    expect(ajuda).toMatch(/A janela continua aberta, com as suas escolhas/);
+    expect(ajuda).toMatch(/clique em Salvar de novo: aí elas valem por cima/);
+  });
+
+  it("'Mural': a Auditoria cita o card e a repetição criados pela vaga e os nomes fáceis de ler das linhas do Mural", () => {
+    const campo = secao("mural")!.campos?.find((c) => c.campo === "auditoria");
+    expect(campo, "verbete da Auditoria do Mural").toBeTruthy();
+    const ajuda = JSON.stringify(campo);
+    expect(ajuda).toMatch(/o card ou a repetição criado pela vaga/);
+    expect(ajuda).toMatch(/“Adesivo do Mural”/);
+    expect(ajuda).toMatch(/“Vaga do Mural”/);
+    expect(ajuda).toMatch(/“Fotos de referência do Mural”/);
+    expect(ajuda).toMatch(/“Aparência do Mural”/);
+    expect(ajuda).toMatch(/“Pedido de troca de lançamento”/);
+    expect(ajuda).toMatch(/não com o nome interno das tabelas/);
   });
 
   it("'Mural: troca de lançamento': arrastar a peça, o pedido, a aprovação, o que a lacrada e a lançada podem, a Integração e a Auditoria", () => {

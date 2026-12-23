@@ -1011,7 +1011,7 @@ const MURAL: SecaoConteudoManual[] = [
     campos: [
       { campo: "quem-ve-edita-aprova", rotulo: "Quem vê, quem edita e quem aprova", ajuda: [
         p("Vê o Mural quem vê o Planejamento. Edita (cria vaga, cola adesivo, arruma as fotos de referência, muda a aparência, pede troca de lançamento) quem edita o Planejamento. Quem só pode ver abre tudo para olhar, sem alterar nada."),
-        p("Aprovar ou recusar um pedido de troca é uma permissão à parte, em Permissões por seção do Planejamento: “Aprovar troca de lançamento”. Quem administra a loja dá essa permissão a quem precisar. Sem ela, a aba Aprovações mostra os pedidos, mas não tem os botões de decidir."),
+        p("Aprovar ou recusar um pedido de troca é uma permissão à parte, em Permissões por seção do Planejamento: “Aprovar troca de lançamento”. Quem administra a loja também aprova e recusa, sem precisar dessa permissão, e a dá a quem precisar. Sem ela, a aba Aprovações mostra os pedidos, mas não tem os botões de decidir."),
         p("Quem tem permissão de editar o Planejamento não aprova troca só por isso, e quem aprova troca não ganha o direito de editar o resto."),
       ] },
       { campo: "celular", rotulo: "Computador, tablet e celular", ajuda: [
@@ -1045,7 +1045,8 @@ const MURAL: SecaoConteudoManual[] = [
         p("O quadro também se atualiza sozinho quando outra pessoa cria uma vaga, cola um adesivo, pede uma troca ou decide um pedido: não precisa recarregar a página."),
       ] },
       { campo: "auditoria", rotulo: "Auditoria do Mural", ajuda: [
-        p("Tudo o que muda no Mural fica na Auditoria (Admin › Auditoria), na área do Planejamento, com a pessoa, o dia e a hora: criar e excluir vaga, colar, editar e excluir adesivo, arrumar as fotos de referência, mudar a aparência e cada pedido de troca, com quem pediu, quem decidiu, o motivo e o “de → para”."),
+        p("Tudo o que muda no Mural fica na Auditoria (Admin › Auditoria), na área do Planejamento, com a pessoa, o dia e a hora: criar e excluir vaga, o card ou a repetição criado pela vaga, colar, editar e excluir adesivo, arrumar as fotos de referência, mudar a aparência e cada pedido de troca, com quem pediu, quem decidiu, o motivo e o “de → para”."),
+        p("As linhas do Mural aparecem com nomes fáceis de ler, como “Adesivo do Mural”, “Vaga do Mural”, “Fotos de referência do Mural”, “Aparência do Mural” e “Pedido de troca de lançamento”, e não com o nome interno das tabelas."),
       ] },
     ],
   },
@@ -1073,14 +1074,15 @@ const MURAL: SecaoConteudoManual[] = [
   },
   {
     id: "mural-adesivos",
-    titulo: "Mural: adesivos e fotos de referência",
+    titulo: "Mural: adesivos",
     intro: [
       p("Adesivo é uma nota colada no quadro, como um post-it, para deixar um recado sobre uma coleção. Ele fica preso ao painel da subcoleção em que foi colado; fora de qualquer painel, fica na faixa da coleção. Coleção que só existe como texto no card não recebe adesivo."),
       p("As fotos de referência são outra coisa: ficam no alto de cada painel e têm a seção “Mural: fotos de referência”, logo abaixo."),
     ],
     campos: [
       { campo: "colar", rotulo: "Colar e editar um adesivo", quando: "quem edita", ajuda: [
-        p("Ligue “Adesivo” na barra do quadro e clique no ponto onde quer colar. A janela “Novo adesivo” pede a cor e o texto, e o botão “Colar adesivo” cola. As cores são Amarelo, Rosa, Azul, Verde e Laranja. O texto tem de 1 a 500 caracteres. A janela “Editar adesivo” tem Voltar, Excluir adesivo (que pergunta antes de apagar) e Salvar; se algo foi mudado, Voltar pergunta “Descartar alterações?”."),
+        p("Ligue “Adesivo” na barra do quadro e clique no ponto onde quer colar. A janela “Novo adesivo” pede a cor e o texto, e o botão “Colar adesivo” cola. As cores são Amarelo, Rosa, Azul, Verde e Laranja. O texto tem de 1 a 500 caracteres: o campo para em 500 e um contador (por exemplo, “480/500”) mostra quanto já foi usado, sem cortar nada calado. A janela “Editar adesivo” tem Voltar, Excluir adesivo (que pergunta antes de apagar) e Salvar; se algo foi mudado, Voltar pergunta “Descartar alterações?”."),
+        p("Com “Adesivo” ligado, o clique cola um adesivo em qualquer ponto do quadro, inclusive sobre a área das fotos de referência: ali ele cola o adesivo em vez de abrir a janela das fotos. Desligue “Adesivo” para voltar a abrir a janela."),
         p("Só o nome de quem colou aparece no adesivo. Editar e excluir é para quem colou ou para quem administra a loja; quem não pode editar abre o adesivo em leitura."),
       ] },
       { campo: "tamanho-e-lugar", rotulo: "Tamanho, lugar e recolher", ajuda: [
@@ -1094,17 +1096,17 @@ const MURAL: SecaoConteudoManual[] = [
     id: "mural-fotos-referencia",
     titulo: "Mural: fotos de referência",
     intro: [
-      p("No alto de cada painel há uma área com as fotos de referência da subcoleção: as fotos dos próprios cards (aparecem sozinhas) e as que a equipe sobe. Clicar nessa área abre a janela “Fotos de referência — <painel>”, onde se arruma tudo de uma vez."),
+      p("No alto de cada painel há uma área com as fotos de referência da subcoleção: as fotos dos próprios cards (aparecem sozinhas) e as que a equipe sobe. Clicar nessa área abre a janela “Fotos de referência — <painel>”, onde se arruma tudo de uma vez (com a ferramenta “Adesivo” ligada, o clique cola um adesivo em vez de abrir a janela)."),
     ],
     campos: [
       { campo: "ordenar", rotulo: "Ordenar as fotos", quando: "quem edita", ajuda: [
-        p("Arraste uma foto para mudar a ordem. A ordem vale para todos: quem abrir o Mural depois vê as fotos na ordem que você deixou."),
+        p("Arraste uma foto para mudar a ordem. No computador, arraste a própria foto (ou use o teclado). No tablet, arraste pela alça no canto da foto: o resto da lista rola com o dedo. A ordem vale para toda a equipe: quem abrir o Mural depois vê as fotos na ordem que você deixou."),
       ] },
       { campo: "esconder-excluir", rotulo: "Esconder, mostrar de novo e excluir", quando: "quem edita", ajuda: [
         { tipo: "lista", itens: [
           "Foto que veio de um card tem o botão “Esconder do Mural”. O card continua com a foto no Planejamento; só o Mural deixa de mostrá-la. As escondidas ficam na lista “Escondidas (n)”, cada uma com “Mostrar de novo”.",
           "Foto subida pela equipe tem o botão “Excluir foto”. Ela fica na lista “A excluir ao salvar (n)”, com “Desfazer”, até o Salvar apagar de verdade.",
-          "“Adicionar fotos” sobe imagens novas (o botão ou arrastar os arquivos para a janela; só imagem, PDF não). A foto nova tem o botão “Tirar”, para desistir antes de salvar.",
+          "“Adicionar fotos” sobe imagens novas (o botão ou arrastar os arquivos para a janela; só JPG, PNG ou WebP). PDF e outros formatos são recusados, e também o arquivo que tem nome de imagem mas não é uma imagem de verdade (um “.png” estragado, por exemplo): a mensagem diz o nome do arquivo recusado. A foto nova tem o botão “Tirar”, para desistir antes de salvar.",
         ] },
         p("Tudo isso só grava no Salvar. Enquanto não salvar, a janela mostra “alterações não salvas”, Voltar pergunta “Descartar alterações?” e nada muda para as outras pessoas. As fotos novas são reduzidas para o quadro carregar rápido. Cada Salvar aceita até 50 fotos novas; se precisar de mais, salve e adicione o resto em seguida."),
       ] },
@@ -1129,11 +1131,14 @@ const MURAL: SecaoConteudoManual[] = [
           "a fonte do título, entre 8 opções, das mais sóbrias às mais soltas;",
           "o tamanho do título: P, M, G ou GG.",
         ] },
-        p("A prévia aparece na hora no próprio quadro, mas só grava no Salvar; se fechar a janela sem salvar, o quadro volta ao que estava. A janela fica ao lado do quadro e não escurece a tela: dá para clicar, aproximar e arrastar o quadro com ela aberta. A aparência vale para todos: quem abrir o Mural depois vê as cores e a fonte que você escolheu."),
+        p("A prévia aparece na hora no próprio quadro, mas só grava no Salvar; se fechar a janela sem salvar, o quadro volta ao que estava. A janela fica ao lado do quadro e não escurece a tela: dá para clicar, aproximar e arrastar o quadro com ela aberta. A aparência vale para toda a equipe: quem abrir o Mural depois vê as cores e a fonte que você escolheu."),
         p("A cor de fundo e a cor do título andam em par. Se escolher só uma, o sistema completa a outra sozinho (um título que contrasta com o fundo, ou um fundo branco para o título). Com as duas escolhidas, trocar uma não mexe na outra. “Padrão”, em qualquer uma das duas, volta as duas ao padrão."),
       ] },
       { campo: "contraste", rotulo: "Aviso de contraste", ajuda: [
         p("Se a cor do título é parecida com a do fundo, a janela avisa que o título pode ficar difícil de ler. O aviso é só uma ajuda: não impede de salvar."),
+      ] },
+      { campo: "duas-pessoas", rotulo: "Duas pessoas ao mesmo tempo", ajuda: [
+        p("Se outra pessoa salvou a aparência do mesmo painel (ou da mesma faixa) enquanto a sua janela estava aberta, o seu Salvar não grava por cima sem avisar: aparece “Outra pessoa mudou esta aparência agora há pouco. Confira no quadro e salve de novo.” A janela continua aberta, com as suas escolhas. Confira o que a outra pessoa deixou e, se quiser mesmo as suas escolhas, clique em Salvar de novo: aí elas valem por cima."),
       ] },
       { campo: "voltar-ao-padrao", rotulo: "Voltar ao padrão", quando: "quem edita", ajuda: [
         p("“Voltar ao padrão” limpa as quatro escolhas (cor de fundo, cor do título, fonte e tamanho) e mostra no quadro o visual padrão do sistema, mesmo que antes houvesse uma aparência salva. Como tudo na janela, só vale de verdade depois do Salvar: se fechar sem salvar, a aparência que estava gravada continua. O botão fica apagado quando as escolhas já são o padrão."),
