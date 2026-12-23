@@ -56,7 +56,7 @@ export const TABELAS_SEM_VALOR_DE_CUSTO = ["user_permissions", "papeis", "papel_
 
 /**
  * LISTA PERMITIDA de NÚMERO/JSON (`_auditoria_numjson_ok`, coluna de gatilho `tabela.coluna`): fora dela o valor some para quem não vê custos (a regra por NOME falhava aberta:
- * `produtos_acabados.insumos_total` é dinheiro e não tem palavra de dinheiro no nome). Cópia do texto da função SQL; o teste compara.
+ * `produtos_acabados.insumos_total` é dinheiro e não tem palavra de dinheiro no nome). Cópia do texto da função SQL VIGENTE (a da 991000 do Mural: a da 650000 + as 9 chaves do Mural no fim); o teste compara.
  */
 export const NUMJSON_PERMITIDAS = [
   "artigos.largura_estimada", "artigos.rendimento", "artigos.rev", "aviamentos.largura_exata", "aviamentos.largura_exata_vazado",
@@ -104,6 +104,10 @@ export const NUMJSON_PERMITIDAS = [
   "ocs_etiqueta.parcelas_recebimento", "ocs_tecido.etiqueta_lavagem_urls", "ocs_tecido.nf_historico", "ocs_tecido.nfs",
   "ocs_tecido.parcelas_recebimento", "ocs_tecido_itens.artigo_numero", "ocs_tecido_itens.rendimento", "ocs_tecido_itens.rolos_planejados",
   "producao_terceirizados.nf_entrada", "producao_terceirizados.nf_saida",
+  // Mural (991000): a posição e o tamanho do adesivo e o registro das fotos de referência (contagem e listas de caminhos) NÃO são custo (decisão do dono, 22/dez)
+  "mural_adesivos.x", "mural_adesivos.y", "mural_adesivos.largura", "mural_adesivos.altura",
+  "mural_referencias_arranjo.fotos_na_ordem", "mural_referencias_arranjo.escondeu", "mural_referencias_arranjo.voltou_a_mostrar",
+  "mural_referencias_arranjo.adicionou", "mural_referencias_arranjo.removeu",
 ] as const;
 
 /** Finais de rótulo (depois de ` · `, ` — ` ou `: `; minúsculo, sem acento) cujo valor numérico é seguro: contagens, consumos, quantidades. Cópia da função SQL. */

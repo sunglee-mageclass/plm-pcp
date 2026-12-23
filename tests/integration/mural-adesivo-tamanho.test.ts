@@ -28,10 +28,14 @@ type Arg = number | string | null;
 const redim = (c: Client, user: string | null, id: string, l: Arg, a: Arg, rev: number | null, manter = true): Promise<Res> =>
   chama(c, user, `SELECT public.mural_redimensionar_adesivo($1::uuid,$2::numeric,$3::numeric,$4::integer) AS j`, [id, l, a, rev], manter);
 
-/** Cada caso: txn nova, as migrations do Mural vivas ATE a 990000 NESTA txn e a cena semeada. */
+/**
+ * Cada caso: txn nova, as migrations do Mural vivas ATE a 990000 NESTA txn e a cena semeada. A 991000 (a Auditoria mostra posicao e tamanho; o texto da funcao dela CITA `mural_adesivos`), se ja esta viva
+ * (na copia ou com MURAL_TXN=1), sai ANTES: o `_down_drop` da 950000 recusa com ela viva (a suite dela prova isso: mural-auditoria.test.ts) e este arquivo e a suite da 990000, nao da 991000.
+ */
 async function cena990(fn: (c: Client, k: CenaMural) => Promise<void>): Promise<void> {
   await withTx(async (c) => {
     await aplicaMural(c, "990000");
+    await voltaMuralSePreciso(c, "991000");
     const k = await semeiaMural(c);
     await fn(c, k);
   });

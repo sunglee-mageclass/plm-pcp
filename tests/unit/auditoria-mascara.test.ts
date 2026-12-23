@@ -29,6 +29,7 @@ import {
   EXCECOES_DINHEIRO,
   NUMJSON_DINHEIRO,
   NUMJSON_SEGURAS,
+  NUMJSON_SEGURAS_ACAO,
   OCS_SEGURAS,
   OCS_SENSIVEIS,
   PREFIXO_DINHEIRO,
@@ -39,6 +40,8 @@ import {
 
 const SQL_LEITURA = readFileSync("supabase/migrations/20261231650000_auditoria_leitura.sql", "utf8");
 const SQL_GRAVADORES = readFileSync("supabase/migrations/20261231620000_auditoria_gravadores.sql", "utf8");
+/** A 991000 (Mural: a Auditoria mostra posição, tamanho e listas de fotos): redefine `_auditoria_numjson_ok` com o texto da 650000 + 9 itens no fim da lista. */
+const SQL_MURAL_AUDITORIA = readFileSync("supabase/migrations/20261231991000_mural_auditoria.sql", "utf8");
 
 /** Corpo da função `_auditoria_campo_sensivel` na 650000. */
 function corpoFuncaoSensivel(): string {
@@ -46,11 +49,20 @@ function corpoFuncaoSensivel(): string {
   return SQL_LEITURA.slice(i, SQL_LEITURA.indexOf("$function$;", i));
 }
 const literais = (texto: string) => [...texto.matchAll(/'([^']*)'/g)].map((m) => m[1]);
-/** Corpo da função `_auditoria_numjson_ok` na 650000 (a lista permitida de número/JSON). */
-function corpoFuncaoNumjson(): string {
+/** Corpo da função `_auditoria_numjson_ok` na 650000 (a lista permitida de número/JSON, ANTES do Mural). */
+function corpoFuncaoNumjson650(): string {
   const i = SQL_LEITURA.indexOf("FUNCTION public._auditoria_numjson_ok");
   return SQL_LEITURA.slice(i, SQL_LEITURA.indexOf("$function$;", i));
 }
+/** Corpo VIGENTE da função `_auditoria_numjson_ok`: o da 991000 (a 650000 + as 9 chaves do Mural). É a que o espelho do site copia. */
+function corpoFuncaoNumjson(): string {
+  const i = SQL_MURAL_AUDITORIA.indexOf("FUNCTION public._auditoria_numjson_ok");
+  return SQL_MURAL_AUDITORIA.slice(i, SQL_MURAL_AUDITORIA.indexOf("$function$;", i));
+}
+const listaColunas = (corpo: string): string[] => {
+  const linha = corpo.split("\n").find((l) => l.includes("RETURN (_tabela || '.' || v_k) = ANY (ARRAY["))!;
+  return literais(linha.slice(linha.indexOf("ARRAY[")));
+};
 
 describe("espelho TS de _auditoria_campo_sensivel (D4, fail closed)", () => {
   it("bate com TODOS os casos da fixture do banco", () => {
@@ -240,9 +252,33 @@ describe("2º crivo: número e JSON só passam se a chave está na lista permiti
     const sql = literais(linha.slice(linha.indexOf("ARRAY[")));
     expect(sql.length).toBeGreaterThan(100);
     expect([...NUMJSON_PERMITIDAS]).toEqual(sql);
-    expect([...NUMJSON_PERMITIDAS].sort()).toEqual([...NUMJSON_SEGURAS].sort());
+    // a fixture tem as COLUNAS (o teste de deriva as exige no catálogo) e, à parte, as 5 chaves do registro das fotos de referência (`_audit_acao`): juntas são a lista da função
+    expect([...NUMJSON_PERMITIDAS].sort()).toEqual([...NUMJSON_SEGURAS, ...NUMJSON_SEGURAS_ACAO].sort());
     expect(new Set(NUMJSON_PERMITIDAS).size).toBe(NUMJSON_PERMITIDAS.length);
     for (const d of NUMJSON_DINHEIRO) expect((NUMJSON_PERMITIDAS as readonly string[]).includes(d), d).toBe(false);
+  });
+
+  it("Mural (991000): a lista vigente é a da 650000 INTEIRA, na mesma ordem, mais as 9 chaves do Mural no fim (nada saiu, nada entrou fora delas)", () => {
+    const antes = listaColunas(corpoFuncaoNumjson650());
+    const depois = listaColunas(corpoFuncaoNumjson());
+    const mural = [
+      "mural_adesivos.x", "mural_adesivos.y", "mural_adesivos.largura", "mural_adesivos.altura",
+      "mural_referencias_arranjo.fotos_na_ordem", "mural_referencias_arranjo.escondeu", "mural_referencias_arranjo.voltou_a_mostrar",
+      "mural_referencias_arranjo.adicionou", "mural_referencias_arranjo.removeu",
+    ];
+    expect(antes.length).toBeGreaterThan(150);
+    expect(depois).toEqual([...antes, ...mural]);
+    // o resto do corpo da função (finais de rótulo, versão da grade, SKU, guardas) é o MESMO texto da 650000
+    expect(corpoFuncaoNumjson().replace(/'producao_terceirizados\.nf_saida', ([^\]]*)\]\)/, "'producao_terceirizados.nf_saida'])")).toBe(corpoFuncaoNumjson650());
+    // o espelho do site reconhece cada uma (e só elas) para quem não vê custo
+    for (const m of mural) {
+      const [t, c] = m.split(".");
+      expect(numeroOuJsonPermitido(t, c), m).toBe(true);
+    }
+    expect(numeroOuJsonPermitido("mural_adesivos", "rev")).toBe(false);
+    expect(numeroOuJsonPermitido("mural_referencias_arranjo", "ordem")).toBe(false);
+    expect(numeroOuJsonPermitido("modelos", "x")).toBe(false); // a lista é por 'tabela.coluna': `x` de outra tabela não passa
+    expect(numeroOuJsonPermitido("mural_adesivos", "preco_venda")).toBe(false);
   });
 
   it("anti-drift: os finais de rótulo, a expressão da versão da grade e a do SKU são os da função SQL (com os 2 rótulos da exportação do §12)", () => {

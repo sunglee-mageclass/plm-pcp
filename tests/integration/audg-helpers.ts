@@ -277,12 +277,24 @@ export async function aplicaAudg(c: Client, ate?: AudgId, o: AplicaOpcoes = {}):
 
 /** O `_down` do Mural 950000 (adesivos/fotos/aparencia), que devolve a `_auditoria_area` ao texto da 650000. Lido do disco: ausente = no-op. */
 const DOWN_MURAL_950 = "supabase/rollback/20261231950000_mural_adesivos_referencias_down.sql";
+/** O `_down` do Mural 991000 (a Auditoria mostra posicao/tamanho do adesivo e as listas das fotos), que devolve a `_auditoria_numjson_ok` ao texto da 650000. Lido do disco: ausente = no-op. */
+const DOWN_MURAL_991 = "supabase/rollback/20261231991000_mural_auditoria_down.sql";
 
 /**
- * LIFO com o Mural: a 950000 redefine a `_auditoria_area` da 650000 (`MD5_650_SUCESSORES`), e a 650000 so reaplica/desfaz sobre o texto dela (`audg650_texto` / `audg650_down_texto`). Se a `_auditoria_area` esta no texto
- * do Mural (a 950000 viva, ex.: `MURAL_TXN=1` ou a copia ja com ela), aplica NESTA txn o `_down` dela (SO a 950000: as 960000/970000 nao tocam a Auditoria) antes de a Auditoria ser mexida. No-op se nao esta viva.
+ * LIFO com o Mural: a 950000 redefine a `_auditoria_area` e a 991000 redefine a `_auditoria_numjson_ok` da 650000 (`MD5_650_SUCESSORES`), e a 650000 so reaplica/desfaz sobre o texto dela (`audg650_texto` /
+ * `audg650_down_texto`). Se alguma das duas esta no texto do Mural (a migration viva, ex.: `MURAL_TXN=1` ou a copia ja com ela), aplica NESTA txn o `_down` dela antes de a Auditoria ser mexida: PRIMEIRO o da 991000
+ * (a ultima a entrar), DEPOIS o da 950000 (SO ela: as 960000/970000 nao tocam a Auditoria). Cada uma decide pelo md5 da PROPRIA funcao (uma nao esconde a outra). No-op se nenhuma esta viva.
  */
 export async function desfazMuralAreaSePreciso(c: Client): Promise<void> {
+  const num = MD5_650_SUCESSORES["public._auditoria_numjson_ok(text,text)"];
+  if ((await md5De(c, "public._auditoria_numjson_ok(text,text)")) === num.depois && existsSync(ROOT + DOWN_MURAL_991)) {
+    exigeBancoLocal();
+    try {
+      await aplicarArquivo(c, DOWN_MURAL_991);
+    } finally {
+      await zeraTravas(c);
+    }
+  }
   const suc = MD5_650_SUCESSORES["public._auditoria_area(text)"];
   if ((await md5De(c, "public._auditoria_area(text)")) !== suc.depois || !existsSync(ROOT + DOWN_MURAL_950)) return;
   exigeBancoLocal();

@@ -3,14 +3,14 @@
 > Leia ao mexer em: `/criacao/mural`, `mural_*` (tabelas e RPCs), `src/lib/mural/`, `useCursoresAoVivo`, `public/fonts/mural/`, as seções "Mural…" do Manual.
 
 EM CONSTRUÇÃO até o deploy do Mural (a Task 20 troca por "no ar"). Desenho: `docs/superpowers/specs/2026-12-21-mural-estilo-engenharia-design.md`; plano
-e decisões D1–D45: `docs/superpowers/plans/2026-12-21-mural-estilo-engenharia.md`. O cabeçalho de cada migration `20261231940000..990000` é a fonte de guardas e volta.
+e decisões D1–D45: `docs/superpowers/plans/2026-12-21-mural-estilo-engenharia.md`. O cabeçalho de cada migration `20261231940000..991000` é a fonte de guardas e volta.
 
 - **O que é:** outra VISÃO dos cards do Planejamento: faixa = coleção › painel = subcoleção › bloco = lançamento › peça = card. Aba "Quadro" e aba "Aprovações".
   Celular (toque + sem hover + lado menor < 600 px) não abre: só computador e tablet.
 - **Quem:** ver e editar = página `criacao_planejamento`. Aprovar troca = seção `criacao_planejamento:aprovar_troca_lancamento`, seção COMUM (o admin da
   loja concede; ao contrário de `fechar_lacrado`, que ele não fura). Quem pediu pode aprovar o próprio pedido (a Auditoria grava `mesma_pessoa`).
-- **6 migrations** (o plano dizia 3): 940 vagas · 950 adesivos, fotos de referência e aparência (e REDEFINE `_auditoria_area`) · 960 pedidos de troca ·
-  970 resultado visto/"Confirmar" · 980 ajustes do dono · 990 tamanho do adesivo. Tabelas: `mural_vagas`, `mural_adesivos`, `mural_referencias`,
+- **7 migrations** (o plano dizia 3): 940 vagas · 950 adesivos, fotos de referência e aparência (e REDEFINE `_auditoria_area`) · 960 pedidos de troca ·
+  970 resultado visto/"Confirmar" · 980 ajustes do dono · 990 tamanho do adesivo · 991 Auditoria (REDEFINE `_auditoria_numjson_ok`: quem não vê custo passa a ver posição, tamanho e listas das fotos). Tabelas: `mural_vagas`, `mural_adesivos`, `mural_referencias`,
   `mural_referencias_arranjo`, `mural_aparencia`, `mural_pedidos_troca`. Toda RPC é wrapper + `_core`; escrita só por RPC.
 - **RPCs:** `mural_criar_vaga`, `mural_excluir_vaga`, `mural_vaga_virar_card`, `mural_vaga_concluir`, `mural_vagas_plano` · `mural_pedir_troca`,
   `mural_cancelar_troca`, `mural_decidir_troca`, `mural_confirmar_resultado_troca` · `mural_salvar_adesivo`, `mural_excluir_adesivo`,
@@ -50,6 +50,7 @@ e decisões D1–D45: `docs/superpowers/plans/2026-12-21-mural-estilo-engenharia
 | `integracao_produtos` | recusa `mural_troca_integracao` |
 | Plan. Tecido (vagas, fila) | `mural_vagas_plano`, criar card da vaga |
 | `_auditoria_area` | 950000 a redefine: todo `mural_*` cai na área `planejamento` |
+| `_auditoria_numjson_ok` | 991000 a redefine: a lista permitida ganha `mural_adesivos.{x,y,largura,altura}` e as 5 chaves das fotos (`mural_referencias_arranjo.fotos_na_ordem/escondeu/voltou_a_mostrar/adicionou/removeu`); coluna nova numérica/JSON do Mural nasce ESCONDIDA (fail closed) até entrar aqui e na fixture |
 | `tenant_config.status_kanban`, Etapas PL | linhas "Dev:" e "PL:" da peça (`etapas.ts`) |
 | hierarquia de foto do card | foto da peça e fotos de referência vindas de card (`foto-principal.ts`) |
 | `lancamento_opcoes` | nome do bloco de lançamento |
@@ -59,15 +60,14 @@ e decisões D1–D45: `docs/superpowers/plans/2026-12-21-mural-estilo-engenharia
 
 ## Ida e volta
 
-Ordem de ida: 940 → 950 → 960 → 970 → 980 → 990. Volta em LIFO (`SITE → 990 … → 940_down`); `_down_drop` nunca roda pelo kit.
-⚠️ **LIFO 650000 × 950000:** a 950000 redefine `_auditoria_area` (md5 DEPOIS `4d0254b7…`); para desfazer a Auditoria (650000) desfaça ANTES o Mural (950000). Espelho nos testes:
+Ordem de ida: 940 → 950 → 960 → 970 → 980 → 990 → 991. Volta em LIFO (`SITE → 991 → 990 … → 940_down`); `_down_drop` nunca roda pelo kit.
+⚠️ **LIFO 650000 × 950000 × 991000:** a 950000 redefine `_auditoria_area` (md5 DEPOIS `4d0254b7…`) e a 991000 redefine `_auditoria_numjson_ok` (md5 ANTES `174c19ff…` da 650000, DEPOIS `d5137cad…`); para desfazer a Auditoria (650000) desfaça ANTES o Mural (991000 e 950000). Com a 991000 viva o texto da função CITA `mural_adesivos` e `mural_referencias_arranjo`: o `_down_drop` da 950000 recusa até o `_down` da 991000 rodar. Espelho nos testes:
 `MD5_650_SUCESSORES` (`tests/integration/audg-sucessores-md5.ts`) e `desfazMuralAreaSePreciso` (`audg-helpers.ts`).
 
 ## Limites conhecidos (Auditoria)
 
-- Quem não vê custo recebe `x`, `y`, `largura`, `altura` do adesivo e as listas das fotos como "valor escondido": a máscara mora na função SQL
-  `_auditoria_numjson_ok` (migration `650000`, md5 fixado). O dono decidiu (22/dez) que x/y/largura/altura NÃO são custo; falta uma migration nova
-  (mexe na função, md5, `NUMJSON_PERMITIDAS` em `mascara.ts` e a fixture `audit-campos-sensiveis.ts`).
+- Quem não vê custo vê `x`, `y`, `largura` e `altura` do adesivo e a contagem e as listas do registro das fotos (991000; decisão do dono, 22/dez: não são custo). A máscara mora na função SQL `_auditoria_numjson_ok`
+  (fail closed, lista de `tabela.coluna`); continuam ESCONDIDAS as colunas `rev` do Mural e `ordem`/`escondidas` do arranjo de fotos (escrita direta no banco; pela RPC a Auditoria usa as chaves de ação). Coluna nova do Mural: ensine a função, `NUMJSON_PERMITIDAS` (`mascara.ts`) e a fixture `audit-campos-sensiveis.ts`.
 - A coluna `subcolecao_id` sai como UUID cru (`audit_resolver_referencias` não a conhece) e as tabelas `mural_*` aparecem pelo nome da tabela (`fn_audit`).
 - "Sem lançamento": o banco tira a chave vazia (`jsonb_strip_nulls`); a tela desdobra o "de"/"para" e mostra "Lançamento: 1 → —" (`paresDaLinha`; no "Histórico do produto" do card, `desdobrarRetratoDoHistorico`).
 

@@ -332,6 +332,15 @@ export const NUMJSON_SEGURAS: string[] = [
   "tenant_config.tab_labels", "tenant_config.tamanhos_grade", "tenant_config.tamanhos_sku", "variantes_tecido.enderecos",
   // rodada 2: o que NÃO é dinheiro e sumia (arquivos, plano de rolos, parcelas de ENTREGA, NFs como arquivo, quantidades, ordem, rev)
   "armarios.colunas", "armarios.ordem", "artigos.etiqueta_lavagem_urls", "colecao_mixes.ordem", "colecao_subcolecoes.datas_semanas", "colecao_subcolecoes.ordem", "colecao_subcolecoes.semanas", "enderecamento_tecido.quantidade", "mix_padroes.rev", "modelo_etiquetas.consumo", "modelo_etiquetas.loss_percent", "modelo_etiquetas.numero", "modelo_observacoes.ordem", "modelos.fotos_modelo", "modelos.fotos_referencia", "modelos.tecidos_planejados", "ocs_aviamento.nfs", "ocs_aviamento.parcelas_recebimento", "ocs_etiqueta.nfs", "ocs_etiqueta.parcelas_recebimento", "ocs_tecido.etiqueta_lavagem_urls", "ocs_tecido.nf_historico", "ocs_tecido.nfs", "ocs_tecido.parcelas_recebimento", "ocs_tecido_itens.artigo_numero", "ocs_tecido_itens.rendimento", "ocs_tecido_itens.rolos_planejados", "producao_terceirizados.nf_entrada", "producao_terceirizados.nf_saida",
+  // Mural (991000): a posição e o tamanho do adesivo NÃO são custo (decisão do dono, 22/dez). São COLUNAS do catálogo (o teste de deriva as exige lá).
+  "mural_adesivos.x", "mural_adesivos.y", "mural_adesivos.largura", "mural_adesivos.altura",
+];
+/**
+ * Chaves do registro `Fotos de referência reorganizadas` do Mural (`_audit_acao` na tabela `mural_referencias_arranjo`; 991000): a contagem e as listas de CAMINHOS das fotos. NÃO são colunas da tabela, por isso ficam
+ * FORA de `NUMJSON_SEGURAS` (o teste de deriva exige que toda entrada dessa lista exista no catálogo); a função SQL e o espelho do site as permitem junto das demais (o teste unitário une as duas listas).
+ */
+export const NUMJSON_SEGURAS_ACAO: string[] = [
+  "mural_referencias_arranjo.fotos_na_ordem", "mural_referencias_arranjo.escondeu", "mural_referencias_arranjo.voltou_a_mostrar", "mural_referencias_arranjo.adicionou", "mural_referencias_arranjo.removeu",
 ];
 /** Colunas numéricas/JSON de tabelas auditadas que são DINHEIRO (ou têm palavra de dinheiro no nome): o valor some. */
 export const NUMJSON_DINHEIRO: string[] = [
@@ -355,8 +364,8 @@ export const NUMJSON_DINHEIRO: string[] = [
   "produtos_importados.markup_atacado", "produtos_importados.markup_varejo", "produtos_importados.preco_atacado_fixo", "produtos_importados.preco_varejo_fixo",
   "produtos_importados.transporte_m2", "produtos_importados.valor_unitario_m1", "variantes_aviamento.historico_precos", "variantes_aviamento.preco",
   "variantes_tecido.historico_precos", "variantes_tecido.preco", "etiquetas.preco", "variantes_etiqueta.preco", "modelo_etiquetas.custo_previsto",
-  // Mural (950000 e 990000): NAO sao dinheiro. Ficam aqui porque a funcao _auditoria_numjson_ok (650000) ainda nao os conhece e ela esconde o que nao esta na lista (fail closed): a Auditoria mostra oculto para quem nao ve custo. Para mostrar, uma migration futura ensina a funcao e a lista da tela (src/lib/auditoria/mascara.ts), e estas 9 passam para NUMJSON_SEGURAS. `largura` e `altura` do adesivo (990000, tamanho) seguem o padrao de x e y da 950000.
-  "mural_adesivos.altura", "mural_adesivos.largura", "mural_adesivos.rev", "mural_adesivos.x", "mural_adesivos.y", "mural_aparencia.rev", "mural_referencias_arranjo.escondidas", "mural_referencias_arranjo.ordem", "mural_referencias_arranjo.rev",
+  // Mural (950000): NAO sao dinheiro, mas seguem escondidas (a 991000 so ensinou a funcao as 4 colunas de posicao e tamanho do adesivo e as 5 chaves do registro das fotos, `NUMJSON_SEGURAS` e `NUMJSON_SEGURAS_ACAO`): a versao (`rev`) e, no arranjo de fotos, `ordem` e `escondidas` (escrita direta no banco; pela RPC a Auditoria usa as chaves de acao).
+  "mural_adesivos.rev", "mural_aparencia.rev", "mural_referencias_arranjo.escondidas", "mural_referencias_arranjo.ordem", "mural_referencias_arranjo.rev",
 ];
 /**
  * Tabelas que a 630000 (Task 3) liga (ou pode ligar) ao gatilho de auditoria: os itens das 3 OCs (gatilho próprio, não o fn_audit) e as de insumo. O teste de deriva confere as colunas delas
