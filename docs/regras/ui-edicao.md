@@ -11,7 +11,7 @@
   de gráfico, px fora da escala, toFixed manual); teste anti-drift em
   `tests/unit/ui-padroes-antidrift.test.ts` **ATIVO** (ago/2026, onda 3 + Dashboard v2 —
   `ANTIDRIFT_LIGADO=true`; regras a–f, `f` = `hsl()` cru de gráfico; regra de cor respeita a exceção
-  de impressão/dado real documentada em §Q3/§R12)):
+  de impressão/dado real documentada em §Q3/§R12; `src/lib/mural/aparencia-paleta.ts`, a paleta de cores do Mural, é exceção de dado real em `EXCECAO_DADO_REAL`)):
   - **Guarda de "alterações não salvas"**: todo form com Salvar usa `useUnsavedGuard({dirty,
     onClose?, blockNav?})` + `<UnsavedChangesGuard confirm message>` (só o AlertDialog "Descartar
     alterações?") de `@/components/shared/UnsavedChangesGuard`, e `useDirtySnapshot` (`@/hooks`) p/

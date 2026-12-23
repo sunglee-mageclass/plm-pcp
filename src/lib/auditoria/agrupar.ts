@@ -2,7 +2,7 @@
 // Lê os tipos de `leitor.ts` (nunca o formato cru do banco). Puro: sem React, sem Supabase.
 import { TEXTO_VALOR_OCULTO, campoLabel, ehCampoOculto, fmtDataHoraFuso, valLegivel } from "@/lib/audit-legivel";
 import { rotuloArea } from "@/lib/auditoria/areas";
-import type { GrupoAuditoria, LinhaAuditoria, OrigemAuditoria, PessoaAuditoria } from "@/lib/auditoria/leitor";
+import type { DadoAuditoria, GrupoAuditoria, LinhaAuditoria, OrigemAuditoria, PessoaAuditoria } from "@/lib/auditoria/leitor";
 import { rotuloVerbo } from "@/lib/auditoria/verbos";
 
 const SEPARADOR_DESCRICAO = " — ";
@@ -113,26 +113,69 @@ function formatarFiltrosExportacao(v: unknown, ctx: ContextoDeValores): string |
   return partes.join(" · ");
 }
 
+type Retrato = Record<string, unknown>;
+const NAO_E_RETRATO = Symbol("nao-e-retrato");
+
+/**
+ * O lado "de" ou "para" de uma linha do Mural (pedido de troca, aparência) é um RETRATO: um objeto chato ("Coleção", "Subcoleção", "Lançamento" / "cor_fundo", "fonte_titulo"…), não um
+ * valor só. Lado ausente ou `null` (primeira vez, ou nada a mostrar) conta como retrato vazio; qualquer outra coisa (texto, número, lista, valor escondido) não é retrato.
+ */
+function lerRetrato(dado: DadoAuditoria | undefined): Retrato | typeof NAO_E_RETRATO {
+  if (dado === undefined) return {};
+  if (dado.tipo !== "valor") return NAO_E_RETRATO;
+  const v = dado.valor;
+  if (v === null) return {};
+  return typeof v === "object" && !Array.isArray(v) ? (v as Retrato) : NAO_E_RETRATO;
+}
+
+/**
+ * Desdobra o "de" e o "para" em um campo por chave ("Lançamento": 1 → —), na união das chaves dos dois lados: o banco tira as chaves vazias do retrato (o "Sem lançamento" chega sem a
+ * chave "Lançamento"), e o lado sem a chave sai "—". Devolve `null` quando a linha não tem esse desenho (então o "de" e o "para" seguem como campos comuns).
+ */
+function camposDoRetrato(dados: LinhaAuditoria["dados"]): [string, DadoAuditoria][] | null {
+  if (!("de" in dados) && !("para" in dados)) return null;
+  const de = lerRetrato(dados.de);
+  const para = lerRetrato(dados.para);
+  if (de === NAO_E_RETRATO || para === NAO_E_RETRATO) return null;
+  const chaves = [...new Set([...Object.keys(de), ...Object.keys(para)])].filter((k) => !ehCampoOculto(k));
+  if (chaves.length === 0) return null;
+  return chaves.map((k): [string, DadoAuditoria] => [k, { tipo: "troca", de: de[k], para: para[k] }]);
+}
+
+/** Um campo da linha pronto para a tela (`null` = campo técnico, não aparece). */
+function parDoCampo(campo: string, dado: DadoAuditoria, ctx: ContextoDeValores): ParDaLinha | null {
+  if (ehCampoOculto(campo)) return null;
+  const rotulo = campoLabel(campo);
+  const ehFiltros = campo === "Filtros usados";
+  if (dado.tipo === "oculto") return { campo, rotulo, de: TEXTO_VALOR_OCULTO, para: TEXTO_VALOR_OCULTO, oculto: true };
+  if (dado.tipo === "troca") {
+    const de = (ehFiltros ? formatarFiltrosExportacao(dado.de, ctx) : null) ?? valLegivel(campo, dado.de, ctx.nomes, ctx.fuso);
+    const para = (ehFiltros ? formatarFiltrosExportacao(dado.para, ctx) : null) ?? valLegivel(campo, dado.para, ctx.nomes, ctx.fuso);
+    return { campo, rotulo, de, para, oculto: false };
+  }
+  const para = (ehFiltros ? formatarFiltrosExportacao(dado.valor, ctx) : null) ?? valLegivel(campo, dado.valor, ctx.nomes, ctx.fuso);
+  return { campo, rotulo, de: null, para, oculto: false };
+}
+
 /**
  * Os campos de uma linha prontos para a tela: nome legível + valor de antes/depois em texto. Esconde os campos técnicos (`rev`, `*_at`…). O campo que o banco
  * escondeu sai com `oculto: true` e o texto "sem permissão para ver valores" nos dois lados — nunca "—", que diria "vazio".
+ * Linha do Mural com "de" e "para" em forma de retrato: um campo por chave no lugar do primeiro dos dois (`camposDoRetrato`); o resto da linha segue na ordem de sempre.
  */
 export function paresDaLinha(linha: Pick<LinhaAuditoria, "dados">, ctx: ContextoDeValores): ParDaLinha[] {
+  const retrato = camposDoRetrato(linha.dados);
+  const entradas: [string, DadoAuditoria][] = [];
+  let retratoFeito = false;
+  for (const e of Object.entries(linha.dados)) {
+    if (retrato && (e[0] === "de" || e[0] === "para")) {
+      if (!retratoFeito) entradas.push(...retrato);
+      retratoFeito = true;
+    } else entradas.push(e);
+  }
   const out: ParDaLinha[] = [];
-  for (const [campo, dado] of Object.entries(linha.dados)) {
-    if (ehCampoOculto(campo)) continue;
-    const rotulo = campoLabel(campo);
-    const ehFiltros = campo === "Filtros usados";
-    if (dado.tipo === "oculto") {
-      out.push({ campo, rotulo, de: TEXTO_VALOR_OCULTO, para: TEXTO_VALOR_OCULTO, oculto: true });
-    } else if (dado.tipo === "troca") {
-      const de = (ehFiltros ? formatarFiltrosExportacao(dado.de, ctx) : null) ?? valLegivel(campo, dado.de, ctx.nomes, ctx.fuso);
-      const para = (ehFiltros ? formatarFiltrosExportacao(dado.para, ctx) : null) ?? valLegivel(campo, dado.para, ctx.nomes, ctx.fuso);
-      out.push({ campo, rotulo, de, para, oculto: false });
-    } else {
-      const para = (ehFiltros ? formatarFiltrosExportacao(dado.valor, ctx) : null) ?? valLegivel(campo, dado.valor, ctx.nomes, ctx.fuso);
-      out.push({ campo, rotulo, de: null, para, oculto: false });
-    }
+  for (const [campo, dado] of entradas) {
+    const par = parDoCampo(campo, dado, ctx);
+    if (par) out.push(par);
   }
   return out;
 }

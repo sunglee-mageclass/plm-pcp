@@ -91,6 +91,10 @@ export const CAMPO_LABEL: Record<string, string> = {
   custo_terceirizados_aprovado: "Mão de obra aprovada", custo_terceirizados_previsto: "Mão de obra prevista",
   // Único `*_at` de NEGÓCIO que a auditoria do card guarda (quando a Ordem de Criação foi enviada): com rótulo ele APARECE (ver `ehCampoOculto`).
   ordem_criacao_enviada_at: "Ordem de Criação enviada em",
+  // Mural em Estilo & Engenharia (Task 17): aparência da faixa/painel, fotos de referência e pedido de troca de lançamento (as chaves que `mural_*` grava na Auditoria).
+  cor_fundo: "Cor de fundo", cor_titulo: "Cor do título", fonte_titulo: "Fonte do título", tamanho_titulo: "Tamanho do título", alvo: "Parte do quadro",
+  subcolecao_id: "Subcoleção", fotos_na_ordem: "Fotos na ordem", escondeu: "Escondeu do Mural", voltou_a_mostrar: "Voltou a mostrar", adicionou: "Adicionou", removeu: "Removeu",
+  pedido_por_nome: "Pedido por", decidido_por_nome: "Decidido por", mesma_pessoa: "Quem pediu também decidiu", motivo_decisao: "Motivo da decisão",
 };
 export const campoLabel = (k: string) =>
   CAMPO_LABEL[k] ??
@@ -149,7 +153,7 @@ export function fmtDataHoraFuso(iso: string, fuso: string = STORE_TIMEZONE): str
 }
 
 // Booleanos de NEGÓCIO que o histórico mostra como Sim/Não (o `false` NÃO some). Os outros booleanos seguem como texto cru.
-const CAMPOS_SIM_NAO = new Set(["lacrado", "custo_terceirizados_aprovado", "ordem_criacao_enviada"]);
+const CAMPOS_SIM_NAO = new Set(["lacrado", "custo_terceirizados_aprovado", "ordem_criacao_enviada", "mesma_pessoa"]);
 // Datas de NEGÓCIO que NÃO terminam em `_at` e também saem como data e hora no fuso da loja (nunca o ISO cru).
 const CAMPOS_DATA_HORA_NEGOCIO = new Set(["lacrado_em"]);
 
@@ -210,7 +214,9 @@ export function valLegivel(campo: string, v: unknown, nomes: Record<string, stri
   if (campo === "tonalidade" && typeof v === "string") return rotuloTonalidade(v) || v;
   // Entrada da OC de Tecido: o mês é a ORDEM (1..12) gravada em `ocs_tecido.entrada_mes`; sai pelo nome em português (o nome que a LOJA dá ao mês é só rótulo editável). Fora de 1..12 = o valor como veio.
   if (campo === "entrada_mes" && (typeof v === "number" || typeof v === "string")) return nomeMesPt(Number(v)) ?? String(v);
-  // Lacrado, Mão de obra aprovada e Ordem de Criação enviada: booleano → Sim/Não (o `false` NÃO some). Só estes campos — os outros booleanos seguem como texto cru.
+  // Aparência do Mural: a parte do quadro (`faixa` = a coleção toda; `painel` = uma subcoleção).
+  if (campo === "alvo" && typeof v === "string") return v === "faixa" ? "Faixa da coleção" : v === "painel" ? "Painel da subcoleção" : v;
+  // Lacrado, Mão de obra aprovada, Ordem de Criação enviada e (Mural) "quem pediu também decidiu": booleano → Sim/Não (o `false` NÃO some). Só estes campos — os outros booleanos seguem como texto cru.
   if (CAMPOS_SIM_NAO.has(campo) && typeof v === "boolean") return v ? "Sim" : "Não";
 
   // Escalar: UUID de FK → nome; senão o próprio valor.

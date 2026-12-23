@@ -13,6 +13,7 @@
   `_papel_tenant_autorizado`. Gestão em Gerenciar Usuários (`GerenciarPapeisDialog`+`PapelSelect`);
   editor de papel reusa a grade do `PermissoesModal` (`PapelEditor`). Só role `user` usa papel
   (admins furam). Papéis GLOBAIS ficaram fora de escopo (são por-loja).
+- **Seção comum que o admin da loja concede:** `criacao_planejamento:aprovar_troca_lancamento` ("Aprovar troca de lançamento", Mural). Não é como `fechar_lacrado`, que o admin da loja NÃO fura (`mural.md`).
 - **Modularização**: 11 módulos liga/desliga por loja em `tenant_config.modules` (jsonb), as chaves de `ModuleKey`:
   `cadastro, entrada_saida, criacao, producao, financeiro, dashboard` (default ON) + `otb, distribuicao, produto_acabado,
   produto_importado, etapas_pl` (opt-in, default OFF) (hook `useTenantModules`). **Só o SUPER ADMIN muda `modules`** (Reforço de segurança S1, MOD-1, P-233 = D4 A, `20261031110000`):

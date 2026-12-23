@@ -104,6 +104,7 @@ Filtro de coleção no topo (uma ou mais; o mockup mostra FALL 27 e WINTER 27 la
 ### 5.6 Adesivos **[dono]**
 - Ferramenta "Adesivo" (mockup): clica no quadro, escreve, escolhe a cor.
 - Todos veem; o adesivo mostra o nome de quem colou; só quem colou ou um administrador apaga ou edita.
+- Quem só lê abre a nota em leitura (a mesma janela, sem editar). Tamanho pela alça no canto inferior direito (largura 128–480 × altura 96–480 px; padrão 176×104); o texto rola. A nota recolhe ("−") só para quem recolheu: é preferência da pessoa. Adesivos nunca se sobrepõem (folga de 8 px): colar e soltar vão ao lugar livre mais perto, esticar para no vizinho. **[Claude]**
 - **Onde ele "gruda"** **[Claude]**: no painel da subcoleção onde foi colado, com posição relativa ao canto do painel. Assim, quando o quadro se reorganiza (peça nova, vaga), o adesivo continua perto do que anotava. Adesivo colado fora de qualquer painel gruda na faixa da coleção.
 
 ### 5.7 Navegação **[dono: zoom, arrastar]**

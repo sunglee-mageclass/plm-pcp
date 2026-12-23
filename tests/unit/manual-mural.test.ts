@@ -1,0 +1,194 @@
+// Manual × Mural em Estilo & Engenharia (dez/2026, Task 17). O texto descreve o que a tela FAZ de verdade (conferido no código do Mural): quadro, vagas, adesivos, fotos de referência,
+// aparência das coleções e troca de lançamento. As seções moram em `criacao_planejamento` (o Mural é uma visão do Planejamento: abre em /criacao/mural, logo depois dele no menu).
+// Quem lê o Manual é a equipe de estilo e engenharia: português simples, sem termo de programação e sem palavra marcada por gênero.
+import { describe, it, expect } from "vitest";
+import { conteudoDaTela } from "@/lib/manual/tipos-conteudo";
+import { AVISO_PEGA } from "@/lib/mural/troca";
+
+const PLAN = "criacao_planejamento";
+const txt = (pageKey: string) => JSON.stringify(conteudoDaTela(pageKey));
+const secao = (id: string) => conteudoDaTela(PLAN).find((s) => s.id === id);
+const textoSecao = (id: string) => {
+  const s = secao(id);
+  expect(s, `seção ${id}`).toBeTruthy();
+  return JSON.stringify(s);
+};
+
+/** Nada de termo de programação no texto (a equipe da loja não os conhece). */
+const JARGAO = /gatilho|trigger|RPC|migration|jsonb|deploy|banco de dados|booleano|payload|query|\bAPI\b/i;
+/** Palavras que marcam gênero: o Manual usa "quem", "a pessoa", "a equipe". */
+const GENERO = /\b(o|os|um|aos?|dos?|nos?) (usuário|usuários|estilista|estilistas|designer|designers|criador|criadores|autor|autores|editor|editores|aprovador|aprovadores)\b|\b(usuário|estilista|estilistas)s?\b|\b(o|um) dono\b/i;
+
+const SECOES = [
+  ["mural", "Mural"],
+  ["mural-vagas", "Mural: vagas"],
+  ["mural-adesivos", "Mural: adesivos e fotos de referência"],
+  ["mural-fotos-referencia", "Mural: fotos de referência"],
+  ["mural-aparencia", "Mural: aparência das coleções"],
+  ["mural-troca", "Mural: troca de lançamento"],
+] as const;
+
+describe("Manual — Mural (criacao_planejamento)", () => {
+  it("tem as 6 seções, com o título certo, depois das seções que o Planejamento já tinha", () => {
+    const ids = conteudoDaTela(PLAN).map((s) => s.id);
+    for (const [id, titulo] of SECOES) {
+      expect(secao(id)?.titulo, id).toBe(titulo);
+      expect(ids.filter((x) => x === id), `${id} uma vez só`).toHaveLength(1);
+    }
+    const primeiroMural = ids.indexOf("mural");
+    expect(primeiroMural).toBeGreaterThan(0);
+    expect(ids.slice(primeiroMural)).toEqual(SECOES.map(([id]) => id));
+  });
+
+  it("'Mural': o que é, quem vê, edita e aprova, as 2 abas, o celular e a Auditoria", () => {
+    const t = textoSecao("mural");
+    expect(t).toMatch(/\/criacao\/mural|Criação › Mural|Mural/);
+    expect(t).toMatch(/Quadro/);
+    expect(t).toMatch(/Aprovações/);
+    expect(t).toMatch(/Aprovar troca de lançamento/);
+    expect(t).toMatch(/Mostrar datas nas peças/);
+    expect(t).toMatch(/Mostrar reprovados/);
+    expect(t).toMatch(/Tela cheia/);
+    expect(t).toMatch(/Ver o quadro inteiro/);
+    expect(t).toMatch(/35%/);
+    expect(t).toMatch(/Abrir card no Planejamento/);
+    expect(t).toMatch(/Auditoria/);
+    expect(t).toMatch(/O Mural só abre no computador ou no tablet/);
+    expect(t).toMatch(/Dev:/);
+    expect(t).toMatch(/PL:/);
+    expect(t).toMatch(/lacrada/);
+  });
+
+  it("'Mural': a legenda e as cores do contorno batem com a tela", () => {
+    const t = textoSecao("mural");
+    expect(t).toMatch(/NOVIDADES/);
+    expect(t).toMatch(/REPETIÇÕES/);
+    expect(t).toMatch(/Amarelo/);
+    expect(t).toMatch(/Verde/);
+    expect(t).toMatch(/Vermelho/);
+    expect(t).toMatch(/Confirmar/);
+    expect(t).toMatch(/Tracejado/);
+  });
+
+  it("'Mural: vagas': criar, virar card, repetição, excluir, e que a vaga não conta no Plan. Tecido, OTB, estoque nem custo", () => {
+    const t = textoSecao("mural-vagas");
+    expect(t).toMatch(/\+ vaga/);
+    expect(t).toMatch(/Nova vaga/);
+    expect(t).toMatch(/Nome provisório/);
+    expect(t).toMatch(/Deseja criar este card\?/);
+    expect(t).toMatch(/Deseja criar esta repetição\?/);
+    expect(t).toMatch(/Criar sem usar vaga do plano/);
+    expect(t).toMatch(/Ficar no Mural/);
+    expect(t).toMatch(/Ir para o Plan\. Tecido/);
+    expect(t).toMatch(/Plan\. Tecido/);
+    expect(t).toMatch(/OTB/);
+    expect(t).toMatch(/estoque/);
+    expect(t).toMatch(/custo/);
+    expect(t).toMatch(/quem criou a vaga/);
+  });
+
+  it("'Mural: adesivos e fotos de referência': cores, texto, tamanho, nome, leitura, recolher e a regra de nunca se sobrepor", () => {
+    const t = textoSecao("mural-adesivos");
+    expect(t).toMatch(/Amarelo/);
+    expect(t).toMatch(/Rosa/);
+    expect(t).toMatch(/Laranja/);
+    expect(t).toMatch(/500 caracteres/);
+    expect(t).toMatch(/Colar adesivo/);
+    expect(t).toMatch(/Editar adesivo/);
+    expect(t).toMatch(/Excluir adesivo/);
+    expect(t).toMatch(/alça/);
+    expect(t).toMatch(/nunca se sobrep/);
+    expect(t).toMatch(/Não há espaço livre para o adesivo aqui\./);
+    expect(t).toMatch(/só o nome de quem colou|nome de quem colou/);
+    expect(t).toMatch(/leitura/);
+    expect(t).toMatch(/recolh/);
+    expect(t).toMatch(/Descartar alterações\?/);
+    expect(t).toMatch(/fotos de referência/i);
+  });
+
+  it("'Mural: fotos de referência': ordenar, esconder do Mural, mostrar de novo, excluir foto subida e só vale no Salvar", () => {
+    const t = textoSecao("mural-fotos-referencia");
+    expect(t).toMatch(/Fotos de referência/);
+    expect(t).toMatch(/ordenar|Ordenar/);
+    expect(t).toMatch(/Esconder do Mural/);
+    expect(t).toMatch(/Mostrar de novo/);
+    expect(t).toMatch(/Excluir foto/);
+    expect(t).toMatch(/Adicionar fotos/);
+    expect(t).toMatch(/Salvar/);
+    expect(t).toMatch(/vale para todos|valem para todos/);
+    expect(t).toMatch(/nada grava antes do Salvar|só grava no Salvar|só valem? (depois|no) (de )?Salvar|só vale(m)? no Salvar/);
+  });
+
+  it("'Mural: aparência das coleções': pincel, cor de fundo, fonte, tamanho e cor do título, vale para todos, Voltar ao padrão, contraste e Salvar", () => {
+    const t = textoSecao("mural-aparencia");
+    expect(t).toMatch(/pincel/);
+    expect(t).toMatch(/cor de fundo/);
+    expect(t).toMatch(/fonte/);
+    expect(t).toMatch(/tamanho/);
+    expect(t).toMatch(/cor do título/);
+    expect(t).toMatch(/vale para todos/);
+    expect(t).toMatch(/Voltar ao padrão/);
+    expect(t).toMatch(/contraste/);
+    expect(t).toMatch(/difícil de ler/);
+    expect(t).toMatch(/só grava no Salvar|só vale depois de Salvar|só vale no Salvar/);
+    expect(t).toMatch(/Outra cor/);
+  });
+
+  it("'Mural: troca de lançamento': arrastar a peça, o pedido, a aprovação, o que a lacrada e a lançada podem, a Integração e a Auditoria", () => {
+    const t = textoSecao("mural-troca");
+    expect(t).toMatch(/arrastar a peça/);
+    expect(t).toMatch(/segurar/);
+    expect(t).toMatch(/35%/);
+    expect(t).toMatch(/Pedir troca/);
+    expect(t).toMatch(/Aprovar troca de lançamento/);
+    expect(t).toMatch(/lacrada/);
+    expect(t).toMatch(/lançada/);
+    expect(t).toMatch(/Integração/);
+    expect(t).toMatch(/Motivo/);
+    expect(t).toMatch(/Sem lançamento/);
+    expect(t).toMatch(/Sem subcoleção/);
+    expect(t).toMatch(/Aprovar a troca/);
+    expect(t).toMatch(/Recusar pedido/);
+    expect(t).toMatch(/Motivo da recusa/);
+    expect(t).toMatch(/Confirmar/);
+    expect(t).toMatch(/Auditoria/);
+    expect(t).toMatch(/Esperando/);
+    expect(t).toMatch(/Aprovados/);
+    expect(t).toMatch(/Recusados/);
+  });
+
+  it("'Mural: troca de lançamento': a lacrada PODE pedir (o texto não diz que lacrada trava); a lançada não; os avisos são os mesmos da tela", () => {
+    const t = textoSecao("mural-troca");
+    expect(t).not.toMatch(/lacrada[^.]{0,40}(não pode|não dá|trava|bloqueia)/);
+    expect(t).toMatch(/lacrada[^.]*(pode|podem|continua)/);
+    expect(t).toContain(AVISO_PEGA.lancada);
+    expect(t).toContain(AVISO_PEGA.pendente);
+    expect(t).toMatch(/Esta peça já foi enviada à Integração\. Desfaça o envio antes de pedir a troca\./);
+  });
+
+  it("não cita nada cancelado (Aviso Global, Presença online); as setas de quem está no Mural aparecem pelo nome 'setas ao vivo'", () => {
+    const todo = JSON.stringify(SECOES.map(([id]) => secao(id)));
+    expect(todo).not.toMatch(/Aviso Global/i);
+    expect(todo).not.toMatch(/Presen[çc]a online/i);
+    expect(txt(PLAN)).not.toMatch(/Aviso Global/i);
+    expect(txt(PLAN)).not.toMatch(/Presen[çc]a online/i);
+    expect(textoSecao("mural")).toMatch(/setas ao vivo/i);
+  });
+
+  it("português simples e sem gênero: sem termo de programação nem palavra marcada por gênero", () => {
+    for (const [id] of SECOES) {
+      const t = textoSecao(id);
+      expect(t, `${id}: jargão`).not.toMatch(JARGAO);
+      expect(t, `${id}: gênero`).not.toMatch(GENERO);
+    }
+  });
+
+  it("os verbetes não repetem id, e toda seção tem texto de abertura", () => {
+    for (const [id] of SECOES) {
+      const s = secao(id)!;
+      expect(s.intro?.length ?? 0, `${id}: intro`).toBeGreaterThan(0);
+      const campos = (s.campos ?? []).map((c) => c.campo);
+      expect(new Set(campos).size, `${id}: campos repetidos`).toBe(campos.length);
+    }
+  });
+});

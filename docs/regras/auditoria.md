@@ -25,4 +25,5 @@ migration `20261231600000..690000` é a fonte de guardas, md5 e volta.
   nenhum registro é apagado. `_down` antigo que fixa o md5 do `fn_audit` (`20261019300000`, `20261103192000`, `20261103199000`,
   `20261231250000`) recusa enquanto a `620000` estiver viva. A `640000` aceita DOIS textos de `reprocessar_faltas_corte` (cópia local e
   produção, que só diferem em comentários).
+- **Mural:** grava `_audit_acao('criou'|'editou', 'Mural', 'mural_*', …)`, e `_auditoria_area` (REDEFINIDA pela 950000 do Mural) põe todo `mural_*` na área `planejamento`. LIFO: para desfazer a 650000 desfaça ANTES a 950000 (`mural.md`; `MD5_650_SUCESSORES` em `tests/integration/audg-sucessores-md5.ts`). `paresDaLinha` desdobra o "de"/"para" em retrato (um campo por chave).
 - **Testes:** `tests/integration/audg-*.test.ts`, `tests/unit/auditoria-*.test.ts`, `tests/unit/admin-cliente-ator.test.ts`.
