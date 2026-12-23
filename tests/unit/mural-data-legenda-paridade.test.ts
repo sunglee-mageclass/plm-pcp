@@ -65,11 +65,14 @@ const entrada: EntradaMural = montarEntradaMural(bruto(), false);
 const subMural = (id: string) => entrada.subcolecoes.find((s) => s.id === id)!;
 const colMural = (id: string) => entrada.colecoes.find((c) => c.id === id)!;
 
-/** A legenda de VERDADE: põe uma peça no lugar (coleção, subcoleção, lançamento) e lê `bloco.data` do quadro montado. */
-function legendaDoBloco(colecaoId: string, subId: string | null, semana: string): string | null {
-  const nomeSub = subId ? subMural(subId).nome : null;
+const NAO_CADASTRADA = "Nome que não está cadastrado";
+
+/** A legenda de VERDADE: põe uma peça no lugar (coleção, subcoleção, lançamento) e lê `bloco.data` do quadro montado. `NAO_CADASTRADA` = a peça guarda um nome de subcoleção que a coleção não tem. */
+function legendaDoBloco(colecaoId: string, subId: string | typeof NAO_CADASTRADA | null, semana: string): string | null {
+  const nomeSub = subId === NAO_CADASTRADA ? NAO_CADASTRADA : subId ? subMural(subId).nome : null;
   const faixas = organizarMural({ ...entrada, cards: [card(colecaoId, nomeSub, semana)] });
-  const painel = faixas.find((f) => f.colecaoId === colecaoId)!.paineis.find((p) => (subId ? p.subcolecaoId === subId : p.tipo === "sem_subcolecao"))!;
+  const achar = (p: { subcolecaoId: string | null; tipo: string }) => (subId === NAO_CADASTRADA ? p.tipo === "nao_cadastrada" : subId ? p.subcolecaoId === subId : p.tipo === "sem_subcolecao");
+  const painel = faixas.find((f) => f.colecaoId === colecaoId)!.paineis.find(achar)!;
   return painel.blocos.find((b) => b.semana === semana)!.data;
 }
 
@@ -79,18 +82,19 @@ describe("legenda do bloco do Mural × regra da aprovação (a mesma conta)", ()
     let comData = 0;
     for (const c of colecoes) {
       const crua = regraCrua(c.id);
-      for (const subId of [...subcolecoes.filter((s) => s.colecao_id === c.id).map((s) => s.id), null]) {
+      for (const subId of [...subcolecoes.filter((s) => s.colecao_id === c.id).map((s) => s.id), null, NAO_CADASTRADA]) {
         for (const semana of SEMANAS) {
-          const esperado = dataDoLancamentoPorId(crua, subId, semana);
+          // nome que a coleção não tem = destino sem id de subcoleção: a regra dá o mesmo que a `sem subcoleção` (o card guarda o NOME; o helper do Sheet resolve por ele)
+          const esperado = dataDoLancamentoPorId(crua, subId === NAO_CADASTRADA ? null : subId, semana);
           const onde = `${c.nome} / ${subId ?? "sem subcoleção"} / ${semana}`;
           expect(legendaDoBloco(c.id, subId, semana), `bloco: ${onde}`).toBe(esperado);
-          expect(dataDoLancamento(subId ? subMural(subId) : null, semana, colMural(c.id)), `função: ${onde}`).toBe(esperado);
+          if (subId !== NAO_CADASTRADA) expect(dataDoLancamento(subId ? subMural(subId) : null, semana, colMural(c.id)), `função: ${onde}`).toBe(esperado);
           comparados++;
           if (esperado) comData++;
         }
       }
     }
-    expect(comparados).toBe((subcolecoes.length + colecoes.length) * SEMANAS.length); // cada subcoleção + o "sem subcoleção" de cada coleção
+    expect(comparados).toBe((subcolecoes.length + 2 * colecoes.length) * SEMANAS.length); // cada subcoleção + o "sem subcoleção" e o "nome não cadastrado" de cada coleção
     expect(comData).toBeGreaterThan(12); // a matriz não é só "sem data"
   });
 
@@ -112,6 +116,13 @@ describe("legenda do bloco do Mural × regra da aprovação (a mesma conta)", ()
     expect(legendaDoBloco(PV, "s-a", "5")).toBe("2027-02-01");               // vazia: a da subcoleção
     expect(legendaDoBloco(PV, "s-c", "1")).toBe("2027-06-06");               // dia que não existe (31/02): a da subcoleção
     expect(legendaDoBloco(PV, "s-d", "1")).toBeNull();                       // nenhuma das duas
+  });
+
+  it("subcoleção só em texto (nome que a coleção não tem): Orçamento mostra a linha sem subcoleção; Poder de Venda, sem data", () => {
+    expect(legendaDoBloco(ORC, NAO_CADASTRADA, "1")).toBe("2027-04-01");
+    expect(legendaDoBloco(ORC, NAO_CADASTRADA, "2")).toBe("2027-05-01");
+    expect(legendaDoBloco(ORC, NAO_CADASTRADA, "3")).toBeNull();
+    expect(legendaDoBloco(PV, NAO_CADASTRADA, "1")).toBeNull();
   });
 
   it("coleção sem tipo conhecido (ou que a entrada não conhece) não tem data; sem lançamento também não", () => {

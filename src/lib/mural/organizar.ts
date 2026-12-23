@@ -281,7 +281,8 @@ export function organizarMural(e: EntradaMural): FaixaMural[] {
       if (!solta) {
         solta = {
           chave: chavePainel(col.chave, null, nome), subcolecaoId: null, nome, tipo: "nao_cadastrada",
-          lista: null, dataDe: () => null, itens: vazio(),
+          // subcoleção só em texto (sem cadastro): o mesmo que a regra dá a um destino sem id de subcoleção (Orçamento: a linha sem subcoleção; Poder de Venda: sem data)
+          lista: null, dataDe: (semana) => dataDoLancamentoPorId(regraDaColecao, null, semana), itens: vazio(),
         };
         naoCadastradas.set(nome, solta);
       }

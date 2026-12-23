@@ -385,6 +385,18 @@ describe("Sheet: trocar a Coleção, a Subcoleção ou o Lançamento troca a dat
     expect(s.vivo.current).toMatchObject({ semana: "2", subcolecao: "B", data_lancamento: "2027-05-20" }); // B/2
     expect(avisos.info).toHaveBeenLastCalledWith(textoDataLancTrocou("2027-05-20", "Alto verão"));
   });
+  it("na ordem REAL da tela: o tratador começa ENQUANTO o rascunho vivo ainda é o velho (o React só reflete a troca no próximo render) e o destino vem do que o Select trocou", async () => {
+    const s = cenaSheet({ semana: "2", colecao_id: "col-pv", subcolecao: "A", data_lancamento: "2027-03-04" });
+    const p = s.aoTrocar({ subcolecao: "B" });                       // o Select chama o tratador logo depois do `setDraftTracked`…
+    s.vivo.current = { ...s.vivo.current, subcolecao: "B" };         // …e o rascunho vivo só muda no render seguinte, ANTES de a consulta voltar
+    await p;
+    expect(s.vivo.current).toMatchObject({ subcolecao: "B", semana: "2", data_lancamento: "2027-05-20" });
+    const q = s.aoTrocar({ colecao_id: "col-pv2" });
+    s.vivo.current = { ...s.vivo.current, colecao_id: "col-pv2" };
+    await q;                                                          // "B" não existe na outra coleção: sem data no destino = a que tinha, com aviso
+    expect(s.vivo.current).toMatchObject({ colecao_id: "col-pv2", subcolecao: "B", data_lancamento: "2027-05-20" });
+    expect(avisos.warning).toHaveBeenLastCalledWith(textoDataLancSemData("Alto verão", true));
+  });
   it("na ordem inversa (Subcoleção B, depois Lançamento 2) dá a mesma data: B/2", async () => {
     const s = cenaSheet({ semana: "1", colecao_id: "col-pv", subcolecao: "A", data_lancamento: "2027-02-18" });
     await s.trocarSub("B");

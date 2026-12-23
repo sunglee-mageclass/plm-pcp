@@ -118,6 +118,7 @@ describe.skipIf(!RODA)("data do lançamento (banco × tela): o helper dá a MESM
 });
 
 describe.skipIf(!RODA)("data do lançamento (banco × legenda do Mural): o bloco do quadro mostra a MESMA data que `_mural_data_lancamento`", () => {
+  const NAO_CADASTRADA = "Nome de subcoleção que a coleção não tem";
   const card = (colecaoId: string, subcolecao: string | null, semana: string): MuralCard => ({
     id: `card-${subcolecao ?? "sem"}-${semana}`, nome: "Peça", ref: null, origem: "interno", versao: 1, colecaoChave: `id:${colecaoId}`, subcolecao, semana, artigoTecido1: null,
     reprovado: false, lacrado: false, lacradoEm: null, lancado: false, dataLancamento: null, dataLancamentoReal: null, dataDesenhoTecnico: null, dataAprovacao: null, dataPiloto1: null,
@@ -144,21 +145,22 @@ describe.skipIf(!RODA)("data do lançamento (banco × legenda do Mural): o bloco
       let comparados = 0;
       let comData = 0;
       for (const col of colecoes.map((x) => x.id as string)) {
-        for (const subId of [...subs.filter((s) => s.colecao_id === col).map((s) => s.id), null]) {
-          const sub = subId ? entrada.subcolecoes.find((s) => s.id === subId)! : null;
+        // as subcoleções da coleção, "sem subcoleção" (null) e um NOME que a coleção não tem (a peça guarda o nome; sem cadastro o destino não tem id de subcoleção)
+        for (const subId of [...subs.filter((s) => s.colecao_id === col).map((s) => s.id), null, NAO_CADASTRADA]) {
+          const sub = subId && subId !== NAO_CADASTRADA ? entrada.subcolecoes.find((s) => s.id === subId)! : null;
           for (const sem of semanas) {
-            const esperado = await sqlData(c, col, subId, sem);
-            const faixas = organizarMural({ ...entrada, cards: [card(col, sub?.nome ?? null, sem)] });
-            const painel = faixas.find((f) => f.colecaoId === col)!.paineis.find((p) => (subId ? p.subcolecaoId === subId : p.tipo === "sem_subcolecao"))!;
+            const esperado = await sqlData(c, col, subId === NAO_CADASTRADA ? null : subId, sem);
+            const faixas = organizarMural({ ...entrada, cards: [card(col, subId === NAO_CADASTRADA ? NAO_CADASTRADA : sub?.nome ?? null, sem)] });
+            const painel = faixas.find((f) => f.colecaoId === col)!.paineis.find((p) => (subId === NAO_CADASTRADA ? p.tipo === "nao_cadastrada" : subId ? p.subcolecaoId === subId : p.tipo === "sem_subcolecao"))!;
             const onde = `col=${col} sub=${subId} semana=${sem}`;
             expect(painel.blocos.find((b) => b.semana === sem)!.data, `bloco: ${onde}`).toBe(esperado);
-            expect(dataDaLegenda(sub, sem, entrada.colecoes.find((x) => x.id === col)), `função: ${onde}`).toBe(esperado);
+            if (subId !== NAO_CADASTRADA) expect(dataDaLegenda(sub, sem, entrada.colecoes.find((x) => x.id === col)), `função: ${onde}`).toBe(esperado);
             comparados++;
             if (esperado) comData++;
           }
         }
       }
-      expect(comparados).toBe((subs.length + colecoes.length) * semanas.length);
+      expect(comparados).toBe((subs.length + 2 * colecoes.length) * semanas.length);
       expect(comData).toBeGreaterThan(12);
     });
   });
