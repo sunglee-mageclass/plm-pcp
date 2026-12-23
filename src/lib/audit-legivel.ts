@@ -8,6 +8,8 @@ import { valorDoRegistroDaBaixa } from "@/lib/explosao-baixa";
 import { rotuloStatusPlanejamento } from "@/lib/status-planejamento";
 import { rotuloTonalidade } from "@/lib/tonalidade";
 import { STORE_TIMEZONE } from "@/lib/timezone";
+import { MURAL_ADESIVO_COR } from "@/lib/chart-colors";
+import { FONTES_TITULO } from "@/lib/mural/aparencia";
 
 // Tom §Q9 por tipo de ação (campanha StatusBadge, ago/2026). "Resetou" (reset de loja,
 // bem mais destrutivo que um "editou" comum) fica no mesmo tom danger de "Excluiu" — a
@@ -255,6 +257,21 @@ const CAMPOS_SIM_NAO = new Set(["lacrado", "custo_terceirizados_aprovado", "orde
 // Datas de NEGÓCIO que NÃO terminam em `_at` e também saem como data e hora no fuso da loja (nunca o ISO cru).
 const CAMPOS_DATA_HORA_NEGOCIO = new Set(["lacrado_em"]);
 
+// Mural: o banco grava o grupo da vaga, a cor do adesivo e a fonte do título em minúsculas e sem acento (o CHECK das tabelas `mural_*`); a Auditoria mostra o nome que a tela mostra.
+// Fonte de verdade: a cor é `MURAL_ADESIVO_COR` (o nome do botão de cor do adesivo) e a fonte é `FONTES_TITULO` (o nome da janela de Aparência); o grupo não tem constante (a tela escreve "Novidade"/"Repetição" no lugar).
+// Valor que não está na lista passa como veio. Só as tabelas do Mural gravam estas 3 chaves. Anti-drift: `tests/unit/audit-legivel-mural.test.ts` (lê as listas do CHECK nas migrations).
+export const NOME_DO_GRUPO_DA_VAGA: Readonly<Record<string, string>> = { novidade: "Novidade", repeticao: "Repetição" };
+const VALORES_DO_MURAL: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  grupo: NOME_DO_GRUPO_DA_VAGA,
+  cor: Object.fromEntries(Object.entries(MURAL_ADESIVO_COR).map(([chave, c]) => [chave, c.nome])),
+  fonte_titulo: Object.fromEntries(FONTES_TITULO.map((f) => [f.chave, f.nome])),
+};
+function valorDoMural(campo: string, v: string): string | null {
+  if (!Object.prototype.hasOwnProperty.call(VALORES_DO_MURAL, campo)) return null;
+  const nomes = VALORES_DO_MURAL[campo];
+  return Object.prototype.hasOwnProperty.call(nomes, v) ? nomes[v] : null;
+}
+
 // Coleta os pares {campo, id} de UUID (escalar OU dentro de array) de um diff,
 // só p/ campos FK — alimenta a chamada única do RPC por página.
 export function coletarPares(dados: Record<string, { de: unknown; para: unknown }>): { campo: string; id: string }[] {
@@ -315,6 +332,8 @@ export function valLegivel(campo: string, v: unknown, nomes: Record<string, stri
   if (campo === "entrada_mes" && (typeof v === "number" || typeof v === "string")) return nomeMesPt(Number(v)) ?? String(v);
   // Aparência do Mural: a parte do quadro (`faixa` = a coleção toda; `painel` = uma subcoleção).
   if (campo === "alvo" && typeof v === "string") return v === "faixa" ? "Faixa da coleção" : v === "painel" ? "Painel da subcoleção" : v;
+  // Mural: grupo da vaga ("repeticao" → "Repetição"), cor do adesivo ("amarelo" → "Amarelo") e fonte do título ("caveat" → "Caveat"); valor que a lista não conhece passa como veio.
+  if (typeof v === "string") { const doMural = valorDoMural(campo, v); if (doMural !== null) return doMural; }
   // Lacrado, Mão de obra aprovada, Ordem de Criação enviada e (Mural) "quem pediu também decidiu" / "quem confirmou é quem pediu" / "automático": booleano → Sim/Não (o `false` NÃO some). Só estes campos — os outros booleanos seguem como texto cru.
   if (CAMPOS_SIM_NAO.has(campo) && typeof v === "boolean") return v ? "Sim" : "Não";
 

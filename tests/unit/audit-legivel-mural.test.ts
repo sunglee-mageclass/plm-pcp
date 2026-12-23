@@ -7,6 +7,9 @@ import { CAMPO_LABEL, CAMPOS_FOTO, DESCRICAO_DO_MURAL, TEXTO_VALOR_OCULTO, campo
 import { valorEscondidoNaFicha } from "@/lib/auditoria/mascara";
 import type { LinhaAuditoria } from "@/lib/auditoria/leitor";
 import { camposVisiveis } from "@/lib/historico-filtros";
+import { MURAL_ADESIVO_COR } from "@/lib/chart-colors";
+import { FONTES_TITULO } from "@/lib/mural/aparencia";
+import { CORES_ADESIVO } from "@/lib/mural/tipos";
 import type { EventoHistorico } from "@/hooks/useHistoricoModelo";
 
 type Dados = LinhaAuditoria["dados"];
@@ -70,7 +73,7 @@ describe("Auditoria × Mural — aparência e fotos de referência", () => {
     const t = resumo(dados);
     expect(t).toContain("Cor de fundo: — → #1c2742");
     expect(t).toContain("Cor do título: — → #ffffff");
-    expect(t).toContain("Fonte do título: — → playfair");
+    expect(t).toContain("Fonte do título: — → Playfair Display");
     expect(t).toContain("Tamanho do título: — → G");
     expect(t).toContain("Parte do quadro: · → Faixa da coleção");
     expect(t.join("\n")).not.toMatch(/item\(s\)/);
@@ -393,7 +396,7 @@ describe("Auditoria × Mural — colunas das tabelas do Mural nas linhas do gati
       autor_nome: troca("Sung Lee", null), colecao_id: troca(COL, null), atualizado_em: troca("2026-12-22T17:29:02.301381+00:00", null), subcolecao_id: troca(SUB, null), largura: troca(167, null), altura: troca(156, null),
     };
     expect(lerLinhas(ficha)).toEqual([
-      "Posição horizontal: 1585 → —", "Posição vertical: 1008 → —", "Cor: amarelo → —", "Texto: Testando 1234 → —", "Autor: Sung Lee → —", "Coleção: SUMMER 27 → —", "Largura: 167 → —", "Altura: 156 → —",
+      "Posição horizontal: 1585 → —", "Posição vertical: 1008 → —", "Cor: Amarelo → —", "Texto: Testando 1234 → —", "Autor: Sung Lee → —", "Coleção: SUMMER 27 → —", "Largura: 167 → —", "Altura: 156 → —",
     ]);
   });
 
@@ -402,7 +405,7 @@ describe("Auditoria × Mural — colunas das tabelas do Mural nas linhas do gati
       colecao_id: troca(COL, null), subcolecao_id: troca(SUB, null), semana: troca("3", null), grupo: troca("novidade", null), artigo_id: troca(TECIDO, null), nome_provisorio: troca("Vestido azul", null),
       criado_por: troca(PESSOA, null), criado_por_nome: troca("Maria", null), criado_em: troca("2026-12-22T17:28:35.465889+00:00", null),
     };
-    expect(lerLinhas(ficha)).toEqual(["Coleção: SUMMER 27 → —", "Semana: 3 → —", "Grupo: novidade → —", "Tecido: Linho Premium → —", "Nome provisório: Vestido azul → —", "Criado por: Maria → —"]);
+    expect(lerLinhas(ficha)).toEqual(["Coleção: SUMMER 27 → —", "Semana: 3 → —", "Grupo: Novidade → —", "Tecido: Linho Premium → —", "Nome provisório: Vestido azul → —", "Criado por: Maria → —"]);
   });
 
   it("foto de referência excluída: nunca mostra o caminho do arquivo no storage", () => {
@@ -431,6 +434,7 @@ describe("Auditoria × Mural — colunas das tabelas do Mural nas linhas do gati
     const t = lerLinhas(aparencia);
     expect(t).toContain("Coleção: · → SUMMER 27");
     expect(t).toContain("Parte do quadro: · → Painel da subcoleção");
+    expect(t).toContain("Fonte do título: — → Caveat");
     expect(t.join("\n")).not.toContain(SUB);
     expect(t.join("\n")).not.toMatch(/Subcoleção/);
     const fotos = lerLinhas({ colecao_id: valor(COL), subcolecao_id: valor(SUB), fotos_na_ordem: valor(4), escondeu: valor([]), voltou_a_mostrar: valor([]), adicionou: valor(["a"]), removeu: valor([]) });
@@ -546,5 +550,97 @@ describe("Auditoria × Mural — anti-drift das COLUNAS das tabelas mural_*", ()
   it("as colunas que são id de pessoa, carimbo ou id sem nome ficam escondidas; `id` nunca é escondido por aqui (o banco o tira)", () => {
     for (const c of ["autor_id", "criado_por", "enviado_por", "atualizado_por", "criado_em", "atualizado_em", "subcolecao_id", "tenant_id", "rev"]) expect(ehCampoOculto(c), c).toBe(true);
     expect(ehCampoOculto("id")).toBe(false);
+  });
+});
+
+// Os valores que o banco grava em minúsculas e sem acento (o CHECK das tabelas `mural_*`: grupo da vaga, cor do adesivo, fonte do título) saem com o nome que a TELA mostra. Valor que a lista não conhece passa como veio.
+describe("Auditoria × Mural — valores crus com o texto da tela (grupo, cor do adesivo, fonte do título)", () => {
+  const lerLinhas = (dados: Dados) => paresDaLinha({ dados }, { nomes: {}, fuso: "America/Sao_Paulo" }).map((p) => `${p.rotulo}: ${p.de ?? "·"} → ${p.para}`);
+  const troca = (de: unknown, para: unknown) => ({ tipo: "troca" as const, de, para });
+
+  it("grupo da vaga: 'novidade' → 'Novidade', 'repeticao' → 'Repetição' (com acento), nos dois lados da troca e na ficha da vaga excluída", () => {
+    expect(valLegivel("grupo", "novidade", {})).toBe("Novidade");
+    expect(valLegivel("grupo", "repeticao", {})).toBe("Repetição");
+    expect(lerLinhas({ grupo: troca("repeticao", null) })).toEqual(["Grupo: Repetição → —"]);
+    expect(lerLinhas({ grupo: troca("novidade", "repeticao") })).toEqual(["Grupo: Novidade → Repetição"]);
+  });
+
+  it("cor do adesivo: o nome do botão de cor da tela, e a aparência mostra o nome da fonte da janela", () => {
+    expect(valLegivel("cor", "amarelo", {})).toBe("Amarelo");
+    expect(lerLinhas({ cor: troca("rosa", "laranja") })).toEqual(["Cor: Rosa → Laranja"]);
+    expect(valLegivel("fonte_titulo", "caveat", {})).toBe("Caveat");
+    expect(valLegivel("fonte_titulo", "dm_serif", {})).toBe("DM Serif Display");
+    expect(valLegivel("fonte_titulo", "playfair", {})).toBe("Playfair Display");
+    const aparencia = lerLinhas({ alvo: valor("faixa"), de: valor({ fonte_titulo: "cormorant", tamanho_titulo: "M" }), para: valor({ fonte_titulo: "bebas", tamanho_titulo: "G" }) });
+    expect(aparencia).toContain("Fonte do título: Cormorant Garamond → Bebas Neue");
+    expect(aparencia).toContain("Tamanho do título: M → G"); // o tamanho já é P/M/G/GG nas duas pontas: não muda
+  });
+
+  it("valor que a lista não conhece passa como veio (outra maiúscula, texto novo, vazio, número); o vazio segue '—'", () => {
+    expect(valLegivel("cor", "Amarelo", {})).toBe("Amarelo");
+    expect(valLegivel("cor", "turquesa", {})).toBe("turquesa");
+    expect(valLegivel("grupo", "outro", {})).toBe("outro");
+    expect(valLegivel("fonte_titulo", "comic", {})).toBe("comic");
+    expect(valLegivel("cor", 3, {})).toBe("3");
+    expect(valLegivel("cor", null, {})).toBe("—");
+    expect(valLegivel("grupo", "", {})).toBe("—");
+  });
+
+  it("nome que existe em todo objeto ('constructor', 'toString', '__proto__') não vira função nem lixo", () => {
+    for (const campo of ["grupo", "cor", "fonte_titulo"]) for (const v of ["constructor", "toString", "__proto__", "hasOwnProperty"]) expect(valLegivel(campo, v, {}), `${campo}=${v}`).toBe(v);
+  });
+
+  it("só as 3 chaves mudam: o mesmo texto em outra chave segue cru (cor_id, status, tamanho_titulo, nome)", () => {
+    for (const campo of ["status", "nome", "tamanho_titulo", "cor_fundo", "texto", "semana"]) {
+      expect(valLegivel(campo, "amarelo", {}), campo).toBe("amarelo");
+      expect(valLegivel(campo, "repeticao", {}), campo).toBe("repeticao");
+      expect(valLegivel(campo, "caveat", {}), campo).toBe("caveat");
+    }
+  });
+
+  // Anti-drift: as listas do CHECK nas migrations do Mural são as que a Auditoria sabe traduzir (valor novo no banco sem texto aqui faz o teste cair).
+  describe("anti-drift dos valores", () => {
+    const PASTA = "supabase/migrations";
+    const arquivos = readdirSync(PASTA).filter((n) => /^20261231(94|95|96|97|98|99)/.test(n) && n.endsWith(".sql") && /mural/.test(n));
+    const semComentarios = (sql: string) => sql.split("\n").filter((l) => !l.trimStart().startsWith("--")).join("\n");
+    const possiveis = new Map<string, Set<string>>();
+    for (const n of arquivos) {
+      for (const m of semComentarios(readFileSync(`${PASTA}/${n}`, "utf8")).matchAll(/CHECK\s*\(\s*(grupo|cor|fonte_titulo)\s+IN\s*\(([^)]*)\)\s*\)/g)) {
+        const conj = possiveis.get(m[1]) ?? new Set<string>();
+        for (const v of m[2].matchAll(/'([^']*)'/g)) conj.add(v[1]);
+        possiveis.set(m[1], conj);
+      }
+    }
+
+    it("acha as listas do CHECK nas migrations: grupo 2, cor 5, fonte_titulo 8 (se a leitura falhar, este teste cai antes dos outros)", () => {
+      expect(arquivos.length).toBeGreaterThanOrEqual(5);
+      expect([...(possiveis.get("grupo") ?? [])].sort()).toEqual(["novidade", "repeticao"]);
+      expect([...(possiveis.get("cor") ?? [])].sort()).toEqual(["amarelo", "azul", "laranja", "rosa", "verde"]);
+      expect(possiveis.get("fonte_titulo")?.size).toBe(8);
+    });
+
+    it("todo valor que o banco aceita sai com o nome que a tela mostra (maiúscula, e diferente do cru)", () => {
+      for (const v of possiveis.get("grupo") ?? []) {
+        const nome = valLegivel("grupo", v, {});
+        expect(nome, `grupo ${v}`).not.toBe(v);
+        expect(nome, `grupo ${v}`).toMatch(/^[A-ZÁÉÍÓÚÂÊÔÃÕÇ]/);
+      }
+      for (const v of possiveis.get("cor") ?? []) expect(valLegivel("cor", v, {}), `cor ${v}`).toBe(MURAL_ADESIVO_COR[v as keyof typeof MURAL_ADESIVO_COR].nome);
+      for (const v of possiveis.get("fonte_titulo") ?? []) {
+        const fonte = FONTES_TITULO.find((f) => f.chave === v);
+        expect(fonte, `fonte_titulo ${v} sem fonte na janela de Aparência`).toBeDefined();
+        expect(valLegivel("fonte_titulo", v, {}), `fonte_titulo ${v}`).toBe(fonte!.nome);
+      }
+    });
+
+    it("o código e o banco falam das mesmas listas: as cores e as fontes da tela são exatamente as do CHECK", () => {
+      expect([...CORES_ADESIVO].sort()).toEqual([...(possiveis.get("cor") ?? [])].sort());
+      expect(Object.keys(MURAL_ADESIVO_COR).sort()).toEqual([...(possiveis.get("cor") ?? [])].sort());
+      expect(FONTES_TITULO.map((f) => f.chave).sort()).toEqual([...(possiveis.get("fonte_titulo") ?? [])].sort());
+    });
+
+    it("o grupo da vaga sai com o mesmo texto que a tela escreve ('Repetição' / 'Novidade' em `vagas.ts`)", () => {
+      expect(readFileSync("src/lib/mural/vagas.ts", "utf8")).toMatch(/grupoNome: vaga\.grupo === "repeticao" \? "Repetição" : "Novidade"/);
+    });
   });
 });
