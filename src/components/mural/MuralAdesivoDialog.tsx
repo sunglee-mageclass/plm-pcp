@@ -9,7 +9,7 @@
 //  · SÓ LEITURA (revisão da Task 12R, I2): quem não pode mexer no adesivo (o leitor, ou o editor que não é o autor nem administrador) também abre a nota, e vê esta MESMA janela sem nada editável (`tipo: "ler"`, `MuralAdesivoLeitura`): o nome
 //    de quem criou no título, o texto INTEIRO (rolável, sem corte) no papel da cor do adesivo e o nome da cor; o rodapé é só "Voltar". Não há alteração a perder, então Voltar, ×, Esc e clique fora fecham sem perguntar. O adesivo é sempre o da leitura de agora
 //    (quem o editou por fora aparece; se for excluído, a janela fecha). A janela só LÊ e não herda a trava de "somente leitura" da página (`ReadOnlyScope value={false}`): o `DialogContent` põe os botões sob um `fieldset disabled` e o Voltar morreria.
-import { useRef, useState } from "react";
+import { useRef, useState, type ClipboardEvent } from "react";
 import { ArrowLeft, Check } from "lucide-react";
 import { toast } from "sonner";
 import { ReadOnlyScope } from "@/components/RequirePermission";
@@ -93,6 +93,15 @@ function MuralAdesivoFormulario({ pedido, onFechar, onExcluir }: DialogProps & {
   const { requestClose, confirm } = useUnsavedGuard({ dirty, onClose: onFechar });
   const aparado = texto.trim();
   const valido = aparado !== "" && aparado.length <= MAX_TEXTO_ADESIVO;
+  // o campo PARA em 500 (`maxLength`) e nada é cortado calado: o contador mostra o quanto falta, e no limite (ou quando o que foi COLADO passava dele e o navegador cortou) um aviso diz isso
+  const noLimite = texto.length >= MAX_TEXTO_ADESIVO;
+  const [colouDemais, setColouDemais] = useState(false);
+  function aoColar(e: ClipboardEvent<HTMLTextAreaElement>) {
+    const campo = e.currentTarget;
+    const colado = e.clipboardData?.getData("text") ?? "";
+    const substituido = Math.abs(campo.selectionEnd - campo.selectionStart);
+    if (texto.length - substituido + colado.length > MAX_TEXTO_ADESIVO) setColouDemais(true);
+  }
 
   async function salvar() {
     if (salvando || emVoo.current || !valido) return;
@@ -126,8 +135,8 @@ function MuralAdesivoFormulario({ pedido, onFechar, onExcluir }: DialogProps & {
           <DialogTitle>{editando ? "Editar adesivo" : "Novo adesivo"}</DialogTitle>
           <DialogDescription>
             {editando
-              ? `Anotação de ${editando.autorNome?.trim() || NOME_SEM_AUTOR}. Todos veem; só quem colou (ou quem administra a loja) edita e exclui.`
-              : "Uma anotação no quadro. Todos veem; só quem colou (ou quem administra a loja) edita e exclui."}
+              ? `Anotação de ${editando.autorNome?.trim() || NOME_SEM_AUTOR}. Toda a equipe vê; só quem colou (ou quem administra a loja) edita e exclui.`
+              : "Uma anotação no quadro. Toda a equipe vê; só quem colou (ou quem administra a loja) edita e exclui."}
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-1.5">
@@ -139,10 +148,16 @@ function MuralAdesivoFormulario({ pedido, onFechar, onExcluir }: DialogProps & {
             rows={4}
             autoFocus
             disabled={salvando}
-            onChange={(e) => setTexto(e.target.value)}
+            onChange={(e) => { setTexto(e.target.value); if (e.target.value.length < MAX_TEXTO_ADESIVO) setColouDemais(false); }}
+            onPaste={aoColar}
             placeholder="Escreva a anotação"
           />
-          <p className="self-end text-[11px] tabular-nums text-muted-foreground" aria-live="off">{`${texto.length}/${MAX_TEXTO_ADESIVO}`}</p>
+          <div className="flex items-start justify-between gap-2">
+            <p role="status" className="text-[11px] text-destructive">
+              {colouDemais ? `O texto colado passava de ${MAX_TEXTO_ADESIVO} letras e foi cortado no limite.` : noLimite ? `Chegou ao limite de ${MAX_TEXTO_ADESIVO} letras.` : ""}
+            </p>
+            <p className={cn("ml-auto text-[11px] tabular-nums", noLimite ? "text-destructive" : "text-muted-foreground")} aria-live="off">{`${texto.length}/${MAX_TEXTO_ADESIVO}`}</p>
+          </div>
         </div>
         <div className="flex flex-col gap-1.5">
           <span id="mural-adesivo-cor-rotulo" className="text-sm font-medium">Cor</span>

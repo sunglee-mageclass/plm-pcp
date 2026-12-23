@@ -42,7 +42,7 @@ function ExcluirAdesivoConfirmar({ adesivo, onFechar, onExcluido }: { adesivo: M
 
   const pedido: PedidoConfirmacao = {
     titulo: "Excluir este adesivo?",
-    descricao: "O adesivo sai do Mural para todos. Nenhum card é apagado.",
+    descricao: "O adesivo sai do Mural para toda a equipe. Nenhum card é apagado.",
     confirmar: "Excluir adesivo",
     cancelar: "Cancelar",
     destrutivo: true,

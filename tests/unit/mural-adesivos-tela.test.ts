@@ -470,6 +470,54 @@ describe("Mural — adesivos: a ferramenta, o diálogo e colar", () => {
     expect(botaoDe(dialogo()!, "Colar adesivo")!.disabled).toBe(false);
     expect(dialogo()!.textContent).toContain("500/500");
   });
+
+  it("revisão final: ao chegar em 500 o campo avisa (não corta calado); abaixo de 500 não há aviso nenhum", () => {
+    montar({ adesivos: [] });
+    act(() => { botao(BOTAO_ADESIVO)!.click(); });
+    clicar(alvo(), 400, 200);
+    const campo = dialogo()!.querySelector("textarea")!;
+    const aviso = () => dialogo()!.querySelector<HTMLElement>('p[role="status"]')!.textContent;
+    digitar(campo, "a".repeat(499));
+    expect(aviso()).toBe("");
+    expect(dialogo()!.textContent).toContain("499/500");
+    digitar(campo, "a".repeat(500));
+    expect(aviso()).toBe("Chegou ao limite de 500 letras.");
+    expect(dialogo()!.textContent).toContain("500/500");
+    digitar(campo, "a".repeat(120));
+    expect(aviso()).toBe("");
+  });
+
+  it("revisão final: COLAR um texto maior que o que cabe diz que foi cortado no limite; colar o que cabe não diz nada", () => {
+    montar({ adesivos: [] });
+    act(() => { botao(BOTAO_ADESIVO)!.click(); });
+    clicar(alvo(), 400, 200);
+    const campo = dialogo()!.querySelector("textarea")!;
+    const aviso = () => dialogo()!.querySelector<HTMLElement>('p[role="status"]')!.textContent;
+    const colar = (texto: string) => {
+      const e = new Event("paste", { bubbles: true, cancelable: true });
+      Object.defineProperty(e, "clipboardData", { value: { getData: () => texto } });
+      act(() => { campo.dispatchEvent(e); });
+    };
+    digitar(campo, "a".repeat(100));
+    campo.setSelectionRange(100, 100);
+    colar("b".repeat(50));
+    expect(aviso()).toBe("");
+    colar("b".repeat(450));
+    expect(aviso()).toBe("O texto colado passava de 500 letras e foi cortado no limite.");
+    // o navegador corta no limite: o campo fica em 500 e o aviso do corte continua até a pessoa apagar algo
+    digitar(campo, "a".repeat(500));
+    expect(aviso()).toContain("cortado no limite");
+    digitar(campo, "a".repeat(300));
+    expect(aviso()).toBe("");
+  });
+
+  it("revisão final: o texto da janela não diz 'Todos veem' (novo e editar): fala de toda a equipe", () => {
+    montar();
+    act(() => { botao(BOTAO_ADESIVO)!.click(); });
+    clicar(alvo(), 400, 200);
+    expect(dialogo()!.textContent).toContain("Toda a equipe vê; só quem colou (ou quem administra a loja) edita e exclui.");
+    expect(dialogo()!.textContent).not.toMatch(/todos veem/i);
+  });
 });
 
 describe("Mural — adesivos: editar, excluir e o conflito", () => {
@@ -478,6 +526,8 @@ describe("Mural — adesivos: editar, excluir e o conflito", () => {
     clicar(nota("a1")!, 130, 90);
     expect(dialogo()!.textContent).toContain("Editar adesivo");
     expect(dialogo()!.querySelector("textarea")!.value).toBe("Revisar a cartela de cores");
+    expect(dialogo()!.textContent).toContain("Toda a equipe vê; só quem colou (ou quem administra a loja) edita e exclui.");   // revisão final: texto neutro também ao editar
+    expect(dialogo()!.textContent).not.toMatch(/todos veem/i);
     expect(botaoDe(dialogo()!, "Amarelo")!.getAttribute("aria-checked")).toBe("true");
     expect(botaoDe(dialogo()!, "Excluir adesivo")).toBeDefined();
     act(() => { botaoDe(dialogo()!, "Voltar")!.click(); });
@@ -569,6 +619,9 @@ describe("Mural — adesivos: editar, excluir e o conflito", () => {
     clicar(nota("a1")!, 130, 90);
     act(() => { botaoDe(dialogo()!, "Excluir adesivo")!.click(); });
     expect(confirmacao()!.textContent).toContain("Excluir este adesivo?");
+    // revisão final: o texto da pergunta fala de toda a equipe, nunca de "todos"
+    expect(confirmacao()!.textContent).toContain("O adesivo sai do Mural para toda a equipe. Nenhum card é apagado.");
+    expect(confirmacao()!.textContent).not.toMatch(/todos/i);
     expect(m.excluir).not.toHaveBeenCalled();
     act(() => { botaoDe(confirmacao()!, "Excluir adesivo")!.click(); });
     await esperar();
