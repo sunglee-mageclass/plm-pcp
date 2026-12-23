@@ -60,7 +60,7 @@ e decisões D1–D45: `docs/superpowers/plans/2026-12-21-mural-estilo-engenharia
 
 Ordem, LIFO com a 650000, md5 de ANTES/DEPOIS e `_down`+`_down_drop` par a par: `deploys-e-volta.md` › "Deploy do Mural".
 
-## Limites conhecidos (Auditoria)
+## Limites conhecidos
 
 - Quem não vê custo vê `x`, `y`, `largura` e `altura` do adesivo e as 5 chaves das fotos (`mural_referencias_arranjo.fotos_na_ordem/escondeu/voltou_a_mostrar/adicionou/removeu`) e a "Versão" da repetição criada pela vaga (`modelos`) (991000; decisão do dono, 22/dez: não são custo). A máscara mora na função SQL `_auditoria_numjson_ok`
   (fail closed, lista de `tabela.coluna`); continuam ESCONDIDAS as colunas `rev` do Mural e `ordem`/`escondidas` do arranjo de fotos (escrita direta no banco; pela RPC vale a chave de ação). Coluna nova do Mural: ensine a função, `NUMJSON_PERMITIDAS` (`mascara.ts`) e a fixture `audit-campos-sensiveis.ts`.

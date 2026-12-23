@@ -1081,8 +1081,8 @@ const MURAL: SecaoConteudoManual[] = [
     ],
     campos: [
       { campo: "colar", rotulo: "Colar e editar um adesivo", quando: "quem edita", ajuda: [
-        p("Ligue “Adesivo” na barra do quadro e clique no ponto onde quer colar. A janela “Novo adesivo” pede a cor e o texto, e o botão “Colar adesivo” cola. As cores são Amarelo, Rosa, Azul, Verde e Laranja. O texto tem de 1 a 500 caracteres: o campo para em 500 e um contador (por exemplo, “480/500”) mostra quanto já foi usado, sem cortar nada calado. A janela “Editar adesivo” tem Voltar, Excluir adesivo (que pergunta antes de apagar) e Salvar; se algo foi mudado, Voltar pergunta “Descartar alterações?”."),
-        p("Com “Adesivo” ligado, o clique cola um adesivo em qualquer ponto do quadro, inclusive sobre a área das fotos de referência: ali ele cola o adesivo em vez de abrir a janela das fotos. Desligue “Adesivo” para voltar a abrir a janela."),
+        p("Ligue “Adesivo” na barra do quadro e clique no ponto onde quer colar. A janela “Novo adesivo” pede a cor e o texto, e o botão “Colar adesivo” cola. As cores são Amarelo, Rosa, Azul, Verde e Laranja. O texto tem de 1 a 500 caracteres: o campo para em 500 e um contador (por exemplo, “480/500”) mostra quanto já foi usado. Ao chegar no limite a janela avisa, e se o texto colado passava de 500 ela diz que foi cortado: nada é cortado calado. A janela “Editar adesivo” tem Voltar, Excluir adesivo (que pergunta antes de apagar) e Salvar; se algo foi mudado, Voltar pergunta “Descartar alterações?”."),
+        p("Com “Adesivo” ligado, o clique cola um adesivo no ponto clicado, inclusive sobre a área das fotos de referência: ali ele cola o adesivo em vez de abrir a janela das fotos. Desligue “Adesivo” para voltar a abrir a janela."),
         p("Só o nome de quem colou aparece no adesivo. Editar e excluir é para quem colou ou para quem administra a loja; quem não pode editar abre o adesivo em leitura."),
       ] },
       { campo: "tamanho-e-lugar", rotulo: "Tamanho, lugar e recolher", ajuda: [
@@ -1131,7 +1131,7 @@ const MURAL: SecaoConteudoManual[] = [
           "a fonte do título, entre 8 opções, das mais sóbrias às mais soltas;",
           "o tamanho do título: P, M, G ou GG.",
         ] },
-        p("A prévia aparece na hora no próprio quadro, mas só grava no Salvar; se fechar a janela sem salvar, o quadro volta ao que estava. A janela fica ao lado do quadro e não escurece a tela: dá para clicar, aproximar e arrastar o quadro com ela aberta. A aparência vale para toda a equipe: quem abrir o Mural depois vê as cores e a fonte que você escolheu."),
+        p("A prévia aparece na hora no próprio quadro, mas só grava no Salvar; se fechar a janela sem salvar, o quadro volta ao que estava. A janela fica ao lado do quadro e não escurece a tela: dá para clicar, aproximar e arrastar o quadro com ela aberta. Com mudança não salva, Voltar, o “×”, a tecla Esc, o menu, as abas e a troca do filtro de coleção perguntam “Descartar alterações?”. A aparência vale para toda a equipe: quem abrir o Mural depois vê as cores e a fonte que você escolheu."),
         p("A cor de fundo e a cor do título andam em par. Se escolher só uma, o sistema completa a outra sozinho (um título que contrasta com o fundo, ou um fundo branco para o título). Com as duas escolhidas, trocar uma não mexe na outra. “Padrão”, em qualquer uma das duas, volta as duas ao padrão."),
       ] },
       { campo: "contraste", rotulo: "Aviso de contraste", ajuda: [

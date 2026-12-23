@@ -117,7 +117,8 @@ describe("Manual — Mural (criacao_planejamento)", () => {
     expect(t).toMatch(/Laranja/);
     expect(t).toMatch(/500 caracteres/);
     expect(t).toMatch(/o campo para em 500 e um contador \(por exemplo, “480\/500”\)/); // o texto não é cortado calado
-    expect(t).toMatch(/Com “Adesivo” ligado, o clique cola um adesivo[^.]*inclusive sobre a área das fotos de referência[^.]*em vez de abrir a janela/);
+    expect(t).toMatch(/Com “Adesivo” ligado, o clique cola um adesivo no ponto clicado, inclusive sobre a área das fotos de referência[^.]*em vez de abrir a janela/);
+    expect(t).toMatch(/Ao chegar no limite a janela avisa[^.]*foi cortado: nada é cortado calado/);
     expect(t).toMatch(/Colar adesivo/);
     expect(t).toMatch(/Editar adesivo/);
     expect(t).toMatch(/Excluir adesivo/);
@@ -170,6 +171,7 @@ describe("Manual — Mural (criacao_planejamento)", () => {
     expect(t).toMatch(/não escurece a tela/);
     expect(t).toMatch(/andam em par/);
     expect(t).toMatch(/Se escolher só uma, o sistema completa a outra sozinho/);
+    expect(t).toMatch(/Com mudança não salva, Voltar, o “×”, a tecla Esc, o menu, as abas e a troca do filtro de coleção perguntam “Descartar alterações\?”/); // o guarda da janela (não modal) e do filtro
     expect(t).toMatch(/limpa as quatro escolhas/); // "Voltar ao padrão" zera os 4 campos, não volta ao último salvo
   });
 
