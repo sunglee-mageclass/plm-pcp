@@ -340,7 +340,7 @@ function QuadroComZoom({ faixas, mostrarDatas, onAbrirPeca, chavePref, seleciona
   // já usam a altura ÚTIL, sem a faixa, e a sombra da peça arrastada e a barra continuam presas ao canto da janela (as coordenadas do clone partem dele).
   return (
     <div data-mural-caixa data-tela-cheia={cheia ? "true" : "false"} className={cheia ? "fixed inset-0 z-40 flex flex-col bg-background" : "relative"}>
-      {cheia && <MuralLegenda data-mural-legenda-fixa="" className="shrink-0 rounded-none border-x-0 border-t-0 px-4" />}
+      {cheia && <MuralLegenda data-mural-legenda-fixa="" className="shrink-0 touch-none select-none rounded-none border-x-0 border-t-0 px-4" />}
       <div data-mural-area className={cheia ? "relative min-h-0 flex-1" : "relative"}>
         <div
           ref={alvoRef}

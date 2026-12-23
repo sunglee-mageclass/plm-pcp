@@ -193,6 +193,8 @@ describe("Mural — legenda fixa na tela cheia (Task 12L)", () => {
     expect(classes).toContain("shrink-0");          // a faixa não é espremida quando o quadro pede altura
     expect(classes).not.toContain("absolute");      // está no fluxo: empurra o quadro para baixo em vez de tapá-lo
     expect(classes).not.toContain("fixed");
+    expect(classes).toContain("touch-none");        // no tablet o dedo na faixa não rola a página de trás nem aproxima a página (a janela do quadro também é touch-none)
+    expect(classes).toContain("select-none");
     for (const c of ["fixed", "inset-0", "flex", "flex-col", "z-40"]) expect(caixa().className.split(/\s+/)).toContain(c); // a caixa em coluna: faixa em cima, área embaixo
     expect(faixa.hasAttribute("data-mural-legenda")).toBe(true);
   });
