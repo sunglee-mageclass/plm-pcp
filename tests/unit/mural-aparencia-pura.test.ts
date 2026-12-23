@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import {
   APARENCIA_PADRAO, FONTES_TITULO, PESO_PADRAO_TITULO, TAMANHOS_TITULO, aparenciaMudou, aparenciaVazia, chaveAparencia, contraste, contrasteBaixo,
-  cssDaAparencia, escolherCor, limiarContraste, normalizarCor, tintaPara, valoresDaAparencia, type AparenciaDoAlvo,
+  cssDaAparencia, escolherCor, limiarContraste, normalizarCor, tintaPara, tintaSuavePara, valoresDaAparencia, type AparenciaDoAlvo,
 } from "@/lib/mural/aparencia";
 import { PALETA_FUNDO, PALETA_TITULO, TINTA_CLARA, TINTA_ESCURA } from "@/lib/mural/aparencia-paleta";
 import type { FonteTitulo, TamanhoTitulo, ValoresAparencia } from "@/lib/mural/tipos";
@@ -64,6 +64,45 @@ describe("tintaPara", () => {
     const escolhida = tintaPara(fundo);
     const outra = escolhida === TINTA_CLARA ? TINTA_ESCURA : TINTA_CLARA;
     expect(contraste(fundo, escolhida)).toBeGreaterThanOrEqual(contraste(fundo, outra));
+  });
+});
+
+describe("tintaSuavePara (Task 12C, correcao 1: o texto suave do painel tem que ler em QUALQUER fundo da paleta)", () => {
+  // o texto fica direto sobre o fundo (11–12 px, nao e "grande"): vale o minimo de 4,5:1 (WCAG 1.4.3). `color-mix(in srgb, T 70%, transparent)` sobre o fundo F = 0,7·T + 0,3·F por canal.
+  const canais = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const sobreOFundo = (tinta: string, fundo: string, alfa: number) => `#${canais(tinta).map((c, i) => Math.round(alfa * c + (1 - alfa) * canais(fundo)[i]).toString(16).padStart(2, "0")).join("")}`;
+  /** A cor que a pessoa ENXERGA: o valor emitido (`#rrggbb`, ou `color-mix(in srgb,T N%,transparent)`) composto sobre o fundo. */
+  const enxergada = (valor: string, fundo: string): string => {
+    const m = valor.match(/^color-mix\(in srgb,(#[0-9a-f]{6}) (\d+)%,transparent\)$/);
+    if (m) return sobreOFundo(m[1], fundo, Number(m[2]) / 100);
+    expect(valor, "valor emitido: #rrggbb ou color-mix(in srgb,T N%,transparent)").toMatch(/^#[0-9a-f]{6}$/);
+    return valor;
+  };
+
+  it.each(PALETA_FUNDO.map((c) => [c.nome, c.hex] as const))("%s: a tinta suave tem >= 4,5:1 contra o fundo", (_n, fundo) => {
+    const razao = contraste(enxergada(tintaSuavePara(fundo), fundo), fundo);
+    expect(razao, `${fundo}: ${razao.toFixed(2)}:1`).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("o teste enxerga o problema de antes: a tinta a 70% SOZINHA ficava abaixo de 4,5:1 no Terracota (3,24:1)", () => {
+    const fundo = "#b5533c";
+    const antes = contraste(sobreOFundo(tintaPara(fundo), fundo, 0.7), fundo);
+    expect(antes).toBeLessThan(4.5);
+  });
+
+  it("a tinta CHEIA tem >= 4,5:1 em todos os fundos (e por isso basta como saida quando os 70% nao chegam)", () => {
+    for (const c of PALETA_FUNDO) expect(contraste(tintaPara(c.hex), c.hex), c.nome).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("onde os 70% bastam, fica como era (color-mix a 70%); onde nao bastam (Terracota), sai a tinta cheia", () => {
+    expect(tintaSuavePara("#1c2742")).toBe("color-mix(in srgb,#ffffff 70%,transparent)");
+    expect(tintaSuavePara("#f5efe6")).toBe("color-mix(in srgb,#1a1a1a 70%,transparent)");
+    expect(tintaSuavePara("#b5533c")).toBe(TINTA_CLARA);
+  });
+
+  it("o painel Terracota emite a tinta suave cheia no `<style>`", () => {
+    expect(cssDaAparencia([alvo({ corFundo: "#b5533c", corTitulo: "#ffffff" })]))
+      .toBe(`[data-mural-ap="painel:${COL}:${SUB}"]{--mural-painel-fundo:#b5533c;--mural-painel-titulo-cor:#ffffff;--mural-painel-tinta:#ffffff;--mural-painel-tinta-suave:#ffffff}`);
   });
 });
 

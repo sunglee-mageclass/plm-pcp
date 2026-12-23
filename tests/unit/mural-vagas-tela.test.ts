@@ -276,6 +276,17 @@ describe("Mural — a vaga no quadro", () => {
     expect(novaVagaDaFila()[0].textContent).toContain("+ vaga");
   });
 
+  it("todo botão '+ vaga' tem fundo próprio de token (bg-card): o texto não depende da cor que a pessoa escolheu para o painel (Task 12C, correção 1)", () => {
+    carregou([card()], [vaga()]);
+    pagina();
+    expect(novasVagas().length).toBeGreaterThan(0);
+    for (const b of novasVagas()) {
+      expect(b.classList.contains("bg-card"), b.getAttribute("data-mural-nova-vaga")!).toBe(true);
+      expect(b.classList.contains("text-muted-foreground")).toBe(true);
+      expect(b.classList.contains("border-dashed")).toBe(true);
+    }
+  });
+
   it("colecao so em texto nao tem + vaga (sem id para a FK), nem o painel de subcoleção só em texto", () => {
     carregou(
       [card({ id: "t1", colecaoChave: "txt:Verão 26", subcolecao: "Praia", artigoTecido1: "art-1" }), card({ id: "k2", subcolecao: "Solta", ref: "9" })],

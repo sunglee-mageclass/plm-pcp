@@ -99,6 +99,24 @@ export function tintaPara(corFundo: string): string {
   return contraste(corFundo, TINTA_CLARA) >= contraste(corFundo, TINTA_ESCURA) ? TINTA_CLARA : TINTA_ESCURA;
 }
 
+/** A opacidade da tinta "suave" (mês, nome da fila, "Sem peças"): 70% da tinta sobre o fundo do painel. */
+const OPACIDADE_TINTA_SUAVE = 70;
+/** O mínimo de contraste desse texto (11–12 px, não é "grande"): 4,5:1 (WCAG 1.4.3). */
+const CONTRASTE_TEXTO_PEQUENO = 4.5;
+
+/**
+ * O valor CSS da tinta SUAVE do texto direto sobre o fundo do painel (D41): a tinta de maior contraste a 70% (`color-mix(in srgb, tinta 70%, transparent)`), como o texto "secundário" do tema.
+ * Mas 70% de tinta sobre o fundo = `0,7·tinta + 0,3·fundo` por canal (sRGB), e em fundo de meio-tom isso não chega a 4,5:1 (Terracota com branco: 3,24:1, revisão da 12C, M1): quando não chega, o valor é a tinta CHEIA
+ * (na paleta, a tinta cheia tem ≥ 4,5:1 em todos os fundos: o Terracota dá 4,92:1). `corFundo` já vem validada (`#rrggbb`).
+ */
+export function tintaSuavePara(corFundo: string): string {
+  const tinta = tintaPara(corFundo);
+  const alfa = OPACIDADE_TINTA_SUAVE / 100;
+  const canal = (hex: string, i: number) => parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16);
+  const misturada = `#${[0, 1, 2].map((i) => Math.round(alfa * canal(tinta, i) + (1 - alfa) * canal(corFundo, i)).toString(16).padStart(2, "0")).join("")}`;
+  return contraste(misturada, corFundo) >= CONTRASTE_TEXTO_PEQUENO ? `color-mix(in srgb,${tinta} ${OPACIDADE_TINTA_SUAVE}%,transparent)` : tinta;
+}
+
 /**
  * Escolher uma das duas cores mantém o PAR (D35): o fundo escolhido com o título no Padrão põe no título a tinta de maior contraste; a cor de título escolhida com o fundo no Padrão põe o Branco no fundo;
  * "Padrão" (`hex = null`) em qualquer uma zera as DUAS; com as duas escolhidas, mudar uma não mexe na outra. Cor que não é `#rrggbb` não entra (devolve os valores como estavam). Não altera o objeto recebido.
@@ -158,11 +176,8 @@ function regraDoAlvo(a: AparenciaDoAlvo, chave: string): string | null {
     if (fonte.peso !== null) d.push(`${p}titulo-peso:${fonte.peso}`);
   }
   if (tamanho !== null) d.push(`${p}titulo-tam:${tamanho}rem`);
-  // o texto que fica direto sobre o fundo do painel (mês, nome da fila, "Sem peças") acompanha o fundo escolhido (D41): a tinta de maior contraste, e a versão suave dela (70%)
-  if (fundo && a.alvo === "painel") {
-    const tinta = tintaPara(fundo);
-    d.push(`--mural-painel-tinta:${tinta}`, `--mural-painel-tinta-suave:color-mix(in srgb,${tinta} 70%,transparent)`);
-  }
+  // o texto que fica direto sobre o fundo do painel (mês, nome da fila, "Sem peças") acompanha o fundo escolhido (D41): a tinta de maior contraste, e a versão suave dela (70%, ou a cheia se os 70% não leem)
+  if (fundo && a.alvo === "painel") d.push(`--mural-painel-tinta:${tintaPara(fundo)}`, `--mural-painel-tinta-suave:${tintaSuavePara(fundo)}`);
   const regra = d.length === 0 ? null : `[data-mural-ap="${chave}"]{${d.join(";")}}`;
   return regra !== null && !regra.includes("<") ? regra : null;
 }
