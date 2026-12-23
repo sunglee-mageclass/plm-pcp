@@ -199,7 +199,7 @@ describe.skipIf(!RODA)("Mural — o inverso da 992000 (permissao propria)", () =
       expect(SQL_DOWN.trimEnd().endsWith("$pol$;\n\nCOMMIT;")).toBe(true);
       expect(SQL_DOWN).not.toMatch(/^(?!--).*\b(user_permissions|papel_permissoes)\b/m); // so os comentarios do cabecalho os citam
     });
-    it("o `qual` e comparado por IGUALDADE (nenhum LIKE nem filtro por `OR`); a guarda confere o dono das 6 tabelas, o FORCE ROW LEVEL SECURITY e o dono das funcoes DEFINER; as travas das 6 vem ANTES do 1o ALTER, so se houver ALTER a fazer", () => {
+    it("o `qual` e comparado por IGUALDADE (nenhum LIKE nem filtro por `OR`); a guarda NAO confere dono nem FORCE ROW LEVEL SECURITY (so a ida confere: a volta nao depende do dono); as travas das 6 vem ANTES do 1o ALTER, so se houver ALTER a fazer", () => {
       const semComentario = SQL_DOWN.replace(/--[^\n]*/g, "");
       const guarda = semComentario.slice(semComentario.indexOf("DO $guarda$"), semComentario.indexOf("$guarda$;"));
       const pol = semComentario.slice(semComentario.indexOf("DO $pol$"));
@@ -207,10 +207,9 @@ describe.skipIf(!RODA)("Mural — o inverso da 992000 (permissao propria)", () =
       expect(SQL_DOWN).toContain("'((tenant_id = get_user_tenant_id()) AND ( SELECT user_can_view(''criacao_mural''::text) AS user_can_view))'");
       expect(SQL_DOWN).toContain("'(tenant_id = get_user_tenant_id())'");
       expect(guarda).toMatch(/v_antes|v_depois/);
-      for (const palavra of ["relforcerowsecurity", "relowner", "proowner", "prosecdef"]) expect(guarda, palavra).toContain(palavra);
-      expect(guarda).toMatch(/mural_perm_down: FORCE ROW LEVEL SECURITY ligado em public\./);
-      expect(guarda).toMatch(/mural_perm_down: as 6 tabelas do Mural tem donos diferentes/);
-      expect(guarda).toMatch(/mural_perm_down: funcao DEFINER com dono diferente/);
+      // a volta so devolve o texto do 68o, que nao depende do dono: recusa-la numa emergencia custaria mais (a ida e quem confere dono e FORCE)
+      for (const palavra of ["relforcerowsecurity", "relowner", "proowner", "prosecdef"]) expect(guarda, palavra).not.toContain(palavra); // (o `proowner` do bloco `$pos$` e so o dono padrao da ACL)
+      expect(semComentario).not.toMatch(/FORCE ROW LEVEL SECURITY|donos diferentes|dono diferente/);
       const alter = pol.indexOf("ALTER POLICY");
       const lock = pol.indexOf("LOCK TABLE");
       expect(lock).toBeGreaterThan(0);
@@ -372,7 +371,7 @@ describe.skipIf(!RODA)("Mural — o inverso da 992000 (permissao propria)", () =
         });
       }
     });
-    it("dono das 6 tabelas que nao e um so, FORCE ROW LEVEL SECURITY ou funcao DEFINER que as le com outro dono = recusa; nada muda", async () => {
+    it("dono das 6 tabelas que nao e um so, FORCE ROW LEVEL SECURITY ou funcao DEFINER que as le com outro dono: a volta NAO recusa (so a ida confere isso) e devolve o 68o por inteiro", async () => {
       const outroDono = async (c: Client): Promise<string> => {
         const nome = `zz_dono_${randomUUID().slice(0, 8)}`;
         await c.query(`CREATE ROLE ${nome} NOLOGIN`);
@@ -381,18 +380,21 @@ describe.skipIf(!RODA)("Mural — o inverso da 992000 (permissao propria)", () =
         await c.query(`GRANT CREATE ON SCHEMA public TO ${nome}`);
         return nome;
       };
-      const casos: Array<[string, (o: string) => string, RegExp]> = [
-        ["FORCE ROW LEVEL SECURITY", () => `ALTER TABLE public.mural_adesivos FORCE ROW LEVEL SECURITY`, /^mural_perm_down: FORCE ROW LEVEL SECURITY ligado em public\.mural_adesivos/],
-        ["uma das 6 com outro dono", (o) => `ALTER TABLE public.mural_aparencia OWNER TO ${o}`, /^mural_perm_down: as 6 tabelas do Mural tem donos diferentes/],
-        ["um _core que le as tabelas com outro dono", (o) => `ALTER FUNCTION public._mural_decidir_troca_core(uuid,boolean,text) OWNER TO ${o}`, /^mural_perm_down: funcao DEFINER com dono diferente .*_mural_decidir_troca_core/],
-        ["a funcao do gatilho do pedido unico com outro dono", (o) => `ALTER FUNCTION public.fn_mural_pedido_unico() OWNER TO ${o}`, /^mural_perm_down: funcao DEFINER com dono diferente .*fn_mural_pedido_unico/],
+      const casos: Array<[string, (o: string) => string]> = [
+        ["FORCE ROW LEVEL SECURITY", () => `ALTER TABLE public.mural_adesivos FORCE ROW LEVEL SECURITY`],
+        ["uma das 6 com outro dono", (o) => `ALTER TABLE public.mural_aparencia OWNER TO ${o}`],
+        ["um _core que le as tabelas com outro dono", (o) => `ALTER FUNCTION public._mural_decidir_troca_core(uuid,boolean,text) OWNER TO ${o}`],
+        ["a funcao do gatilho do pedido unico com outro dono", (o) => `ALTER FUNCTION public.fn_mural_pedido_unico() OWNER TO ${o}`],
       ];
-      for (const [nome, estraga, esperado] of casos) {
+      for (const [nome, estraga] of casos) {
         await cena(async (c) => {
           await c.query(estraga(await outroDono(c)));
+          expect(await aplica(c, M.down), nome).toBeNull();
           const antes = await foto(c);
-          expect(await aplica(c, M.down), nome).toMatch(esperado);
-          expect(await foto(c), `${nome}: a recusa nao mudou nada`).toEqual(antes);
+          expect(soWrappers(antes), nome).toEqual(md5Wrappers(antes, "antes"));
+          expect(quais(antes), nome).toEqual(quaisTodas(QUAL_ANTES));
+          expect(antes.vagasPlano, nome).toBe(VAGAS_PLANO.md5);
+          expect(await muralViva(c, "992000"), nome).toBe(false);
         });
       }
     });

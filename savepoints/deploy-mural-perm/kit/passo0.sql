@@ -9,8 +9,10 @@
 --   (2) as DEPENDÊNCIAS que a 992000 exige no guarda: `user_can_view(text)`, `_seg_exige_pagina(text[])`, `_exige_modulos(text[])`, as 6 tabelas `mural_*`;
 --   (3) o ESTADO da 992000 (ANTES | DEPOIS | INESPERADO) pelo md5 dos 14 wrappers e pelo `qual` das 6 policies `<tabela>_sel`. Situação: PRE-IDA (tudo ANTES),
 --       POS-IDA (tudo DEPOIS) ou INESPERADO (qualquer outro texto, policy a mais ou de outro formato, RLS desligada, ou MISTO: um pouco de cada = INESPERADO);
---   (3b) os DONOS: as 6 tabelas e as funções DEFINER do Mural têm de ter o MESMO dono (a função DEFINER lê a tabela como dono; sem FORCE ROW LEVEL SECURITY ela
---       passa por cima da policy nova; com outro dono, ou com FORCE, as funções do Mural passariam a ser barradas pela policy da 992000) → senão PARE;
+--   (3b) os DONOS, pelo MESMO predicado da guarda da ida (`$guarda$` da 992000; Passo 0 e ida concordam, o Passo 0 nunca passa onde a ida recusaria): as 6 tabelas têm o
+--       MESMO dono, nenhuma tem FORCE ROW LEVEL SECURITY, e TODA função DEFINER de `public` cujo CORPO cita as 6 tabelas (qualquer nome, não só `mural*`), mais a função de cada um
+--       dos 5 gatilhos do pedido (em qualquer schema), tem esse dono (a função DEFINER lê a tabela como dono; sem FORCE ela passa por cima da policy nova; com outro dono, ou com
+--       FORCE, passaria a ser barrada pela policy da 992000) → senão PARE. Função do Mural sem DEFINER a ida aceita: aqui só aparece como INFORMATIVO;
 --   (4) INFORMATIVO para o dono (nunca PARE): quem tem a chave antiga de aprovar troca e deixa de ter; quantas pessoas já têm o Mural novo (esperado 0 na ida);
 --       pedidos de troca pendentes e de quem; quantas pessoas editam o Planejamento hoje (perdem o Mural até receberem o acesso); consultas ativas/longas.
 -- Cada md5 daqui vem da migration (ACCEPTED-MD5) ou do `passo0.sql` do 68º (`repin.sh` confere nos dois sentidos).
@@ -50,7 +52,9 @@ DECLARE
   -- (3b) donos
   v_donos_falhas text[] := ARRAY[]::text[];
   v_dono_tab text[];
+  v_dono_oid oid;
   v_dono_fn text[];
+  v_fn_dono_outro text[];
   v_force_tabs text[];
   v_nodef_fns text[];
 
@@ -296,29 +300,38 @@ BEGIN
   RAISE INFO 'RESULTADO mural_extras %', coalesce(nullif(array_to_string(v_tab_extras || v_fn_extras, ';'), ''), 'nenhum');
 
   -- ════════════════════════════════════════════════════════════════════════════════════════════════════════════
-  -- (3b) DONOS: tabela e função DEFINER do Mural com o MESMO dono, sem FORCE ROW LEVEL SECURITY
+  -- (3b) DONOS e FORCE ROW LEVEL SECURITY: o MESMO predicado da guarda da ida (sem `relkind`, sem filtro por nome de função: o corpo da função e o nome dos gatilhos)
   -- ════════════════════════════════════════════════════════════════════════════════════════════════════════════
   SELECT coalesce(array_agg(DISTINCT pg_get_userbyid(c.relowner)::text), ARRAY[]::text[]) INTO v_dono_tab
-    FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r'
+    FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace
      AND c.relname IN ('mural_vagas', 'mural_adesivos', 'mural_referencias', 'mural_referencias_arranjo', 'mural_aparencia', 'mural_pedidos_troca');
-  SELECT coalesce(array_agg(DISTINCT pg_get_userbyid(p.proowner)::text), ARRAY[]::text[]) INTO v_dono_fn
-    FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname ~ '^(_|fn_)?mural' AND p.prosecdef;
-  IF cardinality(v_dono_tab) <> 1 THEN v_donos_falhas := v_donos_falhas || ('tabelas_com_donos_diferentes:' || array_to_string(v_dono_tab, ',')); END IF;
-  IF cardinality(v_dono_fn) <> 1 THEN v_donos_falhas := v_donos_falhas || ('funcoes_com_donos_diferentes:' || array_to_string(v_dono_fn, ',')); END IF;
-  IF cardinality(v_dono_tab) = 1 AND cardinality(v_dono_fn) = 1 AND v_dono_tab[1] <> v_dono_fn[1] THEN
-    v_donos_falhas := v_donos_falhas || ('dono_da_tabela(' || v_dono_tab[1] || ')<>dono_da_funcao(' || v_dono_fn[1] || ')');
+  IF cardinality(v_dono_tab) <> 1 THEN v_donos_falhas := v_donos_falhas || ('tabelas_com_donos_diferentes_ou_ausentes:' || array_to_string(v_dono_tab, ',')); END IF;
+  IF cardinality(v_dono_tab) = 1 THEN
+    SELECT c.relowner INTO v_dono_oid FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relname = 'mural_vagas';
   END IF;
   SELECT coalesce(array_agg(c.relname::text ORDER BY c.relname), ARRAY[]::text[]) INTO v_force_tabs
-    FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r' AND c.relforcerowsecurity
+    FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relforcerowsecurity
      AND c.relname IN ('mural_vagas', 'mural_adesivos', 'mural_referencias', 'mural_referencias_arranjo', 'mural_aparencia', 'mural_pedidos_troca');
   IF cardinality(v_force_tabs) > 0 THEN v_donos_falhas := v_donos_falhas || ('FORCE_RLS_ligado:' || array_to_string(v_force_tabs, ',')); END IF;
+  -- toda função DEFINER de `public` cujo corpo cita as 6 tabelas e a função de cada gatilho do pedido (o mesmo `WHERE` da guarda); `v_dono_oid` só existe se as 6 tabelas têm 1 dono só
+  -- (senão a falha acima já é PARE e não há "dono das tabelas" contra o qual comparar)
+  SELECT coalesce(array_agg(DISTINCT pg_get_userbyid(p.proowner)::text), ARRAY[]::text[]),
+         coalesce(array_agg(DISTINCT p.oid::regprocedure::text ORDER BY p.oid::regprocedure::text) FILTER (WHERE p.proowner <> v_dono_oid), ARRAY[]::text[])
+    INTO v_dono_fn, v_fn_dono_outro
+    FROM pg_proc p
+   WHERE p.prosecdef
+     AND ((p.pronamespace = 'public'::regnamespace AND p.prosrc ~ 'mural_(vagas|adesivos|referencias|aparencia|pedidos_troca)')
+          OR p.oid IN (SELECT t.tgfoid FROM pg_trigger t WHERE NOT t.tgisinternal
+                        AND t.tgname IN ('trg_mural_pedido_velho', 'trg_mural_pedido_unico', 'trg_mural_pedido_confirma_anterior', 'trg_mural_aparencia_unica', 'trg_mural_referencias_arranjo_unico')));
+  IF cardinality(v_fn_dono_outro) > 0 THEN v_donos_falhas := v_donos_falhas || ('funcao_DEFINER_com_dono_diferente_do_das_tabelas:' || array_to_string(v_fn_dono_outro, ', ')); END IF;
+  -- INFORMATIVO (nunca PARE: a ida aceita): função do Mural sem DEFINER lê as 6 tabelas sujeita à policy nova
   SELECT coalesce(array_agg(p.oid::regprocedure::text ORDER BY p.oid::regprocedure::text), ARRAY[]::text[]) INTO v_nodef_fns
     FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname ~ '^(_|fn_)?mural' AND NOT p.prosecdef;
-  IF cardinality(v_nodef_fns) > 0 THEN v_donos_falhas := v_donos_falhas || ('funcao_do_Mural_sem_DEFINER:' || array_to_string(v_nodef_fns, ',')); END IF;
   RAISE INFO 'RESULTADO donos %', CASE WHEN cardinality(v_donos_falhas) = 0 THEN 'OK' ELSE 'PARE' END;
   RAISE INFO 'RESULTADO donos_falhas %', coalesce(nullif(array_to_string(v_donos_falhas, ';'), ''), 'nenhuma');
   RAISE INFO 'RESULTADO dono_tabelas %', coalesce(nullif(array_to_string(v_dono_tab, ','), ''), 'nenhum');
   RAISE INFO 'RESULTADO dono_funcoes %', coalesce(nullif(array_to_string(v_dono_fn, ','), ''), 'nenhum');
+  RAISE INFO 'RESULTADO funcoes_mural_sem_definer %', coalesce(nullif(array_to_string(v_nodef_fns, ','), ''), 'nenhuma');
 
   -- ════════════════════════════════════════════════════════════════════════════════════════════════════════════
   -- (4) CONTAGENS e atividade (INFORMATIVO: nunca PARE; só `confere_contagem` da ida usa as 5 primeiras)

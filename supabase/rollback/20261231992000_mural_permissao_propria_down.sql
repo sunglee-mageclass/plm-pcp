@@ -6,7 +6,7 @@
 --   de aprovar a troca (quem a tinha volta sem ela: so o admin aprova ate reconceder). O 68o volta a ler so as chaves de antes, e a leitura das 6 tabelas volta a exigir so a loja.
 -- Guarda (nada muda se falhar, `mural_perm_down`): cada um dos 14 wrappers esta no md5 de DEPOIS (o desta migration) OU ja no de ANTES (o do 68o); `mural_vagas_plano` esta no md5 `a4d0f6175038f8cd0f4b64d03c23be3e`;
 --   cada uma das 6 tabelas tem EXATAMENTE a policy `<tabela>_sel` (SELECT, permissiva, para public, sem WITH CHECK) e o `qual` dela e IGUAL ao do 68o OU IGUAL ao da ida (loja E Ver do Mural; igualdade de texto, sem LIKE nem filtro por OR). Wrapper ausente ou em outro texto,
---   policy a mais, ausente, ou de outro texto (inclusive alargado por OR, NOT, IS NOT FALSE) = recusa (P0001). A guarda tambem confere o dono e o FORCE ROW LEVEL SECURITY: as 6 tabelas tem o MESMO dono, nenhuma tem FORCE e toda funcao DEFINER que as le (e a dos gatilhos do pedido) pertence a esse dono; outro estado = recusa. Idempotente: sobre o estado de ANTES nao muda nada (cada wrapper e trocado pelo mesmo texto; a policy que ja esta no `qual` do 68o e pulada, sem ALTER e sem trava).
+--   policy a mais, ausente, ou de outro texto (inclusive alargado por OR, NOT, IS NOT FALSE) = recusa (P0001). Esta guarda NAO confere dono nem FORCE ROW LEVEL SECURITY (so a ida confere): a volta so devolve o texto do 68o, que nao depende do dono, e recusar a volta numa emergencia custaria mais. Idempotente: sobre o estado de ANTES nao muda nada (cada wrapper e trocado pelo mesmo texto; a policy que ja esta no `qual` do 68o e pulada, sem ALTER e sem trava).
 --   Aceita estado misto (so alguns wrappers ou so algumas policies ja desfeitos) e termina o resto.
 -- Pos-condicao: os 14 no md5 de ANTES, a ACL intacta (authenticated executa; anon e PUBLIC nao), `mural_vagas_plano` intacta, e as 6 policies com o `qual` EXATO do 68o (1 policy por tabela, RLS ligada).
 -- Travas: os 14 CREATE OR REPLACE FUNCTION so mexem no catalogo (nenhuma trava de tabela). O ALTER POLICY dispara o hook supautils (policy_grants) = AccessExclusive nas 23 tabelas de auth/storage/realtime
@@ -49,9 +49,6 @@ DECLARE
   n integer;
   v_antes constant text := '(tenant_id = get_user_tenant_id())';
   v_depois constant text := '((tenant_id = get_user_tenant_id()) AND ( SELECT user_can_view(''criacao_mural''::text) AS user_can_view))';
-  v_dono oid;
-  v_dono_t oid;
-  v_forca boolean;
 BEGIN
   IF to_regprocedure('public.mural_vagas_plano(uuid,uuid)') IS NULL
      OR md5(pg_get_functiondef(to_regprocedure('public.mural_vagas_plano(uuid,uuid)'))) IS DISTINCT FROM 'a4d0f6175038f8cd0f4b64d03c23be3e' THEN
@@ -82,7 +79,6 @@ BEGIN
     END IF;
   END LOOP;
   -- as 6 policies de leitura: EXATAMENTE a `<tabela>_sel` (SELECT, permissiva, para public, sem WITH CHECK), com o `qual` IGUAL ao do 68o (so a loja) ou IGUAL ao da ida (a loja E o Ver do Mural); o `qual` e lido sem o `public.` (o texto muda com o search_path).
-  -- Cada tabela tambem: sem FORCE ROW LEVEL SECURITY e com o MESMO dono das outras (a leitura por dentro depende de o dono estar fora da RLS).
   FOR r IN SELECT t.tab FROM (VALUES ('mural_vagas'), ('mural_adesivos'), ('mural_referencias'), ('mural_referencias_arranjo'), ('mural_aparencia'), ('mural_pedidos_troca')) AS t(tab) LOOP
     IF to_regclass('public.' || r.tab) IS NULL THEN
       RAISE EXCEPTION 'mural_perm_down: tabela public.% ausente - a ida do Mural nao esta aplicada (nada foi mudado)', r.tab USING ERRCODE = 'P0001';
@@ -99,26 +95,7 @@ BEGIN
     IF v IS NULL OR v NOT IN (v_antes, v_depois) THEN
       RAISE EXCEPTION 'mural_perm_down: policy % com texto ou formato inesperado (qual %) - outra frente mexeu; confira (nada foi mudado)', r.tab || '_sel', coalesce(v, '(comando, papeis ou WITH CHECK diferentes)') USING ERRCODE = 'P0001';
     END IF;
-    SELECT c.relowner, c.relforcerowsecurity INTO v_dono_t, v_forca FROM pg_class c WHERE c.oid = to_regclass('public.' || r.tab);
-    IF v_forca THEN
-      RAISE EXCEPTION 'mural_perm_down: FORCE ROW LEVEL SECURITY ligado em public.% - o dono das funcoes DEFINER fica sujeito a RLS; confira (nada foi mudado)', r.tab USING ERRCODE = 'P0001';
-    END IF;
-    IF v_dono IS NULL THEN
-      v_dono := v_dono_t;
-    ELSIF v_dono_t <> v_dono THEN
-      RAISE EXCEPTION 'mural_perm_down: as 6 tabelas do Mural tem donos diferentes (public.% e de %, as anteriores de %) - a leitura por dentro depende de um dono so, fora da RLS; confira (nada foi mudado)', r.tab, v_dono_t::regrole, v_dono::regrole USING ERRCODE = 'P0001';
-    END IF;
   END LOOP;
-  -- toda funcao DEFINER que le as 6 tabelas (pelo nome no corpo) e a funcao dos gatilhos do pedido tem o dono das tabelas
-  SELECT string_agg(DISTINCT p.oid::regprocedure::text, ', ' ORDER BY p.oid::regprocedure::text) INTO v
-    FROM pg_proc p
-   WHERE p.prosecdef AND p.proowner <> v_dono
-     AND ((p.pronamespace = 'public'::regnamespace AND p.prosrc ~ 'mural_(vagas|adesivos|referencias|aparencia|pedidos_troca)')
-          OR p.oid IN (SELECT t.tgfoid FROM pg_trigger t WHERE NOT t.tgisinternal
-                        AND t.tgname IN ('trg_mural_pedido_velho', 'trg_mural_pedido_unico', 'trg_mural_pedido_confirma_anterior', 'trg_mural_aparencia_unica', 'trg_mural_referencias_arranjo_unico')));
-  IF v IS NOT NULL THEN
-    RAISE EXCEPTION 'mural_perm_down: funcao DEFINER com dono diferente do das 6 tabelas do Mural (%) - confira (nada foi mudado)', v USING ERRCODE = 'P0001';
-  END IF;
 END
 $guarda$;
 

@@ -69,7 +69,7 @@ if [ "$(resultado "$NORM" dep)" != "OK" ]; then
   pare "faltam dependências da permissão do Mural no banco (faltam: $(resultado "$NORM" dep_faltam)). Nada foi aplicado."
 fi
 if [ "$(resultado "$NORM" donos)" != "OK" ]; then
-  pare "dono das tabelas/funções do Mural ou FORCE ROW LEVEL SECURITY fora do esperado ($(resultado "$NORM" donos_falhas); dono das tabelas=$(resultado "$NORM" dono_tabelas), das funções=$(resultado "$NORM" dono_funcoes)). Com isso a policy nova poderia barrar as próprias funções do Mural. Nada foi aplicado — avise o coordenador."
+  pare "dono das tabelas do Mural, de uma função DEFINER que as lê (ou das funções dos gatilhos do pedido) ou FORCE ROW LEVEL SECURITY fora do esperado ($(resultado "$NORM" donos_falhas); dono das tabelas=$(resultado "$NORM" dono_tabelas), dono(s) dessas funções=$(resultado "$NORM" dono_funcoes)). É a mesma conferência da guarda da ida: a ida RECUSARIA. Com isso a policy nova poderia barrar as próprias funções que leem o Mural. Nada foi aplicado — avise o coordenador."
 fi
 if [ "$SIT" = "INESPERADO" ] || [ "$(resultado "$NORM" ordem)" != "OK" ]; then
   echo "Linhas fora do esperado:"
@@ -91,7 +91,7 @@ estado_txt() {
 echo "RESUMO DO PASSO 0:"
 echo "  OK    deploy anterior (68º, o Mural): as 22 funções do Mural que esta migration NÃO troca estão no texto do 68º, os objetos das 940000..990000 existem, Auditoria 4d0254b7/af1eb242, chave 690000 LIGADA."
 echo "  OK    dependências: user_can_view, _seg_exige_pagina, _exige_modulos e as 6 tabelas do Mural existem."
-echo "  OK    donos: tabelas e funções do Mural têm o mesmo dono ($(n dono_tabelas)) e nenhuma tabela tem FORCE ROW LEVEL SECURITY."
+echo "  OK    donos (a mesma conferência da guarda da ida): as 6 tabelas do Mural têm o mesmo dono ($(n dono_tabelas)), toda função DEFINER que as lê e a dos gatilhos do pedido são desse dono, e nenhuma tabela tem FORCE ROW LEVEL SECURITY."
 echo "  OK    situação da permissão própria: $SIT   (wrappers antes=$(n wrappers_antes)/depois=$(n wrappers_depois) de 14; policies antes=$(n policies_antes)/depois=$(n policies_depois) de 6; tabelas mural_*=$(n mural_tabelas), no Realtime=$(n mural_realtime))."
 for k in $CHAVES_IDA; do echo "  OK    $(nome_mig "$k"): $(estado_txt "$(n "m$k")")"; done
 echo "  OK    dados hoje: $(n lojas) loja(s), $(n modelos) modelo(s), $(n colecoes) coleção(ões), $(n subcolecoes) subcoleção(ões), $(n audit_log) registro(s) na audit_log, $(n mural_linhas) linha(s) nas 6 tabelas do Mural."
@@ -112,7 +112,7 @@ fi
 
 CONS="$(n consultas_ativas)"; LONG="$(n transacoes_longas)"; A15="$(n auditoria_15min)"; A1H="$(n auditoria_1h)"
 if ge1 "$LONG" || ge1 "$A15"; then
-  echo "  AVISO HORÁRIO NÃO PARECE CALMO: $CONS ativa(s), $LONG longa(s) (>1 min), $(n conexoes_abertas) conexões, $A15 auditoria(s) em 15 min ($A1H em 1 h). A ida segura uma trava forte em cerca de 29 tabelas por MENOS DE 1 SEGUNDO (login, envio de arquivo e atualização ao vivo congelam nesse instante): prefira horário calmo."
+  echo "  AVISO HORÁRIO NÃO PARECE CALMO: $CONS ativa(s), $LONG longa(s) (>1 min), $(n conexoes_abertas) conexões, $A15 auditoria(s) em 15 min ($A1H em 1 h). A ida segura uma trava FORTE em cerca de 29 tabelas (23 de login/arquivos/atualização ao vivo + as 6 do Mural): normalmente MENOS DE 1 SEGUNDO, sem disputa (login, envio de arquivo e atualização ao vivo congelam nesse instante); com disputa, até 1 s por trava pedida, e a ida desiste sozinha sem mudar nada: prefira horário calmo."
 else
   echo "  OK    horário calmo: $CONS ativa(s), $LONG longa(s), $(n conexoes_abertas) conexões, $A15 auditoria(s) em 15 min."
 fi

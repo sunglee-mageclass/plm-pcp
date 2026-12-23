@@ -85,7 +85,7 @@ desc_mig() {
 # A trava é a medida da Tarefa 3 (cabeçalho da migration, bloco TRAVAS; já com o LOCK TABLE das tabelas do Mural antes das policies): reconferir este texto contra o cabeçalho FINAL da 992000 antes do repin final.
 trava_mig() {
   case "$1" in
-    992000) echo "HORÁRIO CALMO — as 14 funções só mexem no catálogo; as 6 regras de leitura (ALTER POLICY) seguram uma trava FORTE em cerca de 29 tabelas (23 de login/arquivos/atualização ao vivo + as 6 do Mural) por MENOS DE 1 SEGUNDO (sem disputa): login, envio de arquivo e atualização ao vivo congelam nesse instante. A migration pede ANTES as 6 tabelas do Mural (espera até 1 s) para desistir sem ter prendido o login; lock_timeout 1,5 s; 55P03/40P01 = NADA mudou, o kit repete (até 3×)" ;;
+    992000) echo "HORÁRIO CALMO — as 14 funções só mexem no catálogo; as 6 regras de leitura (ALTER POLICY) seguram uma trava FORTE em cerca de 29 tabelas (23 de login/arquivos/atualização ao vivo + as 6 do Mural) até o fim da transação: normalmente MENOS DE 1 SEGUNDO (sem disputa); com disputa, até 1 s por trava pedida (teto de 30 s); login, envio de arquivo e atualização ao vivo congelam nesse instante. ANTES do 1º ALTER a migration pede (LOCK TABLE, lock_timeout de 1 s) as tabelas do Mural que ainda têm policy a trocar, para desistir sem ter prendido o login; o arquivo roda com lock_timeout de 1,5 s; 55P03/40P01 = NADA mudou, o kit repete (até 3×)" ;;
     *) die "trava_mig: chave desconhecida $1" ;;
   esac
 }
