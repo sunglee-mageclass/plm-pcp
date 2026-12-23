@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
-// Mural — Task 12R3: o Mural NÃO existe no celular (decisão do dono, 22/dez: "não deve existir a tela do mural em celular"). Rodada 1: o corte é pelo APARELHO, não pela largura da janela: celular = o MENOR lado da tela física
-// (`screen.width` e `screen.height`) abaixo de 600 px (`useEhCelular`). Assim o celular DEITADO continua bloqueado, o tablet pequeno em retrato (744 px) abre e a janela estreita de um computador abre. Aqui o `screen` e o `matchMedia` são de mentira,
-// separados: o `matchMedia` responde pela largura da JANELA (é o que o `useIsMobile` das outras telas lê) e o `screen` pelo aparelho; o Mural só olha o `screen`.
+// Mural — Task 12R3: o Mural NÃO existe no celular (decisão do dono, 22/dez: "não deve existir a tela do mural em celular"). O corte é pelo APARELHO, não pela largura da janela. Rodada 1: o MENOR lado da tela física (`screen.width` e `screen.height`)
+// abaixo de 600 px. Correção 2: só a tela não basta (no Chrome/Edge o `screen` cai com o zoom e com a escala do sistema: notebook 1366×768 a 150 % vira 911×512), então celular = ponteiro de toque (`pointer: coarse`) E sem hover (`hover: none`) E menor lado < 600
+// (`useEhCelular`). O computador (mouse/trackpad) nunca é bloqueado; o celular em pé ou deitado continua; o tablet (menor lado ≥ 600) abre. Aqui o `screen` e o `matchMedia` são de mentira: o `matchMedia` responde pela largura da JANELA
+// (é o que o `useIsMobile` das outras telas lê) e pelo ponteiro/hover do aparelho; o `screen` pelo tamanho físico. O Mural não olha a largura da janela.
 //  · a rota mostra só o aviso "O Mural só abre no computador ou no tablet." com o Voltar para Estilo & Engenharia, e NADA do Mural é montado nem consultado (nenhum dos 4 hooks de leitura roda);
 //  · o item "Mural" sai do menu lateral (a barra DE VERDADE, montada) e do hub do setor; o tablet e o computador abrem o Mural normalmente.
 // Molde: `mural-etapas-pagina.test.ts` (happy-dom, `createElement`, sem testing-library).
@@ -28,6 +29,10 @@ const m = vi.hoisted(() => ({
   janela: 1280,
   /** A tela do APARELHO de mentira (px CSS): é o que o `screen` responde. */
   tela: { width: 1920, height: 1080 },
+  /** O aparelho de mentira é de TOQUE? `true` = o `matchMedia` diz `pointer: coarse` + `hover: none` (celular, tablet); `false` = `pointer: fine` + `hover: hover` (mouse/trackpad). */
+  toque: false,
+  /** `true` = o navegador de mentira NÃO tem `matchMedia` (a função some do `window`). */
+  semMatchMedia: false,
   /** O caminho atual do roteador de mentira. */
   caminho: "/criacao/planejamento",
 }));
@@ -80,7 +85,7 @@ const { MuralPage } = await import("@/components/mural/MuralPage");
 const { SectionHub } = await import("@/components/SectionHub");
 const { AppSidebar } = await import("@/components/app-sidebar");
 const { SidebarProvider } = await import("@/components/ui/sidebar");
-const { ehCelularPelaTela, useEhCelular, CELULAR_LADO_MENOR_PX } = await import("@/hooks/useEhCelular");
+const { ehCelularPelaTela, ehCelularPeloAparelho, useEhCelular, CELULAR_LADO_MENOR_PX } = await import("@/hooks/useEhCelular");
 const { ReadOnlyScope } = await import("@/components/RequirePermission");
 
 const COL1: MuralColecao = { chave: "id:c1", id: "c1", nome: "FALL 27", tipo: "poder_venda", semanasSoltas: [], datasSoltas: {}, anoMesCadastro: null };
@@ -93,11 +98,18 @@ const card = (): MuralCard => ({
 const AVISO = "O Mural só abre no computador ou no tablet.";
 const LOJA = { status_kanban: ["Em Modelagem", "Corte de Piloto I", "Aprovado"], etapas_pl_kanban: ["Corte", "Costura"] };
 
-/** A janela de mentira: `matchMedia("(max-width: Npx)")` responde pela largura da JANELA de agora (o `useIsMobile` de verdade pergunta por `max-width: 767px`). */
+/** O navegador de mentira: `matchMedia("(max-width: Npx)")` responde pela largura da JANELA de agora (o `useIsMobile` de verdade pergunta por `max-width: 767px`); `(pointer: …)` e `(hover: …)` respondem pelo aparelho (`m.toque`). Com `m.semMatchMedia` a função não existe. */
 function instalarMatchMedia() {
+  if (m.semMatchMedia) { delete (window as any).matchMedia; return; }
   (window as any).matchMedia = (q: string) => {
     const max = /max-width:\s*(\d+)px/.exec(q);
-    return { media: q, matches: max ? m.janela <= Number(max[1]) : false, onchange: null, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false } as unknown as MediaQueryList;
+    const ponteiro = /pointer:\s*(\w+)/.exec(q);
+    const hover = /hover:\s*(\w+)/.exec(q);
+    const matches = max ? m.janela <= Number(max[1])
+      : ponteiro ? ponteiro[1] === (m.toque ? "coarse" : "fine")
+      : hover ? hover[1] === (m.toque ? "none" : "hover")
+      : false;
+    return { media: q, matches, onchange: null, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false } as unknown as MediaQueryList;
   };
 }
 /** O aparelho de mentira: `window.screen` responde `m.tela` (lido a cada desenho, como o hook faz). */
@@ -105,14 +117,18 @@ const telaOriginal = Object.getOwnPropertyDescriptor(window, "screen");
 function instalarTela() {
   Object.defineProperty(window, "screen", { configurable: true, get: () => m.tela });
 }
-/** O aparelho de agora: a tela física e a largura da janela (independentes, de propósito). */
-function aparelho(tela: { width: number; height: number }, janela: number = tela.width) { m.tela = tela; m.janela = janela; }
-const CELULAR = { width: 390, height: 844 };              // retrato
-const CELULAR_DEITADO = { width: 844, height: 390 };      // a janela passa de 768 px, a tela física não
-const CELULAR_PEQUENO = { width: 360, height: 640 };
-const TABLET_PEQUENO = { width: 744, height: 1133 };      // iPad mini em retrato: a janela (744) é < 768 e mesmo assim abre
-const TABLET_DEITADO = { width: 1133, height: 744 };
-const COMPUTADOR = { width: 1920, height: 1080 };
+/** O aparelho de agora: a tela física, a largura da janela (independentes, de propósito) e se é de toque (`toque`, `false` = mouse/trackpad se não vier). */
+type Aparelho = { width: number; height: number; toque?: boolean };
+function aparelho(a: Aparelho, janela: number = a.width) { m.tela = { width: a.width, height: a.height }; m.toque = a.toque ?? false; m.janela = janela; instalarMatchMedia(); }
+const CELULAR: Aparelho = { width: 390, height: 844, toque: true };              // retrato
+const CELULAR_DEITADO: Aparelho = { width: 844, height: 390, toque: true };      // a janela passa de 768 px, a tela física não
+const CELULAR_PEQUENO: Aparelho = { width: 360, height: 640, toque: true };
+const TABLET_PEQUENO: Aparelho = { width: 744, height: 1133, toque: true };      // iPad mini em retrato: a janela (744) é < 768 e mesmo assim abre
+const TABLET_DEITADO: Aparelho = { width: 1133, height: 744, toque: true };
+const TABLET: Aparelho = { width: 768, height: 1024, toque: true };
+const COMPUTADOR: Aparelho = { width: 1920, height: 1080 };
+/** Notebook 1366×768 com escala de 150 % no sistema: o Chrome/Edge conta `screen` em px CSS, então vira 911×512 (menor lado < 600) — mas o ponteiro é fino e há hover. */
+const NOTEBOOK_COM_ESCALA: Aparelho = { width: 911, height: 512 };
 
 let root: Root | null = null;
 let container: HTMLElement | null = null;
@@ -129,7 +145,7 @@ const total = () => m.chamadas.dados.mock.calls.length + m.chamadas.colecoes.moc
 
 beforeEach(() => {
   (globalThis as any).IntersectionObserver = IOFalso;
-  instalarMatchMedia();
+  m.semMatchMedia = false;
   instalarTela();
   aparelho(COMPUTADOR, 1280);
   m.caminho = "/criacao/planejamento";
@@ -190,18 +206,18 @@ describe("Mural — a página no celular (Task 12R3)", () => {
     expect(total()).toBe(0);
   });
 
-  it("o limite é o menor lado da TELA do aparelho: 599 px é celular (aviso); 600 px abre o Mural, nos dois sentidos da tela", () => {
+  it("o limite é o menor lado da TELA do aparelho (de toque e sem hover): 599 px é celular (aviso); 600 px abre o Mural, nos dois sentidos da tela", () => {
     expect(CELULAR_LADO_MENOR_PX).toBe(600);
-    aparelho({ width: 599, height: 1200 });
+    aparelho({ width: 599, height: 1200, toque: true });
     pagina();
     expect(container!.textContent).toContain(AVISO);
     expect(quadro()).toBeNull();
     act(() => { root!.unmount(); }); container!.remove();
-    aparelho({ width: 1200, height: 599 });   // deitado: o menor lado é o mesmo
+    aparelho({ width: 1200, height: 599, toque: true });   // deitado: o menor lado é o mesmo
     pagina();
     expect(container!.textContent).toContain(AVISO);
     act(() => { root!.unmount(); }); container!.remove();
-    aparelho({ width: 600, height: 1200 });
+    aparelho({ width: 600, height: 1200, toque: true });
     pagina();
     expect(container!.textContent).not.toContain(AVISO);
     expect(quadro()).not.toBeNull();
@@ -215,6 +231,57 @@ describe("Mural — a página no celular (Task 12R3)", () => {
     expect(total()).toBeGreaterThan(0);
     act(() => { root!.unmount(); }); container!.remove();
     aparelho(TABLET_DEITADO);
+    pagina();
+    expect(container!.textContent).not.toContain(AVISO);
+    expect(quadro()).not.toBeNull();
+  });
+
+  it("NOTEBOOK com escala do sistema (tela 911 × 512 por causa dos 150 %; ponteiro fino, com hover) NÃO é celular: o Mural monta, sem aviso, e as 4 leituras rodam", () => {
+    aparelho(NOTEBOOK_COM_ESCALA, 1280);
+    pagina();
+    expect(container!.textContent).not.toContain(AVISO);
+    expect(container!.querySelector('[data-testid="mural-so-computador"]')).toBeNull();
+    expect(quadro()).not.toBeNull();
+    expect(m.chamadas.dados).toHaveBeenCalled();
+    expect(m.chamadas.colecoes).toHaveBeenCalled();
+    expect(m.chamadas.etapas).toHaveBeenCalled();
+    expect(m.chamadas.pedidos).toHaveBeenCalled();
+  });
+
+  it("o computador nunca é bloqueado, em qualquer zoom: menor lado 300 e 599 com mouse/trackpad abrem; só o toque sem hover bloqueia", () => {
+    for (const tela of [{ width: 533, height: 300 }, { width: 960, height: 540 }, { width: 599, height: 599 }]) {
+      aparelho(tela, 1000);
+      pagina();
+      expect(container!.textContent, JSON.stringify(tela)).not.toContain(AVISO);
+      expect(quadro(), JSON.stringify(tela)).not.toBeNull();
+      act(() => { root!.unmount(); }); container!.remove();
+    }
+    aparelho({ width: 599, height: 599, toque: true });
+    pagina();
+    expect(container!.textContent).toContain(AVISO);
+  });
+
+  it("o TABLET (768 × 1024, toque, sem hover) abre o Mural: o menor lado é 768 (≥ 600)", () => {
+    aparelho(TABLET);
+    pagina();
+    expect(container!.textContent).not.toContain(AVISO);
+    expect(quadro()).not.toBeNull();
+    expect(total()).toBeGreaterThan(0);
+  });
+
+  it("SEM `matchMedia` (navegador sem a função): nunca é celular — o Mural monta mesmo com a tela pequena (390 × 844)", () => {
+    m.semMatchMedia = true;
+    aparelho(CELULAR);
+    expect((window as any).matchMedia).toBeUndefined();
+    pagina();
+    expect(container!.textContent).not.toContain(AVISO);
+    expect(quadro()).not.toBeNull();
+    expect(total()).toBeGreaterThan(0);
+  });
+
+  it("`matchMedia` que LANÇA erro também vale como 'não é celular' (o Mural monta)", () => {
+    aparelho(CELULAR);
+    (window as any).matchMedia = () => { throw new Error("falhou"); };
     pagina();
     expect(container!.textContent).not.toContain(AVISO);
     expect(quadro()).not.toBeNull();
@@ -264,14 +331,42 @@ describe("Mural — o hook `useEhCelular` (Task 12R3, rodada 1)", () => {
     expect(ehCelularPelaTela({ width: "390", height: "844" })).toBe(false);
   });
 
-  it("o hook lê o `screen` do aparelho a cada desenho e ignora o `matchMedia`", () => {
+  it("`ehCelularPeloAparelho`: só é celular quando toque E sem hover E menor lado < 600; qualquer um faltando, ou sem `matchMedia`, NÃO é", () => {
+    const mm = (ponteiro: "coarse" | "fine", hover: "none" | "hover") => (q: string) => ({ matches: q === `(pointer: ${ponteiro})` || q === `(hover: ${hover})` });
+    const pequena = { width: 390, height: 844 }, grande = { width: 768, height: 1024 };
+    expect(ehCelularPeloAparelho(pequena, mm("coarse", "none"))).toBe(true);
+    expect(ehCelularPeloAparelho({ width: 844, height: 390 }, mm("coarse", "none"))).toBe(true);
+    expect(ehCelularPeloAparelho(grande, mm("coarse", "none"))).toBe(false);                   // tablet
+    expect(ehCelularPeloAparelho({ width: 911, height: 512 }, mm("fine", "hover"))).toBe(false); // notebook com escala
+    expect(ehCelularPeloAparelho(pequena, mm("fine", "none"))).toBe(false);                    // ponteiro fino
+    expect(ehCelularPeloAparelho(pequena, mm("coarse", "hover"))).toBe(false);                 // tem hover
+    expect(ehCelularPeloAparelho(pequena, undefined)).toBe(false);
+    expect(ehCelularPeloAparelho(pequena, null)).toBe(false);
+    expect(ehCelularPeloAparelho(pequena, () => { throw new Error("x"); })).toBe(false);
+    expect(ehCelularPeloAparelho(pequena, () => null)).toBe(false);
+    expect(ehCelularPeloAparelho(pequena, () => ({ matches: "true" }))).toBe(false);           // só `true` de verdade vale
+    expect(ehCelularPeloAparelho(null, mm("coarse", "none"))).toBe(false);
+    expect(ehCelularPeloAparelho({ width: 0, height: 0 }, mm("coarse", "none"))).toBe(false);
+  });
+
+  it("o hook lê ponteiro, hover e `screen` do aparelho a cada desenho e ignora a largura da janela", () => {
     const Sonda = () => createElement("span", { "data-celular": String(useEhCelular()) });
     const lido = () => container!.querySelector("span")!.getAttribute("data-celular");
-    aparelho(CELULAR, 1920);
-    desenhar(createElement(Sonda));
-    expect(lido()).toBe("true");
-    act(() => { root!.unmount(); }); container!.remove();
-    aparelho(COMPUTADOR, 320);
+    const casos: Array<[Aparelho, number, string]> = [
+      [CELULAR, 1920, "true"],                 // janela larga (site para computador) não libera o celular
+      [COMPUTADOR, 320, "false"],              // janela estreita não bloqueia o computador
+      [NOTEBOOK_COM_ESCALA, 911, "false"],     // escala do sistema: menor lado 512, mas mouse
+      [CELULAR_DEITADO, 844, "true"],
+      [TABLET, 768, "false"],
+    ];
+    for (const [a, janela, esperado] of casos) {
+      aparelho(a, janela);
+      desenhar(createElement(Sonda));
+      expect(lido(), JSON.stringify(a)).toBe(esperado);
+      act(() => { root!.unmount(); }); container!.remove();
+    }
+    m.semMatchMedia = true;
+    aparelho(CELULAR);
     desenhar(createElement(Sonda));
     expect(lido()).toBe("false");
   });
@@ -290,7 +385,7 @@ describe("Mural — o item do menu e do hub no celular (Task 12R3)", () => {
 
   const hrefs = () => Array.from(container!.querySelectorAll("a")).map((a) => a.getAttribute("href"));
 
-  it("o hub de Estilo & Engenharia mostra o cartão do Mural no computador e NÃO o mostra no celular, nem no celular deitado (os outros cartões ficam); no tablet pequeno em retrato ele aparece", () => {
+  it("o hub de Estilo & Engenharia mostra o cartão do Mural no computador e NÃO o mostra no celular, nem no celular deitado (os outros cartões ficam); no tablet pequeno em retrato e no notebook com escala do sistema (911 × 512) ele aparece", () => {
     desenhar(createElement(SectionHub, { module: "criacao" }));
     expect(hrefs()).toContain("/criacao/mural");
     const outros = hrefs().filter((h) => h !== "/criacao/mural");
@@ -302,15 +397,17 @@ describe("Mural — o item do menu e do hub no celular (Task 12R3)", () => {
       expect(hrefs(), JSON.stringify(tela)).not.toContain("/criacao/mural");
       expect(hrefs()).toEqual(outros);
     }
-    act(() => { root!.unmount(); }); container!.remove();
-    aparelho(TABLET_PEQUENO);
-    desenhar(createElement(SectionHub, { module: "criacao" }));
-    expect(hrefs()).toContain("/criacao/mural");
+    for (const a of [TABLET_PEQUENO, NOTEBOOK_COM_ESCALA]) {
+      act(() => { root!.unmount(); }); container!.remove();
+      aparelho(a);
+      desenhar(createElement(SectionHub, { module: "criacao" }));
+      expect(hrefs(), JSON.stringify(a)).toContain("/criacao/mural");
+    }
   });
 
   const menu = () => createElement(SidebarProvider, null, createElement(AppSidebar));
 
-  it("o MENU LATERAL de verdade (a barra montada, com o módulo Estilo & Engenharia aberto) mostra o Mural no computador e NÃO o mostra no celular, nem no celular deitado; no tablet pequeno em retrato ele aparece", () => {
+  it("o MENU LATERAL de verdade (a barra montada, com o módulo Estilo & Engenharia aberto) mostra o Mural no computador e NÃO o mostra no celular, nem no celular deitado; no tablet pequeno em retrato e no notebook com escala do sistema (911 × 512) ele aparece", () => {
     desenhar(menu());
     // sem isto o teste passaria vazio: o item do Mural só existe se a barra montou o módulo aberto, e o resto do menu está lá
     expect(hrefs()).toContain("/home");
@@ -325,9 +422,11 @@ describe("Mural — o item do menu e do hub no celular (Task 12R3)", () => {
       expect(hrefs(), JSON.stringify(tela)).not.toContain("/criacao/mural");
       expect(hrefs()).toEqual(outros);
     }
-    act(() => { root!.unmount(); }); container!.remove();
-    aparelho(TABLET_PEQUENO, 1280);
-    desenhar(menu());
-    expect(hrefs()).toContain("/criacao/mural");
+    for (const a of [TABLET_PEQUENO, NOTEBOOK_COM_ESCALA]) {
+      act(() => { root!.unmount(); }); container!.remove();
+      aparelho(a, 1280);
+      desenhar(menu());
+      expect(hrefs(), JSON.stringify(a)).toContain("/criacao/mural");
+    }
   });
 });

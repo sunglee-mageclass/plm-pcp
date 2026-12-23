@@ -20,7 +20,7 @@ import { LojaErroAviso } from "@/components/shared/LojaErroAviso";
  */
 export function SectionHub({ module, subtitle }: { module: string; subtitle?: string }) {
   const { isAdmin, isSuperAdmin, isTenantAdmin, canView } = useAuth();
-  const celular = useEhCelular(); // menor lado da tela do aparelho < 600 px: o Mural não abre no celular (`LINKS_EXTRAS`, `soComputador`)
+  const celular = useEhCelular(); // celular = toque + sem hover + menor lado da tela < 600 px: o Mural não abre no celular (`LINKS_EXTRAS`, `soComputador`)
   const { isStockOnly, isModuleEnabled, isLoading, erro, tentando, tentarDeNovo } = useTenantModules();
   const tabLabels = useTabLabels();
   const badges = useSidebarBadges();

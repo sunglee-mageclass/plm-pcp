@@ -107,7 +107,7 @@ export type LinkExtra = {
   url: string;
   pageKey: string;
   icon: LucideIcon;
-  /** Só abre no computador e no tablet (o menor lado da tela do aparelho ≥ 600 px, `useEhCelular`): no celular o link some do menu e do hub (decisão do dono, 22/dez: o Mural não existe no celular). */
+  /** Só abre no computador e no tablet (não é celular: `useEhCelular` = toque + sem hover + menor lado da tela < 600 px): no celular o link some do menu e do hub (decisão do dono, 22/dez: o Mural não existe no celular). */
   soComputador?: boolean;
 };
 
@@ -116,7 +116,7 @@ export const LINKS_EXTRAS: LinkExtra[] = [
 ];
 
 /**
- * Links extras do módulo que o usuário pode ver. `pode` é a MESMA regra de visibilidade que quem chama já usa para as páginas do catálogo. `celular` (`useEhCelular()`: o menor lado da tela do aparelho < 600 px, não a largura da janela): os links `soComputador` (o Mural)
+ * Links extras do módulo que o usuário pode ver. `pode` é a MESMA regra de visibilidade que quem chama já usa para as páginas do catálogo. `celular` (`useEhCelular()`: toque + sem hover + menor lado da tela < 600 px, não a largura da janela): os links `soComputador` (o Mural)
  * ficam de fora. Sem o 3º argumento vale o computador.
  */
 export function linksExtrasVisiveis(modulo: string, pode: (pageKey: string) => boolean, celular: boolean = false): LinkExtra[] {

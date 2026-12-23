@@ -80,7 +80,7 @@ const MANUAL_VISIVEL = true;
 
 export function AppSidebar() {
   const { state, setOpenMobile } = useSidebar();
-  const celular = useEhCelular(); // menor lado da tela do aparelho < 600 px: o Mural não abre no celular (`LINKS_EXTRAS`, `soComputador`)
+  const celular = useEhCelular(); // celular = toque + sem hover + menor lado da tela < 600 px: o Mural não abre no celular (`LINKS_EXTRAS`, `soComputador`)
   const collapsed = state === "collapsed";
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   // No mobile, ao navegar (clicar num item), esconde a sidebar automaticamente.
