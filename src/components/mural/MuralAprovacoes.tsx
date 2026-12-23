@@ -1,7 +1,8 @@
 // Mural — a aba APROVAÇÕES (Task 16; desenho § 6.4; mockup `Aprovacoes.dc.html`): a lista dos pedidos de troca de lançamento da LOJA INTEIRA (não depende do filtro de coleção do quadro),
 // em 3 listas — Esperando / Aprovados / Recusados —, cada pedido com a foto da peça, REF, "de → para" (a coleção só quando ela muda), quem pediu, quando e o motivo.
-//  · Aprovar e Recusar só aparecem para quem tem a seção "Aprovar troca de lançamento" (`canEdit(CHAVE_APROVAR_TROCA)`; o admin da loja a concede). O servidor confere de novo (`mural_decidir_troca`).
-//    A seção NÃO exige editar a página: o `ReadOnlyScope` do trecho decide pela seção, e não herda a trava de "somente leitura" da página (senão o `Dialog` e o `AlertDialogAction` se desabilitariam).
+//  · Aprovar e Recusar só aparecem para quem tem a opção "Aprovar troca de lançamento" do Mural (`criacao_mural:aprovar_troca_lancamento`, `canEdit(CHAVE_APROVAR_TROCA)`; o admin da loja e o super admin passam em tudo). É uma permissão SEPARADA de
+//    "Mover card para outro lançamento" (quem pede não aprova só por pedir) e não exige editar o Planejamento nem o Desenvolvimento. O servidor confere de novo (`mural_decidir_troca`).
+//    A opção NÃO exige editar a página: o `ReadOnlyScope` do trecho decide pela opção, e não herda a trava de "somente leitura" da página (senão o `Dialog` e o `AlertDialogAction` se desabilitariam).
 //  · Aprovar pede CONFIRMAÇÃO (`ConfirmarAcaoDialog`); Recusar abre um Dialog que EXIGE o motivo (o botão só vale com texto; o servidor também recusa sem motivo).
 //  · Decidir não é esperado até a lista reler (a releitura são várias consultas): o pedido decidido fica com os botões DESABILITADOS até sair da lista (um 2º clique daria `mural_troca_ja_decidida`),
 //    e um `ref` segura o clique duplo no mesmo instante. Se o servidor recusar, a trava solta e o texto em PT-BR vai para o toast (`mensagemErro`).

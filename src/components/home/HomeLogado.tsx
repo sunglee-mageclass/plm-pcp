@@ -16,6 +16,7 @@ import { useTenantBranding } from "@/hooks/useTenantBranding";
 import { useStoreTimezone } from "@/hooks/useStoreTimezone";
 import { todayISOInStoreTZ } from "@/lib/timezone";
 import { PAGES_CATALOG } from "@/lib/permissions-catalog";
+import { moduloTemTelaNoCelular } from "@/lib/nav";
 import { Card } from "@/components/ui/card";
 import { TecelagemAnimacao } from "./TecelagemAnimacao";
 import { LojaErroAviso } from "@/components/shared/LojaErroAviso";
@@ -238,11 +239,11 @@ export function HomeLogado() {
     },
   ].filter(Boolean) as CardAtencao[];
 
-  // Tile de módulo só se o usuário PODE VER alguma página real dele (mesmo filtro do hub —
-  // senão o toque pousa em "Nenhuma tela disponível…"; laudo do hub, jul/2026).
+  // Tile de módulo só se o usuário PODE VER alguma página real dele que ABRE NO CELULAR (mesmo filtro do hub —
+  // senão o toque pousa em "Nenhuma tela disponível…"; laudo do hub, jul/2026). O Mural (`criacao_mural`) não abre no celular: quem só tem ele não ganha o atalho de Estilo & Engenharia.
   const atalhosMobile = MODULOS.filter((m) => (modules as Record<string, boolean>)[m.key]).filter((m) => {
     const mod = PAGES_CATALOG.find((x) => x.basePath === m.path);
-    return !mod || mod.pages.some((p) => !p.soEdicao && podeVer(p.key));
+    return !mod || moduloTemTelaNoCelular(mod, podeVer);
   });
   const atalhosDesktop = PAGINAS.filter(
     (p) => (modules as Record<string, boolean>)[p.mod] && (p.key === null || podeVer(p.key)),

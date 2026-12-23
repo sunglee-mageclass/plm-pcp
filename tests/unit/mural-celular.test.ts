@@ -384,6 +384,11 @@ describe("Mural — o item do menu e do hub no celular (Task 12R3)", () => {
     expect(linksExtrasVisiveis("criacao", sempre).map((l) => l.url)).toEqual(["/criacao/mural"]);
     expect(linksExtrasVisiveis("criacao", () => false, false)).toEqual([]);
     expect(linksExtrasVisiveis("pcp", sempre, true)).toEqual([]);
+    // a visibilidade é a do Ver do MURAL (`criacao_mural`), não a do Planejamento; no celular some mesmo com o Ver
+    const soMural = (k: string) => k === "criacao_mural";
+    expect(linksExtrasVisiveis("criacao", soMural, false).map((l) => l.url)).toEqual(["/criacao/mural"]);
+    expect(linksExtrasVisiveis("criacao", soMural, true)).toEqual([]);
+    expect(linksExtrasVisiveis("criacao", (k) => k === "criacao_planejamento", false)).toEqual([]);
   });
 
   const hrefs = () => Array.from(container!.querySelectorAll("a")).map((a) => a.getAttribute("href"));

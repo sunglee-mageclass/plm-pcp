@@ -6,6 +6,7 @@ import {
   Tags, Users, Building2, Layers, Scissors, Boxes, ShoppingCart, AlertTriangle, Tag, MapPin,
   Hammer, CheckCircle2, Split, Rocket, FileText, Truck, Store, ListChecks, Upload, Plug, Download, LayoutGrid, BookOpen, Table2, Calculator, ScrollText, type LucideIcon,
 } from "lucide-react";
+import type { ModuleDef } from "@/lib/permissions-catalog";
 // PAGE_ICONS de produto_acabado (revenda) usa Package (planejador) e ShoppingCart (OC) —
 // mesmo ícone de OC das demais entradas de compra (paridade visual com OC Tecido/Aviamento).
 
@@ -96,9 +97,9 @@ export const PAGE_ICONS: Record<string, LucideIcon> = {
   producao_lancamentos: Rocket,
 };
 
-// Links extras do menu/hub de um módulo que NÃO são página do catálogo de permissões: não criam chave em PAGE_URLS nem em
-// permissions-catalog. Quem vê é decidido pela permissão de OUTRA página (`pageKey`) — assim o Mural (dez/2026) aparece para
-// quem vê o Planejamento de Produto, sem permissão própria (decisão do dono).
+// Links extras do menu/hub de um módulo que NÃO têm URL em `PAGE_URLS`: a página existe no catálogo de permissões, mas o item do menu e o card do hub vêm daqui. Quem vê é decidido pela
+// permissão da página `pageKey`. O Mural (dez/2026) tem página PRÓPRIA no catálogo (`criacao_mural`, ver `@/lib/mural/permissoes`): quem tem só o Planejamento de Produto NÃO o vê no menu.
+// Por isso o Mural NÃO entra em `PAGE_URLS` (entrando, viraria também sub-item e card automáticos, e o link apareceria duas vezes).
 export type LinkExtra = {
   modulo: string;
   key: string;
@@ -112,8 +113,11 @@ export type LinkExtra = {
 };
 
 export const LINKS_EXTRAS: LinkExtra[] = [
-  { modulo: "criacao", key: "mural", label: "Mural", description: "A coleção como na parede: peças por lançamento e tecido.", url: "/criacao/mural", pageKey: "criacao_planejamento", icon: LayoutGrid, soComputador: true },
+  { modulo: "criacao", key: "mural", label: "Mural", description: "A coleção como na parede: peças por lançamento e tecido.", url: "/criacao/mural", pageKey: "criacao_mural", icon: LayoutGrid, soComputador: true },
 ];
+
+/** As páginas do catálogo cujo ÚNICO destino é um link `soComputador` (hoje `criacao_mural`): não contam como tela para quem está no celular (`moduloTemTelaNoCelular`). */
+export const CHAVES_SO_COMPUTADOR: ReadonlySet<string> = new Set(LINKS_EXTRAS.filter((l) => l.soComputador).map((l) => l.pageKey));
 
 /**
  * Links extras do módulo que o usuário pode ver. `pode` é a MESMA regra de visibilidade que quem chama já usa para as páginas do catálogo. `celular` (`useEhCelular()`: toque + sem hover + menor lado da tela < 600 px, não a largura da janela): os links `soComputador` (o Mural)
@@ -121,6 +125,14 @@ export const LINKS_EXTRAS: LinkExtra[] = [
  */
 export function linksExtrasVisiveis(modulo: string, pode: (pageKey: string) => boolean, celular: boolean = false): LinkExtra[] {
   return LINKS_EXTRAS.filter((l) => l.modulo === modulo && pode(l.pageKey) && !(celular && l.soComputador));
+}
+
+/**
+ * O módulo tem alguma tela que abre no CELULAR para quem pode `podeVer`? Ignora as páginas `soEdicao` (permissão sem tela) e as de `CHAVES_SO_COMPUTADOR` (o Mural): quem só tem o Mural não ganha o atalho de
+ * "Estilo & Engenharia" na Home do celular, que cairia num índice vazio. Usado no filtro `atalhosMobile` de `HomeLogado`.
+ */
+export function moduloTemTelaNoCelular(mod: ModuleDef, podeVer: (pageKey: string) => boolean): boolean {
+  return mod.pages.some((p) => !p.soEdicao && !CHAVES_SO_COMPUTADOR.has(p.key) && podeVer(p.key));
 }
 
 // ── Badges de pendência por PÁGINA (RPC sidebar_badges) — SSOT sidebar + hubs de setor ──

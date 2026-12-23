@@ -11,7 +11,8 @@
 // colar exige editá-lo; editar, mover e excluir é só do autor (ou de quem administra a loja). Qualquer pessoa RECOLHE o adesivo na própria vista (Task 12R2; preferência dela, `mostraTodasAsColecoes` só deixa o Host limpar ids de adesivo excluído quando o quadro mostra todas as coleções).
 // CELULAR (Task 12R3; decisão do dono, 22/dez: "não deve existir a tela do mural em celular"): num CELULAR (`useEhCelular`: ponteiro de toque E sem hover E menor lado da tela abaixo de 600 px; não é a largura da janela nem o zoom, então o celular deitado continua bloqueado, o tablet pequeno em retrato abre e o computador nunca é bloqueado) a rota só mostra o aviso "O Mural só abre no computador ou no tablet." com o Voltar para Estilo & Engenharia;
 // NADA do Mural é montado nem consultado lá (a casca `MuralPage` decide ANTES de qualquer hook do Mural, inclusive o das Aprovações), e o item "Mural" sai do menu e do hub (`LINKS_EXTRAS`, `soComputador`). O tablet e o computador (mesmo com a janela estreita) abrem normal.
-// Sem permissão própria para VER: quem vê o Planejamento de Produto vê o Mural (a rota usa `criacao_planejamento`); pedir a troca exige editá-lo; aprovar/recusar é a seção "Aprovar troca de lançamento".
+// PERMISSÃO PRÓPRIA (23/dez): a página `criacao_mural` (Ver abre o Mural; Editar vale só para o Duplicar da vaga de Repetição) e 6 opções (`src/lib/mural/permissoes.ts`: mover, aprovar, vagas, adesivos, referências, aparência). A rota exige o Ver do Mural
+// (quem só vê o Planejamento de Produto não o abre); `permissoesDoMural` / `useMuralPermissoes` dão a bandeira de cada área. Os trechos acima que falam em "ver/editar o Planejamento" descrevem o modelo anterior: cada área é reescrita ao passar a ler a própria bandeira.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { Monitor } from "lucide-react";
