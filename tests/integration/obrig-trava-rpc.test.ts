@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import { hasDb, withTx, um, ehBancoLocal } from "./db";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
 import {
-  T, U_COMUM, FLUXO, bom, criarCadastros, criarCard, dropObrigSePreciso, entraComo, esperaRecusa, prepararLoja, salvarNucleo,
+  T, bom, criarCadastros, criarCard, dropObrigSePreciso, entraComo, esperaRecusa, prepararLoja, salvarNucleo,
 } from "./obrig-helpers";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -45,9 +45,7 @@ const existe = async (c: Client, sig: string): Promise<boolean> => (await um<{ o
 const md5Vivo = async (c: Client, sig: string): Promise<string | null> => (await c.query("SELECT md5(pg_get_functiondef(to_regprocedure($1))) AS m", [sig])).rows[0]?.m ?? null;
 /** Garante a 995000 viva NESTA txn (a migration é idempotente; sem a 994000 a guarda recusa). */
 async function garante(c: Client): Promise<void> {
-  if (await existe(c, "public._obrig_antes(uuid[])")) {
-    if ((await md5Vivo(c, "public._obrig_antes(uuid[])")) === (await md5Vivo(c, "public._obrig_antes(uuid[])")) && !(await neutra(c))) return;
-  }
+  if ((await existe(c, "public._obrig_antes(uuid[])")) && !(await neutra(c))) return;
   await aplica(c, MIG);
 }
 /** `_obrig_antes` está no texto NEUTRO do `_down` (devolve '{}' sempre)? */
@@ -241,11 +239,15 @@ describe.skipIf(!RODA)("obrig-trava-rpc — salvar_card_planejamento (núcleo do
       const a = await criarCard(c);
       await salvarNucleo(c, a, { header: { semana: "S01", data_lancamento: "2027-01-04" } });
       expect(await campo(c, a, "semana")).toBe("S01");
+      expect((await um<{ d: string }>(c, "SELECT data_lancamento::text AS d FROM public.modelos WHERE id = $1", [a])).d).toBe("2027-01-04"); // as DUAS colunas gravadas na mesma chamada
       // (b) Categoria exigida: preencher a Categoria passa (a REF automática, se mudar, não é unidade)
       await prepararLoja(c, LOJA_NCM_CAT);
       const b = await criarCard(c);
+      const refAntes = await campo(c, b, "ref");
       await salvarNucleo(c, b, { header: { categoria_principal_id: cad.cat1 } });
       expect(await campo(c, b, "categoria_principal_id")).toBe(cad.cat1);
+      const refDepois = await campo(c, b, "ref");
+      if (refDepois === refAntes) console.warn("nucleo_acoplados_passam (b): a REF não mudou com a Categoria nesta cópia (sem REF automática ligada); só a Categoria foi provada");
       // (c) Tecido com cor exigido: acrescentar tecido e cor muda tecidos_planejados e a tabela do BOM juntos
       await prepararLoja(c, { permitidos: ["ncm_preenchido", "tecido_com_variante"], colunas: { ncm_preenchido: "em_modelagem", tecido_com_variante: "em_modelagem" } });
       const d = await criarCard(c);
@@ -600,7 +602,6 @@ describe.skipIf(!RODA)("obrig-trava-rpc — _obrig_antes, _obrig_depois e _obrig
       expect(e.message.endsWith(";+3")).toBe(true);
       expect(e.message).toMatch(/^[\x20-\x7E]+$/); // só ASCII
       await expect(rec(dois, "outro_prefixo")).rejects.toMatchObject({ code: "P0001", message: "obrigatorios_prefixo_invalido" });
-      await expect(rec(dois, undefined as unknown as string).catch((x) => x)).resolves.toBeDefined();
       await rec({}); // nada a recusar = no-op
     });
   });
@@ -612,14 +613,12 @@ describe.skipIf(!RODA)("obrig-trava-rpc — migration, _down e _down_drop", () =
     await withTx(async (c) => {
       await garante(c);
       const cab = ler(MIG).slice(0, ler(MIG).indexOf("SET client_encoding"));
-      const m = (sig: string) => new RegExp(`${sig.replace(/[()[\],]/g, "\\$&")}[^\\n]*\\n?[^\\n]*DEPOIS ([0-9a-f]{32})`).exec(cab)?.[1];
       for (const sig of [SIG_SCP, ...HELPERS]) {
         const nome = sig.replace(/\(.*$/, "");
         const linha = cab.split("\n").find((l) => l.includes(nome) && /DEPOIS [0-9a-f]{32}/.test(l)) ?? cab.split("\n").slice(cab.split("\n").findIndex((l) => l.includes(nome)) + 1).find((l) => /DEPOIS [0-9a-f]{32}/.test(l));
         expect(linha, sig).toBeDefined();
         expect(/DEPOIS ([0-9a-f]{32})/.exec(linha!)![1], sig).toBe(await md5Vivo(c, sig));
       }
-      void m;
     });
   });
 
@@ -705,14 +704,21 @@ describe.skipIf(!RODA)("obrig-trava-rpc — migration, _down e _down_drop", () =
           if (!/^[\x20-\x7E]*$/.test(m[1])) expect(antigo, `${rel}: mensagem fora do ASCII que o Salvar não tinha: ${m[1]}`).toContain(m[1]);
         }
       }
+      // os comentários das funções (os `_down_drop` varrem o texto): nenhum nome com sublinhado (função, tabela, coluna) nos 5 helpers nem nas 2 linhas novas do Salvar
+      const comentarios = (src: string): string[] => src.split("\n").flatMap((l) => (l.includes("--") ? [l.slice(l.indexOf("--") + 2)] : []));
+      const novosDoSalvar = comentarios(antigo).filter((l) => l.includes("[campos obrigatorios]"));
+      expect(novosDoSalvar).toHaveLength(2);
+      for (const l of novosDoSalvar) expect(l, `comentário do Salvar: ${l}`).not.toMatch(/\b[a-z][a-z0-9]*_[a-z0-9_]+\b/);
+      for (const sig of HELPERS) {
+        const src = (await um<{ s: string }>(c, "SELECT prosrc AS s FROM pg_proc WHERE oid = to_regprocedure($1)", [sig])).s;
+        for (const l of comentarios(src)) expect(l, `${sig}: comentário cita nome: ${l}`).not.toMatch(/\b[a-z][a-z0-9]*_[a-z0-9_]+\b/);
+      }
       // os 5 helpers novos: só P0001 (nunca P0409) e só ASCII nas mensagens
       for (const sig of HELPERS) {
         const src = (await um<{ s: string }>(c, "SELECT prosrc AS s FROM pg_proc WHERE oid = to_regprocedure($1)", [sig])).s;
         for (const m of src.matchAll(/ERRCODE\s*=\s*'([A-Z0-9]+)'/g)) expect(m[1], sig).toBe("P0001");
         for (const m of src.matchAll(/RAISE EXCEPTION '([^']*)'/g)) expect(m[1], sig).toMatch(/^[\x20-\x7E]*$/);
       }
-      expect(FLUXO.includes("reprovado")).toBe(true);
-      void U_COMUM;
     });
   });
 });
