@@ -131,7 +131,7 @@ describe("loss-geral T7 — harness lossg: SUCESSORAS (puro, sem banco)", () => 
     expect(lossgSucessoras(() => false, [a, b])).toEqual([]);
     expect(lossgSucessoras((rel) => rel === b.arq.mig, [a, b]).map((s) => s.id)).toEqual(["470000"]);
     expect(lossgSucessoras(() => true, [a, b]).map((s) => s.id)).toEqual(["460000", "470000"]);
-    expect(lossgSucessoras(() => true).map((s) => s.id)).toEqual(["460000", "700000"]); // registro de verdade: a 460000 do corvo (Task 3 da Fase 2) e a 700000 da Explosão (Deploy B, `foraDoGancho`); quem registrar outra atualiza esta linha
+    expect(lossgSucessoras(() => true).map((s) => s.id)).toEqual(["460000", "700000", "993000"]); // registro de verdade: a 460000 do corvo (Task 3 da Fase 2), a 700000 da Explosão (Deploy B, `foraDoGancho`) e a 993000 dos campos obrigatórios (Deploy E, Task 1, `foraDoGancho`; por cima da 460000); quem registrar outra atualiza esta linha
   });
 
   it("`ordemDropLossg` (LIFO): a sucessora sai PRIMEIRO; depois os blocos, do último para o primeiro", () => {
@@ -182,6 +182,24 @@ describe.skipIf(!RODA)("loss-geral T7 — harness lossg: SUCESSORAS dentro da tx
       // um bloco segue "vivo" mesmo com a função no texto da sucessora (cadeia antes → depois); sem a sucessora registrada, não
       expect(await blocoViva(cx, { sentinela: SIG_SCL, MD5: { [SIG_SCL]: { antes: M64("0"), depois: M64("d") } } }, [])).toBe(false);
       expect(await blocoViva(cx, { sentinela: SIG_SCL, MD5: { [SIG_SCL]: { antes: M64("0"), depois: M64("d") } } }, [fakeSuc("460000", SIG_SCL, M64("d"), await md5De(cx, SIG_SCL))])).toBe(true);
+    });
+  });
+
+  it("`aplicaLossg`: sucessora com OUTRA viva por cima (cadeia de 2 sucessoras) não é reaplicada; a de cima só entra se for ela a pendente", async () => {
+    await withTx(async (cx) => {
+      await voltaSucessorasSePreciso(cx); // as reais (460000, 993000...) fora: aqui só as falsas injetadas
+      await aplicaLossg(cx, "450000", []); // os blocos de verdade, até a chave
+      const dep400 = LOSSG_REG["400000"]!.MD5[SIG_SCL].depois;
+      const baixa = fakeSuc("460000", SIG_SCL, dep400, M64("e")); // a de baixo: o DEPOIS dela NÃO é o texto vivo
+      const cima = fakeSuc("470000", SIG_SCL, M64("e"), await md5De(cx, SIG_SCL)); // a de cima (ANTES = DEPOIS da de baixo): o DEPOIS dela É o texto vivo
+      const chamadas: string[] = [];
+      const espia = async (_c: unknown, rel: string) => { chamadas.push(rel); };
+      // a de baixo está viva pela cadeia (a de cima, registrada depois, já está no texto): reaplicá-la faria a guarda da migration recusar
+      await aplicaLossg(cx, "450000", [baixa, cima], espia);
+      expect(chamadas, "nenhuma das duas é reaplicada").toEqual([]);
+      // contraprova: sem a de cima registrada, a de baixo NÃO está viva e entra
+      await aplicaLossg(cx, "450000", [baixa], espia);
+      expect(chamadas).toEqual([baixa.arq.mig]);
     });
   });
 });

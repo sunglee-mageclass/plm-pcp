@@ -5,9 +5,9 @@
  *
  * A 460000 redefine `salvar_config_loja` POR CIMA da 400000 (loss_padrao) e cria 2 colunas em `tenant_config`. Por isso ela é uma SUCESSORA registrada em `LOSSG_SUCESSORAS` (lossg-helpers: dono ÚNICO do
  * md5 ANTES/DEPOIS); este arquivo só lê de lá — nunca o contrário:
- *   • `corvo2Viva(c)`            = `salvar_config_loja` está no md5 DEPOIS da 460000 (o `_down` deixa as colunas: "a coluna existe" NÃO é o sentinela);
+ *   • `corvo2Viva(c)`            = `salvar_config_loja` está no md5 DEPOIS da 460000 OU no de uma sucessora registrada depois dela (a 993000 dos campos obrigatórios; cadeia `md5LossgSucessor`) — o `_down` deixa as colunas: "a coluna existe" NÃO é o sentinela;
  *   • `aplicaCorvo2(c)`          = aplica NESTA txn a 400000 (pelo helper do loss, se ainda não estiver viva) e depois a 460000 (viva = no-op; a guarda `corvo460_fn` recusa texto estranho);
- *   • `voltaCorvo2SePreciso(c)`  = desfaz NESTA txn a 460000 (`_down`) se estiver viva — as colunas FICAM (inertes). LIFO: sempre ANTES de desfazer a 400000;
+ *   • `voltaCorvo2SePreciso(c)`  = desfaz NESTA txn a 460000 (`_down`) se estiver viva — as colunas FICAM (inertes). LIFO: ANTES dela saem as sucessoras registradas depois (a 993000, pelo `_down` dela; `voltaSucessorasDoCorvo2SePreciso`), e sempre ANTES de desfazer a 400000;
  *   • `semColunasCorvo2(c)`       = `voltaCorvo2SePreciso` + o `_down_drop` (com a GUC de confirmação): o estado "antes" SEM as colunas (DDL na txn do teste, só cópia local);
  *   • `md5Corvo2Sucessor(sig, pinado)` = regra da casa `md5…Sucessor`: um pino ANTIGO do md5 de `salvar_config_loja` aceita também o DEPOIS da 400000 e o DEPOIS da 460000.
  * ⚠️ O gancho faz ALTER TABLE em `tenant_config`: AccessExclusive nela até o fim da txn (teste com 2ª conexão em tenant_config, ou que meça os locks do PRÓPRIO apply, leva 55P03/lock a mais SÓ neste
@@ -15,7 +15,7 @@
  */
 import type { Client } from "pg";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
-import { LOSSG_SUCESSORAS, aplicaLossg, md5LossgSucessor } from "./lossg-helpers";
+import { LOSSG_SUCESSORAS, aplicaLossg, lossgSucessoras, md5LossgSucessor } from "./lossg-helpers";
 
 export const SIG_SALVAR_CONFIG_LOJA = "public.salvar_config_loja(uuid,jsonb,jsonb,boolean)";
 export const CORVO2_COLUNAS = ["kanban_transicoes", "revenda_kanban_transicoes"] as const;
@@ -38,9 +38,36 @@ async function zeraTravas(c: Client): Promise<void> {
 export const md5SalvarConfigLoja = async (c: Client): Promise<string | null> =>
   (await c.query("SELECT md5(pg_get_functiondef(to_regprocedure($1))) AS m", [SIG_SALVAR_CONFIG_LOJA])).rows[0]?.m ?? null;
 
-/** A 460000 está viva NESTA txn? (o texto de `salvar_config_loja` é o DEPOIS dela). */
+/**
+ * A 460000 está viva NESTA txn? O texto de `salvar_config_loja` é o DEPOIS dela OU o de uma sucessora registrada por cima (a 993000, dos campos obrigatórios): a cadeia `md5LossgSucessor` a partir do DEPOIS da 460000.
+ * (Sem a cadeia, com a 993000 viva a 460000 passaria por "não viva": `aplicaCorvo2` a reaplicaria e a guarda `corvo460_fn` recusaria; e a volta seria PULADA.)
+ */
 export async function corvo2Viva(c: Client): Promise<boolean> {
+  return md5LossgSucessor(SIG_SALVAR_CONFIG_LOJA, CORVO2_MD5_DEPOIS).includes((await md5SalvarConfigLoja(c)) ?? "");
+}
+
+/** O texto de `salvar_config_loja` é EXATAMENTE o DEPOIS da 460000 (nenhuma sucessora por cima)? */
+export async function corvo2VivaExato(c: Client): Promise<boolean> {
   return (await md5SalvarConfigLoja(c)) === CORVO2_MD5_DEPOIS;
+}
+
+/**
+ * Desfaz NESTA txn, em LIFO, as sucessoras registradas DEPOIS da 460000 que redefinem `salvar_config_loja` e estão vivas (hoje só a 993000, pelo `_down` dela). A `700000` (Explosão) e as de outras funções NÃO saem aqui:
+ * só mexem em outras funções. Ao sair, `salvar_config_loja` volta ao texto EXATO da 460000. No-op sem sucessora viva.
+ */
+export async function voltaSucessorasDoCorvo2SePreciso(c: Client): Promise<void> {
+  const lista = lossgSucessoras();
+  const i = lista.findIndex((s) => s.id === "460000");
+  const depois = i < 0 ? [] : lista.slice(i + 1).filter((s) => s.MD5[SIG_SALVAR_CONFIG_LOJA]);
+  for (const s of depois.reverse()) {
+    if ((await md5SalvarConfigLoja(c)) !== s.MD5[SIG_SALVAR_CONFIG_LOJA].depois) continue; // só o texto DELA (a anterior da cadeia sai no passo seguinte do laço)
+    exigeBancoLocal();
+    try {
+      await aplicarArquivo(c, s.arq.down);
+    } finally {
+      await zeraTravas(c);
+    }
+  }
 }
 
 /** Aplica a 400000 (pelo helper do loss, se preciso) e a 460000 NESTA txn. No-op se a 460000 já está viva. */
@@ -55,9 +82,11 @@ export async function aplicaCorvo2(c: Client): Promise<void> {
   }
 }
 
-/** Desfaz a 460000 NESTA txn se estiver viva (LIFO: antes de qualquer `_down` da 400000). As colunas e o dado FICAM. */
+/** Desfaz a 460000 NESTA txn se estiver viva (LIFO: antes dela, as sucessoras registradas depois; antes de qualquer `_down` da 400000). As colunas e o dado FICAM. */
 export async function voltaCorvo2SePreciso(c: Client): Promise<void> {
   if (!(await corvo2Viva(c))) return;
+  await voltaSucessorasDoCorvo2SePreciso(c);
+  if (!(await corvo2VivaExato(c))) return; // nada por cima e a 460000 não é o texto vivo (ex.: só a 400000)
   exigeBancoLocal();
   try {
     await aplicarArquivo(c, CORVO2_ARQ.down);

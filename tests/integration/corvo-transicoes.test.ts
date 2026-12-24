@@ -12,7 +12,7 @@ import { aplicarArquivo } from "./mig-txn";
 import { LOSSG_REG, LOSSG_SUCESSORAS, aplicaLossg, dropLossgSePreciso } from "./lossg-helpers";
 import {
   CORVO2_ARQ, CORVO2_CHECKS, CORVO2_COLUNAS, CORVO2_DROP_GUC, CORVO2_MD5_ANTES, CORVO2_MD5_DEPOIS, SIG_SALVAR_CONFIG_LOJA as SIG,
-  aplicaCorvo2, corvo2Viva, md5Corvo2Sucessor, md5SalvarConfigLoja, semColunasCorvo2, voltaCorvo2SePreciso,
+  aplicaCorvo2, corvo2Viva, corvo2VivaExato, md5Corvo2Sucessor, md5SalvarConfigLoja, semColunasCorvo2, voltaCorvo2SePreciso, voltaSucessorasDoCorvo2SePreciso,
 } from "./corvo2-helpers";
 
 const RODA = hasDb && ehBancoLocal();
@@ -130,10 +130,14 @@ async function estadoAntes(c: Client): Promise<void> {
   expect(await temColunas(c), "as colunas devem ter sido apagadas").toBe(false);
   expect(await temChecks(c)).toBe(0);
 }
-/** Estado "DEPOIS": a 460000 viva (no-op se o gancho CORVO2_TXN=1/LOSSG_TXN=1 já a trouxe). */
+/**
+ * Estado "DEPOIS": a 460000 viva (no-op se o gancho CORVO2_TXN=1/LOSSG_TXN=1 já a trouxe) e NENHUMA sucessora por cima: com a 993000 (campos obrigatórios) viva — é o caso da cópia local — ela é desfeita NESTA txn
+ * (pelo `_down` dela), porque os testes daqui conferem o texto EXATO da 460000 (`toBe(CORVO2_MD5_DEPOIS)`) e aplicam o `_down`/`_down_drop` antigo direto, que recusam um texto por cima.
+ */
 async function estadoDepois(c: Client): Promise<void> {
   await c.query("SET LOCAL lock_timeout = '3s'");
   await aplicaCorvo2(c);
+  await voltaSucessorasDoCorvo2SePreciso(c);
   expect(await md5SalvarConfigLoja(c), "a 460000 devia estar viva (md5 DEPOIS)").toBe(CORVO2_MD5_DEPOIS);
 }
 /** A cópia CRUA (nem a 400000): o estado de produção hoje (md5 b8a42330…). */
@@ -796,10 +800,41 @@ describe.skipIf(!RODA)("460000 corvo_transicoes — migration (ida 2×, guardas,
       expect(await corvo2Viva(c)).toBe(false);
       expect(await md5SalvarConfigLoja(c), "a 400000 continua viva").toBe(DEPOIS400);
       await voltaCorvo2SePreciso(c); // no-op
-      expect(md5Corvo2Sucessor(SIG, A400.MD5[SIG].antes!)).toEqual([A400.MD5[SIG].antes, DEPOIS400, CORVO2_MD5_DEPOIS]);
-      expect(md5Corvo2Sucessor("salvar_config_loja(uuid,jsonb,jsonb,boolean)", A400.MD5[SIG].antes!)).toEqual([A400.MD5[SIG].antes, DEPOIS400, CORVO2_MD5_DEPOIS]);
+      // a cadeia: antes da 400000 → DEPOIS da 400000 → DEPOIS da 460000 → DEPOIS da 993000 (campos obrigatórios, a sucessora registrada por cima da 460000; lida do registro, nunca escrita à mão)
+      const DEPOIS993 = LOSSG_SUCESSORAS.find((x) => x.id === "993000")!.MD5[SIG].depois;
+      expect(md5Corvo2Sucessor(SIG, A400.MD5[SIG].antes!)).toEqual([A400.MD5[SIG].antes, DEPOIS400, CORVO2_MD5_DEPOIS, DEPOIS993]);
+      expect(md5Corvo2Sucessor("salvar_config_loja(uuid,jsonb,jsonb,boolean)", A400.MD5[SIG].antes!)).toEqual([A400.MD5[SIG].antes, DEPOIS400, CORVO2_MD5_DEPOIS, DEPOIS993]);
       expect(md5Corvo2Sucessor(SIG, "0".repeat(32))).toEqual(["0".repeat(32)]);
       expect(md5Corvo2Sucessor("public.outra_funcao()", A400.MD5[SIG].antes!)).toEqual([A400.MD5[SIG].antes]);
+    });
+  });
+
+  it("harness com a 993000 (campos obrigatórios) viva por cima da 460000: `corvo2Viva` = true (cadeia) mas não é o texto EXATO; `aplicaCorvo2` é no-op (não reaplica a 460000 por cima); `voltaCorvo2SePreciso` desfaz a 993000 e depois a 460000 e chega ao DEPOIS da 400000", async () => {
+    await withTx(async (c) => {
+      const S993 = LOSSG_SUCESSORAS.find((x) => x.id === "993000")!;
+      await c.query("SET LOCAL lock_timeout = '3s'");
+      await voltaCorvo2SePreciso(c); // cópia local com a 993000 viva: ela sai primeiro, depois a 460000 (as colunas FICAM)
+      expect(await md5SalvarConfigLoja(c), "a 400000 continua viva").toBe(DEPOIS400);
+      await aplicaCorvo2(c);
+      expect(await corvo2VivaExato(c)).toBe(true);
+      await aplicarArquivo(c, S993.arq.mig); // a 993000 por cima da 460000, dentro da txn
+      await c.query("SET LOCAL transaction_timeout = 0");
+      await c.query("SET LOCAL lock_timeout = '3s'");
+      expect(await md5SalvarConfigLoja(c)).toBe(S993.MD5[SIG].depois);
+      expect(await corvo2Viva(c), "viva pela cadeia").toBe(true);
+      expect(await corvo2VivaExato(c), "mas o texto não é o da 460000").toBe(false);
+      await aplicaCorvo2(c); // no-op: sem a cadeia ele tentaria a 460000 e a guarda `corvo460_fn` recusaria
+      expect(await md5SalvarConfigLoja(c)).toBe(S993.MD5[SIG].depois);
+      await voltaSucessorasDoCorvo2SePreciso(c); // só a sucessora: volta ao texto EXATO da 460000
+      expect(await md5SalvarConfigLoja(c)).toBe(CORVO2_MD5_DEPOIS);
+      await aplicarArquivo(c, S993.arq.mig);
+      await c.query("SET LOCAL transaction_timeout = 0");
+      await c.query("SET LOCAL lock_timeout = '3s'");
+      await voltaCorvo2SePreciso(c); // LIFO: 993000 e, depois, 460000
+      expect(await corvo2Viva(c)).toBe(false);
+      expect(await md5SalvarConfigLoja(c), "chega ao DEPOIS da 400000").toBe(DEPOIS400);
+      await voltaCorvo2SePreciso(c); // no-op
+      expect(await md5SalvarConfigLoja(c)).toBe(DEPOIS400);
     });
   });
 });

@@ -218,6 +218,25 @@ export const LOSSG_SUCESSORAS: LossgSucessora[] = [
     MD5: Object.fromEntries(Object.keys(MD5_700_DEPOIS).map((sig) => [sig, { antes: MD5_700_ANTES[sig], depois: MD5_700_DEPOIS[sig] }])),
     foraDoGancho: true,
   },
+  // 993000 (Deploy E, campos obrigatórios em 2 níveis, Task 1): catálogo + tabela do nível 1 + 2 colunas de `tenant_config` + as 2 chaves em `salvar_config_loja`, POR CIMA da 460000 do corvo (a 1ª sucessora registrada
+  // por cima de OUTRA sucessora: por isso o laço de `aplicaLossg` passa as sucessoras SEGUINTES a `blocoViva`). O ANTES = o DEPOIS da 460000; o DEPOIS = o md5 do cabeçalho ACCEPTED-MD5 do arquivo (o teste "registro" de
+  // obrig-config.test.ts o confere). `foraDoGancho`: é migration de OUTRA frente (a mesma marca da 700000) — sem ela todo `aplicaLossg(c)` padrão criaria a tabela e as colunas do Deploy E dentro dos testes do loss; a
+  // Auditoria NÃO é o motivo (já está viva na cópia local, e `_auditoria_area` devolve `configuracoes` pelo prefixo `tenant_config`). Nenhum gancho a aplica: ela vive pela cópia local; segue visível para `md5LossgSucessor`,
+  // `blocoViva` e `voltaSucessorasSePreciso` (o pino antigo aceita o DEPOIS dela e a volta a desfaz antes da 460000). O `_down_drop` leva a GUC de confirmação.
+  {
+    id: "993000",
+    arq: {
+      mig: "supabase/migrations/20261231993000_obrig_config.sql",
+      down: "supabase/rollback/20261231993000_obrig_config_down.sql",
+      drop: "supabase/rollback/20261231993000_obrig_config_down_drop.sql",
+    },
+    sentinela: SIG_SALVAR_CONFIG_LOJA,
+    MD5: {
+      [SIG_SALVAR_CONFIG_LOJA]: { antes: "75dc8381110529fe3300f4d0e87c2c6f", depois: "c7bedf2d79ae66c10e31e1add7189397" },
+    },
+    dropGuc: "app.confirmo_apagar_obrig_config",
+    foraDoGancho: true,
+  },
 ];
 
 /** As sucessoras cuja migration existe no disco, na ordem de aplicação. `existe`/`reg` injetáveis só para testar o próprio harness. */
@@ -303,9 +322,11 @@ export async function aplicaLossg(
   for (const b of bs.filter((x) => x.id <= LOSSG_ATE_PADRAO)) await aplicaBloco(b); // 1º tempo do deploy
   // as sucessoras registradas (outra frente por cima, ex.: o corvo) entram DEPOIS do 1º tempo e ANTES da chave — só quando se pediu o 1º tempo inteiro (`ate` ≥ o último dele)
   if (ate >= LOSSG_ATE_PADRAO) {
-    for (const s of lossgSucessoras(undefined, sucessoras)) {
+    const naDisco = lossgSucessoras(undefined, sucessoras);
+    for (const [i, s] of naDisco.entries()) {
       if (s.foraDoGancho) continue; // depende de outra frente (ex.: 700000 exige a Auditoria): quem a aplica é o gancho dela
-      if (await blocoViva(c, s, [])) continue; // `[]`: viva = no texto DELA (a sucessora seguinte, se houver, entra no laço)
+      // viva = no texto DELA OU no de uma sucessora REGISTRADA DEPOIS (cadeia `antes → depois`): com a 993000 viva por cima da 460000, reaplicar a 460000 faria a guarda `corvo460_fn` recusar
+      if (await blocoViva(c, s, naDisco.slice(i + 1))) continue;
       try {
         await aplica(c, s.arq.mig);
       } finally {
