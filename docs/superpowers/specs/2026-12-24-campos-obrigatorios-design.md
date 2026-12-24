@@ -91,7 +91,8 @@ kanban os campos serão obrigatórios". Motivo dado em 24/dez: "sem esses dados 
 ### 6.4 A régua "a partir da coluna"
 - Mesma régua de `podeEnviarExplosao` / `_ref_exibir_gate`: o card está na coluna escolhida OU em qualquer posterior, pela posição no board.
   Com o kanban automático ligado, vale a posição derivada (`statusParaGate` / `_kanban_status_gate`).
-- **C6:** card **Reprovado** não trava (saiu do fluxo; a régua atual já devolve "sem posição" para ele). Card sem etapa = 1ª coluna (comportamento atual).
+- **C6:** card **Reprovado** não trava (saiu do fluxo; a régua atual já devolve "sem posição" para ele).
+- **C11 (revisão do desenho):** card **sem etapa** (ainda no Planejamento, antes de entrar no kanban) **não trava** — mesma régua de `podeEnviarExplosao`/`_ref_exibir_gate`, em que status vazio nunca passa. A 1ª coluna é só onde o card aparece no board; tratá-lo como 1ª coluna travaria todo card novo na criação.
 - Coluna escolhida que sumiu do board: **C7** — a exigência fica sem efeito e a Config da Loja mostra o aviso (não "cai" para outra coluna, para não travar cards de surpresa).
 
 ### 6.5 A trava (D2, D4, D5, D7)
@@ -102,6 +103,9 @@ kanban os campos serão obrigatórios". Motivo dado em 24/dez: "sem esses dados 
 - Nunca impede o preenchimento: se a gravação deixa o card com MENOS falta do que antes, ou só preenche campos, ela passa (**C8**: a regra é
   "não pode salvar deixando faltando campo exigido", mas preencher parte do que falta numa gravação intermediária de várias etapas não pode ser
   barrado — o construtor define o critério exato depois de mapear quantas chamadas cada Salvar faz; ver 7).
+- **C12 (revisão):** caminhos fora das 5 telas de D5 **não travam**, seguindo D5 ao pé da letra: Plan. Tecido (mix, reprovar), preço de venda e Mix em massa na lista do Planejamento, Replicar PA/PI, Mural (troca de lançamento, vaga que vira card), Importar, fechamento de custo/preço e Duplicar. "Nenhum caminho escapa" (D7) vale para os caminhos de gravação das 5 telas. O construtor lista cada caminho no plano com a decisão (trava/passa) e o teste correspondente.
+- **C13 (revisão):** **criar** card (Dialog de novo, Duplicar, vaga do Mural que vira card, Importar) não passa pela trava — o card nasce e só a edição seguinte confere (mesma lógica de D4).
+- **C14 (revisão):** **ninguém passa por cima** da trava, nem super admin nem quem administra a loja (mesma linha do Lacrado, que nem o super admin contorna).
 - **Editar em massa (C9):** se algum card da seleção ficaria travado, nada é gravado e a tela lista os cards e os campos que faltam.
 - Tela: antes de enviar, calcula o que falta (mesma lista de condições do cliente) e mostra o aviso no lugar do Salvar, sem gravar.
 - Cobre `modelos` (Planejamento e Desenvolvimento) e `produtos_acabados` / `produtos_importados` (PA/PI, espelho do card — invariante 13).
@@ -123,6 +127,7 @@ kanban os campos serão obrigatórios". Motivo dado em 24/dez: "sem esses dados 
   "pessoa editando dados do produto" de gravações do sistema — requisito: as anti-metas de 3.
 - Como cada Salvar das telas de D5 se divide em chamadas (RPC + UPDATE direto + RPCs de grade/BOM/anexos) e como isso afeta C8.
 - Lista final de condições do C2.
+- **PENDENTE COM O DONO:** quem não tem permissão para editar a seção do campo que falta (permissão por seção, invariante 12; custo/preço só para quem vê) — trava mesmo assim, exige só o que a pessoa pode editar, ou tira esses campos do catálogo.
 - Forma do código de erro e tradução em `erro-mensagem.ts`.
 - Testes: unit da régua no cliente; integração transacional da trava (cada tela de D5, Reprovado, PA/PI, sistema não travado, preencher passa);
   anti-drift entre a lista do cliente e a do banco.
