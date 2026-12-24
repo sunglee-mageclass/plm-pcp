@@ -15,7 +15,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { hasDb, withTx, um, ehBancoLocal, TENANT_TESTE as T, USER_TESTE as U } from "./db";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
-import { dropObrigSePreciso } from "./obrig-helpers";
+import { OBRIG_FILA, dropObrigSePreciso } from "./obrig-helpers";
 import { lossgSucessoras } from "./lossg-helpers";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -224,7 +224,7 @@ describe.skipIf(!RODA)("obrig-regua — _obrig_limite_puro, _obrig_destino_ok, _
         }
       }
       expect(erros).toEqual([]);
-      expect(capados).toBeGreaterThanOrEqual(9);
+      expect(capados).toBeGreaterThanOrEqual(13); // piso = a contagem real da fixture (13 casos com derivação; era 9)
       expect(destinos).toBeGreaterThanOrEqual(25);
     });
   });
@@ -521,6 +521,8 @@ describe.skipIf(!RODA)("obrig-regua — migration, _down e _down_drop (cópia lo
   it("guardas da ida: texto estranho numa das 10 (obrig994_fn), sobrecarga estranha (obrig994_fn) e 993000 ausente (obrig994_dep) → P0001 e nada muda", async () => {
     await withTx(async (c) => {
       await garante(c);
+      // as migrations POSTERIORES da fila (a 995000 cita as funções da 994000 no texto do Salvar) saem primeiro: o _down_drop da 994000 recusa enquanto alguém as cita (LIFO)
+      await dropObrigSePreciso(c, OBRIG_FILA.filter((e) => e.id !== "994000"));
       const tentaIda = async () => {
         await c.query("SAVEPOINT g");
         let erro: any = null;
@@ -560,6 +562,8 @@ describe.skipIf(!RODA)("obrig-regua — migration, _down e _down_drop (cópia lo
   it("_down_drop: recusa enquanto OUTRA função citar o NOME de uma das 10 seguido de '('; citar só o catálogo ou o prefixo não recusa; 2× = no-op; a ida volta do zero", async () => {
     await withTx(async (c) => {
       await garante(c);
+      // as migrations POSTERIORES da fila (a 995000 cita as funções da 994000 no texto do Salvar) saem primeiro: o _down_drop da 994000 recusa enquanto alguém as cita (LIFO)
+      await dropObrigSePreciso(c, OBRIG_FILA.filter((e) => e.id !== "994000"));
       const tentaDrop = async () => {
         await c.query("SAVEPOINT d");
         try {
