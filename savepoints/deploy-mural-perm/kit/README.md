@@ -1,6 +1,6 @@
 # DEPLOY DA PERMISSÃO PRÓPRIA DO MURAL (69º) — Kit de Deploy
 
-> ## ✅ KIT PRONTO — AGUARDA A LIBERAÇÃO DO DONO PARA ESTE DEPLOY
+> ## ✅ PUBLICADO em 23/dez 21h43 (Version ID 45dc2f7e); volta pronta em ./volta.sh
 > O `pins.txt` está gerado (`./repin.sh`: 3 arquivos FILE — a migration `992000`, o `_down` dela e o `passo0.sql` — e a conferência cruzada de md5 passou) e o **ensaio inteiro rodou na cópia local** (banco `ensaio_mural_perm`, nunca produção): Passo 0 → `PRE-IDA`; backup; ida → `POS-IDA`; volta → `PRE-IDA` com os 14 md5 do 68º e as 6 regras de leitura de antes (retrato idêntico ao de antes da ida); ida de novo → `POS-IDA` idêntico ao da 1ª; mais o portão do site em modo ensaio. A saída está em `ENSAIO-SAIDA.txt` (o ensaio foi **repetido em 23/dez depois da correção 1 da revisão**: veja a "RODADA 2" no fim do arquivo — ida recusada com o site fora do 68º, volta recusada com o banco intocado, queda das linhas do Mural só como aviso e a parada depois do COMMIT).
 > **Não rode nada disto em produção sem a liberação explícita do dono para o 69º.** Qualquer commit novo no site, em migration, rollback ou `passo0.sql` deixa o `pins.txt` velho (os scripts PARAM em `pins_ok`): rode `./repin.sh`, commite o `pins.txt` e refaça o ensaio (`./ensaio.sh`).
 

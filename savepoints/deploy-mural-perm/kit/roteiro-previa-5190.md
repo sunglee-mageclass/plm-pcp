@@ -8,81 +8,81 @@ Se algo sair diferente de **Deve ver**, anote só o **número do passo** (e da l
 
 ## As contas de teste (todas da loja Ave Rara)
 
-Já dei as permissões abaixo **pela tela de permissões**, como quem administra a loja. Aqui estão só os e-mails, sem senha. Se você não souber a senha de alguma conta, use **Admin › Usuários › ⋯ › Redefinir senha** (só na cópia local; nada sai de lá).
+Já dei as permissões abaixo **pela tela de permissões**, como quem administra a loja. Aqui estão só os primeiros nomes (sem e-mail e sem senha; o e-mail de cada conta aparece em **Admin › Usuários da Minha Loja**, na cópia local). Se você não souber a senha de alguma conta, use **Admin › Usuários › ⋯ › Redefinir senha** (só na cópia local; nada sai de lá).
 
 | Conta | Mural | Planejamento / Desenvolvimento |
 |---|---|---|
-| `iris.sung@mageteam.com.br` (Iris Sung) | administra a loja: vê e faz tudo | — |
-| `jose.neto@averarabrand.com.br` (José Neto) | **nada** | lê os dois; ainda tem a linha antiga "Aprovar troca de lançamento" do Planejamento (de propósito, passo 11d) |
-| `sonia@magestory.com.br` (Sonia Hwang) | **só Ver** | **não tem** o Planejamento de Produto nem o Desenvolvimento |
-| `ester.sung@averarabrand.com.br` (Ester Sung) | Ver + Editar do Mural, **sem nenhuma das 6 opções** | edita os dois |
-| `fernando.santiago@averarabrand.com.br` (Fernando Santiago) | Ver + **Mover card** | só lê os dois |
-| `kaue.alves@averarabrand.com.br` (Kaue Alves) | Ver + **Aprovar troca** | só lê os dois |
-| `silene.silva@averarabrand.com.br` (Silene Silva) | Ver + Editar do Mural + **Vagas, Adesivos, Fotos e Aparência** | só lê os dois (**não edita**) |
-| `alan.lima@averarabrand.com.br` (Alan Lima) | Ver + **só Vagas** (sem Editar do Mural) | edita o Desenvolvimento, só lê o Planejamento |
-| `igor.frascarelli@averarabrand.com.br` (Igor Cuaio) | **tudo**: Ver, Editar e as 6 opções | edita os dois |
+| Iris | administra a loja: vê e faz tudo | — |
+| José | **nada** | lê os dois; ainda tem a linha antiga "Aprovar troca de lançamento" do Planejamento (de propósito, passo 11d) |
+| Sonia | **só Ver** | **não tem** o Planejamento de Produto nem o Desenvolvimento |
+| Ester | Ver + Editar do Mural, **sem nenhuma das 6 opções** | edita os dois |
+| Fernando | Ver + **Mover card** | só lê os dois |
+| Kaue | Ver + **Aprovar troca** | só lê os dois |
+| Silene | Ver + Editar do Mural + **Vagas, Adesivos, Fotos e Aparência** | só lê os dois (**não edita**) |
+| Alan | Ver + **só Vagas** (sem Editar do Mural) | edita o Desenvolvimento, só lê o Planejamento |
+| Igor | **tudo**: Ver, Editar e as 6 opções | edita os dois |
 
 Em todos os passos com o quadro, marque a coleção **WINTER 27** (é pequena: 2 lançamentos) e deixe o zoom em **35% ou mais** para poder arrastar uma peça.
 
 ## 1. A tela de permissões
 
-- [ ] **1a. Mural na grade.** *Faça:* entre com `iris.sung@mageteam.com.br` (ou com a sua conta) → **Admin › Usuários da Minha Loja** → **Permissões** de Sonia Hwang → procure **Mural**, logo abaixo de **Planejamento de Produto**.
+- [ ] **1a. Mural na grade.** *Faça:* entre com Iris (quem administra a loja; ou com a sua conta) → **Admin › Usuários da Minha Loja** → **Permissões** de Sonia → procure **Mural**, logo abaixo de **Planejamento de Produto**.
   *Deve ver:* a linha **Mural** com **Leitor** e **Editor**, e embaixo **6 opções**, cada uma com **um liga/desliga só** (a coluna Leitor mostra "—"): **Mover card para outro lançamento**, **Aprovar troca de lançamento**, **Vagas**, **Adesivos**, **Fotos de referência**, **Aparência**. Ligue uma opção: o **Leitor do Mural liga junto**. Tire o Leitor do Mural: **todas as opções desligam**. Ligue só o **Editor** do Mural: **nenhuma opção liga**. (Feche com **Voltar** e **Descartar** para não mudar nada.)
 - [ ] **1b. Saiu do Planejamento.** *Faça:* na mesma janela, olhe as seções de **Planejamento de Produto**.
   *Deve ver:* Custos, Preço de venda, Preço de atacado, Fechar custo, Fechar preço, Fechar/reabrir lacrado e Peça Teste. **"Aprovar troca de lançamento" não aparece mais ali.**
 
 ## 2. Pessoa sem nada
 
-- [ ] **2a. Sem acesso.** *Faça:* com `jose.neto@averarabrand.com.br`, abra **Estilo & Engenharia** no menu e depois digite `localhost:5190/criacao/mural`.
+- [ ] **2a. Sem acesso.** *Faça:* com José (sem nada do Mural), abra **Estilo & Engenharia** no menu e depois digite `localhost:5190/criacao/mural`.
   *Deve ver:* no menu **não há "Mural"** (só Plan. Tecido, Plan. Produto e Desenvolvimento). A URL direta mostra **Acesso negado**. Isso vale **mesmo com a linha antiga** de aprovação que a conta ainda tem.
 
 ## 3. Só Ver
 
-- [ ] **3a. Vê tudo, não mexe em nada.** *Faça:* com `sonia@magestory.com.br`, abra o Mural, marque WINTER 27. Procure o botão **Adesivo**, o **+ vaga** no fim de uma fila e o **pincel** do painel. Clique na área de fotos de um painel. Arraste uma peça. Abra a aba **Aprovações**.
+- [ ] **3a. Vê tudo, não mexe em nada.** *Faça:* com Sonia (só Ver), abra o Mural, marque WINTER 27. Procure o botão **Adesivo**, o **+ vaga** no fim de uma fila e o **pincel** do painel. Clique na área de fotos de um painel. Arraste uma peça. Abra a aba **Aprovações**.
   *Deve ver:* o **Mural está no menu** e o quadro aparece completo (peças, contornos, adesivos). **Não há** botão Adesivo, **+ vaga** nem pincel. As fotos abrem **só para olhar** (só o botão Voltar). Ao arrastar uma peça aparece o aviso **"Você não tem a permissão “Mover card para outro lançamento”. Peça a quem administra a loja."** e **nada muda**. Aprovações não tem botões e diz que só quem tem "Aprovar troca de lançamento" vê Aprovar e Recusar.
 - [ ] **3b. Ficha desligada.** *Faça:* ainda com Sonia, clique numa peça.
   *Deve ver:* o painel da peça abre, mas o botão **Abrir card no Planejamento** fica **desligado**, com o aviso de que a ficha só abre para quem tem o Planejamento de Produto.
 
 ## 4. Editar do Mural, mas sem "Mover card"
 
-- [ ] **4a. Arrastar não faz nada.** *Faça:* com `ester.sung@averarabrand.com.br` (WINTER 27), arraste uma peça do Lançamento 1 para o Lançamento 2. Depois clique numa peça.
+- [ ] **4a. Arrastar não faz nada.** *Faça:* com Ester (Editar do Mural, sem Mover; WINTER 27), arraste uma peça do Lançamento 1 para o Lançamento 2. Depois clique numa peça.
   *Deve ver:* aparece o aviso **"Você não tem a permissão “Mover card para outro lançamento”…"**. **A peça não muda de lugar, o quadro não anda e nenhum pedido nasce.** No painel da peça **não há** "Mover para outro lançamento" nem **Pedir troca**.
 - [ ] **4b. Pergunta.** Sem "Mover card", arrastar em cima de uma peça só avisa e **não arrasta o quadro**. Quem só lê perde o "arrastar o quadro pegando numa peça" (com zoom de 35% ou mais). Está bom assim?
 
 ## 5. Ver + Mover
 
-- [ ] **5a. Pede, não aprova.** *Faça:* com `fernando.santiago@averarabrand.com.br`, arraste uma peça para o outro lançamento; tente enviar **sem motivo** e depois **com motivo**. Abra a aba **Aprovações**. Depois abra a peça e use **Cancelar pedido**.
+- [ ] **5a. Pede, não aprova.** *Faça:* com Fernando (Ver + Mover card), arraste uma peça para o outro lançamento; tente enviar **sem motivo** e depois **com motivo**. Abra a aba **Aprovações**. Depois abra a peça e use **Cancelar pedido**.
   *Deve ver:* a janela **Pedir troca de lançamento** (De / Para); **sem motivo não envia**; ao enviar, a peça ganha **contorno amarelo** e **continua no lugar**. Em Aprovações o pedido aparece em **Esperando**, **sem botões** Aprovar e Recusar. **Cancelar pedido** funciona.
   *(A lista Esperando começa vazia: os pedidos que eu fiz no teste já foram cancelados. As listas Aprovados e Recusados já têm pedidos de testes antigos.)*
 
 ## 6. Ver + Aprovar
 
-- [ ] **6a. Aprova e recusa, não pede.** *Faça:* com Fernando, deixe **2 pedidos** esperando (passo 5). Depois entre com `kaue.alves@averarabrand.com.br`: arraste uma peça, abra a aba **Aprovações**, **aprove** um pedido (confirme) e **recuse** outro (o motivo é obrigatório). Abra uma peça.
+- [ ] **6a. Aprova e recusa, não pede.** *Faça:* com Fernando, deixe **2 pedidos** esperando (passo 5). Depois entre com Kaue (Ver + Aprovar troca): arraste uma peça, abra a aba **Aprovações**, **aprove** um pedido (confirme) e **recuse** outro (o motivo é obrigatório). Abra uma peça.
   *Deve ver:* arrastar só **avisa** (essa conta não tem "Mover card") e no painel da peça **não há Pedir troca**. Em Aprovações aparecem **Aprovar** e **Recusar**. A peça aprovada **só muda de lugar na aprovação**; recusar não mexe no card.
 
 ## 7. Opções sem Planejamento ou Desenvolvimento
 
-- [ ] **7a. Botão à vista, desligado, com aviso.** *Faça:* com `silene.silva@averarabrand.com.br` (RESORT 27 tem pinceis e "+ vaga" de sobra), olhe o botão **Adesivo**, os **+ vaga**, o **pincel** de um painel e clique em cada um. Clique também na área de **fotos** de um painel.
+- [ ] **7a. Botão à vista, desligado, com aviso.** *Faça:* com Silene (Vagas, Adesivos, Fotos e Aparência, sem editar o Planejamento; RESORT 27 tem pinceis e "+ vaga" de sobra), olhe o botão **Adesivo**, os **+ vaga**, o **pincel** de um painel e clique em cada um. Clique também na área de **fotos** de um painel.
   *Deve ver:* os botões **aparecem, mas desligados** (cinza). Ao clicar sai o aviso **"Para isto é preciso também poder editar o Planejamento de Produto ou o Desenvolvimento. Peça a quem administra a loja."** e **nada abre nem grava**. As fotos abrem **só para olhar**, com o mesmo aviso no alto.
 - [ ] **7b. Contraste.** *Faça:* com Silene, olhe os **botões desligados** sobre painéis de cores diferentes. Em RESORT 27, o painel **R1** já está **preto**. Para ver **Navy** e **Branco**, entre com Igor, mude a aparência de um painel (pincel) e volte a olhar com Silene.
   *Deve ver:* o texto do **+ vaga** desligado e do botão **Adesivo** continua **legível** em fundo **Navy, Preto e Branco** (o botão desligado é um quadradinho cinza-claro com letra cinza). Anote qual fundo ficou difícil de ler.
 - [ ] **7c. Vaga desligada sem tracejado.** *Faça:* ainda com Silene, compare o **+ vaga** desligado com o de Igor (ligado).
   *Deve ver:* o desligado **perde a borda tracejada** e vira um quadradinho cinza liso. Isso incomoda?
-- [ ] **7d. Pode virar card.** *Faça:* com `alan.lima@averarabrand.com.br` (esta conta tem **só Vagas** e **edita o Desenvolvimento**, mas **não** o Planejamento), em RESORT 27 abra a vaga **Blusinha** (card branco tracejado) e **não confirme** (use Cancelar).
+- [ ] **7d. Pode virar card.** *Faça:* com Alan (esta conta tem **só Vagas** e **edita o Desenvolvimento**, mas **não** o Planejamento), em RESORT 27 abra a vaga **Blusinha** (card branco tracejado) e **não confirme** (use Cancelar).
   *Deve ver:* a janela **Deseja criar este card?** com **Sim, criar o card** **ligado**. Ou seja: quem tem **Vagas + Desenvolvimento** **pode** transformar a vaga em card. É a sua regra ("a opção E editar o Planejamento OU o Desenvolvimento"). **Está certo assim?**
 - [ ] **7e. Duplicar desligado, com aviso.** *Faça:* com Alan, em WINTER 27, clique em **+ vaga** dentro de **REPETIÇÕES**, crie a vaga e clique nela.
   *Deve ver:* a janela **Deseja criar esta repetição?** abre, mas **Sim, criar a repetição** fica **desligado**, com o aviso **"Duplicar exige poder editar o Mural e o Planejamento de Produto. Peça a quem administra a loja."** (Apague a vaga de teste no **×**.) Mesma regra para quem tem o Mural mas **não** o Planejamento.
 
 ## 8. Com tudo
 
-- [ ] **8a. Igual a hoje.** *Faça:* com `igor.frascarelli@averarabrand.com.br`, use o botão **Adesivo**, **+ vaga**, o pincel, a área de fotos, arraste uma peça (pede troca) e abra **Aprovações**.
+- [ ] **8a. Igual a hoje.** *Faça:* com Igor (tudo no Mural), use o botão **Adesivo**, **+ vaga**, o pincel, a área de fotos, arraste uma peça (pede troca) e abra **Aprovações**.
   *Deve ver:* **tudo liga e funciona** como na prévia anterior: nenhum botão desligado, nenhum aviso de falta de permissão.
 
 ## 9. Ao vivo **(2 janelas)**
 
 - [ ] **9a. Quem tem Ver recebe.** *Faça:* na janela 1, entre com Igor, WINTER 27; na janela 2, com Sonia (só Ver), WINTER 27. Na 1, cole um **adesivo** novo e depois **exclua**.
   *Deve ver:* na janela 2 o adesivo **aparece sozinho, em cerca de 1 segundo, sem recarregar**, e **some sozinho** quando Igor exclui. Sonia abre o adesivo em **leitura** (sem Excluir).
-- [ ] **9b. Quem não tem Ver não recebe.** *(Eu já conferi por um script, com 4 contas ao mesmo tempo.)* *Faça:* se quiser ver na tela, abra o Mural com Igor numa janela e o menu do `jose.neto@averarabrand.com.br` em outra; cole um adesivo.
+- [ ] **9b. Quem não tem Ver não recebe.** *(Eu já conferi por um script, com 4 contas ao mesmo tempo.)* *Faça:* se quiser ver na tela, abra o Mural com Igor numa janela e o menu de José (sem nada do Mural) em outra; cole um adesivo.
   *Deve ver:* José **não vê o Mural** e **não recebe o conteúdo** de nada. Detalhe técnico: se alguém **exclui** um adesivo, a conta sem Ver recebe só um aviso interno com o **número** do adesivo (sem texto, cor nem autor). É assim em todo o sistema; não dá para evitar.
 
 ## 10. Celular
@@ -100,8 +100,8 @@ Em todos os passos com o quadro, marque a coleção **WINTER 27** (é pequena: 2
   *Deve ver:* **Pedido de troca de lançamento**, **Troca de lançamento aprovada** ou **recusada**, cada linha com **o nome de quem fez**, "de → para" e o motivo.
 - [ ] **11c. Mural na Auditoria.** *Faça:* procure **Adesivo do Mural** e **Vaga do Mural**.
   *Deve ver:* criou/excluiu, com o nome de quem fez.
-- [ ] **11d. Salvar apaga a linha antiga.** *Faça:* com Iris, abra as **Permissões de José Neto** e clique em **Salvar** **sem mudar nada**. Depois olhe a Auditoria.
-  *Deve ver:* a linha **"Alterou permissões de José Neto: +0, −1"**. A linha antiga **"Aprovar troca de lançamento" do Planejamento** foi apagada (a chave saiu do catálogo; o 1º Salvar da pessoa a remove). Para repetir, peça que eu devolva a linha.
+- [ ] **11d. Salvar apaga a linha antiga.** *Faça:* com Iris, abra as **Permissões de José** e clique em **Salvar** **sem mudar nada**. Depois olhe a Auditoria.
+  *Deve ver:* a linha **"Alterou permissões de José …: +0, −1"**. A linha antiga **"Aprovar troca de lançamento" do Planejamento** foi apagada (a chave saiu do catálogo; o 1º Salvar da pessoa a remove). Para repetir, peça que eu devolva a linha.
 
 ---
 

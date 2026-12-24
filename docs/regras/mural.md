@@ -6,7 +6,7 @@ NO AR desde o 68º deploy (23/dez, Version ID `928026a4`; volta = 67º `4364e4c4
 
 - **O que é:** outra VISÃO dos cards do Planejamento: faixa = coleção › painel = subcoleção › bloco = lançamento › peça = card. Abas "Quadro" e "Aprovações".
   Celular (toque + sem hover + lado menor < 600 px) não abre: só computador e tablet.
-- **Quem (992000, 69º, EM CONSTRUÇÃO; no ar vale `criacao_planejamento`):** página `criacao_mural` + 6 opções `soEdicao`; mover ≠ aprovar (sem BASE); vagas, adesivos,
+- **Quem (992000, NO AR no 69º, 23/dez, Version ID `45dc2f7e`):** página `criacao_mural` + 6 opções `soEdicao`; mover ≠ aprovar (sem BASE); vagas, adesivos,
   fotos e aparência = opção E BASE (editar Planejamento OU Desenvolvimento); nasce FECHADO. Tabela: `modulos-e-papeis.md`. Quem pediu pode aprovar o próprio pedido (`mesma_pessoa` na Auditoria).
 - **7 migrations:** 940 vagas · 950 adesivos, fotos de referência e aparência (e REDEFINE `_auditoria_area`) · 960 pedidos de troca ·
   970 resultado visto/"Confirmar" · 980 ajustes do dono · 990 tamanho do adesivo · 991 Auditoria (REDEFINE `_auditoria_numjson_ok`). Tabelas: `mural_vagas`, `mural_adesivos`, `mural_referencias`,
