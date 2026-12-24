@@ -534,8 +534,10 @@ describe("obrig-config — arquivos da 993000 (fonte, sem banco)", () => {
     expect(novas).toContain("WHEN 'obrig_exige_envio' THEN");
     expect(novas).toContain("obrig_colunas = CASE WHEN v_m ? 'obrig_colunas'");
     expect(novas).toContain("obrig_exige_envio = CASE WHEN v_m ? 'obrig_exige_envio'");
-    // as linhas que ficam (n - sairam = m - entraram) são a mesma sequência nos dois textos, por construção do LCS: confere as contas
-    expect(n - sairam.length).toBe(m - entraram.length);
+    // o TAMANHO da mudança é fixo (o LCS mínimo não depende do desempate): 2 linhas saem (a lista branca e a última do UPDATE) e 36 entram = 2 (lista branca) + 31 (os 2 ramos `WHEN` de validação) + 3 (a última
+    // linha do UPDATE com a vírgula e as 2 atribuições). Uma linha a mais ou a menos em QUALQUER outro ponto do corpo derruba aqui (e o md5 do registro derruba também).
+    expect(sairam).toHaveLength(2);
+    expect(entraram).toHaveLength(36);
   });
 });
 
