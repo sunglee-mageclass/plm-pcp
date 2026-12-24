@@ -15,9 +15,10 @@ import { describe, it, expect } from "vitest";
 import type { Client } from "pg";
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { hasDb, withTx, um, comoUsuario, semUsuario, ehBancoLocal, TENANT_TESTE as T, USER_TESTE as U } from "./db";
+import { hasDb, withTx as withTxBase, um, comoUsuario, semUsuario, ehBancoLocal, TENANT_TESTE as T, USER_TESTE as U } from "./db";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
 import { LOSSG_SUCESSORAS } from "./lossg-helpers";
+import { dropObrigSePreciso } from "./obrig-helpers";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const MIG = "supabase/migrations/20261231993000_obrig_config.sql";
@@ -47,6 +48,19 @@ const CATALOGO = [
 ];
 
 const ler = (rel: string): string => readFileSync(ROOT + rel, "utf8");
+
+/**
+ * Toda txn desta suíte começa com a lista do nível 1 da Loja Teste VAZIA: a cópia local é compartilhada, e uma lista real gravada ali (o super admin marcando campos na tela) faria o 1º
+ * `obrig_definir_permitidos` virar "editar" em vez de "criar" e mudaria a Auditoria. O DELETE roda com o autor da Loja Teste (a chave do autor obrigatório pode estar ligada na cópia) e só se a
+ * tabela existe (cópia sem a 993000: os testes de arquivo a criam na própria txn). Tudo é desfeito no ROLLBACK.
+ */
+const withTx: typeof withTxBase = (fn) =>
+  withTxBase(async (c) => {
+    await c.query("SELECT set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: U, role: "authenticated" })]);
+    await c.query("DO $l$ BEGIN IF to_regclass('public.tenant_config_obrig_permitidos') IS NOT NULL THEN DELETE FROM public.tenant_config_obrig_permitidos WHERE tenant_id = '" + T + "'; END IF; END $l$");
+    await c.query("SELECT set_config('request.jwt.claims', '', true)");
+    await fn(c);
+  });
 const regDaMigration = () => {
   const r = LOSSG_SUCESSORAS.find((s) => s.id === "993000");
   if (!r) throw new Error("a 993000 não está registrada em LOSSG_SUCESSORAS (tests/integration/lossg-helpers.ts)");
@@ -397,10 +411,14 @@ describe.skipIf(!RODA)("obrig-config — Auditoria e privilégios", () => {
   it("auditoria: a lista do super admin e a config da loja deixam linha com o AUTOR (user_id do chamador) e a hora; a área é 'configuracoes'", async () => {
     await withTx(async (c) => {
       await comoUsuario(c, U);
-      const t0 = (await um<{ t: Date }>(c, "SELECT clock_timestamp() AS t")).t;
+      // `audit_log.created_at` = now() = o INÍCIO desta txn (não a hora da chamada): t0 é o início da txn, e só entram linhas desta txn, desta loja e de criar/editar (a limpeza do início grava um "excluir")
+      const t0 = (await um<{ t: Date }>(c, "SELECT now() AS t")).t;
       await c.query("SELECT public.obrig_definir_permitidos($1, ARRAY['ncm_preenchido','categoria_definida'])", [T]);
       const lista = (
-        await c.query("SELECT user_id, tenant_id, acao, registro_id, created_at, dados FROM public.audit_log WHERE tabela = 'tenant_config_obrig_permitidos' ORDER BY created_at DESC")
+        await c.query(
+          "SELECT user_id, tenant_id, acao, registro_id, created_at, dados FROM public.audit_log WHERE tabela = 'tenant_config_obrig_permitidos' AND tenant_id = $1 AND created_at >= $2 AND acao IN ('criar', 'editar') ORDER BY created_at DESC",
+          [T, t0],
+        )
       ).rows;
       expect(lista).toHaveLength(1);
       expect(lista[0].user_id).toBe(U);
@@ -410,7 +428,9 @@ describe.skipIf(!RODA)("obrig-config — Auditoria e privilégios", () => {
       expect(lista[0].registro_id).not.toBeNull();
       // trocar a lista (UPDATE) = outra linha, com o autor e o de→para do campo que mudou
       await c.query("SELECT public.obrig_definir_permitidos($1, ARRAY['grade_preenchida'])", [T]);
-      const lista2 = (await c.query("SELECT user_id, acao, dados FROM public.audit_log WHERE tabela = 'tenant_config_obrig_permitidos' ORDER BY acao")).rows;
+      const lista2 = (
+        await c.query("SELECT user_id, acao, dados FROM public.audit_log WHERE tabela = 'tenant_config_obrig_permitidos' AND tenant_id = $1 AND created_at >= $2 AND acao IN ('criar', 'editar') ORDER BY acao", [T, t0])
+      ).rows;
       expect(lista2).toHaveLength(2);
       for (const l of lista2) expect(l.user_id).toBe(U);
       expect(lista2.map((l) => l.acao)).toEqual(["criar", "editar"]);
@@ -423,8 +443,8 @@ describe.skipIf(!RODA)("obrig-config — Auditoria e privilégios", () => {
       const cfg = (
         await c.query(
           `SELECT user_id, created_at, dados FROM public.audit_log
-            WHERE tabela = 'tenant_config' AND tenant_id = $1 AND dados::text LIKE '%obrig_colunas%' ORDER BY created_at DESC`,
-          [T],
+            WHERE tabela = 'tenant_config' AND tenant_id = $1 AND created_at >= $2 AND dados::text LIKE '%obrig_colunas%' ORDER BY created_at DESC`,
+          [T, t0],
         )
       ).rows;
       expect(cfg.length).toBeGreaterThanOrEqual(1);
@@ -677,6 +697,8 @@ describe.skipIf(!RODA)("obrig-config — ida e volta (txn revertida, só a cópi
       expect(e?.code).toBe("P0001");
       expect(e?.message).toContain("_obrig_teste_cita");
       await c.query("DROP FUNCTION public._obrig_teste_cita()");
+      // 3b) as migrations seguintes (994000 em diante) CITAM o catálogo: pela ordem LIFO elas saem ANTES (obrig-helpers); sem isto a guarda recusaria, e é o que ela deve fazer
+      await dropObrigSePreciso(c);
       // 4) tudo certo
       e = await tentaDrop("ok");
       expect(e).toBeNull();

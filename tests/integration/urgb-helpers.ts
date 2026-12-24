@@ -20,6 +20,7 @@ import type { Client } from "pg";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
+import { dropObrigSePreciso } from "./obrig-helpers";
 import { voltaUrgR1bSePreciso } from "./urg-r1b-helpers";
 import { voltaKeywordsLeituraSePreciso, md5KeywordsLeituraSucessor } from "./keywords-leitura-helpers"; // keywords por produto T2: por CIMA da R8a (LIFO)
 import { md5PaiCorSucessor } from "./paicor-helpers"; // Integração pai por cor (T3): `integracao_listar` 5fd15e4b (o "depois" da R8a) ganha o sucessor 320000
@@ -165,6 +166,8 @@ export async function voltaUrgbSePreciso(c: Client): Promise<void> {
  */
 export async function dropUrgbSePreciso(c: Client): Promise<void> {
   exigeBancoLocal();
+  // A fila do Deploy E (994000 …): o corpo de `_obrig_unidades` cita `modelo_servico_mo` e `empresa_id` (as unidades do plano), e o `_down_drop` da R4 recusa enquanto QUALQUER função citar os dois. As de cima saem antes (LIFO; no-op se nenhuma está viva).
+  await dropObrigSePreciso(c);
   await voltaKeywordsLeituraSePreciso(c);
   await voltaUrgR1bSePreciso(c); // a 198000 (cita helpers da 170000) sai antes dos drops
   if (SUCESSORA) await SUCESSORA.dropSePreciso(c); // LIFO dos drops: os da R9 (gatilhos/tabela que dependem desta frente) antes

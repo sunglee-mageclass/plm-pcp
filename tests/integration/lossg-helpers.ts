@@ -30,6 +30,7 @@ import type { Client } from "pg";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
+import { dropObrigSePreciso } from "./obrig-helpers";
 import { MD5_700_ANTES, MD5_700_DEPOIS } from "./bxe-md5";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -386,6 +387,8 @@ export function ordemDropLossg(
 
 /** `voltaLossgSePreciso` + os `_down_drop` (em ordem inversa): o estado "antes" SEM a coluna/CHECK da 400000. DDL na txn do teste — só na cópia local. */
 export async function dropLossgSePreciso(c: Client): Promise<void> {
+  // A fila do Deploy E (994000 …) CITA `_obrig_catalogo(`: o `_down_drop` da 993000 (1º da ordem abaixo) recusa enquanto ela estiver viva. As de cima saem ANTES, em LIFO (no-op se nenhuma está viva).
+  await dropObrigSePreciso(c);
   await voltaLossgSePreciso(c);
   for (const b of ordemDropLossg(lossgSucessoras(), lossgBlocos())) {
     if (!b.arq.drop || !b.reg.dropGuc) continue;
