@@ -24,6 +24,7 @@ kanban os campos serão obrigatórios". Motivo dado em 24/dez: "sem esses dados 
 | D5 | Opção **A**: a trava vale **só nas telas que editam os dados do produto** — Sheet do Planejamento, Desenvolvimento, Produto Acabado, Produto Importado, Editar em massa. Explosão, PCP, CQ, Lançar e mover o card no kanban **continuam funcionando**. | 24/dez |
 | D6 | Um **liga/desliga** para o botão **"Enviar para PCP"** (envio à Explosão) também exigir os campos obrigatórios. | 24/dez |
 | D7 | Opção **A**: a trava fica **no banco** (pega qualquer caminho de salvar) e a **tela avisa antes**, mostrando quais campos faltam. | 24/dez |
+| D8 | Salvar com várias pessoas: cada uma salva só os campos que mexeu (já é assim hoje, merge 3-vias por campo tocado). E, nas palavras do dono: "no momento em que entrou na coluna que os campos são obrigatórios, não adianta preencher coisas que não são obrigatórias, não vai salvar". | 24/dez |
 
 ## 3. Metas, não-metas, anti-metas
 
@@ -100,9 +101,9 @@ kanban os campos serão obrigatórios". Motivo dado em 24/dez: "sem esses dados 
   `rev`/colaboração, Lacrado, Lançar, CQ, Explosão, PCP, gatilhos do sistema.
 - Avalia o estado **depois** da gravação (o que vai ficar salvo), não o de antes. Se faltar campo exigido na posição do card → recusa a gravação
   inteira com um código de erro próprio e a lista de chaves que faltam; a tela traduz para os nomes da tela.
-- Nunca impede o preenchimento: se a gravação deixa o card com MENOS falta do que antes, ou só preenche campos, ela passa (**C8**: a regra é
-  "não pode salvar deixando faltando campo exigido", mas preencher parte do que falta numa gravação intermediária de várias etapas não pode ser
-  barrado — o construtor define o critério exato depois de mapear quantas chamadas cada Salvar faz; ver 7).
+- **Regra da gravação (D8):** com o card na coluna escolhida ou depois e algum obrigatório vazio, uma gravação PASSA quando (1) depois dela não sobra obrigatório vazio, ou (2) ela só preenche campos obrigatórios (mesmo que não todos). Qualquer outra gravação é recusada inteira, com a lista do que falta. Assim: preencher coisa não obrigatória não salva; duas pessoas preenchendo obrigatórios diferentes ao mesmo tempo não se travam (cada uma salva o seu); e a trava nunca impede o próprio preenchimento.
+- **Consequência de D8 (registrada, dono pode abrir exceção se quiser):** quem não tem permissão para editar o campo que falta (permissão por seção, invariante 12) também não salva outras mudanças até alguém do outro setor preencher. Não há exceção por pessoa nem por papel (C14).
+- "Só preenche obrigatórios" = todos os campos alterados na gravação pertencem a condições obrigatórias exigidas naquela posição (mais as colunas técnicas que toda gravação mexe: `rev`, `updated_at`, autor etc.). O construtor mapeia condição → colunas/tabelas no plano.
 - **C12 (revisão):** caminhos fora das 5 telas de D5 **não travam**, seguindo D5 ao pé da letra: Plan. Tecido (mix, reprovar), preço de venda e Mix em massa na lista do Planejamento, Replicar PA/PI, Mural (troca de lançamento, vaga que vira card), Importar, fechamento de custo/preço e Duplicar. "Nenhum caminho escapa" (D7) vale para os caminhos de gravação das 5 telas. O construtor lista cada caminho no plano com a decisão (trava/passa) e o teste correspondente.
 - **C13 (revisão):** **criar** card (Dialog de novo, Duplicar, vaga do Mural que vira card, Importar) não passa pela trava — o card nasce e só a edição seguinte confere (mesma lógica de D4).
 - **C14 (revisão):** **ninguém passa por cima** da trava, nem super admin nem quem administra a loja (mesma linha do Lacrado, que nem o super admin contorna).
@@ -125,9 +126,8 @@ kanban os campos serão obrigatórios". Motivo dado em 24/dez: "sem esses dados 
   vinda de quem não é super admin) — requisito: a anti-meta da RLS `tenant_update`.
 - Mecanismo exato da trava no banco (trigger por coluna de dado; verificação adiada para o fim da transação; ou combinação) e como distinguir
   "pessoa editando dados do produto" de gravações do sistema — requisito: as anti-metas de 3.
-- Como cada Salvar das telas de D5 se divide em chamadas (RPC + UPDATE direto + RPCs de grade/BOM/anexos) e como isso afeta C8.
+- Como cada Salvar das telas de D5 se divide em chamadas (RPC + UPDATE direto + RPCs de grade/BOM/anexos) e como a regra de D8 se aplica a cada uma (a recusa tem que pegar o Salvar inteiro, sem gravar metade).
 - Lista final de condições do C2.
-- **PENDENTE COM O DONO:** quem não tem permissão para editar a seção do campo que falta (permissão por seção, invariante 12; custo/preço só para quem vê) — trava mesmo assim, exige só o que a pessoa pode editar, ou tira esses campos do catálogo.
 - Forma do código de erro e tradução em `erro-mensagem.ts`.
 - Testes: unit da régua no cliente; integração transacional da trava (cada tela de D5, Reprovado, PA/PI, sistema não travado, preencher passa);
   anti-drift entre a lista do cliente e a do banco.
