@@ -52,6 +52,14 @@ export const OBRIG_FILA: readonly ObrigEntrada[] = [
       "SELECT EXISTS (SELECT 1 FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname IN ('salvar_produto_acabado', 'salvar_produto_importado', 'salvar_grade_revenda') AND p.prosrc ~ '_obrig_antes') AS v",
     down: "supabase/rollback/20261231995500_obrig_trava_pa_pi_down.sql",
   },
+  {
+    // Task 3C: M.O., BOM e equipe passam a conferir (3 RPCs redefinidas) e nascem as 3 portas de criação (RPCs novas: a sentinela é a da M.O.). O `down` devolve os 3 textos e deixa as portas recusando; o `drop` apaga as portas.
+    // Fica POR CIMA da 995500: na volta sai primeiro (LIFO) e só depois o `_down_drop` da 995000 passa (os 3 wrappers citam os helpers dele).
+    id: "995700",
+    sentinela: "public.salvar_modelo_servico_mo_inicial(uuid,jsonb)",
+    down: "supabase/rollback/20261231995700_obrig_portas_criacao_down.sql",
+    drop: "supabase/rollback/20261231995700_obrig_portas_criacao_down_drop.sql",
+  },
 ];
 
 /** `SET LOCAL` das migrations vale para a txn INTEIRA do teste: devolve ao normal da suíte. */
@@ -368,4 +376,58 @@ export async function salvarGradeRevenda(c: Client, idCard: string, grades: unkn
     await c.query("RELEASE SAVEPOINT obrig_grade");
     throw e;
   }
+}
+
+// ─────────────────────────────── helpers da Task 3C (M.O., BOM, equipe e portas de criação) ───────────────────────────────
+/** O usuário comum passa a ver custos do Planejamento (a M.O. exige editar o Planejamento E ver custos; sem isso toda chamada dá 42501 mao_obra_sem_permissao). */
+export async function darVerCustos(c: Client): Promise<void> {
+  await semJwt(c, async () => {
+    await c.query("DELETE FROM public.user_permissions WHERE user_id = $1 AND pagina = 'criacao_planejamento:custos'", [U_COMUM]);
+    await c.query("INSERT INTO public.user_permissions (user_id, tenant_id, pagina, pode_ver, pode_editar) VALUES ($1, $2, 'criacao_planejamento:custos', true, false)", [U_COMUM, T]);
+  });
+}
+
+/**
+ * Chama UMA RPC como `authenticated` (usuário comum ou super admin) num SAVEPOINT: a recusa volta ao savepoint (a txn do teste segue) e o erro do banco sobe.
+ * `sql` é a expressão da chamada com `$n` (ex.: `public.salvar_modelo_bom($1::uuid, $2::jsonb, $3::jsonb, $4::jsonb, NULL::int)`).
+ */
+export async function rpc(c: Client, sql: string, args: unknown[], como: "comum" | "super" = "comum"): Promise<any> {
+  await entraComo(c, como === "super" ? U_SUPER : U_COMUM);
+  await c.query("SAVEPOINT obrig_rpc");
+  try {
+    await c.query("SET LOCAL ROLE authenticated");
+    const r = await c.query(`SELECT ${sql} AS r`, args);
+    await c.query("RESET ROLE");
+    await c.query("RELEASE SAVEPOINT obrig_rpc");
+    return r.rows[0].r;
+  } catch (e) {
+    await c.query("ROLLBACK TO SAVEPOINT obrig_rpc");
+    await c.query("RELEASE SAVEPOINT obrig_rpc");
+    throw e;
+  }
+}
+type Como = "comum" | "super";
+export const salvarBom = (c: Client, id: string, b: { tecidos?: unknown[]; aviamentos?: unknown[]; grades?: unknown[] }, como: Como = "comum") =>
+  rpc(c, "public.salvar_modelo_bom($1::uuid, $2::jsonb, $3::jsonb, $4::jsonb, NULL::int)", [id, JSON.stringify(b.tecidos ?? []), JSON.stringify(b.aviamentos ?? []), JSON.stringify(b.grades ?? [])], como);
+export const salvarEquipe = (c: Client, id: string, linhas: unknown[], como: Como = "comum") => rpc(c, "public.salvar_colaboradores_iniciais($1::uuid, $2::jsonb)", [id, JSON.stringify(linhas)], como);
+export const salvarMo = (c: Client, id: string, linhas: unknown[], como: Como = "comum") => rpc(c, "public.salvar_modelo_servico_mo($1::uuid, $2::jsonb)", [id, JSON.stringify(linhas)], como);
+export const salvarMoInicial = (c: Client, id: string, linhas: unknown[], como: Como = "comum") => rpc(c, "public.salvar_modelo_servico_mo_inicial($1::uuid, $2::jsonb)", [id, JSON.stringify(linhas)], como);
+export const salvarInsumosIniciais = (c: Client, id: string, linhas: unknown[], como: Como = "comum") => rpc(c, "public.salvar_insumos_iniciais($1::uuid, $2::jsonb)", [id, JSON.stringify(linhas)], como);
+export const salvarGradeRevendaInicial = (c: Client, id: string, grades: unknown[], como: Como = "comum") =>
+  rpc(c, "public.salvar_grade_revenda_inicial($1::uuid, $2::jsonb, NULL::int)", [id, JSON.stringify(grades)], como);
+
+/** Os blocos da porta do Duplicar (os mesmos 11 argumentos do Salvar do núcleo; o que não vem é NULL). */
+export interface BlocosPorta { header?: unknown; rev?: number | null; bom?: unknown; etiquetas?: unknown; cad?: unknown; mo?: unknown; gradeRevenda?: unknown; revisao?: unknown; flags?: unknown; colaboradores?: unknown }
+export const portaDuplicar = (c: Client, id: string, b: BlocosPorta = {}, como: Como = "comum") =>
+  rpc(
+    c,
+    "public.salvar_card_planejamento_inicial($1::uuid, $2::jsonb, $3::int, $4::jsonb, $5::jsonb, $6::jsonb, $7::jsonb, $8::jsonb, $9::jsonb, $10::jsonb, $11::jsonb)",
+    [id, j(b.header), b.rev ?? null, j(b.bom), j(b.etiquetas), j(b.cad), j(b.mo), j(b.gradeRevenda), j(b.revisao), j(b.flags), j(b.colaboradores)],
+    como,
+  );
+
+/** Uma linha de serviço (M.O.) da loja de teste, ativa. */
+export async function criarServico(c: Client, nome = "ITEST OBR servico"): Promise<string> {
+  await entraComo(c, U_SUPER);
+  return (await um<{ id: string }>(c, "INSERT INTO public.categorias_terceirizado (tenant_id, nome, ativo) VALUES ($1, $2, true) RETURNING id", [T, nome])).id;
 }

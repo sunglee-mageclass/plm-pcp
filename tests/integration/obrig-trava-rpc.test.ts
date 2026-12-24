@@ -24,6 +24,9 @@ const DROP = "supabase/rollback/20261231995000_obrig_trava_rpcs_down_drop.sql";
 const MIG_5500 = "supabase/migrations/20261231995500_obrig_trava_pa_pi.sql";
 const DOWN_5500 = "supabase/rollback/20261231995500_obrig_trava_pa_pi_down.sql";
 const E5500 = OBRIG_FILA.find((e) => e.id === "995500")!;
+// Task 3C (995700): M.O., BOM e equipe passam a conferir e nascem as 3 portas; fica POR CIMA da 995500 (ida: 995000 → 995500 → 995700; volta: o contrário)
+const MIG_5700 = "supabase/migrations/20261231995700_obrig_portas_criacao.sql";
+const E5700 = OBRIG_FILA.find((e) => e.id === "995700")!;
 const RODA = hasDb && ehBancoLocal();
 const SIG_SCP = "public.salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)";
 const MD5_SCP_ANTES = "f00b92ca43be2f2141087abe18eaecfc";
@@ -53,8 +56,13 @@ async function garante(c: Client): Promise<void> {
   if ((await existe(c, "public._obrig_antes(uuid[])")) && !(await neutra(c))) return;
   await aplica(c, MIG);
 }
-/** Desfaz SÓ a 995500 NESTA txn (o `_down` dela), para testar a 995000 sozinha: o texto de `_obrig_depois` que o cabeçalho da 995000 registra é o dela, não o da 995500. */
+/** Desfaz SÓ a 995700 NESTA txn (o `_down` e o `_down_drop` dela): os 3 wrappers que ela redefine também citam os helpers da 995000, e o `_down_drop` da 995000 recusa enquanto qualquer função os citar (LIFO). */
+async function sem5700(c: Client): Promise<void> {
+  await dropObrigSePreciso(c, OBRIG_FILA.filter((e) => e.id === "995700"));
+}
+/** Desfaz a 995700 e a 995500 NESTA txn (o `_down` delas, em LIFO), para testar a 995000 sozinha: o texto de `_obrig_depois` que o cabeçalho da 995000 registra é o dela, não o da 995500. */
 async function sem5500(c: Client): Promise<void> {
+  await sem5700(c);
   if (await obrigViva(c, E5500)) await aplica(c, DOWN_5500);
 }
 /** `_obrig_antes` está no texto NEUTRO do `_down` (devolve '{}' sempre)? */
@@ -433,13 +441,14 @@ describe.skipIf(!RODA)("obrig-trava-rpc — _obrig_posicoes", () => {
 
 // ───────────────────────── 3) anti-drift ─────────────────────────
 describe.skipIf(!RODA)("obrig-trava-rpc — anti-drift", () => {
-  it("lista_fechada: as funções que chamam _obrig_depois são exatamente as da lista (Task 3 + 3B) e cada uma também chama _obrig_antes", async () => {
+  it("lista_fechada: as funções que chamam _obrig_depois são exatamente as da lista (Task 3 + 3B + 3C) e cada uma também chama _obrig_antes", async () => {
     await withTx(async (c) => {
       await garante(c);
       if (!(await obrigViva(c, E5500))) await aplica(c, MIG_5500);
+      if (!(await obrigViva(c, E5700)) || (await md5Vivo(c, "public.salvar_modelo_servico_mo(uuid,jsonb)")) === "3afb7fd75fdf4c8e12751d804b2861b1") await aplica(c, MIG_5700);
       const chamam = (await c.query("SELECT p.proname AS n, p.prosrc AS s FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.prokind = 'f' AND p.prosrc ~ '_obrig_depois\\s*\\(' AND p.proname <> '_obrig_depois' ORDER BY 1")).rows;
-      // Task 3B acrescentou salvar_grade_revenda, salvar_produto_acabado (×2) e salvar_produto_importado (×2); Task 3C acrescenta salvar_modelo_servico_mo, salvar_modelo_bom e salvar_colaboradores_iniciais; Task 5, _editar_cards_em_massa_core
-      const lista = ["salvar_card_planejamento", "salvar_grade_revenda", "salvar_produto_acabado", "salvar_produto_importado"];
+      // Task 3B acrescentou salvar_grade_revenda, salvar_produto_acabado (×2) e salvar_produto_importado (×2); Task 3C acrescentou salvar_modelo_servico_mo, salvar_modelo_bom e salvar_colaboradores_iniciais (as 3 portas de criação NÃO chamam); Task 5, _editar_cards_em_massa_core
+      const lista = ["salvar_card_planejamento", "salvar_colaboradores_iniciais", "salvar_grade_revenda", "salvar_modelo_bom", "salvar_modelo_servico_mo", "salvar_produto_acabado", "salvar_produto_importado"];
       expect([...new Set(chamam.map((x: { n: string }) => x.n))]).toEqual(lista);
       for (const f of chamam) expect(f.s, f.n).toMatch(/_obrig_antes\s*\(/);
     });

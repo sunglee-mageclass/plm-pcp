@@ -18,6 +18,22 @@ export const S3C_DOWN_DROP = "supabase/rollback/20261101180000_seg_s3c_guarda_fi
 /** As 2 tabelas em que o CREATE TRIGGER da S3c pega ShareRowExclusive (suítes antigas filtram com S3C_TXN=1). */
 export const S3C_TABELAS_TRAVA = ["public.modelo_etiquetas", "public.modelo_observacoes"];
 
+/**
+ * Deploy E (campos obrigatórios), Task 3C — a migration 20261231995700 REDEFINE por cima da S3c `salvar_modelo_servico_mo` (a sentinela `s3cViva`) e `salvar_modelo_bom`.
+ * Os md5 de DEPOIS dela (o 3º elo da cadeia: ANTES da S3c → DEPOIS da S3c → DEPOIS da 995700) NÃO ficam em `seg-s3c-dados.ts` (GERADO, nunca editar à mão). O teste `registro` de
+ * `obrig-portas.test.ts` prova que são os mesmos do cabeçalho da migration.
+ */
+export const OBRIG_5700_MD5: Record<string, string> = {
+  "public.salvar_modelo_servico_mo(uuid,jsonb)": "156375dc6288bb853c49b7cb18db186d",
+  "public.salvar_modelo_bom(uuid,jsonb,jsonb,jsonb,integer)": "9825a7744752b819808c8a011685faf4",
+};
+
+/** LIFO: a 995700 (Deploy E, Task 3C) fica POR CIMA da S3c nas 2 RPCs dela; a ida e a volta da S3c só aceitam o texto da S3c, então ela sai antes (o `_down` e o `_down_drop` dela). No-op se não está viva. */
+export async function voltaObrig5700SePreciso(c: Client): Promise<void> {
+  const { OBRIG_FILA, dropObrigSePreciso } = await import("./obrig-helpers"); // import dinâmico: obrig-helpers puxa o vitest
+  await dropObrigSePreciso(c, OBRIG_FILA.filter((e) => e.id === "995700"));
+}
+
 async function zeraTimeouts(c: Client): Promise<void> {
   await c.query("SET LOCAL transaction_timeout = 0");
   await c.query("SET LOCAL lock_timeout = '3s'");
@@ -26,6 +42,7 @@ async function zeraTimeouts(c: Client): Promise<void> {
 /** Aplica a S3c (e a S3a antes, se ainda não estiver viva — a S3c exige o helper dela). */
 export async function aplicaS3c(c: Client): Promise<void> {
   exigeBancoLocal();
+  await voltaObrig5700SePreciso(c); // LIFO: a 995700 (Deploy E) redefine 2 RPCs da S3c por cima; a ida da S3c recusa o texto dela
   const { voltaS5SePreciso } = await import("./seg-s5-helpers"); // LIFO: a S5 (grants por cima de tudo) sai antes
   await voltaS5SePreciso(c);
   const { aplicaS3a, s3aViva } = await import("./seg-s3a-helpers"); // import dinâmico: a S3a importa voltaS3cSePreciso daqui
@@ -36,6 +53,7 @@ export async function aplicaS3c(c: Client): Promise<void> {
 
 export async function voltaS3c(c: Client, comDrop = false): Promise<void> {
   exigeBancoLocal();
+  await voltaObrig5700SePreciso(c); // LIFO: a 995700 (Deploy E) sai antes (o _down da S3c só aceita o texto da S3c nas 2 RPCs)
   const { voltaS5SePreciso } = await import("./seg-s5-helpers"); // LIFO: a S5 (20261101240000, grants por cima de tudo) sai antes
   await voltaS5SePreciso(c);
   for (const m of S3C_DOWNS) await aplicarArquivo(c, m);
@@ -43,11 +61,11 @@ export async function voltaS3c(c: Client, comDrop = false): Promise<void> {
   await zeraTimeouts(c);
 }
 
-/** A S3c está viva NESTA txn? Pelo wrapper-sentinela salvar_modelo_servico_mo. */
+/** A S3c está viva NESTA txn? Pelo wrapper-sentinela salvar_modelo_servico_mo: o texto da S3c OU o da 995700 (Deploy E), que fica por cima dela (a volta tira a 995700 antes). */
 export async function s3cViva(c: Client): Promise<boolean> {
   const sig = "public.salvar_modelo_servico_mo(uuid,jsonb)";
   const r = await c.query("SELECT md5(pg_get_functiondef(to_regprocedure($1))) AS m", [sig]);
-  return r.rows[0]?.m === S3C_MD5[sig].depois;
+  return r.rows[0]?.m === S3C_MD5[sig].depois || r.rows[0]?.m === OBRIG_5700_MD5[sig];
 }
 
 /** LIFO: quem volta/reaplica a S3a, a S1 (ou algo mais antigo que guarde as mesmas funções) dentro da txn tira a S3c antes. */
@@ -58,11 +76,12 @@ export async function voltaS3cSePreciso(c: Client): Promise<void> {
   await c.query("SELECT set_config('statement_timeout', $1, true)", [st]);
 }
 
-/** md5 pinado por suíte antiga: aceita o texto de antes OU o da S3c. */
+/** md5 pinado por suíte antiga: aceita o texto de antes OU o da S3c (e, nas 2 RPCs que a 995700 do Deploy E redefine por cima, o dela). */
 export function md5OuSucessorS3c(sig: string, md5Antes: string): string[] {
   const k = sig.startsWith("public.") ? sig : `public.${sig}`;
   const s = S3C_MD5[k];
-  return s && s.antes === md5Antes ? [md5Antes, s.depois] : [md5Antes];
+  if (!s || s.antes !== md5Antes) return [md5Antes];
+  return OBRIG_5700_MD5[k] ? [md5Antes, s.depois, OBRIG_5700_MD5[k]] : [md5Antes, s.depois];
 }
 
 /**
