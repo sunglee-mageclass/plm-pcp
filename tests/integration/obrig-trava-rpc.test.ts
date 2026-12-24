@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import { hasDb, withTx, um, ehBancoLocal } from "./db";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
 import {
-  T, U_SUPER, bom, criarCadastros, criarCard, criarCardComprado, criarCategoriaComGrupo, dropObrigSePreciso, entraComo, esperaRecusa, lerProduto, prepararLoja, salvarNucleo, tabelaProduto,
+  OBRIG_FILA, T, U_SUPER, bom, criarCadastros, criarCard, criarCardComprado, criarCategoriaComGrupo, dropObrigSePreciso, entraComo, esperaRecusa, lerProduto, obrigViva, prepararLoja, salvarNucleo, tabelaProduto,
   type OrigemComprada,
 } from "./obrig-helpers";
 
@@ -20,6 +20,10 @@ const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const MIG = "supabase/migrations/20261231995000_obrig_trava_rpcs.sql";
 const DOWN = "supabase/rollback/20261231995000_obrig_trava_rpcs_down.sql";
 const DROP = "supabase/rollback/20261231995000_obrig_trava_rpcs_down_drop.sql";
+// Task 3B (995500): redefine as 5 RPCs de produto e `_obrig_depois`; fica POR CIMA da 995000 (ordem de ida: 995000 → 995500; volta: o contrário)
+const MIG_5500 = "supabase/migrations/20261231995500_obrig_trava_pa_pi.sql";
+const DOWN_5500 = "supabase/rollback/20261231995500_obrig_trava_pa_pi_down.sql";
+const E5500 = OBRIG_FILA.find((e) => e.id === "995500")!;
 const RODA = hasDb && ehBancoLocal();
 const SIG_SCP = "public.salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)";
 const MD5_SCP_ANTES = "f00b92ca43be2f2141087abe18eaecfc";
@@ -48,6 +52,10 @@ const md5Vivo = async (c: Client, sig: string): Promise<string | null> => (await
 async function garante(c: Client): Promise<void> {
   if ((await existe(c, "public._obrig_antes(uuid[])")) && !(await neutra(c))) return;
   await aplica(c, MIG);
+}
+/** Desfaz SÓ a 995500 NESTA txn (o `_down` dela), para testar a 995000 sozinha: o texto de `_obrig_depois` que o cabeçalho da 995000 registra é o dela, não o da 995500. */
+async function sem5500(c: Client): Promise<void> {
+  if (await obrigViva(c, E5500)) await aplica(c, DOWN_5500);
 }
 /** `_obrig_antes` está no texto NEUTRO do `_down` (devolve '{}' sempre)? */
 const neutra = async (c: Client): Promise<boolean> => (await um<{ n: boolean }>(c, "SELECT pg_get_functiondef(to_regprocedure('public._obrig_antes(uuid[])')) !~ 'obrig_criacao' AS n")).n;
@@ -425,22 +433,24 @@ describe.skipIf(!RODA)("obrig-trava-rpc — _obrig_posicoes", () => {
 
 // ───────────────────────── 3) anti-drift ─────────────────────────
 describe.skipIf(!RODA)("obrig-trava-rpc — anti-drift", () => {
-  it("lista_fechada: as funções que chamam _obrig_depois são exatamente as da lista (hoje só salvar_card_planejamento) e cada uma também chama _obrig_antes", async () => {
+  it("lista_fechada: as funções que chamam _obrig_depois são exatamente as da lista (Task 3 + 3B) e cada uma também chama _obrig_antes", async () => {
     await withTx(async (c) => {
       await garante(c);
+      if (!(await obrigViva(c, E5500))) await aplica(c, MIG_5500);
       const chamam = (await c.query("SELECT p.proname AS n, p.prosrc AS s FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.prokind = 'f' AND p.prosrc ~ '_obrig_depois\\s*\\(' AND p.proname <> '_obrig_depois' ORDER BY 1")).rows;
-      // Task 3B acrescenta salvar_produto_acabado ×2, salvar_produto_importado ×2 e salvar_grade_revenda; Task 3C, salvar_modelo_servico_mo, salvar_modelo_bom e salvar_colaboradores_iniciais; Task 5, _editar_cards_em_massa_core
-      const lista = ["salvar_card_planejamento"];
+      // Task 3B acrescentou salvar_grade_revenda, salvar_produto_acabado (×2) e salvar_produto_importado (×2); Task 3C acrescenta salvar_modelo_servico_mo, salvar_modelo_bom e salvar_colaboradores_iniciais; Task 5, _editar_cards_em_massa_core
+      const lista = ["salvar_card_planejamento", "salvar_grade_revenda", "salvar_produto_acabado", "salvar_produto_importado"];
       expect([...new Set(chamam.map((x: { n: string }) => x.n))]).toEqual(lista);
       for (const f of chamam) expect(f.s, f.n).toMatch(/_obrig_antes\s*\(/);
     });
   });
 
-  it("regra3_so_na_grade_revenda: só salvar_grade_revenda passa false ao conferente (vale a partir da Task 3B; hoje nenhuma)", async () => {
+  it("regra3_so_na_grade_revenda: só salvar_grade_revenda passa false ao conferente (Task 3B) e ela passa", async () => {
     await withTx(async (c) => {
       await garante(c);
+      if (!(await obrigViva(c, E5500))) await aplica(c, MIG_5500);
       const nomes = (await c.query("SELECT DISTINCT p.proname AS n FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.prokind = 'f' AND p.prosrc ~ '_obrig_depois\\([^)]*,\\s*false' AND p.proname <> '_obrig_depois' ORDER BY 1")).rows.map((x: { n: string }) => x.n);
-      expect(nomes.filter((n: string) => n !== "salvar_grade_revenda")).toEqual([]);
+      expect(nomes).toEqual(["salvar_grade_revenda"]);
     });
   });
 
@@ -738,6 +748,7 @@ describe.skipIf(!RODA)("obrig-trava-rpc — migration, _down e _down_drop", () =
   it("registro: o cabeçalho ACCEPTED-MD5 bate com o texto vivo das 6 funções", async () => {
     await withTx(async (c) => {
       await garante(c);
+      await sem5500(c); // o texto de _obrig_depois do cabeçalho é o da 995000; a 995500 troca esse texto (o registro dela tem o teste próprio)
       const cab = ler(MIG).slice(0, ler(MIG).indexOf("SET client_encoding"));
       for (const sig of [SIG_SCP, ...HELPERS]) {
         const nome = sig.replace(/\(.*$/, "");
@@ -751,6 +762,7 @@ describe.skipIf(!RODA)("obrig-trava-rpc — migration, _down e _down_drop", () =
   it("ida 2× é idempotente; a volta (_down) devolve o texto de antes (md5 f00b92ca…) e deixa _obrig_antes neutra; 2× é no-op; a ida sobre a volta volta ao DEPOIS; o ACL fica", async () => {
     await withTx(async (c) => {
       await garante(c);
+      await sem5500(c); // a ida da 995000 sobre o _obrig_depois da 995500 recusa de propósito (LIFO): testa-se a 995000 sozinha
       const depois = await md5Vivo(c, SIG_SCP);
       const antesNovo = await md5Vivo(c, "public._obrig_antes(uuid[])");
       const acl = async () => (await c.query("SELECT proname AS n, proacl::text AS a FROM pg_proc WHERE proname = ANY($1) AND pronamespace = 'public'::regnamespace ORDER BY 1", [["salvar_card_planejamento", "_obrig_retrato", "_obrig_posicoes", "_obrig_antes", "_obrig_recusar", "_obrig_depois"]])).rows;
@@ -795,6 +807,7 @@ describe.skipIf(!RODA)("obrig-trava-rpc — migration, _down e _down_drop", () =
   it("_down_drop: recusa enquanto salvar_card_planejamento (texto novo) citar as funções; depois do _down apaga as 5 (2× = no-op); a 994000 só sai depois, e a ida volta do zero", async () => {
     await withTx(async (c) => {
       await garante(c);
+      await sem5500(c); // com a 995500 por cima, os 5 wrappers dela também citam as funções (o _down_drop recusaria mesmo depois do _down da 995000): aqui só a 995000
       await expect(aplica(c, DROP)).rejects.toMatchObject({ code: "P0001", message: expect.stringContaining("obrig995_down_drop") });
       for (const sig of HELPERS) expect(await existe(c, sig), sig).toBe(true);
       await aplica(c, DOWN);

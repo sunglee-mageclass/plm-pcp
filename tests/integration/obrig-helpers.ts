@@ -17,10 +17,12 @@ import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
 
 export interface ObrigEntrada {
   id: string;
-  /** assinatura de uma função que SÓ existe com a migration viva (sentinela) */
-  sentinela: string;
-  /** o `_down_drop` (opcional na produção, mas é o que apaga as funções) */
-  drop: string;
+  /** assinatura de uma função que SÓ existe com a migration viva (sentinela). A migration que só REDEFINE funções (a 995500: não cria nenhuma) usa `vivaSql` no lugar. */
+  sentinela?: string;
+  /** SELECT que devolve uma linha com a coluna booleana `v` = a migration está viva (para quem não cria função nova) */
+  vivaSql?: string;
+  /** o `_down_drop` (opcional na produção, mas é o que apaga as funções); sem ele (migration que não cria nada) só o `down` desfaz */
+  drop?: string;
   /**
    * o `_down` (M-3, Task 2): quando a migration REDEFINE função de OUTRA frente (a 995000 põe `_obrig_antes/_obrig_depois` no texto de `salvar_card_planejamento`), o `_down_drop` recusa enquanto aquele
    * texto novo citar as funções que ele apaga. O harness aplica o `down` ANTES do `drop`. Idempotente nas migrations da fila (aceitam o texto de antes).
@@ -43,6 +45,13 @@ export const OBRIG_FILA: readonly ObrigEntrada[] = [
     down: "supabase/rollback/20261231995000_obrig_trava_rpcs_down.sql",
     drop: "supabase/rollback/20261231995000_obrig_trava_rpcs_down_drop.sql",
   },
+  {
+    // Task 3B: redefine as 5 RPCs de produto (nada novo): viva = alguma delas cita o conferente. Só tem `down` (o `_down_drop` da 995000 só passa depois dele: LIFO)
+    id: "995500",
+    vivaSql:
+      "SELECT EXISTS (SELECT 1 FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname IN ('salvar_produto_acabado', 'salvar_produto_importado', 'salvar_grade_revenda') AND p.prosrc ~ '_obrig_antes') AS v",
+    down: "supabase/rollback/20261231995500_obrig_trava_pa_pi_down.sql",
+  },
 ];
 
 /** `SET LOCAL` das migrations vale para a txn INTEIRA do teste: devolve ao normal da suíte. */
@@ -52,8 +61,10 @@ async function zeraTravas(c: Client): Promise<void> {
   await c.query("SET LOCAL check_function_bodies = on");
 }
 
-const viva = async (c: Client, e: ObrigEntrada): Promise<boolean> =>
-  (await c.query("SELECT to_regprocedure($1) IS NOT NULL AS v", [e.sentinela])).rows[0].v === true;
+/** A migration da entrada está viva NESTA txn? (função-sentinela criada por ela, ou `vivaSql` quando ela só redefine funções) */
+export const obrigViva = async (c: Client, e: ObrigEntrada): Promise<boolean> =>
+  e.vivaSql ? (await c.query(e.vivaSql)).rows[0].v === true : (await c.query("SELECT to_regprocedure($1) IS NOT NULL AS v", [e.sentinela])).rows[0].v === true;
+const viva = obrigViva;
 
 /** Desfaz NESTA txn, em LIFO, os `_down_drop` das migrations da fila que estão vivas (a 993000 fica: o teste dela decide). No-op se nenhuma está. */
 export async function dropObrigSePreciso(c: Client, fila: readonly ObrigEntrada[] = OBRIG_FILA): Promise<void> {
@@ -63,7 +74,7 @@ export async function dropObrigSePreciso(c: Client, fila: readonly ObrigEntrada[
     try {
       if (e.down) await aplicarArquivo(c, e.down);
       if (e.dropGuc) await c.query("SELECT set_config($1, 'sim', true)", [e.dropGuc]);
-      await aplicarArquivo(c, e.drop);
+      if (e.drop) await aplicarArquivo(c, e.drop);
     } finally {
       if (e.dropGuc) await c.query("SELECT set_config($1, '', true)", [e.dropGuc]);
       await zeraTravas(c);
@@ -206,6 +217,8 @@ export interface BlocosNucleo {
   bom?: unknown;
   etiquetas?: unknown;
   colaboradores?: unknown;
+  /** bloco `_grade_revenda` (lista de linhas { variante_numero, grades, grade_total }) */
+  gradeRevenda?: unknown;
   /** quem salva (padrão: o usuário comum) */
   como?: "comum" | "super";
   /** `rev` de base; padrão: o `rev` atual do card (o Sheet manda o que carregou) */
@@ -221,8 +234,8 @@ export async function salvarNucleo(c: Client, id: string, b: BlocosNucleo = {}):
   try {
     await c.query("SET LOCAL ROLE authenticated");
     const r = await c.query(
-      "SELECT public.salvar_card_planejamento($1::uuid, $2::jsonb, $3::int, $4::jsonb, $5::jsonb, NULL, NULL, NULL, NULL, NULL, $6::jsonb) AS r",
-      [id, j(b.header), rev, j(b.bom), j(b.etiquetas), j(b.colaboradores)],
+      "SELECT public.salvar_card_planejamento($1::uuid, $2::jsonb, $3::int, $4::jsonb, $5::jsonb, NULL, NULL, $7::jsonb, NULL, NULL, $6::jsonb) AS r",
+      [id, j(b.header), rev, j(b.bom), j(b.etiquetas), j(b.colaboradores), j(b.gradeRevenda)],
     );
     await c.query("RESET ROLE");
     await c.query("RELEASE SAVEPOINT obrig_nuc");
@@ -267,3 +280,92 @@ export async function criarCadastros(c: Client): Promise<Cadastros> {
 }
 /** Bloco do BOM no formato da RPC (`tecidos`, `aviamentos`, `grades`). */
 export const bom = (o: { tecidos?: unknown[]; aviamentos?: unknown[]; grades?: unknown[] } = {}) => ({ tecidos: o.tecidos ?? [], aviamentos: o.aviamentos ?? [], grades: o.grades ?? [] });
+
+// ─────────────────────────────── helpers da trava no Produto Acabado, no Importado e na grade do comprado (Task 3B) ───────────────────────────────
+/** Liga os módulos Produto Acabado e Produto Importado da Loja Teste (os wrappers `salvar_produto_*` e `salvar_grade_revenda` recusam sem eles). */
+export async function ligaModulosComprados(c: Client): Promise<void> {
+  await entraComo(c, null);
+  await c.query("UPDATE public.tenant_config SET modules = coalesce(modules, '{}'::jsonb) || jsonb_build_object('produto_acabado', true, 'produto_importado', true) WHERE tenant_id = $1", [T]);
+}
+
+/** Colunas que o `_core` de cada produto LÊ do `_dados` (as demais, como `status`, `linha_id` e o preço fixo, têm sentido próprio quando a chave vem e ficam de fora). */
+const COLUNAS_DADOS: Record<OrigemComprada, readonly string[]> = {
+  revenda: ["nome", "ref", "grupo_id", "categoria_id", "subcategoria1_id", "subcategoria2_id", "colecao_id", "subcolecao", "semana", "empresa_id", "representante_id", "ref_fornecedor", "composicao", "grade_proporcao", "qtd_total", "valor_unitario", "desconto_pct", "markup_atacado", "markup_varejo", "foto_url"],
+  importado: ["nome", "ref", "grupo_id", "categoria_id", "subcategoria1_id", "subcategoria2_id", "subcolecao", "semana", "empresa_id", "representante_id", "ref_fornecedor", "composicao", "grade_proporcao", "qtd_total", "foto_url", "data_pedido", "data_prevista", "data_entrega", "moeda_compra", "moeda_intermediaria", "valor_unitario_m1", "cotacao_ref", "peso_kg", "transporte_m2", "desconto_pct", "cotacao_final", "markup_atacado", "markup_varejo"],
+};
+
+/** Id do produto ligado ao card (`modelo_id`). */
+export async function produtoDoCard(c: Client, origem: OrigemComprada, idCard: string): Promise<string> {
+  return (await um<{ id: string }>(c, `SELECT id FROM public.${tabelaProduto(origem)} WHERE modelo_id = $1`, [idCard])).id;
+}
+
+/** Produto SEM card (ainda não virou card no Planejamento). */
+export async function criarProdutoSemCard(c: Client, origem: OrigemComprada): Promise<string> {
+  await entraComo(c, null);
+  return (await um<{ id: string }>(c, `INSERT INTO public.${tabelaProduto(origem)} (tenant_id, nome) VALUES ($1, 'ITEST obrig produto sem card') RETURNING id`, [T])).id;
+}
+
+/** `_dados` de `salvar_produto_*`: o produto reenvia TUDO a cada Salvar, então a base é o que ele JÁ tem; `trocas` muda só o que a pessoa mexeu. */
+export async function dadosProduto(c: Client, origem: OrigemComprada, idProduto: string, trocas: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
+  const cols = COLUNAS_DADOS[origem];
+  const linha = (await c.query(`SELECT ${cols.map((k) => `"${k}"`).join(", ")} FROM public.${tabelaProduto(origem)} WHERE id = $1`, [idProduto])).rows[0];
+  return { ...linha, ...trocas };
+}
+
+export interface OpcoesProduto {
+  /** variantes do produto (padrão: `[]`) */
+  variantes?: unknown[];
+  /** etapas do importado (padrão: `[]`) */
+  etapas?: unknown[];
+  /** com a trava otimista (a versão com `_rev_base`); padrão: sem (3 argumentos no Acabado, 4 no Importado) */
+  revBase?: number;
+}
+
+/**
+ * Chama `salvar_produto_acabado` / `salvar_produto_importado` como o usuário comum (`authenticated`), num SAVEPOINT: a recusa volta ao savepoint (a txn do teste segue) e o erro do banco sobe.
+ * `trocas` = o que a pessoa mexeu no produto (o resto do `_dados` é o que o produto já tinha).
+ */
+export async function salvarProduto(c: Client, origem: OrigemComprada, idProduto: string, trocas: Record<string, unknown> = {}, o: OpcoesProduto = {}): Promise<string> {
+  const dados = await dadosProduto(c, origem, idProduto, trocas);
+  const fn = origem === "revenda" ? "salvar_produto_acabado" : "salvar_produto_importado";
+  const args: unknown[] = [idProduto, JSON.stringify(dados), JSON.stringify(o.variantes ?? [])];
+  let sql = `public.${fn}($1::uuid, $2::jsonb, $3::jsonb`;
+  if (origem === "importado") {
+    args.push(JSON.stringify(o.etapas ?? []));
+    sql += `, $4::jsonb`;
+  }
+  if (o.revBase !== undefined) {
+    args.push(o.revBase);
+    sql += `, $${args.length}::int`;
+  }
+  await entraComo(c, U_COMUM);
+  await c.query("SAVEPOINT obrig_prod");
+  try {
+    await c.query("SET LOCAL ROLE authenticated");
+    const r = await c.query(`SELECT ${sql}) AS r`, args);
+    await c.query("RESET ROLE");
+    await c.query("RELEASE SAVEPOINT obrig_prod");
+    return r.rows[0].r;
+  } catch (e) {
+    await c.query("ROLLBACK TO SAVEPOINT obrig_prod");
+    await c.query("RELEASE SAVEPOINT obrig_prod");
+    throw e;
+  }
+}
+
+/** Chama `salvar_grade_revenda` como o usuário comum (`authenticated`), num SAVEPOINT, com o `rev` atual do card (o Sheet manda o que carregou). */
+export async function salvarGradeRevenda(c: Client, idCard: string, grades: unknown[]): Promise<void> {
+  const rev = (await um<{ rev: number }>(c, "SELECT rev FROM public.modelos WHERE id = $1", [idCard])).rev;
+  await entraComo(c, U_COMUM);
+  await c.query("SAVEPOINT obrig_grade");
+  try {
+    await c.query("SET LOCAL ROLE authenticated");
+    await c.query("SELECT public.salvar_grade_revenda($1::uuid, $2::jsonb, $3::int)", [idCard, JSON.stringify(grades), rev]);
+    await c.query("RESET ROLE");
+    await c.query("RELEASE SAVEPOINT obrig_grade");
+  } catch (e) {
+    await c.query("ROLLBACK TO SAVEPOINT obrig_grade");
+    await c.query("RELEASE SAVEPOINT obrig_grade");
+    throw e;
+  }
+}
