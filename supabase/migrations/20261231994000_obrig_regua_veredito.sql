@@ -7,7 +7,7 @@
 --      obrig_colunas pode ter qualquer lixo: nao-objeto vira {}; proprio/comprado que nao for objeto vira {}; par cujo valor nao for TEXTO nao vazio e ignorado; chave fora do catalogo e ignorada. Loja sem linha = permitidos [].
 --   3) _obrig_ativo(loja) boolean STABLE DEFINER = existe chave de permitidos com coluna escolhida em algum dos 2 fluxos (o freio geral: o _down desta migration a faz devolver false).
 --   4) _obrig_na_comprado() text[] IMMUTABLE = as 18 chaves que NAO se aplicam ao produto comprado: as 7 de _kanban_cond_na_comprado() + 11 (aviamento, insumo, M.O., modelista, piloteiro, datas do desenho/aprovacao, 4 anexos);
---      4 das 18 nao estao no catalogo, entao sobram 24 do catalogo para os comprados. Lista LITERAL (nao chama a do kanban): o teste comprado_24 confere que as 7 estao dentro. A lista so pode AUMENTAR.
+--      3 das 18 nao estao no catalogo, entao sobram 24 do catalogo para os comprados. Lista LITERAL (nao chama a do kanban): o teste comprado_24 confere que as 7 estao dentro. A lista so pode AUMENTAR.
 --   5) _obrig_colunas_efetivas(loja, comprado, fluxo = NULL) jsonb STABLE DEFINER = { condicao: coluna } so das chaves de permitidos (interseccao com o catalogo; no comprado, menos _obrig_na_comprado()) cuja coluna escolhida,
 --      depois de lower+btrim, esta no fluxo do card (coluna fora do fluxo = chave ausente, C7). Fluxo = o informado (a derivacao passa o da config que recebeu) ou o da config da loja.
 --   6) _obrig_exigidos(loja, comprado, status) text[] STABLE DEFINER = as chaves exigidas na coluna do card, na ordem do catalogo. Status nulo/vazio/Reprovado/fora do fluxo = nada. O Reprovado FICA DENTRO do fluxo real do board
@@ -41,7 +41,7 @@
 --   public._obrig_veredito(text[],jsonb,text[],boolean)            DEPOIS 8d3aea7ad9693b0d671a9e07fb5b2bb2   NEUTRO 5f5df9b1948b347bdc75b36f5031e89e
 --   public._obrig_limite_puro(text[],jsonb,jsonb,text)             DEPOIS 591681625550b2678a0a6b81657569c3   NEUTRO 87866bfbdd3b6007c4dccb8eb6a1b5a0
 --   public._obrig_destino_ok(text[],text,text)                     DEPOIS ec4fe0f1cf288e6bd0eb99d880e32693
---   public._obrig_capar_derivacao(jsonb,text[],jsonb,jsonb)        DEPOIS 99e062f555a46cd6e32f9a78c9b7a336
+--   public._obrig_capar_derivacao(jsonb,text[],jsonb,jsonb)        DEPOIS 0fd865c8d577dd2a35b4d7738a6ec672
 -- =============================================================================================================================
 SET client_encoding = 'UTF8';
 BEGIN;
@@ -78,7 +78,7 @@ BEGIN
       ('public._obrig_veredito(text[],jsonb,text[],boolean)', '8d3aea7ad9693b0d671a9e07fb5b2bb2', '5f5df9b1948b347bdc75b36f5031e89e'),
       ('public._obrig_limite_puro(text[],jsonb,jsonb,text)', '591681625550b2678a0a6b81657569c3', '87866bfbdd3b6007c4dccb8eb6a1b5a0'),
       ('public._obrig_destino_ok(text[],text,text)', 'ec4fe0f1cf288e6bd0eb99d880e32693', NULL::text),
-      ('public._obrig_capar_derivacao(jsonb,text[],jsonb,jsonb)', '99e062f555a46cd6e32f9a78c9b7a336', NULL::text)
+      ('public._obrig_capar_derivacao(jsonb,text[],jsonb,jsonb)', '0fd865c8d577dd2a35b4d7738a6ec672', NULL::text)
     ) AS x(sig, depois, neutro) LOOP
     IF to_regprocedure(r.sig) IS NOT NULL THEN
       v := md5(pg_get_functiondef(to_regprocedure(r.sig)));
@@ -487,6 +487,7 @@ DECLARE
   v_parada text;
   v_pa     int;
   v_pp     int;
+  v_pf     text;
   v_out    jsonb;
 BEGIN
   IF _d IS NULL OR (_d -> 'derivavel') IS DISTINCT FROM 'true'::jsonb OR v_lim IS NULL THEN
@@ -513,7 +514,13 @@ BEGIN
   IF v_pa IS NULL OR v_pp IS NULL OR v_pa <= v_pp THEN
     RETURN _d;
   END IF;
-  v_out := _d || jsonb_build_object('alvo', v_parada, 'primeiraFalha', _fluxo[v_pl + 1], 'faltando', coalesce(_lim -> 'faltam', '[]'::jsonb));
+  -- primeiraFalha = a 1a coluna depois do limite que NAO e o Reprovado (ele fica DENTRO do fluxo e e sempre livre: o selo nao pode dizer "Proxima: Reprovado"); NULL se nao houver
+  SELECT f.col INTO v_pf
+    FROM unnest(_fluxo) WITH ORDINALITY AS f(col, o)
+   WHERE f.o > v_pl AND public._kanban_norm(f.col) <> 'reprovado'
+   ORDER BY f.o
+   LIMIT 1;
+  v_out := _d || jsonb_build_object('alvo', v_parada, 'primeiraFalha', v_pf, 'faltando', coalesce(_lim -> 'faltam', '[]'::jsonb));
   IF NOT v_fixado THEN
     v_out := v_out || jsonb_build_object('resultado', v_parada);
   END IF;
@@ -550,7 +557,7 @@ BEGIN
       ('public._obrig_veredito(text[],jsonb,text[],boolean)', '8d3aea7ad9693b0d671a9e07fb5b2bb2', '5f5df9b1948b347bdc75b36f5031e89e'),
       ('public._obrig_limite_puro(text[],jsonb,jsonb,text)', '591681625550b2678a0a6b81657569c3', '87866bfbdd3b6007c4dccb8eb6a1b5a0'),
       ('public._obrig_destino_ok(text[],text,text)', 'ec4fe0f1cf288e6bd0eb99d880e32693', NULL::text),
-      ('public._obrig_capar_derivacao(jsonb,text[],jsonb,jsonb)', '99e062f555a46cd6e32f9a78c9b7a336', NULL::text)
+      ('public._obrig_capar_derivacao(jsonb,text[],jsonb,jsonb)', '0fd865c8d577dd2a35b4d7738a6ec672', NULL::text)
     ) AS x(sig, depois, neutro) LOOP
     IF to_regprocedure(r.sig) IS NULL THEN
       RAISE EXCEPTION 'obrig994_pos: % nao existe', r.sig USING ERRCODE = 'P0001';
@@ -560,7 +567,7 @@ BEGIN
       RAISE EXCEPTION 'obrig994_pos: % nao ficou no texto esperado (md5 %)', r.sig, v USING ERRCODE = 'P0001';
     END IF;
   END LOOP;
-  -- atributos: volatilidade, DEFINER e search_path fixo (so as 5 que leem tabela sao DEFINER)
+  -- atributos: volatilidade, DEFINER e search_path fixo (so as 4 que leem tabela sao DEFINER)
   IF EXISTS (SELECT 1 FROM (VALUES ('_obrig_unidades', 'i', false), ('_obrig_na_comprado', 'i', false), ('_obrig_cfg', 's', true), ('_obrig_ativo', 's', true), ('_obrig_colunas_efetivas', 's', true), ('_obrig_exigidos', 's', true), ('_obrig_veredito', 'i', false), ('_obrig_limite_puro', 'i', false), ('_obrig_destino_ok', 'i', false), ('_obrig_capar_derivacao', 'i', false)) AS a(nome, vol, definer)
               WHERE NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = a.nome
                                    AND p.provolatile = a.vol::"char" AND p.prosecdef = a.definer AND p.proconfig = ARRAY['search_path=public'])) THEN

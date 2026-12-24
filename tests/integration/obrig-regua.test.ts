@@ -195,7 +195,7 @@ const reqsDe = (caso: { fluxo: string[]; manuais?: string[] }): Record<string, s
 describe.skipIf(!RODA)("obrig-regua — _obrig_limite_puro, _obrig_destino_ok, _obrig_capar_derivacao (fixture `saida`)", () => {
   it("todos os casos da fixture: limite, o que falta, os destinos e a derivação recortada", async () => {
     const casos = fixture().saida;
-    expect(casos.length).toBeGreaterThanOrEqual(28);
+    expect(casos.length).toBeGreaterThanOrEqual(31);
     await withTx(async (c) => {
       await garante(c);
       const erros: string[] = [];
