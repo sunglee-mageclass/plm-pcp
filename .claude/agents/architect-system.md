@@ -93,4 +93,4 @@ Não criar **UNIQUE/FK em coluna única que é embedada** (`cad.modelo_id`,
 1. **Contexto** — módulo e requisito. 2. **Modelo de dados** — tabelas/colunas/FK/índice.
 3. **RPCs** — assinatura + onde checa tenant/módulo. 4. **RLS** — policy por tabela.
 5. **Storage** — buckets/paths `{tenant}/…`. 6. **Trade-offs/edge cases**.
-Marque o que vira **[schema]** (migration `db push --db-url`) vs **[frontend]** (git).
+Marque o que vira **[schema]** (migration testada na cópia local; produção só pelo kit de deploy) vs **[frontend]** (git).

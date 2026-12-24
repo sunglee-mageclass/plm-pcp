@@ -29,7 +29,7 @@ Audita SOMENTE leitura — encontra riscos e sugere; **não executa, não altera
 - Banco: pode CONSULTAR (psql/somente SELECT em catálogos) policies e funções:
   `select * from pg_policies where schemaname='public';`
   `select proname, prosecdef, proconfig from pg_proc where pronamespace='public'::regnamespace;`
-  (senha em `/tmp/dbpass.txt`, Session pooler — **só leitura**, nunca ALTER/UPDATE/DELETE).
+  (SÓ na cópia local `postgresql://postgres:postgres@127.0.0.1:54422/postgres` — **só leitura**, nunca ALTER/UPDATE/DELETE; `/tmp/dbpass.txt`, `/tmp/dburl.txt` e qualquer URL de produção são PROIBIDOS; produção só pelo kit de deploy, com liberação do dono).
 
 # REGRAS
 - Read-only absoluto. Nenhum DDL/DML. Cite `arquivo:linha` ou nome de policy/função.
