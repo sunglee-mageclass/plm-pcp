@@ -10,7 +10,11 @@
 --      _obrig_antes(ids) jsonb VOLATILE DEFINER = ignora NULL, id inexistente e o id da GUC de transacao app.obrig_criacao (a porta de criacao dos cards novos, Task 3C); '{}' quando a loja do card nao tem a regra ligada;
 --        senao TRAVA os cards (SELECT ... ORDER BY id FOR UPDATE) e devolve { "<id>": {"t": loja, "c": comprado, "pos": <posicao>, "r": <retrato>} }.
 --      _obrig_depois(antes, regra3 = true) void VOLATILE DEFINER = '{}' sai. Para cada card com algum campo exigido na posicao de ANTES: unidades = as que mudaram entre a foto de antes e a de agora (chave ausente = vazio);
---        UMA avaliacao das condicoes por loja; o veredito da regra 7.3 (regra3 = false e a trava dura da R2: so a gravacao da Lista tipo Excel do comprado, Task 3B, passa false); se algum card faltar, recusa a chamada inteira.
+--        UMA avaliacao das condicoes por loja; o veredito da regra 7.3 (regra3 = false e a trava dura da R2: so a gravacao da Lista tipo Excel do comprado, Task 3B, passa false; regra3 NULL tambem vale como trava dura:
+--        falha para o lado seguro); se algum card faltar, recusa a chamada inteira. Card que o avaliador das condicoes nao devolve conta como condicoes todas falsas (nunca passa calado); card que ja nao existe (apagado
+--        na propria gravacao) nao e julgado. ESPELHO card -> produto (comprado): o gatilho da categoria copia, DENTRO do Salvar, Grupo, Categoria e Subcategorias do card para o produto ligado; essas unidades do produto
+--        (pa:/pi: grupo_id, categoria_id, subcategoria1_id, subcategoria2_id) NAO contam como outra mudanca quando a coluna do card que as origina mudou na mesma chamada (Categoria -> grupo, categoria e as subs que o
+--        servidor limpa por serem de outra categoria; Subcategoria N -> a propria). Mudar so o produto (a tela do produto, sem a coluna do card) segue sendo outra mudanca.
 --      _obrig_recusar(faltas, prefixo) void = RAISE P0001 '<prefixo>: <id>=<chave>,<chave>;<id>=<chave>' (ate 40 cards; depois ';+<n>'); o prefixo so aceita os 3 da secao 7.6.
 --   2) salvar_card_planejamento (11 args) ganha 3 linhas: a declaracao v_obrig, 'v_obrig := _obrig_antes(ARRAY[_modelo_id])' logo DEPOIS da conferencia do rev (FOR UPDATE + P0409) e ANTES do 1o UPDATE, e
 --      'PERFORM _obrig_depois(v_obrig)' como ultima instrucao antes do RETURN. Nada mais muda no texto (diff pg_get_functiondef conferido).
@@ -31,7 +35,7 @@
 --   public._obrig_posicoes(uuid,uuid[])      DEPOIS cb801b066749bcd86402ca7dff0be450
 --   public._obrig_antes(uuid[])              DEPOIS c26e4ef12d8d56088a11ee5490c6f2a8   NEUTRO 7610722df420d5258abe802804026e51
 --   public._obrig_recusar(jsonb,text)        DEPOIS 97781ad0ac264c38ff423d5037ff826e
---   public._obrig_depois(jsonb,boolean)      DEPOIS c1922e57c0cfa5cceff386121abed977
+--   public._obrig_depois(jsonb,boolean)      DEPOIS c9a772b14cc1e7cebc816eefc276cfe7
 -- =============================================================================================================================
 SET client_encoding = 'UTF8';
 BEGIN;
@@ -70,7 +74,7 @@ BEGIN
       ('public._obrig_posicoes(uuid,uuid[])', 'cb801b066749bcd86402ca7dff0be450', NULL::text),
       ('public._obrig_antes(uuid[])', 'c26e4ef12d8d56088a11ee5490c6f2a8', '7610722df420d5258abe802804026e51'),
       ('public._obrig_recusar(jsonb,text)', '97781ad0ac264c38ff423d5037ff826e', NULL::text),
-      ('public._obrig_depois(jsonb,boolean)', 'c1922e57c0cfa5cceff386121abed977', NULL::text)
+      ('public._obrig_depois(jsonb,boolean)', 'c9a772b14cc1e7cebc816eefc276cfe7', NULL::text)
     ) AS x(sig, depois, neutro) LOOP
     IF to_regprocedure(r.sig) IS NOT NULL THEN
       v := md5(pg_get_functiondef(to_regprocedure(r.sig)));
@@ -344,6 +348,7 @@ DECLARE
   v_cond   jsonb;
   v_ant    jsonb;
   v_agora  jsonb;
+  v_mud    text[];
   v_unid   text[];
   v_faltam text[];
   v_faltas jsonb := '{}'::jsonb;
@@ -365,16 +370,35 @@ BEGIN
     v_ids := ARRAY(SELECT a.key::uuid FROM jsonb_each(_antes) a WHERE (a.value ->> 't')::uuid = v_t AND v_ex ? a.key ORDER BY a.key);
     v_cond := coalesce(public._avaliar_condicoes_kanban_core(v_t, v_ids), '{}'::jsonb);
     FOREACH v_id IN ARRAY v_ids LOOP
-      CONTINUE WHEN NOT (v_cond ? v_id::text);
+      -- card que ja nao existe (apagado na propria gravacao): nao ha o que julgar
+      CONTINUE WHEN NOT EXISTS (SELECT 1 FROM public.modelos m WHERE m.id = v_id);
       v_ant := coalesce(_antes -> v_id::text -> 'r', '{}'::jsonb);
       v_agora := public._obrig_retrato(v_id);
       -- unidades que mudaram: a chave ausente vale como vazio
-      v_unid := ARRAY(
+      v_mud := ARRAY(
         SELECT k.key
           FROM (SELECT jsonb_object_keys(v_ant) AS key UNION SELECT jsonb_object_keys(v_agora)) k
          WHERE coalesce(v_ant -> k.key, 'null'::jsonb) IS DISTINCT FROM coalesce(v_agora -> k.key, 'null'::jsonb)
          ORDER BY k.key);
-      v_faltam := public._obrig_veredito(ARRAY(SELECT jsonb_array_elements_text(v_ex -> v_id::text)), v_cond -> v_id::text, v_unid, coalesce(_regra3, false));
+      -- espelho do card para o produto comprado: o que o servidor copia sozinho para o produto nao e outra mudanca quando a coluna do card que o origina mudou na mesma chamada
+      -- (a categoria leva o grupo, a categoria e as subcategorias que deixam de caber nela; cada subcategoria leva a propria). Mudar so o produto segue valendo como outra mudanca.
+      v_unid := ARRAY(
+        SELECT x.k
+          FROM unnest(v_mud) AS x(k)
+         WHERE NOT EXISTS (
+                 SELECT 1
+                   FROM (VALUES
+                          ('pa:grupo_id', 'col:categoria_principal_id'), ('pi:grupo_id', 'col:categoria_principal_id'),
+                          ('pa:categoria_id', 'col:categoria_principal_id'), ('pi:categoria_id', 'col:categoria_principal_id'),
+                          ('pa:subcategoria1_id', 'col:categoria_principal_id'), ('pa:subcategoria1_id', 'col:subcategoria1_id'),
+                          ('pi:subcategoria1_id', 'col:categoria_principal_id'), ('pi:subcategoria1_id', 'col:subcategoria1_id'),
+                          ('pa:subcategoria2_id', 'col:categoria_principal_id'), ('pa:subcategoria2_id', 'col:subcategoria2_id'),
+                          ('pi:subcategoria2_id', 'col:categoria_principal_id'), ('pi:subcategoria2_id', 'col:subcategoria2_id')
+                        ) AS e(produto, card)
+                  WHERE e.produto = x.k AND e.card = ANY (v_mud))
+         ORDER BY x.k);
+      -- card fora da resposta do avaliador = condicoes todas falsas (nunca passa sem conferir)
+      v_faltam := public._obrig_veredito(ARRAY(SELECT jsonb_array_elements_text(v_ex -> v_id::text)), coalesce(v_cond -> v_id::text, '{}'::jsonb), v_unid, coalesce(_regra3, false));
       IF cardinality(v_faltam) > 0 THEN
         v_faltas := v_faltas || jsonb_build_object(v_id::text, to_jsonb(v_faltam));
       END IF;
@@ -648,7 +672,7 @@ BEGIN
       ('public._obrig_posicoes(uuid,uuid[])', 'cb801b066749bcd86402ca7dff0be450'),
       ('public._obrig_antes(uuid[])', 'c26e4ef12d8d56088a11ee5490c6f2a8'),
       ('public._obrig_recusar(jsonb,text)', '97781ad0ac264c38ff423d5037ff826e'),
-      ('public._obrig_depois(jsonb,boolean)', 'c1922e57c0cfa5cceff386121abed977')
+      ('public._obrig_depois(jsonb,boolean)', 'c9a772b14cc1e7cebc816eefc276cfe7')
     ) AS x(sig, depois) LOOP
     IF to_regprocedure(r.sig) IS NULL THEN
       RAISE EXCEPTION 'obrig995_pos: % nao existe', r.sig USING ERRCODE = 'P0001';

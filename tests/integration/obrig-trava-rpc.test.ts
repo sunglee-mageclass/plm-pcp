@@ -12,7 +12,8 @@ import { fileURLToPath } from "node:url";
 import { hasDb, withTx, um, ehBancoLocal } from "./db";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
 import {
-  T, bom, criarCadastros, criarCard, dropObrigSePreciso, entraComo, esperaRecusa, prepararLoja, salvarNucleo,
+  T, U_SUPER, bom, criarCadastros, criarCard, criarCardComprado, criarCategoriaComGrupo, dropObrigSePreciso, entraComo, esperaRecusa, lerProduto, prepararLoja, salvarNucleo, tabelaProduto,
+  type OrigemComprada,
 } from "./obrig-helpers";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -243,11 +244,10 @@ describe.skipIf(!RODA)("obrig-trava-rpc — salvar_card_planejamento (núcleo do
       // (b) Categoria exigida: preencher a Categoria passa (a REF automática, se mudar, não é unidade)
       await prepararLoja(c, LOJA_NCM_CAT);
       const b = await criarCard(c);
-      const refAntes = await campo(c, b, "ref");
+      expect(await campo(c, b, "ref_auto"), "o card nasce sem REF automática (sem categoria não há sigla)").toBeFalsy();
       await salvarNucleo(c, b, { header: { categoria_principal_id: cad.cat1 } });
       expect(await campo(c, b, "categoria_principal_id")).toBe(cad.cat1);
-      const refDepois = await campo(c, b, "ref");
-      if (refDepois === refAntes) console.warn("nucleo_acoplados_passam (b): a REF não mudou com a Categoria nesta cópia (sem REF automática ligada); só a Categoria foi provada");
+      expect(await campo(c, b, "ref_auto"), "o gatilho da REF automática mudou a coluna da REF NA MESMA gravação (card com Ordem enviada; ela não é unidade)").toBeTruthy();
       // (c) Tecido com cor exigido: acrescentar tecido e cor muda tecidos_planejados e a tabela do BOM juntos
       await prepararLoja(c, { permitidos: ["ncm_preenchido", "tecido_com_variante"], colunas: { ncm_preenchido: "em_modelagem", tecido_com_variante: "em_modelagem" } });
       const d = await criarCard(c);
@@ -363,7 +363,7 @@ describe.skipIf(!RODA)("obrig-trava-rpc — salvar_card_planejamento (núcleo do
 /** O super admin da cópia local pode estar numa loja diferente da de teste: o teste do C14 o põe na Loja Teste (na txn). */
 async function semTenantDoSuper(c: Client): Promise<void> {
   await entraComo(c, null);
-  await c.query("UPDATE public.users SET tenant_id = $1 WHERE id = 'f1378ea4-5f6a-47ed-8ac4-95accd03326e'", [T]);
+  await c.query("UPDATE public.users SET tenant_id = $1 WHERE id = $2", [T, U_SUPER]);
 }
 /** As chaves da lista fechada `c_header_ok` do texto de `salvar_card_planejamento`. */
 function chavesHeaderOk(prosrc: string): string[] {
@@ -374,7 +374,7 @@ function chavesHeaderOk(prosrc: string): string[] {
 
 // ───────────────────────── 2) posição em lote (anti-drift com o gate do kanban) ─────────────────────────
 describe.skipIf(!RODA)("obrig-trava-rpc — _obrig_posicoes", () => {
-  it("posicao_lote_igual_gate: em lote, a posição de cada card é a do gate de status (chave ligada e desligada); o card sem Ordem é NULL", async () => {
+  it("posicao_lote_igual_gate: em lote, a posição de cada card (inclusive 1 comprado, de fluxo menor) é a do gate de status (chave ligada e desligada); o card sem Ordem é NULL", async () => {
     await withTx(async (c) => {
       await garante(c);
       const cad = await criarCadastros(c);
@@ -382,6 +382,7 @@ describe.skipIf(!RODA)("obrig-trava-rpc — _obrig_posicoes", () => {
         await prepararLoja(c, {
           permitidos: [],
           colunas: {},
+          fluxoComprado: ["desenho_tecnico", "em_negociacao", "em_modelagem", "aprovado"], // o comprado anda por um fluxo MENOR que o do próprio (revenda_kanban_colunas)
           kanbanAuto: ligada,
           requisitos: { desenho_tecnico: ["ordem_criacao_enviada"], em_negociacao: ["categoria_definida"], em_modelagem: ["categoria_definida", "ncm_preenchido"] },
         });
@@ -392,6 +393,7 @@ describe.skipIf(!RODA)("obrig-trava-rpc — _obrig_posicoes", () => {
           fixadoManual: await criarCard(c, { status: "em_pilotagem" }),
           comumA: await criarCard(c, { status: "desenho_tecnico", campos: { categoria_principal_id: cad.cat1 } }),
           comumB: await criarCard(c, { status: "em_negociacao", campos: { categoria_principal_id: cad.cat1, ncm: NCM1 } }),
+          compradoRevenda: await criarCard(c, { origem: "revenda", status: "em_negociacao" }),
         };
         const todos = Object.values(ids);
         const lote = (await um<{ r: Record<string, string | null> }>(c, "SELECT public._obrig_posicoes($1, $2::uuid[]) AS r", [T, todos])).r;
@@ -530,6 +532,113 @@ describe.skipIf(!RODA)("obrig-trava-rpc — anti-drift", () => {
   });
 });
 
+// ───────────────────────── 3b) espelho card → produto no comprado (I-1 da revisão) ─────────────────────────
+// O gatilho de categoria copia, DENTRO do Salvar, Categoria, Grupo e Subcategorias do card para o produto ligado (revenda = Acabado, importado = Importado). Isso não é "outra mudança" feita pela
+// pessoa: só a coluna do card mudou de verdade. Já uma mudança do produto SEM a coluna correspondente do card (a tela do produto) segue sendo outra mudança.
+const ORIGENS: readonly OrigemComprada[] = ["revenda", "importado"];
+const MENSAGEM = (id: string, chaves: string[]): string => `obrigatorios_faltando: ${id}=${chaves.join(",")}`;
+/** `_obrig_depois` com a foto de antes tem de recusar (P0001, num SAVEPOINT, para a txn do teste seguir). */
+async function depoisRecusa(c: Client, foto: unknown, id: string, chaves: string[]): Promise<void> {
+  await c.query("SAVEPOINT dep_rec");
+  await expect(c.query("SELECT public._obrig_depois($1::jsonb)", [JSON.stringify(foto)])).rejects.toMatchObject({ code: "P0001", message: MENSAGEM(id, chaves) });
+  await c.query("ROLLBACK TO SAVEPOINT dep_rec");
+  await c.query("RELEASE SAVEPOINT dep_rec");
+}
+/** O card e o produto ligado estão na categoria (e no grupo) dela, como depois de uma gravação anterior (como postgres: o espelho age no UPDATE do card). */
+async function poeNaCategoria(c: Client, origem: OrigemComprada, id: string, k: { grupo: string; cat: string }, sub1?: string): Promise<void> {
+  await entraComo(c, null);
+  await c.query("UPDATE public.modelos SET categoria_principal_id = $2, subcategoria1_id = $3 WHERE id = $1", [id, k.cat, sub1 ?? null]);
+  await c.query(`UPDATE public.${tabelaProduto(origem)} SET grupo_id = $2, categoria_id = $3, subcategoria1_id = $4 WHERE modelo_id = $1`, [id, k.grupo, k.cat, sub1 ?? null]);
+}
+
+describe.skipIf(!RODA)("obrig-trava-rpc — espelho card → produto no comprado (I-1)", () => {
+  const lojaComprado = (chaves: string[]) => ({ permitidos: chaves, colunas: {}, colunasComprado: Object.fromEntries(chaves.map((k) => [k, "em_modelagem"])) });
+
+  for (const origem of ORIGENS) {
+    it(`espelho_${origem}_categoria_salva: só a Categoria (o Grupo vai junto, copiado pelo servidor) com o NCM exigido vazio passa`, async () => {
+      await withTx(async (c) => {
+        await garante(c);
+        await prepararLoja(c, lojaComprado(["ncm_preenchido", "categoria_definida"]));
+        const k = await criarCategoriaComGrupo(c, "A");
+        const id = await criarCardComprado(c, origem);
+        expect(await lerProduto(c, origem, id)).toMatchObject({ grupo_id: null, categoria_id: null });
+        await salvarNucleo(c, id, { header: { categoria_principal_id: k.cat } });
+        expect(await campo(c, id, "categoria_principal_id")).toBe(k.cat);
+        // o espelho agiu de verdade (sem isso o teste não prova nada) e o NCM segue vazio
+        expect(await lerProduto(c, origem, id)).toMatchObject({ grupo_id: k.grupo, categoria_id: k.cat });
+        expect(await campo(c, id, "ncm")).toBeNull();
+      });
+    });
+
+    it(`espelho_${origem}_subcategoria_salva: só as Subcategorias 1 e 2 (categoria já cumprida) com o NCM exigido vazio passa`, async () => {
+      await withTx(async (c) => {
+        await garante(c);
+        await prepararLoja(c, lojaComprado(["ncm_preenchido", "subcategoria1_definida", "subcategoria2_definida"]));
+        const k = await criarCategoriaComGrupo(c, "A");
+        const id = await criarCardComprado(c, origem);
+        await poeNaCategoria(c, origem, id, k);
+        await salvarNucleo(c, id, { header: { subcategoria1_id: k.sub1, subcategoria2_id: k.sub2 } });
+        expect(await lerProduto(c, origem, id)).toMatchObject({ s1: k.sub1, s2: k.sub2 }); // o espelho copiou as duas
+        expect(await campo(c, id, "ncm")).toBeNull();
+      });
+    });
+
+    it(`espelho_${origem}_troca_de_categoria_salva: trocar a Categoria (o servidor limpa a sub órfã do produto) passa`, async () => {
+      await withTx(async (c) => {
+        await garante(c);
+        await prepararLoja(c, lojaComprado(["ncm_preenchido", "categoria_definida"]));
+        const a = await criarCategoriaComGrupo(c, "A");
+        const b = await criarCategoriaComGrupo(c, "B");
+        const id = await criarCardComprado(c, origem);
+        await poeNaCategoria(c, origem, id, a, a.sub1);
+        await salvarNucleo(c, id, { header: { categoria_principal_id: b.cat } });
+        expect(await lerProduto(c, origem, id)).toMatchObject({ grupo_id: b.grupo, categoria_id: b.cat, s1: null }); // o espelho trocou a categoria e limpou a sub de outra categoria
+        expect(await campo(c, id, "ncm")).toBeNull();
+      });
+    });
+
+    it(`espelho_${origem}_controle_outra_unidade_do_produto_recusa: mudar de verdade outra coluna do produto (card intacto) com o NCM exigido vazio recusa`, async () => {
+      await withTx(async (c) => {
+        await garante(c);
+        await prepararLoja(c, lojaComprado(["ncm_preenchido"]));
+        const id = await criarCardComprado(c, origem);
+        const foto = await antes(c, [id]);
+        expect(Object.keys(foto)).toEqual([id]);
+        await entraComo(c, null);
+        await c.query(`UPDATE public.${tabelaProduto(origem)} SET composicao = 'poliester' WHERE modelo_id = $1`, [id]);
+        await depoisRecusa(c, foto, id, ["ncm_preenchido"]);
+      });
+    });
+
+    it(`espelho_${origem}_controle_categoria_so_no_produto_recusa: Grupo e Categoria mudados SÓ no produto (a tela do produto; a Categoria do card segue vazia) recusa`, async () => {
+      await withTx(async (c) => {
+        await garante(c);
+        await prepararLoja(c, lojaComprado(["ncm_preenchido", "categoria_definida"]));
+        const k = await criarCategoriaComGrupo(c, "A");
+        const id = await criarCardComprado(c, origem);
+        const foto = await antes(c, [id]);
+        await entraComo(c, null);
+        await c.query(`UPDATE public.${tabelaProduto(origem)} SET grupo_id = $2, categoria_id = $3 WHERE modelo_id = $1`, [id, k.grupo, k.cat]);
+        expect(await campo(c, id, "categoria_principal_id")).toBeNull(); // nada copiou o produto para o card
+        await depoisRecusa(c, foto, id, ["categoria_definida", "ncm_preenchido"]);
+      });
+    });
+
+    it(`espelho_${origem}_controle_categoria_mais_nome_recusa: a Categoria junto de outra mudança do card (o nome) recusa, e nada grava`, async () => {
+      await withTx(async (c) => {
+        await garante(c);
+        await prepararLoja(c, lojaComprado(["ncm_preenchido", "categoria_definida"]));
+        const k = await criarCategoriaComGrupo(c, "A");
+        const id = await criarCardComprado(c, origem);
+        await esperaRecusa(salvarNucleo(c, id, { header: { categoria_principal_id: k.cat, nome: "mudou junto" } }), id, ["ncm_preenchido"]);
+        expect(await nomeDe(c, id)).toBe("ITEST obrig card");
+        expect(await campo(c, id, "categoria_principal_id")).toBeNull();
+        expect(await lerProduto(c, origem, id)).toMatchObject({ grupo_id: null, categoria_id: null });
+      });
+    });
+  }
+});
+
 // ───────────────────────── 4) o conferente e a recusa ─────────────────────────
 describe.skipIf(!RODA)("obrig-trava-rpc — _obrig_antes, _obrig_depois e _obrig_recusar", () => {
   it("antes: ignora NULL, id inexistente e o card da GUC de criação; '{}' sem a regra ligada; com ela devolve {t, c, pos, r} por card", async () => {
@@ -570,6 +679,23 @@ describe.skipIf(!RODA)("obrig-trava-rpc — _obrig_antes, _obrig_depois e _obrig
       await c.query("SAVEPOINT dura");
       await expect(c.query("SELECT public._obrig_depois($1::jsonb, false)", [JSON.stringify(foto)])).rejects.toMatchObject({ code: "P0001", message: `obrigatorios_faltando: ${id}=categoria_definida` }); // dura (R2): a Categoria segue vazia
       await c.query("ROLLBACK TO SAVEPOINT dura");
+    });
+  });
+
+  it("depois_sem_avaliacao: o card que o avaliador das condições não devolve conta como condições todas falsas (recusa), e o card que já não existe não é julgado", async () => {
+    await withTx(async (c) => {
+      await garante(c);
+      await prepararLoja(c, LOJA_NCM);
+      const id = await criarCard(c);
+      const apagado = await criarCard(c);
+      const foto = await antes(c, [id, apagado]);
+      expect(Object.keys(foto).sort()).toEqual([id, apagado].sort());
+      await entraComo(c, null);
+      await c.query("UPDATE public.modelos SET nome = 'mudou' WHERE id = $1", [id]);
+      await c.query("DELETE FROM public.modelos WHERE id = $1", [apagado]);
+      // o avaliador passa a devolver {} (só nesta txn, desfeita no fim): o card existe, mas ficou fora da resposta
+      await c.query("CREATE OR REPLACE FUNCTION public._avaliar_condicoes_kanban_core(_tenant uuid, _ids uuid[]) RETURNS jsonb LANGUAGE sql STABLE AS $f$ SELECT '{}'::jsonb $f$");
+      await depoisRecusa(c, foto, id, ["ncm_preenchido"]); // só o card vivo é recusado: o apagado fica de fora
     });
   });
 

@@ -92,6 +92,8 @@ export interface OpcoesLoja {
   colunasComprado?: Record<string, string>;
   exigeEnvio?: boolean;
   fluxo?: readonly string[];
+  /** colunas do fluxo do card COMPRADO (`revenda_kanban_colunas`); padrão: vazio = o comprado usa o fluxo inteiro */
+  fluxoComprado?: readonly string[];
   /** chave do kanban automático (padrão: desligada, para o status gravado valer) */
   kanbanAuto?: boolean;
   /** requisitos de entrada por coluna do fluxo próprio (só com `kanbanAuto`) */
@@ -109,7 +111,7 @@ export async function prepararLoja(c: Client, o: OpcoesLoja): Promise<string> {
   try {
     await c.query(
       `UPDATE public.tenant_config
-          SET status_kanban = $2::jsonb, revenda_kanban_colunas = '[]'::jsonb, kanban_automatico = $3, kanban_requisitos = $4::jsonb,
+          SET status_kanban = $2::jsonb, revenda_kanban_colunas = $7::jsonb, kanban_automatico = $3, kanban_requisitos = $4::jsonb,
               obrig_colunas = $5::jsonb, obrig_exige_envio = $6
         WHERE tenant_id = $1`,
       [
@@ -119,6 +121,7 @@ export async function prepararLoja(c: Client, o: OpcoesLoja): Promise<string> {
         JSON.stringify(o.requisitos ?? {}),
         JSON.stringify({ proprio: o.colunas, comprado: o.colunasComprado ?? {} }),
         o.exigeEnvio ?? true,
+        JSON.stringify(o.fluxoComprado ?? []),
       ],
     );
   } finally {
@@ -168,6 +171,34 @@ export async function criarCard(c: Client, o: OpcoesCard = {}): Promise<string> 
       cols.map((k) => campos[k]),
     )
   ).id;
+}
+
+/** Grupo + categoria do grupo + subcategorias 1 e 2 da categoria (a Categoria SEM grupo não dispara o espelho card → produto: o gatilho sai antes de copiar). */
+export interface CategoriaComGrupo { grupo: string; cat: string; sub1: string; sub2: string }
+export async function criarCategoriaComGrupo(c: Client, rotulo: string): Promise<CategoriaComGrupo> {
+  await entraComo(c, U_SUPER);
+  const id = async (sql: string, args: unknown[]): Promise<string> => (await um<{ id: string }>(c, sql, args)).id;
+  const grupo = await id("INSERT INTO public.grupos_produto (tenant_id, nome) VALUES ($1, $2) RETURNING id", [T, `ITEST OBR grupo ${rotulo}`]);
+  const cat = await id("INSERT INTO public.categorias_produto (tenant_id, nome, grupo_id) VALUES ($1, $2, $3) RETURNING id", [T, `ITEST OBR categoria ${rotulo}`, grupo]);
+  const sub1 = await id("INSERT INTO public.subcategorias1_produto (tenant_id, nome, categoria_id) VALUES ($1, $2, $3) RETURNING id", [T, `ITEST OBR sub1 ${rotulo}`, cat]);
+  const sub2 = await id("INSERT INTO public.subcategorias2_produto (tenant_id, nome, categoria_id) VALUES ($1, $2, $3) RETURNING id", [T, `ITEST OBR sub2 ${rotulo}`, cat]);
+  return { grupo, cat, sub1, sub2 };
+}
+
+export type OrigemComprada = "revenda" | "importado";
+export const tabelaProduto = (o: OrigemComprada): string => (o === "revenda" ? "produtos_acabados" : "produtos_importados");
+
+/** Card COMPRADO (revenda = Produto Acabado, importado = Produto Importado) com o produto ligado, ainda sem grupo, categoria nem subcategorias. */
+export async function criarCardComprado(c: Client, origem: OrigemComprada, campos: Record<string, unknown> = {}): Promise<string> {
+  const id = await criarCard(c, { origem, campos });
+  await entraComo(c, null);
+  await c.query(`INSERT INTO public.${tabelaProduto(origem)} (tenant_id, modelo_id, nome) VALUES ($1, $2, 'ITEST obrig produto')`, [T, id]);
+  return id;
+}
+
+/** Grupo, categoria e subcategorias do PRODUTO ligado ao card. */
+export async function lerProduto(c: Client, origem: OrigemComprada, idCard: string): Promise<{ grupo_id: string | null; categoria_id: string | null; s1: string | null; s2: string | null }> {
+  return (await c.query(`SELECT grupo_id, categoria_id, subcategoria1_id AS s1, subcategoria2_id AS s2 FROM public.${tabelaProduto(origem)} WHERE modelo_id = $1`, [idCard])).rows[0];
 }
 
 export interface BlocosNucleo {
