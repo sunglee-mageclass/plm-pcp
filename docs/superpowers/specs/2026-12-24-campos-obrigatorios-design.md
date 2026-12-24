@@ -21,10 +21,16 @@ kanban os campos serão obrigatórios". Motivo dado em 24/dez: "sem esses dados 
 | D2 | Vazio **trava o Salvar** do card a partir dessa coluna. | 16/dez |
 | D3 | Separado dos requisitos do kanban e dos obrigatórios da Integração (mecanismos próprios, cada um com sua configuração). | 23/dez |
 | D4 | Opção **A**: o card **entra** na coluna normalmente mesmo com o campo vazio; dali em diante o Salvar fica travado até preencher. Cards que já estão adiante caem nisso na próxima edição. Quem quiser impedir a ENTRADA marca o mesmo campo também como requisito do kanban (mecanismo que já existe). | 24/dez |
-| D5 | Opção **A**: a trava vale **só nas telas que editam os dados do produto** — Sheet do Planejamento, Desenvolvimento, Produto Acabado, Produto Importado, Editar em massa. Explosão, PCP, CQ, Lançar e mover o card no kanban **continuam funcionando**. | 24/dez |
+| D5 | Opção **A**: a trava vale **só nas telas que editam os dados do produto** — Sheet do Planejamento, Desenvolvimento, Produto Acabado, Produto Importado, Editar em massa. Explosão, PCP, CQ e Lançar **continuam funcionando**. Mover o card no kanban continua funcionando **salvo o que a D9 diz** (o card não avança com obrigatório vazio); o envio ao PCP segue a R1. | 24/dez (ajustada pela D9 e pela R1 no mesmo dia) |
 | D6 | Um **liga/desliga** para o botão **"Enviar para PCP"** (envio à Explosão) também exigir os campos obrigatórios. | 24/dez |
 | D7 | Opção **A**: a trava fica **no banco** (pega qualquer caminho de salvar) e a **tela avisa antes**, mostrando quais campos faltam. | 24/dez |
 | D8 | Salvar com várias pessoas: cada uma salva só os campos que mexeu (já é assim hoje, merge 3-vias por campo tocado). E, nas palavras do dono: "no momento em que entrou na coluna que os campos são obrigatórios, não adianta preencher coisas que não são obrigatórias, não vai salvar". | 24/dez |
+| R1 | **D6, qual botão: os DOIS.** O liga/desliga trava no "Enviar à Explosão" do Sheet E confere de novo no "Enviar para PCP" da tela Explosão. Objetivo: nada chega ao PCP incompleto. Resposta à revisão do plano. | 24/dez |
+| R2 | **Lista tipo Excel do Planejamento: trava DURA.** Ali só salva se nenhum obrigatório ficar vazio. No Sheet e nas outras telas de D5 continua a D8 (salva quem só mexe em obrigatórios, mesmo que não todos). Resposta à revisão do plano. | 24/dez |
+| R3 | **Corrigir um obrigatório que já tinha valor, com outro ainda vazio: SALVA.** "Só mexe em obrigatório" inclui corrigir valor existente, não só vazio → preenchido. Resposta à revisão do plano. | 24/dez |
+| D9 | "Não vai conseguir sair da coluna do kanban se não preencher os campos obrigatórios." **Obrigatório a partir da coluna X vira, sozinho, requisito para SAIR dela:** o card não avança (arrastando, pelo kanban automático nem movendo vários de uma vez) enquanto houver obrigatório vazio da coluna atual ou das anteriores. Não se configura duas vezes. Voltar para coluna anterior continua livre; card sem etapa (C11) e Reprovado (C6) seguem as regras já escritas. Altera a D5 só neste ponto. | 24/dez |
+
+R1, R2, R3 e D9 são posteriores ao texto das seções 3, 6.5 e 6.6 e **prevalecem sobre elas onde conflitarem** (em especial: "mover o card continua funcionando" da D5/6.5, a não-meta "não mexe em mover", o botão único da 6.6 e a frase de C12 sobre caminhos fora das 5 telas, que não vale para a Lista tipo Excel). O plano traz o detalhe em 7.3, 7.5b e 7.7.
 
 ## 3. Metas, não-metas, anti-metas
 
