@@ -388,6 +388,23 @@ confere_contagem() {
   [ "$d" -ge "$a" ] || die "contagem de $nome DIMINUIU durante a ida ($a -> $d). NÃO publique o site ainda e avise."
   [ "$d" = "$a" ] || echo "AVISO: $nome passou de $a para $d registro(s) durante a ida (atividade concorrente)."
 }
+# Contagem que NUNCA para a ida (sai sempre com 0, mesmo sob `set -e`): serve para o que as pessoas apagam e criam no uso normal — as linhas das 6 tabelas
+# do Mural (adesivo, vaga, foto de referência, aparência, pedido de troca). Diminuir ali NÃO é sinal de dano: a migration só troca texto de função e de
+# regra de leitura e não apaga nada. (`confere_contagem`, acima, continua valendo para o que NÃO pode diminuir: modelos, coleções, subcoleções, audit_log.)
+avisa_contagem() {
+  local nome="$1" a="$2" d="$3" v legivel=1
+  for v in "$a" "$d"; do
+    case "$v" in ""|*[!0-9]*) legivel=0 ;; esac
+  done
+  if [ "$legivel" = "0" ]; then
+    echo "AVISO: não consegui ler a contagem de $nome (antes='$a', depois='$d'). Isto não impede nada: a ida já está gravada e conferida. Se quiser ver os números, rode ./passo0.sh."
+  elif [ "$d" -lt "$a" ]; then
+    echo "AVISO: $nome passou de $a para $d durante a ida. É a atividade normal das pessoas (alguém apagou um adesivo, uma vaga ou algo parecido na mesma hora); a ida NÃO apaga nada e isto NÃO é erro. Pode seguir para ./portao-site.sh."
+  elif [ "$d" -gt "$a" ]; then
+    echo "AVISO: $nome passou de $a para $d durante a ida (alguém criou algo na mesma hora; é a atividade normal das pessoas)."
+  fi
+  return 0
+}
 
 # ── pins.txt (sha256) ─────────────────────────────────────────────────────────────────────────────────────────
 site_ref() { awk '$1=="SITE_REF"{print $2; exit}' "$PINS_TXT"; }

@@ -1,9 +1,18 @@
 #!/usr/bin/env bash
 # DEPLOY DA PERMISSÃO PRÓPRIA DO MURAL (69º) — REPIN (gera pins.txt com sha256 a partir do checkout revisado; NÃO toca no banco nem na rede).
 # O pins.txt só vale para a migration 992000 e o `_down` FINAIS (repin = esta conferência cruzada de md5 + os 3 sha256 + o SITE_REF + os EXPECT). Qualquer commit novo no site, em migration, rollback ou passo0.sql deixa o pins.txt velho: rode de novo.
+# Uso: ./repin.sh            (recalcula e GRAVA o pins.txt)
+#      ./repin.sh --check    (recalcula e COMPARA com o pins.txt; NÃO grava nada; sai com 0 se está atualizado e com 1 se está velho)
 set -euo pipefail
 umask 077
 . "$(dirname "$0")/lib-kit.sh"
+
+CHECK=0
+case "${1:-}" in
+  "") ;;
+  --check) CHECK=1 ;;
+  *) die "uso: ./repin.sh [--check]" ;;
+esac
 
 [ "$(git -C "$ROOT" rev-parse --abbrev-ref HEAD)" = "$BRANCH_ESPERADA" ] || die "checkout fora da branch $BRANCH_ESPERADA"
 [ -z "$(git -C "$ROOT" status --porcelain --untracked-files=no -- "${SITE_PATHSPEC_LOCAL[@]}")" ] \
@@ -56,6 +65,10 @@ echo "FILE     = $(grep -c '^FILE ' "$NOVO") ($N_FILES esperados)   EXPECT = $(g
 if [ -f "$PINS_TXT" ] && cmp -s "$NOVO" "$PINS_TXT"; then
   echo "pins.txt já está atualizado."; rm -f "$NOVO"
 else
+  if [ "$CHECK" = "1" ]; then
+    [ ! -f "$PINS_TXT" ] || { echo "--- diferença (< pins.txt gravado, > o que o repin gravaria) ---"; diff "$PINS_TXT" "$NOVO" | head -20 || true; }
+    die "pins.txt está DESATUALIZADO (ou ausente): rode ./repin.sh (sem --check), commite só o pins.txt e refaça o ensaio. Nada foi gravado agora."
+  fi
   mv "$NOVO" "$PINS_TXT"
   echo "pins.txt GRAVADO ($(wc -l < "$PINS_TXT" | tr -d ' ') linhas)."
 fi

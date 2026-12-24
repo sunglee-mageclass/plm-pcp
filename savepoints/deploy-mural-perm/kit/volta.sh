@@ -5,9 +5,10 @@
 #   2) 992000_down  (devolve os 14 wrappers `mural_*` ao texto EXATO do 68º e as 6 policies de leitura ao `USING (tenant_id = get_user_tenant_id())`)
 # NENHUM DADO MUDA nem se perde: o `_down` da 992000 só troca texto de função e de policy. NÃO há CSV, NÃO há confirmação para apagar nada (isso era do tamanho
 # do adesivo, na volta do 68º, e não existe aqui). Não há `_down_drop` desta migration. NÃO roda inversos de outras migrations: a 992000 é a única coisa desfeita.
-# O que a volta MUDA para as pessoas: o Mural REABRE a quem edita o Planejamento (volta a valer `criacao_planejamento`); as permissões `criacao_mural*` dadas no site
-# novo ficam guardadas no banco, sem efeito; e a pessoa que tinha a permissão ANTIGA de aprovar troca e teve as permissões salvas no site NOVO perdeu essa linha
-# (o Salvar de permissões do site novo a apaga): depois da volta ela não aprova mais, até quem administra a loja marcar de novo no site antigo.
+# O que a volta MUDA para as pessoas: o Mural REABRE a quem VÊ o Planejamento de Produto (volta a valer `criacao_planejamento`, como no 68º: abrir exige VER o Planejamento;
+# mexer exige EDITAR o Planejamento); as permissões `criacao_mural*` dadas no site novo ficam guardadas no banco, sem efeito; e quem tinha a permissão ANTIGA de aprovar
+# troca e teve as permissões salvas no site NOVO — como PESSOA ou como PAPEL — perdeu essa linha (o Salvar de permissões do site novo a apaga nos dois casos): depois da
+# volta não aprova mais, até quem administra a loja marcar de novo no site antigo.
 # Uso: ./volta.sh [--site-voltou-no-painel] [--local-copia <nome_do_banco>] [--sim (só em KIT_ENSAIO=1)]
 set -euo pipefail
 umask 077
@@ -34,8 +35,8 @@ estados=""; for k in $ORDEM_DEPLOY; do estados="$estados $k=$(resultado "$EST" "
 echo "Estado atual: situacao=$SIT | alvo=$(db_alvo_seguro "$DB")"
 echo "  migration:${estados}   (wrappers antes=$(resultado "$EST" wrappers_antes)/depois=$(resultado "$EST" wrappers_depois) de 14; policies antes=$(resultado "$EST" policies_antes)/depois=$(resultado "$EST" policies_depois) de 6)"
 echo "A volta fará: SITE voltar ao 68º ($VERSAO_68) -> LIFO ($CHAVES_LIFO)."
-echo "Nota: nenhum dado muda. O Mural REABRE a quem edita o Planejamento; as permissões do Mural dadas no site novo ficam guardadas, sem efeito."
-echo "      Quem tinha a permissão ANTIGA de aprovar troca e teve as permissões salvas no site NOVO perdeu essa linha: não aprova mais até quem administra a loja marcar de novo."
+echo "Nota: nenhum dado muda. O Mural REABRE a quem VÊ o Planejamento de Produto (mexer nele volta a exigir EDITAR o Planejamento); as permissões do Mural dadas no site novo ficam guardadas, sem efeito."
+echo "      Quem tinha a permissão ANTIGA de aprovar troca e teve as permissões salvas no site NOVO (de uma pessoa OU de um papel) perdeu essa linha: não aprova mais até quem administra a loja marcar de novo."
 echo "      Entre o site voltar e o banco voltar (instantes), quem não administra a loja vê o Mural vazio; é o mesmo efeito da ida, ao contrário."
 case "$SIT" in
   PRE-IDA) echo "Nada a voltar neste banco (situação $SIT: a migration já está ANTES)." ;;
@@ -98,7 +99,7 @@ estados2=""; for k in $ORDEM_DEPLOY; do estados2="$estados2 $k=$(resultado "$EST
 echo
 echo "=== VOLTA DA PERMISSÃO PRÓPRIA DO MURAL CONCLUÍDA ==="
 echo "Estado final: situacao=$SIT2 |${estados2} | log: $LOG"
-echo "O Mural voltou ao que era no 68º: quem EDITA o Planejamento volta a usar o Mural; as permissões do Mural dadas no site novo ficaram guardadas no banco, sem efeito."
-echo "Quem tinha a permissão antiga de 'Aprovar troca de lançamento' e teve as permissões salvas no site NOVO NÃO aprova mais até quem administra a loja marcar de novo."
+echo "O Mural voltou ao que era no 68º: quem VÊ o Planejamento de Produto volta a abrir o Mural (e só quem EDITA o Planejamento volta a mexer nele); as permissões do Mural dadas no site novo ficaram guardadas no banco, sem efeito."
+echo "Quem tinha a permissão antiga de 'Aprovar troca de lançamento' e teve as permissões salvas no site NOVO (de uma pessoa OU de um papel) NÃO aprova mais até quem administra a loja marcar de novo."
 echo "(a lista de quem tinha essa permissão ANTES da ida está no backup: arquivo quem-tinha-aprovar-troca.txt na pasta indicada em $BKP_RAIZ/backup-usado-na-ida.txt)."
 echo "Nenhum dado mudou. Nova ida: ./ida.sh (reaplica por cima)."

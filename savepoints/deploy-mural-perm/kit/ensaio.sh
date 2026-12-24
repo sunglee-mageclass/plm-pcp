@@ -2,7 +2,7 @@
 # DEPLOY DA PERMISSÃO PRÓPRIA DO MURAL (69º) — ENSAIO (rodado de verdade na cópia local; a saída está em ENSAIO-SAIDA.txt).
 # SÓ na cópia local (127.0.0.1:54422), SÓ em banco chamado ensaio<algo>. NUNCA produção, nunca o banco `postgres` (é a prévia 5190), nunca ~/.sistrama/producao-db-url.
 # Roda a sequência do README ("Ensaio local") e grava a saída em ENSAIO-SAIDA.txt:
-#   passo0 → PRE-IDA | backup | ida --sim → POS-IDA | volta --sim → PRE-IDA com os 14 md5 e as 6 policies do 68º (comparados com CONSTANTES deste arquivo, não com o banco)
+#   passo0 → PRE-IDA | backup | ida recusada (site no ar ≠ 68º, banco intocado) | ida --sim → POS-IDA | volta --sim → PRE-IDA com os 14 md5 e as 6 policies do 68º (comparados com CONSTANTES deste arquivo, não com o banco)
 #   | ida de novo → POS-IDA idêntico ao da 1ª ida (diff do retrato).
 # Antes: o banco ensaio<algo> tem de existir e estar no estado do 68º (PRE-IDA). Como montar: README, "Como montar a base de ensaio". O pins.txt tem de estar
 # gerado (./repin.sh, num clone git limpo) — sem ele os scripts PARAM em pins_ok.
@@ -108,15 +108,30 @@ rodar() { echo "\$ $*"; "$@"; }
   passo "2. Backup (completo, com pg_dump; precisa do container supabase_db_banco-local)"
   rodar "$KIT_DIR/backup.sh" --local-copia "$DB"
 
-  passo "3. Ida (--sim) → POS-IDA"
-  rodar "$KIT_DIR/ida.sh" --local-copia "$DB" --sim
+  # Conferência do site SIMULADA (nenhum wrangler): JSON falso do Cloudflare com o 68º a 100% (a ida e a volta pedem o 68º no ar) e outro com uma versão qualquer.
+  printf '{"versions":[{"version_id":"928026a4-e63a-4204-b942-90d0337caee0","percentage":100}]}\n' > "$SP/versao-ativa-falsa.json"
+  printf '{"versions":[{"version_id":"11111111-2222-3333-4444-555555555555","percentage":100}]}\n' > "$SP/versao-ativa-outra.json"
+
+  passo "3a. Ida com o site no ar em OUTRA versão (não é o 68º) → tem de PARAR ANTES de gravar; o banco segue em PRE-IDA"
+  echo "\$ KIT_ENSAIO=1 KIT_ENSAIO_VERSAO_ATIVA_ARQ=<json falso: versão 11111111-… a 100%> ./ida.sh --local-copia $DB --sim   (esperado: PARE)"
+  if KIT_ENSAIO=1 KIT_ENSAIO_VERSAO_ATIVA_ARQ="$SP/versao-ativa-outra.json" "$KIT_DIR/ida.sh" --local-copia "$DB" --sim; then
+    echo "FALHOU: a ida rodou com o site no ar em outra versão"; exit 1
+  else echo "   [o PARE é o esperado]"; fi
+  rodar "$KIT_DIR/passo0.sh" --local-copia "$DB" | tee "$SP/p0-1b.txt"
+  grep -q '^VEREDITO ok. situacao=PRE-IDA' "$SP/p0-1b.txt" || { echo "FALHOU: a ida recusada mexeu no banco (não está mais em PRE-IDA)"; exit 1; }
+  retrato_completo > "$SP/r-recusada.txt"
+  if diff "$SP/r-68.txt" "$SP/r-recusada.txt" >/dev/null; then echo "   CONFERE: depois da ida recusada o retrato é IDÊNTICO ao de antes (nada foi gravado)."
+  else echo "   FALHOU: a ida recusada mudou o banco:"; diff "$SP/r-68.txt" "$SP/r-recusada.txt"; exit 1; fi
+
+  passo "3. Ida (--sim) → POS-IDA (com o site no ar simulado como o 68º)"
+  echo "\$ KIT_ENSAIO=1 KIT_ENSAIO_VERSAO_ATIVA_ARQ=<json falso: 68º a 100%> ./ida.sh --local-copia $DB --sim"
+  KIT_ENSAIO=1 KIT_ENSAIO_VERSAO_ATIVA_ARQ="$SP/versao-ativa-falsa.json" "$KIT_DIR/ida.sh" --local-copia "$DB" --sim
   rodar "$KIT_DIR/passo0.sh" --local-copia "$DB" | tee "$SP/p0-2.txt"
   grep -q '^VEREDITO ok. situacao=POS-IDA' "$SP/p0-2.txt" || { echo "FALHOU: depois da ida o banco não está em POS-IDA"; exit 1; }
   retrato_completo > "$SP/r-ida1.txt"
   confere "depois da 1ª ida (POS-IDA)" "$SP/depois.esperado" "$SP/r-ida1.txt"
 
   passo "4. Volta (--sim) → PRE-IDA, igual ao 68º (com a conferência do site SIMULADA: um JSON falso do Cloudflare com o 68º a 100%; nenhum wrangler)"
-  printf '{"versions":[{"version_id":"928026a4-e63a-4204-b942-90d0337caee0","percentage":100}]}\n' > "$SP/versao-ativa-falsa.json"
   echo "\$ KIT_ENSAIO=1 KIT_ENSAIO_VERSAO_ATIVA_ARQ=<json falso: 68º a 100%> ./volta.sh --local-copia $DB --sim"
   KIT_ENSAIO=1 KIT_ENSAIO_VERSAO_ATIVA_ARQ="$SP/versao-ativa-falsa.json" "$KIT_DIR/volta.sh" --local-copia "$DB" --sim
   rodar "$KIT_DIR/passo0.sh" --local-copia "$DB" | tee "$SP/p0-3.txt"
@@ -127,7 +142,8 @@ rodar() { echo "\$ $*"; "$@"; }
   else echo "   FALHOU: retrato depois da volta ≠ antes da ida:"; diff "$SP/r-68.txt" "$SP/r-volta.txt"; exit 1; fi
 
   passo "5. Ida de novo (--sim) → POS-IDA idêntico ao da 1ª"
-  rodar "$KIT_DIR/ida.sh" --local-copia "$DB" --sim
+  echo "\$ KIT_ENSAIO=1 KIT_ENSAIO_VERSAO_ATIVA_ARQ=<json falso: 68º a 100%> ./ida.sh --local-copia $DB --sim"
+  KIT_ENSAIO=1 KIT_ENSAIO_VERSAO_ATIVA_ARQ="$SP/versao-ativa-falsa.json" "$KIT_DIR/ida.sh" --local-copia "$DB" --sim
   rodar "$KIT_DIR/passo0.sh" --local-copia "$DB" | tee "$SP/p0-4.txt"
   grep -q '^VEREDITO ok. situacao=POS-IDA' "$SP/p0-4.txt" || { echo "FALHOU: depois da 2ª ida o banco não está em POS-IDA"; exit 1; }
   retrato_completo > "$SP/r-ida2.txt"
