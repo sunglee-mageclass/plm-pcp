@@ -33,13 +33,16 @@ passa pelas mesmas etapas, na ordem. Pular etapa é o erro a evitar.
       dados): envolva o arquivo em `BEGIN; … COMMIT;` — `psql -f` roda em autocommit por
       statement, então uma falha no meio deixa o schema pela metade e comita a perda.
    b. **Teste transacional revertido** ANTES de aplicar de verdade:
-      `psql "$(cat /tmp/dburl.txt)"` (Session pooler; senha já embutida na URL) →
+      `psql "postgresql://postgres:postgres@127.0.0.1:54422/postgres"` (SÓ a cópia local;
+      `/tmp/dburl.txt` é PROIBIDO — aponta para produção) →
       `BEGIN; SELECT set_config('request.jwt.claims', json_build_object('sub','<user>')::text, true); <DDL+chamadas>; ROLLBACK;`
    c. **Diff-validação** quando altero função existente: `pg_get_functiondef(oid)` antes,
       aplicar em txn, dump depois, `diff` — confirmar que mudou **só** o pretendido.
-   d. Aplicar de verdade: `psql "$(cat /tmp/dburl.txt)" -f <migration>`. Este é o caminho
-      testado/usado aqui — não há projeto `supabase link`ado nem CLI em CI; `supabase db
-      push --db-url ...` é alternativa só se `psql -f` não servir.
+   d. Aplicar na CÓPIA LOCAL: `psql "postgresql://postgres:postgres@127.0.0.1:54422/postgres" -f <migration>`.
+      **Produção só pelo kit de deploy** (`savepoints/deploy-*/kit/`), com liberação explícita do
+      dono para aquele deploy; a URL de produção (`~/.sistrama/producao-db-url`) é lida só pelo
+      kit, nunca por agente. Não há projeto `supabase link`ado nem CLI em CI; nunca
+      `supabase db push --db-url`.
 4. **Efeitos colaterais** (regra do dono: revisar após cada modificação): embeds
    PostgREST (1:1 vira objeto vs array), RLS/`tenant_id`, `queryKeys` compartilhadas,
    ledger de estoque, parcelas (a pagar ≠ recebimento), gates de colaboração (`rev`/P0409).

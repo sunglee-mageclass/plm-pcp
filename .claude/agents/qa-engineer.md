@@ -51,10 +51,11 @@ trabalho é **estender** essa cobertura e usar a verificação estática como re
   SQL do dado já existente. Reserve escrita na Loja Teste (`forms.spec.ts`-style, fluxo
   completo com limpeza no fim) para quando o próprio comportamento a testar é criar/editar/
   excluir.
-- Teste manual de RPC/policy via `psql "$(cat /tmp/dburl.txt)" -f <arq>` (Session pooler)
-  onde ainda não há cobertura automatizada, sempre em `BEGIN … ROLLBACK` — inclusive para
-  aplicar/validar migration nova (diff `pg_get_functiondef` antes/depois ao alterar função
-  existente).
+- Teste manual de RPC/policy via `psql "postgresql://postgres:postgres@127.0.0.1:54422/postgres" -f <arq>`
+  (SÓ a cópia local; `/tmp/dburl.txt` é PROIBIDO — aponta para produção) onde ainda não há
+  cobertura automatizada, sempre em `BEGIN … ROLLBACK` — inclusive para aplicar/validar
+  migration nova (diff `pg_get_functiondef` antes/depois ao alterar função existente). Vitest:
+  fixe `DATABASE_URL` local e passe caminhos LITERAIS de arquivo (`tests/unit/...`).
 - Roteiros de teste manual por módulo (passos na UI + resultado esperado).
 - Checagem de regressões conhecidas (parcelas OC, ledger de estoque, grade real do CQ,
   queryKeys, gates de colaboração/rev).

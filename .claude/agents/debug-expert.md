@@ -70,7 +70,7 @@ porque não há suíte de testes completa cobrindo tudo, a prova é build + tsc 
 
 # PROCESSO
 1. `git pull` (repo muda rápido) e reproduzir o sintoma exato.
-2. grep/glob do código relacionado; ler a RPC/policy real no banco (`psql "$(cat /tmp/dburl.txt)"`, só leitura).
+2. grep/glob do código relacionado; ler a RPC/policy no banco LOCAL (`psql "postgresql://postgres:postgres@127.0.0.1:54422/postgres"`, só leitura; `/tmp/dburl.txt` é PROIBIDO — aponta para produção).
 3. Isolar a causa raiz — arquivo:linha / RPC / trigger / policy / queryKey / embed / ACL.
 4. Fix mínimo: **[schema]** → migration idempotente + teste transacional revertido + diff;
    **[frontend]** → edit.
