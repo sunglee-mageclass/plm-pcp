@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # DEPLOY DA PERMISSÃO PRÓPRIA DO MURAL (69º) — REPIN (gera pins.txt com sha256 a partir do checkout revisado; NÃO toca no banco nem na rede).
-# RASCUNHO: o pins.txt FINAL só nasce numa rodada posterior, depois que a migration 992000 e o `_down` estiverem fechados (repin = esta conferência + os 3 sha256 + o SITE_REF + os EXPECT).
+# O pins.txt só vale para a migration 992000 e o `_down` FINAIS (repin = esta conferência cruzada de md5 + os 3 sha256 + o SITE_REF + os EXPECT). Qualquer commit novo no site, em migration, rollback ou passo0.sql deixa o pins.txt velho: rode de novo.
 set -euo pipefail
 umask 077
 . "$(dirname "$0")/lib-kit.sh"

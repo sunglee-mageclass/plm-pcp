@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# DEPLOY DA PERMISSÃO PRÓPRIA DO MURAL (69º) — ENSAIO (RASCUNHO: NÃO FOI EXECUTADO AINDA; PINS E ENSAIO PENDENTES).
+# DEPLOY DA PERMISSÃO PRÓPRIA DO MURAL (69º) — ENSAIO (rodado de verdade na cópia local; a saída está em ENSAIO-SAIDA.txt).
 # SÓ na cópia local (127.0.0.1:54422), SÓ em banco chamado ensaio<algo>. NUNCA produção, nunca o banco `postgres` (é a prévia 5190), nunca ~/.sistrama/producao-db-url.
 # Roda a sequência do README ("Ensaio local") e grava a saída em ENSAIO-SAIDA.txt:
 #   passo0 → PRE-IDA | backup | ida --sim → POS-IDA | volta --sim → PRE-IDA com os 14 md5 e as 6 policies do 68º (comparados com CONSTANTES deste arquivo, não com o banco)
@@ -115,8 +115,10 @@ rodar() { echo "\$ $*"; "$@"; }
   retrato_completo > "$SP/r-ida1.txt"
   confere "depois da 1ª ida (POS-IDA)" "$SP/depois.esperado" "$SP/r-ida1.txt"
 
-  passo "4. Volta (--sim) → PRE-IDA, igual ao 68º"
-  rodar "$KIT_DIR/volta.sh" --local-copia "$DB" --sim
+  passo "4. Volta (--sim) → PRE-IDA, igual ao 68º (com a conferência do site SIMULADA: um JSON falso do Cloudflare com o 68º a 100%; nenhum wrangler)"
+  printf '{"versions":[{"version_id":"928026a4-e63a-4204-b942-90d0337caee0","percentage":100}]}\n' > "$SP/versao-ativa-falsa.json"
+  echo "\$ KIT_ENSAIO=1 KIT_ENSAIO_VERSAO_ATIVA_ARQ=<json falso: 68º a 100%> ./volta.sh --local-copia $DB --sim"
+  KIT_ENSAIO=1 KIT_ENSAIO_VERSAO_ATIVA_ARQ="$SP/versao-ativa-falsa.json" "$KIT_DIR/volta.sh" --local-copia "$DB" --sim
   rodar "$KIT_DIR/passo0.sh" --local-copia "$DB" | tee "$SP/p0-3.txt"
   grep -q '^VEREDITO ok. situacao=PRE-IDA' "$SP/p0-3.txt" || { echo "FALHOU: depois da volta o banco não está em PRE-IDA"; exit 1; }
   retrato_completo > "$SP/r-volta.txt"

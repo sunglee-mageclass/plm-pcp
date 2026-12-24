@@ -1,0 +1,580 @@
+ENSAIO FINAL DO KIT DE DEPLOY DA PERMISSÃO PRÓPRIA DO MURAL (69º) — repin + ensaio, 23/dez/2026 ~21h (hora do relógio do Mac) — saída real, NUNCA em produção
+Kit rodado da PRÓPRIA worktree (`mural/integra`, commit 4ef90d98), não de um clone: `git status --short` estava LIMPO fora de savepoints/ (só `pins.txt` novo, que é de savepoints/) — ver nota do README, passo 4.
+Repin: `./repin.sh` gravou o pins.txt (SITE_REF efe1d315, 3 FILE = migration 992000, `_down` e passo0.sql, 73 EXPECT além do 68º) e, rodado de novo depois do ensaio, disse "pins.txt já está atualizado" (seção 00 abaixo).
+Banco de ensaio: `ensaio_mural_perm` (mesmo servidor local 127.0.0.1:54422, banco SEPARADO da prévia 5190 `postgres`, que só foi LIDO pelo pg_dump: nenhuma escrita, nenhum ida/_down lá), criado do zero e APAGADO no fim:
+  pg_dump -Fc NOVO do `postgres` (20h57, o banco está em POS-IDA da 992000 e outro agente rodava testes nele; o pg_dump não precisa de silêncio) → CREATE DATABASE → pg_restore como supabase_admin
+  (sem --no-owner/--no-acl; 2 erros, exatamente os esperados: as FKs `ocs_etiqueta_itens_*`). O Passo 0 disse POS-IDA; o preparo foi aplicar o `_down` da 992000 SÓ nesse banco
+  (psql com `current_database() = 'ensaio_mural_perm'` conferido na mesma chamada) → Passo 0: PRE-IDA, `base68 OK`, `donos OK`.
+  ACHADO DA MONTAGEM (já no README): o banco criado por supabase_admin fica DELE; o `postgres` não tem CREATE no schema public e o `_down` falhou com "permission denied for schema public" (transação desfeita, nada mudou);
+  a correção é `CREATE DATABASE ... OWNER postgres` (ou ALTER DATABASE ... OWNER TO postgres), como o banco `postgres` de verdade.
+É uma CÓPIA local (inclui lojas, modelos, 10 linhas do Mural, 0 pedidos pendentes), não um restore da produção: o 1º ./passo0.sh REAL é que confirma os md5/donos da produção.
+Todos os scripts com --local-copia ensaio_mural_perm. Caminhos temporários trocados por <tmp>/<worktree>; nenhum nome nem e-mail de pessoa nesta saída. O Passo 0 desta cópia mostra só contagens (QUEM_PEDIDOS = ninguem).
+SEQUÊNCIA: 00 repin → 1 passo0 PRE-IDA → 2 backup → 3 ida --sim → POS-IDA → 4 volta --sim (conferência do site SIMULADA com JSON falso, nenhum wrangler) → PRE-IDA, retrato IDÊNTICO ao de antes da ida
+ → 5 ida --sim de novo → POS-IDA, retrato IDÊNTICO ao da 1ª → 6 portão do site em modo ensaio (cópia limpa, npm ci, build, 6 fontes, Worker) → 7 portão --no-ar simulado.
+EXTRA (antes do ensaio, fora do ensaio.sh): volta.sh com o JSON falso apontando para OUTRA versão → PARE no passo do site, banco intocado (seção 0b).
+COMPARAÇÕES: o ensaio.sh compara com CONSTANTES próprias (os 14 md5 do 68º, os 14 md5 e o `qual` novo da 992000, as 6 policies de antes), não com o próprio banco, e compara o retrato de depois da volta com o de antes da ida
+ (md5 do TEXTO de todas as funções do Mural e md5 de pg_policies inteiro das tabelas do Mural) e o da 2ª ida com o da 1ª: todos CONFEREM. A volta não mexe em dados (mural_linhas = 10 antes e depois, em todos os Passo 0).
+NÃO EXERCITADO neste ensaio: falhas forçadas (psql falso, trava 55P03/40P01 com disputa real), volta retomada com estado misto, Ctrl-C, TLS/GSS/dono e pasta do certificado, `.env` real, `wrangler deploy --dry-run`, versão ativa de verdade, curl no site no ar.
+
+=============== 00 repin (tem de dizer: já está atualizado) ===============
+$ ./repin.sh
+OK md5 cruzados: 53 no passo0.sql ↔ 29 nos SQL da 992000 (+ passo0.sql do 68º).
+SITE_REF = efe1d315  (efe1d315 fix(mural): o _down da 992000 deixa de recusar por dono/FORCE; o Passo 0 usa o mesmo predicado de don)
+HEAD     = 4ef90d98
+FILE     = 3 (3 esperados)   EXPECT = 73 arquivos além do 68º
+pins.txt já está atualizado.
+Conferido: pins.txt íntegro.
+[exit=0]
+
+=============== 0b EXTRA: volta.sh com o Cloudflare (falso) em OUTRA versão → tem de PARAR no passo do site, sem tocar no banco ===============
+$ KIT_ENSAIO=1 KIT_ENSAIO_VERSAO_ATIVA_ARQ=<json falso: versão 11111111-… a 100%> ./volta.sh --local-copia ensaio_mural_perm --sim
+################################################################################################
+##  MODO ENSAIO — NÃO É PRODUÇÃO.  (KIT_ENSAIO=1; ganchos: KIT_ENSAIO_VERSAO_ATIVA_ARQ)
+##  Se você é o DONO fazendo o deploy de verdade: PARE, abra um terminal NOVO e rode sem KIT_ENSAIO.
+################################################################################################
+banco alvo: 127.0.0.1:54422/ensaio_mural_perm   [ENSAIO — não é produção]
+Estado atual: situacao=PRE-IDA | alvo=127.0.0.1:54422/ensaio_mural_perm
+  migration: 992000=ANTES   (wrappers antes=14/depois=0 de 14; policies antes=6/depois=0 de 6)
+A volta fará: SITE voltar ao 68º (928026a4-e63a-4204-b942-90d0337caee0) -> LIFO (992000).
+Nota: nenhum dado muda. O Mural REABRE a quem edita o Planejamento; as permissões do Mural dadas no site novo ficam guardadas, sem efeito.
+      Quem tinha a permissão ANTIGA de aprovar troca e teve as permissões salvas no site NOVO perdeu essa linha: não aprova mais até quem administra a loja marcar de novo.
+      Entre o site voltar e o banco voltar (instantes), quem não administra a loja vê o Mural vazio; é o mesmo efeito da ida, ao contrário.
+Nada a voltar neste banco (situação PRE-IDA: a migration já está ANTES).
+
+== conferindo site no Cloudflare (precisa estar no 68º: 928026a4-e63a-4204-b942-90d0337caee0) ==
+Site ativo ainda é 11111111-2222-3333-4444-555555555555 (esperado 68º 928026a4-e63a-4204-b942-90d0337caee0).
+Rode em outro terminal:
+  cd "<worktree>" && npx wrangler rollback 928026a4-e63a-4204-b942-90d0337caee0 --name sistrama
+PARE: em ensaio com KIT_ENSAIO_VERSAO_ATIVA_ARQ, versão ativa não é 928026a4-e63a-4204-b942-90d0337caee0
+[o PARE é o esperado; o banco continuou PRE-IDA]
+
+=============== ENSAIO DO BANCO (ensaio.sh ensaio_mural_perm; saída original, caminhos trocados) ===============
+ENSAIO da permissão própria do Mural (69º) — 2026-12-23 20:58:47 — banco ensaio_mural_perm (cópia local, NÃO é produção)
+git: 4ef90d98 em mural/integra
+
+════════ 1. Passo 0 (esperado: VEREDITO ok, situacao=PRE-IDA) ════════
+$ <worktree>/savepoints/deploy-mural-perm/kit/passo0.sh --local-copia ensaio_mural_perm
+banco alvo: 127.0.0.1:54422/ensaio_mural_perm   [ENSAIO — não é produção]
+OK git: 68º (37f42155) contido; HEAD acrescenta 1 migration da ida (+ rollback) e 73 arquivos EXPECT; sha256 dos 3 arquivos conferem; SITE_REF=efe1d315.
+     migrations entre o 68º (37f42155) e o HEAD:
+       281ff334 2026-12-23 feat(mural): wrappers conferem a permissao propria do Mural (992000)
+       c4ee14bd 2026-12-23 feat(mural): ler as tabelas do Mural exige ver o Mural (992000)
+       41fe93b5 2026-12-23 fix(mural): a 992000 compara o qual das policies por igualdade, trava o Mural antes de prender o login e confere dono e FORCE RLS
+
+RESULTADO base68 OK
+RESULTADO base68_falhas nenhuma
+RESULTADO dep OK
+RESULTADO dep_faltam nenhuma
+RESULTADO m992000 ANTES
+RESULTADO ordem OK
+RESULTADO situacao PRE-IDA
+RESULTADO wrappers_antes 14
+RESULTADO wrappers_depois 0
+RESULTADO policies_antes 6
+RESULTADO policies_depois 0
+RESULTADO mural_tabelas 6
+RESULTADO mural_realtime 6
+RESULTADO mural_extras nenhum
+RESULTADO donos OK
+RESULTADO donos_falhas nenhuma
+RESULTADO dono_tabelas postgres
+RESULTADO dono_funcoes postgres
+RESULTADO funcoes_mural_sem_definer nenhuma
+RESULTADO lojas 9
+RESULTADO modelos 754
+RESULTADO colecoes 22
+RESULTADO subcolecoes 28
+RESULTADO audit_log 43685
+RESULTADO mural_linhas 10
+RESULTADO pessoas_ativas_sem_admin 29
+RESULTADO editam_planejamento 20
+RESULTADO veem_planejamento 29
+RESULTADO chave_antiga_usuarios 0
+RESULTADO chave_antiga_papeis 0
+RESULTADO chave_antiga_pessoas 0
+RESULTADO mural_novo_usuarios 0
+RESULTADO mural_novo_papeis 0
+RESULTADO mural_pedidos 4
+RESULTADO mural_pedidos_pendentes 0
+QUEM_PEDIDOS ninguem
+RESULTADO consultas_ativas 0
+RESULTADO transacoes_longas 0
+RESULTADO conexoes_abertas 1
+RESULTADO auditoria_15min 0
+RESULTADO auditoria_1h 136
+
+RESUMO DO PASSO 0:
+  OK    deploy anterior (68º, o Mural): as 22 funções do Mural que esta migration NÃO troca estão no texto do 68º, os objetos das 940000..990000 existem, Auditoria 4d0254b7/af1eb242, chave 690000 LIGADA.
+  OK    dependências: user_can_view, _seg_exige_pagina, _exige_modulos e as 6 tabelas do Mural existem.
+  OK    donos (a mesma conferência da guarda da ida): as 6 tabelas do Mural têm o mesmo dono (postgres), toda função DEFINER que as lê e a dos gatilhos do pedido são desse dono, e nenhuma tabela tem FORCE ROW LEVEL SECURITY.
+  OK    situação da permissão própria: PRE-IDA   (wrappers antes=14/depois=0 de 14; policies antes=6/depois=0 de 6; tabelas mural_*=6, no Realtime=6).
+  OK    20261231992000_mural_permissao_propria: ANTES (a ida aplica)
+  OK    dados hoje: 9 loja(s), 754 modelo(s), 22 coleção(ões), 28 subcoleção(ões), 43685 registro(s) na audit_log, 10 linha(s) nas 6 tabelas do Mural.
+  INFO  QUEM PERDE O QUÊ NA IDA (para o dono saber; nada disto impede o deploy):
+  INFO    29 pessoa(s) ativa(s) que não administram a loja; 29 veem o Planejamento e 20 o editam. Hoje elas usam o Mural por causa disso;
+  INFO    depois da ida do banco o Mural fecha para TODAS elas (e só quem administra a loja e o super admin continuam vendo) até cada pessoa receber o acesso na tela de permissões.
+  INFO    chave ANTIGA 'Aprovar troca de lançamento' (de Planejamento): 0 pessoa(s) a têm de verdade hoje (linhas diretas de 0 pessoa(s) e de 0 papel(éis)). Deixa de valer; a opção nova de mesmo nome começa desligada para todos.
+  OK    ninguém tem permissão do Mural novo (esperado 0 antes da ida).
+  OK    nenhum pedido de troca pendente.
+  OK    horário calmo: 0 ativa(s), 0 longa(s), 1 conexões, 0 auditoria(s) em 15 min.
+VEREDITO ok. situacao=PRE-IDA | 992000=ANTES | lojas=9 modelos=754 colecoes=22 subcolecoes=28 audit_log=43685
+  => PRONTO para backup e ida (./backup.sh e depois ./ida.sh). Lembrete: o Mural do SITE ANTIGO fica vazio para quem não administra a loja entre a ida do banco e o site novo: faça o site logo em seguida.
+   CONFERE: o estado do 68º (PRE-IDA) = as 15 funções e as 6 policies esperadas.
+
+════════ 2. Backup (completo, com pg_dump; precisa do container supabase_db_banco-local) ════════
+$ <worktree>/savepoints/deploy-mural-perm/kit/backup.sh --local-copia ensaio_mural_perm
+banco alvo: 127.0.0.1:54422/ensaio_mural_perm   [ENSAIO — não é produção]
+>>> 1/4 funções e ACLs de ANTES -> <tmp>/backup-deploy-mural-perm-local-ensaio_mural_perm/20261223-205849/funcoes-antes.sql e funcoes-acl-antes.txt
+OK 42 funções salvas.
+>>> 2/4 contagens e md5 das tabelas críticas + as 6 policies de leitura do Mural + quem tinha a chave antiga -> <tmp>/backup-deploy-mural-perm-local-ensaio_mural_perm/20261223-205849/tabelas-antes.txt, policies-mural-antes.txt, quem-tinha-aprovar-troca.txt
+OK 11 tabelas conferidas (Mural já existente: mural_adesivos mural_aparencia mural_pedidos_troca mural_referencias mural_referencias_arranjo mural_vagas).
+OK 6 policies do Mural salvas.
+OK chave antiga de aprovar troca: 0 linha(s) salvas (pessoas e papéis).
+>>> 3/4 estado atual das migrations -> <tmp>/backup-deploy-mural-perm-local-ensaio_mural_perm/20261223-205849/estado.txt
+OK estado: PRE-IDA (68º=OK).
+>>> 4/4 pg_dump dos schemas public + auth (container PG 17) -> <tmp>/backup-deploy-mural-perm-local-ensaio_mural_perm/20261223-205849/prod-public-auth.dump
+OK  16M conferido (sumário + leitura inteira + sha256).
+Marcador OK-COMPLETO gravado em <tmp>/backup-deploy-mural-perm-local-ensaio_mural_perm/20261223-205849 (válido por 6 h).
+
+════════ 3. Ida (--sim) → POS-IDA ════════
+$ <worktree>/savepoints/deploy-mural-perm/kit/ida.sh --local-copia ensaio_mural_perm --sim
+banco alvo: 127.0.0.1:54422/ensaio_mural_perm   [ENSAIO — não é produção]
+== estado ANTES da ida (Passo 0 inteiro, estrito) ==
+OK git: 68º (37f42155) contido; HEAD acrescenta 1 migration da ida (+ rollback) e 73 arquivos EXPECT; sha256 dos 3 arquivos conferem; SITE_REF=efe1d315.
+RESULTADO situacao PRE-IDA
+RESUMO DO PASSO 0:
+  OK    deploy anterior (68º, o Mural): as 22 funções do Mural que esta migration NÃO troca estão no texto do 68º, os objetos das 940000..990000 existem, Auditoria 4d0254b7/af1eb242, chave 690000 LIGADA.
+  OK    dependências: user_can_view, _seg_exige_pagina, _exige_modulos e as 6 tabelas do Mural existem.
+  OK    donos (a mesma conferência da guarda da ida): as 6 tabelas do Mural têm o mesmo dono (postgres), toda função DEFINER que as lê e a dos gatilhos do pedido são desse dono, e nenhuma tabela tem FORCE ROW LEVEL SECURITY.
+  OK    situação da permissão própria: PRE-IDA   (wrappers antes=14/depois=0 de 14; policies antes=6/depois=0 de 6; tabelas mural_*=6, no Realtime=6).
+  OK    20261231992000_mural_permissao_propria: ANTES (a ida aplica)
+  OK    dados hoje: 9 loja(s), 754 modelo(s), 22 coleção(ões), 28 subcoleção(ões), 43685 registro(s) na audit_log, 10 linha(s) nas 6 tabelas do Mural.
+  INFO  QUEM PERDE O QUÊ NA IDA (para o dono saber; nada disto impede o deploy):
+  INFO    29 pessoa(s) ativa(s) que não administram a loja; 29 veem o Planejamento e 20 o editam. Hoje elas usam o Mural por causa disso;
+  INFO    depois da ida do banco o Mural fecha para TODAS elas (e só quem administra a loja e o super admin continuam vendo) até cada pessoa receber o acesso na tela de permissões.
+  INFO    chave ANTIGA 'Aprovar troca de lançamento' (de Planejamento): 0 pessoa(s) a têm de verdade hoje (linhas diretas de 0 pessoa(s) e de 0 papel(éis)). Deixa de valer; a opção nova de mesmo nome começa desligada para todos.
+  OK    ninguém tem permissão do Mural novo (esperado 0 antes da ida).
+  OK    nenhum pedido de troca pendente.
+  OK    horário calmo: 0 ativa(s), 0 longa(s), 1 conexões, 0 auditoria(s) em 15 min.
+VEREDITO ok. situacao=PRE-IDA | 992000=ANTES | lojas=9 modelos=754 colecoes=22 subcolecoes=28 audit_log=43685
+  => PRONTO para backup e ida (./backup.sh e depois ./ida.sh). Lembrete: o Mural do SITE ANTIGO fica vazio para quem não administra a loja entre a ida do banco e o site novo: faça o site logo em seguida.
+Backup conferido: <tmp>/backup-deploy-mural-perm-local-ensaio_mural_perm/20261223-205849
+
+── PASSO: 20261231992000_mural_permissao_propria   [estado ANTES]
+   O que faz: Permissão PRÓPRIA do Mural: as 14 funções do Mural passam a conferir o Ver e as opções do Mural (Mover card, Aprovar troca, Vagas, Adesivos, Fotos, Aparência) e as 6 regras de LEITURA das tabelas do Mural passam a exigir o Ver do Mural. Nenhum dado muda; ninguém ganha nem perde linha de permissão. O Mural nasce FECHADO para todos menos quem administra a loja e o super admin.
+   Trava    : HORÁRIO CALMO — as 14 funções só mexem no catálogo; as 6 regras de leitura (ALTER POLICY) seguram uma trava FORTE em cerca de 29 tabelas (23 de login/arquivos/atualização ao vivo + as 6 do Mural) até o fim da transação: normalmente MENOS DE 1 SEGUNDO (sem disputa); com disputa, até 1 s por trava pedida (teto de 30 s); login, envio de arquivo e atualização ao vivo congelam nesse instante. ANTES do 1º ALTER a migration pede (LOCK TABLE, lock_timeout de 1 s) as tabelas do Mural que ainda têm policy a trocar, para desistir sem ter prendido o login; o arquivo roda com lock_timeout de 1,5 s; 55P03/40P01 = NADA mudou, o kit repete (até 3×)
+   Atividade AGORA: 0 ativa(s); 0 longa(s) >1min
+   [ENSAIO --sim] confirmando automaticamente: Aplicar 20261231992000_mural_permissao_propria?
+
+>>> aplicando 20261231992000_mural_permissao_propria (tentativa 1 de 3)
+<<< 20261231992000_mural_permissao_propria OK (levou 0.08 s; tentativa 1)
+   estado: m992000 = DEPOIS ✔
+
+=== OK: IDA DA PERMISSÃO PRÓPRIA DO MURAL CONCLUÍDA (a migration está em DEPOIS | situação POS-IDA) ===
+Tempos:
+   20261231992000_mural_permissao_propria: 0.08 s
+Log: <tmp>/backup-deploy-mural-perm-local-ensaio_mural_perm/ida-20261223-205856.log
+⚠️ A PARTIR DE AGORA o Mural está FECHADO para quem não administra a loja. Com o site ANTIGO (68º) ainda no ar, essas pessoas veem o quadro VAZIO e recebem 'sem permissão' ao mexer.
+   Não é perigoso para os dados, mas faça o site logo em seguida (minutos), sem pausa.
+Próximos passos:
+  1) Portão do site (cópia limpa):         ./portao-site.sh
+  2) Publicar site (wrangler deploy) e:    ./portao-site.sh --no-ar --versao <ID>
+  3) Quem administra a loja dá o acesso, pessoa por pessoa (README, 'Depois do deploy: dar o acesso').
+$ <worktree>/savepoints/deploy-mural-perm/kit/passo0.sh --local-copia ensaio_mural_perm
+banco alvo: 127.0.0.1:54422/ensaio_mural_perm   [ENSAIO — não é produção]
+OK git: 68º (37f42155) contido; HEAD acrescenta 1 migration da ida (+ rollback) e 73 arquivos EXPECT; sha256 dos 3 arquivos conferem; SITE_REF=efe1d315.
+     migrations entre o 68º (37f42155) e o HEAD:
+       281ff334 2026-12-23 feat(mural): wrappers conferem a permissao propria do Mural (992000)
+       c4ee14bd 2026-12-23 feat(mural): ler as tabelas do Mural exige ver o Mural (992000)
+       41fe93b5 2026-12-23 fix(mural): a 992000 compara o qual das policies por igualdade, trava o Mural antes de prender o login e confere dono e FORCE RLS
+
+RESULTADO base68 OK
+RESULTADO base68_falhas nenhuma
+RESULTADO dep OK
+RESULTADO dep_faltam nenhuma
+RESULTADO m992000 DEPOIS
+RESULTADO ordem OK
+RESULTADO situacao POS-IDA
+RESULTADO wrappers_antes 0
+RESULTADO wrappers_depois 14
+RESULTADO policies_antes 0
+RESULTADO policies_depois 6
+RESULTADO mural_tabelas 6
+RESULTADO mural_realtime 6
+RESULTADO mural_extras nenhum
+RESULTADO donos OK
+RESULTADO donos_falhas nenhuma
+RESULTADO dono_tabelas postgres
+RESULTADO dono_funcoes postgres
+RESULTADO funcoes_mural_sem_definer nenhuma
+RESULTADO lojas 9
+RESULTADO modelos 754
+RESULTADO colecoes 22
+RESULTADO subcolecoes 28
+RESULTADO audit_log 43685
+RESULTADO mural_linhas 10
+RESULTADO pessoas_ativas_sem_admin 29
+RESULTADO editam_planejamento 20
+RESULTADO veem_planejamento 29
+RESULTADO chave_antiga_usuarios 0
+RESULTADO chave_antiga_papeis 0
+RESULTADO chave_antiga_pessoas 0
+RESULTADO mural_novo_usuarios 0
+RESULTADO mural_novo_papeis 0
+RESULTADO mural_pedidos 4
+RESULTADO mural_pedidos_pendentes 0
+QUEM_PEDIDOS ninguem
+RESULTADO consultas_ativas 0
+RESULTADO transacoes_longas 0
+RESULTADO conexoes_abertas 1
+RESULTADO auditoria_15min 0
+RESULTADO auditoria_1h 136
+
+RESUMO DO PASSO 0:
+  OK    deploy anterior (68º, o Mural): as 22 funções do Mural que esta migration NÃO troca estão no texto do 68º, os objetos das 940000..990000 existem, Auditoria 4d0254b7/af1eb242, chave 690000 LIGADA.
+  OK    dependências: user_can_view, _seg_exige_pagina, _exige_modulos e as 6 tabelas do Mural existem.
+  OK    donos (a mesma conferência da guarda da ida): as 6 tabelas do Mural têm o mesmo dono (postgres), toda função DEFINER que as lê e a dos gatilhos do pedido são desse dono, e nenhuma tabela tem FORCE ROW LEVEL SECURITY.
+  OK    situação da permissão própria: POS-IDA   (wrappers antes=0/depois=14 de 14; policies antes=0/depois=6 de 6; tabelas mural_*=6, no Realtime=6).
+  OK    20261231992000_mural_permissao_propria: DEPOIS (já aplicada; a ida pula)
+  OK    dados hoje: 9 loja(s), 754 modelo(s), 22 coleção(ões), 28 subcoleção(ões), 43685 registro(s) na audit_log, 10 linha(s) nas 6 tabelas do Mural.
+  INFO  QUEM PERDE O QUÊ NA IDA (para o dono saber; nada disto impede o deploy):
+  INFO    29 pessoa(s) ativa(s) que não administram a loja; 29 veem o Planejamento e 20 o editam. Hoje elas usam o Mural por causa disso;
+  INFO    depois da ida do banco o Mural fecha para TODAS elas (e só quem administra a loja e o super admin continuam vendo) até cada pessoa receber o acesso na tela de permissões.
+  INFO    chave ANTIGA 'Aprovar troca de lançamento' (de Planejamento): 0 pessoa(s) a têm de verdade hoje (linhas diretas de 0 pessoa(s) e de 0 papel(éis)). Deixa de valer; a opção nova de mesmo nome começa desligada para todos.
+  OK    ninguém tem permissão do Mural novo (esperado 0 antes da ida).
+  OK    nenhum pedido de troca pendente.
+  OK    horário calmo: 0 ativa(s), 0 longa(s), 1 conexões, 0 auditoria(s) em 15 min.
+VEREDITO ok. situacao=POS-IDA | 992000=DEPOIS | lojas=9 modelos=754 colecoes=22 subcolecoes=28 audit_log=43685
+  => IDA do banco concluída (1/1 DEPOIS): rode ./portao-site.sh → wrangler deploy → ./portao-site.sh --no-ar --versao <ID>. Enquanto o site novo não entrar, o Mural do site antigo está vazio para quem não administra a loja.
+   CONFERE: depois da 1ª ida (POS-IDA) = as 15 funções e as 6 policies esperadas.
+
+════════ 4. Volta (--sim) → PRE-IDA, igual ao 68º (com a conferência do site SIMULADA: um JSON falso do Cloudflare com o 68º a 100%; nenhum wrangler) ════════
+$ KIT_ENSAIO=1 KIT_ENSAIO_VERSAO_ATIVA_ARQ=<json falso: 68º a 100%> ./volta.sh --local-copia ensaio_mural_perm --sim
+################################################################################################
+##  MODO ENSAIO — NÃO É PRODUÇÃO.  (KIT_ENSAIO=1; ganchos: KIT_ENSAIO_VERSAO_ATIVA_ARQ)
+##  Se você é o DONO fazendo o deploy de verdade: PARE, abra um terminal NOVO e rode sem KIT_ENSAIO.
+################################################################################################
+banco alvo: 127.0.0.1:54422/ensaio_mural_perm   [ENSAIO — não é produção]
+Estado atual: situacao=POS-IDA | alvo=127.0.0.1:54422/ensaio_mural_perm
+  migration: 992000=DEPOIS   (wrappers antes=0/depois=14 de 14; policies antes=0/depois=6 de 6)
+A volta fará: SITE voltar ao 68º (928026a4-e63a-4204-b942-90d0337caee0) -> LIFO (992000).
+Nota: nenhum dado muda. O Mural REABRE a quem edita o Planejamento; as permissões do Mural dadas no site novo ficam guardadas, sem efeito.
+      Quem tinha a permissão ANTIGA de aprovar troca e teve as permissões salvas no site NOVO perdeu essa linha: não aprova mais até quem administra a loja marcar de novo.
+      Entre o site voltar e o banco voltar (instantes), quem não administra a loja vê o Mural vazio; é o mesmo efeito da ida, ao contrário.
+
+== conferindo site no Cloudflare (precisa estar no 68º: 928026a4-e63a-4204-b942-90d0337caee0) ==
+OK: site no ar voltou ao 68º (928026a4-e63a-4204-b942-90d0337caee0).
+
+>>> aplicando 20261231992000_mural_permissao_propria_down (tentativa 1 de 3)
+<<< 20261231992000_mural_permissao_propria_down OK (levou 0.07 s; tentativa 1)
+── 20261231992000_mural_permissao_propria_down aplicado.
+
+=== VOLTA DA PERMISSÃO PRÓPRIA DO MURAL CONCLUÍDA ===
+Estado final: situacao=PRE-IDA | 992000=ANTES | log: <tmp>/backup-deploy-mural-perm-local-ensaio_mural_perm/volta-20261223-205900.log
+O Mural voltou ao que era no 68º: quem EDITA o Planejamento volta a usar o Mural; as permissões do Mural dadas no site novo ficaram guardadas no banco, sem efeito.
+Quem tinha a permissão antiga de 'Aprovar troca de lançamento' e teve as permissões salvas no site NOVO NÃO aprova mais até quem administra a loja marcar de novo.
+(a lista de quem tinha essa permissão ANTES da ida está no backup: arquivo quem-tinha-aprovar-troca.txt na pasta indicada em <tmp>/backup-deploy-mural-perm-local-ensaio_mural_perm/backup-usado-na-ida.txt).
+Nenhum dado mudou. Nova ida: ./ida.sh (reaplica por cima).
+$ <worktree>/savepoints/deploy-mural-perm/kit/passo0.sh --local-copia ensaio_mural_perm
+banco alvo: 127.0.0.1:54422/ensaio_mural_perm   [ENSAIO — não é produção]
+OK git: 68º (37f42155) contido; HEAD acrescenta 1 migration da ida (+ rollback) e 73 arquivos EXPECT; sha256 dos 3 arquivos conferem; SITE_REF=efe1d315.
+     migrations entre o 68º (37f42155) e o HEAD:
+       281ff334 2026-12-23 feat(mural): wrappers conferem a permissao propria do Mural (992000)
+       c4ee14bd 2026-12-23 feat(mural): ler as tabelas do Mural exige ver o Mural (992000)
+       41fe93b5 2026-12-23 fix(mural): a 992000 compara o qual das policies por igualdade, trava o Mural antes de prender o login e confere dono e FORCE RLS
+
+RESULTADO base68 OK
+RESULTADO base68_falhas nenhuma
+RESULTADO dep OK
+RESULTADO dep_faltam nenhuma
+RESULTADO m992000 ANTES
+RESULTADO ordem OK
+RESULTADO situacao PRE-IDA
+RESULTADO wrappers_antes 14
+RESULTADO wrappers_depois 0
+RESULTADO policies_antes 6
+RESULTADO policies_depois 0
+RESULTADO mural_tabelas 6
+RESULTADO mural_realtime 6
+RESULTADO mural_extras nenhum
+RESULTADO donos OK
+RESULTADO donos_falhas nenhuma
+RESULTADO dono_tabelas postgres
+RESULTADO dono_funcoes postgres
+RESULTADO funcoes_mural_sem_definer nenhuma
+RESULTADO lojas 9
+RESULTADO modelos 754
+RESULTADO colecoes 22
+RESULTADO subcolecoes 28
+RESULTADO audit_log 43685
+RESULTADO mural_linhas 10
+RESULTADO pessoas_ativas_sem_admin 29
+RESULTADO editam_planejamento 20
+RESULTADO veem_planejamento 29
+RESULTADO chave_antiga_usuarios 0
+RESULTADO chave_antiga_papeis 0
+RESULTADO chave_antiga_pessoas 0
+RESULTADO mural_novo_usuarios 0
+RESULTADO mural_novo_papeis 0
+RESULTADO mural_pedidos 4
+RESULTADO mural_pedidos_pendentes 0
+QUEM_PEDIDOS ninguem
+RESULTADO consultas_ativas 0
+RESULTADO transacoes_longas 0
+RESULTADO conexoes_abertas 1
+RESULTADO auditoria_15min 0
+RESULTADO auditoria_1h 136
+
+RESUMO DO PASSO 0:
+  OK    deploy anterior (68º, o Mural): as 22 funções do Mural que esta migration NÃO troca estão no texto do 68º, os objetos das 940000..990000 existem, Auditoria 4d0254b7/af1eb242, chave 690000 LIGADA.
+  OK    dependências: user_can_view, _seg_exige_pagina, _exige_modulos e as 6 tabelas do Mural existem.
+  OK    donos (a mesma conferência da guarda da ida): as 6 tabelas do Mural têm o mesmo dono (postgres), toda função DEFINER que as lê e a dos gatilhos do pedido são desse dono, e nenhuma tabela tem FORCE ROW LEVEL SECURITY.
+  OK    situação da permissão própria: PRE-IDA   (wrappers antes=14/depois=0 de 14; policies antes=6/depois=0 de 6; tabelas mural_*=6, no Realtime=6).
+  OK    20261231992000_mural_permissao_propria: ANTES (a ida aplica)
+  OK    dados hoje: 9 loja(s), 754 modelo(s), 22 coleção(ões), 28 subcoleção(ões), 43685 registro(s) na audit_log, 10 linha(s) nas 6 tabelas do Mural.
+  INFO  QUEM PERDE O QUÊ NA IDA (para o dono saber; nada disto impede o deploy):
+  INFO    29 pessoa(s) ativa(s) que não administram a loja; 29 veem o Planejamento e 20 o editam. Hoje elas usam o Mural por causa disso;
+  INFO    depois da ida do banco o Mural fecha para TODAS elas (e só quem administra a loja e o super admin continuam vendo) até cada pessoa receber o acesso na tela de permissões.
+  INFO    chave ANTIGA 'Aprovar troca de lançamento' (de Planejamento): 0 pessoa(s) a têm de verdade hoje (linhas diretas de 0 pessoa(s) e de 0 papel(éis)). Deixa de valer; a opção nova de mesmo nome começa desligada para todos.
+  OK    ninguém tem permissão do Mural novo (esperado 0 antes da ida).
+  OK    nenhum pedido de troca pendente.
+  OK    horário calmo: 0 ativa(s), 0 longa(s), 1 conexões, 0 auditoria(s) em 15 min.
+VEREDITO ok. situacao=PRE-IDA | 992000=ANTES | lojas=9 modelos=754 colecoes=22 subcolecoes=28 audit_log=43685
+  => PRONTO para backup e ida (./backup.sh e depois ./ida.sh). Lembrete: o Mural do SITE ANTIGO fica vazio para quem não administra a loja entre a ida do banco e o site novo: faça o site logo em seguida.
+   CONFERE: depois da volta (PRE-IDA) = as 15 funções e as 6 policies esperadas.
+   CONFERE: o retrato depois da volta é IDÊNTICO ao de antes da ida (texto das funções e policies inclusive).
+
+════════ 5. Ida de novo (--sim) → POS-IDA idêntico ao da 1ª ════════
+$ <worktree>/savepoints/deploy-mural-perm/kit/ida.sh --local-copia ensaio_mural_perm --sim
+banco alvo: 127.0.0.1:54422/ensaio_mural_perm   [ENSAIO — não é produção]
+== estado ANTES da ida (Passo 0 inteiro, estrito) ==
+OK git: 68º (37f42155) contido; HEAD acrescenta 1 migration da ida (+ rollback) e 73 arquivos EXPECT; sha256 dos 3 arquivos conferem; SITE_REF=efe1d315.
+RESULTADO situacao PRE-IDA
+RESUMO DO PASSO 0:
+  OK    deploy anterior (68º, o Mural): as 22 funções do Mural que esta migration NÃO troca estão no texto do 68º, os objetos das 940000..990000 existem, Auditoria 4d0254b7/af1eb242, chave 690000 LIGADA.
+  OK    dependências: user_can_view, _seg_exige_pagina, _exige_modulos e as 6 tabelas do Mural existem.
+  OK    donos (a mesma conferência da guarda da ida): as 6 tabelas do Mural têm o mesmo dono (postgres), toda função DEFINER que as lê e a dos gatilhos do pedido são desse dono, e nenhuma tabela tem FORCE ROW LEVEL SECURITY.
+  OK    situação da permissão própria: PRE-IDA   (wrappers antes=14/depois=0 de 14; policies antes=6/depois=0 de 6; tabelas mural_*=6, no Realtime=6).
+  OK    20261231992000_mural_permissao_propria: ANTES (a ida aplica)
+  OK    dados hoje: 9 loja(s), 754 modelo(s), 22 coleção(ões), 28 subcoleção(ões), 43685 registro(s) na audit_log, 10 linha(s) nas 6 tabelas do Mural.
+  INFO  QUEM PERDE O QUÊ NA IDA (para o dono saber; nada disto impede o deploy):
+  INFO    29 pessoa(s) ativa(s) que não administram a loja; 29 veem o Planejamento e 20 o editam. Hoje elas usam o Mural por causa disso;
+  INFO    depois da ida do banco o Mural fecha para TODAS elas (e só quem administra a loja e o super admin continuam vendo) até cada pessoa receber o acesso na tela de permissões.
+  INFO    chave ANTIGA 'Aprovar troca de lançamento' (de Planejamento): 0 pessoa(s) a têm de verdade hoje (linhas diretas de 0 pessoa(s) e de 0 papel(éis)). Deixa de valer; a opção nova de mesmo nome começa desligada para todos.
+  OK    ninguém tem permissão do Mural novo (esperado 0 antes da ida).
+  OK    nenhum pedido de troca pendente.
+  OK    horário calmo: 0 ativa(s), 0 longa(s), 1 conexões, 0 auditoria(s) em 15 min.
+VEREDITO ok. situacao=PRE-IDA | 992000=ANTES | lojas=9 modelos=754 colecoes=22 subcolecoes=28 audit_log=43685
+  => PRONTO para backup e ida (./backup.sh e depois ./ida.sh). Lembrete: o Mural do SITE ANTIGO fica vazio para quem não administra a loja entre a ida do banco e o site novo: faça o site logo em seguida.
+Backup conferido: <tmp>/backup-deploy-mural-perm-local-ensaio_mural_perm/20261223-205849
+
+── PASSO: 20261231992000_mural_permissao_propria   [estado ANTES]
+   O que faz: Permissão PRÓPRIA do Mural: as 14 funções do Mural passam a conferir o Ver e as opções do Mural (Mover card, Aprovar troca, Vagas, Adesivos, Fotos, Aparência) e as 6 regras de LEITURA das tabelas do Mural passam a exigir o Ver do Mural. Nenhum dado muda; ninguém ganha nem perde linha de permissão. O Mural nasce FECHADO para todos menos quem administra a loja e o super admin.
+   Trava    : HORÁRIO CALMO — as 14 funções só mexem no catálogo; as 6 regras de leitura (ALTER POLICY) seguram uma trava FORTE em cerca de 29 tabelas (23 de login/arquivos/atualização ao vivo + as 6 do Mural) até o fim da transação: normalmente MENOS DE 1 SEGUNDO (sem disputa); com disputa, até 1 s por trava pedida (teto de 30 s); login, envio de arquivo e atualização ao vivo congelam nesse instante. ANTES do 1º ALTER a migration pede (LOCK TABLE, lock_timeout de 1 s) as tabelas do Mural que ainda têm policy a trocar, para desistir sem ter prendido o login; o arquivo roda com lock_timeout de 1,5 s; 55P03/40P01 = NADA mudou, o kit repete (até 3×)
+   Atividade AGORA: 0 ativa(s); 0 longa(s) >1min
+   [ENSAIO --sim] confirmando automaticamente: Aplicar 20261231992000_mural_permissao_propria?
+
+>>> aplicando 20261231992000_mural_permissao_propria (tentativa 1 de 3)
+<<< 20261231992000_mural_permissao_propria OK (levou 0.08 s; tentativa 1)
+   estado: m992000 = DEPOIS ✔
+
+=== OK: IDA DA PERMISSÃO PRÓPRIA DO MURAL CONCLUÍDA (a migration está em DEPOIS | situação POS-IDA) ===
+Tempos:
+   20261231992000_mural_permissao_propria: 0.08 s
+Log: <tmp>/backup-deploy-mural-perm-local-ensaio_mural_perm/ida-20261223-205902.log
+⚠️ A PARTIR DE AGORA o Mural está FECHADO para quem não administra a loja. Com o site ANTIGO (68º) ainda no ar, essas pessoas veem o quadro VAZIO e recebem 'sem permissão' ao mexer.
+   Não é perigoso para os dados, mas faça o site logo em seguida (minutos), sem pausa.
+Próximos passos:
+  1) Portão do site (cópia limpa):         ./portao-site.sh
+  2) Publicar site (wrangler deploy) e:    ./portao-site.sh --no-ar --versao <ID>
+  3) Quem administra a loja dá o acesso, pessoa por pessoa (README, 'Depois do deploy: dar o acesso').
+$ <worktree>/savepoints/deploy-mural-perm/kit/passo0.sh --local-copia ensaio_mural_perm
+banco alvo: 127.0.0.1:54422/ensaio_mural_perm   [ENSAIO — não é produção]
+OK git: 68º (37f42155) contido; HEAD acrescenta 1 migration da ida (+ rollback) e 73 arquivos EXPECT; sha256 dos 3 arquivos conferem; SITE_REF=efe1d315.
+     migrations entre o 68º (37f42155) e o HEAD:
+       281ff334 2026-12-23 feat(mural): wrappers conferem a permissao propria do Mural (992000)
+       c4ee14bd 2026-12-23 feat(mural): ler as tabelas do Mural exige ver o Mural (992000)
+       41fe93b5 2026-12-23 fix(mural): a 992000 compara o qual das policies por igualdade, trava o Mural antes de prender o login e confere dono e FORCE RLS
+
+RESULTADO base68 OK
+RESULTADO base68_falhas nenhuma
+RESULTADO dep OK
+RESULTADO dep_faltam nenhuma
+RESULTADO m992000 DEPOIS
+RESULTADO ordem OK
+RESULTADO situacao POS-IDA
+RESULTADO wrappers_antes 0
+RESULTADO wrappers_depois 14
+RESULTADO policies_antes 0
+RESULTADO policies_depois 6
+RESULTADO mural_tabelas 6
+RESULTADO mural_realtime 6
+RESULTADO mural_extras nenhum
+RESULTADO donos OK
+RESULTADO donos_falhas nenhuma
+RESULTADO dono_tabelas postgres
+RESULTADO dono_funcoes postgres
+RESULTADO funcoes_mural_sem_definer nenhuma
+RESULTADO lojas 9
+RESULTADO modelos 754
+RESULTADO colecoes 22
+RESULTADO subcolecoes 28
+RESULTADO audit_log 43685
+RESULTADO mural_linhas 10
+RESULTADO pessoas_ativas_sem_admin 29
+RESULTADO editam_planejamento 20
+RESULTADO veem_planejamento 29
+RESULTADO chave_antiga_usuarios 0
+RESULTADO chave_antiga_papeis 0
+RESULTADO chave_antiga_pessoas 0
+RESULTADO mural_novo_usuarios 0
+RESULTADO mural_novo_papeis 0
+RESULTADO mural_pedidos 4
+RESULTADO mural_pedidos_pendentes 0
+QUEM_PEDIDOS ninguem
+RESULTADO consultas_ativas 0
+RESULTADO transacoes_longas 0
+RESULTADO conexoes_abertas 1
+RESULTADO auditoria_15min 0
+RESULTADO auditoria_1h 136
+
+RESUMO DO PASSO 0:
+  OK    deploy anterior (68º, o Mural): as 22 funções do Mural que esta migration NÃO troca estão no texto do 68º, os objetos das 940000..990000 existem, Auditoria 4d0254b7/af1eb242, chave 690000 LIGADA.
+  OK    dependências: user_can_view, _seg_exige_pagina, _exige_modulos e as 6 tabelas do Mural existem.
+  OK    donos (a mesma conferência da guarda da ida): as 6 tabelas do Mural têm o mesmo dono (postgres), toda função DEFINER que as lê e a dos gatilhos do pedido são desse dono, e nenhuma tabela tem FORCE ROW LEVEL SECURITY.
+  OK    situação da permissão própria: POS-IDA   (wrappers antes=0/depois=14 de 14; policies antes=0/depois=6 de 6; tabelas mural_*=6, no Realtime=6).
+  OK    20261231992000_mural_permissao_propria: DEPOIS (já aplicada; a ida pula)
+  OK    dados hoje: 9 loja(s), 754 modelo(s), 22 coleção(ões), 28 subcoleção(ões), 43685 registro(s) na audit_log, 10 linha(s) nas 6 tabelas do Mural.
+  INFO  QUEM PERDE O QUÊ NA IDA (para o dono saber; nada disto impede o deploy):
+  INFO    29 pessoa(s) ativa(s) que não administram a loja; 29 veem o Planejamento e 20 o editam. Hoje elas usam o Mural por causa disso;
+  INFO    depois da ida do banco o Mural fecha para TODAS elas (e só quem administra a loja e o super admin continuam vendo) até cada pessoa receber o acesso na tela de permissões.
+  INFO    chave ANTIGA 'Aprovar troca de lançamento' (de Planejamento): 0 pessoa(s) a têm de verdade hoje (linhas diretas de 0 pessoa(s) e de 0 papel(éis)). Deixa de valer; a opção nova de mesmo nome começa desligada para todos.
+  OK    ninguém tem permissão do Mural novo (esperado 0 antes da ida).
+  OK    nenhum pedido de troca pendente.
+  OK    horário calmo: 0 ativa(s), 0 longa(s), 1 conexões, 0 auditoria(s) em 15 min.
+VEREDITO ok. situacao=POS-IDA | 992000=DEPOIS | lojas=9 modelos=754 colecoes=22 subcolecoes=28 audit_log=43685
+  => IDA do banco concluída (1/1 DEPOIS): rode ./portao-site.sh → wrangler deploy → ./portao-site.sh --no-ar --versao <ID>. Enquanto o site novo não entrar, o Mural do site antigo está vazio para quem não administra a loja.
+   CONFERE: depois da 2ª ida (POS-IDA) = as 15 funções e as 6 policies esperadas.
+   CONFERE: a 2ª ida deixou o banco IDÊNTICO ao da 1ª.
+
+════════ ENSAIO DO BANCO: TUDO CONFERE ════════
+Falta, à parte (README, 'Ensaio local'): o portão do site em MODO ENSAIO (build numa cópia limpa) — ./portao-site.sh com KIT_ENSAIO=1 e o .env FALSO.
+
+
+=============== 6 portão do site em MODO ENSAIO (cópia limpa no SITE_REF, build, 6 fontes, Worker) — SEM wrangler, com .env FALSO ===============
+(KIT_ENSAIO=1, KIT_ENSAIO_ENV_ORIGEM=<.env FALSO, permissão 600: só VITE_SUPABASE_URL=https://ruinwcuabilumcspeyjk.supabase.co (a URL pública) e uma chave publicável falsa — o .env real NÃO foi lido>,
+ KIT_ENSAIO_PULA_DRYRUN=1 (nenhum wrangler), KIT_ENSAIO_VERSAO_ATIVA_ARQ=<json falso com o 68º a 100%>; linhas de tamanho por arquivo do build cortadas)
+$ ./portao-site.sh --local-copia ensaio_mural_perm
+################################################################################################
+##  MODO ENSAIO — NÃO É PRODUÇÃO.  (KIT_ENSAIO=1; ganchos: KIT_ENSAIO_ENV_ORIGEM KIT_ENSAIO_PULA_DRYRUN KIT_ENSAIO_VERSAO_ATIVA_ARQ)
+##  Se você é o DONO fazendo o deploy de verdade: PARE, abra um terminal NOVO e rode sem KIT_ENSAIO.
+################################################################################################
+banco alvo: 127.0.0.1:54422/ensaio_mural_perm   [ENSAIO — não é produção]
+== 1/7 banco e git conferidos (Passo 0 inteiro) ==
+OK git/banco: SITE_REF=efe1d315 | situação POS-IDA (1/1 DEPOIS).
+
+== 2/7 ambiente (.env do projeto principal) ==
+.env conferido: VITE_SUPABASE_URL = produção.
+
+== 3/7 cópia limpa no SITE_REF (efe1d315) em <tmp>/build-deploy-mural-perm-local-ensaio_mural_perm ==
+Preparing worktree (detached HEAD efe1d315)
+Updating files: ... (progresso do git cortado)
+Updating files: ... (progresso do git cortado)
+Updating files: ... (progresso do git cortado)
+Updating files: ... (progresso do git cortado)
+Updating files: ... (progresso do git cortado)
+Updating files: ... (progresso do git cortado)
+Updating files: ... (progresso do git cortado)
+Updating files: ... (progresso do git cortado)
+Updating files: ... (progresso do git cortado)
+Updating files: ... (progresso do git cortado)
+Updating files: ... (progresso do git cortado)
+Updating files: ... (progresso do git cortado)
+Updating files: ... (progresso do git cortado)
+Updating files: ... (progresso do git cortado)
+Updating files: ... (progresso do git cortado)
+Updating files: ... (progresso do git cortado)
+Updating files: ... (progresso do git cortado)
+Updating files: ... (progresso do git cortado)
+Updating files: ... (progresso do git cortado)
+Updating files: ... (progresso do git cortado)
+Updating files: ... (progresso do git cortado)
+Updating files: ... (progresso do git cortado)
+Updating files: ... (progresso do git cortado)
+Updating files: ... (progresso do git cortado)
+Updating files: ... (progresso do git cortado)
+Updating files: ... (progresso do git cortado)
+Updating files: ... (progresso do git cortado)
+Updating files: ... (progresso do git cortado)
+Updating files: ... (progresso do git cortado)
+Updating files: ... (progresso do git cortado)
+Updating files: ... (progresso do git cortado)
+Updating files: ... (progresso do git cortado)
+Updating files: ... (progresso do git cortado)
+Updating files: ... (progresso do git cortado)
+Updating files: ... (progresso do git cortado)
+Updating files: ... (progresso do git cortado)
+Updating files: ... (progresso do git cortado)
+HEAD is now at efe1d315 fix(mural): o _down da 992000 deixa de recusar por dono/FORCE; o Passo 0 usa o mesmo predicado de dono da guarda da ida
+npm warn deprecated recharts@2.15.4: 1.x and 2.x branches are no longer active. Bump to Recharts v3 to receive latest features and bugfixes. See https://github.com/recharts/recharts/wiki/3.0-migration
+
+added 500 packages in 20s
+
+== 4/7 build limpo na cópia ==
+
+> build
+> vite build
+
+vite v7.3.5 building client environment for production...
+transforming...
+✓ 4847 modules transformed.
+rendering chunks...
+[plugin vite:reporter] 
+(!) <tmp>/build-deploy-mural-perm-local-ensaio_mural_perm/src/lib/storage-tenant.ts is dynamically imported by <tmp>/build-deploy-mural-perm-local-ensaio_mural_perm/src/components/aviamento/grade/useFotoVariante.ts, <tmp>/build-deploy-mural-perm-local-ensaio_mural_perm/src/components/desenvolvimento/ModeloDetailPanel.tsx, <tmp>/build-deploy-mural-perm-local-ensaio_mural_perm/src/components/desenvolvimento/ModeloDetailPanel.tsx, <tmp>/build-deploy-mural-perm-local-ensaio_mural_perm/src/components/desenvolvimento/ModeloDetailPanel.tsx, <tmp>/build-deploy-mural-perm-local-ensaio_mural_perm/src/components/desenvolvimento/modelo-detail/ModeloAnexosSection.tsx, <tmp>/build-deploy-mural-perm-local-ensaio_mural_perm/src/components/oc-tecido/shared.ts, <tmp>/build-deploy-mural-perm-local-ensaio_mural_perm/src/components/planejamento/modelo-shared.ts, <tmp>/build-deploy-mural-perm-local-ensaio_mural_perm/src/components/shared/EtiquetaLavagemArtigo.tsx, <tmp>/build-deploy-mural-perm-local-ensaio_mural_perm/src/components/tecido/grade/useFotoVariante.ts, <tmp>/build-deploy-mural-perm-local-ensaio_mural_perm/src/routes/_authenticated/cadastro.aviamentos.tsx?tsr-split=component, <tmp>/build-deploy-mural-perm-local-ensaio_mural_perm/src/routes/_authenticated/cadastro.tecidos.$artigoId.tsx, <tmp>/build-deploy-mural-perm-local-ensaio_mural_perm/src/routes/_authenticated/cadastro.tecidos.$artigoId.tsx?tsr-split=component, <tmp>/build-deploy-mural-perm-local-ensaio_mural_perm/src/routes/_authenticated/entrada-saida.oc-aviamento.tsx, <tmp>/build-deploy-mural-perm-local-ensaio_mural_perm/src/routes/_authenticated/entrada-saida.oc-aviamento.tsx?tsr-split=component, <tmp>/build-deploy-mural-perm-local-ensaio_mural_perm/src/routes/_authenticated/entrada-saida.oc-insumo.tsx, <tmp>/build-deploy-mural-perm-local-ensaio_mural_perm/src/routes/_authenticated/entrada-saida.oc-insumo.tsx?tsr-split=component, <tmp>/build-deploy-mural-perm-local-ensaio_mural_perm/src/routes/_authenticated/financeiro.tsx?tsr-split=component but also statically imported by <tmp>/build-deploy-mural-perm-local-ensaio_mural_perm/src/components/admin/TenantSwitcher.tsx, <tmp>/build-deploy-mural-perm-local-ensaio_mural_perm/src/components/plan-tecido/FotoCarrossel.tsx, <tmp>/build-deploy-mural-perm-local-ensaio_mural_perm/src/components/produto-acabado/ProdutoCard.tsx, <tmp>/build-deploy-mural-perm-local-ensaio_mural_perm/src/components/produto-importado/ProdutoImportadoCard.tsx, <tmp>/build-deploy-mural-perm-local-ensaio_mural_perm/src/components/tecido/grade/useFotoVariante.ts, <tmp>/build-deploy-mural-perm-local-ensaio_mural_perm/src/hooks/useAuth.tsx, <tmp>/build-deploy-mural-perm-local-ensaio_mural_perm/src/lib/import/engine.ts, <tmp>/build-deploy-mural-perm-local-ensaio_mural_perm/src/lib/mural/referencias-upload.ts, <tmp>/build-deploy-mural-perm-local-ensaio_mural_perm/src/routes/_authenticated/admin/lojas.tsx?tsr-split=component, <tmp>/build-deploy-mural-perm-local-ensaio_mural_perm/src/routes/_authenticated/pcp.servicos.$modeloId.tsx, <tmp>/build-deploy-mural-perm-local-ensaio_mural_perm/src/routes/_authenticated/pcp.servicos.$modeloId.tsx?tsr-split=component, dynamic import will not move module into another chunk.
+
+computing gzip size...
+
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 29.31s
+vite v7.3.5 building ssr environment for production...
+transforming...
+✓ 4904 modules transformed.
+rendering chunks...
+[plugin vite:reporter] 
+(!) <tmp>/build-deploy-mural-perm-local-ensaio_mural_perm/src/lib/storage-tenant.ts is dynamically imported by <tmp>/build-deploy-mural-perm-local-ensaio_mural_perm/src/components/aviamento/grade/useFotoVariante.ts, <tmp>/build-deploy-mural-perm-local-ensaio_mural_perm/src/components/desenvolvimento/ModeloDetailPanel.tsx, <tmp>/build-deploy-mural-perm-local-ensaio_mural_perm/src/components/desenvolvimento/ModeloDetailPanel.tsx, <tmp>/build-deploy-mural-perm-local-ensaio_mural_perm/src/components/desenvolvimento/ModeloDetailPanel.tsx, <tmp>/build-deploy-mural-perm-local-ensaio_mural_perm/src/components/desenvolvimento/modelo-detail/ModeloAnexosSection.tsx, <tmp>/build-deploy-mural-perm-local-ensaio_mural_perm/src/components/oc-tecido/shared.ts, <tmp>/build-deploy-mural-perm-local-ensaio_mural_perm/src/components/planejamento/modelo-shared.ts, <tmp>/build-deploy-mural-perm-local-ensaio_mural_perm/src/components/shared/EtiquetaLavagemArtigo.tsx, <tmp>/build-deploy-mural-perm-local-ensaio_mural_perm/src/components/tecido/grade/useFotoVariante.ts, <tmp>/build-deploy-mural-perm-local-ensaio_mural_perm/src/routes/_authenticated/cadastro.aviamentos.tsx?tsr-split=component, <tmp>/build-deploy-mural-perm-local-ensaio_mural_perm/src/routes/_authenticated/cadastro.tecidos.$artigoId.tsx, <tmp>/build-deploy-mural-perm-local-ensaio_mural_perm/src/routes/_authenticated/cadastro.tecidos.$artigoId.tsx?tsr-split=component, <tmp>/build-deploy-mural-perm-local-ensaio_mural_perm/src/routes/_authenticated/entrada-saida.oc-aviamento.tsx, <tmp>/build-deploy-mural-perm-local-ensaio_mural_perm/src/routes/_authenticated/entrada-saida.oc-aviamento.tsx?tsr-split=component, <tmp>/build-deploy-mural-perm-local-ensaio_mural_perm/src/routes/_authenticated/entrada-saida.oc-insumo.tsx, <tmp>/build-deploy-mural-perm-local-ensaio_mural_perm/src/routes/_authenticated/entrada-saida.oc-insumo.tsx?tsr-split=component, <tmp>/build-deploy-mural-perm-local-ensaio_mural_perm/src/routes/_authenticated/financeiro.tsx?tsr-split=component but also statically imported by <tmp>/build-deploy-mural-perm-local-ensaio_mural_perm/src/components/admin/TenantSwitcher.tsx, <tmp>/build-deploy-mural-perm-local-ensaio_mural_perm/src/components/plan-tecido/FotoCarrossel.tsx, <tmp>/build-deploy-mural-perm-local-ensaio_mural_perm/src/components/produto-acabado/ProdutoCard.tsx, <tmp>/build-deploy-mural-perm-local-ensaio_mural_perm/src/components/produto-importado/ProdutoImportadoCard.tsx, <tmp>/build-deploy-mural-perm-local-ensaio_mural_perm/src/components/tecido/grade/useFotoVariante.ts, <tmp>/build-deploy-mural-perm-local-ensaio_mural_perm/src/hooks/useAuth.tsx, <tmp>/build-deploy-mural-perm-local-ensaio_mural_perm/src/lib/import/engine.ts, <tmp>/build-deploy-mural-perm-local-ensaio_mural_perm/src/lib/mural/referencias-upload.ts, <tmp>/build-deploy-mural-perm-local-ensaio_mural_perm/src/routes/_authenticated/admin/lojas.tsx?tsr-split=component, <tmp>/build-deploy-mural-perm-local-ensaio_mural_perm/src/routes/_authenticated/pcp.servicos.$modeloId.tsx, <tmp>/build-deploy-mural-perm-local-ensaio_mural_perm/src/routes/_authenticated/pcp.servicos.$modeloId.tsx?tsr-split=component, dynamic import will not move module into another chunk.
+
+Using secrets defined in .env
+✓ built in 1m 33s
+apagado: <tmp>/build-deploy-mural-perm-local-ensaio_mural_perm/dist/server/.dev.vars
+dist/ limpo: sem .dev.vars e sem vazamento das 0 variável(is) secreta(s) (0 variantes testadas).
+fontes do Mural: 6 .woff2 em dist/client/fonts/mural (iguais às de public/fonts/mural), nenhuma em dist/server.
+
+== 5/7 tamanho do Worker ==
+Worker (gzip estimado): 2674 KiB [limite 2950 / 3072]
+
+== 6/7 wrangler deploy --dry-run: PULADO (KIT_ENSAIO_PULA_DRYRUN) ==
+
+== 7/7 Version ID ATIVO no Cloudflare (tem de ser o 68º: 928026a4-e63a-4204-b942-90d0337caee0) ==
+PORTÃO OK! Versão ativa = 68º (928026a4-e63a-4204-b942-90d0337caee0). Cópia pronta em: <tmp>/build-deploy-mural-perm-local-ensaio_mural_perm
+Para publicar (com liberação do dono):  ( cd "<tmp>/build-deploy-mural-perm-local-ensaio_mural_perm" && npx wrangler deploy )
+Depois de publicar e conferir:          ./portao-site.sh --no-ar --versao <Version ID novo>
+[exit=0]
+
+=============== 7 portão --no-ar SIMULADO (JSON falso com uma versão nova a 100% + HTML falso do site; nenhum curl, nenhum wrangler) ===============
+$ KIT_ENSAIO=1 KIT_ENSAIO_VERSAO_ATIVA_ARQ=<json falso: versão nova a 100%> KIT_ENSAIO_SITE_HTML_ARQ=<html falso com 1 arquivo /assets/ do build> ./portao-site.sh --local-copia ensaio_mural_perm --no-ar --versao aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee --sim
+################################################################################################
+##  MODO ENSAIO — NÃO É PRODUÇÃO.  (KIT_ENSAIO=1; ganchos: KIT_ENSAIO_VERSAO_ATIVA_ARQ KIT_ENSAIO_SITE_HTML_ARQ)
+##  Se você é o DONO fazendo o deploy de verdade: PARE, abra um terminal NOVO e rode sem KIT_ENSAIO.
+################################################################################################
+banco alvo: 127.0.0.1:54422/ensaio_mural_perm   [ENSAIO — não é produção]
+== PORTÃO --no-ar: o SITE NOVO da permissão própria do Mural está no ar? ==
+Versão ATIVA (100%): aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee (68º era 928026a4-e63a-4204-b942-90d0337caee0).
+
+== arquivos do site no ar x cópia do portão (https://sistrama.sung-lee.workers.dev) ==
+OK: todos os 1 arquivo(s) /assets/ servidos existem em <tmp>/build-deploy-mural-perm-local-ensaio_mural_perm/dist/client/assets.
+GRAVADO em <tmp>/backup-deploy-mural-perm-local-ensaio_mural_perm/site-no-ar-conferido.txt. Deploy da permissão própria do Mural concluído!
+
+=============== FIM: banco ensaio_mural_perm APAGADO (ver o relatório da Task 14b); cópia de build removida com `git worktree remove --force` (só ela) ===============
