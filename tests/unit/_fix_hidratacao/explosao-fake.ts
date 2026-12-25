@@ -3,9 +3,12 @@
 // NORMALIZA o que grava (numeric(10,2), integer). Cada RPC pode ser SEGURADA (gate) ou falhar.
 // loss-geral T5: o SERVIDOR NOVO distingue vazio de 0 — `quantidade_separar`/`quantidade_enviar` `null` grava NULL (ninguém conferiu) e 0 grava 0
 // (o servidor antigo transformava null em 0; o site novo só roda com o banco novo, Task 6).
-// `salvar_explosao` (RPC ÚNICA, usada pela tela): grava as 3 seções numa transação e devolve { cad_id, rev, deficit }; com
+// `salvar_explosao` (RPC ÚNICA, usada pelo SALVAR da tela): grava as 3 seções numa transação e devolve { cad_id, rev, deficit }; com
 // `_enviar:true` também simula a baixa do corte (marca `enviado_corte` e devolve `CTL.deficit`). As 3 estreitas
 // (`salvar_explosao_metragem` / `_aviamento_separar` / `_etiqueta_enviar`) seguem aqui só por compat (a tela não as chama mais).
+// `enviar_explosao_pcp` (Deploy E, Task 9: a porta do BOTÃO Enviar/Reenviar para PCP, 5 argumentos e SEM `_enviar`): o banco a roda como `salvar_explosao(…, true)`; aqui também — com `_enviar:true` INTERNO —, mas a chamada
+// é REGISTRADA com o nome real e o payload como veio (sem `_enviar`), e `CTL.gates` / `CTL.falhas` são por NOME (o teste do botão usa a chave `enviar_explosao_pcp`).
+// `avaliar_condicoes_kanban` (a pré-checagem dos campos obrigatórios do envio): só é servida aqui quando o teste pede (`CTL.cond` ≠ null); sem isso cai no genérico (`{data:null}` = "não sei", a tela não bloqueia).
 import { FAKE } from "./fake-supabase";
 
 export const CTL = {
@@ -13,6 +16,8 @@ export const CTL = {
   falhas: {} as Record<string, { code?: string; message: string; details?: string } | null>, // `details` = o DETAIL do RAISE (o PostgREST o devolve em `details`)
   /** O que a baixa do corte devolve em `deficit` quando `salvar_explosao` roda com `_enviar:true` (padrão: sem falta). */
   deficit: [] as Array<{ variante: string; deficit: number }>,
+  /** O mapa que `avaliar_condicoes_kanban` devolve (id do card → condições). `null` = não serve a RPC (o genérico devolve `{data:null}`). */
+  cond: null as Record<string, Record<string, boolean>> | null,
 };
 export function segurarRpc(nome: string) {
   let soltar!: () => void;
@@ -20,18 +25,32 @@ export function segurarRpc(nome: string) {
   CTL.gates[nome] = { promessa, soltar };
   return () => { CTL.gates[nome] = null; soltar(); };
 }
-export function resetCtl() { CTL.gates = {}; CTL.falhas = {}; CTL.deficit = []; }
+export function resetCtl() { CTL.gates = {}; CTL.falhas = {}; CTL.deficit = []; CTL.cond = null; }
 
 /** numeric(10,2) do Postgres: meio para cima na notação decimal. */
 export const numeric2 = (n: number) => Number(`${Math.round(Number(`${n}e2`))}e-2`);
 
-export async function rpcExplosao(nome: string, args: any): Promise<{ data: any; error: any }> {
-  if (!/^salvar_explosao(_|$)/.test(nome)) return FAKE.supabase.rpc(nome, args);
-  FAKE.chamadas.push({ tabela: `rpc:${nome}`, op: "rpc", filtros: [], payload: args });
-  const g = CTL.gates[nome];
+export async function rpcExplosao(nome: string, nomeArgs: any): Promise<{ data: any; error: any }> {
+  // A pré-checagem dos obrigatórios do envio: lê as condições do card (segurável e com falha como as outras RPCs; sem `CTL.cond` e sem gate/falha, é o genérico).
+  if (nome === "avaliar_condicoes_kanban" && (CTL.cond || CTL.gates[nome] || CTL.falhas[nome])) {
+    FAKE.chamadas.push({ tabela: `rpc:${nome}`, op: "rpc", filtros: [], payload: nomeArgs });
+    const gc = CTL.gates[nome];
+    if (gc) await gc.promessa;
+    const fc = CTL.falhas[nome];
+    if (fc) return { data: null, error: fc };
+    return { data: CTL.cond ? JSON.parse(JSON.stringify(CTL.cond)) : null, error: null };
+  }
+  const ehEnvioPcp = nome === "enviar_explosao_pcp";
+  if (!ehEnvioPcp && !/^salvar_explosao(_|$)/.test(nome)) return FAKE.supabase.rpc(nome, nomeArgs);
+  FAKE.chamadas.push({ tabela: `rpc:${nome}`, op: "rpc", filtros: [], payload: nomeArgs });
+  // O banco roda o envio como `salvar_explosao` com `_enviar:true`: de agora em diante `nome`/`args` são os da RPC LÓGICA (a registrada acima e as chaves de `CTL` seguem o nome REAL).
+  const nomeReal = nome;
+  const g = CTL.gates[nomeReal];
   if (g) await g.promessa;
-  const f = CTL.falhas[nome];
+  const f = CTL.falhas[nomeReal];
   if (f) return { data: null, error: f };
+  const args = ehEnvioPcp ? { ...nomeArgs, _enviar: true } : nomeArgs;
+  if (ehEnvioPcp) nome = "salvar_explosao";
   const cad = (FAKE.linhas.cad ?? []).find((c) => c.id === args._cad_id);
   if (!cad) return { data: null, error: { message: "cad inexistente" } };
   if (args._rev_base != null && args._rev_base !== cad.rev) {
@@ -71,4 +90,26 @@ export async function rpcExplosao(nome: string, args: any): Promise<{ data: any;
   // `baixa` = o que o banco novo devolve (Deploy B): `refeita` = `_enviar` true (a baixa é SEMPRE refeita); `mudou` = só calculado no cad já enviado (o fake não o calcula: a tela não o lê)
   if (nome === "salvar_explosao") return { data: { cad_id: cad.id, rev: cad.rev, deficit, baixa: { refeita: !!args._enviar, mudou: false } }, error: null };
   return { data: cad.id, error: null };
+}
+
+/**
+ * Campos obrigatórios do ENVIO (Deploy E, Task 9, item D): liga a regra na loja de teste `t1` para a pré-checagem do "Enviar/Reenviar para PCP".
+ * O NCM é o campo exigido, na coluna "c" do fluxo a/b/c; o card está nela (`status_desenvolvimento: "c"`, com Ordem de Criação) — salvo `colunaDoCard`.
+ * `ncmPreenchido` = o que `avaliar_condicoes_kanban` devolve para o card. Lê do que o teste já montou (`FAKE.linhas.modelos[0]` = o card `m1`).
+ */
+export function ligarObrigatoriosNaLoja(o: { exigeEnvio?: boolean; ncmPreenchido?: boolean; colunaDoCard?: string; colunaExigida?: string } = {}) {
+  const tabela = (FAKE.linhas.tenant_config ??= []);
+  let linha = tabela.find((r) => r.tenant_id === "t1");
+  if (!linha) { linha = { tenant_id: "t1" }; tabela.push(linha); }
+  Object.assign(linha, {
+    kanban_automatico: false,
+    status_kanban: ["a", "b", "c"].map((k) => ({ key: k, label: k })),
+    kanban_requisitos: {}, kanban_requisitos_excecoes: {}, revenda_kanban_colunas: [], revenda_kanban_requisitos: {},
+    obrig_colunas: { proprio: { ncm_preenchido: o.colunaExigida ?? "c" }, comprado: {} },
+    obrig_exige_envio: o.exigeEnvio ?? true,
+  });
+  FAKE.linhas.tenant_config_obrig_permitidos = [{ tenant_id: "t1", campos: ["ncm_preenchido"] }];
+  const card = FAKE.linhas.modelos[0];
+  Object.assign(card, { status_desenvolvimento: o.colunaDoCard ?? "c", ordem_criacao_enviada: true });
+  CTL.cond = { [card.id]: { ncm_preenchido: o.ncmPreenchido === true } };
 }

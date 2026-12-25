@@ -101,6 +101,7 @@ describe("[urg R1 T8] Explosão — leitura dos tamanhos vinculados", () => {
     expect(enviarBtn().every((b) => b.disabled)).toBe(true);
     expect(rpcs("salvar_explosao_etiqueta_enviar")).toHaveLength(0);
     expect(rpcs("salvar_explosao")).toHaveLength(0);
+    expect(rpcs("enviar_explosao_pcp")).toHaveLength(0); // o botão Enviar/Reenviar tem a SUA porta (Deploy E, Task 9): travado, também não a chamou
 
     await clicar(tentar()!);
     await aguardar(() => !texto().includes("Não foi possível carregar os dados") && necessaria() === "2", "recuperou", 6000);

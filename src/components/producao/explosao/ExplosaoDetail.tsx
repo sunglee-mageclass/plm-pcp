@@ -83,6 +83,10 @@ import { erroValidacao } from "@/components/produto-acabado/shared";
 import { pathDoElemento } from "@/lib/colab/colab-field-path";
 import { printWithImages } from "@/lib/print";
 import { useActiveTenantId } from "@/hooks/useActiveTenantId";
+import { useObrigConfig } from "@/hooks/useObrigConfig";
+import { rotulosDasFaltas } from "@/lib/obrigatorios/erro";
+import { textoAvisoEnvioPcp } from "@/components/planejamento/planejamento-detail/ficha/obrigatorios-ficha";
+import { chavesDaRecusaDoEnvio, faltasDoEnvioNoCard, lerParaPrevia, precisaChecarEnvio } from "@/components/producao/explosao/obrigatorios-envio-pcp";
 import { useLancamentoOpcoes } from "@/hooks/useLancamentoOpcoes";
 import { nomeLancamento } from "@/lib/lancamentos-opcoes";
 import {
@@ -222,7 +226,14 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
   const { lista: lancamentos } = useLancamentoOpcoes(); // Lançamento configurável: mostra o NOME do número gravado
   // Confirmação ANTES da baixa — mostrada em TODO envio/reenvio (não só quando há zeradas):
   // resumo do que vai baixar, com "zerado" marcado por tecido; total zero BLOQUEIA o envio.
-  const [confirmEnviarOpen, setConfirmEnviarOpen] = useState(false);
+  const [confirmEnviarOpen, setConfirmEnviarOpenState] = useState(false);
+  // Espelho SÍNCRONO de `confirmEnviarOpen`: a pré-checagem do envio (abaixo) termina depois de um `await` e lê aqui se OUTRA janela (a do Salvar) abriu enquanto ela rodava — o estado do React que ela
+  // enxerga é o do render do clique.
+  const janelaAbertaRef = useRef(false);
+  const setConfirmEnviarOpen = (aberta: boolean) => { janelaAbertaRef.current = aberta; setConfirmEnviarOpenState(aberta); };
+  // Campos obrigatórios (Deploy E, Task 9, item D): `useObrigConfig` diz se a loja exige algo no envio; `avisoEnvioPcp` é o aviso junto do botão (a prévia ou a recusa do banco), sem janela e sem toast.
+  const obrig = useObrigConfig(tenantId);
+  const [avisoEnvioPcp, setAvisoEnvioPcp] = useState<{ modo: "enviar" | "reenviar"; chaves: string[] } | null>(null);
   // A MESMA janela serve aos dois caminhos (Deploy B, plano D1): "enviar" = Enviar/Reenviar para PCP (como sempre); "salvar" = Salvar de um produto JÁ enviado que MUDA a baixa de estoque
   // ("Isto muda a baixa de estoque"). Não há janela nova: só o conteúdo muda.
   const [confirmModo, setConfirmModo] = useState<"enviar" | "salvar">("enviar");
@@ -1239,12 +1250,23 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
   });
 
   // --- enviar para PCP (corte) ---
-  // Salva a tela inteira e baixa o estoque numa RPC só (salvar_explosao, _enviar: true).
+  // Salva a tela inteira e baixa o estoque numa RPC só (`enviar_explosao_pcp`: o banco a trata como `salvar_explosao` com `_enviar: true`, e ANTES confere os campos obrigatórios do card — Deploy E, Task 9).
   // Trava SÍNCRONA de envio em curso (Debugger 64º, NAV-A1 S2): clique duplo na janela de confirmação mandava 2 `salvar_explosao`; a 2ª voltava P0409 (o `_rev_base`
   // já era velho) e aparecia o aviso falso "Alguém salvou esta Explosão agora". O estado do React (`isPending`, `confirmEnviarOpen`) só chega depois do 2º clique,
   // então a trava é um ref: liga ao confirmar e só solta quando abre uma NOVA confirmação (`handleEnviar`) — não no fim do envio: se o erro voltar antes de a janela
   // acabar de fechar (animação de saída), o 2º clique no mesmo botão ainda cairia aqui. Conflito de verdade com outra pessoa segue avisando e a confirmação seguinte manda de novo.
   const enviandoRef = useRef(false);
+  // Pré-checagem dos campos obrigatórios (Deploy E, Task 9, item D): a leitura ao servidor leva um tempo e tem um `await`, então o 2º clique e o resultado atrasado precisam de refs (o estado do React só chega no render seguinte):
+  //  • `checandoEnvioRef` — a pré-checagem está no ar (ligado e conferido ANTES do 1º `await`; o 2º clique sai na hora);
+  //  • `envioNoArRef` — um envio foi confirmado e ainda não terminou (liga no confirmar, solta no `onSettled`; `enviandoRef` não serve: o `handleEnviar` o zera);
+  //  • `vivoRef` — a tela ainda está montada.
+  const checandoEnvioRef = useRef(false);
+  const envioNoArRef = useRef(false);
+  const vivoRef = useRef(true);
+  useEffect(() => {
+    vivoRef.current = true;
+    return () => { vivoRef.current = false; };
+  }, []);
   const enviarCorte = useMutation({
     mutationFn: async () => {
       if (!cadRow?.id) throw new Error("CAD não carregado");
@@ -1254,20 +1276,20 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
       if (conflitosRef.current.length > 0) throw erroValidacao("Resolva os conflitos antes de enviar para o PCP.");
       // F6a: o Enviar grava a tela inteira e BAIXA estoque — nunca a partir de uma carga parcial/falha.
       if (!podeGravarRef.current) throw erroValidacao("Os dados da Explosão não foram carregados por completo. Use “Tentar de novo”.");
-      // [Explosão RPC única] UMA transação: salva metragem + "a separar" + "a enviar" E baixa o estoque do corte
-      // (_enviar: true). O _rev_base REAL é checado uma vez; o retorno já traz o `deficit` por variante.
-      const { data, error } = await supabase.rpc("salvar_explosao" as any, {
+      // [Explosão RPC única] UMA transação: salva metragem + "a separar" + "a enviar" E baixa o estoque do corte. O _rev_base REAL é checado uma vez; o retorno já traz o `deficit` por variante.
+      // `enviar_explosao_pcp` (5 argumentos, SEM `_enviar`) serve ao 1º envio e ao reenvio: é a porta do BOTÃO, que confere os campos obrigatórios do envio antes de gravar. O Salvar (`salvarMut`) segue em `salvar_explosao` (R5).
+      const { data, error } = await supabase.rpc("enviar_explosao_pcp" as any, {
         _cad_id: cadRow.id,
         _variantes: buildVariantesPayload(),
         _aviamentos: buildAviamentoSepararPayload(),
         _etiquetas: buildEtiquetaEnviarPayload(),
         _rev_base: cadRevRef.current,
-        _enviar: true,
       });
       if (error) throw error;
-      return data as any; // { cad_id, rev, deficit }
+      return data as any; // { cad_id, rev, deficit, baixa }
     },
     onSuccess: (res: any) => {
+      setAvisoEnvioPcp(null);
       const def: any[] = Array.isArray(res?.deficit) ? res.deficit : [];
       if (def.length > 0) {
         const linhas = def
@@ -1303,7 +1325,11 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
       qc.invalidateQueries({ queryKey: ["consumo-por-oc"] });
       onEnviado();
     },
+    onSettled: () => { envioNoArRef.current = false; },
     onError: (e: any) => {
+      // A recusa do banco por campo obrigatório do card (a prévia passou, mas o card mudou, ou a conta do cliente é mais frouxa): o MESMO aviso da prévia, sem toast genérico e sem refazer a leitura da tela.
+      const faltas = chavesDaRecusaDoEnvio(e, modeloId);
+      if (faltas) { setAvisoEnvioPcp({ modo: jaEnviado ? "reenviar" : "enviar", chaves: faltas }); return; }
       if (e?.code === "P0409") { void reconciliarP0409(); return; }
       if (tratarErroConferencia(e)) return;
       toast.error(mensagemErro(e, "Erro ao enviar para PCP"));
@@ -1339,8 +1365,8 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
     void qc.invalidateQueries({ queryKey: ["producao-explosao-situacao", cadId] });
     void qc.invalidateQueries({ queryKey: ["explosao-modelo", modeloId] });
   };
-  const handleEnviar = () => {
-    enviandoRef.current = false; // nova confirmação: libera a trava da anterior (o Enviar já fica desabilitado enquanto um envio está em curso)
+  // Abre a janela de confirmação do envio (a mesma de sempre). Roda SÍNCRONO no caminho rápido e, depois da pré-checagem, no fim dela — nesse caso com os valores do render do clique (`faltam`, `editing`…).
+  const abrirJanelaDoEnvio = () => {
     setConfirmModo("enviar");
     if (jaEnviado) atualizarSituacaoDoProduto();
     setTentouEnviar(true); // a partir da 1ª tentativa, as linhas vazias ficam âmbar
@@ -1348,6 +1374,31 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
     // estar lá quando o diálogo fechar (o diálogo manda usá-lo). NÃO liga em card já enviado (o lápis é o caminho), para quem só lê, sem o CAD carregado ou com envio em curso.
     if (faltam.length > 0 && !editing && !somenteLeitura && (cadRow as any)?.enviado_corte !== true && podeGravar && !!cadRow?.id && !enviarCorte.isPending) setEditing(true);
     setConfirmEnviarOpen(true);
+  };
+  const handleEnviar = () => {
+    if (checandoEnvioRef.current || envioNoArRef.current) return; // (a) uma pré-checagem no ar, ou um envio já confirmado: o clique de agora não faz nada (o botão também fica desabilitado, mas só no render seguinte)
+    enviandoRef.current = false; // (b) nova confirmação: libera a trava da anterior. SÓ aqui, antes de qualquer `await` (depois da leitura o `enviandoRef` pode já ser de outro envio)
+    setAvisoEnvioPcp(null);
+    // Caminho rápido SÍNCRONO: sem a regra na loja (config não pronta, com erro, "Exigir também ao enviar" desligado, nenhum campo/coluna), nenhuma leitura e nenhuma espera.
+    if (!precisaChecarEnvio(obrig, tenantId)) { abrirJanelaDoEnvio(); return; }
+    checandoEnvioRef.current = true;
+    const modo = jaEnviado ? "reenviar" : "enviar";
+    // Depois do `await` só valem as REFS (o closure é o do clique): a tela saiu, um envio começou, um Salvar está no ar ou OUTRA janela já abriu = sai sem tocar em nada.
+    const saiuDoCaminho = () => !vivoRef.current || envioNoArRef.current || salvandoRef.current || janelaAbertaRef.current;
+    void (async () => {
+      try {
+        const leitura = await lerParaPrevia(modeloId, tenantId!);
+        if (saiuDoCaminho()) return;
+        const chaves = faltasDoEnvioNoCard(obrig, leitura);
+        if (chaves.length > 0) { setAvisoEnvioPcp({ modo, chaves }); return; } // sem janela e sem chamar o servidor: o aviso diz o que preencher no card
+        abrirJanelaDoEnvio();
+      } catch {
+        // A prévia nunca trava o botão: qualquer falha inesperada abre a janela e o banco decide.
+        if (!saiuDoCaminho()) abrirJanelaDoEnvio();
+      } finally {
+        checandoEnvioRef.current = false;
+      }
+    })();
   };
 
   // "Salvar" do rodapé (desktop e celular: o MESMO handler). Produto que ainda não foi enviado, ou Salvar que NÃO mexe na baixa de estoque = salva como sempre (`_enviar:false`, sem janela).
@@ -1565,6 +1616,17 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
         </>)}
       </div>
 
+      {/* Campos obrigatórios do card que o envio exige (Deploy E, Task 9): a prévia ou a recusa do banco. Fora da rolagem, logo acima dos botões; some no próximo clique em Enviar/Reenviar. */}
+      {avisoEnvioPcp && (
+        <div
+          role="alert"
+          data-testid="aviso-envio-pcp"
+          className="shrink-0 border-t border-warning/40 bg-warning/10 px-3 py-2 text-xs font-medium text-[var(--tone-warning-fg)] flex items-start gap-1.5 no-print"
+        >
+          <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+          {textoAvisoEnvioPcp(avisoEnvioPcp.modo, rotulosDasFaltas(avisoEnvioPcp.chaves))}
+        </div>
+      )}
       {/* Rodapé sticky de ações — colado embaixo enquanto o corpo rola.
           Desktop: Voltar + Devolver (âmbar) à esquerda, LONGE do primário · Salvar
           rascunho/Editar + Enviar (com metragem) à direita.
@@ -1857,6 +1919,7 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
                 onClick={() => {
                   if (enviandoRef.current) return; // 2º clique da MESMA confirmação (a janela ainda está na tela fechando): um envio só
                   enviandoRef.current = true;
+                  envioNoArRef.current = true; // solta no `onSettled` do envio
                   setConfirmEnviarOpen(false);
                   enviarCorte.mutate();
                 }}

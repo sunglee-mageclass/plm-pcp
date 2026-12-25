@@ -131,7 +131,9 @@ async function clicarEnviar() {
   await clicar(enviarBtn().find((b) => !b.disabled)!);
   await aguardar(() => !!dialogo(), "diálogo do envio");
 }
-const ultimoPayload = () => rpcs("salvar_explosao").at(-1)!.payload as { _aviamentos: any[]; _etiquetas: any[]; _enviar: boolean };
+// Deploy E, Task 9: o SALVAR chama `salvar_explosao` e o BOTÃO Enviar/Reenviar chama `enviar_explosao_pcp` (sem `_enviar`). As negativas ("nada foi mandado") contam as DUAS portas — contar só uma ficaria vazia sem falhar.
+const gravacoes = () => FAKE.chamadas.filter((c) => c.tabela === "rpc:salvar_explosao" || c.tabela === "rpc:enviar_explosao_pcp");
+const ultimoPayload = () => gravacoes().at(-1)!.payload as { _aviamentos: any[]; _etiquetas: any[]; _enviar?: boolean };
 const doAvi = (p: { _aviamentos: any[] }, id: string) => p._aviamentos.find((x) => x.aviamento_id === id);
 const doEti = (p: { _etiquetas: any[] }, id: string) => p._etiquetas.find((x) => x.id === id);
 
@@ -231,7 +233,7 @@ describe("[loss-geral T15] Enviar bloqueado enquanto houver linha sem conferênc
     expect(d).toContain("Usar planejada");
     expect(confirmar()).toBeNull();
     expect(d).not.toContain("Nada a separar");
-    expect(rpcs("salvar_explosao")).toHaveLength(0);
+    expect(gravacoes()).toHaveLength(0);
   });
 
   it("depois da 1ª tentativa as linhas vazias ficam âmbar com aria-invalid (as conferidas, inclusive 0, e a sem linha no CAD, não); antes dela nada é destacado", async () => {
@@ -263,9 +265,10 @@ describe("[loss-geral T15] Enviar bloqueado enquanto houver linha sem conferênc
     expect(dialogo()!.textContent).not.toContain("Faltam conferir");
     expect(confirmar()).not.toBeNull();
     await clicar(confirmar()!);
-    await aguardar(() => rpcs("salvar_explosao").length > 0, "envio", 3000);
+    await aguardar(() => rpcs("enviar_explosao_pcp").length > 0, "envio", 3000);
     const p = ultimoPayload();
-    expect(p._enviar).toBe(true);
+    expect(rpcs("salvar_explosao")).toHaveLength(0); // o botão tem a SUA porta; o Salvar não foi chamado
+    expect(p).not.toHaveProperty("_enviar");
     expect(p._aviamentos.every((x) => x.quantidade_separar !== null)).toBe(true);
     expect(p._etiquetas.every((x) => x.quantidade_enviar !== null)).toBe(true);
   });
@@ -279,7 +282,7 @@ describe("[loss-geral T15] Enviar bloqueado enquanto houver linha sem conferênc
     expect(avi("av1")!.value === "0" || avi("av1")!.value === "0,00").toBe(true);
     expect(confirmar()).not.toBeNull();
     await clicar(confirmar()!);
-    await aguardar(() => rpcs("salvar_explosao").length > 0, "envio", 3000);
+    await aguardar(() => rpcs("enviar_explosao_pcp").length > 0, "envio", 3000);
     expect(doAvi(ultimoPayload(), "av1")!.quantidade_separar).toBe(0);
     expect(doEti(ultimoPayload(), "ce1")!.quantidade_enviar).toBe(0);
   });
@@ -350,7 +353,7 @@ describe("[loss-geral T15] erro do servidor — texto em PT e as leituras do CAD
 
   it("explosao_sem_conferencia (outra pessoa esvaziou uma linha): toast 'Faltam conferir …' e as leituras de aviamentos e de etiquetas são refeitas", async () => {
     await abrir();
-    CTL.falhas["salvar_explosao"] = {
+    CTL.falhas["enviar_explosao_pcp"] = {
       code: "P0001", message: "explosao_sem_conferencia: aviamentos=1 insumos=1",
       details: JSON.stringify({ aviamentos: [{ aviamento_id: "av1", variante_aviamento_id: null }], insumos: ["ce1"] }),
     };
@@ -520,13 +523,13 @@ describe("[loss-geral T15 · revisão] testes de tela que faltavam (M5)", () => 
 
   it("nada grava antes do Salvar: clicar em 'Usar planejada' (linha e em tudo) só muda o rascunho", async () => {
     await abrir();
-    const escritas = () => FAKE.chamadas.filter((c) => ["insert", "update", "upsert", "delete"].includes(c.op) || c.tabela.startsWith("rpc:salvar")).length;
+    const escritas = () => FAKE.chamadas.filter((c) => ["insert", "update", "upsert", "delete"].includes(c.op) || c.tabela.startsWith("rpc:salvar") || c.tabela.startsWith("rpc:enviar")).length;
     const antes = escritas();
     await clicar(botaoDaLinha(avi("av1"))!);
     await clicar(botaoTudoDe("Aviamentos necessários")!);
     await clicar(botaoDaLinha(eti("ce1"))!);
     await clicar(botaoTudoDe("Insumos / Etiquetas")!);
-    expect(rpcs("salvar_explosao")).toHaveLength(0);
+    expect(gravacoes()).toHaveLength(0);
     expect(escritas()).toBe(antes);
     expect(FAKE.linhas.cad_aviamentos.find((r) => r.id === "ca1")!.quantidade_separar).toBeNull();
     expect(FAKE.linhas.cad_etiquetas.find((r) => r.id === "ce1")!.quantidade_enviar).toBeNull();
@@ -536,7 +539,7 @@ describe("[loss-geral T15 · revisão] testes de tela que faltavam (M5)", () => 
 describe("[loss-geral T15 · revisão] explosao_sem_conferencia também refaz a lista de aviamentos do produto (M3)", () => {
   it("o erro refaz a leitura do BOM de aviamentos (a tela lista pelo BOM, o servidor cobra pelo CAD)", async () => {
     await abrir();
-    CTL.falhas["salvar_explosao"] = {
+    CTL.falhas["enviar_explosao_pcp"] = {
       code: "P0001", message: "explosao_sem_conferencia: aviamentos=1 insumos=0",
       details: JSON.stringify({ aviamentos: [{ aviamento_id: "av1", variante_aviamento_id: null }], insumos: [] }),
     };

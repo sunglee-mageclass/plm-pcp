@@ -83,7 +83,7 @@ vi.mock("sonner", () => ({ toast: Object.assign((..._a: unknown[]) => {}, toastM
 import { createElement, act } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { FAKE } from "./_fix_hidratacao/fake-supabase";
-import { CTL, resetCtl } from "./_fix_hidratacao/explosao-fake";
+import { CTL, resetCtl, ligarObrigatoriosNaLoja } from "./_fix_hidratacao/explosao-fake";
 import { montar, esperar, aguardar, digitar, clicar } from "./_fix_hidratacao/dom-helpers";
 import { ExplosaoDetail } from "@/components/producao/explosao/ExplosaoDetail";
 import { Route } from "@/routes/_authenticated/entrada-saida.explosao.index";
@@ -129,6 +129,8 @@ afterEach(async () => { await desmontar?.(); desmontar = null; document.body.inn
 
 const novoQc = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
 const rpcs = (nome: string) => FAKE.chamadas.filter((c) => c.tabela === `rpc:${nome}`);
+/** As DUAS portas de gravação da Explosão (Deploy E, Task 9): o SALVAR chama `salvar_explosao`; o BOTÃO Enviar/Reenviar chama `enviar_explosao_pcp` (sem `_enviar`). As negativas ("nada foi mandado") contam as duas — contar só uma ficaria vazia sem falhar. */
+const gravacoes = () => FAKE.chamadas.filter((c) => c.tabela === "rpc:salvar_explosao" || c.tabela === "rpc:enviar_explosao_pcp");
 const texto = () => (document.body.textContent ?? "").replace(/\u00a0/g, " ");
 const dialogo = () => document.querySelector<HTMLElement>('[role="alertdialog"]');
 const textoDialogo = () => (dialogo()?.textContent ?? "").replace(/\u00a0/g, " ");
@@ -222,7 +224,7 @@ describe("produto JÁ enviado: Salvar com mudança de estoque abre a janela 'Ist
     await abrir();
     await digitar(campoMetragem()!, "5");
     await abrirJanelaDeSalvar("janela de confirmação");
-    expect(rpcs("salvar_explosao")).toHaveLength(0); // nada mandado antes de confirmar
+    expect(gravacoes()).toHaveLength(0); // nada mandado antes de confirmar
     const t = textoDialogo();
     expect(t).toContain("Isto muda a baixa de estoque");
     expect(t).toContain("Tecido");
@@ -248,7 +250,7 @@ describe("produto JÁ enviado: Salvar com mudança de estoque abre a janela 'Ist
     await abrirJanelaDeSalvar("janela");
     await clicar(cancelar()!);
     await aguardar(() => !dialogo(), "janela fechada", 3000);
-    expect(rpcs("salvar_explosao")).toHaveLength(0);
+    expect(gravacoes()).toHaveLength(0);
     expect(campoMetragem()!.value).toContain("5");
   });
 
@@ -298,7 +300,7 @@ describe("produto JÁ enviado: Salvar com mudança de estoque abre a janela 'Ist
     await clicar(celular);
     await aguardar(() => !!dialogo(), "janela pelo botão do celular", 3000);
     expect(textoDialogo()).toContain("Isto muda a baixa de estoque");
-    expect(rpcs("salvar_explosao")).toHaveLength(0);
+    expect(gravacoes()).toHaveLength(0);
   });
 
   it("tecido: metragem gravada VAZIA vale 0, como no banco (`coalesce(metragem, 0)`): Salvar sem mexer em número NÃO abre a janela e manda `_enviar: false`", async () => {
@@ -400,7 +402,7 @@ describe("produto JÁ enviado: a conferência do 'a separar / a enviar' (RF-4)",
     expect(t).toContain("Botao");
     expect(confirmarSalvar()).toBeNull();
     expect(cancelar()).not.toBeNull();
-    expect(rpcs("salvar_explosao")).toHaveLength(0);
+    expect(gravacoes()).toHaveLength(0);
     // depois da tentativa a linha vazia fica marcada (âmbar + aria-invalid), como no Enviar
     expect(campoAvi()!.getAttribute("aria-invalid")).toBe("true");
   });
@@ -446,7 +448,7 @@ describe("produto JÁ enviado: total zero e revenda (regra `nadaASeparar` intoca
     await abrirJanelaDeSalvar("janela");
     expect(textoDialogo()).toContain("Nada a separar");
     expect(confirmarSalvar()).toBeNull();
-    expect(rpcs("salvar_explosao")).toHaveLength(0);
+    expect(gravacoes()).toHaveLength(0);
   });
 
   it("REVENDA com tudo zerado passa: a janela deixa confirmar e manda `_enviar: true`", async () => {
@@ -461,6 +463,56 @@ describe("produto JÁ enviado: total zero e revenda (regra `nadaASeparar` intoca
     await clicar(confirmarSalvar()!);
     await aguardar(() => rpcs("salvar_explosao").length === 1, "salvar_explosao chamado", 3000);
     expect(rpcs("salvar_explosao")[0].payload).toMatchObject({ _enviar: true });
+  });
+});
+
+describe("Deploy E, Task 9: o botão Enviar/Reenviar tem a SUA porta (`enviar_explosao_pcp`); o Salvar segue em `salvar_explosao` (R5)", () => {
+  const CINCO_ARGS = ["_aviamentos", "_cad_id", "_etiquetas", "_rev_base", "_variantes"];
+  const enviarRodape = () => botoes().find((b) => foraDoDialogo(b) && (b.textContent ?? "").includes("Enviar para PCP") && !(b.textContent ?? "").includes("Reenviar"))!;
+
+  it("botao_chama_enviar_explosao_pcp — 1º ENVIO: chama enviar_explosao_pcp (5 argumentos, sem `_enviar`), nunca salvar_explosao", async () => {
+    await abrir({ enviado: false });
+    await digitar(campoMetragem()!, "5");
+    await clicar(enviarRodape());
+    await aguardar(() => !!dialogo(), "janela do Enviar", 3000);
+    expect(gravacoes()).toHaveLength(0); // nada antes de confirmar
+    await clicar(confirmarEnvio()!);
+    await aguardar(() => rpcs("enviar_explosao_pcp").length === 1, "enviar_explosao_pcp chamado", 3000);
+    expect(Object.keys(rpcs("enviar_explosao_pcp")[0].payload as object).sort()).toEqual(CINCO_ARGS);
+    expect(rpcs("enviar_explosao_pcp")[0].payload).toMatchObject({ _cad_id: "c1", _rev_base: 1 });
+    expect((rpcs("enviar_explosao_pcp")[0].payload as any)._variantes).toEqual([{ id: "v1", metragem_enviada: 5, quantidade_folhas: 2 }]);
+    expect(rpcs("salvar_explosao")).toHaveLength(0);
+    await aguardar(() => onEnviado.mock.calls.length > 0, "envio concluído", 3000);
+    expect(toastMock.success).toHaveBeenCalledWith("Enviado para PCP");
+  });
+
+  it("botao_chama_enviar_explosao_pcp — REENVIO: a mesma porta, nunca salvar_explosao", async () => {
+    await abrir(); // produto já enviado
+    await esperar(50);
+    await clicar(reenviarBtn().find((b) => !b.disabled)!);
+    await aguardar(() => !!dialogo(), "janela do Reenviar", 3000);
+    await clicar(confirmarEnvio()!);
+    await aguardar(() => rpcs("enviar_explosao_pcp").length === 1, "enviar_explosao_pcp chamado", 3000);
+    expect(Object.keys(rpcs("enviar_explosao_pcp")[0].payload as object).sort()).toEqual(CINCO_ARGS);
+    expect(rpcs("salvar_explosao")).toHaveLength(0);
+  });
+
+  it("salvar_refaz_baixa_nao_avisa (R5) — produto já enviado, regra do envio LIGADA e NCM exigido VAZIO: Salvar mudando a metragem abre a janela da baixa, confirma e GRAVA em `salvar_explosao` (`_enviar:true`), sem aviso de obrigatório e sem ler as condições", async () => {
+    ligarObrigatoriosNaLoja({ exigeEnvio: true, ncmPreenchido: false });
+    await abrir();
+    await digitar(campoMetragem()!, "5");
+    await abrirJanelaDeSalvar("janela da baixa");
+    expect(textoDialogo()).toContain("Isto muda a baixa de estoque");
+    expect(document.querySelector('[data-testid="aviso-envio-pcp"]')).toBeNull();
+    await clicar(confirmarSalvar()!);
+    await aguardar(() => rpcs("salvar_explosao").length === 1, "salvar_explosao chamado", 3000);
+    expect(rpcs("salvar_explosao")[0].payload).toMatchObject({ _enviar: true, _cad_id: "c1" });
+    expect(rpcs("enviar_explosao_pcp")).toHaveLength(0);
+    await aguardar(() => toastMock.success.mock.calls.length > 0, "toast de sucesso", 3000);
+    expect(toastMock.success.mock.calls[0][0]).toContain("baixa");
+    expect(toastMock.error).not.toHaveBeenCalled();
+    expect(document.querySelector('[data-testid="aviso-envio-pcp"]')).toBeNull();
+    expect(rpcs("avaliar_condicoes_kanban")).toHaveLength(0); // o Salvar nunca confere os campos do card
   });
 });
 
@@ -515,7 +567,7 @@ describe("produto JÁ enviado: o aviso em destaque de quem já passou do corte (
     expect(dialogo()!.querySelector('[data-testid="baixa-blocos"]')).toBeNull();
   });
 
-  it("Reenviar COM mudança ainda não salva (digitou 5): a mesma janela mostra 'de 3 m para 5 m' e o aviso de que o envio também grava; confirmar manda `_enviar: true` com o 5", async () => {
+  it("Reenviar COM mudança ainda não salva (digitou 5): a mesma janela mostra 'de 3 m para 5 m' e o aviso de que o envio também grava; confirmar chama `enviar_explosao_pcp` com o 5", async () => {
     await abrir();
     await digitar(campoMetragem()!, "5");
     await esperar(50);
@@ -525,11 +577,13 @@ describe("produto JÁ enviado: o aviso em destaque de quem já passou do corte (
     expect(t).toContain("Reenviar para PCP — dar baixa de estoque?");
     expect(t).toContain("Mudanças que ainda não foram salvas e que este envio também grava:");
     expect(t).toContain("Linho — de 3 m para 5 m");
-    expect(rpcs("salvar_explosao")).toHaveLength(0);
+    expect(gravacoes()).toHaveLength(0);
     await clicar(confirmarEnvio()!);
-    await aguardar(() => rpcs("salvar_explosao").length === 1, "salvar_explosao do Reenviar", 3000);
-    expect(rpcs("salvar_explosao")[0].payload).toMatchObject({ _enviar: true, _cad_id: "c1" });
-    expect((rpcs("salvar_explosao")[0].payload as any)._variantes).toEqual([{ id: "v1", metragem_enviada: 5, quantidade_folhas: 2 }]);
+    await aguardar(() => rpcs("enviar_explosao_pcp").length === 1, "enviar_explosao_pcp do Reenviar", 3000);
+    expect(rpcs("salvar_explosao")).toHaveLength(0); // o Reenviar usa a porta do BOTÃO, nunca o Salvar
+    expect(rpcs("enviar_explosao_pcp")[0].payload).toMatchObject({ _cad_id: "c1" });
+    expect(rpcs("enviar_explosao_pcp")[0].payload).not.toHaveProperty("_enviar");
+    expect((rpcs("enviar_explosao_pcp")[0].payload as any)._variantes).toEqual([{ id: "v1", metragem_enviada: 5, quantidade_folhas: 2 }]);
   });
 
   it("Reenviar com a leitura da situação FALHADA: a janela também diz que não conseguiu conferir (nunca 'sem aviso' calado), e o Reenviar continua possível", async () => {
@@ -551,7 +605,7 @@ describe("produto JÁ enviado: o aviso em destaque de quem já passou do corte (
     await abrirJanelaDeSalvar("janela");
     expect(textoDialogo()).toContain("Não foi possível conferir se este produto já passou do corte");
     expect(confirmarSalvar()).toBeNull();
-    expect(rpcs("salvar_explosao")).toHaveLength(0);
+    expect(gravacoes()).toHaveLength(0);
   });
 });
 
@@ -655,8 +709,9 @@ describe("'Baixa diferente da metragem': chip e faixa no card", () => {
     await aguardar(() => !!dialogo(), "janela do Reenviar", 3000);
     expect(textoDialogo()).toContain("Reenviar para PCP — dar baixa de estoque?");
     await clicar(confirmarEnvio()!);
-    await aguardar(() => rpcs("salvar_explosao").length === 1, "reenvio", 3000);
-    expect(rpcs("salvar_explosao")[0].payload).toMatchObject({ _enviar: true });
+    await aguardar(() => rpcs("enviar_explosao_pcp").length === 1, "reenvio", 3000);
+    expect(rpcs("salvar_explosao")).toHaveLength(0);
+    expect(rpcs("enviar_explosao_pcp")[0].payload).toMatchObject({ _cad_id: "c1" });
   });
 
   it("o rótulo da cor vem pronto do banco e é impresso como veio; duas cores com o MESMO rótulo (ids diferentes) viram 2 linhas, sem aviso de chave repetida; banco velho (sem id) segue igual", async () => {

@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // [Debugger 64º · NAV-A1 S2] Clique duplo em "Enviar para PCP" / "Reenviar" na janela de confirmação da Explosão: UM envio só por confirmação.
-// Antes: o `onClick` da confirmação chamava `enviarCorte.mutate()` sem trava; o 2º clique (o estado do React ainda não chegou) mandava a MESMA `salvar_explosao`
+// (Deploy E, Task 9: o botão Enviar/Reenviar chama `enviar_explosao_pcp`, não mais `salvar_explosao`; o fake registra o nome real e as contagens abaixo são dela.)
+// Antes: o `onClick` da confirmação chamava `enviarCorte.mutate()` sem trava; o 2º clique (o estado do React ainda não chegou) mandava a MESMA RPC de envio
 // com o `_rev_base` já velho → P0409 → o aviso falso "Alguém salvou esta Explosão agora" (ninguém mais salvou). Agora há uma trava SÍNCRONA (ref) por confirmação,
 // solta quando o envio termina (sucesso ou erro) — conflito de verdade com outra pessoa segue avisando, e dá para confirmar de novo depois.
 // Explosão REAL em happy-dom, Supabase falso e RPC falso (explosao-fake.ts: P0409 quando o `_rev_base` não é o `rev` do cad).
@@ -95,21 +96,23 @@ async function cliqueDuplo(el: HTMLElement) {
 }
 
 describe("[NAV-A1 S2] um envio só por confirmação", () => {
-  it("Enviar: clique duplo na confirmação manda UMA salvar_explosao e nenhum aviso falso de conflito", async () => {
+  it("Enviar: clique duplo na confirmação manda UMA enviar_explosao_pcp (e nenhuma salvar_explosao) e nenhum aviso falso de conflito", async () => {
     await abrir();
     await abrirConfirmacao();
     await cliqueDuplo(confirmar()!);
     await aguardar(() => onEnviado.mock.calls.length > 0, "envio concluído", 3000);
     await esperar(100); // dá tempo de uma 2ª chamada (se houvesse) voltar o P0409
-    expect(rpcs("salvar_explosao")).toHaveLength(1);
-    expect(rpcs("salvar_explosao")[0].payload).toMatchObject({ _enviar: true });
+    expect(rpcs("enviar_explosao_pcp")).toHaveLength(1);
+    expect(rpcs("enviar_explosao_pcp")[0].payload).toMatchObject({ _cad_id: "c1", _rev_base: 1 });
+    expect(rpcs("enviar_explosao_pcp")[0].payload).not.toHaveProperty("_enviar"); // a porta do botão tem 5 argumentos; o `_enviar` é do Salvar
+    expect(rpcs("salvar_explosao")).toHaveLength(0);
     expect(avisosDeConflito()).toHaveLength(0);
     expect(toastMock.error).not.toHaveBeenCalled();
     expect(toastMock.success).toHaveBeenCalledTimes(1);
     expect(onEnviado).toHaveBeenCalledTimes(1);
   });
 
-  it("Reenviar (card já enviado): clique duplo na confirmação também manda UMA só", async () => {
+  it("Reenviar (card já enviado): clique duplo na confirmação também manda UMA só (a mesma porta do 1º envio)", async () => {
     FAKE.linhas.cad[0].enviado_corte = true;
     await abrir();
     await abrirConfirmacao();
@@ -117,7 +120,8 @@ describe("[NAV-A1 S2] um envio só por confirmação", () => {
     await cliqueDuplo(confirmar()!);
     await aguardar(() => onEnviado.mock.calls.length > 0, "reenvio concluído", 3000);
     await esperar(100);
-    expect(rpcs("salvar_explosao")).toHaveLength(1);
+    expect(rpcs("enviar_explosao_pcp")).toHaveLength(1);
+    expect(rpcs("salvar_explosao")).toHaveLength(0); // o reenvio também usa a porta do botão, nunca o Salvar
     expect(avisosDeConflito()).toHaveLength(0);
     expect(onEnviado).toHaveBeenCalledTimes(1);
   });
@@ -127,7 +131,7 @@ describe("[NAV-A1 S2] um envio só por confirmação", () => {
     await abrirConfirmacao();
     await clicar(confirmar()!);
     await aguardar(() => onEnviado.mock.calls.length > 0, "envio concluído", 3000);
-    expect(rpcs("salvar_explosao")).toHaveLength(1);
+    expect(rpcs("enviar_explosao_pcp")).toHaveLength(1);
     expect(toastMock.success).toHaveBeenCalledWith("Enviado para PCP");
     expect(avisosDeConflito()).toHaveLength(0);
   });
@@ -139,31 +143,31 @@ describe("[NAV-A1 S2] um envio só por confirmação", () => {
     await clicar(confirmar()!);
     await aguardar(() => avisosDeConflito().length > 0, "aviso de conflito (P0409 de verdade)", 3000);
     expect(avisosDeConflito()).toHaveLength(1);
-    expect(rpcs("salvar_explosao")).toHaveLength(1);
+    expect(rpcs("enviar_explosao_pcp")).toHaveLength(1);
     expect(onEnviado).not.toHaveBeenCalled();
     // solta a trava no fim do envio que falhou: o Enviar volta e uma nova confirmação manda de novo
     await aguardar(() => enviarBtn().some((b) => !b.disabled), "Enviar liberado depois do conflito", 3000);
     await esperar(50);
     await abrirConfirmacao();
     await clicar(confirmar()!);
-    await aguardar(() => rpcs("salvar_explosao").length === 2, "2ª confirmação mandou de novo", 3000);
+    await aguardar(() => rpcs("enviar_explosao_pcp").length === 2, "2ª confirmação mandou de novo", 3000);
   });
 
   it("erro do servidor no 1º envio: a trava solta e a confirmação seguinte manda de novo (e o 2º clique duplo seguinte também vale 1)", async () => {
     await abrir();
-    CTL.falhas.salvar_explosao = { message: "falha de rede qualquer" };
+    CTL.falhas.enviar_explosao_pcp = { message: "falha de rede qualquer" };
     await abrirConfirmacao();
     await clicar(confirmar()!);
     await aguardar(() => toastMock.error.mock.calls.length > 0, "toast de erro", 3000);
-    expect(rpcs("salvar_explosao")).toHaveLength(1);
-    CTL.falhas.salvar_explosao = null;
+    expect(rpcs("enviar_explosao_pcp")).toHaveLength(1);
+    CTL.falhas.enviar_explosao_pcp = null;
     await aguardar(() => enviarBtn().some((b) => !b.disabled), "Enviar liberado depois do erro", 3000);
     await esperar(50);
     await abrirConfirmacao();
     await cliqueDuplo(confirmar()!);
     await aguardar(() => onEnviado.mock.calls.length > 0, "envio concluído na 2ª confirmação", 3000);
     await esperar(100);
-    expect(rpcs("salvar_explosao")).toHaveLength(2); // 1 que falhou + 1 do clique duplo (não 3)
+    expect(rpcs("enviar_explosao_pcp")).toHaveLength(2); // 1 que falhou + 1 do clique duplo (não 3)
   });
 
   it("erro RÁPIDO + 2º clique com a janela ainda na tela fechando (animação de saída): continua UM envio só e 1 aviso", async () => {
@@ -174,7 +178,7 @@ describe("[NAV-A1 S2] um envio só por confirmação", () => {
     document.head.appendChild(css);
     try {
       await abrir();
-      CTL.falhas.salvar_explosao = { message: "falha de rede qualquer" };
+      CTL.falhas.enviar_explosao_pcp = { message: "falha de rede qualquer" };
       await abrirConfirmacao();
       const botao = confirmar()!;
       // Tudo na MESMA tarefa do React: o 1º clique manda, o erro volta (onError/onSettled rodam) e o 2º clique cai no MESMO botão, que ainda está na tela (animação de saída de ~150 ms
@@ -187,17 +191,17 @@ describe("[NAV-A1 S2] um envio só por confirmação", () => {
         botao.click();
       });
       await esperar(100);
-      expect(rpcs("salvar_explosao")).toHaveLength(1);
+      expect(rpcs("enviar_explosao_pcp")).toHaveLength(1);
       expect(toastMock.error).toHaveBeenCalledTimes(1);
       // termina a animação de saída (some a janela) e a confirmação SEGUINTE (clicar em Enviar de novo) manda de novo
       await act(async () => { dialogo()?.dispatchEvent(Object.assign(new Event("animationend", { bubbles: true }), { animationName: "sai" })); });
       await aguardar(() => !dialogo(), "janela fechada depois da animação", 3000);
-      CTL.falhas.salvar_explosao = null;
+      CTL.falhas.enviar_explosao_pcp = null;
       await aguardar(() => enviarBtn().some((b) => !b.disabled), "Enviar liberado depois do erro", 3000);
       await abrirConfirmacao();
       await clicar(confirmar()!);
       await aguardar(() => onEnviado.mock.calls.length > 0, "envio concluído na nova confirmação", 3000);
-      expect(rpcs("salvar_explosao")).toHaveLength(2);
+      expect(rpcs("enviar_explosao_pcp")).toHaveLength(2);
     } finally {
       css.remove();
     }

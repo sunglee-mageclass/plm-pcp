@@ -2,7 +2,7 @@
 // [camada C4 · F6a + Explosão RPC única] ExplosaoDetail REAL em happy-dom.
 // F6a (MANTIDO): uma carga que falhou nunca vira o estado inteiro gravável — erro + "Tentar de novo", Salvar/Enviar travados
 // e os dois `mutationFn` recusam.
-// RPC única (Onda 2, 05/nov): Salvar e Enviar são UMA chamada `salvar_explosao` (`_enviar` false/true) — uma transação, um
+// RPC única (Onda 2, 05/nov): Salvar e Enviar são UMA chamada (Salvar = `salvar_explosao` com `_enviar:false`; o BOTÃO Enviar/Reenviar, desde o Deploy E/Task 9, = `enviar_explosao_pcp`, 5 argumentos e SEM `_enviar`) — uma transação, um
 // `_rev_base` real. O onSuccess do Salvar re-basa o 3-vias no que foi ENVIADO (e `cadRevRef` no `rev` devolvido), então o eco
 // do refetch é no-op: o autor NÃO recebe mais o aviso falso "atualizada por outra pessoa" (antes fixado como RULING R1).
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -119,7 +119,8 @@ describe("[camada C4 · F6a] Explosão — carga que falhou nunca vira o estado 
       expect(enviarBtn().every((b) => b.disabled)).toBe(true);
       expect(salvarBtn().every((b) => b.disabled)).toBe(true);
       await esperar(100);
-      expect(FAKE.chamadas.some((c) => c.op === "rpc" && /^rpc:salvar_explosao(_|$)|baixar_estoque/.test(c.tabela))).toBe(false);
+      // nenhuma das duas portas de gravação (Salvar e o botão Enviar) nem a baixa solta foi chamada com a carga incompleta
+      expect(FAKE.chamadas.some((c) => c.op === "rpc" && /^rpc:(salvar_explosao|enviar_explosao_pcp)(_|$)|baixar_estoque/.test(c.tabela))).toBe(false);
 
       await clicar(tentar()!);
       await aguardar(() => !!campoMetragem() && !salvarBtn().every((b) => b.disabled), "recuperou e liberou o Salvar", 4000);
@@ -153,7 +154,19 @@ describe("[Explosão RPC única] Salvar/Enviar = UMA chamada; sem aviso falso ao
     expect(onSuccess).toContain('qc.invalidateQueries({ queryKey: ["explosao-cad-tecidos", cadRow?.id] });');
     expect(SRC).toContain("const m = mergeDraft({ base: base as any, draft: draftBlob as any, fresh: fresh as any, touched });");
     // a tela só fala com a RPC única (as 3 estreitas e a baixa solta não são mais chamadas)
-    expect(SRC).toContain('supabase.rpc("salvar_explosao" as any');
+    expect(SRC).toContain('supabase.rpc("salvar_explosao" as any'); // o SALVAR (R5: não muda)
+    expect(SRC).toContain('supabase.rpc("enviar_explosao_pcp" as any'); // o BOTÃO Enviar/Reenviar (Deploy E, Task 9)
+    // cada porta no seu lugar: o corpo do Enviar só chama `enviar_explosao_pcp` (sem `_enviar`) e o do Salvar só `salvar_explosao`
+    const corpoEnviar = SRC.slice(SRC.indexOf("const enviarCorte = useMutation"), SRC.indexOf("const voltarMut = useMutation"));
+    expect(corpoEnviar).toContain('supabase.rpc("enviar_explosao_pcp" as any');
+    expect(corpoEnviar).not.toContain('"salvar_explosao"');
+    const chamadaEnviar = corpoEnviar.slice(corpoEnviar.indexOf('supabase.rpc("enviar_explosao_pcp"'), corpoEnviar.indexOf("if (error) throw error;"));
+    expect(chamadaEnviar).not.toContain("_enviar:"); // a porta do botão tem 5 argumentos, nenhum `_enviar` (o comentário acima da chamada pode citá-lo)
+    expect(chamadaEnviar).toContain("_rev_base: cadRevRef.current");
+    const iSalvar = SRC.indexOf("const salvarMut = useMutation");
+    const corpoSalvar = SRC.slice(iSalvar, SRC.indexOf("if (error) throw error;", iSalvar)); // o `mutationFn` do Salvar, até o fim da chamada
+    expect(corpoSalvar).toContain('supabase.rpc("salvar_explosao" as any');
+    expect(corpoSalvar).not.toContain("enviar_explosao_pcp");
     for (const velha of ["salvar_explosao_metragem", "salvar_explosao_aviamento_separar", "salvar_explosao_etiqueta_enviar"]) {
       expect(SRC, velha).not.toContain(`rpc("${velha}"`);
     }
@@ -179,7 +192,7 @@ describe("[Explosão RPC única] Salvar/Enviar = UMA chamada; sem aviso falso ao
     expect(FAKE.linhas.cad[0].enviado_corte).toBe(false);
   });
 
-  it("Enviar para PCP = UMA chamada salvar_explosao (_enviar:true); sem baixa solta; sem 'Salvo' nem aviso falso", async () => {
+  it("Enviar para PCP = UMA chamada enviar_explosao_pcp (sem `_enviar`, nenhuma salvar_explosao); sem baixa solta; sem 'Salvo' nem aviso falso", async () => {
     await abrir();
     await digitar(campoMetragem()!, "10");
     await clicar(enviarBtn().find((b) => !b.disabled)!);
@@ -188,9 +201,10 @@ describe("[Explosão RPC única] Salvar/Enviar = UMA chamada; sem aviso falso ao
     await clicar(confirmar()!);
     await aguardar(() => toastMock.success.mock.calls.some((c) => c[0] === "Enviado para PCP"), "toast Enviado para PCP");
     await esperar(200);
-    const unica = rpcs("salvar_explosao");
+    const unica = rpcs("enviar_explosao_pcp");
     expect(unica).toHaveLength(1);
-    expect((unica[0].payload as any)._enviar).toBe(true);
+    expect(rpcs("salvar_explosao")).toHaveLength(0); // o botão NUNCA chama o Salvar (o fake grava como `salvar_explosao(…, true)`, mas REGISTRA o nome real)
+    expect(Object.keys(unica[0].payload as object).sort()).toEqual(["_aviamentos", "_cad_id", "_etiquetas", "_rev_base", "_variantes"]); // os 5 argumentos; SEM `_enviar`
     expect((unica[0].payload as any)._variantes).toEqual([expect.objectContaining({ id: "v1", metragem_enviada: 10 })]);
     expect(FAKE.chamadas.filter((c) => c.op === "rpc" && /^rpc:(salvar_explosao_|baixar_estoque)/.test(c.tabela))).toHaveLength(0);
     expect(FAKE.linhas.cad[0].enviado_corte).toBe(true);
