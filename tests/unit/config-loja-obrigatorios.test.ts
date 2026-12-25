@@ -10,7 +10,7 @@ import {
 import { pickKanban } from "@/lib/kanban-auto-config";
 import {
   NAO_EXIGIR, TEXTO_COLUNA_ORFA, TEXTO_COLUNA_REPROVADO, TEXTO_DICA_GRADE, TEXTO_SEM_CAMPOS,
-  agruparLinhas, definirColunaObrig, linhasObrig, normalizarExigeEnvio, normalizarObrigColunas, opcoesColunaObrig, resumirObrigColunas,
+  agruparLinhas, definirColunaObrig, linhasObrig, normalizarExigeEnvio, normalizarObrigColunas, opcoesColunaObrig, resumirObrigColunas, resumirObrigColunasDiferenca,
   type ColunaBoard,
 } from "@/lib/obrigatorios/config-tela";
 import { OBRIG_CAMPOS, OBRIG_NA_COMPRADO } from "@/lib/obrigatorios/catalogo";
@@ -218,13 +218,59 @@ describe("linhasObrig — o que o card do nível 2 mostra por campo", () => {
   });
 });
 
-describe("resumirObrigColunas — banner de conflito e Auditoria", () => {
+describe("resumirObrigColunas — a Auditoria (lista tudo, sem corte)", () => {
   it("diz campo → coluna, por fluxo, curto", () => {
     expect(resumirObrigColunas(VAZIO)).toBe("Próprios: nenhum · Comprados: nenhum");
     expect(resumirObrigColunas({ proprio: { ncm_preenchido: "em_ajuste" }, comprado: { peso_preenchido: "aprovado" } }))
       .toBe("Próprios: NCM → Em ajuste · Comprados: Peso → Aprovado");
-    expect(resumirObrigColunas({ proprio: { ncm_preenchido: "a", peso_preenchido: "b", categoria_definida: "c", estilista_definido: "d" } }, (k) => k.toUpperCase()))
-      .toContain("+1");
+  });
+  it("NÃO corta a lista: o 6º campo trocado muda o texto (antes só os 3 primeiros apareciam e 'de' e 'para' saíam iguais)", () => {
+    const seis = OBRIG_CAMPOS.slice(0, 6).map((c) => c.key);
+    const de = Object.fromEntries(seis.map((k) => [k, "aprovado"]));
+    const para = { ...de, [seis[5]]: "stand_by" };
+    const a = resumirObrigColunas({ proprio: de, comprado: {} });
+    const b = resumirObrigColunas({ proprio: para, comprado: {} });
+    expect(a).not.toBe(b);
+    expect(a).not.toMatch(/\+\d/);
+    for (const k of seis) expect(a).toContain(OBRIG_CAMPOS.find((c) => c.key === k)!.rotulo);
+  });
+});
+
+describe("resumirObrigColunasDiferenca — banner de conflito: SÓ as entradas que diferem entre os 2 lados", () => {
+  const seis = OBRIG_CAMPOS.slice(0, 6).map((c) => c.key);
+  const rot = (k: string) => OBRIG_CAMPOS.find((c) => c.key === k)!.rotulo;
+  const base = Object.fromEntries(seis.map((k) => [k, "aprovado"]));
+
+  it("I-1: trocar o 6º campo configurado dá resumos DIFERENTES nos dois lados (e cada um cita só o campo que mudou)", () => {
+    const meu = { proprio: base, comprado: {} };
+    const dele = { proprio: { ...base, [seis[5]]: "stand_by" }, comprado: {} };
+    const a = resumirObrigColunasDiferenca(meu, dele);
+    const b = resumirObrigColunasDiferenca(dele, meu);
+    expect(a).toBe(`Próprios: ${rot(seis[5])} → Aprovado`);
+    expect(b).toBe(`Próprios: ${rot(seis[5])} → Stand by`);
+    expect(a).not.toBe(b);
+    for (const k of seis.slice(0, 5)) { expect(a).not.toContain(rot(k)); expect(b).not.toContain(rot(k)); } // o que é igual nos 2 lados fica de fora
+  });
+  it("campo que só um lado tem: o outro lado diz 'não exigido'", () => {
+    const meu = { proprio: { ncm_preenchido: "em_ajuste" }, comprado: {} };
+    expect(resumirObrigColunasDiferenca(meu, VAZIO)).toBe("Próprios: NCM → Em ajuste");
+    expect(resumirObrigColunasDiferenca(VAZIO, meu)).toBe("Próprios: NCM → não exigido");
+  });
+  it("só entram os fluxos que diferem; usa o rótulo do quadro quando dado; lista todas as diferenças (sem '+N')", () => {
+    const meu = { proprio: base, comprado: { peso_preenchido: "aprovado" } };
+    const dele = { proprio: base, comprado: { peso_preenchido: "em_modelagem" } };
+    expect(resumirObrigColunasDiferenca(meu, dele, (k) => k.toUpperCase())).toBe("Comprados: Peso → APROVADO");
+    const muitas = Object.fromEntries(OBRIG_CAMPOS.slice(0, 10).map((c) => [c.key, "aprovado"]));
+    const r = resumirObrigColunasDiferenca({ proprio: muitas, comprado: {} }, VAZIO)!;
+    expect(r).not.toMatch(/\+\d/);
+    expect(r.split(" → ")).toHaveLength(11); // 10 campos, nenhum cortado
+  });
+  it("sem diferença de verdade (só a ordem das chaves, ou chave que não é do catálogo): `undefined` — o banner cai no resumo genérico", () => {
+    const a = { proprio: { ncm_preenchido: "a", peso_preenchido: "b" }, comprado: {} };
+    const b = { proprio: { peso_preenchido: "b", ncm_preenchido: "a" }, comprado: {} };
+    expect(resumirObrigColunasDiferenca(a, b)).toBeUndefined();
+    expect(resumirObrigColunasDiferenca(a, { ...b, proprio: { ...b.proprio, inventado: "x" } })).toBeUndefined();
+    expect(resumirObrigColunasDiferenca(null, undefined)).toBeUndefined();
   });
 });
 

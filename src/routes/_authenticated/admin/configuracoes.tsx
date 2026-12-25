@@ -41,7 +41,7 @@ import { InsumosPadraoCard } from "@/components/configuracoes/InsumosPadraoCard"
 import { LossPadraoCard } from "@/components/configuracoes/LossPadraoCard";
 import { descricaoLossPadrao, lossPadraoDoServidor } from "@/lib/loss-padrao";
 import {
-  definirColunaObrig, humanizarColuna, normalizarExigeEnvio, normalizarObrigColunas, resumirObrigColunas, type ObrigColunasMapa,
+  definirColunaObrig, humanizarColuna, normalizarExigeEnvio, normalizarObrigColunas, resumirObrigColunas, resumirObrigColunasDiferenca, type ObrigColunasMapa,
 } from "@/lib/obrigatorios/config-tela";
 import { CamposObrigatoriosCard } from "@/components/admin/CamposObrigatoriosCard";
 import { CamposObrigatoriosSuperAdminCard } from "@/components/admin/CamposObrigatoriosSuperAdminCard";
@@ -1230,8 +1230,14 @@ function ConfiguracoesLojaPage() {
   // com o mesmo caminho (o valor chega por identidade, é o mesmo objeto de `c.meu` ou de `c.dele`). Sem coluna diferente (só a ordem mudou): `undefined` = resumo genérico.
   const resumirConflito = (p: string, v: unknown): string | undefined => {
     if (p === "loss_padrao") return descricaoLossPadrao(lossPadraoDoServidor(v));
-    // Campos obrigatórios (Deploy E, Task 8): sem isto o banner diria só "[2 campos]" nos dois lados.
-    if (p === "obrig_colunas") return resumirObrigColunas(v, (k) => rotulosDoQuadro.get(k) ?? humanizarColuna(k));
+    // Campos obrigatórios (Deploy E, Task 8): sem isto o banner diria só "[2 campos]" nos dois lados. Como no "pode ir para": só as entradas que DIFEREM entre meu e novo (resumo cortado
+    // por quantidade mostrava "meu X · novo X" quando o campo trocado era o 4º em diante, e o "manter meu" sobrescrevia o colega sem ninguém ver). Sem diferença de verdade: o resumo inteiro.
+    if (p === "obrig_colunas") {
+      const rotuloObrig = (k: string) => rotulosDoQuadro.get(k) ?? humanizarColuna(k);
+      const c = conflitosPendentes.find((x) => x.path === p);
+      const outro = c ? (v === c.meu ? c.dele : c.meu) : undefined;
+      return (c ? resumirObrigColunasDiferenca(v, outro, rotuloObrig) : undefined) ?? resumirObrigColunas(v, rotuloObrig);
+    }
     if (p === "obrig_exige_envio") return v === false ? "desligado" : "ligado";
     if (p === "kanban_transicoes" || p === "revenda_kanban_transicoes") {
       const c = conflitosPendentes.find((x) => x.path === p);

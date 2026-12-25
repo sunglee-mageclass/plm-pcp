@@ -138,16 +138,42 @@ export function humanizarColuna(key: string): string {
   return t === "" ? key : t.charAt(0).toUpperCase() + t.slice(1);
 }
 
-const MAX_NO_RESUMO = 3;
-
-/** Resumo curto do mapa para o banner de conflito e a Auditoria: "Próprios: NCM → Em ajuste · Comprados: nenhum". `rotuloColuna` troca a chave pelo rótulo do quadro (se souber). */
+/**
+ * Resumo do mapa para a Auditoria: "Próprios: NCM → Em ajuste · Comprados: nenhum". LISTA TODOS os campos (no máximo os 39 do catálogo, por fluxo): um corte
+ * faria o "de" e o "para" de uma gravação saírem iguais quando só o 4º campo em diante mudou. `rotuloColuna` troca a chave pelo rótulo do quadro (se souber).
+ */
 export function resumirObrigColunas(v: unknown, rotuloColuna: (key: string) => string = humanizarColuna): string {
   const m = normalizarObrigColunas(v);
   const parte = (titulo: string, nivel: Record<string, string>) => {
     const ks = Object.keys(nivel);
     if (ks.length === 0) return `${titulo}: nenhum`;
-    const itens = ks.slice(0, MAX_NO_RESUMO).map((k) => `${OBRIG_ROTULO.get(k) ?? k} → ${rotuloColuna(nivel[k])}`);
-    return `${titulo}: ${itens.join(", ")}${ks.length > MAX_NO_RESUMO ? ` +${ks.length - MAX_NO_RESUMO}` : ""}`;
+    return `${titulo}: ${ks.map((k) => `${OBRIG_ROTULO.get(k) ?? k} → ${rotuloColuna(nivel[k])}`).join(", ")}`;
   };
   return `${parte("Próprios", m.proprio)} · ${parte("Comprados", m.comprado)}`;
+}
+
+/** O texto do campo que um dos lados não tem (o outro lado tem coluna escolhida): "NCM → não exigido". */
+export const TEXTO_NAO_EXIGIDO = "não exigido";
+
+/**
+ * Resumo de UM lado do conflito do mapa (banner "meu … · novo …"), SÓ nas entradas que DIFEREM entre os 2 lados — o mesmo critério do "pode ir para": o que é igual nos
+ * dois lados não entra, então "meu" e "novo" nunca saem com o mesmo texto quando há diferença (um corte por quantidade esconderia justamente o campo que mudou e o "manter meu"
+ * sobrescreveria o colega sem ninguém ver). Só entram os fluxos que diferem; o campo que o lado não tem diz "não exigido". Sem corte. `undefined` = nenhuma entrada diferente
+ * (só a ordem das chaves, ou chave fora do catálogo): o banner cai no resumo genérico. `lado` e `outroLado` são os valores crus (qualquer um pode ser `meu` ou `dele`).
+ */
+export function resumirObrigColunasDiferenca(lado: unknown, outroLado: unknown, rotuloColuna: (key: string) => string = humanizarColuna): string | undefined {
+  const a = normalizarObrigColunas(lado);
+  const b = normalizarObrigColunas(outroLado);
+  const parte = (titulo: string, meu: Record<string, string>, dele: Record<string, string>) => {
+    const itens: string[] = [];
+    for (const c of OBRIG_CAMPOS) {
+      const x = Object.hasOwn(meu, c.key) ? meu[c.key] : undefined;
+      const y = Object.hasOwn(dele, c.key) ? dele[c.key] : undefined;
+      if (x === y) continue;
+      itens.push(`${c.rotulo} → ${x === undefined ? TEXTO_NAO_EXIGIDO : rotuloColuna(x)}`);
+    }
+    return itens.length === 0 ? null : `${titulo}: ${itens.join(", ")}`;
+  };
+  const partes = [parte("Próprios", a.proprio, b.proprio), parte("Comprados", a.comprado, b.comprado)].filter((p): p is string => p !== null);
+  return partes.length === 0 ? undefined : partes.join(" · ");
 }

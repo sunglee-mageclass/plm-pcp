@@ -52,8 +52,8 @@ function SeletorColuna({
           {fora && <SelectItem value={gravada} disabled>{sel.estado === "reprovado" ? "Reprovado (não permitido)" : "Coluna que não existe mais"}</SelectItem>}
         </SelectContent>
       </Select>
-      {sel.estado === "reprovado" && <p className={AVISO}>{TEXTO_COLUNA_REPROVADO}</p>}
-      {sel.estado === "orfa" && <p className={AVISO}>{TEXTO_COLUNA_ORFA}</p>}
+      {sel.estado === "reprovado" && <p role="status" className={AVISO}>{TEXTO_COLUNA_REPROVADO}</p>}
+      {sel.estado === "orfa" && <p role="status" className={AVISO}>{TEXTO_COLUNA_ORFA}</p>}
     </div>
   );
 }
@@ -163,7 +163,7 @@ export function CamposObrigatoriosCard({
             <div className="space-y-2 text-sm">
               <p className="text-destructive font-medium">Não foi possível carregar os campos liberados para esta loja.</p>
               <Button type="button" variant="outline" size="sm" onClick={onTentarDeNovo} disabled={tentando}>
-                Tentar de novo
+                {tentando ? "Tentando…" : "Tentar de novo"}
               </Button>
             </div>
           )}

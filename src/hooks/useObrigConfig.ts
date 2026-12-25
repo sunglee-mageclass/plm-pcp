@@ -32,7 +32,7 @@ export type EstadoObrigPermitidos = {
   /** `undefined` = ainda não sei (carregando ou erro). Nunca use `?? []` para decidir "vazio". */
   permitidos: string[] | undefined;
   pronto: boolean;
-  /** A leitura falhou e não há valor anterior. */
+  /** A leitura falhou e não há valor anterior (continua `true` enquanto o "Tentar de novo" refaz a leitura). */
   erro: boolean;
   tentando: boolean;
   tentarDeNovo: () => void;
@@ -48,7 +48,9 @@ export function useObrigPermitidos(tenantId: string | null): EstadoObrigPermitid
   return {
     permitidos: q.data,
     pronto: q.data !== undefined,
-    erro: q.isError && q.data === undefined,
+    // `errorUpdateCount > 0` (e não `isError`): durante o "Tentar de novo" de uma 1ª carga que falhou o RQ devolve o status a "pending", e o aviso sumiria para "Carregando…" no meio
+    // da nova tentativa (mesma regra de `useTenantModules`/`useActiveTenant`). Com dado guardado (falha de refetch) nunca é `erro`.
+    erro: q.data === undefined && q.errorUpdateCount > 0,
     tentando: q.isFetching,
     tentarDeNovo: () => void q.refetch(),
   };

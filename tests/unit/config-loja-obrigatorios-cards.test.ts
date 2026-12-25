@@ -19,8 +19,10 @@ const rpc = vi.fn();
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc: (...a: unknown[]) => rpc(...a) } }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() } }));
 
+import { toast } from "sonner";
 import { CamposObrigatoriosSuperAdminCard } from "@/components/admin/CamposObrigatoriosSuperAdminCard";
 import { CamposObrigatoriosCard } from "@/components/admin/CamposObrigatoriosCard";
+import { TEXTO_OBRIG_SO_SUPER_ADMIN } from "@/lib/erro-mensagem";
 import { OBRIG_CAMPOS } from "@/lib/obrigatorios/catalogo";
 import { TEXTO_COLUNA_ORFA, TEXTO_COLUNA_REPROVADO, TEXTO_DICA_GRADE, type ColunaBoard } from "@/lib/obrigatorios/config-tela";
 
@@ -29,6 +31,8 @@ let raiz: Root | null = null;
 let el: HTMLDivElement;
 beforeEach(() => {
   rpc.mockReset();
+  vi.mocked(toast.error).mockReset(); // sem isto uma chamada de um teste anterior faria a asserção do toast passar sem prova
+  vi.mocked(toast.success).mockReset();
   act(() => { raiz?.unmount(); });
   raiz = null;
   document.body.replaceChildren();
@@ -107,12 +111,13 @@ describe("CamposObrigatoriosSuperAdminCard (nível 1)", () => {
 
   it("a RPC recusou: o rascunho continua (nada se perde) e o aviso sai pela mensagem do sistema", async () => {
     rpc.mockResolvedValue({ data: null, error: { code: "42501", message: "obrigatorios_so_super_admin" } });
-    const { toast } = await import("sonner");
     montar(nivel1());
     clicar(el.querySelector("#obrig-perm-peso_preenchido")!);
     clicar(botao("Salvar lista")!);
     await esperar();
-    expect(toast.error).toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledTimes(1);
+    expect(toast.error).toHaveBeenCalledWith(TEXTO_OBRIG_SO_SUPER_ADMIN); // o TEXTO do sistema (não o código cru do banco)
+    expect(toast.success).not.toHaveBeenCalled();
     expect(texto()).toContain("alterações não salvas");
   });
 
@@ -127,6 +132,13 @@ describe("CamposObrigatoriosSuperAdminCard (nível 1)", () => {
     expect(texto()).toContain("Não foi possível carregar a lista desta loja.");
     clicar(botao("Tentar de novo")!);
     expect(onTentarDeNovo).toHaveBeenCalledTimes(1);
+  });
+
+  it("refazendo a leitura: o aviso FICA e o botão diz 'Tentando…' (desabilitado)", () => {
+    montar(nivel1({ permitidos: undefined, erro: true, tentando: true }));
+    expect(texto()).toContain("Não foi possível carregar a lista desta loja.");
+    expect(botao("Tentando…")!.disabled).toBe(true);
+    expect(botao("Tentar de novo")).toBeUndefined();
   });
 
   it("trocar de loja com marcações não salvas NÃO leva o rascunho para a outra loja", () => {
@@ -186,6 +198,14 @@ describe("CamposObrigatoriosCard (nível 2)", () => {
     expect(p.onTentarDeNovo).toHaveBeenCalledTimes(1);
   });
 
+  it("refazendo a leitura: o aviso FICA e o botão diz 'Tentando…' (desabilitado)", () => {
+    nivel2({ permitidos: undefined, erro: true, tentando: true });
+    expect(texto()).toContain("Não foi possível carregar os campos liberados para esta loja.");
+    expect(botao("Tentando…")!.disabled).toBe(true);
+    expect(botao("Tentar de novo")).toBeUndefined();
+    expect(texto()).not.toContain("Carregando…");
+  });
+
   it("campo que não vale para o comprado (`OBRIG_NA_COMPRADO`) mostra 'não se aplica', sem seletor", () => {
     nivel2();
     const molde = el.querySelector('[data-campo="molde_preenchido"]')!;
@@ -210,6 +230,7 @@ describe("CamposObrigatoriosCard (nível 2)", () => {
     nivel2({ colunas: { proprio: { ncm_preenchido: "coluna_apagada" }, comprado: {} } });
     expect(texto()).toContain(TEXTO_COLUNA_ORFA);
     expect(gatilho("NCM: a partir de").textContent).toContain("Coluna que não existe mais");
+    expect(Array.from(el.querySelectorAll('[role="status"]')).map((x) => x.textContent)).toEqual([TEXTO_COLUNA_ORFA]); // o leitor de tela anuncia o aviso
   });
 
   it("Reprovado gravado por fora: aviso próprio (e só ele), sem a opção disponível para escolher", () => {
@@ -217,6 +238,7 @@ describe("CamposObrigatoriosCard (nível 2)", () => {
     expect(texto()).toContain(TEXTO_COLUNA_REPROVADO);
     expect(texto()).not.toContain(TEXTO_COLUNA_ORFA);
     expect(gatilho("NCM: a partir de").textContent).toContain("Reprovado (não permitido)");
+    expect(Array.from(el.querySelectorAll('[role="status"]')).map((x) => x.textContent)).toEqual([TEXTO_COLUNA_REPROVADO]);
   });
 
   it("os 2 blocos levam o anel de presença/conflito da página (`cfg:obrig_colunas` e `cfg:obrig_exige_envio`) e as classes do anel", () => {
@@ -286,6 +308,10 @@ describe("Config da Loja — ligação dos 2 cards (gate de fonte)", () => {
     expect(pagina).toContain('anelConflito("cfg:obrig_exige_envio")');
     expect(pagina).toContain('obrig_colunas: "cfg:obrig_colunas"');
     expect(pagina).toContain('obrig_exige_envio: "cfg:obrig_exige_envio"');
+  });
+  it("I-1: o banner de conflito do mapa resume SÓ as entradas que diferem (e acha o outro lado no conflito com o mesmo caminho)", () => {
+    expect(pagina).toContain("resumirObrigColunasDiferenca(v, outro, rotuloObrig)");
+    expect(pagina).toMatch(/const c = conflitosPendentes\.find\(\(x\) => x\.path === p\);\s*const outro = c \? \(v === c\.meu \? c\.dele : c\.meu\) : undefined;/);
   });
   it("a leitura do nível 1 é antes dos retornos antecipados da página (regra dos hooks)", () => {
     expect(pagina.indexOf("useObrigPermitidos(data?.tenantId")).toBeGreaterThan(0);

@@ -109,7 +109,7 @@ export function CamposObrigatoriosSuperAdminCard({
           <div className="space-y-2 text-sm">
             <p className="text-destructive font-medium">Não foi possível carregar a lista desta loja.</p>
             <Button type="button" variant="outline" size="sm" onClick={onTentarDeNovo} disabled={tentando}>
-              Tentar de novo
+              {tentando ? "Tentando…" : "Tentar de novo"}
             </Button>
           </div>
         )}
