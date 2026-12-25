@@ -1650,3 +1650,27 @@ export function mensagemEntradaOc(code: string, msg: string): string | null {
   if (code === "P0001" && msg.startsWith(PREFIXO_ENTRADA_COLECAO_INVALIDA)) return TEXTO_ENTRADA_COLECAO_INVALIDA;
   return null;
 }
+
+// Produto Acabado: Salvar com o PREÇO na mesma transação (`salvar_produto_acabado_com_preco`, 20261231999000; Deploy E, Task 10A). A função é tudo-ou-nada: qualquer recusa dela quer dizer que NADA foi salvo
+// (nem o preço, nem o produto). As recusas ASCII dela viram texto PT próprio do Produto Acabado, SEM passar por `mensagemPrecoComprado` (que levaria todo `preco_invalido:` ao texto do card comprado, "formato que o
+// servidor não reconhece"). Quem chama (o Sheet do Produto Acabado) só usa esta função quando a chamada levou `_preco`, e relança o texto como `RecusaEsperadaError`; o texto do card comprado não muda.
+export const TEXTO_PA_PRECO_FORMATO_INVALIDO = "O preço deste produto não pôde ser enviado junto com o produto. Recarregue a página e tente de novo. Nada foi salvo.";
+export const TEXTO_PA_PRECO_PRODUTO_NOVO = "O preço só pode ser salvo em um produto que já existe: salve o produto primeiro e depois digite o preço. Nada foi salvo.";
+export const TEXTO_PA_PRECO_FECHADO = "O preço deste produto está fechado — reabra o preço (em Preço e Custos) para alterá-lo. Nada foi salvo.";
+export const TEXTO_PA_PRODUTO_NAO_ENCONTRADO = "Este produto não foi encontrado nesta loja (outra pessoa pode tê-lo excluído, ou a loja ativa é outra). Recarregue a tela. Nada foi salvo.";
+export const TEXTO_PA_SALVO_POR_OUTRA_PESSOA = "Outra pessoa salvou este produto agora há pouco. A tela foi atualizada — confira suas alterações e salve de novo. Nada foi salvo.";
+export const TEXTO_PA_SALVO_AO_MESMO_TEMPO = "Outra pessoa estava salvando este produto (ou o card dele) ao mesmo tempo. Tente de novo. Nada foi salvo.";
+/**
+ * O texto PT de uma recusa de `salvar_produto_acabado_com_preco`, ou `null` (o erro segue o `mensagemErro` de sempre: login, módulo desligado, permissão, trava da Integração, lacrado, campos obrigatórios).
+ * O P0409 tem texto aqui, mas o Sheet NÃO o converte: ele tem aviso próprio e junta o rascunho com o que a outra pessoa salvou, e o lote conta esse erro pelo `code`.
+ */
+export function mensagemSalvarProdutoAcabadoComPreco(e: unknown): string | null {
+  const code = getCode(e);
+  const msg = getMessage(e);
+  if (code === "P0001" && msg.startsWith("preco_invalido:")) return /^preco_invalido:\s*produto novo/.test(msg) ? TEXTO_PA_PRECO_PRODUTO_NOVO : TEXTO_PA_PRECO_FORMATO_INVALIDO;
+  if (code === "42501" && /^preco_fechado\b/.test(msg)) return TEXTO_PA_PRECO_FECHADO;
+  if (code === "P0002" && /^nao_encontrado:\s*produto\b/.test(msg)) return TEXTO_PA_PRODUTO_NAO_ENCONTRADO;
+  if (code === "P0409" && msg.startsWith("conflito_versao")) return TEXTO_PA_SALVO_POR_OUTRA_PESSOA;
+  if (code === "40P01") return TEXTO_PA_SALVO_AO_MESMO_TEMPO;
+  return null;
+}
