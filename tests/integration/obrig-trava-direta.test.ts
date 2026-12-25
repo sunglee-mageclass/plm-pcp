@@ -1066,6 +1066,36 @@ describe.skipIf(!RODA)("obrig-trava-direta — R8: o card que volta ao kanban é
     });
   });
 
+  it("fura_lancar_mover_direto_e_deslancar_recusa: com o deslançar livre (D5), o card LANÇADO não é isento: mover a coluna direto além do teto (e ligar a Ordem ou sair do Reprovado, os 3 eventos) recusa MESMO lançado; deslançar depois devolve o card onde ele estava, dentro do teto", async () => {
+    await withTx(async (c) => {
+      await montar(c);
+      await ligaCriacao(c);
+      const lancar = (id: string) => comoServidor(c, "UPDATE public.modelos SET lancado = true WHERE id = $1", [id]);
+      // o caminho do furo: lançar → mover direto além do teto → lancar_modelo(false). O 2º passo era isento (card lançado) e o 3º deixou de ser julgado: agora o 2º recusa
+      const x = await criarCard(c, { autor: null, status: sc });
+      await lancar(x);
+      await expect(mover(c, x, se)).rejects.toMatchObject(recusaMsg(msgMover(x)));
+      expect(await statusDe(c, x)).toBe(sc);
+      await desfazerLancamento(c, x);
+      expect(await campo(c, x, "lancado")).toBe(false);
+      expect(await statusDe(c, x), "o card deslançado volta onde estava: dentro do teto").toBe(sc);
+      // voltar uma coluna e mover até o teto seguem livres no card lançado (só passar do teto recusa)
+      const y = await criarCard(c, { autor: null, status: sc });
+      await lancar(y);
+      await mover(c, y, sb);
+      expect(await statusDe(c, y)).toBe(sb);
+      // os 3 eventos de posição também valem com o card lançado (legado: já além do teto e com o NCM vazio)
+      const o = await criarCard(c, { autor: null, status: se, ordemEnviada: false });
+      await lancar(o);
+      await expect(ligarOrdem(c, o)).rejects.toMatchObject(recusaMsg(msgMover(o)));
+      expect(await campo(c, o, "ordem_criacao_enviada")).toBe(false);
+      const r = await criarCard(c, { autor: null, status: se, campos: { status_planejamento: "reprovado" } });
+      await lancar(r);
+      await expect(desreprovar(c, r)).rejects.toMatchObject(recusaMsg(msgMover(r)));
+      expect(await planejamentoDe(c, r)).toBe("reprovado");
+    });
+  });
+
   for (const sentido of ["interno_para_revenda", "revenda_para_interno"] as const) {
     const [de, para] = sentido === "interno_para_revenda" ? (["interno", "revenda"] as const) : (["revenda", "interno"] as const);
     const falta = sentido === "interno_para_revenda" ? "fornecedor_definido" : "aviamento_definido";

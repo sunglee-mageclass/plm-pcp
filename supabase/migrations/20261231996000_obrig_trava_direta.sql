@@ -11,7 +11,7 @@
 --        origem do proprio lado (a exclusao do preco do card comprado vale por retrato). Descarta linha sem unidade e linha cuja unica unidade e col:preco_venda (a lista do Planejamento grava preco direto: C12).
 --        Posicao = a coluna da linha ANTIGA (produto: a do card); sem Ordem de Criacao ou com Reprovado no Planejamento = sem posicao. A origem NOVA escolhe card proprio ou comprado (o Editar em massa troca a origem).
 --        Todas as linhas num avaliador so por loja; _obrig_veredito(..., false): sem a regra 3 (R2); uma recusa 'obrigatorios_faltando' com todos os cards.
---      MOVER (so modelos): linha nao lancada cuja coluna mudou (com ou sem Ordem: I-2) e linha INSERIDA ja com coluna: limite = _obrig_limite_puro com o status ANTIGO (card novo = "sem coluna" = 1a coluna, isto e, a coluna
+--      MOVER (so modelos): linha cuja coluna mudou, LANCADA OU NAO (com ou sem Ordem: I-2; a isencao do card lancado foi fechada, ver o item 2b) e linha INSERIDA ja com coluna: limite = _obrig_limite_puro com o status ANTIGO (card novo = "sem coluna" = 1a coluna, isto e, a coluna
 --        GRAVADA e julgada como ENTRADA no fluxo); destino fora do limite = recusa unica 'obrigatorios_faltando_mover'. Voltar, Reprovado e destino fora do fluxo seguem livres. Este bloco NAO julga a troca de origem nem
 --        a volta ao kanban (Ordem ligada, saida do Reprovado): o dono desses 3 eventos e o gatilho de POSICAO (item 2b), o mesmo julgamento de entrada em qualquer papel do banco. Desfazer o lancamento NAO e julgado por ninguem (item 2b).
 --      CRIAR JA ENVIADO (so modelos, linha INSERIDA com enviado_cad = true): recusa 'obrig_criar_enviado: <id>,<id>' (ate 40; depois ';+<n>'), com ou sem obrigatorio vazio: no INSERT a guarda do envio nao roda.
@@ -32,6 +32,10 @@
 --        (fn_rebaixa_lancado_cq, lancar_modelo com _send=false), que a D5 deixa livres. Foi julgado na versao anterior desta migration (4 eventos) e saiu a pedido da revisao. O card que volta assim ao kanban alem do teto e com o campo vazio
 --        fica como esta; quem o segura dali em diante e o D9 (nao anda para a frente) e o D8 (o Salvar de outro campo recusa). O gatilho de COMANDO nao o anota; o filtro grosso (WHEN) do gatilho adiado ainda cita a coluna lancado (nao foi
 --        mudado de proposito: a linha adiada de um deslancar le a marca vazia e sai na 1a instrucao, sem julgar nada).
+--      ISENCAO DO CARD LANCADO FECHADA (revisao de seguranca, 25/dez): o MOVER pulava a linha lancada; com o deslancar livre, "lancar -> mover direto alem do teto -> lancar_modelo com _send=false" levava o card ao kanban alem do teto e vazio.
+--        Agora o conferente julga a linha lancada como qualquer outra: o MOVER e, pelo gatilho de posicao, os 3 eventos (Ordem, Reprovado, origem) valem tambem com o card lancado. Continuam livres: o motor (app.kanban_sistema) e as funcoes DEFINER
+--        de CQ, Corte e Lancamentos (rodam como dono, nao passam pelo gatilho direto; nenhuma grava a coluna do kanban, a Ordem, o status do Planejamento nem a origem). Conferido: nenhuma tela legitima grava a coluna de card lancado (a Ficha so
+--        mostra a etapa para card enviado e nao lancado). Residuo aceito: o card que JA esta alem do teto e vazio (legado) continua assim ate alguem tocar num dos 3 eventos ou mover a coluna.
 --      FICA LIVRE, de proposito: o motor do kanban e kanban_restaurar (so mudam a coluna; saem pela marca app.kanban_sistema), kanban_mover (Task 6B), voltar uma coluna, voltar_modelo_desenvolvimento e desfazer o lancamento (nao sao nenhum dos 3 eventos).
 --      JULGA O ESTADO FINAL, NO COMMIT (nao no UPDATE): a mesma funcao serve a 2 gatilhos. (a) trg_zz_obrig_zz_posicao (AFTER UPDATE, de COMANDO, com tabela de transicao): so ANOTA, na marca da transacao app.obrig_posicao, os cards que
 --      tiveram um dos 3 eventos (sai na 1a linha se app.kanban_sistema esta ligada; nao julga nada). (b) trg_zz_obrig_zz_posicao_fim (gatilho de RESTRICAO, DEFERRABLE INITIALLY DEFERRED, por linha, WHEN so quando uma das 4 colunas mudou): no
@@ -77,7 +81,7 @@
 --   995700 (as colunas do marcador so saem sem consumidor) e da 995000 e da 994000 (as funcoes que ele cita).
 -- Aplicar fora de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>. NUNCA \i dentro de BEGIN...ROLLBACK (o COMMIT vaza).
 -- ============================== ACCEPTED-MD5 (guarda; pg_get_functiondef de cada funcao) ==============================
---   public._obrig_conferir_direto(text,jsonb,jsonb)    DEPOIS d5003b9077d88dbf9871abc791aaa2a4   NEUTRO e3e09eb938c96f1d4702be0f8c05990b
+--   public._obrig_conferir_direto(text,jsonb,jsonb)    DEPOIS 4d80878f098b46330eff2659cfde1a2d   NEUTRO e3e09eb938c96f1d4702be0f8c05990b
 --   public.fn_obrig_trava_direta()                     DEPOIS da8d3d4ba0bc9201e28715b818fc95f9   NEUTRO 7f653ee2a85d9e0c5194b0a925c3259d
 --   public.fn_obrig_ganha_posicao()                    DEPOIS 266a669a759efe3d8820d518afaefff1   NEUTRO cd3d3bcfcde1f6efeceb4df5318d43d3
 --   public.criar_card_simulacao(uuid,uuid,text,uuid,uuid,uuid,jsonb,jsonb)
@@ -112,7 +116,7 @@ BEGIN
     RAISE EXCEPTION 'obrig996_fn: ja existe funcao com o nome de uma das 3 e com OUTRA assinatura - confira antes de aplicar' USING ERRCODE = 'P0001';
   END IF;
   FOR r IN SELECT x.sig, x.depois, x.neutro FROM (VALUES
-      ('public._obrig_conferir_direto(text,jsonb,jsonb)', 'd5003b9077d88dbf9871abc791aaa2a4', 'e3e09eb938c96f1d4702be0f8c05990b'),
+      ('public._obrig_conferir_direto(text,jsonb,jsonb)', '4d80878f098b46330eff2659cfde1a2d', 'e3e09eb938c96f1d4702be0f8c05990b'),
       ('public.fn_obrig_trava_direta()', 'da8d3d4ba0bc9201e28715b818fc95f9', '7f653ee2a85d9e0c5194b0a925c3259d'),
       ('public.fn_obrig_ganha_posicao()', '266a669a759efe3d8820d518afaefff1', 'cd3d3bcfcde1f6efeceb4df5318d43d3')
     ) AS x(sig, depois, neutro) LOOP
@@ -280,10 +284,9 @@ BEGIN
           v_env := v_env || r.id;
         END IF;
       END IF;
-      -- MOVER: card nao lancado que mudou de coluna (com ou sem Ordem) ou nasceu ja com coluna; o ANTES de um card novo e "sem coluna" (1a coluna): a coluna gravada e julgada como entrada no fluxo da origem da linha,
+      -- MOVER: card (lancado ou nao: a isencao foi fechada, senao mover o card lancado e deslancar depois o levaria alem do teto) que mudou de coluna (com ou sem Ordem) ou nasceu ja com coluna; o ANTES de um card novo e "sem coluna" (1a coluna): a coluna gravada e julgada como entrada no fluxo da origem da linha,
       -- haja ou nao Ordem de Criacao e qualquer que seja o status do Planejamento. A troca de origem e a volta ao kanban (Ordem ligada, saida do Reprovado) NAO passam por aqui: sao do gatilho de posicao; desfazer o lancamento nao e julgado (D5)
-      IF NOT coalesce((r.jn ->> 'lancado')::boolean, false)
-         AND public._kanban_norm(r.jn ->> 'status_desenvolvimento') <> ''
+      IF public._kanban_norm(r.jn ->> 'status_desenvolvimento') <> ''
          AND (r.ja IS NULL OR public._kanban_norm(r.ja ->> 'status_desenvolvimento') IS DISTINCT FROM public._kanban_norm(r.jn ->> 'status_desenvolvimento')) THEN
         v_key := r.t::text || ':' || v_comp::text;
         IF NOT v_cache ? v_key THEN
@@ -646,7 +649,7 @@ DECLARE
   v text;
 BEGIN
   FOR r IN SELECT x.sig, x.depois FROM (VALUES
-      ('public._obrig_conferir_direto(text,jsonb,jsonb)', 'd5003b9077d88dbf9871abc791aaa2a4'),
+      ('public._obrig_conferir_direto(text,jsonb,jsonb)', '4d80878f098b46330eff2659cfde1a2d'),
       ('public.fn_obrig_trava_direta()', 'da8d3d4ba0bc9201e28715b818fc95f9'),
       ('public.fn_obrig_ganha_posicao()', '266a669a759efe3d8820d518afaefff1'),
       ('public.criar_card_simulacao(uuid,uuid,text,uuid,uuid,uuid,jsonb,jsonb)', 'b2a61fa8860634ff59376ce78323a3c4')

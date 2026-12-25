@@ -2,7 +2,7 @@
 -- criar_card_simulacao volta ao texto de antes da 996000. Os 9 gatilhos FICAM, inertes (o _down_drop os apaga, em horario calmo). Nada de valor gravado e perdido: a trava so recusa, nunca grava.
 -- Recusa (P0001 obrig996_down, NADA muda) se alguma das 3 funcoes esta com texto que nao e o da 996000 nem o neutro/anterior (outra mudanca por cima). 2x = no-op (idempotente).
 -- ============================== ACCEPTED-MD5 ==============================
---   public._obrig_conferir_direto(text,jsonb,jsonb)    DEPOIS d5003b9077d88dbf9871abc791aaa2a4   NEUTRO e3e09eb938c96f1d4702be0f8c05990b
+--   public._obrig_conferir_direto(text,jsonb,jsonb)    DEPOIS 4d80878f098b46330eff2659cfde1a2d   NEUTRO e3e09eb938c96f1d4702be0f8c05990b
 --   public.fn_obrig_trava_direta()                     DEPOIS da8d3d4ba0bc9201e28715b818fc95f9   NEUTRO 7f653ee2a85d9e0c5194b0a925c3259d
 --   public.fn_obrig_ganha_posicao()                    DEPOIS 266a669a759efe3d8820d518afaefff1   NEUTRO cd3d3bcfcde1f6efeceb4df5318d43d3
 --   public.criar_card_simulacao(...)                   DEPOIS b2a61fa8860634ff59376ce78323a3c4   ANTES 05334a66c8736637e40f036f14da1dc6
@@ -18,7 +18,7 @@ DECLARE
   v text;
 BEGIN
   FOR r IN SELECT x.sig, x.a, x.b FROM (VALUES
-      ('public._obrig_conferir_direto(text,jsonb,jsonb)', 'd5003b9077d88dbf9871abc791aaa2a4', 'e3e09eb938c96f1d4702be0f8c05990b'),
+      ('public._obrig_conferir_direto(text,jsonb,jsonb)', '4d80878f098b46330eff2659cfde1a2d', 'e3e09eb938c96f1d4702be0f8c05990b'),
       ('public.fn_obrig_trava_direta()', 'da8d3d4ba0bc9201e28715b818fc95f9', '7f653ee2a85d9e0c5194b0a925c3259d'),
       ('public.fn_obrig_ganha_posicao()', '266a669a759efe3d8820d518afaefff1', 'cd3d3bcfcde1f6efeceb4df5318d43d3'),
       ('public.criar_card_simulacao(uuid,uuid,text,uuid,uuid,uuid,jsonb,jsonb)', 'b2a61fa8860634ff59376ce78323a3c4', '05334a66c8736637e40f036f14da1dc6')

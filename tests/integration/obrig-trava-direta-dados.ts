@@ -1,7 +1,7 @@
 // Campos obrigatórios em 2 níveis (Deploy E), Task 4 — migration 20261231996000_obrig_trava_direta: os md5 que ela fixa (cabeçalho ACCEPTED-MD5 do arquivo; o teste "registro" de obrig-trava-direta.test.ts os confere
 // contra o cabeçalho E contra o texto vivo). Arquivo SÓ de dados (sem vitest): é lido por `bk-helpers.ts` (cadeia `md5BkSucessor`) e pelo teste dono. Nunca escreva estes md5 em outro lugar: leia daqui.
 export const OBRIG_996000_MD5 = {
-  conferente: { sig: "public._obrig_conferir_direto(text,jsonb,jsonb)", depois: "d5003b9077d88dbf9871abc791aaa2a4", neutro: "e3e09eb938c96f1d4702be0f8c05990b" },
+  conferente: { sig: "public._obrig_conferir_direto(text,jsonb,jsonb)", depois: "4d80878f098b46330eff2659cfde1a2d", neutro: "e3e09eb938c96f1d4702be0f8c05990b" },
   gatilho: { sig: "public.fn_obrig_trava_direta()", depois: "da8d3d4ba0bc9201e28715b818fc95f9", neutro: "7f653ee2a85d9e0c5194b0a925c3259d" },
   // R8: a funcao do gatilho de POSICAO (volta ao kanban e troca de origem, em qualquer papel do banco)
   posicao: { sig: "public.fn_obrig_ganha_posicao()", depois: "266a669a759efe3d8820d518afaefff1", neutro: "cd3d3bcfcde1f6efeceb4df5318d43d3" },
