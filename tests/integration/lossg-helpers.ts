@@ -32,6 +32,7 @@ import { fileURLToPath } from "node:url";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
 import { dropObrigSePreciso } from "./obrig-helpers";
 import { MD5_700_ANTES, MD5_700_DEPOIS } from "./bxe-md5";
+import { OBRIG_998000_MD5 } from "./obrig-envio-dados";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -251,6 +252,23 @@ export const LOSSG_SUCESSORAS: LossgSucessora[] = [
     sentinela: "public.salvar_insumos_iniciais(uuid,jsonb)",
     MD5: {
       "public.salvar_insumos_iniciais(uuid,jsonb)": { antes: "fc4bfee5ccb47165b5d88116a6458c66", depois: "ec246b78985e17c6c686fa89a007a555" },
+    },
+    foraDoGancho: true,
+  },
+  // 998000 (Deploy E, campos obrigatórios, Task 6): REDEFINE, POR CIMA da 700000, `salvar_explosao` e `baixar_estoque_tecido_corte` (e `enviar_modelo_para_cad`, do bloco Mod, ver `md5ModSucessor`) para conferir os obrigatórios no envio.
+  // O ANTES = o DEPOIS da 700000; o DEPOIS sai de `obrig-envio-dados.ts` (o teste "registro" de obrig-envio.test.ts o confere contra o cabeçalho ACCEPTED-MD5). `foraDoGancho`: é de OUTRA frente (exige a 993000…997500): nenhum gancho
+  // a aplica. O `_down` devolve as duas ao texto da 700000; o `_down_drop` só apaga as funções novas e NÃO leva GUC (a limpeza fica em `dropObrigSePreciso`, `OBRIG_FILA`). A volta da 700000 (`voltaBxeSePreciso`) a desfaz ANTES.
+  {
+    id: "998000",
+    arq: {
+      mig: "supabase/migrations/20261231998000_obrig_envio.sql",
+      down: "supabase/rollback/20261231998000_obrig_envio_down.sql",
+      drop: "supabase/rollback/20261231998000_obrig_envio_down_drop.sql",
+    },
+    sentinela: SIG_SALVAR_EXPLOSAO,
+    MD5: {
+      [OBRIG_998000_MD5.salvar.sig]: { antes: OBRIG_998000_MD5.salvar.antes, depois: OBRIG_998000_MD5.salvar.depois },
+      [OBRIG_998000_MD5.baixar.sig]: { antes: OBRIG_998000_MD5.baixar.antes, depois: OBRIG_998000_MD5.baixar.depois },
     },
     foraDoGancho: true,
   },

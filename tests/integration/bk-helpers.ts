@@ -148,7 +148,7 @@ export async function aplicaBk(c: Client, ate?: BlocoBk["id"]): Promise<void> {
 /** Desfaz a 996000 (`_down` e `_down_drop` dela, em LIFO) NESTA txn, se viva. Import dinâmico: `obrig-helpers` puxa o vitest (mesmo molde de `voltaObrig5700SePreciso`, seg-s3c-helpers). */
 async function voltaObrig996000SePreciso(c: Client): Promise<void> {
   const { OBRIG_FILA, dropObrigSePreciso } = await import("./obrig-helpers");
-  await dropObrigSePreciso(c, OBRIG_FILA.filter((e) => e.id === "996000" || e.id === "997000" || e.id === "997500")); // a 997000 (Task 5) fica por cima da 996000 e sai antes
+  await dropObrigSePreciso(c, OBRIG_FILA.filter((e) => e.id === "996000" || e.id === "997000" || e.id === "997500" || e.id === "998000")); // a 997000 (Task 5) fica por cima da 996000 e sai antes
 }
 
 /** Volta TODOS os blocos vivos, LIFO, pelos `_down` neutros (B4/F2.1 ficam: o `_down` deles é no-op). */

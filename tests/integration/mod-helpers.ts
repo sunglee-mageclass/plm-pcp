@@ -23,7 +23,8 @@ import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
 import { voltaImportarAlvoSePreciso } from "./importar-alvo-helpers";
 import { voltaEquipeKanbanSePreciso } from "./equipe-kanban-helpers";
 import { voltaSlmSePreciso } from "./slm-helpers"; // Status/Lacrado/Molde (20261230110000): redefine os 2 _core dos Dashboards por cima da T3 — sai antes (LIFO)
-import { voltaBxeSePreciso } from "./bxe-helpers"; // Salvar a Explosão enviada refaz a baixa (20261231700000): redefine `salvar_explosao`/`baixar_estoque_tecido_corte` e as 3 estreitas POR CIMA da T1 — sai antes (LIFO)
+import { voltaBxeSePreciso } from "./bxe-helpers";
+import { OBRIG_998000_MD5 } from "./obrig-envio-dados"; // Salvar a Explosão enviada refaz a baixa (20261231700000): redefine `salvar_explosao`/`baixar_estoque_tecido_corte` e as 3 estreitas POR CIMA da T1 — sai antes (LIFO)
 import { voltaEntradaSePreciso } from "./entrada-helpers"; // OC Tecido › Entrada (20261231250000/260000): a RPC de opções e o core do Exportar CITAM `_modelo_colecao_rotulo` — o `_down_drop` da T3 (montado em código aqui) recusaria com elas vivas
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -190,6 +191,10 @@ export function md5ModSucessor(sig: string, pinado?: string): string[] {
   // Deploy C Item 4 (20261231840000): redefine lancar_modelo por cima da T2 (3a79fd6f -> 9c7b0ac4)
   if (k === "public.lancar_modelo(uuid,date,boolean)" && out.includes("3a79fd6fa5ca7959640618057b385620") && !out.includes("9c7b0ac4760c8c121431585d87b59534")) {
     out.push("9c7b0ac4760c8c121431585d87b59534");
+  }
+  // Deploy E Task 6 (20261231998000): redefine enviar_modelo_para_cad por cima da T1 do Mod (55a928b7 -> o DEPOIS da 998000)
+  if (k === OBRIG_998000_MD5.enviar.sig && out.includes(OBRIG_998000_MD5.enviar.antes) && !out.includes(OBRIG_998000_MD5.enviar.depois)) {
+    out.push(OBRIG_998000_MD5.enviar.depois);
   }
   return out;
 }

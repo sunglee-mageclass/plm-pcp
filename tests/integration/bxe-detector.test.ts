@@ -9,8 +9,9 @@ import { aplicarArquivo } from "./mig-txn";
 import { aplicaAudg, audgViva, desfazAudgDepoisDe, AUDG_ARQUIVOS, ROOT, zeraTravas } from "./audg-helpers";
 import { aplicaLossg, LOSSG_ARQUIVOS, LOSSG_REG, LOSSG_SUCESSORAS, voltaLossgDepoisDe, md5LossgSucessor } from "./lossg-helpers";
 import {
-  aplicaBxe, voltaBxeSePreciso, dropBxeSePreciso, bxeViva, BXE_ARQ, BXE_ANTES, BXE_DEPOIS, BXE_NOVAS, SIG_BXE_SALVAR, SIG_BXE_BAIXAR, SIG_BXE_MET, SIG_BXE_AVI, SIG_BXE_ETQ,
+  aplicaBxe, voltaBxeSePreciso, voltaObrigEnvioSePreciso, dropBxeSePreciso, bxeViva, BXE_ARQ, BXE_ANTES, BXE_DEPOIS, BXE_NOVAS, SIG_BXE_SALVAR, SIG_BXE_BAIXAR, SIG_BXE_MET, SIG_BXE_AVI, SIG_BXE_ETQ,
 } from "./bxe-helpers";
+import { OBRIG_998000_MD5 } from "./obrig-envio-dados";
 import { chama, falha, ok, preparo, usuarios, comoQuem, montaProduto, conta, enviadoDeVerdade, G_TEC, U_LEITOR, type Prod } from "./bxe-fixture";
 
 const RODA = hasDb && ehBancoLocal();
@@ -28,6 +29,7 @@ const aclDe = async (c: Client, sig: string): Promise<string | null> => (await u
 const priv = async (c: Client, role: string, sig: string): Promise<boolean> => (await um<{ p: boolean }>(c, "SELECT has_function_privilege($1, to_regprocedure($2), 'EXECUTE') AS p", [role, sig])).p;
 /** O estado ANTES da 700000: a Auditoria (≤ 620000) e o loss (≤ 440000) vivos, a 700000 NÃO. */
 async function semBxe(c: Client) {
+  await voltaObrigEnvioSePreciso(c); // a 998000 (Deploy E, Task 6) fica POR CIMA da 700000 nas 2 da Explosão: sai antes
   if (!(await audgViva(c, "620000"))) await aplicaAudg(c, "620000");
   await aplicaLossg(c);
 }
@@ -95,7 +97,8 @@ describe("700000 — arquivos (sem banco)", () => {
     for (const sig of [SIG_BXE_SALVAR, SIG_BXE_BAIXAR]) expect(BXE_ANTES[sig], sig).toBe(LOSSG_REG["420000"]!.MD5[sig].depois);
     // o pino antigo (o 64º vivo, o do 420000 antes e o depois dele) aceita o DEPOIS da 700000, nunca troca o número
     expect(md5LossgSucessor(SIG_BXE_SALVAR, LOSSG_REG["420000"]!.MD5[SIG_BXE_SALVAR].antes!)).toContain(BXE_DEPOIS[SIG_BXE_SALVAR]);
-    expect(md5LossgSucessor(SIG_BXE_SALVAR, BXE_ANTES[SIG_BXE_SALVAR])).toEqual([BXE_ANTES[SIG_BXE_SALVAR], BXE_DEPOIS[SIG_BXE_SALVAR]]);
+    // a cadeia segue para a 998000 (Deploy E, Task 6): ANTES da 700000 → DEPOIS da 700000 → DEPOIS da 998000 (as 2 da Explosão; as 3 estreitas ficam com 2 elos)
+    expect(md5LossgSucessor(SIG_BXE_SALVAR, BXE_ANTES[SIG_BXE_SALVAR])).toEqual([BXE_ANTES[SIG_BXE_SALVAR], BXE_DEPOIS[SIG_BXE_SALVAR], OBRIG_998000_MD5.salvar.depois]);
     expect(md5LossgSucessor(SIG_BXE_MET, BXE_ANTES[SIG_BXE_MET])).toEqual([BXE_ANTES[SIG_BXE_MET], BXE_DEPOIS[SIG_BXE_MET]]);
   });
 

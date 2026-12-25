@@ -17,6 +17,7 @@ import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
 import { aplicaAudg, audgViva, ROOT, zeraTravas } from "./audg-helpers";
 import { aplicaLossg, md5LossgSucessor } from "./lossg-helpers";
 import { MD5_700_ANTES, MD5_700_DEPOIS, MD5_700_NOVAS } from "./bxe-md5";
+import { OBRIG_998000_MD5 } from "./obrig-envio-dados";
 
 export const BXE_ARQ = {
   mig: "supabase/migrations/20261231700000_explosao_baixa_ao_salvar.sql",
@@ -39,16 +40,40 @@ export const bxeNoDisco = (): boolean => existsSync(ROOT + BXE_ARQ.mig);
 const md5De = async (c: Client, sig: string): Promise<string | null> =>
   (await c.query("SELECT md5(pg_get_functiondef(to_regprocedure($1))) AS m", [sig])).rows[0]?.m ?? null;
 
-/** As 5 funções TROCADAS estão no texto DEPOIS e as 5 NOVAS existem com o texto da migration? */
+// 998000 (Deploy E, Task 6): redefine `salvar_explosao` e `baixar_estoque_tecido_corte` POR CIMA da 700000 (cadeia em `LOSSG_SUCESSORAS`). Estado "700000" EXATO = a 998000 desfeita (`aplicaBxe`/`voltaBxeSePreciso`).
+export const OBRIG_ENVIO_ARQ = {
+  mig: "supabase/migrations/20261231998000_obrig_envio.sql",
+  down: "supabase/rollback/20261231998000_obrig_envio_down.sql",
+};
+const TRES_998000 = [OBRIG_998000_MD5.enviar, OBRIG_998000_MD5.salvar, OBRIG_998000_MD5.baixar] as const;
+
+/** Alguma das 3 RPCs que a 998000 redefine está no DEPOIS dela? */
+export async function obrigEnvioViva(c: Client): Promise<boolean> {
+  for (const f of TRES_998000) if ((await md5De(c, f.sig)) === f.depois) return true;
+  return false;
+}
+
+/** Desfaz NESTA txn a 998000 (o `_down` devolve as 3 RPCs ao texto de ANTES; as 4 funções novas FICAM, inertes). No-op sem ela ou sem o arquivo no disco. Sai ANTES da 700000 (LIFO: a guarda do `_down` da 700000 exige o texto dela). */
+export async function voltaObrigEnvioSePreciso(c: Client): Promise<void> {
+  if (!existsSync(ROOT + OBRIG_ENVIO_ARQ.down) || !(await obrigEnvioViva(c))) return;
+  exigeBancoLocal();
+  try {
+    await aplicarArquivo(c, OBRIG_ENVIO_ARQ.down);
+  } finally {
+    await zeraTravas(c);
+  }
+}
+
+/** As 5 funções TROCADAS estão no texto DEPOIS (ou no da 998000, sucessora por cima nas 2 da Explosão) e as 5 NOVAS existem com o texto da migration? */
 export async function bxeViva(c: Client): Promise<boolean> {
-  for (const [sig, m] of Object.entries(BXE_DEPOIS)) if ((await md5De(c, sig)) !== m) return false;
+  for (const [sig, m] of Object.entries(BXE_DEPOIS)) if (!md5LossgSucessor(sig, m).includes((await md5De(c, sig)) ?? "")) return false;
   for (const [sig, m] of Object.entries(BXE_NOVAS)) if ((await md5De(c, sig)) !== m) return false;
   return true;
 }
 
 /** Alguma das 5 trocadas está no DEPOIS (o `_down` tem o que desfazer)? */
 export async function bxeAlgumaViva(c: Client): Promise<boolean> {
-  for (const [sig, m] of Object.entries(BXE_DEPOIS)) if ((await md5De(c, sig)) === m) return true;
+  for (const [sig, m] of Object.entries(BXE_DEPOIS)) if (md5LossgSucessor(sig, m).includes((await md5De(c, sig)) ?? "")) return true;
   return false;
 }
 
@@ -58,6 +83,7 @@ export async function bxeAlgumaViva(c: Client): Promise<boolean> {
  */
 export async function aplicaBxe(c: Client): Promise<void> {
   exigeBancoLocal();
+  await voltaObrigEnvioSePreciso(c); // o estado entregue é o da 700000 EXATO (a 998000, por cima, sai antes)
   if (!(await audgViva(c, "620000"))) await aplicaAudg(c, "620000");
   await aplicaLossg(c);
   if (!bxeNoDisco() || process.env.BXE_VERMELHO === "1") return;
@@ -73,6 +99,7 @@ export async function aplicaBxe(c: Client): Promise<void> {
 export async function voltaBxeSePreciso(c: Client): Promise<void> {
   if (!bxeNoDisco() || !(await bxeAlgumaViva(c))) return;
   exigeBancoLocal();
+  await voltaObrigEnvioSePreciso(c); // LIFO: a 998000 (a mais nova, por cima da 700000 nas 2 da Explosão) sai antes — senão a guarda `bxe700_down` recusa
   try {
     await aplicarArquivo(c, BXE_ARQ.down);
   } finally {

@@ -85,6 +85,14 @@ export const OBRIG_FILA: readonly ObrigEntrada[] = [
       "SELECT count(*) = 3 AS v FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname IN ('importar_modelo_linha', 'importar_produto_linha', 'integracao_salvar') AND position('public._obrig_antes(' in p.prosrc) > 0",
     down: "supabase/rollback/20261231997500_obrig_importar_integracao_down.sql",
   },
+  {
+    // Task 6: a conferência no Enviar à Explosão e no Enviar/Reenviar para PCP (3 RPCs redefinidas + 3 helpers + a RPC do botão). Fica POR CIMA de tudo e sai PRIMEIRO na volta (LIFO). O `down` devolve as 3 RPCs ao texto de antes
+    // (as 4 funções novas ficam inertes); o `drop` apaga as 4. `salvar_explosao` e `baixar_estoque_tecido_corte` também estão em `LOSSG_SUCESSORAS` (cadeia de md5 da 700000 / 420000): o `_down` da 700000 só passa depois deste.
+    id: "998000",
+    sentinela: "public._obrig_faltas_envio(uuid,uuid)",
+    down: "supabase/rollback/20261231998000_obrig_envio_down.sql",
+    drop: "supabase/rollback/20261231998000_obrig_envio_down_drop.sql",
+  },
 ];
 
 /** `SET LOCAL` das migrations vale para a txn INTEIRA do teste: devolve ao normal da suíte. */
