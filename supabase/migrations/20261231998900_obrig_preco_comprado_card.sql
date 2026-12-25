@@ -17,7 +17,7 @@
 --   do proprio `_core` deles): com 2 conexoes em ordem oposta o PostgreSQL desfaz UMA delas com 40P01 (deadlock detectado), nunca trava as duas (teste obrig-preco-comprado-corrida). Ruling de 'progress.md' ja aceita a convivencia dos 2 sentidos.
 -- AUDITORIA: nao ha log novo. O preco grava pelos mesmos `_core` (o gatilho de linha dos produtos e dos cards registra o AUTOR pelo login) e o nucleo audita o card como hoje; a Task 9B so junta as gravacoes numa transacao.
 -- LACUNA CONHECIDA (herdada, nao fechada aqui): esvaziar um preco EXIGIDO por `_preco` (tocar = true, valor null) passa, porque a foto de antes do nucleo ja sai depois do preco. E a mesma lacuna dos 3 gravadores de hoje (estacionada para a revisao de seguranca);
---   o Sheet barra pela previa. Esta migration nao a abre nem a fecha.
+--   o Sheet NAO barra pela previa (regra 12: a previa nunca recusa o que o banco aceita). Esta migration nao a abre nem a fecha.
 -- GUARDAS: as funcoes que a nova chama (nucleo de 11 argumentos, os 3 `_core` de preco, `_pode_editar_preco`, `tenant_module_enabled`, `_seg_exige_pagina`) tem de existir; as 2 novas, se ja existem, tem de estar no texto DEPOIS (md5 abaixo);
 --   uma assinatura so por nome; POS-CONDICAO: os md5 das 7 funcoes que ela chama NAO mudaram nesta migration (comparados com os lidos na guarda, nao com um literal: comentario diferente entre copia local e producao nao recusa), as 2 novas no texto DEPOIS e os GRANTs certos.
 -- DEPENDE DE: 995000 (nucleo com a foto de antes/depois) e 20261221130000 (os 3 `_core` de preco) e 20261211110000 (`_pode_editar_preco`). Nenhuma trava de tabela (so CREATE FUNCTION): qualquer horario.
