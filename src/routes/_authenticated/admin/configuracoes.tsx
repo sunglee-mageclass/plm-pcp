@@ -41,8 +41,11 @@ import { InsumosPadraoCard } from "@/components/configuracoes/InsumosPadraoCard"
 import { LossPadraoCard } from "@/components/configuracoes/LossPadraoCard";
 import { descricaoLossPadrao, lossPadraoDoServidor } from "@/lib/loss-padrao";
 import {
-  humanizarColuna, normalizarExigeEnvio, normalizarObrigColunas, resumirObrigColunas, type ObrigColunasMapa,
+  definirColunaObrig, humanizarColuna, normalizarExigeEnvio, normalizarObrigColunas, resumirObrigColunas, type ObrigColunasMapa,
 } from "@/lib/obrigatorios/config-tela";
+import { CamposObrigatoriosCard } from "@/components/admin/CamposObrigatoriosCard";
+import { CamposObrigatoriosSuperAdminCard } from "@/components/admin/CamposObrigatoriosSuperAdminCard";
+import { useObrigPermitidos } from "@/hooks/useObrigConfig";
 import {
   diagnosticarLinhasInsumosPadrao, normalizarInsumosPadrao, TEXTO_PROBLEMA_INSUMO_PADRAO, validarInsumosPadrao,
   type CatalogoInsumoPadrao, type InsumoPadrao,
@@ -512,7 +515,9 @@ function ConfiguracoesLojaPage() {
   const { dirty, markClean, reset: resetCfgBaseline } = useDirtySnapshot(cfg);
   // Rascunho do card "Formato do SKU" (grava sozinho): o "Regerar todos os SKUs da loja" só libera com o Formato GRAVADO em dia.
   const [formatoSujo, setFormatoSujo] = useState(false);
-  const { confirm } = useUnsavedGuard({ dirty, blockNav: true });
+  // Campos obrigatórios, nível 1 (só o super admin): as marcações da lista ainda sem "Salvar lista" — a guarda de "alterações não salvas" cobre este card também.
+  const [listaObrigSuja, setListaObrigSuja] = useState(false);
+  const { confirm } = useUnsavedGuard({ dirty: dirty || listaObrigSuja, blockNav: true });
 
   // RP3 (guardião): as 5 colunas de kanban só vão no save quando o usuário as mudou (diff contra `cfg`). `cfg` =
   // como a TELA abriu (base do diff do que o usuário mexeu); `servidor` = valor lido do banco (normalizado), usado
@@ -997,6 +1002,8 @@ function ConfiguracoesLojaPage() {
       });
     },
   });
+  // Campos obrigatórios (Deploy E, Task 8): o nível 1 (o que a loja pode exigir). Lido aqui (antes dos retornos antecipados) para os 2 cards; erro ≠ "nenhum campo liberado".
+  const obrigPermitidos = useObrigPermitidos(data?.tenantId ?? null);
   const catalogoInsumosPronto = catalogoInsumos.data !== undefined;
   const diagInsumosPadrao = catalogoInsumos.data ? diagnosticarLinhasInsumosPadrao(cfg.insumos_padrao, catalogoInsumos.data) : null;
   // "Tocada" = o que o banco gravaria difere da base (mesma régua do `montarMudancas`). Lista intacta nunca trava o Salvar.
@@ -1215,6 +1222,8 @@ function ConfiguracoesLojaPage() {
     setTimeout(() => document.getElementById("fluxo-revenda-card")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
   };
   const fluxoRevendaTela = fluxoDoModelo("revenda", kanbanCfgTela).map((c) => c.key);
+  // Campos obrigatórios: o 2º seletor ("Comprados") só existe se a loja usa Produto Acabado ou Importado (revenda e importado são os dois cards "comprados").
+  const usaComprados = !!(modules as any).produto_acabado || !!(modules as any).produto_importado;
   // Os nomes das colunas do quadro, para o banner de conflito dizer "Prova: Aprovado, Corte" em vez de "[N campos]".
   const rotulosDoQuadro = new Map(boardTela.map((c) => [c.key, c.label] as const));
   // O banner chama `resumir` uma vez por lado (meu / novo). No "pode ir para" o resumo mostra SÓ as colunas que diferem entre os dois lados; o outro lado vem do conflito
@@ -1562,6 +1571,40 @@ function ConfiguracoesLojaPage() {
       <div data-colab-path="cfg:regerar_skus">
         <RegerarSkusLojaCard paginaSuja={dirty} formatoSujo={formatoSujo} />
       </div>
+
+      {/* Campos obrigatórios em 2 níveis (Deploy E, Task 8): nível 1 = o super admin libera a lista (botão próprio); nível 2 = a loja escolhe a coluna de cada campo liberado (no Salvar da página). */}
+      {blocos.statusKanban && (
+        <>
+          {isSuperAdmin && (
+            <CamposObrigatoriosSuperAdminCard
+              isSuperAdmin={isSuperAdmin}
+              tenantId={data?.tenantId ?? null}
+              permitidos={obrigPermitidos.permitidos}
+              erro={obrigPermitidos.erro}
+              tentando={obrigPermitidos.tentando}
+              onTentarDeNovo={obrigPermitidos.tentarDeNovo}
+              onDirtyChange={setListaObrigSuja}
+            />
+          )}
+          <CamposObrigatoriosCard
+            permitidos={obrigPermitidos.permitidos}
+            erro={obrigPermitidos.erro}
+            tentando={obrigPermitidos.tentando}
+            onTentarDeNovo={obrigPermitidos.tentarDeNovo}
+            colunas={cfg.obrig_colunas}
+            onEscolherColuna={(fluxo, campo, coluna) =>
+              setCfg((c) => ({ ...c, obrig_colunas: definirColunaObrig(c.obrig_colunas, fluxo, campo, coluna) }))}
+            exigeEnvio={cfg.obrig_exige_envio}
+            onExigeEnvioChange={(obrig_exige_envio) => setCfg((c) => ({ ...c, obrig_exige_envio }))}
+            fluxoProprio={boardTela.map(({ key, label }) => ({ key, label }))}
+            fluxoComprado={usaComprados ? fluxoDoModelo("revenda", kanbanCfgTela).map(({ key, label }) => ({ key, label })) : null}
+            revendaCampos={cfg.revenda_campos}
+            anelColunas={anelConflito("cfg:obrig_colunas")}
+            anelEnvio={anelConflito("cfg:obrig_exige_envio")}
+            disabled={!hydrated}
+          />
+        </>
+      )}
 
       {blocos.fluxoRevenda && (
         <FluxoRevendaCard
