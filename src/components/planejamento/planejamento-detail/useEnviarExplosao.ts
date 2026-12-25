@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { mensagemErro } from "@/lib/erro-mensagem";
 import { RecusaEsperadaError } from "@/lib/categoria-card-produto";
+import { faltasDoErro } from "@/lib/obrigatorios/erro";
 import type { Draft } from "@/components/planejamento/modelo-shared";
 
 export function useEnviarExplosao({ modeloId, qc, salvarAntes, draftLiveRef, bloqueioModulo, onEnviado }: {
@@ -55,6 +56,11 @@ export function useEnviarExplosao({ modeloId, qc, salvarAntes, draftLiveRef, blo
         // O Salvar já avisou (toast próprio) ou, no P0409, está refazendo sozinho: o envio só aborta.
         if (e?.code === "P0409") toast.info("Outra pessoa salvou este card agora — confira e clique em Enviar à Explosão de novo.");
         return;
+      }
+      // Campos obrigatórios em 2 níveis (Task 9, item C): o banco recusou o envio (`obrigatorios_faltando_envio`) — o texto "Para enviar, preencha: …" é o do `mensagemErro`. As condições do card ficam velhas
+      // (a lista "Para enviar, falta" vem delas): relê, para a lista mostrar o que falta no lugar de só o toast.
+      if (faltasDoErro(e)?.tipo === "envio") {
+        for (const k of ["plan-kanban-cond", "plan-ficha-condicoes", "modelo-condicoes-kanban"]) qc.invalidateQueries({ queryKey: [k, modeloId] });
       }
       toast.error(mensagemErro(e, "Erro ao enviar"));
     },

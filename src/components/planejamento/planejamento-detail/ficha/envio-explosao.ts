@@ -12,6 +12,7 @@ import { TEXTO_REPROVADO_EXPLOSAO } from "@/lib/erro-mensagem";
 import { ehReprovadoNoGate } from "@/lib/reprovado";
 import { requisitosOk } from "@/lib/kanban-condicoes";
 import { equipeVisivel, pilotosSemData } from "@/lib/equipe/colaboradores";
+import { OBRIG_ROTULO } from "@/lib/obrigatorios/catalogo";
 
 /**
  * `reprovado` (leves L3, R14 msg reprovado): com a chave LIGADA, card em Reprovado não tem posição para os gates (P-190 A,
@@ -50,7 +51,15 @@ export function gateEnvioExplosao(i: {
  * Produto Importado) está desligado — a seção `grade_revenda` nem existe nesse caso (`secFicha.gradeComprado` depende
  * de `paOn`/`piOn` no orquestrador), então um link pra ela abriria uma seção que não está lá.
  */
-export type PendenciaEnvio = { label: string; secao?: SecaoSheetKey };
+export type PendenciaEnvio = {
+  label: string;
+  secao?: SecaoSheetKey;
+  /**
+   * Campos obrigatórios em 2 níveis (Task 9, item C): a chave do campo obrigatório que esta pendência cobra (`OBRIG_CAMPOS`). A barra ignora; o corvo a usa para tornar o item clicável (Task 10C).
+   * A pendência que a lista já trazia (Categoria, Estilista…) ganha a chave em vez de aparecer 2 vezes.
+   */
+  obrigKey?: string;
+};
 
 /**
  * "Para enviar, falta" (Dev :1576-1595). F3.4 (D2): comprado também — só exige o que a loja deixou VISÍVEL p/ comprado
@@ -81,6 +90,11 @@ export function pendenciasEnvioExplosao(i: {
   explosaoRequisitos?: string[];
   /** F6 Fluxo 2 — mapa {cond_key: bool} do avaliador (avaliar_condicoes_kanban) para ESTE modelo. */
   satisfeitas?: Record<string, boolean>;
+  /**
+   * Campos obrigatórios em 2 níveis (Task 9, item C) — as CHAVES dos campos exigidos no envio que o rascunho ainda deixa vazios (`faltamAoVivoNoCard(…, "envio", …)`, que já devolve `[]` com
+   * "Exigir também ao enviar" desligado). Cada uma soma uma pendência `{ label: <rótulo do catálogo>, obrigKey }`, sem link de seção; se a lista já traz uma pendência com o MESMO rótulo, ela ganha o `obrigKey`.
+   */
+  obrigFaltando?: string[];
 }): PendenciaEnvio[] {
   const cv = i.campoVisivel ?? (() => true);
   const out: PendenciaEnvio[] = [];
@@ -122,6 +136,14 @@ export function pendenciasEnvioExplosao(i: {
   if (i.explosaoRequisitos && i.explosaoRequisitos.length > 0) {
     const { faltando } = requisitosOk(i.explosaoRequisitos, i.satisfeitas ?? {});
     for (const cond of faltando) out.push({ label: cond.label });
+  }
+  // Campos obrigatórios do envio (Task 9, item C): uma pendência por chave; a que a lista já traz com o mesmo rótulo só ganha a chave (sem aparecer 2 vezes, e a 10C a usa).
+  for (const k of i.obrigFaltando ?? []) {
+    const label = OBRIG_ROTULO.get(k) ?? k;
+    const jaTem = out.findIndex((p) => p.label.trim().toLowerCase() === label.trim().toLowerCase());
+    if (jaTem >= 0) {
+      if (out[jaTem].obrigKey === undefined) out[jaTem] = { ...out[jaTem], obrigKey: k };
+    } else out.push({ label, obrigKey: k });
   }
   return out;
 }

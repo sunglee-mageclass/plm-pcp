@@ -116,7 +116,7 @@ import { estaFechado, fechamentoDaLinha, qtdPrecosFechados, type AcaoFechamento 
 import { rotuloConflitoPlan, invalidarAposAprovarMO, montarHeaderDoSalvar } from "@/components/planejamento/planejamento-detail/helpers";
 import { AvisoObrigatorios } from "@/components/shared/AvisoObrigatorios";
 import { useObrigConfig } from "@/hooks/useObrigConfig";
-import { avisoDoSalvar, entradaDoSalvar, exigidosDoCard, faltamNoRascunho, type ContextoObrig } from "@/components/planejamento/planejamento-detail/ficha/obrigatorios-ficha";
+import { avisoDoSalvar, entradaDoSalvar, faltamAoVivoNoCard, type ContextoObrig, type EntradaPrevisao } from "@/components/planejamento/planejamento-detail/ficha/obrigatorios-ficha";
 import { snapshotBom } from "@/components/planejamento/planejamento-detail/ficha/ficha-calc";
 import { statusLiberaOrdem, statusAoEnviarOrdem, rotuloStatusPlanejamento, TEXTO_GATE_ORDEM } from "@/lib/status-planejamento";
 import { resolverPermissoesSheet } from "@/components/planejamento/planejamento-detail/permissoes-sheet";
@@ -1274,27 +1274,33 @@ function PlanejamentoDetailConteudo({
       cond: kanbanCard.cond, condProntas: kanbanCard.condProntas,
     }
     : null;
-  const faltamAoVivo: string[] | null = (() => {
-    const exigidos = exigidosDoCard(obrigRef.current);
-    if (!exigidos) return null;
-    const condSalva = kanbanCard.cond;
-    if (!exigidos.some((k) => condSalva[k] !== true)) return [];
-    const base = baseRef.current?.draft;
-    if (!base || !ficha.carregado) return null;
-    const comprado = ehOrigemComprada(draft.origem);
-    return faltamNoRascunho(entradaDoSalvar({
-      exigidos, condSalva,
-      header: montarHeaderDoSalvar(draft, {
-        podeEditarDev, refEditavel, podeEditarPlanejamento, origemComprada: comprado, editaVarejo: podeEditarPreco, editaAtacado,
-      }),
-      base: base as unknown as Record<string, unknown>,
-      bom: { gravar: ficha.podeEditar, snapshot: snapshotBom(ficha.estado), snapshotBase: ficha.save.bomBaseline?.() ?? null, estado: ficha.estado },
-      colaboradores: { enviados: podeEditarDev ? draft.colaboradores : null, base: base.colaboradores },
-      mo: { enviadas: moLinhas, grava: podeEditarMO && !custoFechado && !moLinhasEqual(moLinhas, moLinhasBase) },
-      gradeComprado: comprado ? { grava: gradeRevendaDirty, total: buildLinhasGradeRevenda().reduce((t, g) => t + (Number(g.grade_total) || 0), 0) } : null,
-      comprado,
-    }));
-  })();
+  // A entrada da prévia (o rascunho contra o card salvo) é montada UMA vez por render, só quando alguma das duas contas precisa (o aviso fixo do Salvar e a lista "Para enviar, falta"); as duas diferem só nos `exigidos`.
+  let entradaObrigCache: EntradaPrevisao | null | undefined;
+  const montarEntradaObrig = (exigidos: string[], condSalva: Record<string, boolean>): EntradaPrevisao | null => {
+    if (entradaObrigCache === undefined) {
+      const base = baseRef.current?.draft;
+      if (!base || !ficha.carregado) entradaObrigCache = null;
+      else {
+        const comprado = ehOrigemComprada(draft.origem);
+        entradaObrigCache = entradaDoSalvar({
+          exigidos, condSalva,
+          header: montarHeaderDoSalvar(draft, {
+            podeEditarDev, refEditavel, podeEditarPlanejamento, origemComprada: comprado, editaVarejo: podeEditarPreco, editaAtacado,
+          }),
+          base: base as unknown as Record<string, unknown>,
+          bom: { gravar: ficha.podeEditar, snapshot: snapshotBom(ficha.estado), snapshotBase: ficha.save.bomBaseline?.() ?? null, estado: ficha.estado },
+          colaboradores: { enviados: podeEditarDev ? draft.colaboradores : null, base: base.colaboradores },
+          mo: { enviadas: moLinhas, grava: podeEditarMO && !custoFechado && !moLinhasEqual(moLinhas, moLinhasBase) },
+          gradeComprado: comprado ? { grava: gradeRevendaDirty, total: buildLinhasGradeRevenda().reduce((t, g) => t + (Number(g.grade_total) || 0), 0) } : null,
+          comprado,
+        });
+      }
+    }
+    return entradaObrigCache ? { ...entradaObrigCache, exigidos, condSalva } : null;
+  };
+  const faltamAoVivo: string[] | null = faltamAoVivoNoCard(obrigRef.current, "salvar", montarEntradaObrig);
+  // Os campos que o ENVIO à Explosão cobra e o rascunho ainda deixa vazios (só com "Exigir também ao enviar" ligado): entram na lista "Para enviar, falta". Conta AO VIVO, não a `cond` salva (o Enviar salva primeiro).
+  const obrigFaltandoEnvio: string[] = faltamAoVivoNoCard(obrigRef.current, "envio", montarEntradaObrig) ?? [];
   const { save, handleSave, salvarAntes, dialogoSobra, recusaObrig } = usePlanejamentoSave({
     modeloId, isEdit, isRevenda, paOn, piOn, podeEditarPreco, podeEditarPrecoAtacado: editaAtacado, podeVerCustos, podeEditarMO, podeEditarDev, podeEditarPlanejamento, categorias,
     refEditavel, travaIntegracao, revendaSaveRef,
@@ -1874,6 +1880,8 @@ function PlanejamentoDetailConteudo({
       // as condições avaliadas do card (as mesmas dos selos); null até carregar → {} (nada some por engano).
       explosaoRequisitos: kanbanCard.explosaoRequisitos,
       satisfeitas: (ficha.habilitada && ficha.dados.condicoesProntas ? ficha.dados.condicoes : null) ?? {},
+      // Campos obrigatórios do envio (Task 9, item C): as chaves que o rascunho ainda deixa vazios (já `[]` sem o liga/desliga do envio).
+      obrigFaltando: obrigFaltandoEnvio,
     })
     : [];
   const mostraFaltas = pendenciasEnvio.length > 0;

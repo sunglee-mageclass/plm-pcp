@@ -283,6 +283,26 @@ export function exigidosDoCard(ctx: ContextoObrig | null | undefined, modo: "sal
 }
 
 /**
+ * Os campos exigidos que o rascunho AINDA deixa vazios, contados AO VIVO (o aviso fixo do Salvar e a lista "Para enviar, falta" do Enviar à Explosão). `modo = "envio"` só conta com o liga/desliga
+ * "Exigir também ao enviar" ligado (`[]` sem ele). Conta pelo rascunho e não pela `cond` salva: o Enviar salva ANTES e a lista desabilita o botão, então quem acabou de preencher o campo não pode ficar travado
+ * até a leitura nova chegar. `montar` devolve a entrada da prévia (o rascunho contra o card salvo) e `null` quando a base do rascunho ou a ficha ainda não carregaram.
+ * `null` = não decide aqui (sem contexto/config/condições, leitura falha, ou `montar` sem base): nenhuma pendência no escuro — o banco decide.
+ */
+export function faltamAoVivoNoCard(
+  ctx: ContextoObrig | null | undefined,
+  modo: "salvar" | "envio",
+  montar: (exigidos: string[], condSalva: Record<string, boolean>) => EntradaPrevisao | null,
+): string[] | null {
+  const exigidos = exigidosDoCard(ctx, modo);
+  if (!exigidos || !ctx) return null;
+  if (modo === "envio" && !ctx.cfg.exigeEnvio) return [];
+  const condSalva = ctx.cond;
+  if (!exigidos.some((k) => condSalva[k] !== true)) return [];
+  const entrada = montar(exigidos, condSalva);
+  return entrada ? faltamNoRascunho(entrada) : null;
+}
+
+/**
  * A `EntradaPrevisao` deste Salvar, com o que o `mutationFn` já tem na mão. Só conta como "mudou" o que o Salvar REGRAVA e que difere da referência:
  *  • BOM (tecidos, aviamentos, insumos, grade do card interno): só com `bom.gravar`, e só o sub-bloco cujo JSON difere da referência (sem referência = nenhum);
  *  • equipe: `enviados` é a lista do rascunho quando este Salvar a manda (`podeEditarDev`), `null` quando não manda;
