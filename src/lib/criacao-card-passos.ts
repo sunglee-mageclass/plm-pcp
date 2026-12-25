@@ -2,6 +2,8 @@
 // iniciais, insumos iniciais, grade, mão de obra. Cada passo é independente: todos são TENTADOS, as falhas são juntadas e quem chama
 // avisa tudo de uma vez no fim (o card fica criado; nada digitado some calado por causa de um passo anterior). Puro/testável.
 
+import { faltasDoErro as faltasObrigatoriosDoErro, rotulosDasFaltas } from "@/lib/obrigatorios/erro";
+
 export type EtapaPosCriacao = "tecidos" | "insumos" | "grade" | "mo" | "equipe";
 export type FalhaPosCriacao = { etapa: EtapaPosCriacao; erro: unknown };
 
@@ -74,6 +76,26 @@ function juntar(nomes: string[]): string {
     : `${nomes.slice(0, -1).join(", ")} e ${nomes[nomes.length - 1]}`;
 }
 
+/** O que NÃO foi salvo, na frase do aviso de recusa por obrigatório. */
+const NAO_SALVO: Record<EtapaPosCriacao, string> = {
+  tecidos: "os tecidos NÃO foram salvos",
+  insumos: "os insumos NÃO foram salvos",
+  grade: "a grade NÃO foi salva",
+  mo: "a mão de obra NÃO foi salva",
+  equipe: "a equipe NÃO foi salva",
+};
+
+/**
+ * Campos obrigatórios (Task 9, item B): a PORTA de criação que recusou por obrigatório (a janela de 10 minutos do marcador de criação venceu, ou o card não é mais "recém-criado"): os nomes dos
+ * campos que faltam (`P0001 obrigatorios_faltando:`), ou null se o erro é outro. O card já foi criado: o caminho é abri-lo e salvar pelo Sheet.
+ */
+export function camposDaRecusaDaPorta(erro: unknown): string[] | null {
+  const f = faltasObrigatoriosDoErro(erro);
+  if (!f || f.tipo !== "salvar") return null;
+  const campos = rotulosDasFaltas([...new Set(Object.values(f.porCard).flat())]);
+  return campos.length > 0 ? campos : null;
+}
+
 /** Texto do toast de erro do card NOVO já criado. Uma etapa => textos de sempre; várias => nomeia cada uma e o motivo. */
 export function textoFalhasPosCriacao(
   falhas: FalhaPosCriacao[],
@@ -81,6 +103,9 @@ export function textoFalhasPosCriacao(
 ): string {
   if (falhas.length === 1) {
     const f = falhas[0];
+    const camposObrig = camposDaRecusaDaPorta(f.erro);
+    if (camposObrig)
+      return `O card foi criado, mas ${NAO_SALVO[f.etapa]} — para gravar, preencha: ${camposObrig.join(", ")}. Abra o card e salve pelo Sheet.`;
     if (f.etapa === "mo")
       return "O card foi criado, mas a mão de obra NÃO foi salva — confira e salve de novo.";
     if (f.etapa === "grade")

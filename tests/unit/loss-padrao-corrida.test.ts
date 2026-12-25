@@ -300,14 +300,19 @@ describe("ligação nas telas", () => {
     expect(det).toMatch(/useInsumosNovosRascunho\(!isEdit, lossEstado\)/);
     expect(det).toContain("lossPadraoRef.current = lossEstado");
     const save = ler("src/components/planejamento/planejamento-detail/usePlanejamentoSave.ts");
-    expect(save).toContain("gravarTecidosIniciaisComPadrao(idCriado, d.tecidos_planejados, () => lossParaOSalvar(lossSementeRef?.current, lossPadraoRef?.current?.garantir))");
+    expect(save).toContain("gravarTecidosIniciaisComPadrao(idCriado, d.tecidos_planejados, async () => lossDosTecidos)");
+    // Task 9 (campos obrigatórios), item B: a leitura do padrão acontece ANTES do INSERT (as portas de criação vão logo depois dele), e o passo dos tecidos só recebe o valor já resolvido.
+    expect(save).toContain("await lossParaOSalvar(lossSementeRef?.current, lossPadraoRef?.current?.garantir)");
+    expect(save.indexOf("await lossParaOSalvar(lossSementeRef?.current")).toBeLessThan(save.indexOf('supabase.from("modelos").insert(payload)'));
     expect(save).toContain("validarInsumosRascunho(insumosIniciaisRef?.current ?? [], lossPadraoRef?.current?.vistos)");
     expect(save).not.toMatch(/gravarTecidosIniciais\(idCriado/);
   });
   it("'Criar vários cards': passa o `garantir` do padrão ao lote (espera lá dentro, só se houver o que aplicar)", () => {
     const rota = ler("src/routes/_authenticated/criacao.planejamento.tsx");
     expect(rota).toContain("useLossPadraoEstado()");
-    expect(rota).toMatch(/aplicarInsumosPadraoEmLote\(ids, insumosPadrao\.linhas, [^\n]*, lossEstado\.garantir\)/);
+    // Task 9 (campos obrigatórios), item B: o padrão é lido ANTES do INSERT em lote (`lerLossPadraoAntesDoInsert(…, lossEstado.garantir)`) e o lote recebe o valor já resolvido.
+    expect(rota).toContain("lerLossPadraoAntesDoInsert(insumosPadrao.linhas.length > 0, lossEstado.garantir)");
+    expect(rota).toMatch(/aplicarInsumosPadraoEmLote\(ids, insumosPadrao\.linhas, [^\n]*, lossPadrao\)/);
   });
   it("o hook erra rápido (retry: 1, ~1 s) — quem espera o padrão para semear não fica preso ~7 s nos 3 retries padrão", () => {
     expect(ler("src/hooks/useLossPadrao.ts")).toMatch(/retry: 1,/);

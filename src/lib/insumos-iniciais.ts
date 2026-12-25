@@ -159,6 +159,23 @@ export async function gravarInsumosIniciaisDoCard(o: {
 }
 
 /**
+ * "Criar vários cards" (campos obrigatórios, Task 9, item B): o % Loss padrão da loja é lido ANTES do INSERT dos cards. O marcador de criação do banco vale 10 minutos e só para quem criou o card: os insumos
+ * têm de ir logo depois do INSERT, sem uma leitura (que pode demorar) no meio. Só lê com insumos padrão a aplicar. Leitura que lança ou não vem = `undefined` (o lote omite `loss_percent` e o banco
+ * aplica o padrão dele) — nunca derruba a criação.
+ */
+export async function lerLossPadraoAntesDoInsert(
+  temInsumos: boolean,
+  garantir: (() => Promise<number | undefined>) | undefined,
+): Promise<number | undefined> {
+  if (!temInsumos || !garantir) return undefined;
+  try {
+    return await garantir();
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * "Criar vários cards": para cada card criado (todos internos), grava a lista normalizada da loja. Sequencial; uma falha (erro da RPC ou exceção de
  * rede) NÃO para as outras — vira entrada em `falhas`.
  * loss-geral T9 — a perda de cada linha é o % Loss padrão da loja. `lossPadrao` pode ser o NÚMERO (já conhecido) ou uma FUNÇÃO que espera a leitura

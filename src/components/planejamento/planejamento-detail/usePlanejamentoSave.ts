@@ -763,6 +763,11 @@ export function usePlanejamentoSave({
         // Card novo: sem concorrência possível (linha ainda não existe) — insert direto, UMA vez só (F3.1).
         // L4 (fix round 1) — `garantirCardCriado`: o INSERT acontece UMA vez só; retry/2º clique pegam o id guardado (`criadoAgora=false`)
         // e NÃO rodam de novo os passos de "card recém-criado" (tecidos/insumos).
+        // CAMPOS OBRIGATÓRIOS (Task 9, item B) — o marcador de criação do banco vale 10 minutos e só para quem criou o card: as portas têm de vir LOGO depois do INSERT, sem outra chamada ao servidor no meio. A única
+        // leitura que ainda podia haver ali é a do % Loss padrão dos tecidos (`garantir`): resolve-se AQUI, antes do INSERT, e só quando este Salvar vai de fato inserir (retry/2º clique pegam o id guardado) e há tecido a gravar.
+        const lossDosTecidos = !criadoIdRef.current && !ehOrigemComprada(d.origem) && d.tecidos_planejados.length > 0
+          ? await lossParaOSalvar(lossSementeRef?.current, lossPadraoRef?.current?.garantir)
+          : undefined;
         const criado = await garantirCardCriado(criadoIdRef, async () => {
           const { data: inserted, error } = await supabase.from("modelos").insert(payload).select("id").single();
           if (error) throw error;
@@ -781,7 +786,7 @@ export function usePlanejamentoSave({
             ...(await executarPassosPosCriacao([
               ...(ehOrigemComprada(d.origem)
                 ? []
-                : [{ etapa: "tecidos" as const, run: () => gravarTecidosIniciaisComPadrao(idCriado, d.tecidos_planejados, () => lossParaOSalvar(lossSementeRef?.current, lossPadraoRef?.current?.garantir)) }]),
+                : [{ etapa: "tecidos" as const, run: () => gravarTecidosIniciaisComPadrao(idCriado, d.tecidos_planejados, async () => lossDosTecidos) }]),
               {
                 etapa: "insumos" as const,
                 run: () =>
@@ -797,12 +802,12 @@ export function usePlanejamentoSave({
             ])),
           );
         }
-        // Grade cor×tamanho: hoje inatingível na criação (só aparece depois de o Produto
-        // Acabado vinculado existir, o que exige o modelo já salvo) — mantido por
-        // uniformidade/robustez futura, mesma RPC. Linha nova = sem concorrência possível,
-        // `_rev_base: null` (bypass), igual ao resto do fluxo de criação acima.
+        // Grade cor×tamanho: hoje inatingível na criação — o editor da grade só renderiza com `isEdit` (`PlanejamentoDetail`: `vis.grade_revenda`) e
+        // `useGradeComprado` só liga a query que a semeia com `isEdit` (`on`), então `gradeRevendaDirty` nunca é true com `!isEdit`. Mantido para o
+        // E4 (card nasce no Desenvolvimento), pela PORTA de criação (`salvar_grade_revenda_inicial`: não confere obrigatório com o marcador válido).
+        // Linha nova = sem concorrência possível, `_rev_base: null` (bypass), igual ao resto do fluxo de criação acima.
         if (isRevenda && savedId && gradeRevendaDirty) {
-          const { error: gradeErr } = await supabase.rpc("salvar_grade_revenda" as any, {
+          const { error: gradeErr } = await supabase.rpc("salvar_grade_revenda_inicial" as any, {
             _modelo_id: savedId,
             _grades: buildLinhasGradeRevenda(),
             _rev_base: null,
@@ -812,10 +817,12 @@ export function usePlanejamentoSave({
           if (gradeErr) falhasCriacao.push({ etapa: "grade", erro: gradeErr });
         }
       }
-      // Card NOVO: M.O. por serviço logo depois do INSERT (fora da RPC do núcleo — ruling do plano: card novo continua como antes). Mesmas
+      // Card NOVO: M.O. por serviço logo depois do INSERT (fora da RPC do núcleo — ruling do plano: card novo continua como antes), pela PORTA de criação
+      // `salvar_modelo_servico_mo_inicial` (Task 9, item B: de uso ÚNICO — `mo_inicial_ja_existe` se o card já tem M.O.; um 2º Salvar em `!isEdit` depois de
+      // criar não existe: `onCreated` remonta o detalhe como o Sheet do card, com `isEdit`). Mesmas
       // condições do ramo existente; a falha entra na lista e segue (M1). Card EXISTENTE: a M.O. já foi no núcleo (`_mo`).
       if (!isEdit && podeEditarMO && (podeVerCustos || fichaRef.current.podeVerCustos) && savedId && !moLinhasEqual(moLinhasEnviadas, moBaseRef.current)) {
-        const { error: moErr } = await supabase.rpc("salvar_modelo_servico_mo" as any, {
+        const { error: moErr } = await supabase.rpc("salvar_modelo_servico_mo_inicial" as any, {
           _modelo_id: savedId,
           _linhas: moLinhasEnviadas.map((l) => moLinhaParaPayload(l, moBaseRef.current)),
         });

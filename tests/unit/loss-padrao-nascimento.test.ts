@@ -345,7 +345,7 @@ describe("[RF-7] cópias mantêm o loss da origem, qualquer que seja o padrão d
     rpcMock.mockClear();
     await gravarBomCompletoDuplicado("novo-id", origem());
     const [nome, args] = rpcMock.mock.calls[0] as unknown as [string, any];
-    expect(nome).toBe("salvar_card_planejamento");
+    expect(nome).toBe("salvar_card_planejamento_inicial"); // Task 9 (campos obrigatórios), item B: a cópia grava pela porta de criação
     expect(args._bom.tecidos.map((t: any) => t.loss_percent)).toEqual([5]);
     expect(args._bom.aviamentos.map((a: any) => a.loss_percent)).toEqual([7]);
     expect(args._etiquetas.map((e: any) => e.loss_percent)).toEqual([3]);
@@ -383,7 +383,10 @@ describe("ligação nas telas: um hook por tela, valor passado por parâmetro", 
     expect(det).toMatch(/useFichaTecnica\(\{[\s\S]{0,3500}?lossPadrao,/);
     expect(det).toContain("lossPadraoRef");
     const save = ler("src/components/planejamento/planejamento-detail/usePlanejamentoSave.ts");
-    expect(save).toContain("gravarTecidosIniciaisComPadrao(idCriado, d.tecidos_planejados, () => lossParaOSalvar(lossSementeRef?.current, lossPadraoRef?.current?.garantir))");
+    expect(save).toContain("gravarTecidosIniciaisComPadrao(idCriado, d.tecidos_planejados, async () => lossDosTecidos)");
+    // Task 9 (campos obrigatórios), item B: a leitura do padrão acontece ANTES do INSERT (as portas de criação vão logo depois dele), e o passo dos tecidos só recebe o valor já resolvido.
+    expect(save).toContain("await lossParaOSalvar(lossSementeRef?.current, lossPadraoRef?.current?.garantir)");
+    expect(save.indexOf("await lossParaOSalvar(lossSementeRef?.current")).toBeLessThan(save.indexOf('supabase.from("modelos").insert(payload)'));
     expect(save).toContain("validarInsumosRascunho(insumosIniciaisRef?.current ?? [], lossPadraoRef?.current?.vistos)");
     const fichaTec = ler("src/components/planejamento/planejamento-detail/ficha/useFichaTecnica.ts");
     expect(fichaTec).toContain("lossPadrao");
@@ -393,7 +396,9 @@ describe("ligação nas telas: um hook por tela, valor passado por parâmetro", 
   it("'Criar vários cards' lê o padrão e o leva ao lote", () => {
     const rota = ler("src/routes/_authenticated/criacao.planejamento.tsx");
     expect(rota).toContain("useLossPadraoEstado()");
-    expect(rota).toMatch(/aplicarInsumosPadraoEmLote\(ids, insumosPadrao\.linhas, [^\n]*, lossEstado\.garantir\)/);
+    // Task 9 (campos obrigatórios), item B: o padrão é lido ANTES do INSERT em lote (`lerLossPadraoAntesDoInsert(…, lossEstado.garantir)`) e o lote recebe o valor já resolvido.
+    expect(rota).toContain("lerLossPadraoAntesDoInsert(insumosPadrao.linhas.length > 0, lossEstado.garantir)");
+    expect(rota).toMatch(/aplicarInsumosPadraoEmLote\(ids, insumosPadrao\.linhas, [^\n]*, lossPadrao\)/);
   });
   it("lugares que FICAM com 0 não conhecem o padrão (Dev só leitura, mini da Peça Teste, makeEmptyBlocks)", () => {
     for (const p of [

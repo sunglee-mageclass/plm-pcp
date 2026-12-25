@@ -12,6 +12,7 @@ import {
 import type { CadCapturado } from "./ficha-cad";
 import { chavesFichaBom } from "./useFichaDados";
 import { payloadColaboradores, type LinhaColaborador } from "@/lib/equipe/colaboradores";
+import { LIMITE_INSUMOS_INICIAIS } from "@/lib/insumos-padrao-normalizadores";
 
 /** `_bom` da RPC: o que o `salvar_modelo_bom` recebia. Só quando `bom.gravar` (senão o bloco vai NULL = não mexe no BOM). */
 export function montarBomPayload(bom: BomCapturado): { tecidos: unknown[]; aviamentos: unknown[]; grades: unknown[] } {
@@ -191,10 +192,10 @@ export async function gravarColaboradoresIniciais(modeloIdRecemCriado: string, l
 /**
  * F5 — Duplicar com BOM COMPLETO (dono, nov/2026). A nova versão herda a ficha inteira da ORIGEM, não só o
  * artigo de ≤3 tecidos (decisão F3 #9 revertida a pedido do dono). Reusa o `ModeloParaCopia` do "Importar
- * dados" (fonte única de leitura do BOM granular) e grava no modelo recém-criado:
- *   - tecidos (com variantes/forro/entretela/consumo/multiplicadores) + aviamentos + grades via `salvar_modelo_bom`
- *     (APAGA o BOM antes de inserir — modelo novo não tem BOM, `_rev_base: null`);
- *   - insumos (`modelo_etiquetas`) por INSERT direto (modelo novo = sem diff; numeração sequencial entre os válidos).
+ * dados" (fonte única de leitura do BOM granular) e grava no modelo recém-criado, PELAS PORTAS DE CRIAÇÃO (Deploy E, Task 9):
+ *   - tecidos (com variantes/forro/entretela/consumo/multiplicadores) + aviamentos + grades + insumos numa chamada só,
+ *     `salvar_card_planejamento_inicial` (modelo novo não tem BOM, `_rev_base: null`);
+ *   - só insumos (as 3 listas vazias) por `salvar_insumos_iniciais`; nada a gravar = nenhuma chamada.
  * NÃO copia OC-links (a nova versão não herda vínculo de OC — `montarTecidosPayload` já tira os sem `oc_tecido_item_id`;
  * aqui a origem foi lida SEM oc_links, então nascem vazios). `proporcoes`/`custos_adicionais` vão no header do INSERT
  * (ver PlanejamentoDetail), não aqui. Comprado não chama esta função (não tem BOM manufaturado).
@@ -203,30 +204,48 @@ export async function gravarBomCompletoDuplicado(
   modeloIdRecemCriado: string,
   origem: import("@/components/desenvolvimento/importar/importar-copia").ModeloParaCopia,
 ): Promise<void> {
-  // Grava BOM + insumos numa transação atômica (tudo-ou-nada) via `salvar_card_planejamento`:
-  //  - `_bom` (tecidos/aviamentos/grade) E `_etiquetas` (insumos) juntos. A RPC grava os insumos por DENTRO
-  //    (`_salvar_etiquetas_modelo_core`, DEFINER) — um INSERT direto em `modelo_etiquetas` esbarraria no gatilho
-  //    s3c; a RPC tem a exceção "BOM inicial" nos DOIS blocos (migration F5 `20261119100000`): com o modelo novo
-  //    ainda vazio, o gate aceita `criacao_planejamento`, então quem duplica com só Planejamento copia TUDO,
-  //    inclusive insumos (decisão do dono, nov/2026). ⚠️ EXIGE o banco com a migration F5 (banco ANTES do site).
-  //  - `_header: {}` (o cabeçalho já foi no INSERT da nova versão), `_rev_base: null` (card novo sem BOM).
+  // CAMPOS OBRIGATÓRIOS EM 2 NÍVEIS (Deploy E, Task 9, item B): a cópia acabou de nascer, então grava pelas PORTAS de criação — só elas, com o marcador de criação válido (10 minutos, quem criou),
+  // deixam de conferir os campos obrigatórios; `salvar_card_planejamento` conferiria e recusaria a cópia. A chamada tem de vir LOGO depois do INSERT (`duplicar-card.ts`: a leitura do BOM da origem é ANTES).
+  // A decisão é pelo PAYLOAD já montado (os montadores filtram linhas sem artigo; contar a origem daria `card_inicial_exige_bom` onde hoje duplica):
+  //  - ≥ 1 linha em tecidos, aviamentos ou grades → UMA chamada a `salvar_card_planejamento_inicial` (BOM + insumos juntos, atômico): `_header: {}`, `_rev_base: null`, os demais blocos NULL e `_flags: {}`. A RPC grava
+  //    os insumos por DENTRO (`_salvar_etiquetas_modelo_core`, DEFINER) — um INSERT direto em `modelo_etiquetas` esbarraria no gatilho s3c. ⚠️ EXIGE o banco com a migration `20261231995700` (banco ANTES do site);
+  //  - as 3 listas vazias e COM insumos → só os insumos, por `salvar_insumos_iniciais` (a porta própria; ≤ 20 linhas, cada uma com a Perda % da origem, inclusive 0);
+  //  - nada → nenhuma chamada.
+  const tecidos = montarTecidosPayload(origem.blocks);
+  const aviamentos = montarAviamentosPayload(origem.aviamentos);
+  // S2 (Ruling 64): quem duplica vira o "Confirmado por" das cores cuja ORIGEM tem a sobra confirmada (`confirma_sobra: true`); as demais vão com `false` (o servidor recusa sobra calada).
+  const grades = montarGradesPayload(origem.grades, new Set(origem.gradesComSobraConfirmada ?? []));
   const etiquetas = montarEtiquetasPayload(origem.etiquetas as ModeloEtiquetaRow[]);
-  const { error } = await supabase.rpc("salvar_card_planejamento" as any, {
+  if (tecidos.length + aviamentos.length + grades.length > 0) {
+    const { error } = await supabase.rpc("salvar_card_planejamento_inicial" as any, {
+      _modelo_id: modeloIdRecemCriado,
+      _header: {},
+      _rev_base: null,
+      _bom: { tecidos, aviamentos, grades },
+      _etiquetas: etiquetas.length > 0 ? etiquetas : null,
+      _cad: null,
+      _mo: null,
+      _grade_revenda: null,
+      _revisao: null,
+      _flags: {},
+    } as any);
+    if (error) throw error;
+    return;
+  }
+  if (etiquetas.length === 0) return;
+  // Só insumos. A porta aceita no máximo 20 linhas: acima disso LANÇA (com o texto que a tela já traduz), nunca corta calado. Consumo com ≤ 4 casas e Perda com ≤ 2 (a RPC recusa mais casas); a `loss_percent`
+  // vai SEMPRE (ausente = "% Loss padrão da loja" no banco, e a cópia nasceria com outra Perda sem aviso).
+  if (etiquetas.length > LIMITE_INSUMOS_INICIAIS) {
+    throw Object.assign(new Error(`insumos_iniciais_invalidos: no maximo ${LIMITE_INSUMOS_INICIAIS} linhas (veio ${etiquetas.length})`), { code: "P0001" });
+  }
+  const { error } = await supabase.rpc("salvar_insumos_iniciais" as any, {
     _modelo_id: modeloIdRecemCriado,
-    _header: {},
-    _rev_base: null,
-    _bom: {
-      tecidos: montarTecidosPayload(origem.blocks),
-      aviamentos: montarAviamentosPayload(origem.aviamentos),
-      // S2 (Ruling 64): quem duplica vira o "Confirmado por" das cores cuja ORIGEM tem a sobra confirmada (`confirma_sobra: true`); as demais vão com `false` (o servidor recusa sobra calada).
-      grades: montarGradesPayload(origem.grades, new Set(origem.gradesComSobraConfirmada ?? [])),
-    },
-    _etiquetas: etiquetas.length > 0 ? etiquetas : null,
-    _cad: null,
-    _mo: null,
-    _grade_revenda: null,
-    _revisao: null,
-    _flags: {},
+    _linhas: etiquetas.map((e) => ({
+      etiqueta_id: e.etiqueta_id,
+      cor_id: e.cor_id,
+      consumo: Number((Number(e.consumo) || 0).toFixed(4)),
+      loss_percent: Number((Number(e.loss_percent) || 0).toFixed(2)),
+    })) as any,
   } as any);
   if (error) throw error;
 }

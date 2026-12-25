@@ -21,7 +21,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useActiveTenantId } from "@/hooks/useActiveTenantId";
 import { useLossPadraoEstado } from "@/hooks/useLossPadrao";
 import { useInsumosPadrao } from "@/components/planejamento/planejamento-detail/useInsumosPadrao";
-import { aplicarInsumosPadraoEmLote, resumoToastLote } from "@/lib/insumos-iniciais";
+import { aplicarInsumosPadraoEmLote, lerLossPadraoAntesDoInsert, resumoToastLote } from "@/lib/insumos-iniciais";
 import { MoListaSection } from "@/components/planejamento/MoListaSection";
 import { type MoLinha } from "@/lib/mao-obra";
 import { DateField } from "@/components/shared/DateField";
@@ -1907,12 +1907,14 @@ function BatchCardsDialog({
         }
       }
       if (payloads.length === 0) throw new Error("Selecione ao menos uma categoria.");
+      // Campos obrigatórios (Task 9, item B): o % Loss padrão é resolvido ANTES do INSERT — o marcador de criação vale 10 minutos, e os insumos vão logo depois do INSERT, sem leitura no meio.
+      const lossPadrao = await lerLossPadraoAntesDoInsert(insumosPadrao.linhas.length > 0, lossEstado.garantir);
       // tenant_id é preenchido pelo trigger set_tenant_id.
       const { data: criados, error } = await supabase.from("modelos").insert(payloads).select("id");
       if (error) throw error;
       // Os cards JÁ existem: daqui em diante nada pode derrubar a criação (falha de insumos vira aviso no toast, por card).
       const ids = ((criados ?? []) as { id: string }[]).map((c) => c.id);
-      const insumos = await aplicarInsumosPadraoEmLote(ids, insumosPadrao.linhas, (nome, args) => supabase.rpc(nome as any, args as any), lossEstado.garantir);
+      const insumos = await aplicarInsumosPadraoEmLote(ids, insumosPadrao.linhas, (nome, args) => supabase.rpc(nome as any, args as any), lossPadrao);
       return { n: payloads.length, aplicados: insumos.aplicados, falhas: insumos.falhas.length, comInsumos: insumosPadrao.linhas.length > 0, orfaos: insumosPadrao.orfaos };
     },
     onSuccess: ({ n, aplicados, falhas, comInsumos, orfaos }) => {

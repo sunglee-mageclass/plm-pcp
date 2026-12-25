@@ -51,7 +51,7 @@ describe("fontes", () => {
   });
   it("usePlanejamentoSave monta o _linhas por moLinhaParaPayload com a base do servidor", () => {
     const src = ler("src/components/planejamento/planejamento-detail/usePlanejamentoSave.ts");
-    const i = src.indexOf('"salvar_modelo_servico_mo"');
+    const i = src.indexOf('"salvar_modelo_servico_mo_inicial"');
     expect(i).toBeGreaterThan(-1);
     expect(src.slice(i, i + 700)).toContain("moLinhaParaPayload(l, moBaseRef.current)");
     expect(src).not.toContain("empresa_id: l.empresa_id ?? null");

@@ -413,7 +413,7 @@ describe("Duplicar (S2, Ruling 64): quem duplica vira o 'Confirmado por' das cor
     } as any;
     await gravarBomCompletoDuplicado("novo-id", origem);
     const [nome, args] = rpcMock.mock.calls[0] as unknown as [string, any];
-    expect(nome).toBe("salvar_card_planejamento");
+    expect(nome).toBe("salvar_card_planejamento_inicial"); // Task 9 (campos obrigatórios), item B: a cópia grava pela porta de criação
     expect(args._bom.grades.map((g: any) => [g.variante_numero, g.grade_total, g.confirma_sobra])).toEqual([[1, 74, true], [2, 74, false]]);
     expect(JSON.stringify(args)).not.toMatch(/sobra_confirmada_|grade_total_por|grade_total_em/);
   });
