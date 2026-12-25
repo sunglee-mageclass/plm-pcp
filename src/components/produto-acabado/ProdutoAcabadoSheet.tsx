@@ -3,7 +3,8 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { ArrowLeft, BrushCleaning, ChevronRight, ClipboardList, CopyPlus, PanelLeft, Plus, ShoppingCart, Users } from "lucide-react";
-import { mensagemErro, mensagemLacrado } from "@/lib/erro-mensagem";
+import { mensagemErro, mensagemLacrado, mensagemSalvarProdutoAcabadoComPreco } from "@/lib/erro-mensagem";
+import { RecusaEsperadaError } from "@/lib/categoria-card-produto";
 import { lacreDaLinha } from "@/lib/lacrado";
 import { aplicarLacreNoMerge, falhasMistasDoLote, textoGradeDesfeitaPeloLacre, textoSomaNaoBateLacrado } from "@/lib/lacrado-telas";
 import { supabase } from "@/integrations/supabase/client";
@@ -43,7 +44,7 @@ import {
   produtoPedidoAcabado,
   resolverTravaAcabado, toastTravaAcabado, aplicarResolucaoTravaAcabado, produtosParaSalvar, elegiveisParaCriarCard, textoAvisoReprovadosPulados, precosAposSalvar,
   baselinePatchDoServidor, linhaResumoDeProduto,
-  type PrecosFixoParaSalvar, type ProdutoDraft, type StatusProduto, type VarianteDraft, type Opt, type CatOpt, type SubOpt, type CorApelidoOpt,
+  type PrecoPA, type ProdutoDraft, type StatusProduto, type VarianteDraft, type Opt, type CatOpt, type SubOpt, type CorApelidoOpt,
 } from "./shared";
 import { resumoProduto } from "@/lib/produto-resumo";
 import { ResumoVendaDuplo } from "@/components/shared/ResumoVendaDuplo";
@@ -63,27 +64,23 @@ import { dadosDoLotePA, previaDoProdutoPA, unidadesDoSalvarPA } from "./obrigato
 type SubRow = { id: string; nome: string; ordem: number };
 
 /**
- * CAMPOS OBRIGATÓRIOS (Deploy E, Task 10, PARTE II) — a COSTURA do preço fixo do Produto Acabado: UMA função, chamada de UM ponto (`salvarUmProduto`, logo depois do lote).
- * Hoje o preço fixo grava numa 2ª chamada (`salvar_precos_fixo_produto_acabado`), DEPOIS de `salvar_produto_acabado` — por isso a prévia do Salvar não o conta (provisório).
- * A peça 10A (`salvar_produto_acabado_com_preco`, preço + lote numa transação só) troca o CORPO desta função e a ordem da chamada; o resto da tela não muda.
- * Devolve `erroFixo` (`null` = gravou ou nada a gravar); o erro leva `etapaFalha = "preco"` para o toast dizer que o resto do produto já foi salvo.
+ * CAMPOS OBRIGATÓRIOS (Deploy E, Task 10A) — a COSTURA do Salvar do Produto Acabado com o PREÇO FIXO na mesma transação: UMA função, chamada de UM ponto (`salvarUmProduto`).
+ * Com preço a gravar (`_preco` montado por `montarPrecoPA`) a chamada é `salvar_produto_acabado_com_preco` (preço ANTES do lote, tudo ou nada: se o lote recusa — por exemplo outro obrigatório vazio — o preço também não fica).
+ * Sem preço a gravar segue `salvar_produto_acabado`, a chamada de sempre. Todo produto de `salvarUmProduto` JÁ existe (o produto novo nasce no `NovoProdutoDialog`, que não manda preço), então o caminho "produto novo
+ * com preço" (`_id` nulo, 2 chamadas) não passa por aqui.
+ * Qualquer recusa da função nova quer dizer que NADA foi salvo; as recusas dela viram o texto PT do Produto Acabado e sobem como `RecusaEsperadaError` (o P0409, a trava da Integração, o lacrado e a falta de campo
+ * obrigatório NÃO são convertidos: o lote conta cada um pelo `code`/pelo tipo).
  */
-async function salvarPrecosFixoPA(
+async function salvarProdutoAcabadoPA(
   cliente: Pick<typeof supabase, "rpc">,
-  p: Pick<ProdutoDraft, "id">,
-  novoId: string | null | undefined,
-  plano: PrecosFixoParaSalvar | null,
-): Promise<{ erroFixo: any }> {
-  if (!plano) return { erroFixo: null };
-  const { error: eFixo } = await cliente.rpc("salvar_precos_fixo_produto_acabado" as any, {
-    _produto_id: novoId ?? p.id,
-    _tocar_atacado: plano.tocarAtacado, _preco_atacado_fixo: plano.precoAtacado,
-    _tocar_varejo: plano.tocarVarejo, _preco_varejo_fixo: plano.precoVarejo,
-  });
-  if (!eFixo) return { erroFixo: null };
-  const erroFixo: any = eFixo;
-  erroFixo.etapaFalha = "preco";
-  return { erroFixo };
+  i: { id: string; dados: Record<string, unknown>; variantes: ProdutoDraft["variantes"]; revBase: number; preco: PrecoPA | null },
+): Promise<{ data: unknown; error: any }> {
+  const args = { _id: i.id, _dados: i.dados, _variantes: i.variantes, _rev_base: i.revBase };
+  if (!i.preco) return (await cliente.rpc("salvar_produto_acabado" as any, args)) as { data: unknown; error: any };
+  const { data, error } = await cliente.rpc("salvar_produto_acabado_com_preco" as any, { ...args, _preco: i.preco } as any);
+  if (!error) return { data, error: null };
+  const texto = (error as any)?.code === "P0409" ? null : mensagemSalvarProdutoAcabadoComPreco(error);
+  return { data: null, error: texto ? new RecusaEsperadaError(texto) : error };
 }
 
 // F4a T2 — mapa de condições vazio ESTÁVEL (referência fixa: não invalida memos dos cards enquanto carrega).
@@ -510,16 +507,16 @@ export function ProdutoAcabadoSheet({ colecaoId, subInicial = null, focoProduto 
    * Ordem: (1) portão síncrono — o mapa da tela (pode estar velho) diz SE há algo exigido e este Salvar mudou alguma unidade; fora disso, zero ida ao servidor e zero `await`;
    * (2) leitura fresca da condição E da posição do card; (3) a conta decisiva com o que veio dela. Leitura que falha = não decide.
    */
-  const previaDoSalvarPA = (p: ProdutoDraft, dados: Record<string, unknown>, servidor: ProdutoDraft | undefined) => {
+  const previaDoSalvarPA = (p: ProdutoDraft, dados: Record<string, unknown>, preco: PrecoPA | null, servidor: ProdutoDraft | undefined) => {
     if (!servidor || !p.modelo_id) return null;
     const modeloId = p.modelo_id;
     const { config, condMap } = obrigRef.current;
     const doMapa = exigidosDoProduto(config, p, Object.hasOwn(condMap, modeloId) ? condMap[modeloId] : null);
-    if (!portaoDaPrevia(doMapa, unidadesDoSalvarPA({ p, servidor, dados }))) return null;
+    if (!portaoDaPrevia(doMapa, unidadesDoSalvarPA({ p, servidor, dados, preco }))) return null;
     return previaComLeituraFresca({
       lerFresco: () => leitorFrescoRef.current!(modeloId),
       exigidosCom: (f) => exigidosDoProduto(config, p, f.cond, f.posicao),
-      conta: (exigidos, cond) => previaDoProdutoPA({ p, servidor, dados, exigidos, cond }),
+      conta: (exigidos, cond) => previaDoProdutoPA({ p, servidor, dados, preco, exigidos, cond }),
     });
   };
   // O Salvar de um produto RECUSADO por obrigatório (pela prévia ou pelo banco): `faltam` = as chaves dos campos; `chave` = o rascunho (`chaveDirty`) no momento da recusa do BANCO; `exigidos`/`cond` = o que a
@@ -550,7 +547,8 @@ export function ProdutoAcabadoSheet({ colecaoId, subInicial = null, focoProduto 
       // a MESMA conta do Salvar, contra as condições que ela usou; sem base do servidor para recalcular, a recusa fica como veio
       const servidor = baseServidorRef.current[id];
       if (servidor && r.exigidos && r.cond) {
-        faltam = previaDoProdutoPA({ p: d, servidor, dados: dadosDoLotePA(d, servidor).dados, exigidos: r.exigidos, cond: r.cond });
+        const { dados, preco } = dadosDoLotePA(d, servidor);
+        faltam = previaDoProdutoPA({ p: d, servidor, dados, preco, exigidos: r.exigidos, cond: r.cond });
         if (faltam.length === 0) return [];
       }
     } else if (JSON.stringify(chaveDirty(d)) !== r.chave) return [];
@@ -936,29 +934,22 @@ export function ProdutoAcabadoSheet({ colecaoId, subInicial = null, focoProduto 
         : x)) as ProdutoDraft[]) : ds));
       if (resolucao.avisos.length > 0) toast.warning(`"${p0.nome}": ${toastTravaAcabado(resolucao.avisos)}`);
     }
-    // P-393 — preço fixo planejado ANTES do lote: na troca markup→fixo de um canal o lote NÃO manda `markup: null` (manda o do servidor,
-    // `markupsParaLote`) — assim, se a 2ª RPC (preço fixo, atômica: seta o fixo e limpa o markup) não rodar, o banco fica no estado
-    // antigo consistente em vez de zerar markup e preço do espelho.
-    // O `_dados` do lote é UM objeto só: o que vai ao RPC é o mesmo que a prévia dos campos obrigatórios confere (`dadosDoLotePA`).
-    const { dados: dadosLote, plano } = dadosDoLotePA(p, servidorAtual);
+    // P-393 / Task 10A — o preço fixo vai no `_preco` de `salvar_produto_acabado_com_preco` (grava ANTES do lote, na MESMA transação) e o canal que o leva manda `markup: null` no `_dados` do lote (`markupsParaLote`).
+    // O `_dados` do lote é UM objeto só: o que vai ao RPC é o mesmo que a prévia dos campos obrigatórios confere (`dadosDoLotePA`), e o `_preco` também conta na prévia.
+    const { dados: dadosLote, plano, preco } = dadosDoLotePA(p, servidorAtual);
     // CAMPOS OBRIGATÓRIOS (Task 10, PARTE II) — PRÉVIA do que o banco julgará (`_obrig_antes`/`_obrig_depois` em `salvar_produto_acabado`): só-leitura, depois do revert da trava (`p` já revertido) e
     // só com `await` quando passa do portão (algo exigido + unidade mudada). Produto bloqueado NÃO é enviado e fica "editado" (nada o marca limpo); os demais do lote gravam. Sem leitura fresca o banco decide.
-    const previaPendente = previaDoSalvarPA(p, dadosLote, servidorAtual); // `null` = nem passou do portão: nenhum `await`, nenhuma ida ao servidor
+    const previaPendente = previaDoSalvarPA(p, dadosLote, preco, servidorAtual); // `null` = nem passou do portão: nenhum `await`, nenhuma ida ao servidor
     const previa = previaPendente ? await previaPendente : null;
     if (previa) {
       setRecusasObrig((r) => ({ ...r, [p.id]: { faltam: previa.faltam, origem: "previa", chave: JSON.stringify(chaveDirty(p)), exigidos: previa.exigidos, cond: previa.cond } }));
       throw new ProdutoFaltamObrigatoriosError("pa", p.id, p.nome, previa.faltam, "previa");
     }
-    const { data: novoId, error } = await supabase.rpc("salvar_produto_acabado" as any, {
-      _id: p.id,
-      _dados: dadosLote,
-      _variantes: p.variantes,
-      _rev_base: p.rev,
-    });
-    // Integração (F4) — card travado DEPOIS que o Sheet abriu: o 42501 `integracao_travado:*` (do lote OU do preço fixo logo abaixo)
+    // UMA chamada (Task 10A): com preço a gravar, `salvar_produto_acabado_com_preco` (tudo ou nada); sem preço, `salvar_produto_acabado` como sempre.
+    const { data: novoId, error } = await salvarProdutoAcabadoPA(supabase, { id: p.id, dados: dadosLote, variantes: p.variantes, revBase: p.rev, preco });
+    // Integração (F4) — card travado DEPOIS que o Sheet abriu: o 42501 `integracao_travado:*` (do lote OU do preço fixo, que agora é UMA chamada só)
     // busca o estado FRESCO e roda a MESMA `resolverTravaAcabado` de novo — reverte já, sem esperar o 2º Salvar. `p0` (não `p`) porque
-    // `p` já passou pelo revert (vazio) da 1ª tentativa; `servidor` = a referência do revert (lote: a base lida; preço fixo: o que o
-    // servidor tem agora, pós-lote).
+    // `p` já passou pelo revert (vazio) da 1ª tentativa; `servidor` = a referência do revert (a base lida: a chamada é tudo ou nada, nada mudou no banco).
     const invalidarPrecoVizinhos = () => {
       qc.invalidateQueries({ queryKey: ["modelos-planejamento"] });
       qc.invalidateQueries({ queryKey: ["modelo"] });
@@ -993,14 +984,8 @@ export function ProdutoAcabadoSheet({ colecaoId, subInicial = null, focoProduto 
       await reverterSeTravado(error, servidorAtual);
       throw error;
     }
-    // P-393 (camada intermediária) — PREÇO FIXO no mesmo Salvar: `salvar_produto_acabado` já levou o MARKUP (e limpou o fixo do canal quando
-    // o markup veio); o preço fixo vai AGORA, só dos canais que mudaram (`planejarPrecosFixo`). Depois do lote (herda o CAS `_rev_base`: se deu
-    // P0409 acima, nada daqui roda) e ANTES de reler o rev — cada UPDATE bumpa o `rev` do produto. O campo travado pela Integração (varejo) já
-    // chegou REVERTIDO em `p` → igual ao servidor → fora do plano. NÃO é atômico com o lote (2 RPCs): se esta falhar, o lote JÁ comitou — o
-    // rev/baseline abaixo refletem o que o servidor tem e o produto segue "editado" (o preço fixo digitado fica no rascunho p/ outro Salvar).
-    const { erroFixo } = await salvarPrecosFixoPA(supabase, p, novoId as string | null, plano);
-    // o preço mudou fora do lote: as telas vizinhas (Planejamento, OTB) precisam reler (o `onSuccess` do `salvarMut` só cobre o Salvar em lote).
-    if (plano && !erroFixo) invalidarPrecoVizinhos();
+    // P-393 / Task 10A — o preço fixo JÁ gravou junto do lote (mesma transação). O preço mudou: as telas vizinhas (Planejamento, OTB) precisam reler (o `onSuccess` do `salvarMut` só cobre o Salvar em lote).
+    if (preco) invalidarPrecoVizinhos();
     // rev pós-save (item 5): a RPC só retorna o `uuid` do produto, não o rev novo — busca ele
     // pontualmente (1 SELECT leve, só a coluna rev) e faz um PATCH local IMEDIATO desse único
     // campo. Mais seguro que esperar o `invalidateQueries`/refetch geral do onSuccess do
@@ -1008,33 +993,23 @@ export function ProdutoAcabadoSheet({ colecaoId, subInicial = null, focoProduto 
     // janela um 2º Salvar (ou o "Fazer pedido" de outro card) já compararia `p.rev` contra o
     // valor CERTO, sem depender de quando o refetch em background termina.
     const { data: revRow } = await supabase.from("produtos_acabados" as any).select("rev").eq("id", (novoId as string) ?? p.id).maybeSingle();
-    // fallback otimista se o SELECT falhar por algum motivo (+1 do lote, +1 do preço fixo quando rodou)
-    const revNovo = revRow ? Number((revRow as any).rev) || 0 : p.rev + 1 + (plano && !erroFixo ? 1 : 0);
+    // fallback otimista se o SELECT falhar por algum motivo (+1 do lote, +1 do preço fixo quando foi no `_preco`)
+    const revNovo = revRow ? Number((revRow as any).rev) || 0 : p.rev + 1 + (preco ? 1 : 0);
     // Fix round (L-1): rebaseline de tamanho_tipo_base pro valor recém-salvo — sem isto, um 2º
     // Salvar (disparado por outro campo) comparava contra a base ANTIGA e reenviava a mesma
     // troca de "Tamanho em" como se fosse edição nova (montarDadosProduto manda a chave sempre
     // que tipo!==base).
-    // `noServidor` = o que o banco tem AGORA (markup/preço fixo pelas regras do banco, ver `precosAposSalvar`); com o preço fixo gravado é
-    // também o rascunho. Se o preço fixo falhou, o rascunho mantém o que o usuário digitou e o baseline (= servidor) deixa o produto "editado".
-    // Task 4: idem p/ Linha/Status (Linha espelhada produto↔modelo, com ou sem card) — o lote JÁ comitou (mesmo se o preço fixo falhou): a base vira o que acabou de ir, senão um 2º Salvar
+    // `noServidor` = o que o banco tem AGORA (markup/preço fixo pelas regras do banco, ver `precosAposSalvar`): a chamada é tudo ou nada, então com sucesso é também o rascunho.
+    // Task 4: idem p/ Linha/Status (Linha espelhada produto↔modelo, com ou sem card): a base vira o que acabou de ir, senão um 2º Salvar
     // reenviaria a mesma Linha (last-write-wins no `modelos.linha_id`) como se fosse edição nova. `modeloLinhaId` (markup da linha) acompanha.
     const rebaseLinhaStatus = { linhaIdBase: p.linhaId, statusProdutoBase: p.statusProduto, ...(p.modelo_id ? { modeloLinhaId: p.linhaId } : {}) };
-    const noServidor: ProdutoDraft = { ...p, ...precosAposSalvar(p, servidorAtual, plano, !erroFixo), rev: revNovo, tamanho_tipo_base: p.tamanho_tipo, ...rebaseLinhaStatus };
-    const salvo: ProdutoDraft = erroFixo ? { ...p, rev: revNovo, tamanho_tipo_base: p.tamanho_tipo, ...rebaseLinhaStatus } : noServidor;
+    const noServidor: ProdutoDraft = { ...p, ...precosAposSalvar(p, servidorAtual, plano), rev: revNovo, tamanho_tipo_base: p.tamanho_tipo, ...rebaseLinhaStatus };
     baseServidorRef.current = { ...baseServidorRef.current, [p.id]: noServidor };
-    setDrafts((ds) => (ds ? ds.map((d) => (d.id === p.id ? salvo : d)) : ds));
+    setDrafts((ds) => (ds ? ds.map((d) => (d.id === p.id ? noServidor : d)) : ds));
     marcarProdutoLimpo(noServidor); // baseline por produto — ver comentário acima (fix round 1 item 4b)
     // CAMPOS OBRIGATÓRIOS: o lote JÁ comitou (o card pode ter ganho o campo que faltava): o mapa de condições refaz (SÓ para o selo "Mover para…"; a prévia não decide por ele, lê o card na hora).
     if (p.modelo_id) qc.invalidateQueries({ queryKey: ["pa-kanban-cond"] });
     setRecusasObrig((r) => { if (!(p.id in r)) return r; const { [p.id]: _tirado, ...resto } = r; return resto; });
-    if (erroFixo) {
-      // o lote COMITOU (rev/markup do produto mudaram): relê o produto e as telas vizinhas mesmo com o preço fixo recusado (o `onSuccess` do
-      // `salvarMut` não roda quando o Salvar falha).
-      qc.invalidateQueries({ queryKey: ["produtos-acabados"] });
-      invalidarPrecoVizinhos();
-      await reverterSeTravado(erroFixo, noServidor);
-      throw erroFixo;
-    }
   };
 
   const salvarMut = useMutation({
@@ -1130,9 +1105,8 @@ export function ProdutoAcabadoSheet({ colecaoId, subInicial = null, focoProduto 
       // ex.: nenhuma coluna travada bateu, ou é um 42501 de outra causa), o toast genérico segue mostrando
       // como antes.
       if (e?.revertidoLocal) return;
-      // Preço fixo recusado DEPOIS de o lote comitar: sempre diz que o resto já gravou (também em P0001 do servidor, em que o fallback não vale).
-      const msg = mensagemErro(e, "Erro ao salvar.");
-      toast.error(e?.etapaFalha === "preco" ? `Os dados do produto foram salvos, mas o preço fixo não: ${msg}` : msg);
+      // Task 10A: o preço fixo e o lote são UMA chamada (tudo ou nada) — nenhuma recusa deixa "o resto do produto já salvo". As recusas do preço já chegam aqui com o texto PT do Produto Acabado dizendo que nada foi salvo.
+      toast.error(mensagemErro(e, "Erro ao salvar."));
     },
   });
 

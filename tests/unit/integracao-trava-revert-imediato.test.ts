@@ -93,8 +93,11 @@ describe("fonte: os 3 Sheets (PA/PI/Plan.Tecido) revertem já no 1º erro, reusa
     const idxChamada = s.indexOf("await reverterSeTravado(error, servidorAtual);");
     expect(idxChamada).toBeGreaterThan(idxIf);
     expect(s.indexOf("throw error;", idxChamada)).toBeGreaterThan(idxChamada);
-    // e o erro do PREÇO FIXO (2ª RPC do mesmo produto) tem o MESMO tratamento, com o que o servidor tem pós-lote
-    expect(s).toContain("await reverterSeTravado(erroFixo, noServidor);");
+    // Task 10A: o preço fixo e o lote são UMA chamada (`salvar_produto_acabado_com_preco`, tudo ou nada): o erro do preço É o erro do lote, então tem o MESMO tratamento (a base lida: nada mudou no banco) —
+    // não existe mais um 2º erro (`erroFixo`) com "o servidor pós-lote".
+    expect(s).toContain("salvar_produto_acabado_com_preco");
+    expect(s).not.toContain("erroFixo");
+    expect(s).not.toContain("reverterSeTravado(erroFixo, noServidor)");
   });
   it("ProdutoImportadoSheet.tsx — mesmo padrão, com resolverTravaImportado e guarda extra pra produto isLocal (sem servidor ainda)", () => {
     const s = fonte("src/components/produto-importado/ProdutoImportadoSheet.tsx");
@@ -159,9 +162,11 @@ describe("Fix round 1 (L-4) — 1 toast só por refusal em PA/PI (não 2)", () =
     const idxOnErrorMut = s.indexOf("onError: (e: any) => {", s.indexOf("const salvarMut = useMutation"));
     const idxFimOnError = s.indexOf("},\n  });", idxOnErrorMut);
     const blocoOnError = s.slice(idxOnErrorMut, idxFimOnError);
-    // P-393: o toast de falha do preço fixo SEMPRE diz que o produto já foi salvo (etapaFalha === "preco"); o resto do caminho é o mesmo.
+    // Task 10A: o preço fixo e o lote são UMA chamada (tudo ou nada): não há mais o toast "o produto foi salvo, mas o preço fixo não" (`etapaFalha === "preco"`); o toast é o `mensagemErro` do erro da chamada
+    // (as recusas do preço já chegam com o texto PT do Produto Acabado, que diz que nada foi salvo).
     expect(blocoOnError).toMatch(/if \(e\?\.revertidoLocal\) return;/);
-    expect(blocoOnError).toMatch(/const msg = mensagemErro\(e, "Erro ao salvar\."\);\s*\n\s*toast\.error\(e\?\.etapaFalha === "preco" \? `[^`]+\$\{msg\}` : msg\);/);
+    expect(blocoOnError).toMatch(/toast\.error\(mensagemErro\(e, "Erro ao salvar\."\)\);/);
+    expect(blocoOnError).not.toMatch(/etapaFalha/);
   });
   it("fonte: ProdutoImportadoSheet.tsx — mesmo padrão", () => {
     const s = fonte("src/components/produto-importado/ProdutoImportadoSheet.tsx");

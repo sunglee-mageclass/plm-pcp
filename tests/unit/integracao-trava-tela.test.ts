@@ -1685,9 +1685,10 @@ describe("Tarefa 5 — Produto Acabado: SELECT + embed do Sheet", () => {
     expect(bloco.indexOf("selecionados.some((d) => (conflitosPorProduto[d.id]")).toBeLessThan(bloco.indexOf("for (const p of sujos)"));
   });
   it("Fix round (L-1): salvarUmProduto rebaseline tamanho_tipo_base = tamanho_tipo depois do save", () => {
-    // P-393: `noServidor` (o que o banco tem agora, preço fixo incluso) é o rascunho quando tudo gravou; senão o rascunho mantém o digitado.
-    expect(s).toMatch(/const noServidor: ProdutoDraft = \{ \.\.\.p, \.\.\.precosAposSalvar\(p, servidorAtual, plano, !erroFixo\), rev: revNovo, tamanho_tipo_base: p\.tamanho_tipo, \.\.\.rebaseLinhaStatus \};/);
-    expect(s).toMatch(/const salvo: ProdutoDraft = erroFixo \? \{ \.\.\.p, rev: revNovo, tamanho_tipo_base: p\.tamanho_tipo, \.\.\.rebaseLinhaStatus \} : noServidor;/);
+    // P-393 / Task 10A: `noServidor` (o que o banco tem agora, preço fixo incluso) é o rascunho: a chamada é tudo ou nada, então com sucesso nada fica pela metade (acabou o `salvo` do "preço falhou depois do lote").
+    expect(s).toMatch(/const noServidor: ProdutoDraft = \{ \.\.\.p, \.\.\.precosAposSalvar\(p, servidorAtual, plano\), rev: revNovo, tamanho_tipo_base: p\.tamanho_tipo, \.\.\.rebaseLinhaStatus \};/);
+    expect(s).toMatch(/setDrafts\(\(ds\) => \(ds \? ds\.map\(\(d\) => \(d\.id === p\.id \? noServidor : d\)\) : ds\)\);/);
+    expect(s).not.toMatch(/const salvo: ProdutoDraft/);
   });
   it("Fix round (L-2): onLimpo também zera tamanho_tipo/tamanho_tipo_base no draft local", () => {
     const bloco = s.slice(s.indexOf("onLimpo={() => {"), s.indexOf("changeProduto(limpo);"));
@@ -2110,8 +2111,10 @@ describe("Final-review m1 — invalidarEstadoSeTravado (trava.ts)", () => {
     expect(s).not.toMatch(/invalidarEstadoSeTravado/);
     expect(s).not.toMatch(/\.rpc\(\s*"salvar_(markups|precos_fixo)_produto_acabado"/);
     const sh = ler("src/components/produto-acabado/ProdutoAcabadoSheet.tsx");
-    expect(sh).toMatch(/salvar_precos_fixo_produto_acabado/);
-    expect(sh).toMatch(/await reverterSeTravado\(erroFixo, noServidor\);/);
+    // Task 10A: o preço fixo vai no `_preco` da função única (nada de `salvar_precos_fixo_produto_acabado` aqui) e a recusa por trava é o erro DA chamada, tratado por `reverterSeTravado(error, servidorAtual)`.
+    expect(sh).toMatch(/"salvar_produto_acabado_com_preco"/);
+    expect(sh).not.toMatch(/salvar_precos_fixo_produto_acabado"/);
+    expect(sh).toMatch(/await reverterSeTravado\(error, servidorAtual\);/);
   });
   it("criacao.planejamento.tsx chama invalidarEstadoSeTravado nos onError de salvarPrecoVarejoRevenda E salvarPrecoVarejoImportado", () => {
     const s = ler("src/routes/_authenticated/criacao.planejamento.tsx");

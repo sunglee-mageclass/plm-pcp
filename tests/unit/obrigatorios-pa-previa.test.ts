@@ -40,8 +40,8 @@ const prever = (p: ProdutoDraft, servidor: ProdutoDraft | undefined, exige: stri
   if (!servidor || !p.modelo_id) return [];
   const ex = exigidos(p, exige, cond, over);
   if (!ex || ex.length === 0) return [];
-  const { dados } = dadosDoLotePA(p, servidor);
-  return previaDoProdutoPA({ p, servidor, dados, exigidos: ex, cond: cond ?? {} });
+  const { dados, preco } = dadosDoLotePA(p, servidor);
+  return previaDoProdutoPA({ p, servidor, dados, preco, exigidos: ex, cond: cond ?? {} });
 };
 
 describe("exigidosDoProduto com o produto do Acabado — o card como o kanban o vê", () => {
@@ -68,13 +68,15 @@ describe("exigidosDoProduto com o produto do Acabado — o card como o kanban o 
 describe("o portão da prévia (unidadesDoSalvarPA)", () => {
   it("nada mudou no lote: nenhuma unidade — o veredito passa sem olhar a condição, então nenhuma leitura a fazer", () => {
     const p = draft();
-    const un = unidadesDoSalvarPA({ p, servidor: draft(), dados: dadosDoLotePA(p, draft()).dados });
+    const { dados, preco } = dadosDoLotePA(p, draft());
+    const un = unidadesDoSalvarPA({ p, servidor: draft(), dados, preco });
     expect(un).toEqual([]);
     expect(portaoDaPrevia(["fornecedor_definido"], un)).toBe(false);
   });
   it("mudar a composição acende a unidade e o portão abre (com algo exigido)", () => {
     const p = draft({ composicao: "algodão" });
-    const un = unidadesDoSalvarPA({ p, servidor: draft(), dados: dadosDoLotePA(p, draft()).dados });
+    const { dados, preco } = dadosDoLotePA(p, draft());
+    const un = unidadesDoSalvarPA({ p, servidor: draft(), dados, preco });
     expect(un).toContain("pa:composicao");
     expect(portaoDaPrevia(["fornecedor_definido"], un)).toBe(true);
     expect(portaoDaPrevia([], un)).toBe(false);
@@ -87,12 +89,16 @@ describe("dadosDoLotePA — o `_dados` do lote é UM objeto só (RPC e prévia)"
     expect(dados).toMatchObject({ composicao: "algodão", markup_varejo: 2.2, nome: "Blusa" });
     expect(plano).toBeNull();
   });
-  it("troca markup→preço fixo: o lote manda o markup do SERVIDOR e o preço fixo fica no plano (grava depois)", () => {
+  it("troca markup→preço fixo (Task 10A): o `_dados` manda o markup do canal NULO (o preço grava antes, no `_preco`); nenhuma chave de preço fixo no `_dados`", () => {
     const servidor = draft({ markup_varejo: 2 });
-    const { dados, plano } = dadosDoLotePA(draft({ markup_varejo: null, preco_varejo_fixo: 99 }), servidor);
-    expect(dados.markup_varejo).toBe(2);
+    const { dados, plano, preco } = dadosDoLotePA(draft({ markup_varejo: null, preco_varejo_fixo: 99 }), servidor);
+    expect(dados.markup_varejo).toBeNull();
     expect(dados).not.toHaveProperty("preco_varejo_fixo");
     expect(plano).toEqual({ tocarAtacado: false, precoAtacado: null, tocarVarejo: true, precoVarejo: 99 });
+    expect(preco).toEqual({ tocar_varejo: true, preco_varejo_fixo: 99 });
+  });
+  it("sem preço a gravar: `preco` é null (o Salvar segue em `salvar_produto_acabado`)", () => {
+    expect(dadosDoLotePA(draft({ composicao: "x" }), draft()).preco).toBeNull();
   });
 });
 
@@ -129,8 +135,25 @@ describe("previaDoProdutoPA — o que o Sheet do Produto Acabado conferiria ante
     expect(prever(draft({ markup_varejo: 2.2 }), draft(), ["preco_venda_preenchido"], { preco_venda_preenchido: false })).toEqual([]);
     expect(prever(draft({ markup_varejo: 2.2, composicao: "x" }), draft(), ["preco_venda_preenchido"], { preco_venda_preenchido: false })).toEqual([]);
   });
-  it("PROVISÓRIO até a 10A: Preço exigido vazio + digitar o preço fixo E mudar outra coisa = recusado (o fixo grava depois do lote)", () => {
-    expect(prever(draft({ preco_varejo_fixo: 99, composicao: "x" }), draft(), ["preco_venda_preenchido"], { preco_venda_preenchido: false })).toEqual(["preco_venda_preenchido"]);
+  it("Task 10A: Preço exigido vazio + digitar o preço fixo E mudar outra coisa = PASSA (o fixo grava ANTES do lote, na mesma transação, e cumpre o canal)", () => {
+    expect(prever(draft({ preco_varejo_fixo: 99, composicao: "x" }), draft(), ["preco_venda_preenchido"], { preco_venda_preenchido: false })).toEqual([]);
+    expect(prever(draft({ preco_atacado_fixo: 50, composicao: "x" }), draft(), ["preco_atacado_preenchido"], { preco_atacado_preenchido: false })).toEqual([]);
+  });
+  it("o preço fixo de UM canal só cumpre o canal dele: varejo digitado não cumpre o Preço de atacado exigido", () => {
+    expect(prever(draft({ preco_varejo_fixo: 99, composicao: "x" }), draft(), ["preco_atacado_preenchido"], { preco_atacado_preenchido: false })).toEqual(["preco_atacado_preenchido"]);
+  });
+  it("só o preço fixo muda (o preço não é unidade do lote): com OUTRO campo exigido vazio passa, como no banco (nada de dado do produto mudou)", () => {
+    expect(prever(draft({ preco_varejo_fixo: 99 }), draft(), ["fornecedor_definido"], { fornecedor_definido: false })).toEqual([]);
+  });
+  it("troca markup→fixo do canal (o markup do servidor vira nulo no lote) não é 'outra mudança': com o Fornecedor exigido vazio passa; o gravador do preço já limpou o markup", () => {
+    const servidor = draft({ markup_varejo: 2.5 });
+    expect(prever(draft({ markup_varejo: null, preco_varejo_fixo: 99 }), servidor, ["fornecedor_definido"], { fornecedor_definido: false })).toEqual([]);
+    // com outra mudança de verdade junto, recusa (o banco também)
+    expect(prever(draft({ markup_varejo: null, preco_varejo_fixo: 99, composicao: "x" }), servidor, ["fornecedor_definido"], { fornecedor_definido: false })).toEqual(["fornecedor_definido"]);
+  });
+  it("esvaziar o preço fixo (tocar com null) não aperta: a condição de preço fica como o card a tem (indeterminada), o banco decide", () => {
+    const servidor = draft({ preco_varejo_fixo: 99 });
+    expect(prever(draft({ preco_varejo_fixo: null, composicao: "x" }), servidor, ["preco_venda_preenchido"], { preco_venda_preenchido: true })).toEqual([]);
   });
   it("a foto: anexar cumpre; apagar a foto do produto não apaga a do card (a condição salva vale)", () => {
     expect(prever(draft({ foto_url: "a/b.jpg", composicao: "x" }), draft(), ["anexo_modelo"], { anexo_modelo: false })).toEqual([]);

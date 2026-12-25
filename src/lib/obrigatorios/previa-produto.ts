@@ -11,8 +11,8 @@
  *  • Decisão por unidade (como a prévia da ficha, `obrigatorios-ficha.ts`): a condição só é recalculada pelo rascunho quando a unidade dela MUDOU neste Salvar; senão vale a `cond` salva.
  *    O que o Salvar do produto de fato preenche no card (seção 7.4): no Acabado, Categoria, Subcategoria 1 e 2, Linha, Fornecedor e Foto do Modelo; no Importado, Linha, Fornecedor e Foto do Modelo.
  *    Preço para venda e Preço de atacado são INDETERMINADAS: o servidor recalcula o preço do card na mesma chamada, então uma unidade de preço mudada conta como cumprida e o banco decide.
- *  • PREÇO FIXO do Acabado: NÃO vai no `_dados` do lote (grava numa 2ª chamada, depois) — logo nunca é unidade nem cumpre o preço neste Salvar. É o provisório da Task 10 (a peça 10A leva o preço
- *    para dentro do lote e o `rascunho` passa a trazer as chaves `preco_*_fixo`). No Importado o preço fixo JÁ vai no `_dados` e conta.
+ *  • PREÇO FIXO do Acabado: NÃO vai no `_dados` do lote; vai no `_preco` de `salvar_produto_acabado_com_preco` e grava ANTES do julgamento, na mesma transação (Task 10A). Para o banco ele nunca é unidade mudada pelo lote
+ *    e, não-nulo, cumpre a condição de preço do canal: a cola do Acabado (`produto-acabado/obrigatorios-pa.ts`) o conta pela `cond` e pela base, sem pôr chave de preço no `rascunho`. No Importado o preço fixo JÁ vai no `_dados` e conta.
  *  • Espelho categoria→grupo: o grupo acompanha a categoria; com a categoria do Acabado mudada junto, `pa:grupo_id` não é "outra mudança" (o conferente do banco faz o mesmo desconto).
  *  • Coleção, Subcoleção e Lançamento (e, no Importado, Categoria e Subcategorias) são "outra mudança" nesta tela, igual ao banco.
  */

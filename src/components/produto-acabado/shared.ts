@@ -118,8 +118,8 @@ export type ProdutoDraft = {
   // Preço FIXO por canal (set/2026): quando o usuário DIGITA um preço, ele é gravado EXATO aqui e o
   // markup do canal é limpo ("última edição manda"); o recompute usa `coalesce(preco_fixo, base×markup)`.
   // Espelha o Planejamento de Produto — as 2 telas usam o MESMO modelo. RASCUNHO (P-393, camada intermediária): o
-  // card edita aqui; o Salvar em lote grava o markup em `salvar_produto_acabado` e o preço fixo em
-  // `salvar_precos_fixo_produto_acabado` logo depois (ver `planejarPrecosFixo`).
+  // card edita aqui; o Salvar em lote grava o markup no `_dados` do lote e o preço fixo no `_preco` de
+  // `salvar_produto_acabado_com_preco` (mesma transação, o preço ANTES do lote; ver `planejarPrecosFixo` e `montarPrecoPA`).
   preco_atacado_fixo: number | null;
   preco_varejo_fixo: number | null;
   // Foto PRÓPRIA do produto (#2.4) — path no bucket "modelos" (prefixo fotos_modelo; até 15/set/2026 subia em "oc-tecido", `<loja>/produto-acabado/…`: legado, conta como
@@ -212,12 +212,12 @@ export function chaveDirty(p: ProdutoDraft) {
   };
 }
 
-/** Preço FIXO no Salvar em lote (P-393) — PURA. `salvar_produto_acabado` leva o MARKUP (`montarDadosProduto`) mas NÃO o preço fixo; este
- *  vai logo depois, na mesma passada do produto, por `salvar_precos_fixo_produto_acabado` (que toca SÓ os canais pedidos). `servidor` =
+/** Preço FIXO no Salvar em lote (P-393) — PURA. `salvar_produto_acabado` leva o MARKUP (`montarDadosProduto`) mas NÃO o preço fixo; este vai no `_preco` de `salvar_produto_acabado_com_preco` (Deploy E, Task 10A:
+ *  o preço grava ANTES do lote, na MESMA transação — tudo ou nada), só dos canais que mudaram (`montarPrecoPA`). `servidor` =
  *  última leitura confiável (`baseServidorRef`); o campo travado pela Integração já chega aqui REVERTIDO ao valor do servidor
- *  (`aplicarResolucaoTravaAcabado`), então não diverge e o canal nem entra na RPC. Canal tocado = fixo do rascunho ≠ fixo do servidor, EXCETO
+ *  (`aplicarResolucaoTravaAcabado`), então não diverge e o canal nem entra no `_preco`. Canal tocado = fixo do rascunho ≠ fixo do servidor, EXCETO
  *  fixo vazio com markup digitado (o markup do lote já limpa o fixo no servidor — `_salvar_produto_acabado_core`). Fixo vazio e markup
- *  vazio = destrava o canal (preço NULL limpa o fixo). `null` = nada a gravar (sem RPC). */
+ *  vazio = destrava o canal (preço NULL limpa o fixo). `null` = nada a gravar (sem `_preco`). */
 export type PrecosFixoParaSalvar = { tocarAtacado: boolean; precoAtacado: number | null; tocarVarejo: boolean; precoVarejo: number | null };
 export function planejarPrecosFixo(
   p: Pick<ProdutoDraft, "preco_atacado_fixo" | "preco_varejo_fixo" | "markup_atacado" | "markup_varejo">,
@@ -240,38 +240,45 @@ export function planejarPrecosFixo(
 
 type CamposPreco = Pick<ProdutoDraft, "preco_atacado_fixo" | "preco_varejo_fixo" | "markup_atacado" | "markup_varejo">;
 
-/** Markup que o LOTE (`salvar_produto_acabado`, `_dados`) manda por canal — PURA. Canal que o `planejarPrecosFixo` marcou como TOCADO com
- *  preço fixo NÃO-nulo (troca markup→fixo) manda o markup do SERVIDOR (a base lida), nunca o `null` do rascunho: o `_core` grava o markup
- *  incondicional e recomputa o preço do espelho; com `null` e a 2ª RPC (preço fixo) caindo depois do lote, o markup/preço que já estava salvo
- *  SUMIRIA do banco. Com o markup do servidor o lote não muda nada naquele canal; quem seta o fixo e limpa o markup é a 2ª RPC (1 UPDATE
- *  atômico). Canal só com markup editado manda o markup novo; canal sem mudança manda o do rascunho (= o do servidor). */
+/** O `_preco` de `salvar_produto_acabado_com_preco` (Deploy E, Task 10A, migration 20261231999000): o preço fixo do Produto Acabado que vai NA MESMA transação do lote. Chave AUSENTE = não mexe no canal.
+ *  Só leva as 4 chaves do preço fixo — NUNCA `markup_*` (o markup vai só no `_dados`, como sempre): com `tocar_* = true` a chave do valor vai SEMPRE (`null` explícito = esvaziar; o banco recusa `tocar_*` sem a chave). */
+export type PrecoPA = { tocar_atacado?: true; preco_atacado_fixo?: number | null; tocar_varejo?: true; preco_varejo_fixo?: number | null };
+
+/** O `_preco` do Salvar a partir do plano do preço fixo — PURA. `null` = nada de preço a gravar (o Salvar segue na chamada de sempre, `salvar_produto_acabado`). */
+export function montarPrecoPA(plano: PrecosFixoParaSalvar | null | undefined): PrecoPA | null {
+  if (!plano) return null;
+  const preco: PrecoPA = {
+    ...(plano.tocarAtacado ? { tocar_atacado: true as const, preco_atacado_fixo: plano.precoAtacado ?? null } : {}),
+    ...(plano.tocarVarejo ? { tocar_varejo: true as const, preco_varejo_fixo: plano.precoVarejo ?? null } : {}),
+  };
+  return Object.keys(preco).length > 0 ? preco : null;
+}
+
+/** Markup que o LOTE (`salvar_produto_acabado`, `_dados`) manda por canal — PURA. O preço (`_preco`) grava ANTES do lote e o lote grava os 2 markups de `_dados`, e markup NÃO-nulo limpa o preço fixo do canal:
+ *  por isso o canal tocado com preço fixo NÃO-nulo manda `null` SEMPRE (o banco recusa o contrário com `preco_invalido`, porque o lote desfaria o preço que a pessoa digitou; o gravador do preço já limpou o
+ *  markup do canal). Canal só com markup editado manda o markup novo; canal sem mudança (ou com o preço esvaziado) manda o do rascunho. */
 export function markupsParaLote(
   p: Pick<ProdutoDraft, "markup_atacado" | "markup_varejo">,
-  servidor: Pick<ProdutoDraft, "markup_atacado" | "markup_varejo"> | null | undefined,
   plano: PrecosFixoParaSalvar | null,
 ): { markup_atacado: number | null; markup_varejo: number | null } {
-  const canal = (tocou: boolean, preco: number | null, markupDraft: number | null, markupServidor: number | null | undefined) =>
-    tocou && preco != null && servidor ? (markupServidor ?? null) : markupDraft;
+  const canal = (tocou: boolean, preco: number | null, markupDraft: number | null) => (tocou && preco != null ? null : markupDraft ?? null);
   return {
-    markup_atacado: canal(!!plano?.tocarAtacado, plano?.precoAtacado ?? null, p.markup_atacado, servidor?.markup_atacado),
-    markup_varejo: canal(!!plano?.tocarVarejo, plano?.precoVarejo ?? null, p.markup_varejo, servidor?.markup_varejo),
+    markup_atacado: canal(!!plano?.tocarAtacado, plano?.precoAtacado ?? null, p.markup_atacado),
+    markup_varejo: canal(!!plano?.tocarVarejo, plano?.precoVarejo ?? null, p.markup_varejo),
   };
 }
 
-/** O que o SERVIDOR passa a ter em markup/preço fixo de um produto após o Salvar — PURA. Base do rebaseline (baseServidorRef + baseline de
- *  "editado"). `fixoGravado` = a RPC de preço fixo rodou COM sucesso. Regras do banco: markup do lote não-nulo limpa o fixo do canal; fixo
- *  gravado não-nulo limpa o markup do canal; preço NULL gravado limpa o fixo. Fixo NÃO gravado (nada a gravar OU a RPC falhou) = o que o
- *  servidor já tinha, salvo o que o markup do lote limpou; o markup é o que o LOTE mandou (`markupsParaLote`: na troca markup→fixo com a
- *  2ª RPC falha, o markup do servidor segue de pé). */
+/** O que o SERVIDOR passa a ter em markup/preço fixo de um produto após o Salvar COM SUCESSO — PURA. Base do rebaseline (baseServidorRef + baseline de "editado"). A chamada é tudo-ou-nada: se falhou, nada
+ *  mudou e esta função nem é chamada. Regras do banco: markup do lote não-nulo limpa o fixo do canal; fixo gravado não-nulo limpa o markup do canal; preço NULL gravado limpa o fixo. Canal sem o `_preco`
+ *  = o fixo que o servidor já tinha, salvo o que o markup do lote limpou; o markup é o que o LOTE mandou (`markupsParaLote`). */
 export function precosAposSalvar(
   p: CamposPreco,
   servidor: CamposPreco | null | undefined,
   plano: PrecosFixoParaSalvar | null,
-  fixoGravado: boolean,
 ): CamposPreco {
-  const enviado = markupsParaLote(p, servidor, plano);
+  const enviado = markupsParaLote(p, plano);
   const canal = (tocou: boolean, precoGravado: number | null, fixoDraft: number | null, markupEnviado: number | null, fixoServidor: number | null | undefined) => {
-    if (fixoGravado && tocou) return { fixo: precoGravado, markup: precoGravado != null ? null : markupEnviado };
+    if (tocou) return { fixo: precoGravado, markup: precoGravado != null ? null : markupEnviado };
     // sem leitura do servidor (produto sem `baseServidorRef`) cai no rascunho; com leitura, `null` do servidor é valor REAL (sem fixo)
     const fixo = markupEnviado != null ? null : (servidor ? (fixoServidor ?? null) : fixoDraft);
     return { fixo, markup: markupEnviado };

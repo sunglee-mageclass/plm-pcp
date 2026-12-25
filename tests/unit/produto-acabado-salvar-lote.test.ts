@@ -1,13 +1,12 @@
 // @vitest-environment happy-dom
 // Camada intermediária (P-393, nov/2026) — Produto Acabado: MARKUP e PREÇO FIXO deixam de gravar no blur (RPC solta) e entram no Salvar em LOTE
-// do `ProdutoAcabadoSheet`, igual ao Produto Importado:
+// do `ProdutoAcabadoSheet`, igual ao Produto Importado. Deploy E, Task 10A: o preço fixo e o lote são UMA chamada (`salvar_produto_acabado_com_preco`, tudo ou nada):
 //   1. Editar markup / preço fixo NÃO chama RPC na hora (fica no rascunho) e o produto vira "editado" (Salvar acende).
-//   2. O Salvar manda o markup em `salvar_produto_acabado` (`_dados`, com o `_rev_base`) e o preço fixo em `salvar_precos_fixo_produto_acabado`
-//      logo DEPOIS, só dos canais que mudaram; produto NÃO editado não é reenviado; `salvar_markups_produto_acabado` não é mais usada aqui.
-//   3. P0409 no lote = o preço fixo nem roda (herda o CAS). Falha só do preço fixo: o rev/baseline refletem o servidor (sem P0409 falso no
-//      próximo Salvar) e o produto segue "editado".
+//   2. O Salvar com preço fixo manda UMA chamada: o `_preco` só com as chaves do fixo (nunca `markup_*`), o markup do canal no `_dados` do lote (NULO no canal que leva fixo), o `_rev_base`;
+//      sem preço fixo segue `salvar_produto_acabado`, a chamada de sempre; produto NÃO editado não é reenviado; `salvar_precos_fixo_*` e `salvar_markups_*` não são mais usadas aqui.
+//   3. P0409 = nada mudou (a chamada é uma só). Recusa do preço/lote: NADA foi salvo, o produto segue "editado", o rev não muda e o próximo Salvar manda o mesmo rev (sem P0409 falso).
 //   4. Varejo travado pela Integração: o valor travado é revertido ao do servidor e NÃO é mandado; o atacado (livre) grava normalmente.
-//   + as funções puras `planejarPrecosFixo` / `precosAposSalvar` (shared.ts).
+//   + as funções puras `planejarPrecosFixo` / `montarPrecoPA` / `markupsParaLote` / `precosAposSalvar` (shared.ts).
 // RENDER real (react-dom/client + happy-dom) com o supabase mockado — a lógica sob teste é 100% código de produção.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { createElement, act } from "react";
@@ -70,7 +69,7 @@ vi.mock("@/components/plan-tecido/EditarMixDialog", () => ({ EditarMixDialog: ()
 
 const { ProdutoAcabadoSheet } = await import("@/components/produto-acabado/ProdutoAcabadoSheet");
 const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
-import { planejarPrecosFixo, precosAposSalvar, markupsParaLote } from "@/components/produto-acabado/shared";
+import { planejarPrecosFixo, precosAposSalvar, markupsParaLote, montarPrecoPA } from "@/components/produto-acabado/shared";
 
 // ── utilitários ──
 let root: Root | null = null;
@@ -140,11 +139,12 @@ function banco(produtos: any[]) {
   };
   rpcMock.mockImplementation(async (nome: string, args: any) => {
     if (nome === "get_user_tenant_id") return { data: "t1", error: null };
-    // o servidor bumpa o rev a CADA UPDATE (trigger `trg_colab_rev_prod_acabado`): lote +1, preço fixo +1
-    if (nome === "salvar_produto_acabado" || nome === "salvar_precos_fixo_produto_acabado") {
+    // o servidor bumpa o rev a CADA UPDATE (trigger `trg_colab_rev_prod_acabado`): lote +1; a função com preço grava o preço (+1) e depois o lote (+1) na mesma transação
+    if (nome === "salvar_produto_acabado" || nome === "salvar_produto_acabado_com_preco" || nome === "salvar_precos_fixo_produto_acabado") {
       const id = args._id ?? args._produto_id;
-      dados.tabelas.produtos_acabados = dados.tabelas.produtos_acabados.map((r: any) => (r.id === id ? { ...r, rev: r.rev + 1 } : r));
-      return { data: nome === "salvar_produto_acabado" ? id : null, error: null };
+      const bump = nome === "salvar_produto_acabado_com_preco" ? 2 : 1;
+      dados.tabelas.produtos_acabados = dados.tabelas.produtos_acabados.map((r: any) => (r.id === id ? { ...r, rev: r.rev + bump } : r));
+      return { data: nome === "salvar_precos_fixo_produto_acabado" ? null : id, error: null };
     }
     return { data: null, error: null };
   });
@@ -189,27 +189,27 @@ describe("Produto Acabado — markup e preço fixo são RASCUNHO (nada grava no 
 });
 
 // ── 2. o Salvar em lote leva markup e preço fixo ──
-describe("Produto Acabado — o Salvar em lote grava markup (salvar_produto_acabado) e preço fixo (salvar_precos_fixo_produto_acabado)", () => {
-  it("preço fixo atacado 'R$ 1.234,56': lote primeiro (com _rev_base), depois SÓ o canal atacado no preço fixo, valor 1234.56 (parser do MoneyInput, nunca NaN)", async () => {
+describe("Produto Acabado — o Salvar em lote grava markup (_dados) e preço fixo (_preco) NUMA chamada só (salvar_produto_acabado_com_preco)", () => {
+  it("preço fixo atacado 'R$ 1.234,56': UMA chamada (com `_rev_base`), `_preco` SÓ do canal atacado, valor 1234.56 (parser do MoneyInput, nunca NaN), sem chave `markup_*` no `_preco`", async () => {
     banco([rowPA("a", "Vestido"), rowPA("b", "Blusa")]);
     await abrirCardA();
     await digitar(campoPreco("Preço atacado"), "1234,56");
     await clicar(botaoExato("Salvar"));
     await tick(30);
-    expect(ordemDasChamadas()).toEqual(["salvar_produto_acabado", "salvar_precos_fixo_produto_acabado"]);
-    const lote = chamadas("salvar_produto_acabado")[0][1];
-    expect(lote._id).toBe("a");
-    expect(lote._rev_base).toBe(1);
-    expect(lote._dados.markup_atacado).toBeNull(); // digitar preço limpa o markup do canal no rascunho
-    const fixo = chamadas("salvar_precos_fixo_produto_acabado")[0][1];
-    expect(fixo).toEqual({
-      _produto_id: "a", _tocar_atacado: true, _preco_atacado_fixo: 1234.56, _tocar_varejo: false, _preco_varejo_fixo: null,
-    });
-    expect(Number.isNaN(fixo._preco_atacado_fixo)).toBe(false);
+    expect(ordemDasChamadas()).toEqual(["salvar_produto_acabado_com_preco"]);
+    const c = chamadas("salvar_produto_acabado_com_preco")[0][1];
+    expect(c._id).toBe("a");
+    expect(c._rev_base).toBe(1);
+    expect(c._dados.markup_atacado).toBeNull(); // digitar preço limpa o markup do canal no rascunho
+    expect(c._preco).toEqual({ tocar_atacado: true, preco_atacado_fixo: 1234.56 });
+    expect(Object.keys(c._preco).some((k) => k.startsWith("markup_"))).toBe(false);
+    expect(Number.isNaN(c._preco.preco_atacado_fixo)).toBe(false);
+    expect(chamadas("salvar_produto_acabado")).toHaveLength(0);
+    expect(chamadas("salvar_precos_fixo_produto_acabado")).toHaveLength(0);
     expect(chamadas("salvar_markups_produto_acabado")).toHaveLength(0);
     // o produto B (não editado) NÃO foi reenviado
-    expect(chamadas("salvar_produto_acabado").every((c) => c[1]._id === "a")).toBe(true);
-    // limpo depois do Salvar (rev relido DEPOIS do preço fixo: 1 → lote 2 → preço fixo 3)
+    expect(chamadas("salvar_produto_acabado_com_preco").every((x) => x[1]._id === "a")).toBe(true);
+    // limpo depois do Salvar (rev relido: 1 → preço 2 → lote 3)
     expect(botaoExato("Salvo")).toBeTruthy();
     expect(toastMock.error).not.toHaveBeenCalled();
     expect(toastMock.success).toHaveBeenCalledWith("Produtos salvos.");
@@ -262,27 +262,28 @@ describe("Produto Acabado — o Salvar em lote grava markup (salvar_produto_acab
   });
 });
 
-// ── 3. P0409 e falha do preço fixo ──
-describe("Produto Acabado — conflito e falha parcial", () => {
-  it("P0409 no lote: o preço fixo NÃO roda (herda o CAS do _rev_base)", async () => {
+// ── 3. P0409 e recusa da chamada (tudo ou nada) ──
+describe("Produto Acabado — conflito e recusa: a chamada é UMA só, então nada fica salvo", () => {
+  it("P0409: a única chamada é a do preço com o lote; nenhuma outra RPC de gravação roda e o card é reconciliado", async () => {
     banco([rowPA("a", "Vestido")]);
     const base = rpcMock.getMockImplementation()!;
     rpcMock.mockImplementation(async (nome: string, args: any) =>
-      nome === "salvar_produto_acabado" ? { data: null, error: { code: "P0409", message: "conflito_versao" } } : base(nome, args));
+      nome === "salvar_produto_acabado_com_preco" ? { data: null, error: { code: "P0409", message: "conflito_versao: o registro foi salvo por outra pessoa" } } : base(nome, args));
     await abrirCardA();
     await digitar(campoPreco("Preço atacado"), "100,00");
     await clicar(botaoExato("Salvar"));
     await tick(30);
-    expect(chamadas("salvar_produto_acabado")).toHaveLength(1);
-    expect(chamadas("salvar_precos_fixo_produto_acabado")).toHaveLength(0);
+    expect(ordemDasChamadas().filter((n) => n.startsWith("salvar_"))).toEqual(["salvar_produto_acabado_com_preco"]);
+    expect(toastMock.warning).toHaveBeenCalled();
+    expect(String(toastMock.warning.mock.calls[0][0])).toMatch(/Alguém salvou "Vestido" agora/);
   });
 
-  it("falha SÓ do preço fixo (lote já comitou): avisa em PT, o produto segue 'editado' e o próximo Salvar manda o rev novo (sem P0409 falso)", async () => {
+  it("recusa do preço (42501 preco_fechado): NADA foi salvo — o toast diz isso, o produto segue 'editado' com o digitado, o rev NÃO muda e o próximo Salvar manda o MESMO rev (sem P0409 falso)", async () => {
     banco([rowPA("a", "Vestido")]);
     const base = rpcMock.getMockImplementation()!;
     let falhar = true;
     rpcMock.mockImplementation(async (nome: string, args: any) => {
-      if (nome === "salvar_precos_fixo_produto_acabado" && falhar) return { data: null, error: { code: "P0001", message: "O preço precisa ser maior que zero." } };
+      if (nome === "salvar_produto_acabado_com_preco" && falhar) return { data: null, error: { code: "42501", message: "preco_fechado" } };
       return base(nome, args);
     });
     await abrirCardA();
@@ -290,94 +291,140 @@ describe("Produto Acabado — conflito e falha parcial", () => {
     await clicar(botaoExato("Salvar"));
     await tick(30);
     expect(toastMock.error).toHaveBeenCalledTimes(1);
+    const msg = String(toastMock.error.mock.calls[0][0]);
+    expect(msg).toMatch(/está fechado/);
+    expect(msg).toMatch(/Nada foi salvo\./);
+    expect(msg).not.toMatch(/foram salvos|já foi salvo/);
     expect(botaoExato("Salvar")).toBeTruthy(); // continua editado (o preço digitado ficou no rascunho)
     expect(campoPreco("Preço atacado").value).toBe("100,00");
-    // tenta de novo: o lote carrega o rev que o servidor tem agora (2: o lote do 1º Salvar bumpou)
+    // tenta de novo: nada gravou, o rev é o MESMO (1)
     falhar = false;
     rpcMock.mockClear();
     await clicar(botaoExato("Salvar"));
     await tick(30);
-    expect(chamadas("salvar_produto_acabado")[0][1]._rev_base).toBe(2);
-    expect(chamadas("salvar_precos_fixo_produto_acabado")).toHaveLength(1);
+    expect(chamadas("salvar_produto_acabado_com_preco")[0][1]._rev_base).toBe(1);
     expect(botaoExato("Salvo")).toBeTruthy();
+  });
+
+  it("as outras recusas da função do preço também dizem que nada foi salvo, em PT: 'produto novo', formato, produto não encontrado e deadlock", async () => {
+    const casos: Array<[any, RegExp]> = [
+      [{ code: "P0001", message: "preco_invalido: markup_atacado do lote apagaria o preco fixo atacado (mande markup_atacado nulo)" }, /não pôde ser enviado junto com o produto/],
+      [{ code: "P0001", message: "preco_invalido: produto novo nao recebe preco nesta chamada" }, /só pode ser salvo em um produto que já existe/],
+      [{ code: "P0002", message: "nao_encontrado: produto" }, /não foi encontrado nesta loja/],
+      [{ code: "40P01", message: "deadlock detected" }, /ao mesmo tempo/],
+    ];
+    for (const [erroBanco, esperado] of casos) {
+      rpcMock.mockReset();
+      toastMock.error.mockReset();
+      banco([rowPA("a", "Vestido")]);
+      const base = rpcMock.getMockImplementation()!;
+      rpcMock.mockImplementation(async (nome: string, args: any) => (nome === "salvar_produto_acabado_com_preco" ? { data: null, error: erroBanco } : base(nome, args)));
+      await abrirCardA();
+      await digitar(campoPreco("Preço atacado"), "100,00");
+      await clicar(botaoExato("Salvar"));
+      await tick(30);
+      expect(toastMock.error, erroBanco.message).toHaveBeenCalledTimes(1);
+      const msg = String(toastMock.error.mock.calls[0][0]);
+      expect(msg, erroBanco.message).toMatch(esperado);
+      expect(msg, erroBanco.message).toMatch(/Nada foi salvo\./);
+      expect(msg).not.toMatch(/servidor não reconhece/); // nunca o texto do card comprado
+      await act(async () => { root?.unmount(); });
+      root = null; host?.remove(); host = null;
+      while (document.body.firstChild) document.body.removeChild(document.body.firstChild);
+    }
   });
 });
 
-// ── 3b. troca markup -> preço fixo no MESMO canal (perda de dado se a 2ª RPC cair) ──
-describe("Produto Acabado — troca markup -> preço fixo: o lote NÃO zera o markup do servidor", () => {
-  it("lote manda o markup do SERVIDOR (2,5), nunca null; a 2ª RPC cai (P0001): nada some no banco, o aviso diz que o produto foi salvo, o fixo digitado fica sujo e re-salvável", async () => {
+// ── 3b. troca markup -> preço fixo no MESMO canal (a ordem NOVA: o preço grava antes e o lote manda markup nulo) ──
+describe("Produto Acabado — troca markup -> preço fixo: o lote manda markup NULO no canal e o preço vai no `_preco`", () => {
+  it("o `_dados` leva markup_atacado NULO (nunca o do servidor: o lote apagaria o preço que a pessoa digitou); o canal sem mudança segue com o dele; a recusa não deixa NADA salvo e o re-Salvar converge", async () => {
     banco([rowPA("a", "Vestido", { markup_atacado: 2.5, markup_varejo: 3 })]);
     const base = rpcMock.getMockImplementation()!;
     let falhar = true;
     rpcMock.mockImplementation(async (nome: string, args: any) => {
-      if (nome === "salvar_precos_fixo_produto_acabado" && falhar) return { data: null, error: { code: "P0001", message: "O preço precisa ser maior que zero." } };
+      if (nome === "salvar_produto_acabado_com_preco" && falhar) return { data: null, error: { code: "P0001", message: "O preço precisa ser maior que zero." } };
       return base(nome, args);
     });
     await abrirCardA();
     await digitar(campoPreco("Preço atacado"), "300,00"); // rascunho: markup_atacado = null, fixo = 300
     await clicar(botaoExato("Salvar"));
     await tick(30);
-    const lote1 = chamadas("salvar_produto_acabado")[0][1];
-    expect(lote1._dados.markup_atacado).toBe(2.5); // NÃO null: o preço/markup salvos não são zerados se a 2ª RPC não rodar
-    expect(lote1._dados.markup_varejo).toBe(3);    // canal sem mudança
-    expect(chamadas("salvar_precos_fixo_produto_acabado")[0][1]).toEqual({
-      _produto_id: "a", _tocar_atacado: true, _preco_atacado_fixo: 300, _tocar_varejo: false, _preco_varejo_fixo: null,
-    });
-    // aviso completo mesmo em P0001: o produto JÁ gravou
+    const c1 = chamadas("salvar_produto_acabado_com_preco")[0][1];
+    expect(c1._dados.markup_atacado).toBeNull();  // preço novo grava antes e limpa o markup: o lote NÃO manda o do servidor (2,5)
+    expect(c1._dados.markup_varejo).toBe(3);      // canal sem mudança
+    expect(c1._preco).toEqual({ tocar_atacado: true, preco_atacado_fixo: 300 });
+    // a chamada recusou: nada gravou; o toast mostra o texto do banco (já em PT) e o digitado segue na tela
     expect(toastMock.error).toHaveBeenCalledTimes(1);
-    const msg = String(toastMock.error.mock.calls[0][0]);
-    expect(msg).toMatch(/foram salvos, mas o preço fixo não/);
-    expect(msg).toContain("O preço precisa ser maior que zero.");
-    // sujo e re-salvável: o digitado segue na tela
+    expect(String(toastMock.error.mock.calls[0][0])).toContain("O preço precisa ser maior que zero.");
     expect(botaoExato("Salvar")).toBeTruthy();
     expect(campoPreco("Preço atacado").value).toBe("300,00");
-    // re-salva: o baseline do servidor ainda é markup 2,5 (nunca null) e o rev é o atual (2)
+    // re-salva: o baseline do servidor não mudou (rev 1; markup 2,5) e a chamada é a mesma
     falhar = false;
     rpcMock.mockClear();
     await clicar(botaoExato("Salvar"));
     await tick(30);
-    const lote2 = chamadas("salvar_produto_acabado")[0][1];
-    expect(lote2._rev_base).toBe(2);
-    expect(lote2._dados.markup_atacado).toBe(2.5);
-    expect(chamadas("salvar_precos_fixo_produto_acabado")).toHaveLength(1);
-    // sucesso das 2 RPCs: converge (fixo setado, markup limpo) e nada mais é enviado
+    const c2 = chamadas("salvar_produto_acabado_com_preco")[0][1];
+    expect(c2._rev_base).toBe(1);
+    expect(c2._dados.markup_atacado).toBeNull();
+    expect(c2._preco).toEqual({ tocar_atacado: true, preco_atacado_fixo: 300 });
+    // sucesso: converge (fixo setado, markup limpo) e nada mais é enviado
     expect(botaoExato("Salvo")).toBeTruthy();
     rpcMock.mockClear();
     expect(botaoExato("Salvo")!.disabled).toBe(true);
     expect(ordemDasChamadas()).toEqual([]);
   });
 
-  it("falha do preço fixo relê o produto e as telas vizinhas (o lote comitou)", async () => {
-    banco([rowPA("a", "Vestido", { markup_atacado: 2.5 })]);
-    const base = rpcMock.getMockImplementation()!;
-    rpcMock.mockImplementation(async (nome: string, args: any) =>
-      nome === "salvar_precos_fixo_produto_acabado" ? { data: null, error: { code: "P0001", message: "x" } } : base(nome, args));
-    const lidas: string[] = [];
-    const { QueryClient: QC } = await import("@tanstack/react-query");
-    const orig = QC.prototype.invalidateQueries;
-    QC.prototype.invalidateQueries = function (this: any, f: any, ...r: any[]) { lidas.push(JSON.stringify(f?.queryKey)); return orig.call(this, f, ...r); } as any;
-    try {
-      await abrirCardA();
-      await digitar(campoPreco("Preço atacado"), "300,00");
-      await clicar(botaoExato("Salvar"));
-      await tick(30);
-    } finally { QC.prototype.invalidateQueries = orig; }
-    for (const k of ["produtos-acabados", "modelos-planejamento", "modelo", "plan-revenda-markups", "plan-custo-unit"]) expect(lidas).toContain(JSON.stringify([k]));
+  it("a recusa da chamada NÃO relê nada (nada mudou no banco); o sucesso com preço relê o produto e as telas vizinhas", async () => {
+    const lerChaves = async (falha: boolean) => {
+      rpcMock.mockReset();
+      banco([rowPA("a", "Vestido", { markup_atacado: 2.5 })]);
+      const base = rpcMock.getMockImplementation()!;
+      rpcMock.mockImplementation(async (nome: string, args: any) =>
+        nome === "salvar_produto_acabado_com_preco" && falha ? { data: null, error: { code: "P0001", message: "x" } } : base(nome, args));
+      const lidas: string[] = [];
+      const { QueryClient: QC } = await import("@tanstack/react-query");
+      const orig = QC.prototype.invalidateQueries;
+      QC.prototype.invalidateQueries = function (this: any, f: any, ...r: any[]) { lidas.push(JSON.stringify(f?.queryKey)); return orig.call(this, f, ...r); } as any;
+      try {
+        await abrirCardA();
+        lidas.length = 0;
+        await digitar(campoPreco("Preço atacado"), "300,00");
+        await clicar(botaoExato("Salvar"));
+        await tick(30);
+      } finally { QC.prototype.invalidateQueries = orig; }
+      await act(async () => { root?.unmount(); });
+      root = null; host?.remove(); host = null;
+      while (document.body.firstChild) document.body.removeChild(document.body.firstChild);
+      return lidas;
+    };
+    const naRecusa = await lerChaves(true);
+    for (const k of ["produtos-acabados", "modelos-planejamento", "modelo", "plan-revenda-markups", "plan-custo-unit"]) expect(naRecusa).not.toContain(JSON.stringify([k]));
+    const noSucesso = await lerChaves(false);
+    for (const k of ["produtos-acabados", "modelos-planejamento", "modelo", "plan-revenda-markups", "plan-custo-unit"]) expect(noSucesso).toContain(JSON.stringify([k]));
   });
 
-  it("caso normal intacto: só markup editado manda o markup NOVO; só o fixo trocado de canal que já tinha fixo manda o markup do servidor (null)", async () => {
+  it("caso normal intacto: só markup editado manda o markup NOVO; o canal que já tinha fixo e teve o fixo trocado manda markup nulo; o `_preco` leva só o canal do fixo", async () => {
     banco([rowPA("a", "Vestido", { markup_atacado: 2.5, preco_varejo_fixo: 300 })]);
     await abrirCardA();
     await digitar(campoMarkup("atac"), "4");
     await digitar(campoPreco("Preço varejo"), "350,00");
     await clicar(botaoExato("Salvar"));
     await tick(30);
-    const dados = chamadas("salvar_produto_acabado")[0][1]._dados;
-    expect(dados.markup_atacado).toBe(4);   // markup editado vai novo
-    expect(dados.markup_varejo).toBeNull(); // canal com fixo no servidor: markup do servidor = null
-    expect(chamadas("salvar_precos_fixo_produto_acabado")[0][1]).toEqual({
-      _produto_id: "a", _tocar_atacado: false, _preco_atacado_fixo: null, _tocar_varejo: true, _preco_varejo_fixo: 350,
-    });
+    const c = chamadas("salvar_produto_acabado_com_preco")[0][1];
+    expect(c._dados.markup_atacado).toBe(4);   // markup editado vai novo
+    expect(c._dados.markup_varejo).toBeNull(); // canal com fixo novo: markup nulo
+    expect(c._preco).toEqual({ tocar_varejo: true, preco_varejo_fixo: 350 });
+  });
+
+  it("esvaziar o preço fixo de um canal (sem markup): `_preco` leva `tocar_*: true` com a chave do valor NULA (esvaziar, nunca chave ausente)", async () => {
+    banco([rowPA("a", "Vestido", { preco_atacado_fixo: 150 })]);
+    await abrirCardA();
+    await digitar(campoPreco("Preço atacado"), "");
+    await clicar(botaoExato("Salvar"));
+    await tick(30);
+    const c = chamadas("salvar_produto_acabado_com_preco")[0][1];
+    expect(c._preco).toEqual({ tocar_atacado: true, preco_atacado_fixo: null });
+    expect(Object.prototype.hasOwnProperty.call(c._preco, "preco_atacado_fixo")).toBe(true);
   });
 });
 
@@ -395,7 +442,7 @@ describe("Produto Acabado — trava da Integração no Salvar em lote (cobre só
     expect(campoPreco("Preço atacado").disabled).toBe(false);
   });
 
-  it("travou DEPOIS de editar o preço varejo: o varejo é revertido ao do servidor (nem lote nem preço fixo o levam) e avisa; o atacado grava", async () => {
+  it("travou DEPOIS de editar o preço varejo: o varejo é revertido ao do servidor (nem `_dados` nem `_preco` o levam) e avisa; o atacado grava", async () => {
     banco([rowPA("a", "Vestido")]);
     await abrirCardA();
     await digitar(campoPreco("Preço varejo"), "399,90"); // editou o varejo ainda livre
@@ -403,56 +450,79 @@ describe("Produto Acabado — trava da Integração no Salvar em lote (cobre só
     await digitar(campoPreco("Preço atacado"), "199,90"); // re-render (o Sheet relê o estado) + edição do atacado
     await clicar(botaoExato("Salvar"));
     await tick(30);
-    const fixo = chamadas("salvar_precos_fixo_produto_acabado");
-    expect(fixo).toHaveLength(1);
-    expect(fixo[0][1]).toEqual({ _produto_id: "a", _tocar_atacado: true, _preco_atacado_fixo: 199.9, _tocar_varejo: false, _preco_varejo_fixo: null });
-    expect(chamadas("salvar_produto_acabado")[0][1]._dados.markup_varejo).toBeNull();
+    const c = chamadas("salvar_produto_acabado_com_preco");
+    expect(c).toHaveLength(1);
+    expect(c[0][1]._preco).toEqual({ tocar_atacado: true, preco_atacado_fixo: 199.9 });
+    expect(c[0][1]._dados.markup_varejo).toBeNull();
     expect(toastMock.warning).toHaveBeenCalled();
     expect(String(toastMock.warning.mock.calls[0][0])).toMatch(/Valor varejo foi travado pela Integração/);
     expect(campoPreco("Preço varejo").value).toBe(""); // voltou ao servidor (sem preço fixo)
     expect(toastMock.error).not.toHaveBeenCalled();
   });
 
-  it("a RPC do preço fixo recusa por trava (42501 integracao_travado) depois do lote: reverte o varejo, avisa UMA vez e o produto segue editado só no que sobrou", async () => {
+  it("a função do preço recusa por trava (42501 integracao_travado): reverte o varejo, avisa UMA vez (sem 2º toast) e o atacado digitado segue editado — nada foi salvo", async () => {
     banco([rowPA("a", "Vestido")]);
     const base = rpcMock.getMockImplementation()!;
+    let recusar = true;
     rpcMock.mockImplementation(async (nome: string, args: any) =>
-      nome === "salvar_precos_fixo_produto_acabado"
+      nome === "salvar_produto_acabado_com_preco" && recusar
         ? { data: null, error: { code: "42501", message: "integracao_travado: preco_venda" } }
         : base(nome, args));
     await abrirCardA();
     await digitar(campoPreco("Preço varejo"), "399,90");
+    await digitar(campoPreco("Preço atacado"), "199,90");
     // a trava só chega quando o servidor recusa (o estado local ainda é velho): o fresco vem do refetch do cache do React Query
     integ.mapa = { "m-a": travaPreco };
     await clicar(botaoExato("Salvar"));
     await tick(30);
-    expect(chamadas("salvar_precos_fixo_produto_acabado")).toHaveLength(1);
+    expect(chamadas("salvar_produto_acabado_com_preco")).toHaveLength(1);
     expect(toastMock.warning).toHaveBeenCalledTimes(1);
     expect(String(toastMock.warning.mock.calls[0][0])).toMatch(/Valor varejo foi travado pela Integração/);
     expect(toastMock.error).not.toHaveBeenCalled(); // o toast de trava já avisou (sem 2º toast genérico)
     expect(campoPreco("Preço varejo").value).toBe(""); // revertido ao servidor
-    expect(botaoExato("Salvo")).toBeTruthy(); // o lote gravou o resto e não sobrou edição pendente
+    expect(campoPreco("Preço atacado").value).toBe("199,90"); // o atacado digitado continua na tela
+    expect(botaoExato("Salvar")).toBeTruthy(); // nada foi salvo: o atacado segue editado
+    // o próximo Salvar leva só o atacado e grava (rev inalterado: a recusa não gravou nada)
+    recusar = false;
+    rpcMock.mockClear();
+    await clicar(botaoExato("Salvar"));
+    await tick(30);
+    const c2 = chamadas("salvar_produto_acabado_com_preco")[0][1];
+    expect(c2._rev_base).toBe(1);
+    expect(c2._preco).toEqual({ tocar_atacado: true, preco_atacado_fixo: 199.9 });
+    expect(botaoExato("Salvo")).toBeTruthy();
   });
 });
 
 // ── funções puras ──
-describe("markupsParaLote (shared.ts)", () => {
+describe("markupsParaLote / montarPrecoPA (shared.ts)", () => {
   const plano = { tocarAtacado: true, precoAtacado: 300, tocarVarejo: false, precoVarejo: null };
-  it("canal tocado com fixo: markup do servidor; canal não tocado: o do rascunho", () => {
-    expect(markupsParaLote({ markup_atacado: null, markup_varejo: 3 }, { markup_atacado: 2.5, markup_varejo: 3 }, plano)).toEqual({ markup_atacado: 2.5, markup_varejo: 3 });
+  it("canal tocado com fixo NÃO-nulo: markup NULO sempre (mesmo com markup no rascunho); canal não tocado: o do rascunho", () => {
+    expect(markupsParaLote({ markup_atacado: null, markup_varejo: 3 }, plano)).toEqual({ markup_atacado: null, markup_varejo: 3 });
+    expect(markupsParaLote({ markup_atacado: 2.5, markup_varejo: 3 }, plano)).toEqual({ markup_atacado: null, markup_varejo: 3 });
   });
   it("sem plano ou fixo vazio (destrava): segue o rascunho", () => {
-    expect(markupsParaLote({ markup_atacado: 4, markup_varejo: null }, { markup_atacado: 2.5, markup_varejo: null }, null)).toEqual({ markup_atacado: 4, markup_varejo: null });
-    expect(markupsParaLote({ markup_atacado: null, markup_varejo: null }, { markup_atacado: 2.5, markup_varejo: null }, { ...plano, precoAtacado: null }).markup_atacado).toBeNull();
+    expect(markupsParaLote({ markup_atacado: 4, markup_varejo: null }, null)).toEqual({ markup_atacado: 4, markup_varejo: null });
+    expect(markupsParaLote({ markup_atacado: null, markup_varejo: null }, { ...plano, precoAtacado: null }).markup_atacado).toBeNull();
   });
-  it("sem leitura do servidor cai no rascunho", () => {
-    expect(markupsParaLote({ markup_atacado: null, markup_varejo: null }, undefined, plano).markup_atacado).toBeNull();
+  it("montarPrecoPA: só as chaves do fixo (nunca markup_*); `tocar_*: true` leva SEMPRE a chave do valor (null = esvaziar); canal intocado sem chave; sem plano = null", () => {
+    expect(montarPrecoPA(null)).toBeNull();
+    expect(montarPrecoPA(plano)).toEqual({ tocar_atacado: true, preco_atacado_fixo: 300 });
+    expect(montarPrecoPA({ tocarAtacado: false, precoAtacado: null, tocarVarejo: true, precoVarejo: null })).toEqual({ tocar_varejo: true, preco_varejo_fixo: null });
+    const ambos = montarPrecoPA({ tocarAtacado: true, precoAtacado: 10, tocarVarejo: true, precoVarejo: 20 })!;
+    expect(ambos).toEqual({ tocar_atacado: true, preco_atacado_fixo: 10, tocar_varejo: true, preco_varejo_fixo: 20 });
+    expect(Object.keys(ambos).some((k) => k.startsWith("markup_"))).toBe(false);
+    expect(montarPrecoPA({ tocarAtacado: false, precoAtacado: null, tocarVarejo: false, precoVarejo: null })).toBeNull();
   });
-  it("precosAposSalvar na troca markup->fixo: 2ª RPC ok => fixo, markup limpo; 2ª RPC falhou => markup do servidor preservado, sem fixo", () => {
+  it("montarPrecoPA é pura: a mesma entrada dá a mesma saída e não muda o plano", () => {
+    const antes = JSON.stringify(plano);
+    expect(montarPrecoPA(plano)).toEqual(montarPrecoPA(plano));
+    expect(JSON.stringify(plano)).toBe(antes);
+  });
+  it("precosAposSalvar na troca markup->fixo: fixo gravado, markup limpo (a chamada é tudo ou nada: com sucesso é sempre este resultado)", () => {
     const serv = { preco_atacado_fixo: null, preco_varejo_fixo: null, markup_atacado: 2.5, markup_varejo: null };
     const p = { preco_atacado_fixo: 300, preco_varejo_fixo: null, markup_atacado: null, markup_varejo: null };
-    expect(precosAposSalvar(p, serv, plano, true)).toEqual({ preco_atacado_fixo: 300, markup_atacado: null, preco_varejo_fixo: null, markup_varejo: null });
-    expect(precosAposSalvar(p, serv, plano, false)).toEqual({ preco_atacado_fixo: null, markup_atacado: 2.5, preco_varejo_fixo: null, markup_varejo: null });
+    expect(precosAposSalvar(p, serv, plano)).toEqual({ preco_atacado_fixo: 300, markup_atacado: null, preco_varejo_fixo: null, markup_varejo: null });
   });
 });
 
@@ -483,22 +553,22 @@ describe("planejarPrecosFixo / precosAposSalvar (shared.ts)", () => {
 
   it("precosAposSalvar: fixo gravado vira o do servidor e limpa o markup do canal", () => {
     const plano = planejarPrecosFixo(p({ preco_atacado_fixo: 10 }), { preco_atacado_fixo: null, preco_varejo_fixo: null });
-    expect(precosAposSalvar(p({ preco_atacado_fixo: 10 }), { preco_atacado_fixo: null, preco_varejo_fixo: null }, plano, true))
+    expect(precosAposSalvar(p({ preco_atacado_fixo: 10 }), { preco_atacado_fixo: null, preco_varejo_fixo: null }, plano))
       .toEqual({ preco_atacado_fixo: 10, markup_atacado: null, preco_varejo_fixo: null, markup_varejo: null });
   });
-  it("precosAposSalvar: RPC do preço falhou → o servidor segue com o fixo antigo (o digitado fica só no rascunho)", () => {
-    const serv = { preco_atacado_fixo: 5, preco_varejo_fixo: null };
-    const plano = planejarPrecosFixo(p({ preco_atacado_fixo: 10 }), serv);
-    expect(precosAposSalvar(p({ preco_atacado_fixo: 10 }), serv, plano, false).preco_atacado_fixo).toBe(5);
+  it("precosAposSalvar: preço esvaziado (tocar com null) limpa o fixo e deixa o markup que o lote mandou (nulo)", () => {
+    const serv = { preco_atacado_fixo: 150, preco_varejo_fixo: null };
+    const plano = planejarPrecosFixo(p(), serv);
+    expect(precosAposSalvar(p(), serv, plano)).toEqual({ preco_atacado_fixo: null, markup_atacado: null, preco_varejo_fixo: null, markup_varejo: null });
   });
   it("precosAposSalvar: markup do lote não-nulo limpa o fixo do canal no servidor", () => {
     const serv = { preco_atacado_fixo: 150, preco_varejo_fixo: null };
-    expect(precosAposSalvar(p({ markup_atacado: 2.5 }), serv, null, true))
+    expect(precosAposSalvar(p({ markup_atacado: 2.5 }), serv, null))
       .toEqual({ preco_atacado_fixo: null, markup_atacado: 2.5, preco_varejo_fixo: null, markup_varejo: null });
   });
   it("precosAposSalvar: sem nada tocado o fixo do servidor permanece", () => {
     const serv = { preco_atacado_fixo: 150, preco_varejo_fixo: 300 };
-    expect(precosAposSalvar(p({ preco_atacado_fixo: 150, preco_varejo_fixo: 300 }), serv, null, true))
+    expect(precosAposSalvar(p({ preco_atacado_fixo: 150, preco_varejo_fixo: 300 }), serv, null))
       .toEqual({ preco_atacado_fixo: 150, markup_atacado: null, preco_varejo_fixo: 300, markup_varejo: null });
   });
 });
