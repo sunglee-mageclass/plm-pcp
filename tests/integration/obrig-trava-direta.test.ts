@@ -2210,8 +2210,8 @@ describe.skipIf(!RODA)("obrig-trava-direta — migration, _down e _down_drop", (
     });
   });
 
-  it("ordem_lifo: o harness desfaz a 998700 (Task 6C), a 998600 (Task 6B, correção 1), a 998500 (Task 6B), a 998000 (Task 6), a 997500 (Task 5B), a 997000 (Task 5) e a 996000 ANTES da 995700 e da 995000 (OBRIG_FILA em ordem de aplicação, 998700 por último); sem elas vivas, o _down_drop da 995700 passa", async () => {
-    expect(OBRIG_FILA.map((e) => e.id)).toEqual(["994000", "995000", "995500", "995700", "996000", "997000", "997500", "998000", "998500", "998600", "998700"]);
+  it("ordem_lifo: o harness desfaz a 998800 (Task 8B), a 998700 (Task 6C), a 998600 (Task 6B, correção 1), a 998500 (Task 6B), a 998000 (Task 6), a 997500 (Task 5B), a 997000 (Task 5) e a 996000 ANTES da 995700 e da 995000 (OBRIG_FILA em ordem de aplicação, 998800 por último); sem elas vivas, o _down_drop da 995700 passa", async () => {
+    expect(OBRIG_FILA.map((e) => e.id)).toEqual(["994000", "995000", "995500", "995700", "996000", "997000", "997500", "998000", "998500", "998600", "998700", "998800"]);
     await withTx(async (c) => {
       await garante(c);
       await dropObrigSePreciso(c);
@@ -2223,6 +2223,7 @@ describe.skipIf(!RODA)("obrig-trava-direta — migration, _down e _down_drop", (
       expect(await obrigViva(c, OBRIG_FILA.find((x) => x.id === "998500")!)).toBe(false);
       expect(await obrigViva(c, OBRIG_FILA.find((x) => x.id === "998600")!)).toBe(false);
       expect(await obrigViva(c, OBRIG_FILA.find((x) => x.id === "998700")!)).toBe(false);
+      expect(await obrigViva(c, OBRIG_FILA.find((x) => x.id === "998800")!)).toBe(false); // Task 8B: a Auditoria dos obrigatorios (so o texto de `_auditoria_numjson_ok`) tambem sai
       expect(await existe(c, "public._obrig_antes(uuid[])")).toBe(false);
       expect(await existe(c, "public.salvar_modelo_servico_mo_inicial(uuid,jsonb)")).toBe(false);
     });

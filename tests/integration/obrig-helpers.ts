@@ -118,6 +118,15 @@ export const OBRIG_FILA: readonly ObrigEntrada[] = [
     sentinela: "public._kanban_restaurar_destinos(uuid,uuid)",
     down: "supabase/rollback/20261231998700_obrig_envio_reprovado_down.sql",
   },
+  {
+    // Task 8B: a Auditoria mostra os valores dos campos obrigatorios a quem nao ve custo (SO o texto de `_auditoria_numjson_ok`, que ganha `tenant_config.obrig_colunas` e `tenant_config_obrig_permitidos.campos` na lista permitida; nada novo).
+    // O texto novo CITA a tabela e a coluna da 993000: o `_down_drop` da 993000 recusa enquanto ele estiver vivo, e o `_down` da 991000 do Mural so aceita o texto da 991000. Por isso fica POR CIMA de tudo e sai PRIMEIRO na volta (LIFO).
+    // Viva = o texto da funcao cita a lista dos campos obrigatorios. Só tem `down` (devolve o texto da 991000: md5 no cabecalho da migration; sem `drop`).
+    id: "998800",
+    vivaSql:
+      "SELECT coalesce(to_regprocedure('public._auditoria_numjson_ok(text,text)') IS NOT NULL AND position('tenant_config_obrig_permitidos.campos' in pg_get_functiondef(to_regprocedure('public._auditoria_numjson_ok(text,text)'))) > 0, false) AS v",
+    down: "supabase/rollback/20261231998800_obrig_auditoria_valores_down.sql",
+  },
 ];
 
 /** `SET LOCAL` das migrations vale para a txn INTEIRA do teste: devolve ao normal da suíte. */

@@ -13,7 +13,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { hasDb, ehBancoLocal, withTx, um, semJwt, TENANT_TESTE } from "./db";
 import { aplicarArquivo } from "./mig-txn";
-import { MURAL_ARQ, MURAL_ORDEM, MARCA_NEUTRO, aplicaMural, voltaMuralSePreciso, muralViva, semeiaMural, chama, erro, sucesso, CHAVES_MURAL, CHAVE_APROVAR_ANTIGA, type CenaMural, type MuralId } from "./mural-helpers";
+import { MURAL_ARQ, MURAL_ORDEM, MARCA_NEUTRO, aplicaMural, voltaMuralSePreciso, voltaObrigAuditoriaSePreciso, muralViva, semeiaMural, chama, erro, sucesso, CHAVES_MURAL, CHAVE_APROVAR_ANTIGA, type CenaMural, type MuralId } from "./mural-helpers";
 import { desfazMuralAreaSePreciso, zeraTravas } from "./audg-helpers";
 import { MD5_650 } from "./audg-leitura-md5";
 
@@ -121,6 +121,7 @@ const aplicaOk = async (c: Client, rel: string): Promise<void> => {
 async function cena(fn: (c: Client, k: CenaMural) => Promise<void>): Promise<void> {
   await withTx(async (c) => {
     await aplicaMural(c);
+    await voltaObrigAuditoriaSePreciso(c); // a 998800 (campos obrigatorios) esta por cima da 991000: o estado que estes casos testam e o do 69o (sem ela); no-op se nao esta viva
     expect(await muralViva(c, "992000")).toBe(true);
     const k = await semeiaMural(c);
     await fn(c, k);

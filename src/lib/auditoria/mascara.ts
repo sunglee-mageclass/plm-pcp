@@ -56,7 +56,7 @@ export const TABELAS_SEM_VALOR_DE_CUSTO = ["user_permissions", "papeis", "papel_
 
 /**
  * LISTA PERMITIDA de NÚMERO/JSON (`_auditoria_numjson_ok`, coluna de gatilho `tabela.coluna`): fora dela o valor some para quem não vê custos (a regra por NOME falhava aberta:
- * `produtos_acabados.insumos_total` é dinheiro e não tem palavra de dinheiro no nome). Cópia do texto da função SQL VIGENTE (a da 991000 do Mural: a da 650000 + as 9 chaves do Mural no fim da lista + a condição da `Versão` do card no fim do RETURN, `ROTULO_VERSAO_DO_CARD`); o teste compara.
+ * `produtos_acabados.insumos_total` é dinheiro e não tem palavra de dinheiro no nome). Cópia do texto da função SQL VIGENTE (a da 998800 dos campos obrigatórios: a da 991000 do Mural, que é a da 650000 + as 9 chaves do Mural + a condição da `Versão` do card no fim do RETURN (`ROTULO_VERSAO_DO_CARD`), + as 2 chaves dos campos obrigatórios no fim da lista); o teste compara.
  */
 export const NUMJSON_PERMITIDAS = [
   "artigos.largura_estimada", "artigos.rendimento", "artigos.rev", "aviamentos.largura_exata", "aviamentos.largura_exata_vazado",
@@ -108,6 +108,8 @@ export const NUMJSON_PERMITIDAS = [
   "mural_adesivos.x", "mural_adesivos.y", "mural_adesivos.largura", "mural_adesivos.altura",
   "mural_referencias_arranjo.fotos_na_ordem", "mural_referencias_arranjo.escondeu", "mural_referencias_arranjo.voltou_a_mostrar",
   "mural_referencias_arranjo.adicionou", "mural_referencias_arranjo.removeu",
+  // Campos obrigatórios (998800, Task 8B): o mapa campo → coluna e a lista dos campos que a loja pode exigir NÃO são custo (decisão do coordenador). `tenant_config.obrig_exige_envio` (booleano) fica de fora: este crivo só julga número, JSON e lista.
+  "tenant_config.obrig_colunas", "tenant_config_obrig_permitidos.campos",
 ] as const;
 
 /** Finais de rótulo (depois de ` · `, ` — ` ou `: `; minúsculo, sem acento) cujo valor numérico é seguro: contagens, consumos, quantidades. Cópia da função SQL. */

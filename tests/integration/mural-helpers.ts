@@ -136,11 +136,31 @@ export async function aplicaMural(c: Client, ate: MuralId = "992000"): Promise<v
   }
 }
 
+/**
+ * A 998800 (campos obrigatorios, Task 8B) redefine a `_auditoria_numjson_ok` POR CIMA da 991000 (o texto dela + 2 chaves): com ela viva o `_down` da 991000 RECUSA (so aceita o texto da 991000/650000). Entao o `_down` da 998800
+ * sai ANTES (LIFO). Sentinela POSITIVA no texto: a funcao cita `tenant_config_obrig_permitidos.campos`. Arquivo ausente ou nao viva = no-op (idempotente: o `_down` aceita o texto de antes).
+ */
+export const DOWN_OBRIG_AUDITORIA_998800 = "supabase/rollback/20261231998800_obrig_auditoria_valores_down.sql";
+export async function obrigAuditoriaViva(c: Client): Promise<boolean> {
+  const r = await c.query(`SELECT coalesce(to_regprocedure('public._auditoria_numjson_ok(text,text)') IS NOT NULL AND pg_get_functiondef(to_regprocedure('public._auditoria_numjson_ok(text,text)')) ~ 'tenant_config_obrig_permitidos\\.campos', false) AS ok`);
+  return r.rows[0].ok === true;
+}
+export async function voltaObrigAuditoriaSePreciso(c: Client): Promise<void> {
+  if (!noDisco(DOWN_OBRIG_AUDITORIA_998800) || !(await obrigAuditoriaViva(c))) return;
+  exigeBancoLocal();
+  try {
+    await aplicarArquivo(c, DOWN_OBRIG_AUDITORIA_998800);
+  } finally {
+    await zeraTravas(c);
+  }
+}
+
 /** Desfaz NESTA txn, em LIFO, os `_down` dos que estao vivos (de 992000 ate `ate`, inclusive; default = TODOS). No-op se nenhum esta vivo. */
 export async function voltaMuralSePreciso(c: Client, ate: MuralId = "940000"): Promise<void> {
   exigeBancoLocal();
   try {
     for (const id of [...MURAL_ORDEM].reverse()) {
+      if (id === "991000") await voltaObrigAuditoriaSePreciso(c); // a 998800 e a ultima a entrar na `_auditoria_numjson_ok`: sai antes do `_down` da 991000
       if (noDisco(MURAL_ARQ[id].down) && (await muralViva(c, id))) await aplicarArquivo(c, MURAL_ARQ[id].down);
       if (id === ate) break;
     }

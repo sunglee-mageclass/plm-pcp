@@ -15,3 +15,12 @@ export const MD5_650_SUCESSORES: Record<string, { antes: string; depois: string 
 
 /** O texto ANTERIOR da 991000 (sem a condicao da `Versao` do card): a copia local o teve antes da revisao final; a ida e o `_down` o aceitam como estado de partida. Nunca existiu em producao. */
 export const MD5_991_SUPERADO = "d5137cad461ac8190618dfecb29cc8c9";
+
+/**
+ * A `_auditoria_numjson_ok` e redefinida de novo pela 20261231998800_obrig_auditoria_valores (campos obrigatorios, Task 8B): o texto da 991000 + as 2 chaves `tenant_config.obrig_colunas` e
+ * `tenant_config_obrig_permitidos.campos` no fim da lista; o `_down` dela devolve o texto da 991000. SEGUNDO SALTO da cadeia 650000 -> 991000 -> 998800: o ANTES daqui e o DEPOIS da 991000 (`MD5_650_SUCESSORES`).
+ * LIFO: o `_down` da 998800 vem ANTES do da 991000 e de reaplicar ou desfazer a 650000 (`voltaObrigAuditoriaSePreciso`, mural-helpers; chamado por `desfazMuralAreaSePreciso` e por `voltaMuralSePreciso`).
+ */
+export const MD5_998800_SUCESSORES: Record<string, { antes: string; depois: string }> = {
+  "public._auditoria_numjson_ok(text,text)": { antes: "af1eb24268cb6096a3fa01631495b4fc", depois: "9f2df31547925d63339f9a6c07c6f309" },
+};

@@ -334,6 +334,8 @@ export const NUMJSON_SEGURAS: string[] = [
   "armarios.colunas", "armarios.ordem", "artigos.etiqueta_lavagem_urls", "colecao_mixes.ordem", "colecao_subcolecoes.datas_semanas", "colecao_subcolecoes.ordem", "colecao_subcolecoes.semanas", "enderecamento_tecido.quantidade", "mix_padroes.rev", "modelo_etiquetas.consumo", "modelo_etiquetas.loss_percent", "modelo_etiquetas.numero", "modelo_observacoes.ordem", "modelos.fotos_modelo", "modelos.fotos_referencia", "modelos.tecidos_planejados", "ocs_aviamento.nfs", "ocs_aviamento.parcelas_recebimento", "ocs_etiqueta.nfs", "ocs_etiqueta.parcelas_recebimento", "ocs_tecido.etiqueta_lavagem_urls", "ocs_tecido.nf_historico", "ocs_tecido.nfs", "ocs_tecido.parcelas_recebimento", "ocs_tecido_itens.artigo_numero", "ocs_tecido_itens.rendimento", "ocs_tecido_itens.rolos_planejados", "producao_terceirizados.nf_entrada", "producao_terceirizados.nf_saida",
   // Mural (991000): a posição e o tamanho do adesivo NÃO são custo (decisão do dono, 22/dez). São COLUNAS do catálogo (o teste de deriva as exige lá).
   "mural_adesivos.x", "mural_adesivos.y", "mural_adesivos.largura", "mural_adesivos.altura",
+  // Campos obrigatórios (998800): o mapa campo → coluna (`jsonb`) e a lista dos campos que a loja pode exigir (`text[]`) NÃO são custo (decisão do coordenador, Task 8). `tenant_config.obrig_exige_envio` é booleano: este crivo não o julga, fica fora.
+  "tenant_config.obrig_colunas", "tenant_config_obrig_permitidos.campos",
 ];
 /**
  * Chaves do registro `Fotos de referência reorganizadas` do Mural (`_audit_acao` na tabela `mural_referencias_arranjo`; 991000): a contagem e as listas de CAMINHOS das fotos. NÃO são colunas da tabela, por isso ficam

@@ -134,10 +134,11 @@ describe.skipIf(!RODA)("obrig-colunas-mat — o texto e o registro", () => {
     });
   });
 
-  it("OBRIG_FILA: a 998600 é a penúltima (a 998700, Task 6C, fica por cima), tem só `down`, e está viva exatamente no texto de DEPOIS (sem `down` e sem a 998600, o harness a trata como não viva)", async () => {
-    const e = OBRIG_FILA[OBRIG_FILA.length - 2];
+  it("OBRIG_FILA: a 998600 vem antes da 998700 (Task 6C) e da 998800 (Task 8B), que ficam por cima, tem só `down`, e está viva exatamente no texto de DEPOIS (sem `down` e sem a 998600, o harness a trata como não viva)", async () => {
+    const e = OBRIG_FILA[OBRIG_FILA.length - 3];
     expect(e.id).toBe("998600");
-    expect(OBRIG_FILA[OBRIG_FILA.length - 1].id).toBe("998700");
+    expect(OBRIG_FILA[OBRIG_FILA.length - 2].id).toBe("998700");
+    expect(OBRIG_FILA[OBRIG_FILA.length - 1].id).toBe("998800");
     expect(e.down).toBe(DOWN);
     expect(e.drop).toBeUndefined();
     await withTx(async (c) => {

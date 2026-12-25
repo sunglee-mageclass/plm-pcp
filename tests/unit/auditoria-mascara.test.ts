@@ -45,6 +45,8 @@ const SQL_LEITURA = readFileSync("supabase/migrations/20261231650000_auditoria_l
 const SQL_GRAVADORES = readFileSync("supabase/migrations/20261231620000_auditoria_gravadores.sql", "utf8");
 /** A 991000 (Mural: a Auditoria mostra posição, tamanho e listas de fotos e a Versão do card): redefine `_auditoria_numjson_ok` com o texto da 650000 + 9 itens no fim da lista + a condição da Versão no fim do RETURN. */
 const SQL_MURAL_AUDITORIA = readFileSync("supabase/migrations/20261231991000_mural_auditoria.sql", "utf8");
+/** A 998800 (campos obrigatórios, Task 8B): redefine `_auditoria_numjson_ok` com o texto da 991000 + 2 itens no fim da lista (`tenant_config.obrig_colunas`, `tenant_config_obrig_permitidos.campos`). É a função VIGENTE. */
+const SQL_OBRIG_AUDITORIA = readFileSync("supabase/migrations/20261231998800_obrig_auditoria_valores.sql", "utf8");
 
 /** Corpo da função `_auditoria_campo_sensivel` na 650000. */
 function corpoFuncaoSensivel(): string {
@@ -57,10 +59,15 @@ function corpoFuncaoNumjson650(): string {
   const i = SQL_LEITURA.indexOf("FUNCTION public._auditoria_numjson_ok");
   return SQL_LEITURA.slice(i, SQL_LEITURA.indexOf("$function$;", i));
 }
-/** Corpo VIGENTE da função `_auditoria_numjson_ok`: o da 991000 (a 650000 + as 9 chaves do Mural + a Versão do card). É a que o espelho do site copia. */
-function corpoFuncaoNumjson(): string {
+/** Corpo da função `_auditoria_numjson_ok` na 991000 (a 650000 + as 9 chaves do Mural + a Versão do card): o ANTES da 998800. */
+function corpoFuncaoNumjson991(): string {
   const i = SQL_MURAL_AUDITORIA.indexOf("FUNCTION public._auditoria_numjson_ok");
   return SQL_MURAL_AUDITORIA.slice(i, SQL_MURAL_AUDITORIA.indexOf("$function$;", i));
+}
+/** Corpo VIGENTE da função `_auditoria_numjson_ok`: o da 998800 (a 991000 + as 2 chaves dos campos obrigatórios). É a que o espelho do site copia. */
+function corpoFuncaoNumjson(): string {
+  const i = SQL_OBRIG_AUDITORIA.indexOf("FUNCTION public._auditoria_numjson_ok");
+  return SQL_OBRIG_AUDITORIA.slice(i, SQL_OBRIG_AUDITORIA.indexOf("$function$;", i));
 }
 /** O corpo sem a UMA condição da Versão do card (revisão final A-M1): o que sobra é o texto anterior da 991000 (md5 `d5137cad…`, superado) com as 9 chaves. */
 const CONDICAO_VERSAO = "\n      OR (_tabela = 'modelos' AND v_k = U&'Vers\\00E3o')";
@@ -266,7 +273,7 @@ describe("2º crivo: número e JSON só passam se a chave está na lista permiti
 
   it("Mural (991000): a lista vigente é a da 650000 INTEIRA, na mesma ordem, mais as 9 chaves do Mural no fim (nada saiu, nada entrou fora delas)", () => {
     const antes = listaColunas(corpoFuncaoNumjson650());
-    const depois = listaColunas(corpoFuncaoNumjson());
+    const depois = listaColunas(corpoFuncaoNumjson991());
     const mural = [
       "mural_adesivos.x", "mural_adesivos.y", "mural_adesivos.largura", "mural_adesivos.altura",
       "mural_referencias_arranjo.fotos_na_ordem", "mural_referencias_arranjo.escondeu", "mural_referencias_arranjo.voltou_a_mostrar",
@@ -275,7 +282,7 @@ describe("2º crivo: número e JSON só passam se a chave está na lista permiti
     expect(antes.length).toBeGreaterThan(150);
     expect(depois).toEqual([...antes, ...mural]);
     // o resto do corpo da função (finais de rótulo, versão da grade, SKU, guardas) é o MESMO texto da 650000, fora a condição da Versão do card no fim do RETURN (o teste "Versão" abaixo a confere)
-    expect(semCondicaoDaVersao(corpoFuncaoNumjson()).replace(/'producao_terceirizados\.nf_saida', ([^\]]*)\]\)/, "'producao_terceirizados.nf_saida'])")).toBe(corpoFuncaoNumjson650());
+    expect(semCondicaoDaVersao(corpoFuncaoNumjson991()).replace(/'producao_terceirizados\.nf_saida', ([^\]]*)\]\)/, "'producao_terceirizados.nf_saida'])")).toBe(corpoFuncaoNumjson650());
     // o espelho do site reconhece cada uma (e só elas) para quem não vê custo
     for (const m of mural) {
       const [t, c] = m.split(".");
@@ -285,6 +292,33 @@ describe("2º crivo: número e JSON só passam se a chave está na lista permiti
     expect(numeroOuJsonPermitido("mural_referencias_arranjo", "ordem")).toBe(false);
     expect(numeroOuJsonPermitido("modelos", "x")).toBe(false); // a lista é por 'tabela.coluna': `x` de outra tabela não passa
     expect(numeroOuJsonPermitido("mural_adesivos", "preco_venda")).toBe(false);
+  });
+
+  it("Campos obrigatórios (998800): a lista vigente é a da 991000 INTEIRA, na mesma ordem, mais as 2 chaves dos campos obrigatórios no fim; o resto do texto da função é byte a byte o da 991000", () => {
+    const antes = listaColunas(corpoFuncaoNumjson991());
+    const depois = listaColunas(corpoFuncaoNumjson());
+    const obrig = ["tenant_config.obrig_colunas", "tenant_config_obrig_permitidos.campos"];
+    expect(depois).toEqual([...antes, ...obrig]);
+    // o booleano `obrig_exige_envio` NÃO entra (este crivo só julga número, JSON e lista; o valor dele já aparecia)
+    expect(depois).not.toContain("tenant_config.obrig_exige_envio");
+    // tirando as 2 chaves do fim da lista, o texto inteiro (finais de rótulo, versão da grade, SKU, Versão do card, guardas) é IDÊNTICO ao da 991000
+    const semObrig = corpoFuncaoNumjson().replace(", 'tenant_config.obrig_colunas', 'tenant_config_obrig_permitidos.campos']", "]");
+    expect(semObrig).toBe(corpoFuncaoNumjson991());
+    // o espelho do site reconhece cada uma (e só elas) para quem não vê custo
+    for (const m of obrig) {
+      const [t, c] = m.split(".");
+      expect(numeroOuJsonPermitido(t, c), m).toBe(true);
+    }
+    // par EXATO tabela + coluna: a mesma coluna em outra tabela, outras colunas das mesmas tabelas e o dinheiro continuam escondidos
+    expect(numeroOuJsonPermitido("tenant_config", "campos")).toBe(false);
+    expect(numeroOuJsonPermitido("integracao_config", "campos")).toBe(false);
+    expect(numeroOuJsonPermitido("integracao_produtos", "campos")).toBe(false);
+    expect(numeroOuJsonPermitido("modelos", "obrig_colunas")).toBe(false);
+    expect(numeroOuJsonPermitido("tenant_config_obrig_permitidos", "obrig_colunas")).toBe(false);
+    expect(numeroOuJsonPermitido("tenant_config", "obrig_colunas_novas")).toBe(false);
+    expect(numeroOuJsonPermitido("tenant_config", "preco_markup")).toBe(false);
+    expect(numeroOuJsonPermitido("modelos", "preco_venda")).toBe(false);
+    expect(numeroOuJsonPermitido("tenant_config", "kanban_transicoes")).toBe(true); // o que já passava segue passando
   });
 
   it("Versão do card (991000, revisão final): a função SQL tem UMA condição `modelos` + `Versão` exata, o espelho do site a repete e nada mais cruza (dinheiro, outra tabela, outro rótulo)", () => {

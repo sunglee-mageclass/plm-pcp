@@ -27,9 +27,9 @@ import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
 import { MD5_610, MD5_620, MD5_690 } from "./audg-md5";
 import { MD5_630, MD5_640 } from "./audg3-md5";
 import { MD5_650, MD5_650_ALTERADAS } from "./audg-leitura-md5";
-import { MD5_650_SUCESSORES, MD5_991_SUPERADO } from "./audg-sucessores-md5";
+import { MD5_650_SUCESSORES, MD5_998800_SUCESSORES, MD5_991_SUPERADO } from "./audg-sucessores-md5";
 import { REG_670 } from "./audg-passado-md5";
-import { muralViva, voltaMuralSePreciso } from "./mural-helpers";
+import { muralViva, voltaMuralSePreciso, voltaObrigAuditoriaSePreciso } from "./mural-helpers";
 
 export const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -192,6 +192,9 @@ export function md5AudgSucessor(sig: string, pinado: string, reg: Partial<Record
   // sucessores de frentes POSTERIORES ao deploy da Auditoria (ex.: a `_auditoria_area` que o Mural redefine na 950000): o ANTES deles ja esta em `out` quando o pino e o da 650000
   const suc = MD5_650_SUCESSORES[chave];
   if (suc && out.includes(suc.antes) && !out.includes(suc.depois)) out.push(suc.depois);
+  // 2o salto da cadeia (a `_auditoria_numjson_ok`: 650000 -> 991000 -> 998800): o ANTES da 998800 e o DEPOIS da 991000, ja em `out` quando o pino e o da 650000
+  const suc2 = MD5_998800_SUCESSORES[chave];
+  if (suc2 && out.includes(suc2.antes) && !out.includes(suc2.depois)) out.push(suc2.depois);
   return out;
 }
 
@@ -289,6 +292,7 @@ const DOWN_MURAL_991 = "supabase/rollback/20261231991000_mural_auditoria_down.sq
  * (`voltaMuralSePreciso(c, "992000")`, pela mesma sentinela `muralViva` do `mural-helpers.ts`; ausente o arquivo do `_down` ou nao viva = no-op). Nao desfaz a 992000 a quem nao precisa mexer na Auditoria.
  */
 export async function desfazMuralAreaSePreciso(c: Client): Promise<void> {
+  await voltaObrigAuditoriaSePreciso(c); // a 998800 (campos obrigatorios) redefine a `_auditoria_numjson_ok` por cima da 991000: sai ANTES dela (LIFO); no-op se nao esta viva
   const num = MD5_650_SUCESSORES["public._auditoria_numjson_ok(text,text)"];
   // o DEPOIS atual da 991000 OU o texto superado dela (a copia local o teve antes da correcao da revisao final; o `_down` aceita os dois)
   const mdNum = await md5De(c, "public._auditoria_numjson_ok(text,text)");
