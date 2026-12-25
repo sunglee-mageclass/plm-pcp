@@ -11,7 +11,7 @@ import {
 } from "@/lib/kanban-auto-ui";
 import { mensagemErro } from "@/lib/erro-mensagem";
 import { lerObrigConfig, type ObrigConfig } from "@/lib/obrigatorios/regra";
-import { derivarComObrig, destinoDropComObrig, type ModeloObrig } from "@/lib/obrigatorios/saida-kanban";
+import { derivarComObrig, destinoDropComObrig, limiteDoModelo, type ModeloObrig } from "@/lib/obrigatorios/saida-kanban";
 import { gateDaDerivacao, OBRIG_VAZIA, obrigDecidivel } from "@/lib/obrigatorios/gate";
 import { opcoesMoverAuto, planoMoverEtapa } from "@/components/planejamento/planejamento-detail/ficha/etapa-mover";
 import { opcoesMoverHoje } from "@/components/planejamento/planejamento-detail/ficha/etapa-kanban";
@@ -68,9 +68,62 @@ describe("obrigatórios × tela do kanban — selo 'o que falta'", () => {
     const cfg = fluxoAE();
     const d = derivarComObrig(card("a"), cfg, obrig({ ncm_preenchido: "c" }), NCM_VAZIO);
     expect(d).toMatchObject({ alvo: "c", faltando: ["ncm_preenchido"] });
+    // com o limite, o MESMO rótulo curto da faixa e do toast ("NCM", não "NCM preenchido" do catálogo do kanban)
+    const lim = limiteDoModelo(card("a"), cfg, obrig({ ncm_preenchido: "c" }), NCM_VAZIO);
+    expect(proximaFalta(d, lim)).toBe("falta NCM");
+    expect(textoParaSairDaEtapa(d.faltando)).toContain("NCM");
+    // sem o limite (quem não o tem) a conta de hoje segue igual: rótulo do catálogo do kanban
     expect(proximaFalta(d)).toBe(`falta ${labelsCondicoes(["ncm_preenchido"])[0]}`);
     // preenchido: sem teto, sem falta
-    expect(proximaFalta(derivarComObrig(card("a"), cfg, obrig({ ncm_preenchido: "c" }), NCM_OK))).toBeNull();
+    const ok = derivarComObrig(card("a"), cfg, obrig({ ncm_preenchido: "c" }), NCM_OK);
+    expect(proximaFalta(ok, limiteDoModelo(card("a"), cfg, obrig({ ncm_preenchido: "c" }), NCM_OK))).toBeNull();
+  });
+  it("selo_limite_na_ultima_coluna (preocupação 5): o limite é a ÚLTIMA coluna, a derivação não é recortada e o campo só vem do limite: o selo mostra o campo, com o rótulo curto", () => {
+    const cfg = fluxoAE();
+    const ob = obrig({ ncm_preenchido: "e" });
+    for (const st of ["a", "e"]) {
+      const m = card(st);
+      const d = derivarComObrig(m, cfg, ob, NCM_VAZIO);
+      // a derivação não carrega o campo (nada a recortar): é por isso que `proximaFalta` precisa do limite
+      expect(d, st).toMatchObject({ alvo: "e", primeiraFalha: null, faltando: [] });
+      expect(proximaFalta(d), `${st} sem o limite`).toBeNull();
+      const lim = limiteDoModelo(m, cfg, ob, NCM_VAZIO);
+      expect(lim).toEqual({ limite: "e", faltam: ["ncm_preenchido"] });
+      expect(proximaFalta(d, lim), st).toBe("falta NCM");
+    }
+    // preenchido: nada
+    const m = card("e");
+    expect(proximaFalta(derivarComObrig(m, cfg, ob, NCM_OK), limiteDoModelo(m, cfg, ob, NCM_OK))).toBeNull();
+    // 2 campos: na ordem do catálogo (Categoria vem antes de NCM), "+N" como no selo de sempre
+    const ob2 = obrig({ ncm_preenchido: "e", categoria_definida: "e" });
+    const c2 = { x: true, ncm_preenchido: false, categoria_definida: false };
+    expect(proximaFalta(derivarComObrig(m, cfg, ob2, c2), limiteDoModelo(m, cfg, ob2, c2))).toBe("falta Categoria +1");
+  });
+  it("selo_limite: a última coluna MANUAL não é 'parado no limite' (o card para antes dela), e o card fixado segue com o selo de fixado", () => {
+    const cfg = fluxoAE(["e"]); // e manual e última
+    const ob = obrig({ ncm_preenchido: "e" });
+    const m = card("d");
+    const d = derivarComObrig(m, cfg, ob, NCM_VAZIO);
+    expect(d).toMatchObject({ alvo: "d", primeiraFalha: null, fixado: false });
+    expect(proximaFalta(d, limiteDoModelo(m, cfg, ob, NCM_VAZIO))).toBeNull();
+    const fx = card("e");
+    const dfx = derivarComObrig(fx, cfg, ob, NCM_VAZIO);
+    expect(dfx.fixado).toBe(true);
+    expect(proximaFalta(dfx, limiteDoModelo(fx, cfg, ob, NCM_VAZIO))).toBeNull();
+  });
+  it("selo_limite: falta de REQUISITO do kanban continua com o rótulo do catálogo, mesmo com o limite na mão", () => {
+    const cfg = fluxoAE();
+    const ob = obrig({ ncm_preenchido: "e" });
+    const m = card("a");
+    const c = { x: false, ncm_preenchido: false };
+    const d = derivarComObrig(m, cfg, ob, c);
+    expect(d.primeiraFalha).toBe("a");
+    expect(proximaFalta(d, limiteDoModelo(m, cfg, ob, c))).toBe(`falta ${labelsCondicoes(["x"])[0]}`);
+    expect(proximaFalta(d, limiteDoModelo(m, cfg, ob, c))).toBe(proximaFalta(d));
+  });
+  it("o quadro do Desenvolvimento passa o limite do card ao selo", () => {
+    const quadro = readFileSync("src/routes/_authenticated/criacao.desenvolvimento.tsx", "utf-8");
+    expect(quadro).toMatch(/proximaFalta\(d, limiteDoModelo\(modeloKanban\(m\), kanbanCfg, obrigQuadro, condDe\(m\.id\)\)\)/);
   });
   it("sem config (ou ainda carregando/com erro) o selo é o de hoje", () => {
     const cfg = fluxoAE();
@@ -119,7 +172,7 @@ describe("obrigatórios × tela do kanban — o 'Mover para…' e o arraste", ()
     const m = card("b");
     const d = derivarComObrig(m, cfg, ob, NCM_VAZIO);
     expect(d).toMatchObject({ alvo: "b", fixado: false, faltando: ["ncm_preenchido"] });
-    expect(proximaFalta(d)).toBe(`falta ${labelsCondicoes(["ncm_preenchido"])[0]}`);
+    expect(proximaFalta(d, limiteDoModelo(m, cfg, ob, NCM_VAZIO))).toBe("falta NCM");
     const op = (k: string) => opcoesMoverAuto({ modelo: m, statusEfetivo: "b", cfg, cond: NCM_VAZIO, obrig: ob }).find((o) => o.key === k)!;
     expect(destinoDropComObrig(m, cfg, ob, NCM_VAZIO, "c").acao).toBe("fixar");
     expect(op("c").bloqueada).toBe(false);

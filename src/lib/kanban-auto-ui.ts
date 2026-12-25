@@ -8,6 +8,7 @@
  */
 import { CONDICAO_BY_KEY } from "./kanban-condicoes";
 import { rotulosDasFaltas } from "./obrigatorios/erro";
+import type { LimiteObrig } from "./obrigatorios/saida";
 import { DEFAULT_STATUSES, labelColunaKanban, type KanbanStatus } from "./kanban-status";
 import {
   boardDaLoja, colunaManual, fluxoDoModelo, mensagemDrop, normKey, reqsDoModelo, statusDerivado,
@@ -234,11 +235,25 @@ export function toastDoMover(
   }
 }
 
-/** "falta X" (+N) da 1ª coluna automática que o card ainda não cumpre; null se fixado/não derivável/tudo cumprido. */
-export function proximaFalta(d: Derivacao): string | null {
-  if (!d.derivavel || d.fixado || !d.primeiraFalha || d.faltando.length === 0) return null;
-  const labels = labelsCondicoes(d.faltando);
-  return labels.length === 1 ? `falta ${labels[0]}` : `falta ${labels[0]} +${labels.length - 1}`;
+/**
+ * "falta X" (+N) da 1ª coluna automática que o card ainda não cumpre; null se fixado/não derivável/tudo cumprido.
+ *
+ * Campos obrigatórios (Deploy E, Task 10B): com o `lim` do card (`limiteDoModelo`) o selo também diz o campo que o SEGURA, com o MESMO rótulo curto da faixa e do toast
+ * (`rotulosDasFaltas`: "NCM", não "NCM preenchido" do catálogo do kanban):
+ *  • derivação recortada no teto: `faltando` é a própria lista do limite (`caparDerivacao` a copia) → rótulo curto;
+ *  • o limite é a ÚLTIMA coluna: a derivação nem é recortada (nada depois dele para falhar) e o campo só existe em `lim.faltam` → com o card parado no limite, o selo mostra o campo.
+ * Sem `lim` (ou sem campo vazio) vale a conta de sempre, com os rótulos do catálogo do kanban: falta de REQUISITO nunca troca de rótulo.
+ */
+export function proximaFalta(d: Derivacao, lim?: LimiteObrig | null): string | null {
+  if (!d.derivavel || d.fixado) return null;
+  const faltamObrig = lim?.limite ? (lim.faltam ?? []) : [];
+  const dizer = (labels: string[]) => (labels.length === 0 ? null : labels.length === 1 ? `falta ${labels[0]}` : `falta ${labels[0]} +${labels.length - 1}`);
+  if (d.primeiraFalha && d.faltando.length > 0) {
+    const doLimite = faltamObrig.length > 0 && d.faltando.length === faltamObrig.length && d.faltando.every((k, i) => k === faltamObrig[i]);
+    return dizer(doLimite ? rotulosDasFaltas(d.faltando) : labelsCondicoes(d.faltando));
+  }
+  if (!d.primeiraFalha && faltamObrig.length > 0 && normKey(d.alvo) === normKey(lim?.limite)) return dizer(rotulosDasFaltas(faltamObrig));
+  return null;
 }
 
 /** Selo da etapa (card do Planejamento; header do Sheet na F3). "fixado" ≡ `statusDerivado(...).fixado`

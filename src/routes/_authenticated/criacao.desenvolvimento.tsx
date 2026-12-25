@@ -21,7 +21,7 @@ import { useKanbanConfig } from "@/hooks/useKanbanConfig";
 import { boardDaLoja, type Derivacao, type DestinoDrop } from "@/lib/kanban-auto";
 import { useObrigConfig } from "@/hooks/useObrigConfig";
 import { obrigDecidivel, OBRIG_VAZIA } from "@/lib/obrigatorios/gate";
-import { derivarComObrig, destinoDropComObrig, moverDiretoPermitido, type ModeloObrig } from "@/lib/obrigatorios/saida-kanban";
+import { derivarComObrig, destinoDropComObrig, limiteDoModelo, moverDiretoPermitido, type ModeloObrig } from "@/lib/obrigatorios/saida-kanban";
 import {
   dropBloqueado, modoColuna, notaMoverPara, proximaFalta, rotuloModoColuna, subtituloColuna, textoFaixaDrop, textoParaSairDaEtapa, textoPreenchaAntes, toastDoMover,
   type ModoColuna,
@@ -422,7 +422,8 @@ function DesenvolvimentoPage() {
     // mantém dados anteriores), `condicoesMap` fica temporariamente {} — toda condição pareceria
     // "false" e a "próx.: falta X" mentiria por um instante. Só mostra a próxima falta depois que
     // as condições resolveram; `fixado` não depende delas (é sobre status manual).
-    return { fixado: d.fixado, proxima: condicoesProntas ? proximaFalta(d) : null };
+    // Campos obrigatórios: o limite do card entra no selo (com o limite na última coluna a derivação não carrega o campo que falta)
+    return { fixado: d.fixado, proxima: condicoesProntas ? proximaFalta(d, limiteDoModelo(modeloKanban(m), kanbanCfg, obrigQuadro, condDe(m.id))) : null };
   };
   // Médio 2 (revisão final Opus): enquanto a CHAVE não foi lida com sucesso (carregando OU erro), o
   // quadro trata como se estivesse desligada (`kanbanAuto=false`, config vazia) — mas ela pode estar
