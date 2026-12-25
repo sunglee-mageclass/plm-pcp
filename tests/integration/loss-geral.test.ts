@@ -131,7 +131,7 @@ describe("loss-geral T7 — harness lossg: SUCESSORAS (puro, sem banco)", () => 
     expect(lossgSucessoras(() => false, [a, b])).toEqual([]);
     expect(lossgSucessoras((rel) => rel === b.arq.mig, [a, b]).map((s) => s.id)).toEqual(["470000"]);
     expect(lossgSucessoras(() => true, [a, b]).map((s) => s.id)).toEqual(["460000", "470000"]);
-    expect(lossgSucessoras(() => true).map((s) => s.id)).toEqual(["460000", "700000", "993000", "995700", "998000"]); // registro de verdade: a 460000 do corvo (Task 3 da Fase 2), a 700000 da Explosão (Deploy B, `foraDoGancho`), a 993000 dos campos obrigatórios (Deploy E, Task 1, `foraDoGancho`; por cima da 460000) e a 995700 deles (Task 3C, `foraDoGancho`; redefine os insumos iniciais da 410000); quem registrar outra atualiza esta linha
+    expect(lossgSucessoras(() => true).map((s) => s.id)).toEqual(["460000", "700000", "993000", "995700", "998000", "998700"]); // registro de verdade: a 460000 do corvo (Task 3 da Fase 2), a 700000 da Explosão (Deploy B, `foraDoGancho`), a 993000 dos campos obrigatórios (Deploy E, Task 1, `foraDoGancho`; por cima da 460000) a 995700 deles (Task 3C, `foraDoGancho`; redefine os insumos iniciais da 410000) e a 998700 (Task 6C, `foraDoGancho`; o Reprovado no envio ao PCP); quem registrar outra atualiza esta linha
   });
 
   it("`ordemDropLossg` (LIFO): a sucessora sai PRIMEIRO; depois os blocos, do último para o primeiro", () => {

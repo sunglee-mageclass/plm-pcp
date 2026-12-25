@@ -14,6 +14,7 @@ import { aplicaBk, bkViva, voltaBk } from "./bk-helpers";
 import { aplicaMod, md5ModSucessor, voltaModSePreciso } from "./mod-helpers";
 import { kanbanChaveDesligada } from "./loja-fixture";
 import { BK_MD5, BK_MIG, BK_DOWN, BK_SENTINELA, BK3_ACL, BK3_SEG, BK3_MSG } from "./bk-3-dados";
+import { OBRIG_998700_MD5 } from "./obrig-envio-dados";
 
 const RODA = hasDb && ehBancoLocal();
 const T = TENANT_TESTE;
@@ -223,9 +224,11 @@ describe.skipIf(!RODA)("bk B3 — RAISE … P0002 'não encontrado' em ASCII (na
       await c.query("SET LOCAL statement_timeout = '180s'");
       const V = "public.voltar_modelo_desenvolvimento(uuid)";
       expect(md5ModSucessor(V, BK_MD5[V].antes)).toEqual([BK_MD5[V].antes, BK_MD5[V].depois]);
+      // a sentinela da B3 (`kanban_restaurar`) ganhou um 3º elo: o DEPOIS da 998700 (Deploy E, Task 6C), por cima da B3
       expect(md5ModSucessor(BK_SENTINELA, BK_MD5[BK_SENTINELA].antes)).toEqual([
         BK_MD5[BK_SENTINELA].antes,
         BK_MD5[BK_SENTINELA].depois,
+        OBRIG_998700_MD5.restaurar.depois,
       ]);
       await aplicaMod(c);
       await aplicaBk(c, "B3");

@@ -215,6 +215,19 @@ describe.skipIf(!RODA)("obrig-envio-reprovado — 1º envio ao PCP: card em Repr
     });
   });
 
+  it("fura_cad_sem_card_nao_e_furo: um CAD sem card (cad.modelo_id nulo) não tem status para reprovar: a recusa não se aplica e não aparece (nem como erro nem como oráculo); o resto da conferência segue o que sempre foi", async () => {
+    await tx(async (c) => {
+      const [p] = await cenaExplosao(c, LOJA_SEM_CAMPO, [{ enviado: false }]);
+      const cad = await preparo(c, async () => (await um<{ id: string }>(c, "INSERT INTO public.cad (tenant_id, modelo_id) VALUES ($1, NULL) RETURNING id", [T])).id);
+      await comoQuem(c, U_EXPL);
+      const sem: Prod = { ...p, cad };
+      const rs = await chama(c, SQL_SALVAR_ENVIAR, [cad, "[]", "[]", "[]", null]);
+      semReprovado(rs);
+      semReprovado(await chama(c, SQL_BAIXAR, [cad, null]));
+      void sem;
+    });
+  });
+
   it("fura_grafia_do_status: 'Reprovado', ' reprovado' ou 'REPROVADO' não chegam ao banco (CHECK lower(btrim) nas 2 colunas); a leitura normaliza do mesmo jeito (lower+btrim), então a grafia não é caminho", async () => {
     await tx(async (c) => {
       const [p] = await cenaExplosao(c, LOJA_SEM_CAMPO, [{ enviado: false }]);

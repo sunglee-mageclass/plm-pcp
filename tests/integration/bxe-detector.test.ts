@@ -11,7 +11,7 @@ import { aplicaLossg, LOSSG_ARQUIVOS, LOSSG_REG, LOSSG_SUCESSORAS, voltaLossgDep
 import {
   aplicaBxe, voltaBxeSePreciso, voltaObrigEnvioSePreciso, dropBxeSePreciso, bxeViva, BXE_ARQ, BXE_ANTES, BXE_DEPOIS, BXE_NOVAS, SIG_BXE_SALVAR, SIG_BXE_BAIXAR, SIG_BXE_MET, SIG_BXE_AVI, SIG_BXE_ETQ,
 } from "./bxe-helpers";
-import { OBRIG_998000_MD5 } from "./obrig-envio-dados";
+import { OBRIG_998000_MD5, OBRIG_998700_MD5 } from "./obrig-envio-dados";
 import { chama, falha, ok, preparo, usuarios, comoQuem, montaProduto, conta, enviadoDeVerdade, G_TEC, U_LEITOR, type Prod } from "./bxe-fixture";
 
 const RODA = hasDb && ehBancoLocal();
@@ -97,8 +97,8 @@ describe("700000 — arquivos (sem banco)", () => {
     for (const sig of [SIG_BXE_SALVAR, SIG_BXE_BAIXAR]) expect(BXE_ANTES[sig], sig).toBe(LOSSG_REG["420000"]!.MD5[sig].depois);
     // o pino antigo (o 64º vivo, o do 420000 antes e o depois dele) aceita o DEPOIS da 700000, nunca troca o número
     expect(md5LossgSucessor(SIG_BXE_SALVAR, LOSSG_REG["420000"]!.MD5[SIG_BXE_SALVAR].antes!)).toContain(BXE_DEPOIS[SIG_BXE_SALVAR]);
-    // a cadeia segue para a 998000 (Deploy E, Task 6): ANTES da 700000 → DEPOIS da 700000 → DEPOIS da 998000 (as 2 da Explosão; as 3 estreitas ficam com 2 elos)
-    expect(md5LossgSucessor(SIG_BXE_SALVAR, BXE_ANTES[SIG_BXE_SALVAR])).toEqual([BXE_ANTES[SIG_BXE_SALVAR], BXE_DEPOIS[SIG_BXE_SALVAR], OBRIG_998000_MD5.salvar.depois]);
+    // a cadeia segue para a 998000 (Deploy E, Task 6) e para a 998700 (Task 6C): ANTES da 700000 → DEPOIS da 700000 → DEPOIS da 998000 → DEPOIS da 998700 (as 2 da Explosão; as 3 estreitas ficam com 2 elos)
+    expect(md5LossgSucessor(SIG_BXE_SALVAR, BXE_ANTES[SIG_BXE_SALVAR])).toEqual([BXE_ANTES[SIG_BXE_SALVAR], BXE_DEPOIS[SIG_BXE_SALVAR], OBRIG_998000_MD5.salvar.depois, OBRIG_998700_MD5.salvar.depois]);
     expect(md5LossgSucessor(SIG_BXE_MET, BXE_ANTES[SIG_BXE_MET])).toEqual([BXE_ANTES[SIG_BXE_MET], BXE_DEPOIS[SIG_BXE_MET]]);
   });
 

@@ -19,8 +19,8 @@ import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
 import { OBRIG_996000_SUCESSORAS_BK } from "./obrig-trava-direta-dados"; // só dados (sem vitest): o elo da 996000 do Deploy E (criar_card_simulacao)
-import { OBRIG_998500_SUCESSORAS_BK } from "./obrig-saida-dados";
-import { OBRIG_998700_SUCESSORAS_BK } from "./obrig-envio-dados"; // só dados: o elo da 998700 (Task 6C, kanban_restaurar) // só dados (sem vitest): o elo da 998500 do Deploy E (kanban_mover)
+import { OBRIG_998500_SUCESSORAS_BK } from "./obrig-saida-dados"; // só dados (sem vitest): o elo da 998500 do Deploy E (kanban_mover)
+import { OBRIG_998700_SUCESSORAS_BK } from "./obrig-envio-dados"; // só dados (sem vitest): o elo da 998700 do Deploy E (Task 6C, kanban_restaurar)
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
