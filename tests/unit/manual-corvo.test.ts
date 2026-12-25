@@ -13,6 +13,7 @@ import type { Bloco } from "@/components/shared/manual/tipos";
 import {
   TEXTO_CONFERINDO, TEXTO_ESCOLHER, TEXTO_NAO_CONSEGUI_CONFERIR, TEXTO_PERGUNTA, TEXTO_SEM_ACESSO_EXPLOSAO, TEXTO_SEM_PERMISSAO_LACRADO, TEXTO_SILENCIAR,
   TEXTO_TROCAR_DESTINO, TEXTO_VOLTAR_FALAR, fraseItem, type ItemFala,
+  PREFIXO_OBRIGATORIO, TITULO_SAIR_DA_ETAPA,
 } from "@/lib/corvo/fala";
 import { MOTIVO_NADA_A_PREENCHER } from "@/lib/corvo/permissao";
 import { removerColunaDasTransicoes, transicoesDoModelo } from "@/lib/corvo/transicoes";
@@ -93,6 +94,20 @@ describe("Manual: o corvo (card aberto do Planejamento)", () => {
     expect(t).not.toMatch(/acima dos botões/);
     expect(t).toMatch(/número/);
     expect(t).toMatch(/Sem número, nada falta para esse passo/); // o Lançar pode ter itens sem aparecer no número
+  });
+
+  it("campos obrigatórios (Task 10C): cita o prefixo e o título do bloco do código (anti-drift com `fala.ts`) e diz que o corvo mostra o campo obrigatório que falta para sair da coluna", () => {
+    const t = txtCorvo();
+    expect(t).toContain(PREFIXO_OBRIGATORIO);
+    expect(t).toContain(TITULO_SAIR_DA_ETAPA);
+    const o = txtVerbete(PLAN, "corvo", "obrigatorios");
+    expect(o).toMatch(/Quando a loja exige um campo a partir de uma coluna/);
+    expect(o).toMatch(/Toque no item e ele leva até o campo/);
+    expect(o).toMatch(/quem impede o card de avançar é a regra dos campos obrigatórios/);
+    expect(o).toMatch(/o campo obrigatório que falta para sair da coluna/);
+    expect(o).toMatch(/Fornecedor é uma exceção/);
+    // o corvo conferindo: sem a leitura dos obrigatórios ele não diz "Pronto!"
+    expect(txtVerbete(PLAN, "corvo", "conferindo")).toMatch(/campos obrigatórios da loja: sem ela, o corvo não diz “Pronto!”/);
   });
 
   it("diz o que ele fala sozinho: 1× ao abrir, de novo depois do Salvar só se o número mudou, nunca enquanto digita, nunca abre a janela sozinho", () => {

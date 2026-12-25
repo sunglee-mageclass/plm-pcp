@@ -378,6 +378,12 @@ const PLANEJAMENTO: SecaoConteudoManual[] = [
         p("Quem decide as colunas que o corvo oferece é a Config da Loja. O administrador pode marcar, em cada coluna, para onde o card pode ir depois dela (“pode ir para”). Sem nenhuma marcada, o corvo oferece as colunas à frente e as de mover à mão. Se o card está numa coluna sem requisito, oferece todas as outras, também as de trás (menos a primeira coluna do quadro, quando ela não tem requisito). Para limitar, o administrador marca só as colunas que valem. Veja mais em “Fases do kanban”, logo acima."),
         p("Se aparecer “Nenhuma coluna está liberada como destino a partir daqui.”, a lista da loja não deixa nenhuma coluna para este card agora. Fale com o administrador da loja."),
       ] },
+      { campo: "obrigatorios", rotulo: "Quando a loja exige um campo", ajuda: [
+        p("Quando a loja exige um campo a partir de uma coluna, o corvo mostra “Preencher: NCM” (ou o campo que a loja exige) na lista do que falta para o card seguir. Toque no item e ele leva até o campo. Ele só avisa: quem impede o card de avançar é a regra dos campos obrigatórios."),
+        p("Na lista da coluna escolhida, os campos obrigatórios vêm primeiro e depois os requisitos da coluna. Se você não tem permissão para o campo, o corvo diz quem pode preencher. Se o campo está travado, ele diz o motivo."),
+        p("Se o card não tem para onde seguir e ainda falta campo obrigatório, o corvo mostra a lista “Para sair desta etapa”. Ele mostra o campo obrigatório que falta para sair da coluna em que o card está. Preencha e salve: quando o número muda, o corvo fala de novo."),
+        p("O Fornecedor é uma exceção. No produto interno, o fornecedor vem do cadastro do Tecido 1. Por isso o corvo só explica e não leva até um campo."),
+      ] },
       { campo: "permissao", rotulo: "Quando você não tem permissão para o campo", ajuda: [
         p("Se o campo é de outra pessoa, o corvo diz quem pode preencher. Por exemplo: “Você não tem permissão para esse campo, mas Ana tem, pede para a Ana!” Com duas pessoas: “Você não tem permissão para esse campo, mas Ana ou Marina podem, pede para uma das duas!” Com três, a frase termina em “pede para uma delas!”."),
         p("Ele cita no máximo 3 nomes e repete o nome em vez de usar “ela” ou “ele”."),
@@ -411,6 +417,7 @@ const PLANEJAMENTO: SecaoConteudoManual[] = [
       { campo: "conferindo", rotulo: "Quando o corvo ainda confere ou não consegue conferir", ajuda: [
         p("Logo depois de abrir o card, o corvo ainda está lendo os dados. Se a leitura deu erro, ele também não sabe o que falta. Nos dois casos ele fica calado: não mostra balão, não mostra número e não diz que nada falta."),
         p("Na janela, ele diz “Estou conferindo o card. Em instantes mostro o que falta.” enquanto lê. Se a leitura falhou, diz “Não consegui conferir agora. Tente de novo daqui a pouco.” O que ele já sabe continua na lista."),
+        p("Isso vale também para a leitura dos campos obrigatórios da loja: sem ela, o corvo não diz “Pronto!”."),
         p("Quando a leitura termina, o corvo fala como de costume."),
       ] },
       { campo: "so_orienta", rotulo: "O corvo só orienta", ajuda: [
