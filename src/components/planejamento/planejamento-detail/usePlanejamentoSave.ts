@@ -26,6 +26,8 @@ import { draftParaSalvar, normalizarDraftSalvo, CAMPOS_DEV_DRAFT, montarHeaderDo
 import {
   FaltamObrigatoriosError, entradaDoSalvar, exigidosDoCard, faltamNoRascunho, faltasDoSalvarParaAviso, headerSoMudancas, moGravaNoSalvar, preverSalvar, textoParaSalvar, type ContextoObrig,
 } from "@/components/planejamento/planejamento-detail/ficha/obrigatorios-ficha";
+import { previaDoCardComLeituraFresca, type ClienteFresco } from "@/lib/obrigatorios/leitura-fresca-card";
+import { precoEsvaziaCanal } from "@/lib/obrigatorios/preco-esvazia";
 import { rotuloDaColuna } from "@/lib/integracao/campos";
 import { colunasTravadasPorFechamento, estaFechado, fechamentoDaLinha, toastDescartadasPorFechamento } from "@/lib/fechamento";
 import { invalidarEstadoSeTravado } from "@/lib/integracao/trava";
@@ -727,12 +729,15 @@ export function usePlanejamentoSave({
         let headerNucleo: Record<string, unknown> = payload;
         // O cabeçalho do CAMINHO DE VOLTA (sem o `_preco`): decidido contando o preço como NÃO cumprido, igual a antes da 9B — com Preço exigido ainda vazio o núcleo recebe só o que mudou, e um Salvar só de preço não vira "outra mudança".
         let headerNucleoSemPreco: Record<string, unknown> = payload;
-        const exigidosObrig = exigidosDoCard(obrigRef?.current);
-        if (exigidosObrig && exigidosObrig.length > 0 && baseCongelada) {
-          const condSalva = obrigRef?.current?.cond ?? {};
+        // N6 (revisão final, regra 12): o `_preco` que ESVAZIA o preço fixo de um canal pode fazer o card voltar de coluna DEPOIS que o preço grava (o banco fotografa a posição depois do `_preco`), e a prévia lê a
+        // posição de antes: ela recusaria o que o banco aceita. Nesse Salvar a prévia NÃO decide (`exigidos = null`, como config ainda carregando) e o banco julga.
+        const ctxObrig = obrigRef?.current ?? null;
+        const exigidosObrig = precoEsvaziaCanal(montagemPreco.preco) ? null : exigidosDoCard(ctxObrig);
+        if (exigidosObrig && exigidosObrig.length > 0 && baseCongelada && ctxObrig) {
           const comprado = ehOrigemComprada(d.origem);
-          const entrada = entradaDoSalvar({
-            exigidos: exigidosObrig, condSalva, header: payload, base: baseCongelada as unknown as Record<string, unknown>,
+          // A entrada da prévia para um par (exigidos, condições salvas): a conta de agora (cache da tela) e, se ela recusar, a refeita com o card relido.
+          const entradaCom = (exigidos: string[], condSalva: Record<string, boolean>) => entradaDoSalvar({
+            exigidos, condSalva, header: payload, base: baseCongelada as unknown as Record<string, unknown>,
             bom: { gravar: bom.gravar, snapshot: bom.snapshot, snapshotBase: bom.snapshotBase, estado: bom.estado },
             colaboradores: { enviados: podeEditarDev ? d.colaboradores : null, base: baseCongelada.colaboradores },
             mo: { enviadas: moLinhasEnviadas, grava: moParaRpc !== null },
@@ -742,8 +747,15 @@ export function usePlanejamentoSave({
             comprado,
             precoNoSalvar: precoNoSalvarDe(montagemPreco),
           });
+          const entrada = entradaCom(exigidosObrig, ctxObrig.cond ?? {});
           const faltam = preverSalvar(entrada);
-          if (faltam.length > 0) throw new FaltamObrigatoriosError(faltam);
+          if (faltam.length > 0) {
+            // C (revisão final, regra 12): a conta acima usou o card em CACHE (`["plan-kanban-cond", id]`), que pode estar velho (outra pessoa preencheu o campo por um caminho que não grava em `modelos`). ANTES de recusar, lê o card
+            // AGORA e refaz a conta com a condição e a posição frescas (como o Produto Acabado, o Importado e o quadro). Leitura que falha ou card fora dela = não decide, e o banco julga. O cache é invalidado: o aviso ao vivo se refaz.
+            qc.invalidateQueries({ queryKey: ["plan-kanban-cond", modeloId] });
+            const fresca = await previaDoCardComLeituraFresca({ cliente: supabase as unknown as ClienteFresco, ctx: ctxObrig, modeloId, conta: (exigidos, cond) => preverSalvar(entradaCom(exigidos, cond)) });
+            if (fresca) throw new FaltamObrigatoriosError(fresca.faltam);
+          }
           if (faltamNoRascunho(entrada).length > 0) headerNucleo = headerSoMudancas(payload, baseCongelada as unknown as Record<string, unknown>);
           // Caminho de volta: a MESMA entrada sem o preço (não vai no `_preco`, então não conta como cumprido). Não refaz a prévia (nada é lançado aqui): só escolhe o cabeçalho; quem recusa, se for o caso, é o banco.
           if (montagemPreco.preco) {

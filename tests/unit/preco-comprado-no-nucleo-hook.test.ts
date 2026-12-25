@@ -17,6 +17,8 @@ const h = vi.hoisted(() => ({
   /** o cadastro do produto comprado existe? (o passo de auto-criação o liga ao vincular, como o banco de verdade) */
   produtoImportado: false,
   produtoAcabado: false,
+  /** a RELEITURA do card antes de a prévia recusar (revisão final, C): por padrão o MESMO que a tela já tem (cache em dia) */
+  fresco: { conds: {} as Record<string, unknown>, modelos: [] as Record<string, unknown>[] },
 }));
 vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ canView: () => true, canEdit: () => true }) }));
 vi.mock("@/integrations/supabase/client", () => {
@@ -28,6 +30,7 @@ vi.mock("@/integrations/supabase/client", () => {
       if (r.sobeRev) h.revServidor += 1; // outra pessoa salvou no meio: o card do servidor tem um rev novo
       return Promise.resolve({ data: null, error: { code: r.code, message: r.message } });
     }
+    if (nome === "avaliar_condicoes_kanban") return Promise.resolve({ data: h.fresco.conds, error: null });
     if (nome === "salvar_card_planejamento" || nome === "salvar_card_comprado_com_preco") return Promise.resolve({ data: { modelo_id: "m1", rev: h.revServidor + 1, revisao_marcada: {} }, error: null });
     if (nome === "salvar_produto_importado") return Promise.resolve({ data: "pi-novo", error: null });
     return Promise.resolve({ data: null, error: null });
@@ -36,6 +39,7 @@ vi.mock("@/integrations/supabase/client", () => {
     h.log.push({ nome: `from:${tabela}` });
     const q: any = {
       select: () => q, eq: () => q,
+      in: () => ({ eq: () => Promise.resolve({ data: h.fresco.modelos, error: null }) }), // a releitura do card (`lerFrescoDosCards`)
       maybeSingle: () => Promise.resolve({ data: tabela === "produtos_importados" && h.produtoImportado ? { id: "pi1" } : tabela === "produtos_acabados" && h.produtoAcabado ? { id: "p1" } : null, error: null }),
       // o vínculo da auto-criação (`.update({ modelo_id }).eq("id", …)`): daí em diante o produto existe
       update: () => { if (tabela === "produtos_importados") h.produtoImportado = true; return { eq: () => Promise.resolve({ error: null }) }; },
@@ -58,7 +62,7 @@ const FLUXO = ["a", "b", "c", "d", "e"];
 const kanbanCfg = lerKanbanAutoConfig({ kanban_automatico: false, status_kanban: FLUXO.map((k) => ({ key: k, label: k })), kanban_requisitos: {}, kanban_requisitos_excecoes: {}, revenda_kanban_colunas: [], revenda_kanban_requisitos: {} } as any);
 const cfgPreco = lerObrigConfig({ obrig_colunas: { proprio: {}, comprado: { preco_venda_preenchido: "c" } } }, ["preco_venda_preenchido"]);
 const ctxPreco = (origem: string): ContextoObrig => ({
-  pronto: true, erro: false, cfg: cfgPreco, kanbanCfg, cond: { preco_venda_preenchido: false }, condProntas: true,
+  pronto: true, erro: false, cfg: cfgPreco, kanbanCfg, cond: { preco_venda_preenchido: false }, condProntas: true, tenantId: "t1",
   modelo: { origem, status_desenvolvimento: "c", status_planejamento: null, ordem_criacao_enviada: true, lancado: false },
 });
 
@@ -107,6 +111,7 @@ const liveRef = { current: null as unknown as Draft };
 async function montar(c: Partial<Cfg>, d: Partial<Draft>, baseDe: Partial<Draft> = {}, linhaServidor: Record<string, unknown> = {}) {
   cfg = { ...padrao(), ...c };
   h.log.length = 0;
+  h.fresco = cfg.obrig ? { conds: { m1: cfg.obrig.cond }, modelos: [{ id: "m1", ...cfg.obrig.modelo }] } : { conds: {}, modelos: [] };
   for (const k of Object.keys(h.respostas)) delete h.respostas[k];
   h.revServidor = 3;
   h.produtoImportado = false;

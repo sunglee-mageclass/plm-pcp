@@ -347,6 +347,8 @@ export type ContextoObrig = {
   cond: Record<string, boolean>;
   /** Condições E config da loja carregadas e o card está no kanban (`useFichaKanban.condProntas`). */
   condProntas: boolean;
+  /** A loja ativa: a releitura do card antes de RECUSAR (`previaDoCardComLeituraFresca`) filtra por ela. Ausente = a releitura não decide e o banco julga. */
+  tenantId?: string | null;
 };
 
 /**

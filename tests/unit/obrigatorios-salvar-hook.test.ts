@@ -11,12 +11,15 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 const h = vi.hoisted(() => ({
   log: [] as { nome: string; args?: any }[],
   respostasNucleo: [] as ({ code?: string; message: string } | null)[],
+  // a RELEITURA do card antes de recusar (revisão final, C): o que o servidor falso devolve para `avaliar_condicoes_kanban` e para o SELECT das 5 colunas da posição em `modelos`
+  fresco: { conds: {} as Record<string, unknown>, modelos: [] as Record<string, unknown>[], erroRpc: false, erroSelect: false },
 }));
 vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ canView: () => true, canEdit: () => true }) }));
 vi.mock("@/integrations/supabase/client", () => {
   const rpc = (nome: string, args: any) => {
     h.log.push({ nome, args });
-    if (nome === "salvar_card_planejamento") {
+    if (nome === "avaliar_condicoes_kanban") return Promise.resolve(h.fresco.erroRpc ? { data: null, error: { code: "57014", message: "timeout" } } : { data: h.fresco.conds, error: null });
+    if (nome === "salvar_card_planejamento" || nome === "salvar_card_comprado_com_preco") {
       const r = h.respostasNucleo.length > 0 ? h.respostasNucleo.shift()! : null;
       return Promise.resolve(r ? { data: null, error: r } : { data: { modelo_id: "m1", rev: 5, revisao_marcada: {} }, error: null });
     }
@@ -24,7 +27,11 @@ vi.mock("@/integrations/supabase/client", () => {
   };
   const from = (tabela: string) => {
     h.log.push({ nome: `from:${tabela}` });
-    const q: any = { select: () => q, eq: () => q, maybeSingle: () => Promise.resolve({ data: null, error: null }), single: () => Promise.resolve({ data: { rev: 3, grades: [] }, error: null }) };
+    const q: any = {
+      select: () => q,
+      // a releitura do card (`lerFrescoDosCards`): `.select(colunas).in("id", ids).eq("tenant_id", loja)` — anotada à parte para o teste do merge continuar vendo só as buscas do conflito
+      in: (_c: string, ids: string[]) => ({ eq: (_t: string, tenant: string) => { h.log.push({ nome: "releitura:modelos", args: { ids, tenant } }); return Promise.resolve(h.fresco.erroSelect ? { data: null, error: { code: "57014", message: "timeout" } } : { data: h.fresco.modelos, error: null }); } }),
+      eq: () => q, maybeSingle: () => Promise.resolve({ data: null, error: null }), single: () => Promise.resolve({ data: { rev: 3, grades: [] }, error: null }) };
     return q;
   };
   return { supabase: { rpc, from } };
@@ -42,7 +49,7 @@ const FLUXO = ["a", "b", "c", "d", "e"];
 const kanbanCfg = lerKanbanAutoConfig({ kanban_automatico: false, status_kanban: FLUXO.map((k) => ({ key: k, label: k })), kanban_requisitos: {}, kanban_requisitos_excecoes: {}, revenda_kanban_colunas: [], revenda_kanban_requisitos: {} });
 const cfgObrig = lerObrigConfig({ obrig_colunas: { proprio: { ncm_preenchido: "c", categoria_definida: "c" }, comprado: {} } }, ["ncm_preenchido", "categoria_definida"]);
 const contexto = (o: Partial<ContextoObrig> = {}): ContextoObrig => ({
-  pronto: true, erro: false, cfg: cfgObrig, kanbanCfg, cond: { ncm_preenchido: false, categoria_definida: false }, condProntas: true,
+  pronto: true, erro: false, cfg: cfgObrig, kanbanCfg, cond: { ncm_preenchido: false, categoria_definida: false }, condProntas: true, tenantId: "t1",
   modelo: { origem: "interno", status_desenvolvimento: "c", status_planejamento: null, ordem_criacao_enviada: true, lancado: false }, ...o,
 });
 
@@ -57,6 +64,7 @@ let recusa: string[] | null;
 let rascunho: Draft;
 let base: Draft;
 let ctxDoTeste: ContextoObrig | null;
+let podePreco = false;
 const baseRef = { current: { draft: null as unknown as Draft } };
 const refs = { rev: { current: 3 as number | null }, retry: { current: false } };
 
@@ -69,7 +77,7 @@ function Sonda() {
     bomPendenteDeGravar: () => false, etapas: {},
   };
   const r = usePlanejamentoSave({
-    modeloId: "m1", isEdit: true, isRevenda: false, paOn: true, piOn: true, podeEditarPreco: false, podeVerCustos: true, podeEditarMO: true,
+    modeloId: "m1", isEdit: true, isRevenda: false, paOn: true, piOn: true, podeEditarPreco: podePreco, podeVerCustos: true, podeEditarMO: true,
     podeEditarDev: true, podeEditarPlanejamento: true, refEditavel: false, categorias: [],
     draft: rascunho, setDraft: vi.fn(), draftLiveRef: { current: rascunho }, touchedRef: { current: new Set() }, baseRef,
     revRef: refs.rev, retryRef: refs.retry, savingRef: { current: false }, conflitosRef: { current: [] }, setConflitos: vi.fn(),
@@ -91,6 +99,10 @@ async function montar(d: Partial<Draft>, ctx: ContextoObrig | null = contexto(),
   baseRef.current = { draft: base };
   rascunho = { ...base, ...d };
   ctxDoTeste = ctx;
+  // a releitura do card devolve, por padrão, o MESMO que a tela já tem (cache em dia); os testes da releitura mudam `h.fresco` depois do `montar`
+  h.fresco = ctx
+    ? { conds: { m1: ctx.cond }, modelos: [{ id: "m1", ...ctx.modelo }], erroRpc: false, erroSelect: false }
+    : { conds: {}, modelos: [], erroRpc: false, erroSelect: false };
   qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   qc.setQueryData(["modelo", "m1"], { id: "m1", rev: 4, nome: "Vestido", origem: "interno", tecidos_planejados: [], fotos_modelo: [], fotos_referencia: [], custos_adicionais: [], proporcoes: {}, enviado_cad: false });
   await act(async () => { createRoot(document.createElement("div")).render(createElement(QueryClientProvider, { client: qc }, createElement(Sonda))); });
@@ -101,6 +113,7 @@ const salvar = async () => { let erro: unknown = null; await act(async () => { a
 
 beforeEach(() => {
   h.respostasNucleo.length = 0;
+  podePreco = false;
   for (const f of [toast.error, toast.success, toast.warning, toast.info]) vi.mocked(f).mockClear();
 });
 
@@ -122,8 +135,10 @@ describe("o Salvar do Sheet com campos obrigatórios", () => {
     expect(recusa).toEqual(["categoria_definida"]);
     expect(vi.mocked(toast.error).mock.calls.map((c) => c[0])).toEqual(["Para salvar, preencha: Categoria."]);
     expect(rascunho.nome).toBe("Vestido novo");
-    // a recusa não é conflito: nada de busca do card (merge/retry do P0409) nem toast genérico
-    expect(h.log.map((c) => c.nome).filter((n) => n.startsWith("from:"))).toEqual([]);
+    // a recusa não é conflito: nada de busca do card (merge/retry do P0409) nem toast genérico. A ÚNICA ida ao servidor é a releitura do card antes de recusar (revisão final, C): 1 SELECT da posição, filtrado pela loja
+    expect(h.log.map((c) => c.nome).filter((n) => n.startsWith("from:") || n === "releitura:modelos")).toEqual(["from:modelos", "releitura:modelos"]);
+    expect(h.log.filter((c) => c.nome === "avaliar_condicoes_kanban").map((c) => c.args)).toEqual([{ _ids: ["m1"] }]);
+    expect(h.log.find((c) => c.nome === "releitura:modelos")?.args).toEqual({ ids: ["m1"], tenant: "t1" });
   });
 
   it("corrigir_ncm: o NCM já preenchido (cond salva cumprida) corrigido com Categoria vazia → grava", async () => {
@@ -238,5 +253,90 @@ describe("o Salvar do Sheet com campos obrigatórios", () => {
     const textos = vi.mocked(toast.error).mock.calls.map((c) => String(c[0]));
     expect(textos).toHaveLength(1);
     expect(textos[0].startsWith("Para salvar, preencha")).toBe(false);
+  });
+
+  // ── C (revisão final, regra 12): a prévia relê o card ANTES de recusar ──────────────────────────────────────────────────────────
+  it("releitura_confirma: o card relido ainda tem o campo vazio → recusa (1 ida só: condições + posição, pela loja), cache de condições invalidado", async () => {
+    await montar({ nome: "Vestido novo", ncm: "61044300" });
+    const invalida = vi.spyOn(qc, "invalidateQueries");
+    const erro = await salvar();
+    expect(erro).toBeInstanceOf(FaltamObrigatoriosError);
+    expect(nucleos()).toHaveLength(0);
+    expect(h.log.filter((c) => c.nome === "avaliar_condicoes_kanban")).toHaveLength(1);
+    expect(h.log.filter((c) => c.nome === "releitura:modelos")).toHaveLength(1);
+    expect(invalida.mock.calls.map((c) => c[0]?.queryKey)).toContainEqual(["plan-kanban-cond", "m1"]);
+  });
+
+  it("releitura_cache_velho: outra pessoa preencheu a Categoria por um caminho que não grava em `modelos` → o card relido cumpre → NÃO recusa, o núcleo é chamado (o banco julga)", async () => {
+    await montar({ nome: "Vestido novo", ncm: "61044300" });
+    h.fresco.conds = { m1: { ncm_preenchido: false, categoria_definida: true } };
+    expect(await salvar()).toBeNull();
+    expect(nucleos()).toHaveLength(1);
+    expect(recusa).toBeNull();
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("releitura_posicao_velha: o card relido está ANTES da coluna exigida → nada exigido agora → NÃO recusa", async () => {
+    await montar({ nome: "Vestido novo", ncm: "61044300" });
+    h.fresco.modelos = [{ id: "m1", origem: "interno", status_desenvolvimento: "b", status_planejamento: null, ordem_criacao_enviada: true, lancado: false }];
+    expect(await salvar()).toBeNull();
+    expect(nucleos()).toHaveLength(1);
+    expect(recusa).toBeNull();
+  });
+
+  it("releitura_falha: erro na leitura das condições OU da posição, ou o card fora da resposta → a prévia NÃO decide (o núcleo é chamado, o banco julga)", async () => {
+    for (const quebra of [
+      () => { h.fresco.erroRpc = true; },
+      () => { h.fresco.erroSelect = true; },
+      () => { h.fresco.modelos = []; },
+    ]) {
+      await montar({ nome: "Vestido novo", ncm: "61044300" });
+      quebra();
+      expect(await salvar()).toBeNull();
+      expect(nucleos()).toHaveLength(1);
+      expect(recusa).toBeNull();
+    }
+  });
+
+  it("releitura_sem_loja: o contexto sem `tenantId` → a prévia NÃO decide, sem nenhuma ida ao servidor para reler", async () => {
+    await montar({ nome: "Vestido novo", ncm: "61044300" }, contexto({ tenantId: null }));
+    expect(await salvar()).toBeNull();
+    expect(nucleos()).toHaveLength(1);
+    expect(h.log.filter((c) => c.nome === "avaliar_condicoes_kanban" || c.nome === "releitura:modelos")).toEqual([]);
+  });
+
+  it("sem recusa da tela não há releitura: o Salvar que já passa não faz ida nenhuma a mais", async () => {
+    await montar({ ncm: "61044300" });
+    expect(await salvar()).toBeNull();
+    expect(h.log.filter((c) => c.nome === "avaliar_condicoes_kanban" || c.nome === "releitura:modelos")).toEqual([]);
+  });
+
+  // ── N6 (revisão final, regra 12): o Salvar do card COMPRADO que ESVAZIA o preço fixo não passa pela prévia ───────────────────────
+  describe("card comprado que esvazia o preço fixo", () => {
+    const cfgComprado = lerObrigConfig({ obrig_colunas: { proprio: {}, comprado: { ncm_preenchido: "c" } } }, ["ncm_preenchido"]);
+    const ctxComprado = (o: Partial<ContextoObrig> = {}) => contexto({
+      cfg: cfgComprado, cond: { ncm_preenchido: false },
+      modelo: { origem: "importado", status_desenvolvimento: "c", status_planejamento: null, ordem_criacao_enviada: true, lancado: false }, ...o,
+    });
+    const nucleosComPreco = () => h.log.filter((c) => c.nome === "salvar_card_comprado_com_preco");
+
+    it("preço apagado + outra mudança, NCM exigido vazio → a prévia NÃO recusa: vai ao banco (`salvar_card_comprado_com_preco`), sem releitura", async () => {
+      podePreco = true;
+      await montar({ origem: "importado", preco_venda: null, nome: "Bolsa nova" }, ctxComprado(), { origem: "importado", preco_venda: 150 });
+      expect(await salvar()).toBeNull();
+      expect(nucleosComPreco()).toHaveLength(1);
+      expect(nucleosComPreco()[0].args._preco).toEqual({ tocar_varejo: true, preco_varejo_fixo: null });
+      expect(recusa).toBeNull();
+      expect(h.log.filter((c) => c.nome === "avaliar_condicoes_kanban" || c.nome === "releitura:modelos")).toEqual([]);
+    });
+
+    it("contraste: o preço MUDA para outro valor (não esvazia) + outra mudança, NCM vazio → a prévia segue recusando como sempre", async () => {
+      podePreco = true;
+      await montar({ origem: "importado", preco_venda: 200, nome: "Bolsa nova" }, ctxComprado(), { origem: "importado", preco_venda: 150 });
+      const erro = await salvar();
+      expect(erro).toBeInstanceOf(FaltamObrigatoriosError);
+      expect(nucleosComPreco()).toHaveLength(0);
+      expect(recusa).toEqual(["ncm_preenchido"]);
+    });
   });
 });

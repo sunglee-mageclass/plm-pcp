@@ -322,7 +322,11 @@ describe("usePlanejamentoSave — a prévia entra depois das omissões e antes d
     expect(omite).toBeGreaterThan(0);
     expect(previa).toBeGreaterThan(omite);
     expect(nucleo).toBeGreaterThan(previa);
-    expect(FONTE.slice(previa, nucleo)).not.toMatch(/await /);
+    // O ÚNICO `await` entre a prévia e o núcleo é a releitura do card, e só no caminho de RECUSA (revisão final, C): `if (faltam.length > 0) { … await previaDoCardComLeituraFresca(…); if (fresca) throw … }`.
+    // Quem não é recusado pela tela não faz ida nenhuma; tudo o que o Salvar usa depois já está congelado antes (d, revCongelado, baseCongelada, bom, moLinhasEnviadas).
+    const trecho = FONTE.slice(previa, nucleo);
+    expect(trecho.match(/await /g)).toHaveLength(1);
+    expect(trecho).toMatch(/if \(faltam\.length > 0\) \{[\s\S]*?const fresca = await previaDoCardComLeituraFresca\([^\n]*\n\s*if \(fresca\) throw new FaltamObrigatoriosError\(fresca\.faltam\);\n\s*\}/);
   });
   it("a base da prévia é congelada no MESMO ponto síncrono de `d` e `revCongelado`", () => {
     const rev = i("const revCongelado = revRef.current;");
@@ -332,7 +336,8 @@ describe("usePlanejamentoSave — a prévia entra depois das omissões e antes d
     expect(FONTE.slice(rev, baseC)).not.toMatch(/await /);
   });
   it("só a prévia confere o card JÁ salvo (no card novo o banco isenta pelo marcador) e só com a config pronta", () => {
-    expect(FONTE).toContain("exigidosDoCard(obrigRef?.current)");
+    expect(FONTE).toContain("const ctxObrig = obrigRef?.current ?? null;");
+    expect(FONTE).toContain("exigidosDoCard(ctxObrig)");
   });
   it("a recusa do banco só vira aviso quando veio do NÚCLEO (etapaFalha) — passo de fora do núcleo não diz 'Para salvar…'", () => {
     expect(FONTE).toContain('e instanceof FaltamObrigatoriosError || e?.etapaFalha === "nucleo" ? faltasDoSalvarParaAviso(e, modeloId) : null');

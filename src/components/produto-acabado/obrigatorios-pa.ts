@@ -38,14 +38,8 @@ const condComPreco = (cond: Record<string, boolean>, preco: PrecoPA | null): Rec
   ...(preco?.tocar_varejo && preco.preco_varejo_fixo != null ? { preco_venda_preenchido: true } : {}),
 });
 
-/**
- * `true` = este Salvar ESVAZIA o preço fixo de algum canal (`tocar_* = true` com valor `null`). Com o kanban automático, perder o preço pode fazer o card VOLTAR de coluna
- * DEPOIS que o preço grava (o banco fotografa a posição depois do `_preco`), e a posição que a prévia lê é a de antes: ela recusaria o que o banco aceita (regra 12).
- * Então nesse Salvar a prévia NÃO decide e o banco julga (revisão Opus da 10A-tela, MENOR M-1).
- */
-export function precoEsvaziaCanal(preco: PrecoPA | null | undefined): boolean {
-  return !!preco && ((preco.tocar_atacado === true && preco.preco_atacado_fixo == null) || (preco.tocar_varejo === true && preco.preco_varejo_fixo == null));
-}
+/** `true` = este Salvar ESVAZIA o preço fixo de algum canal: a prévia não decide (revisão Opus da 10A-tela, M-1). A função é comum ao Sheet do card comprado (`@/lib/obrigatorios/preco-esvazia`). */
+export { precoEsvaziaCanal } from "@/lib/obrigatorios/preco-esvazia";
 
 /** As unidades de dado que ESTE Salvar muda (`dados` = o `_dados` do lote, `dadosDoLotePA`; `preco` = o `_preco`). Vazio = o veredito passa sem olhar a condição: nenhuma leitura a fazer. */
 export function unidadesDoSalvarPA(i: { p: ProdutoDraft; servidor: ProdutoDraft; dados: Record<string, unknown>; preco: PrecoPA | null }): string[] {

@@ -13,7 +13,7 @@
  *
  * ⚠️ É uma PRÉVIA: quem decide é SEMPRE o banco. O cliente entra por parâmetro (o app passa `supabase as unknown as ClienteFresco`; o teste, um falso).
  */
-import { exigidosDoCard } from "@/components/planejamento/planejamento-detail/ficha/obrigatorios-ficha";
+import { exigidosDoCard, type ContextoObrig } from "@/components/planejamento/planejamento-detail/ficha/obrigatorios-ficha";
 import type { KanbanAutoConfig } from "@/lib/kanban-auto";
 import { modeloKanbanDoEmbed } from "@/lib/kanban-card-selo";
 import type { ObrigConfig } from "./regra";
@@ -166,4 +166,26 @@ export async function previaComLeituraFresca(i: {
   if (!exigidos || exigidos.length === 0) return null;
   const faltam = i.conta(exigidos, f.cond);
   return faltam.length > 0 ? { faltam, exigidos, cond: f.cond } : null;
+}
+
+/**
+ * O Sheet do CARD (Planejamento): a mesma releitura, na hora de RECUSAR. A prévia do Sheet decide primeiro com o card que a tela tem (`ctx`: condições em cache, que só se refazem por UPDATE em `modelos`, foco da janela ou
+ * ao abrir de novo — mudar o Fornecedor no Produto Acabado, por exemplo, não grava em `modelos`). SÓ quando essa conta recusa, esta função lê o card AGORA (`lerFrescoDosCards`, UMA ida), recalcula o que ele exige
+ * com a condição E a posição frescas e refaz a conta (`conta`). `null` = pode salvar OU não dá para decidir (sem loja, leitura falhou, card fora da leitura, nada exigido agora): o banco julga (regra 12).
+ * Quem chama só entra aqui no caminho de recusa, então o Salvar que já passa na conta da tela não faz ida nenhuma.
+ */
+export function previaDoCardComLeituraFresca(i: {
+  cliente: ClienteFresco;
+  ctx: ContextoObrig;
+  modeloId: string;
+  conta: (exigidos: string[], cond: Record<string, boolean>) => string[];
+}): Promise<ResultadoPrevia | null> {
+  return previaComLeituraFresca({
+    lerFresco: async () => {
+      const r = await lerFrescoDosCards(i.cliente, i.ctx.tenantId, [i.modeloId]);
+      return r && Object.hasOwn(r, i.modeloId) ? r[i.modeloId] : null;
+    },
+    exigidosCom: (f) => exigidosDoCard({ ...i.ctx, modelo: { ...modeloKanbanDoEmbed(f.posicao), status_planejamento: f.posicao.status_planejamento }, cond: f.cond, condProntas: true }),
+    conta: i.conta,
+  });
 }

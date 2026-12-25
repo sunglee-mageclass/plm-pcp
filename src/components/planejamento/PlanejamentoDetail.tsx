@@ -1272,7 +1272,7 @@ function PlanejamentoDetailConteudo({
     ? {
       pronto: obrigCfg.pronto, erro: obrigCfg.erro, cfg: obrigCfg.cfg, kanbanCfg: kanbanCard.kanbanCfg,
       modelo: { ...kanbanCard.modeloKanban, status_planejamento: kanbanCard.statusPlanejamento },
-      cond: kanbanCard.cond, condProntas: kanbanCard.condProntas,
+      cond: kanbanCard.cond, condProntas: kanbanCard.condProntas, tenantId: tenantIdAtivo,
     }
     : null;
   // A entrada da prévia (o rascunho contra o card salvo) é montada UMA vez por cálculo, só quando alguma das duas contas precisa (o aviso fixo do Salvar e a lista "Para enviar, falta"); as duas diferem só nos `exigidos`.
