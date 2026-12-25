@@ -527,6 +527,26 @@ export function mensagemSalvarCard(code: string, msg: string): string | null {
   return null;
 }
 
+// Preço do card COMPRADO na mesma transação do Salvar do Sheet (`salvar_card_comprado_com_preco`, 20261231998900; Deploy E, Task 9B): recusas ASCII da função nova → texto PT.
+// O que a tela monta nunca as provoca (são rede de segurança de versão/payload torto), exceto `card_sem_produto_comprado` (o card comprado ainda sem o cadastro do Produto) e `preco_invalido: markup…` (importado). O banco
+// recusa a chamada INTEIRA (tudo ou nada): quem mostra o texto é o toast do Salvar, que já diz "nada foi gravado".
+export const TEXTO_CARD_SEM_PRODUTO_COMPRADO = "O preço não pôde ser salvo: este card ainda não tem o cadastro do Produto Acabado ou do Produto Importado. Crie o cadastro e salve de novo.";
+export const TEXTO_PRECO_MARKUP_NO_IMPORTADO = "O Produto Importado não tem markup — o preço dele é fixo. Digite o preço de venda ou de atacado, ou ajuste o markup na tela do Produto Importado.";
+export const TEXTO_PRECO_FORMATO_INVALIDO = "O preço foi enviado em um formato que o servidor não reconhece. Recarregue a página e tente de novo.";
+// Super admin com a loja ativa DIFERENTE da do card: o núcleo aceita (é super admin), mas os gravadores de preço só enxergam o produto da loja ativa (`Produto não encontrado`). Recusa clara em vez do texto seco do banco.
+export const TEXTO_TROQUE_A_LOJA_PARA_O_PRECO = "Troque a loja ativa para a loja deste card para salvar o preço.";
+export function mensagemPrecoComprado(code: string, msg: string): string | null {
+  if (code === "P0001") {
+    if (msg.startsWith("card_sem_produto_comprado")) return TEXTO_CARD_SEM_PRODUTO_COMPRADO;
+    if (msg.startsWith("preco_invalido: markup nao se aplica ao produto importado")) return TEXTO_PRECO_MARKUP_NO_IMPORTADO;
+    // as 4 formas: `esperado um objeto`, `chave desconhecida (x)`, `<chave> deve ser verdadeiro ou falso`, `<chave> deve ser numero ou nulo`
+    if (msg.startsWith("preco_invalido:")) return TEXTO_PRECO_FORMATO_INVALIDO;
+    // login da função nova (ASCII; o código padrão do RAISE é P0001): a mesma frase da sessão expirada dos outros pontos
+    if (msg === "Nao autenticado") return TEXTO_SESSAO_EXPIRADA;
+  }
+  return null;
+}
+
 // OC de Aviamento (release L9, `_salvar_oc_aviamento_core`): recusas P0001 em ASCII com prefixo → texto PT.
 // `oc_aviamento_cor_obrigatoria: <aviamento>` (P-208 A: 2+ cores exigem a cor no item novo/editado) e
 // `oc_aviamento_preco_invalido:` (P-206 A: preço da compra negativo). O nome vem em ASCII (acento vira "?") — só é mostrado
@@ -845,6 +865,8 @@ export function textoErroSalvarCard(e: unknown, nomeDaCor: (numero: number) => s
   if (e instanceof RecusaEsperadaError) return null;
   const code = getCode(e);
   if (code === "40P01") return TEXTO_SALVOU_AO_MESMO_TEMPO;
+  // Só pela via do preço do comprado (a marca é posta por `salvarCardPlanejamento` quando a chamada levou `_preco`): o MESMO texto "Produto não encontrado" sai de outras RPCs com outro sentido.
+  if (code === "P0001" && (e as { viaPrecoComprado?: unknown } | null)?.viaPrecoComprado === true && /^Produto n.o encontrado/.test(getMessage(e))) return TEXTO_TROQUE_A_LOJA_PARA_O_PRECO;
   if (code === "P0001") {
     const g = parseGradeNaoFecha(getMessage(e));
     if (g) return textoGradeNaoFecha(nomeDaCor(g.cor)?.trim() || `cor ${g.cor}`, g.total, g.soma);
@@ -1016,7 +1038,8 @@ export function mensagemModularidade(code: string, msg: string): string | null {
     return chaves.length ? textoAcaoPrecisaDeModulos(chaves) : null;
   }
   if (code === "42501") {
-    const legado = /^Módulo (.+?) não (?:está )?(?:habilitado|ativo)/.exec(msg);
+    // aceita também a forma SEM acento (`Modulo criacao nao habilitado…`, os RAISE ASCII da função de preço do comprado)
+    const legado = /^M[oó]dulo (.+?) n[aã]o (?:est[aá] )?(?:habilitado|ativo)/.exec(msg);
     if (legado) {
       // chave interna ("criacao", "entrada_saida", "otb"…) → rótulo do catálogo; nome já em PT ("Produto Acabado (Revenda)") fica como veio.
       // "criacao/producao" (marcar_etapa_verificada) = DOIS módulos; "Estilo & Engenharia" = nome antigo de Criação (sku-previa).
@@ -1535,6 +1558,9 @@ export function mensagemErro(e: unknown, fallback?: string): string {
   // Fechamento de custo/preço: prefixos ASCII (P0001/42501) das RPCs de fechar/reabrir e dos gatilhos de trava → texto PT (antes do ramo "P0001 = já em PT").
   const fechamento = mensagemFechamento(code, msg);
   if (fechamento) return fechamento;
+  // Preço do comprado no Salvar do Sheet (`salvar_card_comprado_com_preco`, Task 9B): prefixos ASCII → texto PT (antes do ramo "P0001 = já em PT").
+  const precoComprado = mensagemPrecoComprado(code, msg);
+  if (precoComprado) return precoComprado;
 
   // Exportar dados por tipo: `exportar_filtro_invalido` (P0001, ASCII) → texto PT.
   const exportar = mensagemExportar(code, msg);
