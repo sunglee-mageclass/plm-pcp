@@ -548,7 +548,7 @@ describe.skipIf(!RODA)("obrig-saida — kanban_mover não passa do limite", () =
     });
   });
 
-  it("restaurar_passa (consequência registrada): kanban_restaurar devolve o card à coluna do retrato mesmo que ela fique além do limite", async () => {
+  it("restaurar_passa → VIRADO na Task 6C (item 8; C14 do dono: ninguém passa por cima, nem o super admin): kanban_restaurar NÃO devolve o card à coluna do retrato quando ela fica além do limite: vai até o limite (c) — a mesma conta do arraste", async () => {
     await withTx(async (c) => {
       await cena(c, lojaK(FLUXO5, { kanbanAuto: false }));
       const x = await card(c, se, { ncm: NCM1 });
@@ -567,7 +567,7 @@ describe.skipIf(!RODA)("obrig-saida — kanban_mover não passa do limite", () =
       await entraComo(c, U_SUPER);
       const rest = await um<{ r: any }>(c, "SELECT public.kanban_restaurar($1) AS r", [lig.r.lote_id]);
       expect(rest.r.restaurados).toBeGreaterThan(0);
-      expect(await statusDe(c, x), "o retrato manda: e, com o NCM vazio (além do limite)").toBe(se);
+      expect(await statusDe(c, x), "o retrato guardou e, mas o NCM está vazio e é exigido a partir de c: capa no limite (c), não em e").toBe(sc);
     });
   });
 });

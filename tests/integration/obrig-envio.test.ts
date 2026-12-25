@@ -17,7 +17,7 @@ import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
 import { conecta, destinoDaCorrida, dispara, entra, esperaBloqueio, pidDe } from "./lacrado-corrida-helpers";
 import { OBRIG_998000_MD5 as M } from "./obrig-envio-dados";
 import { OBRIG_FILA, T, U_COMUM as U_DEV, U_SUPER, criarCard, dropObrigSePreciso, prepararLoja, salvarNucleo, type OpcoesLoja } from "./obrig-helpers";
-import { aplicaBxe, voltaBxeSePreciso } from "./bxe-helpers";
+import { aplicaBxe, voltaBxeSePreciso, voltaObrigReprovadoSePreciso } from "./bxe-helpers";
 import { MD5_700_ANTES, MD5_700_DEPOIS } from "./bxe-md5";
 import {
   U_COMUM as U_EXPL, U_LEITOR, G_TEC, P_ESTAVEL, chama, comoQuem, enviadoDeVerdade, estado, falha, montaProduto, ok, payloadDe, preparo, rev, salva, usuarios as usuariosBxe,
@@ -32,6 +32,7 @@ const DROP = "supabase/rollback/20261231998000_obrig_envio_down_drop.sql";
 // os testes da 6B (e o do card fixado) a aplicam de volta com `com6B`. `T6B_RED=1` (a chave da obrig-saida) deixa a 998500 de fora também neles = a rodada vermelha.
 const MIG6B = "supabase/migrations/20261231998500_obrig_saida_coluna.sql";
 const DOWN6B = "supabase/rollback/20261231998500_obrig_saida_coluna_down.sql";
+const MIG6C = "supabase/migrations/20261231998700_obrig_envio_reprovado.sql"; // Task 6C: por cima da 998000 (o `garante` a devolve; só o teste do Reprovado a aplica)
 const RED6B = process.env.T6B_RED === "1";
 const RODA = hasDb && ehBancoLocal();
 const NCM1 = "61044300";
@@ -91,6 +92,7 @@ const viva6B = async (c: Client): Promise<boolean> =>
   (await um<{ v: boolean }>(c, "SELECT coalesce((SELECT position('_obrig_capar_derivacao(' in prosrc) > 0 FROM pg_proc WHERE oid = to_regprocedure('public._kanban_derivar_lote(uuid,uuid[],jsonb)')), false) AS v")).v;
 /** Garante a 998000 EXATA (sem a 998500 por cima) viva NESTA txn (a migration é idempotente). */
 async function garante(c: Client): Promise<void> {
+  await voltaObrigReprovadoSePreciso(c); // Task 6C: a 998700 fica por cima da 998000 (e da 998500): sai primeiro (LIFO)
   if (await viva6B(c)) await aplica(c, DOWN6B);
   if (!(await viva(c))) await aplica(c, MIG);
 }
@@ -857,13 +859,19 @@ describe.skipIf(!RODA)("obrig-envio — Step 4b: fura_* e consequencia_*", () =>
     });
   });
 
-  it("consequencia_reprovado_sem_exigidos: card em Reprovado não tem posição e o Reprovado exige nada (decisão da Task 2): o Enviar à Explosão é recusado pelo `reprovado_explosao` de sempre e o 1º envio ao PCP de um CAD já existente passa sem conferir (o card só volta ao kanban conferido: R8)", async () => {
+  it("consequencia_reprovado_sem_exigidos (VIRADO na Task 6C, decisão do dono: card em Reprovado NÃO vai ao PCP): o Enviar à Explosão segue recusado pelo `reprovado_explosao` de sempre e, COM a 998700, o 1º envio ao PCP de um CAD já existente também é recusado (`card_reprovado_pcp`), antes dos obrigatórios; sem a 998700 (texto da 998000) ele passava sem conferir — o resto da conferência segue o que sempre foi (o card só volta ao kanban conferido: R8)", async () => {
     await tx(async (c) => {
       const id = await cenaEnvio(c, LOJA, { ncm: null, status: "reprovado" });
       const e = falha(await enviar(c, id));
       expect(e.msg).toMatch(/^reprovado_explosao: /);
       const [p] = await cenaExplosao(c, LOJA, [{ enviado: false, ncm: null, status: "reprovado" }]);
-      ok(await botao(c, p, PAY(p), null));
+      ok(await botao(c, p, PAY(p), null)); // texto da 998000, sem a 6C: o Reprovado não exigia campo e passava
+      const [q] = await cenaExplosao(c, LOJA, [{ enviado: false, ncm: null, status: "reprovado" }]);
+      await aplica(c, MIG6B); // a 998500 volta (a 6C só se aplica sobre ela: a guarda da migration exige o teto do arraste vivo)
+      await aplica(c, MIG6C); // a 6C por cima: o mesmo gesto agora é recusado
+      const r = falha(await botao(c, q, PAY(q), null));
+      expect({ code: r.code, msg: r.msg }).toEqual({ code: "P0001", msg: `card_reprovado_pcp: ${q.modelo}` });
+      expect(falha(await baixar(c, q, null)).msg).toBe(`card_reprovado_pcp: ${q.modelo}`);
     });
   });
 });
