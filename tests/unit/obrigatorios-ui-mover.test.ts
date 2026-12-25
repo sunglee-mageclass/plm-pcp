@@ -313,8 +313,8 @@ describe("obrigatórios × tela do kanban — sem_chamador_sem_teto (anti-drift)
     expect(chamadasSemTeto("const g = statusParaGate (a, b);\n")).toEqual(["statusParaGate"]);
     expect(chamadasSemTeto("const g = destinoDropComObrig(x);\n")).toEqual([]);
   });
-  it("fora de kanban-auto.ts, src/lib/obrigatorios/, src/lib/corvo/ e etapas-pl-config.ts (outro quadro) nenhum arquivo de src chama as 3 funções sem o teto", () => {
-    const livres = (p: string) => p === "src/lib/kanban-auto.ts" || p === "src/lib/etapas-pl-config.ts" || p.startsWith("src/lib/obrigatorios/") || p.startsWith("src/lib/corvo/");
+  it("fora de kanban-auto.ts, src/lib/obrigatorios/ e etapas-pl-config.ts (outro quadro) nenhum arquivo de src chama as 3 funções sem o teto (o corvo, desde a Task 10C, também não)", () => {
+    const livres = (p: string) => p === "src/lib/kanban-auto.ts" || p === "src/lib/etapas-pl-config.ts" || p.startsWith("src/lib/obrigatorios/");
     const maus: string[] = [];
     for (const arq of arquivosSrc("src")) {
       if (livres(arq)) continue;
