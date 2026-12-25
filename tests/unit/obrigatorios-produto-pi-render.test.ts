@@ -12,21 +12,22 @@ import { createRoot, type Root } from "react-dom/client";
 
 const rpcMock = vi.hoisted(() => vi.fn());
 const toastMock = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() }));
-const dados = vi.hoisted(() => ({ tabelas: {} as Record<string, any> }));
+/** `falha`: a tabela cuja leitura volta com erro (leitura que falha = a prévia não decide); `leituras`: as tabelas lidas (`from`), na ordem. */
+const dados = vi.hoisted(() => ({ tabelas: {} as Record<string, any>, falha: null as string | null, leituras: [] as string[] }));
 
 vi.mock("@/integrations/supabase/client", () => {
   const unico = (t: string) => { const v = dados.tabelas[t]; return Array.isArray(v) ? (v[0] ?? null) : (v ?? null); };
   const builder = (tabela: string) => {
     const b: any = new Proxy({}, {
       get(_, prop: string) {
-        if (prop === "then") return (res: any, rej: any) => Promise.resolve({ data: dados.tabelas[tabela] ?? [], error: null }).then(res, rej);
+        if (prop === "then") return (res: any, rej: any) => Promise.resolve(dados.falha === tabela ? { data: null, error: { code: "57014", message: "falha simulada" } } : { data: dados.tabelas[tabela] ?? [], error: null }).then(res, rej);
         if (prop === "maybeSingle" || prop === "single") return () => Promise.resolve({ data: unico(tabela), error: null });
         return () => b;
       },
     });
     return b;
   };
-  return { supabase: { rpc: rpcMock, from: builder, channel: () => ({ on: () => ({ subscribe: () => ({}) }), subscribe: () => ({}) }), removeChannel: () => {} } };
+  return { supabase: { rpc: rpcMock, from: (t: string) => { dados.leituras.push(t); return builder(t); }, channel: () => ({ on: () => ({ subscribe: () => ({}) }), subscribe: () => ({}) }), removeChannel: () => {} } };
 });
 vi.mock("sonner", () => ({ toast: toastMock }));
 vi.mock("@tanstack/react-router", async (importOriginal) => {
@@ -82,6 +83,13 @@ const botaoSalvar = () => Array.from(document.querySelectorAll("button")).find((
 const avisos = () => Array.from(document.querySelectorAll('[data-testid="aviso-obrigatorios"]')).map((n) => n.textContent ?? "");
 const salvarCalls = () => rpcMock.mock.calls.filter((c) => c[0] === "salvar_produto_importado");
 const avaliarCalls = () => rpcMock.mock.calls.filter((c) => c[0] === "avaliar_condicoes_kanban");
+/** As leituras de condições feitas pelo Salvar: só as ANTERIORES ao `salvar_produto_importado` (a invalidação do mapa depois do Salvar refaz a leitura da tela, que é outra coisa). `desde` = `rpcMock.mock.calls.length` antes do clique. */
+const leiturasDoSalvar = (desde: number) => {
+  const resto = rpcMock.mock.calls.slice(desde);
+  const i = resto.findIndex((c) => c[0] === "salvar_produto_importado");
+  return (i < 0 ? resto : resto.slice(0, i)).filter((c) => c[0] === "avaliar_condicoes_kanban");
+};
+const leiturasDeModelos = () => dados.leituras.filter((t) => t === "modelos").length;
 
 /** Abre o card (clique no cabeçalho, atrasado) e troca a Composição — uma edição "de outro campo", que o Salvar manda. */
 async function editarComposicao(id: string, valor: string) {
@@ -135,6 +143,11 @@ const rowPI = (id: string, nome: string, over: Record<string, unknown> = {}) => 
 const comCard = (id: string, nome: string, over: Record<string, unknown> = {}) => rowPI(id, nome, { modelo_id: `m-${id}`, modelo: modeloEnviado(), ...over });
 
 type Cenario = { produtos: any[]; colunas?: Record<string, string>; permitidos?: string[]; cond?: Record<string, Record<string, boolean>>; salvar?: (args: any) => any };
+/** A posição do card AGORA (`modelos`): a que o servidor devolve na leitura fresca, derivada do embed do produto (o teste muda `dados.tabelas.modelos` para simular o card que andou). */
+const modelosDe = (produtos: any[]) => produtos.filter((p) => p.modelo_id).map((p) => ({
+  id: p.modelo_id, status_desenvolvimento: p.modelo?.status_desenvolvimento ?? null, status_planejamento: p.modelo?.status_planejamento ?? null,
+  ordem_criacao_enviada: p.modelo?.ordem_criacao_enviada === true, origem: p.modelo?.origem ?? null, lancado: p.modelo?.lancado === true,
+}));
 let cond: Record<string, Record<string, boolean>> = {};
 let avaliarFalha = false;
 let salvarImpl: (args: any) => any = (a) => ({ data: a._id, error: null });
@@ -148,6 +161,7 @@ function banco(c: Cenario) {
     cores: [{ id: "azul", nome: "Azul" }],
     empresas: [{ id: "f1", nome_fantasia: "Yiwu", representantes: [] }],
     ocs_importado: [],
+    modelos: modelosDe(c.produtos),
     users: { tenant_id: "t1" },
     tenant_config: lojaCfg(c.colunas ?? { fornecedor_definido: "c" }),
     tenant_config_obrig_permitidos: { campos: c.permitidos ?? ["fornecedor_definido", "ncm_preenchido"] },
@@ -171,6 +185,8 @@ async function abrir() {
 }
 
 beforeEach(() => {
+  dados.falha = null;
+  dados.leituras = [];
   rpcMock.mockReset();
   Object.values(toastMock).forEach((f) => f.mockReset());
   dados.tabelas = {};
@@ -185,6 +201,7 @@ afterEach(async () => {
 
 const SEM_FORNECEDOR = { fornecedor_definido: false, ncm_preenchido: true };
 const COM_FORNECEDOR = { fornecedor_definido: true, ncm_preenchido: true };
+const COM_FORNECEDOR_SEM_NCM = { fornecedor_definido: true, ncm_preenchido: false };
 
 describe("ProdutoImportadoSheet — a prévia do Salvar (campos obrigatórios)", () => {
   it("CONTROLE: Fornecedor exigido e vazio + outra mudança → o produto NÃO vai ao servidor, o aviso diz o produto e o campo, o toast avisa e a tela fica 'editada'", async () => {
@@ -196,12 +213,12 @@ describe("ProdutoImportadoSheet — a prévia do Salvar (campos obrigatórios)",
     expect(salvarCalls().length).toBe(0);
     expect(avisos().join("|")).toMatch(/Casaco A.*Fornecedor/);
     expect(toastMock.warning).toHaveBeenCalledWith(expect.stringMatching(/1 produto\(s\) não foram salvos: faltam campos obrigatórios/));
-    expect(toastMock.success).not.toHaveBeenCalled();
+    expect(toastMock.success).not.toHaveBeenCalled(); // NENHUM gravou: sem "Produtos importados salvos."
     expect(toastMock.error).not.toHaveBeenCalled();
     expect(botaoSalvar().textContent?.trim()).toBe("Salvar"); // segue editado
   });
 
-  it("2 produtos sujos e 1 bloqueado: o outro grava, só o bloqueado fica no aviso; o aviso do lote não é 'Produtos salvos.'", async () => {
+  it("2 produtos sujos e 1 bloqueado: o outro grava, só o bloqueado fica no aviso; sai o aviso do bloqueado E a confirmação de quem gravou", async () => {
     banco({
       produtos: [comCard("a", "Casaco A"), comCard("b", "Casaco B", { empresa_id: "f1" })],
       cond: { "m-a": SEM_FORNECEDOR, "m-b": COM_FORNECEDOR },
@@ -215,7 +232,8 @@ describe("ProdutoImportadoSheet — a prévia do Salvar (campos obrigatórios)",
     expect(avisos().join("|")).toMatch(/Casaco A/);
     expect(avisos().join("|")).not.toMatch(/Casaco B/);
     expect(toastMock.warning).toHaveBeenCalledWith(expect.stringMatching(/1 produto\(s\) não foram salvos/));
-    expect(toastMock.success).not.toHaveBeenCalledWith("Produtos importados salvos.");
+    // I-3: o outro GRAVOU, então a confirmação dele sai (só some quando NENHUM gravou)
+    expect(toastMock.success).toHaveBeenCalledWith("Produtos importados salvos.");
   });
 
   it("Fornecedor já cumprido no card: passa e grava, sem aviso", async () => {
@@ -244,22 +262,26 @@ describe("ProdutoImportadoSheet — a prévia do Salvar (campos obrigatórios)",
     banco({ produtos: [rowPI("a", "Casaco A")], cond: {} });
     await abrir();
     await editarComposicao("a", "Linho");
-    const antes = avaliarCalls().length;
+    const antes = rpcMock.mock.calls.length;
+    const modelosAntes = leiturasDeModelos();
     await clicar(botaoSalvar());
     await tick(30);
     expect(salvarCalls().length).toBe(1);
-    expect(avaliarCalls().length).toBe(antes);
+    expect(leiturasDoSalvar(antes)).toEqual([]);
+    expect(leiturasDeModelos()).toBe(modelosAntes);
   });
 
   it("a loja não exige nada: grava sem ler as condições do Salvar (nem aviso)", async () => {
     banco({ produtos: [comCard("a", "Casaco A")], cond: { "m-a": SEM_FORNECEDOR }, permitidos: [] });
     await abrir();
     await editarComposicao("a", "Linho");
-    const antes = avaliarCalls().length;
+    const antes = rpcMock.mock.calls.length;
+    const modelosAntes = leiturasDeModelos();
     await clicar(botaoSalvar());
     await tick(30);
     expect(salvarCalls().length).toBe(1);
-    expect(avaliarCalls().length).toBe(antes);
+    expect(leiturasDoSalvar(antes)).toEqual([]);
+    expect(leiturasDeModelos()).toBe(modelosAntes);
     expect(avisos()).toEqual([]);
   });
 
@@ -342,5 +364,102 @@ describe("ProdutoImportadoSheet — a prévia do Salvar (campos obrigatórios)",
     expect(salvarCalls().length).toBe(2);
     expect(avisos()).toEqual([]);
     expect(toastMock.success).toHaveBeenCalledWith("Produtos importados salvos.");
+  });
+});
+
+describe("ProdutoImportadoSheet — a leitura fresca do card no Salvar (condição E posição, uma ida para o lote)", () => {
+  it("LOTE = 1 chamada: 3 produtos editados com algo exigido leem as condições numa ida só (todos os ids) e a posição num SELECT só", async () => {
+    banco({
+      produtos: [comCard("a", "Casaco A"), comCard("b", "Casaco B"), comCard("c", "Casaco C", { empresa_id: "f1" })],
+      cond: { "m-a": SEM_FORNECEDOR, "m-b": SEM_FORNECEDOR, "m-c": COM_FORNECEDOR },
+    });
+    await abrir();
+    await editarComposicao("a", "Linho");
+    await editarComposicao("b", "Seda");
+    await editarComposicao("c", "Lã");
+    const antes = rpcMock.mock.calls.length;
+    const modelosAntes = leiturasDeModelos();
+    await clicar(botaoSalvar());
+    await tick(30);
+    const leituras = leiturasDoSalvar(antes);
+    expect(leituras.length).toBe(1);
+    expect([...(leituras[0][1]._ids as string[])].sort()).toEqual(["m-a", "m-b", "m-c"]);
+    expect(leiturasDeModelos() - modelosAntes).toBe(1);
+    expect(salvarCalls().map((x) => x[1]._id)).toEqual(["c"]); // a e b bloqueados, c grava
+    expect(avisos().length).toBe(2);
+  });
+
+  it("POSIÇÃO FRESCA: o embed diz coluna 'c' (exige o Fornecedor) mas o card AGORA está na 'b' (não exige): grava, a prévia nunca recusa o que o banco aceitaria", async () => {
+    banco({ produtos: [comCard("a", "Casaco A")], cond: { "m-a": SEM_FORNECEDOR } });
+    await abrir(); // o embed (e o mapa) dizem "c"
+    dados.tabelas.modelos = [{ ...modelosDe([comCard("a", "Casaco A")])[0], status_desenvolvimento: "b" }]; // o card voltou uma coluna
+    await editarComposicao("a", "Linho");
+    await clicar(botaoSalvar());
+    await tick(30);
+    expect(salvarCalls().length).toBe(1);
+    expect(avisos()).toEqual([]);
+  });
+
+  it("POSIÇÃO FRESCA: o embed diz 'c' mas o card AGORA está na 'e', onde o NCM também é exigido: a conta usa a coluna NOVA e recusa", async () => {
+    banco({
+      produtos: [comCard("a", "Casaco A", { empresa_id: "f1" })], cond: { "m-a": COM_FORNECEDOR_SEM_NCM },
+      colunas: { fornecedor_definido: "c", ncm_preenchido: "e" },
+    });
+    await abrir();
+    dados.tabelas.modelos = [{ ...modelosDe([comCard("a", "Casaco A")])[0], status_desenvolvimento: "e" }];
+    await editarComposicao("a", "Linho");
+    await clicar(botaoSalvar());
+    await tick(30);
+    expect(salvarCalls().length).toBe(0);
+    expect(avisos().join("|")).toMatch(/Casaco A.*preencha no card do produto: NCM/);
+  });
+
+  it("a leitura da POSIÇÃO (SELECT em modelos) FALHA: não decide — vai ao servidor", async () => {
+    banco({ produtos: [comCard("a", "Casaco A")], cond: { "m-a": SEM_FORNECEDOR } });
+    await abrir();
+    dados.falha = "modelos";
+    await editarComposicao("a", "Linho");
+    await clicar(botaoSalvar());
+    await tick(30);
+    expect(salvarCalls().length).toBe(1);
+    expect(avisos()).toEqual([]);
+  });
+
+  it("CARD FORA DO MAPA (card ainda não enviado ao kanban): não lê nada e o banco decide", async () => {
+    banco({ produtos: [comCard("a", "Casaco A", { modelo: modeloEnviado({ ordem_criacao_enviada: false }) })], cond: { "m-a": SEM_FORNECEDOR } });
+    await abrir();
+    await editarComposicao("a", "Linho");
+    const antes = rpcMock.mock.calls.length;
+    const modelosAntes = leiturasDeModelos();
+    await clicar(botaoSalvar());
+    await tick(30);
+    expect(leiturasDoSalvar(antes)).toEqual([]);
+    expect(leiturasDeModelos()).toBe(modelosAntes);
+    expect(salvarCalls().length).toBe(1);
+    expect(avisos()).toEqual([]);
+  });
+
+  it("M-3: depois do Salvar o mapa de condições da tela é refeito (só para o selo)", async () => {
+    banco({ produtos: [comCard("a", "Casaco A", { empresa_id: "f1" })], cond: { "m-a": COM_FORNECEDOR }, permitidos: [] });
+    await abrir();
+    await editarComposicao("a", "Linho");
+    await clicar(botaoSalvar());
+    await tick(60);
+    const iSalvar = rpcMock.mock.calls.findIndex((c) => c[0] === "salvar_produto_importado");
+    expect(iSalvar).toBeGreaterThan(-1);
+    expect(rpcMock.mock.calls.slice(iSalvar + 1).filter((c) => c[0] === "avaliar_condicoes_kanban").length).toBeGreaterThan(0);
+  });
+
+  it("M-1: recusa do banco SEM lista de campos (P0001 obrigatorios_faltando vazio) não vira aviso vazio: segue o caminho de erro de sempre", async () => {
+    banco({
+      produtos: [comCard("a", "Casaco A", { empresa_id: "f1" })], cond: { "m-a": COM_FORNECEDOR }, permitidos: [],
+      salvar: () => ({ data: null, error: { code: "P0001", message: "obrigatorios_faltando: " } }),
+    });
+    await abrir();
+    await editarComposicao("a", "Linho");
+    await clicar(botaoSalvar());
+    await tick(30);
+    expect(avisos()).toEqual([]);
+    expect(toastMock.error).toHaveBeenCalled();
   });
 });
