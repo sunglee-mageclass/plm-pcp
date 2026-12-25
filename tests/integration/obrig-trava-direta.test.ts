@@ -20,7 +20,7 @@ import { md5BkSucessor } from "./bk-helpers";
 import { BK_MD5 } from "./bk-5-dados";
 import { conecta, destinoDaCorrida, dispara, entra, esperaBloqueio, pidDe } from "./lacrado-corrida-helpers";
 import {
-  FLUXO, OBRIG_FILA, T, U_COMUM, U_SUPER, criarCadastros, criarCard, criarCardComprado, criarProdutoSemCard, dropObrigSePreciso, entraComo, esperaRecusa, ligaModulosComprados, obrigViva,
+  FLUXO, OBRIG_FILA, T, U_COMUM, U_SUPER, rpc, criarCadastros, criarCard, criarCardComprado, criarProdutoSemCard, dropObrigSePreciso, entraComo, esperaRecusa, ligaModulosComprados, obrigViva,
   criarCategoriaComGrupo, prepararLoja, type Cadastros, tabelaProduto, vencerMarcador, type OpcoesLoja, type OrigemComprada,
 } from "./obrig-helpers";
 
@@ -31,6 +31,7 @@ const DROP = "supabase/rollback/20261231996000_obrig_trava_direta_down_drop.sql"
 const RODA = hasDb && ehBancoLocal();
 const SIG_CONF = "public._obrig_conferir_direto(text,jsonb,jsonb)";
 const SIG_TRG = "public.fn_obrig_trava_direta()";
+const SIG_POS = "public.fn_obrig_ganha_posicao()";
 const SIG_CCS = "public.criar_card_simulacao(uuid,uuid,text,uuid,uuid,uuid,jsonb,jsonb)";
 const MD5_CCS_ANTES = OBRIG_996000_MD5.criarCardSimulacao.antes;
 const NCM1 = "61044300";
@@ -65,6 +66,8 @@ const existe = async (c: Client, sig: string): Promise<boolean> => (await um<{ o
 const md5Vivo = async (c: Client, sig: string): Promise<string | null> => (await c.query("SELECT md5(pg_get_functiondef(to_regprocedure($1))) AS m", [sig])).rows[0]?.m ?? null;
 /** A conferente está no texto NEUTRO do `_down` (`RETURN false`)? */
 const neutro = async (c: Client): Promise<boolean> => (await um<{ n: boolean }>(c, "SELECT pg_get_functiondef(to_regprocedure($1)) ~ 'neutro \\(freio' AS n", [SIG_CONF])).n;
+const TRG_POS = "trg_zz_obrig_zz_posicao";
+const nPos = async (c: Client): Promise<number> => Number((await um<{ n: string }>(c, "SELECT count(*) AS n FROM pg_trigger WHERE tgname = $1 AND NOT tgisinternal", [TRG_POS])).n);
 const E_996 = { id: "996000", sentinela: SIG_CONF } as const;
 /** Garante a 996000 viva (no texto de DEPOIS) NESTA txn: a migration é idempotente e aceita o neutro. */
 async function garante(c: Client): Promise<void> {
@@ -188,6 +191,27 @@ describe.skipIf(!RODA)("obrig-trava-direta — anatomia e ACL", () => {
         { tab: "produtos_acabados", tgname: "trg_zz_obrig_trava_direta", tgtype: 16, tgenabled: "O", antigas: "antigas", novas: "novas", funcao: true },
         { tab: "produtos_importados", tgname: "trg_zz_obrig_trava_direta", tgtype: 16, tgenabled: "O", antigas: "antigas", novas: "novas", funcao: true },
       ]);
+    });
+  });
+
+  it("posicao_anatomia (R8): a função do gatilho de posição é DEFINER com search_path fixo, não é chamável por ninguém, só cita o conferente (nenhuma cópia da regra); o gatilho é AFTER UPDATE de comando em modelos, com as duas tabelas de transição, e dispara DEPOIS da trava direta", async () => {
+    await withTx(async (c) => {
+      await garante(c);
+      const p = await um<{ definer: boolean; vol: string; cfg: string[]; src: string }>(c, "SELECT prosecdef AS definer, provolatile AS vol, proconfig AS cfg, prosrc AS src FROM pg_proc WHERE oid = to_regprocedure($1)", [SIG_POS]);
+      expect({ definer: p.definer, vol: p.vol, cfg: p.cfg }).toEqual({ definer: true, vol: "v", cfg: ["search_path=public"] });
+      expect([...new Set(p.src.match(/_obrig_\w*/g) ?? [])]).toEqual(["_obrig_conferir_direto"]);
+      expect(p.src).not.toMatch(/_obrig_unidades|btrim|nullif\(|jsonb_object_keys|_obrig_limite|_obrig_destino/);
+      for (const papel of ["authenticated", "anon"]) expect((await um<{ x: boolean }>(c, "SELECT has_function_privilege($1, to_regprocedure($2), 'EXECUTE') AS x", [papel, SIG_POS])).x).toBe(false);
+      const pub = await c.query("SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a WHERE p.oid = to_regprocedure($1) AND a.privilege_type = 'EXECUTE' AND a.grantee = 0", [SIG_POS]);
+      expect(pub.rows).toEqual([]);
+      const t = await c.query(
+        "SELECT c.relname AS tab, t.tgtype, t.tgenabled, t.tgoldtable AS antigas, t.tgnewtable AS novas, t.tgfoid = to_regprocedure($1) AS funcao FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid WHERE t.tgname = $2 AND NOT t.tgisinternal",
+        [SIG_POS, TRG_POS],
+      );
+      expect(t.rows).toEqual([{ tab: "modelos", tgtype: 16, tgenabled: "O", antigas: "antigas", novas: "novas", funcao: true }]);
+      // os AFTER STATEMENT de UPDATE em modelos disparam em ordem alfabética: dados e mover (trava direta) antes da posição
+      const ordem = (await c.query("SELECT tgname FROM pg_trigger WHERE tgrelid = 'public.modelos'::regclass AND NOT tgisinternal AND tgtype = 16 ORDER BY tgname COLLATE \"C\"")).rows.map((r) => r.tgname);
+      expect(ordem).toEqual(["trg_zz_obrig_trava_direta", TRG_POS]);
     });
   });
 
@@ -421,7 +445,7 @@ describe.skipIf(!RODA)("obrig-trava-direta — mover (chave do kanban desligada)
     });
   });
 
-  it("ligar_ordem_sem_mudar_status_passa: ligar/desligar a Ordem não é julgado (o status já está dentro do limite)", async () => {
+  it("ligar_ordem_na_coluna_exigida_passa: ligar/desligar a Ordem com o card NA coluna exigida passa (D4; R8: além dela, com o campo vazio, o religar é recusado: religar_ordem_alem_do_teto_vazio_recusa)", async () => {
     await withTx(async (c) => {
       await montar(c);
       const x = await criarCard(c, { autor: null, status: sc, ordemEnviada: false });
@@ -757,9 +781,9 @@ describe.skipIf(!RODA)("obrig-trava-direta — origem trocada e voltar", () => {
         await mover(c, x, se); // 2: o comprado não tem teto (o NCM está preenchido)
         await sair(c, x); // 3: sem posição (nada exigido, nada julgado pelos dados)
         expect(await statusDe(c, x)).toBe(se);
-        // controle: SEM a trava (como o dono) o passo 4 passa e o card fica PRÓPRIO em e com o aviamento vazio: é isso que a trava tem de impedir
+        // controle: SEM a trava (gravação do servidor, sem login) o passo 4 passa e o card fica PRÓPRIO em e com o aviamento vazio: é isso que a trava tem de impedir (R8: a função DEFINER de quem está logado também é julgada)
         await c.query("SAVEPOINT ctrl_origem");
-        await comoDono(c, U_COMUM, "UPDATE public.modelos SET origem = 'interno' WHERE id = $1", [x]);
+        await comoDono(c, null, "UPDATE public.modelos SET origem = 'interno' WHERE id = $1", [x]);
         expect(await origemDe(c, x)).toBe("interno");
         expect(await aviamentoCumprido(c, x), "sem a trava o card ficaria adiante do teto com o aviamento vazio").toBe(false);
         await c.query("ROLLBACK TO SAVEPOINT ctrl_origem");
@@ -851,6 +875,238 @@ describe.skipIf(!RODA)("obrig-trava-direta — origem trocada e voltar", () => {
       });
       await comum(c, "SELECT public.voltar_modelo_desenvolvimento($1)", [a]);
       expect(await campo(c, a, "enviado_cad")).toBe(false);
+    });
+  });
+});
+
+// ───────────────────────── 7b) R8: o card que VOLTA ao kanban (ganha posição) ou troca de regra é julgado contra o teto ─────────────────────────
+// Decisão "A" do dono (25/dez): ao voltar ao kanban o card é conferido; além da coluna exigida com o obrigatório vazio a volta é recusada e a mensagem diz o campo. Vale para card antigo, já adiantado.
+// Os 4 eventos (UPDATE em modelos, qualquer papel do banco): Ordem false → true; sai do Reprovado do Planejamento; lancado true → false; origem entre próprio e comprado. Julgamento: ENTRADA na coluna atual a partir da 1ª
+// coluna, só pelo teto, com as regras da origem DEPOIS da instrução. Voltar uma coluna, o motor, kanban_restaurar, kanban_mover (T6B) e voltar_modelo_desenvolvimento seguem livres (não são nenhum dos 4 eventos).
+describe.skipIf(!RODA)("obrig-trava-direta — R8: o card que volta ao kanban é julgado contra o teto (gatilho de posição)", () => {
+  const ligarOrdem = (c: Client, id: string, uid: string | null = U_COMUM) => como(c, uid, "UPDATE public.modelos SET ordem_criacao_enviada = true, ordem_criacao_enviada_at = now() WHERE id = $1", [id]);
+  const desreprovar = (c: Client, id: string, uid: string | null = U_COMUM) => como(c, uid, "UPDATE public.modelos SET status_planejamento = 'em_planejamento' WHERE id = $1", [id]);
+  const planejamentoDe = (c: Client, id: string): Promise<string> => campo(c, id, "status_planejamento");
+  /** O Sheet do núcleo (salvar_card_planejamento, DEFINER) só com o cabeçalho dado. */
+  const sheet = (c: Client, id: string, header: Record<string, unknown>) =>
+    rpc(c, "public.salvar_card_planejamento($1::uuid, $2::jsonb, NULL::int, NULL::jsonb, NULL::jsonb, NULL::jsonb, NULL::jsonb, NULL::jsonb, NULL::jsonb, NULL::jsonb, NULL::jsonb)", [id, JSON.stringify(header)], "super");
+  const desfazerLancamento = (c: Client, id: string) => rpc(c, "public.lancar_modelo($1::uuid, NULL::date, false)", [id], "super");
+  /** Liga os módulos que o lancar_modelo e o Sheet pedem (como o teste do voltar_modelo_desenvolvimento). */
+  const ligaCriacao = (c: Client) =>
+    semJwt(c, async () => {
+      await c.query("UPDATE public.tenant_config SET modules = coalesce(modules, '{}'::jsonb) || '{\"criacao\": true, \"entrada_saida\": true}'::jsonb WHERE tenant_id = $1", [T]);
+    });
+  /** Como `comoDono`, num SAVEPOINT: a recusa volta ao savepoint e a txn do teste segue. */
+  async function tentaDono(c: Client, uid: string | null, sql: string, args: unknown[] = []): Promise<void> {
+    await c.query("SAVEPOINT obrig_dono");
+    try {
+      await comoDono(c, uid, sql, args);
+      await c.query("RELEASE SAVEPOINT obrig_dono");
+    } catch (e) {
+      await c.query("ROLLBACK TO SAVEPOINT obrig_dono");
+      await c.query("RELEASE SAVEPOINT obrig_dono");
+      throw e;
+    }
+  }
+  const comoServidor = (c: Client, sql: string, args: unknown[] = []) => semJwt(c, async () => c.query(sql, args));
+  /** O PRÓPRIO exige NCM e Aviamento a partir de `c`; o COMPRADO só o NCM (o Aviamento nunca é exigido do comprado). */
+  const LOJA_PROPRIO_MAIS: OpcoesLoja = { permitidos: ["ncm_preenchido", "aviamento_definido"], colunas: { ncm_preenchido: sc, aviamento_definido: sc }, colunasComprado: { ncm_preenchido: sc }, fluxo: FLUXO5 };
+  /** O COMPRADO exige NCM e Fornecedor a partir de `c`; o PRÓPRIO só o NCM. */
+  const LOJA_COMPRADO_MAIS: OpcoesLoja = { permitidos: ["ncm_preenchido", "fornecedor_definido"], colunas: { ncm_preenchido: sc }, colunasComprado: { ncm_preenchido: sc, fornecedor_definido: sc }, fluxo: FLUXO5 };
+
+  it("volta_reprovado_alem_do_teto_vazio_recusa: card em Reprovado do Planejamento, além do teto e com o NCM vazio, não volta; com o NCM preenchido (editável enquanto reprovado) volta", async () => {
+    await withTx(async (c) => {
+      await montar(c);
+      const x = await criarCard(c, { autor: null, status: se, campos: { status_planejamento: "reprovado" } });
+      await expect(desreprovar(c, x)).rejects.toMatchObject(recusaMsg(msgMover(x)));
+      expect(await planejamentoDe(c, x)).toBe("reprovado");
+      await comum(c, "UPDATE public.modelos SET ncm = $2 WHERE id = $1", [x, NCM1]); // sem posição nada é exigido: dá para preencher
+      await desreprovar(c, x);
+      expect(await planejamentoDe(c, x)).toBe("em_planejamento");
+      expect(await statusDe(c, x)).toBe(se);
+    });
+  });
+
+  it("volta_reprovado_na_coluna_exigida_passa: na coluna exigida (c) ou antes dela (a, b) o card volta com o NCM vazio (D4); em lote, a recusa lista só os que passaram do teto", async () => {
+    await withTx(async (c) => {
+      await montar(c);
+      for (const st of [sa, sb, sc]) {
+        const x = await criarCard(c, { autor: null, status: st, campos: { status_planejamento: "reprovado" } });
+        await desreprovar(c, x);
+        expect(await planejamentoDe(c, x), `volta em ${st}`).toBe("em_planejamento");
+      }
+      const dentro = await criarCard(c, { autor: null, status: sc, campos: { status_planejamento: "reprovado" } });
+      const alem1 = await criarCard(c, { autor: null, status: sd, campos: { status_planejamento: "reprovado" } });
+      const alem2 = await criarCard(c, { autor: null, status: se, campos: { status_planejamento: "reprovado" } });
+      await expect(comum(c, "UPDATE public.modelos SET status_planejamento = 'em_planejamento' WHERE id IN ($1, $2, $3)", [dentro, alem1, alem2])).rejects.toMatchObject(
+        recusaMsg(msgVarios("obrigatorios_faltando_mover", { [alem1]: ["ncm_preenchido"], [alem2]: ["ncm_preenchido"] })),
+      );
+      for (const id of [dentro, alem1, alem2]) expect(await planejamentoDe(c, id)).toBe("reprovado");
+    });
+  });
+
+  it("card_antigo_adiantado_desreprovar_recusa: o card antigo (já adiantado, com o obrigatório vazio) que sai do Reprovado é recusado também pelo Sheet; as saídas são preencher o campo ou voltar UMA coluna enquanto reprovado", async () => {
+    await withTx(async (c) => {
+      await montar(c);
+      await ligaCriacao(c);
+      const x = await criarCard(c, { autor: null, status: se, campos: { status_planejamento: "reprovado" } });
+      await expect(sheet(c, x, { status_planejamento: "em_planejamento" })).rejects.toMatchObject(recusaMsg(msgMover(x)));
+      expect(await planejamentoDe(c, x)).toBe("reprovado");
+      // saída 1: voltar uma coluna (livre) até a exigida e desreprovar
+      await mover(c, x, sd);
+      await expect(desreprovar(c, x)).rejects.toMatchObject(recusaMsg(msgMover(x)));
+      await mover(c, x, sc);
+      await sheet(c, x, { status_planejamento: "em_planejamento" });
+      expect(await planejamentoDe(c, x)).toBe("em_planejamento");
+      expect(await statusDe(c, x)).toBe(sc);
+      // saída 2: preencher o campo (enquanto reprovado, pelo Sheet) e desreprovar além do teto
+      const y = await criarCard(c, { autor: null, status: se, campos: { status_planejamento: "reprovado" } });
+      await sheet(c, y, { ncm: NCM1 });
+      await sheet(c, y, { status_planejamento: "em_planejamento" });
+      expect(await planejamentoDe(c, y)).toBe("em_planejamento");
+      expect(await statusDe(c, y)).toBe(se);
+    });
+  });
+
+  it("religar_ordem_alem_do_teto_vazio_recusa: religar a Ordem com o card além do teto e o NCM vazio é recusado e a Ordem segue desligada; ligar e preencher na MESMA instrução passa (estado de depois)", async () => {
+    await withTx(async (c) => {
+      await montar(c);
+      const x = await criarCard(c, { autor: null, status: se, ordemEnviada: false });
+      await expect(ligarOrdem(c, x)).rejects.toMatchObject(recusaMsg(msgMover(x)));
+      expect(await campo(c, x, "ordem_criacao_enviada")).toBe(false);
+      await comum(c, "UPDATE public.modelos SET ordem_criacao_enviada = true, ordem_criacao_enviada_at = now(), ncm = $2 WHERE id = $1", [x, NCM1]);
+      expect(await campo(c, x, "ordem_criacao_enviada")).toBe(true);
+      // a sequência da consequência aceita antes (cancelar, esvaziar, religar) agora é recusada no religar quando o card está além do teto
+      const y = await criarCard(c, { autor: null, status: se, campos: { ncm: NCM1 } });
+      await comum(c, "UPDATE public.modelos SET ordem_criacao_enviada = false WHERE id = $1", [y]);
+      await comum(c, "UPDATE public.modelos SET ncm = NULL WHERE id = $1", [y]);
+      await expect(ligarOrdem(c, y)).rejects.toMatchObject(recusaMsg(msgMover(y)));
+      expect(await campo(c, y, "ordem_criacao_enviada")).toBe(false);
+    });
+  });
+
+  it("religar_ordem_alem_do_teto_preenchido_passa: card além do teto com o NCM preenchido religa a Ordem; antes do teto e na coluna exigida passa mesmo vazio", async () => {
+    await withTx(async (c) => {
+      await montar(c);
+      const cheio = await criarCard(c, { autor: null, status: se, ordemEnviada: false, campos: { ncm: NCM1 } });
+      await ligarOrdem(c, cheio);
+      expect(await campo(c, cheio, "ordem_criacao_enviada")).toBe(true);
+      for (const st of [sb, sc]) {
+        const x = await criarCard(c, { autor: null, status: st, ordemEnviada: false });
+        await ligarOrdem(c, x);
+        expect(await campo(c, x, "ordem_criacao_enviada"), `em ${st}`).toBe(true);
+      }
+    });
+  });
+
+  it("deslancar_alem_do_teto_vazio_recusa: lancar_modelo(false) (DEFINER) devolve ao kanban só o card dentro do teto ou preenchido; o lançado fica lançado quando recusa", async () => {
+    await withTx(async (c) => {
+      await montar(c);
+      await ligaCriacao(c);
+      const lancado = async (st: string, campos: Record<string, unknown> = {}) => {
+        const id = await criarCard(c, { autor: null, status: st, campos });
+        await comoServidor(c, "UPDATE public.modelos SET lancado = true WHERE id = $1", [id]);
+        return id;
+      };
+      const x = await lancado(se);
+      await expect(desfazerLancamento(c, x)).rejects.toMatchObject(recusaMsg(msgMover(x)));
+      expect(await campo(c, x, "lancado")).toBe(true);
+      const cheio = await lancado(se, { ncm: NCM1 });
+      await desfazerLancamento(c, cheio);
+      expect(await campo(c, cheio, "lancado")).toBe(false);
+      const naColuna = await lancado(sc);
+      await desfazerLancamento(c, naColuna);
+      expect(await campo(c, naColuna, "lancado")).toBe(false);
+    });
+  });
+
+  for (const sentido of ["interno_para_revenda", "revenda_para_interno"] as const) {
+    const [de, para] = sentido === "interno_para_revenda" ? (["interno", "revenda"] as const) : (["revenda", "interno"] as const);
+    const falta = sentido === "interno_para_revenda" ? "fornecedor_definido" : "aviamento_definido";
+    it(`sheet_troca_origem_${sentido}_alem_do_teto_recusa: o Sheet (salvar_card_planejamento, DEFINER) é recusado ao trocar ${de} → ${para} com o card além do teto e ${falta} vazio, com e sem Ordem; a origem não muda`, async () => {
+      await withTx(async (c) => {
+        await montar(c, sentido === "interno_para_revenda" ? LOJA_COMPRADO_MAIS : LOJA_PROPRIO_MAIS);
+        await ligaCriacao(c);
+        for (const ordem of [true, false]) {
+          const x = await criarCard(c, { autor: null, status: se, ordemEnviada: ordem, origem: de, campos: { ncm: NCM1 } });
+          await expect(sheet(c, x, { origem: para }), `ordem ${ordem}`).rejects.toMatchObject(recusaMsg(msgMover(x, [falta])));
+          expect(await campo(c, x, "origem")).toBe(de);
+        }
+      });
+    });
+  }
+
+  it("sheet_troca_origem_dentro_do_teto_passa: na coluna exigida ou antes dela a troca passa nos dois sentidos; além do teto com tudo preenchido também; revenda ↔ importado não é julgado", async () => {
+    await withTx(async (c) => {
+      await montar(c, { ...LOJA_PROPRIO_MAIS, permitidos: ["ncm_preenchido", "aviamento_definido", "fornecedor_definido"], colunasComprado: { ncm_preenchido: sc, fornecedor_definido: sc } });
+      await ligaCriacao(c);
+      for (const st of [sa, sb, sc]) {
+        const x = await criarCard(c, { autor: null, status: st, ordemEnviada: false, campos: { ncm: NCM1 } });
+        await sheet(c, x, { origem: "revenda" });
+        await sheet(c, x, { origem: "interno" });
+        expect(await campo(c, x, "origem"), `em ${st}`).toBe("interno");
+      }
+      // além do teto: revenda → importado é a mesma classe (livre); voltar a interno com o aviamento vazio recusa
+      const z = await criarCard(c, { autor: null, status: se, ordemEnviada: false, origem: "revenda", campos: { ncm: NCM1 } });
+      await sheet(c, z, { origem: "importado" });
+      expect(await campo(c, z, "origem")).toBe("importado");
+      await expect(sheet(c, z, { origem: "interno" })).rejects.toMatchObject(recusaMsg(msgMover(z, ["aviamento_definido"])));
+    });
+  });
+
+  it("enviado_cad_dentro_do_teto_passa: card já enviado à Explosão (enviado_cad = true) volta dentro do teto e passa; além do teto a recusa é a do teto (nunca obrig_criar_enviado)", async () => {
+    await withTx(async (c) => {
+      await montar(c);
+      const enviado = async (st: string) => {
+        const id = await criarCard(c, { autor: null, status: st, campos: { status_planejamento: "reprovado" } });
+        await comoServidor(c, "UPDATE public.modelos SET enviado_cad = true WHERE id = $1", [id]);
+        return id;
+      };
+      const dentro = await enviado(sc);
+      await desreprovar(c, dentro);
+      expect(await planejamentoDe(c, dentro)).toBe("em_planejamento");
+      expect(await campo(c, dentro, "enviado_cad")).toBe(true);
+      const alem = await enviado(se);
+      await expect(desreprovar(c, alem)).rejects.toMatchObject(recusaMsg(msgMover(alem)));
+      expect(await planejamentoDe(c, alem)).toBe("reprovado");
+    });
+  });
+
+  it("posicao_qualquer_papel: o mesmo evento é julgado como authenticated e como dono COM login (função DEFINER); sem login (gravação do servidor) e com a marca do kanban do sistema passa", async () => {
+    await withTx(async (c) => {
+      await montar(c);
+      const x = await criarCard(c, { autor: null, status: se, ordemEnviada: false });
+      await expect(ligarOrdem(c, x, U_COMUM)).rejects.toMatchObject(recusaMsg(msgMover(x)));
+      await expect(tentaDono(c, U_COMUM, "UPDATE public.modelos SET ordem_criacao_enviada = true WHERE id = $1", [x])).rejects.toMatchObject(recusaMsg(msgMover(x)));
+      await expect(tentaDono(c, U_SUPER, "UPDATE public.modelos SET ordem_criacao_enviada = true WHERE id = $1", [x])).rejects.toMatchObject(recusaMsg(msgMover(x)));
+      expect(await campo(c, x, "ordem_criacao_enviada")).toBe(false);
+      await c.query("SAVEPOINT s1");
+      await comoDono(c, null, "UPDATE public.modelos SET ordem_criacao_enviada = true WHERE id = $1", [x]); // sem login: servidor
+      expect(await campo(c, x, "ordem_criacao_enviada")).toBe(true);
+      await c.query("ROLLBACK TO SAVEPOINT s1");
+      await entraComo(c, U_COMUM);
+      await c.query("SELECT set_config('app.kanban_sistema', 'auto', true)");
+      await c.query("UPDATE public.modelos SET ordem_criacao_enviada = true WHERE id = $1", [x]); // o motor e a restauração do kanban saem pela marca (e não gravam estes campos)
+      await c.query("SELECT set_config('app.kanban_sistema', '', true)");
+      expect(await campo(c, x, "ordem_criacao_enviada")).toBe(true);
+    });
+  });
+
+  it("motor_e_restaurar_continuam_livres: o motor (_kanban_aplicar) e kanban_restaurar mexem só na coluna e não são julgados; voltar uma coluna e voltar_modelo_desenvolvimento seguem livres com o card além do teto", async () => {
+    await withTx(async (c) => {
+      const { a } = await montar(c, LOJA_CHAVE);
+      const x = await criarCard(c, { autor: null, status: se });
+      // o motor com o card além do teto e o NCM vazio: não recusa (o teto do motor é a Task 6B)
+      await comoDono(c, U_COMUM, "SELECT public._kanban_aplicar($1, ARRAY[$2::uuid], 'auto')", [T, x]);
+      // desligar a chave pela restauração do sistema: a coluna volta sem julgamento
+      await comoServidor(c, "SELECT set_config('app.kanban_sistema', 'restauracao', true)");
+      await comoDono(c, U_COMUM, "UPDATE public.modelos SET status_desenvolvimento = $2 WHERE id = $1", [x, se]);
+      await comoServidor(c, "SELECT set_config('app.kanban_sistema', '', true)");
+      expect(await statusDe(c, x)).toBe(se);
+      // voltar uma coluna é livre (D9), com o card além do teto
+      await mover(c, x, sd);
+      expect(await statusDe(c, x)).toBe(sd);
+      expect(await statusDe(c, a)).toBe(sc);
     });
   });
 });
@@ -1324,13 +1580,13 @@ describe.skipIf(!RODA)("obrig-trava-direta — fura_* e consequencia_* (Step 4b)
     });
   });
 
-  it("consequencia_ordem_desligar_esvaziar_religar_passa (DECISÃO aceita: D4, D9 e Reprovado livre — só documentada, sem trava nova): cancelar a Ordem, esvaziar o NCM exigido e religar a Ordem passa e o card fica em c com o NCM vazio; pela Ordem a sequência só vale para card ainda não enviado (ordem_com_explosao), mas pelo Reprovado do Planejamento vale também para card JÁ enviado à Explosão (M-2)", async () => {
+  it("consequencia_ordem_desligar_esvaziar_religar_na_coluna_exigida_passa (D4: o card NA coluna exigida entra com o campo vazio; R8 recusa o religar/desreprovar ALÉM dela): cancelar a Ordem, esvaziar o NCM exigido e religar a Ordem passa e o card fica em c com o NCM vazio; pela Ordem a sequência só vale para card ainda não enviado (ordem_com_explosao), mas pelo Reprovado do Planejamento vale também para card JÁ enviado à Explosão (M-2)", async () => {
     await withTx(async (c) => {
       const { b } = await montar(c);
       expect(await campo(c, b, "ncm")).toBe(NCM1);
       await comum(c, "UPDATE public.modelos SET ordem_criacao_enviada = false WHERE id = $1", [b]);
       await comum(c, "UPDATE public.modelos SET ncm = NULL WHERE id = $1", [b]); // sem Ordem não há posição: nada é exigido
-      await comum(c, "UPDATE public.modelos SET ordem_criacao_enviada = true, ordem_criacao_enviada_at = now() WHERE id = $1", [b]); // ligar a Ordem não é julgado
+      await comum(c, "UPDATE public.modelos SET ordem_criacao_enviada = true, ordem_criacao_enviada_at = now() WHERE id = $1", [b]); // religar na coluna exigida (c) passa: D4
       expect(await campo(c, b, "ordem_criacao_enviada")).toBe(true);
       expect(await campo(c, b, "ncm")).toBeNull();
       expect(await statusDe(c, b)).toBe(sc);
@@ -1349,7 +1605,7 @@ describe.skipIf(!RODA)("obrig-trava-direta — fura_* e consequencia_* (Step 4b)
       // termina em c, enviado, com o NCM vazio. Decisão já aceita (ponto 15 cita o Reprovado do Planejamento): o que estava errado era só o texto que dava o furo como restrito a card não enviado.
       await comum(c, "UPDATE public.modelos SET status_planejamento = 'reprovado' WHERE id = $1", [x]);
       await comum(c, "UPDATE public.modelos SET ncm = NULL WHERE id = $1", [x]); // sem posição: nada é exigido
-      await comum(c, "UPDATE public.modelos SET status_planejamento = 'em_planejamento' WHERE id = $1", [x]); // desreprovar não é julgado
+      await comum(c, "UPDATE public.modelos SET status_planejamento = 'em_planejamento' WHERE id = $1", [x]); // desreprovar na coluna exigida (c) passa: D4
       expect(await campo(c, x, "enviado_cad")).toBe(true);
       expect(await campo(c, x, "ordem_criacao_enviada")).toBe(true);
       expect(await campo(c, x, "ncm")).toBeNull();
@@ -1398,7 +1654,7 @@ describe.skipIf(!RODA)("obrig-trava-direta — fura_* e consequencia_* (Step 4b)
       );
       // cada nome com a linha da tabela 7.5/7.5b que decide a trava
       const CONFERIDAS: Record<string, string> = {
-        salvar_card_planejamento: "7.5 núcleo do Sheet: trava (T3)",
+        salvar_card_planejamento: "7.5 núcleo do Sheet: trava (T3); trocar a origem e sair do Reprovado: gatilho de posição (R8)",
         importar_modelo_linha: "7.5 Importar em item existente: trava dura (R7)",
         importar_produto_linha: "7.5 Importar em produto existente: trava dura (R7)",
         integracao_salvar: "7.5 Integração: trava com a regra 3 (R7)",
@@ -1410,7 +1666,7 @@ describe.skipIf(!RODA)("obrig-trava-direta — fura_* e consequencia_* (Step 4b)
         kanban_mover: "7.5b arrastar com a chave ligada (T6B)", kanban_restaurar: "7.5b desligar a chave: passa",
         etapas_pl_mover: "só status_etapa_pl (Etapas PL): não é coluna do Desenvolvimento", etapas_pl_restaurar: "só status_etapa_pl (Etapas PL)",
         excluir_cad: "só enviado_cad = false (voltar para o Desenvolvimento): passa", voltar_modelo_desenvolvimento: "7.5b voltar: passa (GUC da Explosão)",
-        lancar_modelo: "7.5 Lançar: passa (D5)",
+        lancar_modelo: "7.5 Lançar: passa (D5); desfazer o lançamento = card volta ao kanban: julgado pelo gatilho de posição (R8)",
         marcar_etapa_verificada: "só revisao_pendente: passa", marcar_revisao_pendente: "só revisao_pendente: passa", marcar_revisao_por_mudanca: "só revisao_pendente: passa",
         salvar_terceirizados: "só revisao_pendente (PCP): passa", salvar_config_loja: "revela a REF automática da loja (ref é isenta): passa",
       };
@@ -1576,13 +1832,13 @@ describe.skipIf(!RODA)("obrig-trava-direta — fura_duas_pessoas (2 conexões, C
 describe.skipIf(!RODA)("obrig-trava-direta — migration, _down e _down_drop", () => {
   it("registro: os md5 do registro (obrig-trava-direta-dados.ts) batem com o cabeçalho ACCEPTED-MD5 da migration, com o texto vivo (DEPOIS) e com o texto neutro do _down; a cadeia do Backend ganha o elo da criar_card_simulacao", async () => {
     const cab = ler(MIG).split("SET client_encoding")[0];
-    const { conferente, gatilho, criarCardSimulacao: ccs } = OBRIG_996000_MD5;
-    for (const m of [conferente.depois, conferente.neutro, gatilho.depois, gatilho.neutro, ccs.antes, ccs.depois]) expect(cab, `o cabeçalho cita ${m}`).toContain(m);
+    const { conferente, gatilho, posicao, criarCardSimulacao: ccs } = OBRIG_996000_MD5;
+    for (const m of [conferente.depois, conferente.neutro, gatilho.depois, gatilho.neutro, posicao.depois, posicao.neutro, ccs.antes, ccs.depois]) expect(cab, `o cabeçalho cita ${m}`).toContain(m);
     await withTx(async (c) => {
       await garante(c);
-      expect([await md5Vivo(c, conferente.sig), await md5Vivo(c, gatilho.sig), await md5Vivo(c, ccs.sig)]).toEqual([conferente.depois, gatilho.depois, ccs.depois]);
+      expect([await md5Vivo(c, conferente.sig), await md5Vivo(c, gatilho.sig), await md5Vivo(c, posicao.sig), await md5Vivo(c, ccs.sig)]).toEqual([conferente.depois, gatilho.depois, posicao.depois, ccs.depois]);
       await aplica(c, DOWN);
-      expect([await md5Vivo(c, conferente.sig), await md5Vivo(c, gatilho.sig), await md5Vivo(c, ccs.sig)]).toEqual([conferente.neutro, gatilho.neutro, ccs.antes]);
+      expect([await md5Vivo(c, conferente.sig), await md5Vivo(c, gatilho.sig), await md5Vivo(c, posicao.sig), await md5Vivo(c, ccs.sig)]).toEqual([conferente.neutro, gatilho.neutro, posicao.neutro, ccs.antes]);
     });
     // o elo ANTES → DEPOIS entra na cadeia do pino antigo (BK_MD5.depois da B5 = ANTES desta migration); a função sem elo não ganha nada
     expect(BK_MD5[ccs.sig].depois, "o ANTES da 996000 é o DEPOIS da B5").toBe(ccs.antes);
@@ -1592,12 +1848,13 @@ describe.skipIf(!RODA)("obrig-trava-direta — migration, _down e _down_drop", (
     expect(md5BkSucessor("public.otb_excluir_colecao(uuid)", BK_MD5["public.otb_excluir_colecao(uuid)"].antes)).not.toContain(ccs.depois);
   });
 
-  it("ida_idempotente: aplicar a ida de novo com tudo no lugar não muda nada (mesmos md5, 7 gatilhos)", async () => {
+  it("ida_idempotente: aplicar a ida de novo com tudo no lugar não muda nada (mesmos md5, 7 gatilhos da trava direta e o da posição)", async () => {
     await withTx(async (c) => {
       await garante(c);
-      const antes = [await md5Vivo(c, SIG_CONF), await md5Vivo(c, SIG_TRG), await md5Vivo(c, SIG_CCS)];
+      const antes = [await md5Vivo(c, SIG_CONF), await md5Vivo(c, SIG_TRG), await md5Vivo(c, SIG_POS), await md5Vivo(c, SIG_CCS)];
       await aplica(c, MIG);
-      expect([await md5Vivo(c, SIG_CONF), await md5Vivo(c, SIG_TRG), await md5Vivo(c, SIG_CCS)]).toEqual(antes);
+      expect([await md5Vivo(c, SIG_CONF), await md5Vivo(c, SIG_TRG), await md5Vivo(c, SIG_POS), await md5Vivo(c, SIG_CCS)]).toEqual(antes);
+      expect(await nPos(c)).toBe(1);
       expect(Number((await um<{ n: string }>(c, "SELECT count(*) AS n FROM pg_trigger WHERE tgname LIKE 'trg\\_zz\\_obrig\\_trava\\_direta%' AND NOT tgisinternal")).n)).toBe(7);
     });
   });
@@ -1612,14 +1869,21 @@ describe.skipIf(!RODA)("obrig-trava-direta — migration, _down e _down_drop", (
       await comum(c, "UPDATE public.modelos SET nome = 'freio' WHERE id = $1", [a]);
       expect(await nomeDe(c, a)).toBe("freio");
       expect(await conferir(c, U_COMUM, "modelos", null, null)).toBe(false); // a sonda neutra
+      // o gatilho de posição fica inerte junto: religar a Ordem além do teto passa
+      const alem = await criarCard(c, { autor: null, status: se, ordemEnviada: false });
+      await comum(c, "UPDATE public.modelos SET ordem_criacao_enviada = true WHERE id = $1", [alem]);
+      expect(await campo(c, alem, "ordem_criacao_enviada")).toBe(true);
+      expect(await nPos(c)).toBe(1);
+      await comum(c, "UPDATE public.modelos SET ordem_criacao_enviada = false WHERE id = $1", [alem]);
       // os 7 gatilhos FICAM (inertes): o _down_drop é quem os apaga
       expect(Number((await um<{ n: string }>(c, "SELECT count(*) AS n FROM pg_trigger WHERE tgname LIKE 'trg\\_zz\\_obrig\\_trava\\_direta%' AND NOT tgisinternal")).n)).toBe(7);
       await aplica(c, MIG); // a ida aceita o texto neutro
       await esperaRecusa(comum(c, "UPDATE public.modelos SET nome = 'trava de volta' WHERE id = $1", [a]), a, ["ncm_preenchido"]);
+      await expect(comum(c, "UPDATE public.modelos SET ordem_criacao_enviada = true WHERE id = $1", [alem])).rejects.toMatchObject(recusaMsg(msgMover(alem)));
     });
   });
 
-  it("down_drop: recusa sem o _down antes; apaga os 7 gatilhos e as 2 funções; recusa enquanto OUTRA função citar o conferente; 2x é no-op; a ida recria tudo", async () => {
+  it("down_drop: recusa sem o _down antes; apaga os 8 gatilhos e as 3 funções; recusa enquanto OUTRA função citar o conferente; 2x é no-op; a ida recria tudo", async () => {
     await withTx(async (c) => {
       await garante(c);
       await expect(aplicarArquivo(c, DROP)).rejects.toMatchObject({ code: "P0001", message: expect.stringContaining("obrig996_down_drop") });
@@ -1637,10 +1901,13 @@ describe.skipIf(!RODA)("obrig-trava-direta — migration, _down e _down_drop", (
       await aplica(c, DROP); // 2x
       expect(await existe(c, SIG_CONF)).toBe(false);
       expect(await existe(c, SIG_TRG)).toBe(false);
+      expect(await existe(c, SIG_POS)).toBe(false);
+      expect(await nPos(c)).toBe(0);
       expect(Number((await um<{ n: string }>(c, "SELECT count(*) AS n FROM pg_trigger WHERE tgname LIKE 'trg\\_zz\\_obrig\\_trava\\_direta%' AND NOT tgisinternal")).n)).toBe(0);
       expect(await md5Vivo(c, SIG_CCS)).toBe(MD5_CCS_ANTES);
       await aplica(c, MIG);
       expect(await existe(c, SIG_CONF)).toBe(true);
+      expect(await nPos(c)).toBe(1);
       expect(Number((await um<{ n: string }>(c, "SELECT count(*) AS n FROM pg_trigger WHERE tgname LIKE 'trg\\_zz\\_obrig\\_trava\\_direta%' AND NOT tgisinternal")).n)).toBe(7);
     });
   });
@@ -1664,6 +1931,11 @@ describe.skipIf(!RODA)("obrig-trava-direta — migration, _down e _down_drop", (
       await c.query("ALTER TABLE public.modelos DISABLE TRIGGER trg_zz_obrig_trava_direta");
       await expect(aplicarArquivo(c, MIG)).rejects.toMatchObject({ code: "P0001", message: expect.stringContaining("existe divergente") });
       await c.query("ROLLBACK TO SAVEPOINT g3");
+      // o gatilho de posição desabilitado também é divergente
+      await c.query("SAVEPOINT g4");
+      await c.query(`ALTER TABLE public.modelos DISABLE TRIGGER ${TRG_POS}`);
+      await expect(aplicarArquivo(c, MIG)).rejects.toMatchObject({ code: "P0001", message: expect.stringContaining("existe divergente") });
+      await c.query("ROLLBACK TO SAVEPOINT g4");
     });
   });
 

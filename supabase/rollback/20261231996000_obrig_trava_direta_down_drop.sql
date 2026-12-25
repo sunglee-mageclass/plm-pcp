@@ -19,10 +19,11 @@ DECLARE
   r record;
   v text;
 BEGIN
-  -- (1) o _down tem de ter rodado: as 2 funcoes no texto NEUTRO e criar_card_simulacao no texto de ANTES
+  -- (1) o _down tem de ter rodado: as 3 funcoes no texto NEUTRO e criar_card_simulacao no texto de ANTES
   FOR r IN SELECT x.sig, x.neutro FROM (VALUES
       ('public._obrig_conferir_direto(text,jsonb,jsonb)', 'e3e09eb938c96f1d4702be0f8c05990b'),
       ('public.fn_obrig_trava_direta()', '7f653ee2a85d9e0c5194b0a925c3259d'),
+      ('public.fn_obrig_ganha_posicao()', 'cd3d3bcfcde1f6efeceb4df5318d43d3'),
       ('public.criar_card_simulacao(uuid,uuid,text,uuid,uuid,uuid,jsonb,jsonb)', '05334a66c8736637e40f036f14da1dc6')
     ) AS x(sig, neutro) LOOP
     IF to_regprocedure(r.sig) IS NOT NULL THEN
@@ -34,21 +35,23 @@ BEGIN
   END LOOP;
   -- (2) os gatilhos com estes nomes, se existem, tem de ser OS DESTA migration (outra funcao = coisa de outra mudanca: recusa, nada e apagado)
   IF EXISTS (SELECT 1 FROM pg_trigger t WHERE NOT t.tgisinternal AND t.tgname LIKE 'trg_zz_obrig_trava_direta%'
-               AND t.tgfoid IS DISTINCT FROM to_regprocedure('public.fn_obrig_trava_direta()')) THEN
-    RAISE EXCEPTION 'obrig996_down_drop: gatilho trg_zz_obrig_trava_direta* aponta para outra funcao - outra mudanca por cima' USING ERRCODE = 'P0001';
+               AND t.tgfoid IS DISTINCT FROM to_regprocedure('public.fn_obrig_trava_direta()'))
+     OR EXISTS (SELECT 1 FROM pg_trigger t WHERE NOT t.tgisinternal AND t.tgname = 'trg_zz_obrig_zz_posicao'
+               AND t.tgfoid IS DISTINCT FROM to_regprocedure('public.fn_obrig_ganha_posicao()')) THEN
+    RAISE EXCEPTION 'obrig996_down_drop: gatilho trg_zz_obrig_trava_direta* ou trg_zz_obrig_zz_posicao aponta para outra funcao - outra mudanca por cima' USING ERRCODE = 'P0001';
   END IF;
-  -- (3) nenhuma OUTRA funcao pode citar o conferente nem a funcao do gatilho
+  -- (3) nenhuma OUTRA funcao pode citar o conferente nem as funcoes dos gatilhos
   IF EXISTS (SELECT 1 FROM pg_proc p
-              WHERE p.pronamespace = 'public'::regnamespace AND p.proname NOT IN ('_obrig_conferir_direto', 'fn_obrig_trava_direta')
-                AND p.prosrc ~ '(_obrig_conferir_direto|fn_obrig_trava_direta)') THEN
+              WHERE p.pronamespace = 'public'::regnamespace AND p.proname NOT IN ('_obrig_conferir_direto', 'fn_obrig_trava_direta', 'fn_obrig_ganha_posicao')
+                AND p.prosrc ~ '(_obrig_conferir_direto|fn_obrig_trava_direta|fn_obrig_ganha_posicao)') THEN
     RAISE EXCEPTION 'obrig996_down_drop: outra funcao ainda cita o conferente ou a funcao do gatilho (%)',
       (SELECT string_agg(p.proname, ', ' ORDER BY p.proname) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace
-         AND p.proname NOT IN ('_obrig_conferir_direto', 'fn_obrig_trava_direta') AND p.prosrc ~ '(_obrig_conferir_direto|fn_obrig_trava_direta)') USING ERRCODE = 'P0001';
+         AND p.proname NOT IN ('_obrig_conferir_direto', 'fn_obrig_trava_direta', 'fn_obrig_ganha_posicao') AND p.prosrc ~ '(_obrig_conferir_direto|fn_obrig_trava_direta|fn_obrig_ganha_posicao)') USING ERRCODE = 'P0001';
   END IF;
 END
 $guarda$;
 
--- os 7 gatilhos (trava forte em cada tabela: tentativas curtas; nada muda se faltar)
+-- os 8 gatilhos (trava forte em cada tabela: tentativas curtas; nada muda se faltar)
 DO $drop$
 DECLARE
   r record;
@@ -58,7 +61,8 @@ BEGIN
   FOR r IN SELECT x.tab, x.nome FROM (VALUES
       ('modelos', 'trg_zz_obrig_trava_direta'), ('modelos', 'trg_zz_obrig_trava_direta_ins'),
       ('produtos_acabados', 'trg_zz_obrig_trava_direta'), ('produtos_importados', 'trg_zz_obrig_trava_direta'),
-      ('modelo_etiquetas', 'trg_zz_obrig_trava_direta_ins'), ('modelo_etiquetas', 'trg_zz_obrig_trava_direta_upd'), ('modelo_etiquetas', 'trg_zz_obrig_trava_direta_del')
+      ('modelo_etiquetas', 'trg_zz_obrig_trava_direta_ins'), ('modelo_etiquetas', 'trg_zz_obrig_trava_direta_upd'), ('modelo_etiquetas', 'trg_zz_obrig_trava_direta_del'),
+      ('modelos', 'trg_zz_obrig_zz_posicao')
     ) AS x(tab, nome) LOOP
     FOR i IN 1..3 LOOP
       BEGIN
@@ -78,13 +82,14 @@ BEGIN
 END
 $drop$;
 
+DROP FUNCTION IF EXISTS public.fn_obrig_ganha_posicao();
 DROP FUNCTION IF EXISTS public.fn_obrig_trava_direta();
 DROP FUNCTION IF EXISTS public._obrig_conferir_direto(text, jsonb, jsonb);
 
 DO $pos$
 BEGIN
-  IF EXISTS (SELECT 1 FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname IN ('_obrig_conferir_direto', 'fn_obrig_trava_direta'))
-     OR EXISTS (SELECT 1 FROM pg_trigger t WHERE NOT t.tgisinternal AND t.tgname LIKE 'trg_zz_obrig_trava_direta%') THEN
+  IF EXISTS (SELECT 1 FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname IN ('_obrig_conferir_direto', 'fn_obrig_trava_direta', 'fn_obrig_ganha_posicao'))
+     OR EXISTS (SELECT 1 FROM pg_trigger t WHERE NOT t.tgisinternal AND (t.tgname LIKE 'trg_zz_obrig_trava_direta%' OR t.tgname = 'trg_zz_obrig_zz_posicao')) THEN
     RAISE EXCEPTION 'obrig996_down_drop: sobrou funcao ou gatilho da 996000' USING ERRCODE = 'P0001';
   END IF;
 END

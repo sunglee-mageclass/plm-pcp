@@ -463,12 +463,17 @@ describe.skipIf(!RODA)("mod T5 — rev sobe uma vez por transação (Parte 14)",
       //  • `fn_obrig_trava_direta` (campos obrigatórios, 996000 do Deploy E, Task 4: `trg_zz_obrig_trava_direta`, AFTER STATEMENT com tabela de transição): só LÊ (confere o que o `authenticated` gravou direto e recusa); não escreve
       //    filha nenhuma. O texto do conferente cita `modelo_etiquetas` (o ramo dos insumos, que só roda no gatilho DESSA tabela), então o fecho textual a alcança; a prova de que não escreve está na asserção própria abaixo.
       //    Só existe com a 996000 aplicada (o `_down` a deixa NEUTRA mas o gatilho fica; só o `_down_drop` o apaga): "existe o gatilho" decide se entra no inventário.
+      //  • `fn_obrig_ganha_posicao` (campos obrigatórios, 996000 do Deploy E, Task 4 rodada 2 / R8: `trg_zz_obrig_zz_posicao`, AFTER STATEMENT com tabela de transição): só LÊ (julga o card que volta ao kanban contra o teto
+      //    chamando o conferente e recusa); não escreve filha nenhuma, e o gatilho só age nos 4 eventos de posição (nunca no bump). Mesma regra do item acima: só existe com a 996000 e "existe o gatilho" decide.
       // (`fn_lacrado_card_excluir`, a trava da EXCLUSÃO do card lacrado, é BEFORE DELETE: não dispara em UPDATE e não entra aqui.) A prova de verdade fica na asserção seguinte: NENHUM deles alcança as filhas.
       const temLacradoSoRpc = (
         await c.query(`SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.modelos'::regclass AND NOT tgisinternal AND tgname = 'trg_aab_lacrado_so_rpc'`)
       ).rowCount === 1;
       const temObrigCriacao = (
         await c.query(`SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.modelos'::regclass AND NOT tgisinternal AND tgname = 'trg_zz_obrig_criacao_upd'`)
+      ).rowCount === 1;
+      const temObrigPosicao = (
+        await c.query(`SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.modelos'::regclass AND NOT tgisinternal AND tgname = 'trg_zz_obrig_zz_posicao'`)
       ).rowCount === 1;
       const temObrigDireta = (
         await c.query(`SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.modelos'::regclass AND NOT tgisinternal AND tgname = 'trg_zz_obrig_trava_direta'`)
@@ -483,6 +488,7 @@ describe.skipIf(!RODA)("mod T5 — rev sobe uma vez por transação (Parte 14)",
         ...(temObrigCriacao ? ["fn_modelo_obrig_criacao"] : []),
         "fn_modelo_preco_venda_gate",
         "fn_modelo_ref_auto",
+        ...(temObrigPosicao ? ["fn_obrig_ganha_posicao"] : []),
         ...(temObrigDireta ? ["fn_obrig_trava_direta"] : []),
         "fn_seg_fechamento_direto",
         "fn_seg_pagina_modelos",
@@ -491,7 +497,7 @@ describe.skipIf(!RODA)("mod T5 — rev sobe uma vez por transação (Parte 14)",
         disparam.map((f) => [f, fecho(f)]).filter(([, h]) => (h as string[]).length),
       );
       // os que só LÊEM as filhas (o fecho textual os alcança, mas nenhuma função do fecho ESCREVE numa filha: por isso o bump não as toca); a prova de "não escreve" está no laço logo abaixo
-      const SO_LEEM = ["fn_obrig_trava_direta"];
+      const SO_LEEM = ["fn_obrig_ganha_posicao", "fn_obrig_trava_direta"];
       expect(Object.keys(alcancam).filter((f) => !SO_LEEM.includes(f))).toEqual(["fn_modelo_ref_auto"]); // via _kanban_status_gate → _avaliar_condicoes_kanban_core
       for (const raiz of SO_LEEM.filter((f) => f in alcancam)) {
         const visto = new Set<string>();
