@@ -270,6 +270,82 @@ describe("o aviso fixo e a recusa quando a pessoa ESVAZIA um obrigatório cumpri
   });
 });
 
+// ── o cabeçalho do Salvar é o MESMO de antes ────────────────────────────────────────────────────────────────────
+describe("montarHeaderDoSalvar ≡ a cadeia que o mutationFn tinha (golden)", () => {
+  /** A cadeia ORIGINAL do `mutationFn` (usePlanejamentoSave.ts antes do turno 2), copiada sem mudar nada. */
+  function cadeiaAntiga(d: Draft, o: { podeEditarDev: boolean; refEditavel: boolean; podeEditarPlanejamento: boolean; origemComprada: boolean; editaVarejo: boolean; editaAtacado: boolean }) {
+    const payload: any = aplicarRegrasCamposDev({
+      ...d, croqui_url: d.croqui_url || null, desenho_tecnico_url: d.desenho_tecnico_url || null, data_lancamento: d.data_lancamento || null,
+      data_lancamento_real: d.data_lancamento_real || null, observacoes_mao_obra: d.observacoes_mao_obra || null,
+      custo_simulado: limparCustoSim(d.custo_simulado), descricao_produto: textoOuNull(d.descricao_produto),
+    }, d, { podeEditarDev: o.podeEditarDev, refEditavel: o.refEditavel });
+    Object.assign(payload, camposNovosParaPayload(d));
+    const temCamposDev = CAMPOS_DEV_DRAFT.some((k) => k in payload);
+    aplicarRegrasPrecoNoPayload(payload, d, { origemComprada: o.origemComprada, editaVarejo: o.editaVarejo, editaAtacado: o.editaAtacado });
+    aplicarPrecoAnterior(payload, d, o.editaVarejo);
+    if (!o.podeEditarPlanejamento) {
+      const semPlanejamento = aplicarRegrasCamposPlanejamento(payload, { podeEditarPlanejamento: o.podeEditarPlanejamento });
+      for (const k of Object.keys(payload)) if (!(k in semPlanejamento)) delete payload[k];
+    }
+    return { payload, temCamposDev };
+  }
+  const D = base({ nome: " Vestido ", ncm: "6104.4300", ref: " R1 ", croqui_url: "", descricao_produto: "  ", preco_venda: 10, preco_atacado: 8, preco_anterior: 12, molde: " M ", observacoes_gerais: "x", data_lancamento: "2026-12-01", peso_kg: 0.3 } as Partial<Draft>);
+  const combos = [true, false].flatMap((podeEditarDev) => [true, false].flatMap((podeEditarPlanejamento) => [true, false].flatMap((origemComprada) => [true, false].map((editaVarejo) => ({
+    podeEditarDev, refEditavel: podeEditarDev, podeEditarPlanejamento, origemComprada, editaVarejo, editaAtacado: !editaVarejo,
+  })))));
+  it.each(combos.map((c, i) => [i, c] as const))("combinação %i: o cabeçalho montado e o 'este Salvar leva algo do Dev' são os de antes", (_i, o) => {
+    const velho = cadeiaAntiga(D, o);
+    expect(montarHeaderDoSalvar(D, o)).toEqual(velho.payload);
+    // o `mutationFn` lê "leva algo do Dev" do payload FINAL: o resultado só é o mesmo se nenhum passo depois do meio da cadeia tira chave do Dev
+    expect(CAMPOS_DEV_DRAFT.some((k) => k in montarHeaderDoSalvar(D, o))).toBe(velho.temCamposDev);
+  });
+  it("as listas do Dev e do só-Planejamento não se cruzam (a leitura do 'leva algo do Dev' no fim da cadeia é equivalente à do meio)", () => {
+    const dev = new Set<string>(CAMPOS_DEV_DRAFT);
+    expect(CAMPOS_SO_PLANEJAMENTO_DRAFT.filter((k) => dev.has(k))).toEqual([]);
+    expect(["preco_venda", "preco_atacado", "preco_anterior"].filter((k) => dev.has(k))).toEqual([]);
+  });
+});
+
+// ── a fiação no Salvar (fonte) ──────────────────────────────────────────────────────────────────────────────────
+describe("usePlanejamentoSave — a prévia entra depois das omissões e antes do núcleo (âncoras)", () => {
+  const FONTE = ler("src/components/planejamento/planejamento-detail/usePlanejamentoSave.ts");
+  const i = (s: string, de = 0) => FONTE.indexOf(s, de);
+  it("o cabeçalho vem de montarHeaderDoSalvar (a cadeia solta saiu do mutationFn)", () => {
+    expect(FONTE).toContain("montarHeaderDoSalvar(");
+    expect(FONTE).not.toContain("aplicarRegrasCamposDev(");
+    expect(FONTE).not.toContain("aplicarRegrasPrecoNoPayload(");
+  });
+  it("ordem: omissões de trava → conferência da prévia → núcleo; nada de servidor entre a prévia e o núcleo", () => {
+    const omite = i("omitirColunasTravadas(payload, travaFechamento)");
+    const previa = i("preverSalvar(", omite);
+    const nucleo = i("await salvarCardPlanejamento({", omite);
+    expect(omite).toBeGreaterThan(0);
+    expect(previa).toBeGreaterThan(omite);
+    expect(nucleo).toBeGreaterThan(previa);
+    expect(FONTE.slice(previa, nucleo)).not.toMatch(/await /);
+  });
+  it("a base da prévia é congelada no MESMO ponto síncrono de `d` e `revCongelado`", () => {
+    const rev = i("const revCongelado = revRef.current;");
+    const baseC = i("baseCongelada = baseRef.current");
+    expect(rev).toBeGreaterThan(0);
+    expect(baseC).toBeGreaterThan(rev);
+    expect(FONTE.slice(rev, baseC)).not.toMatch(/await /);
+  });
+  it("só a prévia confere o card JÁ salvo (no card novo o banco isenta pelo marcador) e só com a config pronta", () => {
+    expect(FONTE).toContain("exigidosDoCard(obrigRef?.current)");
+  });
+  it("a recusa do banco só vira aviso quando veio do NÚCLEO (etapaFalha) — passo de fora do núcleo não diz 'Para salvar…'", () => {
+    expect(FONTE).toContain('e instanceof FaltamObrigatoriosError || e?.etapaFalha === "nucleo" ? faltasDoSalvarParaAviso(e, modeloId) : null');
+  });
+  it("o onError trata a recusa da prévia e a do banco ANTES de qualquer outro caminho, sem merge/retry nem toast genérico", () => {
+    const onError = i("onError: async (e: any) => {");
+    const trata = i("faltasDoSalvarParaAviso(e", onError);
+    expect(trata).toBeGreaterThan(onError);
+    expect(trata).toBeLessThan(i("invalidarEstadoSeTravado(qc, e)", onError) + 2000);
+    expect(trata).toBeLessThan(i("if (e?.code === \"P0409\" && !retryRef.current)", onError));
+  });
+});
+
 // ── âncoras de fonte da revisão do item A (M-2, M-3, M-6) ───────────────────────────────────────────────────────
 describe("âncoras de fonte — correção do item A", () => {
   it("M-3: o Salvar e o aviso fixo decidem 'a M.O. grava?' pela MESMA função (`moGravaNoSalvar`), e a conta antiga solta saiu dos dois", () => {
