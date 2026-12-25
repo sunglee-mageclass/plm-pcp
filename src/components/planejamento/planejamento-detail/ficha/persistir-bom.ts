@@ -13,6 +13,7 @@ import type { CadCapturado } from "./ficha-cad";
 import { chavesFichaBom } from "./useFichaDados";
 import { payloadColaboradores, type LinhaColaborador } from "@/lib/equipe/colaboradores";
 import { LIMITE_INSUMOS_INICIAIS } from "@/lib/insumos-padrao-normalizadores";
+import { roundTo } from "@/lib/num";
 
 /** `_bom` da RPC: o que o `salvar_modelo_bom` recebia. Só quando `bom.gravar` (senão o bloco vai NULL = não mexe no BOM). */
 export function montarBomPayload(bom: BomCapturado): { tecidos: unknown[]; aviamentos: unknown[]; grades: unknown[] } {
@@ -243,8 +244,8 @@ export async function gravarBomCompletoDuplicado(
     _linhas: etiquetas.map((e) => ({
       etiqueta_id: e.etiqueta_id,
       cor_id: e.cor_id,
-      consumo: Number((Number(e.consumo) || 0).toFixed(4)),
-      loss_percent: Number((Number(e.loss_percent) || 0).toFixed(2)),
+      consumo: roundTo(Number(e.consumo) || 0, 4),
+      loss_percent: roundTo(Number(e.loss_percent) || 0, 2),
     })) as any,
   } as any);
   if (error) throw error;
