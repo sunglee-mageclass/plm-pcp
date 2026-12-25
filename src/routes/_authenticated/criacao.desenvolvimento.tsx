@@ -22,6 +22,8 @@ import { boardDaLoja, type Derivacao, type DestinoDrop } from "@/lib/kanban-auto
 import { useObrigConfig } from "@/hooks/useObrigConfig";
 import { obrigDecidivel, OBRIG_VAZIA } from "@/lib/obrigatorios/gate";
 import { derivarComObrig, destinoDropComObrig, limiteDoModelo, moverDiretoPermitido, type ModeloObrig } from "@/lib/obrigatorios/saida-kanban";
+import type { CardFresco, ClienteFresco } from "@/lib/obrigatorios/leitura-fresca-card";
+import { confirmarBloqueioDoSolte, lerFrescoDoCard, recontaChaveDesligada, recontaChaveLigada } from "@/lib/obrigatorios/quadro-fresco";
 import {
   dropBloqueado, modoColuna, notaMoverPara, proximaFalta, rotuloModoColuna, subtituloColuna, textoFaixaDrop, textoParaSairDaEtapa, textoPreenchaAntes, toastDoMover,
   type ModoColuna,
@@ -615,16 +617,7 @@ function DesenvolvimentoPage() {
         auto={infoAutoDoCard(m)}
         onMove={(statusKey) => {
           if (statusKey === effStatus) return;
-          if (kanbanAuto) {
-            const dd = destinoAuto(m, statusKey);
-            if (dd.acao === "bloquear_obrigatorio") { toast.error(textoParaSairDaEtapa(dd.faltando)); return; } // não chama o servidor
-            moverAuto(m, statusKey); return;
-          }
-          const dir = diretoAuto(m, statusKey);
-          if (!dir.ok) { toast.error(textoParaSairDaEtapa(dir.faltam)); return; }
-          const { ok, faltando } = podeEntrar(m.id, statusKey);
-          if (!ok) { toast.error(`Não pode entrar aqui. Faltam: ${faltando.map((c) => c.label).join(", ")}`); return; }
-          updateStatus.mutate({ id: m.id, status: statusKey });
+          void soltarCard(m, statusKey); // o MESMO caminho do arraste do desktop (handleDrop)
         }}
       />
     );
@@ -747,6 +740,37 @@ function DesenvolvimentoPage() {
     moverAutoMut.mutate({ id: m.id, para, previsto: destinoAuto(m, para), statusAntes: m.status_desenvolvimento, fixadoAntes: d.fixado });
   };
 
+  // O solte (arraste do desktop e "Mover para…" do celular) com os campos obrigatórios (Deploy E, Task 10B, correção A1): a prévia NUNCA recusa o que o banco aceitaria.
+  // A conta local usa o mapa `desenv-condicoes` e a posição do card carregados, que ficam VELHOS (outra pessoa preenche o campo e salva). Quando ELA diz "bloqueado por campo
+  // obrigatório", o card é lido AGORA (`quadro-fresco.ts`) e a mesma conta é refeita: fresco confirma = aviso com os campos frescos e NADA vai ao servidor; fresco libera ou
+  // leitura que falhou = segue o caminho normal (o servidor decide e o `onSettled` atualiza). `desenv-condicoes` é invalidado depois de toda leitura fresca.
+  // Sem bloqueio local não há leitura nenhuma. O bloqueio por REQUISITO do kanban (chave desligada, `podeEntrar`) segue como hoje, sem leitura.
+  const confirmarBloqueioObrig = (m: Modelo, bloqueadoLocal: boolean, reconta: (f: CardFresco) => string[] | null) =>
+    confirmarBloqueioDoSolte({
+      bloqueadoLocal, modeloId: m.id, reconta,
+      lerFresco: (id) => lerFrescoDoCard(supabase as unknown as ClienteFresco, tenantId, id),
+      aoLer: () => { qc.invalidateQueries({ queryKey: ["desenv-condicoes"] }); },
+    });
+  const soltarCard = async (m: Modelo, statusKey: string) => {
+    // Chave LIGADA: sem trava local, exceto o campo obrigatório conferido com dado fresco — a RPC decide (e responde com o toast). A coluna "bloqueada" só dá a dica.
+    if (kanbanAuto) {
+      const dd = destinoAuto(m, statusKey);
+      const v = await confirmarBloqueioObrig(m, dd.acao === "bloquear_obrigatorio", recontaChaveLigada(kanbanCfg, obrigQuadro, statusKey));
+      if (v.vai === "bloqueado") { toast.error(textoParaSairDaEtapa(v.faltando)); return; } // fresco confirmou: não chama o servidor (a coluna já mostrou o porquê)
+      moverAuto(m, statusKey); return;
+    }
+    const dir = diretoAuto(m, statusKey);
+    const v = await confirmarBloqueioObrig(m, !dir.ok, recontaChaveDesligada(kanbanCfg, obrigQuadro, statusKey));
+    if (v.vai === "bloqueado") { toast.error(textoParaSairDaEtapa(v.faltando)); return; }
+    // Motor de regras: só entra no status se os requisitos estiverem satisfeitos.
+    const { ok, faltando } = podeEntrar(m.id, statusKey);
+    if (!ok) {
+      toast.error(`Não pode entrar aqui. Faltam: ${faltando.map((c) => c.label).join(", ")}`);
+      return;
+    }
+    updateStatus.mutate({ id: m.id, status: statusKey });
+  };
+
   const handleDrop = (statusKey: string, e: React.DragEvent) => {
     e.preventDefault();
     setDragOver(null);
@@ -758,21 +782,7 @@ function DesenvolvimentoPage() {
     if (!id) return;
     const cur = modelos.find((m) => m.id === id);
     if (!cur || cur.status_desenvolvimento === statusKey) return;
-    // Chave LIGADA: sem trava local — a RPC decide (e responde com o toast). A coluna "bloqueada" só dá a dica.
-    if (kanbanAuto) {
-      const dd = destinoAuto(cur, statusKey);
-      if (dd.acao === "bloquear_obrigatorio") { toast.error(textoParaSairDaEtapa(dd.faltando)); return; } // não chama o servidor (a coluna já mostrou o porquê)
-      moverAuto(cur, statusKey); return;
-    }
-    const dir = diretoAuto(cur, statusKey);
-    if (!dir.ok) { toast.error(textoParaSairDaEtapa(dir.faltam)); return; }
-    // Motor de regras: só entra no status se os requisitos estiverem satisfeitos.
-    const { ok, faltando } = podeEntrar(id, statusKey);
-    if (!ok) {
-      toast.error(`Não pode entrar aqui. Faltam: ${faltando.map((c) => c.label).join(", ")}`);
-      return;
-    }
-    updateStatus.mutate({ id, status: statusKey });
+    void soltarCard(cur, statusKey); // `preventDefault` e `getData` já ficaram para trás: o resto pode esperar a leitura fresca
   };
 
   const allCollapsed = statusKanban.length > 0 && statusKanban.every((s) => collapsed.has(s.key));
