@@ -21,7 +21,7 @@ import { BK_MD5 } from "./bk-5-dados";
 import { conecta, destinoDaCorrida, dispara, entra, esperaBloqueio, pidDe } from "./lacrado-corrida-helpers";
 import {
   FLUXO, OBRIG_FILA, T, U_COMUM, U_SUPER, rpc, criarCadastros, criarCard, criarCardComprado, criarProdutoSemCard, dropObrigSePreciso, entraComo, esperaRecusa, ligaModulosComprados, obrigViva,
-  criarCategoriaComGrupo, prepararLoja, type Cadastros, tabelaProduto, vencerMarcador, type OpcoesLoja, type OrigemComprada,
+  criarCategoriaComGrupo, fechaPosicao, prepararLoja, bom, salvarNucleo, type Cadastros, tabelaProduto, vencerMarcador, type OpcoesLoja, type OrigemComprada,
 } from "./obrig-helpers";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -67,6 +67,8 @@ const md5Vivo = async (c: Client, sig: string): Promise<string | null> => (await
 /** A conferente está no texto NEUTRO do `_down` (`RETURN false`)? */
 const neutro = async (c: Client): Promise<boolean> => (await um<{ n: boolean }>(c, "SELECT pg_get_functiondef(to_regprocedure($1)) ~ 'neutro \\(freio' AS n", [SIG_CONF])).n;
 const TRG_POS = "trg_zz_obrig_zz_posicao";
+const TRG_POS_FIM = "trg_zz_obrig_zz_posicao_fim";
+const nPosFim = async (c: Client): Promise<number> => Number((await um<{ n: string }>(c, "SELECT count(*) AS n FROM pg_trigger WHERE tgname = $1 AND NOT tgisinternal", [TRG_POS_FIM])).n);
 const nPos = async (c: Client): Promise<number> => Number((await um<{ n: string }>(c, "SELECT count(*) AS n FROM pg_trigger WHERE tgname = $1 AND NOT tgisinternal", [TRG_POS])).n);
 const E_996 = { id: "996000", sentinela: SIG_CONF } as const;
 /** Garante a 996000 viva (no texto de DEPOIS) NESTA txn: a migration é idempotente e aceita o neutro. */
@@ -89,6 +91,7 @@ async function como(c: Client, uid: string | null, sql: string, args: unknown[] 
   try {
     await c.query("SET LOCAL ROLE authenticated");
     const r = await c.query(sql, args);
+    await fechaPosicao(c); // R8: o julgamento da posição é adiado ao fim da transação (o COMMIT do PostgREST); aqui ele dispara no fim da instrução
     await c.query("RESET ROLE");
     await c.query("RELEASE SAVEPOINT obrig_dir");
     return { rowCount: r.rowCount, rows: r.rows };
@@ -103,6 +106,7 @@ const comum = (c: Client, sql: string, args: unknown[] = []) => como(c, U_COMUM,
 async function comoDono(c: Client, uid: string | null, sql: string, args: unknown[] = []): Promise<{ rowCount: number | null; rows: any[] }> {
   await entraComo(c, uid);
   const r = await c.query(sql, args);
+  await fechaPosicao(c); // R8: o fim da requisição (veja `como`)
   return { rowCount: r.rowCount, rows: r.rows };
 }
 const recusaMsg = (msg: string) => ({ code: "P0001", message: msg });
@@ -200,7 +204,7 @@ describe.skipIf(!RODA)("obrig-trava-direta — anatomia e ACL", () => {
       const p = await um<{ definer: boolean; vol: string; cfg: string[]; src: string }>(c, "SELECT prosecdef AS definer, provolatile AS vol, proconfig AS cfg, prosrc AS src FROM pg_proc WHERE oid = to_regprocedure($1)", [SIG_POS]);
       expect({ definer: p.definer, vol: p.vol, cfg: p.cfg }).toEqual({ definer: true, vol: "v", cfg: ["search_path=public"] });
       expect([...new Set(p.src.match(/_obrig_\w*/g) ?? [])]).toEqual(["_obrig_conferir_direto"]);
-      expect(p.src).not.toMatch(/_obrig_unidades|btrim|nullif\(|jsonb_object_keys|_obrig_limite|_obrig_destino/);
+      expect(p.src).not.toMatch(/_obrig_unidades|btrim|jsonb_object_keys|_obrig_limite|_obrig_destino/);
       for (const papel of ["authenticated", "anon"]) expect((await um<{ x: boolean }>(c, "SELECT has_function_privilege($1, to_regprocedure($2), 'EXECUTE') AS x", [papel, SIG_POS])).x).toBe(false);
       const pub = await c.query("SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a WHERE p.oid = to_regprocedure($1) AND a.privilege_type = 'EXECUTE' AND a.grantee = 0", [SIG_POS]);
       expect(pub.rows).toEqual([]);
@@ -212,6 +216,18 @@ describe.skipIf(!RODA)("obrig-trava-direta — anatomia e ACL", () => {
       // os AFTER STATEMENT de UPDATE em modelos disparam em ordem alfabética: dados e mover (trava direta) antes da posição
       const ordem = (await c.query("SELECT tgname FROM pg_trigger WHERE tgrelid = 'public.modelos'::regclass AND NOT tgisinternal AND tgtype = 16 ORDER BY tgname COLLATE \"C\"")).rows.map((r) => r.tgname);
       expect(ordem).toEqual(["trg_zz_obrig_trava_direta", TRG_POS]);
+      // o 2º gatilho (julgamento no fim da transação): de RESTRICAO, ADIADO, por linha, só quando uma das 4 colunas do evento muda, e a MESMA função
+      const f = await c.query(
+        `SELECT c.relname AS tab, t.tgtype, t.tgenabled, t.tgdeferrable AS adiavel, t.tginitdeferred AS adiado, t.tgconstraint <> 0 AS restricao, t.tgoldtable AS antigas, t.tgnewtable AS novas,
+                t.tgfoid = to_regprocedure($1) AS funcao, pg_get_triggerdef(t.oid) AS def
+           FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid WHERE t.tgname = $2 AND NOT t.tgisinternal`,
+        [SIG_POS, TRG_POS_FIM],
+      );
+      expect(f.rows.map(({ def, ...r }) => r)).toEqual([{ tab: "modelos", tgtype: 17, tgenabled: "O", adiavel: true, adiado: true, restricao: true, antigas: null, novas: null, funcao: true }]);
+      expect(f.rows[0].def).toMatch(/DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN \(.*ordem_criacao_enviada.*status_planejamento.*lancado.*origem/);
+      // a função tem os dois ramos: marcar (comando) e julgar (linha adiada), e só o 2º chama o conferente
+      expect(p.src).toMatch(/TG_LEVEL = 'STATEMENT'/);
+      expect(p.src.indexOf("set_config('app.obrig_posicao'")).toBeLessThan(p.src.indexOf("_obrig_conferir_direto"));
     });
   });
 
@@ -908,7 +924,34 @@ describe.skipIf(!RODA)("obrig-trava-direta — R8: o card que volta ao kanban é
       throw e;
     }
   }
-  const comoServidor = (c: Client, sql: string, args: unknown[] = []) => semJwt(c, async () => c.query(sql, args));
+  const comoServidor = (c: Client, sql: string, args: unknown[] = []) =>
+    semJwt(c, async () => {
+      const r = await c.query(sql, args);
+      await fechaPosicao(c); // sem login o julgamento passa (o conferente devolve false) e consome a marca
+      return r;
+    });
+  /**
+   * UMA requisição só: as instruções rodam como DONO com o login de `uid` (o caminho de uma função DEFINER de várias instruções, como `salvar_card_planejamento`) e o julgamento ADIADO da posição
+   * dispara ao fim, como o COMMIT do PostgREST. A recusa desfaz TODAS as instruções (um savepoint só).
+   */
+  async function umaRequisicao(c: Client, uid: string | null, passos: () => Promise<void>): Promise<void> {
+    await c.query("SAVEPOINT obrig_req");
+    try {
+      await entraComo(c, uid);
+      await passos();
+      await fechaPosicao(c);
+      await c.query("RELEASE SAVEPOINT obrig_req");
+    } catch (e) {
+      await c.query("ROLLBACK TO SAVEPOINT obrig_req");
+      await c.query("RELEASE SAVEPOINT obrig_req");
+      throw e;
+    }
+  }
+  const avisoAviamento = (c: Client, id: string, avi: string) =>
+    c.query("INSERT INTO public.modelo_aviamentos (modelo_id, aviamento_id, numero, consumo, loss_percent, custo_previsto) VALUES ($1, $2, 1, 2, 0, 0)", [id, avi]);
+  const nAviamentos = async (c: Client, id: string): Promise<number> => Number((await um<{ n: string }>(c, "SELECT count(*) AS n FROM public.modelo_aviamentos WHERE modelo_id = $1", [id])).n);
+  /** Desliga o julgamento ADIADO só dentro do savepoint do chamador (controle: prova que é ele quem segura o furo). */
+  const semJulgamentoFinal = (c: Client) => c.query(`ALTER TABLE public.modelos DISABLE TRIGGER ${TRG_POS_FIM}`);
   /** O PRÓPRIO exige NCM e Aviamento a partir de `c`; o COMPRADO só o NCM (o Aviamento nunca é exigido do comprado). */
   const LOJA_PROPRIO_MAIS: OpcoesLoja = { permitidos: ["ncm_preenchido", "aviamento_definido"], colunas: { ncm_preenchido: sc, aviamento_definido: sc }, colunasComprado: { ncm_preenchido: sc }, fluxo: FLUXO5 };
   /** O COMPRADO exige NCM e Fornecedor a partir de `c`; o PRÓPRIO só o NCM. */
@@ -1070,6 +1113,193 @@ describe.skipIf(!RODA)("obrig-trava-direta — R8: o card que volta ao kanban é
       await expect(desreprovar(c, alem)).rejects.toMatchObject(recusaMsg(msgMover(alem)));
       expect(await planejamentoDe(c, alem)).toBe("reprovado");
     });
+  });
+
+  // ── 2ª revisão de segurança (TOCTOU): o julgamento é do ESTADO FINAL da requisição, não do instante do UPDATE ──
+  it("fura_sair_reprovado_e_esvaziar_secao_na_mesma_chamada_recusa: o Sheet tira o card do Reprovado e ESVAZIA o aviamento exigido na mesma chamada, com o card além do teto → recusa e nada muda; o controle sem o julgamento final deixa passar (o furo era real)", async () => {
+    await withTx(async (c) => {
+      await montar(c, LOJA_PROPRIO_MAIS);
+      await ligaCriacao(c);
+      const cad = await criarCadastros(c);
+      const novoReprovado = async () => {
+        const id = await criarCard(c, { autor: null, status: se, campos: { status_planejamento: "reprovado", ncm: NCM1 } });
+        await avisoAviamento(c, id, cad.avi1);
+        return id;
+      };
+      const sai = (id: string) => salvarNucleo(c, id, { header: { status_planejamento: "em_planejamento" }, bom: bom({ aviamentos: [] }), como: "super" });
+      // controle: SÓ sair do Reprovado, com tudo preenchido, passa
+      const ok = await novoReprovado();
+      await salvarNucleo(c, ok, { header: { status_planejamento: "em_planejamento" }, como: "super" });
+      expect(await planejamentoDe(c, ok)).toBe("em_planejamento");
+      // o furo: sair do Reprovado E esvaziar o aviamento na mesma chamada
+      const x = await novoReprovado();
+      expect(await nAviamentos(c, x)).toBe(1);
+      await expect(sai(x)).rejects.toMatchObject(recusaMsg(msgMover(x, ["aviamento_definido"])));
+      expect(await planejamentoDe(c, x)).toBe("reprovado");
+      expect(await nAviamentos(c, x), "a recusa desfez o esvaziamento").toBe(1);
+      // controle do controle: sem o gatilho adiado a mesma chamada passa e o card termina além do teto com o aviamento vazio
+      const y = await novoReprovado();
+      await c.query("SAVEPOINT sem_fim");
+      await semJulgamentoFinal(c);
+      await sai(y);
+      expect(await planejamentoDe(c, y)).toBe("em_planejamento");
+      expect(await nAviamentos(c, y), "sem o julgamento final o aviamento ficou vazio").toBe(0);
+      expect(await statusDe(c, y)).toBe(se);
+      await c.query("ROLLBACK TO SAVEPOINT sem_fim");
+      await c.query("RELEASE SAVEPOINT sem_fim");
+    });
+  });
+
+  it("fura_religar_ordem_e_esvaziar_secao_na_mesma_chamada_recusa: religar a Ordem e esvaziar o aviamento exigido na mesma requisição, com o card além do teto → recusa e a Ordem segue desligada; o controle sem o julgamento final deixa passar", async () => {
+    await withTx(async (c) => {
+      await montar(c, LOJA_PROPRIO_MAIS);
+      const cad = await criarCadastros(c);
+      const novo = async () => {
+        const id = await criarCard(c, { autor: null, status: se, ordemEnviada: false, campos: { ncm: NCM1 } });
+        await avisoAviamento(c, id, cad.avi1);
+        return id;
+      };
+      const religaEEsvazia = (id: string) =>
+        umaRequisicao(c, U_COMUM, async () => {
+          await c.query("UPDATE public.modelos SET ordem_criacao_enviada = true, ordem_criacao_enviada_at = now() WHERE id = $1", [id]);
+          await c.query("DELETE FROM public.modelo_aviamentos WHERE modelo_id = $1", [id]);
+        });
+      const x = await novo();
+      await expect(religaEEsvazia(x)).rejects.toMatchObject(recusaMsg(msgMover(x, ["aviamento_definido"])));
+      expect(await campo(c, x, "ordem_criacao_enviada")).toBe(false);
+      expect(await nAviamentos(c, x), "a recusa desfez o esvaziamento").toBe(1);
+      // a ordem inversa (esvaziar e religar na mesma requisição) é o mesmo estado final
+      const w = await novo();
+      await expect(
+        umaRequisicao(c, U_COMUM, async () => {
+          await c.query("DELETE FROM public.modelo_aviamentos WHERE modelo_id = $1", [w]);
+          await c.query("UPDATE public.modelos SET ordem_criacao_enviada = true WHERE id = $1", [w]);
+        }),
+      ).rejects.toMatchObject(recusaMsg(msgMover(w, ["aviamento_definido"])));
+      // controle: sem o gatilho adiado passa
+      const y = await novo();
+      await c.query("SAVEPOINT sem_fim");
+      await semJulgamentoFinal(c);
+      await religaEEsvazia(y);
+      expect(await campo(c, y, "ordem_criacao_enviada")).toBe(true);
+      expect(await nAviamentos(c, y)).toBe(0);
+      await c.query("ROLLBACK TO SAVEPOINT sem_fim");
+      await c.query("RELEASE SAVEPOINT sem_fim");
+      // religar e PREENCHER na mesma requisição passa (o estado final é completo)
+      const z = await criarCard(c, { autor: null, status: se, ordemEnviada: false });
+      await umaRequisicao(c, U_COMUM, async () => {
+        await c.query("UPDATE public.modelos SET ordem_criacao_enviada = true, ncm = $2 WHERE id = $1", [z, NCM1]);
+        await c.query("INSERT INTO public.modelo_aviamentos (modelo_id, aviamento_id, numero, consumo, loss_percent, custo_previsto) VALUES ($1, $2, 1, 2, 0, 0)", [z, cad.avi1]);
+      });
+      expect(await campo(c, z, "ordem_criacao_enviada")).toBe(true);
+    });
+  });
+
+  it("sair_reprovado_e_preencher_secao_na_mesma_chamada_passa: desreprovar e PREENCHER o aviamento exigido no mesmo Salvar passa (o estado final é completo; o julgamento no UPDATE recusava isto)", async () => {
+    await withTx(async (c) => {
+      await montar(c, LOJA_PROPRIO_MAIS);
+      await ligaCriacao(c);
+      const cad = await criarCadastros(c);
+      const x = await criarCard(c, { autor: null, status: se, campos: { status_planejamento: "reprovado", ncm: NCM1 } });
+      await salvarNucleo(c, x, {
+        header: { status_planejamento: "em_planejamento" },
+        bom: bom({ aviamentos: [{ aviamento_id: cad.avi1, numero: 1, consumo: 2, loss_percent: 0, custo_previsto: 0 }] }),
+        como: "super",
+      });
+      expect(await planejamentoDe(c, x)).toBe("em_planejamento");
+      expect(await nAviamentos(c, x)).toBe(1);
+    });
+  });
+
+  it("marca_some_com_o_savepoint_e_so_uma_vez: a recusa de um SAVEPOINT desfeito não deixa marca para o julgamento seguinte; uma requisição com vários eventos recusa UMA vez, listando todos os cards", async () => {
+    await withTx(async (c) => {
+      await montar(c);
+      const a = await criarCard(c, { autor: null, status: se, ordemEnviada: false });
+      const b = await criarCard(c, { autor: null, status: se, campos: { status_planejamento: "reprovado" } });
+      const ok = await criarCard(c, { autor: null, status: sb, ordemEnviada: false });
+      // o evento recusado dentro de um savepoint desfeito não vaza para a requisição seguinte
+      await expect(ligarOrdem(c, a)).rejects.toMatchObject(recusaMsg(msgMover(a)));
+      await ligarOrdem(c, ok);
+      expect(await campo(c, ok, "ordem_criacao_enviada")).toBe(true);
+      expect((await um<{ m: string | null }>(c, "SELECT current_setting('app.obrig_posicao', true) AS m")).m ?? "").toBe("");
+      // 2 eventos de tipos diferentes em instruções diferentes da MESMA requisição: uma recusa só, com os dois cards em ordem
+      await expect(
+        umaRequisicao(c, U_COMUM, async () => {
+          await c.query("UPDATE public.modelos SET ordem_criacao_enviada = true WHERE id = $1", [a]);
+          await c.query("UPDATE public.modelos SET status_planejamento = 'em_planejamento' WHERE id = $1", [b]);
+        }),
+      ).rejects.toMatchObject(recusaMsg(msgVarios("obrigatorios_faltando_mover", { [a]: ["ncm_preenchido"], [b]: ["ncm_preenchido"] })));
+      expect(await campo(c, a, "ordem_criacao_enviada")).toBe(false);
+      expect(await planejamentoDe(c, b)).toBe("reprovado");
+    });
+  });
+
+  it("voltar_modelo_desenvolvimento_continua_livre: a RPC real (só desliga enviado_cad) não é nenhum dos 4 eventos: passa com o card além do teto e o NCM vazio", async () => {
+    await withTx(async (c) => {
+      await montar(c);
+      await ligaCriacao(c);
+      const x = await criarCard(c, { autor: null, status: sd });
+      await comoServidor(c, "UPDATE public.modelos SET enviado_cad = true WHERE id = $1", [x]);
+      await rpc(c, "public.voltar_modelo_desenvolvimento($1::uuid)", [x], "super");
+      expect(await campo(c, x, "enviado_cad")).toBe(false);
+      expect(await statusDe(c, x)).toBe(sd);
+    });
+  });
+
+  it("commit_real_recusa_e_desfaz: no COMMIT DE VERDADE (conexão própria, sem SET CONSTRAINTS do teste) a requisição é recusada com a mensagem do campo e a transação inteira volta; fora a mudança, nada fica na cópia", async (ctx) => {
+    const d = destinoDaCorrida();
+    if (!d.ok) ctx.skip();
+    const adm = await conecta();
+    const pronto = (await adm.query("SELECT count(*) = 1 AS ok FROM pg_trigger WHERE tgname = $1 AND NOT tgisinternal AND tgenabled = 'O'", [TRG_POS_FIM])).rows[0].ok as boolean;
+    if (!pronto) {
+      await adm.end();
+      ctx.skip();
+    }
+    const marca = `T4COMMIT ${Date.now().toString(36)}`;
+    let id: string | null = null;
+    // a Loja Teste: o estado de antes. Se por engano o COMMIT passasse (o julgamento final quebrado), o `finally` apaga o card e DEVOLVE a configuração, para o resto da suíte não herdar a regra ligada
+    const COLS = "status_kanban, revenda_kanban_colunas, kanban_automatico, kanban_requisitos, obrig_colunas, obrig_exige_envio";
+    const cfgAntes = (await adm.query(`SELECT ${COLS} FROM public.tenant_config WHERE tenant_id = $1`, [T])).rows[0];
+    const permAntes = (await adm.query("SELECT campos FROM public.tenant_config_obrig_permitidos WHERE tenant_id = $1", [T])).rows[0] ?? null;
+    const comumExistia = (await adm.query("SELECT 1 FROM public.users WHERE id = $1", [U_COMUM])).rowCount === 1;
+    try {
+      await adm.query("BEGIN");
+      await prepararLoja(adm, LOJA);
+      id = await criarCard(adm, { autor: null, status: se, ordemEnviada: false, campos: { nome: marca } });
+      await entraComo(adm, U_COMUM);
+      await adm.query("SET LOCAL ROLE authenticated");
+      await adm.query("UPDATE public.modelos SET ordem_criacao_enviada = true, ordem_criacao_enviada_at = now() WHERE id = $1", [id]); // a instrução passa: a conferência é do COMMIT
+      await adm.query("RESET ROLE");
+      await expect(adm.query("COMMIT")).rejects.toMatchObject(recusaMsg(msgMover(id)));
+      // a transação inteira voltou: nem o card nem a configuração da Loja Teste ficaram
+      expect((await adm.query("SELECT 1 FROM public.modelos WHERE id = $1", [id])).rowCount).toBe(0);
+      expect((await adm.query(`SELECT ${COLS} FROM public.tenant_config WHERE tenant_id = $1`, [T])).rows[0]).toEqual(cfgAntes);
+    } finally {
+      try {
+        await adm.query("ROLLBACK");
+      } catch {
+        /* sem transação aberta */
+      }
+      const ficou = id !== null && (await adm.query("SELECT 1 FROM public.modelos WHERE id = $1", [id])).rowCount === 1;
+      if (ficou) {
+        await adm.query("DELETE FROM public.modelos WHERE id = $1", [id]);
+        await adm.query("SELECT set_config('app.kanban_chave', 'rpc', false), set_config('app.kanban_sistema', 'teste', false)");
+        await adm.query(
+          "UPDATE public.tenant_config SET status_kanban = $2::jsonb, revenda_kanban_colunas = $3::jsonb, kanban_requisitos = $4::jsonb, obrig_colunas = $5::jsonb, obrig_exige_envio = $6, kanban_automatico = $7 WHERE tenant_id = $1",
+          [T, JSON.stringify(cfgAntes.status_kanban), JSON.stringify(cfgAntes.revenda_kanban_colunas), JSON.stringify(cfgAntes.kanban_requisitos), JSON.stringify(cfgAntes.obrig_colunas), cfgAntes.obrig_exige_envio, cfgAntes.kanban_automatico],
+        );
+        await adm.query("SELECT set_config('app.kanban_chave', '', false), set_config('app.kanban_sistema', '', false)");
+        await adm.query("DELETE FROM public.tenant_config_obrig_permitidos WHERE tenant_id = $1", [T]);
+        if (permAntes) await adm.query("INSERT INTO public.tenant_config_obrig_permitidos (tenant_id, campos) VALUES ($1, $2::text[])", [T, permAntes.campos]);
+        if (!comumExistia) {
+          // o usuário comum de teste que o `prepararLoja` criou
+          await adm.query("DELETE FROM public.user_permissions WHERE user_id = $1", [U_COMUM]);
+          await adm.query("DELETE FROM public.users WHERE id = $1", [U_COMUM]);
+          await adm.query("DELETE FROM auth.users WHERE id = $1", [U_COMUM]);
+        }
+      }
+      await adm.end();
+    }
   });
 
   it("posicao_qualquer_papel: o mesmo evento é julgado como authenticated e como dono COM login (função DEFINER); sem login (gravação do servidor) e com a marca do kanban do sistema passa", async () => {
@@ -1874,6 +2104,7 @@ describe.skipIf(!RODA)("obrig-trava-direta — migration, _down e _down_drop", (
       await comum(c, "UPDATE public.modelos SET ordem_criacao_enviada = true WHERE id = $1", [alem]);
       expect(await campo(c, alem, "ordem_criacao_enviada")).toBe(true);
       expect(await nPos(c)).toBe(1);
+      expect(await nPosFim(c)).toBe(1);
       await comum(c, "UPDATE public.modelos SET ordem_criacao_enviada = false WHERE id = $1", [alem]);
       // os 7 gatilhos FICAM (inertes): o _down_drop é quem os apaga
       expect(Number((await um<{ n: string }>(c, "SELECT count(*) AS n FROM pg_trigger WHERE tgname LIKE 'trg\\_zz\\_obrig\\_trava\\_direta%' AND NOT tgisinternal")).n)).toBe(7);
@@ -1903,11 +2134,13 @@ describe.skipIf(!RODA)("obrig-trava-direta — migration, _down e _down_drop", (
       expect(await existe(c, SIG_TRG)).toBe(false);
       expect(await existe(c, SIG_POS)).toBe(false);
       expect(await nPos(c)).toBe(0);
+      expect(await nPosFim(c)).toBe(0);
       expect(Number((await um<{ n: string }>(c, "SELECT count(*) AS n FROM pg_trigger WHERE tgname LIKE 'trg\\_zz\\_obrig\\_trava\\_direta%' AND NOT tgisinternal")).n)).toBe(0);
       expect(await md5Vivo(c, SIG_CCS)).toBe(MD5_CCS_ANTES);
       await aplica(c, MIG);
       expect(await existe(c, SIG_CONF)).toBe(true);
       expect(await nPos(c)).toBe(1);
+      expect(await nPosFim(c)).toBe(1);
       expect(Number((await um<{ n: string }>(c, "SELECT count(*) AS n FROM pg_trigger WHERE tgname LIKE 'trg\\_zz\\_obrig\\_trava\\_direta%' AND NOT tgisinternal")).n)).toBe(7);
     });
   });
@@ -1936,6 +2169,11 @@ describe.skipIf(!RODA)("obrig-trava-direta — migration, _down e _down_drop", (
       await c.query(`ALTER TABLE public.modelos DISABLE TRIGGER ${TRG_POS}`);
       await expect(aplicarArquivo(c, MIG)).rejects.toMatchObject({ code: "P0001", message: expect.stringContaining("existe divergente") });
       await c.query("ROLLBACK TO SAVEPOINT g4");
+      // o gatilho de julgamento adiado desabilitado também é divergente
+      await c.query("SAVEPOINT g5");
+      await c.query(`ALTER TABLE public.modelos DISABLE TRIGGER ${TRG_POS_FIM}`);
+      await expect(aplicarArquivo(c, MIG)).rejects.toMatchObject({ code: "P0001", message: expect.stringContaining("existe divergente") });
+      await c.query("ROLLBACK TO SAVEPOINT g5");
     });
   });
 

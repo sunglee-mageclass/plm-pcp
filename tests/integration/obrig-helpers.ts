@@ -111,6 +111,18 @@ export const FLUXO = ["desenho_tecnico", "em_negociacao", "em_modelagem", "em_pi
 export const entraComo = (c: Client, uid: string | null): Promise<unknown> =>
   c.query("SELECT set_config('request.jwt.claims', $1, true)", [uid ? JSON.stringify({ sub: uid, role: "authenticated" }) : ""]);
 
+/**
+ * R8: o julgamento de POSICAO (card que volta ao kanban ou troca a regra) e ADIADO ao fim da transacao (gatilho de restricao `trg_zz_obrig_zz_posicao_fim`). Em producao o fim e o COMMIT que o PostgREST
+ * faz ao fim de cada requisicao; no teste (BEGIN...ROLLBACK) ele nunca chega, entao este helper o dispara agora (`SET CONSTRAINTS ... IMMEDIATE`) e volta ao modo adiado. Chame-o DENTRO do savepoint, depois da
+ * chamada inteira (uma RPC ou uma sequencia de instrucoes que e uma requisicao so). No-op quando o gatilho nao existe (996000 desfeita).
+ */
+export async function fechaPosicao(c: Client): Promise<void> {
+  const t = await c.query("SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.modelos'::regclass AND tgname = 'trg_zz_obrig_zz_posicao_fim' AND NOT tgisinternal");
+  if (t.rowCount === 0) return;
+  await c.query("SET CONSTRAINTS trg_zz_obrig_zz_posicao_fim IMMEDIATE");
+  await c.query("SET CONSTRAINTS trg_zz_obrig_zz_posicao_fim DEFERRED");
+}
+
 export interface OpcoesLoja {
   /** chaves do nível 1 (lista do super admin) */
   permitidos: string[];
@@ -273,6 +285,7 @@ export async function salvarNucleo(c: Client, id: string, b: BlocosNucleo = {}):
       "SELECT public.salvar_card_planejamento($1::uuid, $2::jsonb, $3::int, $4::jsonb, $5::jsonb, NULL, NULL, $7::jsonb, NULL, NULL, $6::jsonb) AS r",
       [id, j(b.header), rev, j(b.bom), j(b.etiquetas), j(b.colaboradores), j(b.gradeRevenda)],
     );
+    await fechaPosicao(c);
     await c.query("RESET ROLE");
     await c.query("RELEASE SAVEPOINT obrig_nuc");
     return r.rows[0].r;
@@ -379,6 +392,7 @@ export async function salvarProduto(c: Client, origem: OrigemComprada, idProduto
   try {
     await c.query("SET LOCAL ROLE authenticated");
     const r = await c.query(`SELECT ${sql}) AS r`, args);
+    await fechaPosicao(c);
     await c.query("RESET ROLE");
     await c.query("RELEASE SAVEPOINT obrig_prod");
     return r.rows[0].r;
@@ -397,6 +411,7 @@ export async function salvarGradeRevenda(c: Client, idCard: string, grades: unkn
   try {
     await c.query("SET LOCAL ROLE authenticated");
     await c.query("SELECT public.salvar_grade_revenda($1::uuid, $2::jsonb, $3::int)", [idCard, JSON.stringify(grades), rev]);
+    await fechaPosicao(c);
     await c.query("RESET ROLE");
     await c.query("RELEASE SAVEPOINT obrig_grade");
   } catch (e) {
@@ -425,6 +440,7 @@ export async function rpc(c: Client, sql: string, args: unknown[], como: "comum"
   try {
     await c.query("SET LOCAL ROLE authenticated");
     const r = await c.query(`SELECT ${sql} AS r`, args);
+    await fechaPosicao(c);
     await c.query("RESET ROLE");
     await c.query("RELEASE SAVEPOINT obrig_rpc");
     return r.rows[0].r;

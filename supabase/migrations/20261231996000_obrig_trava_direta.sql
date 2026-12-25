@@ -1,5 +1,5 @@
 -- CAMPOS OBRIGATORIOS EM 2 NIVEIS (Deploy E, item a) - Task 4 do plano: a TRAVA nas gravacoes DIRETAS (PostgREST) de dados e de mudanca de coluna, e o fechamento do card ja nascido adiantado e do card que VOLTA ao kanban (R8).
--- Tudo vale so para a loja com a regra ligada (lista do super admin + coluna escolhida: a mesma conta de _obrig_ativo); sem isso, a unica mudanca visivel e UMA chamada extra (a sonda) que devolve false por comando em `modelos`, mais o gatilho de posicao da R8 (um comando sem nenhum dos 4 eventos gasta cerca de 0,3-0,6 ms).
+-- Tudo vale so para a loja com a regra ligada (lista do super admin + coluna escolhida: a mesma conta de _obrig_ativo); sem isso, a unica mudanca visivel e UMA chamada extra (a sonda) que devolve false por comando em `modelos`, mais os 2 gatilhos de posicao da R8 (um comando sem nenhum dos 4 eventos gasta cerca de 0,4-1,3 ms).
 -- O QUE FAZ:
 --   1) _obrig_conferir_direto(tabela, antigas, novas) boolean VOLATILE DEFINER = o conferente das gravacoes diretas. E a UNICA _obrig_* CONCEDIDA a authenticated (o gatilho INVOKER a chama como quem gravou);
 --      revogada de PUBLIC e anon. Sem login (auth.uid() nulo) devolve false sem olhar nada. Modo SONDA (antigas e novas NULL): devolve se a loja de get_user_tenant_id() tem a regra ligada (super admin inclusive: a RLS das 4 tabelas nao tem
@@ -22,19 +22,24 @@
 --      UPDATE que troca o id de uma linha (o par antigo x novo e feito por id) deixa linha sem par: recusa 'obrigatorios_id_alterado' (P0001) antes de olhar os dados, so na loja com a regra ligada (a sonda decide, super admin
 --      inclusive: M-3; teste super_admin_troca_id_loja_sem_regra_nao_e_recusada_pela_trava). Ciclo de ids na mesma
 --      instrucao nao existe (a chave primaria recusa 23505), entao toda troca de id deixa ao menos uma linha sem par. A tela deve traduzir a recusa (Task 5, erro-mensagem.ts).
---   2b) fn_obrig_ganha_posicao() trigger DEFINER (R8, decisao "A" do dono, 25/dez) = o gatilho de POSICAO: vale para QUALQUER papel do banco (funcao DEFINER, cascata, gravacao direta), porque quem decide e a pessoa logada, lida pelo
---      conferente (sem login = gravacao do servidor: nada a decidir, como em toda a 996000). Quando o card GANHA posicao no kanban ou TROCA de regra, ele e julgado como ENTRADA na coluna em que esta (limite a partir da 1a coluna do fluxo,
---      com as regras da origem DEPOIS da instrucao), SO PELO TETO: card na coluna exigida ou antes dela, com o campo vazio, passa (D4); card alem dela com o campo vazio recusa 'obrigatorios_faltando_mover: <id>=<chaves>' (a mesma recusa e
---      a mesma conta do INSERT adiantado: o gatilho chama o conferente com a linha atual do card e enviado_cad = false, que nao entra no julgamento); alem dela com tudo preenchido passa. Os 4 eventos, vistos na linha antiga x nova do mesmo comando:
---      Ordem de Criacao false -> true; status do Planejamento sai de Reprovado; lancado true -> false (desfazer o lancamento); origem troca entre card proprio e comprado (os 2 sentidos; revenda <-> importado nao muda de classe). Cada evento e
---      julgado em UM lugar so (aqui): a troca de origem deixou de ser julgada pelo conferente das gravacoes diretas (I-1 da revisao da Task 4 virou este gatilho, que alem do UPDATE direto vale para o Sheet e para as RPCs DEFINER).
---      Fica LIVRE, de proposito: o motor do kanban e kanban_restaurar (so mudam a coluna; saem pela marca app.kanban_sistema), kanban_mover (Task 6B), voltar uma coluna e voltar_modelo_desenvolvimento (nao sao nenhum dos 4 eventos).
---      Gatilho de COMANDO (nao de linha) por 3 motivos: uma recusa so com todos os cards (como os outros 7), dispara DEPOIS do gatilho da trava direta (dados, depois mover, depois posicao: nome em ordem alfabetica) e vale para o mesmo
---      comando que a tela e as RPCs ja usam. Sai na 1a linha se app.kanban_sistema esta ligada e, antes de chamar qualquer coisa, se nenhuma linha do comando e um dos 4 eventos.
---      LIMITE CONHECIDO (Sheet): salvar_card_planejamento grava o cabecalho ANTES das secoes (BOM, insumos, M.O., equipe, grade), entao a troca de origem/saida do Reprovado julgada pelo cabecalho enxerga as secoes como estavam ANTES do Salvar.
---   3) 8 gatilhos AFTER ... FOR EACH STATEMENT com tabela de transicao (um por evento): trg_zz_obrig_trava_direta em modelos, produtos_acabados e produtos_importados (UPDATE); trg_zz_obrig_trava_direta_ins em modelos (INSERT);
---      em modelo_etiquetas trg_zz_obrig_trava_direta_ins/_upd/_del; e o gatilho de posicao trg_zz_obrig_zz_posicao em modelos (UPDATE, funcao do item 2b). Entram DEPOIS dos que ja existem (ordem alfabetica). Gravacao do servidor
---      (funcao DEFINER, cascata de FK, gatilhos que gravam) roda como dono e sai na 1a linha dos 7 primeiros; o de posicao nao sai por isso (so por app.kanban_sistema).
+--   2b) fn_obrig_ganha_posicao() trigger DEFINER (R8, decisao "A" do dono, 25/dez; adiado ao fim da transacao pela 2a revisao de seguranca) = o gatilho de POSICAO: vale para QUALQUER papel do banco (funcao DEFINER, cascata,
+--      gravacao direta), porque quem decide e a pessoa logada, lida pelo conferente (sem login = gravacao do servidor: nada a decidir, como em toda a 996000). Quando o card GANHA posicao no kanban ou TROCA de regra, ele e julgado como
+--      ENTRADA na coluna em que esta (limite a partir da 1a coluna do fluxo, com as regras da origem DEPOIS da instrucao), SO PELO TETO: card na coluna exigida ou antes dela, com o campo vazio, passa (D4); card alem dela com o campo vazio
+--      recusa 'obrigatorios_faltando_mover: <id>=<chaves>' (a mesma recusa e a mesma conta do INSERT adiantado: chama o conferente com a linha do card e enviado_cad = false, que nao entra no julgamento); alem dela com tudo preenchido passa.
+--      Os 4 eventos, vistos na linha antiga x nova do mesmo comando: Ordem de Criacao false -> true; status do Planejamento sai de Reprovado; lancado true -> false (desfazer o lancamento); origem troca entre card proprio e comprado (os 2
+--      sentidos; revenda <-> importado nao muda de classe). Cada evento e julgado em UM lugar so (aqui): a troca de origem deixou de ser julgada pelo conferente das gravacoes diretas.
+--      FICA LIVRE, de proposito: o motor do kanban e kanban_restaurar (so mudam a coluna; saem pela marca app.kanban_sistema), kanban_mover (Task 6B), voltar uma coluna e voltar_modelo_desenvolvimento (nao sao nenhum dos 4 eventos).
+--      JULGA O ESTADO FINAL, NO COMMIT (nao no UPDATE): a mesma funcao serve a 2 gatilhos. (a) trg_zz_obrig_zz_posicao (AFTER UPDATE, de COMANDO, com tabela de transicao): so ANOTA, na marca da transacao app.obrig_posicao, os cards que
+--      tiveram um dos 4 eventos (sai na 1a linha se app.kanban_sistema esta ligada; nao julga nada). (b) trg_zz_obrig_zz_posicao_fim (gatilho de RESTRICAO, DEFERRABLE INITIALLY DEFERRED, por linha, WHEN so quando uma das 4 colunas mudou): no
+--      COMMIT (ou num SET CONSTRAINTS ... IMMEDIATE) a 1a linha adiada que dispara le a marca, a zera, rele cada card anotado COMO ELE FICOU e chama o conferente UMA vez com todos (uma recusa so, com todos os cards); as outras linhas adiadas
+--      saem na 1a instrucao. Motivo: uma funcao de varias instrucoes (salvar_card_planejamento grava o cabecalho ANTES de BOM, insumos, M.O., equipe e grade) pode esvaziar uma secao exigida DEPOIS do UPDATE que tira o card do Reprovado, e o
+--      _obrig_depois classifica o card pela foto de ANTES (sem posicao): o julgamento no instante do UPDATE deixava o card sair do Reprovado com tudo preenchido e terminar alem do teto com a secao vazia; julgando no fim, o que a funcao
+--      fez depois tambem conta (e "trocar a origem ou desreprovar e PREENCHER a secao no mesmo Salvar" passa, o que o julgamento no UPDATE recusava). A recusa vem no COMMIT: o PostgREST a devolve como o erro da requisicao (mesma mensagem), e a
+--      transacao toda e desfeita. Desfeito um SAVEPOINT, a marca e os eventos adiados dele somem junto. LIMITE: se alguem rodar SET CONSTRAINTS ALL IMMEDIATE (nenhuma funcao do banco faz isso; so testes) ANTES do UPDATE, a linha adiada dispara
+--      no fim do comando, antes do gatilho de comando que anota, e nada e julgado; os testes usam o modo adiado e disparam depois (SET CONSTRAINTS trg_zz_obrig_zz_posicao_fim IMMEDIATE) e voltam ao adiado.
+--   3) 9 gatilhos: 8 AFTER ... FOR EACH STATEMENT com tabela de transicao (um por evento): trg_zz_obrig_trava_direta em modelos, produtos_acabados e produtos_importados (UPDATE); trg_zz_obrig_trava_direta_ins em modelos (INSERT);
+--      em modelo_etiquetas trg_zz_obrig_trava_direta_ins/_upd/_del; e o de anotar da posicao trg_zz_obrig_zz_posicao em modelos (UPDATE, item 2b); mais o gatilho de RESTRICAO adiado trg_zz_obrig_zz_posicao_fim em modelos (UPDATE, por linha,
+--      mesma funcao). Entram DEPOIS dos que ja existem (ordem alfabetica). Gravacao do servidor (funcao DEFINER, cascata de FK, gatilhos que gravam) roda como dono e sai na 1a linha dos 7 primeiros; os de posicao nao saem por isso (so por app.kanban_sistema).
 --   4) criar_card_simulacao (DEFINER, concedida a authenticated, sem chamada em src/) REDEFINIDA: cria o card SEM Ordem ja numa coluna que nao e a 1a; como dono, o gatilho nao a via ("ligar a Ordem" depois nao e julgado).
 --      Passa a chamar o conferente logo depois do INSERT (mesmo julgamento do INSERT direto). O GRANT NAO e revogado (aposentar = ocultar primeiro). Md5 de antes 05334a66... (20261103148000).
 -- NAO TIRA NENHUM ACESSO: revogar INSERT/UPDATE/DELETE de modelo_etiquetas de authenticated (so a tela oculta usa) caberia ao dono; o gatilho fecha o furo sem tirar nada.
@@ -48,7 +53,7 @@
 --     (ModeloDetailPanel.tsx:2114-2123). Nenhuma tela cria card adiantado nem muda a coluna de card sem Ordem. 23 RPCs DEFINER concedidas e funcoes de gatilho gravam como dono (nao passam por aqui).
 --   * RLS das 4 tabelas: tenant_id = get_user_tenant_id(), SEM excecao de super admin: o UPDATE direto de super admin em card de outra loja afeta 0 linhas.
 --   * unica INVOKER que grava modelos: voltar_modelo_desenvolvimento (liga app.explosao_sistema em volta): sai pela GUC. criar_card_simulacao: ver o item 4.
--- GUARDAS: as 3 funcoes novas, se ja existem, so aceitam o texto DEPOIS ou o NEUTRO do _down; criar_card_simulacao so entra se o md5 vivo for o ANTES (05334a66...) ou o DEPOIS (esta migration); os 8 gatilhos, se ja existem,
+-- GUARDAS: as 3 funcoes novas, se ja existem, so aceitam o texto DEPOIS ou o NEUTRO do _down; criar_card_simulacao so entra se o md5 vivo for o ANTES (05334a66...) ou o DEPOIS (esta migration); os 9 gatilhos, se ja existem,
 --   tem de ser os desta migration (ligados, mesma funcao e evento, mesmas tabelas de transicao). 994000, 995000 e 995700 precisam estar aplicadas.
 -- TRAVA: CREATE TRIGGER pega SHARE ROW EXCLUSIVE nas 4 tabelas (a de modelos e a mais lida do app): HORARIO CALMO, como a 480000. lock_timeout 1500 ms e ate 3 tentativas por gatilho dentro do arquivo (1 s entre elas):
 --   55P03 = nada mudou naquele gatilho, e so rodar de novo (cada gatilho que ja existe e pulado). Reaplicar com tudo no lugar nao toma trava nenhuma. NAO toca auth/storage/realtime.
@@ -56,21 +61,21 @@
 --   dono / DEFINER / cascata (sai na 1a linha pelo current_user): UPDATE modelos 1278 -> 1272 e 1285 (gatilho 0,15-0,51); INSERT 94 -> 96 e 109 (0,01); insumos 28 -> 26 e 26 (0,07). Apagar 300 cards com 1 insumo cada em cascata: 4 gatilhos de 0,06-0,09.
 --   authenticated, loja SEM a regra (1 consulta de sondagem, sai cedo): UPDATE 1605 -> 1559 e 1598 (gatilho 2,1-2,3); INSERT 312 -> 304 e 329 (0,6-0,8); insumos 293 -> 289 e 294 (0,6).
 --   authenticated, loja COM a regra ativa (confere tudo): UPDATE 1647 -> 1740 e 1759 (gatilho 132-158, cerca de 0,5 ms por card); INSERT 314 -> 326 e 342 (gatilho 19); insumos 336 -> 307 e 324 (gatilho 6-7).
--- CUSTO do gatilho de posicao (R8, `trg_zz_obrig_zz_posicao`; mesma medida, 300 cards num UPDATE so; Ordem LIGADA de uma vez em 300 cards, o evento mais pesado; tempo do GATILHO em ms; 'sem' = banco sem esse gatilho):
---   comando SEM evento (SET mix_id = mix_id): dono ou DEFINER 0,2-2,4 (comando todo 59-62 -> 59-65); authenticated 0,3-0,9 (344-392 -> 352-363); com ou sem a regra, a mesma conta (a comparacao antiga x nova das 4 colunas).
---   comando COM o evento, dono sem login: 21-24 (comando todo 196-204 -> 215-220), nada e conferido (o conferente devolve false sem login).
---   comando COM o evento, com login (DEFINER, como o Sheet e o Editar em massa; ou authenticated): loja SEM a regra 109-122 (comando todo 221 -> 345 e 507 -> 646); loja COM a regra ativa e o card dentro do teto 166-180 (204 -> 386 e 627 -> 959). Mais de um evento num comando so (300 cards) e raro; o caso de 1 card custa poucos ms.
---   O custo com evento vem de montar a linha inteira (to_jsonb) de cada card julgado antes de chamar o conferente; nao ha 2a lista de colunas. Nao otimizado de proposito (evento raro; ver o relatorio da rodada).
+-- CUSTO dos 2 gatilhos de posicao (R8; mesma medida, 300 cards num UPDATE so; Ordem LIGADA de uma vez em 300 cards, o evento mais pesado; 'comando' = o UPDATE inteiro; 'fim' = o julgamento no fim da transacao, medido em separado):
+--   comando SEM evento (SET mix_id = mix_id): o gatilho de comando gasta 0,4-1,3 ms (comando todo 58-66 ms como dono, 341-495 como authenticated, os mesmos com e sem os 2 gatilhos); nenhuma linha adiada entra na fila (o WHEN so olha as 4 colunas).
+--   comando COM o evento, dono sem login: gatilho de comando 0,6-1,1 ms; fim 26-28 ms (nada e conferido: o conferente devolve false sem login).
+--   comando COM o evento, com login (DEFINER, como o Sheet e o Editar em massa; ou authenticated): fim 107-113 ms na loja SEM a regra e 178-230 ms na loja COM a regra ativa (card dentro do teto). Evento em 300 cards numa requisicao so e raro; o caso de 1 card custa poucos ms.
+--   O custo do fim vem de reler e montar a linha inteira (to_jsonb) de cada card anotado antes de chamar o conferente UMA vez; nao ha 2a lista de colunas. Nao otimizado de proposito (evento raro).
 -- DEPLOY: banco ANTES do site; ordem da frente: 993000 -> 994000 -> 995000 -> 995500 -> 995700 -> 996000 -> ... SITE. Ate a tela da Task 5, o Editar em massa (BulkEditDialog.tsx:158, UPDATE direto) fica RECUSADO em loja com a regra
 --   ativa: nao subir esta migration sem a Task 5 no mesmo deploy (ou com a lista do super admin vazia nas lojas afetadas). As migrations seguintes CITAM o conferente: nao desfazer sem desfazer antes as seguintes (LIFO).
 -- VOLTA: supabase/rollback/20261231996000_obrig_trava_direta_down.sql (as funcoes dos gatilhos viram RETURN NULL, o conferente vira RETURN false e criar_card_simulacao volta ao texto de antes: sem trava de tabela, qualquer horario;
---   os gatilhos FICAM, inertes) e, depois e opcional, em horario calmo, ..._down_drop.sql (DROP dos 8 gatilhos e das 3 funcoes; recusa enquanto outra funcao as citar). O _down_drop da 996000 tem de sair ANTES do _down_drop da
+--   os gatilhos FICAM, inertes) e, depois e opcional, em horario calmo, ..._down_drop.sql (DROP dos 9 gatilhos e das 3 funcoes; recusa enquanto outra funcao as citar). O _down_drop da 996000 tem de sair ANTES do _down_drop da
 --   995700 (as colunas do marcador so saem sem consumidor) e da 995000 e da 994000 (as funcoes que ele cita).
 -- Aplicar fora de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>. NUNCA \i dentro de BEGIN...ROLLBACK (o COMMIT vaza).
 -- ============================== ACCEPTED-MD5 (guarda; pg_get_functiondef de cada funcao) ==============================
 --   public._obrig_conferir_direto(text,jsonb,jsonb)    DEPOIS e7b081230342482fecac1462c218ac02   NEUTRO e3e09eb938c96f1d4702be0f8c05990b
 --   public.fn_obrig_trava_direta()                     DEPOIS da8d3d4ba0bc9201e28715b818fc95f9   NEUTRO 7f653ee2a85d9e0c5194b0a925c3259d
---   public.fn_obrig_ganha_posicao()                    DEPOIS 15c6db5c373d18476449c004032b8540   NEUTRO cd3d3bcfcde1f6efeceb4df5318d43d3
+--   public.fn_obrig_ganha_posicao()                    DEPOIS 0c31d74908f7ddae60e13fcb185afd4d   NEUTRO cd3d3bcfcde1f6efeceb4df5318d43d3
 --   public.criar_card_simulacao(uuid,uuid,text,uuid,uuid,uuid,jsonb,jsonb)
 --       ANTES  05334a66c8736637e40f036f14da1dc6 (texto de 20261103148000_bk_otb_pagina.sql, igual ao vivo)
 --       DEPOIS b2a61fa8860634ff59376ce78323a3c4
@@ -105,7 +110,7 @@ BEGIN
   FOR r IN SELECT x.sig, x.depois, x.neutro FROM (VALUES
       ('public._obrig_conferir_direto(text,jsonb,jsonb)', 'e7b081230342482fecac1462c218ac02', 'e3e09eb938c96f1d4702be0f8c05990b'),
       ('public.fn_obrig_trava_direta()', 'da8d3d4ba0bc9201e28715b818fc95f9', '7f653ee2a85d9e0c5194b0a925c3259d'),
-      ('public.fn_obrig_ganha_posicao()', '15c6db5c373d18476449c004032b8540', 'cd3d3bcfcde1f6efeceb4df5318d43d3')
+      ('public.fn_obrig_ganha_posicao()', '0c31d74908f7ddae60e13fcb185afd4d', 'cd3d3bcfcde1f6efeceb4df5318d43d3')
     ) AS x(sig, depois, neutro) LOOP
     IF to_regprocedure(r.sig) IS NOT NULL THEN
       v := md5(pg_get_functiondef(to_regprocedure(r.sig)));
@@ -123,7 +128,7 @@ BEGIN
   IF v IS DISTINCT FROM '05334a66c8736637e40f036f14da1dc6' AND v IS DISTINCT FROM 'b2a61fa8860634ff59376ce78323a3c4' THEN
     RAISE EXCEPTION 'obrig996_fn: criar_card_simulacao com texto inesperado (md5 %) - outra mudanca por cima; gere de novo a partir do texto vivo', v USING ERRCODE = 'P0001';
   END IF;
-  -- os 8 gatilhos, se ja existem: so os desta migration (mesma funcao, mesmo evento, desabilitado = divergente)
+  -- os 9 gatilhos, se ja existem: so os desta migration (mesma funcao, mesmo evento, desabilitado = divergente)
   FOR r IN SELECT x.tab, x.nome, x.tipo, x.antigas, x.novas, x.fn FROM (VALUES
       ('modelos', 'trg_zz_obrig_trava_direta', 'UPDATE', 16, 'antigas', 'novas', 'fn_obrig_trava_direta'),
       ('modelos', 'trg_zz_obrig_trava_direta_ins', 'INSERT', 4, NULL, 'novas', 'fn_obrig_trava_direta'),
@@ -132,11 +137,13 @@ BEGIN
       ('modelo_etiquetas', 'trg_zz_obrig_trava_direta_ins', 'INSERT', 4, NULL, 'novas', 'fn_obrig_trava_direta'),
       ('modelo_etiquetas', 'trg_zz_obrig_trava_direta_upd', 'UPDATE', 16, 'antigas', 'novas', 'fn_obrig_trava_direta'),
       ('modelo_etiquetas', 'trg_zz_obrig_trava_direta_del', 'DELETE', 8, 'antigas', NULL, 'fn_obrig_trava_direta'),
-      ('modelos', 'trg_zz_obrig_zz_posicao', 'UPDATE', 16, 'antigas', 'novas', 'fn_obrig_ganha_posicao')
+      ('modelos', 'trg_zz_obrig_zz_posicao', 'UPDATE', 16, 'antigas', 'novas', 'fn_obrig_ganha_posicao'),
+      ('modelos', 'trg_zz_obrig_zz_posicao_fim', 'UPDATE', 17, NULL, NULL, 'fn_obrig_ganha_posicao')
     ) AS x(tab, nome, ev, tipo, antigas, novas, fn) LOOP
     IF EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = ('public.' || r.tab)::regclass AND t.tgname = r.nome AND NOT t.tgisinternal
                  AND (t.tgenabled <> 'O' OR t.tgfoid IS DISTINCT FROM to_regprocedure('public.' || r.fn || '()') OR t.tgtype <> r.tipo
-                      OR t.tgoldtable IS DISTINCT FROM r.antigas OR t.tgnewtable IS DISTINCT FROM r.novas)) THEN
+                      OR t.tgoldtable IS DISTINCT FROM r.antigas OR t.tgnewtable IS DISTINCT FROM r.novas
+                      OR (r.tipo = 17 AND NOT (t.tgconstraint <> 0 AND t.tgdeferrable AND t.tginitdeferred)))) THEN
       RAISE EXCEPTION 'obrig996_dep: o gatilho % em % existe divergente (desabilitado ou outra funcao/evento) - rode o _down_drop e reaplique a ida em horario calmo', r.nome, r.tab USING ERRCODE = 'P0001';
     END IF;
   END LOOP;
@@ -477,28 +484,43 @@ CREATE OR REPLACE FUNCTION public.fn_obrig_ganha_posicao()
  SET search_path TO 'public'
 AS $function$
 DECLARE
+  v_ids text;
   v_nov jsonb;
 BEGIN
-  -- o motor do kanban, a restauracao e as gravacoes do sistema ligam esta marca e so mudam a coluna: nao sao nenhum dos 4 eventos
-  IF coalesce(current_setting('app.kanban_sistema', true), '') <> '' THEN
+  IF TG_LEVEL = 'STATEMENT' THEN
+    -- MARCAR (gatilho de comando, na hora do UPDATE): anota os cards que tiveram um dos 4 eventos em que o card GANHA posicao no kanban ou TROCA de regra: ligar a Ordem de Criacao, sair do Reprovado
+    -- do Planejamento, desfazer o lancamento e trocar a origem entre card proprio e comprado. Nao julga nada aqui: quem julga e o gatilho adiado (abaixo), sobre o estado FINAL da transacao.
+    -- O motor do kanban, a restauracao e as gravacoes do sistema ligam a marca do kanban e so mudam a coluna: nao sao nenhum dos 4 eventos e nao anotam nada.
+    IF coalesce(current_setting('app.kanban_sistema', true), '') <> '' THEN
+      RETURN NULL;
+    END IF;
+    SELECT string_agg(n.id::text, ',')
+      INTO v_ids
+      FROM antigas a
+      JOIN novas n ON n.id = a.id
+     WHERE (a.ordem_criacao_enviada IS DISTINCT FROM n.ordem_criacao_enviada OR a.status_planejamento IS DISTINCT FROM n.status_planejamento
+            OR a.lancado IS DISTINCT FROM n.lancado OR a.origem IS DISTINCT FROM n.origem)
+       AND ((NOT coalesce(a.ordem_criacao_enviada, false) AND coalesce(n.ordem_criacao_enviada, false))
+            OR (public._kanban_norm(a.status_planejamento) = 'reprovado' AND public._kanban_norm(n.status_planejamento) IS DISTINCT FROM 'reprovado')
+            OR (coalesce(a.lancado, false) AND NOT coalesce(n.lancado, false))
+            OR ((coalesce(a.origem, 'interno') IN ('revenda', 'importado')) IS DISTINCT FROM (coalesce(n.origem, 'interno') IN ('revenda', 'importado'))));
+    IF v_ids IS NOT NULL THEN
+      PERFORM set_config('app.obrig_posicao', concat_ws(',', nullif(current_setting('app.obrig_posicao', true), ''), v_ids), true);
+    END IF;
     RETURN NULL;
   END IF;
-  -- os 4 eventos em que o card GANHA posicao no kanban ou TROCA de regra, vistos na linha antiga x nova do mesmo comando: ligar a Ordem de Criacao, sair do Reprovado do Planejamento,
-  -- desfazer o lancamento e trocar a origem entre card proprio e comprado. Vale para qualquer papel do banco (funcao DEFINER, cascata, gravacao direta): quem decide e a pessoa logada, que o conferente le.
-  -- A linha julgada e a ATUAL (depois dos gatilhos de linha) e entra como se o card chegasse na coluna em que esta (a partir da 1a coluna do fluxo); enviado_cad nao e julgado aqui (vai falso)
+  -- JULGAR (gatilho de restricao ADIADO, no fim da transacao, uma vez so): le o card como ele ficou no fim e o julga como se entrasse agora na coluna em que esta (a partir da 1a coluna do fluxo), so pelo teto.
+  -- Vale para qualquer papel do banco (funcao DEFINER, cascata, gravacao direta): quem decide e a pessoa logada, que o conferente le. O estado final pega o que uma funcao de varias instrucoes fez DEPOIS do
+  -- UPDATE (esvaziar uma secao exigida na mesma chamada). enviado_cad nao e julgado aqui (vai falso). A primeira linha adiada que dispara consome a marca; as outras saem na primeira instrucao.
+  v_ids := coalesce(current_setting('app.obrig_posicao', true), '');
+  IF v_ids = '' THEN
+    RETURN NULL;
+  END IF;
+  PERFORM set_config('app.obrig_posicao', '', true);
   SELECT jsonb_agg(jsonb_set(to_jsonb(m), '{enviado_cad}', 'false'::jsonb))
     INTO v_nov
     FROM public.modelos m
-   WHERE m.id IN (
-     SELECT n.id
-       FROM antigas a
-       JOIN novas n ON n.id = a.id
-      WHERE (a.ordem_criacao_enviada IS DISTINCT FROM n.ordem_criacao_enviada OR a.status_planejamento IS DISTINCT FROM n.status_planejamento
-             OR a.lancado IS DISTINCT FROM n.lancado OR a.origem IS DISTINCT FROM n.origem)
-        AND ((NOT coalesce(a.ordem_criacao_enviada, false) AND coalesce(n.ordem_criacao_enviada, false))
-             OR (public._kanban_norm(a.status_planejamento) = 'reprovado' AND public._kanban_norm(n.status_planejamento) IS DISTINCT FROM 'reprovado')
-             OR (coalesce(a.lancado, false) AND NOT coalesce(n.lancado, false))
-             OR ((coalesce(a.origem, 'interno') IN ('revenda', 'importado')) IS DISTINCT FROM (coalesce(n.origem, 'interno') IN ('revenda', 'importado')))));
+   WHERE m.id = ANY (string_to_array(v_ids, ',')::uuid[]);
   IF v_nov IS NOT NULL THEN
     PERFORM public._obrig_conferir_direto('modelos', '[]'::jsonb, v_nov);
   END IF;
@@ -555,7 +577,7 @@ REVOKE EXECUTE ON FUNCTION public.fn_obrig_trava_direta() FROM PUBLIC, anon, aut
 REVOKE EXECUTE ON FUNCTION public.fn_obrig_ganha_posicao() FROM PUBLIC, anon, authenticated;
 
 -- ======================================================================================================================================
--- 5) os 8 gatilhos AFTER STATEMENT (um por evento: a tabela de transicao pede isso). CREATE TRIGGER pega trava forte na tabela: tentativas curtas, nada muda se faltar
+-- 5) os 9 gatilhos: 8 AFTER STATEMENT (um por evento: a tabela de transicao pede isso) e o de POSICAO ADIADO (de restricao, por linha, no COMMIT). CREATE TRIGGER pega trava forte na tabela: tentativas curtas, nada muda se faltar
 -- ======================================================================================================================================
 DO $trg$
 DECLARE
@@ -574,18 +596,27 @@ BEGIN
       ('modelo_etiquetas', 'trg_zz_obrig_trava_direta_ins', 'INSERT', 4, NULL, 'novas', 'fn_obrig_trava_direta'),
       ('modelo_etiquetas', 'trg_zz_obrig_trava_direta_upd', 'UPDATE', 16, 'antigas', 'novas', 'fn_obrig_trava_direta'),
       ('modelo_etiquetas', 'trg_zz_obrig_trava_direta_del', 'DELETE', 8, 'antigas', NULL, 'fn_obrig_trava_direta'),
-      ('modelos', 'trg_zz_obrig_zz_posicao', 'UPDATE', 16, 'antigas', 'novas', 'fn_obrig_ganha_posicao')
+      ('modelos', 'trg_zz_obrig_zz_posicao', 'UPDATE', 16, 'antigas', 'novas', 'fn_obrig_ganha_posicao'),
+      ('modelos', 'trg_zz_obrig_zz_posicao_fim', 'UPDATE', 17, NULL, NULL, 'fn_obrig_ganha_posicao')
     ) AS x(tab, nome, ev, tipo, antigas, novas, fn) LOOP
     SELECT EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = ('public.' || r.tab)::regclass AND t.tgname = r.nome AND NOT t.tgisinternal)
       INTO v_existe;
     IF v_existe THEN
       CONTINUE;  -- a guarda de cima ja garantiu que o existente e o desta migration
     END IF;
+    IF r.tipo = 17 THEN
+      -- o gatilho de POSICAO adiado (R8): dispara no COMMIT, uma vez por linha em que uma das 4 colunas do evento mudou (o filtro e grosso; o evento exato e decidido pelo gatilho de comando, que anota o card)
+      v_sql := format('CREATE CONSTRAINT TRIGGER %I AFTER UPDATE ON public.%I DEFERRABLE INITIALLY DEFERRED FOR EACH ROW '
+                      || 'WHEN (OLD.ordem_criacao_enviada IS DISTINCT FROM NEW.ordem_criacao_enviada OR OLD.status_planejamento IS DISTINCT FROM NEW.status_planejamento '
+                      || 'OR OLD.lancado IS DISTINCT FROM NEW.lancado OR OLD.origem IS DISTINCT FROM NEW.origem) EXECUTE FUNCTION public.%I()',
+                      r.nome, r.tab, r.fn);
+    ELSE
     v_sql := format('CREATE TRIGGER %I AFTER %s ON public.%I %s FOR EACH STATEMENT EXECUTE FUNCTION public.%I()',
                     r.nome, r.ev, r.tab,
                     CASE WHEN r.antigas IS NOT NULL AND r.novas IS NOT NULL THEN 'REFERENCING OLD TABLE AS antigas NEW TABLE AS novas'
                          WHEN r.antigas IS NOT NULL THEN 'REFERENCING OLD TABLE AS antigas'
                          ELSE 'REFERENCING NEW TABLE AS novas' END, r.fn);
+    END IF;
     v_tent := 0;
     LOOP
       v_tent := v_tent + 1;
@@ -614,7 +645,7 @@ BEGIN
   FOR r IN SELECT x.sig, x.depois FROM (VALUES
       ('public._obrig_conferir_direto(text,jsonb,jsonb)', 'e7b081230342482fecac1462c218ac02'),
       ('public.fn_obrig_trava_direta()', 'da8d3d4ba0bc9201e28715b818fc95f9'),
-      ('public.fn_obrig_ganha_posicao()', '15c6db5c373d18476449c004032b8540'),
+      ('public.fn_obrig_ganha_posicao()', '0c31d74908f7ddae60e13fcb185afd4d'),
       ('public.criar_card_simulacao(uuid,uuid,text,uuid,uuid,uuid,jsonb,jsonb)', 'b2a61fa8860634ff59376ce78323a3c4')
     ) AS x(sig, depois) LOOP
     v := md5(pg_get_functiondef(to_regprocedure(r.sig)));
@@ -637,13 +668,16 @@ BEGIN
                    AND a.privilege_type = 'EXECUTE' AND a.grantee = 0) THEN
     RAISE EXCEPTION 'obrig996_pos: a ACL das 3 funcoes novas ficou errada' USING ERRCODE = 'P0001';
   END IF;
-  -- os 7 gatilhos da trava direta e o 1 da posicao: ligados, AFTER STATEMENT, com a funcao certa e as tabelas de transicao certas
+  -- os 7 gatilhos da trava direta, o 1 de marcacao e o 1 de julgamento da posicao: ligados, com a funcao certa, as tabelas de transicao certas e o de julgamento ADIADO
   IF (SELECT count(*) FROM pg_trigger t
         WHERE NOT t.tgisinternal AND t.tgenabled = 'O' AND t.tgfoid = 'public.fn_obrig_trava_direta()'::regprocedure AND t.tgname LIKE 'trg_zz_obrig_trava_direta%') <> 7
      OR (SELECT count(*) FROM pg_trigger t
           WHERE NOT t.tgisinternal AND t.tgenabled = 'O' AND t.tgfoid = 'public.fn_obrig_ganha_posicao()'::regprocedure AND t.tgname = 'trg_zz_obrig_zz_posicao'
-            AND t.tgrelid = 'public.modelos'::regclass AND t.tgtype = 16 AND t.tgoldtable = 'antigas' AND t.tgnewtable = 'novas') <> 1 THEN
-    RAISE EXCEPTION 'obrig996_pos: os 8 gatilhos nao ficaram como esperado' USING ERRCODE = 'P0001';
+            AND t.tgrelid = 'public.modelos'::regclass AND t.tgtype = 16 AND t.tgoldtable = 'antigas' AND t.tgnewtable = 'novas') <> 1
+     OR (SELECT count(*) FROM pg_trigger t
+          WHERE NOT t.tgisinternal AND t.tgenabled = 'O' AND t.tgfoid = 'public.fn_obrig_ganha_posicao()'::regprocedure AND t.tgname = 'trg_zz_obrig_zz_posicao_fim'
+            AND t.tgrelid = 'public.modelos'::regclass AND t.tgtype = 17 AND t.tgconstraint <> 0 AND t.tgdeferrable AND t.tginitdeferred AND t.tgoldtable IS NULL AND t.tgnewtable IS NULL) <> 1 THEN
+    RAISE EXCEPTION 'obrig996_pos: os 9 gatilhos nao ficaram como esperado' USING ERRCODE = 'P0001';
   END IF;
   -- as funcoes dos gatilhos nao tem copia da regra: so chamam o conferente
   IF (SELECT length(p.prosrc) - length(replace(p.prosrc, '_obrig_', '')) FROM pg_proc p WHERE p.oid = 'public.fn_obrig_trava_direta()'::regprocedure)

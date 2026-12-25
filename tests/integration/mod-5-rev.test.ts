@@ -516,7 +516,8 @@ describe.skipIf(!RODA)("mod T5 — rev sobe uma vez por transação (Parte 14)",
       const comWhen = g
         .filter((x) => x.cols.trim() === "" && / WHEN /.test(x.d))
         .map((x) => x.proname);
-      for (const f of comWhen) expect(fecho(f)).toEqual([]);
+      // (o gatilho de restrição `trg_zz_obrig_zz_posicao_fim` da R8 tem WHEN só nas 4 colunas do evento: o bump não as muda, então ele não dispara; e a função dele é a mesma `fn_obrig_ganha_posicao`, que só LÊ, provado acima)
+      for (const f of comWhen.filter((x) => !SO_LEEM.includes(x))) expect(fecho(f)).toEqual([]);
       // fn_modelo_ref_auto só calcula a posição quando v_relevante: INSERT, ordem/categoria/sub1/status mudou, ou ref_auto vazio.
       // O bump não muda coluna → só o caso "ref_auto vazio", decidido no 1º UPDATE do card na transação (com ou sem a T5): ou a
       // sigla existe e ref_auto é gravado ali (os UPDATEs seguintes saem cedo), ou não existe e nada é gravado em nenhum deles.

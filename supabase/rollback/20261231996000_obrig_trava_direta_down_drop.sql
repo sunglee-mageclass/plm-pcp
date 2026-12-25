@@ -1,5 +1,5 @@
--- Apaga o que a 996000 deixa depois do _down (OPCIONAL e em horario calmo): os 7 gatilhos trg_zz_obrig_trava_direta* (em modelos, produtos_acabados, produtos_importados e modelo_etiquetas) e as 2 funcoes
--- (fn_obrig_trava_direta e _obrig_conferir_direto). Recusa (P0001 obrig996_down_drop, NADA muda) se: (1) o _down nao foi rodado (alguma das 3 funcoes fora do texto neutro/anterior); (2) algum gatilho com esses nomes
+-- Apaga o que a 996000 deixa depois do _down (OPCIONAL e em horario calmo): os 7 gatilhos trg_zz_obrig_trava_direta* (em modelos, produtos_acabados, produtos_importados e modelo_etiquetas), os 2 de posicao (trg_zz_obrig_zz_posicao e trg_zz_obrig_zz_posicao_fim) e as 3 funcoes
+-- (fn_obrig_trava_direta, fn_obrig_ganha_posicao e _obrig_conferir_direto). Recusa (P0001 obrig996_down_drop, NADA muda) se: (1) o _down nao foi rodado (alguma das 3 funcoes fora do texto neutro/anterior); (2) algum gatilho com esses nomes
 -- aponta para outra funcao; (3) outra funcao do banco ainda citar o conferente ou a funcao do gatilho (as migrations seguintes: desfazer antes, LIFO). 2x = no-op. Nao apaga mais nada.
 -- TRAVA: DROP TRIGGER pega trava forte em cada tabela ate o COMMIT: lock_timeout 1500 ms e ate 3 tentativas por gatilho (55P03 = nada mudou, rode de novo em horario calmo). NAO toca auth/storage/realtime.
 -- Sair ANTES do _down_drop da 995700 (as colunas do marcador so saem sem consumidor), da 995000 e da 994000.
@@ -36,7 +36,7 @@ BEGIN
   -- (2) os gatilhos com estes nomes, se existem, tem de ser OS DESTA migration (outra funcao = coisa de outra mudanca: recusa, nada e apagado)
   IF EXISTS (SELECT 1 FROM pg_trigger t WHERE NOT t.tgisinternal AND t.tgname LIKE 'trg_zz_obrig_trava_direta%'
                AND t.tgfoid IS DISTINCT FROM to_regprocedure('public.fn_obrig_trava_direta()'))
-     OR EXISTS (SELECT 1 FROM pg_trigger t WHERE NOT t.tgisinternal AND t.tgname = 'trg_zz_obrig_zz_posicao'
+     OR EXISTS (SELECT 1 FROM pg_trigger t WHERE NOT t.tgisinternal AND t.tgname LIKE 'trg_zz_obrig_zz_posicao%'
                AND t.tgfoid IS DISTINCT FROM to_regprocedure('public.fn_obrig_ganha_posicao()')) THEN
     RAISE EXCEPTION 'obrig996_down_drop: gatilho trg_zz_obrig_trava_direta* ou trg_zz_obrig_zz_posicao aponta para outra funcao - outra mudanca por cima' USING ERRCODE = 'P0001';
   END IF;
@@ -51,7 +51,7 @@ BEGIN
 END
 $guarda$;
 
--- os 8 gatilhos (trava forte em cada tabela: tentativas curtas; nada muda se faltar)
+-- os 9 gatilhos (trava forte em cada tabela: tentativas curtas; nada muda se faltar)
 DO $drop$
 DECLARE
   r record;
@@ -62,7 +62,7 @@ BEGIN
       ('modelos', 'trg_zz_obrig_trava_direta'), ('modelos', 'trg_zz_obrig_trava_direta_ins'),
       ('produtos_acabados', 'trg_zz_obrig_trava_direta'), ('produtos_importados', 'trg_zz_obrig_trava_direta'),
       ('modelo_etiquetas', 'trg_zz_obrig_trava_direta_ins'), ('modelo_etiquetas', 'trg_zz_obrig_trava_direta_upd'), ('modelo_etiquetas', 'trg_zz_obrig_trava_direta_del'),
-      ('modelos', 'trg_zz_obrig_zz_posicao')
+      ('modelos', 'trg_zz_obrig_zz_posicao'), ('modelos', 'trg_zz_obrig_zz_posicao_fim')
     ) AS x(tab, nome) LOOP
     FOR i IN 1..3 LOOP
       BEGIN
@@ -89,7 +89,7 @@ DROP FUNCTION IF EXISTS public._obrig_conferir_direto(text, jsonb, jsonb);
 DO $pos$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname IN ('_obrig_conferir_direto', 'fn_obrig_trava_direta', 'fn_obrig_ganha_posicao'))
-     OR EXISTS (SELECT 1 FROM pg_trigger t WHERE NOT t.tgisinternal AND (t.tgname LIKE 'trg_zz_obrig_trava_direta%' OR t.tgname = 'trg_zz_obrig_zz_posicao')) THEN
+     OR EXISTS (SELECT 1 FROM pg_trigger t WHERE NOT t.tgisinternal AND (t.tgname LIKE 'trg_zz_obrig_trava_direta%' OR t.tgname LIKE 'trg_zz_obrig_zz_posicao%')) THEN
     RAISE EXCEPTION 'obrig996_down_drop: sobrou funcao ou gatilho da 996000' USING ERRCODE = 'P0001';
   END IF;
 END
