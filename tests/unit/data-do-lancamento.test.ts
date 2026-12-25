@@ -621,13 +621,15 @@ describe("ligação nas telas (fonte)", () => {
     expect(b).toContain("const trocaDestino = semana !== NONE || (otbOn && (colecaoId !== NONE || subcolecao !== NONE));");
     expect(b).toContain("const dataAcompanha = otbOn && trocaDestino && !aplicarData;"); // o MESMO valor liga o aviso da tela e a gravação por data
     expect(b).toContain("if (dataAcompanha) {");
-    expect(b.indexOf("lerCardsParaTroca(cliente, ids)")).toBeLessThan(b.indexOf("await gravarPlano({"));
-    expect(b).not.toContain('supabase.from("modelos").update(patch as any).in("id", ids)'); // o UPDATE único saiu: agora é um por grupo
-    // falha no meio dos grupos: a lista recarrega (`onSaved`) e a mensagem diz quantos cards já foram (texto final, `RecusaEsperadaError`); o `onError` de sempre não muda
-    expect(b).toContain("if (!(e instanceof GravacaoParcialError)) throw e;");
-    expect(b).toContain("throw new RecusaEsperadaError(`Só ${e.gravados} de ${e.total} card(s) foram atualizados;");
-    expect(b.slice(b.indexOf("if (!(e instanceof GravacaoParcialError)) throw e;"), b.indexOf("throw new RecusaEsperadaError(`Só"))).toContain("onSaved();");
-    expect(b).toContain('onError: (e: unknown) => toast.error(mensagemErro(e, "Erro ao atualizar cards")),');
+    // Deploy E, Task 10 parte I: os cards são lidos UMA vez (`lerLinhasMassa`, a data e a prévia dos obrigatórios usam a mesma leitura) ANTES da gravação, e a gravação é UMA chamada
+    // `editar_cards_em_massa` com um grupo por data (tudo ou nada): saíram o UPDATE por grupo, o `gravarPlano` e a "gravação parcial" (as funções seguem no helper, sem uso no diálogo)
+    expect(b.indexOf("await lerLinhasMassa(cliente, ids)")).toBeLessThan(b.indexOf('supabase.rpc("editar_cards_em_massa" as any'));
+    expect(b).toContain("planejarDatasEmMassa({");
+    expect(b).toContain("gruposParaServidor(plano, patch)");
+    expect(b).not.toContain('supabase.from("modelos").update(patch');
+    expect(b).not.toMatch(/gravarPlano|GravacaoParcialError/);
+    // o `onError` de sempre: o texto próprio do Editar em massa (40P01/57014) e, senão, `mensagemErro`
+    expect(b).toContain('toast.error(textoErroEditarEmMassa(e) ?? mensagemErro(e, "Erro ao atualizar cards"));');
     expect(b).toContain("dataAcompanha");
   });
   it("o helper é puro: não importa a legenda do Mural (`organizar.ts`: é ELA que importa o helper), só os tipos do Mural, nem o cliente do Supabase", () => {

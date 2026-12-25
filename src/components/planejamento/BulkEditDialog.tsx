@@ -1,8 +1,8 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
-import { mensagemErro } from "@/lib/erro-mensagem";
+import { mensagemErro, textoErroEditarEmMassa } from "@/lib/erro-mensagem";
 import { useLancamentoOpcoes } from "@/hooks/useLancamentoOpcoes";
 import { opcoesLancamento, nomeLancamento } from "@/lib/lancamentos-opcoes";
 import { conferirCategoriaAcessorioPedido, RecusaEsperadaError, textoBloqueioCategoriaLote, type ClienteLeitura } from "@/lib/categoria-card-produto";
@@ -11,20 +11,36 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { ArrowLeft } from "lucide-react";
+import { AlertTriangle, ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DateField } from "@/components/shared/DateField";
 import { aplicarDataLancamentoNoPatch, aplicarDataLancamentoRealNoPatch } from "@/lib/lancar";
+import { carregarColecoesParaData, planejarDatasEmMassa, type CardParaTroca, type ClienteDatas, type PlanoEmMassa } from "@/lib/data-do-lancamento";
+import { useActiveTenantId } from "@/hooks/useActiveTenantId";
+import { useObrigConfig } from "@/hooks/useObrigConfig";
+import { lerKanbanAutoConfig } from "@/lib/kanban-auto";
+import { faltasDoErro, rotulosDasFaltas, type TipoFaltas } from "@/lib/obrigatorios/erro";
+import { lerCondicoesMassa, lerConfigKanbanDaLoja, lerLinhasMassa, type ClienteMassa } from "@/lib/obrigatorios/ler-massa";
 import {
-  carregarColecoesParaData, gravarPlano, GravacaoParcialError, lerCardsParaTroca, planejarDatasEmMassa, type ClienteDatas, type PlanoEmMassa,
-} from "@/lib/data-do-lancamento";
+  LIMITE_CARDS_MASSA, TEXTO_LIMITE_MASSA, bloqueiosDaRecusa, cardsParaMassa, cfgPodeExigir, gruposParaServidor, ordemDoFluxo, ordenarBloqueios, patchDoCard,
+  previaMassa, tituloBloqueioMassa, type BloqueioMassa,
+} from "@/lib/obrigatorios/previa-massa";
 
 type Opt = { id: string; nome: string };
 const NONE = "__keep__"; // "não alterar"
 const TEXTO_DATA_ACOMPANHA = "Ao trocar a Coleção, a Subcoleção ou o Lançamento, a data de lançamento (planejada) de cada card passa a ser a data do lançamento dele no destino escolhido (quem já está nesse destino ou não tem lançamento não muda). Para escolher outra data, marque \"Aplicar data de lançamento (planejada)\".";
+
+/** A lista de cards que ficariam com campo obrigatório vazio (da prévia daqui ou da recusa do banco): vira o aviso do PRÓPRIO diálogo, não toast. `chave` = o estado do diálogo quando foi aplicado. */
+type BloqueioDaMassa = { tipo: TipoFaltas; itens: BloqueioMassa[]; total: number; chave: string };
+class BloqueioMassaError extends Error {
+  constructor(readonly bloqueio: BloqueioDaMassa) {
+    super("obrigatorios_faltando (editar em massa)");
+    this.name = "BloqueioMassaError";
+  }
+}
 
 export function BulkEditDialog({
   ids, otbOn, defaultColecaoId, colecoes, grupos, categorias, sub1, sub2, estilistas, linhas, meses, anos, statusOpts, onClose, onSaved,
@@ -39,6 +55,12 @@ export function BulkEditDialog({
   onClose: () => void; onSaved: () => void;
 }) {
   const { lista: lancamentos, pronto: lancPronto } = useLancamentoOpcoes(); // Lançamento configurável: grava o NÚMERO, mostra o NOME
+  // Campos obrigatórios (Deploy E, Task 10): a prévia só decide com a config PRONTA e sem erro (`pronto && !erro`); sem isso o diálogo manda direto e o banco decide.
+  const tenantId = useActiveTenantId();
+  const obrig = useObrigConfig(tenantId);
+  const [bloqueio, setBloqueio] = useState<BloqueioDaMassa | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const bloqueioRef = useRef<HTMLDivElement | null>(null);
   const [colecaoId, setColecaoId] = useState(NONE);
   const [subcolecao, setSubcolecao] = useState(NONE);
   const [grupo, setGrupo] = useState(NONE); // só cascata, não persiste
@@ -92,6 +114,13 @@ export function BulkEditDialog({
   });
   const subcolAutoWeek = useMemo(() => Object.fromEntries(subcolOpts.map((s) => [s.nome, s.autoWeek])), [subcolOpts]);
 
+  // O estado do diálogo como ele vai ser aplicado: a lista de bloqueios só vale para ESTE estado (mudou um campo, a lista antiga some).
+  const chaveAtual = JSON.stringify([colecaoId, subcolecao, categoria, s1, s2, estilista, linha, origem, semana, mes, ano, status, versao, aplicarData, dataLanc, aplicarDataReal, dataLancReal]);
+  const acimaDoLimite = ids.length > LIMITE_CARDS_MASSA;
+  const bloqueioVisivel = bloqueio && bloqueio.chave === chaveAtual ? bloqueio : null;
+  // a lista pode estar fora da janela de rolagem (o diálogo é alto): traz para a vista quando ela aparece
+  useEffect(() => { if (bloqueioVisivel) bloqueioRef.current?.scrollIntoView?.({ block: "nearest" }); }, [bloqueioVisivel]);
+
   const apply = useMutation({
     // Colab (spec 2026-08-03, Task 2 — adoção Plan. Produto): edição em MASSA fica FORA do
     // escopo do padrão colaborativo (rev-check/merge/banner). É uma ação explícita do usuário
@@ -138,30 +167,52 @@ export function BulkEditDialog({
         });
         if (bloqueados.length > 0) throw new RecusaEsperadaError(textoBloqueioCategoriaLote(bloqueados));
       }
+      // Teto por operação (ruling da Task 5): a RPC é tudo ou nada e o `statement_timeout` de 8 s do banco estoura perto de 650 a 900 cards. O botão já fica desabilitado; esta é a rede de segurança.
+      if (ids.length > LIMITE_CARDS_MASSA) throw new RecusaEsperadaError(TEXTO_LIMITE_MASSA);
+      const cliente = supabase as unknown as ClienteMassa;
+      // Prévia dos obrigatórios (Deploy E, Task 10): só com a config da loja PRONTA e sem erro e alguma coisa a exigir. A leitura dos cards e das condições falhando é ERRO (nada é gravado).
+      const previaAtiva = !!tenantId && obrig.pronto && !obrig.erro && cfgPodeExigir(obrig.cfg);
       // Task 21 (dono, 23/dez: "a data deve mudar sozinha"): trocar a Coleção, a Subcoleção ou o Lançamento troca a data de lançamento (planejada) DE CADA CARD pela data do
-      // lançamento dele no destino final (a mesma regra do Sheet e do Mural). Quem marcou "Aplicar data de lançamento (planejada)" escolheu a data: ela vale. Os cards
-      // são lidos antes (nada é gravado se a leitura falhar); um UPDATE por data (o caso comum é um só). Fora disso, o UPDATE único de sempre.
+      // lançamento dele no destino final (a mesma regra do Sheet e do Mural). Quem marcou "Aplicar data de lançamento (planejada)" escolheu a data: ela vale. Os cards são lidos uma
+      // vez só (a data e a prévia usam a mesma leitura; nada é gravado se ela falhar); um GRUPO por data na mesma chamada (o caso comum é um só).
+      const lidas = dataAcompanha || previaAtiva ? await lerLinhasMassa(cliente, ids) : [];
       let plano: PlanoEmMassa = { grupos: [{ ids }], acompanharam: 0, semDataNoDestino: 0 };
       if (dataAcompanha) {
-        const cliente = supabase as unknown as ClienteDatas;
-        const cards = await lerCardsParaTroca(cliente, ids);
+        const cards: CardParaTroca[] = lidas.map((l) => ({
+          id: l.id, colecao_id: (l.colecao_id ?? null) as string | null, subcolecao: (l.subcolecao ?? null) as string | null,
+          semana: (l.semana ?? null) as string | null, data_lancamento: (l.data_lancamento ?? null) as string | null,
+        }));
         const colecaoIds = cards.map((c) => (patch.colecao_id ?? c.colecao_id) as string | null).filter((x): x is string => !!x);
-        const colecaoPorId = await carregarColecoesParaData(cliente, colecaoIds);
+        const colecaoPorId = await carregarColecoesParaData(supabase as unknown as ClienteDatas, colecaoIds);
         plano = planejarDatasEmMassa({
           ids, cards, colecaoPorId,
           troca: { semana: patch.semana, colecao_id: patch.colecao_id, subcolecao: patch.subcolecao }, // `undefined` = o diálogo não troca aquele campo
         });
       }
+      const gruposRpc = gruposParaServidor(plano, patch);
+      if (previaAtiva) {
+        const [linhaKanban, condPorId] = await Promise.all([lerConfigKanbanDaLoja(cliente, tenantId), lerCondicoesMassa(cliente, ids)]);
+        const kanbanCfg = lerKanbanAutoConfig(linhaKanban);
+        const cards = cardsParaMassa({ linhas: lidas, condPorId, kanbanCfg, obrigCfg: obrig.cfg });
+        const bloqueados = previaMassa({ cards, patchPorCard: patchDoCard(gruposRpc), cfg: obrig.cfg, ordem: ordemDoFluxo(kanbanCfg) });
+        if (bloqueados.length > 0) throw new BloqueioMassaError({ tipo: "salvar", itens: ordenarBloqueios(bloqueados), total: bloqueados.length, chave: chaveAtual });
+      }
+      // UMA chamada, UMA transação: o banco confere os obrigatórios no estado FINAL de todos os grupos e desfaz tudo se algum card ficar vazio (a prévia acima só poupa a ida).
       try {
-        await gravarPlano({
-          plano, patch,
-          atualizar: (patch, grupoIds) => supabase.from("modelos").update(patch as any).in("id", grupoIds),
-        });
+        const { error } = await supabase.rpc("editar_cards_em_massa" as any, { _grupos: gruposRpc } as any);
+        if (error) throw error;
       } catch (e) {
-        if (!(e instanceof GravacaoParcialError)) throw e;
-        // as gravações anteriores ficaram: a lista é recarregada e o diálogo continua aberto (repetir é seguro: card que já está no lançamento novo não é tocado)
-        onSaved();
-        throw new RecusaEsperadaError(`Só ${e.gravados} de ${e.total} card(s) foram atualizados; o restante não foi (${mensagemErro(e.causa, "erro ao gravar")}). Confira a lista e aplique de novo nos que faltam.`);
+        const faltas = faltasDoErro(e); // só P0001 `obrigatorios_faltando[_mover]`: qualquer outro erro segue para o texto de sempre
+        if (!faltas) throw e;
+        const nomes = new Map(lidas.map((l) => [l.id, { nome: l.nome, ref: l.ref }] as const));
+        if (lidas.length === 0) {
+          // a recusa só traz os ids: lê o nome e a REF deles (falhando, a lista mostra "Card sem nome" em vez de perder o aviso)
+          try {
+            for (const l of await lerLinhasMassa(cliente, Object.keys(faltas.porCard), "id, nome, ref")) nomes.set(l.id, { nome: l.nome, ref: l.ref });
+          } catch { /* sem nomes: a lista segue com os campos */ }
+        }
+        const itens = bloqueiosDaRecusa(faltas, nomes);
+        throw new BloqueioMassaError({ tipo: faltas.tipo, itens, total: itens.length + faltas.aMais, chave: chaveAtual });
       }
       return { n: ids.length, acompanharam: plano.acompanharam, semDataNoDestino: plano.semDataNoDestino };
     },
@@ -172,7 +223,15 @@ export function BulkEditDialog({
       onSaved();
       onClose();
     },
-    onError: (e: unknown) => toast.error(mensagemErro(e, "Erro ao atualizar cards")),
+    onError: (e: unknown) => {
+      if (e instanceof BloqueioMassaError) {
+        // campo obrigatório vazio: a lista fica NO diálogo (não some como um toast) e a confirmação fecha para ela aparecer; nada foi gravado
+        setBloqueio(e.bloqueio);
+        setConfirmOpen(false);
+        return;
+      }
+      toast.error(textoErroEditarEmMassa(e) ?? mensagemErro(e, "Erro ao atualizar cards"));
+    },
   });
 
   // Campo destacado quando SAI de "Não alterar" (laudo jul/2026): 13 dropdowns idênticos não davam
@@ -203,13 +262,37 @@ export function BulkEditDialog({
     aplicarData ? (dataLanc ? "Data de lançamento (planejada)" : "Data de lançamento (planejada — limpar)") : "",
     aplicarDataReal ? (dataLancReal ? "Data de lançamento real" : "Data de lançamento real (limpar)") : "",
   ].filter(Boolean);
-  const [confirmOpen, setConfirmOpen] = useState(false);
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent fixedFooter mobileFull className="max-w-2xl">
         <DialogHeader><DialogTitle>Definir em massa · {ids.length} card(s)</DialogTitle></DialogHeader>
         <DialogBody className="space-y-3">
+          {acimaDoLimite && (
+            <p role="alert" data-testid="massa-limite" className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{TEXTO_LIMITE_MASSA} Você escolheu {ids.length}.</span>
+            </p>
+          )}
+          {bloqueioVisivel && (
+            <div
+              ref={bloqueioRef} role="alert" data-testid="massa-bloqueio"
+              className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100"
+            >
+              <p className="flex items-start gap-2 font-medium">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>{tituloBloqueioMassa(bloqueioVisivel.tipo, bloqueioVisivel.total)}</span>
+              </p>
+              <ul className="mt-2 max-h-48 list-disc space-y-1 overflow-y-auto pl-9 pr-1 text-xs">
+                {bloqueioVisivel.itens.map((it) => (
+                  <li key={it.id}><span className="font-medium">{it.nome}{it.ref ? ` (${it.ref})` : ""}</span> → {rotulosDasFaltas(it.faltam).join(", ")}</li>
+                ))}
+              </ul>
+              {bloqueioVisivel.total > bloqueioVisivel.itens.length && (
+                <p className="mt-1 pl-6 text-xs">… e mais {bloqueioVisivel.total - bloqueioVisivel.itens.length} card(s).</p>
+              )}
+            </div>
+          )}
           <p className="text-xs text-muted-foreground">Só os campos que você mudar de "Não alterar" são aplicados.{alterados.length > 0 && <> <b className="text-primary">{alterados.length} alterado{alterados.length > 1 ? "s" : ""}</b>.</>}</p>
           <div className="grid sm:grid-cols-2 gap-3">
             {otbOn && field("Coleção", colecaoId, (v) => { setColecaoId(v); setSubcolecao(NONE); }, colecoes)}
@@ -286,7 +369,7 @@ export function BulkEditDialog({
           </span>
           <Button variant="ghost" onClick={onClose}><ArrowLeft className="h-4 w-4 mr-1" />Voltar</Button>
           {/* Confirma antes de gravar em N cards — simétrico com o Excluir em massa (laudo). */}
-          <Button onClick={() => setConfirmOpen(true)} disabled={apply.isPending || alterados.length === 0}>
+          <Button onClick={() => setConfirmOpen(true)} disabled={apply.isPending || alterados.length === 0 || acimaDoLimite} title={acimaDoLimite ? TEXTO_LIMITE_MASSA : undefined}>
             {apply.isPending ? "Aplicando…" : "Aplicar…"}
           </Button>
         </DialogFooter>
@@ -302,7 +385,7 @@ export function BulkEditDialog({
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancelar</AlertDialogCancel>
-            <AlertDialogAction onClick={(e) => { e.preventDefault(); apply.mutate(); }}>Aplicar</AlertDialogAction>
+            <AlertDialogAction onClick={(e) => { e.preventDefault(); setBloqueio(null); apply.mutate(); }}>Aplicar</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

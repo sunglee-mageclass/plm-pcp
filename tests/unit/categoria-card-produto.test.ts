@@ -214,11 +214,12 @@ describe("fonte: a pré-checagem roda ANTES de qualquer gravação", () => {
   it("BulkEditDialog: confere ANTES do UPDATE em lote e mostra o erro por mensagemErro", () => {
     const src = ler("src/components/planejamento/BulkEditDialog.tsx");
     const pre = src.indexOf("await conferirCategoriaAcessorioPedido(");
-    const upd = src.indexOf('supabase.from("modelos").update(patch');
+    // Deploy E, Task 10 parte I: a gravação em lote virou a RPC `editar_cards_em_massa` (a conferência continua ANTES dela)
+    const upd = src.indexOf('supabase.rpc("editar_cards_em_massa" as any');
     expect(pre).toBeGreaterThan(0);
-    expect(pre).toBeLessThan(upd);
+    expect(upd).toBeGreaterThan(pre);
     expect(src.slice(pre, upd)).toContain("throw new RecusaEsperadaError(textoBloqueioCategoriaLote(bloqueados))");
-    expect(src).toContain('onError: (e: unknown) => toast.error(mensagemErro(e, "Erro ao atualizar cards"))');
+    expect(src).toContain('toast.error(textoErroEditarEmMassa(e) ?? mensagemErro(e, "Erro ao atualizar cards"))');
   });
 });
 

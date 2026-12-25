@@ -164,11 +164,23 @@ export const NOME_CARD_DESCONHECIDO = "Card sem nome";
 
 /** A recusa do banco (`faltasDoErro`) → a lista do diálogo, com o nome e a REF dos cards (os que a seleção conhece), em ordem de nome. Id que a seleção não conhece aparece como "Card sem nome". */
 export function bloqueiosDaRecusa(f: FaltasObrigatorios, nomes: ReadonlyMap<string, { nome: string | null; ref: string | null }>): BloqueioMassa[] {
-  const lista = Object.keys(f.porCard).map((id): BloqueioMassa => {
+  return ordenarBloqueios(Object.keys(f.porCard).map((id): BloqueioMassa => {
     const n = nomes.get(id);
     return { id, nome: n?.nome?.trim() ? n.nome : NOME_CARD_DESCONHECIDO, ref: n?.ref ?? null, faltam: f.porCard[id] };
-  });
-  return lista.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR") || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  }));
+}
+
+/** A lista na ordem em que a tela a mostra: por nome (pt-BR) e, no empate, pelo id. Devolve uma cópia. */
+export function ordenarBloqueios(lista: readonly BloqueioMassa[]): BloqueioMassa[] {
+  return [...lista].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR") || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
+
+/**
+ * A config da loja pode exigir alguma coisa? (algum campo liberado E alguma coluna escolhida, em qualquer fluxo). Sem isso nada é exigido e a tela nem lê os cards para a prévia.
+ * ⚠️ Só vale com a config PRONTA (`useObrigConfig`: `pronto && !erro`); carregando ou com erro `cfg` vem vazia e isto devolveria `false`, que NÃO é "a loja não exige".
+ */
+export function cfgPodeExigir(cfg: ObrigConfig): boolean {
+  return cfg.permitidos.length > 0 && (Object.keys(cfg.colunas.proprio).length > 0 || Object.keys(cfg.colunas.comprado).length > 0);
 }
 
 /** O título da lista. `mover` = a recusa do julgamento de POSIÇÃO que o banco faz no fim (troca de origem ou saída do Reprovado), que não é a do gravar. `total` já inclui os cards que o banco não listou. */

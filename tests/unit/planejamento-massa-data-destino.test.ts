@@ -2,7 +2,9 @@
 // Task 21 (rodada 3) — Definir em massa: a data de lançamento (planejada) segue o DESTINO inteiro, igual ao Sheet. Render REAL do `BulkEditDialog` (react-dom + happy-dom,
 // Radix do Dialog/AlertDialog/Checkbox de verdade; só o Select é trocado por botões) com o Supabase trocado por um servidor falso que registra o que o diálogo LÊ e o que ele GRAVA.
 // O que se prova: trocar SÓ a Subcoleção, SÓ a Coleção ou SÓ o Lançamento recalcula a data de cada card pelo destino final dele; card sem lançamento no destino não tem a
-// data mexida (o UPDATE dele nem leva a coluna); "Aplicar data de lançamento (planejada)" marcado vale sobre tudo (UPDATE único, nada é lido); o aviso e a falha parcial continuam.
+// data mexida (o grupo dele nem leva a coluna); "Aplicar data de lançamento (planejada)" marcado vale sobre tudo (grupo único, nada é lido); o aviso continua.
+// Deploy E, Task 10 parte I: a gravação virou UMA chamada `editar_cards_em_massa` (tudo ou nada, um GRUPO por data) — o falso registra cada grupo em `gravacoes` com o mesmo desenho de antes
+// (tabela, patch, ids); não há mais "gravação parcial". A prévia dos obrigatórios e a lista de bloqueios têm o arquivo `obrigatorios-massa-dialogo.test.ts`.
 // (O arquivo é `.test.ts`: o `vitest.config.ts` só inclui `tests/**/*.test.ts`; sem JSX, com `createElement`.)
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { createContext, createElement, useContext } from "react";
@@ -17,8 +19,11 @@ const h = vi.hoisted(() => ({
   subcolecoesDoDialogo: [] as unknown[],
   leituras: [] as string[],
   gravacoes: [] as { tabela: string; patch: Record<string, unknown>; ids: string[] }[],
-  falharNaGravacao: 0, // 0 = nunca; N = a N-ésima gravação devolve erro
+  chamadasRpc: [] as { nome: string; args: Record<string, unknown> }[],
+  erroRpc: null as unknown, // o erro que `editar_cards_em_massa` devolve (a chamada é tudo ou nada)
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
+  // campos obrigatórios: a config da loja que o diálogo lê (`useObrigConfig`); o padrão é "ainda não pronta" (a prévia não decide e o banco julga)
+  obrig: { cfg: { permitidos: [] as string[], colunas: { proprio: {}, comprado: {} }, exigeEnvio: true }, pronto: false, erro: false } as { cfg: any; pronto: boolean; erro: boolean },
 }));
 
 vi.mock("@/integrations/supabase/client", () => ({
@@ -29,18 +34,24 @@ vi.mock("@/integrations/supabase/client", () => ({
           h.leituras.push(`${tabela}:${coluna}:${valores.join(",")}`);
           return Promise.resolve({ data: h.dados[tabela] ?? [], error: null });
         },
-        // a lista de subcoleções que o próprio diálogo lê para o Select da Subcoleção
-        eq: () => ({ order: () => Promise.resolve({ data: h.subcolecoesDoDialogo, error: null }) }),
-      }),
-      update: (patch: Record<string, unknown>) => ({
-        in: (_coluna: string, ids: string[]) => {
-          h.gravacoes.push({ tabela, patch, ids });
-          return Promise.resolve({ error: h.falharNaGravacao && h.gravacoes.length === h.falharNaGravacao ? { code: "40001", message: "x" } : null });
-        },
+        eq: () => ({
+          // a lista de subcoleções que o próprio diálogo lê para o Select da Subcoleção
+          order: () => Promise.resolve({ data: h.subcolecoesDoDialogo, error: null }),
+          maybeSingle: () => Promise.resolve({ data: h.dados[tabela]?.[0] ?? null, error: null }),
+        }),
       }),
     }),
+    rpc: (nome: string, args: Record<string, any>) => {
+      h.chamadasRpc.push({ nome, args });
+      if (nome === "avaliar_condicoes_kanban") return Promise.resolve({ data: (h.dados as any).condicoes ?? {}, error: null });
+      // editar_cards_em_massa: cada grupo da chamada vira uma "gravação" (tudo ou nada: com erro, nenhuma)
+      if (!h.erroRpc) for (const g of args._grupos as { ids: string[]; patch: Record<string, unknown> }[]) h.gravacoes.push({ tabela: "modelos", patch: g.patch, ids: g.ids });
+      return Promise.resolve({ data: h.erroRpc ? null : 0, error: h.erroRpc });
+    },
   },
 }));
+vi.mock("@/hooks/useActiveTenantId", () => ({ useActiveTenantId: () => "loja-1" }));
+vi.mock("@/hooks/useObrigConfig", () => ({ useObrigConfig: () => h.obrig }));
 vi.mock("@/hooks/useLancamentoOpcoes", () => ({
   useLancamentoOpcoes: () => ({
     lista: [{ id: "l1", numero: 1, nome: "Lan 1" }, { id: "l2", numero: 2, nome: "Lan 2" }, { id: "l3", numero: 3, nome: "Lan 3" }],
@@ -115,7 +126,8 @@ async function aplicar() {
 const textoDaTela = () => document.body.textContent ?? "";
 
 beforeEach(() => {
-  h.dados = {}; h.leituras = []; h.gravacoes = []; h.falharNaGravacao = 0; h.subcolecoesDoDialogo = SUBS_DO_DIALOGO;
+  h.dados = {}; h.leituras = []; h.gravacoes = []; h.chamadasRpc = []; h.erroRpc = null; h.subcolecoesDoDialogo = SUBS_DO_DIALOGO;
+  h.obrig = { cfg: { permitidos: [], colunas: { proprio: {}, comprado: {} }, exigeEnvio: true }, pronto: false, erro: false };
   Object.values(h.toast).forEach((f) => f.mockClear());
   aoSalvar = vi.fn(); aoFechar = vi.fn();
 });
@@ -199,16 +211,20 @@ describe("BulkEditDialog — a data planejada segue o destino inteiro (igual ao 
     expect(h.toast.info).not.toHaveBeenCalled();
   });
 
-  it("falha na gravação do 2º grupo: diz quantos cards já foram, recarrega a lista e mantém o diálogo aberto", async () => {
-    h.falharNaGravacao = 2;
+  it("a gravação é UMA chamada com todos os grupos (um por data); se o banco recusa, nada foi gravado, a lista NÃO recarrega e o diálogo fica aberto", async () => {
+    h.erroRpc = { code: "40P01", message: "deadlock detected" };
     await abrir([cartao("a", { semana: "1" }), cartao("c", { semana: null })]);
     await escolher("Subcoleção", "B");
     await aplicar();
-    expect(h.gravacoes).toHaveLength(2);
-    expect(aoSalvar).toHaveBeenCalledTimes(1); // a lista recarrega: o 1º grupo já foi gravado
+    const chamadas = h.chamadasRpc.filter((c) => c.nome === "editar_cards_em_massa");
+    expect(chamadas).toHaveLength(1);
+    expect((chamadas[0].args._grupos as unknown[]).length).toBe(2); // o grupo de `c` (sem data) e o de `a` (com a data de B)
+    expect(h.gravacoes).toEqual([]); // tudo ou nada
+    expect(aoSalvar).not.toHaveBeenCalled(); // nada mudou: sem "gravação parcial"
     expect(aoFechar).not.toHaveBeenCalled();
     expect(h.toast.success).not.toHaveBeenCalled();
-    expect(String(h.toast.error.mock.calls[0]?.[0])).toMatch(/^Só 1 de 2 card\(s\) foram atualizados; o restante não foi \(/);
+    // o deadlock (40P01) tem texto próprio do Editar em massa (o geral fala em "salvar este produto")
+    expect(h.toast.error).toHaveBeenCalledWith("Outra pessoa estava alterando os mesmos cards. Tente de novo.");
   });
 
   it("sem Coleção, Subcoleção nem Lançamento trocados, o diálogo não lê card nenhum e grava o UPDATE único de sempre", async () => {
