@@ -490,7 +490,7 @@ const PLANEJAMENTO: SecaoConteudoManual[] = [
           "Grade de um card Lacrado: reabra o Lacrado.",
           "Fornecedor do produto interno: preencha no cadastro do Tecido.",
           "Subcategoria 2 em categoria que não usa: veja o aviso da própria Config da Loja.",
-          "Se a regra atrapalha a loja inteira, quem administra o sistema pode tirar campos da lista dela, e a exigência some na hora.",
+          "Se a regra atrapalha a loja inteira, quem administra o sistema pode tirar campos da lista dela: no banco a exigência some na hora; nas telas que já estavam abertas, só depois de recarregar a página.",
         ] },
       ] },
     ],
@@ -745,6 +745,7 @@ const PRODUTO_ACABADO: SecaoConteudoManual[] = [
       p("O Produto Acabado (Revenda) é onde você planeja produtos que compra PRONTOS de um fornecedor para revender — você não fabrica. O planejamento é por coleção e subcoleção, num canvas de cards, igual ao Plan. Tecido."),
       p("Quando aparece: é um módulo opcional — a tela só existe quando a loja tem os módulos Produto Acabado E OTB ligados. Com qualquer um desligado, o Produto Acabado não aparece no menu."),
       p("No fio do processo: cada produto de revenda ganha um card espelho no Planejamento, então ele também aparece no quadro de produtos e segue o fluxo de cores, grade e lançamento. A compra vira uma Ordem de Compra de Produto Acabado; ao receber, o produto entra no CQ/Direcionamento como qualquer outro."),
+      p("Campos obrigatórios: a sua loja pode exigir que certos campos do produto estejam preenchidos a partir de uma coluna do quadro. Se faltar algum, o Salvar avisa qual é e o que fazer. A explicação completa está na seção “Campos obrigatórios” do Manual do Planejamento."),
     ],
   },
   {
@@ -854,6 +855,7 @@ const PRODUTO_IMPORTADO: SecaoConteudoManual[] = [
       p("O Produto Importado é onde você planeja produtos que compra do exterior — como a revenda, mas com cotação de moeda e etapas de pagamento (mercadoria, frete, impostos). O planejamento é por coleção e subcoleção, num canvas de cards."),
       p("Quando aparece: é um módulo opcional — a tela só existe quando a loja tem o módulo Produto Importado ligado. Desligado, o Produto Importado não aparece no menu."),
       p("No fio do processo: como na revenda, cada produto importado tem um card espelho no Planejamento e segue o mesmo fluxo; a diferença é o cálculo do custo em reais, que passa pela cotação e pelas etapas de pagamento (daí saem as parcelas a pagar)."),
+      p("Campos obrigatórios: a sua loja pode exigir que certos campos do produto estejam preenchidos a partir de uma coluna do quadro. Se faltar algum, o Salvar avisa qual é e o que fazer. A explicação completa está na seção “Campos obrigatórios” do Manual do Planejamento."),
     ],
   },
   {
@@ -955,6 +957,7 @@ const DESENVOLVIMENTO: SecaoConteudoManual[] = [
     intro: [
       p("O Desenvolvimento é o quadro (kanban) dos produtos: um card por produto, em colunas que representam a etapa de cada um. É onde você ACOMPANHA o andamento e move os produtos pelas fases."),
       p("No fio do processo: o card nasce no Planejamento; o Desenvolvimento é a visão de quadro do mesmo produto. Clicar num card abre o MESMO editor do Planejamento (a ficha completa). Ou seja: o quadro mostra ONDE cada produto está; a edição é a mesma do Planejamento, só aberta a partir daqui."),
+      p("Campos obrigatórios: a sua loja pode exigir que certos campos do card estejam preenchidos para ele avançar de coluna, e o quadro avisa qual falta quando você tenta mover. A explicação completa está na seção “Campos obrigatórios” do Manual do Planejamento."),
     ],
   },
   {
