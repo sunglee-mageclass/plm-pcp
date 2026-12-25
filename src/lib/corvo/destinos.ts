@@ -26,7 +26,7 @@
  *     para fixar numa manual). Voltar para uma coluna até o limite e o Reprovado são livres (D9): nunca têm `obrigFaltando`.
  *   • [I-1] o corvo nunca oferece um destino que não leva a lugar nenhum: ação `nada` NUNCA vira destino; `bloquear_obrigatorio` numa coluna que ELA MESMA está até o
  *     limite (`moverDiretoPermitido().ok`) veio do "soltar" cortado pelo teto, não do destino — também sai (o destino de verdade, além do teto, já aparece bloqueado).
- *   • `obrigNoLimite` (R4(b)) = os campos que seguram o card ONDE ELE ESTÁ (`limiteDoModelo().faltam`), só com o card parado na coluna do limite ou depois dela.
+ *   • `obrigNoLimite` (R4(b)) = os campos que seguram o card ONDE ELE ESTÁ (`limiteDoModelo().faltam`), só com o card parado na coluna do limite ou depois dela — e nunca com o card EM Reprovado (a saída dele é livre).
  *   • [RF-2] `bloquear_ja_cumprida` SAI de AMBOS os grupos: o quadro não aceitaria o arraste (estendido de `seguir`
  *     aos dois grupos, aceito pelo coordenador; hoje, com a `entrada` fora de `manuais`, só `seguir` é alcançado na prática).
  *   • [RF-1] `soltar` FICA em `seguir` (com `faltando: []`): card fixado em coluna manual solta de volta para a posição derivada.
@@ -164,10 +164,13 @@ export function destinosDoCorvo(o: {
   if (seguir.length > 0) seguir[0].estrela = true;
   const manuais = avaliadas.filter((x) => x.manual).map((x) => x.d);
 
-  // R4(b): os campos que seguram o card ONDE ELE ESTÁ — só com o card parado na coluna do limite ou depois dela (antes dela, o que falta é caminho, não trava)
+  // R4(b): os campos que seguram o card ONDE ELE ESTÁ — só com o card parado na coluna do limite ou depois dela (antes dela, o que falta é caminho, não trava).
+  // Card EM Reprovado: nunca. A saída dele é livre até o limite (D9, I-A) e `limiteDoModelo` o conta como a 1ª coluna; o índice real do Reprovado no fluxo cairia "depois do limite"
+  // na comparação abaixo e o corvo avisaria "Para sair desta etapa" de um campo que não o segura.
   const lim = limiteDoModelo(modelo, cfg, obrig, cond);
   let obrigNoLimite: string[] = [];
-  if (lim.limite !== null && lim.faltam.length > 0) {
+  const emReprovado = atual !== null && normKey(atual) === "reprovado";
+  if (!emReprovado && lim.limite !== null && lim.faltam.length > 0) {
     const iAtual = atual !== null ? fluxo.indexOf(normKey(atual)) : -1;
     const iLimite = fluxo.indexOf(normKey(lim.limite));
     if (iAtual >= 0 && iLimite >= 0 && iAtual >= iLimite) obrigNoLimite = [...lim.faltam];

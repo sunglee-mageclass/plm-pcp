@@ -674,6 +674,43 @@ describe("CorvoJanela — escolher o destino (D9) quando a lista é DADA (Fase 2
     expect(doc().textContent).not.toMatch(/falta 0|faltam 0/);
   });
 
+  it("Task 10C (revisão, menor 1): conferindo ou com erro, a escolha de coluna NÃO diz 'pronto' em linha nenhuma e mostra o mesmo aviso da lista; o 'falta N' do que já se sabe segue", async () => {
+    // o desenho da prova: d e e são manuais (total 0 com a config vazia) e c ainda mostra o que se sabe
+    const lista = () => destinos([dest("c", { faltando: ["x"] })], [dest("d", { acao: "fixar" }), dest("e", { acao: "fixar" })]);
+    for (const [conferencia, texto] of [["conferindo", TEXTO_CONFERINDO], ["falhou", TEXTO_NAO_CONSEGUI_CONFERIR]] as const) {
+      await emPasso2({ fala: fala({ precisaEscolher: true, conferencia }), destinos: lista() });
+      const j = doc().querySelector('[data-testid="corvo-janela"]')!;
+      expect(j.getAttribute("data-passo"), conferencia).toBe("escolher");
+      const linhas = Array.from(j.querySelectorAll('[data-testid="corvo-destino"]'));
+      expect(linhas.map((l) => l.getAttribute("data-key")), conferencia).toEqual(["c", "d", "e"]);
+      expect(j.textContent, conferencia).not.toContain("pronto");
+      expect(linhas[0].textContent, conferencia).toContain("falta 1");
+      expect(j.querySelector('[data-testid="corvo-conferencia"]')!.textContent, conferencia).toBe(texto);
+      expect(j.textContent, conferencia).not.toMatch(/falta 0|faltam 0/);
+      // escolher continua possível (a janela só deixa de afirmar o que não sabe)
+      expect(linhas).toHaveLength(3);
+      await act(async () => root!.unmount()); el!.remove(); root = null; document.body.textContent = "";
+    }
+    // conferência completa (ok, ausente ou "parcial": só a Explosão sem acesso): o "pronto" volta e a escolha não ganha aviso
+    for (const conferencia of ["ok", undefined] as const) {
+      await emPasso2({ fala: fala({ precisaEscolher: true, conferencia }), destinos: lista() });
+      const j = doc().querySelector('[data-testid="corvo-janela"]')!;
+      expect(j.querySelectorAll('[data-testid="corvo-destino"]')[1].textContent, String(conferencia)).toContain("pronto");
+      expect(j.querySelector('[data-testid="corvo-conferencia"]'), String(conferencia)).toBeNull();
+      await act(async () => root!.unmount()); el!.remove(); root = null; document.body.textContent = "";
+    }
+  });
+
+  it("Task 10C (revisão, menor 1): 'trocar destino' (a escolha aberta a partir da lista) também fica sem 'pronto' enquanto o corvo está conferindo", async () => {
+    const f = fala({ contador: 1, blocos: [bloco("destino", [item("a")])], conferencia: "conferindo" });
+    await emPasso2({ fala: f, destinos: destinos([dest("a", { estrela: true, acao: "soltar" }), dest("b", { acao: "soltar" })]), destinoEscolhido: "a" });
+    await clicar(botao(TEXTO_TROCAR_DESTINO)!);
+    const j = doc().querySelector('[data-testid="corvo-janela"]')!;
+    expect(j.getAttribute("data-passo")).toBe("escolher");
+    expect(j.textContent).not.toContain("pronto");
+    expect(j.querySelector('[data-testid="corvo-conferencia"]')!.textContent).toBe(TEXTO_CONFERINDO);
+  });
+
   it("sem 'Mover à mão' quando `manuais` está vazio e sem 'Seguir para' quando `seguir` está vazio (lista dada, não suposta)", async () => {
     await emPasso2({ fala: fala({ precisaEscolher: true }), destinos: destinos([dest("a"), dest("b")], []) });
     expect(doc().textContent).toContain(TEXTO_SEGUIR_PARA);

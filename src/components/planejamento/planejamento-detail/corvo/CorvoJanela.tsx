@@ -79,7 +79,12 @@ function avisoDaConferencia(c: NonNullable<FalaCorvo["conferencia"]>): string | 
 
 const rotuloFalta = (n: number) => (n === 1 ? "falta 1" : `faltam ${n}`);
 
-function Destino({ d, atual, onEscolher }: { d: DestinoCorvo; atual: boolean; onEscolher: () => void }) {
+/**
+ * `semPronto` = o corvo ainda não sabe (a conferência está `conferindo` ou `falhou`: a config dos obrigatórios carrega ou deu erro, e a lista foi montada com a config vazia):
+ * "pronto" seria um palpite, então a linha não diz "pronto" (o "falta N" é só o que já se sabe e segue).
+ */
+function Destino({ d, atual, onEscolher, semPronto }: { d: DestinoCorvo; atual: boolean; onEscolher: () => void; semPronto: boolean }) {
+  const total = totalDoDestino(d);
   return (
     <li>
       <button
@@ -102,8 +107,8 @@ function Destino({ d, atual, onEscolher }: { d: DestinoCorvo; atual: boolean; on
           )}
           <span className="truncate">{d.label}</span>
         </span>
-        {/* o que o quadro já aceita (nada falta: nem requisito, nem campo obrigatório) é "pronto" — nunca "falta 0"; destino além do teto conta o campo obrigatório */}
-        <small className="shrink-0 text-xs text-muted-foreground">{totalDoDestino(d) > 0 ? rotuloFalta(totalDoDestino(d)) : "pronto"}</small>
+        {/* o que o quadro já aceita (nada falta: nem requisito, nem campo obrigatório) é "pronto" — nunca "falta 0"; destino além do teto conta o campo obrigatório; sem saber (`semPronto`), nem "pronto" */}
+        {(total > 0 || !semPronto) && <small className="shrink-0 text-xs text-muted-foreground">{total > 0 ? rotuloFalta(total) : "pronto"}</small>}
       </button>
     </li>
   );
@@ -217,6 +222,8 @@ function Conteudo({ p }: { p: Omit<CorvoJanelaProps, "aberta"> }) {
   // Quando o corvo ainda não sabe tudo (conferindo, deu erro, ou a pessoa não vê o Desenvolvimento) a lista vazia NÃO quer dizer "nada pendente": diz o porquê.
   const aviso = avisoDaConferencia(fala.conferencia ?? "ok");
   const semNada = fala.blocos.length === 0 && !fala.pronto && aviso === null;
+  // a escolha de coluna também depende de a conferência estar completa: conferindo ou com erro, nenhuma linha diz "pronto" e o mesmo aviso da lista aparece
+  const semSaber = fala.conferencia === "conferindo" || fala.conferencia === "falhou";
   let titulo: string;
   let apoio: string;
   if (visao === "pergunta") { titulo = TEXTO_PERGUNTA; apoio = TEXTO_PERGUNTA_SUB; }
@@ -244,11 +251,12 @@ function Conteudo({ p }: { p: Omit<CorvoJanelaProps, "aberta"> }) {
 
       {visao === "escolher" && (
         <DialogBody className={CORPO}>
+          {semSaber && aviso !== null && <p role="status" data-testid="corvo-conferencia" className="text-sm text-muted-foreground">{aviso}</p>}
           {seguir.length > 0 && (
             <div className="grid gap-1.5">
               <p className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">{TEXTO_SEGUIR_PARA}</p>
               <ul className="grid gap-1.5">
-                {seguir.map((d) => <Destino key={d.key} d={d} atual={destinoEscolhido === d.key} onEscolher={() => escolher(d.key)} />)}
+                {seguir.map((d) => <Destino key={d.key} d={d} atual={destinoEscolhido === d.key} onEscolher={() => escolher(d.key)} semPronto={semSaber} />)}
               </ul>
             </div>
           )}
@@ -256,7 +264,7 @@ function Conteudo({ p }: { p: Omit<CorvoJanelaProps, "aberta"> }) {
             <div className="grid gap-1.5">
               <p className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">{TEXTO_MOVER_A_MAO}</p>
               <ul className="grid gap-1.5">
-                {manuais.map((d) => <Destino key={d.key} d={d} atual={destinoEscolhido === d.key} onEscolher={() => escolher(d.key)} />)}
+                {manuais.map((d) => <Destino key={d.key} d={d} atual={destinoEscolhido === d.key} onEscolher={() => escolher(d.key)} semPronto={semSaber} />)}
               </ul>
             </div>
           )}

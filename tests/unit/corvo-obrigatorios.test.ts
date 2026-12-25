@@ -7,7 +7,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { destinosDoCorvo } from "@/lib/corvo/destinos";
+import { destinosDoCorvo, totalDoDestino } from "@/lib/corvo/destinos";
 import { PREFIXO_OBRIGATORIO, SUBTITULO_DESTINO_COM_OBRIGATORIO, TITULO_SAIR_DA_ETAPA, falaDoCorvo, fraseItem, type EstadoCorvo, type ItemFala } from "@/lib/corvo/fala";
 import { chavesQuemPode, conferenciaDoCorvo, montarEstadoCorvo, type EntradaEstadoCorvo } from "@/components/planejamento/planejamento-detail/corvo/useCorvo";
 import { ALVO_DA_CONDICAO } from "@/lib/corvo/alvos";
@@ -218,6 +218,27 @@ describe("corvo × obrigatórios — destinosDoCorvo", () => {
     expect(destinos(cfg, "c", ob, NCM_OK).obrigNoLimite).toEqual([]);
     expect(destinos(cfg, "c", undefined, NCM_VAZIO).obrigNoLimite).toEqual([]);
     expect(destinos(cfg, "c", lerObrigConfig(null, null), NCM_VAZIO).obrigNoLimite).toEqual([]);
+  });
+
+  it("em_reprovado_sem_para_sair (revisão 10C, menor 2): card EM Reprovado nunca tem obrigNoLimite, nem quando a loja restringe o destino a ponto de nada sobrar (o campo não o segura: a saída é livre até o limite)", () => {
+    const fl = ["a", "b", "c", "d", "reprovado", "e"];
+    const cfg = kanban(fl, { a: ["x"], b: ["x"], c: ["x"], e: ["x"] }); // d e reprovado são manuais; a, b, c e e, automáticas
+    const ob = obrig({ [NCM]: "c" });
+    const emR = (transicoes?: Record<string, string[]>) => destinosDoCorvo({ modelo: card("reprovado"), cfg, cond: NCM_VAZIO, statusEfetivo: "reprovado", transicoes, obrig: ob });
+    // a prova da revisão: `reprovado → b` (ou `a, b`) deixa o "soltar" pousar em c, que a lista não permite → nenhum destino; antes da correção sobrava `obrigNoLimite = [ncm]`
+    for (const t of [{ reprovado: ["b"] }, { reprovado: ["a", "b"] }]) {
+      const d = emR(t);
+      expect(chaves(d), JSON.stringify(t)).toEqual({ seguir: [], manuais: [] });
+      expect(d.obrigNoLimite, JSON.stringify(t)).toEqual([]);
+    }
+    // sem restrição (sobram destinos) e com o campo preenchido: também vazio
+    expect(emR().obrigNoLimite).toEqual([]);
+    expect(destinosDoCorvo({ modelo: card("reprovado"), cfg, cond: NCM_OK, statusEfetivo: "reprovado", obrig: ob }).obrigNoLimite).toEqual([]);
+    // controle: o mesmo fluxo e a mesma config, com o card em `d` (depois do teto, FORA do Reprovado), seguem com o campo
+    expect(destinos(cfg, "d", ob, NCM_VAZIO).obrigNoLimite).toEqual([NCM]);
+    expect(destinos(cfg, "c", ob, NCM_VAZIO).obrigNoLimite).toEqual([NCM]);
+    // a grafia do status não muda nada (a chave é normalizada)
+    expect(destinosDoCorvo({ modelo: card("Reprovado"), cfg, cond: NCM_VAZIO, statusEfetivo: "Reprovado", transicoes: { Reprovado: ["b"] }, obrig: ob }).obrigNoLimite).toEqual([]);
   });
 });
 
@@ -462,6 +483,23 @@ describe("corvo × obrigatórios — montarEstadoCorvo (os itens)", () => {
     expect(falaDoCorvo(semObrig).blocos).toEqual([]);
   });
 
+  it("em_reprovado_sem_para_sair (pela FALA): o card EM Reprovado com `reprovado → b` não ganha o bloco 'Para sair desta etapa' nem o balão 'Falta 1 para sair…'; o card no teto, sim", () => {
+    const fl = ["a", "b", "c", "d", "reprovado", "e"];
+    const cfg = kanban(fl, { a: ["x"], b: ["x"], c: ["x"], e: ["x"] });
+    const ob = obrig({ [NCM]: "c" });
+    const emR = montarEstadoCorvo(entrada(kanbanDe(cfg, "reprovado", NCM_VAZIO, ob, { transicoes: { reprovado: ["b"] } })));
+    expect(emR.destinos!.obrigNoLimite).toEqual([]);
+    expect(emR.sairDaEtapa ?? []).toEqual([]);
+    const f = falaDoCorvo(emR);
+    expect(f.blocos.map((b) => b.id)).not.toContain("sair");
+    expect(f.balao ?? "").not.toMatch(/sair desta etapa/);
+    expect(f.contador).toBe(0);
+    // controle: em c (o teto) o bloco existe
+    const emC2 = montarEstadoCorvo(entrada(kanbanDe(cfg, "c", NCM_VAZIO, ob, { transicoes: { c: ["b"] } })));
+    expect(emC2.destinos!.obrigNoLimite).toEqual([NCM]);
+    expect(falaDoCorvo(emC2).blocos.map((b) => b.id)).toContain("sair");
+  });
+
   it("chave desligada: a mesma lista (o corvo lê o limite do mover direto)", () => {
     const k = kanbanDe(fluxoAE([], { kanban_automatico: false }), "c", NCM_VAZIO, obrig({ [NCM]: "c" }));
     const e = montarEstadoCorvo(entrada(k, { destinoLembrado: "d" })); // d e e além do teto: com 2 em `seguir` o corvo pergunta primeiro, então o destino vem escolhido
@@ -521,6 +559,25 @@ describe("corvo × obrigatórios — a conferência e a Explosão", () => {
     const e = montarEstadoCorvo(entrada(kanbanDe(fluxoAE(), "c", NCM_VAZIO, obrig({ [NCM]: "c" }), { obrigPronto: false })));
     expect(e.destinos!.seguir.every((x) => x.obrigFaltando.length === 0)).toBe(true);
     expect(e.destinos!.obrigNoLimite).toEqual([]);
+  });
+
+  it("escolha_de_coluna_sem_saber (revisão 10C, menor 1): com a config carregando ou com erro, d e e (manuais) saem com total 0 (a janela é quem não pode dizer 'pronto'); com a config pronta, 'falta 1' — e a conferência avisa nos 2 casos", () => {
+    const cfg = fluxoAE(["d", "e"]); // d e e manuais; NCM exigido em c; card em c
+    const ob = obrig({ [NCM]: "c" });
+    const totais = (extra: Partial<EntradaEstadoCorvo["kanban"]>) => {
+      const e = montarEstadoCorvo(entrada(kanbanDe(cfg, "c", NCM_VAZIO, ob, extra)));
+      const f = falaDoCorvo(e);
+      return { conferencia: e.conferencia, precisaEscolher: f.precisaEscolher, totais: [...e.destinos!.seguir, ...e.destinos!.manuais].map((x) => [x.key, totalDoDestino(x)]) };
+    };
+    const pronta = totais({});
+    expect(pronta.conferencia ?? "ok").toBe("ok");
+    expect(pronta.totais).toEqual([["d", 1], ["e", 1]]);
+    for (const [extra, esperado] of [[{ obrigPronto: false }, "conferindo"], [{ obrigErro: true }, "falhou"]] as const) {
+      const r = totais(extra);
+      expect(r.conferencia).toBe(esperado);
+      expect(r.precisaEscolher).toBe(true);
+      expect(r.totais).toEqual([["d", 0], ["e", 0]]);
+    }
   });
 
   it("explosao_obrigatorio_clicavel: a pendência do envio com `obrigKey` vira item 'Preencher: …' com alvo de campo, e a mesma chave não se repete", () => {
@@ -588,7 +645,7 @@ function chamadasProibidas(texto: string): string[] {
   for (const linha of semBloco.split("\n")) {
     if (/^\s*\*/.test(linha) || /^\s*import\b/.test(linha)) continue;
     const codigo = linha.replace(/\/\/.*$/, "");
-    for (const m of codigo.matchAll(/\b(limiteObrig|veredito|exigidosNaPosicao|destinoDrop|derivarModelo|statusParaGate)\s*\(/g)) achados.push(m[1]);
+    for (const m of codigo.matchAll(/\b(limiteObrig|veredito|exigidosNaPosicao|destinoDrop|derivarModelo|statusParaGate|destinoOk|caparDerivacao|derivarComObrig|posicaoParaObrig|colunasEfetivas)\s*\(/g)) achados.push(m[1]);
   }
   return achados;
 }
@@ -610,8 +667,12 @@ describe("corvo × obrigatórios — corvo_sem_conta_propria (anti-drift de font
     expect(chamadasProibidas("const d = destinoDrop(x);\n")).toEqual(["destinoDrop"]);
     expect(chamadasProibidas("const l = limiteObrig (a);\n")).toEqual(["limiteObrig"]);
     expect(chamadasProibidas("const d = destinoDropComObrig(a); const m = moverDiretoPermitido(b); const l = limiteDoModelo(c);\n")).toEqual([]);
+    // as que recomputam a posição/limite/teto do quadro (`saida.ts`/`saida-kanban.ts`/`regra.ts`) também são conta própria
+    expect(chamadasProibidas("const a = destinoOk(f, l, p); const b = caparDerivacao(d, f, l, r);\n")).toEqual(["destinoOk", "caparDerivacao"]);
+    expect(chamadasProibidas("const a = derivarComObrig(m, c, o, k); const b = posicaoParaObrig (m, c, o, k); const c2 = colunasEfetivas(o, f, g);\n")).toEqual(["derivarComObrig", "posicaoParaObrig", "colunasEfetivas"]);
+    expect(chamadasProibidas("import { destinoOk, colunasEfetivas } from \"x\";\n// posicaoParaObrig(x)\n")).toEqual([]);
   });
-  it("em src/lib/corvo/ e em corvo/useCorvo.ts não há chamada a limiteObrig(, veredito(, exigidosNaPosicao(, destinoDrop( cru, derivarModelo( nem statusParaGate(", () => {
+  it("em src/lib/corvo/ e em corvo/useCorvo.ts não há chamada a limiteObrig(, veredito(, exigidosNaPosicao(, destinoDrop( cru, derivarModelo(, statusParaGate(, destinoOk(, caparDerivacao(, derivarComObrig(, posicaoParaObrig( nem colunasEfetivas(", () => {
     const alvos = [...arquivos("src/lib/corvo"), "src/components/planejamento/planejamento-detail/corvo/useCorvo.ts"];
     expect(alvos.length).toBeGreaterThan(5);
     const maus: string[] = [];
