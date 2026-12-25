@@ -8,10 +8,10 @@
 --       DEPOIS 13d10465df78d1c2c180911f7e677d46
 --   public.importar_produto_linha(jsonb,jsonb,text,uuid,boolean)
 --       ANTES  93b5aab53b2761f38d888a66517218f0
---       DEPOIS 2795a91aa3b46a853b54965a8db0340a
+--       DEPOIS cd5288bfa53ea992d607d9986360b736
 --   public.integracao_salvar(jsonb,jsonb)
 --       ANTES  0ffc0fa156efe213bf8fdcbb372dc52d
---       DEPOIS e58e0171381179677c335a979e76e9b5
+--       DEPOIS 169cb141de2e3fdde08425c7a844dc94
 -- =============================================================================================================================
 SET client_encoding = 'UTF8';
 BEGIN;
@@ -26,8 +26,8 @@ DECLARE
 BEGIN
   FOR r IN SELECT x.sig, x.antes, x.depois FROM (VALUES
       ('public.importar_modelo_linha(jsonb,jsonb,uuid,boolean)', '368d278e7baa9601c468095f742cf357', '13d10465df78d1c2c180911f7e677d46'),
-      ('public.importar_produto_linha(jsonb,jsonb,text,uuid,boolean)', '93b5aab53b2761f38d888a66517218f0', '2795a91aa3b46a853b54965a8db0340a'),
-      ('public.integracao_salvar(jsonb,jsonb)', '0ffc0fa156efe213bf8fdcbb372dc52d', 'e58e0171381179677c335a979e76e9b5')
+      ('public.importar_produto_linha(jsonb,jsonb,text,uuid,boolean)', '93b5aab53b2761f38d888a66517218f0', 'cd5288bfa53ea992d607d9986360b736'),
+      ('public.integracao_salvar(jsonb,jsonb)', '0ffc0fa156efe213bf8fdcbb372dc52d', '169cb141de2e3fdde08425c7a844dc94')
     ) AS x(sig, antes, depois) LOOP
     IF to_regprocedure(r.sig) IS NOT NULL THEN
       v := md5(pg_get_functiondef(to_regprocedure(r.sig)));
@@ -244,7 +244,7 @@ $r_0$;
 -- public.importar_produto_linha(jsonb,jsonb,text,uuid,boolean)
 DO $r_1$
 BEGIN
-  IF md5(pg_get_functiondef(to_regprocedure('public.importar_produto_linha(jsonb,jsonb,text,uuid,boolean)'))) = '2795a91aa3b46a853b54965a8db0340a' THEN
+  IF md5(pg_get_functiondef(to_regprocedure('public.importar_produto_linha(jsonb,jsonb,text,uuid,boolean)'))) = 'cd5288bfa53ea992d607d9986360b736' THEN
     EXECUTE $sql$
 CREATE OR REPLACE FUNCTION public.importar_produto_linha(_cabecalho jsonb, _variantes jsonb, _tipo text, _alvo_id uuid DEFAULT NULL::uuid, _criar_novo boolean DEFAULT false)
  RETURNS jsonb
@@ -738,7 +738,7 @@ $r_1$;
 -- public.integracao_salvar(jsonb,jsonb)
 DO $r_2$
 BEGIN
-  IF md5(pg_get_functiondef(to_regprocedure('public.integracao_salvar(jsonb,jsonb)'))) = 'e58e0171381179677c335a979e76e9b5' THEN
+  IF md5(pg_get_functiondef(to_regprocedure('public.integracao_salvar(jsonb,jsonb)'))) = '169cb141de2e3fdde08425c7a844dc94' THEN
     EXECUTE $sql$
 CREATE OR REPLACE FUNCTION public.integracao_salvar(_itens jsonb, _keywords jsonb DEFAULT NULL::jsonb)
  RETURNS jsonb
@@ -980,8 +980,8 @@ DECLARE
 BEGIN
   FOR r IN SELECT x.sig, x.antes FROM (VALUES
       ('public.importar_modelo_linha(jsonb,jsonb,uuid,boolean)', '368d278e7baa9601c468095f742cf357', '13d10465df78d1c2c180911f7e677d46'),
-      ('public.importar_produto_linha(jsonb,jsonb,text,uuid,boolean)', '93b5aab53b2761f38d888a66517218f0', '2795a91aa3b46a853b54965a8db0340a'),
-      ('public.integracao_salvar(jsonb,jsonb)', '0ffc0fa156efe213bf8fdcbb372dc52d', 'e58e0171381179677c335a979e76e9b5')
+      ('public.importar_produto_linha(jsonb,jsonb,text,uuid,boolean)', '93b5aab53b2761f38d888a66517218f0', 'cd5288bfa53ea992d607d9986360b736'),
+      ('public.integracao_salvar(jsonb,jsonb)', '0ffc0fa156efe213bf8fdcbb372dc52d', '169cb141de2e3fdde08425c7a844dc94')
     ) AS x(sig, antes, depois) LOOP
     v := md5(pg_get_functiondef(to_regprocedure(r.sig)));
     IF v IS DISTINCT FROM r.antes THEN

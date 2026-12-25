@@ -630,6 +630,63 @@ describe.skipIf(!RODA)("obrig 5B — Step 4b (fura_* e consequencia_*)", () => {
       expect(await campo(c, a, "peso_kg")).toBeNull();
     });
   });
+  // Preço FIXO do comprado: a neutralização do D1 só vale para preço que ficou PREENCHIDO (trocar o valor não é "outra mudança"). ESVAZIAR um preço exigido continua sendo mudança e é recusado.
+  for (const origem of ORIGENS) {
+    it(`fura_integracao_esvaziar_preco_comprado_exigido_recusa (${origem})`, async () => {
+      await withTx(async (c) => {
+        await montar(c, LOJA_NCM_PRECO);
+        const cat = await criarCategoriaComGrupo(c, `5B int esvazia preco ${origem}`);
+        // (a) NCM preenchido: o preço é o ÚNICO exigido que pode ficar vazio
+        const x = await comprado(c, origem, cat, { ncm: NCM });
+        expect((await integ(c, [await item(c, x.card, { preco_venda: 155 })])).salvos, "primeiro o preço exigido é preenchido").toBe(1);
+        expect(Number(await colProduto(c, origem, x.prod, "preco_varejo_fixo"))).toBe(155);
+        const rev0 = await revDe(c, x.card);
+        await esperaRecusa(integ(c, [await item(c, x.card, { preco_venda: null })]), x.card, ["preco_venda_preenchido"]);
+        expect(Number(await colProduto(c, origem, x.prod, "preco_varejo_fixo")), "a recusa desfez: o preço segue preenchido").toBe(155);
+        expect(await revDe(c, x.card), "nada foi gravado no card").toBe(rev0);
+        // esvaziar JUNTO de outra mudança também recusa
+        await esperaRecusa(integ(c, [await item(c, x.card, { preco_venda: null, peso_kg: 0.4 })]), x.card, ["preco_venda_preenchido"]);
+        expect(Number(await colProduto(c, origem, x.prod, "preco_varejo_fixo"))).toBe(155);
+        expect(await campo(c, x.card, "peso_kg"), "a outra mudança da mesma chamada também não ficou").toBeNull();
+        // trocar o preço por OUTRO valor segue passando (D1: não é "outra mudança")
+        expect((await integ(c, [await item(c, x.card, { preco_venda: 175 })])).salvos).toBe(1);
+        expect(Number(await colProduto(c, origem, x.prod, "preco_varejo_fixo"))).toBe(175);
+        // (b) NCM vazio (outro exigido vazio): com o preço preenchido, esvaziá-lo também recusa — e o NCM é listado junto
+        const y = await comprado(c, origem, cat);
+        expect((await integ(c, [await item(c, y.card, { preco_venda: 155 })])).salvos, "só o preço entra (D1)").toBe(1);
+        await esperaRecusa(integ(c, [await item(c, y.card, { preco_venda: null })]), y.card, ["ncm_preenchido", "preco_venda_preenchido"]);
+        expect(Number(await colProduto(c, origem, y.prod, "preco_varejo_fixo"))).toBe(155);
+        // trocar o valor com o NCM ainda vazio passa; esvaziar um preço que NÃO era exigido (loja só com o NCM) também (nada a conferir)
+        expect((await integ(c, [await item(c, y.card, { preco_venda: 160 })])).salvos).toBe(1);
+        expect(Number(await colProduto(c, origem, y.prod, "preco_varejo_fixo"))).toBe(160);
+      });
+    });
+    it(`fura_importar_esvaziar_preco_comprado_exigido_recusa (${origem})`, async () => {
+      await withTx(async (c) => {
+        await montar(c, LOJA_NCM_PRECO);
+        const cat = await criarCategoriaComGrupo(c, `5B imp esvazia preco ${origem}`);
+        const x = await comprado(c, origem, cat);
+        // o Importar só TOCA o preço quando a coluna vem com número maior que zero: não há como ESVAZIAR um preço por ele. Provas:
+        expect(await impP(c, cabP(x, cat, { preco_varejo: 150 }), origem, x.prod)).toMatchObject({ acao: "complementado" });
+        expect(Number(await colProduto(c, origem, x.prod, "preco_varejo_fixo"))).toBe(150);
+        // (1) coluna vazia / nula / zero = "não mexer": o preço fica, e o NCM (outro exigido, vazio) NÃO é listado como preço vazio
+        for (const vazio of ["", null, 0, "0"]) {
+          const r = await impP(c, cabP(x, cat, { preco_varejo: vazio }), origem, x.prod);
+          expect(r.acao, `preco_varejo=${JSON.stringify(vazio)}`).toBe("inalterado");
+          expect(Number(await colProduto(c, origem, x.prod, "preco_varejo_fixo")), `preco_varejo=${JSON.stringify(vazio)}: o preço não foi esvaziado`).toBe(150);
+        }
+        // (2) coluna vazia + OUTRA mudança com o NCM vazio: recusa só pelo NCM (o preço segue preenchido, não aparece na lista)
+        await esperaRecusa(impP(c, cabP(x, cat, { preco_varejo: "", descricao_produto: "outra coisa" }), origem, x.prod), x.card, ["ncm_preenchido"]);
+        expect(Number(await colProduto(c, origem, x.prod, "preco_varejo_fixo"))).toBe(150);
+        // (3) valor negativo: o gravador do preço recusa e nada fica
+        await expect(impP(c, cabP(x, cat, { preco_varejo: -5 }), origem, x.prod)).rejects.toMatchObject({ code: "P0001" });
+        expect(Number(await colProduto(c, origem, x.prod, "preco_varejo_fixo"))).toBe(150);
+        // (4) trocar o preço por OUTRO valor, com o NCM vazio, segue passando (D1)
+        expect(await impP(c, cabP(x, cat, { preco_varejo: 190 }), origem, x.prod)).toMatchObject({ acao: "complementado" });
+        expect(Number(await colProduto(c, origem, x.prod, "preco_varejo_fixo"))).toBe(190);
+      });
+    });
+  }
   it("consequencia_criar_novo_cria_outro_card_livre", async () => {
     await withTx(async (c) => {
       const cad = await montar(c);

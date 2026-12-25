@@ -14,7 +14,7 @@
 --     recusado) e a ultima instrucao antes do RETURN, depois do bloco das Keywords. As recusas de hoje (P0409 conflito_versao, integracao_travado, integracao_sem_permissao, valor invalido) continuam vindo ANTES, de dentro do laco.
 -- PRECO FIXO DO COMPRADO (C12, decisao D1 do coordenador): no banco vivo pa:/pi:preco_varejo_fixo e preco_atacado_fixo sao unidades do catalogo (a gravacao do preco entra na foto de depois): sem tratamento, mudar so o preco de um comprado com OUTRO
 --   obrigatorio vazio seria recusado. Nestas 2 chamadas (importar_produto_linha e integracao_salvar) as 4 unidades de preco fixo NAO contam como "outra mudanca": antes da conferencia a foto de ANTES do card comprado recebe o preco de agora
---   (as 4 chaves do retrato; nada mais). A condicao do preco continua julgada no estado FINAL (preencher um preco exigido vazio conta como preencher) e a gravacao do preco NAO foi reordenada. O conferente NAO muda (o md5 dele fica o da 995500): um
+--   (as 4 chaves do retrato; nada mais) SO quando o preco de agora esta preenchido: trocar o valor do preco nao e "outra mudanca", mas ESVAZIAR um preco que tinha valor (valor de agora nulo) continua sendo mudanca e a conferencia recusa (esvaziar um exigido nunca passa; o Importar nao tem como esvaziar preco: coluna vazia/zero = nao mexer). A condicao do preco continua julgada no estado FINAL (preencher um preco exigido vazio conta como preencher) e a gravacao do preco NAO foi reordenada. O conferente NAO muda (o md5 dele fica o da 995500): um
 --   parametro novo exigiria trocar a ASSINATURA (a chamada de 2 argumentos ficaria ambigua entre as duas versoes) e 5 migrations, guardas e testes citam _obrig_depois(jsonb,boolean). O preco do card INTERNO (col:preco_venda) segue como o Sheet:
 --   mudar so o preco com outro obrigatorio vazio e recusado (a excecao "so o preco passa" existe apenas na gravacao direta da lista do Planejamento).
 -- ESCOPO: REF nao e unidade do catalogo (mudar so a REF passa); nome, peso e foto sao "outra mudanca" quando nao exigidos e cumpridos. Os gatilhos ADIADOS das variantes (trg_zz_integracao_trava_var, trg_zy_lacrado_var_depois) recusam no COMMIT,
@@ -33,10 +33,10 @@
 --       DEPOIS 13d10465df78d1c2c180911f7e677d46
 --   public.importar_produto_linha(jsonb,jsonb,text,uuid,boolean)
 --       ANTES  93b5aab53b2761f38d888a66517218f0
---       DEPOIS 2795a91aa3b46a853b54965a8db0340a
+--       DEPOIS cd5288bfa53ea992d607d9986360b736
 --   public.integracao_salvar(jsonb,jsonb)
 --       ANTES  0ffc0fa156efe213bf8fdcbb372dc52d
---       DEPOIS e58e0171381179677c335a979e76e9b5
+--       DEPOIS 169cb141de2e3fdde08425c7a844dc94
 -- =============================================================================================================================
 SET client_encoding = 'UTF8';
 BEGIN;
@@ -67,8 +67,8 @@ BEGIN
   END IF;
   FOR r IN SELECT x.sig, x.antes, x.depois FROM (VALUES
       ('public.importar_modelo_linha(jsonb,jsonb,uuid,boolean)', '368d278e7baa9601c468095f742cf357', '13d10465df78d1c2c180911f7e677d46'),
-      ('public.importar_produto_linha(jsonb,jsonb,text,uuid,boolean)', '93b5aab53b2761f38d888a66517218f0', '2795a91aa3b46a853b54965a8db0340a'),
-      ('public.integracao_salvar(jsonb,jsonb)', '0ffc0fa156efe213bf8fdcbb372dc52d', 'e58e0171381179677c335a979e76e9b5')
+      ('public.importar_produto_linha(jsonb,jsonb,text,uuid,boolean)', '93b5aab53b2761f38d888a66517218f0', 'cd5288bfa53ea992d607d9986360b736'),
+      ('public.integracao_salvar(jsonb,jsonb)', '0ffc0fa156efe213bf8fdcbb372dc52d', '169cb141de2e3fdde08425c7a844dc94')
     ) AS x(sig, antes, depois) LOOP
     v := md5(pg_get_functiondef(to_regprocedure(r.sig)));
     IF v IS DISTINCT FROM r.antes AND v IS DISTINCT FROM r.depois THEN
@@ -772,11 +772,11 @@ BEGIN
     v_acao := CASE WHEN v_novas > 0 OR v_mudou THEN 'complementado' ELSE 'inalterado' END;
   END IF;
 
-  -- [obrig 5B] o preco FIXO do comprado nao conta como "outra mudanca" nesta chamada (C12): a foto de antes recebe o preco de agora (as 4 unidades de preco fixo); a condicao do preco segue julgada no estado FINAL
+  -- [obrig 5B] o preco FIXO do comprado nao conta como "outra mudanca" nesta chamada (C12): a foto de antes recebe o preco de agora SO quando o preco de agora esta preenchido (trocar o valor do preco nao e outra mudanca); preco ESVAZIADO (valor de agora nulo) fica como era e segue contando como mudanca, que e recusada; a condicao do preco segue julgada no estado FINAL
   IF v_obrig <> '{}'::jsonb THEN
     SELECT coalesce(jsonb_object_agg(a.key, CASE WHEN coalesce((a.value ->> 'c')::boolean, false)
-                                                 THEN jsonb_set(a.value, '{r}', ((a.value -> 'r') - ARRAY['pa:preco_atacado_fixo', 'pa:preco_varejo_fixo', 'pi:preco_atacado_fixo', 'pi:preco_varejo_fixo'])
-                                                                 || coalesce((SELECT jsonb_object_agg(k.key, k.value) FROM jsonb_each(public._obrig_retrato(a.key::uuid)) AS k WHERE k.key = ANY (ARRAY['pa:preco_atacado_fixo', 'pa:preco_varejo_fixo', 'pi:preco_atacado_fixo', 'pi:preco_varejo_fixo'])), '{}'::jsonb))
+                                                 THEN jsonb_set(a.value, '{r}', (a.value -> 'r')
+                                                                 || coalesce((SELECT jsonb_object_agg(k.key, k.value) FROM jsonb_each(public._obrig_retrato(a.key::uuid)) AS k WHERE k.key = ANY (ARRAY['pa:preco_atacado_fixo', 'pa:preco_varejo_fixo', 'pi:preco_atacado_fixo', 'pi:preco_varejo_fixo']) AND k.value <> 'null'::jsonb), '{}'::jsonb))
                                                  ELSE a.value END), '{}'::jsonb)
       INTO v_obrig
       FROM jsonb_each(v_obrig) AS a;
@@ -1022,11 +1022,11 @@ BEGIN
     PERFORM public._integracao_logar(v_tenant, 'editar', NULL,
       jsonb_build_object('keywords', jsonb_build_object('antes', v_kw_atual, 'depois', v_kw_novo)), NULL);
   END IF;
-  -- [obrig 5B] o preco FIXO do comprado nao conta como "outra mudanca" nesta chamada (C12): a foto de antes recebe o preco de agora (as 4 unidades de preco fixo); a condicao do preco segue julgada no estado FINAL
+  -- [obrig 5B] o preco FIXO do comprado nao conta como "outra mudanca" nesta chamada (C12): a foto de antes recebe o preco de agora SO quando o preco de agora esta preenchido (trocar o valor do preco nao e outra mudanca); preco ESVAZIADO (valor de agora nulo) fica como era e segue contando como mudanca, que e recusada; a condicao do preco segue julgada no estado FINAL
   IF v_obrig <> '{}'::jsonb THEN
     SELECT coalesce(jsonb_object_agg(a.key, CASE WHEN coalesce((a.value ->> 'c')::boolean, false)
-                                                 THEN jsonb_set(a.value, '{r}', ((a.value -> 'r') - ARRAY['pa:preco_atacado_fixo', 'pa:preco_varejo_fixo', 'pi:preco_atacado_fixo', 'pi:preco_varejo_fixo'])
-                                                                 || coalesce((SELECT jsonb_object_agg(k.key, k.value) FROM jsonb_each(public._obrig_retrato(a.key::uuid)) AS k WHERE k.key = ANY (ARRAY['pa:preco_atacado_fixo', 'pa:preco_varejo_fixo', 'pi:preco_atacado_fixo', 'pi:preco_varejo_fixo'])), '{}'::jsonb))
+                                                 THEN jsonb_set(a.value, '{r}', (a.value -> 'r')
+                                                                 || coalesce((SELECT jsonb_object_agg(k.key, k.value) FROM jsonb_each(public._obrig_retrato(a.key::uuid)) AS k WHERE k.key = ANY (ARRAY['pa:preco_atacado_fixo', 'pa:preco_varejo_fixo', 'pi:preco_atacado_fixo', 'pi:preco_varejo_fixo']) AND k.value <> 'null'::jsonb), '{}'::jsonb))
                                                  ELSE a.value END), '{}'::jsonb)
       INTO v_obrig
       FROM jsonb_each(v_obrig) AS a;
@@ -1044,8 +1044,8 @@ DECLARE
 BEGIN
   FOR r IN SELECT x.sig, x.antes, x.depois FROM (VALUES
       ('public.importar_modelo_linha(jsonb,jsonb,uuid,boolean)', '368d278e7baa9601c468095f742cf357', '13d10465df78d1c2c180911f7e677d46'),
-      ('public.importar_produto_linha(jsonb,jsonb,text,uuid,boolean)', '93b5aab53b2761f38d888a66517218f0', '2795a91aa3b46a853b54965a8db0340a'),
-      ('public.integracao_salvar(jsonb,jsonb)', '0ffc0fa156efe213bf8fdcbb372dc52d', 'e58e0171381179677c335a979e76e9b5')
+      ('public.importar_produto_linha(jsonb,jsonb,text,uuid,boolean)', '93b5aab53b2761f38d888a66517218f0', 'cd5288bfa53ea992d607d9986360b736'),
+      ('public.integracao_salvar(jsonb,jsonb)', '0ffc0fa156efe213bf8fdcbb372dc52d', '169cb141de2e3fdde08425c7a844dc94')
     ) AS x(sig, antes, depois) LOOP
     v := md5(pg_get_functiondef(to_regprocedure(r.sig)));
     IF v IS DISTINCT FROM r.depois THEN

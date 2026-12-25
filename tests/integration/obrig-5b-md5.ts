@@ -9,8 +9,8 @@ export const OBRIG_5B_MIG = "supabase/migrations/20261231997500_obrig_importar_i
 
 export const OBRIG_5B = {
   importar_modelo_linha: { sig: "public.importar_modelo_linha(jsonb,jsonb,uuid,boolean)", antes: "368d278e7baa9601c468095f742cf357", depois: "13d10465df78d1c2c180911f7e677d46" },
-  importar_produto_linha: { sig: "public.importar_produto_linha(jsonb,jsonb,text,uuid,boolean)", antes: "93b5aab53b2761f38d888a66517218f0", depois: "2795a91aa3b46a853b54965a8db0340a" },
-  integracao_salvar: { sig: "public.integracao_salvar(jsonb,jsonb)", antes: "0ffc0fa156efe213bf8fdcbb372dc52d", depois: "e58e0171381179677c335a979e76e9b5" },
+  importar_produto_linha: { sig: "public.importar_produto_linha(jsonb,jsonb,text,uuid,boolean)", antes: "93b5aab53b2761f38d888a66517218f0", depois: "cd5288bfa53ea992d607d9986360b736" },
+  integracao_salvar: { sig: "public.integracao_salvar(jsonb,jsonb)", antes: "0ffc0fa156efe213bf8fdcbb372dc52d", depois: "169cb141de2e3fdde08425c7a844dc94" },
 } as const;
 
 /** O conferente NÃO muda na 5B (a 995000/995500 são as donas dele). */
