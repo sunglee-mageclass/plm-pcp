@@ -578,7 +578,7 @@ describe.skipIf(!RODA)("obrig-massa — fura_* e consequencia_* (Step 4b)", () =
     });
   });
 
-  it("fura_coluna_manual_com_chave_ligada: com o kanban automático ligado a posição julgada é a da DERIVAÇÃO (a mesma do UPDATE direto da Task 4), nunca a que o chamador escolhe: a massa não move card, nem cria posição que escape", async () => {
+  it("fura_coluna_manual_com_chave_ligada: com o kanban automático ligado a posição julgada é a mesma do UPDATE direto da Task 4 (a derivação, já com o teto do card; o card FIXADO à mão em coluna manual vale pela coluna em que está, R6/D9) e nunca a que o chamador escolhe: a massa não move card, nem cria posição que escape", async () => {
     await withTx(async (c) => {
       // (1) derivação cai em c (c é automática): esvaziar o Estilista recusa mesmo com o card gravado na 1ª coluna
       const cad = await montar(c, { ...LOJA, kanbanAuto: true, requisitos: { desenho_tecnico: ["ordem_criacao_enviada"], em_negociacao: ["ordem_criacao_enviada"], em_modelagem: ["ordem_criacao_enviada"] } });
@@ -588,11 +588,16 @@ describe.skipIf(!RODA)("obrig-massa — fura_* e consequencia_* (Step 4b)", () =
       const statusAntes = await campo(c, cedo, "status_desenvolvimento");
       expect(await massa(c, [{ ids: [cedo], patch: { linha_id: cad.linha } }])).toBe(1);
       expect(await campo(c, cedo, "status_desenvolvimento")).toBe(statusAntes); // a massa não move card
-      // (2) c, d e e são colunas MANUAIS (a derivação para em b): o card fixado em d está, para a regra, ANTES do teto c — igual ao UPDATE direto; esvaziar passa e o status fica
+      // (2) c, d e e são colunas MANUAIS (a derivação para em b): o card fixado em d vale pela coluna em que ESTÁ (d, depois do teto c) — igual ao UPDATE direto (Task 6B, R6/D9; antes da 998500 a massa o julgava
+      // pela derivação, b, e deixava esvaziar o que a gravação direta recusava): esvaziar recusa e o status fica; o card fixado ANTES do teto (b) segue livre
       await prepararLoja(c, { ...LOJA, kanbanAuto: true, requisitos: { desenho_tecnico: ["ordem_criacao_enviada"], em_negociacao: ["ordem_criacao_enviada"] } });
       const fixado = await card(c, cad, {}, { status: sd });
-      expect(await massa(c, [{ ids: [fixado], patch: { estilista_id: null } }])).toBe(1);
+      await expect(massa(c, [{ ids: [fixado], patch: { estilista_id: null } }])).rejects.toMatchObject(recusa(faltando(fixado, ["estilista_definido"])));
+      expect(await campo(c, fixado, "estilista_id")).toBe(cad.colab);
       expect(await campo(c, fixado, "status_desenvolvimento")).toBe(sd);
+      const livre = await card(c, cad, {}, { status: sb });
+      expect(await massa(c, [{ ids: [livre], patch: { estilista_id: null } }])).toBe(1);
+      expect(await campo(c, livre, "status_desenvolvimento")).toBe(sb);
     });
   });
 
@@ -971,11 +976,12 @@ describe.skipIf(!RODA)("obrig-massa — migration, _down e _down_drop", () => {
     });
   });
 
-  it("ordem_lifo: a 997000 vem antes da 997500 (Task 5B) e da 998000 (Task 6), que ficam por cima, e sai ANTES de todas as de baixo (sem ela, o _down_drop da 995000 passa); o harness a desfaz sozinho", async () => {
+  it("ordem_lifo: a 997000 vem antes da 997500 (Task 5B), da 998000 (Task 6) e da 998500 (Task 6B), que ficam por cima, e sai ANTES de todas as de baixo (sem ela, o _down_drop da 995000 passa); o harness a desfaz sozinho", async () => {
     const ids = OBRIG_FILA.map((e) => e.id);
-    expect(ids[ids.length - 3]).toBe("997000");
-    expect(ids[ids.length - 2]).toBe("997500");
-    expect(ids[ids.length - 1]).toBe("998000");
+    expect(ids[ids.length - 4]).toBe("997000");
+    expect(ids[ids.length - 3]).toBe("997500");
+    expect(ids[ids.length - 2]).toBe("998000");
+    expect(ids[ids.length - 1]).toBe("998500");
     await withTx(async (c) => {
       await garante(c);
       await dropObrigSePreciso(c);

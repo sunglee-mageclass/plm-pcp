@@ -23,8 +23,8 @@ import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
 import { voltaImportarAlvoSePreciso } from "./importar-alvo-helpers";
 import { voltaEquipeKanbanSePreciso } from "./equipe-kanban-helpers";
 import { voltaSlmSePreciso } from "./slm-helpers"; // Status/Lacrado/Molde (20261230110000): redefine os 2 _core dos Dashboards por cima da T3 — sai antes (LIFO)
-import { voltaBxeSePreciso } from "./bxe-helpers";
-import { OBRIG_998000_MD5 } from "./obrig-envio-dados"; // Salvar a Explosão enviada refaz a baixa (20261231700000): redefine `salvar_explosao`/`baixar_estoque_tecido_corte` e as 3 estreitas POR CIMA da T1 — sai antes (LIFO)
+import { voltaBxeSePreciso } from "./bxe-helpers"; // Salvar a Explosão enviada refaz a baixa (20261231700000): redefine `salvar_explosao`/`baixar_estoque_tecido_corte` e as 3 estreitas POR CIMA da T1 — sai antes (LIFO)
+import { OBRIG_998000_MD5 } from "./obrig-envio-dados"; // só dados (sem vitest): o elo da 998000 do Deploy E (Task 6) em `enviar_modelo_para_cad`, por cima da T1 (cadeia `md5ModSucessor`)
 import { voltaEntradaSePreciso } from "./entrada-helpers"; // OC Tecido › Entrada (20261231250000/260000): a RPC de opções e o core do Exportar CITAM `_modelo_colecao_rotulo` — o `_down_drop` da T3 (montado em código aqui) recusaria com elas vivas
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));

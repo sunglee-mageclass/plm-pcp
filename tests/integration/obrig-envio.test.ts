@@ -250,7 +250,7 @@ describe.skipIf(!RODA)("obrig-envio — Enviar à Explosão (enviar_modelo_para_
     });
   });
 
-  it("envio_antes_da_coluna_envia: loja de ANTES do Deploy E (config de obrigatórios vazia e sem linha na lista do nível 1) envia como sempre; e a loja recém-criada, sem regra, idem", async () => {
+  it("envio_loja_sem_regra_envia: loja de ANTES do Deploy E (config de obrigatórios vazia e sem linha na lista do nível 1) envia como sempre; e a loja recém-criada, sem regra, idem", async () => {
     await tx(async (c) => {
       const id = await cenaEnvio(c, LOJA_SEM_CAMPO);
       await semJwt(c, async () => {
@@ -662,7 +662,7 @@ describe.skipIf(!RODA)("obrig-envio — loja do CARD (M-2) e portão de loja ant
       expect({ code: b.code, msg: b.msg }).toEqual({ code: "42501", msg: "Sem permissao para este CAD" });
       const x = falha(await baixar(c, prodDe(y), null, U_EXPL));
       expect({ code: x.code, msg: x.msg }).toEqual({ code: "P0001", msg: "Sem permissão para este CAD" });
-      // a chave do card de outra loja também não foi pega: o card da outra loja segue intocado
+      // o que se mede aqui: nenhuma das 4 chamadas gravou nada no card da outra loja (segue não enviado); o que a conferência diria dele (o oráculo) é medido acima, pela mensagem de cada recusa
       expect(await enviadoCad(c, y.card)).toBe(false);
       // id que não existe: a recusa é a de sempre (a do _core), sem diferença para a conferência
       const n = falha(await enviar(c, randomUUID(), null, null, U_DEV));
@@ -775,24 +775,32 @@ describe.skipIf(!RODA)("obrig-envio — Step 4b: fura_* e consequencia_*", () =>
     });
   });
 
-  it("consequencia_chave_ligada_card_fixado_em_coluna_manual (Step 4b (7)): kanban automático LIGADO e as colunas c, d, e manuais → a posição julgada pelas 3 portas é a da DERIVAÇÃO (b, antes da coluna que exige o NCM), a mesma do Sheet e da 5B: o Enviar à Explosão é recusado pelo gate de etapa (que usa a mesma derivação), NUNCA aberto por isso; o botão Reenviar e o 1º envio PCP de produto fixado em e passam com NCM vazio; com a chave DESLIGADA o mesmo produto recusa (posição gravada)", async () => {
+  it("fura_chave_ligada_card_fixado_em_coluna_manual (Step 4b (7), decidido na Task 6B): kanban automático LIGADO e as colunas c, d, e manuais → a posição julgada pelas 3 portas é a coluna GRAVADA do card fixado (e, a mesma da gravação direta): o Enviar à Explosão segue recusado pelo gate de etapa (que usa a derivação, b) e nunca aberto por isso; o botão Reenviar e o 1º envio PCP de produto fixado em e recusam com NCM vazio; chave DESLIGADA recusa igual", async () => {
     await tx(async (c) => {
       const [enviado, novoP] = await cenaExplosao(c, LOJA_MANUAL, [{ enviado: true, ncm: null, status: se }, { enviado: false, ncm: null, status: se }]);
       const pos = async (id: string) => (await um<{ p: string | null }>(c, "SELECT public._obrig_posicoes($1::uuid, ARRAY[$2::uuid]) ->> $2::text AS p", [T, id])).p;
-      expect(await pos(enviado.modelo), "a posição julgada é a derivada").toBe(sb);
+      expect(await pos(enviado.modelo), "a posição julgada é a coluna gravada (R6/D9: o card fixado vale pela coluna em que está)").toBe(se);
       expect((await um<{ s: string }>(c, "SELECT status_desenvolvimento AS s FROM public.modelos WHERE id = $1", [enviado.modelo])).s, "e a gravada continua sendo e").toBe(se);
-      expect((await um<{ f: string[] }>(c, "SELECT public._obrig_faltas_envio($1::uuid, $2::uuid) AS f", [T, enviado.modelo])).f, "na posição b o NCM não é exigido").toEqual([]);
-      // porta 1: o card fixado em e com a derivação em b NÃO é enviado à Explosão (o gate de etapa do _core usa a derivação) e a recusa não é de obrigatório
+      expect((await um<{ f: string[] }>(c, "SELECT public._obrig_faltas_envio($1::uuid, $2::uuid) AS f", [T, enviado.modelo])).f, "na posição e o NCM é exigido (a coluna que o exige é c)").toEqual(["ncm_preenchido"]);
+      // porta 1: com o NCM vazio o card fixado em e é recusado pelo obrigatório (posição gravada = e); com o NCM preenchido ele AINDA não é enviado à Explosão: o gate de etapa do _core usa a derivação (b), então
+      // a recusa passa a ser a de etapa. Nada abre o envio por este caminho.
       const id = await criarCard(c, { status: se, campos: { ncm: null } });
       const r1 = await enviar(c, id);
       expect(r1.ok, "o card fixado manualmente não é aberto por este caminho").toBe(false);
-      expect(falha(r1).msg).toMatch(/precisa estar na etapa/);
-      expect(falha(r1).msg).not.toMatch(/obrigatorios_faltando/);
+      expect(falha(r1).msg).toMatch(/obrigatorios_faltando/);
       expect(await enviadoCad(c, id)).toBe(false);
-      // portas 2 e 3 (produto já existente): julgam a posição derivada, como o Sheet → passam com NCM vazio (consequência registrada: aguarda a decisão do dono junto do achado da 5B)
-      ok(await botao(c, enviado, PAY(enviado)));
-      ok(await botao(c, novoP, PAY(novoP), null));
-      // contra-prova: a chave DESLIGADA devolve a regra dura (posição gravada = e → NCM exigido) para o mesmo produto
+      await preparo(c, async () => {
+        await c.query("UPDATE public.modelos SET ncm = $2 WHERE id = $1", [id, NCM1]);
+      });
+      const r1b = await enviar(c, id);
+      expect(r1b.ok, "com o NCM preenchido o gate de etapa (derivação) segue recusando").toBe(false);
+      expect(falha(r1b).msg).toMatch(/precisa estar na etapa/);
+      expect(falha(r1b).msg).not.toMatch(/obrigatorios_faltando/);
+      expect(await enviadoCad(c, id)).toBe(false);
+      // portas 2 e 3 (produto já existente): julgam a coluna gravada, como o Sheet e a 5B → recusam com NCM vazio
+      recusaEnvio(await botao(c, enviado, PAY(enviado)), enviado.modelo);
+      recusaEnvio(await botao(c, novoP, PAY(novoP), null), novoP.modelo);
+      // contra-prova: a chave DESLIGADA dá o mesmo resultado (posição gravada = e → NCM exigido) para o mesmo produto
       await prepararLoja(c, LOJA);
       await modulos(c);
       expect(await pos(enviado.modelo), "chave desligada: a posição é a gravada").toBe(se);

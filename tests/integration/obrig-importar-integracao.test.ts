@@ -83,7 +83,7 @@ async function garante(c: Client): Promise<void> {
 }
 /** Desfaz SÓ a 997500 NESTA txn (o `_down`). */
 async function sem5B(c: Client): Promise<void> {
-  await dropObrigSePreciso(c, OBRIG_FILA.filter((e) => e.id === "997500" || e.id === "998000"));
+  await dropObrigSePreciso(c, OBRIG_FILA.filter((e) => e.id === "997500" || e.id === "998000" || e.id === "998500"));
 }
 
 /** Páginas que a pessoa de teste (U_COMUM) ganha além das 2 do Planejamento/Desenvolvimento: Importar, Integração e as 2 seções de preço. A linha `integracao*` só grava com o JWT do super admin (gatilho). */
@@ -821,6 +821,71 @@ describe.skipIf(!RODA)("obrig 5B — Step 4b (fura_* e consequencia_*)", () => {
         expect(await colProduto(c, origem, d.prod, "preco_varejo_fixo")).toBeNull();
       });
     });
+    // Os 3 casos SIMÉTRICOS do preço de ATACADO e da Integração (notas acumuladas das Tasks 5B/6: o varejo já estava coberto acima).
+    it(`fura_atacado_fixo_com_markup_do_varejo_sumindo_recusa (${origem})`, async () => {
+      await withTx(async (c) => {
+        // espelho do (c) acima: fixar o preço de ATACADO não cobre o markup do VAREJO que some sozinho (markup 0 = vazio): é "outra mudança" e, com o NCM vazio, a trava recusa
+        await montar(c, LOJA_NCM);
+        const cat = await criarCategoriaComGrupo(c, `5B atacado markup ${origem}`);
+        const d = await comprado(c, origem, cat);
+        await porMarkup(c, origem, d, { varejo: 2, atacado: 3, precoVarejo: 100, precoAtacado: 60 });
+        await esperaRecusa(impP(c, cabP(d, cat, { preco_atacado: 80, markup_varejo: 0 }), origem, d.prod), d.card, ["ncm_preenchido"]);
+        expect(Number(await colProduto(c, origem, d.prod, "markup_varejo")), "o markup do varejo voltou").toBe(2);
+        expect(Number(await colProduto(c, origem, d.prod, "markup_atacado")), "o markup do atacado voltou").toBe(3);
+        expect(await colProduto(c, origem, d.prod, "preco_atacado_fixo"), "a recusa desfez o preço fixo do atacado").toBeNull();
+        // contraste: só o preço fixo do atacado (o markup do MESMO canal some junto, o do varejo fica) passa com o NCM vazio
+        expect(await impP(c, cabP(d, cat, { preco_atacado: 80 }), origem, d.prod)).toMatchObject({ acao: "complementado" });
+        expect(Number(await colProduto(c, origem, d.prod, "preco_atacado_fixo"))).toBe(80);
+        expect(await colProduto(c, origem, d.prod, "markup_atacado")).toBeNull();
+        expect(Number(await colProduto(c, origem, d.prod, "markup_varejo")), "o markup do varejo ficou").toBe(2);
+      });
+    });
+    it(`importar_produto_preco_atacado_exigido_preenche_salva (${origem})`, async () => {
+      await withTx(async (c) => {
+        // espelho de `importar_produto_preco_comprado_exigido_preenche_salva`: a loja exige o preço de ATACADO (e o NCM); preencher só o preço de atacado salva, e preço + outra mudança recusa
+        await montar(c, { permitidos: ["ncm_preenchido", "preco_atacado_preenchido"], colunas: { ncm_preenchido: sc, preco_atacado_preenchido: sc }, colunasComprado: { ncm_preenchido: sc, preco_atacado_preenchido: sc }, fluxo: FLUXO5 });
+        const cat = await criarCategoriaComGrupo(c, `5B atacado exigido ${origem}`);
+        const x = await comprado(c, origem, cat);
+        const r = await impP(c, cabP(x, cat, { preco_atacado: 90 }), origem, x.prod);
+        expect(r).toMatchObject({ produto_id: x.prod, acao: "complementado" });
+        expect(Number(await colProduto(c, origem, x.prod, "preco_atacado_fixo"))).toBe(90);
+        expect(await campo(c, x.card, "ncm"), "só o preço de atacado entrou").toBeNull();
+        await recusaObrig(impP(c, cabP(x, cat, { preco_atacado: 95, descricao_produto: "outra coisa" }), origem, x.prod));
+        expect(Number(await colProduto(c, origem, x.prod, "preco_atacado_fixo")), "a recusa desfez o preço da linha").toBe(90);
+      });
+    });
+    it(`fura_integracao_preco_venda_zero_ou_nulo_em_produto_por_markup (${origem})`, async () => {
+      await withTx(async (c) => {
+        // espelho do `fura_markup_some_sem_preco_fixo_recusa` na Integração: `preco_venda` 0 ou null num produto precificado por MARKUP
+        await montar(c, LOJA_NCM_PRECO);
+        const cat = await criarCategoriaComGrupo(c, `5B int markup zero ${origem}`);
+        const intacto = async (x: Comprado, motivo: string): Promise<void> => {
+          expect(Number(await colProduto(c, origem, x.prod, "markup_varejo")), `${motivo}: o markup ficou`).toBe(2);
+          expect(await colProduto(c, origem, x.prod, "preco_varejo_fixo"), `${motivo}: nenhum preço fixo ficou`).toBeNull();
+          expect(Number(await campo(c, x.card, "preco_venda")), `${motivo}: o card segue com o preço do markup`).toBe(100);
+        };
+        // (a) preço EXIGIDO, NCM cumprido: o 0 é recusado pelo gravador do preço (P0001, nada muda); o null só limpa o preço fixo (que não existe): o produto segue precificado pelo markup, então o "preço preenchido"
+        // continua verdadeiro (o retrato do produto conta o markup) e passa, com o markup intacto (o preço do card na fixture, sem custo, não é lido aqui)
+        const a = await comprado(c, origem, cat, { ncm: NCM });
+        await porMarkup(c, origem, a, { varejo: 2, precoVarejo: 100 });
+        await expect(integ(c, [await item(c, a.card, { preco_venda: 0 })])).rejects.toMatchObject({ code: "P0001", message: "O preço precisa ser maior que zero." });
+        await intacto(a, "Integração, preço 0");
+        expect((await integ(c, [await item(c, a.card, { preco_venda: null })])).salvos, "o produto segue com preço (markup)").toBe(1);
+        expect(Number(await colProduto(c, origem, a.prod, "markup_varejo")), "o markup ficou").toBe(2);
+        expect(await colProduto(c, origem, a.prod, "preco_varejo_fixo")).toBeNull();
+        // (b) preço NÃO exigido, NCM (outro exigido) vazio: o 0 segue recusado pelo gravador; o null só limpa o preço fixo (que não existe) e o produto fica por markup: passa, o markup não some
+        await prepararLoja(c, LOJA_NCM);
+        await daPermissoes(c);
+        const b = await comprado(c, origem, cat);
+        await porMarkup(c, origem, b, { varejo: 2, precoVarejo: 100 });
+        await expect(integ(c, [await item(c, b.card, { preco_venda: 0 })])).rejects.toMatchObject({ code: "P0001", message: "O preço precisa ser maior que zero." });
+        await intacto(b, "Integração, preço 0, NCM vazio");
+        expect((await integ(c, [await item(c, b.card, { preco_venda: null })])).salvos, "só o preço, o markup fica: passa").toBe(1);
+        expect(Number(await colProduto(c, origem, b.prod, "markup_varejo")), "o produto segue por markup").toBe(2);
+        expect(await colProduto(c, origem, b.prod, "preco_varejo_fixo")).toBeNull();
+        expect(await campo(c, b.card, "ncm"), "o NCM segue vazio").toBeNull();
+      });
+    });
   }
   it("consequencia_criar_novo_cria_outro_card_livre", async () => {
     await withTx(async (c) => {
@@ -891,16 +956,15 @@ describe.skipIf(!RODA)("obrig 5B — Step 4b (fura_* e consequencia_*)", () => {
       }
     });
   });
-  it("consequencia_card_fixado_em_coluna_manual_com_chave_ligada_rpc_pela_derivacao_direto_pela_gravada", async () => {
+  it("fura_card_fixado_em_coluna_manual_com_chave_ligada_todas_as_portas_pela_gravada", async () => {
     await withTx(async (c) => {
-      // ACHADO DA CORREÇÃO 1 (aguarda decisão; o teste só registra o que o banco faz hoje, nenhuma decisão do dono o manda assim): com a chave LIGADA e `c`, `d`, `e` manuais, a posição que as RPCs julgam
-      // (`_obrig_posicoes`, a mesma de `_kanban_status_gate`) é a da DERIVAÇÃO, `b`, a última automática antes do teto: o card fixado em `c` (a coluna que exige o NCM) passa nas 2 portas da 5B, igual ao
-      // Salvar do Sheet. Já a gravação DIRETA (PostgREST) julga pela coluna GRAVADA (`c`) e recusa o mesmo card (plano :65: "ali vale a coluna em que ele está"). Se o dono quiser as duas iguais, muda
-      // `_obrig_posicoes` (Task 3), que é de todas as portas: não cabe na 5B. Com a chave desligada as duas julgam pela gravada (teste `fura_card_fixado_em_coluna_manual_exigida_recusa`).
+      // DECIDIDO (Task 6B, R6/D9 do dono): com a chave LIGADA e `c`, `d`, `e` manuais, o card fixado em `c` (a coluna que exige o NCM) vale pela coluna em que ESTÁ: `_obrig_posicoes` devolve `c`, a mesma conta
+      // da gravação direta (PostgREST). Antes da 998500 as RPCs julgavam pela derivação (`b`, a última automática antes do teto) e deixavam passar o que a gravação direta recusava ("aguarda decisão"). O gate do
+      // kanban (REF, Integração, Explosão) segue a derivação: é outra pergunta e fica como está.
       await montar(c, LOJA_MANUAL);
       const fixado = await cardA(c, {}, { status: sc });
-      expect((await um<{ p: string }>(c, "SELECT public._obrig_posicoes($1::uuid, ARRAY[$2::uuid]) ->> $2::text AS p", [T, fixado])).p, "a posição julgada pelas RPCs é a derivada").toBe(sb);
-      expect((await um<{ g: string }>(c, "SELECT public._kanban_status_gate($1::uuid, $2::uuid, $3::text) AS g", [T, fixado, sc])).g, "o gate do kanban devolve a mesma").toBe(sb);
+      expect((await um<{ p: string }>(c, "SELECT public._obrig_posicoes($1::uuid, ARRAY[$2::uuid]) ->> $2::text AS p", [T, fixado])).p, "a posição julgada pelas RPCs é a coluna gravada").toBe(sc);
+      expect((await um<{ g: string }>(c, "SELECT public._kanban_status_gate($1::uuid, $2::uuid, $3::text) AS g", [T, fixado, sc])).g, "o gate do kanban segue a derivação (outra pergunta)").toBe(sb);
       // a gravação direta recusa o MESMO card (posição gravada = c); a txn volta ao savepoint
       await entraComo(c, U_COMUM);
       await c.query("SAVEPOINT direto_fixado");
@@ -908,13 +972,18 @@ describe.skipIf(!RODA)("obrig 5B — Step 4b (fura_* e consequencia_*)", () => {
       await expect(c.query("UPDATE public.modelos SET semana = 'S0' WHERE id = $1", [fixado])).rejects.toMatchObject({ code: "P0001", message: `obrigatorios_faltando: ${fixado}=ncm_preenchido` });
       await c.query("ROLLBACK TO SAVEPOINT direto_fixado");
       await c.query("RESET ROLE").catch(() => {});
-      // as 2 portas da 5B e o Sheet gravam o card
-      expect(await impM(c, { nome: "x", semana: "S1" }, fixado)).toMatchObject({ acao: "complementado" });
-      expect((await integ(c, [await item(c, fixado, { peso_kg: 0.3 })])).salvos).toBe(1);
+      // as 2 portas da 5B e o Sheet recusam o card, pela mesma conta
+      await esperaRecusa(impM(c, { nome: "x", semana: "S1" }, fixado), fixado, ["ncm_preenchido"]);
+      await esperaRecusa(integ(c, [await item(c, fixado, { peso_kg: 0.3 })]), fixado, ["ncm_preenchido"]);
       const sheet = await cardA(c, {}, { status: sc });
-      await salvarNucleo(c, sheet, { header: { semana: "S9" } });
-      expect(await campo(c, sheet, "semana"), "o Sheet grava o mesmo card, pela mesma conta").toBe("S9");
+      await esperaRecusa(salvarNucleo(c, sheet, { header: { semana: "S9" } }), sheet, ["ncm_preenchido"]);
+      expect(await campo(c, sheet, "semana"), "o Sheet não gravou").toBeNull();
+      expect(await campo(c, fixado, "semana"), "o Importar não gravou").toBeNull();
       expect(await campo(c, fixado, "status_desenvolvimento"), "o status gravado não muda").toBe(sc);
+      // contraste: o card fixado em `a`/`b` (antes da coluna exigida) segue livre pelas 2 portas
+      const livre = await cardA(c, {}, { status: sb });
+      expect(await impM(c, { nome: "x", semana: "S1" }, livre)).toMatchObject({ acao: "complementado" });
+      expect((await integ(c, [await item(c, livre, { peso_kg: 0.3 })])).salvos).toBe(1);
     });
   });
   // O mesmo dado por OUTRA porta (R7, decisão do dono): o Exportar, o OTB e o conjunto NÃO travam. Em cada caso o controle é a Integração/Importar recusando o mesmo card (a trava está viva).

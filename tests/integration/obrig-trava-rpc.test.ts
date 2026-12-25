@@ -58,7 +58,7 @@ async function garante(c: Client): Promise<void> {
 }
 /** Desfaz a 995700 NESTA txn (o `_down` e o `_down_drop` dela; a 996000 da Task 4 sai antes: o conferente dela cita o marcador de criação): os 3 wrappers que ela redefine também citam os helpers da 995000, e o `_down_drop` da 995000 recusa enquanto qualquer função os citar (LIFO). */
 async function sem5700(c: Client): Promise<void> {
-  await dropObrigSePreciso(c, OBRIG_FILA.filter((e) => e.id === "995700" || e.id === "996000" || e.id === "997000" || e.id === "997500" || e.id === "998000"));
+  await dropObrigSePreciso(c, OBRIG_FILA.filter((e) => e.id === "995700" || e.id === "996000" || e.id === "997000" || e.id === "997500" || e.id === "998000" || e.id === "998500"));
 }
 /** Desfaz a 995700 e a 995500 NESTA txn (o `_down` delas, em LIFO), para testar a 995000 sozinha: o texto de `_obrig_depois` que o cabeçalho da 995000 registra é o dela, não o da 995500. */
 async function sem5500(c: Client): Promise<void> {
@@ -390,7 +390,7 @@ function chavesHeaderOk(prosrc: string): string[] {
 
 // ───────────────────────── 2) posição em lote (anti-drift com o gate do kanban) ─────────────────────────
 describe.skipIf(!RODA)("obrig-trava-rpc — _obrig_posicoes", () => {
-  it("posicao_lote_igual_gate: em lote, a posição de cada card (inclusive 1 comprado, de fluxo menor) é a do gate de status (chave ligada e desligada); o card sem Ordem é NULL", async () => {
+  it("posicao_lote_igual_gate: em lote, a posição de cada card (inclusive 1 comprado, de fluxo menor) é a do gate de status (chave ligada e desligada), salvo o card FIXADO em coluna manual com a chave ligada (Task 6B: vale a coluna em que está); o card sem Ordem é NULL", async () => {
     await withTx(async (c) => {
       await garante(c);
       const cad = await criarCadastros(c);
@@ -417,7 +417,13 @@ describe.skipIf(!RODA)("obrig-trava-rpc — _obrig_posicoes", () => {
         for (const [nome, id] of Object.entries(ids)) {
           const st = await campo(c, id, "status_desenvolvimento");
           const gate = (await um<{ g: string | null }>(c, "SELECT public._kanban_status_gate($1, $2, $3) AS g", [T, id, st])).g;
-          expect(lote[id], `chave ${ligada}: ${nome}`).toBe(nome === "semOrdem" ? null : gate);
+          // Task 6B (decisão do dono R6/D9): o card FIXADO à mão numa coluna manual (chave ligada) vale pela coluna em que ESTÁ (a mesma da gravação direta); o gate segue a derivação (a REF e a Explosão não mudam)
+          // (`fixado` = o motor do kanban o dá por fixado: status gravado dentro do fluxo, fora da 1ª coluna e numa coluna manual, sem requisito; o comprado não tem requisito nenhum nesta loja)
+          const ehFixado = nome === "fixadoManual" || nome === "compradoRevenda";
+          if (ehFixado) expect((await um<{ f: boolean }>(c, "SELECT fixado AS f FROM public._kanban_derivar_lote($1, ARRAY[$2::uuid], NULL)", [T, id])).f, `chave ${ligada}: ${nome} fixado`).toBe(true);
+          const esperado = nome === "semOrdem" ? null : ehFixado ? st : gate; // chave desligada: o gate TAMBÉM devolve o gravado (os dois lados coincidem)
+          expect(lote[id], `chave ${ligada}: ${nome}`).toBe(esperado);
+          if (ehFixado && ligada) expect(gate, `chave ${ligada}: ${nome}: o gate segue a derivação, é outra coluna de propósito`).not.toBe(st);
         }
         expect(lote[ids.reprovadoDev]).toBeNull();
         expect(lote[ids.reprovadoPlan]).toBeNull();

@@ -93,6 +93,15 @@ export const OBRIG_FILA: readonly ObrigEntrada[] = [
     down: "supabase/rollback/20261231998000_obrig_envio_down.sql",
     drop: "supabase/rollback/20261231998000_obrig_envio_down_drop.sql",
   },
+  {
+    // Task 6B: o card não sai da coluna com obrigatório vazio (3 funções redefinidas, nada novo: `_kanban_derivar_lote` capa a derivação, `kanban_mover` confere o limite, `_obrig_posicoes` lê o card fixado em coluna
+    // manual pela coluna dele). Viva = o `_kanban_derivar_lote` cita o capador. Só tem `down` (devolve os 3 textos de antes: md5 no cabeçalho da migration). Fica POR CIMA de tudo e sai PRIMEIRO na volta (LIFO),
+    // antes dos `_down_drop` da 994000/995000 (a guarda deles varre o texto das funções e acharia o nome dos helpers no `_kanban_derivar_lote` novo).
+    id: "998500",
+    vivaSql:
+      "SELECT EXISTS (SELECT 1 FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = '_kanban_derivar_lote' AND position('public._obrig_capar_derivacao(' in p.prosrc) > 0) AS v",
+    down: "supabase/rollback/20261231998500_obrig_saida_coluna_down.sql",
+  },
 ];
 
 /** `SET LOCAL` das migrations vale para a txn INTEIRA do teste: devolve ao normal da suíte. */

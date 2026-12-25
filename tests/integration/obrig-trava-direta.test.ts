@@ -78,7 +78,7 @@ async function garante(c: Client): Promise<void> {
 }
 /** Desfaz SÓ a 996000 NESTA txn (o `_down` e o `_down_drop`): a 995700 e as de baixo citam o conferente, e o `_down_drop` delas recusa enquanto ele existir (LIFO). */
 async function sem996(c: Client): Promise<void> {
-  await dropObrigSePreciso(c, OBRIG_FILA.filter((e) => e.id === "996000" || e.id === "997000" || e.id === "997500" || e.id === "998000")); // a 997000 (Task 5) fica por cima e sai antes (a ida dela exige a 996000)
+  await dropObrigSePreciso(c, OBRIG_FILA.filter((e) => e.id === "996000" || e.id === "997000" || e.id === "997500" || e.id === "998000" || e.id === "998500")); // a 997000 (Task 5) fica por cima e sai antes (a ida dela exige a 996000)
 }
 
 /**
@@ -2210,8 +2210,8 @@ describe.skipIf(!RODA)("obrig-trava-direta — migration, _down e _down_drop", (
     });
   });
 
-  it("ordem_lifo: o harness desfaz a 998000 (Task 6), a 997500 (Task 5B), a 997000 (Task 5) e a 996000 ANTES da 995700 e da 995000 (OBRIG_FILA em ordem de aplicação, 998000 por último); sem elas vivas, o _down_drop da 995700 passa", async () => {
-    expect(OBRIG_FILA.map((e) => e.id)).toEqual(["994000", "995000", "995500", "995700", "996000", "997000", "997500", "998000"]);
+  it("ordem_lifo: o harness desfaz a 998500 (Task 6B), a 998000 (Task 6), a 997500 (Task 5B), a 997000 (Task 5) e a 996000 ANTES da 995700 e da 995000 (OBRIG_FILA em ordem de aplicação, 998500 por último); sem elas vivas, o _down_drop da 995700 passa", async () => {
+    expect(OBRIG_FILA.map((e) => e.id)).toEqual(["994000", "995000", "995500", "995700", "996000", "997000", "997500", "998000", "998500"]);
     await withTx(async (c) => {
       await garante(c);
       await dropObrigSePreciso(c);
@@ -2220,6 +2220,7 @@ describe.skipIf(!RODA)("obrig-trava-direta — migration, _down e _down_drop", (
       expect(await obrigViva(c, OBRIG_FILA.find((x) => x.id === "997000")!)).toBe(false);
       expect(await obrigViva(c, OBRIG_FILA.find((x) => x.id === "997500")!)).toBe(false);
       expect(await obrigViva(c, OBRIG_FILA.find((x) => x.id === "998000")!)).toBe(false);
+      expect(await obrigViva(c, OBRIG_FILA.find((x) => x.id === "998500")!)).toBe(false);
       expect(await existe(c, "public._obrig_antes(uuid[])")).toBe(false);
       expect(await existe(c, "public.salvar_modelo_servico_mo_inicial(uuid,jsonb)")).toBe(false);
     });
