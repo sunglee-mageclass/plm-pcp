@@ -127,6 +127,13 @@ export const OBRIG_FILA: readonly ObrigEntrada[] = [
       "SELECT coalesce(to_regprocedure('public._auditoria_numjson_ok(text,text)') IS NOT NULL AND position('tenant_config_obrig_permitidos.campos' in pg_get_functiondef(to_regprocedure('public._auditoria_numjson_ok(text,text)'))) > 0, false) AS v",
     down: "supabase/rollback/20261231998800_obrig_auditoria_valores_down.sql",
   },
+  {
+    // Task 9B: o preço do card COMPRADO e o card numa transação só (2 funções NOVAS: o wrapper `salvar_card_comprado_com_preco` e o interno; NADA existente é redefinido). Ela chama o núcleo da 995000 e os 3 `_core` de preço: fica POR CIMA de tudo e sai
+    // PRIMEIRO na volta (LIFO). Só tem `drop` (sem `down`: não há texto de antes a devolver); a sentinela é o wrapper. O texto das 2 funções NÃO cita nenhum `_obrig_*` (as guardas dos `_down_drop` varrem o texto das funções).
+    id: "998900",
+    sentinela: "public.salvar_card_comprado_com_preco(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)",
+    drop: "supabase/rollback/20261231998900_obrig_preco_comprado_card_down_drop.sql",
+  },
 ];
 
 /** `SET LOCAL` das migrations vale para a txn INTEIRA do teste: devolve ao normal da suíte. */

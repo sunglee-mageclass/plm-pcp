@@ -31,7 +31,7 @@ const NCM1 = "61044300";
 /** A fila inteira tem de estar viva: este teste NÃO aplica migration (nada de DDL). */
 async function exigeFila(c: Client): Promise<void> {
   for (const e of OBRIG_FILA) {
-    if (!(await obrigViva(c, e))) throw new Error(`pré-requisito: a migration ${e.id} não está viva na cópia local (este teste não aplica nada; suba a fila 994000…998700 na cópia)`);
+    if (!(await obrigViva(c, e))) throw new Error(`pré-requisito: a migration ${e.id} não está viva na cópia local (este teste não aplica nada; suba a fila 994000…998900 na cópia)`);
   }
 }
 /** Coluna AUTOMÁTICA = a que está em `auto`. O resto do fluxo é MANUAL (sem requisito). */

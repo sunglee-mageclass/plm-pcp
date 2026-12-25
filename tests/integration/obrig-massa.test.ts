@@ -978,13 +978,14 @@ describe.skipIf(!RODA)("obrig-massa — migration, _down e _down_drop", () => {
 
   it("ordem_lifo: a 997000 vem antes da 997500 (Task 5B), da 998000 (Task 6), da 998500 e da 998600 (Task 6B), que ficam por cima, e sai ANTES de todas as de baixo (sem ela, o _down_drop da 995000 passa); o harness a desfaz sozinho", async () => {
     const ids = OBRIG_FILA.map((e) => e.id);
-    expect(ids[ids.length - 7]).toBe("997000");
-    expect(ids[ids.length - 6]).toBe("997500");
-    expect(ids[ids.length - 5]).toBe("998000");
-    expect(ids[ids.length - 4]).toBe("998500");
-    expect(ids[ids.length - 3]).toBe("998600");
-    expect(ids[ids.length - 2]).toBe("998700"); // Task 6C
-    expect(ids[ids.length - 1]).toBe("998800"); // Task 8B: por cima de tudo
+    expect(ids[ids.length - 8]).toBe("997000");
+    expect(ids[ids.length - 7]).toBe("997500");
+    expect(ids[ids.length - 6]).toBe("998000");
+    expect(ids[ids.length - 5]).toBe("998500");
+    expect(ids[ids.length - 4]).toBe("998600");
+    expect(ids[ids.length - 3]).toBe("998700"); // Task 6C
+    expect(ids[ids.length - 2]).toBe("998800"); // Task 8B
+    expect(ids[ids.length - 1]).toBe("998900"); // Task 9B: por cima de tudo
     await withTx(async (c) => {
       await garante(c);
       await dropObrigSePreciso(c);
