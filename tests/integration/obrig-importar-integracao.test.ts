@@ -862,7 +862,7 @@ describe.skipIf(!RODA)("obrig 5B — Step 4b (fura_* e consequencia_*)", () => {
       await recusaObrig(integ(c, [await item(c, a, { fotos_modelo: [`${T}/fotos_modelo/5b.jpg`] })]));
     });
   });
-  // Step 4b (7): card FIXADO numa coluna exigida, pelas 2 portas. Com a chave do kanban DESLIGADA todas as colunas são movidas à mão: a posição julgada é a gravada.
+  // Step 4b (7): card FIXADO numa coluna exigida, pelas 2 portas. Com a chave do kanban DESLIGADA todas as colunas são movidas à mão: a posição julgada é a gravada. Com a chave LIGADA o brief NÃO vale (as RPCs julgam pela derivação): ver o `consequencia_` abaixo, que registra o achado.
   it("fura_card_fixado_em_coluna_manual_exigida_recusa", async () => {
     await withTx(async (c) => {
       await montar(c, { ...LOJA_MANUAL, kanbanAuto: false });
@@ -891,13 +891,24 @@ describe.skipIf(!RODA)("obrig 5B — Step 4b (fura_* e consequencia_*)", () => {
       }
     });
   });
-  it("consequencia_card_fixado_em_coluna_manual_com_chave_ligada_e_julgado_pela_derivacao", async () => {
+  it("consequencia_card_fixado_em_coluna_manual_com_chave_ligada_rpc_pela_derivacao_direto_pela_gravada", async () => {
     await withTx(async (c) => {
-      // com a chave LIGADA e `c`, `d`, `e` manuais, a posição que as RPCs julgam é a da DERIVAÇÃO (a mesma do Sheet e da massa, R6/R7): o motor para em `b`, antes da coluna que exige o NCM.
-      // O card fixado em `c` está, para a regra, ANTES dela: as 2 portas gravam, igual ao Salvar do Sheet. A trava dura vale quando a coluna exigida é automática ou a chave está desligada (teste acima).
+      // ACHADO DA CORREÇÃO 1 (aguarda decisão; o teste só registra o que o banco faz hoje, nenhuma decisão do dono o manda assim): com a chave LIGADA e `c`, `d`, `e` manuais, a posição que as RPCs julgam
+      // (`_obrig_posicoes`, a mesma de `_kanban_status_gate`) é a da DERIVAÇÃO, `b`, a última automática antes do teto: o card fixado em `c` (a coluna que exige o NCM) passa nas 2 portas da 5B, igual ao
+      // Salvar do Sheet. Já a gravação DIRETA (PostgREST) julga pela coluna GRAVADA (`c`) e recusa o mesmo card (plano :65: "ali vale a coluna em que ele está"). Se o dono quiser as duas iguais, muda
+      // `_obrig_posicoes` (Task 3), que é de todas as portas: não cabe na 5B. Com a chave desligada as duas julgam pela gravada (teste `fura_card_fixado_em_coluna_manual_exigida_recusa`).
       await montar(c, LOJA_MANUAL);
       const fixado = await cardA(c, {}, { status: sc });
-      expect((await um<{ p: string }>(c, "SELECT public._obrig_posicoes($1::uuid, ARRAY[$2::uuid]) ->> $2::text AS p", [T, fixado])).p, "a posição julgada é a derivada").toBe(sb);
+      expect((await um<{ p: string }>(c, "SELECT public._obrig_posicoes($1::uuid, ARRAY[$2::uuid]) ->> $2::text AS p", [T, fixado])).p, "a posição julgada pelas RPCs é a derivada").toBe(sb);
+      expect((await um<{ g: string }>(c, "SELECT public._kanban_status_gate($1::uuid, $2::uuid, $3::text) AS g", [T, fixado, sc])).g, "o gate do kanban devolve a mesma").toBe(sb);
+      // a gravação direta recusa o MESMO card (posição gravada = c); a txn volta ao savepoint
+      await entraComo(c, U_COMUM);
+      await c.query("SAVEPOINT direto_fixado");
+      await c.query("SET LOCAL ROLE authenticated");
+      await expect(c.query("UPDATE public.modelos SET semana = 'S0' WHERE id = $1", [fixado])).rejects.toMatchObject({ code: "P0001", message: `obrigatorios_faltando: ${fixado}=ncm_preenchido` });
+      await c.query("ROLLBACK TO SAVEPOINT direto_fixado");
+      await c.query("RESET ROLE").catch(() => {});
+      // as 2 portas da 5B e o Sheet gravam o card
       expect(await impM(c, { nome: "x", semana: "S1" }, fixado)).toMatchObject({ acao: "complementado" });
       expect((await integ(c, [await item(c, fixado, { peso_kg: 0.3 })])).salvos).toBe(1);
       const sheet = await cardA(c, {}, { status: sc });
