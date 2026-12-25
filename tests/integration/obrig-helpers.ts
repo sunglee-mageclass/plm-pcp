@@ -69,6 +69,14 @@ export const OBRIG_FILA: readonly ObrigEntrada[] = [
     down: "supabase/rollback/20261231996000_obrig_trava_direta_down.sql",
     drop: "supabase/rollback/20261231996000_obrig_trava_direta_down_drop.sql",
   },
+  {
+    // Task 5: Editar em massa numa transação só (wrapper `editar_cards_em_massa` + `_editar_cards_em_massa_core`). O `_core` cita a foto de antes e a conferência de depois da 995000: fica POR CIMA e sai PRIMEIRO na volta (LIFO).
+    // O `down` deixa o `_core` recusando (`massa_indisponivel`); o `drop` apaga as 2 funções.
+    id: "997000",
+    sentinela: "public._editar_cards_em_massa_core(jsonb)",
+    down: "supabase/rollback/20261231997000_obrig_editar_em_massa_down.sql",
+    drop: "supabase/rollback/20261231997000_obrig_editar_em_massa_down_drop.sql",
+  },
 ];
 
 /** `SET LOCAL` das migrations vale para a txn INTEIRA do teste: devolve ao normal da suíte. */

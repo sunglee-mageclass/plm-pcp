@@ -74,9 +74,9 @@ async function garante(c: Client): Promise<void> {
   if (!(await obrigViva(c, E5700)) || (await md5Vivo(c, SIG_MO)) === ANTES[SIG_MO]) await aplica(c, MIG);
 }
 /** Desfaz SÓ a 996000 (Task 4) NESTA txn: o `_down_drop` da 995700 recusa enquanto o conferente dela citar o marcador de criação (LIFO). */
-const sem9960 = (c: Client): Promise<void> => dropObrigSePreciso(c, OBRIG_FILA.filter((e) => e.id === "996000"));
+const sem9960 = (c: Client): Promise<void> => dropObrigSePreciso(c, OBRIG_FILA.filter((e) => e.id === "996000" || e.id === "997000"));
 /** Desfaz a 995700 (o `_down` e o `_down_drop` dela) NESTA txn; a 996000 (Task 4) fica por cima e sai ANTES (o conferente dela cita o marcador de criação da 995700). */
-const sem5700 = (c: Client): Promise<void> => dropObrigSePreciso(c, OBRIG_FILA.filter((e) => e.id === "995700" || e.id === "996000"));
+const sem5700 = (c: Client): Promise<void> => dropObrigSePreciso(c, OBRIG_FILA.filter((e) => e.id === "995700" || e.id === "996000" || e.id === "997000"));
 
 /** Card criado pelo usuário COMUM (quem chama as RPCs nos testes): o gatilho do servidor grava nele o marcador de criação DELE (10 minutos). O super admin usa `criarCardBase` (padrão U_SUPER). */
 const criarCard = (c: Client, o: Omit<NonNullable<Parameters<typeof criarCardBase>[1]>, "autor"> = {}) => criarCardBase(c, { ...o, autor: U_COMUM });
@@ -607,7 +607,7 @@ describe.skipIf(!RODA)("obrig-portas — quem chama o conferente, quem escreve a
       await garante(c);
       const chamam = (await c.query("SELECT DISTINCT p.proname AS n FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.prokind = 'f' AND p.prosrc ~ '_obrig_depois\\s*\\(' AND p.proname <> '_obrig_depois' ORDER BY 1")).rows.map((x: { n: string }) => x.n);
       expect(chamam).toEqual([
-        "salvar_card_planejamento", "salvar_colaboradores_iniciais", "salvar_grade_revenda", "salvar_grade_revenda_inicial", "salvar_insumos_iniciais", "salvar_modelo_bom", "salvar_modelo_servico_mo",
+        "_editar_cards_em_massa_core", "salvar_card_planejamento", "salvar_colaboradores_iniciais", "salvar_grade_revenda", "salvar_grade_revenda_inicial", "salvar_insumos_iniciais", "salvar_modelo_bom", "salvar_modelo_servico_mo",
         "salvar_modelo_servico_mo_inicial", "salvar_produto_acabado", "salvar_produto_importado",
       ]);
       const duplicar = (await c.query("SELECT p.prosrc AS s FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = 'salvar_card_planejamento_inicial'")).rows;

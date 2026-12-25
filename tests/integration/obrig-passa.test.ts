@@ -55,6 +55,7 @@ const CONFEREM = [
   "salvar_insumos_iniciais", "salvar_modelo_servico_mo_inicial", "salvar_grade_revenda_inicial", // as portas de criação e os insumos iniciais conferem quando o marcador de criação não vale (rodada de correção 1, I-1)
   "_obrig_antes", "_obrig_depois",
   "_obrig_conferir_direto", // o conferente das gravações diretas (996000, Task 4): nenhuma RPC da lista o chama (o gatilho dele só age em quem grava como `authenticated`)
+  "editar_cards_em_massa", "_editar_cards_em_massa_core", // Editar em massa (997000, Task 5): confere como o Salvar do Sheet; nenhuma RPC da lista chega a ele
 ];
 
 describe.skipIf(!RODA)("obrig-passa — estrutural: nenhuma RPC da lista chega a um wrapper que confere", () => {
@@ -87,7 +88,7 @@ describe.skipIf(!RODA)("obrig-passa — estrutural: nenhuma RPC da lista chega a
       await garante(c);
       const r = (await c.query("SELECT p.proname AS n FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.prosrc ~ '_obrig_depois\\s*\\(' AND p.proname <> '_obrig_depois' ORDER BY 1")).rows.map((x: { n: string }) => x.n);
       for (const nome of r) expect(CONFEREM, nome).toContain(nome);
-      expect(new Set(r).size).toBe(10);
+      expect(new Set(r).size).toBe(11); // as 10 de antes + _editar_cards_em_massa_core (Task 5)
     });
   });
 });

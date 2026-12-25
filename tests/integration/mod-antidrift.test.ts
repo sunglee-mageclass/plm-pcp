@@ -71,6 +71,8 @@ const DONOS: { re: RegExp; dono: string; extras?: string[] }[] = [
   { re: /^receber_item_oc_importado$/, dono: "produto_importado" },
   // Urgentes R2 T10 (20261103175000): BOM inicial de insumo do card interno novo = Criacao.
   { re: /^salvar_insumos_iniciais$/, dono: "criacao" },
+  // Campos obrigatorios em 2 niveis, Task 5 (20261231997000): Editar em massa numa transacao so; o wrapper usa _exige_modulos('criacao') (o `_core` nao tem EXECUTE para ninguem de fora).
+  { re: /^editar_cards_em_massa$/, dono: "criacao" },
   // Botoes Regerar REF por card (20261201110000): previa so leitura + RPC atomica da REF/SKUs do card = modulo Criacao.
   { re: /^(ref_regerar_previa|regerar_ref_card)$/, dono: "criacao" },
   // Botoes Regerar SKUs da loja (20261201120000): a guarda admin-only dos 2 wrappers (previa/aplicar em lote) usa _exige_modulos('criacao').
