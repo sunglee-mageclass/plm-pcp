@@ -359,12 +359,17 @@ describe.skipIf(!RODA)("obrig-trava-pa-pi — outra loja, ordem das travas, ACL 
         await c.query(
           `SELECT p.oid::regprocedure::text AS f FROM pg_proc p
             WHERE p.pronamespace = 'public'::regnamespace AND p.prokind = 'f'
-              AND p.proname NOT IN ('salvar_produto_acabado', 'salvar_produto_importado', 'salvar_grade_revenda')
+              AND p.proname NOT IN ('salvar_produto_acabado', 'salvar_produto_importado', 'salvar_grade_revenda', 'salvar_produto_acabado_com_preco', '_salvar_produto_acabado_com_preco_core')
               AND p.prosrc ~ '(^|[^_a-z])(salvar_produto_acabado|salvar_produto_importado|salvar_grade_revenda)\\s*\\('
             ORDER BY 1`,
         )
       ).rows;
       expect(chamadores).toEqual([]);
+      // a 999000 (Task 10A: o preço do Produto Acabado + o produto numa transação) CHAMA `salvar_produto_acabado` de propósito, mas só é chamada pelo navegador e não liga nem desliga a GUC do sistema
+      for (const nome of ["salvar_produto_acabado_com_preco", "_salvar_produto_acabado_com_preco_core"]) {
+        const r = (await c.query("SELECT prosrc FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname = $1", [nome])).rows;
+        for (const x of r) expect(x.prosrc, nome).not.toMatch(/kanban_sistema/);
+      }
       // e o texto das 5 não liga nem desliga a GUC do sistema
       for (const f of CINCO) {
         const src = (await um<{ s: string }>(c, "SELECT prosrc AS s FROM pg_proc WHERE oid = to_regprocedure($1)", [f.sig])).s;

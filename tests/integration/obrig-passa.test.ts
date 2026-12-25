@@ -58,6 +58,7 @@ const CONFEREM = [
   "editar_cards_em_massa", "_editar_cards_em_massa_core", // Editar em massa (997000, Task 5): confere como o Salvar do Sheet; nenhuma RPC da lista chega a ele
   "importar_modelo_linha", "importar_produto_linha", "integracao_salvar", // o Importar (complementar) e a Integração (997500, Task 5B): conferem; nenhuma RPC da lista chega a eles
   "salvar_card_comprado_com_preco", "_salvar_card_comprado_com_preco_core", // o preço do comprado + o card numa transação (998900, Task 9B): CHEGA ao núcleo, por isso NUNCA em PASSA (os 3 gravadores de preço de hoje seguem em PASSA)
+  "salvar_produto_acabado_com_preco", "_salvar_produto_acabado_com_preco_core", // o preço do Produto Acabado + o produto numa transação (999000, Task 10A): CHEGA ao `salvar_produto_acabado` (que confere), por isso NUNCA em PASSA
 ];
 
 describe.skipIf(!RODA)("obrig-passa — estrutural: nenhuma RPC da lista chega a um wrapper que confere", () => {

@@ -134,6 +134,13 @@ export const OBRIG_FILA: readonly ObrigEntrada[] = [
     sentinela: "public.salvar_card_comprado_com_preco(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)",
     drop: "supabase/rollback/20261231998900_obrig_preco_comprado_card_down_drop.sql",
   },
+  {
+    // Task 10A: o preço do PRODUTO ACABADO e o produto numa transação só (2 funções NOVAS: o wrapper `salvar_produto_acabado_com_preco` e o interno; NADA existente é redefinido). Chama o `salvar_produto_acabado` de 4 argumentos e os 2 `_core` de preço da revenda:
+    // fica POR CIMA de tudo (inclusive da 998900) e sai PRIMEIRO na volta (LIFO). Só tem `drop` (sem `down`: não há texto de antes a devolver); a sentinela é o wrapper. O texto das 2 funções NÃO cita nenhum `_obrig_*`.
+    id: "999000",
+    sentinela: "public.salvar_produto_acabado_com_preco(uuid,jsonb,jsonb,integer,jsonb)",
+    drop: "supabase/rollback/20261231999000_obrig_preco_produto_acabado_down_drop.sql",
+  },
 ];
 
 /** `SET LOCAL` das migrations vale para a txn INTEIRA do teste: devolve ao normal da suíte. */
