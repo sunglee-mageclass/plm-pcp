@@ -39,6 +39,10 @@
 -- ATENCAO NO DEPLOY: a 996000 recusa o UPDATE direto do dialogo atual em loja com a regra ligada. A 996000, esta migration e a troca do dialogo para a RPC (task de tela) sobem JUNTAS: sem a troca do dialogo, a Editar em massa fica recusada nas lojas com a regra ligada.
 -- MEDIDA (Step 5, cópia local, 300 cards num grupo so, patch de estilista_id, config ativa com 1 campo exigido e todos os cards completos; inclui a conferencia que roda no COMMIT: SET CONSTRAINTS ALL IMMEDIATE):
 --   kanban automatico DESLIGADO: 2602 a 2726 ms; LIGADO: 3692 a 3725 ms (4 medidas de cada; o custo e quase todo da conferencia de depois dos cards, a mesma do Salvar do Sheet, mais os gatilhos do kanban).
+-- MEDIDA 2 (correcao 1 da Task 5, copia local, 300 cards em Reprovado voltando ao kanban num grupo so: patch status_planejamento para o status de volta, todos completos e alem do teto, regra ligada com 1 campo exigido; a janela
+--   inclui o julgamento de posicao que o COMMIT faz (o gatilho adiado da 996000, que julga os 300) e a fila do kanban; teste massa_300_saindo_do_reprovado_tempo, que tambem prova que o julgamento alcanca os 300):
+--   kanban automatico DESLIGADO: 600 a 747 ms; LIGADO: 813 a 918 ms (7 medidas de cada). Bem abaixo do caso do Estilista acima. Os dois testes de tempo falham acima de 6,5 s,
+--   abaixo do statement_timeout de 8 s do papel authenticated.
 -- DEPENDE DE: 995000/995500 (a foto de antes e a conferencia de depois), 996000 (o gatilho de posicao) e as funcoes de login/modulo/pagina. Nao toma trava de tabela (so CREATE FUNCTION): qualquer horario.
 -- DEPLOY: banco ANTES do site; ordem da frente: 993000 -> 994000 -> 995000 -> 995500 -> 995700 -> 996000 -> 997000 -> ... SITE. As seguintes CITAM estas funcoes: nao desfazer sem desfazer antes as seguintes (LIFO).
 -- VOLTA: supabase/rollback/20261231997000_obrig_editar_em_massa_down.sql (o _core passa a recusar com massa_indisponivel; o wrapper fica; nada grava) e, opcional, ..._down_drop.sql (apaga as 2 funcoes; so passa DEPOIS do _down).
@@ -46,9 +50,10 @@
 -- Aplicar fora de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>. NUNCA \i dentro de BEGIN...ROLLBACK (o COMMIT vaza).
 -- ============================== ACCEPTED-MD5 (guarda; pg_get_functiondef de cada funcao) ==============================
 --   public._editar_cards_em_massa_core(jsonb)
---       DEPOIS ad16041d2d501d881d1f2e9f9bf17b36
+--       DEPOIS c7502bd07b1583fe528f8c03e14a47e9
 --       RECUSA (texto do _down, massa_indisponivel) 7cbd37cd159cf81ed3e1f4511147821d
 --       1a VERSAO (so cópia local, commit 4ea059d7, sem a conferencia das referencias do patch; aceita como ponto de partida) 126d64bd1e3b634869c1410138ed164e
+--       2a VERSAO (so cópia local, commit c263dfa7; igual a de DEPOIS menos um comentario do corpo; aceita como ponto de partida) ad16041d2d501d881d1f2e9f9bf17b36
 --   public.editar_cards_em_massa(jsonb)
 --       DEPOIS b967a1df0231dfdfb4418c1d7fab06ea
 -- =============================================================================================================================
@@ -83,7 +88,7 @@ BEGIN
   -- se ja existem (ida repetida ou depois do _down): so o texto DEPOIS (o _core tambem aceita o de recusa do _down)
   IF to_regprocedure('public._editar_cards_em_massa_core(jsonb)') IS NOT NULL THEN
     v := md5(pg_get_functiondef(to_regprocedure('public._editar_cards_em_massa_core(jsonb)')));
-    IF v IS DISTINCT FROM 'ad16041d2d501d881d1f2e9f9bf17b36' AND v IS DISTINCT FROM '7cbd37cd159cf81ed3e1f4511147821d' AND v IS DISTINCT FROM '126d64bd1e3b634869c1410138ed164e' THEN
+    IF v IS DISTINCT FROM 'c7502bd07b1583fe528f8c03e14a47e9' AND v IS DISTINCT FROM '7cbd37cd159cf81ed3e1f4511147821d' AND v IS DISTINCT FROM '126d64bd1e3b634869c1410138ed164e' AND v IS DISTINCT FROM 'ad16041d2d501d881d1f2e9f9bf17b36' THEN
       RAISE EXCEPTION 'obrig997_fn: _editar_cards_em_massa_core com texto inesperado (md5 %) - outra mudanca por cima', v USING ERRCODE = 'P0001';
     END IF;
   END IF;
@@ -104,7 +109,7 @@ CREATE OR REPLACE FUNCTION public._editar_cards_em_massa_core(_grupos jsonb)
  SET search_path TO 'public'
 AS $function$
 DECLARE
-  -- as 16 colunas que o dialogo "Editar em massa" grava (lista FECHADA). Nenhuma e de fechamento, de lacre, de lancamento (lancado) nem de posicao no kanban (status_desenvolvimento).
+  -- as 16 colunas que o dialogo "Editar em massa" grava (lista FECHADA). Nenhuma e de fechamento, de lacre, de lancamento nem de posicao no kanban: as colunas de estado do card ficam fora da lista.
   c_chaves constant text[] := ARRAY[
     'colecao_id', 'colecao', 'subcolecao', 'categoria_principal_id', 'subcategoria1_id', 'subcategoria2_id', 'estilista_id', 'linha_id',
     'origem', 'semana', 'mes_id', 'ano_id', 'status_planejamento', 'versao', 'data_lancamento', 'data_lancamento_real'
@@ -252,7 +257,7 @@ DECLARE
   v text;
 BEGIN
   FOR r IN SELECT x.sig, x.depois, x.concedida FROM (VALUES
-      ('public._editar_cards_em_massa_core(jsonb)', 'ad16041d2d501d881d1f2e9f9bf17b36', false),
+      ('public._editar_cards_em_massa_core(jsonb)', 'c7502bd07b1583fe528f8c03e14a47e9', false),
       ('public.editar_cards_em_massa(jsonb)', 'b967a1df0231dfdfb4418c1d7fab06ea', true)
     ) AS x(sig, depois, concedida) LOOP
     v := md5(pg_get_functiondef(to_regprocedure(r.sig)));

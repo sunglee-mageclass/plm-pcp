@@ -87,14 +87,14 @@ async function outroColab(c: Client, nome: string): Promise<string> {
 /** Card "ANTIGO" (sem marcador de criação) da Loja Teste, por padrão em `c` com Estilista preenchido. */
 const card = (c: Client, cad: Cadastros, campos: Record<string, unknown> = {}, extra: { status?: string | null; origem?: "interno" | "revenda" | "importado"; ordemEnviada?: boolean } = {}): Promise<string> =>
   criarCard(c, { autor: null, status: extra.status === undefined ? sc : extra.status, origem: extra.origem, ordemEnviada: extra.ordemEnviada, campos: { estilista_id: cad.colab, ...campos } });
-/** `n` cards da Loja Teste de uma vez (como dono, sem marcador). */
-async function cardsEmLote(c: Client, n: number, estilista: string | null, status: string | null = sc): Promise<string[]> {
+/** `n` cards da Loja Teste de uma vez (como dono, sem marcador). `statusPlan` (opcional) grava o `status_planejamento` (ex.: `reprovado`); sem ele a coluna fica no padrão dela. */
+async function cardsEmLote(c: Client, n: number, estilista: string | null, status: string | null = sc, statusPlan?: string): Promise<string[]> {
   return semJwt(c, async () =>
     (
       await c.query(
-        `INSERT INTO public.modelos (tenant_id, nome, origem, ordem_criacao_enviada, status_desenvolvimento, estilista_id)
-         SELECT $1, 'ITEST obrig massa ' || g, 'interno', true, $2, $3 FROM generate_series(1, $4) g RETURNING id`,
-        [T, status, estilista, n],
+        `INSERT INTO public.modelos (tenant_id, nome, origem, ordem_criacao_enviada, status_desenvolvimento, estilista_id${statusPlan === undefined ? "" : ", status_planejamento"})
+         SELECT $1, 'ITEST obrig massa ' || g, 'interno', true, $2, $3${statusPlan === undefined ? "" : ", $5"} FROM generate_series(1, $4) g RETURNING id`,
+        statusPlan === undefined ? [T, status, estilista, n] : [T, status, estilista, n, statusPlan],
       )
     ).rows.map((r) => r.id as string),
   );
@@ -876,13 +876,13 @@ describe.skipIf(!RODA)("obrig-massa — fura_duas_pessoas (2 conexões, COMMIT r
 
 // ───────────────────────── 4) a migration e os inversos ─────────────────────────
 /** Os 3 textos registrados no cabeçalho `ACCEPTED-MD5` da migration e dos inversos (pg_get_functiondef). */
-/** `v1` = a 1ª versão do `_core` (commit 4ea059d7, só na cópia local, sem a conferência das referências do patch): a ida e o `_down` a aceitam como ponto de partida. */
-const MD5 = { core: "ad16041d2d501d881d1f2e9f9bf17b36", wrap: "b967a1df0231dfdfb4418c1d7fab06ea", stub: "7cbd37cd159cf81ed3e1f4511147821d", v1: "126d64bd1e3b634869c1410138ed164e" } as const;
+/** `v1` = a 1ª versão do `_core` (commit 4ea059d7, só na cópia local, sem a conferência das referências do patch) e `v2` = a 2ª (commit c263dfa7, só na cópia local; o texto de DEPOIS só tirou um comentário do corpo): a ida e o `_down` as aceitam como ponto de partida. */
+const MD5 = { core: "c7502bd07b1583fe528f8c03e14a47e9", wrap: "b967a1df0231dfdfb4418c1d7fab06ea", stub: "7cbd37cd159cf81ed3e1f4511147821d", v1: "126d64bd1e3b634869c1410138ed164e", v2: "ad16041d2d501d881d1f2e9f9bf17b36" } as const;
 const fnSrc = async (c: Client, sig: string): Promise<string> => (await um<{ s: string }>(c, "SELECT prosrc AS s FROM pg_proc WHERE oid = to_regprocedure($1)", [sig])).s;
 
 describe.skipIf(!RODA)("obrig-massa — migration, _down e _down_drop", () => {
   it("registro: os md5 do cabeçalho ACCEPTED-MD5 da ida e dos 2 inversos batem com o texto vivo (DEPOIS) e com o texto de recusa do _down", async () => {
-    for (const [arq, md5s] of [[MIG, [MD5.core, MD5.stub, MD5.wrap, MD5.v1]], [DOWN, [MD5.core, MD5.stub, MD5.wrap, MD5.v1]], [DROP, [MD5.stub, MD5.wrap]]] as const) {
+    for (const [arq, md5s] of [[MIG, [MD5.core, MD5.stub, MD5.wrap, MD5.v1, MD5.v2]], [DOWN, [MD5.core, MD5.stub, MD5.wrap, MD5.v1, MD5.v2]], [DROP, [MD5.stub, MD5.wrap]]] as const) {
       const cab = ler(arq).split("SET client_encoding")[0];
       for (const m of md5s) expect(cab, `${arq} cita ${m}`).toContain(m);
     }
@@ -1021,7 +1021,7 @@ describe.skipIf(!RODA)("obrig-massa — migration, _down e _down_drop", () => {
 // ───────────────────────── 5) Step 5: o tempo de 300 cards de uma vez ─────────────────────────
 describe.skipIf(!RODA)("obrig-massa — tempo (Step 5): 300 cards num grupo só, pelo wrapper como authenticated, incluindo a conferência do COMMIT", () => {
   for (const auto of [false, true]) {
-    it(`tempo_300_cards (kanban automático ${auto ? "LIGADO" : "DESLIGADO"}): menos de 10 s (o critério de 5 s do plano é lido no relatório), com a regra ligada, 1 campo exigido e todos os cards completos`, async () => {
+    it(`tempo_300_cards (kanban automático ${auto ? "LIGADO" : "DESLIGADO"}): menos de 6,5 s (o critério de 5 s do plano é lido no relatório), com a regra ligada, 1 campo exigido e todos os cards completos`, async () => {
       await withTx(async (c) => {
         const cad = await montar(c, auto ? { ...LOJA, kanbanAuto: true, requisitos: { desenho_tecnico: ["ordem_criacao_enviada"], em_negociacao: ["ordem_criacao_enviada"], em_modelagem: ["ordem_criacao_enviada"] } } : LOJA);
         const outro = await outroColab(c, "T5 outro estilista");
@@ -1043,9 +1043,57 @@ describe.skipIf(!RODA)("obrig-massa — tempo (Step 5): 300 cards num grupo só,
         expect(await campo(c, ids[0], "estilista_id")).toBe(outro);
         const linha = `tempo_300_cards kanban_automatico=${auto ? "ligado" : "desligado"} ms=${Math.round(ms)}\n`;
         if (process.env.T5_TEMPOS) appendFileSync(process.env.T5_TEMPOS, linha);
-        // Critério do plano: parar e relatar se passar de 5 s (medido: ~2,9 s com o kanban desligado e ~4,8 s ligado; o custo é quase todo da conferência de depois, 300 × ~7 ms, mais os gatilhos do kanban). Como o tempo de parede varia
-        // com a máquina, o teto que FALHA o teste é folgado (10 s: pega só explosão, como laço quadrático); os 2 números vão no relatório da Task 5.
-        expect(ms, linha).toBeLessThan(10_000);
+        // Critério do plano: parar e relatar se passar de 5 s (medido, janela limpa: ~2,6 s com o kanban desligado e ~3,7 s ligado; o custo é quase todo da conferência de depois, 300 × ~7 ms, mais os gatilhos do kanban).
+        // Como o tempo de parede varia com a máquina, o teto que FALHA o teste é folgado, mas FICA ABAIXO do statement_timeout de 8 s do papel authenticated (o SET LOCAL ROLE deste teste não aplica o timeout do papel):
+        // uma regressão que levasse os 300 cards a 8 s ou mais daria 57014 em produção e não pode passar verde aqui. Os números vão no relatório da Task 5.
+        expect(ms, linha).toBeLessThan(6_500);
+      });
+    }, 60_000);
+  }
+});
+
+// ───────────────────────── 5b) o caso que a revisão não pôde medir: 300 cards SAINDO do Reprovado ─────────────────────────
+describe.skipIf(!RODA)("obrig-massa — tempo (correção 1): 300 cards em Reprovado voltando ao kanban num grupo só, com o julgamento de posição do COMMIT dentro da janela", () => {
+  for (const auto of [false, true]) {
+    it(`massa_300_saindo_do_reprovado_tempo (kanban automático ${auto ? "LIGADO" : "DESLIGADO"}): menos de 6,5 s, com a regra ligada e todos os cards completos além do teto (o R8 julga os 300)`, async () => {
+      await withTx(async (c) => {
+        const loja: OpcoesLoja = auto ? { ...LOJA_REPROVADO, kanbanAuto: true, requisitos: { desenho_tecnico: ["ordem_criacao_enviada"], em_negociacao: ["ordem_criacao_enviada"], em_modelagem: ["ordem_criacao_enviada"] } } : LOJA_REPROVADO;
+        const cad = await montar(c, loja);
+        // 300 cards em Reprovado, com o Estilista (completos), na coluna `aprovado` (além do teto: ao sair do Reprovado o veredito exige o Estilista de cada um)
+        const ids = await cardsEmLote(c, 300, cad.colab, se, "reprovado");
+        // descarrega o que a CRIAÇÃO dos 300 cards deixou na fila do kanban e no julgamento adiado: a janela medida é só a da massa
+        await c.query("SET CONSTRAINTS ALL IMMEDIATE");
+        await c.query("SET CONSTRAINTS ALL DEFERRED");
+        expect(Number((await um<{ n: string }>(c, "SELECT count(*) AS n FROM public.modelos WHERE id = ANY($1::uuid[]) AND status_planejamento = 'reprovado'", [ids])).n)).toBe(300);
+        await entraComo(c, U_COMUM);
+        await c.query("SAVEPOINT tempo");
+        await c.query("SET LOCAL ROLE authenticated");
+        const t0 = performance.now();
+        const r = await c.query("SELECT public.editar_cards_em_massa($1::jsonb) AS r", [JSON.stringify([{ ids, patch: { status_planejamento: "em_planejamento" } }])]);
+        await fechaPosicao(c); // o julgamento de posição que o COMMIT faria (a saída do Reprovado)
+        await c.query("SET CONSTRAINTS ALL IMMEDIATE"); // e o resto da fila do COMMIT (kanban)
+        const ms = performance.now() - t0;
+        await c.query("SET CONSTRAINTS ALL DEFERRED");
+        await c.query("RESET ROLE");
+        await c.query("RELEASE SAVEPOINT tempo");
+        expect(r.rows[0].r).toBe(300);
+        expect(await campo(c, ids[0], "status_planejamento")).toBe("em_planejamento");
+        expect(Number((await um<{ n: string }>(c, "SELECT count(*) AS n FROM public.modelos WHERE id = ANY($1::uuid[]) AND status_planejamento = 'em_planejamento'", [ids])).n)).toBe(300);
+        const linha = `massa_300_saindo_do_reprovado_tempo kanban_automatico=${auto ? "ligado" : "desligado"} ms=${Math.round(ms)}\n`;
+        if (process.env.T5_TEMPOS) appendFileSync(process.env.T5_TEMPOS, linha);
+        // Mesmo teto do tempo_300_cards: abaixo do statement_timeout de 8 s do authenticated (o SET LOCAL ROLE deste teste não aplica o timeout do papel). Critério do plano: parar e relatar se passar de 5 s.
+        expect(ms, linha).toBeLessThan(6_500);
+        // Prova de que a janela mediu o julgamento DE VERDADE (não um caso vazio): os MESMOS 300 cards, na mesma loja e com a mesma regra, mas com o Estilista vazio, são recusados na saída do Reprovado (40 ids e ";+260": o julgamento alcança os 300).
+        await semJwt(c, async () => c.query("UPDATE public.modelos SET status_planejamento = 'reprovado', estilista_id = NULL WHERE id = ANY($1::uuid[])", [ids]));
+        let msg = "";
+        try {
+          await massa(c, [{ ids, patch: { status_planejamento: "em_planejamento" } }]);
+        } catch (e) {
+          expect((e as { code?: string }).code).toBe("P0001");
+          msg = (e as Error).message;
+        }
+        expect(msg.startsWith("obrigatorios_faltando_mover: ")).toBe(true);
+        expect(msg.endsWith(";+260")).toBe(true);
       });
     }, 60_000);
   }
