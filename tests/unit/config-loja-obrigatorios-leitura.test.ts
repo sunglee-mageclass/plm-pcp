@@ -79,9 +79,7 @@ describe("useObrigPermitidos — carregando, erro e vazio são coisas diferentes
   }
   const esperar = async (ms = 0) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
   /** Espera até a condição valer (o RQ avisa o React por timers; contar um `setTimeout` só deixaria o teste instável sob carga). */
-  const ate = async (cond: () => boolean) => { for (let i = 0; i < 100 && !cond(); i++) await esperar(10); };
-  // `retry: 1` do hook espera ~1 s entre a 1ª tentativa e a 2ª: o teste dá o tempo.
-  const ATE_O_ERRO = 1300;
+  const ate = async (cond: () => boolean) => { for (let i = 0; i < 300 && !cond(); i++) await esperar(10); };
 
   it("1ª carga com falha: `erro`, `permitidos` INDEFINIDO (nunca []), `pronto` falso", async () => {
     respostas.push({ data: null, error: ERRO_BANCO }, { data: null, error: ERRO_BANCO });
@@ -123,7 +121,8 @@ describe("useObrigPermitidos — carregando, erro e vazio são coisas diferentes
     expect(ultimo!.permitidos).toEqual(["ncm_preenchido"]);
     respostas.push({ data: null, error: ERRO_BANCO }, { data: null, error: ERRO_BANCO });
     await act(async () => { await qc.invalidateQueries({ queryKey: chaveObrigPermitidos("loja-1") }); });
-    await esperar(ATE_O_ERRO); // as 2 tentativas (retry: 1 ≈ 1 s) terminam e o valor guardado tem de continuar
+    await ate(() => respostas.length === 0); // as 2 tentativas (retry: 1 ≈ 1 s) foram feitas e falharam: o valor guardado tem de continuar
+    await esperar(50);
     expect(respostas).toHaveLength(0);
     expect(ultimo!.permitidos).toEqual(["ncm_preenchido"]);
     expect(ultimo!.erro).toBe(false);
