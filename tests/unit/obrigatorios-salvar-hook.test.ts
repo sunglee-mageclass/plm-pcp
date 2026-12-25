@@ -84,10 +84,10 @@ function Sonda() {
   return null;
 }
 let qc: QueryClient;
-async function montar(d: Partial<Draft>, ctx: ContextoObrig | null = contexto()) {
+async function montar(d: Partial<Draft>, ctx: ContextoObrig | null = contexto(), baseDe: Partial<Draft> = {}) {
   h.log.length = 0;
   refs.rev.current = 3; refs.retry.current = false;
-  base = { ...emptyDraft(), nome: "Vestido" };
+  base = { ...emptyDraft(), nome: "Vestido", ...baseDe };
   baseRef.current = { draft: base };
   rascunho = { ...base, ...d };
   ctxDoTeste = ctx;
@@ -183,5 +183,60 @@ describe("o Salvar do Sheet com campos obrigatórios", () => {
     await act(async () => { await save.mutateAsync(undefined).catch(() => {}); });
     await assentar();
     expect(recusa).toBeNull();
+  });
+  // ── I-2 (revisão do item A): esvaziar um obrigatório que já estava cumprido ─────────────────────────────────────────────────────
+  it("esvaziar_obrigatorio_cumprido: NCM cumprido no salvo e apagado no rascunho → a prévia RECUSA (0 chamadas ao núcleo), aviso 'Para salvar, preencha: NCM.'", async () => {
+    await montar({ ncm: "" }, contexto({ cond: { ncm_preenchido: true, categoria_definida: true } }), { ncm: "61044300" });
+    const erro = await salvar();
+    expect(erro).toBeInstanceOf(FaltamObrigatoriosError);
+    expect(nucleos()).toHaveLength(0);
+    expect(recusa).toEqual(["ncm_preenchido"]);
+    expect(vi.mocked(toast.error).mock.calls.map((c) => c[0])).toEqual(["Para salvar, preencha: NCM."]);
+    expect(rascunho.ncm).toBe("");
+  });
+
+  it("recusa do BANCO com a `cond` salva toda verdadeira (a prévia não decide: config ainda carregando): a recusa do banco vira o aviso do mesmo jeito", async () => {
+    await montar({ ncm: "" }, contexto({ pronto: false, cond: { ncm_preenchido: true, categoria_definida: true } }), { ncm: "61044300" });
+    h.respostasNucleo.push({ code: "P0001", message: "obrigatorios_faltando: m1=ncm_preenchido" });
+    await salvar();
+    expect(nucleos()).toHaveLength(1);
+    expect(recusa).toEqual(["ncm_preenchido"]);
+    expect(vi.mocked(toast.error).mock.calls.map((c) => c[0])).toEqual(["Para salvar, preencha: NCM."]);
+  });
+
+  it("exigidos cumpridos no salvo e no rascunho depois de uma mudança comum: cabeçalho INTEIRO (a prévia rodou, mas não há exigido vazio depois)", async () => {
+    await montar({ nome: "Vestido novo", ncm: "61044300" }, contexto({ cond: { ncm_preenchido: true, categoria_definida: true } }), { ncm: "61044300" });
+    expect(await salvar()).toBeNull();
+    expect(nucleos()[0].args._header.nome).toBe("Vestido novo");
+    expect(nucleos()[0].args._header.ncm).toBe("61044300");
+  });
+
+  it("preencheu TODOS os exigidos que faltavam: cabeçalho inteiro (nenhum exigido vazio depois do Salvar)", async () => {
+    await montar({ ncm: "61044300", categoria_principal_id: "cat-1" });
+    expect(await salvar()).toBeNull();
+    expect(nucleos()[0].args._header.nome).toBe("Vestido");
+    expect(nucleos()[0].args._header.ncm).toBe("61044300");
+  });
+
+  // ── M-4: o que NÃO é recusa de obrigatório segue o caminho de sempre ────────────────────────────────────────────────────────────
+  it("P0409 real do núcleo continua no merge/retry (reenvia com a revisão nova) e NÃO vira aviso de obrigatório", async () => {
+    await montar({ ncm: "61044300" });
+    h.respostasNucleo.push({ code: "P0409", message: "conflito_versao: card" });
+    await salvar();
+    expect(recusa).toBeNull();
+    expect(vi.mocked(toast.error).mock.calls.map((c) => String(c[0])).some((t) => t.startsWith("Para salvar, preencha"))).toBe(false);
+    // o caminho do conflito reenviou o núcleo UMA vez com a revisão nova (3 → 4); a recusa de obrigatório nunca reenvia
+    expect(nucleos().map((c) => c.args._rev_base)).toEqual([3, 4]);
+  });
+
+  it("P0001 'card_reprovado_pcp' do núcleo NÃO vira aviso de obrigatório: segue o toast de sempre, sem recusa na tela", async () => {
+    await montar({ ncm: "61044300" });
+    h.respostasNucleo.push({ code: "P0001", message: "card_reprovado_pcp: este card foi reprovado pelo PCP" });
+    await salvar();
+    expect(nucleos()).toHaveLength(1);
+    expect(recusa).toBeNull();
+    const textos = vi.mocked(toast.error).mock.calls.map((c) => String(c[0]));
+    expect(textos).toHaveLength(1);
+    expect(textos[0].startsWith("Para salvar, preencha")).toBe(false);
   });
 });

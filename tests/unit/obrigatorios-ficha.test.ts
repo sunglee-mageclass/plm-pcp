@@ -6,7 +6,7 @@ import { describe, it, expect } from "vitest";
 import { emptyDraft, type Draft } from "@/components/planejamento/modelo-shared";
 import { montarHeaderDoSalvar } from "@/components/planejamento/planejamento-detail/helpers";
 import {
-  blocosDoBomMudados, condicoesDepois, contagensDoRascunho, equipeMudou, faltamNoRascunho, headerSoMudancas, preverSalvar, unidadesDoSalvar, type EntradaPrevisao,
+  blocosDoBomMudados, bomComparavel, condicoesDepois, contagensDoRascunho, entradaDoSalvar, equipeMudou, faltamNoRascunho, headerSoMudancas, moGravaNoSalvar, preverSalvar, unidadesDoSalvar, type EntradaPrevisao,
 } from "@/components/planejamento/planejamento-detail/ficha/obrigatorios-ficha";
 
 const OPCOES = { podeEditarDev: true, refEditavel: false, podeEditarPlanejamento: true, origemComprada: false, editaVarejo: true, editaAtacado: true };
@@ -254,5 +254,115 @@ describe("o que este Salvar regrava E mudou (blocos do BOM e equipe)", () => {
     expect(equipeMudou([l("a", "p1")], [l("b", "p1")])).toBe(false);
     expect(equipeMudou([l("a", "p2")], [l("a", "p1")])).toBe(true);
     expect(equipeMudou([], null)).toBe(false);
+  });
+});
+
+// ── I-1 (revisão do item A): a prévia compara SÓ o que o `_obrig_retrato` do banco fotografa ─────────────────────────────────────────
+// Tecidos: numero, tipo, artigo, consumo, loss e variantes (ordem, variante, multiplicador, complementa) — NÃO as OCs alocadas (`oc_links`). Aviamentos/insumos: só a linha com o artigo escolhido
+// (o payload filtra a linha em branco). Grade: variante, total e as células ≠ 0 (linha toda zerada = linha ausente). Consumo com 4 casas e loss com 2 (as colunas `numeric`).
+describe("o BOM que a prévia compara é o que o banco fotografa (I-1)", () => {
+  const NENHUM = { tecidos: false, aviamentos: false, insumos: false, grade: false };
+  const snap = (o: Record<string, unknown>) => JSON.stringify({ blocks: [], aviamentos: [], etiquetas: [], grades: [], ...o });
+  const dez = <T,>(v: T) => Array.from({ length: 10 }, () => v);
+  const bloco = (o: Record<string, unknown> = {}) => ({
+    tipo: "tecido", numero: 1, artigo_id: "art-1", artigoIdsExtra: [], consumo: 1.2, loss_percent: 5, custo_previsto: 9,
+    variantes: ["var-1", ...dez(null).slice(1)], multiplicadores: dez(1), oc_links: dez([]), complementas: dez(null), ...o,
+  });
+  const oc = (q: number, prioridade = 1) => ({ oc_tecido_item_id: "oc-1", quantidade_m: q, prioridade });
+
+  it("oc_link_mudou_nao_e_mudanca_para_o_banco: alocar, mudar a quantidade ou tirar uma OC não mexe em nenhum bloco", () => {
+    const sem = snap({ blocks: [bloco()] });
+    const com = snap({ blocks: [bloco({ oc_links: [[oc(10)], ...dez([]).slice(1)] })] });
+    const outra = snap({ blocks: [bloco({ oc_links: [[oc(17, 2)], ...dez([]).slice(1)] })] });
+    expect(blocosDoBomMudados(com, sem)).toEqual(NENHUM);
+    expect(blocosDoBomMudados(outra, com)).toEqual(NENHUM);
+    expect(blocosDoBomMudados(sem, outra)).toEqual(NENHUM);
+  });
+
+  it("oc_link_mudou na prévia: card com NCM exigido e vazio, só a alocação de OC mudou → nenhuma unidade, passa (o banco aceita)", () => {
+    const b = base();
+    const e = entradaDoSalvar({
+      exigidos: ["ncm_preenchido"], condSalva: { ncm_preenchido: false }, header: salvar(b), base: b as unknown as Record<string, unknown>,
+      bom: { gravar: true, snapshot: snap({ blocks: [bloco({ oc_links: [[oc(10)], ...dez([]).slice(1)] })] }), snapshotBase: snap({ blocks: [bloco()] }), estado: { blocks: [], aviamentos: [], etiquetas: [], grades: [] } },
+      colaboradores: { enviados: null, base: [] }, mo: { enviadas: [], grava: false }, gradeComprado: null, comprado: false,
+    });
+    expect(unidadesDoSalvar(e)).toEqual([]);
+    expect(preverSalvar(e)).toEqual([]);
+  });
+
+  it("linha_em_branco_nao_e_mudanca_para_o_banco: '+ Aviamento'/'+ Insumo' sem escolher o artigo e a linha de grade toda zerada não mudam nada", () => {
+    const antes = snap({ aviamentos: [{ aviamento_id: "av-1", consumo: 2, loss_percent: 0 }], etiquetas: [{ etiqueta_id: "et-1", cor_id: null, consumo: 1, loss_percent: 0 }], grades: [{ variante_numero: 1, grades: { P: 3 }, grade_total: 3 }] });
+    const depois = snap({
+      aviamentos: [{ aviamento_id: "av-1", consumo: 2, loss_percent: 0 }, { aviamento_id: null, variante_aviamento_id: null, consumo: 0, loss_percent: 0 }],
+      etiquetas: [{ etiqueta_id: "et-1", cor_id: null, consumo: 1, loss_percent: 0 }, { etiqueta_id: null, cor_id: null, consumo: 0, loss_percent: 0 }],
+      grades: [{ variante_numero: 1, grades: { P: 3 }, grade_total: 3 }, { variante_numero: 2, grades: {}, grade_total: 0 }, { variante_numero: 3, grades: { P: 0, M: 0 }, grade_total: 0 }],
+    });
+    expect(blocosDoBomMudados(depois, antes)).toEqual(NENHUM);
+    // tecido sem artigo (bloco vazio) com consumo digitado também não grava
+    expect(blocosDoBomMudados(snap({ blocks: [bloco({ artigo_id: null, consumo: 3 })] }), snap({ blocks: [bloco({ artigo_id: null })] }))).toEqual(NENHUM);
+  });
+
+  it("linha em branco na prévia: o NCM preenchido + '+ Aviamento' sem artigo passa com Categoria vazia (só a coluna mudou)", () => {
+    const b = base();
+    const antes = snap({});
+    const e = entradaDoSalvar({
+      exigidos: ["categoria_definida", "ncm_preenchido"], condSalva: { categoria_definida: false, ncm_preenchido: false }, header: salvar(base({ ncm: "61044300" })), base: b as unknown as Record<string, unknown>,
+      bom: { gravar: true, snapshot: snap({ aviamentos: [{ aviamento_id: null, consumo: 0, loss_percent: 0 }] }), snapshotBase: antes, estado: { blocks: [], aviamentos: [{ aviamento_id: null, consumo: 0, loss_percent: 0, custo_previsto: 0 }], etiquetas: [], grades: [] } },
+      colaboradores: { enviados: null, base: [] }, mo: { enviadas: [], grava: false }, gradeComprado: null, comprado: false,
+    });
+    expect(unidadesDoSalvar(e)).toEqual(["col:ncm"]);
+    expect(preverSalvar(e)).toEqual([]);
+  });
+
+  it("o que o banco fotografa CONTINUA sendo mudança (controle: a prévia não vira 'nada muda')", () => {
+    const base0 = snap({ blocks: [bloco()], aviamentos: [{ aviamento_id: "av-1", consumo: 2, loss_percent: 0 }], etiquetas: [{ etiqueta_id: "et-1", cor_id: null, consumo: 1, loss_percent: 0 }], grades: [{ variante_numero: 1, grades: { P: 3 }, grade_total: 3 }] });
+    const quando = (patch: Record<string, unknown>) => blocosDoBomMudados(snap({ blocks: [bloco()], aviamentos: [{ aviamento_id: "av-1", consumo: 2, loss_percent: 0 }], etiquetas: [{ etiqueta_id: "et-1", cor_id: null, consumo: 1, loss_percent: 0 }], grades: [{ variante_numero: 1, grades: { P: 3 }, grade_total: 3 }], ...patch }), base0);
+    expect(blocosDoBomMudados(base0, base0)).toEqual(NENHUM);
+    expect(quando({ blocks: [bloco({ consumo: 1.3 })] })).toEqual({ ...NENHUM, tecidos: true });
+    expect(quando({ blocks: [bloco({ artigo_id: "art-2" })] })).toEqual({ ...NENHUM, tecidos: true });
+    expect(quando({ blocks: [bloco({ variantes: ["var-9", ...dez(null).slice(1)] })] })).toEqual({ ...NENHUM, tecidos: true });
+    expect(quando({ blocks: [bloco({ numero: 2 })] })).toEqual({ ...NENHUM, tecidos: true });
+    // o multiplicador e o casamento só valem nos complementares: o Tecido 1 é sempre 1:1 (o payload os zera), então mexer neles lá não muda nada
+    expect(quando({ blocks: [bloco({ multiplicadores: [2, ...dez(1).slice(1)], complementas: [["var-7"], ...dez(null).slice(1)] })] })).toEqual(NENHUM);
+    expect(quando({ blocks: [] })).toEqual({ ...NENHUM, tecidos: true });
+    const t2 = (o: Record<string, unknown> = {}) => bloco({ numero: 2, ...o });
+    const dois = (b: ReturnType<typeof bloco>) => blocosDoBomMudados(snap({ blocks: [b] }), snap({ blocks: [t2()] }));
+    expect(dois(t2({ multiplicadores: [2, ...dez(1).slice(1)] }))).toEqual({ ...NENHUM, tecidos: true });
+    expect(dois(t2({ complementas: [["var-7"], ...dez(null).slice(1)] }))).toEqual({ ...NENHUM, tecidos: true });
+    expect(quando({ aviamentos: [{ aviamento_id: "av-1", consumo: 3, loss_percent: 0 }] })).toEqual({ ...NENHUM, aviamentos: true });
+    expect(quando({ aviamentos: [{ aviamento_id: "av-1", consumo: 2, loss_percent: 0 }, { aviamento_id: "av-2", consumo: 1, loss_percent: 0 }] })).toEqual({ ...NENHUM, aviamentos: true });
+    expect(quando({ etiquetas: [{ etiqueta_id: "et-1", cor_id: "cor-1", consumo: 1, loss_percent: 0 }] })).toEqual({ ...NENHUM, insumos: true });
+    expect(quando({ grades: [{ variante_numero: 1, grades: { P: 4 }, grade_total: 4 }] })).toEqual({ ...NENHUM, grade: true });
+    expect(quando({ grades: [{ variante_numero: 1, grades: { P: 3 }, grade_total: 5 }] })).toEqual({ ...NENHUM, grade: true });
+    expect(quando({ grades: [{ variante_numero: 1, grades: { P: 3 }, grade_total: 3 }, { variante_numero: 2, grades: { M: 1 }, grade_total: 1 }] })).toEqual({ ...NENHUM, grade: true });
+  });
+
+  it("casas das colunas: consumo com mais de 4 casas e loss com mais de 2 viram o mesmo valor no banco (não é mudança)", () => {
+    expect(blocosDoBomMudados(snap({ blocks: [bloco({ consumo: 1.200001, loss_percent: 5.0004 })] }), snap({ blocks: [bloco()] }))).toEqual(NENHUM);
+    expect(blocosDoBomMudados(snap({ aviamentos: [{ aviamento_id: "a", consumo: 2.00001, loss_percent: 0.001 }] }), snap({ aviamentos: [{ aviamento_id: "a", consumo: 2, loss_percent: 0 }] }))).toEqual(NENHUM);
+    expect(blocosDoBomMudados(snap({ blocks: [bloco({ consumo: 1.2001 })] }), snap({ blocks: [bloco()] }))).toEqual({ ...NENHUM, tecidos: true });
+  });
+
+  it("bomComparavel: os dois snapshots precisam ser legíveis como BOM (texto quebrado ou sem objeto = não dá para dizer)", () => {
+    expect(bomComparavel(snap({}), snap({}))).toBe(true);
+    expect(bomComparavel(null, snap({}))).toBe(false);
+    expect(bomComparavel("{", snap({}))).toBe(false);
+    expect(bomComparavel("null", snap({}))).toBe(false);
+    expect(bomComparavel("[]", "[]")).toBe(false);
+  });
+});
+
+// ── M-3: a M.O. do aviso fixo e a do Salvar são a MESMA conta ──────────────────────────────────────────────────────────────────────
+describe("moGravaNoSalvar — a conta única da M.O. do Salvar e do aviso fixo (M-3)", () => {
+  const l = (valor: number) => ({ valor }) as any;
+  const ok = { custoFechado: false, podeEditarMO: true, veCustos: true, enviadas: [l(10)], base: [l(5)] };
+  it("grava: quem vê custos e pode editar a M.O., custo aberto, valores diferentes da base", () => {
+    expect(moGravaNoSalvar(ok)).toBe(true);
+  });
+  it("não grava: sem permissão de ver custos, sem permissão de editar a M.O., custo fechado ou valores iguais", () => {
+    expect(moGravaNoSalvar({ ...ok, veCustos: false })).toBe(false);
+    expect(moGravaNoSalvar({ ...ok, podeEditarMO: false })).toBe(false);
+    expect(moGravaNoSalvar({ ...ok, custoFechado: true })).toBe(false);
+    expect(moGravaNoSalvar({ ...ok, enviadas: [l(5)] })).toBe(false);
   });
 });

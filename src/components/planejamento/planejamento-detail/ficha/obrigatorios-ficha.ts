@@ -11,11 +11,13 @@
  *
  * Fonte das regras: `src/lib/obrigatorios/` (catálogo, régua, veredito). Testes: tests/unit/obrigatorios-ficha.test.ts e envio-explosao-obrigatorios.test.ts.
  */
-import type { EstadoBom } from "./ficha-calc";
+import { montarAviamentosPayload, montarTecidosPayload, type EstadoBom } from "./ficha-calc";
+import type { AviamentoRow, GradeRow, ModeloEtiquetaRow, TecidoBlock } from "@/components/desenvolvimento/modelo-detail/types";
 import type { Draft } from "@/components/planejamento/modelo-shared";
 import { normalizarDraftSalvo } from "@/components/planejamento/planejamento-detail/helpers";
 import { normalizarColaboradores, type LinhaColaborador } from "@/lib/equipe/colaboradores";
 import { entradaParaDerivacao, type KanbanAutoConfig } from "@/lib/kanban-auto";
+import { moLinhasEqual, type MoLinha } from "@/lib/mao-obra";
 import { OBRIG_ROTULO, OBRIG_UNIDADES, condicoesDaUnidade } from "@/lib/obrigatorios/catalogo";
 import { faltasDoErro, rotulosDasFaltas } from "@/lib/obrigatorios/erro";
 import { exigidosNaPosicao, faltasDoEnvio, fluxoDaOrigem, veredito, type ObrigConfig } from "@/lib/obrigatorios/regra";
@@ -203,30 +205,78 @@ export function contagensDoRascunho(i: {
   };
 }
 
-/** Quais blocos do BOM MUDARAM em relação à referência (os 2 snapshots de `snapshotBom`). Sem referência ou texto ilegível = nenhum (a prévia nunca aperta mais que o banco). */
-export function blocosDoBomMudados(atual: string | null | undefined, base: string | null | undefined): { tecidos: boolean; aviamentos: boolean; insumos: boolean; grade: boolean } {
-  const nenhum = { tecidos: false, aviamentos: false, insumos: false, grade: false };
-  if (!atual || !base) return nenhum;
+// ── o BOM como o banco o fotografa (I-1) ─────────────────────────────────────────────────────────────────────────────────────────────
+// O banco só considera "mudou" o que `_obrig_retrato` fotografa, e ele fotografa o que o Salvar GRAVA — não o rascunho inteiro. Comparar o JSON todo deixaria a prévia mais apertada que o banco (recusaria o que ele aceita):
+//  • tecidos: numero, tipo, artigo, consumo, loss e as variantes (ordem, variante, multiplicador, complementa) — NÃO as OCs alocadas (`oc_links`); só a linha com artigo (o payload filtra a vaga vazia);
+//  • aviamentos: numero, aviamento, variante, consumo, loss — só a linha com o aviamento escolhido (a linha em branco do "+ Aviamento" não vai ao banco);
+//  • insumos: numero, insumo, cor, consumo, loss — só a linha com o insumo escolhido (`montarEtiquetasPayload` filtra igual);
+//  • grade: variante, total e as células ≠ 0 — a linha toda zerada é o mesmo que linha ausente.
+// Consumo tem 4 casas e loss 2 (colunas `numeric`): mais casas viram o mesmo valor ao gravar. Os montadores do payload do Salvar são os MESMOS que o `salvar_card_planejamento` recebe (ficha-calc).
+const casas = (v: unknown, n: number): number => {
+  const f = 10 ** n;
+  return Math.round((Number(v) || 0) * f) / f;
+};
+const lista = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+
+type ProjecaoBom = { tecidos: unknown; aviamentos: unknown; insumos: unknown; grade: unknown };
+
+/** O snapshot do BOM (`snapshotBom`) como o banco o fotografa. `null` = ausente, ilegível ou fora da forma do BOM (não dá para dizer o que mudou). */
+function projetarBom(snapshot: string | null | undefined): ProjecaoBom | null {
+  if (!snapshot) return null;
   try {
-    const a = JSON.parse(atual) as Record<string, unknown>;
-    const b = JSON.parse(base) as Record<string, unknown>;
-    const dif = (k: string) => JSON.stringify(a?.[k] ?? null) !== JSON.stringify(b?.[k] ?? null);
-    return { tecidos: dif("blocks"), aviamentos: dif("aviamentos"), insumos: dif("etiquetas"), grade: dif("grades") };
+    const e = JSON.parse(snapshot) as Record<string, unknown> | null;
+    if (!e || typeof e !== "object" || Array.isArray(e)) return null;
+    return {
+      tecidos: montarTecidosPayload(lista(e.blocks) as TecidoBlock[]).map((t) => ({
+        numero: t.numero, tipo: t.tipo, artigo_id: t.artigo_id, consumo: casas(t.consumo, 4), loss_percent: casas(t.loss_percent, 2),
+        // `ordem` = a posição da vaga (1..10), como o banco a guarda; vaga sem variante não vira linha
+        variantes: t.variantes.flatMap((v, i) => (v ? [[i + 1, v, t.multiplicadores[i] ?? 1, t.complementas[i] ?? null]] : [])),
+      })),
+      aviamentos: montarAviamentosPayload(lista(e.aviamentos) as AviamentoRow[]).map((a) => ({
+        numero: a.numero, aviamento_id: a.aviamento_id, variante_aviamento_id: a.variante_aviamento_id, consumo: casas(a.consumo, 4), loss_percent: casas(a.loss_percent, 2),
+      })),
+      insumos: (lista(e.etiquetas) as ModeloEtiquetaRow[]).filter((r) => r.etiqueta_id).map((r, i) => ({
+        numero: i + 1, etiqueta_id: r.etiqueta_id, cor_id: r.cor_id || null, consumo: casas(r.consumo, 4), loss_percent: casas(r.loss_percent, 2),
+      })),
+      grade: (lista(e.grades) as GradeRow[])
+        .map((g) => ({
+          variante_numero: g.variante_numero, grade_total: Number(g.grade_total) || 0,
+          celulas: Object.fromEntries(Object.entries(g.grades && typeof g.grades === "object" ? g.grades : {}).filter(([, q]) => Number(q) !== 0)),
+        }))
+        .filter((g) => !(g.grade_total === 0 && Object.keys(g.celulas).length === 0))
+        .sort((x, y) => Number(x.variante_numero) - Number(y.variante_numero)),
+    };
   } catch {
-    return nenhum;
+    return null;
   }
+}
+
+type BlocosDoBom = { tecidos: boolean; aviamentos: boolean; insumos: boolean; grade: boolean };
+
+/** Compara o BOM do rascunho com a referência: `comparavel` = os dois snapshots são legíveis; `mudados` = o que o BANCO veria mudar (tudo `false` quando não é comparável). */
+function compararBom(atual: string | null | undefined, base: string | null | undefined): { comparavel: boolean; mudados: BlocosDoBom } {
+  const a = projetarBom(atual);
+  const b = projetarBom(base);
+  if (!a || !b) return { comparavel: false, mudados: { tecidos: false, aviamentos: false, insumos: false, grade: false } };
+  return { comparavel: true, mudados: { tecidos: !igual(a.tecidos, b.tecidos), aviamentos: !igual(a.aviamentos, b.aviamentos), insumos: !igual(a.insumos, b.insumos), grade: !igual(a.grade, b.grade) } };
+}
+
+/** Quais blocos do BOM MUDARAM (para o banco) em relação à referência (os 2 snapshots de `snapshotBom`). Sem referência ou texto ilegível = nenhum (a prévia nunca aperta mais que o banco). */
+export function blocosDoBomMudados(atual: string | null | undefined, base: string | null | undefined): BlocosDoBom {
+  return compararBom(atual, base).mudados;
 }
 
 /** Os dois snapshots do BOM existem e são legíveis (dá para dizer QUAIS blocos mudaram)? */
 export function bomComparavel(atual: string | null | undefined, base: string | null | undefined): boolean {
-  if (!atual || !base) return false;
-  try {
-    JSON.parse(atual);
-    JSON.parse(base);
-    return true;
-  } catch {
-    return false;
-  }
+  return compararBom(atual, base).comparavel;
+}
+
+/**
+ * A M.O. por serviço VAI neste Salvar? Fonte única do Salvar (`usePlanejamentoSave`) e do aviso fixo (`PlanejamentoDetail`): só quem vê custos (`veCustos` = a permissão da página OU a da ficha) e pode mudar
+ * o valor, com o custo ainda ABERTO (a M.O. compõe o custo fechado) e os valores diferentes da base. Quem não vê custos tem os valores mascarados e não pode reescrevê-los.
+ */
+export function moGravaNoSalvar(i: { custoFechado: boolean; podeEditarMO: boolean; veCustos: boolean; enviadas: MoLinha[]; base: MoLinha[] }): boolean {
+  return !i.custoFechado && i.podeEditarMO && i.veCustos && !moLinhasEqual(i.enviadas, i.base);
 }
 
 /** A equipe (estado completo) mudou em relação à base? Compara a lista normalizada, sem os ids (o servidor recria as linhas). */
@@ -287,6 +337,7 @@ export function exigidosDoCard(ctx: ContextoObrig | null | undefined, modo: "sal
  * "Exigir também ao enviar" ligado (`[]` sem ele). Conta pelo rascunho e não pela `cond` salva: o Enviar salva ANTES e a lista desabilita o botão, então quem acabou de preencher o campo não pode ficar travado
  * até a leitura nova chegar. `montar` devolve a entrada da prévia (o rascunho contra o card salvo) e `null` quando a base do rascunho ou a ficha ainda não carregaram.
  * `null` = não decide aqui (sem contexto/config/condições, leitura falha, ou `montar` sem base): nenhuma pendência no escuro — o banco decide.
+ * No Salvar a conta roda SEMPRE que há algo exigido (apagar um obrigatório já cumprido acende o aviso); só o envio tem o atalho "tudo cumprido no salvo = nada falta".
  */
 export function faltamAoVivoNoCard(
   ctx: ContextoObrig | null | undefined,
@@ -297,7 +348,10 @@ export function faltamAoVivoNoCard(
   if (!exigidos || !ctx) return null;
   if (modo === "envio" && !ctx.cfg.exigeEnvio) return [];
   const condSalva = ctx.cond;
-  if (!exigidos.some((k) => condSalva[k] !== true)) return [];
+  if (exigidos.length === 0) return [];
+  // Atalho SÓ do envio ("tudo cumprido no salvo = nada falta"): lá quem apagou um campo cumprido é barrado pelo Salvar que o Enviar faz antes. No Salvar NÃO vale: apagar um obrigatório já cumprido tem de
+  // acender o aviso (e manter a recusa do banco na tela) — a conta ao vivo recalcula o que o rascunho tocou e devolve o valor salvo para o resto.
+  if (modo === "envio" && !exigidos.some((k) => condSalva[k] !== true)) return [];
   const entrada = montar(exigidos, condSalva);
   return entrada ? faltamNoRascunho(entrada) : null;
 }
@@ -320,7 +374,8 @@ export function entradaDoSalvar(i: {
   gradeComprado: { grava: boolean; total: number } | null;
   comprado: boolean;
 }): EntradaPrevisao {
-  const mud = i.bom.gravar && !i.comprado ? blocosDoBomMudados(i.bom.snapshot, i.bom.snapshotBase) : { tecidos: false, aviamentos: false, insumos: false, grade: false };
+  const cmp = i.bom.gravar && !i.comprado ? compararBom(i.bom.snapshot, i.bom.snapshotBase) : null;
+  const mud = cmp?.mudados ?? { tecidos: false, aviamentos: false, insumos: false, grade: false };
   return {
     exigidos: i.exigidos,
     condSalva: i.condSalva,
@@ -334,7 +389,7 @@ export function entradaDoSalvar(i: {
     },
     rascunho: contagensDoRascunho({ estado: i.bom.estado, colaboradores: i.colaboradores.enviados, moLinhas: i.mo.enviadas, gradeCompradoTotal: i.comprado ? (i.gradeComprado?.total ?? 0) : null }),
     comprado: i.comprado,
-    incerto: i.bom.gravar && !i.comprado && !bomComparavel(i.bom.snapshot, i.bom.snapshotBase),
+    incerto: cmp !== null && !cmp.comparavel,
   };
 }
 

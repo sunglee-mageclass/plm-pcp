@@ -116,7 +116,7 @@ import { estaFechado, fechamentoDaLinha, qtdPrecosFechados, type AcaoFechamento 
 import { rotuloConflitoPlan, invalidarAposAprovarMO, montarHeaderDoSalvar } from "@/components/planejamento/planejamento-detail/helpers";
 import { AvisoObrigatorios } from "@/components/shared/AvisoObrigatorios";
 import { useObrigConfig } from "@/hooks/useObrigConfig";
-import { avisoDoSalvar, entradaDoSalvar, faltamAoVivoNoCard, type ContextoObrig, type EntradaPrevisao } from "@/components/planejamento/planejamento-detail/ficha/obrigatorios-ficha";
+import { avisoDoSalvar, entradaDoSalvar, faltamAoVivoNoCard, moGravaNoSalvar, type ContextoObrig, type EntradaPrevisao } from "@/components/planejamento/planejamento-detail/ficha/obrigatorios-ficha";
 import { snapshotBom } from "@/components/planejamento/planejamento-detail/ficha/ficha-calc";
 import { statusLiberaOrdem, statusAoEnviarOrdem, rotuloStatusPlanejamento, TEXTO_GATE_ORDEM } from "@/lib/status-planejamento";
 import { resolverPermissoesSheet } from "@/components/planejamento/planejamento-detail/permissoes-sheet";
@@ -1274,33 +1274,48 @@ function PlanejamentoDetailConteudo({
       cond: kanbanCard.cond, condProntas: kanbanCard.condProntas,
     }
     : null;
-  // A entrada da prévia (o rascunho contra o card salvo) é montada UMA vez por render, só quando alguma das duas contas precisa (o aviso fixo do Salvar e a lista "Para enviar, falta"); as duas diferem só nos `exigidos`.
-  let entradaObrigCache: EntradaPrevisao | null | undefined;
-  const montarEntradaObrig = (exigidos: string[], condSalva: Record<string, boolean>): EntradaPrevisao | null => {
-    if (entradaObrigCache === undefined) {
-      const base = baseRef.current?.draft;
-      if (!base || !ficha.carregado) entradaObrigCache = null;
-      else {
-        const comprado = ehOrigemComprada(draft.origem);
-        entradaObrigCache = entradaDoSalvar({
-          exigidos, condSalva,
-          header: montarHeaderDoSalvar(draft, {
-            podeEditarDev, refEditavel, podeEditarPlanejamento, origemComprada: comprado, editaVarejo: podeEditarPreco, editaAtacado,
-          }),
-          base: base as unknown as Record<string, unknown>,
-          bom: { gravar: ficha.podeEditar, snapshot: snapshotBom(ficha.estado), snapshotBase: ficha.save.bomBaseline?.() ?? null, estado: ficha.estado },
-          colaboradores: { enviados: podeEditarDev ? draft.colaboradores : null, base: base.colaboradores },
-          mo: { enviadas: moLinhas, grava: podeEditarMO && !custoFechado && !moLinhasEqual(moLinhas, moLinhasBase) },
-          gradeComprado: comprado ? { grava: gradeRevendaDirty, total: buildLinhasGradeRevenda().reduce((t, g) => t + (Number(g.grade_total) || 0), 0) } : null,
-          comprado,
-        });
+  // A entrada da prévia (o rascunho contra o card salvo) é montada UMA vez por cálculo, só quando alguma das duas contas precisa (o aviso fixo do Salvar e a lista "Para enviar, falta"); as duas diferem só nos `exigidos`.
+  // O cálculo (serializa o BOM, monta o cabeçalho, compara a M.O.) fica num `useMemo`: só refaz quando algo que ele lê muda, não a cada render (digitação, popover…). `obrigRef.current` acima é montado dos MESMOS
+  // campos listados aqui (`obrigCfg`, `kanbanCard`); a base do rascunho e a referência do BOM vêm de refs, então entram pelo VALOR lido neste render (`baseDraft`, `bomBaseObrig`).
+  const baseDraft = baseRef.current?.draft;
+  const bomBaseObrig = ficha.save.bomBaseline?.() ?? null;
+  const { faltamAoVivo, obrigFaltandoEnvio } = useMemo(() => {
+    let entradaObrigCache: EntradaPrevisao | null | undefined;
+    const montarEntradaObrig = (exigidos: string[], condSalva: Record<string, boolean>): EntradaPrevisao | null => {
+      if (entradaObrigCache === undefined) {
+        if (!baseDraft || !ficha.carregado) entradaObrigCache = null;
+        else {
+          const comprado = ehOrigemComprada(draft.origem);
+          entradaObrigCache = entradaDoSalvar({
+            exigidos, condSalva,
+            header: montarHeaderDoSalvar(draft, {
+              podeEditarDev, refEditavel, podeEditarPlanejamento, origemComprada: comprado, editaVarejo: podeEditarPreco, editaAtacado,
+            }),
+            base: baseDraft as unknown as Record<string, unknown>,
+            bom: { gravar: ficha.podeEditar, snapshot: snapshotBom(ficha.estado), snapshotBase: bomBaseObrig, estado: ficha.estado },
+            colaboradores: { enviados: podeEditarDev ? draft.colaboradores : null, base: baseDraft.colaboradores },
+            // a M.O. conta pela MESMA função do Salvar (`moGravaNoSalvar`): quem não vê custos não a grava, então ela não conta como mudança
+            mo: { enviadas: moLinhas, grava: moGravaNoSalvar({ custoFechado, podeEditarMO, veCustos, enviadas: moLinhas, base: moLinhasBase }) },
+            gradeComprado: comprado ? { grava: gradeRevendaDirty, total: buildLinhasGradeRevenda().reduce((t, g) => t + (Number(g.grade_total) || 0), 0) } : null,
+            comprado,
+          });
+        }
       }
-    }
-    return entradaObrigCache ? { ...entradaObrigCache, exigidos, condSalva } : null;
-  };
-  const faltamAoVivo: string[] | null = faltamAoVivoNoCard(obrigRef.current, "salvar", montarEntradaObrig);
-  // Os campos que o ENVIO à Explosão cobra e o rascunho ainda deixa vazios (só com "Exigir também ao enviar" ligado): entram na lista "Para enviar, falta". Conta AO VIVO, não a `cond` salva (o Enviar salva primeiro).
-  const obrigFaltandoEnvio: string[] = faltamAoVivoNoCard(obrigRef.current, "envio", montarEntradaObrig) ?? [];
+      return entradaObrigCache ? { ...entradaObrigCache, exigidos, condSalva } : null;
+    };
+    return {
+      faltamAoVivo: faltamAoVivoNoCard(obrigRef.current, "salvar", montarEntradaObrig) as string[] | null,
+      // Os campos que o ENVIO à Explosão cobra e o rascunho ainda deixa vazios (só com "Exigir também ao enviar" ligado): entram na lista "Para enviar, falta". Conta AO VIVO, não a `cond` salva (o Enviar salva primeiro).
+      obrigFaltandoEnvio: faltamAoVivoNoCard(obrigRef.current, "envio", montarEntradaObrig) ?? [],
+    };
+  // `buildLinhasGradeRevenda` é só `linhasGradeComprado(gradeRevenda)` (função nova a cada render): a dependência de verdade é `gradeRevenda`, que está na lista.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    isEdit, modeloId, obrigCfg.pronto, obrigCfg.erro, obrigCfg.cfg, kanbanCard.kanbanCfg, kanbanCard.cond, kanbanCard.condProntas, kanbanCard.statusPlanejamento,
+    kanbanCard.modeloKanban.origem, kanbanCard.modeloKanban.status_desenvolvimento, kanbanCard.modeloKanban.ordem_criacao_enviada, kanbanCard.modeloKanban.lancado,
+    draft, baseDraft, bomBaseObrig, ficha.carregado, ficha.podeEditar, ficha.estado, podeEditarDev, refEditavel, podeEditarPlanejamento, podeEditarPreco, editaAtacado,
+    moLinhas, moLinhasBase, podeEditarMO, veCustos, custoFechado, gradeRevenda, gradeRevendaDirty,
+  ]);
   const { save, handleSave, salvarAntes, dialogoSobra, recusaObrig } = usePlanejamentoSave({
     modeloId, isEdit, isRevenda, paOn, piOn, podeEditarPreco, podeEditarPrecoAtacado: editaAtacado, podeVerCustos, podeEditarMO, podeEditarDev, podeEditarPlanejamento, categorias,
     refEditavel, travaIntegracao, revendaSaveRef,
@@ -2763,7 +2778,8 @@ function PlanejamentoDetailConteudo({
             Salvar vira "Para salvar, preencha: …" enquanto o rascunho ainda deixa o campo vazio. Quem só LÊ o card não vê (não pode preencher nem salvar). */}
         {!perm.sheetSomenteLeitura && (() => {
           const aviso = avisoDoSalvar({ recusa: recusaObrig, fixo: faltamAoVivo });
-          return <AvisoObrigatorios faltam={aviso.faltam} titulo={aviso.titulo} />;
+          // só a RECUSA do Salvar (a que traz o título "Para salvar, preencha") é alerta para o leitor de tela; o aviso fixo da etapa é só um status
+          return <AvisoObrigatorios faltam={aviso.faltam} titulo={aviso.titulo} recusa={aviso.titulo !== undefined} />;
         })()}
         <div className="shrink-0 border-t bg-background px-4 py-3 flex flex-wrap items-center gap-2">
           {/* Voltar: ESQUERDA — ícone no mobile, texto no desktop. */}

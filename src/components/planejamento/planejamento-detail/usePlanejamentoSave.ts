@@ -24,7 +24,7 @@ import { ncmMudouInvalido, MSG_NCM_INVALIDO } from "@/lib/ncm";
 import { lerGradeServidorComprado } from "@/components/planejamento/planejamento-detail/ficha/persistir-bom";
 import { draftParaSalvar, normalizarDraftSalvo, CAMPOS_DEV_DRAFT, montarHeaderDoSalvar } from "@/components/planejamento/planejamento-detail/helpers";
 import {
-  FaltamObrigatoriosError, entradaDoSalvar, exigidosDoCard, faltasDoSalvarParaAviso, headerSoMudancas, preverSalvar, textoParaSalvar, type ContextoObrig,
+  FaltamObrigatoriosError, entradaDoSalvar, exigidosDoCard, faltamNoRascunho, faltasDoSalvarParaAviso, headerSoMudancas, moGravaNoSalvar, preverSalvar, textoParaSalvar, type ContextoObrig,
 } from "@/components/planejamento/planejamento-detail/ficha/obrigatorios-ficha";
 import { rotuloDaColuna } from "@/lib/integracao/campos";
 import { colunasTravadasPorFechamento, estaFechado, fechamentoDaLinha, toastDescartadasPorFechamento } from "@/lib/fechamento";
@@ -705,34 +705,33 @@ export function usePlanejamentoSave({
         // `criacao_planejamento:custos`) OU `fichaRef.current.podeVerCustos` (a união com `criacao_desenvolvimento:custos`). S3c (P-244 = B):
         // e só quem pode mudar o VALOR (o servidor recusa com 42501 mao_obra_sem_permissao; o editor já fica só leitura).
         // Custo FECHADO: a M.O. compõe o custo — nunca vai no Salvar (o servidor recusa `custo_fechado`; a tela já a deixa só-leitura).
-        const moParaRpc = !custoFechadoNaCaptura && podeEditarMO && (podeVerCustos || fichaRef.current.podeVerCustos) && !moLinhasEqual(moLinhasEnviadas, moBaseRef.current)
+        const moParaRpc = moGravaNoSalvar({ custoFechado: custoFechadoNaCaptura, podeEditarMO, veCustos: podeVerCustos || fichaRef.current.podeVerCustos, enviadas: moLinhasEnviadas, base: moBaseRef.current })
           ? moLinhasEnviadas.map((l) => moLinhaParaPayload(l, moBaseRef.current))
           : null;
         const gradeRevendaParaRpc = isRevenda && gradeRevendaDirty ? buildLinhasGradeRevenda() : null;
         // CAMPOS OBRIGATÓRIOS EM 2 NÍVEIS (Deploy E, Task 9) — PRÉVIA do que o banco (`_obrig_antes`/`_obrig_depois`) julgará, SÓ-LEITURA e SEM chamada ao servidor: poupa a ida e deixa o rascunho intacto. Fica
         // depois das omissões de trava e antes do núcleo (nenhum `await` aqui no meio). Só confere o card JÁ salvo e só com a config e as condições prontas (`exigidosDoCard`; senão o banco decide); no card
-        // novo o banco isenta pelo marcador de criação. Com exigido vazio na posição do card, o cabeçalho que vai ao núcleo passa a ser SÓ o que mudou (`headerSoMudancas`): a RPC só grava as chaves presentes
-        // e um valor legado que o Salvar apenas canoniza (NCM antigo, medida de 3 casas) não conta como mudança de campo para o banco. Sem exigido vazio o cabeçalho segue inteiro, como sempre.
+        // novo o banco isenta pelo marcador de criação. Roda SEMPRE que o card exige algo na posição dele (não só quando falta algo no salvo): apagar um obrigatório que já estava cumprido também é recusado
+        // — `condicoesDepois` devolve o valor salvo para o que o Salvar não tocou. Com exigido AINDA vazio depois do Salvar, o cabeçalho que vai ao núcleo passa a ser SÓ o que mudou (`headerSoMudancas`): a RPC
+        // só grava as chaves presentes e um valor legado que o Salvar apenas canoniza (NCM antigo, medida de 3 casas) não conta como mudança de campo para o banco. Sem exigido vazio depois, o cabeçalho segue inteiro.
         let headerNucleo: Record<string, unknown> = payload;
         const exigidosObrig = exigidosDoCard(obrigRef?.current);
         if (exigidosObrig && exigidosObrig.length > 0 && baseCongelada) {
           const condSalva = obrigRef?.current?.cond ?? {};
-          if (exigidosObrig.some((k) => condSalva[k] !== true)) {
-            const comprado = ehOrigemComprada(d.origem);
-            const entrada = entradaDoSalvar({
-              exigidos: exigidosObrig, condSalva, header: payload, base: baseCongelada as unknown as Record<string, unknown>,
-              bom: { gravar: bom.gravar, snapshot: bom.snapshot, snapshotBase: bom.snapshotBase, estado: bom.estado },
-              colaboradores: { enviados: podeEditarDev ? d.colaboradores : null, base: baseCongelada.colaboradores },
-              mo: { enviadas: moLinhasEnviadas, grava: moParaRpc !== null },
-              gradeComprado: comprado
-                ? { grava: gradeRevendaParaRpc !== null || bom.gradeExterna !== null, total: buildLinhasGradeRevenda().reduce((t, g) => t + (Number(g.grade_total) || 0), 0) }
-                : null,
-              comprado,
-            });
-            const faltam = preverSalvar(entrada);
-            if (faltam.length > 0) throw new FaltamObrigatoriosError(faltam);
-            headerNucleo = headerSoMudancas(payload, baseCongelada as unknown as Record<string, unknown>);
-          }
+          const comprado = ehOrigemComprada(d.origem);
+          const entrada = entradaDoSalvar({
+            exigidos: exigidosObrig, condSalva, header: payload, base: baseCongelada as unknown as Record<string, unknown>,
+            bom: { gravar: bom.gravar, snapshot: bom.snapshot, snapshotBase: bom.snapshotBase, estado: bom.estado },
+            colaboradores: { enviados: podeEditarDev ? d.colaboradores : null, base: baseCongelada.colaboradores },
+            mo: { enviadas: moLinhasEnviadas, grava: moParaRpc !== null },
+            gradeComprado: comprado
+              ? { grava: gradeRevendaParaRpc !== null || bom.gradeExterna !== null, total: buildLinhasGradeRevenda().reduce((t, g) => t + (Number(g.grade_total) || 0), 0) }
+              : null,
+            comprado,
+          });
+          const faltam = preverSalvar(entrada);
+          if (faltam.length > 0) throw new FaltamObrigatoriosError(faltam);
+          if (faltamNoRascunho(entrada).length > 0) headerNucleo = headerSoMudancas(payload, baseCongelada as unknown as Record<string, unknown>);
         }
         let retornoNucleo: Awaited<ReturnType<typeof salvarCardPlanejamento>>;
         try {

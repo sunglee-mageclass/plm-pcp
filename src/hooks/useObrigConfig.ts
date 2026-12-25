@@ -7,6 +7,7 @@
 //    `["tenant_config", "obrig", loja]`, que começa por "tenant_config" e por isso já se refaz pelo Realtime quando alguém salva a Config da Loja.
 //
 // ⚠️ NUNCA decidir "nada é exigido" a partir de `cfg` sem olhar `pronto`/`erro`: carregando ou com erro `cfg` vem VAZIO (nada exigido), que NÃO é o mesmo que "a loja não exige nada".
+import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { lerObrigConfig, type ObrigConfig } from "@/lib/obrigatorios/regra";
@@ -68,5 +69,7 @@ export function useObrigConfig(tenantId: string | null): EstadoObrigConfig {
   });
   const pronto = perm.pronto && loja.data !== undefined;
   const erro = perm.erro || (loja.isError && loja.data === undefined);
-  return { cfg: lerObrigConfig(loja.data ?? null, perm.permitidos ?? []), pronto, erro };
+  // `cfg` com identidade estável enquanto as leituras não mudam (as telas o usam como dependência de `useMemo`)
+  const cfg = useMemo(() => lerObrigConfig(loja.data ?? null, perm.permitidos ?? []), [loja.data, perm.permitidos]);
+  return { cfg, pronto, erro };
 }

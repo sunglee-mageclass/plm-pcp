@@ -379,7 +379,8 @@ describe("fechamento — âncoras de fonte da fiação (a trava não pode sumir 
     expect(salvar).toMatch(/omitirColunasTravadas\(payload, travaFechamento\)/);
     expect(salvar.indexOf("omitirColunasTravadas(payload, travaIntegracao)")).toBeLessThan(salvar.indexOf("omitirColunasTravadas(payload, travaFechamento)"));
     expect(salvar.indexOf("omitirColunasTravadas(payload, travaFechamento)")).toBeLessThan(salvar.indexOf("await salvarCardPlanejamento("));
-    expect(salvar).toMatch(/const moParaRpc = !custoFechadoNaCaptura && podeEditarMO/);
+    // custo fechado: a M.O. nunca vai no Salvar (a conta mora em `moGravaNoSalvar`, a mesma do aviso fixo dos obrigatórios — teste em obrigatorios-ficha.test.ts)
+    expect(salvar).toMatch(/const moParaRpc = moGravaNoSalvar\(\{ custoFechado: custoFechadoNaCaptura, podeEditarMO/);
     expect(salvar).toMatch(/const travaVarejo = !!travaIntegracao\?\.has\("preco_venda"\) \|\| travaFechamento\.has\("preco_venda"\)/);
     expect(salvar).toMatch(/const travaVarejoRev = !!travaIntegracao\?\.has\("preco_venda"\) \|\| travaFechamento\.has\("preco_venda"\)/);
     expect(salvar).toMatch(/!travaFechamento\.has\("preco_atacado"\)/);

@@ -11,7 +11,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { emptyDraft, type Draft } from "@/components/planejamento/modelo-shared";
 import { CAMPOS_DEV_DRAFT, CAMPOS_SO_PLANEJAMENTO_DRAFT, aplicarPrecoAnterior, aplicarRegrasCamposDev, aplicarRegrasCamposPlanejamento, aplicarRegrasPrecoNoPayload, camposNovosParaPayload, limparCustoSim, montarHeaderDoSalvar, textoOuNull } from "@/components/planejamento/planejamento-detail/helpers";
 import {
-  FaltamObrigatoriosError, avisoDoSalvar, entradaDoSalvar, exigidosDoCard, faltasDoSalvarParaAviso, preverSalvar, textoParaSalvar, type ContextoObrig,
+  FaltamObrigatoriosError, avisoDoSalvar, entradaDoSalvar, exigidosDoCard, faltamAoVivoNoCard, faltasDoSalvarParaAviso, preverSalvar, textoParaSalvar, type ContextoObrig,
 } from "@/components/planejamento/planejamento-detail/ficha/obrigatorios-ficha";
 import { AvisoObrigatorios } from "@/components/shared/AvisoObrigatorios";
 import { lerKanbanAutoConfig } from "@/lib/kanban-auto";
@@ -41,14 +41,21 @@ const mo0 = { enviadas: [], grava: false };
 
 // ── AvisoObrigatorios ───────────────────────────────────────────────────────────────────────────────────────────
 describe("AvisoObrigatorios — o aviso fixo e o da recusa", () => {
-  const html = (p: { faltam: string[]; titulo?: string }) => renderToStaticMarkup(createElement(AvisoObrigatorios, p));
+  const html = (p: { faltam: string[]; titulo?: string; recusa?: boolean }) => renderToStaticMarkup(createElement(AvisoObrigatorios, p));
   it("sem faltas não desenha nada", () => {
     expect(html({ faltam: [] })).toBe("");
   });
-  it("lista os rótulos dos campos, no role=alert, com o título padrão", () => {
+  it("lista os rótulos dos campos, com o título padrão", () => {
     const h = html({ faltam: ["ncm_preenchido", "categoria_definida"] });
-    expect(h).toContain('role="alert"');
     expect(h).toContain("Campos obrigatórios nesta etapa: NCM, Categoria.");
+  });
+  it("M-6: o aviso FIXO é role=status (muda a cada tecla; um alerta repetiria o anúncio) e só a RECUSA do Salvar é role=alert", () => {
+    const fixo = html({ faltam: ["ncm_preenchido"] });
+    expect(fixo).toContain('role="status"');
+    expect(fixo).not.toContain('role="alert"');
+    const recusa = html({ faltam: ["ncm_preenchido"], titulo: "Para salvar, preencha", recusa: true });
+    expect(recusa).toContain('role="alert"');
+    expect(recusa).not.toContain('role="status"');
   });
   it("aceita outro título (o da recusa) e não repete campo", () => {
     expect(html({ faltam: ["ncm_preenchido", "ncm_preenchido"], titulo: "Para salvar, preencha" })).toContain("Para salvar, preencha: NCM.");
@@ -105,13 +112,20 @@ describe("entradaDoSalvar — só conta como mudança o que ESTE Salvar regrava 
     expect(r.rascunho.aviamentos).toBe(1);
     expect(preverSalvar(r)).toEqual([]);
   });
-  it("grade_total_zero_nao_conta: o bloco da grade mudou mas a soma é 0 → 'grade_preenchida' segue vazia; com total > 0 passa", () => {
+  it("grade_total_zero_nao_conta: a grade cumprida ZERADA (a linha some para o banco) deixa 'grade_preenchida' vazia; com total > 0 passa", () => {
     const grade = (total: number) => ({ ...ESTADO0, grades: [{ variante_numero: 1, grades: { P: total }, grade_total: total }] }) as unknown as EstadoBom;
-    const bom = (total: number) => ({ gravar: true, snapshot: snap({ grades: [{ variante_numero: 1, grade_total: total }] }), snapshotBase: snap({}), estado: grade(total) });
-    const r0 = e({ exigidos: ["grade_preenchida"], condSalva: { grade_preenchida: false }, bom: bom(0), header: { nome: "x" }, base: { nome: "y" } });
+    const antes = snap({ grades: [{ variante_numero: 1, grades: { P: 2 }, grade_total: 2 }] });
+    const bom = (total: number) => ({ gravar: true, snapshot: snap({ grades: [{ variante_numero: 1, grades: { P: total }, grade_total: total }] }), snapshotBase: antes, estado: grade(total) });
+    const r0 = e({ exigidos: ["grade_preenchida"], condSalva: { grade_preenchida: true }, bom: bom(0) });
     expect(r0.blocos.grade).toBe(true);
     expect(preverSalvar(r0)).toEqual(["grade_preenchida"]);
-    expect(preverSalvar(e({ exigidos: ["grade_preenchida"], condSalva: { grade_preenchida: false }, bom: bom(4), header: { nome: "x" }, base: { nome: "y" } }))).toEqual([]);
+    expect(preverSalvar(e({ exigidos: ["grade_preenchida"], condSalva: { grade_preenchida: true }, bom: bom(4) }))).toEqual([]);
+    // onde nunca houve grade, a linha toda zerada (total 0, células 0) é a mesma coisa que linha ausente: não é mudança para o banco (I-1)
+    const nada = e({
+      exigidos: ["grade_preenchida"], condSalva: { grade_preenchida: false }, header: { nome: "x" }, base: { nome: "y" },
+      bom: { gravar: true, snapshot: snap({ grades: [{ variante_numero: 1, grades: { P: 0 }, grade_total: 0 }] }), snapshotBase: snap({}), estado: grade(0) },
+    });
+    expect(nada.blocos.grade).toBe(false);
   });
   it("sem referência do BOM (ou ilegível) com o BOM gravando: a prévia NÃO decide (incerto) — o 1º aviamento + outra mudança passa, como o banco aceitaria", () => {
     for (const snapshotBase of [null, "não é json"]) {
@@ -196,6 +210,39 @@ describe("FaltamObrigatoriosError / faltasDoSalvarParaAviso / avisoDoSalvar", ()
   });
 });
 
+// ── I-2 (revisão do item A): esvaziar um obrigatório que já estava cumprido ─────────────────────────────────────
+describe("o aviso fixo e a recusa quando a pessoa ESVAZIA um obrigatório cumprido (I-2)", () => {
+  const COND_TODA_VERDADEIRA = { ncm_preenchido: true, categoria_definida: true };
+  /** A montagem da entrada como a tela faz: o rascunho `d` contra o card salvo `b`. */
+  const montarCom = (b: Draft, d: Draft) => (exigidos: string[], condSalva: Record<string, boolean>) => entradaDoSalvar({
+    exigidos, condSalva, header: montarHeaderDoSalvar(d, { podeEditarDev: true, refEditavel: false, podeEditarPlanejamento: true, origemComprada: false, editaVarejo: true, editaAtacado: true }),
+    base: b as unknown as Record<string, unknown>, bom: { gravar: true, snapshot: snap({}), snapshotBase: snap({}), estado: ESTADO0 }, colaboradores: sem, mo: mo0, gradeComprado: null, comprado: false,
+  });
+
+  it("aviso fixo: NCM cumprido no salvo e apagado no rascunho → a conta ao vivo lista o NCM (o atalho 'tudo cumprido no salvo' não vale no Salvar)", () => {
+    const b = base({ ncm: "61044300" });
+    expect(faltamAoVivoNoCard(ctx({ cond: COND_TODA_VERDADEIRA }), "salvar", montarCom(b, base({ ncm: "" })))).toEqual(["ncm_preenchido"]);
+  });
+
+  it("tudo cumprido e nada esvaziado: o aviso fixo fica vazio; sem nada exigido nem monta a entrada", () => {
+    const b = base({ ncm: "61044300", categoria_principal_id: "cat-1" });
+    expect(faltamAoVivoNoCard(ctx({ cond: COND_TODA_VERDADEIRA }), "salvar", montarCom(b, base({ ncm: "61044300", categoria_principal_id: "cat-1", nome: "Vestido novo" })))).toEqual([]);
+    let montou = false;
+    const reprovado = ctx({ cond: COND_TODA_VERDADEIRA }, { status_desenvolvimento: "reprovado", status_planejamento: "reprovado" });
+    expect(faltamAoVivoNoCard(reprovado, "salvar", () => { montou = true; return null; })).toEqual([]);
+    expect(montou).toBe(false);
+  });
+
+  it("recusa_do_banco_aparece_com_cond_salva_toda_verdadeira: a recusa do banco do NCM esvaziado NÃO some do aviso por causa da `cond` salva", () => {
+    const b = base({ ncm: "61044300" });
+    const fixo = faltamAoVivoNoCard(ctx({ cond: COND_TODA_VERDADEIRA }), "salvar", montarCom(b, base({ ncm: "" })));
+    expect(avisoDoSalvar({ recusa: ["ncm_preenchido"], fixo })).toEqual({ faltam: ["ncm_preenchido"], titulo: "Para salvar, preencha" });
+    // e quando a pessoa digita o NCM de novo, a conta ao vivo o dá por cumprido e a recusa sai (o rascunho curou o campo)
+    const curado = faltamAoVivoNoCard(ctx({ cond: COND_TODA_VERDADEIRA }), "salvar", montarCom(b, base({ ncm: "61044399" })));
+    expect(avisoDoSalvar({ recusa: ["ncm_preenchido"], fixo: curado })).toEqual({ faltam: [], titulo: undefined });
+  });
+});
+
 // ── o cabeçalho do Salvar é o MESMO de antes ────────────────────────────────────────────────────────────────────
 describe("montarHeaderDoSalvar ≡ a cadeia que o mutationFn tinha (golden)", () => {
   /** A cadeia ORIGINAL do `mutationFn` (usePlanejamentoSave.ts antes do turno 2), copiada sem mudar nada. */
@@ -269,5 +316,36 @@ describe("usePlanejamentoSave — a prévia entra depois das omissões e antes d
     expect(trata).toBeGreaterThan(onError);
     expect(trata).toBeLessThan(i("invalidarEstadoSeTravado(qc, e)", onError) + 2000);
     expect(trata).toBeLessThan(i("if (e?.code === \"P0409\" && !retryRef.current)", onError));
+  });
+});
+
+// ── âncoras de fonte da revisão do item A (M-2, M-3, M-6) ───────────────────────────────────────────────────────
+describe("âncoras de fonte — correção do item A", () => {
+  it("M-3: o Salvar e o aviso fixo decidem 'a M.O. grava?' pela MESMA função (`moGravaNoSalvar`), e a conta antiga solta saiu dos dois", () => {
+    const detail = ler("src/components/planejamento/PlanejamentoDetail.tsx");
+    const hook = ler("src/components/planejamento/planejamento-detail/usePlanejamentoSave.ts");
+    expect(detail).toContain("moGravaNoSalvar(");
+    expect(hook).toContain("moGravaNoSalvar(");
+    expect(detail).not.toMatch(/podeEditarMO && !custoFechado && !moLinhasEqual/);
+    expect(hook).not.toMatch(/podeEditarMO && \(podeVerCustos \|\| fichaRef\.current\.podeVerCustos\) && !moLinhasEqual/);
+  });
+
+  it("M-2: o aviso fixo e a lista do envio saem de UM useMemo (a entrada da prévia não é refeita a cada render)", () => {
+    const f = ler("src/components/planejamento/PlanejamentoDetail.tsx");
+    expect(f).toMatch(/useMemo\(\(\) => \{\s*let entradaObrigCache/);
+    const ini = f.indexOf("let entradaObrigCache");
+    const fim = f.indexOf("\n  }, [", f.indexOf('faltamAoVivoNoCard(obrigRef.current, "envio"', ini));
+    expect(ini).toBeGreaterThan(0);
+    expect(fim).toBeGreaterThan(ini);
+    const deps = f.slice(fim, f.indexOf("]);", fim));
+    // o que a conta lê e que muda: rascunho, base, BOM (estado e referência), M.O., grade do comprado, contexto do card/config, permissões
+    for (const d of ["draft", "baseDraft", "bomBaseObrig", "ficha.estado", "moLinhas", "moLinhasBase", "gradeRevenda", "gradeRevendaDirty", "kanbanCard.cond", "kanbanCard.condProntas", "obrigCfg.cfg", "veCustos", "custoFechado", "podeEditarMO"]) {
+      expect(deps, `dependência ${d}`).toContain(d);
+    }
+  });
+
+  it("M-6: o aviso da tela marca como alerta SÓ a recusa do Salvar (o título 'Para salvar, preencha')", () => {
+    const f = ler("src/components/planejamento/PlanejamentoDetail.tsx");
+    expect(f).toMatch(/<AvisoObrigatorios faltam=\{aviso\.faltam\} titulo=\{aviso\.titulo\} recusa=\{aviso\.titulo !== undefined\} \/>/);
   });
 });
