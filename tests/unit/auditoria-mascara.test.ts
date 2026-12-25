@@ -39,7 +39,11 @@ import {
   ROTULOS_NUMERICOS_SEGUROS as ROTULOS_FIXTURE,
   SUFIXOS_SEGUROS,
   TABELAS_DINHEIRO as TABELAS_FIXTURE,
+  JSON_CHAVEADAS_PELA_LOJA,
+  JSON_CHAVES_INTERNAS,
+  PALAVRAS_DINHEIRO,
 } from "../fixtures/audit-campos-sensiveis";
+import { OBRIG_CAMPOS } from "@/lib/obrigatorios/catalogo";
 
 const SQL_LEITURA = readFileSync("supabase/migrations/20261231650000_auditoria_leitura.sql", "utf8");
 const SQL_GRAVADORES = readFileSync("supabase/migrations/20261231620000_auditoria_gravadores.sql", "utf8");
@@ -319,6 +323,17 @@ describe("2º crivo: número e JSON só passam se a chave está na lista permiti
     expect(numeroOuJsonPermitido("tenant_config", "preco_markup")).toBe(false);
     expect(numeroOuJsonPermitido("modelos", "preco_venda")).toBe(false);
     expect(numeroOuJsonPermitido("tenant_config", "kanban_transicoes")).toBe(true); // o que já passava segue passando
+  });
+
+  it("Campos obrigatórios (998800): as chaves de dentro de `tenant_config.obrig_colunas` na fixture de deriva são `proprio`, `comprado` e as chaves EXATAS do catálogo; só as 3 com palavra de dinheiro no nome (preco_*) a máscara esconde", () => {
+    const interna = JSON_CHAVES_INTERNAS["tenant_config.obrig_colunas"];
+    expect(interna, "coluna classificada na fixture").toBeDefined();
+    expect([...interna].sort()).toEqual(["comprado", "proprio", ...OBRIG_CAMPOS.map((c) => c.key)].sort());
+    const mascara = new RegExp(`(${PALAVRAS_DINHEIRO.join("|").replace(/ /g, "[ _]")})`, "i");
+    expect(interna.filter((k) => mascara.test(k)).sort()).toEqual(["preco_anterior_preenchido", "preco_atacado_preenchido", "preco_venda_preenchido"]);
+    // a coluna é vigiada (está na lista permitida) e não é de chave escolhida pela loja
+    expect(NUMJSON_SEGURAS).toContain("tenant_config.obrig_colunas");
+    expect(JSON_CHAVEADAS_PELA_LOJA).not.toContain("tenant_config.obrig_colunas");
   });
 
   it("Versão do card (991000, revisão final): a função SQL tem UMA condição `modelos` + `Versão` exata, o espelho do site a repete e nada mais cruza (dinheiro, outra tabela, outro rótulo)", () => {

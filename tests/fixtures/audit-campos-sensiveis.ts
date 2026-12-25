@@ -289,7 +289,9 @@ export const JSON_CHAVES_INTERNAS: Record<string, string[]> = {
   "tenant_config.leadtime": ["etapas", "idealDias", "key", "slaServico", "tipo"],
   "tenant_config.modules": ["armario", "cadastro", "criacao", "dashboard", "distribuicao", "entrada_saida", "etapas_pl", "financeiro", "manual", "markup", "otb", "producao", "produto_acabado", "produto_importado", "visao_geral"],
   "tenant_config.ref_config": ["acabado", "importado", "interno", "num_digitos", "num_inicio", "partes", "sigla_familia", "sigla_taxonomia"],
-  "tenant_config.sku_config": ["cor_no_nome", "partes", "separadores"],
+  "tenant_config.sku_config": ["cor_no_nome", "partes", "separadores"],  // Campos obrigatórios (Deploy E, 998800): a chave de fora e as 39 chaves do catálogo (OBRIG_CAMPOS). As 3 com 'preco' no nome (preco_venda/atacado/anterior_preenchido) a máscara
+  // esconde pelo nome, uma a uma; as demais passam. Catálogo novo = o teste de auditoria-mascara reprova até a lista ser atualizada aqui.
+  "tenant_config.obrig_colunas": ["anexo_croqui", "anexo_modelo", "ano_definido", "aviamento_definido", "categoria_definida", "colecao_preenchida", "comprado", "data_aprovacao", "data_desenho_tecnico", "data_lancamento_preenchida", "data_lancamento_real_preenchida", "descricao_produto_preenchida", "desenho_tecnico_anexado", "dimensoes_preenchidas", "estilista_definido", "ficha_medida_anexada", "fornecedor_definido", "fotos_referencia_anexadas", "grade_preenchida", "grade_todas_variantes", "insumo_definido", "keywords_preenchidas", "lancamento_semana_preenchido", "linha_definida", "mes_definido", "modelista_definido", "molde_preenchido", "ncm_preenchido", "peso_preenchido", "piloteiro_definido", "preco_anterior_preenchido", "preco_atacado_preenchido", "preco_venda_preenchido", "proprio", "servico_mo_preenchido", "subcategoria1_definida", "subcategoria2_definida", "subcolecao_preenchida", "tecido_com_variante", "tecido_planejado", "titulo_pagina_preenchido"],
 };
 
 // ───────────────────────── C1 (rodada 1 da revisão): número e JSON só aparecem para quem não vê custo se estiverem numa LISTA PERMITIDA ─────────────────────────

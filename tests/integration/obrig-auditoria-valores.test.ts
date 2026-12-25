@@ -187,6 +187,25 @@ describe.skipIf(!RODA)("Campos obrigatorios (Auditoria 998800): a funcao, na cop
     });
   });
 
+  it("o `_down_drop` da 993000 RECUSA enquanto a 998800 estiver viva: a guarda dele varre o texto das funcoes e a `_auditoria_numjson_ok` cita a tabela e a coluna; depois do `_down` da 998800 ela sai da lista", async () => {
+    const drop = lerArquivo("supabase/rollback/20261231993000_obrig_config_down_drop.sql");
+    // os 3 padroes da guarda (tabela, 2 colunas) estao no arquivo; a consulta abaixo repete EXATAMENTE esses padroes so para a funcao da Auditoria
+    const padroes = ["tenant_config_obrig_permitidos", "obrig_colunas", "obrig_exige_envio"];
+    for (const pad of padroes) expect(drop, pad).toContain(`p.prosrc ~ '${pad}'`);
+    expect(drop).toContain("funcoes ainda citam");
+    const guardaCita = async (c: Client): Promise<boolean> =>
+      (await c.query(
+        `SELECT EXISTS (SELECT 1 FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.prokind = 'f' AND p.proname = '_auditoria_numjson_ok'
+                         AND (p.prosrc ~ 'tenant_config_obrig_permitidos' OR p.prosrc ~ 'obrig_colunas' OR p.prosrc ~ 'obrig_exige_envio')) AS cita`)).rows[0].cita;
+    await antes(async (c) => {
+      expect(await guardaCita(c), "antes da 998800 a funcao nao cita nada").toBe(false);
+      await aplicaIda(c);
+      expect(await guardaCita(c), "com a 998800 viva a guarda do _down_drop da 993000 acusa a funcao").toBe(true);
+      await voltaObrigAuditoriaSePreciso(c);
+      expect(await guardaCita(c), "depois do _down da 998800 ela sai da lista").toBe(false);
+    });
+  });
+
   it("so as 2 chaves passam: a mesma coluna em OUTRA tabela, outras colunas das mesmas tabelas, o booleano e o dinheiro seguem escondidos; o que ja passava segue passando", async () => {
     await antes(async (c) => {
       await aplicaIda(c);
@@ -313,6 +332,22 @@ describe.skipIf(!RODA)("Campos obrigatorios (Auditoria 998800): a funcao, na cop
       // a linha da lista dos campos nao fica marcada como escondida; a do mapa so fica porque o mapa gravado aqui tem um `preco_*` (a entrada escondida acima)
       expect(editou.oculto).toBe(false);
       expect(cfg.oculto).toBe(true);
+
+      // mapa SEM nenhum `preco_*` (nem no `de`, nem no `para`): a linha NAO fica marcada como escondida e o mapa aparece inteiro. 1a gravacao tira o `preco_*` (o `de` ainda o tem); a 2a nasce limpa dos dois lados.
+      const grava = async (mapa: unknown) => {
+        await comoUsuario(c, SUPER);
+        await c.query(`UPDATE public.tenant_config SET obrig_colunas = $2::jsonb WHERE tenant_id = $1`, [T, JSON.stringify(mapa)]);
+        await semUsuario(c);
+      };
+      const m1 = { proprio: { ncm_preenchido: "aprovado" }, comprado: {} };
+      const m2 = { proprio: { ncm_preenchido: "aprovado", molde_preenchido: "em_ajuste" }, comprado: { peso_preenchido: "aprovado" } };
+      await grava(m1);
+      await grava(m2);
+      const v2 = await lerLinhas(c, VER);
+      const limpa = v2.find((l) => l.dados?.obrig_colunas?.para?.proprio?.molde_preenchido === "em_ajuste")!;
+      expect(limpa, "a linha da 2a gravacao aparece").toBeDefined();
+      expect(limpa.dados.obrig_colunas).toEqual({ de: m1, para: m2 });
+      expect(limpa.oculto).toBe(false);
     });
   });
 });
