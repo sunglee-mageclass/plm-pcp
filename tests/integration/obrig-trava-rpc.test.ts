@@ -447,19 +447,23 @@ describe.skipIf(!RODA)("obrig-trava-rpc — anti-drift", () => {
       if (!(await obrigViva(c, E5500))) await aplica(c, MIG_5500);
       if (!(await obrigViva(c, E5700)) || (await md5Vivo(c, "public.salvar_modelo_servico_mo(uuid,jsonb)")) === "3afb7fd75fdf4c8e12751d804b2861b1") await aplica(c, MIG_5700);
       const chamam = (await c.query("SELECT p.proname AS n, p.prosrc AS s FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.prokind = 'f' AND p.prosrc ~ '_obrig_depois\\s*\\(' AND p.proname <> '_obrig_depois' ORDER BY 1")).rows;
-      // Task 3B acrescentou salvar_grade_revenda, salvar_produto_acabado (×2) e salvar_produto_importado (×2); Task 3C acrescentou salvar_modelo_servico_mo, salvar_modelo_bom e salvar_colaboradores_iniciais (as 3 portas de criação NÃO chamam); Task 5, _editar_cards_em_massa_core
-      const lista = ["salvar_card_planejamento", "salvar_colaboradores_iniciais", "salvar_grade_revenda", "salvar_modelo_bom", "salvar_modelo_servico_mo", "salvar_produto_acabado", "salvar_produto_importado"];
+      // Task 3B acrescentou salvar_grade_revenda, salvar_produto_acabado (×2) e salvar_produto_importado (×2); Task 3C acrescentou salvar_modelo_servico_mo, salvar_modelo_bom e salvar_colaboradores_iniciais; a rodada de correção 1 da 3C
+      // (I-1) acrescentou salvar_insumos_iniciais e as portas salvar_modelo_servico_mo_inicial e salvar_grade_revenda_inicial (sem o marcador de criação válido conferem como as irmãs); a porta do Duplicar NÃO chama; Task 5, _editar_cards_em_massa_core
+      const lista = [
+        "salvar_card_planejamento", "salvar_colaboradores_iniciais", "salvar_grade_revenda", "salvar_grade_revenda_inicial", "salvar_insumos_iniciais", "salvar_modelo_bom", "salvar_modelo_servico_mo",
+        "salvar_modelo_servico_mo_inicial", "salvar_produto_acabado", "salvar_produto_importado",
+      ];
       expect([...new Set(chamam.map((x: { n: string }) => x.n))]).toEqual(lista);
       for (const f of chamam) expect(f.s, f.n).toMatch(/_obrig_antes\s*\(/);
     });
   });
 
-  it("regra3_so_na_grade_revenda: só salvar_grade_revenda passa false ao conferente (Task 3B) e ela passa", async () => {
+  it("regra3_so_na_grade_revenda: só salvar_grade_revenda e a porta salvar_grade_revenda_inicial passam false ao conferente (Task 3B + 3C)", async () => {
     await withTx(async (c) => {
       await garante(c);
       if (!(await obrigViva(c, E5500))) await aplica(c, MIG_5500);
       const nomes = (await c.query("SELECT DISTINCT p.proname AS n FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.prokind = 'f' AND p.prosrc ~ '_obrig_depois\\([^)]*,\\s*false' AND p.proname <> '_obrig_depois' ORDER BY 1")).rows.map((x: { n: string }) => x.n);
-      expect(nomes).toEqual(["salvar_grade_revenda"]);
+      expect(nomes).toEqual(["salvar_grade_revenda", "salvar_grade_revenda_inicial"]); // a porta de criação da grade (3C, I-1) passa o mesmo false quando o marcador de criação não vale
     });
   });
 

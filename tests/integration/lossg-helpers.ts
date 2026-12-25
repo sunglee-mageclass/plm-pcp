@@ -238,6 +238,22 @@ export const LOSSG_SUCESSORAS: LossgSucessora[] = [
     dropGuc: "app.confirmo_apagar_obrig_config",
     foraDoGancho: true,
   },
+  // 995700 (Deploy E, campos obrigatórios, Task 3C, rodada de correção 1): REDEFINE `salvar_insumos_iniciais` (a 410000 é o ANTES: a tela só a chama logo depois do INSERT do card novo; agora ela confere os obrigatórios SEM o marcador
+  // de criação válido) e cria as 3 portas de criação, o marcador e as colunas. Só a função de insumos é registrada aqui (a das outras 3 RPCs redefinidas é pinada em obrig-portas.test.ts e em seg-s3c-helpers.ts). `foraDoGancho`: é de OUTRA
+  // frente (exige a 995000 e a 995500): nenhum gancho a aplica; vive pela cópia local, e o pino antigo aceita o DEPOIS dela. O `down` devolve o texto da 410000; o `_down_drop` dela não leva GUC (a limpeza fica no harness do Deploy E).
+  {
+    id: "995700",
+    arq: {
+      mig: "supabase/migrations/20261231995700_obrig_portas_criacao.sql",
+      down: "supabase/rollback/20261231995700_obrig_portas_criacao_down.sql",
+      drop: "supabase/rollback/20261231995700_obrig_portas_criacao_down_drop.sql",
+    },
+    sentinela: "public.salvar_insumos_iniciais(uuid,jsonb)",
+    MD5: {
+      "public.salvar_insumos_iniciais(uuid,jsonb)": { antes: "fc4bfee5ccb47165b5d88116a6458c66", depois: "ec246b78985e17c6c686fa89a007a555" },
+    },
+    foraDoGancho: true,
+  },
 ];
 
 /** As sucessoras cuja migration existe no disco, na ordem de aplicação. `existe`/`reg` injetáveis só para testar o próprio harness. */

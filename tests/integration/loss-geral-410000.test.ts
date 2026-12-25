@@ -13,7 +13,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { hasDb, ehBancoLocal, withTx, um, semJwt, comoUsuario, TENANT_TESTE } from "./db";
 import { aplicarArquivo } from "./mig-txn";
-import { LOSSG_ARQUIVOS, LOSSG_REG, aplicaLossg, blocoViva, voltaSucessorasSePreciso } from "./lossg-helpers";
+import { LOSSG_ARQUIVOS, LOSSG_REG, LOSSG_SUCESSORAS, aplicaLossg, blocoViva, voltaSucessorasSePreciso } from "./lossg-helpers";
 
 const RODA = hasDb && ehBancoLocal();
 const T = TENANT_TESTE;
@@ -84,9 +84,15 @@ async function aplicaOuErro(c: Client, rel: string): Promise<{ code?: string; me
     await zera(c);
   }
 }
+/**
+ * A 995700 do Deploy E (campos obrigatórios) REDEFINE `salvar_insumos_iniciais` por cima da 410000 (a sucessora registrada de id "995700"): esta suíte descreve a 410000, então a sucessora sai da txn antes (LIFO; só ela, as outras
+ * sucessoras não mexem nestas 2 funções). No-op se a 995700 não está viva.
+ */
+const sai995700 = (c: Client): Promise<void> => voltaSucessorasSePreciso(c, LOSSG_SUCESSORAS.filter((s) => s.id === "995700"));
 /** Estado "DEPOIS": a 400000 (a coluna) + a 410000 vivas (no-op se o gancho LOSSG_TXN=1 ou a cópia já as trouxe). */
 async function estadoDepois(c: Client): Promise<void> {
   await c.query("SET LOCAL lock_timeout = '3s'");
+  await sai995700(c);
   await aplicaLossg(c, "410000");
   for (const s of SIGS) expect(await md5Fn(c, s), `${s} devia estar no DEPOIS`).toBe(DEPOIS(s));
 }
@@ -94,6 +100,7 @@ async function estadoDepois(c: Client): Promise<void> {
 async function estadoAntes(c: Client): Promise<void> {
   await c.query("SET LOCAL lock_timeout = '3s'");
   await aplicaLossg(c, "400000"); // a coluna `loss_padrao` (e a Config da Loja) — a 410000 depende dela; no-op se já viva
+  await sai995700(c);
   const algumaDepois = async () => {
     for (const s of SIGS) if ((await md5Fn(c, s)) === DEPOIS(s)) return true;
     return false;

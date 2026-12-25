@@ -1,8 +1,9 @@
 /**
  * Campos obrigatórios em 2 níveis (Deploy E, item a) — Task 3C (banco): M.O., BOM e equipe passam a conferir; nascem as 3 portas de criação.
  * Migration `supabase/migrations/20261231995700_obrig_portas_criacao.sql` + inversos `_down` / `_down_drop` em `supabase/rollback/`.
- * Redefine `salvar_modelo_servico_mo` (sempre confere), `salvar_modelo_bom` e `salvar_colaboradores_iniciais` (só o card que JÁ tem linha: o passo de criação passa) e cria
- * `salvar_modelo_servico_mo_inicial`, `salvar_grade_revenda_inicial` e `salvar_card_planejamento_inicial` (a porta do Duplicar, de uso único): nenhuma das 3 confere obrigatórios.
+ * Redefine `salvar_modelo_servico_mo` (sempre confere), `salvar_modelo_bom`, `salvar_colaboradores_iniciais` e `salvar_insumos_iniciais` (o passo de criação só passa COM o marcador de criação válido) e cria
+ * `salvar_modelo_servico_mo_inicial`, `salvar_grade_revenda_inicial` e `salvar_card_planejamento_inicial` (a porta do Duplicar, de uso único): só o card RECÉM-CRIADO por quem chama passa sem conferir.
+ * Rodada de correção 1 (achado I-1, decisão do dono: "nada salva com obrigatório vazio, sem exceção"): o marcador de criação (`modelos.obrig_criacao_ate/por`) é escrito SÓ pelo servidor (gatilhos no INSERT e no UPDATE).
  * Plano: `docs/superpowers/plans/2026-12-24-campos-obrigatorios.md` (Task 3C e seção 7.3, C13 e C14). O conferente e a trava do núcleo são da Task 3; produtos e grade, da 3B.
  *
  * Tudo em BEGIN…ROLLBACK (`withTx`), SÓ na cópia local. As RPCs rodam como `authenticated`, com JWT de um usuário COMUM da Loja Teste (ou do super admin, onde o caso é o C14).
@@ -14,8 +15,8 @@ import { fileURLToPath } from "node:url";
 import { hasDb, withTx, um, ehBancoLocal } from "./db";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
 import {
-  OBRIG_FILA, T, U_SUPER, bom, criarCadastros, criarCard, criarCardComprado, criarServico, darVerCustos, dropObrigSePreciso, entraComo, esperaRecusa, ligaModulosComprados, obrigViva, portaDuplicar, prepararLoja,
-  salvarBom, salvarEquipe, salvarGradeRevendaInicial, salvarInsumosIniciais, salvarMo, salvarMoInicial, salvarNucleo, type Cadastros,
+  OBRIG_FILA, T, U_COMUM, U_SUPER, bom, criarCadastros, criarCard as criarCardBase, criarCardComprado as criarCompradoBase, criarServico, darVerCustos, dropObrigSePreciso, entraComo, esperaRecusa, ligaModulosComprados,
+  obrigViva, portaDuplicar, prepararLoja, salvarBom, salvarEquipe, salvarGradeRevendaInicial, salvarInsumosIniciais, salvarMo, salvarMoInicial, salvarNucleo, vencerMarcador, type Cadastros,
 } from "./obrig-helpers";
 import { OBRIG_5700_MD5, md5OuSucessorS3c, s3cViva, voltaObrig5700SePreciso } from "./seg-s3c-helpers";
 import { S3C_MD5 } from "./seg-s3c-dados";
@@ -37,10 +38,17 @@ const SIG_EQUIPE = "public.salvar_colaboradores_iniciais(uuid,jsonb)";
 const SIG_MO_INI = "public.salvar_modelo_servico_mo_inicial(uuid,jsonb)";
 const SIG_GRADE_INI = "public.salvar_grade_revenda_inicial(uuid,jsonb,integer)";
 const SIG_CARD_INI = "public.salvar_card_planejamento_inicial(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)";
-const TRES = [SIG_MO, SIG_BOM, SIG_EQUIPE] as const;
+const SIG_INSUMOS = "public.salvar_insumos_iniciais(uuid,jsonb)";
+const SIG_TRG = "public.fn_modelo_obrig_criacao()";
+/** os 4 wrappers que o navegador chama e que a 995700 redefine */
+const QUATRO = [SIG_MO, SIG_BOM, SIG_EQUIPE, SIG_INSUMOS] as const;
 const PORTAS = [SIG_MO_INI, SIG_GRADE_INI, SIG_CARD_INI] as const;
-/** md5 de ANTES (o texto vivo antes da 995700: S3c para as duas primeiras, 20261203110000 para a equipe) */
-const ANTES: Record<string, string> = { [SIG_MO]: "3afb7fd75fdf4c8e12751d804b2861b1", [SIG_BOM]: "42d05bcf0f41a517ab73c7beb37d5c99", [SIG_EQUIPE]: "b4c4971b9e0090994641704b34316b6c" };
+/** md5 de ANTES (o texto vivo antes da 995700: S3c para as duas primeiras, 20261203110000 para a equipe, 20261231410000 para os insumos) */
+const ANTES: Record<string, string> = {
+  [SIG_MO]: "3afb7fd75fdf4c8e12751d804b2861b1", [SIG_BOM]: "42d05bcf0f41a517ab73c7beb37d5c99", [SIG_EQUIPE]: "b4c4971b9e0090994641704b34316b6c", [SIG_INSUMOS]: "fc4bfee5ccb47165b5d88116a6458c66",
+};
+/** md5 do texto NEUTRO da função dos gatilhos (o que o `_down` deixa): do cabeçalho da ida */
+const NEUTRO_TRG = (): string => /NEUTRO \(texto do _down[^)]*\) ([0-9a-f]{32})/.exec(readFileSync(ROOT + MIG, "utf8"))![1];
 
 // ───────────────────────── infraestrutura ─────────────────────────
 async function zeraTravas(c: Client): Promise<void> {
@@ -67,6 +75,11 @@ async function garante(c: Client): Promise<void> {
 }
 /** Desfaz SÓ a 995700 (o `_down` e o `_down_drop` dela) NESTA txn. */
 const sem5700 = (c: Client): Promise<void> => dropObrigSePreciso(c, OBRIG_FILA.filter((e) => e.id === "995700"));
+
+/** Card criado pelo usuário COMUM (quem chama as RPCs nos testes): o gatilho do servidor grava nele o marcador de criação DELE (10 minutos). O super admin usa `criarCardBase` (padrão U_SUPER). */
+const criarCard = (c: Client, o: Omit<NonNullable<Parameters<typeof criarCardBase>[1]>, "autor"> = {}) => criarCardBase(c, { ...o, autor: U_COMUM });
+const criarCardComprado = (c: Client, origem: Parameters<typeof criarCompradoBase>[1], campos: Record<string, unknown> = {}) => criarCompradoBase(c, origem, campos, U_COMUM);
+const NCM1 = "61044300";
 
 const NCM_LOJA = { permitidos: ["ncm_preenchido"], colunas: { ncm_preenchido: "em_modelagem" }, colunasComprado: { ncm_preenchido: "em_modelagem" } };
 /** Loja com o NCM exigido a partir de `em_modelagem` (próprio e comprado), módulos de produto ligados e o usuário comum vendo custos. */
@@ -409,7 +422,7 @@ describe.skipIf(!RODA)("obrig-portas — salvar_card_planejamento_inicial (porta
     await withTx(async (c) => {
       await prepara(c);
       const cad = await criarCadastros(c);
-      const card = await criarCard(c);
+      const card = await criarCardBase(c); // criado pelo próprio super admin: o marcador é dele
       await portaDuplicar(c, card, { header: {}, bom: BOM_COMPLETO(cad) }, "super");
       expect(await n(c, "modelo_tecidos", card)).toBe(1);
       await esperaRecusa(salvarNucleo(c, card, { header: { nome: "Outro" }, como: "super" }), card, ["ncm_preenchido"]);
@@ -418,16 +431,186 @@ describe.skipIf(!RODA)("obrig-portas — salvar_card_planejamento_inicial (porta
 });
 type BlocosExtra = Parameters<typeof portaDuplicar>[2];
 
+// ───────────────────────── 4b) o marcador de criação (achado I-1): só o card RECÉM-CRIADO por quem chama passa sem conferir ─────────────────────────
+describe.skipIf(!RODA)("obrig-portas — marcador de criação escrito só pelo servidor (I-1: nada salva com obrigatório vazio, sem exceção)", () => {
+  const msgDe = async (p: Promise<unknown>): Promise<string> => {
+    try {
+      await p;
+      return "ok";
+    } catch (e: any) {
+      return `${e.code} ${e.message}`;
+    }
+  };
+  const marcador = async (c: Client, id: string) => (await um<{ a: Date | null; p: string | null; agora: Date }>(c, "SELECT obrig_criacao_ate AS a, obrig_criacao_por AS p, now() AS agora FROM public.modelos WHERE id = $1", [id]));
+
+  it("porta_card_antigo_sem_marcador_confere: card cujo marcador venceu (card antigo), NCM exigido vazio: as 3 portas, o BOM e a equipe sem linhas e os insumos recusam com ncm_preenchido (a MESMA mensagem da RPC irmã) e nada grava", async () => {
+    await withTx(async (c) => {
+      await prepara(c);
+      const cad = await criarCadastros(c);
+      const serv = await criarServico(c);
+      // M.O.: a porta recusa com a mesma mensagem da irmã
+      const mo = await criarCard(c);
+      await vencerMarcador(c, mo);
+      await esperaRecusa(salvarMoInicial(c, mo, MO(serv)), mo, ["ncm_preenchido"]);
+      expect(await msgDe(salvarMoInicial(c, mo, MO(serv)))).toBe(await msgDe(salvarMo(c, mo, MO(serv))));
+      expect(await n(c, "modelo_servico_mo", mo)).toBe(0);
+      // BOM sem linhas, equipe sem linhas e insumos
+      const eq = await criarCard(c);
+      await vencerMarcador(c, eq);
+      await esperaRecusa(salvarBom(c, eq, { aviamentos: [AV(cad)] }), eq, ["ncm_preenchido"]);
+      await esperaRecusa(salvarEquipe(c, eq, EQUIPE(cad)), eq, ["ncm_preenchido"]);
+      await esperaRecusa(salvarInsumosIniciais(c, eq, [{ etiqueta_id: cad.etq, consumo: 1 }]), eq, ["ncm_preenchido"]);
+      expect([await n(c, "modelo_aviamentos", eq), await n(c, "modelo_colaboradores", eq), await n(c, "modelo_etiquetas", eq)]).toEqual([0, 0, 0]);
+      // grade da revenda (Produto Acabado)
+      const pa = await criarCardComprado(c, "revenda");
+      await vencerMarcador(c, pa);
+      await esperaRecusa(salvarGradeRevendaInicial(c, pa, GRADE_UN), pa, ["ncm_preenchido"]);
+      expect(await n(c, "modelo_grades", pa)).toBe(0);
+      // Duplicar: sem o marcador a GUC fica vazia e o Salvar do Sheet confere o card como qualquer outro
+      const dup = await criarCard(c);
+      await vencerMarcador(c, dup);
+      await esperaRecusa(portaDuplicar(c, dup, { header: {}, bom: BOM_COMPLETO(cad) }), dup, ["ncm_preenchido"]);
+      await semBom(c, dup);
+      expect(await guc(c)).toBeFalsy();
+    });
+  });
+
+  it("porta_card_antigo_sem_pendencia_grava: card cujo marcador venceu mas SEM obrigatório vazio (ou numa loja sem a regra) grava normalmente nas portas, no BOM, na equipe e nos insumos", async () => {
+    await withTx(async (c) => {
+      await prepara(c);
+      const cad = await criarCadastros(c);
+      const serv = await criarServico(c);
+      const ok = await criarCard(c, { campos: { ncm: NCM1 } });
+      await vencerMarcador(c, ok);
+      await salvarMoInicial(c, ok, MO(serv));
+      await salvarBom(c, ok, { aviamentos: [AV(cad)] });
+      await salvarEquipe(c, ok, EQUIPE(cad));
+      expect(await salvarInsumosIniciais(c, ok, [{ etiqueta_id: cad.etq, consumo: 1 }])).toBe(1);
+      expect([await n(c, "modelo_servico_mo", ok), await n(c, "modelo_aviamentos", ok), await n(c, "modelo_colaboradores", ok), await n(c, "modelo_etiquetas", ok)]).toEqual([1, 1, 1, 1]);
+      const dup = await criarCard(c, { campos: { ncm: NCM1 } });
+      await vencerMarcador(c, dup);
+      await portaDuplicar(c, dup, { header: {}, bom: BOM_COMPLETO(cad), etiquetas: [INSUMO(cad)] });
+      expect([await n(c, "modelo_tecidos", dup), await n(c, "modelo_etiquetas", dup)]).toEqual([1, 1]);
+      const pa = await criarCardComprado(c, "revenda", { ncm: NCM1 });
+      await vencerMarcador(c, pa);
+      await salvarGradeRevendaInicial(c, pa, GRADE_UN);
+      expect(await n(c, "modelo_grades", pa)).toBe(1);
+      // loja sem a regra: o card antigo com NCM vazio também grava (a conferência devolve vazio)
+      await prepararLoja(c, SEM_REGRA);
+      await darVerCustos(c);
+      const livre = await criarCard(c);
+      await vencerMarcador(c, livre);
+      await salvarMoInicial(c, livre, MO(serv));
+      await salvarBom(c, livre, { aviamentos: [AV(cad)] });
+      expect([await n(c, "modelo_servico_mo", livre), await n(c, "modelo_aviamentos", livre)]).toEqual([1, 1]);
+    });
+  });
+
+  it("porta_outro_autor_confere: o marcador é de QUEM criou: com o marcador válido mas outra pessoa chamando (usuário comum num card do super admin e o contrário) as portas, o BOM, a equipe e os insumos conferem e recusam", async () => {
+    await withTx(async (c) => {
+      await prepara(c);
+      const cad = await criarCadastros(c);
+      const serv = await criarServico(c);
+      const doSuper = await criarCardBase(c); // marcador válido, mas de U_SUPER; quem chama é o usuário comum
+      expect((await marcador(c, doSuper)).p).toBe(U_SUPER);
+      await esperaRecusa(salvarMoInicial(c, doSuper, MO(serv)), doSuper, ["ncm_preenchido"]);
+      await esperaRecusa(salvarBom(c, doSuper, { aviamentos: [AV(cad)] }), doSuper, ["ncm_preenchido"]);
+      await esperaRecusa(salvarEquipe(c, doSuper, EQUIPE(cad)), doSuper, ["ncm_preenchido"]);
+      await esperaRecusa(salvarInsumosIniciais(c, doSuper, [{ etiqueta_id: cad.etq, consumo: 1 }]), doSuper, ["ncm_preenchido"]);
+      await esperaRecusa(portaDuplicar(c, doSuper, { header: {}, bom: BOM_COMPLETO(cad) }), doSuper, ["ncm_preenchido"]);
+      expect([await n(c, "modelo_servico_mo", doSuper), await n(c, "modelo_aviamentos", doSuper), await n(c, "modelo_colaboradores", doSuper), await n(c, "modelo_etiquetas", doSuper), await n(c, "modelo_tecidos", doSuper)]).toEqual([0, 0, 0, 0, 0]);
+      // o contrário: card do usuário comum, quem chama é o super admin (que atua na loja do card)
+      const doComum = await criarCard(c);
+      expect((await marcador(c, doComum)).p).toBe(U_COMUM);
+      await esperaRecusa(portaDuplicar(c, doComum, { header: {}, bom: BOM_COMPLETO(cad) }, "super"), doComum, ["ncm_preenchido"]);
+      await semBom(c, doComum);
+    });
+  });
+
+  it("marcador_nao_forjavel: o navegador (authenticated) não escolhe o marcador no INSERT (vale o do servidor: agora + 10 min e quem chama), não muda o de um card no UPDATE e não cria um para card antigo; INSERT sem login deixa as 2 colunas NULL", async () => {
+    await withTx(async (c) => {
+      await prepara(c);
+      await entraComo(c, null);
+      await c.query("UPDATE public.users SET tenant_id = $1 WHERE id = $2", [T, U_SUPER]); // o super admin insere na loja de teste
+      const comoNavegador = async <R>(uid: string, sql: string, args: unknown[]): Promise<R[]> => {
+        await entraComo(c, uid);
+        await c.query("SET LOCAL ROLE authenticated");
+        try {
+          return (await c.query(sql, args)).rows as R[];
+        } finally {
+          await c.query("RESET ROLE");
+        }
+      };
+      type Linha = { id: string; a: Date | null; p: string | null; agora: Date };
+      // INSERT mandando um marcador forjado (data distante e outra pessoa): o gatilho ignora e escreve o dele
+      const [novo] = await comoNavegador<Linha>(
+        U_SUPER,
+        "INSERT INTO public.modelos (tenant_id, nome, origem, obrig_criacao_ate, obrig_criacao_por) VALUES ($1, 'ITEST forja', 'interno', '2099-01-01T00:00:00Z', $2) RETURNING id, obrig_criacao_ate AS a, obrig_criacao_por AS p, now() AS agora",
+        [T, U_COMUM],
+      );
+      expect(novo.p).toBe(U_SUPER);
+      expect(Math.round((novo.a!.getTime() - novo.agora.getTime()) / 1000)).toBe(600);
+      // UPDATE mandando outro marcador: o gatilho devolve o antigo
+      const [dep] = await comoNavegador<Linha>(
+        U_SUPER,
+        "UPDATE public.modelos SET obrig_criacao_ate = '2099-01-01T00:00:00Z', obrig_criacao_por = $2, nome = 'ITEST forja 2' WHERE id = $1 RETURNING id, obrig_criacao_ate AS a, obrig_criacao_por AS p, now() AS agora",
+        [novo.id, U_COMUM],
+      );
+      expect(dep).toBeDefined();
+      expect([dep.p, dep.a!.getTime()]).toEqual([U_SUPER, novo.a!.getTime()]);
+      // card ANTIGO (criado sem login: as 2 colunas NULL): o UPDATE do navegador não cria marcador, e a porta continua conferindo
+      const antigo = await criarCardBase(c, { autor: null });
+      expect((await marcador(c, antigo)).a).toBeNull();
+      expect((await marcador(c, antigo)).p).toBeNull();
+      const [depAntigo] = await comoNavegador<Linha>(
+        U_SUPER,
+        "UPDATE public.modelos SET obrig_criacao_ate = now() + interval '1 day', obrig_criacao_por = $2 WHERE id = $1 RETURNING id, obrig_criacao_ate AS a, obrig_criacao_por AS p, now() AS agora",
+        [antigo, U_COMUM],
+      );
+      expect(depAntigo).toBeDefined();
+      expect([depAntigo.a, depAntigo.p]).toEqual([null, null]);
+      const serv = await criarServico(c);
+      await esperaRecusa(salvarMoInicial(c, antigo, MO(serv)), antigo, ["ncm_preenchido"]);
+    });
+  });
+
+  it("duplicar_card_existente_nao_troca_insumos: a porta do Duplicar num card ANTIGO (marcador vencido ou de outra pessoa) que já tem insumos e nenhum BOM, com obrigatório vazio, é recusada e os insumos de antes ficam", async () => {
+    await withTx(async (c) => {
+      await prepara(c);
+      const cad = await criarCadastros(c);
+      const consumo = async (id: string) => Number((await um<{ v: string }>(c, "SELECT consumo AS v FROM public.modelo_etiquetas WHERE modelo_id = $1", [id])).v);
+      const novos = [{ ...INSUMO(cad), consumo: 7 }];
+      // 1) marcador vencido
+      const vencido = await criarCard(c);
+      expect(await salvarInsumosIniciais(c, vencido, [{ etiqueta_id: cad.etq, consumo: 1 }])).toBe(1); // passo de criação: grava
+      await vencerMarcador(c, vencido);
+      await esperaRecusa(portaDuplicar(c, vencido, { header: {}, bom: BOM_COMPLETO(cad), etiquetas: novos }), vencido, ["ncm_preenchido"]);
+      expect(await consumo(vencido)).toBe(1);
+      await semBom(c, vencido);
+      // 2) marcador válido de OUTRA pessoa (card do super admin, quem chama é o usuário comum)
+      const doSuper = await criarCardBase(c);
+      await c.query("INSERT INTO public.modelo_etiquetas (tenant_id, modelo_id, etiqueta_id, numero, consumo, loss_percent, custo_previsto) VALUES ($1, $2, $3, 1, 1, 0, 0)", [T, doSuper, cad.etq]);
+      await esperaRecusa(portaDuplicar(c, doSuper, { header: {}, bom: BOM_COMPLETO(cad), etiquetas: novos }), doSuper, ["ncm_preenchido"]);
+      expect(await consumo(doSuper)).toBe(1);
+      await semBom(c, doSuper);
+      expect(await guc(c)).toBeFalsy();
+    });
+  });
+});
+
 // ───────────────────────── 5) anti-drift e ordem das travas ─────────────────────────
 describe.skipIf(!RODA)("obrig-portas — quem chama o conferente, quem escreve a GUC, ordem das travas", () => {
-  it("lista_fechada_3c: as funções que chamam o conferente são as do núcleo, da 3B e agora também a M.O., o BOM e a equipe; as 3 portas NÃO o chamam", async () => {
+  it("lista_fechada_3c: as funções que chamam o conferente são as do núcleo, da 3B, a M.O., o BOM, a equipe, os insumos e (sem o marcador válido) 2 das portas; a porta do Duplicar NÃO o chama (quem confere é o Salvar do Sheet)", async () => {
     await withTx(async (c) => {
       await garante(c);
       const chamam = (await c.query("SELECT DISTINCT p.proname AS n FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.prokind = 'f' AND p.prosrc ~ '_obrig_depois\\s*\\(' AND p.proname <> '_obrig_depois' ORDER BY 1")).rows.map((x: { n: string }) => x.n);
-      expect(chamam).toEqual(["salvar_card_planejamento", "salvar_colaboradores_iniciais", "salvar_grade_revenda", "salvar_modelo_bom", "salvar_modelo_servico_mo", "salvar_produto_acabado", "salvar_produto_importado"]);
-      const portas = (await c.query("SELECT p.prosrc AS s FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname IN ('salvar_modelo_servico_mo_inicial', 'salvar_grade_revenda_inicial', 'salvar_card_planejamento_inicial')")).rows;
-      expect(portas.length).toBe(3);
-      for (const p of portas) expect(p.s).not.toMatch(/_obrig_(antes|depois)/);
+      expect(chamam).toEqual([
+        "salvar_card_planejamento", "salvar_colaboradores_iniciais", "salvar_grade_revenda", "salvar_grade_revenda_inicial", "salvar_insumos_iniciais", "salvar_modelo_bom", "salvar_modelo_servico_mo",
+        "salvar_modelo_servico_mo_inicial", "salvar_produto_acabado", "salvar_produto_importado",
+      ]);
+      const duplicar = (await c.query("SELECT p.prosrc AS s FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = 'salvar_card_planejamento_inicial'")).rows;
+      expect(duplicar.length).toBe(1);
+      expect(duplicar[0].s).not.toMatch(/_obrig_(antes|depois)/);
     });
   });
 
@@ -436,7 +619,7 @@ describe.skipIf(!RODA)("obrig-portas — quem chama o conferente, quem escreve a
       await garante(c);
       const escrevem = (await c.query("SELECT p.proname AS n FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.prosrc ~* 'set_config\\s*\\(\\s*''app\\.obrig_criacao''' ORDER BY 1")).rows.map((x: { n: string }) => x.n);
       expect(escrevem).toEqual(["salvar_card_planejamento_inicial"]);
-      const leem = (await c.query("SELECT p.proname AS n FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.prosrc ~ 'obrig_criacao' ORDER BY 1")).rows.map((x: { n: string }) => x.n);
+      const leem = (await c.query("SELECT p.proname AS n FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.prosrc ~ 'app\\.obrig_criacao' ORDER BY 1")).rows.map((x: { n: string }) => x.n);
       expect(leem).toEqual(["_obrig_antes", "salvar_card_planejamento_inicial"]);
       const src = (await um<{ s: string }>(c, "SELECT prosrc AS s FROM pg_proc WHERE oid = to_regprocedure($1)", [SIG_CARD_INI])).s;
       expect((src.match(/set_config\s*\(\s*'app\.obrig_criacao'/g) ?? []).length).toBe(2); // liga (id do card) e limpa (texto vazio)
@@ -444,27 +627,27 @@ describe.skipIf(!RODA)("obrig-portas — quem chama o conferente, quem escreve a
     });
   });
 
-  it("kanban_sistema_vazio_3c: nenhuma função do banco chama as 3 portas nem os 3 wrappers (só o navegador, numa txn própria, onde app.kanban_sistema é vazia); a porta do Duplicar chama o núcleo e os 3 wrappers não tocam nessa GUC", async () => {
+  it("kanban_sistema_vazio_3c: nenhuma função do banco chama as 3 portas nem os 4 wrappers (só o navegador, numa txn própria, onde app.kanban_sistema é vazia); a porta do Duplicar chama o núcleo e os 4 wrappers não tocam nessa GUC", async () => {
     await withTx(async (c) => {
       await garante(c);
       const chamadores = (
         await c.query(
           `SELECT p.oid::regprocedure::text AS f FROM pg_proc p
             WHERE p.pronamespace = 'public'::regnamespace AND p.prokind = 'f'
-              AND p.proname NOT IN ('salvar_modelo_servico_mo', 'salvar_modelo_bom', 'salvar_colaboradores_iniciais', 'salvar_modelo_servico_mo_inicial', 'salvar_grade_revenda_inicial', 'salvar_card_planejamento_inicial')
-              AND p.prosrc ~ '(^|[^_a-z])(salvar_modelo_servico_mo|salvar_modelo_bom|salvar_colaboradores_iniciais|salvar_modelo_servico_mo_inicial|salvar_grade_revenda_inicial|salvar_card_planejamento_inicial)\\s*\\('
+              AND p.proname NOT IN ('salvar_modelo_servico_mo', 'salvar_modelo_bom', 'salvar_colaboradores_iniciais', 'salvar_insumos_iniciais', 'salvar_modelo_servico_mo_inicial', 'salvar_grade_revenda_inicial', 'salvar_card_planejamento_inicial')
+              AND p.prosrc ~ '(^|[^_a-z])(salvar_modelo_servico_mo|salvar_modelo_bom|salvar_colaboradores_iniciais|salvar_insumos_iniciais|salvar_modelo_servico_mo_inicial|salvar_grade_revenda_inicial|salvar_card_planejamento_inicial)\\s*\\('
             ORDER BY 1`,
         )
       ).rows;
       expect(chamadores).toEqual([]);
-      for (const sig of [...TRES, ...PORTAS]) {
+      for (const sig of [...QUATRO, ...PORTAS]) {
         const src = (await um<{ s: string }>(c, "SELECT prosrc AS s FROM pg_proc WHERE oid = to_regprocedure($1)", [sig])).s;
         expect(src, sig).not.toMatch(/kanban_sistema/);
       }
     });
   });
 
-  it("ordem_das_travas_3c: a M.O. e a equipe tomam a chave do card ANTES da foto de antes (a ordem única card → CAD → linha); a conferência vem DEPOIS do núcleo da gravação; a porta tira a trava ANTES de ler as linhas", async () => {
+  it("ordem_das_travas_3c (M-2): a chave do card vem ANTES de ler 'já tem linha', ANTES do marcador e ANTES da foto de antes, nos 4 wrappers e nas 3 portas (a ordem única card → CAD → linha); a conferência vem DEPOIS do núcleo da gravação", async () => {
     await withTx(async (c) => {
       await garante(c);
       const src = async (sig: string) => (await um<{ s: string }>(c, "SELECT prosrc AS s FROM pg_proc WHERE oid = to_regprocedure($1)", [sig])).s;
@@ -475,17 +658,31 @@ describe.skipIf(!RODA)("obrig-portas — quem chama o conferente, quem escreve a
       }
       const b = await src(SIG_BOM);
       expect([b.indexOf("_obrig_antes(") < b.indexOf("_salvar_modelo_bom_core("), b.indexOf("_salvar_modelo_bom_core(") < b.indexOf("_obrig_depois(")]).toEqual([true, true]);
+      // M-2: a chave do card vem antes do marcador e antes da foto, nos 2 ramos "sem linhas" (BOM e equipe) e nos insumos
+      const eq = await src(SIG_EQUIPE);
+      for (const [sig, txt, leLinhas] of [[SIG_BOM, b, "public.modelo_grades"], [SIG_EQUIPE, eq, "public.modelo_colaboradores WHERE"]] as const) {
+        const iLock = txt.indexOf("pg_advisory_xact_lock(hashtext('cad:modelo_id:'");
+        expect([sig, iLock > 0, iLock < txt.indexOf(leLinhas), iLock < txt.indexOf("obrig_criacao_ate"), iLock < txt.indexOf("_obrig_antes(")]).toEqual([sig, true, true, true, true]);
+      }
+      const ins = (await src(SIG_INSUMOS)).replace(/--[^\n]*/g, ""); // sem comentários: eles citam a ordem e os nomes
+      const iLockIns = ins.indexOf("pg_advisory_xact_lock(hashtext('cad:modelo_id:'");
+      expect([iLockIns > 0, iLockIns < ins.indexOf("FOR UPDATE"), iLockIns < ins.indexOf("public.modelo_etiquetas me"), iLockIns < ins.indexOf("obrig_criacao_ate"), iLockIns < ins.indexOf("_obrig_antes(")]).toEqual([true, true, true, true, true]);
+      expect([ins.indexOf("_obrig_antes(") < ins.indexOf("INSERT INTO public.modelo_etiquetas"), ins.indexOf("INSERT INTO public.modelo_etiquetas") < ins.indexOf("_obrig_depois(")]).toEqual([true, true]);
       const p = await src(SIG_CARD_INI);
       expect(p.indexOf("pg_advisory_xact_lock(") < p.indexOf("card_inicial_ja_existe")).toBe(true);
-      const m = await src(SIG_MO_INI);
-      expect(m.indexOf("pg_advisory_xact_lock(") < m.indexOf("mo_inicial_ja_existe")).toBe(true);
+      expect(p.indexOf("pg_advisory_xact_lock(") < p.indexOf("obrig_criacao_ate")).toBe(true);
+      for (const [sig, ja, core] of [[SIG_MO_INI, "mo_inicial_ja_existe", "_salvar_modelo_servico_mo_core("], [SIG_GRADE_INI, "grade_inicial_ja_existe", "_salvar_grade_revenda_core("]] as const) {
+        const m = await src(sig);
+        const i = m.indexOf("pg_advisory_xact_lock(");
+        expect([sig, i > 0, i < m.indexOf(ja), i < m.indexOf("obrig_criacao_ate"), i < m.indexOf("_obrig_antes("), m.indexOf("_obrig_antes(") < m.indexOf(core), m.indexOf(core) < m.indexOf("_obrig_depois(")]).toEqual([sig, true, true, true, true, true, true]);
+      }
     });
   });
 
   it("execute_so_authenticated: os 3 wrappers e as 3 portas executam só para authenticated (nem anon nem PUBLIC); são SECURITY DEFINER com search_path = public", async () => {
     await withTx(async (c) => {
       await garante(c);
-      for (const sig of [...TRES, ...PORTAS]) {
+      for (const sig of [...QUATRO, ...PORTAS]) {
         const r = await um<{ au: boolean; an: boolean; pu: number; def: boolean; sp: string | null }>(
           c,
           `SELECT has_function_privilege('authenticated', $1, 'EXECUTE') AS au, has_function_privilege('anon', $1, 'EXECUTE') AS an,
@@ -502,14 +699,14 @@ describe.skipIf(!RODA)("obrig-portas — quem chama o conferente, quem escreve a
   it("ascii_e_comentarios: as mensagens novas são só ASCII, em P0001 (ou P0002 na posse), e nenhum comentário dos 6 textos cita nome de função que o texto não chama", async () => {
     await withTx(async (c) => {
       await garante(c);
-      for (const sig of PORTAS) {
+      for (const sig of [...PORTAS, SIG_INSUMOS]) {
         const s = (await um<{ s: string }>(c, "SELECT prosrc AS s FROM pg_proc WHERE oid = to_regprocedure($1)", [sig])).s;
         for (const m of s.matchAll(/RAISE EXCEPTION\s+'([^']*)'/gi)) expect(m[1], `${sig}: ${m[1]}`).toMatch(/^[\x20-\x7e]*$/);
         expect(s, sig).not.toMatch(/P0409/);
       }
       // um nome de função que o texto NÃO chama não pode estar num comentário (os `_down_drop` varrem o texto): vale para os nomes desta família
       const NOMES = ["_obrig_antes", "_obrig_depois", "_obrig_retrato", "_obrig_posicoes", "_obrig_recusar", "salvar_card_planejamento", "salvar_grade_revenda", "salvar_modelo_servico_mo_inicial", "salvar_grade_revenda_inicial", "salvar_card_planejamento_inicial", "salvar_insumos_iniciais", "salvar_produto_acabado", "salvar_produto_importado"];
-      for (const sig of [...TRES, ...PORTAS]) {
+      for (const sig of [...QUATRO, ...PORTAS]) {
         const s = (await um<{ s: string }>(c, "SELECT prosrc AS s FROM pg_proc WHERE oid = to_regprocedure($1)", [sig])).s;
         const comentarios = [...s.matchAll(/--[^\n]*/g)].map((x) => x[0]).join("\n");
         const codigo = s.replace(/--[^\n]*/g, "");
@@ -521,12 +718,12 @@ describe.skipIf(!RODA)("obrig-portas — quem chama o conferente, quem escreve a
 
 // ───────────────────────── 6) migration, _down e _down_drop ─────────────────────────
 describe.skipIf(!RODA)("obrig-portas — migration, _down e _down_drop", () => {
-  it("registro: o cabeçalho ACCEPTED-MD5 bate com o texto vivo dos 6 e com OBRIG_5700_MD5 (o pino da S3c)", async () => {
+  it("registro: o cabeçalho ACCEPTED-MD5 bate com o texto vivo dos 4 wrappers, das 3 portas e da função dos gatilhos, e com OBRIG_5700_MD5 (o pino da S3c)", async () => {
     await withTx(async (c) => {
       await garante(c);
       const cab = ler(MIG).slice(0, ler(MIG).indexOf("SET client_encoding"));
       const linhas = cab.split("\n");
-      for (const sig of [...TRES, ...PORTAS]) {
+      for (const sig of [...QUATRO, ...PORTAS, SIG_TRG]) {
         const nome = sig.replace(/\(.*$/, "").replace("public.", "");
         const i = linhas.findIndex((l) => l.includes(`public.${nome}(`));
         const depois = linhas.slice(i + 1, i + 4).find((l) => /DEPOIS [0-9a-f]{32}/.test(l));
@@ -539,19 +736,28 @@ describe.skipIf(!RODA)("obrig-portas — migration, _down e _down_drop", () => {
     });
   });
 
-  it("ida 2× é idempotente; a volta (_down) devolve os 3 textos de antes (md5 literais), deixa as 3 portas recusando com porta_inicial_indisponivel; 2× é no-op; a ida sobre a volta volta ao DEPOIS; o ACL fica", async () => {
+  it("ida 2× é idempotente; a volta (_down) devolve os 4 textos de antes (md5 literais), deixa as 3 portas recusando com porta_inicial_indisponivel e a função dos gatilhos NEUTRA; 2× é no-op; a ida sobre a volta volta ao DEPOIS; o ACL fica", async () => {
     await withTx(async (c) => {
       await garante(c);
-      const depois = Object.fromEntries(await Promise.all([...TRES, ...PORTAS].map(async (s) => [s, await md5Vivo(c, s)])));
-      const acl = async () => (await c.query("SELECT proname AS n, proacl::text AS a FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname = ANY($1) ORDER BY 1", [["salvar_modelo_servico_mo", "salvar_modelo_bom", "salvar_colaboradores_iniciais", "salvar_modelo_servico_mo_inicial", "salvar_grade_revenda_inicial", "salvar_card_planejamento_inicial"]])).rows;
+      const depois = Object.fromEntries(await Promise.all([...QUATRO, ...PORTAS, SIG_TRG].map(async (s) => [s, await md5Vivo(c, s)])));
+      const acl = async () => (await c.query("SELECT proname AS n, proacl::text AS a FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname = ANY($1) ORDER BY 1", [["salvar_modelo_servico_mo", "salvar_modelo_bom", "salvar_colaboradores_iniciais", "salvar_insumos_iniciais", "salvar_modelo_servico_mo_inicial", "salvar_grade_revenda_inicial", "salvar_card_planejamento_inicial", "fn_modelo_obrig_criacao"]])).rows;
       const acl0 = await acl();
       await aplica(c, MIG);
-      for (const s of [...TRES, ...PORTAS]) expect(await md5Vivo(c, s), s).toBe(depois[s]);
+      for (const s of [...QUATRO, ...PORTAS, SIG_TRG]) expect(await md5Vivo(c, s), s).toBe(depois[s]);
       await aplica(c, DOWN);
-      for (const s of TRES) expect(await md5Vivo(c, s), s).toBe(ANTES[s]);
+      for (const s of QUATRO) expect(await md5Vivo(c, s), s).toBe(ANTES[s]);
+      expect(await md5Vivo(c, SIG_TRG)).toBe(NEUTRO_TRG());
       expect(await acl()).toEqual(acl0);
       await aplica(c, DOWN); // 2×
-      for (const s of TRES) expect(await md5Vivo(c, s), s).toBe(ANTES[s]);
+      for (const s of QUATRO) expect(await md5Vivo(c, s), s).toBe(ANTES[s]);
+      expect(await md5Vivo(c, SIG_TRG)).toBe(NEUTRO_TRG());
+      // com os gatilhos NEUTROS a volta não emite marcador e ninguém consegue forjar um (o gatilho de UPDATE segue devolvendo o antigo)
+      expect((await c.query("SELECT tgname FROM pg_trigger WHERE tgrelid = 'public.modelos'::regclass AND tgname LIKE 'trg_zz_obrig_criacao_%' ORDER BY 1")).rows.map((x: { tgname: string }) => x.tgname)).toEqual(["trg_zz_obrig_criacao_ins", "trg_zz_obrig_criacao_upd"]);
+      await entraComo(c, U_SUPER);
+      const semMarcador = await criarCardBase(c);
+      expect((await um<{ a: string | null; p: string | null }>(c, "SELECT obrig_criacao_ate AS a, obrig_criacao_por AS p FROM public.modelos WHERE id = $1", [semMarcador]))).toEqual({ a: null, p: null });
+      await c.query("UPDATE public.modelos SET obrig_criacao_ate = now() + interval '1 day', obrig_criacao_por = $2 WHERE id = $1", [semMarcador, U_COMUM]);
+      expect((await um<{ a: string | null; p: string | null }>(c, "SELECT obrig_criacao_ate AS a, obrig_criacao_por AS p FROM public.modelos WHERE id = $1", [semMarcador]))).toEqual({ a: null, p: null });
       // as 3 portas ficam recusando sempre, e a trava sai dos 3 wrappers (volta ao comportamento de antes). Sem `garante`: ele reaplicaria a ida
       await ligaModulosComprados(c);
       await prepararLoja(c, NCM_LOJA);
@@ -564,22 +770,28 @@ describe.skipIf(!RODA)("obrig-portas — migration, _down e _down_drop", () => {
       await salvarMo(c, card, MO(serv)); // sem a conferência, a M.O. com o NCM exigido vazio passa
       expect(await n(c, "modelo_servico_mo", card)).toBe(1);
       await aplica(c, MIG);
-      for (const s of [...TRES, ...PORTAS]) expect(await md5Vivo(c, s), s).toBe(depois[s]);
+      for (const s of [...QUATRO, ...PORTAS, SIG_TRG]) expect(await md5Vivo(c, s), s).toBe(depois[s]);
       const linha = (await um<{ id: string }>(c, "SELECT id FROM public.modelo_servico_mo WHERE modelo_id = $1", [card])).id;
       await esperaRecusa(salvarMo(c, card, [{ id: linha, categoria_terceirizado_id: serv, valor: 77, observacoes: null }]), card, ["ncm_preenchido"]);
     });
   });
 
-  it("guardas: texto estranho de qualquer dos 3 wrappers recusa a ida (obrig9957_fn) e o _down (obrig9957_down), sem mudar nada; sem a 995000 a ida recusa (obrig9957_dep)", async () => {
+  it("guardas: texto estranho de qualquer dos 4 wrappers recusa a ida (obrig9957_fn) e o _down (obrig9957_down), sem mudar nada; o mesmo para a função dos gatilhos", async () => {
     await withTx(async (c) => {
       await garante(c);
-      for (const [sig, args] of [[SIG_MO, "_modelo_id uuid, _linhas jsonb"], [SIG_EQUIPE, "_modelo_id uuid, _linhas jsonb"]] as const) {
+      for (const [sig, cabeca] of [
+        [SIG_MO, "(_modelo_id uuid, _linhas jsonb) RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path TO 'public' AS $f$ SELECT 1 $f$"],
+        [SIG_EQUIPE, "(_modelo_id uuid, _linhas jsonb) RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path TO 'public' AS $f$ SELECT 1 $f$"],
+        [SIG_BOM, "(_modelo_id uuid, _tecidos jsonb, _aviamentos jsonb, _grades jsonb, _rev_base integer DEFAULT NULL) RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path TO 'public' AS $f$ SELECT 1 $f$"],
+        [SIG_INSUMOS, "(_modelo_id uuid, _linhas jsonb) RETURNS integer LANGUAGE sql SECURITY DEFINER SET search_path TO 'public' AS $f$ SELECT 1 $f$"],
+        [SIG_TRG, "() RETURNS trigger LANGUAGE plpgsql SET search_path TO 'public' AS $f$ BEGIN RETURN NEW; END $f$"],
+      ] as const) {
         const nome = sig.replace(/\(.*$/, "").replace("public.", "");
         const md5 = await md5Vivo(c, sig);
         await c.query("SAVEPOINT g1");
-        await c.query(`CREATE OR REPLACE FUNCTION public.${nome}(${args}) RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path TO 'public' AS $f$ SELECT 1 $f$`);
-        await expect(aplica(c, MIG)).rejects.toMatchObject({ code: "P0001", message: expect.stringContaining("obrig9957_fn") });
-        await expect(aplica(c, DOWN)).rejects.toMatchObject({ code: "P0001", message: expect.stringContaining("obrig9957_down") });
+        await c.query(`CREATE OR REPLACE FUNCTION public.${nome}${cabeca}`);
+        await expect(aplica(c, MIG), sig).rejects.toMatchObject({ code: "P0001", message: expect.stringContaining("obrig9957_fn") });
+        await expect(aplica(c, DOWN), sig).rejects.toMatchObject({ code: "P0001", message: expect.stringContaining("obrig9957_down") });
         await c.query("ROLLBACK TO SAVEPOINT g1");
         await c.query("RELEASE SAVEPOINT g1");
         expect(await md5Vivo(c, sig)).toBe(md5);
@@ -587,10 +799,17 @@ describe.skipIf(!RODA)("obrig-portas — migration, _down e _down_drop", () => {
     });
   });
 
-  it("_down_drop: apaga as 3 portas (2× = no-op) e mais nada; recusa enquanto outra função citar uma porta; a ida volta do zero e devolve os grants", async () => {
+  const estruturaMarcador = async (c: Client): Promise<{ colunas: number; gatilhos: number; fn: boolean }> => ({
+    colunas: Number((await um<{ n: string }>(c, "SELECT count(*) AS n FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'modelos' AND column_name IN ('obrig_criacao_ate', 'obrig_criacao_por')")).n),
+    gatilhos: Number((await um<{ n: string }>(c, "SELECT count(*) AS n FROM pg_trigger WHERE tgrelid = 'public.modelos'::regclass AND tgname IN ('trg_zz_obrig_criacao_ins', 'trg_zz_obrig_criacao_upd')")).n),
+    fn: await existe(c, SIG_TRG),
+  });
+
+  it("_down_drop: apaga as 3 portas, os 2 gatilhos, a função deles e as 2 colunas (2× = no-op) e mais nada; recusa enquanto outra função citar uma porta; a ida volta do zero e devolve os grants", async () => {
     await withTx(async (c) => {
       await garante(c);
-      const depois = Object.fromEntries(await Promise.all([...PORTAS].map(async (s) => [s, await md5Vivo(c, s)])));
+      const depois = Object.fromEntries(await Promise.all([...PORTAS, SIG_TRG].map(async (s) => [s, await md5Vivo(c, s)])));
+      expect(await estruturaMarcador(c)).toEqual({ colunas: 2, gatilhos: 2, fn: true });
       // outra função citando uma porta: o _down_drop recusa
       await c.query("SAVEPOINT g2");
       await c.query("CREATE FUNCTION public.zz_cita_porta() RETURNS void LANGUAGE sql AS $f$ SELECT public.salvar_modelo_servico_mo_inicial(NULL, NULL) $f$");
@@ -599,16 +818,47 @@ describe.skipIf(!RODA)("obrig-portas — migration, _down e _down_drop", () => {
       await c.query("ROLLBACK TO SAVEPOINT g2");
       await c.query("RELEASE SAVEPOINT g2");
       await aplica(c, DOWN);
+      expect(await estruturaMarcador(c)).toEqual({ colunas: 2, gatilhos: 2, fn: true }); // o _down deixa colunas e gatilhos
       await aplica(c, DROP);
       for (const s of PORTAS) expect(await existe(c, s), s).toBe(false);
-      for (const s of TRES) expect(await existe(c, s), s).toBe(true);
+      expect(await estruturaMarcador(c)).toEqual({ colunas: 0, gatilhos: 0, fn: false });
+      for (const s of QUATRO) expect(await existe(c, s), s).toBe(true);
       await aplica(c, DROP); // 2×
       await aplica(c, MIG);
-      for (const s of PORTAS) {
+      expect(await estruturaMarcador(c)).toEqual({ colunas: 2, gatilhos: 2, fn: true });
+      for (const s of [...PORTAS, SIG_TRG]) {
         expect(await md5Vivo(c, s), s).toBe(depois[s]);
         const r = await um<{ au: boolean; an: boolean }>(c, "SELECT has_function_privilege('authenticated', $1, 'EXECUTE') AS au, has_function_privilege('anon', $1, 'EXECUTE') AS an", [s]);
-        expect({ s, ...r }).toEqual({ s, au: true, an: false });
+        expect({ s, ...r }).toEqual({ s, au: s !== SIG_TRG, an: false });
       }
+    });
+  });
+
+  it("down_drop_recusa_antes_do_down (M-3): com a ida viva (os 4 wrappers no texto da 995700) o _down_drop recusa e NADA muda; depois do _down também recusa se outra função ainda citar o marcador", async () => {
+    await withTx(async (c) => {
+      await garante(c);
+      const antes = Object.fromEntries(await Promise.all([...QUATRO, ...PORTAS, SIG_TRG].map(async (s) => [s, await md5Vivo(c, s)])));
+      await expect(aplica(c, DROP)).rejects.toMatchObject({ code: "P0001", message: expect.stringContaining("obrig9957_down_drop") });
+      expect(await estruturaMarcador(c)).toEqual({ colunas: 2, gatilhos: 2, fn: true });
+      for (const s of [...QUATRO, ...PORTAS, SIG_TRG]) expect(await md5Vivo(c, s), s).toBe(antes[s]);
+      // com os 4 wrappers de volta ao ANTES (o _down), outra função que ainda cite o marcador também faz recusar
+      await aplica(c, DOWN);
+      await c.query("SAVEPOINT g3");
+      await c.query("CREATE FUNCTION public.zz_cita_marcador() RETURNS timestamptz LANGUAGE sql AS $f$ SELECT obrig_criacao_ate FROM public.modelos LIMIT 1 $f$");
+      await expect(aplica(c, DROP)).rejects.toMatchObject({ code: "P0001", message: expect.stringContaining("marcador") });
+      await c.query("ROLLBACK TO SAVEPOINT g3");
+      await c.query("RELEASE SAVEPOINT g3");
+      expect(await estruturaMarcador(c)).toEqual({ colunas: 2, gatilhos: 2, fn: true });
+      // gatilho com o NOME do marcador mas apontando para outra função (de outra mudança): o _down_drop não o apaga
+      await c.query("SAVEPOINT g4");
+      await c.query("CREATE FUNCTION public.zz_gatilho_alheio() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN RETURN NEW; END $f$");
+      await c.query("DROP TRIGGER trg_zz_obrig_criacao_upd ON public.modelos");
+      await c.query("CREATE TRIGGER trg_zz_obrig_criacao_upd BEFORE UPDATE ON public.modelos FOR EACH ROW EXECUTE FUNCTION public.zz_gatilho_alheio()");
+      await expect(aplica(c, DROP)).rejects.toMatchObject({ code: "P0001", message: expect.stringContaining("outra funcao") });
+      await c.query("ROLLBACK TO SAVEPOINT g4");
+      await c.query("RELEASE SAVEPOINT g4");
+      await aplica(c, DROP);
+      expect(await estruturaMarcador(c)).toEqual({ colunas: 0, gatilhos: 0, fn: false });
     });
   });
 
@@ -618,7 +868,7 @@ describe.skipIf(!RODA)("obrig-portas — migration, _down e _down_drop", () => {
       await dropObrigSePreciso(c);
       expect(await obrigViva(c, E5700)).toBe(false);
       for (const s of PORTAS) expect(await existe(c, s), s).toBe(false);
-      for (const s of TRES) expect(await md5Vivo(c, s), s).toBe(ANTES[s]);
+      for (const s of QUATRO) expect(await md5Vivo(c, s), s).toBe(ANTES[s]);
       await dropObrigSePreciso(c); // 2× = no-op
     });
   });

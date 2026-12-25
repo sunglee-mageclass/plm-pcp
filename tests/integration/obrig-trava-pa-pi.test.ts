@@ -340,14 +340,14 @@ describe.skipIf(!RODA)("obrig-trava-pa-pi — outra loja, ordem das travas, ACL 
     });
   });
 
-  it("grade_so_ela_passa_false: _obrig_depois(…, false) (a trava dura) só aparece em salvar_grade_revenda, e ali uma vez, depois do _core", async () => {
+  it("grade_so_ela_passa_false: _obrig_depois(…, false) (a trava dura) só aparece em salvar_grade_revenda (e na porta salvar_grade_revenda_inicial), e ali uma vez, depois do _core", async () => {
     await withTx(async (c) => {
       await garante(c);
       const src = (await um<{ s: string }>(c, "SELECT prosrc AS s FROM pg_proc WHERE oid = to_regprocedure($1)", [CINCO[4].sig])).s;
       expect(src.match(/_obrig_depois\(v_obrig,\s*false\)/g)?.length).toBe(1);
       expect(src.indexOf("_obrig_depois(")).toBeGreaterThan(src.indexOf("_salvar_grade_revenda_core("));
       const nomes = (await c.query("SELECT DISTINCT p.proname AS n FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.prokind = 'f' AND p.prosrc ~ '_obrig_depois\\([^)]*,\\s*false' AND p.proname <> '_obrig_depois' ORDER BY 1")).rows.map((x: { n: string }) => x.n);
-      expect(nomes).toEqual(["salvar_grade_revenda"]);
+      expect(nomes).toEqual(["salvar_grade_revenda", "salvar_grade_revenda_inicial"]); // a porta de criação da grade (3C, I-1) confere como a irmã, com a mesma trava dura, quando o marcador de criação não vale
     });
   });
 

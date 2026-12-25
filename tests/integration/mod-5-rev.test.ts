@@ -458,9 +458,14 @@ describe.skipIf(!RODA)("mod T5 — rev sobe uma vez por transação (Parte 14)",
       //  • `fn_seg_fechamento_direto` (20261221120000_fechamento_travas, já no ar antes do 64º): a lista não a trazia (já falhava no banco do 63º);
       //  • `fn_lacrado_so_rpc` (Lacrado, 470000 do 64º; `trg_aab_lacrado_so_rpc`, BEFORE INSERT OR UPDATE): só existe com a 470000 aplicada. O `_down` a deixa NEUTRA mas o gatilho fica, então
       //    "existe o gatilho" (e não "a 470000 está viva") é o que decide se ela entra no inventário. No banco do 63º, sem a 470000, a lista fica sem ela.
+      //  • `fn_modelo_obrig_criacao` (campos obrigatórios, 995700 do Deploy E: `trg_zz_obrig_criacao_upd`, o marcador de criação do card): devolve SEMPRE o marcador antigo (NEW := OLD em 2 colunas de `modelos`), não lê filha nenhuma.
+      //    Só existe com a 995700 aplicada (o `_down` a deixa NEUTRA mas o gatilho fica; só o `_down_drop` o apaga): "existe o gatilho" decide se entra no inventário.
       // (`fn_lacrado_card_excluir`, a trava da EXCLUSÃO do card lacrado, é BEFORE DELETE: não dispara em UPDATE e não entra aqui.) A prova de verdade fica na asserção seguinte: NENHUM deles alcança as filhas.
       const temLacradoSoRpc = (
         await c.query(`SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.modelos'::regclass AND NOT tgisinternal AND tgname = 'trg_aab_lacrado_so_rpc'`)
+      ).rowCount === 1;
+      const temObrigCriacao = (
+        await c.query(`SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.modelos'::regclass AND NOT tgisinternal AND tgname = 'trg_zz_obrig_criacao_upd'`)
       ).rowCount === 1;
       expect(disparam).toEqual([
         "fn_audit",
@@ -469,6 +474,7 @@ describe.skipIf(!RODA)("mod T5 — rev sobe uma vez por transação (Parte 14)",
         ...(temLacradoSoRpc ? ["fn_lacrado_so_rpc"] : []),
         "fn_modelo_markup_congela",
         "fn_modelo_mo_flag_derivada",
+        ...(temObrigCriacao ? ["fn_modelo_obrig_criacao"] : []),
         "fn_modelo_preco_venda_gate",
         "fn_modelo_ref_auto",
         "fn_seg_fechamento_direto",

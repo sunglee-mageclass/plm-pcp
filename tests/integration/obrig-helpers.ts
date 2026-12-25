@@ -53,7 +53,8 @@ export const OBRIG_FILA: readonly ObrigEntrada[] = [
     down: "supabase/rollback/20261231995500_obrig_trava_pa_pi_down.sql",
   },
   {
-    // Task 3C: M.O., BOM e equipe passam a conferir (3 RPCs redefinidas) e nascem as 3 portas de criação (RPCs novas: a sentinela é a da M.O.). O `down` devolve os 3 textos e deixa as portas recusando; o `drop` apaga as portas.
+    // Task 3C: M.O., BOM, equipe e insumos passam a conferir (4 RPCs redefinidas) e nascem as 3 portas de criação (RPCs novas: a sentinela é a da M.O.) e o marcador de criação (2 colunas de `modelos` + 2 gatilhos + a função deles).
+    // O `down` devolve os 4 textos, deixa as portas recusando e a função dos gatilhos NEUTRA (colunas e gatilhos ficam); o `drop` apaga portas, gatilhos, função e colunas.
     // Fica POR CIMA da 995500: na volta sai primeiro (LIFO) e só depois o `_down_drop` da 995000 passa (os 3 wrappers citam os helpers dele).
     id: "995700",
     sentinela: "public.salvar_modelo_servico_mo_inicial(uuid,jsonb)",
@@ -169,11 +170,16 @@ export interface OpcoesCard {
   campos?: Record<string, unknown>;
   /** padrão: true (o card está no kanban) */
   ordemEnviada?: boolean;
+  /**
+   * quem CRIA o card (o `auth.uid()` do INSERT): o gatilho do servidor grava nele o marcador de criação (`obrig_criacao_por`) e a janela de 10 minutos. Padrão: o super admin (`U_SUPER`).
+   * `null` = INSERT sem login (gravação do próprio servidor): o marcador fica NULL e o card nunca ganha a isenção da criação.
+   */
+  autor?: string | null;
 }
 
 /** Cria um card da Loja Teste direto no banco (sem a trava: criar card não passa por ela) e devolve o id. */
 export async function criarCard(c: Client, o: OpcoesCard = {}): Promise<string> {
-  await entraComo(c, U_SUPER);
+  await entraComo(c, o.autor === undefined ? U_SUPER : o.autor);
   const campos: Record<string, unknown> = {
     tenant_id: T,
     nome: "ITEST obrig card",
@@ -192,6 +198,20 @@ export async function criarCard(c: Client, o: OpcoesCard = {}): Promise<string> 
   ).id;
 }
 
+/**
+ * Faz o card virar "ANTIGO" para a trava: vence o marcador de criação (a janela de 10 minutos acabou). Só a cópia local: o gatilho do servidor devolve SEMPRE os valores antigos no UPDATE, então
+ * a única forma de mexer é desligar os gatilhos da sessão (`session_replication_role = replica`, só superusuário) em volta do UPDATE. Dentro da txn do teste.
+ */
+export async function vencerMarcador(c: Client, idCard: string): Promise<void> {
+  await entraComo(c, null);
+  await c.query("SET LOCAL session_replication_role = 'replica'");
+  try {
+    await c.query("UPDATE public.modelos SET obrig_criacao_ate = now() - interval '1 minute' WHERE id = $1", [idCard]);
+  } finally {
+    await c.query("SET LOCAL session_replication_role = 'origin'");
+  }
+}
+
 /** Grupo + categoria do grupo + subcategorias 1 e 2 da categoria (a Categoria SEM grupo não dispara o espelho card → produto: o gatilho sai antes de copiar). */
 export interface CategoriaComGrupo { grupo: string; cat: string; sub1: string; sub2: string }
 export async function criarCategoriaComGrupo(c: Client, rotulo: string): Promise<CategoriaComGrupo> {
@@ -208,8 +228,8 @@ export type OrigemComprada = "revenda" | "importado";
 export const tabelaProduto = (o: OrigemComprada): string => (o === "revenda" ? "produtos_acabados" : "produtos_importados");
 
 /** Card COMPRADO (revenda = Produto Acabado, importado = Produto Importado) com o produto ligado, ainda sem grupo, categoria nem subcategorias. */
-export async function criarCardComprado(c: Client, origem: OrigemComprada, campos: Record<string, unknown> = {}): Promise<string> {
-  const id = await criarCard(c, { origem, campos });
+export async function criarCardComprado(c: Client, origem: OrigemComprada, campos: Record<string, unknown> = {}, autor?: string | null): Promise<string> {
+  const id = await criarCard(c, { origem, campos, autor });
   await entraComo(c, null);
   await c.query(`INSERT INTO public.${tabelaProduto(origem)} (tenant_id, modelo_id, nome) VALUES ($1, $2, 'ITEST obrig produto')`, [T, id]);
   return id;

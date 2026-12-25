@@ -25,7 +25,7 @@ export const S3C_TABELAS_TRAVA = ["public.modelo_etiquetas", "public.modelo_obse
  */
 export const OBRIG_5700_MD5: Record<string, string> = {
   "public.salvar_modelo_servico_mo(uuid,jsonb)": "156375dc6288bb853c49b7cb18db186d",
-  "public.salvar_modelo_bom(uuid,jsonb,jsonb,jsonb,integer)": "9825a7744752b819808c8a011685faf4",
+  "public.salvar_modelo_bom(uuid,jsonb,jsonb,jsonb,integer)": "ecd24d9a56e543d4a9588cf68c3c248a",
 };
 
 /** LIFO: a 995700 (Deploy E, Task 3C) fica POR CIMA da S3c nas 2 RPCs dela; a ida e a volta da S3c só aceitam o texto da S3c, então ela sai antes (o `_down` e o `_down_drop` dela). No-op se não está viva. */
