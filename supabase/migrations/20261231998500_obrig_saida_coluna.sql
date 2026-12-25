@@ -1,5 +1,5 @@
 -- CAMPOS OBRIGATORIOS EM 2 NIVEIS (Deploy E, item a) - Task 6B do plano (decisoes D9 e R6 do dono): o card NAO sai da coluna enquanto um campo obrigatorio esta vazio. Vale so para a loja com a regra ligada (lista do super admin +
--- coluna escolhida: a mesma conta da funcao que diz se a regra esta ativa); sem isso a unica diferenca e UMA chamada (a que diz se a regra esta ativa) por lote derivado. Nao cria nada: so REDEFINE 3 funcoes (so kanban_mover e chamavel pelo navegador).
+-- coluna escolhida: a mesma conta da funcao que diz se a regra esta ativa); sem isso a unica diferenca sao DUAS chamadas (a que diz se a regra esta ativa: uma para o fluxo proprio e outra para o do comprado) por lote derivado. Nao cria nada: so REDEFINE 5 funcoes (so kanban_mover e chamavel pelo navegador).
 -- O QUE FAZ:
 --   * _kanban_derivar_lote - o motor do kanban (fila adiada, gatilho de config, previa, gate de status): a saida da derivacao pura passa pelo teto do card (o limite: a coluna mais adiantada a que ele pode ir, contada a partir do status GRAVADO,
 --     nunca da posicao derivada). O alvo so BAIXA; nunca sobe. Teto em coluna MANUAL (R6): o motor para na ultima coluna automatica antes dela (sem nenhuma, fica na 1a coluna) e o card nao fica "fixado". Card ja alem do teto nao recua.
@@ -9,11 +9,14 @@
 --     de resposta: so existe um valor novo de acao. O SITE ANTIGO nao conhece 'bloquear_obrigatorio' (a tela da Task 7/10B passa a traduzi-lo): banco ANTES do site; so afeta a loja com a regra ativa.
 --   * _obrig_posicoes - a posicao que as portas (Sheet, massa, Importar, Integracao, envio) julgam: o card FIXADO a mao numa coluna manual passa a valer pela coluna em que ESTA (a mesma que a gravacao direta e o gatilho usam), nao pela derivada.
 --     Aperta (fixado na coluna exigida ou depois, com a derivada antes) e afrouxa (fixado antes da coluna exigida, derivada depois). Card nao fixado: a posicao derivada JA com o teto. Sem Ordem e Reprovado: sem posicao, como hoje.
+--   * _obrig_faltas_envio e _obrig_conferir_campos_envio (da 998000: o envio a Explosao e ao PCP) - achado da revisao de seguranca. O portao do envio (_enviar_modelo_para_cad_core) usa o gate do kanban (a coluna DERIVADA, ja com o teto), enquanto
+--     a posicao do item acima e a GRAVADA: o card fixado a mao ANTES da coluna que exige o campo (a posicao gravada nao o exige, o gate ja deixa enviar) seguia para a Explosao com o campo vazio. So para o ENVIO vale a mais ADIANTADA das duas no
+--     fluxo do card (a que deixou o envio passar). Sheet, massa, Importar e Integracao seguem pela coluna gravada. O fallback "Ordem cancelada" (card fora do kanban: coluna gravada) fica como esta.
 -- NAO MUDAM (de proposito): _kanban_derivar_puro (o espelho TS e as fixtures do kanban-auto ficam como estao), fn_kanban_status_guard (a gravacao direta e conferida pelo gatilho da 996000), kanban_restaurar e _kanban_regredir_modelo.
 -- JANELA DO DEPLOY: banco ANTES do site (o site antigo mostra a recusa como acao desconhecida ate a tela nova subir). Nenhuma trava de tabela (so CREATE OR REPLACE): qualquer horario.
--- DEPENDE DE: 994000 (os 5 helpers, com o md5 exato) e das funcoes do motor do kanban. As migrations seguintes da frente que CITAM estas funcoes: nao desfazer sem desfazer antes as seguintes (LIFO).
--- VOLTA: supabase/rollback/20261231998500_obrig_saida_coluna_down.sql (devolve as 3 ao texto de ANTES; nao ha _down_drop porque nada novo e criado). Ela tem de sair ANTES do _down_drop da 994000 e da 995000 (que recusam enquanto uma
---   funcao as cita) e ANTES de qualquer volta que reaplique as migrations antigas dessas 3 funcoes.
+-- DEPENDE DE: 994000 (os 5 helpers, com o md5 exato), 998000 (as 2 funcoes do envio, com o md5 exato) e das funcoes do motor do kanban. As migrations seguintes da frente que CITAM estas funcoes: nao desfazer sem desfazer antes as seguintes (LIFO).
+-- VOLTA: supabase/rollback/20261231998500_obrig_saida_coluna_down.sql (devolve as 5 ao texto de ANTES; nao ha _down_drop porque nada novo e criado). Ela tem de sair ANTES do _down_drop da 994000 e da 995000 (que recusam enquanto uma
+--   funcao as cita) e ANTES de qualquer volta que reaplique as migrations antigas dessas funcoes.
 -- Aplicar fora de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>. NUNCA \i dentro de BEGIN...ROLLBACK (o COMMIT vaza).
 -- TEMPOS MEDIDOS (copia local, 25/dez; Step 6 do brief; mesma maquina, antes e depois desta migration; ms):
 --   kanban_previa_recalculo da loja inteira (640 cards elegiveis, regra ativa com o NCM exigido a partir da 4a coluna), 7 chamadas: ANTES mediana 1604 (1538 a 1862); DEPOIS mediana 1558 (1542 a 1597). Sem custo novo por lote.
@@ -35,6 +38,12 @@
 --   public._obrig_posicoes(uuid,uuid[])
 --       ANTES  cb801b066749bcd86402ca7dff0be450
 --       DEPOIS 69553777f1c627febcff2e21683b8e4c
+--   public._obrig_faltas_envio(uuid,uuid)
+--       ANTES  d77372ae2d9839f8354d3158f75204e2
+--       DEPOIS dfa2122252da400140470c854a714507
+--   public._obrig_conferir_campos_envio(uuid,uuid,text,text)
+--       ANTES  b60af0b232715aa1d6533d66b3683b9b
+--       DEPOIS f40dfdf889f1fe1587e084eba68eb605
 -- =============================================================================================================================
 SET client_encoding = 'UTF8';
 BEGIN;
@@ -67,16 +76,24 @@ BEGIN
      OR to_regprocedure('public._kanban_derivar_puro(text[],jsonb,jsonb,jsonb,text,boolean)') IS NULL OR to_regprocedure('public._kanban_norm(text)') IS NULL THEN
     RAISE EXCEPTION 'obrig9985_dep: as funcoes do motor do kanban nao existem com a assinatura esperada' USING ERRCODE = 'P0001';
   END IF;
+  IF to_regprocedure('public._obrig_faltas_envio(uuid,uuid)') IS NULL OR to_regprocedure('public._obrig_conferir_campos_envio(uuid,uuid,text,text)') IS NULL
+     OR to_regprocedure('public._kanban_status_gate(uuid,uuid,text)') IS NULL OR to_regprocedure('public._kanban_fluxo(jsonb,boolean)') IS NULL OR to_regprocedure('public._kanban_cfg(uuid)') IS NULL THEN
+    RAISE EXCEPTION 'obrig9985_dep: a 20261231998000_obrig_envio precisa estar aplicada antes (as funcoes do envio nao existem)' USING ERRCODE = 'P0001';
+  END IF;
   -- uma assinatura so por nome
   IF (SELECT count(*) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = '_kanban_derivar_lote') <> 1
      OR (SELECT count(*) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = 'kanban_mover') <> 1
-     OR (SELECT count(*) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = '_obrig_posicoes') <> 1 THEN
-    RAISE EXCEPTION 'obrig9985_fn: as 3 funcoes nao existem exatamente com as assinaturas esperadas (ou ha sobrecarga estranha)' USING ERRCODE = 'P0001';
+     OR (SELECT count(*) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = '_obrig_posicoes') <> 1
+     OR (SELECT count(*) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = '_obrig_faltas_envio') <> 1
+     OR (SELECT count(*) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = '_obrig_conferir_campos_envio') <> 1 THEN
+    RAISE EXCEPTION 'obrig9985_fn: as 5 funcoes nao existem exatamente com as assinaturas esperadas (ou ha sobrecarga estranha)' USING ERRCODE = 'P0001';
   END IF;
   FOR r IN SELECT x.sig, x.antes, x.depois FROM (VALUES
       ('public._kanban_derivar_lote(uuid,uuid[],jsonb)', '0755d9ad499379295ba24c7a669daa76', 'dcfd076761f0880252f4a7bdc4e685f5'),
       ('public.kanban_mover(uuid,text)', '3359a79f9aa0594c2906d2fcc0341d88', 'f7ce55395ef60faeaec75f90eb821bab'),
-      ('public._obrig_posicoes(uuid,uuid[])', 'cb801b066749bcd86402ca7dff0be450', '69553777f1c627febcff2e21683b8e4c')
+      ('public._obrig_posicoes(uuid,uuid[])', 'cb801b066749bcd86402ca7dff0be450', '69553777f1c627febcff2e21683b8e4c'),
+      ('public._obrig_faltas_envio(uuid,uuid)', 'd77372ae2d9839f8354d3158f75204e2', 'dfa2122252da400140470c854a714507'),
+      ('public._obrig_conferir_campos_envio(uuid,uuid,text,text)', 'b60af0b232715aa1d6533d66b3683b9b', 'f40dfdf889f1fe1587e084eba68eb605')
     ) AS x(sig, antes, depois) LOOP
     v := md5(pg_get_functiondef(to_regprocedure(r.sig)));
     IF v IS DISTINCT FROM r.antes AND v IS DISTINCT FROM r.depois THEN
@@ -292,6 +309,127 @@ BEGIN
 END
 $function$;
 
+-- public._obrig_faltas_envio(uuid,uuid)
+CREATE OR REPLACE FUNCTION public._obrig_faltas_envio(_tenant uuid, _modelo_id uuid)
+ RETURNS text[]
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_t    uuid;
+  v_comp boolean;
+  v_pos  text;
+  v_ex   text[];
+  v_cond jsonb;
+  v_st    text;
+  v_gate  text;
+  v_fl    text[];
+BEGIN
+  IF _modelo_id IS NULL THEN
+    RETURN '{}'::text[];
+  END IF;
+  -- a loja que vale e SEMPRE a do card (M-2): nunca a de quem chama nem a recebida em _tenant (super admin envia card de outra loja); card que nao existe = nada a conferir
+  SELECT m.tenant_id, coalesce(m.origem, 'interno') IN ('revenda', 'importado') INTO v_t, v_comp FROM public.modelos m WHERE m.id = _modelo_id;
+  IF v_t IS NULL THEN
+    RETURN '{}'::text[];
+  END IF;
+  -- loja sem a regra ligada, ou com o liga/desliga do envio desligado: o envio nao e travado
+  IF NOT public._obrig_ativo(v_t) OR NOT coalesce((public._obrig_cfg(v_t) ->> 'exige_envio')::boolean, true) THEN
+    RETURN '{}'::text[];
+  END IF;
+  -- exigidos pela posicao de AGORA do card (a mesma conta do gate do kanban; Reprovado = sem posicao = nada exigido)
+  v_pos := public._obrig_posicoes(v_t, ARRAY[_modelo_id]) ->> _modelo_id::text;
+  IF v_pos IS NULL THEN
+    -- card FORA do kanban (Ordem de Criacao desligada): o portao do envio olha a coluna gravada, entao a conferencia tambem (senao desligar a Ordem antes de enviar dava a volta). Reprovado segue sem exigido
+    SELECT m.status_desenvolvimento INTO v_pos FROM public.modelos m
+     WHERE m.id = _modelo_id AND NOT coalesce(m.ordem_criacao_enviada, false) AND public._kanban_norm(m.status_planejamento) IS DISTINCT FROM 'reprovado';
+  ELSE
+    -- (Task 6B, achado da revisao de seguranca) o portao do ENVIO a Explosao (_enviar_modelo_para_cad_core) usa o gate do kanban: a coluna DERIVADA, ja com o teto do card. O card FIXADO a mao ANTES da coluna que exige o campo tem a posicao
+    -- gravada antes dela e o gate depois: o envio passava com o campo vazio. Para o ENVIO vale a mais ADIANTADA das duas no fluxo do card (a que deixou o envio passar). Os caminhos de SALVAR (Sheet, massa, Importar, Integracao) seguem pela coluna gravada.
+    SELECT m.status_desenvolvimento INTO v_st FROM public.modelos m WHERE m.id = _modelo_id;
+    v_gate := public._kanban_status_gate(v_t, _modelo_id, v_st);
+    v_fl := public._kanban_fluxo(public._kanban_cfg(v_t), v_comp);
+    IF coalesce(array_position(v_fl, public._kanban_norm(v_gate)), 0) > coalesce(array_position(v_fl, public._kanban_norm(v_pos)), 0) THEN
+      v_pos := v_gate;
+    END IF;
+  END IF;
+  v_ex := public._obrig_exigidos(v_t, v_comp, v_pos);
+  IF cardinality(v_ex) = 0 THEN
+    RETURN '{}'::text[];
+  END IF;
+  -- vazio = a condicao nao e verdadeira no avaliador (card fora da resposta = tudo vazio: nunca passa sem conferir); a ordem e a do catalogo
+  v_cond := coalesce(public._avaliar_condicoes_kanban_core(v_t, ARRAY[_modelo_id]) -> _modelo_id::text, '{}'::jsonb);
+  RETURN ARRAY(SELECT e.k FROM unnest(v_ex) WITH ORDINALITY AS e(k, o) WHERE (v_cond -> e.k) IS DISTINCT FROM 'true'::jsonb ORDER BY e.o);
+END
+$function$;
+
+-- public._obrig_conferir_campos_envio(uuid,uuid,text,text)
+CREATE OR REPLACE FUNCTION public._obrig_conferir_campos_envio(_tenant uuid, _modelo_id uuid, _observacoes_tecnicas text, _ficha_medida_url text)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_t      uuid;
+  v_comp   boolean;
+  v_obs    text;
+  v_ficha  text;
+  v_un     text[] := '{}'::text[];
+  v_pos    text;
+  v_ex     text[];
+  v_cond   jsonb;
+  v_faltam text[];
+  v_st    text;
+  v_gate  text;
+  v_fl    text[];
+BEGIN
+  IF _modelo_id IS NULL THEN
+    RETURN;
+  END IF;
+  -- a loja que vale e a do card (M-2); card que nao existe = nada a conferir. NAO depende do liga/desliga do envio: so da regra estar ligada na loja
+  SELECT m.tenant_id, coalesce(m.origem, 'interno') IN ('revenda', 'importado'), m.observacoes_tecnicas, m.ficha_medida_url INTO v_t, v_comp, v_obs, v_ficha FROM public.modelos m WHERE m.id = _modelo_id;
+  IF v_t IS NULL OR NOT public._obrig_ativo(v_t) THEN
+    RETURN;
+  END IF;
+  -- o envio grava estes 2 valores no CAD, nao no card: o retrato do card nao os enxerga e a conferencia e pelos ARGUMENTOS (argumento NULL = nao mexe; so conta o que e diferente do que o card ja tem)
+  IF _observacoes_tecnicas IS NOT NULL AND nullif(btrim(_observacoes_tecnicas), '') IS DISTINCT FROM nullif(btrim(v_obs), '') THEN
+    v_un := v_un || 'col:observacoes_tecnicas'::text;
+  END IF;
+  IF _ficha_medida_url IS NOT NULL AND nullif(btrim(_ficha_medida_url), '') IS DISTINCT FROM nullif(btrim(v_ficha), '') THEN
+    v_un := v_un || 'col:ficha_medida_url'::text;
+  END IF;
+  IF cardinality(v_un) = 0 THEN
+    RETURN;
+  END IF;
+  v_pos := public._obrig_posicoes(v_t, ARRAY[_modelo_id]) ->> _modelo_id::text;
+  IF v_pos IS NULL THEN
+    -- card FORA do kanban (Ordem de Criacao desligada): vale a coluna gravada, a mesma do portao do envio
+    SELECT m.status_desenvolvimento INTO v_pos FROM public.modelos m
+     WHERE m.id = _modelo_id AND NOT coalesce(m.ordem_criacao_enviada, false) AND public._kanban_norm(m.status_planejamento) IS DISTINCT FROM 'reprovado';
+  ELSE
+    -- (Task 6B, achado da revisao de seguranca) o portao do ENVIO a Explosao (_enviar_modelo_para_cad_core) usa o gate do kanban: a coluna DERIVADA, ja com o teto do card. O card FIXADO a mao ANTES da coluna que exige o campo tem a posicao
+    -- gravada antes dela e o gate depois: o envio passava com o campo vazio. Para o ENVIO vale a mais ADIANTADA das duas no fluxo do card (a que deixou o envio passar). Os caminhos de SALVAR (Sheet, massa, Importar, Integracao) seguem pela coluna gravada.
+    SELECT m.status_desenvolvimento INTO v_st FROM public.modelos m WHERE m.id = _modelo_id;
+    v_gate := public._kanban_status_gate(v_t, _modelo_id, v_st);
+    v_fl := public._kanban_fluxo(public._kanban_cfg(v_t), v_comp);
+    IF coalesce(array_position(v_fl, public._kanban_norm(v_gate)), 0) > coalesce(array_position(v_fl, public._kanban_norm(v_pos)), 0) THEN
+      v_pos := v_gate;
+    END IF;
+  END IF;
+  v_ex := public._obrig_exigidos(v_t, v_comp, v_pos);
+  IF cardinality(v_ex) = 0 THEN
+    RETURN;
+  END IF;
+  v_cond := coalesce(public._avaliar_condicoes_kanban_core(v_t, ARRAY[_modelo_id]) -> _modelo_id::text, '{}'::jsonb);
+  v_faltam := public._obrig_veredito(v_ex, v_cond, v_un, true);
+  IF cardinality(v_faltam) > 0 THEN
+    PERFORM public._obrig_recusar(jsonb_build_object(_modelo_id::text, to_jsonb(v_faltam)));
+  END IF;
+END
+$function$;
+
 DO $pos$
 DECLARE
   r record;
@@ -300,7 +438,9 @@ BEGIN
   FOR r IN SELECT x.sig, x.depois FROM (VALUES
       ('public._kanban_derivar_lote(uuid,uuid[],jsonb)', 'dcfd076761f0880252f4a7bdc4e685f5'),
       ('public.kanban_mover(uuid,text)', 'f7ce55395ef60faeaec75f90eb821bab'),
-      ('public._obrig_posicoes(uuid,uuid[])', '69553777f1c627febcff2e21683b8e4c')
+      ('public._obrig_posicoes(uuid,uuid[])', '69553777f1c627febcff2e21683b8e4c'),
+      ('public._obrig_faltas_envio(uuid,uuid)', 'dfa2122252da400140470c854a714507'),
+      ('public._obrig_conferir_campos_envio(uuid,uuid,text,text)', 'f40dfdf889f1fe1587e084eba68eb605')
     ) AS x(sig, depois) LOOP
     v := md5(pg_get_functiondef(to_regprocedure(r.sig)));
     IF v IS DISTINCT FROM r.depois THEN
@@ -313,8 +453,10 @@ BEGIN
     RAISE EXCEPTION 'obrig9985_pos: a ACL de kanban_mover mudou' USING ERRCODE = 'P0001';
   END IF;
   IF has_function_privilege('authenticated', 'public._kanban_derivar_lote(uuid,uuid[],jsonb)', 'EXECUTE') OR has_function_privilege('anon', 'public._kanban_derivar_lote(uuid,uuid[],jsonb)', 'EXECUTE')
-     OR has_function_privilege('authenticated', 'public._obrig_posicoes(uuid,uuid[])', 'EXECUTE') OR has_function_privilege('anon', 'public._obrig_posicoes(uuid,uuid[])', 'EXECUTE') THEN
-    RAISE EXCEPTION 'obrig9985_pos: o motor ou a posicao ficou chamavel pelo navegador' USING ERRCODE = 'P0001';
+     OR has_function_privilege('authenticated', 'public._obrig_posicoes(uuid,uuid[])', 'EXECUTE') OR has_function_privilege('anon', 'public._obrig_posicoes(uuid,uuid[])', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'public._obrig_faltas_envio(uuid,uuid)', 'EXECUTE') OR has_function_privilege('anon', 'public._obrig_faltas_envio(uuid,uuid)', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'public._obrig_conferir_campos_envio(uuid,uuid,text,text)', 'EXECUTE') OR has_function_privilege('anon', 'public._obrig_conferir_campos_envio(uuid,uuid,text,text)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'obrig9985_pos: o motor, a posicao ou a conferencia do envio ficou chamavel pelo navegador' USING ERRCODE = 'P0001';
   END IF;
 END
 $pos$;

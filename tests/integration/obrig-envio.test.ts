@@ -16,7 +16,7 @@ import { hasDb, withTx, um, semJwt, ehBancoLocal } from "./db";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
 import { conecta, destinoDaCorrida, dispara, entra, esperaBloqueio, pidDe } from "./lacrado-corrida-helpers";
 import { OBRIG_998000_MD5 as M } from "./obrig-envio-dados";
-import { OBRIG_FILA, T, U_COMUM as U_DEV, U_SUPER, criarCard, dropObrigSePreciso, prepararLoja, type OpcoesLoja } from "./obrig-helpers";
+import { OBRIG_FILA, T, U_COMUM as U_DEV, U_SUPER, criarCard, dropObrigSePreciso, prepararLoja, salvarNucleo, type OpcoesLoja } from "./obrig-helpers";
 import { aplicaBxe, voltaBxeSePreciso } from "./bxe-helpers";
 import { MD5_700_ANTES, MD5_700_DEPOIS } from "./bxe-md5";
 import {
@@ -28,6 +28,11 @@ const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const MIG = "supabase/migrations/20261231998000_obrig_envio.sql";
 const DOWN = "supabase/rollback/20261231998000_obrig_envio_down.sql";
 const DROP = "supabase/rollback/20261231998000_obrig_envio_down_drop.sql";
+// Task 6B (20261231998500): redefine `_obrig_faltas_envio` e `_obrig_conferir_campos_envio` POR CIMA da 998000 (a mais adiantada entre a coluna gravada e o gate do kanban). Esta suíte é da 998000 EXATA: `garante` desfaz a 998500;
+// os testes da 6B (e o do card fixado) a aplicam de volta com `com6B`. `T6B_RED=1` (a chave da obrig-saida) deixa a 998500 de fora também neles = a rodada vermelha.
+const MIG6B = "supabase/migrations/20261231998500_obrig_saida_coluna.sql";
+const DOWN6B = "supabase/rollback/20261231998500_obrig_saida_coluna_down.sql";
+const RED6B = process.env.T6B_RED === "1";
 const RODA = hasDb && ehBancoLocal();
 const NCM1 = "61044300";
 const ler = (rel: string): string => readFileSync(ROOT + rel, "utf8");
@@ -81,9 +86,17 @@ const defVivo = async (c: Client, sig: string): Promise<string> => (await um<{ d
 const VIVA_SQL = `SELECT to_regprocedure('${SIG_FALTAS}') IS NOT NULL
   AND (SELECT count(*) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname IN ('enviar_modelo_para_cad', 'salvar_explosao', 'baixar_estoque_tecido_corte') AND p.prosrc ~ '_obrig_exigir_envio') = 3 AS ok`;
 const viva = async (c: Client): Promise<boolean> => (await um<{ ok: boolean }>(c, VIVA_SQL)).ok;
-/** Garante a 998000 viva NESTA txn (a migration é idempotente). Quem já a tem aplicada de verdade não paga nada. */
+/** A 998500 está viva NESTA txn? (o motor do kanban cita o capador) */
+const viva6B = async (c: Client): Promise<boolean> =>
+  (await um<{ v: boolean }>(c, "SELECT coalesce((SELECT position('_obrig_capar_derivacao(' in prosrc) > 0 FROM pg_proc WHERE oid = to_regprocedure('public._kanban_derivar_lote(uuid,uuid[],jsonb)')), false) AS v")).v;
+/** Garante a 998000 EXATA (sem a 998500 por cima) viva NESTA txn (a migration é idempotente). */
 async function garante(c: Client): Promise<void> {
+  if (await viva6B(c)) await aplica(c, DOWN6B);
   if (!(await viva(c))) await aplica(c, MIG);
+}
+/** Põe a 998500 por cima da 998000 NESTA txn (no RED não: o texto de antes). */
+async function com6B(c: Client): Promise<void> {
+  if (!RED6B) await aplica(c, MIG6B);
 }
 const tx = (fn: (c: Client) => Promise<void>): Promise<void> =>
   withTx(async (c) => {
@@ -777,6 +790,7 @@ describe.skipIf(!RODA)("obrig-envio — Step 4b: fura_* e consequencia_*", () =>
 
   it("fura_chave_ligada_card_fixado_em_coluna_manual (Step 4b (7), decidido na Task 6B): kanban automático LIGADO e as colunas c, d, e manuais → a posição julgada pelas 3 portas é a coluna GRAVADA do card fixado (e, a mesma da gravação direta): o Enviar à Explosão segue recusado pelo gate de etapa (que usa a derivação, b) e nunca aberto por isso; o botão Reenviar e o 1º envio PCP de produto fixado em e recusam com NCM vazio; chave DESLIGADA recusa igual", async () => {
     await tx(async (c) => {
+      await com6B(c);
       const [enviado, novoP] = await cenaExplosao(c, LOJA_MANUAL, [{ enviado: true, ncm: null, status: se }, { enviado: false, ncm: null, status: se }]);
       const pos = async (id: string) => (await um<{ p: string | null }>(c, "SELECT public._obrig_posicoes($1::uuid, ARRAY[$2::uuid]) ->> $2::text AS p", [T, id])).p;
       expect(await pos(enviado.modelo), "a posição julgada é a coluna gravada (R6/D9: o card fixado vale pela coluna em que está)").toBe(se);
@@ -1100,6 +1114,124 @@ describe.skipIf(!RODA)("obrig-envio — migration, _down e _down_drop", () => {
       await dropObrigSePreciso(c, OBRIG_FILA.filter((e) => e.id === "998000"));
       for (const k of ["faltas", "exigir", "conferir", "botao"] as const) expect(await existe(c, M[k].sig), `${M[k].sig} apagada pela fila`).toBe(false);
       expect(await md5Vivo(c, sSalvar)).toBe(MD5_700_DEPOIS[sSalvar]);
+    });
+  });
+});
+
+// ═══════════════════════════ 10) Task 6B (achado da revisão de segurança): o ENVIO julga a coluna mais adiantada ═══════════════════════════
+// O portão do Enviar à Explosão (`_enviar_modelo_para_cad_core`) usa o gate do kanban: a coluna DERIVADA, já com o teto do card. A posição das portas de SALVAR é a GRAVADA (R6/D9). Card fixado à mão ANTES da coluna exigida
+// (posição gravada antes dela, gate nela) passava o gate de etapa e a conferência do envio o julgava em `b`, onde nada é exigido: ia à Explosão com o NCM vazio. Para o ENVIO vale a mais adiantada das duas no fluxo do card.
+/** Kanban LIGADO; `b` e `e` MANUAIS, `a`, `c` e `d` automáticas (requisito de entrada: a Ordem de Criação); NCM exigido a partir de `d` (automática): o card derivado para em `d`, e o fixado à mão em `b` tem a posição gravada antes dela. */
+const LOJA_FIXADO_B: OpcoesLoja = {
+  permitidos: ["ncm_preenchido"], colunas: { ncm_preenchido: sd }, fluxo: FLUXO5, exigeEnvio: true, kanbanAuto: true,
+  requisitos: { desenho_tecnico: ["ordem_criacao_enviada"], em_modelagem: ["ordem_criacao_enviada"], em_pilotagem: ["ordem_criacao_enviada"] },
+};
+/** A etapa que libera o envio à Explosão (padrão `aprovado`): põe em `d`, a coluna do gate em que o card fixado em `b` cai. */
+const etapaDoEnvio = (c: Client, etapa: string): Promise<unknown> =>
+  preparo(c, async () => {
+    await c.query("UPDATE public.tenant_config SET explosao_envio_status = $2 WHERE tenant_id = $1", [T, etapa]);
+  });
+const posicaoDe = async (c: Client, id: string): Promise<string | null> => (await um<{ p: string | null }>(c, "SELECT public._obrig_posicoes($1::uuid, ARRAY[$2::uuid]) ->> $2::text AS p", [T, id])).p;
+const gateDe = async (c: Client, id: string): Promise<string | null> =>
+  (await um<{ g: string | null }>(c, "SELECT public._kanban_status_gate($1::uuid, $2::uuid, (SELECT status_desenvolvimento FROM public.modelos WHERE id = $2::uuid)) AS g", [T, id])).g;
+
+describe.skipIf(!RODA)("obrig-envio — Task 6B: o envio julga a mais adiantada entre a coluna gravada e o gate do kanban", () => {
+  it("fura_fixado_antes_da_exigida_envia_explosao_recusa: fixado em b, NCM exigido a partir de d (automática), envio liberado a partir de d, NCM vazio → o gate deixa passar e a conferência recusa (obrigatorios_faltando_envio); nada enviado; com o NCM, envia", async () => {
+    await tx(async (c) => {
+      await com6B(c);
+      const id = await cenaEnvio(c, LOJA_FIXADO_B, { status: sb, ncm: null });
+      await etapaDoEnvio(c, sd);
+      // as duas posições divergem de propósito: a das portas de SALVAR é a gravada (b: nada exigido), a do gate é a derivada com o teto (d)
+      expect(await posicaoDe(c, id), "posição das portas de salvar = a coluna gravada").toBe(sb);
+      expect(await gateDe(c, id), "o gate do kanban (o que o portão da etapa lê) = d, a coluna exigida").toBe(sd);
+      const r = await enviar(c, id);
+      recusaEnvio(r, id);
+      expect(await enviadoCad(c, id), "nada foi enviado").toBe(false);
+      // as 2 conferências do envio (a de agora e a por argumento, Obs. Técnicas diferente) seguem o mesmo critério
+      await prepararLoja(c, { ...LOJA_FIXADO_B, exigeEnvio: false });
+      recusaCampos(await enviar(c, id, "observação nova"), id);
+      expect(await enviadoCad(c, id)).toBe(false);
+      // sem Obs. nem Ficha novas e com o liga/desliga do envio desligado, nada é conferido: passa (o liga/desliga manda)
+      await prepararLoja(c, LOJA_FIXADO_B);
+      await preenche(c, id, NCM1);
+      ok(await enviar(c, id));
+      expect(await enviadoCad(c, id), "com o NCM preenchido o card vai à Explosão").toBe(true);
+    });
+  });
+
+  it("fura_fixado_antes_da_exigida_primeiro_envio_pcp_recusa: o mesmo estado nas 3 chamadas do 1º envio para o PCP (botão, salvar_explosao com _enviar = true, baixar_estoque_tecido_corte): recusam com NCM vazio; com o NCM, enviam", async () => {
+    await tx(async (c) => {
+      await com6B(c);
+      const [a, b, d, a2, b2, d2] = await cenaExplosao(c, LOJA_FIXADO_B, [
+        { enviado: false, ncm: null, status: sb }, { enviado: false, ncm: null, status: sb }, { enviado: false, ncm: null, status: sb },
+        { enviado: false, ncm: NCM1, status: sb }, { enviado: false, ncm: NCM1, status: sb }, { enviado: false, ncm: NCM1, status: sb },
+      ]);
+      await etapaDoEnvio(c, sd);
+      expect(await posicaoDe(c, a.modelo), "posição gravada").toBe(sb);
+      expect(await gateDe(c, a.modelo), "gate").toBe(sd);
+      recusaEnvio(await botao(c, a, PAY_MUDOU(a), null), a.modelo);
+      recusaEnvio(await salvar(c, b, PAY_MUDOU(b), true, null), b.modelo);
+      recusaEnvio(await baixar(c, d, null), d.modelo);
+      for (const p of [a, b, d]) expect((await cadDe(c, p)).enviado_corte, "segue não enviado").toBe(false);
+      // controle: com o NCM preenchido as 3 passam
+      ok(await botao(c, a2, PAY(a2), null));
+      ok(await salvar(c, b2, PAY(b2), true, null));
+      ok(await baixar(c, d2, null));
+      for (const p of [a2, b2, d2]) expect((await cadDe(c, p)).enviado_corte, "enviado").toBe(true);
+    });
+  });
+
+  it("fixado_antes_da_exigida_salvar_comum_segue_livre (a decisão R6/D9 não muda): o mesmo card fixado em b grava no núcleo do Sheet com o NCM vazio (posição gravada = b); só o envio exige", async () => {
+    await tx(async (c) => {
+      await com6B(c);
+      const id = await cenaEnvio(c, LOJA_FIXADO_B, { status: sb, ncm: null });
+      await etapaDoEnvio(c, sd);
+      expect(await posicaoDe(c, id)).toBe(sb);
+      expect(await gateDe(c, id)).toBe(sd);
+      await salvarNucleo(c, id, { header: { semana: "S1" } });
+      expect((await um<{ s: string | null }>(c, "SELECT semana AS s FROM public.modelos WHERE id = $1", [id])).s).toBe("S1");
+      expect((await um<{ f: string[] }>(c, "SELECT public._obrig_faltas_envio($1::uuid, $2::uuid) AS f", [T, id])).f, "o ENVIO, esse sim, exige o NCM (a mais adiantada)").toEqual(["ncm_preenchido"]);
+    });
+  });
+
+  it("fixado_depois_da_exigida_e_derivado_antes_nao_afrouxa: card fixado em e (depois de d), a derivação capada em d: vale a mais adiantada (e), NCM vazio recusa o envio; o card não fixado em d, também (posição = gate = d)", async () => {
+    await tx(async (c) => {
+      await com6B(c);
+      const id = await cenaEnvio(c, LOJA_FIXADO_B, { status: se, ncm: null });
+      await etapaDoEnvio(c, sd);
+      expect(await posicaoDe(c, id), "fixado em e: a coluna gravada").toBe(se);
+      recusaEnvio(await enviar(c, id), id);
+      const livre = await criarCard(c, { status: sd, campos: { ncm: null } });
+      expect(await posicaoDe(c, livre)).toBe(sd);
+      recusaEnvio(await enviar(c, livre), livre);
+    });
+  });
+
+  it("fixado_antes_da_exigida_envio_antes_da_etapa_continua_recusado: o envio só a partir de e (o padrão), o card fixado em b com derivada em d: com NCM vazio recusa o obrigatório (a mais adiantada = d, que exige), com NCM preenchido recusa a etapa; nada enviado nos dois", async () => {
+    await tx(async (c) => {
+      await com6B(c);
+      const vazio = await cenaEnvio(c, LOJA_FIXADO_B, { status: sb, ncm: null });
+      recusaEnvio(await enviar(c, vazio), vazio); // explosao_envio_status = aprovado (e): o obrigatório vem antes da etapa
+      expect(await enviadoCad(c, vazio)).toBe(false);
+      const cheio = await criarCard(c, { status: sb, campos: { ncm: "61091000" } });
+      const r = await enviar(c, cheio);
+      expect(r.ok).toBe(false);
+      expect(falha(r).msg).toMatch(/precisa estar na etapa/);
+      expect(await enviadoCad(c, cheio)).toBe(false);
+    });
+  });
+
+  it("fixado_card_fora_do_kanban_segue_a_coluna_gravada (Ordem cancelada, intacto): sem Ordem de Criação o envio olha a coluna gravada; o card em e com NCM vazio recusa e o em b não é exigido", async () => {
+    await tx(async (c) => {
+      await com6B(c);
+      const semOrdem = (id: string) => preparo(c, async () => { await c.query("UPDATE public.modelos SET ordem_criacao_enviada = false WHERE id = $1", [id]); });
+      const id = await cenaEnvio(c, LOJA_FIXADO_B, { status: se, ncm: null });
+      await semOrdem(id);
+      expect(await posicaoDe(c, id), "fora do kanban: sem posição").toBeNull();
+      recusaEnvio(await enviar(c, id), id);
+      const fora = await criarCard(c, { status: sb, campos: { ncm: null } });
+      await semOrdem(fora);
+      expect((await um<{ f: string[] }>(c, "SELECT public._obrig_faltas_envio($1::uuid, $2::uuid) AS f", [T, fora])).f, "gravada = b: nada exigido").toEqual([]);
     });
   });
 });

@@ -32,6 +32,8 @@ const RED = process.env.T6B_RED === "1";
 const SIG_DL = "public._kanban_derivar_lote(uuid,uuid[],jsonb)";
 const SIG_KM = "public.kanban_mover(uuid,text)";
 const SIG_OP = "public._obrig_posicoes(uuid,uuid[])";
+const SIG_FE = "public._obrig_faltas_envio(uuid,uuid)";
+const SIG_CC = "public._obrig_conferir_campos_envio(uuid,uuid,text,text)";
 const NCM1 = "61044300";
 
 const FLUXO5 = ["desenho_tecnico", "em_negociacao", "em_modelagem", "em_pilotagem", "aprovado"] as const;
@@ -53,14 +55,16 @@ async function aplica(c: Client, rel: string): Promise<void> {
     await zeraTravas(c);
   }
 }
-/** A 998500 está viva (no texto de DEPOIS) NESTA txn? O motor cita o capador e o mover cita o limite. */
+/** A 998500 está viva (no texto de DEPOIS) NESTA txn? O motor cita o capador, o mover cita o limite e as 2 do envio citam o gate do kanban. */
 const viva998500 = async (c: Client): Promise<boolean> =>
   (
     await um<{ v: boolean }>(
       c,
       `SELECT coalesce((SELECT position('_obrig_capar_derivacao(' in prosrc) > 0 FROM pg_proc WHERE oid = to_regprocedure($1)), false)
-              AND coalesce((SELECT position('_obrig_limite_puro(' in prosrc) > 0 FROM pg_proc WHERE oid = to_regprocedure($2)), false) AS v`,
-      [SIG_DL, SIG_KM],
+              AND coalesce((SELECT position('_obrig_limite_puro(' in prosrc) > 0 FROM pg_proc WHERE oid = to_regprocedure($2)), false)
+              AND coalesce((SELECT position('_kanban_status_gate(' in prosrc) > 0 FROM pg_proc WHERE oid = to_regprocedure($3)), false)
+              AND coalesce((SELECT position('_kanban_status_gate(' in prosrc) > 0 FROM pg_proc WHERE oid = to_regprocedure($4)), false) AS v`,
+      [SIG_DL, SIG_KM, SIG_FE, SIG_CC],
     )
   ).v;
 /** Garante o estado do teste NESTA txn: com `T6B_RED=1` o texto de ANTES (devolve a 998500 se estiver viva); sem ele, a 998500 viva. A fila de antes (994000…998000) TEM de estar viva. */
@@ -179,6 +183,13 @@ describe.skipIf(!RODA)("obrig-saida — anatomia: o que a migration muda e o que
       expect(km.match(/_obrig_destino_ok\(/g)).toHaveLength(1);
       expect(km, "o mover só olha o limite quando a regra está ligada").toMatch(/IF public\._obrig_ativo\(v_tenant\)/);
       expect(op).toMatch(/'fixado'/);
+      // as 2 do envio: a mais adiantada entre a coluna gravada e o gate do kanban (a posição das portas de SALVAR segue sendo a gravada)
+      for (const sig of [SIG_FE, SIG_CC]) {
+        const t = await texto(c, sig);
+        expect(t.match(/_kanban_status_gate\(/g), sig).toHaveLength(1);
+        expect(t.match(/_kanban_fluxo\(/g), sig).toHaveLength(1);
+        expect(t, `${sig}: o fallback da Ordem cancelada (coluna gravada) segue`).toMatch(/NOT coalesce\(m\.ordem_criacao_enviada, false\)/);
+      }
       // ACL: nada passou a ser chamável pelo navegador, e o mover continua só para quem está logado
       const priv = (sig: string, quem: string) => um<{ x: boolean }>(c, "SELECT has_function_privilege($1, $2, 'EXECUTE') AS x", [quem, sig]).then((r) => r.x);
       expect([await priv(SIG_KM, "anon"), await priv(SIG_KM, "authenticated")]).toEqual([false, true]);
@@ -205,23 +216,23 @@ describe.skipIf(!RODA)("obrig-saida — anatomia: o que a migration muda e o que
     });
   });
 
-  it("anatomia_ida_e_volta: o _down devolve os 3 textos de antes (md5 igual ao vivo antes) e a ida de novo devolve os de depois", async (ctx) => {
+  it("anatomia_ida_e_volta: o _down devolve os 5 textos de antes (md5 igual ao vivo antes) e a ida de novo devolve os de depois", async (ctx) => {
     if (RED) ctx.skip();
     await withTx(async (c) => {
       await garante(c);
       const md5 = async (sig: string) => (await um<{ m: string }>(c, "SELECT md5(pg_get_functiondef(to_regprocedure($1))) AS m", [sig])).m;
-      const sigs = [SIG_DL, SIG_KM, SIG_OP];
+      const sigs = [SIG_DL, SIG_KM, SIG_OP, SIG_FE, SIG_CC];
       const depois = [] as string[];
       for (const s of sigs) depois.push(await md5(s));
       await aplica(c, DOWN);
       const antes = [] as string[];
       for (const s of sigs) antes.push(await md5(s));
-      expect(antes.some((m, i) => m === depois[i]), "o _down muda os 3 textos").toBe(false);
+      expect(antes.some((m, i) => m === depois[i]), "o _down muda os 5 textos").toBe(false);
       expect(await viva998500(c)).toBe(false);
       await aplica(c, DOWN); // idempotente: 2x = no-op
-      expect([await md5(SIG_DL), await md5(SIG_KM), await md5(SIG_OP)]).toEqual(antes);
+      expect([await md5(SIG_DL), await md5(SIG_KM), await md5(SIG_OP), await md5(SIG_FE), await md5(SIG_CC)]).toEqual(antes);
       await aplica(c, MIG);
-      expect([await md5(SIG_DL), await md5(SIG_KM), await md5(SIG_OP)]).toEqual(depois);
+      expect([await md5(SIG_DL), await md5(SIG_KM), await md5(SIG_OP), await md5(SIG_FE), await md5(SIG_CC)]).toEqual(depois);
     });
   });
 });
@@ -583,15 +594,18 @@ describe.skipIf(!RODA)("obrig-saida — o card fixado em coluna manual vale pela
     });
   });
 
-  it("posicao_fixado_manual_igual_em_todas_as_portas (AFROUXA): a e b manuais, NCM a partir de d, card fixado em b com NCM vazio: a posição é b (era e) e o Sheet, a massa, o envio e a gravação direta GRAVAM", async () => {
+  it("posicao_fixado_manual_igual_em_todas_as_portas (AFROUXA): a e b manuais, NCM a partir de d, card fixado em b com NCM vazio: a posição é b (era e) e o Sheet, a massa e a gravação direta GRAVAM; só o ENVIO julga pela mais adiantada (o gate d) e recusa", async () => {
     await withTx(async (c) => {
       await cena(c, lojaK(manuais(sa, sb), { ncm: sd }));
       const x = await card(c, sb);
       expect((await derivarUm(c, x)).fixado).toBe(true);
       expect(await posicao(c, x)).toBe(sb);
       expect((await um<{ a: any }>(c, "SELECT public._obrig_antes(ARRAY[$1]::uuid[]) AS a", [x])).a[x].pos).toBe(sb);
-      expect((await um<{ f: string[] }>(c, "SELECT public._obrig_faltas_envio($1, $2) AS f", [T, x])).f, "o envio não exige o NCM antes da coluna d").toEqual([]);
-      await um(c, "SELECT public._obrig_conferir_campos_envio($1, $2, 'obs t6b', NULL)", [T, x]);
+      // o ENVIO (Task 6B, achado da revisão de segurança): a mais adiantada entre a gravada (b) e o gate do kanban (d, o teto da regra)
+      expect((await um<{ g: string }>(c, "SELECT public._kanban_status_gate($1, $2, $3) AS g", [T, x, sb])).g, "o gate (derivada capada) é d").toBe(sd);
+      expect((await um<{ f: string[] }>(c, "SELECT public._obrig_faltas_envio($1, $2) AS f", [T, x])).f, "o envio vê o NCM faltando pela coluna d, não pela b").toEqual([OBR]);
+      await expect(c.query("SAVEPOINT s0").then(() => um(c, "SELECT public._obrig_conferir_campos_envio($1, $2, 'obs t6b', NULL)", [T, x])).finally(() => c.query("ROLLBACK TO SAVEPOINT s0"))).rejects.toMatchObject({ code: "P0001", message: `obrigatorios_faltando: ${x}=${OBR}` });
+      // as portas de GRAVAÇÃO seguem a coluna em que o card ESTÁ (b): nada exigido
       await salvarNucleo(c, x, { header: { nome: "nome novo" } });
       expect(await campo(c, x, "nome")).toBe("nome novo");
       await rpc(c, "public.editar_cards_em_massa($1::jsonb)", [JSON.stringify([{ ids: [x], patch: { semana: "massa" } }])]);
