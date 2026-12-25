@@ -37,10 +37,14 @@ describe("LEVES L2", () => {
     expect(s).toContain("onClose: () => requestCloseRef.current()");
     expect(ler("src/components/integracao/IntegracaoPage.tsx")).toContain("hostGuardaNavegacao={dirty}");
   });
-  it("kanban #14: Dev mostra REF gravada sempre e passa statusGate via statusParaGate", () => {
+  it("kanban #14: Dev mostra REF gravada sempre e passa statusGate via gateDaDerivacao (≡ statusParaGate sobre a derivação COM o teto)", () => {
     const s = ler("src/components/desenvolvimento/ModeloDetailPanel.tsx");
     // junção L2+L3 (B10): o Dev também passa o status do Planejamento salvo (reprovado = Dev OU Planejamento)
-    expect(s).toContain("statusParaGate(kanbanFicha.kanbanCfg.kanban_automatico, kanbanFicha.derivacao, curStatus, kanbanFicha.statusPlanejamento)");
+    // Deploy E (Task 10B): a chamada vai por `gateDaDerivacao` (src/lib/obrigatorios/gate.ts), que recebe a derivação JÁ com o teto dos obrigatórios (`useFichaKanban`); os 4 argumentos são os de sempre
+    expect(s).toContain("gateDaDerivacao(kanbanFicha.kanbanCfg.kanban_automatico, kanbanFicha.derivacao, curStatus, kanbanFicha.statusPlanejamento)");
+    expect(s).not.toContain("statusParaGate(");
+    // e `gateDaDerivacao` é a MESMA conta: só repassa os 4 argumentos a `statusParaGate`
+    expect(ler("src/lib/obrigatorios/gate.ts")).toContain("return statusParaGate(ligado, derivacao, statusAtual, statusPlanejamento)");
     expect(s).toContain("reprovadoSemPosicao ? TEXTO_REPROVADO_EXPLOSAO");
     expect(s).toContain("enviada: modeloEnviadoAoKanban(modelo)");
     expect(s).not.toContain("enviada: !!draft?.enviado_cad");
