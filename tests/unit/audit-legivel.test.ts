@@ -5,12 +5,18 @@ import {
   CAMPO_LABEL,
   CAMPOS_FK,
   CAMPOS_FOTO,
+  CAMPOS_OCULTOS,
+  CAMPOS_OCULTOS_SO_NA_EXIBICAO,
   campoLabel,
   coletarPares,
   ehCampoOculto,
   fmtDataHoraFuso,
   valLegivel,
 } from "@/lib/audit-legivel";
+import { paresDaLinha } from "@/lib/auditoria/agrupar";
+import type { DadoAuditoria } from "@/lib/auditoria/leitor";
+import { camposVisiveis } from "@/lib/historico-filtros";
+import type { EventoHistorico } from "@/hooks/useHistoricoModelo";
 
 const ID_A = "301cb509-1111-4222-8333-444455556666";
 const ID_B = "9f8e7d6c-aaaa-4bbb-8ccc-ddddeeeeffff";
@@ -133,6 +139,35 @@ describe("constantes e campo oculto", () => {
     expect(ehCampoOculto("data_entrega_at")).toBe(true);
     // o ruído absoluto não depende de rótulo
     for (const k of ["tenant_id", "rev", "ref_auto"]) expect(ehCampoOculto(k), k).toBe(true);
+  });
+
+  // Campos obrigatórios (migration 995700): o gatilho `fn_audit` grava `obrig_criacao_ate` (timestamptz) e `obrig_criacao_por` (uuid) na ficha do "Criou" de `modelos`.
+  // Marcador técnico escrito só pelo servidor: some da Auditoria e do Histórico do produto (que passam por `ehCampoOculto`); os outros campos do card seguem aparecendo.
+  // Ficam FORA de `CAMPOS_OCULTOS` (espelho do `v_ruido` do SQL, com anti-drift): escondidos só na exibição.
+  it("evento 'Criou' de `modelos` com o marcador de criação dos campos obrigatórios: as 2 colunas não aparecem, nem na Auditoria nem no Histórico do produto, e o resto sim", () => {
+    const ficha: Record<string, unknown> = {
+      nome: "Camisa Linho", ref: "R-100", obrig_criacao_ate: "2026-12-24T18:10:00+00:00", obrig_criacao_por: "301cb509-1111-4222-8333-444455556666", rev: 1, tenant_id: ID_B,
+    };
+    // As 2 colunas não são `*_at` nem estão no ruído do banco: só a lista de exibição as esconde
+    expect(CAMPOS_OCULTOS.has("obrig_criacao_ate")).toBe(false);
+    expect(CAMPOS_OCULTOS.has("obrig_criacao_por")).toBe(false);
+    expect(CAMPOS_OCULTOS_SO_NA_EXIBICAO.has("obrig_criacao_ate")).toBe(true);
+    expect(CAMPOS_OCULTOS_SO_NA_EXIBICAO.has("obrig_criacao_por")).toBe(true);
+    expect(ehCampoOculto("obrig_criacao_ate")).toBe(true);
+    expect(ehCampoOculto("obrig_criacao_por")).toBe(true);
+
+    // Admin › Auditoria: a linha "Criou" traz cada coluna como valor solto
+    const dadosAuditoria: Record<string, DadoAuditoria> = Object.fromEntries(Object.entries(ficha).map(([k, v]) => [k, { tipo: "valor" as const, valor: v }]));
+    const pares = paresDaLinha({ dados: dadosAuditoria }, { nomes: { [ID_B]: "Loja Teste" }, fuso: "America/Sao_Paulo" });
+    expect(pares.map((p) => p.campo)).toEqual(["nome", "ref"]);
+    expect(pares.map((p) => p.rotulo).join("|")).not.toMatch(/Obrig/i);
+
+    // Histórico do produto: o evento de auditoria do card, com o mesmo diff (de → para)
+    const evento: EventoHistorico = {
+      tipo: "audit", entidade: "Modelo", acao: "criar", quem: "Ana", quando: "2026-12-24T18:00:00Z",
+      dados: Object.fromEntries(Object.entries(ficha).map(([k, v]) => [k, { de: null, para: v }])),
+    };
+    expect(camposVisiveis(evento).map(([k]) => k)).toEqual(["nome", "ref"]);
   });
 
   it("todo `*_at` que a tela mostra tem rótulo PT (nenhum campo visível cai no prettify cru por ser `_at`)", () => {

@@ -229,9 +229,12 @@ export const CAMPOS_OCULTOS = new Set(["tenant_id", "rev", "ref_auto"]);
 //    `enviado_por_nome`, `atualizado_por_nome`) e `criado_em`/`atualizado_em` (o carimbo de gravação: o `fn_audit` só tira `created_at`/`updated_at` do diff, e o `atualizado_em` mudava junto com TODA edição do adesivo, em ISO cru).
 //    Só as tabelas do Mural têm essas colunas entre as que o `fn_audit` cobre (conferido em `information_schema` na cópia local). `id` e `tenant_id`: o banco já os tira da ficha (`_audit_ficha`) e um UPDATE não os muda.
 //  • `subcolecao_id` (Mural › aparência, fotos, adesivo, vaga): é um UUID e NADA o traduz em nome (não está em `CAMPOS_FK` nem no `_map` do resolvedor do banco). Escondido até o banco resolver o nome. Só as tabelas do Mural gravam esta chave.
+//  • `obrig_criacao_ate` e `obrig_criacao_por` (`modelos`, migration 995700 — campos obrigatórios): o marcador técnico de criação do card (até quando vale a janela de criação e quem criou). Só o servidor os escreve
+//    (`fn_modelo_obrig_criacao`), e o gatilho `fn_audit` os grava na ficha do evento "Criou"; não têm significado para quem lê (a data sairia em ISO cru e a pessoa como id). Não terminam em `_at`, então a regra automática não os pega.
 export const CAMPOS_OCULTOS_SO_NA_EXIBICAO = new Set([
   "entrada_colecao_id", "pedido_id", "novo_pedido",
   "autor_id", "criado_por", "enviado_por", "atualizado_por", "criado_em", "atualizado_em", "subcolecao_id",
+  "obrig_criacao_ate", "obrig_criacao_por",
 ]);
 export const ehCampoOculto = (k: string) =>
   CAMPOS_OCULTOS.has(k) || CAMPOS_OCULTOS_SO_NA_EXIBICAO.has(k) || (/_at$/.test(k) && !Object.prototype.hasOwnProperty.call(CAMPO_LABEL, k));
