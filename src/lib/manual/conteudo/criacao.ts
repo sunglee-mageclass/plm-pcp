@@ -382,7 +382,7 @@ const PLANEJAMENTO: SecaoConteudoManual[] = [
         p("Quando a loja exige um campo a partir de uma coluna, o corvo mostra “Preencher: NCM” (ou o campo que a loja exige) na lista do que falta para o card seguir. Toque no item e ele leva até o campo. Ele só avisa: quem impede o card de avançar é a regra dos campos obrigatórios."),
         p("Na lista da coluna escolhida, os campos obrigatórios vêm primeiro e depois os requisitos da coluna. Se você não tem permissão para o campo, o corvo diz quem pode preencher. Se o campo está travado, ele diz o motivo."),
         p("Se o card não tem para onde seguir e ainda falta campo obrigatório, o corvo mostra a lista “Para sair desta etapa”. Ele mostra o campo obrigatório que falta para sair da coluna em que o card está. Preencha e salve: quando o número muda, o corvo fala de novo."),
-        p("O Fornecedor é uma exceção. No produto interno, o fornecedor vem do cadastro do Tecido 1. Por isso o corvo só explica e não leva até um campo."),
+        p("O Fornecedor é uma exceção. No produto interno, o fornecedor vem do cadastro do Tecido 1, e não de um campo do card. Por isso o item aparece como “Preencher: Fornecedor”, mas não leva até um campo: preencha o fornecedor no cadastro do tecido."),
       ] },
       { campo: "permissao", rotulo: "Quando você não tem permissão para o campo", ajuda: [
         p("Se o campo é de outra pessoa, o corvo diz quem pode preencher. Por exemplo: “Você não tem permissão para esse campo, mas Ana tem, pede para a Ana!” Com duas pessoas: “Você não tem permissão para esse campo, mas Ana ou Marina podem, pede para uma das duas!” Com três, a frase termina em “pede para uma delas!”."),
