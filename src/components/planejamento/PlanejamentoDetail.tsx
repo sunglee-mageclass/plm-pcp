@@ -116,7 +116,7 @@ import { estaFechado, fechamentoDaLinha, qtdPrecosFechados, type AcaoFechamento 
 import { rotuloConflitoPlan, invalidarAposAprovarMO, montarHeaderDoSalvar } from "@/components/planejamento/planejamento-detail/helpers";
 import { AvisoObrigatorios } from "@/components/shared/AvisoObrigatorios";
 import { useObrigConfig } from "@/hooks/useObrigConfig";
-import { avisoDoSalvar, entradaDoSalvar, faltamAoVivoNoCard, moGravaNoSalvar, type ContextoObrig, type EntradaPrevisao } from "@/components/planejamento/planejamento-detail/ficha/obrigatorios-ficha";
+import { avisoDoSalvar, condicoesRecalculadas, entradaDoSalvar, faltamAoVivoNoCard, moGravaNoSalvar, type ContextoObrig, type EntradaPrevisao } from "@/components/planejamento/planejamento-detail/ficha/obrigatorios-ficha";
 import { snapshotBom } from "@/components/planejamento/planejamento-detail/ficha/ficha-calc";
 import { statusLiberaOrdem, statusAoEnviarOrdem, rotuloStatusPlanejamento, TEXTO_GATE_ORDEM } from "@/lib/status-planejamento";
 import { resolverPermissoesSheet } from "@/components/planejamento/planejamento-detail/permissoes-sheet";
@@ -1279,7 +1279,7 @@ function PlanejamentoDetailConteudo({
   // campos listados aqui (`obrigCfg`, `kanbanCard`); a base do rascunho e a referência do BOM vêm de refs, então entram pelo VALOR lido neste render (`baseDraft`, `bomBaseObrig`).
   const baseDraft = baseRef.current?.draft;
   const bomBaseObrig = ficha.save.bomBaseline?.() ?? null;
-  const { faltamAoVivo, obrigFaltandoEnvio } = useMemo(() => {
+  const { faltamAoVivo, obrigFaltandoEnvio, decididasAoVivo } = useMemo(() => {
     let entradaObrigCache: EntradaPrevisao | null | undefined;
     const montarEntradaObrig = (exigidos: string[], condSalva: Record<string, boolean>): EntradaPrevisao | null => {
       if (entradaObrigCache === undefined) {
@@ -1303,10 +1303,15 @@ function PlanejamentoDetailConteudo({
       }
       return entradaObrigCache ? { ...entradaObrigCache, exigidos, condSalva } : null;
     };
+    const faltamSalvar = faltamAoVivoNoCard(obrigRef.current, "salvar", montarEntradaObrig) as string[] | null;
+    const faltamEnvio = faltamAoVivoNoCard(obrigRef.current, "envio", montarEntradaObrig) ?? [];
+    // O que o RASCUNHO decide agora (uma unidade dele difere do card salvo): a recusa do Salvar lembra isso para só sair quando o rascunho assumir o campo, nunca por herdar a `cond` salva (M-5)
+    const entradaAoVivo = entradaObrigCache as EntradaPrevisao | null | undefined;
     return {
-      faltamAoVivo: faltamAoVivoNoCard(obrigRef.current, "salvar", montarEntradaObrig) as string[] | null,
+      faltamAoVivo: faltamSalvar,
       // Os campos que o ENVIO à Explosão cobra e o rascunho ainda deixa vazios (só com "Exigir também ao enviar" ligado): entram na lista "Para enviar, falta". Conta AO VIVO, não a `cond` salva (o Enviar salva primeiro).
-      obrigFaltandoEnvio: faltamAoVivoNoCard(obrigRef.current, "envio", montarEntradaObrig) ?? [],
+      obrigFaltandoEnvio: faltamEnvio,
+      decididasAoVivo: entradaAoVivo ? condicoesRecalculadas(entradaAoVivo) : ([] as string[]),
     };
   // `buildLinhasGradeRevenda` é só `linhasGradeComprado(gradeRevenda)` (função nova a cada render): a dependência de verdade é `gradeRevenda`, que está na lista.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1334,6 +1339,10 @@ function PlanejamentoDetailConteudo({
     pecaTeste: pt.pecaTesteSave,
     somentePecaTeste: perm.sheetSomenteLeitura && podeEditarPT,
   });
+  // A recusa do Salvar lembra o que o rascunho decidia QUANDO ela chegou (o render em que `recusaObrig` muda): sai do aviso só quando o rascunho assumiu o campo (ver `avisoDoSalvar`), nunca por herdar a `cond` salva.
+  const recusaObrigMemoriaRef = useRef<{ recusa: string[]; decididas: string[] } | null>(null);
+  if (recusaObrig === null) recusaObrigMemoriaRef.current = null;
+  else if (recusaObrigMemoriaRef.current?.recusa !== recusaObrig) recusaObrigMemoriaRef.current = { recusa: recusaObrig, decididas: decididasAoVivo };
   // F3.3 — Enviar à Explosão (Dev :2402-2433): Salvar + `enviar_modelo_para_cad`; pós-envio re-trava e avisa a lista.
   const enviarExplosao = useEnviarExplosao({
     modeloId, qc,
@@ -2777,7 +2786,7 @@ function PlanejamentoDetailConteudo({
         {/* Campos obrigatórios (Deploy E, Task 9): o aviso fixo da etapa logo acima da barra de ações — o botão Salvar continua no lugar (preencher só o obrigatório tem de poder salvar); depois de uma recusa do
             Salvar vira "Para salvar, preencha: …" enquanto o rascunho ainda deixa o campo vazio. Quem só LÊ o card não vê (não pode preencher nem salvar). */}
         {!perm.sheetSomenteLeitura && (() => {
-          const aviso = avisoDoSalvar({ recusa: recusaObrig, fixo: faltamAoVivo });
+          const aviso = avisoDoSalvar({ recusa: recusaObrig, fixo: faltamAoVivo, decididasNaRecusa: recusaObrigMemoriaRef.current?.decididas ?? [], decididasAgora: decididasAoVivo });
           // só a RECUSA do Salvar (a que traz o título "Para salvar, preencha") é alerta para o leitor de tela; o aviso fixo da etapa é só um status
           return <AvisoObrigatorios faltam={aviso.faltam} titulo={aviso.titulo} recusa={aviso.titulo !== undefined} />;
         })()}

@@ -150,25 +150,44 @@ const DECIDE_TAB: Record<string, { tab: string; fn: (r: EntradaPrevisao["rascunh
   servico_mo_preenchido: { tab: TAB.mo, fn: (r) => r.moComValor > 0 },
 };
 
+/** As condições DEPOIS do Salvar + quais delas o RASCUNHO recalculou (unidade tocada) — as indeterminadas não entram em `recalculadas`: o cliente não as decide. */
+function calcularCondicoes(e: EntradaPrevisao): { depois: Record<string, boolean>; recalculadas: string[] } {
+  const un = unidadesDoSalvar(e);
+  const tocada = (c: string): boolean => un.some((u) => condicoesDaUnidade(u).includes(c));
+  const depois: Record<string, boolean> = { ...e.condSalva };
+  const recalculadas: string[] = [];
+  const merged: Cabecalho = { ...e.base, ...e.header };
+  for (const [c, fn] of Object.entries(DECIDE_COL)) {
+    if (e.comprado && INDET_SO_COMPRADO.has(c)) continue;
+    if (tocada(c)) {
+      depois[c] = fn(merged);
+      recalculadas.push(c);
+    }
+  }
+  for (const [c, d] of Object.entries(DECIDE_TAB)) {
+    if (un.includes(d.tab)) {
+      depois[c] = d.fn(e.rascunho);
+      recalculadas.push(c);
+    }
+  }
+  for (const c of COND_INDETERMINADAS) {
+    if (INDET_SO_COMPRADO.has(c) && !e.comprado) continue;
+    if (tocada(c)) depois[c] = true;
+  }
+  return { depois, recalculadas };
+}
+
 /**
  * As condições DEPOIS do Salvar: `condSalva` sobreposta (1) pelas que o rascunho decide, quando uma unidade delas mudou, e (2) pelas indeterminadas tocadas (cumpridas, otimista).
  * Card comprado: o preço nunca vem do cabeçalho (derivado no servidor); as de preço são indeterminadas.
  */
 export function condicoesDepois(e: EntradaPrevisao): Record<string, boolean> {
-  const un = unidadesDoSalvar(e);
-  const tocada = (c: string): boolean => un.some((u) => condicoesDaUnidade(u).includes(c));
-  const depois: Record<string, boolean> = { ...e.condSalva };
-  const merged: Cabecalho = { ...e.base, ...e.header };
-  for (const [c, fn] of Object.entries(DECIDE_COL)) {
-    if (e.comprado && INDET_SO_COMPRADO.has(c)) continue;
-    if (tocada(c)) depois[c] = fn(merged);
-  }
-  for (const [c, d] of Object.entries(DECIDE_TAB)) if (un.includes(d.tab)) depois[c] = d.fn(e.rascunho);
-  for (const c of COND_INDETERMINADAS) {
-    if (INDET_SO_COMPRADO.has(c) && !e.comprado) continue;
-    if (tocada(c)) depois[c] = true;
-  }
-  return depois;
+  return calcularCondicoes(e).depois;
+}
+
+/** As condições que o RASCUNHO decide neste momento (uma unidade delas difere do card salvo). O que não está aqui vale o que o card salvo diz — e esse valor pode estar velho. */
+export function condicoesRecalculadas(e: EntradaPrevisao): string[] {
+  return calcularCondicoes(e).recalculadas;
 }
 
 /** A prévia do Salvar: os campos exigidos que ficariam vazios e RECUSAM a gravação (na ordem do catálogo). `[]` = pode salvar. */
@@ -424,14 +443,23 @@ export function faltasDoSalvarParaAviso(e: unknown, modeloId: string | null | un
 }
 
 /**
- * O que o aviso mostra: a recusa do último Salvar enquanto o rascunho AINDA deixa o campo vazio (`fixo` = `faltamNoRascunho`); sem recusa (ou sem mais nada da recusa a preencher), o aviso fixo
- * da etapa. `fixo = null` = a conta ao vivo não está disponível: a recusa fica como veio.
+ * O que o aviso mostra: a recusa do último Salvar enquanto o rascunho NÃO a resolveu; sem recusa (ou sem mais nada dela a preencher), o aviso fixo da etapa. `fixo = null` = a conta ao vivo não está
+ * disponível: a recusa fica como veio.
+ * A recusa do BANCO vale sobre a `cond` salva (que pode estar velha): uma chave dela só sai do aviso quando o rascunho ASSUMIU o campo — ele o decidia quando a recusa chegou (`decididasNaRecusa`: a pessoa
+ * tinha mexido nele, e agora o preencheu ou o devolveu ao valor salvo) ou o decide agora (`decididasAgora`) — e a conta ao vivo (`fixo`) não o lista mais. Campo que o rascunho nunca decidiu (cache velho, outra
+ * conta do banco) fica até o próximo Salvar dar certo. As condições que o cliente NÃO calcula (`COND_INDETERMINADAS`) também ficam: a conta ao vivo as dá por cumpridas, e é onde a prévia passa e o banco recusa.
  */
-export function avisoDoSalvar(i: { recusa: readonly string[] | null; fixo: readonly string[] | null }): { faltam: string[]; titulo: string | undefined } {
+export function avisoDoSalvar(i: {
+  recusa: readonly string[] | null;
+  fixo: readonly string[] | null;
+  decididasNaRecusa?: readonly string[];
+  decididasAgora?: readonly string[];
+}): { faltam: string[]; titulo: string | undefined } {
   if (i.recusa && i.recusa.length > 0) {
-    // A conta ao vivo trata as condições INDETERMINADAS (que o cliente não calcula) como cumpridas quando uma unidade delas mudou — é justamente onde a prévia passa e o banco recusa —, então a recusa
-    // delas NUNCA é escondida por ela: fica até o próximo Salvar dar certo.
-    const ainda = i.fixo === null ? [...i.recusa] : i.recusa.filter((k) => COND_INDETERMINADAS.includes(k) || i.fixo!.includes(k));
+    const fixo = i.fixo;
+    const naRecusa = i.decididasNaRecusa ?? [];
+    const agora = i.decididasAgora ?? [];
+    const ainda = fixo === null ? [...i.recusa] : i.recusa.filter((k) => COND_INDETERMINADAS.includes(k) || fixo.includes(k) || !(agora.includes(k) || naRecusa.includes(k)));
     if (ainda.length > 0) return { faltam: ainda, titulo: "Para salvar, preencha" };
   }
   return { faltam: i.fixo ? [...i.fixo] : [], titulo: undefined };

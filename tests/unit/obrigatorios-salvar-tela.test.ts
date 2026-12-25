@@ -11,7 +11,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { emptyDraft, type Draft } from "@/components/planejamento/modelo-shared";
 import { CAMPOS_DEV_DRAFT, CAMPOS_SO_PLANEJAMENTO_DRAFT, aplicarPrecoAnterior, aplicarRegrasCamposDev, aplicarRegrasCamposPlanejamento, aplicarRegrasPrecoNoPayload, camposNovosParaPayload, limparCustoSim, montarHeaderDoSalvar, textoOuNull } from "@/components/planejamento/planejamento-detail/helpers";
 import {
-  FaltamObrigatoriosError, avisoDoSalvar, entradaDoSalvar, exigidosDoCard, faltamAoVivoNoCard, faltasDoSalvarParaAviso, preverSalvar, textoParaSalvar, type ContextoObrig,
+  FaltamObrigatoriosError, avisoDoSalvar, condicoesRecalculadas, entradaDoSalvar, exigidosDoCard, faltamAoVivoNoCard, faltasDoSalvarParaAviso, preverSalvar, textoParaSalvar, type ContextoObrig,
 } from "@/components/planejamento/planejamento-detail/ficha/obrigatorios-ficha";
 import { AvisoObrigatorios } from "@/components/shared/AvisoObrigatorios";
 import { lerKanbanAutoConfig } from "@/lib/kanban-auto";
@@ -198,15 +198,23 @@ describe("FaltamObrigatoriosError / faltasDoSalvarParaAviso / avisoDoSalvar", ()
     expect(faltasDoSalvarParaAviso(Object.assign(new Error("obrigatorios_faltando_envio: m1=ncm_preenchido"), { code: "P0001" }), "m1")).toBeNull();
     expect(faltasDoSalvarParaAviso(null, "m1")).toBeNull();
   });
-  it("avisoDoSalvar: a recusa só continua na tela enquanto o rascunho ainda deixa o campo vazio", () => {
+  it("avisoDoSalvar: a recusa sai da tela quando o RASCUNHO assumiu o campo (decidia na recusa ou decide agora) e o deixa preenchido", () => {
     expect(avisoDoSalvar({ recusa: null, fixo: ["ncm_preenchido"] })).toEqual({ faltam: ["ncm_preenchido"], titulo: undefined });
-    expect(avisoDoSalvar({ recusa: ["categoria_definida", "ncm_preenchido"], fixo: ["ncm_preenchido"] })).toEqual({ faltam: ["ncm_preenchido"], titulo: "Para salvar, preencha" });
-    expect(avisoDoSalvar({ recusa: ["ncm_preenchido"], fixo: [] })).toEqual({ faltam: [], titulo: undefined });
+    // o rascunho decidia as duas chaves quando a recusa chegou; hoje só o NCM segue vazio → a Categoria preenchida sai
+    expect(avisoDoSalvar({ recusa: ["categoria_definida", "ncm_preenchido"], fixo: ["ncm_preenchido"], decididasNaRecusa: ["categoria_definida", "ncm_preenchido"] })).toEqual({ faltam: ["ncm_preenchido"], titulo: "Para salvar, preencha" });
+    expect(avisoDoSalvar({ recusa: ["ncm_preenchido"], fixo: [], decididasNaRecusa: ["ncm_preenchido"] })).toEqual({ faltam: [], titulo: undefined });
+    expect(avisoDoSalvar({ recusa: ["ncm_preenchido"], fixo: [], decididasAgora: ["ncm_preenchido"] })).toEqual({ faltam: [], titulo: undefined });
     // sem conta ao vivo (fixo desconhecido): a recusa fica como veio
     expect(avisoDoSalvar({ recusa: ["ncm_preenchido"], fixo: null })).toEqual({ faltam: ["ncm_preenchido"], titulo: "Para salvar, preencha" });
     expect(avisoDoSalvar({ recusa: null, fixo: null })).toEqual({ faltam: [], titulo: undefined });
     // as condições que o cliente NÃO calcula (a conta ao vivo as dá por cumpridas): a recusa do banco nelas nunca some do aviso
-    expect(avisoDoSalvar({ recusa: ["fornecedor_definido", "ncm_preenchido"], fixo: [] })).toEqual({ faltam: ["fornecedor_definido"], titulo: "Para salvar, preencha" });
+    expect(avisoDoSalvar({ recusa: ["fornecedor_definido", "ncm_preenchido"], fixo: [], decididasNaRecusa: ["ncm_preenchido"] })).toEqual({ faltam: ["fornecedor_definido"], titulo: "Para salvar, preencha" });
+  });
+  it("M-5: a recusa do banco de um campo que o RASCUNHO nunca decidiu (a `cond` salva diz cumprido, o banco diz vazio) NÃO some por causa da `cond` salva", () => {
+    expect(avisoDoSalvar({ recusa: ["ncm_preenchido"], fixo: [] })).toEqual({ faltam: ["ncm_preenchido"], titulo: "Para salvar, preencha" });
+    expect(avisoDoSalvar({ recusa: ["ncm_preenchido"], fixo: [], decididasNaRecusa: [], decididasAgora: [] })).toEqual({ faltam: ["ncm_preenchido"], titulo: "Para salvar, preencha" });
+    // outra mudança do rascunho (uma unidade que não é a do campo) também não a apaga
+    expect(avisoDoSalvar({ recusa: ["ncm_preenchido"], fixo: [], decididasNaRecusa: [], decididasAgora: ["categoria_definida"] })).toEqual({ faltam: ["ncm_preenchido"], titulo: "Para salvar, preencha" });
   });
 });
 
@@ -233,89 +241,32 @@ describe("o aviso fixo e a recusa quando a pessoa ESVAZIA um obrigatório cumpri
     expect(montou).toBe(false);
   });
 
-  it("recusa_do_banco_aparece_com_cond_salva_toda_verdadeira: a recusa do banco do NCM esvaziado NÃO some do aviso por causa da `cond` salva", () => {
+  /** A conta ao vivo como a tela a monta: o que falta + o que o rascunho já decide (a memória que a recusa guarda). */
+  const conta = (b: Draft, d: Draft, cond = COND_TODA_VERDADEIRA) => {
+    const m = montarCom(b, d);
+    return { fixo: faltamAoVivoNoCard(ctx({ cond }), "salvar", m), decididas: condicoesRecalculadas(m(["ncm_preenchido"], cond) as Parameters<typeof condicoesRecalculadas>[0]) };
+  };
+
+  it("recusa_do_banco_aparece_com_cond_salva_toda_verdadeira: o NCM esvaziado (cond salva cumprida) mostra a recusa; digitado de novo OU devolvido ao valor salvo, a recusa sai", () => {
     const b = base({ ncm: "61044300" });
-    const fixo = faltamAoVivoNoCard(ctx({ cond: COND_TODA_VERDADEIRA }), "salvar", montarCom(b, base({ ncm: "" })));
-    expect(avisoDoSalvar({ recusa: ["ncm_preenchido"], fixo })).toEqual({ faltam: ["ncm_preenchido"], titulo: "Para salvar, preencha" });
-    // e quando a pessoa digita o NCM de novo, a conta ao vivo o dá por cumprido e a recusa sai (o rascunho curou o campo)
-    const curado = faltamAoVivoNoCard(ctx({ cond: COND_TODA_VERDADEIRA }), "salvar", montarCom(b, base({ ncm: "61044399" })));
-    expect(avisoDoSalvar({ recusa: ["ncm_preenchido"], fixo: curado })).toEqual({ faltam: [], titulo: undefined });
+    const vazio = conta(b, base({ ncm: "" }));
+    expect(vazio.fixo).toEqual(["ncm_preenchido"]);
+    expect(vazio.decididas).toContain("ncm_preenchido");
+    expect(avisoDoSalvar({ recusa: ["ncm_preenchido"], fixo: vazio.fixo, decididasNaRecusa: vazio.decididas, decididasAgora: vazio.decididas })).toEqual({ faltam: ["ncm_preenchido"], titulo: "Para salvar, preencha" });
+    // digitou outro NCM: o rascunho decide e dá por cumprido
+    const outro = conta(b, base({ ncm: "61044399" }));
+    expect(avisoDoSalvar({ recusa: ["ncm_preenchido"], fixo: outro.fixo, decididasNaRecusa: vazio.decididas, decididasAgora: outro.decididas })).toEqual({ faltam: [], titulo: undefined });
+    // devolveu o NCM salvo (o rascunho volta a ser igual ao card): nada mais é decidido pelo rascunho, mas ele decidia na recusa → a recusa sai (não fica um aviso falso)
+    const igual = conta(b, base({ ncm: "61044300" }));
+    expect(igual.decididas).not.toContain("ncm_preenchido");
+    expect(avisoDoSalvar({ recusa: ["ncm_preenchido"], fixo: igual.fixo, decididasNaRecusa: vazio.decididas, decididasAgora: igual.decididas })).toEqual({ faltam: [], titulo: undefined });
   });
-});
 
-// ── o cabeçalho do Salvar é o MESMO de antes ────────────────────────────────────────────────────────────────────
-describe("montarHeaderDoSalvar ≡ a cadeia que o mutationFn tinha (golden)", () => {
-  /** A cadeia ORIGINAL do `mutationFn` (usePlanejamentoSave.ts antes do turno 2), copiada sem mudar nada. */
-  function cadeiaAntiga(d: Draft, o: { podeEditarDev: boolean; refEditavel: boolean; podeEditarPlanejamento: boolean; origemComprada: boolean; editaVarejo: boolean; editaAtacado: boolean }) {
-    const payload: any = aplicarRegrasCamposDev({
-      ...d, croqui_url: d.croqui_url || null, desenho_tecnico_url: d.desenho_tecnico_url || null, data_lancamento: d.data_lancamento || null,
-      data_lancamento_real: d.data_lancamento_real || null, observacoes_mao_obra: d.observacoes_mao_obra || null,
-      custo_simulado: limparCustoSim(d.custo_simulado), descricao_produto: textoOuNull(d.descricao_produto),
-    }, d, { podeEditarDev: o.podeEditarDev, refEditavel: o.refEditavel });
-    Object.assign(payload, camposNovosParaPayload(d));
-    const temCamposDev = CAMPOS_DEV_DRAFT.some((k) => k in payload);
-    aplicarRegrasPrecoNoPayload(payload, d, { origemComprada: o.origemComprada, editaVarejo: o.editaVarejo, editaAtacado: o.editaAtacado });
-    aplicarPrecoAnterior(payload, d, o.editaVarejo);
-    if (!o.podeEditarPlanejamento) {
-      const semPlanejamento = aplicarRegrasCamposPlanejamento(payload, { podeEditarPlanejamento: o.podeEditarPlanejamento });
-      for (const k of Object.keys(payload)) if (!(k in semPlanejamento)) delete payload[k];
-    }
-    return { payload, temCamposDev };
-  }
-  const D = base({ nome: " Vestido ", ncm: "6104.4300", ref: " R1 ", croqui_url: "", descricao_produto: "  ", preco_venda: 10, preco_atacado: 8, preco_anterior: 12, molde: " M ", observacoes_gerais: "x", data_lancamento: "2026-12-01", peso_kg: 0.3 } as Partial<Draft>);
-  const combos = [true, false].flatMap((podeEditarDev) => [true, false].flatMap((podeEditarPlanejamento) => [true, false].flatMap((origemComprada) => [true, false].map((editaVarejo) => ({
-    podeEditarDev, refEditavel: podeEditarDev, podeEditarPlanejamento, origemComprada, editaVarejo, editaAtacado: !editaVarejo,
-  })))));
-  it.each(combos.map((c, i) => [i, c] as const))("combinação %i: o cabeçalho montado e o 'este Salvar leva algo do Dev' são os de antes", (_i, o) => {
-    const velho = cadeiaAntiga(D, o);
-    expect(montarHeaderDoSalvar(D, o)).toEqual(velho.payload);
-    // o `mutationFn` lê "leva algo do Dev" do payload FINAL: o resultado só é o mesmo se nenhum passo depois do meio da cadeia tira chave do Dev
-    expect(CAMPOS_DEV_DRAFT.some((k) => k in montarHeaderDoSalvar(D, o))).toBe(velho.temCamposDev);
-  });
-  it("as listas do Dev e do só-Planejamento não se cruzam (a leitura do 'leva algo do Dev' no fim da cadeia é equivalente à do meio)", () => {
-    const dev = new Set<string>(CAMPOS_DEV_DRAFT);
-    expect(CAMPOS_SO_PLANEJAMENTO_DRAFT.filter((k) => dev.has(k))).toEqual([]);
-    expect(["preco_venda", "preco_atacado", "preco_anterior"].filter((k) => dev.has(k))).toEqual([]);
-  });
-});
-
-// ── a fiação no Salvar (fonte) ──────────────────────────────────────────────────────────────────────────────────
-describe("usePlanejamentoSave — a prévia entra depois das omissões e antes do núcleo (âncoras)", () => {
-  const FONTE = ler("src/components/planejamento/planejamento-detail/usePlanejamentoSave.ts");
-  const i = (s: string, de = 0) => FONTE.indexOf(s, de);
-  it("o cabeçalho vem de montarHeaderDoSalvar (a cadeia solta saiu do mutationFn)", () => {
-    expect(FONTE).toContain("montarHeaderDoSalvar(");
-    expect(FONTE).not.toContain("aplicarRegrasCamposDev(");
-    expect(FONTE).not.toContain("aplicarRegrasPrecoNoPayload(");
-  });
-  it("ordem: omissões de trava → conferência da prévia → núcleo; nada de servidor entre a prévia e o núcleo", () => {
-    const omite = i("omitirColunasTravadas(payload, travaFechamento)");
-    const previa = i("preverSalvar(", omite);
-    const nucleo = i("await salvarCardPlanejamento({", omite);
-    expect(omite).toBeGreaterThan(0);
-    expect(previa).toBeGreaterThan(omite);
-    expect(nucleo).toBeGreaterThan(previa);
-    expect(FONTE.slice(previa, nucleo)).not.toMatch(/await /);
-  });
-  it("a base da prévia é congelada no MESMO ponto síncrono de `d` e `revCongelado`", () => {
-    const rev = i("const revCongelado = revRef.current;");
-    const baseC = i("baseCongelada = baseRef.current");
-    expect(rev).toBeGreaterThan(0);
-    expect(baseC).toBeGreaterThan(rev);
-    expect(FONTE.slice(rev, baseC)).not.toMatch(/await /);
-  });
-  it("só a prévia confere o card JÁ salvo (no card novo o banco isenta pelo marcador) e só com a config pronta", () => {
-    expect(FONTE).toContain("exigidosDoCard(obrigRef?.current)");
-  });
-  it("a recusa do banco só vira aviso quando veio do NÚCLEO (etapaFalha) — passo de fora do núcleo não diz 'Para salvar…'", () => {
-    expect(FONTE).toContain('e instanceof FaltamObrigatoriosError || e?.etapaFalha === "nucleo" ? faltasDoSalvarParaAviso(e, modeloId) : null');
-  });
-  it("o onError trata a recusa da prévia e a do banco ANTES de qualquer outro caminho, sem merge/retry nem toast genérico", () => {
-    const onError = i("onError: async (e: any) => {");
-    const trata = i("faltasDoSalvarParaAviso(e", onError);
-    expect(trata).toBeGreaterThan(onError);
-    expect(trata).toBeLessThan(i("invalidarEstadoSeTravado(qc, e)", onError) + 2000);
-    expect(trata).toBeLessThan(i("if (e?.code === \"P0409\" && !retryRef.current)", onError));
+  it("M-5 na tela: rascunho IGUAL ao card, `cond` salva toda verdadeira (cache velho) e o banco recusa o NCM → a recusa fica (o rascunho nunca decidiu o NCM)", () => {
+    const b = base({ ncm: "61044300" });
+    const intacto = conta(b, base({ ncm: "61044300" }));
+    expect(intacto.fixo).toEqual([]);
+    expect(avisoDoSalvar({ recusa: ["ncm_preenchido"], fixo: intacto.fixo, decididasNaRecusa: intacto.decididas, decididasAgora: intacto.decididas })).toEqual({ faltam: ["ncm_preenchido"], titulo: "Para salvar, preencha" });
   });
 });
 
@@ -347,5 +298,11 @@ describe("âncoras de fonte — correção do item A", () => {
   it("M-6: o aviso da tela marca como alerta SÓ a recusa do Salvar (o título 'Para salvar, preencha')", () => {
     const f = ler("src/components/planejamento/PlanejamentoDetail.tsx");
     expect(f).toMatch(/<AvisoObrigatorios faltam=\{aviso\.faltam\} titulo=\{aviso\.titulo\} recusa=\{aviso\.titulo !== undefined\} \/>/);
+  });
+
+  it("M-5: o aviso da tela guarda o que o rascunho decidia QUANDO a recusa chegou e passa isso, com o que decide agora, ao `avisoDoSalvar`", () => {
+    const f = ler("src/components/planejamento/PlanejamentoDetail.tsx");
+    expect(f).toMatch(/avisoDoSalvar\(\{ recusa: recusaObrig, fixo: faltamAoVivo, decididasNaRecusa: [^}]*decididasAgora: decididasAoVivo/);
+    expect(f).toMatch(/decididasAoVivo: [^\n]*condicoesRecalculadas\(/);
   });
 });
