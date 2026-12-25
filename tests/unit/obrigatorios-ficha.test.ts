@@ -164,6 +164,46 @@ describe("prévia do Salvar — os blocos do BOM, da equipe e da M.O.", () => {
     expect(preverSalvar(junto)).toEqual(["preco_venda_preenchido"]);
   });
 
+  // Task 9B: o preço do comprado vai no `_preco` de `salvar_card_comprado_com_preco` (gravado ANTES de o núcleo julgar): o canal que vai no `_preco` conta como CUMPRIDO e não vira "mudança de dado".
+  it("comprado_preco_no_salvar_passa (9B): Preço exigido vazio + digitar o preço + mudar outra coisa = PASSA quando o preço vai no _preco (antes do 9B era recusado)", () => {
+    const b = base({ origem: "revenda" });
+    const d = base({ origem: "revenda", preco_venda: 99, nome: "Outro" });
+    const comum = { b, d, header: { preco_venda: 99, nome: "Outro" }, comprado: true, exigidos: ["preco_venda_preenchido"], condSalva: { preco_venda_preenchido: false } };
+    expect(preverSalvar(entrada(comum))).toEqual(["preco_venda_preenchido"]); // sem o _preco: segue recusando (o caso do teste acima)
+    const com = entrada({ ...comum, precoNoSalvar: { venda: true, atacado: false } });
+    expect(preverSalvar(com)).toEqual([]);
+    expect(condicoesDepois(com).preco_venda_preenchido).toBe(true);
+    expect(unidadesDoSalvar(com), "o preço NÃO vira mudança de dado: o núcleo fotografa o 'antes' depois do preço").toEqual(["col:nome"]);
+    expect(faltamNoRascunho(com)).toEqual([]);
+  });
+
+  it("comprado_preco_no_salvar_canal_a_canal: o varejo no _preco não cumpre o atacado exigido (e vice-versa); os dois exigidos com os dois canais passam", () => {
+    const b = base({ origem: "importado" });
+    const d = base({ origem: "importado", nome: "Outro" });
+    const exigidos = ["preco_venda_preenchido", "preco_atacado_preenchido"];
+    const condSalva = { preco_venda_preenchido: false, preco_atacado_preenchido: false };
+    const comum = { b, d, header: { nome: "Outro" }, comprado: true, exigidos, condSalva };
+    expect(preverSalvar(entrada({ ...comum, precoNoSalvar: { venda: true, atacado: false } }))).toEqual(["preco_atacado_preenchido"]);
+    expect(preverSalvar(entrada({ ...comum, precoNoSalvar: { venda: false, atacado: true } }))).toEqual(["preco_venda_preenchido"]);
+    expect(preverSalvar(entrada({ ...comum, precoNoSalvar: { venda: true, atacado: true } }))).toEqual([]);
+  });
+
+  it("precoNoSalvar só vale no card COMPRADO: no manufaturado é ignorado (o preço do cabeçalho é quem cumpre)", () => {
+    const b = base();
+    const e = entrada({ b, d: base({ nome: "Outro" }), header: { nome: "Outro" }, comprado: false, exigidos: ["preco_venda_preenchido"], condSalva: { preco_venda_preenchido: false }, precoNoSalvar: { venda: true, atacado: true } });
+    expect(preverSalvar(e)).toEqual(["preco_venda_preenchido"]);
+  });
+
+  it("entradaDoSalvar repassa os canais do _preco só no comprado", () => {
+    const comum = {
+      exigidos: [], condSalva: {}, header: {}, base: {}, bom: { gravar: false, snapshot: "{}", snapshotBase: "{}", estado: { blocks: [], aviamentos: [], grades: [], etiquetas: [] } as any },
+      colaboradores: { enviados: null, base: [] }, mo: { enviadas: [], grava: false }, gradeComprado: null,
+    };
+    expect(entradaDoSalvar({ ...comum, comprado: true, precoNoSalvar: { venda: true, atacado: false } }).precoNoSalvar).toEqual({ venda: true, atacado: false });
+    expect(entradaDoSalvar({ ...comum, comprado: false, precoNoSalvar: { venda: true, atacado: false } }).precoNoSalvar).toBeUndefined();
+    expect(entradaDoSalvar({ ...comum, comprado: true }).precoNoSalvar).toBeUndefined();
+  });
+
   it("no manufaturado o preço do cabeçalho conta (e cumpre 'Preço para venda')", () => {
     const b = base();
     const e = entrada({ b, d: base({ preco_venda: 120 }), exigidos: ["preco_venda_preenchido", "ncm_preenchido"], condSalva: { preco_venda_preenchido: false, ncm_preenchido: false } });

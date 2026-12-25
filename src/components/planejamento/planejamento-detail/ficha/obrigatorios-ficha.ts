@@ -39,6 +39,12 @@ export type EntradaPrevisao = {
   /** Card comprado (revenda/importado): o preço é derivado no servidor — o cabeçalho nunca o grava. */
   comprado: boolean;
   /**
+   * Deploy E, Task 9B: o Salvar do card comprado leva o preço no `_preco` de `salvar_card_comprado_com_preco` (preço e card na MESMA transação, o preço gravado ANTES de o núcleo julgar). Cada canal que
+   * vai no `_preco` (varejo = `preco_venda`, atacado = `preco_atacado`) conta como CUMPRIDO — o valor final é derivado no servidor (markup, fixo), o cliente não o calcula; na dúvida a prévia deixa passar.
+   * NÃO vira unidade mudada: o núcleo fotografa o "antes" depois do preço, então um Salvar só de preço continua passando. Sem isto (ausente/false) o preço do cabeçalho do comprado nunca cumpre nada.
+   */
+  precoNoSalvar?: { venda: boolean; atacado: boolean };
+  /**
    * O BOM grava neste Salvar e NÃO dá para saber quais blocos mudaram (sem referência, ou referência ilegível): as condições das tabelas ficariam com o valor SALVO e a prévia poderia recusar o que o banco
    * aceita (ex.: o 1º aviamento + outra mudança). Com `incerto` a prévia NÃO decide: `preverSalvar` devolve `[]` e o banco julga.
    */
@@ -174,6 +180,9 @@ function calcularCondicoes(e: EntradaPrevisao): { depois: Record<string, boolean
     if (INDET_SO_COMPRADO.has(c) && !e.comprado) continue;
     if (tocada(c)) depois[c] = true;
   }
+  // Preço do comprado que vai no `_preco` (gravado antes do núcleo julgar): o canal conta como cumprido, sem ser "mudança de dado" (ver `precoNoSalvar`).
+  if (e.comprado && e.precoNoSalvar?.venda) depois.preco_venda_preenchido = true;
+  if (e.comprado && e.precoNoSalvar?.atacado) depois.preco_atacado_preenchido = true;
   return { depois, recalculadas };
 }
 
@@ -392,6 +401,8 @@ export function entradaDoSalvar(i: {
   mo: { enviadas: readonly { valor?: number | null }[]; grava: boolean };
   gradeComprado: { grava: boolean; total: number } | null;
   comprado: boolean;
+  /** Os canais de preço que vão no `_preco` deste Salvar (só o card comprado; ver `EntradaPrevisao.precoNoSalvar`). */
+  precoNoSalvar?: { venda: boolean; atacado: boolean } | null;
 }): EntradaPrevisao {
   const cmp = i.bom.gravar && !i.comprado ? compararBom(i.bom.snapshot, i.bom.snapshotBase) : null;
   const mud = cmp?.mudados ?? { tecidos: false, aviamentos: false, insumos: false, grade: false };
@@ -408,6 +419,7 @@ export function entradaDoSalvar(i: {
     },
     rascunho: contagensDoRascunho({ estado: i.bom.estado, colaboradores: i.colaboradores.enviados, moLinhas: i.mo.enviadas, gradeCompradoTotal: i.comprado ? (i.gradeComprado?.total ?? 0) : null }),
     comprado: i.comprado,
+    ...(i.comprado && i.precoNoSalvar ? { precoNoSalvar: i.precoNoSalvar } : {}),
     incerto: cmp !== null && !cmp.comparavel,
   };
 }
