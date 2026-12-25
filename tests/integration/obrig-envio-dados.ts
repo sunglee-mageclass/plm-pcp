@@ -12,3 +12,17 @@ export const OBRIG_998000_MD5 = {
   conferir: { sig: "public._obrig_conferir_campos_envio(uuid,uuid,text,text)", depois: "b60af0b232715aa1d6533d66b3683b9b" },
   botao: { sig: "public.enviar_explosao_pcp(uuid,jsonb,jsonb,jsonb,integer)", depois: "5bca70bb3ba90c97f5fea5c616e4374d" },
 } as const;
+
+// Campos obrigatórios em 2 níveis (Deploy E), Task 6C — migration 20261231998700_obrig_envio_reprovado: card em Reprovado não vai ao PCP (`salvar_explosao`, `baixar_estoque_tecido_corte`) e o restaurar do retrato do kanban
+// respeita o teto dos obrigatórios (`kanban_restaurar`). Os md5 vêm do cabeçalho ACCEPTED-MD5 do arquivo; o teste "registro" de obrig-envio-reprovado.test.ts os confere contra o cabeçalho E contra o texto vivo.
+// O ANTES de `salvar`/`baixar` é o DEPOIS da 998000 (acima); o de `restaurar` é o DEPOIS da B3 (20261103147000, bk-3-dados.ts). Arquivo SÓ de dados (sem vitest).
+export const OBRIG_998700_MD5 = {
+  salvar: { sig: OBRIG_998000_MD5.salvar.sig, antes: OBRIG_998000_MD5.salvar.depois, depois: "e88bbaacbe0f36571dcbb9ab826dfe97" },
+  baixar: { sig: OBRIG_998000_MD5.baixar.sig, antes: OBRIG_998000_MD5.baixar.depois, depois: "c30f6bd022e767ae34b686b765a41b59" },
+  restaurar: { sig: "public.kanban_restaurar(uuid)", antes: "9e4bcc887057838849a2eb72fc173df1", depois: "5aa17dced10006638f335bcf73c27c02" },
+} as const;
+
+/** Sucessoras de OUTRA frente (cadeia `md5BkSucessor`, bk-helpers): o ANTES de `kanban_restaurar` é o DEPOIS da B3; o pino antigo aceita o texto novo e a volta tira a 998700 antes. */
+export const OBRIG_998700_SUCESSORAS_BK: ReadonlyArray<{ sig: string; antes: string; depois: string }> = [
+  { sig: OBRIG_998700_MD5.restaurar.sig, antes: OBRIG_998700_MD5.restaurar.antes, depois: OBRIG_998700_MD5.restaurar.depois },
+];
