@@ -220,6 +220,8 @@ describe("realtime-invalidation-map: comportamento do predicate", () => {
     expect(matchesTable("modelos", ["modelos-desenvolvimento"])).toBe(true);
     expect(matchesTable("modelos", ["plan-custo-unit", ["a", "b"]])).toBe(true);
     expect(matchesTable("modelos", ["dir-list"])).toBe(true);
+    // [Deploy E, Task 10B, A1] as condições do arraste do quadro do Desenvolvimento (a faixa "Para sair desta etapa, preencha: …") refazem quando `modelos` muda noutra aba
+    expect(matchesTable("modelos", ["desenv-condicoes", ["m1", "m2"]])).toBe(true);
     // P-146/P-155 B: a versão anterior (Sheet + Integração) — repreçar/renomear a anterior noutra aba atualiza o automático
     expect(matchesTable("modelos", ["versao-anterior", "tenant-1", "m1", "m2"])).toBe(true);
     expect(matchesTable("modelos", ["versao-anterior"])).toBe(true);

@@ -246,6 +246,9 @@ export const BUSINESS_KEY_TOKENS: Record<BusinessTable, readonly string[]> = {
     "produtos-acabados", "pa-kanban-cond", "produtos-importados", "pi-kanban-cond",
     // [F4a T6] idem p/ o Plan. Tecido: condições em lote do selo/Mover (`["plan-tecido-kanban-cond", coleção, ids]`).
     "plan-tecido-kanban-cond",
+    // [Deploy E, Task 10B, A1] idem p/ o quadro do Desenvolvimento: as condições do arraste (`["desenv-condicoes", ids]`) decidem a faixa "Para sair desta etapa, preencha: …",
+    // o selo e o "Mover para…": outra pessoa preencher um campo obrigatório e salvar (mexe em `modelos`) atualiza o quadro ao vivo, não só no foco. O solte ainda confere o card FRESCO.
+    "desenv-condicoes",
     // Mural em Estilo & Engenharia (Parte 1): o quadro lê `modelos` (cards) — `["mural-dados", loja, ids, textos]`; salvar/mover um card em outra aba atualiza o quadro ao vivo.
     "mural-dados",
   ],
