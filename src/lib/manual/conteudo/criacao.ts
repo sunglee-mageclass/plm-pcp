@@ -427,6 +427,75 @@ const PLANEJAMENTO: SecaoConteudoManual[] = [
     ],
   },
   {
+    id: "campos-obrigatorios",
+    titulo: "Campos obrigatórios (o que a loja exige para o card andar)",
+    intro: [
+      p("A loja pode exigir que certos campos do card estejam preenchidos a partir de uma coluna do quadro. Isso é diferente dos requisitos de entrada das fases (que dizem o que falta para ENTRAR numa coluna) e dos obrigatórios da Integração (outra lista, em outra tela). Cada um tem a sua configuração e eles não se misturam."),
+      p("Duas escolhas, feitas por pessoas diferentes. Quem administra o sistema (super admin) escolhe QUAIS campos a loja pode exigir, em Config da Loja, no bloco “Campos que a loja pode exigir”. Quem acessa a Config da Loja escolhe, no card “Campos obrigatórios”, a coluna a partir da qual cada um desses campos passa a ser exigido (o seletor “A partir de”), numa lista para os produtos próprios e noutra para os comprados, e também liga ou desliga a exigência no envio ao PCP. Se um campo sai da lista de quem administra o sistema, a exigência dele some, mas a coluna escolhida fica guardada. Se duas pessoas salvam a lista ao mesmo tempo, vale a de quem salvou por último, e a lista só atualiza na tela quando você reabre a Config da Loja."),
+    ],
+    campos: [
+      { campo: "obrig_salvar", rotulo: "O que acontece ao salvar", ajuda: [
+        p("O card entra na coluna normalmente, mesmo com o campo vazio. Dali em diante o Salvar só funciona se você preencher o que falta: salvar mudando um campo que não é obrigatório é recusado enquanto houver obrigatório vazio."),
+        p("Mexer só em campos obrigatórios sempre salva, mesmo que outros obrigatórios continuem vazios. Isso vale também para corrigir um campo obrigatório que já tinha valor. Não salva: esvaziar um campo obrigatório, preencher só uma das três Dimensões e mexer em qualquer campo que não seja obrigatório."),
+        p("Antes de salvar, a tela mostra o aviso “Campos obrigatórios nesta etapa: …” logo acima dos botões. O botão Salvar continua no lugar, porque preencher só o obrigatório tem de poder salvar. Se o Salvar for recusado, o aviso fica com a lista do que falta e o que você digitou não se perde."),
+        p("Cada pessoa salva só os campos em que mexeu: duas pessoas preenchendo campos obrigatórios diferentes ao mesmo tempo não se travam. Quem não tem permissão para editar o campo que falta também não salva outras mudanças até alguém do setor certo preencher. Não há exceção por pessoa nem por papel."),
+      ] },
+      { campo: "obrig_avancar", rotulo: "O card não avança de coluna com obrigatório vazio", ajuda: [
+        p("O campo exigido a partir de uma coluna também impede o card de SAIR dela, e de passar por cima dela, enquanto estiver vazio. Vale ao arrastar, ao escolher em “Mover para…” e no kanban automático. Você não configura isso à parte. Em “Mover para…”, a coluna fica desligada, com “Preencha antes: …” e o nome do campo."),
+        { tipo: "lista", itens: [
+          "Voltar o card para uma coluna anterior e mandá-lo para Reprovado são sempre livres.",
+          "Um card que já estava adiante da coluna exigida não é puxado para trás: ele só deixa de avançar, e a próxima edição cai na regra do Salvar.",
+          "Com o kanban automático ligado e o campo exigido a partir de uma coluna manual (sem requisito), o card que anda sozinho para na última coluna automática antes dela e volta a andar sozinho quando o campo é preenchido. Quem quiser pode arrastá-lo até a coluna manual; dali ele só sai com o campo preenchido.",
+          "Um card preso à mão na coluna exigida não é solto enquanto faltar o campo, e a tela diz qual campo falta.",
+          "Quando um arraste é bloqueado, a tela confere de novo com o card como ele está agora. Se essa leitura falhar, quem decide é o servidor. O quadro do Desenvolvimento se atualiza ao vivo.",
+          "Ao restaurar o kanban automático (desligar a chave), cada card volta até a coluna que tinha, mas nunca além da coluna em que um obrigatório vazio o segura. A prévia mostra “fica em <coluna> — falta: <campos>”.",
+        ] },
+      ] },
+      { campo: "obrig_recusas", rotulo: "O que também pode ser recusado (e os avisos)", ajuda: [
+        p("Alguns gestos fazem o card ganhar posição no quadro e por isso são conferidos: tirar o card de Reprovado, ligar de novo a Ordem de Criação e trocar a origem (interno ↔ comprado). Se o card está além da coluna exigida com o campo vazio, o gesto é recusado e a mensagem diz qual campo falta. Dentro da coluna exigida, ou antes dela, nada é recusado."),
+        p("A conferência é do que o Salvar deixa pronto no fim. Sair do Reprovado e preencher o campo no mesmo Salvar passa. Sair do Reprovado e esvaziar uma seção exigida no mesmo Salvar é recusado."),
+        p("Atenção ao card Lançado: voltá-lo ao kanban (desfazer o lançamento pelo CQ, pelo Corte ou em Lançar) NÃO é recusado, mesmo que o card esteja além da coluna exigida com o campo vazio. Ele volta como está e, dali em diante, só salva e só anda para a frente depois de você preencher o campo. Enquanto o card está Lançado, mudar a coluna dele além da coluna exigida com o campo vazio é recusado, como em qualquer card."),
+        p("Aviso: voltar o card para uma coluna anterior, mandá-lo para Reprovado ou cancelar a Ordem de Criação tira a exigência enquanto o card estiver lá. Dá para editar e avançar de novo até a coluna exigida. A Auditoria mostra quem moveu e quem editou."),
+        p("Aviso: um card parado pelo campo obrigatório só ganha a REF automática, e só fica integrável, quando chegar à coluna."),
+      ] },
+      { campo: "obrig_onde", rotulo: "Onde vale e onde não vale", ajuda: [
+        p("Vale nas telas que editam os dados do produto: o Sheet do Planejamento e do Desenvolvimento, o Produto Acabado, o Produto Importado, a mão de obra dos cartões do produto, o Editar em massa e a Lista tipo Excel."),
+        { tipo: "lista", itens: [
+          "Editar em massa e Definir em massa: tudo ou nada, até 300 cards por vez. Se algum card ficaria travado, nada é gravado e a prévia mostra quais cards e quais campos bloqueiam.",
+          "Lista tipo Excel: só salva com tudo preenchido, inclusive a grade do produto comprado editada ali. Nela não vale a exceção de salvar só o obrigatório.",
+          "Importar dados em um item que já existe: a conferência é por linha. A planilha tem de trazer todos os obrigatórios que faltam; a linha recusada aparece no relatório e as outras gravam. Criar um item novo não trava.",
+          "Salvar da Integração: vale também para apagar NCM, título ou descrição que sejam obrigatórios. Com vários produtos de uma vez, um produto bloqueado segura todos.",
+        ] },
+        p("NÃO trava: o Salvar da Explosão sem enviar, o PCP, o CQ, Lançar e desfazer o lançamento, o preço de venda na lista do Planejamento, o Exportar dados, o OTB e o Produto relacionado (conjunto)."),
+      ] },
+      { campo: "obrig_envio", rotulo: "Envio à Explosão e ao PCP", ajuda: [
+        p("Com o interruptor de envio ligado no card “Campos obrigatórios” (ele vem ligado), “Enviar à Explosão” e, na Explosão, “Enviar para PCP” e “Reenviar para PCP” exigem os obrigatórios que o card já alcançou, e a tela mostra a lista do que falta. O botão Salvar da Explosão NÃO confere, nem quando refaz a baixa de um produto que já foi enviado: só os botões de enviar conferem. Um card em Reprovado não vai ao PCP."),
+        p("Com o interruptor desligado, o envio deixa de conferir os obrigatórios. Mesmo assim ele continua impedido quando a coluna exigida vem antes da coluna do envio, porque nesse caso o card ainda não chegou lá."),
+      ] },
+      { campo: "obrig_produtos", rotulo: "Produto Acabado, Produto Importado e card comprado", ajuda: [
+        p("O Salvar de cada produto confere o card como ele está agora. O aviso mostra o produto e os campos que faltam, acima dos botões, e os outros produtos do lote seguem salvando. Na mão de obra dos cartões, o aviso diz “preencha no card do produto”."),
+        p("No Produto Acabado, o preço e o produto salvam numa gravação só: se algo falta, aparece “Nada foi salvo” e nada fica gravado. Um canal de preço fechado, com preço alterado, recusa o Salvar inteiro. Se você esvaziar um preço exigido, a tela não barra: quem decide é o servidor."),
+        p("No card comprado (Produto Acabado ou Importado vindo do Sheet), o Salvar grava o preço e o card juntos. Se o card ainda não tem cadastro do produto e o Preço é obrigatório, salve o preço primeiro."),
+        p("Coleção, Subcoleção e Lançamento (e, no Importado, a Categoria e as Subcategorias) se preenchem pelo Sheet do card. Mexer neles pela tela do produto, com obrigatório vazio, não salva."),
+      ] },
+      { campo: "obrig_corvo_isentas", rotulo: "O corvo e os campos que nunca são julgados", ajuda: [
+        p("O corvo mostra “Preencher: <campo>” para cada obrigatório que falta, e leva você até o campo. Veja a seção “O corvo”."),
+        p("Só aparecem para escolher os campos do produto. Não entram: ações com botão (fechar, lacrar, enviar a Ordem, lançar), aprovações de outra pessoa, a REF e os SKUs gerados pelo sistema. Outros campos são digitados mas nunca julgados: REF digitada à mão, markup, custo simulado, status do Planejamento, modelo base, motivo do cancelamento, Lacrado e proporções."),
+      ] },
+      { campo: "obrig_recusou", rotulo: "O que fazer quando o Salvar recusar", ajuda: [
+        { tipo: "lista", itens: [
+          "Leia o aviso: ele diz o produto e o campo que falta. Preencha esse campo (ou só os obrigatórios) e salve de novo.",
+          "Campo exigido travado pela Integração: destrave na Integração (quem administra o sistema desfaz a integração).",
+          "Mão de obra com custo fechado: reabra o custo.",
+          "Grade de um card Lacrado: reabra o Lacrado.",
+          "Fornecedor do produto interno: preencha no cadastro do Tecido.",
+          "Subcategoria 2 em categoria que não usa: veja o aviso da própria Config da Loja.",
+          "Se a regra atrapalha a loja inteira, quem administra o sistema pode tirar campos da lista dela, e a exigência some na hora.",
+        ] },
+      ] },
+    ],
+  },
+  {
     id: "anexos",
     titulo: "Anexos e Shooting",
     intro: [p("Os arquivos do produto: croqui, desenho técnico, foto do modelo e ficha de medida. Alguns podem ser requisitos de fase, conforme a loja configurar. Aqui também ficam a foto por cor (vitrine do Armário) e o shooting por cor: marcar a foto feita e a data de shooting de cada cor.")],
