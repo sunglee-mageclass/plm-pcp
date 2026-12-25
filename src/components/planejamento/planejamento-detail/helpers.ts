@@ -298,6 +298,40 @@ export function aplicarRegrasCamposDev(
 }
 
 /**
+ * O CABEÇALHO (`modelos`) que o Salvar do Sheet manda, antes das omissões por trava (Integração/fechamento) e antes das colunas derivadas do BOM (`aplicarColunasFicha`):
+ * a cadeia de regras do rascunho — campos do Dev, 7 campos novos, preço por canal, Preço anterior, campos só do Planejamento. PURA. Mora aqui (e não dentro do `mutationFn`)
+ * para o Salvar e a PRÉVIA dos campos obrigatórios (`obrigatorios-ficha.ts`) montarem o MESMO cabeçalho (Deploy E, Task 9).
+ */
+export function montarHeaderDoSalvar(
+  d: Draft,
+  o: {
+    podeEditarDev: boolean; refEditavel: boolean; podeEditarPlanejamento: boolean; origemComprada: boolean;
+    /** varejo = `criacao_planejamento:preco_venda`; atacado = chave própria (independentes). */
+    editaVarejo: boolean; editaAtacado: boolean;
+  },
+): Record<string, unknown> {
+  const payload: Record<string, unknown> = aplicarRegrasCamposDev({
+    ...d,
+    croqui_url: d.croqui_url || null,
+    desenho_tecnico_url: d.desenho_tecnico_url || null,
+    data_lancamento: d.data_lancamento || null,
+    data_lancamento_real: d.data_lancamento_real || null,
+    observacoes_mao_obra: d.observacoes_mao_obra || null,
+    custo_simulado: limparCustoSim(d.custo_simulado),
+    // Campo NOVO (F3.1): vazio/só-espaço vira NULL.
+    descricao_produto: textoOuNull(d.descricao_produto),
+  }, d, { podeEditarDev: o.podeEditarDev, refEditavel: o.refEditavel });
+  Object.assign(payload, camposNovosParaPayload(d));
+  aplicarRegrasPrecoNoPayload(payload, d, { origemComprada: o.origemComprada, editaVarejo: o.editaVarejo, editaAtacado: o.editaAtacado });
+  aplicarPrecoAnterior(payload, d, o.editaVarejo);
+  if (!o.podeEditarPlanejamento) {
+    const semPlanejamento = aplicarRegrasCamposPlanejamento(payload, { podeEditarPlanejamento: o.podeEditarPlanejamento });
+    for (const k of Object.keys(payload)) if (!(k in semPlanejamento)) delete payload[k];
+  }
+  return payload;
+}
+
+/**
  * Duplicar (decisão F3 #9): a nova versão herda o de HOJE — Planejamento + tecidos (só o artigo) + Obs. Gerais —
  * e o resto do Desenvolvimento nasce vazio. Tira REF (a nova versão gera a própria), versão e base (o chamador
  * recalcula) e os campos do Dev. A Descrição do produto VAI (é do Planejamento).

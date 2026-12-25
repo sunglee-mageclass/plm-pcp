@@ -1,0 +1,235 @@
+/**
+ * CAMPOS OBRIGATÓRIOS EM 2 NÍVEIS (Deploy E, item a, Task 9) — a PRÉVIA do Salvar do Sheet e as faltas dos envios (Explosão/PCP). PURO: zero React, zero Supabase.
+ *
+ * ⚠️ É uma PRÉVIA, não a regra: quem decide é SEMPRE o banco (`_obrig_antes`/`_obrig_depois`, migrations 995000+). A prévia só poupa a ida ao servidor e o rascunho
+ * continua intacto. Por isso ela NUNCA pode ser mais apertada que o banco (recusar o que o banco aceitaria fere a regra global das prévias): na dúvida, deixa passar.
+ *  • "Mesma conta do banco" (texto vivo de `_avaliar_condicoes_kanban_core`, relido na Task 9): modelista/piloteiro contam a linha da equipe pelo TIPO, mesmo sem colaborador;
+ *    `tecido_com_variante` só conta linha de `tipo = 'tecido'` com variante; `aviamento_definido` exige `aviamento_id`; `grade_preenchida` = soma de `grade_total` > 0;
+ *    `servico_mo_preenchido` = ao menos uma linha de M.O. com valor > 0; `insumo_definido` = ao menos uma linha de insumo (com o insumo escolhido).
+ *  • Condição que o cliente NÃO sabe calcular (`COND_INDETERMINADAS`): se uma unidade dela mudou neste Salvar, vale como CUMPRIDA (otimista) e o banco decide.
+ *  • Decisão por unidade: a condição só é recalculada pelo rascunho quando uma unidade dela MUDOU neste Salvar; senão vale o valor salvo (`condSalva`).
+ *
+ * Fonte das regras: `src/lib/obrigatorios/` (catálogo, régua, veredito). Testes: tests/unit/obrigatorios-ficha.test.ts e envio-explosao-obrigatorios.test.ts.
+ */
+import type { EstadoBom } from "./ficha-calc";
+import type { Draft } from "@/components/planejamento/modelo-shared";
+import { normalizarDraftSalvo } from "@/components/planejamento/planejamento-detail/helpers";
+import { normalizarColaboradores, type LinhaColaborador } from "@/lib/equipe/colaboradores";
+import { OBRIG_ROTULO, OBRIG_UNIDADES, condicoesDaUnidade } from "@/lib/obrigatorios/catalogo";
+import { faltasDoEnvio, veredito, type ObrigConfig } from "@/lib/obrigatorios/regra";
+
+export type EntradaPrevisao = {
+  /** `exigidosNaPosicao` com `posicaoParaObrig` do card SALVO (nos botões de envio: `posicaoEnvioParaObrig`). */
+  exigidos: string[];
+  /** `avaliar_condicoes_kanban` do card (o estado SALVO). */
+  condSalva: Record<string, boolean>;
+  /** O cabeçalho que o Salvar vai mandar (ou, na prévia ao vivo do aviso, o rascunho). */
+  header: Record<string, unknown>;
+  /** O cabeçalho carregado do servidor (a base do merge). */
+  base: Record<string, unknown>;
+  /** O que este Salvar REGRAVA E mudou (um bloco regravado igual ao do servidor não conta como mudança). */
+  blocos: { tecidos?: boolean; aviamentos?: boolean; insumos?: boolean; grade?: boolean; colaboradores?: boolean; mo?: boolean };
+  /** Contagens do rascunho (o que o banco enxergaria depois da gravação). */
+  rascunho: { aviamentos: number; insumos: number; tecidosComCor: number; gradeTotal: number; modelistas: number; piloteiros: number; moComValor: number };
+  /** Card comprado (revenda/importado): o preço é derivado no servidor — o cabeçalho nunca o grava. */
+  comprado: boolean;
+};
+
+/** As condições que o cliente NÃO sabe calcular: o banco as deriva (fornecedor do Tecido 1, grade × cores do Tecido 1, tecidos planejados) ou, no card comprado, as grava por outro passo (preço). */
+export const COND_INDETERMINADAS: readonly string[] = [
+  "fornecedor_definido", "grade_todas_variantes", "tecido_planejado", "preco_venda_preenchido", "preco_atacado_preenchido",
+];
+const INDET_SO_COMPRADO: ReadonlySet<string> = new Set(["preco_venda_preenchido", "preco_atacado_preenchido"]);
+const PRECO_DERIVADO_NO_COMPRADO: ReadonlySet<string> = new Set(["preco_venda", "preco_atacado"]);
+
+// ── a comparação "por diferença normalizada" ─────────────────────────────────────────────────────────────────────────────────────────
+/** Valor canônico para comparar: null/undefined/''/só-espaço/lista vazia/objeto vazio = null; texto aparado; objeto com as chaves em ordem. */
+function canon(v: unknown): unknown {
+  if (v === undefined || v === null) return null;
+  if (typeof v === "string") {
+    const t = v.trim();
+    return t === "" ? null : t;
+  }
+  if (Array.isArray(v)) return v.length === 0 ? null : v.map(canon);
+  if (typeof v === "object") {
+    const o = v as Record<string, unknown>;
+    const ks = Object.keys(o).sort();
+    return ks.length === 0 ? null : Object.fromEntries(ks.map((k) => [k, canon(o[k])]));
+  }
+  return v;
+}
+const igual = (a: unknown, b: unknown): boolean => JSON.stringify(canon(a)) === JSON.stringify(canon(b));
+
+/**
+ * Do cabeçalho do Salvar, SÓ as chaves cujo valor (normalizado) difere do da base. A base passa pelas MESMAS regras do payload (`normalizarDraftSalvo`: texto aparado, medidas
+ * nas casas da coluna, `0`/vazio) — um valor legado que o Salvar só canoniza (NCM antigo, medida de 3 casas, `tecidos_planejados` em outro texto) não é "mudança".
+ */
+export function headerSoMudancas(header: Record<string, unknown>, base: Record<string, unknown>): Record<string, unknown> {
+  const cb = normalizarDraftSalvo((base ?? {}) as unknown as Draft, true) as unknown as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const k of Object.keys(header ?? {})) if (!igual(header[k], cb[k])) out[k] = header[k];
+  return out;
+}
+
+const TAB: Record<keyof EntradaPrevisao["blocos"], string> = {
+  tecidos: "tab:modelo_tecidos", aviamentos: "tab:modelo_aviamentos", insumos: "tab:modelo_etiquetas",
+  grade: "tab:modelo_grades", colaboradores: "tab:modelo_colaboradores", mo: "tab:modelo_servico_mo",
+};
+
+/** As unidades de dado que ESTE Salvar muda: `col:<coluna>` pelas chaves do cabeçalho que diferem da base (preço do card comprado fica de fora) + `tab:*` dos blocos. */
+export function unidadesDoSalvar(e: EntradaPrevisao): string[] {
+  const out = new Set<string>();
+  for (const k of Object.keys(headerSoMudancas(e.header, e.base))) {
+    if (e.comprado && PRECO_DERIVADO_NO_COMPRADO.has(k)) continue;
+    // O banco só fotografa as colunas que o catálogo conhece (`_obrig_retrato` lê `_obrig_unidades()`): uma chave do cabeçalho fora dele (campo do rascunho que não é coluna, ou
+    // coluna sem papel nos obrigatórios) NÃO é "mudança" para ele — contá-la aqui deixaria a prévia mais apertada que o banco.
+    if (Object.prototype.hasOwnProperty.call(OBRIG_UNIDADES, `col:${k}`)) out.add(`col:${k}`);
+  }
+  for (const b of Object.keys(TAB) as (keyof typeof TAB)[]) if (e.blocos[b]) out.add(TAB[b]);
+  return [...out];
+}
+
+// ── as condições decididas pelo rascunho (a mesma conta do banco) ────────────────────────────────────────────────────────────────────
+const txt = (v: unknown): boolean => typeof v === "string" && v.trim() !== "";
+const pos = (v: unknown): boolean => Number(v) > 0;
+const temId = (v: unknown): boolean => v !== null && v !== undefined && v !== "";
+const temItens = (v: unknown): boolean => Array.isArray(v) && v.length > 0;
+const naoVazioCru = (v: unknown): boolean => typeof v === "string" && v !== ""; // `coalesce(col,'') <> ''` (sem aparar)
+
+type Cabecalho = Record<string, unknown>;
+/** Condições de COLUNA de `modelos`: calculadas do cabeçalho que ficará gravado. */
+const DECIDE_COL: Record<string, (m: Cabecalho) => boolean> = {
+  categoria_definida: (m) => temId(m.categoria_principal_id),
+  subcategoria1_definida: (m) => temId(m.subcategoria1_id),
+  subcategoria2_definida: (m) => temId(m.subcategoria2_id),
+  estilista_definido: (m) => temId(m.estilista_id),
+  linha_definida: (m) => temId(m.linha_id),
+  colecao_preenchida: (m) => txt(m.colecao) || temId(m.colecao_id),
+  subcolecao_preenchida: (m) => txt(m.subcolecao),
+  lancamento_semana_preenchido: (m) => txt(m.semana),
+  mes_definido: (m) => temId(m.mes_id),
+  ano_definido: (m) => temId(m.ano_id),
+  ncm_preenchido: (m) => txt(m.ncm),
+  titulo_pagina_preenchido: (m) => txt(m.titulo_pagina),
+  keywords_preenchidas: (m) => txt(m.keywords),
+  descricao_produto_preenchida: (m) => txt(m.descricao_produto),
+  peso_preenchido: (m) => pos(m.peso_kg),
+  dimensoes_preenchidas: (m) => pos(m.comprimento_cm) && pos(m.largura_cm) && pos(m.altura_cm),
+  preco_venda_preenchido: (m) => pos(m.preco_venda),
+  preco_atacado_preenchido: (m) => pos(m.preco_atacado),
+  preco_anterior_preenchido: (m) => pos(m.preco_anterior),
+  data_lancamento_preenchida: (m) => temId(m.data_lancamento),
+  data_lancamento_real_preenchida: (m) => temId(m.data_lancamento_real),
+  molde_preenchido: (m) => txt(m.molde),
+  data_desenho_tecnico: (m) => temId(m.data_desenho_tecnico),
+  data_aprovacao: (m) => temId(m.data_aprovacao),
+  anexo_croqui: (m) => naoVazioCru(m.croqui_url),
+  desenho_tecnico_anexado: (m) => naoVazioCru(m.desenho_tecnico_url),
+  anexo_modelo: (m) => temItens(m.fotos_modelo),
+  fotos_referencia_anexadas: (m) => temItens(m.fotos_referencia),
+  ficha_medida_anexada: (m) => naoVazioCru(m.ficha_medida_url),
+};
+/** Condições de TABELA FILHA: a unidade `tab:*` que as decide e a conta pelas contagens do rascunho. */
+const DECIDE_TAB: Record<string, { tab: string; fn: (r: EntradaPrevisao["rascunho"]) => boolean }> = {
+  aviamento_definido: { tab: TAB.aviamentos, fn: (r) => r.aviamentos > 0 },
+  insumo_definido: { tab: TAB.insumos, fn: (r) => r.insumos > 0 },
+  tecido_com_variante: { tab: TAB.tecidos, fn: (r) => r.tecidosComCor > 0 },
+  grade_preenchida: { tab: TAB.grade, fn: (r) => r.gradeTotal > 0 },
+  modelista_definido: { tab: TAB.colaboradores, fn: (r) => r.modelistas > 0 },
+  piloteiro_definido: { tab: TAB.colaboradores, fn: (r) => r.piloteiros > 0 },
+  servico_mo_preenchido: { tab: TAB.mo, fn: (r) => r.moComValor > 0 },
+};
+
+/**
+ * As condições DEPOIS do Salvar: `condSalva` sobreposta (1) pelas que o rascunho decide, quando uma unidade delas mudou, e (2) pelas indeterminadas tocadas (cumpridas, otimista).
+ * Card comprado: o preço nunca vem do cabeçalho (derivado no servidor); as de preço são indeterminadas.
+ */
+export function condicoesDepois(e: EntradaPrevisao): Record<string, boolean> {
+  const un = unidadesDoSalvar(e);
+  const tocada = (c: string): boolean => un.some((u) => condicoesDaUnidade(u).includes(c));
+  const depois: Record<string, boolean> = { ...e.condSalva };
+  const merged: Cabecalho = { ...e.base, ...e.header };
+  for (const [c, fn] of Object.entries(DECIDE_COL)) {
+    if (e.comprado && INDET_SO_COMPRADO.has(c)) continue;
+    if (tocada(c)) depois[c] = fn(merged);
+  }
+  for (const [c, d] of Object.entries(DECIDE_TAB)) if (un.includes(d.tab)) depois[c] = d.fn(e.rascunho);
+  for (const c of COND_INDETERMINADAS) {
+    if (INDET_SO_COMPRADO.has(c) && !e.comprado) continue;
+    if (tocada(c)) depois[c] = true;
+  }
+  return depois;
+}
+
+/** A prévia do Salvar: os campos exigidos que ficariam vazios e RECUSAM a gravação (na ordem do catálogo). `[]` = pode salvar. */
+export function preverSalvar(e: EntradaPrevisao): string[] {
+  return veredito(e.exigidos, condicoesDepois(e), unidadesDoSalvar(e), true);
+}
+
+/** Os exigidos que o rascunho AINDA deixa vazios (o aviso fixo do Sheet), sem olhar o que este Salvar mudou: o que falta preencher para a etapa. */
+export function faltamNoRascunho(e: EntradaPrevisao): string[] {
+  const depois = condicoesDepois(e);
+  return e.exigidos.filter((k) => depois[k] !== true);
+}
+
+// ── o que o rascunho tem ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+/** As contagens do rascunho com a conta do banco. `estado` null (ficha não carregada) = zeros (e nenhum bloco muda). */
+export function contagensDoRascunho(i: {
+  estado: Pick<EstadoBom, "blocks" | "aviamentos" | "etiquetas" | "grades"> | null;
+  colaboradores: readonly LinhaColaborador[] | null | undefined;
+  moLinhas: readonly { valor?: number | null }[] | null | undefined;
+  /** Card comprado: a grade cor × tamanho vem do rascunho da grade do comprado, não do BOM. */
+  gradeCompradoTotal?: number | null;
+}): EntradaPrevisao["rascunho"] {
+  const e = i.estado;
+  const colab = normalizarColaboradores(i.colaboradores);
+  return {
+    aviamentos: (e?.aviamentos ?? []).filter((a) => !!a.aviamento_id).length,
+    insumos: (e?.etiquetas ?? []).filter((x) => !!x.etiqueta_id).length,
+    tecidosComCor: (e?.blocks ?? []).filter((b) => b.tipo === "tecido" && !!b.artigo_id && (b.variantes ?? []).some((v) => !!v)).length,
+    gradeTotal: i.gradeCompradoTotal ?? (e?.grades ?? []).reduce((s, g) => s + (Number(g.grade_total) || 0), 0),
+    modelistas: colab.filter((l) => l.tipo === "modelista").length,
+    piloteiros: colab.filter((l) => l.tipo === "piloteiro").length,
+    moComValor: (i.moLinhas ?? []).filter((l) => Number(l.valor ?? 0) > 0).length,
+  };
+}
+
+/** Quais blocos do BOM MUDARAM em relação à referência (os 2 snapshots de `snapshotBom`). Sem referência ou texto ilegível = nenhum (a prévia nunca aperta mais que o banco). */
+export function blocosDoBomMudados(atual: string | null | undefined, base: string | null | undefined): { tecidos: boolean; aviamentos: boolean; insumos: boolean; grade: boolean } {
+  const nenhum = { tecidos: false, aviamentos: false, insumos: false, grade: false };
+  if (!atual || !base) return nenhum;
+  try {
+    const a = JSON.parse(atual) as Record<string, unknown>;
+    const b = JSON.parse(base) as Record<string, unknown>;
+    const dif = (k: string) => JSON.stringify(a?.[k] ?? null) !== JSON.stringify(b?.[k] ?? null);
+    return { tecidos: dif("blocks"), aviamentos: dif("aviamentos"), insumos: dif("etiquetas"), grade: dif("grades") };
+  } catch {
+    return nenhum;
+  }
+}
+
+/** A equipe (estado completo) mudou em relação à base? Compara a lista normalizada, sem os ids (o servidor recria as linhas). */
+export function equipeMudou(atual: readonly LinhaColaborador[] | null | undefined, base: readonly LinhaColaborador[] | null | undefined): boolean {
+  const f = (l: readonly LinhaColaborador[] | null | undefined) => JSON.stringify(normalizarColaboradores(l).map(({ tipo, colaborador_id, data, ordem }) => [tipo, colaborador_id, data, ordem]));
+  return f(atual) !== f(base);
+}
+
+// ── o aviso ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+/** Chave → rótulo do campo na tela (chave que o cliente não conhece = a própria chave; o aviso nunca esconde um campo). */
+export const rotuloDaChave = (k: string): string => OBRIG_ROTULO.get(k) ?? k;
+
+// ── os envios à Explosão/PCP ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+/**
+ * As faltas do "Enviar para PCP" e do "Reenviar para PCP" (R1/R4): as mesmas para o produto ainda não enviado e para o já enviado — o botão chama sempre a mesma RPC e o banco é quem sabe.
+ * `[]` com o liga/desliga "Exigir também ao enviar" desligado e quando a leitura que a conta precisa (a linha do card, a config do kanban, as condições) não chegou: a tela NÃO bloqueia no escuro.
+ */
+export function faltasEnvioPcp(cfg: ObrigConfig, exigidos: string[] | null | undefined, cond: Record<string, boolean> | null | undefined): string[] {
+  if (!exigidos || !cond) return [];
+  return faltasDoEnvio(cfg, exigidos, cond);
+}
+
+/** O texto do aviso junto do botão. Sem `campos` devolve só o começo ("Para enviar para PCP, preencha no card do produto"); com os campos, a frase inteira. Não existe texto para o Salvar (R5). */
+export function textoAvisoEnvioPcp(modo: "enviar" | "reenviar", campos?: readonly string[]): string {
+  const base = modo === "reenviar" ? "Para reenviar para PCP, preencha no card do produto" : "Para enviar para PCP, preencha no card do produto";
+  return campos && campos.length > 0 ? `${base}: ${campos.join(", ")}.` : base;
+}
