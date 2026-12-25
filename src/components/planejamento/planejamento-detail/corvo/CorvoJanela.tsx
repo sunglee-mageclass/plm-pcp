@@ -35,7 +35,7 @@ import {
   TEXTO_TROCAR_DESTINO, TEXTO_VOLTAR_FALAR, fraseItem,
   type BlocoFala, type FalaCorvo, type ItemFala,
 } from "@/lib/corvo/fala";
-import type { DestinoCorvo, DestinosCorvo } from "@/lib/corvo/destinos";
+import { totalDoDestino, type DestinoCorvo, type DestinosCorvo } from "@/lib/corvo/destinos";
 import { CorvoSvg } from "./CorvoSvg";
 import { focarBotaoDoCorvo, focarSemRolar } from "./foco";
 
@@ -102,8 +102,8 @@ function Destino({ d, atual, onEscolher }: { d: DestinoCorvo; atual: boolean; on
           )}
           <span className="truncate">{d.label}</span>
         </span>
-        {/* o que o quadro já aceita (`faltando: []`) é "pronto" — nunca "falta 0" */}
-        <small className="shrink-0 text-xs text-muted-foreground">{d.faltando.length > 0 ? rotuloFalta(d.faltando.length) : "pronto"}</small>
+        {/* o que o quadro já aceita (nada falta: nem requisito, nem campo obrigatório) é "pronto" — nunca "falta 0"; destino além do teto conta o campo obrigatório */}
+        <small className="shrink-0 text-xs text-muted-foreground">{totalDoDestino(d) > 0 ? rotuloFalta(totalDoDestino(d)) : "pronto"}</small>
       </button>
     </li>
   );

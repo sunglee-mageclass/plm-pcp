@@ -283,13 +283,14 @@ function construir(i: EntradaEstadoCorvo): Montado {
     ? i.pendenciasEnvio.flatMap((p, n): ItemFala[] => {
       if (p.obrigKey !== undefined) return [doObrigatorio("explosao", n, p.obrigKey)];
       const doRotulo = p.secao == null ? chaveDoRotulo(p.label) : null; // requisito que a loja somou: a PERMISSÃO é a da própria condição
-      if (doRotulo !== null && chavesObrigEnvio.has(doRotulo)) return [];
       const informativa = i.gradeIndisponivel !== undefined && p.label === i.gradeIndisponivel;
       const c: ChavesItem = informativa
         ? { perm: "__sheet_dev", rpc: "__sheet_dev", trava: "__sheet_dev", unica: `explosao:${n}:informativa`, informativa: true }
         : doRotulo
           ? { perm: doRotulo, rpc: doRotulo, trava: doRotulo, unica: `explosao:${n}:${doRotulo}` }
           : chavesDaPendencia(p, n, gradeCompartilhada);
+      // a MESMA chave já está no bloco como campo obrigatório (a pendência de tecido/grade tem seção e rótulo próprio, o requisito somado só o rótulo da condição): fica só o item de obrigatório
+      if (!informativa && chavesObrigEnvio.has(c.perm)) return [];
       // A REF tem o PRÓPRIO campo marcado (`data-corvo-alvo="ref"`); as demais pendências levam à SEÇÃO (o voo vai ao título dela); sem seção = só texto.
       const alvo: AlvoCorvo = p.secao === "codigos" ? { tipo: "campo", secao: "codigos", alvo: "ref" }
         : p.secao != null ? { tipo: "secao", secao: p.secao, alvo: "" } : { tipo: "texto" };

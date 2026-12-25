@@ -96,9 +96,9 @@ const item = (key: string, o: Partial<ItemFala> = {}): ItemFala => ({
 const bloco = (id: BlocoFala["id"], itens: ItemFala[], titulo = `Para ir para "Prova"`, subtitulo = `Pelos requisitos da Config da Loja · ${itens.length} itens`): BlocoFala => ({ id, titulo, subtitulo, itens });
 const fala = (o: Partial<FalaCorvo> = {}): FalaCorvo => ({ contador: 0, balao: null, precisaEscolher: false, blocos: [], pronto: null, ...o });
 const dest = (key: string, o: Partial<DestinoCorvo> = {}): DestinoCorvo => ({
-  key, label: `Coluna ${key}`, faltando: [], acao: "bloquear_faltando", pousa_em: key, estrela: false, ...o,
+  key, label: `Coluna ${key}`, faltando: [], acao: "bloquear_faltando", pousa_em: key, estrela: false, obrigFaltando: [], ...o,
 });
-const destinos = (seguir: DestinoCorvo[], manuais: DestinoCorvo[] = [], atual: string | null = "em_modelagem"): DestinosCorvo => ({ seguir, manuais, atual });
+const destinos = (seguir: DestinoCorvo[], manuais: DestinoCorvo[] = [], atual: string | null = "em_modelagem"): DestinosCorvo => ({ seguir, manuais, atual, obrigNoLimite: [] });
 
 type PropsJanela = Parameters<typeof CorvoJanela>[0];
 const propsJanela = (o: Partial<PropsJanela> = {}): PropsJanela => ({
@@ -654,6 +654,23 @@ describe("CorvoJanela — escolher o destino (D9) quando a lista é DADA (Fase 2
     await emPasso2({ fala: fala({ precisaEscolher: true }), destinos: destinos([dest("a", { acao: "soltar" }), dest("b", { faltando: ["x"] })]) });
     const [a] = Array.from(doc().querySelectorAll('[data-testid="corvo-destino"]'));
     expect(a.textContent).toContain("pronto");
+    expect(doc().textContent).not.toMatch(/falta 0|faltam 0/);
+  });
+
+  it("Task 10C: destino além do teto (só `obrigFaltando`, `faltando: []`) mostra 'falta 1', nunca 'pronto'; o total conta a chave repetida uma vez", async () => {
+    await emPasso2({
+      fala: fala({ precisaEscolher: true }),
+      destinos: destinos([
+        dest("d", { acao: "bloquear_obrigatorio", obrigFaltando: ["ncm_preenchido"] }),
+        dest("e", { acao: "bloquear_obrigatorio", obrigFaltando: ["ncm_preenchido"], faltando: ["ncm_preenchido", "x"] }),
+        dest("f", { acao: "soltar" }),
+      ]),
+    });
+    const [d, e, f] = Array.from(doc().querySelectorAll('[data-testid="corvo-destino"]'));
+    expect(d.textContent).toContain("falta 1");
+    expect(d.textContent).not.toContain("pronto");
+    expect(e.textContent).toContain("faltam 2"); // o campo + o requisito `x`; a chave que é as duas coisas conta UMA vez
+    expect(f.textContent).toContain("pronto");
     expect(doc().textContent).not.toMatch(/falta 0|faltam 0/);
   });
 

@@ -108,7 +108,7 @@ describe("corvo × obrigatórios — destinosDoCorvo", () => {
 
   it("voltar_e_reprovado_sem_obrigatorio: card em c (teto c): b (manual, anterior) e reprovado sem obrigFaltando; card EM reprovado: d, além do teto, tem; c não (I-A)", () => {
     const fl = ["a", "b", "c", "d", "reprovado", "e"];
-    const cfg = kanban(fl, { a: ["x"], c: ["x"], d: ["x"], e: ["x"] }); // b e reprovado são manuais
+    const cfg = kanban(fl, { a: ["x"], c: ["x"], e: ["x"] }); // b, d e reprovado são manuais
     const ob = obrig({ [NCM]: "c" });
     const emC = destinos(cfg, "c", ob, NCM_VAZIO);
     const todos = [...emC.seguir, ...emC.manuais];
@@ -124,7 +124,10 @@ describe("corvo × obrigatórios — destinosDoCorvo", () => {
     const todosR = [...emR.seguir, ...emR.manuais];
     expect(todosR.find((y) => y.key === "d")!.obrigFaltando).toEqual([NCM]);
     expect(todosR.find((y) => y.key === "e")!.obrigFaltando).toEqual([NCM]);
-    expect(todosR.find((y) => y.key === "c")?.obrigFaltando ?? []).toEqual([]);
+    const cDoReprovado = todosR.find((y) => y.key === "c");
+    expect(cDoReprovado, "c é destino do card em reprovado").toBeDefined();
+    expect(cDoReprovado!.obrigFaltando).toEqual([]);
+    expect(todosR.find((y) => y.key === "d")!.acao).toBe("bloquear_obrigatorio"); // d manual além do teto: o drop puro fixaria
   });
 
   it("fixado_no_teto_sem_pronto_falso (I-1): fixado em b (manual) com NCM exigido a partir de b: a NÃO é destino, nenhum `nada`; c, d, e em `seguir` com obrigFaltando", () => {
@@ -392,6 +395,29 @@ describe("corvo × obrigatórios — montarEstadoCorvo (os itens)", () => {
     expect(e.itensDestino[0]).toMatchObject({ label: "Preencher: Fornecedor", obrigatorio: true, alvo: { tipo: "texto" } });
   });
 
+  it("fixado_no_teto_sem_pronto_falso / fixado_depois_do_teto / parado_antes_de_teto_manual (pela FALA): contador ≥ 1, `pronto` nulo e nenhuma frase 'Pronto!'; com o NCM preenchido, contador 0 e 'Pronto!'", () => {
+    const desenhos = [
+      { nome: "fixado no teto (I-1)", cfg: fluxoAE(["b"]), status: "b", ob: obrig({ [NCM]: "b" }) },
+      { nome: "fixado depois do teto (I-1)", cfg: fluxoAE(["b", "d"]), status: "d", ob: obrig({ [NCM]: "b" }) },
+      { nome: "parado antes de teto manual (R6)", cfg: fluxoAE(["c"]), status: "b", ob: obrig({ [NCM]: "c" }) },
+    ];
+    for (const { nome, cfg, status, ob } of desenhos) {
+      const falta = montarEstadoCorvo(entrada(kanbanDe(cfg, status, NCM_VAZIO, ob)));
+      const f = falaDoCorvo(falta);
+      expect(f.contador, nome).toBeGreaterThanOrEqual(1);
+      expect(f.pronto, nome).toBeNull();
+      expect(f.balao ?? "", nome).not.toMatch(/Pronto!/);
+      expect(falta.itensDestino.map((i) => i.label), nome).toContain("Preencher: NCM");
+      expect([...falta.destinos!.seguir, ...falta.destinos!.manuais].some((x) => x.acao === "nada"), nome).toBe(false);
+      const ok = falaDoCorvo(montarEstadoCorvo(entrada(kanbanDe(cfg, status, NCM_OK, ob))));
+      expect(ok.contador, nome).toBe(0);
+      expect(ok.pronto, nome).toMatch(/^Pronto!/);
+    }
+    // o desenho R6: o card pode ir até c (manual), que fica em `manuais` sem campo; só d e e pedem o NCM
+    const r6 = montarEstadoCorvo(entrada(kanbanDe(fluxoAE(["c"]), "b", NCM_VAZIO, obrig({ [NCM]: "c" }))));
+    expect(r6.destinos!.manuais.map((x) => [x.key, x.obrigFaltando])).toEqual([["c", []]]);
+  });
+
   it("no_teto_sem_destino_lista_o_campo: o item do bloco 'Para sair desta etapa' sai como o do destino (campo na seção info, permissão e 'quem pode' por item)", () => {
     const k = kanbanDe(fluxoAE(), "e", NCM_VAZIO, obrig({ [NCM]: "e" }));
     const e = montarEstadoCorvo(entrada(k));
@@ -506,6 +532,21 @@ describe("corvo × obrigatórios — a conferência e a Explosão", () => {
     // a MESMA chave por outra pendência (o requisito que a loja somou ao envio, só com o rótulo da condição): fica só o item de obrigatório
     const dupla = montarEstadoCorvo(entrada(k, { mostraEnviarExplosao: true, pendenciasEnvio: [{ label: rotulo(NCM) }, { label: "NCM", obrigKey: NCM }] }));
     expect(dupla.explosao.map((i) => i.label)).toEqual(["Preencher: NCM"]);
+    // a pendência de tecido/grade (tem seção e rótulo próprio) da MESMA chave também sai: o item de obrigatório vale pelos dois (nunca contador 2 para 1 campo)
+    const tg = montarEstadoCorvo(entrada(k, {
+      mostraEnviarExplosao: true,
+      pendenciasEnvio: [
+        { label: "grade preenchida", secao: "grade" }, { label: "Grade", obrigKey: "grade_preenchida" },
+        { label: "ao menos 1 tecido com variante", secao: "tecidos" }, { label: "Tecido com cor", obrigKey: "tecido_com_variante" },
+        { label: "Nome", secao: "info" },
+      ],
+    }));
+    expect(tg.explosao.map((i) => i.label)).toEqual(["Preencher: Grade", "Preencher: Tecido com cor", "Nome"]);
+    // sem a chave obrigatória, as pendências de tecido/grade seguem como eram; e a pendência que só INFORMA (módulo desligado) nunca some
+    const semObrig = montarEstadoCorvo(entrada(k, { mostraEnviarExplosao: true, pendenciasEnvio: [{ label: "grade preenchida", secao: "grade" }, { label: "ao menos 1 tecido com variante", secao: "tecidos" }] }));
+    expect(semObrig.explosao.map((i) => i.label)).toEqual(["grade preenchida", "ao menos 1 tecido com variante"]);
+    const info = montarEstadoCorvo(entrada(k, { mostraEnviarExplosao: true, gradeIndisponivel: "Grade off", pendenciasEnvio: [{ label: "Grade off" }, { label: "Grade", obrigKey: "grade_preenchida" }] }));
+    expect(info.explosao.map((i) => i.label)).toEqual(["Grade off", "Preencher: Grade"]);
     // sem `obrigKey`, a pendência do requisito somado continua como era
     expect(montarEstadoCorvo(entrada(k, { mostraEnviarExplosao: true, pendenciasEnvio: [{ label: rotulo(NCM) }] })).explosao.map((i) => i.label)).toEqual([rotulo(NCM)]);
     // permissão por item (a do catálogo, não a pseudo-chave do Sheet)

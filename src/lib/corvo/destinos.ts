@@ -68,6 +68,14 @@ export type DestinoCorvo = {
   /** Campos obrigatórios (Task 10C): as chaves dos obrigatórios vazios que impedem ESTE destino; `[]` = nenhum (voltar e Reprovado são livres, D9). */
   obrigFaltando: string[];
 };
+/**
+ * O que falta para chegar ao destino, CONTADO UMA VEZ por chave: os obrigatórios + os requisitos do kanban que não são os mesmos campos. É o que ordena `seguir` e o que a janela
+ * mostra ("falta 1" / "faltam N" / "pronto"): destino além do teto tem `faltando: []` e só `obrigFaltando`, e NUNCA pode aparecer como "pronto".
+ */
+export function totalDoDestino(d: Pick<DestinoCorvo, "faltando" | "obrigFaltando">): number {
+  return d.obrigFaltando.length + d.faltando.filter((k) => !d.obrigFaltando.includes(k)).length;
+}
+
 export type DestinosCorvo = {
   seguir: DestinoCorvo[];
   manuais: DestinoCorvo[];
@@ -151,9 +159,8 @@ export function destinosDoCorvo(o: {
   }
 
   // na ordem do fluxo (a coluna de pouso, não a de origem); o sort é estável: empate no total mantém essa ordem
-  const total = (d: DestinoCorvo) => d.obrigFaltando.length + d.faltando.filter((k) => !d.obrigFaltando.includes(k)).length;
   const avaliadas = fluxo.filter((k) => porPouso.has(k)).map((k) => porPouso.get(k)!);
-  const seguir = avaliadas.filter((x) => !x.manual).map((x) => x.d).sort((a, b) => total(a) - total(b));
+  const seguir = avaliadas.filter((x) => !x.manual).map((x) => x.d).sort((a, b) => totalDoDestino(a) - totalDoDestino(b));
   if (seguir.length > 0) seguir[0].estrela = true;
   const manuais = avaliadas.filter((x) => x.manual).map((x) => x.d);
 
