@@ -18,14 +18,14 @@ import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
 import { conecta, destinoDaCorrida, dispara, entra, esperaBloqueio, pidDe } from "./lacrado-corrida-helpers";
 import {
   OBRIG_FILA, T, U_COMUM, U_SUPER, criarCadastros, criarCard, criarCardComprado, criarCategoriaComGrupo, criarProdutoSemCard, dropObrigSePreciso, entraComo, esperaRecusa, ligaModulosComprados, obrigViva, prepararLoja,
-  produtoDoCard, rpc, tabelaProduto, type Cadastros, type CategoriaComGrupo, type OpcoesLoja, type OrigemComprada,
+  produtoDoCard, rpc, salvarNucleo, tabelaProduto, type Cadastros, type CategoriaComGrupo, type OpcoesLoja, type OrigemComprada,
 } from "./obrig-helpers";
 import { OBRIG_5B, OBRIG_5B_DOWN, OBRIG_5B_MIG, OBRIG_CONFERENTE_MD5 } from "./obrig-5b-md5";
 
 const RODA = hasDb && ehBancoLocal();
 const ENTRADA = OBRIG_FILA.find((e) => e.id === "997500")!;
 const FLUXO5 = ["desenho_tecnico", "em_negociacao", "em_modelagem", "em_pilotagem", "aprovado"] as const;
-const [sa, , sc, , se] = FLUXO5;
+const [sa, sb, sc, sd, se] = FLUXO5;
 const NCM = "61044300";
 const NCM2 = "62034200";
 const TRES = [OBRIG_5B.importar_modelo_linha, OBRIG_5B.importar_produto_linha, OBRIG_5B.integracao_salvar] as const;
@@ -45,6 +45,11 @@ const LOJA_PRECO: OpcoesLoja = { permitidos: ["preco_venda_preenchido"], colunas
 const LOJA_TEXTOS: OpcoesLoja = {
   permitidos: ["ncm_preenchido", "titulo_pagina_preenchido", "descricao_produto_preenchida"],
   colunas: { ncm_preenchido: sc, titulo_pagina_preenchido: sc, descricao_produto_preenchida: sc }, colunasComprado: {}, fluxo: FLUXO5,
+};
+/** Chave do kanban LIGADA: `a` e `b` são automáticas (pedem só a Ordem de Criação); `c`, `d` e `e` são colunas MANUAIS (sem requisito) e o NCM é exigido a partir de `c` (própria e comprado). */
+const LOJA_MANUAL: OpcoesLoja = {
+  permitidos: ["ncm_preenchido"], colunas: { ncm_preenchido: sc }, colunasComprado: { ncm_preenchido: sc }, fluxo: FLUXO5, kanbanAuto: true,
+  requisitos: { desenho_tecnico: ["ordem_criacao_enviada"], em_negociacao: ["ordem_criacao_enviada"] },
 };
 /** Nada exigido: a regra desligada. */
 const LOJA_SEM_REGRA: OpcoesLoja = { permitidos: [], colunas: {}, colunasComprado: {}, fluxo: FLUXO5 };
@@ -135,6 +140,24 @@ async function comprado(c: Client, origem: OrigemComprada, cat: CategoriaComGrup
   return { card, prod, nome };
 }
 const cabP = (x: Comprado, cat: CategoriaComGrupo, extra: Record<string, unknown> = {}) => ({ nome: x.nome, grupo_id: cat.grupo, categoria_id: cat.cat, ...extra });
+
+/** Comprado precificado por MARKUP (sem preço fixo): o produto tem os markups e o card já mostra o preço que eles dariam (a fixture não tem custo, então o cálculo do servidor daria vazio: grava-se o que o markup renderia, com a marca de sistema). */
+async function porMarkup(c: Client, origem: OrigemComprada, x: Comprado, o: { varejo?: number; atacado?: number; precoVarejo?: number; precoAtacado?: number }): Promise<void> {
+  await semJwt(c, async () => {
+    await c.query(`UPDATE public.${tabelaProduto(origem)} SET markup_varejo = $2, markup_atacado = $3, preco_varejo_fixo = NULL, preco_atacado_fixo = NULL WHERE id = $1`, [x.prod, o.varejo ?? null, o.atacado ?? null]);
+    await c.query("SELECT set_config('app.preco_comprado_sistema', 'on', true)");
+    await c.query("UPDATE public.modelos SET preco_venda = $2, preco_atacado = $3 WHERE id = $1", [x.card, o.precoVarejo ?? null, o.precoAtacado ?? null]);
+    await c.query("SELECT set_config('app.preco_comprado_sistema', '', true)");
+  });
+  if (o.varejo !== undefined) expect(Number(await colProduto(c, origem, x.prod, "markup_varejo")), "antes: o produto está precificado por markup").toBe(o.varejo);
+  if (o.precoVarejo !== undefined) expect(Number(await campo(c, x.card, "preco_venda")), "antes: o card tem o preço que o markup rende").toBe(o.precoVarejo);
+}
+/** O super admin da cópia local atua na Loja Teste (como `comoUsuario` do harness): as portas que só ele alcança (Exportar, OTB, conjunto). */
+async function superNaLoja(c: Client): Promise<void> {
+  await semJwt(c, async () => {
+    await c.query("UPDATE public.users SET tenant_id = $1 WHERE id = $2", [T, U_SUPER]);
+  });
+}
 
 /** Uma loja a mais (só na txn do teste) e um card dela. */
 async function cardDeOutraLoja(c: Client): Promise<string> {
@@ -651,6 +674,11 @@ describe.skipIf(!RODA)("obrig 5B — Step 4b (fura_* e consequencia_*)", () => {
         // trocar o preço por OUTRO valor segue passando (D1: não é "outra mudança")
         expect((await integ(c, [await item(c, x.card, { preco_venda: 175 })])).salvos).toBe(1);
         expect(Number(await colProduto(c, origem, x.prod, "preco_varejo_fixo"))).toBe(175);
+        // sub-centavo (0 < x < 0,005): passa nas checagens de valor e o gravador do preço grava 0,00, que o retrato lê como VAZIO: é esvaziar o preço por outro caminho (m-2)
+        await esperaRecusa(integ(c, [await item(c, x.card, { preco_venda: 0.004 })]), x.card, ["preco_venda_preenchido"]);
+        expect(Number(await colProduto(c, origem, x.prod, "preco_varejo_fixo")), "a recusa desfez: o preço segue 175").toBe(175);
+        await esperaRecusa(integ(c, [await item(c, x.card, { preco_venda: 0.004, peso_kg: 0.4 })]), x.card, ["preco_venda_preenchido"]);
+        expect(Number(await colProduto(c, origem, x.prod, "preco_varejo_fixo"))).toBe(175);
         // (b) NCM vazio (outro exigido vazio): com o preço preenchido, esvaziá-lo também recusa — e o NCM é listado junto
         const y = await comprado(c, origem, cat);
         expect((await integ(c, [await item(c, y.card, { preco_venda: 155 })])).salvos, "só o preço entra (D1)").toBe(1);
@@ -659,6 +687,9 @@ describe.skipIf(!RODA)("obrig 5B — Step 4b (fura_* e consequencia_*)", () => {
         // trocar o valor com o NCM ainda vazio passa (D1)
         expect((await integ(c, [await item(c, y.card, { preco_venda: 160 })])).salvos).toBe(1);
         expect(Number(await colProduto(c, origem, y.prod, "preco_varejo_fixo"))).toBe(160);
+        // sub-centavo com o NCM vazio: recusa listando os dois, e o preço fica
+        await esperaRecusa(integ(c, [await item(c, y.card, { preco_venda: 0.004 })]), y.card, ["ncm_preenchido", "preco_venda_preenchido"]);
+        expect(Number(await colProduto(c, origem, y.prod, "preco_varejo_fixo"))).toBe(160);
       });
     });
     it(`fura_importar_esvaziar_preco_comprado_exigido_recusa (${origem})`, async () => {
@@ -666,7 +697,8 @@ describe.skipIf(!RODA)("obrig 5B — Step 4b (fura_* e consequencia_*)", () => {
         await montar(c, LOJA_NCM_PRECO);
         const cat = await criarCategoriaComGrupo(c, `5B imp esvazia preco ${origem}`);
         const x = await comprado(c, origem, cat);
-        // o Importar só TOCA o preço quando a coluna vem com número maior que zero: não há como ESVAZIAR um preço por ele. Provas:
+        // o Importar só TOCA o preço quando a coluna vem com número diferente de zero (vazio, nulo e 0 = "não mexer"); a coluna vazia nunca esvazia. O ÚNICO jeito de esvaziar é o sub-centavo
+        // (0 < x < 0,005: o gravador grava 0,00, que o retrato lê como vazio) — caso (5) abaixo (m-2). Provas:
         expect(await impP(c, cabP(x, cat, { preco_varejo: 150 }), origem, x.prod)).toMatchObject({ acao: "complementado" });
         expect(Number(await colProduto(c, origem, x.prod, "preco_varejo_fixo"))).toBe(150);
         // (1) coluna vazia / nula / zero = "não mexer": o preço fica, e o NCM (outro exigido, vazio) NÃO é listado como preço vazio
@@ -684,6 +716,12 @@ describe.skipIf(!RODA)("obrig 5B — Step 4b (fura_* e consequencia_*)", () => {
         // (4) trocar o preço por OUTRO valor, com o NCM vazio, segue passando (D1)
         expect(await impP(c, cabP(x, cat, { preco_varejo: 190 }), origem, x.prod)).toMatchObject({ acao: "complementado" });
         expect(Number(await colProduto(c, origem, x.prod, "preco_varejo_fixo"))).toBe(190);
+        // (5) sub-centavo: o gravador do preço grava 0,00 (vazio pelo retrato) = esvaziar o preço exigido por outro caminho: recusa, sozinho ou junto de outra mudança, e o preço fica (m-2)
+        await esperaRecusa(impP(c, cabP(x, cat, { preco_varejo: 0.004 }), origem, x.prod), x.card, ["ncm_preenchido", "preco_venda_preenchido"]);
+        expect(Number(await colProduto(c, origem, x.prod, "preco_varejo_fixo")), "a recusa desfez o preço da linha").toBe(190);
+        await esperaRecusa(impP(c, cabP(x, cat, { preco_varejo: 0.004, descricao_produto: "outra coisa" }), origem, x.prod), x.card, ["ncm_preenchido", "preco_venda_preenchido"]);
+        expect(Number(await colProduto(c, origem, x.prod, "preco_varejo_fixo"))).toBe(190);
+        expect(await campo(c, x.card, "descricao_produto")).toBeNull();
       });
     });
   }
@@ -704,17 +742,83 @@ describe.skipIf(!RODA)("obrig 5B — Step 4b (fura_* e consequencia_*)", () => {
         expect(await colProduto(c, origem, x.prod, "preco_varejo_fixo")).toBeNull();
       });
     });
-    it(`consequencia_comprado_com_markup_preco_fixo_com_outro_exigido_vazio_recusa (${origem})`, async () => {
+    it(`consequencia_comprado_com_markup_preco_fixo_com_outro_exigido_vazio_passa (${origem})`, async () => {
       await withTx(async (c) => {
-        // LACUNA CONHECIDA DO D1 (aguarda decisão do coordenador): a neutralização cobre só as 4 unidades de preço FIXO. O produto precificado por MARKUP
-        // (markup_varejo preenchido, sem preço fixo) tem o markup zerado pelo gravador do preço fixo; o markup é outra unidade do catálogo e conta como "outra mudança".
+        // C12 / D1 (corrigido na correção 1): o comprado precificado por MARKUP que ganha um preço FIXO continua com preço: o gravador do preço fixo zera o markup do MESMO canal, e esse
+        // markup que some, com o preço fixo no lugar, NÃO é "outra mudança" (gravar só o preço sempre passa, plano :761). Preço de OUTRO canal e markup do outro canal ficam como eram.
         await montar(c, LOJA_NCM);
         const cat = await criarCategoriaComGrupo(c, `5B markup ${origem}`);
+        // Integração (varejo)
         const x = await comprado(c, origem, cat);
-        await semJwt(c, async () => { await c.query(`UPDATE public.${tabelaProduto(origem)} SET markup_varejo = 2 WHERE id = $1`, [x.prod]); });
-        await esperaRecusa(integ(c, [await item(c, x.card, { preco_venda: 130 })]), x.card, ["ncm_preenchido"]);
-        await esperaRecusa(impP(c, cabP(x, cat, { preco_varejo: 120 }), origem, x.prod), x.card, ["ncm_preenchido"]);
-        expect(await colProduto(c, origem, x.prod, "preco_varejo_fixo"), "nada ficou gravado").toBeNull();
+        await porMarkup(c, origem, x, { varejo: 2, atacado: 3, precoVarejo: 100, precoAtacado: 60 });
+        expect((await integ(c, [await item(c, x.card, { preco_venda: 130 })])).salvos, "o NCM (exigido) segue vazio e a gravação passa").toBe(1);
+        expect(Number(await colProduto(c, origem, x.prod, "preco_varejo_fixo"))).toBe(130);
+        expect(await colProduto(c, origem, x.prod, "markup_varejo"), "o gravador do preço fixo zerou o markup do canal").toBeNull();
+        expect(Number(await colProduto(c, origem, x.prod, "markup_atacado")), "o markup do outro canal ficou").toBe(3);
+        expect(await campo(c, x.card, "ncm"), "só o preço entrou").toBeNull();
+        // preço + OUTRA mudança continua recusado (o markup que some não libera nada além do preço)
+        await esperaRecusa(integ(c, [await item(c, x.card, { preco_venda: 140, peso_kg: 0.2 })]), x.card, ["ncm_preenchido"]);
+        expect(Number(await colProduto(c, origem, x.prod, "preco_varejo_fixo"))).toBe(130);
+        // Importar (varejo)
+        const y = await comprado(c, origem, cat);
+        await porMarkup(c, origem, y, { varejo: 2, atacado: 3, precoVarejo: 100, precoAtacado: 60 });
+        expect(await impP(c, cabP(y, cat, { preco_varejo: 120 }), origem, y.prod)).toMatchObject({ produto_id: y.prod, acao: "complementado" });
+        expect(Number(await colProduto(c, origem, y.prod, "preco_varejo_fixo"))).toBe(120);
+        expect(await colProduto(c, origem, y.prod, "markup_varejo")).toBeNull();
+        expect(Number(await colProduto(c, origem, y.prod, "markup_atacado"))).toBe(3);
+        // Importar (atacado): o par é o preço fixo do MESMO canal
+        expect(await impP(c, cabP(y, cat, { preco_atacado: 80 }), origem, y.prod)).toMatchObject({ acao: "complementado" });
+        expect(Number(await colProduto(c, origem, y.prod, "preco_atacado_fixo"))).toBe(80);
+        expect(await colProduto(c, origem, y.prod, "markup_atacado")).toBeNull();
+        // preço + OUTRA mudança com o NCM vazio: recusa, e nada da linha fica
+        const z = await comprado(c, origem, cat);
+        await porMarkup(c, origem, z, { varejo: 2, precoVarejo: 100 });
+        await esperaRecusa(impP(c, cabP(z, cat, { preco_varejo: 125, descricao_produto: "outra coisa" }), origem, z.prod), z.card, ["ncm_preenchido"]);
+        expect(await colProduto(c, origem, z.prod, "preco_varejo_fixo"), "a recusa desfez o preço da linha").toBeNull();
+        expect(Number(await colProduto(c, origem, z.prod, "markup_varejo")), "e o markup voltou").toBe(2);
+      });
+    });
+    it(`fura_markup_some_sem_preco_fixo_recusa (${origem})`, async () => {
+      await withTx(async (c) => {
+        // O markup só deixa de contar quando o preço FIXO do mesmo canal fica preenchido no fim. Sub-centavo (0 < x < 0,005) grava preço fixo 0,00 (vazio pelo retrato) E o gravador zera o markup:
+        // o produto fica SEM preço, e o markup que sumiu segue contando como mudança (falha fechada). O Importar ainda tem o caminho `markup_varejo: 0` (grava o markup 0 = vazio).
+        // (a) preço EXIGIDO: o produto tinha preço (pelo markup) e fica sem; com o NCM cumprido o preço é o único exigido que fica vazio
+        await montar(c, LOJA_NCM_PRECO);
+        const cat = await criarCategoriaComGrupo(c, `5B markup some ${origem}`);
+        const nova = async (): Promise<Comprado> => {
+          const x = await comprado(c, origem, cat, { ncm: NCM });
+          await porMarkup(c, origem, x, { varejo: 2, precoVarejo: 100 });
+          return x;
+        };
+        const intacto = async (x: Comprado, motivo: string): Promise<void> => {
+          expect(Number(await colProduto(c, origem, x.prod, "markup_varejo")), `${motivo}: o markup voltou`).toBe(2);
+          expect(await colProduto(c, origem, x.prod, "preco_varejo_fixo"), `${motivo}: nenhum preço fixo ficou`).toBeNull();
+          expect(Number(await campo(c, x.card, "preco_venda")), `${motivo}: o card segue com o preço do markup`).toBe(100);
+        };
+        const a = await nova();
+        await esperaRecusa(integ(c, [await item(c, a.card, { preco_venda: 0.004 })]), a.card, ["preco_venda_preenchido"]);
+        await intacto(a, "Integração, sub-centavo");
+        await esperaRecusa(impP(c, cabP(a, cat, { preco_varejo: 0.004 }), origem, a.prod), a.card, ["preco_venda_preenchido"]);
+        await intacto(a, "Importar, sub-centavo");
+        await esperaRecusa(impP(c, cabP(a, cat, { markup_varejo: 0 }), origem, a.prod), a.card, ["preco_venda_preenchido"]);
+        await intacto(a, "Importar, markup 0");
+        // (b) preço NÃO exigido, NCM (outro exigido) vazio: o markup que sumiu sem preço fixo é "outra mudança" e a trava recusa pelo NCM; o contrário do caso do preço fixo que passa
+        await prepararLoja(c, LOJA_NCM);
+        await daPermissoes(c);
+        const b = await comprado(c, origem, cat);
+        await porMarkup(c, origem, b, { varejo: 2, precoVarejo: 100 });
+        await esperaRecusa(integ(c, [await item(c, b.card, { preco_venda: 0.004 })]), b.card, ["ncm_preenchido"]);
+        await intacto(b, "Integração, NCM vazio");
+        await esperaRecusa(impP(c, cabP(b, cat, { preco_varejo: 0.004 }), origem, b.prod), b.card, ["ncm_preenchido"]);
+        await intacto(b, "Importar, NCM vazio");
+        await esperaRecusa(impP(c, cabP(b, cat, { markup_varejo: 0 }), origem, b.prod), b.card, ["ncm_preenchido"]);
+        await intacto(b, "Importar, markup 0, NCM vazio");
+        // (c) o markup de OUTRO canal não é coberto pelo preço fixo do varejo: fixar o varejo não esconde o atacado que some sozinho
+        const d = await comprado(c, origem, cat);
+        await porMarkup(c, origem, d, { varejo: 2, atacado: 3, precoVarejo: 100, precoAtacado: 60 });
+        await esperaRecusa(impP(c, cabP(d, cat, { preco_varejo: 120, markup_atacado: 0 }), origem, d.prod), d.card, ["ncm_preenchido"]);
+        expect(Number(await colProduto(c, origem, d.prod, "markup_atacado"))).toBe(3);
+        expect(await colProduto(c, origem, d.prod, "preco_varejo_fixo")).toBeNull();
       });
     });
   }
@@ -758,6 +862,102 @@ describe.skipIf(!RODA)("obrig 5B — Step 4b (fura_* e consequencia_*)", () => {
       await recusaObrig(integ(c, [await item(c, a, { fotos_modelo: [`${T}/fotos_modelo/5b.jpg`] })]));
     });
   });
+  // Step 4b (7): card FIXADO numa coluna exigida, pelas 2 portas. Com a chave do kanban DESLIGADA todas as colunas são movidas à mão: a posição julgada é a gravada.
+  it("fura_card_fixado_em_coluna_manual_exigida_recusa", async () => {
+    await withTx(async (c) => {
+      await montar(c, { ...LOJA_MANUAL, kanbanAuto: false });
+      // card PRÓPRIO fixado em `c` (a coluna que exige o NCM) e em `d` (depois dela): as duas portas recusam
+      for (const status of [sc, sd]) {
+        const fixado = await cardA(c, {}, { status });
+        await esperaRecusa(impM(c, { nome: "x", semana: "S1" }, fixado), fixado, ["ncm_preenchido"]);
+        await esperaRecusa(integ(c, [await item(c, fixado, { peso_kg: 0.3 })]), fixado, ["ncm_preenchido"]);
+        expect(await campo(c, fixado, "semana")).toBeNull();
+        expect(await campo(c, fixado, "peso_kg")).toBeNull();
+        expect(await campo(c, fixado, "status_desenvolvimento"), `o card segue fixado em ${status}`).toBe(status);
+      }
+      // contraste: o card ANTES da coluna exigida (a, b) se mexe livre
+      for (const status of [sa, sb]) {
+        const livre = await cardA(c, {}, { status });
+        expect(await impM(c, { nome: "x", semana: "S1" }, livre)).toMatchObject({ acao: "complementado" });
+        expect((await integ(c, [await item(c, livre, { peso_kg: 0.3 })])).salvos).toBe(1);
+      }
+      // o produto comprado fixado em `c`: o Importar do produto e a Integração recusam do mesmo jeito
+      for (const origem of ORIGENS) {
+        const cat = await criarCategoriaComGrupo(c, `5B fixado ${origem}`);
+        const x = await comprado(c, origem, cat);
+        await esperaRecusa(impP(c, cabP(x, cat, { descricao_produto: "descrição nova" }), origem, x.prod), x.card, ["ncm_preenchido"]);
+        await esperaRecusa(integ(c, [await item(c, x.card, { peso_kg: 0.2 })]), x.card, ["ncm_preenchido"]);
+        expect(await campo(c, x.card, "descricao_produto")).toBeNull();
+      }
+    });
+  });
+  it("consequencia_card_fixado_em_coluna_manual_com_chave_ligada_e_julgado_pela_derivacao", async () => {
+    await withTx(async (c) => {
+      // com a chave LIGADA e `c`, `d`, `e` manuais, a posição que as RPCs julgam é a da DERIVAÇÃO (a mesma do Sheet e da massa, R6/R7): o motor para em `b`, antes da coluna que exige o NCM.
+      // O card fixado em `c` está, para a regra, ANTES dela: as 2 portas gravam, igual ao Salvar do Sheet. A trava dura vale quando a coluna exigida é automática ou a chave está desligada (teste acima).
+      await montar(c, LOJA_MANUAL);
+      const fixado = await cardA(c, {}, { status: sc });
+      expect((await um<{ p: string }>(c, "SELECT public._obrig_posicoes($1::uuid, ARRAY[$2::uuid]) ->> $2::text AS p", [T, fixado])).p, "a posição julgada é a derivada").toBe(sb);
+      expect(await impM(c, { nome: "x", semana: "S1" }, fixado)).toMatchObject({ acao: "complementado" });
+      expect((await integ(c, [await item(c, fixado, { peso_kg: 0.3 })])).salvos).toBe(1);
+      const sheet = await cardA(c, {}, { status: sc });
+      await salvarNucleo(c, sheet, { header: { semana: "S9" } });
+      expect(await campo(c, sheet, "semana"), "o Sheet grava o mesmo card, pela mesma conta").toBe("S9");
+      expect(await campo(c, fixado, "status_desenvolvimento"), "o status gravado não muda").toBe(sc);
+    });
+  });
+  // O mesmo dado por OUTRA porta (R7, decisão do dono): o Exportar, o OTB e o conjunto NÃO travam. Em cada caso o controle é a Integração/Importar recusando o mesmo card (a trava está viva).
+  it("consequencia_exportar_grava_o_que_a_integracao_recusa", async () => {
+    await withTx(async (c) => {
+      await montar(c, LOJA_NCM);
+      await superNaLoja(c);
+      const a = await cardA(c);
+      await esperaRecusa(integ(c, [await item(c, a, { titulo_pagina: "Título A" })]), a, ["ncm_preenchido"]);
+      expect(await campo(c, a, "titulo_pagina")).toBeNull();
+      const r = await rpc(c, "public.exportar_salvar_produtos($1::jsonb)", [JSON.stringify([{ modelo_id: a, rev: await revDe(c, a), campos: { titulo_pagina: "Título A" } }])], "super");
+      expect(r).toEqual([expect.objectContaining({ modelo_id: a, status: "salvo" })]);
+      expect(await campo(c, a, "titulo_pagina"), "o Exportar gravou o mesmo campo (D5/R7: não é uma das telas da trava)").toBe("Título A");
+      expect(await campo(c, a, "ncm")).toBeNull();
+    });
+  });
+  it("consequencia_otb_grava_o_que_o_importar_recusa", async () => {
+    await withTx(async (c) => {
+      await montar(c, LOJA_NCM);
+      await superNaLoja(c);
+      await semJwt(c, async () => {
+        await c.query("UPDATE public.tenant_config SET modules = coalesce(modules, '{}'::jsonb) || '{\"criacao\": true, \"otb\": true}'::jsonb WHERE tenant_id = $1", [T]);
+      });
+      const col = (await um<{ id: string }>(c, "INSERT INTO public.colecoes (tenant_id, nome) VALUES ($1, 'ITEST 5B otb') RETURNING id", [T])).id;
+      await um(c, "INSERT INTO public.colecao_subcolecoes (tenant_id, colecao_id, nome, ordem) VALUES ($1, $2, 'SubA', 0) RETURNING id", [T, col]);
+      const subB = (await um<{ id: string }>(c, "INSERT INTO public.colecao_subcolecoes (tenant_id, colecao_id, nome, ordem) VALUES ($1, $2, 'SubB', 1) RETURNING id", [T, col])).id;
+      const a = await cardA(c, { colecao_id: col, subcolecao: "SubA", semana: "1" });
+      const onde = async () => (await c.query("SELECT subcolecao, semana FROM public.modelos WHERE id = $1", [a])).rows[0];
+      await esperaRecusa(impM(c, { nome: "x", subcolecao: "SubB", semana: "2" }, a), a, ["ncm_preenchido"]);
+      expect(await onde()).toEqual({ subcolecao: "SubA", semana: "1" });
+      await rpc(c, "public.otb_atribuir_card($1::uuid, $2::uuid, $3::text)", [a, subB, "2"], "super");
+      expect(await onde(), "o OTB moveu o card para a outra subcoleção e semana, com o NCM exigido vazio (R7)").toEqual({ subcolecao: "SubB", semana: "2" });
+      expect(await campo(c, a, "ncm")).toBeNull();
+    });
+  });
+  it("consequencia_conjunto_grava_o_que_a_integracao_recusa", async () => {
+    await withTx(async (c) => {
+      await montar(c, LOJA_NCM);
+      await superNaLoja(c);
+      await semJwt(c, async () => {
+        await c.query("UPDATE public.tenant_config SET modules = coalesce(modules, '{}'::jsonb) || '{\"criacao\": true}'::jsonb WHERE tenant_id = $1", [T]);
+      });
+      const a = await cardA(c);
+      const b = await cardA(c);
+      await esperaRecusa(integ(c, [await item(c, a, { peso_kg: 0.3 })]), a, ["ncm_preenchido"]);
+      await rpc(c, "public.conjunto_adicionar($1::uuid, $2::uuid)", [a, b], "super");
+      const g = await campo(c, a, "conjunto_id");
+      expect(g, "o conjunto foi montado (R7: o Produto relacionado fica livre)").not.toBeNull();
+      expect(await campo(c, b, "conjunto_id")).toBe(g);
+      await rpc(c, "public.conjunto_remover($1::uuid)", [b], "super");
+      expect([await campo(c, a, "conjunto_id"), await campo(c, b, "conjunto_id")]).toEqual([null, null]);
+      for (const x of [a, b]) expect(await campo(c, x, "ncm")).toBeNull();
+    });
+  });
 });
 
 // ───────────────────────────────────────── 6) a migration e o inverso ─────────────────────────────────────────
@@ -799,6 +999,30 @@ describe.skipIf(!RODA)("obrig 5B — a migration e o inverso", () => {
       expect(privDepois, "a ACL das 3 não mudou na volta").toEqual(privAntes);
       await aplica(c, OBRIG_5B_MIG); // e a ida de novo
       for (const f of TRES) expect(await md5Vivo(c, f.sig)).toBe(f.depois);
+    });
+  });
+  it("rebase_dos_precos_igual_nas_2_funcoes_e_so_com_chaves_do_catalogo", async () => {
+    await withTx(async (c) => {
+      await garante(c);
+      // m-1: o bloco do rebase mora em DUAS funções. Uma correção feita numa só deixaria a trava aberta na outra (foi o caso do ddfe9b45): o texto vivo tem de ser igual, e toda chave que ele cita tem de ser unidade do catálogo
+      const bloco = async (sig: string): Promise<string> => {
+        const s = (await um<{ s: string }>(c, "SELECT prosrc AS s FROM pg_proc WHERE oid = to_regprocedure($1)", [sig])).s;
+        expect((s.match(/-- \[obrig 5B rebase\]/g) ?? []).length, `${sig}: o início do bloco aparece uma vez`).toBe(1);
+        expect((s.match(/-- \[obrig 5B rebase fim\]/g) ?? []).length, `${sig}: o fim do bloco aparece uma vez`).toBe(1);
+        const m = s.match(/-- \[obrig 5B rebase\][\s\S]*?-- \[obrig 5B rebase fim\]/);
+        expect(m, `${sig}: o bloco do rebase está no texto vivo`).not.toBeNull();
+        return m![0];
+      };
+      const doProduto = await bloco(OBRIG_5B.importar_produto_linha.sig);
+      const daIntegracao = await bloco(OBRIG_5B.integracao_salvar.sig);
+      expect(doProduto.length, "o bloco não é vazio").toBeGreaterThan(800);
+      expect(daIntegracao, "o bloco é IGUAL, byte a byte, nas duas funções").toBe(doProduto);
+      const citadas = [...new Set([...doProduto.matchAll(/'(p[ai]:[a-z0-9_]+)'/g)].map((x) => x[1]))].sort();
+      const unidades = (await c.query("SELECT k FROM jsonb_object_keys(public._obrig_unidades()) AS k")).rows.map((r) => r.k as string);
+      for (const k of citadas) expect(unidades, `${k}: toda chave citada existe como unidade do catálogo (se o catálogo mudar, isto fica vermelho)`).toContain(k);
+      const doPadrao = unidades.filter((k) => /^p[ai]:(preco_(varejo|atacado)_fixo|markup_(varejo|atacado))$/.test(k)).sort();
+      expect(citadas, "o bloco cita TODAS as unidades de preço fixo e de markup do comprado, e só elas").toEqual(doPadrao);
+      expect(citadas).toHaveLength(8);
     });
   });
   it("guarda_recusa_texto_estranho_e_nada_muda", async () => {

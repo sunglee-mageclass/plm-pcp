@@ -1,6 +1,6 @@
 -- Inverso de supabase/migrations/20261231997500_obrig_importar_integracao.sql: devolve as 3 RPCs (importar_modelo_linha, importar_produto_linha, integracao_salvar) ao texto de ANTES (o de 20261231140000, 20261221170000 e 20261101190000; md5 abaixo).
 -- Nao ha _down_drop: a migration nao cria nada. Esta volta tem de sair ANTES do _down_drop da 995000 (que so apaga os helpers quando nenhuma funcao os cita).
--- Idempotente: aceita o texto DEPOIS da 997500 ou o ANTES (2x = no-op); outro texto = P0001 obrig9975_down, nada muda. Sem trava de tabela (so CREATE OR REPLACE): qualquer horario.
+-- Idempotente: aceita o texto DEPOIS da 997500 (ou o ANTERIOR, a versao do DEPOIS que so a copia local teve) ou o ANTES (2x = no-op); outro texto = P0001 obrig9975_down, nada muda. Sem trava de tabela (so CREATE OR REPLACE): qualquer horario.
 -- Aplicar fora de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>. NUNCA \i dentro de BEGIN...ROLLBACK (o COMMIT vaza).
 -- ============================== ACCEPTED-MD5 (guarda; pg_get_functiondef de cada funcao) ==============================
 --   public.importar_modelo_linha(jsonb,jsonb,uuid,boolean)
@@ -8,10 +8,12 @@
 --       DEPOIS 13d10465df78d1c2c180911f7e677d46
 --   public.importar_produto_linha(jsonb,jsonb,text,uuid,boolean)
 --       ANTES  93b5aab53b2761f38d888a66517218f0
---       DEPOIS cd5288bfa53ea992d607d9986360b736
+--       DEPOIS 2f9cba23c715142a5dabceec885e49ed
+--       ANTERIOR cd5288bfa53ea992d607d9986360b736   (versao anterior do DEPOIS, SO da copia local; nunca foi para producao)
 --   public.integracao_salvar(jsonb,jsonb)
 --       ANTES  0ffc0fa156efe213bf8fdcbb372dc52d
---       DEPOIS 169cb141de2e3fdde08425c7a844dc94
+--       DEPOIS 8a53502c8f8d9c07de32a404940a0dcc
+--       ANTERIOR 169cb141de2e3fdde08425c7a844dc94   (idem)
 -- =============================================================================================================================
 SET client_encoding = 'UTF8';
 BEGIN;
@@ -24,14 +26,14 @@ DECLARE
   r record;
   v text;
 BEGIN
-  FOR r IN SELECT x.sig, x.antes, x.depois FROM (VALUES
-      ('public.importar_modelo_linha(jsonb,jsonb,uuid,boolean)', '368d278e7baa9601c468095f742cf357', '13d10465df78d1c2c180911f7e677d46'),
-      ('public.importar_produto_linha(jsonb,jsonb,text,uuid,boolean)', '93b5aab53b2761f38d888a66517218f0', 'cd5288bfa53ea992d607d9986360b736'),
-      ('public.integracao_salvar(jsonb,jsonb)', '0ffc0fa156efe213bf8fdcbb372dc52d', '169cb141de2e3fdde08425c7a844dc94')
-    ) AS x(sig, antes, depois) LOOP
+  FOR r IN SELECT x.sig, x.antes, x.depois, x.anterior FROM (VALUES
+      ('public.importar_modelo_linha(jsonb,jsonb,uuid,boolean)', '368d278e7baa9601c468095f742cf357', '13d10465df78d1c2c180911f7e677d46', '13d10465df78d1c2c180911f7e677d46'),
+      ('public.importar_produto_linha(jsonb,jsonb,text,uuid,boolean)', '93b5aab53b2761f38d888a66517218f0', '2f9cba23c715142a5dabceec885e49ed', 'cd5288bfa53ea992d607d9986360b736'),
+      ('public.integracao_salvar(jsonb,jsonb)', '0ffc0fa156efe213bf8fdcbb372dc52d', '8a53502c8f8d9c07de32a404940a0dcc', '169cb141de2e3fdde08425c7a844dc94')
+    ) AS x(sig, antes, depois, anterior) LOOP
     IF to_regprocedure(r.sig) IS NOT NULL THEN
       v := md5(pg_get_functiondef(to_regprocedure(r.sig)));
-      IF v IS DISTINCT FROM r.antes AND v IS DISTINCT FROM r.depois THEN
+      IF v IS DISTINCT FROM r.antes AND v IS DISTINCT FROM r.depois AND v IS DISTINCT FROM r.anterior THEN
         RAISE EXCEPTION 'obrig9975_down: % com texto inesperado (md5 %) - outra mudanca por cima; desfaca-a antes', r.sig, v USING ERRCODE = 'P0001';
       END IF;
     END IF;
@@ -244,7 +246,7 @@ $r_0$;
 -- public.importar_produto_linha(jsonb,jsonb,text,uuid,boolean)
 DO $r_1$
 BEGIN
-  IF md5(pg_get_functiondef(to_regprocedure('public.importar_produto_linha(jsonb,jsonb,text,uuid,boolean)'))) = 'cd5288bfa53ea992d607d9986360b736' THEN
+  IF md5(pg_get_functiondef(to_regprocedure('public.importar_produto_linha(jsonb,jsonb,text,uuid,boolean)'))) IN ('2f9cba23c715142a5dabceec885e49ed', 'cd5288bfa53ea992d607d9986360b736') THEN
     EXECUTE $sql$
 CREATE OR REPLACE FUNCTION public.importar_produto_linha(_cabecalho jsonb, _variantes jsonb, _tipo text, _alvo_id uuid DEFAULT NULL::uuid, _criar_novo boolean DEFAULT false)
  RETURNS jsonb
@@ -738,7 +740,7 @@ $r_1$;
 -- public.integracao_salvar(jsonb,jsonb)
 DO $r_2$
 BEGIN
-  IF md5(pg_get_functiondef(to_regprocedure('public.integracao_salvar(jsonb,jsonb)'))) = '169cb141de2e3fdde08425c7a844dc94' THEN
+  IF md5(pg_get_functiondef(to_regprocedure('public.integracao_salvar(jsonb,jsonb)'))) IN ('8a53502c8f8d9c07de32a404940a0dcc', '169cb141de2e3fdde08425c7a844dc94') THEN
     EXECUTE $sql$
 CREATE OR REPLACE FUNCTION public.integracao_salvar(_itens jsonb, _keywords jsonb DEFAULT NULL::jsonb)
  RETURNS jsonb
@@ -980,8 +982,8 @@ DECLARE
 BEGIN
   FOR r IN SELECT x.sig, x.antes FROM (VALUES
       ('public.importar_modelo_linha(jsonb,jsonb,uuid,boolean)', '368d278e7baa9601c468095f742cf357', '13d10465df78d1c2c180911f7e677d46'),
-      ('public.importar_produto_linha(jsonb,jsonb,text,uuid,boolean)', '93b5aab53b2761f38d888a66517218f0', 'cd5288bfa53ea992d607d9986360b736'),
-      ('public.integracao_salvar(jsonb,jsonb)', '0ffc0fa156efe213bf8fdcbb372dc52d', '169cb141de2e3fdde08425c7a844dc94')
+      ('public.importar_produto_linha(jsonb,jsonb,text,uuid,boolean)', '93b5aab53b2761f38d888a66517218f0', '2f9cba23c715142a5dabceec885e49ed'),
+      ('public.integracao_salvar(jsonb,jsonb)', '0ffc0fa156efe213bf8fdcbb372dc52d', '8a53502c8f8d9c07de32a404940a0dcc')
     ) AS x(sig, antes, depois) LOOP
     v := md5(pg_get_functiondef(to_regprocedure(r.sig)));
     IF v IS DISTINCT FROM r.antes THEN
