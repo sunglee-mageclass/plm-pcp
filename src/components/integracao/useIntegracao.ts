@@ -481,6 +481,7 @@ export const depsSupabase: DepsSalvar = {
   },
   salvar: async (itens) => {
     const { data, error } = await supabase.rpc("integracao_salvar" as any, { _itens: itens });
+    // Sobe COMO VEM (P0001 `obrigatorios_faltando`, P0409, 40P01…): a tela traduz no `onError` do Salvar (`textoErroSalvarIntegracao` em erro-mensagem.ts, com o nome dos produtos do lote).
     if (error) throw error;
     const o = (data ?? {}) as { salvos?: number; revs?: Record<string, number> };
     return { salvos: Number(o.salvos ?? 0), revs: o.revs ?? {} };

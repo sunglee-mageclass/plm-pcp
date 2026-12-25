@@ -21,7 +21,7 @@ import { mensagemCodigoSku } from "@/lib/codigo-sku-auto";
 import { mensagemTonalidade } from "@/lib/tonalidade";
 import { RespostaAuditoriaInvalida } from "@/lib/auditoria/leitor";
 import { AVISO_PEGA } from "@/lib/mural/troca";
-import { faltasDaMensagem, rotulosDasFaltas } from "@/lib/obrigatorios/erro";
+import { faltasDaMensagem, faltasDoErro, rotulosDasFaltas } from "@/lib/obrigatorios/erro";
 import { MOTIVO_LACRADO_SEM_PERMISSAO, textoCardLacradoNaoExclui, textoGradeLacrada, textoLacradoNaoExcluiOc, textoLacradoNaoSaiDaOc, textoPedidoDifere, textoPedidoLacrado } from "@/lib/lacrado";
 
 /** Texto ÚNICO de sessão expirada no app (JWT expirado do PostgREST, padrão "jwt" em inglês e a sessão ausente
@@ -455,6 +455,60 @@ export function textoErroEditarEmMassa(e: unknown): string | null {
   if (code === "40P01") return TEXTO_MASSA_AO_MESMO_TEMPO;
   if (code === "57014") return TEXTO_MASSA_DEMOROU;
   return null;
+}
+
+// Trava DURA (Deploy E, Task 10 parte III): Lista tipo Excel e grade do comprado (R2) e Importar "complementar" (R7). Ali não vale a regra 3 ("salva quem só mexe em
+// obrigatórios, mesmo que não todos"): a gravação só passa se NENHUM exigido ficar vazio. O texto é o geral de `mensagemObrigatorios` + a saída de cada tela.
+// Nada de prévia no cliente: o banco decide e a tela só traduz. Só a recusa de GRAVAR (`obrigatorios_faltando`, P0001): envio e mover nunca saem destas telas.
+export const TEXTO_OBRIG_LISTA_DE_UMA_VEZ = "Nesta lista é preciso preencher todos de uma vez; para preencher aos poucos, abra o card.";
+export const TEXTO_OBRIG_IMPORTAR_DE_UMA_VEZ = "Na importação é preciso trazer todos de uma vez; para preencher aos poucos, abra o card.";
+function textoObrigatoriosTravaDura(e: unknown, saida: string): string | null {
+  const faltas = faltasDoErro(e);
+  if (!faltas || faltas.tipo !== "salvar") return null;
+  const geral = mensagemObrigatorios("P0001", getMessage(e)); // direto (não `mensagemErro`): recusa esperada não vai para o console do dev
+  return geral ? `${geral} ${saida}` : null;
+}
+/** Lista tipo Excel e grade do comprado: o texto da recusa de obrigatório + "Nesta lista é preciso preencher todos de uma vez…". Outro erro → null. */
+export function textoRecusaObrigatoriosNaLista(e: unknown): string | null {
+  return textoObrigatoriosTravaDura(e, TEXTO_OBRIG_LISTA_DE_UMA_VEZ);
+}
+/** Importar dados (linha recusada): o texto da recusa de obrigatório + "Na importação é preciso trazer todos de uma vez…". Outro erro → null. */
+export function textoRecusaObrigatoriosNoImportar(e: unknown): string | null {
+  return textoObrigatoriosTravaDura(e, TEXTO_OBRIG_IMPORTAR_DE_UMA_VEZ);
+}
+
+// Integração (R7): o Salvar manda o lote inteiro (até 50 produtos) numa chamada só, tudo ou nada. A recusa lista os produtos pelo nome (os ids do erro cruzados com as linhas da
+// tela) e o rascunho fica intacto. O deadlock (40P01: a ordem card → produto da `integracao_salvar`, ruling da Task 5B) tem texto próprio e NUNCA cai no caminho de conflito (P0409).
+// Os textos gerais de 40P01/P0001 (`POR_CODIGO`, `mensagemObrigatorios`) seguem como são para as outras telas.
+export const TEXTO_INTEGRACAO_AO_MESMO_TEMPO = "Outra pessoa estava salvando estes produtos ao mesmo tempo. Tente de novo.";
+/** O que a tela da Integração sabe de uma linha sua: o id (`modelo_id`) que o banco manda no erro, o nome (o editado, se houver) e a REF. */
+export type LinhaIntegracaoRecusa = { modeloId: string; nome: string | null | undefined; ref?: string | null };
+const MAX_PRODUTOS_NA_RECUSA = 5;
+const produtosPorExtenso = (n: number) => (n === 1 ? "1 produto" : `${n} produtos`);
+/**
+ * O erro do Salvar da Integração que pede o contexto da tela (molde `textoErroEditarEmMassa`): a recusa de obrigatório (lista nome/REF → campos) e o 40P01.
+ * Qualquer outro erro → null (a tela cai no `mensagemErro`). Nunca mostra id cru: o que não está nas linhas da tela vira "Outro produto".
+ */
+export function textoErroSalvarIntegracao(e: unknown, linhas: readonly LinhaIntegracaoRecusa[]): string | null {
+  if (getCode(e) === "40P01") return TEXTO_INTEGRACAO_AO_MESMO_TEMPO;
+  const faltas = faltasDoErro(e);
+  if (!faltas || faltas.tipo !== "salvar") return null;
+  const porId = new Map(linhas.map((l) => [l.modeloId, l]));
+  const ids = Object.keys(faltas.porCard);
+  const total = ids.length + faltas.aMais;
+  const itens = ids.slice(0, MAX_PRODUTOS_NA_RECUSA).map((id) => {
+    const l = porId.get(id);
+    const campos = rotulosDasFaltas(faltas.porCard[id]).join(", ");
+    if (!l) return campos ? `Outro produto: ${campos}` : "Outro produto";
+    const nome = (l.nome ?? "").trim() || "(sem nome)";
+    const ref = (l.ref ?? "").trim();
+    const quem = ref ? `${nome} (${ref})` : nome;
+    return campos ? `${quem}: ${campos}` : quem;
+  });
+  const resto = total - itens.length;
+  const cabecalho = `${total === 1 ? "1 produto está" : `${total} produtos estão`} com campos obrigatórios vazios. Nada foi alterado.`;
+  const lista = itens.length > 0 ? ` ${itens.join("; ")}.` : "";
+  return `${cabecalho}${lista}${resto > 0 ? ` E mais ${produtosPorExtenso(resto)}.` : ""}`;
 }
 
 // Salvar único do Planejamento (`salvar_card_planejamento`, 20261108100000): recusas P0001 em ASCII com prefixo → texto PT. São erros de

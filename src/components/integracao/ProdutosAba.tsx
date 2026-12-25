@@ -35,7 +35,7 @@ import { InfoHover } from "@/components/shared/InfoHover";
 import { PageActionBar } from "@/components/shared/PageActionBar";
 import { useActiveTenantId } from "@/hooks/useActiveTenantId";
 import { useStoreTimezone } from "@/hooks/useStoreTimezone";
-import { mensagemErro } from "@/lib/erro-mensagem";
+import { mensagemErro, textoErroSalvarIntegracao } from "@/lib/erro-mensagem";
 import { TEXTO_MAO_DUPLA } from "@/lib/integracao/campos";
 import { classificarGerarJson, motivoGerarJson, tetoDaTela } from "@/lib/integracao/gerar-json";
 import {
@@ -487,6 +487,16 @@ export function ProdutosAba() {
       // (Task 13/T14 cobrem pré-validação de campo — fora do escopo desta aba), o toast aponta o produto quando o
       // lote tem exatamente 1 item sujo.
       onError: (e) => {
+        // Campos obrigatórios (Deploy E, R7): a recusa lista os produtos do lote pelo nome/REF (o texto já nomeia, sem o prefixo de cima) e o 40P01 tem texto próprio.
+        // Nada é limpo (o rascunho fica) e nada cai no caminho de conflito. Sem prévia no cliente: o banco decide.
+        const recusa = textoErroSalvarIntegracao(
+          e,
+          enviados.map((r) => ({ modeloId: r.modeloId, nome: r.valores.nome || r.nome, ref: r.valores.ref })),
+        );
+        if (recusa) {
+          toast.error(recusa, { duration: 12000 });
+          return;
+        }
         const msg = mensagemErro(e, "Não foi possível salvar as alterações.");
         toast.error(enviados.length === 1 ? `${enviados[0].nome}: ${msg}` : msg);
       },

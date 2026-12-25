@@ -1458,6 +1458,50 @@ describe("ProdutosAba — render (Save flip, merge 3-vias, mapeamento de erro)",
     await view.desmontar();
   });
 
+  // Campos obrigatórios em 2 níveis (Deploy E, R7): a recusa do banco do lote lista os produtos pelo nome/REF (sem o prefixo "Nome:" de cima) e o rascunho de TODOS fica.
+  // O 40P01 (ordem card → produto da integracao_salvar) tem texto próprio. Nenhum dos dois cai no caminho de conflito nem no toast genérico.
+  it("integracao_recusa_lista_os_produtos (tela): recusa de obrigatório com 2 produtos → toast com os 2 nomes; os 2 rascunhos continuam; 40P01 → texto próprio", async () => {
+    const lista = listaRaw([
+      produtoRaw({ modelo_id: "m1", raw: { nome: "Produto Um", ref: "REF0001", tamanho_tipo: "letra" } }),
+      produtoRaw({ modelo_id: "m2", raw: { nome: "Produto Dois", ref: "REF0002", tamanho_tipo: "letra" } }),
+    ]);
+    const recusa = Object.assign(new Error("obrigatorios_faltando: m1=ncm_preenchido,categoria_definida;m2=ncm_preenchido"), { code: "P0001" });
+    let erroDaVez: unknown = recusa;
+    const view = await montarComMocks({ lista, salvarImpl: async () => { throw erroDaVez; } });
+    const { act } = await import("react");
+    const inputM1 = () => view.container.querySelector<HTMLInputElement>('input[aria-label="Nome — Produto Um"]');
+    const inputM2 = () => view.container.querySelector<HTMLInputElement>('input[aria-label="Nome — Produto Dois"]');
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+      setter.call(inputM1()!, "Um Editado");
+      inputM1()!.dispatchEvent(new Event("input", { bubbles: true }));
+      setter.call(inputM2()!, "Dois Editado");
+      inputM2()!.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const botaoSalvar = () => [...document.body.querySelectorAll("button")].find((b) => b.textContent?.includes("Salvar") && !b.textContent?.includes("Descartar"));
+    await act(async () => { botaoSalvar()!.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+    await view.rodarSalvar();
+    const erros = (await toastMock()).error;
+    // o nome é o EDITADO (o que a pessoa vê na linha), com a REF
+    expect(erros).toHaveBeenCalledWith(
+      "2 produtos estão com campos obrigatórios vazios. Nada foi alterado. Um Editado (REF0001): NCM, Categoria; Dois Editado (REF0002): NCM.",
+      expect.objectContaining({ duration: expect.any(Number) }),
+    );
+    expect(inputM1()!.value).toBe("Um Editado");
+    expect(inputM2()!.value).toBe("Dois Editado");
+    // segunda tentativa: deadlock → texto próprio (sem o prefixo do produto), rascunhos ainda lá
+    erroDaVez = Object.assign(new Error("deadlock detected"), { code: "40P01" });
+    await act(async () => { botaoSalvar()!.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+    await view.rodarSalvar();
+    expect(erros).toHaveBeenLastCalledWith(
+      "Outra pessoa estava salvando estes produtos ao mesmo tempo. Tente de novo.",
+      expect.objectContaining({ duration: expect.any(Number) }),
+    );
+    expect(inputM1()!.value).toBe("Um Editado");
+    expect(inputM2()!.value).toBe("Dois Editado");
+    await view.desmontar();
+  });
+
   // Fix round 1 T12b — revisão A-I4/B-I7 (a): pré-validação no CLIENTE nomeando produto e campo — nunca chama a
   // mutation quando um valor já seria recusado pelo servidor (Nome vazio, aqui).
   it("pré-validação no cliente: Nome vazio bloqueia o Salvar ANTES de chamar a mutation, nomeando o produto", async () => {

@@ -12,7 +12,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { uploadToBucket } from "@/lib/storage-tenant";
-import { mensagemErro } from "@/lib/erro-mensagem";
+import { mensagemErro, textoRecusaObrigatoriosNoImportar } from "@/lib/erro-mensagem";
 import type {
   AcaoImport,
   EntidadeAgregada,
@@ -131,13 +131,21 @@ export async function importar(
       else if (acao === "inalterado") inalterados++;
       else criados++;
     } catch (err) {
-      // duplicata do banco (23505) vira "pulado"; o resto é "erro". Em ambos o motivo é a mensagem TRADUZIDA.
-      const msg = mensagemErro(err, "Erro ao importar.");
-      const dup = /duplicat|já exist|23505/i.test(String((err as { code?: string })?.code ?? "") + msg);
-      if (dup) pular(e, msg);
-      else {
-        itens.push({ ...base(e), status: "erro", motivo: msg });
+      // Campos obrigatórios (Deploy E, R7): item JÁ existente recusado pelo banco por obrigatório vazio = ERRO daquela linha (nunca "pulado"), com os campos e a saída
+      // ("trazer todos de uma vez"). Vem ANTES do teste de duplicata: o texto traduzido leva rótulos de campo e não pode cair nele por acaso. As outras linhas seguem.
+      const obrig = textoRecusaObrigatoriosNoImportar(err);
+      if (obrig) {
+        itens.push({ ...base(e), status: "erro", motivo: obrig });
         erros++;
+      } else {
+        // duplicata do banco (23505) vira "pulado"; o resto é "erro". Em ambos o motivo é a mensagem TRADUZIDA.
+        const msg = mensagemErro(err, "Erro ao importar.");
+        const dup = /duplicat|já exist|23505/i.test(String((err as { code?: string })?.code ?? "") + msg);
+        if (dup) pular(e, msg);
+        else {
+          itens.push({ ...base(e), status: "erro", motivo: msg });
+          erros++;
+        }
       }
     }
     feito++;

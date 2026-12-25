@@ -143,6 +143,8 @@ export async function salvarGradeRevenda(o: EntradaSalvarGrade): Promise<GradePo
     _grades: linhasGradeComprado(estado),
     _rev_base: o.revBase,
   });
+  // Sobe COMO VEM, inclusive a recusa de campos obrigatórios (`obrigatorios_faltando`, P0001; a trava aqui é DURA, R2, sem a regra 3): quem traduz é `textoErroSalvar` (salvar.ts),
+  // que acrescenta "Nesta lista é preciso preencher todos de uma vez…". Não vira conflito (P0409) e o rascunho da grade fica para a pessoa preencher no card.
   if (error) throw error;
   return estado;
 }

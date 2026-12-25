@@ -22,7 +22,7 @@ import {
   type ClienteLeitura,
 } from "@/lib/categoria-card-produto";
 import type { QueryClient } from "@tanstack/react-query";
-import { mensagemErro, mensagemLacrado } from "@/lib/erro-mensagem";
+import { mensagemErro, mensagemLacrado, textoRecusaObrigatoriosNaLista } from "@/lib/erro-mensagem";
 import type { EstadoModeloIntegracao } from "@/lib/integracao/trava";
 import {
   byKey,
@@ -262,10 +262,15 @@ export function invalidarListaSeLacrado(qc: Pick<QueryClient, "invalidateQueries
   return true;
 }
 
-/** Texto PT do erro de UMA linha (conflito/recusas/42501/P0001 traduzidos). */
+/**
+ * Texto PT do erro de UMA linha (conflito/recusas/42501/P0001 traduzidos).
+ * Campos obrigatórios (Deploy E, R2): a Lista tipo Excel tem a trava DURA, nos dois caminhos de gravação — a linha gravada direto (gatilho do banco, `salvarProduto`)
+ * e a grade do comprado (`salvar_grade_revenda`, `salvarGradeRevenda`, que sobe o erro como veio). Nos dois a recusa `obrigatorios_faltando` sai como
+ * "Para salvar nesta etapa, preencha: …" + "Nesta lista é preciso preencher todos de uma vez; para preencher aos poucos, abra o card."
+ */
 export function textoErroSalvar(e: unknown): string {
   if (e instanceof ConflitoProdutoError) return e.message;
-  return mensagemErro(e, "Erro ao salvar.");
+  return textoRecusaObrigatoriosNaLista(e) ?? mensagemErro(e, "Erro ao salvar.");
 }
 
 /** O pedaço do cliente do banco que o Salvar usa (o `supabase` do app, ou um fake nos testes). */
