@@ -931,6 +931,35 @@ describe("Mural — vaga de Repetição: o card base e a cópia", () => {
     expect(textoDoDialogo()).toContain("Repetição criada");
   });
 
+  it("a PORTA de criação recusou por obrigatório (a janela do marcador venceu): o aviso LISTA os campos que faltam, no lugar do texto fixo dos tecidos (Task 9, B2)", async () => {
+    await abrirRepeticao();
+    m.duplicar.mockRejectedValueOnce(Object.assign(new Error("obrigatorios_faltando: novo-bom=ncm_preenchido,categoria_definida"), { code: "P0001", etapaFalha: "tecidos", cardCriadoId: "novo-bom" }));
+    escolherBase("k-base");
+    clicar(botaoDoDialogo("Sim, criar a repetição"));
+    await tick();
+    expect(chamadas("mural_vaga_concluir")).toEqual([["mural_vaga_concluir", { _vaga_id: "v-rep", _modelo_id: "novo-bom" }]]);
+    expect(m.toast.error).toHaveBeenCalledWith("A nova versão foi criada, mas o BOM NÃO foi gravado — para gravar, preencha: NCM, Categoria. Abra a nova versão e salve pelo Sheet.");
+    expect(m.toast.error).not.toHaveBeenCalledWith(expect.stringContaining("tecidos NÃO foram para a Ficha (BOM)"));
+    expect(textoDoDialogo()).toContain("Repetição criada");
+  });
+
+  it("a recusa por obrigatório + a vaga que não concluiu: o 'Concluir a vaga' guarda os campos e o aviso do BOM não se perde na nova tentativa (B2)", async () => {
+    await abrirRepeticao();
+    m.duplicar.mockRejectedValueOnce(Object.assign(new Error("obrigatorios_faltando: novo-bom=ncm_preenchido"), { code: "P0001", etapaFalha: "tecidos", cardCriadoId: "novo-bom" }));
+    m.resp.mural_vaga_concluir = { data: null, error: { code: "P0001", message: "mural_vaga_invalida: card" } };
+    escolherBase("k-base");
+    clicar(botaoDoDialogo("Sim, criar a repetição"));
+    await tick();
+    expect(textoDoDialogo()).toContain("Deseja criar esta repetição?");
+    m.toast.error.mockClear();
+    m.resp.mural_vaga_concluir = { data: null, error: null };
+    clicar(botaoDoDialogo("Concluir a vaga"));
+    await tick();
+    expect(m.duplicar).toHaveBeenCalledTimes(1);
+    expect(m.toast.error).toHaveBeenCalledWith("A nova versão foi criada, mas o BOM NÃO foi gravado — para gravar, preencha: NCM. Abra a nova versão e salve pelo Sheet.");
+    expect(textoDoDialogo()).toContain("Repetição criada");
+  });
+
   it("o NCM do card base que não fecha 8 números: o card nasceu sem NCM e a pessoa é avisada (o mesmo aviso do Duplicar do Sheet)", async () => {
     await abrirRepeticao();
     m.tabelas.modelos = [{ id: "k-base", ncm: "111111" }];

@@ -25,6 +25,7 @@ import { useMuralAcoes } from "@/hooks/useMuralAcoes";
 import { useMuralPermissoes } from "@/hooks/useMuralPermissoes";
 import { useMuralVagasPlano } from "@/hooks/useMuralVagas";
 import { useTenantModules } from "@/hooks/useTenantModules";
+import { textoBomNaoGravadoNaCopia } from "@/lib/criacao-card-passos";
 import { mensagemErro } from "@/lib/erro-mensagem";
 import { limparCachePlanTecido } from "@/lib/mural/cache-plan-tecido";
 import { diaMes } from "@/lib/mural/formatar";
@@ -100,7 +101,7 @@ function Conteudo({ vaga, entrada, existe, onFechar }: CriarCardDaVagaDialogProp
   const [base, setBase] = useState<string | null>(null);
   const [busca, setBusca] = useState("");
   /** Repetição: o card JÁ nasceu mas a vaga não concluiu; o botão só refaz a conclusão. */
-  const [jaCriado, setJaCriado] = useState<{ id: string; bomFalhou: boolean } | null>(null);
+  const [jaCriado, setJaCriado] = useState<{ id: string; bomFalhou: boolean; bomCampos: string[] | null } | null>(null);
   const emVoo = useRef(false);
   const criouRef = useRef(false);
   const botaoFicar = useRef<HTMLButtonElement>(null);
@@ -160,10 +161,11 @@ function Conteudo({ vaga, entrada, existe, onFechar }: CriarCardDaVagaDialogProp
     if (!baseId) return;
     emVoo.current = true;
     try {
-      const r = await repetir.mutateAsync({ vaga, baseId, dataLancamento: lugar.data, modeloCriadoId: jaCriado?.id ?? null, bomFalhou: jaCriado?.bomFalhou });
+      const r = await repetir.mutateAsync({ vaga, baseId, dataLancamento: lugar.data, modeloCriadoId: jaCriado?.id ?? null, bomFalhou: jaCriado?.bomFalhou, bomCampos: jaCriado?.bomCampos ?? null });
       criouRef.current = true;
       limparCachePlanTecido(qc, vaga.colecaoId);
-      if (r.bomFalhou) toast.error(canEdit("criacao_desenvolvimento") ? AVISO_BOM_EDITA : AVISO_BOM_NAO_EDITA);
+      // Task 9, B2: se a falha do BOM foi a recusa por obrigatório da porta de criação, o aviso LISTA os campos que faltam
+      if (r.bomFalhou) toast.error(r.bomCampos ? textoBomNaoGravadoNaCopia(r.bomCampos, canEdit("criacao_desenvolvimento")) : canEdit("criacao_desenvolvimento") ? AVISO_BOM_EDITA : AVISO_BOM_NAO_EDITA);
       if (r.avisoNcm) toast.warning(r.avisoNcm);
       setCardId(r.cardId);
       setEtapa("criado");
@@ -172,7 +174,7 @@ function Conteudo({ vaga, entrada, existe, onFechar }: CriarCardDaVagaDialogProp
       if (criado) {
         // o card JÁ existe (a ficha foi gravada ou não): só a vaga não concluiu. Dizer isto com todas as letras, e o botão só conclui.
         limparCachePlanTecido(qc, vaga.colecaoId);
-        setJaCriado({ id: criado, bomFalhou: !!e.bomFalhou });
+        setJaCriado({ id: criado, bomFalhou: !!e.bomFalhou, bomCampos: Array.isArray(e.bomCampos) ? e.bomCampos : null });
         toast.error(`O card foi criado, mas a vaga não foi concluída. ${mensagemErro(e, "Não foi possível concluir a vaga.")} Use “Concluir a vaga” para tentar de novo (não crie outro card).`);
       } else {
         toast.error(mensagemErro(e, "Não foi possível criar a repetição."));

@@ -96,6 +96,17 @@ export function camposDaRecusaDaPorta(erro: unknown): string[] | null {
   return campos.length > 0 ? campos : null;
 }
 
+/**
+ * Duplicar e Repetição do Mural (Task 9, turno 4, item B2): a PORTA recusou por obrigatório depois de a cópia nascer — a cópia existe, o BOM NÃO foi gravado. O aviso lista os `campos` (rótulos de
+ * `camposDaRecusaDaPorta`). Quem NÃO edita o Desenvolvimento não regrava o BOM pelo Salvar dele (as colunas do Dev saem do payload), então é mandado pedir a quem edita (mesma distinção do texto dos tecidos).
+ */
+export function textoBomNaoGravadoNaCopia(campos: string[], podeEditarDev: boolean): string {
+  const lista = campos.join(", ");
+  return podeEditarDev
+    ? `A nova versão foi criada, mas o BOM NÃO foi gravado — para gravar, preencha: ${lista}. Abra a nova versão e salve pelo Sheet.`
+    : `A nova versão foi criada, mas o BOM NÃO foi gravado — para gravar, preencha: ${lista}. Peça a quem edita o Desenvolvimento para salvar a nova versão.`;
+}
+
 /** Texto do toast de erro do card NOVO já criado. Uma etapa => textos de sempre; várias => nomeia cada uma e o motivo. */
 export function textoFalhasPosCriacao(
   falhas: FalhaPosCriacao[],

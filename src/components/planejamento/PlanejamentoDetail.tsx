@@ -163,6 +163,7 @@ import { baseCustoPlanejamento, baseMarkupComMO, estimativaComCustosAdicionais, 
 import { somaCustosAdicionais } from "@/lib/custo";
 import { artigosTecidoPrincipais, insumoNovo } from "@/components/planejamento/planejamento-detail/ficha/ficha-calc";
 import { duplicarCard } from "@/lib/duplicar-card";
+import { camposDaRecusaDaPorta, textoBomNaoGravadoNaCopia } from "@/lib/criacao-card-passos";
 import { ehLinhaModelista, equipeTemPessoa, equipeVazia, equipeVisivel, TIPO_MODELISTA, TIPOS_COLABORADOR_FIXOS } from "@/lib/equipe/colaboradores";
 import {
   alinharIdsEquipe, idsTocadosEquipe, mergeDraftComEquipe, resolverConflitoEquipe, resumoLinhaEquipe, rotuloConflitoEquipe,
@@ -1555,10 +1556,14 @@ function PlanejamentoDetailConteudo({
         // novo" (o Salvar do Planejamento sem `canEdit("criacao_desenvolvimento")` OMITE as colunas do Dev —
         // decisão F3 #8 —, então o BOM nunca seria regravado por essa pessoa). Mesma condição/mesma mensagem
         // em `usePlanejamentoSave.ts` (card novo, `etapaFalha === "tecidos"`).
+        // Campos obrigatórios (Task 9, B2): se a PORTA de criação recusou por obrigatório (a janela do marcador venceu), o aviso LISTA os campos que faltam.
+        const camposObrig = camposDaRecusaDaPorta(e);
         toast.error(
-          podeEditarDev
-            ? "A nova versão foi criada, mas os tecidos NÃO foram para a Ficha (BOM). Abra a nova versão e salve de novo para gravá-los."
-            : "A nova versão foi criada, mas os tecidos NÃO foram para a Ficha (BOM). Peça a quem edita o Desenvolvimento para salvar a nova versão.",
+          camposObrig
+            ? textoBomNaoGravadoNaCopia(camposObrig, podeEditarDev)
+            : podeEditarDev
+              ? "A nova versão foi criada, mas os tecidos NÃO foram para a Ficha (BOM). Abra a nova versão e salve de novo para gravá-los."
+              : "A nova versão foi criada, mas os tecidos NÃO foram para a Ficha (BOM). Peça a quem edita o Desenvolvimento para salvar a nova versão.",
         );
         // a cópia JÁ foi criada (sem NCM, se o de origem não fechava 8 números): o aviso do NCM também vale aqui
         const avisoNcm = ncmParaDuplicar(draft.ncm).aviso;

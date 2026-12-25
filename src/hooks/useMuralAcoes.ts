@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient, type UseMutationResult } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { camposDaRecusaDaPorta } from "@/lib/criacao-card-passos";
 import { duplicarCardPorId, type DestinoDuplicar } from "@/lib/duplicar-card";
 import { ncmParaDuplicar } from "@/lib/ncm";
 import { aparenciaVazia } from "@/lib/mural/aparencia";
@@ -28,11 +29,11 @@ export type VirarCardArgs = { vagaId: string; slotPlanoId: string | null };
 /**
  * Repetição (D9): `duplicarCardPorId` (a cópia do card base, no lugar da vaga) + `mural_vaga_concluir` (a vaga some). `dataLancamento` = a data do lançamento da vaga, como o quadro a mostra (`lugarDaVaga`).
  * `modeloCriadoId` = o card que JÁ nasceu numa tentativa anterior cuja conclusão da vaga falhou: com ele a ação só conclui (NUNCA duplica outra vez); `bomFalhou` = a tentativa anterior já sabia que a ficha (BOM) do card não foi gravada
- * (o erro de `mural_vaga_concluir` o devolve em `bomFalhou`, e o aviso do BOM não se perde na nova tentativa).
+ * (o erro de `mural_vaga_concluir` o devolve em `bomFalhou`, e o aviso do BOM não se perde na nova tentativa). `bomCampos` = os campos obrigatórios que a porta de criação cobrou quando a falha do BOM foi essa recusa (Task 9, B2).
  */
-export type RepetirArgs = { vaga: MuralVaga; baseId: string; dataLancamento: string | null; modeloCriadoId?: string | null; bomFalhou?: boolean };
-/** `bomFalhou` = o card nasceu mas a ficha (BOM) não foi gravada (o mesmo caso do Duplicar do Sheet); `avisoNcm` = o NCM do card base não fechava 8 números e a cópia nasceu sem NCM. */
-export type ResultadoRepeticao = { cardId: string; bomFalhou: boolean; avisoNcm: string | null };
+export type RepetirArgs = { vaga: MuralVaga; baseId: string; dataLancamento: string | null; modeloCriadoId?: string | null; bomFalhou?: boolean; bomCampos?: string[] | null };
+/** `bomFalhou` = o card nasceu mas a ficha (BOM) não foi gravada (o mesmo caso do Duplicar do Sheet); `bomCampos` = quando foi a recusa por obrigatório da porta de criação, os campos que faltam (senão null); `avisoNcm` = o NCM do card base não fechava 8 números e a cópia nasceu sem NCM. */
+export type ResultadoRepeticao = { cardId: string; bomFalhou: boolean; bomCampos: string[] | null; avisoNcm: string | null };
 /**
  * Colar (`id` nulo) ou editar/mover um adesivo (`mural_salvar_adesivo`). `x`/`y` = o canto do adesivo RELATIVO ao canto do painel (ou da faixa) em px do quadro (sem zoom); vão arredondados. `subcolecaoId` nulo = a faixa
  * da coleção. `revBase` = a versão que a pessoa viu (`null` ao colar; edição com versão velha = P0409). O servidor só deixa o autor ou o administrador editar. Devolve `{id, rev}`.
@@ -337,12 +338,13 @@ const SUMIU_VAGA = { code: "P0002", message: "nao_encontrado: mural_vaga" };
 const SUMIU_COLECAO = { code: "P0001", message: "mural_vaga_invalida: colecao" };
 const SUMIU_SUBCOLECAO = { code: "P0001", message: "mural_vaga_invalida: subcolecao" };
 
-/** `mural_vaga_concluir` com o card que nasceu. Se falha, o erro leva `cardCriadoId` (o card JÁ existe: quem chama refaz só esta parte) e `bomFalhou` (a ficha dele não foi gravada). */
-async function concluirVaga(vagaId: string, cardId: string, bomFalhou = false): Promise<void> {
+/** `mural_vaga_concluir` com o card que nasceu. Se falha, o erro leva `cardCriadoId` (o card JÁ existe: quem chama refaz só esta parte), `bomFalhou` (a ficha dele não foi gravada) e `bomCampos` (os campos que a porta cobrou, se foi isso). */
+async function concluirVaga(vagaId: string, cardId: string, bomFalhou = false, bomCampos: string[] | null = null): Promise<void> {
   const { error } = await supabase.rpc("mural_vaga_concluir" as any, { _vaga_id: vagaId, _modelo_id: cardId });
   if (error) {
     (error as any).cardCriadoId = cardId;
     (error as any).bomFalhou = bomFalhou;
+    (error as any).bomCampos = bomCampos;
     throw error;
   }
 }
@@ -367,8 +369,9 @@ async function avisoDoNcm(baseId: string): Promise<string | null> {
 async function repetirVaga(v: RepetirArgs): Promise<ResultadoRepeticao> {
   // 2ª tentativa depois de a vaga não concluir: o card já existe, só conclui (nunca duplica outra vez)
   if (v.modeloCriadoId) {
-    await concluirVaga(v.vaga.id, v.modeloCriadoId, !!v.bomFalhou);
-    return { cardId: v.modeloCriadoId, bomFalhou: !!v.bomFalhou, avisoNcm: await avisoDoNcm(v.baseId) };
+    const campos = v.bomFalhou ? v.bomCampos ?? null : null;
+    await concluirVaga(v.vaga.id, v.modeloCriadoId, !!v.bomFalhou, campos);
+    return { cardId: v.modeloCriadoId, bomFalhou: !!v.bomFalhou, bomCampos: campos, avisoNcm: await avisoDoNcm(v.baseId) };
   }
   const vagaAgora = await lerLinha("mural_vagas", "id, colecao_id, subcolecao_id, semana", v.vaga.id, SUMIU_VAGA);
   const colecaoId = String(vagaAgora.colecao_id);
@@ -382,13 +385,15 @@ async function repetirVaga(v: RepetirArgs): Promise<ResultadoRepeticao> {
 
   let cardId: string;
   let bomFalhou = false;
+  let bomCampos: string[] | null = null;
   try {
     cardId = (await duplicarCardPorId(v.baseId, destino)).id;
   } catch (e: any) {
-    // o card JÁ nasceu e só a gravação da ficha (BOM) falhou: não desfaz; a vaga é concluída com ele (senão a vaga ficaria e o próximo clique faria outra cópia)
-    if (e?.etapaFalha === "tecidos" && typeof e?.cardCriadoId === "string") { cardId = e.cardCriadoId; bomFalhou = true; }
+    // o card JÁ nasceu e só a gravação da ficha (BOM) falhou: não desfaz; a vaga é concluída com ele (senão a vaga ficaria e o próximo clique faria outra cópia).
+    // Se a falha foi a recusa por obrigatório da porta de criação (a janela do marcador venceu), os campos que faltam vão no resultado (Task 9, B2).
+    if (e?.etapaFalha === "tecidos" && typeof e?.cardCriadoId === "string") { cardId = e.cardCriadoId; bomFalhou = true; bomCampos = camposDaRecusaDaPorta(e); }
     else throw e;
   }
-  await concluirVaga(v.vaga.id, cardId, bomFalhou);
-  return { cardId, bomFalhou, avisoNcm: await avisoDoNcm(v.baseId) };
+  await concluirVaga(v.vaga.id, cardId, bomFalhou, bomCampos);
+  return { cardId, bomFalhou, bomCampos, avisoNcm: await avisoDoNcm(v.baseId) };
 }
