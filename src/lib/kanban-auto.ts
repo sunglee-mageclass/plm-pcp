@@ -44,7 +44,9 @@ export type Derivacao = {
   faltando: string[];
 };
 
-export type AcaoDrop = "fixar" | "soltar" | "nada" | "bloquear_faltando" | "bloquear_ja_cumprida" | "fora_do_fluxo";
+/** `bloquear_obrigatorio` (Deploy E, campos obrigatórios) NÃO sai do motor puro deste arquivo: vem de `destinoDropComObrig` (src/lib/obrigatorios/saida-kanban.ts) e do `kanban_mover` do banco
+ *  quando o destino passa do limite do card (campo obrigatório vazio) — `faltando` traz as chaves dos campos. */
+export type AcaoDrop = "fixar" | "soltar" | "nada" | "bloquear_faltando" | "bloquear_ja_cumprida" | "bloquear_obrigatorio" | "fora_do_fluxo";
 export type DestinoDrop = { acao: AcaoDrop; status: string | null; faltando: string[] };
 
 export type ModeloKanban = {

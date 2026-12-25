@@ -140,6 +140,7 @@ function frasePronto(acao: AcaoDrop | null, label: string): string | null {
       return `Pronto! Pode arrastar o card para ${coluna}.`;
     case "bloquear_faltando":
     case "bloquear_ja_cumprida":
+    case "bloquear_obrigatorio": // campo obrigatório vazio segura o card (D9): recusa como as outras, sem frase de "pronto" (o corvo é da Task 10C)
     case "fora_do_fluxo":
     case null:
       return null;
