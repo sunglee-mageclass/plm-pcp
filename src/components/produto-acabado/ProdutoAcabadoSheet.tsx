@@ -59,7 +59,7 @@ import { useObrigConfig } from "@/hooks/useObrigConfig";
 import { AvisoObrigatorios } from "@/components/shared/AvisoObrigatorios";
 import { ehProdutoFaltamObrigatorios, faltasDaRecusaDoProduto, linhasDoAvisoProduto, ProdutoFaltamObrigatoriosError } from "@/lib/obrigatorios/previa-produto";
 import { criarLeitorFresco, exigidosDoProduto, portaoDaPrevia, previaComLeituraFresca, type ClienteFresco, type ConfigObrigProduto } from "@/lib/obrigatorios/leitura-fresca-card";
-import { dadosDoLotePA, previaDoProdutoPA, unidadesDoSalvarPA } from "./obrigatorios-pa";
+import { dadosDoLotePA, precoEsvaziaCanal, previaDoProdutoPA, unidadesDoSalvarPA } from "./obrigatorios-pa";
 
 type SubRow = { id: string; nome: string; ordem: number };
 
@@ -509,6 +509,7 @@ export function ProdutoAcabadoSheet({ colecaoId, subInicial = null, focoProduto 
    */
   const previaDoSalvarPA = (p: ProdutoDraft, dados: Record<string, unknown>, preco: PrecoPA | null, servidor: ProdutoDraft | undefined) => {
     if (!servidor || !p.modelo_id) return null;
+    if (precoEsvaziaCanal(preco)) return null; // esvaziar o preço pode fazer o card voltar de coluna depois do `_preco`: a prévia não decide, o banco julga (regra 12)
     const modeloId = p.modelo_id;
     const { config, condMap } = obrigRef.current;
     const doMapa = exigidosDoProduto(config, p, Object.hasOwn(condMap, modeloId) ? condMap[modeloId] : null);
