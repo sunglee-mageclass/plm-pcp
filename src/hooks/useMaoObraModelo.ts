@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { mensagemErro } from "@/lib/erro-mensagem";
+import { textoMoRecusada } from "@/lib/obrigatorios/previa-produto";
 import { moLinhasEqual, moLinhaVaiReabrir } from "@/lib/mao-obra";
 import type { MaoObraEditorLinha, CategoriaServicoOpt } from "@/components/planejamento/MaoObraEditor";
 
@@ -93,7 +94,9 @@ export function useMaoObraModelo(modeloId: string | null | undefined, podeVerCus
       qc.invalidateQueries({ queryKey: ["produtos-acabados"] });
       qc.invalidateQueries({ queryKey: ["produtos-importados"] });
     },
-    onError: (e: any) => toast.error(mensagemErro(e, "Não foi possível salvar a mão de obra.")),
+    // Campos obrigatórios (Deploy E, Task 10): a M.O. não preenche nenhum campo do card — a recusa do banco manda a pessoa para o Sheet do card do produto. O rascunho (`linhas`) e a base ficam
+    // intactos (só o sucesso mexe na base), então nada digitado se perde.
+    onError: (e: any) => toast.error(textoMoRecusada(e) ?? mensagemErro(e, "Não foi possível salvar a mão de obra.")),
   });
 
   const aprovar = useMutation({
