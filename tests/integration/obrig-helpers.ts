@@ -94,8 +94,8 @@ export const OBRIG_FILA: readonly ObrigEntrada[] = [
     drop: "supabase/rollback/20261231998000_obrig_envio_down_drop.sql",
   },
   {
-    // Task 6B: o card não sai da coluna com obrigatório vazio (3 funções redefinidas, nada novo: `_kanban_derivar_lote` capa a derivação, `kanban_mover` confere o limite, `_obrig_posicoes` lê o card fixado em coluna
-    // manual pela coluna dele). Viva = o `_kanban_derivar_lote` cita o capador. Só tem `down` (devolve os 3 textos de antes: md5 no cabeçalho da migration). Fica POR CIMA de tudo e sai PRIMEIRO na volta (LIFO),
+    // Task 6B: o card não sai da coluna com obrigatório vazio (5 funções redefinidas desde 567913f8, nada novo: `_kanban_derivar_lote` capa a derivação, `kanban_mover` confere o limite, `_obrig_posicoes` lê o card fixado em coluna
+    // manual pela coluna dele, e as 2 do envio `_obrig_faltas_envio` e `_obrig_conferir_campos_envio` julgam pela mais adiantada). Viva = o `_kanban_derivar_lote` cita o capador. Só tem `down` (devolve os 5 textos de antes: md5 no cabeçalho da migration). Fica POR CIMA de tudo e sai PRIMEIRO na volta (LIFO),
     // antes dos `_down_drop` da 994000/995000 (a guarda deles varre o texto das funções e acharia o nome dos helpers no `_kanban_derivar_lote` novo).
     id: "998500",
     vivaSql:
@@ -109,6 +109,15 @@ export const OBRIG_FILA: readonly ObrigEntrada[] = [
     vivaSql:
       "SELECT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid = to_regprocedure('public._obrig_colunas_efetivas(uuid,boolean,text[])') AND position('AS MATERIALIZED' in p.prosrc) > 0) AS v",
     down: "supabase/rollback/20261231998600_obrig_colunas_materialized_down.sql",
+  },
+  {
+    // Task 6C: card em Reprovado não vai ao PCP (`salvar_explosao` e `baixar_estoque_tecido_corte` redefinidas por cima da 998000) e o restaurar do retrato do kanban respeita o teto (`kanban_restaurar`). Nada novo é criado. Viva = o
+    // `kanban_restaurar` cita o limite dos obrigatórios (só o texto novo o cita). Só tem `down` (devolve os 3 textos de antes: md5 no cabeçalho da migration). Fica POR CIMA de tudo e sai PRIMEIRO na volta (LIFO): o `_down` da 998000 só
+    // aceita o texto da 998000 e o `_down_drop` da 994000 recusa enquanto o `kanban_restaurar` novo citar os helpers dela.
+    id: "998700",
+    vivaSql:
+      "SELECT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid = to_regprocedure('public.kanban_restaurar(uuid)') AND position('_obrig_limite_puro(' in p.prosrc) > 0) AS v",
+    down: "supabase/rollback/20261231998700_obrig_envio_reprovado_down.sql",
   },
 ];
 

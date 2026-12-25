@@ -32,7 +32,7 @@ import { fileURLToPath } from "node:url";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
 import { dropObrigSePreciso } from "./obrig-helpers";
 import { MD5_700_ANTES, MD5_700_DEPOIS } from "./bxe-md5";
-import { OBRIG_998000_MD5 } from "./obrig-envio-dados";
+import { OBRIG_998000_MD5, OBRIG_998700_MD5 } from "./obrig-envio-dados";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -269,6 +269,22 @@ export const LOSSG_SUCESSORAS: LossgSucessora[] = [
     MD5: {
       [OBRIG_998000_MD5.salvar.sig]: { antes: OBRIG_998000_MD5.salvar.antes, depois: OBRIG_998000_MD5.salvar.depois },
       [OBRIG_998000_MD5.baixar.sig]: { antes: OBRIG_998000_MD5.baixar.antes, depois: OBRIG_998000_MD5.baixar.depois },
+    },
+    foraDoGancho: true,
+  },
+  // 998700 (Deploy E, campos obrigatórios, Task 6C): REDEFINE `salvar_explosao` e `baixar_estoque_tecido_corte` POR CIMA da 998000 (e `kanban_restaurar`, de OUTRA cadeia: ver `OBRIG_998700_SUCESSORAS_BK`) para recusar o card em
+  // Reprovado no envio ao PCP. O ANTES = o DEPOIS da 998000; o DEPOIS sai de `obrig-envio-dados.ts` (o teste "registro" de obrig-envio-reprovado.test.ts o confere contra o cabeçalho ACCEPTED-MD5). Sem `drop`: nada novo é criado.
+  // O `_down` devolve as duas ao texto da 998000: a 998000_down só passa depois dele (LIFO; `voltaObrigEnvioSePreciso` e `OBRIG_FILA` tiram a 998700 primeiro).
+  {
+    id: "998700",
+    arq: {
+      mig: "supabase/migrations/20261231998700_obrig_envio_reprovado.sql",
+      down: "supabase/rollback/20261231998700_obrig_envio_reprovado_down.sql",
+    },
+    sentinela: SIG_SALVAR_EXPLOSAO,
+    MD5: {
+      [OBRIG_998700_MD5.salvar.sig]: { antes: OBRIG_998700_MD5.salvar.antes, depois: OBRIG_998700_MD5.salvar.depois },
+      [OBRIG_998700_MD5.baixar.sig]: { antes: OBRIG_998700_MD5.baixar.antes, depois: OBRIG_998700_MD5.baixar.depois },
     },
     foraDoGancho: true,
   },

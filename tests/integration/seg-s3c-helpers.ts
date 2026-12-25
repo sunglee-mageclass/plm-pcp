@@ -31,7 +31,7 @@ export const OBRIG_5700_MD5: Record<string, string> = {
 /** LIFO: a 995700 (Deploy E, Task 3C) fica POR CIMA da S3c nas 2 RPCs dela; a ida e a volta da S3c só aceitam o texto da S3c, então ela sai antes (o `_down` e o `_down_drop` dela). No-op se não está viva. */
 export async function voltaObrig5700SePreciso(c: Client): Promise<void> {
   const { OBRIG_FILA, dropObrigSePreciso } = await import("./obrig-helpers"); // import dinâmico: obrig-helpers puxa o vitest
-  await dropObrigSePreciso(c, OBRIG_FILA.filter((e) => e.id === "995700" || e.id === "996000" || e.id === "997000" || e.id === "997500" || e.id === "998000" || e.id === "998500" || e.id === "998600")); // a 996000 (Task 4) fica por cima da 995700 e sai antes (o conferente dela cita o marcador de criação)
+  await dropObrigSePreciso(c, OBRIG_FILA.filter((e) => e.id === "995700" || e.id === "996000" || e.id === "997000" || e.id === "997500" || e.id === "998000" || e.id === "998500" || e.id === "998600" || e.id === "998700")); // a 996000 (Task 4) fica por cima da 995700 e sai antes (o conferente dela cita o marcador de criação)
 }
 
 async function zeraTimeouts(c: Client): Promise<void> {

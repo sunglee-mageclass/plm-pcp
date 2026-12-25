@@ -41,7 +41,7 @@ export const OBRIG_5B_S3D_MD5: Record<string, string> = { [OBRIG_5B.integracao_s
 /** LIFO: a 997500 (Deploy E, Task 5B) fica POR CIMA de tudo nas 3 RPCs do Importar/Integração; sai ANTES de qualquer volta das migrations de baixo. No-op se não está viva. */
 export async function voltaObrig5BSePreciso(c: Client): Promise<void> {
   const { OBRIG_FILA, dropObrigSePreciso } = await import("./obrig-helpers"); // import dinâmico: obrig-helpers puxa o vitest
-  await dropObrigSePreciso(c, OBRIG_FILA.filter((e) => e.id === "997500" || e.id === "998000" || e.id === "998500" || e.id === "998600"));
+  await dropObrigSePreciso(c, OBRIG_FILA.filter((e) => e.id === "997500" || e.id === "998000" || e.id === "998500" || e.id === "998600" || e.id === "998700"));
 }
 
 /** LIFO: a 995500 (Deploy E, Task 3B) fica POR CIMA da S3d nas 5 RPCs de produto; a ida e a volta da S3d só aceitam o texto da S3d, então ela sai antes. No-op se não está viva. */

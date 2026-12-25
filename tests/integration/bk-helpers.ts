@@ -19,7 +19,8 @@ import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
 import { OBRIG_996000_SUCESSORAS_BK } from "./obrig-trava-direta-dados"; // só dados (sem vitest): o elo da 996000 do Deploy E (criar_card_simulacao)
-import { OBRIG_998500_SUCESSORAS_BK } from "./obrig-saida-dados"; // só dados (sem vitest): o elo da 998500 do Deploy E (kanban_mover)
+import { OBRIG_998500_SUCESSORAS_BK } from "./obrig-saida-dados";
+import { OBRIG_998700_SUCESSORAS_BK } from "./obrig-envio-dados"; // só dados: o elo da 998700 (Task 6C, kanban_restaurar) // só dados (sem vitest): o elo da 998500 do Deploy E (kanban_mover)
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -149,7 +150,7 @@ export async function aplicaBk(c: Client, ate?: BlocoBk["id"]): Promise<void> {
 /** Desfaz a 996000 (`_down` e `_down_drop` dela, em LIFO) NESTA txn, se viva. Import dinâmico: `obrig-helpers` puxa o vitest (mesmo molde de `voltaObrig5700SePreciso`, seg-s3c-helpers). */
 async function voltaObrig996000SePreciso(c: Client): Promise<void> {
   const { OBRIG_FILA, dropObrigSePreciso } = await import("./obrig-helpers");
-  await dropObrigSePreciso(c, OBRIG_FILA.filter((e) => e.id === "996000" || e.id === "997000" || e.id === "997500" || e.id === "998000" || e.id === "998500" || e.id === "998600")); // a 997000 (Task 5) e as de cima ficam por cima da 996000 e saem antes
+  await dropObrigSePreciso(c, OBRIG_FILA.filter((e) => e.id === "996000" || e.id === "997000" || e.id === "997500" || e.id === "998000" || e.id === "998500" || e.id === "998600" || e.id === "998700")); // a 997000 (Task 5) e as de cima ficam por cima da 996000 e saem antes
 }
 
 /** Volta TODOS os blocos vivos, LIFO, pelos `_down` neutros (B4/F2.1 ficam: o `_down` deles é no-op). */
@@ -198,5 +199,7 @@ export function md5BkSucessor(sig: string, pinado?: string): string[] {
   for (const e of OBRIG_996000_SUCESSORAS_BK) if (e.sig === k && (!pinado || out.includes(e.antes)) && !out.includes(e.depois)) out.push(e.depois);
   // cadeia → Deploy E: a 998500 (Task 6B) redefine `kanban_mover` por cima da B3
   for (const e of OBRIG_998500_SUCESSORAS_BK) if (e.sig === k && (!pinado || out.includes(e.antes)) && !out.includes(e.depois)) out.push(e.depois);
+  // cadeia → Deploy E: a 998700 (Task 6C) redefine `kanban_restaurar` por cima da B3
+  for (const e of OBRIG_998700_SUCESSORAS_BK) if (e.sig === k && (!pinado || out.includes(e.antes)) && !out.includes(e.depois)) out.push(e.depois);
   return out;
 }

@@ -83,7 +83,7 @@ async function garante(c: Client): Promise<void> {
 }
 /** Desfaz SÓ a 997500 NESTA txn (o `_down`). */
 async function sem5B(c: Client): Promise<void> {
-  await dropObrigSePreciso(c, OBRIG_FILA.filter((e) => e.id === "997500" || e.id === "998000" || e.id === "998500" || e.id === "998600"));
+  await dropObrigSePreciso(c, OBRIG_FILA.filter((e) => e.id === "997500" || e.id === "998000" || e.id === "998500" || e.id === "998600" || e.id === "998700"));
 }
 
 /** Páginas que a pessoa de teste (U_COMUM) ganha além das 2 do Planejamento/Desenvolvimento: Importar, Integração e as 2 seções de preço. A linha `integracao*` só grava com o JWT do super admin (gatilho). */

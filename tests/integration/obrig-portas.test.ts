@@ -74,9 +74,9 @@ async function garante(c: Client): Promise<void> {
   if (!(await obrigViva(c, E5700)) || (await md5Vivo(c, SIG_MO)) === ANTES[SIG_MO]) await aplica(c, MIG);
 }
 /** Desfaz SÓ a 996000 (Task 4) NESTA txn: o `_down_drop` da 995700 recusa enquanto o conferente dela citar o marcador de criação (LIFO). */
-const sem9960 = (c: Client): Promise<void> => dropObrigSePreciso(c, OBRIG_FILA.filter((e) => e.id === "996000" || e.id === "997000" || e.id === "997500" || e.id === "998000" || e.id === "998500" || e.id === "998600"));
+const sem9960 = (c: Client): Promise<void> => dropObrigSePreciso(c, OBRIG_FILA.filter((e) => e.id === "996000" || e.id === "997000" || e.id === "997500" || e.id === "998000" || e.id === "998500" || e.id === "998600" || e.id === "998700"));
 /** Desfaz a 995700 (o `_down` e o `_down_drop` dela) NESTA txn; a 996000 (Task 4) fica por cima e sai ANTES (o conferente dela cita o marcador de criação da 995700). */
-const sem5700 = (c: Client): Promise<void> => dropObrigSePreciso(c, OBRIG_FILA.filter((e) => e.id === "995700" || e.id === "996000" || e.id === "997000" || e.id === "997500" || e.id === "998000" || e.id === "998500" || e.id === "998600"));
+const sem5700 = (c: Client): Promise<void> => dropObrigSePreciso(c, OBRIG_FILA.filter((e) => e.id === "995700" || e.id === "996000" || e.id === "997000" || e.id === "997500" || e.id === "998000" || e.id === "998500" || e.id === "998600" || e.id === "998700"));
 
 /** Card criado pelo usuário COMUM (quem chama as RPCs nos testes): o gatilho do servidor grava nele o marcador de criação DELE (10 minutos). O super admin usa `criarCardBase` (padrão U_SUPER). */
 const criarCard = (c: Client, o: Omit<NonNullable<Parameters<typeof criarCardBase>[1]>, "autor"> = {}) => criarCardBase(c, { ...o, autor: U_COMUM });

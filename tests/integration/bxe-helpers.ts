@@ -17,7 +17,7 @@ import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
 import { aplicaAudg, audgViva, ROOT, zeraTravas } from "./audg-helpers";
 import { aplicaLossg, md5LossgSucessor } from "./lossg-helpers";
 import { MD5_700_ANTES, MD5_700_DEPOIS, MD5_700_NOVAS } from "./bxe-md5";
-import { OBRIG_998000_MD5 } from "./obrig-envio-dados";
+import { OBRIG_998000_MD5, OBRIG_998700_MD5 } from "./obrig-envio-dados";
 
 export const BXE_ARQ = {
   mig: "supabase/migrations/20261231700000_explosao_baixa_ao_salvar.sql",
@@ -53,8 +53,33 @@ export async function obrigEnvioViva(c: Client): Promise<boolean> {
   return false;
 }
 
+// 998700 (Deploy E, Task 6C): redefine `salvar_explosao`, `baixar_estoque_tecido_corte` e `kanban_restaurar` POR CIMA da 998000. O `_down` da 998000 só aceita o texto da 998000: a 998700 sai ANTES (LIFO).
+export const OBRIG_REPROVADO_ARQ = {
+  mig: "supabase/migrations/20261231998700_obrig_envio_reprovado.sql",
+  down: "supabase/rollback/20261231998700_obrig_envio_reprovado_down.sql",
+};
+const TRES_998700 = [OBRIG_998700_MD5.salvar, OBRIG_998700_MD5.baixar, OBRIG_998700_MD5.restaurar] as const;
+
+/** Alguma das 3 funções que a 998700 redefine está no DEPOIS dela? */
+export async function obrigReprovadoViva(c: Client): Promise<boolean> {
+  for (const f of TRES_998700) if ((await md5De(c, f.sig)) === f.depois) return true;
+  return false;
+}
+
+/** Desfaz NESTA txn a 998700 (devolve as 3 funções ao texto de ANTES). No-op sem ela ou sem o arquivo no disco. */
+export async function voltaObrigReprovadoSePreciso(c: Client): Promise<void> {
+  if (!existsSync(ROOT + OBRIG_REPROVADO_ARQ.down) || !(await obrigReprovadoViva(c))) return;
+  exigeBancoLocal();
+  try {
+    await aplicarArquivo(c, OBRIG_REPROVADO_ARQ.down);
+  } finally {
+    await zeraTravas(c);
+  }
+}
+
 /** Desfaz NESTA txn a 998000 (o `_down` devolve as 3 RPCs ao texto de ANTES; as 4 funções novas FICAM, inertes). No-op sem ela ou sem o arquivo no disco. Sai ANTES da 700000 (LIFO: a guarda do `_down` da 700000 exige o texto dela). */
 export async function voltaObrigEnvioSePreciso(c: Client): Promise<void> {
+  await voltaObrigReprovadoSePreciso(c); // LIFO: a 998700 (Task 6C) fica por cima da 998000
   if (!existsSync(ROOT + OBRIG_ENVIO_ARQ.down) || !(await obrigEnvioViva(c))) return;
   exigeBancoLocal();
   try {
