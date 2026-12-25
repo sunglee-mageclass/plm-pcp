@@ -15,8 +15,11 @@ import type { EstadoBom } from "./ficha-calc";
 import type { Draft } from "@/components/planejamento/modelo-shared";
 import { normalizarDraftSalvo } from "@/components/planejamento/planejamento-detail/helpers";
 import { normalizarColaboradores, type LinhaColaborador } from "@/lib/equipe/colaboradores";
+import { entradaParaDerivacao, type KanbanAutoConfig } from "@/lib/kanban-auto";
 import { OBRIG_ROTULO, OBRIG_UNIDADES, condicoesDaUnidade } from "@/lib/obrigatorios/catalogo";
-import { faltasDoEnvio, veredito, type ObrigConfig } from "@/lib/obrigatorios/regra";
+import { faltasDoErro, rotulosDasFaltas } from "@/lib/obrigatorios/erro";
+import { exigidosNaPosicao, faltasDoEnvio, fluxoDaOrigem, veredito, type ObrigConfig } from "@/lib/obrigatorios/regra";
+import { posicaoEnvioParaObrig, posicaoParaObrig, type ModeloObrig } from "@/lib/obrigatorios/saida-kanban";
 
 export type EntradaPrevisao = {
   /** `exigidosNaPosicao` com `posicaoParaObrig` do card SALVO (nos botões de envio: `posicaoEnvioParaObrig`). */
@@ -232,4 +235,108 @@ export function faltasEnvioPcp(cfg: ObrigConfig, exigidos: string[] | null | und
 export function textoAvisoEnvioPcp(modo: "enviar" | "reenviar", campos?: readonly string[]): string {
   const base = modo === "reenviar" ? "Para reenviar para PCP, preencha no card do produto" : "Para enviar para PCP, preencha no card do produto";
   return campos && campos.length > 0 ? `${base}: ${campos.join(", ")}.` : base;
+}
+
+// ── a ligação na tela do Sheet (Task 9, turno 2) ─────────────────────────────────────────────────────────────────────────────────────
+/** O que a tela sabe do card SALVO e da loja para saber o que ele exige (tudo vem de leituras que podem estar carregando ou ter falhado). */
+export type ContextoObrig = {
+  /** `useObrigConfig().pronto` e `.erro`: carregando ou com erro `cfg` vem VAZIO, e "nada exigido" não é "a loja não exige nada". */
+  pronto: boolean;
+  erro: boolean;
+  cfg: ObrigConfig;
+  kanbanCfg: KanbanAutoConfig;
+  /** O card como o kanban o vê (origem e status SALVOS) + o status do Planejamento (Reprovado no Planejamento também tira o card de qualquer posição). */
+  modelo: ModeloObrig;
+  /** As condições do card (`avaliar_condicoes_kanban`) — o estado SALVO. */
+  cond: Record<string, boolean>;
+  /** Condições E config da loja carregadas e o card está no kanban (`useFichaKanban.condProntas`). */
+  condProntas: boolean;
+};
+
+/**
+ * Os campos que o card SALVO exige na posição de antes (`modo = "salvar"`: `posicaoParaObrig`; `"envio"`: `posicaoEnvioParaObrig`, a mais adiantada entre a posição e o gate).
+ * `null` = não dá para decidir aqui (sem contexto, config ou condições ainda não chegaram, ou a leitura falhou): a tela NÃO bloqueia e o banco decide.
+ */
+export function exigidosDoCard(ctx: ContextoObrig | null | undefined, modo: "salvar" | "envio" = "salvar"): string[] | null {
+  if (!ctx || !ctx.pronto || ctx.erro || !ctx.condProntas) return null;
+  const fluxo = entradaParaDerivacao(ctx.modelo, ctx.kanbanCfg, ctx.cond).fluxo;
+  const pos = modo === "envio" ? posicaoEnvioParaObrig(ctx.modelo, ctx.kanbanCfg, ctx.cfg, ctx.cond) : posicaoParaObrig(ctx.modelo, ctx.kanbanCfg, ctx.cfg, ctx.cond);
+  return exigidosNaPosicao(ctx.cfg, fluxoDaOrigem(ctx.modelo.origem), fluxo, pos);
+}
+
+/**
+ * A `EntradaPrevisao` deste Salvar, com o que o `mutationFn` já tem na mão. Só conta como "mudou" o que o Salvar REGRAVA e que difere da referência:
+ *  • BOM (tecidos, aviamentos, insumos, grade do card interno): só com `bom.gravar`, e só o sub-bloco cujo JSON difere da referência (sem referência = nenhum);
+ *  • equipe: `enviados` é a lista do rascunho quando este Salvar a manda (`podeEditarDev`), `null` quando não manda;
+ *  • M.O.: `grava` = o Salvar a manda (valores mudaram e a pessoa pode gravá-los);
+ *  • card comprado: o BOM manufaturado não conta; a grade vem do rascunho da grade do comprado (`gradeComprado`, null = não grava).
+ */
+export function entradaDoSalvar(i: {
+  exigidos: string[];
+  condSalva: Record<string, boolean>;
+  header: Record<string, unknown>;
+  base: Record<string, unknown>;
+  bom: { gravar: boolean; snapshot: string; snapshotBase?: string | null; estado: EstadoBom };
+  colaboradores: { enviados: readonly LinhaColaborador[] | null; base: readonly LinhaColaborador[] | null | undefined };
+  mo: { enviadas: readonly { valor?: number | null }[]; grava: boolean };
+  gradeComprado: { grava: boolean; total: number } | null;
+  comprado: boolean;
+}): EntradaPrevisao {
+  const mud = i.bom.gravar && !i.comprado ? blocosDoBomMudados(i.bom.snapshot, i.bom.snapshotBase) : { tecidos: false, aviamentos: false, insumos: false, grade: false };
+  return {
+    exigidos: i.exigidos,
+    condSalva: i.condSalva,
+    header: i.header,
+    base: i.base,
+    blocos: {
+      tecidos: mud.tecidos, aviamentos: mud.aviamentos, insumos: mud.insumos,
+      grade: i.comprado ? !!i.gradeComprado?.grava : mud.grade,
+      colaboradores: i.colaboradores.enviados !== null && equipeMudou(i.colaboradores.enviados, i.colaboradores.base),
+      mo: i.mo.grava,
+    },
+    rascunho: contagensDoRascunho({ estado: i.bom.estado, colaboradores: i.colaboradores.enviados, moLinhas: i.mo.enviadas, gradeCompradoTotal: i.comprado ? (i.gradeComprado?.total ?? 0) : null }),
+    comprado: i.comprado,
+  };
+}
+
+/** O texto do aviso/toast da recusa do Salvar: "Para salvar, preencha: Categoria, NCM." */
+export function textoParaSalvar(chaves: readonly string[]): string {
+  return `Para salvar, preencha: ${rotulosDasFaltas([...chaves]).join(", ")}.`;
+}
+
+/** A prévia recusou o Salvar (nada foi ao servidor, o rascunho segue intacto). `faltam` = as chaves dos campos. */
+export class FaltamObrigatoriosError extends Error {
+  readonly faltam: string[];
+  readonly faltamObrigatorios = true;
+  constructor(faltam: readonly string[]) {
+    super(textoParaSalvar(faltam));
+    this.name = "FaltamObrigatoriosError";
+    this.faltam = [...faltam];
+  }
+}
+
+/**
+ * O erro do Salvar → as chaves dos campos que faltam, ou null se não é recusa por obrigatório. Vale para a prévia (`FaltamObrigatoriosError`) e para a recusa do banco
+ * (`P0001 obrigatorios_faltando: <card>=<chave>,…`, só o tipo "salvar"; os de envio e de mover têm outros caminhos). Do banco, as chaves do PRÓPRIO card; se ele não estiver na lista
+ * (o servidor corta em 40 itens), as de todos, na ordem recebida e sem repetir.
+ */
+export function faltasDoSalvarParaAviso(e: unknown, modeloId: string | null | undefined): string[] | null {
+  if (e instanceof FaltamObrigatoriosError) return e.faltam;
+  const f = faltasDoErro(e);
+  if (!f || f.tipo !== "salvar") return null;
+  const dele = modeloId && Object.hasOwn(f.porCard, modeloId) ? f.porCard[modeloId] : null;
+  const chaves = dele ?? Object.values(f.porCard).flat();
+  return [...new Set(chaves)];
+}
+
+/**
+ * O que o aviso mostra: a recusa do último Salvar enquanto o rascunho AINDA deixa o campo vazio (`fixo` = `faltamNoRascunho`); sem recusa (ou sem mais nada da recusa a preencher), o aviso fixo
+ * da etapa. `fixo = null` = a conta ao vivo não está disponível: a recusa fica como veio.
+ */
+export function avisoDoSalvar(i: { recusa: readonly string[] | null; fixo: readonly string[] | null }): { faltam: string[]; titulo: string | undefined } {
+  if (i.recusa && i.recusa.length > 0) {
+    const ainda = i.fixo === null ? [...i.recusa] : i.recusa.filter((k) => i.fixo!.includes(k));
+    if (ainda.length > 0) return { faltam: ainda, titulo: "Para salvar, preencha" };
+  }
+  return { faltam: i.fixo ? [...i.fixo] : [], titulo: undefined };
 }

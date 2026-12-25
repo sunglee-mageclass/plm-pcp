@@ -666,6 +666,8 @@ export type GradeExternaCaptura = {
 export type BomCapturado = {
   estado: EstadoBom;
   snapshot: string;
+  /** O baseline do BOM (`snapshotBom` do que o servidor tinha quando a ficha foi semeada) NO INSTANTE da captura; null = ainda sem referência. Só a prévia dos campos obrigatórios o lê (quais blocos mudaram). */
+  snapshotBase?: string | null;
   /** Vai gravar o BOM? = pode editar E tocou E difere do baseline ("carregado E sujo"). */
   gravar: boolean;
   /**

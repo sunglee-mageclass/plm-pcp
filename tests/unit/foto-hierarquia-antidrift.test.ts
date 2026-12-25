@@ -86,7 +86,8 @@ const LISTA_BRANCA_TRECHOS: Record<string, { trecho: string; porque: string }[]>
     { trecho: 'croqui_url: data.croqui_url ?? ""', porque: "semeia o Draft do Sheet (copia a coluna do banco)" },
     { trecho: 'desenho_tecnico_url: data.desenho_tecnico_url ?? ""', porque: "idem" },
   ],
-  "src/components/planejamento/planejamento-detail/usePlanejamentoSave.ts": [
+  // O cabeçalho do Salvar do Sheet mora em `montarHeaderDoSalvar` (helpers.ts) desde a Task 9 do Deploy E (antes estava dentro do `mutationFn` de usePlanejamentoSave.ts).
+  "src/components/planejamento/planejamento-detail/helpers.ts": [
     { trecho: "croqui_url: d.croqui_url || null", porque: "payload de GRAVAÇÃO do anexo (escreve a coluna)" },
     { trecho: "desenho_tecnico_url: d.desenho_tecnico_url || null", porque: "idem" },
   ],
@@ -313,11 +314,11 @@ describe("anti-drift da foto — o scanner (comentário ignorado, código não)"
     expect(l[2]).toContain(".croqui_url ||");
   });
 
-  it("a lista branca por trecho tira os acertos de cópia/gravação (modelo-shared, usePlanejamentoSave, ModeloDetailPanel, OcPreview) e os acertos restantes são exatamente os arquivos de PENDENTES (vale com a lista cheia E vazia)", () => {
+  it("a lista branca por trecho tira os acertos de cópia/gravação (modelo-shared, helpers do Sheet, ModeloDetailPanel, OcPreview) e os acertos restantes são exatamente os arquivos de PENDENTES (vale com a lista cheia E vazia)", () => {
     const todos = acertos();
     expect(new Set(todos.map((a) => a.arquivo)).size).toBe(pendentesSet.size); // 1 arquivo de PENDENTES = pelo menos 1 acerto (e nenhum fora da lista)
     expect(todos.some((a) => a.arquivo.endsWith("modelo-shared.ts"))).toBe(false);
-    expect(todos.some((a) => a.arquivo.endsWith("usePlanejamentoSave.ts"))).toBe(false);
+    expect(todos.some((a) => a.arquivo.endsWith("planejamento-detail/helpers.ts"))).toBe(false);
     expect(todos.some((a) => a.arquivo.endsWith("ModeloDetailPanel.tsx"))).toBe(false);
     expect(todos.some((a) => a.arquivo.endsWith("OcPreview.tsx"))).toBe(false);
   });
@@ -369,7 +370,7 @@ describe("anti-drift da foto — camada 2: as grafias que o literal não vê (F1
   it("a camada 2 respeita comentário e a lista branca por trecho (a cópia/gravação do anexo não acusa)", () => {
     expect(acertosDoTexto("src/NovaTela.tsx", "// const [capa] = m.fotos_modelo ?? [];")).toEqual([]);
     expect(acertosDoTexto("src/components/planejamento/modelo-shared.ts", 'croqui_url: data.croqui_url ?? "",')).toEqual([]);
-    expect(acertosDoTexto("src/components/planejamento/planejamento-detail/usePlanejamentoSave.ts", "croqui_url: d.croqui_url || null,")).toEqual([]);
+    expect(acertosDoTexto("src/components/planejamento/planejamento-detail/helpers.ts", "croqui_url: d.croqui_url || null,")).toEqual([]);
     // fora do arquivo da lista branca, a MESMA linha acusa
     expect(acertosDoTexto("src/OutraTela.tsx", "croqui_url: d.croqui_url || null,").length).toBeGreaterThan(0);
   });

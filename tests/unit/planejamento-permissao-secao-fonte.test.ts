@@ -46,7 +46,9 @@ describe("Sheet do Planejamento trava POR SEÇÃO pelas 2 permissões (P-53 A) �
   });
 
   it("usePlanejamentoSave chama aplicarRegrasCamposPlanejamento", () => {
-    expect(SAVE).toMatch(/aplicarRegrasCamposPlanejamento\(/);
+    // desde a Task 9 do Deploy E a cadeia do cabeçalho mora em `montarHeaderDoSalvar` (helpers.ts); o Salvar a chama com `podeEditarPlanejamento` e ela aplica o gate
+    expect(SAVE).toMatch(/montarHeaderDoSalvar\(d, \{[^}]*podeEditarPlanejamento/);
+    expect(readFileSync(ROOT + "src/components/planejamento/planejamento-detail/helpers.ts", "utf8")).toMatch(/aplicarRegrasCamposPlanejamento\(payload, \{ podeEditarPlanejamento: o\.podeEditarPlanejamento \}\)/);
   });
 
   // Fix 1 (m-1) — espelho automático de Produto Acabado/Importado só com podeEditarPlanejamento.

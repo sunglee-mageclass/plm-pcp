@@ -1,0 +1,178 @@
+// @vitest-environment happy-dom
+// Campos obrigatórios em 2 níveis (Deploy E, Task 9, turno 2, item A) — o Salvar do Sheet RODANDO (o hook real, o servidor falso):
+// a prévia recusa sem chamar o servidor, o cabeçalho que vai ao núcleo é só o que mudou quando há exigido vazio, e a recusa do banco vira o MESMO aviso (sem merge/retry nem toast genérico).
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+
+(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+
+const h = vi.hoisted(() => ({
+  log: [] as { nome: string; args?: any }[],
+  respostasNucleo: [] as ({ code?: string; message: string } | null)[],
+}));
+vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ canView: () => true, canEdit: () => true }) }));
+vi.mock("@/integrations/supabase/client", () => {
+  const rpc = (nome: string, args: any) => {
+    h.log.push({ nome, args });
+    if (nome === "salvar_card_planejamento") {
+      const r = h.respostasNucleo.length > 0 ? h.respostasNucleo.shift()! : null;
+      return Promise.resolve(r ? { data: null, error: r } : { data: { modelo_id: "m1", rev: 5, revisao_marcada: {} }, error: null });
+    }
+    return Promise.resolve({ data: null, error: null });
+  };
+  const from = (tabela: string) => {
+    h.log.push({ nome: `from:${tabela}` });
+    const q: any = { select: () => q, eq: () => q, maybeSingle: () => Promise.resolve({ data: null, error: null }), single: () => Promise.resolve({ data: { rev: 3, grades: [] }, error: null }) };
+    return q;
+  };
+  return { supabase: { rpc, from } };
+});
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), info: vi.fn(), warning: vi.fn(), error: vi.fn() } }));
+
+import { toast } from "sonner";
+import { emptyDraft, type Draft } from "@/components/planejamento/modelo-shared";
+import { usePlanejamentoSave } from "@/components/planejamento/planejamento-detail/usePlanejamentoSave";
+import { FaltamObrigatoriosError, type ContextoObrig } from "@/components/planejamento/planejamento-detail/ficha/obrigatorios-ficha";
+import { lerKanbanAutoConfig } from "@/lib/kanban-auto";
+import { lerObrigConfig } from "@/lib/obrigatorios/regra";
+
+const FLUXO = ["a", "b", "c", "d", "e"];
+const kanbanCfg = lerKanbanAutoConfig({ kanban_automatico: false, status_kanban: FLUXO.map((k) => ({ key: k, label: k })), kanban_requisitos: {}, kanban_requisitos_excecoes: {}, revenda_kanban_colunas: [], revenda_kanban_requisitos: {} });
+const cfgObrig = lerObrigConfig({ obrig_colunas: { proprio: { ncm_preenchido: "c", categoria_definida: "c" }, comprado: {} } }, ["ncm_preenchido", "categoria_definida"]);
+const contexto = (o: Partial<ContextoObrig> = {}): ContextoObrig => ({
+  pronto: true, erro: false, cfg: cfgObrig, kanbanCfg, cond: { ncm_preenchido: false, categoria_definida: false }, condProntas: true,
+  modelo: { origem: "interno", status_desenvolvimento: "c", status_planejamento: null, ordem_criacao_enviada: true, lancado: false }, ...o,
+});
+
+const BOM: any = {
+  estado: { blocks: [], aviamentos: [], grades: [], etiquetas: [] }, snapshot: "{}", snapshotBase: "{}", gravar: false, sujoNaCaptura: false,
+  flags: { grade: false, consumo: false, aviamentos: false }, gradesPayload: null, cad: { gravar: false, payload: null }, gradeExterna: null, gradeConflito: false,
+};
+
+let save: any;
+let recusa: string[] | null;
+let rascunho: Draft;
+let base: Draft;
+let ctxDoTeste: ContextoObrig | null;
+const baseRef = { current: { draft: null as unknown as Draft } };
+const refs = { rev: { current: 3 as number | null }, retry: { current: false } };
+
+function Sonda() {
+  const ficha: any = {
+    podeGravarColunasDev: true, podeVerCustos: true,
+    conflitoBomRef: { current: false }, verificandoBomRef: { current: false }, colecoesTouchadasRef: { current: false },
+    setConflitoBom: vi.fn(), marcarSaveEmVoo: vi.fn(), bomMudouNoServidor: async () => false,
+    capturar: () => BOM, cadGravado: vi.fn(), aposSalvar: () => ({ bomMudouEmVoo: false, edicoesPerdidas: false }), bomGravado: vi.fn(), invalidarBom: vi.fn(),
+    bomPendenteDeGravar: () => false, etapas: {},
+  };
+  const r = usePlanejamentoSave({
+    modeloId: "m1", isEdit: true, isRevenda: false, paOn: true, piOn: true, podeEditarPreco: false, podeVerCustos: true, podeEditarMO: true,
+    podeEditarDev: true, podeEditarPlanejamento: true, refEditavel: false, categorias: [],
+    draft: rascunho, setDraft: vi.fn(), draftLiveRef: { current: rascunho }, touchedRef: { current: new Set() }, baseRef,
+    revRef: refs.rev, retryRef: refs.retry, savingRef: { current: false }, conflitosRef: { current: [] }, setConflitos: vi.fn(),
+    setUltimoMerge: vi.fn(), setEnviada: vi.fn(), setLancado: vi.fn(),
+    moLinhasRef: { current: [] }, moBaseRef: { current: [] }, setMoLinhasBase: vi.fn(),
+    gradeRevenda: {}, setGradeRevenda: vi.fn(), gradeRevendaDirty: false, gradeRevendaBaseRef: { current: "{}" }, gradeRevendaRevRef: { current: null },
+    buildLinhasGradeRevenda: () => [], gradeCompradoPeloBom: false, qc, onSaved: vi.fn(async () => {}), ficha, resetDraftBaseline: vi.fn(),
+    obrigRef: { current: ctxDoTeste },
+  } as any);
+  save = r.save;
+  recusa = r.recusaObrig;
+  return null;
+}
+let qc: QueryClient;
+async function montar(d: Partial<Draft>, ctx: ContextoObrig | null = contexto()) {
+  h.log.length = 0;
+  refs.rev.current = 3; refs.retry.current = false;
+  base = { ...emptyDraft(), nome: "Vestido" };
+  baseRef.current = { draft: base };
+  rascunho = { ...base, ...d };
+  ctxDoTeste = ctx;
+  qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  qc.setQueryData(["modelo", "m1"], { id: "m1", rev: 4, nome: "Vestido", origem: "interno", tecidos_planejados: [], fotos_modelo: [], fotos_referencia: [], custos_adicionais: [], proporcoes: {}, enviado_cad: false });
+  await act(async () => { createRoot(document.createElement("div")).render(createElement(QueryClientProvider, { client: qc }, createElement(Sonda))); });
+}
+const nucleos = () => h.log.filter((c) => c.nome === "salvar_card_planejamento");
+const assentar = () => act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+const salvar = async () => { let erro: unknown = null; await act(async () => { await save.mutateAsync(undefined).catch((e: unknown) => { erro = e; }); }); await assentar(); return erro; };
+
+beforeEach(() => {
+  h.respostasNucleo.length = 0;
+  for (const f of [toast.error, toast.success, toast.warning, toast.info]) vi.mocked(f).mockClear();
+});
+
+describe("o Salvar do Sheet com campos obrigatórios", () => {
+  it("so_ncm: só o NCM mudou, Categoria segue vazia → grava, e o cabeçalho leva SÓ o que mudou", async () => {
+    await montar({ ncm: "61044300" });
+    expect(await salvar()).toBeNull();
+    expect(nucleos()).toHaveLength(1);
+    expect(nucleos()[0].args._header).toEqual({ ncm: "61044300" });
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(recusa).toBeNull();
+  });
+
+  it("nome_mais_ncm: a prévia recusa — NENHUMA chamada ao núcleo, aviso 'Para salvar, preencha: Categoria.' + toast, rascunho intacto", async () => {
+    await montar({ nome: "Vestido novo", ncm: "61044300" });
+    const erro = await salvar();
+    expect(erro).toBeInstanceOf(FaltamObrigatoriosError);
+    expect(nucleos()).toHaveLength(0);
+    expect(recusa).toEqual(["categoria_definida"]);
+    expect(vi.mocked(toast.error).mock.calls.map((c) => c[0])).toEqual(["Para salvar, preencha: Categoria."]);
+    expect(rascunho.nome).toBe("Vestido novo");
+    // a recusa não é conflito: nada de busca do card (merge/retry do P0409) nem toast genérico
+    expect(h.log.map((c) => c.nome).filter((n) => n.startsWith("from:"))).toEqual([]);
+  });
+
+  it("corrigir_ncm: o NCM já preenchido (cond salva cumprida) corrigido com Categoria vazia → grava", async () => {
+    await montar({ ncm: "61044300" }, contexto({ cond: { ncm_preenchido: true, categoria_definida: false } }));
+    expect(await salvar()).toBeNull();
+    expect(nucleos()).toHaveLength(1);
+  });
+
+  it("card antes da coluna exigida, Reprovado e config carregando/com erro: salvam normalmente com o cabeçalho INTEIRO", async () => {
+    for (const ctx of [
+      contexto({ modelo: { origem: "interno", status_desenvolvimento: "b", status_planejamento: null, ordem_criacao_enviada: true, lancado: false } }),
+      contexto({ modelo: { origem: "interno", status_desenvolvimento: "reprovado", status_planejamento: null, ordem_criacao_enviada: true, lancado: false } }),
+      contexto({ pronto: false }),
+      contexto({ erro: true }),
+      contexto({ condProntas: false }),
+      null,
+    ]) {
+      await montar({ nome: "Vestido novo", ncm: "61044300" }, ctx);
+      expect(await salvar()).toBeNull();
+      expect(nucleos()).toHaveLength(1);
+      expect(nucleos()[0].args._header.nome).toBe("Vestido novo");
+    }
+  });
+
+  it("exigidos todos cumpridos: o cabeçalho segue inteiro, como sempre", async () => {
+    await montar({ nome: "Vestido novo" }, contexto({ cond: { ncm_preenchido: true, categoria_definida: true } }));
+    expect(await salvar()).toBeNull();
+    expect(nucleos()[0].args._header.nome).toBe("Vestido novo");
+  });
+
+  it("recusa do BANCO (P0001 obrigatorios_faltando): mesmo aviso e toast, SEM retry de conflito e SEM o toast genérico 'nada foi gravado'", async () => {
+    await montar({ ncm: "61044300" });
+    h.respostasNucleo.push({ code: "P0001", message: "obrigatorios_faltando: m1=categoria_definida,subcategoria1_definida" });
+    await salvar();
+    expect(nucleos()).toHaveLength(1);
+    expect(recusa).toEqual(["categoria_definida", "subcategoria1_definida"]);
+    expect(vi.mocked(toast.error).mock.calls.map((c) => c[0])).toEqual(["Para salvar, preencha: Categoria, Subcategoria 1."]);
+  });
+
+  it("um Salvar que dá certo apaga a recusa anterior", async () => {
+    await montar({ nome: "Vestido novo", ncm: "61044300" });
+    await salvar();
+    expect(recusa).toEqual(["categoria_definida"]);
+    rascunho = { ...base, ncm: "61044300" };
+    await montar({ ncm: "61044300" });
+    h.respostasNucleo.push({ code: "P0001", message: "obrigatorios_faltando: m1=categoria_definida" });
+    await salvar();
+    expect(recusa).toEqual(["categoria_definida"]);
+    await act(async () => { await save.mutateAsync(undefined).catch(() => {}); });
+    await assentar();
+    expect(recusa).toBeNull();
+  });
+});

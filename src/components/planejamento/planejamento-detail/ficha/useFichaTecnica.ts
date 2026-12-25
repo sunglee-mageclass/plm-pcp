@@ -95,6 +95,8 @@ export type FichaSave = {
   bomMudouNoServidor: () => Promise<boolean>;
   /** Congela o BOM no início do Salvar (lê refs — vale mesmo no retry, fora do ciclo de render). `sobraConfirmadas` (E1, delta da sobra) = número da cor → a "foto" da linha quando a pessoa confirmou no diálogo
    *  (`assinaturaSobra`): `confirma_sobra: true` só nas cores cuja linha de AGORA ainda tem a mesma foto; as demais vão `false`. */
+  /** O baseline do BOM (o `snapshotBom` do que o servidor tinha), lido da ref na hora: a tela dos campos obrigatórios o compara com o rascunho para saber quais blocos mudaram. null = ainda sem referência. */
+  bomBaseline: () => string | null;
   capturar: (custosAdicionais: unknown, opts?: { retry?: boolean; proporcoes?: Record<string, number>; gradeExterna?: GradeExternaCaptura; sobraConfirmadas?: ReadonlyMap<number, string> }) => BomCapturado;
   /** E1 (delta da sobra §13.3) — as cores do Tecido 1 que PEDEM CONFIRMAÇÃO neste Salvar, já como itens do diálogo: estado "sobra" (tamanhos = a conta nova, total > Σ, sem confirmação válida), só quando este
    *  Salvar GRAVA a grade (`bomPendenteDeGravar`), e menos as que a pessoa já confirmou nesta sessão com a linha igual (`jaConfirmadas`). `card` = foto/nome/REF do card. [] = nada a perguntar. */
@@ -738,6 +740,7 @@ export function useFichaTecnica(a: {
     },
     aplicarTotaisSobra: (totais) => { if (podeEditarRef.current && !compradoRef.current) bom.aplicarTotaisSobra(totais); },
     assinaturaSobra: (numero) => assinaturaSobra(bom.estadoRef.current.grades.find((g) => g.variante_numero === numero), a.proporcoes, dados.tamanhos),
+    bomBaseline: () => guarda.baselineRef.current,
     capturar: (custosAdicionais, opts) => {
       const e = projetar(bom.estadoRef.current);
       // E1 (delta da sobra): `confirma_sobra: true` SÓ nas cores confirmadas no diálogo cuja linha (total + tamanhos + proporção) ainda é a da confirmação — vale também no retry do P0409 (a proporção
@@ -799,6 +802,7 @@ export function useFichaTecnica(a: {
       return {
         estado: e,
         snapshot: snap,
+        snapshotBase: base,
         gravar,
         sujoNaCaptura: bomSujo || cadSujo,
         flags: { ...bom.flagsRef.current, grade: bom.flagsRef.current.grade || gravaPelaGrade },

@@ -113,7 +113,11 @@ import { CorvoMascote } from "@/components/planejamento/planejamento-detail/corv
 import { CorvoJanela } from "@/components/planejamento/planejamento-detail/corvo/CorvoJanela";
 import { useStoreTimezone } from "@/hooks/useStoreTimezone";
 import { estaFechado, fechamentoDaLinha, qtdPrecosFechados, type AcaoFechamento } from "@/lib/fechamento";
-import { rotuloConflitoPlan, invalidarAposAprovarMO } from "@/components/planejamento/planejamento-detail/helpers";
+import { rotuloConflitoPlan, invalidarAposAprovarMO, montarHeaderDoSalvar } from "@/components/planejamento/planejamento-detail/helpers";
+import { AvisoObrigatorios } from "@/components/shared/AvisoObrigatorios";
+import { useObrigConfig } from "@/hooks/useObrigConfig";
+import { avisoDoSalvar, entradaDoSalvar, exigidosDoCard, faltamNoRascunho, type ContextoObrig } from "@/components/planejamento/planejamento-detail/ficha/obrigatorios-ficha";
+import { snapshotBom } from "@/components/planejamento/planejamento-detail/ficha/ficha-calc";
 import { statusLiberaOrdem, statusAoEnviarOrdem, rotuloStatusPlanejamento, TEXTO_GATE_ORDEM } from "@/lib/status-planejamento";
 import { resolverPermissoesSheet } from "@/components/planejamento/planejamento-detail/permissoes-sheet";
 import { InfoGeraisSecao } from "@/components/planejamento/planejamento-detail/InfoGeraisSecao";
@@ -1258,7 +1262,39 @@ function PlanejamentoDetailConteudo({
 
   // Salvar (+ retry/merge do P0409) — extraído na F3.0 para `planejamento-detail/usePlanejamentoSave.ts`
   // (texto movido; os refs/estados abaixo continuam daqui e vão com os MESMOS nomes).
-  const { save, handleSave, salvarAntes, dialogoSobra } = usePlanejamentoSave({
+  // CAMPOS OBRIGATÓRIOS EM 2 NÍVEIS (Deploy E, Task 9) — o card SALVO + a config da loja para a PRÉVIA do Salvar (lido na hora do clique, por ref) e o aviso fixo da etapa (conta ao vivo, pelo rascunho).
+  // Só decide com a config e as condições PRONTAS (`exigidosDoCard`); carregando ou com erro de leitura NÃO bloqueia nem avisa — o banco decide.
+  const obrigCfg = useObrigConfig(tenantIdAtivo);
+  const obrigRef = useRef<ContextoObrig | null>(null);
+  obrigRef.current = isEdit && modeloId
+    ? {
+      pronto: obrigCfg.pronto, erro: obrigCfg.erro, cfg: obrigCfg.cfg, kanbanCfg: kanbanCard.kanbanCfg,
+      modelo: { ...kanbanCard.modeloKanban, status_planejamento: kanbanCard.statusPlanejamento },
+      cond: kanbanCard.cond, condProntas: kanbanCard.condProntas,
+    }
+    : null;
+  const faltamAoVivo: string[] | null = (() => {
+    const exigidos = exigidosDoCard(obrigRef.current);
+    if (!exigidos) return null;
+    const condSalva = kanbanCard.cond;
+    if (!exigidos.some((k) => condSalva[k] !== true)) return [];
+    const base = baseRef.current?.draft;
+    if (!base || !ficha.carregado) return null;
+    const comprado = ehOrigemComprada(draft.origem);
+    return faltamNoRascunho(entradaDoSalvar({
+      exigidos, condSalva,
+      header: montarHeaderDoSalvar(draft, {
+        podeEditarDev, refEditavel, podeEditarPlanejamento, origemComprada: comprado, editaVarejo: podeEditarPreco, editaAtacado,
+      }),
+      base: base as unknown as Record<string, unknown>,
+      bom: { gravar: ficha.podeEditar, snapshot: snapshotBom(ficha.estado), snapshotBase: ficha.save.bomBaseline?.() ?? null, estado: ficha.estado },
+      colaboradores: { enviados: podeEditarDev ? draft.colaboradores : null, base: base.colaboradores },
+      mo: { enviadas: moLinhas, grava: podeEditarMO && !custoFechado && !moLinhasEqual(moLinhas, moLinhasBase) },
+      gradeComprado: comprado ? { grava: gradeRevendaDirty, total: buildLinhasGradeRevenda().reduce((t, g) => t + (Number(g.grade_total) || 0), 0) } : null,
+      comprado,
+    }));
+  })();
+  const { save, handleSave, salvarAntes, dialogoSobra, recusaObrig } = usePlanejamentoSave({
     modeloId, isEdit, isRevenda, paOn, piOn, podeEditarPreco, podeEditarPrecoAtacado: editaAtacado, podeVerCustos, podeEditarMO, podeEditarDev, podeEditarPlanejamento, categorias,
     refEditavel, travaIntegracao, revendaSaveRef,
     draft, setDraft, draftLiveRef,
@@ -1268,7 +1304,7 @@ function PlanejamentoDetailConteudo({
     gradeRevenda, setGradeRevenda, gradeRevendaDirty, gradeRevendaBaseRef, gradeRevendaRevRef, buildLinhasGradeRevenda,
     // F3.4 — a grade do IMPORTADO grava pelo BOM (a da revenda por `salvar_grade_revenda`). Origem SALVA (a da grade).
     gradeCompradoPeloBom: origemComprado === "importado",
-    qc, onSaved: aoSalvar, onCreated, ficha: ficha.save, resetDraftBaseline,
+    qc, onSaved: aoSalvar, onCreated, ficha: ficha.save, resetDraftBaseline, obrigRef,
     insumosIniciaisRef: insumosNovosRef,
     lossPadraoRef,
     lossSementeRef,
@@ -2710,6 +2746,12 @@ function PlanejamentoDetailConteudo({
         {/* F3.3 — rodapé do mockup (gen_main.py:118-124): Voltar · Excluir · [Para enviar, falta…] · ⋯ · [Enviar Ordem de
             Criação | Enviar à Explosão] · [Editar] · Salvar. Duplicar / Importar dados / Ficha Técnica / Cancelar Ordem de
             Criação moram no ⋯ (§L). */}
+        {/* Campos obrigatórios (Deploy E, Task 9): o aviso fixo da etapa logo acima da barra de ações — o botão Salvar continua no lugar (preencher só o obrigatório tem de poder salvar); depois de uma recusa do
+            Salvar vira "Para salvar, preencha: …" enquanto o rascunho ainda deixa o campo vazio. Quem só LÊ o card não vê (não pode preencher nem salvar). */}
+        {!perm.sheetSomenteLeitura && (() => {
+          const aviso = avisoDoSalvar({ recusa: recusaObrig, fixo: faltamAoVivo });
+          return <AvisoObrigatorios faltam={aviso.faltam} titulo={aviso.titulo} />;
+        })()}
         <div className="shrink-0 border-t bg-background px-4 py-3 flex flex-wrap items-center gap-2">
           {/* Voltar: ESQUERDA — ícone no mobile, texto no desktop. */}
           <Button variant="outline" onClick={requestClose} aria-label="Voltar" className="shrink-0 max-sm:aspect-square max-sm:px-0">

@@ -181,8 +181,10 @@ describe("usePlanejamentoSave.ts espelha a chamada de omitirColunasTravadas ante
     expect(idxNucleo).toBeGreaterThan(-1);
     expect(idxOmitir).toBeGreaterThan(idxAplicarColunas);
     expect(idxOmitir).toBeLessThan(idxNucleo);
-    // o cabeçalho que vai à RPC é o MESMO `payload` já filtrado pela trava
-    expect(s.slice(idxNucleo, idxNucleo + 200)).toContain("header: payload");
+    // o cabeçalho que vai à RPC é o MESMO `payload` já filtrado pela trava (Task 9: `headerNucleo` = o `payload` inteiro, ou só as chaves que mudaram quando há campo obrigatório vazio — nunca outro objeto)
+    expect(s.slice(idxNucleo, idxNucleo + 200)).toContain("header: headerNucleo");
+    expect(s).toContain("let headerNucleo: Record<string, unknown> = payload;");
+    expect(s).toContain("headerNucleo = headerSoMudancas(payload,");
   });
 });
 
@@ -779,7 +781,9 @@ describe("Fix round 3 (R-5) — RENDER real de usePlanejamentoSave: o restore da
 describe("n1/n2 — preço do importado = preço FIXO (D14)", () => {
   it("n1: o UPDATE do Sheet não leva preço de comprado; o importado grava pelo gravador fixo", () => {
     const s = ler("src/components/planejamento/planejamento-detail/usePlanejamentoSave.ts");
-    expect(s).toMatch(/aplicarRegrasPrecoNoPayload\(payload, d, \{\s*origemComprada: ehOrigemComprada\(d\.origem\),/);
+    // o cabeçalho sai de `montarHeaderDoSalvar` (helpers.ts), que roda `aplicarRegrasPrecoNoPayload` com a origem comprada (preço derivado/fixo: nunca no UPDATE)
+    expect(s).toMatch(/montarHeaderDoSalvar\(d, \{[^}]*origemComprada: ehOrigemComprada\(d\.origem\),/);
+    expect(ler("src/components/planejamento/planejamento-detail/helpers.ts")).toMatch(/aplicarRegrasPrecoNoPayload\(payload, d, \{ origemComprada: o\.origemComprada,/);
     expect(s).toMatch(/rpc\("salvar_precos_fixo_produto_importado" as any/);
   });
   it("n2: o card do Plan. Produto grava importado pelo gravador do importado e trava o preço integrado", () => {
