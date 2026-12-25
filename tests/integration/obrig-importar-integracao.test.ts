@@ -656,7 +656,7 @@ describe.skipIf(!RODA)("obrig 5B — Step 4b (fura_* e consequencia_*)", () => {
         expect((await integ(c, [await item(c, y.card, { preco_venda: 155 })])).salvos, "só o preço entra (D1)").toBe(1);
         await esperaRecusa(integ(c, [await item(c, y.card, { preco_venda: null })]), y.card, ["ncm_preenchido", "preco_venda_preenchido"]);
         expect(Number(await colProduto(c, origem, y.prod, "preco_varejo_fixo"))).toBe(155);
-        // trocar o valor com o NCM ainda vazio passa; esvaziar um preço que NÃO era exigido (loja só com o NCM) também (nada a conferir)
+        // trocar o valor com o NCM ainda vazio passa (D1)
         expect((await integ(c, [await item(c, y.card, { preco_venda: 160 })])).salvos).toBe(1);
         expect(Number(await colProduto(c, origem, y.prod, "preco_varejo_fixo"))).toBe(160);
       });
@@ -684,6 +684,37 @@ describe.skipIf(!RODA)("obrig 5B — Step 4b (fura_* e consequencia_*)", () => {
         // (4) trocar o preço por OUTRO valor, com o NCM vazio, segue passando (D1)
         expect(await impP(c, cabP(x, cat, { preco_varejo: 190 }), origem, x.prod)).toMatchObject({ acao: "complementado" });
         expect(Number(await colProduto(c, origem, x.prod, "preco_varejo_fixo"))).toBe(190);
+      });
+    });
+  }
+  for (const origem of ORIGENS) {
+    it(`consequencia_esvaziar_preco_nao_exigido_so_com_tudo_cumprido (${origem})`, async () => {
+      await withTx(async (c) => {
+        // loja só com o NCM exigido (o preço NÃO é exigido): esvaziar o preço pela Integração é "outra mudança" como qualquer outra
+        await montar(c, LOJA_NCM);
+        const cat = await criarCategoriaComGrupo(c, `5B esvazia nao exigido ${origem}`);
+        const x = await comprado(c, origem, cat);
+        expect((await integ(c, [await item(c, x.card, { preco_venda: 130 })])).salvos, "preencher o preço passa (D1)").toBe(1);
+        // com o NCM (exigido) vazio: esvaziar o preço recusa, pelo NCM
+        await esperaRecusa(integ(c, [await item(c, x.card, { preco_venda: null })]), x.card, ["ncm_preenchido"]);
+        expect(Number(await colProduto(c, origem, x.prod, "preco_varejo_fixo"))).toBe(130);
+        // com tudo cumprido (NCM preenchido): não há exigido vazio, então esvaziar o preço passa
+        await semJwt(c, async () => { await c.query("UPDATE public.modelos SET ncm = $2 WHERE id = $1", [x.card, NCM]); });
+        expect((await integ(c, [await item(c, x.card, { preco_venda: null })])).salvos).toBe(1);
+        expect(await colProduto(c, origem, x.prod, "preco_varejo_fixo")).toBeNull();
+      });
+    });
+    it(`consequencia_comprado_com_markup_preco_fixo_com_outro_exigido_vazio_recusa (${origem})`, async () => {
+      await withTx(async (c) => {
+        // LACUNA CONHECIDA DO D1 (aguarda decisão do coordenador): a neutralização cobre só as 4 unidades de preço FIXO. O produto precificado por MARKUP
+        // (markup_varejo preenchido, sem preço fixo) tem o markup zerado pelo gravador do preço fixo; o markup é outra unidade do catálogo e conta como "outra mudança".
+        await montar(c, LOJA_NCM);
+        const cat = await criarCategoriaComGrupo(c, `5B markup ${origem}`);
+        const x = await comprado(c, origem, cat);
+        await semJwt(c, async () => { await c.query(`UPDATE public.${tabelaProduto(origem)} SET markup_varejo = 2 WHERE id = $1`, [x.prod]); });
+        await esperaRecusa(integ(c, [await item(c, x.card, { preco_venda: 130 })]), x.card, ["ncm_preenchido"]);
+        await esperaRecusa(impP(c, cabP(x, cat, { preco_varejo: 120 }), origem, x.prod), x.card, ["ncm_preenchido"]);
+        expect(await colProduto(c, origem, x.prod, "preco_varejo_fixo"), "nada ficou gravado").toBeNull();
       });
     });
   }
