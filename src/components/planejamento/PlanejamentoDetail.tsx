@@ -142,6 +142,7 @@ import { oQueVoltouPeloLacre, type FichaDevolvidaPeloLacre } from "@/components/
 import { useFichaKanban } from "@/components/planejamento/planejamento-detail/ficha/useFichaKanban";
 import { opcoesMoverHoje } from "@/components/planejamento/planejamento-detail/ficha/etapa-kanban";
 import { opcoesMoverAuto, proximaEtapa } from "@/components/planejamento/planejamento-detail/ficha/etapa-mover";
+import { obrigDecidivel } from "@/lib/obrigatorios/gate";
 import { useMoverEtapa } from "@/components/planejamento/planejamento-detail/ficha/useMoverEtapa";
 import { EtapaHeader } from "@/components/planejamento/planejamento-detail/ficha/EtapaHeader";
 import { etapaDoModelo } from "@/lib/kanban-auto-ui";
@@ -1693,11 +1694,15 @@ function PlanejamentoDetailConteudo({
       ? false
       : kanbanCard.regrasComErro ? "erro" : "carregando";
   const origemSalva = kanbanCard.modeloKanban.origem ?? null;
+  // Campos obrigatórios (Deploy E, Task 10B, D9): o "Mover para…" do Sheet usa o limite do card — destino além dele sai DESABILITADO com o campo que falta.
+  // Só decide com a config pronta e sem erro (`obrigDecidivel`); senão a lista de sempre e o banco decide.
+  const obrigMover = obrigDecidivel({ cfg: kanbanCard.obrig, pronto: kanbanCard.obrigPronto, erro: kanbanCard.obrigErro });
+  const modeloMover = { ...kanbanCard.modeloKanban, status_planejamento: kanbanCard.statusPlanejamento };
   const opcoesMover = !podeMover
     ? []
     : kanbanCard.kanbanCfg.kanban_automatico
-      ? opcoesMoverAuto({ modelo: kanbanCard.modeloKanban, statusEfetivo: kanbanCard.statusEfetivo, cfg: kanbanCard.kanbanCfg, cond: kanbanCard.cond })
-      : opcoesMoverHoje({ origem: origemSalva, statusEfetivo: kanbanCard.statusEfetivo, cfg: kanbanCard.kanbanCfg, cond: kanbanCard.cond });
+      ? opcoesMoverAuto({ modelo: modeloMover, statusEfetivo: kanbanCard.statusEfetivo, cfg: kanbanCard.kanbanCfg, cond: kanbanCard.cond, obrig: obrigMover })
+      : opcoesMoverHoje({ origem: origemSalva, statusEfetivo: kanbanCard.statusEfetivo, cfg: kanbanCard.kanbanCfg, cond: kanbanCard.cond, modelo: modeloMover, obrig: obrigMover });
   // "Próxima: X — falta: Y" só com a chave ligada (card automático) — igual ao "próx.: falta X" do board da F2.
   const proxima = kanbanCard.kanbanCfg.kanban_automatico ? proximaEtapa(kanbanCard.derivacao, kanbanCard.kanbanCfg) : null;
   const moverPara = (para: string) => moverEtapa.mutate({
