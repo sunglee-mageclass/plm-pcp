@@ -17,8 +17,11 @@ import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useActiveTenantId } from "@/hooks/useActiveTenantId";
+import { useObrigConfig } from "@/hooks/useObrigConfig";
+import { obrigDecidivel } from "@/lib/obrigatorios/gate";
+import { derivarComObrig } from "@/lib/obrigatorios/saida-kanban";
 import {
-  boardDaLoja, derivarModelo, entradaParaDerivacao, faltandoPara, lerKanbanAutoConfig,
+  boardDaLoja, entradaParaDerivacao, faltandoPara, lerKanbanAutoConfig,
   type ModeloKanban,
 } from "@/lib/kanban-auto";
 import { labelDaColuna } from "@/lib/kanban-auto-ui";
@@ -83,7 +86,7 @@ export function OQueFaltaPanel({ modeloId }: { modeloId: string }) {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("modelos")
-        .select("origem, status_desenvolvimento, ordem_criacao_enviada, lancado")
+        .select("origem, status_desenvolvimento, status_planejamento, ordem_criacao_enviada, lancado")
         .eq("id", modeloId)
         .maybeSingle();
       if (error) throw error;
@@ -91,6 +94,9 @@ export function OQueFaltaPanel({ modeloId }: { modeloId: string }) {
     },
   });
 
+  // Campos obrigatórios (D9): o limite do card entra na conta; config não pronta/com erro = a conta de hoje.
+  const obrigEstado = useObrigConfig(tenantId);
+  const obrig = obrigDecidivel(obrigEstado);
   const cfg = useMemo(() => lerKanbanAutoConfig(cfgQ.data ?? null), [cfgQ.data]);
   const cond = condQ.data ?? {};
   const row = modeloQ.data ?? null;
@@ -108,9 +114,9 @@ export function OQueFaltaPanel({ modeloId }: { modeloId: string }) {
   const erro = cfgQ.isError || condQ.isError || modeloQ.isError;
 
   const derivacao = useMemo(
-    () => (carregando || erro || !row ? null : derivarModelo(modeloKanban, cfg, cond)),
+    () => (carregando || erro || !row ? null : derivarComObrig({ ...modeloKanban, status_planejamento: (row as { status_planejamento?: string | null }).status_planejamento ?? null }, cfg, obrig, cond)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [carregando, erro, row, cfg, cond],
+    [carregando, erro, row, cfg, cond, obrig],
   );
 
   // Lista de pendências até a próxima coluna (`primeiraFalha`). `faltando` da derivação já é

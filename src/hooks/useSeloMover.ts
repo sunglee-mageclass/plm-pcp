@@ -7,7 +7,9 @@
 // reler depois de mover.
 import { useMemo } from "react";
 import { useQueryClient, type QueryKey } from "@tanstack/react-query";
+import { useObrigConfig } from "@/hooks/useObrigConfig";
 import { etapaDoModelo, type EtapaSelo } from "@/lib/kanban-auto-ui";
+import { obrigDecidivel } from "@/lib/obrigatorios/gate";
 import { opcoesMoverHoje, statusEfetivoFicha } from "@/components/planejamento/planejamento-detail/ficha/etapa-kanban";
 import { opcoesMoverAuto } from "@/components/planejamento/planejamento-detail/ficha/etapa-mover";
 import { useMoverEtapa } from "@/components/planejamento/planejamento-detail/ficha/useMoverEtapa";
@@ -29,6 +31,8 @@ export function useSeloMoverLote(o: {
   invalidar?: QueryKey[];
 }) {
   const qc = useQueryClient();
+  // Campos obrigatórios (D9): a MESMA key de `useObrigConfig` das outras telas (uma leitura só para todos os cards). Sem `tenantId` informado, ou não pronta/com erro = o banco decide.
+  const obrig = obrigDecidivel(useObrigConfig(o.tenantId ?? null));
   const selo: EtapaSelo = useMemo(() => etapaDoModelo(o.modelo, o.cfg), [o.modelo, o.cfg]);
   const statusEfetivo = useMemo(
     () => statusEfetivoFicha(o.modelo.status_desenvolvimento, o.modelo.ordem_criacao_enviada === true, o.cfg),
@@ -37,15 +41,15 @@ export function useSeloMoverLote(o: {
   const opcoes = useMemo(() => {
     if (!o.prontas || selo.fase !== "kanban") return [];
     return o.cfg.kanban_automatico
-      ? opcoesMoverAuto({ modelo: o.modelo, statusEfetivo, cfg: o.cfg, cond: o.cond })
-      : opcoesMoverHoje({ origem: o.modelo.origem ?? null, statusEfetivo, cfg: o.cfg, cond: o.cond });
-  }, [o.prontas, selo.fase, o.modelo, o.cfg, o.cond, statusEfetivo]);
+      ? opcoesMoverAuto({ modelo: o.modelo, statusEfetivo, cfg: o.cfg, cond: o.cond, obrig })
+      : opcoesMoverHoje({ origem: o.modelo.origem ?? null, statusEfetivo, cfg: o.cfg, cond: o.cond, modelo: o.modelo, obrig });
+  }, [o.prontas, selo.fase, o.modelo, o.cfg, o.cond, statusEfetivo, obrig]);
   const mut = useMoverEtapa(o.modeloId, o.tenantId);
   const onMover = (para: string) => mut.mutate(
     {
       para, origem: o.modelo.origem ?? null,
       statusAntes: statusEfetivo, fixadoAntes: selo.modo === "fixado",
-      cfg: o.cfg, cond: o.cond,
+      cfg: o.cfg, cond: o.cond, obrig,
     },
     { onSettled: () => { for (const k of o.invalidar ?? []) qc.invalidateQueries({ queryKey: k }); } },
   );

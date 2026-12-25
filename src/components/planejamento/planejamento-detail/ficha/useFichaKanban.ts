@@ -8,9 +8,13 @@ import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useActiveTenantId } from "@/hooks/useActiveTenantId";
+import { useObrigConfig } from "@/hooks/useObrigConfig";
 import {
-  derivarModelo, fluxoDoModelo, lerKanbanAutoConfig, type Derivacao, type KanbanAutoConfig, type ModeloKanban,
+  fluxoDoModelo, lerKanbanAutoConfig, type Derivacao, type KanbanAutoConfig, type ModeloKanban,
 } from "@/lib/kanban-auto";
+import { obrigDecidivel } from "@/lib/obrigatorios/gate";
+import type { ObrigConfig } from "@/lib/obrigatorios/regra";
+import { derivarComObrig, type ModeloObrig } from "@/lib/obrigatorios/saida-kanban";
 import { transicoesDoModelo, type Transicoes } from "@/lib/corvo/transicoes";
 import { lerRevendaConfig, type RevendaConfig } from "@/lib/revenda-config";
 import { condProntasFicha, refVisivelFicha, statusEfetivoFicha } from "./etapa-kanban";
@@ -35,8 +39,12 @@ export type FichaKanban = {
   /** Leves L3 fix round 1 (A1, P-213 A): `status_planejamento` SALVO (reprovado no Planejamento = sem posição p/ os gates). */
   statusPlanejamento: string | null;
   statusEfetivo: string | null;
-  /** Só com a chave ligada e as condições carregadas; senão null. */
+  /** Só com a chave ligada e as condições carregadas; senão null. Campos obrigatórios (D9): já COM o teto (`derivarComObrig`) quando a config da loja está pronta e sem erro. */
   derivacao: Derivacao | null;
+  /** Campos obrigatórios (Deploy E, Task 10B): o que `useObrigConfig` deu. Decida SÓ com `obrigPronto && !obrigErro` (carregando ou com erro `obrig` vem vazia = "o banco decide"); o Sheet e o corvo usam esta MESMA leitura. */
+  obrig: ObrigConfig;
+  obrigPronto: boolean;
+  obrigErro: boolean;
   refVisivel: boolean;
   /** Etapa (Config) libera a REF — SEM olhar a REF gravada. A edição segue isto; `refVisivel` só decide mostrar. */
   refNaEtapa: boolean;
@@ -59,6 +67,7 @@ export function useFichaKanban({ modeloId, modeloData, enviada, lancado }: {
   lancado: boolean;
 }): FichaKanban {
   const tenantId = useActiveTenantId();
+  const obrigEstado = useObrigConfig(tenantId);
   const { data: cfgRow, isSuccess: cfgOk, isError: cfgErro } = useQuery({
     queryKey: ["tenant-plan-ficha-config", tenantId],
     enabled: !!tenantId,
@@ -100,7 +109,9 @@ export function useFichaKanban({ modeloId, modeloData, enviada, lancado }: {
   const statusSalvo = row?.status_desenvolvimento ?? null;
   const statusPlanejamento = row?.status_planejamento ?? null;
   const modeloKanban: ModeloKanban = { origem: row?.origem ?? null, status_desenvolvimento: statusSalvo, ordem_criacao_enviada: enviada, lancado };
-  const derivacao = kanbanCfg.kanban_automatico && condProntas ? derivarModelo(modeloKanban, kanbanCfg, cond) : null;
+  // Campos obrigatórios (D9): a derivação COM o teto — a MESMA conta do banco (`_kanban_derivar_lote`); config não pronta/com erro = a derivação de hoje (o banco decide).
+  const modeloObrig: ModeloObrig = { ...modeloKanban, status_planejamento: statusPlanejamento };
+  const derivacao = kanbanCfg.kanban_automatico && condProntas ? derivarComObrig(modeloObrig, kanbanCfg, obrigDecidivel(obrigEstado), cond) : null;
   const statusEfetivo = statusEfetivoFicha(statusSalvo, enviada, kanbanCfg);
   // M3 (fix round 1): o gate da REF usa o status CRU (enviada ? statusSalvo : null), NÃO o
   // status EFETIVO (que já cai na 1ª coluna se nulo/órfão) — mesma fonte do Dev
@@ -116,6 +127,7 @@ export function useFichaKanban({ modeloId, modeloData, enviada, lancado }: {
   );
   return {
     kanbanCfg, revendaCfg, refExibirStatus, explosaoEnvioStatus, explosaoRequisitos, cond, cfgPronta, condProntas, modeloKanban, statusSalvo, statusPlanejamento, statusEfetivo, derivacao,
+    obrig: obrigEstado.cfg, obrigPronto: obrigEstado.pronto, obrigErro: obrigEstado.erro,
     refNaEtapa: refVisivelFicha({ cfg: kanbanCfg, refExibirStatus, statusEfetivo: statusCru, derivacao, statusPlanejamento }),
     refVisivel: refVisivelFicha({ cfg: kanbanCfg, refExibirStatus, statusEfetivo: statusCru, derivacao, refSalva: row?.ref ?? null, statusPlanejamento }),
     // M2 (fix round 1): modelo LANÇADO sai do fluxo normal (vai só pra coluna terminal
