@@ -463,5 +463,115 @@ describe.skipIf(!RODA)("obrig-preco-comprado — arquivo, permissões e volta", 
   });
 });
 
+// ───────────────────────────────────────────── 9) com o KANBAN AUTOMÁTICO ligado (Minor 1 da revisão da 9B) ─────────────────────────────────────────────
+// Os casos acima rodam com o automático DESLIGADO (o padrão do `prepararLoja`: a coluna gravada vale). Com ele LIGADO o preço entra antes da foto do núcleo e o motor do kanban move o card ao fim da
+// transação (fila do kanban, custo e o gatilho adiado de posição). O `rpc` do harness só dispara o gatilho de posição; aqui a chamada fecha TUDO que o COMMIT fecharia (`SET CONSTRAINTS ALL IMMEDIATE`),
+// ainda como `authenticated`, dentro do savepoint — um erro do fim da transação sobe como o do COMMIT de verdade.
+const FLUXO5 = ["desenho_tecnico", "em_negociacao", "em_modelagem", "em_pilotagem", "aprovado"] as const;
+const REQ_ENTRADA = "ordem_criacao_enviada";
+const STATUS_K = ["em_modelagem", "desenho_tecnico", "aprovado"] as const;
+
+async function rpcFimDaTxn(c: Client, sql: string, args: unknown[]): Promise<any> {
+  await entraComo(c, U_COMUM);
+  await c.query("SAVEPOINT obrig_k");
+  try {
+    await c.query("SET LOCAL ROLE authenticated");
+    const r = await c.query(`SELECT ${sql} AS r`, args);
+    await c.query("SET CONSTRAINTS ALL IMMEDIATE"); // simula o COMMIT, no papel da requisição
+    await c.query("SET CONSTRAINTS ALL DEFERRED");
+    await c.query("RESET ROLE");
+    await c.query("RELEASE SAVEPOINT obrig_k");
+    return r.rows[0].r;
+  } catch (e) {
+    await c.query("ROLLBACK TO SAVEPOINT obrig_k");
+    await c.query("RELEASE SAVEPOINT obrig_k");
+    throw e;
+  }
+}
+const revDoCard = async (c: Client, id: string): Promise<number> => (await um<{ rev: number }>(c, "SELECT rev FROM public.modelos WHERE id = $1", [id])).rev;
+const nucleoK = async (c: Client, id: string, header: unknown): Promise<any> =>
+  rpcFimDaTxn(c, "public.salvar_card_planejamento($1::uuid, $2::jsonb, $3::int, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL)", [id, j(header), await revDoCard(c, id)]);
+const novaK = async (c: Client, id: string, header: unknown, preco: unknown): Promise<any> =>
+  rpcFimDaTxn(c, "public.salvar_card_comprado_com_preco($1::uuid, $2::jsonb, $3::int, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, $4::jsonb)", [id, j(header), await revDoCard(c, id), j(preco)]);
+const precoPor2Chamadas = async (c: Client, origem: OrigemComprada, produto: string): Promise<void> => {
+  await rpcFimDaTxn(c, origem === "revenda" ? "public.salvar_precos_fixo_produto_acabado($1::uuid, false, NULL::numeric, true, 150::numeric)" : "public.salvar_precos_fixo_produto_importado($1::uuid, false, NULL::numeric, true, 150::numeric)", [produto]);
+};
+const statusDe = async (c: Client, id: string): Promise<string | null> => (await um<{ s: string | null }>(c, "SELECT status_desenvolvimento AS s FROM public.modelos WHERE id = $1", [id])).s;
+
+/** Loja com o kanban AUTOMÁTICO ligado (as 5 colunas, todas com a entrada `ordem_criacao_enviada`), as chaves em colunas do comprado, quem salva com permissão de preço, e o card gravado em `status`. */
+async function preparaK(c: Client, origem: OrigemComprada, colunasComprado: Record<string, string>, status: string): Promise<{ card: string; produto: string }> {
+  await garante(c);
+  await ligaModulosComprados(c);
+  const requisitos = Object.fromEntries(FLUXO5.map((k) => [k, [REQ_ENTRADA]]));
+  await prepararLoja(c, { permitidos: Object.keys(colunasComprado), colunas: {}, colunasComprado, fluxo: FLUXO5, kanbanAuto: true, requisitos });
+  await semJwt(c, async () => {
+    await c.query("SELECT set_config('app.kanban_chave', 'rpc', true), set_config('app.kanban_sistema', 'teste', true)");
+    await c.query("UPDATE public.tenant_config SET revenda_kanban_requisitos = $2::jsonb WHERE tenant_id = $1", [T, JSON.stringify(requisitos)]);
+    await c.query("SELECT set_config('app.kanban_chave', '', true), set_config('app.kanban_sistema', '', true)");
+  });
+  await darPreco(c);
+  await c.query("SELECT set_config('app.kanban_sistema', 'teste', true)");
+  const card = await criarCardComprado(c, origem, {}, null);
+  await entraComo(c, null);
+  await c.query("UPDATE public.modelos SET status_desenvolvimento = $2 WHERE id = $1", [card, status]);
+  await c.query("SELECT set_config('app.kanban_sistema', '', true)");
+  expect((await um<{ k: boolean }>(c, "SELECT kanban_automatico AS k FROM public.tenant_config WHERE tenant_id = $1", [T])).k, "o kanban automático está LIGADO neste palco").toBe(true);
+  return { card, produto: await produtoDoCard(c, origem, card) };
+}
+interface EstadoK extends Estado { st: string | null }
+const estadoK = async (c: Client, origem: OrigemComprada, card: string): Promise<EstadoK> => ({ ...(await estado(c, origem, card)), st: await statusDe(c, card) });
+
+describe.skipIf(!RODA)("obrig-preco-comprado — com o kanban AUTOMÁTICO ligado", () => {
+  for (const origem of ORIGENS) {
+    for (const status of STATUS_K) {
+      it(`k_recusa_nao_persiste_preco (${NOME[origem]}, card em ${status}): NCM exigido vazio; o núcleo sozinho recusa e a função nova recusa IGUAL; preço, observação, rev do card e do produto e a coluna ficam como estavam`, async () => {
+        await withTx(async (c) => {
+          const { card } = await preparaK(c, origem, { ncm_preenchido: "em_modelagem" }, status);
+          const header = { observacoes_gerais: "mudou" };
+          await esperaRecusa(nucleoK(c, card, header), card, ["ncm_preenchido"]); // CONTROLE: o núcleo sozinho recusa neste palco
+          const antes = await estadoK(c, origem, card);
+          await esperaRecusa(novaK(c, card, header, FIXO_VAREJO), card, ["ncm_preenchido"]);
+          expect(await estadoK(c, origem, card), "nada ficou: nem preço, nem observação, nem rev, nem coluna").toEqual(antes);
+          expect(antes.fxV).toBeNull();
+          expect(antes.st).toBe(status);
+        });
+      });
+
+      it(`k_preco_exigido_junto_passa (${NOME[origem]}, card em ${status}): Preço exigido vazio; o núcleo sozinho recusa; mandar o preço junto passa, grava preço + observação, e o motor leva o card a 'aprovado' no fim`, async () => {
+        await withTx(async (c) => {
+          const { card } = await preparaK(c, origem, { preco_venda_preenchido: "em_modelagem" }, status);
+          const header = { observacoes_gerais: "com preco" };
+          await esperaRecusa(nucleoK(c, card, header), card, ["preco_venda_preenchido"]); // CONTROLE
+          await esperaRecusa(novaK(c, card, header, null), card, ["preco_venda_preenchido"]); // sem preço no pedido a função nova é o núcleo
+          const r = await novaK(c, card, header, FIXO_VAREJO);
+          expect(r.modelo_id).toBe(card);
+          const e = await estadoK(c, origem, card);
+          expect(e.fxV).toBe("150.00");
+          expect(e.obs).toBe("com preco");
+          expect(Number(e.pv)).toBe(150);
+          expect(e.st, "o motor do kanban julga no fim da transação, com o preço já gravado").toBe("aprovado");
+        });
+      });
+
+      it(`k_preco_junto_mas_falta_o_da_proxima_coluna (${NOME[origem]}, card em ${status}): Preço exigido em em_modelagem e NCM exigido em em_pilotagem; com o preço o card ganharia em_pilotagem, onde o NCM falta: recusa e NADA fica (pelas 2 chamadas o preço ficaria e o card andaria)`, async () => {
+        await withTx(async (c) => {
+          const colunas = { preco_venda_preenchido: "em_modelagem", ncm_preenchido: "em_pilotagem" };
+          const { card } = await preparaK(c, origem, colunas, status);
+          const header = { observacoes_gerais: "x" };
+          await esperaRecusa(nucleoK(c, card, header), card, status === "aprovado" ? ["ncm_preenchido", "preco_venda_preenchido"] : ["preco_venda_preenchido"]); // CONTROLE
+          const antes = await estadoK(c, origem, card);
+          await esperaRecusa(novaK(c, card, header, FIXO_VAREJO), card, ["ncm_preenchido"]);
+          expect(await estadoK(c, origem, card), "nada ficou").toEqual(antes);
+          // o mesmo pedido por 2 chamadas (preço antes, núcleo depois): o preço COMITA e só então o núcleo recusa
+          const b = await preparaK(c, origem, colunas, status);
+          await precoPor2Chamadas(c, origem, b.produto);
+          await esperaRecusa(nucleoK(c, b.card, header), b.card, ["ncm_preenchido"]);
+          expect((await estadoK(c, origem, b.card)).fxV, "controle: pelas 2 chamadas de hoje o preço ficou salvo").toBe("150.00");
+        });
+      });
+    }
+  }
+});
+
 // o super admin e o usuário de teste só existem para o `entraComo`/`rpc` do harness
 void U_SUPER;
