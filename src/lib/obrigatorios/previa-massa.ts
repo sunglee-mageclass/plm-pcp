@@ -19,6 +19,7 @@ import { OBRIG_UNIDADES, condicoesDaUnidade } from "./catalogo";
 import type { FaltasObrigatorios, TipoFaltas } from "./erro";
 import { exigidosNaPosicao, fluxoDaOrigem, veredito, type ObrigConfig } from "./regra";
 import { posicaoParaObrig } from "./saida-kanban";
+import { nomeColecaoEmbed, rotuloColecao } from "@/lib/colecao-rotulo";
 
 /** Quantos cards a edição em massa aceita por operação: `editar_cards_em_massa` faz tudo ou nada e o `statement_timeout` de 8 s do banco estoura perto de 650 a 900 cards (ruling da Task 5). */
 export const LIMITE_CARDS_MASSA = 300;
@@ -51,7 +52,7 @@ const DECIDE: Record<string, { colunas: readonly string[]; fn: (m: Linha) => boo
   subcategoria2_definida: { colunas: ["subcategoria2_id"], fn: (m) => temId(m.subcategoria2_id) },
   estilista_definido: { colunas: ["estilista_id"], fn: (m) => temId(m.estilista_id) },
   linha_definida: { colunas: ["linha_id"], fn: (m) => temId(m.linha_id) },
-  colecao_preenchida: { colunas: ["colecao", "colecao_id"], fn: (m) => txt(m.colecao) || temId(m.colecao_id) },
+  colecao_preenchida: { colunas: ["colecao", "colecao_id"], fn: (m) => temId(m.colecao_id) || txt(rotuloColecao({ colecao: m.colecao as string | null, colecaoNome: temId(m.colecao_id) ? nomeColecaoEmbed(m) : null })) }, // = banco: btrim(colecao) <> '' OR colecao_id IS NOT NULL (o embed só vale com o id, que já cumpre)
   subcolecao_preenchida: { colunas: ["subcolecao"], fn: (m) => txt(m.subcolecao) },
   lancamento_semana_preenchido: { colunas: ["semana"], fn: (m) => txt(m.semana) },
   mes_definido: { colunas: ["mes_id"], fn: (m) => temId(m.mes_id) },
@@ -120,7 +121,7 @@ export type LinhaMassa = {
 /** As colunas de `modelos` que o diálogo lê para a prévia: o card (nome, REF, posição) e as 16 que a lista fechada de `editar_cards_em_massa` aceita no patch. */
 export const COLUNAS_LEITURA_MASSA =
   "id, nome, ref, origem, status_desenvolvimento, status_planejamento, ordem_criacao_enviada, lancado, "
-  + "colecao_id, colecao, subcolecao, categoria_principal_id, subcategoria1_id, subcategoria2_id, estilista_id, linha_id, semana, mes_id, ano_id, versao, data_lancamento, data_lancamento_real";
+  + "colecao_id, colecao, colecoes(nome), subcolecao, categoria_principal_id, subcategoria1_id, subcategoria2_id, estilista_id, linha_id, semana, mes_id, ano_id, versao, data_lancamento, data_lancamento_real";
 
 /**
  * As linhas lidas + o mapa do avaliador → os cards da prévia, com a posição de ANTES de cada um (`posicaoParaObrig`). Card que o avaliador não devolveu fica FORA (o banco o julga:
