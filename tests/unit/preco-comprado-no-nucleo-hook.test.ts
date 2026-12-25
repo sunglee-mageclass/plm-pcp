@@ -259,12 +259,12 @@ describe("Salvar do card comprado — erros da chamada única (tudo ou nada)", (
     expect(t[0]).toContain("nada foi gravado");
   });
 
-  it("40P01 (a função do preço foi a vítima do deadlock): 'Outra pessoa salvou ao mesmo tempo — tente de novo', sem retry automático e sem dizer que o preço ficou de fora", async () => {
+  it("40P01 (a função do preço foi a vítima do deadlock): 'Outra pessoa estava salvando este card ao mesmo tempo. Tente de novo.', sem retry automático e sem dizer que o preço ficou de fora", async () => {
     await montar({}, { preco_venda: 150, observacoes_gerais: "x" });
     h.respostas[NOVA] = [{ code: "40P01", message: "deadlock detected" }];
     await salvar();
     expect(chamadas(NOVA)).toHaveLength(1);
-    expect(vi.mocked(toast.error).mock.calls.map((c) => String(c[0]))).toEqual(["Outra pessoa salvou ao mesmo tempo — tente de novo. Nada foi perdido: as suas alterações continuam na tela."]);
+    expect(vi.mocked(toast.error).mock.calls.map((c) => String(c[0]))).toEqual(["Não foi possível salvar o card — nada foi gravado. Outra pessoa estava salvando este card ao mesmo tempo. Tente de novo."]);
     expect(antigas()).toEqual([]);
   });
 

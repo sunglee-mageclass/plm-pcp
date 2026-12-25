@@ -530,10 +530,12 @@ export function mensagemSalvarCard(code: string, msg: string): string | null {
 // Preço do card COMPRADO na mesma transação do Salvar do Sheet (`salvar_card_comprado_com_preco`, 20261231998900; Deploy E, Task 9B): recusas ASCII da função nova → texto PT.
 // O que a tela monta nunca as provoca (são rede de segurança de versão/payload torto), exceto `card_sem_produto_comprado` (o card comprado ainda sem o cadastro do Produto) e `preco_invalido: markup…` (importado). O banco
 // recusa a chamada INTEIRA (tudo ou nada): quem mostra o texto é o toast do Salvar, que já diz "nada foi gravado".
-export const TEXTO_CARD_SEM_PRODUTO_COMPRADO = "O preço não pôde ser salvo: este card ainda não tem o cadastro do Produto Acabado ou do Produto Importado. Crie o cadastro e salve de novo.";
+export const TEXTO_CARD_SEM_PRODUTO_COMPRADO = "O preço não pôde ser salvo porque este card ainda não tem o cadastro do Produto Acabado ou do Produto Importado (ele nasce ao salvar o card, com a categoria preenchida). Salve primeiro sem o preço e depois digite o preço.";
 export const TEXTO_PRECO_MARKUP_NO_IMPORTADO = "O Produto Importado não tem markup — o preço dele é fixo. Digite o preço de venda ou de atacado, ou ajuste o markup na tela do Produto Importado.";
 export const TEXTO_PRECO_FORMATO_INVALIDO = "O preço foi enviado em um formato que o servidor não reconhece. Recarregue a página e tente de novo.";
 // Super admin com a loja ativa DIFERENTE da do card: o núcleo aceita (é super admin), mas os gravadores de preço só enxergam o produto da loja ativa (`Produto não encontrado`). Recusa clara em vez do texto seco do banco.
+// 40P01 pela via do preço (a função única é a vítima do deadlock card × produto): nada foi gravado, é só salvar de novo. Texto do arquivo da tarefa; as outras vias de 40P01 do Salvar seguem com o da Ruling 30.
+export const TEXTO_CARD_SALVO_AO_MESMO_TEMPO = "Outra pessoa estava salvando este card ao mesmo tempo. Tente de novo.";
 export const TEXTO_TROQUE_A_LOJA_PARA_O_PRECO = "Troque a loja ativa para a loja deste card para salvar o preço.";
 export function mensagemPrecoComprado(code: string, msg: string): string | null {
   if (code === "P0001") {
@@ -864,7 +866,7 @@ export function textoSobraNaoConfirmada(cor: string, sobra: number): string {
 export function textoErroSalvarCard(e: unknown, nomeDaCor: (numero: number) => string | null | undefined): string | null {
   if (e instanceof RecusaEsperadaError) return null;
   const code = getCode(e);
-  if (code === "40P01") return TEXTO_SALVOU_AO_MESMO_TEMPO;
+  if (code === "40P01") return (e as { viaPrecoComprado?: unknown } | null)?.viaPrecoComprado === true ? TEXTO_CARD_SALVO_AO_MESMO_TEMPO : TEXTO_SALVOU_AO_MESMO_TEMPO;
   // Só pela via do preço do comprado (a marca é posta por `salvarCardPlanejamento` quando a chamada levou `_preco`): o MESMO texto "Produto não encontrado" sai de outras RPCs com outro sentido.
   if (code === "P0001" && (e as { viaPrecoComprado?: unknown } | null)?.viaPrecoComprado === true && /^Produto n.o encontrado/.test(getMessage(e))) return TEXTO_TROQUE_A_LOJA_PARA_O_PRECO;
   if (code === "P0001") {

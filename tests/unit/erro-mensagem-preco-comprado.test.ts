@@ -3,7 +3,7 @@
 import { describe, it, expect } from "vitest";
 import {
   mensagemErro, mensagemPrecoComprado, textoErroSalvarCard, TEXTO_CARD_SEM_PRODUTO_COMPRADO, TEXTO_PRECO_MARKUP_NO_IMPORTADO, TEXTO_PRECO_FORMATO_INVALIDO, TEXTO_TROQUE_A_LOJA_PARA_O_PRECO,
-  TEXTO_SESSAO_EXPIRADA, TEXTO_SALVOU_AO_MESMO_TEMPO,
+  TEXTO_SESSAO_EXPIRADA, TEXTO_SALVOU_AO_MESMO_TEMPO, TEXTO_CARD_SALVO_AO_MESMO_TEMPO,
 } from "@/lib/erro-mensagem";
 import { lerArquivo } from "../integration/audg-helpers";
 
@@ -79,10 +79,13 @@ describe("Salvar do Sheet — Produto não encontrado só pela via do preço; 40
     expect(mensagemErro(erro("P0001", "Produto não encontrado"))).toBe("Produto não encontrado");
   });
 
-  it("40P01 no Salvar do Sheet (a função do preço pode ser a vítima do deadlock): texto de 'salvou ao mesmo tempo, tente de novo', sem perder as alterações", () => {
-    const t = textoErroSalvarCard(erro("40P01", "deadlock detected", { viaPrecoComprado: true }), () => null);
-    expect(t).toBe(TEXTO_SALVOU_AO_MESMO_TEMPO);
-    expect(t).toMatch(/Outra pessoa salvou ao mesmo tempo/);
-    expect(t).toMatch(/tente de novo/);
+  it("40P01 pela via do preço (a função única foi a vítima do deadlock card × produto): o texto da tarefa; sem a marca (outras vias do Salvar) segue o da Ruling 30", () => {
+    expect(textoErroSalvarCard(erro("40P01", "deadlock detected", { viaPrecoComprado: true }), () => null)).toBe(TEXTO_CARD_SALVO_AO_MESMO_TEMPO);
+    expect(TEXTO_CARD_SALVO_AO_MESMO_TEMPO).toBe("Outra pessoa estava salvando este card ao mesmo tempo. Tente de novo.");
+    expect(textoErroSalvarCard(erro("40P01", "deadlock detected"), () => null)).toBe(TEXTO_SALVOU_AO_MESMO_TEMPO);
+  });
+
+  it("card sem produto: o texto manda salvar primeiro SEM o preço (não em círculo)", () => {
+    expect(TEXTO_CARD_SEM_PRODUTO_COMPRADO).toMatch(/Salve primeiro sem o preço/);
   });
 });
