@@ -10,6 +10,10 @@
 --          texto, numero ou null (objeto, lista, booleano) = P0001 massa_valor_invalido: <chaves>. Texto que nao cabe na coluna (uuid, numero, data) falha com o erro do proprio tipo (22P02, 22007...) e desfaz tudo.
 --       3. POSSE: todo id (de todos os grupos, sem repetir) e de card da loja de quem chama (sem excecao para super admin: a policy tenant_update de modelos tambem nao tem); senao P0002 nao_encontrado: modelo, igual para id inexistente e
 --          de outra loja (sem oraculo), e nada e gravado. Vem ANTES de qualquer trava: nunca se trava id alheio.
+--       3b. REFERENCIAS DO PATCH: todo id nao nulo de cadastro no patch (colecao_id, categoria_principal_id, subcategoria1_id, subcategoria2_id, estilista_id, linha_id, mes_id, ano_id) existe NA loja de quem chama (cada tabela tem
+--          tenant_id). A FK so exige que o id exista em alguma loja e a RPC roda como dono (a RLS nao vale): sem esta conferencia o id de outra loja entraria no card. Id inexistente e id de outra loja dao a MESMA resposta, P0002
+--          nao_encontrado: <chave> (ex.: nao_encontrado: linha_id; a primeira chave ruim em ordem alfabetica); null (limpar o campo) passa; texto que nao e uuid falha com o erro do tipo (22P02). Nada e gravado; vem ANTES de qualquer trava.
+--          Mesmo molde do exportar_salvar_produtos (ele ja confere a loja de cada id de cadastro). A conferencia e SO desta RPC: o UPDATE direto de hoje nao tem (ver o relatorio da Task 5).
 --       4. TRAVAS na ORDEM UNICA do projeto (invariante 8; a mesma do Salvar do Sheet e das RPCs da M.O./BOM da Task 3C): a chave advisory de cada card (hashtext('cad:modelo_id:'||id)) em ordem de id e depois as linhas de modelos em ordem
 --          de id (FOR UPDATE). Vale para TODA loja: a foto de antes dos obrigatorios nao trava nada em loja sem a regra, e sem esta trava duas chamadas com os grupos em ordens diferentes cairiam em impasse (40P01). Conferido de novo depois
 --          de travar: card apagado no meio = P0002.
@@ -42,8 +46,9 @@
 -- Aplicar fora de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>. NUNCA \i dentro de BEGIN...ROLLBACK (o COMMIT vaza).
 -- ============================== ACCEPTED-MD5 (guarda; pg_get_functiondef de cada funcao) ==============================
 --   public._editar_cards_em_massa_core(jsonb)
---       DEPOIS 126d64bd1e3b634869c1410138ed164e
+--       DEPOIS ad16041d2d501d881d1f2e9f9bf17b36
 --       RECUSA (texto do _down, massa_indisponivel) 7cbd37cd159cf81ed3e1f4511147821d
+--       1a VERSAO (so cópia local, commit 4ea059d7, sem a conferencia das referencias do patch; aceita como ponto de partida) 126d64bd1e3b634869c1410138ed164e
 --   public.editar_cards_em_massa(jsonb)
 --       DEPOIS b967a1df0231dfdfb4418c1d7fab06ea
 -- =============================================================================================================================
@@ -78,7 +83,7 @@ BEGIN
   -- se ja existem (ida repetida ou depois do _down): so o texto DEPOIS (o _core tambem aceita o de recusa do _down)
   IF to_regprocedure('public._editar_cards_em_massa_core(jsonb)') IS NOT NULL THEN
     v := md5(pg_get_functiondef(to_regprocedure('public._editar_cards_em_massa_core(jsonb)')));
-    IF v IS DISTINCT FROM '126d64bd1e3b634869c1410138ed164e' AND v IS DISTINCT FROM '7cbd37cd159cf81ed3e1f4511147821d' THEN
+    IF v IS DISTINCT FROM 'ad16041d2d501d881d1f2e9f9bf17b36' AND v IS DISTINCT FROM '7cbd37cd159cf81ed3e1f4511147821d' AND v IS DISTINCT FROM '126d64bd1e3b634869c1410138ed164e' THEN
       RAISE EXCEPTION 'obrig997_fn: _editar_cards_em_massa_core com texto inesperado (md5 %) - outra mudanca por cima', v USING ERRCODE = 'P0001';
     END IF;
   END IF;
@@ -104,7 +109,12 @@ DECLARE
     'colecao_id', 'colecao', 'subcolecao', 'categoria_principal_id', 'subcategoria1_id', 'subcategoria2_id', 'estilista_id', 'linha_id',
     'origem', 'semana', 'mes_id', 'ano_id', 'status_planejamento', 'versao', 'data_lancamento', 'data_lancamento_real'
   ];
+  -- as 8 chaves do patch que apontam para cadastro da loja (a FK nao garante a loja)
+  c_refs constant text[] := ARRAY['colecao_id', 'categoria_principal_id', 'subcategoria1_id', 'subcategoria2_id', 'estilista_id', 'linha_id', 'mes_id', 'ano_id'];
   v_loja   uuid := public.get_user_tenant_id();
+  v_k      text;
+  v_val    text;
+  v_ok     boolean;
   v_g      jsonb;
   v_pos    integer := 0;
   v_ruim   boolean;
@@ -161,6 +171,29 @@ BEGIN
   IF v_loja IS NULL OR (SELECT count(*) FROM public.modelos m WHERE m.id = ANY (v_todos) AND m.tenant_id = v_loja) <> cardinality(v_todos) THEN
     RAISE EXCEPTION 'nao_encontrado: modelo' USING ERRCODE = 'P0002';
   END IF;
+
+  -- 4b. referencias do patch: todo id de cadastro (colecao, categoria, subcategorias, estilista, linha, mes, ano) existe NA loja de quem chama. Esta funcao roda como dono (a RLS nao vale) e a FK so exige que o id exista em
+  --     alguma loja: sem esta conferencia um id de outra loja entraria no card. Id inexistente e id de outra loja dao a MESMA resposta; null (limpar o campo) passa. Tambem vem ANTES de qualquer trava.
+  FOR v_k, v_val IN
+    SELECT DISTINCT kv.key, kv.value #>> '{}'
+      FROM jsonb_array_elements(_grupos) g, jsonb_each(g -> 'patch') kv
+     WHERE kv.key = ANY (c_refs) AND jsonb_typeof(kv.value) <> 'null'
+     ORDER BY 1, 2
+  LOOP
+    v_ok := CASE v_k
+      WHEN 'colecao_id' THEN EXISTS (SELECT 1 FROM public.colecoes t WHERE t.id = v_val::uuid AND t.tenant_id = v_loja)
+      WHEN 'categoria_principal_id' THEN EXISTS (SELECT 1 FROM public.categorias_produto t WHERE t.id = v_val::uuid AND t.tenant_id = v_loja)
+      WHEN 'subcategoria1_id' THEN EXISTS (SELECT 1 FROM public.subcategorias1_produto t WHERE t.id = v_val::uuid AND t.tenant_id = v_loja)
+      WHEN 'subcategoria2_id' THEN EXISTS (SELECT 1 FROM public.subcategorias2_produto t WHERE t.id = v_val::uuid AND t.tenant_id = v_loja)
+      WHEN 'estilista_id' THEN EXISTS (SELECT 1 FROM public.colaboradores t WHERE t.id = v_val::uuid AND t.tenant_id = v_loja)
+      WHEN 'linha_id' THEN EXISTS (SELECT 1 FROM public.linhas t WHERE t.id = v_val::uuid AND t.tenant_id = v_loja)
+      WHEN 'mes_id' THEN EXISTS (SELECT 1 FROM public.meses t WHERE t.id = v_val::uuid AND t.tenant_id = v_loja)
+      WHEN 'ano_id' THEN EXISTS (SELECT 1 FROM public.anos t WHERE t.id = v_val::uuid AND t.tenant_id = v_loja)
+      ELSE false END;
+    IF NOT v_ok THEN
+      RAISE EXCEPTION 'nao_encontrado: %', v_k USING ERRCODE = 'P0002';
+    END IF;
+  END LOOP;
 
   -- 5. travas na ORDEM UNICA do projeto (a mesma do Salvar do Sheet e das RPCs da M.O./BOM): a chave de cada card, em ordem de id, e depois as linhas de modelos, em ordem de id.
   --    Vale para toda loja, tenha ou nao a regra dos obrigatorios ligada: duas chamadas ao mesmo tempo, com os grupos em ordens diferentes, ficam em serie e nunca em impasse.
@@ -219,7 +252,7 @@ DECLARE
   v text;
 BEGIN
   FOR r IN SELECT x.sig, x.depois, x.concedida FROM (VALUES
-      ('public._editar_cards_em_massa_core(jsonb)', '126d64bd1e3b634869c1410138ed164e', false),
+      ('public._editar_cards_em_massa_core(jsonb)', 'ad16041d2d501d881d1f2e9f9bf17b36', false),
       ('public.editar_cards_em_massa(jsonb)', 'b967a1df0231dfdfb4418c1d7fab06ea', true)
     ) AS x(sig, depois, concedida) LOOP
     v := md5(pg_get_functiondef(to_regprocedure(r.sig)));

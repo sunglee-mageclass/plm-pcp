@@ -2,7 +2,7 @@
 -- cards ja editados pela massa ficam como estao. Recusa (P0001 obrig997_down, NADA muda) se alguma das 2 funcoes esta com texto que nao e o da 997000 (nem o de recusa, no _core): outra mudanca por cima. 2x = no-op (idempotente).
 -- O _down tem de sair ANTES do _down_drop da 995000: enquanto o _core citar a foto de antes e a conferencia de depois a 995000 nao as apaga.
 -- ============================== ACCEPTED-MD5 ==============================
---   public._editar_cards_em_massa_core(jsonb)   DEPOIS 126d64bd1e3b634869c1410138ed164e   RECUSA 7cbd37cd159cf81ed3e1f4511147821d
+--   public._editar_cards_em_massa_core(jsonb)   DEPOIS ad16041d2d501d881d1f2e9f9bf17b36   RECUSA 7cbd37cd159cf81ed3e1f4511147821d   1a VERSAO (so cópia local) 126d64bd1e3b634869c1410138ed164e
 --   public.editar_cards_em_massa(jsonb)         DEPOIS b967a1df0231dfdfb4418c1d7fab06ea
 -- ==========================================================================
 SET client_encoding = 'UTF8';
@@ -16,7 +16,7 @@ DECLARE
 BEGIN
   IF to_regprocedure('public._editar_cards_em_massa_core(jsonb)') IS NOT NULL THEN
     v := md5(pg_get_functiondef(to_regprocedure('public._editar_cards_em_massa_core(jsonb)')));
-    IF v IS DISTINCT FROM '126d64bd1e3b634869c1410138ed164e' AND v IS DISTINCT FROM '7cbd37cd159cf81ed3e1f4511147821d' THEN
+    IF v IS DISTINCT FROM 'ad16041d2d501d881d1f2e9f9bf17b36' AND v IS DISTINCT FROM '7cbd37cd159cf81ed3e1f4511147821d' AND v IS DISTINCT FROM '126d64bd1e3b634869c1410138ed164e' THEN
       RAISE EXCEPTION 'obrig997_down: _editar_cards_em_massa_core com texto inesperado (md5 %) - outra mudanca por cima; nada foi desfeito', v USING ERRCODE = 'P0001';
     END IF;
   END IF;

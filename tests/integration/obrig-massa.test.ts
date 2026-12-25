@@ -103,6 +103,31 @@ const campo = async (c: Client, id: string, col: string): Promise<any> => (await
 const tudoDe = async (c: Client, ids: string[]): Promise<Record<string, unknown>[]> =>
   (await c.query("SELECT to_jsonb(m) - 'rev' - 'updated_at' AS j FROM public.modelos m WHERE id = ANY($1::uuid[]) ORDER BY id", [ids])).rows.map((r) => r.j);
 
+/** As 8 chaves do patch que apontam para cadastro da loja (o `_core` confere cada uma contra a própria tabela). */
+const REFS = ["colecao_id", "categoria_principal_id", "subcategoria1_id", "subcategoria2_id", "estilista_id", "linha_id", "mes_id", "ano_id"] as const;
+type Refs = Record<(typeof REFS)[number], string>;
+/** Uma loja a mais (só na txn do teste). */
+async function outraLoja(c: Client): Promise<string> {
+  return semJwt(c, async () => (await um<{ id: string }>(c, "INSERT INTO public.tenants (nome) VALUES ('ITEST T5 outra loja refs') RETURNING id")).id);
+}
+/** Um cadastro de cada tipo na loja dada (`cad` = o Estilista e a Linha que a loja de teste já tem; sem ele, cria os dois). Como dono, sem login. */
+async function refsDaLoja(c: Client, loja: string, cad: Cadastros | null): Promise<Refs> {
+  return semJwt(c, async () => {
+    const id = async (sql: string, args: unknown[]): Promise<string> => (await um<{ id: string }>(c, sql, args)).id;
+    const cat = await id("INSERT INTO public.categorias_produto (tenant_id, nome) VALUES ($1, 'ITEST T5 categoria ref') RETURNING id", [loja]);
+    return {
+      colecao_id: await id("INSERT INTO public.colecoes (tenant_id, nome) VALUES ($1, 'ITEST T5 colecao ref') RETURNING id", [loja]),
+      categoria_principal_id: cat,
+      subcategoria1_id: await id("INSERT INTO public.subcategorias1_produto (tenant_id, nome, categoria_id) VALUES ($1, 'ITEST T5 sub1 ref', $2) RETURNING id", [loja, cat]),
+      subcategoria2_id: await id("INSERT INTO public.subcategorias2_produto (tenant_id, nome, categoria_id) VALUES ($1, 'ITEST T5 sub2 ref', $2) RETURNING id", [loja, cat]),
+      estilista_id: cad ? cad.colab : await id("INSERT INTO public.colaboradores (tenant_id, nome, tipo) VALUES ($1, 'ITEST T5 estilista ref', 'modelista') RETURNING id", [loja]),
+      linha_id: cad ? cad.linha : await id("INSERT INTO public.linhas (tenant_id, nome) VALUES ($1, 'ITEST T5 linha ref') RETURNING id", [loja]),
+      mes_id: await id("INSERT INTO public.meses (tenant_id, mes, ordem) VALUES ($1, 'ITEST T5 mes', 99) RETURNING id", [loja]),
+      ano_id: await id("INSERT INTO public.anos (tenant_id, ano) VALUES ($1, 'T5-ano') RETURNING id", [loja]),
+    };
+  });
+}
+
 type Grupo = { ids: string[]; patch: Record<string, unknown> };
 /** Chama a RPC como `authenticated` (usuário comum por padrão) num SAVEPOINT; `fechaPosicao` (dentro de `rpc`) faz o papel do COMMIT. */
 const massa = (c: Client, grupos: unknown, como: "comum" | "super" = "comum"): Promise<number> => rpc(c, "public.editar_cards_em_massa($1::jsonb)", [JSON.stringify(grupos)], como);
@@ -571,6 +596,58 @@ describe.skipIf(!RODA)("obrig-massa — fura_* e consequencia_* (Step 4b)", () =
     });
   });
 
+  // (6) ids de cadastro dentro do patch: a RPC roda como dono (a RLS não vale) e a FK não olha a loja
+  it("fura_massa_referencia_outra_loja: id de cadastro de OUTRA loja (ou inexistente) no patch — colecao, categoria, subcategorias, estilista, linha, mes, ano — recusa com P0002 nao_encontrado: <chave> e nada é gravado; null limpa", async () => {
+    await withTx(async (c) => {
+      const cad = await montar(c);
+      const propria = await refsDaLoja(c, T, cad);
+      const outra = await refsDaLoja(c, await outraLoja(c), null);
+      const x = await card(c, cad);
+      const y = await card(c, cad);
+      const antes = await tudoDe(c, [x, y]);
+      for (const k of REFS) {
+        expect(outra[k], `o cadastro da outra loja existe (${k})`).toBeTruthy();
+        expect(outra[k]).not.toBe(propria[k]);
+        // id de OUTRA loja e id que não existe dão a MESMA resposta (sem oráculo)
+        for (const alvo of [outra[k], randomUUID()]) {
+          await expect(massa(c, [{ ids: [x], patch: { [k]: alvo } }])).rejects.toMatchObject({ code: "P0002", message: `nao_encontrado: ${k}` });
+        }
+        // o super admin tem o mesmo tratamento (a RLS dos cadastros não tem exceção para ele)
+        await expect(massa(c, [{ ids: [x], patch: { [k]: outra[k] } }], "super")).rejects.toMatchObject({ code: "P0002", message: `nao_encontrado: ${k}` });
+      }
+      expect(await tudoDe(c, [x, y])).toEqual(antes);
+      // o grupo 1 é da loja e o grupo 2 traz id alheio: tudo ou nada (o grupo 1 NÃO fica gravado), e a mistura com chave boa idem
+      await expect(massa(c, [{ ids: [x], patch: { linha_id: propria.linha_id } }, { ids: [y], patch: { linha_id: outra.linha_id, estilista_id: propria.estilista_id } }])).rejects.toMatchObject(
+        { code: "P0002", message: "nao_encontrado: linha_id" },
+      );
+      expect(await tudoDe(c, [x, y])).toEqual(antes);
+      // mais de uma chave ruim: a 1ª em ordem alfabética (mensagem estável)
+      await expect(massa(c, [{ ids: [x], patch: { linha_id: outra.linha_id, estilista_id: outra.estilista_id } }])).rejects.toMatchObject({ code: "P0002", message: "nao_encontrado: estilista_id" });
+      // id alheio na referência E card alheio: a posse do card vem primeiro (a mesma resposta de sempre)
+      await expect(massa(c, [{ ids: [x, randomUUID()], patch: { linha_id: outra.linha_id } }])).rejects.toMatchObject({ code: "P0002", message: "nao_encontrado: modelo" });
+      // texto que não é uuid: o erro do próprio tipo, sem gravar
+      await expect(massa(c, [{ ids: [x], patch: { linha_id: "nao-e-uuid" } }])).rejects.toMatchObject({ code: "22P02" });
+      expect(await tudoDe(c, [x, y])).toEqual(antes);
+      // o que é da loja passa; null limpa
+      expect(await massa(c, [{ ids: [x], patch: { linha_id: propria.linha_id } }])).toBe(1);
+      expect(await massa(c, [{ ids: [x], patch: { linha_id: null } }])).toBe(1);
+      expect(await campo(c, x, "linha_id")).toBeNull();
+    });
+  });
+
+  it("massa_referencias_da_propria_loja: o patch com os 8 ids de cadastro da PRÓPRIA loja grava em todos os cards do grupo", async () => {
+    await withTx(async (c) => {
+      const cad = await montar(c);
+      const propria = await refsDaLoja(c, T, cad);
+      const [x, y] = [await card(c, cad), await card(c, cad)];
+      expect(await massa(c, [{ ids: [x, y], patch: Object.fromEntries(REFS.map((k) => [k, propria[k]])) }])).toBe(2);
+      for (const id of [x, y]) for (const k of REFS) expect(await campo(c, id, k), `${k} do card`).toBe(propria[k]);
+      // os 3 limpáveis voltam a null (o Estilista é exigido a partir de c, então não entra)
+      expect(await massa(c, [{ ids: [x, y], patch: { colecao_id: null, mes_id: null, ano_id: null, subcategoria2_id: null } }])).toBe(2);
+      for (const id of [x, y]) expect([await campo(c, id, "colecao_id"), await campo(c, id, "mes_id"), await campo(c, id, "ano_id"), await campo(c, id, "subcategoria2_id")]).toEqual([null, null, null, null]);
+    });
+  });
+
   // (5) super admin
   it("fura_super_admin: na própria loja é julgado como qualquer pessoa (C14); em card de OUTRA loja recebe P0002 (a RLS não tem exceção de super admin) e nada é gravado", async () => {
     await withTx(async (c) => {
@@ -799,12 +876,13 @@ describe.skipIf(!RODA)("obrig-massa — fura_duas_pessoas (2 conexões, COMMIT r
 
 // ───────────────────────── 4) a migration e os inversos ─────────────────────────
 /** Os 3 textos registrados no cabeçalho `ACCEPTED-MD5` da migration e dos inversos (pg_get_functiondef). */
-const MD5 = { core: "126d64bd1e3b634869c1410138ed164e", wrap: "b967a1df0231dfdfb4418c1d7fab06ea", stub: "7cbd37cd159cf81ed3e1f4511147821d" } as const;
+/** `v1` = a 1ª versão do `_core` (commit 4ea059d7, só na cópia local, sem a conferência das referências do patch): a ida e o `_down` a aceitam como ponto de partida. */
+const MD5 = { core: "ad16041d2d501d881d1f2e9f9bf17b36", wrap: "b967a1df0231dfdfb4418c1d7fab06ea", stub: "7cbd37cd159cf81ed3e1f4511147821d", v1: "126d64bd1e3b634869c1410138ed164e" } as const;
 const fnSrc = async (c: Client, sig: string): Promise<string> => (await um<{ s: string }>(c, "SELECT prosrc AS s FROM pg_proc WHERE oid = to_regprocedure($1)", [sig])).s;
 
 describe.skipIf(!RODA)("obrig-massa — migration, _down e _down_drop", () => {
   it("registro: os md5 do cabeçalho ACCEPTED-MD5 da ida e dos 2 inversos batem com o texto vivo (DEPOIS) e com o texto de recusa do _down", async () => {
-    for (const [arq, md5s] of [[MIG, [MD5.core, MD5.stub, MD5.wrap]], [DOWN, [MD5.core, MD5.stub, MD5.wrap]], [DROP, [MD5.stub, MD5.wrap]]] as const) {
+    for (const [arq, md5s] of [[MIG, [MD5.core, MD5.stub, MD5.wrap, MD5.v1]], [DOWN, [MD5.core, MD5.stub, MD5.wrap, MD5.v1]], [DROP, [MD5.stub, MD5.wrap]]] as const) {
       const cab = ler(arq).split("SET client_encoding")[0];
       for (const m of md5s) expect(cab, `${arq} cita ${m}`).toContain(m);
     }
@@ -924,8 +1002,8 @@ describe.skipIf(!RODA)("obrig-massa — migration, _down e _down_drop", () => {
       expect(core.match(/EXECUTE format\('UPDATE public\.modelos/g)).toHaveLength(1);
       expect(core).not.toMatch(/set\s+constraints/i);
       expect(core).not.toMatch(/_obrig_conferir_direto|fn_obrig_trava_direta|fn_obrig_ganha_posicao|obrig_criacao_(ate|por)/);
-      // a ordem única das travas: posse → chave advisory de cada card → linhas em ordem de id → foto de antes → gravação → conferência de depois
-      const pos = ["nao_encontrado: modelo", "pg_advisory_xact_lock", "FOR UPDATE", "_obrig_antes(", "EXECUTE format('UPDATE", "_obrig_depois("].map((t) => core.indexOf(t));
+      // a ordem única das travas: posse dos cards → posse das referências do patch → chave advisory de cada card → linhas em ordem de id → foto de antes → gravação → conferência de depois
+      const pos = ["nao_encontrado: modelo", "nao_encontrado: %", "pg_advisory_xact_lock", "FOR UPDATE", "_obrig_antes(", "EXECUTE format('UPDATE", "_obrig_depois("].map((t) => core.indexOf(t));
       expect(pos.every((p) => p >= 0)).toBe(true);
       expect([...pos].sort((a, b) => a - b)).toEqual(pos);
       // DEFINER com search_path fixo; ACL: o núcleo não tem EXECUTE para ninguém de fora; o wrapper só para quem está logado
