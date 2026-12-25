@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { destinosDoCorvo } from "@/lib/corvo/destinos";
+import { PREFIXO_OBRIGATORIO, SUBTITULO_DESTINO_COM_OBRIGATORIO, TITULO_SAIR_DA_ETAPA, falaDoCorvo, type EstadoCorvo, type ItemFala } from "@/lib/corvo/fala";
 import { lerKanbanAutoConfig, type KanbanAutoConfig } from "@/lib/kanban-auto";
 import { lerObrigConfig, type ObrigConfig } from "@/lib/obrigatorios/regra";
 import type { ModeloObrig } from "@/lib/obrigatorios/saida-kanban";
@@ -209,6 +210,108 @@ describe("corvo × obrigatórios — destinosDoCorvo", () => {
     expect(destinos(cfg, "c", ob, NCM_OK).obrigNoLimite).toEqual([]);
     expect(destinos(cfg, "c", undefined, NCM_VAZIO).obrigNoLimite).toEqual([]);
     expect(destinos(cfg, "c", lerObrigConfig(null, null), NCM_VAZIO).obrigNoLimite).toEqual([]);
+  });
+});
+
+// ───────────────────────── fatia 2: a fala (blocos, balão, "Pronto!") ─────────────────────────
+const itemObrig = (chave: string, rotulo: string): ItemFala => ({
+  key: `destino:0:${chave}`, label: PREFIXO_OBRIGATORIO + rotulo, alvo: { tipo: "campo", secao: "info", alvo: chave }, situacao: "pode", motivo: null, quemPode: [], obrigatorio: true,
+});
+const ITEM_NCM = itemObrig(NCM, "NCM");
+const itemComum = (chave: string, label: string): ItemFala => ({ key: `destino:0:${chave}`, label, alvo: { tipo: "texto" }, situacao: "pode", motivo: null, quemPode: [] });
+function estado(o: Partial<EstadoCorvo>): EstadoCorvo {
+  return { fase: "kanban", destinos: null, destinoEscolhido: null, itensDestino: [], acaoDestino: null, explosao: [], ordem: [], lancar: [], silenciado: false, refNaHora: false, contadorAnterior: null, ...o };
+}
+
+describe("corvo × obrigatórios — falaDoCorvo", () => {
+  // o teto é a ÚLTIMA coluna do fluxo e o card está nela: não sobra destino (nem `seguir`, nem `manuais`)
+  const noFimDoFluxo = destinos(fluxoAE(), "e", obrig({ [NCM]: "e" }), NCM_VAZIO);
+  // adiante do teto só há colunas MANUAIS (d e e): sem destino escolhido, o corvo pergunta "para qual coluna?" e a janela mostra o bloco
+  const soManuaisAdiante = destinos(fluxoAE(["d", "e"]), "c", obrig({ [NCM]: "c" }), NCM_VAZIO);
+  // card em c (teto c): `d` e `e` são destinos ALÉM do teto, cada um com o campo
+  const alemDoTeto = destinos(fluxoAE(), "c", obrig({ [NCM]: "c" }), NCM_VAZIO);
+
+  it("o desenho dos 2 casos sem destino: fim do fluxo e só manuais adiante (nenhum `nada` na lista)", () => {
+    expect(chaves(noFimDoFluxo)).toEqual({ seguir: [], manuais: [] });
+    expect(noFimDoFluxo.obrigNoLimite).toEqual([NCM]);
+    expect(chaves(soManuaisAdiante)).toEqual({ seguir: [], manuais: ["d", "e"] });
+    expect(soManuaisAdiante.manuais.map((x) => x.obrigFaltando)).toEqual([[NCM], [NCM]]);
+    expect(soManuaisAdiante.obrigNoLimite).toEqual([NCM]);
+    for (const d of [noFimDoFluxo, soManuaisAdiante]) expect([...d.seguir, ...d.manuais].some((x) => x.acao === "nada")).toBe(false);
+  });
+
+  it("no_teto_sem_destino_lista_o_campo (1): o teto é a última coluna → bloco 'Para sair desta etapa' com 'Preencher: NCM', contador 1, sem 'Pronto!', balão 'Falta 1 para sair desta etapa: NCM.'", () => {
+    const f = falaDoCorvo(estado({ destinos: noFimDoFluxo, sairDaEtapa: [ITEM_NCM] }));
+    expect(f.contador).toBe(1);
+    expect(f.pronto).toBeNull();
+    expect(f.precisaEscolher).toBe(false);
+    expect(f.blocos.map((b) => b.id)).toEqual(["sair"]);
+    expect(f.blocos[0]).toMatchObject({ titulo: TITULO_SAIR_DA_ETAPA, subtitulo: "1 item" });
+    expect(f.blocos[0].itens).toEqual([ITEM_NCM]);
+    expect(f.blocos[0].itens[0]).toMatchObject({ label: "Preencher: NCM", obrigatorio: true, alvo: { tipo: "campo", secao: "info", alvo: NCM } });
+    expect(f.balao).toBe("Falta 1 para sair desta etapa: NCM.");
+  });
+
+  it("no_teto_sem_destino_lista_o_campo (2): adiante do teto só colunas manuais → a pergunta 'para qual coluna?' vem primeiro no balão, e a janela mostra o bloco", () => {
+    const f = falaDoCorvo(estado({ destinos: soManuaisAdiante, sairDaEtapa: [ITEM_NCM] }));
+    expect(f.precisaEscolher).toBe(true);
+    expect(f.balao).toBe("Este card pode ir para 2 lugares (só movendo à mão). Toque em mim e me diga para onde vai!");
+    expect(f.blocos.map((b) => b.id)).toEqual(["sair"]);
+    expect(f.contador).toBe(1);
+    expect(f.pronto).toBeNull();
+  });
+
+  it("fala_so_quando_o_numero_muda: o balão do bloco só sai quando o contador mudou (igual = calado; de 2 para 1 = fala)", () => {
+    const base = { destinos: noFimDoFluxo, sairDaEtapa: [ITEM_NCM] };
+    expect(falaDoCorvo(estado({ ...base, contadorAnterior: 1 })).balao).toBeNull();
+    expect(falaDoCorvo(estado({ ...base, contadorAnterior: 2 })).balao).toBe("Falta 1 para sair desta etapa: NCM.");
+    const dois = [ITEM_NCM, itemObrig("peso_preenchido", "Peso")];
+    expect(falaDoCorvo(estado({ destinos: noFimDoFluxo, sairDaEtapa: dois, contadorAnterior: 1 })).balao).toBe("Faltam 2 para sair desta etapa: NCM e Peso.");
+  });
+
+  it("sair_da_etapa_so_sem_destino: com destino em jogo o bloco não existe (vale o do destino); com pendência da Explosão o ativo é o da Explosão", () => {
+    // d e e além do teto: o ★ (d) é o destino em jogo e traz os mesmos campos
+    const d = alemDoTeto;
+    expect(d.seguir.map((x) => x.key)).toEqual(["d", "e"]);
+    const comDestino = falaDoCorvo(estado({ destinos: d, destinoEscolhido: "d", itensDestino: [ITEM_NCM], acaoDestino: "bloquear_obrigatorio", sairDaEtapa: [ITEM_NCM] }));
+    expect(comDestino.blocos.map((b) => b.id)).toEqual(["destino"]);
+    expect(comDestino.blocos[0].subtitulo).toBe(`${SUBTITULO_DESTINO_COM_OBRIGATORIO} · 1 item`);
+    expect(comDestino.balao).toBe('Falta 1 para ir para "d": NCM.'); // o rótulo do item entra SEM o prefixo
+    expect(comDestino.contador).toBe(1);
+    expect(comDestino.pronto).toBeNull(); // nunca "Pronto!" com campo obrigatório vazio
+    // a Explosão tem pendência: ela é o bloco ativo, e o "sair" fica na lista depois dela
+    const expl = falaDoCorvo(estado({ destinos: noFimDoFluxo, sairDaEtapa: [ITEM_NCM], explosao: [itemComum("nome", "Nome")] }));
+    expect(expl.blocos.map((b) => b.id)).toEqual(["explosao", "sair"]);
+    expect(expl.contador).toBe(1);
+    expect(expl.balao).toBe("Falta 1 para enviar à Explosão: Nome.");
+  });
+
+  it("ordem dos blocos no quadro: Explosão → destino → sair → lançar; sem destino o 'sair' vence o 'lançar' como bloco ativo", () => {
+    const f = falaDoCorvo(estado({ destinos: noFimDoFluxo, sairDaEtapa: [ITEM_NCM, itemObrig("peso_preenchido", "Peso")], lancar: [itemComum("lancado", "Defina a data real")] }));
+    expect(f.blocos.map((b) => b.id)).toEqual(["sair", "lancar"]);
+    expect(f.contador).toBe(2); // o do bloco ativo (sair), não o do lançar
+    expect(f.balao).toBe("Faltam 2 para sair desta etapa: NCM e Peso.");
+    // sem nada em `sairDaEtapa` (campo preenchido): volta a ser o que era (só o lançar)
+    const g = falaDoCorvo(estado({ destinos: destinos(fluxoAE(), "e", obrig({ [NCM]: "e" }), NCM_OK), sairDaEtapa: [], lancar: [itemComum("lancado", "Defina a data real")] }));
+    expect(g.blocos.map((b) => b.id)).toEqual(["lancar"]);
+  });
+
+  it("fora do quadro e lançado: o bloco 'sair' não existe (ele é do quadro)", () => {
+    expect(falaDoCorvo(estado({ fase: "fora_kanban", destinos: null, sairDaEtapa: [ITEM_NCM], ordem: [itemComum("o", "Defina o Status")] })).blocos.map((b) => b.id)).toEqual(["ordem"]);
+    expect(falaDoCorvo(estado({ fase: "lancado", sairDaEtapa: [ITEM_NCM] }))).toEqual({ contador: 0, balao: null, precisaEscolher: false, blocos: [], pronto: null });
+  });
+
+  it("pronto_so_sem_obrigatorio: contador 1 e 'pronto' nulo com o campo faltando; com o campo preenchido, contador 0 e 'Pronto!' (o destino que o quadro aceita)", () => {
+    // card parado ANTES de um teto manual (R6): d e e além do teto pedem o campo; com o campo preenchido o card segue
+    const cfg = fluxoAE(["c"]);
+    const falta = destinos(cfg, "b", obrig({ [NCM]: "c" }), NCM_VAZIO);
+    const fFalta = falaDoCorvo(estado({ destinos: falta, destinoEscolhido: "d", itensDestino: [ITEM_NCM], acaoDestino: falta.seguir[0].acao }));
+    expect(fFalta).toMatchObject({ contador: 1, pronto: null, balao: 'Falta 1 para ir para "d": NCM.' });
+    const ok = destinos(cfg, "b", obrig({ [NCM]: "c" }), NCM_OK);
+    expect(ok.seguir.map((x) => x.key)).toEqual(["e"]);
+    const fOk = falaDoCorvo(estado({ destinos: ok, itensDestino: [], acaoDestino: ok.seguir[0].acao }));
+    expect(fOk.contador).toBe(0);
+    expect(fOk.pronto).toBe("Pronto! O card já está indo para e.");
   });
 });
 

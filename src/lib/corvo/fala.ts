@@ -5,9 +5,11 @@
  * PURO (zero React, zero Supabase; só `import type`): o hook da T5 monta o `EstadoCorvo` e a T6 só desenha o que sai daqui.
  * As frases do dono ficam LITERAIS (D6, `fraseItem`): se ele mandar mudar uma, muda aqui E no teste `corvo-fala.test.ts`.
  *
- * Blocos (cada um só existe com itens): `ordem` (fora do quadro), `explosao`, `destino` (o escolhido, ou o ★), `lancar` — nesta ordem.
+ * Blocos (cada um só existe com itens): `ordem` (fora do quadro), `explosao`, `destino` (o escolhido, ou o ★), `sair` ("Para sair desta etapa", Task 10C), `lancar` — nesta ordem.
  * O bloco ATIVO é o que destrava o próximo passo e dá o `contador` e o balão:
- *   fora do quadro → `ordem`; no quadro → `explosao` se pendente, senão o `destino` (mesmo com 0 itens: aí é "pronto"), senão `lancar`.
+ *   fora do quadro → `ordem`; no quadro → `explosao` se pendente, senão o `destino` (mesmo com 0 itens: aí é "pronto"), senão `sair`, senão `lancar`.
+ *   `sair` (R4(b)): o card está parado onde um campo obrigatório o segura e NÃO há destino em jogo (o teto é a última coluna do fluxo, ou adiante só há colunas
+ *   manuais): os itens "Preencher: <campo>" chegam em `sairDaEtapa`. Com destino em jogo vale o bloco do destino, que já traz os mesmos campos.
  *   Fora do quadro `destinos`/`itensDestino`/`acaoDestino` são IGNORADOS (a pré-condição do `destinosDoCorvo` mora aqui, não lá).
  */
 import type { AlvoCorvo } from "./alvos";
@@ -37,6 +39,8 @@ export type ItemFala = {
   semAdminDaLoja?: boolean;
   /** Frase PRÓPRIA da falta de permissão (o Lacrado: nem a lista de nomes nem "administrador da loja" valem). Vence as frases de `fraseItem`. */
   frasePermissao?: string;
+  /** Item vindo de CAMPO OBRIGATÓRIO da loja (Task 10C): o rótulo leva `PREFIXO_OBRIGATORIO` na janela e o balão o tira. Omitido = false. */
+  obrigatorio?: boolean;
   /**
    * A consulta de "quem pode" ainda NÃO respondeu para este item (carregando, ou deu erro): lista de nomes vazia aqui não quer dizer "ninguém pode", então
    * `fraseItem` não manda pedir a um administrador. Omitido = a consulta respondeu (vazio é vazio de verdade).
@@ -45,7 +49,7 @@ export type ItemFala = {
 };
 
 export type BlocoFala = {
-  id: "destino" | "explosao" | "ordem" | "lancar";
+  id: "destino" | "explosao" | "ordem" | "lancar" | "sair";
   titulo: string;
   subtitulo: string;
   itens: ItemFala[];
@@ -62,6 +66,11 @@ export type EstadoCorvo = {
   explosao: ItemFala[];
   ordem: ItemFala[];
   lancar: ItemFala[];
+  /**
+   * Task 10C (R4(b)): os campos obrigatórios que seguram o card ONDE ELE ESTÁ, quando não há destino em jogo (`DestinosCorvo.obrigNoLimite`, montados pelo `useCorvo`).
+   * Omitido = `[]`. Só vira o bloco "Para sair desta etapa" no quadro e sem destino em jogo.
+   */
+  sairDaEtapa?: ItemFala[];
   silenciado: boolean;
   /** A REF acabou de ficar escrevível (a TRANSIÇÃO false→true é do `useCorvo`, T5). */
   refNaHora: boolean;
@@ -94,6 +103,13 @@ export const TEXTO_SEM_ACESSO_EXPLOSAO = "Você não vê o Desenvolvimento, ent�
 /** Reabrir o lacrado: a permissão é a do botão (nem o administrador da loja a tem sozinho); sem nomes, porque a consulta de "quem pode" não a conhece. */
 export const TEXTO_SEM_PERMISSAO_LACRADO = "Você não tem permissão para reabrir o Lacrado. Peça ao administrador do sistema ou a quem tem a permissão “Fechar/reabrir lacrado”.";
 
+/** Item de campo obrigatório (Task 10C): "Preencher: NCM". O balão fala o rótulo SEM este prefixo ("Falta 1 para ir para …: NCM."). */
+export const PREFIXO_OBRIGATORIO = "Preencher: ";
+/** Subtítulo do bloco de destino quando algum item é de campo obrigatório: junta a Config da Loja dos requisitos e a dos obrigatórios. */
+export const SUBTITULO_DESTINO_COM_OBRIGATORIO = "Campos obrigatórios e requisitos da Config da Loja";
+/** Título do bloco do card segurado pelo campo obrigatório quando NÃO há destino em jogo (o balão fala "Falta 1 para sair desta etapa: NCM."). */
+export const TITULO_SAIR_DA_ETAPA = "Para sair desta etapa";
+
 const TEXTO_REF = "Agora é hora de escrever a REF.";
 /** Máximo de nomes citados no balão antes do "e mais N". */
 const MAX_NOMES_NO_BALAO = 3;
@@ -111,6 +127,9 @@ function listaEmPt(labels: string[]): string {
 }
 
 const rotuloItens = (n: number) => `${n} ${n === 1 ? "item" : "itens"}`;
+
+/** O rótulo do item no BALÃO: o de campo obrigatório entra sem o "Preencher: " ("Falta 1 para ir para "X": NCM."). Na janela o item fica como está. */
+const rotuloNoBalao = (i: ItemFala) => (i.obrigatorio && i.label.startsWith(PREFIXO_OBRIGATORIO) ? i.label.slice(PREFIXO_OBRIGATORIO.length) : i.label);
 
 /** O balão fecha cada frase com o próprio ponto: o rótulo que já termina em "." (o texto do gate da Ordem, os do Lançar) perde o dele SÓ aqui. Na janela o item fica como está. */
 const semPontoFinal = (rotulo: string) => rotulo.replace(/\.+\s*$/, "");
@@ -140,7 +159,7 @@ function frasePronto(acao: AcaoDrop | null, label: string): string | null {
       return `Pronto! Pode arrastar o card para ${coluna}.`;
     case "bloquear_faltando":
     case "bloquear_ja_cumprida":
-    case "bloquear_obrigatorio": // campo obrigatório vazio segura o card (D9): recusa como as outras, sem frase de "pronto" (o corvo é da Task 10C)
+    case "bloquear_obrigatorio": // campo obrigatório vazio segura o card (D9): recusa como as outras, sem frase de "pronto" (nunca "Pronto!" com campo obrigatório vazio)
     case "fora_do_fluxo":
     case null:
       return null;
@@ -154,6 +173,7 @@ export function falaDoCorvo(e: EstadoCorvo): FalaCorvo {
   const noQuadro = e.fase === "kanban";
   const destino = noQuadro ? destinoEmJogo(e) : null;
   const itensDestino = noQuadro ? e.itensDestino : [];
+  const itensSair = noQuadro && !destino ? (e.sairDaEtapa ?? []) : []; // com destino em jogo os mesmos campos já estão no bloco dele
   // pergunta com 2+ em `seguir`; e também quando `seguir` está VAZIO e só há `manuais` (T5, decisão do coordenador: a Config da Loja pode
   // deixar só saídas laterais, o corvo pergunta e lista os manuais — a janela não inventa lista própria)
   const nSeguir = e.destinos?.seguir.length ?? 0;
@@ -165,8 +185,12 @@ export function falaDoCorvo(e: EstadoCorvo): FalaCorvo {
   const blocoExplosao = e.explosao.length > 0 ? bloco("explosao", "Para enviar à Explosão", rotuloItens(e.explosao.length), e.explosao) : null;
   const blocoDestino =
     destino && itensDestino.length > 0
-      ? bloco("destino", `Para ir para "${destino.label}"`, `Pelos requisitos da Config da Loja · ${rotuloItens(itensDestino.length)}`, itensDestino)
+      ? bloco(
+        "destino", `Para ir para "${destino.label}"`,
+        `${itensDestino.some((i) => i.obrigatorio) ? SUBTITULO_DESTINO_COM_OBRIGATORIO : "Pelos requisitos da Config da Loja"} · ${rotuloItens(itensDestino.length)}`, itensDestino,
+      )
       : null;
+  const blocoSair = itensSair.length > 0 ? bloco("sair", TITULO_SAIR_DA_ETAPA, rotuloItens(itensSair.length), itensSair) : null;
   const blocoLancar = e.lancar.length > 0 ? bloco("lancar", "Para lançar", rotuloItens(e.lancar.length), e.lancar) : null;
 
   // o bloco ATIVO: o que destrava o próximo passo
@@ -180,12 +204,12 @@ export function falaDoCorvo(e: EstadoCorvo): FalaCorvo {
     ativo = blocoDestino; // null = o destino está sem pendência ("pronto")
     ativoDestino = true;
   } else {
-    ativo = blocoLancar;
+    ativo = blocoSair ?? blocoLancar; // sem destino em jogo: o campo obrigatório que segura o card, depois o Lançar
     ativoDestino = soManuais && precisaEscolher; // sem ★ para falar dos itens: a pergunta "para qual coluna?" vem antes do resto
   }
 
   const contador = ativo ? ativo.itens.length : 0;
-  const blocos = [blocoOrdem, blocoExplosao, blocoDestino, blocoLancar].filter((b): b is BlocoFala => b !== null);
+  const blocos = [blocoOrdem, blocoExplosao, blocoDestino, blocoSair, blocoLancar].filter((b): b is BlocoFala => b !== null);
 
   // "pronto": só quando nada falta no que destrava o próximo passo, há um destino e o usuário já sabe para onde vai — e SÓ com o corvo sabendo tudo
   // (carregando, com erro ou sem ver o Desenvolvimento, uma lista vazia não prova que nada falta)
@@ -202,7 +226,7 @@ export function falaDoCorvo(e: EstadoCorvo): FalaCorvo {
           : `Este card pode seguir para ${nSeguir} lugares. Toque em mim e me diga para onde vai!`;
       } else if (ativo && contador > 0) {
         const tituloCurto = ativo.titulo.replace(/^Para /, "");
-        const labels = ativo.itens.map((i) => semPontoFinal(i.label));
+        const labels = ativo.itens.map((i) => semPontoFinal(rotuloNoBalao(i)));
         balao = contador === 1 ? `Falta 1 para ${tituloCurto}: ${labels[0]}.` : `Faltam ${contador} para ${tituloCurto}: ${listaEmPt(labels)}.`;
       } else {
         balao = pronto;
