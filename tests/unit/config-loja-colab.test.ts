@@ -40,9 +40,11 @@ function cfgBase(): ConfigLojaColab {
   };
 }
 
-describe("COLUNAS_PAGINA — 30 colunas (lista branca da RPC menos tab_labels/campos_editaveis)", () => {
-  it("tem exatamente 30 chaves (19 + explosao_requisitos + 4 etapas_pl_* + markup_modo + 2 direcionamento_* + loss_padrao + 2 'pode ir para'), sem tab_labels/campos_editaveis", () => {
-    expect(COLUNAS_PAGINA).toHaveLength(30);
+describe("COLUNAS_PAGINA — 32 colunas (lista branca da RPC menos tab_labels/campos_editaveis)", () => {
+  it("tem exatamente 32 chaves (19 + explosao_requisitos + 4 etapas_pl_* + markup_modo + 2 direcionamento_* + loss_padrao + 2 'pode ir para' + 2 obrig_*), sem tab_labels/campos_editaveis", () => {
+    expect(COLUNAS_PAGINA).toHaveLength(32);
+    expect(COLUNAS_PAGINA).toContain("obrig_colunas");
+    expect(COLUNAS_PAGINA).toContain("obrig_exige_envio");
     expect(COLUNAS_PAGINA).toContain("kanban_transicoes");
     expect(COLUNAS_PAGINA).toContain("revenda_kanban_transicoes");
     expect(COLUNAS_PAGINA).toContain("loss_padrao");
@@ -55,7 +57,7 @@ describe("COLUNAS_PAGINA — 30 colunas (lista branca da RPC menos tab_labels/ca
     expect(COLUNAS_PAGINA).not.toContain("tab_labels");
     expect(COLUNAS_PAGINA).not.toContain("campos_editaveis");
   });
-  it("inclui as 5 colunas de kanban (RP3) dentro das 30", () => {
+  it("inclui as 5 colunas de kanban (RP3) dentro das 32", () => {
     for (const c of KANBAN_COLS) expect(COLUNAS_PAGINA).toContain(c);
   });
 });

@@ -1,0 +1,253 @@
+// Campos obrigatórios em 2 níveis — Config da Loja (Deploy E, Task 8): a parte PURA da tela (sem React, sem rede).
+//  - o contrato com o Salvar da página (`COLUNAS_PAGINA`, `serializarColuna`, `montarMudancas`): só vai o que mudou, "Não exigir" REMOVE a chave, mexer num fluxo não toca o outro;
+//  - as opções dos seletores (`opcoesColunaObrig`: nunca "Reprovado", coluna manual PODE — R6) e a edição do mapa (`definirColunaObrig`: copia, nunca perde o que a tela não mostra);
+//  - o modelo de cada linha do card do nível 2 (`linhasObrig`: ok, "não se aplica", coluna que sumiu, Reprovado gravado por fora, dica da grade);
+//  - a Auditoria legível das 3 gravações (rótulos, valores e o nome da tabela do nível 1).
+import { describe, it, expect } from "vitest";
+import {
+  COLUNAS_PAGINA, montarMudancas, rotuloColuna, serializarColuna, type ConfigLojaColab,
+} from "@/lib/config-loja-colab";
+import { pickKanban } from "@/lib/kanban-auto-config";
+import {
+  NAO_EXIGIR, TEXTO_COLUNA_ORFA, TEXTO_COLUNA_REPROVADO, TEXTO_DICA_GRADE, TEXTO_SEM_CAMPOS,
+  agruparLinhas, definirColunaObrig, linhasObrig, normalizarExigeEnvio, normalizarObrigColunas, opcoesColunaObrig, resumirObrigColunas,
+  type ColunaBoard,
+} from "@/lib/obrigatorios/config-tela";
+import { OBRIG_CAMPOS, OBRIG_NA_COMPRADO } from "@/lib/obrigatorios/catalogo";
+import { CAMPO_LABEL, descricaoLegivel, nomeDaEntidade, valLegivel } from "@/lib/audit-legivel";
+
+const VAZIO = { proprio: {}, comprado: {} };
+
+function cfgBase(extra: Record<string, unknown> = {}): ConfigLojaColab {
+  return {
+    timezone: "America/Sao_Paulo", modo_baixa_estoque: "por_oc", modo_oc_rolo: "ambos", explosao_envio_status: "", ref_exibir_status: "",
+    markup_analise_faixa: false, leadtime: { etapas: [], slaServico: null }, pcp_etapas: [], revenda_campos: {}, ref_config: null, keywords: "",
+    status_kanban: ["Em Modelagem", "Aprovado"], kanban_requisitos: {}, kanban_requisitos_excecoes: {}, revenda_kanban_colunas: [],
+    revenda_kanban_requisitos: {}, insumos_padrao: [], aprovar_custo_auto_por_versao: "nenhum", plan_tecido_oc_bloqueia_lancado: true,
+    markup_modo: "simples", explosao_requisitos: [], obrig_colunas: VAZIO, obrig_exige_envio: true, ...extra,
+  } as ConfigLojaColab;
+}
+const monta = (cfg: ConfigLojaColab, baseUi: ConfigLojaColab, baseRaw: Record<string, unknown> = {}) =>
+  montarMudancas({ cfg, baseUi, baseRaw, kanbanBaseCfg: pickKanban(baseUi) });
+
+const BOARD: ColunaBoard[] = [
+  { key: "em_modelagem", label: "Em Modelagem" }, { key: "corte_de_piloto", label: "Corte de Piloto" }, { key: "reprovado", label: "Reprovado" },
+  { key: "stand_by", label: "Stand By" }, { key: "aprovado", label: "Aprovado" },
+];
+const BOARD_COMPRADO: ColunaBoard[] = [{ key: "em_modelagem", label: "Em Modelagem" }, { key: "reprovado", label: "Reprovado" }, { key: "aprovado", label: "Aprovado" }];
+
+describe("COLUNAS_PAGINA / rótulos — as 2 colunas novas da página (30 → 32)", () => {
+  it("as 2 chaves estão na lista da página (a mesma da lista branca do banco, menos as 2 de Nomenclaturas)", () => {
+    expect(COLUNAS_PAGINA).toHaveLength(32);
+    expect(COLUNAS_PAGINA).toContain("obrig_colunas");
+    expect(COLUNAS_PAGINA).toContain("obrig_exige_envio");
+  });
+  it("rótulo legível das 2 (banner de conflito e mensagens)", () => {
+    expect(rotuloColuna("obrig_colunas")).toBe("Campos obrigatórios");
+    expect(rotuloColuna("obrig_exige_envio")).toBe("Exigir também ao enviar");
+  });
+});
+
+describe("serializarColuna — obrig_colunas / obrig_exige_envio", () => {
+  it("sempre os DOIS fluxos, só chave do catálogo com coluna escrita (lixo e vazio saem; ordem do catálogo)", () => {
+    expect(serializarColuna("obrig_colunas", undefined)).toEqual(VAZIO);
+    expect(serializarColuna("obrig_colunas", null)).toEqual(VAZIO);
+    expect(serializarColuna("obrig_colunas", { proprio: { peso_preenchido: "aprovado", ncm_preenchido: "em_modelagem", inventada: "x", categoria_definida: "" } }))
+      .toEqual({ proprio: { ncm_preenchido: "em_modelagem", peso_preenchido: "aprovado" }, comprado: {} });
+    expect(Object.keys((serializarColuna("obrig_colunas", { proprio: { peso_preenchido: "a", ncm_preenchido: "b" } }) as any).proprio)).toEqual(["ncm_preenchido", "peso_preenchido"]);
+    expect(serializarColuna("obrig_colunas", JSON.parse('{"proprio":{"__proto__":"aprovado","constructor":"x"}}'))).toEqual(VAZIO);
+  });
+  it("o interruptor: só `false` desliga; ausente = ligado (o padrão do banco)", () => {
+    expect(serializarColuna("obrig_exige_envio", false)).toBe(false);
+    expect(serializarColuna("obrig_exige_envio", true)).toBe(true);
+    expect(serializarColuna("obrig_exige_envio", undefined)).toBe(true);
+    expect(normalizarExigeEnvio(null)).toBe(true);
+    expect(normalizarExigeEnvio(false)).toBe(false);
+  });
+});
+
+describe("montarMudancas — só o que mudou, com a base CRUA do servidor", () => {
+  const baseRaw = { obrig_colunas: { proprio: { ncm_preenchido: "aprovado" }, comprado: {} }, obrig_exige_envio: true };
+  const base = cfgBase({ obrig_colunas: { proprio: { ncm_preenchido: "aprovado" }, comprado: {} } });
+
+  it("nada mexido: nenhuma das 2 vai (nem a base)", () => {
+    expect(monta(base, base, baseRaw)).toEqual({ mudancas: {}, base: {} });
+  });
+  it("coluna escolhida mudou: vai SÓ obrig_colunas, com `_base` = o valor carregado (cru)", () => {
+    const cfg = cfgBase({ obrig_colunas: definirColunaObrig(base.obrig_colunas as any, "proprio", "ncm_preenchido", "stand_by") });
+    const r = monta(cfg, base, baseRaw);
+    expect(r.mudancas).toEqual({ obrig_colunas: { proprio: { ncm_preenchido: "stand_by" }, comprado: {} } });
+    expect(r.base).toEqual({ obrig_colunas: baseRaw.obrig_colunas });
+  });
+  it("interruptor mudou: vai SÓ obrig_exige_envio, com a base crua", () => {
+    const r = monta(cfgBase({ obrig_colunas: base.obrig_colunas, obrig_exige_envio: false }), base, baseRaw);
+    expect(r.mudancas).toEqual({ obrig_exige_envio: false });
+    expect(r.base).toEqual({ obrig_exige_envio: true });
+  });
+  it('"Não exigir" REMOVE a chave do mapa (nunca grava texto vazio)', () => {
+    const cfg = cfgBase({ obrig_colunas: definirColunaObrig(base.obrig_colunas as any, "proprio", "ncm_preenchido", null) });
+    const r = monta(cfg, base, baseRaw);
+    expect(r.mudancas).toEqual({ obrig_colunas: VAZIO });
+    expect(JSON.stringify(r.mudancas)).not.toContain('""');
+  });
+  it("trocar a coluna do fluxo PRÓPRIO não toca o mapa `comprado` (e vice-versa)", () => {
+    const b = cfgBase({ obrig_colunas: { proprio: { ncm_preenchido: "aprovado" }, comprado: { peso_preenchido: "em_modelagem" } } });
+    const r1 = monta(cfgBase({ obrig_colunas: definirColunaObrig(b.obrig_colunas as any, "proprio", "ncm_preenchido", "stand_by") }), b, { obrig_colunas: b.obrig_colunas });
+    expect((r1.mudancas.obrig_colunas as any).comprado).toEqual({ peso_preenchido: "em_modelagem" });
+    const r2 = monta(cfgBase({ obrig_colunas: definirColunaObrig(b.obrig_colunas as any, "comprado", "peso_preenchido", "aprovado") }), b, { obrig_colunas: b.obrig_colunas });
+    expect((r2.mudancas.obrig_colunas as any).proprio).toEqual({ ncm_preenchido: "aprovado" });
+  });
+  it("mapa lido sem `comprado` (ou ordem de chaves diferente) NÃO conta como mudança", () => {
+    const lido = cfgBase({ obrig_colunas: normalizarObrigColunas({ proprio: { ncm_preenchido: "aprovado" } }) });
+    expect(monta(lido, base, baseRaw).mudancas).toEqual({});
+    const outraOrdem = cfgBase({ obrig_colunas: { comprado: {}, proprio: { ncm_preenchido: "aprovado" } } });
+    expect(monta(outraOrdem, base, baseRaw).mudancas).toEqual({});
+  });
+  it("config montada sem as 2 chaves (código antigo) não gera mudança", () => {
+    const antigo = cfgBase(); delete (antigo as any).obrig_colunas; delete (antigo as any).obrig_exige_envio;
+    expect(monta(antigo, antigo).mudancas).toEqual({});
+  });
+});
+
+describe("opcoesColunaObrig — as opções dos 2 seletores", () => {
+  it("nunca devolve a coluna `reprovado` (no meio ou no fim do board); o resto na ordem", () => {
+    expect(opcoesColunaObrig(BOARD).map((c) => c.key)).toEqual(["em_modelagem", "corte_de_piloto", "stand_by", "aprovado"]);
+    const fim = [...BOARD.filter((c) => c.key !== "reprovado"), { key: "reprovado", label: "Reprovado" }];
+    expect(opcoesColunaObrig(fim).map((c) => c.key)).toEqual(["em_modelagem", "corte_de_piloto", "stand_by", "aprovado"]);
+  });
+  it("filtra pela CHAVE (não pelo rótulo) e ignora caixa/espaço da chave", () => {
+    expect(opcoesColunaObrig([{ key: " Reprovado ", label: "Qualquer" }, { key: "aprovado", label: "Reprovado" }]).map((c) => c.key)).toEqual(["aprovado"]);
+  });
+  it("R6: coluna MANUAL é opção como qualquer outra (só o Reprovado fica de fora)", () => {
+    expect(opcoesColunaObrig(BOARD).some((c) => c.key === "stand_by")).toBe(true);
+  });
+  it("o valor que significa 'Não exigir' nunca é uma chave de coluna", () => {
+    expect(BOARD.some((c) => c.key === NAO_EXIGIR)).toBe(false);
+  });
+});
+
+describe("definirColunaObrig — copia, nunca perde o que a tela não mostra", () => {
+  const mapa = { proprio: { ncm_preenchido: "aprovado", peso_preenchido: "stand_by" }, comprado: { ncm_preenchido: "aprovado" } };
+  it("escolher coluna grava SÓ aquele campo naquele fluxo e não muda o mapa recebido", () => {
+    const novo = definirColunaObrig(mapa, "proprio", "ncm_preenchido", "em_modelagem");
+    expect(novo.proprio).toEqual({ ncm_preenchido: "em_modelagem", peso_preenchido: "stand_by" });
+    expect(novo.comprado).toBe(mapa.comprado); // o outro fluxo é o MESMO objeto: não foi tocado
+    expect(mapa.proprio.ncm_preenchido).toBe("aprovado");
+  });
+  it("entrada de campo que a loja não pode mais exigir (ou que a tela não mostra) SOBREVIVE a uma edição de outro campo", () => {
+    const novo = definirColunaObrig(mapa, "proprio", "categoria_definida", "aprovado");
+    expect(novo.proprio).toEqual({ ncm_preenchido: "aprovado", peso_preenchido: "stand_by", categoria_definida: "aprovado" });
+  });
+  it("campo desconhecido, protótipo ou fluxo inválido: devolve o mapa sem mudar", () => {
+    expect(definirColunaObrig(mapa, "proprio", "__proto__", "aprovado")).toBe(mapa);
+    expect(definirColunaObrig(mapa, "proprio", "inventado", "aprovado")).toBe(mapa);
+    expect(definirColunaObrig(mapa, "outro" as any, "ncm_preenchido", "aprovado")).toBe(mapa);
+  });
+  it("coluna vazia ou o valor de 'Não exigir' remove a chave", () => {
+    expect(definirColunaObrig(mapa, "proprio", "ncm_preenchido", null).proprio).toEqual({ peso_preenchido: "stand_by" });
+    expect(definirColunaObrig(mapa, "proprio", "ncm_preenchido", "").proprio).toEqual({ peso_preenchido: "stand_by" });
+    expect(definirColunaObrig(mapa, "proprio", "ncm_preenchido", NAO_EXIGIR).proprio).toEqual({ peso_preenchido: "stand_by" });
+  });
+});
+
+describe("linhasObrig — o que o card do nível 2 mostra por campo", () => {
+  const permitidos = ["ncm_preenchido", "grade_preenchida", "molde_preenchido", "peso_preenchido"];
+  const args = { permitidos, colunas: VAZIO, fluxoProprio: BOARD, fluxoComprado: BOARD_COMPRADO };
+
+  it("só os campos liberados no nível 1, na ordem do catálogo", () => {
+    const l = linhasObrig({ ...args, permitidos: ["peso_preenchido", "ncm_preenchido", "inventado"] });
+    expect(l.map((x) => x.key)).toEqual(["ncm_preenchido", "peso_preenchido"]);
+  });
+  it("lista vazia: nenhuma linha (a tela mostra o texto de lista vazia)", () => {
+    expect(linhasObrig({ ...args, permitidos: [] })).toEqual([]);
+    expect(TEXTO_SEM_CAMPOS).toBe("Nenhum campo liberado para esta loja.");
+  });
+  it("campo de OBRIG_NA_COMPRADO: no fluxo comprado é 'não se aplica' (sem seletor); os outros têm seletor", () => {
+    const l = linhasObrig(args);
+    expect(OBRIG_NA_COMPRADO).toContain("molde_preenchido");
+    expect(l.find((x) => x.key === "molde_preenchido")!.comprado).toBe("nao_se_aplica");
+    expect(l.find((x) => x.key === "ncm_preenchido")!.comprado).toEqual({ gravada: null, estado: "nao_exigido" });
+  });
+  it("loja SEM Produto Acabado/Importado: sem 2º seletor (comprado = null) — e o mapa `comprado` gravado fica como está", () => {
+    expect(linhasObrig({ ...args, fluxoComprado: null }).every((x) => x.comprado === null)).toBe(true);
+  });
+  it("estado: nao_exigido / ok (inclui coluna MANUAL e gravação com outra caixa) / coluna que sumiu / Reprovado gravado por fora", () => {
+    const colunas = { proprio: { ncm_preenchido: "Stand_By", peso_preenchido: "coluna_apagada", grade_preenchida: "reprovado" }, comprado: {} };
+    const l = linhasObrig({ ...args, colunas });
+    expect(l.find((x) => x.key === "ncm_preenchido")!.proprio).toEqual({ gravada: "Stand_By", estado: "ok" });
+    expect(l.find((x) => x.key === "peso_preenchido")!.proprio).toEqual({ gravada: "coluna_apagada", estado: "orfa" });
+    expect(l.find((x) => x.key === "grade_preenchida")!.proprio).toEqual({ gravada: "reprovado", estado: "reprovado" });
+    expect(l.find((x) => x.key === "molde_preenchido")!.proprio).toEqual({ gravada: null, estado: "nao_exigido" });
+  });
+  it("Reprovado gravado num board que NÃO tem a coluna Reprovado = coluna que sumiu (não o aviso do Reprovado)", () => {
+    const l = linhasObrig({ ...args, colunas: { proprio: { ncm_preenchido: "reprovado" }, comprado: {} }, fluxoProprio: BOARD.filter((c) => c.key !== "reprovado") });
+    expect(l.find((x) => x.key === "ncm_preenchido")!.proprio.estado).toBe("orfa");
+  });
+  it("o mesmo vale no fluxo comprado (a coluna vem da lista de colunas do Fluxo de Revenda)", () => {
+    const colunas = { proprio: {}, comprado: { ncm_preenchido: "stand_by", peso_preenchido: "reprovado" } };
+    const l = linhasObrig({ ...args, colunas });
+    expect((l.find((x) => x.key === "ncm_preenchido")!.comprado as any).estado).toBe("orfa"); // stand_by não está no fluxo comprado
+    expect((l.find((x) => x.key === "peso_preenchido")!.comprado as any).estado).toBe("reprovado");
+  });
+  it("a tela NÃO muda a config sozinha: montar as linhas nunca altera o mapa", () => {
+    const colunas = { proprio: { ncm_preenchido: "reprovado" }, comprado: {} };
+    const copia = JSON.parse(JSON.stringify(colunas));
+    linhasObrig({ ...args, colunas });
+    expect(colunas).toEqual(copia);
+  });
+  it("textos fixos dos avisos", () => {
+    expect(TEXTO_COLUNA_ORFA).toBe("A coluna escolhida não existe mais: este campo não está sendo exigido.");
+    expect(TEXTO_COLUNA_REPROVADO).toBe('Reprovado não pode ser a coluna de um campo obrigatório. Escolha outra coluna ou "Não exigir".');
+  });
+  it("M-6: a dica da grade só aparece no fluxo comprado, só em `grade_preenchida` e só com a seção s4 desligada no Fluxo de Revenda", () => {
+    const comS4Off = linhasObrig({ ...args, revendaCampos: { s4: false } });
+    expect(comS4Off.find((x) => x.key === "grade_preenchida")!.dicaGrade).toBe(TEXTO_DICA_GRADE);
+    expect(TEXTO_DICA_GRADE).toBe("A grade também pode ser preenchida pela Lista tipo Excel.");
+    expect(comS4Off.filter((x) => x.dicaGrade).map((x) => x.key)).toEqual(["grade_preenchida"]);
+    expect(linhasObrig({ ...args, revendaCampos: {} }).some((x) => x.dicaGrade)).toBe(false); // s4 ausente = ligada
+    expect(linhasObrig({ ...args, revendaCampos: { s4: true } }).some((x) => x.dicaGrade)).toBe(false);
+    expect(linhasObrig({ ...args, revendaCampos: { s4: false }, fluxoComprado: null }).some((x) => x.dicaGrade)).toBe(false); // sem comprados na loja
+  });
+  it("o aviso do catálogo acompanha o campo; os 39 campos caem em Planejamento ou Desenvolvimento", () => {
+    const l = linhasObrig({ ...args, permitidos: OBRIG_CAMPOS.map((c) => c.key) });
+    expect(l).toHaveLength(39);
+    expect(l.find((x) => x.key === "dimensoes_preenchidas")!.aviso).toBe("Conta só com as três medidas.");
+    const g = agruparLinhas(l);
+    expect(g.map((x) => x.grupo)).toEqual(["Planejamento", "Desenvolvimento"]);
+    expect(g.reduce((s, x) => s + x.linhas.length, 0)).toBe(39);
+  });
+});
+
+describe("resumirObrigColunas — banner de conflito e Auditoria", () => {
+  it("diz campo → coluna, por fluxo, curto", () => {
+    expect(resumirObrigColunas(VAZIO)).toBe("Próprios: nenhum · Comprados: nenhum");
+    expect(resumirObrigColunas({ proprio: { ncm_preenchido: "em_ajuste" }, comprado: { peso_preenchido: "aprovado" } }))
+      .toBe("Próprios: NCM → Em ajuste · Comprados: Peso → Aprovado");
+    expect(resumirObrigColunas({ proprio: { ncm_preenchido: "a", peso_preenchido: "b", categoria_definida: "c", estilista_definido: "d" } }, (k) => k.toUpperCase()))
+      .toContain("+1");
+  });
+});
+
+describe("Auditoria legível das 3 gravações do nível 1 e do nível 2", () => {
+  it("rótulos das colunas da config e do campo da lista", () => {
+    expect(CAMPO_LABEL.obrig_colunas).toBe("Campos obrigatórios (coluna de cada um)");
+    expect(CAMPO_LABEL.obrig_exige_envio).toBe("Exigir também ao enviar (Explosão e PCP)");
+    expect(CAMPO_LABEL.campos).toBe("Campos que a loja pode exigir");
+  });
+  it("valores: Sim/Não, mapa de colunas e lista de campos pelo NOME do campo", () => {
+    expect(valLegivel("obrig_exige_envio", true, {})).toBe("Sim");
+    expect(valLegivel("obrig_exige_envio", false, {})).toBe("Não");
+    expect(valLegivel("obrig_colunas", { proprio: { ncm_preenchido: "em_ajuste" }, comprado: {} }, {})).toBe("Próprios: NCM → Em ajuste · Comprados: nenhum");
+    expect(valLegivel("campos", ["ncm_preenchido", "peso_preenchido"], {})).toBe("NCM, Peso");
+    expect(valLegivel("campos", [], {})).toBe("—");
+    expect(valLegivel("campos", ["ncm_preenchido", "inventado"], {})).toBe("NCM, inventado");
+  });
+  it("valor ESCONDIDO pelo banco continua escondido (nunca vira lista)", () => {
+    expect(valLegivel("obrig_colunas", { de: null, para: null, oculto: true }, {})).toBe("sem permissão para ver valores");
+  });
+  it("a tabela do nível 1 ganha nome em português na entidade e na descrição", () => {
+    expect(nomeDaEntidade("tenant_config_obrig_permitidos", null)).toBe("Campos que a loja pode exigir");
+    expect(descricaoLegivel("Editou tenant_config_obrig_permitidos")).toBe("Editou Campos que a loja pode exigir");
+    expect(nomeDaEntidade("Configuração da Loja", "tenant_config")).toBe("Configuração da Loja");
+  });
+});

@@ -10,6 +10,8 @@ import { rotuloTonalidade } from "@/lib/tonalidade";
 import { STORE_TIMEZONE } from "@/lib/timezone";
 import { MURAL_ADESIVO_COR } from "@/lib/chart-colors";
 import { FONTES_TITULO } from "@/lib/mural/aparencia";
+import { OBRIG_ROTULO } from "@/lib/obrigatorios/catalogo";
+import { resumirObrigColunas } from "@/lib/obrigatorios/config-tela";
 
 // Tom §Q9 por tipo de ação (campanha StatusBadge, ago/2026). "Resetou" (reset de loja,
 // bem mais destrutivo que um "editou" comum) fica no mesmo tom danger de "Excluiu" — a
@@ -74,6 +76,8 @@ export const CAMPO_LABEL: Record<string, string> = {
   modo_oc_rolo: "Modo OC/Rolo", modo_baixa_estoque: "Modo de baixa", timezone: "Fuso horário", loss_padrao: "% Loss padrão",
   // Corvo (fase 2): o "pode ir para" por coluna da Configuração da Loja (o gatilho `audit_tenant_config` grava `{de, para}` do mapa inteiro). Mesmos rótulos de `rotuloColuna`.
   kanban_transicoes: "Pode ir para (kanban)", revenda_kanban_transicoes: "Fluxo de Revenda — pode ir para",
+  // Campos obrigatórios em 2 níveis (Deploy E, Task 8): o nível 2 da loja (`tenant_config`) e a lista que o super admin libera (`tenant_config_obrig_permitidos.campos`; só essa tabela grava a chave `campos`).
+  obrig_colunas: "Campos obrigatórios (coluna de cada um)", obrig_exige_envio: "Exigir também ao enviar (Explosão e PCP)", campos: "Campos que a loja pode exigir",
   data_prevista_entrega: "Data prevista", data_entrega: "Data de entrega",
   data_lancamento: "Data de lançamento (planejada)", data_lancamento_real: "Data de lançamento real",
   // Entrada da OC de Tecido (dez/2026): o texto livre e o que foi ESCOLHIDO nas sugestões. O mês é gravado como a ORDEM 1..12 e sai pelo nome em português (ver `valLegivel`);
@@ -138,6 +142,14 @@ export const NOME_DA_TABELA_DO_MURAL: Readonly<Record<string, string>> = {
 export const ENTIDADE_DO_MURAL = "Mural";
 
 /**
+ * `fn_audit` grava o NOME DA TABELA quando não conhece a entidade; a lista do nível 1 dos Campos obrigatórios (`tenant_config_obrig_permitidos`, migration 993000) cai nesse caso:
+ * "Editou tenant_config_obrig_permitidos". Aqui ela ganha o nome do card da Config da Loja. O nível 2 grava em `tenant_config` ("Configuração da Loja") e não precisa de nome.
+ */
+export const NOME_DA_TABELA_DE_CONFIG: Readonly<Record<string, string>> = {
+  tenant_config_obrig_permitidos: "Campos que a loja pode exigir",
+};
+
+/**
  * O nome de uma entidade da Auditoria. Tabela do Mural escrita pelo gatilho (`mural_adesivos`) vira o nome amigável. A entidade `Mural` das ações gravadas por `_audit_acao` (a linha traz a
  * `tabela`) vira o nome da ação: `mural_aparencia` → "Aparência do Mural", `mural_referencias_arranjo` → "Fotos de referência do Mural", `mural_pedidos_troca` → "Pedido de troca de lançamento".
  * `Mural` com outra tabela (o card criado pela vaga grava na `modelos`) e qualquer outra entidade (o nome que o banco já escreveu) voltam como vieram.
@@ -145,13 +157,16 @@ export const ENTIDADE_DO_MURAL = "Mural";
 export function nomeDaEntidade(entidade: string | null | undefined, tabela?: string | null): string {
   const e = typeof entidade === "string" ? entidade : "";
   if (Object.prototype.hasOwnProperty.call(NOME_DA_TABELA_DO_MURAL, e)) return NOME_DA_TABELA_DO_MURAL[e];
+  if (Object.prototype.hasOwnProperty.call(NOME_DA_TABELA_DE_CONFIG, e)) return NOME_DA_TABELA_DE_CONFIG[e];
   if (e === ENTIDADE_DO_MURAL && typeof tabela === "string" && Object.prototype.hasOwnProperty.call(NOME_DA_TABELA_DO_MURAL, tabela)) return NOME_DA_TABELA_DO_MURAL[tabela];
   return e;
 }
 
 /** Num texto livre (a descrição da linha: "Criou mural_adesivos"), troca cada nome de tabela do Mural pelo nome amigável. Resto do texto, e `mural_*` que não conhecemos, ficam como estão. */
 export function textoComNomesDoMural(texto: string): string {
-  return texto.replace(/\bmural_[a-z_]+\b/g, (t) => (Object.prototype.hasOwnProperty.call(NOME_DA_TABELA_DO_MURAL, t) ? NOME_DA_TABELA_DO_MURAL[t] : t));
+  return texto
+    .replace(/\bmural_[a-z_]+\b/g, (t) => (Object.prototype.hasOwnProperty.call(NOME_DA_TABELA_DO_MURAL, t) ? NOME_DA_TABELA_DO_MURAL[t] : t))
+    .replace(/\btenant_config_obrig_permitidos\b/g, NOME_DA_TABELA_DE_CONFIG.tenant_config_obrig_permitidos);
 }
 
 /**
@@ -256,7 +271,7 @@ export function fmtDataHoraFuso(iso: string, fuso: string = STORE_TIMEZONE): str
 }
 
 // Booleanos de NEGÓCIO que o histórico mostra como Sim/Não (o `false` NÃO some). Os outros booleanos seguem como texto cru.
-const CAMPOS_SIM_NAO = new Set(["lacrado", "custo_terceirizados_aprovado", "ordem_criacao_enviada", "mesma_pessoa", "mesma_pessoa_confirmou", "automatico"]);
+const CAMPOS_SIM_NAO = new Set(["lacrado", "custo_terceirizados_aprovado", "ordem_criacao_enviada", "mesma_pessoa", "mesma_pessoa_confirmou", "automatico", "obrig_exige_envio"]);
 // Datas de NEGÓCIO que NÃO terminam em `_at` e também saem como data e hora no fuso da loja (nunca o ISO cru).
 const CAMPOS_DATA_HORA_NEGOCIO = new Set(["lacrado_em"]);
 
@@ -310,6 +325,10 @@ export function valLegivel(campo: string, v: unknown, nomes: Record<string, stri
     if (Array.isArray(v)) return v.length === 0 ? "—" : `📷 ${v.length} arquivo(s)`;
     return "📷 Arquivo";
   }
+
+  // Campos obrigatórios (Deploy E, Task 8): a lista do nível 1 (`campos`, textos do catálogo) sai pelo NOME do campo; o mapa do nível 2 (`obrig_colunas`) por "campo → coluna", por fluxo.
+  if (campo === "campos" && Array.isArray(v) && v.length > 0 && v.every((x) => typeof x === "string")) return (v as string[]).map((k) => OBRIG_ROTULO.get(k) ?? k).join(", ");
+  if (campo === "obrig_colunas" && typeof v === "object" && !Array.isArray(v)) return resumirObrigColunas(v);
 
   // Array: FK → nomes; senão → contagem.
   if (Array.isArray(v)) {

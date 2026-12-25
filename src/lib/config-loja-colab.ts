@@ -17,6 +17,7 @@
 import { igual } from "./colab/merge";
 import { KANBAN_COLS, diffKanban, jsonCanonico, pickKanban, type KanbanCol, type KanbanColsValor } from "./kanban-auto-config";
 import { normalizarInsumosPadrao, type InsumoPadrao } from "./insumos-padrao";
+import { normalizarExigeEnvio, normalizarObrigColunas, type ObrigColunasMapa } from "./obrigatorios/config-tela";
 
 /**
  * As 19 colunas GERAIS da página (21 da lista branca da RPC menos `tab_labels`/`campos_editaveis`
@@ -25,9 +26,9 @@ import { normalizarInsumosPadrao, type InsumoPadrao } from "./insumos-padrao";
  * (urg R2 T11), é a lista "Insumos padrão" da loja (`src/lib/insumos-padrao.ts`). A 18ª,
  * `aprovar_custo_auto_por_versao` (R12, P-385), é o modo da aprovação automática de custo por versão
  * (texto `nenhum` | `interno` | `todos`). A 19ª, `plan_tecido_oc_bloqueia_lancado` (F1 C), é o toggle booleano "bloquear troca/remoção de OC em modelo lançado" (default true).
- * Contagem ATUAL = 30 (a lista branca da RPC tem 32): + `explosao_requisitos`, 4 `etapas_pl_*`, `markup_modo`, na Reforma do Direcionamento (T1),
- * `direcionamento_regras` + `direcionamento_leitura`, na frente loss-geral (T7/T8, `20261231400000`), `loss_padrao` e, no Corvo (fase 2, `20261231460000`),
- * `kanban_transicoes` + `revenda_kanban_transicoes`.
+ * Contagem ATUAL = 32 (a lista branca da RPC tem 34): + `explosao_requisitos`, 4 `etapas_pl_*`, `markup_modo`, na Reforma do Direcionamento (T1),
+ * `direcionamento_regras` + `direcionamento_leitura`, na frente loss-geral (T7/T8, `20261231400000`), `loss_padrao`, no Corvo (fase 2, `20261231460000`),
+ * `kanban_transicoes` + `revenda_kanban_transicoes` e, nos Campos obrigatórios em 2 níveis (Deploy E, `20261231993000`), `obrig_colunas` + `obrig_exige_envio`.
  */
 export const COLUNAS_PAGINA = [
   "timezone",
@@ -71,6 +72,11 @@ export const COLUNAS_PAGINA = [
   // valor LIDO CRU (`lerTransicoesCru`) e grava só o destino tocado (`alternarDestino`, `src/lib/corvo/transicoes.ts`); quem filtra pelo board é o leitor do corvo.
   "kanban_transicoes",
   "revenda_kanban_transicoes",
+  // Campos obrigatórios em 2 níveis (Deploy E, Task 8) — o NÍVEL 2 da loja: `obrig_colunas` = `{ proprio: {campo: coluna}, comprado: {campo: coluna} }` (jsonb) e
+  // `obrig_exige_envio` (boolean, padrão ligado). 2 colunas NORMAIS (não-kanban): diff padrão, P0409 por coluna e "manter meu · usar o novo". O NÍVEL 1 (a lista que o
+  // super admin libera) NÃO mora aqui: fica em tabela própria e grava pela RPC `obrig_definir_permitidos`, com o botão "Salvar lista" do próprio card.
+  "obrig_colunas",
+  "obrig_exige_envio",
 ] as const;
 export type ColunaPagina = (typeof COLUNAS_PAGINA)[number];
 
@@ -120,6 +126,9 @@ export type ConfigLojaColab = {
   // `undefined` ≡ `null` no diff); a tela as gerencia e as lê CRU do servidor.
   kanban_transicoes?: Record<string, string[]>;
   revenda_kanban_transicoes?: Record<string, string[]>;
+  // Campos obrigatórios (Deploy E, Task 8): OPCIONAIS no shape pela mesma razão (`undefined` ≡ o padrão no diff: mapa vazio dos 2 fluxos / ligado); a tela as gerencia.
+  obrig_colunas?: ObrigColunasMapa;
+  obrig_exige_envio?: boolean;
   [k: string]: unknown;
 };
 
@@ -137,6 +146,8 @@ export type ConfigLojaColab = {
  *   mesma forma que a RPC grava; só a grafia diferente (caixa do uuid, chave extra) não conta como mudança.
  * - `etapas_pl_kanban`: sem as colunas em branco (rótulo apagado) — só labels de verdade vão para o banco.
  * - `loss_padrao`: número finito passa (inclusive 0); vazio/ausente/NaN/texto → `null` (= sem padrão; NUNCA 0 — vazio ≠ 0).
+ * - `obrig_colunas`: SEMPRE os 2 fluxos (`proprio`, `comprado`), só chave do catálogo com coluna escrita, na ordem do catálogo (`normalizarObrigColunas`) — "Não exigir" é
+ *   a chave AUSENTE, nunca texto vazio; `obrig_exige_envio`: só `false` desliga (ausente = ligado, o padrão do banco).
  * - qualquer outra coluna: valor passa direto (`cfg[k]`).
  *
  * NÃO decide "mudou ou não" (isso é `montarMudancas`) — sempre devolve o valor PRONTO pro payload,
@@ -152,6 +163,8 @@ export function serializarColuna(k: ColunaPagina | string, v: unknown): unknown 
   }
   if (k === "insumos_padrao") return normalizarInsumosPadrao(v);
   if (k === "loss_padrao") return typeof v === "number" && Number.isFinite(v) ? v : null;
+  if (k === "obrig_colunas") return normalizarObrigColunas(v);
+  if (k === "obrig_exige_envio") return normalizarExigeEnvio(v);
   // Etapas PL (Task 7): coluna em branco (rótulo apagado no campo) não é coluna — nunca vai para o banco (nem conta como mudança).
   if (k === "etapas_pl_kanban") return Array.isArray(v) ? v.filter((x) => typeof x !== "string" || x.trim() !== "") : v;
   if (k === "keywords") {
@@ -281,6 +294,8 @@ const ROTULOS: Record<string, string> = {
   kanban_transicoes: "Pode ir para (kanban)",
   revenda_kanban_transicoes: "Fluxo de Revenda — pode ir para",
   explosao_requisitos: "Requisitos do Envio à Explosão",
+  obrig_colunas: "Campos obrigatórios",
+  obrig_exige_envio: "Exigir também ao enviar",
   etapas_pl_kanban: "Etapas do PL (colunas)",
   etapas_pl_requisitos: "Requisitos das Etapas PL",
   etapas_pl_automatico: "Kanban PL automático",

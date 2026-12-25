@@ -41,6 +41,9 @@ import { InsumosPadraoCard } from "@/components/configuracoes/InsumosPadraoCard"
 import { LossPadraoCard } from "@/components/configuracoes/LossPadraoCard";
 import { descricaoLossPadrao, lossPadraoDoServidor } from "@/lib/loss-padrao";
 import {
+  humanizarColuna, normalizarExigeEnvio, normalizarObrigColunas, resumirObrigColunas, type ObrigColunasMapa,
+} from "@/lib/obrigatorios/config-tela";
+import {
   diagnosticarLinhasInsumosPadrao, normalizarInsumosPadrao, TEXTO_PROBLEMA_INSUMO_PADRAO, validarInsumosPadrao,
   type CatalogoInsumoPadrao, type InsumoPadrao,
 } from "@/lib/insumos-padrao";
@@ -205,6 +208,10 @@ const DEFAULTS = {
   // % Loss padrão da loja (loss-geral T8): a linha NOVA de tecido/aviamento/insumo nasce com ele. `null` = sem padrão (nasce 0, como antes) — VAZIO ≠ 0:
   // nunca `?? 0` aqui nem na leitura (`lossPadraoDoServidor`). Lida/gravada só pelo Salvar colaborativo (`salvar_config_loja`).
   loss_padrao: null as number | null,
+  // Campos obrigatórios em 2 níveis (Deploy E, Task 8) — o NÍVEL 2 da loja: a coluna a partir da qual cada campo liberado é exigido (`{ proprio, comprado }`) e o interruptor
+  // dos envios (Explosão/PCP; padrão ligado). Entram no rascunho e gravam no Salvar da página (compare-and-set por coluna). O nível 1 (a lista) grava pelo botão do próprio card.
+  obrig_colunas: { proprio: {}, comprado: {} } as ObrigColunasMapa,
+  obrig_exige_envio: true as boolean,
 };
 
 type ConfigState = typeof DEFAULTS;
@@ -292,6 +299,9 @@ function normalizarConfig(row: Record<string, unknown> | null | undefined): Conf
     explosao_requisitos: Array.isArray((r as any).explosao_requisitos) ? ((r as any).explosao_requisitos as string[]) : [],
     // % Loss padrão: coluna ausente/NULL/inválida = `null` (sem padrão) — NUNCA 0 (vazio ≠ 0; `numeric` pode chegar como texto).
     loss_padrao: lossPadraoDoServidor((r as any).loss_padrao),
+    // Campos obrigatórios: mapa de 2 fluxos sempre completo (a comparação com a base não vê "comprado ausente" como mudança) e interruptor (só `false` desliga).
+    obrig_colunas: normalizarObrigColunas((r as any).obrig_colunas),
+    obrig_exige_envio: normalizarExigeEnvio((r as any).obrig_exige_envio),
   };
 }
 
@@ -378,6 +388,9 @@ const BLOCO_DA_COLUNA: Record<string, string> = {
   direcionamento_regras: "cfg:direcionamento",
   direcionamento_leitura: "cfg:direcionamento",
   explosao_requisitos: "cfg:explosao_requisitos",
+  // Campos obrigatórios (Deploy E, Task 8): o card do nível 2 tem 2 blocos com presença/conflito próprios — as colunas de cada campo e o interruptor dos envios.
+  obrig_colunas: "cfg:obrig_colunas",
+  obrig_exige_envio: "cfg:obrig_exige_envio",
   // Kanban PL configurável (Onda 3, Task 6): as 4 colunas `etapas_pl_*` vivem num ÚNICO card da Config
   // (Etapas PL), então o anel de presença/conflito é UM bloco `cfg:etapas_pl`.
   etapas_pl_kanban: "cfg:etapas_pl",
@@ -1208,6 +1221,9 @@ function ConfiguracoesLojaPage() {
   // com o mesmo caminho (o valor chega por identidade, é o mesmo objeto de `c.meu` ou de `c.dele`). Sem coluna diferente (só a ordem mudou): `undefined` = resumo genérico.
   const resumirConflito = (p: string, v: unknown): string | undefined => {
     if (p === "loss_padrao") return descricaoLossPadrao(lossPadraoDoServidor(v));
+    // Campos obrigatórios (Deploy E, Task 8): sem isto o banner diria só "[2 campos]" nos dois lados.
+    if (p === "obrig_colunas") return resumirObrigColunas(v, (k) => rotulosDoQuadro.get(k) ?? humanizarColuna(k));
+    if (p === "obrig_exige_envio") return v === false ? "desligado" : "ligado";
     if (p === "kanban_transicoes" || p === "revenda_kanban_transicoes") {
       const c = conflitosPendentes.find((x) => x.path === p);
       if (!c) return undefined;
