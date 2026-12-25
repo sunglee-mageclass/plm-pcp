@@ -16,7 +16,7 @@ import { hasDb, withTx, um, semJwt, ehBancoLocal } from "./db";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
 import { conecta, destinoDaCorrida, dispara, entra, esperaBloqueio, pidDe } from "./lacrado-corrida-helpers";
 import { OBRIG_998700_MD5 as M } from "./obrig-envio-dados";
-import { FLUXO, T, U_SUPER, criarCard, entraComo, fechaPosicao, prepararLoja, type OpcoesLoja } from "./obrig-helpers";
+import { FLUXO, T, U_SUPER, criarCard, entraComo, fechaPosicao, prepararLoja, rpc, type OpcoesLoja } from "./obrig-helpers";
 import {
   U_COMUM as U_EXPL, G_TEC, P_ESTAVEL, chama, comoQuem, enviadoDeVerdade, estado, falha, montaProduto, ok, payloadDe, preparo, rev, salva, usuarios as usuariosBxe, type PayloadDb, type Prod, type Res,
 } from "./bxe-fixture";
@@ -406,6 +406,34 @@ describe.skipIf(!RODA)("obrig-envio-reprovado — kanban_restaurar capa cada car
       expect(await statusCard(c, b)).toBeNull();
       expect(await statusCard(c, d)).toBe(sb);
       expect(await statusCard(c, e), "o card já em d (além do limite c, NCM vazio) não avança a e (o arraste também não o deixaria): fica onde está").toBe(sd);
+    });
+  });
+
+  it("restaurar_estado_inicial_nulo_ou_fora_do_fluxo: card cujo status ATUAL é nulo (sem etapa) ou não está no fluxo, NCM vazio, retrato = e: vai ao limite (c), como o card em Reprovado (a posição sem coluna conta a partir da 1ª). O arraste (kanban_mover) do card gêmeo nesse estado BLOQUEIA (bloquear_obrigatorio) e não o move: diferença de gesto, registrada no relatório", async () => {
+    await tx(async (c) => {
+      const visto: string[] = [];
+      for (const inicio of [null, "status_fora_do_fluxo"]) {
+        // o arraste (só existe com o Kanban automático ligado): card gêmeo no mesmo estado, mesma regra
+        await cenaRestaurar(c, { ...LOJA, kanbanAuto: true });
+        const y = await cardK(c, inicio, null);
+        let viaArraste: string;
+        try {
+          const mv = await rpc(c, "public.kanban_mover($1::uuid, $2::text)", [y, se], "super");
+          viaArraste = `${String(mv.status)}(${String(mv.acao)})`;
+        } catch (e: any) {
+          viaArraste = `erro:${String(e?.message ?? e)}`;
+        }
+        // o restaurar (só roda com a chave desligada)
+        await cenaRestaurar(c, { ...LOJA, kanbanAuto: false });
+        const x = await cardK(c, inicio, null);
+        const lote = await retrato(c, [{ id: x, ant: se }]);
+        ok(await restaurar(c, lote));
+        const viaRestaurar = await statusCard(c, x);
+        visto.push(`${inicio ?? "NULL"}: restaurar=${viaRestaurar} arraste=${viaArraste}`);
+        expect(viaRestaurar, `${inicio ?? "NULL"}: o limite (c), não e`).toBe(sc);
+        // o arraste do gêmeo: bloqueia e não move (só registrado, não é asserção: o gesto do arraste não é o do restaurar)
+      }
+      console.info(`[6C] estado inicial: ${visto.join(" | ")}`);
     });
   });
 
