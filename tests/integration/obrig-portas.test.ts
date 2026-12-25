@@ -73,8 +73,10 @@ async function garante(c: Client): Promise<void> {
   if (!(await obrigViva(c, E5500))) await aplica(c, MIG_5500);
   if (!(await obrigViva(c, E5700)) || (await md5Vivo(c, SIG_MO)) === ANTES[SIG_MO]) await aplica(c, MIG);
 }
-/** Desfaz SÓ a 995700 (o `_down` e o `_down_drop` dela) NESTA txn. */
-const sem5700 = (c: Client): Promise<void> => dropObrigSePreciso(c, OBRIG_FILA.filter((e) => e.id === "995700"));
+/** Desfaz SÓ a 996000 (Task 4) NESTA txn: o `_down_drop` da 995700 recusa enquanto o conferente dela citar o marcador de criação (LIFO). */
+const sem9960 = (c: Client): Promise<void> => dropObrigSePreciso(c, OBRIG_FILA.filter((e) => e.id === "996000"));
+/** Desfaz a 995700 (o `_down` e o `_down_drop` dela) NESTA txn; a 996000 (Task 4) fica por cima e sai ANTES (o conferente dela cita o marcador de criação da 995700). */
+const sem5700 = (c: Client): Promise<void> => dropObrigSePreciso(c, OBRIG_FILA.filter((e) => e.id === "995700" || e.id === "996000"));
 
 /** Card criado pelo usuário COMUM (quem chama as RPCs nos testes): o gatilho do servidor grava nele o marcador de criação DELE (10 minutos). O super admin usa `criarCardBase` (padrão U_SUPER). */
 const criarCard = (c: Client, o: Omit<NonNullable<Parameters<typeof criarCardBase>[1]>, "autor"> = {}) => criarCardBase(c, { ...o, autor: U_COMUM });
@@ -808,6 +810,7 @@ describe.skipIf(!RODA)("obrig-portas — migration, _down e _down_drop", () => {
   it("_down_drop: apaga as 3 portas, os 2 gatilhos, a função deles e as 2 colunas (2× = no-op) e mais nada; recusa enquanto outra função citar uma porta; a ida volta do zero e devolve os grants", async () => {
     await withTx(async (c) => {
       await garante(c);
+      await sem9960(c); // LIFO: a 996000 (Task 4) cita o marcador de criação e sai antes de qualquer `_down_drop` da 995700
       const depois = Object.fromEntries(await Promise.all([...PORTAS, SIG_TRG].map(async (s) => [s, await md5Vivo(c, s)])));
       expect(await estruturaMarcador(c)).toEqual({ colunas: 2, gatilhos: 2, fn: true });
       // outra função citando uma porta: o _down_drop recusa
@@ -837,6 +840,7 @@ describe.skipIf(!RODA)("obrig-portas — migration, _down e _down_drop", () => {
   it("down_drop_recusa_antes_do_down (M-3): com a ida viva (os 4 wrappers no texto da 995700) o _down_drop recusa e NADA muda; depois do _down também recusa se outra função ainda citar o marcador", async () => {
     await withTx(async (c) => {
       await garante(c);
+      await sem9960(c); // LIFO: a 996000 (Task 4) cita o marcador de criação e sai antes de qualquer `_down_drop` da 995700
       const antes = Object.fromEntries(await Promise.all([...QUATRO, ...PORTAS, SIG_TRG].map(async (s) => [s, await md5Vivo(c, s)])));
       await expect(aplica(c, DROP)).rejects.toMatchObject({ code: "P0001", message: expect.stringContaining("obrig9957_down_drop") });
       expect(await estruturaMarcador(c)).toEqual({ colunas: 2, gatilhos: 2, fn: true });

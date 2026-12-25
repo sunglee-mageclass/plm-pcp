@@ -6,12 +6,14 @@
  *
  * Duas camadas: (1) ESTRUTURAL, para TODAS as RPCs da lista — nenhuma delas chega, direta ou indiretamente (pelo texto das funções do banco), a um wrapper que confere nem aos helpers do conferente; é o que prova
  * que elas "não podem travar", sem precisar montar o cenário de cada uma; (2) FUNCIONAL, gravando de verdade com o NCM vazio: preços, Exportar, fechar/reabrir custo e Lacrado e (M-1, rodada de correção 1) as que o sistema grava sozinho
- * (aprovar M.O., grade programada, peça teste, lançar, replicar Produto Acabado e as demais que se montaram sem passar de ~40 linhas de dados; a lista das que ficaram só com a prova estrutural está no fim do arquivo).
+ * (aprovar M.O., grade programada, peça teste, lançar, replicar Produto Acabado e as demais). Na Task 4 (gatilho de gravação direta VIVO) entram as 3 que ficaram só estruturais (CQ, Plan. Tecido, troca do Mural) e o OTB e o conjunto, todas gravando de verdade.
  * Tudo em BEGIN…ROLLBACK (`withTx`), SÓ na cópia local.
  */
 import { describe, it, expect } from "vitest";
 import type { Client } from "pg";
-import { hasDb, withTx, um, ehBancoLocal } from "./db";
+import { hasDb, withTx, um, ehBancoLocal, semJwt, TENANT_TESTE } from "./db";
+import { GRADE_6 } from "../fixtures/grade-unica-casos";
+import { chama, sucesso, semeiaMural } from "./mural-helpers";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
 import { OBRIG_FILA, T, U_SUPER, criarCadastros, criarCardComprado, criarCard, criarServico, darVerCustos, entraComo, ligaModulosComprados, obrigViva, prepararLoja, produtoDoCard, rpc, tabelaProduto } from "./obrig-helpers";
 
@@ -45,6 +47,7 @@ const PASSA = [
   "exportar_salvar_produtos", // Exportar (D5)
   "lancar_modelo", "fechar_custo", "reabrir_custo", "fechar_lacrado", "reabrir_lacrado", "aprovar_servico_mo", "salvar_peca_teste", "salvar_grade_programada", "salvar_plan_tecido_cards",
   "mural_decidir_troca", "replicar_produtos_acabados", "salvar_cad_completo", "salvar_explosao", "salvar_cq",
+  "otb_atribuir_card", "otb_salvar_colecao", "conjunto_adicionar", "conjunto_remover", // Task 4 (R7): o OTB e o conjunto seguem livres (o gatilho de gravação direta não os alcança: rodam como o dono)
 ];
 /** O que NENHUM deles pode alcançar: os wrappers que conferem, as portas, o núcleo e os helpers do conferente. */
 const CONFEREM = [
@@ -54,7 +57,7 @@ const CONFEREM = [
 ];
 
 describe.skipIf(!RODA)("obrig-passa — estrutural: nenhuma RPC da lista chega a um wrapper que confere", () => {
-  it("passa_estrutural: as 18 RPCs existem e, seguindo as chamadas entre funções do banco, nenhuma alcança um wrapper que confere nem o conferente", async () => {
+  it("passa_estrutural: as 22 RPCs existem e, seguindo as chamadas entre funções do banco, nenhuma alcança um wrapper que confere nem o conferente", async () => {
     await withTx(async (c) => {
       await garante(c);
       const todas = (await c.query("SELECT p.proname AS n, p.prosrc AS s FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.prokind = 'f'")).rows as { n: string; s: string }[];
@@ -260,10 +263,170 @@ describe.skipIf(!RODA)("obrig-passa — funcional (M-1): aprovar M.O., grade pro
   });
 });
 
-/*
- * M-1 — o que ficou só com a prova ESTRUTURAL (o grafo de chamadas de cima: nenhuma alcança um wrapper que confere nem o conferente), porque montar a cena passa de ~40 linhas de dados:
- *   • salvar_cq (a CQ confirmada pede o CAD enviado, a fonte de confecção em producao_terceirizados e a grade real por variante);
- *   • salvar_plan_tecido_cards (pede a coleção com OTB, o plano de tecido e a amarração card ↔ plano);
- *   • mural_decidir_troca (pede coleção, 2 subcoleções com data de lançamento, o pedido de troca e a permissão própria do Mural; os testes mural-troca*.test.ts já cobrem a gravação do card).
- * As 7 acima (aprovar M.O., grade programada, peça teste, lançar, CAD, Explosão e replicar) e os preços/Exportar/fechar-reabrir gravam de verdade neste arquivo.
- */
+// ───────────────────────── Task 4: com o gatilho de gravação direta VIVO, o que o sistema grava por RPC DEFINER segue passando ─────────────────────────
+// O gatilho novo só olha quem escreve como `authenticated`/`anon` direto na tabela; estas RPCs rodam como o dono (SECURITY DEFINER) e nunca entram na conta. Cada caso monta o card NUMA coluna exigida com o NCM
+// exigido vazio e antes prova (CONTROLE) que a mesma ficha, mexida direto como `authenticated`, é recusada: sem isso o "grava" valeria também com a armadilha desarmada.
+describe.skipIf(!RODA)("obrig-passa — funcional (Task 4): CQ, Plan. Tecido, troca do Mural, OTB e conjunto gravam com o gatilho direto vivo", () => {
+  /** CONTROLE: a ficha, mexida direto como `authenticated` (o super admin da loja), é recusada pela trava de gravação direta. */
+  async function controleDireto(c: Client, card: string): Promise<void> {
+    await entraComo(c, U_SUPER);
+    await c.query("SAVEPOINT obrig_ctl");
+    try {
+      await c.query("SET LOCAL ROLE authenticated");
+      await expect(c.query("UPDATE public.modelos SET nome = nome || ' (controle)' WHERE id = $1", [card])).rejects.toMatchObject({ message: expect.stringContaining("obrigatorios_faltando") });
+    } finally {
+      await c.query("ROLLBACK TO SAVEPOINT obrig_ctl");
+      await c.query("RELEASE SAVEPOINT obrig_ctl");
+      await entraComo(c, null);
+    }
+  }
+  /** a ficha pendente: coluna exigida (`em_modelagem`), já enviada ao kanban, NCM vazio */
+  const pendente = async (c: Client, card: string): Promise<void> => {
+    await entraComo(c, null);
+    await c.query("UPDATE public.modelos SET status_desenvolvimento = 'em_modelagem', ordem_criacao_enviada = true, ncm = NULL WHERE id = $1", [card]);
+    expect(await campo(c, card, "ncm")).toBeNull();
+  };
+  /** o gatilho direto está de fato vivo nesta cópia (sem ele o controle e os "grava" não provariam nada) */
+  const gatilhoVivo = async (c: Client): Promise<void> => {
+    expect((await um<{ n: string }>(c, "SELECT count(*)::text AS n FROM pg_trigger WHERE tgname LIKE 'trg_zz_obrig_trava_direta%' AND NOT tgisinternal")).n, "os 7 gatilhos da trava direta").toBe("7");
+  };
+
+  it("passa_cq_real: salvar_cq confirma o CQ (CAD enviado, fonte de confecção, grade real por variante) do card com o NCM exigido vazio", async () => {
+    await withTx(async (c) => {
+      await prepara(c);
+      await gatilhoVivo(c);
+      await entraComo(c, U_SUPER);
+      await c.query("UPDATE public.tenant_config SET modules = coalesce(modules, '{}'::jsonb) || '{\"criacao\": true, \"producao\": true, \"entrada_saida\": true}'::jsonb WHERE tenant_id = $1", [T]);
+      // o CAD limpo da Loja Teste (tecido 1 + variante, sem serviço nem CQ): o molde de leves-l6-cq-falta / cq-c1-status-final
+      const cad = await um<{ cad_id: string; modelo_id: string; vnum: number; vid: string } | undefined>(
+        c,
+        `SELECT c.id AS cad_id, c.modelo_id, ctv.ordem AS vnum, ctv.variante_tecido_id AS vid
+           FROM public.cad c
+           JOIN public.cad_tecidos ct ON ct.cad_id = c.id AND ct.tipo = 'tecido' AND ct.numero = 1
+           JOIN public.cad_tecido_variantes ctv ON ctv.cad_tecido_id = ct.id
+          WHERE c.tenant_id = $1 AND c.modelo_id IS NOT NULL
+            AND NOT EXISTS (SELECT 1 FROM public.producao_terceirizados pt WHERE pt.cad_id = c.id)
+            AND NOT EXISTS (SELECT 1 FROM public.controle_qualidade q WHERE q.cad_id = c.id)
+            AND NOT EXISTS (SELECT 1 FROM public.direcionamento d WHERE d.cad_id = c.id)
+            AND NOT EXISTS (SELECT 1 FROM public.direcionamento_lojas dl WHERE dl.cad_id = c.id)
+          ORDER BY c.id, ctv.ordem LIMIT 1`,
+        [T],
+      );
+      if (!cad) throw new Error("fixture ausente: nenhum CAD limpo (tecido principal + variante, sem servico/CQ) na Loja Teste");
+      const TAM = "38";
+      const cat = (await um<{ id: string }>(c, "INSERT INTO public.categorias_terceirizado (tenant_id, nome, ativo) VALUES ($1, 'Oficina Teste OBR', true) RETURNING id", [T])).id;
+      const blocos = JSON.stringify([{ categoria_terceirizado_id: cat, ativo: true, detalhado: true, grade_detalhe: { [cad.vid]: { [TAM]: { cortada: 12, enviada: 11, recebida: 10, defeito: 0 } } } }]);
+      await c.query("SELECT public.salvar_terceirizados($1::uuid, $2::jsonb, NULL)", [cad.cad_id, blocos]);
+      expect((await um<{ f: string | null }>(c, "SELECT public._resolver_fonte_confeccao($1::uuid) AS f", [cad.cad_id])).f, "o bloco criado virou bloco-fonte").not.toBeNull();
+      await pendente(c, cad.modelo_id);
+      await controleDireto(c, cad.modelo_id);
+      const variantes = JSON.stringify([{ variante_numero: cad.vnum, etapa: "recebimento", grades: { [TAM]: 10 }, grade_total: 10 }]);
+      const reais = JSON.stringify([{ variante_numero: cad.vnum, grades: { [TAM]: 10 }, grade_total: 10 }]);
+      const r = await rpc(c, "public.salvar_cq($1::uuid, '{}'::jsonb, $2::jsonb, $3::jsonb, true)", [cad.cad_id, variantes, reais], "super");
+      expect(r.status).toBe("confirmado");
+      expect((await um<{ n: string }>(c, "SELECT count(*)::text AS n FROM public.controle_qualidade WHERE cad_id = $1", [cad.cad_id])).n).not.toBe("0");
+      expect(await campo(c, cad.modelo_id, "ncm")).toBeNull();
+    });
+  });
+
+  it("passa_plan_tecido_real: salvar_plan_tecido_cards grava a grade do card (coleção com plano, vaga ligada ao card e a amarração card ↔ plano) com o NCM exigido vazio", async () => {
+    await withTx(async (c) => {
+      await prepara(c);
+      await gatilhoVivo(c);
+      await entraComo(c, null);
+      await c.query("UPDATE public.tenant_config SET modules = coalesce(modules, '{}'::jsonb) || '{\"criacao\": true, \"otb\": true}'::jsonb, tamanhos_grade = $2::jsonb WHERE tenant_id = $1", [T, JSON.stringify(GRADE_6)]);
+      const J = (v: unknown) => JSON.stringify(v);
+      const id = async (sql: string, p: unknown[]) => (await um<{ id: string }>(c, sql, p)).id;
+      // tecido, cor e variante
+      const art = await id("INSERT INTO public.artigos (tenant_id, nome, unidade_medida, preco) VALUES ($1, 'ITEST OBR plan tecido', 'metro', 10) RETURNING id", [T]);
+      const cor = await id("INSERT INTO public.cores (tenant_id, nome) VALUES ($1, 'ITEST OBR cor plan') RETURNING id", [T]);
+      const vt = await id("INSERT INTO public.variantes_tecido (tenant_id, artigo_id, nome_variante, cor_id) VALUES ($1, $2, 'ITEST OBR vA', $3) RETURNING id", [T, art, cor]);
+      // o card (BOM com a cor e a grade de 20 pç) e a coleção → plano → subcoleção → linha → vaga ligada ao card
+      const PROP = { "34|PPP": 1, "36|PP": 1, "38|P": 1, "40|M": 1, "42|G": 0, "44|GG": 0 };
+      const card = await criarCard(c, { campos: { proporcoes: J(PROP), tamanho_tipo: "letra" } });
+      await entraComo(c, null);
+      const mt = await id("INSERT INTO public.modelo_tecidos (modelo_id, artigo_id, numero, tipo, consumo, loss_percent) VALUES ($1, $2, 1, 'tecido', 1, 0) RETURNING id", [card, art]);
+      await c.query("INSERT INTO public.modelo_tecido_variantes (modelo_tecido_id, variante_tecido_id, ordem, multiplicador) VALUES ($1, $2, 1, 1)", [mt, vt]);
+      await c.query("INSERT INTO public.modelo_grades (modelo_id, variante_numero, grades, grade_total) VALUES ($1, 1, $2::jsonb, 20)", [card, J({ "34|PPP": 5, "36|PP": 5, "38|P": 5, "40|M": 5 })]);
+      await c.query("SAVEPOINT obr_plano"); // a cadeia inteira nasce num SAVEPOINT…RELEASE (o `rev` da coleção só conta o que é escrito fora do nível de topo: T5 do CLAUDE.md)
+      const col = await id("INSERT INTO public.colecoes (tenant_id, nome) VALUES ($1, 'ITEST OBR col plano') RETURNING id", [T]);
+      const plan = await id("INSERT INTO public.plan_tecido (tenant_id, colecao_id) VALUES ($1, $2) RETURNING id", [T, col]);
+      const sub = await id("INSERT INTO public.plan_tecido_subcolecoes (tenant_id, plan_id, ordem) VALUES ($1, $2, 1) RETURNING id", [T, plan]);
+      const lin = await id("INSERT INTO public.plan_tecido_linhas (tenant_id, sub_id, ordem) VALUES ($1, $2, 1) RETURNING id", [T, sub]);
+      const slot = await id("INSERT INTO public.plan_tecido_slots (tenant_id, linha_ref_id, slot_index, nome, modelo_id, proporcoes) VALUES ($1, $2, 0, 'vaga OBR', $3, $4::jsonb) RETURNING id", [T, lin, card, J(PROP)]);
+      await c.query("UPDATE public.modelos SET colecao_id = $2 WHERE id = $1", [card, col]);
+      await c.query("SELECT public._e1_plano_derivar($1::uuid)", [card]);
+      await c.query("RELEASE SAVEPOINT obr_plano");
+      await pendente(c, card);
+      await controleDireto(c, card);
+      // a árvore como a TELA a devolve (lida do banco; `slot_index` = a posição da vaga na linha)
+      const arv = (await um<{ a: { subcolecoes: { linhas: { slots: Record<string, unknown>[] }[] }[] } }>(c, "SELECT public._plan_tecido_arvore_core($1::uuid) AS a", [col])).a;
+      for (const s of arv.subcolecoes) for (const l of s.linhas) l.slots.forEach((sl, i) => { sl.slot_index = i; });
+      const cards = [{ slot_id: slot, modelo_id: card, proporcoes: null, confirmar: false, materiais: [{ tipo: "tecido", numero: 1, artigo_id: art, consumo: 1, loss_percent: 0, variantes: [{ variante_tecido_id: vt, multiplicador: 1, grade_total: 50 }] }] }];
+      const r = await rpc(c, "public.salvar_plan_tecido_cards($1::uuid, $2::jsonb, NULL::int, $3::jsonb)", [col, J(arv), J(cards)], "super");
+      expect(r.pulados).toEqual([]);
+      expect(Number((await um<{ t: string }>(c, "SELECT grade_total AS t FROM public.modelo_grades WHERE modelo_id = $1 AND variante_numero = 1", [card])).t)).toBe(50); // o card recebeu o pç novo do plano
+      expect(await campo(c, card, "ncm")).toBeNull();
+    });
+  });
+
+  it("passa_mural_troca_real: mural_decidir_troca aprovando grava a subcoleção e o lançamento do card com o NCM exigido vazio", async () => {
+    await withTx(async (c) => {
+      await prepara(c);
+      await gatilhoVivo(c);
+      const k = await semeiaMural(c);
+      await pendente(c, k.card);
+      await semJwt(c, () => c.query("UPDATE public.modelos SET subcolecao = 'A', semana = '1', data_lancamento = '2027-02-18' WHERE id = $1", [k.card]));
+      await controleDireto(c, k.card);
+      const pedido = sucesso<string>(await chama(c, k.editor, "SELECT public.mural_pedir_troca($1::uuid,$2::uuid,$3::uuid,$4::text,$5::text) AS id", [k.card, k.colecao, k.subB, "2", "prova obrig-passa"]));
+      const r = sucesso<{ status: string }>(await chama(c, k.admin, "SELECT public.mural_decidir_troca($1::uuid,$2::boolean,$3::text) AS r", [pedido, true, null]));
+      expect(r.status).toBe("aprovado");
+      await entraComo(c, null);
+      expect((await c.query("SELECT subcolecao, semana, to_char(data_lancamento, 'YYYY-MM-DD') AS d FROM public.modelos WHERE id = $1", [k.card])).rows[0]).toEqual({ subcolecao: "B", semana: "2", d: "2027-05-05" });
+      expect(await campo(c, k.card, "ncm")).toBeNull();
+    });
+  });
+
+  it("passa_otb: otb_atribuir_card (subcoleção e semana do card) e otb_salvar_colecao (renomear uma subcoleção que tem card; o gatilho de sincronia leva o nome ao card) gravam com o NCM exigido vazio", async () => {
+    await withTx(async (c) => {
+      await prepara(c);
+      await gatilhoVivo(c);
+      await entraComo(c, null);
+      await c.query("UPDATE public.tenant_config SET modules = coalesce(modules, '{}'::jsonb) || '{\"criacao\": true, \"otb\": true}'::jsonb WHERE tenant_id = $1", [T]);
+      const col = (await um<{ id: string }>(c, "INSERT INTO public.colecoes (tenant_id, nome) VALUES ($1, 'ITEST OBR otb') RETURNING id", [T])).id;
+      const subA = (await um<{ id: string }>(c, "INSERT INTO public.colecao_subcolecoes (tenant_id, colecao_id, nome, ordem) VALUES ($1, $2, 'SubA', 0) RETURNING id", [T, col])).id;
+      const subB = (await um<{ id: string }>(c, "INSERT INTO public.colecao_subcolecoes (tenant_id, colecao_id, nome, ordem) VALUES ($1, $2, 'SubB', 1) RETURNING id", [T, col])).id;
+      const card = await criarCard(c, { campos: { colecao_id: col, subcolecao: "SubA", semana: "1" } });
+      await pendente(c, card);
+      await controleDireto(c, card);
+      const onde = async () => (await c.query("SELECT subcolecao, semana FROM public.modelos WHERE id = $1", [card])).rows[0];
+      await rpc(c, "public.otb_atribuir_card($1::uuid, $2::uuid, $3::text)", [card, subB, "2"], "super");
+      expect(await onde()).toEqual({ subcolecao: "SubB", semana: "2" });
+      const payload = { id: col, nome: "ITEST OBR otb", subs: [{ id: subA, nome: "SubA", weeks: {}, cats: {}, meta: {} }, { id: subB, nome: "SubB renomeada", weeks: {}, cats: {}, meta: {} }] };
+      await rpc(c, "public.otb_salvar_colecao($1::jsonb)", [JSON.stringify(payload)], "super");
+      expect(await onde()).toEqual({ subcolecao: "SubB renomeada", semana: "2" }); // fn_sync_modelo_subcolecao levou o nome novo ao card
+      expect(await campo(c, card, "ncm")).toBeNull();
+    });
+  });
+
+  it("passa_conjunto: conjunto_adicionar e conjunto_remover gravam o conjunto_id dos cards com o NCM exigido vazio", async () => {
+    await withTx(async (c) => {
+      await prepara(c);
+      await gatilhoVivo(c);
+      await entraComo(c, null);
+      await c.query("UPDATE public.tenant_config SET modules = coalesce(modules, '{}'::jsonb) || '{\"criacao\": true}'::jsonb WHERE tenant_id = $1", [T]);
+      const a = await criarCard(c);
+      const b = await criarCard(c);
+      for (const x of [a, b]) await pendente(c, x);
+      await controleDireto(c, a);
+      const conj = async (x: string): Promise<string | null> => campo(c, x, "conjunto_id");
+      await rpc(c, "public.conjunto_adicionar($1::uuid, $2::uuid)", [a, b], "super");
+      const g = await conj(a);
+      expect(g).not.toBeNull();
+      expect(await conj(b)).toBe(g);
+      await rpc(c, "public.conjunto_remover($1::uuid)", [b], "super");
+      expect([await conj(a), await conj(b)]).toEqual([null, null]); // o conjunto de 2 se desfaz inteiro
+      for (const x of [a, b]) expect(await campo(c, x, "ncm")).toBeNull();
+    });
+  });
+});

@@ -18,6 +18,7 @@ import type { Client } from "pg";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
+import { OBRIG_996000_SUCESSORAS_BK } from "./obrig-trava-direta-dados"; // só dados (sem vitest): o elo da 996000 do Deploy E (criar_card_simulacao)
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -144,9 +145,16 @@ export async function aplicaBk(c: Client, ate?: BlocoBk["id"]): Promise<void> {
   await zeraTimeouts(c);
 }
 
+/** Desfaz a 996000 (`_down` e `_down_drop` dela, em LIFO) NESTA txn, se viva. Import dinâmico: `obrig-helpers` puxa o vitest (mesmo molde de `voltaObrig5700SePreciso`, seg-s3c-helpers). */
+async function voltaObrig996000SePreciso(c: Client): Promise<void> {
+  const { OBRIG_FILA, dropObrigSePreciso } = await import("./obrig-helpers");
+  await dropObrigSePreciso(c, OBRIG_FILA.filter((e) => e.id === "996000"));
+}
+
 /** Volta TODOS os blocos vivos, LIFO, pelos `_down` neutros (B4/F2.1 ficam: o `_down` deles é no-op). */
 export async function voltaBk(c: Client): Promise<void> {
   exigeBancoLocal();
+  await voltaObrig996000SePreciso(c); // LIFO: a 996000 (Deploy E, Task 4) redefine `criar_card_simulacao` por cima da B5; o `_down` da B5 só aceita o texto da B5
   if (CAMADA) await CAMADA.voltaCamadaSePreciso(c); // LIFO: a Camada (por cima desta frente) sai antes
   for (const b of [...BK_MIGS].reverse()) {
     if (!b.downs.length || !(await bkViva(c, b.id))) continue;
@@ -185,5 +193,7 @@ export function md5BkSucessor(sig: string, pinado?: string): string[] {
     const ultimo = out.length ? out[out.length - 1] : undefined;
     for (const m of CAMADA.md5CamadaSucessor(k, ultimo)) if (!out.includes(m)) out.push(m);
   }
+  // cadeia → Deploy E: a 996000 (Task 4) redefine `criar_card_simulacao` por cima da B5; o elo ANTES → DEPOIS vem do registro (obrig-trava-direta-dados.ts)
+  for (const e of OBRIG_996000_SUCESSORAS_BK) if (e.sig === k && (!pinado || out.includes(e.antes)) && !out.includes(e.depois)) out.push(e.depois);
   return out;
 }

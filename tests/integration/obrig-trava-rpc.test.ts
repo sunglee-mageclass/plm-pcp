@@ -56,9 +56,9 @@ async function garante(c: Client): Promise<void> {
   if ((await existe(c, "public._obrig_antes(uuid[])")) && !(await neutra(c))) return;
   await aplica(c, MIG);
 }
-/** Desfaz SÓ a 995700 NESTA txn (o `_down` e o `_down_drop` dela): os 3 wrappers que ela redefine também citam os helpers da 995000, e o `_down_drop` da 995000 recusa enquanto qualquer função os citar (LIFO). */
+/** Desfaz a 995700 NESTA txn (o `_down` e o `_down_drop` dela; a 996000 da Task 4 sai antes: o conferente dela cita o marcador de criação): os 3 wrappers que ela redefine também citam os helpers da 995000, e o `_down_drop` da 995000 recusa enquanto qualquer função os citar (LIFO). */
 async function sem5700(c: Client): Promise<void> {
-  await dropObrigSePreciso(c, OBRIG_FILA.filter((e) => e.id === "995700"));
+  await dropObrigSePreciso(c, OBRIG_FILA.filter((e) => e.id === "995700" || e.id === "996000"));
 }
 /** Desfaz a 995700 e a 995500 NESTA txn (o `_down` delas, em LIFO), para testar a 995000 sozinha: o texto de `_obrig_depois` que o cabeçalho da 995000 registra é o dela, não o da 995500. */
 async function sem5500(c: Client): Promise<void> {

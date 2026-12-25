@@ -61,6 +61,14 @@ export const OBRIG_FILA: readonly ObrigEntrada[] = [
     down: "supabase/rollback/20261231995700_obrig_portas_criacao_down.sql",
     drop: "supabase/rollback/20261231995700_obrig_portas_criacao_down_drop.sql",
   },
+  {
+    // Task 4: a trava nas gravações DIRETAS (conferente `_obrig_conferir_direto` + função e 7 gatilhos + `criar_card_simulacao` redefinida). O conferente cita as colunas do marcador da 995700 e as funções da 994000/995000:
+    // fica POR CIMA de todas e sai PRIMEIRO na volta (LIFO). O `down` deixa as 2 funções neutras e devolve `criar_card_simulacao` ao texto de antes; o `drop` apaga os 7 gatilhos e as 2 funções.
+    id: "996000",
+    sentinela: "public._obrig_conferir_direto(text,jsonb,jsonb)",
+    down: "supabase/rollback/20261231996000_obrig_trava_direta_down.sql",
+    drop: "supabase/rollback/20261231996000_obrig_trava_direta_down_drop.sql",
+  },
 ];
 
 /** `SET LOCAL` das migrations vale para a txn INTEIRA do teste: devolve ao normal da suíte. */

@@ -460,12 +460,18 @@ describe.skipIf(!RODA)("mod T5 — rev sobe uma vez por transação (Parte 14)",
       //    "existe o gatilho" (e não "a 470000 está viva") é o que decide se ela entra no inventário. No banco do 63º, sem a 470000, a lista fica sem ela.
       //  • `fn_modelo_obrig_criacao` (campos obrigatórios, 995700 do Deploy E: `trg_zz_obrig_criacao_upd`, o marcador de criação do card): devolve SEMPRE o marcador antigo (NEW := OLD em 2 colunas de `modelos`), não lê filha nenhuma.
       //    Só existe com a 995700 aplicada (o `_down` a deixa NEUTRA mas o gatilho fica; só o `_down_drop` o apaga): "existe o gatilho" decide se entra no inventário.
+      //  • `fn_obrig_trava_direta` (campos obrigatórios, 996000 do Deploy E, Task 4: `trg_zz_obrig_trava_direta`, AFTER STATEMENT com tabela de transição): só LÊ (confere o que o `authenticated` gravou direto e recusa); não escreve
+      //    filha nenhuma. O texto do conferente cita `modelo_etiquetas` (o ramo dos insumos, que só roda no gatilho DESSA tabela), então o fecho textual a alcança; a prova de que não escreve está na asserção própria abaixo.
+      //    Só existe com a 996000 aplicada (o `_down` a deixa NEUTRA mas o gatilho fica; só o `_down_drop` o apaga): "existe o gatilho" decide se entra no inventário.
       // (`fn_lacrado_card_excluir`, a trava da EXCLUSÃO do card lacrado, é BEFORE DELETE: não dispara em UPDATE e não entra aqui.) A prova de verdade fica na asserção seguinte: NENHUM deles alcança as filhas.
       const temLacradoSoRpc = (
         await c.query(`SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.modelos'::regclass AND NOT tgisinternal AND tgname = 'trg_aab_lacrado_so_rpc'`)
       ).rowCount === 1;
       const temObrigCriacao = (
         await c.query(`SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.modelos'::regclass AND NOT tgisinternal AND tgname = 'trg_zz_obrig_criacao_upd'`)
+      ).rowCount === 1;
+      const temObrigDireta = (
+        await c.query(`SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.modelos'::regclass AND NOT tgisinternal AND tgname = 'trg_zz_obrig_trava_direta'`)
       ).rowCount === 1;
       expect(disparam).toEqual([
         "fn_audit",
@@ -477,13 +483,29 @@ describe.skipIf(!RODA)("mod T5 — rev sobe uma vez por transação (Parte 14)",
         ...(temObrigCriacao ? ["fn_modelo_obrig_criacao"] : []),
         "fn_modelo_preco_venda_gate",
         "fn_modelo_ref_auto",
+        ...(temObrigDireta ? ["fn_obrig_trava_direta"] : []),
         "fn_seg_fechamento_direto",
         "fn_seg_pagina_modelos",
       ]);
       const alcancam = Object.fromEntries(
         disparam.map((f) => [f, fecho(f)]).filter(([, h]) => (h as string[]).length),
       );
-      expect(Object.keys(alcancam)).toEqual(["fn_modelo_ref_auto"]); // via _kanban_status_gate → _avaliar_condicoes_kanban_core
+      // os que só LÊEM as filhas (o fecho textual os alcança, mas nenhuma função do fecho ESCREVE numa filha: por isso o bump não as toca); a prova de "não escreve" está no laço logo abaixo
+      const SO_LEEM = ["fn_obrig_trava_direta"];
+      expect(Object.keys(alcancam).filter((f) => !SO_LEEM.includes(f))).toEqual(["fn_modelo_ref_auto"]); // via _kanban_status_gate → _avaliar_condicoes_kanban_core
+      for (const raiz of SO_LEEM.filter((f) => f in alcancam)) {
+        const visto = new Set<string>();
+        const fila = [raiz];
+        while (fila.length) {
+          const f = fila.shift()!;
+          if (visto.has(f)) continue;
+          visto.add(f);
+          const s = src.get(f) ?? "";
+          for (const t of FILHAS) expect(new RegExp(`\\b(INSERT\\s+INTO|UPDATE|DELETE\\s+FROM)\\s+(public\\.)?${t}\\b`, "i").test(s), `${f} não escreve em ${t}`).toBe(false);
+          for (const n of nomes) if (!visto.has(n) && new RegExp(`\\b${esc(n)}\\s*\\(`).test(s)) fila.push(n);
+        }
+        expect(visto.size, `o fecho de ${raiz} tem mais que ela mesma`).toBeGreaterThan(1);
+      }
       // os de WHEN que podem disparar no bump (um BEFORE acima mudou a coluna) não leem filhas
       const comWhen = g
         .filter((x) => x.cols.trim() === "" && / WHEN /.test(x.d))

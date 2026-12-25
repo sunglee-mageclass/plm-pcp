@@ -61,7 +61,7 @@ async function garante(c: Client): Promise<void> {
 }
 /** Desfaz SÓ a 995500 (o `_down` dela), para testar a 995000 sozinha ou a ida/volta da própria 995500. */
 async function sem5500(c: Client): Promise<void> {
-  await dropObrigSePreciso(c, OBRIG_FILA.filter((e) => e.id === "995700")); // LIFO: a 995700 (Task 3C) fica por cima da 995500 e também cita os helpers
+  await dropObrigSePreciso(c, OBRIG_FILA.filter((e) => e.id === "995700" || e.id === "996000")); // LIFO: a 995700 (Task 3C) fica por cima da 995500 e também cita os helpers
   if (await obrigViva(c, ENTRADA)) await aplica(c, DOWN);
 }
 
@@ -502,7 +502,7 @@ describe.skipIf(!RODA)("obrig-trava-pa-pi — a migration e o inverso", () => {
     await withTx(async (c) => {
       await garante(c);
       const drop995 = "supabase/rollback/20261231995000_obrig_trava_rpcs_down_drop.sql";
-      await dropObrigSePreciso(c, OBRIG_FILA.filter((e) => e.id === "995700")); // a recusa abaixo é só da 995500 (a 995700 também cita os helpers e sai antes, em LIFO)
+      await dropObrigSePreciso(c, OBRIG_FILA.filter((e) => e.id === "995700" || e.id === "996000")); // a recusa abaixo é só da 995500 (a 995700 também cita os helpers e sai antes, em LIFO)
       await aplica(c, "supabase/rollback/20261231995000_obrig_trava_rpcs_down.sql").catch(() => undefined);
       await c.query("SAVEPOINT g4");
       await expect(aplica(c, drop995)).rejects.toMatchObject({ code: "P0001", message: expect.stringContaining("obrig995_down_drop") });
