@@ -21,6 +21,7 @@ import { mensagemCodigoSku } from "@/lib/codigo-sku-auto";
 import { mensagemTonalidade } from "@/lib/tonalidade";
 import { RespostaAuditoriaInvalida } from "@/lib/auditoria/leitor";
 import { AVISO_PEGA } from "@/lib/mural/troca";
+import { faltasDaMensagem, rotulosDasFaltas } from "@/lib/obrigatorios/erro";
 import { MOTIVO_LACRADO_SEM_PERMISSAO, textoCardLacradoNaoExclui, textoGradeLacrada, textoLacradoNaoExcluiOc, textoLacradoNaoSaiDaOc, textoPedidoDifere, textoPedidoLacrado } from "@/lib/lacrado";
 
 /** Texto ÚNICO de sessão expirada no app (JWT expirado do PostgREST, padrão "jwt" em inglês e a sessão ausente
@@ -389,6 +390,73 @@ export function mensagemLevesL3(code: string, msg: string): string | null {
   return null;
 }
 
+// Campos obrigatórios em 2 níveis (Deploy E, item a; migrations 993000..998000): recusas P0001 em ASCII (e 1 de 42501) → texto PT. Roda ANTES do ramo "P0001 = já em PT"
+// (senão o ASCII cru chegaria à tela). Os nomes valem inteiros (com ":" ou sem nada depois) — nome mais comprido NÃO casa.
+//   · `obrigatorios_faltando[_envio|_mover]: <card>=<chave>,…;…;+N` — faltam campos obrigatórios (gravar / enviar à Explosão / mover); `faltasDoErro` (obrigatorios/erro.ts) entrega os cards e campos para o aviso da tela.
+//   · as 7 portas de criação (`*_inicial_*`), `obrig_criar_enviado`, `obrigatorios_id_alterado`, `massa_*`, `obrigatorios_config_invalida`, `obrigatorios_campo_desconhecido`, `obrigatorios_so_super_admin` (42501).
+export const TEXTO_CARD_JA_TINHA_DADOS = "Este card já tinha dados gravados. Recarregue a página e tente de novo.";
+export const TEXTO_OBRIG_CRIAR_ENVIADO = "Um card não pode ser criado já enviado à Explosão. Crie o card e envie pelo botão.";
+export const TEXTO_OBRIG_ID_ALTERADO = "Uma linha do card não pode trocar de identificador. Nada foi gravado. Recarregue a página e tente de novo.";
+export const TEXTO_MASSA_CAMPO_INVALIDO = "Um dos campos escolhidos não pode ser alterado em massa.";
+export const TEXTO_MASSA_INDISPONIVEL = "A edição em massa está indisponível no momento.";
+export const TEXTO_MASSA_VALOR_INVALIDO = "Um dos valores escolhidos não pode ser gravado em massa. Recarregue a página e tente de novo.";
+export const TEXTO_MASSA_FORMA_INVALIDA = "A edição em massa foi montada de um jeito que o sistema não entende. Recarregue a página e tente de novo.";
+export const TEXTO_OBRIG_CONFIG_INVALIDA = "A configuração dos campos obrigatórios está inválida. Recarregue a página e tente de novo.";
+export const TEXTO_OBRIG_CAMPO_DESCONHECIDO = "Um dos campos escolhidos não existe mais na lista. Recarregue a página.";
+export const TEXTO_OBRIG_SO_SUPER_ADMIN = "Só o super admin altera a lista de campos que a loja pode exigir.";
+const NOMES_PORTAS_INICIAIS = new Set([
+  "grade_inicial_ja_existe", "mo_inicial_ja_existe", "card_inicial_ja_existe", "card_inicial_so_bom", "card_inicial_exige_bom", "card_inicial_so_fabricado", "porta_inicial_indisponivel",
+]);
+/** O nome da recusa: o começo do texto até o 1º ":" ou espaço (o banco manda `nome` ou `nome: detalhe`). */
+function nomeDaRecusa(msg: string): string {
+  const m = /^\s*([A-Za-z0-9_]+)/.exec(msg);
+  return m ? m[1] : "";
+}
+export function mensagemObrigatorios(code: string, msg: string): string | null {
+  if (code === "42501") return nomeDaRecusa(msg) === "obrigatorios_so_super_admin" ? TEXTO_OBRIG_SO_SUPER_ADMIN : null;
+  if (code !== "P0001") return null;
+  const faltas = faltasDaMensagem(msg);
+  if (faltas) {
+    const cards = Object.keys(faltas.porCard);
+    const total = cards.length + faltas.aMais;
+    const campos = rotulosDasFaltas(cards.flatMap((c) => faltas.porCard[c]));
+    if (faltas.tipo === "salvar") {
+      if (total >= 2) return `${total} cards estão com campos obrigatórios vazios. Nada foi alterado.`;
+      return campos.length ? `Para salvar nesta etapa, preencha: ${campos.join(", ")}.` : "Há campos obrigatórios vazios. Nada foi alterado.";
+    }
+    if (faltas.tipo === "envio") return campos.length ? `Para enviar, preencha: ${campos.join(", ")}.` : "Há campos obrigatórios vazios. Nada foi enviado.";
+    if (total >= 2) return `${total} cards não podem avançar: há campos obrigatórios vazios. Nada foi movido.`;
+    return campos.length ? `Para sair desta etapa, preencha: ${campos.join(", ")}.` : "Há campos obrigatórios vazios. Nada foi movido.";
+  }
+  const nome = nomeDaRecusa(msg);
+  if (NOMES_PORTAS_INICIAIS.has(nome)) return TEXTO_CARD_JA_TINHA_DADOS;
+  switch (nome) {
+    case "obrig_criar_enviado": return TEXTO_OBRIG_CRIAR_ENVIADO;
+    case "obrigatorios_id_alterado": return TEXTO_OBRIG_ID_ALTERADO;
+    case "massa_campo_invalido": return TEXTO_MASSA_CAMPO_INVALIDO;
+    case "massa_indisponivel": return TEXTO_MASSA_INDISPONIVEL;
+    case "massa_valor_invalido": return TEXTO_MASSA_VALOR_INVALIDO;
+    case "massa_grupos_invalidos":
+    case "massa_grupo_invalido": return TEXTO_MASSA_FORMA_INVALIDA;
+    case "obrigatorios_config_invalida": return TEXTO_OBRIG_CONFIG_INVALIDA;
+    case "obrigatorios_campo_desconhecido": return TEXTO_OBRIG_CAMPO_DESCONHECIDO;
+    default: return null;
+  }
+}
+export const TEXTO_MASSA_AO_MESMO_TEMPO = "Outra pessoa estava alterando os mesmos cards. Tente de novo.";
+export const TEXTO_MASSA_DEMOROU = "A operação demorou demais. Tente com menos cards.";
+/**
+ * O erro do Editar em massa que pede o contexto da tela (molde `textoErroSalvarCard`): deadlock (40P01, 2 pessoas mexendo nos mesmos cards) e tempo esgotado (57014, cards demais).
+ * Os textos GERAIS de 40P01 e 57014 (`POR_CODIGO`) falam de "salvar este produto" e continuam como são para as outras telas. Qualquer outro erro → null (a tela cai no `mensagemErro`).
+ */
+export function textoErroEditarEmMassa(e: unknown): string | null {
+  if (e instanceof RecusaEsperadaError) return null;
+  const code = getCode(e);
+  if (code === "40P01") return TEXTO_MASSA_AO_MESMO_TEMPO;
+  if (code === "57014") return TEXTO_MASSA_DEMOROU;
+  return null;
+}
+
 // Salvar único do Planejamento (`salvar_card_planejamento`, 20261108100000): recusas P0001 em ASCII com prefixo → texto PT. São erros de
 // versão/código (tela e banco fora de sincronia), não de uso normal: `header_campo_invalido: <colunas>` (o cabeçalho levou coluna fora da
 // lista fechada do servidor) e `bom_invalido: …` (o BOM não veio como tecidos/aviamentos/grades em listas). O servidor recusa ANTES de gravar.
@@ -627,6 +695,9 @@ export const TEXTO_INTEGRACAO_PAI_DUPLICADO =
 //   e o code some); o texto PT mora aqui. Só para `code === "P0002"` (não colide com `oc_nao_encontrada:`/`cad_nao_encontrado:`,
 //   que são P0001). Entidade desconhecida → texto genérico.
 export const PREFIXO_NAO_ENCONTRADO = "nao_encontrado:";
+function textoCadastroSumiu(campo: string): string {
+  return `O valor escolhido em ${campo} não existe mais nesta loja. Recarregue a página e tente de novo.`;
+}
 export const TEXTOS_NAO_ENCONTRADO: Record<string, string> = {
   oc: "Esta OC não existe mais (outra pessoa pode tê-la excluído). Recarregue a tela.",
   produto: "Este produto não existe mais (outra pessoa pode tê-lo excluído). Recarregue a tela.",
@@ -644,6 +715,15 @@ export const TEXTOS_NAO_ENCONTRADO: Record<string, string> = {
   mural_referencia: "Esta foto não existe mais (outra pessoa pode tê-la excluído). Atualize o Mural.",
   // [Mural, vagas; migration 20261231940000] `mural_excluir_vaga`/`mural_vaga_virar_card`/`mural_vaga_concluir`: a vaga sumiu (outra pessoa a usou ou excluiu) ou é de outra loja.
   mural_vaga: "Esta vaga não existe mais (outra pessoa pode tê-la usado). Atualize o Mural.",
+  // [Campos obrigatórios, Editar em massa; migration 20261231997000] `editar_cards_em_massa` devolve `nao_encontrado: <campo>` quando o cadastro escolhido (coleção, categoria, subcategoria, estilista, linha, mês, ano) foi apagado ou é de outra loja.
+  colecao_id: textoCadastroSumiu("Coleção"),
+  categoria_principal_id: textoCadastroSumiu("Categoria"),
+  subcategoria1_id: textoCadastroSumiu("Subcategoria 1"),
+  subcategoria2_id: textoCadastroSumiu("Subcategoria 2"),
+  estilista_id: textoCadastroSumiu("Estilista"),
+  linha_id: textoCadastroSumiu("Linha"),
+  mes_id: textoCadastroSumiu("Mês"),
+  ano_id: textoCadastroSumiu("Ano"),
 };
 export const TEXTO_OC_NUMERO_DUPLICADO = "Já existe uma OC com esse número nesta loja. Escolha outro número ou deixe em branco para gerar automaticamente.";
 export const TEXTO_NAO_ENCONTRADO_GENERICO = "Este registro não existe mais (outra pessoa pode tê-lo excluído). Recarregue a tela.";
@@ -1374,6 +1454,10 @@ export function mensagemErro(e: unknown, fallback?: string): string {
   // Leves L3: prefixos ASCII (P0001) do reprovado na Explosão e do Formato da REF → texto PT.
   const levesL3 = mensagemLevesL3(code, msg);
   if (levesL3) return levesL3;
+
+  // Campos obrigatórios em 2 níveis (Deploy E, item a): faltas ao gravar/enviar/mover, portas de criação, Editar em massa e configuração → texto PT (antes do ramo "P0001 = já em PT").
+  const obrigatorios = mensagemObrigatorios(code, msg);
+  if (obrigatorios) return obrigatorios;
 
   // Urgentes R9: Peça Teste (`peca_teste_*:`, P0001/P0409/42501) → texto PT (antes do P0409 genérico e do ramo "P0001 = já em PT").
   const pecaTeste = mensagemPecaTeste(code, msg);
