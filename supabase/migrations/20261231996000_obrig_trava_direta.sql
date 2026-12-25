@@ -2,7 +2,8 @@
 -- Tudo vale so para a loja com a regra ligada (lista do super admin + coluna escolhida: a mesma conta de _obrig_ativo); sem isso, a unica mudanca visivel e UMA chamada extra (a sonda) que devolve false.
 -- O QUE FAZ:
 --   1) _obrig_conferir_direto(tabela, antigas, novas) boolean VOLATILE DEFINER = o conferente das gravacoes diretas. E a UNICA _obrig_* CONCEDIDA a authenticated (o gatilho INVOKER a chama como quem gravou);
---      revogada de PUBLIC e anon. Sem login (auth.uid() nulo) devolve false sem olhar nada. Modo SONDA (antigas e novas NULL): devolve se a loja de get_user_tenant_id() tem a regra ligada (super admin: true). Modo
+--      revogada de PUBLIC e anon. Sem login (auth.uid() nulo) devolve false sem olhar nada. Modo SONDA (antigas e novas NULL): devolve se a loja de get_user_tenant_id() tem a regra ligada (super admin inclusive: a RLS das 4 tabelas nao tem
+--      excecao de super admin, o gatilho so ve linhas da loja de quem chama; com a regra desligada nenhuma trava age, nem para ele: M-3). Modo
 --      CONFERENCIA: tabela entre modelos, produtos_acabados, produtos_importados e modelo_etiquetas (outra = false); antigas/novas = listas de to_jsonb(linha) pareadas por id (lado que nao existe = lista VAZIA, nunca NULL).
 --      So olha cards da loja de quem chama (qualquer loja, se super admin) com a regra ligada; card de outra loja e pulado em silencio. A LOJA DA CONTA e sempre a de modelos.tenant_id lida no banco (nunca do JSON): exigidos,
 --      colunas efetivas e fluxo saem dela. Ordem das recusas (P0001): dados, depois mover, depois criar ja enviado; devolve true quando nada foi recusado.
@@ -10,17 +11,25 @@
 --        origem do proprio lado (a exclusao do preco do card comprado vale por retrato). Descarta linha sem unidade e linha cuja unica unidade e col:preco_venda (a lista do Planejamento grava preco direto: C12).
 --        Posicao = a coluna da linha ANTIGA (produto: a do card); sem Ordem de Criacao ou com Reprovado no Planejamento = sem posicao. A origem NOVA escolhe card proprio ou comprado (o Editar em massa troca a origem).
 --        Todas as linhas num avaliador so por loja; _obrig_veredito(..., false): sem a regra 3 (R2); uma recusa 'obrigatorios_faltando' com todos os cards.
---      MOVER (so modelos): linha nao lancada cuja coluna mudou (com ou sem Ordem: I-2) e linha INSERIDA ja com coluna: limite = _obrig_limite_puro com o status ANTIGO (card novo = "sem coluna" = 1a coluna); destino fora
---        do limite = recusa unica 'obrigatorios_faltando_mover'. Voltar, Reprovado e destino fora do fluxo seguem livres. A transicao da Ordem em si nao e julgada (ligar a Ordem sem mudar a coluna passa).
+--      MOVER (so modelos): linha nao lancada cuja coluna mudou (com ou sem Ordem: I-2), linha INSERIDA ja com coluna e linha cuja ORIGEM trocou entre card proprio e comprado (I-1): limite = _obrig_limite_puro com o status
+--        ANTIGO (card novo, ou card que trocou de origem = "sem coluna" = 1a coluna, isto e, a coluna GRAVADA e julgada como ENTRADA no fluxo e nas colunas exigidas da origem NOVA); destino fora do limite = recusa unica
+--        'obrigatorios_faltando_mover'. Voltar, Reprovado e destino fora do fluxo seguem livres. A transicao da Ordem em si nao e julgada (ligar a Ordem sem mudar a coluna passa).
+--        I-1 (revisao da Task 4): o teto da D9 depende da origem (as colunas exigidas do proprio e do comprado sao configuradas em separado; o comprado nunca exige Aviamento, Insumo, Mao de obra, equipe nem anexos). Sem este
+--        julgamento o card ia a comprado, andava sem teto, voltava a proprio enquanto estava sem posicao (Reprovado do Planejamento ou Ordem cancelada) e, ao sair dali ou religar a Ordem, ficava adiante do teto com o
+--        obrigatorio vazio. A troca de origem e julgada NA HORA, contra a coluna gravada, sem olhar Ordem nem Reprovado (o mover nunca olhou): por isso nao ha estado a guardar e os dois caminhos indiretos ficam fechados
+--        (quem sai do Reprovado ou religa a Ordem ja tem a origem julgada). Troca na mesma instrucao que a coluna e julgada contra a coluna NOVA. revenda <-> importado nao muda de classe e nao e julgado.
+--        A Task 5 (Editar em massa por RPC) precisa do MESMO julgamento ao trocar a origem.
 --        CONSEQUENCIA ACEITADA (decisao do coordenador: D4, D9 e "Reprovado livre"): cancelar a Ordem (sem posicao), esvaziar um obrigatorio e religar a Ordem deixa o card numa coluna adiantada com o campo vazio, porque ligar a
 --        Ordem nao e julgado e o card entra na coluna com o campo vazio pela D4. Sem trava nova; o teste consequencia_ordem_desligar_esvaziar_religar_passa prova o comportamento. Com o card ja enviado a Explosao a sequencia
---        nem comeca: CANCELAR a Ordem e recusado pelo gatilho que ja existe (ordem_com_explosao); o furo so existe para card ainda nao enviado.
+--        nem comeca PELA ORDEM: CANCELAR a Ordem e recusado pelo gatilho que ja existe (ordem_com_explosao). PELO REPROVADO do Planejamento (M-2), porem, a mesma sequencia (reprovar, esvaziar, desreprovar) vale tambem para card
+--        JA ENVIADO a Explosao: o card termina enviado, na coluna, com o campo vazio. Decisao ja aceita (o ponto 15 do plano cita o Reprovado); o teste consequencia_ordem_desligar_esvaziar_religar_passa prova os dois caminhos.
 --      CRIAR JA ENVIADO (so modelos, linha INSERIDA com enviado_cad = true): recusa 'obrig_criar_enviado: <id>,<id>' (ate 40; depois ';+<n>'), com ou sem obrigatorio vazio: no INSERT a guarda do envio nao roda.
 --      INSUMOS (modelo_etiquetas): o card e o modelo_id; linha inserida, apagada ou de conteudo diferente = unidade tab:modelo_etiquetas do card; posicao = a coluna atual do card (mesma regra de "sem etapa"); card com o
 --        marcador de criacao valido para quem chama (obrig_criacao_ate > now() e obrig_criacao_por = auth.uid()) e pulado (C13). Trava a linha do card (ordem do id) antes de ler a coluna.
 --   2) fn_obrig_trava_direta() trigger INVOKER = sai sem fazer nada se current_user nao e authenticated/anon ou se app.explosao_sistema = 'on'; chama a sonda; monta antigas/novas (UPDATE: so as linhas que mudaram;
 --      INSERT: todas as novas; DELETE: todas as antigas; nunca NULL) e chama o conferente. NAO tem copia da regra, lista de colunas nem normalizacao: so chama o conferente (teste de anti-drift).
---      UPDATE que troca o id de uma linha (o par antigo x novo e feito por id) deixa linha sem par: recusa 'obrigatorios_id_alterado' (P0001) antes de olhar os dados, so na loja com a regra ligada. Ciclo de ids na mesma
+--      UPDATE que troca o id de uma linha (o par antigo x novo e feito por id) deixa linha sem par: recusa 'obrigatorios_id_alterado' (P0001) antes de olhar os dados, so na loja com a regra ligada (a sonda decide, super admin
+--      inclusive: M-3; teste super_admin_troca_id_loja_sem_regra_nao_e_recusada_pela_trava). Ciclo de ids na mesma
 --      instrucao nao existe (a chave primaria recusa 23505), entao toda troca de id deixa ao menos uma linha sem par. A tela deve traduzir a recusa (Task 5, erro-mensagem.ts).
 --   3) 7 gatilhos AFTER ... FOR EACH STATEMENT com tabela de transicao (um por evento): trg_zz_obrig_trava_direta em modelos, produtos_acabados e produtos_importados (UPDATE); trg_zz_obrig_trava_direta_ins em modelos (INSERT);
 --      e em modelo_etiquetas trg_zz_obrig_trava_direta_ins/_upd/_del. Entram DEPOIS dos que ja existem (ordem alfabetica). Gravacao do servidor (funcao DEFINER, cascata de FK, gatilhos que gravam) roda como dono e sai na 1a linha.
@@ -52,7 +61,7 @@
 --   995700 (as colunas do marcador so saem sem consumidor) e da 995000 e da 994000 (as funcoes que ele cita).
 -- Aplicar fora de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>. NUNCA \i dentro de BEGIN...ROLLBACK (o COMMIT vaza).
 -- ============================== ACCEPTED-MD5 (guarda; pg_get_functiondef de cada funcao) ==============================
---   public._obrig_conferir_direto(text,jsonb,jsonb)    DEPOIS 5dbc60ebc5a853c8e82c612c28a5d001   NEUTRO e3e09eb938c96f1d4702be0f8c05990b
+--   public._obrig_conferir_direto(text,jsonb,jsonb)    DEPOIS b1ae50bcf7a2e8775430a499bbf837c3   NEUTRO e3e09eb938c96f1d4702be0f8c05990b
 --   public.fn_obrig_trava_direta()                     DEPOIS da8d3d4ba0bc9201e28715b818fc95f9   NEUTRO 7f653ee2a85d9e0c5194b0a925c3259d
 --   public.criar_card_simulacao(uuid,uuid,text,uuid,uuid,uuid,jsonb,jsonb)
 --       ANTES  05334a66c8736637e40f036f14da1dc6 (texto de 20261103148000_bk_otb_pagina.sql, igual ao vivo)
@@ -86,7 +95,7 @@ BEGIN
     RAISE EXCEPTION 'obrig996_fn: ja existe funcao com o nome de uma das 2 e com OUTRA assinatura - confira antes de aplicar' USING ERRCODE = 'P0001';
   END IF;
   FOR r IN SELECT x.sig, x.depois, x.neutro FROM (VALUES
-      ('public._obrig_conferir_direto(text,jsonb,jsonb)', '5dbc60ebc5a853c8e82c612c28a5d001', 'e3e09eb938c96f1d4702be0f8c05990b'),
+      ('public._obrig_conferir_direto(text,jsonb,jsonb)', 'b1ae50bcf7a2e8775430a499bbf837c3', 'e3e09eb938c96f1d4702be0f8c05990b'),
       ('public.fn_obrig_trava_direta()', 'da8d3d4ba0bc9201e28715b818fc95f9', '7f653ee2a85d9e0c5194b0a925c3259d')
     ) AS x(sig, depois, neutro) LOOP
     IF to_regprocedure(r.sig) IS NOT NULL THEN
@@ -160,6 +169,7 @@ DECLARE
   v_lim    jsonb;
   v_comp   boolean;
   v_comp_a boolean;
+  v_troca  boolean;
   v_pos    text;
   v_spa    text;
   v_key    text;
@@ -171,9 +181,10 @@ BEGIN
   END IF;
   v_loja := public.get_user_tenant_id();
   v_super := coalesce(public.is_super_admin(), false);
-  -- SONDA: sem linhas, so diz se a loja de quem chama tem a regra ligada (super admin: sempre sim; a conta de cada linha usa a loja do proprio card)
+  -- SONDA: sem linhas, so diz se a loja de quem chama tem a regra ligada, super admin inclusive (a RLS das 4 tabelas nao tem excecao de super admin: o gatilho so ve linhas da loja de quem chama;
+  -- a conta de cada linha usa a loja do proprio card)
   IF _antigas IS NULL AND _novas IS NULL THEN
-    RETURN v_super OR public._obrig_ativo(v_loja);
+    RETURN public._obrig_ativo(v_loja);
   END IF;
   IF _tabela IS NULL OR _tabela <> ALL (ARRAY['modelos', 'produtos_acabados', 'produtos_importados', 'modelo_etiquetas']) THEN
     RETURN false;
@@ -208,6 +219,8 @@ BEGIN
       -- a conta do card e a do estado DEPOIS (a origem nova escolhe card proprio ou comprado) e a do ANTES para a exclusao de preco do comprado (por retrato)
       v_comp := coalesce(r.jn ->> 'origem', 'interno') IN ('revenda', 'importado');
       v_comp_a := coalesce(r.ja ->> 'origem', 'interno') IN ('revenda', 'importado');
+      -- troca de origem entre card proprio e comprado (so linha pareada): a coluna gravada vale como ENTRADA com as regras da origem nova (mover, abaixo)
+      v_troca := r.ja IS NOT NULL AND v_comp IS DISTINCT FROM v_comp_a;
       IF r.ja IS NOT NULL THEN
         -- DADOS (so linha pareada): unidades col: que mudaram, com a mesma normalizacao do retrato
         SELECT coalesce(array_agg(g.k ORDER BY g.k), '{}'::text[]) INTO v_un_ch
@@ -249,10 +262,11 @@ BEGIN
           v_env := v_env || r.id;
         END IF;
       END IF;
-      -- MOVER: card nao lancado que mudou de coluna (com ou sem Ordem) ou nasceu ja com coluna; o ANTES de um card novo e "sem coluna" (1a coluna)
+      -- MOVER: card nao lancado que mudou de coluna (com ou sem Ordem), nasceu ja com coluna ou trocou de origem (proprio <-> comprado); o ANTES de um card novo, ou de um card que trocou de origem, e "sem coluna" (1a coluna):
+      -- a coluna gravada e julgada como entrada no fluxo da origem nova, haja ou nao Ordem de Criacao e qualquer que seja o status do Planejamento
       IF NOT coalesce((r.jn ->> 'lancado')::boolean, false)
          AND public._kanban_norm(r.jn ->> 'status_desenvolvimento') <> ''
-         AND (r.ja IS NULL OR public._kanban_norm(r.ja ->> 'status_desenvolvimento') IS DISTINCT FROM public._kanban_norm(r.jn ->> 'status_desenvolvimento')) THEN
+         AND (r.ja IS NULL OR v_troca OR public._kanban_norm(r.ja ->> 'status_desenvolvimento') IS DISTINCT FROM public._kanban_norm(r.jn ->> 'status_desenvolvimento')) THEN
         v_key := r.t::text || ':' || v_comp::text;
         IF NOT v_cache ? v_key THEN
           SELECT public._kanban_fluxo(jsonb_build_object('status_kanban', tc.status_kanban, 'revenda_kanban_colunas', tc.revenda_kanban_colunas), v_comp)
@@ -263,7 +277,7 @@ BEGIN
         END IF;
         -- sem coluna exigida no fluxo do card nao ha teto: nada a conferir
         IF (v_cache -> v_key -> 'cols') <> '{}'::jsonb THEN
-          v_mov := v_mov || jsonb_build_object(r.id::text, jsonb_build_object('t', r.t, 'c', v_comp, 'de', r.ja ->> 'status_desenvolvimento', 'para', r.jn ->> 'status_desenvolvimento'));
+          v_mov := v_mov || jsonb_build_object(r.id::text, jsonb_build_object('t', r.t, 'c', v_comp, 'de', CASE WHEN r.ja IS NULL OR v_troca THEN NULL::text ELSE r.ja ->> 'status_desenvolvimento' END, 'para', r.jn ->> 'status_desenvolvimento'));
         END IF;
       END IF;
     END LOOP;
@@ -550,7 +564,7 @@ DECLARE
   v text;
 BEGIN
   FOR r IN SELECT x.sig, x.depois FROM (VALUES
-      ('public._obrig_conferir_direto(text,jsonb,jsonb)', '5dbc60ebc5a853c8e82c612c28a5d001'),
+      ('public._obrig_conferir_direto(text,jsonb,jsonb)', 'b1ae50bcf7a2e8775430a499bbf837c3'),
       ('public.fn_obrig_trava_direta()', 'da8d3d4ba0bc9201e28715b818fc95f9'),
       ('public.criar_card_simulacao(uuid,uuid,text,uuid,uuid,uuid,jsonb,jsonb)', 'b2a61fa8860634ff59376ce78323a3c4')
     ) AS x(sig, depois) LOOP

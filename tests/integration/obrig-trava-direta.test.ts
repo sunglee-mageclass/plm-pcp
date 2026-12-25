@@ -726,6 +726,120 @@ describe.skipIf(!RODA)("obrig-trava-direta — origem trocada e voltar", () => {
     });
   });
 
+  // ── I-1 (revisão da Task 4): trocar a origem entre próprio e comprado é julgado como ENTRADA na coluna atual, com as regras da origem nova ──
+  // O teto da D9 depende da origem (as colunas exigidas do próprio e do comprado são configuradas em separado, e o comprado nunca exige Aviamento). Antes: o card ia a comprado, andava sem teto,
+  // e voltava a próprio enquanto estava sem posição (Reprovado do Planejamento ou Ordem cancelada), onde nada o julgava; ao sair dali ficava adiante do teto com o obrigatório vazio.
+  // Regra: toda troca entre próprio e comprado, de card não lançado e com coluna gravada, julga a coluna GRAVADA como se o card entrasse nela (limite a partir da 1ª coluna do fluxo da origem nova), com ou sem
+  // Ordem e com ou sem Reprovado (o mover nunca olhou um nem outro). Por isso não há estado a guardar: quem troca a origem é julgado na hora, e quem sai do Reprovado ou religa a Ordem já tem a origem julgada.
+  const trocaOrigem = (c: Client, id: string, para: string, uid: string | null = U_COMUM) => como(c, uid, "UPDATE public.modelos SET origem = $2 WHERE id = $1", [id, para]);
+  const origemDe = (c: Client, id: string): Promise<string> => campo(c, id, "origem");
+  /** A condição `aviamento_definido` do card, calculada pelo avaliador do kanban (o mesmo que a trava consulta). */
+  const aviamentoCumprido = (c: Client, id: string): Promise<boolean> =>
+    semJwt(c, async () => (await um<{ v: boolean }>(c, "SELECT (public._avaliar_condicoes_kanban_core($1, ARRAY[$2::uuid]) -> $2::text ->> 'aviamento_definido')::boolean AS v", [T, id])).v);
+  /** O PRÓPRIO exige NCM e Aviamento a partir de `c`; o COMPRADO só o NCM (o Aviamento nunca é exigido do comprado). */
+  const LOJA_ORIGEM: OpcoesLoja = { permitidos: ["ncm_preenchido", "aviamento_definido"], colunas: { ncm_preenchido: sc, aviamento_definido: sc }, colunasComprado: { ncm_preenchido: sc }, fluxo: FLUXO5 };
+
+  for (const via of ["reprovado", "ordem"] as const) {
+    const sair = (c: Client, id: string) =>
+      via === "reprovado"
+        ? comum(c, "UPDATE public.modelos SET status_planejamento = 'reprovado' WHERE id = $1", [id])
+        : comum(c, "UPDATE public.modelos SET ordem_criacao_enviada = false WHERE id = $1", [id]);
+    const voltar = (c: Client, id: string) =>
+      via === "reprovado"
+        ? comum(c, "UPDATE public.modelos SET status_planejamento = 'em_planejamento' WHERE id = $1", [id])
+        : comum(c, "UPDATE public.modelos SET ordem_criacao_enviada = true, ordem_criacao_enviada_at = now() WHERE id = $1", [id]);
+    it(`fura_trocar_origem_alem_do_teto${via === "ordem" ? "_pela_ordem" : ""}_recusa (I-1, sequência de 5 passos): próprio → comprado → adiante → ${via === "reprovado" ? "Reprovado do Planejamento" : "Ordem cancelada"} → volta a próprio recusa e o card segue comprado`, async () => {
+      await withTx(async (c) => {
+        await montar(c, LOJA_ORIGEM);
+        // card próprio em c: NCM preenchido, Aviamento vazio (o teto do próprio é c e ele está nele)
+        const x = await criarCard(c, { autor: null, status: sc, campos: { ncm: NCM1 } });
+        await trocaOrigem(c, x, "revenda"); // 1: no comprado nada falta em c
+        await mover(c, x, se); // 2: o comprado não tem teto (o NCM está preenchido)
+        await sair(c, x); // 3: sem posição (nada exigido, nada julgado pelos dados)
+        expect(await statusDe(c, x)).toBe(se);
+        // controle: SEM a trava (como o dono) o passo 4 passa e o card fica PRÓPRIO em e com o aviamento vazio: é isso que a trava tem de impedir
+        await c.query("SAVEPOINT ctrl_origem");
+        await comoDono(c, U_COMUM, "UPDATE public.modelos SET origem = 'interno' WHERE id = $1", [x]);
+        expect(await origemDe(c, x)).toBe("interno");
+        expect(await aviamentoCumprido(c, x), "sem a trava o card ficaria adiante do teto com o aviamento vazio").toBe(false);
+        await c.query("ROLLBACK TO SAVEPOINT ctrl_origem");
+        await c.query("RELEASE SAVEPOINT ctrl_origem");
+        // 4: a volta a próprio é julgada como ENTRADA em e com as regras do próprio (teto c): recusa, e nada mudou
+        await expect(trocaOrigem(c, x, "interno")).rejects.toMatchObject(recusaMsg(msgMover(x, ["aviamento_definido"])));
+        expect(await origemDe(c, x)).toBe("revenda");
+        expect(await statusDe(c, x)).toBe(se);
+        // 5: sair do Reprovado / religar a Ordem não tem o que furar: o card segue comprado em e, nunca próprio com o aviamento vazio
+        await voltar(c, x);
+        expect(await origemDe(c, x)).toBe("revenda");
+        expect(await statusDe(c, x)).toBe(se);
+      });
+    });
+  }
+
+  it("trocar_origem_dentro_do_teto_passa (I-1): dentro do teto da origem nova a troca passa nos dois sentidos; revenda ↔ importado não muda de classe e não é julgado; com card sem coluna gravada não há o que julgar", async () => {
+    await withTx(async (c) => {
+      await montar(c, LOJA_ORIGEM);
+      // X em b com Ordem e tudo vazio: o teto do comprado e o do próprio são c, e b fica antes
+      const x = await criarCard(c, { autor: null, status: sb });
+      await trocaOrigem(c, x, "revenda");
+      await trocaOrigem(c, x, "interno");
+      expect(await origemDe(c, x)).toBe("interno");
+      // Y em c, sem Ordem, NCM preenchido e aviamento vazio: o teto do próprio é c e o card está nele (no limite, passa)
+      const y = await criarCard(c, { autor: null, status: sc, ordemEnviada: false, campos: { ncm: NCM1 } });
+      await trocaOrigem(c, y, "revenda");
+      await trocaOrigem(c, y, "interno");
+      expect(await origemDe(c, y)).toBe("interno");
+      // Z comprado em e (sem teto no comprado): revenda → importado é a mesma classe e passa; voltar a próprio (teto c, card em e) recusa
+      const z = await criarCard(c, { autor: null, status: se, ordemEnviada: false, origem: "revenda", campos: { ncm: NCM1 } });
+      await trocaOrigem(c, z, "importado");
+      expect(await origemDe(c, z)).toBe("importado");
+      await expect(trocaOrigem(c, z, "interno")).rejects.toMatchObject(recusaMsg(msgMover(z, ["aviamento_definido"])));
+      // W sem coluna gravada (e sem Ordem): nada a julgar, em qualquer sentido
+      const w = await criarCard(c, { autor: null, status: null, ordemEnviada: false, origem: "revenda" });
+      await trocaOrigem(c, w, "interno");
+      expect(await origemDe(c, w)).toBe("interno");
+    });
+  });
+
+  it("trocar_origem_comprado_para_interno_na_1a_coluna_passa (I-1): o card entra na 1ª coluna do fluxo do próprio mesmo com o obrigatório vazio; na 2ª recusa", async () => {
+    await withTx(async (c) => {
+      await garante(c);
+      await prepararLoja(c, { permitidos: ["aviamento_definido"], colunas: { aviamento_definido: sa }, colunasComprado: {}, fluxo: FLUXO5 });
+      await semJwt(c, async () => c.query("UPDATE public.users SET tenant_id = $1 WHERE id = $2", [T, U_SUPER]));
+      // sem Ordem, para o julgamento dos dados não entrar (sem posição) e sobrar só o da entrada na coluna
+      const na1a = await criarCard(c, { autor: null, status: sa, ordemEnviada: false, origem: "revenda" });
+      await trocaOrigem(c, na1a, "interno");
+      expect(await origemDe(c, na1a)).toBe("interno");
+      expect(await statusDe(c, na1a)).toBe(sa);
+      const na2a = await criarCard(c, { autor: null, status: sb, ordemEnviada: false, origem: "importado" });
+      await expect(trocaOrigem(c, na2a, "interno")).rejects.toMatchObject(recusaMsg(msgMover(na2a, ["aviamento_definido"])));
+      expect(await origemDe(c, na2a)).toBe("importado");
+    });
+  });
+
+  it("fura_trocar_origem_e_status_na_mesma_instrucao_recusa (I-1): origem e coluna na MESMA instrução são julgadas como entrada na coluna nova (não a partir da coluna antiga); em lote lista todos os cards", async () => {
+    await withTx(async (c) => {
+      await montar(c, LOJA_ORIGEM);
+      // Z comprado em e (NCM preenchido): só o status para d passa (o comprado não tem teto); com a origem junto, d está além do teto c do próprio
+      const z = await criarCard(c, { autor: null, status: se, ordemEnviada: false, origem: "revenda", campos: { ncm: NCM1 } });
+      await mover(c, z, sd);
+      await mover(c, z, se);
+      await expect(comum(c, "UPDATE public.modelos SET origem = 'interno', status_desenvolvimento = $2 WHERE id = $1", [z, sd])).rejects.toMatchObject(recusaMsg(msgMover(z, ["aviamento_definido"])));
+      expect(await origemDe(c, z)).toBe("revenda");
+      expect(await statusDe(c, z)).toBe(se);
+      await comum(c, "UPDATE public.modelos SET origem = 'interno', status_desenvolvimento = $2 WHERE id = $1", [z, sc]); // c é o teto: passa
+      expect(await origemDe(c, z)).toBe("interno");
+      // lote: dois comprados adiante e um antes do teto → recusa única com os 2 adiante, e ninguém troca
+      const p = await criarCard(c, { autor: null, status: se, ordemEnviada: false, origem: "revenda", campos: { ncm: NCM1 } });
+      const q = await criarCard(c, { autor: null, status: sd, ordemEnviada: false, origem: "importado", campos: { ncm: NCM1 } });
+      const r = await criarCard(c, { autor: null, status: sb, ordemEnviada: false, origem: "revenda", campos: { ncm: NCM1 } });
+      await expect(comum(c, "UPDATE public.modelos SET origem = 'interno' WHERE id IN ($1, $2, $3)", [p, q, r])).rejects.toMatchObject(
+        recusaMsg(msgVarios("obrigatorios_faltando_mover", { [p]: ["aviamento_definido"], [q]: ["aviamento_definido"] })),
+      );
+      for (const [id, o] of [[p, "revenda"], [q, "importado"], [r, "revenda"]] as const) expect(await origemDe(c, id)).toBe(o);
+    });
+  });
+
   it("voltar_desenvolvimento_passa: voltar_modelo_desenvolvimento (a única INVOKER que grava modelos) sai pela GUC da Explosão e passa mesmo com NCM exigido vazio", async () => {
     await withTx(async (c) => {
       const { a } = await montar(c);
@@ -1188,7 +1302,29 @@ describe.skipIf(!RODA)("obrig-trava-direta — fura_* e consequencia_* (Step 4b)
     });
   });
 
-  it("consequencia_ordem_desligar_esvaziar_religar_passa (DECISÃO aceita: D4, D9 e Reprovado livre — só documentada, sem trava nova): cancelar a Ordem, esvaziar o NCM exigido e religar a Ordem passa e o card fica em c com o NCM vazio; com o card já na Explosão a Ordem nem pode ser cancelada (ordem_com_explosao)", async () => {
+  it("super_admin_troca_id_loja_sem_regra_nao_e_recusada_pela_trava (M-3): a recusa da troca de id vale SÓ na loja com a regra ligada, também para o super admin (C14); com a regra desligada a trava não tem efeito nenhum", async () => {
+    await withTx(async (c) => {
+      const { a, b } = await montar(c); // regra LIGADA
+      await semFilhasDoCard(c, [a]); // sem filha a chave estrangeira não esconde o que a trava faz
+      const l = await linhaInsumo(c, b); // o insumo fica no outro card: um card com insumo tem filha e a chave estrangeira recusaria a troca do id dele
+      const recusaId = { code: "P0001", message: expect.stringMatching(/^obrigatorios_id_alterado:/) };
+      const [n1, n2] = [randomUUID(), randomUUID()];
+      // regra ligada: o super admin é recusado como qualquer pessoa (C14), no card e no insumo
+      await expect(como(c, U_SUPER, "UPDATE public.modelos SET id = $2 WHERE id = $1", [a, n1])).rejects.toMatchObject(recusaId);
+      await expect(como(c, U_SUPER, "UPDATE public.modelo_etiquetas SET id = $2 WHERE id = $1", [l, n1])).rejects.toMatchObject(recusaId);
+      // regra DESLIGADA (lista da loja vazia = o freio rápido): nada recusa, nem o super admin; o que o banco já recusa por chave estrangeira continua recusado, e o teste só prova que a trava não age
+      await prepararLoja(c, { permitidos: [], colunas: {}, fluxo: FLUXO5 });
+      expect((await como(c, U_SUPER, "UPDATE public.modelo_etiquetas SET id = $2 WHERE id = $1", [l, n2])).rowCount).toBe(1);
+      expect((await como(c, U_SUPER, "UPDATE public.modelos SET id = $2 WHERE id = $1", [a, n1])).rowCount).toBe(1);
+      expect(await campo(c, n1, "nome")).toBe(NOME0);
+      // e a regra com lista cheia mas SEM coluna escolhida também é regra desligada
+      await prepararLoja(c, { permitidos: ["ncm_preenchido"], colunas: {}, fluxo: FLUXO5 });
+      expect((await como(c, U_SUPER, "UPDATE public.modelos SET id = $2 WHERE id = $1", [n1, a])).rowCount).toBe(1);
+      expect(await campo(c, a, "nome")).toBe(NOME0);
+    });
+  });
+
+  it("consequencia_ordem_desligar_esvaziar_religar_passa (DECISÃO aceita: D4, D9 e Reprovado livre — só documentada, sem trava nova): cancelar a Ordem, esvaziar o NCM exigido e religar a Ordem passa e o card fica em c com o NCM vazio; pela Ordem a sequência só vale para card ainda não enviado (ordem_com_explosao), mas pelo Reprovado do Planejamento vale também para card JÁ enviado à Explosão (M-2)", async () => {
     await withTx(async (c) => {
       const { b } = await montar(c);
       expect(await campo(c, b, "ncm")).toBe(NCM1);
@@ -1201,7 +1337,7 @@ describe.skipIf(!RODA)("obrig-trava-direta — fura_* e consequencia_* (Step 4b)
       // a partir daí o card é igual ao A (coluna c, NCM exigido vazio): qualquer outra edição de dado recusa e subir mais uma coluna também
       await esperaRecusa(comum(c, "UPDATE public.modelos SET nome = 'depois de religar' WHERE id = $1", [b]), b, ["ncm_preenchido"]);
       await expect(mover(c, b, sd)).rejects.toMatchObject(recusaMsg(msgMover(b)));
-      // com o card na Explosão a sequência nem começa: cancelar a Ordem é recusado pelo gatilho que já existe
+      // PELA ORDEM, com o card já na Explosão a sequência nem começa: cancelar a Ordem é recusado pelo gatilho que já existe
       const x = await criarCard(c, { autor: null, status: sc, campos: { ncm: NCM1 } });
       await semJwt(c, async () => {
         await c.query("UPDATE public.modelos SET enviado_cad = true WHERE id = $1", [x]);
@@ -1209,6 +1345,18 @@ describe.skipIf(!RODA)("obrig-trava-direta — fura_* e consequencia_* (Step 4b)
       await expect(comum(c, "UPDATE public.modelos SET ordem_criacao_enviada = false WHERE id = $1", [x])).rejects.toMatchObject({ code: "P0001", message: expect.stringMatching(/^ordem_com_explosao:/) });
       expect(await campo(c, x, "ordem_criacao_enviada")).toBe(true);
       await esperaRecusa(comum(c, "UPDATE public.modelos SET ncm = NULL WHERE id = $1", [x]), x, ["ncm_preenchido"]);
+      // PELO REPROVADO do Planejamento (M-2), a mesma sequência vale para esse mesmo card JÁ enviado à Explosão: reprovar, esvaziar o NCM e desreprovar passam (a Ordem nem é tocada) e o card
+      // termina em c, enviado, com o NCM vazio. Decisão já aceita (ponto 15 cita o Reprovado do Planejamento): o que estava errado era só o texto que dava o furo como restrito a card não enviado.
+      await comum(c, "UPDATE public.modelos SET status_planejamento = 'reprovado' WHERE id = $1", [x]);
+      await comum(c, "UPDATE public.modelos SET ncm = NULL WHERE id = $1", [x]); // sem posição: nada é exigido
+      await comum(c, "UPDATE public.modelos SET status_planejamento = 'em_planejamento' WHERE id = $1", [x]); // desreprovar não é julgado
+      expect(await campo(c, x, "enviado_cad")).toBe(true);
+      expect(await campo(c, x, "ordem_criacao_enviada")).toBe(true);
+      expect(await campo(c, x, "ncm")).toBeNull();
+      expect(await statusDe(c, x)).toBe(sc);
+      // a partir daí é igual ao card A: editar dado e subir mais uma coluna recusam
+      await esperaRecusa(comum(c, "UPDATE public.modelos SET nome = 'depois de desreprovar' WHERE id = $1", [x]), x, ["ncm_preenchido"]);
+      await expect(mover(c, x, sd)).rejects.toMatchObject(recusaMsg(msgMover(x)));
     });
   });
 
