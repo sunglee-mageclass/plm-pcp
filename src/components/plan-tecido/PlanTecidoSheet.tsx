@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { mensagemErro, mensagemLacrado, parseSobraNaoConfirmada, TEXTO_SALVOU_AO_MESMO_TEMPO } from "@/lib/erro-mensagem";
+import { mensagemErro, mensagemErroAoContinuar, mensagemLacrado, parseSobraNaoConfirmada, TEXTO_SALVOU_AO_MESMO_TEMPO } from "@/lib/erro-mensagem";
 import { supabase } from "@/integrations/supabase/client";
 import { corApelidoLabel } from "@/lib/variante";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
@@ -1942,7 +1942,8 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
       if (error) throw error;
       await qc.invalidateQueries({ queryKey: ["plan-tecido-modelos", colecaoId] }); // vaga re-deriva do card
     } catch (e) {
-      toast.error(mensagemErro(e, "Não foi possível alterar o status do card."));
+      // Tirar o card do Reprovado (ou mandá-lo para lá) não move de etapa: a recusa por campo obrigatório diz "Para continuar, preencha: …".
+      toast.error(mensagemErroAoContinuar(e, "Não foi possível alterar o status do card."));
     }
   }
 

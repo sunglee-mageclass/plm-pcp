@@ -412,7 +412,13 @@ function nomeDaRecusa(msg: string): string {
   const m = /^\s*([A-Za-z0-9_]+)/.exec(msg);
   return m ? m[1] : "";
 }
-export function mensagemObrigatorios(code: string, msg: string): string | null {
+/**
+ * `gesto`: de onde a pessoa chegou na recusa. "mover" (o padrão) = o arraste e o "Mover para…" — "Para sair desta etapa". "continuar" = um gesto que NÃO move (religar a Ordem de Criação,
+ * tirar o card do Reprovado no Plan. Tecido, o Salvar do Sheet que troca a origem): o banco julga a posição no commit e recusa com o MESMO `obrigatorios_faltando_mover`, mas a pessoa não está
+ * saindo de etapa nenhuma. Só o texto muda: os campos são os mesmos e `faltasDoErro` não se mexe. Os outros tipos (salvar/envio) ignoram o `gesto`.
+ */
+export type GestoObrig = "mover" | "continuar";
+export function mensagemObrigatorios(code: string, msg: string, gesto: GestoObrig = "mover"): string | null {
   if (code === "42501") return nomeDaRecusa(msg) === "obrigatorios_so_super_admin" ? TEXTO_OBRIG_SO_SUPER_ADMIN : null;
   if (code !== "P0001") return null;
   const faltas = faltasDaMensagem(msg);
@@ -425,6 +431,11 @@ export function mensagemObrigatorios(code: string, msg: string): string | null {
       return campos.length ? `Para salvar nesta etapa, preencha: ${campos.join(", ")}.` : "Há campos obrigatórios vazios. Nada foi alterado.";
     }
     if (faltas.tipo === "envio") return campos.length ? `Para enviar, preencha: ${campos.join(", ")}.` : "Há campos obrigatórios vazios. Nada foi enviado.";
+    if (gesto === "continuar") {
+      // Não é um mover: nada de "sair desta etapa" nem de "Nada foi movido" (o gesto foi recusado inteiro, nada foi alterado). Vários cards num gesto assim não existem hoje; o texto geral cobre.
+      if (total >= 2) return `${total} cards estão com campos obrigatórios vazios. Nada foi alterado.`;
+      return campos.length ? `Para continuar, preencha: ${campos.join(", ")}.` : "Há campos obrigatórios vazios. Nada foi alterado.";
+    }
     if (total >= 2) return `${total} cards não podem avançar: há campos obrigatórios vazios. Nada foi movido.`;
     return campos.length ? `Para sair desta etapa, preencha: ${campos.join(", ")}.` : "Há campos obrigatórios vazios. Nada foi movido.";
   }
@@ -1468,6 +1479,18 @@ const PARECE_PT =
 /** O texto do erro de quem APROVA um pedido de troca (aba Aprovações): as recusas do servidor que dependem do ponto de vista saem com a saída de quem aprova (`MENSAGENS_MURAL_APROVAR`); o resto é o `mensagemErro` de sempre. */
 export function mensagemErroAoAprovar(e: unknown, fallback?: string): string {
   return mensagemMural(getCode(e), getMessage(e), "aprovar") ?? mensagemErro(e, fallback);
+}
+
+/**
+ * O texto do erro de um gesto que NÃO move o card mas pode levar a recusa de mover (`obrigatorios_faltando_mover`): "Para continuar, preencha: X" em vez de "Para sair desta etapa".
+ * Vale para religar a Ordem de Criação, tirar do Reprovado no Plan. Tecido e o Salvar do Sheet. Qualquer outro erro é o `mensagemErro` de sempre. O arraste e o "Mover para…" seguem no `mensagemErro`.
+ */
+export function mensagemErroAoContinuar(e: unknown, fallback?: string): string {
+  if (faltasDoErro(e)?.tipo === "mover") {
+    const texto = mensagemObrigatorios("P0001", getMessage(e), "continuar"); // direto (não `mensagemErro`): recusa esperada não vai para o console do dev
+    if (texto) return texto;
+  }
+  return mensagemErro(e, fallback);
 }
 
 export function mensagemErro(e: unknown, fallback?: string): string {

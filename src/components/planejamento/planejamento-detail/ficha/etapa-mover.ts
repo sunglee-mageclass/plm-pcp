@@ -4,8 +4,9 @@
  * DESLIGADA vale `opcoesMoverHoje` (etapa-kanban.ts, regras do board de hoje).
  */
 import { boardDaLoja, type Derivacao, type KanbanAutoConfig, type ModeloKanban } from "@/lib/kanban-auto";
-import { labelDaColuna, labelsCondicoes, notaMoverPara } from "@/lib/kanban-auto-ui";
+import { labelDaColuna, notaMoverPara, rotulosDaFalta } from "@/lib/kanban-auto-ui";
 import { OBRIG_VAZIA } from "@/lib/obrigatorios/gate";
+import type { LimiteObrig } from "@/lib/obrigatorios/saida";
 import type { ObrigConfig } from "@/lib/obrigatorios/regra";
 import { destinoDropComObrig, moverDiretoPermitido, type ModeloObrig } from "@/lib/obrigatorios/saida-kanban";
 import { modoDoDestino, podeEntrarHoje, type OpcaoMover } from "./etapa-kanban";
@@ -31,10 +32,14 @@ export function opcoesMoverAuto(o: {
     });
 }
 
-/** Mockup: "→ Próxima: Prova de Roupa I — falta: Data de Piloto I preenchida". Só p/ card automático. */
-export function proximaEtapa(d: Derivacao | null, cfg: KanbanAutoConfig): { coluna: string; falta: string } | null {
+/**
+ * Mockup: "→ Próxima: Prova de Roupa I — falta: Data de Piloto I preenchida". Só p/ card automático.
+ * Campos obrigatórios (Deploy E, revisão final, texto): com o `lim` do card (`limiteDoModelo`) o campo que SEGURA o card sai com o nome curto ("NCM", não "NCM preenchido" do catálogo do kanban),
+ * o MESMO do selo do quadro, da faixa e do toast (`rotulosDaFalta`). Sem `lim`, ou falta de requisito, vale o rótulo do catálogo do kanban.
+ */
+export function proximaEtapa(d: Derivacao | null, cfg: KanbanAutoConfig, lim?: LimiteObrig | null): { coluna: string; falta: string } | null {
   if (!d || !d.derivavel || d.fixado || !d.primeiraFalha || d.faltando.length === 0) return null;
-  return { coluna: labelDaColuna(d.primeiraFalha, boardDaLoja(cfg)), falta: labelsCondicoes(d.faltando).join(", ") };
+  return { coluna: labelDaColuna(d.primeiraFalha, boardDaLoja(cfg)), falta: rotulosDaFalta(d, lim).join(", ") };
 }
 
 /**

@@ -8,7 +8,7 @@
 import { useRef, useState, type Dispatch, type RefObject, type SetStateAction } from "react";
 import { useMutation, type QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { mensagemErro, textoErroSalvarCard, TEXTO_SALVOU_AO_MESMO_TEMPO } from "@/lib/erro-mensagem";
+import { mensagemErro, mensagemErroAoContinuar, textoErroSalvarCard, TEXTO_SALVOU_AO_MESMO_TEMPO } from "@/lib/erro-mensagem";
 import { supabase } from "@/integrations/supabase/client";
 import { type Conflito } from "@/lib/colab/merge";
 import { moLinhasEqual, moLinhaParaPayload } from "@/lib/mao-obra";
@@ -1548,7 +1548,8 @@ export function usePlanejamentoSave({
       // só o 2º P0409 (o retry também perdeu a corrida) cai neste ramo, com o texto genérico de conflito.
       if (e?.etapaFalha === "nucleo") {
         // 40P01: o texto já diz que nada se perdeu e que é só salvar de novo — sem o prefixo (diria "nada foi gravado" duas vezes).
-        toast.error(textoCard === TEXTO_SALVOU_AO_MESMO_TEMPO ? textoCard : `Não foi possível salvar o card — nada foi gravado. ${textoCard ?? mensagemErro(e, "Tente de novo.")}`);
+        // `mensagemErroAoContinuar`: o Salvar que troca a origem (ou outro campo que reposiciona o card) pode ser recusado pelo banco com `obrigatorios_faltando_mover`; a pessoa está salvando, não movendo ("Para continuar, preencha: …").
+        toast.error(textoCard === TEXTO_SALVOU_AO_MESMO_TEMPO ? textoCard : `Não foi possível salvar o card — nada foi gravado. ${textoCard ?? mensagemErroAoContinuar(e, "Tente de novo.")}`);
         return;
       }
       // Fix round 1 (M-3, review Task 22) — n1 (preço fixo do importado) é o ÚLTIMO passo do mutationFn: quando
@@ -1568,7 +1569,7 @@ export function usePlanejamentoSave({
         toast.error("O preço foi salvo, mas não consegui reler o valor — recarregue para conferir.");
         return;
       }
-      toast.error(textoCard ?? mensagemErro(e, "Erro"));
+      toast.error(textoCard ?? mensagemErroAoContinuar(e, "Erro"));
     },
     // Item G (CONTADOR — fix round 3) — desmarca "save em voo" (−1) ao fim de QUALQUER ciclo (sucesso, erro,
     // ou o ciclo intermediário do P0409 antes de um retry — que remarca +1 de novo ao reentrar no

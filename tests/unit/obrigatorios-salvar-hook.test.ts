@@ -178,6 +178,17 @@ describe("o Salvar do Sheet com campos obrigatórios", () => {
     expect(vi.mocked(toast.error).mock.calls.map((c) => c[0])).toEqual(["Para salvar, preencha: Categoria, Subcategoria 1."]);
   });
 
+  it("D (revisão final): o banco recusa o Salvar com `obrigatorios_faltando_mover` (o Salvar que troca a origem reposiciona o card) → toast 'Para continuar, preencha: …', nunca 'Para sair desta etapa'; sem aviso fixo de 'salvar'", async () => {
+    await montar({ ncm: "61044300" });
+    h.respostasNucleo.push({ code: "P0001", message: "obrigatorios_faltando_mover: m1=categoria_definida,subcategoria1_definida" });
+    await salvar();
+    expect(nucleos()).toHaveLength(1);
+    expect(recusa).toBeNull();
+    const textos = vi.mocked(toast.error).mock.calls.map((c) => String(c[0]));
+    expect(textos).toEqual(["Não foi possível salvar o card — nada foi gravado. Para continuar, preencha: Categoria, Subcategoria 1."]);
+    expect(textos.join(" ")).not.toMatch(/sair desta etapa/);
+  });
+
   it("P0001 'obrigatorios_faltando' que NÃO veio do núcleo (passo de fora, sem etapaFalha) não vira 'Para salvar…': segue o caminho comum", async () => {
     await montar({ ncm: "61044300" });
     capturarVaiFalhar = Object.assign(new Error("obrigatorios_faltando: m1=categoria_definida"), { code: "P0001" });

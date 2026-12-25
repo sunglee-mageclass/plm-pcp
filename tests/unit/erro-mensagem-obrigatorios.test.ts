@@ -4,7 +4,7 @@
  */
 import { describe, it, expect } from "vitest";
 import { faltasDoErro, rotulosDasFaltas } from "@/lib/obrigatorios/erro";
-import { mensagemErro, textoErroEditarEmMassa } from "@/lib/erro-mensagem";
+import { mensagemErro, mensagemErroAoContinuar, textoErroEditarEmMassa } from "@/lib/erro-mensagem";
 
 const p0001 = (message: string) => ({ code: "P0001", message });
 const A = "11111111-1111-1111-1111-111111111111";
@@ -71,6 +71,23 @@ describe("mensagemErro — os textos dos obrigatórios", () => {
     expect(mensagemErro(p0001(`obrigatorios_faltando_mover: ${A}=ncm_preenchido,categoria_definida`))).toBe("Para sair desta etapa, preencha: NCM, Categoria.");
     expect(mensagemErro(p0001(`obrigatorios_faltando_mover: ${A}=ncm_preenchido;${B}=peso_preenchido`))).toBe("2 cards não podem avançar: há campos obrigatórios vazios. Nada foi movido.");
     expect(mensagemErro(p0001(`obrigatorios_faltando_mover: ${A}=ncm_preenchido;+1`))).toBe("2 cards não podem avançar: há campos obrigatórios vazios. Nada foi movido.");
+  });
+  it("mensagemErroAoContinuar (D, revisão final): o MESMO banco recusa, mas num gesto que não move → 'Para continuar', sem 'sair desta etapa' nem 'Nada foi movido'; o arraste segue no mensagemErro", () => {
+    expect(mensagemErroAoContinuar(p0001(`obrigatorios_faltando_mover: ${A}=ncm_preenchido,categoria_definida`))).toBe("Para continuar, preencha: NCM, Categoria.");
+    expect(mensagemErroAoContinuar(p0001("obrigatorios_faltando_mover: "))).toBe("Há campos obrigatórios vazios. Nada foi alterado.");
+    expect(mensagemErroAoContinuar(p0001(`obrigatorios_faltando_mover: ${A}=ncm_preenchido;${B}=peso_preenchido`))).toBe("2 cards estão com campos obrigatórios vazios. Nada foi alterado.");
+    // o erro vem no formato do PostgREST ou embrulhado em `error`: os campos são os mesmos de `faltasDoErro` (não se mexe nele)
+    expect(mensagemErroAoContinuar({ error: { code: "P0001", message: `obrigatorios_faltando_mover: ${A}=ncm_preenchido` } })).toBe("Para continuar, preencha: NCM.");
+    // o arraste e o "Mover para…" (mensagemErro) seguem com o texto de sempre
+    expect(mensagemErro(p0001(`obrigatorios_faltando_mover: ${A}=ncm_preenchido`))).toBe("Para sair desta etapa, preencha: NCM.");
+  });
+  it("mensagemErroAoContinuar só troca a recusa de MOVER: salvar, envio e qualquer outro erro são o mensagemErro de sempre", () => {
+    for (const msg of [`obrigatorios_faltando: ${A}=ncm_preenchido`, `obrigatorios_faltando_envio: ${A}=ncm_preenchido`, "card_reprovado_pcp: este card foi reprovado pelo PCP", "massa_indisponivel"]) {
+      expect(mensagemErroAoContinuar(p0001(msg), "Erro")).toBe(mensagemErro(p0001(msg), "Erro"));
+    }
+    // sem P0001 (Error solto) não é recusa estruturada: cai no mensagemErro, que usa o fallback
+    expect(mensagemErroAoContinuar(new Error(`obrigatorios_faltando_mover: ${A}=ncm_preenchido`), "Erro")).toBe(mensagemErro(new Error(`obrigatorios_faltando_mover: ${A}=ncm_preenchido`), "Erro"));
+    expect(mensagemErroAoContinuar(null, "Erro ao salvar")).toBe(mensagemErro(null, "Erro ao salvar"));
   });
   it("sem nenhum item legível o texto continua dizendo o que aconteceu", () => {
     expect(mensagemErro(p0001("obrigatorios_faltando: "))).toBe("Há campos obrigatórios vazios. Nada foi alterado.");

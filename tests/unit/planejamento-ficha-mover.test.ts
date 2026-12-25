@@ -69,3 +69,23 @@ describe("proximaEtapa (\"Próxima: X — falta: Y\")", () => {
     expect(proximaEtapa(derivarModelo(m("aprovado"), cfg(), { data_lancamento_preenchida: true, data_aprovacao: true }), cfg())).toBeNull();
   });
 });
+
+// Revisão final (Deploy E): o "falta:" da ficha usa o MESMO nome curto do selo do quadro, da faixa e do toast quando o que falta é o campo obrigatório que SEGURA o card.
+describe("proximaEtapa × campos obrigatórios (nome curto do campo)", () => {
+  const cfgObrig = () => cfg({ kanban_requisitos: { em_pilotagem: ["ncm_preenchido"], aprovado: ["data_aprovacao"] } });
+  const lim = (faltam: string[]) => ({ limite: "em_pilotagem", faltam });
+  it("proxima_etapa_nome_curto: com o limite do card o 'falta:' diz 'NCM' (não 'NCM preenchido')", () => {
+    const d = derivarModelo(m("em_modelagem"), cfgObrig(), { ncm_preenchido: false });
+    expect(d.faltando).toEqual(["ncm_preenchido"]);
+    expect(proximaEtapa(d, cfgObrig(), lim(["ncm_preenchido"]))).toEqual({ coluna: "Em Pilotagem", falta: "NCM" });
+    // sem o limite (config dos obrigatórios não pronta, ou chamada antiga) vale o rótulo do catálogo do kanban, como antes
+    expect(proximaEtapa(d, cfgObrig())).toEqual({ coluna: "Em Pilotagem", falta: "NCM preenchido" });
+    expect(proximaEtapa(d, cfgObrig(), null)).toEqual({ coluna: "Em Pilotagem", falta: "NCM preenchido" });
+  });
+  it("falta de REQUISITO nunca troca de rótulo, mesmo com o limite: só o que é a lista do limite fica curto", () => {
+    const d = derivarModelo(m("em_modelagem"), cfg(), {});
+    expect(d.faltando).toEqual(["data_lancamento_preenchida"]);
+    expect(proximaEtapa(d, cfg(), lim(["ncm_preenchido"]))).toEqual({ coluna: "Em Pilotagem", falta: "Data de Lançamento (planejada) preenchida" });
+    expect(proximaEtapa(d, cfg(), { limite: null, faltam: [] })).toEqual({ coluna: "Em Pilotagem", falta: "Data de Lançamento (planejada) preenchida" });
+  });
+});

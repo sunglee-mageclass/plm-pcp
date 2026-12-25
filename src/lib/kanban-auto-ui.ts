@@ -236,6 +236,17 @@ export function toastDoMover(
 }
 
 /**
+ * Os nomes do que falta para a 1ª coluna que o card não cumpre (`d.faltando`), para o "falta X" do selo do quadro e o "Próxima: … — falta: …" da ficha do card. Quando `d.faltando` é a própria lista
+ * do limite dos obrigatórios (`lim.faltam`, que `caparDerivacao` copia na derivação recortada), os nomes são os CURTOS do catálogo dos obrigatórios ("NCM"); senão os do catálogo do kanban
+ * ("Data de Aprovação preenchida"): falta de REQUISITO nunca troca de rótulo. A comparação é lista a lista, então `lim` tem de vir do MESMO modelo/config/condições da derivação.
+ */
+export function rotulosDaFalta(d: Derivacao, lim?: LimiteObrig | null): string[] {
+  const faltamObrig = lim?.limite ? (lim.faltam ?? []) : [];
+  const doLimite = faltamObrig.length > 0 && d.faltando.length === faltamObrig.length && d.faltando.every((k, i) => k === faltamObrig[i]);
+  return doLimite ? rotulosDasFaltas(d.faltando) : labelsCondicoes(d.faltando);
+}
+
+/**
  * "falta X" (+N) da 1ª coluna automática que o card ainda não cumpre; null se fixado/não derivável/tudo cumprido.
  *
  * Campos obrigatórios (Deploy E, Task 10B): com o `lim` do card (`limiteDoModelo`) o selo também diz o campo que o SEGURA, com o MESMO rótulo curto da faixa e do toast
@@ -248,10 +259,7 @@ export function proximaFalta(d: Derivacao, lim?: LimiteObrig | null): string | n
   if (!d.derivavel || d.fixado) return null;
   const faltamObrig = lim?.limite ? (lim.faltam ?? []) : [];
   const dizer = (labels: string[]) => (labels.length === 0 ? null : labels.length === 1 ? `falta ${labels[0]}` : `falta ${labels[0]} +${labels.length - 1}`);
-  if (d.primeiraFalha && d.faltando.length > 0) {
-    const doLimite = faltamObrig.length > 0 && d.faltando.length === faltamObrig.length && d.faltando.every((k, i) => k === faltamObrig[i]);
-    return dizer(doLimite ? rotulosDasFaltas(d.faltando) : labelsCondicoes(d.faltando));
-  }
+  if (d.primeiraFalha && d.faltando.length > 0) return dizer(rotulosDaFalta(d, lim));
   if (!d.primeiraFalha && faltamObrig.length > 0 && normKey(d.alvo) === normKey(lim?.limite)) return dizer(rotulosDasFaltas(faltamObrig));
   return null;
 }

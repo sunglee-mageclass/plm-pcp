@@ -14,7 +14,8 @@ import {
 } from "@/lib/kanban-auto";
 import { obrigDecidivel } from "@/lib/obrigatorios/gate";
 import type { ObrigConfig } from "@/lib/obrigatorios/regra";
-import { derivarComObrig, type ModeloObrig } from "@/lib/obrigatorios/saida-kanban";
+import type { LimiteObrig } from "@/lib/obrigatorios/saida";
+import { derivarComObrig, limiteDoModelo, type ModeloObrig } from "@/lib/obrigatorios/saida-kanban";
 import { transicoesDoModelo, type Transicoes } from "@/lib/corvo/transicoes";
 import { lerRevendaConfig, type RevendaConfig } from "@/lib/revenda-config";
 import { condProntasFicha, refVisivelFicha, statusEfetivoFicha } from "./etapa-kanban";
@@ -41,6 +42,11 @@ export type FichaKanban = {
   statusEfetivo: string | null;
   /** Só com a chave ligada e as condições carregadas; senão null. Campos obrigatórios (D9): já COM o teto (`derivarComObrig`) quando a config da loja está pronta e sem erro. */
   derivacao: Derivacao | null;
+  /**
+   * O limite dos obrigatórios do card (`limiteDoModelo`), da MESMA conta da `derivacao` acima (mesmo modelo, config e condições): o "Próxima: … — falta: …" da ficha só troca o rótulo longo do kanban
+   * pelo curto ("NCM") comparando `derivacao.faltando` com `limite.faltam` lista a lista, então os dois têm de sair daqui. null = sem derivação (chave desligada ou condições não prontas).
+   */
+  limite: LimiteObrig | null;
   /** Campos obrigatórios (Deploy E, Task 10B): o que `useObrigConfig` deu. Decida SÓ com `obrigPronto && !obrigErro` (carregando ou com erro `obrig` vem vazia = "o banco decide"); o Sheet e o corvo usam esta MESMA leitura. */
   obrig: ObrigConfig;
   obrigPronto: boolean;
@@ -112,6 +118,8 @@ export function useFichaKanban({ modeloId, modeloData, enviada, lancado }: {
   // Campos obrigatórios (D9): a derivação COM o teto — a MESMA conta do banco (`_kanban_derivar_lote`); config não pronta/com erro = a derivação de hoje (o banco decide).
   const modeloObrig: ModeloObrig = { ...modeloKanban, status_planejamento: statusPlanejamento };
   const derivacao = kanbanCfg.kanban_automatico && condProntas ? derivarComObrig(modeloObrig, kanbanCfg, obrigDecidivel(obrigEstado), cond) : null;
+  // O limite do MESMO cálculo (mesmo modelo, config e condições): o "Próxima:" da ficha compara `derivacao.faltando` com `limite.faltam`.
+  const limite = kanbanCfg.kanban_automatico && condProntas ? limiteDoModelo(modeloObrig, kanbanCfg, obrigDecidivel(obrigEstado), cond) : null;
   const statusEfetivo = statusEfetivoFicha(statusSalvo, enviada, kanbanCfg);
   // M3 (fix round 1): o gate da REF usa o status CRU (enviada ? statusSalvo : null), NÃO o
   // status EFETIVO (que já cai na 1ª coluna se nulo/órfão) — mesma fonte do Dev
@@ -126,7 +134,7 @@ export function useFichaKanban({ modeloId, modeloData, enviada, lancado }: {
     [cfgRow, modeloKanban.origem, kanbanCfg],
   );
   return {
-    kanbanCfg, revendaCfg, refExibirStatus, explosaoEnvioStatus, explosaoRequisitos, cond, cfgPronta, condProntas, modeloKanban, statusSalvo, statusPlanejamento, statusEfetivo, derivacao,
+    kanbanCfg, revendaCfg, refExibirStatus, explosaoEnvioStatus, explosaoRequisitos, cond, cfgPronta, condProntas, modeloKanban, statusSalvo, statusPlanejamento, statusEfetivo, derivacao, limite,
     obrig: obrigEstado.cfg, obrigPronto: obrigEstado.pronto, obrigErro: obrigEstado.erro,
     refNaEtapa: refVisivelFicha({ cfg: kanbanCfg, refExibirStatus, statusEfetivo: statusCru, derivacao, statusPlanejamento }),
     refVisivel: refVisivelFicha({ cfg: kanbanCfg, refExibirStatus, statusEfetivo: statusCru, derivacao, refSalva: row?.ref ?? null, statusPlanejamento }),

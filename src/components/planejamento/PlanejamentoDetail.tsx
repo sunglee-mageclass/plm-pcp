@@ -13,7 +13,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Trash2, ArrowLeft, Save, Pencil, Send, Loader2 } from "lucide-react";
 import { toast } from "sonner";
-import { mensagemErro } from "@/lib/erro-mensagem";
+import { mensagemErro, mensagemErroAoContinuar } from "@/lib/erro-mensagem";
 import { fotoPrincipal } from "@/lib/foto-principal";
 import { podeVerPrecoVarejo, podeVerPrecoAtacado, podeEditarPrecoVarejo, podeEditarPrecoAtacado, podeFecharCusto, podeFecharPreco, podeFecharLacrado } from "@/lib/preco-permissao";
 import { VersoesExistentesAviso, useVersoesFamilia } from "@/components/planejamento/VersoesExistentesAviso";
@@ -1493,7 +1493,8 @@ function PlanejamentoDetailConteudo({
         qc.invalidateQueries({ queryKey: ["modelo", modeloId] });
         return;
       }
-      toast.error(mensagemErro(e, "Erro"));
+      // Religar a Ordem de Criação não move o card: se o banco recusa por campo obrigatório (`obrigatorios_faltando_mover`, julgado no commit), a frase é "Para continuar, preencha: …", não "Para sair desta etapa".
+      toast.error(mensagemErroAoContinuar(e, "Erro"));
     },
     onSuccess: (_d, send: boolean) => {
       toast.success(send ? "Ordem de Criação enviada" : "Envio cancelado");
@@ -1704,7 +1705,7 @@ function PlanejamentoDetailConteudo({
       ? opcoesMoverAuto({ modelo: modeloMover, statusEfetivo: kanbanCard.statusEfetivo, cfg: kanbanCard.kanbanCfg, cond: kanbanCard.cond, obrig: obrigMover })
       : opcoesMoverHoje({ origem: origemSalva, statusEfetivo: kanbanCard.statusEfetivo, cfg: kanbanCard.kanbanCfg, cond: kanbanCard.cond, modelo: modeloMover, obrig: obrigMover });
   // "Próxima: X — falta: Y" só com a chave ligada (card automático) — igual ao "próx.: falta X" do board da F2.
-  const proxima = kanbanCard.kanbanCfg.kanban_automatico ? proximaEtapa(kanbanCard.derivacao, kanbanCard.kanbanCfg) : null;
+  const proxima = kanbanCard.kanbanCfg.kanban_automatico ? proximaEtapa(kanbanCard.derivacao, kanbanCard.kanbanCfg, kanbanCard.limite) : null;
   const moverPara = (para: string) => moverEtapa.mutate({
     para, origem: origemSalva, statusAntes: kanbanCard.statusSalvo, fixadoAntes: !!kanbanCard.derivacao?.fixado,
     cfg: kanbanCard.kanbanCfg, cond: kanbanCard.cond,
