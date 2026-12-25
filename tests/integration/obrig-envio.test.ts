@@ -38,6 +38,8 @@ const [sa, sb, sc, sd, se] = FLUXO5;
 void [sa, sd];
 /** NCM exigido a partir da coluna `c`; liga/desliga LIGADO (o padrão de nascença). */
 const LOJA: OpcoesLoja = { permitidos: ["ncm_preenchido"], colunas: { ncm_preenchido: sc }, fluxo: FLUXO5, exigeEnvio: true };
+/** Kanban automático LIGADO com as colunas c, d, e MANUAIS (só as 2 primeiras têm requisito): a derivação para em `b`, antes da coluna que exige o NCM (mesma loja do Step 4b (7) da 5B). */
+const LOJA_MANUAL: OpcoesLoja = { ...LOJA, kanbanAuto: true, requisitos: { desenho_tecnico: ["ordem_criacao_enviada"], em_negociacao: ["ordem_criacao_enviada"] } };
 /** Mesma loja com o liga/desliga DESLIGADO. */
 const LOJA_DESLIGADA: OpcoesLoja = { ...LOJA, exigeEnvio: false };
 /** Loja sem nenhum campo configurado (liga/desliga ligado de nascença: C5). */
@@ -769,6 +771,44 @@ describe.skipIf(!RODA)("obrig-envio — Step 4b: fura_* e consequencia_*", () =>
       await preparo(c, async () => {
         await c.query("UPDATE public.modelos SET status_desenvolvimento = $2 WHERE id = $1", [p.modelo, sb]);
       });
+      ok(await botao(c, p, PAY(p)));
+    });
+  });
+
+  it("consequencia_chave_ligada_card_fixado_em_coluna_manual (Step 4b (7)): kanban automático LIGADO e as colunas c, d, e manuais → a posição julgada pelas 3 portas é a da DERIVAÇÃO (b, antes da coluna que exige o NCM), a mesma do Sheet e da 5B: o Enviar à Explosão é recusado pelo gate de etapa (que usa a mesma derivação), NUNCA aberto por isso; o botão Reenviar e o 1º envio PCP de produto fixado em e passam com NCM vazio; com a chave DESLIGADA o mesmo produto recusa (posição gravada)", async () => {
+    await tx(async (c) => {
+      const [enviado, novoP] = await cenaExplosao(c, LOJA_MANUAL, [{ enviado: true, ncm: null, status: se }, { enviado: false, ncm: null, status: se }]);
+      const pos = async (id: string) => (await um<{ p: string | null }>(c, "SELECT public._obrig_posicoes($1::uuid, ARRAY[$2::uuid]) ->> $2::text AS p", [T, id])).p;
+      expect(await pos(enviado.modelo), "a posição julgada é a derivada").toBe(sb);
+      expect((await um<{ s: string }>(c, "SELECT status_desenvolvimento AS s FROM public.modelos WHERE id = $1", [enviado.modelo])).s, "e a gravada continua sendo e").toBe(se);
+      expect((await um<{ f: string[] }>(c, "SELECT public._obrig_faltas_envio($1::uuid, $2::uuid) AS f", [T, enviado.modelo])).f, "na posição b o NCM não é exigido").toEqual([]);
+      // porta 1: o card fixado em e com a derivação em b NÃO é enviado à Explosão (o gate de etapa do _core usa a derivação) e a recusa não é de obrigatório
+      const id = await criarCard(c, { status: se, campos: { ncm: null } });
+      const r1 = await enviar(c, id);
+      expect(r1.ok, "o card fixado manualmente não é aberto por este caminho").toBe(false);
+      expect(falha(r1).msg).toMatch(/precisa estar na etapa/);
+      expect(falha(r1).msg).not.toMatch(/obrigatorios_faltando/);
+      expect(await enviadoCad(c, id)).toBe(false);
+      // portas 2 e 3 (produto já existente): julgam a posição derivada, como o Sheet → passam com NCM vazio (consequência registrada: aguarda a decisão do dono junto do achado da 5B)
+      ok(await botao(c, enviado, PAY(enviado)));
+      ok(await botao(c, novoP, PAY(novoP), null));
+      // contra-prova: a chave DESLIGADA devolve a regra dura (posição gravada = e → NCM exigido) para o mesmo produto
+      await prepararLoja(c, LOJA);
+      await modulos(c);
+      expect(await pos(enviado.modelo), "chave desligada: a posição é a gravada").toBe(se);
+      await comoQuem(c, U_EXPL);
+      recusaEnvio(await botao(c, enviado, PAY(enviado)), enviado.modelo);
+    });
+  });
+
+  it("consequencia_chave_ligada_coluna_exigida_automatica_confere: kanban automático LIGADO e a coluna que exige o NCM AUTOMÁTICA (tem requisito): o card que chegou lá pela derivação é julgado nela → o botão Reenviar recusa com NCM vazio e passa com NCM preenchido", async () => {
+    await tx(async (c) => {
+      const loja: OpcoesLoja = { ...LOJA, kanbanAuto: true, requisitos: { desenho_tecnico: ["ordem_criacao_enviada"], em_negociacao: ["ordem_criacao_enviada"], em_modelagem: ["ordem_criacao_enviada"], em_pilotagem: ["ordem_criacao_enviada"], aprovado: ["ordem_criacao_enviada"] } };
+      const [p] = await cenaExplosao(c, loja, [{ enviado: true, ncm: null, status: se }]);
+      const pos = (await um<{ p: string | null }>(c, "SELECT public._obrig_posicoes($1::uuid, ARRAY[$2::uuid]) ->> $2::text AS p", [T, p.modelo])).p;
+      expect(pos, "com todas as colunas automáticas a derivação chega até e").toBe(se);
+      recusaEnvio(await botao(c, p, PAY(p)), p.modelo);
+      await ncmDo(c, p, NCM1);
       ok(await botao(c, p, PAY(p)));
     });
   });
