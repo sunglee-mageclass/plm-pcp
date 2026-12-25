@@ -342,14 +342,14 @@ async function retrato(c: Client, itens: Array<{ id: string; ant: string | null 
   });
   return lote;
 }
-async function restaurar(c: Client, lote: string): Promise<Res> {
+async function restaurar(c: Client, lote: string, role: "authenticated" | null = null): Promise<Res> {
   await entraComo(c, U_SUPER);
-  return chama(c, "SELECT public.kanban_restaurar($1::uuid) AS r", [lote], null);
+  return chama(c, "SELECT public.kanban_restaurar($1::uuid) AS r", [lote], role);
 }
-/** A prévia da restauração (o que o diálogo "Desligar" mostra ao administrador ANTES do gesto sem volta), chamada pelo administrador da Loja Teste. */
+/** A prévia da restauração (o que o diálogo "Desligar" mostra ao administrador ANTES do gesto sem volta), chamada pelo administrador da Loja Teste como o navegador a chama: papel `authenticated` (prévia DEFINER → helper sem EXECUTE para o navegador). */
 async function previa(c: Client, lote: string): Promise<any> {
   await entraComo(c, U_SUPER);
-  return (await um<{ p: any }>(c, "SELECT public.kanban_previa_restauracao($1::uuid) AS p", [lote])).p;
+  return ok(await chama(c, "SELECT public.kanban_previa_restauracao($1::uuid) AS p", [lote]))[0].p;
 }
 /** Coluna (status_desenvolvimento) de cada card, por id. */
 async function statusDe(c: Client, ids: string[]): Promise<Record<string, string | null>> {
@@ -502,7 +502,7 @@ describe.skipIf(!RODA)("obrig-envio-reprovado — kanban_restaurar capa cada car
       expect(p.chave_ligada, "a prévia foi chamada com a chave ligada").toBe(true);
       await cenaRestaurar(c, { ...loja, kanbanAuto: false });
       expect(await statusDe(c, todos), "desligar a chave na preparação não move card").toEqual(antes);
-      const rr = ok(await restaurar(c, lote))[0].r;
+      const rr = ok(await restaurar(c, lote, "authenticated"))[0].r; // como o navegador (papel authenticated: restaurar DEFINER → helper sem EXECUTE para o navegador)
       const depois = await statusDe(c, todos);
 
       const lista = new Map<string, any>((p.cards as any[]).map((cd) => [cd.modelo_id as string, cd]));
