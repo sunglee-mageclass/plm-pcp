@@ -6,7 +6,8 @@
 import { describe, it, expect } from "vitest";
 import { lerKanbanAutoConfig, type KanbanAutoConfig } from "@/lib/kanban-auto";
 import {
-  dropBloqueado, labelsCondicoes, notaMoverPara, proximaFalta, textoFaixaDrop, textoParaSairDaEtapa, textoPreenchaAntes, toastDoMover,
+  dropBloqueado, labelsCondicoes, notaMoverPara, proximaFalta, textoCardRestauracao, textoFaixaDrop, textoParaSairDaEtapa, textoPreenchaAntes, toastDoMover,
+  type RestauracaoCard,
 } from "@/lib/kanban-auto-ui";
 import { mensagemErro } from "@/lib/erro-mensagem";
 import { lerObrigConfig, type ObrigConfig } from "@/lib/obrigatorios/regra";
@@ -217,6 +218,38 @@ function arquivosSrc(dir: string): string[] {
   }
   return out;
 }
+describe("obrigatórios × tela do kanban — o diálogo da restauração (card capado pelo teto)", () => {
+  const cfg = fluxoAE();
+  const base: RestauracaoCard = { modelo_id: "m1", nome: "Vestido", ref: "R1", de: "e", para: "c", movido_manual_depois: false };
+  it("capado: 'fica em <coluna> — falta: <campos>' no lugar de 'de → para' (o `para` já vem capado do banco)", () => {
+    const c: RestauracaoCard = { ...base, capado: true, faltam: ["ncm_preenchido", "categoria_definida"] };
+    expect(textoCardRestauracao(c, cols(cfg), "a")).toBe("fica em c — falta: NCM, Categoria");
+  });
+  it("capado com 'movido à mão depois': o sufixo se mantém", () => {
+    const c: RestauracaoCard = { ...base, capado: true, faltam: ["ncm_preenchido"], movido_manual_depois: true };
+    expect(textoCardRestauracao(c, cols(cfg), "a")).toBe("fica em c — falta: NCM (movido à mão depois)");
+  });
+  it("capado sem a lista (null, [] ou ausente): diz que faltam campos, sem '— falta:' pendurado", () => {
+    for (const faltam of [null, [], undefined]) {
+      const t = textoCardRestauracao({ ...base, capado: true, faltam }, cols(cfg), "a");
+      expect(t, String(faltam)).toBe("fica em c — faltam campos obrigatórios");
+      expect(t).not.toMatch(/falta:\s*$/);
+    }
+  });
+  it("sem `capado` (payload das Etapas PL, de antes, ou capado:false): exatamente o 'de → para' de hoje", () => {
+    expect(textoCardRestauracao(base, cols(cfg), "a")).toBe("e → c");
+    expect(textoCardRestauracao({ ...base, capado: false, faltam: [] }, cols(cfg), "a")).toBe("e → c");
+    expect(textoCardRestauracao({ ...base, capado: false, faltam: ["ncm_preenchido"], movido_manual_depois: true }, cols(cfg), "a")).toBe("e → c (movido à mão depois)");
+    // `de`/`para` nulos caem na 1ª coluna, como o diálogo sempre fez
+    expect(textoCardRestauracao({ ...base, de: null, para: null }, cols(cfg), "a")).toBe("a → a");
+  });
+  it("o diálogo usa a função (nenhuma conta de coluna fica solta no JSX)", () => {
+    const dlg = readFileSync("src/components/admin/KanbanAutomaticoDialog.tsx", "utf-8");
+    expect(dlg).toMatch(/textoCardRestauracao\(c, cols, primeira\)/);
+    expect(dlg).not.toMatch(/labelDaColuna\(c\.de/);
+  });
+});
+
 describe("obrigatórios × tela do kanban — sem_chamador_sem_teto (anti-drift)", () => {
   it("o próprio teste ignora comentário e import e conta código de verdade", () => {
     expect(chamadasSemTeto("// destinoDrop(x)\n")).toEqual([]);

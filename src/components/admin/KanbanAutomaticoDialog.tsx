@@ -12,7 +12,7 @@ import { StatusBadge } from "@/components/shared/StatusBadge";
 import { mensagemErro } from "@/lib/erro-mensagem";
 import type { KanbanStatus } from "@/lib/kanban-status";
 import {
-  labelDaColuna, labelsCondicoes,
+  labelDaColuna, labelsCondicoes, textoCardRestauracao,
   type PreviaRecalculo, type PreviaRestauracao, type ResultadoDefinir, type ResultadoRestaurar,
 } from "@/lib/kanban-auto-ui";
 import { agruparMovimentos, avisosRestauracaoVisiveis, formatarDataHora, nCards, resumirFixados } from "@/lib/kanban-auto-config";
@@ -247,8 +247,7 @@ function RestaurarOpcao({ previa, cols, timezone, restaurar, onRestaurar }: {
               <li key={c.modelo_id}>
                 {c.nome ?? "Sem nome"} {c.ref && <span className="font-mono text-muted-foreground">{c.ref}</span>}
                 <span className="text-muted-foreground">
-                  {" "}— {labelDaColuna(c.de ?? primeira, cols)} → {labelDaColuna(c.para ?? primeira, cols)}
-                  {c.movido_manual_depois ? " (movido à mão depois)" : ""}
+                  {" "}— {textoCardRestauracao(c, cols, primeira)}
                 </span>
               </li>
             ))}

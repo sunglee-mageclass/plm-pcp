@@ -64,6 +64,9 @@ export type ResultadoDefinir = { ligado: boolean; mudou: boolean; lote_id: strin
 export type RestauracaoCard = {
   modelo_id: string; nome: string | null; ref: string | null;
   de: string | null; para: string | null; movido_manual_depois: boolean;
+  /** Deploy E (998700): `para` JÁ vem recortado no limite dos obrigatórios; `capado` = o card não volta à coluna do retrato, e `faltam` = as CHAVES dos campos vazios que o seguram.
+   *  Opcionais e tolerantes a `null`: o diálogo é o mesmo das Etapas PL, que não manda os dois. */
+  capado?: boolean; faltam?: string[] | null;
 };
 export type PreviaRestauracao = {
   lote_id: string | null; motivo?: string | null; criado_at?: string | null; restaurado_at?: string | null;
@@ -135,6 +138,21 @@ export function subtituloColuna(m: ModoColuna | null, reqsProprios: string[]): s
   const labels = labelsCondicoes(reqsProprios).join(", ");
   if (m === "entrada") return labels ? `Todo card novo cai aqui. Exigido daqui em diante: ${labels}` : "Todo card novo cai aqui.";
   return `Entra com: ${labels}`;
+}
+
+/**
+ * O texto da linha de cada card na lista do diálogo "Restaurar as colunas de antes de ligar" (sem o travessão que a antecede).
+ * Card capado pelo teto dos obrigatórios (Deploy E): "fica em <coluna> — falta: <campos>" — a prévia promete o que o restaurar faz, nunca a coluna de antes.
+ * Os rótulos são os de `rotulosDasFaltas` (os mesmos da faixa, do toast e da recusa do banco). Sem `capado` (Etapas PL; payload de antes): "<de> → <para>".
+ */
+export function textoCardRestauracao(c: RestauracaoCard, cols: KanbanStatus[], primeira: string | null | undefined): string {
+  const mao = c.movido_manual_depois ? " (movido à mão depois)" : "";
+  if (c.capado === true) {
+    const campos = rotulosDasFaltas(Array.isArray(c.faltam) ? c.faltam : []);
+    const falta = campos.length ? `falta: ${campos.join(", ")}` : "faltam campos obrigatórios";
+    return `fica em ${labelDaColuna(c.para ?? primeira, cols)} — ${falta}${mao}`;
+  }
+  return `${labelDaColuna(c.de ?? primeira, cols)} → ${labelDaColuna(c.para ?? primeira, cols)}${mao}`;
 }
 
 /** "Fora do fluxo" com o RÓTULO da coluna (R1 do G-plano). A `mensagemDrop` da F1 (travada) põe a key crua
