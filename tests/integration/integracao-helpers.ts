@@ -369,7 +369,12 @@ export async function cor(c: Client, nome: string, sigla: string): Promise<strin
   return (await um<{ id: string }>(c,
     `INSERT INTO public.cores (tenant_id, nome, sigla_sku) VALUES ($1, $2, $3) RETURNING id`, [T, nome, sigla])).id;
 }
-export async function apelido(c: Client, corId: string, nome: string, sigla: string, tonalidade: "claro" | "medio" | "escuro" = "medio"): Promise<string> {
+/**
+ * `sigla` NULL = o gatilho `fn_sigla_sku_auto_2chars` (20261231920000) gera o proximo codigo livre de 2 caracteres da loja:
+ * a regra viva recusa sigla > 2 (`codigo_sku_tam_max: cores_apelido`) e exige unicidade por loja, entao as fixtures de card
+ * nao montam a sigla a mao (antes `O${s.slice(-2)}` & cia, 3 caracteres).
+ */
+export async function apelido(c: Client, corId: string, nome: string, sigla: string | null, tonalidade: "claro" | "medio" | "escuro" = "medio"): Promise<string> {
   const temTon = (await um<{ ok: boolean }>(c,
     `SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='cores_apelido' AND column_name='tonalidade') AS ok`)).ok;
   if (temTon) {
@@ -442,7 +447,7 @@ async function modeloInternoSemFila(c: Client, o: ModeloOpts): Promise<Fixture> 
   const s = sufixo();
   const ref = `ITG${s}`;
   const corId = await cor(c, `Branco ${s}`, `B${s.slice(-2)}`);
-  const apelidoId = o.semApelido ? null : await apelido(c, corId, `Off-white ${s}`, `O${s.slice(-2)}`);
+  const apelidoId = o.semApelido ? null : await apelido(c, corId, `Off-white ${s}`, null);
   const id = (await um<{ id: string }>(c,
     `INSERT INTO public.modelos (tenant_id, nome, ref, origem) VALUES ($1, $2, $3, 'interno') RETURNING id`,
     [T, o.nome ?? `Blusa Brisa ${s}`, ref])).id;
@@ -463,7 +468,7 @@ export async function revenda(c: Client, o: ModeloOpts = {}): Promise<Fixture> {
   const ref = `RVD${s}`;
   const nome = o.nome ?? `Bolsa Areia ${s}`;
   const corId = await cor(c, `Bege ${s}`, `G${s.slice(-2)}`);
-  const apelidoId = o.semApelido ? null : await apelido(c, corId, `Areia ${s}`, `A${s.slice(-2)}`);
+  const apelidoId = o.semApelido ? null : await apelido(c, corId, `Areia ${s}`, null);
   const produtoId = (await um<{ id: string }>(c,
     `INSERT INTO public.produtos_acabados (tenant_id, nome, ref, valor_unitario, desconto_pct, qtd_total, markup_varejo)
      VALUES ($1, $2, $3, 40, 0, 5, 3) RETURNING id`, [T, nome, ref])).id;
@@ -483,7 +488,7 @@ export async function importado(c: Client, o: ModeloOpts = {}): Promise<Fixture>
   const ref = `IMP${s}`;
   const nome = o.nome ?? `Macacão Tramonto ${s}`;
   const corId = await cor(c, `Azul ${s}`, `Z${s.slice(-2)}`);
-  const apelidoId = o.semApelido ? null : await apelido(c, corId, `Cobalto ${s}`, `C${s.slice(-2)}`);
+  const apelidoId = o.semApelido ? null : await apelido(c, corId, `Cobalto ${s}`, null);
   const produtoId = (await um<{ id: string }>(c,
     `INSERT INTO public.produtos_importados (tenant_id, nome, ref, moeda_compra, valor_unitario_m1, cotacao_ref, cotacao_final, qtd_total, markup_varejo)
      VALUES ($1, $2, $3, 'USD', 10, 1, 5, 5, 3) RETURNING id`, [T, nome, ref])).id;
