@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { OBRIG_CAMPOS, OBRIG_NA_COMPRADO, OBRIG_ROTULO, OBRIG_UNIDADES, condicoesDaUnidade } from "@/lib/obrigatorios/catalogo";
 import {
-  colunasEfetivas, colunasOrfas, exigidosNaPosicao, fluxoDaOrigem, lerObrigConfig, veredito, type Fluxo, type ObrigConfig,
+  colunasEfetivas, colunasOrfas, exigidosNaPosicao, faltasDoEnvio, fluxoDaOrigem, lerObrigConfig, veredito, type Fluxo, type ObrigConfig,
 } from "@/lib/obrigatorios/regra";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -171,5 +171,19 @@ describe("obrigatórios — fluxoDaOrigem", () => {
     expect(fluxoDaOrigem("revenda")).toBe("comprado");
     expect(fluxoDaOrigem("importado")).toBe("comprado");
     for (const o of ["interno", null, undefined, "", "xyz"]) expect(fluxoDaOrigem(o as string | null | undefined)).toBe("proprio");
+  });
+});
+
+describe("obrigatórios — faltasDoEnvio (a conta do envio à Explosão/PCP, uma só para a tela e para o anti-drift)", () => {
+  const cfg = (exigeEnvio: boolean): ObrigConfig => ({ permitidos: [], colunas: { proprio: {}, comprado: {} }, exigeEnvio });
+  it("com o liga/desliga ligado: os exigidos que NÃO estão cumpridos (só `=== true` cumpre), na ordem recebida", () => {
+    expect(faltasDoEnvio(cfg(true), ["ncm_preenchido", "categoria_definida", "peso_preenchido"], { ncm_preenchido: true, peso_preenchido: false })).toEqual(["categoria_definida", "peso_preenchido"]);
+    expect(faltasDoEnvio(cfg(true), ["ncm_preenchido"], { ncm_preenchido: "true" as unknown as boolean })).toEqual(["ncm_preenchido"]);
+  });
+  it("com o liga/desliga DESLIGADO: nada falta (o envio não confere)", () => {
+    expect(faltasDoEnvio(cfg(false), ["ncm_preenchido"], {})).toEqual([]);
+  });
+  it("sem exigidos: nada falta", () => {
+    expect(faltasDoEnvio(cfg(true), [], {})).toEqual([]);
   });
 });

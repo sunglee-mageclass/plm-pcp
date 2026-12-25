@@ -30,10 +30,13 @@ describe("faltasDoErro", () => {
     expect(faltasDoErro({ code: "42501", message: "obrigatorios_faltando: a=ncm_preenchido" })).toBeNull();
     for (const lixo of [null, undefined, 7, {}, [], "", "qualquer coisa", new Error("não é este erro")]) expect(faltasDoErro(lixo)).toBeNull();
   });
-  it("aceita o erro sem código (Error com a mensagem) e o texto solto", () => {
-    expect(faltasDoErro(new Error(`obrigatorios_faltando_envio: ${A}=ncm_preenchido`))?.tipo).toBe("envio");
-    expect(faltasDoErro(`obrigatorios_faltando: ${A}=ncm_preenchido`)?.porCard[A]).toEqual(["ncm_preenchido"]);
+  it("só vale com o código P0001 (o mesmo critério do mensagemErro): Error sem código e texto solto NÃO viram faltas", () => {
+    // Task 9 (m1/m2 da Task 7): antes aceitava `code` vazio e o `mensagemErro` não — o aviso da tela e o toast discordavam.
+    expect(faltasDoErro(new Error(`obrigatorios_faltando_envio: ${A}=ncm_preenchido`))).toBeNull();
+    expect(faltasDoErro(`obrigatorios_faltando: ${A}=ncm_preenchido`)).toBeNull();
+    expect(faltasDoErro({ message: `obrigatorios_faltando: ${A}=ncm_preenchido` })).toBeNull();
     expect(faltasDoErro({ error: { code: "P0001", message: `obrigatorios_faltando_mover: ${A}=ano_definido` } })?.tipo).toBe("mover");
+    expect(faltasDoErro({ code: "P0001", message: `obrigatorios_faltando_envio: ${A}=ncm_preenchido` })?.tipo).toBe("envio");
   });
   it("item mal formado é ignorado; +N soma; id `__proto__` não vira protótipo", () => {
     const f = faltasDoErro(p0001(`obrigatorios_faltando: ;sem_igual;=x;${A}=;__proto__=ncm_preenchido;+2;+x`))!;

@@ -58,11 +58,12 @@ export function faltasDaMensagem(msg: string): FaltasObrigatorios | null {
 
 /**
  * O erro do banco → as faltas (`tipo`, os campos por card, e quantos cards a mais não foram listados). `null` para qualquer outro erro, inclusive outro `P0001`
- * (como `card_reprovado_pcp:`). Aceita o erro do PostgREST (`code` + `message`), o `Error` com a mensagem e o texto solto.
+ * (como `card_reprovado_pcp:`). Exige `code = P0001`: aceita o erro do PostgREST (`code` + `message`) e o `{ error: { code, message } }`; Error sem código e texto solto = null.
  */
 export function faltasDoErro(e: unknown): FaltasObrigatorios | null {
-  const code = codigoDe(e);
-  if (code !== "" && code !== "P0001") return null;
+  // Só `P0001` (o mesmo critério do ramo de `mensagemErro` em erro-mensagem.ts): um Error sem código ou um texto solto NÃO vira faltas estruturadas
+  // (o aviso da tela e o toast nunca discordam). Task 9, minors m1/m2 da Task 7.
+  if (codigoDe(e) !== "P0001") return null;
   return faltasDaMensagem(mensagemDe(e));
 }
 

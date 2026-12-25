@@ -15,7 +15,7 @@ import type { Client } from "pg";
 import { hasDb, withTx, um, semJwt, ehBancoLocal } from "./db";
 import { FLUXO, OBRIG_FILA, T, U_COMUM, U_SUPER, criarCard, entraComo, obrigViva, prepararLoja, rpc, type OpcoesLoja } from "./obrig-helpers";
 import { OBRIG_CAMPOS, OBRIG_NA_COMPRADO, OBRIG_UNIDADES } from "../../src/lib/obrigatorios/catalogo";
-import { exigidosNaPosicao, fluxoDaOrigem, lerObrigConfig, type ObrigConfig } from "../../src/lib/obrigatorios/regra";
+import { exigidosNaPosicao, faltasDoEnvio, fluxoDaOrigem, lerObrigConfig, type ObrigConfig } from "../../src/lib/obrigatorios/regra";
 import { destinoDropComObrig, moverDiretoPermitido, posicaoEnvioParaObrig, posicaoParaObrig, type ModeloObrig } from "../../src/lib/obrigatorios/saida-kanban";
 import { CONDICAO_BY_KEY } from "../../src/lib/kanban-condicoes";
 import { entradaParaDerivacao, lerKanbanAutoConfig, type KanbanAutoConfig } from "../../src/lib/kanban-auto";
@@ -53,14 +53,14 @@ async function cena(c: Client, loja: OpcoesLoja): Promise<void> {
     await c.query("UPDATE public.users SET tenant_id = $1 WHERE id = $2", [T, U_SUPER]);
   });
 }
-interface CardSpec { status: string | null; ncm?: string | null; ordem?: boolean; origem?: "interno" | "revenda" | "importado"; planejamentoReprovado?: boolean }
+interface CardSpec { status: string | null; ncm?: string | null; ordem?: boolean; origem?: "interno" | "revenda" | "importado"; planejamentoReprovado?: boolean; lancado?: boolean }
 /** Card "antigo" da Loja Teste (sem marcador de criação), fora da fila do kanban. */
 async function card(c: Client, s: CardSpec): Promise<string> {
   await c.query("SELECT set_config('app.kanban_sistema', 'teste', true)");
   try {
     return await criarCard(c, {
       autor: null, status: s.status, origem: s.origem, ordemEnviada: s.ordem,
-      campos: { ...(s.ncm ? { ncm: s.ncm } : {}), ...(s.planejamentoReprovado ? { status_planejamento: "reprovado" } : {}) },
+      campos: { ...(s.ncm ? { ncm: s.ncm } : {}), ...(s.planejamentoReprovado ? { status_planejamento: "reprovado" } : {}), ...(s.lancado ? { lancado: true } : {}) },
     });
   } finally {
     await c.query("SELECT set_config('app.kanban_sistema', '', true)");
@@ -169,6 +169,10 @@ const CASOS_POSICAO: CasoPosicao[] = [
     loja: lojaK(FLUXO5), card: { status: sc, ordem: false }, pos: null, gateIgual: null, posEnvio: sc, faltasEnvio: [OBR],
   },
   { nome: "chave do kanban desligada: a posição é a coluna gravada", loja: lojaK(FLUXO5, { kanbanAuto: false }), card: { status: sd }, pos: sd, gateIgual: true, faltasEnvio: [OBR] },
+  // Task 9 (minor m4 da Task 7): as 3 cenas que a tela de envio também precisa ver igual ao banco.
+  { nome: "lancado: card já lançado (fora do kanban) com NCM vazio: a posição e as faltas do envio = as do banco", loja: lojaK(FLUXO5), card: { status: sc, lancado: true }, pos: sc, gateIgual: null, faltasEnvio: [OBR] },
+  { nome: "loja sem a regra ligada (lista do nível 1 vazia): nada exigido, nada falta no envio", loja: { ...lojaK(FLUXO5), permitidos: [], colunas: {} }, card: { status: sc }, pos: se, gateIgual: true, faltasEnvio: [] },
+  { nome: "exige_envio desligado: a posição segue (NCM exigido em c, vazio), mas o ENVIO não confere", loja: { ...lojaK(FLUXO5), exigeEnvio: false }, card: { status: sc }, pos: sc, gateIgual: true, faltasEnvio: [] },
   {
     nome: "comprado: o teto vale pelo fluxo de comprados (NCM exigido em c só para PA)",
     loja: lojaK(FLUXO5, { ncm: null, colunasComprado: { [OBR]: sc } }), card: { status: sa, origem: "revenda" }, pos: sc, gateIgual: true, faltasEnvio: [OBR], extra: comRevendaRequisitos,
@@ -183,6 +187,7 @@ describe.skipIf(!RODA)("obrig-anti-drift — posicao_cliente_igual_banco", () =>
         if (caso.extra) await caso.extra(c);
         const id = await card(c, caso.card);
         const l = await ler(c, id);
+        if (caso.card.lancado) expect(l.modelo.lancado, "o card do caso está de fato lançado").toBe(true);
 
         // a posição de ANTES: o cliente = _obrig_posicoes (e = o literal que o dono do banco fixa)
         const pos = posicaoParaObrig(l.modelo, l.cfg, l.obrig, l.cond);
@@ -200,7 +205,7 @@ describe.skipIf(!RODA)("obrig-anti-drift — posicao_cliente_igual_banco", () =>
         const posEnvio = posicaoEnvioParaObrig(l.modelo, l.cfg, l.obrig, l.cond);
         expect(posEnvio, "a posição do envio").toBe(caso.posEnvio === undefined ? caso.pos : caso.posEnvio);
         const exigidos = exigidosNaPosicao(l.obrig, fluxoDaOrigem(l.modelo.origem), l.fluxoCard, posEnvio);
-        const faltasCliente = l.obrig.exigeEnvio ? exigidos.filter((k) => l.cond[k] !== true) : [];
+        const faltasCliente = faltasDoEnvio(l.obrig, exigidos, l.cond);
         const faltasBanco = await faltasEnvioDb(c, id);
         expect(faltasCliente, "as faltas do envio: o cliente = _obrig_faltas_envio").toEqual(faltasBanco);
         if (caso.faltasEnvio) expect(faltasBanco, "e o literal do caso").toEqual(caso.faltasEnvio);

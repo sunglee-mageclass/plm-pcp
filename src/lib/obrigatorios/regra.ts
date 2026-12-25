@@ -147,3 +147,13 @@ export function veredito(exigidos: string[], depois: Record<string, boolean>, un
   }
   return vazios;
 }
+
+/**
+ * As faltas do ENVIO à Explosão/PCP (≡ `_obrig_faltas_envio`): os exigidos da posição do ENVIO (`posicaoEnvioParaObrig`) que o card ainda NÃO cumpre (só `=== true` cumpre), na ordem recebida.
+ * `[]` com o liga/desliga "Exigir também ao enviar" desligado. Fonte única: a tela (aviso do Enviar/Reenviar e "Para enviar, falta") e o anti-drift contra o banco usam esta conta.
+ */
+export function faltasDoEnvio(cfg: ObrigConfig, exigidos: string[], cond: Record<string, boolean>): string[] {
+  if (!cfg.exigeEnvio) return [];
+  const c: Record<string, unknown> = ehObjeto(cond) ? cond : {};
+  return (exigidos ?? []).filter((k) => !(temPropria(c, k) && c[k] === true));
+}
