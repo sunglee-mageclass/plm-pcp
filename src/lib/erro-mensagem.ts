@@ -368,9 +368,13 @@ function mensagemContasCertas(code: string, msg: string): string | null {
 
 // Leves L3 (kanban #18, R14 msg reprovado): recusas P0001 em ASCII com prefixo (padrão das mensagens novas) → texto PT.
 //   `reprovado_explosao:`      — _enviar_modelo_para_cad_core: card em Reprovado (chave do kanban ligada, P-190 A).
+//   `card_reprovado_pcp:`      — salvar_explosao / baixar_estoque_tecido_corte: card em Reprovado no Enviar/Reenviar para PCP (Deploy E, Task 6C).
 //   `ref_formato_sem_numero:`  — salvar_config_loja: Formato da REF com partes e sem a parte "Número sequencial".
 //   `ref_sigla_com_digito: X`  — salvar_config_loja: sigla de grupo/categoria/subcategoria com número.
 export const TEXTO_REPROVADO_EXPLOSAO = "Card reprovado não vai à Explosão.";
+// Deploy E, Task 6C: `salvar_explosao`/`baixar_estoque_tecido_corte` recusam o Enviar/Reenviar para PCP de card em Reprovado (Desenvolvimento OU Planejamento).
+//   `card_reprovado_pcp: <card>` — o texto começa com o que o dono pediu ("Card está em Reprovado"); o id do card não vai para a tela.
+export const TEXTO_REPROVADO_PCP = "Card está em Reprovado. Tire o card de Reprovado antes de enviar ao PCP.";
 // Leves L3 fix round 1 (M2): `salvar_config_loja` recusa a etapa da REF junto com o Kanban (a tela pré-checa: ref-revelar.ts).
 export const PREFIXO_REF_ETAPA_COM_KANBAN = "ref_etapa_com_kanban:";
 export const TEXTO_REF_ETAPA_COM_KANBAN =
@@ -378,6 +382,7 @@ export const TEXTO_REF_ETAPA_COM_KANBAN =
 export function mensagemLevesL3(code: string, msg: string): string | null {
   if (code !== "P0001") return null;
   if (msg.startsWith("reprovado_explosao:")) return TEXTO_REPROVADO_EXPLOSAO;
+  if (msg.startsWith("card_reprovado_pcp:")) return TEXTO_REPROVADO_PCP; // Task 6C
   if (msg.startsWith("ref_formato_sem_numero:")) return TEXTO_REF_FORMATO_SEM_NUMERO;
   if (msg.startsWith(PREFIXO_REF_ETAPA_COM_KANBAN)) return TEXTO_REF_ETAPA_COM_KANBAN; // fix round 1 (M2)
   if (msg.startsWith("ref_sigla_com_digito:")) return textoRefSiglaComDigito(msg.slice("ref_sigla_com_digito:".length).trim());
