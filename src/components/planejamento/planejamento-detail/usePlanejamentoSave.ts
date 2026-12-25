@@ -394,9 +394,9 @@ export function usePlanejamentoSave({
       // no resultado da mutation e usados no onSuccess. `travaCapturada`/`payloadKeysCapturadas` (R-4a) são o
       // SET de trava e as chaves do payload NO INSTANTE deste save — nunca um lock mais novo lido depois.
       let resolucaoTrava: ResolucaoTrava = { paraBaseDoMerge: {}, avisos: [] };
-      // Fix round 1 (M-1) — populado pelo n1 (mais abaixo) só quando a RPC de preço fixo do IMPORTADO roda com
-      // sucesso: os valores REAIS que `modelos.preco_venda`/`preco_atacado` ficaram após o recompute do servidor
-      // (pode divergir do enviado — ver comentário em n1). `onSuccess` usa isto como base/baseline REAL desses
+      // Fix round 1 (M-1) — populado (mais abaixo) quando o preço fixo do IMPORTADO foi gravado — junto do núcleo (a releitura `lerPrecosPosRpc`) ou pelo passo separado (card novo / caminho de volta, `gravarPrecoSeparado`):
+      // os valores REAIS que `modelos.preco_venda`/`preco_atacado` ficaram após o recompute do servidor
+      // (pode divergir do enviado — ver `lerPrecosPosRpc`). `onSuccess` usa isto como base/baseline REAL desses
       // 2 campos em vez do `savedDraft` (que só ecoa o que foi TENTADO gravar).
       let precosServidorPosRpc: { preco_venda: number | null; preco_atacado: number | null } | null = null;
       // Fix round 1 (I1) — zera a captura anterior LOGO NO INÍCIO de todo ciclo (1ª tentativa OU retry, que
@@ -633,6 +633,9 @@ export function usePlanejamentoSave({
       let savedId: string | null = isEdit ? modeloId : null;
       // O preço do comprado deste Salvar (montado no ramo do card existente, mais abaixo; vazio no card novo, que grava o preço pelo passo separado depois da criação).
       let montagemPreco: MontagemPreco = SEM_PRECO;
+      // CAMINHO DE VOLTA (Task 9B-fix): o banco recusou a função do preço porque o card ainda não tem o cadastro do produto comprado (`card_sem_produto_comprado`, as 2 formas) — o núcleo salvou SEM o `_preco` e o preço
+      // grava DEPOIS da auto-criação do produto, pelo passo separado (`gravarPrecoSeparado`), como antes da 9B. Vale também no card existente.
+      let precoPeloCaminhoAntigo = false;
       // Card NOVO: falhas dos passos pós-INSERT (tecidos/insumos/grade/M.O.), juntadas e lançadas UMA vez no fim (M1/M2).
       const falhasCriacao: FalhaPosCriacao[] = [];
       // #Erro marcado nas etapas seguintes: vem do retorno da RPC do núcleo (`revisao_marcada`); card novo nunca marca.
@@ -690,8 +693,8 @@ export function usePlanejamentoSave({
         // nada: o que falhar desfaz o resto, não há mais card "meio salvo"). Cada bloco só vai se for gravar (dirty/aplicável); senão
         // NULL e o servidor não mexe. A trava otimista é UMA só, a do card (`_rev_base` = `revCongelado`, congelado no MESMO ponto
         // síncrono que o rascunho `d` — fix C1): quem salvou no meio dá P0409 `conflito_versao: card` e o retry (onError) re-monta TUDO
-        // do zero e chama a RPC de novo. Os passos de FORA (Peça Teste, auto-criação PA/PI, preço fixo do importado, SKU no onSuccess,
-        // uploads) continuam DEPOIS, best-effort — uma falha neles não desfaz o núcleo já salvo.
+        // do zero e chama a RPC de novo. Os passos de FORA (Peça Teste, auto-criação PA/PI, SKU no onSuccess, uploads) continuam DEPOIS, best-effort — uma falha neles não desfaz o núcleo já salvo. O PREÇO do card
+        // comprado NÃO é um deles: vai DENTRO do núcleo (`salvar_card_comprado_com_preco`, ver `montagemPreco` abaixo); só o caminho de volta (o banco recusou por falta do cadastro do produto) o grava depois, pelo passo separado.
         // `revCongelado` null = nada para conferir: o servidor trataria `_rev_base` NULL como "sem trava" (bypass de manutenção). O
         // UPDATE antigo (`.eq("rev", null)`) nunca casava linha; aqui vira o mesmo P0409 sintético (o retry relê o card e recomeça).
         if (revCongelado === null) {
@@ -722,6 +725,8 @@ export function usePlanejamentoSave({
           ? montarPrecoComprado({ savedId: modeloId, d, piOn, podeEditarPreco, podeEditarAtacadoImportado, travaIntegracao, travaFechamento, precoBase: precoBaseCongelado, revendaCongelada })
           : SEM_PRECO;
         let headerNucleo: Record<string, unknown> = payload;
+        // O cabeçalho do CAMINHO DE VOLTA (sem o `_preco`): decidido contando o preço como NÃO cumprido, igual a antes da 9B — com Preço exigido ainda vazio o núcleo recebe só o que mudou, e um Salvar só de preço não vira "outra mudança".
+        let headerNucleoSemPreco: Record<string, unknown> = payload;
         const exigidosObrig = exigidosDoCard(obrigRef?.current);
         if (exigidosObrig && exigidosObrig.length > 0 && baseCongelada) {
           const condSalva = obrigRef?.current?.cond ?? {};
@@ -735,11 +740,16 @@ export function usePlanejamentoSave({
               ? { grava: gradeRevendaParaRpc !== null || bom.gradeExterna !== null, total: buildLinhasGradeRevenda().reduce((t, g) => t + (Number(g.grade_total) || 0), 0) }
               : null,
             comprado,
-            precoNoSalvar: montagemPreco.preco ? montagemPreco.canais : null,
+            precoNoSalvar: precoNoSalvarDe(montagemPreco),
           });
           const faltam = preverSalvar(entrada);
           if (faltam.length > 0) throw new FaltamObrigatoriosError(faltam);
           if (faltamNoRascunho(entrada).length > 0) headerNucleo = headerSoMudancas(payload, baseCongelada as unknown as Record<string, unknown>);
+          // Caminho de volta: a MESMA entrada sem o preço (não vai no `_preco`, então não conta como cumprido). Não refaz a prévia (nada é lançado aqui): só escolhe o cabeçalho; quem recusa, se for o caso, é o banco.
+          if (montagemPreco.preco) {
+            const { precoNoSalvar: _semPreco, ...entradaSemPreco } = entrada;
+            if (faltamNoRascunho(entradaSemPreco).length > 0) headerNucleoSemPreco = headerSoMudancas(payload, baseCongelada as unknown as Record<string, unknown>);
+          }
         }
         let retornoNucleo: Awaited<ReturnType<typeof salvarCardPlanejamento>>;
         try {
@@ -752,9 +762,25 @@ export function usePlanejamentoSave({
             preco: montagemPreco.preco,
           });
         } catch (eNucleo) {
-          // Falha do núcleo = NADA foi gravado (transação atômica). O `onError` mostra uma mensagem só; P0409 segue pro merge/retry.
-          if (eNucleo && typeof eNucleo === "object") (eNucleo as any).etapaFalha = "nucleo";
-          throw eNucleo;
+          if (montagemPreco.preco && ehRecusaCardSemProdutoComprado(eNucleo)) {
+            // CAMINHO DE VOLTA — o banco recusou ANTES de gravar qualquer coisa (a função do preço confere o produto antes do passo que grava; a chamada é uma transação só): refazer não duplica nada. O núcleo salva SEM o
+            // `_preco` (mesmo `revCongelado`) e o preço grava no fim, depois da auto-criação do produto (`gravarPrecoSeparado`). Outra recusa qualquer (preço inválido/fechado, faltas, P0409) NÃO entra aqui.
+            precoPeloCaminhoAntigo = true;
+            try {
+              retornoNucleo = await salvarCardPlanejamento({
+                modeloId, header: headerNucleoSemPreco, revBase: revCongelado, bom, gradeRevenda: gradeRevendaParaRpc, mo: moParaRpc,
+                colaboradores: podeEditarDev ? d.colaboradores : null,
+                preco: null,
+              });
+            } catch (eVolta) {
+              if (eVolta && typeof eVolta === "object") (eVolta as any).etapaFalha = "nucleo";
+              throw eVolta;
+            }
+          } else {
+            // Falha do núcleo = NADA foi gravado (transação atômica). O `onError` mostra uma mensagem só; P0409 segue pro merge/retry.
+            if (eNucleo && typeof eNucleo === "object") (eNucleo as any).etapaFalha = "nucleo";
+            throw eNucleo;
+          }
         }
         etapasMarcadas = Object.keys(retornoNucleo.revisao_marcada);
         // E1 (delta da sobra): o núcleo gravou — as confirmações foram usadas (o servidor guardou quem/quando); a próxima edição pergunta de novo.
@@ -974,9 +1000,10 @@ export function usePlanejamentoSave({
         }
       }
       // PREÇO do card COMPRADO. Card EXISTENTE: o preço JÁ foi gravado junto do núcleo (`salvar_card_comprado_com_preco`, acima — Task 9B); aqui só se RELÊ o preço que o servidor deixou no importado
-      // (o recompute pode devolver outro valor que o enviado; `precosServidorPosRpc` rebaseia o rascunho no `onSuccess`). Card NOVO (`!isEdit`): o INSERT não passa pelo núcleo, então o preço grava DEPOIS da criação
-      // (e da auto-criação do Produto), pelo passo separado das RPCs de hoje; erro lança (o card já nasceu; o `onError` nomeia o passo pelo `etapaFalha`).
-      if (isEdit) {
+      // (o recompute pode devolver outro valor que o enviado; `precosServidorPosRpc` rebaseia o rascunho no `onSuccess`). Card NOVO (`!isEdit`) OU caminho de volta (`precoPeloCaminhoAntigo`: o banco recusou a função do preço
+      // por falta do cadastro do produto e o núcleo salvou sem o `_preco`): o preço grava DEPOIS (da criação do card e da auto-criação do Produto, que acabaram de rodar), pelo passo separado das RPCs de hoje; erro lança
+      // (o card já foi salvo; o `onError` nomeia o passo pelo `etapaFalha`).
+      if (isEdit && !precoPeloCaminhoAntigo) {
         if (savedId && d.origem === "importado" && montagemPreco.preco) precosServidorPosRpc = await lerPrecosPosRpc(savedId);
       } else {
         const passoPreco = await gravarPrecoSeparado({
@@ -1611,17 +1638,33 @@ export type MontagemPreco = {
 };
 const SEM_PRECO: MontagemPreco = { preco: null, canais: { venda: false, atacado: false } };
 
+/** Os canais de preço que o Salvar manda no `_preco` (`null` = nada de preço a gravar): a conta que a PRÉVIA do Salvar e o AVISO ao vivo do card usam, para os dois nunca discordarem (Task 9B-3). */
+export function precoNoSalvarDe(m: MontagemPreco): { venda: boolean; atacado: boolean } | null {
+  return m.preco ? m.canais : null;
+}
+
+/**
+ * Esta recusa é a do banco por FALTA DO CADASTRO do produto comprado? Casa pelo PREFIXO `card_sem_produto_comprado` — as DUAS formas que a função do preço devolve ("o card nao tem produto comprado ligado" e "o card nao e de
+ * produto comprado", esta na troca de origem interno → importado/revenda no mesmo Salvar) — nunca pelo texto inteiro. Qualquer outra recusa (preco_invalido, preco_fechado, faltas, P0409…) é `false`.
+ */
+export function ehRecusaCardSemProdutoComprado(e: unknown): boolean {
+  const msg = e && typeof e === "object" ? (e as { message?: unknown }).message : null;
+  return typeof msg === "string" && msg.startsWith("card_sem_produto_comprado");
+}
+
 /**
  * O MONTADOR do `_preco` do card comprado (Deploy E, Task 9B) — PURO e SÍNCRONO (nenhum `await`: roda no mesmo ponto do `mutationFn` que congelou `d`/`revCongelado`, antes da prévia dos obrigatórios e da chamada).
  * É a decisão que antes ficava dentro do passo de preço pós-núcleo, sem mudar uma linha da regra: só o que MUDOU vs a base congelada, o canal NÃO fechado nem travado pela Integração, com a permissão de preço
  * (varejo e atacado, cada canal pela SUA chave). Devolve o objeto que `salvar_card_comprado_com_preco` recebe: com `tocar_*: true` o valor vai SEMPRE junto (`null` explícito ao esvaziar; chave ausente do valor
- * esvaziaria o preço no banco). Importado: só preço fixo (markup do importado só pela tela do Produto Importado). Revenda: markups (os dois canais, como o gravador de hoje) e preço fixo no mesmo objeto.
+ * esvaziaria o preço no banco). Importado: só preço fixo (markup do importado só pela tela do Produto Importado). Revenda: preço fixo e markups no mesmo objeto; o markup vai SÓ do canal que MUDOU (9B-4: o canal sem mudança fica sem chave
+ * e o banco o completa com o valor atual da linha — mandar o do canal intocado, vindo de uma base velha, derrubaria o Salvar com `preco_fechado` num canal fechado que ninguém mexeu). `opts.completarMarkups` devolve os DOIS markups, como o gravador
+ * solto de hoje exige (`salvar_markups_produto_acabado` recebe os dois): é o que `gravarPrecoSeparado` usa.
  *
  * Fix round 1 (M-2) — a base é `precoBaseCongelado` (lida no MESMO ponto síncrono que `d`/`revCongelado`), não a que o merge do colab avançou depois: comparar contra uma base mais nova reenviaria como "fixo" um
  * valor que não mudou, sobrescrevendo edição alheia. Fix round 1 (I-1) — `travaVarejo` = a coluna "preco_venda" travada pela Integração OU pelo fechamento do preço varejo neste Salvar: o canal nunca é tocado
  * (o gatilho `fn_integracao_trava_espelho` recusaria com 42501). Fix round 1 (I-2) — sem `piOn` o preço do importado fica só-leitura na tela; o gate segue explícito por clareza/defesa.
  */
-export function montarPrecoComprado(i: EntradaPrecoComprado): MontagemPreco {
+export function montarPrecoComprado(i: EntradaPrecoComprado, opts?: { completarMarkups?: boolean }): MontagemPreco {
   const { d, piOn, podeEditarPreco, podeEditarAtacadoImportado, travaIntegracao, travaFechamento, revendaCongelada } = i;
   const precoBaseCongelado = i.precoBase;
   // IMPORTADO — o preço digitado grava como preço FIXO (espelho do da revenda; "última edição manda"), nunca pelo UPDATE (o recálculo do servidor o sobrescreveria). Cada canal conta SÓ com a SUA chave:
@@ -1654,20 +1697,33 @@ export function montarPrecoComprado(i: EntradaPrecoComprado): MontagemPreco {
     if (!pay.markups && !pay.fixos) return SEM_PRECO;
     const rasc = revendaCongelada.rascunho;
     const base = revendaCongelada.base;
+    // as MESMAS expressões do helper (`atacadoMudou`/`varejoMudou`): decidem as chaves de markup e os canais que a prévia conta
+    const mkAtacadoMudou = rasc.markupAtacado !== base.markup_atacado;
+    const mkVarejoMudou = !travaVarejoRev && rasc.markupVarejo !== base.markup_varejo;
     return {
       preco: {
-        ...(pay.markups ? { markup_atacado: pay.markups.markup_atacado, markup_varejo: pay.markups.markup_varejo } : {}),
+        ...(pay.markups ? markupsDoPreco(pay.markups, { atacado: mkAtacadoMudou, varejo: mkVarejoMudou }, !!opts?.completarMarkups) : {}),
         ...(pay.fixos?.tocarAtacado ? { tocar_atacado: true, preco_atacado_fixo: pay.fixos.precoAtacado } : {}),
         ...(pay.fixos?.tocarVarejo ? { tocar_varejo: true, preco_varejo_fixo: pay.fixos.precoVarejo } : {}),
       },
-      // o canal conta quando o fixo OU o markup DELE mudou (o markup do outro canal vai junto, igual, e não toca este)
+      // o canal conta quando o fixo OU o markup DELE mudou
       canais: {
-        venda: !!pay.fixos?.tocarVarejo || (!travaVarejoRev && rasc.markupVarejo !== base.markup_varejo),
-        atacado: !!pay.fixos?.tocarAtacado || rasc.markupAtacado !== base.markup_atacado,
+        venda: !!pay.fixos?.tocarVarejo || mkVarejoMudou,
+        atacado: !!pay.fixos?.tocarAtacado || mkAtacadoMudou,
       },
     };
   }
   return SEM_PRECO;
+}
+
+/** As chaves de markup do `_preco` da revenda (9B-4): só a do canal que mudou; `completo` (o passo separado, cuja RPC solta recebe os dois) leva as duas. */
+function markupsDoPreco(
+  m: { markup_atacado: number | null; markup_varejo: number | null },
+  mudou: { atacado: boolean; varejo: boolean },
+  completo: boolean,
+): { markup_atacado?: number | null; markup_varejo?: number | null } {
+  if (completo) return { markup_atacado: m.markup_atacado, markup_varejo: m.markup_varejo };
+  return { ...(mudou.atacado ? { markup_atacado: m.markup_atacado } : {}), ...(mudou.varejo ? { markup_varejo: m.markup_varejo } : {}) };
 }
 
 /**
@@ -1688,13 +1744,15 @@ async function lerPrecosPosRpc(savedId: string): Promise<{ preco_venda: number |
 }
 
 /**
- * O passo SEPARADO do preço do card comprado (as 3 RPCs de hoje, DEPOIS do que já gravou) — fica SÓ para o card NOVO (`!isEdit`): ali o INSERT do card não passa pelo núcleo, então não há `salvar_card_comprado_com_preco`
- * a chamar, e o card nasce com o marcador de criação que isenta os obrigatórios. O card EXISTENTE grava o preço pela função nova, junto do núcleo (o argumento `preco` de `salvarCardPlanejamento`), e NÃO chama isto.
- * Usa a MESMA decisão de `montarPrecoComprado`. Erro lança com `etapaFalha` ("preco" ou "preco-leitura"): o resto do card já comitou, o `onError` nomeia o passo.
+ * O passo SEPARADO do preço do card comprado (as 3 RPCs de hoje, DEPOIS do que já gravou). Roda em 2 casos: (1) card NOVO (`!isEdit`): o INSERT do card não passa pelo núcleo, então não há `salvar_card_comprado_com_preco`
+ * a chamar, e o card nasce com o marcador de criação que isenta os obrigatórios; (2) CAMINHO DE VOLTA do card EXISTENTE (Task 9B-fix): o banco recusou a função do preço por falta do cadastro do produto (`card_sem_produto_comprado`),
+ * o núcleo salvou sem o `_preco` e o preço grava aqui, depois da auto-criação do produto. Fora desses 2 casos o card existente grava o preço pela função nova, junto do núcleo, e NÃO chama isto.
+ * Usa a MESMA decisão de `montarPrecoComprado` (com os dois markups da revenda, que a RPC solta exige). Erro lança com `etapaFalha` ("preco" ou "preco-leitura"): o resto do card já comitou, o `onError` nomeia o passo.
  */
-async function gravarPrecoSeparado(i: EntradaPrecoComprado): Promise<{ precosServidorPosRpc: { preco_venda: number | null; preco_atacado: number | null } | null }> {
+export async function gravarPrecoSeparado(i: EntradaPrecoComprado): Promise<{ precosServidorPosRpc: { preco_venda: number | null; preco_atacado: number | null } | null }> {
   const { savedId, d } = i;
-  const { preco } = montarPrecoComprado(i);
+  // `completarMarkups`: a RPC solta de markups recebe os DOIS canais (o canal sem mudança vai com o último valor enviado, não `null`)
+  const { preco } = montarPrecoComprado(i, { completarMarkups: true });
   if (!savedId || !preco) return { precosServidorPosRpc: null };
   if (d.origem === "importado") {
     try {

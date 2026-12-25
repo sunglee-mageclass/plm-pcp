@@ -23,7 +23,10 @@ describe("Salvar por card da revenda — fiação", () => {
     expect(iBloco).toBeGreaterThan(iN1);
     expect(iN1).toBeGreaterThan(iMontador);
     expect(hook).toMatch(/payloadRevendaParaSalvar\(/);
-    expect(hook).toMatch(/pay\.markups \? \{ markup_atacado: pay\.markups\.markup_atacado, markup_varejo: pay\.markups\.markup_varejo \}/);
+    // 9B-4: o markup vai SÓ do canal que mudou (as mesmas expressões do helper); o passo separado pede os dois (`completarMarkups`)
+    expect(hook).toMatch(/pay\.markups \? markupsDoPreco\(pay\.markups, \{ atacado: mkAtacadoMudou, varejo: mkVarejoMudou \}, !!opts\?\.completarMarkups\)/);
+    expect(hook).toMatch(/const mkVarejoMudou = !travaVarejoRev && rasc\.markupVarejo !== base\.markup_varejo;/);
+    expect(hook).toMatch(/montarPrecoComprado\(i, \{ completarMarkups: true \}\)/);
     expect(hook).toMatch(/pay\.fixos\?\.tocarAtacado \? \{ tocar_atacado: true, preco_atacado_fixo: pay\.fixos\.precoAtacado \}/);
     expect(hook).toMatch(/pay\.fixos\?\.tocarVarejo \? \{ tocar_varejo: true, preco_varejo_fixo: pay\.fixos\.precoVarejo \}/);
     expect(hook).toMatch(/travaIntegracao\??\.has\("preco_venda"\)/);
@@ -31,14 +34,15 @@ describe("Salvar por card da revenda — fiação", () => {
     expect(hook).not.toMatch(/d\.origem === "revenda" && revendaCongelada && podeEditarPreco/);
   });
 
-  it("o Salvar do card EXISTENTE manda o `_preco` NA MESMA chamada do núcleo (`preco: montagemPreco.preco`) e não chama mais as RPCs soltas; o passo separado ficou só no card NOVO", () => {
+  it("o Salvar do card EXISTENTE manda o `_preco` NA MESMA chamada do núcleo (`preco: montagemPreco.preco`) e não chama mais as RPCs soltas; o passo separado ficou só no card NOVO e no caminho de volta", () => {
     expect(hook).toMatch(/preco: montagemPreco\.preco,/);
     // as 2 RPCs soltas da revenda só aparecem dentro de `gravarPrecoSeparado` (card novo)
     const iSeparado = hook.indexOf("async function gravarPrecoSeparado(");
     expect(iSeparado).toBeGreaterThan(0);
     expect(hook.indexOf('rpc("salvar_markups_produto_acabado"')).toBeGreaterThan(iSeparado);
     expect(hook.indexOf('rpc("salvar_precos_fixo_produto_acabado"')).toBeGreaterThan(iSeparado);
-    expect(hook).toMatch(/if \(isEdit\) \{\s*if \(savedId && d\.origem === "importado" && montagemPreco\.preco\) precosServidorPosRpc = await lerPrecosPosRpc\(savedId\);\s*\} else \{\s*const passoPreco = await gravarPrecoSeparado\(/);
+    // o passo separado roda no card NOVO e no CAMINHO DE VOLTA (o banco recusou por falta do cadastro do produto — Task 9B-fix)
+    expect(hook).toMatch(/if \(isEdit && !precoPeloCaminhoAntigo\) \{\s*if \(savedId && d\.origem === "importado" && montagemPreco\.preco\) precosServidorPosRpc = await lerPrecosPosRpc\(savedId\);\s*\} else \{\s*const passoPreco = await gravarPrecoSeparado\(/);
   });
 
   it("o onSuccess do Salvar invalida os 4 caches que as mutations onBlur invalidavam", () => {

@@ -112,7 +112,7 @@ import { useVooDoCorvo } from "@/components/planejamento/planejamento-detail/cor
 import { CorvoMascote } from "@/components/planejamento/planejamento-detail/corvo/CorvoMascote";
 import { CorvoJanela } from "@/components/planejamento/planejamento-detail/corvo/CorvoJanela";
 import { useStoreTimezone } from "@/hooks/useStoreTimezone";
-import { estaFechado, fechamentoDaLinha, qtdPrecosFechados, type AcaoFechamento } from "@/lib/fechamento";
+import { colunasTravadasPorFechamento, estaFechado, fechamentoDaLinha, qtdPrecosFechados, type AcaoFechamento } from "@/lib/fechamento";
 import { rotuloConflitoPlan, invalidarAposAprovarMO, montarHeaderDoSalvar } from "@/components/planejamento/planejamento-detail/helpers";
 import { AvisoObrigatorios } from "@/components/shared/AvisoObrigatorios";
 import { useObrigConfig } from "@/hooks/useObrigConfig";
@@ -130,7 +130,7 @@ import { useGradeComprado } from "@/components/planejamento/planejamento-detail/
 import { FotoPorCorSecao } from "@/components/planejamento/planejamento-detail/FotoPorCorSecao";
 import { ShootingPorCorSecao } from "@/components/planejamento/planejamento-detail/ShootingPorCorSecao";
 import { PrecoRevendaBloco, ProdutoAcabadoSecao, GradeRevendaSecao, ProdutoImportadoSecao } from "@/components/planejamento/planejamento-detail/RevendaSetores";
-import { usePlanejamentoSave } from "@/components/planejamento/planejamento-detail/usePlanejamentoSave";
+import { montarPrecoComprado, precoNoSalvarDe, usePlanejamentoSave } from "@/components/planejamento/planejamento-detail/usePlanejamentoSave";
 import { ConfirmarSobraDialog } from "@/components/shared/ConfirmarSobraDialog";
 import { payloadRevendaParaSalvar, filtrarRevendaPorPermissao, type MarkupEnviado, type RevendaBase, type RevendaRascunho } from "@/lib/revenda-salvar";
 import { PERM_PECA_TESTE, salvarComConfirmacaoEstorno, usePecaTeste } from "@/components/planejamento/planejamento-detail/usePecaTeste";
@@ -1279,6 +1279,17 @@ function PlanejamentoDetailConteudo({
   // campos listados aqui (`obrigCfg`, `kanbanCard`); a base do rascunho e a referência do BOM vêm de refs, então entram pelo VALOR lido neste render (`baseDraft`, `bomBaseObrig`).
   const baseDraft = baseRef.current?.draft;
   const bomBaseObrig = ficha.save.bomBaseline?.() ?? null;
+  // O PREÇO do card comprado conta no aviso ao vivo do mesmo jeito que na prévia do Salvar (Task 9B-3): quem digitou o preço e ele vai no `_preco` do Salvar não fica com o aviso "falta Preço" aceso enquanto o Salvar passa. É a MESMA
+  // decisão (`montarPrecoComprado`) e a MESMA tradução (`precoNoSalvarDe`) que o Salvar usa, com o rascunho de agora; entra no `useMemo` abaixo só como 2 booleanos (o objeto do ref muda a cada render). O mesmo valor serve a lista do
+  // envio: o Enviar salva antes, e o preço digitado já vai nesse Salvar.
+  const precoAoVivo = isEdit && ehOrigemComprada(draft.origem)
+    ? precoNoSalvarDe(montarPrecoComprado({
+      savedId: modeloId, d: draft, piOn, podeEditarPreco, podeEditarAtacadoImportado: !!editaAtacado && podeEditarPlanejamento, travaIntegracao,
+      travaFechamento: colunasTravadasPorFechamento(fechamento), precoBase: { venda: baseDraft?.preco_venda, atacado: baseDraft?.preco_atacado }, revendaCongelada: revendaSaveRef.current,
+    }))
+    : null;
+  const precoVendaAoVivo = !!precoAoVivo?.venda;
+  const precoAtacadoAoVivo = !!precoAoVivo?.atacado;
   const { faltamAoVivo, obrigFaltandoEnvio, decididasAoVivo } = useMemo(() => {
     let entradaObrigCache: EntradaPrevisao | null | undefined;
     const montarEntradaObrig = (exigidos: string[], condSalva: Record<string, boolean>): EntradaPrevisao | null => {
@@ -1298,6 +1309,7 @@ function PlanejamentoDetailConteudo({
             mo: { enviadas: moLinhas, grava: moGravaNoSalvar({ custoFechado, podeEditarMO, veCustos, enviadas: moLinhas, base: moLinhasBase }) },
             gradeComprado: comprado ? { grava: gradeRevendaDirty, total: buildLinhasGradeRevenda().reduce((t, g) => t + (Number(g.grade_total) || 0), 0) } : null,
             comprado,
+            precoNoSalvar: precoVendaAoVivo || precoAtacadoAoVivo ? { venda: precoVendaAoVivo, atacado: precoAtacadoAoVivo } : null,
           });
         }
       }
@@ -1319,7 +1331,7 @@ function PlanejamentoDetailConteudo({
     isEdit, modeloId, obrigCfg.pronto, obrigCfg.erro, obrigCfg.cfg, kanbanCard.kanbanCfg, kanbanCard.cond, kanbanCard.condProntas, kanbanCard.statusPlanejamento,
     kanbanCard.modeloKanban.origem, kanbanCard.modeloKanban.status_desenvolvimento, kanbanCard.modeloKanban.ordem_criacao_enviada, kanbanCard.modeloKanban.lancado,
     draft, baseDraft, bomBaseObrig, ficha.carregado, ficha.podeEditar, ficha.estado, podeEditarDev, refEditavel, podeEditarPlanejamento, podeEditarPreco, editaAtacado,
-    moLinhas, moLinhasBase, podeEditarMO, veCustos, custoFechado, gradeRevenda, gradeRevendaDirty,
+    moLinhas, moLinhasBase, podeEditarMO, veCustos, custoFechado, gradeRevenda, gradeRevendaDirty, precoVendaAoVivo, precoAtacadoAoVivo,
   ]);
   const { save, handleSave, salvarAntes, dialogoSobra, recusaObrig } = usePlanejamentoSave({
     modeloId, isEdit, isRevenda, paOn, piOn, podeEditarPreco, podeEditarPrecoAtacado: editaAtacado, podeVerCustos, podeEditarMO, podeEditarDev, podeEditarPlanejamento, categorias,

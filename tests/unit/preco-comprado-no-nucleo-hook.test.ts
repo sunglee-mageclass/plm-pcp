@@ -14,6 +14,9 @@ const h = vi.hoisted(() => ({
   /** respostas roteirizadas por nome de RPC (a próxima chamada consome uma; vazia = sucesso) */
   respostas: {} as Record<string, ({ code?: string; message: string; sobeRev?: boolean } | null)[]>,
   revServidor: 3,
+  /** o cadastro do produto comprado existe? (o passo de auto-criação o liga ao vincular, como o banco de verdade) */
+  produtoImportado: false,
+  produtoAcabado: false,
 }));
 vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ canView: () => true, canEdit: () => true }) }));
 vi.mock("@/integrations/supabase/client", () => {
@@ -26,13 +29,16 @@ vi.mock("@/integrations/supabase/client", () => {
       return Promise.resolve({ data: null, error: { code: r.code, message: r.message } });
     }
     if (nome === "salvar_card_planejamento" || nome === "salvar_card_comprado_com_preco") return Promise.resolve({ data: { modelo_id: "m1", rev: h.revServidor + 1, revisao_marcada: {} }, error: null });
+    if (nome === "salvar_produto_importado") return Promise.resolve({ data: "pi-novo", error: null });
     return Promise.resolve({ data: null, error: null });
   };
   const from = (tabela: string) => {
     h.log.push({ nome: `from:${tabela}` });
     const q: any = {
       select: () => q, eq: () => q,
-      maybeSingle: () => Promise.resolve({ data: null, error: null }),
+      maybeSingle: () => Promise.resolve({ data: tabela === "produtos_importados" && h.produtoImportado ? { id: "pi1" } : tabela === "produtos_acabados" && h.produtoAcabado ? { id: "p1" } : null, error: null }),
+      // o vínculo da auto-criação (`.update({ modelo_id }).eq("id", …)`): daí em diante o produto existe
+      update: () => { if (tabela === "produtos_importados") h.produtoImportado = true; return { eq: () => Promise.resolve({ error: null }) }; },
       single: () => Promise.resolve({ data: { rev: h.revServidor, grades: [], preco_venda: 150, preco_atacado: null }, error: null }),
     };
     return q;
@@ -43,8 +49,8 @@ vi.mock("sonner", () => ({ toast: { success: vi.fn(), info: vi.fn(), warning: vi
 
 import { toast } from "sonner";
 import { emptyDraft, type Draft } from "@/components/planejamento/modelo-shared";
-import { usePlanejamentoSave, montarPrecoComprado } from "@/components/planejamento/planejamento-detail/usePlanejamentoSave";
-import { FaltamObrigatoriosError, type ContextoObrig } from "@/components/planejamento/planejamento-detail/ficha/obrigatorios-ficha";
+import { usePlanejamentoSave, montarPrecoComprado, gravarPrecoSeparado, ehRecusaCardSemProdutoComprado, precoNoSalvarDe } from "@/components/planejamento/planejamento-detail/usePlanejamentoSave";
+import { FaltamObrigatoriosError, entradaDoSalvar, faltamAoVivoNoCard, preverSalvar, type ContextoObrig } from "@/components/planejamento/planejamento-detail/ficha/obrigatorios-ficha";
 import { lerKanbanAutoConfig } from "@/lib/kanban-auto";
 import { lerObrigConfig } from "@/lib/obrigatorios/regra";
 
@@ -61,8 +67,8 @@ const BOM: any = {
   flags: { grade: false, consumo: false, aviamentos: false }, gradesPayload: null, cad: { gravar: false, payload: null }, gradeExterna: null, gradeConflito: false,
 };
 
-type Cfg = { origem: "importado" | "revenda"; podeEditarPreco: boolean; podeEditarPrecoAtacado: boolean; obrig: ContextoObrig | null; revenda: any; isEdit: boolean };
-const padrao = (): Cfg => ({ origem: "importado", podeEditarPreco: true, podeEditarPrecoAtacado: true, obrig: null, revenda: null, isEdit: true });
+type Cfg = { origem: "importado" | "revenda"; podeEditarPreco: boolean; podeEditarPrecoAtacado: boolean; obrig: ContextoObrig | null; revenda: any; isEdit: boolean; categorias: unknown[] };
+const padrao = (): Cfg => ({ origem: "importado", podeEditarPreco: true, podeEditarPrecoAtacado: true, obrig: null, revenda: null, isEdit: true, categorias: [] });
 let cfg: Cfg = padrao();
 let save: any;
 let recusa: string[] | null;
@@ -83,7 +89,7 @@ function Sonda() {
   };
   const r = usePlanejamentoSave({
     modeloId: "m1", isEdit: cfg.isEdit, isRevenda: cfg.origem === "revenda", paOn: true, piOn: true, podeEditarPreco: cfg.podeEditarPreco, podeEditarPrecoAtacado: cfg.podeEditarPrecoAtacado,
-    podeVerCustos: true, podeEditarMO: true, podeEditarDev: true, podeEditarPlanejamento: true, refEditavel: false, categorias: [],
+    podeVerCustos: true, podeEditarMO: true, podeEditarDev: true, podeEditarPlanejamento: true, refEditavel: false, categorias: cfg.categorias,
     draft: rascunho, setDraft: vi.fn(), draftLiveRef: liveRef, touchedRef: touched, baseRef,
     revRef: refs.rev, retryRef: refs.retry, savingRef: { current: false }, conflitosRef: { current: [] }, setConflitos: vi.fn(),
     setUltimoMerge: vi.fn(), setEnviada: vi.fn(), setLancado: vi.fn(),
@@ -103,6 +109,8 @@ async function montar(c: Partial<Cfg>, d: Partial<Draft>, baseDe: Partial<Draft>
   h.log.length = 0;
   for (const k of Object.keys(h.respostas)) delete h.respostas[k];
   h.revServidor = 3;
+  h.produtoImportado = false;
+  h.produtoAcabado = cfg.origem === "revenda";
   refs.rev.current = 3; refs.retry.current = false;
   touched.current = new Set(Object.keys(d));
   base = { ...emptyDraft(), nome: "Vestido", origem: cfg.origem, ...baseDe };
@@ -302,5 +310,216 @@ describe("Salvar do card comprado — a prévia dos obrigatórios com o preço n
     expect(antigas()).toEqual([]);
     expect(recusa).toEqual(["ncm_preenchido"]);
     expect(vi.mocked(toast.error).mock.calls.map((c) => c[0])).toEqual(["Para salvar, preencha: NCM."]);
+  });
+});
+
+
+// ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+// Task 9B-fix — CAMINHO DE VOLTA (9B-1): o banco recusou a função do preço por falta do cadastro do produto comprado
+// (`card_sem_produto_comprado`, as DUAS formas). A recusa vem antes de qualquer gravação, então a tela refaz pelo jeito de antes da 9B:
+// o núcleo sem `_preco` e, DEPOIS da auto-criação do produto, o passo separado do preço — também no card EXISTENTE.
+// ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+const CATS = [{ id: "cat1", grupo_id: "g1" }];
+const SEM_PRODUTO = ["card_sem_produto_comprado: o card nao tem produto comprado ligado", "card_sem_produto_comprado: o card nao e de produto comprado"];
+const NUCLEO = "salvar_card_planejamento";
+/** as chamadas de gravação, na ordem em que aconteceram (sem as leituras `from:`) */
+const gravacoes = () => h.log.map((c) => c.nome).filter((n) => [NOVA, NUCLEO, "salvar_produto_importado", ...ANTIGAS].includes(n));
+
+describe("Salvar do card comprado — caminho de volta quando o banco recusa por falta do cadastro do produto (9B-1)", () => {
+  it.each(SEM_PRODUTO)("importado (%s): núcleo SEM _preco → auto-cria o produto → grava o preço pelo passo separado, em edição; sem erro e sem toast", async (msg) => {
+    await montar({ categorias: CATS }, { preco_venda: 150, observacoes_gerais: "x" }, { categoria_principal_id: "cat1" });
+    h.respostas[NOVA] = [{ code: "P0001", message: msg }];
+    expect(await salvar()).toBeNull();
+    expect(gravacoes()).toEqual([NOVA, NUCLEO, "salvar_produto_importado", "salvar_precos_fixo_produto_importado"]);
+    const [tentativa, volta] = [chamadas(NOVA)[0].args, chamadas(NUCLEO)[0].args];
+    expect(tentativa._preco).toEqual({ tocar_varejo: true, preco_varejo_fixo: 150 });
+    expect("_preco" in volta).toBe(false);
+    expect(volta._rev_base).toBe(tentativa._rev_base);
+    expect(volta._header.observacoes_gerais).toBe("x");
+    expect(chamadas("salvar_precos_fixo_produto_importado")[0].args).toEqual({ _produto_id: "pi1", _tocar_atacado: false, _preco_atacado_fixo: null, _tocar_varejo: true, _preco_varejo_fixo: 150 });
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(recusa).toBeNull();
+  });
+
+  it.each(SEM_PRODUTO)("revenda (%s): núcleo SEM _preco → as 2 RPCs soltas de antes (markups com os DOIS canais, depois o preço fixo)", async (msg) => {
+    await montar(
+      { origem: "revenda", revenda: revendaRef({ base: { markup_atacado: 1.5, markup_varejo: 2, preco_atacado: null, preco_venda: null }, rascunho: { markupAtacado: 2, markupVarejo: 2, precoAtacadoFixo: null, precoVarejoFixo: 99.9 } }) },
+      { observacoes_gerais: "x" },
+    );
+    h.respostas[NOVA] = [{ code: "P0001", message: msg }];
+    expect(await salvar()).toBeNull();
+    expect(gravacoes()).toEqual([NOVA, NUCLEO, "salvar_markups_produto_acabado", "salvar_precos_fixo_produto_acabado"]);
+    expect("_preco" in chamadas(NUCLEO)[0].args).toBe(false);
+    // o passo solto recebe os dois markups (o do canal intocado NÃO vai null: apagaria o markup dele)
+    expect(chamadas("salvar_markups_produto_acabado")[0].args).toEqual({ _produto_id: "p1", _markup_atacado: 2, _markup_varejo: 2 });
+    expect(chamadas("salvar_precos_fixo_produto_acabado")[0].args).toEqual({ _produto_id: "p1", _tocar_atacado: false, _preco_atacado_fixo: null, _tocar_varejo: true, _preco_varejo_fixo: 99.9 });
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("o produto continua ausente depois do núcleo (nada o cria): o CARD fica salvo e só o preço falha — a etapa é 'preco', com o aviso próprio", async () => {
+    await montar({}, { preco_venda: 150, observacoes_gerais: "x" });
+    h.respostas[NOVA] = [{ code: "P0001", message: SEM_PRODUTO[0] }];
+    expect(await salvar()).toMatchObject({ etapaFalha: "preco", message: "Crie o cadastro no Produto Importado antes de definir o preço." });
+    expect(chamadas(NUCLEO)).toHaveLength(1);
+    expect(chamadas("salvar_precos_fixo_produto_importado")).toHaveLength(0);
+    expect(String(vi.mocked(toast.error).mock.calls[0]?.[0])).toContain("O card foi salvo, mas o preço NÃO");
+  });
+
+  it("decisão: NÃO refaz a prévia — o núcleo do caminho de volta recusa 'preencha: Preço' e o aviso normal das faltas aparece; nenhuma RPC de preço, nenhuma auto-criação", async () => {
+    await montar({ categorias: CATS }, { preco_venda: 150, observacoes_gerais: "x" }, { categoria_principal_id: "cat1" });
+    h.respostas[NOVA] = [{ code: "P0001", message: SEM_PRODUTO[0] }];
+    h.respostas[NUCLEO] = [{ code: "P0001", message: "obrigatorios_faltando: m1=preco_venda_preenchido" }];
+    await salvar();
+    expect(gravacoes()).toEqual([NOVA, NUCLEO]);
+    expect(recusa).toEqual(["preco_venda_preenchido"]);
+    expect(vi.mocked(toast.error).mock.calls.map((c) => String(c[0]))[0]).toMatch(/^Para salvar, preencha: /);
+  });
+
+  it("a falha do núcleo do caminho de volta é a do NÚCLEO (etapaFalha 'nucleo'): nada foi gravado, mensagem de 'nada foi gravado'", async () => {
+    await montar({ categorias: CATS }, { preco_venda: 150, observacoes_gerais: "x" }, { categoria_principal_id: "cat1" });
+    h.respostas[NOVA] = [{ code: "P0001", message: SEM_PRODUTO[1] }];
+    h.respostas[NUCLEO] = [{ code: "42501", message: "sem_permissao_pagina: criacao_planejamento" }];
+    expect(await salvar()).toMatchObject({ etapaFalha: "nucleo" });
+    expect(gravacoes()).toEqual([NOVA, NUCLEO]);
+    expect(String(vi.mocked(toast.error).mock.calls[0]?.[0])).toContain("nada foi gravado");
+  });
+});
+
+describe("Salvar do card comprado — outra recusa qualquer NÃO cai no caminho de volta (9B-1)", () => {
+  it.each([
+    ["preco_invalido", { code: "P0001", message: "preco_invalido: preco_varejo_fixo deve ser numero ou nulo" }],
+    ["preco_fechado", { code: "42501", message: "preco_fechado" }],
+    ["faltas do banco", { code: "P0001", message: "obrigatorios_faltando: m1=ncm_preenchido" }],
+    ["Produto não encontrado", { code: "P0001", message: "Produto não encontrado" }],
+    ["sem permissão", { code: "42501", message: "sem_permissao_pagina: criacao_planejamento:preco_venda|criacao_planejamento:preco_atacado" }],
+    ["o prefixo vale, não o texto solto", { code: "P0001", message: "recusa nova que cita card_sem_produto_comprado no meio" }],
+    ["sem mensagem", { code: "P0001", message: "" }],
+  ] as const)("%s: UMA chamada à função do preço, nenhum núcleo à parte, nenhuma RPC de preço solta", async (_nome, resposta) => {
+    await montar({ categorias: CATS }, { preco_venda: 150, observacoes_gerais: "x" }, { categoria_principal_id: "cat1" });
+    h.respostas[NOVA] = [{ ...resposta }];
+    await salvar();
+    expect(gravacoes()).toEqual([NOVA]);
+  });
+
+  it("sem preço a gravar não há caminho de volta (a recusa do núcleo comum é a do núcleo)", async () => {
+    await montar({}, { observacoes_gerais: "x" });
+    h.respostas[NUCLEO] = [{ code: "P0001", message: SEM_PRODUTO[0] }];
+    await salvar();
+    expect(gravacoes()).toEqual([NUCLEO]);
+  });
+
+  it("ehRecusaCardSemProdutoComprado casa só o PREFIXO, nas duas formas", () => {
+    for (const m of SEM_PRODUTO) expect(ehRecusaCardSemProdutoComprado({ code: "P0001", message: m })).toBe(true);
+    expect(ehRecusaCardSemProdutoComprado({ message: "card_sem_produto_comprado" })).toBe(true);
+    for (const m of ["", "x card_sem_produto_comprado", "Card_sem_produto_comprado: x", "preco_invalido: card_sem_produto_comprado"]) expect(ehRecusaCardSemProdutoComprado({ message: m })).toBe(false);
+    for (const e of [null, undefined, "card_sem_produto_comprado", 42, {}, { message: 7 }]) expect(ehRecusaCardSemProdutoComprado(e)).toBe(false);
+  });
+});
+
+describe("Salvar do card comprado — revenda: o _preco leva só a chave do canal que MUDOU (9B-4)", () => {
+  const BASE = { markup_atacado: 1.5, markup_varejo: 2, preco_atacado: null, preco_venda: null };
+  const RASC = { markupAtacado: 1.5, markupVarejo: 2, precoAtacadoFixo: null, precoVarejoFixo: null };
+  it("só o atacado mudou: {markup_atacado} — SEM markup_varejo (o banco o completa com o valor da linha)", async () => {
+    await montar({ origem: "revenda", revenda: revendaRef({ base: BASE, rascunho: { ...RASC, markupAtacado: 2 } }) }, { observacoes_gerais: "x" });
+    expect(await salvar()).toBeNull();
+    const p = chamadas(NOVA)[0].args._preco;
+    expect(p).toEqual({ markup_atacado: 2 });
+    expect("markup_varejo" in p).toBe(false);
+  });
+  it("só o varejo mudou: {markup_varejo}", async () => {
+    await montar({ origem: "revenda", revenda: revendaRef({ base: BASE, rascunho: { ...RASC, markupVarejo: 3 } }) }, { observacoes_gerais: "x" });
+    await salvar();
+    expect(chamadas(NOVA)[0].args._preco).toEqual({ markup_varejo: 3 });
+  });
+  it("varejo FECHADO com o rascunho mexido e só o atacado de verdade mudado: só o atacado vai (nada de preco_fechado falso)", async () => {
+    await montar(
+      { origem: "revenda", revenda: revendaRef({ base: BASE, rascunho: { ...RASC, markupAtacado: 2, markupVarejo: 5 } }) }, { observacoes_gerais: "x" }, {},
+      { preco_varejo_fechado_em: "2026-12-20T10:00:00Z", preco_varejo_fechado_por_nome: "Ana" },
+    );
+    await salvar();
+    expect(chamadas(NOVA)[0].args._preco).toEqual({ markup_atacado: 2 });
+  });
+  it("os dois mudaram: as duas chaves (e a prévia conta os dois canais)", () => {
+    const e = { savedId: "m1", d: { ...emptyDraft(), origem: "revenda" as const }, piOn: true, podeEditarPreco: true, podeEditarAtacadoImportado: true, travaFechamento: new Set<string>(), precoBase: { venda: null, atacado: null },
+      revendaCongelada: revendaRef({ base: BASE, rascunho: { ...RASC, markupAtacado: 2, markupVarejo: 3 } }) };
+    const m = montarPrecoComprado(e);
+    expect(m.preco).toEqual({ markup_atacado: 2, markup_varejo: 3 });
+    expect(m.canais).toEqual({ venda: true, atacado: true });
+    // só um mudou: a prévia conta só esse canal
+    const um = montarPrecoComprado({ ...e, revendaCongelada: revendaRef({ base: BASE, rascunho: { ...RASC, markupAtacado: 2 } }) });
+    expect(um.canais).toEqual({ venda: false, atacado: true });
+  });
+  it("`completarMarkups` (o passo separado) devolve os DOIS markups, o do canal intocado com o valor dele — nunca ausente", () => {
+    const e = { savedId: "m1", d: { ...emptyDraft(), origem: "revenda" as const }, piOn: true, podeEditarPreco: true, podeEditarAtacadoImportado: true, travaFechamento: new Set<string>(), precoBase: { venda: null, atacado: null },
+      revendaCongelada: revendaRef({ base: BASE, rascunho: { ...RASC, markupAtacado: 2 } }) };
+    expect(montarPrecoComprado(e, { completarMarkups: true }).preco).toEqual({ markup_atacado: 2, markup_varejo: 2 });
+  });
+});
+
+describe("gravarPrecoSeparado — o passo separado do preço (card novo e caminho de volta)", () => {
+  const entrada = (o: Record<string, unknown>) => ({ savedId: "m1", d: { ...emptyDraft(), origem: "importado" as const, preco_venda: 150 }, piOn: true, podeEditarPreco: true, podeEditarAtacadoImportado: true, travaFechamento: new Set<string>(), precoBase: { venda: null, atacado: null }, revendaCongelada: null, ...o }) as any;
+  beforeEach(() => { h.log.length = 0; h.produtoImportado = false; for (const k of Object.keys(h.respostas)) delete h.respostas[k]; });
+  it("importado com o cadastro: o gravador fixo com os argumentos certos e o preço REAL relido do servidor", async () => {
+    h.produtoImportado = true;
+    const r = await gravarPrecoSeparado(entrada({}));
+    expect(chamadas("salvar_precos_fixo_produto_importado")[0].args).toEqual({ _produto_id: "pi1", _tocar_atacado: false, _preco_atacado_fixo: null, _tocar_varejo: true, _preco_varejo_fixo: 150 });
+    expect(r.precosServidorPosRpc).toEqual({ preco_venda: 150, preco_atacado: null });
+  });
+  it("importado sem o cadastro: lança com etapaFalha 'preco' e nenhuma RPC", async () => {
+    await expect(gravarPrecoSeparado(entrada({}))).rejects.toMatchObject({ etapaFalha: "preco", code: "P0001" });
+    expect(antigas()).toEqual([]);
+  });
+  it("importado: erro do gravador vira etapaFalha 'preco'", async () => {
+    h.produtoImportado = true;
+    h.respostas.salvar_precos_fixo_produto_importado = [{ code: "42501", message: "preco_fechado" }];
+    await expect(gravarPrecoSeparado(entrada({}))).rejects.toMatchObject({ etapaFalha: "preco" });
+  });
+  it("sem preço a gravar (nada mudou) ou sem id: nada é chamado", async () => {
+    expect(await gravarPrecoSeparado(entrada({ d: { ...emptyDraft(), origem: "importado" } }))).toEqual({ precosServidorPosRpc: null });
+    expect(await gravarPrecoSeparado(entrada({ savedId: null }))).toEqual({ precosServidorPosRpc: null });
+    expect(antigas()).toEqual([]);
+  });
+  it("revenda: markups com os dois canais, depois o fixo só quando tocou; erro vira etapaFalha 'preco'", async () => {
+    const rev = revendaRef({ base: { markup_atacado: 1.5, markup_varejo: 2, preco_atacado: null, preco_venda: null }, rascunho: { markupAtacado: 2, markupVarejo: 2, precoAtacadoFixo: null, precoVarejoFixo: null } });
+    const r = await gravarPrecoSeparado(entrada({ d: { ...emptyDraft(), origem: "revenda" }, revendaCongelada: rev }));
+    expect(r).toEqual({ precosServidorPosRpc: null });
+    expect(antigas().map((c) => c.nome)).toEqual(["salvar_markups_produto_acabado"]);
+    expect(antigas()[0].args).toEqual({ _produto_id: "p1", _markup_atacado: 2, _markup_varejo: 2 });
+    h.respostas.salvar_markups_produto_acabado = [{ code: "P0001", message: "x" }];
+    await expect(gravarPrecoSeparado(entrada({ d: { ...emptyDraft(), origem: "revenda" }, revendaCongelada: rev }))).rejects.toMatchObject({ etapaFalha: "preco" });
+  });
+});
+
+describe("9B-3 — o aviso ao vivo do card e a prévia do Salvar contam o preço digitado do mesmo jeito", () => {
+  const e = { savedId: "m1", d: { ...emptyDraft(), origem: "importado" as const, preco_venda: 150 }, piOn: true, podeEditarPreco: true, podeEditarAtacadoImportado: true, travaFechamento: new Set<string>(), precoBase: { venda: null, atacado: null }, revendaCongelada: null };
+  const ctx = ctxPreco("importado");
+  const entradaCom = (exigidos: string[], condSalva: Record<string, boolean>, precoNoSalvar: { venda: boolean; atacado: boolean } | null) => entradaDoSalvar({
+    exigidos, condSalva, header: { observacoes_gerais: "x" }, base: { observacoes_gerais: "" }, bom: { gravar: false, snapshot: "{}", snapshotBase: "{}", estado: BOM.estado },
+    colaboradores: { enviados: null, base: [] }, mo: { enviadas: [], grava: false }, gradeComprado: null, comprado: true, precoNoSalvar,
+  });
+  it("preço digitado + Preço exigido vazio + outra mudança: o aviso ao vivo e a prévia do Salvar DEIXAM passar (nenhum acende, nenhum recusa)", () => {
+    const canais = precoNoSalvarDe(montarPrecoComprado(e));
+    expect(canais).toEqual({ venda: true, atacado: false });
+    const montar = (exigidos: string[], condSalva: Record<string, boolean>) => entradaCom(exigidos, condSalva, canais);
+    expect(faltamAoVivoNoCard(ctx, "salvar", montar)).toEqual([]);
+    expect(preverSalvar(montar(["preco_venda_preenchido"], { preco_venda_preenchido: false }))).toEqual([]);
+  });
+  it("sem o preço digitado os dois ACENDEM igual (o aviso ao vivo não é mais frouxo nem mais apertado que a prévia)", () => {
+    const canais = precoNoSalvarDe(montarPrecoComprado({ ...e, d: { ...e.d, preco_venda: null as any } }));
+    expect(canais).toBeNull();
+    const montar = (exigidos: string[], condSalva: Record<string, boolean>) => entradaCom(exigidos, condSalva, canais);
+    expect(faltamAoVivoNoCard(ctx, "salvar", montar)).toEqual(["preco_venda_preenchido"]);
+    expect(preverSalvar(montar(["preco_venda_preenchido"], { preco_venda_preenchido: false }))).toEqual(["preco_venda_preenchido"]);
+  });
+  it("fonte: o Salvar e o aviso ao vivo passam pela MESMA função (`precoNoSalvarDe(montarPrecoComprado(…))`) e o `useMemo` do aviso depende dos 2 canais", async () => {
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const ler = (rel: string) => fs.readFileSync(path.resolve(__dirname, "../..", rel), "utf8");
+    const detail = ler("src/components/planejamento/PlanejamentoDetail.tsx");
+    const hook = ler("src/components/planejamento/planejamento-detail/usePlanejamentoSave.ts");
+    expect(hook).toContain("precoNoSalvar: precoNoSalvarDe(montagemPreco),");
+    expect(detail).toMatch(/precoNoSalvarDe\(montarPrecoComprado\(\{[\s\S]{0,500}precoBase: \{ venda: baseDraft\?\.preco_venda, atacado: baseDraft\?\.preco_atacado \}, revendaCongelada: revendaSaveRef\.current,/);
+    expect(detail).toContain("precoNoSalvar: precoVendaAoVivo || precoAtacadoAoVivo ? { venda: precoVendaAoVivo, atacado: precoAtacadoAoVivo } : null,");
+    expect(detail).toMatch(/gradeRevendaDirty, precoVendaAoVivo, precoAtacadoAoVivo,\n  \]\);/);
   });
 });

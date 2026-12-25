@@ -1390,18 +1390,33 @@ describe("Fix round 1 — M-2: o preço-base congela junto com `d`/revCongelado 
 });
 
 describe("Fix round 1 — M-3: falha do preço fixo (depois do header já ter comitado) tem etapaFalha própria", () => {
-  it("(Task 9B) a função única recusa (card sem o cadastro do Produto Importado): NADA foi gravado (nem o card), a falha é a do NÚCLEO (`etapaFalha: nucleo`) e não a do passo 'preço' — que só existe no card novo", async () => {
+  // Task 9B-fix (9B-1): o banco recusa a função do preço por falta do cadastro do produto (`card_sem_produto_comprado`) ANTES de gravar qualquer coisa; a tela volta ao jeito de antes — o núcleo salva SEM o `_preco` e o
+  // preço grava depois, pelo passo separado (também no card EXISTENTE). O banco da função está em tests/integration/obrig-preco-comprado.test.ts; o Salvar rodando (com a auto-criação do produto no meio) em preco-comprado-no-nucleo-hook.test.ts.
+  const RECUSA_SEM_PRODUTO = { code: "P0001", message: "card_sem_produto_comprado: o card nao tem produto comprado ligado" };
+  it("(Task 9B-fix) recusa por falta de cadastro + o produto existe na hora do passo do preço: o núcleo salva SEM o _preco e o preço grava pelo passo separado (mesmos argumentos de antes da 9B)", async () => {
     const base: Draft = { ...emptyDraft(), origem: "importado", preco_venda: 100, preco_atacado: 50 };
     const draft: Draft = { ...base, preco_venda: 150 };
     const { erro, rpcCalls } = await montarHarnessImportado({
-      draftCru: draft, baseDraft: base, piOn: true, podeEditarPreco: true, produtoImportadoId: null,
-      erroNaFuncaoDePreco: { code: "P0001", message: "card_sem_produto_comprado: o card nao tem produto comprado ligado" },
+      draftCru: draft, baseDraft: base, piOn: true, podeEditarPreco: true, produtoImportadoId: "pi-1", erroNaFuncaoDePreco: RECUSA_SEM_PRODUTO,
     });
-    expect(erro?.etapaFalha).toBe("nucleo");
+    expect(erro).toBeNull();
+    // ordem: a função do preço (recusada) → o núcleo sem `_preco` → o gravador solto do importado
+    expect(rpcCalls.map((c) => c.nome)).toEqual([NOME_PRECO, "salvar_card_planejamento", "salvar_precos_fixo_produto_importado"]);
+    expect(rpcCalls[0].args._preco).toEqual({ tocar_varejo: true, preco_varejo_fixo: 150 });
+    expect("_preco" in rpcCalls[1].args).toBe(false);
+    expect(rpcCalls[1].args._rev_base).toBe(rpcCalls[0].args._rev_base);
+    expect(rpcCalls[2].args).toEqual({ _produto_id: "pi-1", _tocar_atacado: false, _preco_atacado_fixo: null, _tocar_varejo: true, _preco_varejo_fixo: 150 });
+  });
+  it("(Task 9B-fix) recusa por falta de cadastro + o produto continua ausente (sem o módulo Produto Acabado a auto-criação não roda): o CARD fica salvo e só o preço falha, com a etapa 'preco' (o aviso diz 'o card foi salvo, mas o preço NÃO')", async () => {
+    const base: Draft = { ...emptyDraft(), origem: "importado", preco_venda: 100, preco_atacado: 50 };
+    const draft: Draft = { ...base, preco_venda: 150 };
+    const { erro, rpcCalls } = await montarHarnessImportado({
+      draftCru: draft, baseDraft: base, piOn: true, podeEditarPreco: true, produtoImportadoId: null, erroNaFuncaoDePreco: RECUSA_SEM_PRODUTO,
+    });
+    expect(erro?.etapaFalha).toBe("preco");
     expect(erro?.code).toBe("P0001");
-    // uma só chamada de gravação (tudo ou nada): nenhuma RPC de preço solta, nenhum núcleo à parte
-    expect(rpcCalls.filter((c) => c.nome === NOME_PRECO)).toHaveLength(1);
-    expect(rpcCalls.filter((c) => c.nome === "salvar_card_planejamento" || c.nome === "salvar_precos_fixo_produto_importado")).toEqual([]);
+    expect(rpcCalls.map((c) => c.nome)).toEqual([NOME_PRECO, "salvar_card_planejamento"]);
+    expect(rpcCalls.filter((c) => c.nome === "salvar_precos_fixo_produto_importado")).toEqual([]);
   });
   it("usePlanejamentoSave.ts: onError trata etapaFalha==='preco' com mensagem própria antes do fallback genérico", () => {
     const s = ler("src/components/planejamento/planejamento-detail/usePlanejamentoSave.ts");
