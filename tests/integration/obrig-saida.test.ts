@@ -1017,7 +1017,7 @@ describe.skipIf(!RODA)("obrig-saida — tempo (Step 6)", () => {
     if (process.env.T6B_TEMPOS) appendFileSync(process.env.T6B_TEMPOS, linha);
   };
   for (const auto of [false, true]) {
-    it(`tempo_editar_cards_em_massa kanban automático ${auto ? "LIGADO" : "DESLIGADO"}: 300 cards num grupo (patch da Categoria: o caso que roda a REF por linha), regra ativa, cards completos, menos de 6,5 s (o critério do plano é 5 s, lido no relatório)`, async () => {
+    it(`tempo_editar_cards_em_massa kanban automático ${auto ? "LIGADO" : "DESLIGADO"}: 300 cards num grupo (patch da Categoria: o caso que roda a REF por linha), regra ativa, cards completos, menos de 5 s (o critério do plano; medido ~3,2 s ligado e ~1,1 s desligado com a 998600, ~5,9 s e ~2,7 s sem ela)`, async () => {
       await withTx(async (c) => {
         await cena(c, lojaK(FLUXO5, { kanbanAuto: auto }));
         const cad = await criarCadastros(c);
@@ -1042,7 +1042,7 @@ describe.skipIf(!RODA)("obrig-saida — tempo (Step 6)", () => {
         expect(r.rows[0].r).toBe(300);
         const linha = `tempo_editar_cards_em_massa red=${RED ? 1 : 0} kanban_automatico=${auto ? "ligado" : "desligado"} ms=${Math.round(ms)}\n`;
         registra(linha);
-        expect(ms, linha).toBeLessThan(6_500);
+        expect(ms, linha).toBeLessThan(5_000);
       });
     }, 60_000);
   }

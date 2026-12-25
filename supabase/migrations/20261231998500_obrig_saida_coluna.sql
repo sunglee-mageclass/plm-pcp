@@ -14,7 +14,7 @@
 --     fluxo do card (a que deixou o envio passar). Sheet, massa, Importar e Integracao seguem pela coluna gravada. O fallback "Ordem cancelada" (card fora do kanban: coluna gravada) fica como esta.
 -- NAO MUDAM (de proposito): _kanban_derivar_puro (o espelho TS e as fixtures do kanban-auto ficam como estao), fn_kanban_status_guard (a gravacao direta e conferida pelo gatilho da 996000), kanban_restaurar e _kanban_regredir_modelo.
 -- JANELA DO DEPLOY: banco ANTES do site (o site antigo mostra a recusa como acao desconhecida ate a tela nova subir). Nenhuma trava de tabela (so CREATE OR REPLACE): qualquer horario.
--- DEPENDE DE: 994000 (os 5 helpers, com o md5 exato), 998000 (as 2 funcoes do envio, com o md5 exato) e das funcoes do motor do kanban. As migrations seguintes da frente que CITAM estas funcoes: nao desfazer sem desfazer antes as seguintes (LIFO).
+-- DEPENDE DE: 994000 (os 5 helpers, com o md5 exato; _obrig_colunas_efetivas aceita tambem o texto da 998600, que so acrescenta MATERIALIZED), 998000 (as 2 funcoes do envio, com o md5 exato) e das funcoes do motor do kanban. As migrations seguintes da frente que CITAM estas funcoes: nao desfazer sem desfazer antes as seguintes (LIFO).
 -- VOLTA: supabase/rollback/20261231998500_obrig_saida_coluna_down.sql (devolve as 5 ao texto de ANTES; nao ha _down_drop porque nada novo e criado). Ela tem de sair ANTES do _down_drop da 994000 e da 995000 (que recusam enquanto uma
 --   funcao as cita) e ANTES de qualquer volta que reaplique as migrations antigas dessas funcoes.
 -- Aplicar fora de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>. NUNCA \i dentro de BEGIN...ROLLBACK (o COMMIT vaza).
@@ -27,7 +27,7 @@
 --     kanban automatico LIGADO     ANTES 4076 / 4121  DEPOIS 5977 / 5974 (+46%, ~6 ms por card: acima do limite de 5 s do plano)
 --   CAUSA: a REF por linha chama _kanban_status_gate -> _kanban_derivar_lote com 1 card, e cada chamada agora paga _obrig_ativo (0,65 ms) e _obrig_colunas_efetivas 2x (3,4 ms cada, da 994000: a CTE dela e reavaliada a cada linha do
 --   catalogo). Medido (so numa txn desfeita, nada gravado): com essa CTE MATERIALIZED a mesma massa fica em 3255 / 3265 ms LIGADO e 1274 / 1208 ms DESLIGADO (abaixo do ANTES). Esse conserto e de uma funcao da 994000 e nao
---   esta nesta migration (ver o relatorio da task).
+--   esta nesta migration: e a 20261231998600_obrig_colunas_materialized (aplicada DEPOIS desta; medido de novo la: 3233 ms LIGADO, media de 4 rodadas).
 -- ============================== ACCEPTED-MD5 (guarda; pg_get_functiondef de cada funcao) ==============================
 --   public._kanban_derivar_lote(uuid,uuid[],jsonb)
 --       ANTES  0755d9ad499379295ba24c7a669daa76
@@ -60,15 +60,16 @@ BEGIN
      OR to_regprocedure('public._obrig_capar_derivacao(jsonb,text[],jsonb,jsonb)') IS NULL THEN
     RAISE EXCEPTION 'obrig9985_dep: a 20261231994000_obrig_regua_veredito precisa estar aplicada antes (os helpers da regua nao existem)' USING ERRCODE = 'P0001';
   END IF;
-  FOR r IN SELECT x.sig, x.md5 FROM (VALUES
-      ('public._obrig_ativo(uuid)', '19efe57fbce83f6544594026159d8f62'),
-      ('public._obrig_colunas_efetivas(uuid,boolean,text[])', 'aede07c7c6b55f91781241a76dbd19c4'),
-      ('public._obrig_limite_puro(text[],jsonb,jsonb,text)', '591681625550b2678a0a6b81657569c3'),
-      ('public._obrig_destino_ok(text[],text,text)', 'ec4fe0f1cf288e6bd0eb99d880e32693'),
-      ('public._obrig_capar_derivacao(jsonb,text[],jsonb,jsonb)', '0fd865c8d577dd2a35b4d7738a6ec672')
-    ) AS x(sig, md5) LOOP
+  -- _obrig_colunas_efetivas aceita tambem o texto da 998600 (o mesmo com MATERIALIZED, mesmo resultado): a 998500 funciona antes e depois dela
+  FOR r IN SELECT x.sig, x.md5, x.md5_mat FROM (VALUES
+      ('public._obrig_ativo(uuid)', '19efe57fbce83f6544594026159d8f62', NULL::text),
+      ('public._obrig_colunas_efetivas(uuid,boolean,text[])', 'aede07c7c6b55f91781241a76dbd19c4', '243ee44cbcdb73f1c9856c6763d76061'),
+      ('public._obrig_limite_puro(text[],jsonb,jsonb,text)', '591681625550b2678a0a6b81657569c3', NULL::text),
+      ('public._obrig_destino_ok(text[],text,text)', 'ec4fe0f1cf288e6bd0eb99d880e32693', NULL::text),
+      ('public._obrig_capar_derivacao(jsonb,text[],jsonb,jsonb)', '0fd865c8d577dd2a35b4d7738a6ec672', NULL::text)
+    ) AS x(sig, md5, md5_mat) LOOP
     v := md5(pg_get_functiondef(to_regprocedure(r.sig)));
-    IF v IS DISTINCT FROM r.md5 THEN
+    IF v IS DISTINCT FROM r.md5 AND v IS DISTINCT FROM r.md5_mat THEN
       RAISE EXCEPTION 'obrig9985_dep: % com texto inesperado (md5 %) - a 994000 precisa estar aplicada e nada por cima; gere de novo', r.sig, v USING ERRCODE = 'P0001';
     END IF;
   END LOOP;

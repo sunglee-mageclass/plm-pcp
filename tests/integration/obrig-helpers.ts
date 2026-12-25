@@ -1,7 +1,7 @@
 /**
  * Campos obrigatórios em 2 níveis (Deploy E, item a) — harness da FILA de migrations que CITAM o catálogo e as funções `_obrig_*`.
  *
- * A 993000 (Task 1: catálogo, tabela do nível 1, colunas) é a base; a 994000 (Task 2) e as seguintes (995000 … 998500) CITAM `_obrig_catalogo(` e as funções umas das outras. O `_down_drop` da
+ * A 993000 (Task 1: catálogo, tabela do nível 1, colunas) é a base; a 994000 (Task 2) e as seguintes (995000 … 998600) CITAM `_obrig_catalogo(` e as funções umas das outras. O `_down_drop` da
  * 993000 recusa enquanto QUALQUER outra função citar o catálogo (guarda de texto), então, para o teste dele (e para qualquer teste que precise da 993000 apagada), as de cima saem ANTES, em LIFO.
  *
  *   • `OBRIG_FILA` = a ORDEM DE APLICAÇÃO. Cada task nova acrescenta a entrada dela NO FIM (a volta é a ordem inversa) e o harness passa a desfazê-la sozinho.
@@ -101,6 +101,14 @@ export const OBRIG_FILA: readonly ObrigEntrada[] = [
     vivaSql:
       "SELECT EXISTS (SELECT 1 FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = '_kanban_derivar_lote' AND position('public._obrig_capar_derivacao(' in p.prosrc) > 0) AS v",
     down: "supabase/rollback/20261231998500_obrig_saida_coluna_down.sql",
+  },
+  {
+    // Task 6B, correção 1 (desempenho): redefine UMA função da 994000 (`_obrig_colunas_efetivas`) só para a CTE da configuração ser MATERIALIZED (mesmo resultado, ~5x mais rápida; nada novo). Viva = o corpo dela tem `AS MATERIALIZED`.
+    // Só tem `down` (devolve o texto da 994000). Fica POR CIMA da 998500 e sai PRIMEIRO na volta (LIFO). Sem o `down` dela, a ida da 994000 recusa (texto inesperado) e o `_down_drop` da 994000 passa de qualquer jeito.
+    id: "998600",
+    vivaSql:
+      "SELECT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid = to_regprocedure('public._obrig_colunas_efetivas(uuid,boolean,text[])') AND position('AS MATERIALIZED' in p.prosrc) > 0) AS v",
+    down: "supabase/rollback/20261231998600_obrig_colunas_materialized_down.sql",
   },
 ];
 

@@ -22,6 +22,8 @@ const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const MIG = "supabase/migrations/20261231994000_obrig_regua_veredito.sql";
 const DOWN = "supabase/rollback/20261231994000_obrig_regua_veredito_down.sql";
 const DROP = "supabase/rollback/20261231994000_obrig_regua_veredito_down_drop.sql";
+const MIG_MAT = "supabase/migrations/20261231998600_obrig_colunas_materialized.sql";
+const DOWN_MAT = "supabase/rollback/20261231998600_obrig_colunas_materialized_down.sql";
 const FIXTURE = "tests/fixtures/obrigatorios-casos.json";
 const RODA = hasDb && ehBancoLocal();
 const SO_ASCII = /^[\x20-\x7E]+$/;
@@ -71,10 +73,25 @@ async function aplica(c: Client, rel: string): Promise<void> {
     await zeraTravas(c);
   }
 }
-/** Garante a 994000 viva NESTA txn (no-op de fato: a migration é idempotente). */
-async function garante(c: Client): Promise<void> {
+/**
+ * Os 2 estados em que as funções da 994000 podem estar no ar. "994000" = o texto EXATO desta migration; "998600" = o mesmo com `_obrig_colunas_efetivas` MATERIALIZED (Task 6B, correção 1: só a CTE
+ * muda; o resultado tem de ser o mesmo). Os blocos de COMPORTAMENTO (régua, veredito, saída, unidades/comprados/lixo) rodam nos DOIS; os blocos de ida/volta da 994000 (o último) só no exato.
+ */
+type Estado = "994000" | "998600";
+const ESTADOS: readonly Estado[] = ["994000", "998600"];
+/** A `_obrig_colunas_efetivas` está no texto da 998600 (MATERIALIZED) NESTA txn? */
+const materializada = async (c: Client): Promise<boolean> =>
+  (await um<{ v: boolean }>(c, "SELECT coalesce((SELECT position('MATERIALIZED' in prosrc) > 0 FROM pg_proc WHERE oid = to_regprocedure('public._obrig_colunas_efetivas(uuid,boolean,text[])')), false) AS v")).v;
+/**
+ * Garante a 994000 viva NESTA txn no estado pedido (padrão: o exato). A ida da 994000 RECUSA o texto da 998600 por cima (LIFO), então o exato primeiro desfaz a 998600 (a suíte dona confere o texto EXATO dela);
+ * o estado "998600" parte do exato e põe a 998600 de volta. Dentro da txn do teste: nada disso toca o que a cópia local tem no ar.
+ */
+async function garante(c: Client, estado: Estado = "994000"): Promise<void> {
   await c.query("SET LOCAL lock_timeout = '3s'");
+  if (await materializada(c)) await aplica(c, DOWN_MAT);
   await aplica(c, MIG);
+  if (estado === "998600") await aplica(c, MIG_MAT);
+  expect(await materializada(c), `estado ${estado}`).toBe(estado === "998600");
 }
 const catalogo = async (c: Client): Promise<string[]> => (await um<{ a: string[] }>(c, "SELECT public._obrig_catalogo() AS a")).a;
 
@@ -108,329 +125,333 @@ async function conferePreparo(c: Client, o: { fluxo: string[]; permitidos: strin
 }
 
 // ───────────────────────── 1) régua ─────────────────────────
-describe.skipIf(!RODA)("obrig-regua — _obrig_exigidos (fixture `regua`)", () => {
-  it("todos os casos da fixture: o que é exigido na coluna do card, na ordem do catálogo", async () => {
-    const casos = fixture().regua;
-    expect(casos.length).toBeGreaterThanOrEqual(11);
-    await withTx(async (c) => {
-      await garante(c);
-      for (const caso of casos) {
-        await c.query("SAVEPOINT caso");
-        await montaLoja(c, caso);
-        await conferePreparo(c, caso, caso.nome);
-        const r = (await um<{ r: string[] }>(c, "SELECT public._obrig_exigidos($1::uuid, $2::boolean, $3::text) AS r", [T, caso.comprado ?? false, caso.status])).r;
-        expect(r, caso.nome).toEqual(caso.esperado);
-        await c.query("ROLLBACK TO SAVEPOINT caso");
-      }
-    });
-  });
-
-  it("os casos que esperam [] têm um par que NÃO espera: o preparo não é vazio por engano", () => {
-    const casos = fixture().regua;
-    const exigem = new Set(casos.filter((x) => x.esperado.length > 0).map((x) => x.nome));
-    // cada caso que dá "nada" por uma regra de status/coluna/lista tem o seu controle que exige
-    for (const nome of ["na_coluna", "depois_da_coluna", "duas_chaves_colunas_diferentes", "comprado_controle_proprio_exige", "comprado_campo_que_se_aplica_exige"]) expect(exigem.has(nome), nome).toBe(true);
-    expect(casos.filter((x) => x.esperado.length === 0).length).toBeGreaterThanOrEqual(8);
-  });
-
-  it("colunas_efetivas: normaliza a coluna (lower+btrim), tira o que está fora do fluxo e da lista, e no comprado tira o que não se aplica; o fluxo informado vale sobre o da config", async () => {
-    await withTx(async (c) => {
-      await garante(c);
-      const fluxo = ["a", "b", "c", "d", "e"];
-      const colunas = { ncm_preenchido: " C ", categoria_definida: "Z", peso_preenchido: "b", aviamento_definido: "d", molde_preenchido: "a" };
-      const permitidos = ["ncm_preenchido", "categoria_definida", "aviamento_definido", "molde_preenchido"]; // peso fora da lista; categoria em coluna que não existe
-      await montaLoja(c, { fluxo, permitidos, colunas });
-      const ef = (comprado: boolean, fl: string[] | null = null) =>
-        um<{ j: Record<string, string> }>(c, "SELECT public._obrig_colunas_efetivas($1::uuid, $2::boolean, $3::text[]) AS j", [T, comprado, fl]).then((x) => x.j);
-      expect(await ef(false)).toEqual({ ncm_preenchido: "c", aviamento_definido: "d", molde_preenchido: "a" });
-      // comprado: lê o nível "comprado" (vazio aqui) — o próprio nível não vaza para o comprado
-      expect(await ef(true)).toEqual({});
-      await montaLoja(c, { fluxo, permitidos, colunas, comprado: true });
-      expect(await ef(true)).toEqual({ ncm_preenchido: "c" }); // aviamento e molde NÃO se aplicam ao comprado
-      expect(await ef(false)).toEqual({});
-      // o fluxo informado (a derivação da config proposta) vale sobre o da config gravada
-      expect(await ef(true, ["x", "c"])).toEqual({ ncm_preenchido: "c" });
-      expect(await ef(true, ["x", "y"])).toEqual({});
-      expect(await ef(true, [])).toEqual({});
-    });
-  });
-});
-
-// ───────────────────────── 2) veredito ─────────────────────────
-describe.skipIf(!RODA)("obrig-regua — _obrig_veredito (fixture `veredito`)", () => {
-  it("todos os casos da fixture: [] passa; senão os exigidos vazios, na ordem do catálogo", async () => {
-    const casos = fixture().veredito;
-    expect(casos.length).toBeGreaterThanOrEqual(17);
-    await withTx(async (c) => {
-      await garante(c);
-      const erros: string[] = [];
-      for (const caso of casos) {
-        const r = (await um<{ r: string[] }>(c, "SELECT public._obrig_veredito($1::text[], $2::jsonb, $3::text[], $4::boolean) AS r", [caso.exigidos, JSON.stringify(caso.depois), caso.unidades, caso.regra3])).r;
-        if (JSON.stringify(r) !== JSON.stringify(caso.esperado)) erros.push(`${caso.nome}: veio ${JSON.stringify(r)}, esperado ${JSON.stringify(caso.esperado)}`);
-      }
-      expect(erros).toEqual([]);
-    });
-  });
-
-  it("entradas nulas ou de lixo não quebram: sem exigidos, sem unidades ou sem mapa", async () => {
-    await withTx(async (c) => {
-      await garante(c);
-      const v = (a: unknown[]) => um<{ r: string[] }>(c, "SELECT public._obrig_veredito($1::text[], $2::jsonb, $3::text[], $4::boolean) AS r", a).then((x) => x.r);
-      expect(await v([null, null, null, null])).toEqual([]);
-      expect(await v([["ncm_preenchido"], null, ["col:nome"], true])).toEqual(["ncm_preenchido"]); // mapa nulo = tudo vazio
-      expect(await v([["ncm_preenchido"], JSON.stringify([1]), ["col:nome"], true])).toEqual(["ncm_preenchido"]); // mapa que não é objeto
-      expect(await v([["ncm_preenchido"], JSON.stringify({ ncm_preenchido: false }), null, true])).toEqual([]); // unidades nulas = nada mudou
-      expect(await v([["ncm_preenchido", "ncm_preenchido"], JSON.stringify({}), ["col:nome"], true])).toEqual(["ncm_preenchido"]); // sem repetição
-      expect(await v([["ncm_preenchido"], JSON.stringify({ ncm_preenchido: true }), ["col:nome"], null])).toEqual([]); // tudo preenchido passa com a regra nula também
-      expect(await v([["categoria_definida", "ncm_preenchido"], JSON.stringify({ ncm_preenchido: false, categoria_definida: false }), ["col:ncm"], null])).toEqual(["categoria_definida", "ncm_preenchido"]); // regra 3 nula = trava dura (o lado seguro)
-    });
-  });
-});
-
-// ───────────────────────── 3) limite e saída ─────────────────────────
-/** `_reqs` do kanban como o teste os monta: um requisito qualquer em cada coluna que NÃO é manual (manuais ausente = nenhuma; o Reprovado é sempre manual). */
-const reqsDe = (caso: { fluxo: string[]; manuais?: string[] }): Record<string, string[]> =>
-  Object.fromEntries(caso.fluxo.filter((k) => !(caso.manuais ?? []).includes(k) && k !== "reprovado").map((k) => [k, ["x"]]));
-
-describe.skipIf(!RODA)("obrig-regua — _obrig_limite_puro, _obrig_destino_ok, _obrig_capar_derivacao (fixture `saida`)", () => {
-  it("todos os casos da fixture: limite, o que falta, os destinos e a derivação recortada", async () => {
-    const casos = fixture().saida;
-    expect(casos.length).toBeGreaterThanOrEqual(31);
-    await withTx(async (c) => {
-      await garante(c);
-      const erros: string[] = [];
-      let capados = 0;
-      let destinos = 0;
-      for (const caso of casos) {
-        const lim = (
-          await um<{ r: { limite: string | null; faltam: string[] } }>(c, "SELECT public._obrig_limite_puro($1::text[], $2::jsonb, $3::jsonb, $4::text) AS r", [caso.fluxo, JSON.stringify(caso.colunas), JSON.stringify(caso.cond), caso.status])
-        ).r;
-        if (lim.limite !== caso.limite) erros.push(`${caso.nome}: limite ${JSON.stringify(lim.limite)}, esperado ${JSON.stringify(caso.limite)}`);
-        if (JSON.stringify(lim.faltam) !== JSON.stringify(caso.faltam)) erros.push(`${caso.nome}: faltam ${JSON.stringify(lim.faltam)}, esperado ${JSON.stringify(caso.faltam)}`);
-        const pares: [string, boolean][] = [...(caso.para !== undefined ? [[caso.para, caso.destinoOk!] as [string, boolean]] : []), ...Object.entries(caso.destinos ?? {})];
-        for (const [para, ok] of pares) {
-          destinos++;
-          const r = (await um<{ r: boolean }>(c, "SELECT public._obrig_destino_ok($1::text[], $2::text, $3::text) AS r", [caso.fluxo, lim.limite, para])).r;
-          if (r !== ok) erros.push(`${caso.nome}: destino ${para} deu ${r}, esperado ${ok}`);
+// Os 4 blocos de comportamento rodam nos 2 estados: a 994000 exata e a 994000 com a 998600 (MATERIALIZED por cima). Mesma fixture, mesmos números.
+for (const est of ESTADOS) {
+  describe.skipIf(!RODA)(`obrig-regua [${est}] — _obrig_exigidos (fixture \`regua\`)`, () => {
+    it("todos os casos da fixture: o que é exigido na coluna do card, na ordem do catálogo", async () => {
+      const casos = fixture().regua;
+      expect(casos.length).toBeGreaterThanOrEqual(11);
+      await withTx(async (c) => {
+        await garante(c, est);
+        for (const caso of casos) {
+          await c.query("SAVEPOINT caso");
+          await montaLoja(c, caso);
+          await conferePreparo(c, caso, caso.nome);
+          const r = (await um<{ r: string[] }>(c, "SELECT public._obrig_exigidos($1::uuid, $2::boolean, $3::text) AS r", [T, caso.comprado ?? false, caso.status])).r;
+          expect(r, caso.nome).toEqual(caso.esperado);
+          await c.query("ROLLBACK TO SAVEPOINT caso");
         }
-        if (caso.derivacao) {
-          capados++;
-          const d = { derivavel: true, entrada: caso.fluxo[0], resultado: caso.derivacao.alvo, fixado: false, primeiraFalha: null, faltando: [], ...caso.derivacao };
-          const esperado = { ...d, ...(caso.capado ?? {}) };
-          const r = (
-            await um<{ r: unknown }>(c, "SELECT public._obrig_capar_derivacao($1::jsonb, $2::text[], $3::jsonb, $4::jsonb) AS r", [JSON.stringify(d), caso.fluxo, JSON.stringify(lim), JSON.stringify(reqsDe(caso))])
+      });
+    });
+
+    it("os casos que esperam [] têm um par que NÃO espera: o preparo não é vazio por engano", () => {
+      const casos = fixture().regua;
+      const exigem = new Set(casos.filter((x) => x.esperado.length > 0).map((x) => x.nome));
+      // cada caso que dá "nada" por uma regra de status/coluna/lista tem o seu controle que exige
+      for (const nome of ["na_coluna", "depois_da_coluna", "duas_chaves_colunas_diferentes", "comprado_controle_proprio_exige", "comprado_campo_que_se_aplica_exige"]) expect(exigem.has(nome), nome).toBe(true);
+      expect(casos.filter((x) => x.esperado.length === 0).length).toBeGreaterThanOrEqual(8);
+    });
+
+    it("colunas_efetivas: normaliza a coluna (lower+btrim), tira o que está fora do fluxo e da lista, e no comprado tira o que não se aplica; o fluxo informado vale sobre o da config", async () => {
+      await withTx(async (c) => {
+        await garante(c, est);
+        const fluxo = ["a", "b", "c", "d", "e"];
+        const colunas = { ncm_preenchido: " C ", categoria_definida: "Z", peso_preenchido: "b", aviamento_definido: "d", molde_preenchido: "a" };
+        const permitidos = ["ncm_preenchido", "categoria_definida", "aviamento_definido", "molde_preenchido"]; // peso fora da lista; categoria em coluna que não existe
+        await montaLoja(c, { fluxo, permitidos, colunas });
+        const ef = (comprado: boolean, fl: string[] | null = null) =>
+          um<{ j: Record<string, string> }>(c, "SELECT public._obrig_colunas_efetivas($1::uuid, $2::boolean, $3::text[]) AS j", [T, comprado, fl]).then((x) => x.j);
+        expect(await ef(false)).toEqual({ ncm_preenchido: "c", aviamento_definido: "d", molde_preenchido: "a" });
+        // comprado: lê o nível "comprado" (vazio aqui) — o próprio nível não vaza para o comprado
+        expect(await ef(true)).toEqual({});
+        await montaLoja(c, { fluxo, permitidos, colunas, comprado: true });
+        expect(await ef(true)).toEqual({ ncm_preenchido: "c" }); // aviamento e molde NÃO se aplicam ao comprado
+        expect(await ef(false)).toEqual({});
+        // o fluxo informado (a derivação da config proposta) vale sobre o da config gravada
+        expect(await ef(true, ["x", "c"])).toEqual({ ncm_preenchido: "c" });
+        expect(await ef(true, ["x", "y"])).toEqual({});
+        expect(await ef(true, [])).toEqual({});
+      });
+    });
+  });
+
+  // ───────────────────────── 2) veredito ─────────────────────────
+  describe.skipIf(!RODA)(`obrig-regua [${est}] — _obrig_veredito (fixture \`veredito\`)`, () => {
+    it("todos os casos da fixture: [] passa; senão os exigidos vazios, na ordem do catálogo", async () => {
+      const casos = fixture().veredito;
+      expect(casos.length).toBeGreaterThanOrEqual(17);
+      await withTx(async (c) => {
+        await garante(c, est);
+        const erros: string[] = [];
+        for (const caso of casos) {
+          const r = (await um<{ r: string[] }>(c, "SELECT public._obrig_veredito($1::text[], $2::jsonb, $3::text[], $4::boolean) AS r", [caso.exigidos, JSON.stringify(caso.depois), caso.unidades, caso.regra3])).r;
+          if (JSON.stringify(r) !== JSON.stringify(caso.esperado)) erros.push(`${caso.nome}: veio ${JSON.stringify(r)}, esperado ${JSON.stringify(caso.esperado)}`);
+        }
+        expect(erros).toEqual([]);
+      });
+    });
+
+    it("entradas nulas ou de lixo não quebram: sem exigidos, sem unidades ou sem mapa", async () => {
+      await withTx(async (c) => {
+        await garante(c, est);
+        const v = (a: unknown[]) => um<{ r: string[] }>(c, "SELECT public._obrig_veredito($1::text[], $2::jsonb, $3::text[], $4::boolean) AS r", a).then((x) => x.r);
+        expect(await v([null, null, null, null])).toEqual([]);
+        expect(await v([["ncm_preenchido"], null, ["col:nome"], true])).toEqual(["ncm_preenchido"]); // mapa nulo = tudo vazio
+        expect(await v([["ncm_preenchido"], JSON.stringify([1]), ["col:nome"], true])).toEqual(["ncm_preenchido"]); // mapa que não é objeto
+        expect(await v([["ncm_preenchido"], JSON.stringify({ ncm_preenchido: false }), null, true])).toEqual([]); // unidades nulas = nada mudou
+        expect(await v([["ncm_preenchido", "ncm_preenchido"], JSON.stringify({}), ["col:nome"], true])).toEqual(["ncm_preenchido"]); // sem repetição
+        expect(await v([["ncm_preenchido"], JSON.stringify({ ncm_preenchido: true }), ["col:nome"], null])).toEqual([]); // tudo preenchido passa com a regra nula também
+        expect(await v([["categoria_definida", "ncm_preenchido"], JSON.stringify({ ncm_preenchido: false, categoria_definida: false }), ["col:ncm"], null])).toEqual(["categoria_definida", "ncm_preenchido"]); // regra 3 nula = trava dura (o lado seguro)
+      });
+    });
+  });
+
+  // ───────────────────────── 3) limite e saída ─────────────────────────
+  /** `_reqs` do kanban como o teste os monta: um requisito qualquer em cada coluna que NÃO é manual (manuais ausente = nenhuma; o Reprovado é sempre manual). */
+  const reqsDe = (caso: { fluxo: string[]; manuais?: string[] }): Record<string, string[]> =>
+    Object.fromEntries(caso.fluxo.filter((k) => !(caso.manuais ?? []).includes(k) && k !== "reprovado").map((k) => [k, ["x"]]));
+
+  describe.skipIf(!RODA)(`obrig-regua [${est}] — _obrig_limite_puro, _obrig_destino_ok, _obrig_capar_derivacao (fixture \`saida\`)`, () => {
+    it("todos os casos da fixture: limite, o que falta, os destinos e a derivação recortada", async () => {
+      const casos = fixture().saida;
+      expect(casos.length).toBeGreaterThanOrEqual(31);
+      await withTx(async (c) => {
+        await garante(c, est);
+        const erros: string[] = [];
+        let capados = 0;
+        let destinos = 0;
+        for (const caso of casos) {
+          const lim = (
+            await um<{ r: { limite: string | null; faltam: string[] } }>(c, "SELECT public._obrig_limite_puro($1::text[], $2::jsonb, $3::jsonb, $4::text) AS r", [caso.fluxo, JSON.stringify(caso.colunas), JSON.stringify(caso.cond), caso.status])
           ).r;
-          if (JSON.stringify(Object.entries(r as object).sort()) !== JSON.stringify(Object.entries(esperado).sort())) erros.push(`${caso.nome}: derivação ${JSON.stringify(r)}, esperado ${JSON.stringify(esperado)}`);
+          if (lim.limite !== caso.limite) erros.push(`${caso.nome}: limite ${JSON.stringify(lim.limite)}, esperado ${JSON.stringify(caso.limite)}`);
+          if (JSON.stringify(lim.faltam) !== JSON.stringify(caso.faltam)) erros.push(`${caso.nome}: faltam ${JSON.stringify(lim.faltam)}, esperado ${JSON.stringify(caso.faltam)}`);
+          const pares: [string, boolean][] = [...(caso.para !== undefined ? [[caso.para, caso.destinoOk!] as [string, boolean]] : []), ...Object.entries(caso.destinos ?? {})];
+          for (const [para, ok] of pares) {
+            destinos++;
+            const r = (await um<{ r: boolean }>(c, "SELECT public._obrig_destino_ok($1::text[], $2::text, $3::text) AS r", [caso.fluxo, lim.limite, para])).r;
+            if (r !== ok) erros.push(`${caso.nome}: destino ${para} deu ${r}, esperado ${ok}`);
+          }
+          if (caso.derivacao) {
+            capados++;
+            const d = { derivavel: true, entrada: caso.fluxo[0], resultado: caso.derivacao.alvo, fixado: false, primeiraFalha: null, faltando: [], ...caso.derivacao };
+            const esperado = { ...d, ...(caso.capado ?? {}) };
+            const r = (
+              await um<{ r: unknown }>(c, "SELECT public._obrig_capar_derivacao($1::jsonb, $2::text[], $3::jsonb, $4::jsonb) AS r", [JSON.stringify(d), caso.fluxo, JSON.stringify(lim), JSON.stringify(reqsDe(caso))])
+            ).r;
+            if (JSON.stringify(Object.entries(r as object).sort()) !== JSON.stringify(Object.entries(esperado).sort())) erros.push(`${caso.nome}: derivação ${JSON.stringify(r)}, esperado ${JSON.stringify(esperado)}`);
+          }
         }
-      }
-      expect(erros).toEqual([]);
-      expect(capados).toBeGreaterThanOrEqual(13); // piso = a contagem real da fixture (13 casos com derivação; era 9)
-      expect(destinos).toBeGreaterThanOrEqual(25);
+        expect(erros).toEqual([]);
+        expect(capados).toBeGreaterThanOrEqual(13); // piso = a contagem real da fixture (13 casos com derivação; era 9)
+        expect(destinos).toBeGreaterThanOrEqual(25);
+      });
     });
-  });
 
-  it("a R6 só muda onde o MOTOR para: o limite e o destino continuam apontando a coluna manual", () => {
-    for (const nome of ["capar_teto_manual_para_antes", "capar_teto_manual_ja_na_ultima_automatica", "capar_teto_manual_sem_automatica_antes"]) {
-      const caso = fixture().saida.find((x) => x.nome === nome)!;
-      expect(caso.limite, nome).toBe("c");
-      expect(caso.para, nome).toBe("c");
-      expect(caso.destinoOk, nome).toBe(true);
-      expect(caso.manuais, nome).toContain("c");
-    }
-  });
+    it("a R6 só muda onde o MOTOR para: o limite e o destino continuam apontando a coluna manual", () => {
+      for (const nome of ["capar_teto_manual_para_antes", "capar_teto_manual_ja_na_ultima_automatica", "capar_teto_manual_sem_automatica_antes"]) {
+        const caso = fixture().saida.find((x) => x.nome === nome)!;
+        expect(caso.limite, nome).toBe("c");
+        expect(caso.para, nome).toBe("c");
+        expect(caso.destinoOk, nome).toBe(true);
+        expect(caso.manuais, nome).toContain("c");
+      }
+    });
 
-  it("limite_confere_com_a_definicao_do_plano: 400 casos sorteados (semente fixa) contra a conta literal de 7.7", async () => {
-    await withTx(async (c) => {
-      await garante(c);
-      let x = 20261224;
-      const rnd = (n: number) => ((x = (Math.imul(x, 1664525) + 1013904223) >>> 0) % n);
-      const CH = ["categoria_definida", "ncm_preenchido", "peso_preenchido", "estilista_definido"];
-      const erros: string[] = [];
-      for (let i = 0; i < 400; i++) {
-        const n = 3 + rnd(5);
-        const fluxo = Array.from({ length: n }, (_, k) => `c${k + 1}`);
-        if (rnd(3) === 0) fluxo.splice(1 + rnd(n - 1), 0, "reprovado");
-        const colunas: Record<string, string> = {};
-        const cond: Record<string, boolean> = {};
-        for (const k of CH) {
-          if (rnd(3) === 0) continue; // chave não exigida
-          colunas[k] = rnd(8) === 0 ? "fora" : fluxo[rnd(fluxo.length)];
-          cond[k] = rnd(2) === 0;
+    it("limite_confere_com_a_definicao_do_plano: 400 casos sorteados (semente fixa) contra a conta literal de 7.7", async () => {
+      await withTx(async (c) => {
+        await garante(c, est);
+        let x = 20261224;
+        const rnd = (n: number) => ((x = (Math.imul(x, 1664525) + 1013904223) >>> 0) % n);
+        const CH = ["categoria_definida", "ncm_preenchido", "peso_preenchido", "estilista_definido"];
+        const erros: string[] = [];
+        for (let i = 0; i < 400; i++) {
+          const n = 3 + rnd(5);
+          const fluxo = Array.from({ length: n }, (_, k) => `c${k + 1}`);
+          if (rnd(3) === 0) fluxo.splice(1 + rnd(n - 1), 0, "reprovado");
+          const colunas: Record<string, string> = {};
+          const cond: Record<string, boolean> = {};
+          for (const k of CH) {
+            if (rnd(3) === 0) continue; // chave não exigida
+            colunas[k] = rnd(8) === 0 ? "fora" : fluxo[rnd(fluxo.length)];
+            cond[k] = rnd(2) === 0;
+          }
+          const status = [...fluxo, "", "zzz"][rnd(fluxo.length + 2)];
+          // a conta LITERAL do plano
+          const pos = (col: string) => fluxo.indexOf(col) + 1 || null;
+          const vazias = Object.keys(colunas).filter((k) => cond[k] !== true);
+          let teto: number | null = null;
+          for (let p = 1; p <= fluxo.length && teto === null; p++) if (vazias.some((k) => pos(colunas[k]) !== null && pos(colunas[k])! <= p)) teto = p;
+          const atual = status === "" || status === "reprovado" ? 1 : pos(status) ?? 1;
+          const lim = teto === null ? null : fluxo[Math.max(teto, atual) - 1];
+          const faltam = teto === null ? [] : CH.filter((k) => vazias.includes(k) && pos(colunas[k]) !== null && pos(colunas[k])! <= Math.max(teto!, atual));
+          const r = (await um<{ r: { limite: string | null; faltam: string[] } }>(c, "SELECT public._obrig_limite_puro($1::text[], $2::jsonb, $3::jsonb, $4::text) AS r", [fluxo, JSON.stringify(colunas), JSON.stringify(cond), status])).r;
+          // as chaves do catálogo na ordem do catálogo: categoria < estilista < ncm < peso
+          const ordem = ["categoria_definida", "estilista_definido", "ncm_preenchido", "peso_preenchido"];
+          const faltamOrd = [...faltam].sort((a, b) => ordem.indexOf(a) - ordem.indexOf(b));
+          if (r.limite !== lim || JSON.stringify(r.faltam) !== JSON.stringify(faltamOrd)) erros.push(JSON.stringify({ fluxo, colunas, cond, status, veio: r, esperado: { lim, faltamOrd } }));
         }
-        const status = [...fluxo, "", "zzz"][rnd(fluxo.length + 2)];
-        // a conta LITERAL do plano
-        const pos = (col: string) => fluxo.indexOf(col) + 1 || null;
-        const vazias = Object.keys(colunas).filter((k) => cond[k] !== true);
-        let teto: number | null = null;
-        for (let p = 1; p <= fluxo.length && teto === null; p++) if (vazias.some((k) => pos(colunas[k]) !== null && pos(colunas[k])! <= p)) teto = p;
-        const atual = status === "" || status === "reprovado" ? 1 : pos(status) ?? 1;
-        const lim = teto === null ? null : fluxo[Math.max(teto, atual) - 1];
-        const faltam = teto === null ? [] : CH.filter((k) => vazias.includes(k) && pos(colunas[k]) !== null && pos(colunas[k])! <= Math.max(teto!, atual));
-        const r = (await um<{ r: { limite: string | null; faltam: string[] } }>(c, "SELECT public._obrig_limite_puro($1::text[], $2::jsonb, $3::jsonb, $4::text) AS r", [fluxo, JSON.stringify(colunas), JSON.stringify(cond), status])).r;
-        // as chaves do catálogo na ordem do catálogo: categoria < estilista < ncm < peso
-        const ordem = ["categoria_definida", "estilista_definido", "ncm_preenchido", "peso_preenchido"];
-        const faltamOrd = [...faltam].sort((a, b) => ordem.indexOf(a) - ordem.indexOf(b));
-        if (r.limite !== lim || JSON.stringify(r.faltam) !== JSON.stringify(faltamOrd)) erros.push(JSON.stringify({ fluxo, colunas, cond, status, veio: r, esperado: { lim, faltamOrd } }));
-      }
-      expect(erros.slice(0, 3)).toEqual([]);
-    });
-  });
-});
-
-// ───────────────────────── 4) inventário, comprados, config com lixo, ACL ─────────────────────────
-describe.skipIf(!RODA)("obrig-regua — unidades, comprados, config com lixo e EXECUTE", () => {
-  it("unidades_cobrem_catalogo: toda chave do catálogo aparece em alguma unidade; nenhuma unidade aponta para fora do catálogo; as unidades de 'outra mudança' têm []", async () => {
-    await withTx(async (c) => {
-      await garante(c);
-      const cat = await catalogo(c);
-      const un = (await um<{ j: Record<string, string[]> }>(c, "SELECT public._obrig_unidades() AS j")).j;
-      const usadas = new Set(Object.values(un).flat());
-      expect(cat.filter((k) => !usadas.has(k))).toEqual([]);
-      expect([...usadas].filter((k) => !cat.includes(k))).toEqual([]);
-      // a tabela 7.4 invertida: alguns pontos que o plano nomeia
-      expect(Object.keys(un)).toHaveLength(108);
-      expect(un["col:ncm"]).toEqual(["ncm_preenchido"]);
-      expect(un["col:data_lancamento"]).toEqual(["colecao_preenchida", "subcolecao_preenchida", "lancamento_semana_preenchido", "data_lancamento_preenchida"]);
-      expect(un["col:semana"]).toEqual(["lancamento_semana_preenchido"]);
-      expect(un["col:largura_cm"]).toEqual(["dimensoes_preenchidas"]);
-      expect(un["tab:modelo_colaboradores"]).toEqual(["modelista_definido", "piloteiro_definido"]);
-      expect(un["tab:modelo_aviamentos"]).toEqual(["aviamento_definido"]);
-      expect(un["tab:modelo_etiquetas"]).toEqual(["insumo_definido"]);
-      expect(un["tab:modelo_grades"]).toEqual(["grade_preenchida", "grade_todas_variantes"]);
-      expect(un["tab:modelo_tecidos"]).toEqual(["fornecedor_definido", "tecido_planejado", "grade_todas_variantes", "tecido_com_variante"]);
-      expect(un["pa:categoria_id"]).toEqual(["categoria_definida"]);
-      expect(un["pi:linha_id"]).toEqual(["linha_definida"]);
-      expect(un["pa:foto_url"]).toEqual(["anexo_modelo"]);
-      for (const u of ["col:nome", "col:origem", "col:versao", "tab:produto_acabado_variantes", "tab:produto_importado_variantes", "pa:nome", "pi:nome", "pi:categoria_id", "pi:peso_kg", "pa:semana", "pi:data_pedido"]) expect(un[u], u).toEqual([]);
-      // as isentas (a pessoa digita, mas nunca são julgadas) NÃO são unidade
-      for (const u of ["col:ref", "col:markup_editado", "col:custo_simulado", "col:status_planejamento", "col:lacrado", "col:proporcoes", "col:motivo_cancelamento", "col:modelo_base_id"]) expect(un[u], u).toBeUndefined();
+        expect(erros.slice(0, 3)).toEqual([]);
+      });
     });
   });
 
-  it("comprado_24: o catálogo menos _obrig_na_comprado() são 24 chaves; a lista contém as 7 do kanban e só pode AUMENTAR", async () => {
-    await withTx(async (c) => {
-      await garante(c);
-      const cat = await catalogo(c);
-      const na = (await um<{ a: string[] }>(c, "SELECT public._obrig_na_comprado() AS a")).a;
-      const kanban = (await um<{ a: string[] }>(c, "SELECT public._kanban_cond_na_comprado() AS a")).a;
-      expect(kanban).toHaveLength(7);
-      for (const k of kanban) expect(na, k).toContain(k);
-      expect(new Set(na).size).toBe(na.length);
-      expect(na).toHaveLength(18);
-      expect(cat.filter((k) => !na.includes(k))).toHaveLength(24);
-      // as 11 além das 7 do kanban (plano 7.4, "Comprados")
-      for (const k of ["aviamento_definido", "insumo_definido", "servico_mo_preenchido", "modelista_definido", "piloteiro_definido", "data_desenho_tecnico", "data_aprovacao", "anexo_croqui", "desenho_tecnico_anexado", "fotos_referencia_anexadas", "ficha_medida_anexada"]) expect(na, k).toContain(k);
-      // as 24 que valem para PA/PI
-      expect(cat.filter((k) => !na.includes(k))).toEqual([
-        "categoria_definida", "subcategoria1_definida", "subcategoria2_definida", "estilista_definido", "linha_definida", "colecao_preenchida", "subcolecao_preenchida", "lancamento_semana_preenchido",
-        "mes_definido", "ano_definido", "ncm_preenchido", "titulo_pagina_preenchido", "keywords_preenchidas", "descricao_produto_preenchida", "peso_preenchido", "dimensoes_preenchidas",
-        "fornecedor_definido", "preco_venda_preenchido", "preco_atacado_preenchido", "preco_anterior_preenchido", "data_lancamento_preenchida", "data_lancamento_real_preenchida", "grade_preenchida", "anexo_modelo",
-      ]);
+  // ───────────────────────── 4) inventário, comprados, config com lixo, ACL ─────────────────────────
+  describe.skipIf(!RODA)(`obrig-regua [${est}] — unidades, comprados, config com lixo e EXECUTE`, () => {
+    it("unidades_cobrem_catalogo: toda chave do catálogo aparece em alguma unidade; nenhuma unidade aponta para fora do catálogo; as unidades de 'outra mudança' têm []", async () => {
+      await withTx(async (c) => {
+        await garante(c, est);
+        const cat = await catalogo(c);
+        const un = (await um<{ j: Record<string, string[]> }>(c, "SELECT public._obrig_unidades() AS j")).j;
+        const usadas = new Set(Object.values(un).flat());
+        expect(cat.filter((k) => !usadas.has(k))).toEqual([]);
+        expect([...usadas].filter((k) => !cat.includes(k))).toEqual([]);
+        // a tabela 7.4 invertida: alguns pontos que o plano nomeia
+        expect(Object.keys(un)).toHaveLength(108);
+        expect(un["col:ncm"]).toEqual(["ncm_preenchido"]);
+        expect(un["col:data_lancamento"]).toEqual(["colecao_preenchida", "subcolecao_preenchida", "lancamento_semana_preenchido", "data_lancamento_preenchida"]);
+        expect(un["col:semana"]).toEqual(["lancamento_semana_preenchido"]);
+        expect(un["col:largura_cm"]).toEqual(["dimensoes_preenchidas"]);
+        expect(un["tab:modelo_colaboradores"]).toEqual(["modelista_definido", "piloteiro_definido"]);
+        expect(un["tab:modelo_aviamentos"]).toEqual(["aviamento_definido"]);
+        expect(un["tab:modelo_etiquetas"]).toEqual(["insumo_definido"]);
+        expect(un["tab:modelo_grades"]).toEqual(["grade_preenchida", "grade_todas_variantes"]);
+        expect(un["tab:modelo_tecidos"]).toEqual(["fornecedor_definido", "tecido_planejado", "grade_todas_variantes", "tecido_com_variante"]);
+        expect(un["pa:categoria_id"]).toEqual(["categoria_definida"]);
+        expect(un["pi:linha_id"]).toEqual(["linha_definida"]);
+        expect(un["pa:foto_url"]).toEqual(["anexo_modelo"]);
+        for (const u of ["col:nome", "col:origem", "col:versao", "tab:produto_acabado_variantes", "tab:produto_importado_variantes", "pa:nome", "pi:nome", "pi:categoria_id", "pi:peso_kg", "pa:semana", "pi:data_pedido"]) expect(un[u], u).toEqual([]);
+        // as isentas (a pessoa digita, mas nunca são julgadas) NÃO são unidade
+        for (const u of ["col:ref", "col:markup_editado", "col:custo_simulado", "col:status_planejamento", "col:lacrado", "col:proporcoes", "col:motivo_cancelamento", "col:modelo_base_id"]) expect(un[u], u).toBeUndefined();
+      });
     });
-  });
 
-  it("cfg_lixo_nao_quebra: obrig_colunas com qualquer lixo = 'não exigir', nunca erro (o admin da loja grava tenant_config direto, sem validação)", async () => {
-    await withTx(async (c) => {
-      await garante(c);
-      const fluxo = ["a", "b", "c", "d", "e"];
-      const lixos: [string, unknown][] = [
-        ["nivel_lista", { proprio: [] }],
-        ["valor_numero", { proprio: { ncm_preenchido: 5 } }],
-        ["chave_solta", { x: 1 }],
-        ["valor_vazio", { proprio: { ncm_preenchido: "" } }],
-        ["valor_so_espaco", { proprio: { ncm_preenchido: "   " } }],
-        ["valor_nulo", { proprio: { ncm_preenchido: null } }],
-        ["valor_lista", { proprio: { ncm_preenchido: ["c"] } }],
-        ["valor_objeto", { proprio: { ncm_preenchido: { c: 1 } } }],
-        ["valor_booleano", { proprio: { ncm_preenchido: true } }],
-        ["chave_fora_do_catalogo", { proprio: { campo_que_nao_existe: "c" } }],
-        ["niveis_de_tipo_errado", { proprio: "texto", comprado: 7 }],
-        ["nivel_nulo", { proprio: null, comprado: null }],
-        ["vazio", {}],
-      ];
-      const esperadoCfg = { permitidos: ["ncm_preenchido"], colunas: { proprio: {}, comprado: {} }, exige_envio: true };
-      for (const [nome, lixo] of lixos) {
-        await c.query("SAVEPOINT lixo");
-        await montaLoja(c, { fluxo, permitidos: ["ncm_preenchido"], colunas: {}, obrigColunas: lixo });
-        const cfg = (await um<{ j: unknown }>(c, "SELECT public._obrig_cfg($1) AS j", [T])).j;
-        expect(cfg, nome).toEqual(esperadoCfg);
-        expect((await um<{ r: boolean }>(c, "SELECT public._obrig_ativo($1) AS r", [T])).r, nome).toBe(false);
-        for (const comprado of [false, true]) {
-          expect((await um<{ r: unknown }>(c, "SELECT public._obrig_colunas_efetivas($1, $2) AS r", [T, comprado])).r, `${nome} efetivas ${comprado}`).toEqual({});
-          expect((await um<{ r: string[] }>(c, "SELECT public._obrig_exigidos($1, $2, 'e') AS r", [T, comprado])).r, `${nome} exigidos ${comprado}`).toEqual([]);
+    it("comprado_24: o catálogo menos _obrig_na_comprado() são 24 chaves; a lista contém as 7 do kanban e só pode AUMENTAR", async () => {
+      await withTx(async (c) => {
+        await garante(c, est);
+        const cat = await catalogo(c);
+        const na = (await um<{ a: string[] }>(c, "SELECT public._obrig_na_comprado() AS a")).a;
+        const kanban = (await um<{ a: string[] }>(c, "SELECT public._kanban_cond_na_comprado() AS a")).a;
+        expect(kanban).toHaveLength(7);
+        for (const k of kanban) expect(na, k).toContain(k);
+        expect(new Set(na).size).toBe(na.length);
+        expect(na).toHaveLength(18);
+        expect(cat.filter((k) => !na.includes(k))).toHaveLength(24);
+        // as 11 além das 7 do kanban (plano 7.4, "Comprados")
+        for (const k of ["aviamento_definido", "insumo_definido", "servico_mo_preenchido", "modelista_definido", "piloteiro_definido", "data_desenho_tecnico", "data_aprovacao", "anexo_croqui", "desenho_tecnico_anexado", "fotos_referencia_anexadas", "ficha_medida_anexada"]) expect(na, k).toContain(k);
+        // as 24 que valem para PA/PI
+        expect(cat.filter((k) => !na.includes(k))).toEqual([
+          "categoria_definida", "subcategoria1_definida", "subcategoria2_definida", "estilista_definido", "linha_definida", "colecao_preenchida", "subcolecao_preenchida", "lancamento_semana_preenchido",
+          "mes_definido", "ano_definido", "ncm_preenchido", "titulo_pagina_preenchido", "keywords_preenchidas", "descricao_produto_preenchida", "peso_preenchido", "dimensoes_preenchidas",
+          "fornecedor_definido", "preco_venda_preenchido", "preco_atacado_preenchido", "preco_anterior_preenchido", "data_lancamento_preenchida", "data_lancamento_real_preenchida", "grade_preenchida", "anexo_modelo",
+        ]);
+      });
+    });
+
+    it("cfg_lixo_nao_quebra: obrig_colunas com qualquer lixo = 'não exigir', nunca erro (o admin da loja grava tenant_config direto, sem validação)", async () => {
+      await withTx(async (c) => {
+        await garante(c, est);
+        const fluxo = ["a", "b", "c", "d", "e"];
+        const lixos: [string, unknown][] = [
+          ["nivel_lista", { proprio: [] }],
+          ["valor_numero", { proprio: { ncm_preenchido: 5 } }],
+          ["chave_solta", { x: 1 }],
+          ["valor_vazio", { proprio: { ncm_preenchido: "" } }],
+          ["valor_so_espaco", { proprio: { ncm_preenchido: "   " } }],
+          ["valor_nulo", { proprio: { ncm_preenchido: null } }],
+          ["valor_lista", { proprio: { ncm_preenchido: ["c"] } }],
+          ["valor_objeto", { proprio: { ncm_preenchido: { c: 1 } } }],
+          ["valor_booleano", { proprio: { ncm_preenchido: true } }],
+          ["chave_fora_do_catalogo", { proprio: { campo_que_nao_existe: "c" } }],
+          ["niveis_de_tipo_errado", { proprio: "texto", comprado: 7 }],
+          ["nivel_nulo", { proprio: null, comprado: null }],
+          ["vazio", {}],
+        ];
+        const esperadoCfg = { permitidos: ["ncm_preenchido"], colunas: { proprio: {}, comprado: {} }, exige_envio: true };
+        for (const [nome, lixo] of lixos) {
+          await c.query("SAVEPOINT lixo");
+          await montaLoja(c, { fluxo, permitidos: ["ncm_preenchido"], colunas: {}, obrigColunas: lixo });
+          const cfg = (await um<{ j: unknown }>(c, "SELECT public._obrig_cfg($1) AS j", [T])).j;
+          expect(cfg, nome).toEqual(esperadoCfg);
+          expect((await um<{ r: boolean }>(c, "SELECT public._obrig_ativo($1) AS r", [T])).r, nome).toBe(false);
+          for (const comprado of [false, true]) {
+            expect((await um<{ r: unknown }>(c, "SELECT public._obrig_colunas_efetivas($1, $2) AS r", [T, comprado])).r, `${nome} efetivas ${comprado}`).toEqual({});
+            expect((await um<{ r: string[] }>(c, "SELECT public._obrig_exigidos($1, $2, 'e') AS r", [T, comprado])).r, `${nome} exigidos ${comprado}`).toEqual([]);
+          }
+          await c.query("ROLLBACK TO SAVEPOINT lixo");
         }
-        await c.query("ROLLBACK TO SAVEPOINT lixo");
-      }
-      // o par válido ao lado do lixo vale; o lixo some
-      await montaLoja(c, { fluxo, permitidos: ["ncm_preenchido", "categoria_definida"], colunas: {}, obrigColunas: { proprio: { ncm_preenchido: " C ", categoria_definida: 5, campo_que_nao_existe: "c" }, comprado: [] } });
-      expect((await um<{ j: any }>(c, "SELECT public._obrig_cfg($1) AS j", [T])).j.colunas).toEqual({ proprio: { ncm_preenchido: " C " }, comprado: {} });
-      expect((await um<{ r: boolean }>(c, "SELECT public._obrig_ativo($1) AS r", [T])).r).toBe(true);
-      expect((await um<{ r: string[] }>(c, "SELECT public._obrig_exigidos($1, false, 'e') AS r", [T])).r).toEqual(["ncm_preenchido"]);
-      // loja sem linha de lista, sem linha de config e sem loja: vazio, sem erro
-      for (const t of [null, "00000000-0000-4000-8000-0000000000ff"]) {
-        const cfg = (await um<{ j: any }>(c, "SELECT public._obrig_cfg($1::uuid) AS j", [t])).j;
-        expect(cfg, String(t)).toEqual({ permitidos: [], colunas: { proprio: {}, comprado: {} }, exige_envio: true });
-        expect((await um<{ r: boolean }>(c, "SELECT public._obrig_ativo($1::uuid) AS r", [t])).r, String(t)).toBe(false);
-        expect((await um<{ r: string[] }>(c, "SELECT public._obrig_exigidos($1::uuid, false, 'a') AS r", [t])).r, String(t)).toEqual([]);
-      }
+        // o par válido ao lado do lixo vale; o lixo some
+        await montaLoja(c, { fluxo, permitidos: ["ncm_preenchido", "categoria_definida"], colunas: {}, obrigColunas: { proprio: { ncm_preenchido: " C ", categoria_definida: 5, campo_que_nao_existe: "c" }, comprado: [] } });
+        expect((await um<{ j: any }>(c, "SELECT public._obrig_cfg($1) AS j", [T])).j.colunas).toEqual({ proprio: { ncm_preenchido: " C " }, comprado: {} });
+        expect((await um<{ r: boolean }>(c, "SELECT public._obrig_ativo($1) AS r", [T])).r).toBe(true);
+        expect((await um<{ r: string[] }>(c, "SELECT public._obrig_exigidos($1, false, 'e') AS r", [T])).r).toEqual(["ncm_preenchido"]);
+        // loja sem linha de lista, sem linha de config e sem loja: vazio, sem erro
+        for (const t of [null, "00000000-0000-4000-8000-0000000000ff"]) {
+          const cfg = (await um<{ j: any }>(c, "SELECT public._obrig_cfg($1::uuid) AS j", [t])).j;
+          expect(cfg, String(t)).toEqual({ permitidos: [], colunas: { proprio: {}, comprado: {} }, exige_envio: true });
+          expect((await um<{ r: boolean }>(c, "SELECT public._obrig_ativo($1::uuid) AS r", [t])).r, String(t)).toBe(false);
+          expect((await um<{ r: string[] }>(c, "SELECT public._obrig_exigidos($1::uuid, false, 'a') AS r", [t])).r, String(t)).toEqual([]);
+        }
+      });
     });
-  });
 
-  it("ativo: só com chave liberada E coluna escolhida (em qualquer dos 2 níveis); lista vazia ou coluna sem chave = false", async () => {
-    await withTx(async (c) => {
-      await garante(c);
-      const fluxo = ["a", "b", "c"];
-      const ativo = async () => (await um<{ r: boolean }>(c, "SELECT public._obrig_ativo($1) AS r", [T])).r;
-      await montaLoja(c, { fluxo, permitidos: [], colunas: { ncm_preenchido: "a" } });
-      expect(await ativo()).toBe(false); // coluna escolhida, mas a loja não pode exigir
-      await montaLoja(c, { fluxo, permitidos: ["ncm_preenchido"], colunas: {} });
-      expect(await ativo()).toBe(false); // liberada, sem coluna
-      await montaLoja(c, { fluxo, permitidos: ["ncm_preenchido"], colunas: { ncm_preenchido: "a" } });
-      expect(await ativo()).toBe(true);
-      await montaLoja(c, { fluxo, permitidos: ["ncm_preenchido"], colunas: { ncm_preenchido: "a" }, comprado: true });
-      expect(await ativo()).toBe(true); // só no nível do comprado também conta
-      await montaLoja(c, { fluxo, permitidos: ["categoria_definida"], colunas: { ncm_preenchido: "a" } });
-      expect(await ativo()).toBe(false); // coluna escolhida para outra chave
+    it("ativo: só com chave liberada E coluna escolhida (em qualquer dos 2 níveis); lista vazia ou coluna sem chave = false", async () => {
+      await withTx(async (c) => {
+        await garante(c, est);
+        const fluxo = ["a", "b", "c"];
+        const ativo = async () => (await um<{ r: boolean }>(c, "SELECT public._obrig_ativo($1) AS r", [T])).r;
+        await montaLoja(c, { fluxo, permitidos: [], colunas: { ncm_preenchido: "a" } });
+        expect(await ativo()).toBe(false); // coluna escolhida, mas a loja não pode exigir
+        await montaLoja(c, { fluxo, permitidos: ["ncm_preenchido"], colunas: {} });
+        expect(await ativo()).toBe(false); // liberada, sem coluna
+        await montaLoja(c, { fluxo, permitidos: ["ncm_preenchido"], colunas: { ncm_preenchido: "a" } });
+        expect(await ativo()).toBe(true);
+        await montaLoja(c, { fluxo, permitidos: ["ncm_preenchido"], colunas: { ncm_preenchido: "a" }, comprado: true });
+        expect(await ativo()).toBe(true); // só no nível do comprado também conta
+        await montaLoja(c, { fluxo, permitidos: ["categoria_definida"], colunas: { ncm_preenchido: "a" } });
+        expect(await ativo()).toBe(false); // coluna escolhida para outra chave
+      });
     });
-  });
 
-  it("execute_revogado: as 10 funções sem EXECUTE para PUBLIC, anon e authenticated; volatilidade, SECURITY DEFINER e search_path como o plano manda", async () => {
-    await withTx(async (c) => {
-      await garante(c);
-      expect(FUNCOES).toHaveLength(10);
-      for (const f of FUNCOES) {
-        const r = await um<{ anon: boolean; auth: boolean; publico: boolean; vol: string; definer: boolean; cfg: string[] | null; n: number }>(
-          c,
-          `SELECT has_function_privilege('anon', p.oid, 'EXECUTE') AS anon, has_function_privilege('authenticated', p.oid, 'EXECUTE') AS auth,
+    it("execute_revogado: as 10 funções sem EXECUTE para PUBLIC, anon e authenticated; volatilidade, SECURITY DEFINER e search_path como o plano manda", async () => {
+      await withTx(async (c) => {
+        await garante(c, est);
+        expect(FUNCOES).toHaveLength(10);
+        for (const f of FUNCOES) {
+          const r = await um<{ anon: boolean; auth: boolean; publico: boolean; vol: string; definer: boolean; cfg: string[] | null; n: number }>(
+            c,
+            `SELECT has_function_privilege('anon', p.oid, 'EXECUTE') AS anon, has_function_privilege('authenticated', p.oid, 'EXECUTE') AS auth,
                   EXISTS (SELECT 1 FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) x WHERE x.grantee = 0 AND x.privilege_type = 'EXECUTE') AS publico,
                   p.provolatile AS vol, p.prosecdef AS definer, p.proconfig AS cfg,
                   (SELECT count(*)::int FROM pg_proc q WHERE q.pronamespace = 'public'::regnamespace AND q.proname = $2) AS n
              FROM pg_proc p WHERE p.oid = to_regprocedure($1)`,
-          [f.sig, f.nome],
-        );
-        expect(r, f.sig).toBeTruthy();
-        expect(r.n, `${f.nome}: uma só assinatura`).toBe(1);
-        expect([r.anon, r.auth, r.publico], `${f.sig}: EXECUTE (anon, authenticated, PUBLIC)`).toEqual([false, false, false]);
-        expect(r.vol, `${f.sig}: volatilidade`).toBe(f.vol);
-        expect(r.definer, `${f.sig}: SECURITY DEFINER`).toBe(f.definer);
-        expect(r.cfg, `${f.sig}: search_path`).toEqual(["search_path=public"]);
-      }
+            [f.sig, f.nome],
+          );
+          expect(r, f.sig).toBeTruthy();
+          expect(r.n, `${f.nome}: uma só assinatura`).toBe(1);
+          expect([r.anon, r.auth, r.publico], `${f.sig}: EXECUTE (anon, authenticated, PUBLIC)`).toEqual([false, false, false]);
+          expect(r.vol, `${f.sig}: volatilidade`).toBe(f.vol);
+          expect(r.definer, `${f.sig}: SECURITY DEFINER`).toBe(f.definer);
+          expect(r.cfg, `${f.sig}: search_path`).toEqual(["search_path=public"]);
+        }
+      });
+    });
+
+    it("os corpos das 10 não citam o que não usam (os _down_drop varrem o texto): nada do kanban além do que chamam, e nenhum nome de migration", async () => {
+      await withTx(async (c) => {
+        await garante(c, est);
+        for (const f of FUNCOES) {
+          const src = (await um<{ s: string }>(c, "SELECT prosrc AS s FROM pg_proc WHERE oid = to_regprocedure($1)", [f.sig])).s;
+          for (const proibido of ["_kanban_cond_na_comprado", "kanban_transicoes", "kanban_requisitos", "_kanban_derivar_puro", "loss_padrao", "modelo_peca_teste"]) expect(src, `${f.nome} cita ${proibido}`).not.toContain(proibido);
+          expect(src, `${f.nome}: só ASCII no corpo`).toMatch(/^[\x09\x0A\x0D\x20-\x7E]*$/);
+        }
+      });
     });
   });
 
-  it("os corpos das 10 não citam o que não usam (os _down_drop varrem o texto): nada do kanban além do que chamam, e nenhum nome de migration", async () => {
-    await withTx(async (c) => {
-      await garante(c);
-      for (const f of FUNCOES) {
-        const src = (await um<{ s: string }>(c, "SELECT prosrc AS s FROM pg_proc WHERE oid = to_regprocedure($1)", [f.sig])).s;
-        for (const proibido of ["_kanban_cond_na_comprado", "kanban_transicoes", "kanban_requisitos", "_kanban_derivar_puro", "loss_padrao", "modelo_peca_teste"]) expect(src, `${f.nome} cita ${proibido}`).not.toContain(proibido);
-        expect(src, `${f.nome}: só ASCII no corpo`).toMatch(/^[\x09\x0A\x0D\x20-\x7E]*$/);
-      }
-    });
-  });
-});
+}
 
-// ───────────────────────── 5) a migration e os inversos ─────────────────────────
+// ───────────────────────── 5) a migration e os inversos (SÓ o texto exato da 994000: `garante(c)` desfaz a 998600) ─────────────────────────
 interface Md5Cab { sig: string; depois: string; neutro: string | null }
 const cabecalho = (): Md5Cab[] =>
   [...ler(MIG).matchAll(/^--\s+(public\._obrig_[a-z_]+\([^)]*\))\s+DEPOIS\s+([0-9a-f]{32})(?:\s+NEUTRO\s+([0-9a-f]{32}))?\s*$/gm)].map((m) => ({ sig: m[1], depois: m[2], neutro: m[3] ?? null }));
