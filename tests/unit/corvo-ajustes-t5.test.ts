@@ -23,6 +23,7 @@ import { CONDICAO_BY_KEY } from "@/lib/kanban-condicoes";
 import { TEXTO_LANCAR_DATA } from "@/lib/lancar";
 import { cfgCorvo, modeloDoCaso } from "../fixtures/corvo-destinos-casos";
 
+import { OBRIG_VAZIA } from "@/lib/obrigatorios/gate";
 const PLAN = "criacao_planejamento";
 const DEV = "criacao_desenvolvimento";
 const FECHAR_LACRADO = "criacao_planejamento:fechar_lacrado";
@@ -45,6 +46,7 @@ const KANBAN_BASE: EntradaEstadoCorvo["kanban"] = {
   derivacao: null,
   refNaEtapa: false,
   transicoes: {},
+  statusPlanejamento: null, obrig: OBRIG_VAZIA, obrigPronto: true, obrigErro: false,
 };
 function entrada(o: Partial<EntradaEstadoCorvo> = {}): EntradaEstadoCorvo {
   return {
@@ -214,7 +216,7 @@ describe("I-3 — sem a ficha, o item que mora nela NUNCA sai como 'você pode p
 
 // ═════════════════════════════════════════════ Menor 3 ═════════════════════════════════════════════
 describe("Menor 3 — `conferenciaDoCorvo`: carregando, com erro ou sem acesso, o corvo não afirma que nada falta", () => {
-  const base = { fase: "kanban" as const, condProntas: true, regrasComErro: false, fonteExplosao: "pronta" as const };
+  const base = { fase: "kanban" as const, condProntas: true, regrasComErro: false, fonteExplosao: "pronta" as const, obrigPronto: true, obrigErro: false };
   it("tudo pronto = 'ok'", () => { expect(conferenciaDoCorvo(base)).toBe("ok"); });
   it("no quadro com as condições ainda carregando = 'conferindo'; com erro nelas = 'falhou'", () => {
     expect(conferenciaDoCorvo({ ...base, condProntas: false })).toBe("conferindo");

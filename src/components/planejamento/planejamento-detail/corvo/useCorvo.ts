@@ -4,6 +4,8 @@
  *
  * O corvo só CONSOME: destinos/faltas = `destinosDoCorvo` (T1: a mesma conta do quadro), pendências do Enviar à Explosão = `pendenciasEnvioExplosao`,
  * bloqueios da Ordem/Lançar = os que o Sheet já calcula, frases = `falaDoCorvo` (T2). Nenhum requisito é recalculado aqui.
+ * Campos obrigatórios (Deploy E, Task 10C): o que a loja exige vem dos destinos (`obrigFaltando`/`obrigNoLimite`, que leem `destinoDropComObrig`/`moverDiretoPermitido`/
+ * `limiteDoModelo` da Task 7) e das pendências do envio com `obrigKey`; viram item "Preencher: <campo>" com a MESMA permissão, "quem pode" e trava de um item do catálogo.
  *
  * TRÊS chaves por item, que NÃO são a mesma coisa (um item de pendência as separa):
  *   • `perm`  — a chave da PERMISSÃO local (`usuarioPodeItem`);
@@ -24,11 +26,13 @@ import { CONDICAO_BY_KEY } from "@/lib/kanban-condicoes";
 import { normalizarOrigem } from "@/lib/origem";
 import { alvoDaCondicao, type AlvoCorvo } from "@/lib/corvo/alvos";
 import { destinosDoCorvo, type DestinoCorvo, type DestinosCorvo } from "@/lib/corvo/destinos";
-import { TEXTO_SEM_PERMISSAO_LACRADO, falaDoCorvo, type Conferencia, type EstadoCorvo, type FalaCorvo, type ItemFala } from "@/lib/corvo/fala";
+import { PREFIXO_OBRIGATORIO, TEXTO_SEM_PERMISSAO_LACRADO, falaDoCorvo, type Conferencia, type EstadoCorvo, type FalaCorvo, type ItemFala } from "@/lib/corvo/fala";
 import {
   MOTIVO_NADA_A_PREENCHER, MOTIVO_SO_VER_AQUI, SECOES_DA_FICHA, itemEditavelAgora, itemSemBypassAdmin, usuarioPodeItem, type CtxItem, type TravasSheet,
 } from "@/lib/corvo/permissao";
 import { MOTIVO_LACRADO_SO_LE } from "@/lib/lacrado";
+import { OBRIG_ROTULO } from "@/lib/obrigatorios/catalogo";
+import { obrigDecidivel } from "@/lib/obrigatorios/gate";
 import { podeFecharLacrado } from "@/lib/preco-permissao";
 import { PREF_DESTINOS, PREF_SILENCIO, gravarDestinoLembrado, lerDestinoLembrado } from "@/lib/corvo/prefs";
 import { TEXTO_LANCAR_CQ, TEXTO_LANCAR_DATA, TEXTO_LANCAR_MO, TEXTO_LANCAR_MO_REABRE } from "@/lib/lancar";
@@ -43,7 +47,10 @@ export type EntradaEstadoCorvo = {
   enviada: boolean;
   lancado: boolean;
   /** `regrasComErro` (a config da loja OU as condições do card falharam ao carregar): omitido = sem erro. */
-  kanban: Pick<FichaKanban, "kanbanCfg" | "cond" | "condProntas" | "modeloKanban" | "statusEfetivo" | "derivacao" | "refNaEtapa" | "transicoes"> & Partial<Pick<FichaKanban, "regrasComErro">>;
+  kanban: Pick<FichaKanban, "kanbanCfg" | "cond" | "condProntas" | "modeloKanban" | "statusEfetivo" | "derivacao" | "refNaEtapa" | "transicoes">
+    // Campos obrigatórios (Task 10C): obrigatórios no tipo, para quem monta a entrada não esquecer (sem eles o corvo não sabe se pode dizer "Pronto!")
+    & Pick<FichaKanban, "statusPlanejamento" | "obrig" | "obrigPronto" | "obrigErro">
+    & Partial<Pick<FichaKanban, "regrasComErro">>;
   isComprado: boolean;
   /** O destino lembrado (já lido das prefs); só vale se ainda for um destino da lista (`destinos.seguir` ∪ `destinos.manuais`). */
   destinoLembrado: string | null;
@@ -106,10 +113,16 @@ export function fonteExplosaoDe(i: {
  * O corvo sabe o que diz? Só no QUADRO as condições do card existem (a consulta é desligada antes da Ordem e depois do Lançar: `condProntas` é falso por
  * desenho, não é "carregando"). Erro vence carregando; carregando vence "sem acesso".
  */
-export function conferenciaDoCorvo(i: { fase: EstadoCorvo["fase"]; condProntas: boolean; regrasComErro: boolean; fonteExplosao: FonteExplosao }): Conferencia {
+export function conferenciaDoCorvo(i: {
+  fase: EstadoCorvo["fase"]; condProntas: boolean; regrasComErro: boolean; fonteExplosao: FonteExplosao;
+  /** Campos obrigatórios (Task 10C): a config da loja chegou (`useFichaKanban.obrigPronto`) / deu erro (`obrigErro`). */
+  obrigPronto: boolean; obrigErro: boolean;
+}): Conferencia {
   if (i.fase !== "kanban") return "ok";
-  if (i.regrasComErro || i.fonteExplosao === "falhou") return "falhou";
-  if (!i.condProntas || i.fonteExplosao === "conferindo") return "conferindo";
+  // É o CONTRÁRIO da regra das outras telas (que não bloqueiam sem a config e deixam o banco decidir): o corvo não decide nada, então sem saber ele DIZ que está
+  // conferindo (ou que não conseguiu), nunca "Pronto!" nem "nada falta".
+  if (i.regrasComErro || i.obrigErro || i.fonteExplosao === "falhou") return "falhou";
+  if (!i.condProntas || !i.obrigPronto || i.fonteExplosao === "conferindo") return "conferindo";
   if (i.fonteExplosao === "sem_acesso") return "parcial";
   return "ok";
 }
@@ -131,7 +144,10 @@ export function faseDoCard(i: Pick<EntradaEstadoCorvo, "enviada" | "lancado">): 
 export function destinosDoCard(i: Pick<EntradaEstadoCorvo, "enviada" | "lancado" | "kanban">): DestinosCorvo | null {
   if (faseDoCard(i) !== "kanban" || !i.kanban.condProntas) return null;
   const k = i.kanban;
-  return destinosDoCorvo({ modelo: k.modeloKanban, cfg: k.kanbanCfg, cond: k.cond, statusEfetivo: k.statusEfetivo, transicoes: k.transicoes });
+  // a MESMA leitura do "Mover para…" do Sheet (`modeloMover`/`obrigMover`): o card com o status do Planejamento e a config só quando pronta e sem erro (senão vazia = a lista de hoje, e o corvo diz "conferindo")
+  const modelo = { ...k.modeloKanban, status_planejamento: k.statusPlanejamento };
+  const obrig = obrigDecidivel({ cfg: k.obrig, pronto: k.obrigPronto, erro: k.obrigErro });
+  return destinosDoCorvo({ modelo, cfg: k.kanbanCfg, cond: k.cond, statusEfetivo: k.statusEfetivo, transicoes: k.transicoes, obrig });
 }
 
 /** As chaves de destino que valem hoje (para validar o que foi lembrado). */
@@ -241,10 +257,33 @@ function construir(i: EntradaEstadoCorvo): Montado {
     ? [...destinos.seguir, ...destinos.manuais].find((d) => d.key === destinoEscolhido) ?? destinos.seguir[0] ?? null
     : null;
 
-  const itensDestino = emJogo ? emJogo.faltando.map((k, n) => doCatalogo("destino", n, k)) : [];
+  // Campo obrigatório da loja (Task 10C): "Preencher: <campo>", com a MESMA permissão, "quem pode" e trava de um item do catálogo (o campo travado — custo fechado, Lacrado,
+  // Integração — mostra o motivo que já existe). `fornecedor_definido` tem alvo `texto` (o fornecedor do produto interno vem do cadastro do Tecido 1): item sem voo.
+  const doObrigatorio = (bloco: string, indice: number, key: string): ItemFala => ({
+    ...item(
+      { perm: key, rpc: key, trava: key, unica: `${bloco}:${indice}:${key}` },
+      PREFIXO_OBRIGATORIO + (OBRIG_ROTULO.get(key) ?? CONDICAO_BY_KEY.get(key)?.label ?? key),
+      alvoDaCondicao(key, { comprado: i.isComprado }),
+    ),
+    obrigatorio: true,
+  });
+  // os obrigatórios primeiro; os requisitos do kanban que faltam depois, e uma chave nunca aparece duas vezes
+  const obrigDoDestino = emJogo?.obrigFaltando ?? [];
+  const itensDestino = emJogo
+    ? [
+      ...obrigDoDestino.map((k, n) => doObrigatorio("destino", n, k)),
+      ...emJogo.faltando.filter((k) => !obrigDoDestino.includes(k)).map((k, n) => doCatalogo("destino", obrigDoDestino.length + n, k)),
+    ]
+    : [];
+  // R4(b): o card parado onde um campo obrigatório o segura e SEM destino em jogo (o teto é a última coluna, ou adiante só há colunas manuais) — o bloco "Para sair desta etapa"
+  const sairDaEtapa = fase === "kanban" && destinos && !emJogo ? destinos.obrigNoLimite.map((k, n) => doObrigatorio("sair", n, k)) : [];
+  // pendências do envio que são campo obrigatório (`obrigKey`, Task 9): viram item de obrigatório; outra pendência da MESMA chave (pelo rótulo da condição) sai do bloco
+  const chavesObrigEnvio = new Set(i.pendenciasEnvio.flatMap((p) => (p.obrigKey !== undefined ? [p.obrigKey] : [])));
   const explosao = fase === "kanban" && i.mostraEnviarExplosao
-    ? i.pendenciasEnvio.map((p, n) => {
+    ? i.pendenciasEnvio.flatMap((p, n): ItemFala[] => {
+      if (p.obrigKey !== undefined) return [doObrigatorio("explosao", n, p.obrigKey)];
       const doRotulo = p.secao == null ? chaveDoRotulo(p.label) : null; // requisito que a loja somou: a PERMISSÃO é a da própria condição
+      if (doRotulo !== null && chavesObrigEnvio.has(doRotulo)) return [];
       const informativa = i.gradeIndisponivel !== undefined && p.label === i.gradeIndisponivel;
       const c: ChavesItem = informativa
         ? { perm: "__sheet_dev", rpc: "__sheet_dev", trava: "__sheet_dev", unica: `explosao:${n}:informativa`, informativa: true }
@@ -254,7 +293,7 @@ function construir(i: EntradaEstadoCorvo): Montado {
       // A REF tem o PRÓPRIO campo marcado (`data-corvo-alvo="ref"`); as demais pendências levam à SEÇÃO (o voo vai ao título dela); sem seção = só texto.
       const alvo: AlvoCorvo = p.secao === "codigos" ? { tipo: "campo", secao: "codigos", alvo: "ref" }
         : p.secao != null ? { tipo: "secao", secao: p.secao, alvo: "" } : { tipo: "texto" };
-      return item(c, p.label, alvo);
+      return [item(c, p.label, alvo)];
     })
     : [];
   const alvoOrdem: AlvoCorvo = i.lacrado
@@ -279,10 +318,14 @@ function construir(i: EntradaEstadoCorvo): Montado {
     explosao,
     ordem,
     lancar,
+    sairDaEtapa,
     silenciado: i.silenciado,
     refNaHora: !!i.refNaHora && !i.refJaGravada,
     contadorAnterior: i.contadorAnterior,
-    conferencia: conferenciaDoCorvo({ fase, condProntas: i.kanban.condProntas, regrasComErro: !!i.kanban.regrasComErro, fonteExplosao: i.fonteExplosao ?? "pronta" }),
+    conferencia: conferenciaDoCorvo({
+      fase, condProntas: i.kanban.condProntas, regrasComErro: !!i.kanban.regrasComErro, fonteExplosao: i.fonteExplosao ?? "pronta",
+      obrigPronto: i.kanban.obrigPronto, obrigErro: i.kanban.obrigErro,
+    }),
   };
   return { estado, chavesRpc };
 }

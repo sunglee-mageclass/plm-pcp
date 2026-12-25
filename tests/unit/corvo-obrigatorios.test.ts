@@ -8,7 +8,12 @@ import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { destinosDoCorvo } from "@/lib/corvo/destinos";
-import { PREFIXO_OBRIGATORIO, SUBTITULO_DESTINO_COM_OBRIGATORIO, TITULO_SAIR_DA_ETAPA, falaDoCorvo, type EstadoCorvo, type ItemFala } from "@/lib/corvo/fala";
+import { PREFIXO_OBRIGATORIO, SUBTITULO_DESTINO_COM_OBRIGATORIO, TITULO_SAIR_DA_ETAPA, falaDoCorvo, fraseItem, type EstadoCorvo, type ItemFala } from "@/lib/corvo/fala";
+import { chavesQuemPode, conferenciaDoCorvo, montarEstadoCorvo, type EntradaEstadoCorvo } from "@/components/planejamento/planejamento-detail/corvo/useCorvo";
+import { ALVO_DA_CONDICAO } from "@/lib/corvo/alvos";
+import { PAGINA_DA_CONDICAO, type TravasSheet } from "@/lib/corvo/permissao";
+import { CONDICAO_BY_KEY } from "@/lib/kanban-condicoes";
+import { OBRIG_CAMPOS } from "@/lib/obrigatorios/catalogo";
 import { lerKanbanAutoConfig, type KanbanAutoConfig } from "@/lib/kanban-auto";
 import { lerObrigConfig, type ObrigConfig } from "@/lib/obrigatorios/regra";
 import type { ModeloObrig } from "@/lib/obrigatorios/saida-kanban";
@@ -312,6 +317,225 @@ describe("corvo × obrigatórios — falaDoCorvo", () => {
     const fOk = falaDoCorvo(estado({ destinos: ok, itensDestino: [], acaoDestino: ok.seguir[0].acao }));
     expect(fOk.contador).toBe(0);
     expect(fOk.pronto).toBe("Pronto! O card já está indo para e.");
+  });
+});
+
+// ───────────────────────── fatia 3: o estado do corvo (itens, permissão, trava, conferência, Explosão) ─────────────────────────
+const PLAN = "criacao_planejamento";
+const DEV = "criacao_desenvolvimento";
+const LIVRE: TravasSheet = {
+  sheetSomenteLeitura: false, planBloqueado: false, devBloqueado: false, compartilhadoBloqueado: false, podeEditarDev: true,
+  enviadoCad: false, reprovado: false, custoFechado: false, varejoFechado: false, travaIntegracao: new Set<string>(),
+};
+const edita = (...paginas: string[]) => (p: string) => paginas.includes(p);
+const tudo = () => true;
+const rotulo = (k: string) => CONDICAO_BY_KEY.get(k)!.label;
+/** O que `useFichaKanban` devolve (o que o Sheet entrega ao corvo): config do kanban, condições, o card gravado e a config dos obrigatórios. */
+const kanbanDe = (cfg: KanbanAutoConfig, status: string, cond: Record<string, boolean>, ob: ObrigConfig, extra: Partial<EntradaEstadoCorvo["kanban"]> = {}, modelo: Partial<ModeloObrig> = {}): EntradaEstadoCorvo["kanban"] => ({
+  kanbanCfg: cfg, cond, condProntas: true, modeloKanban: card(status, modelo), statusEfetivo: status, derivacao: null, refNaEtapa: false, transicoes: {},
+  statusPlanejamento: null, obrig: ob, obrigPronto: true, obrigErro: false, ...extra,
+});
+function entrada(k: EntradaEstadoCorvo["kanban"], o: Partial<EntradaEstadoCorvo> = {}): EntradaEstadoCorvo {
+  return {
+    isEdit: true, enviada: true, lancado: false, kanban: k, isComprado: false, destinoLembrado: null, pendenciasEnvio: [], enviarBloqueios: [], lancarBloqueios: [],
+    mostraEnviarExplosao: false, canEdit: tudo, canView: tudo, otb: true, travas: LIVRE, quemPode: {}, silenciado: false, refJaGravada: false, contadorAnterior: null, ...o,
+  };
+}
+/** Card em c, o campo `chave` exigido a partir de c e vazio: d e e ficam além do teto. */
+const emC = (chave = NCM, ob: ObrigConfig = obrig({ [chave]: "c" })) => kanbanDe(fluxoAE(), "c", { x: true, [chave]: false }, ob);
+
+describe("corvo × obrigatórios — montarEstadoCorvo (os itens)", () => {
+  it("item_preencher: 'Preencher: NCM', obrigatorio, alvo de campo na seção info; o do destino em jogo (★ = d) sai com os mesmos dados", () => {
+    const e = montarEstadoCorvo(entrada(emC()));
+    expect(e.destinos?.seguir.map((x) => x.key)).toEqual(["d", "e"]);
+    expect(e.itensDestino).toHaveLength(1);
+    expect(e.itensDestino[0]).toMatchObject({ label: "Preencher: NCM", obrigatorio: true, situacao: "pode", motivo: null, alvo: { tipo: "campo", secao: "info", alvo: NCM } });
+    expect(e.acaoDestino).toBe("bloquear_obrigatorio");
+    const f = falaDoCorvo(e);
+    expect(f.blocos.map((b) => b.id)).toEqual(["destino"]);
+    expect(f.blocos[0].subtitulo).toBe(`${SUBTITULO_DESTINO_COM_OBRIGATORIO} · 1 item`);
+  });
+
+  it("item_preencher: a chave que é obrigatória E requisito do kanban aparece UMA vez, como obrigatória, e os obrigatórios vêm antes", () => {
+    const fl = ["a", "b", "c", "d", "e"];
+    const reqs = { a: ["x"], b: ["x"], c: ["x"], d: ["x", "categoria_definida", NCM], e: ["x", "categoria_definida", NCM] };
+    const k = kanbanDe(kanban(fl, reqs), "c", { x: true, categoria_definida: false, [NCM]: false }, obrig({ [NCM]: "c" }));
+    const e = montarEstadoCorvo(entrada(k, { destinoLembrado: "d" }));
+    expect(e.destinos?.seguir.find((x) => x.key === "d")).toMatchObject({ obrigFaltando: [NCM], faltando: ["categoria_definida", NCM] });
+    expect(e.itensDestino.map((i) => i.label)).toEqual(["Preencher: NCM", rotulo("categoria_definida")]);
+    expect(e.itensDestino.map((i) => !!i.obrigatorio)).toEqual([true, false]);
+    expect(new Set(e.itensDestino.map((i) => i.key)).size).toBe(e.itensDestino.length);
+    // e o balão fala os dois, o obrigatório sem o prefixo
+    expect(falaDoCorvo(e).balao).toBe(`Faltam 2 para ir para "d": NCM e ${rotulo("categoria_definida")}.`);
+  });
+
+  it("permissao_por_item: quem só edita o Desenvolvimento não preenche o NCM (sem_permissao com os nomes de quem pode); quem edita o Planejamento preenche; a chave entra em chavesQuemPode", () => {
+    const sem = entrada(emC(), { canEdit: edita(DEV), quemPode: { [NCM]: ["Gleice", "Ana"] }, quemPodeRespondidas: [NCM] });
+    const e = montarEstadoCorvo(sem);
+    expect(e.itensDestino[0]).toMatchObject({ label: "Preencher: NCM", situacao: "sem_permissao", quemPode: ["Gleice", "Ana"], obrigatorio: true });
+    expect(fraseItem(e.itensDestino[0])).toBe("Você não tem permissão para esse campo, mas Gleice ou Ana podem, pede para uma das duas!");
+    expect(chavesQuemPode(sem)).toEqual([NCM]);
+    const com = entrada(emC(), { canEdit: edita(PLAN) });
+    expect(montarEstadoCorvo(com).itensDestino[0].situacao).toBe("pode");
+    expect(chavesQuemPode(com)).toEqual([]);
+  });
+
+  it("trava_do_campo: custo fechado com 'Mão de obra (valor)' exigida → item travado com o motivo que já existe (a tela é a mesma)", () => {
+    const k = emC("servico_mo_preenchido");
+    const e = montarEstadoCorvo(entrada(k, { travas: { ...LIVRE, custoFechado: true } }));
+    expect(e.itensDestino[0]).toMatchObject({ label: "Preencher: Mão de obra (valor)", obrigatorio: true, situacao: "travado", motivo: "travado porque o custo está fechado" });
+    expect(montarEstadoCorvo(entrada(k)).itensDestino[0].situacao).toBe("pode");
+  });
+
+  it("fornecedor_sem_voo: 'Preencher: Fornecedor' tem alvo `texto` (no interno o fornecedor vem do cadastro do Tecido 1)", () => {
+    const e = montarEstadoCorvo(entrada(emC("fornecedor_definido")));
+    expect(e.itensDestino[0]).toMatchObject({ label: "Preencher: Fornecedor", obrigatorio: true, alvo: { tipo: "texto" } });
+  });
+
+  it("no_teto_sem_destino_lista_o_campo: o item do bloco 'Para sair desta etapa' sai como o do destino (campo na seção info, permissão e 'quem pode' por item)", () => {
+    const k = kanbanDe(fluxoAE(), "e", NCM_VAZIO, obrig({ [NCM]: "e" }));
+    const e = montarEstadoCorvo(entrada(k));
+    expect(chaves(e.destinos!)).toEqual({ seguir: [], manuais: [] });
+    expect(e.destinos!.obrigNoLimite).toEqual([NCM]);
+    expect(e.itensDestino).toEqual([]);
+    expect(e.sairDaEtapa).toHaveLength(1);
+    expect(e.sairDaEtapa![0]).toMatchObject({ label: "Preencher: NCM", obrigatorio: true, situacao: "pode", alvo: { tipo: "campo", secao: "info", alvo: NCM } });
+    const f = falaDoCorvo(e);
+    expect(f).toMatchObject({ contador: 1, pronto: null, balao: "Falta 1 para sair desta etapa: NCM." });
+    expect(f.blocos.map((b) => b.id)).toEqual(["sair"]);
+    // `sair_da_etapa_permissao_por_item`: sem permissão no campo → os nomes de quem pode; a chave entra em chavesQuemPode
+    const sem = entrada(k, { canEdit: edita(DEV), quemPode: { [NCM]: ["Gleice"] }, quemPodeRespondidas: [NCM] });
+    expect(montarEstadoCorvo(sem).sairDaEtapa![0]).toMatchObject({ situacao: "sem_permissao", quemPode: ["Gleice"] });
+    expect(chavesQuemPode(sem)).toEqual([NCM]);
+  });
+
+  it("sair_da_etapa_so_sem_destino: com destino em jogo o bloco não existe (e nem a pergunta ao 'quem pode' dos itens dele)", () => {
+    const e = montarEstadoCorvo(entrada(emC()));
+    expect(e.sairDaEtapa).toEqual([]);
+    expect(e.destinos!.obrigNoLimite).toEqual([NCM]); // o card está no teto, mas o destino (★) já traz os campos
+    // o destino ESCOLHIDO é uma coluna manual livre (voltar): vale o dele e nada falta ("Pronto!" é verdade)
+    const fl = ["a", "b", "c", "d", "e"];
+    const k = kanbanDe(kanban(fl, { a: ["x"], c: ["x"], d: ["x"], e: ["x"] }), "c", NCM_VAZIO, obrig({ [NCM]: "c" })); // b manual
+    const e2 = montarEstadoCorvo(entrada(k, { destinoLembrado: "b" }));
+    expect(e2.destinoEscolhido).toBe("b");
+    expect(e2.itensDestino).toEqual([]);
+    expect(e2.sairDaEtapa).toEqual([]);
+    expect(falaDoCorvo(e2)).toMatchObject({ contador: 0, pronto: "Pronto! Pode arrastar o card para b." });
+  });
+
+  it("sair_da_etapa_some_ao_preencher: com o NCM preenchido não há obrigNoLimite nem bloco; card ANTES do limite e loja sem obrigatório ativo = o resultado de hoje", () => {
+    const pre = montarEstadoCorvo(entrada(kanbanDe(fluxoAE(), "e", NCM_OK, obrig({ [NCM]: "e" }))));
+    expect(pre.destinos!.obrigNoLimite).toEqual([]);
+    expect(pre.sairDaEtapa).toEqual([]);
+    expect(falaDoCorvo(pre).blocos).toEqual([]);
+    const antes = montarEstadoCorvo(entrada(kanbanDe(fluxoAE(), "a", NCM_VAZIO, obrig({ [NCM]: "e" }))));
+    expect(antes.destinos!.obrigNoLimite).toEqual([]);
+    const semObrig = montarEstadoCorvo(entrada(kanbanDe(fluxoAE(), "e", NCM_VAZIO, lerObrigConfig(null, null))));
+    expect(semObrig.destinos!.obrigNoLimite).toEqual([]);
+    expect(semObrig.sairDaEtapa).toEqual([]);
+    expect(falaDoCorvo(semObrig).blocos).toEqual([]);
+  });
+
+  it("chave desligada: a mesma lista (o corvo lê o limite do mover direto)", () => {
+    const k = kanbanDe(fluxoAE([], { kanban_automatico: false }), "c", NCM_VAZIO, obrig({ [NCM]: "c" }));
+    const e = montarEstadoCorvo(entrada(k, { destinoLembrado: "d" })); // d e e além do teto: com 2 em `seguir` o corvo pergunta primeiro, então o destino vem escolhido
+    expect(e.itensDestino.map((i) => i.label)).toEqual(["Preencher: NCM"]);
+    expect(e.acaoDestino).toBe("bloquear_obrigatorio");
+    expect(falaDoCorvo(e)).toMatchObject({ contador: 1, pronto: null, balao: 'Falta 1 para ir para "d": NCM.' });
+    // a prévia do mover direto e a lista do corvo concordam: o destino que `moverDiretoPermitido` recusa é o que o corvo marca com o campo
+    for (const d of [...e.destinos!.seguir, ...e.destinos!.manuais]) {
+      const mv = moverDiretoPermitido(card("c"), k.kanbanCfg, k.obrig, k.cond, d.key);
+      expect(d.obrigFaltando, d.key).toEqual(mv.ok ? [] : mv.faltam);
+    }
+  });
+
+  it("comprado_fluxo_proprio: o card de revenda lê o nível `comprado` (e o fluxo dele); a Grade voa para `grade_revenda`", () => {
+    const c = kanban(["a", "b", "c", "d", "e"], { a: ["x"], b: ["x"], c: ["x"], d: ["x"], e: ["x"] }, {
+      revenda_kanban_colunas: ["a", "c", "d", "e"], revenda_kanban_requisitos: { a: ["x"], c: ["x"], d: ["x"], e: ["x"] },
+    });
+    // a exigência SÓ no fluxo comprado (o próprio não exige nada)
+    const ob = obrig({}, { [NCM]: "d", grade_preenchida: "d" });
+    const k = kanbanDe(c, "d", { x: true, [NCM]: false, grade_preenchida: false }, ob, {}, { origem: "revenda" });
+    const e = montarEstadoCorvo(entrada(k, { isComprado: true }));
+    expect(e.destinos!.seguir.map((x) => x.key)).toEqual(["e"]);
+    expect(e.itensDestino.map((i) => i.label)).toEqual(["Preencher: NCM", "Preencher: Grade"]);
+    expect(e.itensDestino[1].alvo).toMatchObject({ tipo: "secao", secao: "grade_revenda" });
+    // o mesmo card interno (sem a exigência no nível próprio) não tem nada a mostrar
+    const interno = montarEstadoCorvo(entrada(kanbanDe(c, "d", { x: true, [NCM]: false }, ob)));
+    expect(interno.itensDestino).toEqual([]);
+    expect(interno.destinos!.obrigNoLimite).toEqual([]);
+  });
+});
+
+describe("corvo × obrigatórios — a conferência e a Explosão", () => {
+  const base = { fase: "kanban" as const, condProntas: true, regrasComErro: false, fonteExplosao: "pronta" as const, obrigPronto: true, obrigErro: false };
+
+  it("config_carregando_conferindo e config_com_erro_falhou: `obrigPronto` falso → conferindo; `obrigErro` → falhou (o contrário das outras telas); fora do quadro não conta", () => {
+    expect(conferenciaDoCorvo(base)).toBe("ok");
+    expect(conferenciaDoCorvo({ ...base, obrigPronto: false })).toBe("conferindo");
+    expect(conferenciaDoCorvo({ ...base, obrigErro: true })).toBe("falhou");
+    expect(conferenciaDoCorvo({ ...base, obrigPronto: false, obrigErro: true })).toBe("falhou"); // erro vence carregando
+    expect(conferenciaDoCorvo({ ...base, fase: "fora_kanban", obrigPronto: false })).toBe("ok");
+    expect(conferenciaDoCorvo({ ...base, fase: "lancado", obrigErro: true })).toBe("ok");
+  });
+
+  it("nos dois casos o corvo não dá número, não fala e nunca diz 'Pronto!' (mesmo com a lista de antes limpa)", () => {
+    for (const [extra, esperado] of [[{ obrigPronto: false }, "conferindo"], [{ obrigErro: true }, "falhou"]] as const) {
+      const e = montarEstadoCorvo(entrada(kanbanDe(fluxoAE(), "c", NCM_OK, obrig({ [NCM]: "c" }), extra)));
+      expect(e.conferencia).toBe(esperado);
+      expect(falaDoCorvo(e)).toMatchObject({ contador: 0, balao: null, pronto: null, conferencia: esperado });
+    }
+    // config carregada e NCM preenchido: o mesmo card diz "Pronto!"
+    const ok = falaDoCorvo(montarEstadoCorvo(entrada(kanbanDe(fluxoAE(), "c", NCM_OK, obrig({ [NCM]: "c" })))));
+    expect(ok.conferencia).toBe("ok");
+    expect(ok.pronto).not.toBeNull();
+  });
+
+  it("config ainda carregando: a lista é a de hoje (config vazia), mas o corvo diz que está conferindo (não 'nada falta')", () => {
+    const e = montarEstadoCorvo(entrada(kanbanDe(fluxoAE(), "c", NCM_VAZIO, obrig({ [NCM]: "c" }), { obrigPronto: false })));
+    expect(e.destinos!.seguir.every((x) => x.obrigFaltando.length === 0)).toBe(true);
+    expect(e.destinos!.obrigNoLimite).toEqual([]);
+  });
+
+  it("explosao_obrigatorio_clicavel: a pendência do envio com `obrigKey` vira item 'Preencher: …' com alvo de campo, e a mesma chave não se repete", () => {
+    const k = kanbanDe(fluxoAE(), "e", NCM_OK, obrig({}));
+    const e = montarEstadoCorvo(entrada(k, { mostraEnviarExplosao: true, pendenciasEnvio: [{ label: "NCM", obrigKey: NCM }, { label: "Nome", secao: "info" }] }));
+    expect(e.explosao.map((i) => i.label)).toEqual(["Preencher: NCM", "Nome"]);
+    expect(e.explosao[0]).toMatchObject({ obrigatorio: true, situacao: "pode", alvo: { tipo: "campo", secao: "info", alvo: NCM } });
+    expect(e.explosao[1].obrigatorio).toBeUndefined();
+    // a MESMA chave por outra pendência (o requisito que a loja somou ao envio, só com o rótulo da condição): fica só o item de obrigatório
+    const dupla = montarEstadoCorvo(entrada(k, { mostraEnviarExplosao: true, pendenciasEnvio: [{ label: rotulo(NCM) }, { label: "NCM", obrigKey: NCM }] }));
+    expect(dupla.explosao.map((i) => i.label)).toEqual(["Preencher: NCM"]);
+    // sem `obrigKey`, a pendência do requisito somado continua como era
+    expect(montarEstadoCorvo(entrada(k, { mostraEnviarExplosao: true, pendenciasEnvio: [{ label: rotulo(NCM) }] })).explosao.map((i) => i.label)).toEqual([rotulo(NCM)]);
+    // permissão por item (a do catálogo, não a pseudo-chave do Sheet)
+    const sem = entrada(k, { mostraEnviarExplosao: true, pendenciasEnvio: [{ label: "NCM", obrigKey: NCM }], canEdit: edita(DEV), quemPode: { [NCM]: ["Gleice"] }, quemPodeRespondidas: [NCM] });
+    expect(montarEstadoCorvo(sem).explosao[0]).toMatchObject({ situacao: "sem_permissao", quemPode: ["Gleice"] });
+    expect(chavesQuemPode(sem)).toEqual([NCM]);
+    // a Explosão é o bloco ativo: o balão fala dela
+    expect(falaDoCorvo(montarEstadoCorvo(entrada(k, { mostraEnviarExplosao: true, pendenciasEnvio: [{ label: "NCM", obrigKey: NCM }] }))).balao).toBe("Falta 1 para enviar à Explosão: NCM.");
+  });
+
+  it("todo_obrigatorio_tem_alvo_e_regra (anti-drift): toda chave de OBRIG_CAMPOS tem alvo em ALVO_DA_CONDICAO e regra em PAGINA_DA_CONDICAO", () => {
+    expect(OBRIG_CAMPOS.length).toBe(39);
+    const semAlvo = OBRIG_CAMPOS.filter((c) => !Object.prototype.hasOwnProperty.call(ALVO_DA_CONDICAO, c.key)).map((c) => c.key);
+    const semRegra = OBRIG_CAMPOS.filter((c) => !Object.prototype.hasOwnProperty.call(PAGINA_DA_CONDICAO, c.key)).map((c) => c.key);
+    expect(semAlvo).toEqual([]);
+    expect(semRegra).toEqual([]);
+  });
+});
+
+describe("corvo × obrigatórios — a ligação ao Sheet (fonte)", () => {
+  const ler = (p: string) => readFileSync(p, "utf-8");
+  it("o Sheet entrega ao corvo o `kanbanCard` inteiro (obrig/obrigPronto/obrigErro/statusPlanejamento) e o hook usa a MESMA leitura do 'Mover para…' (obrigDecidivel + status_planejamento)", () => {
+    const plan = ler("src/components/planejamento/PlanejamentoDetail.tsx");
+    expect(plan).toMatch(/useCorvo\(\{[\s\S]{0,400}kanban: kanbanCard,/);
+    expect(plan).toMatch(/obrigDecidivel\(\{ cfg: kanbanCard\.obrig, pronto: kanbanCard\.obrigPronto, erro: kanbanCard\.obrigErro \}\)/);
+    const hook = ler("src/components/planejamento/planejamento-detail/corvo/useCorvo.ts");
+    expect(hook).toMatch(/obrigDecidivel\(\{ cfg: k\.obrig, pronto: k\.obrigPronto, erro: k\.obrigErro \}\)/);
+    expect(hook).toMatch(/const modelo = \{ \.\.\.k\.modeloKanban, status_planejamento: k\.statusPlanejamento \};/);
+    // a conferência NÃO usa `obrigDecidivel`: sem a config o corvo diz "conferindo", não decide com a vazia
+    expect(hook).toMatch(/obrigPronto: i\.kanban\.obrigPronto, obrigErro: i\.kanban\.obrigErro/);
   });
 });
 

@@ -32,6 +32,7 @@ vi.mock("@/hooks/useUiPrefs", async () => {
 import { useCorvo, type CorvoApi, type EntradaCorvo } from "@/components/planejamento/planejamento-detail/corvo/useCorvo";
 import type { TravasSheet } from "@/lib/corvo/permissao";
 import { cfgCorvo, modeloDoCaso } from "../fixtures/corvo-destinos-casos";
+import { OBRIG_VAZIA } from "@/lib/obrigatorios/gate";
 
 const LIVRE: TravasSheet = {
   sheetSomenteLeitura: false, planBloqueado: false, devBloqueado: false, compartilhadoBloqueado: false, podeEditarDev: true,
@@ -43,6 +44,7 @@ const CARD: EntradaCorvo = {
   kanban: {
     kanbanCfg: cfgCorvo({ kanban_requisitos: {} }), cond: {}, condProntas: true, modeloKanban: modeloDoCaso({ cfg: {}, status: "c" }),
     statusEfetivo: "c", derivacao: null, refNaEtapa: false, transicoes: {},
+    statusPlanejamento: null, obrig: OBRIG_VAZIA, obrigPronto: true, obrigErro: false,
   },
   pendenciasEnvio: [], enviarBloqueios: [], lancarBloqueios: [], mostraEnviarExplosao: false,
   canEdit: () => true, canView: () => true, otb: true, travas: LIVRE, refJaGravada: false,

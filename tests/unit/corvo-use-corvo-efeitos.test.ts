@@ -29,6 +29,7 @@ import { CorvoMascote, BALAO_MS } from "@/components/planejamento/planejamento-d
 import { fraseItem } from "@/lib/corvo/fala";
 import type { TravasSheet } from "@/lib/corvo/permissao";
 import { cfgCorvo, modeloDoCaso } from "../fixtures/corvo-destinos-casos";
+import { OBRIG_VAZIA } from "@/lib/obrigatorios/gate";
 
 const LIVRE: TravasSheet = {
   sheetSomenteLeitura: false, planBloqueado: false, devBloqueado: false, compartilhadoBloqueado: false, podeEditarDev: true,
@@ -37,6 +38,7 @@ const LIVRE: TravasSheet = {
 const KANBAN_EM_C: EntradaCorvo["kanban"] = {
   kanbanCfg: cfgCorvo({ kanban_requisitos: {} }), cond: {}, condProntas: true, modeloKanban: modeloDoCaso({ cfg: {}, status: "c" }),
   statusEfetivo: "c", derivacao: null, refNaEtapa: false, transicoes: {},
+  statusPlanejamento: null, obrig: OBRIG_VAZIA, obrigPronto: true, obrigErro: false,
 };
 const KANBAN_BASE: EntradaCorvo["kanban"] = { ...KANBAN_EM_C, statusEfetivo: "entrada", modeloKanban: modeloDoCaso({ cfg: {}, status: "entrada" }) };
 

@@ -18,6 +18,7 @@ import { textoGradeLacrada } from "@/lib/lacrado";
 import { destinosDoCorvo } from "@/lib/corvo/destinos";
 import { cfgCorvo, modeloDoCaso } from "../fixtures/corvo-destinos-casos";
 
+import { OBRIG_VAZIA } from "@/lib/obrigatorios/gate";
 const PLAN = "criacao_planejamento";
 const DEV = "criacao_desenvolvimento";
 
@@ -47,6 +48,7 @@ const KANBAN_BASE: EntradaEstadoCorvo["kanban"] = {
   derivacao: null,
   refNaEtapa: false,
   transicoes: {},
+  statusPlanejamento: null, obrig: OBRIG_VAZIA, obrigPronto: true, obrigErro: false,
 };
 
 function entrada(o: Partial<EntradaEstadoCorvo> = {}): EntradaEstadoCorvo {
