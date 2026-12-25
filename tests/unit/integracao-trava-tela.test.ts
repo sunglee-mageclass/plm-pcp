@@ -12,6 +12,11 @@ import { InfoGeraisSecao } from "@/components/planejamento/planejamento-detail/I
 import { igual } from "@/lib/colab/merge";
 import type { PtSlot } from "@/lib/plan-tecido/types";
 
+// Deploy E, Task 9B (turno 2): o preço do importado (preço FIXO) já não grava pelo `salvar_precos_fixo_produto_importado` DEPOIS do núcleo no Salvar do card existente: vai no `_preco` de
+// `salvar_card_comprado_com_preco`, NA MESMA transação do núcleo (no lugar de `salvar_card_planejamento`). Os testes abaixo mantêm a MESMA intenção (o que a tela decide mandar), lendo o `_preco`.
+const NOME_PRECO = "salvar_card_comprado_com_preco";
+const ehChamadaDePreco = (c: { nome: string; args?: any }): boolean => c.nome === NOME_PRECO && !!c.args?._preco;
+
 // Task 24 — estado mockado p/ o RENDER de ModelCard/CustoSection (RPC de rede não roda em unit test; mesmo
 // padrão de produto-importado-shared.test.ts N-5). NÃO é um `vi.mock` estático no topo do arquivo — este
 // arquivo já tem um teste (Fix round 1 m2/M-1, abaixo) que precisa do módulo REAL de useIntegracaoEstado via
@@ -812,6 +817,8 @@ async function montarHarnessImportado(opts: {
     baseMudaDuranteAwait?: Draft | null;
     /** Fix round 1 (M-4): captura o payload do UPDATE de `modelos` (para provar que ele não leva preço). */
     capturarUpdatePayload?: { current: Record<string, unknown> | null };
+    /** Task 9B: o banco recusa a chamada única do preço do comprado (tudo ou nada). */
+    erroNaFuncaoDePreco?: { code: string; message: string };
   }) {
     const { usePlanejamentoSave } = await import("@/components/planejamento/planejamento-detail/usePlanejamentoSave");
     const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
@@ -850,7 +857,8 @@ async function montarHarnessImportado(opts: {
     rpcSpy.mockImplementation((nome: string, args: any) => {
       rpcCalls.push({ nome, args });
       // Salvar único: o "UPDATE do cabeçalho" agora é o bloco `_header` da RPC do núcleo.
-      if (nome === "salvar_card_planejamento" && opts.capturarUpdatePayload) opts.capturarUpdatePayload.current = args._header;
+      if ((nome === "salvar_card_planejamento" || nome === NOME_PRECO) && opts.capturarUpdatePayload) opts.capturarUpdatePayload.current = args._header;
+      if (nome === NOME_PRECO && opts.erroNaFuncaoDePreco) return Promise.resolve({ data: null, error: { ...opts.erroNaFuncaoDePreco } });
       return Promise.resolve({ data: null, error: null });
     });
     const supabaseMod: any = await import("@/integrations/supabase/client");
@@ -985,7 +993,7 @@ async function salvarSequencial(st: EstadoSequencial, opts: {
   const rpcCalls: { nome: string; args: any }[] = [];
   rpcSpy.mockImplementation((nome: string, args: any) => {
     rpcCalls.push({ nome, args });
-    if (nome === "salvar_precos_fixo_produto_importado") opts.aoChamarRpcPreco?.();
+    if (ehChamadaDePreco({ nome, args })) opts.aoChamarRpcPreco?.();
     return Promise.resolve({ data: null, error: null });
   });
   const supabaseMod: any = await import("@/integrations/supabase/client");
@@ -1040,7 +1048,7 @@ async function salvarSequencial(st: EstadoSequencial, opts: {
     for (let i = 0; i < 6; i++) await new Promise((r) => setTimeout(r, 0));
   });
   view.unmount();
-  return { rpcCalls: rpcCalls.filter((c) => c.nome === "salvar_precos_fixo_produto_importado"), erro };
+  return { rpcCalls: rpcCalls.filter(ehChamadaDePreco), erro };
 }
 
 describe("Task 22 — comportamento real: n1 (usePlanejamentoSave) grava o preço do importado pelo gravador fixo", () => {
@@ -1053,11 +1061,12 @@ describe("Task 22 — comportamento real: n1 (usePlanejamentoSave) grava o preç
     const { rpcCalls } = await montarHarnessImportado({
       draftCru: draft, baseDraft: base, piOn: true, podeEditarPreco: true, produtoImportadoId: "pi-1",
     });
-    const chamada = rpcCalls.find((c) => c.nome === "salvar_precos_fixo_produto_importado");
+    const chamada = rpcCalls.find(ehChamadaDePreco);
     expect(chamada).toBeDefined();
-    // _preco_atacado_fixo é IGNORADO pelo servidor quando _tocar_atacado=false (RPC: "case when
-    // _tocar_atacado then ... else preco_atacado_fixo end") — só os 3 campos do canal TOCADO importam.
-    expect(chamada!.args).toMatchObject({ _produto_id: "pi-1", _tocar_varejo: true, _preco_varejo_fixo: 150, _tocar_atacado: false });
+    // Task 9B: o preço vai no `_preco` da função única (com o núcleo na mesma transação) — só o canal TOCADO, com o valor junto; a função acha o produto pelo card (`_modelo_id`), a tela não manda id de produto.
+    expect(chamada!.args._modelo_id).toBe("m1");
+    expect(chamada!.args._preco).toEqual({ tocar_varejo: true, preco_varejo_fixo: 150 });
+    expect(rpcCalls.filter((c) => c.nome === "salvar_precos_fixo_produto_importado")).toEqual([]);
   });
 
   it("(b) editar SÓ o atacado: chama o gravador fixo com _tocar_atacado=true e _tocar_varejo=false", async () => {
@@ -1066,10 +1075,10 @@ describe("Task 22 — comportamento real: n1 (usePlanejamentoSave) grava o preç
     const { rpcCalls } = await montarHarnessImportado({
       draftCru: draft, baseDraft: base, piOn: true, podeEditarPreco: true, produtoImportadoId: "pi-1",
     });
-    const chamada = rpcCalls.find((c) => c.nome === "salvar_precos_fixo_produto_importado");
+    const chamada = rpcCalls.find(ehChamadaDePreco);
     expect(chamada).toBeDefined();
-    // _preco_varejo_fixo é IGNORADO pelo servidor quando _tocar_varejo=false (mesma regra do teste (a)).
-    expect(chamada!.args).toMatchObject({ _produto_id: "pi-1", _tocar_atacado: true, _preco_atacado_fixo: 80, _tocar_varejo: false });
+    // o canal NÃO tocado nem aparece no `_preco` (chave ausente = o servidor não mexe)
+    expect(chamada!.args._preco).toEqual({ tocar_atacado: true, preco_atacado_fixo: 80 });
   });
 
   it("(c) limpar o preço (varejo vira vazio/0): manda _tocar_varejo=true com _preco_varejo_fixo NULL (P-91 A)", async () => {
@@ -1078,9 +1087,11 @@ describe("Task 22 — comportamento real: n1 (usePlanejamentoSave) grava o preç
     const { rpcCalls } = await montarHarnessImportado({
       draftCru: draft, baseDraft: base, piOn: true, podeEditarPreco: true, produtoImportadoId: "pi-1",
     });
-    const chamada = rpcCalls.find((c) => c.nome === "salvar_precos_fixo_produto_importado");
+    const chamada = rpcCalls.find(ehChamadaDePreco);
     expect(chamada).toBeDefined();
-    expect(chamada!.args).toMatchObject({ _tocar_varejo: true, _preco_varejo_fixo: null });
+    // limpar = `tocar_varejo: true` com o valor `null` EXPLÍCITO (a chave tem que existir: sem ela o servidor esvaziaria por engano, e `toEqual` distingue null de ausente)
+    expect(chamada!.args._preco).toEqual({ tocar_varejo: true, preco_varejo_fixo: null });
+    expect(Object.keys(chamada!.args._preco)).toContain("preco_varejo_fixo");
   });
 
   it("preço IGUAL ao da base do servidor: NÃO chama o gravador fixo (nada mudou)", async () => {
@@ -1089,7 +1100,7 @@ describe("Task 22 — comportamento real: n1 (usePlanejamentoSave) grava o preç
     const { rpcCalls } = await montarHarnessImportado({
       draftCru: draft, baseDraft: base, piOn: true, podeEditarPreco: true, produtoImportadoId: "pi-1",
     });
-    expect(rpcCalls.find((c) => c.nome === "salvar_precos_fixo_produto_importado")).toBeUndefined();
+    expect(rpcCalls.find(ehChamadaDePreco)).toBeUndefined();
   });
 });
 
@@ -1201,7 +1212,7 @@ describe("Task 22 — a revenda continua salvando o preço pelo gravador própri
     expect("preco_atacado" in (updPayloadCapturado as Record<string, unknown>)).toBe(false);
     // A revenda salva o preço por FORA deste save (RevendaSetores.tsx, on blur) — este save NUNCA deve
     // chamar o gravador do IMPORTADO (o guard `d.origem === "importado"` do n1 barra isso por construção).
-    expect(rpcCalls.find((c) => c.nome === "salvar_precos_fixo_produto_importado")).toBeUndefined();
+    expect(rpcCalls.find(ehChamadaDePreco)).toBeUndefined();
   }, 10000);
 });
 
@@ -1260,7 +1271,7 @@ describe("Fix round 1 — I-1: preço travado a meio da edição não quebra o s
       draftCru: draft, baseDraft: base, piOn: true, podeEditarPreco: true, produtoImportadoId: "pi-1",
       travaIntegracao: trava, touched: new Set(["nome"]), // NADA em preco_venda
     });
-    expect(rpcCalls.find((c) => c.nome === "salvar_precos_fixo_produto_importado")).toBeUndefined();
+    expect(rpcCalls.find(ehChamadaDePreco)).toBeUndefined();
     expect(resultado?.resolucaoTrava?.avisos ?? []).toEqual([]);
   });
   it("atacado editado com varejo travado: a RPC roda só pro atacado (canal não travado)", async () => {
@@ -1271,9 +1282,9 @@ describe("Fix round 1 — I-1: preço travado a meio da edição não quebra o s
       draftCru: draft, baseDraft: base, piOn: true, podeEditarPreco: true, produtoImportadoId: "pi-1",
       travaIntegracao: trava, touched: new Set(["preco_venda", "preco_atacado"]),
     });
-    const chamada = rpcCalls.find((c) => c.nome === "salvar_precos_fixo_produto_importado");
+    const chamada = rpcCalls.find(ehChamadaDePreco);
     expect(chamada).toBeDefined();
-    expect(chamada!.args).toMatchObject({ _tocar_varejo: false, _tocar_atacado: true, _preco_atacado_fixo: 80 });
+    expect(chamada!.args._preco).toEqual({ tocar_atacado: true, preco_atacado_fixo: 80 }); // o varejo travado nem vai no `_preco`
   });
   it("usePlanejamentoSave.ts: payloadKeysAntes ganha preco_venda/preco_atacado do importado (fonte do fix)", () => {
     const s = ler("src/components/planejamento/planejamento-detail/usePlanejamentoSave.ts");
@@ -1295,7 +1306,7 @@ describe("Fix round 1 — I-2: preço do importado vira só-leitura sem o módul
     const { rpcCalls } = await montarHarnessImportado({
       draftCru: draft, baseDraft: base, piOn: false, podeEditarPreco: true, produtoImportadoId: "pi-1",
     });
-    expect(rpcCalls.find((c) => c.nome === "salvar_precos_fixo_produto_importado")).toBeUndefined();
+    expect(rpcCalls.find(ehChamadaDePreco)).toBeUndefined();
   });
   it("PrecoTabela.tsx: precoImportadoOff soma ao guard de edição e mostra o InfoHover com o texto exato", () => {
     const t = ler("src/components/planejamento/planejamento-detail/PrecoTabela.tsx");
@@ -1319,7 +1330,7 @@ describe("Fix round 1 — M-1: o preço lido de volta do servidor vira a base do
       precoServidorPosRpc: { preco_venda: 200, preco_atacado: 50 },
     });
     void supabaseMod;
-    expect(rpcCalls.find((c) => c.nome === "salvar_precos_fixo_produto_importado")).toBeDefined();
+    expect(rpcCalls.find(ehChamadaDePreco)).toBeDefined();
     // A prova central (M-1): a base do PRÓXIMO merge (baseRef.current.draft) tem que ser 200 (o REAL do
     // servidor), não `null`/0 (o que foi enviado) — senão o próximo refetch veria fresh=200 ≠ base=null e
     // acusaria "alguém mudou o preço" por engano (o falso banner que o review pediu pra cobrir).
@@ -1345,7 +1356,8 @@ describe("Fix round 1 — M-1: o preço lido de volta do servidor vira a base do
   it("usePlanejamentoSave.ts: lê preco_venda/preco_atacado de volta de `modelos` depois da RPC e devolve no resultado", () => {
     const s = ler("src/components/planejamento/planejamento-detail/usePlanejamentoSave.ts");
     expect(s).toMatch(/\.select\("preco_venda, preco_atacado"\)\.eq\("id", savedId\)\.single\(\)/);
-    expect(s).toMatch(/precosServidorPosRpc = \{/);
+    expect(s).toMatch(/async function lerPrecosPosRpc\(/);
+    expect(s).toMatch(/precosServidorPosRpc = await lerPrecosPosRpc\(savedId\)/);
     // onSuccess dobra por cima do enviadoEfetivo/baseDoMerge.
     expect(s).toMatch(/if \(result\?\.precosServidorPosRpc\) \{/);
     expect(s).toMatch(/\.\.\.\(result\?\.precosServidorPosRpc \?\? \{\}\),/);
@@ -1366,7 +1378,7 @@ describe("Fix round 1 — M-2: o preço-base congela junto com `d`/revCongelado 
     });
     // Com a base CONGELADA (100, do início), d.preco_venda(100) === base congelada(100) ⇒ tocarVarejo=false ⇒
     // a RPC NUNCA roda (a edição alheia de 300 não é pisada).
-    expect(rpcCalls.find((c) => c.nome === "salvar_precos_fixo_produto_importado")).toBeUndefined();
+    expect(rpcCalls.find(ehChamadaDePreco)).toBeUndefined();
   });
   it("usePlanejamentoSave.ts: precoBaseCongelado é lido no MESMO ponto síncrono que revCongelado (antes de qualquer await)", () => {
     const s = ler("src/components/planejamento/planejamento-detail/usePlanejamentoSave.ts");
@@ -1378,13 +1390,18 @@ describe("Fix round 1 — M-2: o preço-base congela junto com `d`/revCongelado 
 });
 
 describe("Fix round 1 — M-3: falha do preço fixo (depois do header já ter comitado) tem etapaFalha própria", () => {
-  it("a RPC falha: o toast diz que o card foi salvo mas o preço não, não o fallback genérico 'Erro'", async () => {
+  it("(Task 9B) a função única recusa (card sem o cadastro do Produto Importado): NADA foi gravado (nem o card), a falha é a do NÚCLEO (`etapaFalha: nucleo`) e não a do passo 'preço' — que só existe no card novo", async () => {
     const base: Draft = { ...emptyDraft(), origem: "importado", preco_venda: 100, preco_atacado: 50 };
     const draft: Draft = { ...base, preco_venda: 150 };
-    const { erro } = await montarHarnessImportado({
-      draftCru: draft, baseDraft: base, piOn: true, podeEditarPreco: true, produtoImportadoId: null, // sem produto → RAISE P0001
+    const { erro, rpcCalls } = await montarHarnessImportado({
+      draftCru: draft, baseDraft: base, piOn: true, podeEditarPreco: true, produtoImportadoId: null,
+      erroNaFuncaoDePreco: { code: "P0001", message: "card_sem_produto_comprado: o card nao tem produto comprado ligado" },
     });
-    expect(erro?.etapaFalha).toBe("preco");
+    expect(erro?.etapaFalha).toBe("nucleo");
+    expect(erro?.code).toBe("P0001");
+    // uma só chamada de gravação (tudo ou nada): nenhuma RPC de preço solta, nenhum núcleo à parte
+    expect(rpcCalls.filter((c) => c.nome === NOME_PRECO)).toHaveLength(1);
+    expect(rpcCalls.filter((c) => c.nome === "salvar_card_planejamento" || c.nome === "salvar_precos_fixo_produto_importado")).toEqual([]);
   });
   it("usePlanejamentoSave.ts: onError trata etapaFalha==='preco' com mensagem própria antes do fallback genérico", () => {
     const s = ler("src/components/planejamento/planejamento-detail/usePlanejamentoSave.ts");
@@ -1426,7 +1443,7 @@ describe("Fix round 2 — N-1: limpar o preço do importado 'volta a calcular' (
 
     const r1 = await salvarSequencial(st, { piOn: true, podeEditarPreco: true, produtoImportadoId: "pi-1", precoServidorPosRpc: { preco_venda: 200, preco_atacado: 50 } });
     expect(r1.rpcCalls).toHaveLength(1);
-    expect(r1.rpcCalls[0].args).toMatchObject({ _tocar_varejo: true, _preco_varejo_fixo: null });
+    expect(r1.rpcCalls[0].args._preco).toEqual({ tocar_varejo: true, preco_varejo_fixo: null });
     // A prova central de N-1: o draft mostra o valor CALCULADO (200), a base bate, a chave NÃO fica em
     // `touched`, e o card não é mais "dirty" — em vez de ficar preso em branco pra sempre.
     expect(st.draft.current.preco_venda).toBe(200);

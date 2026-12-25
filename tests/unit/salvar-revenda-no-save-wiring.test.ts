@@ -9,21 +9,36 @@ const hook = readFileSync(ROOT + "src/components/planejamento/planejamento-detai
 const detail = readFileSync(ROOT + "src/components/planejamento/PlanejamentoDetail.tsx", "utf8");
 
 describe("Salvar por card da revenda — fiação", () => {
-  it("o hook congela revendaSaveRef ANTES de qualquer await e grava as 2 RPCs só do grupo que mudou, depois do n1", () => {
+  it("o hook congela revendaSaveRef ANTES de qualquer await e monta o `_preco` (markups e/ou preço fixo, só do grupo que mudou) com o MESMO helper do n1", () => {
     expect(hook).toMatch(/revendaSaveRef\?: RefObject</);
     const iCong = hook.indexOf("const revendaCongelada = revendaSaveRef?.current ?? null;");
     const iPrimeiroAwait = hook.indexOf("await lerGradeServidorComprado(");
     expect(iCong).toBeGreaterThan(0);
     expect(iCong).toBeLessThan(iPrimeiroAwait);
-    const iN1 = hook.indexOf('d.origem === "importado" && piOn && podeEditarPreco');
-    const iBloco = hook.indexOf('d.origem === "revenda" && revendaCongelada');
+    // Task 9B: a decisão mora num montador PURO e síncrono (`montarPrecoComprado`); o importado (n1) e a revenda saem do MESMO objeto `_preco`
+    const iMontador = hook.indexOf("export function montarPrecoComprado(");
+    const iN1 = hook.indexOf('d.origem === "importado" && piOn && (podeEditarPreco || podeEditarAtacadoImportado)', iMontador);
+    const iBloco = hook.indexOf('d.origem === "revenda" && revendaCongelada', iMontador);
+    expect(iMontador).toBeGreaterThan(0);
     expect(iBloco).toBeGreaterThan(iN1);
+    expect(iN1).toBeGreaterThan(iMontador);
     expect(hook).toMatch(/payloadRevendaParaSalvar\(/);
-    expect(hook).toMatch(/if \(pay\.markups\)[\s\S]*salvar_markups_produto_acabado/);
-    expect(hook).toMatch(/if \(pay\.fixos\)[\s\S]*salvar_precos_fixo_produto_acabado/);
+    expect(hook).toMatch(/pay\.markups \? \{ markup_atacado: pay\.markups\.markup_atacado, markup_varejo: pay\.markups\.markup_varejo \}/);
+    expect(hook).toMatch(/pay\.fixos\?\.tocarAtacado \? \{ tocar_atacado: true, preco_atacado_fixo: pay\.fixos\.precoAtacado \}/);
+    expect(hook).toMatch(/pay\.fixos\?\.tocarVarejo \? \{ tocar_varejo: true, preco_varejo_fixo: pay\.fixos\.precoVarejo \}/);
     expect(hook).toMatch(/travaIntegracao\??\.has\("preco_venda"\)/);
     // a permissão do comprado é o OU do ref (podeEditarPrecoComprado), NÃO `podeEditarPreco` (mais estrito): o bloco não a repete.
     expect(hook).not.toMatch(/d\.origem === "revenda" && revendaCongelada && podeEditarPreco/);
+  });
+
+  it("o Salvar do card EXISTENTE manda o `_preco` NA MESMA chamada do núcleo (`preco: montagemPreco.preco`) e não chama mais as RPCs soltas; o passo separado ficou só no card NOVO", () => {
+    expect(hook).toMatch(/preco: montagemPreco\.preco,/);
+    // as 2 RPCs soltas da revenda só aparecem dentro de `gravarPrecoSeparado` (card novo)
+    const iSeparado = hook.indexOf("async function gravarPrecoSeparado(");
+    expect(iSeparado).toBeGreaterThan(0);
+    expect(hook.indexOf('rpc("salvar_markups_produto_acabado"')).toBeGreaterThan(iSeparado);
+    expect(hook.indexOf('rpc("salvar_precos_fixo_produto_acabado"')).toBeGreaterThan(iSeparado);
+    expect(hook).toMatch(/if \(isEdit\) \{\s*if \(savedId && d\.origem === "importado" && montagemPreco\.preco\) precosServidorPosRpc = await lerPrecosPosRpc\(savedId\);\s*\} else \{\s*const passoPreco = await gravarPrecoSeparado\(/);
   });
 
   it("o onSuccess do Salvar invalida os 4 caches que as mutations onBlur invalidavam", () => {

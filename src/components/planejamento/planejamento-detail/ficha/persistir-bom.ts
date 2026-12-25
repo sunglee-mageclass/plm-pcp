@@ -61,6 +61,19 @@ export function montarRevisaoPayload(bom: Pick<BomCapturado, "gravar" | "flags">
   return { grade: f.grade, consumo: f.consumo, aviamentos: f.aviamentos };
 }
 
+/**
+ * O `_preco` de `salvar_card_comprado_com_preco` (Deploy E, Task 9B): o preço do card COMPRADO que vai na MESMA transação do núcleo. Chave ausente = não mexe. `tocar_*: true` SEM a chave do valor ESVAZIA o preço
+ * (null), por isso quem monta (`montarPrecoComprado`) manda SEMPRE o valor junto de cada `tocar_*: true` (`null` explícito ao esvaziar). Markup só na revenda; o importado só leva preço fixo.
+ */
+export type PrecoComprado = {
+  markup_atacado?: number | null;
+  markup_varejo?: number | null;
+  tocar_atacado?: boolean;
+  preco_atacado_fixo?: number | null;
+  tocar_varejo?: boolean;
+  preco_varejo_fixo?: number | null;
+};
+
 export type EntradaNucleo = {
   modeloId: string;
   /** Colunas de `modelos` do Salvar (o MESMO `payload` do antigo UPDATE, já passado por `omitirColunasTravadas`). */
@@ -78,6 +91,11 @@ export type EntradaNucleo = {
    * rascunho foi semeado do servidor).
    */
   colaboradores?: LinhaColaborador[] | null;
+  /**
+   * Preço do card COMPRADO a gravar NESTE Salvar (já montado por `montarPrecoComprado`: só o que mudou, o canal não fechado, com permissão). Com ele a chamada é `salvar_card_comprado_com_preco` (preço e card na MESMA
+   * transação, o preço antes de o núcleo julgar os obrigatórios); sem ele (ausente/null) é o núcleo `salvar_card_planejamento`, como sempre.
+   */
+  preco?: PrecoComprado | null;
 };
 
 /** Argumentos de `supabase.rpc("salvar_card_planejamento", …)`. Cada bloco só vai se for gravar; senão NULL (= o servidor não mexe). */
@@ -106,8 +124,16 @@ export type RetornoSalvarCard = { modelo_id: string; rev: number | null; revisao
  * transação — o processador adiado do custo pode somar +1 no COMMIT: quem precisa do rev final RELÊ o card (refetch de `["modelo"]`).
  */
 export async function salvarCardPlanejamento(i: EntradaNucleo): Promise<RetornoSalvarCard> {
-  const { data, error } = await supabase.rpc("salvar_card_planejamento" as any, montarArgsSalvarCard(i) as any);
-  if (error) throw error;
+  const args = montarArgsSalvarCard(i);
+  // Com preço a gravar: a função que grava o preço e chama o MESMO núcleo na mesma transação (mesmos 11 argumentos + `_preco`; o `rev` do núcleo é relido lá dentro, sob a trava do card).
+  const { data, error } = i.preco
+    ? await supabase.rpc("salvar_card_comprado_com_preco" as any, { ...args, _preco: i.preco } as any)
+    : await supabase.rpc("salvar_card_planejamento" as any, args as any);
+  if (error) {
+    // marca a via do preço: o MESMO texto "Produto não encontrado" sai de outras RPCs (ver `textoErroSalvarCard`)
+    if (i.preco && typeof error === "object") (error as { viaPrecoComprado?: boolean }).viaPrecoComprado = true;
+    throw error;
+  }
   const r = (data ?? {}) as Partial<RetornoSalvarCard>;
   return { modelo_id: r.modelo_id ?? i.modeloId, rev: r.rev ?? null, revisao_marcada: r.revisao_marcada && typeof r.revisao_marcada === "object" ? r.revisao_marcada : {} };
 }

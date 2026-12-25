@@ -35,7 +35,7 @@ import type { EstadoLossPadrao } from "@/hooks/useLossPadrao";
 import { lossParaOSalvar, type SementeLoss } from "@/lib/loss-padrao-nascimento";
 import { erroPosCriacao, executarPassosPosCriacao, falhasDoErro, garantirCardCriado, textoFalhasPosCriacao, type FalhaPosCriacao } from "@/lib/criacao-card-passos";
 import type { ModeloEtiquetaRow } from "@/components/desenvolvimento/modelo-detail/types";
-import { gravarColaboradoresIniciais, gravarTecidosIniciaisComPadrao, invalidarAposGravarCad, salvarCardPlanejamento } from "@/components/planejamento/planejamento-detail/ficha/persistir-bom";
+import { gravarColaboradoresIniciais, gravarTecidosIniciaisComPadrao, invalidarAposGravarCad, salvarCardPlanejamento, type PrecoComprado } from "@/components/planejamento/planejamento-detail/ficha/persistir-bom";
 import { chavesBomServidor } from "@/components/planejamento/planejamento-detail/ficha/useFichaDados";
 import { type BomCapturado } from "@/components/planejamento/planejamento-detail/ficha/ficha-calc";
 import type { FichaSave } from "@/components/planejamento/planejamento-detail/ficha/useFichaTecnica";
@@ -243,8 +243,8 @@ export type UsePlanejamentoSaveArgs = {
   obrigRef?: RefObject<ContextoObrig | null>;
 };
 
-/** O que `gravarPrecoComprado` precisa do ponto síncrono do `mutationFn` (tudo congelado ali, antes de qualquer `await`). */
-type EntradaPrecoComprado = {
+/** O que `montarPrecoComprado` precisa do ponto síncrono do `mutationFn` (tudo congelado ali, antes de qualquer `await`). */
+export type EntradaPrecoComprado = {
   savedId: string | null;
   d: Draft;
   piOn: boolean;
@@ -631,6 +631,8 @@ export function usePlanejamentoSave({
         }
       }
       let savedId: string | null = isEdit ? modeloId : null;
+      // O preço do comprado deste Salvar (montado no ramo do card existente, mais abaixo; vazio no card novo, que grava o preço pelo passo separado depois da criação).
+      let montagemPreco: MontagemPreco = SEM_PRECO;
       // Card NOVO: falhas dos passos pós-INSERT (tecidos/insumos/grade/M.O.), juntadas e lançadas UMA vez no fim (M1/M2).
       const falhasCriacao: FalhaPosCriacao[] = [];
       // #Erro marcado nas etapas seguintes: vem do retorno da RPC do núcleo (`revisao_marcada`); card novo nunca marca.
@@ -714,6 +716,11 @@ export function usePlanejamentoSave({
         // novo o banco isenta pelo marcador de criação. Roda SEMPRE que o card exige algo na posição dele (não só quando falta algo no salvo): apagar um obrigatório que já estava cumprido também é recusado
         // — `condicoesDepois` devolve o valor salvo para o que o Salvar não tocou. Com exigido AINDA vazio depois do Salvar, o cabeçalho que vai ao núcleo passa a ser SÓ o que mudou (`headerSoMudancas`): a RPC
         // só grava as chaves presentes e um valor legado que o Salvar apenas canoniza (NCM antigo, medida de 3 casas) não conta como mudança de campo para o banco. Sem exigido vazio depois, o cabeçalho segue inteiro.
+        // PREÇO do card COMPRADO (Deploy E, Task 9B): montado AQUI, síncrono (a mesma decisão que antes ia num passo pós-núcleo), e vai NA MESMA transação do núcleo — `salvar_card_comprado_com_preco` no lugar de `salvar_card_planejamento`.
+        // Assim o preço já está gravado quando o banco julga os obrigatórios (o preço pode ser um deles) e, se o núcleo recusar (outro obrigatório vazio, P0409 de verdade), o preço NÃO fica salvo. Sem preço a gravar: o núcleo, como sempre.
+        montagemPreco = ehOrigemComprada(d.origem)
+          ? montarPrecoComprado({ savedId: modeloId, d, piOn, podeEditarPreco, podeEditarAtacadoImportado, travaIntegracao, travaFechamento, precoBase: precoBaseCongelado, revendaCongelada })
+          : SEM_PRECO;
         let headerNucleo: Record<string, unknown> = payload;
         const exigidosObrig = exigidosDoCard(obrigRef?.current);
         if (exigidosObrig && exigidosObrig.length > 0 && baseCongelada) {
@@ -728,6 +735,7 @@ export function usePlanejamentoSave({
               ? { grava: gradeRevendaParaRpc !== null || bom.gradeExterna !== null, total: buildLinhasGradeRevenda().reduce((t, g) => t + (Number(g.grade_total) || 0), 0) }
               : null,
             comprado,
+            precoNoSalvar: montagemPreco.preco ? montagemPreco.canais : null,
           });
           const faltam = preverSalvar(entrada);
           if (faltam.length > 0) throw new FaltamObrigatoriosError(faltam);
@@ -740,6 +748,8 @@ export function usePlanejamentoSave({
             // Equipe (Cronograma & Pilotos dinâmico): estado completo da lista, só com permissão do Dev (sem ela o servidor mantém). Salvar
             // sem mudança não escreve nada no banco (o `_core` compara) — não sobe o `rev` nem recria as linhas.
             colaboradores: podeEditarDev ? d.colaboradores : null,
+            // Preço do comprado na MESMA transação (ver `montagemPreco` acima); `null` = o núcleo sozinho.
+            preco: montagemPreco.preco,
           });
         } catch (eNucleo) {
           // Falha do núcleo = NADA foi gravado (transação atômica). O `onError` mostra uma mensagem só; P0409 segue pro merge/retry.
@@ -963,13 +973,17 @@ export function usePlanejamentoSave({
           console.error("Auto-criação do produto importado falhou — save do card mantido:", autoErr);
         }
       }
-      // PREÇO do card COMPRADO (importado: preço FIXO por `salvar_precos_fixo_produto_importado`; revenda: markups/preços fixos por `salvar_markups_produto_acabado`/`salvar_precos_fixo_produto_acabado`) — UM passo só,
-      // chamado só daqui, DEPOIS do núcleo (o preço mexe em `modelos`, e o `rev` sobe: antes do núcleo daria P0409 falso no `_rev_base`). Costura para o gravador do preço que vai antes do núcleo (9B):
-      // basta mover esta chamada e trocar as RPCs de dentro de `gravarPrecoComprado`, sem reescrever o Salvar. Erro lança (o resto do card já comitou; o `onError` nomeia o passo pelo `etapaFalha`).
-      const passoPreco = await gravarPrecoComprado({
-        savedId, d, piOn, podeEditarPreco, podeEditarAtacadoImportado, travaIntegracao, travaFechamento, precoBase: precoBaseCongelado, revendaCongelada,
-      });
-      precosServidorPosRpc = passoPreco.precosServidorPosRpc;
+      // PREÇO do card COMPRADO. Card EXISTENTE: o preço JÁ foi gravado junto do núcleo (`salvar_card_comprado_com_preco`, acima — Task 9B); aqui só se RELÊ o preço que o servidor deixou no importado
+      // (o recompute pode devolver outro valor que o enviado; `precosServidorPosRpc` rebaseia o rascunho no `onSuccess`). Card NOVO (`!isEdit`): o INSERT não passa pelo núcleo, então o preço grava DEPOIS da criação
+      // (e da auto-criação do Produto), pelo passo separado das RPCs de hoje; erro lança (o card já nasceu; o `onError` nomeia o passo pelo `etapaFalha`).
+      if (isEdit) {
+        if (savedId && d.origem === "importado" && montagemPreco.preco) precosServidorPosRpc = await lerPrecosPosRpc(savedId);
+      } else {
+        const passoPreco = await gravarPrecoSeparado({
+          savedId, d, piOn, podeEditarPreco, podeEditarAtacadoImportado, travaIntegracao, travaFechamento, precoBase: precoBaseCongelado, revendaCongelada,
+        });
+        precosServidorPosRpc = passoPreco.precosServidorPosRpc;
+      }
       // `savedDraft` (bug-fix): devolve o MESMO `d` que foi de fato enviado ao servidor —
       // o `onSuccess` abaixo usa este (não o `draft` do closure do render que chamou
       // `save.mutate`) pra fixar `baseRef`/decidir invalidations, mesma razão do `d` acima.
@@ -1589,123 +1603,137 @@ export function usePlanejamentoSave({
 }
 
 
+/** O que `montarPrecoComprado` decidiu para o card comprado neste Salvar. `preco` null = nada de preço a gravar. */
+export type MontagemPreco = {
+  preco: PrecoComprado | null;
+  /** Os canais que o `preco` toca (varejo = `preco_venda`, atacado = `preco_atacado`): a prévia dos obrigatórios os conta como cumpridos. */
+  canais: { venda: boolean; atacado: boolean };
+};
+const SEM_PRECO: MontagemPreco = { preco: null, canais: { venda: false, atacado: false } };
+
 /**
- * O passo do PREÇO do card comprado (importado e revenda), extraído do `mutationFn` sem mudar uma linha da regra (Task 9, turno 2): hoje roda DEPOIS do núcleo, chamado de um lugar só.
- * Devolve os preços REAIS que ficaram em `modelos` depois do recompute do servidor (só o importado, quando a RPC de preço fixo rodou). Erro lança com `etapaFalha` ("preco" ou "preco-leitura").
+ * O MONTADOR do `_preco` do card comprado (Deploy E, Task 9B) — PURO e SÍNCRONO (nenhum `await`: roda no mesmo ponto do `mutationFn` que congelou `d`/`revCongelado`, antes da prévia dos obrigatórios e da chamada).
+ * É a decisão que antes ficava dentro do passo de preço pós-núcleo, sem mudar uma linha da regra: só o que MUDOU vs a base congelada, o canal NÃO fechado nem travado pela Integração, com a permissão de preço
+ * (varejo e atacado, cada canal pela SUA chave). Devolve o objeto que `salvar_card_comprado_com_preco` recebe: com `tocar_*: true` o valor vai SEMPRE junto (`null` explícito ao esvaziar; chave ausente do valor
+ * esvaziaria o preço no banco). Importado: só preço fixo (markup do importado só pela tela do Produto Importado). Revenda: markups (os dois canais, como o gravador de hoje) e preço fixo no mesmo objeto.
+ *
+ * Fix round 1 (M-2) — a base é `precoBaseCongelado` (lida no MESMO ponto síncrono que `d`/`revCongelado`), não a que o merge do colab avançou depois: comparar contra uma base mais nova reenviaria como "fixo" um
+ * valor que não mudou, sobrescrevendo edição alheia. Fix round 1 (I-1) — `travaVarejo` = a coluna "preco_venda" travada pela Integração OU pelo fechamento do preço varejo neste Salvar: o canal nunca é tocado
+ * (o gatilho `fn_integracao_trava_espelho` recusaria com 42501). Fix round 1 (I-2) — sem `piOn` o preço do importado fica só-leitura na tela; o gate segue explícito por clareza/defesa.
  */
-async function gravarPrecoComprado(i: EntradaPrecoComprado): Promise<{ precosServidorPosRpc: { preco_venda: number | null; preco_atacado: number | null } | null }> {
-  const { savedId, d, piOn, podeEditarPreco, podeEditarAtacadoImportado, travaIntegracao, travaFechamento, revendaCongelada } = i;
+export function montarPrecoComprado(i: EntradaPrecoComprado): MontagemPreco {
+  const { d, piOn, podeEditarPreco, podeEditarAtacadoImportado, travaIntegracao, travaFechamento, revendaCongelada } = i;
   const precoBaseCongelado = i.precoBase;
-  let precosServidorPosRpc: { preco_venda: number | null; preco_atacado: number | null } | null = null;
-  // n1 (Integração, D14): IMPORTADO — o preço digitado grava como preço FIXO pelo gravador salvar_precos_fixo_produto_importado
-  // (espelho do da revenda; "última edição manda"), nunca pelo UPDATE (o recálculo do servidor o sobrescreveria). Só quando
-  // o preço MUDOU vs a base do servidor e com a permissão de preço. Roda DEPOIS da auto-criação do Produto Importado (acima).
-  // Fix round 1 (M-2) — compara contra `precoBaseCongelado` (lido no MESMO ponto síncrono que `d`/`revCongelado`,
-  // ANTES de qualquer await deste ciclo), não `baseRef.current?.draft` lido agora — o merge do colab pode ter
-  // avançado `baseRef` durante os awaits acima (grade/auto-criação), e comparar contra uma base mais nova
-  // reenviaria como "fixo" um valor que na verdade não mudou, sobrescrevendo uma edição alheia (achado do review).
-  // Fix round 1 (I-1) — `travaVarejo` = a coluna "preco_venda" está travada pela Integração NESTE save
-  // (mesmo `travaIntegracao` que `resolverColunasTravadas`, acima, já usou pra restaurar/avisar/rebasear o
-  // draft) — quando travada, `tocarVarejo` fica SEMPRE false: a RPC nunca tenta gravar um preço novo nesse
-  // canal (o gatilho `fn_integracao_trava_espelho` recusaria com 42501 DEPOIS do header já ter comitado —
-  // ver o comentário em `payloadKeysAntes` acima). Não há trava de atacado hoje (só "preco_venda"/varejo é
-  // marcável na Integração — `CAMPO_BY_KEY` em campos.ts; ver M-6 no report) — nada a pular nesse canal.
-  // Fix round 1 (I-2) — sem `piOn`, o preço do importado passa a ficar READ-ONLY no Sheet (PlanejamentoDetail.tsx,
-  // `precoImportadoOff`), então `d.preco_venda`/`preco_atacado` NUNCA divergem da base aqui (o usuário não
-  // conseguiu editar) — o `if (savedId && ...)` abaixo continua exigindo `piOn` só por clareza/defesa (o preço
-  // não pode ter mudado sem `piOn`, mas não custa manter o gate explícito).
-  // Permissão de preço (Task 5, mesmo espírito do T4-D): o gate passa com varejo OU atacado, e cada canal só é "tocado" pela SUA chave —
-  // senão "editar atacado" sozinho seria permissão morta também no importado.
-  if (savedId && d.origem === "importado" && piOn && (podeEditarPreco || podeEditarAtacadoImportado)) {
+  // IMPORTADO — o preço digitado grava como preço FIXO (espelho do da revenda; "última edição manda"), nunca pelo UPDATE (o recálculo do servidor o sobrescreveria). Cada canal conta SÓ com a SUA chave:
+  // o gate passa com varejo OU atacado, senão "editar atacado" sozinho seria permissão morta também no importado.
+  if (d.origem === "importado" && piOn && (podeEditarPreco || podeEditarAtacadoImportado)) {
     const precoOuNull = (v: unknown) => (numOr0(v) > 0 ? numOr0(v) : null);
     const varejo = precoOuNull(d.preco_venda);
     const atacado = precoOuNull(d.preco_atacado);
-    const travaVarejo = !!travaIntegracao?.has("preco_venda") || travaFechamento.has("preco_venda"); // Integração OU preço varejo fechado
+    const travaVarejo = !!travaIntegracao?.has("preco_venda") || travaFechamento.has("preco_venda");
     const tocarVarejo = podeEditarPreco && !travaVarejo && varejo !== precoOuNull(precoBaseCongelado.venda);
     // Atacado: não há trava da Integração; só o fechamento do preço atacado trava.
     const tocarAtacado = podeEditarAtacadoImportado && !travaFechamento.has("preco_atacado") && atacado !== precoOuNull(precoBaseCongelado.atacado);
-    if (tocarVarejo || tocarAtacado) {
-      try {
-        const { data: piFixo, error: piFixoErr } = await supabase
-          .from("produtos_importados" as any)
-          .select("id")
-          .eq("modelo_id", savedId)
-          .maybeSingle();
-        if (piFixoErr) throw piFixoErr;
-        if (!piFixo) {
-          throw Object.assign(new Error("Crie o cadastro no Produto Importado antes de definir o preço."), { code: "P0001" });
-        }
-        const { error: fixoErr } = await supabase.rpc("salvar_precos_fixo_produto_importado" as any, {
-          _produto_id: (piFixo as unknown as { id: string }).id,
-          _tocar_atacado: tocarAtacado, _preco_atacado_fixo: atacado,
-          _tocar_varejo: tocarVarejo, _preco_varejo_fixo: varejo,
-        });
-        if (fixoErr) throw fixoErr;
-      } catch (ePreco) {
-        // Fix round 1 (M-3) — etapa própria: o resto do card (header/BOM/MO) já comitou quando este passo
-        // roda (é o ÚLTIMO antes do `return`) — sem isto o erro caía no ramo genérico do onError e o usuário
-        // não sabia que só o PREÇO ficou de fora. Mesmo padrão de `etapaFalha === "cad"` (onError, mais abaixo).
-        (ePreco as any).etapaFalha = "preco";
-        throw ePreco;
-      }
-      // Fix round 1 (M-1) — o recompute do servidor (`_imp_recomputar_precos_modelo`) pode devolver um preço
-      // DIFERENTE do que foi enviado: limpar um canal (`_preco_*_fixo: null`) faz o servidor recair no
-      // markup (ex.: volta a 200 em vez de ficar NULL) — `savedDraft.preco_venda` sozinho (= o `null` enviado)
-      // divergiria do `fresh` no próximo refetch e acusaria "alguém mudou" por engano. Lê de volta os 2
-      // campos DO MESMO `modelos` que o header UPDATE tocou (fonte única, mesma linha) e devolve no resultado
-      // pra `onSuccess` usar como base/baseline REAL — cobre também qualquer outra divergência do recompute
-      // (arredondamento, markup do atacado etc.), não só o caso de limpar.
-      // Fix round 2 (N-2, task-22-rereview.md) — try/catch PRÓPRIO, separado do try da RPC acima: a RPC já
-      // teve sucesso quando chegamos aqui (o preço FOI salvo), então uma falha só na RELEITURA não pode
-      // usar o `etapaFalha="preco"` (mensagem "o preço NÃO foi salvo" seria FALSA). `etapaFalha` própria
-      // ("preco-leitura") com mensagem honesta. A falha da releitura LANÇA: o onSuccess não roda nesta rodada
-      // (o toast "recarregue para conferir" orienta o usuário) — não perfeito, mas não mente.
-      try {
-        const { data: precoRow, error: precoRowErr } = await (supabase.from("modelos") as any)
-          .select("preco_venda, preco_atacado").eq("id", savedId).single();
-        if (precoRowErr) throw precoRowErr;
-        precosServidorPosRpc = {
-          preco_venda: (precoRow as any)?.preco_venda ?? null,
-          preco_atacado: (precoRow as any)?.preco_atacado ?? null,
-        };
-      } catch (eLeitura) {
-        (eLeitura as any).etapaFalha = "preco-leitura";
-        throw eLeitura;
-      }
-    }
+    if (!tocarVarejo && !tocarAtacado) return SEM_PRECO;
+    return {
+      preco: {
+        ...(tocarAtacado ? { tocar_atacado: true, preco_atacado_fixo: atacado } : {}),
+        ...(tocarVarejo ? { tocar_varejo: true, preco_varejo_fixo: varejo } : {}),
+      },
+      canais: { venda: tocarVarejo, atacado: tocarAtacado },
+    };
   }
-  // C7 (Camada) — REVENDA: markups/preços fixos gravam AQUI (no Salvar), não mais no onBlur. Gêmeo do n1 do importado, DEPOIS do
-  // UPDATE do header. `revendaCongelada` foi lido no ponto síncrono inicial (base congelada — fix M-2). O helper puro decide o que
-  // mudou vs a base e devolve `null` no grupo intocado ⇒ a RPC dele NÃO é chamada. O varejo travado pela Integração nunca recebe
-  // valor novo (`travaVarejo`, o MESMO `travaIntegracao` do n1). SEM `podeEditarPreco` aqui de propósito: a permissão do comprado é o
-  // OU `podeEditarPrecoComprado` (PA OU seção de preço, S3d) — já aplicada na montagem do ref (null sem ela). Erro lança: o resto do card já comitou, o onError mostra o toast.
-  if (savedId && d.origem === "revenda" && revendaCongelada) {
+  // REVENDA — markups/preços fixos gravam no Salvar (C7), não mais no onBlur. O helper puro decide o que mudou vs a base e devolve `null` no grupo intocado. SEM `podeEditarPreco` aqui de propósito: a permissão
+  // do comprado é o OU `podeEditarPrecoComprado` (PA OU seção de preço, S3d), já aplicada na montagem do ref (null sem ela).
+  if (d.origem === "revenda" && revendaCongelada) {
     const travaVarejoRev = !!travaIntegracao?.has("preco_venda") || travaFechamento.has("preco_venda"); // Integração OU preço varejo fechado (o atacado fechado já sai do rascunho — PlanejamentoDetail)
     const pay = payloadRevendaParaSalvar(
       revendaCongelada.base, revendaCongelada.rascunho, travaVarejoRev,
       revendaCongelada.enviadoAtacado, revendaCongelada.enviadoVarejo,
     );
+    if (!pay.markups && !pay.fixos) return SEM_PRECO;
+    const rasc = revendaCongelada.rascunho;
+    const base = revendaCongelada.base;
+    return {
+      preco: {
+        ...(pay.markups ? { markup_atacado: pay.markups.markup_atacado, markup_varejo: pay.markups.markup_varejo } : {}),
+        ...(pay.fixos?.tocarAtacado ? { tocar_atacado: true, preco_atacado_fixo: pay.fixos.precoAtacado } : {}),
+        ...(pay.fixos?.tocarVarejo ? { tocar_varejo: true, preco_varejo_fixo: pay.fixos.precoVarejo } : {}),
+      },
+      // o canal conta quando o fixo OU o markup DELE mudou (o markup do outro canal vai junto, igual, e não toca este)
+      canais: {
+        venda: !!pay.fixos?.tocarVarejo || (!travaVarejoRev && rasc.markupVarejo !== base.markup_varejo),
+        atacado: !!pay.fixos?.tocarAtacado || rasc.markupAtacado !== base.markup_atacado,
+      },
+    };
+  }
+  return SEM_PRECO;
+}
+
+/**
+ * Os preços REAIS que ficaram em `modelos` depois do recompute do servidor (só o importado, com preço fixo gravado). O recompute (`_imp_recomputar_precos_modelo`) pode devolver um preço DIFERENTE do enviado: limpar um
+ * canal faz o servidor recair no markup — sem esta releitura `savedDraft.preco_venda` (o `null` enviado) divergiria do `fresh` no próximo refetch e acusaria "alguém mudou" por engano (fix round 1, M-1).
+ * Fix round 2 (N-2) — etapa PRÓPRIA (`preco-leitura`): a gravação JÁ teve sucesso, então uma falha só desta releitura não pode dizer "o preço NÃO foi salvo". Erro lança com `etapaFalha`.
+ */
+async function lerPrecosPosRpc(savedId: string): Promise<{ preco_venda: number | null; preco_atacado: number | null }> {
+  try {
+    const { data: precoRow, error: precoRowErr } = await (supabase.from("modelos") as any)
+      .select("preco_venda, preco_atacado").eq("id", savedId).single();
+    if (precoRowErr) throw precoRowErr;
+    return { preco_venda: (precoRow as any)?.preco_venda ?? null, preco_atacado: (precoRow as any)?.preco_atacado ?? null };
+  } catch (eLeitura) {
+    (eLeitura as any).etapaFalha = "preco-leitura";
+    throw eLeitura;
+  }
+}
+
+/**
+ * O passo SEPARADO do preço do card comprado (as 3 RPCs de hoje, DEPOIS do que já gravou) — fica SÓ para o card NOVO (`!isEdit`): ali o INSERT do card não passa pelo núcleo, então não há `salvar_card_comprado_com_preco`
+ * a chamar, e o card nasce com o marcador de criação que isenta os obrigatórios. O card EXISTENTE grava o preço pela função nova, junto do núcleo (o argumento `preco` de `salvarCardPlanejamento`), e NÃO chama isto.
+ * Usa a MESMA decisão de `montarPrecoComprado`. Erro lança com `etapaFalha` ("preco" ou "preco-leitura"): o resto do card já comitou, o `onError` nomeia o passo.
+ */
+async function gravarPrecoSeparado(i: EntradaPrecoComprado): Promise<{ precosServidorPosRpc: { preco_venda: number | null; preco_atacado: number | null } | null }> {
+  const { savedId, d } = i;
+  const { preco } = montarPrecoComprado(i);
+  if (!savedId || !preco) return { precosServidorPosRpc: null };
+  if (d.origem === "importado") {
     try {
-      if (pay.markups) {
+      const { data: piFixo, error: piFixoErr } = await supabase.from("produtos_importados" as any).select("id").eq("modelo_id", savedId).maybeSingle();
+      if (piFixoErr) throw piFixoErr;
+      if (!piFixo) throw Object.assign(new Error("Crie o cadastro no Produto Importado antes de definir o preço."), { code: "P0001" });
+      const { error: fixoErr } = await supabase.rpc("salvar_precos_fixo_produto_importado" as any, {
+        _produto_id: (piFixo as unknown as { id: string }).id,
+        _tocar_atacado: !!preco.tocar_atacado, _preco_atacado_fixo: preco.preco_atacado_fixo ?? null,
+        _tocar_varejo: !!preco.tocar_varejo, _preco_varejo_fixo: preco.preco_varejo_fixo ?? null,
+      });
+      if (fixoErr) throw fixoErr;
+    } catch (ePreco) {
+      // etapa própria: o resto do card (header/BOM/MO) já comitou — sem isto o erro caía no ramo genérico e a pessoa não saberia que só o PREÇO ficou de fora.
+      (ePreco as any).etapaFalha = "preco";
+      throw ePreco;
+    }
+    return { precosServidorPosRpc: await lerPrecosPosRpc(savedId) };
+  }
+  if (d.origem === "revenda" && i.revendaCongelada) {
+    try {
+      if ("markup_atacado" in preco || "markup_varejo" in preco) {
         const { error } = await supabase.rpc("salvar_markups_produto_acabado" as any, {
-          _produto_id: revendaCongelada.produtoId,
-          _markup_atacado: pay.markups.markup_atacado, _markup_varejo: pay.markups.markup_varejo,
+          _produto_id: i.revendaCongelada.produtoId, _markup_atacado: preco.markup_atacado ?? null, _markup_varejo: preco.markup_varejo ?? null,
         });
         if (error) throw error;
       }
-      if (pay.fixos) {
+      if (preco.tocar_atacado || preco.tocar_varejo) {
         const { error } = await supabase.rpc("salvar_precos_fixo_produto_acabado" as any, {
-          _produto_id: revendaCongelada.produtoId,
-          _tocar_atacado: pay.fixos.tocarAtacado, _preco_atacado_fixo: pay.fixos.precoAtacado,
-          _tocar_varejo: pay.fixos.tocarVarejo, _preco_varejo_fixo: pay.fixos.precoVarejo,
+          _produto_id: i.revendaCongelada.produtoId,
+          _tocar_atacado: !!preco.tocar_atacado, _preco_atacado_fixo: preco.preco_atacado_fixo ?? null,
+          _tocar_varejo: !!preco.tocar_varejo, _preco_varejo_fixo: preco.preco_varejo_fixo ?? null,
         });
         if (error) throw error;
       }
     } catch (eRev) {
-      // Etapa própria (mesmo padrão do "preco" do importado): o card já salvou, só o PREÇO/markup da revenda ficou de fora.
       (eRev as any).etapaFalha = "preco";
       throw eRev;
     }
   }
-  return { precosServidorPosRpc };
+  return { precosServidorPosRpc: null };
 }
