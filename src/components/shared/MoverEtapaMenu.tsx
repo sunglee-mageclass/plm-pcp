@@ -96,7 +96,7 @@ export function MoverEtapaMenu({ selo, podeMover, opcoes, onMover, movendo, sujo
                 key={o.key}
                 type="button"
                 data-testid={idOpcao(o.key)}
-                disabled={movendo}
+                disabled={movendo || o.desabilitada === true}
                 onClick={() => { setAberto(false); onMover(o.key); }}
                 className={cn(
                   "flex w-full flex-col items-start gap-0.5 rounded-sm px-2 py-1.5 text-left text-sm hover:bg-muted disabled:opacity-50 max-sm:min-h-11",

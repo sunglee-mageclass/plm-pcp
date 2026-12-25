@@ -11,8 +11,11 @@
  */
 import { requisitosEfetivos, requisitosOk, type Condicao } from "@/lib/kanban-condicoes";
 import { normalizeKanbanStatuses, refCampoVisivel } from "@/lib/kanban-status";
-import { boardDaLoja, fluxoDoModelo, reqsDoModelo, statusParaGate, type Derivacao, type KanbanAutoConfig } from "@/lib/kanban-auto";
-import { modoColuna, type ModoColuna } from "@/lib/kanban-auto-ui";
+import { boardDaLoja, fluxoDoModelo, reqsDoModelo, type Derivacao, type KanbanAutoConfig } from "@/lib/kanban-auto";
+import { modoColuna, textoPreenchaAntes, type ModoColuna } from "@/lib/kanban-auto-ui";
+import { gateDaDerivacao } from "@/lib/obrigatorios/gate";
+import type { ObrigConfig } from "@/lib/obrigatorios/regra";
+import { moverDiretoPermitido, type ModeloObrig } from "@/lib/obrigatorios/saida-kanban";
 import { ehOrigemComprada } from "@/lib/origem";
 import { revendaColunaPermitida, revendaRequisitos, type RevendaConfig } from "@/lib/revenda-config";
 
@@ -24,6 +27,8 @@ export type OpcaoMover = {
   /** M6, fix round 1 — modo da coluna (Zap=automática, Hand=manual…) p/ o ícone no menu "Mover
    *  para…" (reusa `ModoColunaBadge` da F2 — não duplica ícone/rótulo). `null` fora do fluxo. */
   modo?: ModoColuna | null;
+  /** Campos obrigatórios (D9): destino além do limite do card — a opção aparece, com a nota, mas não pode ser escolhida. */
+  desabilitada?: boolean;
 };
 
 /** Modo da coluna `col` no fluxo do MODELO (origem comprado tem fluxo/reqs próprios — `fluxoDoModelo`/`reqsDoModelo`).
@@ -85,7 +90,7 @@ export function refVisivelFicha(o: {
   if (String(o.refSalva ?? "").trim() !== "") return true;
   if (!o.statusEfetivo) return false;
   return refCampoVisivel(o.cfg.status_kanban, o.refExibirStatus, o.statusEfetivo, {
-    statusGate: statusParaGate(o.cfg.kanban_automatico, o.derivacao, o.statusEfetivo, o.statusPlanejamento),
+    statusGate: gateDaDerivacao(o.cfg.kanban_automatico, o.derivacao, o.statusEfetivo, o.statusPlanejamento),
   });
 }
 
@@ -121,10 +126,15 @@ export function opcoesMoverHoje(o: {
   statusEfetivo: string | null;
   cfg: KanbanAutoConfig;
   cond: Record<string, boolean>;
+  /** Campos obrigatórios (D9): com os dois, o destino além do limite do card (`moverDiretoPermitido`) sai desabilitado com a nota. Sem eles = a lista de sempre (o banco decide). */
+  modelo?: ModeloObrig;
+  obrig?: ObrigConfig;
 }): OpcaoMover[] {
   return boardDaLoja(o.cfg)
     .filter((c) => c.key !== o.statusEfetivo)
     .map((c) => {
+      const direto = o.modelo && o.obrig ? moverDiretoPermitido(o.modelo, o.cfg, o.obrig, o.cond, c.key) : null;
+      if (direto && !direto.ok) return { key: c.key, label: c.label, nota: textoPreenchaAntes(direto.faltam), bloqueada: true, desabilitada: true, modo: null };
       const { ok, faltando } = podeEntrarHoje({ origem: o.origem, para: c.key, cfg: o.cfg, cond: o.cond });
       return {
         key: c.key, label: c.label, nota: ok ? "" : `falta ${faltando.map((f) => f.label).join(", ")}`, bloqueada: !ok,

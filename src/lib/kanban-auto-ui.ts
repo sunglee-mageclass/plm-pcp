@@ -7,6 +7,7 @@
  * Plano: docs/superpowers/plans/2026-09-23-kanban-automatico-f2-telas.md (§3).
  */
 import { CONDICAO_BY_KEY } from "./kanban-condicoes";
+import { rotulosDasFaltas } from "./obrigatorios/erro";
 import { DEFAULT_STATUSES, labelColunaKanban, type KanbanStatus } from "./kanban-status";
 import {
   boardDaLoja, colunaManual, fluxoDoModelo, mensagemDrop, normKey, reqsDoModelo, statusDerivado,
@@ -142,8 +143,22 @@ function textoForaDoFluxo(para: string, cols: KanbanStatus[]): string {
   return `A etapa "${labelDaColuna(para, cols)}" não faz parte do fluxo deste modelo.`;
 }
 
+/**
+ * Campos obrigatórios (Deploy E, D9): os textos do "o card não sai da coluna com obrigatório vazio". Os rótulos são os do catálogo dos obrigatórios (`rotulosDasFaltas`), os MESMOS
+ * de `mensagemErro` para `obrigatorios_faltando_mover` (erro-mensagem.ts), para a faixa, o toast e a recusa do banco nunca discordarem (teste `textos`).
+ */
+export function textoParaSairDaEtapa(faltando: string[]): string {
+  const campos = rotulosDasFaltas(faltando ?? []);
+  return campos.length ? `Para sair desta etapa, preencha: ${campos.join(", ")}.` : "Há campos obrigatórios vazios. Nada foi movido.";
+}
+/** A nota do destino bloqueado no "Mover para…" ("Preencha antes: NCM, Categoria."). */
+export function textoPreenchaAntes(faltando: string[]): string {
+  const campos = rotulosDasFaltas(faltando ?? []);
+  return campos.length ? `Preencha antes: ${campos.join(", ")}.` : "Preencha antes os campos obrigatórios.";
+}
+
 export function dropBloqueado(d: DestinoDrop): boolean {
-  return d.acao === "bloquear_faltando" || d.acao === "bloquear_ja_cumprida" || d.acao === "fora_do_fluxo";
+  return d.acao === "bloquear_faltando" || d.acao === "bloquear_ja_cumprida" || d.acao === "bloquear_obrigatorio" || d.acao === "fora_do_fluxo";
 }
 
 /** Faixa da coluna enquanto o card é arrastado (null = sem faixa). */
@@ -151,6 +166,7 @@ export function textoFaixaDrop(d: DestinoDrop, para: string, cols: KanbanStatus[
   switch (d.acao) {
     case "bloquear_faltando": return `Não pode entrar aqui. ${mensagemDrop(d, para, cols)}`;
     case "bloquear_ja_cumprida": return mensagemDrop(d, para, cols);
+    case "bloquear_obrigatorio": return textoParaSairDaEtapa(d.faltando);
     case "fora_do_fluxo": return textoForaDoFluxo(para, cols);
     case "fixar": return "Solte aqui para fixar o card nesta coluna";
     case "soltar": return `Solte aqui para soltar o card — ele vai para "${labelDaColuna(d.status, cols)}"`;
@@ -159,7 +175,8 @@ export function textoFaixaDrop(d: DestinoDrop, para: string, cols: KanbanStatus[
 }
 
 /** Anotação de cada destino no "Mover para…" (mobile). */
-export function notaMoverPara(d: DestinoDrop): { texto: string; bloqueada: boolean } {
+/** `desabilitada` só vem no destino que o limite dos obrigatórios segura (a opção não pode ser escolhida); os outros bloqueios seguem escolhíveis (o servidor responde). */
+export function notaMoverPara(d: DestinoDrop): { texto: string; bloqueada: boolean; desabilitada?: boolean } {
   switch (d.acao) {
     case "fixar": return { texto: "fixa aqui", bloqueada: false };
     case "soltar": return { texto: "solta o card", bloqueada: false };
@@ -168,6 +185,7 @@ export function notaMoverPara(d: DestinoDrop): { texto: string; bloqueada: boole
       return { texto: n === 1 ? "falta 1 dado" : n > 1 ? `faltam ${n} dados` : "faltam dados", bloqueada: true };
     }
     case "bloquear_ja_cumprida": return { texto: "já cumpre", bloqueada: true };
+    case "bloquear_obrigatorio": return { texto: textoPreenchaAntes(d.faltando), bloqueada: true, desabilitada: true };
     case "fora_do_fluxo": return { texto: "fora do fluxo", bloqueada: true };
     default: return { texto: "", bloqueada: false };
   }
@@ -192,6 +210,7 @@ export function toastDoMover(
       return { tipo: "error", texto: fixadoAntes ? `${base}. O card continua fixado em "${labelDaColuna(statusAntes, cols)}".` : base };
     }
     case "bloquear_ja_cumprida": return { tipo: "info", texto: mensagemDrop(d, para, cols) ?? "" };
+    case "bloquear_obrigatorio": return { tipo: "error", texto: textoParaSairDaEtapa(d.faltando) };
     case "fora_do_fluxo": return { tipo: "error", texto: textoForaDoFluxo(para, cols) };
     default: return null;
   }

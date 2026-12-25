@@ -4,7 +4,8 @@
 // do card (`statusParaGate`), espelho do SQL `_explosao_envio_gate(_kanban_status_gate(...))` (F1
 // 20260930140000_kanban_auto_3_motor.sql:842). Puro — tests/unit/planejamento-envio-explosao.test.ts.
 import { podeEnviarExplosao } from "@/lib/kanban-status";
-import { statusParaGate, type Derivacao, type KanbanAutoConfig } from "@/lib/kanban-auto";
+import type { Derivacao, KanbanAutoConfig } from "@/lib/kanban-auto";
+import { gateDaDerivacao } from "@/lib/obrigatorios/gate";
 import type { GradeRow, TecidoBlock } from "@/components/desenvolvimento/modelo-detail/types";
 import type { Draft } from "@/components/planejamento/modelo-shared";
 import type { SecaoSheetKey } from "./selos-secoes";
@@ -36,7 +37,7 @@ export function gateEnvioExplosao(i: {
   // Chave ligada sem as condições: a posição derivada ainda não é conhecida — não libera "no escuro" (o servidor
   // recusaria, mas o botão não pode prometer).
   if (i.cfg.kanban_automatico && !i.condProntas) return { ok: false, carregando: true, reqLabel: "", reprovado: false, motivo: "" };
-  const statusGate = statusParaGate(i.cfg.kanban_automatico, i.derivacao, i.statusCru, i.statusPlanejamento);
+  const statusGate = gateDaDerivacao(i.cfg.kanban_automatico, i.derivacao, i.statusCru, i.statusPlanejamento);
   const g = podeEnviarExplosao(i.cfg.status_kanban, i.explosaoEnvioStatus, i.statusCru, { statusGate });
   // ≡ SQL _enviar_modelo_para_cad_core (leves L3 + fix round 1 A1): reprovado no Planejamento, ou gate NULL + Dev em
   // 'reprovado' (normalizado) → recusa própria.

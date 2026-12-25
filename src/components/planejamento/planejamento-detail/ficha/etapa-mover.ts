@@ -3,10 +3,11 @@
  * Consome a F1 (`kanban-auto.ts`: tabela única de arraste) e a F2 (`kanban-auto-ui.ts`: textos). Com a chave
  * DESLIGADA vale `opcoesMoverHoje` (etapa-kanban.ts, regras do board de hoje).
  */
-import {
-  boardDaLoja, destinoDrop, entradaParaDerivacao, type Derivacao, type KanbanAutoConfig, type ModeloKanban,
-} from "@/lib/kanban-auto";
+import { boardDaLoja, type Derivacao, type KanbanAutoConfig, type ModeloKanban } from "@/lib/kanban-auto";
 import { labelDaColuna, labelsCondicoes, notaMoverPara } from "@/lib/kanban-auto-ui";
+import { OBRIG_VAZIA } from "@/lib/obrigatorios/gate";
+import type { ObrigConfig } from "@/lib/obrigatorios/regra";
+import { destinoDropComObrig, moverDiretoPermitido, type ModeloObrig } from "@/lib/obrigatorios/saida-kanban";
 import { modoDoDestino, podeEntrarHoje, type OpcaoMover } from "./etapa-kanban";
 
 export function opcoesMoverAuto(o: {
@@ -14,14 +15,17 @@ export function opcoesMoverAuto(o: {
   statusEfetivo: string | null;
   cfg: KanbanAutoConfig;
   cond: Record<string, boolean>;
+  /** Campos obrigatórios (D9): a tabela de arraste COM o limite (`destinoDropComObrig`). Ausente = sem limite (o banco decide). */
+  obrig?: ObrigConfig;
 }): OpcaoMover[] {
-  const entrada = entradaParaDerivacao(o.modelo, o.cfg, o.cond);
+  const obrig = o.obrig ?? OBRIG_VAZIA;
   return boardDaLoja(o.cfg)
     .filter((c) => c.key !== o.statusEfetivo)
     .map((c) => {
-      const n = notaMoverPara(destinoDrop(entrada, c.key));
+      const n = notaMoverPara(destinoDropComObrig(o.modelo as ModeloObrig, o.cfg, obrig, o.cond, c.key));
       return {
         key: c.key, label: c.label, nota: n.texto, bloqueada: n.bloqueada,
+        ...(n.desabilitada ? { desabilitada: true } : {}),
         modo: modoDoDestino(c.key, o.modelo.origem, o.cfg),
       };
     });
@@ -43,6 +47,8 @@ export function proximaEtapa(d: Derivacao | null, cfg: KanbanAutoConfig): { colu
 export type PlanoMover =
   | { tipo: "rpc"; modeloId: string; para: string }
   | { tipo: "bloqueado"; faltando: { label: string }[] }
+  /** Campos obrigatórios (D9), chave desligada: o destino passa do limite do card — nada é gravado; `faltando` = as chaves dos campos vazios. */
+  | { tipo: "bloqueado_obrig"; faltando: string[] }
   | { tipo: "update"; modeloId: string; payload: { status_desenvolvimento: string } };
 
 export function planoMoverEtapa(o: {
@@ -51,8 +57,15 @@ export function planoMoverEtapa(o: {
   origem: string | null;
   cfg: KanbanAutoConfig;
   cond: Record<string, boolean>;
+  /** Os dois juntos ligam a trava dos obrigatórios na chave desligada (≡ o gatilho da gravação direta). Ausentes = como antes. */
+  modelo?: ModeloObrig;
+  obrig?: ObrigConfig;
 }): PlanoMover {
   if (o.cfg.kanban_automatico) return { tipo: "rpc", modeloId: o.modeloId, para: o.para };
+  if (o.modelo && o.obrig) {
+    const dir = moverDiretoPermitido(o.modelo, o.cfg, o.obrig, o.cond, o.para);
+    if (!dir.ok) return { tipo: "bloqueado_obrig", faltando: dir.faltam };
+  }
   const chk = podeEntrarHoje({ origem: o.origem, para: o.para, cfg: o.cfg, cond: o.cond });
   if (!chk.ok) return { tipo: "bloqueado", faltando: chk.faltando };
   return { tipo: "update", modeloId: o.modeloId, payload: { status_desenvolvimento: o.para } };

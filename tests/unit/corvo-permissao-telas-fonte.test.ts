@@ -115,7 +115,8 @@ describe("travas da tela × `itemEditavelAgora` — Reprovado (achado 4)", () =>
     expect(kanban).toMatch(/isReprovado: !lancado && statusEfetivo === "reprovado"/);
     expect(envio).toMatch(/const reprovado = !g\.ok && statusGate === null && ehReprovadoNoGate\(i\.statusCru, i\.statusPlanejamento\);/);
     expect(plan).toMatch(/statusPlanejamento: kanbanCard\.statusPlanejamento,/);
-    expect(etapa).toMatch(/statusParaGate\(o\.cfg\.kanban_automatico, o\.derivacao, o\.statusEfetivo, o\.statusPlanejamento\)/);
+    // Deploy E, Task 10B: a chamada vive em `gateDaDerivacao` (src/lib/obrigatorios/gate.ts, a mesma conta de `statusParaGate`; recebe a derivação COM o teto)
+    expect(etapa).toMatch(/gateDaDerivacao\(o\.cfg\.kanban_automatico, o\.derivacao, o\.statusEfetivo, o\.statusPlanejamento\)/);
 
     const t = com({ reprovado: true });
     for (const k of ["ref", "enviado_cad"]) expect(itemEditavelAgora(k, t).motivo, k).toBe("travado porque o card está Reprovado");

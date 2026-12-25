@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useFichaKanban } from "@/components/planejamento/planejamento-detail/ficha/useFichaKanban";
-import { statusParaGate } from "@/lib/kanban-auto";
+import { gateDaDerivacao } from "@/lib/obrigatorios/gate";
 import { ehReprovadoNoGate, ehReprovadoStatus } from "@/lib/reprovado";
 import { modeloEnviadoAoKanban } from "@/components/planejamento/planejamento-detail/ficha/etapa-kanban";
 import {
@@ -1444,7 +1444,7 @@ function PanelContent({ modeloId, onClose, onDirtyChange, onSaved, somenteLeitur
   const kanbanFicha = useFichaKanban({ modeloId, modeloData: modelo, enviada: modeloEnviadoAoKanban(modelo), lancado: !!(modelo as any)?.lancado });
   // Junção L2+L3 (B10, P-213 A): reprovado = Dev OU Planejamento (status do Planejamento SALVO) ⇒ sem posição em qualquer
   // estado da chave — REF não aparece e Explosão não libera (≡ `_kanban_status_gate` da 20261027140000).
-  const statusGate = statusParaGate(kanbanFicha.kanbanCfg.kanban_automatico, kanbanFicha.derivacao, curStatus, kanbanFicha.statusPlanejamento);
+  const statusGate = gateDaDerivacao(kanbanFicha.kanbanCfg.kanban_automatico, kanbanFicha.derivacao, curStatus, kanbanFicha.statusPlanejamento);
   // Revisão final B2: predicados de src/lib/reprovado.ts. `isReprovado` (selo/aviso do Dev) = `ehReprovadoStatus` (sem trim,
   // como antes); o par com o gate usa `ehReprovadoNoGate` (com trim ≡ `_kanban_norm`/`statusParaGate`), como antes.
   const isReprovado = ehReprovadoStatus(draft?.status_desenvolvimento);

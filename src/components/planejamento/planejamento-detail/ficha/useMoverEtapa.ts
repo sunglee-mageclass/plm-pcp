@@ -16,9 +16,13 @@
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
+import { useObrigConfig } from "@/hooks/useObrigConfig";
 import { mensagemErro } from "@/lib/erro-mensagem";
 import { boardDaLoja, type KanbanAutoConfig } from "@/lib/kanban-auto";
-import { labelDaColuna, toastDoMover, type ResultadoMover } from "@/lib/kanban-auto-ui";
+import { labelDaColuna, textoParaSairDaEtapa, toastDoMover, type ResultadoMover } from "@/lib/kanban-auto-ui";
+import { obrigDecidivel } from "@/lib/obrigatorios/gate";
+import type { ObrigConfig } from "@/lib/obrigatorios/regra";
+import type { ModeloObrig } from "@/lib/obrigatorios/saida-kanban";
 import { kanbanMover } from "@/lib/kanban-auto-rpc";
 import { mensagemBloqueioHoje } from "./etapa-kanban";
 import { planoMoverEtapa } from "./etapa-mover";
@@ -30,10 +34,15 @@ export type MoverEtapaVars = {
   fixadoAntes: boolean;
   cfg: KanbanAutoConfig;
   cond: Record<string, boolean>;
+  /** Campos obrigatórios (D9): `status_planejamento` SALVO do card (Reprovado no Planejamento não tem posição). Ausente = null. */
+  statusPlanejamento?: string | null;
+  /** Sobrepõe a config que o próprio hook lê (`useObrigConfig(tenantId)`); a tela só passa se já a tem pronta. */
+  obrig?: ObrigConfig;
 };
 type ResultadoEtapa =
   | { tipo: "auto"; r: ResultadoMover }
   | { tipo: "bloqueado"; faltando: { label: string }[] }
+  | { tipo: "bloqueado_obrig"; faltando: string[] }
   | { tipo: "hoje"; status: string };
 
 /**
@@ -61,12 +70,18 @@ export function invalidarAposMoverEtapa(qc: QueryClient, modeloId: string | null
 
 export function useMoverEtapa(modeloId: string | null, tenantId?: string | null) {
   const qc = useQueryClient();
+  // Campos obrigatórios (D9): a loja é a MESMA key de `useObrigConfig` das outras telas (uma leitura só). Só decide com a config pronta e sem erro; senão o banco decide.
+  const obrigEstado = useObrigConfig(tenantId ?? null);
+  const obrigTela = obrigDecidivel(obrigEstado);
   return useMutation({
     mutationFn: async (v: MoverEtapaVars): Promise<ResultadoEtapa> => {
       if (!modeloId) throw new Error("Salve o modelo primeiro.");
-      const plano = planoMoverEtapa({ modeloId, para: v.para, origem: v.origem, cfg: v.cfg, cond: v.cond });
+      // O "Mover para…" só existe para card NO kanban (Ordem enviada, não lançado): `statusAntes` é a coluna de onde ele sai.
+      const modelo: ModeloObrig = { origem: v.origem, status_desenvolvimento: v.statusAntes, ordem_criacao_enviada: true, lancado: false, status_planejamento: v.statusPlanejamento ?? null };
+      const plano = planoMoverEtapa({ modeloId, para: v.para, origem: v.origem, cfg: v.cfg, cond: v.cond, modelo, obrig: v.obrig ?? obrigTela });
       if (plano.tipo === "rpc") return { tipo: "auto", r: await kanbanMover(plano.modeloId, plano.para) };
       if (plano.tipo === "bloqueado") return { tipo: "bloqueado", faltando: plano.faltando };
+      if (plano.tipo === "bloqueado_obrig") return { tipo: "bloqueado_obrig", faltando: plano.faltando };
       // M3: devolve o status GRAVADO — se um guard do servidor redirecionou, o toast/cache
       // refletem o destino REAL, não o `v.para` pedido. Payload = SÓ `status_desenvolvimento`
       // (`plano.payload`, M5b) — nunca toca `motivo_cancelamento`.
@@ -84,6 +99,10 @@ export function useMoverEtapa(modeloId: string | null, tenantId?: string | null)
       const board = boardDaLoja(v.cfg);
       if (res.tipo === "bloqueado") {
         toast.error(mensagemBloqueioHoje(res.faltando));
+        return;
+      }
+      if (res.tipo === "bloqueado_obrig") {
+        toast.error(textoParaSairDaEtapa(res.faltando));
         return;
       }
       let novo: string | null;
