@@ -716,8 +716,8 @@ export function usePlanejamentoSave({
           ? moLinhasEnviadas.map((l) => moLinhaParaPayload(l, moBaseRef.current))
           : null;
         const gradeRevendaParaRpc = isRevenda && gradeRevendaDirty ? buildLinhasGradeRevenda() : null;
-        // CAMPOS OBRIGATÓRIOS EM 2 NÍVEIS (Deploy E, Task 9) — PRÉVIA do que o banco (`_obrig_antes`/`_obrig_depois`) julgará, SÓ-LEITURA e SEM chamada ao servidor: poupa a ida e deixa o rascunho intacto. Fica
-        // depois das omissões de trava e antes do núcleo (nenhum `await` aqui no meio). Só confere o card JÁ salvo e só com a config e as condições prontas (`exigidosDoCard`; senão o banco decide); no card
+        // CAMPOS OBRIGATÓRIOS EM 2 NÍVEIS (Deploy E, Task 9) — PRÉVIA do que o banco (`_obrig_antes`/`_obrig_depois`) julgará, SÓ-LEITURA; antes de RECUSAR relê o card (leitura fresca, revisão final C) e só recusa se a releitura confirmar: poupa a ida e deixa o rascunho intacto. Fica
+        // depois das omissões de trava e antes do núcleo (o único `await` no meio é essa releitura, só no caminho de recusa; Salvar que esvazia um canal de preço = a prévia não decide, `precoEsvaziaCanal`). Só confere o card JÁ salvo e só com a config e as condições prontas (`exigidosDoCard`; senão o banco decide); no card
         // novo o banco isenta pelo marcador de criação. Roda SEMPRE que o card exige algo na posição dele (não só quando falta algo no salvo): apagar um obrigatório que já estava cumprido também é recusado
         // — `condicoesDepois` devolve o valor salvo para o que o Salvar não tocou. Com exigido AINDA vazio depois do Salvar, o cabeçalho que vai ao núcleo passa a ser SÓ o que mudou (`headerSoMudancas`): a RPC
         // só grava as chaves presentes e um valor legado que o Salvar apenas canoniza (NCM antigo, medida de 3 casas) não conta como mudança de campo para o banco. Sem exigido vazio depois, o cabeçalho segue inteiro.
