@@ -58,7 +58,7 @@ async function garante(c: Client): Promise<void> {
 }
 /** Desfaz a 995700 NESTA txn (o `_down` e o `_down_drop` dela; a 996000 da Task 4 sai antes: o conferente dela cita o marcador de criação): os 3 wrappers que ela redefine também citam os helpers da 995000, e o `_down_drop` da 995000 recusa enquanto qualquer função os citar (LIFO). */
 async function sem5700(c: Client): Promise<void> {
-  await dropObrigSePreciso(c, OBRIG_FILA.filter((e) => e.id === "995700" || e.id === "996000" || e.id === "997000"));
+  await dropObrigSePreciso(c, OBRIG_FILA.filter((e) => e.id === "995700" || e.id === "996000" || e.id === "997000" || e.id === "997500"));
 }
 /** Desfaz a 995700 e a 995500 NESTA txn (o `_down` delas, em LIFO), para testar a 995000 sozinha: o texto de `_obrig_depois` que o cabeçalho da 995000 registra é o dela, não o da 995500. */
 async function sem5500(c: Client): Promise<void> {
@@ -450,7 +450,7 @@ describe.skipIf(!RODA)("obrig-trava-rpc — anti-drift", () => {
       // Task 3B acrescentou salvar_grade_revenda, salvar_produto_acabado (×2) e salvar_produto_importado (×2); Task 3C acrescentou salvar_modelo_servico_mo, salvar_modelo_bom e salvar_colaboradores_iniciais; a rodada de correção 1 da 3C
       // (I-1) acrescentou salvar_insumos_iniciais e as portas salvar_modelo_servico_mo_inicial e salvar_grade_revenda_inicial (sem o marcador de criação válido conferem como as irmãs); a porta do Duplicar NÃO chama; Task 5, _editar_cards_em_massa_core
       const lista = [
-        "_editar_cards_em_massa_core", "salvar_card_planejamento", "salvar_colaboradores_iniciais", "salvar_grade_revenda", "salvar_grade_revenda_inicial", "salvar_insumos_iniciais", "salvar_modelo_bom", "salvar_modelo_servico_mo",
+        "_editar_cards_em_massa_core", "importar_modelo_linha", "importar_produto_linha", "integracao_salvar", "salvar_card_planejamento", "salvar_colaboradores_iniciais", "salvar_grade_revenda", "salvar_grade_revenda_inicial", "salvar_insumos_iniciais", "salvar_modelo_bom", "salvar_modelo_servico_mo",
         "salvar_modelo_servico_mo_inicial", "salvar_produto_acabado", "salvar_produto_importado",
       ];
       expect([...new Set(chamam.map((x: { n: string }) => x.n))]).toEqual(lista);
@@ -458,12 +458,13 @@ describe.skipIf(!RODA)("obrig-trava-rpc — anti-drift", () => {
     });
   });
 
-  it("regra3_so_na_grade_revenda: só salvar_grade_revenda e a porta salvar_grade_revenda_inicial passam false ao conferente (Task 3B + 3C)", async () => {
+  it("regra3_so_na_grade_revenda: só salvar_grade_revenda, a porta salvar_grade_revenda_inicial e (Task 5B) as 2 do Importar passam false ao conferente (Task 3B + 3C + 5B)", async () => {
     await withTx(async (c) => {
       await garante(c);
       if (!(await obrigViva(c, E5500))) await aplica(c, MIG_5500);
       const nomes = (await c.query("SELECT DISTINCT p.proname AS n FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.prokind = 'f' AND p.prosrc ~ '_obrig_depois\\([^)]*,\\s*false' AND p.proname <> '_obrig_depois' ORDER BY 1")).rows.map((x: { n: string }) => x.n);
-      expect(nomes).toEqual(["salvar_grade_revenda", "salvar_grade_revenda_inicial"]); // a porta de criação da grade (3C, I-1) passa o mesmo false quando o marcador de criação não vale
+      // a porta de criação da grade (3C, I-1) passa o mesmo false quando o marcador de criação não vale; o Importar do modelo e o do produto (5B, R2/R7) também: trava dura, sem a regra 3
+      expect(nomes).toEqual(["importar_modelo_linha", "importar_produto_linha", "salvar_grade_revenda", "salvar_grade_revenda_inicial"]);
     });
   });
 

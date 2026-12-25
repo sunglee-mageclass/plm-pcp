@@ -77,6 +77,14 @@ export const OBRIG_FILA: readonly ObrigEntrada[] = [
     down: "supabase/rollback/20261231997000_obrig_editar_em_massa_down.sql",
     drop: "supabase/rollback/20261231997000_obrig_editar_em_massa_down_drop.sql",
   },
+  {
+    // Task 5B: o Importar (complementar) e a Integração passam a conferir (3 RPCs redefinidas, nada novo: viva = as 3 citam o conferente). Só tem `down`: devolve os 3 textos de antes (md5 em `obrig-5b-md5.ts`).
+    // Fica POR CIMA de tudo e sai PRIMEIRO na volta (LIFO), antes do `_down_drop` da 995000 (as 3 funções citam os helpers dele).
+    id: "997500",
+    vivaSql:
+      "SELECT count(*) = 3 AS v FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname IN ('importar_modelo_linha', 'importar_produto_linha', 'integracao_salvar') AND position('public._obrig_antes(' in p.prosrc) > 0",
+    down: "supabase/rollback/20261231997500_obrig_importar_integracao_down.sql",
+  },
 ];
 
 /** `SET LOCAL` das migrations vale para a txn INTEIRA do teste: devolve ao normal da suíte. */

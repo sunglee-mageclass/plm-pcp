@@ -7,6 +7,7 @@
 import type { Client } from "pg";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
 import { S3D_MD5 } from "./seg-s3d-dados";
+import { OBRIG_5B } from "./obrig-5b-md5";
 
 export const S3D_MIGS = [
   "supabase/migrations/20261101190000_seg_s3d_gates_planejamento.sql",
@@ -31,6 +32,18 @@ export const OBRIG_5500_MD5: Record<string, string> = {
   "public.salvar_grade_revenda(uuid,jsonb,integer)": "2172a08c7047499bee90e50db9a7bb9b",
 };
 
+/**
+ * Deploy E (campos obrigatórios), Task 5B — a migration 20261231997500 REDEFINE por cima da S3d (e de tudo) `integracao_salvar`, `importar_produto_linha` e `importar_modelo_linha`. O elo novo da cadeia da
+ * `integracao_salvar` (DEPOIS da S3d → DEPOIS da 997500) mora em `obrig-5b-md5.ts` (a fonte única; `seg-s3d-dados.ts` é GERADO e nunca se edita à mão).
+ */
+export const OBRIG_5B_S3D_MD5: Record<string, string> = { [OBRIG_5B.integracao_salvar.sig]: OBRIG_5B.integracao_salvar.depois };
+
+/** LIFO: a 997500 (Deploy E, Task 5B) fica POR CIMA de tudo nas 3 RPCs do Importar/Integração; sai ANTES de qualquer volta das migrations de baixo. No-op se não está viva. */
+export async function voltaObrig5BSePreciso(c: Client): Promise<void> {
+  const { OBRIG_FILA, dropObrigSePreciso } = await import("./obrig-helpers"); // import dinâmico: obrig-helpers puxa o vitest
+  await dropObrigSePreciso(c, OBRIG_FILA.filter((e) => e.id === "997500"));
+}
+
 /** LIFO: a 995500 (Deploy E, Task 3B) fica POR CIMA da S3d nas 5 RPCs de produto; a ida e a volta da S3d só aceitam o texto da S3d, então ela sai antes. No-op se não está viva. */
 export async function voltaObrig5500SePreciso(c: Client): Promise<void> {
   const { OBRIG_FILA, dropObrigSePreciso } = await import("./obrig-helpers"); // import dinâmico: obrig-helpers puxa o vitest
@@ -45,6 +58,7 @@ async function zeraTimeouts(c: Client): Promise<void> {
 /** Aplica a S3d (e a S3a antes, se ainda não estiver viva — a S3d exige o helper dela). */
 export async function aplicaS3d(c: Client): Promise<void> {
   exigeBancoLocal();
+  await voltaObrig5BSePreciso(c); // LIFO: a 997500 (Deploy E, Task 5B) fica por cima de tudo (importar_* e integracao_salvar)
   await voltaObrig5500SePreciso(c); // LIFO: a 995500 (Deploy E) redefine 5 RPCs da S3d por cima; a ida da S3d recusa o texto dela
   const { voltaS5SePreciso } = await import("./seg-s5-helpers"); // LIFO: a S5 (grants por cima de tudo) sai antes
   await voltaS5SePreciso(c);
@@ -56,6 +70,7 @@ export async function aplicaS3d(c: Client): Promise<void> {
 
 export async function voltaS3d(c: Client, comDrop = false): Promise<void> {
   exigeBancoLocal();
+  await voltaObrig5BSePreciso(c); // LIFO: a 997500 (Deploy E, Task 5B) sai antes de tudo
   await voltaObrig5500SePreciso(c); // LIFO: a 995500 (Deploy E) sai antes (o _down da S3d só aceita o texto da S3d nas 5 RPCs de produto)
   const { voltaS5SePreciso } = await import("./seg-s5-helpers"); // LIFO: a S5 (20261101240000, grants por cima de tudo) sai antes
   await voltaS5SePreciso(c);
@@ -85,11 +100,12 @@ export async function voltaS3dSePreciso(c: Client): Promise<void> {
   await c.query("SELECT set_config('statement_timeout', $1, true)", [st]);
 }
 
-/** md5 pinado por suíte antiga: aceita o texto de antes OU o da S3d (e, nas 5 RPCs de produto, o da 995500 do Deploy E, por cima da S3d). */
+/** md5 pinado por suíte antiga: aceita o texto de antes OU o da S3d (e, nas 5 RPCs de produto, o da 995500 do Deploy E, por cima da S3d; na `integracao_salvar`, o da 997500, Task 5B). */
 export function md5OuSucessorS3d(sig: string, md5Antes: string): string[] {
   const k = sig.startsWith("public.") ? sig : `public.${sig}`;
   const s = S3D_MD5[k];
   if (!s || s.antes !== md5Antes) return [md5Antes];
-  return OBRIG_5500_MD5[k] ? [md5Antes, s.depois, OBRIG_5500_MD5[k]] : [md5Antes, s.depois];
+  const sucessores = [OBRIG_5500_MD5[k], OBRIG_5B_S3D_MD5[k]].filter((x): x is string => !!x);
+  return [md5Antes, s.depois, ...sucessores];
 }
 

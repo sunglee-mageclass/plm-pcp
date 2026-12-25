@@ -56,6 +56,7 @@ const CONFEREM = [
   "_obrig_antes", "_obrig_depois",
   "_obrig_conferir_direto", // o conferente das gravações diretas (996000, Task 4): nenhuma RPC da lista o chama (o gatilho dele só age em quem grava como `authenticated`)
   "editar_cards_em_massa", "_editar_cards_em_massa_core", // Editar em massa (997000, Task 5): confere como o Salvar do Sheet; nenhuma RPC da lista chega a ele
+  "importar_modelo_linha", "importar_produto_linha", "integracao_salvar", // o Importar (complementar) e a Integração (997500, Task 5B): conferem; nenhuma RPC da lista chega a eles
 ];
 
 describe.skipIf(!RODA)("obrig-passa — estrutural: nenhuma RPC da lista chega a um wrapper que confere", () => {
@@ -88,7 +89,7 @@ describe.skipIf(!RODA)("obrig-passa — estrutural: nenhuma RPC da lista chega a
       await garante(c);
       const r = (await c.query("SELECT p.proname AS n FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.prosrc ~ '_obrig_depois\\s*\\(' AND p.proname <> '_obrig_depois' ORDER BY 1")).rows.map((x: { n: string }) => x.n);
       for (const nome of r) expect(CONFEREM, nome).toContain(nome);
-      expect(new Set(r).size).toBe(11); // as 10 de antes + _editar_cards_em_massa_core (Task 5)
+      expect(new Set(r).size).toBe(14); // as 10 de antes + _editar_cards_em_massa_core (Task 5) + importar_modelo_linha, importar_produto_linha e integracao_salvar (Task 5B)
     });
   });
 });

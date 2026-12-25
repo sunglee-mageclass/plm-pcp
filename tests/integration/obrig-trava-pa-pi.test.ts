@@ -61,7 +61,7 @@ async function garante(c: Client): Promise<void> {
 }
 /** Desfaz SÓ a 995500 (o `_down` dela), para testar a 995000 sozinha ou a ida/volta da própria 995500. */
 async function sem5500(c: Client): Promise<void> {
-  await dropObrigSePreciso(c, OBRIG_FILA.filter((e) => e.id === "995700" || e.id === "996000" || e.id === "997000")); // LIFO: a 995700 (Task 3C) fica por cima da 995500 e também cita os helpers
+  await dropObrigSePreciso(c, OBRIG_FILA.filter((e) => e.id === "995700" || e.id === "996000" || e.id === "997000" || e.id === "997500")); // LIFO: a 995700 (Task 3C) fica por cima da 995500 e também cita os helpers
   if (await obrigViva(c, ENTRADA)) await aplica(c, DOWN);
 }
 
@@ -340,14 +340,15 @@ describe.skipIf(!RODA)("obrig-trava-pa-pi — outra loja, ordem das travas, ACL 
     });
   });
 
-  it("grade_so_ela_passa_false: _obrig_depois(…, false) (a trava dura) só aparece em salvar_grade_revenda (e na porta salvar_grade_revenda_inicial), e ali uma vez, depois do _core", async () => {
+  it("grade_so_ela_passa_false: _obrig_depois(…, false) (a trava dura) só aparece em salvar_grade_revenda (e na porta salvar_grade_revenda_inicial e, Task 5B, nas 2 do Importar), e ali uma vez, depois do _core", async () => {
     await withTx(async (c) => {
       await garante(c);
       const src = (await um<{ s: string }>(c, "SELECT prosrc AS s FROM pg_proc WHERE oid = to_regprocedure($1)", [CINCO[4].sig])).s;
       expect(src.match(/_obrig_depois\(v_obrig,\s*false\)/g)?.length).toBe(1);
       expect(src.indexOf("_obrig_depois(")).toBeGreaterThan(src.indexOf("_salvar_grade_revenda_core("));
       const nomes = (await c.query("SELECT DISTINCT p.proname AS n FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.prokind = 'f' AND p.prosrc ~ '_obrig_depois\\([^)]*,\\s*false' AND p.proname <> '_obrig_depois' ORDER BY 1")).rows.map((x: { n: string }) => x.n);
-      expect(nomes).toEqual(["salvar_grade_revenda", "salvar_grade_revenda_inicial"]); // a porta de criação da grade (3C, I-1) confere como a irmã, com a mesma trava dura, quando o marcador de criação não vale
+      // a porta de criação da grade (3C, I-1) confere como a irmã, com a mesma trava dura, quando o marcador de criação não vale; o Importar do modelo e o do produto (5B, R2/R7) também: trava dura, sem a regra 3
+      expect(nomes).toEqual(["importar_modelo_linha", "importar_produto_linha", "salvar_grade_revenda", "salvar_grade_revenda_inicial"]);
     });
   });
 
@@ -502,7 +503,7 @@ describe.skipIf(!RODA)("obrig-trava-pa-pi — a migration e o inverso", () => {
     await withTx(async (c) => {
       await garante(c);
       const drop995 = "supabase/rollback/20261231995000_obrig_trava_rpcs_down_drop.sql";
-      await dropObrigSePreciso(c, OBRIG_FILA.filter((e) => e.id === "995700" || e.id === "996000" || e.id === "997000")); // a recusa abaixo é só da 995500 (a 995700 também cita os helpers e sai antes, em LIFO)
+      await dropObrigSePreciso(c, OBRIG_FILA.filter((e) => e.id === "995700" || e.id === "996000" || e.id === "997000" || e.id === "997500")); // a recusa abaixo é só da 995500 (a 995700 também cita os helpers e sai antes, em LIFO)
       await aplica(c, "supabase/rollback/20261231995000_obrig_trava_rpcs_down.sql").catch(() => undefined);
       await c.query("SAVEPOINT g4");
       await expect(aplica(c, drop995)).rejects.toMatchObject({ code: "P0001", message: expect.stringContaining("obrig995_down_drop") });

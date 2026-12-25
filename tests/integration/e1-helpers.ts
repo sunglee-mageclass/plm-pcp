@@ -32,7 +32,19 @@ import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { Client } from "pg";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
-import { E1_MD5 } from "./e1-dados";
+import { E1_MD5 as E1_MD5_GERADO } from "./e1-dados";
+import { OBRIG_5B } from "./obrig-5b-md5";
+
+/**
+ * `E1_MD5` = o GERADO (`e1-dados.ts`, nunca editado à mão) + o elo da Task 5B (Deploy E, 20261231997500): ela REDEFINE `importar_modelo_linha` POR CIMA da 140000 (o DEPOIS da 140000 `368d278e…` é o ANTES dela).
+ * A 997500 não é da E1, mas entra na cadeia de md5 e na LIFO daqui (`voltaE1SePreciso` a desfaz primeiro, ANTES do `140000_down`, que pina o texto dessa função). A fonte do md5 é `obrig-5b-md5.ts`.
+ */
+const E1_MD5 = {
+  ...E1_MD5_GERADO,
+  "997500": { [OBRIG_5B.importar_modelo_linha.sig]: { antes: OBRIG_5B.importar_modelo_linha.antes, depois: OBRIG_5B.importar_modelo_linha.depois } },
+} as typeof E1_MD5_GERADO;
+/** A mesma tabela (gerada + elo da 5B) para quem confere o comprimento da cadeia de `md5E1Sucessor` (e1-gravar-grade). */
+export { E1_MD5 as E1_MD5_CADEIA };
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -86,6 +98,9 @@ export const E1_MIGS: E1Mig[] = [
   // `_salvar_cad_completo_core` e `_enviar_modelo_para_cad_core` (176000) — entra aqui pela cadeia de md5 e pela LIFO (`voltaE1SePreciso` a desfaz primeiro, ANTES do `176000_down` que pina o texto dessas duas). Os ganchos da E1
   // NÃO a aplicam (id > "176000"); quem precisa dela usa o harness da frente (`aplicaLossg`, lossg-helpers.ts), que exige a 420000.
   entrada("430000", "explosao_gravadores", "public._enviar_modelo_para_cad_core(uuid,text,text)"),
+  // 997500 (Deploy E, Task 5B: o Importar "complementar" e a Integração conferem os campos obrigatórios; 3 `CREATE OR REPLACE`, só catálogo): não é da E1, mas REDEFINE `importar_modelo_linha` (140000) — entra aqui pela cadeia de
+  // md5 e pela LIFO (`voltaE1SePreciso` a desfaz primeiro, ANTES do `140000_down`). Sentinela = a própria `importar_modelo_linha` (o `_down` a devolve ao 368d278e… e ela deixa de estar "viva"). Os ganchos da E1 NÃO a aplicam (id > "176000").
+  entrada("997500", "obrig_importar_integracao", "public.importar_modelo_linha(jsonb,jsonb,uuid,boolean)"),
 ];
 
 /** Os `_down` na mesma ordem de `E1_MIGS` (a volta percorre ao contrário: LIFO). */

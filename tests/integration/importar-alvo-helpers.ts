@@ -5,6 +5,7 @@
 import { readFileSync } from "node:fs";
 import type { Client } from "pg";
 import { aplicarArquivo } from "./mig-txn";
+import { OBRIG_5B, OBRIG_5B_DOWN } from "./obrig-5b-md5";
 
 // Fase B (20261219100000_importar_campos_produto_modelo): mesma assinatura, texto novo POR CIMA da 20261218100000. LIFO: sai ANTES dela.
 // Ja foi aplicada em producao e na copia local ANTES do Fechamento (20261221170000 -> produto 93b5aab5) e da E1 grade (20261231140000 -> modelo 368d278e).
@@ -18,6 +19,14 @@ export const IMPORTAR_CAMPOS_MD5 = {
 export const IMPORTAR_CAMPOS_SUCESSOR = {
   produto: "93b5aab53b2761f38d888a66517218f0",
   modelo: "368d278e7baa9601c468095f742cf357",
+} as const;
+/**
+ * Campos obrigatorios (Deploy E, Task 5B, 20261231997500): fica POR CIMA de tudo (o produto/modelo vivos passam a ser o DEPOIS dela). LIFO: sai PRIMEIRO. Quem pina o texto vivo aceita estes md5 como
+ * sucessores e chama `volta5BSePreciso` antes de qualquer volta das migrations de baixo (as guardas delas so aceitam o texto de cada uma).
+ */
+export const IMPORTAR_5B_DEPOIS = {
+  produto: OBRIG_5B.importar_produto_linha.depois,
+  modelo: OBRIG_5B.importar_modelo_linha.depois,
 } as const;
 export const IMPORTAR_ALVO_DOWN = "supabase/rollback/20261218100000_importar_produto_modelo_alvo_down.sql";
 const SENTINELA = "public.importar_produto_linha(jsonb,jsonb,text,uuid,boolean)";
@@ -48,9 +57,19 @@ export async function baixarSucessoresCamposNaTxn(c: Client): Promise<void> {
   await c.query(mM[0]);
 }
 
+/** Se a 997500 (Task 5B) esta viva nas 2 funcoes de Importar (texto = o DEPOIS dela), aplica o `_down` dela (devolve o sucessor Fechamento/E1). Idempotente. */
+export async function volta5BSePreciso(c: Client): Promise<void> {
+  const m = async (sig: string): Promise<string | null> => (await c.query("SELECT md5(pg_get_functiondef(to_regprocedure($1))) AS m", [sig])).rows[0]?.m ?? null;
+  const vivaP = (await m(OBRIG_5B.importar_produto_linha.sig)) === IMPORTAR_5B_DEPOIS.produto;
+  const vivaM = (await m(OBRIG_5B.importar_modelo_linha.sig)) === IMPORTAR_5B_DEPOIS.modelo;
+  const vivaI = (await m(OBRIG_5B.integracao_salvar.sig)) === OBRIG_5B.integracao_salvar.depois;
+  if (vivaP || vivaM || vivaI) await aplicarArquivo(c, OBRIG_5B_DOWN);
+}
+
 /** Se a ida desta frente esta viva na txn, aplica o `_down` (DROP das novas + CREATE das antigas). Idempotente.
- *  LIFO: a Fase B (20261219100000, por cima) sai primeiro, depois a 20261218100000. */
+ *  LIFO: a 997500 (Task 5B) sai primeiro, depois a Fase B (20261219100000, por cima), depois a 20261218100000. */
 export async function voltaImportarAlvoSePreciso(c: Client): Promise<void> {
+  await volta5BSePreciso(c);
   if (!(await importarAlvoViva(c))) return;
   const r = await c.query("SELECT md5(pg_get_functiondef(to_regprocedure($1))) AS m", [SENTINELA]);
   if (r.rows[0]?.m === IMPORTAR_CAMPOS_SUCESSOR.produto) await baixarSucessoresCamposNaTxn(c);

@@ -15,6 +15,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { hasDb, ehBancoLocal, withTx, um, semJwt, TENANT_TESTE } from "./db";
 import { aplicarArquivo, aplicarSql } from "./mig-txn";
+import { volta5BSePreciso } from "./importar-alvo-helpers"; // [obrig 5B] a 997500 (Importar/Integração) fica por cima do texto do Fechamento: sai primeiro (LIFO) para os pinos abaixo valerem
 import { voltaSlmSePreciso } from "./slm-helpers"; // [slm] salvar_card_planejamento no texto de produção antes do _down da 120000 (LIFO)
 
 const RODA = hasDb && ehBancoLocal();
@@ -47,6 +48,7 @@ async function aplicaArq(c: Client, rel: string): Promise<void> {
 
 /** Garante a 170000 aplicada (a copia pode ja ter, persistida; senao aplica DENTRO da txn). */
 async function aplica(c: Client): Promise<void> {
+  await volta5BSePreciso(c);
   if ((await md5De(c, IPL)) === ANTES[IPL]) await aplicarArquivo(c, MIG);
   await ligaModulos(c);
   await semeiaUsuario(c);
