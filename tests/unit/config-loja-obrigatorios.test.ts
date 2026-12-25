@@ -14,7 +14,9 @@ import {
   type ColunaBoard,
 } from "@/lib/obrigatorios/config-tela";
 import { OBRIG_CAMPOS, OBRIG_NA_COMPRADO } from "@/lib/obrigatorios/catalogo";
-import { CAMPO_LABEL, descricaoLegivel, nomeDaEntidade, valLegivel } from "@/lib/audit-legivel";
+import { CAMPO_LABEL, TEXTO_VALOR_OCULTO, descricaoLegivel, nomeDaEntidade, valLegivel } from "@/lib/audit-legivel";
+import { paresDaLinha } from "@/lib/auditoria/agrupar";
+import { lerDado } from "@/lib/auditoria/leitor";
 
 const VAZIO = { proprio: {}, comprado: {} };
 
@@ -236,6 +238,22 @@ describe("resumirObrigColunas — a Auditoria (lista tudo, sem corte)", () => {
   });
 });
 
+describe("resumirObrigColunas — entrada ESCONDIDA pelo banco (998800, quem não vê custo)", () => {
+  const ESC = (proprio: string[], comprado: string[] = []) => ({ proprio: new Set(proprio), comprado: new Set(comprado), texto: TEXTO_VALOR_OCULTO });
+  it("a entrada escondida diz que falta permissão, no lugar da coluna, por fluxo e na ordem do catálogo (nunca 'nenhum')", () => {
+    const r = resumirObrigColunas(VAZIO, undefined, ESC(["preco_venda_preenchido"]));
+    expect(r).toBe("Próprios: Preço para venda → sem permissão para ver valores · Comprados: nenhum");
+    expect(r).not.toMatch(/nenhum · Comprados: nenhum/);
+    const dois = resumirObrigColunas({ proprio: { ncm_preenchido: "em_ajuste" }, comprado: { peso_preenchido: "aprovado" } }, undefined, ESC(["preco_venda_preenchido"], ["preco_atacado_preenchido"]));
+    expect(dois).toContain("Próprios: NCM → Em ajuste, Preço para venda → sem permissão para ver valores");
+    expect(dois).toContain("Comprados: Peso → Aprovado, Preço de atacado → sem permissão para ver valores");
+  });
+  it("controle: sem o 3º argumento (banner da Config da Loja e quem vê custo) nada muda", () => {
+    expect(resumirObrigColunas({ proprio: { preco_venda_preenchido: "aprovado" }, comprado: {} })).toBe("Próprios: Preço para venda → Aprovado · Comprados: nenhum");
+    expect(resumirObrigColunas(VAZIO)).toBe("Próprios: nenhum · Comprados: nenhum");
+  });
+});
+
 describe("resumirObrigColunasDiferenca — banner de conflito: SÓ as entradas que diferem entre os 2 lados", () => {
   const seis = OBRIG_CAMPOS.slice(0, 6).map((c) => c.key);
   const rot = (k: string) => OBRIG_CAMPOS.find((c) => c.key === k)!.rotulo;
@@ -290,6 +308,62 @@ describe("Auditoria legível das 3 gravações do nível 1 e do nível 2", () =>
   });
   it("valor ESCONDIDO pelo banco continua escondido (nunca vira lista)", () => {
     expect(valLegivel("obrig_colunas", { de: null, para: null, oculto: true }, {})).toBe("sem permissão para ver valores");
+  });
+  describe("entrada `preco_*` escondida DENTRO do mapa (998800): o mapa aparece e só a entrada diz que falta permissão", () => {
+    // a marca EXATA que o banco deixa (`_auditoria_dados_mascarados`)
+    const OC = { de: null, para: null, oculto: true };
+    const ESCONDIDO = "Preço para venda → sem permissão para ver valores";
+    it("só `preco_venda_preenchido` escondido: o texto cita o campo e a falta de permissão — não 'nenhum' nem o campo inteiro escondido", () => {
+      const r = valLegivel("obrig_colunas", { proprio: { preco_venda_preenchido: OC }, comprado: {} }, {});
+      expect(r).toBe(`Próprios: ${ESCONDIDO} · Comprados: nenhum`);
+    });
+    it("as entradas visíveis ficam (NCM → coluna) e as escondidas dos 2 fluxos aparecem, cada uma no seu lugar", () => {
+      const r = valLegivel("obrig_colunas", { proprio: { ncm_preenchido: "aprovado", preco_venda_preenchido: OC, preco_anterior_preenchido: OC }, comprado: { peso_preenchido: "em_ajuste", preco_atacado_preenchido: OC } }, {});
+      expect(r).toBe(
+        "Próprios: NCM → Aprovado, Preço para venda → sem permissão para ver valores, Preço anterior → sem permissão para ver valores"
+        + " · Comprados: Peso → Em ajuste, Preço de atacado → sem permissão para ver valores",
+      );
+    });
+    it("controle: quem VÊ custo recebe a coluna crua e a vê (nenhum aviso de permissão)", () => {
+      const r = valLegivel("obrig_colunas", { proprio: { ncm_preenchido: "aprovado", preco_venda_preenchido: "aprovado" }, comprado: {} }, {});
+      expect(r).toBe("Próprios: NCM → Aprovado, Preço para venda → Aprovado · Comprados: nenhum");
+      expect(r).not.toContain(TEXTO_VALOR_OCULTO);
+    });
+    it("falha FECHADO: marca em outro lugar que não é uma entrada do catálogo (o fluxo inteiro, chave inventada, mais fundo) esconde o campo todo", () => {
+      const fora = [
+        { proprio: OC, comprado: {} },
+        { proprio: { preco_venda_preenchido: OC, inventada: OC }, comprado: {} },
+        { proprio: { preco_venda_preenchido: OC, ncm_preenchido: { aninhado: OC } }, comprado: {} },
+        { proprio: { preco_venda_preenchido: OC }, comprado: {}, extra: OC },
+      ];
+      for (const v of fora) expect(valLegivel("obrig_colunas", v, {}), JSON.stringify(v)).toBe(TEXTO_VALOR_OCULTO);
+    });
+    it("o valor INTEIRO escondido (antes da 998800) segue escondido, e a marca em outro campo não vira mapa", () => {
+      expect(valLegivel("obrig_colunas", OC, {})).toBe(TEXTO_VALOR_OCULTO);
+      expect(valLegivel("campos", { proprio: { preco_venda_preenchido: OC } }, {})).toBe(TEXTO_VALOR_OCULTO);
+    });
+    it("pelo caminho real da Auditoria (`paresDaLinha`): de e para trazem a entrada escondida e NÃO saem iguais nem 'sem mudança' quando outra entrada mudou", () => {
+      const de = { proprio: { preco_venda_preenchido: OC }, comprado: {} };
+      const para = { proprio: { ncm_preenchido: "aprovado", preco_venda_preenchido: OC }, comprado: {} };
+      const [par] = paresDaLinha({ dados: { obrig_colunas: lerDado({ de, para }) } }, { nomes: {}, fuso: "America/Sao_Paulo" });
+      expect(par.oculto).toBe(false); // o resumo aparece; o aviso da linha ("Alguns valores desta linha estão escondidos") continua pelo `oculto` da linha
+      expect(par.de).toBe(`Próprios: ${ESCONDIDO} · Comprados: nenhum`);
+      expect(par.para).toBe(`Próprios: NCM → Aprovado, ${ESCONDIDO} · Comprados: nenhum`);
+      expect(par.de).not.toBe(par.para);
+    });
+    it("a entrada escondida dos DOIS lados (e a mesma coluna visível) segue dizendo que falta permissão nos dois: nunca 'nenhum' em silêncio", () => {
+      const lado = { proprio: { ncm_preenchido: "aprovado", preco_venda_preenchido: OC }, comprado: {} };
+      const [par] = paresDaLinha({ dados: { obrig_colunas: lerDado({ de: lado, para: lado }) } }, { nomes: {}, fuso: "America/Sao_Paulo" });
+      for (const t of [par.de, par.para]) {
+        expect(t).toContain(ESCONDIDO);
+        expect(t).not.toContain("nenhum · Comprados: nenhum");
+      }
+    });
+    it("a gravação que só criou o mapa (sem `de`): o valor solto também mostra a entrada escondida", () => {
+      const [par] = paresDaLinha({ dados: { obrig_colunas: lerDado({ proprio: { preco_venda_preenchido: OC }, comprado: {} }) } }, { nomes: {}, fuso: "America/Sao_Paulo" });
+      expect(par.de).toBeNull();
+      expect(par.para).toBe(`Próprios: ${ESCONDIDO} · Comprados: nenhum`);
+    });
   });
   it("a tabela do nível 1 ganha nome em português na entidade e na descrição", () => {
     expect(nomeDaEntidade("tenant_config_obrig_permitidos", null)).toBe("Campos que a loja pode exigir");

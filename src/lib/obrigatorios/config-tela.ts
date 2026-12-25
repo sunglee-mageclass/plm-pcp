@@ -142,15 +142,25 @@ export function humanizarColuna(key: string): string {
  * Resumo do mapa para a Auditoria: "Próprios: NCM → Em ajuste · Comprados: nenhum". LISTA TODOS os campos (no máximo os 39 do catálogo, por fluxo): um corte
  * faria o "de" e o "para" de uma gravação saírem iguais quando só o 4º campo em diante mudou. `rotuloColuna` troca a chave pelo rótulo do quadro (se souber).
  */
-export function resumirObrigColunas(v: unknown, rotuloColuna: (key: string) => string = humanizarColuna): string {
+export function resumirObrigColunas(v: unknown, rotuloColuna: (key: string) => string = humanizarColuna, escondidas?: ObrigEntradasEscondidas): string {
   const m = normalizarObrigColunas(v);
-  const parte = (titulo: string, nivel: Record<string, string>) => {
-    const ks = Object.keys(nivel);
-    if (ks.length === 0) return `${titulo}: nenhum`;
-    return `${titulo}: ${ks.map((k) => `${OBRIG_ROTULO.get(k) ?? k} → ${rotuloColuna(nivel[k])}`).join(", ")}`;
+  const parte = (titulo: string, fluxo: Fluxo, nivel: Record<string, string>) => {
+    // Na ordem do catálogo (a mesma de `normalizarObrigColunas`): a entrada escondida pelo banco entra no lugar dela, com o texto de aviso no lugar da coluna.
+    const itens: string[] = [];
+    for (const c of OBRIG_CAMPOS) {
+      if (Object.hasOwn(nivel, c.key)) itens.push(`${c.rotulo} → ${rotuloColuna(nivel[c.key])}`);
+      else if (escondidas?.[fluxo].has(c.key)) itens.push(`${c.rotulo} → ${escondidas.texto}`);
+    }
+    return itens.length === 0 ? `${titulo}: nenhum` : `${titulo}: ${itens.join(", ")}`;
   };
-  return `${parte("Próprios", m.proprio)} · ${parte("Comprados", m.comprado)}`;
+  return `${parte("Próprios", "proprio", m.proprio)} · ${parte("Comprados", "comprado", m.comprado)}`;
 }
+
+/**
+ * As entradas do mapa que o banco ESCONDEU de quem não vê custo (migration 998800: dentro de `obrig_colunas` ele esconde, uma a uma, as chaves com palavra de dinheiro — os 3 `preco_*_preenchido`),
+ * por fluxo, e o texto que a Auditoria mostra no lugar da coluna. Quem lê a marca do banco (`audit-legivel.ts`) monta isto; este arquivo não conhece a marca.
+ */
+export type ObrigEntradasEscondidas = { proprio: ReadonlySet<string>; comprado: ReadonlySet<string>; texto: string };
 
 /** O texto do campo que um dos lados não tem (o outro lado tem coluna escolhida): "NCM → não exigido". */
 export const TEXTO_NAO_EXIGIDO = "não exigido";

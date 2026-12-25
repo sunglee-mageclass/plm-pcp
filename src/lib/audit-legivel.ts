@@ -305,12 +305,42 @@ export function coletarPares(dados: Record<string, { de: unknown; para: unknown 
   return out;
 }
 
+/**
+ * `tenant_config.obrig_colunas` como o banco o entrega a quem não vê custo (998800): `{ proprio: { <campo>: coluna | marca }, comprado: {...} }`, onde a MARCA `{de:null, para:null, oculto:true}` toma o lugar da
+ * coluna das chaves com palavra de dinheiro (os 3 `preco_*_preenchido`). Devolve o resumo "Próprios: NCM → Em ajuste, Preço para venda → sem permissão para ver valores · Comprados: nenhum", ou `null` quando NÃO é esse desenho:
+ * sem nenhuma entrada escondida (o resumo comum cuida), valor inteiro escondido, ou marca em QUALQUER outro lugar (o fluxo inteiro, chave fora do catálogo, nível mais fundo) — então o chamador esconde o campo todo.
+ */
+function resumoDoMapaObrigComEscondidas(v: unknown): string | null {
+  if (v === null || typeof v !== "object" || Array.isArray(v) || ehValorOculto(v)) return null;
+  const mapa = v as Record<string, unknown>;
+  const escondidas = { proprio: new Set<string>(), comprado: new Set<string>() };
+  const resto: Record<string, unknown> = { ...mapa };
+  for (const fluxo of ["proprio", "comprado"] as const) {
+    const nivel = mapa[fluxo];
+    if (nivel === null || typeof nivel !== "object" || Array.isArray(nivel)) continue;
+    const sobra: Record<string, unknown> = {};
+    for (const [chave, x] of Object.entries(nivel as Record<string, unknown>)) {
+      if (OBRIG_ROTULO.has(chave) && ehValorOculto(x)) escondidas[fluxo].add(chave);
+      else sobra[chave] = x;
+    }
+    resto[fluxo] = sobra;
+  }
+  if (escondidas.proprio.size === 0 && escondidas.comprado.size === 0) return null;
+  // falha fechado: sobrou marca que o resumo não mostra (ou valor escondido em outro formato) → o campo inteiro fica escondido
+  if (contemMarcaOcultaDoBanco(resto)) return null;
+  return resumirObrigColunas(mapa, undefined, { ...escondidas, texto: TEXTO_VALOR_OCULTO });
+}
+
 // Um valor cru → texto legível. `nomes` = mapa UUID→nome do RPC. `fuso` = o fuso da loja (o Histórico do card já o tem; a Auditoria lê `useStoreTimezone`):
 // o `*_at` de negócio sai como data e hora nele; sem fuso formata no padrão da loja — nunca o ISO cru.
 export function valLegivel(campo: string, v: unknown, nomes: Record<string, string>, fuso?: string): string {
   // Registro da Explosão/baixa ("<item> — a separar", "— a enviar", "— enviada (m)"…): vazio é "vazio" (NÃO "—": vazio ≠ 0) e o número sai com vírgula. Só estas linhas; o resto segue abaixo.
   const baixa = valorDoRegistroDaBaixa(campo, v);
   if (baixa !== null) return baixa;
+  // Campos obrigatórios (998800): o banco esconde, UMA A UMA, as entradas `preco_*_preenchido` dentro do mapa `obrig_colunas`. O mapa aparece com as entradas visíveis e as escondidas dizem que falta permissão
+  // (o campo inteiro escondido faria a pessoa ler "sem permissão" até para o NCM). Tem de vir ANTES do crivo abaixo, que esconderia o mapa todo; o que não for esse desenho cai nele (falha fechado).
+  const mapaComEscondidas = campo === "obrig_colunas" ? resumoDoMapaObrigComEscondidas(v) : null;
+  if (mapaComEscondidas !== null) return mapaComEscondidas;
   // Valor escondido pelo banco (D4): nunca vira "1 item(s)" nem "—" — diz que falta permissão.
   if (ehValorOculto(v) || contemMarcaOcultaDoBanco(v)) return TEXTO_VALOR_OCULTO;
   if (v === null || v === undefined || v === "") return "—";

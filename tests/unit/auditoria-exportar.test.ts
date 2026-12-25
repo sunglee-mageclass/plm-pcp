@@ -15,7 +15,7 @@ import {
 } from "@/lib/auditoria/exportar";
 import { modoDaFicha, textoDoPar, valorDoPar } from "@/lib/auditoria/ficha";
 import { TAMANHO_BLOCO_REFERENCIAS, emBlocos, paresDeReferencia } from "@/lib/auditoria/referencias";
-import { RespostaAuditoriaInvalida, type GrupoAuditoria, type LinhaAuditoria, type PaginaAuditoria } from "@/lib/auditoria/leitor";
+import { RespostaAuditoriaInvalida, lerDado, type GrupoAuditoria, type LinhaAuditoria, type PaginaAuditoria } from "@/lib/auditoria/leitor";
 import { FILTROS_TELA_VAZIOS, PESSOA_SISTEMA } from "@/lib/auditoria/filtros";
 import { TEXTO_VALOR_OCULTO } from "@/lib/audit-legivel";
 
@@ -231,6 +231,18 @@ describe("linhasDoExcel — 1 linha do Excel por linha da Auditoria", () => {
     g.linhas[0] = linha(1, { oculto: true, dados: { custo_total: { tipo: "oculto" } } });
     const [l] = linhasDoExcel([g], CTX);
     expect(l[9]).toContain(TEXTO_VALOR_OCULTO);
+    expect(l[10]).toContain("valores escondidos");
+  });
+
+  it("campos obrigatórios (998800): a entrada `preco_*` escondida DENTRO do mapa sai no Excel como \"Preço para venda → sem permissão para ver valores\", com o NCM visível e o aviso da linha", () => {
+    const OC = { de: null, para: null, oculto: true };
+    const g = grupo("a", 1);
+    g.linhas[0] = linha(1, {
+      oculto: true,
+      dados: { obrig_colunas: lerDado({ de: { proprio: {}, comprado: {} }, para: { proprio: { ncm_preenchido: "aprovado", preco_venda_preenchido: OC }, comprado: {} } }) },
+    });
+    const [l] = linhasDoExcel([g], CTX);
+    expect(l[9]).toContain("Próprios: nenhum · Comprados: nenhum → Próprios: NCM → Aprovado, Preço para venda → sem permissão para ver valores · Comprados: nenhum");
     expect(l[10]).toContain("valores escondidos");
   });
 
