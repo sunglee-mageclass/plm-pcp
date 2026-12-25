@@ -153,3 +153,8 @@ conexão nessa tabela leva 55P03 só nesse modo).
   da API → avisar o ERP.** A `110000` é correção única (config ganha `subcategoria_tecido`; integráveis v=4 reprocessados com assinatura
   refeita; INTEGRADOS intocados; backup `_bkp_integracao_tecav_reprocesso`). **Volta LIFO:** SITE → `110000_down` (só quem segue integrável
   com a assinatura do reprocesso) → `100000_down` (9 funções de volta; colunas ficam inertes) → inversos da R8/I3.
+
+## Campos obrigatórios e a Integração (Deploy E, em construção; R7, I-4; `campos-obrigatorios.md`)
+
+- **O Salvar da Integração** (`integracao_salvar`) leva a trava, com a regra 3, **tudo ou nada**: com vários produtos, um bloqueado segura todos (uma recusa com todos os cards). Vale também para APAGAR NCM, título ou descrição que sejam obrigatórios. Só as Keywords da loja (`_itens: []`) não tocam card e passam. Preço do card interno: como no Sheet.
+- Card parado pelo obrigatório não fica integrável: `_integracao_gates` lê `_kanban_status_gate`, que herda o teto; o card só fica integrável quando chegar à coluna. Os obrigatórios da loja são outro mecanismo que os da Integração.

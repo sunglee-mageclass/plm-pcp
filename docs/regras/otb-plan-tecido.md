@@ -85,3 +85,7 @@ hover com 3 linhas (físico, a chegar, reserva de outras). O resumo lateral reca
 estoque/reserva do servidor) e o **COMPR do resumo = max(0, PLAN − EST) ao vivo** (decisão do dono). Banco ANTES do site (site novo + banco velho =
 chave ausente, EST cai no fallback); volta `20261117100000_est_reserva_outras_down.sql` (devolve o corpo F3.1 dd563e57). Pinos de md5 da prévia nos
 testes (`plan-tecido-f3-transparencia`, `plan-tecido-reprovado`, `saldo-item-regra-core`) aceitam/pinam o novo.
+
+## Campos obrigatórios: o que fica livre aqui (Deploy E, em construção; R7, C12; `campos-obrigatorios.md`)
+
+- O OTB grava SEM a trava: `otb_atribuir_card` (grava `subcolecao` e `semana` do card), `otb_salvar_colecao` e o gatilho `fn_sync_modelo_subcolecao` passam (decisão do dono). O Plan. Tecido (`salvar_plan_tecido_cards`, mix, reprovar) também passa. Produto relacionado/conjunto idem.

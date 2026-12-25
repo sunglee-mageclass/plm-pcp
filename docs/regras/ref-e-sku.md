@@ -90,3 +90,7 @@ nunca carrega o path.
   - **Cor base (`cores`):** segue **manual** (não auto-gera e mantém limite atual de comprimento), com unicidade por loja (`P0001 codigo_sku_duplicado: <codigo> | <nome>`, `DETAIL = cores`).
   - **Preservação do legado (SEM botão reorganizar/regerar em massa e SEM backfill):** as checagens de `<= 2` chars e unicidade só disparam no `INSERT` ou no `UPDATE` quando `NEW.sigla_sku IS DISTINCT FROM _sku_norm_sigla(OLD.sigla_sku)`. Registros antigos de `cores_apelido` com 3 caracteres ou duplicatas pré-existentes continuam editáveis nos demais campos (`nome`, `tonalidade`, `cor_base_id`) sem travar. Alterar `sigla_sku` **nunca** altera SKUs já gravados (só pelo Regerar).
 - **Ordem de ida e volta (LIFO):** banco ANTES do site (`20261231920000` depois da `20261231800000` → SITE). Volta: SITE → `20261231920000_down` (FREIO só catálogo, sem trava de tabela: neutraliza `fn_sigla_sku_auto_2chars` e `fn_sigla_sku_unica_cor`; `fn_sigla_sku_normaliza` segue ativa) → opcional em horário calmo `20261231920000_down_drop` (apaga os 3 gatilhos e as 4 funções novas; rodar ANTES do `20261231800000_down_drop`).
+
+## REF e o teto dos campos obrigatórios (Deploy E, em construção; I-4; `campos-obrigatorios.md`)
+
+- A REF automática (`fn_modelo_ref_auto`), o Regerar REF (`_regerar_ref_calcular`) e `_ref_exibir_gate` leem `_kanban_status_gate`, que herda o teto da D9: card parado pelo obrigatório só ganha a REF automática (e só entra no "Regerar REF") quando chegar à coluna. A REF manual continua nunca sendo sobrescrita (invariante 11).

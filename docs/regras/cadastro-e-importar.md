@@ -75,3 +75,7 @@
 
 - **Códigos SKU automáticos de 2 caracteres + unicidade nos 3 cadastros (Deploy D Item 0; `20261231920000_codigos_sku_auto_2chars_unicidade`):**
   Fornecedores (`cadastro.servico.tsx`) e Cor apelido (`cadastro.atributos.tsx` › `AttributeTab` `extraText.autoCodigo2`) usam `maxLength={2}`, mostram prévia do próximo código livre (`src/lib/codigo-sku-auto.ts`: `00..99 → A0..Z9 → AA..ZZ → 0A..9Z`, 1.296 combinações) quando vazio ao criar (fonte oficial atômica no servidor com `pg_advisory_xact_lock`), validam `<= 2` chars e alertam/bloqueiam duplicidade na loja mostrando o nome de quem já usa (também traduzido em `erro-mensagem.ts`). Cor base (`cores`) segue manual e ganha a mesma validação de unicidade por loja. **Decisão fechada do dono:** **PROIBIDO** botão de reorganizar/regerar em massa ou backfill automático — o ajuste de códigos antigos é manual, um por um, e legado de 3 caracteres (ex.: `cores_apelido`) não trava ao editar outros campos sem alterar `sigla_sku`. Detalhes da migration e volta LIFO em `docs/regras/ref-e-sku.md`.
+
+## Campos obrigatórios no Importar dados (Deploy E, em construção; R7; `campos-obrigatorios.md`)
+
+- **Criar** item novo não leva a trava. O Importar "complementar" (`importar_modelo_linha` com `_alvo_id`; `importar_produto_linha` em produto existente que já tem card) leva a **trava dura por linha**, sem a regra 3: a planilha tem de trazer todos os obrigatórios que faltam naquele card. A linha recusada vira erro DAQUELA linha no relatório e as outras gravam. Lista tipo Excel do Planejamento: trava dura (os dois caminhos).

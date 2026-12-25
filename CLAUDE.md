@@ -44,6 +44,7 @@ Este arquivo tem só o que vale SEMPRE. As regras de cada tela ficam em `docs/re
 | `/dashboard`, RPCs `dashboard_*` | `dashboards.md` |
 | `/cadastro/*`, `/cadastro/importar`, fornecedor, NCM | `cadastro-e-importar.md` (insumo por tamanho: + `insumos-r1-r8.md`; `/cadastro/lojas`: + `cq-e-direcionamento.md`; `/cadastro/servico`: + `servicos-mao-de-obra-pcp.md`; excluir tecido ou cor: + `estoque-e-rolos.md`) |
 | `/admin/configuracoes`, `salvar_config_loja` | `config-da-loja.md` |
+| Campos obrigatórios, `obrig_*`, `_obrig_*`, `src/lib/obrigatorios/` | `campos-obrigatorios.md` + `kanban.md` + `config-da-loja.md` |
 | `/admin/lojas`, `/admin/usuarios*`, papéis, módulos, menu lateral, `permissions-catalog.ts` | `modulos-e-papeis.md` + `seguranca.md` |
 | `/admin/auditoria`, `audit_log`, função nova que grava dado importante, `supabaseAdmin` | `auditoria.md` |
 | RLS, `_core`, EXECUTE, storage, permissão por página/seção | `seguranca.md` (o detalhe de cada release S1–S6: `seguranca-releases.md`) |

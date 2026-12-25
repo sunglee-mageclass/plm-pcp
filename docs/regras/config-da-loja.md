@@ -17,7 +17,7 @@
   presença é POR BLOCO (`data-colab-path` em cada card/seção da página, não por controle
   individual). `<ColabPresenceOverlay>` ganhou a opção `abaixoDeModal` (usada pelo 2º overlay
   dentro do dialog Nomenclaturas, que fica acima da página mas abaixo do próprio modal).
-  **"Insumos padrão" da loja (R2, out/2026, `20261103174000`):** a página passa a ter **17 colunas** colaborativas (naquela data; até o 63º são 27 e desde o 64º **30**: + `loss_padrao`, `kanban_transicoes`, `revenda_kanban_transicoes`)
+  **"Insumos padrão" da loja (R2, out/2026, `20261103174000`):** a página passa a ter **17 colunas** colaborativas (naquela data; até o 63º são 27 e desde o 64º **30**: + `loss_padrao`, `kanban_transicoes`, `revenda_kanban_transicoes`; com o Deploy E **32**: + `obrig_colunas`, `obrig_exige_envio`)
   (`COLUNAS_PAGINA` em `src/lib/config-loja-colab.ts`; a 17ª = `insumos_padrao`): coluna NOVA `tenant_config.insumos_padrao jsonb NOT
   NULL DEFAULT '[]'`, entrada na lista branca e no CAS por coluna de `salvar_config_loja` (md5 27fdf9f2; mesmo `P0409
   conflito_versao: config_loja`, DETAIL `insumos_padrao`; anel de presença `cfg:insumos_padrao` por bloco). Forma normalizada ESTÁVEL
@@ -27,3 +27,8 @@
   da loja): a coluna também pode ser gravada CRUA pela API fora da validação (como as outras 16) — **todo LEITOR re-filtra** (A12; ver
   "Urgentes R1–R8 › R2"). Card `InsumosPadraoCard` (Config da Loja › Planejamento; só com módulo Criação e fora do só-estoque); linha
   órfã aparece como "Insumo removido"/"Cor removida" e trava o Salvar SÓ se a lista foi tocada.
+
+## Campos obrigatórios em 2 níveis (Deploy E, em construção; regras em `campos-obrigatorios.md`)
+
+- A Config da Loja ganha 2 partes. **Nível 1** (só super admin): o bloco "Campos que a loja pode exigir" grava a tabela `tenant_config_obrig_permitidos` pela RPC `obrig_definir_permitidos`, fora de `salvar_config_loja`; "quem salva por último vale" e a lista só atualiza na tela ao reabrir. **Nível 2** (quem acessa a Config da Loja): a coluna a partir da qual cada campo é exigido, separada por fluxo (próprio/PP × comprados; os seletores não oferecem o Reprovado e aceitam coluna manual, R6) e o liga/desliga do envio ao PCP (`obrig_exige_envio`, nasce ligado). Os dois valores gravam por `salvar_config_loja` (colunas `obrig_colunas` e `obrig_exige_envio`, com base/versão e `P0409` como as outras), com autor e hora na Auditoria.
+- Coluna escolhida que sumiu do quadro: a exigência fica sem efeito e a Config mostra o aviso (nunca cai para outra coluna). Subcategoria 2 em categoria que não usa: o aviso da própria Config. A tela lê a config direto (`useObrigConfig`): o freio de uma loja é esvaziar a lista dela.

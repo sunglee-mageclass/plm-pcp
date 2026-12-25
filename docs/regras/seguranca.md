@@ -11,7 +11,7 @@
    chama `_seg_exige_pagina(<páginas do OU>)` logo depois da checagem de login/módulo e ANTES de qualquer busca (sem oráculo:
    id inexistente e sem permissão dão o MESMO 42501 `sem_permissao_pagina:`); cruzamento entre telas = OU, nunca bloqueio.
    **O servidor chama o `_core`, NUNCA o wrapper** (sem JWT o portão recusa) — função nova que reusa uma RPC por dentro chama o
-   `_core` dela. Alcance da D2 A: ver "Reforço de segurança › Alcance". ⚠️ **Revogue dos TRÊS: `REVOKE EXECUTE ON FUNCTION
+   `_core` dela. **Exceção (Deploy E): RPC INVOKER que só repassa a outra RPC sob o JWT do usuário chama o wrapper, não o `_core`; ex.: `enviar_explosao_pcp`.** Alcance da D2 A: ver "Reforço de segurança › Alcance". ⚠️ **Revogue dos TRÊS: `REVOKE EXECUTE ON FUNCTION
    public._xxx_core(...) FROM PUBLIC, anon, authenticated;`**. O default ACL do Postgres concede EXECUTE a
    **PUBLIC** (`proacl = {=X/…}`), e `anon`/`authenticated` **HERDAM de PUBLIC** — revogar só de
    anon/authenticated é INÓCUO (o PUBLIC continua). Confira sempre com
@@ -110,3 +110,8 @@
   do Supabase: Table Editor/SQL do painel como outro papel) ainda dá `anon=arwdDxtm`/EXECUTE a PUBLIC no objeto que ele cria — o
   PRIV-2 da S1 só cobriu o `postgres`. Tabela criada pelo painel nasce aberta para anon (reabre o ANON-3) e faz a pós-condição da
   S5 recusar. Mudar o default ACL do `supabase_admin` é frente própria (exige o papel dono).
+
+## Campos obrigatórios: quem pode chamar o quê (Deploy E, em construção; `campos-obrigatorios.md`)
+
+- Toda `_obrig_*` e todo `_core` novo têm `REVOKE EXECUTE … FROM PUBLIC, anon, authenticated` (invariante 9). **A ÚNICA `_obrig_*` concedida a `authenticated` é `_obrig_conferir_direto`**: o gatilho das gravações diretas é INVOKER (roda como quem gravou) e a chama; sem esse GRANT o gatilho não funcionaria. Por isso ela é a mais defensiva: DEFINER com `search_path = public`, sem login devolve `false` sem olhar nada, só julga card da loja de `get_user_tenant_id()` (qualquer loja, se super admin) e lê a loja da conta de `modelos.tenant_id` no banco, nunca do JSON. O gatilho em si não tem cópia da regra.
+- Ninguém passa por cima da trava, nem super admin (C14). A lista de campos que a loja pode exigir só o super admin grava (`obrig_definir_permitidos`; tabela sem policy de escrita). Revogar escrita direta (`modelo_etiquetas`) fica com o dono; o gatilho fecha o furo sem tirar acesso.
