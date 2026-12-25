@@ -18,12 +18,12 @@ import { requisitosOk, requisitosEfetivos, type Condicao } from "@/lib/kanban-co
 import { lerRevendaConfig, revendaColunaPermitida, revendaRequisitos } from "@/lib/revenda-config";
 import { ehOrigemComprada, normalizarOrigem, rotuloOrigem, rotuloOrigemLane } from "@/lib/origem";
 import { useKanbanConfig } from "@/hooks/useKanbanConfig";
+import { boardDaLoja, type Derivacao, type DestinoDrop } from "@/lib/kanban-auto";
+import { useObrigConfig } from "@/hooks/useObrigConfig";
+import { obrigDecidivel, OBRIG_VAZIA } from "@/lib/obrigatorios/gate";
+import { derivarComObrig, destinoDropComObrig, moverDiretoPermitido, type ModeloObrig } from "@/lib/obrigatorios/saida-kanban";
 import {
-  boardDaLoja, derivarModelo, destinoDrop, entradaParaDerivacao,
-  type Derivacao, type DestinoDrop, type ModeloKanban,
-} from "@/lib/kanban-auto";
-import {
-  dropBloqueado, modoColuna, notaMoverPara, proximaFalta, rotuloModoColuna, subtituloColuna, textoFaixaDrop, toastDoMover,
+  dropBloqueado, modoColuna, notaMoverPara, proximaFalta, rotuloModoColuna, subtituloColuna, textoFaixaDrop, textoParaSairDaEtapa, textoPreenchaAntes, toastDoMover,
   type ModoColuna,
 } from "@/lib/kanban-auto-ui";
 import { kanbanMover } from "@/lib/kanban-auto-rpc";
@@ -400,13 +400,18 @@ function DesenvolvimentoPage() {
 
   // ── Chave LIGADA (F2): helpers. Cards do board têm ordem_criacao_enviada=true (filtro da query). ──
   const kanbanBoardKeys = useMemo(() => boardDaLoja(kanbanCfg).map((c) => c.key), [kanbanCfg]);
-  const modeloKanban = (m: Modelo): ModeloKanban => ({
-    origem: m.origem, status_desenvolvimento: m.status_desenvolvimento, ordem_criacao_enviada: true, lancado: m.lancado,
+  // Campos obrigatórios (D9): o limite do card entra na faixa do arraste, no "Mover para…" e no solte. Só decide com a config PRONTA (sem erro) e as condições carregadas;
+  // senão `OBRIG_VAZIA` = a conta de hoje (a tela nunca recusa o que o banco aceitaria: o banco decide).
+  const obrigEstado = useObrigConfig(tenantId);
+  const obrigQuadro = condicoesProntas ? obrigDecidivel(obrigEstado) : OBRIG_VAZIA;
+  const modeloKanban = (m: Modelo): ModeloObrig => ({
+    origem: m.origem, status_desenvolvimento: m.status_desenvolvimento, ordem_criacao_enviada: true, lancado: m.lancado, status_planejamento: m.status_planejamento,
   });
   const condDe = (id: string) => (condicoesMap as Record<string, Record<string, boolean>>)[id] ?? {};
-  const derivacaoAuto = (m: Modelo): Derivacao => derivarModelo(modeloKanban(m), kanbanCfg, condDe(m.id));
-  const destinoAuto = (m: Modelo, para: string): DestinoDrop =>
-    destinoDrop(entradaParaDerivacao(modeloKanban(m), kanbanCfg, condDe(m.id)), para);
+  const derivacaoAuto = (m: Modelo): Derivacao => derivarComObrig(modeloKanban(m), kanbanCfg, obrigQuadro, condDe(m.id));
+  const destinoAuto = (m: Modelo, para: string): DestinoDrop => destinoDropComObrig(modeloKanban(m), kanbanCfg, obrigQuadro, condDe(m.id), para);
+  // Chave DESLIGADA: o card cabe até o limite? (≡ o gatilho da gravação direta, que recusaria além dele)
+  const diretoAuto = (m: Modelo, para: string) => moverDiretoPermitido(modeloKanban(m), kanbanCfg, obrigQuadro, condDe(m.id), para);
   // Cabeçalho mostra o modo do fluxo INTERNO (board + kanban_requisitos); o card de revenda leva a derivação dele.
   const modoDaColuna = (key: string): ModoColuna | null =>
     kanbanAuto ? modoColuna(key, kanbanBoardKeys, kanbanCfg.kanban_requisitos) : null;
@@ -589,8 +594,10 @@ function DesenvolvimentoPage() {
               // Chave ligada: anota pela tabela única ("fixa aqui", "já cumpre", "falta N dados"…); escolher
               // um destino "bloqueado" ainda vai à RPC, que decide e responde com o toast.
               const nota = notaMoverPara(destinoAuto(m, s.key));
-              return { key: s.key, label: s.label, faltando: [] as string[], nota: nota.texto, bloqueada: nota.bloqueada, modo: modoDaColuna(s.key) };
+              return { key: s.key, label: s.label, faltando: [] as string[], nota: nota.texto, bloqueada: nota.bloqueada, desabilitada: nota.desabilitada === true, modo: modoDaColuna(s.key) };
             }
+            const dir = diretoAuto(m, s.key);
+            if (!dir.ok) return { key: s.key, label: s.label, faltando: [] as string[], nota: textoPreenchaAntes(dir.faltam), bloqueada: true, desabilitada: true };
             const { ok, faltando } = podeEntrar(m.id, s.key);
             return { key: s.key, label: s.label, faltando: ok ? [] : faltando.map((c) => c.label) };
           })
@@ -607,7 +614,13 @@ function DesenvolvimentoPage() {
         auto={infoAutoDoCard(m)}
         onMove={(statusKey) => {
           if (statusKey === effStatus) return;
-          if (kanbanAuto) { moverAuto(m, statusKey); return; }
+          if (kanbanAuto) {
+            const dd = destinoAuto(m, statusKey);
+            if (dd.acao === "bloquear_obrigatorio") { toast.error(textoParaSairDaEtapa(dd.faltando)); return; } // não chama o servidor
+            moverAuto(m, statusKey); return;
+          }
+          const dir = diretoAuto(m, statusKey);
+          if (!dir.ok) { toast.error(textoParaSairDaEtapa(dir.faltam)); return; }
           const { ok, faltando } = podeEntrar(m.id, statusKey);
           if (!ok) { toast.error(`Não pode entrar aqui. Faltam: ${faltando.map((c) => c.label).join(", ")}`); return; }
           updateStatus.mutate({ id: m.id, status: statusKey });
@@ -745,7 +758,13 @@ function DesenvolvimentoPage() {
     const cur = modelos.find((m) => m.id === id);
     if (!cur || cur.status_desenvolvimento === statusKey) return;
     // Chave LIGADA: sem trava local — a RPC decide (e responde com o toast). A coluna "bloqueada" só dá a dica.
-    if (kanbanAuto) { moverAuto(cur, statusKey); return; }
+    if (kanbanAuto) {
+      const dd = destinoAuto(cur, statusKey);
+      if (dd.acao === "bloquear_obrigatorio") { toast.error(textoParaSairDaEtapa(dd.faltando)); return; } // não chama o servidor (a coluna já mostrou o porquê)
+      moverAuto(cur, statusKey); return;
+    }
+    const dir = diretoAuto(cur, statusKey);
+    if (!dir.ok) { toast.error(textoParaSairDaEtapa(dir.faltam)); return; }
     // Motor de regras: só entra no status se os requisitos estiverem satisfeitos.
     const { ok, faltando } = podeEntrar(id, statusKey);
     if (!ok) {
@@ -986,7 +1005,9 @@ function DesenvolvimentoPage() {
           const destino = kanbanAuto && dragModel && !isSelf ? destinoAuto(dragModel, s.key) : null;
           const faixaAuto = destino ? textoFaixaDrop(destino, s.key, statusKanban) : null;
           const bloqueio = !kanbanAuto && !!draggingId && !isSelf ? podeEntrar(draggingId!, s.key).faltando : [];
-          const blocked = kanbanAuto ? (destino ? dropBloqueado(destino) : false) : bloqueio.length > 0;
+          const diretoBloq = !kanbanAuto && dragModel && !isSelf ? diretoAuto(dragModel, s.key) : null;
+          const faltamObrig = diretoBloq && !diretoBloq.ok ? diretoBloq.faltam : [];
+          const blocked = kanbanAuto ? (destino ? dropBloqueado(destino) : false) : (bloqueio.length > 0 || faltamObrig.length > 0);
           const canDrop = !!draggingId && !isSelf && !blocked;
           const modo = modoDaColuna(s.key);
           const subtitulo = modo ? subtituloColuna(modo, kanbanCfg.kanban_requisitos[s.key] ?? []) : "";
@@ -1044,7 +1065,7 @@ function DesenvolvimentoPage() {
                   {/* Bloqueio no arraste: diz O QUE falta (não fica só apagado) */}
                   {!kanbanAuto && blocked && (
                     <div className="px-3 py-1.5 border-b border-dashed border-destructive/40 text-[11px] leading-snug text-destructive">
-                      <span className="font-semibold">Não pode entrar aqui.</span> Faltam: {bloqueio.map((c) => c.label).join(" · ")}
+                      {faltamObrig.length > 0 ? textoParaSairDaEtapa(faltamObrig) : (<><span className="font-semibold">Não pode entrar aqui.</span> Faltam: {bloqueio.map((c) => c.label).join(" · ")}</>)}
                     </div>
                   )}
                   {kanbanAuto && blocked && faixaAuto && (
@@ -1289,7 +1310,7 @@ function MobileCard({ modelo, moEstado, estilistaNome, categoriaNome, onOpen, mo
   categoriaNome: string | null;
   onOpen: () => void;
   // `nota`/`bloqueada`/`modo` só com a chave LIGADA (F2); sem eles = rótulo de hoje ("· falta …").
-  moverOpts?: { key: string; label: string; faltando: string[]; nota?: string; bloqueada?: boolean; modo?: ModoColuna | null }[];
+  moverOpts?: { key: string; label: string; faltando: string[]; nota?: string; bloqueada?: boolean; desabilitada?: boolean; modo?: ModoColuna | null }[];
   onMove?: (statusKey: string) => void;
   auto?: { fixado: boolean; proxima: string | null };
 }) {
@@ -1329,7 +1350,7 @@ function MobileCard({ modelo, moEstado, estilistaNome, categoriaNome, onOpen, mo
           </SelectTrigger>
           <SelectContent>
             {moverOpts.map((o) => (
-              <SelectItem key={o.key} value={o.key} className={o.faltando.length || o.bloqueada ? "text-muted-foreground" : ""}>
+              <SelectItem key={o.key} value={o.key} disabled={o.desabilitada === true} className={o.faltando.length || o.bloqueada ? "text-muted-foreground" : ""}>
                 {o.label}
                 {o.modo && (
                   <span className="ml-1 inline-flex align-middle text-muted-foreground" role="img" aria-label={rotuloModoColuna(o.modo)}>

@@ -192,3 +192,64 @@ describe("obrigatórios × tela do kanban — o gate por posição (REF, Enviar 
     expect(gateDaDerivacao(true, derivarComObrig(card("a"), cfg, ob, NCM_VAZIO), "a")).toBe("c");
   });
 });
+
+// ───────────────────────── anti-drift: nenhuma tela chama a derivação SEM o teto ─────────────────────────
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
+/** As CHAMADAS (não menções) a `derivarModelo(`, `destinoDrop(` e `statusParaGate(`: tira os comentários de linha e de bloco (inclusive as linhas de JSDoc que começam com `*`) e as linhas de `import`. */
+function chamadasSemTeto(texto: string): string[] {
+  const semBloco = texto.replace(/\/\*[\s\S]*?\*\//g, " ");
+  const achados: string[] = [];
+  for (const linha of semBloco.split("\n")) {
+    if (/^\s*\*/.test(linha) || /^\s*import\b/.test(linha)) continue;
+    const codigo = linha.replace(/\/\/.*$/, "");
+    for (const m of codigo.matchAll(/\b(derivarModelo|destinoDrop|statusParaGate)\s*\(/g)) achados.push(m[1]);
+  }
+  return achados;
+}
+function arquivosSrc(dir: string): string[] {
+  const out: string[] = [];
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    const p = join(dir, e.name);
+    if (e.isDirectory()) out.push(...arquivosSrc(p));
+    else if (/\.(ts|tsx)$/.test(e.name)) out.push(p);
+  }
+  return out;
+}
+describe("obrigatórios × tela do kanban — sem_chamador_sem_teto (anti-drift)", () => {
+  it("o próprio teste ignora comentário e import e conta código de verdade", () => {
+    expect(chamadasSemTeto("// destinoDrop(x)\n")).toEqual([]);
+    expect(chamadasSemTeto("/**\n * statusParaGate(\n */\nconst a = 1;\n")).toEqual([]);
+    expect(chamadasSemTeto("/* derivarModelo(a) */ const b = 2;\n")).toEqual([]);
+    expect(chamadasSemTeto("import { destinoDrop } from \"x\";\n")).toEqual([]);
+    expect(chamadasSemTeto("const d = destinoDrop(x);\n")).toEqual(["destinoDrop"]);
+    expect(chamadasSemTeto("const g = statusParaGate (a, b);\n")).toEqual(["statusParaGate"]);
+    expect(chamadasSemTeto("const g = destinoDropComObrig(x);\n")).toEqual([]);
+  });
+  it("fora de kanban-auto.ts, src/lib/obrigatorios/, src/lib/corvo/ e etapas-pl-config.ts (outro quadro) nenhum arquivo de src chama as 3 funções sem o teto", () => {
+    const livres = (p: string) => p === "src/lib/kanban-auto.ts" || p === "src/lib/etapas-pl-config.ts" || p.startsWith("src/lib/obrigatorios/") || p.startsWith("src/lib/corvo/");
+    const maus: string[] = [];
+    for (const arq of arquivosSrc("src")) {
+      if (livres(arq)) continue;
+      const achados = chamadasSemTeto(readFileSync(arq, "utf-8"));
+      if (achados.length) maus.push(`${arq}: ${[...new Set(achados)].join(", ")}`);
+    }
+    expect(maus).toEqual([]);
+  });
+});
+
+describe("obrigatórios × tela do kanban — a ficha, o 'Mover para…' dos cartões e o quadro leem a MESMA config", () => {
+  const ler = (p: string) => readFileSync(p, "utf-8");
+  it("useFichaKanban devolve obrig/obrigPronto/obrigErro e deriva COM o teto; useSeloMoverLote e o quadro idem", () => {
+    const ficha = ler("src/components/planejamento/planejamento-detail/ficha/useFichaKanban.ts");
+    expect(ficha).toMatch(/obrig: obrigEstado\.cfg, obrigPronto: obrigEstado\.pronto, obrigErro: obrigEstado\.erro/);
+    expect(ficha).toMatch(/derivarComObrig\(modeloObrig, kanbanCfg, obrigDecidivel\(obrigEstado\), cond\)/);
+    expect(ficha).toMatch(/status_planejamento: statusPlanejamento/);
+    expect(ler("src/hooks/useSeloMover.ts")).toMatch(/obrigDecidivel\(useObrigConfig\(/);
+    const quadro = ler("src/routes/_authenticated/criacao.desenvolvimento.tsx");
+    expect(quadro).toMatch(/condicoesProntas \? obrigDecidivel\(obrigEstado\) : OBRIG_VAZIA/);
+    expect(quadro).toMatch(/derivarComObrig\(modeloKanban\(m\)/);
+    expect(quadro).toMatch(/destinoDropComObrig\(modeloKanban\(m\)/);
+  });
+});
