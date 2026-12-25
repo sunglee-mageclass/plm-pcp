@@ -897,8 +897,8 @@ describe.skipIf(!RODA)("obrig-trava-direta — origem trocada e voltar", () => {
 
 // ───────────────────────── 7b) R8: o card que VOLTA ao kanban (ganha posição) ou troca de regra é julgado contra o teto ─────────────────────────
 // Decisão "A" do dono (25/dez): ao voltar ao kanban o card é conferido; além da coluna exigida com o obrigatório vazio a volta é recusada e a mensagem diz o campo. Vale para card antigo, já adiantado.
-// Os 4 eventos (UPDATE em modelos, qualquer papel do banco): Ordem false → true; sai do Reprovado do Planejamento; lancado true → false; origem entre próprio e comprado. Julgamento: ENTRADA na coluna atual a partir da 1ª
-// coluna, só pelo teto, com as regras da origem DEPOIS da instrução. Voltar uma coluna, o motor, kanban_restaurar, kanban_mover (T6B) e voltar_modelo_desenvolvimento seguem livres (não são nenhum dos 4 eventos).
+// Os 3 eventos (UPDATE em modelos, qualquer papel do banco): Ordem false → true; sai do Reprovado do Planejamento; origem entre próprio e comprado. Deslançar (lancado true → false: CQ, Corte, Lançamentos) NÃO é julgado (D5). Julgamento: ENTRADA na coluna atual a partir da 1ª
+// coluna, só pelo teto, com as regras da origem DEPOIS da instrução. Voltar uma coluna, o motor, kanban_restaurar, kanban_mover (T6B), voltar_modelo_desenvolvimento e deslançar seguem livres (não são nenhum dos 3 eventos).
 describe.skipIf(!RODA)("obrig-trava-direta — R8: o card que volta ao kanban é julgado contra o teto (gatilho de posição)", () => {
   const ligarOrdem = (c: Client, id: string, uid: string | null = U_COMUM) => como(c, uid, "UPDATE public.modelos SET ordem_criacao_enviada = true, ordem_criacao_enviada_at = now() WHERE id = $1", [id]);
   const desreprovar = (c: Client, id: string, uid: string | null = U_COMUM) => como(c, uid, "UPDATE public.modelos SET status_planejamento = 'em_planejamento' WHERE id = $1", [id]);
@@ -1042,7 +1042,7 @@ describe.skipIf(!RODA)("obrig-trava-direta — R8: o card que volta ao kanban é
     });
   });
 
-  it("deslancar_alem_do_teto_vazio_recusa: lancar_modelo(false) (DEFINER) devolve ao kanban só o card dentro do teto ou preenchido; o lançado fica lançado quando recusa", async () => {
+  it("deslancar_alem_do_teto_vazio_passa: lancar_modelo(false) (DEFINER) devolve ao kanban o card lançado MESMO além do teto e com o NCM vazio (D5: Lançar, CQ e Corte são livres); o D9 (mover) e o D8 (Salvar) seguem segurando o card depois", async () => {
     await withTx(async (c) => {
       await montar(c);
       await ligaCriacao(c);
@@ -1051,9 +1051,12 @@ describe.skipIf(!RODA)("obrig-trava-direta — R8: o card que volta ao kanban é
         await comoServidor(c, "UPDATE public.modelos SET lancado = true WHERE id = $1", [id]);
         return id;
       };
+      // deslançar NÃO é julgado: o evento vem de CQ, Corte e Lançamentos (fn_rebaixa_lancado_cq, lancar_modelo(false)), que a D5 do dono deixa livres (decisão "A" do dono: só sair do Reprovado e religar a Ordem)
       const x = await lancado(se);
-      await expect(desfazerLancamento(c, x)).rejects.toMatchObject(recusaMsg(msgMover(x)));
-      expect(await campo(c, x, "lancado")).toBe(true);
+      await desfazerLancamento(c, x);
+      expect(await campo(c, x, "lancado")).toBe(false);
+      // o card voltou ao kanban além do teto e com o NCM vazio, mas quem o segura é o D8 (o Salvar de outro campo recusa) e o D9 (não anda para a frente); o que o deslançar não faz é recusar
+      await expect(comum(c, "UPDATE public.modelos SET nome = 'mexeu' WHERE id = $1", [x])).rejects.toMatchObject(recusaMsg(`obrigatorios_faltando: ${x}=ncm_preenchido`));
       const cheio = await lancado(se, { ncm: NCM1 });
       await desfazerLancamento(c, cheio);
       expect(await campo(c, cheio, "lancado")).toBe(false);
@@ -1234,7 +1237,7 @@ describe.skipIf(!RODA)("obrig-trava-direta — R8: o card que volta ao kanban é
     });
   });
 
-  it("voltar_modelo_desenvolvimento_continua_livre: a RPC real (só desliga enviado_cad) não é nenhum dos 4 eventos: passa com o card além do teto e o NCM vazio", async () => {
+  it("voltar_modelo_desenvolvimento_continua_livre: a RPC real (só desliga enviado_cad) não é nenhum dos 3 eventos: passa com o card além do teto e o NCM vazio", async () => {
     await withTx(async (c) => {
       await montar(c);
       await ligaCriacao(c);
@@ -1896,7 +1899,7 @@ describe.skipIf(!RODA)("obrig-trava-direta — fura_* e consequencia_* (Step 4b)
         kanban_mover: "7.5b arrastar com a chave ligada (T6B)", kanban_restaurar: "7.5b desligar a chave: passa",
         etapas_pl_mover: "só status_etapa_pl (Etapas PL): não é coluna do Desenvolvimento", etapas_pl_restaurar: "só status_etapa_pl (Etapas PL)",
         excluir_cad: "só enviado_cad = false (voltar para o Desenvolvimento): passa", voltar_modelo_desenvolvimento: "7.5b voltar: passa (GUC da Explosão)",
-        lancar_modelo: "7.5 Lançar: passa (D5); desfazer o lançamento = card volta ao kanban: julgado pelo gatilho de posição (R8)",
+        lancar_modelo: "7.5 Lançar: passa (D5); desfazer o lançamento também passa: não é evento do gatilho de posição (R8)",
         marcar_etapa_verificada: "só revisao_pendente: passa", marcar_revisao_pendente: "só revisao_pendente: passa", marcar_revisao_por_mudanca: "só revisao_pendente: passa",
         salvar_terceirizados: "só revisao_pendente (PCP): passa", salvar_config_loja: "revela a REF automática da loja (ref é isenta): passa",
       };

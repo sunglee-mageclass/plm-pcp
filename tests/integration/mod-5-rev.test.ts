@@ -464,7 +464,7 @@ describe.skipIf(!RODA)("mod T5 — rev sobe uma vez por transação (Parte 14)",
       //    filha nenhuma. O texto do conferente cita `modelo_etiquetas` (o ramo dos insumos, que só roda no gatilho DESSA tabela), então o fecho textual a alcança; a prova de que não escreve está na asserção própria abaixo.
       //    Só existe com a 996000 aplicada (o `_down` a deixa NEUTRA mas o gatilho fica; só o `_down_drop` o apaga): "existe o gatilho" decide se entra no inventário.
       //  • `fn_obrig_ganha_posicao` (campos obrigatórios, 996000 do Deploy E, Task 4 rodada 2 / R8: `trg_zz_obrig_zz_posicao`, AFTER STATEMENT com tabela de transição): só LÊ (julga o card que volta ao kanban contra o teto
-      //    chamando o conferente e recusa); não escreve filha nenhuma, e o gatilho só age nos 4 eventos de posição (nunca no bump). Mesma regra do item acima: só existe com a 996000 e "existe o gatilho" decide.
+      //    chamando o conferente e recusa); não escreve filha nenhuma, e o gatilho só age nos 3 eventos de posição (nunca no bump). Mesma regra do item acima: só existe com a 996000 e "existe o gatilho" decide.
       // (`fn_lacrado_card_excluir`, a trava da EXCLUSÃO do card lacrado, é BEFORE DELETE: não dispara em UPDATE e não entra aqui.) A prova de verdade fica na asserção seguinte: NENHUM deles alcança as filhas.
       const temLacradoSoRpc = (
         await c.query(`SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.modelos'::regclass AND NOT tgisinternal AND tgname = 'trg_aab_lacrado_so_rpc'`)
