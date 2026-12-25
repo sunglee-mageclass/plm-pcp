@@ -80,6 +80,8 @@ async function comMirrorDesligado(c: ClientType, tabelaEspelho: "produtos_acabad
   await c.query("RELEASE SAVEPOINT mirror_check");
   const disable = existe.m && existe.e;
   if (disable) {
+    // o julgamento adiado da posicao (996000) trava o ALTER TABLE em modelos: dispara antes e volta ao adiado depois (so ele, nunca ALL)
+    await c.query(`SET CONSTRAINTS trg_zz_obrig_zz_posicao_fim IMMEDIATE`);
     await c.query(`ALTER TABLE public.${tabelaEspelho} DISABLE TRIGGER trg_espelho_modelo_nome_ref`);
     await c.query(`ALTER TABLE public.modelos DISABLE TRIGGER trg_modelo_espelho_nome_ref`);
   }
@@ -89,6 +91,7 @@ async function comMirrorDesligado(c: ClientType, tabelaEspelho: "produtos_acabad
     if (disable) {
       await c.query(`ALTER TABLE public.${tabelaEspelho} ENABLE TRIGGER trg_espelho_modelo_nome_ref`);
       await c.query(`ALTER TABLE public.modelos ENABLE TRIGGER trg_modelo_espelho_nome_ref`);
+      await c.query(`SET CONSTRAINTS trg_zz_obrig_zz_posicao_fim DEFERRED`);
     }
   }
 }

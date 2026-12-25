@@ -657,12 +657,15 @@ describe.skipIf(!hasDb || !LOCAL)("integracao — migration 5: integracao_salvar
       // REFs DIVERGENTES de propósito (como os 34 pares reais achados na cópia — dados PRÉ-EXISTENTES
       // à migration 5, então nunca passaram pelos gatilhos novos). Desliga os 2 gatilhos SÓ para montar
       // esse estado inicial (senão a própria sincronização, já correta, convergeria as REFs na hora).
+      // o julgamento adiado da posicao (996000) trava o ALTER TABLE em modelos: dispara antes e volta ao adiado depois (so ele, nunca ALL)
+      await c.query(`SET CONSTRAINTS trg_zz_obrig_zz_posicao_fim IMMEDIATE`);
       await c.query(`ALTER TABLE public.produtos_acabados DISABLE TRIGGER trg_espelho_modelo_nome_ref`);
       await c.query(`ALTER TABLE public.modelos DISABLE TRIGGER trg_modelo_espelho_nome_ref`);
       await c.query(`UPDATE public.produtos_acabados SET ref = 'PADIVERGENTE' WHERE id = $1`, [m.produtoId]);
       await c.query(`UPDATE public.modelos SET ref = 'CARDDIVERGE' WHERE id = $1`, [m.id]);
       await c.query(`ALTER TABLE public.produtos_acabados ENABLE TRIGGER trg_espelho_modelo_nome_ref`);
       await c.query(`ALTER TABLE public.modelos ENABLE TRIGGER trg_modelo_espelho_nome_ref`);
+      await c.query(`SET CONSTRAINTS trg_zz_obrig_zz_posicao_fim DEFERRED`);
       // rename SÓ NOME pelo card: a REF de NENHUM dos 2 lados muda.
       await salvar(c, [{ modelo_id: m.id, rev: await rev(c, m.id), campos: { nome: "Bolsa Renomeada" } }]);
       expect(await um(c, `SELECT nome, ref FROM public.modelos WHERE id = $1`, [m.id]))
@@ -685,12 +688,15 @@ describe.skipIf(!hasDb || !LOCAL)("integracao — migration 5: integracao_salvar
       // (o próprio comportamento provado acima, linhas 217-219), tornando o teste abaixo vacuamente verdadeiro
       // (refM2 seria lido DEPOIS de já convergido). Mesmo padrão de DISABLE/ENABLE TRIGGER usado para 'm' acima.
       const m2 = await revenda(c);
+      // o julgamento adiado da posicao (996000) trava o ALTER TABLE em modelos: dispara antes e volta ao adiado depois (so ele, nunca ALL)
+      await c.query(`SET CONSTRAINTS trg_zz_obrig_zz_posicao_fim IMMEDIATE`);
       await c.query(`ALTER TABLE public.produtos_acabados DISABLE TRIGGER trg_espelho_modelo_nome_ref`);
       await c.query(`ALTER TABLE public.modelos DISABLE TRIGGER trg_modelo_espelho_nome_ref`);
       await c.query(`UPDATE public.produtos_acabados SET ref = 'PA2DIVERGENTE' WHERE id = $1`, [m2.produtoId]);
       await c.query(`UPDATE public.modelos SET ref = 'CARD2REF' WHERE id = $1`, [m2.id]);
       await c.query(`ALTER TABLE public.produtos_acabados ENABLE TRIGGER trg_espelho_modelo_nome_ref`);
       await c.query(`ALTER TABLE public.modelos ENABLE TRIGGER trg_modelo_espelho_nome_ref`);
+      await c.query(`SET CONSTRAINTS trg_zz_obrig_zz_posicao_fim DEFERRED`);
       const refM2 = (await um<{ r: string }>(c, `SELECT ref AS r FROM public.modelos WHERE id = $1`, [m2.id])).r;
       expect(refM2).toBe("CARD2REF");
       expect((await um<{ r: string }>(c, `SELECT ref AS r FROM public.produtos_acabados WHERE id = $1`, [m2.produtoId])).r).toBe("PA2DIVERGENTE");
@@ -717,12 +723,15 @@ describe.skipIf(!hasDb || !LOCAL)("integracao — migration 5: integracao_salvar
       const m = await revenda(c);
       // REFs divergentes de propósito — desliga os gatilhos da mão dupla SÓ para montar esse estado
       // (pré-existente à migration 5 nos 34 pares reais da cópia; sem isso a sincronização convergiria na hora).
+      // o julgamento adiado da posicao (996000) trava o ALTER TABLE em modelos: dispara antes e volta ao adiado depois (so ele, nunca ALL)
+      await c.query(`SET CONSTRAINTS trg_zz_obrig_zz_posicao_fim IMMEDIATE`);
       await c.query(`ALTER TABLE public.produtos_acabados DISABLE TRIGGER trg_espelho_modelo_nome_ref`);
       await c.query(`ALTER TABLE public.modelos DISABLE TRIGGER trg_modelo_espelho_nome_ref`);
       await c.query(`UPDATE public.produtos_acabados SET ref = 'PADIFERENTE' WHERE id = $1`, [m.produtoId]);
       await c.query(`UPDATE public.modelos SET ref = 'CARDDIFERENTE' WHERE id = $1`, [m.id]);
       await c.query(`ALTER TABLE public.produtos_acabados ENABLE TRIGGER trg_espelho_modelo_nome_ref`);
       await c.query(`ALTER TABLE public.modelos ENABLE TRIGGER trg_modelo_espelho_nome_ref`);
+      await c.query(`SET CONSTRAINTS trg_zz_obrig_zz_posicao_fim DEFERRED`);
       const r1 = (await um<{ r: any }>(c, `SELECT public.integracao_previa(ARRAY[$1::uuid]) AS r`, [m.id])).r;
       const faltasRef1 = r1.produtos[0].faltas.filter((f: any) => f.campo === "ref_sku");
       expect(faltasRef1.some((f: any) => f.texto === "REF diferente do Produto Acabado")).toBe(true);
@@ -732,12 +741,15 @@ describe.skipIf(!hasDb || !LOCAL)("integracao — migration 5: integracao_salvar
       expect(r2.produtos[0].faltas.some((f: any) => f.campo === "ref_sku" && f.texto?.startsWith("REF diferente"))).toBe(false);
       // importado: mesma falta, texto próprio.
       const mi = await importado(c);
+      // o julgamento adiado da posicao (996000) trava o ALTER TABLE em modelos: dispara antes e volta ao adiado depois (so ele, nunca ALL)
+      await c.query(`SET CONSTRAINTS trg_zz_obrig_zz_posicao_fim IMMEDIATE`);
       await c.query(`ALTER TABLE public.produtos_importados DISABLE TRIGGER trg_espelho_modelo_nome_ref`);
       await c.query(`ALTER TABLE public.modelos DISABLE TRIGGER trg_modelo_espelho_nome_ref`);
       await c.query(`UPDATE public.produtos_importados SET ref = 'PIDIFERENTE' WHERE id = $1`, [mi.produtoId]);
       await c.query(`UPDATE public.modelos SET ref = 'CARDDIFIMP' WHERE id = $1`, [mi.id]);
       await c.query(`ALTER TABLE public.produtos_importados ENABLE TRIGGER trg_espelho_modelo_nome_ref`);
       await c.query(`ALTER TABLE public.modelos ENABLE TRIGGER trg_modelo_espelho_nome_ref`);
+      await c.query(`SET CONSTRAINTS trg_zz_obrig_zz_posicao_fim DEFERRED`);
       const r3 = (await um<{ r: any }>(c, `SELECT public.integracao_previa(ARRAY[$1::uuid]) AS r`, [mi.id])).r;
       expect(r3.produtos[0].faltas.some((f: any) => f.campo === "ref_sku" && f.texto === "REF diferente do Produto Importado")).toBe(true);
     });
@@ -870,11 +882,14 @@ describe.skipIf(!hasDb || !LOCAL)("integracao — migration 5: integracao_salvar
       // nomes JÁ divergentes, reproduzindo um residual real (ex.: card editado ANTES desta migration existir) sem
       // qualquer gatilho de sincronização interferir: desliga trg_espelho_modelo_nome_ref, muda SÓ modelos.nome
       // (nada re-sincroniza produtos_acabados.nome), religa o gatilho antes da parte que o teste exercita.
+      // o julgamento adiado da posicao (996000) trava o ALTER TABLE em modelos: dispara antes e volta ao adiado depois (so ele, nunca ALL)
+      await c.query(`SET CONSTRAINTS trg_zz_obrig_zz_posicao_fim IMMEDIATE`);
       await c.query(`ALTER TABLE public.produtos_acabados DISABLE TRIGGER trg_espelho_modelo_nome_ref`);
       await c.query(`ALTER TABLE public.modelos DISABLE TRIGGER trg_modelo_espelho_nome_ref`);
       await c.query(`UPDATE public.modelos SET nome = 'Nome do Card Divergente' WHERE id = $1`, [m.id]);
       await c.query(`ALTER TABLE public.produtos_acabados ENABLE TRIGGER trg_espelho_modelo_nome_ref`);
       await c.query(`ALTER TABLE public.modelos ENABLE TRIGGER trg_modelo_espelho_nome_ref`);
+      await c.query(`SET CONSTRAINTS trg_zz_obrig_zz_posicao_fim DEFERRED`);
       const nomeCardAntes = (await um<{ n: string }>(c, `SELECT nome AS n FROM public.modelos WHERE id = $1`, [m.id])).n;
       expect(nomeCardAntes).toBe("Nome do Card Divergente");
       const nomeProdutoAntes = (await um<{ n: string }>(c, `SELECT nome AS n FROM public.produtos_acabados WHERE id = $1`, [m.produtoId])).n;
