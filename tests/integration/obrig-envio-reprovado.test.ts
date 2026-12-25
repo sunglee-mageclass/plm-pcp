@@ -257,10 +257,11 @@ describe.skipIf(!RODA)("obrig-envio-reprovado — 1º envio ao PCP: card em Repr
         expect(f.msg, "a recusa de loja de sempre (o CAD não é desta loja)").toMatch(/^Sem permiss.o para este CAD/);
         expect(f.msg).not.toMatch(/card_reprovado_pcp|reprovado/);
       }
-      // o super admin passa pela recusa de loja e é julgado pelo status do card
+      // o super admin passa pela recusa de loja e é julgado pelo status do card: TEM de receber a recusa do Reprovado (resultado fixo: sem `if` que deixe passar vazio nem passar sem recusar)
       await comoQuem(c, U_SUPER);
       const rs = await chama(c, SQL_BAIXAR, [y.cad, null]);
-      if (!rs.ok) expect(rs.msg).toBe(`card_reprovado_pcp: ${y.card}`);
+      const fs = falha(rs);
+      expect({ code: fs.code, msg: fs.msg }).toEqual({ code: "P0001", msg: `card_reprovado_pcp: ${y.card}` });
     });
   });
 });
