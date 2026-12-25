@@ -1026,6 +1026,9 @@ describe.skipIf(!RODA)("obrig-massa — tempo (Step 5): 300 cards num grupo só,
         const cad = await montar(c, auto ? { ...LOJA, kanbanAuto: true, requisitos: { desenho_tecnico: ["ordem_criacao_enviada"], em_negociacao: ["ordem_criacao_enviada"], em_modelagem: ["ordem_criacao_enviada"] } } : LOJA);
         const outro = await outroColab(c, "T5 outro estilista");
         const ids = await cardsEmLote(c, 300, cad.colab);
+        // descarrega o que a CRIAÇÃO dos 300 cards deixou na fila do kanban e no julgamento adiado: a janela medida é só a da massa
+        await c.query("SET CONSTRAINTS ALL IMMEDIATE");
+        await c.query("SET CONSTRAINTS ALL DEFERRED");
         await entraComo(c, U_COMUM);
         await c.query("SAVEPOINT tempo");
         await c.query("SET LOCAL ROLE authenticated");
