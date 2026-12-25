@@ -713,8 +713,15 @@ describe("fiação do Salvar (handleSave e salvarAntes passam pelo portão ANTES
   });
 
   it("`salvarCardPlanejamento` só é chamado de dentro do mutationFn (nunca do handleSave/salvarAntes): Cancelar não tem como gravar", () => {
-    expect(fonte.match(/await salvarCardPlanejamento\(/g)?.length).toBe(1);
-    const h = fonte.slice(fonte.indexOf("const handleSave = () => {"));
+    // Deploy E, Task 9B-fix: são 2 chamadas (a normal e a volta do 9B-1, núcleo sem `_preco`), as DUAS dentro do mutationFn: entre o
+    // `mutationFn: async` e o `const handleSave`. O que o pino protege é "nenhuma chamada fora do mutationFn", não a contagem.
+    const inicioMut = fonte.indexOf("mutationFn: async");
+    const fimMut = fonte.indexOf("const handleSave = () => {");
+    const chamadas = [...fonte.matchAll(/await salvarCardPlanejamento\(/g)].map((m) => m.index ?? -1);
+    expect(chamadas.length).toBeGreaterThanOrEqual(1);
+    expect(inicioMut).toBeGreaterThan(-1);
+    for (const i of chamadas) { expect(i).toBeGreaterThan(inicioMut); expect(i).toBeLessThan(fimMut); }
+    const h = fonte.slice(fimMut);
     expect(h).not.toContain("salvarCardPlanejamento(");
   });
 
