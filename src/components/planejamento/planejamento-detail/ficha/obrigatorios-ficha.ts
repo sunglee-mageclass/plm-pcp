@@ -36,6 +36,11 @@ export type EntradaPrevisao = {
   rascunho: { aviamentos: number; insumos: number; tecidosComCor: number; gradeTotal: number; modelistas: number; piloteiros: number; moComValor: number };
   /** Card comprado (revenda/importado): o preço é derivado no servidor — o cabeçalho nunca o grava. */
   comprado: boolean;
+  /**
+   * O BOM grava neste Salvar e NÃO dá para saber quais blocos mudaram (sem referência, ou referência ilegível): as condições das tabelas ficariam com o valor SALVO e a prévia poderia recusar o que o banco
+   * aceita (ex.: o 1º aviamento + outra mudança). Com `incerto` a prévia NÃO decide: `preverSalvar` devolve `[]` e o banco julga.
+   */
+  incerto?: boolean;
 };
 
 /** As condições que o cliente NÃO sabe calcular: o banco as deriva (fornecedor do Tecido 1, grade × cores do Tecido 1, tecidos planejados) ou, no card comprado, as grava por outro passo (preço). */
@@ -166,6 +171,7 @@ export function condicoesDepois(e: EntradaPrevisao): Record<string, boolean> {
 
 /** A prévia do Salvar: os campos exigidos que ficariam vazios e RECUSAM a gravação (na ordem do catálogo). `[]` = pode salvar. */
 export function preverSalvar(e: EntradaPrevisao): string[] {
+  if (e.incerto) return [];
   return veredito(e.exigidos, condicoesDepois(e), unidadesDoSalvar(e), true);
 }
 
@@ -208,6 +214,18 @@ export function blocosDoBomMudados(atual: string | null | undefined, base: strin
     return { tecidos: dif("blocks"), aviamentos: dif("aviamentos"), insumos: dif("etiquetas"), grade: dif("grades") };
   } catch {
     return nenhum;
+  }
+}
+
+/** Os dois snapshots do BOM existem e são legíveis (dá para dizer QUAIS blocos mudaram)? */
+export function bomComparavel(atual: string | null | undefined, base: string | null | undefined): boolean {
+  if (!atual || !base) return false;
+  try {
+    JSON.parse(atual);
+    JSON.parse(base);
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -296,6 +314,7 @@ export function entradaDoSalvar(i: {
     },
     rascunho: contagensDoRascunho({ estado: i.bom.estado, colaboradores: i.colaboradores.enviados, moLinhas: i.mo.enviadas, gradeCompradoTotal: i.comprado ? (i.gradeComprado?.total ?? 0) : null }),
     comprado: i.comprado,
+    incerto: i.bom.gravar && !i.comprado && !bomComparavel(i.bom.snapshot, i.bom.snapshotBase),
   };
 }
 
@@ -335,7 +354,9 @@ export function faltasDoSalvarParaAviso(e: unknown, modeloId: string | null | un
  */
 export function avisoDoSalvar(i: { recusa: readonly string[] | null; fixo: readonly string[] | null }): { faltam: string[]; titulo: string | undefined } {
   if (i.recusa && i.recusa.length > 0) {
-    const ainda = i.fixo === null ? [...i.recusa] : i.recusa.filter((k) => i.fixo!.includes(k));
+    // A conta ao vivo trata as condições INDETERMINADAS (que o cliente não calcula) como cumpridas quando uma unidade delas mudou — é justamente onde a prévia passa e o banco recusa —, então a recusa
+    // delas NUNCA é escondida por ela: fica até o próximo Salvar dar certo.
+    const ainda = i.fixo === null ? [...i.recusa] : i.recusa.filter((k) => COND_INDETERMINADAS.includes(k) || i.fixo!.includes(k));
     if (ainda.length > 0) return { faltam: ainda, titulo: "Para salvar, preencha" };
   }
   return { faltam: i.fixo ? [...i.fixo] : [], titulo: undefined };

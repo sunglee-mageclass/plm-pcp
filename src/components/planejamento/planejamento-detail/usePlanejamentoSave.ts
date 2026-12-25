@@ -1281,8 +1281,9 @@ export function usePlanejamentoSave({
       // CAMPOS OBRIGATÓRIOS (Deploy E, Task 9) — recusa por campo obrigatório vazio: a da PRÉVIA (`FaltamObrigatoriosError`, nada foi ao servidor) ou a do BANCO (P0001 `obrigatorios_faltando:`). Aviso fixo com a
       // lista + um toast; SEM merge/retry de conflito (não é conflito: o rascunho fica intacto) e SEM o toast genérico. Vem ANTES de todo outro caminho. O card novo já inserido (falha numa porta de criação
       // fora da janela do marcador) segue o ramo logo abaixo, que traduz o erro por `mensagemErro`.
-      const faltasObrig = faltasDoSalvarParaAviso(e, modeloId);
-      if (faltasObrig !== null && (isEdit || !criadoIdRef.current)) {
+      // A do BANCO só conta quando veio do NÚCLEO (`etapaFalha === "nucleo"`, nada foi gravado): um P0001 de um passo de FORA do núcleo (que roda depois dele) não diz "Para salvar…" de um card que já salvou.
+      const faltasObrig = e instanceof FaltamObrigatoriosError || e?.etapaFalha === "nucleo" ? faltasDoSalvarParaAviso(e, modeloId) : null;
+      if (faltasObrig !== null) {
         setRecusaObrig(faltasObrig);
         toast.error(textoParaSalvar(faltasObrig));
         // Recusa do banco = o servidor foi acionado: um BOM alheio que chegou em voo pode ter deixado o cache velho (mesma razão do ramo genérico abaixo). A da prévia não saiu daqui.

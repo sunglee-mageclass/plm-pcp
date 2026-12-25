@@ -113,9 +113,21 @@ describe("entradaDoSalvar — só conta como mudança o que ESTE Salvar regrava 
     expect(preverSalvar(r0)).toEqual(["grade_preenchida"]);
     expect(preverSalvar(e({ exigidos: ["grade_preenchida"], condSalva: { grade_preenchida: false }, bom: bom(4), header: { nome: "x" }, base: { nome: "y" } }))).toEqual([]);
   });
-  it("sem referência do BOM (ainda não semeada) = nenhum bloco mudou (a prévia nunca aperta mais que o banco)", () => {
-    const r = e({ bom: { gravar: true, snapshot: snap({ aviamentos: [{ aviamento_id: "av1" }] }), snapshotBase: null, estado: comAviamento } });
-    expect(r.blocos.aviamentos).toBe(false);
+  it("sem referência do BOM (ou ilegível) com o BOM gravando: a prévia NÃO decide (incerto) — o 1º aviamento + outra mudança passa, como o banco aceitaria", () => {
+    for (const snapshotBase of [null, "não é json"]) {
+      const r = e({
+        exigidos: ["aviamento_definido"], condSalva: { aviamento_definido: false }, header: { nome: "Outro" }, base: { nome: "Vestido" },
+        bom: { gravar: true, snapshot: snap({ aviamentos: [{ aviamento_id: "av1" }] }), snapshotBase, estado: comAviamento },
+      });
+      expect(r.incerto).toBe(true);
+      expect(preverSalvar(r)).toEqual([]);
+    }
+    // com referência legível e igual (prefill, proporção): sabe-se que nenhum bloco mudou — a prévia decide normalmente
+    const igual = e({ exigidos: ["aviamento_definido"], condSalva: { aviamento_definido: false }, header: { nome: "Outro" }, base: { nome: "Vestido" }, bom: { gravar: true, snapshot: snap({}), snapshotBase: snap({}), estado: ESTADO0 } });
+    expect(igual.incerto).toBe(false);
+    expect(preverSalvar(igual)).toEqual(["aviamento_definido"]);
+    // BOM que não grava: nada a duvidar
+    expect(e({ bom: { gravar: false, snapshot: snap({}), snapshotBase: null, estado: ESTADO0 } }).incerto).toBe(false);
   });
   it("equipe: sem permissão (null) nunca muda; com permissão muda quando a lista difere da base", () => {
     const lista = [{ id: "l1", tipo: "modelista", colaborador_id: null, data: null, ordem: 0 }] as any;
@@ -179,6 +191,8 @@ describe("FaltamObrigatoriosError / faltasDoSalvarParaAviso / avisoDoSalvar", ()
     // sem conta ao vivo (fixo desconhecido): a recusa fica como veio
     expect(avisoDoSalvar({ recusa: ["ncm_preenchido"], fixo: null })).toEqual({ faltam: ["ncm_preenchido"], titulo: "Para salvar, preencha" });
     expect(avisoDoSalvar({ recusa: null, fixo: null })).toEqual({ faltam: [], titulo: undefined });
+    // as condições que o cliente NÃO calcula (a conta ao vivo as dá por cumpridas): a recusa do banco nelas nunca some do aviso
+    expect(avisoDoSalvar({ recusa: ["fornecedor_definido", "ncm_preenchido"], fixo: [] })).toEqual({ faltam: ["fornecedor_definido"], titulo: "Para salvar, preencha" });
   });
 });
 
@@ -245,6 +259,9 @@ describe("usePlanejamentoSave — a prévia entra depois das omissões e antes d
   });
   it("só a prévia confere o card JÁ salvo (no card novo o banco isenta pelo marcador) e só com a config pronta", () => {
     expect(FONTE).toContain("exigidosDoCard(obrigRef?.current)");
+  });
+  it("a recusa do banco só vira aviso quando veio do NÚCLEO (etapaFalha) — passo de fora do núcleo não diz 'Para salvar…'", () => {
+    expect(FONTE).toContain('e instanceof FaltamObrigatoriosError || e?.etapaFalha === "nucleo" ? faltasDoSalvarParaAviso(e, modeloId) : null');
   });
   it("o onError trata a recusa da prévia e a do banco ANTES de qualquer outro caminho, sem merge/retry nem toast genérico", () => {
     const onError = i("onError: async (e: any) => {");

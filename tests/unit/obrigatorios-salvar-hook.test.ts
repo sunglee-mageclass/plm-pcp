@@ -51,6 +51,7 @@ const BOM: any = {
   flags: { grade: false, consumo: false, aviamentos: false }, gradesPayload: null, cad: { gravar: false, payload: null }, gradeExterna: null, gradeConflito: false,
 };
 
+let capturarVaiFalhar: unknown = null;
 let save: any;
 let recusa: string[] | null;
 let rascunho: Draft;
@@ -64,7 +65,7 @@ function Sonda() {
     podeGravarColunasDev: true, podeVerCustos: true,
     conflitoBomRef: { current: false }, verificandoBomRef: { current: false }, colecoesTouchadasRef: { current: false },
     setConflitoBom: vi.fn(), marcarSaveEmVoo: vi.fn(), bomMudouNoServidor: async () => false,
-    capturar: () => BOM, cadGravado: vi.fn(), aposSalvar: () => ({ bomMudouEmVoo: false, edicoesPerdidas: false }), bomGravado: vi.fn(), invalidarBom: vi.fn(),
+    capturar: () => { if (capturarVaiFalhar) throw capturarVaiFalhar; return BOM; }, cadGravado: vi.fn(), aposSalvar: () => ({ bomMudouEmVoo: false, edicoesPerdidas: false }), bomGravado: vi.fn(), invalidarBom: vi.fn(),
     bomPendenteDeGravar: () => false, etapas: {},
   };
   const r = usePlanejamentoSave({
@@ -160,6 +161,14 @@ describe("o Salvar do Sheet com campos obrigatórios", () => {
     expect(nucleos()).toHaveLength(1);
     expect(recusa).toEqual(["categoria_definida", "subcategoria1_definida"]);
     expect(vi.mocked(toast.error).mock.calls.map((c) => c[0])).toEqual(["Para salvar, preencha: Categoria, Subcategoria 1."]);
+  });
+
+  it("P0001 'obrigatorios_faltando' que NÃO veio do núcleo (passo de fora, sem etapaFalha) não vira 'Para salvar…': segue o caminho comum", async () => {
+    await montar({ ncm: "61044300" });
+    capturarVaiFalhar = Object.assign(new Error("obrigatorios_faltando: m1=categoria_definida"), { code: "P0001" });
+    try { await salvar(); } finally { capturarVaiFalhar = null; }
+    expect(recusa).toBeNull();
+    expect(vi.mocked(toast.error).mock.calls.map((c) => String(c[0])).some((t) => t.startsWith("Para salvar, preencha"))).toBe(false);
   });
 
   it("um Salvar que dá certo apaga a recusa anterior", async () => {
