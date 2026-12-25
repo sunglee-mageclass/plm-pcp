@@ -54,6 +54,7 @@ const CONFEREM = [
   "salvar_card_planejamento", "salvar_card_planejamento_inicial", "salvar_produto_acabado", "salvar_produto_importado", "salvar_grade_revenda", "salvar_modelo_servico_mo", "salvar_modelo_bom", "salvar_colaboradores_iniciais",
   "salvar_insumos_iniciais", "salvar_modelo_servico_mo_inicial", "salvar_grade_revenda_inicial", // as portas de criação e os insumos iniciais conferem quando o marcador de criação não vale (rodada de correção 1, I-1)
   "_obrig_antes", "_obrig_depois",
+  "_obrig_conferir_direto", // o conferente das gravações diretas (996000, Task 4): nenhuma RPC da lista o chama (o gatilho dele só age em quem grava como `authenticated`)
 ];
 
 describe.skipIf(!RODA)("obrig-passa — estrutural: nenhuma RPC da lista chega a um wrapper que confere", () => {

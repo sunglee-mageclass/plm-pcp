@@ -1057,6 +1057,17 @@ describe.skipIf(!RODA)("obrig-trava-direta — direto_igual_ao_retrato (M-4, ant
 });
 
 // ───────────────────────── 12) Step 4b — "como alguém fura esta trava?" (cada tentativa vira teste) ─────────────────────────
+/**
+ * O card nasce com linhas filhas dos gatilhos (filas de recálculo e histórico do kanban) e a chave estrangeira (sem CASCADE) já recusa trocar o id de um card assim (23503). A fila é consumida depois:
+ * o card SEM filha é o caso em que só o gatilho da 996000 segura a troca. Apaga essas 3 filhas (como o dono) para o teste exercitar o gatilho e não a chave estrangeira.
+ */
+async function semFilhasDoCard(c: Client, ids: string[]): Promise<void> {
+  await entraComo(c, null);
+  for (const t of ["custo_recalculo_fila", "kanban_recalculo_fila", "modelo_kanban_historico"]) {
+    await c.query(`DELETE FROM public.${t} WHERE modelo_id = ANY($1::uuid[])`, [ids]);
+  }
+}
+
 describe.skipIf(!RODA)("obrig-trava-direta — fura_* e consequencia_* (Step 4b)", () => {
   it("fura_api_direta_as_4_tabelas_e_os_verbos: INSERT, UPDATE, DELETE e upsert pelo PostgREST simulado, cada um recusado onde há obrigatório vazio (modelos, modelo_etiquetas) ou fechado pela permissão de coluna (produtos)", async () => {
     await withTx(async (c) => {
@@ -1123,6 +1134,81 @@ describe.skipIf(!RODA)("obrig-trava-direta — fura_* e consequencia_* (Step 4b)
       await comum(c, "UPDATE public.modelos SET ordem_criacao_enviada = true WHERE id = $1", [a]);
       expect(await nomeDe(c, a)).toBe("editado sem Ordem");
       expect(await statusDe(c, a)).toBe(sc);
+    });
+  });
+
+  it("fura_trocar_id_recusa: trocar o id do card (sozinho, com um dado, com o status, em 2 linhas ou em cadeia) ou o id do insumo é recusado com obrigatorios_id_alterado; troca em par recusada pela chave primária; produto não tem permissão no id; loja sem a regra segue como hoje", async () => {
+    await withTx(async (c) => {
+      const { a, b } = await montar(c);
+      await semFilhasDoCard(c, [a, b]);
+      const recusaId = { code: "P0001", message: expect.stringMatching(/^obrigatorios_id_alterado:/) };
+      const antes = await contaModelos(c);
+      const [n1, n2, n3, n4] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+      // B está em c com NCM preenchido: uma edição de dado sozinha passa; só o id trocado junto escaparia do julgamento (linha sem par)
+      await comum(c, "UPDATE public.modelos SET nome = 'sem trocar id passa' WHERE id = $1", [b]);
+      await expect(comum(c, "UPDATE public.modelos SET id = $2 WHERE id = $1", [b, n1])).rejects.toMatchObject(recusaId);
+      await expect(comum(c, "UPDATE public.modelos SET id = $2, nome = 'furo' WHERE id = $1", [b, n1])).rejects.toMatchObject(recusaId);
+      // A está em c com o NCM exigido vazio: id + dado e id + status (além do limite) também caem no id, antes do dado e do mover
+      await expect(comum(c, "UPDATE public.modelos SET id = $2, nome = 'furo' WHERE id = $1", [a, n2])).rejects.toMatchObject(recusaId);
+      await expect(comum(c, "UPDATE public.modelos SET id = $2, status_desenvolvimento = $3 WHERE id = $1", [a, n2, se])).rejects.toMatchObject(recusaId);
+      await expect(comum(c, "UPDATE public.modelos SET id = $2, nome = 'furo', status_desenvolvimento = $3 WHERE id = $1", [a, n2, se])).rejects.toMatchObject(recusaId);
+      // 2 linhas: uma que troca o id e outra que só muda o nome, na mesma instrução
+      await expect(
+        comum(c, "UPDATE public.modelos SET id = CASE WHEN id = $1 THEN $3::uuid ELSE id END, nome = 'furo2' WHERE id IN ($1, $2)", [b, a, n3]),
+      ).rejects.toMatchObject(recusaId);
+      // troca de ids entre as 2 linhas: a chave primária (sem adiamento) já recusa antes de qualquer julgamento
+      await expect(
+        comum(c, "UPDATE public.modelos SET id = CASE WHEN id = $1 THEN $2::uuid ELSE $1::uuid END WHERE id IN ($1, $2)", [a, b]),
+      ).rejects.toMatchObject({ code: "23505" });
+      // cadeia a -> b e b -> n4 (n4 novo): conforme a ordem das linhas cai na chave primária (23505) ou no id sem par; nunca passa
+      const cadeia = await comum(c, "UPDATE public.modelos SET id = CASE WHEN id = $1 THEN $2::uuid ELSE $3::uuid END WHERE id IN ($1, $2)", [a, b, n4]).then(
+        () => "passou",
+        (e: { code?: string; message?: string }) => (e.code === "23505" ? "23505" : `${e.code} ${(e.message ?? "").split(":")[0]}`),
+      );
+      expect(["23505", "P0001 obrigatorios_id_alterado"]).toContain(cadeia);
+      // nada mudou (as recusas voltaram ao savepoint de cada instrução)
+      expect(await contaModelos(c)).toBe(antes);
+      expect(await nomeDe(c, a)).toBe(NOME0);
+      expect(await statusDe(c, a)).toBe(sc);
+      expect(await campo(c, b, "nome")).toBe("sem trocar id passa");
+      // insumo: o id da linha trocado junto com o consumo recusa (B tem o NCM preenchido: sem trocar o id, o consumo muda)
+      const l = await linhaInsumo(c, b);
+      await comum(c, "UPDATE public.modelo_etiquetas SET consumo = 5 WHERE id = $1", [l]);
+      await expect(comum(c, "UPDATE public.modelo_etiquetas SET id = $2, consumo = 9 WHERE id = $1", [l, n1])).rejects.toMatchObject(recusaId);
+      await expect(comum(c, "UPDATE public.modelo_etiquetas SET id = $2 WHERE id = $1", [l, n1])).rejects.toMatchObject(recusaId);
+      expect(await consumoDe(c, l)).toBe(5);
+      // produto: quem está logado não tem permissão de coluna no id (só em mix_id e modelo_id)
+      for (const t of ["produtos_acabados", "produtos_importados"]) {
+        await expect(comum(c, `UPDATE public.${t} SET id = id WHERE false`)).rejects.toMatchObject({ code: "42501" });
+      }
+      // loja sem a regra ligada: o id muda como sempre (a regra só vale onde há obrigatório)
+      await prepararLoja(c, { permitidos: [], colunas: {}, fluxo: FLUXO5 });
+      await comum(c, "UPDATE public.modelos SET id = $2 WHERE id = $1", [a, n2]);
+      expect(await campo(c, n2, "nome")).toBe(NOME0);
+    });
+  });
+
+  it("consequencia_ordem_desligar_esvaziar_religar_passa (DECISÃO aceita: D4, D9 e Reprovado livre — só documentada, sem trava nova): cancelar a Ordem, esvaziar o NCM exigido e religar a Ordem passa e o card fica em c com o NCM vazio; com o card já na Explosão a Ordem nem pode ser cancelada (ordem_com_explosao)", async () => {
+    await withTx(async (c) => {
+      const { b } = await montar(c);
+      expect(await campo(c, b, "ncm")).toBe(NCM1);
+      await comum(c, "UPDATE public.modelos SET ordem_criacao_enviada = false WHERE id = $1", [b]);
+      await comum(c, "UPDATE public.modelos SET ncm = NULL WHERE id = $1", [b]); // sem Ordem não há posição: nada é exigido
+      await comum(c, "UPDATE public.modelos SET ordem_criacao_enviada = true, ordem_criacao_enviada_at = now() WHERE id = $1", [b]); // ligar a Ordem não é julgado
+      expect(await campo(c, b, "ordem_criacao_enviada")).toBe(true);
+      expect(await campo(c, b, "ncm")).toBeNull();
+      expect(await statusDe(c, b)).toBe(sc);
+      // a partir daí o card é igual ao A (coluna c, NCM exigido vazio): qualquer outra edição de dado recusa e subir mais uma coluna também
+      await esperaRecusa(comum(c, "UPDATE public.modelos SET nome = 'depois de religar' WHERE id = $1", [b]), b, ["ncm_preenchido"]);
+      await expect(mover(c, b, sd)).rejects.toMatchObject(recusaMsg(msgMover(b)));
+      // com o card na Explosão a sequência nem começa: cancelar a Ordem é recusado pelo gatilho que já existe
+      const x = await criarCard(c, { autor: null, status: sc, campos: { ncm: NCM1 } });
+      await semJwt(c, async () => {
+        await c.query("UPDATE public.modelos SET enviado_cad = true WHERE id = $1", [x]);
+      });
+      await expect(comum(c, "UPDATE public.modelos SET ordem_criacao_enviada = false WHERE id = $1", [x])).rejects.toMatchObject({ code: "P0001", message: expect.stringMatching(/^ordem_com_explosao:/) });
+      expect(await campo(c, x, "ordem_criacao_enviada")).toBe(true);
+      await esperaRecusa(comum(c, "UPDATE public.modelos SET ncm = NULL WHERE id = $1", [x]), x, ["ncm_preenchido"]);
     });
   });
 

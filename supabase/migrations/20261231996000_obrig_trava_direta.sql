@@ -12,11 +12,16 @@
 --        Todas as linhas num avaliador so por loja; _obrig_veredito(..., false): sem a regra 3 (R2); uma recusa 'obrigatorios_faltando' com todos os cards.
 --      MOVER (so modelos): linha nao lancada cuja coluna mudou (com ou sem Ordem: I-2) e linha INSERIDA ja com coluna: limite = _obrig_limite_puro com o status ANTIGO (card novo = "sem coluna" = 1a coluna); destino fora
 --        do limite = recusa unica 'obrigatorios_faltando_mover'. Voltar, Reprovado e destino fora do fluxo seguem livres. A transicao da Ordem em si nao e julgada (ligar a Ordem sem mudar a coluna passa).
+--        CONSEQUENCIA ACEITADA (decisao do coordenador: D4, D9 e "Reprovado livre"): cancelar a Ordem (sem posicao), esvaziar um obrigatorio e religar a Ordem deixa o card numa coluna adiantada com o campo vazio, porque ligar a
+--        Ordem nao e julgado e o card entra na coluna com o campo vazio pela D4. Sem trava nova; o teste consequencia_ordem_desligar_esvaziar_religar_passa prova o comportamento. Com o card ja enviado a Explosao a sequencia
+--        nem comeca: CANCELAR a Ordem e recusado pelo gatilho que ja existe (ordem_com_explosao); o furo so existe para card ainda nao enviado.
 --      CRIAR JA ENVIADO (so modelos, linha INSERIDA com enviado_cad = true): recusa 'obrig_criar_enviado: <id>,<id>' (ate 40; depois ';+<n>'), com ou sem obrigatorio vazio: no INSERT a guarda do envio nao roda.
 --      INSUMOS (modelo_etiquetas): o card e o modelo_id; linha inserida, apagada ou de conteudo diferente = unidade tab:modelo_etiquetas do card; posicao = a coluna atual do card (mesma regra de "sem etapa"); card com o
 --        marcador de criacao valido para quem chama (obrig_criacao_ate > now() e obrig_criacao_por = auth.uid()) e pulado (C13). Trava a linha do card (ordem do id) antes de ler a coluna.
 --   2) fn_obrig_trava_direta() trigger INVOKER = sai sem fazer nada se current_user nao e authenticated/anon ou se app.explosao_sistema = 'on'; chama a sonda; monta antigas/novas (UPDATE: so as linhas que mudaram;
 --      INSERT: todas as novas; DELETE: todas as antigas; nunca NULL) e chama o conferente. NAO tem copia da regra, lista de colunas nem normalizacao: so chama o conferente (teste de anti-drift).
+--      UPDATE que troca o id de uma linha (o par antigo x novo e feito por id) deixa linha sem par: recusa 'obrigatorios_id_alterado' (P0001) antes de olhar os dados, so na loja com a regra ligada. Ciclo de ids na mesma
+--      instrucao nao existe (a chave primaria recusa 23505), entao toda troca de id deixa ao menos uma linha sem par. A tela deve traduzir a recusa (Task 5, erro-mensagem.ts).
 --   3) 7 gatilhos AFTER ... FOR EACH STATEMENT com tabela de transicao (um por evento): trg_zz_obrig_trava_direta em modelos, produtos_acabados e produtos_importados (UPDATE); trg_zz_obrig_trava_direta_ins em modelos (INSERT);
 --      e em modelo_etiquetas trg_zz_obrig_trava_direta_ins/_upd/_del. Entram DEPOIS dos que ja existem (ordem alfabetica). Gravacao do servidor (funcao DEFINER, cascata de FK, gatilhos que gravam) roda como dono e sai na 1a linha.
 --   4) criar_card_simulacao (DEFINER, concedida a authenticated, sem chamada em src/) REDEFINIDA: cria o card SEM Ordem ja numa coluna que nao e a 1a; como dono, o gatilho nao a via ("ligar a Ordem" depois nao e julgado).
@@ -48,7 +53,7 @@
 -- Aplicar fora de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>. NUNCA \i dentro de BEGIN...ROLLBACK (o COMMIT vaza).
 -- ============================== ACCEPTED-MD5 (guarda; pg_get_functiondef de cada funcao) ==============================
 --   public._obrig_conferir_direto(text,jsonb,jsonb)    DEPOIS 5dbc60ebc5a853c8e82c612c28a5d001   NEUTRO e3e09eb938c96f1d4702be0f8c05990b
---   public.fn_obrig_trava_direta()                     DEPOIS 5a0a8bf7124c3d562285ad4bdf3a86e5   NEUTRO 7f653ee2a85d9e0c5194b0a925c3259d
+--   public.fn_obrig_trava_direta()                     DEPOIS da8d3d4ba0bc9201e28715b818fc95f9   NEUTRO 7f653ee2a85d9e0c5194b0a925c3259d
 --   public.criar_card_simulacao(uuid,uuid,text,uuid,uuid,uuid,jsonb,jsonb)
 --       ANTES  05334a66c8736637e40f036f14da1dc6 (texto de 20261103148000_bk_otb_pagina.sql, igual ao vivo)
 --       DEPOIS b2a61fa8860634ff59376ce78323a3c4
@@ -82,7 +87,7 @@ BEGIN
   END IF;
   FOR r IN SELECT x.sig, x.depois, x.neutro FROM (VALUES
       ('public._obrig_conferir_direto(text,jsonb,jsonb)', '5dbc60ebc5a853c8e82c612c28a5d001', 'e3e09eb938c96f1d4702be0f8c05990b'),
-      ('public.fn_obrig_trava_direta()', '5a0a8bf7124c3d562285ad4bdf3a86e5', '7f653ee2a85d9e0c5194b0a925c3259d')
+      ('public.fn_obrig_trava_direta()', 'da8d3d4ba0bc9201e28715b818fc95f9', '7f653ee2a85d9e0c5194b0a925c3259d')
     ) AS x(sig, depois, neutro) LOOP
     IF to_regprocedure(r.sig) IS NOT NULL THEN
       v := md5(pg_get_functiondef(to_regprocedure(r.sig)));
@@ -419,6 +424,12 @@ BEGIN
     RETURN NULL;
   END IF;
   IF TG_OP = 'UPDATE' THEN
+    -- trocar o id da linha tira ela do par antigo x novo e escaparia do julgamento: linha sem par nos dois lados = recusa (a regra vale so para a loja que exige)
+    IF EXISTS (SELECT 1 FROM antigas a WHERE NOT EXISTS (SELECT 1 FROM novas n WHERE n.id = a.id))
+       OR EXISTS (SELECT 1 FROM novas n WHERE NOT EXISTS (SELECT 1 FROM antigas a WHERE a.id = n.id)) THEN
+      RAISE EXCEPTION 'obrigatorios_id_alterado: o identificador da linha nao pode ser trocado por quem esta logado'
+        USING ERRCODE = 'P0001';
+    END IF;
     SELECT jsonb_agg(z.ja) FILTER (WHERE z.ja IS DISTINCT FROM z.jn), jsonb_agg(z.jn) FILTER (WHERE z.ja IS DISTINCT FROM z.jn)
       INTO v_ant, v_nov
       FROM (SELECT to_jsonb(a) AS ja, to_jsonb(n) AS jn FROM antigas a JOIN novas n ON n.id = a.id) z;
@@ -540,7 +551,7 @@ DECLARE
 BEGIN
   FOR r IN SELECT x.sig, x.depois FROM (VALUES
       ('public._obrig_conferir_direto(text,jsonb,jsonb)', '5dbc60ebc5a853c8e82c612c28a5d001'),
-      ('public.fn_obrig_trava_direta()', '5a0a8bf7124c3d562285ad4bdf3a86e5'),
+      ('public.fn_obrig_trava_direta()', 'da8d3d4ba0bc9201e28715b818fc95f9'),
       ('public.criar_card_simulacao(uuid,uuid,text,uuid,uuid,uuid,jsonb,jsonb)', 'b2a61fa8860634ff59376ce78323a3c4')
     ) AS x(sig, depois) LOOP
     v := md5(pg_get_functiondef(to_regprocedure(r.sig)));
