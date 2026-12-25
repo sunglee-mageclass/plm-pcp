@@ -14,15 +14,20 @@ export const OBRIG_998000_MD5 = {
 } as const;
 
 // Campos obrigatórios em 2 níveis (Deploy E), Task 6C — migration 20261231998700_obrig_envio_reprovado: card em Reprovado não vai ao PCP (`salvar_explosao`, `baixar_estoque_tecido_corte`) e o restaurar do retrato do kanban
-// respeita o teto dos obrigatórios (`kanban_restaurar`). Os md5 vêm do cabeçalho ACCEPTED-MD5 do arquivo; o teste "registro" de obrig-envio-reprovado.test.ts os confere contra o cabeçalho E contra o texto vivo.
-// O ANTES de `salvar`/`baixar` é o DEPOIS da 998000 (acima); o de `restaurar` é o DEPOIS da B3 (20261103147000, bk-3-dados.ts). Arquivo SÓ de dados (sem vitest).
+// respeita o teto dos obrigatórios (`kanban_restaurar`), com a prévia da restauração (`kanban_previa_restauracao`) prometendo o MESMO resultado: as duas chamam o helper `_kanban_restaurar_destinos` (novo, interno; o `_down` o apaga).
+// Os md5 vêm do cabeçalho ACCEPTED-MD5 do arquivo; o teste "registro" de obrig-envio-reprovado.test.ts os confere contra o cabeçalho E contra o texto vivo.
+// O ANTES de `salvar`/`baixar` é o DEPOIS da 998000 (acima); o de `restaurar` e o de `previa` são o DEPOIS da B3 (20261103147000, bk-3-dados.ts). O helper é novo (sem ANTES). Arquivo SÓ de dados (sem vitest).
 export const OBRIG_998700_MD5 = {
   salvar: { sig: OBRIG_998000_MD5.salvar.sig, antes: OBRIG_998000_MD5.salvar.depois, depois: "e88bbaacbe0f36571dcbb9ab826dfe97" },
   baixar: { sig: OBRIG_998000_MD5.baixar.sig, antes: OBRIG_998000_MD5.baixar.depois, depois: "c30f6bd022e767ae34b686b765a41b59" },
-  restaurar: { sig: "public.kanban_restaurar(uuid)", antes: "9e4bcc887057838849a2eb72fc173df1", depois: "5aa17dced10006638f335bcf73c27c02" },
+  restaurar: { sig: "public.kanban_restaurar(uuid)", antes: "9e4bcc887057838849a2eb72fc173df1", depois: "facc1042c0df1312ada5a0ee659bfa35" },
+  previa: { sig: "public.kanban_previa_restauracao(uuid)", antes: "9cae5150dfd33da8c46fab2548c4cc84", depois: "66a33a3971b705e09b37307455aa62f6" },
+  // função NOVA (sem ANTES): a conta do restaurar e da prévia, num lugar só; só postgres e service_role executam; o `_down` a apaga
+  helper: { sig: "public._kanban_restaurar_destinos(uuid,uuid)", depois: "9cc9b6c99f79e3a91214314421362d19" },
 } as const;
 
-/** Sucessoras de OUTRA frente (cadeia `md5BkSucessor`, bk-helpers): o ANTES de `kanban_restaurar` é o DEPOIS da B3; o pino antigo aceita o texto novo e a volta tira a 998700 antes. */
+/** Sucessoras de OUTRA frente (cadeia `md5BkSucessor`, bk-helpers): o ANTES de `kanban_restaurar` e o de `kanban_previa_restauracao` são o DEPOIS da B3; o pino antigo aceita o texto novo e a volta tira a 998700 antes. */
 export const OBRIG_998700_SUCESSORAS_BK: ReadonlyArray<{ sig: string; antes: string; depois: string }> = [
   { sig: OBRIG_998700_MD5.restaurar.sig, antes: OBRIG_998700_MD5.restaurar.antes, depois: OBRIG_998700_MD5.restaurar.depois },
+  { sig: OBRIG_998700_MD5.previa.sig, antes: OBRIG_998700_MD5.previa.antes, depois: OBRIG_998700_MD5.previa.depois },
 ];

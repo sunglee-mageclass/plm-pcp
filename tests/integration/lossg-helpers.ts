@@ -272,8 +272,8 @@ export const LOSSG_SUCESSORAS: LossgSucessora[] = [
     },
     foraDoGancho: true,
   },
-  // 998700 (Deploy E, campos obrigatórios, Task 6C): REDEFINE `salvar_explosao` e `baixar_estoque_tecido_corte` POR CIMA da 998000 (e `kanban_restaurar`, de OUTRA cadeia: ver `OBRIG_998700_SUCESSORAS_BK`) para recusar o card em
-  // Reprovado no envio ao PCP. O ANTES = o DEPOIS da 998000; o DEPOIS sai de `obrig-envio-dados.ts` (o teste "registro" de obrig-envio-reprovado.test.ts o confere contra o cabeçalho ACCEPTED-MD5). Sem `drop`: nada novo é criado.
+  // 998700 (Deploy E, campos obrigatórios, Task 6C): REDEFINE `salvar_explosao` e `baixar_estoque_tecido_corte` POR CIMA da 998000 (e `kanban_restaurar` e `kanban_previa_restauracao`, de OUTRA cadeia: ver `OBRIG_998700_SUCESSORAS_BK`) para recusar o card em
+  // Reprovado no envio ao PCP. O ANTES = o DEPOIS da 998000; o DEPOIS sai de `obrig-envio-dados.ts` (o teste "registro" de obrig-envio-reprovado.test.ts o confere contra o cabeçalho ACCEPTED-MD5). Sem `drop`: o único objeto novo (o helper `_kanban_restaurar_destinos`) é apagado pelo próprio `_down`.
   // O `_down` devolve as duas ao texto da 998000: a 998000_down só passa depois dele (LIFO; `voltaObrigEnvioSePreciso` e `OBRIG_FILA` tiram a 998700 primeiro).
   {
     id: "998700",

@@ -53,20 +53,20 @@ export async function obrigEnvioViva(c: Client): Promise<boolean> {
   return false;
 }
 
-// 998700 (Deploy E, Task 6C): redefine `salvar_explosao`, `baixar_estoque_tecido_corte` e `kanban_restaurar` POR CIMA da 998000. O `_down` da 998000 só aceita o texto da 998000: a 998700 sai ANTES (LIFO).
+// 998700 (Deploy E, Task 6C): redefine `salvar_explosao`, `baixar_estoque_tecido_corte`, `kanban_restaurar` e `kanban_previa_restauracao` POR CIMA da 998000 (e cria o helper `_kanban_restaurar_destinos`, que o `_down` apaga). O `_down` da 998000 só aceita o texto da 998000: a 998700 sai ANTES (LIFO).
 export const OBRIG_REPROVADO_ARQ = {
   mig: "supabase/migrations/20261231998700_obrig_envio_reprovado.sql",
   down: "supabase/rollback/20261231998700_obrig_envio_reprovado_down.sql",
 };
-const TRES_998700 = [OBRIG_998700_MD5.salvar, OBRIG_998700_MD5.baixar, OBRIG_998700_MD5.restaurar] as const;
+const QUATRO_998700 = [OBRIG_998700_MD5.salvar, OBRIG_998700_MD5.baixar, OBRIG_998700_MD5.restaurar, OBRIG_998700_MD5.previa] as const;
 
-/** Alguma das 3 funções que a 998700 redefine está no DEPOIS dela? */
+/** Alguma das 4 funções que a 998700 redefine está no DEPOIS dela? */
 export async function obrigReprovadoViva(c: Client): Promise<boolean> {
-  for (const f of TRES_998700) if ((await md5De(c, f.sig)) === f.depois) return true;
+  for (const f of QUATRO_998700) if ((await md5De(c, f.sig)) === f.depois) return true;
   return false;
 }
 
-/** Desfaz NESTA txn a 998700 (devolve as 3 funções ao texto de ANTES). No-op sem ela ou sem o arquivo no disco. */
+/** Desfaz NESTA txn a 998700 (devolve as 4 funções ao texto de ANTES e apaga o helper). No-op sem ela ou sem o arquivo no disco. */
 export async function voltaObrigReprovadoSePreciso(c: Client): Promise<void> {
   if (!existsSync(ROOT + OBRIG_REPROVADO_ARQ.down) || !(await obrigReprovadoViva(c))) return;
   exigeBancoLocal();

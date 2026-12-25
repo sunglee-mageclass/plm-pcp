@@ -111,12 +111,11 @@ export const OBRIG_FILA: readonly ObrigEntrada[] = [
     down: "supabase/rollback/20261231998600_obrig_colunas_materialized_down.sql",
   },
   {
-    // Task 6C: card em Reprovado não vai ao PCP (`salvar_explosao` e `baixar_estoque_tecido_corte` redefinidas por cima da 998000) e o restaurar do retrato do kanban respeita o teto (`kanban_restaurar`). Nada novo é criado. Viva = o
-    // `kanban_restaurar` cita o limite dos obrigatórios (só o texto novo o cita). Só tem `down` (devolve os 3 textos de antes: md5 no cabeçalho da migration). Fica POR CIMA de tudo e sai PRIMEIRO na volta (LIFO): o `_down` da 998000 só
-    // aceita o texto da 998000 e o `_down_drop` da 994000 recusa enquanto o `kanban_restaurar` novo citar os helpers dela.
+    // Task 6C: card em Reprovado não vai ao PCP (`salvar_explosao` e `baixar_estoque_tecido_corte` redefinidas por cima da 998000) e o restaurar do retrato do kanban respeita o teto (`kanban_restaurar`), com a prévia da restauração
+    // (`kanban_previa_restauracao`) prometendo o mesmo: as duas chamam o helper interno `_kanban_restaurar_destinos` (o ÚNICO objeto novo; é a sentinela). Só tem `down` (devolve os 4 textos de antes e APAGA o helper: md5 no cabeçalho da
+    // migration; sem `drop`). Fica POR CIMA de tudo e sai PRIMEIRO na volta (LIFO): o `_down` da 998000 só aceita o texto da 998000 e o `_down_drop` da 994000 recusa enquanto o helper (que cita as funções da régua dela) existir.
     id: "998700",
-    vivaSql:
-      "SELECT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid = to_regprocedure('public.kanban_restaurar(uuid)') AND position('_obrig_limite_puro(' in p.prosrc) > 0) AS v",
+    sentinela: "public._kanban_restaurar_destinos(uuid,uuid)",
     down: "supabase/rollback/20261231998700_obrig_envio_reprovado_down.sql",
   },
 ];

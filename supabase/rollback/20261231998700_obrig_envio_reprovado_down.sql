@@ -1,12 +1,15 @@
--- Inverso de supabase/migrations/20261231998700_obrig_envio_reprovado.sql: devolve salvar_explosao, baixar_estoque_tecido_corte e kanban_restaurar ao texto de ANTES (os da 998000 e da 20261103147000_bk_p0002_ascii, md5 abaixo).
--- Nao ha _down_drop: a migration nao cria nada. Idempotente: cada funcao so e trocada se esta no texto DEPOIS (no-op sobre o ANTES, 2x); outro texto = P0001 obrig9987_down, nada muda. Funcao que nao existe e ignorada. Sem trava de tabela: qualquer horario.
--- O que a volta desfaz: o card em Reprovado volta a poder ir ao PCP (1o envio e Reenviar); o restaurar do retrato volta a nao respeitar o teto dos obrigatorios (a sequencia P-1 da revisao da 6B reabre); a linha do card deixa de ser trancada pelo envio.
--- LIFO: esta sai ANTES do _down da 998000 (que so aceita o texto da 998000) e ANTES do _down da 20261103147000_bk_p0002_ascii (que so aceita o texto de kanban_restaurar do ANTES desta migration).
+-- Inverso de supabase/migrations/20261231998700_obrig_envio_reprovado.sql: devolve salvar_explosao, baixar_estoque_tecido_corte, kanban_restaurar e kanban_previa_restauracao ao texto de ANTES (os da 998000 e da 20261103147000_bk_p0002_ascii, md5 abaixo) e APAGA o helper _kanban_restaurar_destinos (o unico objeto novo).
+-- Nao ha _down_drop: o helper e apagado aqui mesmo, DEPOIS de devolver as 2 funcoes que o chamam e de conferir que nenhuma outra funcao o cita (uma frente por cima dele recusa a volta, P0001, e nada muda). Apagar aqui e o que deixa o _down_drop da 994000 passar (ele varre o texto de TODAS as funcoes e o helper cita as da regua).
+-- Idempotente: cada funcao so e trocada se esta no texto DEPOIS (no-op sobre o ANTES, 2x); outro texto = P0001 obrig9987_down, nada muda. Funcao que nao existe e ignorada. Sem trava de tabela: qualquer horario.
+-- O que a volta desfaz: o card em Reprovado volta a poder ir ao PCP (1o envio e Reenviar); o restaurar do retrato volta a nao respeitar o teto dos obrigatorios (a sequencia P-1 da revisao da 6B reabre) e a previa volta a mostrar a coluna do retrato; a linha do card deixa de ser trancada pelo envio.
+-- LIFO: esta sai ANTES do _down da 998000 (que so aceita o texto da 998000), ANTES do _down_drop da 994000 e ANTES do _down da 20261103147000_bk_p0002_ascii (que so aceita o texto de kanban_restaurar e de kanban_previa_restauracao do ANTES desta migration).
 -- Aplicar fora de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>. NUNCA \i dentro de BEGIN...ROLLBACK (o COMMIT vaza).
 -- ============================== ACCEPTED-MD5 (guarda; pg_get_functiondef de cada funcao) ==============================
 --   public.salvar_explosao(uuid,jsonb,jsonb,jsonb,integer,boolean)   ANTES 6f1fd43c1d407792a22af9fb28d84638   DEPOIS e88bbaacbe0f36571dcbb9ab826dfe97
 --   public.baixar_estoque_tecido_corte(uuid,integer)                  ANTES 069cc4b03649e97e20bd7024d75aff33   DEPOIS c30f6bd022e767ae34b686b765a41b59
---   public.kanban_restaurar(uuid)                                     ANTES 9e4bcc887057838849a2eb72fc173df1   DEPOIS 5aa17dced10006638f335bcf73c27c02
+--   public.kanban_restaurar(uuid)                                     ANTES 9e4bcc887057838849a2eb72fc173df1   DEPOIS facc1042c0df1312ada5a0ee659bfa35
+--   public.kanban_previa_restauracao(uuid)                            ANTES 9cae5150dfd33da8c46fab2548c4cc84   DEPOIS 66a33a3971b705e09b37307455aa62f6
+--   public._kanban_restaurar_destinos(uuid,uuid)                      [NOVO: so existe no DEPOIS; a volta o apaga]   DEPOIS 9cc9b6c99f79e3a91214314421362d19
 -- =============================================================================================================================
 SET client_encoding = 'UTF8';
 BEGIN;
@@ -22,7 +25,8 @@ BEGIN
   FOR r IN SELECT x.sig, x.antes, x.depois FROM (VALUES
       ('public.salvar_explosao(uuid,jsonb,jsonb,jsonb,integer,boolean)', '6f1fd43c1d407792a22af9fb28d84638', 'e88bbaacbe0f36571dcbb9ab826dfe97'),
       ('public.baixar_estoque_tecido_corte(uuid,integer)', '069cc4b03649e97e20bd7024d75aff33', 'c30f6bd022e767ae34b686b765a41b59'),
-      ('public.kanban_restaurar(uuid)', '9e4bcc887057838849a2eb72fc173df1', '5aa17dced10006638f335bcf73c27c02')
+      ('public.kanban_restaurar(uuid)', '9e4bcc887057838849a2eb72fc173df1', 'facc1042c0df1312ada5a0ee659bfa35'),
+      ('public.kanban_previa_restauracao(uuid)', '9cae5150dfd33da8c46fab2548c4cc84', '66a33a3971b705e09b37307455aa62f6')
     ) AS x(sig, antes, depois) LOOP
     IF to_regprocedure(r.sig) IS NOT NULL THEN
       v := md5(pg_get_functiondef(to_regprocedure(r.sig)));
@@ -31,8 +35,13 @@ BEGIN
       END IF;
     END IF;
   END LOOP;
+  -- o helper, se existe, so no texto DEPOIS (outro texto = outra mudanca por cima)
+  IF to_regprocedure('public._kanban_restaurar_destinos(uuid,uuid)') IS NOT NULL
+     AND md5(pg_get_functiondef(to_regprocedure('public._kanban_restaurar_destinos(uuid,uuid)'))) IS DISTINCT FROM '9cc9b6c99f79e3a91214314421362d19' THEN
+    RAISE EXCEPTION 'obrig9987_down: public._kanban_restaurar_destinos(uuid,uuid) com texto inesperado - outra mudanca por cima; desfaca-a antes' USING ERRCODE = 'P0001';
+  END IF;
   PERFORM set_config('app.obrig9987_down_acl', coalesce((SELECT string_agg(p.oid::regprocedure::text || '=' || coalesce(p.proacl::text, ''), '|' ORDER BY p.oid::regprocedure::text)
-                                            FROM pg_proc p WHERE p.oid IN (to_regprocedure('public.salvar_explosao(uuid,jsonb,jsonb,jsonb,integer,boolean)'), to_regprocedure('public.baixar_estoque_tecido_corte(uuid,integer)'), to_regprocedure('public.kanban_restaurar(uuid)'))), ''), true);
+                                            FROM pg_proc p WHERE p.oid IN (to_regprocedure('public.salvar_explosao(uuid,jsonb,jsonb,jsonb,integer,boolean)'), to_regprocedure('public.baixar_estoque_tecido_corte(uuid,integer)'), to_regprocedure('public.kanban_restaurar(uuid)'), to_regprocedure('public.kanban_previa_restauracao(uuid)'))), ''), true);
 END
 $guarda$;
 
@@ -249,7 +258,7 @@ $r_1$;
 DO $r_2$
 BEGIN
   IF to_regprocedure('kanban_restaurar(uuid)') IS NOT NULL
-     AND md5(pg_get_functiondef(to_regprocedure('kanban_restaurar(uuid)'))) = '5aa17dced10006638f335bcf73c27c02' THEN
+     AND md5(pg_get_functiondef(to_regprocedure('kanban_restaurar(uuid)'))) = 'facc1042c0df1312ada5a0ee659bfa35' THEN
     EXECUTE $sql$
 CREATE OR REPLACE FUNCTION public.kanban_restaurar(_lote_id uuid)
  RETURNS jsonb
@@ -362,6 +371,134 @@ $sql$;
 END
 $r_2$;
 
+-- so troca se esta no texto DEPOIS
+DO $r_3$
+BEGIN
+  IF to_regprocedure('kanban_previa_restauracao(uuid)') IS NOT NULL
+     AND md5(pg_get_functiondef(to_regprocedure('kanban_previa_restauracao(uuid)'))) = '66a33a3971b705e09b37307455aa62f6' THEN
+    EXECUTE $sql$
+CREATE OR REPLACE FUNCTION public.kanban_previa_restauracao(_lote_id uuid DEFAULT NULL::uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_tenant   uuid;
+  v_lote     uuid;
+  v_motivo   text;
+  v_criado   timestamptz;
+  v_restaur  timestamptz;
+  v_ligada   boolean;
+  v_lancados integer;
+  v_superados integer := 0;
+  v_out      jsonb;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Não autenticado.' USING ERRCODE = '42501';
+  END IF;
+  IF NOT public.tenant_module_enabled('criacao') THEN
+    RAISE EXCEPTION 'Módulo Criação não habilitado para esta loja.' USING ERRCODE = '42501';
+  END IF;
+  IF NOT (public.is_tenant_admin() OR public.is_super_admin()) THEN
+    RAISE EXCEPTION 'Apenas o administrador da loja pode restaurar as colunas do Kanban.' USING ERRCODE = '42501';
+  END IF;
+  v_tenant := public.get_user_tenant_id();
+  IF v_tenant IS NULL OR v_tenant = '00000000-0000-0000-0000-000000000000'::uuid THEN
+    RAISE EXCEPTION 'Loja inativa ou sem tenant — operação não permitida.' USING ERRCODE = '42501';
+  END IF;
+
+  v_lote := coalesce(_lote_id, (
+    SELECT s.lote_id FROM public.kanban_snapshot s
+     WHERE s.tenant_id = v_tenant AND s.motivo = 'ligar' AND s.restaurado_at IS NULL
+     ORDER BY s.criado_at DESC, s.lote_id DESC LIMIT 1));
+  v_ligada := public._kanban_ligado(v_tenant);
+  IF v_lote IS NULL THEN
+    RETURN jsonb_build_object('lote_id', NULL, 'chave_ligada', v_ligada, 'total', 0, 'voltam', 0,
+      'movidos_depois', 0, 'lotes_superados', 0, 'cards', '[]'::jsonb,
+      'avisos', jsonb_build_array('Não há colunas guardadas para restaurar.'));
+  END IF;
+
+  SELECT min(s.motivo), min(s.criado_at), max(s.restaurado_at) INTO v_motivo, v_criado, v_restaur
+    FROM public.kanban_snapshot s
+   WHERE s.lote_id = v_lote AND s.tenant_id = v_tenant;
+  IF v_criado IS NULL THEN
+    RAISE EXCEPTION 'nao_encontrado: lote_kanban' USING ERRCODE = 'P0002';
+  END IF;
+
+  -- Rodada 2 (F): lotes MAIS NOVOS (criado_at, lote_id) não restaurados da loja — restaurar este os
+  -- SUPERA (mesma regra de kanban_restaurar). Lote já restaurado: 0 (o restaurar recusa antes).
+  IF v_restaur IS NULL THEN
+    SELECT count(DISTINCT s.lote_id) INTO v_superados
+      FROM public.kanban_snapshot s
+     WHERE s.tenant_id = v_tenant
+       AND s.restaurado_at IS NULL
+       AND s.lote_id <> v_lote
+       AND (s.criado_at, s.lote_id) > (v_criado, v_lote);
+  END IF;
+
+  SELECT count(*) INTO v_lancados
+    FROM public.kanban_snapshot s
+    JOIN public.modelos m ON m.id = s.modelo_id AND m.tenant_id = v_tenant
+   WHERE s.lote_id = v_lote AND coalesce(m.lancado, false);
+
+  WITH s AS (
+    SELECT s.modelo_id, s.status_anterior, m.nome, coalesce(nullif(m.ref, ''), m.ref_auto) AS ref_exib,
+           m.status_desenvolvimento AS status_atual,
+           EXISTS (SELECT 1 FROM public.modelo_kanban_historico h
+                    WHERE h.modelo_id = s.modelo_id AND h.origem = 'manual' AND h.created_at > v_criado) AS manual_depois
+      FROM public.kanban_snapshot s
+      JOIN public.modelos m ON m.id = s.modelo_id AND m.tenant_id = v_tenant
+     WHERE s.lote_id = v_lote
+       AND NOT coalesce(m.lancado, false)
+  )
+  SELECT jsonb_build_object(
+    'lote_id', v_lote, 'motivo', v_motivo, 'criado_at', v_criado, 'restaurado_at', v_restaur,
+    'chave_ligada', v_ligada, 'lotes_superados', v_superados,
+    'total', (SELECT count(*) FROM s),
+    'voltam', (SELECT count(*) FROM s WHERE s.status_atual IS DISTINCT FROM s.status_anterior),
+    'movidos_depois', (SELECT count(*) FROM s WHERE s.manual_depois AND s.status_atual IS DISTINCT FROM s.status_anterior),
+    'cards', coalesce((
+      SELECT jsonb_agg(jsonb_build_object(
+               'modelo_id', s.modelo_id, 'nome', s.nome, 'ref', s.ref_exib,
+               'de', s.status_atual, 'para', s.status_anterior, 'movido_manual_depois', s.manual_depois)
+             ORDER BY s.nome, s.modelo_id)
+        FROM s WHERE s.status_atual IS DISTINCT FROM s.status_anterior), '[]'::jsonb),
+    'avisos', to_jsonb(array_remove(ARRAY[
+      'A REF revelada e o #Erro não voltam.',
+      CASE WHEN v_ligada THEN 'Desligue o Kanban automático antes de restaurar (senão o próximo salvamento refaz as colunas).' END,
+      CASE WHEN v_restaur IS NOT NULL THEN 'Este lote já foi restaurado.' END,
+      CASE WHEN v_superados > 0 THEN v_superados || ' ajuste(s) de configuração feitos depois de ligar serão desfeitos junto.' END,
+      CASE WHEN v_lancados > 0 THEN v_lancados || ' card(s) lançado(s) depois não voltam.' END
+    ], NULL)))
+  INTO v_out;
+  RETURN v_out;
+END;
+$function$
+$sql$;
+  END IF;
+END
+$r_3$;
+
+-- o helper e o unico objeto novo: apaga-o, mas SO depois de conferir que nenhuma funcao (alem dele mesmo) o cita - as 2 que o citavam (kanban_restaurar e kanban_previa_restauracao) acabaram de voltar ao texto de ANTES
+DO $r_4$
+DECLARE
+  v_cita text;
+BEGIN
+  IF to_regprocedure('public._kanban_restaurar_destinos(uuid,uuid)') IS NOT NULL THEN
+    SELECT string_agg(p.oid::regprocedure::text, ', ') INTO v_cita
+      FROM pg_proc p
+     WHERE p.pronamespace = 'public'::regnamespace
+       AND p.oid <> to_regprocedure('public._kanban_restaurar_destinos(uuid,uuid)')
+       AND p.prosrc ~ '\m_kanban_restaurar_destinos\s*\(';
+    IF v_cita IS NOT NULL THEN
+      RAISE EXCEPTION 'obrig9987_down: o helper _kanban_restaurar_destinos ainda e citado por % - desfaca-as antes', v_cita USING ERRCODE = 'P0001';
+    END IF;
+    DROP FUNCTION public._kanban_restaurar_destinos(uuid, uuid);
+  END IF;
+END
+$r_4$;
+
 DO $pos$
 DECLARE
   r record;
@@ -369,16 +506,20 @@ BEGIN
   FOR r IN SELECT x.sig, x.antes FROM (VALUES
       ('public.salvar_explosao(uuid,jsonb,jsonb,jsonb,integer,boolean)', '6f1fd43c1d407792a22af9fb28d84638'),
       ('public.baixar_estoque_tecido_corte(uuid,integer)', '069cc4b03649e97e20bd7024d75aff33'),
-      ('public.kanban_restaurar(uuid)', '9e4bcc887057838849a2eb72fc173df1')
+      ('public.kanban_restaurar(uuid)', '9e4bcc887057838849a2eb72fc173df1'),
+      ('public.kanban_previa_restauracao(uuid)', '9cae5150dfd33da8c46fab2548c4cc84')
     ) AS x(sig, antes) LOOP
     IF to_regprocedure(r.sig) IS NOT NULL AND md5(pg_get_functiondef(to_regprocedure(r.sig))) IS DISTINCT FROM r.antes THEN
       RAISE EXCEPTION 'obrig9987_down_pos: % nao ficou no texto de antes', r.sig USING ERRCODE = 'P0001';
     END IF;
   END LOOP;
   IF coalesce((SELECT string_agg(p.oid::regprocedure::text || '=' || coalesce(p.proacl::text, ''), '|' ORDER BY p.oid::regprocedure::text)
-        FROM pg_proc p WHERE p.oid IN (to_regprocedure('public.salvar_explosao(uuid,jsonb,jsonb,jsonb,integer,boolean)'), to_regprocedure('public.baixar_estoque_tecido_corte(uuid,integer)'), to_regprocedure('public.kanban_restaurar(uuid)'))), '')
+        FROM pg_proc p WHERE p.oid IN (to_regprocedure('public.salvar_explosao(uuid,jsonb,jsonb,jsonb,integer,boolean)'), to_regprocedure('public.baixar_estoque_tecido_corte(uuid,integer)'), to_regprocedure('public.kanban_restaurar(uuid)'), to_regprocedure('public.kanban_previa_restauracao(uuid)'))), '')
      IS DISTINCT FROM current_setting('app.obrig9987_down_acl', true) THEN
-    RAISE EXCEPTION 'obrig9987_down_pos: o ACL das 3 funcoes mudou' USING ERRCODE = 'P0001';
+    RAISE EXCEPTION 'obrig9987_down_pos: o ACL das 4 funcoes mudou' USING ERRCODE = 'P0001';
+  END IF;
+  IF to_regprocedure('public._kanban_restaurar_destinos(uuid,uuid)') IS NOT NULL THEN
+    RAISE EXCEPTION 'obrig9987_down_pos: o helper _kanban_restaurar_destinos nao foi apagado' USING ERRCODE = 'P0001';
   END IF;
 END
 $pos$;

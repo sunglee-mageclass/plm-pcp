@@ -1,5 +1,5 @@
 -- CAMPOS OBRIGATORIOS EM 2 NIVEIS (Deploy E, item a) - Task 6C (decisao do dono no painel m-pcp-reprovado, 25/dez, resposta "A"; e a C14 do dono, "ninguem passa por cima, nem o super admin"): (1) card em Reprovado NAO vai ao PCP; (2) restaurar o retrato do kanban respeita o teto
--- dos campos obrigatorios. Nao cria nada: so REDEFINE 3 funcoes (as 3 chamaveis pelo navegador; a 1a e a 2a ja existiam com a conferencia da 998000).
+-- dos campos obrigatorios, e a PREVIA da restauracao promete exatamente o que o restaurar faz. Cria UM helper interno (_kanban_restaurar_destinos) e REDEFINE 4 funcoes (as 3 chamaveis pelo navegador que a Task 6C ja mexia + a previa da restauracao).
 -- O QUE FAZ:
 --   1) salvar_explosao (mesma assinatura de 6 argumentos): no MESMO ponto e na MESMA condicao em que a 998000 confere os obrigatorios (o 1o envio ao PCP SEMPRE; o Reenviar so pelo botao, a marca app.obrig_botao_pcp, ligada so pela enviar_explosao_pcp), recusa o card em
 --      Reprovado - status_desenvolvimento OU status_planejamento = reprovado, pelo mesmo normalizador do Enviar a Explosao (lower + btrim; as duas colunas tem CHECK que garante o texto normalizado) - com P0001 'card_reprovado_pcp: <card>' (ASCII; a tela traduz em
@@ -7,19 +7,25 @@
 --      Reprovado) e ANTES de qualquer gravacao (nada dos 3 blocos, do livro da baixa nem do CAD fica gravado). A condicao de entrada e a da 998000: so confere com _enviar e o produto ainda nao enviado OU a marca ligada. enviar_explosao_pcp NAO muda (repassa para esta).
 --   2) baixar_estoque_tecido_corte (mesma assinatura): a mesma recusa no 1o envio (produto ainda nao enviado); produto ja enviado so refaz a baixa e passa (esta funcao nao e o botao Reenviar; nao ha marca aqui). Sem _rev_base ela ainda nao tinha trancado a linha do
 --      produto: tranca-a agora, so neste ramo, ANTES da linha do card (ver "TRAVAS").
---   3) kanban_restaurar (so o administrador; com o Kanban automatico DESLIGADO): com a regra dos obrigatorios ligada na loja, cada card volta ate a coluna do retrato mas NUNCA alem do limite dele - a mesma conta do arraste (a coluna mais adiantada a que o card pode ir, a partir
---      do status em que ele ESTA agora, com as condicoes do avaliador). Card cortado pelo limite NAO e erro: vai ate o limite (a coluna do limite, mesmo manual, como o arraste) e o resto do lote segue; destino no Reprovado, sem etapa, fora do fluxo ou antes do limite fica como esta.
---      Fecha a sequencia P-1 da revisao da 6B: card completo em e, o retrato guarda e, o card vai ao Reprovado e o NCM e esvaziado, o administrador desliga a chave e restaura: o card voltava a e com o NCM vazio (a gravacao do administrador nao passava pela trava).
---      Calculado UMA vez por loja e por fluxo (1 chamada do avaliador para o lote inteiro, 2 das colunas efetivas), nunca por card. Sem a regra ligada, o texto de antes decide e nada muda.
+--   3) _kanban_restaurar_destinos(_tenant, _lote) [NOVO, interno, STABLE]: UMA conta so, usada pelo restaurar E pela previa (nao podem divergir). Devolve, por card do retrato (sem os lancados), a coluna em que o restaurar o deixa: com a regra dos obrigatorios ligada na loja, cada card
+--      volta ate a coluna do retrato mas NUNCA alem do limite dele - a mesma conta do arraste (a coluna mais adiantada a que o card pode ir, a partir do status em que ele ESTA agora, com as condicoes do avaliador; mesmo predicado de comprado e mesmo fluxo do arraste). Card cortado
+--      pelo limite NAO e erro: vai ate o limite (a coluna do limite, mesmo manual, como o arraste) e o resto do lote segue; destino no Reprovado, sem etapa, fora do fluxo ou antes do limite fica como esta. Calculado UMA vez por loja e por fluxo (1 chamada do avaliador para o
+--      lote inteiro, 2 das colunas efetivas), nunca por card. Sem a regra ligada: o destino e a coluna do retrato e o avaliador nem e chamado. Tambem devolve, por card, `capado` (o retrato passava do limite) e `faltam` (as chaves dos campos vazios que seguram o card).
+--   4) kanban_restaurar (so o administrador; com o Kanban automatico DESLIGADO): grava o destino do helper (a mesma conta de antes, agora num lugar so). Fecha a sequencia P-1 da revisao da 6B: card completo em e, o retrato guarda e, o card vai ao Reprovado e o NCM e esvaziado, o
+--      administrador desliga a chave e restaura: o card voltava a e com o NCM vazio (a gravacao do administrador nao passava pela trava).
+--   5) kanban_previa_restauracao (a previa do dialogo "Desligar", I-1 da revisao da 6C): mostra o destino do MESMO helper (`para` = a coluna capada; `voltam` e `movidos_depois` contam pelo destino capado: card cujo destino capado e a coluna em que ja esta NAO conta e NAO aparece
+--      na lista) e acrescenta a cada card `capado` (boolean) e `faltam` (lista de chaves). Nada do formato de antes sai: a tela de hoje segue igual (mostrar o `faltam` fica para a Task 10B). A previa roda com a chave LIGADA e o restaurar com ela DESLIGADA: a conta nao depende da chave.
 -- TRAVAS (invariante 8; ordem unica: chave do card -> corte da loja -> linha do produto (cad) -> ... -> linha do card): a leitura do status do card e FEITA COM A LINHA TRANCADA (FOR NO KEY UPDATE), no fim da cadeia. Sem isso a chave do card nao basta: quem manda o card para Reprovado (arrastar,
 --   gravacao direta do Plan. Tecido e do Sheet do Desenvolvimento) nao pega a chave do card, so a linha. FOR NO KEY UPDATE e nao FOR SHARE porque o caminho do envio ESCREVE na linha do card (os gatilhos de cad.enviado_corte e a fila do kanban, no COMMIT): FOR SHARE viraria upgrade e dois envios que
 --   segurassem FOR SHARE ao mesmo tempo se travariam (40P01); e nao FOR UPDATE porque este barraria quem so cria linha filha do card (FOR KEY SHARE das chaves estrangeiras) sem ganho. Efeito: quem manda o card para Reprovado ao mesmo tempo ou espera este envio acabar (o card segue como "enviado
 --   e depois reprovado", estado que o sistema ja suporta) ou ja terminou e a leitura o ve (a recusa vale). A linha do produto e travada ANTES da linha do card nas duas portas (em baixar_estoque_tecido_corte so no ramo do 1o envio e so sem _rev_base, que e quando ela ainda nao estava trancada).
+--   O restaurar chama o helper DEPOIS de trancar as linhas dos cards do lote (a ordem de sempre: configuracao da loja -> retrato -> cards); a previa so le.
 -- FORA: produto Acabado/Importado com o Reprovado PROPRIO (produtos_acabados.status / produtos_importados.status) nao entra: quem manda e o card; o produto sem card nao tem CAD e nao alcanca estas portas.
--- JANELA DO DEPLOY: banco ANTES do site; site VELHO + banco novo = o card em Reprovado e recusado e a tela velha mostra o texto cru 'card_reprovado_pcp: ...' (so quem enviar card em Reprovado). Nenhuma trava de tabela (so CREATE OR REPLACE): qualquer horario.
--- DEPENDE DE: 998000 (salvar_explosao e baixar_estoque_tecido_corte no texto exato da 998000) e 998500 (o teto do arraste: kanban_mover cita _obrig_limite_puro; as funcoes da regua da 994000). A guarda aceita SO o texto de ANTES ou o de DEPOIS (reaplicar e no-op).
--- VOLTA: supabase/rollback/20261231998700_obrig_envio_reprovado_down.sql (devolve as 3 ao texto de ANTES; nao ha _down_drop, nada novo e criado). LIFO: esta sai ANTES do _down da 998000 (que recusa o texto novo), ANTES do _down_drop da 994000 (kanban_restaurar passa a citar os
---   helpers da regua) e ANTES do _down da 20261103147000_bk_p0002_ascii (que fixa o texto de kanban_restaurar).
+-- JANELA DO DEPLOY: banco ANTES do site; site VELHO + banco novo = o card em Reprovado e recusado e a tela velha mostra o texto cru 'card_reprovado_pcp: ...' (so quem enviar card em Reprovado). A previa nova devolve 2 chaves a mais por card: a tela velha as ignora. Nenhuma trava de tabela (so CREATE OR REPLACE e um CREATE FUNCTION): qualquer horario.
+-- DEPENDE DE: 998000 (salvar_explosao e baixar_estoque_tecido_corte no texto exato da 998000) e 998500 (o teto do arraste: kanban_mover cita o limite dos obrigatorios; as funcoes da regua da 994000). A guarda aceita SO o texto de ANTES ou o de DEPOIS (reaplicar e no-op).
+-- ACL do helper: so postgres e service_role (REVOKE de PUBLIC, anon e authenticated, como os outros helpers internos). Ele recebe a loja por PARAMETRO e nao valida quem chama: nunca pode ficar ao alcance do navegador (so as 2 DEFINER que o chamam, ja com a checagem de administrador e de loja).
+-- VOLTA: supabase/rollback/20261231998700_obrig_envio_reprovado_down.sql (devolve as 4 funcoes ao texto de ANTES e APAGA o helper: o unico objeto novo; nao ha _down_drop). LIFO: esta sai ANTES do _down da 998000 (que recusa o texto novo), ANTES do _down_drop da 994000 (o helper cita as funcoes da regua; so o
+--   _down apagando-o libera aquele _down_drop) e ANTES do _down da 20261103147000_bk_p0002_ascii (que fixa o texto de kanban_restaurar e de kanban_previa_restauracao).
 -- Aplicar fora de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>. NUNCA \i dentro de BEGIN...ROLLBACK (o COMMIT vaza).
 -- ============================== ACCEPTED-MD5 (guarda; pg_get_functiondef de cada funcao) ==============================
 --   public.salvar_explosao(uuid,jsonb,jsonb,jsonb,integer,boolean)
@@ -30,7 +36,12 @@
 --       DEPOIS c30f6bd022e767ae34b686b765a41b59
 --   public.kanban_restaurar(uuid)
 --       ANTES  9e4bcc887057838849a2eb72fc173df1 (texto de 20261103147000_bk_p0002_ascii.sql, igual ao vivo)
---       DEPOIS 5aa17dced10006638f335bcf73c27c02
+--       DEPOIS facc1042c0df1312ada5a0ee659bfa35
+--   public.kanban_previa_restauracao(uuid)
+--       ANTES  9cae5150dfd33da8c46fab2548c4cc84 (texto de 20261103147000_bk_p0002_ascii.sql, igual ao vivo)
+--       DEPOIS 66a33a3971b705e09b37307455aa62f6
+--   public._kanban_restaurar_destinos(uuid,uuid)   [NOVO: sem ANTES]
+--       DEPOIS 9cc9b6c99f79e3a91214314421362d19
 -- =============================================================================================================================
 SET client_encoding = 'UTF8';
 BEGIN;
@@ -57,24 +68,95 @@ BEGIN
   -- uma assinatura so por nome
   IF (SELECT count(*) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = 'salvar_explosao') <> 1
      OR (SELECT count(*) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = 'baixar_estoque_tecido_corte') <> 1
-     OR (SELECT count(*) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = 'kanban_restaurar') <> 1 THEN
-    RAISE EXCEPTION 'obrig9987_fn: as 3 funcoes nao existem exatamente com as assinaturas esperadas (ou ha sobrecarga estranha)' USING ERRCODE = 'P0001';
+     OR (SELECT count(*) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = 'kanban_restaurar') <> 1
+     OR (SELECT count(*) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = 'kanban_previa_restauracao') <> 1
+     OR (SELECT count(*) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = '_kanban_restaurar_destinos' AND p.oid IS DISTINCT FROM to_regprocedure('public._kanban_restaurar_destinos(uuid,uuid)')) <> 0 THEN
+    RAISE EXCEPTION 'obrig9987_fn: as 4 funcoes nao existem exatamente com as assinaturas esperadas (ou ha sobrecarga estranha, inclusive do helper)' USING ERRCODE = 'P0001';
   END IF;
   FOR r IN SELECT x.sig, x.antes, x.depois FROM (VALUES
       ('public.salvar_explosao(uuid,jsonb,jsonb,jsonb,integer,boolean)', '6f1fd43c1d407792a22af9fb28d84638', 'e88bbaacbe0f36571dcbb9ab826dfe97'),
       ('public.baixar_estoque_tecido_corte(uuid,integer)', '069cc4b03649e97e20bd7024d75aff33', 'c30f6bd022e767ae34b686b765a41b59'),
-      ('public.kanban_restaurar(uuid)', '9e4bcc887057838849a2eb72fc173df1', '5aa17dced10006638f335bcf73c27c02')
+      ('public.kanban_restaurar(uuid)', '9e4bcc887057838849a2eb72fc173df1', 'facc1042c0df1312ada5a0ee659bfa35'),
+      ('public.kanban_previa_restauracao(uuid)', '9cae5150dfd33da8c46fab2548c4cc84', '66a33a3971b705e09b37307455aa62f6')
     ) AS x(sig, antes, depois) LOOP
     v := md5(pg_get_functiondef(to_regprocedure(r.sig)));
     IF v IS DISTINCT FROM r.antes AND v IS DISTINCT FROM r.depois THEN
       RAISE EXCEPTION 'obrig9987_fn: % com texto inesperado (md5 %) - outra mudanca por cima; gere de novo a partir do texto vivo', r.sig, coalesce(v, 'ausente') USING ERRCODE = 'P0001';
     END IF;
   END LOOP;
+  -- o helper, se ja existe (reaplicar), so no texto DEPOIS
+  IF to_regprocedure('public._kanban_restaurar_destinos(uuid,uuid)') IS NOT NULL
+     AND md5(pg_get_functiondef(to_regprocedure('public._kanban_restaurar_destinos(uuid,uuid)'))) IS DISTINCT FROM '9cc9b6c99f79e3a91214314421362d19' THEN
+    RAISE EXCEPTION 'obrig9987_fn: public._kanban_restaurar_destinos(uuid,uuid) existe com texto inesperado - outra mudanca por cima; gere de novo a partir do texto vivo' USING ERRCODE = 'P0001';
+  END IF;
   -- o ACL de hoje, para conferir que nao mudou (CREATE OR REPLACE preserva)
   PERFORM set_config('app.obrig9987_acl', (SELECT string_agg(p.oid::regprocedure::text || '=' || coalesce(p.proacl::text, ''), '|' ORDER BY p.oid::regprocedure::text)
-                                            FROM pg_proc p WHERE p.oid IN (to_regprocedure('public.salvar_explosao(uuid,jsonb,jsonb,jsonb,integer,boolean)'), to_regprocedure('public.baixar_estoque_tecido_corte(uuid,integer)'), to_regprocedure('public.kanban_restaurar(uuid)'))), true);
+                                            FROM pg_proc p WHERE p.oid IN (to_regprocedure('public.salvar_explosao(uuid,jsonb,jsonb,jsonb,integer,boolean)'), to_regprocedure('public.baixar_estoque_tecido_corte(uuid,integer)'), to_regprocedure('public.kanban_restaurar(uuid)'), to_regprocedure('public.kanban_previa_restauracao(uuid)'))), true);
 END
 $guarda$;
+
+-- 998700 (I-1): a conta do restaurar, num lugar so. O restaurar a usa para GRAVAR e a previa para MOSTRAR: nao podem divergir. Interno (so as 2 DEFINER que o chamam; REVOKE abaixo). A loja chega por parametro e a funcao nao valida quem chama.
+CREATE OR REPLACE FUNCTION public._kanban_restaurar_destinos(_tenant uuid, _lote uuid)
+ RETURNS TABLE(modelo_id uuid, status_anterior text, status_atual text, destino text, capado boolean, faltam jsonb)
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_ob    boolean := public._obrig_ativo(_tenant);   -- a loja tem a regra dos campos obrigatorios ligada (o teto vale)
+  v_cfg   jsonb;
+  v_fl_p  text[];    -- fluxo do card proprio / do comprado
+  v_fl_c  text[];
+  v_col_p jsonb;     -- colunas exigidas de cada campo (efetivas) no fluxo proprio / no do comprado
+  v_col_c jsonb;
+  v_cond  jsonb;     -- condicoes do avaliador, UMA chamada para o lote inteiro
+BEGIN
+  -- com a regra ligada, cada card volta ate a coluna do retrato mas NUNCA alem do limite dele (a mesma conta de arrastar o card: a coluna mais adiantada a que ele pode ir, contada a partir do status em que ESTA agora).
+  -- Calculado UMA vez por loja e por fluxo, nao por card. Sem a regra ligada nada e calculado: o destino e a coluna do retrato.
+  IF v_ob THEN
+    v_cfg := coalesce(public._kanban_cfg(_tenant), '{}'::jsonb);
+    v_fl_p := public._kanban_fluxo(v_cfg, false);
+    v_fl_c := public._kanban_fluxo(v_cfg, true);
+    v_col_p := public._obrig_colunas_efetivas(_tenant, false, v_fl_p);
+    v_col_c := public._obrig_colunas_efetivas(_tenant, true, v_fl_c);
+    v_cond := coalesce(public._avaliar_condicoes_kanban_core(_tenant, ARRAY(
+                SELECT m.id FROM public.modelos m JOIN public.kanban_snapshot s ON s.modelo_id = m.id
+                 WHERE s.lote_id = _lote AND m.tenant_id = _tenant AND NOT coalesce(m.lancado, false) ORDER BY m.id)), '{}'::jsonb);
+  END IF;
+  -- destino de cada card = a coluna do retrato; com a regra ligada, destino alem do limite do card vira o proprio limite (destino no Reprovado, sem etapa, fora do fluxo ou antes do limite fica como esta).
+  -- MATERIALIZED: a conta do limite roda UMA vez por card (sem isso o planejador a repetiria a cada linha da junta)
+  RETURN QUERY
+  WITH base AS MATERIALIZED (
+    SELECT s.modelo_id AS id, s.status_anterior AS ant, m0.status_desenvolvimento::text AS st,
+           (coalesce(m0.origem, 'interno') IN ('revenda', 'importado')) AS cmp
+      FROM public.kanban_snapshot s
+      JOIN public.modelos m0 ON m0.id = s.modelo_id AND m0.tenant_id = _tenant
+     WHERE s.lote_id = _lote
+       AND NOT coalesce(m0.lancado, false)
+  ), lim AS MATERIALIZED (
+    SELECT b.id,
+           CASE WHEN b.cmp THEN v_fl_c ELSE v_fl_p END AS fl,
+           public._obrig_limite_puro(CASE WHEN b.cmp THEN v_fl_c ELSE v_fl_p END, CASE WHEN b.cmp THEN v_col_c ELSE v_col_p END, coalesce(v_cond -> b.id::text, '{}'::jsonb), b.st) AS l
+      FROM base b
+     WHERE v_ob
+  ), alvo AS MATERIALIZED (
+    SELECT b.id, b.ant, b.st,
+           (x.id IS NOT NULL AND NOT public._obrig_destino_ok(x.fl, x.l ->> 'limite', b.ant)) AS cap,
+           x.l ->> 'limite' AS limite,
+           x.l -> 'faltam' AS falt
+      FROM base b
+      LEFT JOIN lim x ON x.id = b.id
+  )
+  SELECT a.id, a.ant, a.st,
+         CASE WHEN a.cap THEN a.limite ELSE a.ant END,
+         a.cap,
+         CASE WHEN a.cap THEN coalesce(a.falt, '[]'::jsonb) ELSE '[]'::jsonb END
+    FROM alvo a;
+END;
+$function$
+;
+
+REVOKE EXECUTE ON FUNCTION public._kanban_restaurar_destinos(uuid, uuid) FROM PUBLIC, anon, authenticated;
 
 CREATE OR REPLACE FUNCTION public.salvar_explosao(_cad_id uuid, _variantes jsonb DEFAULT '[]'::jsonb, _aviamentos jsonb DEFAULT '[]'::jsonb, _etiquetas jsonb DEFAULT '[]'::jsonb, _rev_base integer DEFAULT NULL::integer, _enviar boolean DEFAULT false)
  RETURNS jsonb
@@ -303,13 +385,6 @@ DECLARE
   v_hist     integer := 0;
   v_n        integer := 0;
   v_superados integer := 0;
-  v_ob       boolean;   -- 998700: a loja tem a regra dos campos obrigatorios ligada (o teto vale)
-  v_cfg      jsonb;
-  v_fl_p     text[];    -- fluxo do card proprio / do comprado
-  v_fl_c     text[];
-  v_col_p    jsonb;     -- colunas exigidas de cada campo (efetivas) no fluxo proprio / no do comprado
-  v_col_c    jsonb;
-  v_cond     jsonb;     -- condicoes do avaliador, UMA chamada para o lote inteiro
 BEGIN
   IF auth.uid() IS NULL THEN
     RAISE EXCEPTION 'Não autenticado.' USING ERRCODE = '42501';
@@ -368,20 +443,8 @@ BEGIN
     ORDER BY m.id
       FOR NO KEY UPDATE OF m;
 
-  -- (998700) ninguem passa por cima do teto dos obrigatorios, nem o administrador: com a regra ligada na loja, cada card volta ate a coluna do retrato, mas NUNCA alem do limite dele (a mesma conta de
-  -- arrastar o card: a coluna mais adiantada a que ele pode ir, contada a partir do status em que ESTA agora). Card cortado pelo limite nao e erro: vai ate o limite e o resto do lote segue. Calculado AQUI
-  -- (depois da trava das linhas, antes de qualquer gravacao), UMA vez por loja e por fluxo, nao por card. Sem a regra ligada nada muda.
-  v_ob := public._obrig_ativo(v_tenant);
-  IF v_ob THEN
-    v_cfg := coalesce(public._kanban_cfg(v_tenant), '{}'::jsonb);
-    v_fl_p := public._kanban_fluxo(v_cfg, false);
-    v_fl_c := public._kanban_fluxo(v_cfg, true);
-    v_col_p := public._obrig_colunas_efetivas(v_tenant, false, v_fl_p);
-    v_col_c := public._obrig_colunas_efetivas(v_tenant, true, v_fl_c);
-    v_cond := coalesce(public._avaliar_condicoes_kanban_core(v_tenant, ARRAY(
-                SELECT m.id FROM public.modelos m JOIN public.kanban_snapshot s ON s.modelo_id = m.id
-                 WHERE s.lote_id = _lote_id AND m.tenant_id = v_tenant AND NOT coalesce(m.lancado, false) ORDER BY m.id)), '{}'::jsonb);
-  END IF;
+  -- (998700) ninguem passa por cima do teto dos obrigatorios, nem o administrador: o destino de cada card vem do helper (a coluna do retrato, nunca alem do limite do card; card cortado nao e erro, vai ate o limite e o resto do lote segue).
+  -- A conta e a MESMA da previa (um lugar so) e roda aqui dentro do UPDATE, depois da trava das linhas e antes de qualquer gravacao, UMA vez por loja. Sem a regra ligada nada muda.
 
   PERFORM set_config('app.kanban_sistema', 'restauracao', true);
   PERFORM set_config('app.kanban_lote', _lote_id::text, true);
@@ -397,31 +460,12 @@ BEGIN
      AND NOT coalesce(m.lancado, false);
   GET DIAGNOSTICS v_hist = ROW_COUNT;
 
-  -- 998700: o destino de cada card e a coluna do retrato; com a regra ligada, destino alem do limite do card vira o proprio limite (destino no Reprovado, sem etapa, fora do fluxo ou antes do limite fica como esta). MATERIALIZED: a conta do limite roda UMA vez por card (sem isso o planejador a repetiria a cada linha da junta)
-  WITH base AS MATERIALIZED (
-    SELECT s.modelo_id AS id, s.status_anterior AS ant, m0.status_desenvolvimento AS st,
-           (coalesce(m0.origem, 'interno') IN ('revenda', 'importado')) AS cmp
-      FROM public.kanban_snapshot s
-      JOIN public.modelos m0 ON m0.id = s.modelo_id AND m0.tenant_id = v_tenant
-     WHERE s.lote_id = _lote_id
-  ), lim AS MATERIALIZED (
-    SELECT b.id,
-           CASE WHEN b.cmp THEN v_fl_c ELSE v_fl_p END AS fl,
-           public._obrig_limite_puro(CASE WHEN b.cmp THEN v_fl_c ELSE v_fl_p END, CASE WHEN b.cmp THEN v_col_c ELSE v_col_p END, coalesce(v_cond -> b.id::text, '{}'::jsonb), b.st) AS l
-      FROM base b
-     WHERE v_ob
-  ), alvo AS MATERIALIZED (
-    SELECT b.id,
-           CASE WHEN x.id IS NOT NULL AND NOT public._obrig_destino_ok(x.fl, x.l ->> 'limite', b.ant) THEN x.l ->> 'limite' ELSE b.ant END AS dest
-      FROM base b
-      LEFT JOIN lim x ON x.id = b.id
-  )
   UPDATE public.modelos m
-     SET status_desenvolvimento = a.dest
-    FROM alvo a
-   WHERE a.id = m.id
+     SET status_desenvolvimento = d.destino
+    FROM public._kanban_restaurar_destinos(v_tenant, _lote_id) d
+   WHERE d.modelo_id = m.id
      AND m.tenant_id = v_tenant
-     AND m.status_desenvolvimento IS DISTINCT FROM a.dest
+     AND m.status_desenvolvimento IS DISTINCT FROM d.destino
      AND NOT coalesce(m.lancado, false);
   GET DIAGNOSTICS v_n = ROW_COUNT;
 
@@ -436,6 +480,108 @@ END;
 $function$
 ;
 
+
+CREATE OR REPLACE FUNCTION public.kanban_previa_restauracao(_lote_id uuid DEFAULT NULL::uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_tenant   uuid;
+  v_lote     uuid;
+  v_motivo   text;
+  v_criado   timestamptz;
+  v_restaur  timestamptz;
+  v_ligada   boolean;
+  v_lancados integer;
+  v_superados integer := 0;
+  v_out      jsonb;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Não autenticado.' USING ERRCODE = '42501';
+  END IF;
+  IF NOT public.tenant_module_enabled('criacao') THEN
+    RAISE EXCEPTION 'Módulo Criação não habilitado para esta loja.' USING ERRCODE = '42501';
+  END IF;
+  IF NOT (public.is_tenant_admin() OR public.is_super_admin()) THEN
+    RAISE EXCEPTION 'Apenas o administrador da loja pode restaurar as colunas do Kanban.' USING ERRCODE = '42501';
+  END IF;
+  v_tenant := public.get_user_tenant_id();
+  IF v_tenant IS NULL OR v_tenant = '00000000-0000-0000-0000-000000000000'::uuid THEN
+    RAISE EXCEPTION 'Loja inativa ou sem tenant — operação não permitida.' USING ERRCODE = '42501';
+  END IF;
+
+  v_lote := coalesce(_lote_id, (
+    SELECT s.lote_id FROM public.kanban_snapshot s
+     WHERE s.tenant_id = v_tenant AND s.motivo = 'ligar' AND s.restaurado_at IS NULL
+     ORDER BY s.criado_at DESC, s.lote_id DESC LIMIT 1));
+  v_ligada := public._kanban_ligado(v_tenant);
+  IF v_lote IS NULL THEN
+    RETURN jsonb_build_object('lote_id', NULL, 'chave_ligada', v_ligada, 'total', 0, 'voltam', 0,
+      'movidos_depois', 0, 'lotes_superados', 0, 'cards', '[]'::jsonb,
+      'avisos', jsonb_build_array('Não há colunas guardadas para restaurar.'));
+  END IF;
+
+  SELECT min(s.motivo), min(s.criado_at), max(s.restaurado_at) INTO v_motivo, v_criado, v_restaur
+    FROM public.kanban_snapshot s
+   WHERE s.lote_id = v_lote AND s.tenant_id = v_tenant;
+  IF v_criado IS NULL THEN
+    RAISE EXCEPTION 'nao_encontrado: lote_kanban' USING ERRCODE = 'P0002';
+  END IF;
+
+  -- Rodada 2 (F): lotes MAIS NOVOS (criado_at, lote_id) não restaurados da loja — restaurar este os
+  -- SUPERA (mesma regra de kanban_restaurar). Lote já restaurado: 0 (o restaurar recusa antes).
+  IF v_restaur IS NULL THEN
+    SELECT count(DISTINCT s.lote_id) INTO v_superados
+      FROM public.kanban_snapshot s
+     WHERE s.tenant_id = v_tenant
+       AND s.restaurado_at IS NULL
+       AND s.lote_id <> v_lote
+       AND (s.criado_at, s.lote_id) > (v_criado, v_lote);
+  END IF;
+
+  SELECT count(*) INTO v_lancados
+    FROM public.kanban_snapshot s
+    JOIN public.modelos m ON m.id = s.modelo_id AND m.tenant_id = v_tenant
+   WHERE s.lote_id = v_lote AND coalesce(m.lancado, false);
+
+  -- (998700) o destino de cada card vem do MESMO helper do restaurar (a coluna do retrato, nunca alem do limite dos obrigatorios): a previa promete exatamente o que o restaurar faz. `voltam` e `movidos_depois` contam pelo destino capado:
+  -- card cujo destino capado e a coluna em que ele ja esta nao se move, nao conta e nao aparece na lista. `capado` e `faltam` (chaves dos campos vazios que seguram o card) sao novos; o resto do formato e o de antes.
+  WITH s AS (
+    SELECT d.modelo_id, d.status_anterior, d.status_atual, d.destino, d.capado, d.faltam,
+           m.nome, coalesce(nullif(m.ref, ''), m.ref_auto) AS ref_exib,
+           EXISTS (SELECT 1 FROM public.modelo_kanban_historico h
+                    WHERE h.modelo_id = d.modelo_id AND h.origem = 'manual' AND h.created_at > v_criado) AS manual_depois
+      FROM public._kanban_restaurar_destinos(v_tenant, v_lote) d
+      JOIN public.modelos m ON m.id = d.modelo_id AND m.tenant_id = v_tenant
+  )
+  SELECT jsonb_build_object(
+    'lote_id', v_lote, 'motivo', v_motivo, 'criado_at', v_criado, 'restaurado_at', v_restaur,
+    'chave_ligada', v_ligada, 'lotes_superados', v_superados,
+    'total', (SELECT count(*) FROM s),
+    'voltam', (SELECT count(*) FROM s WHERE s.status_atual IS DISTINCT FROM s.destino),
+    'movidos_depois', (SELECT count(*) FROM s WHERE s.manual_depois AND s.status_atual IS DISTINCT FROM s.destino),
+    'cards', coalesce((
+      SELECT jsonb_agg(jsonb_build_object(
+               'modelo_id', s.modelo_id, 'nome', s.nome, 'ref', s.ref_exib,
+               'de', s.status_atual, 'para', s.destino, 'movido_manual_depois', s.manual_depois,
+               'capado', s.capado, 'faltam', s.faltam)
+             ORDER BY s.nome, s.modelo_id)
+        FROM s WHERE s.status_atual IS DISTINCT FROM s.destino), '[]'::jsonb),
+    'avisos', to_jsonb(array_remove(ARRAY[
+      'A REF revelada e o #Erro não voltam.',
+      CASE WHEN v_ligada THEN 'Desligue o Kanban automático antes de restaurar (senão o próximo salvamento refaz as colunas).' END,
+      CASE WHEN v_restaur IS NOT NULL THEN 'Este lote já foi restaurado.' END,
+      CASE WHEN v_superados > 0 THEN v_superados || ' ajuste(s) de configuração feitos depois de ligar serão desfeitos junto.' END,
+      CASE WHEN v_lancados > 0 THEN v_lancados || ' card(s) lançado(s) depois não voltam.' END
+    ], NULL)))
+  INTO v_out;
+  RETURN v_out;
+END;
+$function$
+;
+
 DO $pos$
 DECLARE
   r record;
@@ -443,22 +589,30 @@ BEGIN
   FOR r IN SELECT x.sig, x.depois FROM (VALUES
       ('public.salvar_explosao(uuid,jsonb,jsonb,jsonb,integer,boolean)', 'e88bbaacbe0f36571dcbb9ab826dfe97'),
       ('public.baixar_estoque_tecido_corte(uuid,integer)', 'c30f6bd022e767ae34b686b765a41b59'),
-      ('public.kanban_restaurar(uuid)', '5aa17dced10006638f335bcf73c27c02')
+      ('public.kanban_restaurar(uuid)', 'facc1042c0df1312ada5a0ee659bfa35'),
+      ('public.kanban_previa_restauracao(uuid)', '66a33a3971b705e09b37307455aa62f6'),
+      ('public._kanban_restaurar_destinos(uuid,uuid)', '9cc9b6c99f79e3a91214314421362d19')
     ) AS x(sig, depois) LOOP
     IF md5(pg_get_functiondef(to_regprocedure(r.sig))) IS DISTINCT FROM r.depois THEN
       RAISE EXCEPTION 'obrig9987_pos: % nao ficou no texto da migration', r.sig USING ERRCODE = 'P0001';
     END IF;
   END LOOP;
   IF (SELECT string_agg(p.oid::regprocedure::text || '=' || coalesce(p.proacl::text, ''), '|' ORDER BY p.oid::regprocedure::text)
-        FROM pg_proc p WHERE p.oid IN (to_regprocedure('public.salvar_explosao(uuid,jsonb,jsonb,jsonb,integer,boolean)'), to_regprocedure('public.baixar_estoque_tecido_corte(uuid,integer)'), to_regprocedure('public.kanban_restaurar(uuid)')))
+        FROM pg_proc p WHERE p.oid IN (to_regprocedure('public.salvar_explosao(uuid,jsonb,jsonb,jsonb,integer,boolean)'), to_regprocedure('public.baixar_estoque_tecido_corte(uuid,integer)'), to_regprocedure('public.kanban_restaurar(uuid)'), to_regprocedure('public.kanban_previa_restauracao(uuid)')))
      IS DISTINCT FROM current_setting('app.obrig9987_acl', true) THEN
-    RAISE EXCEPTION 'obrig9987_pos: o ACL das 3 funcoes mudou' USING ERRCODE = 'P0001';
+    RAISE EXCEPTION 'obrig9987_pos: o ACL das 4 funcoes mudou' USING ERRCODE = 'P0001';
   END IF;
-  -- as 3 seguem DEFINER com search_path=public e chamaveis pelo navegador (authenticated) e nunca por anon
-  IF EXISTS (SELECT 1 FROM unnest(ARRAY['public.salvar_explosao(uuid,jsonb,jsonb,jsonb,integer,boolean)', 'public.baixar_estoque_tecido_corte(uuid,integer)', 'public.kanban_restaurar(uuid)']) AS s(sig)
+  -- as 4 seguem DEFINER com search_path=public e chamaveis pelo navegador (authenticated) e nunca por anon
+  IF EXISTS (SELECT 1 FROM unnest(ARRAY['public.salvar_explosao(uuid,jsonb,jsonb,jsonb,integer,boolean)', 'public.baixar_estoque_tecido_corte(uuid,integer)', 'public.kanban_restaurar(uuid)', 'public.kanban_previa_restauracao(uuid)']) AS s(sig)
               WHERE NOT (SELECT p.prosecdef FROM pg_proc p WHERE p.oid = to_regprocedure(s.sig))
                  OR has_function_privilege('anon', s.sig, 'EXECUTE') OR NOT has_function_privilege('authenticated', s.sig, 'EXECUTE')) THEN
-    RAISE EXCEPTION 'obrig9987_pos: as 3 funcoes tem de seguir SECURITY DEFINER, sem EXECUTE para anon e com para authenticated' USING ERRCODE = 'P0001';
+    RAISE EXCEPTION 'obrig9987_pos: as 4 funcoes tem de seguir SECURITY DEFINER, sem EXECUTE para anon e com para authenticated' USING ERRCODE = 'P0001';
+  END IF;
+  -- o helper: DEFINER com search_path=public e SEM EXECUTE para PUBLIC, anon e authenticated (so postgres e service_role)
+  IF NOT (SELECT p.prosecdef AND p.proconfig @> ARRAY['search_path=public'] FROM pg_proc p WHERE p.oid = to_regprocedure('public._kanban_restaurar_destinos(uuid,uuid)'))
+     OR has_function_privilege('anon', 'public._kanban_restaurar_destinos(uuid,uuid)', 'EXECUTE') OR has_function_privilege('authenticated', 'public._kanban_restaurar_destinos(uuid,uuid)', 'EXECUTE')
+     OR EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a WHERE p.oid = to_regprocedure('public._kanban_restaurar_destinos(uuid,uuid)') AND a.grantee = 0) THEN
+    RAISE EXCEPTION 'obrig9987_pos: o helper _kanban_restaurar_destinos tem de ser DEFINER com search_path=public e sem EXECUTE para PUBLIC, anon e authenticated' USING ERRCODE = 'P0001';
   END IF;
 END
 $pos$;

@@ -16,6 +16,7 @@ import { hasDb, withTx, um, semJwt, ehBancoLocal } from "./db";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
 import { conecta, destinoDaCorrida, dispara, entra, esperaBloqueio, pidDe } from "./lacrado-corrida-helpers";
 import { OBRIG_998700_MD5 as M } from "./obrig-envio-dados";
+import { md5BkSucessor } from "./bk-helpers";
 import { FLUXO, T, U_SUPER, criarCard, entraComo, fechaPosicao, prepararLoja, rpc, type OpcoesLoja } from "./obrig-helpers";
 import {
   U_COMUM as U_EXPL, G_TEC, P_ESTAVEL, chama, comoQuem, enviadoDeVerdade, estado, falha, montaProduto, ok, payloadDe, preparo, rev, salva, usuarios as usuariosBxe, type PayloadDb, type Prod, type Res,
@@ -56,8 +57,17 @@ async function aplica(c: Client, rel: string): Promise<void> {
 }
 const md5Vivo = async (c: Client, sig: string): Promise<string | null> => (await c.query("SELECT md5(pg_get_functiondef(to_regprocedure($1))) AS m", [sig])).rows[0]?.m ?? null;
 const defVivo = async (c: Client, sig: string): Promise<string> => (await um<{ d: string }>(c, "SELECT pg_get_functiondef(to_regprocedure($1)) AS d", [sig])).d;
-/** A 998700 está viva NESTA txn? (as 3 funções no DEPOIS) */
-const viva = async (c: Client): Promise<boolean> => (await md5Vivo(c, M.salvar.sig)) === M.salvar.depois && (await md5Vivo(c, M.baixar.sig)) === M.baixar.depois && (await md5Vivo(c, M.restaurar.sig)) === M.restaurar.depois;
+/** As 4 funções que a 998700 redefine. */
+const QUATRO = [M.salvar, M.baixar, M.restaurar, M.previa] as const;
+/** As 4 + o helper novo (sem ANTES), para a mesma conta de md5 e ACL. */
+const SIGS = [...QUATRO.map((f) => f.sig), M.helper.sig] as const;
+const aclEmd5 = async (c: Client): Promise<Array<{ s: string; m: string; a: string | null }>> =>
+  (await c.query("SELECT p.oid::regprocedure::text AS s, md5(pg_get_functiondef(p.oid)) AS m, p.proacl::text AS a FROM pg_proc p WHERE p.oid = ANY (ARRAY(SELECT to_regprocedure(x) FROM unnest($1::text[]) x WHERE to_regprocedure(x) IS NOT NULL)) ORDER BY 1", [SIGS])).rows;
+/** A 998700 está viva NESTA txn? (as 4 funções no DEPOIS) */
+const viva = async (c: Client): Promise<boolean> => {
+  for (const f of QUATRO) if ((await md5Vivo(c, f.sig)) !== f.depois) return false;
+  return true;
+};
 /** Garante o estado do teste NESTA txn: com `T6C_RED=1` o texto de ANTES; sem ele, a 998700 viva. A 998000, a 998500 e a 998600 TÊM de estar vivas na cópia local. */
 async function garante(c: Client): Promise<void> {
   const on = await viva(c);
@@ -336,6 +346,16 @@ async function restaurar(c: Client, lote: string): Promise<Res> {
   await entraComo(c, U_SUPER);
   return chama(c, "SELECT public.kanban_restaurar($1::uuid) AS r", [lote], null);
 }
+/** A prévia da restauração (o que o diálogo "Desligar" mostra ao administrador ANTES do gesto sem volta), chamada pelo administrador da Loja Teste. */
+async function previa(c: Client, lote: string): Promise<any> {
+  await entraComo(c, U_SUPER);
+  return (await um<{ p: any }>(c, "SELECT public.kanban_previa_restauracao($1::uuid) AS p", [lote])).p;
+}
+/** Coluna (status_desenvolvimento) de cada card, por id. */
+async function statusDe(c: Client, ids: string[]): Promise<Record<string, string | null>> {
+  const r = await c.query("SELECT id, status_desenvolvimento AS s FROM public.modelos WHERE id = ANY($1::uuid[])", [ids]);
+  return Object.fromEntries(r.rows.map((x) => [x.id as string, x.s as string | null]));
+}
 async function cenaRestaurar(c: Client, loja: OpcoesLoja): Promise<void> {
   await prepararLoja(c, loja);
   await semJwt(c, async () => {
@@ -452,6 +472,101 @@ describe.skipIf(!RODA)("obrig-envio-reprovado — kanban_restaurar capa cada car
     });
   });
 
+  // ───── a PRÉVIA da restauração (I-1 da revisão da 6C): o que ela promete é EXATAMENTE o que o restaurar faz ─────
+  it("previa_igual_ao_restaurar (a sequência P-1 da revisão da 6B + o fixado em d + o comprado + o sem etapa): a prévia, chamada com a chave LIGADA, promete para cada card a coluna em que o restaurar o deixa DEPOIS (com a chave desligada); quem não está na lista não se move; voltam = restaurados; `capado` e `faltam` descrevem o corte", async () => {
+    await tx(async (c) => {
+      const loja: OpcoesLoja = { ...LOJA, colunasComprado: { ncm_preenchido: sb } };
+      await cenaRestaurar(c, { ...loja, kanbanAuto: true }); // a cena NASCE com a chave LIGADA (ligar a chave com cards criados os re-derivaria): é como o diálogo "Desligar" encontra a loja
+      const x = await cardK(c, se, NCM1); // P-1: completo em e, o retrato guarda e; depois vai ao Reprovado e o NCM é esvaziado
+      const y = await cardK(c, se, NCM1); // companheiro do lote: segue completo (sai de a e volta a e)
+      const z = await cardK(c, se, NCM1); // fixado em d com o NCM vazio: o limite (d) é a coluna em que ele já está
+      const w = await cardK(c, se, NCM1); // controle: NCM preenchido, hoje em Reprovado
+      const n = await cardK(c, se, NCM1); // sem etapa e NCM vazio
+      const k = await criarCard(c, { autor: null, status: se, origem: "revenda", campos: { ncm: NCM1 } }); // comprado: o NCM é exigido em b (não em c)
+      await entraComo(c, null);
+      const todos = [x, y, z, w, n, k];
+      const lote = await retrato(c, todos.map((id) => ({ id, ant: se })));
+      await semJwt(c, async () => {
+        await c.query("SELECT set_config('app.kanban_sistema', 'teste', true)");
+        await c.query("UPDATE public.modelos SET status_desenvolvimento = 'reprovado', ncm = NULL WHERE id = $1", [x]);
+        await c.query("UPDATE public.modelos SET status_desenvolvimento = $2 WHERE id = $1", [y, sa]);
+        await c.query("UPDATE public.modelos SET status_desenvolvimento = $2, ncm = NULL WHERE id = $1", [z, sd]);
+        await c.query("UPDATE public.modelos SET status_desenvolvimento = 'reprovado' WHERE id = $1", [w]);
+        await c.query("UPDATE public.modelos SET status_desenvolvimento = NULL, ncm = NULL WHERE id = $1", [n]);
+        await c.query("UPDATE public.modelos SET status_desenvolvimento = $2, ncm = NULL WHERE id = $1", [k, sa]);
+        await c.query("SELECT set_config('app.kanban_sistema', '', true)");
+      });
+      const antes = await statusDe(c, todos);
+      // o diálogo "Desligar": a prévia roda com a chave LIGADA; o restaurar só depois que o administrador a DESLIGA
+      const p = await previa(c, lote);
+      expect(p.chave_ligada, "a prévia foi chamada com a chave ligada").toBe(true);
+      await cenaRestaurar(c, { ...loja, kanbanAuto: false });
+      expect(await statusDe(c, todos), "desligar a chave na preparação não move card").toEqual(antes);
+      const rr = ok(await restaurar(c, lote))[0].r;
+      const depois = await statusDe(c, todos);
+
+      const lista = new Map<string, any>((p.cards as any[]).map((cd) => [cd.modelo_id as string, cd]));
+      for (const id of todos) expect(depois[id], `card ${id}: o restaurar deixa o card onde a prévia prometeu`).toBe(lista.has(id) ? lista.get(id).para : antes[id]);
+      expect(depois[x], "P-1: capado em c, não e").toBe(sc);
+      expect(depois[y]).toBe(se);
+      expect(depois[z], "fixado em d: o limite d é a coluna atual, não se move").toBe(sd);
+      expect(depois[w]).toBe(se);
+      expect(depois[n], "sem etapa: vai ao limite").toBe(sc);
+      expect(depois[k], "comprado: o limite dele é b").toBe(sb);
+      expect(lista.has(z), "o card que não se move NÃO aparece na lista").toBe(false);
+      expect(p.total, "total = os 6 do lote").toBe(6);
+      expect(p.voltam, "voltam conta pelo destino capado: o fixado em d fica de fora").toBe(5);
+      expect((p.cards as any[]).length).toBe(p.voltam);
+      expect(rr.restaurados, "voltam == restaurados").toBe(p.voltam);
+      // o corte: capado + as chaves que faltam
+      expect(lista.get(x)).toMatchObject({ de: "reprovado", para: sc, capado: true, faltam: ["ncm_preenchido"] });
+      expect(lista.get(n)).toMatchObject({ de: null, para: sc, capado: true, faltam: ["ncm_preenchido"] });
+      expect(lista.get(k)).toMatchObject({ de: sa, para: sb, capado: true, faltam: ["ncm_preenchido"] });
+      expect(lista.get(y)).toMatchObject({ de: sa, para: se, capado: false, faltam: [] });
+      expect(lista.get(w)).toMatchObject({ de: "reprovado", para: se, capado: false, faltam: [] });
+    });
+  });
+
+  it("previa_fixado_em_d_nao_conta_em_voltam: card em d, NCM vazio (limite d = a coluna atual), retrato e: o restaurar não o move, então a prévia não o lista nem o conta em voltam/movidos_depois", async () => {
+    await tx(async (c) => {
+      await cenaRestaurar(c, { ...LOJA, kanbanAuto: true });
+      const z = await cardK(c, sd, null);
+      const lote = await retrato(c, [{ id: z, ant: se }]);
+      const p = await previa(c, lote);
+      expect({ total: p.total, voltam: p.voltam, movidos_depois: p.movidos_depois, cards: p.cards }).toEqual({ total: 1, voltam: 0, movidos_depois: 0, cards: [] });
+      await cenaRestaurar(c, { ...LOJA, kanbanAuto: false });
+      const rr = ok(await restaurar(c, lote))[0].r;
+      expect(rr.restaurados).toBe(0);
+      expect(await statusCard(c, z)).toBe(sd);
+    });
+  });
+
+  it("previa_sem_obrigatorio_vazio_igual_a_de_antes (controle): sem obrigatório vazio — loja com a regra e NCM preenchido, ou loja SEM a regra e NCM vazio — a prévia promete a coluna do retrato (para = retrato, capado false, faltam []), como antes, e o restaurar cumpre; o formato antigo dos cards segue (as 6 chaves de antes)", async () => {
+    await tx(async (c) => {
+      for (const [rotulo, loja, ncm] of [["regra ligada e NCM preenchido", LOJA, NCM1], ["loja sem a regra e NCM vazio", LOJA_SEM_CAMPO, null]] as const) {
+        await cenaRestaurar(c, { ...loja, kanbanAuto: true });
+        const a = await cardK(c, sa, ncm);
+        const b = await cardK(c, "reprovado", ncm);
+        const d = await cardK(c, sc, ncm);
+        const e = await cardK(c, se, ncm); // já na coluna do retrato: não entra na lista
+        const lote = await retrato(c, [{ id: a, ant: se }, { id: b, ant: se }, { id: d, ant: sd }, { id: e, ant: se }]);
+        const p = await previa(c, lote);
+        await cenaRestaurar(c, { ...loja, kanbanAuto: false });
+        const lista = new Map<string, any>((p.cards as any[]).map((cd) => [cd.modelo_id as string, cd]));
+        expect({ rotulo, para: [a, b, d].map((id) => lista.get(id)?.para) }, rotulo).toEqual({ rotulo, para: [se, se, sd] });
+        for (const cd of p.cards as any[]) {
+          expect(Object.keys(cd), `${rotulo}: o formato antigo continua`).toEqual(expect.arrayContaining(["modelo_id", "nome", "ref", "de", "para", "movido_manual_depois"]));
+          expect(cd.capado, rotulo).toBe(false);
+          expect(cd.faltam, rotulo).toEqual([]);
+        }
+        expect({ rotulo, total: p.total, voltam: p.voltam }, rotulo).toEqual({ rotulo, total: 4, voltam: 3 });
+        const rr = ok(await restaurar(c, lote))[0].r;
+        expect(rr.restaurados, rotulo).toBe(3);
+        expect(await statusDe(c, [a, b, d, e]), rotulo).toEqual({ [a]: se, [b]: se, [d]: sd, [e]: se });
+      }
+    });
+  });
+
   it("tempo_restaurar_lote_da_loja_inteira: 400 cards no mesmo lote, regra ligada, metade capada: o restaurar roda numa conta por loja (não por card) — menos de 3 s", async () => {
     await tx(async (c) => {
       await cenaRestaurar(c, { ...LOJA, kanbanAuto: false });
@@ -466,6 +581,12 @@ describe.skipIf(!RODA)("obrig-envio-reprovado — kanban_restaurar capa cada car
         return r.rows.map((x) => x.id as string);
       });
       const lote = await retrato(c, ids.map((id) => ({ id, ant: se })));
+      const tp = Date.now();
+      const pv = await previa(c, lote); // a prévia faz a MESMA conta, também uma vez por loja (o diálogo a pede antes do gesto)
+      const msPrevia = Date.now() - tp;
+      console.info(`[6C] kanban_previa_restauracao de 400 cards (200 capados): ${msPrevia} ms`);
+      expect(msPrevia, `kanban_previa_restauracao de 400 cards levou ${msPrevia} ms`).toBeLessThan(3000);
+      expect({ total: pv.total, voltam: pv.voltam, capados: (pv.cards as any[]).filter((cd) => cd.capado).length }).toEqual({ total: 400, voltam: 400, capados: 200 });
       const t0 = Date.now();
       const r = await restaurar(c, lote);
       const ms = Date.now() - t0;
@@ -484,44 +605,74 @@ describe.skipIf(!RODA)("obrig-envio-reprovado — migration, _down e a ordem de 
   it("registro: os md5 de obrig-envio-dados.ts batem com o cabeçalho ACCEPTED-MD5 da migration e do _down e com o texto vivo (DEPOIS)", async () => {
     const mig = ler(MIG);
     const down = ler(DOWN);
-    for (const f of [M.salvar, M.baixar, M.restaurar]) {
+    for (const f of QUATRO) {
       expect(mig, `${f.sig} no cabeçalho da ida`).toContain(f.antes);
       expect(mig).toContain(f.depois);
       expect(down).toContain(f.antes);
       expect(down).toContain(f.depois);
     }
+    expect(mig, "o helper (novo) no cabeçalho da ida").toContain(M.helper.depois);
+    expect(down, "o helper (novo) no cabeçalho do _down").toContain(M.helper.depois);
     await tx(async (c) => {
-      for (const f of [M.salvar, M.baixar, M.restaurar]) expect(await md5Vivo(c, f.sig), f.sig).toBe(RED ? f.antes : f.depois);
+      for (const f of QUATRO) expect(await md5Vivo(c, f.sig), f.sig).toBe(RED ? f.antes : f.depois);
+      expect(await md5Vivo(c, M.helper.sig), M.helper.sig).toBe(RED ? null : M.helper.depois);
     });
+  });
+
+  it("cadeia_bk: a prévia e o restaurar (pinos da B3, 20261103147000) ganham um 2º elo: o DEPOIS da 998700 sucede o DEPOIS da B3 na cadeia dos testes antigos (md5BkSucessor)", () => {
+    for (const f of [M.restaurar, M.previa]) expect(md5BkSucessor(f.sig, f.antes), f.sig).toEqual([f.antes, f.depois]);
   });
 
   it("migration_idempotente: reaplicar a ida (já viva) não muda nada (md5 e ACL iguais)", async () => {
     await withTx(async (c) => {
       await aplica(c, MIG); // (na rodada vermelha a ida ainda não vive: aplica-se primeiro, e a 2ª aplicação é a que se mede)
-      const antes = (await c.query("SELECT p.oid::regprocedure::text AS s, md5(pg_get_functiondef(p.oid)) AS m, p.proacl::text AS a FROM pg_proc p WHERE p.oid IN (to_regprocedure($1), to_regprocedure($2), to_regprocedure($3)) ORDER BY 1", [M.salvar.sig, M.baixar.sig, M.restaurar.sig])).rows;
+      const antes = await aclEmd5(c);
       await aplica(c, MIG);
-      const depois = (await c.query("SELECT p.oid::regprocedure::text AS s, md5(pg_get_functiondef(p.oid)) AS m, p.proacl::text AS a FROM pg_proc p WHERE p.oid IN (to_regprocedure($1), to_regprocedure($2), to_regprocedure($3)) ORDER BY 1", [M.salvar.sig, M.baixar.sig, M.restaurar.sig])).rows;
+      const depois = await aclEmd5(c);
       expect(depois).toEqual(antes);
-      expect(depois.map((r) => r.m).sort()).toEqual([M.salvar.depois, M.baixar.depois, M.restaurar.depois].sort());
+      expect(depois.map((r) => r.m).sort()).toEqual([M.salvar.depois, M.baixar.depois, M.restaurar.depois, M.previa.depois, M.helper.depois].sort());
     });
   });
 
-  it("down: devolve as 3 funções EXATAMENTE ao texto de ANTES (md5), com o ACL de antes, é idempotente (2x = no-op); a ida de novo volta ao DEPOIS", async () => {
+  it("down: devolve as 4 funções EXATAMENTE ao texto de ANTES (md5), com o ACL de antes, APAGA o helper, é idempotente (2x = no-op); a ida de novo volta ao DEPOIS (e recria o helper)", async () => {
     await withTx(async (c) => {
       await aplica(c, MIG);
-      const acl = (await c.query("SELECT p.oid::regprocedure::text AS s, p.proacl::text AS a FROM pg_proc p WHERE p.oid IN (to_regprocedure($1), to_regprocedure($2), to_regprocedure($3)) ORDER BY 1", [M.salvar.sig, M.baixar.sig, M.restaurar.sig])).rows;
+      const acl = (await aclEmd5(c)).filter((r) => r.s !== "_kanban_restaurar_destinos(uuid,uuid)").map((r) => ({ s: r.s, a: r.a }));
       await aplica(c, DOWN);
-      for (const f of [M.salvar, M.baixar, M.restaurar]) expect(await md5Vivo(c, f.sig), `${f.sig} no ANTES`).toBe(f.antes);
+      for (const f of QUATRO) expect(await md5Vivo(c, f.sig), `${f.sig} no ANTES`).toBe(f.antes);
+      expect(await md5Vivo(c, M.helper.sig), "o helper foi apagado").toBeNull();
       await aplica(c, DOWN);
-      for (const f of [M.salvar, M.baixar, M.restaurar]) expect(await md5Vivo(c, f.sig)).toBe(f.antes);
-      const acl2 = (await c.query("SELECT p.oid::regprocedure::text AS s, p.proacl::text AS a FROM pg_proc p WHERE p.oid IN (to_regprocedure($1), to_regprocedure($2), to_regprocedure($3)) ORDER BY 1", [M.salvar.sig, M.baixar.sig, M.restaurar.sig])).rows;
+      for (const f of QUATRO) expect(await md5Vivo(c, f.sig)).toBe(f.antes);
+      expect(await md5Vivo(c, M.helper.sig)).toBeNull();
+      const acl2 = (await aclEmd5(c)).map((r) => ({ s: r.s, a: r.a }));
       expect(acl2).toEqual(acl);
       await aplica(c, MIG);
-      for (const f of [M.salvar, M.baixar, M.restaurar]) expect(await md5Vivo(c, f.sig)).toBe(f.depois);
+      for (const f of QUATRO) expect(await md5Vivo(c, f.sig)).toBe(f.depois);
+      expect(await md5Vivo(c, M.helper.sig)).toBe(M.helper.depois);
     });
   });
 
-  it("guarda: texto inesperado numa das 3 recusa a ida e a volta (P0001, nada muda)", async () => {
+  it("down_recusa_se_outra_funcao_cita_o_helper: uma frente por cima que citasse o helper faz a volta recusar (P0001) e nada muda (o helper não é apagado debaixo dela)", async () => {
+    await tx(async (c) => {
+      await c.query("SAVEPOINT g");
+      await c.query("CREATE FUNCTION public._itest_cita_helper() RETURNS void LANGUAGE plpgsql AS $f$ BEGIN PERFORM 1 FROM public._kanban_restaurar_destinos(NULL, NULL); END $f$");
+      let msg = "";
+      await c.query("SAVEPOINT g2");
+      try {
+        await aplicarArquivo(c, DOWN);
+      } catch (e: any) {
+        msg = String(e?.message ?? e);
+        await c.query("ROLLBACK TO SAVEPOINT g2");
+      }
+      await zeraTravas(c);
+      expect(msg).toMatch(/obrig9987_down: o helper _kanban_restaurar_destinos ainda e citado por .*_itest_cita_helper/);
+      for (const f of QUATRO) expect(await md5Vivo(c, f.sig), `${f.sig} segue no DEPOIS`).toBe(f.depois);
+      expect(await md5Vivo(c, M.helper.sig), "o helper segue vivo").toBe(M.helper.depois);
+      await c.query("ROLLBACK TO SAVEPOINT g");
+    });
+  });
+
+  it("guarda: texto inesperado numa das 4 recusa a ida e a volta (P0001, nada muda)", async () => {
     await withTx(async (c) => {
       await garante(c);
       // estranha a salvar_explosao: acrescenta um comentário (o md5 deixa de ser o ANTES e o DEPOIS)
@@ -541,6 +692,43 @@ describe.skipIf(!RODA)("obrig-envio-reprovado — migration, _down e a ordem de 
         await zeraTravas(c);
       }
       await c.query("ROLLBACK TO SAVEPOINT g");
+    });
+  });
+
+  it("guarda_do_helper: o helper com texto estranho (outra mudança por cima) faz a ida e a volta recusarem (P0001, nada muda)", async () => {
+    await withTx(async (c) => {
+      await garante(c);
+      const def = await defVivo(c, M.helper.sig);
+      await c.query("SAVEPOINT g");
+      await c.query(def.replace("BEGIN", "BEGIN\n  -- ITEST texto estranho"));
+      for (const arq of [MIG, DOWN]) {
+        await c.query("SAVEPOINT g2");
+        let msg = "";
+        try {
+          await aplicarArquivo(c, arq);
+        } catch (e: any) {
+          msg = String(e?.message ?? e);
+          await c.query("ROLLBACK TO SAVEPOINT g2");
+        }
+        expect(msg, arq).toMatch(/obrig9987_(fn|down): public\._kanban_restaurar_destinos\(uuid,uuid\)/);
+        await zeraTravas(c);
+      }
+      await c.query("ROLLBACK TO SAVEPOINT g");
+    });
+  });
+
+  it("uma_conta_so: o restaurar e a prévia chamam o MESMO helper e nenhum dos dois repete a conta do limite (não podem divergir de novo); o helper tem a conta e só ele chama o avaliador", async () => {
+    await tx(async (c) => {
+      const rest = await defVivo(c, M.restaurar.sig);
+      const prev = await defVivo(c, M.previa.sig);
+      const help = await defVivo(c, M.helper.sig);
+      for (const [nome, t] of [["kanban_restaurar", rest], ["kanban_previa_restauracao", prev]] as const) {
+        expect(t, `${nome} chama o helper`).toMatch(/public\._kanban_restaurar_destinos\(v_tenant, /);
+        expect(t, `${nome} não refaz a conta do limite`).not.toMatch(/_obrig_limite_puro\(|_obrig_destino_ok\(|_avaliar_condicoes_kanban_core\(|_obrig_colunas_efetivas\(/);
+      }
+      expect(help).toMatch(/_obrig_limite_puro\(/);
+      expect(help).toMatch(/_obrig_destino_ok\(/);
+      expect(help).toMatch(/_avaliar_condicoes_kanban_core\(/);
     });
   });
 
@@ -587,9 +775,9 @@ describe.skipIf(!RODA)("obrig-envio-reprovado — migration, _down e a ordem de 
     });
   });
 
-  it("grants: as 3 funções seguem SECURITY DEFINER, sem EXECUTE para anon/PUBLIC e com para authenticated; enviar_explosao_pcp NÃO mudou (INVOKER)", async () => {
+  it("grants: as 4 funções seguem SECURITY DEFINER, sem EXECUTE para anon/PUBLIC e com para authenticated; o helper novo é só de postgres e service_role; enviar_explosao_pcp NÃO mudou (INVOKER)", async () => {
     await tx(async (c) => {
-      for (const sig of [M.salvar.sig, M.baixar.sig, M.restaurar.sig]) {
+      for (const sig of QUATRO.map((f) => f.sig)) {
         const r = await um<{ sd: boolean; anon: boolean; auth: boolean; pub: boolean }>(
           c,
           "SELECT p.prosecdef AS sd, has_function_privilege('anon', p.oid, 'EXECUTE') AS anon, has_function_privilege('authenticated', p.oid, 'EXECUTE') AS auth, (SELECT bool_or(a.grantee = 0) FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a) AS pub FROM pg_proc p WHERE p.oid = to_regprocedure($1)",
@@ -598,6 +786,19 @@ describe.skipIf(!RODA)("obrig-envio-reprovado — migration, _down e a ordem de 
         expect({ sig, ...r }).toEqual({ sig, sd: true, anon: false, auth: true, pub: false });
       }
       expect(await md5Vivo(c, "public.enviar_explosao_pcp(uuid,jsonb,jsonb,jsonb,integer)")).toBe("5bca70bb3ba90c97f5fea5c616e4374d");
+      // o helper recebe a loja por parâmetro e não valida quem chama: DEFINER com search_path, e NINGUÉM do navegador (PUBLIC, anon, authenticated) o executa; só postgres e service_role
+      const h = await um<{ sd: boolean; cfg: string[]; anon: boolean; auth: boolean; svc: boolean; pub: boolean; acl: string }>(
+        c,
+        "SELECT p.prosecdef AS sd, p.proconfig AS cfg, has_function_privilege('anon', p.oid, 'EXECUTE') AS anon, has_function_privilege('authenticated', p.oid, 'EXECUTE') AS auth, has_function_privilege('service_role', p.oid, 'EXECUTE') AS svc, (SELECT bool_or(a.grantee = 0) FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a) AS pub, p.proacl::text AS acl FROM pg_proc p WHERE p.oid = to_regprocedure($1)",
+        [M.helper.sig],
+      );
+      expect(h).toEqual({ sd: true, cfg: ["search_path=public"], anon: false, auth: false, svc: true, pub: false, acl: "{postgres=X/postgres,service_role=X/postgres}" });
+      // e de verdade: o JWT de usuário comum NÃO consegue chamá-lo (42501), nem o do administrador
+      for (const uid of [U_EXPL, U_SUPER]) {
+        await entraComo(c, uid);
+        const r = await chama(c, "SELECT * FROM public._kanban_restaurar_destinos($1::uuid, $2::uuid)", [T, randomUUID()]);
+        expect({ uid, code: falha(r).code }, "só postgres e service_role").toEqual({ uid, code: "42501" });
+      }
     });
   });
 });
