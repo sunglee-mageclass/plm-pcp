@@ -16,6 +16,7 @@
  *  • Espelho categoria→grupo: o grupo acompanha a categoria; com a categoria do Acabado mudada junto, `pa:grupo_id` não é "outra mudança" (o conferente do banco faz o mesmo desconto).
  *  • Coleção, Subcoleção e Lançamento (e, no Importado, Categoria e Subcategorias) são "outra mudança" nesta tela, igual ao banco.
  */
+import { RecusaEsperadaError } from "@/lib/categoria-card-produto";
 import { OBRIG_ROTULO, OBRIG_UNIDADES, condicoesDaUnidade } from "./catalogo";
 import { faltasDoErro, rotulosDasFaltas } from "./erro";
 import { veredito } from "./regra";
@@ -183,8 +184,9 @@ export function textoProdutoBloqueado(tipo: TipoProduto, nome: string, chaves: r
 /**
  * O Salvar do produto NÃO foi ao servidor (prévia) ou o banco o recusou por obrigatório: o produto fica como "editado" e o aviso mostra os campos. NÃO é falha do lote
  * (não cai no toast genérico nem em "Produtos salvos."): o Salvar em lote conta esses produtos à parte (como o P0409).
+ * É uma recusa ESPERADA (`RecusaEsperadaError`, como `ServicoSumiuError`): o texto já é o final em PT e `mensagemErro` o devolve direto, sem `console.error` em DEV.
  */
-export class ProdutoFaltamObrigatoriosError extends Error {
+export class ProdutoFaltamObrigatoriosError extends RecusaEsperadaError {
   readonly faltamObrigatorios = true;
   constructor(readonly tipo: TipoProduto, readonly produtoId: string, readonly nome: string, readonly faltam: string[], readonly origem: "previa" | "banco") {
     super(textoProdutoBloqueado(tipo, nome, faltam));
@@ -192,6 +194,14 @@ export class ProdutoFaltamObrigatoriosError extends Error {
   }
 }
 export const ehProdutoFaltamObrigatorios = (e: unknown): e is ProdutoFaltamObrigatoriosError => e instanceof ProdutoFaltamObrigatoriosError;
+
+/**
+ * O texto do toast do assistente "Fazer pedido" quando o produto com edição pendente não pôde ser salvo antes do pedido. A recusa por obrigatório já traz o NOME do produto
+ * ("Para salvar "X", preencha: …"): sai sozinha, sem repeti-lo na frente. `textoDaCausa` = o texto de sempre da causa (`mensagemErro`).
+ */
+export function textoFalhaSalvarAntesDoPedido(nome: string, causa: unknown, textoDaCausa: string): string {
+  return ehProdutoFaltamObrigatorios(causa) ? causa.message : `${nome}: ${textoDaCausa}`;
+}
 
 /**
  * A recusa do BANCO no Salvar do produto → as chaves dos campos que faltam (só o tipo "salvar"). Do PRÓPRIO card; se ele não estiver na lista (o servidor corta em 40 itens), as de todos.

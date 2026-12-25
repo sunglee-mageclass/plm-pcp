@@ -3,9 +3,11 @@
  * A regra de ouro da prévia: NUNCA mais apertada que o banco (na dúvida devolve `[]`).
  */
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { RecusaEsperadaError } from "@/lib/categoria-card-produto";
+import { mensagemErro } from "@/lib/erro-mensagem";
 import {
-  faltasDaRecusaDoProduto, linhasDoAvisoProduto, previaProduto, ProdutoFaltamObrigatoriosError, separarFaltas, textoMoRecusada,
+  ehProdutoFaltamObrigatorios, faltasDaRecusaDoProduto, textoFalhaSalvarAntesDoPedido, linhasDoAvisoProduto, previaProduto, ProdutoFaltamObrigatoriosError, separarFaltas, textoMoRecusada,
   textoProdutoBloqueado, unidadesDoProduto, variantesMudaram, type TipoProduto,
 } from "@/lib/obrigatorios/previa-produto";
 
@@ -203,5 +205,29 @@ describe("M.O. nos cartões do PA/PI", () => {
     expect(src).toContain("textoMoRecusada(e)");
     const onError = src.slice(src.indexOf("onError", src.indexOf("const salvar = useMutation")), src.indexOf("const aprovar = useMutation"));
     expect(onError).not.toMatch(/setLinhas|setLinhasBase/);
+  });
+});
+
+describe("M-5 — o produto bloqueado é recusa ESPERADA e o toast do assistente não repete o nome", () => {
+  const bloqueado = () => new ProdutoFaltamObrigatoriosError("pa", "p1", "Blusa", ["fornecedor_definido"], "previa");
+
+  it("é uma RecusaEsperadaError: `mensagemErro` devolve o texto direto e NÃO registra no console como erro", () => {
+    const e = bloqueado();
+    expect(e).toBeInstanceOf(RecusaEsperadaError);
+    expect(ehProdutoFaltamObrigatorios(e)).toBe(true);
+    const espia = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(mensagemErro(e, "Erro ao salvar.")).toBe(e.message);
+      expect(espia).not.toHaveBeenCalled();
+    } finally {
+      espia.mockRestore();
+    }
+  });
+
+  it("toast do assistente 'Fazer pedido': o texto da recusa sai SEM o nome na frente (ele já traz o nome); outro erro segue 'Nome: texto'", () => {
+    const e = bloqueado();
+    expect(textoFalhaSalvarAntesDoPedido("Blusa", e, mensagemErro(e))).toBe(e.message);
+    expect(e.message.startsWith('Para salvar "Blusa"')).toBe(true);
+    expect(textoFalhaSalvarAntesDoPedido("Blusa", new Error("x"), "Falha de rede.")).toBe("Blusa: Falha de rede.");
   });
 });

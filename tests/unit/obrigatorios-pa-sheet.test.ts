@@ -3,7 +3,8 @@
 //   1. A prévia bloqueia o produto com campo exigido vazio: ele NÃO é enviado, fica "editado" e o aviso diz o produto e os campos; os demais gravam; "Produtos salvos." só se algum gravou.
 //   2. A recusa do BANCO (P0001 obrigatorios_faltando) mostra o mesmo aviso, sem toast de erro genérico nem de conflito (P0409).
 //   3. Config ainda não pronta = nada é bloqueado (o banco decide). O aviso some ao desfazer a edição.
-//   4. Depois do Salvar de um card a leitura das condições é refeita; enquanto ela não chega a prévia deste card NÃO decide (sem bloqueio falso).
+//   4. O mapa de condições da tela é só o PORTÃO: a conta decisiva lê o card AGORA (condição E posição, UMA ida para o lote) — mapa velho (Salvar anterior, merge de P0409, outra pessoa) nunca gera bloqueio falso;
+//      leitura que falha, card fora do mapa ou config não pronta = a prévia não decide e o banco julga. O aviso guarda o que a prévia usou (não pisca) e tem teto de altura.
 // RENDER real (react-dom/client + happy-dom) com o supabase mockado — a lógica sob teste é 100% código de produção.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { createElement, act } from "react";
@@ -14,25 +15,27 @@ import { createRoot, type Root } from "react-dom/client";
 const rpcMock = vi.hoisted(() => vi.fn());
 const navegarMock = vi.hoisted(() => vi.fn());
 const toastMock = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() }));
-const dados = vi.hoisted(() => ({ tabelas: {} as Record<string, any> }));
+/** `falha`: a tabela cuja leitura volta com erro; `leituras`: as tabelas lidas (`from`), na ordem. */
+const dados = vi.hoisted(() => ({ tabelas: {} as Record<string, any>, falha: null as string | null, leituras: [] as string[] }));
 const integ = vi.hoisted(() => ({ mapa: {} as Record<string, any> }));
 const obrig = vi.hoisted(() => ({ estado: { cfg: null as any, pronto: true, erro: false } }));
 /** As condições dos cards (`avaliar_condicoes_kanban`): o teste muda o que o "servidor" devolve; `espera` segura a resposta (leitura que ainda não chegou). */
-const cond = vi.hoisted(() => ({ mapa: {} as Record<string, Record<string, boolean>>, espera: null as null | Promise<void>, chamadas: 0 }));
+/** `falha`: a leitura das condições volta com erro; `omitir`: ids que o avaliador não devolve (card fora da leitura). */
+const cond = vi.hoisted(() => ({ mapa: {} as Record<string, Record<string, boolean>>, espera: null as null | Promise<void>, chamadas: 0, falha: false, omitir: new Set<string>() }));
 
 vi.mock("@/integrations/supabase/client", () => {
   const unico = (t: string) => { const v = dados.tabelas[t]; return Array.isArray(v) ? (v[0] ?? null) : (v ?? null); };
   const builder = (tabela: string) => {
     const b: any = new Proxy({}, {
       get(_, prop: string) {
-        if (prop === "then") return (res: any, rej: any) => Promise.resolve({ data: dados.tabelas[tabela] ?? [], error: null }).then(res, rej);
+        if (prop === "then") return (res: any, rej: any) => Promise.resolve(dados.falha === tabela ? { data: null, error: { code: "57014", message: "falha simulada" } } : { data: dados.tabelas[tabela] ?? [], error: null }).then(res, rej);
         if (prop === "maybeSingle" || prop === "single") return () => Promise.resolve({ data: unico(tabela), error: null });
         return () => b;
       },
     });
     return b;
   };
-  return { supabase: { rpc: rpcMock, from: builder, channel: () => ({ on: () => ({ subscribe: () => ({}) }), subscribe: () => ({}) }), removeChannel: () => {} } };
+  return { supabase: { rpc: rpcMock, from: (t: string) => { dados.leituras.push(t); return builder(t); }, channel: () => ({ on: () => ({ subscribe: () => ({}) }), subscribe: () => ({}) }), removeChannel: () => {} } };
 });
 vi.mock("sonner", () => ({ toast: toastMock }));
 vi.mock("@tanstack/react-router", async (importOriginal) => {
@@ -107,9 +110,10 @@ beforeEach(() => {
   rpcMock.mockReset();
   navegarMock.mockReset();
   Object.values(toastMock).forEach((f) => f.mockReset());
-  dados.tabelas = {};
+  dados.tabelas = {}; dados.falha = null; dados.leituras = [];
   integ.mapa = {};
-  cond.mapa = {}; cond.espera = null; cond.chamadas = 0;
+  cond.mapa = {}; cond.espera = null; cond.chamadas = 0; cond.falha = false; cond.omitir = new Set();
+  aoSalvar = null;
   // a loja exige o Fornecedor na coluna "c" do fluxo do comprado
   obrig.estado = { cfg: lerObrigConfig({ obrig_colunas: { proprio: {}, comprado: { fornecedor_definido: "c" } } }, ["fornecedor_definido"]), pronto: true, erro: false };
 });
@@ -134,6 +138,20 @@ const rowPA = (id: string, nome: string, over: Record<string, unknown> = {}) => 
   preco_atacado_fixo: null, preco_varejo_fixo: null, modelo_id: `m-${id}`, mix_id: null, foto_url: null, tamanho_tipo: "letra",
   variantes: [{ ordem: 1, cor_id: "azul", cor_apelido_id: null, peso: 1, qtd: 10 }], modelo: modeloEmbed, oc_item: [], ...over,
 });
+/** Gancho do "servidor" ao receber `salvar_produto_acabado` (o teste muda o que o card tem naquele instante); devolve um erro para recusar a chamada. */
+let aoSalvar: ((id: string, chamada: number) => { code: string; message: string } | void) | null = null;
+/** As linhas de `modelos` (a posição do card AGORA), derivadas do embed dos produtos. */
+const modelosDe = (produtos: any[]) => produtos.filter((p) => p.modelo_id).map((p) => ({
+  id: p.modelo_id, status_desenvolvimento: p.modelo?.status_desenvolvimento ?? null, status_planejamento: p.modelo?.status_planejamento ?? null,
+  ordem_criacao_enviada: p.modelo?.ordem_criacao_enviada === true, origem: p.modelo?.origem ?? null, lancado: p.modelo?.lancado === true,
+}));
+/** As leituras de condições feitas pelo Salvar: só as ANTERIORES ao `salvar_produto_acabado` (a invalidação do mapa depois do Salvar refaz a leitura da tela, que é outra coisa). */
+const leiturasDoSalvar = (desde: number) => {
+  const resto = rpcMock.mock.calls.slice(desde);
+  const i = resto.findIndex((c) => c[0] === "salvar_produto_acabado");
+  return (i < 0 ? resto : resto.slice(0, i)).filter((c) => c[0] === "avaliar_condicoes_kanban");
+};
+const leiturasDeModelos = () => dados.leituras.filter((t) => t === "modelos").length;
 function banco(produtos: any[]) {
   const FLUXO = ["a", "b", "c", "d", "e"].map((k) => ({ key: k, label: k }));
   dados.tabelas = {
@@ -145,6 +163,7 @@ function banco(produtos: any[]) {
     cores: [{ id: "azul", nome: "Azul" }],
     empresas: [{ id: "f1", nome_fantasia: "Bella Malhas", representantes: [] }],
     ocs_p_acabado: [],
+    modelos: modelosDe(produtos),
     tenant_config: { kanban_automatico: false, status_kanban: FLUXO, kanban_requisitos: {}, kanban_requisitos_excecoes: {}, revenda_kanban_colunas: [], revenda_kanban_requisitos: {} },
   };
   rpcMock.mockImplementation(async (nome: string, args: any) => {
@@ -154,10 +173,15 @@ function banco(produtos: any[]) {
       const ids: string[] = args._ids ?? [];
       const espera = cond.espera;
       if (espera) await espera;
-      return { data: Object.fromEntries(ids.map((i) => [i, cond.mapa[i] ?? {}])), error: null };
+      if (cond.falha) return { data: null, error: { code: "57014", message: "canceling statement due to statement timeout" } };
+      return { data: Object.fromEntries(ids.filter((i) => !cond.omitir.has(i)).map((i) => [i, cond.mapa[i] ?? {}])), error: null };
     }
     if (nome === "salvar_produto_acabado" || nome === "salvar_precos_fixo_produto_acabado") {
       const id = args._id ?? args._produto_id;
+      if (nome === "salvar_produto_acabado") {
+        const erro = aoSalvar?.(id, chamadas("salvar_produto_acabado").length);
+        if (erro) return { data: null, error: erro };
+      }
       dados.tabelas.produtos_acabados = dados.tabelas.produtos_acabados.map((r: any) => (r.id === id ? { ...r, rev: r.rev + 1 } : r));
       return { data: nome === "salvar_produto_acabado" ? id : null, error: null };
     }
@@ -292,33 +316,165 @@ describe("Produto Acabado — recusa do BANCO por campo obrigatório", () => {
   });
 });
 
-describe("Produto Acabado — a leitura das condições do card depois do próprio Salvar", () => {
-  it("o Salvar refaz a leitura; enquanto a nova não chega a prévia deste card NÃO decide (sem bloqueio falso) e, quando chega, volta a decidir", async () => {
-    banco([rowPA("a", "Vestido")]);
-    cond.mapa = { "m-a": { fornecedor_definido: false } };
-    obrig.estado = { ...obrig.estado, pronto: false }; // o 1º Salvar passa (config ainda não lida): o banco decide
-    await abrir("a");
-    const lidasAntes = cond.chamadas;
-    let soltar!: () => void;
-    cond.espera = new Promise<void>((r) => { soltar = r; }); // a leitura refeita depois do Salvar demora a chegar
+describe("Produto Acabado — a leitura FRESCA do card no Salvar (o mapa da tela é só o portão)", () => {
+  const COM = { fornecedor_definido: true };
+  const SEM = { fornecedor_definido: false };
+
+  it("ARMADILHA A: o mapa da tela está VELHO (Fornecedor falso) mas o card já tem fornecedor — a leitura fresca libera (a prévia nunca é mais apertada que o banco)", async () => {
+    banco([rowPA("a", "Vestido", { empresa_id: "f1" })]);
+    cond.mapa = { "m-a": SEM };
+    await abrir("a"); // o mapa carregado diz "sem fornecedor"
+    cond.mapa = { "m-a": COM }; // outra pessoa (ou o Salvar anterior) já preencheu: o banco agora diz que cumpre
     await digitar(refForn("a"), "X-1");
     await salvar();
     expect(chamadas("salvar_produto_acabado")).toHaveLength(1);
-    expect(cond.chamadas).toBeGreaterThan(lidasAntes); // o Salvar mandou refazer a leitura das condições
+    expect(avisos()).toHaveLength(0);
+  });
 
-    // com a config pronta, mas a leitura das condições ainda anterior ao Salvar: a prévia deste card não decide e o produto vai ao banco (nada de bloqueio falso)
-    obrig.estado = { ...obrig.estado, pronto: true };
-    await digitar(refForn("a"), "X-2");
+  it("I-1: Salvar → P0409 (outra pessoa preencheu o Fornecedor) → merge → salvar de novo, com o mapa da tela velho: NÃO recusa (as duas idas chegam ao servidor)", async () => {
+    banco([rowPA("a", "Vestido")]);
+    cond.mapa = { "m-a": SEM };
+    await abrir("a");
+    cond.mapa = { "m-a": COM }; // o João salvou o Fornecedor; o mapa da tela da Maria segue velho
+    aoSalvar = (id, n) => {
+      if (n > 1) return;
+      dados.tabelas.produtos_acabados = dados.tabelas.produtos_acabados.map((r: any) => (r.id === id ? { ...r, empresa_id: "f1", rev: r.rev + 1 } : r));
+      return { code: "P0409", message: "rev_conflito" };
+    };
+    await digitar(refForn("a"), "X-1");
     await salvar();
+    await salvar(); // o merge trouxe o Fornecedor do João para o rascunho
     expect(chamadas("salvar_produto_acabado")).toHaveLength(2);
     expect(avisos()).toHaveLength(0);
-
-    // a leitura nova chega (o Fornecedor continua vazio): agora a prévia decide e bloqueia
-    soltar();
-    await tick(60);
-    await digitar(refForn("a"), "X-3");
-    await salvar();
-    expect(chamadas("salvar_produto_acabado")).toHaveLength(2);
-    expect(avisos().join(" ")).toContain("Fornecedor");
+    expect(toastMock.error).not.toHaveBeenCalled();
+    expect(toastMock.success).toHaveBeenCalledWith("Produtos salvos.");
   });
+
+  it("a leitura fresca das condições FALHA: não decide no escuro — vai ao servidor", async () => {
+    banco([rowPA("a", "Vestido")]);
+    cond.mapa = { "m-a": SEM };
+    await abrir("a");
+    cond.falha = true;
+    await digitar(refForn("a"), "X-1");
+    await salvar();
+    expect(chamadas("salvar_produto_acabado")).toHaveLength(1);
+    expect(avisos()).toHaveLength(0);
+  });
+
+  it("a leitura da POSIÇÃO (SELECT em modelos) FALHA: não decide — vai ao servidor", async () => {
+    banco([rowPA("a", "Vestido")]);
+    cond.mapa = { "m-a": SEM };
+    await abrir("a");
+    dados.falha = "modelos";
+    await digitar(refForn("a"), "X-1");
+    await salvar();
+    expect(chamadas("salvar_produto_acabado")).toHaveLength(1);
+    expect(avisos()).toHaveLength(0);
+  });
+
+  it("o card some da leitura fresca (o avaliador não o devolve): não decide — vai ao servidor", async () => {
+    banco([rowPA("a", "Vestido")]);
+    cond.mapa = { "m-a": SEM };
+    await abrir("a");
+    cond.omitir = new Set(["m-a"]);
+    await digitar(refForn("a"), "X-1");
+    await salvar();
+    expect(chamadas("salvar_produto_acabado")).toHaveLength(1);
+    expect(avisos()).toHaveLength(0);
+  });
+
+  it("CARD FORA DO MAPA (card ainda não enviado ao kanban): não lê nada e o banco decide", async () => {
+    banco([rowPA("a", "Vestido", { modelo: { ...modeloEmbed, ordem_criacao_enviada: false } })]);
+    cond.mapa = { "m-a": SEM };
+    await abrir("a");
+    await digitar(refForn("a"), "X-1");
+    const antes = rpcMock.mock.calls.length;
+    const modelosAntes = leiturasDeModelos();
+    await salvar();
+    expect(leiturasDoSalvar(antes)).toEqual([]);
+    expect(leiturasDeModelos()).toBe(modelosAntes);
+    expect(chamadas("salvar_produto_acabado")).toHaveLength(1);
+    expect(avisos()).toHaveLength(0);
+  });
+
+  it("LOTE = 1 chamada: 3 produtos editados com algo exigido leem as condições numa ida só (todos os ids) e a posição num SELECT só", async () => {
+    banco([rowPA("a", "Vestido"), rowPA("b", "Blusa"), rowPA("c", "Saia", { empresa_id: "f1" })]);
+    cond.mapa = { "m-a": SEM, "m-b": SEM, "m-c": COM };
+    await abrir("a", "b", "c");
+    await digitar(refForn("a"), "X-1");
+    await digitar(refForn("b"), "X-2");
+    await digitar(refForn("c"), "X-3");
+    const antes = rpcMock.mock.calls.length;
+    const modelosAntes = leiturasDeModelos();
+    await salvar();
+    const leituras = leiturasDoSalvar(antes);
+    expect(leituras).toHaveLength(1);
+    expect([...(leituras[0][1]._ids as string[])].sort()).toEqual(["m-a", "m-b", "m-c"]);
+    expect(leiturasDeModelos() - modelosAntes).toBe(1);
+    expect(chamadas("salvar_produto_acabado").map((c) => c[1]._id)).toEqual(["c"]);
+    expect(avisos()).toHaveLength(2);
+  });
+
+  it("POSIÇÃO FRESCA: o embed diz coluna 'c' (exige o Fornecedor) mas o card AGORA está na 'b' (não exige): grava", async () => {
+    banco([rowPA("a", "Vestido")]);
+    cond.mapa = { "m-a": SEM };
+    await abrir("a");
+    dados.tabelas.modelos = [{ ...modelosDe([rowPA("a", "Vestido")])[0], status_desenvolvimento: "b" }]; // o card voltou uma coluna
+    await digitar(refForn("a"), "X-1");
+    await salvar();
+    expect(chamadas("salvar_produto_acabado")).toHaveLength(1);
+    expect(avisos()).toHaveLength(0);
+  });
+
+  it("POSIÇÃO FRESCA: o embed diz 'c' mas o card AGORA está na 'e', onde o NCM também é exigido: a conta usa a coluna NOVA e recusa", async () => {
+    banco([rowPA("a", "Vestido", { empresa_id: "f1" })]);
+    obrig.estado = { cfg: lerObrigConfig({ obrig_colunas: { proprio: {}, comprado: { fornecedor_definido: "c", ncm_preenchido: "e" } } }, ["fornecedor_definido", "ncm_preenchido"]), pronto: true, erro: false };
+    cond.mapa = { "m-a": { fornecedor_definido: true, ncm_preenchido: false } };
+    await abrir("a");
+    dados.tabelas.modelos = [{ ...modelosDe([rowPA("a", "Vestido")])[0], status_desenvolvimento: "e" }];
+    await digitar(refForn("a"), "X-1");
+    await salvar();
+    expect(chamadas("salvar_produto_acabado")).toHaveLength(0);
+    expect(avisos().join(" ")).toContain("NCM");
+  });
+
+  it("NCM exigido e vazio (campo que só se preenche no card do produto): a PRÉVIA decide e recusa, sem ir ao servidor", async () => {
+    banco([rowPA("a", "Vestido", { empresa_id: "f1" })]);
+    obrig.estado = { cfg: lerObrigConfig({ obrig_colunas: { proprio: {}, comprado: { ncm_preenchido: "c" } } }, ["ncm_preenchido"]), pronto: true, erro: false };
+    cond.mapa = { "m-a": { ncm_preenchido: false } };
+    await abrir("a");
+    await digitar(refForn("a"), "X-1");
+    await salvar();
+    expect(chamadas("salvar_produto_acabado")).toHaveLength(0);
+    expect(avisos().join(" ")).toMatch(/preencha no card do produto.*NCM/);
+  });
+
+  it("o aviso da prévia NÃO pisca quando o mapa da tela muda depois (guarda o que a conta usou): o Salvar de outro produto refaz o mapa e o aviso fica", async () => {
+    banco([rowPA("a", "Vestido"), rowPA("b", "Blusa", { empresa_id: "f1" })]);
+    cond.mapa = { "m-a": SEM, "m-b": COM };
+    await abrir("a", "b");
+    aoSalvar = () => { cond.mapa = { "m-a": COM, "m-b": COM }; }; // quando o servidor recebe o Salvar do B, o mapa refeito já diz que o A cumpre
+    await digitar(refForn("a"), "X-1");
+    await digitar(refForn("b"), "X-2");
+    await salvar();
+    await tick(60);
+    expect(chamadas("salvar_produto_acabado").map((c) => c[1]._id)).toEqual(["b"]);
+    const a = avisos();
+    expect(a).toHaveLength(1);
+    expect(a[0]).toContain("Fornecedor");
+  });
+
+  it("I-2: com vários produtos bloqueados os avisos ficam num contêiner com teto de altura e rolagem (o canvas não some)", async () => {
+    const ids = ["a", "b", "c", "d", "e", "f"];
+    banco(ids.map((i) => rowPA(i, `Produto ${i}`)));
+    cond.mapa = Object.fromEntries(ids.map((i) => [`m-${i}`, SEM]));
+    await abrir(...ids);
+    for (const i of ids) await digitar(refForn(i), `X-${i}`);
+    await salvar();
+    const cont = document.querySelector('[data-testid="avisos-obrigatorios-produtos"]') as HTMLElement;
+    expect(cont).toBeTruthy();
+    expect(cont.className).toContain("max-h-32");
+    expect(cont.className).toContain("overflow-y-auto");
+    expect(cont.querySelectorAll('[data-testid="aviso-obrigatorios"]')).toHaveLength(6);
+  }, 30000);
 });

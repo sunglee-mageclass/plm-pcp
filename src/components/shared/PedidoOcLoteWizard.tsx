@@ -14,6 +14,7 @@ import { DateField } from "@/components/shared/DateField";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { brl, fmtInt, fmtPct } from "@/lib/format";
 import { mensagemErro } from "@/lib/erro-mensagem";
+import { textoFalhaSalvarAntesDoPedido } from "@/lib/obrigatorios/previa-produto";
 import {
   agruparPorFornecedor, alternarProdutoNaOc, aplicarCabecalhoATodas, avancarHerdando, chavesCacheDoPedido, criarPedidosDoLote, errosDoLote,
   numeroPrevia, SalvarProdutoError, ocEntra, pedidosTexto, previewSiglaOcLote, produtosASalvar, produtosDaOc, produtosTexto,
@@ -142,7 +143,8 @@ export function PedidoOcLoteWizard({
       try {
         res = await criarPedidosDoLote({ grupos, respostas, familia, jaSalvos: salvosRef.current, onSalvarProduto, onCriar });
       } catch (e) {
-        if (e instanceof SalvarProdutoError) toast.error(`${e.produto.nome}: ${mensagemErro(e.causa, "não foi possível salvar o produto antes do pedido.")}`);
+        // produto bloqueado por campo obrigatório: o texto da recusa já traz o nome do produto, então não se repete na frente (`textoFalhaSalvarAntesDoPedido`)
+        if (e instanceof SalvarProdutoError) toast.error(textoFalhaSalvarAntesDoPedido(e.produto.nome, e.causa, mensagemErro(e.causa, "não foi possível salvar o produto antes do pedido.")));
         else toast.error(mensagemErro(e, "Não foi possível criar os pedidos."));
         return;
       }

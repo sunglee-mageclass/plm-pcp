@@ -1,13 +1,14 @@
 /**
- * Campos obrigatórios em 2 níveis (Deploy E, Task 10, PARTE II, turno 2-PA) — a COLA da prévia do Salvar do Produto Acabado: o `_dados` do lote, o contexto do card e a prévia.
+ * Campos obrigatórios em 2 níveis (Deploy E, Task 10, PARTE II, correção) — a COLA da prévia do Salvar do Produto Acabado: o `_dados` do lote, o que o card exige (`exigidosDoProduto`, comum ao Importado),
+ * as unidades que o Salvar muda (o portão) e a prévia. O mapa da tela só decide SE há algo exigido; a conta decisiva usa a condição e a posição lidas AGORA (provado em render: obrigatorios-pa-sheet.test.ts).
  * Puro (sem render): a conta de verdade (`previaProduto`) é provada em obrigatorios-produto.test.ts; aqui, que o Sheet a alimenta com os mesmos dados que manda ao RPC.
  */
 import { describe, expect, it } from "vitest";
 import { lerKanbanAutoConfig } from "@/lib/kanban-auto";
 import { lerObrigConfig } from "@/lib/obrigatorios/regra";
-import { exigidosDoCard } from "@/components/planejamento/planejamento-detail/ficha/obrigatorios-ficha";
 import type { ProdutoDraft } from "@/components/produto-acabado/shared";
-import { contextoObrigPA, dadosDoLotePA, previaSalvarPA } from "@/components/produto-acabado/obrigatorios-pa";
+import { dadosDoLotePA, previaDoProdutoPA, unidadesDoSalvarPA } from "@/components/produto-acabado/obrigatorios-pa";
+import { exigidosDoProduto, portaoDaPrevia, type ConfigObrigProduto } from "@/lib/obrigatorios/leitura-fresca-card";
 
 const FLUXO = ["a", "b", "c", "d", "e"];
 const kanban = () => lerKanbanAutoConfig({
@@ -30,33 +31,53 @@ const draft = (over: Partial<ProdutoDraft> = {}): ProdutoDraft => ({
   ...over,
 });
 
-const entrada = (exige: string[], cond: Record<string, boolean>, over: Partial<Parameters<typeof contextoObrigPA>[1]> = {}) => ({
-  pronto: true, erro: false, cfg: cfgObrig(...exige), kanbanCfg: kanban(), condMap: { m1: cond } as Record<string, Record<string, boolean>>, kanbanProntas: true, condFresca: true, ...over,
+const configPA = (exige: string[], over: Partial<ConfigObrigProduto> = {}): ConfigObrigProduto => ({ pronto: true, erro: false, cfg: cfgObrig(...exige), kanbanCfg: kanban(), kanbanCfgPronta: true, ...over });
+/** O que o card do produto exige AGORA com a `cond` dada (`null` = a condição não chegou). */
+const exigidos = (p: ProdutoDraft, exige: string[], cond: Record<string, boolean> | null, over: Partial<ConfigObrigProduto> = {}) => exigidosDoProduto(configPA(exige, over), p, cond);
+
+/** A mesma montagem do Sheet: o portão (algo exigido + unidade mudada) e a conta decisiva sobre o `_dados` que vai ao RPC. `[]` também quando não decide. */
+const prever = (p: ProdutoDraft, servidor: ProdutoDraft | undefined, exige: string[], cond: Record<string, boolean> | null, over: Partial<ConfigObrigProduto> = {}) => {
+  if (!servidor || !p.modelo_id) return [];
+  const ex = exigidos(p, exige, cond, over);
+  if (!ex || ex.length === 0) return [];
+  const { dados } = dadosDoLotePA(p, servidor);
+  return previaDoProdutoPA({ p, servidor, dados, exigidos: ex, cond: cond ?? {} });
+};
+
+describe("exigidosDoProduto com o produto do Acabado — o card como o kanban o vê", () => {
+  it("o card do produto na coluna 'c' com o Fornecedor exigido a partir dela: exige o Fornecedor", () => {
+    expect(exigidos(draft(), ["fornecedor_definido"], { fornecedor_definido: false })).toEqual(["fornecedor_definido"]);
+  });
+  it("m5 da Task 7: o status do Planejamento entra SEMPRE (Reprovado no Planejamento tira o card da posição: nada exigido)", () => {
+    expect(exigidos(draft({ modeloStatusPlan: "reprovado" }), ["fornecedor_definido"], { fornecedor_definido: false })).toEqual([]);
+  });
+  it("produto SEM card (sem modelo_id) ou sem origem do card: não decide (null)", () => {
+    expect(exigidos(draft({ modelo_id: null }), ["fornecedor_definido"], {})).toBeNull();
+    expect(exigidos(draft({ modeloOrigem: null }), ["fornecedor_definido"], {})).toBeNull();
+  });
+  it("sem a condição DESTE card (card fora do mapa, ou a leitura ainda não chegou): não decide, nunca `?? {}`", () => {
+    expect(exigidos(draft(), ["fornecedor_definido"], null)).toBeNull();
+  });
+  it("config da loja não pronta, com erro de leitura, ou a config do kanban ainda não lida: não decide", () => {
+    expect(exigidos(draft(), ["fornecedor_definido"], {}, { pronto: false })).toBeNull();
+    expect(exigidos(draft(), ["fornecedor_definido"], {}, { erro: true })).toBeNull();
+    expect(exigidos(draft(), ["fornecedor_definido"], {}, { kanbanCfgPronta: false })).toBeNull();
+  });
 });
-const ctxPA = (p: ProdutoDraft, exige: string[], cond: Record<string, boolean>, over: Partial<Parameters<typeof contextoObrigPA>[1]> = {}) => contextoObrigPA(p, entrada(exige, cond, over));
 
-/** A mesma montagem do Sheet: `dados` = o `_dados` que vai ao RPC; a prévia olha ESSE objeto contra o servidor. */
-const prever = (p: ProdutoDraft, servidor: ProdutoDraft | undefined, exige: string[], cond: Record<string, boolean>, over: Partial<Parameters<typeof contextoObrigPA>[1]> = {}) =>
-  previaSalvarPA({ p, servidorAtual: servidor, dados: dadosDoLotePA(p, servidor).dados, ctx: ctxPA(p, exige, cond, over) });
-
-describe("contextoObrigPA — o card como o kanban o vê", () => {
-  it("monta o contexto com a origem, o status do Dev e o status do Planejamento (m5 da Task 7: sempre passar status_planejamento)", () => {
-    const c = ctxPA(draft({ modeloStatusPlan: "reprovado" }), ["fornecedor_definido"], { fornecedor_definido: false })!;
-    expect(c.modelo).toMatchObject({ origem: "revenda", status_desenvolvimento: "c", ordem_criacao_enviada: true, lancado: false, status_planejamento: "reprovado" });
-    expect(c.cond).toEqual({ fornecedor_definido: false });
-    expect(c.condProntas).toBe(true);
+describe("o portão da prévia (unidadesDoSalvarPA)", () => {
+  it("nada mudou no lote: nenhuma unidade — o veredito passa sem olhar a condição, então nenhuma leitura a fazer", () => {
+    const p = draft();
+    const un = unidadesDoSalvarPA({ p, servidor: draft(), dados: dadosDoLotePA(p, draft()).dados });
+    expect(un).toEqual([]);
+    expect(portaoDaPrevia(["fornecedor_definido"], un)).toBe(false);
   });
-  it("produto SEM card (sem modelo_id) não tem contexto: nada a conferir", () => {
-    expect(ctxPA(draft({ modelo_id: null }), ["fornecedor_definido"], {})).toBeNull();
-  });
-  it("sem a condição DESTE card no mapa (card não enviado/lançado, ou o mapa ainda não chegou): condProntas falso, nunca `?? {}`", () => {
-    const c = ctxPA(draft(), ["fornecedor_definido"], {}, { condMap: {} })!;
-    expect(c.condProntas).toBe(false);
-    expect(exigidosDoCard(c)).toBeNull();
-  });
-  it("o mapa das condições ainda não pronto (ou velho: o card foi salvo depois da leitura) = não decide", () => {
-    expect(ctxPA(draft(), ["fornecedor_definido"], { fornecedor_definido: false }, { kanbanProntas: false })!.condProntas).toBe(false);
-    expect(ctxPA(draft(), ["fornecedor_definido"], { fornecedor_definido: false }, { condFresca: false })!.condProntas).toBe(false);
+  it("mudar a composição acende a unidade e o portão abre (com algo exigido)", () => {
+    const p = draft({ composicao: "algodão" });
+    const un = unidadesDoSalvarPA({ p, servidor: draft(), dados: dadosDoLotePA(p, draft()).dados });
+    expect(un).toContain("pa:composicao");
+    expect(portaoDaPrevia(["fornecedor_definido"], un)).toBe(true);
+    expect(portaoDaPrevia([], un)).toBe(false);
   });
 });
 
@@ -75,7 +96,7 @@ describe("dadosDoLotePA — o `_dados` do lote é UM objeto só (RPC e prévia)"
   });
 });
 
-describe("previaSalvarPA — o que o Sheet do Produto Acabado conferiria antes de enviar", () => {
+describe("previaDoProdutoPA — o que o Sheet do Produto Acabado conferiria antes de enviar", () => {
   const cond = { fornecedor_definido: false };
   it("mudar a composição com o Fornecedor exigido vazio recusa e diz o campo", () => {
     expect(prever(draft({ composicao: "algodão" }), draft(), ["fornecedor_definido"], cond)).toEqual(["fornecedor_definido"]);
@@ -87,7 +108,7 @@ describe("previaSalvarPA — o que o Sheet do Produto Acabado conferiria antes d
     expect(prever(draft({ empresa_id: "f1", composicao: "algodão" }), draft({ empresa_id: "f1" }), ["fornecedor_definido"], { fornecedor_definido: true })).toEqual([]);
   });
   it("produto sem card (sem modelo_id) nunca é recusado pela prévia", () => {
-    expect(previaSalvarPA({ p: draft({ modelo_id: null, composicao: "x" }), servidorAtual: draft(), dados: {}, ctx: null })).toEqual([]);
+    expect(prever(draft({ modelo_id: null, composicao: "x" }), draft(), ["fornecedor_definido"], cond)).toEqual([]);
   });
   it("sem a leitura do servidor (sem base) a prévia não decide: o banco julga", () => {
     expect(prever(draft({ composicao: "algodão" }), undefined, ["fornecedor_definido"], cond)).toEqual([]);
@@ -95,8 +116,8 @@ describe("previaSalvarPA — o que o Sheet do Produto Acabado conferiria antes d
   it("sem config pronta, ou com erro de leitura, ou com a condição ainda não lida: não decide (o banco julga)", () => {
     expect(prever(draft({ composicao: "x" }), draft(), ["fornecedor_definido"], cond, { pronto: false })).toEqual([]);
     expect(prever(draft({ composicao: "x" }), draft(), ["fornecedor_definido"], cond, { erro: true })).toEqual([]);
-    expect(prever(draft({ composicao: "x" }), draft(), ["fornecedor_definido"], cond, { kanbanProntas: false })).toEqual([]);
-    expect(prever(draft({ composicao: "x" }), draft(), ["fornecedor_definido"], cond, { condFresca: false })).toEqual([]);
+    expect(prever(draft({ composicao: "x" }), draft(), ["fornecedor_definido"], cond, { kanbanCfgPronta: false })).toEqual([]);
+    expect(prever(draft({ composicao: "x" }), draft(), ["fornecedor_definido"], null)).toEqual([]);
   });
   it("a loja não exige nada nesta posição: nada a conferir", () => {
     expect(prever(draft({ composicao: "x" }), draft(), [], {})).toEqual([]);
