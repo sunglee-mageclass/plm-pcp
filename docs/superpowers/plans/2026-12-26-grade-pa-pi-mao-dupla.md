@@ -22,6 +22,25 @@
 
 ---
 
+## Rulings do coordenador (26/dez, depois da correção; o dono pode corrigir)
+
+Valem como requisito. Cada tarefa citada aplica a sua parte.
+- **P-3 (Tarefa 4 e Tarefa 7):** reabrir o custo e reabrir o Lacrado de um produto que o acerto da ida pulou reconcilia aquele produto pela
+  regra do estado atual: com OC, a OC → produto → card (já é a E-d3); sem OC, produto → card (a regra do acerto, P3 = A de 11/dez). Isso
+  acontece no mesmo `_core` do reabrir, depois da reabertura, com autor = quem reabriu. O Lacrado entra pela RPC de reabrir lacrado (sondar
+  o nome no texto vivo). O teste cobre um caso com OC e um sem OC.
+- **P-5 (Tarefa 1):** `_grade_comprado_dono` devolve `real` também quando o CQ do card está confirmado sem item recebido. A grade real é o
+  topo da hierarquia.
+- **Ponto novo, produto recebido com a Explosão enviada diferente do card:** nenhuma regra nova. O recebimento já grava a planejada = pedida;
+  dali em diante vale o estado `real`. O executor da Tarefa 4 confirma isso no texto vivo de `receber_item_oc_*`. Se não for assim, PARA e avisa
+  o coordenador.
+- **M-4 (Tarefa 4):** as pré-checagens de cor (Integração e Lacrado) rodam ANTES do passo de custo fechado. Assim, a OC recusa a troca de cor
+  em produto integrado ou lacrado mesmo com o custo fechado (E-d2), e o reabrir nunca falha por isso. Teste: reabrir com card lacrado e com
+  card integrado.
+- **M-10:** basta o texto "Planejada × Real" na Lista e no Exportar.
+- **P-4:** as partes (b) e (e) do Deploy E vêm depois desta. Se redefinirem um núcleo daqui, geram do texto vivo já com a (d) e entram na cadeia
+  de md5. Nenhuma migration desta frente espera por elas.
+
 ## Global Constraints
 
 - Banco só a cópia local (`postgresql://postgres:postgres@127.0.0.1:54422/postgres`); **nunca** `/tmp/dburl.txt`. Testes de integração com `DATABASE_URL` local fixo, caminho literal, um arquivo por vez.
