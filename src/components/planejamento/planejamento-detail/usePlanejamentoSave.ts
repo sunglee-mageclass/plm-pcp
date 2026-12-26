@@ -45,6 +45,7 @@ import {
   aplicarColunasFicha, prepararRetryP0409, tocadosAposSalvar, draftEnviadoEfetivo, draftEnviadoComColunasDev,
   retryBloqueadoPorEnvio, bomRecarregando, deveBarrarPorBomRecarregando, CanceladoPeloUsuario, portaoDaSobra, type ResultadoSobra,
 } from "@/components/planejamento/planejamento-detail/save-ficha";
+import { ErroLeituraRefCard, lerRefDoCard } from "./ref-do-card";
 import { fotoPrincipal } from "@/lib/foto-principal";
 import type { ItemSobra } from "@/lib/grade-sobra";
 
@@ -918,8 +919,8 @@ export function usePlanejamentoSave({
             const cat = categorias.find((c) => c.id === d.categoria_principal_id);
             const grupoId = cat?.grupo_id ?? null;
             if (grupoId && d.categoria_principal_id) {
-              const { data: cardRefRow } = await supabase.from("modelos").select("ref").eq("id", savedId).maybeSingle();
-              const refDoCard = typeof (cardRefRow as any)?.ref === "string" && (cardRefRow as any).ref.trim() ? (cardRefRow as any).ref.trim() : undefined;
+              // I-1 (correção 1 do Deploy E c): leitura com erro PARA (lança → o catch abaixo avisa e NÃO cria o produto com outra REF).
+              const refDoCard = await lerRefDoCard(savedId);
               const { data: novoProdutoId, error: paErr } = await supabase.rpc("salvar_produto_acabado" as any, {
                 _id: null,
                 _dados: {
@@ -944,6 +945,7 @@ export function usePlanejamentoSave({
           }
         } catch (autoErr) {
           console.error("Auto-criação do produto acabado (revenda) falhou — save do card mantido:", autoErr);
+          if (autoErr instanceof ErroLeituraRefCard) toast.warning(autoErr.message);
         }
       }
       // F3.4 — decisão F3 #3 + D1 (ii): card criado (ou editado pra) origem='importado' sem produto vinculado ganha o espelho no
@@ -987,8 +989,8 @@ export function usePlanejamentoSave({
             const catImp = categorias.find((c) => c.id === d.categoria_principal_id);
             const grupoImp = catImp?.grupo_id ?? null;
             if (grupoImp && d.categoria_principal_id && d.nome.trim()) {
-              const { data: cardRefImp } = await supabase.from("modelos").select("ref").eq("id", savedId).maybeSingle();
-              const refDoCardImp = typeof (cardRefImp as any)?.ref === "string" && (cardRefImp as any).ref.trim() ? (cardRefImp as any).ref.trim() : undefined;
+              // I-1 (correção 1 do Deploy E c): idem — leitura com erro PARA e avisa, nunca segue com `ref` vazia.
+              const refDoCardImp = await lerRefDoCard(savedId);
               const { data: novoImpId, error: piErr } = await supabase.rpc("salvar_produto_importado" as any, {
                 _id: null,
                 _dados: {
@@ -1015,6 +1017,7 @@ export function usePlanejamentoSave({
           }
         } catch (autoErr) {
           console.error("Auto-criação do produto importado falhou — save do card mantido:", autoErr);
+          if (autoErr instanceof ErroLeituraRefCard) toast.warning(autoErr.message);
         }
       }
       // PREÇO do card COMPRADO. Card EXISTENTE: o preço JÁ foi gravado junto do núcleo (`salvar_card_comprado_com_preco`, acima — Task 9B); aqui só se RELÊ o preço que o servidor deixou no importado

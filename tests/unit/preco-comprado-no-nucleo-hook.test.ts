@@ -40,7 +40,8 @@ vi.mock("@/integrations/supabase/client", () => {
     const q: any = {
       select: () => q, eq: () => q,
       in: () => ({ eq: () => Promise.resolve({ data: h.fresco.modelos, error: null }) }), // a releitura do card (`lerFrescoDosCards`)
-      maybeSingle: () => Promise.resolve({ data: tabela === "produtos_importados" && h.produtoImportado ? { id: "pi1" } : tabela === "produtos_acabados" && h.produtoAcabado ? { id: "p1" } : null, error: null }),
+      // `modelos`: a leitura da REF do card (`lerRefDoCard`, correção 1 do Deploy E c — leitura que não vem PARA a criação do produto): o card existe e ainda não tem REF
+      maybeSingle: () => Promise.resolve({ data: tabela === "modelos" ? { ref: null } : tabela === "produtos_importados" && h.produtoImportado ? { id: "pi1" } : tabela === "produtos_acabados" && h.produtoAcabado ? { id: "p1" } : null, error: null }),
       // o vínculo da auto-criação (`.update({ modelo_id }).eq("id", …)`): daí em diante o produto existe
       update: () => { if (tabela === "produtos_importados") h.produtoImportado = true; return { eq: () => Promise.resolve({ error: null }) }; },
       single: () => Promise.resolve({ data: { rev: h.revServidor, grades: [], preco_venda: 150, preco_atacado: null }, error: null }),

@@ -13,6 +13,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { erroValidacao, limparEnviadoSeServidorMudou, type MarkupEnviado } from "@/components/produto-acabado/shared";
 import { type CatOpt, type Draft } from "@/components/planejamento/modelo-shared";
 import { abertoPorCima, type ContextoDetalhe } from "./contexto";
+import { lerRefDoCard } from "./ref-do-card";
 
 export type UseRevendaPlanejamentoArgs = {
   modeloId: string | null;
@@ -129,8 +130,13 @@ export function useRevendaPlanejamento({
       if (!grupoId || !draft.categoria_principal_id) {
         throw erroValidacao("Defina Grupo e Categoria (setor Informações Gerais) antes de criar o produto acabado.");
       }
+      // I-1 (correção 1 do Deploy E c): o produto nasce com a REF que o card JÁ tem (card nascido no Desenvolvimento ou duplicado) — espelho
+      // 1:1 (invariante 13), um número só. Leitura com erro PARA aqui (lança, o `onError` avisa): nunca segue com `ref` vazia. Card sem REF ainda
+      // (leitura boa, vazia): o produto gera a dele e o vínculo (`fn_espelho_ref_ao_vincular`) a copia para o card, como sempre foi.
+      const refDoCard = await lerRefDoCard(modeloId);
       const dados = {
         nome: draft.nome,
+        ...(refDoCard ? { ref: refDoCard } : {}),
         grupo_id: grupoId,
         categoria_id: draft.categoria_principal_id,
         subcategoria1_id: draft.subcategoria1_id,
