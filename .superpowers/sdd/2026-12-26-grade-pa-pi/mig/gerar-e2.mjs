@@ -597,8 +597,7 @@ ${A.oQueFaz ?? `--   Produto -> card: salvar o produto (os 2 nucleos e o ramo "c
 --     (2) sem OC/recebimento, gravar a mesma grade no card pela gravacao unica (so a diferenca; Programada preservada; lacrado e custo fechado herdados dos gatilhos), levar a planejada e a
 --     real provisoria para a Explosao NAO enviada e deixar 1 evento na Auditoria (autor, motivo, antes/depois por cor e tamanho). Produto que nao mudou a grade (ex.: so o nome) nao toca no card.
 --   O nucleo do Importado passa a exigir soma das cores = quantidade total (como o Produto Acabado). Os 4 wrappers, o preco+produto e o importar travam pela ordem unica (card, CAD, card, produto).
---   Explosao ja enviada ao PCP (P2): o espelho NAO mexe; o Salvar da Explosao conta a diferenca como mudanca de baixa e, confirmando, leva a grade (a planejada e a real provisoria, 2 registros na Auditoria com a chave da casa 'Grade v<n> <tamanho>') antes de refazer a baixa.
-`}
+--   Explosao ja enviada ao PCP (P2): o espelho NAO mexe; o Salvar da Explosao conta a diferenca como mudanca de baixa e, confirmando, leva a grade (a planejada e a real provisoria, 2 registros na Auditoria com a chave da casa 'Grade v<n> <tamanho>') antes de refazer a baixa.`}
 -- TRAVAS / JANELA: so CREATE OR REPLACE FUNCTION (sem trava de tabela). Qualquer horario; banco ANTES do site. Aceita cada funcao redefinida no ANTES ou no DEPOIS (idempotente).
 -- VOLTA: ${DOWN} (FREIO: devolve os ${A.redef.length} textos de ANTES; as novas ficam inertes) e ${DROP} (apaga as novas; exige SET ${A.guc}='sim'). ${A.lifo ?? 'LIFO: antes da 999710_down.'}
 -- Aplicar fora de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>.
