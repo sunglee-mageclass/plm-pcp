@@ -38,10 +38,12 @@ function SeletorColuna({
   const gravada = sel.gravada === null ? "" : normKey(sel.gravada);
   const fora = sel.estado === "orfa" || sel.estado === "reprovado";
   const valor = sel.estado === "segue_kanban" ? SEGUIR_KANBAN : gravada;
+  // O seletor ocupa a largura inteira da coluna do card (não 14rem fixos: "Seguir o kanban (a partir de Em Modelagem)" cortava o nome da coluna) e, se ainda assim faltar espaço, o texto inteiro fica no `title`.
+  const textoAtual = sel.estado === "segue_kanban" ? textoSeguirKanban(sel.inicio) : (opcoes.find((o) => normKey(o.key) === gravada)?.label ?? gravada);
   return (
     <div className="space-y-1">
       <Select value={valor} disabled={disabled} onValueChange={(v) => onChange(v === SEGUIR_KANBAN ? null : v)}>
-        <SelectTrigger id={id} aria-label={rotuloAcessivel} className="w-full sm:w-56">
+        <SelectTrigger id={id} aria-label={rotuloAcessivel} title={textoAtual} className="w-full">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
@@ -163,7 +165,7 @@ export function CamposObrigatoriosCard({
         <div data-colab-path="cfg:obrig_colunas" className={"space-y-4 " + anelColunas}>
           {erro && (
             <div className="space-y-2 text-sm">
-              <p className="text-destructive font-medium">Não foi possível carregar os campos liberados para esta loja.</p>
+              <p className="text-destructive font-medium">Não foi possível carregar os campos obrigatórios desta loja.</p>
               <Button type="button" variant="outline" size="sm" onClick={onTentarDeNovo} disabled={tentando}>
                 {tentando ? "Tentando…" : "Tentar de novo"}
               </Button>

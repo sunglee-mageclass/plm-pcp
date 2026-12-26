@@ -187,23 +187,35 @@ describe("CamposObrigatoriosCard (nível 2)", () => {
     expect(gatilho("NCM: comprados, a partir de")).toBeDefined();
   });
 
-  it("lista vazia: 'Nenhum campo liberado para esta loja.'; carregando e erro NÃO dizem isso", () => {
+  it("M-3: o seletor ocupa a largura da coluna do card (não 14rem fixos) e leva o texto inteiro no `title`, para o nome da coluna nunca ficar cortado sem saída", () => {
+    nivel2({ colunas: { proprio: { ncm_preenchido: "em_modelagem" }, comprado: {}, inicio: { proprio: "stand_by" } } });
+    const segue = gatilho("Molde: a partir de");
+    expect(segue.className).toContain("w-full");
+    expect(segue.className).not.toContain("sm:w-56");
+    expect(segue.getAttribute("title")).toBe("Seguir o kanban (a partir de Stand By)");
+    const propria = gatilho("NCM: a partir de");
+    expect(propria.getAttribute("title")).toBe("Em Modelagem");
+  });
+
+  it("lista vazia: 'Nenhum campo obrigatório marcado para esta loja.'; carregando e erro NÃO dizem isso", () => {
     nivel2({ permitidos: [] });
-    expect(texto()).toContain("Nenhum campo liberado para esta loja.");
+    expect(texto()).toContain("Nenhum campo obrigatório marcado para esta loja.");
+    expect(texto()).not.toContain("liberad");
     act(() => { raiz!.unmount(); }); document.body.replaceChildren();
     nivel2({ permitidos: undefined });
     expect(texto()).toContain("Carregando…");
-    expect(texto()).not.toContain("Nenhum campo liberado");
+    expect(texto()).not.toContain("Nenhum campo obrigatório marcado");
     act(() => { raiz!.unmount(); }); document.body.replaceChildren();
     const p = nivel2({ permitidos: undefined, erro: true });
-    expect(texto()).not.toContain("Nenhum campo liberado");
+    expect(texto()).not.toContain("Nenhum campo obrigatório marcado");
     clicar(botao("Tentar de novo")!);
     expect(p.onTentarDeNovo).toHaveBeenCalledTimes(1);
   });
 
   it("refazendo a leitura: o aviso FICA e o botão diz 'Tentando…' (desabilitado)", () => {
     nivel2({ permitidos: undefined, erro: true, tentando: true });
-    expect(texto()).toContain("Não foi possível carregar os campos liberados para esta loja.");
+    expect(texto()).toContain("Não foi possível carregar os campos obrigatórios desta loja.");
+    expect(texto()).not.toContain("liberad");
     expect(botao("Tentando…")!.disabled).toBe(true);
     expect(botao("Tentar de novo")).toBeUndefined();
     expect(texto()).not.toContain("Carregando…");
@@ -337,6 +349,11 @@ describe("Config da Loja — ligação dos 2 cards (gate de fonte)", () => {
     expect(pagina).toMatch(/<ObrigInicioToggle\s+label=\{label\}\s+estado=\{estadoInicioDaColuna\(inicioObrig, key, fluxoKeys\)\}/);
     expect(pagina).toContain('onToggle={(ligar) => ligarInicioObrig("proprio", ligar ? key : null)}');
     expect(pagina).toContain('onInicioObrigChange={(coluna) => ligarInicioObrig("comprado", coluna)}');
+  });
+  it("M-2: o botão do Fluxo de Revenda também fica desabilitado até a página carregar (`!hydrated`), como o do Status do Kanban", () => {
+    expect(pagina).toContain("inicioObrigDesabilitado={!hydrated}");
+    expect(pagina).toMatch(/<ObrigInicioToggle\s+label=\{label\}\s+estado=\{estadoInicioDaColuna\(inicioObrig, key, fluxoKeys\)\}\s+disabled=\{inicioObrigDesabilitado\}/);
+    expect(pagina).toMatch(/<ObrigInicioToggle\s+label=\{label\}\s+estado=\{estadoInicioDaColuna\(cfg\.obrig_colunas\.inicio\?\.proprio, key, boardKeysTela\)\}\s+disabled=\{!hydrated\}/);
   });
   it("a guarda de 'alterações não salvas' enxerga o rascunho do nível 1", () => {
     expect(pagina).toContain("useUnsavedGuard({ dirty: dirty || listaObrigSuja, blockNav: true })");

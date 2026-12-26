@@ -1633,6 +1633,7 @@ function ConfiguracoesLojaPage() {
           campos={cfg.revenda_campos}
           inicioObrig={cfg.obrig_colunas.inicio?.comprado ?? null}
           onInicioObrigChange={(coluna) => ligarInicioObrig("comprado", coluna)}
+          inicioObrigDesabilitado={!hydrated}
           chaveLigada={kanbanChaveLigada}
           condsModuloOff={condsModuloOff}
           onColunasChange={(revenda_kanban_colunas) => setCfg((c) => ({ ...c, revenda_kanban_colunas }))}
@@ -2359,6 +2360,7 @@ function FluxoRevendaCard({
   campos,
   inicioObrig,
   onInicioObrigChange,
+  inicioObrigDesabilitado = false,
   chaveLigada,
   condsModuloOff,
   onColunasChange,
@@ -2379,6 +2381,8 @@ function FluxoRevendaCard({
   // Campos obrigatórios: o ponto de partida dos comprados (`obrig_colunas.inicio.comprado`; `null` = nenhuma coluna ligada) e quem o muda (liga numa coluna ou desliga com `null`; só vai para o rascunho).
   inicioObrig: string | null;
   onInicioObrigChange: (coluna: string | null) => void;
+  // A página ainda não carregou a config (`!hydrated`): o botão do ponto de partida fica desabilitado, como o do "Status do Kanban" (um clique antes da hora mexeria num rascunho que ainda não existe).
+  inicioObrigDesabilitado?: boolean;
   // Baixo 3: chave `kanban_automatico` LIGADA no banco — sem ela as etiquetas Entrada/Automática/Manual
   // e o Reprovado travado mentiriam (nenhuma coluna anda sozinha de verdade).
   chaveLigada: boolean;
@@ -2491,27 +2495,30 @@ function FluxoRevendaCard({
                   <ObrigInicioToggle
                     label={label}
                     estado={estadoInicioDaColuna(inicioObrig, key, fluxoKeys)}
+                    disabled={inicioObrigDesabilitado}
                     onToggle={(ligar) => onInicioObrigChange(ligar ? key : null)}
                   />
                 </>
               );
               return (
                 <li key={`${idx}::${key}`} className="rounded-md border bg-card p-2">
-                  <div className="flex items-center gap-3">
+                  {/* `flex-wrap` + `min-w-[9rem]` no nome: o botão "Exigir campos obrigatórios a partir daqui" traz o texto inteiro a partir de 768px e é largo; sem espaço ao lado do nome, os botões
+                      descem para a 2ª linha (como no "Status do Kanban") em vez de espremer o nome da coluna a poucos px. */}
+                  <div className="flex flex-wrap items-center gap-3">
                     <Switch
                       checked={on}
                       onCheckedChange={(v) => toggleColuna(key, v)}
                       aria-label={`Coluna "${label}" na revenda`}
                     />
                     <span
-                      className="flex-1 cursor-pointer select-none truncate text-sm"
+                      className="min-w-[9rem] flex-1 cursor-pointer select-none truncate text-sm"
                       onClick={() => toggleColuna(key, !on)}
                     >
                       {label}
                     </span>
-                    <div className="hidden shrink-0 items-center gap-2 md:flex">{extra}</div>
+                    <div className="hidden max-w-full shrink-0 flex-wrap items-center justify-end gap-2 md:flex">{extra}</div>
                   </div>
-                  <div className="mt-2 flex items-center justify-end gap-2 md:hidden">{extra}</div>
+                  <div className="mt-2 flex flex-wrap items-center justify-end gap-2 md:hidden">{extra}</div>
                 </li>
               );
             })}

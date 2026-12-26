@@ -164,7 +164,7 @@ describe("linhasObrig — o que o card do nível 2 mostra por campo", () => {
   });
   it("lista vazia: nenhuma linha (a tela mostra o texto de lista vazia)", () => {
     expect(linhasObrig({ ...args, permitidos: [] })).toEqual([]);
-    expect(TEXTO_SEM_CAMPOS).toBe("Nenhum campo liberado para esta loja.");
+    expect(TEXTO_SEM_CAMPOS).toBe("Nenhum campo obrigatório marcado para esta loja.");
   });
   it("campo de OBRIG_NA_COMPRADO: no fluxo comprado é 'não se aplica' (sem seletor); os outros têm seletor", () => {
     const l = linhasObrig(args);
@@ -298,7 +298,7 @@ describe("Auditoria legível das 3 gravações do nível 1 e do nível 2", () =>
   it("rótulos das colunas da config e do campo da lista", () => {
     expect(CAMPO_LABEL.obrig_colunas).toBe("Campos obrigatórios (coluna de cada um)");
     expect(CAMPO_LABEL.obrig_exige_envio).toBe("Exigir também ao enviar (Explosão e PCP)");
-    expect(CAMPO_LABEL.campos).toBe("Campos que a loja pode exigir");
+    expect(CAMPO_LABEL.campos).toBe("Campos obrigatórios da loja");
   });
   it("valores: Sim/Não, mapa de colunas e lista de campos pelo NOME do campo", () => {
     expect(valLegivel("obrig_exige_envio", true, {})).toBe("Sim");
@@ -368,8 +368,8 @@ describe("Auditoria legível das 3 gravações do nível 1 e do nível 2", () =>
     });
   });
   it("a tabela do nível 1 ganha nome em português na entidade e na descrição", () => {
-    expect(nomeDaEntidade("tenant_config_obrig_permitidos", null)).toBe("Campos que a loja pode exigir");
-    expect(descricaoLegivel("Editou tenant_config_obrig_permitidos")).toBe("Editou Campos que a loja pode exigir");
+    expect(nomeDaEntidade("tenant_config_obrig_permitidos", null)).toBe("Campos obrigatórios da loja");
+    expect(descricaoLegivel("Editou tenant_config_obrig_permitidos")).toBe("Editou Campos obrigatórios da loja");
     expect(nomeDaEntidade("Configuração da Loja", "tenant_config")).toBe("Configuração da Loja");
   });
 });

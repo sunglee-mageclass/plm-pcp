@@ -196,10 +196,10 @@ function SortableItem({
             Requisitos + Explosão + Excluir), a linha fica estreita demais no mobile p/ os
             3 controles de 44px ao lado do rótulo — desce pra 2ª linha (abaixo). */}
         {!extra && trashButton}
-        {extra && <div className="hidden shrink-0 items-center gap-2 md:flex">{extra}{trashButton}</div>}
+        {extra && <div className="hidden max-w-full shrink-0 flex-wrap items-center justify-end gap-2 md:flex">{extra}{trashButton}</div>}
       </div>
       {extra && (
-        <div className="mt-2 flex items-center justify-end gap-2 md:hidden">{extra}{trashButton}</div>
+        <div className="mt-2 flex flex-wrap items-center justify-end gap-2 md:hidden">{extra}{trashButton}</div>
       )}
     </li>
   );

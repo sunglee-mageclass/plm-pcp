@@ -29,7 +29,7 @@ export type GrupoObrig = "Planejamento" | "Desenvolvimento";
 /** O valor do item "Seguir o kanban" dos seletores (nunca é uma chave de coluna: as chaves do quadro são texto de rótulo em minúsculas, sem `__`). */
 export const SEGUIR_KANBAN = "__seguir_kanban__";
 
-export const TEXTO_SEM_CAMPOS = "Nenhum campo liberado para esta loja.";
+export const TEXTO_SEM_CAMPOS = "Nenhum campo obrigatório marcado para esta loja.";
 export const TEXTO_COLUNA_ORFA = "A coluna escolhida não existe mais: este campo não está sendo exigido.";
 export const TEXTO_COLUNA_REPROVADO = 'Reprovado não pode ser a coluna de um campo obrigatório. Escolha outra coluna ou "Seguir o kanban".';
 /** O campo marcado pelo super admin sem coluna própria, num fluxo em que nenhuma coluna do kanban tem o botão ligado: ele ainda não vale em lugar nenhum. */
@@ -39,6 +39,8 @@ export const TEXTO_INICIO_ORFAO = 'A coluna de partida do kanban não existe mai
 export const TEXTO_INICIO_REPROVADO = 'Reprovado não pode ser a coluna de partida. Ligue "Exigir campos obrigatórios a partir daqui" em outra coluna do kanban.';
 export const TEXTO_BOTAO_INICIO = "Exigir campos obrigatórios a partir daqui";
 export const TEXTO_COLUNA_INCLUIDA = "incluída";
+/** O estado LIGADO do botão, em texto (nunca só a cor do preenchimento): aparece ao lado do botão da coluna de partida; as colunas depois dela mostram "incluída". */
+export const TEXTO_INICIO_LIGADO = "Ligado — a partir daqui";
 export const TEXTO_DICA_GRADE = "A grade também pode ser preenchida pela Lista tipo Excel.";
 
 const CHAVES_DO_CATALOGO: ReadonlySet<string> = new Set(OBRIG_CAMPOS.map((c) => c.key));

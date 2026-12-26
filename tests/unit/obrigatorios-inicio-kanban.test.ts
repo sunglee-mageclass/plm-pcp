@@ -11,8 +11,9 @@ import { serializarColuna } from "@/lib/config-loja-colab";
 import { TEXTO_VALOR_OCULTO, valLegivel } from "@/lib/audit-legivel";
 import { mensagemErro } from "@/lib/erro-mensagem";
 import { ObrigInicioToggle } from "@/components/admin/ObrigInicioToggle";
+import { elementoDoPath } from "@/lib/colab/colab-field-path";
 import {
-  TEXTO_BOTAO_INICIO, definirColunaObrig, definirInicioObrig, estadoInicioDaColuna, linhasObrig, normalizarObrigColunas, resumirObrigColunas, resumirObrigColunasDiferenca,
+  TEXTO_BOTAO_INICIO, TEXTO_COLUNA_INCLUIDA, TEXTO_INICIO_LIGADO, definirColunaObrig, definirInicioObrig, estadoInicioDaColuna, linhasObrig, normalizarObrigColunas, resumirObrigColunas, resumirObrigColunasDiferenca,
   type ColunaBoard, type ObrigColunasMapa,
 } from "@/lib/obrigatorios/config-tela";
 
@@ -113,30 +114,65 @@ describe("ObrigInicioToggle — o botão da coluna", () => {
     expect(t.el.innerHTML).toBe("");
     t.fim();
   });
-  it("desligado: 'Exigir campos obrigatórios a partir daqui', aria-pressed=false; clicar LIGA nesta coluna", () => {
+  it("desligado: o botão traz escrito 'Exigir campos obrigatórios a partir daqui'; aria-pressed=false; clicar LIGA nesta coluna", () => {
     const t = monta("desligado");
     const b = t.el.querySelector("button")!;
-    expect(b.getAttribute("aria-label")).toBe(`${TEXTO_BOTAO_INICIO} em "Modelagem" (desligado)`);
+    expect(b.textContent).toBe(TEXTO_BOTAO_INICIO); // o texto EXATO, não o rótulo curto "Obrigatórios"
     expect(b.getAttribute("aria-pressed")).toBe("false");
-    expect(t.el.textContent).not.toContain("incluída");
+    expect(b.getAttribute("aria-label")).toBe(`${TEXTO_BOTAO_INICIO} em "Modelagem"`); // o estado é do aria-pressed: o nome não o repete
+    expect(t.el.textContent).not.toContain(TEXTO_COLUNA_INCLUIDA);
+    expect(t.el.textContent).not.toContain(TEXTO_INICIO_LIGADO);
     act(() => { b.click(); });
     expect(t.onToggle).toHaveBeenCalledWith(true);
     t.fim();
   });
-  it("ligado: aria-pressed=true; clicar DESLIGA", () => {
+  it("o texto aparece a partir de 768px (`md`, o mesmo corte do 44px dos irmãos REF e Explosão) e vai em sr-only abaixo disso: nunca `sm`, que vazaria da caixa entre 640 e 767px", () => {
+    const t = monta("desligado");
+    const b = t.el.querySelector("button")!;
+    const texto = b.querySelector("span")!;
+    expect(texto.className).toContain("max-md:sr-only");
+    expect(texto.className).not.toContain("max-sm:sr-only");
+    expect(b.className).toContain("max-md:w-11");
+    t.fim();
+  });
+  it("ligado: aria-pressed=true; o ESTADO aparece em texto ('Ligado — a partir daqui'), não só na cor do preenchimento; clicar DESLIGA", () => {
     const t = monta("ligado");
     const b = t.el.querySelector("button")!;
     expect(b.getAttribute("aria-pressed")).toBe("true");
+    expect(b.getAttribute("aria-label")).toBe(`${TEXTO_BOTAO_INICIO} em "Modelagem"`); // sem "(ligado)": o leitor de tela não anuncia o estado 2 vezes
+    expect(TEXTO_INICIO_LIGADO).toBe("Ligado — a partir daqui");
+    const estado = Array.from(t.el.querySelectorAll("span")).find((x) => x.textContent === TEXTO_INICIO_LIGADO);
+    expect(estado, "texto de estado ao lado do botão").toBeDefined();
+    expect(estado!.className, "visível em qualquer largura (inclusive no celular, onde o botão é só o ícone)").not.toContain("sr-only");
+    expect(t.el.textContent).not.toContain(TEXTO_COLUNA_INCLUIDA);
     act(() => { b.click(); });
     expect(t.onToggle).toHaveBeenCalledWith(false);
     t.fim();
   });
   it("incluida: mostra 'incluída' e o botão segue disponível (para mover o ponto de partida para esta coluna)", () => {
     const t = monta("incluida");
-    expect(t.el.textContent).toContain("incluída");
+    expect(t.el.textContent).toContain(TEXTO_COLUNA_INCLUIDA);
+    expect(t.el.textContent).not.toContain(TEXTO_INICIO_LIGADO);
     act(() => { t.el.querySelector("button")!.click(); });
     expect(t.onToggle).toHaveBeenCalledWith(true);
     t.fim();
+  });
+  it("I-2 anel de presença: o botão NÃO leva `data-colab-path` (repetido por linha, o anel de `cfg:obrig_colunas` cairia no 1º botão da lista); o caminho continua achando só o card", () => {
+    const a = monta("ligado");
+    const b = monta("incluida");
+    expect(a.el.querySelector("[data-colab-path]")).toBeNull();
+    expect(b.el.querySelector("[data-colab-path]")).toBeNull();
+    // a página: os botões das 2 listas vêm ANTES do card "Campos obrigatórios" no DOM
+    const pagina = document.createElement("div");
+    const lista = document.createElement("div");
+    lista.setAttribute("data-colab-path", "cfg:status_kanban");
+    lista.append(a.el, b.el);
+    const card = document.createElement("div");
+    card.setAttribute("data-colab-path", "cfg:obrig_colunas");
+    pagina.append(lista, card);
+    expect(elementoDoPath("cfg:obrig_colunas", pagina)).toBe(card);
+    a.fim();
+    b.fim();
   });
   it("página ainda sem carregar: o botão fica desabilitado e não chama a página", () => {
     const t = monta("desligado", { disabled: true });
