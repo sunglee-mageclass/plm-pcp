@@ -31,10 +31,12 @@ const SIGS = {
   ce: "public._obrig_colunas_efetivas(uuid,boolean,text[])",
   av: "public._avaliar_condicoes_kanban_core(uuid,uuid[])",
   ver: "public._obrig_veredito(text[],jsonb,text[],boolean)",
+  mas: "public._auditoria_dados_mascarados(text,jsonb,integer)", // Task 16: a isencao das 4 chaves de dinheiro do catalogo no mapa da config (Auditoria)
+  mapa: "public._corvo_mapa_permissao()", // Task 16: as 4 chaves no mapa do corvo
 } as const;
 type Chave = keyof typeof SIGS;
-const ANTES: Record<Chave, string> = { cat: "574aed8ca45f1c9de307cdc6f08c54ba", uni: "823fddb198294f5bbbc21665b22b400a", ce: "58cb369a1e737cc06bd27a8431dbd018", av: "02b58368012eb56952b701029363ecfa", ver: "8d3aea7ad9693b0d671a9e07fb5b2bb2" };
-const DEPOIS: Record<Chave, string> = { cat: "fc4331d75a61e2de4fc4aede4bc9746c", uni: "7177f0b4d5ac582d2095535f6730c778", ce: "b7553bb9aabdc9d9fe94463775c54145", av: "bd6b4dcc35ccde8e0d3981f97f341f93", ver: "775581463c28d54c8da2eb73afdc14e9" };
+const ANTES: Record<Chave, string> = { cat: "574aed8ca45f1c9de307cdc6f08c54ba", uni: "823fddb198294f5bbbc21665b22b400a", ce: "58cb369a1e737cc06bd27a8431dbd018", av: "02b58368012eb56952b701029363ecfa", ver: "8d3aea7ad9693b0d671a9e07fb5b2bb2", mas: "178a44acc89ac8fa82e41a2b1d8ea017", mapa: "a87d9ea9b4394d0d127f048595b61a4e" };
+const DEPOIS: Record<Chave, string> = { cat: "fc4331d75a61e2de4fc4aede4bc9746c", uni: "7177f0b4d5ac582d2095535f6730c778", ce: "b7553bb9aabdc9d9fe94463775c54145", av: "bd6b4dcc35ccde8e0d3981f97f341f93", ver: "775581463c28d54c8da2eb73afdc14e9", mas: "52a47dcb819d00760aeb7edc207ca3ac", mapa: "e898ff8e56a713f43c57f321d782c492" };
 const NOVAS_MD5: Record<string, string> = {
   "public._obrig_cond_ref_sku(uuid)": "924d9e11debc484049b708cb533afc4a",
   "public._obrig_cond_preco_custo(uuid)": "318976348a4fb4bbe77e02aae3f96cc4",
@@ -43,7 +45,7 @@ const NOVAS_MD5: Record<string, string> = {
 
 const md5 = async (c: Client, sig: string): Promise<string | null> =>
   (await um<{ m: string | null }>(c, "SELECT md5(pg_get_functiondef(to_regprocedure($1))) AS m", [sig])).m;
-const md5s = async (c: Client): Promise<Record<Chave, string | null>> => ({ cat: await md5(c, SIGS.cat), uni: await md5(c, SIGS.uni), ce: await md5(c, SIGS.ce), av: await md5(c, SIGS.av), ver: await md5(c, SIGS.ver) });
+const md5s = async (c: Client): Promise<Record<Chave, string | null>> => ({ cat: await md5(c, SIGS.cat), uni: await md5(c, SIGS.uni), ce: await md5(c, SIGS.ce), av: await md5(c, SIGS.av), ver: await md5(c, SIGS.ver), mas: await md5(c, SIGS.mas), mapa: await md5(c, SIGS.mapa) });
 /** O erro (ou null) de um comando, num savepoint (a txn do teste continua). */
 async function erro(c: Client, sql: string, p: unknown[] = []): Promise<string | null> {
   await c.query("SAVEPOINT erro_t14b");
@@ -89,7 +91,7 @@ describe.skipIf(!RODA)("obrig-campos-integracao — catálogo, lista do super ad
     });
   });
 
-  it("registro: a 999600 é a ÚLTIMA da fila, só tem `down` (sem `drop`), a sentinela é a função da REF; o md5 das 8 funções é o do cabeçalho", async () => {
+  it("registro: a 999600 é a ÚLTIMA da fila, só tem `down` (sem `drop`), a sentinela é a função da REF; o md5 das 10 funções (7 redefinidas + 3 novas) é o do cabeçalho", async () => {
     const e = OBRIG_FILA[OBRIG_FILA.length - 1];
     expect(e.id).toBe("999600");
     expect(e.down).toBe(DOWN);
@@ -324,7 +326,7 @@ describe.skipIf(!RODA)("obrig-campos-integracao — D8, ACL, `_down` → ida e a
     });
   });
 
-  it("down_e_ida: o `_down` devolve as 5 ao texto de ANTES (md5, o veredito D8 incluído) e APAGA as 3 novas; a ida volta ao DEPOIS; reaplicar (ida e down) é idempotente", async () => {
+  it("down_e_ida: o `_down` devolve as 7 ao texto de ANTES (md5, o veredito D8, a máscara da Auditoria e o mapa do corvo incluídos) e APAGA as 3 novas; a ida volta ao DEPOIS; reaplicar (ida e down) é idempotente", async () => {
     await withTx(async (c) => {
       await garante(c);
       await sem999600(c);
@@ -337,6 +339,45 @@ describe.skipIf(!RODA)("obrig-campos-integracao — D8, ACL, `_down` → ida e a
       await aplicarArquivo(c, MIG); // idempotente
       expect(await md5s(c)).toEqual(DEPOIS);
       for (const s of NOVAS) expect(await md5(c, s), s).toBe(NOVAS_MD5[s]);
+    });
+  });
+
+  it("estado_misto_e_guarda_dos_7: a ida aceita, POR FUNCAO, o texto de ANTES ou o DEPOIS (a mascara e o mapa do corvo incluidos): so a mascara e o mapa no DEPOIS e o resto no ANTES completa ate o DEPOIS; texto estranho no mapa recusa a ida e o `_down` (P0001 obrig9996_*) sem mudar nada", async () => {
+    await withTx(async (c) => {
+      await garante(c);
+      const defDe = async (sig: string): Promise<string> => (await um<{ d: string }>(c, "SELECT pg_get_functiondef(to_regprocedure($1)) AS d", [sig])).d;
+      const defMas = await defDe(SIGS.mas);
+      const defMapa = await defDe(SIGS.mapa);
+      const tentaArq = async (arq: string): Promise<string | null> => {
+        try {
+          await aplicarArquivo(c, arq);
+          return null;
+        } catch (e: any) {
+          return String(e.message);
+        }
+      };
+      // (a) estado misto: so a mascara e o mapa no DEPOIS (o resto no ANTES) -> a ida completa
+      await sem999600(c);
+      expect(await md5s(c)).toEqual(ANTES);
+      await c.query(defMas);
+      await c.query(defMapa);
+      expect(await md5(c, SIGS.mas)).toBe(DEPOIS.mas);
+      expect(await md5(c, SIGS.mapa)).toBe(DEPOIS.mapa);
+      expect(await md5(c, SIGS.cat)).toBe(ANTES.cat);
+      expect(await tentaArq(MIG)).toBeNull();
+      expect(await md5s(c)).toEqual(DEPOIS);
+      // (b) texto estranho no mapa, com a 999600 viva: o `_down` recusa e nada muda
+      await c.query(`CREATE OR REPLACE FUNCTION public._corvo_mapa_permissao() RETURNS TABLE(condicao text, variante text, perna text, pagina text) LANGUAGE sql IMMUTABLE SET search_path TO 'public' AS $$ SELECT 'x'::text, ''::text, 'qualquer'::text, 'y'::text $$`);
+      const estranho = await md5(c, SIGS.mapa);
+      expect(await tentaArq(DOWN)).toContain("obrig9996_down");
+      expect(await md5(c, SIGS.mapa)).toBe(estranho);
+      expect(await md5(c, SIGS.cat), "o catalogo nao foi tocado pelo _down recusado").toBe(DEPOIS.cat);
+      // (c) o mesmo texto estranho com a 999600 desfeita (as demais no ANTES): a ida recusa e nada muda
+      await c.query(defMapa); // volta o mapa ao DEPOIS para o _down passar
+      await sem999600(c);
+      await c.query(`CREATE OR REPLACE FUNCTION public._corvo_mapa_permissao() RETURNS TABLE(condicao text, variante text, perna text, pagina text) LANGUAGE sql IMMUTABLE SET search_path TO 'public' AS $$ SELECT 'x'::text, ''::text, 'qualquer'::text, 'y'::text $$`);
+      expect(await tentaArq(MIG)).toContain("obrig9996_fn");
+      expect(await md5(c, SIGS.cat), "a ida recusada nao tocou em nada").toBe(ANTES.cat);
     });
   });
 

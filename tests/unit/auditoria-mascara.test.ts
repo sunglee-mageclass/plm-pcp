@@ -44,6 +44,7 @@ import {
   PALAVRAS_DINHEIRO,
 } from "../fixtures/audit-campos-sensiveis";
 import { OBRIG_CAMPOS } from "@/lib/obrigatorios/catalogo";
+import { OBRIG_CHAVES_DINHEIRO_ISENTAS, OBRIG_MAPA_NA_CONFIG } from "@/lib/auditoria/mascara";
 
 const SQL_LEITURA = readFileSync("supabase/migrations/20261231650000_auditoria_leitura.sql", "utf8");
 const SQL_GRAVADORES = readFileSync("supabase/migrations/20261231620000_auditoria_gravadores.sql", "utf8");
@@ -51,6 +52,8 @@ const SQL_GRAVADORES = readFileSync("supabase/migrations/20261231620000_auditori
 const SQL_MURAL_AUDITORIA = readFileSync("supabase/migrations/20261231991000_mural_auditoria.sql", "utf8");
 /** A 998800 (campos obrigatórios, Task 8B): redefine `_auditoria_numjson_ok` com o texto da 991000 + 2 itens no fim da lista (`tenant_config.obrig_colunas`, `tenant_config_obrig_permitidos.campos`). É a função VIGENTE. */
 const SQL_OBRIG_AUDITORIA = readFileSync("supabase/migrations/20261231998800_obrig_auditoria_valores.sql", "utf8");
+/** A 999600 (Task 16): redefine `_auditoria_dados_mascarados` com a isencao estreita das 4 chaves de dinheiro do catalogo dentro do mapa `tenant_config.obrig_colunas`. */
+const SQL_OBRIG_CAMPOS_INTEGRACAO = readFileSync("supabase/migrations/20261231999600_obrig_campos_integracao.sql", "utf8");
 
 /** Corpo da função `_auditoria_campo_sensivel` na 650000. */
 function corpoFuncaoSensivel(): string {
@@ -325,7 +328,7 @@ describe("2º crivo: número e JSON só passam se a chave está na lista permiti
     expect(numeroOuJsonPermitido("tenant_config", "kanban_transicoes")).toBe(true); // o que já passava segue passando
   });
 
-  it("Campos obrigatórios (998800): as chaves de dentro de `tenant_config.obrig_colunas` na fixture de deriva são `proprio`, `comprado`, `inicio` (999500) e as chaves EXATAS do catálogo; só as 4 com palavra de dinheiro no nome (preco_*) a máscara esconde", () => {
+  it("Campos obrigatórios (998800): as chaves de dentro de `tenant_config.obrig_colunas` na fixture de deriva são `proprio`, `comprado`, `inicio` (999500) e as chaves EXATAS do catálogo; só as 4 com palavra de dinheiro no nome (preco_*) a máscara esconde PELO NOME (dentro do mapa a 999600 as isenta: teste abaixo)", () => {
     const interna = JSON_CHAVES_INTERNAS["tenant_config.obrig_colunas"];
     expect(interna, "coluna classificada na fixture").toBeDefined();
     expect([...interna].sort()).toEqual(["comprado", "inicio", "proprio", ...OBRIG_CAMPOS.map((c) => c.key)].sort());
@@ -334,6 +337,30 @@ describe("2º crivo: número e JSON só passam se a chave está na lista permiti
     // a coluna é vigiada (está na lista permitida) e não é de chave escolhida pela loja
     expect(NUMJSON_SEGURAS).toContain("tenant_config.obrig_colunas");
     expect(JSON_CHAVEADAS_PELA_LOJA).not.toContain("tenant_config.obrig_colunas");
+  });
+
+  it("Campos obrigatórios (999600, Task 16): a isenção é ESTREITA e igual no SQL e no site — as 4 chaves (e só elas) × só `tenant_config.obrig_colunas` × só abaixo do 1º nível; custo de verdade no mesmo mapa e a mesma chave em outra coluna seguem escondidos", () => {
+    // as 4 do SQL = as 4 do site = as chaves do catálogo com palavra de dinheiro no nome
+    const m = /v_k = ANY \(ARRAY\[([^\]]+)\]\)/.exec(SQL_OBRIG_CAMPOS_INTEGRACAO);
+    expect(m, "a lista isenta está na função da 999600").not.toBeNull();
+    const doSql = [...m![1].matchAll(/'([a-z_]+)'/g)].map((x) => x[1]).sort();
+    expect(doSql).toEqual([...OBRIG_CHAVES_DINHEIRO_ISENTAS].sort());
+    const mascara = new RegExp(`(${PALAVRAS_DINHEIRO.join("|").replace(/ /g, "[ _]")})`, "i");
+    expect(OBRIG_CAMPOS.map((c) => c.key).filter((k) => mascara.test(k)).sort()).toEqual(doSql);
+    // o par EXATO tabela + coluna do SQL = o do site
+    expect(SQL_OBRIG_CAMPOS_INTEGRACAO).toContain(`_nivel = 0 AND _tabela = '${OBRIG_MAPA_NA_CONFIG.tabela}' AND v_k = '${OBRIG_MAPA_NA_CONFIG.coluna}'`);
+    expect(SQL_OBRIG_CAMPOS_INTEGRACAO).toContain("AND NOT (_tabela = '_obrig_json' AND _nivel > 0 AND v_k = ANY (");
+    // comportamento do site (a ficha do Histórico): o mapa com as 4 + `inicio` aparece inteiro; 1 chave de custo de verdade no mesmo mapa esconde
+    const mapa = { proprio: { inicio: "aprovado", preco_custo_calculado: "aprovado", preco_venda_preenchido: "em_ajuste", preco_atacado_preenchido: "aprovado", preco_anterior_preenchido: "aprovado" }, comprado: { ncm_preenchido: "aprovado" } };
+    expect(valorEscondidoNaFicha("Configuração da Loja", "obrig_colunas", { de: { proprio: {}, comprado: {} }, para: mapa })).toBe(false);
+    expect(valorEscondidoNaFicha("Configuração da Loja", "obrig_colunas", { de: { proprio: {}, comprado: {} }, para: { ...mapa, proprio: { ...mapa.proprio, custo_x: "aprovado" } } })).toBe(true);
+    expect(valorEscondidoNaFicha("Configuração da Loja", "obrig_colunas", { de: { proprio: {}, comprado: {} }, para: { proprio: { valor_x: "aprovado" }, comprado: {} } })).toBe(true);
+    // a mesma coisa em OUTRA coluna da config, ou em outra tabela, segue escondida
+    expect(valorEscondidoNaFicha("Configuração da Loja", "kanban_requisitos", { de: {}, para: { proprio: { preco_custo_calculado: "aprovado" } } })).toBe(true);
+    expect(valorEscondidoNaFicha("Modelo", "obrig_colunas", { de: {}, para: mapa })).toBe(true);
+    // a chave de dinheiro no 1º nível do registro (o campo em si) segue pelo crivo de sempre
+    expect(campoSensivel("tenant_config", "preco_custo_calculado")).toBe(true);
+    expect(campoSensivel("_obrig_json", "custo_x")).toBe(true);
   });
 
   it("Versão do card (991000, revisão final): a função SQL tem UMA condição `modelos` + `Versão` exata, o espelho do site a repete e nada mais cruza (dinheiro, outra tabela, outro rótulo)", () => {

@@ -22,7 +22,7 @@
 --       desce com a pseudo-tabela '_obrig_json'); qualquer outra chave, coluna ou tabela segue o crivo por nome de sempre e todo valor em reais segue escondido. A lista tenant_config_obrig_permitidos.campos ja aparecia inteira (e uma lista de textos; o crivo por nome so olha
 --       chave de objeto): nada muda nela. Quem ve custo recebe exatamente o que recebia. Com esta viva o texto da funcao NAO e o da 650000: o _down da 650000 (e reaplicar a 650000) recusa; desfaca ESTA antes.
 --   (7) _corvo_mapa_permissao() (da 910000, corvo): as 4 chaves entram no mapa (sem isso a RPC corvo_quem_pode as ignorava). REF / SKU = quem edita o Planejamento OU o Desenvolvimento (o Sheet divide a secao Codigos: a REF e do Desenvolvimento; o "Tamanho em" e o SKU, do
---       Planejamento); Preco de custo = editar o Planejamento E ver algum custo (a regra do valor da M.O., vizinha na secao Preco e Custos); Cor base e Cor apelido = quem edita o cadastro de tecido. Espelho 1:1 em src/lib/corvo/permissao.ts.
+--       Planejamento); Preco de custo = editar o Planejamento E ver algum custo (a regra do valor da M.O., vizinha na secao Preco e Custos); Cor base e Cor apelido = quem edita o cadastro de tecido no card interno e, na variante revenda do mapa (as cores do comprado sao as variantes do produto), quem edita o Produto Acabado ou o Produto Importado. Espelho 1:1 em src/lib/corvo/permissao.ts.
 -- REAVALIACAO: as condicoes sao calculadas na hora (mover e enviar leem o dado de agora), com UMA excecao: o custo previsto do card INTERNO e um valor GUARDADO no card, recalculado pela fila adiada do COMMIT (orcamento de 3 s por COMMIT); por isso o Preco de custo nao conta no Salvar e so vale ao sair da coluna / no envio. Corrigir so o cadastro da cor, o SKU (gravar SKU, trocar o Formato do SKU) ou receber a OC (caminhos sem a porta dos obrigatorios) nao muda nada na hora: o card e reavaliado no proximo salvar ou mover.
 -- JANELA DO DEPLOY: qualquer horario (so CREATE OR REPLACE; sem trava de tabela). Vai DEPOIS da 999500 na ordem da frente (993000 -> ... -> 999500 -> 999600 -> SITE); banco ANTES do site (o site novo conhece as 4 chaves).
 -- DEPENDE DE: 994000/998600/999500 (_obrig_colunas_efetivas no texto da 999500; _obrig_veredito no texto da 994000), 993000 (_obrig_catalogo) e do kanban (_avaliar_condicoes_kanban_core no texto da 910000). A guarda aceita, POR FUNCAO, so o texto de ANTES ou o DEPOIS (reaplicar e no-op; estado misto passa).
@@ -50,7 +50,7 @@
 --       DEPOIS 52a47dcb819d00760aeb7edc207ca3ac
 --   public._corvo_mapa_permissao()
 --       ANTES  a87d9ea9b4394d0d127f048595b61a4e (a da 910000)
---       DEPOIS 93fac50402ef3c96eed958bb95272b10
+--       DEPOIS e898ff8e56a713f43c57f321d782c492
 --   funcoes NOVAS (DEPOIS):
 --   public._obrig_cond_ref_sku(uuid)
 --       DEPOIS 924d9e11debc484049b708cb533afc4a
@@ -84,7 +84,7 @@ BEGIN
       ('public._avaliar_condicoes_kanban_core(uuid,uuid[])', '02b58368012eb56952b701029363ecfa', 'bd6b4dcc35ccde8e0d3981f97f341f93'),
       ('public._obrig_veredito(text[],jsonb,text[],boolean)', '8d3aea7ad9693b0d671a9e07fb5b2bb2', '775581463c28d54c8da2eb73afdc14e9'),
       ('public._auditoria_dados_mascarados(text,jsonb,integer)', '178a44acc89ac8fa82e41a2b1d8ea017', '52a47dcb819d00760aeb7edc207ca3ac'),
-      ('public._corvo_mapa_permissao()', 'a87d9ea9b4394d0d127f048595b61a4e', '93fac50402ef3c96eed958bb95272b10')
+      ('public._corvo_mapa_permissao()', 'a87d9ea9b4394d0d127f048595b61a4e', 'e898ff8e56a713f43c57f321d782c492')
     ) AS x(sig, antes, depois) LOOP
     IF to_regprocedure(r.sig) IS NULL THEN
       RAISE EXCEPTION 'obrig9996_dep: % nao existe - aplique antes a migration que a cria', r.sig USING ERRCODE = 'P0001';
@@ -912,7 +912,11 @@ AS $function$
       ('preco_custo_calculado', '', 'ver_qualquer', 'dashboard_custos'),
       ('preco_custo_calculado', '', 'ver_qualquer', 'dashboard_comercial'),
       ('cor_base_definida', '', 'qualquer', 'cadastro_tecidos'),
-      ('cor_apelido_definida', '', 'qualquer', 'cadastro_tecidos')
+      ('cor_apelido_definida', '', 'qualquer', 'cadastro_tecidos'),
+      ('cor_base_definida', 'revenda', 'qualquer', 'criacao_produto_acabado'),
+      ('cor_base_definida', 'revenda', 'qualquer', 'criacao_produto_importado'),
+      ('cor_apelido_definida', 'revenda', 'qualquer', 'criacao_produto_acabado'),
+      ('cor_apelido_definida', 'revenda', 'qualquer', 'criacao_produto_importado')
     ) AS v(condicao, variante, perna, pagina)
 $function$;
 
@@ -932,7 +936,7 @@ BEGIN
       ('public._avaliar_condicoes_kanban_core(uuid,uuid[])', 'bd6b4dcc35ccde8e0d3981f97f341f93'),
       ('public._obrig_veredito(text[],jsonb,text[],boolean)', '775581463c28d54c8da2eb73afdc14e9'),
       ('public._auditoria_dados_mascarados(text,jsonb,integer)', '52a47dcb819d00760aeb7edc207ca3ac'),
-      ('public._corvo_mapa_permissao()', '93fac50402ef3c96eed958bb95272b10'),
+      ('public._corvo_mapa_permissao()', 'e898ff8e56a713f43c57f321d782c492'),
       ('public._obrig_cond_ref_sku(uuid)', '924d9e11debc484049b708cb533afc4a'),
       ('public._obrig_cond_preco_custo(uuid)', '318976348a4fb4bbe77e02aae3f96cc4'),
       ('public._obrig_cond_cor(uuid,boolean)', '656847f16c27ffcf26b0ed9f15f33365')

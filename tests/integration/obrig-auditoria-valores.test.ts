@@ -3,7 +3,7 @@
 // "Como alguem fura isto?": a mudanca so pode DESMASCARAR essas 2 chaves (o booleano `obrig_exige_envio` nunca foi mascarado: este crivo so julga numero, JSON e lista). O que e custo, a mesma coluna em outra tabela e qualquer
 // outra coluna JSON/lista continuam escondidos.
 // Roda SO na copia local, cada caso em `withTx` (BEGIN…ROLLBACK); a migration entra DENTRO da txn pelo harness (mig-txn: sem BEGIN/COMMIT, NUNCA \i). Com ou sem a 998800 ja na copia, cada caso FORCA o estado "antes"
-// (`voltaObrigAuditoriaSePreciso`) e so depois aplica a ida.
+// (`voltaObrigAuditoriaSePreciso`, que desfaz antes a 999600 se viva) e so depois aplica a ida.
 import { describe, it, expect } from "vitest";
 import type { Client } from "pg";
 import { createHash } from "node:crypto";
@@ -11,7 +11,8 @@ import { hasDb, ehBancoLocal, withTx, comoUsuario, semUsuario, um, USER_TESTE as
 import { aplicarArquivo } from "./mig-txn";
 import { aplicaMural, chama, sucesso, voltaObrigAuditoriaSePreciso, DOWN_OBRIG_AUDITORIA_998800 } from "./mural-helpers";
 import { criaUsuario, comoLogin, zeraTravas, lerArquivo, UID } from "./audg-helpers";
-import { MD5_650_SUCESSORES, MD5_998800_SUCESSORES } from "./audg-sucessores-md5";
+import { MD5_650_SUCESSORES, MD5_998800_SUCESSORES, MD5_999600_SUCESSORES } from "./audg-sucessores-md5";
+import { sem999600 } from "./obrig-helpers";
 import { OBRIG_CAMPOS } from "../../src/lib/obrigatorios/catalogo";
 
 const RODA = hasDb && ehBancoLocal();
@@ -52,6 +53,7 @@ const ACRESCIMO = ", 'tenant_config.obrig_colunas', 'tenant_config_obrig_permiti
 async function antes(fn: (c: Client) => Promise<void>): Promise<void> {
   await withTx(async (c) => {
     await aplicaMural(c, "991000");
+    await sem999600(c); // a 999600 (Task 16) libera as 4 chaves `preco_*` no mapa: estes casos medem a 998800 SOZINHA (a volta LIFO tambem a desfaz, por via das duvidas)
     await voltaObrigAuditoriaSePreciso(c);
     expect(await md5De(c)).toBe(ANTES);
     await fn(c);
@@ -349,5 +351,127 @@ describe.skipIf(!RODA)("Campos obrigatorios (Auditoria 998800): a funcao, na cop
       expect(limpa.dados.obrig_colunas).toEqual({ de: m1, para: m2 });
       expect(limpa.oculto).toBe(false);
     });
+  });
+});
+
+// ───────────────────────────────────── 999600 (Task 16): as 4 chaves `preco_*` do catalogo aparecem no mapa ─────────────────────────────────────
+const MIG_999600 = "supabase/migrations/20261231999600_obrig_campos_integracao.sql";
+const DOWN_999600 = "supabase/rollback/20261231999600_obrig_campos_integracao_down.sql";
+const SIG_MAS = "public._auditoria_dados_mascarados(text,jsonb,integer)";
+const MAS_ANTES = MD5_999600_SUCESSORES[SIG_MAS].antes; // a da 650000
+const MAS_DEPOIS = MD5_999600_SUCESSORES[SIG_MAS].depois;
+const md5Mas = async (c: Client): Promise<string | null> => (await c.query("SELECT md5(pg_get_functiondef(to_regprocedure($1))) AS m", [SIG_MAS])).rows[0]?.m ?? null;
+const PRECO4 = ["preco_anterior_preenchido", "preco_atacado_preenchido", "preco_custo_calculado", "preco_venda_preenchido"];
+
+/** Cada caso: txn nova, a 998800 viva (libera a coluna) e a 999600 VIVA (a ida dela e que isenta as 4 chaves). */
+async function com999600(fn: (c: Client) => Promise<void>): Promise<void> {
+  await withTx(async (c) => {
+    await aplicaMural(c, "991000");
+    await sem999600(c);
+    await voltaObrigAuditoriaSePreciso(c);
+    await aplicaIda(c); // a 998800
+    expect(await md5Mas(c)).toBe(MAS_ANTES);
+    const e = await tenta(c, MIG_999600);
+    expect(e, e?.message).toBeNull();
+    expect(await md5Mas(c)).toBe(MAS_DEPOIS);
+    await fn(c);
+  });
+}
+
+describe.skipIf(!RODA)("Campos obrigatorios (Auditoria 999600, Task 16): a isencao estreita das 4 chaves de dinheiro do catalogo", () => {
+  it("ida e _down: a mascara vai do texto da 650000 ao DEPOIS e volta EXATA; com a 999600 viva o `_down` da 650000 RECUSA (LIFO) e a volta da 999600 destrava; mesma ACL", async () => {
+    await com999600(async (c) => {
+      const acl = async () => (await c.query("SELECT p.proacl::text AS acl, p.provolatile AS v, p.prosecdef AS d FROM pg_proc p WHERE p.oid = to_regprocedure($1)", [SIG_MAS])).rows[0];
+      const a1 = await acl();
+      const e = await tenta(c, "supabase/rollback/20261231650000_auditoria_leitura_down.sql");
+      expect(e?.code).toBe("P0001");
+      expect(e?.message).toContain("audg650_down_texto");
+      expect(await md5Mas(c)).toBe(MAS_DEPOIS);
+      await sem999600(c);
+      expect(await md5Mas(c)).toBe(MAS_ANTES);
+      expect(await acl()).toEqual(a1);
+      expect(await tenta(c, DOWN_999600)).toBeNull(); // 2a vez: no-op
+      expect(await md5Mas(c)).toBe(MAS_ANTES);
+    });
+  });
+
+  it("quem NAO ve custo: as 4 chaves preco_* aparecem no mapa `obrig_colunas` (inclusive `inicio`), no `de` e no `para`; a lista `campos` com as 4 aparece INTEIRA", async () => {
+    await com999600(async (c) => {
+      const chaves = OBRIG_CAMPOS.map((x) => x.key);
+      const mapa = { proprio: { inicio: "em_modelagem", ...Object.fromEntries(chaves.map((k) => [k, "em_ajuste"])) }, comprado: Object.fromEntries(PRECO4.map((k) => [k, "aprovado"])) };
+      const antigo = { proprio: { preco_custo_calculado: "aprovado", inicio: "aprovado" }, comprado: {} };
+      const d1 = await mascara(c, "tenant_config", { obrig_colunas: { de: antigo, para: mapa }, obrig_exige_envio: { de: false, para: true } });
+      expect(d1.obrig_colunas).toEqual({ de: antigo, para: mapa }); // nada escondido: o mapa inteiro, as 4 e o `inicio`
+      expect(d1.obrig_exige_envio).toEqual({ de: false, para: true });
+      // a lista de chaves (so texto: o crivo por nome olha chave de objeto) aparece inteira, com as 4
+      const lista = { de: ["ncm_preenchido"], para: [...PRECO4, "ncm_preenchido", "ref_sku_definidos"] };
+      expect((await mascara(c, "tenant_config_obrig_permitidos", { campos: lista })).campos).toEqual(lista);
+      // numero (dinheiro) e JSON desconhecido no mesmo registro seguem escondidos
+      const d2 = await mascara(c, "tenant_config", { obrig_colunas: { de: antigo, para: mapa }, preco_markup: { de: 1, para: 2.5 } });
+      expect(d2.preco_markup).toEqual(OC);
+    });
+  });
+
+  it("a isencao e ESTREITA: custo de verdade no mesmo mapa, a mesma chave em outra coluna/tabela, valor em reais e a lista da Integracao seguem escondidos", async () => {
+    await com999600(async (c) => {
+      // custo_x / valor_x NO MESMO mapa: escondidos um a um (as 4 ao lado aparecem)
+      const m = await mascara(c, "tenant_config", { obrig_colunas: { de: { proprio: {}, comprado: {} }, para: { proprio: { preco_custo_calculado: "aprovado", custo_x: "aprovado", valor_y: "aprovado", markup: "aprovado" }, comprado: {} } } });
+      expect(m.obrig_colunas.para.proprio).toEqual({ preco_custo_calculado: "aprovado", custo_x: OC, valor_y: OC, markup: OC });
+      // a mesma chave em outra coluna da config, em outra tabela e no 1o nivel do registro
+      expect((await mascara(c, "tenant_config", { kanban_requisitos: { de: {}, para: { proprio: { preco_custo_calculado: "aprovado" } } } })).kanban_requisitos.para.proprio.preco_custo_calculado).toEqual(OC);
+      expect((await mascara(c, "modelos", { obrig_colunas: { de: {}, para: { proprio: { preco_custo_calculado: "aprovado" } } } })).obrig_colunas).toEqual(OC);
+      expect((await mascara(c, "tenant_config", { preco_custo_calculado: { de: "a", para: "b" } })).preco_custo_calculado).toEqual(OC);
+      expect((await mascara(c, "tenant_config", { obrig_colunas_novas: { de: { preco_custo_calculado: "a" }, para: { preco_custo_calculado: "b" } } })).obrig_colunas_novas).toEqual(OC);
+      // valor em reais de outras tabelas
+      expect((await mascara(c, "modelos", { custo_peca_previsto: { de: 10, para: 12.5 } })).custo_peca_previsto).toEqual(OC);
+      expect((await mascara(c, "produtos_acabados", { valor_unitario: { de: 10, para: 12.5 } })).valor_unitario).toEqual(OC);
+      // a lista da Integracao com chave de preco continua como hoje (escondida)
+      expect((await mascara(c, "integracao_config", { campos: { de: [], para: ["preco_custo_calculado"] } })).campos).toEqual(OC);
+    });
+  });
+
+  it("a Auditoria de verdade (auditoria_listar) para quem so tem 'Ver Auditoria': marcar 'Preco de custo' e 'Preco para venda' e dar uma coluna propria aparecem no de->para e a linha NAO fica marcada como escondida; quem ve custo recebe o mesmo; a lista campos aparece inteira", async () => {
+    await com999600(async (c) => {
+      await criaUsuario(c, VER, T, "Vera Leitora");
+      await comoUsuario(c, SUPER);
+      await c.query(`INSERT INTO public.user_permissions (user_id, tenant_id, pagina, pode_ver, pode_editar) VALUES ($1, $2, 'auditoria', true, false)`, [VER, T]);
+      await semUsuario(c);
+      const lerLinhas = async (quem: string): Promise<any[]> => {
+        await comoLogin(c, quem);
+        try {
+          const f = { user_id: SUPER, de: new Date(Date.now() - 864e5).toISOString(), ate: new Date(Date.now() + 864e5).toISOString() };
+          const r = await c.query(`SELECT public.auditoria_listar($1::jsonb, NULL, 200) AS j`, [JSON.stringify(f)]);
+          return (r.rows[0].j.grupos as any[]).flatMap((g) => g.linhas);
+        } finally {
+          await semUsuario(c);
+        }
+      };
+      const comChave = (ls: any[], chave: string): any => ls.find((l) => l.dados && Object.prototype.hasOwnProperty.call(l.dados, chave));
+      sucesso(await chama(c, SUPER, `SELECT public.obrig_definir_permitidos($1::uuid, $2::text[]) AS r`, [T, ["ncm_preenchido"]]));
+      sucesso(await chama(c, SUPER, `SELECT public.obrig_definir_permitidos($1::uuid, $2::text[]) AS r`, [T, ["ncm_preenchido", "preco_custo_calculado", "preco_venda_preenchido"]]));
+      await comoUsuario(c, SUPER);
+      await c.query(`UPDATE public.tenant_config SET obrig_colunas = $2::jsonb WHERE tenant_id = $1`,
+        [T, JSON.stringify({ proprio: { ncm_preenchido: "aprovado", preco_custo_calculado: "em_modelagem", preco_venda_preenchido: "aprovado", inicio: "desenho_tecnico" }, comprado: {} })]);
+      await semUsuario(c);
+      const v = await lerLinhas(VER);
+      const cfg = comChave(v, "obrig_colunas")!;
+      expect(cfg.dados.obrig_colunas.para).toEqual({ proprio: { ncm_preenchido: "aprovado", preco_custo_calculado: "em_modelagem", preco_venda_preenchido: "aprovado", inicio: "desenho_tecnico" }, comprado: {} });
+      expect(cfg.oculto).toBe(false);
+      const editou = v.filter((l) => l.dados && Object.prototype.hasOwnProperty.call(l.dados, "campos")).find((l) => l.dados.campos?.de && l.dados.campos?.para)!;
+      expect({ de: [...editou.dados.campos.de].sort(), para: [...editou.dados.campos.para].sort() }).toEqual({ de: ["ncm_preenchido"], para: ["ncm_preenchido", "preco_custo_calculado", "preco_venda_preenchido"] });
+      expect(editou.oculto).toBe(false);
+      // quem ve custo: a mesma coisa, crua
+      const s = comChave(await lerLinhas(SUPER), "obrig_colunas")!;
+      expect(s.dados.obrig_colunas.para).toEqual(cfg.dados.obrig_colunas.para);
+    });
+  });
+
+  it("os md5 da migration e do `_down` sao os do pino (ANTES = a 650000, DEPOIS = o texto da ida)", () => {
+    const mig = lerArquivo(MIG_999600);
+    const down = lerArquivo(DOWN_999600);
+    expect(mig).toContain(`'${MAS_ANTES}', '${MAS_DEPOIS}'`);
+    expect(mig).toContain(`'${MAS_DEPOIS}'),`);
+    expect(down).toContain(`'${MAS_ANTES}', '${MAS_DEPOIS}'`);
+    expect(MAS_ANTES).toBe("178a44acc89ac8fa82e41a2b1d8ea017");
   });
 });

@@ -4,10 +4,14 @@
  * contra o catálogo (`CONDICAO_KEYS`) e contra os 2 mapas condição→seção do Sheet (`CONDICOES_SECAO_SHEET` ∪ `CONDICOES_SECAO_BOM`).
  */
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
 import { CONDICAO_KEYS } from "@/lib/kanban-condicoes";
 import { CONDICOES_SECAO_SHEET } from "@/components/planejamento/planejamento-detail/ficha/selos-secoes";
 import { CONDICOES_SECAO_BOM } from "@/components/planejamento/planejamento-detail/ficha/selos-bom";
 import { ALVO_DA_CONDICAO, alvoDaCondicao } from "@/lib/corvo/alvos";
+
+/** Os 4 campos da Integração (999600): estão no mapa de alvos mas NÃO são condição do catálogo do kanban. */
+const OBRIG4 = ["ref_sku_definidos", "preco_custo_calculado", "cor_base_definida", "cor_apelido_definida"];
 
 /**
  * Tabela ESPERADA, copiada à mão da seção (c) do `t0-baseline.md` (37/37 chaves; NÃO derivada de `ALVO_DA_CONDICAO`): cada linha =
@@ -84,9 +88,20 @@ describe("alvoDaCondicao — anti-drift com o catálogo e com os selos de seçã
   });
 
   it("e toda chave do mapa de alvos existe no catálogo (alvo órfão de condição removida quebra aqui)", () => {
-    const catalogo = new Set(CONDICAO_KEYS);
+    // o catálogo do kanban + os 4 campos da Integração (999600, Task 16; o mapa deles vive junto: `ALVO_DOS_OBRIG_DA_INTEGRACAO` deixou de existir)
+    const catalogo = new Set([...CONDICAO_KEYS, ...OBRIG4]);
     for (const k of Object.keys(ALVO_DA_CONDICAO)) expect(catalogo.has(k), k).toBe(true);
-    expect(Object.keys(ALVO_DA_CONDICAO).length).toBe(CONDICAO_KEYS.length);
+    expect(Object.keys(ALVO_DA_CONDICAO).length).toBe(CONDICAO_KEYS.length + OBRIG4.length);
+  });
+
+  it("os 4 campos da Integração: REF / SKU leva ao campo da REF (data-corvo-alvo=ref, seção Códigos), Preço de custo à seção Preço e Custos, as cores só dizem o texto", () => {
+    expect(alvoDaCondicao("ref_sku_definidos")).toEqual({ tipo: "campo", secao: "codigos", alvo: "ref" });
+    expect(alvoDaCondicao("ref_sku_definidos", { comprado: true })).toEqual({ tipo: "campo", secao: "codigos", alvo: "ref" });
+    expect(alvoDaCondicao("preco_custo_calculado")).toEqual({ tipo: "secao", secao: "preco", alvo: "preco_custo_calculado" });
+    expect(alvoDaCondicao("cor_base_definida")).toEqual({ tipo: "texto" });
+    expect(alvoDaCondicao("cor_apelido_definida")).toEqual({ tipo: "texto" });
+    // o campo da REF existe no Sheet
+    expect(readFileSync("src/components/planejamento/planejamento-detail/codigos/CodigosSecao.tsx", "utf-8")).toContain('data-corvo-alvo="ref"');
   });
 
   it("alvo com seção = inverso de CONDICOES_SECAO_SHEET ∪ CONDICOES_SECAO_BOM", () => {

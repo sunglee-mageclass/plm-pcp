@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { destinosDoCorvo, totalDoDestino } from "@/lib/corvo/destinos";
 import { PREFIXO_OBRIGATORIO, SUBTITULO_DESTINO_COM_OBRIGATORIO, TITULO_SAIR_DA_ETAPA, falaDoCorvo, fraseItem, type EstadoCorvo, type ItemFala } from "@/lib/corvo/fala";
 import { chavesQuemPode, conferenciaDoCorvo, montarEstadoCorvo, type EntradaEstadoCorvo } from "@/components/planejamento/planejamento-detail/corvo/useCorvo";
-import { ALVO_DA_CONDICAO, ALVO_DOS_OBRIG_DA_INTEGRACAO, alvoDaCondicao } from "@/lib/corvo/alvos";
+import { ALVO_DA_CONDICAO, alvoDaCondicao } from "@/lib/corvo/alvos";
 import { PAGINA_DA_CONDICAO, regraDoItem, type TravasSheet } from "@/lib/corvo/permissao";
 import { CONDICAO_BY_KEY } from "@/lib/kanban-condicoes";
 import { OBRIG_CAMPOS } from "@/lib/obrigatorios/catalogo";
@@ -614,26 +614,25 @@ describe("corvo × obrigatórios — a conferência e a Explosão", () => {
     expect(falaDoCorvo(montarEstadoCorvo(entrada(k, { mostraEnviarExplosao: true, pendenciasEnvio: [{ label: "NCM", obrigKey: NCM }] }))).balao).toBe("Falta 1 para enviar à Explosão: NCM.");
   });
 
-  it("os 4 da Integração: REF / SKU leva à seção Códigos, Preço de custo à seção Preço e Custos, as cores são texto; o rótulo do item diz onde preencher conforme a origem", () => {
-    expect(alvoDaCondicao("ref_sku_definidos")).toMatchObject({ tipo: "secao", secao: "codigos" });
+  it("os 4 da Integração: REF / SKU leva ao campo da REF (seção Códigos), Preço de custo à seção Preço e Custos, as cores são texto; o rótulo do item diz onde preencher conforme a origem", () => {
+    // Task 16: leva ao CAMPO da REF (`data-corvo-alvo="ref"`, que existe no Sheet), na seção Códigos
+    expect(alvoDaCondicao("ref_sku_definidos")).toEqual({ tipo: "campo", secao: "codigos", alvo: "ref" });
     expect(alvoDaCondicao("preco_custo_calculado")).toMatchObject({ tipo: "secao", secao: "preco" });
     expect(alvoDaCondicao("cor_base_definida")).toEqual({ tipo: "texto" });
     expect(alvoDaCondicao("cor_apelido_definida", { comprado: true })).toEqual({ tipo: "texto" });
-    // sem regra de página (ver o teste de anti-drift abaixo): o corvo não trava o que não conhece
-    for (const k of ["ref_sku_definidos", "preco_custo_calculado", "cor_base_definida", "cor_apelido_definida"]) expect(regraDoItem(k)).toBeUndefined();
+    // com regra de página desde a Task 16 (o mapa SQL as conhece: o corvo cita quem pode)
+    for (const k of ["ref_sku_definidos", "preco_custo_calculado", "cor_base_definida", "cor_apelido_definida"]) expect(regraDoItem(k), k).toBeDefined();
     const hook = readFileSync("src/components/planejamento/planejamento-detail/corvo/useCorvo.ts", "utf-8");
     expect(hook).toMatch(/rotuloObrigComOrigem\(key, i\.isComprado\)/);
   });
 
   it("todo_obrigatorio_tem_alvo_e_regra (anti-drift): toda chave de OBRIG_CAMPOS tem alvo em ALVO_DA_CONDICAO e regra em PAGINA_DA_CONDICAO", () => {
     expect(OBRIG_CAMPOS.length).toBe(43);
-    const semAlvo = OBRIG_CAMPOS.filter((c) => !Object.prototype.hasOwnProperty.call(ALVO_DA_CONDICAO, c.key) && !Object.prototype.hasOwnProperty.call(ALVO_DOS_OBRIG_DA_INTEGRACAO, c.key)).map((c) => c.key);
+    const semAlvo = OBRIG_CAMPOS.filter((c) => !Object.prototype.hasOwnProperty.call(ALVO_DA_CONDICAO, c.key)).map((c) => c.key);
     const semRegra = OBRIG_CAMPOS.filter((c) => !Object.prototype.hasOwnProperty.call(PAGINA_DA_CONDICAO, c.key)).map((c) => c.key);
-    // Alvo: as 4 da Integração (999600) têm o seu em `ALVO_DOS_OBRIG_DA_INTEGRACAO` (mapa à parte: `ALVO_DA_CONDICAO` é espelho 1:1 do catálogo do kanban), sem isenção (Task 15).
+    // Task 16: as 4 da Integração (999600) estão em `ALVO_DA_CONDICAO` e em `PAGINA_DA_CONDICAO` (e no mapa SQL `_corvo_mapa_permissao`: anti-drift em `corvo-permissao.test.ts` e `tests/integration/corvo-quem-pode.test.ts`)
     expect(semAlvo).toEqual([]);
-    // Regra de página: as 4 continuam SEM regra de propósito. `PAGINA_DA_CONDICAO` é espelho 1:1 do mapa SQL `_corvo_mapa_permissao` (anti-drift em `corvo-permissao.test.ts` e `tests/integration/corvo-quem-pode.test.ts`)
-    // e a RPC `corvo_quem_pode` IGNORA chave fora do mapa. Dar regra a elas pede uma migration nova (mapa SQL) + a regra TS juntas; até lá o corvo "não trava o que não conhece" (`regraDoItem` → undefined).
-    expect(semRegra).toEqual(["ref_sku_definidos", "preco_custo_calculado", "cor_base_definida", "cor_apelido_definida"]);
+    expect(semRegra).toEqual([]);
   });
 });
 

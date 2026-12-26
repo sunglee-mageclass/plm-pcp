@@ -19,8 +19,8 @@
  * Admin da loja passa em toda página EXCETO nas de `PAGINAS_SEM_BYPASS_ADMIN`; isso já vem resolvido no `canEdit`/`canView` do
  * `useAuth` — aqui só se aplica a regra sobre o predicado que o chamador entrega. Super admin NÃO conta como "quem pode" (§5.5).
  *
- * Duas chaves mudam de regra conforme o card/loja (`CtxItem`): a grade da REVENDA é compartilhada (Plan OU Dev; interno e importado =
- * só Dev — D7) e a Coleção sem OTB é texto livre (só o Planejamento edita; com OTB é um select compartilhado).
+ * Algumas chaves mudam de regra conforme o card/loja (`CtxItem`): a grade da REVENDA é compartilhada (Plan OU Dev; interno e importado =
+ * só Dev — D7), a Coleção sem OTB é texto livre (só o Planejamento edita; com OTB é um select compartilhado) e Cor base / Cor apelido da REVENDA são do Produto Acabado/Importado (999600).
  */
 import { CHAVES_VER_CUSTOS } from "@/lib/mao-obra";
 import { normalizarOrigem } from "@/lib/origem";
@@ -114,6 +114,12 @@ export const PAGINA_DA_CONDICAO: Record<string, RegraPagina> = Object.fromEntrie
   ...regras(["servico_finalizado", "grade_cortada_lancada"], qualquer("producao_terceirizados")),
   ...regras(["cq_confirmado", "cq_pos_confirmado", "cq_liberado"], qualquer("producao_cq")),
   ...regras(["direcionamento_feito"], qualquer("producao_direcionamento")),
+  // Os 4 campos da Integração (999600, Task 16). REF / SKU: a seção Códigos é dividida (a REF é do Desenvolvimento; o "Tamanho em" e o SKU, do Planejamento) → Planejamento OU Desenvolvimento.
+  // Preço de custo: a seção Preço e Custos, vizinha da M.O. → editar o Planejamento E ver algum custo. Cor base / Cor apelido: no card INTERNO são as cores do cadastro do tecido (editar `cadastro_tecidos`);
+  // no REVENDA, as variantes do produto (`REGRA_COR_REVENDA`, variante `revenda` do mapa do banco).
+  ...regras(["ref_sku_definidos"], qualquer(PLAN, DEV)),
+  ...regras(["preco_custo_calculado"], { todas: [PLAN], verQualquer: CHAVES_VER_CUSTOS }),
+  ...regras(["cor_base_definida", "cor_apelido_definida"], qualquer("cadastro_tecidos")),
   // pseudo-chaves das pendências do Enviar à Explosão (não são condição do catálogo; a T3 só as aceita para quem já abre o Sheet)
   ...regras(["__sheet_plan"], qualquer(PLAN)),
   ...regras(["__sheet_dev"], qualquer(DEV)),
@@ -123,6 +129,8 @@ export const PAGINA_DA_CONDICAO: Record<string, RegraPagina> = Object.fromEntrie
 /** Variantes (só valem para a própria chave). */
 const REGRA_GRADE_REVENDA: RegraPagina = qualquer(PLAN, DEV);
 const REGRA_COLECAO_TEXTO_LIVRE: RegraPagina = qualquer(PLAN);
+/** Cor base / Cor apelido do card REVENDA: as cores são as variantes do produto → quem edita o Produto Acabado ou o Produto Importado (o banco só tem a variante `revenda`: o importado cai na regra do interno; ver o relatório da Task 16). */
+const REGRA_COR_REVENDA: RegraPagina = qualquer("criacao_produto_acabado", "criacao_produto_importado");
 
 function conhecida(key: string): boolean {
   return Object.prototype.hasOwnProperty.call(PAGINA_DA_CONDICAO, key);
@@ -132,6 +140,7 @@ function conhecida(key: string): boolean {
 export function regraDoItem(key: string, ctx?: CtxItem): RegraPagina | undefined {
   if (!conhecida(key)) return undefined;
   if ((key === "grade_preenchida" || key === "grade_todas_variantes") && normalizarOrigem(ctx?.origem) === "revenda") return REGRA_GRADE_REVENDA;
+  if ((key === "cor_base_definida" || key === "cor_apelido_definida") && normalizarOrigem(ctx?.origem) === "revenda") return REGRA_COR_REVENDA;
   if (key === "colecao_preenchida" && ctx?.otb === false) return REGRA_COLECAO_TEXTO_LIVRE;
   return PAGINA_DA_CONDICAO[key];
 }

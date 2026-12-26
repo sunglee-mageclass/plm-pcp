@@ -24,3 +24,11 @@ export const MD5_991_SUPERADO = "d5137cad461ac8190618dfecb29cc8c9";
 export const MD5_998800_SUCESSORES: Record<string, { antes: string; depois: string }> = {
   "public._auditoria_numjson_ok(text,text)": { antes: "af1eb24268cb6096a3fa01631495b4fc", depois: "9f2df31547925d63339f9a6c07c6f309" },
 };
+
+/**
+ * A `_auditoria_dados_mascarados` (da 650000) e redefinida pela 20261231999600_obrig_campos_integracao (campos obrigatorios, Task 16): a isencao ESTREITA das 4 chaves de dinheiro do catalogo no mapa `tenant_config.obrig_colunas`; o `_down` dela
+ * devolve o texto da 650000. TERCEIRO SALTO da cadeia (este tem 1 so: a 650000 -> 999600). LIFO: com a 999600 viva o `_down` da 650000 RECUSA; o `_down` da 999600 vem ANTES (`voltaObrigAuditoriaSePreciso`, mural-helpers).
+ */
+export const MD5_999600_SUCESSORES: Record<string, { antes: string; depois: string }> = {
+  "public._auditoria_dados_mascarados(text,jsonb,integer)": { antes: MD5_650["public._auditoria_dados_mascarados(text,jsonb,integer)"], depois: "52a47dcb819d00760aeb7edc207ca3ac" },
+};

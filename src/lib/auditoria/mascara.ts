@@ -162,6 +162,16 @@ const aparar = (s: string) => s.replace(/^ +| +$/g, "");
 /** Nome que o banco dá à "tabela" das chaves de DENTRO de uma coluna JSON de tabela de dinheiro (não é tabela de dinheiro: vale só a palavra de dinheiro no nome). */
 const TABELA_DE_DENTRO_DO_JSON = "_json";
 
+/**
+ * Campos obrigatórios (999600, Task 16): as 4 chaves do catálogo que têm palavra de dinheiro no nome. Marcar ou desmarcar um campo na lista é CONFIGURAÇÃO, não valor de custo (decisão do dono, E-a4): dentro do mapa
+ * campo → coluna `tenant_config.obrig_colunas` (e SÓ ali, e só abaixo do 1º nível) elas deixam de ser escondidas. Cópia da lista `ARRAY[...]` de `_auditoria_dados_mascarados` na 999600 (anti-drift: `auditoria-mascara.test.ts`).
+ */
+export const OBRIG_CHAVES_DINHEIRO_ISENTAS = ["preco_venda_preenchido", "preco_atacado_preenchido", "preco_anterior_preenchido", "preco_custo_calculado"] as const;
+/** A tabela (par EXATO com a coluna abaixo) e a coluna cujo conteúdo desce com a pseudo-tabela `_obrig_json`. */
+export const OBRIG_MAPA_NA_CONFIG = { tabela: "tenant_config", coluna: "obrig_colunas" } as const;
+/** Nome que o banco dá à "tabela" das chaves de DENTRO do mapa `obrig_colunas`: só `_auditoria_dados_mascarados` a produz; vale a palavra de dinheiro no nome, menos as 4 chaves acima. */
+const TABELA_OBRIG_JSON = "_obrig_json";
+
 function ehTabelaDeDinheiro(tabela: string): boolean {
   return (TABELAS_DINHEIRO as readonly string[]).includes(tabela) || tabela.startsWith(PREFIXO_TABELA_DINHEIRO);
 }
@@ -275,8 +285,11 @@ function chaveAninhadaSensivel(tabela: string, v: unknown, nivel = 0): boolean {
   if (nivel >= PROFUNDIDADE_MAXIMA) return true;
   if (Array.isArray(v)) return v.some((x) => chaveAninhadaSensivel(tabela, x, nivel + 1));
   if (!ehObjeto(v)) return false;
-  return Object.entries(v).some(([k, x]) => (k !== "de" && k !== "para" && campoSensivel(tabela, k)) || chaveAninhadaSensivel(tabela, x, nivel + 1));
+  return Object.entries(v).some(([k, x]) => (k !== "de" && k !== "para" && campoSensivel(tabela, k) && !chaveIsentaDoMapaObrig(tabela, k)) || chaveAninhadaSensivel(tabela, x, nivel + 1));
 }
+
+/** As 4 chaves de dinheiro do catálogo DENTRO do mapa da config (só com a pseudo-tabela `_obrig_json`): espelho do `AND NOT (_tabela = '_obrig_json' AND _nivel > 0 AND v_k = ANY (...))` do banco (aqui o nível 0 é o `{de, para}`, sem chave de negócio). */
+const chaveIsentaDoMapaObrig = (tabela: string, k: string): boolean => tabela === TABELA_OBRIG_JSON && (OBRIG_CHAVES_DINHEIRO_ISENTAS as readonly string[]).includes(k);
 
 // Dinheiro escrito em TEXTO LIVRE. Mesma regra da `_auditoria_sem_valor` do banco (650000): troca SÓ O TRECHO por "[valor oculto]" (o resto do texto fica), nunca o campo inteiro.
 // Três trocas, nesta ordem (como o banco): (1) símbolo de moeda + número; (2) palavra de dinheiro (até 2 palavras no meio) + número, com o número inteiro (milhar, decimal e
@@ -326,7 +339,8 @@ export function textoDaFichaSemValor(v: unknown, nivel = 0): unknown {
 export function valorEscondidoNaFicha(entidade: string | null | undefined, campo: string | null | undefined, d: unknown): boolean {
   const tabela = tabelaDaEntidade(entidade) ?? TABELAS_DINHEIRO[0];
   if (campoSensivel(tabela, campo)) return true;
-  if (chaveAninhadaSensivel(ehTabelaDeDinheiro(tabela) ? TABELA_DE_DENTRO_DO_JSON : tabela, d)) return true;
+  const tabelaDeDentro = tabela === OBRIG_MAPA_NA_CONFIG.tabela && campo === OBRIG_MAPA_NA_CONFIG.coluna ? TABELA_OBRIG_JSON : ehTabelaDeDinheiro(tabela) ? TABELA_DE_DENTRO_DO_JSON : tabela;
+  if (chaveAninhadaSensivel(tabelaDeDentro, d)) return true;
   // a `Versão` da Repetição do Mural: entidade `Mural` no site, tabela `modelos` no banco (ver `ENTIDADE_DA_VERSAO_DO_CARD`); nenhuma outra chave da entidade `Mural` muda de tabela
   const tabelaDoNumero = entidade === ENTIDADE_DA_VERSAO_DO_CARD && campo === ROTULO_VERSAO_DO_CARD.chave ? ROTULO_VERSAO_DO_CARD.tabela : tabela;
   if ((temNumero(d) || ehJson(d)) && !numeroOuJsonPermitido(tabelaDoNumero, campo)) return true;

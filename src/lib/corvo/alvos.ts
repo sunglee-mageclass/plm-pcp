@@ -61,6 +61,12 @@ export const ALVO_DA_CONDICAO: Record<string, AlvoCorvo> = Object.fromEntries([
   ...noSheet("botao", "lancamento", ["lancado"]),
   // Fornecedor: no interno vem do Tecido 1; no comprado, do cadastro do Produto Acabado/Importado (orientação por texto)
   ["fornecedor_definido", { tipo: "texto" }],
+  // Os 4 campos da Integração (999600, Task 16; entram no catálogo e no mapa do corvo do banco, 1:1): REF / SKU leva ao campo da REF (`data-corvo-alvo="ref"`, na seção Códigos: o "Regerar SKUs" mora ao lado) e o
+  // Preço de custo à seção Preço e Custos. As cores não têm campo no card (interno = cadastro do tecido; comprado = variantes do produto): `texto`, e o rótulo do item já diz onde preencher (`rotuloObrigComOrigem`).
+  ["ref_sku_definidos", { tipo: "campo", secao: "codigos", alvo: "ref" }],
+  ...noSheet("secao", "preco", ["preco_custo_calculado"]),
+  ["cor_base_definida", { tipo: "texto" }],
+  ["cor_apelido_definida", { tipo: "texto" }],
   // Botões do rodapé: sem seção; o `alvo` é o nome do botão, não a chave da condição
   ["ordem_criacao_enviada", { tipo: "botao", secao: null, alvo: "enviar_ordem" }],
   ["enviado_cad", { tipo: "botao", secao: null, alvo: "enviar_explosao" }],
@@ -72,23 +78,10 @@ export const ALVO_DA_CONDICAO: Record<string, AlvoCorvo> = Object.fromEntries([
 ]);
 
 /**
- * Os 4 campos da Integração (999600) que a loja pode exigir. NÃO são condições do catálogo do kanban (`ALVO_DA_CONDICAO` é espelho 1:1 dele, com anti-drift): ficam num mapa à parte, só dos obrigatórios.
- * REF / SKU leva à seção Códigos (a REF e o "Regerar SKUs" moram nela) e o Preço de custo à seção Preço e Custos. As cores não têm campo no card (interno = cadastro do tecido; comprado = variantes do produto):
- * `texto`, e o rótulo do item já diz onde preencher (`rotuloObrigComOrigem`).
- */
-export const ALVO_DOS_OBRIG_DA_INTEGRACAO: Record<string, AlvoCorvo> = Object.fromEntries([
-  ...noSheet("secao", "codigos", ["ref_sku_definidos"]),
-  ...noSheet("secao", "preco", ["preco_custo_calculado"]),
-  ["cor_base_definida", { tipo: "texto" }],
-  ["cor_apelido_definida", { tipo: "texto" }],
-]);
-
-/**
  * Alvo de uma condição. Desconhecida → `{ tipo: "texto" }`. Com `comprado` (revenda/importado), a grade do produto vive na
  * seção `grade_revenda` (a do interno é `grade`); só isso muda — as outras condições têm o mesmo alvo nas duas origens.
  */
 export function alvoDaCondicao(key: string, opts?: { comprado?: boolean }): AlvoCorvo {
-  if (Object.prototype.hasOwnProperty.call(ALVO_DOS_OBRIG_DA_INTEGRACAO, key)) return ALVO_DOS_OBRIG_DA_INTEGRACAO[key];
   if (!Object.prototype.hasOwnProperty.call(ALVO_DA_CONDICAO, key)) return { tipo: "texto" };
   const base = ALVO_DA_CONDICAO[key];
   if (opts?.comprado && base.tipo === "secao" && base.secao === "grade") return { ...base, secao: "grade_revenda" };

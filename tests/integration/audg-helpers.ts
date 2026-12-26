@@ -27,7 +27,7 @@ import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
 import { MD5_610, MD5_620, MD5_690 } from "./audg-md5";
 import { MD5_630, MD5_640 } from "./audg3-md5";
 import { MD5_650, MD5_650_ALTERADAS } from "./audg-leitura-md5";
-import { MD5_650_SUCESSORES, MD5_998800_SUCESSORES, MD5_991_SUPERADO } from "./audg-sucessores-md5";
+import { MD5_650_SUCESSORES, MD5_998800_SUCESSORES, MD5_999600_SUCESSORES, MD5_991_SUPERADO } from "./audg-sucessores-md5";
 import { REG_670 } from "./audg-passado-md5";
 import { muralViva, voltaMuralSePreciso, voltaObrigAuditoriaSePreciso } from "./mural-helpers";
 
@@ -195,6 +195,9 @@ export function md5AudgSucessor(sig: string, pinado: string, reg: Partial<Record
   // 2o salto da cadeia (a `_auditoria_numjson_ok`: 650000 -> 991000 -> 998800): o ANTES da 998800 e o DEPOIS da 991000, ja em `out` quando o pino e o da 650000
   const suc2 = MD5_998800_SUCESSORES[chave];
   if (suc2 && out.includes(suc2.antes) && !out.includes(suc2.depois)) out.push(suc2.depois);
+  // 3o salto (a `_auditoria_dados_mascarados`: 650000 -> 999600, a isencao das 4 chaves de dinheiro do catalogo no mapa da config): o ANTES da 999600 e o texto da 650000
+  const suc3 = MD5_999600_SUCESSORES[chave];
+  if (suc3 && out.includes(suc3.antes) && !out.includes(suc3.depois)) out.push(suc3.depois);
   return out;
 }
 

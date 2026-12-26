@@ -6,6 +6,9 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { CONDICAO_KEYS } from "@/lib/kanban-condicoes";
+
+/** Os 4 campos da Integração (999600): têm regra no mapa do corvo mas NÃO são condição do catálogo do kanban. */
+const OBRIG4 = ["ref_sku_definidos", "preco_custo_calculado", "cor_base_definida", "cor_apelido_definida"];
 import { ALL_PAGE_KEYS } from "@/lib/permissions-catalog";
 import {
   PAGINA_DA_CONDICAO,
@@ -97,17 +100,22 @@ const ESPERADO_T0: Record<string, Regra> = {
   __sheet_plan: Q(PLAN),
   __sheet_dev: Q(DEV),
   __sheet_compartilhado: Q(PLAN, DEV),
+  // os 4 campos da Integração (999600, Task 16): fora do catálogo do kanban, dentro do mapa SQL `_corvo_mapa_permissao`
+  ref_sku_definidos: Q(PLAN, DEV), // a seção Códigos é dividida: REF = Dev; "Tamanho em" e SKU = Plan
+  preco_custo_calculado: { todas: [PLAN], verQualquer: VER_CUSTOS }, // = servico_mo_preenchido (vizinho na seção Preço e Custos)
+  cor_base_definida: Q("cadastro_tecidos"), // interno; revenda = variante abaixo
+  cor_apelido_definida: Q("cadastro_tecidos"),
 };
 
 describe("PAGINA_DA_CONDICAO — a tabela da T0", () => {
-  it("toda condição do catálogo e as 3 pseudo-chaves têm regra, e nada além disso", () => {
+  it("toda condição do catálogo, os 4 campos da Integração e as 3 pseudo-chaves têm regra, e nada além disso", () => {
     for (const k of CONDICAO_KEYS) expect(PAGINA_DA_CONDICAO[k], k).toBeDefined();
-    for (const k of ["__sheet_plan", "__sheet_dev", "__sheet_compartilhado"]) expect(PAGINA_DA_CONDICAO[k], k).toBeDefined();
-    expect(Object.keys(PAGINA_DA_CONDICAO).sort()).toEqual([...CONDICAO_KEYS, "__sheet_plan", "__sheet_dev", "__sheet_compartilhado"].sort());
+    for (const k of [...OBRIG4, "__sheet_plan", "__sheet_dev", "__sheet_compartilhado"]) expect(PAGINA_DA_CONDICAO[k], k).toBeDefined();
+    expect(Object.keys(PAGINA_DA_CONDICAO).sort()).toEqual([...CONDICAO_KEYS, ...OBRIG4, "__sheet_plan", "__sheet_dev", "__sheet_compartilhado"].sort());
   });
 
-  it("a tabela esperada (copiada da T0) cobre as 37 condições + 3 pseudo-chaves", () => {
-    expect(Object.keys(ESPERADO_T0).sort()).toEqual([...CONDICAO_KEYS, "__sheet_plan", "__sheet_dev", "__sheet_compartilhado"].sort());
+  it("a tabela esperada (copiada da T0) cobre as condições + os 4 da Integração + 3 pseudo-chaves", () => {
+    expect(Object.keys(ESPERADO_T0).sort()).toEqual([...CONDICAO_KEYS, ...OBRIG4, "__sheet_plan", "__sheet_dev", "__sheet_compartilhado"].sort());
   });
 
   it.each(Object.keys(ESPERADO_T0))("%s = a linha da T0", (k) => {
@@ -137,6 +145,13 @@ describe("PAGINA_DA_CONDICAO — a tabela da T0", () => {
     expect(regraDoItem("colecao_preenchida")).toEqual(Q(PLAN, DEV));
     // a variante só vale para a própria chave
     expect(regraDoItem("categoria_definida", { origem: "revenda", otb: false })).toEqual(Q(PLAN, DEV));
+    // Cor base / Cor apelido (999600, Task 16): interno e importado = o cadastro do tecido; REVENDA = quem edita o Produto Acabado ou o Produto Importado (variante `revenda` do mapa do banco)
+    for (const k of ["cor_base_definida", "cor_apelido_definida"]) {
+      expect(regraDoItem(k, { origem: "revenda" }), k).toEqual(Q("criacao_produto_acabado", "criacao_produto_importado"));
+      for (const o of ["interno", "importado", null, undefined]) expect(regraDoItem(k, { origem: o }), `${k} ${o}`).toEqual(Q("cadastro_tecidos"));
+      expect(regraDoItem(k), k).toEqual(Q("cadastro_tecidos"));
+    }
+    expect(regraDoItem("ref_sku_definidos", { origem: "revenda" })).toEqual(Q(PLAN, DEV)); // sem variante
     expect(regraDoItem("chave_que_nao_existe")).toBeUndefined();
   });
 });

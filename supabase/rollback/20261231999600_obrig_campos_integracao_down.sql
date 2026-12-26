@@ -20,7 +20,7 @@ BEGIN
       ('public._avaliar_condicoes_kanban_core(uuid,uuid[])', '02b58368012eb56952b701029363ecfa', 'bd6b4dcc35ccde8e0d3981f97f341f93'),
       ('public._obrig_veredito(text[],jsonb,text[],boolean)', '8d3aea7ad9693b0d671a9e07fb5b2bb2', '775581463c28d54c8da2eb73afdc14e9'),
       ('public._auditoria_dados_mascarados(text,jsonb,integer)', '178a44acc89ac8fa82e41a2b1d8ea017', '52a47dcb819d00760aeb7edc207ca3ac'),
-      ('public._corvo_mapa_permissao()', 'a87d9ea9b4394d0d127f048595b61a4e', '93fac50402ef3c96eed958bb95272b10')
+      ('public._corvo_mapa_permissao()', 'a87d9ea9b4394d0d127f048595b61a4e', 'e898ff8e56a713f43c57f321d782c492')
     ) AS x(sig, antes, depois) LOOP
     IF to_regprocedure(r.sig) IS NULL THEN
       RAISE EXCEPTION 'obrig9996_down: % nao existe - a 999600 nao foi aplicada sobre o estado esperado', r.sig USING ERRCODE = 'P0001';

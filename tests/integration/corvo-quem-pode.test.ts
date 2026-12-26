@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { hasDb, ehBancoLocal, withTx, comoUsuario, semUsuario, semJwt, um, TENANT_TESTE } from "./db";
 import { aplicarArquivo } from "./mig-txn";
+import { sem999600 } from "./obrig-helpers";
 import { PAGINA_DA_CONDICAO, PAGINAS_SEM_BYPASS_ADMIN, regraDoItem, type RegraPagina } from "@/lib/corvo/permissao";
 import { CONDICAO_KEYS } from "@/lib/kanban-condicoes";
 
@@ -162,15 +163,24 @@ async function tenta<R>(c: Pg, fn: () => Promise<R>): Promise<Res<R>> {
 
 const MD5_MAPA_POS_840 = "de4777887b0c2c383768f1126f79a1d7";
 const MD5_MAPA_POS_910 = "a87d9ea9b4394d0d127f048595b61a4e";
+/** O mapa com as 4 chaves da Integracao (999600, Task 16): a copia local o tem; o `aplica` o trata como "ja vivo" (a 380000 nao reaplica por cima). */
+const MD5_MAPA_999600 = "e898ff8e56a713f43c57f321d782c492";
 const DOWN_910 = "supabase/rollback/20261231910000_requisitos_kanban_todos_campos_pa_pi_down.sql";
 const DOWN_850 = "supabase/rollback/20261231850000_data_lancamento_real_exportar_relatorio_down.sql";
 const DOWN_840 = "supabase/rollback/20261231840000_modelos_data_lancamento_real_down.sql";
+const DOWN_930 = "supabase/rollback/20261231930000_exportar_produto_movimentacoes_down.sql";
+const MD5_EXPORTAR_930 = "c5b32435187427cea1953014b563891e";
 
 async function voltar840SeViva(c: Pg): Promise<void> {
+  // a 999600 redefine o mapa (910000) e o avaliador do kanban POR CIMA: o `_down` da 910000 recusa com ela viva. Sai ANTES (LIFO). NAO ha "reaplicar depois" nos 2 testes que chamam isto (a cadeia desce ate a 380000 e a guarda da
+  // 999600 exige os textos da 910000): o ROLLBACK da txn do `withTx` devolve a copia ao estado vivo.
+  await sem999600(c);
   if ((await md5Fn(c, SIG_M)) === MD5_MAPA_POS_910) {
     await aplicarArquivo(c, DOWN_910);
   }
   if ((await md5Fn(c, SIG_M)) !== MD5_MAPA_POS_840) return;
+  // a 930000 (Exportar: movimentacoes do produto) redefine `_exportar_produtos_core` POR CIMA da 850000: com ela viva o `_down` da 850000 recusa (texto desconhecido). Sai ANTES (LIFO); no-op se nao esta viva (o `_down` aceita o texto da 850000).
+  if ((await md5Fn(c, "public._exportar_produtos_core(uuid,text,text,text[],text[],integer,integer)")) === MD5_EXPORTAR_930) await aplicarArquivo(c, DOWN_930);
   await c.query("SAVEPOINT sp_corvo_850");
   try {
     await aplicarArquivo(c, DOWN_850);
@@ -186,7 +196,7 @@ async function voltar840SeViva(c: Pg): Promise<void> {
 async function aplica(c: Pg, forcar380 = false): Promise<void> {
   try {
     const m = await md5Fn(c, SIG_M);
-    if (!forcar380 && (m === MD5_MAPA_POS_840 || m === MD5_MAPA_POS_910)) return;
+    if (!forcar380 && (m === MD5_MAPA_POS_840 || m === MD5_MAPA_POS_910 || m === MD5_MAPA_999600)) return;
     await aplicarArquivo(c, CORVO_MIG);
   } finally {
     await c.query("SET LOCAL transaction_timeout = 0");
@@ -246,7 +256,7 @@ describe.skipIf(!RODA)("Corvo T3 - corvo_quem_pode / _corvo_mapa_permissao (so a
   // ================================================================================================================================
   // 1) ANTI-DRIFT SQL x TS
   // ================================================================================================================================
-  it("anti-drift: o mapa SQL == `regraDoItem` do TS para TODA chave em TODO contexto (origem x OTB); as variantes so existem onde o TS difere; mesmas chaves (37 + 3 pseudo)", async () => {
+  it("anti-drift: o mapa SQL == `regraDoItem` do TS para TODA chave em TODO contexto (origem x OTB); as variantes so existem onde o TS difere; mesmas chaves (catalogo + 4 da Integracao + 3 pseudo)", async () => {
     await withTx(async (c) => {
       await aplica(c);
       const linhas = (await c.query<MapaLinha>(`SELECT condicao, variante, perna, pagina FROM public._corvo_mapa_permissao()`)).rows;
@@ -259,7 +269,8 @@ describe.skipIf(!RODA)("Corvo T3 - corvo_quem_pode / _corvo_mapa_permissao (so a
       expect(chavesSql).toEqual(Object.keys(PAGINA_DA_CONDICAO).sort());
       expect(CONDICAO_KEYS.length).toBe(61);
       for (const k of CONDICAO_KEYS) expect(chavesSql, `condicao do catalogo sem regra no mapa: ${k}`).toContain(k);
-      expect(chavesSql.filter((k) => !CONDICAO_KEYS.includes(k))).toEqual(["__sheet_compartilhado", "__sheet_dev", "__sheet_plan"]);
+      // fora do catalogo do kanban: as 3 pseudo-chaves e as 4 campos da Integracao (999600, Task 16: o mapa SQL ganhou as 4; a RPC as ignorava)
+      expect(chavesSql.filter((k) => !CONDICAO_KEYS.includes(k)).sort()).toEqual(["__sheet_compartilhado", "__sheet_dev", "__sheet_plan", "cor_apelido_definida", "cor_base_definida", "preco_custo_calculado", "ref_sku_definidos"].sort());
       // variantes: so `revenda` e `sem_otb`; nunca as 2 na mesma chave (a escolha seria ambigua)
       const variantes = [...new Set(linhas.map((l) => l.variante))].sort();
       expect(variantes).toEqual(["", "revenda", "sem_otb"]);
@@ -288,6 +299,11 @@ describe.skipIf(!RODA)("Corvo T3 - corvo_quem_pode / _corvo_mapa_permissao (so a
       // as 2 variantes conhecidas
       expect(regraDoMapa(linhas, "grade_preenchida", "revenda").qualquer).toEqual([DEV, PLAN].sort());
       expect(regraDoMapa(linhas, "colecao_preenchida", "sem_otb").qualquer).toEqual([PLAN]);
+      // Task 16: Cor base / Cor apelido na revenda = quem edita o Produto Acabado ou o Importado; interno = o cadastro do tecido
+      for (const k of ["cor_base_definida", "cor_apelido_definida"]) {
+        expect(regraDoMapa(linhas, k, "revenda").qualquer, k).toEqual(["criacao_produto_acabado", "criacao_produto_importado"]);
+        expect(regraDoMapa(linhas, k, "").qualquer, k).toEqual(["cadastro_tecidos"]);
+      }
     });
   });
 
@@ -592,6 +608,45 @@ describe.skipIf(!RODA)("Corvo T3 - corvo_quem_pode / _corvo_mapa_permissao (so a
       // o chamador que so edita o Planejamento: na revenda ele PODE (ausente), no interno nao (recebe Davi)
       expect(await quemPode(c, U.plano, revenda, ["grade_preenchida"])).toEqual({});
       expect(await quemPode(c, U.plano, interno, ["grade_preenchida"])).toEqual({ grade_preenchida: ["Davi"] });
+    });
+  });
+
+  it("Task 16 - os 4 campos da Integracao no mapa: a RPC deixa de ignora-los (precisam estar LIBERADOS na loja); REF / SKU = Plan ou Dev; Preco de custo = Plan E ver custo; cores = cadastro do tecido (interno e importado) e Produto Acabado/Importado (revenda)", async () => {
+    await withTx(async (c) => {
+      await aplica(c);
+      await semeia(c);
+      expect(await md5Fn(c, SIG_M), "o mapa com as 4 esta vivo").toBe(MD5_MAPA_999600);
+      await semJwt(c, async () => {
+        // ficam na conta: o chamador, Davi (DEV), Plano (PLAN), Gleice (cadastro_tecidos) e Marina (DEV+PLAN+ver custos + Produto Acabado)
+        await c.query("UPDATE public.users SET ativo = false WHERE tenant_id = $1 AND id <> ALL($2)", [T, [U.chama, U.davi, U.plano, U.gleice, U.marina]]);
+        await c.query(`INSERT INTO public.user_permissions (user_id, tenant_id, pagina, pode_ver, pode_editar) VALUES ($1, $3, 'cadastro_tecidos', true, true), ($2, $3, 'criacao_produto_acabado', true, true)`, [U.gleice, U.marina, T]);
+        // a loja libera as 4 (sem isso o core do kanban nem as emite)
+        await c.query(`INSERT INTO public.tenant_config_obrig_permitidos (tenant_id, campos) VALUES ($1, $2::text[]) ON CONFLICT (tenant_id) DO UPDATE SET campos = EXCLUDED.campos`,
+          [T, ["ref_sku_definidos", "preco_custo_calculado", "cor_base_definida", "cor_apelido_definida"]]);
+      });
+      const nome = async (id: string) => (await um<{ n: string }>(c, "SELECT nome AS n FROM public.users WHERE id = $1", [id])).n;
+      const ord = (ns: string[]) => [...ns].sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
+      const interno = await criaModelo(c, "interno");
+      const revenda = await criaModelo(c, "revenda");
+      const importado = await criaModelo(c, "importado");
+      const QUATRO = ["ref_sku_definidos", "preco_custo_calculado", "cor_base_definida", "cor_apelido_definida"];
+      for (const m of [interno, revenda, importado]) await exigePendentes(c, m, QUATRO);
+      const r = await quemPode(c, U.chama, interno, QUATRO);
+      // ate 3 nomes (LIMIT 3 da RPC): quem edita o Planejamento OU o Desenvolvimento = Davi, Gleice, Marina e Plano; sobram os 3 primeiros da ordem
+      expect(r.ref_sku_definidos, "REF / SKU").toEqual(ord([await nome(U.davi), await nome(U.gleice), await nome(U.marina), await nome(U.plano)]).slice(0, 3));
+      expect(r.preco_custo_calculado, "Preco de custo = Planejamento E ver custo (so a Marina)").toEqual([await nome(U.marina)]);
+      expect(r.cor_base_definida, "cor base interno").toEqual([await nome(U.gleice)]);
+      expect(r.cor_apelido_definida, "cor apelido interno").toEqual([await nome(U.gleice)]);
+      const rv = await quemPode(c, U.chama, revenda, ["cor_base_definida", "cor_apelido_definida"]);
+      expect(rv.cor_base_definida, "cor base revenda = Produto Acabado/Importado").toEqual([await nome(U.marina)]);
+      expect(rv.cor_apelido_definida, "cor apelido revenda").toEqual([await nome(U.marina)]);
+      // importado: o servidor so tem a variante `revenda` (como na grade): cai na regra do interno (limite conhecido, no relatorio)
+      expect((await quemPode(c, U.chama, importado, ["cor_base_definida"])).cor_base_definida, "cor base importado (regra base)").toEqual([await nome(U.gleice)]);
+      // chave NAO liberada na loja: o core nem a emite e a RPC devolve {}
+      await semJwt(c, async () => {
+        await c.query("UPDATE public.tenant_config_obrig_permitidos SET campos = ARRAY['ncm_preenchido'] WHERE tenant_id = $1", [T]);
+      });
+      expect(await quemPode(c, U.chama, interno, ["cor_base_definida"])).toEqual({});
     });
   });
 
