@@ -124,7 +124,8 @@ describe.skipIf(!ehBancoLocal())("importar duplicatas - Produto e Modelo (Task 1
           const p2 = r0(await produto(c, cabP(fx), tipo, null, true));
           expect(p2.acao).toBe("criado");
           expect(p2.produto_id).not.toBe(p1.produto_id);
-          const c3 = r0(await produto(c, cabP(fx, { subcolecao: "VERAO" }), tipo, p2.produto_id!, false, vars(fx)));
+          // E2 (spec 6.3): o complementar que acrescenta cor espelha a grade no card; produto comprado nao-acessorio so espelha com proporcao
+          const c3 = r0(await produto(c, cabP(fx, { subcolecao: "VERAO", grade_proporcao: { P: 1, M: 2, G: 1 } }), tipo, p2.produto_id!, false, vars(fx)));
           expect(c3.produto_id).toBe(p2.produto_id);
           expect(c3.acao).toBe("complementado");
           expect(c3.variantes_novas).toBe(1);

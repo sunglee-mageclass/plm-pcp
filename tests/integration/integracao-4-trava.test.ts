@@ -472,7 +472,8 @@ describe.skipIf(!hasDb || !LOCAL)("integracao — migration 4: trava", () => {
       // save do PA que NÃO muda o nome (mesmo nome do produto, já igual ao do card) passa sem travar — a falta só
       // acontece quando os 2 já DIVERGEM antes do marcar; depois de marcado, o `nome` trava por IS DISTINCT FROM real.
       const nome = (await um<{ n: string }>(c, `SELECT nome AS n FROM public.produtos_acabados WHERE id = $1`, [m.produtoId])).n;
-      const dados = { nome, qtd_total: 7, valor_unitario: 40, desconto_pct: 0, markup_varejo: 3 };
+      // E2 (spec 6.3): o save muda a grade (qtd 5 -> 7) e o card acompanha; produto comprado nao-acessorio so espelha com proporcao (a tela sempre a manda)
+      const dados = { nome, qtd_total: 7, valor_unitario: 40, desconto_pct: 0, markup_varejo: 3, grade_proporcao: { P: 1 } };
       const mesmas = [{ ordem: 1, cor_id: m.corId, cor_apelido_id: m.apelidoId, peso: 1, qtd: 7 }];
       expect(await falha(c, `SELECT public.salvar_produto_acabado($1, $2::jsonb, $3::jsonb, NULL)`, [m.produtoId, dados, JSON.stringify(mesmas)])).toBe("PASSOU");
     });
@@ -511,7 +512,8 @@ describe.skipIf(!hasDb || !LOCAL)("integracao — migration 4: trava", () => {
       const m = await revenda(c);
       await marcar(c, m.id);
       const nome = (await um<{ n: string }>(c, `SELECT nome AS n FROM public.produtos_acabados WHERE id = $1`, [m.produtoId])).n;
-      const dados = { nome, qtd_total: 7, valor_unitario: 40, desconto_pct: 0, markup_varejo: 3 };
+      // E2 (spec 6.3): o save muda a grade (qtd 5 -> 7) e o card acompanha; produto comprado nao-acessorio so espelha com proporcao (a tela sempre a manda)
+      const dados = { nome, qtd_total: 7, valor_unitario: 40, desconto_pct: 0, markup_varejo: 3, grade_proporcao: { P: 1 } };
       const mesmas = [{ ordem: 1, cor_id: m.corId, cor_apelido_id: m.apelidoId, peso: 1, qtd: 7 }];
       expect(await falha(c, `SELECT public.salvar_produto_acabado($1, $2::jsonb, $3::jsonb, NULL)`, [m.produtoId, dados, JSON.stringify(mesmas)])).toBe("PASSOU");
       await imediato(c);

@@ -55,18 +55,19 @@ const lePrd = async (c: Client, p: CardProduto) => ({
   v: (await c.query(`SELECT ordem, cor_id, cor_apelido_id, peso, qtd FROM public.${tabVar(p.fam)} WHERE ${colVar(p.fam)} = $1 ORDER BY ordem`, [p.produto])).rows as { ordem: number; cor_id: string | null; cor_apelido_id: string | null; peso: number; qtd: number }[],
 });
 /** Salva o produto como a tela (grade inteira em todo Salvar); `qtds` troca as quantidades por cor (a cor que sobra sai, a que falta nasce). */
-async function salvaPrd(c: Client, p: CardProduto, o: { nome?: string; qtds?: number[]; total?: number; prop?: unknown; extra?: Record<string, unknown> } = {}): Promise<unknown> {
+async function salvaPrd(c: Client, p: CardProduto, o: { nome?: string; qtds?: number[]; total?: number; prop?: unknown; extra?: Record<string, unknown>; preco?: Record<string, unknown> } = {}): Promise<unknown> {
   const { r, v } = await lePrd(c, p);
   const qtds = o.qtds ?? v.map((x) => x.qtd);
   const dados = { nome: o.nome ?? r.nome, qtd_total: o.total ?? qtds.reduce((a, x) => a + x, 0), grade_proporcao: o.prop ?? r.grade_proporcao, grupo_id: r.grupo_id, ...(o.extra ?? {}) };
   const vars = qtds.map((q, i) => ({ ordem: i, cor_id: v[i]?.cor_id ?? null, cor_apelido_id: v[i]?.cor_apelido_id ?? null, peso: v[i]?.peso ?? 0, qtd: q }));
+  if (o.preco) return c.query("SELECT public.salvar_produto_acabado_com_preco($1::uuid, $2::jsonb, $3::jsonb, NULL::int, $4::jsonb) AS id", [p.produto, J(dados), J(vars), J(o.preco)]); // preco + produto numa gravacao (so PA)
   return p.fam === "pa"
     ? c.query("SELECT public.salvar_produto_acabado($1::uuid, $2::jsonb, $3::jsonb) AS id", [p.produto, J(dados), J(vars)])
     : c.query("SELECT public.salvar_produto_importado($1::uuid, $2::jsonb, $3::jsonb, '[]'::jsonb) AS id", [p.produto, J(dados), J(vars)]);
 }
 const linhasCard = async (c: Client, card: string) =>
   (await c.query("SELECT variante_numero AS vn, grades, grades_programada AS prog, grade_total AS total FROM public.modelo_grades WHERE modelo_id = $1 ORDER BY variante_numero", [card])).rows;
-/** Escritas feitas nesta transacao em modelo_grades (o card de teste nao tem colecao, entao o contador `rev` do Planejamento nao anda: conta-se a escrita). */
+/** Escritas feitas nesta transacao em modelo_grades (prova que so a diferenca grava). O `rev` do card tem teste proprio abaixo: la o card nasce num SAVEPOINT liberado, senao o bump do rev e pulado (card da mesma transacao). */
 const escritas = async (c: Client) =>
   Number((await um<{ n: string }>(c, "SELECT coalesce(sum(n_tup_ins + n_tup_upd + n_tup_del), 0) AS n FROM pg_stat_xact_all_tables WHERE relid = 'public.modelo_grades'::regclass")).n);
 /** Marca o card (custo fechado / lacrado) como o banco faz: sem JWT de usuario (o gatilho do lacrado so deixa pela RPC), e volta ao usuario do teste. */
@@ -82,7 +83,7 @@ const mascarado = async (c: Client, tabela: string, dados: unknown) => (await um
 describe.skipIf(!RODA)("e2-grade-produto-card (999720) - produto -> card e Explosao", () => {
   for (const fam of ["pa", "pi"] as const) {
     describe(`${fam.toUpperCase()}`, () => {
-      it("cor nova ganha linha, cor que saiu perde, cor igual nao grava (rev igual), mudanca sobe o rev do card exatamente 1; so o nome nao toca no card", async () => {
+      it("cor nova ganha linha, cor que saiu perde, cor igual nao grava, so a cor que mudou grava (conta escritas em modelo_grades; o rev tem teste proprio); so o nome nao toca no card", async () => {
         await withTx(async (c) => {
           const p = await monta(c, fam);
           const card = p.card as string;
@@ -178,6 +179,7 @@ describe.skipIf(!RODA)("e2-grade-produto-card (999720) - produto -> card e Explo
           expect(e?.message).toBe("grade_sem_proporcao");
           expect(await linhasCard(c, p.card as string)).toEqual(antes);
           expect(await tenta(c, () => salvaPrd(c, p, { nome: "so nome sem proporcao" }))).toBeNull();
+          expect(await tenta(c, () => salvaPrd(c, p)), "salvar sem mudar a grade passa (a recusa so vem quando a grade MUDA)").toBeNull();
         });
       });
 
@@ -296,6 +298,106 @@ describe.skipIf(!RODA)("e2-grade-produto-card (999720) - produto -> card e Explo
       expect(e?.message).toContain("difere da quantidade total");
       const pa = await monta(c, "pa");
       expect((await tenta(c, () => salvaPrd(c, pa, { qtds: [60, 40], total: 150 })))?.message).toContain("difere da quantidade total");
+    });
+  });
+
+
+  // ───────── I1 (revisao Opus): provas de ponta a ponta que o pedido exigia ─────────
+  for (const fam of ["pa", "pi"] as const) {
+    it(`${fam.toUpperCase()}: o Salvar do produto que muda a grade SOBE o rev do card (pelo menos 1) e um Sheet com o rev velho leva P0409; salvar igual nao mexe no rev`, async () => {
+      await withTx(async (c) => {
+        await ida(c);
+        await comoUsuario(c);
+        // o card (e as linhas dele) nascem num SAVEPOINT liberado ANTES do Salvar: o xmin do card deixa de ser o da transacao de topo e o bump do rev
+        // (fn_colab_bump_modelo) nao e pulado. Nada toca `modelos` no topo, e todo Salvar abaixo roda no proprio savepoint (`tenta`).
+        await c.query("SAVEPOINT sp_card");
+        const grupo = await criaGrupo(c);
+        const p = await criaProduto(c, { fam, grupo, qtds: [60, 40] });
+        await c.query("SELECT public._e1_grade_gravar($1::uuid, public._grade_comprado_linhas_do_produto($2, $3::uuid), NULL, 'recusa')", [p.card, fam, p.produto]);
+        await c.query("RELEASE SAVEPOINT sp_card");
+        const card = p.card as string;
+        const rev = async () => (await um<{ rev: number }>(c, "SELECT rev FROM public.modelos WHERE id = $1", [card])).rev;
+        const sheet = (revBase: number) =>
+          c.query("SELECT public.salvar_card_planejamento($1::uuid, '{\"observacoes_gerais\": \"sheet velho\"}'::jsonb, $2::int, NULL, NULL, NULL, NULL, NULL, NULL, NULL)", [card, revBase]);
+        const r0 = await rev();
+        expect(await tenta(c, () => salvaPrd(c, p)), "salvar igual").toBeNull();
+        expect(await rev(), "salvar igual nao mexe no rev").toBe(r0);
+        expect(await tenta(c, () => salvaPrd(c, p, { qtds: [70, 40] }))).toBeNull();
+        const r1 = await rev();
+        expect(r1, "a grade mudou: o rev do card anda").toBeGreaterThanOrEqual(r0 + 1);
+        const velho = await tenta(c, () => sheet(r0));
+        expect(velho?.code, "Sheet aberto antes do Salvar do produto").toBe("P0409");
+        expect(velho?.message).toContain("conflito_versao: card");
+        expect(await tenta(c, () => sheet(r1)), "controle: com o rev atual o mesmo Sheet passa").toBeNull();
+      });
+    });
+  }
+
+  for (const tipo of ["revenda", "importado"] as const) {
+    it(`importar_produto_linha, ramo complementar (${tipo}): cor nova chega ao card; so a quantidade total deixa o card intacto (T2-c3); estado oc recusa e nada muda`, async () => {
+      await withTx(async (c) => {
+        await ida(c);
+        await comoUsuario(c);
+        const fam: Fam = tipo === "revenda" ? "pa" : "pi";
+        const grupo = await criaGrupo(c);
+        const cat = (await um<{ id: string }>(c, "INSERT INTO public.categorias_produto (tenant_id, nome) VALUES ($1, $2) RETURNING id", [T, `E2G cat ${tipo}`])).id;
+        const cor = async (n: string) => (await um<{ id: string }>(c, "INSERT INTO public.cores (tenant_id, nome) VALUES ($1, $2) RETURNING id", [T, `E2G ${n} ${tipo}`])).id;
+        const [corA, corB, corC] = [await cor("A"), await cor("B"), await cor("C")];
+        const imp = async (cab: Record<string, unknown>, vars: unknown[], alvo: string | null) =>
+          (await um<{ r: { acao: string; produto_id: string; modelo_id: string; variantes_novas?: number } }>(c, "SELECT public.importar_produto_linha($1::jsonb, $2::jsonb, $3::text, $4::uuid, false) AS r", [J(cab), J(vars), tipo, alvo])).r;
+        const cab = { nome: `E2G import ${tipo}`, grupo_id: grupo, categoria_id: cat, grade_proporcao: { P: 1, M: 2, G: 1 } };
+        const criado = await imp(cab, [{ cor_id: corA, qtd: 4 }], null);
+        expect(criado.acao).toBe("criado");
+        const p: CardProduto = { card: criado.modelo_id, produto: criado.produto_id, fam };
+        await c.query("SELECT public._e1_grade_gravar($1::uuid, public._grade_comprado_linhas_do_produto($2, $3::uuid), NULL, 'recusa')", [p.card, fam, p.produto]);
+        const card = p.card as string;
+        const l0 = await linhasCard(c, card);
+        expect(l0.map((l) => l.vn)).toEqual([0]);
+        // 1) cor nova no complementar: a grade dela chega ao card (a de quem ja estava nao muda)
+        const r1 = await imp(cab, [{ cor_id: corB, qtd: 3 }], criado.produto_id);
+        expect(r1.acao).toBe("complementado");
+        expect(r1.variantes_novas).toBe(1);
+        const l1 = await linhasCard(c, card);
+        expect(l1.map((l) => l.vn)).toEqual([0, 1]);
+        expect(l1[0]).toEqual(l0[0]);
+        expect(soma(l1[1].grades)).toBe(3);
+        // 2) so a quantidade total no cabecalho (T2-c3: o complementar nao muda a qtd de variante que ja existe): o card fica como esta
+        await imp({ ...cab, qtd_total: 99 }, [], criado.produto_id);
+        expect(await linhasCard(c, card)).toEqual(l1);
+        // 3) com pedido (OC) encomendado manda a OC: o complementar que mudaria a grade recusa e a linha inteira volta
+        await criaOc(c, p, "encomendado", "OC-E2G-0003");
+        const nVar = async () => Number((await um<{ n: string }>(c, `SELECT count(*) AS n FROM public.${tabVar(fam)} WHERE ${colVar(fam)} = $1`, [p.produto])).n);
+        const n0 = await nVar();
+        const e = await tenta(c, () => imp(cab, [{ cor_id: corC, qtd: 2 }], criado.produto_id));
+        expect(e?.code).toBe("P0001");
+        expect(e?.message).toBe("grade_pela_oc: OC-E2G-0003");
+        expect(await nVar(), "a cor nova nao entrou").toBe(n0);
+        expect(await linhasCard(c, card)).toEqual(l1);
+      });
+    });
+  }
+
+  it("salvar_produto_acabado_com_preco (PA): preco + produto numa gravacao, a grade acompanha no card; recusa de estado oc volta TUDO (o preco tambem)", async () => {
+    await withTx(async (c) => {
+      const p = await monta(c, "pa");
+      const card = p.card as string;
+      const mk = async () => Number((await um<{ m: string }>(c, "SELECT markup_varejo::text AS m FROM public.produtos_acabados WHERE id = $1", [p.produto])).m);
+      const m0 = await mk();
+      const comMk = (qtds: number[], m: number) => salvaPrd(c, p, { qtds, extra: { markup_varejo: m }, preco: { markup_varejo: m } }); // o lote e o preco tem de trazer o mesmo markup
+      expect(await tenta(c, () => comMk([70, 40], 4))).toBeNull();
+      expect(await mk(), "o preco gravou").toBe(4);
+      expect(m0, "o preco mudou de verdade").not.toBe(4);
+      const l = await linhasCard(c, card);
+      expect(soma(l[0].grades), "a grade acompanhou o produto").toBe(70);
+      expect((await lePrd(c, p)).v.map((x) => x.qtd)).toEqual([70, 40]);
+      // com pedido encomendado a grade e da OC: o Salvar inteiro (preco + produto) e recusado e nada fica pela metade
+      await criaOc(c, p, "encomendado", "OC-E2G-0004");
+      const e = await tenta(c, () => comMk([80, 40], 5));
+      expect(e?.code).toBe("P0001");
+      expect(e?.message).toBe("grade_pela_oc: OC-E2G-0004");
+      expect(await mk(), "o preco NAO ficou para tras").toBe(4);
+      expect((await lePrd(c, p)).v.map((x) => x.qtd)).toEqual([70, 40]);
+      expect(await linhasCard(c, card)).toEqual(l);
     });
   });
 

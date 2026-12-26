@@ -319,12 +319,14 @@ describe.skipIf(!RODA)("L8 sku #22 — a variante que sai leva a grade dela", ()
         [modelo],
       )
       .then((x) => x.rows);
-  async function comGrades(c: Client, r: Revenda, ns: number[]) {
+  // E2 (spec 6.3, produto -> card em mao dupla): o save que MUDA a grade do produto grava a grade do produto no card (so a diferenca); estes
+  // testes provam que a variante que sai leva a grade dela e que a nova NAO herda a antiga, entao o semeado usa um valor que o espelho nao produziria.
+  async function comGrades(c: Client, r: Revenda, ns: number[], qtd = 10) {
     await c.query(`delete from modelo_grades where modelo_id = $1`, [r.modelo]);
     for (const n of ns)
       await c.query(
-        `insert into modelo_grades (modelo_id, variante_numero, grades, grade_total) values ($1, $2, '{"P":10}', 10)`,
-        [r.modelo, n],
+        `insert into modelo_grades (modelo_id, variante_numero, grades, grade_total) values ($1, $2, $3::jsonb, $4)`,
+        [r.modelo, n, JSON.stringify({ P: qtd }), qtd],
       );
   }
 
@@ -334,8 +336,9 @@ describe.skipIf(!RODA)("L8 sku #22 — a variante que sai leva a grade dela", ()
       await comGrades(c, r, [1]);
       await salvar(c, r, [], { qtd_total: 0 });
       expect(await grade(c, r.modelo)).toEqual([]); // antes da L8: a grade da 1 ficava
-      await salvar(c, r, [{ ordem: 1, peso: 1, qtd: 10 }]);
-      expect(await grade(c, r.modelo)).toEqual([]);
+      // a nova (qtd 6) ganha a grade DELA pelo espelho (spec 6.3: P 6), nao a da apagada (P 10): "nao herda" = o valor e o do produto
+      await salvar(c, r, [{ ordem: 1, peso: 1, qtd: 6 }], { qtd_total: 6 });
+      expect(await grade(c, r.modelo)).toEqual([{ n: 1, grades: { P: 6 } }]);
     });
   });
 
@@ -345,12 +348,16 @@ describe.skipIf(!RODA)("L8 sku #22 — a variante que sai leva a grade dela", ()
         { ordem: 1, peso: 1, qtd: 5 },
         { ordem: 3, peso: 1, qtd: 5 },
       ]);
-      await comGrades(c, r, [1, 3]);
+      await comGrades(c, r, [1, 3], 5);
       await salvar(c, r, [
         { ordem: 3, peso: 1, qtd: 5 },
         { ordem: 4, peso: 1, qtd: 5 },
       ]);
-      expect(await grade(c, r.modelo)).toEqual([{ n: 3, grades: { P: 10 } }]);
+      // a 1 saiu (some); a 3 fica como estava (P 5 = a do produto); a 4 entra com a grade do produto (spec 6.3: o card acompanha o produto)
+      expect(await grade(c, r.modelo)).toEqual([
+        { n: 3, grades: { P: 5 } },
+        { n: 4, grades: { P: 5 } },
+      ]);
     });
   });
 
@@ -491,6 +498,7 @@ describe.skipIf(!RODA)(
         categoria_id: cat.id,
         qtd_total: 10,
         valor_unitario_m1: 0,
+        grade_proporcao: { P: 1 }, // E2 (spec 6.3): produto comprado nao-acessorio so espelha a grade no card com proporcao
       };
       const p = await um<{ id: string }>(
         c,
@@ -502,10 +510,10 @@ describe.skipIf(!RODA)(
       ]);
       return { prod: p.id, modelo: m.id, dados };
     }
-    const salvarPi = (c: Client, r: Imp, variantes: unknown[]) =>
+    const salvarPi = (c: Client, r: Imp, variantes: unknown[], extra: Record<string, unknown> = {}) =>
       c.query(`select salvar_produto_importado($1, $2::jsonb, $3::jsonb, '[]'::jsonb)`, [
         r.prod,
-        JSON.stringify(r.dados),
+        JSON.stringify({ ...r.dados, ...extra }),
         JSON.stringify(variantes),
       ]);
     const grade = (c: Client, modelo: string) =>
@@ -515,12 +523,12 @@ describe.skipIf(!RODA)(
           [modelo],
         )
         .then((x) => x.rows);
-    async function comGrades(c: Client, r: Imp, ns: number[]) {
+    async function comGrades(c: Client, r: Imp, ns: number[], qtd = 10) {
       await c.query(`delete from modelo_grades where modelo_id = $1`, [r.modelo]);
       for (const n of ns)
         await c.query(
-          `insert into modelo_grades (modelo_id, variante_numero, grades, grade_total) values ($1, $2, '{"P":10}', 10)`,
-          [r.modelo, n],
+          `insert into modelo_grades (modelo_id, variante_numero, grades, grade_total) values ($1, $2, $3::jsonb, $4)`,
+          [r.modelo, n, JSON.stringify({ P: qtd }), qtd],
         );
     }
 
@@ -528,10 +536,12 @@ describe.skipIf(!RODA)(
       await withTx(async (c) => {
         const r = await importado(c, [{ ordem: 1, peso: 1, qtd: 10 }]);
         await comGrades(c, r, [1]);
-        await salvarPi(c, r, []);
+        // E2 (spec 6.3): o PI tambem fecha a soma das cores com a quantidade total (como o PA): sem cores, total 0
+        await salvarPi(c, r, [], { qtd_total: 0 });
         expect(await grade(c, r.modelo)).toEqual([]); // antes do fix round 1: a grade da 1 ficava
-        await salvarPi(c, r, [{ ordem: 1, peso: 1, qtd: 10 }]);
-        expect(await grade(c, r.modelo)).toEqual([]);
+        // a nova (qtd 6) ganha a grade DELA pelo espelho (spec 6.3: P 6), nao a da apagada (P 10): "nao herda" = o valor e o do produto
+        await salvarPi(c, r, [{ ordem: 1, peso: 1, qtd: 6 }], { qtd_total: 6 });
+        expect(await grade(c, r.modelo)).toEqual([{ n: 1, grades: { P: 6 } }]);
       });
     });
 
@@ -541,12 +551,16 @@ describe.skipIf(!RODA)(
           { ordem: 1, peso: 1, qtd: 5 },
           { ordem: 3, peso: 1, qtd: 5 },
         ]);
-        await comGrades(c, r, [1, 3]);
+        await comGrades(c, r, [1, 3], 5);
         await salvarPi(c, r, [
           { ordem: 3, peso: 1, qtd: 5 },
           { ordem: 4, peso: 1, qtd: 5 },
         ]);
-        expect(await grade(c, r.modelo)).toEqual([{ n: 3, grades: { P: 10 } }]);
+        // a 1 saiu (some); a 3 fica como estava (P 5 = a do produto); a 4 entra com a grade do produto (spec 6.3: o card acompanha o produto)
+        expect(await grade(c, r.modelo)).toEqual([
+          { n: 3, grades: { P: 5 } },
+          { n: 4, grades: { P: 5 } },
+        ]);
       });
     });
 
