@@ -431,9 +431,27 @@ const PLANEJAMENTO: SecaoConteudoManual[] = [
     titulo: "Campos obrigatórios (o que a loja exige para o card andar)",
     intro: [
       p("A loja pode exigir que certos campos do card estejam preenchidos a partir de uma coluna do quadro. Isso é diferente dos requisitos de entrada das fases (que dizem o que falta para ENTRAR numa coluna) e dos obrigatórios da Integração (outra lista, em outra tela). Cada um tem a sua configuração e eles não se misturam."),
-      p("Duas escolhas, feitas por pessoas diferentes. Quem administra o sistema (super admin) escolhe QUAIS campos a loja pode exigir, em Config da Loja, no bloco “Campos que a loja pode exigir”. Quem acessa a Config da Loja escolhe, no card “Campos obrigatórios”, a coluna a partir da qual cada um desses campos passa a ser exigido (o seletor “A partir de”), numa lista para os produtos próprios e noutra para os comprados, e também liga ou desliga a exigência no envio ao PCP. Se um campo sai da lista de quem administra o sistema, a exigência dele some, mas a coluna escolhida fica guardada. Se duas pessoas salvam a lista ao mesmo tempo, vale a de quem salvou por último, e a lista só atualiza na tela quando você reabre a Config da Loja."),
+      p("Para ligar, são quatro passos, feitos por pessoas diferentes, nesta ordem. Tudo em Config da Loja."),
+      { tipo: "passos", itens: [
+        "Quem administra o sistema (super admin) marca os campos. No bloco “Campos obrigatórios da loja”, marque os campos que a loja vai exigir: marcou, é obrigatório. Depois clique em “Salvar lista” (esse bloco tem o botão dele; o Salvar da página não grava essa lista).",
+        "Quem cuida da Config da Loja liga o botão “Exigir campos obrigatórios a partir daqui” numa coluna de cada quadro: em “Status do Kanban” (cards fabricados) e em “Fluxo de Revenda” (produtos comprados). Os campos marcados passam a ser exigidos dessa coluna em diante. As colunas seguintes mostram “incluída”. Só uma coluna por quadro fica ligada: ligar outra troca a anterior. Reprovado e as colunas que não estão no fluxo não têm o botão. Depois, Salvar a página.",
+        "Se quiser, escolha uma coluna própria para um campo. No card “Campos obrigatórios”, cada campo marcado vem em “Seguir o kanban (a partir de …)”, isto é, vale a partir da coluna do botão. Escolhendo outra coluna no seletor “A partir de” (ou “Comprados: a partir de”), só aquele campo passa a valer a partir dela. Não existe “Não exigir”: campo marcado é obrigatório. Depois, Salvar a página.",
+        "Para frear, o super admin desmarca tudo na lista do passo 1 e clica em “Salvar lista”. A loja deixa de exigir qualquer campo, e o botão e as colunas que a loja escolheu ficam guardados para quando marcarem de novo. A tela solta no próximo carregamento da página.",
+      ] },
+      p("Quem decide o quê: a lista do super admin manda. Campo que não está marcado nunca é exigido, mesmo que haja botão ligado ou coluna própria para ele. Por isso o botão aparece mesmo quando a lista está vazia, e nesse caso nada é exigido. Se duas pessoas salvam a lista ao mesmo tempo, vale a de quem salvou por último, e a lista só atualiza na tela quando você reabre a Config da Loja."),
     ],
     campos: [
+      { campo: "obrig_config", rotulo: "Botão da coluna e coluna própria do campo (Config da Loja)", quando: "definido em Config da Loja, por quem cuida da loja", ajuda: [
+        p("O botão “Exigir campos obrigatórios a partir daqui” fica na linha de cada coluna. A coluna com o botão ligado é o ponto de partida do quadro; nela e nas seguintes (“incluída”) valem os campos marcados pelo super admin. O card só salva com o campo preenchido e não avança de coluna enquanto ele estiver vazio. Veja “O que acontece ao salvar”, logo abaixo."),
+        { tipo: "lista", itens: [
+          "A coluna própria de um campo vale no lugar do botão, mesmo que fique antes ou depois da coluna ligada.",
+          "Se o campo está em “Seguir o kanban” e nenhum botão está ligado, o campo ainda não vale, e o card “Campos obrigatórios” avisa “Nenhuma coluna exige ainda”. Ligue o botão numa coluna ou escolha uma coluna para o campo.",
+          "Se a coluna do botão foi removida ou renomeada, os campos que seguem o kanban deixam de ser exigidos e a Config avisa. Ligue o botão em outra coluna. A exigência não passa para outra coluna sozinha. O mesmo vale para a coluna própria de um campo.",
+          "Reprovado não pode ser a coluna do botão nem a coluna própria de um campo.",
+          "Na loja que tem Produto Importado mas não tem Produto Acabado, a lista “Fluxo de Revenda” não aparece. Nessa loja os produtos comprados não têm o botão: para exigir um campo neles, escolha a coluna própria do campo (“Comprados: a partir de”).",
+          "O botão aparece mesmo que a lista do super admin esteja vazia. Nesse caso nada é exigido.",
+        ] },
+      ] },
       { campo: "obrig_salvar", rotulo: "O que acontece ao salvar", ajuda: [
         p("O card entra na coluna normalmente, mesmo com o campo vazio. Dali em diante o Salvar só funciona se você preencher o que falta: salvar mudando um campo que não é obrigatório é recusado enquanto houver obrigatório vazio."),
         p("Mexer só em campos obrigatórios sempre salva, mesmo que outros obrigatórios continuem vazios. Isso vale também para corrigir um campo obrigatório que já tinha valor. Não salva: esvaziar um campo obrigatório, preencher só uma das três Dimensões e mexer em qualquer campo que não seja obrigatório."),
