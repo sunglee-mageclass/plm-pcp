@@ -4,7 +4,7 @@
 import { describe, it, expect } from "vitest";
 import { lerObrigConfig, type ObrigConfig } from "@/lib/obrigatorios/regra";
 import {
-  LIMITE_CARDS_MASSA, TEXTO_LIMITE_MASSA, bloqueiosDaRecusa, cardsParaMassa, gruposParaServidor, previaMassa, tituloBloqueioMassa,
+  LIMITE_CARDS_MASSA, TEXTO_LIMITE_MASSA, bloqueiosDaRecusa, cardsParaMassa, cfgPodeExigir, gruposParaServidor, previaMassa, tituloBloqueioMassa,
   type CardMassa,
 } from "@/lib/obrigatorios/previa-massa";
 import { faltasDaMensagem } from "@/lib/obrigatorios/erro";
@@ -204,6 +204,26 @@ describe("a recusa do banco vira a mesma lista, com os nomes da seleção", () =
   it("os títulos: gravar x mover (o `mover` é a recusa do julgamento de posição do banco); o total já soma os que o banco não listou", () => {
     expect(tituloBloqueioMassa("salvar", 3)).toBe("3 card(s) ficariam com campo obrigatório vazio. Nada foi alterado.");
     expect(tituloBloqueioMassa("mover", 2)).toBe("2 card(s) não podem mudar de etapa com esta alteração: há campo obrigatório vazio. Nada foi alterado.");
+  });
+});
+
+describe("cfgPodeExigir — a loja pode exigir algo? (≡ `_obrig_ativo`, inclusive só com o ponto de partida do kanban)", () => {
+  const com = (obrigColunas: unknown, permitidos: string[]) => lerObrigConfig({ obrig_colunas: obrigColunas }, permitidos);
+  it("coluna própria = pode; sem nada = não pode", () => {
+    expect(cfgPodeExigir(com({ proprio: { ncm_preenchido: "modelagem" }, comprado: {} }, ["ncm_preenchido"]))).toBe(true);
+    expect(cfgPodeExigir(com({ proprio: {}, comprado: {} }, ["ncm_preenchido"]))).toBe(false);
+  });
+  it("SÓ o `inicio` (botão 'a partir daqui', sem coluna própria) = pode, e a prévia da edição em massa roda", () => {
+    const soInicio = com({ proprio: {}, comprado: {}, inicio: { proprio: "modelagem" } }, ["ncm_preenchido"]);
+    expect(cfgPodeExigir(soInicio)).toBe(true);
+    expect(cfgPodeExigir(com({ proprio: {}, comprado: {}, inicio: { comprado: "modelagem" } }, ["ncm_preenchido"]))).toBe(true);
+    // e a prévia, com o card cru, bloqueia pela coluna do `inicio` (a mesma conta que o banco faz)
+    const vazio = card("x", { cond: {}, atual: { linha_id: null } });
+    const sem = previaMassa({ cards: [vazio], patchPorCard: () => ({ linha_id: "L1" }), cfg: soInicio, ordem });
+    expect(sem.length).toBe(1);
+  });
+  it("lista de campos vazia = não pode, mesmo com `inicio`", () => {
+    expect(cfgPodeExigir(com({ proprio: {}, comprado: {}, inicio: { proprio: "modelagem" } }, []))).toBe(false);
   });
 });
 

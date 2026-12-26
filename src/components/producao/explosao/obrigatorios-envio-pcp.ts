@@ -11,7 +11,7 @@
 import { supabase } from "@/integrations/supabase/client";
 import { lerKanbanAutoConfig } from "@/lib/kanban-auto";
 import { faltasDoErro } from "@/lib/obrigatorios/erro";
-import type { ObrigConfig } from "@/lib/obrigatorios/regra";
+import { obrigAtivoNaTela, type ObrigConfig } from "@/lib/obrigatorios/regra";
 import type { ModeloObrig } from "@/lib/obrigatorios/saida-kanban";
 import { exigidosDoCard, faltasEnvioPcp, type ContextoObrig } from "@/components/planejamento/planejamento-detail/ficha/obrigatorios-ficha";
 
@@ -33,12 +33,11 @@ export const PRAZO_LEITURA_ENVIO_MS = 6000;
 
 /**
  * A prévia só vale a pena (e só vai ao servidor) quando a loja PODE exigir algo no envio: config lida sem erro, "Exigir também ao enviar" ligado, ao menos um campo permitido E ao menos
- * uma coluna escolhida. Fora disso o `handleEnviar` segue SÍNCRONO, sem nenhuma leitura (loja sem a regra = nenhum custo e nenhum atraso).
+ * uma coluna escolhida OU um ponto de partida do kanban (`obrigAtivoNaTela` ≡ `_obrig_ativo`). Fora disso o `handleEnviar` segue SÍNCRONO, sem nenhuma leitura (loja sem a regra = nenhum custo e nenhum atraso).
  */
 export function precisaChecarEnvio(o: EstadoObrigDaLoja, tenantId: string | null | undefined): boolean {
   if (!tenantId || !o.pronto || o.erro || !o.cfg.exigeEnvio) return false;
-  if (o.cfg.permitidos.length === 0) return false;
-  return Object.keys(o.cfg.colunas.proprio ?? {}).length > 0 || Object.keys(o.cfg.colunas.comprado ?? {}).length > 0;
+  return obrigAtivoNaTela(o.cfg);
 }
 
 const ehObjeto = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);

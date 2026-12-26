@@ -17,7 +17,7 @@ import { fluxoDoModelo, type KanbanAutoConfig } from "../kanban-auto";
 import type { PlanoEmMassa } from "../data-do-lancamento";
 import { OBRIG_UNIDADES, condicoesDaUnidade } from "./catalogo";
 import type { FaltasObrigatorios, TipoFaltas } from "./erro";
-import { exigidosNaPosicao, fluxoDaOrigem, veredito, type ObrigConfig } from "./regra";
+import { exigidosNaPosicao, fluxoDaOrigem, obrigAtivoNaTela, veredito, type ObrigConfig } from "./regra";
 import { posicaoParaObrig } from "./saida-kanban";
 import { nomeColecaoEmbed, rotuloColecao } from "@/lib/colecao-rotulo";
 
@@ -177,11 +177,11 @@ export function ordenarBloqueios(lista: readonly BloqueioMassa[]): BloqueioMassa
 }
 
 /**
- * A config da loja pode exigir alguma coisa? (algum campo liberado E alguma coluna escolhida, em qualquer fluxo). Sem isso nada é exigido e a tela nem lê os cards para a prévia.
+ * A config da loja pode exigir alguma coisa? (algum campo permitido E alguma coluna própria ou ponto de partida do kanban, em qualquer fluxo: `obrigAtivoNaTela` ≡ `_obrig_ativo`). Sem isso nada é exigido e a tela nem lê os cards para a prévia.
  * ⚠️ Só vale com a config PRONTA (`useObrigConfig`: `pronto && !erro`); carregando ou com erro `cfg` vem vazia e isto devolveria `false`, que NÃO é "a loja não exige".
  */
 export function cfgPodeExigir(cfg: ObrigConfig): boolean {
-  return cfg.permitidos.length > 0 && (Object.keys(cfg.colunas.proprio).length > 0 || Object.keys(cfg.colunas.comprado).length > 0);
+  return obrigAtivoNaTela(cfg);
 }
 
 /** O título da lista. `mover` = a recusa do julgamento de POSIÇÃO que o banco faz no fim (troca de origem ou saída do Reprovado), que não é a do gravar. `total` já inclui os cards que o banco não listou. */

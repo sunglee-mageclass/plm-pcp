@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { OBRIG_CAMPOS, OBRIG_NA_COMPRADO, OBRIG_ROTULO, OBRIG_UNIDADES, condicoesDaUnidade } from "@/lib/obrigatorios/catalogo";
 import {
-  colunasEfetivas, colunasOrfas, exigidosNaPosicao, faltasDoEnvio, fluxoDaOrigem, lerObrigConfig, veredito, type Fluxo, type ObrigConfig,
+  colunasEfetivas, colunasOrfas, exigidosNaPosicao, faltasDoEnvio, fluxoDaOrigem, lerObrigConfig, obrigAtivoNaTela, veredito, type Fluxo, type ObrigConfig,
 } from "@/lib/obrigatorios/regra";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -95,6 +95,41 @@ describe("obrigatórios — o ponto de partida `inicio` (fixture `inicio`, mesmo
     const cfg = lerObrigConfig({ obrig_colunas: { proprio: { ncm_preenchido: "sumiu" }, inicio: { proprio: "b" } } }, ["ncm_preenchido", "categoria_definida"]);
     expect(colunasOrfas(cfg, "proprio", ["a", "b", "c"])).toEqual(["ncm_preenchido"]);
     expect(colunasEfetivas(cfg, "proprio", ["a", "b", "c"])).toEqual({ categoria_definida: "b" });
+  });
+});
+
+describe("obrigatórios — obrigAtivoNaTela (≡ `_obrig_ativo` da 999500: a loja PODE exigir algo?)", () => {
+  const ativo = (obrigColunas: unknown, permitidos: string[]) => obrigAtivoNaTela(lerObrigConfig({ obrig_colunas: obrigColunas }, permitidos));
+  it("coluna própria em algum fluxo, com campo permitido = ativo", () => {
+    expect(ativo({ proprio: { ncm_preenchido: "c" }, comprado: {} }, ["ncm_preenchido"])).toBe(true);
+    expect(ativo({ proprio: {}, comprado: { ncm_preenchido: "c" } }, ["ncm_preenchido"])).toBe(true);
+  });
+  it("SÓ o `inicio` (o botão 'Exigir campos obrigatórios a partir daqui', sem coluna própria) = ativo, nos dois fluxos", () => {
+    expect(ativo({ proprio: {}, comprado: {}, inicio: { proprio: "b" } }, ["ncm_preenchido"])).toBe(true);
+    expect(ativo({ proprio: {}, comprado: {}, inicio: { comprado: "b" } }, ["ncm_preenchido"])).toBe(true);
+  });
+  it("sem campo permitido = inativo, com ou sem `inicio` e com ou sem coluna própria (o freio do degrau 1)", () => {
+    expect(ativo({ proprio: { ncm_preenchido: "c" }, comprado: {}, inicio: { proprio: "b" } }, [])).toBe(false);
+    expect(ativo({ proprio: {}, comprado: {}, inicio: { proprio: "b" } }, [])).toBe(false);
+  });
+  it("sem coluna própria e sem `inicio` = inativo; `inicio` vazio, null ou lixo não conta", () => {
+    expect(ativo({ proprio: {}, comprado: {} }, ["ncm_preenchido"])).toBe(false);
+    expect(ativo({ proprio: {}, comprado: {}, inicio: { proprio: "  ", comprado: null } }, ["ncm_preenchido"])).toBe(false);
+    expect(ativo({ proprio: {}, comprado: {}, inicio: { proprio: 7 } }, ["ncm_preenchido"])).toBe(false);
+  });
+  it("o `inicio` do comprado só conta para campo que se aplica ao comprado (o filtro do SQL); o do próprio conta para qualquer campo permitido", () => {
+    const naoSeAplica = OBRIG_NA_COMPRADO[0];
+    expect(ativo({ proprio: {}, comprado: {}, inicio: { comprado: "b" } }, [naoSeAplica])).toBe(false);
+    expect(ativo({ proprio: {}, comprado: {}, inicio: { comprado: "b" } }, [naoSeAplica, "ncm_preenchido"])).toBe(true);
+    expect(ativo({ proprio: {}, comprado: {}, inicio: { proprio: "b" } }, [naoSeAplica])).toBe(true);
+  });
+  it("coluna própria de campo NÃO permitido não ativa (o banco olha só os permitidos)", () => {
+    expect(ativo({ proprio: { ncm_preenchido: "c" }, comprado: {} }, ["categoria_definida"])).toBe(false);
+  });
+  it("config montada à mão SEM `inicio` não quebra", () => {
+    const antiga = { permitidos: ["ncm_preenchido"], colunas: { proprio: { ncm_preenchido: "c" }, comprado: {} }, exigeEnvio: true } as unknown as ObrigConfig;
+    expect(obrigAtivoNaTela(antiga)).toBe(true);
+    expect(obrigAtivoNaTela({ ...antiga, colunas: { proprio: {}, comprado: {} } })).toBe(false);
   });
 });
 

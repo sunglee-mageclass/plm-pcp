@@ -1,7 +1,7 @@
 /**
  * CAMPOS OBRIGATÓRIOS EM 2 NÍVEIS (Deploy E, item a) — a RÉGUA, o VEREDITO e a leitura da config no cliente. ESPELHO PURO do banco.
  *
- * ⚠️ `exigidosNaPosicao` ≡ `_obrig_exigidos`, `colunasEfetivas` ≡ `_obrig_colunas_efetivas`, `veredito` ≡ `_obrig_veredito`, `lerObrigConfig` ≡ `_obrig_cfg`
+ * ⚠️ `exigidosNaPosicao` ≡ `_obrig_exigidos`, `colunasEfetivas` ≡ `_obrig_colunas_efetivas`, `veredito` ≡ `_obrig_veredito`, `lerObrigConfig` ≡ `_obrig_cfg`, `obrigAtivoNaTela` ≡ `_obrig_ativo`
  * (migration 20261231994000; a 998600 põe o MATERIALIZED na CTE; a 999500 põe o ponto de partida `inicio` por kanban). A fixture `tests/fixtures/obrigatorios-casos.json` (listas `regua` e `veredito`) roda dos
  * dois lados: tests/integration/obrig-regua.test.ts (SQL) e tests/unit/obrigatorios-regra.test.ts (aqui). Ao mudar um lado, mude o outro.
  *
@@ -109,6 +109,19 @@ export function colunasEfetivas(cfg: ObrigConfig, fluxo: Fluxo, ordemColunas: st
     if (pos.has(col)) out[k] = col;
   }
   return out;
+}
+
+/**
+ * ≡ `_obrig_ativo` (999500): a loja PODE exigir alguma coisa? Há algum campo permitido E (coluna própria em algum fluxo, OU `inicio` do próprio, OU `inicio` do comprado num campo que se aplica ao comprado).
+ * Serve para a tela decidir se vale ler os cards (prévia do Enviar para PCP, do Editar em massa); NUNCA para decidir o veredito (quem julga é o banco). Lista de campos vazia = falso, com ou sem `inicio`.
+ * ⚠️ Só vale com a config PRONTA (`useObrigConfig`: `pronto && !erro`): carregando ou com erro `cfg` vem vazia e isto devolve `false`, que NÃO é "a loja não exige".
+ */
+export function obrigAtivoNaTela(cfg: ObrigConfig): boolean {
+  const proprio = cfg.colunas?.proprio ?? {};
+  const comprado = cfg.colunas?.comprado ?? {};
+  const inicioProprio = inicioDoFluxo(cfg, "proprio") !== null;
+  const inicioComprado = inicioDoFluxo(cfg, "comprado") !== null;
+  return (cfg.permitidos ?? []).some((k) => temPropria(proprio, k) || temPropria(comprado, k) || inicioProprio || (inicioComprado && !NA_COMPRADO.has(k)));
 }
 
 /**

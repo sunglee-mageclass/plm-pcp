@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import { hasDb, withTx, um, ehBancoLocal, TENANT_TESTE as T, USER_TESTE as U } from "./db";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
 import { OBRIG_FILA, obrigViva } from "./obrig-helpers";
-import { colunasEfetivas, exigidosNaPosicao, lerObrigConfig, type Fluxo } from "@/lib/obrigatorios/regra";
+import { colunasEfetivas, exigidosNaPosicao, lerObrigConfig, obrigAtivoNaTela, type Fluxo } from "@/lib/obrigatorios/regra";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const MIG = "supabase/migrations/20261231999500_obrig_inicio_kanban.sql";
@@ -55,6 +55,9 @@ describe.skipIf(!RODA)("obrig-inicio-paridade — fixture `inicio`: banco (99950
         expect(exBanco, `${caso.nome}: banco = fixture (exigidos)`).toEqual(caso.esperado);
         expect(efTs, `${caso.nome}: TS = banco`).toEqual(efBanco);
         expect(exTs, `${caso.nome}: TS = banco (exigidos)`).toEqual(exBanco);
+        const atBanco = (await um<{ a: boolean }>(c, "SELECT public._obrig_ativo($1::uuid) AS a", [T])).a;
+        expect(obrigAtivoNaTela(cfg), `${caso.nome}: TS = banco (_obrig_ativo)`).toBe(atBanco);
+        if (Object.keys(caso.efetivas).length > 0) expect(atBanco, `${caso.nome}: efetivas não vazias => ativo (invariante da 999500)`).toBe(true);
         await c.query("ROLLBACK TO SAVEPOINT caso");
       }
     });

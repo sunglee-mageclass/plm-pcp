@@ -416,6 +416,19 @@ describe("módulo `obrigatorios-envio-pcp` (a parte pura e a leitura)", () => {
     expect(precisaChecarEnvio({ cfg: { ...base, colunas: { proprio: {}, comprado: {} } }, pronto: true, erro: false }, "t1")).toBe(false);
   });
 
+  it("precisaChecarEnvio: SÓ o ponto de partida do kanban (botão 'Exigir campos obrigatórios a partir daqui', sem coluna própria) também precisa checar (≡ `_obrig_ativo` do banco)", () => {
+    const soInicio = cfg({ obrig_colunas: { proprio: {}, comprado: {}, inicio: { proprio: "b" } }, obrig_exige_envio: true }, ["ncm_preenchido"]);
+    expect(precisaChecarEnvio({ cfg: soInicio, pronto: true, erro: false }, "t1")).toBe(true);
+    const soInicioComprado = cfg({ obrig_colunas: { proprio: {}, comprado: {}, inicio: { comprado: "b" } }, obrig_exige_envio: true }, ["ncm_preenchido"]);
+    expect(precisaChecarEnvio({ cfg: soInicioComprado, pronto: true, erro: false }, "t1")).toBe(true);
+    // as outras portas continuam valendo com o `inicio`
+    expect(precisaChecarEnvio({ cfg: { ...soInicio, exigeEnvio: false }, pronto: true, erro: false }, "t1")).toBe(false);
+    expect(precisaChecarEnvio({ cfg: { ...soInicio, permitidos: [] }, pronto: true, erro: false }, "t1")).toBe(false);
+    expect(precisaChecarEnvio({ cfg: soInicio, pronto: false, erro: false }, "t1")).toBe(false);
+    // `inicio` sem nenhum campo permitido que se aplique = nada a checar
+    expect(precisaChecarEnvio({ cfg: cfg({ obrig_colunas: { proprio: {}, comprado: {}, inicio: {} } }, ["ncm_preenchido"]), pronto: true, erro: false }, "t1")).toBe(false);
+  });
+
   it("faltasDoEnvioNoCard: sem leitura, config não pronta ou com erro = nenhuma falta (nunca bloqueia no escuro)", () => {
     const base = cfg({ obrig_colunas: { proprio: { ncm_preenchido: "c" }, comprado: {} }, obrig_exige_envio: true }, ["ncm_preenchido"]);
     const leitura = {
