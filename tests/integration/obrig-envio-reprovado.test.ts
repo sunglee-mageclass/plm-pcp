@@ -14,6 +14,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { hasDb, withTx, um, semJwt, ehBancoLocal } from "./db";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
+import { desfazE2SePreciso } from "./e2-grade-helpers";
 import { conecta, destinoDaCorrida, dispara, entra, esperaBloqueio, pidDe } from "./lacrado-corrida-helpers";
 import { OBRIG_998700_MD5 as M } from "./obrig-envio-dados";
 import { md5BkSucessor } from "./bk-helpers";
@@ -49,6 +50,7 @@ async function zeraTravas(c: Client): Promise<void> {
 }
 async function aplica(c: Client, rel: string): Promise<void> {
   exigeBancoLocal();
+  await desfazE2SePreciso(c); // a ida e o `_down` da 998700 so aceitam o texto dela: a 999720 (por cima de `salvar_explosao`) sai antes
   try {
     await aplicarArquivo(c, rel);
   } finally {
@@ -70,6 +72,7 @@ const viva = async (c: Client): Promise<boolean> => {
 };
 /** Garante o estado do teste NESTA txn: com `T6C_RED=1` o texto de ANTES; sem ele, a 998700 viva. A 998000, a 998500 e a 998600 TÊM de estar vivas na cópia local. */
 async function garante(c: Client): Promise<void> {
+  await desfazE2SePreciso(c); // a 999720 (Deploy E parte d) fica por cima de `salvar_explosao`: este arquivo testa a 998700 EXATA (sem a 720)
   const on = await viva(c);
   if (RED) {
     if (on) await aplica(c, DOWN);

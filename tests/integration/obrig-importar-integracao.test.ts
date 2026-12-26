@@ -15,6 +15,7 @@ import type { Client } from "pg";
 import { randomUUID } from "node:crypto";
 import { hasDb, withTx, um, semJwt, ehBancoLocal } from "./db";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
+import { desfazE2SePreciso, MD5_720_DEPOIS } from "./e2-grade-helpers";
 import { conecta, destinoDaCorrida, dispara, entra, esperaBloqueio, pidDe } from "./lacrado-corrida-helpers";
 import {
   OBRIG_FILA, T, U_COMUM, U_SUPER, criarCadastros, criarCard, criarCardComprado, criarCategoriaComGrupo, criarProdutoSemCard, dropObrigSePreciso, entraComo, esperaRecusa, ligaModulosComprados, obrigViva, prepararLoja,
@@ -75,6 +76,7 @@ const todasDepois = async (c: Client): Promise<boolean> => {
 };
 /** Garante a 997500 viva (texto de DEPOIS) NESTA txn; as anteriores (994000..997000) já estão aplicadas na cópia. */
 async function garante(c: Client): Promise<void> {
+  await desfazE2SePreciso(c); // a 999720 (Deploy E parte d) fica por cima de `importar_produto_linha`: este arquivo testa a 997500 EXATA (sem a 720)
   for (const e of OBRIG_FILA.filter((x) => x.id < "997500")) {
     if (!(await obrigViva(c, e))) throw new Error(`a migration ${e.id} precisa estar aplicada na cópia local antes da 997500`);
   }
@@ -1127,7 +1129,8 @@ describe.skipIf(!RODA)("obrig 5B — fura_duas_pessoas (2 conexões, COMMIT real
     const d = destinoDaCorrida();
     if (!d.ok) ctx.skip();
     const adm = await conecta();
-    const pronto = (await adm.query("SELECT md5(pg_get_functiondef(to_regprocedure($1))) = $2 AS ok", [OBRIG_5B.importar_produto_linha.sig, OBRIG_5B.importar_produto_linha.depois])).rows[0].ok as boolean;
+    // pronto = a 997500 viva DE VERDADE na cópia, no texto dela OU no da 999720 (Deploy E parte d: por cima do `importar_produto_linha`; a cópia local fica com a 720 aplicada)
+    const pronto = (await adm.query("SELECT md5(pg_get_functiondef(to_regprocedure($1))) = ANY ($2::text[]) AS ok", [OBRIG_5B.importar_produto_linha.sig, [OBRIG_5B.importar_produto_linha.depois, MD5_720_DEPOIS[OBRIG_5B.importar_produto_linha.sig]]])).rows[0].ok as boolean;
     if (!pronto) {
       await adm.end();
       ctx.skip(); // a migration não está aplicada DE VERDADE na cópia: só quem aplica é o executor, fora do teste

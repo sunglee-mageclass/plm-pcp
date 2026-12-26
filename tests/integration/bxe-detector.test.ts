@@ -97,8 +97,11 @@ describe("700000 — arquivos (sem banco)", () => {
     for (const sig of [SIG_BXE_SALVAR, SIG_BXE_BAIXAR]) expect(BXE_ANTES[sig], sig).toBe(LOSSG_REG["420000"]!.MD5[sig].depois);
     // o pino antigo (o 64º vivo, o do 420000 antes e o depois dele) aceita o DEPOIS da 700000, nunca troca o número
     expect(md5LossgSucessor(SIG_BXE_SALVAR, LOSSG_REG["420000"]!.MD5[SIG_BXE_SALVAR].antes!)).toContain(BXE_DEPOIS[SIG_BXE_SALVAR]);
-    // a cadeia segue para a 998000 (Deploy E, Task 6) e para a 998700 (Task 6C): ANTES da 700000 → DEPOIS da 700000 → DEPOIS da 998000 → DEPOIS da 998700 (as 2 da Explosão; as 3 estreitas ficam com 2 elos)
-    expect(md5LossgSucessor(SIG_BXE_SALVAR, BXE_ANTES[SIG_BXE_SALVAR])).toEqual([BXE_ANTES[SIG_BXE_SALVAR], BXE_DEPOIS[SIG_BXE_SALVAR], OBRIG_998000_MD5.salvar.depois, OBRIG_998700_MD5.salvar.depois]);
+    // a cadeia segue para a 998000 (Deploy E, Task 6), para a 998700 (Task 6C) e para a 999720 (Deploy E parte d / E2, que redefine `salvar_explosao` por cima da 998700):
+    // ANTES da 700000 → DEPOIS da 700000 → DEPOIS da 998000 → DEPOIS da 998700 → DEPOIS da 999720 (as 3 estreitas ficam com 2 elos)
+    const md5Dep720 = LOSSG_SUCESSORAS.find((x) => x.id === "999720")!.MD5[SIG_BXE_SALVAR].depois;
+    expect(md5Dep720, "o DEPOIS da 999720 em salvar_explosao").toBe("5ae9379a08a446a1c13ad3a1f6c2a3c6");
+    expect(md5LossgSucessor(SIG_BXE_SALVAR, BXE_ANTES[SIG_BXE_SALVAR])).toEqual([BXE_ANTES[SIG_BXE_SALVAR], BXE_DEPOIS[SIG_BXE_SALVAR], OBRIG_998000_MD5.salvar.depois, OBRIG_998700_MD5.salvar.depois, md5Dep720]);
     expect(md5LossgSucessor(SIG_BXE_MET, BXE_ANTES[SIG_BXE_MET])).toEqual([BXE_ANTES[SIG_BXE_MET], BXE_DEPOIS[SIG_BXE_MET]]);
   });
 

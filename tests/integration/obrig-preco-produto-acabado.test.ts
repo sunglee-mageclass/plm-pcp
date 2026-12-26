@@ -12,6 +12,7 @@ import { describe, it, expect } from "vitest";
 import type { Client } from "pg";
 import { hasDb, withTx, um, ehBancoLocal, semJwt } from "./db";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
+import { desfazE2SePreciso } from "./e2-grade-helpers";
 import {
   OBRIG_FILA, FLUXO, T, U_SUPER, U_COMUM, criarCard, criarCardComprado, entraComo, esperaRecusa, fechaPosicao, ligaModulosComprados, obrigViva, prepararLoja, produtoDoCard, rpc, salvarProduto, dadosProduto,
 } from "./obrig-helpers";
@@ -35,6 +36,7 @@ async function zeraTravas(c: Client): Promise<void> {
 /** A 999000 viva nesta txn (se a cópia ainda não a tem, o harness a aplica dentro da txn). */
 async function garante(c: Client): Promise<void> {
   exigeBancoLocal();
+  await desfazE2SePreciso(c); // a 999720 (Deploy E parte d) redefine o `_core` por cima: este arquivo testa a 999000 EXATA (sem a 720)
   if (!(await obrigViva(c, ENTRADA))) {
     await aplicarArquivo(c, MIG);
     await zeraTravas(c);

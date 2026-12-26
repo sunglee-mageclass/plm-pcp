@@ -233,7 +233,7 @@ export async function seguraAdvisory(c: Client, chave: string): Promise<boolean>
 }
 
 /** md5 DEPOIS da 999720 nas funcoes que ela redefine e que os testes antigos fixam (a 720 esta no ar nesta txn se alguma delas esta no DEPOIS). */
-const MD5_720_DEPOIS: Record<string, string> = {
+export const MD5_720_DEPOIS: Record<string, string> = {
   "public.salvar_explosao(uuid,jsonb,jsonb,jsonb,integer,boolean)": "5ae9379a08a446a1c13ad3a1f6c2a3c6",
   "public.importar_produto_linha(jsonb,jsonb,text,uuid,boolean)": "dcf34d609f5c62dc5706981e026243ac",
   "public._salvar_produto_acabado_core(uuid,jsonb,jsonb)": "3b1ebd09b82f90808309bd7eb11132f2",

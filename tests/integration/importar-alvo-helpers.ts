@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import type { Client } from "pg";
 import { aplicarArquivo } from "./mig-txn";
 import { OBRIG_5B, OBRIG_5B_DOWN } from "./obrig-5b-md5";
+import { desfazE2SePreciso, MD5_720_DEPOIS } from "./e2-grade-helpers";
 
 // Fase B (20261219100000_importar_campos_produto_modelo): mesma assinatura, texto novo POR CIMA da 20261218100000. LIFO: sai ANTES dela.
 // Ja foi aplicada em producao e na copia local ANTES do Fechamento (20261221170000 -> produto 93b5aab5) e da E1 grade (20261231140000 -> modelo 368d278e).
@@ -28,6 +29,11 @@ export const IMPORTAR_5B_DEPOIS = {
   produto: OBRIG_5B.importar_produto_linha.depois,
   modelo: OBRIG_5B.importar_modelo_linha.depois,
 } as const;
+/**
+ * E2 grade PA/PI (Deploy E parte d, 20261231999720): redefine `importar_produto_linha` (ramo complementar) POR CIMA da 997500. So o produto (a 720 nao mexe em `importar_modelo_linha`).
+ * Quem pina o texto vivo aceita este md5 como sucessor; `volta5BSePreciso` desfaz a 720 (pelo `_down`) antes da 997500 (LIFO).
+ */
+export const IMPORTAR_720_DEPOIS = { produto: MD5_720_DEPOIS[OBRIG_5B.importar_produto_linha.sig] } as const;
 export const IMPORTAR_ALVO_DOWN = "supabase/rollback/20261218100000_importar_produto_modelo_alvo_down.sql";
 const SENTINELA = "public.importar_produto_linha(jsonb,jsonb,text,uuid,boolean)";
 /** md5 do texto DEPOIS desta migration (para quem pina o texto vivo e precisa aceitar o sucessor). */
@@ -59,6 +65,7 @@ export async function baixarSucessoresCamposNaTxn(c: Client): Promise<void> {
 
 /** Se a 997500 (Task 5B) esta viva nas 2 funcoes de Importar (texto = o DEPOIS dela), aplica o `_down` dela (devolve o sucessor Fechamento/E1). Idempotente. */
 export async function volta5BSePreciso(c: Client): Promise<void> {
+  await desfazE2SePreciso(c); // LIFO: a 999720 (Deploy E parte d) fica por cima da 997500 em `importar_produto_linha`; no-op sem ela
   const m = async (sig: string): Promise<string | null> => (await c.query("SELECT md5(pg_get_functiondef(to_regprocedure($1))) AS m", [sig])).rows[0]?.m ?? null;
   const vivaP = (await m(OBRIG_5B.importar_produto_linha.sig)) === IMPORTAR_5B_DEPOIS.produto;
   const vivaM = (await m(OBRIG_5B.importar_modelo_linha.sig)) === IMPORTAR_5B_DEPOIS.modelo;

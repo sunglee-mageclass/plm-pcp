@@ -13,6 +13,7 @@ import {
   IMPORTAR_CAMPOS_SUCESSOR,
   IMPORTAR_5B_DEPOIS,
   baixarSucessoresCamposNaTxn,
+  IMPORTAR_720_DEPOIS,
   volta5BSePreciso,
 } from "./importar-alvo-helpers";
 
@@ -332,7 +333,7 @@ describe.skipIf(!ehBancoLocal())("importar campos ampliados - Fase B (Task 0)", 
   it("md5/ACL: texto vivo = DEPOIS declarado (ou sucessor Fechamento/E1); guarda LIFO recusa sobre sucessor; round-trip _down e ida idempotente", async () => {
     await withTx(async (c) => {
       // o texto vivo e um dos conhecidos: o DEPOIS desta Fase B, o sucessor Fechamento/E1 ou o da 997500 (Task 5B, por cima de tudo); a 997500 sai PRIMEIRO (LIFO) e o teste segue como antes
-      expect([IMPORTAR_CAMPOS_MD5.produto, IMPORTAR_CAMPOS_SUCESSOR.produto, IMPORTAR_5B_DEPOIS.produto]).toContain(await md5Fn(c, SIG_P));
+      expect([IMPORTAR_CAMPOS_MD5.produto, IMPORTAR_CAMPOS_SUCESSOR.produto, IMPORTAR_5B_DEPOIS.produto, IMPORTAR_720_DEPOIS.produto]).toContain(await md5Fn(c, SIG_P));
       expect([IMPORTAR_CAMPOS_MD5.modelo, IMPORTAR_CAMPOS_SUCESSOR.modelo, IMPORTAR_5B_DEPOIS.modelo]).toContain(await md5Fn(c, SIG_M));
       await volta5BSePreciso(c);
       const mP = await md5Fn(c, SIG_P);

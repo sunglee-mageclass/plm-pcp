@@ -14,6 +14,7 @@ import type { Client } from "pg";
 import { expect } from "vitest";
 import { TENANT_TESTE, USER_TESTE, um, semJwt } from "./db";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
+import { desfazE2SePreciso } from "./e2-grade-helpers";
 
 export interface ObrigEntrada {
   id: string;
@@ -176,7 +177,7 @@ export const SUCESSORAS_POS_OBRIG: readonly ObrigEntrada[] = [
   {
     id: "999720",
     vivaSql:
-      "SELECT coalesce(md5(pg_get_functiondef(to_regprocedure('public.salvar_explosao(uuid,jsonb,jsonb,jsonb,integer,boolean)'))) = '5ae9379a08a446a1c13ad3a1f6c2a3c6', false) OR coalesce(md5(pg_get_functiondef(to_regprocedure('public.importar_produto_linha(jsonb,jsonb,text,uuid,boolean)'))) = 'dcf34d609f5c62dc5706981e026243ac', false)",
+      "SELECT coalesce(md5(pg_get_functiondef(to_regprocedure('public.salvar_explosao(uuid,jsonb,jsonb,jsonb,integer,boolean)'))) = '5ae9379a08a446a1c13ad3a1f6c2a3c6', false) OR coalesce(md5(pg_get_functiondef(to_regprocedure('public.importar_produto_linha(jsonb,jsonb,text,uuid,boolean)'))) = 'dcf34d609f5c62dc5706981e026243ac', false) AS v",
     down: "supabase/rollback/20261231999720_e2_grade_produto_card_down.sql",
     drop: "supabase/rollback/20261231999720_e2_grade_produto_card_down_drop.sql",
     dropGuc: "app.confirmo_apagar_e2_grade",
@@ -215,6 +216,9 @@ export async function dropObrigSePreciso(c: Client, fila: readonly ObrigEntrada[
   const menor = pos.length > 0 && pos.every((p) => p >= 0) ? Math.min(...pos) : -1;
   const idx9995 = posNaFila("999500");
   const pre = menor >= 0 && menor <= idx9995 ? SUCESSORAS_POS_OBRIG : [];
+  // A 999720 (Deploy E parte d / E2) fica por cima das RPCs de produto (995500), do importar (997500) e da Explosao (998000/998700): as guardas dessas migrations so aceitam o texto da propria epoca.
+  // Qualquer volta que toque a 998700 ou entrada abaixo dela desfaz a 720 (pelo `_down`: texto de ANTES; as 6 novas ficam inertes) ANTES, em LIFO. No-op sem a 720 no ar.
+  if (menor >= 0 && menor <= posNaFila("998700")) await desfazE2SePreciso(c);
   // acrescenta, em ordem da fila, as ULTIMAS que ficam ACIMA da menor entrada pedida e a lista nao cita (so as da fila: entrada fora dela mantem a ordem recebida)
   const extras = menor < 0 ? [] : OBRIG_FILA.filter((x, i) => TOPOS_DA_FILA.includes(x.id) && i > menor && !fila.some((f) => f.id === x.id));
   const lista = [...(extras.length > 0 ? [...fila, ...extras].sort((a, b) => posNaFila(a.id) - posNaFila(b.id)) : fila), ...pre];

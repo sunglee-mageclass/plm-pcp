@@ -12,6 +12,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { hasDb, withTx, um, ehBancoLocal } from "./db";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
+import { desfazE2SePreciso } from "./e2-grade-helpers";
 import {
   OBRIG_FILA, T, U_SUPER, criarCadastros, criarCardComprado, criarCategoriaComGrupo, criarProdutoSemCard, dropObrigSePreciso, entraComo, esperaRecusa, ligaModulosComprados, lerProduto, obrigViva,
   prepararLoja, produtoDoCard, salvarGradeRevenda, salvarNucleo, salvarProduto, tabelaProduto, type OrigemComprada,
@@ -56,6 +57,7 @@ const md5Vivo = async (c: Client, sig: string): Promise<string | null> => (await
 const neutra = async (c: Client): Promise<boolean> => (await um<{ n: boolean }>(c, "SELECT pg_get_functiondef(to_regprocedure('public._obrig_antes(uuid[])')) !~ 'obrig_criacao' AS n")).n;
 /** Garante a 995000 e a 995500 vivas NESTA txn (as duas migrations são idempotentes; a 995500 exige a 995000). */
 async function garante(c: Client): Promise<void> {
+  await desfazE2SePreciso(c); // a 999720 (Deploy E parte d) fica por cima das RPCs de produto: este arquivo testa a 995500 EXATA (sem a 720)
   if (!(await existe(c, "public._obrig_antes(uuid[])")) || (await neutra(c))) await aplica(c, MIG_995);
   if (!(await obrigViva(c, ENTRADA))) await aplica(c, MIG);
 }
