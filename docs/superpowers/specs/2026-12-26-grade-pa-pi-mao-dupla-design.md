@@ -55,7 +55,7 @@ contado na Expedição, depois o que foi pedido ao fornecedor, e só então o pl
 - A troca nunca mexe na meta Programada.
 - PI continua só leitura na Lista e no Exportar.
 - O peso da cor não muda quando a quantidade vem do card ou da OC.
-- Card enviado à Explosão sem OC tem a grade travada. **Reaberto como pergunta no §8:** a medição mostrou 28 cards nesse estado.
+- ~~Card enviado à Explosão sem OC tem a grade travada.~~ Substituída pela resposta E-d1 (§8).
 
 ## 4. Fatos do sistema de hoje
 
@@ -138,11 +138,11 @@ Uma função pura de leitura, `_grade_comprado_dono(produto)`, responde:
 |---|---|---|
 | `real` | o item da OC do produto está recebido (há grade real) | ninguém; telas mostram "Planejada × Real" |
 | `oc` | há item de OC encomendado | só a OC (produto e card só leitura, aviso "ajuste pela OC nº X") |
-| `explosao` | card com `enviado_cad` e sem OC | **pergunta ao dono, §8** |
 | `livre` | nenhum dos anteriores | produto e card, em mão dupla |
 
+- **Explosão não é estado** (E-d1 = A): ter ido para a Explosão não muda quem manda.
 - **No banco:**
-  - Lacrado e custo fechado continuam valendo por cima disso, com as travas que já existem.
+  - Lacrado e custo fechado continuam valendo por cima disso, com as travas que já existem (custo fechado × OC: §6.5, E-d3).
   - Produto sem card, ou card sem produto, = só o próprio lado; não há o que espelhar.
 - **Na tela:**
   - a tela lê o estado para mostrar a grade só leitura e o aviso;
@@ -178,16 +178,27 @@ No fim de cada escritor da grade de card comprado (tabela 6.6), quando o estado 
 2. Grava na variante `qtd` = Σ da linha, sem mudar peso, cor nem distribuição.
 3. Grava no produto `qtd_total` = Σ das cores e dá 1 bump no `rev` do produto.
 
-- **Cor que existe no card e não no produto:** recusa `grade_cor_sem_variante: v<n>`. Cor se cria no produto; o card não cria variante.
-- **Cor que saiu do card:** recusa `grade_cor_some: v<n>`. Tirar uma cor se faz no produto, que tira do card (6.3).
+- **Cor que existe no card e não no produto:** recusa `grade_cor_sem_variante: v<n>`. Cor se cria no produto (ou na OC); o card não cria variante.
+- **Cor sem peças no card** (todos os tamanhos zerados, ou linha ausente): vale como quantidade 0 da cor ("não comprar esta cor"). A variante
+  fica no produto com `qtd` 0; o card não guarda linha sem peça (`_e1_grade_gravar`). Tirar a cor de vez se faz no produto ou na OC. Call do
+  Claude (achado do revisor: recusar a linha ausente travaria todo Salvar seguinte).
+- **Quantidade 0** vale em todo lugar que edita a grade (produto, card, Lista, Exportar, OC).
+- **Na tela do card:** editar uma célula solta quase sempre sai da proporção; a grade do comprado ganha um total por cor que refaz a linha
+  pela proporção, e a célula editada à mão fora da proporção mostra a sugestão certa antes de salvar.
 - **Proporção:** não muda pelo card. Mudar a proporção é no produto ou na OC.
 
 ### 6.5 OC → produto → card
 
 `salvar_oc_p_acabado_itens` / `salvar_oc_importado_itens`, por item com produto e não recebido:
 1. Confere a proporção de cada cor da pedida contra a `grade_proporcao` do item.
-2. Copia para o produto: `grade_proporcao` do item, `qtd` por cor = Σ pedida da cor, `qtd_total` = Σ.
-3. Espelha no card (6.3).
+2. **Cores (E-d2 = A, a OC manda nas cores):** o produto passa a ter as cores do item. Cor acrescentada na OC cria a variante no produto (com
+   o SKU, pelo caminho normal de variante nova); cor trocada troca a cor da variante; cor tirada tira a variante (e a linha do card). Casamento
+   por `ordem` do item = `ordem` da variante. Produto integrado (trava da Integração) ou lacrado: o Salvar da OC é recusado com o motivo.
+3. Copia para o produto: `grade_proporcao` do item, cor/apelido/peso das variantes, `qtd` por cor = Σ pedida da cor, `qtd_total` = Σ.
+4. Espelha no card (6.3) e na cópia planejada da Explosão, se houver (§6.11).
+5. **Custo fechado (E-d3, resposta do dono):** "a grade pode ficar trancada, e a OC não deve influenciar, não necessariamente trancar a grade
+   da OC". Com o custo do card fechado, a OC continua editável, mas os passos 2–4 NÃO acontecem: produto e card ficam como estão (travados).
+   As telas mostram que a OC está diferente do card, com o motivo (custo fechado). Ao reabrir o custo: ver §8.
 
 Os outros caminhos da OC:
 - **"Fazer pedido" e "Adicionar produto":** nascem iguais ao produto, então nada muda.
@@ -198,16 +209,16 @@ Os outros caminhos da OC:
 
 ### 6.6 Cada escritor da grade de um card comprado
 
-| Escritor | `livre` | `oc` / `real` | `explosao` |
-|---|---|---|---|
-| Criar card / Replicar / importar (`importar_produto_linha`) | nasce igual ao produto (já é assim) | idem (copia o produto, que já é a OC) | — |
-| "Aplicar ao modelo" (PA) | **sai**: botão some; RPC recusa `aplicar_ao_modelo_aposentado` (aposentar = ocultar; DROP na faxina) | idem | idem |
-| `_salvar_grade_revenda_core` (Sheet/Lista/Exportar/inicial do PA) | 6.2 + 6.4 | recusa `grade_pela_oc` / `grade_real_existe` | §8 |
-| `_salvar_modelo_bom_core` (Sheet do PI) | 6.2 + 6.4 | recusa | §8 |
-| `_salvar_cad_completo_core` (CAD) em card comprado | 6.2 + 6.4 | recusa a mudança da planejada (real segue livre, como hoje) | §8 |
-| `_aplicar_sim_no_modelo_core` em card comprado | 6.2 + 6.4 | recusa | §8 |
-| `_salvar_produto_*_core` | 6.3 | recusa mudança de grade (`grade_pela_oc`); o resto do produto salva | §8 |
-| `salvar_oc_*_itens` | — | 6.5 (só item não recebido) | — |
+| Escritor | `livre` | `oc` / `real` |
+|---|---|---|
+| Criar card / Replicar / importar (`importar_produto_linha`) | nasce igual ao produto (já é assim) | idem (copia o produto, que já é a OC) |
+| "Aplicar ao modelo" (PA) | **sai**: botão some; RPC recusa `aplicar_ao_modelo_aposentado` (aposentar = ocultar; DROP na faxina) | idem |
+| `_salvar_grade_revenda_core` (Sheet/Lista/Exportar/inicial do PA) | 6.2 + 6.4 | recusa `grade_pela_oc` / `grade_real_existe` |
+| `_salvar_modelo_bom_core` (Sheet do PI) | 6.2 + 6.4 | recusa |
+| `_salvar_cad_completo_core` (CAD) em card comprado | 6.2 + 6.4 | recusa a mudança da planejada (real segue livre, como hoje) |
+| `_aplicar_sim_no_modelo_core` em card comprado | 6.2 + 6.4 | recusa |
+| `_salvar_produto_*_core` | 6.3 | recusa mudança de grade (`grade_pela_oc`); o resto do produto salva |
+| `salvar_oc_*_itens` | — | 6.5 (só item não recebido; custo fechado = só a OC muda) |
 
 "Como alguém fura?" — respostas que o plano deve provar com teste:
 - **Gravar direto na tabela:** sem privilégio. O anti-drift de privilégio já existe.
@@ -238,7 +249,9 @@ Os outros caminhos da OC:
   - Lacrado e custo fechado: sim. Recusam o Salvar inteiro.
   - Campos obrigatórios (`_obrig`) e `_rev_base` do lado espelhado: não. O espelho grava só a grade, e o `rev` do lado de origem já foi conferido.
 - **Ordem de travas (anti-deadlock),** fixa para todo caminho: card (advisory do card → `modelos FOR UPDATE`) → produto (`FOR UPDATE`) → item
-  da OC. O núcleo do produto lê o `modelo_id`, trava o card primeiro e só então o produto. Isso segue a ordem de `lacrado.md`.
+  da OC. O núcleo do produto lê o `modelo_id`, trava o card primeiro e só então o produto. O núcleo da OC trava card e produto ANTES de tocar
+  o item (o gatilho `fn_oc_item_produto_unico` pega `FOR UPDATE` no produto). Isso segue a ordem de `lacrado.md`. O teste de 2 conexões
+  inclui o caminho da OC.
 
 ### 6.9 Acerto único na ida (kit)
 
@@ -253,7 +266,11 @@ O que vale:
 - a grade real nunca é tocada.
 
 Na ida:
-- o Passo 0 do kit conta em produção (divergentes, com/sem OC, recebidos, travados, `enviado_cad` sem OC, distribuição em uso);
+- o Passo 0 do kit conta em produção: card ≠ produto; **OC ≠ produto** (na cópia: 3 itens encomendados, um com 2014 peças na OC × 100 no
+  produto; 1 com cor diferente); com/sem OC; recebidos; lacrados; custo fechado (com e sem OC aberta); `enviado_cad`; PI com Σ cores ≠
+  `qtd_total`; distribuição em uso;
+- a lista do dono mostra também os casos OC ≠ produto, porque o acerto troca o produto pela OC;
+- custo fechado com OC diferente: fica como está (E-d3), só listado;
 - o dono vê a lista antes do "aplicar";
 - a volta restaura da backup.
 
@@ -287,12 +304,20 @@ Na ida:
 - Dividir em migrations (sugestão: funções puras → espelhos nos núcleos → OC → aposentar o "Aplicar" → acerto da ida), cada uma com `_down` e `_down_drop`.
 - Gerar os corpos dos núcleos alterados a partir do texto VIVO, com guarda de md5, como na `20261223100000`.
 
-## 8. Pergunta ao dono (aberta)
+### 6.11 Explosão (E-d1 = A, "a Explosão acompanha")
 
-**Card de PA enviado à Explosão sem OC (28 na cópia local, todos com CAD):** quem edita a grade?
-- **A — A Explosão manda** (recomendada):
-  - a grade passa a ser editada só na tela da Explosão, que espelha no card e no produto; produto e card ficam só leitura, com
-    "ajuste pela Explosão";
-  - é a mesma lógica da OC, e nada fica sem saída.
-- **B — Trava total até haver OC:** ninguém muda a grade. Para mudar, é preciso fazer a OC, e aí a OC manda.
-- **C — A Explosão não trava:** continua a mão dupla até haver OC, e a Explosão também espelha.
+- Ir para a Explosão não trava a grade do comprado e não muda quem manda.
+- Toda escrita espelhada (6.3, 6.4, 6.5) também atualiza a cópia planejada da Explosão (`cad_grades.grades_planejadas`) do card, até o
+  recebimento. A grade real nunca é tocada.
+- O que já saiu do estoque por causa da Explosão (insumos/etiquetas do comprado, baixa da Explosão enviada) é conferido no plano; se pedir
+  decisão, volta ao dono antes de construir.
+- O `_salvar_cad_completo_core` em card comprado é um escritor como o card (6.2 + 6.4).
+
+## 8. Respostas do dono (26/dez) e o que ainda pede confirmação
+
+- **E-d1 — grade depois da Explosão:** A, a Explosão acompanha (§6.11).
+- **E-d2 — cores na OC:** A, a OC manda nas cores também (§6.5 passo 2).
+- **E-d3 — custo fechado × OC:** "isso é mais sensível, a grade pode ficar trancada, e a OC não deve influenciar, não necessariamente trancar
+  a grade da OC" (§6.5 passo 5).
+- **Proposta do Claude, a confirmar com o dono:** quando alguém reabre o custo de um card cuja OC ficou diferente, a OC passa a valer na hora
+  (produto e card recebem a grade da OC, com registro na Auditoria) — porque, sem o custo fechado, volta a regra "com OC, quem manda é a OC".
