@@ -139,7 +139,7 @@ Regra para toda tarefa que redefine núcleo: (1) o mapa de md5 do harness passa 
 
 ---
 
-### Tarefa 1: Base — funções de leitura e a trava única (`999710`)
+### Task 1: Base — funções de leitura e a trava única (`999710`)
 
 **Arquivos:** criar `supabase/migrations/20261231999710_e2_grade_base.sql`, `_down.sql` (nada a devolver: só comenta), `_down_drop.sql`; criar `tests/integration/e2-grade-helpers.ts`, `tests/integration/e2-grade-base.test.ts`.
 
@@ -167,7 +167,7 @@ Regra para toda tarefa que redefine núcleo: (1) o mapa de md5 do harness passa 
 
 ---
 
-### Tarefa 2: Produto → card (e Explosão) (`999720`)
+### Task 2: Produto → card (e Explosão) (`999720`)
 
 **Arquivos:** criar o gerador `gerar-e2.mjs` (alvo 720), a migration `20261231999720_e2_grade_produto_card.sql`, `_down.sql`, `_down_drop.sql`; `tests/integration/e2-grade-produto-card.test.ts`; atualizar `tests/integration/obrig-5b-md5.ts`, `obrig-envio-dados.ts` e os 2 harnesses.
 
@@ -210,7 +210,7 @@ Regra para toda tarefa que redefine núcleo: (1) o mapa de md5 do harness passa 
 
 ---
 
-### Tarefa 3: Card → produto (`999730`)
+### Task 3: Card → produto (`999730`)
 
 **Arquivos:** gerador (alvo 730); `20261231999730_e2_grade_card_produto.sql`, `_down.sql`, `_down_drop.sql`; `tests/integration/e2-grade-card-produto.test.ts`; atualizar `tests/integration/e1-dados.ts`, `lossg-helpers.ts`, `seg-s3d-helpers.ts`.
 
@@ -252,7 +252,7 @@ Regra para toda tarefa que redefine núcleo: (1) o mapa de md5 do harness passa 
 
 ---
 
-### Tarefa 4: OC → produto → card, e reabrir o custo (`999740`)
+### Task 4: OC → produto → card, e reabrir o custo (`999740`)
 
 **Arquivos:** gerador (alvo 740); `20261231999740_e2_grade_oc.sql`, `_down.sql`, `_down_drop.sql`; `tests/integration/e2-grade-oc.test.ts`; atualizar `tests/integration/urg-r13-helpers.ts`.
 
@@ -290,7 +290,7 @@ Regra para toda tarefa que redefine núcleo: (1) o mapa de md5 do harness passa 
 
 ---
 
-### Tarefa 5: Aposentar o "Aplicar ao modelo" no banco (`999750`)
+### Task 5: Aposentar o "Aplicar ao modelo" no banco (`999750`)
 
 **Arquivos:** `20261231999750_e2_aplicar_aposentado.sql`, `_down.sql` (devolve o texto `24c34883…`; não cria objeto, sem `_down_drop`); `tests/integration/e2-grade-aplicar-aposentado.test.ts`; ajustar os testes que chamam a RPC (`tests/integration/produto-acabado.test.ts`, `lacrado-trava.test.ts`, `seg-s3d.test.ts`, `seg-s3d-dados.ts`, `fechamento-trava-estrutural.test.ts`).
 
@@ -302,7 +302,7 @@ Regra para toda tarefa que redefine núcleo: (1) o mapa de md5 do harness passa 
 
 ---
 
-### Tarefa 6: Anti-drift dos escritores e concorrência (só testes)
+### Task 6: Anti-drift dos escritores e concorrência (só testes)
 
 **Arquivos:** criar `tests/integration/e2-grade-anti-drift.test.ts`, `tests/integration/e2-grade-corrida.test.ts` (molde de 2 conexões: `tests/integration/lacrado-corrida-helpers.ts`).
 
@@ -316,7 +316,7 @@ Regra para toda tarefa que redefine núcleo: (1) o mapa de md5 do harness passa 
 
 ---
 
-### Tarefa 7: Acerto único da ida (`999760`)
+### Task 7: Acerto único da ida (`999760`)
 
 **Arquivos:** `20261231999760_e2_grade_acerto.sql`, `_down.sql` (FREIO como os outros: não olha dado nem a backup), `_down_drop.sql` (exige a confirmação `SET`; não depende do desfazer); `tests/integration/e2-grade-acerto.test.ts`.
 
@@ -334,7 +334,7 @@ Regra para toda tarefa que redefine núcleo: (1) o mapa de md5 do harness passa 
 
 ---
 
-### Tarefa 8: Regra pura da tela e mensagens
+### Task 8: Regra pura da tela e mensagens
 
 **Arquivos:** criar `src/lib/grade-comprado.ts`, `tests/unit/grade-comprado.test.ts`, `tests/integration/e2-grade-ts-sql.test.ts`; modificar `src/lib/erro-mensagem.ts`.
 
@@ -354,7 +354,7 @@ Regra para toda tarefa que redefine núcleo: (1) o mapa de md5 do harness passa 
 
 ---
 
-### Tarefa 9: Sheet do card (grade do comprado)
+### Task 9: Sheet do card (grade do comprado)
 
 **Arquivos:** modificar `src/components/planejamento/planejamento-detail/useGradeComprado.ts`, `RevendaSetores.tsx` (e o bloco da grade do importado em `PlanejamentoDetail.tsx`); teste `tests/unit/grade-comprado-sheet-render.test.ts`.
 
@@ -366,7 +366,7 @@ Regra para toda tarefa que redefine núcleo: (1) o mapa de md5 do harness passa 
 
 ---
 
-### Tarefa 10: Lista e Exportar
+### Task 10: Lista e Exportar
 
 **Arquivos:** modificar `src/lib/produto-grade/grade-revenda.ts`, `src/components/planejamento/grade/ProdutosGradeTabela.tsx`, `ProdutoLinhaExpandida.tsx`, `useRascunhoGradeRevenda.ts`, `useColarProduto.ts`; o Exportar (`src/lib/exportar/salvar-grades.ts`, `src/lib/exportar/recusas.ts`); testes `tests/unit/produto-grade-grade-revenda-lib.test.ts`, `produto-grade-edicao-revenda.test.ts`.
 
@@ -378,7 +378,7 @@ Regra para toda tarefa que redefine núcleo: (1) o mapa de md5 do harness passa 
 
 ---
 
-### Tarefa 11: Telas do Produto Acabado e do Importado
+### Task 11: Telas do Produto Acabado e do Importado
 
 **Arquivos:** modificar `src/components/produto-acabado/ProdutoCard.tsx`, `src/components/produto-importado/ProdutoImportadoCard.tsx`, `src/lib/lacrado-excluir.ts`; testes `tests/unit/lacrado-comprado-menu-render.test.ts`, `lacrado-comprado-render.test.ts`, novo `tests/unit/grade-comprado-produto-render.test.ts`.
 
@@ -388,7 +388,7 @@ Regra para toda tarefa que redefine núcleo: (1) o mapa de md5 do harness passa 
 
 ---
 
-### Tarefa 12: Telas da OC (Produto Acabado e Importado) e aviso na Explosão
+### Task 12: Telas da OC (Produto Acabado e Importado) e aviso na Explosão
 
 **Arquivos:** modificar `src/components/oc-p-acabado/OcPaItem.tsx`, `GradeDestrinchada.tsx`, `itens.ts`; `src/components/oc-p-importado/OcImpItem.tsx`, `itens.ts`; `src/lib/oc-multi-itens.ts`; `src/components/producao/explosao/ExplosaoDetail.tsx`; testes novos `tests/unit/grade-comprado-oc-render.test.ts`, `tests/unit/grade-comprado-explosao-render.test.ts`.
 
@@ -398,7 +398,7 @@ Regra para toda tarefa que redefine núcleo: (1) o mapa de md5 do harness passa 
 
 ---
 
-### Tarefa 13: Regras e Manual
+### Task 13: Regras e Manual
 
 **Arquivos:** `docs/regras/produto-acabado-importado.md` (invariante 13 = mão dupla; tabela "quem manda"; escritores e classes), `oc-varios-produtos.md` (OC manda em quantidade e cores; custo fechado; reabrir), `lacrado.md` e `custo-preco-markup.md` (1 parágrafo cada: o espelho herda a trava), `explosao-cad-loss.md` (a planejada acompanha; P1: a real provisória acompanha; P2: a enviada só muda no Salvar confirmado da Explosão), `integracao-api.md` (valores mudam, formato não: sem aviso ao ERP), `deploys-e-volta.md` (ida `999710 → … → 999760 → acerto → SITE`; volta LIFO `SITE → 999760_down → [_e2_grade_acerto_desfazer só se o dono mandar] → 999750_down → … → 999710_down`; os `_down` antigos que passam a recusar, da tabela de md5), `CLAUDE.md` da worktree (linha da invariante 13); Manual em `src/lib/manual/conteudo/criacao.ts` e `entrada-saida.ts`; teste `tests/unit/manual-e2-grade.test.ts` (molde `manual-e1-grade.test.ts`).
 
@@ -408,7 +408,7 @@ Regra para toda tarefa que redefine núcleo: (1) o mapa de md5 do harness passa 
 
 ---
 
-### Tarefa 14: Passo 0 do kit
+### Task 14: Passo 0 do kit
 
 **Arquivos:** criar `supabase/consultas/e2_grade_passo0.sql` (só SELECT); anotar em `docs/regras/deploys-e-volta.md`.
 
