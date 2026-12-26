@@ -44,7 +44,7 @@
 | 998700 | `salvar_explosao` 6f1fd43c → e88bbaac; `baixar_estoque_tecido_corte` 069cc4b0 → c30f6bd0; `kanban_restaurar` 9e4bcc88 → facc1042; `kanban_previa_restauracao` 9cae5150 → 66a33a39 |
 | 998800 | `_auditoria_numjson_ok` af1eb242 → 9f2df315 |
 | 999500 | `_obrig_cfg` df5ae057 → 2aaea989; `_obrig_ativo` 19efe57f → d9bdd76e; `_obrig_colunas_efetivas` 243ee44c → 58cb369a; `salvar_config_loja` c7bedf2d → 3ec8cdbd |
-| 999600 | `_obrig_veredito` 8d3aea7a → 77558146 (tira as 2 derivadas do Salvar); `_obrig_catalogo` 574aed8c → fc4331d7; `_obrig_unidades` 823fddb1 → 7177f0b4; `_obrig_colunas_efetivas` 58cb369a → b7553bb9; `_avaliar_condicoes_kanban_core` 02b58368 → bd6b4dcc (função que já existe no ar, da 910000); NOVAS `_obrig_cond_ref_sku` 924d9e11, `_obrig_cond_preco_custo` 31897634, `_obrig_cond_cor` 656847f1 |
+| 999600 | `_obrig_veredito` 8d3aea7a → 77558146 (tira as 2 derivadas do Salvar); `_obrig_catalogo` 574aed8c → fc4331d7; `_obrig_unidades` 823fddb1 → 7177f0b4; `_obrig_colunas_efetivas` 58cb369a → b7553bb9; `_avaliar_condicoes_kanban_core` 02b58368 → bd6b4dcc (função que já existe no ar, da 910000); `_auditoria_dados_mascarados` 178a44ac → 52a47dcb (da 650000, no ar); `_corvo_mapa_permissao` a87d9ea9 → e898ff8e (da 910000, Deploy D); NOVAS `_obrig_cond_ref_sku` 924d9e11, `_obrig_cond_preco_custo` 31897634, `_obrig_cond_cor` 656847f1 |
 
 Novas sem ANTES (resumo): 994000 (10 funções da régua), 995000 (5 helpers), 995700 (3 portas + `fn_modelo_obrig_criacao`), 996000 (3), 997000 (`editar_cards_em_massa` + `_core`), 998000 (4), 998700 (`_kanban_restaurar_destinos`), 998900 (`salvar_card_comprado_com_preco` + `_core`), 999000 (`salvar_produto_acabado_com_preco` + `_core`).
 

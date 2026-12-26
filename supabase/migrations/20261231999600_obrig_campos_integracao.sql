@@ -949,7 +949,7 @@ BEGIN
   IF coalesce((SELECT string_agg(p.proname || ':' || coalesce(p.proacl::text, ''), ';' ORDER BY p.proname)
                  FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = ANY (ARRAY['_obrig_catalogo', '_obrig_unidades', '_obrig_colunas_efetivas', '_avaliar_condicoes_kanban_core', '_obrig_veredito', '_auditoria_dados_mascarados', '_corvo_mapa_permissao'])), '')
      IS DISTINCT FROM current_setting('app.obrig9996_acl', true) THEN
-    RAISE EXCEPTION 'obrig9996_pos: o ACL de alguma das 5 funcoes mudou' USING ERRCODE = 'P0001';
+    RAISE EXCEPTION 'obrig9996_pos: o ACL de alguma das 7 funcoes mudou' USING ERRCODE = 'P0001';
   END IF;
   IF has_function_privilege('authenticated', 'public._obrig_cond_ref_sku(uuid)', 'EXECUTE') OR has_function_privilege('anon', 'public._obrig_cond_ref_sku(uuid)', 'EXECUTE')
      OR has_function_privilege('authenticated', 'public._obrig_cond_preco_custo(uuid)', 'EXECUTE') OR has_function_privilege('anon', 'public._obrig_cond_preco_custo(uuid)', 'EXECUTE')
