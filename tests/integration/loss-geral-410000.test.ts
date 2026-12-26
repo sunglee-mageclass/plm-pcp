@@ -88,7 +88,8 @@ async function aplicaOuErro(c: Client, rel: string): Promise<{ code?: string; me
  * A 995700 do Deploy E (campos obrigatórios) REDEFINE `salvar_insumos_iniciais` por cima da 410000 (a sucessora registrada de id "995700"): esta suíte descreve a 410000, então a sucessora sai da txn antes (LIFO; só ela, as outras
  * sucessoras não mexem nestas 2 funções). No-op se a 995700 não está viva.
  */
-const sai995700 = (c: Client): Promise<void> => voltaSucessorasSePreciso(c, LOSSG_SUCESSORAS.filter((s) => s.id === "995700"));
+// A 999730 (E2 card -> produto) redefine por cima `salvar_modelo_bom` (uma das funcoes que o `_down` da 995700 pina): sai antes dela (LIFO); no-op sem ela no ar.
+const sai995700 = (c: Client): Promise<void> => voltaSucessorasSePreciso(c, LOSSG_SUCESSORAS.filter((s) => s.id === "995700" || s.id === "999730"));
 /** Estado "DEPOIS": a 400000 (a coluna) + a 410000 vivas (no-op se o gancho LOSSG_TXN=1 ou a cópia já as trouxe). */
 async function estadoDepois(c: Client): Promise<void> {
   await c.query("SET LOCAL lock_timeout = '3s'");
