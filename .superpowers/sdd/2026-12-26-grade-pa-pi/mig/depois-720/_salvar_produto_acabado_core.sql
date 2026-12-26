@@ -309,6 +309,7 @@ begin
   if v_e2_antes is not null and public._grade_comprado_produto_foto('pa', v_id) is distinct from v_e2_antes then
     perform public._grade_comprado_exige_livre('pa', v_id);
     if v_modelo_id is not null then
+      perform set_config('app.e2g_foto_antes', v_e2_antes::text, true);  -- para a Auditoria nomear a cor que saiu (a chamada abaixo consome e limpa)
       perform public._grade_comprado_produto_para_card('pa', v_id, 'Grade espelhada do produto');
     end if;
   end if;

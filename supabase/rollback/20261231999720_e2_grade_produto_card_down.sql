@@ -18,8 +18,8 @@ BEGIN
       ('public.salvar_produto_importado(uuid,jsonb,jsonb,jsonb)', '75c7c3692f3c5cc2a9401532d37c952b', 'c5c35ad97f4fc5dacea074efda618c04'),
       ('public.salvar_produto_importado(uuid,jsonb,jsonb,jsonb,integer)', '4508a20893864993bbb40b9d6765b3f6', '09bd2e9dfb84de6bc98971b1c7c9a06a'),
       ('public._salvar_produto_acabado_com_preco_core(uuid,jsonb,jsonb,integer,jsonb)', '7f998632f702dd5ba276d1ddebe9f245', '4e60caec376022b368ff60e59b4082fc'),
-      ('public._salvar_produto_acabado_core(uuid,jsonb,jsonb)', 'dfe00a468a421b75e84a3c7f092fff24', '3b1ebd09b82f90808309bd7eb11132f2'),
-      ('public._salvar_produto_importado_core(uuid,jsonb,jsonb,jsonb)', 'cdab275333f699b98b7a1380ce780a6e', '335e3316ba4e3518c4e47d3bc847123d'),
+      ('public._salvar_produto_acabado_core(uuid,jsonb,jsonb)', 'dfe00a468a421b75e84a3c7f092fff24', '56b6973824abe1deced20d8b023d5442'),
+      ('public._salvar_produto_importado_core(uuid,jsonb,jsonb,jsonb)', 'cdab275333f699b98b7a1380ce780a6e', 'bed58cba6d0781a23d6803d4e2163535'),
       ('public.importar_produto_linha(jsonb,jsonb,text,uuid,boolean)', '2f9cba23c715142a5dabceec885e49ed', 'dcf34d609f5c62dc5706981e026243ac'),
       ('public.salvar_explosao(uuid,jsonb,jsonb,jsonb,integer,boolean)', 'e88bbaacbe0f36571dcbb9ab826dfe97', '5ae9379a08a446a1c13ad3a1f6c2a3c6')) AS t(sig, antes, depois) LOOP
     v := md5(pg_get_functiondef(to_regprocedure(f.sig)));

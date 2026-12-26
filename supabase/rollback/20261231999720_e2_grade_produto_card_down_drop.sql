@@ -22,7 +22,7 @@ BEGIN
       ('public._grade_comprado_explosao(uuid,boolean)', '0e06df5333b68377e205775fa483e816'),
       ('public._grade_comprado_produto_foto(text,uuid)', 'def694a70e25f99b725d0b0aed52456f'),
       ('public._grade_comprado_exige_livre(text,uuid)', '29d0737fedaa4351c6fd3eed26edb36e'),
-      ('public._grade_comprado_produto_para_card(text,uuid,text)', '035093fb821108dba483af50ff245ef2')) AS t(sig, md5) LOOP
+      ('public._grade_comprado_produto_para_card(text,uuid,text)', '4fc9360ac36d8d7007550822d57f3e06')) AS t(sig, md5) LOOP
     IF to_regprocedure(f.sig) IS NOT NULL THEN
       v := md5(pg_get_functiondef(to_regprocedure(f.sig)));
       IF v IS DISTINCT FROM f.md5 THEN

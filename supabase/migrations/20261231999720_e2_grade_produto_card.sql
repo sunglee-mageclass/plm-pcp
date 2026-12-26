@@ -29,10 +29,10 @@
 --     DEPOIS 4e60caec376022b368ff60e59b4082fc
 --   public._salvar_produto_acabado_core(uuid,jsonb,jsonb)
 --     ANTES  dfe00a468a421b75e84a3c7f092fff24
---     DEPOIS 3b1ebd09b82f90808309bd7eb11132f2
+--     DEPOIS 56b6973824abe1deced20d8b023d5442
 --   public._salvar_produto_importado_core(uuid,jsonb,jsonb,jsonb)
 --     ANTES  cdab275333f699b98b7a1380ce780a6e
---     DEPOIS 335e3316ba4e3518c4e47d3bc847123d
+--     DEPOIS bed58cba6d0781a23d6803d4e2163535
 --   public.importar_produto_linha(jsonb,jsonb,text,uuid,boolean)
 --     ANTES  2f9cba23c715142a5dabceec885e49ed
 --     DEPOIS dcf34d609f5c62dc5706981e026243ac
@@ -44,7 +44,7 @@
 --   public._grade_comprado_explosao(uuid,boolean)   NOVA 0e06df5333b68377e205775fa483e816
 --   public._grade_comprado_produto_foto(text,uuid)   NOVA def694a70e25f99b725d0b0aed52456f
 --   public._grade_comprado_exige_livre(text,uuid)   NOVA 29d0737fedaa4351c6fd3eed26edb36e
---   public._grade_comprado_produto_para_card(text,uuid,text)   NOVA 035093fb821108dba483af50ff245ef2
+--   public._grade_comprado_produto_para_card(text,uuid,text)   NOVA 4fc9360ac36d8d7007550822d57f3e06
 -- =======================================================================================================
 SET client_encoding = 'UTF8';
 BEGIN;
@@ -78,8 +78,8 @@ BEGIN
       ('public.salvar_produto_importado(uuid,jsonb,jsonb,jsonb)', '75c7c3692f3c5cc2a9401532d37c952b', 'c5c35ad97f4fc5dacea074efda618c04'),
       ('public.salvar_produto_importado(uuid,jsonb,jsonb,jsonb,integer)', '4508a20893864993bbb40b9d6765b3f6', '09bd2e9dfb84de6bc98971b1c7c9a06a'),
       ('public._salvar_produto_acabado_com_preco_core(uuid,jsonb,jsonb,integer,jsonb)', '7f998632f702dd5ba276d1ddebe9f245', '4e60caec376022b368ff60e59b4082fc'),
-      ('public._salvar_produto_acabado_core(uuid,jsonb,jsonb)', 'dfe00a468a421b75e84a3c7f092fff24', '3b1ebd09b82f90808309bd7eb11132f2'),
-      ('public._salvar_produto_importado_core(uuid,jsonb,jsonb,jsonb)', 'cdab275333f699b98b7a1380ce780a6e', '335e3316ba4e3518c4e47d3bc847123d'),
+      ('public._salvar_produto_acabado_core(uuid,jsonb,jsonb)', 'dfe00a468a421b75e84a3c7f092fff24', '56b6973824abe1deced20d8b023d5442'),
+      ('public._salvar_produto_importado_core(uuid,jsonb,jsonb,jsonb)', 'cdab275333f699b98b7a1380ce780a6e', 'bed58cba6d0781a23d6803d4e2163535'),
       ('public.importar_produto_linha(jsonb,jsonb,text,uuid,boolean)', '2f9cba23c715142a5dabceec885e49ed', 'dcf34d609f5c62dc5706981e026243ac'),
       ('public.salvar_explosao(uuid,jsonb,jsonb,jsonb,integer,boolean)', 'e88bbaacbe0f36571dcbb9ab826dfe97', '5ae9379a08a446a1c13ad3a1f6c2a3c6')) AS t(sig, antes, depois) LOOP
     v := md5(pg_get_functiondef(to_regprocedure(f.sig)));
@@ -93,7 +93,7 @@ BEGIN
       ('public._grade_comprado_explosao(uuid,boolean)', '0e06df5333b68377e205775fa483e816'),
       ('public._grade_comprado_produto_foto(text,uuid)', 'def694a70e25f99b725d0b0aed52456f'),
       ('public._grade_comprado_exige_livre(text,uuid)', '29d0737fedaa4351c6fd3eed26edb36e'),
-      ('public._grade_comprado_produto_para_card(text,uuid,text)', '035093fb821108dba483af50ff245ef2')) AS t(sig, md5) LOOP
+      ('public._grade_comprado_produto_para_card(text,uuid,text)', '4fc9360ac36d8d7007550822d57f3e06')) AS t(sig, md5) LOOP
     IF to_regprocedure(f.sig) IS NOT NULL THEN
       v := md5(pg_get_functiondef(to_regprocedure(f.sig)));
       IF v IS DISTINCT FROM f.md5 THEN
@@ -319,7 +319,11 @@ DECLARE
   v_depois jsonb;
   v_diff jsonb;
   v_cores text;
+  v_ant jsonb;
 BEGIN
+  -- foto do produto de ANTES do Salvar: os nucleos a deixam numa configuracao da transacao so para esta chamada (a cor que saiu ja foi apagada das variantes e o nome dela vem daqui); consome e limpa
+  v_ant := nullif(current_setting('app.e2g_foto_antes', true), '')::jsonb;
+  PERFORM set_config('app.e2g_foto_antes', '', true);
   -- grava no card a grade do produto (so a diferenca, pela gravacao unica do card: Programada preservada, lacrado e custo fechado herdados dos gatilhos); se alguma linha mudou, a Explosao
   -- acompanha (quando pode) e fica 1 evento na Auditoria com o autor, o motivo e o antes/depois por cor e tamanho. Quem chama ja travou card e produto e ja conferiu quem manda na grade.
   IF _familia = 'pa' THEN
@@ -343,16 +347,24 @@ BEGIN
   PERFORM public._grade_comprado_explosao(v_modelo);
   v_diff := public._grade_comprado_diff(v_antes, v_depois);
   IF v_diff <> '{}'::jsonb THEN
-    -- nome das cores que mudaram, em texto (a chave da casa nao leva o nome da cor): ajuda a ler a Auditoria; texto passa para todos
-    SELECT string_agg('v' || x.vn || coalesce(' ' || coalesce(
-             (SELECT nullif(concat_ws('/', c.nome, ap.nome), '') FROM public.produto_acabado_variantes pv
-                LEFT JOIN public.cores c ON c.id = pv.cor_id LEFT JOIN public.cores_apelido ap ON ap.id = pv.cor_apelido_id
-               WHERE _familia = 'pa' AND pv.produto_acabado_id = _produto_id AND pv.ordem = x.vn LIMIT 1),
-             (SELECT nullif(concat_ws('/', c.nome, ap.nome), '') FROM public.produto_importado_variantes pv
-                LEFT JOIN public.cores c ON c.id = pv.cor_id LEFT JOIN public.cores_apelido ap ON ap.id = pv.cor_apelido_id
-               WHERE _familia = 'pi' AND pv.produto_importado_id = _produto_id AND pv.ordem = x.vn LIMIT 1)), ''), '; ' ORDER BY x.vn)
+    -- nome das cores que mudaram, em texto (a chave da casa nao leva o nome da cor): ajuda a ler a Auditoria; texto passa para todos. A cor que SAIU nao esta mais nas variantes: o nome vem da foto de antes e leva "(saiu)"
+    SELECT string_agg('v' || x.vn || coalesce(' ' || x.nome, '') || CASE WHEN x.saiu THEN ' (saiu)' ELSE '' END, '; ' ORDER BY x.vn)
       INTO v_cores
-      FROM (SELECT DISTINCT (substring(k from '^Grade v([0-9]+) '))::integer AS vn FROM jsonb_object_keys(v_diff) k) x;
+      FROM (SELECT d.vn, coalesce(a.nome, p.nome) AS nome, a.vn IS NULL AS saiu
+              FROM (SELECT DISTINCT (substring(k from '^Grade v([0-9]+) '))::integer AS vn FROM jsonb_object_keys(v_diff) k) d
+              LEFT JOIN (SELECT pv.ordem AS vn, nullif(concat_ws('/', c.nome, ap.nome), '') AS nome
+                           FROM public.produto_acabado_variantes pv
+                           LEFT JOIN public.cores c ON c.id = pv.cor_id LEFT JOIN public.cores_apelido ap ON ap.id = pv.cor_apelido_id
+                          WHERE _familia = 'pa' AND pv.produto_acabado_id = _produto_id
+                         UNION ALL
+                         SELECT pv.ordem, nullif(concat_ws('/', c.nome, ap.nome), '')
+                           FROM public.produto_importado_variantes pv
+                           LEFT JOIN public.cores c ON c.id = pv.cor_id LEFT JOIN public.cores_apelido ap ON ap.id = pv.cor_apelido_id
+                          WHERE _familia = 'pi' AND pv.produto_importado_id = _produto_id) a ON a.vn = d.vn
+              LEFT JOIN (SELECT (e ->> 0)::integer AS vn, nullif(concat_ws('/', c.nome, ap.nome), '') AS nome
+                           FROM jsonb_array_elements(coalesce(v_ant -> 'variantes', '[]'::jsonb)) e
+                           LEFT JOIN public.cores c ON c.id = nullif(e ->> 1, '')::uuid
+                           LEFT JOIN public.cores_apelido ap ON ap.id = nullif(e ->> 2, '')::uuid) p ON p.vn = d.vn) x;
     IF v_cores IS NOT NULL THEN
       v_diff := v_diff || jsonb_build_object('Cores', jsonb_build_object('para', v_cores));
     END IF;
@@ -909,6 +921,7 @@ begin
   if v_e2_antes is not null and public._grade_comprado_produto_foto('pa', v_id) is distinct from v_e2_antes then
     perform public._grade_comprado_exige_livre('pa', v_id);
     if v_modelo_id is not null then
+      perform set_config('app.e2g_foto_antes', v_e2_antes::text, true);  -- para a Auditoria nomear a cor que saiu (a chamada abaixo consome e limpa)
       perform public._grade_comprado_produto_para_card('pa', v_id, 'Grade espelhada do produto');
     end if;
   end if;
@@ -1350,6 +1363,7 @@ begin
   if v_e2_antes is not null and public._grade_comprado_produto_foto('pi', v_id) is distinct from v_e2_antes then
     perform public._grade_comprado_exige_livre('pi', v_id);
     if v_modelo_id is not null then
+      perform set_config('app.e2g_foto_antes', v_e2_antes::text, true);  -- para a Auditoria nomear a cor que saiu (a chamada abaixo consome e limpa)
       perform public._grade_comprado_produto_para_card('pi', v_id, 'Grade espelhada do produto');
     end if;
   end if;
@@ -2104,8 +2118,8 @@ BEGIN
       ('public.salvar_produto_importado(uuid,jsonb,jsonb,jsonb)', 'c5c35ad97f4fc5dacea074efda618c04'),
       ('public.salvar_produto_importado(uuid,jsonb,jsonb,jsonb,integer)', '09bd2e9dfb84de6bc98971b1c7c9a06a'),
       ('public._salvar_produto_acabado_com_preco_core(uuid,jsonb,jsonb,integer,jsonb)', '4e60caec376022b368ff60e59b4082fc'),
-      ('public._salvar_produto_acabado_core(uuid,jsonb,jsonb)', '3b1ebd09b82f90808309bd7eb11132f2'),
-      ('public._salvar_produto_importado_core(uuid,jsonb,jsonb,jsonb)', '335e3316ba4e3518c4e47d3bc847123d'),
+      ('public._salvar_produto_acabado_core(uuid,jsonb,jsonb)', '56b6973824abe1deced20d8b023d5442'),
+      ('public._salvar_produto_importado_core(uuid,jsonb,jsonb,jsonb)', 'bed58cba6d0781a23d6803d4e2163535'),
       ('public.importar_produto_linha(jsonb,jsonb,text,uuid,boolean)', 'dcf34d609f5c62dc5706981e026243ac'),
       ('public.salvar_explosao(uuid,jsonb,jsonb,jsonb,integer,boolean)', '5ae9379a08a446a1c13ad3a1f6c2a3c6')) AS t(sig, md5) LOOP
     IF md5(pg_get_functiondef(to_regprocedure(f.sig))) IS DISTINCT FROM f.md5 THEN
@@ -2131,7 +2145,7 @@ BEGIN
       ('public._grade_comprado_explosao(uuid,boolean)', '0e06df5333b68377e205775fa483e816'),
       ('public._grade_comprado_produto_foto(text,uuid)', 'def694a70e25f99b725d0b0aed52456f'),
       ('public._grade_comprado_exige_livre(text,uuid)', '29d0737fedaa4351c6fd3eed26edb36e'),
-      ('public._grade_comprado_produto_para_card(text,uuid,text)', '035093fb821108dba483af50ff245ef2')) AS t(sig, md5) LOOP
+      ('public._grade_comprado_produto_para_card(text,uuid,text)', '4fc9360ac36d8d7007550822d57f3e06')) AS t(sig, md5) LOOP
     IF md5(pg_get_functiondef(to_regprocedure(f.sig))) IS DISTINCT FROM f.md5 THEN
       RAISE EXCEPTION 'e2g9972_pos: % nao ficou no texto esperado', f.sig USING ERRCODE = 'P0001';
     END IF;

@@ -23,8 +23,8 @@ const REDEF: Record<string, { antes: string; depois: string }> = {
   "public.salvar_produto_importado(uuid,jsonb,jsonb,jsonb)": { antes: "75c7c3692f3c5cc2a9401532d37c952b", depois: "c5c35ad97f4fc5dacea074efda618c04" },
   "public.salvar_produto_importado(uuid,jsonb,jsonb,jsonb,integer)": { antes: "4508a20893864993bbb40b9d6765b3f6", depois: "09bd2e9dfb84de6bc98971b1c7c9a06a" },
   "public._salvar_produto_acabado_com_preco_core(uuid,jsonb,jsonb,integer,jsonb)": { antes: "7f998632f702dd5ba276d1ddebe9f245", depois: "4e60caec376022b368ff60e59b4082fc" },
-  "public._salvar_produto_acabado_core(uuid,jsonb,jsonb)": { antes: "dfe00a468a421b75e84a3c7f092fff24", depois: "3b1ebd09b82f90808309bd7eb11132f2" },
-  "public._salvar_produto_importado_core(uuid,jsonb,jsonb,jsonb)": { antes: "cdab275333f699b98b7a1380ce780a6e", depois: "335e3316ba4e3518c4e47d3bc847123d" },
+  "public._salvar_produto_acabado_core(uuid,jsonb,jsonb)": { antes: "dfe00a468a421b75e84a3c7f092fff24", depois: "56b6973824abe1deced20d8b023d5442" },
+  "public._salvar_produto_importado_core(uuid,jsonb,jsonb,jsonb)": { antes: "cdab275333f699b98b7a1380ce780a6e", depois: "bed58cba6d0781a23d6803d4e2163535" },
   "public.importar_produto_linha(jsonb,jsonb,text,uuid,boolean)": { antes: "2f9cba23c715142a5dabceec885e49ed", depois: "dcf34d609f5c62dc5706981e026243ac" },
   "public.salvar_explosao(uuid,jsonb,jsonb,jsonb,integer,boolean)": { antes: "e88bbaacbe0f36571dcbb9ab826dfe97", depois: "5ae9379a08a446a1c13ad3a1f6c2a3c6" },
 };
@@ -34,7 +34,7 @@ const NOVAS: Record<string, string> = {
   "public._grade_comprado_explosao(uuid,boolean)": "0e06df5333b68377e205775fa483e816",
   "public._grade_comprado_produto_foto(text,uuid)": "def694a70e25f99b725d0b0aed52456f",
   "public._grade_comprado_exige_livre(text,uuid)": "29d0737fedaa4351c6fd3eed26edb36e",
-  "public._grade_comprado_produto_para_card(text,uuid,text)": "035093fb821108dba483af50ff245ef2",
+  "public._grade_comprado_produto_para_card(text,uuid,text)": "4fc9360ac36d8d7007550822d57f3e06",
 };
 
 const tab = (f: Fam) => (f === "pa" ? "produtos_acabados" : "produtos_importados");
@@ -207,6 +207,24 @@ describe.skipIf(!RODA)("e2-grade-produto-card (999720) - produto -> card e Explo
           for (const k of chaves) expect(k, k).toMatch(/^(Grade v[0-9]+ [^ ]+|Cores)$/);
           expect(a.dados["Grade v0 M"]).toEqual({ de: 30, para: 35 });
           expect(await mascarado(c, "modelo_grades", a.dados), "ninguem fica oculto: os numeros e o texto passam").toEqual(a.dados);
+        });
+      });
+
+      it("Auditoria 'Cores' (texto): nomeia as cores que mudaram e a cor que SAIU leva '(saiu)'; quem nao ve custo le o texto", async () => {
+        await withTx(async (c) => {
+          const p = await monta(c, fam, { qtds: [60, 40, 20] });
+          const card = p.card as string;
+          const suf = Math.random().toString(36).slice(2, 8);
+          const nomes = [`E2G Azul ${suf}`, `E2G Rosa ${suf}`, `E2G Verde ${suf}`];
+          for (let i = 0; i < 3; i++) {
+            const cor = (await um<{ id: string }>(c, "INSERT INTO public.cores (tenant_id, nome) VALUES ($1, $2) RETURNING id", [T, nomes[i]])).id;
+            await c.query(`UPDATE public.${tabVar(fam)} SET cor_id = $1 WHERE ${colVar(fam)} = $2 AND ordem = $3`, [cor, p.produto, i]);
+          }
+          const antes = (await audCard(c, card, "modelo_grades")).length;
+          await salvaPrd(c, p, { qtds: [70, 40] }); // a cor v0 muda de quantidade e a v2 SAI (ja apagada das variantes quando o evento e montado)
+          const [a] = (await audCard(c, card, "modelo_grades")).slice(antes).filter((x) => x.descricao === "Grade espelhada do produto");
+          expect(a.dados.Cores).toEqual({ para: `v0 ${nomes[0]}; v2 ${nomes[2]} (saiu)` });
+          expect(await mascarado(c, "modelo_grades", a.dados), "texto passa para quem nao ve custo").toEqual(a.dados);
         });
       });
 

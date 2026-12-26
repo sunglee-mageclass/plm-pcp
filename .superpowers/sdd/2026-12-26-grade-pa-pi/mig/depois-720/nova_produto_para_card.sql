@@ -11,7 +11,11 @@ DECLARE
   v_depois jsonb;
   v_diff jsonb;
   v_cores text;
+  v_ant jsonb;
 BEGIN
+  -- foto do produto de ANTES do Salvar: os nucleos a deixam numa configuracao da transacao so para esta chamada (a cor que saiu ja foi apagada das variantes e o nome dela vem daqui); consome e limpa
+  v_ant := nullif(current_setting('app.e2g_foto_antes', true), '')::jsonb;
+  PERFORM set_config('app.e2g_foto_antes', '', true);
   -- grava no card a grade do produto (so a diferenca, pela gravacao unica do card: Programada preservada, lacrado e custo fechado herdados dos gatilhos); se alguma linha mudou, a Explosao
   -- acompanha (quando pode) e fica 1 evento na Auditoria com o autor, o motivo e o antes/depois por cor e tamanho. Quem chama ja travou card e produto e ja conferiu quem manda na grade.
   IF _familia = 'pa' THEN
@@ -35,16 +39,24 @@ BEGIN
   PERFORM public._grade_comprado_explosao(v_modelo);
   v_diff := public._grade_comprado_diff(v_antes, v_depois);
   IF v_diff <> '{}'::jsonb THEN
-    -- nome das cores que mudaram, em texto (a chave da casa nao leva o nome da cor): ajuda a ler a Auditoria; texto passa para todos
-    SELECT string_agg('v' || x.vn || coalesce(' ' || coalesce(
-             (SELECT nullif(concat_ws('/', c.nome, ap.nome), '') FROM public.produto_acabado_variantes pv
-                LEFT JOIN public.cores c ON c.id = pv.cor_id LEFT JOIN public.cores_apelido ap ON ap.id = pv.cor_apelido_id
-               WHERE _familia = 'pa' AND pv.produto_acabado_id = _produto_id AND pv.ordem = x.vn LIMIT 1),
-             (SELECT nullif(concat_ws('/', c.nome, ap.nome), '') FROM public.produto_importado_variantes pv
-                LEFT JOIN public.cores c ON c.id = pv.cor_id LEFT JOIN public.cores_apelido ap ON ap.id = pv.cor_apelido_id
-               WHERE _familia = 'pi' AND pv.produto_importado_id = _produto_id AND pv.ordem = x.vn LIMIT 1)), ''), '; ' ORDER BY x.vn)
+    -- nome das cores que mudaram, em texto (a chave da casa nao leva o nome da cor): ajuda a ler a Auditoria; texto passa para todos. A cor que SAIU nao esta mais nas variantes: o nome vem da foto de antes e leva "(saiu)"
+    SELECT string_agg('v' || x.vn || coalesce(' ' || x.nome, '') || CASE WHEN x.saiu THEN ' (saiu)' ELSE '' END, '; ' ORDER BY x.vn)
       INTO v_cores
-      FROM (SELECT DISTINCT (substring(k from '^Grade v([0-9]+) '))::integer AS vn FROM jsonb_object_keys(v_diff) k) x;
+      FROM (SELECT d.vn, coalesce(a.nome, p.nome) AS nome, a.vn IS NULL AS saiu
+              FROM (SELECT DISTINCT (substring(k from '^Grade v([0-9]+) '))::integer AS vn FROM jsonb_object_keys(v_diff) k) d
+              LEFT JOIN (SELECT pv.ordem AS vn, nullif(concat_ws('/', c.nome, ap.nome), '') AS nome
+                           FROM public.produto_acabado_variantes pv
+                           LEFT JOIN public.cores c ON c.id = pv.cor_id LEFT JOIN public.cores_apelido ap ON ap.id = pv.cor_apelido_id
+                          WHERE _familia = 'pa' AND pv.produto_acabado_id = _produto_id
+                         UNION ALL
+                         SELECT pv.ordem, nullif(concat_ws('/', c.nome, ap.nome), '')
+                           FROM public.produto_importado_variantes pv
+                           LEFT JOIN public.cores c ON c.id = pv.cor_id LEFT JOIN public.cores_apelido ap ON ap.id = pv.cor_apelido_id
+                          WHERE _familia = 'pi' AND pv.produto_importado_id = _produto_id) a ON a.vn = d.vn
+              LEFT JOIN (SELECT (e ->> 0)::integer AS vn, nullif(concat_ws('/', c.nome, ap.nome), '') AS nome
+                           FROM jsonb_array_elements(coalesce(v_ant -> 'variantes', '[]'::jsonb)) e
+                           LEFT JOIN public.cores c ON c.id = nullif(e ->> 1, '')::uuid
+                           LEFT JOIN public.cores_apelido ap ON ap.id = nullif(e ->> 2, '')::uuid) p ON p.vn = d.vn) x;
     IF v_cores IS NOT NULL THEN
       v_diff := v_diff || jsonb_build_object('Cores', jsonb_build_object('para', v_cores));
     END IF;
