@@ -107,9 +107,15 @@ export function useSkusModelo(
   chaveRef.current = chave;
   const previaRef = useRef<PreviaSkus | undefined>(pq.data);
   previaRef.current = pq.data;
+  // Chamado no `finally` de CADA gravação de SKU (aplicarAGravar, aplicarRegerarRef, gerarSeFaltar), portanto SEMPRE depois da RPC.
+  // Campos obrigatórios (Deploy E, Task 15 fix): "REF / SKU" (`ref_sku_definidos`) é calculado no servidor e depende dos SKUs. O Salvar
+  // invalida `plan-kanban-cond` ANTES do `onSaved` (que é quem grava os SKUs) e `aplicar_skus_modelo` não faz UPDATE em `modelos` (sem eco
+  // Realtime): sem reler a `cond` AQUI, o "Para enviar, falta: REF / SKU" e o botão Enviar ficariam presos até outro Salvar ou reabrir o card.
   const invalidar = () => {
     qc.invalidateQueries({ queryKey: chaveSkus(modeloId) });
     qc.invalidateQueries({ queryKey: prefixoPrevia(modeloId) });
+    qc.invalidateQueries({ queryKey: ["plan-kanban-cond", modeloId] });
+    qc.invalidateQueries({ queryKey: ["plan-ficha-condicoes", modeloId] });
   };
 
   /** Salvar do card, DEPOIS do UPDATE do modelo: grava a prévia VISTA. Nunca lança. */

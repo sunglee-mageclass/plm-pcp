@@ -151,6 +151,17 @@ describe("pendenciasEnvioExplosao — os campos obrigatórios do envio na lista 
   it("chave que o cliente não conhece aparece com a própria chave (nunca some)", () => {
     expect(pendenciasEnvioExplosao(entrada({ obrigFaltando: ["campo_novo"] }))).toEqual([{ label: "campo_novo", obrigKey: "campo_novo" }]);
   });
+
+  it("Cor base / Cor apelido dizem ONDE preencher pela origem do card (como o corvo): interno = cadastro do tecido; comprado = variantes do produto; as outras chaves não mudam", () => {
+    const chaves = ["cor_base_definida", "cor_apelido_definida", "ncm_preenchido"];
+    const interno = pendenciasEnvioExplosao(entrada({ draft: draft({ origem: "interno" }), obrigFaltando: chaves }));
+    expect(interno.map((p) => p.label)).toEqual(["Cor base (no cadastro do tecido)", "Cor apelido (no cadastro do tecido)", "NCM"]);
+    for (const origem of ["revenda", "importado"]) {
+      const comprado = pendenciasEnvioExplosao(entrada({ draft: draft({ origem }), obrigFaltando: chaves }));
+      expect(comprado.map((p) => p.label), origem).toEqual(["Cor base (nas variantes do produto)", "Cor apelido (nas variantes do produto)", "NCM"]);
+      expect(comprado.map((p) => p.obrigKey), origem).toEqual(chaves); // a chave segue a mesma (a Task 10C usa a chave, não o rótulo)
+    }
+  });
 });
 
 describe("âncoras de fonte (C)", () => {

@@ -13,7 +13,8 @@ import { TEXTO_REPROVADO_EXPLOSAO } from "@/lib/erro-mensagem";
 import { ehReprovadoNoGate } from "@/lib/reprovado";
 import { requisitosOk } from "@/lib/kanban-condicoes";
 import { equipeVisivel, pilotosSemData } from "@/lib/equipe/colaboradores";
-import { OBRIG_ROTULO } from "@/lib/obrigatorios/catalogo";
+import { rotuloObrigComOrigem } from "@/lib/obrigatorios/catalogo";
+import { ehOrigemComprada } from "@/lib/origem";
 
 /**
  * `reprovado` (leves L3, R14 msg reprovado): com a chave LIGADA, card em Reprovado não tem posição para os gates (P-190 A,
@@ -68,7 +69,7 @@ export type PendenciaEnvio = {
  * a seção do Sheet onde se resolve (o link abre a seção). `rotuloRef` = `useFieldLabels()("ref")`, como o Dev.
  */
 export function pendenciasEnvioExplosao(i: {
-  draft: Pick<Draft, "ref" | "nome" | "estilista_id" | "categoria_principal_id" | "data_desenho_tecnico" | "colaboradores">;
+  draft: Pick<Draft, "ref" | "nome" | "estilista_id" | "categoria_principal_id" | "data_desenho_tecnico" | "colaboradores" | "origem">;
   blocks: TecidoBlock[];
   grades: GradeRow[];
   rotuloRef: string;
@@ -140,7 +141,8 @@ export function pendenciasEnvioExplosao(i: {
   }
   // Campos obrigatórios do envio (Task 9, item C): uma pendência por chave; a que a lista já traz com o mesmo rótulo só ganha a chave (sem aparecer 2 vezes, e a 10C a usa).
   for (const k of i.obrigFaltando ?? []) {
-    const label = OBRIG_ROTULO.get(k) ?? k;
+    // Cor base / Cor apelido dizem ONDE preencher conforme a origem do card (interno = cadastro do tecido; comprado = variantes do produto), como o corvo; as outras chaves ficam com o rótulo do catálogo.
+    const label = rotuloObrigComOrigem(k, ehOrigemComprada(d.origem));
     const jaTem = out.findIndex((p) => p.label.trim().toLowerCase() === label.trim().toLowerCase());
     if (jaTem >= 0) {
       if (out[jaTem].obrigKey === undefined) out[jaTem] = { ...out[jaTem], obrigKey: k };

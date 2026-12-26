@@ -21,7 +21,7 @@ const AVISO_COR_APELIDO = "A Integração não exige o apelido.";
 
 /**
  * `integracao: true` = a Integração (API do ERP) também exige este dado (selo "Integração" na lista do super admin). A equivalência com os campos da Integração (`src/lib/integracao/campos.ts`,
- * `obrigatorio: true`) está fixada no teste `obrigatorios-selo-integracao.test.ts`: Dimensões = Comprimento + Largura + Altura; Descrição = Descrição + Metatag; Grade = Tamanho; Foto do Modelo = Foto.
+ * `obrigatorio: true`) está fixada no teste `obrigatorios-ref-sku-regra.test.ts` (bloco do selo): Dimensões = Comprimento + Largura + Altura; Descrição = Descrição + Metatag; Grade = Tamanho; Foto do Modelo = Foto.
  * Fora do selo: Nome (o card sempre exige) e Cor apelido (a Integração NÃO confere o apelido).
  */
 export type CampoObrigatorio = { key: string; rotulo: string; aviso?: string; integracao?: true };

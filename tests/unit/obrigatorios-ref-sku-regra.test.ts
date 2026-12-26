@@ -57,7 +57,14 @@ describe("as 2 derivadas (REF / SKU, Preço de custo) não impedem o Salvar (≡
     expect(previaProduto({ ...base, exigidos: ["ref_sku_definidos", "preco_custo_calculado"] })).toEqual([]);
     // variantes mexidas: a Cor base / apelido são do servidor → cumpridas; o outro exigido (NCM, do card) recusa só porque a unidade mexida não é dele
     expect(previaProduto({ ...base, exigidos: ["cor_base_definida"], variantesMudaram: true })).toEqual([]);
-    expect(previaProduto({ ...base, exigidos: ["cor_apelido_definida"], variantesMudaram: false, rascunho: { nome: "x" }, base: { nome: "x" } })).toEqual([]);
+    // Cor apelido, com a `cond` SALVA falsa e as variantes mexidas: só passa porque a prévia a conta como cumprida (sem unidade mexida o veredito já passaria no passo 2, por qualquer motivo)
+    const semMudar = { rascunho: { nome: "x" }, base: { nome: "x" } };
+    expect(previaProduto({ ...base, ...semMudar, exigidos: ["cor_apelido_definida"], cond: { cor_apelido_definida: false }, variantesMudaram: true })).toEqual([]);
+    // controles: o MESMO cenário recusa quando a unidade mexida (as variantes) não é da condição exigida (NCM), e recusa a Cor apelido quando nada a cumpre (variantes mexidas, mas a prévia não a calcula por outra via)
+    expect(previaProduto({ ...base, ...semMudar, exigidos: ["ncm_preenchido"], cond: { ncm_preenchido: false }, variantesMudaram: true })).toEqual(["ncm_preenchido"]);
+    expect(veredito(["cor_apelido_definida"], { cor_apelido_definida: false }, ["tab:produto_acabado_variantes"], true)).toEqual(["cor_apelido_definida"]);
+    // sem unidade mexida vale a `cond` salva (o banco decide): nada a recusar
+    expect(previaProduto({ ...base, ...semMudar, exigidos: ["cor_apelido_definida"], cond: { cor_apelido_definida: false }, variantesMudaram: false })).toEqual([]);
   });
   it("a prévia do Editar em massa ignora as 2 derivadas", () => {
     const r = previaMassa({
