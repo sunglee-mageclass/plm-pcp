@@ -14,7 +14,7 @@
 
 ---
 
-## Perguntas ao dono (responder ANTES da Tarefa 2; as outras tarefas não dependem)
+## Perguntas ao dono (responder ANTES da Tarefa 2; a Tarefa 1 não depende)
 
 **P1 — Explosão, produto comprado ainda não recebido: a cópia "real" provisória acompanha a grade?**
 
@@ -25,6 +25,16 @@ Exemplo: cor Azul com 100 peças, card já na Explosão, OC ainda não recebida.
 - **B:** só a planejada vira 120; a "real" fica em 100 até o recebimento. Insumo e custo ficam no número antigo até receber.
 
 A resposta muda uma linha da Tarefa 2 (marcada **[P1]**). Depois do recebimento ou do CQ confirmado, a real nunca é tocada, nas duas opções.
+
+**P2 — Explosão já "Enviada para PCP" e produto ainda não recebido: a planejada da Explosão acompanha sozinha?**
+
+Fato: depois do "Enviar para PCP", o insumo descontado do estoque é o "a enviar" digitado na Explosão, repartido por tamanho pelo peso da grade planejada da Explosão. Desde o Deploy B, toda mudança que mexe nessa baixa pede confirmação na tela da Explosão ("Salve de novo para confirmar"). Na cópia local há 0 comprados nessa situação (os 2 enviados ao PCP já foram recebidos); o Passo 0 conta em produção.
+
+Exemplo: comprado enviado ao PCP com 100 etiquetas "a enviar", grade 50 P / 50 M. A OC muda para 80 P / 40 M.
+- **A (recomendo):** produto e card mudam; a Explosão enviada **fica como está** e a tela dela mostra que a planejada está diferente do card. Quem cuida da Explosão salva lá, com a confirmação de sempre. Nada do estoque muda sem alguém confirmar.
+- **B:** a Explosão acompanha na hora: as 100 etiquetas passam a ser descontadas como 67 P / 33 M, sem confirmação.
+
+Nas duas opções o "a enviar" digitado (etiquetas e aviamentos) não é recalculado pelo espelho. A resposta muda uma linha da Tarefa 2 (marcada **[P2]**).
 
 ---
 
@@ -39,7 +49,7 @@ A resposta muda uma linha da Tarefa 2 (marcada **[P1]**). Depois do recebimento 
 - Manual (`src/lib/manual/conteudo/`) e `docs/regras/` atualizados junto (Tarefa 13).
 - Migrations: `20261231999710` … `999760`, 100% ASCII, cada uma num `BEGIN … COMMIT`, idempotente. Corpo de núcleo existente **gerado do texto VIVO** por `.superpowers/sdd/2026-12-26-grade-pa-pi/mig/gerar-e2.mjs` (molde: `plm-pcp/.superpowers/sdd/2026-12-07-distribuir-por-loja-pa-pi/mig/gerar-dist.mjs`): confere md5 ANTES, aplica trocas de texto exatas 1×, lê o md5 DEPOIS numa transação revertida, escreve migration + inverso. Nunca editar corpo gerado à mão. **Cada núcleo é redefinido em UMA migration só.**
 - Volta: cada migration tem `_down` (FREIO: devolve os núcleos ao texto de ANTES, por md5, sem trava de tabela; as funções novas ficam inertes). As que criam objeto (710, 720, 730, 740, 760) têm `_down_drop` separado, que exige `SET app.confirmo_apagar_e2_grade='sim'` (SET de sessão, `psql -c "SET …" -f arquivo`) e recusa enquanto qualquer função de `public` citar o objeto. ⚠️ O `_down_drop` varre o texto de TODAS as funções, comentários inclusive: não cite em comentário nome de função/tabela/coluna que a função não usa.
-- Ordem de travas, fixa em todo caminho: **cabeçalho da OC `FOR UPDATE` (só caminho que nasce na OC ou no reabrir custo) → advisory do card `pg_advisory_xact_lock(hashtext('cad:modelo_id:' || id))` → `modelos FOR UPDATE` → produto `FOR UPDATE` → item da OC**; vários cards/produtos em ordem crescente de id. Só `_grade_comprado_travar` (Tarefa 1) pega essas travas.
+- Ordem de travas, fixa em todo caminho: **cabeçalho da OC `FOR UPDATE` (só caminho que nasce na OC ou no reabrir custo) → advisory do card `pg_advisory_xact_lock(hashtext('cad:modelo_id:' || id))` → `modelos FOR NO KEY UPDATE` (o mesmo modo que `salvar_card_planejamento` e `_salvar_modelo_bom_core` já usam) → produto `FOR UPDATE` → item da OC**; vários cards/produtos em ordem crescente de id. Quem pega é `_grade_comprado_travar` (Tarefa 1), chamada ANTES da primeira trava de produto de cada caminho — no lado do produto isso é no WRAPPER, que hoje trava o produto antes de chamar o núcleo. Resíduo aceito e documentado: função fora desta frente que atualiza o produto e lê o card depois (preço fixo, markup, Mural) pode levar `40P01` num cruzamento raro, como já pode hoje pela trava da Integração.
 - Erro que só sai no COMMIT: `trg_zz_integracao_trava_var` e `trg_zy_lacrado_var_depois` são gatilhos adiados. Teste transacional que espera essas recusas roda `SET CONSTRAINTS ALL IMMEDIATE` antes do `ROLLBACK`.
 - Fora de escopo (não-metas da spec): grade REAL, Programada, grade de card interno, distribuição por loja, `ratearPorPeso`, `_pa_grade_variante`.
 
@@ -76,14 +86,15 @@ A resposta muda uma linha da Tarefa 2 (marcada **[P1]**). Depois do recebimento 
 **Escritores de `ocs_*_itens.grade_detalhe`:** `_fazer_pedido_*_core` e "Adicionar produto" (nascem do produto por `_ocpa_item_de_produto`/`_oci_item_de_produto`), `_salvar_oc_*_itens_core` (estado completo; aceita trocar o produto de um item existente), `_vincular_oc_*_core`, `_receber_item_oc_*_core` (chama `_salvar_oc_*_itens_core` antes de receber) e `_imp_recalcular_landed_real_oc` (só valores).
 
 **Respostas a "quem cria / que gatilho copia / como alguém fura":**
-- **SKU de variante nova:** a variante não tem coluna de SKU. O SKU mora em `modelo_skus` (por cor + tamanho) e nasce sob demanda (`gerar_skus_modelo`/`aplicar_skus_modelo`, que leem as variantes do produto). Cor criada pela OC fica sem SKU até o próximo "Gerar SKUs", igual à cor criada pela tela do produto. Nada a fazer no espelho.
+- **SKU de variante nova:** a variante não tem coluna de SKU. O SKU mora em `modelo_skus` (por cor + tamanho) e nasce sob demanda (`gerar_skus_modelo`/`aplicar_skus_modelo` → `_skus_executar_plano`, que lê as variantes do produto); nenhum gatilho gera SKU sozinho. Cor criada pela OC fica sem SKU até o próximo "Gerar SKUs", e o SKU da cor tirada fica em `modelo_skus` até lá — igual à cor criada ou tirada pela tela do produto. Nada a fazer no espelho.
 - **Trava da Integração (invariante 14):** `fn_integracao_trava_variantes` (adiado, COMMIT) compara só o CONJUNTO de cores (`_sku_variante_key`); mudar quantidade passa, mudar cor dá 42501 `integracao_travado: variantes`. `fn_integracao_trava_espelho` não olha `qtd_total` nem `grade_proporcao`. Na cópia: 0 produtos integráveis com OC encomendada.
 - **Custo fechado:** `trg_aab_custo_fechado` em `modelo_grades` (`fn_custo_fechado_composicao` → `_custo_fechado_barra`) recusa 42501 `custo_fechado` toda escrita com JWT (menos `grades_programada`); **sem JWT passa** — o acerto da ida tem de pular os fechados no código. O núcleo do PI já barra `qtd_total`/proporção/variantes com custo fechado; o do PA só valor e desconto. Reabrir = `reabrir_custo` → `_reabrir_custo_core(_modelo_id)` (trava `modelos FOR UPDATE` primeiro).
 - **Lacrado:** `trg_aab_lacrado_pedido` já recusa mudar a pedida/`qtd_total` do item (`lacrado_pedido_travado`); `trg_aab_lacrado_produto` e `trg_zy_lacrado_var_depois` (adiado) recusam no produto; `fn_lacrado_grade` no card. Todos usam `auth.uid()`: atravessam função DEFINER.
-- **Gatilhos do produto no espelho card → produto:** `fn_seg_pagina_produtos_*` e `fn_obrig_trava_direta` saem quando `current_user` não é `authenticated`/`anon` (dentro de função DEFINER passam, como já passa `fn_modelo_espelho_categoria`); `fn_colab_touch_rev` soma 1 ao `rev` por UPDATE (o espelho faz UM UPDATE no produto); `fn_audit` registra o UPDATE do produto com o autor.
+- **Gatilhos do produto no espelho card → produto:** `fn_seg_pagina_produtos_*` e `fn_obrig_trava_direta` saem quando `current_user` não é `authenticated`/`anon` (dentro de função DEFINER passam, como já passa `fn_modelo_espelho_categoria`); `fn_colab_touch_rev` soma 1 ao `rev` por UPDATE (o espelho faz UM UPDATE no produto); `fn_audit` registra o UPDATE do produto com o autor (o espelho o cala com `app.audit_silencio` e grava 1 evento próprio, regra de `auditoria.md`).
 - **`rev` do card:** `fn_colab_bump_modelo` sobe 1 vez por transação.
-- **Travas hoje (diferente da §6.8 da spec; a ordem das Global Constraints corrige):** o núcleo do produto trava o produto primeiro; o da OC trava cabeçalho → itens (`ordem + 1000000`) → produto (`fn_oc_item_produto_unico` dispara no UPDATE do item, porque `produto_*_id` está no SET); `_salvar_grade_revenda_core` só trava o card quando vem `_rev_base`; `_vincular_oc_*_core` trava cabeçalho → produto.
+- **Travas hoje (diferente da §6.8 da spec; a ordem das Global Constraints corrige):** os wrappers `salvar_produto_acabado`/`salvar_produto_importado` (2 assinaturas cada) travam o produto `FOR UPDATE` ANTES de chamar o núcleo, que trava de novo; `_salvar_produto_acabado_com_preco_core` trava produto → card e chama o wrapper; `importar_produto_linha` trava o produto; `exportar_salvar_grades` trava os cards em ordem de id e chama `_salvar_grade_revenda_core`; o da OC trava cabeçalho → itens (`ordem + 1000000`) → produto (`fn_oc_item_produto_unico` dispara no UPDATE do item, porque `produto_*_id` está no SET); `_salvar_grade_revenda_core` só trava o card quando vem `_rev_base`; `_vincular_oc_*_core` trava cabeçalho → produto.
 - **Furar gravando direto:** `authenticated`/`anon` não têm INSERT/UPDATE/DELETE em `modelo_grades`/`cad_grades` (anti-drift em `lacrado-trava.test.ts`); as variantes e o produto só mudam com a permissão de página, e a T6 fixa os escritores por nome.
+- **Explosão:** antes do "Enviar para PCP", o insumo do comprado baixa por `grade_total_real` (P1); depois, pelo "a enviar" de `cad_etiquetas`, repartido pelos pesos de `grades_planejadas` (P2). `_salvar_cad_completo_core` apaga `cad_grades` e reinsere depois do `_e1_grade_gravar`.
 - **Medidas:** 29 cards PA divergentes do produto; 0 PA e 0 PI com Σ cores ≠ `qtd_total`; 78 itens de OC encomendados com produto (0 custo fechado, 3 lacrados); 1 linha de card comprado fora da proporção do produto; 1 card comprado sem produto.
 
 **md5 vivos (ANTES) e quem os fixa hoje** (cada tarefa atualiza o que cita):
@@ -93,6 +104,9 @@ A resposta muda uma linha da Tarefa 2 (marcada **[P1]**). Depois do recebimento 
 | `_salvar_produto_acabado_core(uuid,jsonb,jsonb)` | `dfe00a468a421b75e84a3c7f092fff24` | `20261223100000_dist_pa_pi_down.sql` |
 | `_salvar_produto_importado_core(uuid,jsonb,jsonb,jsonb)` | `cdab275333f699b98b7a1380ce780a6e` | idem |
 | `importar_produto_linha(jsonb,jsonb,text,uuid,boolean)` | `2f9cba23c715142a5dabceec885e49ed` | `tests/integration/obrig-5b-md5.ts`, `20261231997500_…_down.sql` |
+| `salvar_produto_acabado(uuid,jsonb,jsonb)` / `(…,integer)` | `7bcc5588010aa5a69381125e1a702f47` / `d7ddc947bf1b6f5dac71047e9c6ac1a1` | `tests/integration/seg-s3d-helpers.ts`, `20261231995500_…_down.sql`, guarda da `20261231999000` |
+| `salvar_produto_importado(uuid,jsonb,jsonb,jsonb)` / `(…,integer)` | `75c7c3692f3c5cc2a9401532d37c952b` / `4508a20893864993bbb40b9d6765b3f6` | `seg-s3d-helpers.ts`, `20261231995500_…_down.sql` |
+| `_salvar_produto_acabado_com_preco_core(uuid,jsonb,jsonb,integer,jsonb)` | `7f998632f702dd5ba276d1ddebe9f245` | `supabase/migrations/20261231999000_obrig_preco_produto_acabado.sql` |
 | `_salvar_grade_revenda_core(uuid,jsonb,integer)` | `5b28bacde0a2b66db319627430892206` | `tests/integration/e1-dados.ts`, `20261231140000_…_down.sql` |
 | `_salvar_modelo_bom_core(uuid,jsonb,jsonb,jsonb,integer)` | `75c452b668becb51a3e873c831ac8478` | `e1-dados.ts`, `20261231176000_…_down.sql` |
 | `_salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)` | `bfdc37242949bbdfe027edadad6bede9` | `e1-dados.ts`, `lossg-helpers.ts`, `20261231430000_…_down.sql` |
@@ -130,7 +144,7 @@ Regra para toda tarefa que redefine núcleo: (1) o mapa de md5 do harness passa 
 - `_grade_comprado_prop_canon(_proporcao jsonb) RETURNS jsonb` (IMMUTABLE) — só chaves com número > 0.
 - `_grade_comprado_confere(_grupo_id uuid, _proporcao jsonb, _linhas jsonb) RETURNS void` — `_linhas` = `[{variante_numero, grades}]`. Para cada linha com Σ > 0: se `canon(grades)` ≠ `canon(_pa_grade_variante(_grupo_id, _proporcao, Σ))` → `P0001 'grade_fora_proporcao: v<n> esperado <json canônico>'`.
 - `_grade_comprado_linhas_do_produto(_familia text, _produto_id uuid) RETURNS jsonb` — `[{variante_numero: ordem, grades: _pa_grade_variante(grupo, proporcao, qtd)}]` das cores com `qtd > 0`, por ordem.
-- `_grade_comprado_travar(_modelo_ids uuid[], _familia text, _produto_ids uuid[]) RETURNS void` — a ordem das Global Constraints; nulos ignorados; reentrante.
+- `_grade_comprado_travar(_modelo_ids uuid[], _familia text, _produto_ids uuid[]) RETURNS void` — a ordem das Global Constraints (advisory → `modelos FOR NO KEY UPDATE` → produto `FOR UPDATE`, cada grupo em ordem de id); nulos ignorados; reentrante.
 
 - [ ] **Passo 1 — teste que falha** (`e2-grade-base.test.ts`):
   - `dono`: produto sem OC → `livre`; com item encomendado → `oc` + `oc_numero`; com item recebido → `real`; `custo_fechado`/`lacrado` refletem o card; produto sem card → `modelo_id` nulo.
@@ -146,17 +160,17 @@ Regra para toda tarefa que redefine núcleo: (1) o mapa de md5 do harness passa 
 
 ---
 
-### Tarefa 2: Produto → card (e Explosão) (`999720`) — depende da resposta **P1**
+### Tarefa 2: Produto → card (e Explosão) (`999720`) — depende das respostas **P1** e **P2**
 
 **Arquivos:** criar o gerador `gerar-e2.mjs` (alvo 720), a migration `20261231999720_e2_grade_produto_card.sql`, `_down.sql`, `_down_drop.sql`; `tests/integration/e2-grade-produto-card.test.ts`; atualizar `tests/integration/obrig-5b-md5.ts` e os 2 harnesses.
 
 **Interfaces — Consome:** Tarefa 1; `_e1_grade_gravar(_modelo uuid, _linhas jsonb, _proporcoes jsonb, _incoerente text) RETURNS jsonb`; `_audit_acao(_verbo, _entidade, _tabela, _registro_id, _tenant, _descricao, _dados, _critica)`.
 **Produz:**
-- `_grade_comprado_explosao(_modelo_id uuid) RETURNS void` — card com CAD e produto fora do estado `real`: `cad_grades.grades_planejadas`/`grade_total_planejada` passam a ser as linhas de `modelo_grades` (UPDATE da que mudou, INSERT da cor nova, DELETE da cor sem linha no card). **[P1]** opção A: na mesma linha, `grades_reais`/`grade_total_real` acompanham **só se** o CQ do CAD não está confirmado; opção B: nunca toca nas duas colunas. Sem CAD, ou estado `real`: não faz nada.
+- `_grade_comprado_explosao(_modelo_id uuid) RETURNS void` — card com CAD e produto fora do estado `real`: `cad_grades.grades_planejadas`/`grade_total_planejada` passam a ser as linhas de `modelo_grades` (UPDATE da que mudou, INSERT da cor nova, DELETE da cor sem linha no card). **[P1]** opção A: na mesma linha, `grades_reais`/`grade_total_real` acompanham **só se** o CQ do CAD não está confirmado; opção B: nunca toca nas duas colunas. **[P2]** opção A: `cad.enviado_corte` verdadeiro = não faz nada; opção B: acompanha igual. Sem CAD, ou estado `real`: não faz nada. Nunca recalcula `cad_etiquetas`/`cad_aviamentos`.
 - `_grade_comprado_produto_para_card(_familia text, _produto_id uuid, _motivo text) RETURNS jsonb` (`{"mudou": bool}`) — sem card: devolve `{"mudou": false}`. Com card: `_e1_grade_gravar(modelo, _grade_comprado_linhas_do_produto(...), NULL, 'recusa')`; se alguma linha mudou, `_grade_comprado_explosao(modelo)` e 1 evento `_audit_acao('editou', 'Grade', 'modelo_grades', modelo, tenant, _motivo, <diff por cor e tamanho {de, para}>)`.
 
-**Trocas nos 3 núcleos** (`_salvar_produto_acabado_core`, `_salvar_produto_importado_core`, `importar_produto_linha`):
-1. Produto existente: ler `modelo_id` SEM trava → `_grade_comprado_travar(array[modelo], fam, array[produto])` → só então o `FOR UPDATE` que já existe; se o `modelo_id` travado for outro, `P0409 'conflito_versao: produto'`.
+**Trocas** — nos 4 wrappers (`salvar_produto_acabado` e `salvar_produto_importado`, 2 assinaturas cada), em `_salvar_produto_acabado_com_preco_core` e em `importar_produto_linha` (ramo complementar), só o item 1; nos 2 núcleos (`_salvar_produto_acabado_core`, `_salvar_produto_importado_core`) e em `importar_produto_linha`, os itens 2–6:
+1. Produto existente, ANTES da primeira trava de produto da função: ler `modelo_id` SEM trava → `_grade_comprado_travar(array[modelo], fam, array[produto])`; se depois da trava o `modelo_id` for outro, `P0409 'conflito_versao: produto'`.
 2. `v_grade_mudou` = o que será gravado difere do gravado em: `qtd_total`, `_grade_comprado_prop_canon(grade_proporcao)` ou o conjunto `(ordem, cor_id, cor_apelido_id, peso, qtd)` das variantes (com `redistribuir`, as quantidades finais).
 3. Estado `oc`/`real` e `v_grade_mudou` → `P0001 'grade_pela_oc: <numero da OC>'` / `'grade_real_existe'`. O resto do produto salva.
 4. PI: passa a exigir Σ `qtd` das cores = `qtd_total` (mesmo texto do PA: `'A soma das variantes (%) difere da quantidade total (%)'`).
@@ -171,13 +185,14 @@ Regra para toda tarefa que redefine núcleo: (1) o mapa de md5 do harness passa 
   - **Review Focus 1:** produto divergente + card com custo fechado: salvar só o nome passa e não toca no card.
   - estado `oc`: mudar `qtd` recusa `grade_pela_oc: <numero>`; mudar só o nome passa. Estado `real`: `grade_real_existe`.
   - PI com Σ cores ≠ `qtd_total` recusa.
-  - Explosão: card enviado, sem recebimento → `grades_planejadas` acompanha; **[P1]** `grades_reais` conforme a resposta; com CQ confirmado, `grades_reais` intacta; o card não muda de coluna do kanban.
+  - Explosão: card enviado, sem recebimento → `grades_planejadas` acompanha; **[P1]** `grades_reais` conforme a resposta; **[P2]** CAD "Enviado para PCP" conforme a resposta; com CQ confirmado, `grades_reais` intacta; o card não muda de coluna do kanban.
   - `importar_produto_linha` complementar em produto com card: `qtd_total`/cor nova chegam ao card; em estado `oc`, recusa.
   - Auditoria: 1 linha com o autor do JWT e a descrição do motivo.
+  - `salvar_produto_acabado_com_preco` (preço + produto numa gravação) com mudança de grade: card acompanha, tudo ou nada.
   - Produto sem card: nada espelha, nada falha.
   - md5 DEPOIS, ACL preservada, ciclo `ida → _down → _down_drop → ida`.
 - [ ] **Passo 2 — rodar e ver falhar:** `… npx vitest run tests/integration/e2-grade-produto-card.test.ts`.
-- [ ] **Passo 3 — gerador + migration + inversos;** atualizar `obrig-5b-md5.ts` e os harnesses.
+- [ ] **Passo 3 — gerador + migration + inversos;** atualizar `obrig-5b-md5.ts`, `seg-s3d-helpers.ts` e os harnesses. Os wrappers mantêm ACL (EXECUTE de `authenticated`), `_obrig_antes`/`_obrig_depois` e portões como estão: a pós-condição compara a ACL de antes e de depois.
 - [ ] **Passo 4 — rodar e ver passar;** rodar também, um por vez: `tests/integration/dist-pa-pi.test.ts`, `produto-acabado.test.ts`, `pa-sync-card-so-mudou.test.ts`, `fechamento-simetria-acabado.test.ts`, `obrig-trava-pa-pi.test.ts`.
 - [ ] **Passo 5 — commit** (`feat(e2-grade): produto -> card e Explosao (999720)`).
 
@@ -188,21 +203,25 @@ Regra para toda tarefa que redefine núcleo: (1) o mapa de md5 do harness passa 
 **Arquivos:** gerador (alvo 730); `20261231999730_e2_grade_card_produto.sql`, `_down.sql`, `_down_drop.sql`; `tests/integration/e2-grade-card-produto.test.ts`; atualizar `tests/integration/e1-dados.ts`, `lossg-helpers.ts`.
 
 **Interfaces — Consome:** Tarefas 1 e 2. **Produz:**
-- `_grade_comprado_card_para_produto(_modelo_id uuid, _antes jsonb, _motivo text) RETURNS jsonb` (`{"mudou": bool}`) — `_antes` = `{variante_numero: grades}` lido antes da gravação. Card sem produto: nada. Compara `canon` de antes × agora, por cor:
+- `_grade_comprado_card_para_produto(_modelo_id uuid, _antes jsonb, _motivo text, _explosao boolean DEFAULT true) RETURNS jsonb` (`{"mudou": bool}`) — `_antes` = `{variante_numero: grades}` lido antes da gravação. Card sem produto: nada. Compara `canon` de antes × agora, por cor:
   1. nada mudou → devolve sem gravar (Review Focus 2);
   2. estado `oc`/`real` → `P0001 'grade_pela_oc: <numero>'` / `'grade_real_existe'`;
   3. `livre`: `_grade_comprado_confere` **só das linhas que mudaram**, com grupo e proporção do PRODUTO; linha com peças numa `variante_numero` sem variante → `P0001 'grade_cor_sem_variante: v<n>'`;
-  4. `UPDATE` da variante: `qtd` = Σ da linha (linha ausente ou zerada = 0), só onde difere; peso, cor e distribuição intactos;
-  5. UM `UPDATE` do produto: `qtd_total` = Σ das cores (só se difere), seguido do mesmo recálculo de preço que o núcleo do produto chama no fim;
-  6. `_grade_comprado_explosao(modelo)`; 1 evento `_audit_acao('editou', 'Produto Acabado' | 'Produto Importado', <tabela das variantes>, produto, tenant, _motivo, {"v<ordem>": {"de", "para"}, "qtd_total": {"de","para"}})`.
+  4. `UPDATE` da variante **só das cores cuja linha mudou neste Salvar** (antes × agora): `qtd` = Σ da linha de agora (linha que sumiu ou zerou = 0); cor que não mudou no card não é tocada, mesmo que hoje esteja diferente do produto (fica para o acerto da ida); peso, cor e distribuição intactos;
+  5. UM `UPDATE` do produto, **sempre que alguma cor mudou** (mesmo com o total igual, para o `rev` subir): `qtd_total` = Σ das cores e `updated_at = now()`, com `app.audit_silencio` ligado só em volta dele; depois o mesmo recálculo de preço que o núcleo do produto chama no fim;
+  6. se `_explosao`, `_grade_comprado_explosao(modelo)`; 1 evento `_audit_acao('editou', 'Produto Acabado' | 'Produto Importado', <tabela das variantes>, produto, tenant, _motivo, {"v<ordem>": {"de", "para"}, "qtd_total": {"de","para"}})`.
 
 **Trocas nos núcleos** (só quando `modelos.origem IN ('revenda','importado')`; card interno byte a byte igual):
-- `_salvar_grade_revenda_core`, `_salvar_modelo_bom_core`, `_salvar_cad_completo_core`: no início, `_grade_comprado_travar` (card + produto de `_grade_comprado_produto_do_card`) e a foto `_antes`; depois do `_e1_grade_gravar`, `_grade_comprado_card_para_produto(modelo, _antes, 'Grade espelhada do card')`.
+- `_salvar_grade_revenda_core`, `_salvar_modelo_bom_core`: no início, `_grade_comprado_travar` (card + produto de `_grade_comprado_produto_do_card`) e a foto `_antes`; depois do `_e1_grade_gravar`, `_grade_comprado_card_para_produto(modelo, _antes, 'Grade espelhada do card')`.
+- `_salvar_cad_completo_core`: a mesma trava e a mesma foto no início; a chamada vai **depois do laço que reinsere `cad_grades`**, com `_explosao := false` (este núcleo apaga e regrava `cad_grades` sozinho; chamar a Explosão no meio bateria na chave `(cad_id, variante_numero)`).
 - `_salvar_cad_completo_core`, a mais (se os testes do Review Focus 3 provarem): em card comprado não chama `_poda_variantes_cad`; com item recebido, preserva `grades_reais`/`grade_total_real` como já faz com o CQ confirmado.
 - `_aplicar_sim_no_modelo_core`: card comprado → `P0001 'sim_so_card_interno'`. **Desvio declarado da tabela 6.6 da spec** ("6.2 + 6.4"): a simulação grava linha sem tamanhos e mexe no Tecido 1, que comprado não tem (0 comprados com tecido na cópia); a linha sem tamanhos já é recusada pelo `_e1_grade_gravar` em comprado (`grade_pc_so_interno`).
 
 - [ ] **Passo 1 — testes que falham** (`e2-grade-card-produto.test.ts`), pelas portas reais (`salvar_grade_revenda`, `exportar_salvar_grades`, `salvar_grade_revenda_inicial`, `salvar_card_planejamento`, `salvar_modelo_bom` no PI, `salvar_cad_completo`):
   - linha na proporção com outro total: `qtd` da cor e `qtd_total` mudam; peso e distribuição iguais; `rev` do produto sobe exatamente 1.
+  - tirar 10 de uma cor e pôr 10 em outra (total igual): as 2 variantes mudam e o `rev` do produto sobe 1.
+  - produto com cor sem linha no card (divergência antiga): mudar OUTRA cor no card não zera a `qtd` daquela.
+  - `salvar_cad_completo` em card comprado com CAD: grava sem erro de chave duplicada e `cad_grades` fica igual ao card.
   - linha fora da proporção: recusa `grade_fora_proporcao`, nada gravado (card e produto intactos).
   - linha antiga fora da proporção, não tocada, com outra cor mudando: passa.
   - cor zerada ou ausente: `qtd` 0 na variante; linha em cor sem variante: `grade_cor_sem_variante: v9`.
@@ -230,7 +249,7 @@ Regra para toda tarefa que redefine núcleo: (1) o mapa de md5 do harness passa 
   2. confere a pedida por cor contra `grade_proporcao` e `grupo_id` do ITEM (`_grade_comprado_confere`);
   3. card com custo fechado → `custo_fechado`, sem erro e sem gravar (E-d3);
   4. cores diferentes das do produto e card integrável/integrado → `42501 'integracao_travado: variantes'` (pré-checagem, para sair com o motivo antes do COMMIT);
-  5. produto: `grade_proporcao` do item e `qtd_total` = Σ pedida, num UPDATE; variantes casadas por `ordem`: atualiza cor/apelido/`qtd` (= Σ pedida da cor) e o peso **só se a chave `peso` vier no item**; cor nova nasce com o peso do item ou 0 e distribuição `{}`; cor que não está no item sai;
+  5. produto: `grade_proporcao` do item e `qtd_total` = Σ pedida, num UPDATE (com `app.audit_silencio` em volta e 1 evento `_audit_acao('editou', 'Produto Acabado' | 'Produto Importado', <tabela das variantes>, produto, tenant, _motivo, <diff de proporção, total e cores>)`); variantes casadas por `ordem`: atualiza cor/apelido/`qtd` (= Σ pedida da cor) e o peso **só se a chave `peso` vier no item**; cor nova nasce com o peso do item ou 0 e distribuição `{}`; cor que não está no item sai;
   6. `_grade_comprado_produto_para_card(fam, produto, _motivo)`.
 
 **Trocas:**
@@ -277,7 +296,7 @@ Regra para toda tarefa que redefine núcleo: (1) o mapa de md5 do harness passa 
 - [ ] **Passo 1 — anti-drift:** consultar `pg_proc` por `prosrc` e comparar com 4 listas fixas no teste, uma por alvo: quem grava `modelo_grades`, quem grava `produto_acabado_variantes`/`produto_importado_variantes`, quem grava `ocs_*_itens`, quem chama `_e1_grade_gravar`. Cada nome da lista leva a classe da tabela da Sondagem (`espelha`, `nasce igual`, `so interno`, `so programada`, `sistema`, `aposentado`). O teste falha com função fora da lista ("escritor novo: classifique e chame o espelho") e com função `espelha` cujo texto não cita a função de espelho da classe. Para `_aplicar_plan_tecido_grade_core`: asserção de dado (0 vagas do Plan. Tecido ligadas a card comprado) e, se houver, falha pedindo a guarda.
 - [ ] **Passo 2 — corrida** (2 conexões, sem `40P01` e sem grade pela metade):
   - produto × card do mesmo produto ao mesmo tempo: um grava, o outro recebe `P0409` ou grava por cima; no fim card = produto.
-  - OC × produto; OC × card; `receber_item_oc_p_acabado` × Salvar do produto; `reabrir_custo` × Salvar da OC.
+  - OC × produto; OC × card; `receber_item_oc_p_acabado` × Salvar do produto; `reabrir_custo` × Salvar da OC; `exportar_salvar_grades` (2 cards) × Salvar dos 2 produtos em ordem invertida; `salvar_produto_acabado_com_preco` × `salvar_grade_revenda`.
   - 2 abas, uma em cada lado, com `_rev_base` velho: a segunda recebe `P0409`.
 - [ ] **Passo 3 — rodar os 2 arquivos, um por vez; passam.** Falha aqui volta para a tarefa dona do núcleo.
 - [ ] **Passo 4 — commit** (`test(e2-grade): anti-drift dos escritores e corrida`).
@@ -368,7 +387,7 @@ Regra para toda tarefa que redefine núcleo: (1) o mapa de md5 do harness passa 
 
 ### Tarefa 13: Regras e Manual
 
-**Arquivos:** `docs/regras/produto-acabado-importado.md` (invariante 13 = mão dupla; tabela "quem manda"; escritores e classes), `oc-varios-produtos.md` (OC manda em quantidade e cores; custo fechado; reabrir), `lacrado.md` e `custo-preco-markup.md` (1 parágrafo cada: o espelho herda a trava), `explosao-cad-loss.md` (a planejada acompanha; **[P1]**), `integracao-api.md` (valores mudam, formato não: sem aviso ao ERP), `deploys-e-volta.md` (ida `999710 → … → 999760 → acerto → SITE`; volta LIFO com `_e2_grade_acerto_desfazer` antes do `999760_down`; os `_down` antigos que passam a recusar, da tabela de md5), `CLAUDE.md` da worktree (linha da invariante 13); Manual em `src/lib/manual/conteudo/criacao.ts` e `entrada-saida.ts`; teste `tests/unit/manual-e2-grade.test.ts` (molde `manual-e1-grade.test.ts`).
+**Arquivos:** `docs/regras/produto-acabado-importado.md` (invariante 13 = mão dupla; tabela "quem manda"; escritores e classes), `oc-varios-produtos.md` (OC manda em quantidade e cores; custo fechado; reabrir), `lacrado.md` e `custo-preco-markup.md` (1 parágrafo cada: o espelho herda a trava), `explosao-cad-loss.md` (a planejada acompanha; **[P1]**, **[P2]**), `integracao-api.md` (valores mudam, formato não: sem aviso ao ERP), `deploys-e-volta.md` (ida `999710 → … → 999760 → acerto → SITE`; volta LIFO com `_e2_grade_acerto_desfazer` antes do `999760_down`; os `_down` antigos que passam a recusar, da tabela de md5), `CLAUDE.md` da worktree (linha da invariante 13); Manual em `src/lib/manual/conteudo/criacao.ts` e `entrada-saida.ts`; teste `tests/unit/manual-e2-grade.test.ts` (molde `manual-e1-grade.test.ts`).
 
 - [ ] **Passo 1 — teste do Manual que falha** (cita "Ajuste pela OC", "Verifique a proporção", não cita "Aplicar ao modelo").
 - [ ] **Passo 2 — escrever regras e Manual; teste passa.**
@@ -380,7 +399,7 @@ Regra para toda tarefa que redefine núcleo: (1) o mapa de md5 do harness passa 
 
 **Arquivos:** criar `supabase/consultas/e2_grade_passo0.sql` (só SELECT); anotar em `docs/regras/deploys-e-volta.md`.
 
-- [ ] **Passo 1 — escrever a consulta,** uma linha por contagem, PA e PI: card ≠ produto; OC ≠ produto (quantidade e cor); com/sem OC; itens recebidos; lacrados; custo fechado (com e sem OC aberta); `enviado_cad` sem recebimento, com "real" = planejada e com CQ confirmado; Σ cores ≠ `qtd_total`; distribuição em uso; itens de OC fora da proporção; linhas de card fora da proporção do produto; produto integrável/integrado com OC encomendada; vagas do Plan. Tecido ligadas a card comprado; md5 vivo das 13 funções da tabela (PARE se algum não for o ANTES).
+- [ ] **Passo 1 — escrever a consulta,** uma linha por contagem, PA e PI: card ≠ produto; OC ≠ produto (quantidade e cor); com/sem OC; itens recebidos; lacrados; custo fechado (com e sem OC aberta); `enviado_cad` sem recebimento, com "real" = planejada e com CQ confirmado; comprado "Enviado para PCP" (`cad.enviado_corte`) sem recebimento (P2); Σ cores ≠ `qtd_total`; distribuição em uso; itens de OC fora da proporção; linhas de card fora da proporção do produto; produto integrável/integrado com OC encomendada; vagas do Plan. Tecido ligadas a card comprado; md5 vivo de todas as funções da tabela de md5 (PARE se algum não for o ANTES).
 - [ ] **Passo 2 — rodar na cópia local** e conferir com a Sondagem (29 / 0 / 0 / 78 / 85 / 1 / 1).
 - [ ] **Passo 3 — commit** (`chore(e2-grade): consultas do Passo 0`).
 
