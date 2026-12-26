@@ -14,7 +14,7 @@ const AVISO_SUBCATEGORIA2 = CONDICAO_BY_KEY.get("subcategoria2_definida")?.aviso
 
 export type CampoObrigatorio = { key: string; rotulo: string; aviso?: string };
 
-/** As 39 condições que a loja pode exigir, na ORDEM do catálogo do banco (é a ordem em que o banco devolve as faltas). */
+/** As 43 condições que a loja pode exigir, na ORDEM do catálogo do banco (é a ordem em que o banco devolve as faltas). */
 export const OBRIG_CAMPOS: readonly CampoObrigatorio[] = [
   { key: "categoria_definida", rotulo: "Categoria" },
   { key: "subcategoria1_definida", rotulo: "Subcategoria 1", aviso: AVISO_SUBCATEGORIA2 },
@@ -55,6 +55,11 @@ export const OBRIG_CAMPOS: readonly CampoObrigatorio[] = [
   { key: "anexo_modelo", rotulo: "Foto do Modelo" },
   { key: "fotos_referencia_anexadas", rotulo: "Fotos de referência" },
   { key: "ficha_medida_anexada", rotulo: "Ficha de Medida" },
+  // As 4 da Integração (migration 20261231999600): NÃO são condição do kanban (não entram no seletor de requisitos) e nascem desmarcadas em toda loja.
+  { key: "ref_sku_definidos", rotulo: "REF / SKU" },
+  { key: "preco_custo_calculado", rotulo: "Preço de custo" },
+  { key: "cor_base_definida", rotulo: "Cor base" },
+  { key: "cor_apelido_definida", rotulo: "Cor apelido" },
 ];
 
 /** chave → rótulo (o nome do campo na tela). */
@@ -104,7 +109,7 @@ export const OBRIG_UNIDADES: Readonly<Record<string, readonly string[]>> = {
   "col:subcategoria1_id": ["subcategoria1_definida"],
   "col:subcategoria2_id": ["subcategoria2_definida"],
   "col:subcolecao": ["subcolecao_preenchida"],
-  "col:tamanho_tipo": [],
+  "col:tamanho_tipo": ["ref_sku_definidos"],
   "col:tecidos_planejados": ["fornecedor_definido", "tecido_planejado", "grade_todas_variantes", "tecido_com_variante"],
   "col:titulo_pagina": ["titulo_pagina_preenchido"],
   "col:versao": [],
@@ -130,8 +135,8 @@ export const OBRIG_UNIDADES: Readonly<Record<string, readonly string[]>> = {
   "pa:subcategoria1_id": ["subcategoria1_definida"],
   "pa:subcategoria2_id": ["subcategoria2_definida"],
   "pa:subcolecao": [],
-  "pa:tamanho_tipo": [],
-  "pa:valor_unitario": [],
+  "pa:tamanho_tipo": ["ref_sku_definidos"],
+  "pa:valor_unitario": ["preco_custo_calculado"],
   "pi:categoria_id": [],
   "pi:categoria_tecido_id": [],
   "pi:colecao_id": [],
@@ -162,18 +167,18 @@ export const OBRIG_UNIDADES: Readonly<Record<string, readonly string[]>> = {
   "pi:subcategoria1_id": [],
   "pi:subcategoria2_id": [],
   "pi:subcolecao": [],
-  "pi:tamanho_tipo": [],
+  "pi:tamanho_tipo": ["ref_sku_definidos"],
   "pi:transporte_m2": [],
   "pi:valor_unitario": [],
-  "pi:valor_unitario_m1": [],
+  "pi:valor_unitario_m1": ["preco_custo_calculado"],
   "tab:modelo_aviamentos": ["aviamento_definido"],
   "tab:modelo_colaboradores": ["modelista_definido", "piloteiro_definido"],
   "tab:modelo_etiquetas": ["insumo_definido"],
-  "tab:modelo_grades": ["grade_preenchida", "grade_todas_variantes"],
+  "tab:modelo_grades": ["grade_preenchida", "grade_todas_variantes", "ref_sku_definidos", "cor_base_definida", "cor_apelido_definida"],
   "tab:modelo_servico_mo": ["servico_mo_preenchido"],
-  "tab:modelo_tecidos": ["fornecedor_definido", "tecido_planejado", "grade_todas_variantes", "tecido_com_variante"],
-  "tab:produto_acabado_variantes": [],
-  "tab:produto_importado_variantes": [],
+  "tab:modelo_tecidos": ["fornecedor_definido", "tecido_planejado", "grade_todas_variantes", "tecido_com_variante", "ref_sku_definidos", "cor_base_definida", "cor_apelido_definida"],
+  "tab:produto_acabado_variantes": ["ref_sku_definidos", "cor_base_definida", "cor_apelido_definida"],
+  "tab:produto_importado_variantes": ["ref_sku_definidos", "cor_base_definida", "cor_apelido_definida"],
 };
 
 /**

@@ -69,8 +69,8 @@ const viva998500 = async (c: Client): Promise<boolean> =>
   ).v;
 /** Garante o estado do teste NESTA txn: com `T6B_RED=1` o texto de ANTES (devolve a 998500 se estiver viva); sem ele, a 998500 viva. A fila de antes (994000…998000) TEM de estar viva. */
 async function garante(c: Client): Promise<void> {
-  await sem999500(c); // a 999500 (Task 12) redefine `_obrig_ativo`/`_obrig_colunas_efetivas` por cima: a guarda da ida da 998500 só aceita o texto de antes dela
-  for (const e of OBRIG_FILA.filter((x) => x.id !== "998500" && x.id !== "999500")) { // a 999500 acabou de sair (sem999500): ela fica por cima da 998500
+  await sem999500(c); // a 999500 (Task 12) redefine `_obrig_ativo`/`_obrig_colunas_efetivas` por cima (e a 999600, por cima dela): a guarda da ida da 998500 só aceita o texto de antes dela
+  for (const e of OBRIG_FILA.filter((x) => x.id !== "998500" && x.id !== "999500" && x.id !== "999600")) { // a 999500 e a 999600 acabaram de sair (sem999500): ficam por cima da 998500
     if (!(await obrigViva(c, e))) throw new Error(`pré-requisito: a ${e.id} não está viva na cópia local (a 998500 vem por cima dela)`);
   }
   const viva = await viva998500(c);

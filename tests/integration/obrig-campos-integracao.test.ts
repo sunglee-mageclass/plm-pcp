@@ -1,0 +1,354 @@
+/**
+ * Campos obrigatórios (Deploy E, item a) — Task 14b: as 4 condições da Integração (REF / SKU, Preço de custo, Cor base, Cor apelido) entram no catálogo (39 → 43). Migration 20261231999600.
+ *
+ * Tudo na cópia local, em txn revertida (`withTx`), caminhos literais. Cobre: catálogo e lista do super admin; PARIDADE (todos os cards da cópia) de REF / SKU e Cor base contra o retrato da Integração e do
+ * Preço de custo contra o `previsto` de `_custo_unitario_modelos_core`, COM e SEM login (as funções novas não leem claims); Cor apelido (interno e comprado, montados aqui); a coluna da REF em
+ * `_obrig_colunas_efetivas`; o avaliador (a chave só aparece quando a loja a liberou); ACL das 3 funções novas; `_down` → ida; e a guarda da 994000 com a 999600 viva.
+ */
+import { describe, it, expect } from "vitest";
+import type { Client } from "pg";
+import { hasDb, withTx, um, semJwt, ehBancoLocal } from "./db";
+import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
+import { FLUXO, OBRIG_FILA, T, U_SUPER, criarCadastros, criarCard, criarCardComprado, entraComo, dropObrigSePreciso, obrigViva, prepararLoja, produtoDoCard, sem999500, sem999600 } from "./obrig-helpers";
+import { OBRIG_CAMPOS } from "../../src/lib/obrigatorios/catalogo";
+
+const MIG = "supabase/migrations/20261231999600_obrig_campos_integracao.sql";
+const DOWN = "supabase/rollback/20261231999600_obrig_campos_integracao_down.sql";
+const MIG994 = "supabase/migrations/20261231994000_obrig_regua_veredito.sql";
+const DOWN994 = "supabase/rollback/20261231994000_obrig_regua_veredito_down.sql";
+const RODA = hasDb && ehBancoLocal();
+
+const QUATRO = ["ref_sku_definidos", "preco_custo_calculado", "cor_base_definida", "cor_apelido_definida"] as const;
+const NOVAS = ["public._obrig_cond_ref_sku(uuid)", "public._obrig_cond_preco_custo(uuid)", "public._obrig_cond_cor(uuid,boolean)"] as const;
+const SIGS = {
+  cat: "public._obrig_catalogo()",
+  uni: "public._obrig_unidades()",
+  ce: "public._obrig_colunas_efetivas(uuid,boolean,text[])",
+  av: "public._avaliar_condicoes_kanban_core(uuid,uuid[])",
+} as const;
+type Chave = keyof typeof SIGS;
+const ANTES: Record<Chave, string> = { cat: "574aed8ca45f1c9de307cdc6f08c54ba", uni: "823fddb198294f5bbbc21665b22b400a", ce: "58cb369a1e737cc06bd27a8431dbd018", av: "02b58368012eb56952b701029363ecfa" };
+const DEPOIS: Record<Chave, string> = { cat: "fc4331d75a61e2de4fc4aede4bc9746c", uni: "7177f0b4d5ac582d2095535f6730c778", ce: "b7553bb9aabdc9d9fe94463775c54145", av: "bd6b4dcc35ccde8e0d3981f97f341f93" };
+const NOVAS_MD5: Record<string, string> = {
+  "public._obrig_cond_ref_sku(uuid)": "924d9e11debc484049b708cb533afc4a",
+  "public._obrig_cond_preco_custo(uuid)": "318976348a4fb4bbe77e02aae3f96cc4",
+  "public._obrig_cond_cor(uuid,boolean)": "656847f16c27ffcf26b0ed9f15f33365",
+};
+
+const md5 = async (c: Client, sig: string): Promise<string | null> =>
+  (await um<{ m: string | null }>(c, "SELECT md5(pg_get_functiondef(to_regprocedure($1))) AS m", [sig])).m;
+const md5s = async (c: Client): Promise<Record<Chave, string | null>> => ({ cat: await md5(c, SIGS.cat), uni: await md5(c, SIGS.uni), ce: await md5(c, SIGS.ce), av: await md5(c, SIGS.av) });
+/** O erro (ou null) de um comando, num savepoint (a txn do teste continua). */
+async function erro(c: Client, sql: string, p: unknown[] = []): Promise<string | null> {
+  await c.query("SAVEPOINT erro_t14b");
+  try {
+    await c.query(sql, p);
+    await c.query("RELEASE SAVEPOINT erro_t14b");
+    return null;
+  } catch (e: any) {
+    await c.query("ROLLBACK TO SAVEPOINT erro_t14b");
+    return String(e.message);
+  }
+}
+/** Garante a 999600 VIVA nesta txn (a cópia local a tem; se alguém a desfez, aplica). */
+async function garante(c: Client): Promise<void> {
+  exigeBancoLocal();
+  const e = OBRIG_FILA.find((x) => x.id === "999600")!;
+  if (!(await obrigViva(c, e))) await aplicarArquivo(c, MIG);
+}
+/** Um usuário de cada loja que tem card (prefere super admin / admin da loja: vê custos). */
+async function usuariosPorLoja(c: Client): Promise<{ tenant: string; uid: string | null; n: number }[]> {
+  return (
+    await c.query(
+      `SELECT m.tenant_id AS tenant, count(*)::int AS n,
+              (SELECT u.id FROM public.users u WHERE u.tenant_id = m.tenant_id ORDER BY (u.role = 'super_admin') DESC, (u.role = 'tenant_admin') DESC, u.id LIMIT 1) AS uid
+         FROM public.modelos m GROUP BY m.tenant_id ORDER BY count(*) DESC`,
+    )
+  ).rows;
+}
+
+describe.skipIf(!RODA)("obrig-campos-integracao — catálogo, lista do super admin e registro", () => {
+  it("catalogo_43: as 39 de antes na mesma ordem + as 4 no FIM; o TS (OBRIG_CAMPOS) diz o mesmo; a lista do super admin aceita as 4 e recusa chave fora do catálogo", async () => {
+    await withTx(async (c) => {
+      await garante(c);
+      const cat = (await um<{ a: string[] }>(c, "SELECT public._obrig_catalogo() AS a")).a;
+      expect(cat).toHaveLength(43);
+      expect(new Set(cat).size).toBe(43);
+      expect(cat.slice(39)).toEqual([...QUATRO]);
+      expect(cat).toEqual(OBRIG_CAMPOS.map((x) => x.key));
+      await entraComo(c, U_SUPER);
+      const r = await um<{ r: string[] }>(c, "SELECT public.obrig_definir_permitidos($1, ARRAY['ref_sku_definidos','preco_custo_calculado','cor_base_definida','cor_apelido_definida','ncm_preenchido']) AS r", [T]);
+      expect([...r.r].sort()).toEqual(["cor_apelido_definida", "cor_base_definida", "ncm_preenchido", "preco_custo_calculado", "ref_sku_definidos"]);
+      expect(await erro(c, "SELECT public.obrig_definir_permitidos($1, ARRAY['chave_que_nao_existe'])", [T]), "chave fora do catálogo é recusada").not.toBeNull();
+    });
+  });
+
+  it("registro: a 999600 é a ÚLTIMA da fila, só tem `down` (sem `drop`), a sentinela é a função da REF; o md5 das 7 funções é o do cabeçalho", async () => {
+    const e = OBRIG_FILA[OBRIG_FILA.length - 1];
+    expect(e.id).toBe("999600");
+    expect(e.down).toBe(DOWN);
+    expect(e.drop).toBeUndefined();
+    await withTx(async (c) => {
+      await garante(c);
+      expect(await obrigViva(c, e)).toBe(true);
+      expect(await md5s(c)).toEqual(DEPOIS);
+      for (const s of NOVAS) expect(await md5(c, s), s).toBe(NOVAS_MD5[s]);
+    });
+  });
+});
+
+describe.skipIf(!RODA)("obrig-campos-integracao — PARIDADE com a Integração e com o custo previsto (todos os cards da cópia local), COM e SEM login", () => {
+  it("ref_sku_e_cor_base_igual_ao_retrato: para TODO card, `_obrig_cond_ref_sku` ≡ 'o retrato não tem falta de ref_sku/variantes/tamanho_tipo' e `_obrig_cond_cor(false)` ≡ 'sem falta de cor_base/variantes'; o valor é o MESMO com e sem login", async () => {
+    await withTx(async (c) => {
+      await garante(c);
+      const SQL = `SELECT m.id, m.origem,
+          public._obrig_cond_ref_sku(m.id) AS ref, public._obrig_cond_cor(m.id, false) AS cor, public._obrig_cond_cor(m.id, true) AS ap,
+          NOT EXISTS (SELECT 1 FROM jsonb_array_elements(public._integracao_retrato_core(m.id, ARRAY['ref_sku'], '{}'::jsonb) -> 'faltas') f WHERE f ->> 'campo' IN ('ref_sku', 'variantes', 'tamanho_tipo')) AS ref_i,
+          NOT EXISTS (SELECT 1 FROM jsonb_array_elements(public._integracao_retrato_core(m.id, ARRAY['cor_base'], '{}'::jsonb) -> 'faltas') f WHERE f ->> 'campo' IN ('cor_base', 'variantes')) AS cor_i
+        FROM public.modelos m ${"WHERE m.tenant_id = $1"} ORDER BY m.id`;
+      const lojas = await usuariosPorLoja(c);
+      let total = 0, comLogin = 0, divRef = 0, divCor = 0, divLogin = 0;
+      const placar: Record<string, number> = {};
+      for (const l of lojas) {
+        // SEM login (como o gatilho e a fila do kanban chamam)
+        await entraComo(c, null);
+        const sem = (await c.query(SQL, [l.tenant])).rows;
+        total += sem.length;
+        for (const r of sem) {
+          if (r.ref !== r.ref_i) divRef++;
+          if (r.cor !== r.cor_i) divCor++;
+          placar[`${r.origem}:ref=${r.ref}`] = (placar[`${r.origem}:ref=${r.ref}`] ?? 0) + 1;
+        }
+        // COM login de um usuário da loja: o MESMO resultado (e o retrato do mesmo usuário também concorda)
+        if (l.uid) {
+          await entraComo(c, l.uid);
+          const com = (await c.query(SQL, [l.tenant])).rows;
+          comLogin += com.length;
+          for (let i = 0; i < com.length; i++) {
+            if (com[i].ref !== sem[i].ref || com[i].cor !== sem[i].cor || com[i].ap !== sem[i].ap) divLogin++;
+            if (com[i].ref !== com[i].ref_i) divRef++;
+            if (com[i].cor !== com[i].cor_i) divCor++;
+          }
+        }
+      }
+      await entraComo(c, null);
+      console.log(`[14b] paridade REF/SKU e Cor base: ${total} cards sem login, ${comLogin} com login; divergências ref=${divRef} cor_base=${divCor} login≠semlogin=${divLogin}; ${JSON.stringify(placar)}`);
+      expect(total).toBeGreaterThan(0);
+      expect(divRef, "REF / SKU ≡ retrato").toBe(0);
+      expect(divCor, "Cor base ≡ retrato").toBe(0);
+      expect(divLogin, "com e sem login dá o mesmo").toBe(0);
+    });
+  }, 240_000);
+
+  it("preco_custo_igual_ao_previsto: para todo card, `_obrig_cond_preco_custo` ≡ `_integracao_num(previsto, 2) IS NOT NULL` do `_custo_unitario_modelos_core` (com login); sem login ela continua calculando e a outra devolve vazio", async () => {
+    await withTx(async (c) => {
+      await garante(c);
+      const lojas = await usuariosPorLoja(c);
+      let total = 0, div = 0, pequenos = 0, semUsuario = 0, semLoginDiverge = 0;
+      for (const l of lojas) {
+        if (!l.uid) {
+          semUsuario += l.n;
+          continue;
+        }
+        await entraComo(c, l.uid);
+        const j = (await um<{ j: Record<string, { previsto?: number | string | null }> }>(c, "SELECT public._custo_unitario_modelos_core(array(SELECT id FROM public.modelos WHERE tenant_id = $1)) AS j", [l.tenant])).j;
+        const SQL = `SELECT m.id, public._obrig_cond_preco_custo(m.id) AS meu,
+                public._integracao_num(NULLIF($2::jsonb -> m.id::text ->> 'previsto', '')::numeric, 2) IS NOT NULL AS ref,
+                NULLIF($2::jsonb -> m.id::text ->> 'previsto', '')::numeric AS previsto
+              FROM public.modelos m WHERE m.tenant_id = $1 ORDER BY m.id`;
+        const com = (await c.query(SQL, [l.tenant, JSON.stringify(j)])).rows;
+        await entraComo(c, null);
+        const vazio = (await um<{ j: Record<string, unknown> }>(c, "SELECT public._custo_unitario_modelos_core(array(SELECT id FROM public.modelos WHERE tenant_id = $1)) AS j", [l.tenant])).j;
+        expect(Object.keys(vazio), "sem login `_custo_unitario_modelos_core` devolve {} (por isso a nossa não a chama)").toHaveLength(0);
+        const sem = (await c.query("SELECT m.id, public._obrig_cond_preco_custo(m.id) AS meu FROM public.modelos m WHERE m.tenant_id = $1 ORDER BY m.id", [l.tenant])).rows;
+        for (let i = 0; i < com.length; i++) {
+          total++;
+          if (com[i].meu !== com[i].ref) div++;
+          if (com[i].previsto !== null && Number(com[i].previsto) > 0 && Number(com[i].previsto) < 0.005) pequenos++;
+          if (sem[i].meu !== com[i].meu) semLoginDiverge++;
+        }
+      }
+      console.log(`[14b] paridade Preço de custo: ${total} cards comparados (+${semUsuario} de loja sem usuário, fora); divergências=${div}; previsto entre 0 e 0,005=${pequenos}; com≠sem login=${semLoginDiverge}`);
+      expect(total).toBeGreaterThan(0);
+      expect(div, "Preço de custo ≡ previsto > 0").toBe(0);
+      expect(semLoginDiverge, "com e sem login dá o mesmo").toBe(0);
+    });
+  }, 240_000);
+});
+
+describe.skipIf(!RODA)("obrig-campos-integracao — Cor base e Cor apelido (cards montados aqui)", () => {
+  const ap = async (c: Client, cor: string, nome: string): Promise<string> => (await um<{ id: string }>(c, "INSERT INTO public.cores_apelido (tenant_id, nome, cor_base_id, tonalidade) VALUES ($1, $2, $3, 'claro') RETURNING id", [T, nome, cor])).id;
+  const cond = async (c: Client, id: string): Promise<{ base: boolean; apelido: boolean }> => {
+    const r = await um<{ b: boolean; a: boolean }>(c, "SELECT public._obrig_cond_cor($1, false) AS b, public._obrig_cond_cor($1, true) AS a", [id]);
+    return { base: r.b, apelido: r.a };
+  };
+  const loja = (c: Client) => prepararLoja(c, { permitidos: [], colunas: {} });
+
+  it("comprado (revenda): sem linha cor × tamanho = falta; cor sem apelido = base ok, apelido falta; variante COM grade e SEM cor = base falta; variante sem grade não conta; tudo preenchido = ok", async () => {
+    await withTx(async (c) => {
+      await garante(c);
+      await loja(c);
+      const cad = await criarCadastros(c);
+      const apelido = await ap(c, cad.cor, "ITEST ap 1");
+      const card = await criarCardComprado(c, "revenda");
+      const prod = await produtoDoCard(c, "revenda", card);
+      await entraComo(c, null);
+      expect(await cond(c, card), "sem variante").toEqual({ base: false, apelido: false });
+      await c.query("INSERT INTO public.produto_acabado_variantes (tenant_id, produto_acabado_id, ordem, cor_id) VALUES ($1, $2, 1, $3)", [T, prod, cad.cor]);
+      expect(await cond(c, card), "variante sem grade não conta").toEqual({ base: false, apelido: false });
+      await c.query("INSERT INTO public.modelo_grades (modelo_id, variante_numero, grades, grade_total) VALUES ($1, 1, '{\"P\": 5}'::jsonb, 5)", [card]);
+      expect(await cond(c, card), "cor sem apelido").toEqual({ base: true, apelido: false });
+      await c.query("UPDATE public.produto_acabado_variantes SET cor_apelido_id = $2 WHERE produto_acabado_id = $1 AND ordem = 1", [prod, apelido]);
+      expect(await cond(c, card), "cor e apelido").toEqual({ base: true, apelido: true });
+      await c.query("INSERT INTO public.produto_acabado_variantes (tenant_id, produto_acabado_id, ordem) VALUES ($1, $2, 2)", [T, prod]);
+      expect(await cond(c, card), "2ª variante SEM grade: não conta").toEqual({ base: true, apelido: true });
+      await c.query("INSERT INTO public.modelo_grades (modelo_id, variante_numero, grades, grade_total) VALUES ($1, 2, '{\"P\": 3}'::jsonb, 3)", [card]);
+      expect(await cond(c, card), "2ª variante COM grade e sem cor: a cor base falta; sem apelido também").toEqual({ base: false, apelido: false });
+    });
+  });
+
+  it("interno (Tecido 1): a cor e o apelido vêm da variante do tecido; cadastro da cor corrigido = a condição passa na hora (sem valor guardado)", async () => {
+    await withTx(async (c) => {
+      await garante(c);
+      await loja(c);
+      const cad = await criarCadastros(c);
+      const apelido = await ap(c, cad.cor, "ITEST ap 2");
+      const card = await criarCard(c, { origem: "interno" });
+      await entraComo(c, null);
+      const mt = (await um<{ id: string }>(c, "INSERT INTO public.modelo_tecidos (modelo_id, artigo_id, numero, tipo) VALUES ($1, $2, 1, 'tecido') RETURNING id", [card, cad.art1])).id;
+      await c.query("INSERT INTO public.modelo_tecido_variantes (modelo_tecido_id, variante_tecido_id, ordem) VALUES ($1, $2, 1)", [mt, cad.v1a]);
+      await c.query("INSERT INTO public.modelo_grades (modelo_id, variante_numero, grades, grade_total) VALUES ($1, 1, '{\"M\": 4}'::jsonb, 4)", [card]);
+      expect(await cond(c, card), "variante do tecido sem cor no cadastro").toEqual({ base: false, apelido: false });
+      await c.query("UPDATE public.variantes_tecido SET cor_id = $2 WHERE id = $1", [cad.v1a, cad.cor]);
+      expect(await cond(c, card), "cor preenchida no cadastro do tecido: passa na hora").toEqual({ base: true, apelido: false });
+      await c.query("UPDATE public.variantes_tecido SET cor_apelido_id = $2 WHERE id = $1", [cad.v1a, apelido]);
+      expect(await cond(c, card)).toEqual({ base: true, apelido: true });
+    });
+  });
+});
+
+describe.skipIf(!RODA)("obrig-campos-integracao — a coluna da REF em `_obrig_colunas_efetivas` e o avaliador", () => {
+  const REF = "ref_sku_definidos";
+  const NCM = "ncm_preenchido";
+  const efetivas = async (c: Client, comprado = false): Promise<Record<string, string>> => (await um<{ j: Record<string, string> }>(c, "SELECT public._obrig_colunas_efetivas($1, $2, NULL) AS j", [T, comprado])).j;
+  const refExibe = (c: Client, v: string | null) => semJwt(c, () => c.query("UPDATE public.tenant_config SET ref_exibir_status = $2 WHERE tenant_id = $1", [T, v]));
+
+  it("a REF só vale a partir da coluna em que nasce (a própria, `inicio` ou a escolhida antes dela viram a da REF); depois dela vale a escolhida; as outras chaves não mudam", async () => {
+    await withTx(async (c) => {
+      await garante(c);
+      await prepararLoja(c, { permitidos: [REF, NCM], colunas: { [REF]: FLUXO[0], [NCM]: FLUXO[0] } });
+      await refExibe(c, "em_pilotagem");
+      expect(await efetivas(c), "escolhida ANTES da REF: vale a da REF; a outra chave não muda").toEqual({ [REF]: "em_pilotagem", [NCM]: "desenho_tecnico" });
+      await prepararLoja(c, { permitidos: [REF, NCM], colunas: { [REF]: "aprovado", [NCM]: "aprovado" } });
+      await refExibe(c, "em_pilotagem");
+      expect((await efetivas(c))[REF], "escolhida DEPOIS da REF: vale a escolhida").toBe("aprovado");
+      await prepararLoja(c, { permitidos: [REF, NCM], colunas: {} });
+      await semJwt(c, () => c.query("UPDATE public.tenant_config SET obrig_colunas = $2::jsonb WHERE tenant_id = $1", [T, JSON.stringify({ proprio: {}, comprado: {}, inicio: { proprio: FLUXO[1], comprado: null } })]));
+      await refExibe(c, "em_pilotagem");
+      expect(await efetivas(c), "só o `inicio`: a REF espera a coluna dela, a outra usa o `inicio`").toEqual({ [REF]: "em_pilotagem", [NCM]: "em_negociacao" });
+      await refExibe(c, null);
+      expect((await efetivas(c))[REF], "ref_exibir_status ausente = aprovado").toBe("aprovado");
+      await refExibe(c, "coluna_que_sumiu");
+      expect((await efetivas(c))[REF], "coluna da REF que sumiu do quadro = aprovado").toBe("aprovado");
+    });
+  });
+
+  it("comprado com fluxo reduzido: vale a 1ª coluna do fluxo dele em que a REF já existe; se a REF nunca nasce nesse fluxo, REF / SKU não é exigido; a chave solta da lista do super admin não é exigida", async () => {
+    await withTx(async (c) => {
+      await garante(c);
+      await prepararLoja(c, { permitidos: [REF, NCM], colunas: {}, colunasComprado: { [REF]: FLUXO[0], [NCM]: FLUXO[0] }, fluxoComprado: ["desenho_tecnico", "em_negociacao", "aprovado"] });
+      await refExibe(c, "em_pilotagem");
+      expect(await efetivas(c, true), "a REF nasce em Em pilotagem, que o comprado não tem: a 1ª coluna dele a partir dali é Aprovado").toEqual({ [REF]: "aprovado", [NCM]: "desenho_tecnico" });
+      await prepararLoja(c, { permitidos: [REF, NCM], colunas: {}, colunasComprado: { [REF]: FLUXO[0], [NCM]: FLUXO[0] }, fluxoComprado: ["desenho_tecnico", "em_negociacao"] });
+      await refExibe(c, "em_pilotagem");
+      expect(await efetivas(c, true), "a REF nunca nasce no fluxo do comprado: fora").toEqual({ [NCM]: "desenho_tecnico" });
+      await prepararLoja(c, { permitidos: [NCM], colunas: { [REF]: FLUXO[0], [NCM]: FLUXO[0] } });
+      expect(await efetivas(c), "chave que a loja não liberou não é exigida").toEqual({ [NCM]: "desenho_tecnico" });
+    });
+  });
+
+  it("avaliador: as 4 chaves só aparecem no mapa do card quando a loja as liberou (cada uma custa uma leitura por card); o valor das liberadas vem das funções novas", async () => {
+    await withTx(async (c) => {
+      await garante(c);
+      await prepararLoja(c, { permitidos: [NCM], colunas: {} });
+      const card = await criarCard(c, { origem: "interno" });
+      await entraComo(c, null);
+      const mapa = async (): Promise<string[]> => Object.keys((await um<{ j: Record<string, Record<string, unknown>> }>(c, "SELECT public._avaliar_condicoes_kanban_core($1, ARRAY[$2::uuid]) AS j", [T, card])).j[card] ?? {});
+      const sem = await mapa();
+      for (const k of QUATRO) expect(sem, `${k} fora do mapa quando não liberada`).not.toContain(k);
+      expect(sem).toContain(NCM);
+      await prepararLoja(c, { permitidos: [NCM, "cor_base_definida", "preco_custo_calculado"], colunas: {} });
+      const com = await mapa();
+      expect(com).toContain("cor_base_definida");
+      expect(com).toContain("preco_custo_calculado");
+      expect(com).not.toContain("cor_apelido_definida");
+      expect(com).not.toContain("ref_sku_definidos");
+    });
+  });
+});
+
+describe.skipIf(!RODA)("obrig-campos-integracao — D8, ACL, `_down` → ida e a guarda da 994000", () => {
+  it("unidades (D8): cada uma das 4 é servida por ao menos uma unidade; uma unidade pode servir a várias condições (tab:modelo_grades serve 5)", async () => {
+    await withTx(async (c) => {
+      await garante(c);
+      const u = (await um<{ u: Record<string, string[]> }>(c, "SELECT public._obrig_unidades() AS u")).u;
+      const servidas = new Set(Object.values(u).flat());
+      for (const k of QUATRO) expect(servidas.has(k), k).toBe(true);
+      expect(u["tab:modelo_grades"]).toEqual(["grade_preenchida", "grade_todas_variantes", "ref_sku_definidos", "cor_base_definida", "cor_apelido_definida"]);
+      expect(u["col:tamanho_tipo"]).toEqual(["ref_sku_definidos"]);
+      expect(u["pa:valor_unitario"]).toEqual(["preco_custo_calculado"]);
+      expect(u["pi:valor_unitario_m1"]).toEqual(["preco_custo_calculado"]);
+    });
+  });
+
+  it("acl: as 3 funções novas não têm EXECUTE para o navegador (authenticated, anon, PUBLIC)", async () => {
+    await withTx(async (c) => {
+      await garante(c);
+      for (const s of NOVAS) {
+        const r = await um<{ a: boolean; n: boolean; p: boolean }>(
+          c,
+          `SELECT has_function_privilege('authenticated', $1, 'EXECUTE') AS a, has_function_privilege('anon', $1, 'EXECUTE') AS n,
+                  EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) x WHERE p.oid = to_regprocedure($1) AND x.grantee = 0 AND x.privilege_type = 'EXECUTE') AS p`,
+          [s],
+        );
+        expect(r, s).toEqual({ a: false, n: false, p: false });
+      }
+    });
+  });
+
+  it("down_e_ida: o `_down` devolve as 4 ao texto de ANTES (md5) e APAGA as 3 novas; a ida volta ao DEPOIS; reaplicar (ida e down) é idempotente", async () => {
+    await withTx(async (c) => {
+      await garante(c);
+      await sem999600(c);
+      expect(await md5s(c)).toEqual(ANTES);
+      for (const s of NOVAS) expect(await md5(c, s), `${s} apagada`).toBeNull();
+      await aplicarArquivo(c, DOWN); // 2ª vez: no-op
+      expect(await md5s(c)).toEqual(ANTES);
+      await aplicarArquivo(c, MIG);
+      expect(await md5s(c)).toEqual(DEPOIS);
+      await aplicarArquivo(c, MIG); // idempotente
+      expect(await md5s(c)).toEqual(DEPOIS);
+      for (const s of NOVAS) expect(await md5(c, s), s).toBe(NOVAS_MD5[s]);
+    });
+  });
+
+  it("freio: a ida da 994000 aceita o `_obrig_unidades` da 999600 como 2º texto conhecido (soltar o degrau = 994000 → 998600 → 999500 → 999600); o `_down` da 994000 aceita o `_obrig_colunas_efetivas` da 999600", async () => {
+    await withTx(async (c) => {
+      await garante(c);
+      const defUni = (await um<{ d: string }>(c, "SELECT pg_get_functiondef(to_regprocedure($1)) AS d", [SIGS.uni])).d;
+      await sem999500(c); // desfaz a 999600 e a 999500: as funções voltam ao texto de antes
+      await dropObrigSePreciso(c, OBRIG_FILA.filter((e) => e.id === "998600")); // e a 998600 (MATERIALIZED): a ida da 994000 só roda sobre o texto original
+      expect(await md5(c, SIGS.uni)).toBe(ANTES.uni);
+      await c.query(defUni); // põe o `_obrig_unidades` da 999600 sobre o resto no texto de antes (o estado de quem soltou o freio pela metade)
+      expect(await md5(c, SIGS.uni)).toBe(DEPOIS.uni);
+      await aplicarArquivo(c, MIG994); // a guarda de entrada da 994000 aceita esse 2º texto (sem isso: obrig994_fn ... texto inesperado) e o refaz
+      expect(await md5(c, SIGS.uni)).toBe(ANTES.uni);
+    });
+    await withTx(async (c) => {
+      await garante(c);
+      expect(await md5(c, SIGS.ce)).toBe(DEPOIS.ce);
+      await aplicarArquivo(c, DOWN994); // o freio geral com a 999500 e a 999600 vivas: a guarda do `_down` aceita os dois textos da `_obrig_colunas_efetivas`
+      expect(await md5(c, SIGS.ce)).not.toBe(DEPOIS.ce);
+    });
+  });
+});

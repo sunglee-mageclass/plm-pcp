@@ -236,10 +236,10 @@ describe.skipIf(!RODA)("Campos obrigatorios (Auditoria 998800): a funcao, na cop
     });
   });
 
-  it("quem NAO ve custo, dados de verdade: as 2 chaves aparecem inteiras (com as 39 chaves do catalogo); dinheiro no mesmo registro some; o booleano aparece antes e depois", async () => {
+  it("quem NAO ve custo, dados de verdade: as 2 chaves aparecem inteiras (com as 43 chaves do catalogo); dinheiro no mesmo registro some; o booleano aparece antes e depois", async () => {
     await antes(async (c) => {
       const chaves = OBRIG_CAMPOS.map((x) => x.key);
-      expect(chaves).toHaveLength(39);
+      expect(chaves).toHaveLength(43);
       const mapa = { proprio: Object.fromEntries(chaves.map((k) => [k, "em_ajuste"])), comprado: Object.fromEntries(chaves.slice(0, 5).map((k) => [k, "aprovado"])) };
       const outro = { proprio: { ncm_preenchido: "aprovado" }, comprado: {} };
       const lista = { de: ["ncm_preenchido"], para: chaves };
@@ -258,11 +258,11 @@ describe.skipIf(!RODA)("Campos obrigatorios (Auditoria 998800): a funcao, na cop
       const d2 = await mascara(c, "tenant_config_obrig_permitidos", doc("tenant_config_obrig_permitidos"));
       // o booleano aparece igual (nunca foi mascarado): as 3 chaves aparecem a quem nao ve custo
       expect(d1.obrig_exige_envio).toEqual({ de: true, para: false });
-      // a lista inteira (39 nomes, antes e depois) aparece
+      // a lista inteira (43 nomes, antes e depois) aparece
       expect(d2.campos).toEqual(lista);
-      // o mapa aparece inteiro, de e para, com as colunas escolhidas; as UNICAS entradas escondidas sao as 3 chaves `preco_*` do catalogo (o crivo por NOME de dinheiro vale dentro do JSON liberado: aviso ao coordenador)
+      // o mapa aparece inteiro, de e para, com as colunas escolhidas; as UNICAS entradas escondidas sao as 4 chaves `preco_*` do catalogo (a `preco_custo_calculado`, da 999600, entra: nome de dinheiro) (o crivo por NOME de dinheiro vale dentro do JSON liberado: aviso ao coordenador)
       const PRECO = chaves.filter((k) => /preco/.test(k));
-      expect(PRECO.sort()).toEqual(["preco_anterior_preenchido", "preco_atacado_preenchido", "preco_venda_preenchido"]);
+      expect(PRECO.sort()).toEqual(["preco_anterior_preenchido", "preco_atacado_preenchido", "preco_custo_calculado", "preco_venda_preenchido"]);
       const esperadoPara = { proprio: Object.fromEntries(chaves.map((k) => [k, PRECO.includes(k) ? OC : "em_ajuste"])), comprado: Object.fromEntries(chaves.slice(0, 5).map((k) => [k, PRECO.includes(k) ? OC : "aprovado"])) };
       expect(d1.obrig_colunas).toEqual({ de: outro, para: esperadoPara });
       // dinheiro / numero e JSON desconhecidos no MESMO registro seguem escondidos; o texto simples segue

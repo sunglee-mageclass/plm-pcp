@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // Campos obrigatórios em 2 níveis — Config da Loja (Deploy E, Task 8): render dos 2 cards e do gate de fonte da página.
-//  • NÍVEL 1 (`CamposObrigatoriosSuperAdminCard`): só o super admin; os 39 campos por grupo; nada grava antes do "Salvar lista" (RPC `obrig_definir_permitidos`); carregando/erro nunca viram "lista vazia";
+//  • NÍVEL 1 (`CamposObrigatoriosSuperAdminCard`): só o super admin; os 43 campos por grupo; nada grava antes do "Salvar lista" (RPC `obrig_definir_permitidos`); carregando/erro nunca viram "lista vazia";
 //  • NÍVEL 2 (`CamposObrigatoriosCard`): só os campos liberados; lista vazia; "não se aplica" no comprado; aviso âmbar de coluna que sumiu e de Reprovado gravado por fora; o seletor nunca oferece "Reprovado"; o interruptor.
 // O Radix Select abre num portal: as opções são conferidas pela função pura (`opcoesColunaObrig`, no outro arquivo) e, aqui, pelo que o seletor mostra aberto.
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -61,7 +61,7 @@ describe("CamposObrigatoriosSuperAdminCard (nível 1)", () => {
     expect(el.innerHTML).toBe("");
   });
 
-  it("título, ajuda, os 39 campos por grupo, as marcadas e o botão Salvar lista (fechado até mexer)", () => {
+  it("título, ajuda, os 43 campos por grupo, as marcadas e o botão Salvar lista (fechado até mexer)", () => {
     montar(nivel1());
     expect(texto()).toContain("Campos obrigatórios da loja");
     expect(texto()).not.toContain("liberados");
@@ -72,7 +72,7 @@ describe("CamposObrigatoriosSuperAdminCard (nível 1)", () => {
     const caixas = Array.from(el.querySelectorAll("button[role=checkbox]"));
     expect(caixas).toHaveLength(OBRIG_CAMPOS.length);
     expect(caixas.filter((c) => c.getAttribute("aria-checked") === "true")).toHaveLength(1);
-    expect(texto()).toContain("1 de 39 marcados");
+    expect(texto()).toContain("1 de 43 marcados");
     expect(botao("Salvar lista")!.disabled).toBe(true);
     expect(el.querySelector('[data-colab-path="cfg:obrig_permitidos"]')).not.toBeNull();
   });
@@ -83,7 +83,7 @@ describe("CamposObrigatoriosSuperAdminCard (nível 1)", () => {
     clicar(el.querySelector("#obrig-perm-peso_preenchido")!);
     expect(rpc).not.toHaveBeenCalled();
     expect(texto()).toContain("alterações não salvas");
-    expect(texto()).toContain("2 de 39 marcados");
+    expect(texto()).toContain("2 de 43 marcados");
     expect(botao("Salvar lista")!.disabled).toBe(false);
     expect(onDirtyChange).toHaveBeenLastCalledWith(true);
   });
@@ -146,9 +146,9 @@ describe("CamposObrigatoriosSuperAdminCard (nível 1)", () => {
   it("trocar de loja com marcações não salvas NÃO leva o rascunho para a outra loja", () => {
     montar(nivel1());
     clicar(el.querySelector("#obrig-perm-peso_preenchido")!);
-    expect(texto()).toContain("2 de 39 marcados");
+    expect(texto()).toContain("2 de 43 marcados");
     act(() => { raiz!.render(h(QueryClientProvider, { client: new QueryClient() }, nivel1({ tenantId: "loja-2", permitidos: ["ncm_preenchido"] })(new QueryClient()))); });
-    expect(texto()).toContain("1 de 39 marcados");
+    expect(texto()).toContain("1 de 43 marcados");
     expect(texto()).not.toContain("alterações não salvas");
   });
 });

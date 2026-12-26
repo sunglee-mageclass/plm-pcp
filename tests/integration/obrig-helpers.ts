@@ -150,13 +150,28 @@ export const OBRIG_FILA: readonly ObrigEntrada[] = [
       "SELECT coalesce(position('''inicio''' in pg_get_functiondef(to_regprocedure('public._obrig_cfg(uuid)'))) > 0, false) AS v",
     down: "supabase/rollback/20261231999500_obrig_inicio_kanban_down.sql",
   },
+  {
+    // Task 14b: as 4 condicoes da Integracao (REF / SKU, Preco de custo, Cor base, Cor apelido) entram no catalogo (39 -> 43): REDEFINE 4 funcoes (`_obrig_catalogo`, `_obrig_unidades`, `_obrig_colunas_efetivas` e `_avaliar_condicoes_kanban_core`) e cria 3
+    // funcoes leves (`_obrig_cond_ref_sku`, `_obrig_cond_preco_custo`, `_obrig_cond_cor`). Fica POR CIMA da 999500 (a 999500 redefine `_obrig_colunas_efetivas` e esta a refaz): sai PRIMEIRO na volta (LIFO). A sentinela e a funcao da REF.
+    // So tem `down` (devolve os 4 textos de antes e APAGA as 3 novas: md5 no cabecalho da migration; nao ha `_down_drop` porque as funcoes nao guardam dado).
+    id: "999600",
+    sentinela: "public._obrig_cond_ref_sku(uuid)",
+    down: "supabase/rollback/20261231999600_obrig_campos_integracao_down.sql",
+  },
 ];
 
-/** A última da fila (a 999500) redefine funções de entradas de baixo (998600, 993000): qualquer volta de uma entrada da fila a desfaz ANTES, mesmo que a lista do teste não a cite. */
-const TOPO_DA_FILA = "999500";
+/**
+ * As ULTIMAS da fila (a 999500 e a 999600) redefinem funcoes de entradas de baixo (998600, 993000, 994000): qualquer volta de uma entrada ABAIXO delas as desfaz ANTES (LIFO), mesmo que a lista do teste nao as cite.
+ * A 999600 fica acima da 999500 (refaz `_obrig_colunas_efetivas`): pedir so a 999500 desfaz tambem a 999600; pedir so a 999600 NAO toca na 999500.
+ */
+const TOPOS_DA_FILA = ["999500", "999600"];
+const posNaFila = (id: string): number => OBRIG_FILA.findIndex((x) => x.id === id);
 
-/** Desfaz NESTA txn a 999500 (ponto de partida do kanban), se viva: as suítes que montam o estado ANTES/DEPOIS de uma função que ela redefine (`_obrig_cfg`, `_obrig_ativo`, `_obrig_colunas_efetivas`, `salvar_config_loja`) partem do texto de antes dela. */
-export const sem999500 = (c: Client): Promise<void> => dropObrigSePreciso(c, OBRIG_FILA.filter((e) => e.id === TOPO_DA_FILA));
+/** Desfaz NESTA txn a 999500 (ponto de partida do kanban) e, antes dela, a 999600, se vivas: as suítes que montam o estado ANTES/DEPOIS de uma função que a 999500 redefine (`_obrig_cfg`, `_obrig_ativo`, `_obrig_colunas_efetivas`, `salvar_config_loja`) partem do texto de antes dela. */
+export const sem999500 = (c: Client): Promise<void> => dropObrigSePreciso(c, OBRIG_FILA.filter((e) => e.id === "999500"));
+
+/** Desfaz NESTA txn SO a 999600 (as 4 condicoes da Integracao), se viva: as suítes que montam o estado ANTES/DEPOIS de `_obrig_catalogo`, `_obrig_unidades`, `_obrig_colunas_efetivas` ou `_avaliar_condicoes_kanban_core` partem do texto de antes dela. */
+export const sem999600 = (c: Client): Promise<void> => dropObrigSePreciso(c, OBRIG_FILA.filter((e) => e.id === "999600"));
 
 /** `SET LOCAL` das migrations vale para a txn INTEIRA do teste: devolve ao normal da suíte. */
 async function zeraTravas(c: Client): Promise<void> {
@@ -172,8 +187,11 @@ const viva = obrigViva;
 
 /** Desfaz NESTA txn, em LIFO, os `_down_drop` das migrations da fila que estão vivas (a 993000 fica: o teste dela decide). No-op se nenhuma está. */
 export async function dropObrigSePreciso(c: Client, fila: readonly ObrigEntrada[] = OBRIG_FILA): Promise<void> {
-  const topo = OBRIG_FILA.find((x) => x.id === TOPO_DA_FILA);
-  const lista = topo && fila.length > 0 && !fila.some((x) => x.id === TOPO_DA_FILA) ? [...fila, topo] : fila;
+  // acrescenta, em ordem da fila, as ULTIMAS que ficam ACIMA da menor entrada pedida e a lista nao cita (so as da fila: entrada fora dela mantem a ordem recebida)
+  const pos = fila.map((x) => posNaFila(x.id));
+  const menor = pos.length > 0 && pos.every((p) => p >= 0) ? Math.min(...pos) : -1;
+  const extras = menor < 0 ? [] : OBRIG_FILA.filter((x, i) => TOPOS_DA_FILA.includes(x.id) && i > menor && !fila.some((f) => f.id === x.id));
+  const lista = extras.length > 0 ? [...fila, ...extras].sort((a, b) => posNaFila(a.id) - posNaFila(b.id)) : fila;
   for (const e of [...lista].reverse()) {
     if (!(await viva(c, e))) continue;
     exigeBancoLocal();

@@ -13,6 +13,7 @@
 import { describe, it, expect } from "vitest";
 import type { Client } from "pg";
 import { hasDb, ehBancoLocal, withTx, comoUsuario, semJwt, um, TENANT_TESTE } from "./db";
+import { sem999600 } from "./obrig-helpers";
 import { aplicarArquivo } from "./mig-txn";
 import { CONDICAO_KEYS, REVENDA_COND_NA } from "@/lib/kanban-condicoes";
 
@@ -39,6 +40,7 @@ const md5Fn = async (c: Client, sig: string): Promise<string | null> =>
   (await um<{ m: string | null }>(c, "SELECT md5(pg_get_functiondef(to_regprocedure($1))) AS m", [sig])).m;
 
 async function garante910(c: Client): Promise<void> {
+  await sem999600(c); // a 999600 (as 4 condições da Integração) redefine `_avaliar_condicoes_kanban_core` por cima da 910000: o texto de antes dela é o que a guarda da ida da 910000 aceita
   if ((await md5Fn(c, SIG_CORE)) !== MD5.coreDepois) {
     await aplicarArquivo(c, MIG);
     await c.query("SET LOCAL lock_timeout = '3s'");

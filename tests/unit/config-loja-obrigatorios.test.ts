@@ -212,13 +212,13 @@ describe("linhasObrig — o que o card do nível 2 mostra por campo", () => {
     expect(linhasObrig({ ...args, revendaCampos: { s4: true } }).some((x) => x.dicaGrade)).toBe(false);
     expect(linhasObrig({ ...args, revendaCampos: { s4: false }, fluxoComprado: null }).some((x) => x.dicaGrade)).toBe(false); // sem comprados na loja
   });
-  it("o aviso do catálogo acompanha o campo; os 39 campos caem em Planejamento ou Desenvolvimento", () => {
+  it("o aviso do catálogo acompanha o campo; os 43 campos caem em Planejamento ou Desenvolvimento", () => {
     const l = linhasObrig({ ...args, permitidos: OBRIG_CAMPOS.map((c) => c.key) });
-    expect(l).toHaveLength(39);
+    expect(l).toHaveLength(43);
     expect(l.find((x) => x.key === "dimensoes_preenchidas")!.aviso).toBe("Conta só com as três medidas.");
     const g = agruparLinhas(l);
     expect(g.map((x) => x.grupo)).toEqual(["Planejamento", "Desenvolvimento"]);
-    expect(g.reduce((s, x) => s + x.linhas.length, 0)).toBe(39);
+    expect(g.reduce((s, x) => s + x.linhas.length, 0)).toBe(43);
   });
 });
 

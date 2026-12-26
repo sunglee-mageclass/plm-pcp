@@ -615,11 +615,14 @@ describe("corvo × obrigatórios — a conferência e a Explosão", () => {
   });
 
   it("todo_obrigatorio_tem_alvo_e_regra (anti-drift): toda chave de OBRIG_CAMPOS tem alvo em ALVO_DA_CONDICAO e regra em PAGINA_DA_CONDICAO", () => {
-    expect(OBRIG_CAMPOS.length).toBe(39);
+    expect(OBRIG_CAMPOS.length).toBe(43);
+    // As 4 da Integração (migration 20261231999600) entram no catálogo sem alvo nem regra de página no corvo: o corvo não trava o que não conhece (`regraDoItem` devolve `undefined`; `alvoDaCondicao` cai em `texto`).
+    // Dar a cada uma o alvo/regra é da Task 15 (tela) — esta lista EXPLÍCITA sai de lá. Qualquer OUTRA chave sem alvo/regra continua reprovando.
+    const DA_INTEGRACAO_SEM_ALVO_AINDA = ["ref_sku_definidos", "preco_custo_calculado", "cor_base_definida", "cor_apelido_definida"];
     const semAlvo = OBRIG_CAMPOS.filter((c) => !Object.prototype.hasOwnProperty.call(ALVO_DA_CONDICAO, c.key)).map((c) => c.key);
     const semRegra = OBRIG_CAMPOS.filter((c) => !Object.prototype.hasOwnProperty.call(PAGINA_DA_CONDICAO, c.key)).map((c) => c.key);
-    expect(semAlvo).toEqual([]);
-    expect(semRegra).toEqual([]);
+    expect(semAlvo.filter((k) => !DA_INTEGRACAO_SEM_ALVO_AINDA.includes(k))).toEqual([]);
+    expect(semRegra.filter((k) => !DA_INTEGRACAO_SEM_ALVO_AINDA.includes(k))).toEqual([]);
   });
 });
 

@@ -68,9 +68,9 @@ BEGIN
      <> (SELECT count(*) FROM unnest(ARRAY['public._obrig_unidades()', 'public._obrig_na_comprado()', 'public._obrig_cfg(uuid)', 'public._obrig_ativo(uuid)', 'public._obrig_colunas_efetivas(uuid,boolean,text[])', 'public._obrig_exigidos(uuid,boolean,text)', 'public._obrig_veredito(text[],jsonb,text[],boolean)', 'public._obrig_limite_puro(text[],jsonb,jsonb,text)', 'public._obrig_destino_ok(text[],text,text)', 'public._obrig_capar_derivacao(jsonb,text[],jsonb,jsonb)']) AS s(s) WHERE to_regprocedure(s.s) IS NOT NULL) THEN
     RAISE EXCEPTION 'obrig994_fn: ja existe funcao com o nome de uma das 10 e com OUTRA assinatura - confira antes de aplicar' USING ERRCODE = 'P0001';
   END IF;
-  -- as que ja existem tem de estar no texto DEPOIS (esta migration) ou no NEUTRO (o _down); outro texto = outra mudanca por cima. _obrig_cfg tem o texto da 999500 como 2o aceito: o freio geral (o _down daqui) nao a toca, e soltar o freio (994000, 998600, 999500) parte dele
+  -- as que ja existem tem de estar no texto DEPOIS (esta migration) ou no NEUTRO (o _down); outro texto = outra mudanca por cima. _obrig_cfg tem o texto da 999500 e _obrig_unidades o da 999600 como 2o aceito: o freio geral (o _down daqui) nao a toca, e soltar o freio (994000, 998600, 999500) parte dele
   FOR r IN SELECT x.sig, x.depois, x.neutro FROM (VALUES
-      ('public._obrig_unidades()', '823fddb198294f5bbbc21665b22b400a', NULL::text),
+      ('public._obrig_unidades()', '823fddb198294f5bbbc21665b22b400a', '7177f0b4d5ac582d2095535f6730c778'),
       ('public._obrig_na_comprado()', 'f8d085ac9ba72105313e4b93fb5e6e65', NULL::text),
       ('public._obrig_cfg(uuid)', 'df5ae05718ffca52be1d7ab08ddea6fc', '2aaea989fa7f3dcfd18a8c2ef64ef9f5'),
       ('public._obrig_ativo(uuid)', '19efe57fbce83f6544594026159d8f62', '12afee7f227ea0580d529229b48c3385'),

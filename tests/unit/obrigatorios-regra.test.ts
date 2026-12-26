@@ -25,9 +25,10 @@ function cfgDoCaso(c: { permitidos: string[]; colunas: Record<string, string>; c
 }
 
 describe("obrigatórios — catálogo", () => {
-  it("39 campos, sem repetição, com rótulo; o mapa de rótulos cobre todos", () => {
-    expect(OBRIG_CAMPOS.length).toBe(39);
-    expect(new Set(OBRIG_CAMPOS.map((c) => c.key)).size).toBe(39);
+  it("43 campos (39 + as 4 da Integração, no fim), sem repetição, com rótulo; o mapa de rótulos cobre todos", () => {
+    expect(OBRIG_CAMPOS.length).toBe(43);
+    expect(new Set(OBRIG_CAMPOS.map((c) => c.key)).size).toBe(43);
+    expect(OBRIG_CAMPOS.slice(39).map((c) => c.key)).toEqual(["ref_sku_definidos", "preco_custo_calculado", "cor_base_definida", "cor_apelido_definida"]);
     for (const c of OBRIG_CAMPOS) expect(OBRIG_ROTULO.get(c.key), c.key).toBe(c.rotulo);
     expect(OBRIG_ROTULO.get("ncm_preenchido")).toBe("NCM");
     expect(OBRIG_ROTULO.get("categoria_definida")).toBe("Categoria");

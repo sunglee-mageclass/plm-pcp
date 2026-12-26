@@ -111,16 +111,28 @@ describe.skipIf(!RODA)("obrig-anti-drift — o catálogo do cliente é o do banc
     });
   });
 
-  it("condicoes: toda chave do catálogo é uma condição do kanban de módulo planejamento ou desenvolvimento; toda condição citada em _obrig_unidades() existe no kanban", async () => {
+  // As 4 da Integração (migration 20261231999600) são condições SÓ da lista de obrigatórios: NÃO são requisito de coluna do kanban (não entram no seletor de requisitos nem em `CONDICOES`).
+  // A lista é EXPLÍCITA (uma 5ª chave fora do kanban precisa ser posta aqui de propósito); o teste confere também que nenhuma delas vazou para o catálogo do kanban.
+  const ISENTAS_DO_KANBAN = ["ref_sku_definidos", "preco_custo_calculado", "cor_base_definida", "cor_apelido_definida"];
+
+  it("condicoes: toda chave do catálogo é uma condição do kanban de módulo planejamento ou desenvolvimento (salvo as 4 isentas da Integração); toda condição citada em _obrig_unidades() existe no kanban (idem)", async () => {
     await withTx(async (c) => {
       for (const { key } of OBRIG_CAMPOS) {
         const cond = CONDICAO_BY_KEY.get(key);
+        if (ISENTAS_DO_KANBAN.includes(key)) {
+          expect(cond, `a chave ${key} (da Integração) NÃO está em CONDICOES`).toBeUndefined();
+          continue;
+        }
         expect(cond, `a chave ${key} do catálogo está em CONDICOES`).toBeDefined();
         expect(["planejamento", "desenvolvimento"], `o módulo de ${key}`).toContain(cond?.modulo);
       }
+      expect(OBRIG_CAMPOS.filter((x) => ISENTAS_DO_KANBAN.includes(x.key)).map((x) => x.key), "as 4 isentas estão no catálogo, no fim").toEqual(ISENTAS_DO_KANBAN);
       const unidades = (await um<{ u: Record<string, string[]> }>(c, "SELECT public._obrig_unidades() AS u")).u;
       const citadas = new Set(Object.values(unidades).flat());
-      for (const k of citadas) expect(CONDICAO_BY_KEY.has(k), `a condição ${k} citada em _obrig_unidades() existe em CONDICOES`).toBe(true);
+      for (const k of citadas) {
+        if (ISENTAS_DO_KANBAN.includes(k)) continue;
+        expect(CONDICAO_BY_KEY.has(k), `a condição ${k} citada em _obrig_unidades() existe em CONDICOES`).toBe(true);
+      }
     });
   });
 });

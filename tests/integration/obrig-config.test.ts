@@ -45,6 +45,8 @@ const CATALOGO = [
   "modelista_definido", "molde_preenchido", "piloteiro_definido", "data_desenho_tecnico", "data_aprovacao",
   "grade_preenchida", "grade_todas_variantes", "tecido_com_variante", "aviamento_definido", "insumo_definido",
   "anexo_croqui", "desenho_tecnico_anexado", "anexo_modelo", "fotos_referencia_anexadas", "ficha_medida_anexada",
+  // as 4 da Integração (999600), sempre no FIM
+  "ref_sku_definidos", "preco_custo_calculado", "cor_base_definida", "cor_apelido_definida",
 ];
 
 const ler = (rel: string): string => readFileSync(ROOT + rel, "utf8");
@@ -133,11 +135,11 @@ const BASE_N2 = ["obrig_colunas", "obrig_exige_envio"];
 
 // ───────────────────────── 1) catálogo ─────────────────────────
 describe.skipIf(!RODA)("obrig-config — _obrig_catalogo()", () => {
-  it("catalogo_39_chaves: 39 chaves, sem repetição, na ordem do plano, e cada uma existe no mapa de _avaliar_condicoes_kanban_core", async () => {
+  it("catalogo_43_chaves: 43 chaves (39 + as 4 da Integração, no fim), sem repetição, na ordem do plano, e cada uma existe no mapa de _avaliar_condicoes_kanban_core", async () => {
     await withTx(async (c) => {
       const cat = (await um<{ a: string[] }>(c, "SELECT public._obrig_catalogo() AS a")).a;
-      expect(cat).toHaveLength(39);
-      expect(new Set(cat).size).toBe(39);
+      expect(cat).toHaveLength(43);
+      expect(new Set(cat).size).toBe(43);
       expect(cat).toEqual(CATALOGO);
       // o mapa do avaliador: pelo texto da função (todas as chaves entram como literal) E pela chamada de verdade (uma linha de cada loja que tenha card)
       const src = (await um<{ s: string }>(c, "SELECT pg_get_functiondef('public._avaliar_condicoes_kanban_core(uuid,uuid[])'::regprocedure) AS s")).s;
@@ -146,7 +148,10 @@ describe.skipIf(!RODA)("obrig-config — _obrig_catalogo()", () => {
       if (m) {
         const mapa = (await um<{ j: Record<string, Record<string, unknown>> }>(c, "SELECT public._avaliar_condicoes_kanban_core($1::uuid, ARRAY[$2::uuid]) AS j", [m.tenant_id, m.id])).j;
         const chaves = Object.keys(mapa[m.id] ?? {});
-        for (const k of cat) expect(chaves, k).toContain(k);
+        // as 4 da Integração (999600) só entram no mapa da loja que as LIBEROU na lista do super admin (cada uma custa uma leitura por card): aqui, sem lista, ficam de fora
+        const DA_INTEGRACAO = ["ref_sku_definidos", "preco_custo_calculado", "cor_base_definida", "cor_apelido_definida"];
+        for (const k of cat.filter((x) => !DA_INTEGRACAO.includes(x))) expect(chaves, k).toContain(k);
+        for (const k of DA_INTEGRACAO) expect(chaves, `${k} não entra no mapa sem a loja a liberar`).not.toContain(k);
       }
     });
   });

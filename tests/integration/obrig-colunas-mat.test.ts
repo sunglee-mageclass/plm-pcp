@@ -136,14 +136,15 @@ describe.skipIf(!RODA)("obrig-colunas-mat — o texto e o registro", () => {
     });
   });
 
-  it("OBRIG_FILA: a 998600 vem antes da 998700 (Task 6C), da 998800 (Task 8B), da 998900 (Task 9B) e da 999000 (Task 10A), que ficam por cima, tem só `down`, e está viva exatamente no texto de DEPOIS (sem `down` e sem a 998600, o harness a trata como não viva)", async () => {
-    const e = OBRIG_FILA[OBRIG_FILA.length - 6];
+  it("OBRIG_FILA: a 998600 vem antes da 998700 (Task 6C), da 998800 (Task 8B), da 998900 (Task 9B), da 999000 (Task 10A), da 999500 e da 999600, que ficam por cima, tem só `down`, e está viva exatamente no texto de DEPOIS (sem `down` e sem a 998600, o harness a trata como não viva)", async () => {
+    const e = OBRIG_FILA[OBRIG_FILA.length - 7];
     expect(e.id).toBe("998600");
-    expect(OBRIG_FILA[OBRIG_FILA.length - 5].id).toBe("998700");
-    expect(OBRIG_FILA[OBRIG_FILA.length - 4].id).toBe("998800");
-    expect(OBRIG_FILA[OBRIG_FILA.length - 3].id).toBe("998900"); // Task 9B
-    expect(OBRIG_FILA[OBRIG_FILA.length - 2].id).toBe("999000"); // Task 10A
-    expect(OBRIG_FILA[OBRIG_FILA.length - 1].id).toBe("999500"); // Task 12
+    expect(OBRIG_FILA[OBRIG_FILA.length - 6].id).toBe("998700");
+    expect(OBRIG_FILA[OBRIG_FILA.length - 5].id).toBe("998800");
+    expect(OBRIG_FILA[OBRIG_FILA.length - 4].id).toBe("998900"); // Task 9B
+    expect(OBRIG_FILA[OBRIG_FILA.length - 3].id).toBe("999000"); // Task 10A
+    expect(OBRIG_FILA[OBRIG_FILA.length - 2].id).toBe("999500"); // Task 12
+    expect(OBRIG_FILA[OBRIG_FILA.length - 1].id).toBe("999600"); // Task 14b
     expect(e.down).toBe(DOWN);
     expect(e.drop).toBeUndefined();
     await withTx(async (c) => {

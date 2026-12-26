@@ -178,16 +178,18 @@ describe.skipIf(!RODA)("obrig-inicio-kanban — registro, ida/volta e guardas (c
     });
   });
 
-  it("OBRIG_FILA: a 999500 é a ÚLTIMA, só tem `down`, está viva no DEPOIS; qualquer lista de ids própria também a desfaz primeiro (sem ela a 998600_down recusaria)", async () => {
+  it("OBRIG_FILA: a 999500 é a PENÚLTIMA (a 999600 fica por cima), só tem `down`, está viva no DEPOIS; qualquer lista de ids própria também a desfaz primeiro (sem ela a 998600_down recusaria)", async () => {
     const ids = OBRIG_FILA.map((e) => e.id);
-    expect(ids[ids.length - 1]).toBe("999500");
-    const e = OBRIG_FILA[ids.length - 1];
+    expect(ids[ids.length - 1]).toBe("999600");
+    expect(ids[ids.length - 2]).toBe("999500");
+    const e = OBRIG_FILA[ids.length - 2];
     expect(e.down).toBe(DOWN);
     expect(e.drop).toBeUndefined();
     await withTx(async (c) => {
       await montaDepois(c);
       expect(await obrigViva(c, e)).toBe(true);
-      await dropObrigSePreciso(c, OBRIG_FILA.filter((x) => x.id === "998600")); // lista própria SEM a 999500
+      await dropObrigSePreciso(c, OBRIG_FILA.filter((x) => x.id === "998600")); // lista própria SEM a 999500 e SEM a 999600
+      expect(await obrigViva(c, OBRIG_FILA[ids.length - 1]), "a 999600 saiu junto (e antes da 999500)").toBe(false);
       expect(await obrigViva(c, e), "a 999500 saiu junto").toBe(false);
       expect((await md5s(c)).ce, "e a 998600 saiu depois dela").toBe("aede07c7c6b55f91781241a76dbd19c4");
     });

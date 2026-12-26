@@ -325,12 +325,12 @@ describe("2º crivo: número e JSON só passam se a chave está na lista permiti
     expect(numeroOuJsonPermitido("tenant_config", "kanban_transicoes")).toBe(true); // o que já passava segue passando
   });
 
-  it("Campos obrigatórios (998800): as chaves de dentro de `tenant_config.obrig_colunas` na fixture de deriva são `proprio`, `comprado`, `inicio` (999500) e as chaves EXATAS do catálogo; só as 3 com palavra de dinheiro no nome (preco_*) a máscara esconde", () => {
+  it("Campos obrigatórios (998800): as chaves de dentro de `tenant_config.obrig_colunas` na fixture de deriva são `proprio`, `comprado`, `inicio` (999500) e as chaves EXATAS do catálogo; só as 4 com palavra de dinheiro no nome (preco_*) a máscara esconde", () => {
     const interna = JSON_CHAVES_INTERNAS["tenant_config.obrig_colunas"];
     expect(interna, "coluna classificada na fixture").toBeDefined();
     expect([...interna].sort()).toEqual(["comprado", "inicio", "proprio", ...OBRIG_CAMPOS.map((c) => c.key)].sort());
     const mascara = new RegExp(`(${PALAVRAS_DINHEIRO.join("|").replace(/ /g, "[ _]")})`, "i");
-    expect(interna.filter((k) => mascara.test(k)).sort()).toEqual(["preco_anterior_preenchido", "preco_atacado_preenchido", "preco_venda_preenchido"]);
+    expect(interna.filter((k) => mascara.test(k)).sort()).toEqual(["preco_anterior_preenchido", "preco_atacado_preenchido", "preco_custo_calculado", "preco_venda_preenchido"]);
     // a coluna é vigiada (está na lista permitida) e não é de chave escolhida pela loja
     expect(NUMJSON_SEGURAS).toContain("tenant_config.obrig_colunas");
     expect(JSON_CHAVEADAS_PELA_LOJA).not.toContain("tenant_config.obrig_colunas");

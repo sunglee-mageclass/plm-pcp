@@ -302,6 +302,20 @@ export const LOSSG_SUCESSORAS: LossgSucessora[] = [
     },
     foraDoGancho: true,
   },
+  // 999600 (Deploy E, campos obrigatórios, Task 14b): as 4 condições da Integração. NÃO redefine nenhuma função do loss nem `salvar_config_loja`; entra aqui só porque a volta (`voltaSucessorasSePreciso`) precisa desfazê-la ANTES da 999500
+  // (o `_down` da 999500 só aceita o texto de `_obrig_colunas_efetivas` de antes da 999600). O ANTES = o DEPOIS da 999500; o DEPOIS = o md5 do cabeçalho ACCEPTED-MD5 do arquivo (o teste "registro" de obrig-campos-integracao.test.ts o confere).
+  {
+    id: "999600",
+    arq: {
+      mig: "supabase/migrations/20261231999600_obrig_campos_integracao.sql",
+      down: "supabase/rollback/20261231999600_obrig_campos_integracao_down.sql",
+    },
+    sentinela: "public._obrig_cond_ref_sku(uuid)",
+    MD5: {
+      "public._obrig_colunas_efetivas(uuid,boolean,text[])": { antes: "58cb369a1e737cc06bd27a8431dbd018", depois: "b7553bb9aabdc9d9fe94463775c54145" },
+    },
+    foraDoGancho: true,
+  },
 ];
 
 /** As sucessoras cuja migration existe no disco, na ordem de aplicação. `existe`/`reg` injetáveis só para testar o próprio harness. */
