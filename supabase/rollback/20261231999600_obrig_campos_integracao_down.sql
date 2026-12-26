@@ -1,4 +1,4 @@
--- DESFAZ a 20261231999600_obrig_campos_integracao (Deploy E, item a, Task 14b): devolve as 5 funcoes ao texto de ANTES (md5 no cabecalho da migration: o catalogo volta a 39 chaves, as unidades e as colunas efetivas
+-- DESFAZ a 20261231999600_obrig_campos_integracao (Deploy E, item a, Task 14b): devolve as 7 funcoes ao texto de ANTES (as 5 de antes + a mascara da Auditoria e o mapa do corvo) (md5 no cabecalho da migration: o catalogo volta a 39 chaves, as unidades e as colunas efetivas
 -- sem as 4, o avaliador do kanban sem as 4 chaves, o veredito D8 sem a regra que tira as 2 condicoes derivadas do Salvar) e apaga as 3 funcoes novas (_obrig_cond_*), que so o avaliador citava e que nao guardam dado. NADA de dado muda: a lista do super admin e as colunas dos cards ficam como estao.
 -- Chave das 4 ja marcada na lista de uma loja: depois da volta ela fica inerte na tabela do nivel 1 (o catalogo de 39 a ignora) e na coluna obrig_colunas (o leitor re-filtra pelo catalogo).
 -- Idempotente (aceita o texto DEPOIS ou o de ANTES e, em _obrig_colunas_efetivas, tambem o NEUTRO do freio geral da 994000, que ela deixa como esta, e o mesmo em _obrig_veredito; funcao nova que ja nao existe e ignorada); outro texto = P0001 obrig9996_down, nada muda. LIFO: roda ANTES do _down da 999500 (que fixa o md5 de _obrig_colunas_efetivas).
@@ -18,7 +18,9 @@ BEGIN
       ('public._obrig_unidades()', '823fddb198294f5bbbc21665b22b400a', '7177f0b4d5ac582d2095535f6730c778'),
       ('public._obrig_colunas_efetivas(uuid,boolean,text[])', '58cb369a1e737cc06bd27a8431dbd018', 'b7553bb9aabdc9d9fe94463775c54145'),
       ('public._avaliar_condicoes_kanban_core(uuid,uuid[])', '02b58368012eb56952b701029363ecfa', 'bd6b4dcc35ccde8e0d3981f97f341f93'),
-      ('public._obrig_veredito(text[],jsonb,text[],boolean)', '8d3aea7ad9693b0d671a9e07fb5b2bb2', '775581463c28d54c8da2eb73afdc14e9')
+      ('public._obrig_veredito(text[],jsonb,text[],boolean)', '8d3aea7ad9693b0d671a9e07fb5b2bb2', '775581463c28d54c8da2eb73afdc14e9'),
+      ('public._auditoria_dados_mascarados(text,jsonb,integer)', '178a44acc89ac8fa82e41a2b1d8ea017', '52a47dcb819d00760aeb7edc207ca3ac'),
+      ('public._corvo_mapa_permissao()', 'a87d9ea9b4394d0d127f048595b61a4e', '93fac50402ef3c96eed958bb95272b10')
     ) AS x(sig, antes, depois) LOOP
     IF to_regprocedure(r.sig) IS NULL THEN
       RAISE EXCEPTION 'obrig9996_down: % nao existe - a 999600 nao foi aplicada sobre o estado esperado', r.sig USING ERRCODE = 'P0001';
@@ -456,6 +458,207 @@ DROP FUNCTION IF EXISTS public._obrig_cond_ref_sku(uuid);
 DROP FUNCTION IF EXISTS public._obrig_cond_preco_custo(uuid);
 DROP FUNCTION IF EXISTS public._obrig_cond_cor(uuid, boolean);
 
+-- public._auditoria_dados_mascarados(text,jsonb,integer) (texto de ANTES = o da 650000, md5 178a44acc89ac8fa82e41a2b1d8ea017)
+CREATE OR REPLACE FUNCTION public._auditoria_dados_mascarados(_tabela text, _dados jsonb, _nivel integer DEFAULT 0)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ IMMUTABLE
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_out jsonb := '{}'::jsonb;
+  v_k text;
+  v_v jsonb;
+  v_x jsonb;
+  v_oc constant jsonb := '{"de":null,"para":null,"oculto":true}'::jsonb;
+  v_t text;
+BEGIN
+  -- Esconde os VALORES sensiveis do de->para (e da ficha do excluido: mesmo formato). A chave fica; o valor vira {"de":null,"para":null,"oculto":true}. Tres crivos:
+  --   1. NOME (_auditoria_campo_sensivel): palavra de dinheiro na chave, em qualquer nivel;
+  --   2. NUMERO e JSON no 1o nivel (a chave do registro): so passam se a chave esta na LISTA PERMITIDA (_auditoria_numjson_ok); numero ou JSON de chave desconhecida = some;
+  --   3. TEXTO (qualquer nivel): o dinheiro escrito dentro do texto sai (_auditoria_sem_valor).
+  -- Objetos e listas aninhados passam pelo mesmo crivo (o par {"de":..,"para":..} nao e chave de negocio). Forma desconhecida = some (fail closed). Pura.
+  -- A LISTA FECHADA das tabelas de dinheiro vale so para a chave do registro (1o nivel): uma coluna JSON que esta na lista permitida (grade_detalhe, parcelas de entrega, NFs, plano de rolos) ja foi aprovada
+  -- por inteiro, e as chaves de DENTRO dela (id de variante, tamanho, enviada, recebida, url) nao sao colunas. Dentro, so a palavra de dinheiro no nome esconde (preco, valor, custo...).
+  IF _dados IS NULL THEN
+    RETURN NULL;
+  END IF;
+  IF _nivel >= 6 THEN
+    RETURN v_oc;
+  END IF;
+  v_t := CASE WHEN _nivel > 0 AND (_tabela IN ('parcelas', 'parcelas_servico', 'modelo_servico_mo', 'producao_terceirizados') OR starts_with(_tabela, 'ocs_')) THEN '_json' ELSE _tabela END;
+  IF jsonb_typeof(_dados) = 'array' THEN
+    SELECT coalesce(jsonb_agg(CASE jsonb_typeof(e.v)
+                                WHEN 'object' THEN public._auditoria_dados_mascarados(_tabela, e.v, _nivel + 1)
+                                WHEN 'array' THEN public._auditoria_dados_mascarados(_tabela, e.v, _nivel + 1)
+                                WHEN 'string' THEN to_jsonb(public._auditoria_sem_valor(e.v #>> '{}'))
+                                ELSE e.v END ORDER BY e.o), '[]'::jsonb)
+      INTO v_out
+      FROM jsonb_array_elements(_dados) WITH ORDINALITY AS e(v, o);
+    RETURN v_out;
+  END IF;
+  IF jsonb_typeof(_dados) <> 'object' THEN
+    RETURN v_oc;
+  END IF;
+  FOR v_k, v_v IN SELECT j.key, j.value FROM jsonb_each(_dados) AS j LOOP
+    IF public._auditoria_campo_sensivel(v_t, v_k) THEN
+      v_out := v_out || jsonb_build_object(v_k, v_oc);
+    ELSIF _nivel = 0
+          AND (jsonb_path_exists(v_v, 'strict $.** ? (@.type() == "number")')
+               OR jsonb_typeof(v_v) = 'array'
+               OR (jsonb_typeof(v_v) = 'object' AND EXISTS (SELECT 1 FROM jsonb_each(v_v) AS e WHERE jsonb_typeof(e.value) IN ('object', 'array'))))
+          AND NOT public._auditoria_numjson_ok(_tabela, v_k) THEN
+      v_out := v_out || jsonb_build_object(v_k, v_oc);
+    ELSIF jsonb_typeof(v_v) = 'object' THEN
+      IF v_v <> '{}'::jsonb AND NOT EXISTS (SELECT 1 FROM jsonb_object_keys(v_v) AS k WHERE k NOT IN ('de', 'para')) THEN
+        v_x := '{}'::jsonb;
+        IF v_v ? 'de' THEN
+          v_x := v_x || jsonb_build_object('de', CASE jsonb_typeof(v_v -> 'de')
+                                                    WHEN 'object' THEN public._auditoria_dados_mascarados(_tabela, v_v -> 'de', _nivel + 1)
+                                                    WHEN 'array' THEN public._auditoria_dados_mascarados(_tabela, v_v -> 'de', _nivel + 1)
+                                                    WHEN 'string' THEN to_jsonb(public._auditoria_sem_valor(v_v ->> 'de'))
+                                                    ELSE v_v -> 'de' END);
+        END IF;
+        IF v_v ? 'para' THEN
+          v_x := v_x || jsonb_build_object('para', CASE jsonb_typeof(v_v -> 'para')
+                                                      WHEN 'object' THEN public._auditoria_dados_mascarados(_tabela, v_v -> 'para', _nivel + 1)
+                                                      WHEN 'array' THEN public._auditoria_dados_mascarados(_tabela, v_v -> 'para', _nivel + 1)
+                                                      WHEN 'string' THEN to_jsonb(public._auditoria_sem_valor(v_v ->> 'para'))
+                                                      ELSE v_v -> 'para' END);
+        END IF;
+        v_out := v_out || jsonb_build_object(v_k, v_x);
+      ELSE
+        v_out := v_out || jsonb_build_object(v_k, public._auditoria_dados_mascarados(_tabela, v_v, _nivel + 1));
+      END IF;
+    ELSIF jsonb_typeof(v_v) = 'array' THEN
+      v_out := v_out || jsonb_build_object(v_k, public._auditoria_dados_mascarados(_tabela, v_v, _nivel + 1));
+    ELSIF jsonb_typeof(v_v) = 'string' THEN
+      v_out := v_out || jsonb_build_object(v_k, to_jsonb(public._auditoria_sem_valor(v_v #>> '{}')));
+    ELSE
+      v_out := v_out || jsonb_build_object(v_k, v_v);
+    END IF;
+  END LOOP;
+  RETURN v_out;
+END
+$function$;
+
+-- public._corvo_mapa_permissao() (texto de ANTES = o da 910000, md5 a87d9ea9b4394d0d127f048595b61a4e)
+CREATE OR REPLACE FUNCTION public._corvo_mapa_permissao()
+ RETURNS TABLE(condicao text, variante text, perna text, pagina text)
+ LANGUAGE sql
+ IMMUTABLE
+ SET search_path TO 'public'
+AS $function$
+  SELECT v.condicao, v.variante, v.perna, v.pagina
+    FROM (VALUES
+      ('categoria_definida', '', 'qualquer', 'criacao_planejamento'),
+      ('categoria_definida', '', 'qualquer', 'criacao_desenvolvimento'),
+      ('subcategoria1_definida', '', 'qualquer', 'criacao_planejamento'),
+      ('subcategoria1_definida', '', 'qualquer', 'criacao_desenvolvimento'),
+      ('subcategoria2_definida', '', 'qualquer', 'criacao_planejamento'),
+      ('subcategoria2_definida', '', 'qualquer', 'criacao_desenvolvimento'),
+      ('estilista_definido', '', 'qualquer', 'criacao_planejamento'),
+      ('estilista_definido', '', 'qualquer', 'criacao_desenvolvimento'),
+      ('linha_definida', '', 'qualquer', 'criacao_planejamento'),
+      ('linha_definida', '', 'qualquer', 'criacao_desenvolvimento'),
+      ('colecao_preenchida', '', 'qualquer', 'criacao_planejamento'),
+      ('colecao_preenchida', '', 'qualquer', 'criacao_desenvolvimento'),
+      ('subcolecao_preenchida', '', 'qualquer', 'criacao_planejamento'),
+      ('subcolecao_preenchida', '', 'qualquer', 'criacao_desenvolvimento'),
+      ('lancamento_semana_preenchido', '', 'qualquer', 'criacao_planejamento'),
+      ('lancamento_semana_preenchido', '', 'qualquer', 'criacao_desenvolvimento'),
+      ('mes_definido', '', 'qualquer', 'criacao_planejamento'),
+      ('mes_definido', '', 'qualquer', 'criacao_desenvolvimento'),
+      ('ano_definido', '', 'qualquer', 'criacao_planejamento'),
+      ('ano_definido', '', 'qualquer', 'criacao_desenvolvimento'),
+      ('keywords_preenchidas', '', 'qualquer', 'criacao_planejamento'),
+      ('keywords_preenchidas', '', 'qualquer', 'criacao_desenvolvimento'),
+      ('fornecedor_definido', '', 'qualquer', 'criacao_planejamento'),
+      ('fornecedor_definido', '', 'qualquer', 'criacao_desenvolvimento'),
+      ('anexo_croqui', '', 'qualquer', 'criacao_planejamento'),
+      ('anexo_croqui', '', 'qualquer', 'criacao_desenvolvimento'),
+      ('desenho_tecnico_anexado', '', 'qualquer', 'criacao_planejamento'),
+      ('desenho_tecnico_anexado', '', 'qualquer', 'criacao_desenvolvimento'),
+      ('anexo_modelo', '', 'qualquer', 'criacao_planejamento'),
+      ('anexo_modelo', '', 'qualquer', 'criacao_desenvolvimento'),
+      ('fotos_referencia_anexadas', '', 'qualquer', 'criacao_planejamento'),
+      ('fotos_referencia_anexadas', '', 'qualquer', 'criacao_desenvolvimento'),
+      ('__sheet_compartilhado', '', 'qualquer', 'criacao_planejamento'),
+      ('__sheet_compartilhado', '', 'qualquer', 'criacao_desenvolvimento'),
+      ('tecido_planejado', '', 'qualquer', 'criacao_desenvolvimento'),
+      ('tecido_com_variante', '', 'qualquer', 'criacao_desenvolvimento'),
+      ('aviamento_definido', '', 'qualquer', 'criacao_desenvolvimento'),
+      ('insumo_definido', '', 'qualquer', 'criacao_desenvolvimento'),
+      ('grade_preenchida', '', 'qualquer', 'criacao_desenvolvimento'),
+      ('grade_todas_variantes', '', 'qualquer', 'criacao_desenvolvimento'),
+      ('cad_preenchido', '', 'qualquer', 'criacao_desenvolvimento'),
+      ('modelista_definido', '', 'qualquer', 'criacao_desenvolvimento'),
+      ('molde_preenchido', '', 'qualquer', 'criacao_desenvolvimento'),
+      ('ref_preenchida', '', 'qualquer', 'criacao_desenvolvimento'),
+      ('piloteiro_definido', '', 'qualquer', 'criacao_desenvolvimento'),
+      ('data_desenho_tecnico', '', 'qualquer', 'criacao_desenvolvimento'),
+      ('data_aprovacao', '', 'qualquer', 'criacao_desenvolvimento'),
+      ('ficha_medida_anexada', '', 'qualquer', 'criacao_desenvolvimento'),
+      ('enviado_cad', '', 'qualquer', 'criacao_desenvolvimento'),
+      ('__sheet_dev', '', 'qualquer', 'criacao_desenvolvimento'),
+      ('ordem_criacao_enviada', '', 'qualquer', 'criacao_planejamento'),
+      ('data_lancamento_preenchida', '', 'qualquer', 'criacao_planejamento'),
+      ('data_lancamento_real_preenchida', '', 'qualquer', 'criacao_planejamento'),
+      ('ncm_preenchido', '', 'qualquer', 'criacao_planejamento'),
+      ('titulo_pagina_preenchido', '', 'qualquer', 'criacao_planejamento'),
+      ('descricao_produto_preenchida', '', 'qualquer', 'criacao_planejamento'),
+      ('peso_preenchido', '', 'qualquer', 'criacao_planejamento'),
+      ('dimensoes_preenchidas', '', 'qualquer', 'criacao_planejamento'),
+      ('skus_gerados', '', 'qualquer', 'criacao_planejamento'),
+      ('__sheet_plan', '', 'qualquer', 'criacao_planejamento'),
+      ('shooting_feito', '', 'qualquer', 'criacao_planejamento'),
+      ('shooting_feito', '', 'qualquer', 'producao_lancamentos'),
+      ('lancado', '', 'qualquer', 'criacao_planejamento'),
+      ('lancado', '', 'qualquer', 'producao_lancamentos'),
+      ('lancado', '', 'ver_qualquer', 'criacao_planejamento'),
+      ('preco_venda_preenchido', '', 'todas', 'criacao_planejamento:preco_venda'),
+      ('preco_venda_preenchido', '', 'todas', 'criacao_planejamento'),
+      ('preco_anterior_preenchido', '', 'todas', 'criacao_planejamento:preco_venda'),
+      ('preco_anterior_preenchido', '', 'todas', 'criacao_planejamento'),
+      ('preco_atacado_preenchido', '', 'todas', 'criacao_planejamento:preco_atacado'),
+      ('preco_atacado_preenchido', '', 'todas', 'criacao_planejamento'),
+      ('custo_fechado', '', 'todas', 'criacao_planejamento:fechar_custo'),
+      ('custo_fechado', '', 'todas', 'criacao_planejamento'),
+      ('preco_varejo_fechado', '', 'todas', 'criacao_planejamento:fechar_preco'),
+      ('preco_varejo_fechado', '', 'todas', 'criacao_planejamento'),
+      ('preco_atacado_fechado', '', 'todas', 'criacao_planejamento:fechar_preco'),
+      ('preco_atacado_fechado', '', 'todas', 'criacao_planejamento'),
+      ('lacrado_fechado', '', 'todas', 'criacao_planejamento:fechar_lacrado'),
+      ('lacrado_fechado', '', 'todas', 'criacao_planejamento'),
+      ('servico_mo_preenchido', '', 'todas', 'criacao_planejamento'),
+      ('servico_mo_preenchido', '', 'ver_qualquer', 'criacao_planejamento:custos'),
+      ('servico_mo_preenchido', '', 'ver_qualquer', 'criacao_desenvolvimento:custos'),
+      ('servico_mo_preenchido', '', 'ver_qualquer', 'producao_terceirizados:precos'),
+      ('servico_mo_preenchido', '', 'ver_qualquer', 'dashboard_custos'),
+      ('servico_mo_preenchido', '', 'ver_qualquer', 'dashboard_comercial'),
+      ('servico_aprovado', '', 'qualquer', 'producao_servico_aprovacao'),
+      ('servico_mo_decidido', '', 'qualquer', 'producao_servico_aprovacao'),
+      ('servico_aprovado', '', 'ver_qualquer', 'criacao_planejamento'),
+      ('servico_aprovado', '', 'ver_qualquer', 'criacao_desenvolvimento'),
+      ('servico_mo_decidido', '', 'ver_qualquer', 'criacao_planejamento'),
+      ('servico_mo_decidido', '', 'ver_qualquer', 'criacao_desenvolvimento'),
+      ('peca_teste_aprovada', '', 'qualquer', 'criacao_planejamento:peca_teste'),
+      ('enviado_para_pcp', '', 'qualquer', 'producao_explosao'),
+      ('separar_enviar_preenchido', '', 'qualquer', 'producao_explosao'),
+      ('servico_finalizado', '', 'qualquer', 'producao_terceirizados'),
+      ('grade_cortada_lancada', '', 'qualquer', 'producao_terceirizados'),
+      ('cq_confirmado', '', 'qualquer', 'producao_cq'),
+      ('cq_pos_confirmado', '', 'qualquer', 'producao_cq'),
+      ('cq_liberado', '', 'qualquer', 'producao_cq'),
+      ('direcionamento_feito', '', 'qualquer', 'producao_direcionamento'),
+      ('grade_preenchida', 'revenda', 'qualquer', 'criacao_planejamento'),
+      ('grade_preenchida', 'revenda', 'qualquer', 'criacao_desenvolvimento'),
+      ('grade_todas_variantes', 'revenda', 'qualquer', 'criacao_planejamento'),
+      ('grade_todas_variantes', 'revenda', 'qualquer', 'criacao_desenvolvimento'),
+      ('colecao_preenchida', 'sem_otb', 'qualquer', 'criacao_planejamento')
+    ) AS v(condicao, variante, perna, pagina)
+$function$;
+
 DO $pos$
 DECLARE
   r record;
@@ -466,7 +669,9 @@ BEGIN
       ('public._obrig_unidades()', '823fddb198294f5bbbc21665b22b400a'),
       ('public._obrig_colunas_efetivas(uuid,boolean,text[])', '58cb369a1e737cc06bd27a8431dbd018'),
       ('public._avaliar_condicoes_kanban_core(uuid,uuid[])', '02b58368012eb56952b701029363ecfa'),
-      ('public._obrig_veredito(text[],jsonb,text[],boolean)', '8d3aea7ad9693b0d671a9e07fb5b2bb2')
+      ('public._obrig_veredito(text[],jsonb,text[],boolean)', '8d3aea7ad9693b0d671a9e07fb5b2bb2'),
+      ('public._auditoria_dados_mascarados(text,jsonb,integer)', '178a44acc89ac8fa82e41a2b1d8ea017'),
+      ('public._corvo_mapa_permissao()', 'a87d9ea9b4394d0d127f048595b61a4e')
     ) AS x(sig, antes) LOOP
     v := md5(pg_get_functiondef(to_regprocedure(r.sig)));
     IF v IS DISTINCT FROM r.antes AND NOT ((r.sig = 'public._obrig_colunas_efetivas(uuid,boolean,text[])' AND v = 'ad46371ef69e69903aad4763288274fa')
