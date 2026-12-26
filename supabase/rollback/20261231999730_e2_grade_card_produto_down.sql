@@ -1,7 +1,7 @@
 -- Inverso (FREIO) de supabase/migrations/20261231999730_e2_grade_card_produto.sql - GERADO por gerar-e2.mjs (alvo 730; os textos de ANTES, lidos da copia - nunca editar a mao).
 --   1. guarda: md5 das 9 funcoes redefinidas em (depois, antes). LIFO: rode ANTES dos inversos de tarefas posteriores da frente que redefinam estes nucleos e DEPOIS das que os chamam.
---   2. devolve os 9 textos de ANTES (CREATE OR REPLACE; ACL mantida). As 4 funcoes novas FICAM inertes (ninguem as chama): apagar de vez = supabase/rollback/20261231999730_e2_grade_card_produto_down_drop.sql.
--- Sem trava de tabela. Aplicar fora de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>.
+--   2. apaga o(s) gatilho(s) (trg_aac_e2_origem_oc) ANTES de devolver os textos (LIFO) e depois devolve os 9 textos de ANTES (CREATE OR REPLACE; ACL mantida). As 5 funcoes novas FICAM inertes (ninguem as chama): apagar de vez = supabase/rollback/20261231999730_e2_grade_card_produto_down_drop.sql.
+-- Trava SHARE ROW EXCLUSIVE de public.modelos por milissegundos (DROP TRIGGER), lock_timeout 1500ms. Aplicar fora de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>.
 SET client_encoding = 'UTF8';
 BEGIN;
 SET LOCAL lock_timeout = '1500ms';
@@ -38,8 +38,13 @@ BEGIN
       ('public.salvar_modelo_bom(uuid,jsonb,jsonb,jsonb,integer)'),
       ('public.salvar_grade_revenda_inicial(uuid,jsonb,integer)'),
       ('public.salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)')) AS x(sig)), ''), true);
+  IF EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = to_regclass('public.modelos') AND t.tgname = 'trg_aac_e2_origem_oc' AND NOT t.tgisinternal) AND NOT EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = to_regclass('public.modelos') AND t.tgname = 'trg_aac_e2_origem_oc' AND NOT t.tgisinternal AND t.tgfoid = to_regprocedure('public._grade_comprado_origem_trava()') AND t.tgenabled = 'O' AND t.tgtype = 19 AND pg_get_triggerdef(t.oid) ~ 'BEFORE UPDATE OF origem ON .*modelos FOR EACH ROW WHEN') THEN
+    RAISE EXCEPTION 'e2g9973_down: o gatilho trg_aac_e2_origem_oc existe com outra definicao - nao e o desta migration' USING ERRCODE = 'P0001';
+  END IF;
 END
 $guarda$;
+
+DROP TRIGGER IF EXISTS trg_aac_e2_origem_oc ON public.modelos;
 
 CREATE OR REPLACE FUNCTION public._salvar_grade_revenda_core(_modelo_id uuid, _grades jsonb, _rev_base integer DEFAULT NULL::integer)
  RETURNS void
@@ -1518,6 +1523,9 @@ BEGIN
       ('public.salvar_grade_revenda_inicial(uuid,jsonb,integer)'),
       ('public.salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)')) AS x(sig)), '') IS DISTINCT FROM coalesce(current_setting('e2g9973.acl', true), '') THEN
     RAISE EXCEPTION 'e2g9973_down: a ACL das funcoes redefinidas mudou' USING ERRCODE = 'P0001';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = to_regclass('public.modelos') AND t.tgname = 'trg_aac_e2_origem_oc' AND NOT t.tgisinternal) THEN
+    RAISE EXCEPTION 'e2g9973_down: o gatilho trg_aac_e2_origem_oc ainda existe' USING ERRCODE = 'P0001';
   END IF;
 END
 $pos$;

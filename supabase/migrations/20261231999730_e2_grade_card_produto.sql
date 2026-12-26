@@ -1,7 +1,7 @@
 -- E2: GRADE DO PRODUTO ACABADO/IMPORTADO <-> CARD EM MAO DUPLA (Deploy E, parte d) - Tarefa 3: card -> produto (20261231999730).
 -- GERADA por .superpowers/sdd/2026-12-26-grade-pa-pi/mig/gerar-e2.mjs (alvo 730) a partir do texto VIVO (pg_get_functiondef) da copia - NUNCA editar os corpos a mao (mude o gerador e gere de novo).
--- O QUE FAZ: 4 funcoes internas NOVAS (EXECUTE fechado) + 9 funcoes REDEFINIDAS (texto vivo + trocas exatas):
---   novas: _grade_comprado_foto_card, _grade_comprado_estado_card, _grade_comprado_travar_card, _grade_comprado_card_para_produto.
+-- O QUE FAZ: 5 funcoes internas NOVAS (EXECUTE fechado) + 9 funcoes REDEFINIDAS (texto vivo + trocas exatas):
+--   novas: _grade_comprado_foto_card, _grade_comprado_estado_card, _grade_comprado_travar_card, _grade_comprado_card_para_produto, _grade_comprado_origem_trava.
 --   Card -> produto: o Salvar de um card COMPRADO (revenda ou importado) pelo Sheet (grade e BOM), pela Lista, pelo Exportar e pelo CAD grava a mesma grade no produto: so as cores cuja linha MUDOU neste Salvar
 --     (antes x agora) levam a quantidade nova (a soma da linha; linha que sumiu ou zerou = 0; peso, cor e distribuicao intactos), a quantidade total do produto e o recalculo de preco do proprio produto; a
 --     Explosao nao enviada acompanha (no CAD o proprio nucleo regrava as linhas dela). Nada mudou = nada grava. Com pedido encomendado recusa P0001 'grade_pela_oc: <numero>'; com recebimento ou controle de qualidade
@@ -11,8 +11,11 @@
 --     chaves 'Grade v<n> <tamanho>' (visiveis a quem nao ve custo) e a quantidade total; nome de cor so da loja do produto. Os wrappers da Lista, do Exportar, do Sheet BOM e da Lista inicial travam pela ordem unica antes das travas deles.
 --   Troca de origem pelo Salvar do Sheet (salvar_card_planejamento): com produto ligado em estado de pedido ou de recebimento recusa P0001 'origem_com_oc' (regra "sem OC" do dono, antes so da tela); a troca de comprado para interno
 --     na MESMA chamada em que a grade do card muda recusa P0001 'origem_e_grade_juntas' (nada grava; troca sem mudar a grade passa, como a tela faz hoje).
--- TRAVAS / JANELA: so CREATE OR REPLACE FUNCTION (sem trava de tabela). Qualquer horario; banco ANTES do site. Aceita cada funcao redefinida no ANTES ou no DEPOIS (idempotente).
--- VOLTA: supabase/rollback/20261231999730_e2_grade_card_produto_down.sql (FREIO: devolve os 9 textos de ANTES; as novas ficam inertes) e supabase/rollback/20261231999730_e2_grade_card_produto_down_drop.sql (apaga as novas; exige SET app.confirmo_apagar_e2_grade='sim'). LIFO: antes da 999720_down e da 999710_down
+--   Rede no banco (ruling T3-r1c): o gatilho trg_aac_e2_origem_oc (BEFORE UPDATE OF origem em modelos, so quando a origem muda) recusa P0001 'origem_com_oc' para QUALQUER escritor (Editar em massa, UPDATE direto,
+--     Salvar do Sheet) quando o produto ligado ao card tem pedido ou recebimento; sem trava dentro do gatilho.
+-- TRAVAS / JANELA: CREATE OR REPLACE FUNCTION (sem trava de tabela) e 1 CREATE TRIGGER em public.modelos (trava SHARE ROW EXCLUSIVE da tabela por milissegundos: bloqueia gravacao, nao leitura; lock_timeout 1500ms - se
+--   houver gravacao longa em curso a ida desiste com 55P03 e basta repetir). Banco ANTES do site. Aceita cada funcao redefinida no ANTES ou no DEPOIS e o gatilho ja criado (idempotente).
+-- VOLTA: supabase/rollback/20261231999730_e2_grade_card_produto_down.sql (FREIO: devolve os 9 textos de ANTES e apaga o gatilho; as novas ficam inertes) e supabase/rollback/20261231999730_e2_grade_card_produto_down_drop.sql (apaga as novas; exige SET app.confirmo_apagar_e2_grade='sim'). LIFO: antes da 999720_down e da 999710_down
 -- Aplicar fora de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>.
 -- ============================== ACCEPTED-MD5 (guarda; pg_get_functiondef) ==============================
 --   public._salvar_grade_revenda_core(uuid,jsonb,integer)
@@ -46,6 +49,8 @@
 --   public._grade_comprado_estado_card(uuid)   NOVA 04929fd020a551c9c232596734d2f885
 --   public._grade_comprado_travar_card(uuid)   NOVA e091c270bb729a698c24cde9974e579f
 --   public._grade_comprado_card_para_produto(uuid,jsonb,text,boolean)   NOVA 7fa5019d199f99eebf0016539469293e
+--   public._grade_comprado_origem_trava()   NOVA 7748bb5daf59ccb436343ea647b7004a
+--   gatilho trg_aac_e2_origem_oc ON public.modelos -> public._grade_comprado_origem_trava()
 -- =======================================================================================================
 SET client_encoding = 'UTF8';
 BEGIN;
@@ -98,7 +103,8 @@ BEGIN
       ('public._grade_comprado_foto_card(uuid)', 'f7af90656d38a82c34c4bbd13edebf6f'),
       ('public._grade_comprado_estado_card(uuid)', '04929fd020a551c9c232596734d2f885'),
       ('public._grade_comprado_travar_card(uuid)', 'e091c270bb729a698c24cde9974e579f'),
-      ('public._grade_comprado_card_para_produto(uuid,jsonb,text,boolean)', '7fa5019d199f99eebf0016539469293e')) AS t(sig, md5) LOOP
+      ('public._grade_comprado_card_para_produto(uuid,jsonb,text,boolean)', '7fa5019d199f99eebf0016539469293e'),
+      ('public._grade_comprado_origem_trava()', '7748bb5daf59ccb436343ea647b7004a')) AS t(sig, md5) LOOP
     IF to_regprocedure(f.sig) IS NOT NULL THEN
       v := md5(pg_get_functiondef(to_regprocedure(f.sig)));
       IF v IS DISTINCT FROM f.md5 THEN
@@ -106,6 +112,10 @@ BEGIN
       END IF;
     END IF;
   END LOOP;
+  -- gatilho trg_aac_e2_origem_oc: se ja existe, tem de ser o desta migration (a mesma funcao); de outra frente, para
+  IF EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = to_regclass('public.modelos') AND t.tgname = 'trg_aac_e2_origem_oc' AND NOT t.tgisinternal) AND NOT EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = to_regclass('public.modelos') AND t.tgname = 'trg_aac_e2_origem_oc' AND NOT t.tgisinternal AND t.tgfoid = to_regprocedure('public._grade_comprado_origem_trava()') AND t.tgenabled = 'O' AND t.tgtype = 19 AND pg_get_triggerdef(t.oid) ~ 'BEFORE UPDATE OF origem ON .*modelos FOR EACH ROW WHEN') THEN
+    RAISE EXCEPTION 'e2g9973_gat: o gatilho trg_aac_e2_origem_oc ja existe com outra definicao - outra frente mexeu' USING ERRCODE = 'P0001';
+  END IF;
   -- a ACL das funcoes redefinidas (wrappers com EXECUTE para authenticated; nucleos sem) tem de sair igual: foto de antes
   PERFORM set_config('e2g9973.acl', coalesce((SELECT string_agg(x.sig || '=' || coalesce((SELECT p.proacl::text FROM pg_proc p WHERE p.oid = to_regprocedure(x.sig)), ''), E'\n' ORDER BY x.sig)
          FROM (VALUES
@@ -303,6 +313,27 @@ BEGIN
   PERFORM public._audit_acao('editou', CASE WHEN v_fam = 'pa' THEN 'Produto Acabado' ELSE 'Produto Importado' END, v_tab, v_prod, v_tenant,
                              coalesce(nullif(btrim(_motivo), ''), 'Grade espelhada do card'), v_diff);
   RETURN jsonb_build_object('mudou', true);
+END
+$function$;
+
+CREATE OR REPLACE FUNCTION public._grade_comprado_origem_trava()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_estado text;
+BEGIN
+  -- gatilho BEFORE UPDATE OF origem em modelos: card cujo produto ligado tem pedido (OC) ou recebimento nao troca de origem, por nenhum caminho. SEM trava aqui dentro (a linha de modelos ja esta travada
+  -- por quem grava; pegar outra trava agora inverteria a ordem unica). Sem produto ligado ou com o produto livre: passa.
+  IF OLD.origem IS DISTINCT FROM NEW.origem THEN
+    v_estado := public._grade_comprado_estado_card(NEW.id);
+    IF v_estado IS NOT NULL AND v_estado <> 'livre' THEN
+      RAISE EXCEPTION 'origem_com_oc' USING ERRCODE = 'P0001';
+    END IF;
+  END IF;
+  RETURN NEW;
 END
 $function$;
 
@@ -1845,6 +1876,16 @@ REVOKE EXECUTE ON FUNCTION public._grade_comprado_foto_card(uuid) FROM PUBLIC, a
 REVOKE EXECUTE ON FUNCTION public._grade_comprado_estado_card(uuid) FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public._grade_comprado_travar_card(uuid) FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public._grade_comprado_card_para_produto(uuid, jsonb, text, boolean) FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public._grade_comprado_origem_trava() FROM PUBLIC, anon, authenticated;
+
+-- gatilho trg_aac_e2_origem_oc (so cria se ainda nao existe: a ida pode rodar 2x sem pegar a trava da tabela de novo)
+DO $gat$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = to_regclass('public.modelos') AND t.tgname = 'trg_aac_e2_origem_oc' AND NOT t.tgisinternal) THEN
+    CREATE TRIGGER trg_aac_e2_origem_oc BEFORE UPDATE OF origem ON public.modelos FOR EACH ROW WHEN (OLD.origem IS DISTINCT FROM NEW.origem) EXECUTE FUNCTION public._grade_comprado_origem_trava();
+  END IF;
+END
+$gat$;
 
 -- Pos-condicao: md5 de cada funcao, ACL das redefinidas igual a de antes, novas DEFINER com search_path = public e EXECUTE fechado para PUBLIC, anon e authenticated (inv. 9)
 DO $pos$
@@ -1882,7 +1923,8 @@ BEGIN
       ('public._grade_comprado_foto_card(uuid)', 'f7af90656d38a82c34c4bbd13edebf6f'),
       ('public._grade_comprado_estado_card(uuid)', '04929fd020a551c9c232596734d2f885'),
       ('public._grade_comprado_travar_card(uuid)', 'e091c270bb729a698c24cde9974e579f'),
-      ('public._grade_comprado_card_para_produto(uuid,jsonb,text,boolean)', '7fa5019d199f99eebf0016539469293e')) AS t(sig, md5) LOOP
+      ('public._grade_comprado_card_para_produto(uuid,jsonb,text,boolean)', '7fa5019d199f99eebf0016539469293e'),
+      ('public._grade_comprado_origem_trava()', '7748bb5daf59ccb436343ea647b7004a')) AS t(sig, md5) LOOP
     IF md5(pg_get_functiondef(to_regprocedure(f.sig))) IS DISTINCT FROM f.md5 THEN
       RAISE EXCEPTION 'e2g9973_pos: % nao ficou no texto esperado', f.sig USING ERRCODE = 'P0001';
     END IF;
@@ -1895,6 +1937,9 @@ BEGIN
       RAISE EXCEPTION 'e2g9973_pos: % ficou com EXECUTE aberto (inv. 9)', f.sig USING ERRCODE = 'P0001';
     END IF;
   END LOOP;
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = to_regclass('public.modelos') AND t.tgname = 'trg_aac_e2_origem_oc' AND NOT t.tgisinternal AND t.tgfoid = to_regprocedure('public._grade_comprado_origem_trava()') AND t.tgenabled = 'O' AND t.tgtype = 19 AND pg_get_triggerdef(t.oid) ~ 'BEFORE UPDATE OF origem ON .*modelos FOR EACH ROW WHEN') THEN
+    RAISE EXCEPTION 'e2g9973_pos: o gatilho trg_aac_e2_origem_oc nao ficou como esperado (existe, ligado, antes/por linha/update, na funcao certa)' USING ERRCODE = 'P0001';
+  END IF;
 END
 $pos$;
 

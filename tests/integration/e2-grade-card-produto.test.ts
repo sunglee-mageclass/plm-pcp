@@ -36,7 +36,27 @@ const NOVAS: Record<string, string> = {
   "public._grade_comprado_estado_card(uuid)": "04929fd020a551c9c232596734d2f885",
   "public._grade_comprado_travar_card(uuid)": "e091c270bb729a698c24cde9974e579f",
   "public._grade_comprado_card_para_produto(uuid,jsonb,text,boolean)": "7fa5019d199f99eebf0016539469293e",
+  // rodada de correcao 3 (ruling T3-r1c): o gatilho BEFORE UPDATE OF origem em modelos
+  "public._grade_comprado_origem_trava()": "7748bb5daf59ccb436343ea647b7004a",
 };
+const GATILHO = "trg_aac_e2_origem_oc";
+/** o gatilho da troca de origem existe em modelos? */
+const temGatilho = async (c: Client): Promise<boolean> =>
+  (await um<{ n: number }>(c, "SELECT count(*)::int AS n FROM pg_trigger WHERE tgrelid = 'public.modelos'::regclass AND tgname = $1 AND NOT tgisinternal", [GATILHO])).n === 1;
+/** Um comando como o papel `authenticated` (com os claims de JWT ja postos), num SAVEPOINT que e desfeito: a troca de papel e a gravacao nao passam dai. Devolve o erro (se houve) e as linhas do RETURNING. */
+async function comoAuth(c: Client, sql: string, params: unknown[]): Promise<{ erro: { code?: string; message: string } | null; rows: Record<string, unknown>[] }> {
+  await c.query("SAVEPOINT sp_auth");
+  await c.query("SET LOCAL ROLE authenticated");
+  let erro: { code?: string; message: string } | null = null;
+  let rows: Record<string, unknown>[] = [];
+  try {
+    rows = (await c.query(sql, params)).rows;
+  } catch (e: any) {
+    erro = { code: e?.code, message: String(e?.message ?? "") };
+  }
+  await c.query("ROLLBACK TO SAVEPOINT sp_auth");
+  return { erro, rows };
+}
 
 const tab = (f: Fam) => (f === "pa" ? "produtos_acabados" : "produtos_importados");
 const tabVar = (f: Fam) => (f === "pa" ? "produto_acabado_variantes" : "produto_importado_variantes");
@@ -405,6 +425,60 @@ describe.skipIf(!RODA)("e2-grade-card-produto (999730) - card -> produto", () =>
     });
   }
 
+  for (const fam of ["pa", "pi"] as const) {
+    it(`T3-r1c (${fam.toUpperCase()}): o gatilho recusa origem_com_oc em TODO escritor de modelos.origem (Editar em massa e UPDATE direto como authenticated) com pedido ou recebimento; sem pedido passa; UPDATE que nao troca a origem nao e atrapalhado`, async () => {
+      for (const estado of ["encomendado", "recebido"] as const) {
+        await withTx(async (c) => {
+          const p = await monta(c, fam);
+          expect(await temGatilho(c), "gatilho no ar depois da ida").toBe(true);
+          const cur = await origemDe(c, p.card as string);
+          const outra = cur === "revenda" ? "importado" : "revenda";
+          await jwt(c, null);
+          await criaOc(c, p, estado, `OC-E2G-GAT-${estado}`);
+          await comoUsuario(c);
+          const sub0 = (await um<{ s: string | null }>(c, "SELECT subcolecao AS s FROM public.modelos WHERE id = $1", [p.card])).s;
+          for (const para of ["interno", outra]) {
+            // (1) a RPC publica Editar em massa: a recusa vem do gatilho e NADA do patch e gravado (nem a subcolecao do mesmo UPDATE)
+            const e = await tenta(c, () => c.query("SELECT public.editar_cards_em_massa($1::jsonb)", [J([{ ids: [p.card], patch: { origem: para, subcolecao: "NAO GRAVA" } }])]));
+            expect(e?.message, `${estado}: Editar em massa ${cur} -> ${para}`).toContain("origem_com_oc");
+            expect(await origemDe(c, p.card as string), `${estado}: origem apos Editar em massa -> ${para}`).toBe(cur);
+            expect((await um<{ s: string | null }>(c, "SELECT subcolecao AS s FROM public.modelos WHERE id = $1", [p.card])).s, `${estado}: o patch nao gravou nada`).toBe(sub0);
+            // (2) UPDATE direto como `authenticated` (com os claims do usuario): recusado (pelo gatilho; se a RLS barrasse antes, nenhuma linha muda); a origem guardada nao muda
+            const d = await comoAuth(c, "UPDATE public.modelos SET origem = $2 WHERE id = $1 RETURNING origem", [p.card, para]);
+            expect(d.erro?.message ?? "", `${estado}: UPDATE direto authenticated -> ${para}`).toContain("origem_com_oc");
+            expect(await origemDe(c, p.card as string), `${estado}: origem apos UPDATE direto -> ${para}`).toBe(cur);
+            // o mesmo UPDATE direto como dono dos dados (a conexao do teste e `postgres`): o gatilho nao tem desvio
+            const e3 = await tenta(c, () => c.query("UPDATE public.modelos SET origem = $2 WHERE id = $1", [p.card, para]));
+            expect(e3?.message, `${estado}: UPDATE direto como dono -> ${para}`).toContain("origem_com_oc");
+          }
+          // o que NAO troca a origem passa: outra coluna, e a propria origem (SET origem = origem: o gatilho ve "nao mudou")
+          expect(await tenta(c, () => c.query("UPDATE public.modelos SET nome = 'E2G renomeado' WHERE id = $1", [p.card]))).toBeNull();
+          expect(await tenta(c, () => c.query("UPDATE public.modelos SET origem = origem WHERE id = $1", [p.card]))).toBeNull();
+          expect(await tenta(c, () => c.query("UPDATE public.modelos SET origem = $2 WHERE id = $1", [p.card, cur]))).toBeNull();
+          expect(await tenta(c, () => c.query("SELECT public.editar_cards_em_massa($1::jsonb)", [J([{ ids: [p.card], patch: { origem: cur, subcolecao: "GRAVA" } }])]))).toBeNull();
+          expect((await um<{ s: string }>(c, "SELECT subcolecao AS s FROM public.modelos WHERE id = $1", [p.card])).s, "Editar em massa sem trocar a origem grava o resto").toBe("GRAVA");
+        });
+      }
+      // sem pedido nem recebimento (produto livre): a troca passa pelos dois escritores
+      await withTx(async (c) => {
+        const p = await monta(c, fam);
+        await comoUsuario(c);
+        const n = (await um<{ n: number }>(c, "SELECT public.editar_cards_em_massa($1::jsonb) AS n", [J([{ ids: [p.card], patch: { origem: "interno" } }])])).n;
+        expect(n, "Editar em massa com produto livre").toBe(1);
+        expect(await origemDe(c, p.card as string)).toBe("interno");
+        const d = await comoAuth(c, "UPDATE public.modelos SET origem = $2 WHERE id = $1 RETURNING origem", [p.card, "revenda"]);
+        expect(d.erro?.message ?? "", "UPDATE direto authenticated com produto livre: o gatilho nao recusa").not.toContain("origem_com_oc");
+        expect(await tenta(c, () => c.query("UPDATE public.modelos SET origem = 'importado' WHERE id = $1", [p.card])), "como dono").toBeNull();
+      });
+      // card sem produto ligado: o gatilho nao tem o que olhar
+      await withTx(async (c) => {
+        await ida(c);
+        const card = (await um<{ id: string }>(c, "INSERT INTO public.modelos (tenant_id, nome, origem) VALUES ($1, 'E2G sem produto', 'revenda') RETURNING id", [T])).id;
+        expect(await tenta(c, () => c.query("UPDATE public.modelos SET origem = 'interno' WHERE id = $1", [card]))).toBeNull();
+      });
+    });
+  }
+
   it("Exportar: item de card comprado com a grade na proporcao salva e o produto acompanha; item com OC volta como erro do item (grade_pela_oc), sem derrubar o lote", async () => {
     await withTx(async (c) => {
       const p = await monta(c, "pa");
@@ -566,13 +640,14 @@ describe.skipIf(!RODA)("e2-grade-card-produto (999730) - card -> produto", () =>
     expect(depois, "card interno: o mesmo resultado do texto de antes").toEqual(antes);
   });
 
-  it("md5 das 9 funcoes redefinidas e das 4 novas, ACL fechada nas internas; ida e volta (_down, _down_drop com e sem GUC, ida de novo)", async () => {
+  it("md5 das 9 funcoes redefinidas e das 5 novas, ACL fechada nas internas, gatilho (existe na ida, some no _down); ida e volta (_down, _down_drop com e sem GUC, ida de novo)", async () => {
     await withTx(async (c) => {
       await aplicaE2(c, "999720", "ida");
       await desfazSucessorasE2(c, "999720"); // a copia local pode ja ter a 730 no ar: o ciclo parte do ANTES
       for (const [sig, m] of Object.entries(MD5)) expect(await md5Fn(c, sig), sig).toBe(m.antes);
       const r = await idaVoltaE2(c, "999730", {
         depoisIda: async () => {
+          expect(await temGatilho(c), "ida: o gatilho existe").toBe(true);
           for (const [sig, m] of Object.entries(MD5)) expect(await md5Fn(c, sig), sig).toBe(m.depois);
           for (const [sig, m] of Object.entries(NOVAS)) {
             expect(await md5Fn(c, sig), sig).toBe(m);
@@ -581,12 +656,15 @@ describe.skipIf(!RODA)("e2-grade-card-produto (999730) - card -> produto", () =>
           }
         },
         depoisDown: async () => {
+          expect(await temGatilho(c), "_down: o gatilho some (freio)").toBe(false);
           for (const [sig, m] of Object.entries(MD5)) expect(await md5Fn(c, sig), sig).toBe(m.antes);
         },
         depoisDrop: async () => {
+          expect(await temGatilho(c), "_down_drop: sem gatilho").toBe(false);
           for (const sig of Object.keys(NOVAS)) expect(await md5Fn(c, sig), sig).toBeNull();
         },
         depoisIdaDeNovo: async () => {
+          expect(await temGatilho(c), "ida de novo: o gatilho volta").toBe(true);
           for (const [sig, m] of Object.entries(MD5)) expect(await md5Fn(c, sig), sig).toBe(m.depois);
         },
       });

@@ -11,3 +11,4 @@ public._grade_comprado_foto_card(uuid)	nova	depois=f7af90656d38a82c34c4bbd13edeb
 public._grade_comprado_estado_card(uuid)	nova	depois=04929fd020a551c9c232596734d2f885
 public._grade_comprado_travar_card(uuid)	nova	depois=e091c270bb729a698c24cde9974e579f
 public._grade_comprado_card_para_produto(uuid,jsonb,text,boolean)	nova	depois=7fa5019d199f99eebf0016539469293e
+public._grade_comprado_origem_trava()	nova	depois=7748bb5daf59ccb436343ea647b7004a

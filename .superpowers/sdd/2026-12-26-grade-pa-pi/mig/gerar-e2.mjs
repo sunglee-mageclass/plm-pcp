@@ -509,6 +509,10 @@ function aplicaTrocas(texto, trocas, nome) {
 async function main() {
   const A = ALVOS[ALVO];
   if (!A) throw new Error(`alvo desconhecido: ${ALVO} (use 720 ou 730)`);
+  const GAT = A.gatilhos ?? [];
+  // SQL de conferencia de um gatilho (existe na tabela, ligado ao funcao certa, antes/por linha/update, habilitado, com o texto da definicao esperado em partes)
+  const gatOk = (g) => `EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = to_regclass('${g.tabela}') AND t.tgname = '${g.nome}' AND NOT t.tgisinternal AND t.tgfoid = to_regprocedure('${g.fn}') AND t.tgenabled = 'O' AND t.tgtype = ${g.tgtype} AND pg_get_triggerdef(t.oid) ~ '${g.defRe}')`;
+  const gatExiste = (g) => `EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = to_regclass('${g.tabela}') AND t.tgname = '${g.nome}' AND NOT t.tgisinternal)`;
   const MIG = `supabase/migrations/${A.ts}_${A.nome}.sql`;
   const DOWN = `supabase/rollback/${A.ts}_${A.nome}_down.sql`;
   const DROP = `supabase/rollback/${A.ts}_${A.nome}_down_drop.sql`;
@@ -553,6 +557,11 @@ async function main() {
     for (const n of A.novas) novasDepois[n.nome] = await def(n.sig);
     for (const f of A.redef) await c.query(bruto[f.arq]);
     for (const f of A.redef) depois[f.arq] = await def(f.fn);
+    // gatilhos (so alvos com `gatilhos`): cria na txn revertida para provar que o DDL roda; a copia nao muda
+    for (const g of GAT) {
+      await c.query(`DROP TRIGGER IF EXISTS ${g.nome} ON ${g.tabela}`);
+      await c.query(g.ddl);
+    }
   } finally {
     await c.query("ROLLBACK");
   }
@@ -598,13 +607,14 @@ ${A.oQueFaz ?? `--   Produto -> card: salvar o produto (os 2 nucleos e o ramo "c
 --     real provisoria para a Explosao NAO enviada e deixar 1 evento na Auditoria (autor, motivo, antes/depois por cor e tamanho). Produto que nao mudou a grade (ex.: so o nome) nao toca no card.
 --   O nucleo do Importado passa a exigir soma das cores = quantidade total (como o Produto Acabado). Os 4 wrappers, o preco+produto e o importar travam pela ordem unica (card, CAD, card, produto).
 --   Explosao ja enviada ao PCP (P2): o espelho NAO mexe; o Salvar da Explosao conta a diferenca como mudanca de baixa e, confirmando, leva a grade (a planejada e a real provisoria, 2 registros na Auditoria com a chave da casa 'Grade v<n> <tamanho>') antes de refazer a baixa.`}
--- TRAVAS / JANELA: so CREATE OR REPLACE FUNCTION (sem trava de tabela). Qualquer horario; banco ANTES do site. Aceita cada funcao redefinida no ANTES ou no DEPOIS (idempotente).
--- VOLTA: ${DOWN} (FREIO: devolve os ${A.redef.length} textos de ANTES; as novas ficam inertes) e ${DROP} (apaga as novas; exige SET ${A.guc}='sim'). ${A.lifo ?? 'LIFO: antes da 999710_down.'}
+${GAT.length ? `-- TRAVAS / JANELA: CREATE OR REPLACE FUNCTION (sem trava de tabela) e ${GAT.length} CREATE TRIGGER em ${GAT.map((g) => g.tabela).join(", ")} (trava SHARE ROW EXCLUSIVE da tabela por milissegundos: bloqueia gravacao, nao leitura; lock_timeout 1500ms - se
+--   houver gravacao longa em curso a ida desiste com 55P03 e basta repetir). Banco ANTES do site. Aceita cada funcao redefinida no ANTES ou no DEPOIS e o gatilho ja criado (idempotente).` : `-- TRAVAS / JANELA: so CREATE OR REPLACE FUNCTION (sem trava de tabela). Qualquer horario; banco ANTES do site. Aceita cada funcao redefinida no ANTES ou no DEPOIS (idempotente).`}
+-- VOLTA: ${DOWN} (FREIO: devolve os ${A.redef.length} textos de ANTES${GAT.length ? " e apaga o gatilho" : ""}; as novas ficam inertes) e ${DROP} (apaga as novas; exige SET ${A.guc}='sim'). ${A.lifo ?? 'LIFO: antes da 999710_down.'}
 -- Aplicar fora de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>.
 -- ============================== ACCEPTED-MD5 (guarda; pg_get_functiondef) ==============================
 ${A.redef.map((f) => `--   ${f.fn}\n--     ANTES  ${f.antes}\n--     DEPOIS ${M(f.arq)}`).join("\n")}
 ${A.novas.map((n) => `--   ${n.sig}   NOVA ${MN(n)}`).join("\n")}
--- =======================================================================================================
+${GAT.map((g) => `--   gatilho ${g.nome} ON ${g.tabela} -> ${g.fn}`).join("\n")}${GAT.length ? "\n" : ""}-- =======================================================================================================
 SET client_encoding = 'UTF8';
 BEGIN;
 SET LOCAL lock_timeout = '1500ms';
@@ -641,7 +651,11 @@ ${novasVals}) AS t(sig, md5) LOOP
       END IF;
     END IF;
   END LOOP;
-  -- a ACL das funcoes redefinidas (wrappers com EXECUTE para authenticated; nucleos sem) tem de sair igual: foto de antes
+${GAT.map((g) => `  -- gatilho ${g.nome}: se ja existe, tem de ser o desta migration (a mesma funcao); de outra frente, para
+  IF ${gatExiste(g)} AND NOT ${gatOk(g)} THEN
+    RAISE EXCEPTION '${A.tag}_gat: o gatilho ${g.nome} ja existe com outra definicao - outra frente mexeu' USING ERRCODE = 'P0001';
+  END IF;
+`).join("")}  -- a ACL das funcoes redefinidas (wrappers com EXECUTE para authenticated; nucleos sem) tem de sair igual: foto de antes
   PERFORM set_config('${A.tag}.acl', coalesce((${aclSql}), ''), true);
 END
 $guarda$;
@@ -650,7 +664,16 @@ ${A.novas.map((n) => cria(novasDepois[n.nome])).join("\n\n")}
 
 ${A.redef.map((f) => cria(depois[f.arq])).join("\n\n")}
 
-${A.novas.map((n) => `REVOKE EXECUTE ON FUNCTION ${n.sig.replace(/\((.*)\)$/, (_, a) => "(" + a.split(",").join(", ") + ")")} FROM PUBLIC, anon, authenticated;`).join("\n")}
+${A.novas.map((n) => `REVOKE EXECUTE ON FUNCTION ${n.sig.replace(/\((.*)\)$/, (_, a) => "(" + a.split(",").join(", ") + ")")} FROM PUBLIC, anon, authenticated;`).join("\n")}${GAT.map((g) => `
+
+-- gatilho ${g.nome} (so cria se ainda nao existe: a ida pode rodar 2x sem pegar a trava da tabela de novo)
+DO $gat$
+BEGIN
+  IF NOT ${gatExiste(g)} THEN
+    ${g.ddl};
+  END IF;
+END
+$gat$;`).join("")}
 
 -- Pos-condicao: md5 de cada funcao, ACL das redefinidas igual a de antes, novas DEFINER com search_path = public e EXECUTE fechado para PUBLIC, anon e authenticated (inv. 9)
 DO $pos$
@@ -680,7 +703,10 @@ ${novasVals}) AS t(sig, md5) LOOP
       RAISE EXCEPTION '${A.tag}_pos: % ficou com EXECUTE aberto (inv. 9)', f.sig USING ERRCODE = 'P0001';
     END IF;
   END LOOP;
-END
+${GAT.map((g) => `  IF NOT ${gatOk(g)} THEN
+    RAISE EXCEPTION '${A.tag}_pos: o gatilho ${g.nome} nao ficou como esperado (existe, ligado, antes/por linha/update, na funcao certa)' USING ERRCODE = 'P0001';
+  END IF;
+`).join("")}END
 $pos$;
 
 NOTIFY pgrst, 'reload schema';
@@ -690,8 +716,9 @@ COMMIT;
   // ═════════════ inverso (FREIO) ═════════════
   const down = `-- Inverso (FREIO) de ${MIG} - GERADO por gerar-e2.mjs (alvo ${ALVO}; os textos de ANTES, lidos da copia - nunca editar a mao).
 --   1. guarda: md5 das ${A.redef.length} funcoes redefinidas em (depois, antes). LIFO: rode ANTES dos inversos de tarefas posteriores da frente que redefinam estes nucleos e DEPOIS das que os chamam.
---   2. devolve os ${A.redef.length} textos de ANTES (CREATE OR REPLACE; ACL mantida). As ${A.novas.length} funcoes novas FICAM inertes (ninguem as chama): apagar de vez = ${DROP}.
--- Sem trava de tabela. Aplicar fora de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>.
+${GAT.length ? `--   2. apaga o(s) gatilho(s) (${GAT.map((g) => g.nome).join(", ")}) ANTES de devolver os textos (LIFO) e depois devolve os ${A.redef.length} textos de ANTES (CREATE OR REPLACE; ACL mantida). As ${A.novas.length} funcoes novas FICAM inertes (ninguem as chama): apagar de vez = ${DROP}.
+-- Trava SHARE ROW EXCLUSIVE de ${GAT.map((g) => g.tabela).join(", ")} por milissegundos (DROP TRIGGER), lock_timeout 1500ms. Aplicar fora de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>.` : `--   2. devolve os ${A.redef.length} textos de ANTES (CREATE OR REPLACE; ACL mantida). As ${A.novas.length} funcoes novas FICAM inertes (ninguem as chama): apagar de vez = ${DROP}.
+-- Sem trava de tabela. Aplicar fora de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>.`}
 SET client_encoding = 'UTF8';
 BEGIN;
 SET LOCAL lock_timeout = '1500ms';
@@ -710,8 +737,13 @@ ${redefVals}) AS t(sig, antes, depois) LOOP
     END IF;
   END LOOP;
   PERFORM set_config('${A.tag}.acl', coalesce((${aclSql}), ''), true);
-END
-$guarda$;
+${GAT.map((g) => `  IF ${gatExiste(g)} AND NOT ${gatOk(g)} THEN
+    RAISE EXCEPTION '${A.tag}_down: o gatilho ${g.nome} existe com outra definicao - nao e o desta migration' USING ERRCODE = 'P0001';
+  END IF;
+`).join("")}END
+$guarda$;${GAT.map((g) => `
+
+DROP TRIGGER IF EXISTS ${g.nome} ON ${g.tabela};`).join("")}
 
 ${A.redef.map((f) => cria(antes[f.arq])).join("\n\n")}
 
@@ -728,7 +760,10 @@ ${vals(A.redef.map((x) => `'${x.fn}', '${x.antes}'`))}) AS t(sig, md5) LOOP
   IF coalesce((${aclSql}), '') IS DISTINCT FROM coalesce(current_setting('${A.tag}.acl', true), '') THEN
     RAISE EXCEPTION '${A.tag}_down: a ACL das funcoes redefinidas mudou' USING ERRCODE = 'P0001';
   END IF;
-END
+${GAT.map((g) => `  IF ${gatExiste(g)} THEN
+    RAISE EXCEPTION '${A.tag}_down: o gatilho ${g.nome} ainda existe' USING ERRCODE = 'P0001';
+  END IF;
+`).join("")}END
 $pos$;
 
 NOTIFY pgrst, 'reload schema';
@@ -741,7 +776,7 @@ COMMIT;
   const drop = `-- DROP opcional das funcoes novas da ${A.titulo} (${A.ts}): apaga ${A.novas.length} funcoes. Rode SO depois do ${DOWN} (os nucleos de antes nao as chamam) e dos _down_drop das tarefas seguintes da frente.
 -- Exige confirmacao na mesma sessao:
 --   psql -v ON_ERROR_STOP=1 -c "SET ${A.guc}='sim'" -f ${DROP}
--- Recusa enquanto qualquer outra funcao de public citar uma delas. Sem trava de tabela.
+-- Recusa enquanto qualquer outra funcao de public citar uma delas. ${GAT.length ? `Apaga tambem o(s) gatilho(s) (${GAT.map((g) => g.nome).join(", ")}) antes das funcoes (trava curta da tabela, lock_timeout 1500ms).` : "Sem trava de tabela."}
 SET client_encoding = 'UTF8';
 BEGIN;
 SET LOCAL lock_timeout = '1500ms';
@@ -776,7 +811,7 @@ ${novasVals}) AS t(sig, md5) LOOP
 END
 $guarda$;
 
-${dropDdl}
+${GAT.map((g) => `DROP TRIGGER IF EXISTS ${g.nome} ON ${g.tabela};\n`).join("")}${dropDdl}
 
 NOTIFY pgrst, 'reload schema';
 COMMIT;
@@ -791,6 +826,7 @@ COMMIT;
   console.log("  " + DROP);
   for (const f of A.redef) console.log(`  REDEF ${f.fn}: antes=${f.antes} depois=${M(f.arq)}`);
   for (const n of A.novas) console.log(`  NOVA  ${n.sig}: ${MN(n)}`);
+  for (const g of GAT) console.log(`  GATILHO ${g.nome} ON ${g.tabela} -> ${g.fn}`);
 }
 main().catch((e) => {
   console.error(e.message);

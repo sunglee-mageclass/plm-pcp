@@ -194,6 +194,25 @@ BEGIN
 END
 `),
   },
+  {
+    // rodada de correcao 3 (ruling T3-r1c): a regra "sem OC" da troca de origem vira rede no proprio banco, para TODO escritor de modelos.origem (editar em massa, UPDATE direto, Salvar do Sheet)
+    nome: "origem_trava",
+    sig: "public._grade_comprado_origem_trava()",
+    sql: FN("_grade_comprado_origem_trava", "", "trigger", false, `DECLARE
+  v_estado text;
+BEGIN
+  -- gatilho BEFORE UPDATE OF origem em modelos: card cujo produto ligado tem pedido (OC) ou recebimento nao troca de origem, por nenhum caminho. SEM trava aqui dentro (a linha de modelos ja esta travada
+  -- por quem grava; pegar outra trava agora inverteria a ordem unica). Sem produto ligado ou com o produto livre: passa.
+  IF OLD.origem IS DISTINCT FROM NEW.origem THEN
+    v_estado := public._grade_comprado_estado_card(NEW.id);
+    IF v_estado IS NOT NULL AND v_estado <> 'livre' THEN
+      RAISE EXCEPTION 'origem_com_oc' USING ERRCODE = 'P0001';
+    END IF;
+  END IF;
+  RETURN NEW;
+END
+`),
+  },
 ];
 
 // ───────────────────────────── trocas exatas nos textos vivos (cada ancora 1x) ─────────────────────────────
@@ -203,6 +222,10 @@ const ESPELHA = (motivo) =>
 const TRAVA_FOTO =
   `  -- [e2 grade] ordem unica de travas de um card comprado (card, CAD, card, produto) e retrato da grade de ANTES; card interno: nulo e nada muda\n` +
   `  PERFORM public._grade_comprado_travar_card(_modelo_id);\n  v_e2_antes := public._grade_comprado_foto_card(_modelo_id);\n`;
+// falha fechada em variante_numero (ruling T3-s1): so card comprado, ANTES de qualquer gravacao (logo depois das travas e do retrato)
+const EXIGE_VN =
+  `  -- [e2 grade] card comprado: variante_numero fora de ^[0-9]{1,9}$ (o ::integer do gravador aceitaria ' 2' e '+2') recusa antes de gravar; card interno nao passa por aqui\n` +
+  `  IF v_e2_antes IS NOT NULL THEN\n    PERFORM public._grade_comprado_exige_linhas(_grades);\n  END IF;\n`;
 
 // Troca de origem em salvar_card_planejamento (ruling T3-r1b): ANTES do cabecalho (que muda a origem) e das travas de grade dos nucleos, depois da trava otimista. A trava unica do card comprado
 // (card, CAD, modelos, produto) vem antes de ler o estado do produto; para card interno e um no-op (a trava do card, do CAD e a de modelos o chamador ja segura).
@@ -249,7 +272,7 @@ export const T730 = {
     ["  v_cf_ord integer; v_cf_item jsonb; v_cf_diff jsonb;\nBEGIN\n",
      "  v_cf_ord integer; v_cf_item jsonb; v_cf_diff jsonb;\n  v_e2_antes jsonb;                     -- [e2 grade] retrato da grade do card de ANTES (nulo = card interno)\n  v_e2_estado text;                     -- [e2 grade] quem manda na grade do card comprado: livre | oc | real\n  v_e2_pula boolean := false;           -- [e2 grade] card comprado com a Explosao ja enviada ao PCP e sem recebimento: as linhas da Explosao ficam como estao\nBEGIN\n"],
     ["  -- [fechamento Task 3] custo fechado BARRA o CAD de mexer no consumo (decisao do dono) - SEM bypass de sistema aqui.",
-     TRAVA_FOTO + "  v_e2_estado := public._grade_comprado_estado_card(_modelo_id);\n\n  -- [fechamento Task 3] custo fechado BARRA o CAD de mexer no consumo (decisao do dono) - SEM bypass de sistema aqui."],
+     TRAVA_FOTO + "  v_e2_estado := public._grade_comprado_estado_card(_modelo_id);\n" + "\n  -- [fechamento Task 3] custo fechado BARRA o CAD de mexer no consumo (decisao do dono) - SEM bypass de sistema aqui."],
     ["  IF v_has_grades THEN\n    SELECT EXISTS(SELECT 1 FROM public.controle_qualidade q\n",
      "  IF v_has_grades THEN\n    -- [e2 grade] comprado ja enviado ao PCP e sem recebimento: so o Salvar confirmado da Explosao muda as linhas dela (planejada e real)\n" +
      "    v_e2_pula := v_e2_antes IS NOT NULL AND v_e2_estado IS NOT NULL AND v_e2_estado <> 'real' AND coalesce((SELECT cx.enviado_corte FROM public.cad cx WHERE cx.id = v_cad_id), false);\n" +
@@ -315,6 +338,17 @@ export const A730 = {
   tag: "e2g9973",
   guc: "app.confirmo_apagar_e2_grade",
   novas: NOVAS_730,
+  gatilhos: [
+    {
+      nome: "trg_aac_e2_origem_oc",
+      tabela: "public.modelos",
+      fn: "public._grade_comprado_origem_trava()",
+      // BEFORE UPDATE OF origem, por linha, so quando a origem muda; o nome (aac) roda DEPOIS de trg_aaa_seg_pagina e trg_aab_* e ANTES de trg_colab_rev e dos trg_zz_* (BEFORE rodam em ordem alfabetica)
+      ddl: "CREATE TRIGGER trg_aac_e2_origem_oc BEFORE UPDATE OF origem ON public.modelos FOR EACH ROW WHEN (OLD.origem IS DISTINCT FROM NEW.origem) EXECUTE FUNCTION public._grade_comprado_origem_trava()",
+      tgtype: 19, // ROW (1) + BEFORE (2) + UPDATE (16)
+      defRe: "BEFORE UPDATE OF origem ON .*modelos FOR EACH ROW WHEN",
+    },
+  ],
   redef: REDEF_730,
   trocas: T730,
   titulo: "Tarefa 3: card -> produto",
@@ -330,5 +364,7 @@ export const A730 = {
     "--     chaves 'Grade v<n> <tamanho>' (visiveis a quem nao ve custo) e a quantidade total; nome de cor so da loja do produto. Os wrappers da Lista, do Exportar, do Sheet BOM e da Lista inicial travam pela ordem unica antes das travas deles.",
     "--   Troca de origem pelo Salvar do Sheet (salvar_card_planejamento): com produto ligado em estado de pedido ou de recebimento recusa P0001 'origem_com_oc' (regra \"sem OC\" do dono, antes so da tela); a troca de comprado para interno",
     "--     na MESMA chamada em que a grade do card muda recusa P0001 'origem_e_grade_juntas' (nada grava; troca sem mudar a grade passa, como a tela faz hoje).",
+    "--   Rede no banco (ruling T3-r1c): o gatilho trg_aac_e2_origem_oc (BEFORE UPDATE OF origem em modelos, so quando a origem muda) recusa P0001 'origem_com_oc' para QUALQUER escritor (Editar em massa, UPDATE direto,",
+    "--     Salvar do Sheet) quando o produto ligado ao card tem pedido ou recebimento; sem trava dentro do gatilho.",
   ].join("\n"),
 };
