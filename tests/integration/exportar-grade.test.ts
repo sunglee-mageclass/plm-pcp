@@ -13,7 +13,10 @@ import { modeloInterno, revenda, importado, comoUsuarioCom, T } from "./integrac
 const TAMS = ["34|PPP", "36|PP", "38|P", "40|M", "42|G", "44|GG"];
 let seq = 0;
 
-async function prod(c: Client, tipo: "interno" | "revenda", grade: Record<string, number> | null) {
+// E2 mao dupla (spec 6.2/6.4): em produto de REVENDA, salvar a grade pelo card passa a conferir a PROPORCAO DO PRODUTO (`produtos_acabados.grade_proporcao`) e a levar a quantidade para a cor/qtd_total do produto.
+// Produto sem proporcao recusa toda grade que MUDA ("grade_fora_proporcao: v1 esperado {}"). A fixture dá ao produto uma proporcao coerente: por padrao, os pesos = a propria grade inicial do card
+// (grade de 1 tamanho aceita qualquer total desse tamanho); os testes que trocam de tamanho passam `prop` (ou ajustam `grade_proporcao` do produto, como a pessoa faria na pagina do produto).
+async function prod(c: Client, tipo: "interno" | "revenda", grade: Record<string, number> | null, prop?: Record<string, number>) {
   const col = `ZZ-GRADE-${Date.now().toString(36)}${seq++}`;
   const nome = `ZZ Grade ${tipo} ${col}`;
   const f = tipo === "interno" ? await modeloInterno(c, { nome }) : await revenda(c, { nome });
@@ -23,7 +26,12 @@ async function prod(c: Client, tipo: "interno" | "revenda", grade: Record<string
     const total = Object.values(grade).reduce((a, n) => a + n, 0);
     await c.query(`UPDATE public.modelo_grades SET grades = $2::jsonb, grade_total = $3 WHERE modelo_id = $1 AND variante_numero = 1`, [f.id, JSON.stringify(grade), total]);
   }
+  if (tipo === "revenda") await propDoProduto(c, f.produtoId!, prop ?? grade ?? {});
   return { ...f, col, nome };
+}
+/** Proporcao do PRODUTO de revenda (`produtos_acabados.grade_proporcao`): e ela que o servidor usa para aceitar a linha do card (spec 6.2). */
+async function propDoProduto(c: Client, produtoId: string, prop: Record<string, number>) {
+  await c.query(`UPDATE public.produtos_acabados SET grade_proporcao = $2::jsonb WHERE id = $1`, [produtoId, JSON.stringify(prop)]);
 }
 async function cadReal(c: Client, modeloId: string, reais: Record<string, number> | null, variante = 1) {
   const cad = await um<{ id: string }>(c, `INSERT INTO public.cad (tenant_id, modelo_id) VALUES ($1, $2) RETURNING id`, [T, modeloId]);
@@ -468,7 +476,8 @@ describe.skipIf(!ehBancoLocal())("exportar_salvar_grades", () => {
       await comoUsuario(c, USER_TESTE);
       // o card nasce num SAVEPOINT...RELEASE: o rev da filha sobe 1x por TRANSACAO e so se o card NAO foi escrito pelo topo desta txn (CLAUDE.md T5 (iii))
       await c.query("SAVEPOINT seed_a");
-      const p = await prod(c, "revenda", { "38|P": 3, "42|G": 9 });
+      // E2 (spec 6.2/6.4): a proporcao do produto e so 40|M; a grade antiga do card (38|P/42|G) e legada (fora dela, nao e tocada pelo teste) e a nova (40|M: 5) esta dentro
+      const p = await prod(c, "revenda", { "38|P": 3, "42|G": 9 }, { "40|M": 1 });
       await c.query("RELEASE SAVEPOINT seed_a");
       const r0 = await rev(c, p.id);
       const r = await salva(c, [{ modelo_id: p.id, rev: r0, grades: g1({ "40|M": 5 }) }]);
@@ -491,7 +500,8 @@ describe.skipIf(!ehBancoLocal())("exportar_salvar_grades", () => {
     await withTx(async (c) => {
       await comoUsuario(c, USER_TESTE);
       await c.query("SAVEPOINT seed_wb1");
-      const p = await prod(c, "revenda", { "38|P": 3, "40|M": 6, "42|G": 9 });
+      // E2 (spec 6.2/6.4): proporcao do produto 1:5:3 -> a v1 editada (3/15/9 = total 27) fica DENTRO dela; a v2 (30/4) so e conferida quando ela mesma muda (mais abaixo)
+      const p = await prod(c, "revenda", { "38|P": 3, "40|M": 6, "42|G": 9 }, { "38|P": 1, "40|M": 5, "42|G": 3 });
       // 2a variante (cor) do produto de revenda, com grade propria
       const cor2 = (await um<{ id: string }>(c,
         `INSERT INTO public.cores (tenant_id, nome, sigla_sku) VALUES ($1, $2, 'ZW') RETURNING id`, [T, `Rosa ${p.col}`])).id;
@@ -521,6 +531,8 @@ describe.skipIf(!ehBancoLocal())("exportar_salvar_grades", () => {
       expect(Number(tot.grade_total)).toBe(27);
 
       // zerar so UMA celula (R2): o tamanho some, os outros ficam
+      // E2: a v2 vira 40|M: 30 (so esse tamanho) - a pessoa ajusta a proporcao do produto para 40|M antes de salvar, senao o servidor recusa 'grade_fora_proporcao' (a v1 nao muda: nao e conferida)
+      await propDoProduto(c, p.produtoId!, { "40|M": 1 });
       const j2 = await exporta(c, p.col, ["nome", "grade_qtd_planejada"], ["2"]);
       const it2 = montarItensGrade(new Map([[p.id, { "gplan__2__44|GG": "" }]]), new Map([[p.id, { rev: await rev(c, p.id) }]]), cores(j2));
       expect((await salva(c, it2))[0].status).toBe("salvo");
@@ -603,7 +615,8 @@ describe.skipIf(!ehBancoLocal())("exportar_salvar_grades", () => {
   it("(e) 0 / vazio / null / tamanho nao enviado ZERA aquele tamanho; variante so com zeros nao deixa linha", async () => {
     await withTx(async (c) => {
       await comoUsuario(c, USER_TESTE);
-      const p = await prod(c, "revenda", { "40|M": 5, "42|G": 8, "44|GG": 2, "38|P": 4 });
+      // E2 (spec 6.2/6.4): proporcao do produto = so 40|M (a linha nova 40|M: 6 esta dentro); a grade antiga de 4 tamanhos e legada
+      const p = await prod(c, "revenda", { "40|M": 5, "42|G": 8, "44|GG": 2, "38|P": 4 }, { "40|M": 1 });
       const r = await salva(c, [{ modelo_id: p.id, rev: await rev(c, p.id), grades: g1({ "40|M": 6, "42|G": 0, "44|GG": "", "38|P": null }) }]);
       expect(r[0].status).toBe("salvo");
       const g = await gradeDe(c, p.id);
@@ -614,6 +627,7 @@ describe.skipIf(!ehBancoLocal())("exportar_salvar_grades", () => {
       const tot = await um<{ grade_total: string }>(c, `select grade_total from public.modelo_grades where modelo_id = $1 and variante_numero = 1`, [p.id]);
       expect(Number(tot.grade_total)).toBe(6);
       // tamanho nao enviado (estado completo por save) tambem some
+      await propDoProduto(c, p.produtoId!, { "36|PP": 1 }); // E2: a pessoa troca a proporcao do produto para 36|PP; a linha nova (36|PP: 1) fica dentro dela
       await salva(c, [{ modelo_id: p.id, rev: await rev(c, p.id), grades: g1({ "36|PP": 1 }) }]);
       expect(await gradeDe(c, p.id)).toEqual({ "36|PP": 1 });
       // tudo zero: a linha da variante some (o _core so grava variante com algum valor > 0)

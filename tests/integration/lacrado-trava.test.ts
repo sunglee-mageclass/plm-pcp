@@ -120,6 +120,9 @@ function travada(r: Res, nome: string = NOME_LACRA): void {
 }
 
 const revDe = async (c: PgClient, m: string) => semJwt(c, async () => (await um<{ rev: number }>(c, `SELECT rev FROM public.modelos WHERE id = $1`, [m])).rev);
+/** E2 mao dupla (spec 6.2/6.4): salvar a grade pelo card de REVENDA confere a PROPORCAO DO PRODUTO (`produtos_acabados.grade_proporcao`); produto sem proporcao recusa toda grade que MUDA ('grade_fora_proporcao: v1 esperado {}'). A fixture dá ao produto a proporcao com que a grade nova do teste fica coerente. */
+const propProduto = (c: PgClient, produtoId: string, prop: Record<string, number>) =>
+  semJwt(c, async () => { await c.query(`UPDATE public.produtos_acabados SET grade_proporcao = $2::jsonb WHERE id = $1`, [produtoId, JSON.stringify(prop)]); });
 const lacradoDe = async (c: PgClient, m: string) => semJwt(c, async () => (await um<{ lacrado: boolean }>(c, `SELECT lacrado FROM public.modelos WHERE id = $1`, [m])).lacrado);
 async function lacra(c: PgClient, m: string): Promise<void> {
   const rev = await revDe(c, m);
@@ -656,6 +659,8 @@ describe.skipIf(!RODA)("Lacrado — fluxos do COMPRADO e do Exportar passam pela
       await aplica(c);
       const aberta = await revenda(c, { nome: "LT rev aberta" });
       const lac = await revenda(c, { nome: "LT rev lacrada" });
+      await propProduto(c, aberta.produtoId!, { "40|M": 1 }); // a grade nova do controle (40|M: 9) fica dentro da proporcao do produto
+      await propProduto(c, lac.produtoId!, { "38|P": 2, "40|M": 3 }); // a do lacrado: coerente com o card (e a recusa que vale e a do lacre, que vem antes da conferencia)
       await lacra(c, lac.id);
       const salva = (m: string, g: Record<string, number>) =>
         chama(c, U.ed, `SELECT public.salvar_grade_revenda($1::uuid, $2::jsonb, null) AS r`, [m, J([{ variante_numero: 1, grades: g }])]);
@@ -762,6 +767,7 @@ describe.skipIf(!RODA)("Lacrado — fluxos do COMPRADO e do Exportar passam pela
     await withTx(async (c) => {
       await aplica(c);
       const cards = [await revenda(c, { nome: "LT exp 1" }), await revenda(c, { nome: "LT exp 2" }), await revenda(c, { nome: "LT exp 3" })];
+      for (const card of cards) await propProduto(c, card.produtoId!, { "40|M": 1 }); // E2: a grade nova (40|M: 9) fica dentro da proporcao do produto de cada card
       await lacra(c, cards[1].id);
       const antes = await ctids(c, cards[1].id);
       const item = async (m: string, g: Record<string, number>) => ({ modelo_id: m, rev: await revDe(c, m), grades: [{ variante_numero: 1, grades: g }] });
