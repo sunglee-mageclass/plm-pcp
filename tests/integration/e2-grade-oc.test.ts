@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import type { Client } from "pg";
 import { hasDb, withTx, um, ehBancoLocal, comoUsuario, USER_TESTE } from "./db";
-import { T, aplicaE2, criaGrupo, criaProduto, idaVoltaE2, jwt, marcaCard, md5Fn, tenta, type CardProduto, type Fam } from "./e2-grade-helpers";
+import { T, aplicaE2, criaCq, criaGrupo, criaProduto, idaVoltaE2, jwt, marcaCard, md5Fn, outraLoja, tenta, type CardProduto, type Fam } from "./e2-grade-helpers";
 
 const RODA = hasDb && ehBancoLocal();
 const J = JSON.stringify;
@@ -21,7 +21,7 @@ const MD5: Record<string, { antes: string; depois: string }> = {
 };
 const NOVAS: Record<string, string> = {
   "public._grade_comprado_item_foto(jsonb,jsonb,jsonb,integer)": "cf597db25b1ef389e88c6a3696430953",
-  "public._grade_comprado_oc_para_produto(text,uuid,text,boolean)": "f3019f02800fcacf712646a8bee18f82",
+  "public._grade_comprado_oc_para_produto(text,uuid,text,boolean)": "7da8f549806b026a0b03ca7cea0e6fec",
 };
 
 const tab = (f: Fam) => (f === "pa" ? "produtos_acabados" : "produtos_importados");
@@ -287,6 +287,69 @@ describe.skipIf(!RODA)("e2-grade-oc (999740) - OC -> produto -> card (etapa i: S
           expect((await lePrd(c, b)).v.map((x) => x.qtd)).toEqual([40, 20]);
           expect((await lePrd(c, b)).r.qtd_total).toBe(60);
           expect((await um<{ n: number }>(c, `SELECT count(*)::int AS n FROM public.${tabItem(fam)} WHERE oc_id = $1`, [m.oc])).n).toBe(3);
+        });
+      });
+
+      it("T4-s1 grade REAL (controle de qualidade confirmado, item nao recebido): o Salvar da OC nao grava nada (pulou = real); so a reabertura do custo (_inclui_recebido) aplica", async () => {
+        await withTx(async (c) => {
+          const m = await monta(c, fam);
+          await jwt(c, null);
+          await criaCq(c, m.p.card!, "confirmado");
+          await comoUsuario(c);
+          const a = { p: await lePrd(c, m.p), card: await linhasCard(c, m.p.card!) };
+          await salva(c, fam, m.oc, [itemJson(fam, m.item, m.p.produto, [{ ordem: 0, qtd: 80 }, { ordem: 1, qtd: 40 }], m.grupo)]);
+          expect((await um<{ qtd_total: number }>(c, `SELECT qtd_total FROM public.${tabItem(fam)} WHERE id = $1`, [m.item])).qtd_total).toBe(120);
+          expect({ p: await lePrd(c, m.p), card: await linhasCard(c, m.p.card!) }).toEqual(a);
+          expect(await aud(c, m.p.produto, m.numero)).toHaveLength(0);
+          expect(await chamaFn(c, fam, m.item)).toEqual({ aplicou: false, pulou: "real" });
+          expect(await chamaFn(c, fam, m.item, true)).toEqual({ aplicou: true, pulou: null });
+          expect((await lePrd(c, m.p)).v.map((x) => x.qtd)).toEqual([80, 40]);
+        });
+      });
+
+      it("T4-s2 cor ou apelido de OUTRA loja no pedido: P0001 loja_diferente e nada gravado", async () => {
+        await withTx(async (c) => {
+          const m = await monta(c, fam);
+          const o = await outraLoja(c);
+          const corFora = (await um<{ id: string }>(c, "INSERT INTO public.cores (tenant_id, nome) VALUES ($1, $2) RETURNING id", [o.tenant, `E2G fora ${randomUUID().slice(0, 6)}`])).id;
+          const apFora = (await um<{ id: string }>(c, "INSERT INTO public.cores_apelido (tenant_id, nome, cor_base_id, tonalidade) VALUES ($1, $2, $3, 'claro') RETURNING id", [o.tenant, `E2G ap ${randomUUID().slice(0, 6)}`, corFora])).id;
+          const a = { p: await lePrd(c, m.p), card: await linhasCard(c, m.p.card!) };
+          const comCor = itemJson(fam, m.item, m.p.produto, [{ ordem: 0, qtd: 80, cor: corFora }, { ordem: 1, qtd: 40 }], m.grupo);
+          const e1 = await tenta(c, () => salva(c, fam, m.oc, [comCor]));
+          expect(e1?.message).toMatch(/loja_diferente/);
+          const comAp = itemJson(fam, m.item, m.p.produto, [{ ordem: 0, qtd: 80 }, { ordem: 1, qtd: 40 }], m.grupo);
+          (comAp.variantes as Record<string, unknown>[])[0].cor_apelido_id = apFora;
+          const e2 = await tenta(c, () => salva(c, fam, m.oc, [comAp]));
+          expect(e2?.message).toMatch(/loja_diferente/);
+          expect({ p: await lePrd(c, m.p), card: await linhasCard(c, m.p.card!) }).toEqual(a);
+        });
+      });
+
+      it("T4-s3 grupo do pedido diferente do grupo do produto: grade_grupo_diferente e nada gravado", async () => {
+        await withTx(async (c) => {
+          const m = await monta(c, fam);
+          const outro = await criaGrupo(c, true);
+          const a = { p: await lePrd(c, m.p), card: await linhasCard(c, m.p.card!) };
+          const e = await tenta(c, () => salva(c, fam, m.oc, [itemJson(fam, m.item, m.p.produto, [{ ordem: 0, qtd: 80 }, { ordem: 1, qtd: 40 }], outro)]));
+          expect(e?.message).toMatch(/grade_grupo_diferente/);
+          expect({ p: await lePrd(c, m.p), card: await linhasCard(c, m.p.card!) }).toEqual(a);
+        });
+      });
+
+      it("T4-s4 total do pedido diferente da soma da pedida (inclusive total 0 com pedida, que o Salvar da OC deixa passar): grade_total_invalido e nada gravado", async () => {
+        await withTx(async (c) => {
+          const m = await monta(c, fam);
+          const a = { p: await lePrd(c, m.p), card: await linhasCard(c, m.p.card!) };
+          const zero = itemJson(fam, m.item, m.p.produto, [{ ordem: 0, qtd: 80 }, { ordem: 1, qtd: 40 }], m.grupo, { qtd_total: 0 });
+          const e = await tenta(c, () => salva(c, fam, m.oc, [zero]));
+          expect(e?.message).toMatch(/grade_total_invalido/);
+          expect({ p: await lePrd(c, m.p), card: await linhasCard(c, m.p.card!) }).toEqual(a);
+          // item guardado com total que nao fecha com a soma: a funcao recusa
+          await jwt(c, null);
+          await c.query(`UPDATE public.${tabItem(fam)} SET qtd_total = 999 WHERE id = $1`, [m.item]);
+          await comoUsuario(c);
+          const e2 = await tenta(c, async () => c.query("SELECT public._grade_comprado_oc_para_produto($1, $2::uuid, 'teste', false)", [fam, m.item]));
+          expect(e2?.message).toMatch(/grade_total_invalido/);
         });
       });
 

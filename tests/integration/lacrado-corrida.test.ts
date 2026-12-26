@@ -164,7 +164,7 @@ descreve(`Lacrado - corrida REAL (2 conexoes, COMMIT de verdade; frente aplicada
     expect((await gradeCard(dono, p.modelo))[v].g).toEqual(nova);
   }, 60000);
 
-  it("d) Fechar x pedida da OC: o Fechar commita primeiro e o Salvar da OC recebe lacrado_pedido_travado; no inverso o Fechar espera o Salvar e fecha SEM P0409, com a pedida do Salvar", async () => {
+  it("d) Fechar x pedida da OC: o Fechar commita primeiro e o Salvar da OC recebe lacrado_pedido_travado; no inverso o Fechar espera o Salvar, recebe P0409 (a pedida agora sobe o rev do card) e fecha na repeticao, com a pedida do Salvar", async () => {
     const p0 = await cena.criaProdutoPa(dono, "corrida d0");
     const p1 = await cena.criaProdutoPa(dono, "corrida d1");
     const oc = await cena.fazPedidoPa(dono, [p0, p1]);
@@ -204,8 +204,11 @@ descreve(`Lacrado - corrida REAL (2 conexoes, COMMIT de verdade; frente aplicada
     await A.query("COMMIT");
     const rB = await pB;
     semDeadlock(rB);
-    sucessoDe(rB); // sem P0409: a pedida nao sobe o rev do card
-    await B.query("COMMIT");
+    // [e2 grade 999740] a pedida agora SOBE o rev do card (a OC grava a grade no produto e no card): o Fechar que leu o rev antes recebe P0409 e fecha na repeticao, com o rev novo
+    const eB = erroDe(rB);
+    expect({ code: eB.code, msg: eB.msg }).toEqual({ code: "P0409", msg: "conflito_versao: modelo" });
+    await B.query("ROLLBACK");
+    sucessoDe(await dispara(B, SQL.fechar, [p1.modelo, await revDe(dono, p1.modelo)]));
     expect(await lacradoDe(dono, p1.modelo)).toBe(true);
     const dep1 = itemDe(await itensEstado(dono, "pa", oc), p1);
     expect({ g: dep1.grade_detalhe, q: Number(dep1.qtd_total) }).toEqual({ g: novo1.grade_detalhe, q: Number(novo1.qtd_total) });

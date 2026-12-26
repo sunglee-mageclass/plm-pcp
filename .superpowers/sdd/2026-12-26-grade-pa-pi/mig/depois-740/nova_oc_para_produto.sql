@@ -12,6 +12,8 @@ DECLARE
   v_prop jsonb;
   v_grade jsonb;
   v_var jsonb;
+  v_qtd_it integer;
+  v_dono jsonb;
   v_pedida jsonb;
   v_lin jsonb;
   v_q jsonb;
@@ -45,11 +47,11 @@ BEGIN
     RAISE EXCEPTION 'grade_comprado_familia: use pa ou pi' USING ERRCODE = 'P0001';
   END IF;
   IF _familia = 'pa' THEN
-    SELECT it.produto_acabado_id, it.status, it.tenant_id, it.grupo_id, it.grade_proporcao, it.grade_detalhe, it.variantes
-      INTO v_prod, v_status, v_it_tenant, v_grupo, v_prop, v_grade, v_var FROM public.ocs_p_acabado_itens it WHERE it.id = _item_id;
+    SELECT it.produto_acabado_id, it.status, it.tenant_id, it.grupo_id, it.grade_proporcao, it.grade_detalhe, it.variantes, it.qtd_total
+      INTO v_prod, v_status, v_it_tenant, v_grupo, v_prop, v_grade, v_var, v_qtd_it FROM public.ocs_p_acabado_itens it WHERE it.id = _item_id;
   ELSE
-    SELECT it.produto_importado_id, it.status, it.tenant_id, it.grupo_id, it.grade_proporcao, it.grade_detalhe, it.variantes
-      INTO v_prod, v_status, v_it_tenant, v_grupo, v_prop, v_grade, v_var FROM public.ocs_importado_itens it WHERE it.id = _item_id;
+    SELECT it.produto_importado_id, it.status, it.tenant_id, it.grupo_id, it.grade_proporcao, it.grade_detalhe, it.variantes, it.qtd_total
+      INTO v_prod, v_status, v_it_tenant, v_grupo, v_prop, v_grade, v_var, v_qtd_it FROM public.ocs_importado_itens it WHERE it.id = _item_id;
   END IF;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'nao_encontrado: item' USING ERRCODE = 'P0002';
@@ -64,32 +66,7 @@ BEGIN
   IF v_status = 'recebido' AND NOT coalesce(_inclui_recebido, false) THEN
     RETURN jsonb_build_object('aplicou', false, 'pulou', 'recebido');
   END IF;
-  -- (2) a pedida por cor confere com a proporcao e o grupo do ITEM; numero de cor so inteiro puro (falha fechada, antes de qualquer conta)
-  v_pedida := public._pa_grade_pedida_only(coalesce(v_grade, '{}'::jsonb));
-  IF EXISTS (SELECT 1 FROM jsonb_object_keys(v_pedida) k WHERE k !~ '^[0-9]{1,9}$') THEN
-    RAISE EXCEPTION 'grade_linhas_invalidas: numero de cor do pedido invalido' USING ERRCODE = 'P0001';
-  END IF;
-  IF (SELECT count(*) <> count(DISTINCT k::integer) FROM jsonb_object_keys(v_pedida) k) THEN
-    RAISE EXCEPTION 'grade_linhas_invalidas: cor repetida no pedido' USING ERRCODE = 'P0001';
-  END IF;
-  v_lin := coalesce((SELECT jsonb_agg(jsonb_build_object('variante_numero', k.key::integer, 'grades', public._grade_comprado_canon(k.value)) ORDER BY k.key::integer) FROM jsonb_each(v_pedida) k), '[]'::jsonb);
-  v_var := CASE WHEN jsonb_typeof(v_var) = 'array' THEN v_var ELSE '[]'::jsonb END;
-  IF EXISTS (SELECT 1 FROM jsonb_array_elements(v_var) e WHERE jsonb_typeof(e) <> 'object' OR coalesce(e ->> 'ordem', '') !~ '^[0-9]{1,9}$') THEN
-    RAISE EXCEPTION 'grade_linhas_invalidas: cada cor do pedido precisa de ordem inteira' USING ERRCODE = 'P0001';
-  END IF;
-  IF (SELECT count(*) <> count(DISTINCT (e ->> 'ordem')::integer) FROM jsonb_array_elements(v_var) e) THEN
-    RAISE EXCEPTION 'grade_linhas_invalidas: ordem de cor repetida' USING ERRCODE = 'P0001';
-  END IF;
-  FOR r IN SELECT (l ->> 'variante_numero')::integer AS vn FROM jsonb_array_elements(v_lin) l WHERE public._grade_comprado_canon(l -> 'grades') <> '{}'::jsonb ORDER BY 1 LOOP
-    IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_var) e WHERE (e ->> 'ordem')::integer = r.vn) THEN
-      RAISE EXCEPTION 'grade_cor_sem_variante: v%', r.vn USING ERRCODE = 'P0001';
-    END IF;
-  END LOOP;
-  IF jsonb_array_length(v_var) = 0 THEN
-    -- item sem nenhuma cor: nao ha grade a espelhar (apagar as cores do produto por um item em branco seria perder dado)
-    RETURN jsonb_build_object('aplicou', false, 'pulou', NULL::text);
-  END IF;
-  PERFORM public._grade_comprado_confere(v_grupo, v_prop, v_lin);
+  -- o produto (loja e grupo): lido antes das conferencias
   IF _familia = 'pa' THEN
     SELECT p.modelo_id, p.tenant_id, p.grupo_id, p.grade_proporcao, p.qtd_total INTO v_modelo, v_ptenant, v_pgrupo, v_pprop, v_qtd0 FROM public.produtos_acabados p WHERE p.id = v_prod;
     v_tab := 'produtos_acabados';
@@ -103,6 +80,46 @@ BEGIN
   IF v_ptenant IS DISTINCT FROM v_it_tenant THEN
     RAISE EXCEPTION 'grade_comprado_sem_posse: produto fora da loja do pedido' USING ERRCODE = '42501';
   END IF;
+  -- quem manda na grade, lido UMA vez: com a grade REAL (recebimento ou controle de qualidade confirmado) o pedido nao grava nada; so o acerto da reabertura do custo (_inclui_recebido) aplica, e a real nunca e tocada
+  v_dono := public._grade_comprado_dono(_familia, v_prod);
+  IF (v_dono ->> 'estado') = 'real' AND NOT coalesce(_inclui_recebido, false) THEN
+    RETURN jsonb_build_object('aplicou', false, 'pulou', 'real');
+  END IF;
+  -- o grupo do pedido, se informado, tem de ser o do produto (a proporcao vale para o grupo do produto: acessorio guarda "UN"); item sem grupo (digitado a mao) vale o do produto
+  IF v_grupo IS NOT NULL AND v_grupo IS DISTINCT FROM v_pgrupo THEN
+    RAISE EXCEPTION 'grade_grupo_diferente: o grupo do pedido difere do grupo do produto' USING ERRCODE = 'P0001';
+  END IF;
+  -- (2) a pedida por cor confere com a proporcao do item e o grupo do PRODUTO; numero de cor so inteiro puro (falha fechada, antes de qualquer conta)
+  v_pedida := public._pa_grade_pedida_only(coalesce(v_grade, '{}'::jsonb));
+  IF EXISTS (SELECT 1 FROM jsonb_object_keys(v_pedida) k WHERE k !~ '^[0-9]{1,9}$') THEN
+    RAISE EXCEPTION 'grade_linhas_invalidas: numero de cor do pedido invalido' USING ERRCODE = 'P0001';
+  END IF;
+  IF (SELECT count(*) <> count(DISTINCT k::integer) FROM jsonb_object_keys(v_pedida) k) THEN
+    RAISE EXCEPTION 'grade_linhas_invalidas: cor repetida no pedido' USING ERRCODE = 'P0001';
+  END IF;
+  v_lin := coalesce((SELECT jsonb_agg(jsonb_build_object('variante_numero', k.key::integer, 'grades', public._grade_comprado_canon(k.value)) ORDER BY k.key::integer) FROM jsonb_each(v_pedida) k), '[]'::jsonb);
+  v_var := CASE WHEN jsonb_typeof(v_var) = 'array' THEN v_var ELSE '[]'::jsonb END;
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(v_var) e WHERE jsonb_typeof(e) <> 'object' OR coalesce(e ->> 'ordem', '') !~ '^[0-9]{1,9}$') THEN
+    RAISE EXCEPTION 'grade_linhas_invalidas: cada cor do pedido precisa de ordem inteira' USING ERRCODE = 'P0001';
+  END IF;
+  IF jsonb_array_length(v_var) = 0 THEN
+    -- item sem nenhuma cor (inclusive o legado com pedida e sem cores): nao ha grade a espelhar; apagar as cores do produto por um item em branco seria perder dado
+    RETURN jsonb_build_object('aplicou', false, 'pulou', NULL::text);
+  END IF;
+  IF (SELECT count(*) <> count(DISTINCT (e ->> 'ordem')::integer) FROM jsonb_array_elements(v_var) e) THEN
+    RAISE EXCEPTION 'grade_linhas_invalidas: ordem de cor repetida' USING ERRCODE = 'P0001';
+  END IF;
+  FOR r IN SELECT (l ->> 'variante_numero')::integer AS vn FROM jsonb_array_elements(v_lin) l WHERE public._grade_comprado_canon(l -> 'grades') <> '{}'::jsonb ORDER BY 1 LOOP
+    IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_var) e WHERE (e ->> 'ordem')::integer = r.vn) THEN
+      RAISE EXCEPTION 'grade_cor_sem_variante: v%', r.vn USING ERRCODE = 'P0001';
+    END IF;
+  END LOOP;
+  -- a quantidade total do item tem de ser a soma da pedida (o Salvar da OC deixa passar total 0 com pedida): recusa antes de qualquer gravacao
+  v_qtd1 := coalesce((SELECT sum((g.value #>> '{}')::numeric) FROM jsonb_array_elements(v_lin) l, jsonb_each(l -> 'grades') g), 0)::integer;
+  IF v_qtd_it IS DISTINCT FROM v_qtd1 THEN
+    RAISE EXCEPTION 'grade_total_invalido: o total do pedido difere da soma da pedida' USING ERRCODE = 'P0001';
+  END IF;
+  PERFORM public._grade_comprado_confere(v_pgrupo, v_prop, v_lin);
   -- (4) cores diferentes das que a Integracao travou (card integravel/integrado): recusa AQUI, com o motivo certo, e nao so no COMMIT (a trava das variantes e adiada); mesma comparacao dela
   IF v_modelo IS NOT NULL THEN
     SELECT ip.variantes_chaves INTO v_esp FROM public.integracao_produtos ip
@@ -115,8 +132,14 @@ BEGIN
     END IF;
   END IF;
   -- (3) custo fechado: a grade fica travada; o pedido segue editavel mas a grade dele nao chega ao produto nem ao card (a reabertura do custo aplica); sem erro e sem gravar
-  IF coalesce((public._grade_comprado_dono(_familia, v_prod) ->> 'custo_fechado')::boolean, false) THEN
+  IF coalesce((v_dono ->> 'custo_fechado')::boolean, false) THEN
     RETURN jsonb_build_object('aplicou', false, 'pulou', 'custo_fechado');
+  END IF;
+  -- cor e apelido do pedido so valem se forem da loja do produto (nada de cor de outra loja gravada em variante)
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(v_var) e
+              WHERE (nullif(e ->> 'cor_id', '') IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.cores c WHERE c.id = (e ->> 'cor_id')::uuid AND c.tenant_id = v_ptenant))
+                 OR (nullif(e ->> 'cor_apelido_id', '') IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.cores_apelido ap WHERE ap.id = (e ->> 'cor_apelido_id')::uuid AND ap.tenant_id = v_ptenant))) THEN
+    RAISE EXCEPTION 'loja_diferente: cor do pedido e de outra loja' USING ERRCODE = 'P0001';
   END IF;
   -- (5) o produto: proporcao e quantidade total (UM UPDATE) e as cores
   v_foto := public._grade_comprado_produto_foto(_familia, v_prod);
@@ -133,7 +156,6 @@ BEGIN
    WHERE x.g <> '{}'::jsonb;
   v_depois := coalesce((SELECT jsonb_object_agg(l ->> 'variante_numero', jsonb_build_object('g', l -> 'grades')) FROM jsonb_array_elements(v_lin) l WHERE public._grade_comprado_canon(l -> 'grades') <> '{}'::jsonb), '{}'::jsonb);
   v_q := coalesce((SELECT jsonb_object_agg(l ->> 'variante_numero', (SELECT coalesce(sum((g.value #>> '{}')::numeric), 0) FROM jsonb_each(l -> 'grades') g)) FROM jsonb_array_elements(v_lin) l), '{}'::jsonb);
-  v_qtd1 := coalesce((SELECT sum((x.value #>> '{}')::numeric) FROM jsonb_each(v_q) x), 0)::integer;
   FOR r IN SELECT (e ->> 'ordem')::integer AS ordem, nullif(e ->> 'cor_id', '')::uuid AS cor, nullif(e ->> 'cor_apelido_id', '')::uuid AS ap,
                   CASE WHEN (e ->> 'peso') ~ '^[0-9]{1,6}([.][0-9]{1,2})?$' THEN CASE WHEN (e ->> 'peso')::numeric > 0 THEN (e ->> 'peso')::numeric END END AS peso
              FROM jsonb_array_elements(v_var) e ORDER BY 1 LOOP
