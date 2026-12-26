@@ -350,6 +350,24 @@ export const LOSSG_SUCESSORAS: LossgSucessora[] = [
     dropGuc: "app.confirmo_apagar_e2_grade",
     foraDoGancho: true,
   },
+  // 999730 (Deploy E, parte d / E2, Tarefa 3): card -> produto. Redefine 6 funcoes POR CIMA do E1 (140000/176000), da 430000/450000 (CAD), da 995500 (salvar_grade_revenda) e do custo previsto. `foraDoGancho`: vive pela copia local.
+  {
+    id: "999730",
+    arq: {
+      mig: "supabase/migrations/20261231999730_e2_grade_card_produto.sql",
+      down: "supabase/rollback/20261231999730_e2_grade_card_produto_down.sql",
+      drop: "supabase/rollback/20261231999730_e2_grade_card_produto_down_drop.sql",
+    },
+    sentinela: "public._grade_comprado_card_para_produto(uuid,jsonb,text,boolean)",
+    MD5: {
+      "public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)": { antes: "bfdc37242949bbdfe027edadad6bede9", depois: "aad33578bbbf58923494d5dbd56b32c3" },
+      "public._salvar_modelo_bom_core(uuid,jsonb,jsonb,jsonb,integer)": { antes: "75c452b668becb51a3e873c831ac8478", depois: "dbbcca49ae809fdc6f7816a20719c9c5" },
+      "public._salvar_grade_revenda_core(uuid,jsonb,integer)": { antes: "5b28bacde0a2b66db319627430892206", depois: "545af48440eeb9790e828749bdc0ff21" },
+      "public.salvar_grade_revenda(uuid,jsonb,integer)": { antes: "2172a08c7047499bee90e50db9a7bb9b", depois: "14c47d17a808c6799e966a2f8690430f" },
+    },
+    dropGuc: "app.confirmo_apagar_e2_grade",
+    foraDoGancho: true,
+  },
 ];
 
 /** As sucessoras cuja migration existe no disco, na ordem de aplicação. `existe`/`reg` injetáveis só para testar o próprio harness. */

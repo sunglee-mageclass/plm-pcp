@@ -182,6 +182,14 @@ export const SUCESSORAS_POS_OBRIG: readonly ObrigEntrada[] = [
     drop: "supabase/rollback/20261231999720_e2_grade_produto_card_down_drop.sql",
     dropGuc: "app.confirmo_apagar_e2_grade",
   },
+  {
+    // 999730 (Deploy E parte d / E2, Tarefa 3): card -> produto; fica POR CIMA da 999720 (chama as funcoes novas dela): sai ANTES dela (LIFO). Viva = a funcao nova dela existe.
+    id: "999730",
+    sentinela: "public._grade_comprado_card_para_produto(uuid,jsonb,text,boolean)",
+    down: "supabase/rollback/20261231999730_e2_grade_card_produto_down.sql",
+    drop: "supabase/rollback/20261231999730_e2_grade_card_produto_down_drop.sql",
+    dropGuc: "app.confirmo_apagar_e2_grade",
+  },
 ];
 
 /**
