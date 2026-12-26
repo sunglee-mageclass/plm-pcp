@@ -25,7 +25,38 @@ export const E2_ARQ: Record<string, E2Arq> = {
     drop: "supabase/rollback/20261231999710_e2_grade_base_down_drop.sql",
     guc: "app.confirmo_apagar_e2_grade",
   },
+  "999720": {
+    mig: "supabase/migrations/20261231999720_e2_grade_produto_card.sql",
+    down: "supabase/rollback/20261231999720_e2_grade_produto_card_down.sql",
+    drop: "supabase/rollback/20261231999720_e2_grade_produto_card_down_drop.sql",
+    guc: "app.confirmo_apagar_e2_grade",
+  },
 };
+
+/** Ordem de cima para baixo da cadeia (a mais nova primeiro): quem vem por cima sai antes (LIFO). Cada tarefa da frente acrescenta a sua migration aqui. */
+export const E2_CADEIA_DESFAZER: Record<string, string[]> = { "999710": ["999720"] };
+
+/** As funcoes NOVAS de cada migration (para saber se ela esta no ar e se o `_down_drop` ja apagou). */
+const E2_SENTINELA: Record<string, string> = { "999720": "public._grade_comprado_explosao(uuid,boolean)" };
+
+/**
+ * T2-c5: o ciclo da migration de baixo (`_down_drop` da 710) recusa com a migration de cima no ar (as funcoes dela citam a base). Desfaz NESTA txn as sucessoras no ar
+ * (o `_down` e o `_down_drop` de cada uma, LIFO) para o ciclo da `id` poder ser provado; no-op sem sucessora no ar.
+ */
+export async function desfazSucessorasE2(c: Client, id: string): Promise<void> {
+  for (const s of E2_CADEIA_DESFAZER[id] ?? []) {
+    await desfazSucessorasE2(c, s);
+    const a = E2_ARQ[s];
+    if ((await c.query("SELECT to_regprocedure($1) IS NOT NULL AS ok", [E2_SENTINELA[s]])).rows[0].ok) {
+      await aplicaE2(c, s, "down");
+      if (a.drop && a.guc) {
+        await c.query("SELECT set_config($1, 'sim', true)", [a.guc]);
+        await aplicaE2(c, s, "drop");
+        await c.query("SELECT set_config($1, '', true)", [a.guc]);
+      }
+    }
+  }
+}
 
 export const FUNCOES_BASE = [
   "public._grade_comprado_produto_do_card(uuid)",
@@ -99,6 +130,7 @@ export async function idaVoltaE2(
   await aplicaE2(c, id, "ida");
   await aplicaE2(c, id, "ida");
   await quando.depoisIda?.();
+  await desfazSucessorasE2(c, id);
   await aplicaE2(c, id, "down");
   await quando.depoisDown?.();
   let semGuc: { code?: string; message: string } | null = null;
