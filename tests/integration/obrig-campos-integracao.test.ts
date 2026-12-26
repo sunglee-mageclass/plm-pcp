@@ -9,7 +9,7 @@ import { describe, it, expect } from "vitest";
 import type { Client } from "pg";
 import { hasDb, withTx, um, semJwt, ehBancoLocal } from "./db";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
-import { FLUXO, OBRIG_FILA, T, U_SUPER, criarCadastros, criarCard, criarCardComprado, entraComo, dropObrigSePreciso, obrigViva, prepararLoja, produtoDoCard, sem999500, sem999600 } from "./obrig-helpers";
+import { FLUXO, OBRIG_FILA, T, U_COMUM, U_SUPER, criarCadastros, criarCard, criarCardComprado, entraComo, dropObrigSePreciso, obrigViva, prepararLoja, produtoDoCard, salvarNucleo, sem999500, sem999600, vencerMarcador } from "./obrig-helpers";
 import { OBRIG_CAMPOS } from "../../src/lib/obrigatorios/catalogo";
 
 const MIG = "supabase/migrations/20261231999600_obrig_campos_integracao.sql";
@@ -20,6 +20,7 @@ const MIG998600 = "supabase/migrations/20261231998600_obrig_colunas_materialized
 const MIG999500 = "supabase/migrations/20261231999500_obrig_inicio_kanban.sql";
 const DOWN999500 = "supabase/rollback/20261231999500_obrig_inicio_kanban_down.sql";
 const NEUTRO_CE = "ad46371ef69e69903aad4763288274fa";
+const NEUTRO_VER = "5f5df9b1948b347bdc75b36f5031e89e";
 const RODA = hasDb && ehBancoLocal();
 
 const QUATRO = ["ref_sku_definidos", "preco_custo_calculado", "cor_base_definida", "cor_apelido_definida"] as const;
@@ -29,10 +30,11 @@ const SIGS = {
   uni: "public._obrig_unidades()",
   ce: "public._obrig_colunas_efetivas(uuid,boolean,text[])",
   av: "public._avaliar_condicoes_kanban_core(uuid,uuid[])",
+  ver: "public._obrig_veredito(text[],jsonb,text[],boolean)",
 } as const;
 type Chave = keyof typeof SIGS;
-const ANTES: Record<Chave, string> = { cat: "574aed8ca45f1c9de307cdc6f08c54ba", uni: "823fddb198294f5bbbc21665b22b400a", ce: "58cb369a1e737cc06bd27a8431dbd018", av: "02b58368012eb56952b701029363ecfa" };
-const DEPOIS: Record<Chave, string> = { cat: "fc4331d75a61e2de4fc4aede4bc9746c", uni: "7177f0b4d5ac582d2095535f6730c778", ce: "b7553bb9aabdc9d9fe94463775c54145", av: "bd6b4dcc35ccde8e0d3981f97f341f93" };
+const ANTES: Record<Chave, string> = { cat: "574aed8ca45f1c9de307cdc6f08c54ba", uni: "823fddb198294f5bbbc21665b22b400a", ce: "58cb369a1e737cc06bd27a8431dbd018", av: "02b58368012eb56952b701029363ecfa", ver: "8d3aea7ad9693b0d671a9e07fb5b2bb2" };
+const DEPOIS: Record<Chave, string> = { cat: "fc4331d75a61e2de4fc4aede4bc9746c", uni: "7177f0b4d5ac582d2095535f6730c778", ce: "b7553bb9aabdc9d9fe94463775c54145", av: "bd6b4dcc35ccde8e0d3981f97f341f93", ver: "775581463c28d54c8da2eb73afdc14e9" };
 const NOVAS_MD5: Record<string, string> = {
   "public._obrig_cond_ref_sku(uuid)": "924d9e11debc484049b708cb533afc4a",
   "public._obrig_cond_preco_custo(uuid)": "318976348a4fb4bbe77e02aae3f96cc4",
@@ -41,7 +43,7 @@ const NOVAS_MD5: Record<string, string> = {
 
 const md5 = async (c: Client, sig: string): Promise<string | null> =>
   (await um<{ m: string | null }>(c, "SELECT md5(pg_get_functiondef(to_regprocedure($1))) AS m", [sig])).m;
-const md5s = async (c: Client): Promise<Record<Chave, string | null>> => ({ cat: await md5(c, SIGS.cat), uni: await md5(c, SIGS.uni), ce: await md5(c, SIGS.ce), av: await md5(c, SIGS.av) });
+const md5s = async (c: Client): Promise<Record<Chave, string | null>> => ({ cat: await md5(c, SIGS.cat), uni: await md5(c, SIGS.uni), ce: await md5(c, SIGS.ce), av: await md5(c, SIGS.av), ver: await md5(c, SIGS.ver) });
 /** O erro (ou null) de um comando, num savepoint (a txn do teste continua). */
 async function erro(c: Client, sql: string, p: unknown[] = []): Promise<string | null> {
   await c.query("SAVEPOINT erro_t14b");
@@ -87,7 +89,7 @@ describe.skipIf(!RODA)("obrig-campos-integracao — catálogo, lista do super ad
     });
   });
 
-  it("registro: a 999600 é a ÚLTIMA da fila, só tem `down` (sem `drop`), a sentinela é a função da REF; o md5 das 7 funções é o do cabeçalho", async () => {
+  it("registro: a 999600 é a ÚLTIMA da fila, só tem `down` (sem `drop`), a sentinela é a função da REF; o md5 das 8 funções é o do cabeçalho", async () => {
     const e = OBRIG_FILA[OBRIG_FILA.length - 1];
     expect(e.id).toBe("999600");
     expect(e.down).toBe(DOWN);
@@ -322,7 +324,7 @@ describe.skipIf(!RODA)("obrig-campos-integracao — D8, ACL, `_down` → ida e a
     });
   });
 
-  it("down_e_ida: o `_down` devolve as 4 ao texto de ANTES (md5) e APAGA as 3 novas; a ida volta ao DEPOIS; reaplicar (ida e down) é idempotente", async () => {
+  it("down_e_ida: o `_down` devolve as 5 ao texto de ANTES (md5, o veredito D8 incluído) e APAGA as 3 novas; a ida volta ao DEPOIS; reaplicar (ida e down) é idempotente", async () => {
     await withTx(async (c) => {
       await garante(c);
       await sem999600(c);
@@ -365,6 +367,7 @@ describe.skipIf(!RODA)("obrig-campos-integracao — D8, ACL, `_down` → ida e a
       const viva = Object.fromEntries(await Promise.all(sigs.map(async (s) => [s, await md5(c, s)])));
       await aplicarArquivo(c, DOWN994); // o freio geral: a régua fica neutra para TODAS as lojas (a 999600 segue viva)
       expect(await md5(c, SIGS.ce), "o freio neutralizou a régua").toBe(NEUTRO_CE);
+      expect(await md5(c, SIGS.ver), "e o veredito (a 999600 o refez: a guarda do `_down` da 994000 aceita o texto dela)").toBe(NEUTRO_VER);
       await prepararLoja(c, { permitidos: ["ncm_preenchido"], colunas: { ncm_preenchido: FLUXO[0] } });
       expect(await efetivas(c), "com o freio ligado nada é exigido").toEqual({});
       for (const arq of [MIG994, MIG998600, MIG999500, MIG]) await aplicarArquivo(c, arq); // religar, na ordem, sem desfazer a 999600
@@ -381,17 +384,107 @@ describe.skipIf(!RODA)("obrig-campos-integracao — D8, ACL, `_down` → ida e a
       await aplicarArquivo(c, DOWN994);
       await aplicarArquivo(c, DOWN); // a guarda aceita o NEUTRO e a restauração não o desliga
       expect(await md5(c, SIGS.ce), "o freio continua ligado").toBe(NEUTRO_CE);
+      expect(await md5(c, SIGS.ver), "o veredito segue neutro (a volta da 999600 não solta o freio)").toBe(NEUTRO_VER);
       expect(await md5(c, SIGS.cat)).toBe(ANTES.cat);
       expect(await md5(c, SIGS.uni)).toBe(ANTES.uni);
       expect(await md5(c, SIGS.av)).toBe(ANTES.av);
       for (const s of NOVAS) expect(await md5(c, s), `${s} apagada`).toBeNull();
       await aplicarArquivo(c, DOWN); // idempotente com o freio ligado
+      expect(await md5(c, SIGS.ver)).toBe(NEUTRO_VER);
       await aplicarArquivo(c, DOWN999500); // o degrau de baixo também aceita a régua neutra
       await aplicarArquivo(c, MIG994);
       await aplicarArquivo(c, MIG998600);
       await aplicarArquivo(c, MIG999500);
       await aplicarArquivo(c, MIG);
       expect(await md5s(c)).toEqual(DEPOIS);
+    });
+  });
+});
+
+
+describe.skipIf(!RODA)("obrig-campos-integracao — REF / SKU e Preço de custo são DERIVADAS: não impedem o SALVAR; impedem sair da coluna e os envios (correção da revisão da Task 14b)", () => {
+  const PRECO = "preco_custo_calculado";
+  const REFSKU = "ref_sku_definidos";
+  const ver = async (c: Client, ex: string[], dep: Record<string, boolean>, un: string[], regra3: boolean): Promise<string[]> =>
+    (await um<{ v: string[] }>(c, "SELECT public._obrig_veredito($1::text[], $2::jsonb, $3::text[], $4::boolean) AS v", [ex, JSON.stringify(dep), un, regra3])).v;
+  /** Grava direto (PostgREST: `authenticated`, num savepoint). Devolve o erro ou null. */
+  async function gravaDireto(c: Client, sql: string, p: unknown[]): Promise<string | null> {
+    await entraComo(c, U_COMUM);
+    await c.query("SAVEPOINT direto_fix");
+    try {
+      await c.query("SET LOCAL ROLE authenticated");
+      await c.query(sql, p);
+      await c.query("RESET ROLE");
+      await c.query("RELEASE SAVEPOINT direto_fix");
+      return null;
+    } catch (e: any) {
+      await c.query("ROLLBACK TO SAVEPOINT direto_fix");
+      await c.query("RELEASE SAVEPOINT direto_fix");
+      return String(e.message);
+    }
+  }
+  const faltasEnvio = async (c: Client, id: string): Promise<string[]> => (await um<{ f: string[] }>(c, "SELECT public._obrig_faltas_envio($1, $2) AS f", [T, id])).f;
+
+  it("veredito_derivadas: as 2 saem dos exigidos em toda regra (1, 3 e a lista devolvida); as outras 41 seguem iguais; o texto só difere do de antes por isso", async () => {
+    await withTx(async (c) => {
+      await garante(c);
+      expect(await ver(c, [REFSKU, PRECO], {}, ["col:tamanho_tipo"], true), "só derivadas exigidas e vazias: passa (regra 1)").toEqual([]);
+      expect(await ver(c, [REFSKU, PRECO], {}, ["col:tamanho_tipo"], false), "idem sem a regra 3 (Lista tipo Excel)").toEqual([]);
+      expect(await ver(c, ["ncm_preenchido", REFSKU, PRECO], {}, ["col:keywords"], false), "a lista devolvida não traz as derivadas").toEqual(["ncm_preenchido"]);
+      expect(await ver(c, ["ncm_preenchido", REFSKU], {}, ["col:tamanho_tipo"], true), "unidade só das derivadas = outra mudança para a regra 3: recusa só pelo outro campo").toEqual(["ncm_preenchido"]);
+      expect(await ver(c, ["ncm_preenchido", REFSKU], { ncm_preenchido: true }, ["col:tamanho_tipo"], true), "o outro campo cumprido: passa").toEqual([]);
+      expect(await ver(c, ["cor_base_definida", "cor_apelido_definida"], {}, ["col:tamanho_tipo"], true), "Cor base e Cor apelido NÃO mudam (seguem contando)").toEqual(["cor_base_definida", "cor_apelido_definida"]);
+      expect(await ver(c, [REFSKU, PRECO], {}, ["col:tamanho_tipo"], true).then((x) => x.length), "NULL/lixo no exigido não quebra").toBe(0);
+      expect((await um<{ v: string[] }>(c, "SELECT public._obrig_veredito(NULL, '{}'::jsonb, ARRAY['col:keywords'], true) AS v")).v).toEqual([]);
+    });
+  });
+
+  it("preco_custo_interno: com só Preço de custo marcado e o custo 0, o SALVAR passa (RPC do card e gravação direta); mover, arrastar e o envio recusam dizendo o que falta; com custo > 0 tudo sai", async () => {
+    await withTx(async (c) => {
+      await garante(c);
+      await prepararLoja(c, { permitidos: [PRECO], colunas: { [PRECO]: "em_modelagem" } });
+      const id = await criarCard(c, { status: "em_modelagem" });
+      await vencerMarcador(c, id);
+      await entraComo(c, null);
+      expect((await um<{ e: string[] }>(c, "SELECT public._obrig_exigidos($1, false, 'em_modelagem') AS e", [T])).e, "exigido na coluna do card").toEqual([PRECO]);
+      expect((await um<{ v: boolean }>(c, "SELECT public._obrig_cond_preco_custo($1) AS v", [id])).v, "custo previsto 0 = falta").toBe(false);
+      // SALVAR (porta 1: RPC do card; a mudança é de um campo que não é de nenhuma condição exigida) e (porta 2: gravação direta, trava dura sem a regra 3)
+      await expect(salvarNucleo(c, id, { header: { observacoes_gerais: "texto novo" } }), "o Salvar do card NÃO trava pelo Preço de custo").resolves.toBeDefined();
+      expect(await gravaDireto(c, "UPDATE public.modelos SET observacoes_gerais = $2 WHERE id = $1", [id, "Lista tipo Excel"]), "a Lista tipo Excel salva").toBeNull();
+      // SAIR da coluna: o arrastar (gravação direta da coluna) recusa e diz o que falta; o envio idem
+      expect(await gravaDireto(c, "UPDATE public.modelos SET status_desenvolvimento = 'em_pilotagem' WHERE id = $1", [id]), "arrastar com o custo faltando").toMatch(/obrigatorios_faltando_mover.*preco_custo_calculado/);
+      await entraComo(c, null);
+      expect(await faltasEnvio(c, id), "o envio vê a falta").toEqual([PRECO]);
+      expect(await erro(c, "SELECT public._obrig_exigir_envio($1, $2)", [T, id]), "Enviar à Explosão / ao PCP recusa").toMatch(/obrigatorios_faltando_envio.*preco_custo_calculado/);
+      // custo previsto > 0: sai
+      // o custo previsto do interno é do servidor (o gatilho devolve o valor antigo): na cópia local, grava-se com os gatilhos da sessão desligados (como `vencerMarcador`), dentro da txn do teste
+      await semJwt(c, async () => {
+        await c.query("SET LOCAL session_replication_role = 'replica'");
+        try {
+          await c.query("UPDATE public.modelos SET custo_peca_previsto = 10 WHERE id = $1", [id]);
+        } finally {
+          await c.query("SET LOCAL session_replication_role = 'origin'");
+        }
+      });
+      expect(await faltasEnvio(c, id), "com custo > 0 o envio não vê falta").toEqual([]);
+      expect(await gravaDireto(c, "UPDATE public.modelos SET status_desenvolvimento = 'em_pilotagem' WHERE id = $1", [id]), "com custo > 0 o card sai da coluna").toBeNull();
+    });
+  });
+
+  it("ref_sku_interno: com só REF / SKU marcada e o SKU faltando, trocar o Tamanho em SALVA; o envio recusa dizendo o que falta; a coluna efetiva segue sendo a da REF (Aprovado)", async () => {
+    await withTx(async (c) => {
+      await garante(c);
+      await prepararLoja(c, { permitidos: [REFSKU], colunas: { [REFSKU]: "aprovado" } });
+      const id = await criarCard(c, { status: "aprovado" });
+      await vencerMarcador(c, id);
+      await entraComo(c, null);
+      expect((await um<{ e: string[] }>(c, "SELECT public._obrig_exigidos($1, false, 'aprovado') AS e", [T])).e).toEqual([REFSKU]);
+      expect((await um<{ v: boolean }>(c, "SELECT public._obrig_cond_ref_sku($1) AS v", [id])).v, "sem REF nem SKU = falta").toBe(false);
+      await expect(salvarNucleo(c, id, { header: { tamanho_tipo: "numero" } }), "trocar o Tamanho em salva (a unidade é só da REF / SKU, derivada)").resolves.toBeDefined();
+      await entraComo(c, null);
+      expect((await um<{ t: string }>(c, "SELECT tamanho_tipo AS t FROM public.modelos WHERE id = $1", [id])).t).toBe("numero");
+      expect(await faltasEnvio(c, id), "o envio vê a falta").toEqual([REFSKU]);
+      expect(await erro(c, "SELECT public._obrig_exigir_envio($1, $2)", [T, id]), "Enviar à Explosão / ao PCP recusa").toMatch(/obrigatorios_faltando_envio.*ref_sku_definidos/);
     });
   });
 });

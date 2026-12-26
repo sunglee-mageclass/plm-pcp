@@ -1,7 +1,7 @@
--- DESFAZ a 20261231999600_obrig_campos_integracao (Deploy E, item a, Task 14b): devolve as 4 funcoes ao texto de ANTES (md5 no cabecalho da migration: o catalogo volta a 39 chaves, as unidades e as colunas efetivas
--- sem as 4, o avaliador do kanban sem as 4 chaves) e apaga as 3 funcoes novas (_obrig_cond_*), que so o avaliador citava e que nao guardam dado. NADA de dado muda: a lista do super admin e as colunas dos cards ficam como estao.
+-- DESFAZ a 20261231999600_obrig_campos_integracao (Deploy E, item a, Task 14b): devolve as 5 funcoes ao texto de ANTES (md5 no cabecalho da migration: o catalogo volta a 39 chaves, as unidades e as colunas efetivas
+-- sem as 4, o avaliador do kanban sem as 4 chaves, o veredito D8 sem a regra que tira as 2 condicoes derivadas do Salvar) e apaga as 3 funcoes novas (_obrig_cond_*), que so o avaliador citava e que nao guardam dado. NADA de dado muda: a lista do super admin e as colunas dos cards ficam como estao.
 -- Chave das 4 ja marcada na lista de uma loja: depois da volta ela fica inerte na tabela do nivel 1 (o catalogo de 39 a ignora) e na coluna obrig_colunas (o leitor re-filtra pelo catalogo).
--- Idempotente (aceita o texto DEPOIS ou o de ANTES e, em _obrig_colunas_efetivas, tambem o NEUTRO do freio geral da 994000, que ela deixa como esta; funcao nova que ja nao existe e ignorada); outro texto = P0001 obrig9996_down, nada muda. LIFO: roda ANTES do _down da 999500 (que fixa o md5 de _obrig_colunas_efetivas).
+-- Idempotente (aceita o texto DEPOIS ou o de ANTES e, em _obrig_colunas_efetivas, tambem o NEUTRO do freio geral da 994000, que ela deixa como esta, e o mesmo em _obrig_veredito; funcao nova que ja nao existe e ignorada); outro texto = P0001 obrig9996_down, nada muda. LIFO: roda ANTES do _down da 999500 (que fixa o md5 de _obrig_colunas_efetivas).
 -- Aplicar fora de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>. NUNCA \i dentro de BEGIN...ROLLBACK (o COMMIT vaza).
 SET client_encoding = 'UTF8';
 BEGIN;
@@ -17,13 +17,15 @@ BEGIN
       ('public._obrig_catalogo()', '574aed8ca45f1c9de307cdc6f08c54ba', 'fc4331d75a61e2de4fc4aede4bc9746c'),
       ('public._obrig_unidades()', '823fddb198294f5bbbc21665b22b400a', '7177f0b4d5ac582d2095535f6730c778'),
       ('public._obrig_colunas_efetivas(uuid,boolean,text[])', '58cb369a1e737cc06bd27a8431dbd018', 'b7553bb9aabdc9d9fe94463775c54145'),
-      ('public._avaliar_condicoes_kanban_core(uuid,uuid[])', '02b58368012eb56952b701029363ecfa', 'bd6b4dcc35ccde8e0d3981f97f341f93')
+      ('public._avaliar_condicoes_kanban_core(uuid,uuid[])', '02b58368012eb56952b701029363ecfa', 'bd6b4dcc35ccde8e0d3981f97f341f93'),
+      ('public._obrig_veredito(text[],jsonb,text[],boolean)', '8d3aea7ad9693b0d671a9e07fb5b2bb2', '775581463c28d54c8da2eb73afdc14e9')
     ) AS x(sig, antes, depois) LOOP
     IF to_regprocedure(r.sig) IS NULL THEN
       RAISE EXCEPTION 'obrig9996_down: % nao existe - a 999600 nao foi aplicada sobre o estado esperado', r.sig USING ERRCODE = 'P0001';
     END IF;
     v := md5(pg_get_functiondef(to_regprocedure(r.sig)));
-    IF v IS DISTINCT FROM r.antes AND v IS DISTINCT FROM r.depois AND NOT (r.sig = 'public._obrig_colunas_efetivas(uuid,boolean,text[])' AND v = 'ad46371ef69e69903aad4763288274fa') THEN
+    IF v IS DISTINCT FROM r.antes AND v IS DISTINCT FROM r.depois AND NOT ((r.sig = 'public._obrig_colunas_efetivas(uuid,boolean,text[])' AND v = 'ad46371ef69e69903aad4763288274fa')
+                                                                                   OR (r.sig = 'public._obrig_veredito(text[],jsonb,text[],boolean)' AND v = '5f5df9b1948b347bdc75b36f5031e89e')) THEN
       RAISE EXCEPTION 'obrig9996_down: % com texto inesperado (md5 %) - outra mudanca por cima; desfaca-a antes', r.sig, v USING ERRCODE = 'P0001';
     END IF;
   END LOOP;
@@ -222,6 +224,56 @@ $function$;
 END
 $ce$;
 
+-- public._obrig_veredito(text[],jsonb,text[],boolean) (texto de ANTES, md5 8d3aea7ad9693b0d671a9e07fb5b2bb2)
+DO $vd$
+BEGIN
+  -- freio geral ligado (texto NEUTRO do _down da 994000): a volta da 999600 NAO o desliga; a funcao segue neutra e o freio se solta como sempre (994000 -> 998600 -> 999500)
+  IF md5(pg_get_functiondef(to_regprocedure('public._obrig_veredito(text[],jsonb,text[],boolean)'))) IS DISTINCT FROM '5f5df9b1948b347bdc75b36f5031e89e' THEN
+    EXECUTE $vd_fn$
+CREATE OR REPLACE FUNCTION public._obrig_veredito(_exigidos text[], _depois jsonb, _unidades text[], _regra3 boolean)
+ RETURNS text[]
+ LANGUAGE plpgsql
+ IMMUTABLE
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_dep    jsonb := CASE WHEN jsonb_typeof(_depois) = 'object' THEN _depois ELSE '{}'::jsonb END;
+  v_un     jsonb := public._obrig_unidades();
+  v_vazios text[];
+BEGIN
+  v_vazios := ARRAY(
+    SELECT x.k
+      FROM (SELECT DISTINCT e.k FROM unnest(coalesce(_exigidos, '{}'::text[])) AS e(k) WHERE e.k IS NOT NULL) x
+     WHERE (v_dep -> x.k) IS DISTINCT FROM 'true'::jsonb
+     ORDER BY array_position(public._obrig_catalogo(), x.k), x.k);
+  -- 1. nenhum exigido vazio depois: passa
+  IF cardinality(v_vazios) = 0 THEN
+    RETURN '{}'::text[];
+  END IF;
+  -- 2. nada de dado do produto mudou: passa
+  IF cardinality(coalesce(_unidades, '{}'::text[])) = 0 THEN
+    RETURN '{}'::text[];
+  END IF;
+  -- 3. (so com a regra 3) toda unidade mudada pertence a alguma condicao EXIGIDA e CUMPRIDA depois: passa.
+  --    Unidade desconhecida ou de "outra mudanca" ([]) nao pertence a nenhuma: recusa.
+  IF coalesce(_regra3, false) AND NOT EXISTS (
+       SELECT 1
+         FROM unnest(_unidades) AS u(u)
+        WHERE NOT EXISTS (
+                SELECT 1
+                  FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(v_un -> u.u) = 'array' THEN v_un -> u.u ELSE '[]'::jsonb END) AS c(c)
+                 WHERE c.c = ANY (_exigidos) AND (v_dep -> c.c) = 'true'::jsonb)) THEN
+    RETURN '{}'::text[];
+  END IF;
+  -- 4. senao: recusa, com todos os exigidos vazios
+  RETURN v_vazios;
+END
+$function$;
+    $vd_fn$;
+  END IF;
+END
+$vd$;
+
 -- public._avaliar_condicoes_kanban_core(uuid,uuid[]) (texto de ANTES, md5 02b58368012eb56952b701029363ecfa)
 CREATE OR REPLACE FUNCTION public._avaliar_condicoes_kanban_core(_tenant uuid, _ids uuid[])
  RETURNS jsonb
@@ -413,10 +465,12 @@ BEGIN
       ('public._obrig_catalogo()', '574aed8ca45f1c9de307cdc6f08c54ba'),
       ('public._obrig_unidades()', '823fddb198294f5bbbc21665b22b400a'),
       ('public._obrig_colunas_efetivas(uuid,boolean,text[])', '58cb369a1e737cc06bd27a8431dbd018'),
-      ('public._avaliar_condicoes_kanban_core(uuid,uuid[])', '02b58368012eb56952b701029363ecfa')
+      ('public._avaliar_condicoes_kanban_core(uuid,uuid[])', '02b58368012eb56952b701029363ecfa'),
+      ('public._obrig_veredito(text[],jsonb,text[],boolean)', '8d3aea7ad9693b0d671a9e07fb5b2bb2')
     ) AS x(sig, antes) LOOP
     v := md5(pg_get_functiondef(to_regprocedure(r.sig)));
-    IF v IS DISTINCT FROM r.antes AND NOT (r.sig = 'public._obrig_colunas_efetivas(uuid,boolean,text[])' AND v = 'ad46371ef69e69903aad4763288274fa') THEN
+    IF v IS DISTINCT FROM r.antes AND NOT ((r.sig = 'public._obrig_colunas_efetivas(uuid,boolean,text[])' AND v = 'ad46371ef69e69903aad4763288274fa')
+                                           OR (r.sig = 'public._obrig_veredito(text[],jsonb,text[],boolean)' AND v = '5f5df9b1948b347bdc75b36f5031e89e')) THEN
       RAISE EXCEPTION 'obrig9996_down_pos: % nao voltou ao texto de antes (md5 %)', r.sig, coalesce(v, 'ausente') USING ERRCODE = 'P0001';
     END IF;
   END LOOP;

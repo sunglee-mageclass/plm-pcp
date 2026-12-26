@@ -313,6 +313,7 @@ export const LOSSG_SUCESSORAS: LossgSucessora[] = [
     sentinela: "public._obrig_cond_ref_sku(uuid)",
     MD5: {
       "public._obrig_colunas_efetivas(uuid,boolean,text[])": { antes: "58cb369a1e737cc06bd27a8431dbd018", depois: "b7553bb9aabdc9d9fe94463775c54145" },
+      "public._obrig_veredito(text[],jsonb,text[],boolean)": { antes: "8d3aea7ad9693b0d671a9e07fb5b2bb2", depois: "775581463c28d54c8da2eb73afdc14e9" },
     },
     foraDoGancho: true,
   },

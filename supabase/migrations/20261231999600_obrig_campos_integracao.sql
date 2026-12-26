@@ -1,23 +1,27 @@
 -- CAMPOS OBRIGATORIOS EM 2 NIVEIS (Deploy E, item a) - Task 14b: os 4 obrigatorios da Integracao entram na lista do super admin (REF / SKU, Preco de custo, Cor base, Cor apelido). Nenhuma tabela, coluna ou gatilho muda.
 -- O QUE FAZ: o catalogo cresce de 39 para 43 chaves (as 4 no FIM, posicoes 40-43, as 39 de antes mantem a ordem): ref_sku_definidos, preco_custo_calculado, cor_base_definida, cor_apelido_definida. Nascem DESMARCADAS em toda loja (so a lista do super admin as liga) e valem
---   para produto fabricado E comprado (a lista de _obrig_na_comprado() nao muda). Sao independentes da lista de campos da Integracao da loja. Redefine 4 funcoes e cria 3 (cada uma com o corpo de hoje + o minimo):
+--   para produto fabricado E comprado (a lista de _obrig_na_comprado() nao muda). Sao independentes da lista de campos da Integracao da loja. Redefine 5 funcoes e cria 3 (cada uma com o corpo de hoje + o minimo):
 --   (1) _obrig_catalogo(): +4 chaves no fim.
 --   (2) _obrig_unidades(): as unidades que preenchem as 4 (D8): 'col:tamanho_tipo', 'pa:tamanho_tipo', 'pi:tamanho_tipo', 'tab:modelo_grades', 'tab:modelo_tecidos', 'tab:produto_acabado_variantes' e 'tab:produto_importado_variantes' -> REF / SKU; as 4 ultimas + as 2 de variantes -> Cor base e
 --       Cor apelido; 'pa:valor_unitario' e 'pi:valor_unitario_m1' -> Preco de custo (sem unidade a condicao nao cobriria o catalogo, e o valor do produto e o que o custo previsto do comprado le). Uma unidade pode servir a varias condicoes (ja servia).
 --   (3) _obrig_colunas_efetivas(uuid,boolean,text[]): REF / SKU so vale a partir da coluna em que a REF nasce (a ref_exibir_status da loja; ausente ou que sumiu do quadro = Aprovado): a coluna escolhida (propria ou `inicio`) que vier ANTES dela vale a da REF
 --       (a 1a coluna do fluxo deste kanban em que a REF ja existe); se a REF nunca nasce no fluxo, REF / SKU nao e exigido. O card nunca trava por REF antes da REF nascer. So lê o quadro quando REF / SKU esta liberada.
 --   (4) _avaliar_condicoes_kanban_core(uuid,uuid[]): +4 chaves, SO quando a loja liberou a chave na lista do super admin (cada uma custa uma leitura por card; fora disso a chave nem aparece no mapa).
+--   (4b) _obrig_veredito(text[],jsonb,text[],boolean) (a regra D8, o PONTO UNICO em que o banco decide o que conta no SALVAR): 'ref_sku_definidos' e 'preco_custo_calculado' sao condicoes DERIVADAS (ninguem as digita: o sistema as calcula depois do Salvar) e SAEM da lista de exigidos
+--       em toda regra do veredito (a 1, a 3 e a lista devolvida). Efeito: NAO impedem o Salvar em nenhum caminho (Sheet, Lista tipo Excel, Editar em massa, Importar, Produto Acabado/Importado, Integracao) e CONTINUAM impedindo SAIR da coluna (mover, arrastar, kanban automatico: o limite e o teto leem as colunas efetivas, nao o veredito) e
+--       os envios (Explosao, PCP, Integracao: a conta dos faltantes do envio e propria). Sem isto o card travava justamente ao tentar preencher o campo (custo previsto do card interno so se recalcula depois do COMMIT; SKU novo so e gravado depois do Salvar do card).
+--       Cor base e Cor apelido NAO mudam (ninguem as trava: sao dado digitado no cadastro do tecido ou nas variantes).
 --   (5) NOVAS _obrig_cond_ref_sku(uuid), _obrig_cond_preco_custo(uuid), _obrig_cond_cor(uuid, boolean) (internas, sem EXECUTE para o navegador, NAO leem claims de JWT: funcionam no gatilho e na fila do kanban):
 --       REF / SKU = espelho EXATO do trecho de REF e SKU do retrato da Integracao: REF do card; "Tamanho em" escolhido; no comprado, REF igual a do produto; matriz cor x tamanho (tamanho com grade > 0) existente; SKU gravado de cada linha; SKU
 --         nao desatualizado (gravado automatico = o previsto; manual nunca); SKU "ate a cor" (Formato sem o tamanho) calculavel em cada cor.
 --       Preco de custo = o custo PREVISTO por origem (interno: custo previsto do card; revenda com produto: valor x (1 - desconto) + insumos; importado com produto: custo landed) maior que zero (arredondado a 2 casas, como a Integracao). A Integracao usa o REAL depois do
 --         corte (interno) ou da OC recebida (comprado): a diferenca e aceita e documentada.
 --       Cor base = espelho exato (existe ao menos uma linha cor x tamanho e nenhuma sem cor base). Cor apelido = REGRA NOVA (a Integracao nao a confere): existe ao menos uma linha e nenhuma sem apelido. Interno: o cadastro do tecido (Tecido 1); comprado: as variantes do produto.
--- REAVALIACAO: as condicoes sao calculadas na hora (mover e salvar leem o dado de agora, nao um valor guardado). Corrigir so o cadastro da cor ou receber a OC (tabelas sem gatilho da fila do kanban) nao destrava o card sozinho: ele destrava ao ser salvo ou movido de novo.
+-- REAVALIACAO: as condicoes sao calculadas na hora (mover e enviar leem o dado de agora), com UMA excecao: o custo previsto do card INTERNO e um valor GUARDADO no card, recalculado pela fila adiada do COMMIT (orcamento de 3 s por COMMIT); por isso o Preco de custo nao conta no Salvar e so vale ao sair da coluna / no envio. Corrigir so o cadastro da cor, o SKU (gravar SKU, trocar o Formato do SKU) ou receber a OC (caminhos sem a porta dos obrigatorios) nao muda nada na hora: o card e reavaliado no proximo salvar ou mover.
 -- JANELA DO DEPLOY: qualquer horario (so CREATE OR REPLACE; sem trava de tabela). Vai DEPOIS da 999500 na ordem da frente (993000 -> ... -> 999500 -> 999600 -> SITE); banco ANTES do site (o site novo conhece as 4 chaves).
--- DEPENDE DE: 994000/998600/999500 (_obrig_colunas_efetivas no texto da 999500), 993000 (_obrig_catalogo) e do kanban (_avaliar_condicoes_kanban_core no texto da 910000). A guarda aceita, POR FUNCAO, so o texto de ANTES ou o DEPOIS (reaplicar e no-op; estado misto passa).
---   O texto NEUTRO do _down da 994000 (freio geral ligado) em _obrig_colunas_efetivas e RECUSADO: para soltar o freio: 994000, 998600, 999500 e depois esta.
--- VOLTA: supabase/rollback/20261231999600_obrig_campos_integracao_down.sql (devolve as 4 ao texto de ANTES e apaga as 3 novas; nenhum dado muda: a lista do super admin e as colunas dos cards nao sao tocadas). LIFO: com esta viva, o _down da 999500 RECUSA (fixa o md5 de _obrig_colunas_efetivas): desfaca esta antes.
+-- DEPENDE DE: 994000/998600/999500 (_obrig_colunas_efetivas no texto da 999500; _obrig_veredito no texto da 994000), 993000 (_obrig_catalogo) e do kanban (_avaliar_condicoes_kanban_core no texto da 910000). A guarda aceita, POR FUNCAO, so o texto de ANTES ou o DEPOIS (reaplicar e no-op; estado misto passa).
+--   O texto NEUTRO do _down da 994000 (freio geral ligado) em _obrig_colunas_efetivas e em _obrig_veredito e RECUSADO: para soltar o freio: 994000, 998600, 999500 e depois esta.
+-- VOLTA: supabase/rollback/20261231999600_obrig_campos_integracao_down.sql (devolve as 5 ao texto de ANTES e apaga as 3 novas; nenhum dado muda: a lista do super admin e as colunas dos cards nao sao tocadas). LIFO: com esta viva, o _down da 999500 RECUSA (fixa o md5 de _obrig_colunas_efetivas): desfaca esta antes.
 -- Aplicar fora de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>. NUNCA \i dentro de BEGIN...ROLLBACK (o COMMIT vaza).
 -- ============================== ACCEPTED-MD5 (guarda; pg_get_functiondef) ==============================
 --   public._obrig_catalogo()
@@ -32,6 +36,9 @@
 --   public._avaliar_condicoes_kanban_core(uuid,uuid[])
 --       ANTES  02b58368012eb56952b701029363ecfa
 --       DEPOIS bd6b4dcc35ccde8e0d3981f97f341f93
+--   public._obrig_veredito(text[],jsonb,text[],boolean)
+--       ANTES  8d3aea7ad9693b0d671a9e07fb5b2bb2
+--       DEPOIS 775581463c28d54c8da2eb73afdc14e9
 --   funcoes NOVAS (DEPOIS):
 --   public._obrig_cond_ref_sku(uuid)
 --       DEPOIS 924d9e11debc484049b708cb533afc4a
@@ -62,7 +69,8 @@ BEGIN
       ('public._obrig_catalogo()', '574aed8ca45f1c9de307cdc6f08c54ba', 'fc4331d75a61e2de4fc4aede4bc9746c'),
       ('public._obrig_unidades()', '823fddb198294f5bbbc21665b22b400a', '7177f0b4d5ac582d2095535f6730c778'),
       ('public._obrig_colunas_efetivas(uuid,boolean,text[])', '58cb369a1e737cc06bd27a8431dbd018', 'b7553bb9aabdc9d9fe94463775c54145'),
-      ('public._avaliar_condicoes_kanban_core(uuid,uuid[])', '02b58368012eb56952b701029363ecfa', 'bd6b4dcc35ccde8e0d3981f97f341f93')
+      ('public._avaliar_condicoes_kanban_core(uuid,uuid[])', '02b58368012eb56952b701029363ecfa', 'bd6b4dcc35ccde8e0d3981f97f341f93'),
+      ('public._obrig_veredito(text[],jsonb,text[],boolean)', '8d3aea7ad9693b0d671a9e07fb5b2bb2', '775581463c28d54c8da2eb73afdc14e9')
     ) AS x(sig, antes, depois) LOOP
     IF to_regprocedure(r.sig) IS NULL THEN
       RAISE EXCEPTION 'obrig9996_dep: % nao existe - aplique antes a migration que a cria', r.sig USING ERRCODE = 'P0001';
@@ -88,9 +96,9 @@ BEGIN
       RAISE EXCEPTION 'obrig9996_fn: % ja existe com texto inesperado - confira antes de aplicar', r.sig USING ERRCODE = 'P0001';
     END IF;
   END LOOP;
-  -- o ACL de hoje das 4 que ja existem, para conferir que nao mudou
+  -- o ACL de hoje das 5 que ja existem, para conferir que nao mudou
   PERFORM set_config('app.obrig9996_acl', coalesce((SELECT string_agg(p.proname || ':' || coalesce(p.proacl::text, ''), ';' ORDER BY p.proname)
-                       FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = ANY (ARRAY['_obrig_catalogo', '_obrig_unidades', '_obrig_colunas_efetivas', '_avaliar_condicoes_kanban_core'])), ''), true);
+                       FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = ANY (ARRAY['_obrig_catalogo', '_obrig_unidades', '_obrig_colunas_efetivas', '_avaliar_condicoes_kanban_core', '_obrig_veredito'])), ''), true);
 END
 $guarda$;
 
@@ -634,6 +642,51 @@ AS $function$
   where m.tenant_id = _tenant and m.id = any(_ids);
 $function$;
 
+-- public._obrig_veredito(text[],jsonb,text[],boolean): o ponto unico do que conta no SALVAR (as 2 condicoes derivadas ficam de fora; o ACL fica como esta)
+CREATE OR REPLACE FUNCTION public._obrig_veredito(_exigidos text[], _depois jsonb, _unidades text[], _regra3 boolean)
+ RETURNS text[]
+ LANGUAGE plpgsql
+ IMMUTABLE
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_dep    jsonb := CASE WHEN jsonb_typeof(_depois) = 'object' THEN _depois ELSE '{}'::jsonb END;
+  -- as 2 condicoes DERIVADAS (ninguem as digita: o sistema as calcula depois do Salvar) nao contam no Salvar: ficam de fora dos exigidos em toda regra abaixo e na lista devolvida.
+  -- Continuam valendo ao SAIR da coluna e nos envios (conta propria, que nao passa por aqui).
+  v_ex     text[] := ARRAY(SELECT e.k FROM unnest(coalesce(_exigidos, '{}'::text[])) AS e(k)
+                            WHERE e.k IS NOT NULL AND e.k <> ALL (ARRAY['ref_sku_definidos', 'preco_custo_calculado']));
+  v_un     jsonb := public._obrig_unidades();
+  v_vazios text[];
+BEGIN
+  v_vazios := ARRAY(
+    SELECT x.k
+      FROM (SELECT DISTINCT e.k FROM unnest(v_ex) AS e(k)) x
+     WHERE (v_dep -> x.k) IS DISTINCT FROM 'true'::jsonb
+     ORDER BY array_position(public._obrig_catalogo(), x.k), x.k);
+  -- 1. nenhum exigido vazio depois: passa
+  IF cardinality(v_vazios) = 0 THEN
+    RETURN '{}'::text[];
+  END IF;
+  -- 2. nada de dado do produto mudou: passa
+  IF cardinality(coalesce(_unidades, '{}'::text[])) = 0 THEN
+    RETURN '{}'::text[];
+  END IF;
+  -- 3. (so com a regra 3) toda unidade mudada pertence a alguma condicao EXIGIDA e CUMPRIDA depois: passa.
+  --    Unidade desconhecida ou de "outra mudanca" ([]) nao pertence a nenhuma: recusa.
+  IF coalesce(_regra3, false) AND NOT EXISTS (
+       SELECT 1
+         FROM unnest(_unidades) AS u(u)
+        WHERE NOT EXISTS (
+                SELECT 1
+                  FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(v_un -> u.u) = 'array' THEN v_un -> u.u ELSE '[]'::jsonb END) AS c(c)
+                 WHERE c.c = ANY (v_ex) AND (v_dep -> c.c) = 'true'::jsonb)) THEN
+    RETURN '{}'::text[];
+  END IF;
+  -- 4. senao: recusa, com todos os exigidos vazios
+  RETURN v_vazios;
+END
+$function$;
+
 REVOKE EXECUTE ON FUNCTION public._obrig_cond_ref_sku(uuid) FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public._obrig_cond_preco_custo(uuid) FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public._obrig_cond_cor(uuid, boolean) FROM PUBLIC, anon, authenticated;
@@ -648,6 +701,7 @@ BEGIN
       ('public._obrig_unidades()', '7177f0b4d5ac582d2095535f6730c778'),
       ('public._obrig_colunas_efetivas(uuid,boolean,text[])', 'b7553bb9aabdc9d9fe94463775c54145'),
       ('public._avaliar_condicoes_kanban_core(uuid,uuid[])', 'bd6b4dcc35ccde8e0d3981f97f341f93'),
+      ('public._obrig_veredito(text[],jsonb,text[],boolean)', '775581463c28d54c8da2eb73afdc14e9'),
       ('public._obrig_cond_ref_sku(uuid)', '924d9e11debc484049b708cb533afc4a'),
       ('public._obrig_cond_preco_custo(uuid)', '318976348a4fb4bbe77e02aae3f96cc4'),
       ('public._obrig_cond_cor(uuid,boolean)', '656847f16c27ffcf26b0ed9f15f33365')
@@ -658,9 +712,9 @@ BEGIN
     END IF;
   END LOOP;
   IF coalesce((SELECT string_agg(p.proname || ':' || coalesce(p.proacl::text, ''), ';' ORDER BY p.proname)
-                 FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = ANY (ARRAY['_obrig_catalogo', '_obrig_unidades', '_obrig_colunas_efetivas', '_avaliar_condicoes_kanban_core'])), '')
+                 FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname = ANY (ARRAY['_obrig_catalogo', '_obrig_unidades', '_obrig_colunas_efetivas', '_avaliar_condicoes_kanban_core', '_obrig_veredito'])), '')
      IS DISTINCT FROM current_setting('app.obrig9996_acl', true) THEN
-    RAISE EXCEPTION 'obrig9996_pos: o ACL de alguma das 4 funcoes mudou' USING ERRCODE = 'P0001';
+    RAISE EXCEPTION 'obrig9996_pos: o ACL de alguma das 5 funcoes mudou' USING ERRCODE = 'P0001';
   END IF;
   IF has_function_privilege('authenticated', 'public._obrig_cond_ref_sku(uuid)', 'EXECUTE') OR has_function_privilege('anon', 'public._obrig_cond_ref_sku(uuid)', 'EXECUTE')
      OR has_function_privilege('authenticated', 'public._obrig_cond_preco_custo(uuid)', 'EXECUTE') OR has_function_privilege('anon', 'public._obrig_cond_preco_custo(uuid)', 'EXECUTE')
