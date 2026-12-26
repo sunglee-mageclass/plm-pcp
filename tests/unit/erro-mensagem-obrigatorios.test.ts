@@ -134,7 +134,7 @@ describe("mensagemErro — os textos dos obrigatórios", () => {
     expect(mensagemErro({ code: "P0002", message: "nao_encontrado: modelo" })).toBe("Este card não existe mais (outra pessoa pode tê-lo excluído). Recarregue a tela.");
   });
   it("Config da Loja: configuração inválida, campo desconhecido e só o super admin", () => {
-    for (const motivo of ["formato", "nivel", "nivel_formato", "condicao", "coluna", "exige_envio"]) {
+    for (const motivo of ["formato", "nivel", "nivel_formato", "condicao", "coluna", "exige_envio", "inicio"]) {
       expect(mensagemErro(p0001(`obrigatorios_config_invalida: ${motivo}`)), motivo).toBe("A configuração dos campos obrigatórios está inválida. Recarregue a página e tente de novo.");
     }
     expect(mensagemErro(p0001("obrigatorios_campo_desconhecido: campo_x,campo_y"))).toBe("Um dos campos escolhidos não existe mais na lista. Recarregue a página.");

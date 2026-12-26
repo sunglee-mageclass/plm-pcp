@@ -309,6 +309,8 @@ export function coletarPares(dados: Record<string, { de: unknown; para: unknown 
  * `tenant_config.obrig_colunas` como o banco o entrega a quem não vê custo (998800): `{ proprio: { <campo>: coluna | marca }, comprado: {...} }`, onde a MARCA `{de:null, para:null, oculto:true}` toma o lugar da
  * coluna das chaves com palavra de dinheiro (os 3 `preco_*_preenchido`). Devolve o resumo "Próprios: NCM → Em ajuste, Preço para venda → sem permissão para ver valores · Comprados: nenhum", ou `null` quando NÃO é esse desenho:
  * sem nenhuma entrada escondida (o resumo comum cuida), valor inteiro escondido, ou marca em QUALQUER outro lugar (o fluxo inteiro, chave fora do catálogo, nível mais fundo) — então o chamador esconde o campo todo.
+ * O `inicio` (ponto de partida padrão por kanban, 999500: `{ proprio?: coluna, comprado?: coluna }`) NÃO é entrada escondida nem desenho estranho: são só nomes de coluna, que o banco nunca esconde. Ele fica em `resto`
+ * (sem marca = passa) e `resumirObrigColunas` o escreve ("Exigir a partir de: <coluna> (cards fabricados)"); uma marca DENTRO dele cairia na falha fechado acima, como em qualquer outro lugar.
  */
 function resumoDoMapaObrigComEscondidas(v: unknown): string | null {
   if (v === null || typeof v !== "object" || Array.isArray(v) || ehValorOculto(v)) return null;

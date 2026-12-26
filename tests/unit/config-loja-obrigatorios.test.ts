@@ -9,8 +9,8 @@ import {
 } from "@/lib/config-loja-colab";
 import { pickKanban } from "@/lib/kanban-auto-config";
 import {
-  NAO_EXIGIR, TEXTO_COLUNA_ORFA, TEXTO_COLUNA_REPROVADO, TEXTO_DICA_GRADE, TEXTO_SEM_CAMPOS,
-  agruparLinhas, definirColunaObrig, linhasObrig, normalizarExigeEnvio, normalizarObrigColunas, opcoesColunaObrig, resumirObrigColunas, resumirObrigColunasDiferenca,
+  SEGUIR_KANBAN, TEXTO_COLUNA_ORFA, TEXTO_COLUNA_REPROVADO, TEXTO_DICA_GRADE, TEXTO_SEM_CAMPOS,
+  agruparLinhas, definirColunaObrig, linhasObrig, type InicioObrig, normalizarExigeEnvio, normalizarObrigColunas, opcoesColunaObrig, resumirObrigColunas, resumirObrigColunasDiferenca,
   type ColunaBoard,
 } from "@/lib/obrigatorios/config-tela";
 import { OBRIG_CAMPOS, OBRIG_NA_COMPRADO } from "@/lib/obrigatorios/catalogo";
@@ -19,6 +19,8 @@ import { paresDaLinha } from "@/lib/auditoria/agrupar";
 import { lerDado } from "@/lib/auditoria/leitor";
 
 const VAZIO = { proprio: {}, comprado: {} };
+/** O ponto de partida de um fluxo SEM nenhuma coluna ligada, como o seletor o mostra. */
+const SEM_INICIO: InicioObrig = { coluna: null, rotulo: null, estado: "ausente" };
 
 function cfgBase(extra: Record<string, unknown> = {}): ConfigLojaColab {
   return {
@@ -123,8 +125,8 @@ describe("opcoesColunaObrig — as opções dos 2 seletores", () => {
   it("R6: coluna MANUAL é opção como qualquer outra (só o Reprovado fica de fora)", () => {
     expect(opcoesColunaObrig(BOARD).some((c) => c.key === "stand_by")).toBe(true);
   });
-  it("o valor que significa 'Não exigir' nunca é uma chave de coluna", () => {
-    expect(BOARD.some((c) => c.key === NAO_EXIGIR)).toBe(false);
+  it("o valor que significa 'Seguir o kanban' nunca é uma chave de coluna", () => {
+    expect(BOARD.some((c) => c.key === SEGUIR_KANBAN)).toBe(false);
   });
 });
 
@@ -145,10 +147,10 @@ describe("definirColunaObrig — copia, nunca perde o que a tela não mostra", (
     expect(definirColunaObrig(mapa, "proprio", "inventado", "aprovado")).toBe(mapa);
     expect(definirColunaObrig(mapa, "outro" as any, "ncm_preenchido", "aprovado")).toBe(mapa);
   });
-  it("coluna vazia ou o valor de 'Não exigir' remove a chave", () => {
+  it("coluna vazia ou o valor de 'Seguir o kanban' remove a chave (o campo volta a seguir o ponto de partida)", () => {
     expect(definirColunaObrig(mapa, "proprio", "ncm_preenchido", null).proprio).toEqual({ peso_preenchido: "stand_by" });
     expect(definirColunaObrig(mapa, "proprio", "ncm_preenchido", "").proprio).toEqual({ peso_preenchido: "stand_by" });
-    expect(definirColunaObrig(mapa, "proprio", "ncm_preenchido", NAO_EXIGIR).proprio).toEqual({ peso_preenchido: "stand_by" });
+    expect(definirColunaObrig(mapa, "proprio", "ncm_preenchido", SEGUIR_KANBAN).proprio).toEqual({ peso_preenchido: "stand_by" });
   });
 });
 
@@ -168,18 +170,18 @@ describe("linhasObrig — o que o card do nível 2 mostra por campo", () => {
     const l = linhasObrig(args);
     expect(OBRIG_NA_COMPRADO).toContain("molde_preenchido");
     expect(l.find((x) => x.key === "molde_preenchido")!.comprado).toBe("nao_se_aplica");
-    expect(l.find((x) => x.key === "ncm_preenchido")!.comprado).toEqual({ gravada: null, estado: "nao_exigido" });
+    expect(l.find((x) => x.key === "ncm_preenchido")!.comprado).toEqual({ gravada: null, estado: "segue_kanban", inicio: SEM_INICIO });
   });
   it("loja SEM Produto Acabado/Importado: sem 2º seletor (comprado = null) — e o mapa `comprado` gravado fica como está", () => {
     expect(linhasObrig({ ...args, fluxoComprado: null }).every((x) => x.comprado === null)).toBe(true);
   });
-  it("estado: nao_exigido / ok (inclui coluna MANUAL e gravação com outra caixa) / coluna que sumiu / Reprovado gravado por fora", () => {
+  it("estado: segue_kanban / ok (inclui coluna MANUAL e gravação com outra caixa) / coluna que sumiu / Reprovado gravado por fora", () => {
     const colunas = { proprio: { ncm_preenchido: "Stand_By", peso_preenchido: "coluna_apagada", grade_preenchida: "reprovado" }, comprado: {} };
     const l = linhasObrig({ ...args, colunas });
-    expect(l.find((x) => x.key === "ncm_preenchido")!.proprio).toEqual({ gravada: "Stand_By", estado: "ok" });
-    expect(l.find((x) => x.key === "peso_preenchido")!.proprio).toEqual({ gravada: "coluna_apagada", estado: "orfa" });
-    expect(l.find((x) => x.key === "grade_preenchida")!.proprio).toEqual({ gravada: "reprovado", estado: "reprovado" });
-    expect(l.find((x) => x.key === "molde_preenchido")!.proprio).toEqual({ gravada: null, estado: "nao_exigido" });
+    expect(l.find((x) => x.key === "ncm_preenchido")!.proprio).toEqual({ gravada: "Stand_By", estado: "ok", inicio: SEM_INICIO });
+    expect(l.find((x) => x.key === "peso_preenchido")!.proprio).toEqual({ gravada: "coluna_apagada", estado: "orfa", inicio: SEM_INICIO });
+    expect(l.find((x) => x.key === "grade_preenchida")!.proprio).toEqual({ gravada: "reprovado", estado: "reprovado", inicio: SEM_INICIO });
+    expect(l.find((x) => x.key === "molde_preenchido")!.proprio).toEqual({ gravada: null, estado: "segue_kanban", inicio: SEM_INICIO });
   });
   it("Reprovado gravado num board que NÃO tem a coluna Reprovado = coluna que sumiu (não o aviso do Reprovado)", () => {
     const l = linhasObrig({ ...args, colunas: { proprio: { ncm_preenchido: "reprovado" }, comprado: {} }, fluxoProprio: BOARD.filter((c) => c.key !== "reprovado") });
@@ -199,7 +201,7 @@ describe("linhasObrig — o que o card do nível 2 mostra por campo", () => {
   });
   it("textos fixos dos avisos", () => {
     expect(TEXTO_COLUNA_ORFA).toBe("A coluna escolhida não existe mais: este campo não está sendo exigido.");
-    expect(TEXTO_COLUNA_REPROVADO).toBe('Reprovado não pode ser a coluna de um campo obrigatório. Escolha outra coluna ou "Não exigir".');
+    expect(TEXTO_COLUNA_REPROVADO).toBe('Reprovado não pode ser a coluna de um campo obrigatório. Escolha outra coluna ou "Seguir o kanban".');
   });
   it("M-6: a dica da grade só aparece no fluxo comprado, só em `grade_preenchida` e só com a seção s4 desligada no Fluxo de Revenda", () => {
     const comS4Off = linhasObrig({ ...args, revendaCampos: { s4: false } });
@@ -269,10 +271,10 @@ describe("resumirObrigColunasDiferenca — banner de conflito: SÓ as entradas q
     expect(a).not.toBe(b);
     for (const k of seis.slice(0, 5)) { expect(a).not.toContain(rot(k)); expect(b).not.toContain(rot(k)); } // o que é igual nos 2 lados fica de fora
   });
-  it("campo que só um lado tem: o outro lado diz 'não exigido'", () => {
+  it("campo que só um lado tem: o outro lado diz 'segue o kanban'", () => {
     const meu = { proprio: { ncm_preenchido: "em_ajuste" }, comprado: {} };
     expect(resumirObrigColunasDiferenca(meu, VAZIO)).toBe("Próprios: NCM → Em ajuste");
-    expect(resumirObrigColunasDiferenca(VAZIO, meu)).toBe("Próprios: NCM → não exigido");
+    expect(resumirObrigColunasDiferenca(VAZIO, meu)).toBe("Próprios: NCM → segue o kanban");
   });
   it("só entram os fluxos que diferem; usa o rótulo do quadro quando dado; lista todas as diferenças (sem '+N')", () => {
     const meu = { proprio: base, comprado: { peso_preenchido: "aprovado" } };

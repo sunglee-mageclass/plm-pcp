@@ -6,7 +6,7 @@ import { describe, it, expect } from "vitest";
 import { faltasEnvioPcp, textoAvisoEnvioPcp, rotuloDaChave } from "@/components/planejamento/planejamento-detail/ficha/obrigatorios-ficha";
 import type { ObrigConfig } from "@/lib/obrigatorios/regra";
 
-const cfg = (exigeEnvio: boolean): ObrigConfig => ({ permitidos: ["ncm_preenchido", "categoria_definida"], colunas: { proprio: {}, comprado: {} }, exigeEnvio });
+const cfg = (exigeEnvio: boolean): ObrigConfig => ({ permitidos: ["ncm_preenchido", "categoria_definida"], colunas: { proprio: {}, comprado: {} }, inicio: { proprio: null, comprado: null }, exigeEnvio });
 
 describe("faltasEnvioPcp", () => {
   it("1º envio com o NCM vazio: devolve o NCM", () => {

@@ -6,20 +6,21 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import { InfoHover } from "@/components/shared/InfoHover";
 import {
-  NAO_EXIGIR, TEXTO_COLUNA_ORFA, TEXTO_COLUNA_REPROVADO, TEXTO_SEM_CAMPOS,
-  agruparLinhas, linhasObrig, opcoesColunaObrig,
+  SEGUIR_KANBAN, TEXTO_BOTAO_INICIO, TEXTO_COLUNA_ORFA, TEXTO_COLUNA_REPROVADO, TEXTO_SEM_CAMPOS,
+  agruparLinhas, avisosInicio, linhasObrig, opcoesColunaObrig, textoSeguirKanban,
   type ColunaBoard, type LinhaObrig, type ObrigColunasMapa, type SeletorObrig,
 } from "@/lib/obrigatorios/config-tela";
 
-// NÍVEL 2 dos campos obrigatórios (Config da Loja; admin da loja e super admin): para cada campo que o super admin LIBEROU (nível 1), a coluna do quadro a partir da qual
-// o card só salva com o campo preenchido e não avança sem ele. Entra no rascunho `cfg` da página e grava no "Salvar" da página (compare-and-set por coluna, P0409 e anel de
-// presença como os outros blocos): este card NÃO grava nada sozinho. Toda a regra (opções, "Não exigir" remove a chave, o outro fluxo intacto, Reprovado/coluna que sumiu) mora em
-// `src/lib/obrigatorios/config-tela.ts`; aqui só se desenha.
+// NÍVEL 2 dos campos obrigatórios (Config da Loja; admin da loja e super admin): para cada campo que o super admin MARCOU (nível 1), a coluna do quadro a partir da qual
+// o card só salva com o campo preenchido e não avança sem ele. Por padrão o campo SEGUE o kanban: vale a partir da coluna em que a loja ligou "Exigir campos obrigatórios a partir daqui"
+// (nas listas "Status do Kanban" e "Fluxo de Revenda", logo acima/abaixo); aqui só se escolhe uma coluna PRÓPRIA, que vence essa. Entra no rascunho `cfg` da página e grava no "Salvar"
+// da página (compare-and-set por coluna, P0409 e anel de presença como os outros blocos): este card NÃO grava nada sozinho. Toda a regra (opções, "Seguir o kanban" remove a chave, o outro
+// fluxo intacto, Reprovado/coluna que sumiu) mora em `src/lib/obrigatorios/config-tela.ts`; aqui só se desenha.
 //  • o "Reprovado" nunca é opção (é a coluna dentro do fluxo em que nada é exigido); a coluna MANUAL pode (R6);
 //  • config gravada por fora com o Reprovado ou com uma coluna que sumiu do quadro aparece com aviso âmbar próprio e continua valendo no banco como está até a pessoa trocar e salvar;
 //  • o 2º seletor ("Comprados") só existe se a loja usa Produto Acabado/Importado; o campo que não vale para o comprado mostra "não se aplica".
 
-const TEXTO_AJUDA = "A partir da coluna escolhida, o card só salva com o campo preenchido e não avança para a coluna seguinte enquanto ele estiver vazio.";
+const TEXTO_AJUDA = `Os campos marcados pelo super admin valem a partir da coluna em que você ligar "${TEXTO_BOTAO_INICIO}" (nas colunas do kanban). Se quiser, escolha aqui uma coluna própria para um campo. Daí em diante o card só salva com o campo preenchido e não avança enquanto ele estiver vazio.`;
 const ROTULO_ENVIO = "Exigir também ao enviar à Explosão e ao enviar para PCP";
 
 const AVISO = "text-xs text-amber-700 dark:text-amber-300";
@@ -36,15 +37,15 @@ function SeletorColuna({
 }) {
   const gravada = sel.gravada === null ? "" : normKey(sel.gravada);
   const fora = sel.estado === "orfa" || sel.estado === "reprovado";
-  const valor = sel.estado === "nao_exigido" ? NAO_EXIGIR : gravada;
+  const valor = sel.estado === "segue_kanban" ? SEGUIR_KANBAN : gravada;
   return (
     <div className="space-y-1">
-      <Select value={valor} disabled={disabled} onValueChange={(v) => onChange(v === NAO_EXIGIR ? null : v)}>
+      <Select value={valor} disabled={disabled} onValueChange={(v) => onChange(v === SEGUIR_KANBAN ? null : v)}>
         <SelectTrigger id={id} aria-label={rotuloAcessivel} className="w-full sm:w-56">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
-          <SelectItem value={NAO_EXIGIR}>Não exigir</SelectItem>
+          <SelectItem value={SEGUIR_KANBAN}>{textoSeguirKanban(sel.inicio)}</SelectItem>
           {opcoes.map((o) => (
             <SelectItem key={o.key} value={o.key}>{o.label}</SelectItem>
           ))}
@@ -150,6 +151,7 @@ export function CamposObrigatoriosCard({
   const opcoesProprio = opcoesColunaObrig(fluxoProprio);
   const opcoesComprado = opcoesColunaObrig(fluxoComprado ?? []);
   const grupos = agruparLinhas(linhas);
+  const avisos = avisosInicio(linhas);
 
   return (
     <Card>
@@ -169,6 +171,9 @@ export function CamposObrigatoriosCard({
           )}
           {!erro && permitidos === undefined && <p className="text-sm text-muted-foreground">Carregando…</p>}
           {permitidos !== undefined && linhas.length === 0 && <p className="text-sm text-muted-foreground">{TEXTO_SEM_CAMPOS}</p>}
+          {avisos.map((a) => (
+            <p key={a.fluxo} role="status" className={AVISO}>{a.texto}</p>
+          ))}
           {grupos.map((g) => (
             <div key={g.grupo} className="space-y-2">
               <div className="text-xs font-medium text-muted-foreground">{g.grupo}</div>

@@ -63,14 +63,16 @@ describe("CamposObrigatoriosSuperAdminCard (nível 1)", () => {
 
   it("título, ajuda, os 39 campos por grupo, as marcadas e o botão Salvar lista (fechado até mexer)", () => {
     montar(nivel1());
-    expect(texto()).toContain("Campos que a loja pode exigir");
-    expect(texto()).toContain("Tirar um campo daqui desliga a exigência dele na loja. A coluna escolhida fica guardada.");
+    expect(texto()).toContain("Campos obrigatórios da loja");
+    expect(texto()).not.toContain("liberados");
+    expect(texto()).toContain("Marque os campos que esta loja vai exigir. Onde passam a valer: Config da Loja, nas colunas do kanban.");
+    expect(texto()).not.toContain("Tirar um campo daqui");
     expect(texto()).toContain("Planejamento");
     expect(texto()).toContain("Desenvolvimento");
     const caixas = Array.from(el.querySelectorAll("button[role=checkbox]"));
     expect(caixas).toHaveLength(OBRIG_CAMPOS.length);
     expect(caixas.filter((c) => c.getAttribute("aria-checked") === "true")).toHaveLength(1);
-    expect(texto()).toContain("1 de 39 liberados");
+    expect(texto()).toContain("1 de 39 marcados");
     expect(botao("Salvar lista")!.disabled).toBe(true);
     expect(el.querySelector('[data-colab-path="cfg:obrig_permitidos"]')).not.toBeNull();
   });
@@ -81,7 +83,7 @@ describe("CamposObrigatoriosSuperAdminCard (nível 1)", () => {
     clicar(el.querySelector("#obrig-perm-peso_preenchido")!);
     expect(rpc).not.toHaveBeenCalled();
     expect(texto()).toContain("alterações não salvas");
-    expect(texto()).toContain("2 de 39 liberados");
+    expect(texto()).toContain("2 de 39 marcados");
     expect(botao("Salvar lista")!.disabled).toBe(false);
     expect(onDirtyChange).toHaveBeenLastCalledWith(true);
   });
@@ -144,9 +146,9 @@ describe("CamposObrigatoriosSuperAdminCard (nível 1)", () => {
   it("trocar de loja com marcações não salvas NÃO leva o rascunho para a outra loja", () => {
     montar(nivel1());
     clicar(el.querySelector("#obrig-perm-peso_preenchido")!);
-    expect(texto()).toContain("2 de 39 liberados");
+    expect(texto()).toContain("2 de 39 marcados");
     act(() => { raiz!.render(h(QueryClientProvider, { client: new QueryClient() }, nivel1({ tenantId: "loja-2", permitidos: ["ncm_preenchido"] })(new QueryClient()))); });
-    expect(texto()).toContain("1 de 39 liberados");
+    expect(texto()).toContain("1 de 39 marcados");
     expect(texto()).not.toContain("alterações não salvas");
   });
 });
@@ -174,13 +176,14 @@ describe("CamposObrigatoriosCard (nível 2)", () => {
   it("título, ajuda e SÓ os campos liberados no nível 1, cada um com o seletor 'A partir de' (e o dos Comprados)", () => {
     nivel2();
     expect(texto()).toContain("Campos obrigatórios");
-    expect(texto()).toContain("A partir da coluna escolhida, o card só salva com o campo preenchido e não avança para a coluna seguinte enquanto ele estiver vazio.");
+    expect(texto()).toContain('Os campos marcados pelo super admin valem a partir da coluna em que você ligar "Exigir campos obrigatórios a partir daqui"');
     expect(el.querySelectorAll("[data-campo]")).toHaveLength(3);
     expect(texto()).toContain("NCM");
     expect(texto()).not.toContain("Peso");
     expect(texto()).toContain("A partir de");
     expect(texto()).toContain("Comprados: a partir de");
-    expect(gatilho("NCM: a partir de").textContent).toContain("Não exigir");
+    expect(gatilho("NCM: a partir de").textContent).toContain("Seguir o kanban");
+    expect(gatilho("NCM: a partir de").textContent).not.toContain("Não exigir");
     expect(gatilho("NCM: comprados, a partir de")).toBeDefined();
   });
 
@@ -220,17 +223,18 @@ describe("CamposObrigatoriosCard (nível 2)", () => {
     expect(gatilhos()).toHaveLength(3);
   });
 
-  it("coluna escolhida aparece no seletor, inclusive a MANUAL (R6); o outro seletor segue em 'Não exigir'", () => {
+  it("coluna escolhida aparece no seletor, inclusive a MANUAL (R6); o outro seletor segue o kanban", () => {
     nivel2({ colunas: { proprio: { ncm_preenchido: "stand_by" }, comprado: {} } });
     expect(gatilho("NCM: a partir de").textContent).toContain("Stand By");
-    expect(gatilho("NCM: comprados, a partir de").textContent).toContain("Não exigir");
+    expect(gatilho("NCM: comprados, a partir de").textContent).toContain("Seguir o kanban");
   });
 
   it("coluna que sumiu do quadro: aviso âmbar, e o seletor diz que ela não existe mais", () => {
     nivel2({ colunas: { proprio: { ncm_preenchido: "coluna_apagada" }, comprado: {} } });
     expect(texto()).toContain(TEXTO_COLUNA_ORFA);
     expect(gatilho("NCM: a partir de").textContent).toContain("Coluna que não existe mais");
-    expect(Array.from(el.querySelectorAll('[role="status"]')).map((x) => x.textContent)).toEqual([TEXTO_COLUNA_ORFA]); // o leitor de tela anuncia o aviso
+    expect(Array.from(el.querySelectorAll('[role="status"]')).map((x) => x.textContent)).toContain(TEXTO_COLUNA_ORFA); // o leitor de tela anuncia o aviso
+    expect(el.querySelector('[data-campo="ncm_preenchido"] [role="status"]')!.textContent).toBe(TEXTO_COLUNA_ORFA);
   });
 
   it("Reprovado gravado por fora: aviso próprio (e só ele), sem a opção disponível para escolher", () => {
@@ -238,7 +242,7 @@ describe("CamposObrigatoriosCard (nível 2)", () => {
     expect(texto()).toContain(TEXTO_COLUNA_REPROVADO);
     expect(texto()).not.toContain(TEXTO_COLUNA_ORFA);
     expect(gatilho("NCM: a partir de").textContent).toContain("Reprovado (não permitido)");
-    expect(Array.from(el.querySelectorAll('[role="status"]')).map((x) => x.textContent)).toEqual([TEXTO_COLUNA_REPROVADO]);
+    expect(Array.from(el.querySelectorAll('[data-campo="ncm_preenchido"] [role="status"]')).map((x) => x.textContent)).toEqual([TEXTO_COLUNA_REPROVADO]);
   });
 
   it("os 2 blocos levam o anel de presença/conflito da página (`cfg:obrig_colunas` e `cfg:obrig_exige_envio`) e as classes do anel", () => {
@@ -271,14 +275,14 @@ describe("CamposObrigatoriosCard (nível 2)", () => {
     expect(TEXTO_DICA_GRADE).toContain("Lista tipo Excel");
   });
 
-  it("o seletor aberto oferece 'Não exigir' e as colunas do quadro, e NUNCA o Reprovado; escolher chama a página com o campo e a coluna", async () => {
+  it("o seletor aberto oferece 'Seguir o kanban' (e NÃO 'Não exigir') e as colunas do quadro, e NUNCA o Reprovado; escolher chama a página com o campo e a coluna", async () => {
     const p = nivel2();
     const g = gatilho("NCM: a partir de");
     await act(async () => {
       g.dispatchEvent(new (window as any).PointerEvent("pointerdown", { bubbles: true, cancelable: true, button: 0, pointerType: "mouse", ctrlKey: false }));
     });
     const opcoes = Array.from(document.body.querySelectorAll('[role="option"]')) as HTMLElement[];
-    expect(opcoes.map((o) => (o.textContent ?? "").trim())).toEqual(["Não exigir", "Em Modelagem", "Stand By", "Aprovado"]);
+    expect(opcoes.map((o) => (o.textContent ?? "").trim())).toEqual(["Seguir o kanban (nenhuma coluna exige ainda)", "Em Modelagem", "Stand By", "Aprovado"]);
     expect(opcoes.some((o) => /reprovado/i.test(o.textContent ?? ""))).toBe(false);
     await act(async () => {
       const alvo = opcoes.find((o) => (o.textContent ?? "").includes("Stand By"))!;
@@ -286,6 +290,33 @@ describe("CamposObrigatoriosCard (nível 2)", () => {
       alvo.click();
     });
     expect(p.onEscolherColuna).toHaveBeenCalledWith("proprio", "ncm_preenchido", "stand_by");
+  });
+
+  it("sem ponto de partida e com campo seguindo o kanban: UM aviso por fluxo 'Nenhuma coluna exige ainda' (não um por campo); campo com coluna própria não conta", () => {
+    nivel2();
+    const avisos = Array.from(el.querySelectorAll('[role="status"]')).map((x) => x.textContent ?? "");
+    expect(avisos).toHaveLength(2); // cards fabricados + produtos comprados
+    expect(avisos[0]).toMatch(/^Cards fabricados: Nenhuma coluna exige ainda/);
+    expect(avisos[1]).toMatch(/^Produtos comprados: Nenhuma coluna exige ainda/);
+    act(() => { raiz!.unmount(); }); document.body.replaceChildren();
+    nivel2({ permitidos: ["ncm_preenchido"], colunas: { proprio: { ncm_preenchido: "stand_by" }, comprado: { ncm_preenchido: "aprovado" } } });
+    expect(el.querySelectorAll('[role="status"]')).toHaveLength(0);
+  });
+
+  it("com ponto de partida válido: o seletor diz 'Seguir o kanban (a partir de <coluna>)' e não há aviso; só vale no fluxo dele", () => {
+    nivel2({ colunas: { proprio: {}, comprado: {}, inicio: { proprio: "stand_by" } } });
+    expect(gatilho("NCM: a partir de").textContent).toContain("Seguir o kanban (a partir de Stand By)");
+    expect(gatilho("NCM: comprados, a partir de").textContent).toContain("Seguir o kanban (nenhuma coluna exige ainda)");
+    const avisos = Array.from(el.querySelectorAll('[role="status"]')).map((x) => x.textContent ?? "");
+    expect(avisos).toHaveLength(1);
+    expect(avisos[0]).toMatch(/^Produtos comprados: Nenhuma coluna exige ainda/);
+  });
+
+  it("ponto de partida que sumiu do quadro: o aviso diz isso (e nada trava)", () => {
+    nivel2({ colunas: { proprio: {}, comprado: {}, inicio: { proprio: "coluna_apagada" } }, fluxoComprado: null });
+    const avisos = Array.from(el.querySelectorAll('[role="status"]')).map((x) => x.textContent ?? "");
+    expect(avisos).toEqual(["Cards fabricados: A coluna de partida do kanban não existe mais: este campo não está sendo exigido. Ligue \"Exigir campos obrigatórios a partir daqui\" em outra coluna."]);
+    expect(gatilho("NCM: a partir de").textContent).toContain("a coluna de partida não existe mais");
   });
 });
 
@@ -298,7 +329,14 @@ describe("Config da Loja — ligação dos 2 cards (gate de fonte)", () => {
   });
   it("o nível 2 grava pelo rascunho `cfg` (Salvar da página) e o nível 1 NÃO passa pelo Salvar da página", () => {
     expect(pagina).toContain("definirColunaObrig(c.obrig_colunas, fluxo, campo, coluna)");
+    expect(pagina).toContain("definirInicioObrig(c.obrig_colunas, fluxo, coluna)"); // o botão da coluna também só mexe no rascunho
     expect(pagina).not.toMatch(/obrig_definir_permitidos/);
+  });
+  it("o botão 'Exigir campos obrigatórios a partir daqui' está nas 2 listas (Status do Kanban e Fluxo de Revenda), sempre via ObrigInicioToggle e estadoInicioDaColuna", () => {
+    expect(pagina).toMatch(/<ObrigInicioToggle\s+label=\{label\}\s+estado=\{estadoInicioDaColuna\(cfg\.obrig_colunas\.inicio\?\.proprio, key, boardKeysTela\)\}/);
+    expect(pagina).toMatch(/<ObrigInicioToggle\s+label=\{label\}\s+estado=\{estadoInicioDaColuna\(inicioObrig, key, fluxoKeys\)\}/);
+    expect(pagina).toContain('onToggle={(ligar) => ligarInicioObrig("proprio", ligar ? key : null)}');
+    expect(pagina).toContain('onInicioObrigChange={(coluna) => ligarInicioObrig("comprado", coluna)}');
   });
   it("a guarda de 'alterações não salvas' enxerga o rascunho do nível 1", () => {
     expect(pagina).toContain("useUnsavedGuard({ dirty: dirty || listaObrigSuja, blockNav: true })");

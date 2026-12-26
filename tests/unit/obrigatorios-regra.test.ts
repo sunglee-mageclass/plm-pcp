@@ -14,13 +14,14 @@ import {
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 interface CasoRegua { nome: string; fluxo: string[]; status: string | null; permitidos: string[]; colunas: Record<string, string>; comprado?: boolean; esperado: string[] }
 interface CasoVeredito { nome: string; exigidos: string[]; depois: Record<string, boolean>; unidades: string[]; regra3: boolean; esperado: string[] }
-const fixture = (): { regua: CasoRegua[]; veredito: CasoVeredito[] } => JSON.parse(readFileSync(ROOT + "tests/fixtures/obrigatorios-casos.json", "utf8"));
+interface CasoInicio { nome: string; fluxo: string[]; status: string; permitidos: string[]; obrigColunas: unknown; comprado: boolean; efetivas: Record<string, string>; esperado: string[] }
+const fixture = (): { regua: CasoRegua[]; veredito: CasoVeredito[]; inicio: CasoInicio[] } => JSON.parse(readFileSync(ROOT + "tests/fixtures/obrigatorios-casos.json", "utf8"));
 
 /** A config que a fixture descreve: lista do nível 1 e a coluna escolhida só no nível do produto (o outro fica vazio, como `montaLoja` do banco). */
 function cfgDoCaso(c: { permitidos: string[]; colunas: Record<string, string>; comprado?: boolean }): ObrigConfig {
   const nivel: Fluxo = c.comprado ? "comprado" : "proprio";
   const outro: Fluxo = c.comprado ? "proprio" : "comprado";
-  return { permitidos: OBRIG_CAMPOS.map((x) => x.key).filter((k) => c.permitidos.includes(k)), colunas: { [nivel]: { ...c.colunas }, [outro]: {} } as Record<Fluxo, Record<string, string>>, exigeEnvio: true };
+  return { permitidos: OBRIG_CAMPOS.map((x) => x.key).filter((k) => c.permitidos.includes(k)), colunas: { [nivel]: { ...c.colunas }, [outro]: {} } as Record<Fluxo, Record<string, string>>, inicio: { proprio: null, comprado: null }, exigeEnvio: true };
 }
 
 describe("obrigatórios — catálogo", () => {
@@ -68,6 +69,35 @@ describe("obrigatórios — exigidosNaPosicao (fixture `regua`, mesmos esperados
   }
 });
 
+describe("obrigatórios — o ponto de partida `inicio` (fixture `inicio`, mesmos esperados do SQL da 999500)", () => {
+  const casos = fixture().inicio;
+  it("a fixture tem os 14 casos", () => expect(casos.length).toBeGreaterThanOrEqual(14));
+  for (const c of casos) {
+    it(c.nome, () => {
+      const cfg = lerObrigConfig({ obrig_colunas: c.obrigColunas }, c.permitidos);
+      const fluxo: Fluxo = c.comprado ? "comprado" : "proprio";
+      expect(colunasEfetivas(cfg, fluxo, c.fluxo), "colunas efetivas").toEqual(c.efetivas);
+      expect(exigidosNaPosicao(cfg, fluxo, c.fluxo, c.status), "exigidos").toEqual(c.esperado);
+    });
+  }
+  it("lerObrigConfig lê o `inicio`: só texto não vazio, por fluxo; chave estranha, null, número e não-objeto = nenhum", () => {
+    expect(lerObrigConfig({ obrig_colunas: { inicio: { proprio: "b", comprado: " c " } } }, []).inicio).toEqual({ proprio: "b", comprado: " c " });
+    expect(lerObrigConfig({ obrig_colunas: { inicio: { proprio: "", comprado: null, outro: "x" } } }, []).inicio).toEqual({ proprio: null, comprado: null });
+    for (const lixo of [null, [], "b", 7, true, ["b"]]) expect(lerObrigConfig({ obrig_colunas: { inicio: lixo } }, []).inicio, JSON.stringify(lixo)).toEqual({ proprio: null, comprado: null });
+    expect(lerObrigConfig(null, null).inicio).toEqual({ proprio: null, comprado: null });
+  });
+  it("config montada à mão SEM `inicio` (testes e telas antigas) não quebra: nenhum ponto de partida", () => {
+    const antiga = { permitidos: ["ncm_preenchido"], colunas: { proprio: { ncm_preenchido: "c" }, comprado: {} }, exigeEnvio: true } as unknown as ObrigConfig;
+    expect(colunasEfetivas(antiga, "proprio", ["a", "b", "c"])).toEqual({ ncm_preenchido: "c" });
+    expect(colunasEfetivas(antiga, "comprado", ["a", "b", "c"])).toEqual({});
+  });
+  it("campo com coluna própria órfã NÃO é órfão do ponto de partida: colunasOrfas segue listando só as próprias", () => {
+    const cfg = lerObrigConfig({ obrig_colunas: { proprio: { ncm_preenchido: "sumiu" }, inicio: { proprio: "b" } } }, ["ncm_preenchido", "categoria_definida"]);
+    expect(colunasOrfas(cfg, "proprio", ["a", "b", "c"])).toEqual(["ncm_preenchido"]);
+    expect(colunasEfetivas(cfg, "proprio", ["a", "b", "c"])).toEqual({ categoria_definida: "b" });
+  });
+});
+
 describe("obrigatórios — colunasEfetivas e colunasOrfas", () => {
   const FLUXO = ["a", "b", "c", "d", "e"];
   const cfg: ObrigConfig = {
@@ -76,6 +106,7 @@ describe("obrigatórios — colunasEfetivas e colunasOrfas", () => {
       proprio: { ncm_preenchido: "  C ", categoria_definida: "z", aviamento_definido: "b", estilista_definido: "a" },
       comprado: { ncm_preenchido: "d", aviamento_definido: "b", categoria_definida: "reprovado" },
     },
+    inicio: { proprio: null, comprado: null },
     exigeEnvio: true,
   };
   it("só chaves permitidas, com coluna no fluxo (normalizada); o resto fica de fora", () => {
@@ -117,7 +148,7 @@ describe("obrigatórios — veredito (fixture `veredito`, mesmos esperados do SQ
 });
 
 describe("obrigatórios — lerObrigConfig (forma inválida = vazio, nunca lança)", () => {
-  const VAZIO: ObrigConfig = { permitidos: [], colunas: { proprio: {}, comprado: {} }, exigeEnvio: true };
+  const VAZIO: ObrigConfig = { permitidos: [], colunas: { proprio: {}, comprado: {} }, inicio: { proprio: null, comprado: null }, exigeEnvio: true };
   it("lixo: null, indefinido, lista no lugar de objeto, texto e número", () => {
     for (const lixo of [null, undefined, [], [1, 2], "x", 7, true]) {
       expect(lerObrigConfig(lixo, lixo)).toEqual(VAZIO);
@@ -148,6 +179,7 @@ describe("obrigatórios — lerObrigConfig (forma inválida = vazio, nunca lanç
     expect(cfg).toEqual({
       permitidos: ["categoria_definida", "ncm_preenchido"],
       colunas: { proprio: { ncm_preenchido: "c", categoria_definida: " b " }, comprado: { ncm_preenchido: "d" } },
+      inicio: { proprio: null, comprado: null },
       exigeEnvio: false,
     });
   });

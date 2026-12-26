@@ -41,8 +41,11 @@ import { InsumosPadraoCard } from "@/components/configuracoes/InsumosPadraoCard"
 import { LossPadraoCard } from "@/components/configuracoes/LossPadraoCard";
 import { descricaoLossPadrao, lossPadraoDoServidor } from "@/lib/loss-padrao";
 import {
-  definirColunaObrig, humanizarColuna, normalizarExigeEnvio, normalizarObrigColunas, resumirObrigColunas, resumirObrigColunasDiferenca, type ObrigColunasMapa,
+  definirColunaObrig, definirInicioObrig, estadoInicioDaColuna, humanizarColuna, normalizarExigeEnvio, normalizarObrigColunas,
+  resumirObrigColunas, resumirObrigColunasDiferenca, type ObrigColunasMapa,
 } from "@/lib/obrigatorios/config-tela";
+import { ObrigInicioToggle } from "@/components/admin/ObrigInicioToggle";
+import type { Fluxo as FluxoObrig } from "@/lib/obrigatorios/regra";
 import { CamposObrigatoriosCard } from "@/components/admin/CamposObrigatoriosCard";
 import { CamposObrigatoriosSuperAdminCard } from "@/components/admin/CamposObrigatoriosSuperAdminCard";
 import { useObrigPermitidos } from "@/hooks/useObrigConfig";
@@ -1224,6 +1227,8 @@ function ConfiguracoesLojaPage() {
   const fluxoRevendaTela = fluxoDoModelo("revenda", kanbanCfgTela).map((c) => c.key);
   // Campos obrigatórios: o 2º seletor ("Comprados") só existe se a loja usa Produto Acabado ou Importado (revenda e importado são os dois cards "comprados").
   const usaComprados = !!(modules as any).produto_acabado || !!(modules as any).produto_importado;
+  // Campos obrigatórios: o botão "Exigir campos obrigatórios a partir daqui" das colunas dos 2 kanbans. Só vai para o rascunho (`setCfg` FUNCIONAL, sobre o mapa mais novo) e grava no Salvar da página.
+  const ligarInicioObrig = (fluxo: FluxoObrig, coluna: string | null) => setCfg((c) => ({ ...c, obrig_colunas: definirInicioObrig(c.obrig_colunas, fluxo, coluna) }));
   // Os nomes das colunas do quadro, para o banner de conflito dizer "Prova: Aprovado, Corte" em vez de "[N campos]".
   const rotulosDoQuadro = new Map(boardTela.map((c) => [c.key, c.label] as const));
   // O banner chama `resumir` uma vez por lado (meu / novo). No "pode ir para" o resumo mostra SÓ as colunas que diferem entre os dois lados; o outro lado vem do conflito
@@ -1453,6 +1458,12 @@ function ConfiguracoesLojaPage() {
                   }))
                 }
               />
+              <ObrigInicioToggle
+                label={label}
+                estado={estadoInicioDaColuna(cfg.obrig_colunas.inicio?.proprio, key, boardKeysTela)}
+                disabled={!hydrated}
+                onToggle={(ligar) => ligarInicioObrig("proprio", ligar ? key : null)}
+              />
             </>
           );
         }}
@@ -1620,6 +1631,8 @@ function ConfiguracoesLojaPage() {
           requisitos={cfg.revenda_kanban_requisitos}
           transicoes={cfg.revenda_kanban_transicoes}
           campos={cfg.revenda_campos}
+          inicioObrig={cfg.obrig_colunas.inicio?.comprado ?? null}
+          onInicioObrigChange={(coluna) => ligarInicioObrig("comprado", coluna)}
           chaveLigada={kanbanChaveLigada}
           condsModuloOff={condsModuloOff}
           onColunasChange={(revenda_kanban_colunas) => setCfg((c) => ({ ...c, revenda_kanban_colunas }))}
@@ -2344,6 +2357,8 @@ function FluxoRevendaCard({
   requisitos,
   transicoes,
   campos,
+  inicioObrig,
+  onInicioObrigChange,
   chaveLigada,
   condsModuloOff,
   onColunasChange,
@@ -2361,6 +2376,9 @@ function FluxoRevendaCard({
   // a página faz a conta com `alternarDestinoSeguro` e a base carregada).
   transicoes: Record<string, string[]>;
   campos: Record<string, boolean>;
+  // Campos obrigatórios: o ponto de partida dos comprados (`obrig_colunas.inicio.comprado`; `null` = nenhuma coluna ligada) e quem o muda (liga numa coluna ou desliga com `null`; só vai para o rascunho).
+  inicioObrig: string | null;
+  onInicioObrigChange: (coluna: string | null) => void;
   // Baixo 3: chave `kanban_automatico` LIGADA no banco — sem ela as etiquetas Entrada/Automática/Manual
   // e o Reprovado travado mentiriam (nenhuma coluna anda sozinha de verdade).
   chaveLigada: boolean;
@@ -2470,6 +2488,11 @@ function FluxoRevendaCard({
                       podeIrPara={podeIrPara}
                     />
                   )}
+                  <ObrigInicioToggle
+                    label={label}
+                    estado={estadoInicioDaColuna(inicioObrig, key, fluxoKeys)}
+                    onToggle={(ligar) => onInicioObrigChange(ligar ? key : null)}
+                  />
                 </>
               );
               return (

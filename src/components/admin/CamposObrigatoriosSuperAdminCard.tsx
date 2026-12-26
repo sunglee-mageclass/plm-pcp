@@ -13,12 +13,12 @@ import { mensagemErro } from "@/lib/erro-mensagem";
 import { OBRIG_CAMPOS } from "@/lib/obrigatorios/catalogo";
 import { agruparLinhas, grupoDoCampo } from "@/lib/obrigatorios/config-tela";
 
-// NÍVEL 1 dos campos obrigatórios (Config da Loja; SÓ o super admin): quais campos esta loja PODE exigir. É uma lista por loja, guardada em tabela própria e gravada
+// NÍVEL 1 dos campos obrigatórios (Config da Loja; SÓ o super admin): quais campos esta loja EXIGE — marcar = obrigatório. É uma lista por loja, guardada em tabela própria e gravada
 // SÓ pela RPC `obrig_definir_permitidos` — por isso tem o SEU botão "Salvar lista" (não vai no "Salvar" da página) e nada grava antes dele: marcar caixas só mexe no rascunho local.
 // O rascunho é amarrado à loja em que foi começado: trocar de loja (o super admin troca pelo seletor do topo) nunca leva marcações para a outra.
-// Tirar um campo da lista desliga a exigência dele na loja, mas a coluna que a loja escolheu continua guardada (o nível 2 não é tocado).
+// Desmarcar um campo (ou tudo) desliga a exigência dele na loja, mas a coluna que a loja escolheu continua guardada (o nível 2 não é tocado). Onde os marcados passam a valer: Config da Loja, nas colunas do kanban.
 
-const TEXTO_AJUDA = "Tirar um campo daqui desliga a exigência dele na loja. A coluna escolhida fica guardada.";
+const TEXTO_AJUDA = "Marque os campos que esta loja vai exigir. Onde passam a valer: Config da Loja, nas colunas do kanban.";
 
 type Rascunho = { tenantId: string; campos: ReadonlySet<string> };
 
@@ -99,7 +99,7 @@ export function CamposObrigatoriosSuperAdminCard({
     <Card data-colab-path="cfg:obrig_permitidos">
       <CardHeader>
         <div className="flex items-center gap-2">
-          <CardTitle>Campos que a loja pode exigir</CardTitle>
+          <CardTitle>Campos obrigatórios da loja</CardTitle>
           <UnsavedIndicator show={sujo} className="ml-auto shrink-0" />
         </div>
         <CardDescription>{TEXTO_AJUDA}</CardDescription>
@@ -138,7 +138,7 @@ export function CamposObrigatoriosSuperAdminCard({
           ))}
       </CardContent>
       <CardFooter className="justify-between gap-2">
-        <span className="text-xs text-muted-foreground">{aberto ? `${marcados.size} de ${OBRIG_CAMPOS.length} liberados` : ""}</span>
+        <span className="text-xs text-muted-foreground">{aberto ? `${marcados.size} de ${OBRIG_CAMPOS.length} marcados` : ""}</span>
         <Button
           type="button"
           size="sm"

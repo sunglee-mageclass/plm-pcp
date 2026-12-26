@@ -2,7 +2,7 @@
  * CAMPOS OBRIGATÓRIOS EM 2 NÍVEIS (Deploy E, item a) — a RÉGUA, o VEREDITO e a leitura da config no cliente. ESPELHO PURO do banco.
  *
  * ⚠️ `exigidosNaPosicao` ≡ `_obrig_exigidos`, `colunasEfetivas` ≡ `_obrig_colunas_efetivas`, `veredito` ≡ `_obrig_veredito`, `lerObrigConfig` ≡ `_obrig_cfg`
- * (migration 20261231994000, depois a 998600 só põe o MATERIALIZED na CTE). A fixture `tests/fixtures/obrigatorios-casos.json` (listas `regua` e `veredito`) roda dos
+ * (migration 20261231994000; a 998600 põe o MATERIALIZED na CTE; a 999500 põe o ponto de partida `inicio` por kanban). A fixture `tests/fixtures/obrigatorios-casos.json` (listas `regua` e `veredito`) roda dos
  * dois lados: tests/integration/obrig-regua.test.ts (SQL) e tests/unit/obrigatorios-regra.test.ts (aqui). Ao mudar um lado, mude o outro.
  *
  * O que é "cumprido": só `=== true` (o SQL compara com `'true'::jsonb`; valor solto, texto "true" ou número não conta).
@@ -18,9 +18,11 @@ export type Fluxo = "proprio" | "comprado";
  * A config dos 2 níveis, já lida e limpa.
  *  - `permitidos`: o nível 1 (o que a loja PODE exigir), só chaves do catálogo, na ordem dele.
  *  - `colunas`: o nível 2 — por fluxo, `{ condição: coluna escolhida }` (a coluna como foi gravada; quem usa normaliza, como o banco).
+ *  - `inicio`: o ponto de partida padrão de cada kanban (Config da Loja, botão "Exigir campos obrigatórios a partir daqui"; migration 999500) — a coluna que vale para o campo
+ *    SEM coluna própria; `null` = o kanban não tem ponto de partida. Quem monta um `ObrigConfig` à mão e não conhece o `inicio` pode omiti-lo: a leitura trata ausente como `null`.
  *  - `exigeEnvio`: o liga/desliga "Exigir também ao enviar" (padrão do banco = ligado).
  */
-export type ObrigConfig = { permitidos: string[]; colunas: Record<Fluxo, Record<string, string>>; exigeEnvio: boolean };
+export type ObrigConfig = { permitidos: string[]; colunas: Record<Fluxo, Record<string, string>>; inicio: Record<Fluxo, string | null>; exigeEnvio: boolean };
 
 const CHAVES_DO_CATALOGO: readonly string[] = OBRIG_CAMPOS.map((c) => c.key);
 const POSICAO_NO_CATALOGO: ReadonlyMap<string, number> = new Map(CHAVES_DO_CATALOGO.map((k, i) => [k, i]));
@@ -57,6 +59,19 @@ function lerNivel(raw: unknown): Record<string, string> {
   return out;
 }
 
+/**
+ * O `inicio` dentro de `obrig_colunas` (≡ `_obrig_cfg` -> 'inicio'): por fluxo, a coluna como foi gravada, só texto não vazio. Chave estranha, valor não-texto, vazio/espaço e `null` = sem ponto de partida (o banco
+ * recusa isso na gravação, mas a coluna aceita UPDATE direto: ler nunca lança).
+ */
+function lerInicio(raw: unknown): Record<Fluxo, string | null> {
+  const o = ehObjeto(raw) ? raw : {};
+  const um = (f: Fluxo): string | null => (temPropria(o, f) && typeof o[f] === "string" && (o[f] as string).trim() !== "" ? (o[f] as string) : null);
+  return { proprio: um("proprio"), comprado: um("comprado") };
+}
+
+/** O ponto de partida de um fluxo; config montada à mão sem `inicio` (testes, telas antigas) = nenhum. */
+export const inicioDoFluxo = (cfg: Pick<ObrigConfig, "inicio">, fluxo: Fluxo): string | null => cfg.inicio?.[fluxo] ?? null;
+
 /** ≡ `_obrig_cfg`. `tenantConfig` = a linha de `tenant_config` (usa `obrig_colunas` e `obrig_exige_envio`); `permitidos` = `tenant_config_obrig_permitidos.campos`. Forma inválida = vazio, nunca lança. */
 export function lerObrigConfig(tenantConfig: unknown, permitidos: unknown): ObrigConfig {
   const tc = ehObjeto(tenantConfig) ? tenantConfig : {};
@@ -64,6 +79,7 @@ export function lerObrigConfig(tenantConfig: unknown, permitidos: unknown): Obri
   return {
     permitidos: lerPermitidos(permitidos),
     colunas: { proprio: lerNivel(oc.proprio), comprado: lerNivel(oc.comprado) },
+    inicio: lerInicio(oc.inicio),
     exigeEnvio: typeof tc.obrig_exige_envio === "boolean" ? tc.obrig_exige_envio : true,
   };
 }
@@ -74,18 +90,22 @@ export function fluxoDaOrigem(origem: string | null | undefined): Fluxo {
 }
 
 /**
- * ≡ `_obrig_colunas_efetivas`: `{ condição: coluna }` só das condições permitidas, com coluna escolhida (normalizada) que ESTÁ no fluxo do card; no fluxo comprado, sem as
- * "não se aplica". Coluna fora do fluxo = chave ausente (C7). `ordemColunas` = as chaves das colunas do fluxo do card, na ordem.
+ * ≡ `_obrig_colunas_efetivas`: `{ condição: coluna }` só das condições permitidas, com a coluna do campo (a PRÓPRIA, senão o `inicio` do fluxo; normalizada) que ESTÁ no fluxo do card; no fluxo comprado,
+ * sem as "não se aplica". A coluna própria VENCE o `inicio`, inclusive quando está fora do fluxo: própria órfã = chave ausente, NUNCA cai para o `inicio` (C7). `inicio` fora do fluxo = nada exigido por ele.
+ * `ordemColunas` = as chaves das colunas do fluxo do card, na ordem.
  */
 export function colunasEfetivas(cfg: ObrigConfig, fluxo: Fluxo, ordemColunas: string[]): Record<string, string> {
   const pos = posicoesDoFluxo(ordemColunas);
   const permitidas = new Set(cfg.permitidos);
   const nivel = cfg.colunas[fluxo] ?? {};
+  const inicio = inicioDoFluxo(cfg, fluxo);
   const out: Record<string, string> = {};
   for (const k of CHAVES_DO_CATALOGO) {
-    if (!permitidas.has(k) || !temPropria(nivel, k)) continue;
+    if (!permitidas.has(k)) continue;
+    const escolhida = temPropria(nivel, k) ? nivel[k] : inicio;
+    if (escolhida === null || escolhida === undefined) continue;
     if (fluxo === "comprado" && NA_COMPRADO.has(k)) continue;
-    const col = normKey(nivel[k]);
+    const col = normKey(escolhida);
     if (pos.has(col)) out[k] = col;
   }
   return out;
