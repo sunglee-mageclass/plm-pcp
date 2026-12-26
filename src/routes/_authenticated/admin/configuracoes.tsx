@@ -48,6 +48,8 @@ import { ObrigInicioToggle } from "@/components/admin/ObrigInicioToggle";
 import type { Fluxo as FluxoObrig } from "@/lib/obrigatorios/regra";
 import { CamposObrigatoriosCard } from "@/components/admin/CamposObrigatoriosCard";
 import { CamposObrigatoriosSuperAdminCard } from "@/components/admin/CamposObrigatoriosSuperAdminCard";
+import { CardNasceDesenvolvimentoCard } from "@/components/admin/CardNasceDesenvolvimentoCard";
+import { normalizarNasceDev, primeiraColunaNasceDev } from "@/lib/card-nasce-dev";
 import { useObrigPermitidos } from "@/hooks/useObrigConfig";
 import {
   diagnosticarLinhasInsumosPadrao, normalizarInsumosPadrao, TEXTO_PROBLEMA_INSUMO_PADRAO, validarInsumosPadrao,
@@ -218,6 +220,10 @@ const DEFAULTS = {
   // dos envios (Explosão/PCP; padrão ligado). Entram no rascunho e gravam no Salvar da página (compare-and-set por coluna). O nível 1 (a lista) grava pelo botão do próprio card.
   obrig_colunas: { proprio: {}, comprado: {} } as ObrigColunasMapa,
   obrig_exige_envio: true as boolean,
+  // Card nasce direto no Desenvolvimento (Deploy E, parte c / E4): por tipo de card (PP, PA, PI), padrão desligado.
+  nasce_dev_pp: false as boolean,
+  nasce_dev_pa: false as boolean,
+  nasce_dev_pi: false as boolean,
 };
 
 type ConfigState = typeof DEFAULTS;
@@ -308,6 +314,9 @@ function normalizarConfig(row: Record<string, unknown> | null | undefined): Conf
     // Campos obrigatórios: mapa de 2 fluxos sempre completo (a comparação com a base não vê "comprado ausente" como mudança) e interruptor (só `false` desliga).
     obrig_colunas: normalizarObrigColunas((r as any).obrig_colunas),
     obrig_exige_envio: normalizarExigeEnvio((r as any).obrig_exige_envio),
+    nasce_dev_pp: normalizarNasceDev((r as any).nasce_dev_pp),
+    nasce_dev_pa: normalizarNasceDev((r as any).nasce_dev_pa),
+    nasce_dev_pi: normalizarNasceDev((r as any).nasce_dev_pi),
   };
 }
 
@@ -397,6 +406,10 @@ const BLOCO_DA_COLUNA: Record<string, string> = {
   // Campos obrigatórios (Deploy E, Task 8): o card do nível 2 tem 2 blocos com presença/conflito próprios — as colunas de cada campo e o interruptor dos envios.
   obrig_colunas: "cfg:obrig_colunas",
   obrig_exige_envio: "cfg:obrig_exige_envio",
+  // Card nasce direto no Desenvolvimento (Deploy E, parte c / E4): as 3 chaves moram no mesmo card `cfg:nasce_dev`.
+  nasce_dev_pp: "cfg:nasce_dev",
+  nasce_dev_pa: "cfg:nasce_dev",
+  nasce_dev_pi: "cfg:nasce_dev",
   // Kanban PL configurável (Onda 3, Task 6): as 4 colunas `etapas_pl_*` vivem num ÚNICO card da Config
   // (Etapas PL), então o anel de presença/conflito é UM bloco `cfg:etapas_pl`.
   etapas_pl_kanban: "cfg:etapas_pl",
@@ -1247,6 +1260,7 @@ function ConfiguracoesLojaPage() {
       return (c ? resumirObrigColunasDiferenca(v, outro, rotuloObrig) : undefined) ?? resumirObrigColunas(v, rotuloObrig);
     }
     if (p === "obrig_exige_envio") return v === false ? "desligado" : "ligado";
+    if (p === "nasce_dev_pp" || p === "nasce_dev_pa" || p === "nasce_dev_pi") return v === true ? "ligado" : "desligado";
     if (p === "kanban_transicoes" || p === "revenda_kanban_transicoes") {
       const c = conflitosPendentes.find((x) => x.path === p);
       if (!c) return undefined;
@@ -1583,6 +1597,21 @@ function ConfiguracoesLojaPage() {
           onChange={(ref_config) => setCfg((c) => ({ ...c, ref_config }))}
         />
       </div>
+      )}
+      {blocos.statusKanban && (
+        <div data-colab-path="cfg:nasce_dev" className={anelConflito("cfg:nasce_dev")}>
+          <CardNasceDesenvolvimentoCard
+            pp={cfg.nasce_dev_pp}
+            pa={cfg.nasce_dev_pa}
+            pi={cfg.nasce_dev_pi}
+            mostrarPa={!!(modules as any).produto_acabado}
+            mostrarPi={!!(modules as any).produto_importado}
+            colunaPp={primeiraColunaNasceDev("interno", kanbanCfgTela)?.label ?? null}
+            colunaComprado={primeiraColunaNasceDev("revenda", kanbanCfgTela)?.label ?? null}
+            disabled={!hydrated}
+            onChange={(chave, valor) => setCfg((c) => ({ ...c, [chave]: valor }))}
+          />
+        </div>
       )}
       {/* Formato do SKU grava sozinho (sku_config — fora do Salvar da página): só o anel de presença. */}
       <div data-colab-path="cfg:sku_config">

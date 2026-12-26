@@ -78,6 +78,9 @@ export const CAMPO_LABEL: Record<string, string> = {
   kanban_transicoes: "Pode ir para (kanban)", revenda_kanban_transicoes: "Fluxo de Revenda — pode ir para",
   // Campos obrigatórios em 2 níveis (Deploy E, Task 8): o nível 2 da loja (`tenant_config`) e a lista que o super admin libera (`tenant_config_obrig_permitidos.campos`; só essa tabela grava a chave `campos`).
   obrig_colunas: "Campos obrigatórios (coluna de cada um)", obrig_exige_envio: "Exigir também ao enviar (Explosão e PCP)", campos: "Campos obrigatórios da loja",
+  nasce_dev_pp: "Nascer no Desenvolvimento — PP (Produção Própria)",
+  nasce_dev_pa: "Nascer no Desenvolvimento — PA (Produto Acabado)",
+  nasce_dev_pi: "Nascer no Desenvolvimento — PI (Produto Importado)",
   data_prevista_entrega: "Data prevista", data_entrega: "Data de entrega",
   data_lancamento: "Data de lançamento (planejada)", data_lancamento_real: "Data de lançamento real",
   // Entrada da OC de Tecido (dez/2026): o texto livre e o que foi ESCOLHIDO nas sugestões. O mês é gravado como a ORDEM 1..12 e sai pelo nome em português (ver `valLegivel`);
@@ -271,7 +274,7 @@ export function fmtDataHoraFuso(iso: string, fuso: string = STORE_TIMEZONE): str
 }
 
 // Booleanos de NEGÓCIO que o histórico mostra como Sim/Não (o `false` NÃO some). Os outros booleanos seguem como texto cru.
-const CAMPOS_SIM_NAO = new Set(["lacrado", "custo_terceirizados_aprovado", "ordem_criacao_enviada", "mesma_pessoa", "mesma_pessoa_confirmou", "automatico", "obrig_exige_envio"]);
+const CAMPOS_SIM_NAO = new Set(["lacrado", "custo_terceirizados_aprovado", "ordem_criacao_enviada", "mesma_pessoa", "mesma_pessoa_confirmou", "automatico", "obrig_exige_envio", "nasce_dev_pp", "nasce_dev_pa", "nasce_dev_pi"]);
 // Datas de NEGÓCIO que NÃO terminam em `_at` e também saem como data e hora no fuso da loja (nunca o ISO cru).
 const CAMPOS_DATA_HORA_NEGOCIO = new Set(["lacrado_em"]);
 

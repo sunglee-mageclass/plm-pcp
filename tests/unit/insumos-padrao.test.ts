@@ -148,8 +148,8 @@ describe("integracao com config-loja-colab (19 colunas, coluna insumos_padrao)",
       kanban_requisitos_excecoes: {}, revenda_kanban_colunas: [], revenda_kanban_requisitos: {}, insumos_padrao: [], aprovar_custo_auto_por_versao: "nenhum", plan_tecido_oc_bloqueia_lancado: true,
     };
   }
-  it("COLUNAS_PAGINA tem 32 e inclui insumos_padrao", () => {
-    expect(COLUNAS_PAGINA).toHaveLength(32); // 24 + markup_modo (93efc9e9) + direcionamento_regras/_leitura (373a16ff) + 3 do 64o (loss padrao e corvo) + obrig_colunas/obrig_exige_envio (Deploy E, Task 8); mesma contagem de config-loja-colab.test.ts
+  it("COLUNAS_PAGINA tem 35 e inclui insumos_padrao", () => {
+    expect(COLUNAS_PAGINA).toHaveLength(35); // 32 + nasce_dev_pp/nasce_dev_pa/nasce_dev_pi (Deploy E, Parte c); mesma contagem de config-loja-colab.test.ts
     expect(COLUNAS_PAGINA).toContain("insumos_padrao");
   });
   it('rotulo "Insumos padrão"', () => {

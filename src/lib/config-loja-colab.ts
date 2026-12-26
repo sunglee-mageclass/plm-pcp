@@ -15,6 +15,7 @@
  * `src/lib/colab/merge.ts` (`igual`).
  */
 import { igual } from "./colab/merge";
+import { normalizarNasceDev } from "./card-nasce-dev";
 import { KANBAN_COLS, diffKanban, jsonCanonico, pickKanban, type KanbanCol, type KanbanColsValor } from "./kanban-auto-config";
 import { normalizarInsumosPadrao, type InsumoPadrao } from "./insumos-padrao";
 import { normalizarExigeEnvio, normalizarObrigColunas, type ObrigColunasMapa } from "./obrigatorios/config-tela";
@@ -77,6 +78,10 @@ export const COLUNAS_PAGINA = [
   // super admin libera) NÃO mora aqui: fica em tabela própria e grava pela RPC `obrig_definir_permitidos`, com o botão "Salvar lista" do próprio card.
   "obrig_colunas",
   "obrig_exige_envio",
+  // Card nasce direto no Desenvolvimento (Deploy E, parte c / E4): 3 chaves booleanas independentes por tipo (PP, PA, PI), padrão desligado (false).
+  "nasce_dev_pp",
+  "nasce_dev_pa",
+  "nasce_dev_pi",
 ] as const;
 export type ColunaPagina = (typeof COLUNAS_PAGINA)[number];
 
@@ -129,6 +134,10 @@ export type ConfigLojaColab = {
   // Campos obrigatórios (Deploy E, Task 8): OPCIONAIS no shape pela mesma razão (`undefined` ≡ o padrão no diff: mapa vazio dos 2 fluxos / ligado); a tela as gerencia.
   obrig_colunas?: ObrigColunasMapa;
   obrig_exige_envio?: boolean;
+  // Card nasce direto no Desenvolvimento (Deploy E, parte c / E4): opcionais no shape (`undefined` ≡ `false` via `normalizarNasceDev`).
+  nasce_dev_pp?: boolean;
+  nasce_dev_pa?: boolean;
+  nasce_dev_pi?: boolean;
   [k: string]: unknown;
 };
 
@@ -165,6 +174,7 @@ export function serializarColuna(k: ColunaPagina | string, v: unknown): unknown 
   if (k === "loss_padrao") return typeof v === "number" && Number.isFinite(v) ? v : null;
   if (k === "obrig_colunas") return normalizarObrigColunas(v);
   if (k === "obrig_exige_envio") return normalizarExigeEnvio(v);
+  if (k === "nasce_dev_pp" || k === "nasce_dev_pa" || k === "nasce_dev_pi") return normalizarNasceDev(v);
   // Etapas PL (Task 7): coluna em branco (rótulo apagado no campo) não é coluna — nunca vai para o banco (nem conta como mudança).
   if (k === "etapas_pl_kanban") return Array.isArray(v) ? v.filter((x) => typeof x !== "string" || x.trim() !== "") : v;
   if (k === "keywords") {
@@ -296,6 +306,9 @@ const ROTULOS: Record<string, string> = {
   explosao_requisitos: "Requisitos do Envio à Explosão",
   obrig_colunas: "Campos obrigatórios",
   obrig_exige_envio: "Exigir também ao enviar",
+  nasce_dev_pp: "Nascer no Desenvolvimento — PP (Produção Própria)",
+  nasce_dev_pa: "Nascer no Desenvolvimento — PA (Produto Acabado)",
+  nasce_dev_pi: "Nascer no Desenvolvimento — PI (Produto Importado)",
   etapas_pl_kanban: "Etapas do PL (colunas)",
   etapas_pl_requisitos: "Requisitos das Etapas PL",
   etapas_pl_automatico: "Kanban PL automático",

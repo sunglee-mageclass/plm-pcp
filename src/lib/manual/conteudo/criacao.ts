@@ -72,7 +72,7 @@ const PLANEJAMENTO: SecaoConteudoManual[] = [
       ] },
       { campo: "explosao", rotulo: "Como enviar à Explosão (ao corte)", ajuda: [
         { tipo: "passos", itens: [
-          "Primeiro, com o produto em desenvolvimento, use “Enviar Ordem de Criação” (a barra de baixo lista “Para enviar, falta:” se houver pendência).",
+          "Primeiro, com o produto em desenvolvimento, use “Enviar Ordem de Criação” (a barra de baixo lista “Para enviar, falta:” se houver pendência) — ou, se a loja ativou “Nascer direto no Desenvolvimento” para o tipo do produto (PP, PA ou PI) em Configurações da Loja, o card já nasce automaticamente na 1ª coluna do kanban.",
           "Com a ficha completa, clique em “Enviar à Explosão”. Se faltar requisito, a barra mostra “Para enviar, falta:” com os itens clicáveis — complete e confirme.",
           "Enviado, os campos vindos do Desenvolvimento ficam travados (o botão “Editar” os destrava) e o produto segue para o PCP/corte.",
         ] },
@@ -105,7 +105,7 @@ const PLANEJAMENTO: SecaoConteudoManual[] = [
     intro: [p("A identidade do produto: quem desenhou, como ele entra na loja, nome, classificação, onde ele se encaixa no calendário comercial (Coleção, Subcoleção, Linha, Lançamento, Mês e Ano) e os dados que vão para a página do e-commerce.")],
     campos: [
       { campo: "status", rotulo: "Status", ajuda: [
-        p("A situação do produto no Planejamento, escolhida por você na lista: Em planejamento, Em desenvolvimento, Aprovado ou Reprovado. O produto novo nasce Em planejamento. Este campo não é a coluna do quadro: a etapa do quadro aparece no selo do card (e no filtro “Etapa do kanban”) e muda conforme o produto avança."),
+        p("A situação do produto no Planejamento, escolhida por você na lista: Em planejamento, Em desenvolvimento, Aprovado ou Reprovado. O produto novo nasce Em planejamento (ou já Em desenvolvimento, na 1ª coluna do kanban, quando a loja liga “Nascer direto no Desenvolvimento” para PP, PA ou PI em Configurações da Loja; card que nasce Reprovado nunca entra no kanban). Este campo não é a coluna do quadro: a etapa do quadro aparece no selo do card (e no filtro “Etapa do kanban”) e muda conforme o produto avança."),
         p("“Em desenvolvimento” e “Aprovado” liberam o “Enviar Ordem de Criação”; Em planejamento e Reprovado não liberam (a barra de baixo, em “Para enviar, falta:”, pede para definir o Status como Em desenvolvimento ou Aprovado). Ao enviar a Ordem, o produto passa a Em desenvolvimento; se já estava Aprovado, continua Aprovado. Só quem edita o Planejamento muda o Status."),
         p("Há ainda uma quinta situação, “Lacrado”. Ela não está na lista: aparece sozinha quando o produto é fechado pelo botão do campo Lacrado, logo abaixo, e some quando ele é reaberto."),
       ] },

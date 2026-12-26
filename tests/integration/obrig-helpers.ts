@@ -161,6 +161,21 @@ export const OBRIG_FILA: readonly ObrigEntrada[] = [
 ];
 
 /**
+ * Migrations de partes seguintes do Deploy E (999700+) que redefinem `salvar_config_loja` por cima da 999500 mas NAO pertencem a `OBRIG_FILA` (mantendo os indices de `OBRIG_FILA` intactos):
+ * `dropObrigSePreciso` as desfaz em LIFO antes de desfazer entradas de `OBRIG_FILA`.
+ */
+export const SUCESSORAS_POS_OBRIG: readonly ObrigEntrada[] = [
+  {
+    id: "999700",
+    vivaSql:
+      "SELECT coalesce(to_regprocedure('public.fn_modelo_nasce_desenvolvimento()') IS NOT NULL AND md5(pg_get_functiondef(to_regprocedure('public.fn_modelo_nasce_desenvolvimento()'))) = '71514351746272af473e1c974abf23b6', false) OR coalesce(md5(pg_get_functiondef(to_regprocedure('public.salvar_config_loja(uuid,jsonb,jsonb,boolean)'))) = 'e7133f6e7e2ae345b50598ba56ace974', false) AS v",
+    down: "supabase/rollback/20261231999700_card_nasce_desenvolvimento_down.sql",
+    drop: "supabase/rollback/20261231999700_card_nasce_desenvolvimento_down_drop.sql",
+    dropGuc: "app.confirmo_apagar_nasce_dev",
+  },
+];
+
+/**
  * As ULTIMAS da fila (a 999500 e a 999600) redefinem funcoes de entradas de baixo (998600, 993000, 994000): qualquer volta de uma entrada ABAIXO delas as desfaz ANTES (LIFO), mesmo que a lista do teste nao as cite.
  * A 999600 fica acima da 999500 (refaz `_obrig_colunas_efetivas`): pedir so a 999500 desfaz tambem a 999600; pedir so a 999600 NAO toca na 999500.
  */
@@ -187,11 +202,14 @@ const viva = obrigViva;
 
 /** Desfaz NESTA txn, em LIFO, os `_down_drop` das migrations da fila que estão vivas (a 993000 fica: o teste dela decide). No-op se nenhuma está. */
 export async function dropObrigSePreciso(c: Client, fila: readonly ObrigEntrada[] = OBRIG_FILA): Promise<void> {
-  // acrescenta, em ordem da fila, as ULTIMAS que ficam ACIMA da menor entrada pedida e a lista nao cita (so as da fila: entrada fora dela mantem a ordem recebida)
+  // Se a volta vai tocar a 999500 (ou entradas abaixo dela), desfaz primeiro as partes posteriores do Deploy E (999700+) que redefiniram `salvar_config_loja` por cima da 999500.
   const pos = fila.map((x) => posNaFila(x.id));
   const menor = pos.length > 0 && pos.every((p) => p >= 0) ? Math.min(...pos) : -1;
+  const idx9995 = posNaFila("999500");
+  const pre = menor >= 0 && menor <= idx9995 ? SUCESSORAS_POS_OBRIG : [];
+  // acrescenta, em ordem da fila, as ULTIMAS que ficam ACIMA da menor entrada pedida e a lista nao cita (so as da fila: entrada fora dela mantem a ordem recebida)
   const extras = menor < 0 ? [] : OBRIG_FILA.filter((x, i) => TOPOS_DA_FILA.includes(x.id) && i > menor && !fila.some((f) => f.id === x.id));
-  const lista = extras.length > 0 ? [...fila, ...extras].sort((a, b) => posNaFila(a.id) - posNaFila(b.id)) : fila;
+  const lista = [...(extras.length > 0 ? [...fila, ...extras].sort((a, b) => posNaFila(a.id) - posNaFila(b.id)) : fila), ...pre];
   for (const e of [...lista].reverse()) {
     if (!(await viva(c, e))) continue;
     exigeBancoLocal();

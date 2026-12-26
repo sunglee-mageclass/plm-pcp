@@ -918,10 +918,13 @@ export function usePlanejamentoSave({
             const cat = categorias.find((c) => c.id === d.categoria_principal_id);
             const grupoId = cat?.grupo_id ?? null;
             if (grupoId && d.categoria_principal_id) {
+              const { data: cardRefRow } = await supabase.from("modelos").select("ref").eq("id", savedId).maybeSingle();
+              const refDoCard = typeof (cardRefRow as any)?.ref === "string" && (cardRefRow as any).ref.trim() ? (cardRefRow as any).ref.trim() : undefined;
               const { data: novoProdutoId, error: paErr } = await supabase.rpc("salvar_produto_acabado" as any, {
                 _id: null,
                 _dados: {
                   nome: d.nome,
+                  ...(refDoCard ? { ref: refDoCard } : {}),
                   grupo_id: grupoId,
                   categoria_id: d.categoria_principal_id,
                   subcategoria1_id: d.subcategoria1_id,
@@ -984,10 +987,13 @@ export function usePlanejamentoSave({
             const catImp = categorias.find((c) => c.id === d.categoria_principal_id);
             const grupoImp = catImp?.grupo_id ?? null;
             if (grupoImp && d.categoria_principal_id && d.nome.trim()) {
+              const { data: cardRefImp } = await supabase.from("modelos").select("ref").eq("id", savedId).maybeSingle();
+              const refDoCardImp = typeof (cardRefImp as any)?.ref === "string" && (cardRefImp as any).ref.trim() ? (cardRefImp as any).ref.trim() : undefined;
               const { data: novoImpId, error: piErr } = await supabase.rpc("salvar_produto_importado" as any, {
                 _id: null,
                 _dados: {
                   nome: d.nome,
+                  ...(refDoCardImp ? { ref: refDoCardImp } : {}),
                   grupo_id: grupoImp,
                   categoria_id: d.categoria_principal_id,
                   subcategoria1_id: d.subcategoria1_id,

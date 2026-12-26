@@ -456,6 +456,7 @@ export function mensagemObrigatorios(code: string, msg: string, gesto: GestoObri
     case "massa_grupo_invalido": return TEXTO_MASSA_FORMA_INVALIDA;
     case "obrigatorios_config_invalida": return TEXTO_OBRIG_CONFIG_INVALIDA;
     case "obrigatorios_campo_desconhecido": return TEXTO_OBRIG_CAMPO_DESCONHECIDO;
+    case "nasce_dev_config_invalida": return "Configuração inválida para nascer no Desenvolvimento. Recarregue a página e tente novamente.";
     default: return null;
   }
 }

@@ -317,6 +317,21 @@ export const LOSSG_SUCESSORAS: LossgSucessora[] = [
     },
     foraDoGancho: true,
   },
+  // 999700 (Deploy E, parte c / E4): card nasce direto no Desenvolvimento (3 colunas booleanas em `tenant_config` + `salvar_config_loja` por cima da 999500 + 2 gatilhos). `foraDoGancho`: vive pela cópia local; `voltaSucessorasSePreciso` a desfaz antes da 999500.
+  {
+    id: "999700",
+    arq: {
+      mig: "supabase/migrations/20261231999700_card_nasce_desenvolvimento.sql",
+      down: "supabase/rollback/20261231999700_card_nasce_desenvolvimento_down.sql",
+      drop: "supabase/rollback/20261231999700_card_nasce_desenvolvimento_down_drop.sql",
+    },
+    sentinela: SIG_SALVAR_CONFIG_LOJA,
+    MD5: {
+      [SIG_SALVAR_CONFIG_LOJA]: { antes: "3ec8cdbdc0cd3e57e639d77d9ee472d4", depois: "e7133f6e7e2ae345b50598ba56ace974" },
+    },
+    dropGuc: "app.confirmo_apagar_nasce_dev",
+    foraDoGancho: true,
+  },
 ];
 
 /** As sucessoras cuja migration existe no disco, na ordem de aplicação. `existe`/`reg` injetáveis só para testar o próprio harness. */
