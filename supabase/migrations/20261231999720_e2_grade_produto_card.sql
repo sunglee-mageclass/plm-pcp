@@ -44,7 +44,7 @@
 --   public._grade_comprado_explosao(uuid,boolean)   NOVA 0e06df5333b68377e205775fa483e816
 --   public._grade_comprado_produto_foto(text,uuid)   NOVA def694a70e25f99b725d0b0aed52456f
 --   public._grade_comprado_exige_livre(text,uuid)   NOVA 29d0737fedaa4351c6fd3eed26edb36e
---   public._grade_comprado_produto_para_card(text,uuid,text)   NOVA 4fc9360ac36d8d7007550822d57f3e06
+--   public._grade_comprado_produto_para_card(text,uuid,text)   NOVA fd1b674f89ded2afbb654f0dae6990ce
 -- =======================================================================================================
 SET client_encoding = 'UTF8';
 BEGIN;
@@ -93,7 +93,7 @@ BEGIN
       ('public._grade_comprado_explosao(uuid,boolean)', '0e06df5333b68377e205775fa483e816'),
       ('public._grade_comprado_produto_foto(text,uuid)', 'def694a70e25f99b725d0b0aed52456f'),
       ('public._grade_comprado_exige_livre(text,uuid)', '29d0737fedaa4351c6fd3eed26edb36e'),
-      ('public._grade_comprado_produto_para_card(text,uuid,text)', '4fc9360ac36d8d7007550822d57f3e06')) AS t(sig, md5) LOOP
+      ('public._grade_comprado_produto_para_card(text,uuid,text)', 'fd1b674f89ded2afbb654f0dae6990ce')) AS t(sig, md5) LOOP
     IF to_regprocedure(f.sig) IS NOT NULL THEN
       v := md5(pg_get_functiondef(to_regprocedure(f.sig)));
       IF v IS DISTINCT FROM f.md5 THEN
@@ -347,24 +347,25 @@ BEGIN
   PERFORM public._grade_comprado_explosao(v_modelo);
   v_diff := public._grade_comprado_diff(v_antes, v_depois);
   IF v_diff <> '{}'::jsonb THEN
-    -- nome das cores que mudaram, em texto (a chave da casa nao leva o nome da cor): ajuda a ler a Auditoria; texto passa para todos. A cor que SAIU nao esta mais nas variantes: o nome vem da foto de antes e leva "(saiu)"
+    -- nome das cores que mudaram, em texto (a chave da casa nao leva o nome da cor): ajuda a ler a Auditoria; texto passa para todos. A cor que SAIU nao esta mais nas variantes: o nome vem da foto de antes e leva "(saiu)".
+    -- Variante que ficou mostra o estado de AGORA (sem cor, so v<n>), nunca o nome de antes. So conta cor e apelido da MESMA loja do produto: cor de outra loja nunca aparece pelo nome (cai em v<n>)
     SELECT string_agg('v' || x.vn || coalesce(' ' || x.nome, '') || CASE WHEN x.saiu THEN ' (saiu)' ELSE '' END, '; ' ORDER BY x.vn)
       INTO v_cores
-      FROM (SELECT d.vn, coalesce(a.nome, p.nome) AS nome, a.vn IS NULL AS saiu
+      FROM (SELECT d.vn, CASE WHEN a.vn IS NULL THEN p.nome ELSE a.nome END AS nome, a.vn IS NULL AS saiu
               FROM (SELECT DISTINCT (substring(k from '^Grade v([0-9]+) '))::integer AS vn FROM jsonb_object_keys(v_diff) k) d
               LEFT JOIN (SELECT pv.ordem AS vn, nullif(concat_ws('/', c.nome, ap.nome), '') AS nome
                            FROM public.produto_acabado_variantes pv
-                           LEFT JOIN public.cores c ON c.id = pv.cor_id LEFT JOIN public.cores_apelido ap ON ap.id = pv.cor_apelido_id
+                           LEFT JOIN public.cores c ON c.id = pv.cor_id AND c.tenant_id = v_tenant LEFT JOIN public.cores_apelido ap ON ap.id = pv.cor_apelido_id AND ap.tenant_id = v_tenant
                           WHERE _familia = 'pa' AND pv.produto_acabado_id = _produto_id
                          UNION ALL
                          SELECT pv.ordem, nullif(concat_ws('/', c.nome, ap.nome), '')
                            FROM public.produto_importado_variantes pv
-                           LEFT JOIN public.cores c ON c.id = pv.cor_id LEFT JOIN public.cores_apelido ap ON ap.id = pv.cor_apelido_id
+                           LEFT JOIN public.cores c ON c.id = pv.cor_id AND c.tenant_id = v_tenant LEFT JOIN public.cores_apelido ap ON ap.id = pv.cor_apelido_id AND ap.tenant_id = v_tenant
                           WHERE _familia = 'pi' AND pv.produto_importado_id = _produto_id) a ON a.vn = d.vn
               LEFT JOIN (SELECT (e ->> 0)::integer AS vn, nullif(concat_ws('/', c.nome, ap.nome), '') AS nome
                            FROM jsonb_array_elements(coalesce(v_ant -> 'variantes', '[]'::jsonb)) e
-                           LEFT JOIN public.cores c ON c.id = nullif(e ->> 1, '')::uuid
-                           LEFT JOIN public.cores_apelido ap ON ap.id = nullif(e ->> 2, '')::uuid) p ON p.vn = d.vn) x;
+                           LEFT JOIN public.cores c ON c.id = nullif(e ->> 1, '')::uuid AND c.tenant_id = v_tenant
+                           LEFT JOIN public.cores_apelido ap ON ap.id = nullif(e ->> 2, '')::uuid AND ap.tenant_id = v_tenant) p ON p.vn = d.vn) x;
     IF v_cores IS NOT NULL THEN
       v_diff := v_diff || jsonb_build_object('Cores', jsonb_build_object('para', v_cores));
     END IF;
@@ -2145,7 +2146,7 @@ BEGIN
       ('public._grade_comprado_explosao(uuid,boolean)', '0e06df5333b68377e205775fa483e816'),
       ('public._grade_comprado_produto_foto(text,uuid)', 'def694a70e25f99b725d0b0aed52456f'),
       ('public._grade_comprado_exige_livre(text,uuid)', '29d0737fedaa4351c6fd3eed26edb36e'),
-      ('public._grade_comprado_produto_para_card(text,uuid,text)', '4fc9360ac36d8d7007550822d57f3e06')) AS t(sig, md5) LOOP
+      ('public._grade_comprado_produto_para_card(text,uuid,text)', 'fd1b674f89ded2afbb654f0dae6990ce')) AS t(sig, md5) LOOP
     IF md5(pg_get_functiondef(to_regprocedure(f.sig))) IS DISTINCT FROM f.md5 THEN
       RAISE EXCEPTION 'e2g9972_pos: % nao ficou no texto esperado', f.sig USING ERRCODE = 'P0001';
     END IF;

@@ -9,6 +9,7 @@ import { describe, expect, it } from "vitest";
 import type { Client } from "pg";
 import { hasDb, withTx, um, ehBancoLocal, comoUsuario, USER_TESTE } from "./db";
 import { T, aplicaE2, criaCq, criaGrupo, criaOc, criaProduto, idaVoltaE2, jwt, marcaCard, md5Fn, tenta, type CardProduto, type Fam } from "./e2-grade-helpers";
+import { OBRIG_FILA, U_SUPER, criarCardComprado, entraComo, esperaRecusa, ligaModulosComprados, obrigViva, prepararLoja, produtoDoCard, salvarProduto } from "./obrig-helpers";
 import { usuarios, enviadoDeVerdade, salva, payloadDe, P_ESTAVEL, auditoriaExplosao, soBaixa, ok as okRes, falha } from "./bxe-fixture";
 
 const RODA = hasDb && ehBancoLocal();
@@ -34,7 +35,7 @@ const NOVAS: Record<string, string> = {
   "public._grade_comprado_explosao(uuid,boolean)": "0e06df5333b68377e205775fa483e816",
   "public._grade_comprado_produto_foto(text,uuid)": "def694a70e25f99b725d0b0aed52456f",
   "public._grade_comprado_exige_livre(text,uuid)": "29d0737fedaa4351c6fd3eed26edb36e",
-  "public._grade_comprado_produto_para_card(text,uuid,text)": "4fc9360ac36d8d7007550822d57f3e06",
+  "public._grade_comprado_produto_para_card(text,uuid,text)": "fd1b674f89ded2afbb654f0dae6990ce",
 };
 
 const tab = (f: Fam) => (f === "pa" ? "produtos_acabados" : "produtos_importados");
@@ -54,12 +55,12 @@ const lePrd = async (c: Client, p: CardProduto) => ({
   r: await um<{ nome: string; qtd_total: number; grade_proporcao: unknown; grupo_id: string }>(c, `SELECT nome, qtd_total, grade_proporcao, grupo_id FROM public.${tab(p.fam)} WHERE id = $1`, [p.produto]),
   v: (await c.query(`SELECT ordem, cor_id, cor_apelido_id, peso, qtd FROM public.${tabVar(p.fam)} WHERE ${colVar(p.fam)} = $1 ORDER BY ordem`, [p.produto])).rows as { ordem: number; cor_id: string | null; cor_apelido_id: string | null; peso: number; qtd: number }[],
 });
-/** Salva o produto como a tela (grade inteira em todo Salvar); `qtds` troca as quantidades por cor (a cor que sobra sai, a que falta nasce). */
-async function salvaPrd(c: Client, p: CardProduto, o: { nome?: string; qtds?: number[]; total?: number; prop?: unknown; extra?: Record<string, unknown>; preco?: Record<string, unknown> } = {}): Promise<unknown> {
+/** Salva o produto como a tela (grade inteira em todo Salvar); `qtds` troca as quantidades por cor (a cor que sobra sai, a que falta nasce); `semCor` = ordens que ficam, mas com cor e apelido limpos no Salvar. */
+async function salvaPrd(c: Client, p: CardProduto, o: { nome?: string; qtds?: number[]; total?: number; prop?: unknown; extra?: Record<string, unknown>; preco?: Record<string, unknown>; semCor?: number[] } = {}): Promise<unknown> {
   const { r, v } = await lePrd(c, p);
   const qtds = o.qtds ?? v.map((x) => x.qtd);
   const dados = { nome: o.nome ?? r.nome, qtd_total: o.total ?? qtds.reduce((a, x) => a + x, 0), grade_proporcao: o.prop ?? r.grade_proporcao, grupo_id: r.grupo_id, ...(o.extra ?? {}) };
-  const vars = qtds.map((q, i) => ({ ordem: i, cor_id: v[i]?.cor_id ?? null, cor_apelido_id: v[i]?.cor_apelido_id ?? null, peso: v[i]?.peso ?? 0, qtd: q }));
+  const vars = qtds.map((q, i) => ({ ordem: i, cor_id: o.semCor?.includes(i) ? null : (v[i]?.cor_id ?? null), cor_apelido_id: o.semCor?.includes(i) ? null : (v[i]?.cor_apelido_id ?? null), peso: v[i]?.peso ?? 0, qtd: q }));
   if (o.preco) return c.query("SELECT public.salvar_produto_acabado_com_preco($1::uuid, $2::jsonb, $3::jsonb, NULL::int, $4::jsonb) AS id", [p.produto, J(dados), J(vars), J(o.preco)]); // preco + produto numa gravacao (so PA)
   return p.fam === "pa"
     ? c.query("SELECT public.salvar_produto_acabado($1::uuid, $2::jsonb, $3::jsonb) AS id", [p.produto, J(dados), J(vars)])
@@ -225,6 +226,79 @@ describe.skipIf(!RODA)("e2-grade-produto-card (999720) - produto -> card e Explo
           const [a] = (await audCard(c, card, "modelo_grades")).slice(antes).filter((x) => x.descricao === "Grade espelhada do produto");
           expect(a.dados.Cores).toEqual({ para: `v0 ${nomes[0]}; v2 ${nomes[2]} (saiu)` });
           expect(await mascarado(c, "modelo_grades", a.dados), "texto passa para quem nao ve custo").toEqual(a.dados);
+        });
+      });
+
+      it("Auditoria 'Cores' (T2-s1): cor e apelido de OUTRA loja nao vazam o nome (a variante aparece so como v<n>); a cor da propria loja segue com nome; a cor que saiu e era de outra loja fica so '(saiu)'", async () => {
+        await withTx(async (c) => {
+          const p = await monta(c, fam, { qtds: [60, 40, 20, 10] });
+          const card = p.card as string;
+          const suf = Math.random().toString(36).slice(2, 8);
+          const outra = (await um<{ id: string }>(c, "INSERT INTO public.tenants (nome) VALUES ($1) RETURNING id", [`E2G loja vizinha ${suf}`])).id;
+          const corFora = (await um<{ id: string }>(c, "INSERT INTO public.cores (tenant_id, nome) VALUES ($1, $2) RETURNING id", [outra, `E2G CorVizinha ${suf}`])).id;
+          const apFora = (await um<{ id: string }>(c, "INSERT INTO public.cores_apelido (tenant_id, nome, cor_base_id, tonalidade) VALUES ($1, $2, $3, 'claro') RETURNING id", [outra, `E2G ApelidoVizinho ${suf}`, corFora])).id;
+          const azul = `E2G Azul ${suf}`;
+          const rosa = `E2G Rosa ${suf}`;
+          const cor = async (nome: string) => (await um<{ id: string }>(c, "INSERT INTO public.cores (tenant_id, nome) VALUES ($1, $2) RETURNING id", [T, nome])).id;
+          const poe = (ordem: number, corId: string | null, apId: string | null) =>
+            c.query(`UPDATE public.${tabVar(fam)} SET cor_id = $1, cor_apelido_id = $2 WHERE ${colVar(fam)} = $3 AND ordem = $4`, [corId, apId, p.produto, ordem]);
+          await poe(0, await cor(azul), null); // controle: cor da propria loja
+          await poe(1, corFora, apFora); // cor E apelido de outra loja
+          await poe(2, await cor(rosa), apFora); // so o apelido e de outra loja
+          await poe(3, corFora, null); // vai sair; a cor de antes era de outra loja
+          const antes = (await audCard(c, card, "modelo_grades")).length;
+          await salvaPrd(c, p, { qtds: [70, 45, 25] }); // v0, v1, v2 mudam de quantidade e a v3 SAI
+          const [a] = (await audCard(c, card, "modelo_grades")).slice(antes).filter((x) => x.descricao === "Grade espelhada do produto");
+          expect(a.dados.Cores).toEqual({ para: `v0 ${azul}; v1; v2 ${rosa}; v3 (saiu)` });
+          expect(JSON.stringify(a.dados), "nenhum nome da outra loja em lugar nenhum do evento").not.toMatch(/Vizinh/);
+        });
+      });
+
+      it("Auditoria 'Cores' (M1): a variante que ficou mas perdeu a cor e o apelido no mesmo Salvar mostra o estado de agora (so v<n>), nao o nome antigo", async () => {
+        await withTx(async (c) => {
+          const p = await monta(c, fam, { qtds: [60, 40] });
+          const card = p.card as string;
+          const suf = Math.random().toString(36).slice(2, 8);
+          const nomes = [`E2G Azul ${suf}`, `E2G Rosa ${suf}`];
+          for (let i = 0; i < 2; i++) {
+            const cor = (await um<{ id: string }>(c, "INSERT INTO public.cores (tenant_id, nome) VALUES ($1, $2) RETURNING id", [T, nomes[i]])).id;
+            await c.query(`UPDATE public.${tabVar(fam)} SET cor_id = $1 WHERE ${colVar(fam)} = $2 AND ordem = $3`, [cor, p.produto, i]);
+          }
+          const antes = (await audCard(c, card, "modelo_grades")).length;
+          await salvaPrd(c, p, { qtds: [70, 45], semCor: [1] }); // a v1 continua, com a cor limpa
+          const [a] = (await audCard(c, card, "modelo_grades")).slice(antes).filter((x) => x.descricao === "Grade espelhada do produto");
+          expect(a.dados.Cores).toEqual({ para: `v0 ${nomes[0]}; v1` });
+          const v1 = (await lePrd(c, p)).v.find((x) => x.ordem === 1);
+          expect(v1?.cor_id, "a variante ficou, sem cor").toBeNull();
+        });
+      });
+
+      it("obrigatorio com a 720 no ar: o portao do produto (Fornecedor exigido e vazio) continua recusando, mesmo com mudanca de grade no Salvar; com o Fornecedor o mesmo Salvar passa e a grade chega ao card", async () => {
+        await withTx(async (c) => {
+          await ida(c); // a 720 por cima das RPCs de produto (995500)
+          const origem = fam === "pa" ? "revenda" : "importado";
+          expect(await obrigViva(c, OBRIG_FILA.find((e) => e.id === "995500")!), "pre-condicao: o portao _obrig_* (995500) esta no ar").toBe(true);
+          // o texto vivo e o da 720: o wrapper (que traz _obrig_antes/_obrig_depois) e o nucleo (que chama o espelho) com os md5 de DEPOIS da 720
+          const wrapper = fam === "pa" ? "public.salvar_produto_acabado(uuid,jsonb,jsonb)" : "public.salvar_produto_importado(uuid,jsonb,jsonb,jsonb)";
+          const nucleo = fam === "pa" ? "public._salvar_produto_acabado_core(uuid,jsonb,jsonb)" : "public._salvar_produto_importado_core(uuid,jsonb,jsonb,jsonb)";
+          expect(await md5Fn(c, wrapper)).toBe(REDEF[wrapper].depois);
+          expect(await md5Fn(c, nucleo)).toBe(REDEF[nucleo].depois);
+          expect((await um<{ ok: boolean }>(c, "SELECT pg_get_functiondef(to_regprocedure($1)) ~ '_obrig_depois' AS ok", [wrapper])).ok, "o wrapper da 720 mantem o portao").toBe(true);
+          await ligaModulosComprados(c);
+          await prepararLoja(c, { permitidos: ["fornecedor_definido"], colunas: {}, colunasComprado: { fornecedor_definido: "em_modelagem" } });
+          const card = await criarCardComprado(c, origem);
+          const produto = await produtoDoCard(c, origem, card);
+          const grade = { qtd_total: 5, grade_proporcao: { P: 1 } };
+          const vars = [{ ordem: 0, peso: 1, qtd: 5 }];
+          await esperaRecusa(salvarProduto(c, origem, produto, { composicao: "poliester", ...grade }, { variantes: vars }), card, ["fornecedor_definido"]);
+          expect((await um<{ composicao: string | null }>(c, `SELECT composicao FROM public.${tab(fam)} WHERE id = $1`, [produto])).composicao, "a recusa nao grava nada").toBeNull();
+          expect(Number((await um<{ n: string }>(c, `SELECT count(*) AS n FROM public.${tabVar(fam)} WHERE ${colVar(fam)} = $1`, [produto])).n), "nenhuma variante gravada").toBe(0);
+          expect(await linhasCard(c, card), "o card segue sem grade").toEqual([]);
+          // controle: com o Fornecedor o mesmo Salvar passa e o espelho da 720 leva a grade ao card
+          await entraComo(c, U_SUPER);
+          const emp = (await um<{ id: string }>(c, "INSERT INTO public.empresas (tenant_id, nome_fantasia) VALUES ($1, 'E2G fornecedor') RETURNING id", [T])).id;
+          await salvarProduto(c, origem, produto, { empresa_id: emp, composicao: "poliester", ...grade }, { variantes: vars });
+          expect(await linhasCard(c, card)).toEqual([{ vn: 0, grades: { P: 5 }, prog: null, total: 5 }]);
         });
       });
 

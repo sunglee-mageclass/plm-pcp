@@ -342,18 +342,18 @@ describe.skipIf(!RODA)("L8 sku #22 — a variante que sai leva a grade dela", ()
     });
   });
 
-  it("no MESMO save: sai a 1, entra a 2 → some só a grade da 1; a de quem fica não muda", async () => {
+  it("no MESMO save: sai a 1, entra a 2 → some a grade da 1; a nova não herda a dela; a de quem fica acompanha o produto (espelho)", async () => {
     await withTx(async (c) => {
       const r = await revenda(c, [
         { ordem: 1, peso: 1, qtd: 5 },
         { ordem: 3, peso: 1, qtd: 5 },
       ]);
-      await comGrades(c, r, [1, 3], 5);
+      await comGrades(c, r, [1, 3]); // semeia P 10 nas duas (o produto tem 5 em cada): o que ficar P 5 foi gravado pelo espelho; P 10 seria "nao tocada"
       await salvar(c, r, [
         { ordem: 3, peso: 1, qtd: 5 },
         { ordem: 4, peso: 1, qtd: 5 },
       ]);
-      // a 1 saiu (some); a 3 fica como estava (P 5 = a do produto); a 4 entra com a grade do produto (spec 6.3: o card acompanha o produto)
+      // a 1 saiu (some); a 3 e a 4 ficam com a grade do PRODUTO (P 5, spec 6.3: o card acompanha o produto). A semeada era P 10: a 3 em P 10 seria "nao tocada" e a 4 em P 10 seria "herdou a da 1"
       expect(await grade(c, r.modelo)).toEqual([
         { n: 3, grades: { P: 5 } },
         { n: 4, grades: { P: 5 } },
@@ -545,18 +545,18 @@ describe.skipIf(!RODA)(
       });
     });
 
-    it("no MESMO save: sai a 1, entra a 4 → some só a grade da 1; a de quem fica não muda", async () => {
+    it("no MESMO save: sai a 1, entra a 4 → some a grade da 1; a nova não herda a dela; a de quem fica acompanha o produto (espelho)", async () => {
       await withTx(async (c) => {
         const r = await importado(c, [
           { ordem: 1, peso: 1, qtd: 5 },
           { ordem: 3, peso: 1, qtd: 5 },
         ]);
-        await comGrades(c, r, [1, 3], 5);
+        await comGrades(c, r, [1, 3]); // semeia P 10 nas duas (o produto tem 5 em cada): o que ficar P 5 foi gravado pelo espelho; P 10 seria "nao tocada"
         await salvarPi(c, r, [
           { ordem: 3, peso: 1, qtd: 5 },
           { ordem: 4, peso: 1, qtd: 5 },
         ]);
-        // a 1 saiu (some); a 3 fica como estava (P 5 = a do produto); a 4 entra com a grade do produto (spec 6.3: o card acompanha o produto)
+        // a 1 saiu (some); a 3 e a 4 ficam com a grade do PRODUTO (P 5, spec 6.3: o card acompanha o produto). A semeada era P 10: a 3 em P 10 seria "nao tocada" e a 4 em P 10 seria "herdou a da 1"
         expect(await grade(c, r.modelo)).toEqual([
           { n: 3, grades: { P: 5 } },
           { n: 4, grades: { P: 5 } },

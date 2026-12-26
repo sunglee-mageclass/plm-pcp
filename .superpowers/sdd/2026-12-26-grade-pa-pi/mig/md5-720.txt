@@ -12,4 +12,4 @@ public._grade_comprado_diff(jsonb,jsonb)	nova	depois=f41be9c8af4c7209661a6022644
 public._grade_comprado_explosao(uuid,boolean)	nova	depois=0e06df5333b68377e205775fa483e816
 public._grade_comprado_produto_foto(text,uuid)	nova	depois=def694a70e25f99b725d0b0aed52456f
 public._grade_comprado_exige_livre(text,uuid)	nova	depois=29d0737fedaa4351c6fd3eed26edb36e
-public._grade_comprado_produto_para_card(text,uuid,text)	nova	depois=4fc9360ac36d8d7007550822d57f3e06
+public._grade_comprado_produto_para_card(text,uuid,text)	nova	depois=fd1b674f89ded2afbb654f0dae6990ce
