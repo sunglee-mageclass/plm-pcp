@@ -138,7 +138,7 @@ describe("mensagemErro — os textos dos obrigatórios", () => {
       expect(mensagemErro(p0001(`obrigatorios_config_invalida: ${motivo}`)), motivo).toBe("A configuração dos campos obrigatórios está inválida. Recarregue a página e tente de novo.");
     }
     expect(mensagemErro(p0001("obrigatorios_campo_desconhecido: campo_x,campo_y"))).toBe("Um dos campos escolhidos não existe mais na lista. Recarregue a página.");
-    expect(mensagemErro({ code: "42501", message: "obrigatorios_so_super_admin" })).toBe("Só o super admin altera a lista de campos que a loja pode exigir.");
+    expect(mensagemErro({ code: "42501", message: "obrigatorios_so_super_admin" })).toBe("Só o super admin altera a lista de campos obrigatórios da loja.");
   });
   it("o 42501 comum e o P0001 comum continuam como antes", () => {
     expect(mensagemErro({ code: "42501", message: "permission denied for table x" })).toBe("Você não tem permissão para esta ação.");

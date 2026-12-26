@@ -403,7 +403,7 @@ export const TEXTO_MASSA_VALOR_INVALIDO = "Um dos valores escolhidos não pode s
 export const TEXTO_MASSA_FORMA_INVALIDA = "A edição em massa foi montada de um jeito que o sistema não entende. Recarregue a página e tente de novo.";
 export const TEXTO_OBRIG_CONFIG_INVALIDA = "A configuração dos campos obrigatórios está inválida. Recarregue a página e tente de novo.";
 export const TEXTO_OBRIG_CAMPO_DESCONHECIDO = "Um dos campos escolhidos não existe mais na lista. Recarregue a página.";
-export const TEXTO_OBRIG_SO_SUPER_ADMIN = "Só o super admin altera a lista de campos que a loja pode exigir.";
+export const TEXTO_OBRIG_SO_SUPER_ADMIN = "Só o super admin altera a lista de campos obrigatórios da loja.";
 const NOMES_PORTAS_INICIAIS = new Set([
   "grade_inicial_ja_existe", "mo_inicial_ja_existe", "card_inicial_ja_existe", "card_inicial_so_bom", "card_inicial_exige_bom", "card_inicial_so_fabricado", "porta_inicial_indisponivel",
 ]);
