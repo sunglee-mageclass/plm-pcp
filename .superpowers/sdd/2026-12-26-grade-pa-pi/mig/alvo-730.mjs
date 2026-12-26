@@ -57,13 +57,30 @@ END
   v_prod uuid;
   v_fam2 text;
   v_prod2 uuid;
+  v_tenant uuid;
+  r record;
 BEGIN
-  -- a trava unica (card, CAD, card, produto) de um card comprado DA LOJA de quem chama; card interno, de outra loja ou inexistente: nao faz nada (quem chama ja recusa pelo seu proprio caminho)
-  IF NOT EXISTS (SELECT 1 FROM public.modelos m WHERE m.id = _modelo_id AND m.origem IN ('revenda', 'importado') AND (auth.uid() IS NULL OR m.tenant_id = public.get_user_tenant_id())) THEN
+  -- a trava unica (card, CAD, card, produto) de um card comprado DA LOJA de quem chama, ou de qualquer loja para quem administra todas; card interno, de outra loja (para os demais) ou inexistente: nao faz nada (quem chama ja recusa pelo seu proprio caminho)
+  SELECT m.tenant_id INTO v_tenant FROM public.modelos m WHERE m.id = _modelo_id AND m.origem IN ('revenda', 'importado');
+  IF v_tenant IS NULL OR NOT (auth.uid() IS NULL OR v_tenant = public.get_user_tenant_id() OR public.is_super_admin()) THEN
     RETURN;
   END IF;
   SELECT f.familia, f.produto_id INTO v_fam, v_prod FROM public._grade_comprado_produto_do_card(_modelo_id) f LIMIT 1;
-  PERFORM public._grade_comprado_travar(ARRAY[_modelo_id], v_fam, ARRAY[v_prod]);
+  IF auth.uid() IS NOT NULL AND v_tenant <> public.get_user_tenant_id() THEN
+    -- quem administra todas, em card de outra loja: a trava comum recusa por posse da loja; as mesmas 4 travas, na mesma ordem, saem daqui
+    PERFORM pg_advisory_xact_lock(hashtext('cad:modelo_id:' || _modelo_id::text));
+    FOR r IN SELECT c.id FROM public.cad c WHERE c.modelo_id = _modelo_id ORDER BY c.id LOOP
+      PERFORM pg_advisory_xact_lock(hashtext(r.id::text));
+    END LOOP;
+    PERFORM 1 FROM public.modelos m WHERE m.id = _modelo_id FOR UPDATE;
+    IF v_prod IS NOT NULL AND v_fam = 'pa' THEN
+      PERFORM 1 FROM public.produtos_acabados p WHERE p.id = v_prod FOR UPDATE;
+    ELSIF v_prod IS NOT NULL THEN
+      PERFORM 1 FROM public.produtos_importados p WHERE p.id = v_prod FOR UPDATE;
+    END IF;
+  ELSE
+    PERFORM public._grade_comprado_travar(ARRAY[_modelo_id], v_fam, ARRAY[v_prod]);
+  END IF;
   -- depois da trava, o produto do card e lido de novo: se trocou no meio, outra pessoa mexeu
   SELECT f.familia, f.produto_id INTO v_fam2, v_prod2 FROM public._grade_comprado_produto_do_card(_modelo_id) f LIMIT 1;
   IF (v_fam2, v_prod2) IS DISTINCT FROM (v_fam, v_prod) THEN
@@ -208,7 +225,7 @@ export const T730 = {
      "    v_e2_pula := v_e2_antes IS NOT NULL AND v_e2_estado IS NOT NULL AND v_e2_estado <> 'real' AND coalesce((SELECT cx.enviado_corte FROM public.cad cx WHERE cx.id = v_cad_id), false);\n" +
      "    SELECT EXISTS(SELECT 1 FROM public.controle_qualidade q\n"],
     ["      INTO v_cq_confirmado;\n    IF v_cq_confirmado THEN\n",
-     "      INTO v_cq_confirmado;\n    -- [e2 grade] com recebimento a grade real e preservada como com o controle de qualidade confirmado\n    IF v_e2_estado = 'real' THEN\n      v_cq_confirmado := true;\n    END IF;\n    IF v_cq_confirmado THEN\n"],
+     "      INTO v_cq_confirmado;\n    -- [e2 grade] com recebimento a grade real e preservada como com o controle de qualidade confirmado\n    IF v_e2_estado = 'real' AND v_e2_antes IS NOT NULL THEN\n      v_cq_confirmado := true;\n    END IF;\n    IF v_cq_confirmado THEN\n"],
     ["    DELETE FROM public.cad_grades WHERE cad_id = v_cad_id;\n", "    IF NOT v_e2_pula THEN\n      DELETE FROM public.cad_grades WHERE cad_id = v_cad_id;\n    END IF;\n"],
     ["FROM public.modelo_grades mg WHERE mg.modelo_id = _modelo_id ORDER BY mg.variante_numero LOOP", "FROM public.modelo_grades mg WHERE mg.modelo_id = _modelo_id AND NOT v_e2_pula ORDER BY mg.variante_numero LOOP"],
     ["  -- Tecidos + variantes\n  IF jsonb_typeof(_tecidos) = 'array' THEN\n",
@@ -226,6 +243,14 @@ export const T730 = {
   "salvar_grade_revenda": [
     ["  -- [obrig 3B] campos obrigatorios: a gravacao da Lista tipo Excel e TRAVA DURA",
      "  -- [e2 grade] ordem unica de travas ANTES da trava do card da foto de obrigatorios (card comprado da loja de quem chama)\n  PERFORM public._grade_comprado_travar_card(_modelo_id);\n  -- [obrig 3B] campos obrigatorios: a gravacao da Lista tipo Excel e TRAVA DURA"],
+  ],
+  "salvar_modelo_bom": [
+    ["    PERFORM pg_advisory_xact_lock(hashtext('cad:modelo_id:' || _modelo_id::text));\n    IF EXISTS",
+     "    PERFORM pg_advisory_xact_lock(hashtext('cad:modelo_id:' || _modelo_id::text));\n    -- [e2 grade] ordem unica de travas (card, CAD, card, produto) ANTES da primeira trava da linha do card; card interno: nada\n    PERFORM public._grade_comprado_travar_card(_modelo_id);\n    IF EXISTS"],
+  ],
+  "salvar_grade_revenda_inicial": [
+    ["  PERFORM pg_advisory_xact_lock(hashtext('cad:modelo_id:' || _modelo_id::text));\n  PERFORM 1 FROM public.modelos m WHERE m.id = _modelo_id FOR UPDATE;\n",
+     "  PERFORM pg_advisory_xact_lock(hashtext('cad:modelo_id:' || _modelo_id::text));\n  -- [e2 grade] ordem unica de travas (card, CAD, card, produto) ANTES da primeira trava da linha do card; card interno: nada\n  PERFORM public._grade_comprado_travar_card(_modelo_id);\n  PERFORM 1 FROM public.modelos m WHERE m.id = _modelo_id FOR UPDATE;\n"],
   ],
   "exportar_salvar_grades": [
     ["  FOR r IN\n    SELECT (e.x ->> 'modelo_id')::uuid AS modelo_id,\n",
@@ -245,6 +270,8 @@ export const REDEF_730 = [
   { arq: "_aplicar_sim_no_modelo_core", fn: "public._aplicar_sim_no_modelo_core(uuid,uuid,jsonb,jsonb)", antes: "8cf90aad9010a88fc10cdd60d10c221c" },
   { arq: "salvar_grade_revenda", fn: "public.salvar_grade_revenda(uuid,jsonb,integer)", antes: "2172a08c7047499bee90e50db9a7bb9b" },
   { arq: "exportar_salvar_grades", fn: "public.exportar_salvar_grades(jsonb)", antes: "164a69f858507805bdb2123c9cbaaaee" },
+  { arq: "salvar_modelo_bom", fn: "public.salvar_modelo_bom(uuid,jsonb,jsonb,jsonb,integer)", antes: "ecd24d9a56e543d4a9588cf68c3c248a" },
+  { arq: "salvar_grade_revenda_inicial", fn: "public.salvar_grade_revenda_inicial(uuid,jsonb,integer)", antes: "6aa7dcfb2bf754e404f4b0233c55bbb7" },
 ];
 
 export const A730 = {
@@ -265,6 +292,6 @@ export const A730 = {
     "--     confirmado, 'grade_real_existe'; linha fora da proporcao do produto, 'grade_fora_proporcao: v<n> esperado <json>'; peca numa cor sem variante, 'grade_cor_sem_variante: v<n>'. Tudo ou nada (mesma transacao).",
     "--   O CAD de card comprado nunca poda (nao tem Tecido 1), preserva a grade real com recebimento e, ja enviado ao PCP e sem recebimento, deixa as linhas da Explosao como estao (P2).",
     "--   Aplicar a simulacao de tecido num card comprado recusa P0001 'sim_so_card_interno' (desvio consciente da tabela 6.6 da spec, ruling do coordenador). Auditoria: 1 evento por Salvar com autor, hora e motivo,",
-    "--     chaves 'Grade v<n> <tamanho>' (visiveis a quem nao ve custo) e a quantidade total; nome de cor so da loja do produto. Os wrappers da Lista e do Exportar travam pela ordem unica antes das travas deles.",
+    "--     chaves 'Grade v<n> <tamanho>' (visiveis a quem nao ve custo) e a quantidade total; nome de cor so da loja do produto. Os wrappers da Lista, do Exportar, do Sheet BOM e da Lista inicial travam pela ordem unica antes das travas deles.",
   ].join("\n"),
 };

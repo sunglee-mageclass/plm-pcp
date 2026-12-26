@@ -19,7 +19,7 @@ BEGIN
   FOR f IN SELECT * FROM (VALUES
       ('public._grade_comprado_foto_card(uuid)', 'f7af90656d38a82c34c4bbd13edebf6f'),
       ('public._grade_comprado_estado_card(uuid)', '04929fd020a551c9c232596734d2f885'),
-      ('public._grade_comprado_travar_card(uuid)', '19bfb6296592719097ca42967f9e8057'),
+      ('public._grade_comprado_travar_card(uuid)', 'e091c270bb729a698c24cde9974e579f'),
       ('public._grade_comprado_card_para_produto(uuid,jsonb,text,boolean)', '7fa5019d199f99eebf0016539469293e')) AS t(sig, md5) LOOP
     IF to_regprocedure(f.sig) IS NOT NULL THEN
       v := md5(pg_get_functiondef(to_regprocedure(f.sig)));

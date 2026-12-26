@@ -360,10 +360,12 @@ export const LOSSG_SUCESSORAS: LossgSucessora[] = [
     },
     sentinela: "public._grade_comprado_card_para_produto(uuid,jsonb,text,boolean)",
     MD5: {
-      "public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)": { antes: "bfdc37242949bbdfe027edadad6bede9", depois: "aad33578bbbf58923494d5dbd56b32c3" },
+      "public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)": { antes: "bfdc37242949bbdfe027edadad6bede9", depois: "561354c514c10dfb190bb0c5dd7630a7" },
       "public._salvar_modelo_bom_core(uuid,jsonb,jsonb,jsonb,integer)": { antes: "75c452b668becb51a3e873c831ac8478", depois: "dbbcca49ae809fdc6f7816a20719c9c5" },
       "public._salvar_grade_revenda_core(uuid,jsonb,integer)": { antes: "5b28bacde0a2b66db319627430892206", depois: "545af48440eeb9790e828749bdc0ff21" },
       "public.salvar_grade_revenda(uuid,jsonb,integer)": { antes: "2172a08c7047499bee90e50db9a7bb9b", depois: "14c47d17a808c6799e966a2f8690430f" },
+      "public.salvar_modelo_bom(uuid,jsonb,jsonb,jsonb,integer)": { antes: "ecd24d9a56e543d4a9588cf68c3c248a", depois: "52dea1d74aefeb293904fb22782ed541" },
+      "public.salvar_grade_revenda_inicial(uuid,jsonb,integer)": { antes: "6aa7dcfb2bf754e404f4b0233c55bbb7", depois: "b0e134aa6f0081abd0a0053267669d97" },
     },
     dropGuc: "app.confirmo_apagar_e2_grade",
     foraDoGancho: true,

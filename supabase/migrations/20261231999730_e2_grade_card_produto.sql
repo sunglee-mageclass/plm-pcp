@@ -1,6 +1,6 @@
 -- E2: GRADE DO PRODUTO ACABADO/IMPORTADO <-> CARD EM MAO DUPLA (Deploy E, parte d) - Tarefa 3: card -> produto (20261231999730).
 -- GERADA por .superpowers/sdd/2026-12-26-grade-pa-pi/mig/gerar-e2.mjs (alvo 730) a partir do texto VIVO (pg_get_functiondef) da copia - NUNCA editar os corpos a mao (mude o gerador e gere de novo).
--- O QUE FAZ: 4 funcoes internas NOVAS (EXECUTE fechado) + 6 funcoes REDEFINIDAS (texto vivo + trocas exatas):
+-- O QUE FAZ: 4 funcoes internas NOVAS (EXECUTE fechado) + 8 funcoes REDEFINIDAS (texto vivo + trocas exatas):
 --   novas: _grade_comprado_foto_card, _grade_comprado_estado_card, _grade_comprado_travar_card, _grade_comprado_card_para_produto.
 --   Card -> produto: o Salvar de um card COMPRADO (revenda ou importado) pelo Sheet (grade e BOM), pela Lista, pelo Exportar e pelo CAD grava a mesma grade no produto: so as cores cuja linha MUDOU neste Salvar
 --     (antes x agora) levam a quantidade nova (a soma da linha; linha que sumiu ou zerou = 0; peso, cor e distribuicao intactos), a quantidade total do produto e o recalculo de preco do proprio produto; a
@@ -8,9 +8,9 @@
 --     confirmado, 'grade_real_existe'; linha fora da proporcao do produto, 'grade_fora_proporcao: v<n> esperado <json>'; peca numa cor sem variante, 'grade_cor_sem_variante: v<n>'. Tudo ou nada (mesma transacao).
 --   O CAD de card comprado nunca poda (nao tem Tecido 1), preserva a grade real com recebimento e, ja enviado ao PCP e sem recebimento, deixa as linhas da Explosao como estao (P2).
 --   Aplicar a simulacao de tecido num card comprado recusa P0001 'sim_so_card_interno' (desvio consciente da tabela 6.6 da spec, ruling do coordenador). Auditoria: 1 evento por Salvar com autor, hora e motivo,
---     chaves 'Grade v<n> <tamanho>' (visiveis a quem nao ve custo) e a quantidade total; nome de cor so da loja do produto. Os wrappers da Lista e do Exportar travam pela ordem unica antes das travas deles.
+--     chaves 'Grade v<n> <tamanho>' (visiveis a quem nao ve custo) e a quantidade total; nome de cor so da loja do produto. Os wrappers da Lista, do Exportar, do Sheet BOM e da Lista inicial travam pela ordem unica antes das travas deles.
 -- TRAVAS / JANELA: so CREATE OR REPLACE FUNCTION (sem trava de tabela). Qualquer horario; banco ANTES do site. Aceita cada funcao redefinida no ANTES ou no DEPOIS (idempotente).
--- VOLTA: supabase/rollback/20261231999730_e2_grade_card_produto_down.sql (FREIO: devolve os 6 textos de ANTES; as novas ficam inertes) e supabase/rollback/20261231999730_e2_grade_card_produto_down_drop.sql (apaga as novas; exige SET app.confirmo_apagar_e2_grade='sim'). LIFO: antes da 999720_down e da 999710_down
+-- VOLTA: supabase/rollback/20261231999730_e2_grade_card_produto_down.sql (FREIO: devolve os 8 textos de ANTES; as novas ficam inertes) e supabase/rollback/20261231999730_e2_grade_card_produto_down_drop.sql (apaga as novas; exige SET app.confirmo_apagar_e2_grade='sim'). LIFO: antes da 999720_down e da 999710_down
 -- Aplicar fora de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>.
 -- ============================== ACCEPTED-MD5 (guarda; pg_get_functiondef) ==============================
 --   public._salvar_grade_revenda_core(uuid,jsonb,integer)
@@ -21,7 +21,7 @@
 --     DEPOIS dbbcca49ae809fdc6f7816a20719c9c5
 --   public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)
 --     ANTES  bfdc37242949bbdfe027edadad6bede9
---     DEPOIS aad33578bbbf58923494d5dbd56b32c3
+--     DEPOIS 561354c514c10dfb190bb0c5dd7630a7
 --   public._aplicar_sim_no_modelo_core(uuid,uuid,jsonb,jsonb)
 --     ANTES  8cf90aad9010a88fc10cdd60d10c221c
 --     DEPOIS 3b665f6b4fe47366cf785a119106541d
@@ -31,9 +31,15 @@
 --   public.exportar_salvar_grades(jsonb)
 --     ANTES  164a69f858507805bdb2123c9cbaaaee
 --     DEPOIS 0758c950ef7cbb11d56eb94342b5d21d
+--   public.salvar_modelo_bom(uuid,jsonb,jsonb,jsonb,integer)
+--     ANTES  ecd24d9a56e543d4a9588cf68c3c248a
+--     DEPOIS 52dea1d74aefeb293904fb22782ed541
+--   public.salvar_grade_revenda_inicial(uuid,jsonb,integer)
+--     ANTES  6aa7dcfb2bf754e404f4b0233c55bbb7
+--     DEPOIS b0e134aa6f0081abd0a0053267669d97
 --   public._grade_comprado_foto_card(uuid)   NOVA f7af90656d38a82c34c4bbd13edebf6f
 --   public._grade_comprado_estado_card(uuid)   NOVA 04929fd020a551c9c232596734d2f885
---   public._grade_comprado_travar_card(uuid)   NOVA 19bfb6296592719097ca42967f9e8057
+--   public._grade_comprado_travar_card(uuid)   NOVA e091c270bb729a698c24cde9974e579f
 --   public._grade_comprado_card_para_produto(uuid,jsonb,text,boolean)   NOVA 7fa5019d199f99eebf0016539469293e
 -- =======================================================================================================
 SET client_encoding = 'UTF8';
@@ -71,10 +77,12 @@ BEGIN
   FOR f IN SELECT * FROM (VALUES
       ('public._salvar_grade_revenda_core(uuid,jsonb,integer)', '5b28bacde0a2b66db319627430892206', '545af48440eeb9790e828749bdc0ff21'),
       ('public._salvar_modelo_bom_core(uuid,jsonb,jsonb,jsonb,integer)', '75c452b668becb51a3e873c831ac8478', 'dbbcca49ae809fdc6f7816a20719c9c5'),
-      ('public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)', 'bfdc37242949bbdfe027edadad6bede9', 'aad33578bbbf58923494d5dbd56b32c3'),
+      ('public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)', 'bfdc37242949bbdfe027edadad6bede9', '561354c514c10dfb190bb0c5dd7630a7'),
       ('public._aplicar_sim_no_modelo_core(uuid,uuid,jsonb,jsonb)', '8cf90aad9010a88fc10cdd60d10c221c', '3b665f6b4fe47366cf785a119106541d'),
       ('public.salvar_grade_revenda(uuid,jsonb,integer)', '2172a08c7047499bee90e50db9a7bb9b', '14c47d17a808c6799e966a2f8690430f'),
-      ('public.exportar_salvar_grades(jsonb)', '164a69f858507805bdb2123c9cbaaaee', '0758c950ef7cbb11d56eb94342b5d21d')) AS t(sig, antes, depois) LOOP
+      ('public.exportar_salvar_grades(jsonb)', '164a69f858507805bdb2123c9cbaaaee', '0758c950ef7cbb11d56eb94342b5d21d'),
+      ('public.salvar_modelo_bom(uuid,jsonb,jsonb,jsonb,integer)', 'ecd24d9a56e543d4a9588cf68c3c248a', '52dea1d74aefeb293904fb22782ed541'),
+      ('public.salvar_grade_revenda_inicial(uuid,jsonb,integer)', '6aa7dcfb2bf754e404f4b0233c55bbb7', 'b0e134aa6f0081abd0a0053267669d97')) AS t(sig, antes, depois) LOOP
     v := md5(pg_get_functiondef(to_regprocedure(f.sig)));
     IF v IS NULL OR v NOT IN (f.antes, f.depois) THEN
       RAISE EXCEPTION 'e2g9973_fn: % com texto inesperado (md5 %) - outra frente mexeu; gere de novo', f.sig, coalesce(v, 'ausente') USING ERRCODE = 'P0001';
@@ -83,7 +91,7 @@ BEGIN
   FOR f IN SELECT * FROM (VALUES
       ('public._grade_comprado_foto_card(uuid)', 'f7af90656d38a82c34c4bbd13edebf6f'),
       ('public._grade_comprado_estado_card(uuid)', '04929fd020a551c9c232596734d2f885'),
-      ('public._grade_comprado_travar_card(uuid)', '19bfb6296592719097ca42967f9e8057'),
+      ('public._grade_comprado_travar_card(uuid)', 'e091c270bb729a698c24cde9974e579f'),
       ('public._grade_comprado_card_para_produto(uuid,jsonb,text,boolean)', '7fa5019d199f99eebf0016539469293e')) AS t(sig, md5) LOOP
     IF to_regprocedure(f.sig) IS NOT NULL THEN
       v := md5(pg_get_functiondef(to_regprocedure(f.sig)));
@@ -100,7 +108,9 @@ BEGIN
       ('public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)'),
       ('public._aplicar_sim_no_modelo_core(uuid,uuid,jsonb,jsonb)'),
       ('public.salvar_grade_revenda(uuid,jsonb,integer)'),
-      ('public.exportar_salvar_grades(jsonb)')) AS x(sig)), ''), true);
+      ('public.exportar_salvar_grades(jsonb)'),
+      ('public.salvar_modelo_bom(uuid,jsonb,jsonb,jsonb,integer)'),
+      ('public.salvar_grade_revenda_inicial(uuid,jsonb,integer)')) AS x(sig)), ''), true);
 END
 $guarda$;
 
@@ -149,13 +159,30 @@ DECLARE
   v_prod uuid;
   v_fam2 text;
   v_prod2 uuid;
+  v_tenant uuid;
+  r record;
 BEGIN
-  -- a trava unica (card, CAD, card, produto) de um card comprado DA LOJA de quem chama; card interno, de outra loja ou inexistente: nao faz nada (quem chama ja recusa pelo seu proprio caminho)
-  IF NOT EXISTS (SELECT 1 FROM public.modelos m WHERE m.id = _modelo_id AND m.origem IN ('revenda', 'importado') AND (auth.uid() IS NULL OR m.tenant_id = public.get_user_tenant_id())) THEN
+  -- a trava unica (card, CAD, card, produto) de um card comprado DA LOJA de quem chama, ou de qualquer loja para quem administra todas; card interno, de outra loja (para os demais) ou inexistente: nao faz nada (quem chama ja recusa pelo seu proprio caminho)
+  SELECT m.tenant_id INTO v_tenant FROM public.modelos m WHERE m.id = _modelo_id AND m.origem IN ('revenda', 'importado');
+  IF v_tenant IS NULL OR NOT (auth.uid() IS NULL OR v_tenant = public.get_user_tenant_id() OR public.is_super_admin()) THEN
     RETURN;
   END IF;
   SELECT f.familia, f.produto_id INTO v_fam, v_prod FROM public._grade_comprado_produto_do_card(_modelo_id) f LIMIT 1;
-  PERFORM public._grade_comprado_travar(ARRAY[_modelo_id], v_fam, ARRAY[v_prod]);
+  IF auth.uid() IS NOT NULL AND v_tenant <> public.get_user_tenant_id() THEN
+    -- quem administra todas, em card de outra loja: a trava comum recusa por posse da loja; as mesmas 4 travas, na mesma ordem, saem daqui
+    PERFORM pg_advisory_xact_lock(hashtext('cad:modelo_id:' || _modelo_id::text));
+    FOR r IN SELECT c.id FROM public.cad c WHERE c.modelo_id = _modelo_id ORDER BY c.id LOOP
+      PERFORM pg_advisory_xact_lock(hashtext(r.id::text));
+    END LOOP;
+    PERFORM 1 FROM public.modelos m WHERE m.id = _modelo_id FOR UPDATE;
+    IF v_prod IS NOT NULL AND v_fam = 'pa' THEN
+      PERFORM 1 FROM public.produtos_acabados p WHERE p.id = v_prod FOR UPDATE;
+    ELSIF v_prod IS NOT NULL THEN
+      PERFORM 1 FROM public.produtos_importados p WHERE p.id = v_prod FOR UPDATE;
+    END IF;
+  ELSE
+    PERFORM public._grade_comprado_travar(ARRAY[_modelo_id], v_fam, ARRAY[v_prod]);
+  END IF;
   -- depois da trava, o produto do card e lido de novo: se trocou no meio, outra pessoa mexeu
   SELECT f.familia, f.produto_id INTO v_fam2, v_prod2 FROM public._grade_comprado_produto_do_card(_modelo_id) f LIMIT 1;
   IF (v_fam2, v_prod2) IS DISTINCT FROM (v_fam, v_prod) THEN
@@ -864,7 +891,7 @@ BEGIN
                   WHERE q.cad_id = v_cad_id AND q.status = 'confirmado')
       INTO v_cq_confirmado;
     -- [e2 grade] com recebimento a grade real e preservada como com o controle de qualidade confirmado
-    IF v_e2_estado = 'real' THEN
+    IF v_e2_estado = 'real' AND v_e2_antes IS NOT NULL THEN
       v_cq_confirmado := true;
     END IF;
     IF v_cq_confirmado THEN
@@ -1471,6 +1498,77 @@ BEGIN
 END
 $function$;
 
+CREATE OR REPLACE FUNCTION public.salvar_modelo_bom(_modelo_id uuid, _tecidos jsonb, _aviamentos jsonb, _grades jsonb, _rev_base integer DEFAULT NULL::integer)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_obrig jsonb := '{}'::jsonb;
+BEGIN
+  IF NOT public.tenant_module_enabled('criacao') THEN RAISE EXCEPTION 'Módulo criacao não habilitado para esta loja' USING ERRCODE='42501'; END IF;
+  -- [seg s3c] permissao de PAGINA no servidor (Reforco de seguranca S3c, P-231 = D2 A; M1): exige EDITAR criacao_desenvolvimento.
+  -- Excecao do BOM INICIAL (card novo e Duplicar do Planejamento): modelo SEM nenhuma linha em modelo_tecidos/modelo_aviamentos
+  -- tambem aceita criacao_planejamento.
+  IF EXISTS (SELECT 1 FROM public.modelo_tecidos WHERE modelo_id = _modelo_id)
+     OR EXISTS (SELECT 1 FROM public.modelo_aviamentos WHERE modelo_id = _modelo_id) THEN
+    PERFORM public._seg_exige_pagina('criacao_desenvolvimento');
+  ELSE
+    PERFORM public._seg_exige_pagina('criacao_desenvolvimento', 'criacao_planejamento');
+  END IF;
+  -- [obrig 3C] campos obrigatorios: so o card DESTA loja (ou de quem administra todas, como a gravacao) entra na foto de antes. A chave do card vem ANTES de olhar as linhas e o marcador (ordem unica de travas).
+  -- Card que JA tem linha em tecidos, aviamentos ou grades = edicao, leva a trava; card sem linhas = passo de criacao, passa SO com o marcador de criacao valido (criado agora, por quem chama).
+  IF EXISTS (SELECT 1 FROM public.modelos m WHERE m.id = _modelo_id AND (m.tenant_id = public.get_user_tenant_id() OR public.is_super_admin())) THEN
+    PERFORM pg_advisory_xact_lock(hashtext('cad:modelo_id:' || _modelo_id::text));
+    -- [e2 grade] ordem unica de travas (card, CAD, card, produto) ANTES da primeira trava da linha do card; card interno: nada
+    PERFORM public._grade_comprado_travar_card(_modelo_id);
+    IF EXISTS (SELECT 1 FROM public.modelo_tecidos WHERE modelo_id = _modelo_id)
+       OR EXISTS (SELECT 1 FROM public.modelo_aviamentos WHERE modelo_id = _modelo_id)
+       OR EXISTS (SELECT 1 FROM public.modelo_grades WHERE modelo_id = _modelo_id)
+       OR NOT EXISTS (SELECT 1 FROM public.modelos m WHERE m.id = _modelo_id AND m.obrig_criacao_ate > now() AND m.obrig_criacao_por = auth.uid()) THEN
+      v_obrig := public._obrig_antes(ARRAY[_modelo_id]);
+    END IF;
+  END IF;
+  PERFORM public._salvar_modelo_bom_core(_modelo_id, _tecidos, _aviamentos, _grades, _rev_base);
+  PERFORM public._obrig_depois(v_obrig);
+END $function$;
+
+CREATE OR REPLACE FUNCTION public.salvar_grade_revenda_inicial(_modelo_id uuid, _grades jsonb, _rev_base integer DEFAULT NULL::integer)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_obrig jsonb := '{}'::jsonb;
+BEGIN
+  -- [obrig 3C] porta de CRIACAO da grade da revenda: a primeira gravacao da grade do card novo do Produto Acabado. So o card RECEM-CRIADO por quem chama (marcador de criacao valido) passa sem conferir campos obrigatorios;
+  -- sem o marcador valido confere como a RPC irma (trava dura da Lista tipo Excel: o segundo argumento false).
+  -- As mesmas conferencias de modulo, de pagina e de posse da RPC irma (a loja de quem chama, ou quem administra todas); so o card que ainda NAO tem nenhuma linha de grade.
+  -- A chave do card vem antes de olhar as linhas e o marcador, e a linha do card fica travada em seguida, para duas chamadas ao mesmo tempo nao gravarem as duas.
+  IF NOT public.tenant_module_enabled('produto_acabado') THEN
+    RAISE EXCEPTION 'Modulo Produto Acabado (Revenda) nao habilitado para esta loja' USING ERRCODE = '42501';
+  END IF;
+  PERFORM public._seg_exige_pagina('criacao_planejamento', 'criacao_desenvolvimento');
+  IF NOT EXISTS (SELECT 1 FROM public.modelos m WHERE m.id = _modelo_id AND (m.tenant_id = public.get_user_tenant_id() OR public.is_super_admin())) THEN
+    RAISE EXCEPTION 'nao_encontrado: modelo' USING ERRCODE = 'P0002';
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtext('cad:modelo_id:' || _modelo_id::text));
+  -- [e2 grade] ordem unica de travas (card, CAD, card, produto) ANTES da primeira trava da linha do card; card interno: nada
+  PERFORM public._grade_comprado_travar_card(_modelo_id);
+  PERFORM 1 FROM public.modelos m WHERE m.id = _modelo_id FOR UPDATE;
+  IF EXISTS (SELECT 1 FROM public.modelo_grades g WHERE g.modelo_id = _modelo_id) THEN
+    RAISE EXCEPTION 'grade_inicial_ja_existe' USING ERRCODE = 'P0001';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.modelos m WHERE m.id = _modelo_id AND m.obrig_criacao_ate > now() AND m.obrig_criacao_por = auth.uid()) THEN
+    v_obrig := public._obrig_antes(ARRAY[_modelo_id]);
+  END IF;
+  PERFORM public._salvar_grade_revenda_core(_modelo_id, _grades, _rev_base);
+  PERFORM public._obrig_depois(v_obrig, false);
+END
+$function$;
+
 REVOKE EXECUTE ON FUNCTION public._grade_comprado_foto_card(uuid) FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public._grade_comprado_estado_card(uuid) FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public._grade_comprado_travar_card(uuid) FROM PUBLIC, anon, authenticated;
@@ -1484,10 +1582,12 @@ BEGIN
   FOR f IN SELECT * FROM (VALUES
       ('public._salvar_grade_revenda_core(uuid,jsonb,integer)', '545af48440eeb9790e828749bdc0ff21'),
       ('public._salvar_modelo_bom_core(uuid,jsonb,jsonb,jsonb,integer)', 'dbbcca49ae809fdc6f7816a20719c9c5'),
-      ('public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)', 'aad33578bbbf58923494d5dbd56b32c3'),
+      ('public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)', '561354c514c10dfb190bb0c5dd7630a7'),
       ('public._aplicar_sim_no_modelo_core(uuid,uuid,jsonb,jsonb)', '3b665f6b4fe47366cf785a119106541d'),
       ('public.salvar_grade_revenda(uuid,jsonb,integer)', '14c47d17a808c6799e966a2f8690430f'),
-      ('public.exportar_salvar_grades(jsonb)', '0758c950ef7cbb11d56eb94342b5d21d')) AS t(sig, md5) LOOP
+      ('public.exportar_salvar_grades(jsonb)', '0758c950ef7cbb11d56eb94342b5d21d'),
+      ('public.salvar_modelo_bom(uuid,jsonb,jsonb,jsonb,integer)', '52dea1d74aefeb293904fb22782ed541'),
+      ('public.salvar_grade_revenda_inicial(uuid,jsonb,integer)', 'b0e134aa6f0081abd0a0053267669d97')) AS t(sig, md5) LOOP
     IF md5(pg_get_functiondef(to_regprocedure(f.sig))) IS DISTINCT FROM f.md5 THEN
       RAISE EXCEPTION 'e2g9973_pos: % nao ficou no texto esperado', f.sig USING ERRCODE = 'P0001';
     END IF;
@@ -1499,13 +1599,15 @@ BEGIN
       ('public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)'),
       ('public._aplicar_sim_no_modelo_core(uuid,uuid,jsonb,jsonb)'),
       ('public.salvar_grade_revenda(uuid,jsonb,integer)'),
-      ('public.exportar_salvar_grades(jsonb)')) AS x(sig)), '') IS DISTINCT FROM coalesce(current_setting('e2g9973.acl', true), '') THEN
+      ('public.exportar_salvar_grades(jsonb)'),
+      ('public.salvar_modelo_bom(uuid,jsonb,jsonb,jsonb,integer)'),
+      ('public.salvar_grade_revenda_inicial(uuid,jsonb,integer)')) AS x(sig)), '') IS DISTINCT FROM coalesce(current_setting('e2g9973.acl', true), '') THEN
     RAISE EXCEPTION 'e2g9973_pos: a ACL das funcoes redefinidas mudou' USING ERRCODE = 'P0001';
   END IF;
   FOR f IN SELECT * FROM (VALUES
       ('public._grade_comprado_foto_card(uuid)', 'f7af90656d38a82c34c4bbd13edebf6f'),
       ('public._grade_comprado_estado_card(uuid)', '04929fd020a551c9c232596734d2f885'),
-      ('public._grade_comprado_travar_card(uuid)', '19bfb6296592719097ca42967f9e8057'),
+      ('public._grade_comprado_travar_card(uuid)', 'e091c270bb729a698c24cde9974e579f'),
       ('public._grade_comprado_card_para_produto(uuid,jsonb,text,boolean)', '7fa5019d199f99eebf0016539469293e')) AS t(sig, md5) LOOP
     IF md5(pg_get_functiondef(to_regprocedure(f.sig))) IS DISTINCT FROM f.md5 THEN
       RAISE EXCEPTION 'e2g9973_pos: % nao ficou no texto esperado', f.sig USING ERRCODE = 'P0001';

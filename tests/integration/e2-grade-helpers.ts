@@ -246,17 +246,20 @@ export const MD5_720_DEPOIS: Record<string, string> = {
   "public._salvar_produto_importado_core(uuid,jsonb,jsonb,jsonb)": "bed58cba6d0781a23d6803d4e2163535",
 };
 
-/** md5 DEPOIS da 999730 (card -> produto) nas 6 funcoes que ela redefine; a 730 esta no ar nesta txn se alguma esta no DEPOIS. */
+/** md5 DEPOIS da 999730 (card -> produto) nas 8 funcoes que ela redefine; a 730 esta no ar nesta txn se alguma esta no DEPOIS. */
 export const MD5_730_DEPOIS: Record<string, string> = {
   "public._salvar_grade_revenda_core(uuid,jsonb,integer)": "545af48440eeb9790e828749bdc0ff21",
   "public._salvar_modelo_bom_core(uuid,jsonb,jsonb,jsonb,integer)": "dbbcca49ae809fdc6f7816a20719c9c5",
-  "public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)": "aad33578bbbf58923494d5dbd56b32c3",
+  "public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)": "561354c514c10dfb190bb0c5dd7630a7",
   "public._aplicar_sim_no_modelo_core(uuid,uuid,jsonb,jsonb)": "3b665f6b4fe47366cf785a119106541d",
   "public.salvar_grade_revenda(uuid,jsonb,integer)": "14c47d17a808c6799e966a2f8690430f",
   "public.exportar_salvar_grades(jsonb)": "0758c950ef7cbb11d56eb94342b5d21d",
+  // rodada de correcao 1: os 2 wrappers que travam o card pela ordem unica (I1)
+  "public.salvar_modelo_bom(uuid,jsonb,jsonb,jsonb,integer)": "52dea1d74aefeb293904fb22782ed541",
+  "public.salvar_grade_revenda_inicial(uuid,jsonb,integer)": "b0e134aa6f0081abd0a0053267669d97",
 };
 
-/** Desfaz NESTA txn a 999730 (o `_down` devolve os 6 textos de ANTES; as 4 novas ficam inertes). LIFO: a 730 fica por cima da 720 e de E1/Explosao/S3d/995500. No-op sem ela no ar. */
+/** Desfaz NESTA txn a 999730 (o `_down` devolve os 8 textos de ANTES; as 4 novas ficam inertes). LIFO: a 730 fica por cima da 720 e de E1/Explosao/S3d/995500. No-op sem ela no ar. */
 export async function desfazE2_730SePreciso(c: Client): Promise<void> {
   for (const [sig, depois] of Object.entries(MD5_730_DEPOIS)) {
     if ((await md5Fn(c, sig)) === depois) {
