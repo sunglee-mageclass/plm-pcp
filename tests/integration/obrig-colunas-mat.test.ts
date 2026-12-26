@@ -15,7 +15,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { hasDb, withTx, um, ehBancoLocal } from "./db";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
-import { OBRIG_FILA, T, criarCard, criarCardComprado, dropObrigSePreciso, obrigViva, prepararLoja, type OpcoesLoja } from "./obrig-helpers";
+import { OBRIG_FILA, T, criarCard, criarCardComprado, dropObrigSePreciso, obrigViva, prepararLoja, sem999500, type OpcoesLoja } from "./obrig-helpers";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const MIG = "supabase/migrations/20261231998600_obrig_colunas_materialized.sql";
@@ -84,11 +84,13 @@ const atributos = async (c: Client): Promise<Record<string, unknown>> =>
 
 /** Põe a função no texto de ANTES (o da 994000) NESTA txn. */
 async function estadoAntes(c: Client): Promise<void> {
+  await sem999500(c); // a 999500 (Task 12) redefine esta função por cima: parte do texto de antes dela
   if ((await md5Vivo(c, SIG)) === MD5.depois) await aplica(c, DOWN);
   expect(await md5Vivo(c, SIG), "estado ANTES montado").toBe(MD5.antes);
 }
 /** Põe a função no texto de DEPOIS (a 998600) NESTA txn. */
 async function estadoDepois(c: Client): Promise<void> {
+  await sem999500(c);
   if ((await md5Vivo(c, SIG)) === MD5.antes) await aplica(c, MIG);
   expect(await md5Vivo(c, SIG), "estado DEPOIS montado").toBe(MD5.depois);
 }
@@ -135,12 +137,13 @@ describe.skipIf(!RODA)("obrig-colunas-mat — o texto e o registro", () => {
   });
 
   it("OBRIG_FILA: a 998600 vem antes da 998700 (Task 6C), da 998800 (Task 8B), da 998900 (Task 9B) e da 999000 (Task 10A), que ficam por cima, tem só `down`, e está viva exatamente no texto de DEPOIS (sem `down` e sem a 998600, o harness a trata como não viva)", async () => {
-    const e = OBRIG_FILA[OBRIG_FILA.length - 5];
+    const e = OBRIG_FILA[OBRIG_FILA.length - 6];
     expect(e.id).toBe("998600");
-    expect(OBRIG_FILA[OBRIG_FILA.length - 4].id).toBe("998700");
-    expect(OBRIG_FILA[OBRIG_FILA.length - 3].id).toBe("998800");
-    expect(OBRIG_FILA[OBRIG_FILA.length - 2].id).toBe("998900"); // Task 9B
-    expect(OBRIG_FILA[OBRIG_FILA.length - 1].id).toBe("999000"); // Task 10A
+    expect(OBRIG_FILA[OBRIG_FILA.length - 5].id).toBe("998700");
+    expect(OBRIG_FILA[OBRIG_FILA.length - 4].id).toBe("998800");
+    expect(OBRIG_FILA[OBRIG_FILA.length - 3].id).toBe("998900"); // Task 9B
+    expect(OBRIG_FILA[OBRIG_FILA.length - 2].id).toBe("999000"); // Task 10A
+    expect(OBRIG_FILA[OBRIG_FILA.length - 1].id).toBe("999500"); // Task 12
     expect(e.down).toBe(DOWN);
     expect(e.drop).toBeUndefined();
     await withTx(async (c) => {

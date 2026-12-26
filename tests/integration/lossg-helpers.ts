@@ -288,6 +288,20 @@ export const LOSSG_SUCESSORAS: LossgSucessora[] = [
     },
     foraDoGancho: true,
   },
+  // 999500 (Deploy E, campos obrigatórios, Task 12): REDEFINE `salvar_config_loja` POR CIMA da 993000 (o ramo de `obrig_colunas` aceita a chave `inicio`; o resto da migration redefine funções da régua, fora desta cadeia). O ANTES = o DEPOIS da 993000;
+  // o DEPOIS é o md5 do cabeçalho ACCEPTED-MD5 do arquivo (o teste "registro" de obrig-inicio-kanban.test.ts o confere). `foraDoGancho`: é de OUTRA frente (exige a 993000/994000/998600): nenhum gancho a aplica. O `_down` devolve o texto da 993000; sem `drop`.
+  {
+    id: "999500",
+    arq: {
+      mig: "supabase/migrations/20261231999500_obrig_inicio_kanban.sql",
+      down: "supabase/rollback/20261231999500_obrig_inicio_kanban_down.sql",
+    },
+    sentinela: SIG_SALVAR_CONFIG_LOJA,
+    MD5: {
+      [SIG_SALVAR_CONFIG_LOJA]: { antes: "c7bedf2d79ae66c10e31e1add7189397", depois: "3ec8cdbdc0cd3e57e639d77d9ee472d4" },
+    },
+    foraDoGancho: true,
+  },
 ];
 
 /** As sucessoras cuja migration existe no disco, na ordem de aplicação. `existe`/`reg` injetáveis só para testar o próprio harness. */

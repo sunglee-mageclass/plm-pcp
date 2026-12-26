@@ -18,7 +18,7 @@ import { fileURLToPath } from "node:url";
 import { hasDb, withTx as withTxBase, um, comoUsuario, semUsuario, ehBancoLocal, TENANT_TESTE as T, USER_TESTE as U } from "./db";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
 import { LOSSG_SUCESSORAS } from "./lossg-helpers";
-import { dropObrigSePreciso } from "./obrig-helpers";
+import { dropObrigSePreciso, sem999500 } from "./obrig-helpers";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const MIG = "supabase/migrations/20261231993000_obrig_config.sql";
@@ -124,6 +124,7 @@ async function aplica(c: Client, rel: string): Promise<void> {
 /** Garante a 993000 viva NESTA txn (no-op se a cópia local já a tem). */
 async function garanteDepois(c: Client): Promise<void> {
   await c.query("SET LOCAL lock_timeout = '3s'");
+  await sem999500(c); // a 999500 (Task 12) redefine salvar_config_loja por cima da 993000: parte do texto de antes dela
   if ((await md5Vivo(c, SIG_SCL)) !== regDaMigration().MD5[SIG_SCL].depois) await aplica(c, MIG);
 }
 const CHAMA_SCL = "SELECT public.salvar_config_loja($1::uuid, $2::jsonb, $3::jsonb, $4::boolean) AS r";

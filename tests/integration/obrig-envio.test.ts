@@ -16,7 +16,7 @@ import { hasDb, withTx, um, semJwt, ehBancoLocal } from "./db";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
 import { conecta, destinoDaCorrida, dispara, entra, esperaBloqueio, pidDe } from "./lacrado-corrida-helpers";
 import { OBRIG_998000_MD5 as M } from "./obrig-envio-dados";
-import { OBRIG_FILA, T, U_COMUM as U_DEV, U_SUPER, criarCard, dropObrigSePreciso, prepararLoja, salvarNucleo, type OpcoesLoja } from "./obrig-helpers";
+import { OBRIG_FILA, T, U_COMUM as U_DEV, U_SUPER, criarCard, dropObrigSePreciso, prepararLoja, salvarNucleo, sem999500, type OpcoesLoja } from "./obrig-helpers";
 import { aplicaBxe, voltaBxeSePreciso, voltaObrigReprovadoSePreciso } from "./bxe-helpers";
 import { MD5_700_ANTES, MD5_700_DEPOIS } from "./bxe-md5";
 import {
@@ -92,6 +92,7 @@ const viva6B = async (c: Client): Promise<boolean> =>
   (await um<{ v: boolean }>(c, "SELECT coalesce((SELECT position('_obrig_capar_derivacao(' in prosrc) > 0 FROM pg_proc WHERE oid = to_regprocedure('public._kanban_derivar_lote(uuid,uuid[],jsonb)')), false) AS v")).v;
 /** Garante a 998000 EXATA (sem a 998500 por cima) viva NESTA txn (a migration é idempotente). */
 async function garante(c: Client): Promise<void> {
+  await sem999500(c); // a 999500 (Task 12) redefine `_obrig_ativo`/`_obrig_colunas_efetivas` por cima: a guarda da ida da 998500 só aceita o texto de antes dela
   await voltaObrigReprovadoSePreciso(c); // Task 6C: a 998700 fica por cima da 998000 (e da 998500): sai primeiro (LIFO)
   if (await viva6B(c)) await aplica(c, DOWN6B);
   if (!(await viva(c))) await aplica(c, MIG);

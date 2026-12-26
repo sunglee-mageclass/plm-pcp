@@ -15,7 +15,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { hasDb, withTx, um, ehBancoLocal, TENANT_TESTE as T, USER_TESTE as U } from "./db";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
-import { OBRIG_FILA, dropObrigSePreciso } from "./obrig-helpers";
+import { OBRIG_FILA, dropObrigSePreciso, sem999500 } from "./obrig-helpers";
 import { lossgSucessoras } from "./lossg-helpers";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -88,6 +88,7 @@ const materializada = async (c: Client): Promise<boolean> =>
  */
 async function garante(c: Client, estado: Estado = "994000"): Promise<void> {
   await c.query("SET LOCAL lock_timeout = '3s'");
+  await sem999500(c); // a 999500 (Task 12) redefine 3 destas funções por cima da 998600: parte do texto de antes dela
   if (await materializada(c)) await aplica(c, DOWN_MAT);
   await aplica(c, MIG);
   if (estado === "998600") await aplica(c, MIG_MAT);

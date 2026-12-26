@@ -141,7 +141,22 @@ export const OBRIG_FILA: readonly ObrigEntrada[] = [
     sentinela: "public.salvar_produto_acabado_com_preco(uuid,jsonb,jsonb,integer,jsonb)",
     drop: "supabase/rollback/20261231999000_obrig_preco_produto_acabado_down_drop.sql",
   },
+  {
+    // Task 12: o ponto de partida padrao por kanban (`inicio` dentro de `obrig_colunas`): REDEFINE 4 funcoes (`_obrig_cfg`, `_obrig_ativo` e `_obrig_colunas_efetivas` da 994000/998600 e `salvar_config_loja` da 993000), nada novo. Fica POR CIMA de tudo e sai PRIMEIRO na volta
+    // (LIFO): o `_down` da 998600 e o da 993000 fixam o md5 que ela troca. Viva = `_obrig_cfg` devolve o `inicio`. Só tem `down` (devolve os 4 textos de antes: md5 no cabeçalho da migration; sem `drop`).
+    // `dropObrigSePreciso` a desfaz SEMPRE que desfaz qualquer outra entrada (ver `TOPO_DA_FILA`): os testes que passam uma lista de ids própria não precisam citá-la.
+    id: "999500",
+    vivaSql:
+      "SELECT coalesce(position('''inicio''' in pg_get_functiondef(to_regprocedure('public._obrig_cfg(uuid)'))) > 0, false) AS v",
+    down: "supabase/rollback/20261231999500_obrig_inicio_kanban_down.sql",
+  },
 ];
+
+/** A última da fila (a 999500) redefine funções de entradas de baixo (998600, 993000): qualquer volta de uma entrada da fila a desfaz ANTES, mesmo que a lista do teste não a cite. */
+const TOPO_DA_FILA = "999500";
+
+/** Desfaz NESTA txn a 999500 (ponto de partida do kanban), se viva: as suítes que montam o estado ANTES/DEPOIS de uma função que ela redefine (`_obrig_cfg`, `_obrig_ativo`, `_obrig_colunas_efetivas`, `salvar_config_loja`) partem do texto de antes dela. */
+export const sem999500 = (c: Client): Promise<void> => dropObrigSePreciso(c, OBRIG_FILA.filter((e) => e.id === TOPO_DA_FILA));
 
 /** `SET LOCAL` das migrations vale para a txn INTEIRA do teste: devolve ao normal da suíte. */
 async function zeraTravas(c: Client): Promise<void> {
@@ -157,7 +172,9 @@ const viva = obrigViva;
 
 /** Desfaz NESTA txn, em LIFO, os `_down_drop` das migrations da fila que estão vivas (a 993000 fica: o teste dela decide). No-op se nenhuma está. */
 export async function dropObrigSePreciso(c: Client, fila: readonly ObrigEntrada[] = OBRIG_FILA): Promise<void> {
-  for (const e of [...fila].reverse()) {
+  const topo = OBRIG_FILA.find((x) => x.id === TOPO_DA_FILA);
+  const lista = topo && fila.length > 0 && !fila.some((x) => x.id === TOPO_DA_FILA) ? [...fila, topo] : fila;
+  for (const e of [...lista].reverse()) {
     if (!(await viva(c, e))) continue;
     exigeBancoLocal();
     try {
