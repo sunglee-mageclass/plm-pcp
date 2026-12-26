@@ -231,3 +231,24 @@ export async function seguraAdvisory(c: Client, chave: string): Promise<boolean>
     )
   ).rows[0].ok as boolean;
 }
+
+/** md5 DEPOIS da 999720 nas funcoes que ela redefine e que os testes antigos fixam (a 720 esta no ar nesta txn se alguma delas esta no DEPOIS). */
+const MD5_720_DEPOIS: Record<string, string> = {
+  "public.salvar_explosao(uuid,jsonb,jsonb,jsonb,integer,boolean)": "5ae9379a08a446a1c13ad3a1f6c2a3c6",
+  "public.importar_produto_linha(jsonb,jsonb,text,uuid,boolean)": "dcf34d609f5c62dc5706981e026243ac",
+  "public._salvar_produto_acabado_core(uuid,jsonb,jsonb)": "3b1ebd09b82f90808309bd7eb11132f2",
+  "public._salvar_produto_importado_core(uuid,jsonb,jsonb,jsonb)": "335e3316ba4e3518c4e47d3bc847123d",
+};
+
+/**
+ * Desfaz NESTA txn a 999720 (o `_down` devolve os 9 textos de ANTES; as 6 novas ficam inertes). A 998700/998000 (Explosao), a 5b (importar) e os testes de produto/Explosao antigos so
+ * enxergam o texto da propria epoca: quem os usa chama isto ANTES de desfazer a cadeia (LIFO, a 720 e a mais nova). No-op sem a 720 no ar.
+ */
+export async function desfazE2SePreciso(c: Client): Promise<void> {
+  for (const [sig, depois] of Object.entries(MD5_720_DEPOIS)) {
+    if ((await md5Fn(c, sig)) === depois) {
+      await aplicaE2(c, "999720", "down");
+      return;
+    }
+  }
+}

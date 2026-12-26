@@ -173,6 +173,14 @@ export const SUCESSORAS_POS_OBRIG: readonly ObrigEntrada[] = [
     drop: "supabase/rollback/20261231999700_card_nasce_desenvolvimento_down_drop.sql",
     dropGuc: "app.confirmo_apagar_nasce_dev",
   },
+  {
+    id: "999720",
+    vivaSql:
+      "SELECT coalesce(md5(pg_get_functiondef(to_regprocedure('public.salvar_explosao(uuid,jsonb,jsonb,jsonb,integer,boolean)'))) = '5ae9379a08a446a1c13ad3a1f6c2a3c6', false) OR coalesce(md5(pg_get_functiondef(to_regprocedure('public.importar_produto_linha(jsonb,jsonb,text,uuid,boolean)'))) = 'dcf34d609f5c62dc5706981e026243ac', false)",
+    down: "supabase/rollback/20261231999720_e2_grade_produto_card_down.sql",
+    drop: "supabase/rollback/20261231999720_e2_grade_produto_card_down_drop.sql",
+    dropGuc: "app.confirmo_apagar_e2_grade",
+  },
 ];
 
 /**

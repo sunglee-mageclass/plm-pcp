@@ -18,6 +18,7 @@ import { aplicaAudg, audgViva, ROOT, zeraTravas } from "./audg-helpers";
 import { aplicaLossg, md5LossgSucessor } from "./lossg-helpers";
 import { MD5_700_ANTES, MD5_700_DEPOIS, MD5_700_NOVAS } from "./bxe-md5";
 import { OBRIG_998000_MD5, OBRIG_998700_MD5 } from "./obrig-envio-dados";
+import { desfazE2SePreciso } from "./e2-grade-helpers";
 
 export const BXE_ARQ = {
   mig: "supabase/migrations/20261231700000_explosao_baixa_ao_salvar.sql",
@@ -68,6 +69,7 @@ export async function obrigReprovadoViva(c: Client): Promise<boolean> {
 
 /** Desfaz NESTA txn a 998700 (devolve as 4 funções ao texto de ANTES e apaga o helper). No-op sem ela ou sem o arquivo no disco. */
 export async function voltaObrigReprovadoSePreciso(c: Client): Promise<void> {
+  await desfazE2SePreciso(c); // LIFO: a 999720 (Deploy E parte d) fica por cima da 998700 em `salvar_explosao`
   if (!existsSync(ROOT + OBRIG_REPROVADO_ARQ.down) || !(await obrigReprovadoViva(c))) return;
   exigeBancoLocal();
   try {
