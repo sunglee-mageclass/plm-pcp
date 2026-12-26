@@ -127,11 +127,17 @@ const R13_SUCESSOR: Record<string, string> = {
   "public._imp_etapas_brl_oc(uuid)": "18301e31b0f01b31cb6158afc9556ef3",
   "public._imp_recalcular_landed_real_oc(uuid)": "d9d8b3f88aadc5b30bfae20646d612a6",
 };
+/** md5 DEPOIS da 999740 (E2 Tarefa 4, etapa ii) nos nucleos de vincular que a R13 tambem fixa: a 740 fica por cima da R13 (so na copia local), entao o texto vivo pode ser este. */
+const E2_740_SUCESSOR: Record<string, string> = {
+  "public._vincular_oc_p_acabado_core(uuid,uuid)": "da612d20909589fc28b17a9a3db10e58",
+  "public._vincular_oc_importado_core(uuid,uuid)": "64210d182ed3bd7dd911a8cd37ac7337",
+};
 export function md5R13Sucessor(sig: string, pinado?: string): string[] {
   const k = sig.startsWith("public.") ? sig : `public.${sig}`;
   const out: string[] = pinado ? [pinado] : [];
   const d = R13_SUCESSOR[k];
   if (d && (!pinado || out.length)) if (!out.includes(d)) out.push(d);
+  if (E2_740_SUCESSOR[k] && out.length && !out.includes(E2_740_SUCESSOR[k])) out.push(E2_740_SUCESSOR[k]);
   // cadeia R13 -> R12: o "depois" da R12 que sucede o ultimo texto desta cadeia
   if (SUCESSORA) {
     const ultimo = out.length ? out[out.length - 1] : undefined;

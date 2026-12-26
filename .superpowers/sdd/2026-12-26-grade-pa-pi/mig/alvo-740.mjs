@@ -336,9 +336,109 @@ export const T740 = {
   ],
 };
 
+
+// ───────────── ETAPA (ii): vincular (PA e PI) e reabrir o custo ─────────────
+// vincular: o card do produto lido SEM trava, o cabecalho da OC travado, card e produto pela ordem unica, o vinculo lido de novo; ramo (a) "vincular avulso" leva a grade do pedido ao produto
+const travaVincular = (fam, prodTab, ocTab, achouIni) =>
+  `  -- [e2 grade] ordem unica de travas (OC, card, CAD, card, produto): o card do produto e lido SEM trava, o cabecalho da OC e travado, card e produto pela ordem unica e o vinculo e lido de novo (mudou = outra pessoa mexeu).
+  -- Produto de outra loja ou inexistente segue pela recusa de hoje (nao_encontrado: produto). Desvincular (produto nulo) nao trava nada a mais.
+  IF _produto_id IS NOT NULL THEN
+    SELECT p.modelo_id INTO v_e2_modelo FROM public.${prodTab} p WHERE p.id = _produto_id AND p.tenant_id = v_tenant;
+    v_e2_achou := FOUND;
+  END IF;
+`;
+const travaVincular2 = (fam, prodTab) =>
+  `  IF v_e2_achou THEN
+    PERFORM public._grade_comprado_travar(ARRAY[v_e2_modelo], '${fam}', ARRAY[_produto_id]);
+    SELECT p.modelo_id INTO v_e2_modelo2 FROM public.${prodTab} p WHERE p.id = _produto_id AND p.tenant_id = v_tenant;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'nao_encontrado: produto' USING ERRCODE = 'P0002';
+    END IF;
+    IF v_e2_modelo2 IS DISTINCT FROM v_e2_modelo THEN
+      RAISE EXCEPTION 'conflito_versao: produto' USING ERRCODE = 'P0409';
+    END IF;
+  END IF;
+`;
+const DECL_V = "  v_e2_modelo uuid;     -- [e2 grade] card do produto, lido antes da trava\n  v_e2_modelo2 uuid;    -- [e2 grade] o mesmo, lido de novo depois da trava\n  v_e2_achou boolean := false;\n";
+const chamaVinc = (fam) =>
+  `      -- [e2 grade] vincular avulso: a grade do pedido (item) vai para o produto e para o card; fora da proporcao recusa o vinculo; custo fechado, recebido ou item sem cores vinculam sem aplicar
+      PERFORM public._grade_comprado_oc_para_produto('${fam}', v_item, 'Grade espelhada da OC ' || coalesce(v_oc.numero, ''));
+`;
+T740["_vincular_oc_p_acabado_core"] = [
+  ["  v_ok boolean;\nbegin\n", "  v_ok boolean;\n" + DECL_V + "begin\n"],
+  ["  perform 1 from public.ocs_p_acabado where id = _oc_id and tenant_id = v_tenant for update;\n  if not found then\n    raise exception 'nao_encontrado: oc' using errcode = 'P0002';\n  end if;\n",
+   travaVincular("pa", "produtos_acabados") + "  perform 1 from public.ocs_p_acabado where id = _oc_id and tenant_id = v_tenant for update;\n  if not found then\n    raise exception 'nao_encontrado: oc' using errcode = 'P0002';\n  end if;\n" + travaVincular2("pa", "produtos_acabados")],
+  ["      update public.produtos_acabados set valor_unitario = coalesce(v_vu,0), desconto_pct = coalesce(v_dp,0), updated_at = now()\n        where id = _produto_id and tenant_id = v_tenant;\n",
+   "      update public.produtos_acabados set valor_unitario = coalesce(v_vu,0), desconto_pct = coalesce(v_dp,0), updated_at = now()\n        where id = _produto_id and tenant_id = v_tenant;\n" + chamaVinc("pa")],
+];
+T740["_vincular_oc_importado_core"] = [
+  ["  v_tenant uuid; v_ok boolean;\nBEGIN\n", "  v_tenant uuid; v_ok boolean;\n" + DECL_V + "BEGIN\n"],
+  ["  PERFORM 1 FROM public.ocs_importado WHERE id = _oc_id AND tenant_id = v_tenant FOR UPDATE;\n  IF NOT FOUND THEN RAISE EXCEPTION 'nao_encontrado: oc' USING ERRCODE = 'P0002'; END IF;\n",
+   travaVincular("pi", "produtos_importados") + "  PERFORM 1 FROM public.ocs_importado WHERE id = _oc_id AND tenant_id = v_tenant FOR UPDATE;\n  IF NOT FOUND THEN RAISE EXCEPTION 'nao_encontrado: oc' USING ERRCODE = 'P0002'; END IF;\n" + travaVincular2("pi", "produtos_importados")],
+  ["        peso_kg = coalesce(v_peso,0), transporte_m2 = coalesce(v_tr,0), updated_at = now()\n        WHERE id = _produto_id AND tenant_id = v_tenant;\n",
+   "        peso_kg = coalesce(v_peso,0), transporte_m2 = coalesce(v_tr,0), updated_at = now()\n        WHERE id = _produto_id AND tenant_id = v_tenant;\n" + chamaVinc("pi")],
+];
+
+// reabrir custo: card comprado da loja cujo produto tem item de OC: dono lido sem trava, cabecalho da OC travado, `_grade_comprado_travar_card`, item lido de novo; so depois o FOR UPDATE de hoje.
+// Se o custo ESTAVA fechado, depois de reabrir a grade do pedido vai para o produto e o card (inclui o item recebido: a real nunca e tocada). Sem OC (ou card interno) o texto de hoje.
+T740["_reabrir_custo_core"] = [
+  ["  m record;\nBEGIN\n",
+   `  m record;
+  v_e2_fam text;        -- [e2 grade] familia e produto do card, o pedido e o item que manda na grade
+  v_e2_prod uuid;
+  v_e2_fam2 text;
+  v_e2_prod2 uuid;
+  v_e2_oc uuid;
+  v_e2_item uuid;
+  v_e2_num text;
+  v_e2_dono jsonb;
+  v_e2_dono2 jsonb;
+BEGIN
+  -- [e2 grade] card COMPRADO (revenda/importado) DA LOJA cujo produto tem item de OC: ordem unica de travas (cabecalho da OC, card, CAD, card, produto) ANTES do FOR UPDATE do card; o item e lido de novo depois da trava
+  -- (mudou = outra pessoa mexeu). Card interno, sem produto ou sem OC: nada disto roda e o texto de hoje vale.
+  IF EXISTS (SELECT 1 FROM public.modelos x WHERE x.id = _modelo_id AND x.tenant_id = v_tenant AND x.origem IN ('revenda', 'importado')) THEN
+    SELECT f.familia, f.produto_id INTO v_e2_fam, v_e2_prod FROM public._grade_comprado_produto_do_card(_modelo_id) f LIMIT 1;
+    IF v_e2_prod IS NOT NULL THEN
+      v_e2_dono := public._grade_comprado_dono(v_e2_fam, v_e2_prod);
+      v_e2_item := nullif(v_e2_dono ->> 'item_id', '')::uuid;
+      v_e2_oc := nullif(v_e2_dono ->> 'oc_id', '')::uuid;
+      IF v_e2_item IS NOT NULL THEN
+        IF v_e2_fam = 'pa' THEN
+          PERFORM 1 FROM public.ocs_p_acabado o WHERE o.id = v_e2_oc AND o.tenant_id = v_tenant FOR UPDATE;
+        ELSE
+          PERFORM 1 FROM public.ocs_importado o WHERE o.id = v_e2_oc AND o.tenant_id = v_tenant FOR UPDATE;
+        END IF;
+        IF NOT FOUND THEN
+          RAISE EXCEPTION 'nao_encontrado: oc' USING ERRCODE = 'P0002';
+        END IF;
+        PERFORM public._grade_comprado_travar_card(_modelo_id);
+        SELECT f.familia, f.produto_id INTO v_e2_fam2, v_e2_prod2 FROM public._grade_comprado_produto_do_card(_modelo_id) f LIMIT 1;
+        v_e2_dono2 := CASE WHEN v_e2_prod2 IS NOT NULL THEN public._grade_comprado_dono(v_e2_fam2, v_e2_prod2) END;
+        IF (v_e2_fam2, v_e2_prod2) IS DISTINCT FROM (v_e2_fam, v_e2_prod) OR nullif(v_e2_dono2 ->> 'item_id', '')::uuid IS DISTINCT FROM v_e2_item THEN
+          RAISE EXCEPTION 'conflito_versao: oc' USING ERRCODE = 'P0409';
+        END IF;
+        v_e2_num := v_e2_dono2 ->> 'oc_numero';
+      END IF;
+    END IF;
+  END IF;
+`],
+  ["  END IF;\n  RETURN (SELECT jsonb_build_object(\n",
+   `  END IF;
+  -- [e2 grade] o custo ESTAVA fechado e agora abre: a grade do pedido (OC) manda no produto e no card (E-d3), inclusive com o item recebido (a grade real nunca e tocada); sem OC fica como sempre
+  IF m.custo_fechado_em IS NOT NULL AND v_e2_item IS NOT NULL THEN
+    PERFORM public._grade_comprado_oc_para_produto(v_e2_fam, v_e2_item, 'Grade espelhada da OC ' || coalesce(v_e2_num, '') || ' (custo reaberto)', true);
+  END IF;
+  RETURN (SELECT jsonb_build_object(
+`],
+];
+
 export const REDEF_740 = [
   { arq: "_salvar_oc_p_acabado_itens_core", fn: "public._salvar_oc_p_acabado_itens_core(uuid,jsonb,jsonb,integer)", antes: "b7965b2e1bc88602b6a0599bb7d590eb" },
   { arq: "_salvar_oc_importado_itens_core", fn: "public._salvar_oc_importado_itens_core(uuid,jsonb,jsonb,jsonb,integer)", antes: "bb1b85d5e55e15bf62468f83ef6396c8" },
+  // etapa (ii): vincular (PA e PI) e reabrir o custo (o wrapper vincular_oc_*/reabrir_custo nao trava nada antes do nucleo: nao muda)
+  { arq: "_vincular_oc_p_acabado_core", fn: "public._vincular_oc_p_acabado_core(uuid,uuid)", antes: "68df0a0954571d756a62f3e3c570893b" },
+  { arq: "_vincular_oc_importado_core", fn: "public._vincular_oc_importado_core(uuid,uuid)", antes: "191ea33250d7de6b3b9fc7610c356af6" },
+  { arq: "_reabrir_custo_core", fn: "public._reabrir_custo_core(uuid)", antes: "49246c02994ba431499e1a59e2a7ef5d" },
 ];
 
 export const A740 = {
@@ -349,7 +449,7 @@ export const A740 = {
   novas: NOVAS_740,
   redef: REDEF_740,
   trocas: T740,
-  titulo: "Tarefa 4: OC -> produto -> card e reabrir o custo (etapa i: Salvar dos itens da OC)",
+  titulo: "Tarefa 4: OC -> produto -> card e reabrir o custo (etapas i e ii: Salvar dos itens da OC, vincular e reabrir o custo)",
   deps720: [...DEPS_720, ...DEPS_730],
   lifo: "LIFO: antes da 999730_down, da 999720_down e da 999710_down",
   oQueFaz: [
@@ -358,5 +458,9 @@ export const A740 = {
     "--     cor nova vira variante sem SKU, cor trocada troca, cor tirada sai; peso so se o item traz peso maior que zero) e, por ele, ao CARD e a Explosao, com 1 evento na Auditoria (motivo 'Grade espelhada da OC <numero>').",
     "--     Fora da proporcao recusa P0001 'grade_fora_proporcao' (nada grava); cor travada pela Integracao recusa 42501 'integracao_travado: variantes' (antes do custo fechado); card com custo fechado: o pedido salva e a grade NAO chega ao produto nem ao card;",
     "--     item recebido ou sem produto: nada. Item nao tocado nao e processado (divergencia antiga fica para o acerto da ida). Falha fechada em numero de cor invalido (P0001 'grade_linhas_invalidas').",
+    "--   Vincular (PA e PI, `_vincular_oc_*_core`): le o card do produto sem trava, trava o cabecalho da OC e depois card e produto pela ordem unica, le o vinculo de novo; ao VINCULAR um item avulso a grade do pedido vai para o produto e o card",
+    "--     (fora da proporcao recusa o vinculo; custo fechado, recebido ou item sem cores vinculam sem aplicar). Desvincular e 'Tirar da OC' nao chamam: o produto volta a livre com a grade que tinha.",
+    "--   Reabrir o custo (`_reabrir_custo_core`): card comprado da loja cujo produto tem item de OC trava cabecalho da OC -> card -> CAD -> produto antes do FOR UPDATE; se o custo ESTAVA fechado, depois de reabrir a grade do pedido vai",
+    "--     para o produto e o card (inclui o item recebido; a grade real nunca e tocada; motivo '... (custo reaberto)'). Sem OC, card interno ou custo ja aberto: igual a antes.",
   ].join("\n"),
 };

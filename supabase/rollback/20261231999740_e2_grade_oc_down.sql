@@ -1,6 +1,6 @@
 -- Inverso (FREIO) de supabase/migrations/20261231999740_e2_grade_oc.sql - GERADO por gerar-e2.mjs (alvo 740; os textos de ANTES, lidos da copia - nunca editar a mao).
---   1. guarda: md5 das 2 funcoes redefinidas em (depois, antes). LIFO: rode ANTES dos inversos de tarefas posteriores da frente que redefinam estes nucleos e DEPOIS das que os chamam.
---   2. devolve os 2 textos de ANTES (CREATE OR REPLACE; ACL mantida). As 2 funcoes novas FICAM inertes (ninguem as chama): apagar de vez = supabase/rollback/20261231999740_e2_grade_oc_down_drop.sql.
+--   1. guarda: md5 das 5 funcoes redefinidas em (depois, antes). LIFO: rode ANTES dos inversos de tarefas posteriores da frente que redefinam estes nucleos e DEPOIS das que os chamam.
+--   2. devolve os 5 textos de ANTES (CREATE OR REPLACE; ACL mantida). As 2 funcoes novas FICAM inertes (ninguem as chama): apagar de vez = supabase/rollback/20261231999740_e2_grade_oc_down_drop.sql.
 -- Sem trava de tabela. Aplicar fora de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>.
 SET client_encoding = 'UTF8';
 BEGIN;
@@ -14,7 +14,10 @@ DECLARE
 BEGIN
   FOR f IN SELECT * FROM (VALUES
       ('public._salvar_oc_p_acabado_itens_core(uuid,jsonb,jsonb,integer)', 'b7965b2e1bc88602b6a0599bb7d590eb', '3bbe07852ddc9f22bb597350b95d3f35'),
-      ('public._salvar_oc_importado_itens_core(uuid,jsonb,jsonb,jsonb,integer)', 'bb1b85d5e55e15bf62468f83ef6396c8', 'e56ba87ebdb9b66a93fe0c8908df1a38')) AS t(sig, antes, depois) LOOP
+      ('public._salvar_oc_importado_itens_core(uuid,jsonb,jsonb,jsonb,integer)', 'bb1b85d5e55e15bf62468f83ef6396c8', 'e56ba87ebdb9b66a93fe0c8908df1a38'),
+      ('public._vincular_oc_p_acabado_core(uuid,uuid)', '68df0a0954571d756a62f3e3c570893b', 'da612d20909589fc28b17a9a3db10e58'),
+      ('public._vincular_oc_importado_core(uuid,uuid)', '191ea33250d7de6b3b9fc7610c356af6', '64210d182ed3bd7dd911a8cd37ac7337'),
+      ('public._reabrir_custo_core(uuid)', '49246c02994ba431499e1a59e2a7ef5d', 'a1d401032d9eeea7f876c0e3eec6f818')) AS t(sig, antes, depois) LOOP
     v := md5(pg_get_functiondef(to_regprocedure(f.sig)));
     IF v IS NULL OR v NOT IN (f.depois, f.antes) THEN
       RAISE EXCEPTION 'e2g9974_down: % mudou depois da ida (md5 %) - desfaca antes o que veio por cima', f.sig, coalesce(v, 'ausente') USING ERRCODE = 'P0001';
@@ -23,7 +26,10 @@ BEGIN
   PERFORM set_config('e2g9974.acl', coalesce((SELECT string_agg(x.sig || '=' || coalesce((SELECT p.proacl::text FROM pg_proc p WHERE p.oid = to_regprocedure(x.sig)), ''), E'\n' ORDER BY x.sig)
          FROM (VALUES
       ('public._salvar_oc_p_acabado_itens_core(uuid,jsonb,jsonb,integer)'),
-      ('public._salvar_oc_importado_itens_core(uuid,jsonb,jsonb,jsonb,integer)')) AS x(sig)), ''), true);
+      ('public._salvar_oc_importado_itens_core(uuid,jsonb,jsonb,jsonb,integer)'),
+      ('public._vincular_oc_p_acabado_core(uuid,uuid)'),
+      ('public._vincular_oc_importado_core(uuid,uuid)'),
+      ('public._reabrir_custo_core(uuid)')) AS x(sig)), ''), true);
 END
 $guarda$;
 
@@ -538,13 +544,247 @@ BEGIN
   RETURN v_oc_id;
 END $function$;
 
+CREATE OR REPLACE FUNCTION public._vincular_oc_p_acabado_core(_oc_id uuid, _produto_id uuid)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  v_tenant uuid;
+  v_ok boolean;
+begin
+  if auth.uid() is null then
+    raise exception 'Não autenticado';
+  end if;
+  v_tenant := public.get_user_tenant_id();
+  if v_tenant = '00000000-0000-0000-0000-000000000000'::uuid then
+    raise exception 'Loja inativa ou sem tenant — operação não permitida' using errcode = '42501';
+  end if;
+
+  -- [r13] trava: cabecalho -> produto (ordem unica). O produto agora e um ITEM (ocs_p_acabado_itens).
+  perform 1 from public.ocs_p_acabado where id = _oc_id and tenant_id = v_tenant for update;
+  if not found then
+    raise exception 'nao_encontrado: oc' using errcode = 'P0002';
+  end if;
+
+  if _produto_id is null then
+    -- (c) DESVINCULAR: OC de 1 item -> item.produto = NULL (legado). 2+ itens -> recusa (abra a OC para tirar o produto).
+    declare v_n int; v_item uuid;
+    begin
+      select count(*) into v_n from public.ocs_p_acabado_itens where oc_id = _oc_id;
+      if v_n >= 2 then
+        raise exception 'oc_varios_produtos: abra a OC para tirar o produto' using errcode = 'P0001';
+      end if;
+      select id into v_item from public.ocs_p_acabado_itens where oc_id = _oc_id limit 1;
+      if v_item is not null then
+        update public.ocs_p_acabado_itens set produto_acabado_id = null, updated_at = now() where id = v_item;
+      end if;
+    end;
+    return;
+  end if;
+
+  -- produto da loja
+  select exists(select 1 from public.produtos_acabados where id = _produto_id and tenant_id = v_tenant for update) into v_ok;
+  if not v_ok then
+    raise exception 'nao_encontrado: produto' using errcode = 'P0002';
+  end if;
+
+  declare
+    v_oc record; v_n int; v_item uuid; v_vu numeric; v_dp numeric; v_item_jsonb jsonb;
+  begin
+    select empresa_id, status, numero into v_oc from public.ocs_p_acabado where id = _oc_id;
+    select count(*) into v_n from public.ocs_p_acabado_itens where oc_id = _oc_id;
+
+    if v_n = 1 then
+      select id into v_item from public.ocs_p_acabado_itens where oc_id = _oc_id and produto_acabado_id is null limit 1;
+    end if;
+
+    if v_item is not null then
+      -- (a) VINCULAR item avulso legado: o unico item (sem produto) recebe o produto; o produto herda valor/desconto do item.
+      select valor_unitario, desconto_pct into v_vu, v_dp from public.ocs_p_acabado_itens where id = v_item;
+      update public.ocs_p_acabado_itens set produto_acabado_id = _produto_id, updated_at = now() where id = v_item;
+      update public.produtos_acabados set valor_unitario = coalesce(v_vu,0), desconto_pct = coalesce(v_dp,0), updated_at = now()
+        where id = _produto_id and tenant_id = v_tenant;
+    else
+      -- (b) ADICIONAR o produto como item NOVO. OC encomendada + mesmo fornecedor + passa pelos motivos.
+      if v_oc.status = 'recebido' then
+        raise exception 'oc_recebida_nao_adiciona: OC recebida nao aceita produtos novos' using errcode = 'P0001';
+      end if;
+      if v_oc.empresa_id is distinct from (select empresa_id from public.produtos_acabados where id = _produto_id) then
+        raise exception 'fornecedor_diferente: o produto e de outro fornecedor' using errcode = 'P0001';
+      end if;
+      declare v_mot text[]; begin
+        v_mot := public._oc_produto_motivos('pa', _produto_id);
+        if array_length(v_mot, 1) is not null then
+          raise exception 'pedido_recusado: %: %', (select nome from public.produtos_acabados where id = _produto_id),
+            array_to_string(v_mot, ', ') using errcode = 'P0001';
+        end if;
+      end;
+      v_item_jsonb := public._ocpa_item_de_produto(v_tenant, _produto_id);
+      insert into public.ocs_p_acabado_itens (
+        tenant_id, oc_id, ordem, produto_acabado_id, nome_produto, grupo_id, categoria_id, subcategoria1_id, subcategoria2_id,
+        ref_fornecedor, composicao, grade_proporcao, grade_detalhe, variantes, qtd_total, valor_unitario, desconto_pct,
+        valor_bruto, valor_total_desconto, valor_unitario_real)
+      values (
+        v_tenant, _oc_id, coalesce((select max(ordem) from public.ocs_p_acabado_itens where oc_id = _oc_id), 0) + 1,
+        _produto_id, v_item_jsonb->>'nome_produto', nullif(v_item_jsonb->>'grupo_id','')::uuid, nullif(v_item_jsonb->>'categoria_id','')::uuid,
+        nullif(v_item_jsonb->>'subcategoria1_id','')::uuid, nullif(v_item_jsonb->>'subcategoria2_id','')::uuid,
+        v_item_jsonb->>'ref_fornecedor', v_item_jsonb->>'composicao', coalesce(v_item_jsonb->'grade_proporcao','{}'::jsonb),
+        coalesce(v_item_jsonb->'grade_detalhe','{}'::jsonb), coalesce(v_item_jsonb->'variantes','[]'::jsonb),
+        coalesce((v_item_jsonb->>'qtd_total')::int, 0), coalesce((v_item_jsonb->>'valor_unitario')::numeric, 0),
+        coalesce((v_item_jsonb->>'desconto_pct')::numeric, 0), coalesce((v_item_jsonb->>'valor_bruto')::numeric, 0),
+        coalesce((v_item_jsonb->>'valor_total_desconto')::numeric, 0), coalesce((v_item_jsonb->>'valor_unitario_real')::numeric, 0));
+    end if;
+
+    -- UPDATE unico do cabecalho (totais derivados; o valor_total_desconto refaz as parcelas via trg_gerar_parcelas_ocpa).
+    perform public._ocpa_aplicar_derivados(_oc_id);
+    perform public._pa_recomputar_precos_modelo(_produto_id);
+  end;
+end;
+$function$;
+
+CREATE OR REPLACE FUNCTION public._vincular_oc_importado_core(_oc_id uuid, _produto_id uuid)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_tenant uuid; v_ok boolean;
+BEGIN
+  IF auth.uid() IS NULL THEN RAISE EXCEPTION 'nao_autenticado' USING ERRCODE = '42501'; END IF;
+  v_tenant := public.get_user_tenant_id();
+  IF v_tenant = '00000000-0000-0000-0000-000000000000'::uuid THEN
+    RAISE EXCEPTION 'Loja inativa ou sem tenant' USING ERRCODE = '42501';
+  END IF;
+
+  -- trava: cabecalho -> produto (ordem unica). O produto agora e um ITEM (ocs_importado_itens).
+  PERFORM 1 FROM public.ocs_importado WHERE id = _oc_id AND tenant_id = v_tenant FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'nao_encontrado: oc' USING ERRCODE = 'P0002'; END IF;
+
+  IF _produto_id IS NULL THEN
+    -- (c) DESVINCULAR: OC de 1 item -> item.produto = NULL (legado). 2+ itens -> recusa.
+    DECLARE v_n int; v_item uuid;
+    BEGIN
+      SELECT count(*) INTO v_n FROM public.ocs_importado_itens WHERE oc_id = _oc_id;
+      IF v_n >= 2 THEN
+        RAISE EXCEPTION 'oc_varios_produtos: abra a OC para tirar o produto' USING ERRCODE = 'P0001';
+      END IF;
+      SELECT id INTO v_item FROM public.ocs_importado_itens WHERE oc_id = _oc_id LIMIT 1;
+      IF v_item IS NOT NULL THEN
+        UPDATE public.ocs_importado_itens SET produto_importado_id = NULL, updated_at = now() WHERE id = v_item;
+      END IF;
+    END;
+    RETURN;
+  END IF;
+
+  SELECT exists(SELECT 1 FROM public.produtos_importados WHERE id = _produto_id AND tenant_id = v_tenant FOR UPDATE) INTO v_ok;
+  IF NOT v_ok THEN RAISE EXCEPTION 'nao_encontrado: produto' USING ERRCODE = 'P0002'; END IF;
+
+  DECLARE
+    v_oc record; v_n int; v_item uuid; v_vu numeric; v_dp numeric; v_peso numeric; v_tr numeric; v_item_jsonb jsonb;
+  BEGIN
+    SELECT empresa_id, status, numero, coalesce(moeda_compra,'RMB') AS moeda_compra, nullif(moeda_intermediaria,'') AS moeda_inter
+      INTO v_oc FROM public.ocs_importado WHERE id = _oc_id;
+    SELECT count(*) INTO v_n FROM public.ocs_importado_itens WHERE oc_id = _oc_id;
+
+    IF v_n = 1 THEN
+      SELECT id INTO v_item FROM public.ocs_importado_itens WHERE oc_id = _oc_id AND produto_importado_id IS NULL LIMIT 1;
+    END IF;
+
+    IF v_item IS NOT NULL THEN
+      -- (a) VINCULAR item avulso legado: o unico item (sem produto) recebe o produto; o produto herda valor/peso/transporte/desconto do item.
+      SELECT valor_unitario_m1, desconto_pct, peso_kg, transporte_m2 INTO v_vu, v_dp, v_peso, v_tr
+        FROM public.ocs_importado_itens WHERE id = v_item;
+      UPDATE public.ocs_importado_itens SET produto_importado_id = _produto_id, updated_at = now() WHERE id = v_item;
+      UPDATE public.produtos_importados SET valor_unitario_m1 = coalesce(v_vu,0), desconto_pct = coalesce(v_dp,0),
+        peso_kg = coalesce(v_peso,0), transporte_m2 = coalesce(v_tr,0), updated_at = now()
+        WHERE id = _produto_id AND tenant_id = v_tenant;
+    ELSE
+      -- (b) ADICIONAR o produto como item NOVO. OC encomendada + mesmo fornecedor + MESMA MOEDA + passa pelos motivos.
+      IF v_oc.status = 'recebido' THEN
+        RAISE EXCEPTION 'oc_recebida_nao_adiciona: OC recebida nao aceita produtos novos' USING ERRCODE = 'P0001';
+      END IF;
+      IF v_oc.empresa_id IS DISTINCT FROM (SELECT empresa_id FROM public.produtos_importados WHERE id = _produto_id) THEN
+        RAISE EXCEPTION 'fornecedor_diferente: o produto e de outro fornecedor' USING ERRCODE = 'P0001';
+      END IF;
+      IF v_oc.moeda_compra IS DISTINCT FROM coalesce((SELECT moeda_compra FROM public.produtos_importados WHERE id = _produto_id),'RMB')
+         OR v_oc.moeda_inter IS DISTINCT FROM nullif((SELECT moeda_intermediaria FROM public.produtos_importados WHERE id = _produto_id),'') THEN
+        RAISE EXCEPTION 'moeda_diferente: o produto tem moeda diferente da OC' USING ERRCODE = 'P0001';
+      END IF;
+      DECLARE v_mot text[]; BEGIN
+        v_mot := public._oc_produto_motivos('pi', _produto_id);
+        IF array_length(v_mot, 1) IS NOT NULL THEN
+          RAISE EXCEPTION 'pedido_recusado: %: %', (SELECT nome FROM public.produtos_importados WHERE id = _produto_id),
+            array_to_string(v_mot, ', ') USING ERRCODE = 'P0001';
+        END IF;
+      END;
+      v_item_jsonb := public._oci_item_de_produto(v_tenant, _produto_id);
+      INSERT INTO public.ocs_importado_itens (
+        tenant_id, oc_id, ordem, produto_importado_id, nome_produto, grupo_id, categoria_id, subcategoria1_id, subcategoria2_id,
+        ref_fornecedor, composicao, grade_proporcao, grade_detalhe, variantes, qtd_total, valor_unitario_m1, peso_kg, transporte_m2,
+        desconto_pct, valor_bruto, valor_total_desconto, valor_unitario_real, custo_unitario_landed_real)
+      VALUES (
+        v_tenant, _oc_id, coalesce((SELECT max(ordem) FROM public.ocs_importado_itens WHERE oc_id = _oc_id), 0) + 1,
+        _produto_id, v_item_jsonb->>'nome_produto', nullif(v_item_jsonb->>'grupo_id','')::uuid, nullif(v_item_jsonb->>'categoria_id','')::uuid,
+        nullif(v_item_jsonb->>'subcategoria1_id','')::uuid, nullif(v_item_jsonb->>'subcategoria2_id','')::uuid,
+        v_item_jsonb->>'ref_fornecedor', v_item_jsonb->>'composicao', coalesce(v_item_jsonb->'grade_proporcao','{}'::jsonb),
+        coalesce(v_item_jsonb->'grade_detalhe','{}'::jsonb), coalesce(v_item_jsonb->'variantes','[]'::jsonb),
+        coalesce((v_item_jsonb->>'qtd_total')::int, 0), coalesce((v_item_jsonb->>'valor_unitario_m1')::numeric, 0),
+        coalesce((v_item_jsonb->>'peso_kg')::numeric, 0), coalesce((v_item_jsonb->>'transporte_m2')::numeric, 0),
+        coalesce((v_item_jsonb->>'desconto_pct')::numeric, 0), coalesce((v_item_jsonb->>'valor_bruto')::numeric, 0),
+        coalesce((v_item_jsonb->>'valor_total_desconto')::numeric, 0), coalesce((v_item_jsonb->>'valor_unitario_real')::numeric, 0), 0);
+    END IF;
+
+    -- cambio/landed por item + UPDATE unico do cabecalho + parcelas (idempotente).
+    PERFORM public._imp_recalcular_landed_real_oc(_oc_id);
+    PERFORM public._oci_aplicar_derivados(_oc_id);
+    PERFORM public._gerar_parcelas_importado(_oc_id);
+    PERFORM public._imp_recomputar_precos_modelo(_produto_id);
+  END;
+END $function$;
+
+CREATE OR REPLACE FUNCTION public._reabrir_custo_core(_modelo_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_tenant uuid := public.get_user_tenant_id();
+  m record;
+BEGIN
+  SELECT id, custo_fechado_em, preco_varejo_fechado_em, preco_atacado_fechado_em INTO m
+    FROM public.modelos WHERE id = _modelo_id AND tenant_id = v_tenant FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'nao_encontrado: modelo' USING ERRCODE = 'P0002';
+  END IF;
+  IF m.custo_fechado_em IS NOT NULL OR m.preco_varejo_fechado_em IS NOT NULL OR m.preco_atacado_fechado_em IS NOT NULL THEN
+    UPDATE public.modelos SET
+        custo_fechado_em = NULL, custo_fechado_por_nome = NULL,
+        preco_varejo_fechado_em = NULL, preco_varejo_fechado_por_nome = NULL,
+        preco_atacado_fechado_em = NULL, preco_atacado_fechado_por_nome = NULL
+      WHERE id = m.id;
+  END IF;
+  RETURN (SELECT jsonb_build_object(
+            'custo', jsonb_build_object('em', custo_fechado_em, 'por_nome', custo_fechado_por_nome),
+            'preco_varejo', jsonb_build_object('em', preco_varejo_fechado_em, 'por_nome', preco_varejo_fechado_por_nome),
+            'preco_atacado', jsonb_build_object('em', preco_atacado_fechado_em, 'por_nome', preco_atacado_fechado_por_nome))
+            FROM public.modelos WHERE id = m.id);
+END;
+$function$;
+
 DO $pos$
 DECLARE
   f record;
 BEGIN
   FOR f IN SELECT * FROM (VALUES
       ('public._salvar_oc_p_acabado_itens_core(uuid,jsonb,jsonb,integer)', 'b7965b2e1bc88602b6a0599bb7d590eb'),
-      ('public._salvar_oc_importado_itens_core(uuid,jsonb,jsonb,jsonb,integer)', 'bb1b85d5e55e15bf62468f83ef6396c8')) AS t(sig, md5) LOOP
+      ('public._salvar_oc_importado_itens_core(uuid,jsonb,jsonb,jsonb,integer)', 'bb1b85d5e55e15bf62468f83ef6396c8'),
+      ('public._vincular_oc_p_acabado_core(uuid,uuid)', '68df0a0954571d756a62f3e3c570893b'),
+      ('public._vincular_oc_importado_core(uuid,uuid)', '191ea33250d7de6b3b9fc7610c356af6'),
+      ('public._reabrir_custo_core(uuid)', '49246c02994ba431499e1a59e2a7ef5d')) AS t(sig, md5) LOOP
     IF md5(pg_get_functiondef(to_regprocedure(f.sig))) IS DISTINCT FROM f.md5 THEN
       RAISE EXCEPTION 'e2g9974_down: % nao voltou ao texto de antes', f.sig USING ERRCODE = 'P0001';
     END IF;
@@ -552,7 +792,10 @@ BEGIN
   IF coalesce((SELECT string_agg(x.sig || '=' || coalesce((SELECT p.proacl::text FROM pg_proc p WHERE p.oid = to_regprocedure(x.sig)), ''), E'\n' ORDER BY x.sig)
          FROM (VALUES
       ('public._salvar_oc_p_acabado_itens_core(uuid,jsonb,jsonb,integer)'),
-      ('public._salvar_oc_importado_itens_core(uuid,jsonb,jsonb,jsonb,integer)')) AS x(sig)), '') IS DISTINCT FROM coalesce(current_setting('e2g9974.acl', true), '') THEN
+      ('public._salvar_oc_importado_itens_core(uuid,jsonb,jsonb,jsonb,integer)'),
+      ('public._vincular_oc_p_acabado_core(uuid,uuid)'),
+      ('public._vincular_oc_importado_core(uuid,uuid)'),
+      ('public._reabrir_custo_core(uuid)')) AS x(sig)), '') IS DISTINCT FROM coalesce(current_setting('e2g9974.acl', true), '') THEN
     RAISE EXCEPTION 'e2g9974_down: a ACL das funcoes redefinidas mudou' USING ERRCODE = 'P0001';
   END IF;
 END
