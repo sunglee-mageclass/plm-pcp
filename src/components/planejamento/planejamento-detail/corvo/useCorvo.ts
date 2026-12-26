@@ -31,7 +31,7 @@ import {
   MOTIVO_NADA_A_PREENCHER, MOTIVO_SO_VER_AQUI, SECOES_DA_FICHA, itemEditavelAgora, itemSemBypassAdmin, usuarioPodeItem, type CtxItem, type TravasSheet,
 } from "@/lib/corvo/permissao";
 import { MOTIVO_LACRADO_SO_LE } from "@/lib/lacrado";
-import { OBRIG_ROTULO } from "@/lib/obrigatorios/catalogo";
+import { OBRIG_ROTULO, rotuloObrigComOrigem } from "@/lib/obrigatorios/catalogo";
 import { obrigDecidivel } from "@/lib/obrigatorios/gate";
 import { podeFecharLacrado } from "@/lib/preco-permissao";
 import { PREF_DESTINOS, PREF_SILENCIO, gravarDestinoLembrado, lerDestinoLembrado } from "@/lib/corvo/prefs";
@@ -262,7 +262,7 @@ function construir(i: EntradaEstadoCorvo): Montado {
   const doObrigatorio = (bloco: string, indice: number, key: string): ItemFala => ({
     ...item(
       { perm: key, rpc: key, trava: key, unica: `${bloco}:${indice}:${key}` },
-      PREFIXO_OBRIGATORIO + (OBRIG_ROTULO.get(key) ?? CONDICAO_BY_KEY.get(key)?.label ?? key),
+      PREFIXO_OBRIGATORIO + (OBRIG_ROTULO.has(key) ? rotuloObrigComOrigem(key, i.isComprado) : (CONDICAO_BY_KEY.get(key)?.label ?? key)),
       alvoDaCondicao(key, { comprado: i.isComprado }),
     ),
     obrigatorio: true,

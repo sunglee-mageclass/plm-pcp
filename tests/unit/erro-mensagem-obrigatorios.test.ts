@@ -10,6 +10,19 @@ const p0001 = (message: string) => ({ code: "P0001", message });
 const A = "11111111-1111-1111-1111-111111111111";
 const B = "22222222-2222-2222-2222-222222222222";
 
+describe("a dica de onde preencher as cores (a falta do banco não traz a origem do card)", () => {
+  const dica = "Cor base e Cor apelido: preencha no cadastro do tecido (produto fabricado) ou nas variantes do produto (produto comprado).";
+  it("Cor base ou Cor apelido nas faltas: os rótulos e a dica, em todo gesto (salvar, enviar, mover, continuar)", () => {
+    expect(mensagemErro(p0001(`obrigatorios_faltando: ${A}=ref_sku_definidos,cor_base_definida`))).toBe(`Para salvar nesta etapa, preencha: REF / SKU, Cor base. ${dica}`);
+    expect(mensagemErro(p0001(`obrigatorios_faltando_envio: ${A}=cor_apelido_definida`))).toBe(`Para enviar, preencha: Cor apelido. ${dica}`);
+    expect(mensagemErro(p0001(`obrigatorios_faltando_mover: ${A}=preco_custo_calculado,cor_base_definida`))).toBe(`Para sair desta etapa, preencha: Preço de custo, Cor base. ${dica}`);
+    expect(mensagemErroAoContinuar(p0001(`obrigatorios_faltando_mover: ${A}=cor_base_definida`))).toBe(`Para continuar, preencha: Cor base. ${dica}`);
+  });
+  it("sem cor nas faltas a mensagem é a de sempre (REF / SKU e Preço de custo não levam dica)", () => {
+    expect(mensagemErro(p0001(`obrigatorios_faltando_mover: ${A}=ref_sku_definidos,preco_custo_calculado`))).toBe("Para sair desta etapa, preencha: REF / SKU, Preço de custo.");
+  });
+});
+
 describe("faltasDoErro", () => {
   it("lê a gravação: cards, chaves na ordem recebida e o +N", () => {
     expect(faltasDoErro(p0001("obrigatorios_faltando: a=ncm_preenchido,categoria_definida;b=ncm_preenchido;+3"))).toEqual({

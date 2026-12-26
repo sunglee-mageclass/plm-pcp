@@ -386,7 +386,13 @@ export function faltamAoVivoNoCard(
   // acender o aviso (e manter a recusa do banco na tela) — a conta ao vivo recalcula o que o rascunho tocou e devolve o valor salvo para o resto.
   if (modo === "envio" && !exigidos.some((k) => condSalva[k] !== true)) return [];
   const entrada = montar(exigidos, condSalva);
-  return entrada ? faltamNoRascunho(entrada) : null;
+  if (!entrada) return null;
+  const noRascunho = faltamNoRascunho(entrada);
+  if (modo !== "envio") return noRascunho;
+  // O ENVIO conta REF / SKU e Preço de custo (as 2 derivadas): o banco recusa o envio por elas (`obrigatorios_faltando_envio`) mesmo que não impeçam o Salvar. Não é o veredito do Salvar, é a regra do envio
+  // (`faltasDoEnvio`), com a `cond` que veio do SERVIDOR (o rascunho não calcula SKU nem custo previsto; o Enviar salva antes e a leitura nova chega com o resultado). Na ordem dos exigidos.
+  const falta = new Set(noRascunho);
+  return exigidos.filter((k) => falta.has(k) || (OBRIG_DERIVADAS.includes(k) && condSalva[k] !== true));
 }
 
 /**

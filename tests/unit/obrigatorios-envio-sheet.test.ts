@@ -60,6 +60,30 @@ describe("faltamAoVivoNoCard — as faltas do ENVIO, contadas pelo rascunho", ()
     expect(faltamAoVivoNoCard(ctx(), "envio", montarCom(b, d))).toEqual([]);
   });
 
+  it("REF / SKU e Preço de custo (derivadas) CONTAM no envio pela `cond` do servidor — o banco recusa o envio por elas — e não contam no Salvar", () => {
+    const c = ctx({
+      // REF / SKU só vale com o quadro e a etapa da REF lidos (`status_kanban` + `ref_exibir_status`): a REF nasce na coluna "a", a exigência é a partir de "c"
+      cfg: lerObrigConfig({
+        obrig_colunas: { proprio: { ncm_preenchido: "c", ref_sku_definidos: "c", preco_custo_calculado: "c" }, comprado: {} }, obrig_exige_envio: true,
+        status_kanban: FLUXO.map((k) => ({ key: k, label: k })), ref_exibir_status: "a",
+      }, ["ncm_preenchido", "ref_sku_definidos", "preco_custo_calculado"]),
+      cond: { ncm_preenchido: true, ref_sku_definidos: false, preco_custo_calculado: false },
+    });
+    // NCM cumprido no rascunho; as 2 derivadas falsas no servidor: faltam as 2, na ordem dos exigidos
+    const d = base({ ncm: "61044300" });
+    expect(faltamAoVivoNoCard(c, "envio", montarCom(base(), d))).toEqual(["ref_sku_definidos", "preco_custo_calculado"]);
+    // o Salvar nunca as lista
+    expect(faltamAoVivoNoCard(c, "salvar", montarCom(base(), d))).toEqual([]);
+    // com o servidor dizendo que cumpriu, saem da lista (e o atalho "tudo cumprido no salvo" devolve [])
+    const ok = ctx({ cfg: c.cfg, cond: { ncm_preenchido: true, ref_sku_definidos: true, preco_custo_calculado: true } });
+    expect(faltamAoVivoNoCard(ok, "envio", montarCom(base(), d))).toEqual([]);
+    // só o custo falta
+    const soCusto = ctx({ cfg: c.cfg, cond: { ncm_preenchido: true, ref_sku_definidos: true, preco_custo_calculado: false } });
+    expect(faltamAoVivoNoCard(soCusto, "envio", montarCom(base(), d))).toEqual(["preco_custo_calculado"]);
+    // mexer numa unidade delas no rascunho NÃO as dá por cumpridas no envio (a conta é a do servidor)
+    expect(faltamAoVivoNoCard(c, "envio", montarCom(base(), base({ ncm: "61044300", ref: "R-1" })))).toEqual(["ref_sku_definidos", "preco_custo_calculado"]);
+  });
+
   it("com 'Exigir também ao enviar' DESLIGADO não falta nada (e a montagem nem roda)", () => {
     let montou = false;
     const r = faltamAoVivoNoCard(ctx({}, false), "envio", () => { montou = true; return null; });

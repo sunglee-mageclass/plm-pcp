@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -130,6 +131,12 @@ export function CamposObrigatoriosSuperAdminCard({
                     <Label htmlFor={`obrig-perm-${c.key}`} className="cursor-pointer text-sm font-normal">
                       {c.rotulo}
                     </Label>
+                    {/* Selo "Integração": a Integração/API exige este campo para o produto sair (a lista do catálogo, `integracao: true`). A Cor apelido não leva: a Integração não confere o apelido. */}
+                    {c.integracao && (
+                      <Badge variant="secondary" className="shrink-0 px-1.5 py-0" title="A Integração (API) também exige este campo">
+                        Integração
+                      </Badge>
+                    )}
                     {c.aviso && <InfoHover ariaLabel={`Sobre ${c.rotulo}`}>{c.aviso}</InfoHover>}
                   </div>
                 ))}

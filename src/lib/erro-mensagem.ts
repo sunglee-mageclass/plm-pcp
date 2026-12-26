@@ -418,6 +418,8 @@ function nomeDaRecusa(msg: string): string {
  * saindo de etapa nenhuma. Só o texto muda: os campos são os mesmos e `faltasDoErro` não se mexe. Os outros tipos (salvar/envio) ignoram o `gesto`.
  */
 export type GestoObrig = "mover" | "continuar";
+/** Onde preencher as cores (a falta vem sem a origem do card). */
+export const TEXTO_DICA_CORES = "Cor base e Cor apelido: preencha no cadastro do tecido (produto fabricado) ou nas variantes do produto (produto comprado).";
 export function mensagemObrigatorios(code: string, msg: string, gesto: GestoObrig = "mover"): string | null {
   if (code === "42501") return nomeDaRecusa(msg) === "obrigatorios_so_super_admin" ? TEXTO_OBRIG_SO_SUPER_ADMIN : null;
   if (code !== "P0001") return null;
@@ -426,18 +428,21 @@ export function mensagemObrigatorios(code: string, msg: string, gesto: GestoObri
     const cards = Object.keys(faltas.porCard);
     const total = cards.length + faltas.aMais;
     const campos = rotulosDasFaltas(cards.flatMap((c) => faltas.porCard[c]));
+    // O erro do banco não traz a origem do card: a dica das cores é genérica (interno = cadastro do tecido; comprado = variantes do produto)
+    const chavesFaltas = cards.flatMap((c) => faltas.porCard[c]);
+    const dica = chavesFaltas.includes("cor_base_definida") || chavesFaltas.includes("cor_apelido_definida") ? ` ${TEXTO_DICA_CORES}` : "";
     if (faltas.tipo === "salvar") {
       if (total >= 2) return `${total} cards estão com campos obrigatórios vazios. Nada foi alterado.`;
-      return campos.length ? `Para salvar nesta etapa, preencha: ${campos.join(", ")}.` : "Há campos obrigatórios vazios. Nada foi alterado.";
+      return campos.length ? `Para salvar nesta etapa, preencha: ${campos.join(", ")}.${dica}` : "Há campos obrigatórios vazios. Nada foi alterado.";
     }
-    if (faltas.tipo === "envio") return campos.length ? `Para enviar, preencha: ${campos.join(", ")}.` : "Há campos obrigatórios vazios. Nada foi enviado.";
+    if (faltas.tipo === "envio") return campos.length ? `Para enviar, preencha: ${campos.join(", ")}.${dica}` : "Há campos obrigatórios vazios. Nada foi enviado.";
     if (gesto === "continuar") {
       // Não é um mover: nada de "sair desta etapa" nem de "Nada foi movido" (o gesto foi recusado inteiro, nada foi alterado). Vários cards num gesto assim não existem hoje; o texto geral cobre.
       if (total >= 2) return `${total} cards estão com campos obrigatórios vazios. Nada foi alterado.`;
-      return campos.length ? `Para continuar, preencha: ${campos.join(", ")}.` : "Há campos obrigatórios vazios. Nada foi alterado.";
+      return campos.length ? `Para continuar, preencha: ${campos.join(", ")}.${dica}` : "Há campos obrigatórios vazios. Nada foi alterado.";
     }
     if (total >= 2) return `${total} cards não podem avançar: há campos obrigatórios vazios. Nada foi movido.`;
-    return campos.length ? `Para sair desta etapa, preencha: ${campos.join(", ")}.` : "Há campos obrigatórios vazios. Nada foi movido.";
+    return campos.length ? `Para sair desta etapa, preencha: ${campos.join(", ")}.${dica}` : "Há campos obrigatórios vazios. Nada foi movido.";
   }
   const nome = nomeDaRecusa(msg);
   if (NOMES_PORTAS_INICIAIS.has(nome)) return TEXTO_CARD_JA_TINHA_DADOS;

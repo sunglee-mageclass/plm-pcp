@@ -8,6 +8,7 @@ import { describe, it, expect } from "vitest";
 import { casosRefSku, fluxoDoCaso, linhaDoCaso } from "../fixtures/ref-sku-casos";
 import { CAMPOS as CAMPOS_INTEGRACAO } from "@/lib/integracao/campos";
 import { OBRIG_CALCULADAS_NO_SERVIDOR, OBRIG_CAMPOS, OBRIG_DERIVADAS, rotuloObrigComOrigem } from "@/lib/obrigatorios/catalogo";
+import { linhasObrig } from "@/lib/obrigatorios/config-tela";
 import { colunasEfetivas, exigidosNaPosicao, lerObrigConfig, veredito } from "@/lib/obrigatorios/regra";
 import { previaProduto } from "@/lib/obrigatorios/previa-produto";
 import { previaMassa } from "@/lib/obrigatorios/previa-massa";
@@ -111,5 +112,49 @@ describe("selo Integração e rótulos do catálogo", () => {
     expect(rotuloObrigComOrigem("cor_base_definida", null)).toBe("Cor base");
     expect(rotuloObrigComOrigem("ncm_preenchido", true)).toBe("NCM");
     expect(rotuloObrigComOrigem("ref_sku_definidos", false)).toBe("REF / SKU");
+  });
+});
+
+describe("o grupo dos 4 campos da Integração na Config da Loja (escolha explícita: todos em Planejamento)", () => {
+  it("cada um dos 4 está na tabela e cai em Planejamento; os que já existiam seguem o módulo da condição", async () => {
+    const { GRUPO_DAS_DA_INTEGRACAO, grupoDoCampo } = await import("@/lib/obrigatorios/config-tela");
+    expect(Object.keys(GRUPO_DAS_DA_INTEGRACAO).sort()).toEqual([...OBRIG_CALCULADAS_NO_SERVIDOR].sort());
+    for (const k of OBRIG_CALCULADAS_NO_SERVIDOR) expect(grupoDoCampo(k), k).toBe("Planejamento");
+    expect(grupoDoCampo("modelista_definido")).toBe("Desenvolvimento");
+    expect(grupoDoCampo("ncm_preenchido")).toBe("Planejamento");
+  });
+});
+
+describe("REF / SKU no nível 2: aviso 'Vale a partir da coluna da REF (X)' quando a coluna escolhida vem antes dela", () => {
+  const board = ["a", "b", "c", "d"].map((k) => ({ key: k, label: k.toUpperCase() }));
+  const args = (colunas: { proprio: Record<string, string>; comprado: Record<string, string>; inicio?: { proprio?: string; comprado?: string } }, refExibirStatus: string | null = "c") => ({
+    permitidos: ["ref_sku_definidos", "ncm_preenchido"], colunas, fluxoProprio: board, fluxoComprado: board,
+    refDaLoja: { statusKanban: board.map(({ key, label }) => ({ key, label })), refExibirStatus },
+  });
+  const linhaRef = (a: ReturnType<typeof args>) => linhasObrig(a).find((l) => l.key === "ref_sku_definidos")!;
+
+  it("coluna PRÓPRIA antes da REF: avisa com o rótulo da coluna da REF, por fluxo", () => {
+    const l = linhaRef(args({ proprio: { ref_sku_definidos: "a" }, comprado: {} }));
+    expect(l.avisoRef).toEqual({ proprio: "Vale a partir da coluna da REF (C)" });
+  });
+  it("segue o kanban com o ponto de partida antes da REF: avisa nos dois fluxos", () => {
+    const l = linhaRef(args({ proprio: {}, comprado: {}, inicio: { proprio: "b", comprado: "a" } }));
+    expect(l.avisoRef).toEqual({ proprio: "Vale a partir da coluna da REF (C)", comprado: "Vale a partir da coluna da REF (C)" });
+  });
+  it("coluna na REF ou depois dela, sem coluna escolhida, coluna que sumiu ou sem a leitura do quadro: não avisa", () => {
+    expect(linhaRef(args({ proprio: { ref_sku_definidos: "c" }, comprado: { ref_sku_definidos: "d" } })).avisoRef).toBeUndefined();
+    expect(linhaRef(args({ proprio: {}, comprado: {} })).avisoRef).toBeUndefined();
+    expect(linhaRef(args({ proprio: { ref_sku_definidos: "sumiu" }, comprado: {} })).avisoRef).toBeUndefined();
+    const { refDaLoja: _ignorado, ...semQuadro } = args({ proprio: { ref_sku_definidos: "a" }, comprado: {} });
+    expect(linhaRef(semQuadro as ReturnType<typeof args>).avisoRef).toBeUndefined();
+  });
+  it("a REF sem etapa configurada nasce em 'aprovado' (como o banco); só a linha do REF / SKU leva o aviso", () => {
+    const comAprovado = ["a", "aprovado", "z"].map((k) => ({ key: k, label: k }));
+    const l = linhasObrig({
+      permitidos: ["ref_sku_definidos", "ncm_preenchido"], colunas: { proprio: { ref_sku_definidos: "a", ncm_preenchido: "a" }, comprado: {} }, fluxoProprio: comAprovado, fluxoComprado: null,
+      refDaLoja: { statusKanban: comAprovado, refExibirStatus: null },
+    });
+    expect(l.find((x) => x.key === "ref_sku_definidos")?.avisoRef).toEqual({ proprio: "Vale a partir da coluna da REF (aprovado)" });
+    expect(l.find((x) => x.key === "ncm_preenchido")?.avisoRef).toBeUndefined();
   });
 });

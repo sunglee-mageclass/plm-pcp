@@ -77,6 +77,20 @@ describe("CamposObrigatoriosSuperAdminCard (nível 1)", () => {
     expect(el.querySelector('[data-colab-path="cfg:obrig_permitidos"]')).not.toBeNull();
   });
 
+  it("o selo \"Integração\" está ao lado do nome de cada campo que a Integração exige (13 linhas) e a Cor apelido NÃO leva", () => {
+    montar(nivel1());
+    const selos = Array.from(el.querySelectorAll("div")).filter((d) => d.children.length === 0 && (d.textContent ?? "").trim() === "Integração");
+    const doSelo = OBRIG_CAMPOS.filter((c) => c.integracao).map((c) => c.key).sort();
+    expect(doSelo).toHaveLength(13);
+    expect(selos).toHaveLength(13);
+    // cada selo é irmão do rótulo do campo que o catálogo marcou
+    const comSelo = selos.map((b) => (b.parentElement!.querySelector("button[role=checkbox]") as HTMLElement).id.replace("obrig-perm-", "")).sort();
+    expect(comSelo).toEqual(doSelo);
+    for (const k of ["ref_sku_definidos", "preco_custo_calculado", "cor_base_definida"]) expect(comSelo).toContain(k);
+    expect(comSelo).not.toContain("cor_apelido_definida");
+    expect(el.querySelector("#obrig-perm-cor_apelido_definida")!.parentElement!.textContent).not.toContain("Integração");
+  });
+
   it("marcar mexe só no rascunho: o selo aparece, a página é avisada e NADA grava antes do Salvar lista", () => {
     const onDirtyChange = vi.fn();
     montar(nivel1({ onDirtyChange }));

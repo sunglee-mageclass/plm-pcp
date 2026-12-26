@@ -86,7 +86,7 @@ export const inicioDoFluxo = (cfg: Pick<ObrigConfig, "inicio">, fluxo: Fluxo): s
  * O que a regra da coluna da REF lê da loja (≡ `_kanban_status_rows(_tenant)` + `tenant_config.ref_exibir_status` dentro de `_obrig_colunas_efetivas`): as chaves do quadro dos cards fabricados, na ordem
  * (`normalizeKanbanStatuses`: quadro vazio/nulo = o padrão do sistema, como o banco), e a etapa como foi gravada (`null` = vazia). Só quando a linha traz a chave `status_kanban`.
  */
-function lerRefDaLoja(tc: Record<string, unknown>): ObrigConfig["ref"] {
+export function lerRefDaLoja(tc: Record<string, unknown>): ObrigConfig["ref"] {
   if (!temPropria(tc, "status_kanban")) return undefined;
   const bruto = tc.ref_exibir_status;
   return { quadro: normalizeKanbanStatuses(tc.status_kanban).map((c) => c.key), refExibirStatus: typeof bruto === "string" ? bruto : null };
@@ -115,7 +115,7 @@ export function fluxoDaOrigem(origem: string | null | undefined): Fluxo {
  * cards fabricados; vale a 1ª coluna do fluxo do card cuja posição no quadro é igual ou posterior. `null` = a REF nunca nasce neste fluxo (nem `aprovado` está no quadro, ou nenhuma coluna do fluxo chega lá), e
  * REF / SKU não é exigido. Sem a leitura do quadro (`cfg.ref` ausente) também `null`: a tela não sabe e não decide. Comparação por texto exato, sem minúsculas (o banco compara `rb.key = <etapa aparada>`).
  */
-function colunaDaRef(cfg: ObrigConfig, ordemColunas: readonly string[]): string | null {
+export function colunaDaRef(cfg: ObrigConfig, ordemColunas: readonly string[]): string | null {
   if (!cfg.ref) return null;
   const quadro = posicoesDoFluxo(cfg.ref.quadro);
   const etapa = (cfg.ref.refExibirStatus ?? "").trim() || "aprovado";

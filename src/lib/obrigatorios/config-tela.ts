@@ -18,7 +18,7 @@ import { normKey } from "../kanban-auto";
 import { CONDICAO_BY_KEY } from "../kanban-condicoes";
 import { revendaCampoVisivel } from "../revenda-config";
 import { OBRIG_CAMPOS, OBRIG_NA_COMPRADO, OBRIG_ROTULO } from "./catalogo";
-import { colunasOrfas, inicioDoFluxo, lerObrigConfig, type Fluxo } from "./regra";
+import { colunaDaRef, colunasOrfas, inicioDoFluxo, lerObrigConfig, lerRefDaLoja, type Fluxo } from "./regra";
 
 /** `inicio`: o ponto de partida padrão de cada kanban (a chave só existe quando algum fluxo tem um; o banco aceita `{}` mas a tela nem a manda). */
 export type ObrigInicioMapa = { proprio?: string; comprado?: string };
@@ -131,9 +131,26 @@ export type LinhaObrig = {
   comprado: SeletorObrig | "nao_se_aplica" | null;
   /** M-6: só em `grade_preenchida`, no fluxo comprado, com a seção s4 desligada no Fluxo de Revenda. */
   dicaGrade?: string;
+  /** Só em `ref_sku_definidos`, por fluxo: a coluna escolhida (própria ou ponto de partida) vem ANTES da coluna em que a REF nasce — "Vale a partir da coluna da REF (X)". */
+  avisoRef?: Partial<Record<Fluxo, string>>;
 };
 
-export const grupoDoCampo = (key: string): GrupoObrig => (CONDICAO_BY_KEY.get(key)?.modulo === "desenvolvimento" ? "Desenvolvimento" : "Planejamento");
+/**
+ * Os 4 campos da Integração (999600) não são condições do kanban (`CONDICAO_BY_KEY` não os conhece): o grupo vem desta tabela, escolhido um a um. Todos ficam em "Planejamento": a REF / SKU nasce e é regerada
+ * na seção Códigos do Planejamento, o Preço de custo é a seção de custos do Planejamento, e as cores vêm do cadastro do tecido / variantes do produto, que o Planejamento escolhe.
+ */
+export const GRUPO_DAS_DA_INTEGRACAO: Readonly<Record<string, GrupoObrig>> = {
+  ref_sku_definidos: "Planejamento",
+  preco_custo_calculado: "Planejamento",
+  cor_base_definida: "Planejamento",
+  cor_apelido_definida: "Planejamento",
+};
+
+export const grupoDoCampo = (key: string): GrupoObrig =>
+  Object.hasOwn(GRUPO_DAS_DA_INTEGRACAO, key) ? GRUPO_DAS_DA_INTEGRACAO[key] : CONDICAO_BY_KEY.get(key)?.modulo === "desenvolvimento" ? "Desenvolvimento" : "Planejamento";
+
+/** O texto sob o seletor do REF / SKU quando a coluna escolhida vem antes da coluna em que a REF nasce. */
+export const textoValeAPartirDaRef = (rotuloColunaRef: string): string => `Vale a partir da coluna da REF (${rotuloColunaRef})`;
 
 function seletor(gravada: string | undefined, orfas: ReadonlySet<string>, fluxoKeys: ReadonlySet<string>, campo: string, inicio: InicioObrig): SeletorObrig {
   if (gravada === undefined || gravada.trim() === "") return { gravada: null, estado: "segue_kanban", inicio };
@@ -190,11 +207,16 @@ export function linhasObrig(a: {
   fluxoProprio: readonly ColunaBoard[];
   fluxoComprado: readonly ColunaBoard[] | null;
   revendaCampos?: Record<string, boolean>;
+  /** O rascunho de `status_kanban` e de `ref_exibir_status` da página: com eles se sabe em que coluna a REF nasce (REF / SKU só vale a partir dela). Sem eles a linha do REF / SKU não avisa. */
+  refDaLoja?: { statusKanban: unknown; refExibirStatus: unknown };
 }): LinhaObrig[] {
   const liberados = new Set(a.permitidos);
   const keysProprio = a.fluxoProprio.map((c) => normKey(c.key));
   const keysComprado = (a.fluxoComprado ?? []).map((c) => normKey(c.key));
-  const cfg = { permitidos: [...liberados], colunas: a.colunas, inicio: { proprio: a.colunas.inicio?.proprio ?? null, comprado: a.colunas.inicio?.comprado ?? null }, exigeEnvio: true };
+  const cfg = {
+    permitidos: [...liberados], colunas: a.colunas, inicio: { proprio: a.colunas.inicio?.proprio ?? null, comprado: a.colunas.inicio?.comprado ?? null }, exigeEnvio: true,
+    ref: a.refDaLoja ? lerRefDaLoja({ status_kanban: a.refDaLoja.statusKanban, ref_exibir_status: a.refDaLoja.refExibirStatus }) : undefined,
+  };
   const inicioProprio = inicioDoSeletor(inicioDoFluxo(cfg, "proprio"), a.fluxoProprio);
   const inicioComprado = inicioDoSeletor(inicioDoFluxo(cfg, "comprado"), a.fluxoComprado ?? []);
   const orfasProprio = new Set(colunasOrfas(cfg, "proprio", keysProprio));
@@ -218,6 +240,25 @@ export function linhasObrig(a: {
     };
     if (c.aviso) linha.aviso = c.aviso;
     if (c.key === "grade_preenchida" && a.fluxoComprado !== null && gradeSemSecao) linha.dicaGrade = TEXTO_DICA_GRADE;
+    if (c.key === "ref_sku_definidos") {
+      const avisoRef: Partial<Record<Fluxo, string>> = {};
+      const um = (fluxo: Fluxo, sel: SeletorObrig | "nao_se_aplica" | null, board: readonly ColunaBoard[], keys: readonly string[]) => {
+        if (typeof sel !== "object" || sel === null) return;
+        // a coluna que vale para o campo: a própria (sem ser órfã) ou, se segue o kanban, o ponto de partida
+        const escolhida = sel.estado === "segue_kanban" ? sel.inicio.coluna : sel.estado === "ok" ? sel.gravada : null;
+        if (escolhida === null) return;
+        const col = normKey(escolhida);
+        const pos = keys.indexOf(col);
+        if (pos < 0) return;
+        const colRef = colunaDaRef(cfg, keys);
+        if (colRef === null) return;
+        const posRef = keys.indexOf(normKey(colRef));
+        if (posRef > pos) avisoRef[fluxo] = textoValeAPartirDaRef(board.find((b) => normKey(b.key) === normKey(colRef))?.label ?? humanizarColuna(colRef));
+      };
+      um("proprio", linha.proprio, a.fluxoProprio, keysProprio);
+      um("comprado", linha.comprado, a.fluxoComprado ?? [], keysComprado);
+      if (Object.keys(avisoRef).length > 0) linha.avisoRef = avisoRef;
+    }
     out.push(linha);
   }
   return out;

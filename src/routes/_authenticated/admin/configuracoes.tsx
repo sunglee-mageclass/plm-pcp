@@ -1620,6 +1620,7 @@ function ConfiguracoesLojaPage() {
             fluxoProprio={boardTela.map(({ key, label }) => ({ key, label }))}
             fluxoComprado={usaComprados ? fluxoDoModelo("revenda", kanbanCfgTela).map(({ key, label }) => ({ key, label })) : null}
             revendaCampos={cfg.revenda_campos}
+            refDaLoja={{ statusKanban: cfg.status_kanban, refExibirStatus: cfg.ref_exibir_status }}
             anelColunas={anelConflito("cfg:obrig_colunas")}
             anelEnvio={anelConflito("cfg:obrig_exige_envio")}
             disabled={!hydrated}

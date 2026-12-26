@@ -87,6 +87,7 @@ function LinhaDoCampo({
             disabled={disabled}
             onChange={(c) => onEscolher("proprio", c)}
           />
+          {linha.avisoRef?.proprio && <p role="status" className={AVISO}>{linha.avisoRef.proprio}</p>}
         </div>
         {linha.comprado !== null && (
           <div className="space-y-1">
@@ -106,6 +107,7 @@ function LinhaDoCampo({
                 onChange={(c) => onEscolher("comprado", c)}
               />
             )}
+            {linha.avisoRef?.comprado && <p role="status" className={AVISO}>{linha.avisoRef.comprado}</p>}
           </div>
         )}
       </div>
@@ -125,6 +127,7 @@ export function CamposObrigatoriosCard({
   fluxoProprio,
   fluxoComprado,
   revendaCampos,
+  refDaLoja,
   anelColunas = "",
   anelEnvio = "",
   disabled = false,
@@ -144,12 +147,14 @@ export function CamposObrigatoriosCard({
   fluxoComprado: ColunaBoard[] | null;
   /** O rascunho de `revenda_campos` (a seção s4 é a que mostra a grade). */
   revendaCampos?: Record<string, boolean>;
+  /** O rascunho de `status_kanban` e `ref_exibir_status` (a coluna em que a REF nasce): o REF / SKU avisa "Vale a partir da coluna da REF (X)" quando a coluna escolhida vem antes dela. */
+  refDaLoja?: { statusKanban: unknown; refExibirStatus: unknown };
   /** Classes do anel âmbar de conflito P0409 dos 2 blocos. */
   anelColunas?: string;
   anelEnvio?: string;
   disabled?: boolean;
 }) {
-  const linhas = permitidos === undefined ? [] : linhasObrig({ permitidos, colunas, fluxoProprio, fluxoComprado, revendaCampos });
+  const linhas = permitidos === undefined ? [] : linhasObrig({ permitidos, colunas, fluxoProprio, fluxoComprado, revendaCampos, refDaLoja });
   const opcoesProprio = opcoesColunaObrig(fluxoProprio);
   const opcoesComprado = opcoesColunaObrig(fluxoComprado ?? []);
   const grupos = agruparLinhas(linhas);
