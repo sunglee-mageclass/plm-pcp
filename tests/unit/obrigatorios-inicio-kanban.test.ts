@@ -13,7 +13,7 @@ import { mensagemErro } from "@/lib/erro-mensagem";
 import { ObrigInicioToggle } from "@/components/admin/ObrigInicioToggle";
 import { elementoDoPath } from "@/lib/colab/colab-field-path";
 import {
-  TEXTO_BOTAO_INICIO, TEXTO_COLUNA_INCLUIDA, TEXTO_INICIO_LIGADO, definirColunaObrig, definirInicioObrig, estadoInicioDaColuna, linhasObrig, normalizarObrigColunas, resumirObrigColunas, resumirObrigColunasDiferenca,
+  TEXTO_BOTAO_INICIO, TEXTO_COLUNA_INCLUIDA, TEXTO_INICIO_LIGADO, TEXTO_INICIO_REPROVADO, avisosInicio, definirColunaObrig, definirInicioObrig, estadoInicioDaColuna, linhasObrig, normalizarObrigColunas, textoSeguirKanban, resumirObrigColunas, resumirObrigColunasDiferenca,
   type ColunaBoard, type ObrigColunasMapa,
 } from "@/lib/obrigatorios/config-tela";
 
@@ -95,8 +95,17 @@ describe("estadoInicioDaColuna — o que a linha de cada coluna mostra", () => {
     expect(estadoInicioDaColuna("modelagem", "aprovado", FLUXO)).toBe("incluida"); // depois do Reprovado também
     expect(estadoInicioDaColuna("  Modelagem ", "modelagem", FLUXO)).toBe("ligado"); // mesma normalização do banco
   });
-  it("ponto de partida que sumiu do fluxo (ou gravado como Reprovado): ninguém aparece ligado nem 'incluída'", () => {
-    for (const ini of ["coluna_que_sumiu", "reprovado"]) for (const k of ["desenho", "modelagem", "aprovado"]) expect(estadoInicioDaColuna(ini, k, FLUXO), `${ini}/${k}`).toBe("desligado");
+  it("ponto de partida que sumiu do fluxo: ninguém aparece ligado nem 'incluída' (o banco não exige nada por ele)", () => {
+    for (const k of ["desenho", "modelagem", "aprovado"]) expect(estadoInicioDaColuna("coluna_que_sumiu", k, FLUXO), k).toBe("desligado");
+  });
+  it("Reprovado gravado por fora como ponto de partida: a tela espelha o banco, que EXIGE nas colunas depois dele ('incluída'); antes dele 'desligado'; o Reprovado segue sem botão", () => {
+    // FLUXO = desenho, modelagem, pilotagem, reprovado, aprovado
+    for (const k of ["desenho", "modelagem", "pilotagem"]) expect(estadoInicioDaColuna("reprovado", k, FLUXO), k).toBe("desligado");
+    expect(estadoInicioDaColuna("reprovado", "aprovado", FLUXO)).toBe("incluida");
+    expect(estadoInicioDaColuna(" Reprovado ", "aprovado", FLUXO)).toBe("incluida"); // mesma normalização do banco
+    expect(estadoInicioDaColuna("reprovado", "reprovado", FLUXO)).toBe("sem_botao");
+    // Reprovado que NÃO está no fluxo (o fluxo dos comprados pode não ter): nada é exigido por ele
+    expect(estadoInicioDaColuna("reprovado", "aprovado", ["desenho", "aprovado"])).toBe("desligado");
   });
 });
 
@@ -237,6 +246,24 @@ describe("linhasObrig com `inicio`", () => {
     expect(ncm.proprio.inicio.estado).toBe("orfa");
     expect((ncm.comprado as any).inicio.estado).toBe("reprovado");
     expect(colunas).toEqual(copia);
+  });
+});
+
+describe("Reprovado gravado por fora como ponto de partida: os textos dizem o que o banco faz (EXIGE depois dele)", () => {
+  const args = { permitidos: ["ncm_preenchido"], fluxoProprio: BOARD, fluxoComprado: null }; // loja sem comprados: só o fluxo próprio avisa
+  const colunas = { proprio: {}, comprado: {}, inicio: { proprio: "reprovado" } };
+  it("o item 'Seguir o kanban' do seletor diz 'a partir de Reprovado' (não 'Reprovado não vale')", () => {
+    const ncm = linhasObrig({ ...args, colunas }).find((x) => x.key === "ncm_preenchido")!;
+    expect(ncm.proprio.inicio).toEqual({ coluna: "reprovado", rotulo: "Reprovado", estado: "reprovado" });
+    expect(textoSeguirKanban(ncm.proprio.inicio)).toBe("Seguir o kanban (a partir de Reprovado)");
+    expect(textoSeguirKanban(ncm.proprio.inicio)).not.toContain("não vale");
+  });
+  it("o aviso do card (um por fluxo) avisa que os campos JÁ são exigidos depois do Reprovado e como mudar; nunca diz que 'ninguém fica travado'", () => {
+    const avisos = avisosInicio(linhasObrig({ ...args, colunas }));
+    expect(avisos).toEqual([{ fluxo: "proprio", texto: `Cards fabricados: ${TEXTO_INICIO_REPROVADO}` }]);
+    expect(TEXTO_INICIO_REPROVADO).toContain("já são exigidos nas colunas DEPOIS dela");
+    expect(TEXTO_INICIO_REPROVADO).toContain(TEXTO_BOTAO_INICIO);
+    expect(TEXTO_INICIO_REPROVADO).not.toContain("não pode ser a coluna de partida");
   });
 });
 

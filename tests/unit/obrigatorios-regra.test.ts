@@ -71,7 +71,7 @@ describe("obrigatórios — exigidosNaPosicao (fixture `regua`, mesmos esperados
 
 describe("obrigatórios — o ponto de partida `inicio` (fixture `inicio`, mesmos esperados do SQL da 999500)", () => {
   const casos = fixture().inicio;
-  it("a fixture tem os 14 casos", () => expect(casos.length).toBeGreaterThanOrEqual(14));
+  it("a fixture tem os 18 casos (os 4 últimos novos: `inicio` no Reprovado)", () => expect(casos.length).toBeGreaterThanOrEqual(18));
   for (const c of casos) {
     it(c.nome, () => {
       const cfg = lerObrigConfig({ obrig_colunas: c.obrigColunas }, c.permitidos);

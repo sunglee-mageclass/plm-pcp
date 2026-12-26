@@ -217,7 +217,7 @@ describe.skipIf(!RODA)("obrig-inicio-kanban — a régua: coluna efetiva, ativo 
     });
   });
 
-  it("inicio_fora_do_fluxo_nao_exige: `inicio` numa coluna que não existe (ou Reprovado) não exige nada; coluna PRÓPRIA órfã também não cai para o `inicio`", async () => {
+  it("inicio_fora_do_fluxo_nao_exige: `inicio` numa coluna que não existe no fluxo não exige nada; coluna PRÓPRIA órfã também não cai para o `inicio`", async () => {
     await withTx(async (c) => {
       await montaDepois(c);
       await prepararLoja(c, LOJA({ permitidos: ["ncm_preenchido", "categoria_definida"] }));
@@ -227,6 +227,20 @@ describe.skipIf(!RODA)("obrig-inicio-kanban — a régua: coluna efetiva, ativo 
       expect(await efetivas(c, false), "própria órfã = sem efeito, nunca cai para o inicio; o outro campo segue o inicio").toEqual({ categoria_definida: FLUXO[1] });
       // o fluxo informado à função manda: com o quadro sem a coluna do `inicio`, nada vale
       expect(await efetivas(c, false, [FLUXO[0], FLUXO[2]])).toEqual({});
+    });
+  });
+
+  it("inicio_no_reprovado: `inicio` = Reprovado (gravado por fora; a tela não o oferece) EXIGE nas colunas DEPOIS dele, não nas de antes nem no próprio Reprovado; fora do fluxo não exige (a tela espelha isto)", async () => {
+    await withTx(async (c) => {
+      await montaDepois(c);
+      await prepararLoja(c, LOJA({ permitidos: ["ncm_preenchido"] }));
+      await gravaObrig(c, { proprio: {}, comprado: {}, inicio: { proprio: "reprovado" } });
+      expect(await efetivas(c, false), "o Reprovado entra como coluna efetiva").toEqual({ ncm_preenchido: "reprovado" });
+      const exig = async (status: string) => (await um<{ r: string[] }>(c, "SELECT public._obrig_exigidos($1::uuid, false, $2::text) AS r", [T, status])).r;
+      expect(await exig("aprovado"), "depois do Reprovado: exige").toEqual(["ncm_preenchido"]);
+      expect(await exig("em_pilotagem"), "antes do Reprovado: não exige").toEqual([]);
+      expect(await exig("reprovado"), "o card parado no Reprovado nunca é exigido").toEqual([]);
+      expect(await efetivas(c, false, [FLUXO[0], FLUXO[5]]), "o fluxo informado sem o Reprovado: nada vale").toEqual({});
     });
   });
 

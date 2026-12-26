@@ -36,7 +36,7 @@ export const TEXTO_COLUNA_REPROVADO = 'Reprovado não pode ser a coluna de um ca
 export const TEXTO_NENHUMA_COLUNA_EXIGE = 'Nenhuma coluna exige ainda: ligue "Exigir campos obrigatórios a partir daqui" numa coluna do kanban ou escolha uma coluna para este campo.';
 /** O ponto de partida do kanban foi desligado/renomeado/excluído: nada é exigido por ele até alguém ligar o botão em outra coluna (ninguém fica travado). */
 export const TEXTO_INICIO_ORFAO = 'A coluna de partida do kanban não existe mais: este campo não está sendo exigido. Ligue "Exigir campos obrigatórios a partir daqui" em outra coluna.';
-export const TEXTO_INICIO_REPROVADO = 'Reprovado não pode ser a coluna de partida. Ligue "Exigir campos obrigatórios a partir daqui" em outra coluna do kanban.';
+export const TEXTO_INICIO_REPROVADO = 'A coluna de partida do kanban está em Reprovado (gravada fora desta tela, que não oferece o botão nela): os campos já são exigidos nas colunas DEPOIS dela. Para mudar, ligue "Exigir campos obrigatórios a partir daqui" em outra coluna.';
 export const TEXTO_BOTAO_INICIO = "Exigir campos obrigatórios a partir daqui";
 export const TEXTO_COLUNA_INCLUIDA = "incluída";
 /** O estado LIGADO do botão, em texto (nunca só a cor do preenchimento): aparece ao lado do botão da coluna de partida; as colunas depois dela mostram "incluída". */
@@ -98,8 +98,8 @@ export function definirInicioObrig(mapa: ObrigColunasMapa, fluxo: Fluxo, coluna:
 
 export type EstadoInicioColuna = "sem_botao" | "ligado" | "incluida" | "desligado";
 /**
- * O que a linha de uma coluna do kanban mostra do ponto de partida: "sem_botao" (Reprovado e coluna que não está no fluxo — escolhê-la não exigiria nada), "ligado" (é a coluna de partida), "incluida"
- * (vem DEPOIS da coluna de partida no fluxo: os campos já valem ali) ou "desligado". Ponto de partida que sumiu do fluxo = ninguém está ligado (a Config avisa à parte). `fluxoKeys` = as colunas do fluxo, na ordem.
+ * O que a linha de uma coluna do kanban mostra do ponto de partida: "sem_botao" (Reprovado e coluna que não está no fluxo — a tela não oferece o botão nelas), "ligado" (é a coluna de partida), "incluida"
+ * (vem DEPOIS da coluna de partida no fluxo: os campos já valem ali, inclusive depois de um Reprovado gravado por fora) ou "desligado". Ponto de partida que sumiu do fluxo = ninguém está ligado nem "incluída" (a Config avisa à parte). `fluxoKeys` = as colunas do fluxo, na ordem.
  */
 export function estadoInicioDaColuna(inicio: string | null | undefined, coluna: string, fluxoKeys: readonly string[]): EstadoInicioColuna {
   const k = normKey(coluna);
@@ -108,7 +108,9 @@ export function estadoInicioDaColuna(inicio: string | null | undefined, coluna: 
   if (inicio === null || inicio === undefined || inicio.trim() === "") return "desligado";
   const i = normKey(inicio);
   const posInicio = keys.indexOf(i);
-  if (i === "reprovado" || posInicio < 0) return "desligado";
+  // Reprovado gravado por fora como ponto de partida (a tela não o oferece, mas a coluna aceita): o BANCO exige nas colunas DEPOIS dele (`_obrig_colunas_efetivas` não tira o Reprovado), então a tela mostra
+  // "incluída" nelas. Ninguém aparece "ligado" (o Reprovado não tem o botão); o aviso do card explica. Fora do fluxo = nada é exigido = "desligado".
+  if (posInicio < 0) return "desligado";
   if (k === i) return "ligado";
   return keys.indexOf(k) > posInicio ? "incluida" : "desligado";
 }
@@ -153,7 +155,7 @@ function inicioDoSeletor(coluna: string | null, colunasDoFluxo: readonly ColunaB
 export function textoSeguirKanban(inicio: InicioObrig): string {
   if (inicio.estado === "ok" && inicio.rotulo) return `Seguir o kanban (a partir de ${inicio.rotulo})`;
   if (inicio.estado === "orfa") return "Seguir o kanban (a coluna de partida não existe mais)";
-  if (inicio.estado === "reprovado") return "Seguir o kanban (Reprovado não vale)";
+  if (inicio.estado === "reprovado") return "Seguir o kanban (a partir de Reprovado)";
   return "Seguir o kanban (nenhuma coluna exige ainda)";
 }
 

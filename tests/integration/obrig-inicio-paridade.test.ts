@@ -39,7 +39,7 @@ async function montaLoja(c: Client, o: CasoInicio): Promise<void> {
 describe.skipIf(!RODA)("obrig-inicio-paridade — fixture `inicio`: banco (999500) e espelho TS dão o mesmo", () => {
   it("a fixture tem os casos e cada um dá o `efetivas` e o `esperado` NO BANCO e NO TS, iguais entre si", async () => {
     const lista = casos();
-    expect(lista.length).toBeGreaterThanOrEqual(14);
+    expect(lista.length).toBeGreaterThanOrEqual(18);
     await withTx(async (c) => {
       await garante999500(c);
       for (const caso of lista) {
