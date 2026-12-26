@@ -12,6 +12,7 @@ import { createRequire } from "node:module";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { A730 } from "./alvo-730.mjs";
 import { fileURLToPath } from "node:url";
 
 const AQUI = dirname(fileURLToPath(import.meta.url));
@@ -482,6 +483,7 @@ const REDEF_720 = [
 ];
 
 const ALVOS = {
+  "730": A730,
   "720": {
     ts: "20261231999720",
     nome: "e2_grade_produto_card",
@@ -506,7 +508,7 @@ function aplicaTrocas(texto, trocas, nome) {
 
 async function main() {
   const A = ALVOS[ALVO];
-  if (!A) throw new Error(`alvo desconhecido: ${ALVO} (use 720)`);
+  if (!A) throw new Error(`alvo desconhecido: ${ALVO} (use 720 ou 730)`);
   const MIG = `supabase/migrations/${A.ts}_${A.nome}.sql`;
   const DOWN = `supabase/rollback/${A.ts}_${A.nome}_down.sql`;
   const DROP = `supabase/rollback/${A.ts}_${A.nome}_down_drop.sql`;
@@ -520,7 +522,7 @@ async function main() {
   const def = async (fn) => (await c.query("SELECT pg_get_functiondef(to_regprocedure($1)) AS d", [fn])).rows[0]?.d ?? null;
 
   // a base (Tarefa 1) tem de estar viva e no texto esperado
-  for (const [sig, m] of BASE) {
+  for (const [sig, m] of [...BASE, ...(A.deps720 ?? [])]) {
     const d = await def(sig);
     if (!d || md5(d) !== m) throw new Error(`base ${sig}: md5 vivo ${d ? md5(d) : "ausente"} != ${m} - aplique a 999710 antes. PARE.`);
   }
@@ -576,7 +578,7 @@ async function main() {
   );
 
   const vals = (l) => l.map((x) => `      (${x})`).join(",\n");
-  const baseVals = vals(BASE.map(([s, m]) => `'${s}', '${m}'`));
+  const baseVals = vals([...BASE, ...(A.deps720 ?? [])].map(([s, m]) => `'${s}', '${m}'`));
   const redefVals = vals(A.redef.map((f) => `'${f.fn}', '${f.antes}', '${M(f.arq)}'`));
   const novasVals = vals(A.novas.map((n) => `'${n.sig}', '${MN(n)}'`));
   const novasSigs = vals(A.novas.map((n) => `'${n.sig}'`));
@@ -590,14 +592,15 @@ ${A.redef.map((f) => `      ('${f.fn}')`).join(",\n")}) AS x(sig)`;
 -- GERADA por .superpowers/sdd/2026-12-26-grade-pa-pi/mig/gerar-e2.mjs (alvo ${ALVO}) a partir do texto VIVO (pg_get_functiondef) da copia - NUNCA editar os corpos a mao (mude o gerador e gere de novo).
 -- O QUE FAZ: ${A.novas.length} funcoes internas NOVAS (EXECUTE fechado) + ${A.redef.length} funcoes REDEFINIDAS (texto vivo + trocas exatas):
 --   novas: ${nomesNovas.join(", ")}.
---   Produto -> card: salvar o produto (os 2 nucleos e o ramo "complementar" de importar_produto_linha) que MUDA a grade (cores, quantidade total ou proporcao) passa a (1) recusar com
+${A.oQueFaz ?? `--   Produto -> card: salvar o produto (os 2 nucleos e o ramo "complementar" de importar_produto_linha) que MUDA a grade (cores, quantidade total ou proporcao) passa a (1) recusar com
 --     P0001 'grade_pela_oc: <numero da OC>' (pedido encomendado: a OC manda) ou 'grade_real_existe' (recebido ou controle de qualidade confirmado) - o resto do produto salva -, e
 --     (2) sem OC/recebimento, gravar a mesma grade no card pela gravacao unica (so a diferenca; Programada preservada; lacrado e custo fechado herdados dos gatilhos), levar a planejada e a
 --     real provisoria para a Explosao NAO enviada e deixar 1 evento na Auditoria (autor, motivo, antes/depois por cor e tamanho). Produto que nao mudou a grade (ex.: so o nome) nao toca no card.
 --   O nucleo do Importado passa a exigir soma das cores = quantidade total (como o Produto Acabado). Os 4 wrappers, o preco+produto e o importar travam pela ordem unica (card, CAD, card, produto).
 --   Explosao ja enviada ao PCP (P2): o espelho NAO mexe; o Salvar da Explosao conta a diferenca como mudanca de baixa e, confirmando, leva a grade (a planejada e a real provisoria, 2 registros na Auditoria com a chave da casa 'Grade v<n> <tamanho>') antes de refazer a baixa.
+`}
 -- TRAVAS / JANELA: so CREATE OR REPLACE FUNCTION (sem trava de tabela). Qualquer horario; banco ANTES do site. Aceita cada funcao redefinida no ANTES ou no DEPOIS (idempotente).
--- VOLTA: ${DOWN} (FREIO: devolve os ${A.redef.length} textos de ANTES; as novas ficam inertes) e ${DROP} (apaga as novas; exige SET ${A.guc}='sim'). LIFO: antes da 999710_down.
+-- VOLTA: ${DOWN} (FREIO: devolve os ${A.redef.length} textos de ANTES; as novas ficam inertes) e ${DROP} (apaga as novas; exige SET ${A.guc}='sim'). ${A.lifo ?? 'LIFO: antes da 999710_down.'}
 -- Aplicar fora de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>.
 -- ============================== ACCEPTED-MD5 (guarda; pg_get_functiondef) ==============================
 ${A.redef.map((f) => `--   ${f.fn}\n--     ANTES  ${f.antes}\n--     DEPOIS ${M(f.arq)}`).join("\n")}
