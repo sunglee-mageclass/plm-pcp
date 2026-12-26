@@ -47,6 +47,10 @@ BEGIN
   -- [e2 grade] ordem unica de travas de um card comprado (card, CAD, card, produto) e retrato da grade de ANTES; card interno: nulo e nada muda
   PERFORM public._grade_comprado_travar_card(_modelo_id);
   v_e2_antes := public._grade_comprado_foto_card(_modelo_id);
+  -- [e2 grade] card comprado: variante_numero fora de ^[0-9]{1,9}$ (o ::integer do gravador aceitaria ' 2' e '+2') recusa antes de gravar; card interno nao passa por aqui
+  IF v_e2_antes IS NOT NULL THEN
+    PERFORM public._grade_comprado_exige_linhas(_grades);
+  END IF;
 
   -- [fechamento Task 8] custo fechado trava a grade da revenda (entra na composicao do custo via insumo-por-tamanho).
   -- Recusa escrita de usuario (auth.uid()); o aplicador de custo (GUC app.custo_sistema='on') passa (permite_sistema=true).

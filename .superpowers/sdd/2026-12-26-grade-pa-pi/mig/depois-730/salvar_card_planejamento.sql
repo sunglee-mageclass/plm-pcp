@@ -183,13 +183,17 @@ BEGIN
       RAISE EXCEPTION 'origem_com_oc' USING ERRCODE = 'P0001';
     END IF;
     IF (_header ->> 'origem') = 'interno' AND EXISTS (SELECT 1 FROM public.modelos m WHERE m.id = _modelo_id AND m.origem IN ('revenda', 'importado')) THEN
+      -- [e2 grade] falha FECHADO: linha com variante_numero fora de ^[0-9]{1,9}$ recusa antes de comparar (o ::integer do gravador aceitaria ' 2' e '+2', que um filtro pularia)
+      PERFORM public._grade_comprado_exige_linhas(_bom -> 'grades');
+      PERFORM public._grade_comprado_exige_linhas(_grade_revenda);
+      PERFORM public._grade_comprado_exige_linhas(CASE WHEN jsonb_typeof(_cad -> 'grades') = 'array' THEN _cad -> 'grades' END);
       SELECT EXISTS (
         SELECT 1
           FROM (VALUES (_bom -> 'grades'), (_grade_revenda), (CASE WHEN jsonb_typeof(_cad -> 'grades') = 'array' AND jsonb_array_length(_cad -> 'grades') > 0 THEN _cad -> 'grades' END)) AS b(linhas)
          WHERE jsonb_typeof(b.linhas) = 'array'
            AND coalesce((SELECT jsonb_object_agg(((e.value ->> 'variante_numero')::integer)::text, public._grade_comprado_canon(e.value -> 'grades'))
                            FROM jsonb_array_elements(b.linhas) AS e(value)
-                          WHERE (e.value ->> 'variante_numero') ~ '^[0-9]+$' AND public._grade_comprado_canon(e.value -> 'grades') <> '{}'::jsonb), '{}'::jsonb)
+                          WHERE public._grade_comprado_canon(e.value -> 'grades') <> '{}'::jsonb), '{}'::jsonb)
                IS DISTINCT FROM
                coalesce((SELECT jsonb_object_agg(mg.variante_numero::text, public._grade_comprado_canon(mg.grades))
                            FROM public.modelo_grades mg

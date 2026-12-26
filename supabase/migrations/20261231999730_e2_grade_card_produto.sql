@@ -1,7 +1,7 @@
 -- E2: GRADE DO PRODUTO ACABADO/IMPORTADO <-> CARD EM MAO DUPLA (Deploy E, parte d) - Tarefa 3: card -> produto (20261231999730).
 -- GERADA por .superpowers/sdd/2026-12-26-grade-pa-pi/mig/gerar-e2.mjs (alvo 730) a partir do texto VIVO (pg_get_functiondef) da copia - NUNCA editar os corpos a mao (mude o gerador e gere de novo).
--- O QUE FAZ: 5 funcoes internas NOVAS (EXECUTE fechado) + 9 funcoes REDEFINIDAS (texto vivo + trocas exatas):
---   novas: _grade_comprado_foto_card, _grade_comprado_estado_card, _grade_comprado_travar_card, _grade_comprado_card_para_produto, _grade_comprado_origem_trava.
+-- O QUE FAZ: 6 funcoes internas NOVAS (EXECUTE fechado) + 9 funcoes REDEFINIDAS (texto vivo + trocas exatas):
+--   novas: _grade_comprado_foto_card, _grade_comprado_estado_card, _grade_comprado_travar_card, _grade_comprado_card_para_produto, _grade_comprado_exige_linhas, _grade_comprado_origem_trava.
 --   Card -> produto: o Salvar de um card COMPRADO (revenda ou importado) pelo Sheet (grade e BOM), pela Lista, pelo Exportar e pelo CAD grava a mesma grade no produto: so as cores cuja linha MUDOU neste Salvar
 --     (antes x agora) levam a quantidade nova (a soma da linha; linha que sumiu ou zerou = 0; peso, cor e distribuicao intactos), a quantidade total do produto e o recalculo de preco do proprio produto; a
 --     Explosao nao enviada acompanha (no CAD o proprio nucleo regrava as linhas dela). Nada mudou = nada grava. Com pedido encomendado recusa P0001 'grade_pela_oc: <numero>'; com recebimento ou controle de qualidade
@@ -12,7 +12,8 @@
 --   Troca de origem pelo Salvar do Sheet (salvar_card_planejamento): com produto ligado em estado de pedido ou de recebimento recusa P0001 'origem_com_oc' (regra "sem OC" do dono, antes so da tela); a troca de comprado para interno
 --     na MESMA chamada em que a grade do card muda recusa P0001 'origem_e_grade_juntas' (nada grava; troca sem mudar a grade passa, como a tela faz hoje).
 --   Rede no banco (ruling T3-r1c): o gatilho trg_aac_e2_origem_oc (BEFORE UPDATE OF origem em modelos, so quando a origem muda) recusa P0001 'origem_com_oc' para QUALQUER escritor (Editar em massa, UPDATE direto,
---     Salvar do Sheet) quando o produto ligado ao card tem pedido ou recebimento; sem trava dentro do gatilho.
+--     Salvar do Sheet) quando o produto ligado ao card tem pedido ou recebimento; sem trava dentro do gatilho. Falha fechada em variante_numero (ruling T3-s1): no card COMPRADO, linha da grade (Sheet, Lista, CAD,
+--     troca de origem) com variante_numero que nao seja inteiro puro de 1 a 9 digitos recusa P0001 'grade_linhas_invalidas' antes de gravar (o ::integer do gravador aceitaria ' 2' e '+2'); card interno intacto.
 -- TRAVAS / JANELA: CREATE OR REPLACE FUNCTION (sem trava de tabela) e 1 CREATE TRIGGER em public.modelos (trava SHARE ROW EXCLUSIVE da tabela por milissegundos: bloqueia gravacao, nao leitura; lock_timeout 1500ms - se
 --   houver gravacao longa em curso a ida desiste com 55P03 e basta repetir). Banco ANTES do site. Aceita cada funcao redefinida no ANTES ou no DEPOIS e o gatilho ja criado (idempotente).
 -- VOLTA: supabase/rollback/20261231999730_e2_grade_card_produto_down.sql (FREIO: devolve os 9 textos de ANTES e apaga o gatilho; as novas ficam inertes) e supabase/rollback/20261231999730_e2_grade_card_produto_down_drop.sql (apaga as novas; exige SET app.confirmo_apagar_e2_grade='sim'). LIFO: antes da 999720_down e da 999710_down
@@ -20,13 +21,13 @@
 -- ============================== ACCEPTED-MD5 (guarda; pg_get_functiondef) ==============================
 --   public._salvar_grade_revenda_core(uuid,jsonb,integer)
 --     ANTES  5b28bacde0a2b66db319627430892206
---     DEPOIS 545af48440eeb9790e828749bdc0ff21
+--     DEPOIS fd9fc52896cc4fec8072371a8edd7193
 --   public._salvar_modelo_bom_core(uuid,jsonb,jsonb,jsonb,integer)
 --     ANTES  75c452b668becb51a3e873c831ac8478
---     DEPOIS dbbcca49ae809fdc6f7816a20719c9c5
+--     DEPOIS 7c3c0fbc506952e1f338806a6eef1c8f
 --   public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)
 --     ANTES  bfdc37242949bbdfe027edadad6bede9
---     DEPOIS 561354c514c10dfb190bb0c5dd7630a7
+--     DEPOIS a2770de6fd9b977e923df8ee86d8c52d
 --   public._aplicar_sim_no_modelo_core(uuid,uuid,jsonb,jsonb)
 --     ANTES  8cf90aad9010a88fc10cdd60d10c221c
 --     DEPOIS 3b665f6b4fe47366cf785a119106541d
@@ -44,11 +45,12 @@
 --     DEPOIS b0e134aa6f0081abd0a0053267669d97
 --   public.salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)
 --     ANTES  c62fcd83a40dbb270cb23e7d50ce875e
---     DEPOIS af92e30849f20c2875f8f0f220b149d0
+--     DEPOIS 16e639b95b1c66c3d6120a4b951c0256
 --   public._grade_comprado_foto_card(uuid)   NOVA f7af90656d38a82c34c4bbd13edebf6f
 --   public._grade_comprado_estado_card(uuid)   NOVA 04929fd020a551c9c232596734d2f885
 --   public._grade_comprado_travar_card(uuid)   NOVA e091c270bb729a698c24cde9974e579f
 --   public._grade_comprado_card_para_produto(uuid,jsonb,text,boolean)   NOVA 7fa5019d199f99eebf0016539469293e
+--   public._grade_comprado_exige_linhas(jsonb)   NOVA 7e6b8030af6b99ffd0115986fa75cf71
 --   public._grade_comprado_origem_trava()   NOVA 7748bb5daf59ccb436343ea647b7004a
 --   gatilho trg_aac_e2_origem_oc ON public.modelos -> public._grade_comprado_origem_trava()
 -- =======================================================================================================
@@ -85,15 +87,15 @@ BEGIN
     RAISE EXCEPTION 'e2g9973_dep: gravacao unica da grade ou registro de auditoria ausente' USING ERRCODE = 'P0001';
   END IF;
   FOR f IN SELECT * FROM (VALUES
-      ('public._salvar_grade_revenda_core(uuid,jsonb,integer)', '5b28bacde0a2b66db319627430892206', '545af48440eeb9790e828749bdc0ff21'),
-      ('public._salvar_modelo_bom_core(uuid,jsonb,jsonb,jsonb,integer)', '75c452b668becb51a3e873c831ac8478', 'dbbcca49ae809fdc6f7816a20719c9c5'),
-      ('public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)', 'bfdc37242949bbdfe027edadad6bede9', '561354c514c10dfb190bb0c5dd7630a7'),
+      ('public._salvar_grade_revenda_core(uuid,jsonb,integer)', '5b28bacde0a2b66db319627430892206', 'fd9fc52896cc4fec8072371a8edd7193'),
+      ('public._salvar_modelo_bom_core(uuid,jsonb,jsonb,jsonb,integer)', '75c452b668becb51a3e873c831ac8478', '7c3c0fbc506952e1f338806a6eef1c8f'),
+      ('public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)', 'bfdc37242949bbdfe027edadad6bede9', 'a2770de6fd9b977e923df8ee86d8c52d'),
       ('public._aplicar_sim_no_modelo_core(uuid,uuid,jsonb,jsonb)', '8cf90aad9010a88fc10cdd60d10c221c', '3b665f6b4fe47366cf785a119106541d'),
       ('public.salvar_grade_revenda(uuid,jsonb,integer)', '2172a08c7047499bee90e50db9a7bb9b', '14c47d17a808c6799e966a2f8690430f'),
       ('public.exportar_salvar_grades(jsonb)', '164a69f858507805bdb2123c9cbaaaee', '0758c950ef7cbb11d56eb94342b5d21d'),
       ('public.salvar_modelo_bom(uuid,jsonb,jsonb,jsonb,integer)', 'ecd24d9a56e543d4a9588cf68c3c248a', '52dea1d74aefeb293904fb22782ed541'),
       ('public.salvar_grade_revenda_inicial(uuid,jsonb,integer)', '6aa7dcfb2bf754e404f4b0233c55bbb7', 'b0e134aa6f0081abd0a0053267669d97'),
-      ('public.salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)', 'c62fcd83a40dbb270cb23e7d50ce875e', 'af92e30849f20c2875f8f0f220b149d0')) AS t(sig, antes, depois) LOOP
+      ('public.salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)', 'c62fcd83a40dbb270cb23e7d50ce875e', '16e639b95b1c66c3d6120a4b951c0256')) AS t(sig, antes, depois) LOOP
     v := md5(pg_get_functiondef(to_regprocedure(f.sig)));
     IF v IS NULL OR v NOT IN (f.antes, f.depois) THEN
       RAISE EXCEPTION 'e2g9973_fn: % com texto inesperado (md5 %) - outra frente mexeu; gere de novo', f.sig, coalesce(v, 'ausente') USING ERRCODE = 'P0001';
@@ -104,6 +106,7 @@ BEGIN
       ('public._grade_comprado_estado_card(uuid)', '04929fd020a551c9c232596734d2f885'),
       ('public._grade_comprado_travar_card(uuid)', 'e091c270bb729a698c24cde9974e579f'),
       ('public._grade_comprado_card_para_produto(uuid,jsonb,text,boolean)', '7fa5019d199f99eebf0016539469293e'),
+      ('public._grade_comprado_exige_linhas(jsonb)', '7e6b8030af6b99ffd0115986fa75cf71'),
       ('public._grade_comprado_origem_trava()', '7748bb5daf59ccb436343ea647b7004a')) AS t(sig, md5) LOOP
     IF to_regprocedure(f.sig) IS NOT NULL THEN
       v := md5(pg_get_functiondef(to_regprocedure(f.sig)));
@@ -316,6 +319,20 @@ BEGIN
 END
 $function$;
 
+CREATE OR REPLACE FUNCTION public._grade_comprado_exige_linhas(_linhas jsonb)
+ RETURNS void
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+BEGIN
+  -- recusa (antes de qualquer gravacao) a lista de linhas de grade com alguma linha cujo variante_numero nao seja um inteiro puro de 1 a 9 digitos (nulo, texto com espaco ou sinal, decimal, linha que nao e objeto); lista ausente ou vazia passa
+  IF jsonb_typeof(_linhas) = 'array' AND EXISTS (SELECT 1 FROM jsonb_array_elements(_linhas) AS x(value) WHERE coalesce(x.value ->> 'variante_numero', '') !~ '^[0-9]{1,9}$') THEN
+    RAISE EXCEPTION 'grade_linhas_invalidas: cada linha precisa de variante_numero inteiro' USING ERRCODE = 'P0001';
+  END IF;
+END
+$function$;
+
 CREATE OR REPLACE FUNCTION public._grade_comprado_origem_trava()
  RETURNS trigger
  LANGUAGE plpgsql
@@ -386,6 +403,10 @@ BEGIN
   -- [e2 grade] ordem unica de travas de um card comprado (card, CAD, card, produto) e retrato da grade de ANTES; card interno: nulo e nada muda
   PERFORM public._grade_comprado_travar_card(_modelo_id);
   v_e2_antes := public._grade_comprado_foto_card(_modelo_id);
+  -- [e2 grade] card comprado: variante_numero fora de ^[0-9]{1,9}$ (o ::integer do gravador aceitaria ' 2' e '+2') recusa antes de gravar; card interno nao passa por aqui
+  IF v_e2_antes IS NOT NULL THEN
+    PERFORM public._grade_comprado_exige_linhas(_grades);
+  END IF;
 
   -- [fechamento Task 8] custo fechado trava a grade da revenda (entra na composicao do custo via insumo-por-tamanho).
   -- Recusa escrita de usuario (auth.uid()); o aplicador de custo (GUC app.custo_sistema='on') passa (permite_sistema=true).
@@ -501,6 +522,10 @@ BEGIN
   -- [e2 grade] ordem unica de travas de um card comprado (card, CAD, card, produto) e retrato da grade de ANTES; card interno: nulo e nada muda
   PERFORM public._grade_comprado_travar_card(_modelo_id);
   v_e2_antes := public._grade_comprado_foto_card(_modelo_id);
+  -- [e2 grade] card comprado: variante_numero fora de ^[0-9]{1,9}$ (o ::integer do gravador aceitaria ' 2' e '+2') recusa antes de gravar; card interno nao passa por aqui
+  IF v_e2_antes IS NOT NULL THEN
+    PERFORM public._grade_comprado_exige_linhas(_grades);
+  END IF;
 
   -- [fechamento Task 3] custo fechado trava a composicao do custo (RPC de ficha, DEFINER - a trava mora DENTRO).
   -- Permite o aplicador de custo (GUC app.custo_sistema='on'); recusa escrita de usuario (auth.uid()) com custo fechado.
@@ -838,6 +863,10 @@ BEGIN
   PERFORM public._grade_comprado_travar_card(_modelo_id);
   v_e2_antes := public._grade_comprado_foto_card(_modelo_id);
   v_e2_estado := public._grade_comprado_estado_card(_modelo_id);
+  -- [e2 grade] card comprado: variante_numero fora de ^[0-9]{1,9}$ (o ::integer do gravador aceitaria ' 2' e '+2') recusa antes de gravar; card interno nao passa por aqui
+  IF v_e2_antes IS NOT NULL THEN
+    PERFORM public._grade_comprado_exige_linhas(_grades);
+  END IF;
 
   -- [fechamento Task 3] custo fechado BARRA o CAD de mexer no consumo (decisao do dono) - SEM bypass de sistema aqui.
   PERFORM public._custo_fechado_barra(_modelo_id, false);
@@ -1792,13 +1821,17 @@ BEGIN
       RAISE EXCEPTION 'origem_com_oc' USING ERRCODE = 'P0001';
     END IF;
     IF (_header ->> 'origem') = 'interno' AND EXISTS (SELECT 1 FROM public.modelos m WHERE m.id = _modelo_id AND m.origem IN ('revenda', 'importado')) THEN
+      -- [e2 grade] falha FECHADO: linha com variante_numero fora de ^[0-9]{1,9}$ recusa antes de comparar (o ::integer do gravador aceitaria ' 2' e '+2', que um filtro pularia)
+      PERFORM public._grade_comprado_exige_linhas(_bom -> 'grades');
+      PERFORM public._grade_comprado_exige_linhas(_grade_revenda);
+      PERFORM public._grade_comprado_exige_linhas(CASE WHEN jsonb_typeof(_cad -> 'grades') = 'array' THEN _cad -> 'grades' END);
       SELECT EXISTS (
         SELECT 1
           FROM (VALUES (_bom -> 'grades'), (_grade_revenda), (CASE WHEN jsonb_typeof(_cad -> 'grades') = 'array' AND jsonb_array_length(_cad -> 'grades') > 0 THEN _cad -> 'grades' END)) AS b(linhas)
          WHERE jsonb_typeof(b.linhas) = 'array'
            AND coalesce((SELECT jsonb_object_agg(((e.value ->> 'variante_numero')::integer)::text, public._grade_comprado_canon(e.value -> 'grades'))
                            FROM jsonb_array_elements(b.linhas) AS e(value)
-                          WHERE (e.value ->> 'variante_numero') ~ '^[0-9]+$' AND public._grade_comprado_canon(e.value -> 'grades') <> '{}'::jsonb), '{}'::jsonb)
+                          WHERE public._grade_comprado_canon(e.value -> 'grades') <> '{}'::jsonb), '{}'::jsonb)
                IS DISTINCT FROM
                coalesce((SELECT jsonb_object_agg(mg.variante_numero::text, public._grade_comprado_canon(mg.grades))
                            FROM public.modelo_grades mg
@@ -1876,6 +1909,7 @@ REVOKE EXECUTE ON FUNCTION public._grade_comprado_foto_card(uuid) FROM PUBLIC, a
 REVOKE EXECUTE ON FUNCTION public._grade_comprado_estado_card(uuid) FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public._grade_comprado_travar_card(uuid) FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public._grade_comprado_card_para_produto(uuid, jsonb, text, boolean) FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public._grade_comprado_exige_linhas(jsonb) FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public._grade_comprado_origem_trava() FROM PUBLIC, anon, authenticated;
 
 -- gatilho trg_aac_e2_origem_oc (so cria se ainda nao existe: a ida pode rodar 2x sem pegar a trava da tabela de novo)
@@ -1893,15 +1927,15 @@ DECLARE
   f record;
 BEGIN
   FOR f IN SELECT * FROM (VALUES
-      ('public._salvar_grade_revenda_core(uuid,jsonb,integer)', '545af48440eeb9790e828749bdc0ff21'),
-      ('public._salvar_modelo_bom_core(uuid,jsonb,jsonb,jsonb,integer)', 'dbbcca49ae809fdc6f7816a20719c9c5'),
-      ('public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)', '561354c514c10dfb190bb0c5dd7630a7'),
+      ('public._salvar_grade_revenda_core(uuid,jsonb,integer)', 'fd9fc52896cc4fec8072371a8edd7193'),
+      ('public._salvar_modelo_bom_core(uuid,jsonb,jsonb,jsonb,integer)', '7c3c0fbc506952e1f338806a6eef1c8f'),
+      ('public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)', 'a2770de6fd9b977e923df8ee86d8c52d'),
       ('public._aplicar_sim_no_modelo_core(uuid,uuid,jsonb,jsonb)', '3b665f6b4fe47366cf785a119106541d'),
       ('public.salvar_grade_revenda(uuid,jsonb,integer)', '14c47d17a808c6799e966a2f8690430f'),
       ('public.exportar_salvar_grades(jsonb)', '0758c950ef7cbb11d56eb94342b5d21d'),
       ('public.salvar_modelo_bom(uuid,jsonb,jsonb,jsonb,integer)', '52dea1d74aefeb293904fb22782ed541'),
       ('public.salvar_grade_revenda_inicial(uuid,jsonb,integer)', 'b0e134aa6f0081abd0a0053267669d97'),
-      ('public.salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)', 'af92e30849f20c2875f8f0f220b149d0')) AS t(sig, md5) LOOP
+      ('public.salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)', '16e639b95b1c66c3d6120a4b951c0256')) AS t(sig, md5) LOOP
     IF md5(pg_get_functiondef(to_regprocedure(f.sig))) IS DISTINCT FROM f.md5 THEN
       RAISE EXCEPTION 'e2g9973_pos: % nao ficou no texto esperado', f.sig USING ERRCODE = 'P0001';
     END IF;
@@ -1924,6 +1958,7 @@ BEGIN
       ('public._grade_comprado_estado_card(uuid)', '04929fd020a551c9c232596734d2f885'),
       ('public._grade_comprado_travar_card(uuid)', 'e091c270bb729a698c24cde9974e579f'),
       ('public._grade_comprado_card_para_produto(uuid,jsonb,text,boolean)', '7fa5019d199f99eebf0016539469293e'),
+      ('public._grade_comprado_exige_linhas(jsonb)', '7e6b8030af6b99ffd0115986fa75cf71'),
       ('public._grade_comprado_origem_trava()', '7748bb5daf59ccb436343ea647b7004a')) AS t(sig, md5) LOOP
     IF md5(pg_get_functiondef(to_regprocedure(f.sig))) IS DISTINCT FROM f.md5 THEN
       RAISE EXCEPTION 'e2g9973_pos: % nao ficou no texto esperado', f.sig USING ERRCODE = 'P0001';

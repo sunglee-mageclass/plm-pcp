@@ -195,6 +195,19 @@ END
 `),
   },
   {
+    // rodada de correcao 3 (ruling T3-s1): falhar FECHADO em variante_numero. O gravador faz (x ->> 'variante_numero')::integer, que aceita ' 2' e '+2'; o portao da proporcao e o da troca de origem
+    // so enxergam o inteiro puro. Quem chama e o card COMPRADO (v_e2_antes nao nulo): o card interno nao passa por aqui e segue byte a byte como antes.
+    nome: "exige_linhas",
+    sig: "public._grade_comprado_exige_linhas(jsonb)",
+    sql: FN("_grade_comprado_exige_linhas", "_linhas jsonb", "void", true, `BEGIN
+  -- recusa (antes de qualquer gravacao) a lista de linhas de grade com alguma linha cujo variante_numero nao seja um inteiro puro de 1 a 9 digitos (nulo, texto com espaco ou sinal, decimal, linha que nao e objeto); lista ausente ou vazia passa
+  IF jsonb_typeof(_linhas) = 'array' AND EXISTS (SELECT 1 FROM jsonb_array_elements(_linhas) AS x(value) WHERE coalesce(x.value ->> 'variante_numero', '') !~ '^[0-9]{1,9}$') THEN
+    RAISE EXCEPTION 'grade_linhas_invalidas: cada linha precisa de variante_numero inteiro' USING ERRCODE = 'P0001';
+  END IF;
+END
+`),
+  },
+  {
     // rodada de correcao 3 (ruling T3-r1c): a regra "sem OC" da troca de origem vira rede no proprio banco, para TODO escritor de modelos.origem (editar em massa, UPDATE direto, Salvar do Sheet)
     nome: "origem_trava",
     sig: "public._grade_comprado_origem_trava()",
@@ -240,13 +253,17 @@ const TROCA_ORIGEM =
   `      RAISE EXCEPTION 'origem_com_oc' USING ERRCODE = 'P0001';\n` +
   `    END IF;\n` +
   `    IF (_header ->> 'origem') = 'interno' AND EXISTS (SELECT 1 FROM public.modelos m WHERE m.id = _modelo_id AND m.origem IN ('revenda', 'importado')) THEN\n` +
+  `      -- [e2 grade] falha FECHADO: linha com variante_numero fora de ^[0-9]{1,9}$ recusa antes de comparar (o ::integer do gravador aceitaria ' 2' e '+2', que um filtro pularia)\n` +
+  `      PERFORM public._grade_comprado_exige_linhas(_bom -> 'grades');\n` +
+  `      PERFORM public._grade_comprado_exige_linhas(_grade_revenda);\n` +
+  `      PERFORM public._grade_comprado_exige_linhas(CASE WHEN jsonb_typeof(_cad -> 'grades') = 'array' THEN _cad -> 'grades' END);\n` +
   `      SELECT EXISTS (\n` +
   `        SELECT 1\n` +
   `          FROM (VALUES (_bom -> 'grades'), (_grade_revenda), (CASE WHEN jsonb_typeof(_cad -> 'grades') = 'array' AND jsonb_array_length(_cad -> 'grades') > 0 THEN _cad -> 'grades' END)) AS b(linhas)\n` +
   `         WHERE jsonb_typeof(b.linhas) = 'array'\n` +
   `           AND coalesce((SELECT jsonb_object_agg(((e.value ->> 'variante_numero')::integer)::text, public._grade_comprado_canon(e.value -> 'grades'))\n` +
   `                           FROM jsonb_array_elements(b.linhas) AS e(value)\n` +
-  `                          WHERE (e.value ->> 'variante_numero') ~ '^[0-9]+$' AND public._grade_comprado_canon(e.value -> 'grades') <> '{}'::jsonb), '{}'::jsonb)\n` +
+  `                          WHERE public._grade_comprado_canon(e.value -> 'grades') <> '{}'::jsonb), '{}'::jsonb)\n` +
   `               IS DISTINCT FROM\n` +
   `               coalesce((SELECT jsonb_object_agg(mg.variante_numero::text, public._grade_comprado_canon(mg.grades))\n` +
   `                           FROM public.modelo_grades mg\n` +
@@ -260,19 +277,19 @@ const TROCA_ORIGEM =
 export const T730 = {
   "_salvar_grade_revenda_core": [
     ["  v_aud_antes jsonb; v_aud_ok boolean := false; v_aud_diff jsonb;\nBEGIN\n", "  v_aud_antes jsonb; v_aud_ok boolean := false; v_aud_diff jsonb;\n  v_e2_antes jsonb;  -- [e2 grade] retrato da grade do card de ANTES\nBEGIN\n"],
-    ["  -- [fechamento Task 8] custo fechado trava a grade da revenda", TRAVA_FOTO + "\n  -- [fechamento Task 8] custo fechado trava a grade da revenda"],
+    ["  -- [fechamento Task 8] custo fechado trava a grade da revenda", TRAVA_FOTO + EXIGE_VN + "\n  -- [fechamento Task 8] custo fechado trava a grade da revenda"],
     ["  PERFORM public._e1_grade_gravar(_modelo_id, v_gr_linhas, NULL, 'recusa');\n", "  PERFORM public._e1_grade_gravar(_modelo_id, v_gr_linhas, NULL, 'recusa');\n" + ESPELHA("Grade espelhada do card")],
   ],
   "_salvar_modelo_bom_core": [
     ["  v_consumo numeric; v_loss numeric;\nBEGIN\n", "  v_consumo numeric; v_loss numeric;\n  v_e2_antes jsonb;  -- [e2 grade] retrato da grade do card de ANTES (card comprado)\nBEGIN\n"],
-    ["  -- [fechamento Task 3] custo fechado trava a composicao do custo (RPC de ficha, DEFINER - a trava mora DENTRO).", TRAVA_FOTO + "\n  -- [fechamento Task 3] custo fechado trava a composicao do custo (RPC de ficha, DEFINER - a trava mora DENTRO)."],
+    ["  -- [fechamento Task 3] custo fechado trava a composicao do custo (RPC de ficha, DEFINER - a trava mora DENTRO).", TRAVA_FOTO + EXIGE_VN + "\n  -- [fechamento Task 3] custo fechado trava a composicao do custo (RPC de ficha, DEFINER - a trava mora DENTRO)."],
     ["  PERFORM public._e1_grade_gravar(_modelo_id, v_gr_linhas, NULL, 'recusa');\n", "  PERFORM public._e1_grade_gravar(_modelo_id, v_gr_linhas, NULL, 'recusa');\n" + ESPELHA("Grade espelhada do card")],
   ],
   "_salvar_cad_completo_core": [
     ["  v_cf_ord integer; v_cf_item jsonb; v_cf_diff jsonb;\nBEGIN\n",
      "  v_cf_ord integer; v_cf_item jsonb; v_cf_diff jsonb;\n  v_e2_antes jsonb;                     -- [e2 grade] retrato da grade do card de ANTES (nulo = card interno)\n  v_e2_estado text;                     -- [e2 grade] quem manda na grade do card comprado: livre | oc | real\n  v_e2_pula boolean := false;           -- [e2 grade] card comprado com a Explosao ja enviada ao PCP e sem recebimento: as linhas da Explosao ficam como estao\nBEGIN\n"],
     ["  -- [fechamento Task 3] custo fechado BARRA o CAD de mexer no consumo (decisao do dono) - SEM bypass de sistema aqui.",
-     TRAVA_FOTO + "  v_e2_estado := public._grade_comprado_estado_card(_modelo_id);\n" + "\n  -- [fechamento Task 3] custo fechado BARRA o CAD de mexer no consumo (decisao do dono) - SEM bypass de sistema aqui."],
+     TRAVA_FOTO + "  v_e2_estado := public._grade_comprado_estado_card(_modelo_id);\n" + EXIGE_VN + "\n  -- [fechamento Task 3] custo fechado BARRA o CAD de mexer no consumo (decisao do dono) - SEM bypass de sistema aqui."],
     ["  IF v_has_grades THEN\n    SELECT EXISTS(SELECT 1 FROM public.controle_qualidade q\n",
      "  IF v_has_grades THEN\n    -- [e2 grade] comprado ja enviado ao PCP e sem recebimento: so o Salvar confirmado da Explosao muda as linhas dela (planejada e real)\n" +
      "    v_e2_pula := v_e2_antes IS NOT NULL AND v_e2_estado IS NOT NULL AND v_e2_estado <> 'real' AND coalesce((SELECT cx.enviado_corte FROM public.cad cx WHERE cx.id = v_cad_id), false);\n" +
@@ -365,6 +382,7 @@ export const A730 = {
     "--   Troca de origem pelo Salvar do Sheet (salvar_card_planejamento): com produto ligado em estado de pedido ou de recebimento recusa P0001 'origem_com_oc' (regra \"sem OC\" do dono, antes so da tela); a troca de comprado para interno",
     "--     na MESMA chamada em que a grade do card muda recusa P0001 'origem_e_grade_juntas' (nada grava; troca sem mudar a grade passa, como a tela faz hoje).",
     "--   Rede no banco (ruling T3-r1c): o gatilho trg_aac_e2_origem_oc (BEFORE UPDATE OF origem em modelos, so quando a origem muda) recusa P0001 'origem_com_oc' para QUALQUER escritor (Editar em massa, UPDATE direto,",
-    "--     Salvar do Sheet) quando o produto ligado ao card tem pedido ou recebimento; sem trava dentro do gatilho.",
+    "--     Salvar do Sheet) quando o produto ligado ao card tem pedido ou recebimento; sem trava dentro do gatilho. Falha fechada em variante_numero (ruling T3-s1): no card COMPRADO, linha da grade (Sheet, Lista, CAD,",
+    "--     troca de origem) com variante_numero que nao seja inteiro puro de 1 a 9 digitos recusa P0001 'grade_linhas_invalidas' antes de gravar (o ::integer do gravador aceitaria ' 2' e '+2'); card interno intacto.",
   ].join("\n"),
 };

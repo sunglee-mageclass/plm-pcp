@@ -248,9 +248,9 @@ export const MD5_720_DEPOIS: Record<string, string> = {
 
 /** md5 DEPOIS da 999730 (card -> produto) nas 9 funcoes que ela redefine; a 730 esta no ar nesta txn se alguma esta no DEPOIS. */
 export const MD5_730_DEPOIS: Record<string, string> = {
-  "public._salvar_grade_revenda_core(uuid,jsonb,integer)": "545af48440eeb9790e828749bdc0ff21",
-  "public._salvar_modelo_bom_core(uuid,jsonb,jsonb,jsonb,integer)": "dbbcca49ae809fdc6f7816a20719c9c5",
-  "public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)": "561354c514c10dfb190bb0c5dd7630a7",
+  "public._salvar_grade_revenda_core(uuid,jsonb,integer)": "fd9fc52896cc4fec8072371a8edd7193",
+  "public._salvar_modelo_bom_core(uuid,jsonb,jsonb,jsonb,integer)": "7c3c0fbc506952e1f338806a6eef1c8f",
+  "public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)": "a2770de6fd9b977e923df8ee86d8c52d",
   "public._aplicar_sim_no_modelo_core(uuid,uuid,jsonb,jsonb)": "3b665f6b4fe47366cf785a119106541d",
   "public.salvar_grade_revenda(uuid,jsonb,integer)": "14c47d17a808c6799e966a2f8690430f",
   "public.exportar_salvar_grades(jsonb)": "0758c950ef7cbb11d56eb94342b5d21d",
@@ -258,7 +258,7 @@ export const MD5_730_DEPOIS: Record<string, string> = {
   "public.salvar_modelo_bom(uuid,jsonb,jsonb,jsonb,integer)": "52dea1d74aefeb293904fb22782ed541",
   "public.salvar_grade_revenda_inicial(uuid,jsonb,integer)": "b0e134aa6f0081abd0a0053267669d97",
   // rodada de correcao 2 (ruling T3-r1b): a troca de origem do Sheet (antes c62fcd83, o texto da 995000)
-  "public.salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)": "af92e30849f20c2875f8f0f220b149d0",
+  "public.salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)": "16e639b95b1c66c3d6120a4b951c0256",
 };
 
 /** Desfaz NESTA txn a 999730 (o `_down` devolve os 9 textos de ANTES; as 4 novas ficam inertes). LIFO: a 730 fica por cima da 720 e de E1/Explosao/S3d/995500. No-op sem ela no ar. */

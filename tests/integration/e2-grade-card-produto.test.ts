@@ -19,9 +19,9 @@ const g = (total: number) => ({ P: total / 2, M: total / 2 });
 const linha = (vn: number, total: number) => ({ variante_numero: vn, grades: total > 0 ? g(total) : {} });
 
 const MD5: Record<string, { antes: string; depois: string }> = {
-  "public._salvar_grade_revenda_core(uuid,jsonb,integer)": { antes: "5b28bacde0a2b66db319627430892206", depois: "545af48440eeb9790e828749bdc0ff21" },
-  "public._salvar_modelo_bom_core(uuid,jsonb,jsonb,jsonb,integer)": { antes: "75c452b668becb51a3e873c831ac8478", depois: "dbbcca49ae809fdc6f7816a20719c9c5" },
-  "public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)": { antes: "bfdc37242949bbdfe027edadad6bede9", depois: "561354c514c10dfb190bb0c5dd7630a7" },
+  "public._salvar_grade_revenda_core(uuid,jsonb,integer)": { antes: "5b28bacde0a2b66db319627430892206", depois: "fd9fc52896cc4fec8072371a8edd7193" },
+  "public._salvar_modelo_bom_core(uuid,jsonb,jsonb,jsonb,integer)": { antes: "75c452b668becb51a3e873c831ac8478", depois: "7c3c0fbc506952e1f338806a6eef1c8f" },
+  "public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)": { antes: "bfdc37242949bbdfe027edadad6bede9", depois: "a2770de6fd9b977e923df8ee86d8c52d" },
   "public._aplicar_sim_no_modelo_core(uuid,uuid,jsonb,jsonb)": { antes: "8cf90aad9010a88fc10cdd60d10c221c", depois: "3b665f6b4fe47366cf785a119106541d" },
   "public.salvar_grade_revenda(uuid,jsonb,integer)": { antes: "2172a08c7047499bee90e50db9a7bb9b", depois: "14c47d17a808c6799e966a2f8690430f" },
   "public.exportar_salvar_grades(jsonb)": { antes: "164a69f858507805bdb2123c9cbaaaee", depois: "0758c950ef7cbb11d56eb94342b5d21d" },
@@ -29,15 +29,16 @@ const MD5: Record<string, { antes: string; depois: string }> = {
   "public.salvar_modelo_bom(uuid,jsonb,jsonb,jsonb,integer)": { antes: "ecd24d9a56e543d4a9588cf68c3c248a", depois: "52dea1d74aefeb293904fb22782ed541" },
   "public.salvar_grade_revenda_inicial(uuid,jsonb,integer)": { antes: "6aa7dcfb2bf754e404f4b0233c55bbb7", depois: "b0e134aa6f0081abd0a0053267669d97" },
   // rodada de correcao 2 (ruling T3-r1b): a troca de origem do card com produto ligado (o Sheet manda `origem` em todo Salvar)
-  "public.salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)": { antes: "c62fcd83a40dbb270cb23e7d50ce875e", depois: "af92e30849f20c2875f8f0f220b149d0" },
+  "public.salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)": { antes: "c62fcd83a40dbb270cb23e7d50ce875e", depois: "16e639b95b1c66c3d6120a4b951c0256" },
 };
 const NOVAS: Record<string, string> = {
   "public._grade_comprado_foto_card(uuid)": "f7af90656d38a82c34c4bbd13edebf6f",
   "public._grade_comprado_estado_card(uuid)": "04929fd020a551c9c232596734d2f885",
   "public._grade_comprado_travar_card(uuid)": "e091c270bb729a698c24cde9974e579f",
   "public._grade_comprado_card_para_produto(uuid,jsonb,text,boolean)": "7fa5019d199f99eebf0016539469293e",
-  // rodada de correcao 3 (ruling T3-r1c): o gatilho BEFORE UPDATE OF origem em modelos
+  // rodada de correcao 3 (ruling T3-r1c): o gatilho BEFORE UPDATE OF origem em modelos; (ruling T3-s1): a conferencia de variante_numero
   "public._grade_comprado_origem_trava()": "7748bb5daf59ccb436343ea647b7004a",
+  "public._grade_comprado_exige_linhas(jsonb)": "7e6b8030af6b99ffd0115986fa75cf71",
 };
 const GATILHO = "trg_aac_e2_origem_oc";
 /** o gatilho da troca de origem existe em modelos? */
@@ -479,6 +480,78 @@ describe.skipIf(!RODA)("e2-grade-card-produto (999730) - card -> produto", () =>
     });
   }
 
+  for (const fam of ["pa", "pi"] as const) {
+    it(`T3-s1 (${fam.toUpperCase()}): variante_numero fora de ^[0-9]{1,9}$ (' 0', '+0', nulo, decimal...) recusa grade_linhas_invalidas em TODA porta do card comprado, sem gravar nada; "0" e 0 continuam passando`, async () => {
+      await withTx(async (c) => {
+        // o card so tem a cor 1 (a cor 0 so existe no produto): a linha " 0" nao e vista por um filtro de inteiro puro, mas o ::integer do gravador a leria como a cor 0
+        const p = await monta(c, fam, { linhasDoCard: [1] });
+        const card = p.card as string;
+        const cur = await origemDe(c, card);
+        const grade0 = await linhasCard(c, card);
+        const prd0 = await lePrd(c, p);
+        const ruins: unknown[] = [" 0", "+0", "0 ", null, "", "1.0", "9999999999", 0.5];
+        const portas: { nome: string; vai: (linhas: unknown[]) => Promise<unknown> }[] = [
+          { nome: "Sheet BOM (salvar_modelo_bom)", vai: (l) => c.query("SELECT public.salvar_modelo_bom($1::uuid, '[]'::jsonb, '[]'::jsonb, $2::jsonb, NULL)", [card, J(l)]) },
+          { nome: "CAD (salvar_cad_completo)", vai: (l) => cadSalva(c, card, l) },
+          { nome: "Sheet do Planejamento, mesma origem", vai: (l) => salvaPlan(c, card, { header: { origem: cur }, bom: l }) },
+          { nome: "Sheet do Planejamento trocando a origem para interno", vai: (l) => salvaPlan(c, card, { header: { origem: "interno" }, bom: l }) },
+          ...(fam === "pa"
+            ? [
+                { nome: "Lista (salvar_grade_revenda)", vai: (l: unknown[]) => c.query("SELECT public.salvar_grade_revenda($1::uuid, $2::jsonb, NULL)", [card, J(l)]) },
+                { nome: "Sheet: grade da revenda + troca para interno", vai: (l: unknown[]) => salvaPlan(c, card, { header: { origem: "interno" }, grade: l }) },
+              ]
+            : []),
+        ];
+        for (const porta of portas) {
+          for (const ruim of ruins) {
+            const e = await tenta(c, () => porta.vai([linha(1, 40), { variante_numero: ruim, grades: g(60) }]));
+            expect(e?.message, `${porta.nome}: variante_numero ${J(ruim)}`).toContain("grade_linhas_invalidas");
+            expect(await origemDe(c, card), `${porta.nome} ${J(ruim)}: origem`).toBe(cur);
+            expect(await linhasCard(c, card), `${porta.nome} ${J(ruim)}: grade do card`).toEqual(grade0);
+            expect(await lePrd(c, p), `${porta.nome} ${J(ruim)}: produto`).toEqual(prd0);
+          }
+        }
+        expect(await aud(c, p.produto), "nada recusado deixou evento").toHaveLength(0);
+        // linha valida passa (inteiro puro como texto ou numero) e o produto acompanha
+        await salvaPlan(c, card, { header: { origem: cur }, bom: [{ variante_numero: "0", grades: g(80) }, linha(1, 40)] });
+        expect((await lePrd(c, p)).v.map((x) => x.qtd)).toEqual([80, 40]);
+        expect(await aud(c, p.produto)).toHaveLength(1);
+      });
+    });
+  }
+
+  it("T3-s1: card INTERNO segue como antes: linha com variante_numero ' 2' e aceita pelo gravador igual com e sem a 730 (mesmo resultado)", async () => {
+    const roda = async (antes: boolean) => {
+      let out: unknown = null;
+      await withTx(async (c) => {
+        await ida(c);
+        const card = (await um<{ id: string }>(c, "INSERT INTO public.modelos (tenant_id, nome, origem) VALUES ($1, 'E2G interno vn', 'interno') RETURNING id", [T])).id;
+        if (antes) await aplicaE2(c, "999730", "down");
+        await comoUsuario(c);
+        const r = await tenta(c, () => c.query("SELECT public.salvar_modelo_bom($1::uuid, '[]'::jsonb, '[]'::jsonb, $2::jsonb, NULL)", [card, J([{ variante_numero: " 2", grade_total: 5, grades: {} }])]));
+        out = { erro: r?.message ?? null, linhas: (await c.query("SELECT variante_numero AS vn, grade_total AS t FROM public.modelo_grades WHERE modelo_id = $1 ORDER BY variante_numero", [card])).rows };
+      });
+      return out;
+    };
+    const depois = await roda(false);
+    const antes = await roda(true);
+    expect(depois, "card interno: o mesmo resultado do texto de antes").toEqual(antes);
+    expect((depois as { erro: string | null }).erro ?? "").not.toContain("grade_linhas_invalidas");
+  });
+
+  it("T3-s1: o Exportar ja recusa variante_numero que nao e numero (' 1', '+1') com exportar_grades_invalidas, antes de qualquer gravacao", async () => {
+    await withTx(async (c) => {
+      const p = await monta(c, "pa");
+      const rev = (await um<{ rev: number }>(c, "SELECT rev FROM public.modelos WHERE id = $1", [p.card])).rev;
+      const grade0 = await linhasCard(c, p.card as string);
+      for (const ruim of [" 1", "+1", "1"]) {
+        const e = await tenta(c, () => c.query("SELECT public.exportar_salvar_grades($1::jsonb)", [J([{ modelo_id: p.card, rev, grades: [{ variante_numero: ruim, grades: { P: 40, M: 40 } }] }])]));
+        expect(e?.message, `variante_numero ${J(ruim)}`).toContain("exportar_grades_invalidas");
+      }
+      expect(await linhasCard(c, p.card as string)).toEqual(grade0);
+    });
+  });
+
   it("Exportar: item de card comprado com a grade na proporcao salva e o produto acompanha; item com OC volta como erro do item (grade_pela_oc), sem derrubar o lote", async () => {
     await withTx(async (c) => {
       const p = await monta(c, "pa");
@@ -585,7 +658,7 @@ describe.skipIf(!RODA)("e2-grade-card-produto (999730) - card -> produto", () =>
       }
       // as 3 linhas do nucleo do CAD que a troca reescreve (DELETE, LOOP, poda) voltam como acrescentadas, re-indentadas ou com o filtro novo
       const marca = /e2|_grade_comprado_|DELETE FROM public\.cad_grades WHERE cad_id = v_cad_id;|_poda_variantes_cad|FOR v_mg IN SELECT mg\.variante_numero/i;
-      const esperado: Record<string, { rem: number; add: number }> = { grade: { rem: 0, add: 9 }, bom: { rem: 0, add: 9 }, cad: { rem: 3, add: 27 }, wbom: { rem: 0, add: 2 }, wini: { rem: 0, add: 2 } };
+      const esperado: Record<string, { rem: number; add: number }> = { grade: { rem: 0, add: 13 }, bom: { rem: 0, add: 13 }, cad: { rem: 3, add: 31 }, wbom: { rem: 0, add: 2 }, wini: { rem: 0, add: 2 } };
       for (const [k, sig] of Object.entries(sigs)) {
         const d = difLinhas(antes[k], await def(sig));
         expect(d.removidas.length, `${k}: linhas tiradas`).toBe(esperado[k].rem);
@@ -640,7 +713,7 @@ describe.skipIf(!RODA)("e2-grade-card-produto (999730) - card -> produto", () =>
     expect(depois, "card interno: o mesmo resultado do texto de antes").toEqual(antes);
   });
 
-  it("md5 das 9 funcoes redefinidas e das 5 novas, ACL fechada nas internas, gatilho (existe na ida, some no _down); ida e volta (_down, _down_drop com e sem GUC, ida de novo)", async () => {
+  it("md5 das 9 funcoes redefinidas e das 6 novas, ACL fechada nas internas, gatilho (existe na ida, some no _down); ida e volta (_down, _down_drop com e sem GUC, ida de novo)", async () => {
     await withTx(async (c) => {
       await aplicaE2(c, "999720", "ida");
       await desfazSucessorasE2(c, "999720"); // a copia local pode ja ter a 730 no ar: o ciclo parte do ANTES

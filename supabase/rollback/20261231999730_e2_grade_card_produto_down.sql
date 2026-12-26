@@ -1,6 +1,6 @@
 -- Inverso (FREIO) de supabase/migrations/20261231999730_e2_grade_card_produto.sql - GERADO por gerar-e2.mjs (alvo 730; os textos de ANTES, lidos da copia - nunca editar a mao).
 --   1. guarda: md5 das 9 funcoes redefinidas em (depois, antes). LIFO: rode ANTES dos inversos de tarefas posteriores da frente que redefinam estes nucleos e DEPOIS das que os chamam.
---   2. apaga o(s) gatilho(s) (trg_aac_e2_origem_oc) ANTES de devolver os textos (LIFO) e depois devolve os 9 textos de ANTES (CREATE OR REPLACE; ACL mantida). As 5 funcoes novas FICAM inertes (ninguem as chama): apagar de vez = supabase/rollback/20261231999730_e2_grade_card_produto_down_drop.sql.
+--   2. apaga o(s) gatilho(s) (trg_aac_e2_origem_oc) ANTES de devolver os textos (LIFO) e depois devolve os 9 textos de ANTES (CREATE OR REPLACE; ACL mantida). As 6 funcoes novas FICAM inertes (ninguem as chama): apagar de vez = supabase/rollback/20261231999730_e2_grade_card_produto_down_drop.sql.
 -- Trava SHARE ROW EXCLUSIVE de public.modelos por milissegundos (DROP TRIGGER), lock_timeout 1500ms. Aplicar fora de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>.
 SET client_encoding = 'UTF8';
 BEGIN;
@@ -13,15 +13,15 @@ DECLARE
   v text;
 BEGIN
   FOR f IN SELECT * FROM (VALUES
-      ('public._salvar_grade_revenda_core(uuid,jsonb,integer)', '5b28bacde0a2b66db319627430892206', '545af48440eeb9790e828749bdc0ff21'),
-      ('public._salvar_modelo_bom_core(uuid,jsonb,jsonb,jsonb,integer)', '75c452b668becb51a3e873c831ac8478', 'dbbcca49ae809fdc6f7816a20719c9c5'),
-      ('public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)', 'bfdc37242949bbdfe027edadad6bede9', '561354c514c10dfb190bb0c5dd7630a7'),
+      ('public._salvar_grade_revenda_core(uuid,jsonb,integer)', '5b28bacde0a2b66db319627430892206', 'fd9fc52896cc4fec8072371a8edd7193'),
+      ('public._salvar_modelo_bom_core(uuid,jsonb,jsonb,jsonb,integer)', '75c452b668becb51a3e873c831ac8478', '7c3c0fbc506952e1f338806a6eef1c8f'),
+      ('public._salvar_cad_completo_core(uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text,date)', 'bfdc37242949bbdfe027edadad6bede9', 'a2770de6fd9b977e923df8ee86d8c52d'),
       ('public._aplicar_sim_no_modelo_core(uuid,uuid,jsonb,jsonb)', '8cf90aad9010a88fc10cdd60d10c221c', '3b665f6b4fe47366cf785a119106541d'),
       ('public.salvar_grade_revenda(uuid,jsonb,integer)', '2172a08c7047499bee90e50db9a7bb9b', '14c47d17a808c6799e966a2f8690430f'),
       ('public.exportar_salvar_grades(jsonb)', '164a69f858507805bdb2123c9cbaaaee', '0758c950ef7cbb11d56eb94342b5d21d'),
       ('public.salvar_modelo_bom(uuid,jsonb,jsonb,jsonb,integer)', 'ecd24d9a56e543d4a9588cf68c3c248a', '52dea1d74aefeb293904fb22782ed541'),
       ('public.salvar_grade_revenda_inicial(uuid,jsonb,integer)', '6aa7dcfb2bf754e404f4b0233c55bbb7', 'b0e134aa6f0081abd0a0053267669d97'),
-      ('public.salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)', 'c62fcd83a40dbb270cb23e7d50ce875e', 'af92e30849f20c2875f8f0f220b149d0')) AS t(sig, antes, depois) LOOP
+      ('public.salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)', 'c62fcd83a40dbb270cb23e7d50ce875e', '16e639b95b1c66c3d6120a4b951c0256')) AS t(sig, antes, depois) LOOP
     v := md5(pg_get_functiondef(to_regprocedure(f.sig)));
     IF v IS NULL OR v NOT IN (f.depois, f.antes) THEN
       RAISE EXCEPTION 'e2g9973_down: % mudou depois da ida (md5 %) - desfaca antes o que veio por cima', f.sig, coalesce(v, 'ausente') USING ERRCODE = 'P0001';

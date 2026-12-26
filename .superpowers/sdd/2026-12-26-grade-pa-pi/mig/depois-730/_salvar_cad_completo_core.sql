@@ -51,6 +51,10 @@ BEGIN
   PERFORM public._grade_comprado_travar_card(_modelo_id);
   v_e2_antes := public._grade_comprado_foto_card(_modelo_id);
   v_e2_estado := public._grade_comprado_estado_card(_modelo_id);
+  -- [e2 grade] card comprado: variante_numero fora de ^[0-9]{1,9}$ (o ::integer do gravador aceitaria ' 2' e '+2') recusa antes de gravar; card interno nao passa por aqui
+  IF v_e2_antes IS NOT NULL THEN
+    PERFORM public._grade_comprado_exige_linhas(_grades);
+  END IF;
 
   -- [fechamento Task 3] custo fechado BARRA o CAD de mexer no consumo (decisao do dono) - SEM bypass de sistema aqui.
   PERFORM public._custo_fechado_barra(_modelo_id, false);
