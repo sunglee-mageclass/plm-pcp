@@ -1,7 +1,7 @@
 # Grade do Produto Acabado/Importado ↔ card do Planejamento em mão dupla (Deploy E, parte d — "E2")
 
 **Data:** 26/dez/2026 · **Worktree:** `deploy-e` (branch `deploy-e/integra`, base `46b40d8a`) · **Migrations:** depois da `999700`
-**Desenho do dono:** fechado em 11/dez (memória `project_grade_pa_pi_mao_dupla`, perguntas P1–P3 + hierarquia) e reconfirmado em 26/dez ("pode seguir").
+**Desenho APROVADO pelo dono em 26/dez ("ok").** Base: fechado em 11/dez (memória `project_grade_pa_pi_mao_dupla`, perguntas P1–P3 + hierarquia) e reconfirmado em 26/dez ("pode seguir").
 **Regras a ler antes de construir:** `docs/regras/produto-acabado-importado.md`, `oc-varios-produtos.md`, `grade-e1-plano-x-card.md`,
 `lacrado.md`, `custo-preco-markup.md` (custo fechado), `seguranca.md`, `deploys-e-volta.md`, `auditoria.md`.
 
@@ -313,11 +313,11 @@ Na ida:
   decisão, volta ao dono antes de construir.
 - O `_salvar_cad_completo_core` em card comprado é um escritor como o card (6.2 + 6.4).
 
-## 8. Respostas do dono (26/dez) e o que ainda pede confirmação
+## 8. Respostas do dono (26/dez)
 
 - **E-d1 — grade depois da Explosão:** A, a Explosão acompanha (§6.11).
 - **E-d2 — cores na OC:** A, a OC manda nas cores também (§6.5 passo 2).
 - **E-d3 — custo fechado × OC:** "isso é mais sensível, a grade pode ficar trancada, e a OC não deve influenciar, não necessariamente trancar
   a grade da OC" (§6.5 passo 5).
-- **Proposta do Claude, a confirmar com o dono:** quando alguém reabre o custo de um card cuja OC ficou diferente, a OC passa a valer na hora
+- **Reabrir o custo (proposta do Claude, CONFIRMADA pelo dono 26/dez: "ok"):** quando alguém reabre o custo de um card cuja OC ficou diferente, a OC passa a valer na hora
   (produto e card recebem a grade da OC, com registro na Auditoria) — porque, sem o custo fechado, volta a regra "com OC, quem manda é a OC".
