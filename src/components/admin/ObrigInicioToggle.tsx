@@ -10,18 +10,22 @@ import { TEXTO_BOTAO_INICIO, TEXTO_COLUNA_INCLUIDA, TEXTO_INICIO_LIGADO, type Es
 // vai em `sr-only` (o mesmo corte `md` dos botões irmãos "REF" e "Explosão": entre 640 e 767px o texto não vaza da caixa de 44px). O ESTADO nunca depende só da cor do preenchimento: a coluna de partida mostra
 // "Ligado — a partir daqui" e as colunas seguintes mostram "incluída", em qualquer largura.
 //
-// Sem `data-colab-path` no botão: ele se repete por linha (2 listas), e o anel de presença/conflito de `obrig_colunas` pertence ao card "Campos obrigatórios". Sem o atributo, o foco no botão cai no bloco da
-// lista que o contém (`cfg:status_kanban` / `cfg:revenda_kanban_colunas`), como os irmãos mapeados em `BLOCO_DO_FOCO`; e `elementoDoPath("cfg:obrig_colunas")` continua achando só o card.
+// Anel de presença: o botão NÃO usa `cfg:obrig_colunas` (o caminho do card "Campos obrigatórios"; repetido por linha ele faria `elementoDoPath` achar o 1º botão da lista, não o card). Cada lista passa o
+// SEU caminho (`colabPath`: `cfg:obrig_inicio_proprio` / `cfg:obrig_inicio_comprado`), mapeado em `BLOCO_DO_FOCO` (configuracoes.tsx) para o bloco da lista, como os irmãos REF e Explosão: o foco da colega no
+// botão acende o bloco `cfg:status_kanban` / `cfg:revenda_kanban_colunas`. Sem `data-colab-path` o botão nem anunciaria o foco (`pathDoElemento` só deixa botão participar com marcação explícita).
 export function ObrigInicioToggle({
   label,
   estado,
   disabled = false,
+  colabPath,
   onToggle,
 }: {
   /** O rótulo da coluna (para o leitor de tela). */
   label: string;
   estado: EstadoInicioColuna;
   disabled?: boolean;
+  /** O caminho de presença do botão (um por lista; ver o comentário acima). Nunca `cfg:obrig_colunas`. */
+  colabPath?: string;
   /** `true` = ligar o ponto de partida nesta coluna; `false` = desligar (omite a chave `inicio` do fluxo). */
   onToggle: (ligar: boolean) => void;
 }) {
@@ -40,6 +44,7 @@ export function ObrigInicioToggle({
         aria-label={`${TEXTO_BOTAO_INICIO} em "${label}"`}
         title={TEXTO_BOTAO_INICIO}
         disabled={disabled}
+        data-colab-path={colabPath}
         onClick={() => onToggle(!ligado)}
       >
         <ClipboardCheck className="h-4 w-4 md:mr-1" />

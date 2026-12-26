@@ -11,7 +11,8 @@ import { serializarColuna } from "@/lib/config-loja-colab";
 import { TEXTO_VALOR_OCULTO, valLegivel } from "@/lib/audit-legivel";
 import { mensagemErro } from "@/lib/erro-mensagem";
 import { ObrigInicioToggle } from "@/components/admin/ObrigInicioToggle";
-import { elementoDoPath } from "@/lib/colab/colab-field-path";
+import { elementoDoPath, pathDoElemento } from "@/lib/colab/colab-field-path";
+import { readFileSync } from "node:fs";
 import {
   TEXTO_BOTAO_INICIO, TEXTO_COLUNA_INCLUIDA, TEXTO_INICIO_LIGADO, TEXTO_INICIO_REPROVADO, avisosInicio, definirColunaObrig, definirInicioObrig, estadoInicioDaColuna, linhasObrig, normalizarObrigColunas, textoSeguirKanban, resumirObrigColunas, resumirObrigColunasDiferenca,
   type ColunaBoard, type ObrigColunasMapa,
@@ -166,11 +167,12 @@ describe("ObrigInicioToggle — o botão da coluna", () => {
     expect(t.onToggle).toHaveBeenCalledWith(true);
     t.fim();
   });
-  it("I-2 anel de presença: o botão NÃO leva `data-colab-path` (repetido por linha, o anel de `cfg:obrig_colunas` cairia no 1º botão da lista); o caminho continua achando só o card", () => {
-    const a = monta("ligado");
-    const b = monta("incluida");
-    expect(a.el.querySelector("[data-colab-path]")).toBeNull();
-    expect(b.el.querySelector("[data-colab-path]")).toBeNull();
+  it("I-2 anel de presença: o botão leva o caminho da SUA lista (nunca `cfg:obrig_colunas`, que é do card), e o foco nele acende o bloco da lista, não o 1º botão nem o card", () => {
+    const a = monta("ligado", { colabPath: "cfg:obrig_inicio_proprio" });
+    const b = monta("incluida", { colabPath: "cfg:obrig_inicio_proprio" });
+    const botaoA = a.el.querySelector("button")!;
+    expect(botaoA.getAttribute("data-colab-path")).toBe("cfg:obrig_inicio_proprio");
+    expect(pathDoElemento(botaoA, a.el)).toBe("cfg:obrig_inicio_proprio"); // é o que a colega anuncia ao focar
     // a página: os botões das 2 listas vêm ANTES do card "Campos obrigatórios" no DOM
     const pagina = document.createElement("div");
     const lista = document.createElement("div");
@@ -179,7 +181,16 @@ describe("ObrigInicioToggle — o botão da coluna", () => {
     const card = document.createElement("div");
     card.setAttribute("data-colab-path", "cfg:obrig_colunas");
     pagina.append(lista, card);
-    expect(elementoDoPath("cfg:obrig_colunas", pagina)).toBe(card);
+    expect(elementoDoPath("cfg:obrig_colunas", pagina), "o anel do card continua no card").toBe(card);
+    // o mapeamento do foco (fonte da página): cada caminho do botão → o bloco da sua lista
+    const src = readFileSync(process.cwd() + "/src/routes/_authenticated/admin/configuracoes.tsx", "utf8");
+    const i = src.indexOf("const BLOCO_DO_FOCO: Record<string, string> = {");
+    const mapa = src.slice(i, src.indexOf("\n};", i));
+    expect(mapa).toContain('"cfg:obrig_inicio_proprio": "cfg:status_kanban"');
+    expect(mapa).toContain('"cfg:obrig_inicio_comprado": "cfg:revenda_kanban_colunas"');
+    expect(src).toContain('colabPath="cfg:obrig_inicio_proprio"');
+    expect(src).toContain('colabPath="cfg:obrig_inicio_comprado"');
+    expect(src).not.toMatch(/<ObrigInicioToggle[^>]*cfg:obrig_colunas/);
     a.fim();
     b.fim();
   });

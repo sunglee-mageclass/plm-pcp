@@ -413,6 +413,9 @@ const BLOCO_DO_FOCO: Record<string, string> = {
   "cfg:explosao_envio_status": "cfg:status_kanban",
   "cfg:ref_exibir_status": "cfg:status_kanban",
   "cfg:revenda_kanban_requisitos": "cfg:revenda_kanban_colunas",
+  // Campos obrigatórios (Deploy E, Task 13): o botão "Exigir campos obrigatórios a partir daqui" se repete por linha em cada lista; o foco nele acende o bloco da lista (não o card "Campos obrigatórios").
+  "cfg:obrig_inicio_proprio": "cfg:status_kanban",
+  "cfg:obrig_inicio_comprado": "cfg:revenda_kanban_colunas",
   // F6 Fluxo 2 — o editor de requisitos do Explosão é um diálogo portal (como kanban_requisitos); o anel
   // aparece no bloco que o contém, não no controle interno.
   "cfg:explosao_requisitos": "cfg:explosao_requisitos",
@@ -1462,6 +1465,7 @@ function ConfiguracoesLojaPage() {
                 label={label}
                 estado={estadoInicioDaColuna(cfg.obrig_colunas.inicio?.proprio, key, boardKeysTela)}
                 disabled={!hydrated}
+                colabPath="cfg:obrig_inicio_proprio"
                 onToggle={(ligar) => ligarInicioObrig("proprio", ligar ? key : null)}
               />
             </>
@@ -2496,6 +2500,7 @@ function FluxoRevendaCard({
                     label={label}
                     estado={estadoInicioDaColuna(inicioObrig, key, fluxoKeys)}
                     disabled={inicioObrigDesabilitado}
+                    colabPath="cfg:obrig_inicio_comprado"
                     onToggle={(ligar) => onInicioObrigChange(ligar ? key : null)}
                   />
                 </>
