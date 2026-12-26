@@ -321,3 +321,9 @@ Na ida:
   a grade da OC" (§6.5 passo 5).
 - **Reabrir o custo (proposta do Claude, CONFIRMADA pelo dono 26/dez: "ok"):** quando alguém reabre o custo de um card cuja OC ficou diferente, a OC passa a valer na hora
   (produto e card recebem a grade da OC, com registro na Auditoria) — porque, sem o custo fechado, volta a regra "com OC, quem manda é a OC".
+- **E-d4 — "real" provisória da Explosão (comprado não recebido):** A — acompanha a grade até o recebimento ou o CQ confirmado; depois, nunca
+  é tocada (85 cards na cópia local, todos com real = planejada).
+- **E-d5 — Explosão já "Enviada para PCP", produto não recebido:** A — fica como está; produto e card mudam; a tela da Explosão mostra que a
+  planejada está diferente do card e quem cuida dela salva lá, com a confirmação de sempre (Deploy B). Nada do estoque muda sem confirmação.
+- **Desvio consciente da tabela 6.6 (Ruling do coordenador, achado do plano):** `_aplicar_sim_no_modelo_core` RECUSA card comprado em vez de
+  espelhar (a simulação é de tecido; 0 comprados com tecido na cópia local).
