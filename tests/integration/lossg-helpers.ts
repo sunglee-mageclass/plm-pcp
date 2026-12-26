@@ -387,7 +387,7 @@ export const LOSSG_SUCESSORAS: LossgSucessora[] = [
       // etapa (ii): vincular (PA e PI) e reabrir o custo
       "public._vincular_oc_p_acabado_core(uuid,uuid)": { antes: "68df0a0954571d756a62f3e3c570893b", depois: "da612d20909589fc28b17a9a3db10e58" },
       "public._vincular_oc_importado_core(uuid,uuid)": { antes: "191ea33250d7de6b3b9fc7610c356af6", depois: "64210d182ed3bd7dd911a8cd37ac7337" },
-      "public._reabrir_custo_core(uuid)": { antes: "49246c02994ba431499e1a59e2a7ef5d", depois: "a1d401032d9eeea7f876c0e3eec6f818" },
+      "public._reabrir_custo_core(uuid)": { antes: "49246c02994ba431499e1a59e2a7ef5d", depois: "2196c9f51c9a952ac090efb2afdac39b" },
     },
     dropGuc: "app.confirmo_apagar_e2_grade",
     foraDoGancho: true,

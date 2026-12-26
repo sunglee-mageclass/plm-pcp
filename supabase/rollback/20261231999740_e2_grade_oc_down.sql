@@ -17,7 +17,7 @@ BEGIN
       ('public._salvar_oc_importado_itens_core(uuid,jsonb,jsonb,jsonb,integer)', 'bb1b85d5e55e15bf62468f83ef6396c8', 'e56ba87ebdb9b66a93fe0c8908df1a38'),
       ('public._vincular_oc_p_acabado_core(uuid,uuid)', '68df0a0954571d756a62f3e3c570893b', 'da612d20909589fc28b17a9a3db10e58'),
       ('public._vincular_oc_importado_core(uuid,uuid)', '191ea33250d7de6b3b9fc7610c356af6', '64210d182ed3bd7dd911a8cd37ac7337'),
-      ('public._reabrir_custo_core(uuid)', '49246c02994ba431499e1a59e2a7ef5d', 'a1d401032d9eeea7f876c0e3eec6f818')) AS t(sig, antes, depois) LOOP
+      ('public._reabrir_custo_core(uuid)', '49246c02994ba431499e1a59e2a7ef5d', '2196c9f51c9a952ac090efb2afdac39b')) AS t(sig, antes, depois) LOOP
     v := md5(pg_get_functiondef(to_regprocedure(f.sig)));
     IF v IS NULL OR v NOT IN (f.depois, f.antes) THEN
       RAISE EXCEPTION 'e2g9974_down: % mudou depois da ida (md5 %) - desfaca antes o que veio por cima', f.sig, coalesce(v, 'ausente') USING ERRCODE = 'P0001';

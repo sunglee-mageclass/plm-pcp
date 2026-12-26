@@ -21,7 +21,7 @@ const MD5: Record<string, { antes: string; depois: string }> = {
   // etapa (ii)
   "public._vincular_oc_p_acabado_core(uuid,uuid)": { antes: "68df0a0954571d756a62f3e3c570893b", depois: "da612d20909589fc28b17a9a3db10e58" },
   "public._vincular_oc_importado_core(uuid,uuid)": { antes: "191ea33250d7de6b3b9fc7610c356af6", depois: "64210d182ed3bd7dd911a8cd37ac7337" },
-  "public._reabrir_custo_core(uuid)": { antes: "49246c02994ba431499e1a59e2a7ef5d", depois: "a1d401032d9eeea7f876c0e3eec6f818" },
+  "public._reabrir_custo_core(uuid)": { antes: "49246c02994ba431499e1a59e2a7ef5d", depois: "2196c9f51c9a952ac090efb2afdac39b" },
 };
 const NOVAS: Record<string, string> = {
   "public._grade_comprado_item_foto(jsonb,jsonb,jsonb,integer)": "cf597db25b1ef389e88c6a3696430953",
@@ -134,6 +134,19 @@ async function montaAvulso(c: Client, fam: Fam, itemCores: Cor[], qtds = [60, 40
   return { p, oc, item, numero, grupo };
 }
 const estadoTudo = async (c: Client, p: CardProduto) => ({ p: await lePrd(c, p), card: await linhasCard(c, p.card!) });
+
+// ───────────── etapa (iii): T4-c5, receber, Explosao, permissao, diferencial ─────────────
+type RetReabrir = { custo: { em: string | null }; grade_oc?: Record<string, unknown> };
+const reabreFull = async (c: Client, card: string): Promise<RetReabrir> => (await um<{ r: RetReabrir }>(c, "SELECT public.reabrir_custo($1::uuid) AS r", [card])).r;
+const imediato = (c: Client) => c.query("SET CONSTRAINTS ALL IMMEDIATE"); // os gatilhos de variantes (Integracao, Lacrado) sao ADIADOS: so rodam no COMMIT; sem isto o teste passaria com erro pendente
+const recebe = (c: Client, fam: Fam, oc: string, item: string, itens: unknown[]): Promise<unknown> =>
+  fam === "pa"
+    ? c.query("SELECT public.receber_item_oc_p_acabado($1::uuid, $2::uuid, '{}'::jsonb, $3::jsonb, NULL)", [oc, item, J(itens)])
+    : c.query("SELECT public.receber_item_oc_importado($1::uuid, $2::uuid, '{}'::jsonb, $3::jsonb, '[]'::jsonb, NULL)", [oc, item, J(itens)]);
+const cadGrades = async (c: Client, card: string) =>
+  (await c.query("SELECT k.variante_numero AS vn, k.grades_planejadas AS gp, k.grades_reais AS gr, k.grade_total_planejada AS tp, k.grade_total_real AS tr FROM public.cad_grades k JOIN public.cad d ON d.id = k.cad_id WHERE d.modelo_id = $1 ORDER BY k.variante_numero", [card])).rows as { vn: number; gp: Record<string, number>; gr: Record<string, number>; tp: number; tr: number }[];
+const avisoMotivo = (numero: string) => `Grade da OC ${numero} nao aplicada ao reabrir o custo`;
+const mascarado = async (c: Client, fam: Fam, dados: unknown) => (await um<{ r: Record<string, unknown> }>(c, "SELECT public._auditoria_dados_mascarados($1, $2::jsonb, 0) AS r", [tab(fam), J(dados)])).r;
 
 describe.skipIf(!RODA)("e2-grade-oc (999740) - OC -> produto -> card (etapa i: Salvar dos itens)", () => {
   for (const fam of ["pa", "pi"] as const) {
@@ -532,6 +545,181 @@ describe.skipIf(!RODA)("e2-grade-oc (999740) - OC -> produto -> card (etapa i: S
           expect(await linhasCard(c, m.p.card!)).toEqual([{ vn: 0, grades: g(80) }, { vn: 1, grades: g(40) }]);
           expect(await real()).toEqual(r0);
           expect(await audMotivo(c, m.p.produto, `Grade espelhada da OC ${m.numero} (custo reaberto)`)).toHaveLength(1);
+        });
+      });
+
+      // ───────────── etapa (iii) ─────────────
+      it("(iii) T4-c5 fora da proporcao (legado): reabrir_custo NAO falha; o custo abre, produto e card intactos, grade_oc.motivo e 1 aviso na Auditoria com o autor, visivel a quem nao ve custo", async () => {
+        await withTx(async (c) => {
+          const m = await monta(c, fam);
+          await jwt(c, null);
+          await c.query(`UPDATE public.${tabItem(fam)} SET grade_detalhe = $2::jsonb, qtd_total = 120 WHERE id = $1`, [m.item, J({ "0": { P: { pedida: 50, recebida: 0, defeito: 0 }, M: { pedida: 30, recebida: 0, defeito: 0 } }, "1": cel(40) })]);
+          await marca(c, m.p.card!, { custoFechado: true });
+          const a = await estadoTudo(c, m.p);
+          const r = await reabreFull(c, m.p.card!);
+          await imediato(c);
+          expect(r.custo.em).toBeNull();
+          expect(await custoEm(c, m.p.card!)).toBeNull();
+          expect(r.grade_oc).toEqual({ aplicou: false, motivo: "grade_fora_proporcao" });
+          expect(await estadoTudo(c, m.p)).toEqual(a);
+          expect(await audMotivo(c, m.p.produto, `Grade espelhada da OC ${m.numero} (custo reaberto)`)).toHaveLength(0);
+          const ev = await audMotivo(c, m.p.produto, avisoMotivo(m.numero));
+          expect(ev).toHaveLength(1);
+          expect(ev[0].user_id).toBe(USER_TESTE);
+          expect(JSON.stringify(await mascarado(c, fam, ev[0].dados))).toContain("grade_fora_proporcao");
+        });
+      });
+
+      it("(iii) T4-c5 cor travada pela Integracao: reabrir_custo NAO falha (motivo integracao_travado); produto e card intactos; o gatilho adiado nao reclama; 1 aviso", async () => {
+        await withTx(async (c) => {
+          const [ca, cb, cc] = [await criaCor(c, "A"), await criaCor(c, "B"), await criaCor(c, "C")];
+          const m = await monta(c, fam, [60, 40], [ca, cb]);
+          await jwt(c, null);
+          await c.query(
+            `INSERT INTO public.integracao_produtos (tenant_id, modelo_id, estado, campos, variantes_chaves)
+             VALUES ($1, $2, 'integravel', ARRAY['nome'], ARRAY(SELECT DISTINCT public._sku_variante_key(v.cor_id, v.cor_apelido_id) FROM public.${tabVar(fam)} v WHERE v.${colVar(fam)} = $3 ORDER BY 1))`,
+            [T, m.p.card, m.p.produto],
+          );
+          await c.query(`UPDATE public.${tabItem(fam)} SET variantes = $2::jsonb WHERE id = $1`, [m.item, J([{ ordem: 0, cor_id: ca, cor_apelido_id: null, peso: 0, qtd: 60 }, { ordem: 1, cor_id: cc, cor_apelido_id: null, peso: 0, qtd: 40 }])]);
+          await marca(c, m.p.card!, { custoFechado: true });
+          const a = await estadoTudo(c, m.p);
+          const r = await reabreFull(c, m.p.card!);
+          await imediato(c);
+          expect(await custoEm(c, m.p.card!)).toBeNull();
+          expect(r.grade_oc).toEqual({ aplicou: false, motivo: "integracao_travado" });
+          expect(await estadoTudo(c, m.p)).toEqual(a);
+          expect(await audMotivo(c, m.p.produto, avisoMotivo(m.numero))).toHaveLength(1);
+        });
+      });
+
+      it("(iii) T4-c5 card LACRADO: reabrir_custo pula o espelho (grade_oc.pulou = lacrado), sem erro e sem evento; o custo abre; produto e card intactos", async () => {
+        await withTx(async (c) => {
+          const m = await monta(c, fam);
+          await marca(c, m.p.card!, { custoFechado: true });
+          await salva(c, fam, m.oc, [itemJson(fam, m.item, m.p.produto, [{ ordem: 0, qtd: 80 }, { ordem: 1, qtd: 40 }], m.grupo)]); // com o custo fechado a OC salva e a grade nao chega
+          await marca(c, m.p.card!, { lacrado: true });
+          const a = await estadoTudo(c, m.p);
+          const r = await reabreFull(c, m.p.card!);
+          await imediato(c);
+          expect(await custoEm(c, m.p.card!)).toBeNull();
+          expect(r.grade_oc).toEqual({ aplicou: false, pulou: "lacrado" });
+          expect(await estadoTudo(c, m.p)).toEqual(a);
+          expect(await audMotivo(c, m.p.produto, `Grade espelhada da OC ${m.numero} (custo reaberto)`)).toHaveLength(0);
+          expect(await audMotivo(c, m.p.produto, avisoMotivo(m.numero))).toHaveLength(0);
+        });
+      });
+
+      it("(iii) T4-c5 erro que NAO e recusa de negocio SOBE: item de outra loja (42501 grade_comprado_sem_posse) derruba o reabrir e o custo segue fechado", async () => {
+        await withTx(async (c) => {
+          const m = await monta(c, fam);
+          const o = await outraLoja(c);
+          await jwt(c, null);
+          await c.query("SET LOCAL session_replication_role = 'replica'");
+          await c.query(`UPDATE public.${tabItem(fam)} SET tenant_id = $2 WHERE id = $1`, [m.item, o.tenant]);
+          await c.query("SET LOCAL session_replication_role = 'origin'");
+          await marca(c, m.p.card!, { custoFechado: true });
+          const e = await tenta(c, () => reabre(c, m.p.card!));
+          expect(e?.code).toBe("42501");
+          expect(e?.message).toMatch(/grade_comprado_sem_posse/);
+          expect(await custoEm(c, m.p.card!)).not.toBeNull();
+        });
+      });
+
+      it("(iii) receber_item_oc com a pedida mudada no mesmo ato: a grade da OC chega ao produto e ao card ANTES de receber (planejada = pedida nova) e a real nasce como sempre (recebida - defeito)", async () => {
+        await withTx(async (c) => {
+          const m = await monta(c, fam);
+          const gd = { "0": { P: { pedida: 40, recebida: 39, defeito: 1 }, M: { pedida: 40, recebida: 40, defeito: 0 } }, "1": cel(40) };
+          await recebe(c, fam, m.oc, m.item, [itemJson(fam, m.item, m.p.produto, [{ ordem: 0, qtd: 80 }, { ordem: 1, qtd: 40 }], m.grupo, { grade_detalhe: gd })]);
+          expect((await um<{ s: string }>(c, `SELECT status AS s FROM public.${tabItem(fam)} WHERE id = $1`, [m.item])).s).toBe("recebido");
+          const d = await lePrd(c, m.p);
+          expect(d.v.map((x) => x.qtd)).toEqual([80, 40]);
+          expect(d.r.qtd_total).toBe(120);
+          expect(await linhasCard(c, m.p.card!)).toEqual([{ vn: 0, grades: g(80) }, { vn: 1, grades: g(40) }]);
+          const k = await cadGrades(c, m.p.card!);
+          expect(k.map((x) => [x.vn, x.gp, x.gr, x.tp, x.tr])).toEqual([[0, { P: 40, M: 40 }, { P: 38, M: 40 }, 80, 78], [1, { P: 20, M: 20 }, { P: 0, M: 0 }, 40, 0]]);
+          expect(await aud(c, m.p.produto, m.numero)).toHaveLength(1);
+        });
+      });
+
+      it("(iii) Explosao: Explosao NAO enviada e produto nao recebido acompanha a OC (planejada e real provisoria); ENVIADA ao PCP fica como esta (produto e card mudam)", async () => {
+        await withTx(async (c) => {
+          const m = await monta(c, fam);
+          await jwt(c, null);
+          const cad = await criaCq(c, m.p.card!, "pendente");
+          for (const [i, q] of [[0, 60], [1, 40]]) await c.query("INSERT INTO public.cad_grades (cad_id, variante_numero, grades_planejadas, grades_reais, grade_total_planejada, grade_total_real) VALUES ($1, $2, $3::jsonb, $3::jsonb, $4, $4)", [cad, i, J(g(q)), q]);
+          await comoUsuario(c);
+          await salva(c, fam, m.oc, [itemJson(fam, m.item, m.p.produto, [{ ordem: 0, qtd: 80 }, { ordem: 1, qtd: 40 }], m.grupo)]);
+          expect((await cadGrades(c, m.p.card!)).map((x) => [x.vn, x.gp, x.gr, x.tp, x.tr])).toEqual([[0, g(80), g(80), 80, 80], [1, g(40), g(40), 40, 40]]);
+          // Explosao ENVIADA ao PCP (E-d5): produto e card mudam, a Explosao fica como esta
+          await jwt(c, null);
+          await c.query("UPDATE public.cad SET enviado_corte = true WHERE id = $1", [cad]);
+          await comoUsuario(c);
+          await salva(c, fam, m.oc, [itemJson(fam, m.item, m.p.produto, [{ ordem: 0, qtd: 100 }, { ordem: 1, qtd: 40 }], m.grupo)]);
+          expect((await lePrd(c, m.p)).v.map((x) => x.qtd)).toEqual([100, 40]);
+          expect(await linhasCard(c, m.p.card!)).toEqual([{ vn: 0, grades: g(100) }, { vn: 1, grades: g(40) }]);
+          expect((await cadGrades(c, m.p.card!)).map((x) => [x.vn, x.gp, x.gr, x.tp, x.tr])).toEqual([[0, g(80), g(80), 80, 80], [1, g(40), g(40), 40, 40]]);
+        });
+      });
+
+      it("(iii) usuario com a pagina da OC e SEM a do produto: o Salvar da OC espelha no produto e no card (funcoes DEFINER); o Salvar do produto, nao", async () => {
+        await withTx(async (c) => {
+          const m = await monta(c, fam);
+          const paginasDe = async (fn: string) => {
+            const src = (await um<{ s: string }>(c, "SELECT prosrc AS s FROM pg_proc WHERE proname = $1 ORDER BY oid LIMIT 1", [fn])).s;
+            const mt = /_seg_exige_pagina\(([^)]*)\)/.exec(src);
+            return mt ? (mt[1].match(/'([^']+)'/g) ?? []).map((x) => x.slice(1, -1)) : [];
+          };
+          const pOc = await paginasDe(fam === "pa" ? "salvar_oc_p_acabado_itens" : "salvar_oc_importado_itens");
+          const pPr = await paginasDe(fam === "pa" ? "salvar_produto_acabado" : "salvar_produto_importado");
+          expect(pOc.length).toBeGreaterThan(0);
+          expect(pPr.length).toBeGreaterThan(0);
+          await jwt(c, null);
+          await c.query("DELETE FROM public.user_roles WHERE user_id = $1", [USER_TESTE]);
+          await c.query("DELETE FROM public.user_permissions WHERE user_id = $1", [USER_TESTE]);
+          for (const pg of pOc.filter((x) => !pPr.includes(x))) await c.query("INSERT INTO public.user_permissions (user_id, tenant_id, pagina, pode_ver, pode_editar) VALUES ($1, $2, $3, true, true)", [USER_TESTE, T, pg]);
+          await comoUsuario(c);
+          // nao e vacuo: o usuario NAO edita a(s) pagina(s) do produto e edita a da OC
+          for (const pg of pPr) expect((await um<{ ok: boolean }>(c, "SELECT public.user_can_edit($1) AS ok", [pg])).ok, `produto: ${pg}`).toBe(false);
+          expect((await um<{ ok: boolean }>(c, "SELECT public.user_can_edit($1) AS ok", [pOc.filter((x) => !pPr.includes(x))[0]])).ok).toBe(true);
+          const e = await tenta(c, () => c.query(fam === "pa" ? "SELECT public.salvar_produto_acabado($1::uuid, '{}'::jsonb, '[]'::jsonb)" : "SELECT public.salvar_produto_importado($1::uuid, '{}'::jsonb, '[]'::jsonb, '[]'::jsonb)", [m.p.produto]));
+          expect(e?.code).toBe("42501");
+          await salva(c, fam, m.oc, [itemJson(fam, m.item, m.p.produto, [{ ordem: 0, qtd: 80 }, { ordem: 1, qtd: 40 }], m.grupo)]);
+          expect((await lePrd(c, m.p)).v.map((x) => x.qtd)).toEqual([80, 40]);
+          expect(await linhasCard(c, m.p.card!)).toEqual([{ vn: 0, grades: g(80) }, { vn: 1, grades: g(40) }]);
+        });
+      });
+
+      it("(iii) Salvar da OC de item SEM produto e igual a antes: mesmo retorno, mesmas linhas e mesmos eventos sob o texto de ANTES (_down) e o de DEPOIS", async () => {
+        await withTx(async (c) => {
+          await ida(c);
+          await comoUsuario(c);
+          const grupo = await criaGrupo(c);
+          const numero = `E2G-${randomUUID().slice(0, 6)}`;
+          const oc = (await um<{ id: string }>(c, `INSERT INTO public.${tabOc(fam)} (tenant_id, numero, status) VALUES ($1, $2, 'encomendado') RETURNING id`, [T, numero])).id;
+          const item = await insereItem(c, fam, oc, 1, null, [{ ordem: 0, qtd: 60 }, { ordem: 1, qtd: 40 }], grupo);
+          const novo = itemJson(fam, item, null, [{ ordem: 0, qtd: 80 }, { ordem: 1, qtd: 40 }], grupo);
+          const extra = itemJson(fam, null, null, [{ ordem: 0, qtd: 10 }], grupo);
+          const roda = async () => {
+            await c.query("SAVEPOINT sp_dif");
+            const r = await salva(c, fam, oc, [novo, extra]);
+            const out = {
+              r: (r as { rows: unknown[] }).rows,
+              itens: (await c.query(`SELECT to_jsonb(i) - 'id' - 'created_at' - 'updated_at' AS j FROM public.${tabItem(fam)} i WHERE oc_id = $1 ORDER BY ordem`, [oc])).rows,
+              oc: (await c.query(`SELECT to_jsonb(o) - 'updated_at' AS j FROM public.${tabOc(fam)} o WHERE id = $1`, [oc])).rows,
+              ev: (await c.query("SELECT descricao, entidade, tabela FROM public.audit_log WHERE registro_id = $1 OR registro_id IN (SELECT id FROM public." + tabItem(fam) + " WHERE oc_id = $1) ORDER BY descricao, entidade, tabela", [oc])).rows,
+            };
+            await c.query("ROLLBACK TO SAVEPOINT sp_dif");
+            return out;
+          };
+          const depois = await roda();
+          expect(depois.itens).toHaveLength(2);
+          await jwt(c, null);
+          await aplicaE2(c, "999740", "down");
+          expect(await md5Fn(c, `public._salvar_oc_${fam === "pa" ? "p_acabado" : "importado"}_itens_core(${fam === "pa" ? "uuid,jsonb,jsonb,integer" : "uuid,jsonb,jsonb,jsonb,integer"})`)).toBe(
+            Object.entries(MD5).find(([k]) => k.includes(fam === "pa" ? "_salvar_oc_p_acabado_itens_core" : "_salvar_oc_importado_itens_core"))![1].antes,
+          );
+          await comoUsuario(c);
+          expect(await roda()).toEqual(depois);
         });
       });
 

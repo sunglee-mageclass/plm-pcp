@@ -273,7 +273,7 @@ export const MD5_740_DEPOIS: Record<string, string> = {
   "public._salvar_oc_importado_itens_core(uuid,jsonb,jsonb,jsonb,integer)": "e56ba87ebdb9b66a93fe0c8908df1a38",
   "public._vincular_oc_p_acabado_core(uuid,uuid)": "da612d20909589fc28b17a9a3db10e58",
   "public._vincular_oc_importado_core(uuid,uuid)": "64210d182ed3bd7dd911a8cd37ac7337",
-  "public._reabrir_custo_core(uuid)": "a1d401032d9eeea7f876c0e3eec6f818",
+  "public._reabrir_custo_core(uuid)": "2196c9f51c9a952ac090efb2afdac39b",
 };
 
 /** Desfaz NESTA txn a 999740 (o `_down` devolve os textos de ANTES; as funcoes novas ficam inertes). LIFO: a 740 fica por cima da 730. No-op sem ela no ar. */
