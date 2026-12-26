@@ -1,0 +1,201 @@
+/**
+ * E2 (grade do Produto Acabado/Importado <-> card em mao dupla, Deploy E parte d) - material de apoio dos testes de banco da frente.
+ * Tudo na transacao do teste (`withTx`), SO na copia local, escrevendo direto como o dono dos dados (sem JWT) - o que se testa sao as funcoes internas.
+ * As tarefas seguintes da frente acrescentam a sua migration em `E2_ARQ` e reusam o palco.
+ */
+import type { Client } from "pg";
+import { randomUUID } from "node:crypto";
+import { um, TENANT_TESTE } from "./db";
+import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
+
+export const T = TENANT_TESTE;
+export type Fam = "pa" | "pi";
+
+export interface E2Arq {
+  mig: string;
+  down: string;
+  drop: string | null;
+  /** nome do GUC que o `_down_drop` exige (`'sim'`) */
+  guc: string | null;
+}
+export const E2_ARQ: Record<string, E2Arq> = {
+  "999710": {
+    mig: "supabase/migrations/20261231999710_e2_grade_base.sql",
+    down: "supabase/rollback/20261231999710_e2_grade_base_down.sql",
+    drop: "supabase/rollback/20261231999710_e2_grade_base_down_drop.sql",
+    guc: "app.confirmo_apagar_e2_grade",
+  },
+};
+
+export const FUNCOES_BASE = [
+  "public._grade_comprado_produto_do_card(uuid)",
+  "public._grade_comprado_dono(text,uuid)",
+  "public._grade_comprado_canon(jsonb)",
+  "public._grade_comprado_prop_canon(jsonb)",
+  "public._grade_comprado_confere(uuid,jsonb,jsonb)",
+  "public._grade_comprado_linhas_do_produto(text,uuid)",
+  "public._grade_comprado_travar(uuid[],text,uuid[])",
+] as const;
+
+/** md5 (pg_get_functiondef) das 7 funcoes da base, congelados quando a migration 999710 foi gerada. */
+export const MD5_BASE: Record<(typeof FUNCOES_BASE)[number], string> = {
+  "public._grade_comprado_produto_do_card(uuid)": "fb670e69d4b8a7079b936f185d25486a",
+  "public._grade_comprado_dono(text,uuid)": "03b53cc325a82bf94da070af5671e03c",
+  "public._grade_comprado_canon(jsonb)": "b1c2a7b7b49f1c7a941891ac90952ecf",
+  "public._grade_comprado_prop_canon(jsonb)": "838f25850400f0ea7c4d94a02ff1abf2",
+  "public._grade_comprado_confere(uuid,jsonb,jsonb)": "cba41b826c1d5519f3c86dcfe2c94ecc",
+  "public._grade_comprado_linhas_do_produto(text,uuid)": "37ca44a6ed631d7598e4f21dfca7d119",
+  "public._grade_comprado_travar(uuid[],text,uuid[])": "94c7861e896800225a44483c124ff6ba",
+};
+
+/** Destrava o que a migration (`transaction_timeout`, `lock_timeout`) deixou na transacao do teste. */
+export async function zeraTravas(c: Client): Promise<void> {
+  await c.query("SET LOCAL transaction_timeout = 0");
+  await c.query("SET LOCAL lock_timeout = '3s'");
+  await c.query("SET LOCAL check_function_bodies = on");
+}
+
+export async function aplicaE2(c: Client, id: string, qual: "ida" | "down" | "drop"): Promise<void> {
+  exigeBancoLocal();
+  const a = E2_ARQ[id];
+  const rel = qual === "ida" ? a.mig : qual === "down" ? a.down : a.drop;
+  if (!rel) throw new Error(`E2 ${id}: sem arquivo ${qual}`);
+  try {
+    await aplicarArquivo(c, rel);
+  } finally {
+    await zeraTravas(c);
+  }
+}
+
+export const md5Fn = async (c: Client, sig: string): Promise<string | null> =>
+  (await c.query("SELECT md5(pg_get_functiondef(to_regprocedure($1))) AS m", [sig])).rows[0]?.m ?? null;
+
+export async function tenta(c: Client, fn: () => Promise<unknown>): Promise<{ code?: string; message: string } | null> {
+  await c.query("SAVEPOINT sp_e2");
+  try {
+    await fn();
+    await c.query("RELEASE SAVEPOINT sp_e2");
+    return null;
+  } catch (e: any) {
+    await c.query("ROLLBACK TO SAVEPOINT sp_e2");
+    return { code: e?.code, message: String(e?.message ?? "") };
+  }
+}
+
+/** Claims de JWT da transacao (sem usuario = como o kit/psql). Nunca `SET ROLE`: o EXECUTE revogado daria um 42501 que nao e o testado. */
+export const jwt = (c: Client, uid: string | null): Promise<unknown> =>
+  c.query("SELECT set_config('request.jwt.claims', $1, true)", [uid ? JSON.stringify({ sub: uid, role: "authenticated" }) : ""]);
+
+/**
+ * Ciclo da ida e volta de UMA migration da E2: ida (e de novo, idempotente) -> `_down_drop` antes do `_down`? (so confere se `recusaAntes`) -> `_down`
+ * -> `_down_drop` sem GUC (recusa) -> `_down_drop` com GUC -> ida de novo. `quando` recebe cada fase para o teste conferir md5/ACL no ponto certo.
+ */
+export async function idaVoltaE2(
+  c: Client,
+  id: string,
+  quando: Partial<Record<"depoisIda" | "depoisDown" | "depoisDrop" | "depoisIdaDeNovo", () => Promise<void>>> = {},
+): Promise<{ semGuc: { code?: string; message: string } | null }> {
+  const a = E2_ARQ[id];
+  await aplicaE2(c, id, "ida");
+  await aplicaE2(c, id, "ida");
+  await quando.depoisIda?.();
+  await aplicaE2(c, id, "down");
+  await quando.depoisDown?.();
+  let semGuc: { code?: string; message: string } | null = null;
+  if (a.drop && a.guc) {
+    await c.query("SELECT set_config($1, '', true)", [a.guc]);
+    semGuc = await tenta(c, () => aplicaE2(c, id, "drop"));
+    await c.query("SELECT set_config($1, 'sim', true)", [a.guc]);
+    await aplicaE2(c, id, "drop");
+    await c.query("SELECT set_config($1, '', true)", [a.guc]);
+    await quando.depoisDrop?.();
+  }
+  await aplicaE2(c, id, "ida");
+  await quando.depoisIdaDeNovo?.();
+  return { semGuc };
+}
+
+// ───────────────────────────────────────────── palco (dados na transacao do teste) ─────────────────────────────────────────────
+/** Grupo de produto; `acessorio` o faz casar com `_grupo_eh_acessorio` (o nome tem "acessor"). */
+export async function criaGrupo(c: Client, acessorio = false, tenant: string = T): Promise<string> {
+  return (await um<{ id: string }>(c, "INSERT INTO public.grupos_produto (tenant_id, nome) VALUES ($1, $2) RETURNING id", [tenant, `E2G ${acessorio ? "Acessorios" : "Roupas"} ${randomUUID().slice(0, 8)}`])).id;
+}
+
+/** Outra loja (nasce na transacao) com 1 usuario COMUM; devolve {tenant, user}. */
+export async function outraLoja(c: Client): Promise<{ tenant: string; user: string }> {
+  const tenant = (await um<{ id: string }>(c, "INSERT INTO public.tenants (nome) VALUES ($1) RETURNING id", [`E2G outra loja ${randomUUID().slice(0, 8)}`])).id;
+  const user = randomUUID();
+  await c.query("INSERT INTO auth.users (id, email) VALUES ($1, $2)", [user, `${user}@e2g.teste`]);
+  await c.query("INSERT INTO public.users (id, tenant_id, email, nome, role) VALUES ($1, $2, $3, 'E2G comum', 'user')", [user, tenant, `${user}@e2g.teste`]);
+  return { tenant, user };
+}
+
+export interface OpcoesCardProduto {
+  fam?: Fam;
+  tenant?: string;
+  grupo?: string | null;
+  proporcao?: Record<string, unknown>;
+  /** quantidades por cor (ordem 0, 1, ...); `qtd_total` do produto = soma */
+  qtds?: number[];
+  semCard?: boolean;
+}
+export interface CardProduto { card: string | null; produto: string; fam: Fam }
+
+/** Produto PA/PI com as cores dadas e (salvo `semCard`) o card ligado a ele. Escrita direta (sem JWT). */
+export async function criaProduto(c: Client, o: OpcoesCardProduto = {}): Promise<CardProduto> {
+  const fam: Fam = o.fam ?? "pa";
+  const tenant = o.tenant ?? T;
+  const qtds = o.qtds ?? [60, 40];
+  const card = o.semCard ? null : (await um<{ id: string }>(c, "INSERT INTO public.modelos (tenant_id, nome, origem) VALUES ($1, $2, $3) RETURNING id", [tenant, `E2G card ${randomUUID().slice(0, 8)}`, fam === "pa" ? "revenda" : "importado"])).id;
+  const tab = fam === "pa" ? "produtos_acabados" : "produtos_importados";
+  const tabVar = fam === "pa" ? "produto_acabado_variantes" : "produto_importado_variantes";
+  const colVar = fam === "pa" ? "produto_acabado_id" : "produto_importado_id";
+  const produto = (
+    await um<{ id: string }>(
+      c,
+      `INSERT INTO public.${tab} (tenant_id, nome, modelo_id, grupo_id, grade_proporcao, qtd_total) VALUES ($1, $2, $3, $4, $5::jsonb, $6) RETURNING id`,
+      [tenant, `E2G produto ${randomUUID().slice(0, 8)}`, card, o.grupo === undefined ? null : o.grupo, JSON.stringify(o.proporcao ?? { P: 1, M: 2, G: 1 }), qtds.reduce((a, x) => a + x, 0)],
+    )
+  ).id;
+  for (let i = 0; i < qtds.length; i++) {
+    await c.query(`INSERT INTO public.${tabVar} (tenant_id, ${colVar}, ordem, qtd) VALUES ($1, $2, $3, $4)`, [tenant, produto, i, qtds[i]]);
+  }
+  return { card, produto, fam };
+}
+
+/** OC com 1 item do produto (`status` do item = encomendado | recebido). Devolve {oc, item}. */
+export async function criaOc(c: Client, p: CardProduto, status: "encomendado" | "recebido", numero: string, tenant: string = T): Promise<{ oc: string; item: string }> {
+  const cab = p.fam === "pa" ? "ocs_p_acabado" : "ocs_importado";
+  const it = `${cab}_itens`;
+  const col = p.fam === "pa" ? "produto_acabado_id" : "produto_importado_id";
+  const oc = (await um<{ id: string }>(c, `INSERT INTO public.${cab} (tenant_id, numero, status) VALUES ($1, $2, $3) RETURNING id`, [tenant, numero, status])).id;
+  const item = (await um<{ id: string }>(c, `INSERT INTO public.${it} (tenant_id, oc_id, ordem, ${col}, nome_produto, status) VALUES ($1, $2, 1, $3, 'E2G item', $4) RETURNING id`, [tenant, oc, p.produto, status])).id;
+  return { oc, item };
+}
+
+/** Fecha o custo e/ou lacra o card (colunas do card; os gatilhos de quem edita so olham quem tem JWT). */
+export async function marcaCard(c: Client, card: string, o: { custoFechado?: boolean; lacrado?: boolean }): Promise<void> {
+  if (o.custoFechado) await c.query("UPDATE public.modelos SET custo_fechado_em = now(), custo_fechado_por_nome = 'E2G' WHERE id = $1", [card]);
+  if (o.lacrado) await c.query("UPDATE public.modelos SET lacrado = true, lacrado_em = now(), lacrado_por_nome = 'E2G' WHERE id = $1", [card]);
+}
+
+/** Cria o CAD do card e o seu controle de qualidade (`status` do Pre; `statusPos` opcional). */
+export async function criaCq(c: Client, card: string, status: "pendente" | "confirmado", statusPos: "pendente" | "confirmado" = "pendente"): Promise<string> {
+  const cad = (await um<{ id: string }>(c, "INSERT INTO public.cad (tenant_id, modelo_id) VALUES ($1, $2) RETURNING id", [T, card])).id;
+  await c.query(
+    "INSERT INTO public.controle_qualidade (tenant_id, cad_id, status, confirmado_at, status_pos, confirmado_pos_at) VALUES ($1, $2, $3, $4, $5, $6)",
+    [T, cad, status, status === "confirmado" ? new Date() : null, statusPos, statusPos === "confirmado" ? new Date() : null],
+  );
+  return cad;
+}
+
+/** O advisory de transacao que esta sessao segura para a chave texto (hashtext, como as funcoes de trava). */
+export async function seguraAdvisory(c: Client, chave: string): Promise<boolean> {
+  return (
+    await c.query(
+      `SELECT EXISTS (SELECT 1 FROM pg_locks l WHERE l.locktype = 'advisory' AND l.pid = pg_backend_pid() AND l.granted
+                         AND l.classid = ((hashtext($1)::bigint >> 32) & 4294967295)::oid AND l.objid = (hashtext($1)::bigint & 4294967295)::oid) AS ok`,
+      [chave],
+    )
+  ).rows[0].ok as boolean;
+}
