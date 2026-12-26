@@ -350,7 +350,7 @@ export const LOSSG_SUCESSORAS: LossgSucessora[] = [
     dropGuc: "app.confirmo_apagar_e2_grade",
     foraDoGancho: true,
   },
-  // 999730 (Deploy E, parte d / E2, Tarefa 3): card -> produto. Redefine 6 funcoes POR CIMA do E1 (140000/176000), da 430000/450000 (CAD), da 995500 (salvar_grade_revenda) e do custo previsto. `foraDoGancho`: vive pela copia local.
+  // 999730 (Deploy E, parte d / E2, Tarefa 3): card -> produto. Redefine 9 funcoes POR CIMA do E1 (140000/176000), da 430000/450000 (CAD), da 995500 (salvar_grade_revenda), da 995000 (salvar_card_planejamento) e do custo previsto. `foraDoGancho`: vive pela copia local.
   {
     id: "999730",
     arq: {
@@ -366,6 +366,8 @@ export const LOSSG_SUCESSORAS: LossgSucessora[] = [
       "public.salvar_grade_revenda(uuid,jsonb,integer)": { antes: "2172a08c7047499bee90e50db9a7bb9b", depois: "14c47d17a808c6799e966a2f8690430f" },
       "public.salvar_modelo_bom(uuid,jsonb,jsonb,jsonb,integer)": { antes: "ecd24d9a56e543d4a9588cf68c3c248a", depois: "52dea1d74aefeb293904fb22782ed541" },
       "public.salvar_grade_revenda_inicial(uuid,jsonb,integer)": { antes: "6aa7dcfb2bf754e404f4b0233c55bbb7", depois: "b0e134aa6f0081abd0a0053267669d97" },
+      // rodada de correcao 2 (ruling T3-r1b): a troca de origem do Sheet, por cima da 995000 (obrig_trava_rpcs)
+      "public.salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)": { antes: "c62fcd83a40dbb270cb23e7d50ce875e", depois: "af92e30849f20c2875f8f0f220b149d0" },
     },
     dropGuc: "app.confirmo_apagar_e2_grade",
     foraDoGancho: true,

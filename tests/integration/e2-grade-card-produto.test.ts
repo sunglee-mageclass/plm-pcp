@@ -28,6 +28,8 @@ const MD5: Record<string, { antes: string; depois: string }> = {
   // rodada de correcao 1 (I1 da revisao): os 2 wrappers que travavam `modelos` antes do nucleo agora travam pela ordem unica antes de tudo
   "public.salvar_modelo_bom(uuid,jsonb,jsonb,jsonb,integer)": { antes: "ecd24d9a56e543d4a9588cf68c3c248a", depois: "52dea1d74aefeb293904fb22782ed541" },
   "public.salvar_grade_revenda_inicial(uuid,jsonb,integer)": { antes: "6aa7dcfb2bf754e404f4b0233c55bbb7", depois: "b0e134aa6f0081abd0a0053267669d97" },
+  // rodada de correcao 2 (ruling T3-r1b): a troca de origem do card com produto ligado (o Sheet manda `origem` em todo Salvar)
+  "public.salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)": { antes: "c62fcd83a40dbb270cb23e7d50ce875e", depois: "af92e30849f20c2875f8f0f220b149d0" },
 };
 const NOVAS: Record<string, string> = {
   "public._grade_comprado_foto_card(uuid)": "f7af90656d38a82c34c4bbd13edebf6f",
@@ -71,8 +73,9 @@ const linhasCard = async (c: Client, card: string) =>
 const aud = async (c: Client, produto: string) =>
   (await c.query("SELECT user_id, entidade, tabela, descricao, dados FROM public.audit_log WHERE registro_id = $1 AND entidade LIKE 'Produto %' AND descricao = 'Grade espelhada do card' ORDER BY created_at, id", [produto])).rows;
 /** Porta do Sheet do Planejamento: os blocos que a tela manda para card comprado (`_bom.grades` e `_grade_revenda` da MESMA grade; `_cad` nunca). */
-const salvaPlan = (c: Client, card: string, o: { bom?: unknown[]; grade?: unknown[]; header?: unknown }): Promise<unknown> =>
-  c.query("SELECT public.salvar_card_planejamento($1::uuid, $2::jsonb, NULL, $3::jsonb, NULL, NULL, NULL, $4::jsonb, NULL, NULL, NULL)", [card, o.header ? J(o.header) : null, o.bom ? J({ tecidos: [], aviamentos: [], grades: o.bom }) : null, o.grade ? J(o.grade) : null]);
+const salvaPlan = (c: Client, card: string, o: { bom?: unknown[]; grade?: unknown[]; header?: unknown; cad?: unknown[] }): Promise<unknown> =>
+  c.query("SELECT public.salvar_card_planejamento($1::uuid, $2::jsonb, NULL, $3::jsonb, NULL, $5::jsonb, NULL, $4::jsonb, NULL, NULL, NULL)", [card, o.header ? J(o.header) : null, o.bom ? J({ tecidos: [], aviamentos: [], grades: o.bom }) : null, o.grade ? J(o.grade) : null, o.cad ? J({ tecidos: [], grades: o.cad, aviamentos: [], etiquetas: [] }) : null]);
+const origemDe = async (c: Client, card: string): Promise<string> => (await um<{ origem: string }>(c, "SELECT origem FROM public.modelos WHERE id = $1", [card])).origem;
 const cadSalva = (c: Client, card: string | null, linhas: unknown[]): Promise<unknown> =>
   c.query("SELECT public.salvar_cad_completo($1::uuid, '[]'::jsonb, $2::jsonb, '[]'::jsonb, '[]'::jsonb, $3::jsonb, NULL, NULL)", [card, J(linhas), J(PROP)]);
 /** diferenca por linha (LCS): o que saiu do texto de ANTES e o que entrou no DEPOIS */
@@ -301,6 +304,104 @@ describe.skipIf(!RODA)("e2-grade-card-produto (999730) - card -> produto", () =>
           expect(await foto()).toBe(antes);
         });
       });
+
+      // ---- rodada de correcao 2 (ruling T3-r1b): a troca de origem do card com produto ligado, pelo Salvar do Sheet ----
+      it("T3-r1b (a): a troca so da origem (comprado -> Interno, produto ligado, sem OC, mesma grade) passa como a tela faz: so o cabecalho, ou o cabecalho com a MESMA grade no BOM; a origem muda e o produto fica como esta", async () => {
+        for (const comBom of [false, true]) {
+          await withTx(async (c) => {
+            const p = await monta(c, fam);
+            const antes = await lePrd(c, p);
+            const grade0 = await linhasCard(c, p.card as string);
+            expect(["revenda", "importado"], "o card nasce comprado").toContain(await origemDe(c, p.card as string));
+            await salvaPlan(c, p.card as string, { header: { origem: "interno" }, bom: comBom ? [linha(0, 60), linha(1, 40)] : undefined });
+            expect(await origemDe(c, p.card as string), `origem muda (BOM ${comBom ? "com a mesma grade" : "ausente"})`).toBe("interno");
+            expect(await linhasCard(c, p.card as string), "a grade do card nao muda").toEqual(grade0);
+            const d = await lePrd(c, p);
+            expect(d.v.map((x) => x.qtd)).toEqual(antes.v.map((x) => x.qtd));
+            expect(d.r.qtd_total).toBe(antes.r.qtd_total);
+            expect(await aud(c, p.produto), "sem evento de produto").toHaveLength(0);
+          });
+        }
+      });
+
+      it("T3-r1b (b): com pedido (OC) ou recebimento, trocar a origem do card pelo Sheet recusa origem_com_oc e nada grava (card, origem e produto intactos)", async () => {
+        for (const st of ["encomendado", "recebido"] as const) {
+          await withTx(async (c) => {
+            const p = await monta(c, fam);
+            await jwt(c, null);
+            await criaOc(c, p, st, `OC-E2G-OR-${st}`);
+            await comoUsuario(c);
+            const origem0 = await origemDe(c, p.card as string);
+            const grade0 = await linhasCard(c, p.card as string);
+            const prd0 = await lePrd(c, p);
+            for (const para of ["interno", fam === "pa" ? "importado" : "revenda"]) {
+              const e = await tenta(c, () => salvaPlan(c, p.card as string, { header: { origem: para, nome: "NAO GRAVA" } }));
+              expect(e?.message, `${st} -> ${para}`).toContain("origem_com_oc");
+            }
+            expect(await origemDe(c, p.card as string)).toBe(origem0);
+            expect((await um<{ nome: string }>(c, "SELECT nome FROM public.modelos WHERE id = $1", [p.card])).nome, "o cabecalho tambem nao gravou").not.toBe("NAO GRAVA");
+            expect(await linhasCard(c, p.card as string)).toEqual(grade0);
+            expect(await lePrd(c, p)).toEqual(prd0);
+          });
+        }
+      });
+
+      it("T3-r1b (c): chamada direta que troca a origem para Interno E manda uma grade diferente (BOM, BOM vazio, grade da revenda ou CAD) recusa origem_e_grade_juntas; card e produto intactos", async () => {
+        await withTx(async (c) => {
+          const p = await monta(c, fam);
+          const origem0 = await origemDe(c, p.card as string);
+          const grade0 = await linhasCard(c, p.card as string);
+          const prd0 = await lePrd(c, p);
+          const casos: { nome: string; o: { bom?: unknown[]; grade?: unknown[]; cad?: unknown[] } }[] = [
+            { nome: "BOM com outra quantidade", o: { bom: [linha(0, 80), linha(1, 40)] } },
+            { nome: "BOM sem uma das cores", o: { bom: [linha(0, 60)] } },
+            { nome: "BOM com cor nova", o: { bom: [linha(0, 60), linha(1, 40), linha(2, 20)] } },
+            { nome: "BOM vazio (apagaria a grade)", o: { bom: [] } },
+            { nome: "CAD com outra quantidade", o: { cad: [linha(0, 80), linha(1, 40)] } },
+            ...(fam === "pa" ? [{ nome: "grade da revenda diferente", o: { grade: [linha(0, 80), linha(1, 40)] } }] : []),
+          ];
+          for (const k of casos) {
+            const e = await tenta(c, () => salvaPlan(c, p.card as string, { header: { origem: "interno", nome: "NAO GRAVA" }, ...k.o }));
+            expect(e?.message, k.nome).toContain("origem_e_grade_juntas");
+            expect(await origemDe(c, p.card as string), `${k.nome}: origem`).toBe(origem0);
+            expect(await linhasCard(c, p.card as string), `${k.nome}: grade do card`).toEqual(grade0);
+            expect(await lePrd(c, p), `${k.nome}: produto`).toEqual(prd0);
+          }
+          expect((await um<{ nome: string }>(c, "SELECT nome FROM public.modelos WHERE id = $1", [p.card])).nome, "o cabecalho tambem nao gravou").not.toBe("NAO GRAVA");
+          expect(await aud(c, p.produto)).toHaveLength(0);
+        });
+      });
+
+      it("T3-r1b (d): a origem igual a de agora no cabecalho (a tela manda em todo Salvar) mantem o comportamento de hoje: livre = o produto acompanha e fora da proporcao recusa; com OC a mesma grade passa e outra recusa grade_pela_oc", async () => {
+        await withTx(async (c) => {
+          const p = await monta(c, fam);
+          const cur = await origemDe(c, p.card as string);
+          await salvaPlan(c, p.card as string, { header: { origem: cur }, bom: [linha(0, 80), linha(1, 40)], grade: fam === "pa" ? [linha(0, 80), linha(1, 40)] : undefined });
+          expect(await origemDe(c, p.card as string)).toBe(cur);
+          const d = await lePrd(c, p);
+          expect(d.v.map((x) => x.qtd)).toEqual([80, 40]);
+          expect(d.r.qtd_total).toBe(120);
+          expect(await aud(c, p.produto)).toHaveLength(1);
+          const fora = [{ variante_numero: 0, grades: { P: 50, M: 31 } }, linha(1, 40)];
+          const e = await tenta(c, () => salvaPlan(c, p.card as string, { header: { origem: cur }, bom: fora, grade: fam === "pa" ? fora : undefined }));
+          expect(e?.message).toContain("grade_fora_proporcao");
+          expect((await lePrd(c, p)).v.map((x) => x.qtd), "fora da proporcao: produto intacto").toEqual([80, 40]);
+        });
+        await withTx(async (c) => {
+          const p = await monta(c, fam);
+          const cur = await origemDe(c, p.card as string);
+          await jwt(c, null);
+          await criaOc(c, p, "encomendado", "OC-E2G-OR-IGUAL");
+          await comoUsuario(c);
+          const r0 = (await lePrd(c, p)).r.rev;
+          await salvaPlan(c, p.card as string, { header: { origem: cur }, bom: [linha(0, 60), linha(1, 40)], grade: fam === "pa" ? [linha(0, 60), linha(1, 40)] : undefined });
+          expect((await lePrd(c, p)).r.rev, "com OC e a mesma grade o produto nao e tocado").toBe(r0);
+          const grade0 = await linhasCard(c, p.card as string);
+          const e = await tenta(c, () => salvaPlan(c, p.card as string, { header: { origem: cur }, bom: [linha(0, 80), linha(1, 40)], grade: fam === "pa" ? [linha(0, 80), linha(1, 40)] : undefined }));
+          expect(e?.message).toContain("grade_pela_oc: OC-E2G-OR-IGUAL");
+          expect(await linhasCard(c, p.card as string)).toEqual(grade0);
+        });
+      });
     });
   }
 
@@ -390,7 +491,24 @@ describe.skipIf(!RODA)("e2-grade-card-produto (999730) - card -> produto", () =>
       const def = async (sig: string) => (await um<{ d: string }>(c, "SELECT pg_get_functiondef(to_regprocedure($1)) AS d", [sig])).d;
       const antes: Record<string, string> = {};
       for (const [k, sig] of Object.entries(sigs)) antes[k] = await def(sig);
+      const sigScp = "public.salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)";
+      const scpAntes = await def(sigScp);
       await aplicaE2(c, "999730", "ida");
+      // salvar_card_planejamento (ruling T3-r1b): o DEPOIS menos as 2 declaracoes e o bloco da troca de origem (que fecha antes do passo 3) e IGUAL ao ANTES, linha a linha
+      {
+        const dep = await def(sigScp);
+        const ini = dep.indexOf("  -- [e2 grade] troca de origem");
+        const fim = dep.indexOf("  -- 3. cabecalho");
+        expect(ini, "bloco da troca de origem no texto vivo").toBeGreaterThan(-1);
+        expect(fim, "passo 3 depois do bloco").toBeGreaterThan(ini);
+        const semBloco = (dep.slice(0, ini) + dep.slice(fim)).replace(/^  v_e2_(estado|muda) .*\n/gm, "");
+        expect(semBloco, "ANTES = DEPOIS sem as 2 declaracoes e sem o bloco").toBe(scpAntes);
+        const bloco = dep.slice(ini, fim);
+        expect(/[^\x00-\x7F]/.test(bloco), "o bloco acrescentado e ASCII").toBe(false);
+        const d = difLinhas(scpAntes, dep);
+        expect(d.removidas.length, "scp: linhas tiradas").toBe(0);
+        expect(d.adicionadas.length, "scp: linhas acrescentadas = 2 declaracoes + o bloco").toBe(2 + bloco.split("\n").length - 1);
+      }
       // as 3 linhas do nucleo do CAD que a troca reescreve (DELETE, LOOP, poda) voltam como acrescentadas, re-indentadas ou com o filtro novo
       const marca = /e2|_grade_comprado_|DELETE FROM public\.cad_grades WHERE cad_id = v_cad_id;|_poda_variantes_cad|FOR v_mg IN SELECT mg\.variante_numero/i;
       const esperado: Record<string, { rem: number; add: number }> = { grade: { rem: 0, add: 9 }, bom: { rem: 0, add: 9 }, cad: { rem: 3, add: 27 }, wbom: { rem: 0, add: 2 }, wini: { rem: 0, add: 2 } };
@@ -448,7 +566,7 @@ describe.skipIf(!RODA)("e2-grade-card-produto (999730) - card -> produto", () =>
     expect(depois, "card interno: o mesmo resultado do texto de antes").toEqual(antes);
   });
 
-  it("md5 das 8 funcoes redefinidas e das 4 novas, ACL fechada nas internas; ida e volta (_down, _down_drop com e sem GUC, ida de novo)", async () => {
+  it("md5 das 9 funcoes redefinidas e das 4 novas, ACL fechada nas internas; ida e volta (_down, _down_drop com e sem GUC, ida de novo)", async () => {
     await withTx(async (c) => {
       await aplicaE2(c, "999720", "ida");
       await desfazSucessorasE2(c, "999720"); // a copia local pode ja ter a 730 no ar: o ciclo parte do ANTES

@@ -204,6 +204,36 @@ const TRAVA_FOTO =
   `  -- [e2 grade] ordem unica de travas de um card comprado (card, CAD, card, produto) e retrato da grade de ANTES; card interno: nulo e nada muda\n` +
   `  PERFORM public._grade_comprado_travar_card(_modelo_id);\n  v_e2_antes := public._grade_comprado_foto_card(_modelo_id);\n`;
 
+// Troca de origem em salvar_card_planejamento (ruling T3-r1b): ANTES do cabecalho (que muda a origem) e das travas de grade dos nucleos, depois da trava otimista. A trava unica do card comprado
+// (card, CAD, modelos, produto) vem antes de ler o estado do produto; para card interno e um no-op (a trava do card, do CAD e a de modelos o chamador ja segura).
+const TROCA_ORIGEM =
+  `  -- [e2 grade] troca de origem de card com produto ligado: (1) so sem pedido nem recebimento (a regra "sem OC" do dono, que antes so a tela garantia); (2) de comprado para interno nunca junto de uma mudanca da grade\n` +
+  `  --   (o card interno nao espelha no produto: o Salvar so da origem passa; o Salvar que muda a origem E a grade recusa e nada grava). Grade enviada = estado completo de cada bloco; o CAD so conta com lista nao vazia\n` +
+  `  IF _header IS NOT NULL AND _header ? 'origem'\n` +
+  `     AND (_header ->> 'origem') IS DISTINCT FROM (SELECT m.origem FROM public.modelos m WHERE m.id = _modelo_id) THEN\n` +
+  `    PERFORM public._grade_comprado_travar_card(_modelo_id);\n` +
+  `    v_e2_estado := public._grade_comprado_estado_card(_modelo_id);\n` +
+  `    IF v_e2_estado IS NOT NULL AND v_e2_estado <> 'livre' THEN\n` +
+  `      RAISE EXCEPTION 'origem_com_oc' USING ERRCODE = 'P0001';\n` +
+  `    END IF;\n` +
+  `    IF (_header ->> 'origem') = 'interno' AND EXISTS (SELECT 1 FROM public.modelos m WHERE m.id = _modelo_id AND m.origem IN ('revenda', 'importado')) THEN\n` +
+  `      SELECT EXISTS (\n` +
+  `        SELECT 1\n` +
+  `          FROM (VALUES (_bom -> 'grades'), (_grade_revenda), (CASE WHEN jsonb_typeof(_cad -> 'grades') = 'array' AND jsonb_array_length(_cad -> 'grades') > 0 THEN _cad -> 'grades' END)) AS b(linhas)\n` +
+  `         WHERE jsonb_typeof(b.linhas) = 'array'\n` +
+  `           AND coalesce((SELECT jsonb_object_agg(((e.value ->> 'variante_numero')::integer)::text, public._grade_comprado_canon(e.value -> 'grades'))\n` +
+  `                           FROM jsonb_array_elements(b.linhas) AS e(value)\n` +
+  `                          WHERE (e.value ->> 'variante_numero') ~ '^[0-9]+$' AND public._grade_comprado_canon(e.value -> 'grades') <> '{}'::jsonb), '{}'::jsonb)\n` +
+  `               IS DISTINCT FROM\n` +
+  `               coalesce((SELECT jsonb_object_agg(mg.variante_numero::text, public._grade_comprado_canon(mg.grades))\n` +
+  `                           FROM public.modelo_grades mg\n` +
+  `                          WHERE mg.modelo_id = _modelo_id AND public._grade_comprado_canon(mg.grades) <> '{}'::jsonb), '{}'::jsonb)) INTO v_e2_muda;\n` +
+  `      IF v_e2_muda THEN\n` +
+  `        RAISE EXCEPTION 'origem_e_grade_juntas' USING ERRCODE = 'P0001';\n` +
+  `      END IF;\n` +
+  `    END IF;\n` +
+  `  END IF;\n`;
+
 export const T730 = {
   "_salvar_grade_revenda_core": [
     ["  v_aud_antes jsonb; v_aud_ok boolean := false; v_aud_diff jsonb;\nBEGIN\n", "  v_aud_antes jsonb; v_aud_ok boolean := false; v_aud_diff jsonb;\n  v_e2_antes jsonb;  -- [e2 grade] retrato da grade do card de ANTES\nBEGIN\n"],
@@ -252,6 +282,10 @@ export const T730 = {
     ["  PERFORM pg_advisory_xact_lock(hashtext('cad:modelo_id:' || _modelo_id::text));\n  PERFORM 1 FROM public.modelos m WHERE m.id = _modelo_id FOR UPDATE;\n",
      "  PERFORM pg_advisory_xact_lock(hashtext('cad:modelo_id:' || _modelo_id::text));\n  -- [e2 grade] ordem unica de travas (card, CAD, card, produto) ANTES da primeira trava da linha do card; card interno: nada\n  PERFORM public._grade_comprado_travar_card(_modelo_id);\n  PERFORM 1 FROM public.modelos m WHERE m.id = _modelo_id FOR UPDATE;\n"],
   ],
+  "salvar_card_planejamento": [
+    ["  v_obrig jsonb;\nBEGIN\n", "  v_obrig jsonb;\n  v_e2_estado text;     -- [e2 grade] estado do produto ligado ao card: livre | oc | real (nulo = sem produto)\n  v_e2_muda boolean;    -- [e2 grade] a grade enviada difere da grade de agora do card\nBEGIN\n"],
+    ["  -- 3. cabecalho (so as chaves presentes; o merge/omissao por permissao e decidido pela tela, como antes).\n", TROCA_ORIGEM + "\n  -- 3. cabecalho (so as chaves presentes; o merge/omissao por permissao e decidido pela tela, como antes).\n"],
+  ],
   "exportar_salvar_grades": [
     ["  FOR r IN\n    SELECT (e.x ->> 'modelo_id')::uuid AS modelo_id,\n",
      "  -- [e2 grade] ordem unica de travas do lote ANTES da trava dos cards: os cards de revenda da loja e os produtos acabados deles, em ordem de id (o que nao e da loja ou nao e revenda fica de fora e segue o relato por item)\n" +
@@ -271,7 +305,8 @@ export const REDEF_730 = [
   { arq: "salvar_grade_revenda", fn: "public.salvar_grade_revenda(uuid,jsonb,integer)", antes: "2172a08c7047499bee90e50db9a7bb9b" },
   { arq: "exportar_salvar_grades", fn: "public.exportar_salvar_grades(jsonb)", antes: "164a69f858507805bdb2123c9cbaaaee" },
   { arq: "salvar_modelo_bom", fn: "public.salvar_modelo_bom(uuid,jsonb,jsonb,jsonb,integer)", antes: "ecd24d9a56e543d4a9588cf68c3c248a" },
-  { arq: "salvar_grade_revenda_inicial", fn: "public.salvar_grade_revenda_inicial(uuid,jsonb,integer)", antes: "6aa7dcfb2bf754e404f4b0233c55bbb7" },
+  { arq: "salvar_grade_revenda_inicial", fn: "public.salvar_grade_revenda_inicial(uuid,jsonb,integer)", antes: "6aa7dcfb2bf754e404f4b0233c55bbb7" },  // rodada de correcao 2 (ruling T3-r1b): a troca de origem do card com produto ligado
+  { arq: "salvar_card_planejamento", fn: "public.salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)", antes: "c62fcd83a40dbb270cb23e7d50ce875e" },
 ];
 
 export const A730 = {
@@ -293,5 +328,7 @@ export const A730 = {
     "--   O CAD de card comprado nunca poda (nao tem Tecido 1), preserva a grade real com recebimento e, ja enviado ao PCP e sem recebimento, deixa as linhas da Explosao como estao (P2).",
     "--   Aplicar a simulacao de tecido num card comprado recusa P0001 'sim_so_card_interno' (desvio consciente da tabela 6.6 da spec, ruling do coordenador). Auditoria: 1 evento por Salvar com autor, hora e motivo,",
     "--     chaves 'Grade v<n> <tamanho>' (visiveis a quem nao ve custo) e a quantidade total; nome de cor so da loja do produto. Os wrappers da Lista, do Exportar, do Sheet BOM e da Lista inicial travam pela ordem unica antes das travas deles.",
+    "--   Troca de origem pelo Salvar do Sheet (salvar_card_planejamento): com produto ligado em estado de pedido ou de recebimento recusa P0001 'origem_com_oc' (regra \"sem OC\" do dono, antes so da tela); a troca de comprado para interno",
+    "--     na MESMA chamada em que a grade do card muda recusa P0001 'origem_e_grade_juntas' (nada grava; troca sem mudar a grade passa, como a tela faz hoje).",
   ].join("\n"),
 };

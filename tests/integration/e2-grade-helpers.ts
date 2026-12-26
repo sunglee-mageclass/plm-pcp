@@ -246,7 +246,7 @@ export const MD5_720_DEPOIS: Record<string, string> = {
   "public._salvar_produto_importado_core(uuid,jsonb,jsonb,jsonb)": "bed58cba6d0781a23d6803d4e2163535",
 };
 
-/** md5 DEPOIS da 999730 (card -> produto) nas 8 funcoes que ela redefine; a 730 esta no ar nesta txn se alguma esta no DEPOIS. */
+/** md5 DEPOIS da 999730 (card -> produto) nas 9 funcoes que ela redefine; a 730 esta no ar nesta txn se alguma esta no DEPOIS. */
 export const MD5_730_DEPOIS: Record<string, string> = {
   "public._salvar_grade_revenda_core(uuid,jsonb,integer)": "545af48440eeb9790e828749bdc0ff21",
   "public._salvar_modelo_bom_core(uuid,jsonb,jsonb,jsonb,integer)": "dbbcca49ae809fdc6f7816a20719c9c5",
@@ -257,9 +257,11 @@ export const MD5_730_DEPOIS: Record<string, string> = {
   // rodada de correcao 1: os 2 wrappers que travam o card pela ordem unica (I1)
   "public.salvar_modelo_bom(uuid,jsonb,jsonb,jsonb,integer)": "52dea1d74aefeb293904fb22782ed541",
   "public.salvar_grade_revenda_inicial(uuid,jsonb,integer)": "b0e134aa6f0081abd0a0053267669d97",
+  // rodada de correcao 2 (ruling T3-r1b): a troca de origem do Sheet (antes c62fcd83, o texto da 995000)
+  "public.salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)": "af92e30849f20c2875f8f0f220b149d0",
 };
 
-/** Desfaz NESTA txn a 999730 (o `_down` devolve os 8 textos de ANTES; as 4 novas ficam inertes). LIFO: a 730 fica por cima da 720 e de E1/Explosao/S3d/995500. No-op sem ela no ar. */
+/** Desfaz NESTA txn a 999730 (o `_down` devolve os 9 textos de ANTES; as 4 novas ficam inertes). LIFO: a 730 fica por cima da 720 e de E1/Explosao/S3d/995500. No-op sem ela no ar. */
 export async function desfazE2_730SePreciso(c: Client): Promise<void> {
   for (const [sig, depois] of Object.entries(MD5_730_DEPOIS)) {
     if ((await md5Fn(c, sig)) === depois) {

@@ -6,6 +6,7 @@ public.salvar_grade_revenda(uuid,jsonb,integer)	antes=2172a08c7047499bee90e50db9
 public.exportar_salvar_grades(jsonb)	antes=164a69f858507805bdb2123c9cbaaaee	depois=0758c950ef7cbb11d56eb94342b5d21d
 public.salvar_modelo_bom(uuid,jsonb,jsonb,jsonb,integer)	antes=ecd24d9a56e543d4a9588cf68c3c248a	depois=52dea1d74aefeb293904fb22782ed541
 public.salvar_grade_revenda_inicial(uuid,jsonb,integer)	antes=6aa7dcfb2bf754e404f4b0233c55bbb7	depois=b0e134aa6f0081abd0a0053267669d97
+public.salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)	antes=c62fcd83a40dbb270cb23e7d50ce875e	depois=af92e30849f20c2875f8f0f220b149d0
 public._grade_comprado_foto_card(uuid)	nova	depois=f7af90656d38a82c34c4bbd13edebf6f
 public._grade_comprado_estado_card(uuid)	nova	depois=04929fd020a551c9c232596734d2f885
 public._grade_comprado_travar_card(uuid)	nova	depois=e091c270bb729a698c24cde9974e579f
