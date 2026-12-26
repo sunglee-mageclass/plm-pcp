@@ -35,6 +35,7 @@
 --   public._obrig_unidades()                                       DEPOIS 823fddb198294f5bbbc21665b22b400a
 --   public._obrig_na_comprado()                                    DEPOIS f8d085ac9ba72105313e4b93fb5e6e65
 --   public._obrig_cfg(uuid)                                        DEPOIS df5ae05718ffca52be1d7ab08ddea6fc
+--     (2o texto aceito pela guarda da ida, so para soltar o freio: 2aaea989fa7f3dcfd18a8c2ef64ef9f5 = o texto da 999500; o _down daqui nao o toca)
 --   public._obrig_ativo(uuid)                                      DEPOIS 19efe57fbce83f6544594026159d8f62   NEUTRO 12afee7f227ea0580d529229b48c3385
 --   public._obrig_colunas_efetivas(uuid,boolean,text[])            DEPOIS aede07c7c6b55f91781241a76dbd19c4   NEUTRO ad46371ef69e69903aad4763288274fa
 --   public._obrig_exigidos(uuid,boolean,text)                      DEPOIS 10c64ebd1f764576302ade6f60dbcd3a   NEUTRO 6bf13cddb7933cb35a820a1e04fb0680
