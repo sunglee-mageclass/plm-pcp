@@ -13,6 +13,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { A730 } from "./alvo-730.mjs";
+import { A740 } from "./alvo-740.mjs";
 import { fileURLToPath } from "node:url";
 
 const AQUI = dirname(fileURLToPath(import.meta.url));
@@ -483,6 +484,7 @@ const REDEF_720 = [
 ];
 
 const ALVOS = {
+  "740": A740,
   "730": A730,
   "720": {
     ts: "20261231999720",
@@ -508,7 +510,7 @@ function aplicaTrocas(texto, trocas, nome) {
 
 async function main() {
   const A = ALVOS[ALVO];
-  if (!A) throw new Error(`alvo desconhecido: ${ALVO} (use 720 ou 730)`);
+  if (!A) throw new Error(`alvo desconhecido: ${ALVO} (use 720, 730 ou 740)`);
   const GAT = A.gatilhos ?? [];
   // SQL de conferencia de um gatilho (existe na tabela, ligado ao funcao certa, antes/por linha/update, habilitado, com o texto da definicao esperado em partes)
   const gatOk = (g) => `EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = to_regclass('${g.tabela}') AND t.tgname = '${g.nome}' AND NOT t.tgisinternal AND t.tgfoid = to_regprocedure('${g.fn}') AND t.tgenabled = 'O' AND t.tgtype = ${g.tgtype} AND pg_get_triggerdef(t.oid) ~ '${g.defRe}')`;

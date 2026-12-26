@@ -1,0 +1,265 @@
+CREATE OR REPLACE FUNCTION public._salvar_oc_p_acabado_itens_core(_id uuid, _dados jsonb, _itens jsonb, _rev_base integer DEFAULT NULL::integer)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_tenant uuid;
+  v_oc_id uuid;
+  v_status text;
+  v_rev int;
+  it jsonb;
+  v_item_id uuid;
+  v_ids_mantidos uuid[] := ARRAY[]::uuid[];
+  v_ordem int := 0;
+  v_prod_id uuid;
+  v_montado jsonb;
+  v_mot text[];
+  v_empresa uuid;
+  v_oc_status text;
+  v_atual record;
+  v_bruto numeric; v_vtd numeric; v_vur numeric;
+  v_qtd int; v_vu numeric; v_dp numeric;
+  v_soma_pedida numeric; v_tem_neg boolean;
+  v_sig text; v_itens_sigla jsonb;
+  v_resp uuid;
+  v_e2_prods uuid[];    -- [e2 grade] produtos do pedido (itens gravados + payload) desta loja
+  v_e2_cards uuid[];    -- [e2 grade] cards desses produtos
+  v_e2_cards2 uuid[];   -- [e2 grade] os mesmos, lidos de novo depois da trava
+  v_e2_num text;        -- [e2 grade] numero da OC (motivo da Auditoria)
+BEGIN
+  IF auth.uid() IS NULL THEN RAISE EXCEPTION 'nao_autenticado' USING ERRCODE = '42501'; END IF;
+  v_tenant := public.get_user_tenant_id();
+  IF v_tenant = '00000000-0000-0000-0000-000000000000'::uuid THEN
+    RAISE EXCEPTION 'Loja inativa ou sem tenant' USING ERRCODE = '42501';
+  END IF;
+
+  IF _id IS NULL THEN
+    -- OC avulsa nova (tela "Novo pedido"): numero pelo helper, cabecalho em branco (produtos vem nos itens).
+    v_empresa := nullif(_dados->>'empresa_id','')::uuid;
+    v_sig := public._oc_lote_sigla(v_empresa, '[]'::jsonb);
+    INSERT INTO public.ocs_p_acabado (
+      tenant_id, numero, nome_produto, empresa_id, representante_id,
+      data_pedido, data_prevista, prazo_pagamento, parcelas_entrega, data_nota_entrada, anexo_pedido_url,
+      qtd_total, valor_bruto, valor_total_desconto, valor_unitario_real
+    ) VALUES (
+      v_tenant, coalesce(nullif(btrim(_dados->>'numero'),''), public._oc_numero_proximo('ocs_p_acabado', v_tenant, v_sig)), NULL, v_empresa, nullif(_dados->>'representante_id','')::uuid,
+      coalesce(nullif(_dados->>'data_pedido','')::date, current_date), nullif(_dados->>'data_prevista','')::date,
+      coalesce(nullif(_dados->>'prazo_pagamento',''), '30'), coalesce(nullif(_dados->>'parcelas_entrega','')::int, 1),
+      nullif(_dados->>'data_nota_entrada','')::date, _dados->>'anexo_pedido_url', 0, 0, 0, 0
+    ) RETURNING id INTO v_oc_id;
+  ELSE
+    -- trava otimista + cabecalho FOR UPDATE (ordem unica de travas)
+    SELECT rev, status INTO v_rev, v_oc_status FROM public.ocs_p_acabado WHERE id = _id AND tenant_id = v_tenant FOR UPDATE;
+    IF NOT FOUND THEN RAISE EXCEPTION 'nao_encontrado: oc' USING ERRCODE = 'P0002'; END IF;
+    IF _rev_base IS NOT NULL AND v_rev IS DISTINCT FROM _rev_base THEN
+      RAISE EXCEPTION 'conflito_versao: o registro foi salvo por outra pessoa' USING ERRCODE = 'P0409';
+    END IF;
+    v_oc_id := _id;
+    UPDATE public.ocs_p_acabado SET
+      numero = coalesce(nullif(btrim(_dados->>'numero'),''), numero),
+      empresa_id = nullif(_dados->>'empresa_id','')::uuid,
+      representante_id = nullif(_dados->>'representante_id','')::uuid,
+      data_pedido = coalesce(nullif(_dados->>'data_pedido','')::date, data_pedido),
+      data_prevista = nullif(_dados->>'data_prevista','')::date,
+      prazo_pagamento = coalesce(nullif(_dados->>'prazo_pagamento',''), prazo_pagamento),
+      parcelas_entrega = coalesce(nullif(_dados->>'parcelas_entrega','')::int, parcelas_entrega),
+      anexo_pedido_url = _dados->>'anexo_pedido_url',
+      data_nota_entrada = CASE WHEN _dados ? 'data_nota_entrada' THEN nullif(_dados->>'data_nota_entrada','')::date ELSE data_nota_entrada END,
+      updated_at = now()
+    WHERE id = v_oc_id;
+  END IF;
+
+  SELECT empresa_id, numero INTO v_empresa, v_e2_num FROM public.ocs_p_acabado WHERE id = v_oc_id;
+  -- [e2 grade] ordem unica de travas (card, CAD, card, produto) ANTES de qualquer produto do pedido (o gatilho do item trava o produto a cada item e o espelho trava o card): os produtos dos itens gravados e do payload que sao DESTA loja
+  -- (os de fora seguem como antes: a trava de loja do item recusa). Depois da trava le o vinculo de novo: se algum produto trocou de card no meio, outra pessoa mexeu.
+  v_e2_prods := ARRAY(SELECT DISTINCT x.p FROM (SELECT i.produto_acabado_id AS p FROM public.ocs_p_acabado_itens i WHERE i.oc_id = v_oc_id
+                                                   UNION
+                                                   SELECT nullif(e ->> 'produto_acabado_id', '')::uuid FROM jsonb_array_elements(coalesce(_itens, '[]'::jsonb)) e) x
+                        JOIN public.produtos_acabados pr ON pr.id = x.p AND pr.tenant_id = v_tenant WHERE x.p IS NOT NULL ORDER BY x.p);
+  v_e2_cards := ARRAY(SELECT DISTINCT pr.modelo_id FROM public.produtos_acabados pr WHERE pr.id = ANY (v_e2_prods) AND pr.modelo_id IS NOT NULL ORDER BY 1);
+  PERFORM public._grade_comprado_travar(v_e2_cards, 'pa', v_e2_prods);
+  v_e2_cards2 := ARRAY(SELECT DISTINCT pr.modelo_id FROM public.produtos_acabados pr WHERE pr.id = ANY (v_e2_prods) AND pr.modelo_id IS NOT NULL ORDER BY 1);
+  IF v_e2_cards2 IS DISTINCT FROM v_e2_cards THEN
+    RAISE EXCEPTION 'conflito_versao: produto' USING ERRCODE = 'P0409';
+  END IF;
+
+  -- Evita colisao do UNIQUE(oc_id, ordem) ao renumerar na ordem do payload: desloca os itens existentes para uma faixa alta
+  -- (os finais serao 1..N dentro do loop). Itens novos recebem v_ordem 1..N direto (fora da faixa alta).
+  UPDATE public.ocs_p_acabado_itens SET ordem = ordem + 1000000 WHERE oc_id = v_oc_id;
+
+  -- diff por id: percorre os itens enviados (estado completo)
+  FOR it IN SELECT jsonb_array_elements(coalesce(_itens, '[]'::jsonb)) LOOP
+    v_ordem := v_ordem + 1;
+    v_item_id := nullif(it->>'id','')::uuid;
+    -- [#16] responsavel do recebimento: mesma loja (a FK so garante que o colaborador existe). Chave ausente = nada a conferir.
+    v_resp := CASE WHEN it ? 'responsavel_recebimento_id' THEN nullif(it->>'responsavel_recebimento_id','')::uuid END;
+    IF v_resp IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.colaboradores WHERE id = v_resp AND tenant_id = v_tenant) THEN
+      RAISE EXCEPTION 'responsavel_loja_diferente: o responsavel pelo recebimento e de outra loja' USING ERRCODE = 'P0001';
+    END IF;
+
+    IF v_item_id IS NOT NULL THEN
+      -- item EXISTENTE: atualiza. Recebido trava valor/qtd/grade pedida.
+      SELECT status, valor_unitario, desconto_pct, qtd_total, grade_detalhe, produto_acabado_id, grade_proporcao, variantes
+        INTO v_atual FROM public.ocs_p_acabado_itens WHERE id = v_item_id AND oc_id = v_oc_id;
+      IF NOT FOUND THEN RAISE EXCEPTION 'nao_encontrado: item' USING ERRCODE = 'P0002'; END IF;
+
+      -- trocar o produto de um item avulso = "vincular" legado (sem exigir mesmo fornecedor)
+      v_prod_id := coalesce(nullif(it->>'produto_acabado_id','')::uuid, v_atual.produto_acabado_id);
+      v_qtd := coalesce(nullif(it->>'qtd_total','')::int, 0);
+      v_vu := coalesce(nullif(it->>'valor_unitario','')::numeric, 0);
+      v_dp := coalesce(nullif(it->>'desconto_pct','')::numeric, 0);
+
+      IF v_atual.status = 'recebido' THEN
+        IF v_vu IS DISTINCT FROM v_atual.valor_unitario OR v_dp IS DISTINCT FROM v_atual.desconto_pct
+           OR v_qtd IS DISTINCT FROM v_atual.qtd_total
+           OR public._pa_grade_pedida_only(coalesce(it->'grade_detalhe','{}'::jsonb)) IS DISTINCT FROM public._pa_grade_pedida_only(v_atual.grade_detalhe) THEN
+          raise exception 'Item recebido - desfaca o recebimento para alterar valores.' using errcode = 'P0001';
+        END IF;
+      END IF;
+
+      -- grade negativa / Σ pedida <> qtd
+      SELECT coalesce(bool_or(coalesce(nullif(t.value->>'pedida','')::numeric,0) < 0
+             or coalesce(nullif(t.value->>'recebida','')::numeric,0) < 0 or coalesce(nullif(t.value->>'defeito','')::numeric,0) < 0), false),
+             coalesce(sum(coalesce(nullif(t.value->>'pedida','')::numeric,0)),0)
+        INTO v_tem_neg, v_soma_pedida
+        FROM jsonb_each(coalesce(it->'grade_detalhe','{}'::jsonb)) o CROSS JOIN LATERAL jsonb_each(o.value) t;
+      IF v_tem_neg THEN raise exception 'As quantidades da grade nao podem ser negativas.' using errcode = 'P0001'; END IF;
+      IF v_qtd > 0 AND v_soma_pedida <> v_qtd THEN
+        raise exception 'A soma da grade pedida (%) difere da quantidade total (%)', v_soma_pedida, v_qtd using errcode = 'P0001';
+      END IF;
+
+      v_bruto := round(v_qtd * v_vu, 2);
+      v_vtd := round(v_bruto * (1 - v_dp / 100.0), 2);
+      v_vur := CASE WHEN v_qtd > 0 THEN round(v_vtd / v_qtd, 2) ELSE 0 END;
+
+      UPDATE public.ocs_p_acabado_itens SET
+        ordem = v_ordem,
+        produto_acabado_id = v_prod_id,
+        nome_produto = coalesce(nullif(it->>'nome_produto',''), nome_produto),
+        grupo_id = nullif(it->>'grupo_id','')::uuid,
+        categoria_id = nullif(it->>'categoria_id','')::uuid,
+        subcategoria1_id = nullif(it->>'subcategoria1_id','')::uuid,
+        subcategoria2_id = nullif(it->>'subcategoria2_id','')::uuid,
+        ref_fornecedor = it->>'ref_fornecedor',
+        composicao = it->>'composicao',
+        grade_proporcao = coalesce(it->'grade_proporcao','{}'::jsonb),
+        grade_detalhe = coalesce(it->'grade_detalhe','{}'::jsonb),
+        variantes = coalesce(it->'variantes','[]'::jsonb),
+        qtd_total = v_qtd, valor_unitario = v_vu, desconto_pct = v_dp,
+        valor_bruto = v_bruto, valor_total_desconto = v_vtd, valor_unitario_real = v_vur,
+        -- [#16] recebimento do produto grava no Salvar (chave AUSENTE = mantem; vazio/null = limpa). NAO muda status nem materializa CAD/CQ.
+        data_entrega = CASE WHEN it ? 'data_entrega' THEN nullif(it->>'data_entrega','')::date ELSE data_entrega END,
+        nota_fiscal = CASE WHEN it ? 'nota_fiscal' THEN nullif(it->>'nota_fiscal','') ELSE nota_fiscal END,
+        anexo_nf_url = CASE WHEN it ? 'anexo_nf_url' THEN nullif(it->>'anexo_nf_url','') ELSE anexo_nf_url END,
+        responsavel_recebimento_id = CASE WHEN it ? 'responsavel_recebimento_id' THEN v_resp ELSE responsavel_recebimento_id END,
+        devolucao = CASE WHEN it ? 'devolucao' THEN nullif(it->>'devolucao','') ELSE devolucao END,
+        revisao = CASE WHEN it ? 'revisao' THEN nullif(it->>'revisao','') ELSE revisao END,
+        updated_at = now()
+      WHERE id = v_item_id AND oc_id = v_oc_id;
+      v_ids_mantidos := v_ids_mantidos || v_item_id;
+      -- [e2 grade] item TOCADO (pedida, total, proporcao, cores ou produto diferentes do gravado; formato e celula zerada nao contam) com produto: a grade do pedido vai para o produto e para o card
+      -- (recebido, custo fechado e item sem cores nao gravam; devolve o motivo). Item nao tocado nao e processado (divergencia antiga fica para o acerto da ida).
+      IF v_prod_id IS NOT NULL AND (v_prod_id IS DISTINCT FROM v_atual.produto_acabado_id
+           OR public._grade_comprado_item_foto(it->'grade_proporcao', it->'grade_detalhe', it->'variantes', v_qtd)
+              IS DISTINCT FROM public._grade_comprado_item_foto(v_atual.grade_proporcao, v_atual.grade_detalhe, v_atual.variantes, v_atual.qtd_total)) THEN
+        PERFORM public._grade_comprado_oc_para_produto('pa', v_item_id, 'Grade espelhada da OC ' || coalesce(v_e2_num, ''));
+      END IF;
+
+    ELSIF coalesce((it->>'do_produto')::boolean, false) AND nullif(it->>'produto_acabado_id','') IS NOT NULL THEN
+      -- "Adicionar produto" (P-358): monta do produto no servidor. OC recebida recusa; fornecedor igual; motivos.
+      v_prod_id := (it->>'produto_acabado_id')::uuid;
+      SELECT status INTO v_oc_status FROM public.ocs_p_acabado WHERE id = v_oc_id;
+      IF v_oc_status = 'recebido' THEN
+        RAISE EXCEPTION 'oc_recebida_nao_adiciona: OC recebida nao aceita produtos novos' USING ERRCODE = 'P0001';
+      END IF;
+      PERFORM 1 FROM public.produtos_acabados WHERE id = v_prod_id AND tenant_id = v_tenant FOR UPDATE;
+      IF NOT FOUND THEN RAISE EXCEPTION 'nao_encontrado: produto' USING ERRCODE = 'P0002'; END IF;
+      IF v_empresa IS DISTINCT FROM (SELECT empresa_id FROM public.produtos_acabados WHERE id = v_prod_id) THEN
+        RAISE EXCEPTION 'fornecedor_diferente: o produto e de outro fornecedor' USING ERRCODE = 'P0001';
+      END IF;
+      v_mot := public._oc_produto_motivos('pa', v_prod_id);
+      IF array_length(v_mot, 1) IS NOT NULL THEN
+        RAISE EXCEPTION 'pedido_recusado: %: %', (SELECT nome FROM public.produtos_acabados WHERE id = v_prod_id),
+          array_to_string(v_mot, ', ') USING ERRCODE = 'P0001';
+      END IF;
+      v_montado := public._ocpa_item_de_produto(v_tenant, v_prod_id);
+      INSERT INTO public.ocs_p_acabado_itens (
+        tenant_id, oc_id, ordem, produto_acabado_id, nome_produto, grupo_id, categoria_id, subcategoria1_id, subcategoria2_id,
+        ref_fornecedor, composicao, grade_proporcao, grade_detalhe, variantes, qtd_total, valor_unitario, desconto_pct,
+        valor_bruto, valor_total_desconto, valor_unitario_real,
+        data_entrega, nota_fiscal, anexo_nf_url, responsavel_recebimento_id, devolucao, revisao)
+      VALUES (
+        v_tenant, v_oc_id, v_ordem, v_prod_id, v_montado->>'nome_produto', nullif(v_montado->>'grupo_id','')::uuid, nullif(v_montado->>'categoria_id','')::uuid,
+        nullif(v_montado->>'subcategoria1_id','')::uuid, nullif(v_montado->>'subcategoria2_id','')::uuid,
+        v_montado->>'ref_fornecedor', v_montado->>'composicao', coalesce(v_montado->'grade_proporcao','{}'::jsonb),
+        coalesce(v_montado->'grade_detalhe','{}'::jsonb), coalesce(v_montado->'variantes','[]'::jsonb),
+        coalesce((v_montado->>'qtd_total')::int, 0), coalesce((v_montado->>'valor_unitario')::numeric, 0),
+        coalesce((v_montado->>'desconto_pct')::numeric, 0), coalesce((v_montado->>'valor_bruto')::numeric, 0),
+        coalesce((v_montado->>'valor_total_desconto')::numeric, 0), coalesce((v_montado->>'valor_unitario_real')::numeric, 0),
+        nullif(it->>'data_entrega','')::date, nullif(it->>'nota_fiscal',''), nullif(it->>'anexo_nf_url',''), v_resp, nullif(it->>'devolucao',''), nullif(it->>'revisao',''))
+      RETURNING id INTO v_item_id;
+      v_ids_mantidos := v_ids_mantidos || v_item_id;
+
+    ELSE
+      -- item avulso digitado (sem id, sem do_produto)
+      v_qtd := coalesce(nullif(it->>'qtd_total','')::int, 0);
+      v_vu := coalesce(nullif(it->>'valor_unitario','')::numeric, 0);
+      v_dp := coalesce(nullif(it->>'desconto_pct','')::numeric, 0);
+      -- [P-382 #3] mesma validacao do item existente (grade negativa / soma pedida <> qtd) tambem no avulso novo
+      SELECT coalesce(bool_or(coalesce(nullif(t.value->>'pedida','')::numeric,0) < 0
+             or coalesce(nullif(t.value->>'recebida','')::numeric,0) < 0 or coalesce(nullif(t.value->>'defeito','')::numeric,0) < 0), false),
+             coalesce(sum(coalesce(nullif(t.value->>'pedida','')::numeric,0)),0)
+        INTO v_tem_neg, v_soma_pedida
+        FROM jsonb_each(coalesce(it->'grade_detalhe','{}'::jsonb)) o CROSS JOIN LATERAL jsonb_each(o.value) t;
+      IF v_tem_neg THEN raise exception 'As quantidades da grade nao podem ser negativas.' using errcode = 'P0001'; END IF;
+      IF v_qtd > 0 AND v_soma_pedida <> v_qtd THEN
+        raise exception 'A soma da grade pedida (%) difere da quantidade total (%)', v_soma_pedida, v_qtd using errcode = 'P0001';
+      END IF;
+      v_bruto := round(v_qtd * v_vu, 2); v_vtd := round(v_bruto * (1 - v_dp / 100.0), 2);
+      v_vur := CASE WHEN v_qtd > 0 THEN round(v_vtd / v_qtd, 2) ELSE 0 END;
+      INSERT INTO public.ocs_p_acabado_itens (
+        tenant_id, oc_id, ordem, produto_acabado_id, nome_produto, grupo_id, categoria_id, subcategoria1_id, subcategoria2_id,
+        ref_fornecedor, composicao, grade_proporcao, grade_detalhe, variantes, qtd_total, valor_unitario, desconto_pct,
+        valor_bruto, valor_total_desconto, valor_unitario_real,
+        data_entrega, nota_fiscal, anexo_nf_url, responsavel_recebimento_id, devolucao, revisao)
+      VALUES (
+        v_tenant, v_oc_id, v_ordem, nullif(it->>'produto_acabado_id','')::uuid, coalesce(nullif(it->>'nome_produto',''), ''),
+        nullif(it->>'grupo_id','')::uuid, nullif(it->>'categoria_id','')::uuid, nullif(it->>'subcategoria1_id','')::uuid,
+        nullif(it->>'subcategoria2_id','')::uuid, it->>'ref_fornecedor', it->>'composicao', coalesce(it->'grade_proporcao','{}'::jsonb),
+        coalesce(it->'grade_detalhe','{}'::jsonb), coalesce(it->'variantes','[]'::jsonb), v_qtd, v_vu, v_dp, v_bruto, v_vtd, v_vur,
+        nullif(it->>'data_entrega','')::date, nullif(it->>'nota_fiscal',''), nullif(it->>'anexo_nf_url',''), v_resp, nullif(it->>'devolucao',''), nullif(it->>'revisao',''))
+      RETURNING id INTO v_item_id;
+      v_ids_mantidos := v_ids_mantidos || v_item_id;
+      -- [e2 grade] item novo digitado COM produto conta como tocado (o item nascido de "Adicionar produto" nasce igual ao produto: nao chama)
+      IF nullif(it->>'produto_acabado_id', '') IS NOT NULL THEN
+        PERFORM public._grade_comprado_oc_para_produto('pa', v_item_id, 'Grade espelhada da OC ' || coalesce(v_e2_num, ''));
+      END IF;
+    END IF;
+  END LOOP;
+
+  -- itens AUSENTES = tirar. Item recebido nao sai; lista final vazia com itens no servidor recusa.
+  IF EXISTS (SELECT 1 FROM public.ocs_p_acabado_itens WHERE oc_id = v_oc_id AND status = 'recebido'
+             AND NOT (id = ANY(v_ids_mantidos))) THEN
+    RAISE EXCEPTION 'item_recebido_nao_sai: ha produto recebido que nao pode ser tirado' USING ERRCODE = 'P0001';
+  END IF;
+  IF array_length(v_ids_mantidos, 1) IS NULL AND EXISTS (SELECT 1 FROM public.ocs_p_acabado_itens WHERE oc_id = v_oc_id) THEN
+    RAISE EXCEPTION 'oc_sem_produtos: exclua a OC' USING ERRCODE = 'P0001';
+  END IF;
+  DELETE FROM public.ocs_p_acabado_itens WHERE oc_id = v_oc_id AND NOT (id = ANY(v_ids_mantidos));
+
+  -- UPDATE unico do cabecalho (derivados; refaz parcelas) + sincroniza preco do produto POR item
+  PERFORM public._ocpa_aplicar_derivados(v_oc_id);
+  FOR v_prod_id IN
+    SELECT DISTINCT produto_acabado_id FROM public.ocs_p_acabado_itens WHERE oc_id = v_oc_id AND produto_acabado_id IS NOT NULL
+  LOOP
+    UPDATE public.produtos_acabados pa SET
+      valor_unitario = it2.valor_unitario, desconto_pct = it2.desconto_pct, updated_at = now()
+      FROM public.ocs_p_acabado_itens it2
+      WHERE pa.id = v_prod_id AND pa.tenant_id = v_tenant AND it2.oc_id = v_oc_id AND it2.produto_acabado_id = v_prod_id;
+    PERFORM public._pa_recomputar_precos_modelo(v_prod_id);
+  END LOOP;
+
+  RETURN v_oc_id;
+END $function$

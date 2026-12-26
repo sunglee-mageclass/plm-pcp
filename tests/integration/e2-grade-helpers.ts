@@ -37,13 +37,19 @@ export const E2_ARQ: Record<string, E2Arq> = {
     drop: "supabase/rollback/20261231999730_e2_grade_card_produto_down_drop.sql",
     guc: "app.confirmo_apagar_e2_grade",
   },
+  "999740": {
+    mig: "supabase/migrations/20261231999740_e2_grade_oc.sql",
+    down: "supabase/rollback/20261231999740_e2_grade_oc_down.sql",
+    drop: "supabase/rollback/20261231999740_e2_grade_oc_down_drop.sql",
+    guc: "app.confirmo_apagar_e2_grade",
+  },
 };
 
 /** Ordem de cima para baixo da cadeia (a mais nova primeiro): quem vem por cima sai antes (LIFO). Cada tarefa da frente acrescenta a sua migration aqui. */
-export const E2_CADEIA_DESFAZER: Record<string, string[]> = { "999710": ["999720"], "999720": ["999730"] };
+export const E2_CADEIA_DESFAZER: Record<string, string[]> = { "999710": ["999720"], "999720": ["999730"], "999730": ["999740"] };
 
 /** As funcoes NOVAS de cada migration (para saber se ela esta no ar e se o `_down_drop` ja apagou). */
-const E2_SENTINELA: Record<string, string> = { "999720": "public._grade_comprado_explosao(uuid,boolean)", "999730": "public._grade_comprado_card_para_produto(uuid,jsonb,text,boolean)" };
+const E2_SENTINELA: Record<string, string> = { "999720": "public._grade_comprado_explosao(uuid,boolean)", "999730": "public._grade_comprado_card_para_produto(uuid,jsonb,text,boolean)", "999740": "public._grade_comprado_oc_para_produto(text,uuid,text,boolean)" };
 
 /**
  * T2-c5: o ciclo da migration de baixo (`_down_drop` da 710) recusa com a migration de cima no ar (as funcoes dela citam a base). Desfaz NESTA txn as sucessoras no ar
@@ -261,8 +267,25 @@ export const MD5_730_DEPOIS: Record<string, string> = {
   "public.salvar_card_planejamento(uuid,jsonb,integer,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb)": "16e639b95b1c66c3d6120a4b951c0256",
 };
 
+/** md5 DEPOIS da 999740 (OC -> produto -> card) nas funcoes que ela redefine (etapa i: os 2 nucleos do Salvar dos itens da OC; as etapas ii e iii acrescentam as suas); a 740 esta no ar nesta txn se alguma esta no DEPOIS. */
+export const MD5_740_DEPOIS: Record<string, string> = {
+  "public._salvar_oc_p_acabado_itens_core(uuid,jsonb,jsonb,integer)": "3bbe07852ddc9f22bb597350b95d3f35",
+  "public._salvar_oc_importado_itens_core(uuid,jsonb,jsonb,jsonb,integer)": "e56ba87ebdb9b66a93fe0c8908df1a38",
+};
+
+/** Desfaz NESTA txn a 999740 (o `_down` devolve os textos de ANTES; as funcoes novas ficam inertes). LIFO: a 740 fica por cima da 730. No-op sem ela no ar. */
+export async function desfazE2_740SePreciso(c: Client): Promise<void> {
+  for (const [sig, depois] of Object.entries(MD5_740_DEPOIS)) {
+    if ((await md5Fn(c, sig)) === depois) {
+      await aplicaE2(c, "999740", "down");
+      return;
+    }
+  }
+}
+
 /** Desfaz NESTA txn a 999730 (o `_down` devolve os 9 textos de ANTES; as 4 novas ficam inertes). LIFO: a 730 fica por cima da 720 e de E1/Explosao/S3d/995500. No-op sem ela no ar. */
 export async function desfazE2_730SePreciso(c: Client): Promise<void> {
+  await desfazE2_740SePreciso(c); // LIFO: a 999740 sai antes da 999730
   for (const [sig, depois] of Object.entries(MD5_730_DEPOIS)) {
     if ((await md5Fn(c, sig)) === depois) {
       await aplicaE2(c, "999730", "down");

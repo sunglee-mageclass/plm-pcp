@@ -372,6 +372,22 @@ export const LOSSG_SUCESSORAS: LossgSucessora[] = [
     dropGuc: "app.confirmo_apagar_e2_grade",
     foraDoGancho: true,
   },
+  // 999740 (Deploy E, parte d / E2, Tarefa 4): OC -> produto -> card. Redefine os 2 nucleos do Salvar dos itens da OC (R13) POR CIMA da 730. `foraDoGancho`: vive pela copia local.
+  {
+    id: "999740",
+    arq: {
+      mig: "supabase/migrations/20261231999740_e2_grade_oc.sql",
+      down: "supabase/rollback/20261231999740_e2_grade_oc_down.sql",
+      drop: "supabase/rollback/20261231999740_e2_grade_oc_down_drop.sql",
+    },
+    sentinela: "public._grade_comprado_oc_para_produto(text,uuid,text,boolean)",
+    MD5: {
+      "public._salvar_oc_p_acabado_itens_core(uuid,jsonb,jsonb,integer)": { antes: "b7965b2e1bc88602b6a0599bb7d590eb", depois: "3bbe07852ddc9f22bb597350b95d3f35" },
+      "public._salvar_oc_importado_itens_core(uuid,jsonb,jsonb,jsonb,integer)": { antes: "bb1b85d5e55e15bf62468f83ef6396c8", depois: "e56ba87ebdb9b66a93fe0c8908df1a38" },
+    },
+    dropGuc: "app.confirmo_apagar_e2_grade",
+    foraDoGancho: true,
+  },
 ];
 
 /** As sucessoras cuja migration existe no disco, na ordem de aplicação. `existe`/`reg` injetáveis só para testar o próprio harness. */
