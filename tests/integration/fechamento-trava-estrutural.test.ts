@@ -132,6 +132,13 @@ const ESCRITORES_E1_T5_ENTRAM = [
   "_e1_correcao_desfazer(uuid[])", // DELETE+INSERT das mesmas tabelas a partir do backup (a volta da correcao, so quando o dono manda)
 ];
 
+// Deploy E parte (c) (20261231999700_card_nasce_desenvolvimento): o gatilho de INSTRUCAO `fn_grade_programada_nasce_dev` (AFTER INSERT em modelo_grades) ENTROU como escritor. Classificacao (modelo A, "sistema"):
+// DEFINER sem EXECUTE para o usuario (gatilho; ninguem o chama), so faz UPDATE de `grades_programada` (coluna NEUTRA em `fn_custo_fechado_composicao`) nas linhas que o proprio INSERT acabou de
+// criar, e so de card que nasceu no Desenvolvimento; a escrita de USUARIO em card FECHADO segue barrada ANTES, no INSERT, pelo trg_aab_custo_fechado. So conta quando o corpo vivo e o da 999700
+// (md5 do DEPOIS dela): com o `_down` (corpo neutro, sem DML) ou sem a migration ele nao entra na lista; corpo diferente com DML aparece em `novos` e pede nova classificacao.
+const ESCRITORES_NASCE_DEV_ENTRA = "fn_grade_programada_nasce_dev()";
+const MD5_NASCE_DEV_PROG_DEPOIS = "af7be6220718743800f7acfac8ebd8bd";
+
 // usuario comum da Loja Teste (Planejamento + Desenvolvimento + aprovacao de MO + chaves de fechamento)
 const U = "0c0c0c0c-0000-4000-8000-0000000f0112";
 
@@ -569,7 +576,10 @@ describe.skipIf(!RODA)("fechamento 11.2 — (f) mapa de escritores das 7 tabelas
       const saem = e1t4 ? [...ESCRITORES_E1_SAEM, ...ESCRITORES_E1_T4_SAEM] : ESCRITORES_E1_SAEM;
       const e1t5 = await e1Viva(c, E1_MIGS[4]); // com a T5 (170000) viva entram os 2 escritores da correcao
       const entram = [...(e1t4 ? [...ESCRITORES_E1_ENTRAM, ...ESCRITORES_E1_T4_ENTRAM] : ESCRITORES_E1_ENTRAM), ...(e1t5 ? ESCRITORES_E1_T5_ENTRAM : [])];
-      const esperado = e1 ? [...ESCRITORES_CONGELADOS.filter((f) => !saem.includes(f)), ...entram] : ESCRITORES_CONGELADOS;
+      const base = e1 ? [...ESCRITORES_CONGELADOS.filter((f) => !saem.includes(f)), ...entram] : ESCRITORES_CONGELADOS;
+      // Deploy E (c): com a 999700 viva (corpo = o DEPOIS dela) entra o gatilho `fn_grade_programada_nasce_dev` (classificado acima)
+      const nasceDevMd5 = (await c.query("SELECT md5(pg_get_functiondef(to_regprocedure('public.fn_grade_programada_nasce_dev()'))) AS m WHERE to_regprocedure('public.fn_grade_programada_nasce_dev()') IS NOT NULL")).rows[0]?.m ?? null;
+      const esperado = nasceDevMd5 === MD5_NASCE_DEV_PROG_DEPOIS ? [...base, ESCRITORES_NASCE_DEV_ENTRA] : base;
       const novos = vivos.filter((f) => !esperado.includes(f));
       const sumidos = esperado.filter((f) => !vivos.includes(f));
       // novo escritor = classificar (usuario sob modelo A / sistema / novo card) e acrescentar na lista; sumido = atualizar a lista.

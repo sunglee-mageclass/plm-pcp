@@ -9,8 +9,13 @@
     fazer"); `modelos.origem='revenda'` (coluna pré-existente) marca o card espelho. **REF**:
     gerada na CRIAÇÃO do produto (nº de 8 dígitos por loja, `_ref_num_digitos`, contador único + sigla — trigger `fn_produto_acabado_ref`)
     e **copiada DIRETO pra `modelos.ref`** quando o card é criado (`criar_card_produto_acabado`)
-    — passa por FORA do fluxo `ref_auto`→aprovar da invariante 11 (o card nasce com
-    `ordem_criacao_enviada=false`, então `fn_modelo_ref_auto` nunca mexe nele). **Grupo
+    — passa por FORA do fluxo `ref_auto`→aprovar da invariante 11. Com a opção "Nascer direto no Desenvolvimento" (PA/PI) DESLIGADA, o card nasce com
+    `ordem_criacao_enviada=false`, então `fn_modelo_ref_auto` nunca mexe nele. LIGADA (Deploy E parte c, `20261231999700`; `config-da-loja.md`), o card nasce com
+    `ordem_criacao_enviada=true` e a REF do comprado JÁ gravada no nascimento (a do produto, ou a que o próprio gatilho `trg_modelo_00_nasce_dev` gera pela regra
+    oficial de comprado quando nasce sem espelho prévio), sem gastar número extra; card PA/PI que nasce sem Categoria só ganha a REF quando a Categoria é preenchida
+    (aí o `fn_modelo_ref_auto` usa a sigla de interno — anotado, M-4). **Produto criado A PARTIR de um card que já tem REF** (botão "Criar produto acabado" ou criação
+    automática do Salvar, acabado e importado): o produto nasce com a REF DO CARD (`lerRefDoCard`, `planejamento-detail/ref-do-card.ts`) — espelho 1:1, um número só; leitura
+    da REF com erro (ou card que não vem) PARA e avisa (nunca cria com `ref` vazia); só o card realmente sem REF segue sem `ref` e o produto gera a dele. **Grupo
     Acessórios** (nome normalizado contém `'acessor'`, `_grupo_eh_acessorio`/`ehGrupoAcessorio`
     espelhados banco↔TS) tem regra própria: grade única `"UN"` (sem tamanho), REF no formato
     2G+3CAT (em vez de 2G+1C+2S) e nº de OC terminando em `ACE`. **OC** (`ocs_p_acabado`):

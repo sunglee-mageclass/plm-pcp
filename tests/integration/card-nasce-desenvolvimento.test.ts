@@ -370,3 +370,221 @@ describe.skipIf(!RODA)("card-nasce-desenvolvimento (999700) — ida, volta LIFO,
     });
   });
 });
+
+// ───────────────────────── Correção 1 (Deploy E c): I-1 e as portas que faltavam (M-6) ─────────────────────────
+type Taxo = { cat_id: string; grupo_id: string; sub1_id: string | null };
+const FLUXO_PP = ["reprovado", "ficha_criada", "em_modelagem", "compra", "aprovado"];
+const FLUXO_COMPRADO = ["reprovado", "compra", "aprovado"];
+
+async function preparaPortas(c: Client): Promise<{ tax: Taxo; col: string }> {
+  await garantirIda(c);
+  await prepararLoja(c, { permitidos: [], colunas: {}, fluxo: FLUXO_PP, fluxoComprado: FLUXO_COMPRADO });
+  await entraComo(c, null);
+  const tax = await um<Taxo>(
+    c,
+    `SELECT cp.id AS cat_id, cp.grupo_id,
+            (SELECT s.id FROM public.subcategorias1_produto s WHERE s.categoria_id = cp.id AND s.tenant_id = $1 LIMIT 1) AS sub1_id
+       FROM public.categorias_produto cp WHERE cp.tenant_id = $1 AND cp.grupo_id IS NOT NULL LIMIT 1`,
+    [T],
+  );
+  await c.query(
+    "UPDATE public.tenant_config SET modules = coalesce(modules, '{}'::jsonb) || '{\"criacao\":true,\"produto_acabado\":true,\"produto_importado\":true}'::jsonb WHERE tenant_id = $1",
+    [T],
+  );
+  const col = (await um<{ id: string }>(c, "SELECT id FROM public.colecoes WHERE tenant_id = $1 LIMIT 1", [T])).id;
+  return { tax, col };
+}
+async function chaves(c: Client, pp: boolean, pa: boolean, pi: boolean): Promise<void> {
+  await entraComo(c, null);
+  await c.query("UPDATE public.tenant_config SET nasce_dev_pp = $2, nasce_dev_pa = $3, nasce_dev_pi = $4 WHERE tenant_id = $1", [T, pp, pa, pi]);
+}
+type LinhaCard = { ordem: boolean; col: string | null; ref: string | null; ref_auto: string | null; mesmo_ts: boolean | null };
+async function lerCard(c: Client, id: string): Promise<LinhaCard> {
+  await entraComo(c, null);
+  return um<LinhaCard>(
+    c,
+    "SELECT ordem_criacao_enviada AS ordem, status_desenvolvimento AS col, ref, ref_auto, (ordem_criacao_enviada_at = created_at) AS mesmo_ts FROM public.modelos WHERE id = $1",
+    [id],
+  );
+}
+/** Programada congelada: toda linha de grade com total > 0 tem `grades_programada = grades`; devolve quantas linhas com grade existem. */
+async function programadaCongelada(c: Client, modeloId: string): Promise<number> {
+  await entraComo(c, null);
+  const r = await c.query(
+    "SELECT count(*)::int AS n, count(*) FILTER (WHERE grades_programada IS NOT DISTINCT FROM grades)::int AS ok FROM public.modelo_grades WHERE modelo_id = $1 AND coalesce(grade_total, 0) > 0",
+    [modeloId],
+  );
+  expect(r.rows[0].ok).toBe(r.rows[0].n);
+  return r.rows[0].n;
+}
+/** O proximo numero de REF da loja (leitura; precisa de usuario logado). */
+const proximoN = async (c: Client) => {
+  await comoUsuario(c, U);
+  return um<{ n: string }>(c, "SELECT public.ref_proximo_numero(NULL)::text AS n");
+};
+const idDe = (r: any): string => (typeof r === "string" ? r : r?.modelo_id ?? r?.id ?? r?.[0]?.modelo_id ?? r?.[0]?.id ?? r?.[0]);
+
+describe.skipIf(!RODA)("card-nasce-desenvolvimento (999700) — correcao 1: REF do produto = REF do card (I-1) e as portas de criacao (M-6)", () => {
+  it("I-1: card PA/PI nascido no Dev + criar o produto como o botao faz (mandando a REF do card) = REF igual nas duas pontas e UM numero gasto (o lado do banco do que a tela manda; a tela: tests/unit/ref-do-card-produto.test.ts)", async () => {
+    await withTx(async (c) => {
+      const { tax } = await preparaPortas(c);
+      await chaves(c, false, true, true);
+      for (const [origem, rpc, tabela] of [
+        ["revenda", "salvar_produto_acabado", "produtos_acabados"],
+        ["importado", "salvar_produto_importado", "produtos_importados"],
+      ] as const) {
+        await comoUsuario(c, U);
+        // o card nasce no Desenvolvimento ja com a REF (tem Categoria): gasta 1 numero
+        const antes = await proximoN(c);
+        const card = await um<{ id: string; ref: string }>(
+          c,
+          "INSERT INTO public.modelos (tenant_id, nome, origem, categoria_principal_id) VALUES ($1, $2, $3, $4) RETURNING id, ref",
+          [T, `I1 ${origem}`, origem, tax.cat_id],
+        );
+        expect(card.ref).toMatch(/[0-9]+$/);
+        const apos = await proximoN(c);
+        expect(Number(apos.n)).toBe(Number(antes.n) + 1);
+
+        // o botao (agora): lê a REF do card e a manda em `_dados.ref`
+        const dados = JSON.stringify({ nome: `I1 ${origem}`, ref: card.ref, grupo_id: tax.grupo_id, categoria_id: tax.cat_id });
+        const extra = origem === "importado" ? ", '[]'::jsonb, NULL::int" : "";
+        const pid = (await um<{ id: string }>(c, `SELECT public.${rpc}(NULL, $1::jsonb, '[]'::jsonb${extra}) AS id`, [dados])).id;
+        await c.query(`UPDATE public.${tabela} SET modelo_id = $2 WHERE id = $1`, [pid, card.id]);
+        const prod = await um<{ ref: string }>(c, `SELECT ref FROM public.${tabela} WHERE id = $1`, [pid]);
+        const depois = await proximoN(c);
+        expect(prod.ref).toBe(card.ref);
+        expect((await lerCard(c, card.id)).ref).toBe(card.ref);
+        expect(Number(depois.n)).toBe(Number(apos.n)); // o produto NAO gastou outro numero
+        await entraComo(c, null);
+      }
+    });
+  });
+
+  it("portas PP: Plan. Tecido criar card e Replicar do Plan. Tecido — ligado nasce com Ordem, na 1a coluna, REF/ref_auto certa (Replicar nao gasta numero); desligado = como hoje", async () => {
+    await withTx(async (c) => {
+      const { tax, col } = await preparaPortas(c);
+      const slot = (nome: string) => JSON.stringify({ nome, categoria_id: tax.cat_id, tamanho_tipo: "letra" });
+      // desligado: como hoje
+      await chaves(c, false, false, false);
+      await comoUsuario(c, U);
+      const off = idDe((await um<{ r: unknown }>(c, "SELECT public.plan_tecido_criar_card($1, $2::jsonb) AS r", [col, slot("PT Desligado")])).r);
+      const cOff = await lerCard(c, off);
+      expect(cOff.ordem).toBe(false);
+      expect(cOff.mesmo_ts).toBeNull();
+      // ligado: criar card
+      await chaves(c, true, false, false);
+      await comoUsuario(c, U);
+      const on = idDe((await um<{ r: unknown }>(c, "SELECT public.plan_tecido_criar_card($1, $2::jsonb) AS r", [col, slot("PT Ligado")])).r);
+      const cOn = await lerCard(c, on);
+      expect(cOn).toMatchObject({ ordem: true, col: "ficha_criada", mesmo_ts: true });
+      expect(cOn.ref_auto).toBeTruthy();
+      // Replicar (a fonte e o card criado com a chave desligada): a replica nasce no Dev e copia ref/ref_auto SEM gastar numero
+      await entraComo(c, null);
+      await c.query("UPDATE public.modelos SET ref = 'TX00000050', ref_auto = 'TX00000050' WHERE id = $1", [off]);
+      await comoUsuario(c, U);
+      const antes = await proximoN(c);
+      const rep = await um<{ r: unknown }>(c, "SELECT public.replicar_cards_plan_tecido($1, NULL::uuid, ARRAY[$2]::uuid[], NULL::int) AS r", [col, off]);
+      const novos = await c.query("SELECT id FROM public.modelos WHERE tenant_id = $1 AND nome LIKE 'PT Desligado%' AND id <> $2", [T, off]);
+      expect(novos.rows.length, JSON.stringify(rep.r)).toBeGreaterThan(0);
+      const cRep = await lerCard(c, novos.rows[0].id);
+      expect(cRep).toMatchObject({ ordem: true, col: "ficha_criada", mesmo_ts: true });
+      expect(cRep.ref).toBe("TX00000050");
+      const depois = await proximoN(c);
+      expect(depois.n).toBe(antes.n);
+      // Replicar com a chave desligada = como hoje
+      await chaves(c, false, false, false);
+      await comoUsuario(c, U);
+      await c.query("SELECT public.replicar_cards_plan_tecido($1, NULL::uuid, ARRAY[$2]::uuid[], NULL::int)", [col, off]);
+      const todos = await c.query("SELECT ordem_criacao_enviada AS o FROM public.modelos WHERE tenant_id = $1 AND nome LIKE 'PT Desligado%' AND id <> $2", [T, off]);
+      expect(todos.rows.filter((x: any) => x.o === false).length).toBeGreaterThan(0);
+    });
+  });
+
+  it("portas: importar_modelo_linha (PP) e importar_produto_linha (acabado/importado) — ligado nasce com Ordem, na 1a coluna, REF certa; desligado = como hoje", async () => {
+    await withTx(async (c) => {
+      const { tax } = await preparaPortas(c);
+      const cabM = (nome: string) => JSON.stringify({ nome, categoria_principal_id: tax.cat_id });
+      const cabP = (nome: string) => JSON.stringify({ nome, grupo_id: tax.grupo_id, categoria_id: tax.cat_id });
+      const modelo = async (nome: string) => {
+        await comoUsuario(c, U);
+        return idDe((await um<{ r: unknown }>(c, "SELECT public.importar_modelo_linha($1::jsonb, '[]'::jsonb, NULL::uuid, false) AS r", [cabM(nome)])).r);
+      };
+      const produto = async (nome: string, tipo: "revenda" | "importado") => {
+        await comoUsuario(c, U);
+        const r = (await um<{ r: any }>(c, "SELECT public.importar_produto_linha($1::jsonb, '[]'::jsonb, $2::text, NULL::uuid, false) AS r", [cabP(nome), tipo])).r;
+        return { modelo: r.modelo_id as string, produto: r.produto_id as string };
+      };
+      // desligado
+      await chaves(c, false, false, false);
+      expect((await lerCard(c, await modelo("IMP PP off"))).ordem).toBe(false);
+      expect((await lerCard(c, (await produto("IMP PA off", "revenda")).modelo)).ordem).toBe(false);
+      expect((await lerCard(c, (await produto("IMP PI off", "importado")).modelo)).ordem).toBe(false);
+      // ligado
+      await chaves(c, true, true, true);
+      const mPp = await lerCard(c, await modelo("IMP PP on"));
+      expect(mPp).toMatchObject({ ordem: true, col: "ficha_criada", mesmo_ts: true });
+      expect(mPp.ref_auto).toBeTruthy();
+      for (const tipo of ["revenda", "importado"] as const) {
+        const antes = await proximoN(c);
+        const r = await produto(`IMP ${tipo} on`, tipo);
+        const card = await lerCard(c, r.modelo);
+        expect(card, tipo).toMatchObject({ ordem: true, col: "compra", mesmo_ts: true });
+        const tabela = tipo === "revenda" ? "produtos_acabados" : "produtos_importados";
+        const prod = await um<{ ref: string }>(c, `SELECT ref FROM public.${tabela} WHERE id = $1`, [r.produto]);
+        expect(card.ref, tipo).toBe(prod.ref); // REF do card = REF do produto
+        const depois = await proximoN(c);
+        expect(Number(depois.n), tipo).toBe(Number(antes.n) + 1); // so o produto gastou numero (o card reaproveita)
+      }
+    });
+  });
+
+  it("portas: Replicar PA e Replicar PI — ligado nasce com Ordem na 1a coluna, REF da replica = a do produto, Programada congelada quando ha grade; desligado = como hoje", async () => {
+    await withTx(async (c) => {
+      const { tax, col } = await preparaPortas(c);
+      await entraComo(c, null);
+      const pa = await um<{ id: string }>(
+        c,
+        `INSERT INTO public.produtos_acabados (tenant_id, nome, grupo_id, categoria_id, subcategoria1_id, grade_proporcao, qtd_total)
+         VALUES ($1, 'REP PA', $2, $3, $4, '{"P":1,"M":2}'::jsonb, 30) RETURNING id`,
+        [T, tax.grupo_id, tax.cat_id, tax.sub1_id],
+      );
+      await c.query("INSERT INTO public.produto_acabado_variantes (tenant_id, produto_acabado_id, ordem, peso, qtd) VALUES ($1, $2, 1, 1, 12), ($1, $2, 2, 1, 18)", [T, pa.id]);
+      await chaves(c, false, false, false);
+      await comoUsuario(c, U);
+      await c.query("SELECT public.criar_card_produto_acabado($1)", [pa.id]);
+      const pi = await (async () => {
+        const r = (await um<{ r: any }>(c, "SELECT public.importar_produto_linha($1::jsonb, '[]'::jsonb, 'importado', NULL::uuid, false) AS r", [JSON.stringify({ nome: "REP PI", grupo_id: tax.grupo_id, categoria_id: tax.cat_id })])).r;
+        return r.produto_id as string;
+      })();
+      const novosDe = async (tabela: string, nome: string, excluir: string) => {
+        await entraComo(c, null);
+        return (await c.query(`SELECT p.id, p.ref, m.id AS modelo FROM public.${tabela} p JOIN public.modelos m ON m.id = p.modelo_id WHERE p.tenant_id = $1 AND p.id <> $3 AND m.nome LIKE $2 || '%'`, [T, nome, excluir])).rows;
+      };
+      // desligado = como hoje
+      await comoUsuario(c, U);
+      await c.query("SELECT public.replicar_produtos_acabados($1, NULL::uuid, ARRAY[$2]::uuid[])", [col, pa.id]);
+      await c.query("SELECT public.replicar_produtos_importados($1, NULL::uuid, ARRAY[$2]::uuid[])", [col, pi]);
+      const offPa = await novosDe("produtos_acabados", "REP PA", pa.id);
+      const offPi = await novosDe("produtos_importados", "REP PI", pi);
+      expect(offPa.length).toBeGreaterThan(0);
+      expect(offPi.length).toBeGreaterThan(0);
+      for (const x of [...offPa, ...offPi]) expect((await lerCard(c, x.modelo)).ordem).toBe(false);
+      // ligado
+      await chaves(c, false, true, true);
+      await comoUsuario(c, U);
+      await c.query("SELECT public.replicar_produtos_acabados($1, NULL::uuid, ARRAY[$2]::uuid[])", [col, pa.id]);
+      await c.query("SELECT public.replicar_produtos_importados($1, NULL::uuid, ARRAY[$2]::uuid[])", [col, pi]);
+      const ids = new Set([...offPa, ...offPi].map((x: any) => x.id));
+      const onPa = (await novosDe("produtos_acabados", "REP PA", pa.id)).filter((x: any) => !ids.has(x.id));
+      const onPi = (await novosDe("produtos_importados", "REP PI", pi)).filter((x: any) => !ids.has(x.id));
+      expect(onPa.length).toBeGreaterThan(0);
+      expect(onPi.length).toBeGreaterThan(0);
+      for (const x of [...onPa, ...onPi]) {
+        const card = await lerCard(c, x.modelo);
+        expect(card).toMatchObject({ ordem: true, col: "compra", mesmo_ts: true });
+        expect(card.ref).toBe(x.ref); // REF do card = REF do produto replicado
+      }
+      expect(await programadaCongelada(c, onPa[0].modelo)).toBeGreaterThan(0); // a replica do PA tem grade: Programada congelada
+    });
+  });
+});
