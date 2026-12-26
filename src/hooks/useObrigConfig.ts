@@ -3,7 +3,7 @@
 //  • `useObrigPermitidos(loja)` — o NÍVEL 1: o que a loja PODE exigir (`tenant_config_obrig_permitidos.campos`; a loja só LÊ, quem grava é a RPC do super admin).
 //    queryKey `["obrig-permitidos", loja]`. A tabela não está na publicação do Realtime, então esta key NÃO se refaz sozinha quando o super admin salva em outra aba:
 //    quem grava a lista invalida a key (`CamposObrigatoriosSuperAdminCard`); as outras telas a veem ao refazer a leitura (foco da janela/abrir a tela) — o banco é quem julga.
-//  • `useObrigConfig(loja)` — a config inteira (`ObrigConfig` de `@/lib/obrigatorios/regra`): nível 1 + `obrig_colunas` + `obrig_exige_envio` da loja. A leitura da loja usa a key
+//  • `useObrigConfig(loja)` — a config inteira (`ObrigConfig` de `@/lib/obrigatorios/regra`): nível 1 + `obrig_colunas` + `obrig_exige_envio` da loja + o quadro (`status_kanban`) e a etapa da REF (`ref_exibir_status`) que a coluna da REF de REF / SKU precisa. A leitura da loja usa a key
 //    `["tenant_config", "obrig", loja]`, que começa por "tenant_config" e por isso já se refaz pelo Realtime quando alguém salva a Config da Loja.
 //
 // ⚠️ NUNCA decidir "nada é exigido" a partir de `cfg` sem olhar `pronto`/`erro`: carregando ou com erro `cfg` vem VAZIO (nada exigido), que NÃO é o mesmo que "a loja não exige nada".
@@ -23,8 +23,8 @@ export async function lerObrigPermitidos(tenantId: string): Promise<string[]> {
   return lerObrigConfig(null, data).permitidos;
 }
 
-async function lerConfigObrigDaLoja(tenantId: string): Promise<{ obrig_colunas?: unknown; obrig_exige_envio?: unknown } | null> {
-  const { data, error } = await (supabase.from("tenant_config") as any).select("obrig_colunas, obrig_exige_envio").eq("tenant_id", tenantId).maybeSingle();
+async function lerConfigObrigDaLoja(tenantId: string): Promise<{ obrig_colunas?: unknown; obrig_exige_envio?: unknown; status_kanban?: unknown; ref_exibir_status?: unknown } | null> {
+  const { data, error } = await (supabase.from("tenant_config") as any).select("obrig_colunas, obrig_exige_envio, status_kanban, ref_exibir_status").eq("tenant_id", tenantId).maybeSingle();
   if (error) throw error;
   return data ?? null; // loja sem linha em tenant_config = padrões do banco
 }

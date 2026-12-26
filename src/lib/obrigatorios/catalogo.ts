@@ -12,7 +12,19 @@ import { CONDICAO_BY_KEY } from "../kanban-condicoes";
 /** O aviso que o catálogo do kanban já tem na Subcategoria 2 (kanban-condicoes.ts): vale igual na Subcategoria 1. */
 const AVISO_SUBCATEGORIA2 = CONDICAO_BY_KEY.get("subcategoria2_definida")?.aviso;
 
-export type CampoObrigatorio = { key: string; rotulo: string; aviso?: string };
+/** Avisos curtos das 4 condições da Integração (o `InfoHover` da lista do super admin e da Config da Loja). */
+const AVISO_REF_SKU =
+  "Igual à Integração: REF, SKU de cada cor e tamanho, SKU atualizado e “Tamanho em”. Vale a partir da coluna em que a REF nasce. Card com SKU desatualizado salva, mas não sai da coluna até alguém clicar Regerar e salvar.";
+const AVISO_PRECO_CUSTO = "Confere o custo previsto. Depois do corte, a Integração usa o custo real. Não impede o Salvar; impede sair da coluna sem custo previsto.";
+const AVISO_COR = "Vem do cadastro do tecido (produto interno) ou das variantes do produto (comprado).";
+const AVISO_COR_APELIDO = "A Integração não exige o apelido.";
+
+/**
+ * `integracao: true` = a Integração (API do ERP) também exige este dado (selo "Integração" na lista do super admin). A equivalência com os campos da Integração (`src/lib/integracao/campos.ts`,
+ * `obrigatorio: true`) está fixada no teste `obrigatorios-selo-integracao.test.ts`: Dimensões = Comprimento + Largura + Altura; Descrição = Descrição + Metatag; Grade = Tamanho; Foto do Modelo = Foto.
+ * Fora do selo: Nome (o card sempre exige) e Cor apelido (a Integração NÃO confere o apelido).
+ */
+export type CampoObrigatorio = { key: string; rotulo: string; aviso?: string; integracao?: true };
 
 /** As 43 condições que a loja pode exigir, na ORDEM do catálogo do banco (é a ordem em que o banco devolve as faltas). */
 export const OBRIG_CAMPOS: readonly CampoObrigatorio[] = [
@@ -26,17 +38,17 @@ export const OBRIG_CAMPOS: readonly CampoObrigatorio[] = [
   { key: "lancamento_semana_preenchido", rotulo: "Lançamento" },
   { key: "mes_definido", rotulo: "Mês" },
   { key: "ano_definido", rotulo: "Ano" },
-  { key: "ncm_preenchido", rotulo: "NCM" },
-  { key: "titulo_pagina_preenchido", rotulo: "Título para a página" },
-  { key: "keywords_preenchidas", rotulo: "Keywords (SEO)" },
-  { key: "descricao_produto_preenchida", rotulo: "Descrição do produto" },
-  { key: "peso_preenchido", rotulo: "Peso" },
-  { key: "dimensoes_preenchidas", rotulo: "Dimensões (C × L × A)", aviso: "Conta só com as três medidas." },
+  { key: "ncm_preenchido", rotulo: "NCM", integracao: true },
+  { key: "titulo_pagina_preenchido", rotulo: "Título para a página", integracao: true },
+  { key: "keywords_preenchidas", rotulo: "Keywords (SEO)", integracao: true },
+  { key: "descricao_produto_preenchida", rotulo: "Descrição do produto", integracao: true },
+  { key: "peso_preenchido", rotulo: "Peso", integracao: true },
+  { key: "dimensoes_preenchidas", rotulo: "Dimensões (C × L × A)", aviso: "Conta só com as três medidas.", integracao: true },
   { key: "fornecedor_definido", rotulo: "Fornecedor", aviso: "No produto interno, o fornecedor vem do cadastro do Tecido 1." },
   { key: "tecido_planejado", rotulo: "Tecido planejado" },
-  { key: "preco_venda_preenchido", rotulo: "Preço para venda" },
+  { key: "preco_venda_preenchido", rotulo: "Preço para venda", integracao: true },
   { key: "preco_atacado_preenchido", rotulo: "Preço de atacado" },
-  { key: "preco_anterior_preenchido", rotulo: "Preço anterior" },
+  { key: "preco_anterior_preenchido", rotulo: "Preço anterior", integracao: true },
   { key: "data_lancamento_preenchida", rotulo: "Data de Lançamento (planejada)" },
   { key: "data_lancamento_real_preenchida", rotulo: "Data de Lançamento Real" },
   { key: "servico_mo_preenchido", rotulo: "Mão de obra (valor)" },
@@ -45,22 +57,40 @@ export const OBRIG_CAMPOS: readonly CampoObrigatorio[] = [
   { key: "piloteiro_definido", rotulo: "Piloteiro" },
   { key: "data_desenho_tecnico", rotulo: "Data do Desenho Técnico" },
   { key: "data_aprovacao", rotulo: "Data de Aprovação" },
-  { key: "grade_preenchida", rotulo: "Grade" },
+  { key: "grade_preenchida", rotulo: "Grade", integracao: true },
   { key: "grade_todas_variantes", rotulo: "Grade (todas as cores)" },
   { key: "tecido_com_variante", rotulo: "Tecido com cor" },
   { key: "aviamento_definido", rotulo: "Aviamento" },
   { key: "insumo_definido", rotulo: "Insumo" },
   { key: "anexo_croqui", rotulo: "Croqui" },
   { key: "desenho_tecnico_anexado", rotulo: "Desenho Técnico (anexo)" },
-  { key: "anexo_modelo", rotulo: "Foto do Modelo" },
+  { key: "anexo_modelo", rotulo: "Foto do Modelo", integracao: true },
   { key: "fotos_referencia_anexadas", rotulo: "Fotos de referência" },
   { key: "ficha_medida_anexada", rotulo: "Ficha de Medida" },
   // As 4 da Integração (migration 20261231999600): NÃO são condição do kanban (não entram no seletor de requisitos) e nascem desmarcadas em toda loja.
-  { key: "ref_sku_definidos", rotulo: "REF / SKU" },
-  { key: "preco_custo_calculado", rotulo: "Preço de custo" },
-  { key: "cor_base_definida", rotulo: "Cor base" },
-  { key: "cor_apelido_definida", rotulo: "Cor apelido" },
+  { key: "ref_sku_definidos", rotulo: "REF / SKU", aviso: AVISO_REF_SKU, integracao: true },
+  { key: "preco_custo_calculado", rotulo: "Preço de custo", aviso: AVISO_PRECO_CUSTO, integracao: true },
+  { key: "cor_base_definida", rotulo: "Cor base", aviso: AVISO_COR, integracao: true },
+  { key: "cor_apelido_definida", rotulo: "Cor apelido", aviso: `${AVISO_COR} ${AVISO_COR_APELIDO}` },
 ];
+
+/** As 2 condições DERIVADAS (999600): ninguém as digita, o sistema as calcula depois do Salvar; por isso NÃO impedem o Salvar (`veredito` as tira dos exigidos, ≡ `_obrig_veredito`), mas impedem sair da coluna e os envios. */
+export const OBRIG_DERIVADAS: readonly string[] = ["ref_sku_definidos", "preco_custo_calculado"];
+
+/**
+ * As 4 condições da Integração (999600): o SERVIDOR as calcula (SKU, custo previsto e cadastro da cor moram fora do rascunho da tela). A tela NUNCA decide por elas num rascunho: se uma unidade delas
+ * mudou no Salvar, valem como CUMPRIDAS na prévia e o banco decide (Regra 12: a tela nunca recusa o que o banco aceitaria).
+ */
+export const OBRIG_CALCULADAS_NO_SERVIDOR: readonly string[] = ["ref_sku_definidos", "preco_custo_calculado", "cor_base_definida", "cor_apelido_definida"];
+
+/** O rótulo com a ORIGEM para Cor base / Cor apelido: produto fabricado = cadastro do tecido; comprado = variantes do produto. Outra chave (ou origem desconhecida) = o rótulo de sempre. */
+export function rotuloObrigComOrigem(key: string, comprado: boolean | null | undefined): string {
+  const r = OBRIG_ROTULO.get(key) ?? key;
+  if (key !== "cor_base_definida" && key !== "cor_apelido_definida") return r;
+  if (comprado === true) return `${r} (nas variantes do produto)`;
+  if (comprado === false) return `${r} (no cadastro do tecido)`;
+  return r;
+}
 
 /** chave → rótulo (o nome do campo na tela). */
 export const OBRIG_ROTULO: ReadonlyMap<string, string> = new Map(OBRIG_CAMPOS.map((c) => [c.key, c.rotulo]));

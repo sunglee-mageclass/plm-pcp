@@ -18,7 +18,7 @@ import { normalizarDraftSalvo } from "@/components/planejamento/planejamento-det
 import { normalizarColaboradores, type LinhaColaborador } from "@/lib/equipe/colaboradores";
 import { entradaParaDerivacao, type KanbanAutoConfig } from "@/lib/kanban-auto";
 import { moLinhasEqual, type MoLinha } from "@/lib/mao-obra";
-import { OBRIG_ROTULO, OBRIG_UNIDADES, condicoesDaUnidade } from "@/lib/obrigatorios/catalogo";
+import { OBRIG_CALCULADAS_NO_SERVIDOR, OBRIG_DERIVADAS, OBRIG_ROTULO, OBRIG_UNIDADES, condicoesDaUnidade } from "@/lib/obrigatorios/catalogo";
 import { faltasDoErro, rotulosDasFaltas } from "@/lib/obrigatorios/erro";
 import { exigidosNaPosicao, faltasDoEnvio, fluxoDaOrigem, veredito, type ObrigConfig } from "@/lib/obrigatorios/regra";
 import { posicaoEnvioParaObrig, posicaoParaObrig, type ModeloObrig } from "@/lib/obrigatorios/saida-kanban";
@@ -54,6 +54,8 @@ export type EntradaPrevisao = {
 /** As condições que o cliente NÃO sabe calcular: o banco as deriva (fornecedor do Tecido 1, grade × cores do Tecido 1, tecidos planejados) ou, no card comprado, as grava por outro passo (preço). */
 export const COND_INDETERMINADAS: readonly string[] = [
   "fornecedor_definido", "grade_todas_variantes", "tecido_planejado", "preco_venda_preenchido", "preco_atacado_preenchido",
+  // as 4 da Integração (999600): o servidor as calcula (SKU, custo previsto, cadastro da cor); a tela nunca decide por elas num rascunho
+  ...OBRIG_CALCULADAS_NO_SERVIDOR,
 ];
 const INDET_SO_COMPRADO: ReadonlySet<string> = new Set(["preco_venda_preenchido", "preco_atacado_preenchido"]);
 const PRECO_DERIVADO_NO_COMPRADO: ReadonlySet<string> = new Set(["preco_venda", "preco_atacado"]);
@@ -208,7 +210,8 @@ export function preverSalvar(e: EntradaPrevisao): string[] {
 /** Os exigidos que o rascunho AINDA deixa vazios (o aviso fixo do Sheet), sem olhar o que este Salvar mudou: o que falta preencher para a etapa. */
 export function faltamNoRascunho(e: EntradaPrevisao): string[] {
   const depois = condicoesDepois(e);
-  return e.exigidos.filter((k) => depois[k] !== true);
+  // REF / SKU e Preço de custo (as 2 derivadas) não impedem o Salvar e o sistema as calcula DEPOIS dele: o rascunho nunca as lista (quem as cobra é o banco, ao sair da coluna e no envio)
+  return e.exigidos.filter((k) => depois[k] !== true && !OBRIG_DERIVADAS.includes(k));
 }
 
 // ── o que o rascunho tem ─────────────────────────────────────────────────────────────────────────────────────────────────────────────

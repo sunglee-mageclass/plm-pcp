@@ -44,7 +44,7 @@ const FUNCOES = [
 
 // ───────────────────────── a fixture ─────────────────────────
 interface CasoRegua { nome: string; fluxo: string[]; status: string | null; permitidos: string[]; colunas: Record<string, string>; comprado?: boolean; esperado: string[] }
-interface CasoVeredito { nome: string; exigidos: string[]; depois: Record<string, boolean>; unidades: string[]; regra3: boolean; esperado: string[] }
+interface CasoVeredito { nome: string; desde?: string; exigidos: string[]; depois: Record<string, boolean>; unidades: string[]; regra3: boolean; esperado: string[] }
 interface CasoSaida {
   nome: string; fluxo: string[]; colunas: Record<string, string>; cond: Record<string, boolean>; status: string; limite: string | null; faltam: string[];
   manuais?: string[]; para?: string; destinoOk?: boolean; destinos?: Record<string, boolean>;
@@ -179,7 +179,7 @@ for (const est of ESTADOS) {
   // ───────────────────────── 2) veredito ─────────────────────────
   describe.skipIf(!RODA)(`obrig-regua [${est}] — _obrig_veredito (fixture \`veredito\`)`, () => {
     it("todos os casos da fixture: [] passa; senão os exigidos vazios, na ordem do catálogo", async () => {
-      const casos = fixture().veredito;
+      const casos = fixture().veredito.filter((c) => c.desde === undefined); // os casos `desde: 999600` (derivadas, cores) valem só para a 999600: rodam em obrig-inicio-paridade.test.ts
       expect(casos.length).toBeGreaterThanOrEqual(17);
       await withTx(async (c) => {
         await garante(c, est);

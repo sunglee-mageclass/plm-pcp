@@ -17,7 +17,7 @@
  *  • Coleção, Subcoleção e Lançamento (e, no Importado, Categoria e Subcategorias) são "outra mudança" nesta tela, igual ao banco.
  */
 import { RecusaEsperadaError } from "@/lib/categoria-card-produto";
-import { OBRIG_ROTULO, OBRIG_UNIDADES, condicoesDaUnidade } from "./catalogo";
+import { OBRIG_CALCULADAS_NO_SERVIDOR, OBRIG_ROTULO, OBRIG_UNIDADES, condicoesDaUnidade } from "./catalogo";
 import { faltasDoErro, rotulosDasFaltas } from "./erro";
 import { veredito } from "./regra";
 
@@ -143,14 +143,20 @@ export function previaProduto(i: {
   for (const c of COND_PRECO) {
     if (unidades.some((u) => condicoesDaUnidade(u).includes(c))) depois[c] = true; // indeterminada: cumprida, o banco decide
   }
+  // As 4 da Integração (999600: REF / SKU, Preço de custo, Cor base, Cor apelido) o SERVIDOR calcula: mexeu numa unidade delas neste Salvar (as variantes, "Tamanho em", o valor do produto), a tela não sabe o resultado
+  // e conta como cumprida; o banco decide (Regra 12). Sem unidade mexida vale a `cond` salva (lida do servidor).
+  for (const c of OBRIG_CALCULADAS_NO_SERVIDOR) {
+    if (unidades.some((u) => condicoesDaUnidade(u).includes(c))) depois[c] = true;
+  }
   return veredito(i.exigidos, depois, unidades, true);
 }
 
 // ── o aviso e o erro do produto bloqueado ────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 /** Os campos que o Salvar do produto preenche (a pessoa resolve na própria tela); os outros só se preenchem no card do Planejamento. */
 const CAMPOS_NO_PRODUTO: Record<TipoProduto, ReadonlySet<string>> = {
-  pa: new Set(["categoria_definida", "subcategoria1_definida", "subcategoria2_definida", "linha_definida", "fornecedor_definido", "anexo_modelo", ...COND_PRECO]),
-  pi: new Set(["linha_definida", "fornecedor_definido", "anexo_modelo", ...COND_PRECO]),
+  // Cor base e Cor apelido do produto comprado moram nas VARIANTES do próprio Sheet do produto (999600): a pessoa as resolve aqui, não no card
+  pa: new Set(["categoria_definida", "subcategoria1_definida", "subcategoria2_definida", "linha_definida", "fornecedor_definido", "anexo_modelo", ...COND_PRECO, "cor_base_definida", "cor_apelido_definida"]),
+  pi: new Set(["linha_definida", "fornecedor_definido", "anexo_modelo", ...COND_PRECO, "cor_base_definida", "cor_apelido_definida"]),
 };
 
 /** Separa as faltas: `aqui` = a pessoa preenche neste Sheet; `noCard` = só se preenche no Sheet do card do produto. Ordem recebida. */

@@ -12,7 +12,8 @@ import { fileURLToPath } from "node:url";
 import { hasDb, withTx, um, ehBancoLocal, TENANT_TESTE as T, USER_TESTE as U } from "./db";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
 import { OBRIG_FILA, obrigViva } from "./obrig-helpers";
-import { colunasEfetivas, exigidosNaPosicao, lerObrigConfig, obrigAtivoNaTela, type Fluxo } from "@/lib/obrigatorios/regra";
+import { colunasEfetivas, exigidosNaPosicao, lerObrigConfig, obrigAtivoNaTela, veredito, type Fluxo } from "@/lib/obrigatorios/regra";
+import { casosRefSku, fluxoDoCaso, linhaDoCaso } from "../fixtures/ref-sku-casos";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const MIG = "supabase/migrations/20261231999500_obrig_inicio_kanban.sql";
@@ -72,6 +73,47 @@ describe.skipIf(!RODA)("obrig-inicio-paridade — fixture `inicio`: banco (99950
         const banco = (await um<{ j: { inicio: unknown } }>(c, "SELECT public._obrig_cfg($1::uuid) AS j", [T])).j.inicio;
         expect(lerObrigConfig({ obrig_colunas: caso.obrigColunas }, caso.permitidos).inicio, caso.nome).toEqual(banco);
         await c.query("ROLLBACK TO SAVEPOINT caso");
+      }
+    });
+  });
+
+  it("999600 — REF / SKU só vale a partir da coluna da REF: a fixture `ref_sku` dá o mesmo NO BANCO e NO TS (Regra 12: `colunasEfetivas` ≡ `_obrig_colunas_efetivas`)", async () => {
+    const lista = casosRefSku();
+    expect(lista.length).toBeGreaterThanOrEqual(15);
+    await withTx(async (c) => {
+      exigeBancoLocal();
+      const e = OBRIG_FILA.find((x) => x.id === "999600")!;
+      if (!(await obrigViva(c, e))) throw new Error("a 999600 precisa estar viva na cópia local para este teste (aplique a fila do Deploy E)");
+      await c.query("SELECT set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: U, role: "authenticated" })]);
+      for (const caso of lista) {
+        await c.query("SAVEPOINT caso");
+        await c.query("DELETE FROM public.tenant_config_obrig_permitidos WHERE tenant_id = $1", [T]);
+        await c.query("INSERT INTO public.tenant_config_obrig_permitidos (tenant_id, campos) VALUES ($1, $2::text[])", [T, caso.permitidos]);
+        await c.query(
+          "UPDATE public.tenant_config SET status_kanban = $2::jsonb, revenda_kanban_colunas = $3::jsonb, ref_exibir_status = $4, obrig_colunas = $5::jsonb WHERE tenant_id = $1",
+          [T, JSON.stringify(caso.quadro.map((k) => ({ key: k, label: k.toUpperCase() }))), JSON.stringify(caso.revenda), caso.refExibirStatus, JSON.stringify(caso.obrigColunas)],
+        );
+        const fluxo: Fluxo = caso.comprado ? "comprado" : "proprio";
+        const efBanco = (await um<{ j: Record<string, string> }>(c, "SELECT public._obrig_colunas_efetivas($1::uuid, $2::boolean, NULL) AS j", [T, caso.comprado])).j;
+        // o fluxo que o banco monta sozinho (`_kanban_fluxo`) é o mesmo que o TS recebe
+        const efTs = colunasEfetivas(lerObrigConfig(linhaDoCaso(caso), caso.permitidos), fluxo, fluxoDoCaso(caso));
+        expect(efBanco, `${caso.nome}: banco = fixture`).toEqual(caso.efetivas);
+        expect(efTs, `${caso.nome}: TS = banco`).toEqual(efBanco);
+        await c.query("ROLLBACK TO SAVEPOINT caso");
+      }
+    });
+  });
+
+  it("999600 — `_obrig_veredito` (as 2 derivadas fora do Salvar): os casos `desde: 999600` da fixture dão o mesmo NO BANCO e NO TS", async () => {
+    const lista = (JSON.parse(readFileSync(ROOT + "tests/fixtures/obrigatorios-casos.json", "utf8")).veredito as { nome: string; desde?: string; exigidos: string[]; depois: Record<string, boolean>; unidades: string[]; regra3: boolean; esperado: string[] }[]).filter((c) => c.desde === "999600");
+    expect(lista.length).toBeGreaterThanOrEqual(6);
+    await withTx(async (c) => {
+      exigeBancoLocal();
+      if (!(await obrigViva(c, OBRIG_FILA.find((x) => x.id === "999600")!))) throw new Error("a 999600 precisa estar viva na cópia local para este teste");
+      for (const caso of lista) {
+        const banco = (await um<{ r: string[] }>(c, "SELECT public._obrig_veredito($1::text[], $2::jsonb, $3::text[], $4::boolean) AS r", [caso.exigidos, JSON.stringify(caso.depois), caso.unidades, caso.regra3])).r;
+        expect(banco, `${caso.nome}: banco = fixture`).toEqual(caso.esperado);
+        expect(veredito(caso.exigidos, caso.depois, caso.unidades, caso.regra3), `${caso.nome}: TS = banco`).toEqual(banco);
       }
     });
   });

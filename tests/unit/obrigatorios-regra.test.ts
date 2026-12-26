@@ -40,7 +40,7 @@ describe("obrigatórios — catálogo", () => {
     expect(aviso("dimensoes_preenchidas")).toBe("Conta só com as três medidas.");
     expect(aviso("subcategoria2_definida")).toBe("Nem toda categoria usa a Subcategoria 2 — exigir aqui trava as que só usam a 1.");
     expect(aviso("subcategoria1_definida")).toBe(aviso("subcategoria2_definida"));
-    expect(OBRIG_CAMPOS.filter((c) => c.aviso).length).toBe(4);
+    expect(OBRIG_CAMPOS.filter((c) => c.aviso).length).toBe(8); // os 4 de antes + os 4 da Integração (999600)
   });
 
   it("toda condição citada em OBRIG_UNIDADES e em OBRIG_NA_COMPRADO existe (as NA que não são do catálogo ficam fora do seletor)", () => {

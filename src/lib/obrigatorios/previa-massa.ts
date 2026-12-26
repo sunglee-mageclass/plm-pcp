@@ -15,7 +15,7 @@
  */
 import { fluxoDoModelo, type KanbanAutoConfig } from "../kanban-auto";
 import type { PlanoEmMassa } from "../data-do-lancamento";
-import { OBRIG_UNIDADES, condicoesDaUnidade } from "./catalogo";
+import { OBRIG_CALCULADAS_NO_SERVIDOR, OBRIG_UNIDADES, condicoesDaUnidade } from "./catalogo";
 import type { FaltasObrigatorios, TipoFaltas } from "./erro";
 import { exigidosNaPosicao, fluxoDaOrigem, obrigAtivoNaTela, veredito, type ObrigConfig } from "./regra";
 import { posicaoParaObrig } from "./saida-kanban";
@@ -100,6 +100,8 @@ export function previaMassa(i: {
     for (const [cond, d] of Object.entries(DECIDE)) {
       if (d.colunas.some((col) => mudadas.includes(col))) depois[cond] = d.fn(merged);
     }
+    // as 4 da Integração (999600) o servidor calcula: unidade delas mexida no patch = a prévia não sabe o resultado e conta como cumprida (o banco decide); REF / SKU e Preço de custo ainda saem no `veredito`
+    for (const c of OBRIG_CALCULADAS_NO_SERVIDOR) if (unidades.some((u) => condicoesDaUnidade(u).includes(c))) depois[c] = true;
     const faltam = veredito(exigidos, depois, unidades, true);
     if (faltam.length > 0) out.push({ id: c.id, nome: c.nome, ref: c.ref, faltam });
   }
