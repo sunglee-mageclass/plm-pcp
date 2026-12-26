@@ -1,7 +1,7 @@
 -- DESFAZ a 20261231999600_obrig_campos_integracao (Deploy E, item a, Task 14b): devolve as 4 funcoes ao texto de ANTES (md5 no cabecalho da migration: o catalogo volta a 39 chaves, as unidades e as colunas efetivas
 -- sem as 4, o avaliador do kanban sem as 4 chaves) e apaga as 3 funcoes novas (_obrig_cond_*), que so o avaliador citava e que nao guardam dado. NADA de dado muda: a lista do super admin e as colunas dos cards ficam como estao.
 -- Chave das 4 ja marcada na lista de uma loja: depois da volta ela fica inerte na tabela do nivel 1 (o catalogo de 39 a ignora) e na coluna obrig_colunas (o leitor re-filtra pelo catalogo).
--- Idempotente (aceita o texto DEPOIS ou o de ANTES; funcao nova que ja nao existe e ignorada); outro texto = P0001 obrig9996_down, nada muda. LIFO: roda ANTES do _down da 999500 (que fixa o md5 de _obrig_colunas_efetivas).
+-- Idempotente (aceita o texto DEPOIS ou o de ANTES e, em _obrig_colunas_efetivas, tambem o NEUTRO do freio geral da 994000, que ela deixa como esta; funcao nova que ja nao existe e ignorada); outro texto = P0001 obrig9996_down, nada muda. LIFO: roda ANTES do _down da 999500 (que fixa o md5 de _obrig_colunas_efetivas).
 -- Aplicar fora de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>. NUNCA \i dentro de BEGIN...ROLLBACK (o COMMIT vaza).
 SET client_encoding = 'UTF8';
 BEGIN;
@@ -23,7 +23,7 @@ BEGIN
       RAISE EXCEPTION 'obrig9996_down: % nao existe - a 999600 nao foi aplicada sobre o estado esperado', r.sig USING ERRCODE = 'P0001';
     END IF;
     v := md5(pg_get_functiondef(to_regprocedure(r.sig)));
-    IF v IS DISTINCT FROM r.antes AND v IS DISTINCT FROM r.depois THEN
+    IF v IS DISTINCT FROM r.antes AND v IS DISTINCT FROM r.depois AND NOT (r.sig = 'public._obrig_colunas_efetivas(uuid,boolean,text[])' AND v = 'ad46371ef69e69903aad4763288274fa') THEN
       RAISE EXCEPTION 'obrig9996_down: % com texto inesperado (md5 %) - outra mudanca por cima; desfaca-a antes', r.sig, v USING ERRCODE = 'P0001';
     END IF;
   END LOOP;
@@ -188,6 +188,11 @@ AS $function$
 $function$;
 
 -- public._obrig_colunas_efetivas(uuid,boolean,text[]) (texto de ANTES, md5 58cb369a1e737cc06bd27a8431dbd018)
+DO $ce$
+BEGIN
+  -- freio geral ligado (texto NEUTRO do _down da 994000): a volta da 999600 NAO o desliga; a funcao segue neutra e o freio se solta como sempre (994000 -> 998600 -> 999500)
+  IF md5(pg_get_functiondef(to_regprocedure('public._obrig_colunas_efetivas(uuid,boolean,text[])'))) IS DISTINCT FROM 'ad46371ef69e69903aad4763288274fa' THEN
+    EXECUTE $ce_fn$
 CREATE OR REPLACE FUNCTION public._obrig_colunas_efetivas(_tenant uuid, _comprado boolean, _fluxo text[] DEFAULT NULL::text[])
  RETURNS jsonb
  LANGUAGE sql
@@ -212,6 +217,10 @@ AS $function$
      AND (NOT coalesce(_comprado, false) OR k.k <> ALL (public._obrig_na_comprado()))
      AND public._kanban_norm(e.v) = ANY (fl.f);
 $function$;
+    $ce_fn$;
+  END IF;
+END
+$ce$;
 
 -- public._avaliar_condicoes_kanban_core(uuid,uuid[]) (texto de ANTES, md5 02b58368012eb56952b701029363ecfa)
 CREATE OR REPLACE FUNCTION public._avaliar_condicoes_kanban_core(_tenant uuid, _ids uuid[])
@@ -407,7 +416,7 @@ BEGIN
       ('public._avaliar_condicoes_kanban_core(uuid,uuid[])', '02b58368012eb56952b701029363ecfa')
     ) AS x(sig, antes) LOOP
     v := md5(pg_get_functiondef(to_regprocedure(r.sig)));
-    IF v IS DISTINCT FROM r.antes THEN
+    IF v IS DISTINCT FROM r.antes AND NOT (r.sig = 'public._obrig_colunas_efetivas(uuid,boolean,text[])' AND v = 'ad46371ef69e69903aad4763288274fa') THEN
       RAISE EXCEPTION 'obrig9996_down_pos: % nao voltou ao texto de antes (md5 %)', r.sig, coalesce(v, 'ausente') USING ERRCODE = 'P0001';
     END IF;
   END LOOP;

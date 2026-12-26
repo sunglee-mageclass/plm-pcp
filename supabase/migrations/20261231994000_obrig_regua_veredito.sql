@@ -581,8 +581,10 @@ BEGIN
     RAISE EXCEPTION 'obrig994_pos: alguma das 10 ficou com EXECUTE para PUBLIC, anon ou authenticated' USING ERRCODE = 'P0001';
   END IF;
   -- o inventario das unidades: toda condicao do catalogo e preenchida por alguma unidade e nenhuma unidade aponta para fora do catalogo
+  -- as 4 chaves da 999600 (REF / SKU, Preco de custo, Cor base, Cor apelido) ficam fora desta conta: religar o freio (994000 -> 998600 -> 999500 -> 999600) reaplica esta migration com o catalogo JA de 43 chaves e as unidades ainda no texto de 39; a 999600 confere a cobertura completa ao refazer as unidades
   IF EXISTS (SELECT 1 FROM unnest(public._obrig_catalogo()) AS k(k)
-              WHERE NOT EXISTS (SELECT 1 FROM jsonb_each(public._obrig_unidades()) AS u(key, value), jsonb_array_elements_text(u.value) AS c(c) WHERE c.c = k.k))
+              WHERE k.k <> ALL (ARRAY['ref_sku_definidos', 'preco_custo_calculado', 'cor_base_definida', 'cor_apelido_definida'])
+                AND NOT EXISTS (SELECT 1 FROM jsonb_each(public._obrig_unidades()) AS u(key, value), jsonb_array_elements_text(u.value) AS c(c) WHERE c.c = k.k))
      OR EXISTS (SELECT 1 FROM jsonb_each(public._obrig_unidades()) AS u(key, value), jsonb_array_elements_text(u.value) AS c(c) WHERE NOT (c.c = ANY (public._obrig_catalogo()))) THEN
     RAISE EXCEPTION 'obrig994_pos: o inventario das unidades nao cobre o catalogo (ou aponta para chave fora dele)' USING ERRCODE = 'P0001';
   END IF;

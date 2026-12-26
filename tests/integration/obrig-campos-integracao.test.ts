@@ -16,6 +16,10 @@ const MIG = "supabase/migrations/20261231999600_obrig_campos_integracao.sql";
 const DOWN = "supabase/rollback/20261231999600_obrig_campos_integracao_down.sql";
 const MIG994 = "supabase/migrations/20261231994000_obrig_regua_veredito.sql";
 const DOWN994 = "supabase/rollback/20261231994000_obrig_regua_veredito_down.sql";
+const MIG998600 = "supabase/migrations/20261231998600_obrig_colunas_materialized.sql";
+const MIG999500 = "supabase/migrations/20261231999500_obrig_inicio_kanban.sql";
+const DOWN999500 = "supabase/rollback/20261231999500_obrig_inicio_kanban_down.sql";
+const NEUTRO_CE = "ad46371ef69e69903aad4763288274fa";
 const RODA = hasDb && ehBancoLocal();
 
 const QUATRO = ["ref_sku_definidos", "preco_custo_calculado", "cor_base_definida", "cor_apelido_definida"] as const;
@@ -287,6 +291,8 @@ describe.skipIf(!RODA)("obrig-campos-integracao — a coluna da REF em `_obrig_c
   });
 });
 
+const efetivas = async (c: Client, comprado = false): Promise<Record<string, string>> => (await um<{ j: Record<string, string> }>(c, "SELECT public._obrig_colunas_efetivas($1, $2, NULL) AS j", [T, comprado])).j;
+
 describe.skipIf(!RODA)("obrig-campos-integracao — D8, ACL, `_down` → ida e a guarda da 994000", () => {
   it("unidades (D8): cada uma das 4 é servida por ao menos uma unidade; uma unidade pode servir a várias condições (tab:modelo_grades serve 5)", async () => {
     await withTx(async (c) => {
@@ -349,6 +355,43 @@ describe.skipIf(!RODA)("obrig-campos-integracao — D8, ACL, `_down` → ida e a
       expect(await md5(c, SIGS.ce)).toBe(DEPOIS.ce);
       await aplicarArquivo(c, DOWN994); // o freio geral com a 999500 e a 999600 vivas: a guarda do `_down` aceita os dois textos da `_obrig_colunas_efetivas`
       expect(await md5(c, SIGS.ce)).not.toBe(DEPOIS.ce);
+    });
+  });
+
+  it("freio_sequencia_real: da fila VIVA (com a 999600), o freio geral (994000_down) e a religada 994000 → 998600 → 999500 → 999600, SEM desfazer a 999600 antes, voltam tudo ao md5 DEPOIS e a trava funciona", async () => {
+    await withTx(async (c) => {
+      await garante(c);
+      const sigs = [SIGS.cat, SIGS.uni, SIGS.ce, SIGS.av, "public._obrig_ativo(uuid)", "public._obrig_cfg(uuid)", "public._obrig_exigidos(uuid,boolean,text)", "public._obrig_veredito(text[],jsonb,text[],boolean)", "public._obrig_limite_puro(text[],jsonb,jsonb,text)", ...NOVAS];
+      const viva = Object.fromEntries(await Promise.all(sigs.map(async (s) => [s, await md5(c, s)])));
+      await aplicarArquivo(c, DOWN994); // o freio geral: a régua fica neutra para TODAS as lojas (a 999600 segue viva)
+      expect(await md5(c, SIGS.ce), "o freio neutralizou a régua").toBe(NEUTRO_CE);
+      await prepararLoja(c, { permitidos: ["ncm_preenchido"], colunas: { ncm_preenchido: FLUXO[0] } });
+      expect(await efetivas(c), "com o freio ligado nada é exigido").toEqual({});
+      for (const arq of [MIG994, MIG998600, MIG999500, MIG]) await aplicarArquivo(c, arq); // religar, na ordem, sem desfazer a 999600
+      for (const s of sigs) expect(await md5(c, s), `${s} voltou ao md5 de antes do freio`).toBe(viva[s]);
+      await prepararLoja(c, { permitidos: ["ncm_preenchido", "cor_base_definida"], colunas: { ncm_preenchido: FLUXO[0], cor_base_definida: FLUXO[0] } });
+      expect(await efetivas(c), "a trava voltou a exigir (as 4 da Integração incluídas)").toEqual({ ncm_preenchido: "desenho_tecnico", cor_base_definida: "desenho_tecnico" });
+      expect((await um<{ a: boolean }>(c, "SELECT public._obrig_ativo($1) AS a", [T])).a, "régua ativa").toBe(true);
+    });
+  });
+
+  it("freio_com_999600_viva_volta: com o freio ligado (ce neutra), o `_down` da 999600 passa SEM desligar o freio (ce segue neutra), apaga as 3 novas e devolve as outras ao ANTES; o `_down` da 999500 e a religada seguem", async () => {
+    await withTx(async (c) => {
+      await garante(c);
+      await aplicarArquivo(c, DOWN994);
+      await aplicarArquivo(c, DOWN); // a guarda aceita o NEUTRO e a restauração não o desliga
+      expect(await md5(c, SIGS.ce), "o freio continua ligado").toBe(NEUTRO_CE);
+      expect(await md5(c, SIGS.cat)).toBe(ANTES.cat);
+      expect(await md5(c, SIGS.uni)).toBe(ANTES.uni);
+      expect(await md5(c, SIGS.av)).toBe(ANTES.av);
+      for (const s of NOVAS) expect(await md5(c, s), `${s} apagada`).toBeNull();
+      await aplicarArquivo(c, DOWN); // idempotente com o freio ligado
+      await aplicarArquivo(c, DOWN999500); // o degrau de baixo também aceita a régua neutra
+      await aplicarArquivo(c, MIG994);
+      await aplicarArquivo(c, MIG998600);
+      await aplicarArquivo(c, MIG999500);
+      await aplicarArquivo(c, MIG);
+      expect(await md5s(c)).toEqual(DEPOIS);
     });
   });
 });
