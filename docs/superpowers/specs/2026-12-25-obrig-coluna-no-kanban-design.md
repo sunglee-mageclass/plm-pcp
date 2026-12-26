@@ -18,3 +18,9 @@ A tela do super admin ("Campos que a loja pode exigir", "liberados", "tirar um c
 
 ## Fica para quem constrói
 Nome exato da chave nova no banco, onde a tela mostra "incluída", textos de ajuda, testes e Manual.
+
+## Adendo (dono 25/dez, depois da prévia): os obrigatórios da Integração entram na lista
+Pedido: "a ideia é ter os campos da integração como obrigatório; os campos que são obrigatórios em integração devem existir para serem selecionados". Dos 19 obrigatórios da Integração, 15 já estão no catálogo (Dimensões = C×L×A; Metatag = Descrição; Tamanho = Grade; Foto = Foto do Modelo; Nome o card sempre exige). **Escolha do dono (A):** entram os 4 que faltam — **REF/SKU, Preço de custo, Cor base, Cor apelido** — e os campos que a Integração exige ganham um selo "Integração" na lista do super admin.
+- Cada condição nova confere o MESMO que a Integração confere para aquele campo (fonte única: o portão da Integração), inclusive em produto comprado.
+- **REF/SKU** só vale a partir da coluna em que a REF nasce (`ref_exibir_status` da loja): se a coluna escolhida (ou a do botão) vier antes, vale a da REF — senão o card nunca sairia da coluna.
+- Cor base / Cor apelido vêm do cadastro da cor do tecido: o card fica parado até o cadastro ser preenchido (o aviso diz onde preencher).
