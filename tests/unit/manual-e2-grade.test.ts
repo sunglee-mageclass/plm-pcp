@@ -6,6 +6,8 @@
 //  · custo fechado: a OC segue editável, mas a grade não chega ao produto nem ao card; reabrir o custo nunca é barrado pela grade;
 //  · lacrado: o espelho herda a trava; a grade da OC só chega quando o Lacrado é reaberto;
 //  · Explosão: a planejada acompanha, a enviada só muda no Salvar confirmado; a Integração muda valores, não formato.
+//  · rótulos de tela só os que a tela TEM: a coluna da grade é “Total” (campo editável em cada cor; não existe “Total por cor”); na OC a cor sem nome é “1 · —” (“Cor N” só no Exportar e na janela da Explosão);
+//  · OC com produto lacrado: recusa só quando muda as peças pedidas ou o total (trocar só a cor passa, D11); integrável/integrado recusa cor acrescentada, trocada ou tirada.
 // Os textos de aviso são os MESMOS das telas: vêm de `@/lib/grade-comprado` e `@/lib/fechamento` (o Manual não se afasta deles).
 // Molde: `manual-e1-grade.test.ts` / `manual-lacrado-trava-grade.test.ts`. Quem lê o Manual é a equipe da loja: português simples, sem termo de programação.
 import { describe, it, expect } from "vitest";
@@ -84,6 +86,7 @@ describe("Manual × E2 — Produto Acabado e Produto Importado (Variantes e grad
       expect(t).toMatch(/OC/);
       expect(t).toMatch(/é aceita/);
       expect(t).toMatch(/Acessórios/);
+      expect(t).toMatch(/a coluna “Total” da grade do produto comprado é um campo em cada cor/);
     });
     it(`${nome}: com OC, a OC manda — 'Ajuste pela OC nº X.', cores, peso, custo fechado, reabrir, lacrado, tirar da OC`, () => {
       const t = ajuda(tela, "variantes-grade", "grade_com_oc");
@@ -97,6 +100,14 @@ describe("Manual × E2 — Produto Acabado e Produto Importado (Variantes e grad
       expect(t).toContain(TEXTO_GRADE_OC_CARD_LACRADO);
       expect(t).toMatch(/Tirar da OC/);
       expect(t).toMatch(/cada item manda só na grade do próprio produto/);
+      // D11: lacrado só recusa quando muda as peças pedidas ou o total; integrável/integrado recusa mudar as cores
+      expect(t).toMatch(/Produto lacrado: o Salvar da OC só é recusado quando muda as peças pedidas ou o total; trocar só a cor, mantendo as quantidades, passa/);
+      expect(t).toMatch(/Produto integrável ou integrado não aceita cor acrescentada, trocada ou tirada pela OC/);
+      expect(t).not.toMatch(/integrado ou lacrado recusa/);
+      // a edição desfeita quando a OC chega vale na tela do produto, na Lista e no Sheet do card; no Exportar a célula volta ao valor salvo quando o Salvar é recusado
+      expect(t).toMatch(/na tela do produto, na Lista ou no Sheet do card/);
+      expect(t).not.toMatch(/ou no Exportar dados\), a sua edição/);
+      expect(t).toMatch(/No Exportar dados a prévia não fica sabendo da OC na hora/);
     });
     it(`${nome}: recebido ou CQ confirmado — a planejada não muda mais e a tela mostra 'Planejada × Real' (Real só do CAD)`, () => {
       const t = ajuda(tela, "variantes-grade", "grade_real");
@@ -128,6 +139,12 @@ describe("Manual × E2 — Planejamento (card comprado)", () => {
     expect(t).toContain("O card foi salvo, mas o produto não foi criado.");
     expect(t).toMatch(/sem card/);
     expect(t).toMatch(/desfeita/);
+    expect(t).toMatch(/a coluna “Total” de cada cor é um campo/);
+    expect(t).toContain("A linha desta cor não segue a proporção do produto.");
+    expect(t).toMatch(/Usar sugestão/);
+    // produto criado e não ligado ao card: no caso comum a tela exclui sozinha; o pedido de excluir é só sem permissão
+    expect(t).toMatch(/a tela exclui sozinha o produto recém-criado e mostra o motivo da recusa/);
+    expect(t).toMatch(/Só quando você não tem permissão para excluí-lo ele fica sem card/);
     expect(t).not.toMatch(JARGAO);
   });
   it("o verbete do lacrado explica que reabrir leva a grade da OC ao produto e ao card, e a frase da tela para o card lacrado com OC", () => {
@@ -144,13 +161,19 @@ describe("Manual × E2 — OC de Produto Acabado e de Produto Importado", () => 
       expect(t).toMatch(/a OC manda na grade/);
       expect(t).toContain(TEXTO_VERIFIQUE_PROPORCAO);
       expect(t).toMatch(/Usar sugestão/);
-      expect(t).toMatch(/Total por cor/);
+      expect(t).toMatch(/O campo “Total” de cada cor \(a última coluna da grade\) refaz a linha da cor pela proporção/);
       expect(t).toMatch(/cor acrescentada/);
       expect(t).toContain(TEXTO_OC_DIFERE_CUSTO_FECHADO);
       expect(t).toMatch(/reabrir o custo/);
       expect(t).toMatch(/nunca é barrado/);
       expect(t).toContain("Item sem produto: preencha a grade cor a cor.");
-      expect(t).toMatch(/Cor 1/);
+      // a cor sem nome sai como a tela mostra (“posição · nome”), nunca “Cor 1” (isso é do Exportar e da janela da Explosão)
+      expect(t).toMatch(/cor sem nome aparece como “1 · —”/);
+      expect(t).not.toMatch(/Cor 1/);
+      // D11: lacrado só recusa quando muda as peças pedidas ou o total; integrável/integrado recusa mudar as cores
+      expect(t).toMatch(/Produto lacrado: o Salvar da OC só é recusado quando muda as peças pedidas ou o total; trocar só a cor, mantendo as quantidades, passa/);
+      expect(t).toMatch(/Produto integrável ou integrado não aceita cor acrescentada, trocada ou tirada pela OC/);
+      expect(t).not.toMatch(/integrado ou lacrado recusa/);
       expect(t).toContain(TEXTO_SEM_PROPORCAO);
       expect(t).toMatch(/recebido/);
       expect(t).toMatch(/nunca muda o peso/);
@@ -183,5 +206,13 @@ describe("Manual × E2 — Explosão e Exportar dados", () => {
     expect(t).toMatch(/volta ao valor salvo/);
     expect(t).toContain(TEXTO_VERIFIQUE_PROPORCAO);
     expect(t).toMatch(/numa OC/);
+    // no Exportar a cor sem nome sai “Cor N” (pela posição na lista de cores do produto)
+    expect(t).toMatch(/Cor 1/);
+  });
+});
+
+describe("Manual × E2 — rótulos que a tela não tem não entram no Manual", () => {
+  it("nenhum verbete de grade do comprado cita “Total por cor” (a coluna e o campo se chamam “Total”)", () => {
+    for (const tela of [PLAN, PA, PI, OC_PA, OC_PI]) expect(txt(tela), tela).not.toMatch(/Total por cor/);
   });
 });
