@@ -804,9 +804,14 @@ export function ModelCard({
                         <Eraser className="h-4 w-4 shrink-0" /> Limpar slot
                       </button>
                       {bloqueado && motivoTitulo && <InfoHover ariaLabel="Por que não limpa o slot" className="mr-1">{motivoTitulo}</InfoHover>}
-                      {/* Leitura dos pedidos de compra com ERRO: sem o diálogo (o botão acima está em cinza), o "Tentar de novo" mora aqui. */}
-                      {ehCard && portaoOc.tentarDeNovo && <Button type="button" variant="outline" size="sm" className="mr-1 h-7 shrink-0 px-2 text-xs" data-testid="limpar-slot-tentar-de-novo" onClick={() => void cardsComOc.recarregar()}>Tentar de novo</Button>}
                     </div>
+                    {/* Leitura dos pedidos de compra com ERRO: sem o diálogo (o botão acima está em cinza), o "Tentar de novo" mora aqui, em linha PRÓPRIA (o popover é estreito: ao lado do "i" ele o sobrepunha).
+                        Só quando o motivo que está valendo é o da leitura (`motivoNaoVirarVaga === portaoOc.aviso`): com lacre/lançado/integrado/OC já lida o motivo é outro e reler os pedidos não destrava nada. */}
+                    {ehCard && portaoOc.tentarDeNovo && motivoNaoVirarVaga === portaoOc.aviso && (
+                      <div className="px-2 pb-1.5">
+                        <Button type="button" variant="outline" size="sm" className="h-7 w-full px-2 text-xs" data-testid="limpar-slot-tentar-de-novo" onClick={() => void cardsComOc.recarregar()}>Tentar de novo</Button>
+                      </div>
+                    )}
                   </PopoverContent>
                 </Popover>
                 );

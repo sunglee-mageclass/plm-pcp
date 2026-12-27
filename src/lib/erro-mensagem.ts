@@ -1623,8 +1623,12 @@ export function mensagemErroAoContinuar(e: unknown, fallback?: string): string {
 // Deploy E (b), Tarefa 12 (20261231999807): excluir PRODUTO (Acabado/Importado) com grade real (recebido ou CQ confirmado), mesmo sem OC: `P0001 produto_com_grade_real` (ASCII), HINT = nome do produto
 // (vazio para quem é de outra loja). Com o nome, ele vai na frente (molde do Lacrado); sem, a frase sozinha. Item recebido com OC segue pela recusa de sempre ("Desvincule a OC …"). ANTES do ramo "P0001 = já em PT".
 export const TEXTO_PRODUTO_COM_GRADE_REAL = "Este produto já tem grade real (recebido ou com CQ confirmado) e não pode ser excluído.";
+/** O reconhecimento da recusa `produto_com_grade_real` (P0001 + o código na frente da mensagem): um só lugar, usado pela frase e pelo `ehRecusaExcluirProdutoComOcOuGradeReal`. */
+function ehRecusaProdutoComGradeReal(e: unknown): boolean {
+  return getCode(e) === "P0001" && /^produto_com_grade_real\b/.test(getMessage(e).trim());
+}
 export function mensagemProdutoComGradeReal(e: unknown): string | null {
-  if (getCode(e) !== "P0001" || !/^produto_com_grade_real\b/.test(getMessage(e).trim())) return null;
+  if (!ehRecusaProdutoComGradeReal(e)) return null;
   const dica = (e as any)?.hint ?? (e as any)?.error?.hint;
   const nome = typeof dica === "string" ? dica.trim() : "";
   return nome ? `${nome}: ${TEXTO_PRODUTO_COM_GRADE_REAL}` : TEXTO_PRODUTO_COM_GRADE_REAL;
@@ -1635,9 +1639,8 @@ export function mensagemProdutoComGradeReal(e: unknown): string | null {
  * `produto_com_grade_real` (999807) e o texto do núcleo "Desvincule a OC <nº> antes de excluir." (sem código; o núcleo é fixado por md5). Quem exclui refaz o cache nos dois (T18, M6 da T16).
  */
 export function ehRecusaExcluirProdutoComOcOuGradeReal(e: unknown): boolean {
-  if (getCode(e) !== "P0001") return false;
-  const msg = getMessage(e).trim();
-  return /^produto_com_grade_real\b/.test(msg) || /^Desvincule a OC .+ antes de excluir\.?$/.test(msg);
+  if (ehRecusaProdutoComGradeReal(e)) return true;
+  return getCode(e) === "P0001" && /^Desvincule a OC .+ antes de excluir\.?$/.test(getMessage(e).trim());
 }
 
 export function mensagemErro(e: unknown, fallback?: string): string {

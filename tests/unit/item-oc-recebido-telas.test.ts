@@ -224,7 +224,7 @@ describe.each([["acabado", "vincular_oc_p_acabado"], ["importado", "vincular_oc_
     expect(document.body.textContent).toContain("Para tirar da OC, abra a OC");
   });
 
-  it("M3 da T16: o cache é refeito pelo CÓDIGO do erro (`P0001 item_recebido_produto`), não pela frase traduzida: a frase PT sozinha, com outro código, mostra o toast e não refaz", async () => {
+  it("M3 da T16: o cache é refeito pelo CÓDIGO do erro (`P0001 item_recebido_produto`), não pela frase traduzida: a frase PT sozinha (o MESMO P0001, mas a mensagem sem o código `item_recebido_produto`) mostra o toast e não refaz", async () => {
     est.rpcErro = { code: "P0001", message: TEXTO_ITEM_RECEBIDO_PRODUTO };
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
     const inval = vi.spyOn(qc, "invalidateQueries");
@@ -290,6 +290,34 @@ describe("Produto Acabado — 'Limpar card' e a nota 'identidade travada' com OC
     expect(document.body.textContent).toContain("identidade travada.");
     expect(document.body.textContent).not.toContain("desvincule a OC para editar");
     expect(document.body.textContent).not.toContain("tire o produto dela para editar");
+  });
+});
+
+describe("Produto Importado — 'Limpar card' com OC (T18, rodada 1): a mesma guarda do Produto Acabado", () => {
+  const limpar = () => botao("Limpar card")!;
+  it("item RECEBIDO: 'Limpar card' em cinza com a frase do recebido (sem 'desvincule')", () => {
+    const c = montarPI({ modelo_id: null, oc: ocDoProduto("recebido") });
+    abrirMenu(c);
+    expect(limpar().disabled).toBe(true);
+    expect(limpar().title).toBe(TEXTO_ITEM_RECEBIDO_PRODUTO);
+    expect(limpar().title).not.toMatch(/desvincul/i);
+  });
+  it("item ENCOMENDADO: 'Limpar card' em cinza com 'Desvincule a OC antes de limpar'", () => {
+    const c = montarPI({ modelo_id: null, oc: ocDoProduto("encomendado") });
+    abrirMenu(c);
+    expect(limpar().disabled).toBe(true);
+    expect(limpar().title).toBe("Desvincule a OC antes de limpar");
+  });
+  it("sem OC e sem card: 'Limpar card' livre; com card: em cinza ('Este produto já tem card', como sempre)", () => {
+    const c = montarPI({ modelo_id: null });
+    abrirMenu(c);
+    expect(limpar().disabled).toBe(false);
+    expect(limpar().title).toBe("Zera os campos, mantendo o card vazio");
+    desmontar.forEach((f) => f()); desmontar = []; document.body.innerHTML = "";
+    const c2 = montarPI({ modelo_id: "m1" });
+    abrirMenu(c2);
+    expect(limpar().disabled).toBe(true);
+    expect(limpar().title).toBe("Este produto já tem card");
   });
 });
 

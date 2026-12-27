@@ -148,6 +148,31 @@ describe("ModelCard — ERRO na leitura (nunca vira 'sem OC')", () => {
     await act(async () => { retry.click(); await espera(); });
     expect(recarregar).toHaveBeenCalledTimes(1);
   });
+  it("T18 rodada 1 (item 3): o 'Tentar de novo' do menu fica em LINHA PRÓPRIA (fora da linha do 'Limpar slot' e do 'i'), para não se sobrepor no popover estreito", () => {
+    const { c } = montar({ cardsComOc: COM_ERRO });
+    abrirMenu(c);
+    const retry = document.body.querySelector<HTMLButtonElement>('[data-testid="limpar-slot-tentar-de-novo"]')!;
+    const linhaDoBotao = limparSlot()!.parentElement!;
+    expect(linhaDoBotao.contains(retry)).toBe(false); // não é irmão do botão nem do "i"
+    expect(linhaDoBotao.contains(infoPorQueNaoLimpa())).toBe(true);
+    expect(retry.parentElement).not.toBe(linhaDoBotao);
+  });
+  it("T18 rodada 1 (item 1): card LACRADO com a leitura em erro mostra o motivo do LACRE e NÃO o 'Tentar de novo' (reler os pedidos não destrava o lacre)", () => {
+    const { c } = montar({ cardsComOc: COM_ERRO, lacre: { lacrado: true, em: "2026-12-18T12:00:00Z", porNome: "Ana" } });
+    abrirMenu(c);
+    expect(limparSlot()!.disabled).toBe(true);
+    expect(limparSlot()!.title).toBe("Produto fechado: reabra o lacrado para excluir");
+    expect(infoPorQueNaoLimpa()).not.toBeNull();
+    expect(document.body.querySelector('[data-testid="limpar-slot-tentar-de-novo"]')).toBeNull();
+    expect(tentarDeNovo()).toBeUndefined();
+  });
+  it("T18 rodada 1 (item 1): card LANÇADO com a leitura em erro também não mostra o 'Tentar de novo' (o motivo vencedor é o do Lançado)", () => {
+    const { c } = montar({ cardsComOc: COM_ERRO, lancado: true });
+    abrirMenu(c);
+    expect(limparSlot()!.disabled).toBe(true);
+    expect(limparSlot()!.title).toBe("Produto lancado — nao pode virar vaga.");
+    expect(document.body.querySelector('[data-testid="limpar-slot-tentar-de-novo"]')).toBeNull();
+  });
   it("o erro chega com o diálogo JÁ aberto: o aviso, o apagar travado e o 'Tentar de novo' do diálogo relê", async () => {
     const onChange = vi.fn();
     const { c, rerender } = montar({ cardsComOc: EM_DIA_SEM_OC, onChange });
@@ -200,6 +225,8 @@ describe("ModelCard — vaga (slot sem card) não depende da leitura", () => {
     const { c } = montar({ cardsComOc: lei, slot: slot(null) });
     abrirMenu(c);
     expect(limparSlot()!.disabled).toBe(false);
+    expect(document.body.querySelector('[data-testid="limpar-slot-tentar-de-novo"]')).toBeNull(); // vaga: o "Tentar de novo" do menu é só do card (a vaga não depende da leitura)
+    expect(tentarDeNovo()).toBeUndefined();
     act(() => { limparSlot()!.click(); });
     expect(avisoLeitura()).toBeNull();
     const limpar = [...document.body.querySelectorAll("button")].find((b) => b.textContent === "Limpar") as HTMLButtonElement | undefined;

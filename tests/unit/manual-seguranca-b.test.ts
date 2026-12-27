@@ -51,6 +51,9 @@ describe("Manual × segurança (b) — Criação: excluir card com produto em pe
     expect(t).toContain("Para liberar um pedido ainda encomendado, tire o produto da OC");
     expect(t).toContain(`Produto já recebido não sai da OC, nem com um produto só nem numa OC de vários produtos: na tela da OC aparece “${TEXTO_ITEM_RECEBIDO_NAO_SAI}”`);
     expect(t).toContain(`o botão “Desvincular OC” fica em cinza e o “i” ao lado explica “${TEXTO_ITEM_RECEBIDO_PRODUTO}”`);
+    // T18 rodada 1: numa OC de vários produtos o card do produto mostra a frase do recebido no lugar de "Abra a OC…"; o "Limpar slot" espera a conferência dos pedidos (cinza + "Tentar de novo").
+    expect(t).toContain(`Numa OC de vários produtos o card do produto não tem esse botão: no lugar de “Abra a OC para tirar o produto.” ele mostra essa mesma frase do recebido.`);
+    expect(t).toContain("O “Limpar slot” também espera essa conferência: fica em cinza com o mesmo motivo (no “i” ao lado) e, se a conferência falhar, o menu dele mostra o botão “Tentar de novo”.");
     expect(t).toContain("Enquanto ele estiver na OC, o card não pode ser excluído, e não há como liberar.");
     expect(t).not.toContain("Numa OC de vários produtos, o produto já recebido não sai da OC"); // a frase antiga (só "vários") não pode voltar
     expect(t).toMatch(/“Excluir em lote” deixa esses cards de fora e avisa quantos ficaram/);

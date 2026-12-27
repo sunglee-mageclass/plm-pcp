@@ -7,7 +7,7 @@ import { uploadToBucket } from "@/lib/storage-tenant";
 import { useSignedUrl } from "@/hooks/useSignedUrl";
 import { useFotoUrl } from "@/hooks/useFotoUrl";
 import { fontesDeProduto } from "@/lib/foto-principal";
-import { TEXTO_PRODUTO_COM_GRADE_REAL, mensagemErro } from "@/lib/erro-mensagem";
+import { TEXTO_ITEM_RECEBIDO_PRODUTO, TEXTO_PRODUTO_COM_GRADE_REAL, mensagemErro } from "@/lib/erro-mensagem";
 import { proximaOrdemVariante } from "@/components/produto-acabado/shared";
 import { CategoriaTecidoField } from "@/components/produto-acabado/CategoriaTecidoField";
 import { ehGrupoAcessorio } from "@/lib/produto-acabado";
@@ -559,14 +559,14 @@ export function ProdutoImportadoCard({
             </span>
           </PopoverTrigger>
           <PopoverContent align="end" className="w-48 p-1" onClick={(e) => e.stopPropagation()}>
-            {/* Limpar card (#4c): zera o rascunho mantendo o card vazio. Só em rascunho (sem card).
-                Guarda de OC é no servidor (o draft do importado não rastreia OC). */}
+            {/* Limpar card (#4c): zera o rascunho mantendo o card vazio. Só em rascunho (sem card) e sem OC vinculada (`draft.oc`, a mesma guarda do Produto Acabado; a RPC também barra no servidor).
+                Item da OC já RECEBIDO: a frase do recebido (nunca manda desvincular, não existe desvincular para ele); encomendado: "Desvincule a OC antes de limpar". */}
             {onLimpar && (
               <PopoverClose asChild>
                 <button
                   type="button"
-                  disabled={somenteLeitura || !!draft.modelo_id}
-                  title={somenteLeitura ? TEXTO_SO_LEITURA : draft.modelo_id ? "Este produto já tem card" : "Zera os campos, mantendo o card vazio"}
+                  disabled={somenteLeitura || !!draft.modelo_id || !!draft.oc}
+                  title={somenteLeitura ? TEXTO_SO_LEITURA : draft.modelo_id ? "Este produto já tem card" : draft.oc ? (itemDaOcRecebido(draft.oc) ? TEXTO_ITEM_RECEBIDO_PRODUTO : "Desvincule a OC antes de limpar") : "Zera os campos, mantendo o card vazio"}
                   onClick={() => setConfirmLimpar(true)}
                   className="flex w-full items-center gap-2 rounded-sm px-2 py-2.5 text-left text-sm hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40"
                 >
