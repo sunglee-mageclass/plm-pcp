@@ -1,6 +1,6 @@
 # Correção residual da onda (d) — Explosão + 1 teste — relatório
 
-Status: **DONE_WITH_CONCERNS** (2 ressalvas abaixo). Base FIX_BASE 4b0fc556, branch deploy-e/integra.
+Status: **DONE_WITH_CONCERNS** (as ressalvas são os itens 1 e 5; os itens 2-4 são só registro). Base FIX_BASE 4b0fc556, branch deploy-e/integra.
 
 | Item | Commit | Teste (todos provados VERMELHOS por mutação, arquivo restaurado e conferido com `cmp`) |
 |---|---|---|
@@ -16,7 +16,7 @@ Mutações (5): sem `preventDefault` → 3 vermelhos (2 I-B + guarda); `relerPla
 2. Os testes que simulavam 1 falha do card (T12-e (b), (b2), "a releitura FALHA ao confirmar") passaram a simular 2 (`falhar("modelo_grades", 2)`), porque agora 1 falha só é recuperada pela 2ª tentativa (a nova "m-2 UMA falha só" prova isso). Edição só em `tests/unit/grade-comprado-explosao-render.test.ts`.
 3. `manual-baixa-salvar-explosao.test.ts` (guarda de estrutura) ganhou 1 expectativa do `preventDefault` antes do `return`; o resto do guarda segue literal (mantive `await relerGradeCard()`; a planejada sai junto, antes do `await`).
 4. Enquanto confere, o "Não foi possível conferir…" da janela some (aparece "Conferindo…"); se a conferência falha, volta.
-5. Não alterei `docs/regras/explosao-cad-loss.md` nem o Manual (fora do escopo do brief): a frase "Confirmar sempre relê o card" segue verdadeira; vale 1 linha sobre "relê também a planejada quando ela falhou" na próxima passada de docs.
+5. Não alterei `docs/regras/explosao-cad-loss.md` (linha 92) nem o Manual (`entrada-saida.ts:147`) — fora do escopo do brief. Li as duas: nenhuma frase ficou FALSA, mas as duas calam sobre (i) o Confirmar reler também a planejada quando ela falhou e (ii) a linha "Conferindo a grade do card…". Decisão do coordenador: 1 linha em cada na próxima passada de docs (o Manual tem teste de texto: `manual-e2-grade`).
 
 ## Verificação
-vitest com caminhos literais, DATABASE_URL local 127.0.0.1:54422: os 13 arquivos do grep + `ls tests/unit | grep -i explos` + `manual-baixa-salvar-explosao` + todos os que citam `ExplosaoDetail`/`explosao-cad-grades`/`explosao-grade-card` = **43 arquivos, 1135/1135**. `npm run build` OK; `npx tsc --noEmit | grep TS2304` vazio.
+vitest com caminhos literais, DATABASE_URL local 127.0.0.1:54422: os 13 arquivos do grep + `ls tests/unit | grep -i explos` + `manual-baixa-salvar-explosao` + todos os que citam `ExplosaoDetail`/`explosao-cad-grades`/`explosao-grade-card` = **43 arquivos, 1135/1135**. Mais os 34 testes que varrem `src/` por pasta (`readdirSync`/`glob`, anti-drift de UI incluído) + `manual-e2-grade`: **34 arquivos, 863/863**. `npm run build` OK; `npx tsc --noEmit | grep TS2304` vazio.
