@@ -11,7 +11,7 @@ import { GradeCompradoAvisos } from "@/components/shared/GradeCompradoAvisos";
 import { useReadOnly } from "@/components/RequirePermission";
 import { ChevronRight, MoreHorizontal, ExternalLink, RefreshCw, Plus, Trash2, Eraser, ImagePlus, Loader2, Paperclip, X, Store, Lock } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
-import { mensagemErro } from "@/lib/erro-mensagem";
+import { TEXTO_PRODUTO_COM_GRADE_REAL, mensagemErro } from "@/lib/erro-mensagem";
 import { cn } from "@/lib/utils";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -35,6 +35,7 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { OcChipProduto, OcVinculadaSecao } from "@/components/shared/OcVinculadaProduto";
+import { itemDaOcRecebido } from "@/lib/oc-produto-vinculo";
 import { varianteLabel } from "@/lib/variante";
 import { ehGrupoAcessorio, cadeiaValores } from "@/lib/produto-acabado";
 import { precoAtacado, precoVarejo, markupDePreco } from "@/lib/preco-revenda";
@@ -1216,7 +1217,10 @@ export function ProdutoCard({
             <AlertDialogDescription asChild>
               <div className="space-y-2 text-sm text-muted-foreground">
                 {produto.oc ? (
-                  <p>Este produto tem a OC {produto.oc.numero ?? ""} vinculada — desvincule antes (aba "3 · OC vinculada" → Desvincular OC; numa OC com vários produtos, abra a OC para tirar o produto) para poder excluir.</p>
+                  // Item já recebido (999808): não existe "desvincular" para ele, então o diálogo não manda desvincular; diz que o produto tem grade real e não se exclui. Sem botão Excluir nos 2 casos.
+                  itemDaOcRecebido(produto.oc)
+                    ? <p data-testid="excluir-produto-recebido">{TEXTO_PRODUTO_COM_GRADE_REAL}</p>
+                    : <p>Este produto tem a OC {produto.oc.numero ?? ""} vinculada — desvincule antes (aba "3 · OC vinculada" → Desvincular OC; numa OC com vários produtos, abra a OC para tirar o produto) para poder excluir.</p>
                 ) : (
                   <>
                     <p>Esta ação não pode ser desfeita. O produto e suas variantes serão removidos.</p>

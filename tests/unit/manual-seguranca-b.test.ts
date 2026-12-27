@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { conteudoDaTela } from "@/lib/manual/tipos-conteudo";
 import { textoCardComOc } from "@/lib/lacrado-excluir";
-import { TEXTO_OC_CARD_INTERNO, TEXTO_PRODUTO_COM_GRADE_REAL } from "@/lib/erro-mensagem";
+import { TEXTO_ITEM_RECEBIDO_PRODUTO, TEXTO_OC_CARD_INTERNO, TEXTO_PRODUTO_COM_GRADE_REAL } from "@/lib/erro-mensagem";
 import { TEXTO_ITEM_RECEBIDO_NAO_SAI } from "@/lib/oc-multi-itens";
 
 // Manual × revisão de segurança, parte (b) do Deploy E: presença só da própria loja, card com produto em pedido de compra
@@ -46,7 +46,12 @@ describe("Manual × segurança (b) — Criação: excluir card com produto em pe
     expect(t).toContain("“Tirar da OC”");
     expect(t).toContain("“Desvincular OC”");
     expect(t).toMatch(/Produto lacrado: reabra o lacrado antes/);
-    expect(t).toContain(`Numa OC de vários produtos, o produto já recebido não sai da OC (“${TEXTO_ITEM_RECEBIDO_NAO_SAI}”): enquanto ele estiver lá, o card não pode ser excluído.`);
+    // Tarefa 16 (999808): o "Desvincular OC" só serve para pedido ainda ENCOMENDADO; produto já recebido não sai da OC (um produto só ou vários) e o card dele não se exclui.
+    expect(t).toContain("Para liberar um pedido ainda encomendado, tire o produto da OC");
+    expect(t).toContain(`Produto já recebido não sai da OC, nem com um produto só nem numa OC de vários produtos: na tela da OC aparece “${TEXTO_ITEM_RECEBIDO_NAO_SAI}”`);
+    expect(t).toContain(`o botão “Desvincular OC” fica em cinza e o “i” ao lado explica “${TEXTO_ITEM_RECEBIDO_PRODUTO}”`);
+    expect(t).toContain("Enquanto ele estiver na OC, o card não pode ser excluído, e não há como liberar.");
+    expect(t).not.toContain("Numa OC de vários produtos, o produto já recebido não sai da OC"); // a frase antiga (só "vários") não pode voltar
     expect(t).toMatch(/“Excluir em lote” deixa esses cards de fora e avisa quantos ficaram/);
     expect(t).toMatch(/“Limpar slot” de um card no Plan\. Tecido também fica em cinza/);
     expect(t).toContain("Conferindo os pedidos de compra…");
@@ -78,7 +83,11 @@ describe("Manual × segurança (b) — Produto Acabado e Importado: card Interno
       expect(a).toMatch(/Produto em pedido de compra ainda encomendado: é preciso desvincular a OC antes de excluir/);
       // 999808 (Tarefa 15): depois de recebido o item não se desliga mais do produto; o Manual não manda mais desvincular o que já foi recebido.
       expect(a).toContain("depois de recebido, o item não se desliga mais do produto");
-      expect(a).toContain("Este item da OC já foi recebido e não pode ser desligado do produto.");
+      expect(a).toContain(TEXTO_ITEM_RECEBIDO_PRODUTO);
+      // Tarefa 16: o botão fica em cinza com o motivo ao lado (não "recusa" depois de clicar) e o diálogo de Excluir do recebido traz a frase da grade real, sem o botão Excluir.
+      expect(a).toContain(`o botão “Desvincular OC” fica em cinza, com o “i” ao lado explicando “${TEXTO_ITEM_RECEBIDO_PRODUTO}”`);
+      expect(a).not.toMatch(/o botão “Desvincular OC” e a troca do produto no item recusam/);
+      expect(a).toContain(`o diálogo de Excluir avisa “${TEXTO_PRODUTO_COM_GRADE_REAL}” e não oferece o botão Excluir`);
       expect(a).not.toMatch(/encomendado ou já recebido: é preciso desvincular/);
       expect(a).not.toMatch(/enquanto estiver ligado a essa OC/);
       expect(a).toContain("“Desvincule a OC X antes de excluir.”");
@@ -93,7 +102,7 @@ describe("Manual × segurança (b) — Produto Acabado e Importado: card Interno
       expect(a).not.toMatch(/desfazer o recebimento ou o CQ/);
     });
   }
-  it("Produto Acabado: o diálogo de Excluir já avisa da OC; o Importado só traz a recusa (a tela dele não tem esse diálogo)", () => {
+  it("Produto Acabado: o diálogo de Excluir já avisa da OC encomendada; o Importado só traz a recusa nesse caso (o aviso dele é só o do recebido, acima)", () => {
     expect(ajuda("criacao_produto_acabado", "variantes-grade", "grade_com_oc")).toContain("“Este produto tem a OC X vinculada — desvincule antes…”");
     expect(ajuda("criacao_produto_importado", "variantes-grade", "grade_com_oc")).not.toContain("Este produto tem a OC X vinculada");
   });

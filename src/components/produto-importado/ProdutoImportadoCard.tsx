@@ -7,7 +7,7 @@ import { uploadToBucket } from "@/lib/storage-tenant";
 import { useSignedUrl } from "@/hooks/useSignedUrl";
 import { useFotoUrl } from "@/hooks/useFotoUrl";
 import { fontesDeProduto } from "@/lib/foto-principal";
-import { mensagemErro } from "@/lib/erro-mensagem";
+import { TEXTO_PRODUTO_COM_GRADE_REAL, mensagemErro } from "@/lib/erro-mensagem";
 import { proximaOrdemVariante } from "@/components/produto-acabado/shared";
 import { CategoriaTecidoField } from "@/components/produto-acabado/CategoriaTecidoField";
 import { ehGrupoAcessorio } from "@/lib/produto-acabado";
@@ -26,6 +26,7 @@ import { Label } from "@/components/ui/label";
 import { NumberInput } from "@/components/shared/NumberInput";
 import { InfoStrip } from "@/components/shared/InfoStrip";
 import { OcChipProduto, OcVinculadaSecao } from "@/components/shared/OcVinculadaProduto";
+import { itemDaOcRecebido } from "@/lib/oc-produto-vinculo";
 import { ImagePreview } from "@/components/shared/ImagePreview";
 import { DateField } from "@/components/shared/DateField";
 import { FornecedorSelect, type EmpresaFornecedor } from "@/components/shared/FornecedorSelect";
@@ -1233,11 +1234,17 @@ export function ProdutoImportadoCard({
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Excluir produto?</AlertDialogTitle>
-            <AlertDialogDescription>Esta ação remove o produto e suas variantes/etapas. Não pode ser desfeita.</AlertDialogDescription>
+            {/* Item já recebido (999808): o produto tem grade real e não se exclui, e não existe "desvincular" para ele. O diálogo diz isso e não oferece o Excluir
+                (a frase crua do banco, "Desvincule a OC…", não chega à pessoa). Encomendado ou sem OC: como sempre (o banco confere de novo). */}
+            <AlertDialogDescription data-testid="excluir-produto-descricao">
+              {itemDaOcRecebido(draft.oc) ? TEXTO_PRODUTO_COM_GRADE_REAL : "Esta ação remove o produto e suas variantes/etapas. Não pode ser desfeita."}
+            </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancelar</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" onClick={() => { setConfirmExcluir(false); onExcluir(); }}>Excluir</AlertDialogAction>
+            {!itemDaOcRecebido(draft.oc) && (
+              <AlertDialogAction variant="destructive" onClick={() => { setConfirmExcluir(false); onExcluir(); }}>Excluir</AlertDialogAction>
+            )}
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

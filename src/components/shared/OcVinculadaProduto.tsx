@@ -7,16 +7,17 @@ import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { InfoHover } from "@/components/shared/InfoHover";
 import { InfoStrip } from "@/components/shared/InfoStrip";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { brl, fmtInt } from "@/lib/format";
-import { mensagemErro, mensagemRecusaTirarDaOc } from "@/lib/erro-mensagem";
+import { TEXTO_ITEM_RECEBIDO_PRODUTO, mensagemErro, mensagemRecusaTirarDaOc } from "@/lib/erro-mensagem";
 import { MOTIVO_LACRADO_NAO_SAI_DA_OC, type Lacre } from "@/lib/lacrado";
 import { itemTemPecaPedida } from "@/lib/lacrado-oc";
 import {
   EMBED_OC_ITEM_PA, EMBED_OC_ITEM_PI, TEXTO_ABRA_A_OC, TEXTO_IDENTIDADE_TRAVADA, TEXTO_TIRAR_DA_OC,
   TEXTO_VINCULAR_SO_MESMO_FORNECEDOR, TEXTO_VINCULAR_SO_MESMO_FORNECEDOR_E_MOEDA,
-  ocInfoDeItens, ocsParaVincular, podeDesvincularDireto, textoChipOc, textoDivideOc,
+  itemDaOcRecebido, ocInfoDeItens, ocsParaVincular, podeDesvincularDireto, textoChipOc, textoDivideOc,
   type FamiliaOc, type OcCandidata, type OcItemEmbedRow, type OcProdutoInfo, type ProdutoParaVincular,
 } from "@/lib/oc-produto-vinculo";
 
@@ -122,6 +123,9 @@ export function OcVinculadaSecao({
   // Lacrado (migration 20261231510000): produto fechado com peça pedida não sai da OC — o banco recusa o "Desvincular" (`lacrado_pedido_travado`). Vincular e
   // Fazer pedido seguem livres (o pedido nasce igual à grade lacrada). O lacre vem do card do produto (`lacre`); sem ele vale "aberto" e o servidor confere de novo.
   const desvincularTravado = !!oc && !!lacre?.lacrado && itemTemPecaPedida({ qtd_total: oc.qtd_total, grade: oc.grade_detalhe });
+  // Item JÁ RECEBIDO (migration 999808): o banco recusa desligar o produto do item (`item_recebido_produto`), com um produto na OC ou com vários, lacrado ou não. É o motivo mais forte:
+  // vem ANTES do lacrado (reabrir o lacrado não adianta) e o botão nem é oferecido como se fosse funcionar. `oc.status` é o do ITEM (`ocInfoDeItens`).
+  const desvincularRecebido = itemDaOcRecebido(oc);
 
   // `ok: false` = a releitura falhou: NUNCA vira "sem OC" (leitura com erro não vira livre) — quem chama não mexe no card e a invalidação acima traz a OC pela lista.
   const invalidarOc = () => { for (const chave of chavesCacheOcDoProduto(familia)) qc.invalidateQueries({ queryKey: [...chave] }); };
@@ -144,6 +148,8 @@ export function OcVinculadaSecao({
   });
   const desvincularMut = useMutation({
     mutationFn: async () => {
+      // Recebido primeiro (o mais forte): nem chega ao servidor. O texto é o mesmo da recusa dele (`item_recebido_produto`).
+      if (desvincularRecebido) throw Object.assign(new Error(TEXTO_ITEM_RECEBIDO_PRODUTO), { code: "P0001", erroValidacao: true });
       // O servidor recusa em OC de 2+ produtos (`oc_varios_produtos`); a tela já nem oferece, mas a trava síncrona vale mesmo assim.
       if (!podeDesvincularDireto(nProdutos)) throw Object.assign(new Error(TEXTO_ABRA_A_OC), { code: "P0001", erroValidacao: true });
       if (desvincularTravado) throw Object.assign(new Error(MOTIVO_LACRADO_NAO_SAI_DA_OC), { code: "P0001", erroValidacao: true });
@@ -157,8 +163,10 @@ export function OcVinculadaSecao({
     onError: (e: any) => {
       // Tela com o lacre velho (o produto foi lacrado agora): o banco recusa; o texto é o de "tirar da OC" e o cache é refeito para o botão passar a vir travado.
       const recusa = mensagemRecusaTirarDaOc(e, MOTIVO_LACRADO_NAO_SAI_DA_OC);
-      if (recusa) for (const chave of chavesCacheOcDoProduto(familia)) qc.invalidateQueries({ queryKey: [...chave] });
-      toast.error(recusa ?? (e?.erroValidacao ? e.message : mensagemErro(e, "Erro ao desvincular OC.")));
+      const texto = recusa ?? (e?.erroValidacao ? e.message : mensagemErro(e, "Erro ao desvincular OC."));
+      // Tela com o status velho (o item foi recebido agora): o banco recusa com a frase do recebido; o cache também é refeito para o botão passar a vir travado.
+      if (recusa || texto === TEXTO_ITEM_RECEBIDO_PRODUTO) invalidarOc();
+      toast.error(texto);
     },
   });
 
@@ -211,11 +219,13 @@ export function OcVinculadaSecao({
             </Button>
             {podeDesvincularDireto(nProdutos) ? (
               <>
-                <Button type="button" variant="outline" size="sm" disabled={desvincularMut.isPending || desvincularTravado}
-                  title={desvincularTravado ? MOTIVO_LACRADO_NAO_SAI_DA_OC : undefined} onClick={() => desvincularMut.mutate()}>
+                <Button type="button" variant="outline" size="sm" disabled={desvincularMut.isPending || desvincularTravado || desvincularRecebido}
+                  title={desvincularRecebido ? TEXTO_ITEM_RECEBIDO_PRODUTO : desvincularTravado ? MOTIVO_LACRADO_NAO_SAI_DA_OC : undefined} onClick={() => desvincularMut.mutate()}>
                   {desvincularMut.isPending ? "Desvinculando…" : "Desvincular OC"}
                 </Button>
-                {desvincularTravado && <span className="text-xs text-muted-foreground" data-testid="oc-vinculada-lacrado">{MOTIVO_LACRADO_NAO_SAI_DA_OC}</span>}
+                {/* O motivo do botão em cinza fica à vista (o `title` sozinho não aparece no celular): recebido = "i" (InfoHover, abre com toque), e só ele — o lacrado não aparece junto. */}
+                {desvincularRecebido && <InfoHover ariaLabel="Por que não desvincula"><span data-testid="oc-vinculada-recebido">{TEXTO_ITEM_RECEBIDO_PRODUTO}</span></InfoHover>}
+                {!desvincularRecebido && desvincularTravado && <span className="text-xs text-muted-foreground" data-testid="oc-vinculada-lacrado">{MOTIVO_LACRADO_NAO_SAI_DA_OC}</span>}
               </>
             ) : (
               <span className="text-xs text-muted-foreground" data-testid="oc-vinculada-abra-a-oc">{TEXTO_ABRA_A_OC}</span>

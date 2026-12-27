@@ -109,6 +109,12 @@ export const TEXTO_VINCULAR_SO_MESMO_FORNECEDOR_E_MOEDA = "Vincular só lista OC
 /** Desvincular direto (botão) só vale em OC de 1 produto — em 2+ o produto sai pela tela da OC. */
 export const podeDesvincularDireto = (nProdutos: number): boolean => nProdutos <= 1;
 
+/**
+ * O ITEM do produto na OC já foi recebido? (`status` é o do ITEM, não o do cabeçalho: o mesmo critério do selo "Recebido" da seção "OC vinculada" e o da trava do banco, 999808.)
+ * Item recebido não se desliga do produto: nem "Desvincular OC", nem excluir o produto. Só o valor `"recebido"` conta; sem OC (`null`) = `false`.
+ */
+export const itemDaOcRecebido = (oc: { status?: string | null } | null | undefined): boolean => oc?.status === "recebido";
+
 /** Identidade (fornecedor/grupo/categoria…) do produto fica travada enquanto ele está numa OC (o nº da OC deriva dela). */
 export const identidadeTravada = (oc: unknown): boolean => !!oc;
 

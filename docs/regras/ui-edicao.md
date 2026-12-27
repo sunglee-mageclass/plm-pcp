@@ -28,7 +28,7 @@
   - **Informação complementar de campo = `InfoHover`** (`src/components/shared/InfoHover.tsx`,
     set/2026): "i" ao lado do rótulo, mostra no hover (mesmo visual do `CondicaoInfo`) e TAMBÉM abre
     com toque/teclado (`open` controlado; é o único lugar da informação) — nunca texto fixo embaixo do campo. Em uso: motivo da Origem travada e preço/estoque do Tecido
-    1..3 no Sheet do Planejamento.
+    1..3 no Sheet do Planejamento; motivo do "Desvincular OC" em cinza quando o item da OC já foi recebido (`OcVinculadaProduto.tsx`).
 
 **Somente leitura que NAVEGA (C-056/C-057, 17/dez; `src/components/shared/leitura-navegavel.tsx`):** um `<fieldset disabled>`
 desabilita todo `<button>`/`<input>` descendente e um `<fieldset disabled={false}>` aninhado NUNCA reabilita. Quem só VÊ o card
