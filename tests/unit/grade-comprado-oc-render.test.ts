@@ -267,7 +267,8 @@ describe("E2 — a OC confere a proporção da pedida por cor", () => {
     await digitar(campo("item:A:valor_unitario")!, "61");
     rpcMock.mockImplementationOnce(async () => ({ data: null, error: { code: "P0001", message: 'grade_fora_proporcao: v1 esperado {"36|PP": 6, "38|P": 6}' } }));
     await clicar(salvarBtn()); await tick(30);
-    expect(String(toastMock.error.mock.calls[0]?.[0])).toContain("Cor 1");
+    expect(String(toastMock.error.mock.calls[0]?.[0])).toContain("uma das cores");
+    expect(String(toastMock.error.mock.calls[0]?.[0])).not.toMatch(/Cor \d/);
     expect(String(toastMock.error.mock.calls[0]?.[0])).toContain("Verifique a proporção.");
     rpcMock.mockImplementationOnce(async () => ({ data: null, error: { code: "42501", message: "integracao_travado: variantes" } }));
     await clicar(salvarBtn()); await tick(30);
