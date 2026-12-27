@@ -185,3 +185,110 @@ Base `5883d950`. Commits: `501e8083` (fechamento ×3) e `7002e1e3` (e1-helpers).
 3. Achado de comportamento (E2, intencional): grade de card comprado com cor que o produto não tem → `grade_cor_sem_variante`; soma das variantes ≠ `qtd_total` → P0001 (720). Dois testes antigos tinham semente fora disso; ajustei a semente, não a asserção.
 4. `e2-grade-base` e `e2-grade-card-produto` aparecem verdes na `pos-harness.txt` e vermelhos na `pos755c.txt` só porque o conserto delas (F1c, semente sem o gatilho) veio depois da linha de base; não é efeito deste passe.
 5. Nada em segundo plano ao terminar (a ferramenta moveu 2 execuções de regressão para segundo plano por tempo; ambas terminaram e foram conferidas pelo `FIM`).
+
+
+---
+
+# Passe de harness — correção I-1 (revisão `task-6-harness-review.md`) — STATUS: DONE_WITH_CONCERNS
+
+Base `b090a384`. Commit do teste: `d19c500f` (só `tests/integration/fechamento-reforco-comprado-round3.test.ts`). Nenhuma migration, nenhum código de produto, `USER_TESTE` e portas 5190/5173/5191 intactos. Banco: só a cópia local `127.0.0.1:54422`.
+
+## O que mudou
+- **CASO 1d (I-1):** `qtd_total=10` passou da chamada (`dados='{"qtd_total":10}'`) para a SEMENTE (`UPDATE produtos_importados SET qtd_total = 10` antes do `chama`), e a chamada manda `dados='{}'`. Assim `qtd_total` não muda (10 = 10), a soma das variantes (10) bate com o total guardado (regra da 999720) e só a VARIANTE nova pode causar `42501 preco_fechado`.
+- **CASO 4 (mesmo tipo, o revisor citou):** mesma semente + `dados='{}'` e a MESMA etapa reenviada (antes era `'[]'`, que apagava a etapa da semente e fazia o custo mudar por etapas, sem isolar a variante).
+
+## Diff
+```diff
+ diff --git a/tests/integration/fechamento-reforco-comprado-round3.test.ts b/tests/integration/fechamento-reforco-comprado-round3.test.ts
+ index 95f0bb96..f756de35 100644
+ --- a/tests/integration/fechamento-reforco-comprado-round3.test.ts
+ +++ b/tests/integration/fechamento-reforco-comprado-round3.test.ts
+ @@ -178,10 +178,15 @@ describe.skipIf(!RODA)("fechamento Task 8 FIX-ROUND 3 — trava DURA do Salvar a
+        const { produto, modelo } = await importadoComCard(c);
+        await fechaPreco(c, modelo, "varejo"); // só preço; custo aberto (senão seria custo_fechado)
+        // variante nova (peso/qtd entram no custo → preço derivado muda). Reenvia a MESMA etapa p/ nao disparar por etapas.
+ -      // E2 (999720): a soma das variantes tem de bater com a quantidade total (`A soma das variantes (10) difere da quantidade total (0)`); o total entra no `dados` (a seed nasce com total 0 e variante de 10).
+ +      // E2 (999720): a soma das variantes tem de bater com a quantidade total (`A soma das variantes (10) difere da quantidade total (0)`).
+ +      // O total (10) vai na SEMENTE, nao no `dados`: `qtd_total` tambem e entrada de custo (v_muda_custo ja nasceria true com 0 -> 10 e a
+ +      // comparacao de variantes nunca seria alcancada). Com `dados` vazio so a VARIANTE nova pode causar a recusa (revisao I-1).
+ +      await semJwt(c, async () => {
+ +        await c.query(`UPDATE public.produtos_importados SET qtd_total = 10 WHERE id = $1`, [produto]);
+ +      });
+        const variantes = JSON.stringify([{ ordem: 0, peso: 0, qtd: 10 }]);
+        const etapas = JSON.stringify([{ ordem: 0, rotulo: "Merc", base: "mercadoria", percentual: 100, cotacao: 1 }]);
+ -      const e = erro(await chama(c, U_TUDO, `SELECT public.salvar_produto_importado($1::uuid, '{"qtd_total":10}'::jsonb, $2::jsonb, $3::jsonb)`, [produto, variantes, etapas]));
+ +      const e = erro(await chama(c, U_TUDO, `SELECT public.salvar_produto_importado($1::uuid, '{}'::jsonb, $2::jsonb, $3::jsonb)`, [produto, variantes, etapas]));
+        expect([e.code, e.msg]).toEqual(["42501", "preco_fechado"]);
+      });
+    });
+ @@ -232,9 +237,15 @@ describe.skipIf(!RODA)("fechamento Task 8 FIX-ROUND 3 — trava DURA do Salvar a
+        const { produto, modelo } = await importadoComCard(c);
+        await fechaCusto(c, modelo); // só o custo fechado — preços abertos
+        // Salvar amplo com uma variante nova; o custo fechado barra a edicao inteira ANTES de mutar
+ -      // E2 (999720): a soma das variantes tem de bater com a quantidade total (`A soma das variantes (10) difere da quantidade total (0)`); o total entra no `dados` (a seed nasce com total 0 e variante de 10).
+ +      // E2 (999720): a soma das variantes tem de bater com a quantidade total (`A soma das variantes (10) difere da quantidade total (0)`).
+ +      // Total (10) na SEMENTE e `dados` vazio; reenvia a MESMA etapa (com `'[]'` a etapa da semente seria apagada e o custo mudaria por etapas,
+ +      // nao pela variante) — assim so a VARIANTE nova pode causar a recusa (mesmo padrao do CASO 1d, revisao I-1).
+ +      await semJwt(c, async () => {
+ +        await c.query(`UPDATE public.produtos_importados SET qtd_total = 10 WHERE id = $1`, [produto]);
+ +      });
+        const variantes = JSON.stringify([{ ordem: 0, peso: 0, qtd: 10 }]);
+ -      const e = erro(await chama(c, U_TUDO, `SELECT public.salvar_produto_importado($1::uuid, '{"qtd_total":10}'::jsonb, $2::jsonb, '[]'::jsonb)`, [produto, variantes]));
+ +      const etapas = JSON.stringify([{ ordem: 0, rotulo: "Merc", base: "mercadoria", percentual: 100, cotacao: 1 }]);
+ +      const e = erro(await chama(c, U_TUDO, `SELECT public.salvar_produto_importado($1::uuid, '{}'::jsonb, $2::jsonb, $3::jsonb)`, [produto, variantes, etapas]));
+        expect(e.code).toBe("42501");
+        expect(e.msg).toBe("custo_fechado");
+        expect(e.msg).toMatch(/^[\x20-\x7e]*$/);
+```
+
+## Prova (a)/(b) — script de controle, tudo dentro de `BEGIN … ROLLBACK`, cópia local
+Script: `node` com `pg` (NODE_PATH do worktree), arquivo temporário no scratchpad (não entra no projeto). Semeia como o teste (usuário, permissões, módulos, produto importado com 1 etapa, varejo fechado) e chama `salvar_produto_importado` como `authenticated`. Para a função mutada: `pg_get_functiondef` de `_salvar_produto_importado_core` com `if v_var_novas is distinct from v_var_atuais then` trocado por `if false then`, aplicada na própria txn e desfeita por `ROLLBACK TO SAVEPOINT` (md5 conferido igual ao vivo depois: `bed58cba6d0781a23d6803d4e2163535`).
+
+Saída (linhas "onde" encurtadas):
+```
+md5 _salvar_produto_importado_core (vivo): bed58cba6d0781a23d6803d4e2163535
+
+== CASO 1d (preco varejo fechado, custo aberto) ==
+(a) semente NOVA (qtd_total=10 na semente, dados={}, variante nova)                  [funcao VIVA]
+    -> RECUSOU 42501 preco_fechado [onde: _preco_comprado_fechado_barra(uuid,boolean,boolean) line 20 at RAISE]
+(b1) controle: MESMA semente/dados, mas a variante ja existe igual (nao e nova)       [funcao VIVA]
+    -> SEM RECUSA (passou)
+(b2) controle: MESMA semente/dados, variante nova, clausula das variantes REMOVIDA    [funcao MUTADA; semente tb com grade_proporcao p/ o resto da E2 nao recusar]
+    -> SEM RECUSA (passou)
+(c) forma ANTIGA (qtd_total=10 no dados, semente total 0), clausula REMOVIDA          [funcao MUTADA] — o buraco do I-1
+    -> RECUSOU 42501 preco_fechado [onde: _preco_comprado_fechado_barra(uuid,boolean,boolean) line 20 at RAISE]
+md5 apos desfazer a mutacao (deve ser igual ao vivo): bed58cba6d0781a23d6803d4e2163535 IGUAL
+
+== CASO 4 (custo fechado, precos abertos) ==
+(a4) semente NOVA (qtd_total=10, dados={}, etapa reenviada igual, variante nova)      [funcao VIVA]
+    -> RECUSOU 42501 custo_fechado [onde: _custo_fechado_barra <- _salvar_produto_importado_core line 239 at PERFORM]
+(b4a) controle: variante ja existe igual                                              [funcao VIVA]
+    -> SEM RECUSA (passou)
+(b4b) controle: variante nova, clausula das variantes REMOVIDA                        [funcao MUTADA; idem grade_proporcao]
+    -> RECUSOU 42501 custo_fechado [onde: _custo_fechado_barra <- fn_custo_fechado_composicao() line 30 at PERFORM]
+(c4) forma ANTIGA do passe (qtd_total=10 no dados, etapas '[]'), clausula REMOVIDA    [funcao MUTADA]
+    -> RECUSOU 42501 custo_fechado [onde: _custo_fechado_barra <- _salvar_produto_importado_core line 239 at PERFORM]
+(ROLLBACK feito)
+```
+Leitura:
+- **CASO 1d isola a variante.** (a) recusa `preco_fechado`; (b1) com a variante já existente igual (mesma semente, mesmo `dados='{}'`) NÃO recusa; (b2) com a cláusula das variantes removida a chamada NÃO recusa (passou inteira); (c) mostra o buraco antigo: com `qtd_total` no `dados` a recusa continuava mesmo sem a cláusula. Numa 1ª rodada do mesmo controle (b2) SEM `grade_proporcao` na semente a chamada com a cláusula removida recusou `P0001 grade_sem_proporcao`, ou seja, também não dá `preco_fechado`: o teste do repositório (semente sem proporção) fica vermelho se a cláusula sumir.
+- **CASO 4 NÃO isola a cláusula** (b4b): sem a cláusula, a variante nova ainda é barrada com `custo_fechado` por OUTRA camada, o gatilho de composição `fn_custo_fechado_composicao()` (`trg_aab_custo_fechado`). O caso agora mede "variante nova com custo fechado = recusa" por causa da variante (e não da etapa), mas não prova a cláusula do Salvar; defesa em profundidade, nenhuma perda de cobertura (o antigo também não isolava).
+
+## Testes (cópia local, caminho literal, `DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54422/postgres`)
+```
+npx vitest run tests/integration/fechamento-reforco-comprado-round3.test.ts
+ Test Files  1 passed (1)   Tests  11 passed (11)
+npx vitest run tests/integration/fechamento-reforco-comprado.test.ts
+ Test Files  1 failed (1)   Tests  2 failed | 13 passed (15)
+   × salvar_markups_produto_acabado REENVIANDO o MESMO markup do canal fechado (sem mudança real) = passa; o outro canal segue livre -> 42501 preco_fechado
+   × salvar_markups_produto_acabado: canal fechado SEM mudança nenhuma (mesmo markup, mesmo fixo null) passa; outro canal livre -> 42501 preco_fechado
+```
+As 2 falhas do `reforco-comprado` são as antigas da 150000 (registradas no passe), iguais às de antes.
+
+## Menores da revisão que FICARAM (não são "teste que deixou de medir a cláusula" ou são cobertura maior)
+- m-1 `fechamento-guarda-preco` `aplica` desfaz a E2 em todos os 23 casos (A–C/E1/E3 não medem o texto vivo da E2): lacuna de cobertura, vai para a FAXINA.
+- m-6 `e1-helpers.voltaE1SePreciso` desfaz a E2 em todos os e1-*: as asserções e1-* sobre as 3 funções que a E2 também redefine medem o texto sem a E2: FAXINA/Task 8.
+- m-2 `aplica` do reforco/round3 só confere "a função existe" (sem pino de md5).
+- m-3 cabeçalhos desatualizados ("aplica a Task 8 DENTRO da txn") e a linha "Passe de harness — NÃO INICIADO" em `task-6-report.md:39`.
+- m-4 `voltaE1SePreciso` muda ~21 consumidores fora dos 81 (sem baseline; rodar na próxima regressão).
+- m-5 evidência dos 5 "não feitos" em scratchpad efêmero; `mod-5-rev` sem identificar a migration do md5 `bd6b4dcc`.
