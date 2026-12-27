@@ -3,6 +3,7 @@
 // PR-GRADE-2 — Lista tipo Excel: a grade de tamanhos da REVENDA EDITA na própria lista (rascunho + selo âmbar; NADA grava antes do Salvar; o Salvar
 // chama `salvar_grade_revenda` — a RPC do Sheet — com o estado COMPLETO e o CAS por `rev`); INTERNO e IMPORTADO ficam só-leitura + botão
 // "Editar a grade no Sheet" (abre o Sheet na seção da grade). P0409 recarrega SÓ aquela grade e mantém o rascunho.
+import { act } from "react";
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import {
   celula,
@@ -34,7 +35,8 @@ function revenda(extra: Record<string, unknown> = {}) {
     {
       modelo_id: "M1",
       id: "pa1",
-      grade_proporcao: { "36|PP": 1, "38|P": 1 },
+      // E2: a cor TOCADA tem de seguir a proporção (2 PP : 5 P). A edição dos testes (Azul-Mar: PP 2 + P 5 = 7) está nela; as linhas SALVAS de antes não precisam estar (só a cor mexida é conferida).
+      grade_proporcao: { "36|PP": 2, "38|P": 5 },
       variantes: [
         { ordem: 1, cor: { nome: "Branco" }, apelido: null },
         { ordem: 2, cor: { nome: "Azul" }, apelido: { nome: "Mar" } },
@@ -143,8 +145,9 @@ describe("grade da REVENDA editável na lista (PR-GRADE-2)", () => {
     expect(selos(t.container)).toBe(0);
     expect(cel(t.container, 2, "38|P").value).toBe("5");
     expect(cel(t.container, 2, "38|P").hasAttribute("data-editada")).toBe(false);
-    // uma 2ª edição + Salvar parte da grade NOVA (não dá falso conflito)
-    await digitar(cel(t.container, 1, "36|PP"), "7");
+    // uma 2ª edição + Salvar parte da grade NOVA (não dá falso conflito); Branco precisa ficar na proporção 2:5 (total 7)
+    await digitar(cel(t.container, 1, "36|PP"), "2");
+    await digitar(cel(t.container, 1, "38|P"), "5");
     await salvar();
     expect(chamadasGrade()).toHaveLength(2);
     expect(toast.error).not.toHaveBeenCalled();
@@ -412,6 +415,142 @@ describe("INTERNO e IMPORTADO: só-leitura + botão que abre o Sheet na seção 
     const t = await montar();
     await abrir(t.container);
     expect(botaoSheet(t.container)).toBeNull();
+    await t.desmontar();
+  });
+});
+
+// ── E2 (mão dupla produto ↔ card): quem manda na grade e a proporção por cor ──────────────────────────────────────────────────────────────
+describe("E2 — dono da grade e proporção na lista", () => {
+  const ocItem = (status: string, numero = "BELDIV-7") => [
+    { id: "it1", status, oc: { id: "oc1", numero, status, itens: [{ count: 1 }] } },
+  ];
+  const produto = () => estado.extra.produtos_acabados[0] as any;
+  const alertaCor = (c: HTMLElement, num: number) =>
+    expandida(c).querySelector(`[data-fora-proporcao="${num}"]`) as HTMLElement | null;
+  const botaoSugestao = (c: HTMLElement, num: number) =>
+    expandida(c).querySelector(`[data-usar-sugestao="${num}"]`) as HTMLButtonElement | null;
+
+  it("OC encomendada: a matriz fica só leitura e o aviso é 'Ajuste pela OC nº X.'", async () => {
+    revenda();
+    produto().oc_item = ocItem("encomendado");
+    const t = await montar();
+    await abrir(t.container);
+    expect(expandida(t.container).textContent).toContain("Ajuste pela OC nº BELDIV-7.");
+    expect(expandida(t.container).querySelector("[data-testid=grade-somente-leitura]")).not.toBeNull();
+    expect(cel(t.container, 1, "36|PP")).toBeNull();
+    await t.desmontar();
+  });
+
+  it("item recebido: só leitura com o texto do recebido (sem o bloco Planejada × Real — esse fica no Sheet)", async () => {
+    revenda();
+    produto().oc_item = ocItem("recebido");
+    const t = await montar();
+    await abrir(t.container);
+    expect(expandida(t.container).textContent).toContain("Este produto já foi recebido: a grade planejada não muda mais.");
+    expect(expandida(t.container).textContent).not.toContain("Planejada × Real");
+    expect(cel(t.container, 1, "36|PP")).toBeNull();
+    await t.desmontar();
+  });
+
+  it("Controle de Qualidade do card confirmado, sem item recebido, também é 'real' (o servidor conta assim)", async () => {
+    revenda();
+    estado.extra.cad = [{ modelo_id: "M1", id: "cad1", controle_qualidade: [{ status: "confirmado" }] }];
+    const t = await montar();
+    await abrir(t.container);
+    expect(expandida(t.container).textContent).toContain("Este produto já foi recebido: a grade planejada não muda mais.");
+    expect(cel(t.container, 1, "36|PP")).toBeNull();
+    await t.desmontar();
+  });
+
+  it("sem OC e com CQ pendente a grade edita (livre)", async () => {
+    revenda();
+    estado.extra.cad = [{ modelo_id: "M1", id: "cad1", controle_qualidade: [{ status: "pendente" }] }];
+    const t = await montar();
+    await abrir(t.container);
+    expect(cel(t.container, 1, "36|PP")).not.toBeNull();
+    await t.desmontar();
+  });
+
+  it("cor TOCADA fora da proporção: marca a cor, mostra a linha certa, e o Salvar NÃO chama o servidor; 'Usar sugestão' conserta e aí salva", async () => {
+    revenda(); // proporção 2 PP : 5 P; Azul-Mar = {PP 2}
+    const t = await montar();
+    await abrir(t.container);
+    await digitar(cel(t.container, 2, "38|P"), "3"); // {PP 2, P 3}: total 5 → a linha certa é {PP 1, P 4}
+    const alerta = alertaCor(t.container, 2);
+    expect(alerta).not.toBeNull();
+    expect(alerta!.textContent).toContain("A grade da cor Azul");
+    expect(alerta!.textContent).toContain("Para o total 5, a linha certa é: ");
+    expect(alerta!.textContent).toContain("Verifique a proporção.");
+    expect(alertaCor(t.container, 1)).toBeNull(); // a outra cor não foi tocada
+    await salvar();
+    expect(chamadasGrade()).toHaveLength(0);
+    expect(expandida(t.container).querySelector("[data-erro-grade]")?.textContent).toContain("Verifique a proporção.");
+    expect(cel(t.container, 2, "38|P").value).toBe("3"); // o rascunho fica
+    await act(async () => cel(t.container, 2, "38|P").blur()); // o clique no botão tira o foco do campo (o campo focado mostra o que se digita)
+    await clicar(botaoSugestao(t.container, 2));
+    expect(alertaCor(t.container, 2)).toBeNull();
+    expect(cel(t.container, 2, "36|PP").value).toBe("1");
+    expect(cel(t.container, 2, "38|P").value).toBe("4");
+    await salvar();
+    const chs = chamadasGrade();
+    expect(chs).toHaveLength(1);
+    const cor2 = (chs[0][1] as any)._grades.find((g: any) => g.variante_numero === 2);
+    expect(cor2.grades).toEqual({ "36|PP": 1, "38|P": 4 });
+    await t.desmontar();
+  });
+
+  it("colar um número numa célula passa pelo mesmo caminho da digitação: a cor fica marcada", async () => {
+    revenda();
+    const t = await montar();
+    await abrir(t.container);
+    const c = cel(t.container, 2, "38|P");
+    // o navegador cola como digitação no campo; aqui o equivalente é o valor chegar pelo onChange
+    await digitar(c, "9");
+    expect(alertaCor(t.container, 2)).not.toBeNull();
+    await t.desmontar();
+  });
+
+  it("cor sem peça (tudo zero) e cor não tocada não são conferidas", async () => {
+    revenda();
+    const t = await montar();
+    await abrir(t.container);
+    await digitar(cel(t.container, 2, "36|PP"), "0"); // Azul-Mar zerada: sem peça = ok
+    expect(alertaCor(t.container, 2)).toBeNull();
+    await salvar();
+    expect(chamadasGrade()).toHaveLength(1);
+    await t.desmontar();
+  });
+
+  it("aba velha: o banco recusa `grade_fora_proporcao` → texto 'Verifique a proporção.' com o NOME da cor (não o v<n> cru)", async () => {
+    revenda();
+    rpc.mockImplementation(async (nome: string) =>
+      nome === "salvar_grade_revenda"
+        ? { data: null, error: { code: "P0001", message: 'grade_fora_proporcao: v2 esperado {"36|PP": 1, "38|P": 4}' } }
+        : { data: null, error: null },
+    );
+    const t = await montar();
+    await abrir(t.container);
+    await digitar(cel(t.container, 2, "38|P"), "5"); // {PP 2, P 5} está na proporção para a tela: o servidor é quem recusa
+    await salvar();
+    expect(chamadasGrade()).toHaveLength(1);
+    const erro = expandida(t.container).querySelector("[data-erro-grade]")?.textContent ?? "";
+    expect(erro).toContain("Verifique a proporção.");
+    expect(erro).toContain("Azul");
+    expect(erro).not.toContain("v2");
+    expect(cel(t.container, 2, "38|P").value).toBe("5"); // o rascunho fica
+    await t.desmontar();
+  });
+
+  it("depois de salvar a grade, as telas do produto (`produtos-acabados`) são relidas", async () => {
+    revenda();
+    const t = await montar();
+    const inv = vi.spyOn(t.qc, "invalidateQueries");
+    await abrir(t.container);
+    await digitar(cel(t.container, 2, "38|P"), "5");
+    await salvar();
+    expect(chamadasGrade()).toHaveLength(1);
+    const chaves = inv.mock.calls.map((c: any[]) => JSON.stringify(c[0]?.queryKey));
+    expect(chaves).toContain(JSON.stringify(["produtos-acabados"]));
     await t.desmontar();
   });
 });

@@ -14,6 +14,9 @@
 //  - GRADE: `modelo_grades` (`variante_numero`, `grades` jsonb {tamanho:qtd}, `grade_total`).
 //  - TAMANHOS: `tenant_config.tamanhos_grade`, filtrados por "Tamanho em" (`tamanhosVisiveis`, só EXIBIÇÃO); Acessórios = ["UN"].
 //    Tamanho com quantidade lançada NUNCA some (esmaece ou entra no fim) — o total da linha sempre bate com o que se vê.
+//  - DONO DA GRADE (E2, só revenda: o importado já é só leitura): o item de OC do produto (`oc_item`, o mesmo embed do Sheet) diz `oc` (encomendada) ou `real` (recebida);
+//    o servidor também conta `real` quando o Controle de Qualidade do card está confirmado, então o CQ do card é lido aqui (`cad` → `controle_qualidade`). Leitura com erro lança (nunca "livre").
+//    `grade_proporcao` entra com os PESOS (a conferência da proporção por cor usa a mesma conta do banco).
 // Erro de leitura LANÇA (regra C3): nunca "sem cores" por falha de rede.
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -23,6 +26,8 @@ import { normalizarOrigem, type Origem } from "@/lib/origem";
 import { labelVarianteRowComSigla, varianteLabel } from "@/lib/variante";
 import { tamanhosVisiveis, tipoEfetivo, type TamanhoVisivel } from "@/lib/tamanho-exibicao";
 import { MOTIVO_ENVIADO_EXPLOSAO, MOTIVO_IMPORTADO } from "@/lib/produto-grade/grade-revenda";
+import { donoDaGrade, type DonoGrade } from "@/lib/grade-comprado";
+import { EMBED_OC_ITEM_PA, ocInfoDeItens } from "@/lib/oc-produto-vinculo";
 
 export type CorGrade = { num: number; label: string };
 
@@ -50,6 +55,10 @@ export type DadosBrutos = {
   totais: Record<number, number>;
   /** Comprado: chaves de `grade_proporcao` (colunas = tenant ∩ isto). `null` = interno (sem filtro). */
   proporcao: string[] | null;
+  /** Comprado: o `grade_proporcao` inteiro (tamanho → peso), para conferir cada cor na proporção. `null` = interno. */
+  pesos: Record<string, number> | null;
+  /** Revenda: quem manda na grade (OC encomendada, já recebido/CQ confirmado, ou ninguém). `null` = interno/importado/sem produto. */
+  dono: DonoGrade | null;
   /** Comprado sem produto vinculado (estado válido: card ainda sem OC) — diferente de erro. */
   semProduto: boolean;
 };
@@ -58,7 +67,7 @@ const PRODUTO_POR_ORIGEM: Record<"revenda" | "importado", { tabela: string; sele
   revenda: {
     tabela: "produtos_acabados",
     select:
-      "id, grade_proporcao, variantes:produto_acabado_variantes(ordem, cor:cor_id(nome), apelido:cor_apelido_id(nome))",
+      `id, grade_proporcao, variantes:produto_acabado_variantes(ordem, cor:cor_id(nome), apelido:cor_apelido_id(nome)), ${EMBED_OC_ITEM_PA}`,
   },
   importado: {
     tabela: "produtos_importados",
@@ -110,6 +119,8 @@ async function lerComprado(
 ): Promise<{
   cores: CorGrade[];
   proporcao: string[];
+  pesos: Record<string, number>;
+  dono: DonoGrade | null;
   semProduto: boolean;
   rows: LinhaGradeDb[];
   rev: number | null;
@@ -120,25 +131,38 @@ async function lerComprado(
     .eq("modelo_id", modeloId)
     .maybeSingle();
   if (error) throw error;
-  if (!data) return { cores: [], proporcao: [], semProduto: true, rows: [], rev: null };
+  if (!data) return { cores: [], proporcao: [], pesos: {}, dono: null, semProduto: true, rows: [], rev: null };
   const variantes = [...((data.variantes ?? []) as any[])].sort((a, b) => a.ordem - b.ordem);
   const cores = variantes.map((v) => ({
     num: Number(v.ordem),
     label: varianteLabel({ cor: v.cor?.nome, apelido: v.apelido?.nome }),
   }));
-  const proporcao = Object.keys((data.grade_proporcao ?? {}) as Record<string, number>);
+  const pesos = ((data.grade_proporcao ?? {}) as Record<string, number>) ?? {};
+  const proporcao = Object.keys(pesos);
   // Revenda (a única que edita na lista): o `rev` é lido ANTES da grade — se alguém salvar no meio, o rev fica mais VELHO que a grade e o
   // Salvar dá P0409 (relê); nunca o contrário (rev novo com grade velha deixaria regravar por cima).
   let rev: number | null = null;
+  let dono: DonoGrade | null = null;
   if (origem === "revenda") {
     const { data: m, error: eRev } = await (supabase.from("modelos") as any)
-      .select("rev")
+      .select("rev, custo_fechado_em")
       .eq("id", modeloId)
       .maybeSingle();
     if (eRev) throw eRev;
     rev = typeof m?.rev === "number" ? m.rev : null;
+    // Quem manda na grade: a OC do produto (embed) + o CQ confirmado do card (o servidor também diz `real` por ele, mesmo sem item recebido).
+    const base = donoDaGrade(ocInfoDeItens(data.oc_item, "acabado"), m?.custo_fechado_em != null);
+    const { data: cads, error: eCad } = await (supabase.from("cad") as any)
+      .select("id, controle_qualidade(status)")
+      .eq("modelo_id", modeloId);
+    if (eCad) throw eCad;
+    const cqConfirmado = ((cads ?? []) as any[]).some((c) => {
+      const cq = Array.isArray(c?.controle_qualidade) ? c.controle_qualidade : c?.controle_qualidade ? [c.controle_qualidade] : [];
+      return cq.some((q: any) => q?.status === "confirmado");
+    });
+    dono = cqConfirmado ? { ...base, estado: "real" } : base;
   }
-  return { cores, proporcao, semProduto: false, rows: await lerGrades(modeloId), rev };
+  return { cores, proporcao, pesos, dono, semProduto: false, rows: await lerGrades(modeloId), rev };
 }
 
 function lerTamanhosTenant(raw: unknown): string[] {
@@ -179,12 +203,14 @@ export function useProdutoGradeTamanhos({
       let cores: CorGrade[];
       let rows: LinhaGradeDb[];
       let proporcao: string[] | null = null;
+      let pesos: Record<string, number> | null = null;
+      let dono: DonoGrade | null = null;
       let semProduto = false;
       let rev: number | null = null;
       if (origemN === "interno") {
         ({ cores, rows } = await lerInterno(id));
       } else {
-        ({ cores, rows, proporcao, semProduto, rev } = await lerComprado(id, origemN));
+        ({ cores, rows, proporcao, pesos, dono, semProduto, rev } = await lerComprado(id, origemN));
       }
       const grades: Record<number, Record<string, number>> = {};
       const totais: Record<number, number> = {};
@@ -194,7 +220,7 @@ export function useProdutoGradeTamanhos({
         grades[r.variante_numero] = g;
         totais[r.variante_numero] = r.grade_total ?? Object.values(g).reduce((s, v) => s + v, 0);
       }
-      return { rev, cores, grades, totais, proporcao, semProduto };
+      return { rev, cores, grades, totais, proporcao, pesos, dono, semProduto };
     },
   });
 
@@ -260,6 +286,10 @@ export function useProdutoGradeTamanhos({
     colunas,
     gradePorCor: dados?.grades ?? ({} as Record<number, Record<string, number>>),
     gradeTotal: dados?.totais ?? ({} as Record<number, number>),
+    /** Comprado: `grade_proporcao` (tamanho → peso) do produto; `null` = interno ou ainda não lido. */
+    proporcaoPesos: dados?.pesos ?? null,
+    /** Revenda: quem manda na grade (`oc` / `real` = só leitura com o aviso; `livre`/`null` = edita). */
+    dono: dados?.dono ?? null,
     semProduto: dados?.semProduto ?? false,
     carregando: on && (q.isLoading || (!acessorio && qTam.isLoading)),
     // Erro só SEM dado: uma releitura que falha com a grade já na tela (rascunho em edição!) não pode trocá-la por um aviso e perder o que foi digitado.

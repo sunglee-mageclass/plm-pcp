@@ -10,6 +10,10 @@
 // LACRADO (revisão da Task 7, I1): se o lacre chega AO VIVO (outra pessoa fechou o produto) com este rascunho sujo, as células já travaram e o Salvar seria recusado
 // — então o rascunho DESTA grade é descartado (volta ao servidor; "Salvar (N)", banner e selo saem junto), a pessoa é avisada UMA vez e reabrir NÃO o ressuscita.
 // Só esta grade: as outras linhas e o resto da MESMA linha (nome, preço…) são outros rascunhos e ficam como estão.
+//
+// PROPORÇÃO (E2, mão dupla produto ↔ card): a cor TOCADA tem de seguir a proporção do produto (a mesma conta do banco, `coresForaDaProporcao`). A tela marca a cor, mostra a linha certa
+// ("Usar sugestão") e o Salvar NÃO chama o servidor com cor fora da proporção ("Verifique a proporção." + a cor). Se o banco recusar mesmo assim (aba velha: a proporção do produto
+// mudou), a recusa `grade_fora_proporcao` vira o mesmo texto, com o nome da cor, e a grade é relida. Depois de salvar, as telas do produto (`produtos-acabados`) são relidas.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -19,12 +23,20 @@ import { lerGradeServidorComprado } from "@/components/planejamento/planejamento
 import { mensagemLacrado } from "@/lib/erro-mensagem";
 import { textoDesfeitoPeloLacre, type Lacre } from "@/lib/lacrado";
 import type { Origem } from "@/lib/origem";
+import { TEXTO_VERIFIQUE_PROPORCAO } from "@/lib/grade-comprado";
 import {
   celulasDaGrade,
   chaveCelula,
+  coresForaDaProporcao,
+  ehRecusaForaProporcao,
+  linhaComEdicoes,
   qtdValida,
   salvarGradeRevenda,
+  separarChave,
   TEXTO_CONFLITO_GRADE,
+  textoCorForaProporcao,
+  textoRecusaForaProporcao,
+  type CorForaProporcao,
   type GradePorCor,
 } from "@/lib/produto-grade/grade-revenda";
 import { ehConflitoRev, textoErroSalvar } from "@/lib/produto-grade/salvar";
@@ -51,6 +63,10 @@ export function useRascunhoGradeRevenda({
   tamanhos,
   sc,
   lacre,
+  acessorio = false,
+  proporcao = null,
+  cores = [],
+  rotuloTamanho,
   onSujoChange,
 }: {
   modeloId: string;
@@ -66,6 +82,14 @@ export function useRascunhoGradeRevenda({
   sc: SalvarCtx;
   /** O lacre do card AGORA (`lacreDaLinha(modelo)`): ao virar lacrado com o rascunho sujo, o rascunho da grade é descartado e a pessoa avisada. */
   lacre?: Pick<Lacre, "lacrado" | "porNome"> | null;
+  /** Grupo do produto = Acessórios (grade única `{UN: total}`, sempre na proporção). */
+  acessorio?: boolean;
+  /** `grade_proporcao` do produto (tamanho → peso); `null` = não lida (a conferência local não bloqueia: o servidor confere). */
+  proporcao?: Record<string, number> | null;
+  /** As cores da matriz (nome para o aviso da proporção). */
+  cores?: readonly { num: number; label: string }[];
+  /** Nome curto do tamanho para o texto da linha sugerida ("36|PP" → "PP"). */
+  rotuloTamanho?: (tam: string) => string;
   /** Avisa a linha-mãe (bloqueia recolher com rascunho). */
   onSujoChange?: (sujo: boolean) => void;
 }) {
@@ -88,6 +112,30 @@ export function useRascunhoGradeRevenda({
   }
   const conferidaRef = useRef<GradePorCor>(gradesEstavel);
   const revBaseRef = useRef<number | null>(rev);
+  // Proporção/cores/nomes do render MAIS NOVO: o Salvar lê por aqui (nunca a closure velha).
+  const acessorioRef = useRef(acessorio);
+  acessorioRef.current = acessorio;
+  const proporcaoRef = useRef(proporcao);
+  proporcaoRef.current = proporcao;
+  const corDeRef = useRef((num: number): string | null => cores.find((c) => c.num === num)?.label ?? null);
+  corDeRef.current = (num) => cores.find((c) => c.num === num)?.label ?? null;
+  const rotuloRef = useRef(rotuloTamanho);
+  rotuloRef.current = rotuloTamanho;
+  /** As cores fora da proporção para um conjunto de células editadas, sobre a grade como a pessoa a viu (`conferida`). */
+  const foraDaProporcaoDe = useCallback((editadas: Celulas, pesos = proporcaoRef.current): CorForaProporcao[] => {
+    // Proporção não lida: não bloqueia (o servidor confere de qualquer jeito).
+    if (pesos == null) return [];
+    const tocadas = [...new Set(Object.keys(editadas).map((k) => separarChave(k).num))];
+    return coresForaDaProporcao({
+      acessorio: acessorioRef.current,
+      proporcao: pesos,
+      tocadas,
+      linhaDe: (num) => linhaComEdicoes(conferidaRef.current[num], editadas, num),
+    });
+  }, []);
+  /** Texto do alerta da linha: "Verifique a proporção." + cada cor fora (nome + a linha certa). */
+  const textoForaDaProporcao = (fora: readonly CorForaProporcao[]) =>
+    fora.map((f) => textoCorForaProporcao(f, corDeRef.current(f.num) ?? `Cor ${f.num}`, rotuloRef.current)).join(" ");
 
   const salvarFn = useCallback(
     async (mudancas: Partial<Celulas>) => {
@@ -101,6 +149,14 @@ export function useRascunhoGradeRevenda({
         (revBaseRef.current == null || salvoPelaLinha > revBaseRef.current)
           ? salvoPelaLinha
           : revBaseRef.current;
+      // Cor fora da proporção do produto: nem chama o servidor (ele recusaria igual). O rascunho fica; a cor já está marcada na matriz.
+      const fora = foraDaProporcaoDe(enviadas);
+      if (fora.length > 0) {
+        const texto = textoForaDaProporcao(fora);
+        setErro(texto);
+        sc.reportar({ id: modeloId, nome, tipo: "erro" });
+        throw new Error(`${TEXTO_VERIFIQUE_PROPORCAO} ${fora.map((f) => corDeRef.current(f.num) ?? `Cor ${f.num}`).join(", ")}`);
+      }
       try {
         await salvarGradeRevenda({
           modeloId,
@@ -123,6 +179,9 @@ export function useRascunhoGradeRevenda({
         } catch {
           /* a próxima leitura atualiza */
         }
+        // O produto (Acabado) e a grade do card leem a mesma grade: relê as telas deles (a mão dupla pode ter mudado a quantidade da cor no produto).
+        void qc.invalidateQueries({ queryKey: ["produtos-acabados"] });
+        void qc.invalidateQueries({ queryKey: ["modelo-grades-revenda", modeloId] });
         sc.reportar({ id: modeloId, nome, tipo: "ok", enviou: true });
       } catch (e) {
         if (ehConflitoRev(e)) {
@@ -142,14 +201,30 @@ export function useRascunhoGradeRevenda({
           sc.reportar({ id: modeloId, nome, tipo: "conflito" });
         } else {
           sc.aoErro(e);
-          setErro(textoErroSalvar(e));
+          // Aba velha: o banco recusou a cor por proporção. Relê a grade/proporção e mostra o MESMO texto da conferência local, com o nome da cor.
+          let textoProporcao: string | null = null;
+          if (ehRecusaForaProporcao(e)) {
+            let pesos = proporcaoRef.current;
+            try {
+              await qc.refetchQueries({ queryKey: chaveGradeTamanhos(modeloId, origem) });
+              pesos = qc.getQueryData<DadosBrutos>(chaveGradeTamanhos(modeloId, origem))?.pesos ?? pesos;
+            } catch {
+              /* a próxima leitura atualiza; vale o texto com a proporção que a tela tinha */
+            }
+            textoProporcao = textoRecusaForaProporcao(e, {
+              corDe: (n) => corDeRef.current(n),
+              sugestaoDe: (n) => foraDaProporcaoDe(enviadas, pesos).find((f) => f.num === n) ?? null,
+              rotulo: rotuloRef.current,
+            });
+          }
+          setErro(textoProporcao ?? textoErroSalvar(e));
           // Recusa por LACRE: o rascunho desta grade sai sozinho quando a lista relê o lacre — o resumo do Salvar conta isso em vez de mandar olhar o alerta da linha.
           sc.reportar({ id: modeloId, nome, tipo: "erro", lacrado: mensagemLacrado(e) != null });
         }
         throw e;
       }
     },
-    [sc, modeloId, nome, origem, qc],
+    [sc, modeloId, nome, origem, qc, foraDaProporcaoDe],
   );
 
   const draft = useCardDraft<Celulas>({
@@ -209,6 +284,20 @@ export function useRascunhoGradeRevenda({
     return soma;
   };
 
+  // Cores TOCADAS fora da proporção AGORA (a conta do banco sobre o que está na tela): marca a cor e dá a linha certa antes de salvar.
+  const editadasAgora: Celulas = {};
+  if (dirty) for (const num of nums) for (const t of tamanhos) {
+    const k = chaveCelula(num, t);
+    if (editada(k)) editadasAgora[k] = qtdValida(valorBruto[k]);
+  }
+  const foraProporcao = Object.keys(editadasAgora).length > 0 ? foraDaProporcaoDe(editadasAgora) : [];
+  /** Põe na cor a linha que a proporção do produto daria para o mesmo total (só tamanhos que a matriz mostra). */
+  const usarSugestao = (num: number) => {
+    const f = foraProporcao.find((x) => x.num === num);
+    if (!f || f.semProporcao) return;
+    for (const t of tamanhos) patch(chaveCelula(num, t), qtdValida(f.esperado[t] ?? 0));
+  };
+
   return {
     dirty,
     erro,
@@ -216,5 +305,9 @@ export function useRascunhoGradeRevenda({
     editar,
     totalDe,
     celulaEditada: (num: number, tam: string) => editada(chaveCelula(num, tam)),
+    foraProporcao,
+    /** A sugestão só se aplica se todos os tamanhos da linha certa estão na matriz (senão a tela só mostra o texto). */
+    podeUsarSugestao: (f: CorForaProporcao) => !f.semProporcao && Object.keys(f.esperado).every((t) => tamanhos.includes(t)),
+    usarSugestao,
   };
 }

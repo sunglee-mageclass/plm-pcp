@@ -5,7 +5,9 @@
 //     produto sem nome na prévia = REF/SKU, senão "Um dos produtos"
 //   lembrarRotulo / rotuloDoProduto → o nome (ou REF/SKU) de cada produto visto na prévia, para o aviso dizer QUAL produto foi recusado
 //   restamMarcados → sobrou alguma célula marcada que a pessoa ainda precisa resolver? (a recusa por lacre não conta: a célula já voltou)
-import { mensagemBackend } from "@/lib/erro-mensagem";
+import { lerGradeForaProporcao, mensagemBackend, mensagemGradeComprado } from "@/lib/erro-mensagem";
+import { TEXTO_VERIFIQUE_PROPORCAO } from "@/lib/grade-comprado";
+import { ladoTamanho } from "@/lib/tamanho";
 import { ehChaveGradeSuja } from "./salvar-grades";
 import type { ResultadoExport } from "./salvar-produtos";
 
@@ -53,11 +55,32 @@ const MOTIVOS_DO_BANCO: Readonly<Record<string, string>> = {
 /** Cara de código do banco (`codigo_assim` ou `codigo_assim: detalhe`): minúsculo, ASCII, sem espaço antes dos dois pontos. Texto em português nunca casa. */
 const PARECE_CODIGO = /^[a-z][a-z0-9_]*(?::|$)/;
 
-/** O motivo que o banco mandou, em português simples: código conhecido → frase; código que o front já traduz em outro lugar → esse texto; código desconhecido → frase geral. Texto que já é português passa. */
-export function motivoEmPortugues(bruto: string): string {
+/**
+ * `grade_fora_proporcao: v<n> esperado {…}` com o NOME da cor: "A grade da cor Azul não segue a proporção do produto. Para o total dela, a linha certa é: PP 6 · P 6. Verifique a proporção."
+ * A linha certa vem do banco (a prévia não tem a proporção do produto); tamanho que chegou com '?' (acento perdido no texto do erro) tira a linha: melhor sem ela do que errada.
+ */
+function textoForaProporcaoComCor(bruto: string, cor: string): string | null {
+  const f = lerGradeForaProporcao(bruto);
+  if (!f) return null;
+  const base = `A grade da cor ${cor} não segue a proporção do produto.`;
+  const itens = Object.entries(f.esperado).filter(([, q]) => q > 0);
+  if (itens.length === 0 || itens.some(([t]) => t.includes("?"))) return `${base} ${TEXTO_VERIFIQUE_PROPORCAO}`;
+  const linha = itens.map(([t, q]) => `${ladoTamanho(t, "letra") ?? t} ${q}`).join(" · ");
+  return `${base} Para o total dela, a linha certa é: ${linha}. ${TEXTO_VERIFIQUE_PROPORCAO}`;
+}
+
+/**
+ * O motivo que o banco mandou, em português simples: código conhecido → frase; código que o front já traduz em outro lugar → esse texto; código desconhecido → frase geral. Texto que já é português passa.
+ * E2 (grade da revenda × OC × recebimento): `grade_pela_oc: <nº>` ("Ajuste pela OC nº …"), `grade_real_existe` e `grade_fora_proporcao` têm texto próprio; `cor` = nome da cor recusada.
+ */
+export function motivoEmPortugues(bruto: string, cor?: string): string {
   if (Object.prototype.hasOwnProperty.call(MOTIVOS_DO_BANCO, bruto)) return MOTIVOS_DO_BANCO[bruto];
   if (!PARECE_CODIGO.test(bruto)) return bruto;
-  return mensagemBackend("P0001", bruto) ?? mensagemBackend("42501", bruto) ?? MOTIVO_GERAL;
+  if (cor) {
+    const comCor = textoForaProporcaoComCor(bruto, cor);
+    if (comCor) return comCor;
+  }
+  return mensagemGradeComprado("P0001", bruto) ?? mensagemGradeComprado("42501", bruto) ?? mensagemBackend("P0001", bruto) ?? mensagemBackend("42501", bruto) ?? MOTIVO_GERAL;
 }
 
 /**
@@ -73,7 +96,7 @@ export function textoRecusas(canais: readonly ResultadoExport[], nomeDe: (id: st
       if (r.status !== "erro") continue;
       const bruto = String(r.motivo ?? "").trim();
       if (!bruto) continue;
-      const motivo = bruto === "sem_resposta" ? "o servidor não respondeu" : motivoEmPortugues(bruto);
+      const motivo = bruto === "sem_resposta" ? "o servidor não respondeu" : motivoEmPortugues(bruto, r.cor);
       const chave = `${id}|${motivo}`;
       if (vistos.has(chave)) continue;
       vistos.add(chave);

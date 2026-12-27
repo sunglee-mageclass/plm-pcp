@@ -5,8 +5,10 @@
 //   montarItensGrade → payload de `exportar_salvar_grades` ([{modelo_id, rev, grades:[{variante_numero, grades:{tam:qtd}}]}])
 //   salvarGrades → RPC (fatia em blocos de 50, como `salvarProdutos`)
 //   somarResultados → relato único dos 2 canais (por produto, pior status vence)
+//   nomesDasCores → o nome da cor de cada linha de cor da prévia (para o aviso "Verifique a proporção" dizer QUAL cor; E2)
 import { supabase } from "@/integrations/supabase/client";
-import { mensagemErro, textoRecusaLacrado } from "@/lib/erro-mensagem";
+import { lerGradeForaProporcao, mensagemErro, textoRecusaLacrado } from "@/lib/erro-mensagem";
+import { varianteLabel } from "@/lib/variante";
 import { ehChaveShootingSuja } from "./salvar-shooting";
 import {
   MAX_ITENS_POR_CHAMADA,
@@ -123,7 +125,31 @@ export function montarItensGrade(
   return itens;
 }
 
-function lerResposta(data: unknown): { modelo_id: string; r: RespostaItem }[] {
+/** Nome (cor base + apelido) do `modelo_id` + `variante_ordem` da linha de cor da prévia; sem nome na linha = "Cor <posição>" (a posição dela entre as cores do produto, de 1 em diante). */
+export type NomeDaCor = (modeloId: string, ordem: number) => string;
+
+export function nomesDasCores(linhasCor: readonly Record<string, unknown>[]): NomeDaCor {
+  const txt = (v: unknown) => (typeof v === "string" || typeof v === "number" ? String(v).trim() : "");
+  const ordens = new Map<string, Set<number>>();
+  const nomes = new Map<string, string>();
+  for (const l of linhasCor) {
+    if (l._modelo_id == null || l._variante_ordem == null) continue;
+    const ordem = Number(l._variante_ordem);
+    if (!Number.isInteger(ordem)) continue;
+    const id = String(l._modelo_id);
+    ordens.set(id, (ordens.get(id) ?? new Set<number>()).add(ordem));
+    const nome = varianteLabel({ cor: txt(l.cor_base), apelido: txt(l.cor_apelido) });
+    if (nome && nome !== "—") nomes.set(`${id}|${ordem}`, nome);
+  }
+  return (modeloId, ordem) => {
+    const nome = nomes.get(`${modeloId}|${ordem}`);
+    if (nome) return nome;
+    const pos = [...(ordens.get(modeloId) ?? [])].sort((a, b) => a - b).indexOf(ordem);
+    return `Cor ${pos >= 0 ? pos + 1 : ordem + 1}`;
+  };
+}
+
+function lerResposta(data: unknown, nomeDaCor?: NomeDaCor): { modelo_id: string; r: RespostaItem }[] {
   if (!Array.isArray(data)) return [];
   const out: { modelo_id: string; r: RespostaItem }[] = [];
   for (const x of data) {
@@ -131,7 +157,10 @@ function lerResposta(data: unknown): { modelo_id: string; r: RespostaItem }[] {
       const { modelo_id, status, rev_novo, motivo } = x as any;
       // Lacrado: o item recusado pela trava da grade volta com o texto CRU do banco (`lacrado_grade_travada`, sem o DETAIL com o nome) — vira a frase PT.
       const textoLacre = typeof motivo === "string" ? textoRecusaLacrado("42501", motivo) : null;
-      out.push({ modelo_id, r: { status, rev_novo, motivo: textoLacre ?? motivo, ...(textoLacre ? { lacrado: true } : {}) } });
+      // Proporção (E2): a recusa `grade_fora_proporcao: v<n> …` leva o nome da cor, para o aviso dizer qual.
+      const f = status === "erro" && typeof motivo === "string" ? lerGradeForaProporcao(motivo) : null;
+      const cor = f && nomeDaCor ? nomeDaCor(modelo_id, f.varianteNumero) : null;
+      out.push({ modelo_id, r: { status, rev_novo, motivo: textoLacre ?? motivo, ...(textoLacre ? { lacrado: true } : {}), ...(cor ? { cor } : {}) } });
     }
   }
   return out;
@@ -149,15 +178,19 @@ function contar(porLinha: Map<string, RespostaItem>): ResultadoExport {
   return { salvos, conflito, erro, porLinha };
 }
 
-/** Grava as grades (blocos de 50) e conta por status. Lista vazia não chama a RPC. Bloco que falha vira `erro` nos seus itens. */
-export async function salvarGrades(itens: ItemGrade[]): Promise<ResultadoExport> {
+/**
+ * Grava as grades (blocos de 50) e conta por status. Lista vazia não chama a RPC. Bloco que falha vira `erro` nos seus itens.
+ * Um produto recusado NÃO derruba os outros do bloco: a RPC responde item a item (salvo/conflito/erro) e cada um entra no relato do seu jeito.
+ * `nomeDaCor` (opcional): dá o nome da cor à recusa por proporção.
+ */
+export async function salvarGrades(itens: ItemGrade[], nomeDaCor?: NomeDaCor): Promise<ResultadoExport> {
   const porLinha = new Map<string, RespostaItem>();
   for (let i = 0; i < itens.length; i += MAX_ITENS_POR_CHAMADA) {
     const bloco = itens.slice(i, i + MAX_ITENS_POR_CHAMADA);
     try {
       const { data, error } = await supabase.rpc("exportar_salvar_grades" as any, { _itens: bloco } as any);
       if (error) throw error;
-      for (const { modelo_id, r } of lerResposta(data)) porLinha.set(modelo_id, r);
+      for (const { modelo_id, r } of lerResposta(data, nomeDaCor)) porLinha.set(modelo_id, r);
       for (const it of bloco) {
         if (!porLinha.has(it.modelo_id)) porLinha.set(it.modelo_id, { status: "erro", motivo: "sem_resposta" });
       }

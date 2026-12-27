@@ -20,6 +20,7 @@ import {
   motivoGradeRevendaSomenteLeitura,
   secaoGradeDaOrigem,
   TEXTO_ABRIR_SHEET_GRADE,
+  textoCorForaProporcao,
 } from "@/lib/produto-grade/grade-revenda";
 import type { SalvarCtx } from "./ProdutosGradeTabela";
 import { useProdutoGradeTamanhos, type GradeTamanhosProduto } from "./useProdutoGradeTamanhos";
@@ -69,7 +70,7 @@ export function ProdutoLinhaExpandida({
   // Revenda: por que NÃO edita (permissão/tela só-leitura; o envio à Explosão só tira a vez de quem edita SÓ o Dev). `null` = edita.
   const lacre = lacreDaLinha(modelo);
   const motivoRevenda = editavelNaLista
-    ? motivoGradeRevendaSomenteLeitura({ readOnly, enviadoCad: modelo.enviado_cad, canEdit, lacre })
+    ? motivoGradeRevendaSomenteLeitura({ readOnly, enviadoCad: modelo.enviado_cad, canEdit, lacre, dono: g.dono })
     : null;
   const nomeModelo = modelo.nome?.trim() || "(sem nome)";
 
@@ -121,6 +122,7 @@ export function ProdutoLinhaExpandida({
         nome={nomeModelo}
         g={g}
         salvar={salvar}
+        acessorio={acessorio}
         motivo={motivoRevenda}
         lacre={lacre}
         onSujoChange={onSujoChange}
@@ -214,6 +216,7 @@ function MatrizGradeRevenda({
   nome,
   g,
   salvar,
+  acessorio,
   motivo,
   lacre,
   onSujoChange,
@@ -222,12 +225,16 @@ function MatrizGradeRevenda({
   nome: string;
   g: GradeTamanhosProduto;
   salvar: SalvarCtx;
+  /** Grupo do produto = Acessórios (a linha de cada cor é só `UN`): a conferência da proporção usa. */
+  acessorio: boolean;
   motivo: string | null;
   /** O lacre do card: chegando ao vivo com a grade suja, o rascunho dela é descartado (ver `useRascunhoGradeRevenda`). */
   lacre: Lacre;
   onSujoChange?: (sujo: boolean) => void;
 }) {
   const nums = useMemo(() => g.cores.map((c) => c.num), [g.cores]);
+  const rotuloDe = new Map(g.colunas.map((c) => [c.chave, c.rotulo]));
+  const corDe = new Map(g.cores.map((c) => [c.num, c.label]));
   const r = useRascunhoGradeRevenda({
     modeloId: modelo.id,
     nome,
@@ -238,10 +245,12 @@ function MatrizGradeRevenda({
     tamanhos: g.tamanhos,
     sc: salvar,
     lacre,
+    acessorio,
+    proporcao: g.proporcaoPesos,
+    cores: g.cores,
+    rotuloTamanho: (t) => rotuloDe.get(t) ?? t,
     onSujoChange,
   });
-  const rotuloDe = new Map(g.colunas.map((c) => [c.chave, c.rotulo]));
-  const corDe = new Map(g.cores.map((c) => [c.num, c.label]));
   // Teclado PRÓPRIO da matriz (Enter desce / Tab ao lado): linha = posição da cor, coluna = posição do tamanho. Escopo isolado
   // (`data-matriz-cel` + gridRef desta matriz): nunca colide com o `data-grade-cel` da tabela-mãe, que contém esta matriz.
   const { gridRef, propsDaCelula } = useMatrizTeclado({
@@ -252,6 +261,9 @@ function MatrizGradeRevenda({
     linha: nums.indexOf(num),
     coluna: g.tamanhos.indexOf(t),
   });
+  // E2: a cor TOCADA que não segue a proporção do produto fica marcada (fundo vermelho claro) e ganha um aviso com a linha certa + "Usar sugestão".
+  const fora = new Set(r.foraProporcao.map((f) => f.num));
+  const colunas = propsColunas(g);
   return (
     <div
       className="space-y-2"
@@ -280,7 +292,8 @@ function MatrizGradeRevenda({
       )}
       <MatrizGradeResponsiva
         tamanhos={g.tamanhos}
-        {...propsColunas(g)}
+        {...colunas}
+        cellClass={(num, t) => `${colunas.cellClass(num, t)} ${fora.has(num) ? "bg-destructive/10" : ""}`}
         posDaCelula={posDaCelula}
         renderCell={(num, t, pos) => {
           const qtd = r.valorDe(num, t);
@@ -314,6 +327,29 @@ function MatrizGradeRevenda({
         total={(num) => r.totalDe(num)}
         emptyLabel="Sem cores."
       />
+      {r.foraProporcao.map((f) => (
+        <div
+          key={f.num}
+          role="alert"
+          data-fora-proporcao={f.num}
+          className="flex flex-wrap items-center gap-2 rounded-md border border-destructive/40 bg-destructive/10 p-2 text-xs"
+        >
+          <AlertTriangle className="h-4 w-4 shrink-0 text-destructive" />
+          <span>{textoCorForaProporcao(f, corDe.get(f.num) ?? `Cor ${f.num}`, (t) => rotuloDe.get(t) ?? t)}</span>
+          {r.podeUsarSugestao(f) && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-7 px-2 text-xs"
+              data-usar-sugestao={f.num}
+              onClick={() => r.usarSugestao(f.num)}
+            >
+              Usar sugestão
+            </Button>
+          )}
+        </div>
+      ))}
     </div>
   );
 }

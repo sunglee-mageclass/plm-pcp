@@ -41,16 +41,20 @@ function revendas() {
     mod("M3", { origem: "revenda", rev: 7 }),
   ];
   estado.extra.tenant_config = [{ tenant_id: "tenant1", tamanhos_grade: TAMANHOS }];
-  const produto = (modelo_id: string, id: string) => ({
+  // E2: a cor TOCADA tem de seguir a proporção do produto — cada produto tem a proporção em que a edição do teste cai (M1: PP 99 + P 4; M3: PP 2 + P 77).
+  const produto = (modelo_id: string, id: string, grade_proporcao: Record<string, number>) => ({
     modelo_id,
     id,
-    grade_proporcao: { "36|PP": 1, "38|P": 1 },
+    grade_proporcao,
     variantes: [
       { ordem: 1, cor: { nome: "Branco" }, apelido: null },
       { ordem: 2, cor: { nome: "Azul" }, apelido: { nome: "Mar" } },
     ],
   });
-  estado.extra.produtos_acabados = [produto("M1", "pa1"), produto("M3", "pa3")];
+  estado.extra.produtos_acabados = [
+    produto("M1", "pa1", { "36|PP": 99, "38|P": 4 }),
+    produto("M3", "pa3", { "36|PP": 2, "38|P": 77 }),
+  ];
   const grade = (modelo_id: string) => [
     { modelo_id, variante_numero: 1, grades: { "36|PP": 6, "38|P": 4 }, grade_total: 10 },
     { modelo_id, variante_numero: 2, grades: { "36|PP": 2 }, grade_total: 2 },

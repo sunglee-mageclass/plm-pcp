@@ -62,7 +62,7 @@ import { RecusaEsperadaError } from "@/lib/categoria-card-produto";
 import { colunasDaPrevia } from "@/lib/exportar/grade-nivel";
 import { offsetDaPagina, totalPaginas } from "@/lib/exportar/paginacao";
 import { montarItens, salvarProdutos, textoResultadoExport, type ResultadoExport } from "@/lib/exportar/salvar-produtos";
-import { montarItensGrade, salvarGrades, separarSujas, somarResultados, ehChaveGradeSuja } from "@/lib/exportar/salvar-grades";
+import { montarItensGrade, nomesDasCores, salvarGrades, separarSujas, somarResultados, ehChaveGradeSuja } from "@/lib/exportar/salvar-grades";
 import { lembrarRotulo, restamMarcados, rotuloDoProduto, textoRecusas, tirarGradeRecusadaPorLacre, type RotulosProdutos } from "@/lib/exportar/recusas";
 import { agruparShootingPorModelo, salvarShooting, ehChaveShootingSuja } from "@/lib/exportar/salvar-shooting";
 import { driverProduto } from "./drivers/produto";
@@ -430,7 +430,7 @@ function ExportarCorpo({
       }
       const linhasCor = [...coresVistasRef.current.values()].flat();
       const itensGrade = montarItensGrade(grade, revGrade, linhasCor);
-      const rg = itensGrade.length > 0 ? await salvarGrades(itensGrade) : vazio;
+      const rg = itensGrade.length > 0 ? await salvarGrades(itensGrade, nomesDasCores(linhasCor)) : vazio;
       // Shooting: 1 chamada de `shooting_definir` por MODELO tocado, mandando só as cores/campos tocados; o merge por cor (preserva o que não
       // foi tocado, inclusive cor fora da prévia) é do SERVIDOR — o cliente não lê estado antes. Sem rev (não mexe em `modelos.rev`).
       const shootingPorModelo = agruparShootingPorModelo(shooting);

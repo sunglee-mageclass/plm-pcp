@@ -4,7 +4,10 @@ import {
   aplicarMudancas,
   celulasDaGrade,
   chaveCelula,
+  coresForaDaProporcao,
+  ehRecusaForaProporcao,
   gradeEditavelNaLista,
+  linhaComEdicoes,
   motivoGradeRevendaSomenteLeitura,
   MOTIVO_ENVIADO_EXPLOSAO,
   MOTIVO_SEM_PERMISSAO_GRADE,
@@ -13,7 +16,10 @@ import {
   secaoGradeDaOrigem,
   separarChave,
   TEXTO_CONFLITO_GRADE,
+  textoCorForaProporcao,
+  textoRecusaForaProporcao,
 } from "@/lib/produto-grade/grade-revenda";
+import { TEXTO_GRADE_REAL_EXISTE, TEXTO_SEM_PROPORCAO, textoAvisoGradePelaOc, type DonoGrade } from "@/lib/grade-comprado";
 import { ehConflitoRev } from "@/lib/produto-grade/salvar";
 import { lacreDaLinha, textoGradeLacrada } from "@/lib/lacrado";
 
@@ -215,5 +221,94 @@ describe("salvarGradeRevenda", () => {
     const err = { code: "42501", message: "x" };
     const i = monta({ rpc: vi.fn(async () => ({ error: err })) });
     await expect(salvarGradeRevenda(i)).rejects.toBe(err);
+  });
+});
+
+describe("motivoGradeRevendaSomenteLeitura — dono da grade (E2): tela só leitura > sem permissão > lacrado > real > oc", () => {
+  const todas = pode("criacao_planejamento", "criacao_desenvolvimento");
+  const base = { readOnly: false, enviadoCad: false, canEdit: todas };
+  const oc: DonoGrade = { estado: "oc", ocNumero: "BELDIV-00123", custoFechado: false };
+  const real: DonoGrade = { estado: "real", ocNumero: "BELDIV-00123", custoFechado: false };
+  const livre: DonoGrade = { estado: "livre", ocNumero: null, custoFechado: false };
+  const ana = lacreDaLinha({ lacrado: true, lacrado_por_nome: "Ana" });
+
+  it("livre, null e ausente não travam", () => {
+    expect(motivoGradeRevendaSomenteLeitura({ ...base, dono: livre })).toBeNull();
+    expect(motivoGradeRevendaSomenteLeitura({ ...base, dono: null })).toBeNull();
+    expect(motivoGradeRevendaSomenteLeitura({ ...base })).toBeNull();
+  });
+  it("oc → o aviso da OC; real → o texto do recebido", () => {
+    expect(motivoGradeRevendaSomenteLeitura({ ...base, dono: oc })).toBe("Ajuste pela OC nº BELDIV-00123.");
+    expect(motivoGradeRevendaSomenteLeitura({ ...base, dono: oc })).toBe(textoAvisoGradePelaOc("BELDIV-00123"));
+    expect(motivoGradeRevendaSomenteLeitura({ ...base, dono: real })).toBe(TEXTO_GRADE_REAL_EXISTE);
+    expect(motivoGradeRevendaSomenteLeitura({ ...base, dono: { ...oc, ocNumero: null } })).toBe("Ajuste pela OC.");
+  });
+  it("a tela só leitura vence tudo; depois a falta de permissão; depois o lacre; depois real; por último oc", () => {
+    expect(motivoGradeRevendaSomenteLeitura({ ...base, readOnly: true, lacre: ana, dono: real })).toBe("Você não tem permissão para editar.");
+    expect(motivoGradeRevendaSomenteLeitura({ ...base, canEdit: pode(), lacre: ana, dono: real })).toBe(MOTIVO_SEM_PERMISSAO_GRADE);
+    expect(motivoGradeRevendaSomenteLeitura({ ...base, lacre: ana, dono: real })).toBe(textoGradeLacrada(ana));
+    expect(motivoGradeRevendaSomenteLeitura({ ...base, lacre: ana, dono: oc })).toBe(textoGradeLacrada(ana));
+    expect(motivoGradeRevendaSomenteLeitura({ ...base, dono: real })).toBe(TEXTO_GRADE_REAL_EXISTE);
+    expect(motivoGradeRevendaSomenteLeitura({ ...base, canEdit: pode("criacao_desenvolvimento"), enviadoCad: true, dono: oc })).toBe(MOTIVO_ENVIADO_EXPLOSAO);
+  });
+  it("custo fechado só passa adiante: não trava sozinho", () => {
+    expect(motivoGradeRevendaSomenteLeitura({ ...base, dono: { ...livre, custoFechado: true } })).toBeNull();
+  });
+});
+
+describe("proporção por cor na lista (E2)", () => {
+  const prop = { "36|PP": 1, "38|P": 1 };
+  const servidor = { 1: { "36|PP": 5, "38|P": 5 }, 2: { "36|PP": 1, "38|P": 1 } };
+
+  it("linhaComEdicoes põe as células editadas da cor por cima da linha do servidor (valor ≤ 0 tira o tamanho)", () => {
+    expect(linhaComEdicoes(servidor[2], { [chaveCelula(2, "38|P")]: 4, [chaveCelula(1, "36|PP")]: 9 }, 2)).toEqual({ "36|PP": 1, "38|P": 4 });
+    expect(linhaComEdicoes(undefined, { [chaveCelula(3, "36|PP")]: 2 }, 3)).toEqual({ "36|PP": 2 });
+    expect(linhaComEdicoes({ "36|PP": 2 }, { [chaveCelula(3, "36|PP")]: 0 }, 3)).toEqual({ "36|PP": 0 });
+  });
+  it("só confere a cor TOCADA; cor dentro da proporção passa; fora volta com a linha certa para o mesmo total", () => {
+    const linhaDe = (n: number) => linhaComEdicoes(servidor[n as 1 | 2], { [chaveCelula(2, "38|P")]: 4 }, n);
+    // cor 1 (nem tocada) não entra; cor 2 {PP 1, P 4} (total 5) está fora: o banco daria {PP 2, P 3}? — a conta é a do maior resto
+    const fora = coresForaDaProporcao({ acessorio: false, proporcao: prop, tocadas: [2], linhaDe });
+    expect(fora).toHaveLength(1);
+    expect(fora[0].num).toBe(2);
+    expect(fora[0].semProporcao).toBe(false);
+    expect(Object.values(fora[0].esperado).reduce((a, b) => a + b, 0)).toBe(5);
+    // tocar a cor 1 sem mudar a linha dela = dentro
+    expect(coresForaDaProporcao({ acessorio: false, proporcao: prop, tocadas: [1], linhaDe })).toEqual([]);
+    // a sugestão, quando aplicada, passa na mesma conta
+    const sug = fora[0].esperado;
+    expect(coresForaDaProporcao({ acessorio: false, proporcao: prop, tocadas: [2], linhaDe: () => sug })).toEqual([]);
+  });
+  it("cor zerada passa; Acessórios é sempre {UN: total}; sem proporção com peça = fora e `semProporcao`", () => {
+    expect(coresForaDaProporcao({ acessorio: false, proporcao: prop, tocadas: [1], linhaDe: () => ({ "36|PP": 0 }) })).toEqual([]);
+    expect(coresForaDaProporcao({ acessorio: true, proporcao: {}, tocadas: [1], linhaDe: () => ({ UN: 7 }) })).toEqual([]);
+    const sem = coresForaDaProporcao({ acessorio: false, proporcao: {}, tocadas: [1], linhaDe: () => ({ "36|PP": 3 }) });
+    expect(sem).toHaveLength(1);
+    expect(sem[0].semProporcao).toBe(true);
+    expect(textoCorForaProporcao(sem[0], "Branco")).toBe(`Branco: ${TEXTO_SEM_PROPORCAO}`);
+  });
+  it("o texto diz a cor, o total, a linha certa e termina com 'Verifique a proporção.'", () => {
+    const t = textoCorForaProporcao({ num: 2, atual: {}, esperado: { "36|PP": 3, "38|P": 2 }, semProporcao: false }, "Azul", (x) => x.split("|")[1] ?? x);
+    expect(t).toBe("A grade da cor Azul não segue a proporção do produto. Para o total 5, a linha certa é: PP 3 · P 2. Verifique a proporção.");
+  });
+  it("a recusa do banco (aba velha) vira o MESMO texto, com o nome da cor e a linha certa da proporção atual — nunca a chave de tamanho do servidor", () => {
+    const e = { code: "P0001", message: 'grade_fora_proporcao: v2 esperado {"3?|PP": 3, "38|P": 2}' };
+    expect(ehRecusaForaProporcao(e)).toBe(true);
+    const texto = textoRecusaForaProporcao(e, {
+      corDe: (n) => (n === 2 ? "Azul" : null),
+      sugestaoDe: () => ({ num: 2, atual: {}, esperado: { "36|PP": 3, "38|P": 2 }, semProporcao: false }),
+    });
+    expect(texto).toContain("A grade da cor Azul não segue a proporção do produto.");
+    expect(texto).toContain("36|PP 3 · 38|P 2");
+    expect(texto).not.toContain("?");
+    expect(texto?.endsWith("Verifique a proporção.")).toBe(true);
+    // sem sugestão local: ainda diz a cor
+    expect(textoRecusaForaProporcao(e, { corDe: () => "Azul", sugestaoDe: () => null })).toBe("A grade da cor Azul não segue a proporção do produto. Verifique a proporção.");
+    // texto cortado: ainda é a recusa da proporção
+    expect(textoRecusaForaProporcao({ message: "grade_fora_proporcao: v2 esperado {" }, { corDe: () => "Azul", sugestaoDe: () => null })).toBe("Uma cor da grade não segue a proporção do produto. Verifique a proporção.");
+    // outra recusa: não é com ela
+    expect(textoRecusaForaProporcao({ message: "grade_pela_oc: X" }, { corDe: () => null, sugestaoDe: () => null })).toBeNull();
+    expect(ehRecusaForaProporcao({ message: "grade_pela_oc: X" })).toBe(false);
+    expect(ehRecusaForaProporcao(null)).toBe(false);
   });
 });

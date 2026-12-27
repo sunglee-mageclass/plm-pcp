@@ -59,7 +59,8 @@ export type ItemSalvar = { modelo_id: string; rev: unknown; campos: Record<strin
 
 export type StatusItem = "salvo" | "conflito" | "erro";
 /** `lacrado`: o banco recusou a GRADE por lacre (`lacrado_grade_travada`) — o produto foi fechado depois que a prévia abriu; `motivo` já vem em português. */
-export type RespostaItem = { status: StatusItem | string; rev_novo?: unknown; motivo?: string; lacrado?: boolean };
+/** `cor`: nome da cor da grade que o banco recusou por proporção (`grade_fora_proporcao: v<n> …`), para o aviso dizer QUAL cor (só o canal da grade preenche). */
+export type RespostaItem = { status: StatusItem | string; rev_novo?: unknown; motivo?: string; lacrado?: boolean; cor?: string };
 
 export type ResultadoExport = {
   salvos: number;
