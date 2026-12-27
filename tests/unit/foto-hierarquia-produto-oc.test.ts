@@ -11,6 +11,13 @@ import { itemDeRow as itemPa, itemDoProduto as itemDoProdutoPa } from "@/compone
 import { itemDeRow as itemImp } from "@/components/oc-p-importado/itens";
 
 const ler = (p: string) => readFileSync(p, "utf8");
+/**
+ * O embed `produto:<tabela>_id(ref, foto_url, …, modelo:modelo_id(<as 4 colunas de foto>, …` — com o `modelo` DENTRO dos parênteses do produto.
+ * O miolo `(?:[^()]|\([^()]*\))*` anda por caracteres soltos e por UM nível de parênteses fechado (o `variantes:…(…)` da grade do produto); um `)` solto, que fecharia o embed do produto,
+ * não passa — então um `modelo:modelo_id(` já FORA do produto (`produto:…(ref, foto_url), modelo:modelo_id(…`) não casa.
+ */
+const embedProdutoComModelo = (idDoProduto: string) =>
+  new RegExp(`produto:${idDoProduto}\\(ref, foto_url, (?:[^()]|\\([^()]*\\))*modelo:modelo_id\\(fotos_modelo, croqui_url, desenho_tecnico_url, fotos_referencia,`);
 const LEGADO_PA = "11111111-2222-3333-4444-555555555555/produto-acabado/1700000000-foto.jpg";
 const LEGADO_PI = "11111111-2222-3333-4444-555555555555/produto-importado/1700000000-foto.jpg";
 
@@ -162,15 +169,15 @@ describe("Fonte — o que não dá para renderizar: embeds com as 4 colunas, map
       expect(s).toMatch(/foto_url/);
       for (const col of ["fotos_modelo", "croqui_url", "desenho_tecnico_url", "fotos_referencia"]) expect(s, col).toContain(col);
     }
-    // E2 (Task 12): entre a `foto_url` e o `modelo` o embed passou a trazer a grade do produto (qtd_total, proporção, cores); o que este teste mede segue igual: `ref, foto_url` primeiro e o `modelo` com as 4 colunas de foto.
-    expect(q).toMatch(/produto:produto_acabado_id\(ref, foto_url, .*modelo:modelo_id\(fotos_modelo, croqui_url, desenho_tecnico_url, fotos_referencia,/);
+    // E2 (Task 12): entre a `foto_url` e o `modelo` o embed passou a trazer a grade do produto (qtd_total, proporção, cores); o que este teste mede segue igual: `ref, foto_url` primeiro e o `modelo` com as 4 colunas de foto, DENTRO do embed do produto.
+    expect(q).toMatch(embedProdutoComModelo("produto_acabado_id"));
     // o ponteiro do cabeçalho continua fora (r13-sem-ponteiro-cabecalho): nenhum embed a partir do produto para a OC
     expect(q + pk).not.toMatch(/ocs:ocs_p_acabado\(/);
   });
   it("OC de PI: embed da tela da OC traz foto_url + as 4 colunas do modelo; o picker também (e lê o produto + o modelo)", () => {
     const q = ler("src/components/oc-p-importado/queries.ts");
     const pk = ler("src/components/oc-p-importado/ProdutoImportadoPicker.tsx");
-    expect(q).toMatch(/produto:produto_importado_id\(ref, foto_url, .*modelo:modelo_id\(fotos_modelo, croqui_url, desenho_tecnico_url, fotos_referencia,/);
+    expect(q).toMatch(embedProdutoComModelo("produto_importado_id"));
     for (const s of [q, pk]) for (const col of ["fotos_modelo", "croqui_url", "desenho_tecnico_url", "fotos_referencia"]) expect(s, col).toContain(col);
     expect(pk).toMatch(/modelo:modelo_id\(/);
     expect(q + pk).not.toMatch(/ocs:ocs_importado\(/);
