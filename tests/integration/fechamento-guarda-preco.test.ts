@@ -14,6 +14,7 @@ import { describe, it, expect } from "vitest";
 import type { Client } from "pg";
 import { hasDb, ehBancoLocal, withTx, um, semJwt, TENANT_TESTE } from "./db";
 import { aplicarArquivo } from "./mig-txn";
+import { desfazE2SePreciso } from "./e2-grade-helpers";
 import { md5LossgSucessor, voltaLossgSePreciso } from "./lossg-helpers"; // LOSS GERAL 430000 redefine os 3 `_receber_*` por cima da 150000 (atrás de uma chave): LIFO + pino aceita o sucessor
 
 const RODA = hasDb && ehBancoLocal();
@@ -51,6 +52,9 @@ const CORES_DEPOIS: Record<string, string> = {
   [PA_CORE]: "f2b0090f94d79816db15869bfe3ac825",
   [IMP_CORE]: "3ad768b3b8984263cea16816a9a286a4",
 };
+
+// Texto de `_salvar_produto_importado_core` DEPOIS da 150000 + a 20261223100000 (dist_pa_pi) por cima (md5 DEPOIS dela, registrado em lossg-helpers/e2-grade-produto-card): sucessor aceito do pino DEPOIS da 150000.
+const SALVA_IMP_DIST = "cdab275333f699b98b7a1380ce780a6e";
 
 const U = "0c0c0c0c-0000-4000-8000-0000000f0114";
 
@@ -100,9 +104,10 @@ async function ligaModulos(c: Client): Promise<void> {
 
 /** Garante a 150000 APLICADA (a copia pode ja ter, persistida; senao aplica DENTRO da txn). Exige 130000/140000/141000 vivas. */
 async function aplica(c: Client): Promise<void> {
+  await desfazE2SePreciso(c); // LIFO: a 999720 (Deploy E, grade E2) redefine `_salvar_produto_importado_core` por cima da 150000 (bed58cba...); os pinos ANTES/DEPOIS abaixo sao do texto sem ela. No-op sem a cadeia E2 no ar
   const atual = await md5De(c, SALVA_IMP);
   if (atual === ANTES[SALVA_IMP]) await aplicarArquivo(c, MIG);
-  else if (atual !== DEPOIS[SALVA_IMP]) {
+  else if (atual !== DEPOIS[SALVA_IMP] && atual !== SALVA_IMP_DIST) {
     throw new Error(
       `_salvar_produto_importado_core com md5 inesperado (${atual}): a 150000 exige 130000+140000+141000 aplicadas (antes esperado ${ANTES[SALVA_IMP]})`,
     );
@@ -114,7 +119,15 @@ async function aplica(c: Client): Promise<void> {
 /** Estado de ANTES da 150000 (se a copia ja a tem, roda o _down DENTRO da txn). */
 async function estadoAntes(c: Client): Promise<void> {
   await aplica(c);
-  await voltaLossgSePreciso(c); // LIFO: a 430000 (LOSS GERAL) está por cima dos 3 `_receber_*` — o `_down` da 150000 só aceita o texto dela
+  // as 2 `_down` da LOSS (450000/440000) PARAM com dado da copia (aviamento de CAD cortado com 0 digitado) sem a confirmacao de SESSAO, de proposito; a txn do teste e desfeita no fim (o SET volta junto)
+  await c.query("SET app.confirmo_baixa_voltar_450000 = 'sim'");
+  await c.query("SET app.confirmo_baixa_voltar_440000 = 'sim'");
+  try {
+    await voltaLossgSePreciso(c); // LIFO: a 430000 (LOSS GERAL) está por cima dos 3 `_receber_*` — o `_down` da 150000 só aceita o texto dela
+  } finally {
+    await c.query("RESET app.confirmo_baixa_voltar_450000");
+    await c.query("RESET app.confirmo_baixa_voltar_440000");
+  }
   await aplicarArquivo(c, DOWN);
 }
 
@@ -552,7 +565,7 @@ describe.skipIf(!RODA)("fechamento Task 11.4 — guarda de resultado do preco do
         expect(s.def).toBe(true);
         expect(s.src).toContain(`${core}(_produto_id, false)`);
       }
-      for (const [f, m] of Object.entries(DEPOIS)) expect(md5LossgSucessor(f, m), f).toContain(await md5De(c, f)); // o pino da 150000 aceita o texto da 430000 (LOSS GERAL) quando viva
+      for (const [f, m] of Object.entries(DEPOIS)) expect([...md5LossgSucessor(f, m), ...(f === SALVA_IMP ? [SALVA_IMP_DIST] : [])], f).toContain(await md5De(c, f)); // o pino da 150000 aceita o texto da 430000 (LOSS GERAL) quando viva
     });
   });
 

@@ -60,7 +60,10 @@ async function ligaModulos(c: Client): Promise<void> {
 }
 
 async function aplica(c: Client): Promise<void> {
-  await aplicarArquivo(c, MIG8);
+  // ANTES ou DEPOIS (como o fechamento-guarda-preco): a 130000 ja esta na copia (persistida, no ar desde o deploy do fechamento) e a guarda de md5 dela (o "antes" das 5 funcoes) recusa reaplicar;
+  // so aplica DENTRO da txn se ainda nao esta. Estado vivo = a 130000 + o que veio por cima (150000, E1, Lacrado, E2...): o teste mede o texto que vai ao ar.
+  const viva = (await c.query("SELECT to_regprocedure('public._preco_comprado_fechado_barra(uuid,boolean,boolean)') IS NOT NULL AS v")).rows[0].v === true;
+  if (!viva) await aplicarArquivo(c, MIG8);
   await ligaModulos(c);
   await semeiaUsuario(c);
 }
@@ -76,6 +79,10 @@ async function produtoComprado(c: Client, fam: "acabado" | "importado"): Promise
     const produto = (
       await um<{ id: string }>(c, `INSERT INTO public.${tab} (tenant_id, nome, modelo_id) VALUES ($1,$2,$3) RETURNING id`, [T, `T8 ${fam} prod`, modelo])
     ).id;
+    // E2 (999730): o Salvar da grade do card comprado recusa peca numa cor que o produto nao tem (`grade_cor_sem_variante: v<n>`); um produto REAL tem as cores. Semente: 1 cor (ordem 0, a `variante_numero` dos casos de grade).
+    if (fam === "acabado") await c.query(`INSERT INTO public.produto_acabado_variantes (tenant_id, produto_acabado_id, ordem, qtd) VALUES ($1,$2,0,0)`, [T, produto]);
+    // ... e a proporcao do tamanho que a grade dos casos usa (`grade_fora_proporcao`: a linha tem de caber na proporcao do produto)
+    if (fam === "acabado") await c.query(`UPDATE public.produtos_acabados SET grade_proporcao = '{"38":1}'::jsonb WHERE id = $1`, [produto]);
     await c.query(`DELETE FROM public.custo_recalculo_fila WHERE modelo_id=$1`, [modelo]);
     return { produto, modelo };
   });

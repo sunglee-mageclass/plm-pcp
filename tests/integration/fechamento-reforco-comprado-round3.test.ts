@@ -56,7 +56,10 @@ async function ligaModulos(c: Client): Promise<void> {
 }
 
 async function aplica(c: Client): Promise<void> {
-  await aplicarArquivo(c, MIG8);
+  // ANTES ou DEPOIS (como o fechamento-guarda-preco): a 130000 ja esta na copia (persistida, no ar desde o deploy do fechamento) e a guarda de md5 dela (o "antes" das 5 funcoes) recusa reaplicar;
+  // so aplica DENTRO da txn se ainda nao esta. Estado vivo = a 130000 + o que veio por cima (150000, E1, Lacrado, E2...): o teste mede o texto que vai ao ar.
+  const viva = (await c.query("SELECT to_regprocedure('public._preco_comprado_fechado_barra(uuid,boolean,boolean)') IS NOT NULL AS v")).rows[0].v === true;
+  if (!viva) await aplicarArquivo(c, MIG8);
   await ligaModulos(c);
   await semeiaUsuario(c);
 }
@@ -175,9 +178,10 @@ describe.skipIf(!RODA)("fechamento Task 8 FIX-ROUND 3 — trava DURA do Salvar a
       const { produto, modelo } = await importadoComCard(c);
       await fechaPreco(c, modelo, "varejo"); // só preço; custo aberto (senão seria custo_fechado)
       // variante nova (peso/qtd entram no custo → preço derivado muda). Reenvia a MESMA etapa p/ nao disparar por etapas.
+      // E2 (999720): a soma das variantes tem de bater com a quantidade total (`A soma das variantes (10) difere da quantidade total (0)`); o total entra no `dados` (a seed nasce com total 0 e variante de 10).
       const variantes = JSON.stringify([{ ordem: 0, peso: 0, qtd: 10 }]);
       const etapas = JSON.stringify([{ ordem: 0, rotulo: "Merc", base: "mercadoria", percentual: 100, cotacao: 1 }]);
-      const e = erro(await chama(c, U_TUDO, `SELECT public.salvar_produto_importado($1::uuid, '{}'::jsonb, $2::jsonb, $3::jsonb)`, [produto, variantes, etapas]));
+      const e = erro(await chama(c, U_TUDO, `SELECT public.salvar_produto_importado($1::uuid, '{"qtd_total":10}'::jsonb, $2::jsonb, $3::jsonb)`, [produto, variantes, etapas]));
       expect([e.code, e.msg]).toEqual(["42501", "preco_fechado"]);
     });
   });
@@ -228,8 +232,9 @@ describe.skipIf(!RODA)("fechamento Task 8 FIX-ROUND 3 — trava DURA do Salvar a
       const { produto, modelo } = await importadoComCard(c);
       await fechaCusto(c, modelo); // só o custo fechado — preços abertos
       // Salvar amplo com uma variante nova; o custo fechado barra a edicao inteira ANTES de mutar
+      // E2 (999720): a soma das variantes tem de bater com a quantidade total (`A soma das variantes (10) difere da quantidade total (0)`); o total entra no `dados` (a seed nasce com total 0 e variante de 10).
       const variantes = JSON.stringify([{ ordem: 0, peso: 0, qtd: 10 }]);
-      const e = erro(await chama(c, U_TUDO, `SELECT public.salvar_produto_importado($1::uuid, '{}'::jsonb, $2::jsonb, '[]'::jsonb)`, [produto, variantes]));
+      const e = erro(await chama(c, U_TUDO, `SELECT public.salvar_produto_importado($1::uuid, '{"qtd_total":10}'::jsonb, $2::jsonb, '[]'::jsonb)`, [produto, variantes]));
       expect(e.code).toBe("42501");
       expect(e.msg).toBe("custo_fechado");
       expect(e.msg).toMatch(/^[\x20-\x7e]*$/);
