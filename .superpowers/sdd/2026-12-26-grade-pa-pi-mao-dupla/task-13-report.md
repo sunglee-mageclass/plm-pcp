@@ -1,0 +1,32 @@
+# Task 13 — Regras e Manual (relatório do executor)
+
+**Status: DONE_WITH_CONCERNS.** Base `4239710a`. Commits: `d86cb4d0` (Manual + teste), `c38babd9` (regras, plano, spec, cabeçalhos), `4943b07b` (nome "Enviado para PCP" no Manual da Explosão), + este relatório.
+
+## O que foi feito
+
+**Passo 1 — teste vermelho:** `tests/unit/manual-e2-grade.test.ts` (24 casos; molde `manual-e1-grade.test.ts`). Os textos de aviso vêm das constantes de `grade-comprado.ts` e `fechamento.ts` (o Manual não se afasta delas). Falhou 24/24 antes do Manual.
+
+**Passo 2 — Manual (`criacao.ts`, `entrada-saida.ts`, `outros.ts`):**
+- PA e PI, seção "Variantes e grade": 4 verbetes novos (`grade_mao_dupla`, `grade_proporcao_confere`, `grade_com_oc`, `grade_real`). Cobrem: mão dupla sem botão; zerar a cor apaga a Programada; cor nova só no produto/OC; peso não muda; sem proporção recusa; 1 produto por card; "Verifique a proporção."; "Ajuste pela OC nº X."; cores pela OC; custo fechado e reabrir nunca barrado; lacrado; recebido/CQ → "Planejada × Real" (Real só do CAD).
+- Planejamento: verbete `grade_comprado` (Sheet/Lista/Exportar, "REF – Nome", Origem recusada e em dois passos, "O card foi salvo, mas o produto não foi criado.", produto sem card, edição desfeita quando a OC chega) + parágrafo no `lacrado` (reabrir leva a grade da OC; frase do card lacrado).
+- OC PA e PI: verbete `oc_manda_grade` (proporção conferida, "Usar sugestão", "Total por cor", cores, peso, "Item sem produto: preencha a grade cor a cor.", "Cor 1", custo fechado, reabrir, recebido) + parágrafo do lacrado nos dois + frase "a proporção é conferida" na grade pedida.
+- Explosão: verbete `grade_do_comprado` (planejada acompanha; real provisória; enviada só no Salvar confirmado; releitura; Cancelar/Esc/reabrir não manda nada).
+- Exportar dados: parágrafo (OC/recebido volta ao valor salvo; fora da proporção; "Cor N").
+- "Aplicar ao modelo" NÃO é citado em lugar nenhum do Manual (o teste varre `CONTEUDO_TELAS` inteiro). O verbete `lacrado` do PA trocou a frase da "opção do menu ⋯ que reaplica…" por "a grade do produto e a do card andam juntas…".
+
+**Passo 2 — regras (`docs/regras/`):** `produto-acabado-importado.md` (invariante 13 em mão dupla; tabela "quem manda"; escritores e classes; proporção; comportamentos não óbvios; acerto da ida), `oc-varios-produtos.md` (OC manda em quantidade e cores; custo fechado; reabrir; M-3), `lacrado.md` e `custo-preco-markup.md` (1 parágrafo: o espelho herda a trava; `reabrir_lacrado` aplica a grade da OC), `explosao-cad-loss.md` (linha do Deploy B + seção da grade do comprado: P1/P2), `integracao-api.md` (valores mudam, formato não; sem aviso ao ERP), `colaboracao-e-carga.md` (rev e M-3), `ui-edicao.md` (some o "Aplicar ao modelo"), `deploys-e-volta.md` (SÓ ACRESCENTEI a subseção dos `_down` antigos que recusam; a seção da Task 14 ficou intacta), `CLAUDE.md` (só a linha da invariante 13; 22.710 bytes, teto 25 KB).
+- Plano (linha ~403) e spec: ordem da volta corrigida (o `desfazer()` vem ANTES do `999760_down`); plano linha 326 e spec §6.9: "nunca escreve a real CONFIRMADA… (T7-r1)"; spec §6.5.2 passa a seguir a regra D11 (T4-p2).
+- Cabeçalhos de rollback: `20261231999730_…_down.sql` e `20261231999755_…_down.sql` (e, por serem gerados, o template em `.superpowers/sdd/2026-12-26-grade-pa-pi/mig/gerar-e2.mjs`): só o texto do comentário, "SHARE ROW EXCLUSIVE" → "ACCESS EXCLUSIVE" no DROP TRIGGER.
+
+## Testes e build
+- `tests/unit/manual-*.test.ts` (15 arquivos, caminhos literais): **400/400 verdes** (inclui `manual-e2-grade` 24, `manual-e1-grade`, `manual-lacrado-trava-grade`, `manual-status-lacrado-molde`).
+- `npm run build` OK; `npx tsc --noEmit | grep TS2304` vazio.
+- NÃO rodei integração (banco) nem a regressão geral: a tarefa só toca docs, Manual, o teste novo e comentários de `.sql`.
+
+## Preocupações / divergências (para o coordenador decidir)
+1. **Toquei fora do escopo literal, o mínimo:** (a) `tests/unit/manual-lacrado-trava-grade.test.ts` — fixava a frase velha "menu ⋯ que reaplica a quantidade e as cores ao card" (a mesma que o brief manda tirar); troquei só essa regex e o título do caso; (b) o gerador `gerar-e2.mjs`, para o cabeçalho do rollback não divergir byte a byte do que ele emite (mesma troca de 1 palavra, em linha de comentário). Se preferir o gerador intacto, reverta só esse arquivo e o `.sql` volta a diferir dele no comentário.
+2. **A lista do brief para os `_down` antigos não bateu com a verificação:** o `450000_down` guarda só `_explosao_semente_vazia()` (a E2 não a toca) e o `custo_previsto_servidor_down` não cita `_aplicar_sim_no_modelo_core` (o pino md5 `8cf90aad…` está na IDA `20261019300000_custo_previsto_servidor.sql:82`, como dependência). Registrei os dois como "conferido, NÃO afeta" em `deploys-e-volta.md`. Por outro lado a lista derivada por grep trouxe `840000`, `995000`, `997500`, `20261221170000_fechamento_fix_revisao`, `998000`, `998700`, `700000`, `dist_pa_pi` (20261223100000) e `470000`, que o brief não citava. Abri o trecho de guarda de 13 deles; os demais entraram pelo md5 e dizem "conferir abrindo o arquivo antes de contar com a lista".
+3. **Não editei `supabase/migrations/` (regra do brief):** fica anotado em `deploys-e-volta.md` o comentário "Acessorio sempre passa" (linha ~10 da `999710`), a frase de deadlock da `999755` (linhas 15-16, promete demais; real = 40P01 sem gravar errado) e, por consequência, qualquer cabeçalho de migration que repita "SHARE ROW EXCLUSIVE". Corrigir na próxima regeração.
+4. **Textos do Manual conferidos contra o código:** "Usar sugestão", "Total por cor", "Isto muda a baixa de estoque", "Planejada × Real", `TEXTO_*` de `grade-comprado.ts`/`fechamento.ts`, "Cor <n>", "REF – Nome". Achei e corrigi um nome que eu tinha escrito errado ("Enviada" → "Enviado para PCP", que é o que a tela usa). NÃO conferi em tela viva (prévia 5190 não tocada).
+5. **Pendente de outras tarefas, só anotado:** T12-e (repetir "Não foi possível conferir a grade do card." na janela de confirmação da Explosão) está descrito como ajuste pendente em `explosao-cad-loss.md`; se a onda de correção da revisão final o fizer, atualizar essa frase e o verbete da Explosão. Os menores T9/T10/T11/T12 (carries) que não eram de documento ficaram com o ledger.
+6. O verbete da OC afirma que "Se a OC chegar ao produto enquanto outra pessoa edita a grade dele, a edição dela é desfeita, com aviso" e o do PA/PI que isso vale também no Exportar: vem dos rulings T9-g/T10-x/T11 (aprovados), mas não foi reconferido nos componentes um a um.
