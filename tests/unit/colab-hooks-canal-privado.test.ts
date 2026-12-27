@@ -97,7 +97,7 @@ const ESTADO_DO_STATUS: Record<string, string> = { SUBSCRIBED: "joined", CHANNEL
 const status = (ch: Falso, s: "SUBSCRIBED" | "CHANNEL_ERROR" | "TIMED_OUT" | "CLOSED") => { act(() => { ch.state = ESTADO_DO_STATUS[s]; ch.statusCb?.(s); }); };
 const focos = (ch: Falso) => ch.sends.filter((m) => m.event === "campoFocado").map((m) => m.payload.campoFocado);
 const visivel = () => act(() => { document.dispatchEvent(new Event("visibilitychange")); });
-// Os dois canais do `useColabRegistro` se distinguem pelo TÓPICO (`t:<loja>:dados:<canal>` = dados): os dois são privados desde a prova P5b (CANAL_DADOS_PRIVADO = true).
+// Os dois canais do `useColabRegistro` se distinguem pelo TÓPICO (`t:<loja>:dados:<canal>` = dados): a presença é privada e os dados são PÚBLICOS de propósito (CANAL_DADOS_PRIVADO = false; a RLS do postgres_changes filtra por loja).
 const ehDados = (c: Falso) => /^realtime:t:[^:]+:dados:/.test(c.topic);
 const doPresenca = (): Falso => mock.criados.find((c: Falso) => c.config?.private === true && !ehDados(c));
 const dosDados = (): Falso => mock.criados.find((c: Falso) => ehDados(c));
@@ -129,7 +129,7 @@ describe("useColabRegistro — dois canais: dados (postgres_changes) e presença
     expect(mock.criados).toHaveLength(0);
   });
 
-  it("com loja: o canal de dados e o de presença têm tópico `t:<loja>:...`, os dois privados (dados desde a P5b), com chave por aba e sem eco", async () => {
+  it("com loja: o canal de dados e o de presença têm tópico `t:<loja>:...`, a presença privada e os dados públicos, com chave por aba e sem eco", async () => {
     await montar(ProbeReg, { canal: "colab:modelo:M1" });
     expect(mock.criados).toHaveLength(2);
     const dados = dosDados();
@@ -137,7 +137,8 @@ describe("useColabRegistro — dois canais: dados (postgres_changes) e presença
     expect(dados.topic).toBe(`realtime:t:${LOJA}:dados:colab:modelo:M1`);
     expect(pres.topic).toBe(`realtime:t:${LOJA}:colab:modelo:M1`);
     expect(dados.config?.presence).toBeUndefined();
-    expect(dados.config.private).toBe(true);   // P5b da Tarefa 11: o canal de dados privado entra e entrega o evento
+    expect(dados.config.private).toBe(false);   // rodada 1 da Tarefa 11: dados públicos de propósito (RLS do postgres_changes); só a presença é privada
+    expect(pres.config.private).toBe(true);
     expect(pres.config.broadcast).toEqual({ self: false });
     expect(pres.config.presence.key).toBe(reg.presenceKey);
     expect(reg.presenceKey).toMatch(new RegExp(`^${EU}::.+`));

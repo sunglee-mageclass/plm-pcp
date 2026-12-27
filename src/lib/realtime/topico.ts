@@ -62,12 +62,12 @@ export function opcoesCanalPresenca(presenceKey: string): { config: { private: t
 }
 
 /**
- * Canal de DADOS (`postgres_changes`): privado ou não? `true` desde a prova P5b da Tarefa 11 (Realtime local, `tests/integration/seg-b-realtime-e2e.test.ts`): o canal privado ENTRA para quem é da loja
- * e o evento do UPDATE chega só para a loja (a RLS da tabela continua valendo: usuário de outra loja não recebe, mesmo pedindo o mesmo card). Os 3 canais de dados mudam juntos por esta constante.
- * Consequência medida (P6): a policy de `realtime.messages` é a MESMA da presença; quem for recusado na presença é recusado nos dados do mesmo escopo (a independência dos dois canais
- * só vale para falhas que não sejam a policy). O que isto compra: com os dados privados, "Allow public access" pode ser desligado no painel sem derrubar o aviso de mudança alheia (P8, janela à parte).
+ * Canal de DADOS (`postgres_changes`): PÚBLICO de propósito (`false`). A prova P5b (Tarefa 11, `tests/integration/seg-b-realtime-e2e.test.ts`) mostrou que o canal privado funcionaria,
+ * mas a segurança dos dados já vem da RLS da tabela, que filtra cada evento do `postgres_changes` por loja (P5a); privado não acrescenta proteção e custa 3 coisas: a volta da `999805` passaria a
+ * ter ordem obrigatória (o site novo sem as policies perderia o aviso), apareceu perda intermitente do evento (medida só com canal de dados privado e outro negado no mesmo socket) e a recusa
+ * da policy da presença derrubaria também o aviso de mudança alheia. A PRESENÇA continua privada. Os 3 canais de dados mudam juntos por esta constante.
  */
-export const CANAL_DADOS_PRIVADO: boolean = true;
+export const CANAL_DADOS_PRIVADO: boolean = false;
 
 /** Opções do canal de dados (`useColabRegistro`, `useRealtimeInvalidation`, `useIntegracaoAoVivo`): só a constante acima decide se é privado. */
 export function opcoesCanalDados(): { config: { private: boolean } } {

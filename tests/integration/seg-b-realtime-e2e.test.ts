@@ -24,7 +24,7 @@ import { dbUrl, ehBancoLocal } from "./db";
 import { comoUsuario, exigeParticaoRealtimeHoje, withTx } from "./seg-b-helpers";
 import { REALTIME_INVALIDATION_TABLES } from "@/lib/realtime-invalidation-map";
 import {
-  CANAL_DADOS_PRIVADO, opcoesCanalDados, opcoesCanalPresenca, resolverTopico, topicoDaLoja, topicoGlobal,
+  opcoesCanalDados, opcoesCanalPresenca, resolverTopico, topicoDaLoja, topicoGlobal,
 } from "@/lib/realtime/topico";
 
 const LIGADO = process.env.SEGB_REALTIME === "1";
@@ -32,7 +32,8 @@ const URL_RT = (process.env.SEGB_REALTIME_URL ?? "").trim();
 const ANON = (process.env.SEGB_ANON_KEY ?? "").trim();
 const SEGREDO = (process.env.SEGB_JWT_SECRET ?? "").trim();
 
-/** Resultado MEDIDO do P5b ("A" = canal de dados PRIVADO entra e o evento chega só para a loja; "B" = não entra ou o evento não chega). Fixado pela execução da Tarefa 11. */
+/** Resultado MEDIDO do P5b ("A" = canal de dados PRIVADO entra e o evento chega só para a loja; "B" = não entra ou o evento não chega). Fixado pela execução da Tarefa 11.
+ *  Só descreve o que o canal privado FAZ: a constante `CANAL_DADOS_PRIVADO` não segue este resultado (rodada 1: fica `false` de propósito) e nenhum caso abaixo a fixa. */
 const P5B_MEDIDO: "A" | "B" = "A";
 
 const NIL = "00000000-0000-0000-0000-000000000000";
@@ -428,11 +429,11 @@ raiz("Tarefa 11 — presenca privada ponta a ponta no Realtime local", () => {
       if (!LIGADO) return;
       preservar = true;
       const pg = () => [{ tabela: "modelos", filtro: cardFiltro(), evento: "*" as const }];
-      // P5a — canal de dados PUBLICO (estado do deploy sem a constante): o mesmo topico para X e para Y
+      // P5a — canal de dados PUBLICO (o estado deste deploy: CANAL_DADOS_PRIVADO = false): o mesmo topico para X e para Y
       const dPub = topicoDaLoja(palco.X, `dados:${sufixo()}`);
       g.pubX1 = await abrir({ rotulo: "P5a x1 publico", topico: dPub, privado: false, jwt: token(palco.x1), userId: palco.x1, pg: pg(), opcoes: { config: { private: false } } });
       g.pubY1 = await abrir({ rotulo: "P5a y1 publico (mesmo topico)", topico: dPub, privado: false, jwt: token(palco.y1), userId: palco.y1, pg: pg(), opcoes: { config: { private: false } } });
-      // P5b — canal de dados PRIVADO: x2 na loja dele; y1 na loja DELE (nao entra no de X) pedindo o card de X
+      // P5b — canal de dados PRIVADO, montado a mao (sem a constante: o app NAO o usa; prova que ele funcionaria): x2 na loja dele; y1 na loja DELE (nao entra no de X) pedindo o card de X
       const dPriv = topicoDaLoja(palco.X, `dados:${sufixo()}`);
       g.privX2 = await abrir({ rotulo: "P5b x2 privado", topico: dPriv, privado: true, jwt: token(palco.x2), userId: palco.x2, pg: pg(), opcoes: { config: { private: true } } });
       g.privY1noX = await abrir({ rotulo: "P5b y1 privado no topico de X", topico: dPriv, privado: true, jwt: token(palco.y1), userId: palco.y1, pg: pg(), opcoes: { config: { private: true } } });
@@ -456,7 +457,7 @@ raiz("Tarefa 11 — presenca privada ponta a ponta no Realtime local", () => {
       });
       g.regPar = await abrir({ rotulo: "P6 par (x2) na presenca", topico: tPresenca, privado: true, jwt: token(palco.x2), userId: palco.x2, opcoes: opcoesCanalPresenca(kB) });
       // Presenca EM ERRO: a policy recusa quem pede o escopo "global" sem ser super admin. Socket B (so UM negado, sem postgres_changes) + o canal de dados do mesmo escopo FORCADO a publico
-      // (o que o site fazia antes: prova a independencia dos dois canais quando os dados sao publicos). Socket C: o canal de dados com as opcoes REAIS de hoje (`opcoesCanalDados()`), sozinho.
+      // (controle fixo, independente da constante). Socket C: o canal de dados com as opcoes REAIS (`opcoesCanalDados()`, seguem a constante, sem fixar o valor), sozinho.
       const tPresencaGlobal = resolverTopico({ canal: chave, escopo: "global", tenantId: palco.X })!;
       const tDadosGlobal = resolverTopico({ canal: `dados:${chave}`, escopo: "global", tenantId: palco.X })!;
       const sockB = novoCliente(token(palco.x1), "setAuth");
@@ -508,12 +509,12 @@ raiz("Tarefa 11 — presenca privada ponta a ponta no Realtime local", () => {
       expect(linhasSubY1, "linhas de assinatura de y1 em realtime.subscription antes da gravacao").toBeGreaterThanOrEqual(1);
     });
 
-    it("P5a dados em canal PUBLICO (convivencia: o que o site antigo ainda usa): x1 recebe o UPDATE do card de X; y1, no MESMO topico, nao (RLS do postgres_changes)", () => {
+    it("P5a dados em canal PUBLICO (o estado deste deploy: a RLS do postgres_changes e quem filtra por loja): x1 recebe o UPDATE do card de X; y1, no MESMO topico, nao (RLS do postgres_changes)", () => {
       expect(recebeu(g.pubX1), "x1 publico recebeu o UPDATE (controle positivo, mesma gravacao do P5b)").toBe(true);
       expect(g.pubY1.eventos.length, "y1 publico: nenhum evento").toBe(0);
     });
 
-    it("P5b dados em canal PRIVADO (RESULTADO MEDIDO fixado): " + (P5B_MEDIDO === "A" ? "A = entra e o evento chega so para X" : "B = nao entra ou o evento nao chega"), () => {
+    it("P5b dados em canal PRIVADO montado a mao (RESULTADO MEDIDO fixado; o app nao o usa, a constante fica false): " + (P5B_MEDIDO === "A" ? "A = entra e o evento chega so para X" : "B = nao entra ou o evento nao chega"), () => {
       // o controle do P5b e o publico de X da MESMA gravacao: se ele nao recebeu, o teste esta quebrado e nao mede nada
       expect(recebeu(g.pubX1), "controle: o publico de X recebeu na mesma gravacao").toBe(true);
       if (P5B_MEDIDO === "A") {
@@ -523,11 +524,9 @@ raiz("Tarefa 11 — presenca privada ponta a ponta no Realtime local", () => {
         expect(g.privY1noX.eventos.length).toBe(0);
         expect(entrou(g.privY1proprio)).toBe(true);
         expect(g.privY1proprio.eventos.length, "y1 privado na propria loja pedindo o card de X: a RLS continua valendo").toBe(0);
-        expect(CANAL_DADOS_PRIVADO, "o resultado A liga a constante do deploy").toBe(true);
       } else {
         const entrouEChegou = entrou(g.privX2) && recebeu(g.privX2);
         expect(entrouEChegou, "B: o privado nao entra ou o evento nao chega").toBe(false);
-        expect(CANAL_DADOS_PRIVADO, "o resultado B mantem a constante em false").toBe(false);
       }
     });
 
@@ -543,13 +542,14 @@ raiz("Tarefa 11 — presenca privada ponta a ponta no Realtime local", () => {
       expect(g.regPresenca.vistas.has(g.regPar.key) && g.regPar.vistas.has(g.regPresenca.key), "a presenca privada funciona entre os dois").toBe(true);
     });
 
-    it("P6 com a presenca em ERRO (policy recusa): com dados PUBLICOS o aviso continua (independente); com as opcoes REAIS (dados privados) o canal de dados do mesmo escopo e recusado pela MESMA policy", () => {
+    it("P6 com a presenca em ERRO (policy recusa): com dados PUBLICOS o aviso continua (independente); com as opcoes REAIS (`opcoesCanalDados()`) o canal de dados do mesmo escopo SEGUE a opcao: privado = recusado pela MESMA policy, publico = entra e avisa", () => {
       expect(negado(g.regPresencaErro), `${g.regPresencaErro.status} ${g.regPresencaErro.erro ?? ""}`).toBe(true);
       expect(entrou(g.regDadosPublicoComPresencaErro), `${g.regDadosPublicoComPresencaErro.status}`).toBe(true);
       expect(recebeu(g.regDadosPublicoComPresencaErro), "dados publicos: o aviso chega mesmo com a presenca em erro").toBe(true);
-      // opcoes reais: `private` vem de CANAL_DADOS_PRIVADO; com `true` a policy recusa o mesmo escopo que recusou a presenca (fica fixado: nao ha independencia por policy)
-      expect(entrou(g.regDadosErro), `${g.regDadosErro.status} ${g.regDadosErro.erro ?? ""}`).toBe(!CANAL_DADOS_PRIVADO);
-      expect(recebeu(g.regDadosErro)).toBe(!CANAL_DADOS_PRIVADO);
+      // opcoes reais: o `private` vem de `opcoesCanalDados()` (nao se fixa o valor aqui): privado = a policy recusa o mesmo escopo que recusou a presenca; publico = entra e o aviso chega
+      const dadosPrivados = opcoesCanalDados().config.private === true;
+      expect(entrou(g.regDadosErro), `${g.regDadosErro.status} ${g.regDadosErro.erro ?? ""}`).toBe(!dadosPrivados);
+      expect(recebeu(g.regDadosErro)).toBe(!dadosPrivados);
     });
 
     it("P1c dos dados: canal de dados PRIVADO aberto so com `accessToken` (negado na 1a tentativa, entra no rejoin): o evento chega? (medido)", () => {
