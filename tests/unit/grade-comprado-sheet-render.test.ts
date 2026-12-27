@@ -253,6 +253,22 @@ describe("GradeRevendaSecao — dono da grade", () => {
     expect(m.container.textContent).toContain("Planejada × Real");
     expect(travado(m.container.querySelector('[data-colab-path="grade-revenda:0:36|PP"]')!)).toBe(true);
   });
+  it("real em só ALGUMAS cores: a cor sem real lançada no CAD mostra “—” (nunca “0”) e a cor com real mostra o número", async () => {
+    const o = oc({ status: "recebido", grade_detalhe: {} });
+    const gradeReal = { 0: { [P]: 1, [M]: 2, [G]: 1 } };            // só a cor 0 (Azul) tem real no CAD; a cor 1 (Preto) ainda não
+    const m = await montarSecao(gcBase({ dono: { estado: "real", ocNumero: "BELDIV-00123", custoFechado: false }, oc: o, gradeReal })); fim = m.desmontar;
+    const bloco = m.container.querySelector('[data-testid="bloco-planejada-real"]')!;
+    const linhas = Array.from(bloco.querySelectorAll("tbody tr")).map((tr) => (tr.textContent ?? "").replace(/\s+/g, " "));
+    expect(linhas[0]).toContain("Azul");
+    expect(linhas[0]).toContain("1 / 1");
+    expect(linhas[0]).toContain("4 / 4");
+    expect(linhas[1]).toContain("Preto");
+    expect(linhas[1]).toContain("3 / —");
+    expect(linhas[1]).toContain("4 / —");                           // o total da cor também
+    expect(linhas[1]).not.toMatch(/\/ 0/);
+    expect(bloco.textContent).toContain("“—” = grade real ainda não lançada nesta cor.");
+    expect(bloco.textContent).not.toContain("A grade real ainda não foi lançada.");
+  });
   it("erro de leitura: 'Não foi possível carregar', sem grade editável", async () => {
     const m = await montarSecao(gcBase({ dono: { estado: "erro", ocNumero: null, custoFechado: false } })); fim = m.desmontar;
     expect(m.container.textContent).toContain(TEXTO_NAO_CARREGOU_GRADE);

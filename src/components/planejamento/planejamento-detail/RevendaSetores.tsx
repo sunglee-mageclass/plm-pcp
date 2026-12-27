@@ -528,6 +528,9 @@ function GradePlanejadaRealBloco({ gc, colunas }: { gc: GradeComprado; colunas: 
   // A real vem SÓ do CAD (`cad_grades.grades_reais`, a mesma que o servidor usa — Ruling T9-b/T9-h). Sem real lançada no CAD, não se inventa pela OC: mostra "—" e o texto de "ainda não foi lançada".
   const real = gc.gradeReal ?? {};
   const temReal = Object.keys(real).length > 0;
+  // Ruling da revisão final: a cor SEM real lançada no CAD (o `gradeRealDoCad` só traz as cores com `grade_total_real` preenchido) mostra "—" mesmo quando OUTRAS cores já têm — "0" diria "recebi zero".
+  const corTemReal = (ordem: number) => real[ordem] !== undefined;
+  const algumaCorSemReal = temReal && gc.variantesRevenda.some((v) => !corTemReal(v.ordem));
   const somaPlan = (ordem: number) => colunas.reduce((s, c) => s + (Number(gc.gradeRevenda[ordem]?.[c.chave]) || 0), 0);
   const somaReal = (ordem: number) => colunas.reduce((s, c) => s + (Number(real[ordem]?.[c.chave]) || 0), 0);
   return (
@@ -548,16 +551,16 @@ function GradePlanejadaRealBloco({ gc, colunas }: { gc: GradeComprado; colunas: 
                 <td className="px-3 py-2">{varianteLabel({ cor: v.cor?.nome, apelido: v.apelido?.nome })}</td>
                 {colunas.map((c) => (
                   <td key={c.chave} className="px-3 py-2 text-right tabular-nums">
-                    {Number(gc.gradeRevenda[v.ordem]?.[c.chave]) || 0} / {temReal ? (Number(real[v.ordem]?.[c.chave]) || 0) : "—"}
+                    {Number(gc.gradeRevenda[v.ordem]?.[c.chave]) || 0} / {corTemReal(v.ordem) ? (Number(real[v.ordem]?.[c.chave]) || 0) : "—"}
                   </td>
                 ))}
-                <td className="px-3 py-2 text-right font-medium tabular-nums">{somaPlan(v.ordem)} / {temReal ? somaReal(v.ordem) : "—"}</td>
+                <td className="px-3 py-2 text-right font-medium tabular-nums">{somaPlan(v.ordem)} / {corTemReal(v.ordem) ? somaReal(v.ordem) : "—"}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      <p className="text-xs text-muted-foreground">Cada número mostra planejada / real.{temReal ? "" : " A grade real ainda não foi lançada."}</p>
+      <p className="text-xs text-muted-foreground">Cada número mostra planejada / real.{!temReal ? " A grade real ainda não foi lançada." : algumaCorSemReal ? " “—” = grade real ainda não lançada nesta cor." : ""}</p>
     </div>
   );
 }

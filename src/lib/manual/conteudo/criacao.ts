@@ -885,7 +885,7 @@ const PRODUTO_ACABADO: SecaoConteudoManual[] = [
       ] },
       { campo: "grade_real", rotulo: "Produto recebido: Planejada × Real", quando: "produto recebido ou Controle de Qualidade confirmado", ajuda: [
         p("Depois que o produto é recebido na OC (ou que o Controle de Qualidade do card é confirmado), existe a grade real e a grade planejada não muda mais: “Este produto já foi recebido: a grade planejada não muda mais.” Nem a OC, nem o produto, nem o card mudam a planejada. O Controle de Qualidade confirmado conta mesmo sem item de OC recebido."),
-        p("Nesse estado, a tela mostra o bloco “Planejada × Real”: cada número aparece como planejada / real. A coluna Real vem só do CAD (recebida menos defeito); enquanto ela não existe lá, a tela mostra “—” e a frase “A grade real ainda não foi lançada.”"),
+        p("Nesse estado, a tela mostra o bloco “Planejada × Real”: cada número aparece como planejada / real. A coluna Real vem só do CAD (recebida menos defeito); enquanto ela não existe lá, a tela mostra “—” e a frase “A grade real ainda não foi lançada.” Se só algumas cores já têm a real lançada, a cor que ainda não tem mostra “—” (e não “0”), com a frase ““—” = grade real ainda não lançada nesta cor.”"),
       ] },
       { campo: "lacrado", rotulo: "Produto lacrado (fechado)", quando: "card com o botão Fechar acionado", ajuda: [
         p("Quando o produto é fechado no Planejamento (botão “Fechar”, campo Lacrado), a grade dele trava aqui também: a proporção, a quantidade total e a quantidade de cada cor ficam em cinza. “Redistribuir por peso” fica desabilitado, e uma cor que já tem quantidade não pode ser trocada nem tirada."),
@@ -1024,7 +1024,7 @@ const PRODUTO_IMPORTADO: SecaoConteudoManual[] = [
       ] },
       { campo: "grade_real", rotulo: "Produto recebido: Planejada × Real", quando: "produto recebido ou Controle de Qualidade confirmado", ajuda: [
         p("Depois que o produto é recebido na OC (ou que o Controle de Qualidade do card é confirmado), existe a grade real e a grade planejada não muda mais: “Este produto já foi recebido: a grade planejada não muda mais.” Nem a OC, nem o produto, nem o card mudam a planejada. O Controle de Qualidade confirmado conta mesmo sem item de OC recebido."),
-        p("Nesse estado, a tela mostra o bloco “Planejada × Real”: cada número aparece como planejada / real. A coluna Real vem só do CAD (recebida menos defeito); enquanto ela não existe lá, a tela mostra “—” e a frase “A grade real ainda não foi lançada.”"),
+        p("Nesse estado, a tela mostra o bloco “Planejada × Real”: cada número aparece como planejada / real. A coluna Real vem só do CAD (recebida menos defeito); enquanto ela não existe lá, a tela mostra “—” e a frase “A grade real ainda não foi lançada.” Se só algumas cores já têm a real lançada, a cor que ainda não tem mostra “—” (e não “0”), com a frase ““—” = grade real ainda não lançada nesta cor.”"),
       ] },
       { campo: "lacrado", rotulo: "Produto lacrado (fechado)", quando: "card com o botão Fechar acionado", ajuda: [
         p("Quando o produto é fechado no Planejamento (botão “Fechar”, campo Lacrado), a grade dele trava aqui também: a proporção, a quantidade total, a quantidade e o peso de cada cor ficam em cinza. “Redistribuir por peso” fica desabilitado, e uma cor que já tem quantidade não pode ser trocada nem tirada."),
