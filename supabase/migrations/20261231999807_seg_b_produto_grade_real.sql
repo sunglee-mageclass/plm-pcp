@@ -18,7 +18,7 @@
 --   num card sem produto; raro, dano baixo, sem teste de 2 conexoes. CREATE TRIGGER pega SHARE ROW EXCLUSIVE nas 2 tabelas por milissegundos (lock_timeout 3s); aplicar em horario calmo.
 --   Banco ANTES do site (o site antigo so ganha a recusa). Cita objeto de OUTRA frente: _grade_comprado_dono (E2, 999710) - o _down_drop da 999710 recusa com esta no ar (LIFO: esta sai antes).
 -- Como alguem fura esta trava? (1) Pelo nucleo, pelo wrapper ou por DELETE direto: 3 testes. (2) Desfazendo o CQ e excluindo em seguida: e o caminho legitimo (deixa autor na Auditoria).
---   (3) Desligando o produto do card antes: vinculo_com_oc recusa com estado diferente de livre; a chave 999809 tira o UPDATE direto. (4) Excluindo o CARD antes: CQ confirmado implica CAD,
+--   (3) Desligando o produto do card antes: vinculo_com_oc recusa com estado diferente de livre; a chave 999890 tira o UPDATE direto. (4) Excluindo o CARD antes: CQ confirmado implica CAD,
 --   e o CAD segura o card por FK (23503). (5) Corrida: residuo M-5 acima.
 -- VOLTA: supabase/rollback/20261231999807_seg_b_produto_grade_real_down.sql (FREIO: a funcao do gatilho vira passa-direto; os gatilhos ficam) e _down_drop.sql (apaga gatilhos e funcao).
 -- Aplicar fora de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>.

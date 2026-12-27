@@ -14,6 +14,7 @@ import type { Client as PgClient } from "pg";
 import { hasDb, ehBancoLocal, withTx, um, semJwt, comoUsuario, dbUrl, TENANT_TESTE } from "./db";
 import { aplicarArquivo } from "./mig-txn";
 import { aplicaLacrado, lacradoViva, lacradoExcluirProdutoViva, CHAVE_FECHAR_LACRADO, LACRADO_ARQ } from "./lacrado-helpers";
+import { comVinculoDireto } from "./seg-b-helpers";
 
 const RODA = hasDb && ehBancoLocal();
 const T = TENANT_TESTE;
@@ -380,6 +381,8 @@ descreve("Lacrado — produto comprado de card lacrado nao se exclui (510000, it
         const el = erro(await chama(c, U.ed, `SELECT public.${F[fam].limpa}($1::uuid) AS r`, [p.id]));
         expect(el.msg).toMatch(/card/i);
         // a unica porta direta do cliente em produtos_* e o UPDATE de mix_id/modelo_id: soltar o card lacrado = lacrado_grade_travada
+        // com a chave 999890 viva o UPDATE de modelo_id da 42501 (privilegio); aqui o que se prova e o GATILHO do lacre, a 2a barreira: devolve o GRANT so nesta txn
+        await comVinculoDireto(c);
         const eu = erro(await chama(c, U.ed, `UPDATE public.${F[fam].prod} SET modelo_id = NULL WHERE id = $1 RETURNING id AS r`, [p.id]));
         expect({ code: eu.code, msg: eu.msg }).toEqual({ code: "42501", msg: "lacrado_grade_travada" });
         // apagar o card (lacrado) pela API
