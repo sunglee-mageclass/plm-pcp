@@ -2,21 +2,35 @@
 -- Rodar em PRODUCAO (e na copia local) ANTES da ida da 999710: uma vez dias antes, para levar os numeros ao dono, e DE NOVO logo antes da 999710, depois das partes (a) e (c) do Deploy E.
 -- COMO RODAR (so SELECT; o cinto de seguranca e a sessao somente-leitura):
 --   PGOPTIONS='-c default_transaction_read_only=on' psql -X -v ON_ERROR_STOP=1 -P pager=off -f supabase/consultas/e2_grade_passo0.sql
--- As partes 1 e 2 NAO usam nenhuma funcao da E2 (so _pa_grade_variante, _grupo_eh_acessorio e _sku_variante_key, que ja existem): rodam ANTES da ida. As partes 3 e 4 SO existem depois da 999760.
--- 4 resultados, cada um com a coluna "parte":
+-- MOMENTO (opcional): sem a variavel e o Passo 0 de "dias antes" (comportamento de sempre). Logo antes da 999710 rode de novo com  -v momento=pre710 :
+--   nesse momento as partes (a) e (c) do Deploy E JA TEM de ter entrado, entao funcao ainda em PRE_E (texto de producao de hoje) vira PARE e gatilho trg_aac_e2_* ja existente tambem. So siga com o veredito "OK: todas no ANTES...".
+--   Qualquer outro valor de momento da PARE.
+-- As partes 1 e 2 NAO usam nenhuma funcao da E2 (so _pa_grade_variante, _grupo_eh_acessorio e _sku_variante_key, que ja existem): rodam ANTES da ida. As partes 3, 4 e 5 (lista) SO existem depois da 999760.
+-- 6 resultados, cada um com a coluna "parte" (o 5 vem em dois: resumo e lista):
 --   1 contagens   uma linha por contagem, colunas pa (Produto Acabado, cards de origem revenda) e pi (Produto Importado, cards de origem importado). Nota = o numero da Sondagem de 26/dez quando existe.
 --                 Nenhuma contagem e PARE automatico (e foto do que o acerto vai encontrar): leve ao dono as de card x produto (30-35), OC x produto (40-45), item de OC invalido (53-60), Integracao (70-72),
 --                 sem proporcao (80-82) e a 95 (card custo-fechado/lacrado cuja OC nao se aplicaria). Linhas 55-58 e 61 > 0: o acerto PULA esses itens (pula_oc_invalida) e o Reabrir lacre daquele item pode travar.
 --   2 md5         o md5 vivo de cada funcao que a E2 redefine (25) ou cria (28), mais as 3 dependencias so conferidas (_pa_grade_variante, _split_maior_resto, _grupo_eh_acessorio): o ANTES e o DEPOIS de cada migration
---                 (cabecalhos das 999710..999760) e, onde as partes (a)/(c) do Deploy E trocam o texto ANTES da E2, o md5 de producao de HOJE (pre_deploy_e). A ultima linha e o VEREDITO:
---                   PARE...                     = md5 inesperado (OUTRO) ou E2 pela metade: nada de ida, leve ao dono
---                   OK so ANTES das partes...   = producao de hoje; N funcoes ainda no texto de antes do Deploy E (estado PRE_E): normal ate a 999700 entrar; REPETIR logo antes da 999710
+--                 (cabecalhos das 999710..999760) e, onde as partes (a)/(c) do Deploy E trocam o texto ANTES da E2, o md5 de producao de HOJE (pre_deploy_e). Mais 2 funcoes que as guardas da 999720 exigem so EXISTIR
+--                 (_e1_grade_gravar e _audit_acao: se faltar, PARE) e 1 linha dos gatilhos trg_aac_e2_* (com momento=pre710, algum ja existir = PARE). A ultima linha e o VEREDITO (no texto da coluna "estado"):
+--                   PARE...                     = md5 inesperado (OUTRO), funcao ausente, E2 pela metade ou (momento=pre710) PRE_E / gatilho da E2 ja presente: nada de ida, leve ao dono
+--                   OK so ANTES das partes...   = producao de hoje; N funcoes ainda no texto de antes do Deploy E (estado PRE_E): normal ate a 999700 entrar; REPETIR logo antes da 999710 com -v momento=pre710
 --                   OK: todas no ANTES...       = ponto de partida certo para a 999710 (as 28 novas ausentes)
 --                   E2 JA APLICADA...           = copia local pronta (tudo no DEPOIS)
 --   3 lista do acerto (resumo)  SELECT * FROM _e2_grade_acerto_lista() agrupado por acao e familia (so leitura; NUNCA o rodar). Copia 27/dez: acerta 32 (31 pa + 1 pi), pula_custo_fechado 1, pula_lacrado 1, pula_oc_invalida 1.
 --   4 pulados     as linhas da lista com acao <> acerta (loja, REF, nome, estado, motivo, OC): isto vai ao dono ANTES do rodar('sim').
--- Depois da 999760 as partes 3 e 4 mostram a lista de verdade; antes dela mostram "AUSENTE" (e a parte 1 ja da o retrato do que a lista vai encontrar).
+--   5 preco       (5a resumo e 5b lista) o que o acerto faria com o PRECO: para cada linha 'acerta', o modelos.preco_atacado/preco_venda gravado contra o que _pa_/_imp_recomputar_precos_modelo_core
+--                 gravariam (a MESMA conta, em SELECT; nada e chamado que grave). O acerto roda sem login, entao a guarda de preco FECHADO nao barra: um preco fechado e defasado seria reescrito em silencio e o
+--                 desfazer nao devolve preco. Linhas 22-24 > 0 = decisao do dono ANTES do rodar('sim'); a 5b lista REF + preco atual + preco esperado (ate 50, os de canal fechado primeiro). A linha 1 do resumo
+--                 confere que as 4 funcoes da conta tem o texto da copia local (se nao, a conta da parte 5 pode estar velha: releia as funcoes em producao). Linhas 30-32 sao so informativas.
+-- Depois da 999760 as partes 3, 4 e 5 mostram a lista de verdade; antes dela mostram "AUSENTE" (e a parte 1 ja da o retrato do que a lista vai encontrar).
 -- Regra do projeto: banco de producao so pelo kit; URL em ~/.sistrama/producao-db-url (nunca /tmp/dburl.txt).
+
+-- momento: sem -v momento=... vale 'padrao'
+\if :{?momento}
+\else
+\set momento padrao
+\endif
 
 WITH
 -- ===== relacoes de base (as 2 familias lado a lado) =====
@@ -367,7 +381,10 @@ WITH esperado(mig, sig, tipo, md5_antes, md5_depois, md5_pre_e) AS (VALUES
     ('760', '_e2_grade_acerto_lista()', 'nova', NULL, 'bde96d31e8ad6271bafd6c3c02ac22ab', NULL),
     ('760', '_e2_grade_acerto_foto(text,uuid)', 'nova', NULL, '3182669047bdb1e7d047cd434f53f0d4', NULL),
     ('760', '_e2_grade_acerto_rodar(text)', 'nova', NULL, 'fbf816a26bf8f0713a992b57dcbdd17f', NULL),
-    ('760', '_e2_grade_acerto_desfazer()', 'nova', NULL, '71f94d605364c5c5456f3f3a2db2927a', NULL)),
+    ('760', '_e2_grade_acerto_desfazer()', 'nova', NULL, '71f94d605364c5c5456f3f3a2db2927a', NULL),
+    -- so EXISTIR (a guarda da 999720 confere to_regprocedure, nao o texto; existem desde os Deploys A e B e mudam de texto nos deploys seguintes): ausente = PARE
+    ('720', '_e1_grade_gravar(uuid,jsonb,jsonb,text)', 'existe', NULL, NULL, NULL),
+    ('720', '_audit_acao(text,text,text,uuid,uuid,text,jsonb,boolean)', 'existe', NULL, NULL, NULL)),
 vivo AS (
   SELECT e.*, CASE WHEN to_regprocedure('public.' || e.sig) IS NULL THEN NULL
                    ELSE md5(pg_get_functiondef(to_regprocedure('public.' || e.sig))) END AS md5_vivo
@@ -377,22 +394,32 @@ est AS (
          CASE
            WHEN v.md5_vivo IS NULL AND v.md5_pre_e = 'AUSENTE' THEN 'PRE_E'
            WHEN v.md5_vivo IS NULL THEN 'AUSENTE'
+           WHEN v.tipo = 'existe' THEN 'EXISTE'
            WHEN v.md5_vivo = v.md5_depois AND v.tipo = 'redefinida' THEN 'DEPOIS'
            WHEN v.md5_vivo = v.md5_depois AND v.tipo = 'nova' THEN 'NOVA_PRESENTE'
            WHEN v.md5_vivo = v.md5_antes THEN 'ANTES'
            WHEN v.md5_vivo = v.md5_pre_e THEN 'PRE_E'
            ELSE 'OUTRO' END AS estado
-    FROM vivo v)
+    FROM vivo v),
+-- gatilhos da E2 (999730 e 999755): antes da 999710 nenhum pode existir
+gat AS (
+  SELECT count(*) AS n, string_agg(DISTINCT t.tgname, ', ') AS nomes FROM pg_trigger t WHERE t.tgname ~ '^trg_aac_e2_' AND NOT t.tgisinternal)
 SELECT '2 md5' AS parte, mig, funcao, tipo, estado, md5_vivo, md5_antes AS antes_e2, md5_depois AS depois_e2, md5_pre_e AS pre_deploy_e
   FROM (
     SELECT mig, 1 AS g, sig AS funcao, tipo, estado, md5_vivo, left(md5_antes, 8) AS md5_antes, left(md5_depois, 8) AS md5_depois, left(md5_pre_e, 8) AS md5_pre_e FROM est
     UNION ALL
+    SELECT '730/755', 1, 'gatilhos trg_aac_e2_* ja existentes (antes da 999710 nenhum pode existir)', 'gatilho',
+           CASE WHEN n = 0 THEN 'AUSENTE (ok)' WHEN :'momento' = 'pre710' THEN 'PARE: PRESENTE ' || nomes ELSE 'PRESENTE ' || nomes END, NULL, NULL, NULL, NULL FROM gat
+    UNION ALL
     SELECT 'ZZZ', 2, '>>> VEREDITO', '', CASE
+             WHEN :'momento' NOT IN ('padrao', 'pre710') THEN 'PARE: -v momento so aceita pre710 (ou fica sem a variavel); veio ' || :'momento'
              WHEN count(*) FILTER (WHERE estado = 'AUSENTE' AND tipo <> 'nova') > 0 THEN 'PARE: ' || count(*) FILTER (WHERE estado = 'AUSENTE' AND tipo <> 'nova') || ' funcao(oes) que a E2 redefine ou de que depende NAO existe (veja as linhas AUSENTE); nada de ida'
              WHEN count(*) FILTER (WHERE estado = 'OUTRO') > 0 THEN 'PARE: md5 INESPERADO em ' || count(*) FILTER (WHERE estado = 'OUTRO') || ' funcao(oes) (veja as linhas OUTRO); nada de ida'
-             WHEN count(*) FILTER (WHERE tipo <> 'dependencia' AND estado IN ('DEPOIS', 'NOVA_PRESENTE')) > 0 AND count(*) FILTER (WHERE tipo <> 'dependencia' AND estado IN ('ANTES', 'AUSENTE', 'PRE_E')) > 0 THEN 'PARE: E2 PELA METADE (' || count(*) FILTER (WHERE tipo <> 'dependencia' AND estado IN ('DEPOIS', 'NOVA_PRESENTE')) || ' ja no texto novo, ' || count(*) FILTER (WHERE tipo <> 'dependencia' AND estado IN ('ANTES', 'AUSENTE', 'PRE_E')) || ' no antigo); nada de ida'
-             WHEN count(*) FILTER (WHERE tipo <> 'dependencia' AND estado IN ('DEPOIS', 'NOVA_PRESENTE')) = count(*) FILTER (WHERE tipo <> 'dependencia') THEN 'E2 JA APLICADA por inteiro (copia pronta ou ida ja feita); nao e ponto de partida'
-             WHEN count(*) FILTER (WHERE estado = 'PRE_E') > 0 THEN 'OK so ANTES das partes (a) e (c) do Deploy E: ' || count(*) FILTER (WHERE estado = 'PRE_E') || ' funcao(oes) ainda no texto de producao de hoje; repetir o md5 logo antes da 999710'
+             WHEN count(*) FILTER (WHERE tipo IN ('nova', 'redefinida') AND estado IN ('DEPOIS', 'NOVA_PRESENTE')) > 0 AND count(*) FILTER (WHERE tipo IN ('nova', 'redefinida') AND estado IN ('ANTES', 'AUSENTE', 'PRE_E')) > 0 THEN 'PARE: E2 PELA METADE (' || count(*) FILTER (WHERE tipo IN ('nova', 'redefinida') AND estado IN ('DEPOIS', 'NOVA_PRESENTE')) || ' ja no texto novo, ' || count(*) FILTER (WHERE tipo IN ('nova', 'redefinida') AND estado IN ('ANTES', 'AUSENTE', 'PRE_E')) || ' no antigo); nada de ida'
+             WHEN count(*) FILTER (WHERE tipo IN ('nova', 'redefinida') AND estado IN ('DEPOIS', 'NOVA_PRESENTE')) = count(*) FILTER (WHERE tipo IN ('nova', 'redefinida')) THEN 'E2 JA APLICADA por inteiro (copia pronta ou ida ja feita); nao e ponto de partida'
+             WHEN :'momento' = 'pre710' AND (SELECT n FROM gat) > 0 THEN 'PARE: ja existe gatilho da E2 (' || (SELECT nomes FROM gat) || ') antes da 999710; nada de ida'
+             WHEN :'momento' = 'pre710' AND count(*) FILTER (WHERE estado = 'PRE_E') > 0 THEN 'PARE: as partes (a)/(c) do Deploy E nao entraram por inteiro (' || count(*) FILTER (WHERE estado = 'PRE_E') || ' funcao(oes) ainda no texto de producao de hoje, estado PRE_E); nada de ida'
+             WHEN count(*) FILTER (WHERE estado = 'PRE_E') > 0 THEN 'OK so ANTES das partes (a) e (c) do Deploy E: ' || count(*) FILTER (WHERE estado = 'PRE_E') || ' funcao(oes) ainda no texto de producao de hoje; repetir o md5 logo antes da 999710 com -v momento=pre710'
              ELSE 'OK: todas no ANTES da E2 (e as novas ausentes); pode aplicar a 999710'
            END, NULL, NULL, NULL, NULL FROM est
   ) q
@@ -413,3 +440,115 @@ SELECT '4 pulados (levar ao dono ANTES do rodar)' AS parte, t.acao, t.motivo, t.
 UNION ALL
 SELECT '4 pulados (levar ao dono ANTES do rodar)', 'AUSENTE: a lista so existe depois da 999760', NULL, NULL, NULL, NULL, NULL, NULL, NULL FROM x WHERE NOT tem
 ORDER BY 2, 3, 4, 5, 6;
+
+-- ===== PARTE 5 (preco): so leitura. 5a e 5b repetem o MESMO encadeamento de CTEs (gerado do mesmo texto); mexeu em um, mexa no outro. =====
+-- A conta e a de _pa_recomputar_precos_modelo_core e _imp_recomputar_precos_modelo_core (as 2 que o recalculo do acerto chama): SELECT puro; so entram funcoes STABLE (_imp_custo_landed, _integracao_campo_travado).
+WITH ex AS (SELECT to_regprocedure('public._e2_grade_acerto_lista()') IS NOT NULL AS tem),
+x AS (SELECT tem, CASE WHEN tem THEN query_to_xml('SELECT familia, produto_id::text AS pid, loja, ref, nome, fonte FROM public._e2_grade_acerto_lista() WHERE acao = ''acerta''', false, false, '') END AS doc FROM ex),
+ac AS (
+  SELECT t.familia AS fam, t.pid::uuid AS pid, t.loja, t.ref, t.nome, t.fonte
+    FROM x CROSS JOIN LATERAL xmltable('/table/row' PASSING x.doc COLUMNS familia text PATH 'familia', pid text PATH 'pid', loja text PATH 'loja', ref text PATH 'ref', nome text PATH 'nome', fonte text PATH 'fonte') t),
+-- custo de cada produto COM card: a MESMA conta de _pa_recomputar_precos_modelo_core (PA: valor unitario com desconto + insumos do card + mao de obra) e de _imp_recomputar_precos_modelo_core (PI: custo landed + mao de obra)
+pr AS (
+  SELECT 'pa'::text AS fam, p.id AS pid, p.modelo_id, p.markup_atacado, p.markup_varejo, p.preco_atacado_fixo, p.preco_varejo_fixo,
+         coalesce(p.valor_unitario, 0) * (1 - coalesce(p.desconto_pct, 0) / 100.0)
+           + (SELECT coalesce(sum(coalesce(me.custo_previsto, 0)), 0) FROM public.modelo_etiquetas me WHERE me.modelo_id = p.modelo_id)
+           + (SELECT coalesce(sum(s.valor), 0) FROM public.modelo_servico_mo s WHERE s.modelo_id = p.modelo_id) AS custo
+    FROM public.produtos_acabados p WHERE p.modelo_id IS NOT NULL
+  UNION ALL
+  SELECT 'pi'::text, p.id, p.modelo_id, p.markup_atacado, p.markup_varejo, p.preco_atacado_fixo, p.preco_varejo_fixo,
+         public._imp_custo_landed(p.id) + (SELECT coalesce(sum(s.valor), 0) FROM public.modelo_servico_mo s WHERE s.modelo_id = p.modelo_id) AS custo
+    FROM public.produtos_importados p WHERE p.modelo_id IS NOT NULL),
+-- preco esperado por canal (fixo manda; senao custo x markup > 0; senao NULL; varejo congelado pela Integracao fica o atual) contra o gravado em modelos
+pe AS (
+  SELECT r.fam, r.pid, r.modelo_id, m.preco_atacado AS atac_atual, m.preco_venda AS venda_atual,
+         CASE WHEN r.preco_atacado_fixo IS NOT NULL THEN r.preco_atacado_fixo WHEN r.markup_atacado > 0 THEN round(r.custo * r.markup_atacado, 2) END AS atac_esp,
+         CASE WHEN public._integracao_campo_travado(r.modelo_id, 'preco_venda') THEN m.preco_venda
+              WHEN r.preco_varejo_fixo IS NOT NULL THEN r.preco_varejo_fixo WHEN r.markup_varejo > 0 THEN round(r.custo * r.markup_varejo, 2) END AS venda_esp,
+         (m.preco_atacado_fechado_em IS NOT NULL) AS atac_fechado, (m.preco_varejo_fechado_em IS NOT NULL) AS varejo_fechado
+    FROM pr r JOIN public.modelos m ON m.id = r.modelo_id),
+-- "toca" = a mesma comparacao que a guarda de preco fechado faz (atacado em 2 casas; varejo sem arredondar)
+pd AS (
+  SELECT e.*, (round(e.atac_esp, 2) IS DISTINCT FROM round(e.atac_atual, 2)) AS toca_atac, (e.venda_esp IS DISTINCT FROM e.venda_atual) AS toca_varejo FROM pe e),
+pf AS (
+  SELECT d.*, (d.toca_atac OR d.toca_varejo) AS dif, ((d.toca_atac AND d.atac_fechado) OR (d.toca_varejo AND d.varejo_fechado)) AS dif_fechado FROM pd d),
+av AS (
+  SELECT a.fam, a.pid, a.loja, a.ref, a.nome, a.fonte, f.pid AS fpid, f.dif, f.dif_fechado, f.toca_atac, f.toca_varejo, f.atac_fechado, f.varejo_fechado, f.atac_atual, f.atac_esp, f.venda_atual, f.venda_esp
+    FROM ac a LEFT JOIN pf f ON f.fam = a.fam AND f.pid = a.pid),
+fm AS (
+  SELECT count(*) FILTER (WHERE to_regprocedure('public.' || v.sig) IS NOT NULL AND md5(pg_get_functiondef(to_regprocedure('public.' || v.sig))) = v.h) AS n_igual
+    FROM (VALUES ('_pa_recomputar_precos_modelo_core(uuid,boolean)', 'f2b0090f94d79816db15869bfe3ac825'),
+                 ('_imp_recomputar_precos_modelo_core(uuid,boolean)', '3ad768b3b8984263cea16816a9a286a4'),
+                 ('_imp_custo_landed(uuid)', '47744a97ff682fd3d0fc7faa640786e9'),
+                 ('_integracao_campo_travado(uuid,text)', '798bcba30f1f75be96ae55079bc19767')) v(sig, h))
+SELECT '5a preco (resumo)' AS parte, o AS n, contagem, pa, pi, nota FROM (
+  SELECT 0 AS o, 'AUSENTE: a lista do acerto so existe depois da 999760 (as linhas 10-26 ficam em 0; a 1 e as 30-32 valem desde ja)' AS contagem, NULL::bigint AS pa, NULL::bigint AS pi, '' AS nota FROM ex WHERE NOT tem
+UNION ALL
+  SELECT 1, 'funcoes da conta de preco com o MESMO texto da copia local (de 4)', n_igual, NULL::bigint, CASE WHEN n_igual = 4 THEN 'ok' ELSE 'PARE: a conta da parte 5 foi escrita sobre o texto da copia local; releia _pa_/_imp_recomputar_precos_modelo_core, _imp_custo_landed e _integracao_campo_travado em producao e ajuste a conta' END FROM fm
+UNION ALL
+  SELECT 10 AS o, 'linhas ACERTA da lista do acerto' AS contagem, count(*) FILTER (WHERE fam = 'pa' AND (true)) AS pa, count(*) FILTER (WHERE fam = 'pi' AND (true)) AS pi, '' AS nota FROM av
+UNION ALL
+  SELECT 11 AS o, '  ... produto SEM card (modelo_id nulo): o recalculo sai sem mexer em preco, fora da conta' AS contagem, count(*) FILTER (WHERE fam = 'pa' AND (fpid IS NULL)) AS pa, count(*) FILTER (WHERE fam = 'pi' AND (fpid IS NULL)) AS pi, 'sao os produtos com OC e sem card da linha 19 da parte 1' AS nota FROM av
+UNION ALL
+  SELECT 20 AS o, 'preco gravado DIFERENTE do que o recalculo daria (qualquer canal)' AS contagem, count(*) FILTER (WHERE fam = 'pa' AND (dif)) AS pa, count(*) FILTER (WHERE fam = 'pi' AND (dif)) AS pi, 'o acerto roda sem login: nada barra a troca do preco' AS nota FROM av
+UNION ALL
+  SELECT 21 AS o, '  ... so em canal SEM fechamento (o recalculo so acerta um preco defasado)' AS contagem, count(*) FILTER (WHERE fam = 'pa' AND (dif AND NOT dif_fechado)) AS pa, count(*) FILTER (WHERE fam = 'pi' AND (dif AND NOT dif_fechado)) AS pi, '' AS nota FROM av
+UNION ALL
+  SELECT 22 AS o, '  ... em canal COM PRECO FECHADO: o recalculo reescreveria um preco fechado (decisao do dono ANTES do rodar)' AS contagem, count(*) FILTER (WHERE fam = 'pa' AND (dif_fechado)) AS pa, count(*) FILTER (WHERE fam = 'pi' AND (dif_fechado)) AS pi, 'se > 0: o desfazer NAO devolve preco; levar a lista da 5b ao dono' AS nota FROM av
+UNION ALL
+  SELECT 23 AS o, '      varejo (preco_venda) fechado e diferente' AS contagem, count(*) FILTER (WHERE fam = 'pa' AND (toca_varejo AND varejo_fechado)) AS pa, count(*) FILTER (WHERE fam = 'pi' AND (toca_varejo AND varejo_fechado)) AS pi, '' AS nota FROM av
+UNION ALL
+  SELECT 24 AS o, '      atacado fechado e diferente' AS contagem, count(*) FILTER (WHERE fam = 'pa' AND (toca_atac AND atac_fechado)) AS pa, count(*) FILTER (WHERE fam = 'pi' AND (toca_atac AND atac_fechado)) AS pi, '' AS nota FROM av
+UNION ALL
+  SELECT 25 AS o, 'das da linha 20, com fonte = oc (as que passam por _grade_comprado_oc_para_produto, que chama o recalculo quando o produto muda)' AS contagem, count(*) FILTER (WHERE fam = 'pa' AND (dif AND fonte = 'oc')) AS pa, count(*) FILTER (WHERE fam = 'pi' AND (dif AND fonte = 'oc')) AS pi, 'as de fonte = produto (produto para o card) nao chamam o recalculo; entram acima por cautela' AS nota FROM av
+UNION ALL
+  SELECT 26 AS o, '  ... com canal fechado' AS contagem, count(*) FILTER (WHERE fam = 'pa' AND (dif_fechado AND fonte = 'oc')) AS pa, count(*) FILTER (WHERE fam = 'pi' AND (dif_fechado AND fonte = 'oc')) AS pi, '' AS nota FROM av
+UNION ALL
+  SELECT 30 AS o, 'INFORMATIVO: todos os produtos com card cujo preco difere do recalculo (dentro ou fora do acerto)' AS contagem, count(*) FILTER (WHERE fam = 'pa' AND (dif)) AS pa, count(*) FILTER (WHERE fam = 'pi' AND (dif)) AS pi, '' AS nota FROM pf
+UNION ALL
+  SELECT 31 AS o, '  ... com canal fechado' AS contagem, count(*) FILTER (WHERE fam = 'pa' AND (dif_fechado)) AS pa, count(*) FILTER (WHERE fam = 'pi' AND (dif_fechado)) AS pi, '' AS nota FROM pf
+UNION ALL
+  SELECT 32 AS o, '  ... FORA da lista do acerto (o acerto nao mexe)' AS contagem, count(*) FILTER (WHERE fam = 'pa' AND (dif AND NOT EXISTS (SELECT 1 FROM ac a WHERE a.fam = pf.fam AND a.pid = pf.pid))) AS pa, count(*) FILTER (WHERE fam = 'pi' AND (dif AND NOT EXISTS (SELECT 1 FROM ac a WHERE a.fam = pf.fam AND a.pid = pf.pid))) AS pi, '' AS nota FROM pf
+) q ORDER BY o;
+
+WITH ex AS (SELECT to_regprocedure('public._e2_grade_acerto_lista()') IS NOT NULL AS tem),
+x AS (SELECT tem, CASE WHEN tem THEN query_to_xml('SELECT familia, produto_id::text AS pid, loja, ref, nome, fonte FROM public._e2_grade_acerto_lista() WHERE acao = ''acerta''', false, false, '') END AS doc FROM ex),
+ac AS (
+  SELECT t.familia AS fam, t.pid::uuid AS pid, t.loja, t.ref, t.nome, t.fonte
+    FROM x CROSS JOIN LATERAL xmltable('/table/row' PASSING x.doc COLUMNS familia text PATH 'familia', pid text PATH 'pid', loja text PATH 'loja', ref text PATH 'ref', nome text PATH 'nome', fonte text PATH 'fonte') t),
+-- custo de cada produto COM card: a MESMA conta de _pa_recomputar_precos_modelo_core (PA: valor unitario com desconto + insumos do card + mao de obra) e de _imp_recomputar_precos_modelo_core (PI: custo landed + mao de obra)
+pr AS (
+  SELECT 'pa'::text AS fam, p.id AS pid, p.modelo_id, p.markup_atacado, p.markup_varejo, p.preco_atacado_fixo, p.preco_varejo_fixo,
+         coalesce(p.valor_unitario, 0) * (1 - coalesce(p.desconto_pct, 0) / 100.0)
+           + (SELECT coalesce(sum(coalesce(me.custo_previsto, 0)), 0) FROM public.modelo_etiquetas me WHERE me.modelo_id = p.modelo_id)
+           + (SELECT coalesce(sum(s.valor), 0) FROM public.modelo_servico_mo s WHERE s.modelo_id = p.modelo_id) AS custo
+    FROM public.produtos_acabados p WHERE p.modelo_id IS NOT NULL
+  UNION ALL
+  SELECT 'pi'::text, p.id, p.modelo_id, p.markup_atacado, p.markup_varejo, p.preco_atacado_fixo, p.preco_varejo_fixo,
+         public._imp_custo_landed(p.id) + (SELECT coalesce(sum(s.valor), 0) FROM public.modelo_servico_mo s WHERE s.modelo_id = p.modelo_id) AS custo
+    FROM public.produtos_importados p WHERE p.modelo_id IS NOT NULL),
+-- preco esperado por canal (fixo manda; senao custo x markup > 0; senao NULL; varejo congelado pela Integracao fica o atual) contra o gravado em modelos
+pe AS (
+  SELECT r.fam, r.pid, r.modelo_id, m.preco_atacado AS atac_atual, m.preco_venda AS venda_atual,
+         CASE WHEN r.preco_atacado_fixo IS NOT NULL THEN r.preco_atacado_fixo WHEN r.markup_atacado > 0 THEN round(r.custo * r.markup_atacado, 2) END AS atac_esp,
+         CASE WHEN public._integracao_campo_travado(r.modelo_id, 'preco_venda') THEN m.preco_venda
+              WHEN r.preco_varejo_fixo IS NOT NULL THEN r.preco_varejo_fixo WHEN r.markup_varejo > 0 THEN round(r.custo * r.markup_varejo, 2) END AS venda_esp,
+         (m.preco_atacado_fechado_em IS NOT NULL) AS atac_fechado, (m.preco_varejo_fechado_em IS NOT NULL) AS varejo_fechado
+    FROM pr r JOIN public.modelos m ON m.id = r.modelo_id),
+-- "toca" = a mesma comparacao que a guarda de preco fechado faz (atacado em 2 casas; varejo sem arredondar)
+pd AS (
+  SELECT e.*, (round(e.atac_esp, 2) IS DISTINCT FROM round(e.atac_atual, 2)) AS toca_atac, (e.venda_esp IS DISTINCT FROM e.venda_atual) AS toca_varejo FROM pe e),
+pf AS (
+  SELECT d.*, (d.toca_atac OR d.toca_varejo) AS dif, ((d.toca_atac AND d.atac_fechado) OR (d.toca_varejo AND d.varejo_fechado)) AS dif_fechado FROM pd d),
+av AS (
+  SELECT a.fam, a.pid, a.loja, a.ref, a.nome, a.fonte, f.pid AS fpid, f.dif, f.dif_fechado, f.toca_atac, f.toca_varejo, f.atac_fechado, f.varejo_fechado, f.atac_atual, f.atac_esp, f.venda_atual, f.venda_esp
+    FROM ac a LEFT JOIN pf f ON f.fam = a.fam AND f.pid = a.pid)
+SELECT parte, fam, loja, ref, nome, fonte, canal, fechado, atacado_atual, atacado_esperado, varejo_atual, varejo_esperado FROM (
+  (SELECT '5b preco (lista: o que o recalculo mudaria; ate 50, canal fechado primeiro)' AS parte, 1 AS g, (CASE WHEN dif_fechado THEN 0 ELSE 1 END) AS ord_f, fam, loja, ref, nome, fonte,
+          CASE WHEN toca_atac AND toca_varejo THEN 'atacado+varejo' WHEN toca_atac THEN 'atacado' ELSE 'varejo' END AS canal,
+          CASE WHEN dif_fechado THEN 'FECHADO ' || concat_ws('+', CASE WHEN toca_atac AND atac_fechado THEN 'atacado' END, CASE WHEN toca_varejo AND varejo_fechado THEN 'varejo' END) ELSE '' END AS fechado,
+          coalesce(atac_atual::text, '-') AS atacado_atual, coalesce(atac_esp::text, '-') AS atacado_esperado, coalesce(venda_atual::text, '-') AS varejo_atual, coalesce(venda_esp::text, '-') AS varejo_esperado
+     FROM av WHERE dif ORDER BY (CASE WHEN dif_fechado THEN 0 ELSE 1 END), loja, fam, ref LIMIT 50)
+  UNION ALL
+  SELECT '5b preco (lista: o que o recalculo mudaria; ate 50, canal fechado primeiro)', 0, 0, 'AUSENTE: a lista so existe depois da 999760', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL FROM ex WHERE NOT tem
+) z ORDER BY g, ord_f, loja, fam, ref;
