@@ -587,6 +587,7 @@ describe.skipIf(!RODA)("seg S3d — escrita direta em modelos (gatilho de págin
     await withTx(async (c) => {
       await prepara(c);
       const fx = await fixture(c);
+      await comVinculoDireto(c); // Deploy E (b), 999890: caso de GATILHO (porta de pagina da S3d em modelo_id); o caminho direto nao existe mais em producao, so dentro da txn do teste (o pino de privilegio e o do it da linha ~391)
       await jwt(c, U_COMUM);
       for (const [t, id, pag, outra] of [["produtos_acabados", fx.prodPA, PA, PI], ["produtos_importados", fx.prodPI, PI, PA]] as const) {
         const upd = (set: string) => como(c, "authenticated", `update ${t} set ${set} where id = $1`, [id]);
