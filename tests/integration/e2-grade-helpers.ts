@@ -3,6 +3,7 @@
  * Tudo na transacao do teste (`withTx`), SO na copia local, escrevendo direto como o dono dos dados (sem JWT) - o que se testa sao as funcoes internas.
  * As tarefas seguintes da frente acrescentam a sua migration em `E2_ARQ` e reusam o palco.
  */
+import { desfazSegB804SePreciso } from "./seg-b-804-helpers";
 import type { Client } from "pg";
 import { randomUUID } from "node:crypto";
 import { um, TENANT_TESTE } from "./db";
@@ -77,6 +78,7 @@ const E2_SENTINELA: Record<string, string> = { "999720": "public._grade_comprado
  * (o `_down` e o `_down_drop` de cada uma, LIFO) para o ciclo da `id` poder ser provado; no-op sem sucessora no ar.
  */
 export async function desfazSucessorasE2(c: Client, id: string): Promise<void> {
+  await desfazSegB804SePreciso(c); // Deploy E parte (b), 999804: cita funcoes da 999710 (e fica por cima de toda a cadeia): sai ANTES (LIFO). No-op sem ela viva.
   for (const s of E2_CADEIA_DESFAZER[id] ?? []) {
     await desfazSucessorasE2(c, s);
     if (s === "999750") {
@@ -351,6 +353,7 @@ export async function acertoNoAr(c: Client): Promise<boolean> {
 
 /** Desfaz NESTA txn a 999760 (o `_down` apaga as 5 funcoes; a tabela de backup fica, o `_down_drop` e do ciclo). LIFO: a 760 fica por cima da 755 (sai primeiro). No-op sem ela no ar. */
 export async function desfazE2_760SePreciso(c: Client): Promise<void> {
+  await desfazSegB804SePreciso(c); // Deploy E parte (b), 999804: por cima da cadeia da E2, sai ANTES da 999760 (LIFO). No-op sem ela viva.
   if (await acertoNoAr(c)) await aplicaE2(c, "999760", "down");
 }
 
