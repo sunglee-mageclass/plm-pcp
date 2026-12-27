@@ -131,6 +131,7 @@ export function OcImpItem({
         onUsarSugestao: (ordem) => onItemChange((it) => usarSugestaoDaCor(it, ordem, acessorioDe(it))),
         onTotal: (ordem, total) => onItemChange((it) => aplicarTotalDaCor(it, ordem, total, acessorioDe(it))),
         semProporcao: itemSemProporcao(item, acessorioDe(item)),
+        semProduto: !item.produto_importado_id,
       }
     : undefined;
   const ocDifereDoProduto = ocDifereDoProdutoComCustoFechado({ ...item, produtoId: item.produto_importado_id });

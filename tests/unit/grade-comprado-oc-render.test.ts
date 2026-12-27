@@ -210,8 +210,55 @@ describe("E2 — a OC confere a proporção da pedida por cor", () => {
     const avisos = document.querySelectorAll('[data-testid="aviso-sem-proporcao"]');
     expect(avisos).toHaveLength(1);                                     // só o item sem proporção mostra
     expect(avisos[0].textContent).toBe(gc.TEXTO_SEM_PROPORCAO);
+    // O texto está LIGADO ao campo (o `title` de um campo desabilitado nem sempre aparece): `aria-describedby` aponta para o parágrafo visível.
+    const idAviso = totalA.getAttribute("aria-describedby");
+    expect(idAviso).toBeTruthy();
+    expect(document.getElementById(idAviso!)).toBe(avisos[0]);
     const totais = Array.from(document.querySelectorAll<HTMLInputElement>('[data-testid="total-cor-1"]'));
     expect(totais.map((t) => t.disabled)).toEqual([true, true, false, false]); // a grade tem 2 desenhos por item (tabela e celular): o do item A, sem proporção, desabilitado; o do item B, com proporção, editável
+  });
+  // Ruling T12-b: COM produto = `TEXTO_SEM_PROPORCAO` (acima); AVULSO (sem produto) = campo desabilitado com o texto próprio (não há produto onde "definir a proporção");
+  // TRAVADO (lacre / OC recebida) = vale o texto da trava do item, nunca o de proporção. Item avulso COM proporção digitada no próprio item segue com o campo editável.
+  const TEXTO_AVULSO = "Item sem produto: preencha a grade cor a cor.";
+  const avulso = (over: Record<string, unknown> = {}) => ({ produto_acabado_id: null, produto: null, ...over });
+  it("item AVULSO sem proporção: 'Total por cor' desabilitado com 'Item sem produto: preencha a grade cor a cor.' (ligado por aria-describedby), nunca 'Defina a proporção no produto'", async () => {
+    dados.tabelas.ocs_p_acabado = ocBase([itemRow("A", "Vestido Midi", 1, avulso({ grade_proporcao: {} })), itemRow("B", "Blusa Lia", 2)]);
+    await montar();
+    await abrir("Vestido Midi"); await abrir("Blusa Lia");
+    const totalA = document.querySelector<HTMLInputElement>('[data-testid="total-cor-1"]')!;
+    expect(totalA.disabled).toBe(true);
+    const avisos = document.querySelectorAll('[data-testid="aviso-sem-proporcao"]');
+    expect(avisos).toHaveLength(1);
+    expect(avisos[0].textContent).toBe(TEXTO_AVULSO);
+    expect(totalA.getAttribute("title")).toBe(TEXTO_AVULSO);
+    expect(document.getElementById(totalA.getAttribute("aria-describedby")!)).toBe(avisos[0]);
+    expect(texto()).not.toContain(gc.TEXTO_SEM_PROPORCAO);
+    // as células seguem editáveis: preencher a grade cor a cor é o caminho
+    expect(campo("item:A:grade:pedida:1:36|PP")!.disabled).toBe(false);
+  });
+  it("item avulso COM proporção digitada no próprio item: o 'Total por cor' segue editável e sem texto", async () => {
+    dados.tabelas.ocs_p_acabado = ocBase([itemRow("A", "Vestido Midi", 1, avulso()), itemRow("B", "Blusa Lia", 2)]);
+    await montar();
+    await abrir("Vestido Midi");                                         // só o item A aberto (com 2 itens a OC abre fechada)
+    expect(campo("item:A:grade:pedida:1:36|PP")).not.toBeNull();
+    expect(document.querySelector<HTMLInputElement>('[data-testid="total-cor-1"]')!.disabled).toBe(false);
+    expect(document.querySelectorAll('[data-testid="aviso-sem-proporcao"]')).toHaveLength(0);
+  });
+  it("item TRAVADO (OC recebida ou produto lacrado) sem proporção: vale o texto da trava, não o de proporção, e não há 'Total por cor' para digitar", async () => {
+    const lacrado = { ref: "R1", modelo: { fotos_modelo: [], lacrado: true, lacrado_por_nome: "Ana" } };
+    dados.tabelas.ocs_p_acabado = ocBase([
+      itemRow("A", "Vestido Midi", 1, { grade_proporcao: {}, status: "recebido", data_entrega: "2026-10-05", grade_detalhe: grade(5) }),
+      itemRow("B", "Blusa Lia", 2, { grade_proporcao: {}, produto: lacrado }),
+      itemRow("C", "Short Zoe", 3, avulso({ grade_proporcao: {}, status: "recebido", data_entrega: "2026-10-05", grade_detalhe: grade(5) })),
+    ]);
+    await montar();
+    await abrir("Vestido Midi"); await abrir("Blusa Lia"); await abrir("Short Zoe");
+    expect(document.querySelectorAll('[data-testid="total-cor-1"]')).toHaveLength(0);
+    expect(document.querySelectorAll('[data-testid="aviso-sem-proporcao"]')).toHaveLength(0);
+    expect(texto()).not.toContain(gc.TEXTO_SEM_PROPORCAO);
+    expect(texto()).not.toContain(TEXTO_AVULSO);
+    expect(texto()).toContain("Produto recebido");                                  // a trava do item recebido
+    expect(porId("aviso-pedido-lacrado")).not.toBeNull();                           // a trava do lacre
   });
   it("as recusas grade_fora_proporcao e integracao_travado: variantes chegam traduzidas", async () => {
     dados.tabelas.ocs_p_acabado = ocBase(dois());
@@ -283,7 +330,10 @@ describe("E2 — useFechamento e useLacrado: avisos e invalidações do reabrir"
   let mut: Mut | null = null;
   async function montarHook(qual: "fechamento" | "lacrado") {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
-    const Sonda = () => { mut = (qual === "fechamento" ? useFechamento("m1") : useLacrado("m1")) as unknown as Mut; return null; };
+    // Um componente por hook (um ternário com hook dentro viola `react-hooks/rules-of-hooks`).
+    const SondaFechamento = () => { mut = useFechamento("m1") as unknown as Mut; return null; };
+    const SondaLacrado = () => { mut = useLacrado("m1") as unknown as Mut; return null; };
+    const Sonda = qual === "fechamento" ? SondaFechamento : SondaLacrado;
     host = document.createElement("div"); document.body.appendChild(host); root = createRoot(host);
     await act(async () => { root!.render(createElement(QueryClientProvider, { client: qc }, createElement(Sonda))); });
     return qc;
