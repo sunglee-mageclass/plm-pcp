@@ -9,6 +9,10 @@ BEGIN;
 
 -- 1) Backup das linhas que serao removidas (as 2as+ do par, valor 0, sem tentativa, sem bloco).
 CREATE TABLE IF NOT EXISTS public._bkp_msm_dup_20261113 (LIKE public.modelo_servico_mo INCLUDING ALL);
+-- Backup NUNCA fica aberto a outra loja (Deploy E parte (b), 999800): RLS sem policy e sem grant, na mesma transacao, ANTES de gravar linha.
+-- O script roda como dono do banco (a RLS nao vale para ele); o app e qualquer usuario da API nao leem este backup.
+ALTER TABLE public._bkp_msm_dup_20261113 ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public._bkp_msm_dup_20261113 FROM PUBLIC, anon, authenticated;
 
 WITH dup AS (
   SELECT s.id,

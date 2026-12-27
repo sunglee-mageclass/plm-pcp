@@ -1,0 +1,58 @@
+/**
+ * Segurança do Deploy E, parte (b) — ferramentas pequenas e genéricas dos testes de integração `seg-b-*.test.ts`
+ * (as tarefas seguintes acrescentam o resto do palco aqui). SÓ na cópia local: a conexão é a do `withTx` (db.ts),
+ * que roda tudo em BEGIN…ROLLBACK e recusa banco que não seja a cópia (fail-closed, Ruling 58).
+ */
+import type { Client } from "pg";
+import { hasDb, ehBancoLocal } from "./db";
+
+export { withTx, um } from "./db";
+
+/** Gate dos testes seg-b: só com a cópia local liberada. */
+export const RODA_SEGB = hasDb && ehBancoLocal();
+
+/**
+ * Roda `fn` como o papel `authenticated` do PostgREST, com o JWT de `userId` (RLS vale, `auth.uid()` = userId).
+ * Dentro de um SAVEPOINT: se `fn` lançar (ex.: 42501), a txn do teste continua usável e papel e claims voltam ao que eram.
+ * (O `comoUsuario` de db.ts só põe o JWT e segue como `postgres`, onde a RLS não vale; este é o da parte (b): nome do plano, importe só um dos dois sem alias.)
+ */
+export async function comoUsuario<R>(c: Client, userId: string, fn: () => Promise<R>): Promise<R> {
+  const antes = (await c.query("SELECT coalesce(current_setting('request.jwt.claims', true), '') AS v")).rows[0].v as string;
+  await c.query("SAVEPOINT segb_como");
+  try {
+    await c.query("SELECT set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: userId, role: "authenticated" })]);
+    await c.query("SET LOCAL ROLE authenticated");
+    const r = await fn();
+    await c.query("RESET ROLE");
+    await c.query("SELECT set_config('request.jwt.claims', $1, true)", [antes]);
+    await c.query("RELEASE SAVEPOINT segb_como");
+    return r;
+  } catch (e) {
+    await c.query("ROLLBACK TO SAVEPOINT segb_como"); // desfaz papel e claims (SET LOCAL) e limpa a txn abortada
+    await c.query("RELEASE SAVEPOINT segb_como");
+    throw e;
+  }
+}
+
+export type UsuarioComum = { id: string; tenant_id: string; loja: string };
+
+/**
+ * Um usuário COMUM (sem `tenant_admin`/`super_admin` em `user_roles`, que é o que `is_super_admin()`/`is_tenant_admin()` leem)
+ * de cada uma de duas lojas ATIVAS diferentes. Ordem fixa (nome da loja, id do usuário) para o teste ser repetível.
+ * Lança se a cópia não tiver duas lojas com usuário comum (nunca decide "sem usuário" por lista vazia).
+ */
+export async function usuariosComunsDeDuasLojas(c: Client): Promise<[UsuarioComum, UsuarioComum]> {
+  const r = await c.query(
+    `SELECT DISTINCT ON (u.tenant_id) u.id, u.tenant_id, t.nome AS loja
+       FROM public.users u
+       JOIN public.tenants t ON t.id = u.tenant_id AND coalesce(t.ativo, true)
+      WHERE u.role = 'user' AND coalesce(u.ativo, true)
+        AND NOT EXISTS (SELECT 1 FROM public.user_roles ur WHERE ur.user_id = u.id AND ur.role IN ('tenant_admin', 'super_admin'))
+      ORDER BY u.tenant_id, u.id`,
+  );
+  const lojas = [...r.rows].sort((a, b) => String(a.loja).localeCompare(String(b.loja)) || String(a.id).localeCompare(String(b.id)));
+  if (lojas.length < 2) {
+    throw new Error(`seg-b: preciso de usuario comum de 2 lojas ativas diferentes na copia local (achei ${lojas.length})`);
+  }
+  return [lojas[0] as UsuarioComum, lojas[1] as UsuarioComum];
+}

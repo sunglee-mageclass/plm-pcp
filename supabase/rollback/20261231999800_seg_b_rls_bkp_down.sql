@@ -1,0 +1,6 @@
+-- Inverso de supabase/migrations/20261231999800_seg_b_rls_bkp.sql - SO COMENTARIO, de proposito.
+-- A volta NAO reabre tabela de backup: desligar a RLS das `_bkp_*` devolveria o furo (usuario comum de uma loja lendo e apagando backup de outra).
+-- A migration nao criou nada (nenhuma funcao, nenhuma tabela, nenhuma policy): por isso nao ha _down_drop. Ligar RLS sem policy nao perde dado:
+-- o dono do banco e o service_role continuam lendo e gravando as tabelas de backup como antes.
+-- Se um dia for preciso LER um backup pelo app (nao e o caso), crie uma policy propria por loja; nao desligue a RLS.
+-- LIFO: pode ficar para tras de qualquer outro inverso da parte (b) (nao e citada por nenhuma funcao).
