@@ -232,7 +232,15 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
   // Espelho SÍNCRONO de `confirmEnviarOpen`: a pré-checagem do envio (abaixo) termina depois de um `await` e lê aqui se OUTRA janela (a do Salvar) abriu enquanto ela rodava — o estado do React que ela
   // enxerga é o do render do clique.
   const janelaAbertaRef = useRef(false);
-  const setConfirmEnviarOpen = (aberta: boolean) => { janelaAbertaRef.current = aberta; setConfirmEnviarOpenState(aberta); };
+  // Número da janela: sobe a cada ABRIR e a cada FECHAR. Uma confirmação que espera (a releitura do card do Salvar) guarda o número do clique e só segue se ele não mudou: fechar e abrir OUTRA janela
+  // (outro botão) não herda o clique da anterior. `donoDasTravasRef` = o número da janela de quem tomou por último a trava do clique duplo (`enviandoRef`): quem desistiu só a solta se ainda é dele.
+  const confirmacaoSeqRef = useRef(0);
+  const donoDasTravasRef = useRef(-1);
+  const setConfirmEnviarOpen = (aberta: boolean) => {
+    if (aberta !== janelaAbertaRef.current) confirmacaoSeqRef.current += 1;
+    janelaAbertaRef.current = aberta;
+    setConfirmEnviarOpenState(aberta);
+  };
   // Campos obrigatórios (Deploy E, Task 9, item D): `useObrigConfig` diz se a loja exige algo no envio; `avisoEnvioPcp` é o aviso junto do botão (a prévia ou a recusa do banco), sem janela e sem toast.
   const obrig = useObrigConfig(tenantId);
   const [avisoEnvioPcp, setAvisoEnvioPcp] = useState<{ modo: "enviar" | "reenviar"; chaves: string[] } | null>(null);
@@ -1425,7 +1433,8 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
     setConfirmEnviarOpen(true);
   };
   const handleEnviar = () => {
-    if (checandoEnvioRef.current || envioNoArRef.current) return; // (a) uma pré-checagem no ar, ou um envio já confirmado: o clique de agora não faz nada (o botão também fica desabilitado, mas só no render seguinte)
+    // (a) uma pré-checagem no ar, um envio já confirmado ou um Salvar no ar (confirmado e ainda esperando, ou gravando): o clique de agora não faz nada (o botão também fica desabilitado, mas só no render seguinte)
+    if (checandoEnvioRef.current || envioNoArRef.current || salvandoRef.current) return;
     enviandoRef.current = false; // (b) nova confirmação: libera a trava da anterior. SÓ aqui, antes de qualquer `await` (depois da leitura o `enviandoRef` pode já ser de outro envio)
     setAvisoEnvioPcp(null);
     // Caminho rápido SÍNCRONO: sem a regra na loja (config não pronta, com erro, "Exigir também ao enviar" desligado, nenhum campo/coluna), nenhuma leitura e nenhuma espera.
@@ -1898,6 +1907,8 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
                       if (enviandoRef.current || salvandoRef.current) return; // 2º clique da MESMA confirmação (a janela ainda está fechando) ou outro Salvar em curso: um Salvar só
                       enviandoRef.current = true;
                       salvandoRef.current = true;
+                      const minhaConfirmacao = confirmacaoSeqRef.current;
+                      donoDasTravasRef.current = minhaConfirmacao;
                       if (!explosaoGradeDifere) {
                         setConfirmEnviarOpen(false);
                         salvarMut.mutate(true);
@@ -1909,10 +1920,12 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
                       const mostrada = chaveDaGrade(gradeCard!.card);
                       void (async () => {
                         const r = await relerGradeCard();
-                        // Uma confirmação só: nesta espera a janela segue aberta, e Cancelar (ou Esc) é "não confirmei". Fechada, nada é mandado e as travas do clique duplo se soltam (o Salvar fica livre).
-                        if (!janelaAbertaRef.current || !vivoRef.current) {
-                          enviandoRef.current = false;
+                        // Uma confirmação só: nesta espera a janela segue aberta, e Cancelar (ou Esc) é "não confirmei". Não basta "tem janela aberta": ela pode ser OUTRA (Cancelar, depois Reenviar para PCP),
+                        // que não foi confirmada para este Salvar. O número da janela mudou (fechou ou abriu) = nada é mandado. `salvandoRef` só este Salvar a segurava (o `handleSalvar` e o `handleEnviar`
+                        // saem cedo com ela ligada); `enviandoRef` só se ainda é desta confirmação (um envio mais novo não é solto).
+                        if (confirmacaoSeqRef.current !== minhaConfirmacao || !vivoRef.current) {
                           salvandoRef.current = false;
+                          if (donoDasTravasRef.current === minhaConfirmacao) enviandoRef.current = false;
                           return;
                         }
                         // Leitura que falhou NÃO é "a grade mudou": o texto diz que não conferiu (nada foi mandado; a janela segue aberta para tentar de novo).
@@ -2030,6 +2043,7 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
                 onClick={() => {
                   if (enviandoRef.current) return; // 2º clique da MESMA confirmação (a janela ainda está na tela fechando): um envio só
                   enviandoRef.current = true;
+                  donoDasTravasRef.current = confirmacaoSeqRef.current;
                   envioNoArRef.current = true; // solta no `onSettled` do envio
                   setConfirmEnviarOpen(false);
                   enviarCorte.mutate();

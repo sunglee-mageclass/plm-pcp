@@ -188,14 +188,20 @@ describe("Manual × baixa ao salvar a Explosão: Salvar depois de enviado", () =
     expect(botao).toMatch(/if \(!explosaoGradeDifere\) \{\s*setConfirmEnviarOpen\(false\);\s*salvarMut\.mutate\(true\);\s*return;\s*\}/);
     // ramo 2 (grade diferente): depois da releitura, janela fechada (Cancelar/Esc) = nada é mandado; card que mudou ou leitura que falhou = nada é mandado; só então confirma
     const iRele = botao.indexOf("await relerGradeCard()");
-    const iFechada = botao.indexOf("!janelaAbertaRef.current");
+    const iFechada = botao.indexOf("confirmacaoSeqRef.current !== minhaConfirmacao");
     const iMudou = botao.indexOf("chaveDaGrade(r.data!.card) !== mostrada");
     const iUltima = botao.lastIndexOf("salvarMut.mutate(true)");
     expect(iRele).toBeGreaterThan(-1);
     expect(iFechada).toBeGreaterThan(iRele);
     expect(iMudou).toBeGreaterThan(iFechada);
     expect(iUltima).toBeGreaterThan(iMudou);
-    expect(botao.slice(iFechada, iMudou)).toMatch(/enviandoRef\.current = false;\s*salvandoRef\.current = false;\s*return;/); // sem isso o Salvar ficaria travado
+    // o número da janela do clique é guardado ANTES da espera, e a guarda sai sem mandar quando ele mudou (fechou OU abriu outra janela); solta o Salvar (senão ficaria travado) e só solta o envio se ainda é desta confirmação
+    expect(botao.indexOf("const minhaConfirmacao = confirmacaoSeqRef.current;")).toBeGreaterThan(-1);
+    expect(botao.indexOf("const minhaConfirmacao = confirmacaoSeqRef.current;")).toBeLessThan(iRele);
+    expect(botao.slice(iFechada, iMudou)).toMatch(/salvandoRef\.current = false;\s*if \(donoDasTravasRef\.current === minhaConfirmacao\) enviandoRef\.current = false;\s*return;/);
+    expect(DETAIL).toMatch(/if \(aberta !== janelaAbertaRef\.current\) confirmacaoSeqRef\.current \+= 1;/); // o número sobe a cada abrir e a cada fechar
+    // o Reenviar não abre outra janela com um Salvar no ar (esperando a releitura ou gravando)
+    expect(DETAIL).toMatch(/const handleEnviar = \(\) => \{\s*(?:\/\/[^\n]*\n\s*)*if \(checandoEnvioRef\.current \|\| envioNoArRef\.current \|\| salvandoRef\.current\) return;/);
     expect(botao.slice(iMudou, iUltima)).toMatch(/return;/);
     expect(DETAIL).toMatch(FORMULA_SALVAR_PODE_CONFIRMAR);
     // a grade diferente só abre o botão com a situação lida (ela entra na fórmula pelo `||`, DENTRO dos parênteses: as 3 conferências continuam valendo)

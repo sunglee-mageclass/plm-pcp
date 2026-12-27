@@ -314,6 +314,36 @@ describe("Explosão: card comprado enviado, não recebido, planejada ≠ grade d
     expect(rpcs("salvar_explosao")[0].payload).toMatchObject({ _enviar: true, _cad_id: "c1" });
   });
 
+  // Corrida da revisão de segurança: Confirmar o Salvar, Cancelar e abrir OUTRA janela (Reenviar para PCP) com a releitura ainda no ar. Quando ela volta, "tem janela aberta" é verdade, mas a janela é
+  // a NOVA, que não foi confirmada para o Salvar: nada pode ser mandado (nem `salvar_explosao`, nem `enviar_explosao_pcp`). Quando a releitura acaba, o Reenviar abre de novo normalmente.
+  it("Confirmar o Salvar, Cancelar, abrir o Reenviar com a releitura no ar: a releitura antiga volta e NÃO manda nada pela janela nova; depois o Reenviar abre", async () => {
+    comprado("revenda", 80);
+    await montarDetalhe();
+    await aguardar(() => !!aviso(), "aviso da grade diferente", 5000);
+    await aguardar(() => salvarBtn().some((b) => !b.disabled), "Salvar habilitado", 5000);
+    await clicar(salvarBtn().find((b) => !b.disabled)!);
+    await aguardar(() => !!dialogo(), "janela Isto muda a baixa de estoque", 3000);
+    const soltar = FAKE.segurar("modelo_grades");              // a releitura do card fica no meio do caminho
+    await clicar(confirmarSalvar()!);
+    await esperar(50);
+    await clicar(cancelar()!);
+    await aguardar(() => !dialogo(), "janela fechada pelo Cancelar", 3000);
+    const reenviar = reenviarBtn().find((b) => !b.disabled);
+    expect(reenviar, "o Reenviar para PCP está ao alcance").toBeTruthy();
+    await clicar(reenviar!);                                   // outra janela, com a releitura antiga ainda no ar
+    await esperar(50);
+    expect(dialogo(), "um Salvar no ar não deixa abrir a janela do Reenviar").toBeNull();
+    soltar();
+    await esperar(300);
+    expect(gravacoes()).toHaveLength(0);                       // nada foi mandado, por nenhuma das janelas
+    // a releitura acabou: as travas se soltaram e o Reenviar abre
+    await aguardar(() => reenviarBtn().some((b) => !b.disabled), "Reenviar de novo habilitado", 3000);
+    await clicar(reenviarBtn().find((b) => !b.disabled)!);
+    await aguardar(() => !!dialogo(), "janela do Reenviar", 3000);
+    expect(textoDialogo()).toContain("para PCP");
+    expect(gravacoes()).toHaveLength(0);                       // só abriu: ninguém confirmou
+  });
+
   // E2 (Task 12, rodada 2 · T12-c): a cor SEM nome é "Cor <posição da cor na lista do produto, de 1 em diante>" (a regra do Exportar), nunca a `ordem` crua nem `ordem + 1`.
   // A diferença só cai numa cor por teste, para a janela provar o número de cada uma.
   const abrirJanelaComCores = async (cores: Array<{ ordem: number; plan: number; card: number }>) => {
