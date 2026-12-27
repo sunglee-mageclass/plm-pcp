@@ -23,6 +23,7 @@ import { RespostaAuditoriaInvalida } from "@/lib/auditoria/leitor";
 import { AVISO_PEGA } from "@/lib/mural/troca";
 import { faltasDaMensagem, faltasDoErro, rotulosDasFaltas } from "@/lib/obrigatorios/erro";
 import { MOTIVO_LACRADO_SEM_PERMISSAO, textoCardLacradoNaoExclui, textoGradeLacrada, textoLacradoNaoExcluiOc, textoLacradoNaoSaiDaOc, textoPedidoDifere, textoPedidoLacrado } from "@/lib/lacrado";
+import { TEXTO_GRADE_REAL_EXISTE, TEXTO_SEM_PROPORCAO, TEXTO_VERIFIQUE_PROPORCAO, textoAvisoGradePelaOc } from "@/lib/grade-comprado";
 
 /** Texto ÚNICO de sessão expirada no app (JWT expirado do PostgREST, padrão "jwt" em inglês e a sessão ausente
  *  de `confirmarLojaAtiva` da Integração) — uma redação só para a mesma situação. */
@@ -980,6 +981,104 @@ export function mensagemR13(code: string, msg: string): string | null {
   return null;
 }
 
+// E2 — grade do Produto Acabado/Importado <-> card em mão dupla (migrations 20261231999710..999755): recusas ASCII → texto PT.
+// Os formatos são os EXATOS dos RAISE (conferidos nas migrations; o teste tests/unit/grade-comprado.test.ts lê as migrations e falha se aparecer código novo sem texto):
+//   - P0001 SEM dois-pontos: `grade_real_existe`, `grade_sem_proporcao`, `aplicar_ao_modelo_aposentado`, `sim_so_card_interno`, `origem_com_oc`, `origem_e_grade_juntas`,
+//     `vinculo_com_oc`, `card_ja_tem_produto` (por isso o ramo próprio abaixo: `mensagemR13` só lê `codigo: detalhe`);
+//   - P0001 `grade_pela_oc: <nº da OC>` (o nº vem com '?' no lugar de acento; vazio = OC sem número), `grade_fora_proporcao: v<n> esperado <json>` (`v<n>` = `ordem` da cor,
+//     que começa em 0; o json é o jsonb em texto, ex.: {"G": 1, "M": 2}), `grade_cor_sem_variante: v<n>`, `grade_total_invalido: v<n>` (soma da cor acima do limite) OU
+//     `grade_total_invalido: <frase>` (a soma não bate), `grade_linhas_invalidas: <frase>`, `grade_grupo_diferente: <frase>`, `grade_comprado_familia: use pa ou pi`;
+//   - 42501 `grade_comprado_sem_posse: <frase>` (card, produto ou item de outra loja).
+// `loja_diferente:` (cor de outra loja no pedido) já tem texto no `mensagemSegS3` — NÃO é repetido aqui.
+// Fora de propósito: `vinculo_familia`, `card_um_produto_familia` (só o próprio banco chama) e `acerto_*` (script da ida, não é tela).
+export const TEXTO_GRADE_OUTRA_LOJA = "Este item é de outra loja e não pode ser usado aqui.";
+export const TEXTO_GRADE_OUTRA_FAMILIA = "O item da OC é de outra família de tamanhos que o produto. Ajuste a família antes de salvar.";
+export const TEXTO_GRADE_LINHA_SEM_COR = "A grade tem uma linha sem cor válida. Confira as cores da grade e salve de novo.";
+export const TEXTO_GRADE_COR_OU_LIMITE = "A grade tem uma cor inválida ou uma quantidade acima do limite. Confira as cores e os números e salve de novo.";
+export const TEXTO_GRADE_SOMA_NAO_BATE = "A soma das cores não bate com a quantidade total. Confira os números e salve de novo.";
+export const TEXTO_GRADE_ORIGEM_COM_OC = "Este card já tem OC ou grade recebida: a origem não pode mais ser trocada.";
+export const TEXTO_GRADE_ORIGEM_E_GRADE = "Troque a origem e a grade em dois passos: primeiro salve a origem, depois a grade.";
+export const TEXTO_GRADE_VINCULO_COM_OC = "Este produto já tem OC ou grade recebida: ele não pode ser desligado nem trocado de card.";
+export const TEXTO_GRADE_CARD_JA_TEM_PRODUTO = "Este card já tem um produto ligado (Acabado ou Importado). Um card só pode ter um produto.";
+export const TEXTO_GRADE_APLICAR_APOSENTADO =
+  "O \"Aplicar ao modelo\" não existe mais: a grade do produto e a do card agora acompanham uma à outra a cada Salvar.";
+export const TEXTO_GRADE_SIM_SO_INTERNO =
+  "A simulação de tecido só vale para card interno. Card de produto comprado (Acabado ou Importado) não recebe a simulação.";
+export const TEXTO_GRADE_FORA_PROPORCAO_GENERICO = `Uma cor da grade não segue a proporção do produto. ${TEXTO_VERIFIQUE_PROPORCAO}`;
+
+/** O detalhe de `grade_fora_proporcao: v<n> esperado <json>` em dados: a cor (`v<n>` = `ordem`, começa em 0) e a linha esperada para o total dela. Ilegível → null. */
+export function lerGradeForaProporcao(msg: string): { varianteNumero: number; esperado: Record<string, number> } | null {
+  const m = /^grade_fora_proporcao:\s*v(\d+)\s+esperado\s+(\{[\s\S]*\})\s*$/.exec((msg ?? "").trim());
+  if (!m) return null;
+  let json: unknown;
+  try {
+    json = JSON.parse(m[2]);
+  } catch {
+    return null;
+  }
+  if (!json || typeof json !== "object" || Array.isArray(json)) return null;
+  const esperado: Record<string, number> = {};
+  for (const [k, v] of Object.entries(json as Record<string, unknown>)) {
+    if (typeof v !== "number" || !Number.isFinite(v)) return null;
+    esperado[k] = v;
+  }
+  return { varianteNumero: Number(m[1]), esperado };
+}
+
+export function mensagemGradeComprado(code: string, msg: string): string | null {
+  if (code !== "P0001" && code !== "42501") return null;
+  const m = /^([a-z_]+)(?::\s*([\s\S]*))?$/.exec((msg ?? "").trim());
+  if (!m) return null;
+  const cod = m[1];
+  const resto = (m[2] ?? "").trim();
+  if (code === "42501") return cod === "grade_comprado_sem_posse" ? TEXTO_GRADE_OUTRA_LOJA : null;
+  switch (cod) {
+    case "grade_pela_oc":
+      return `Este produto está numa OC encomendada e é a OC que manda na grade. ${textoAvisoGradePelaOc(resto)}`;
+    case "grade_real_existe":
+      return TEXTO_GRADE_REAL_EXISTE;
+    case "grade_fora_proporcao": {
+      const f = lerGradeForaProporcao(msg);
+      if (!f) return TEXTO_GRADE_FORA_PROPORCAO_GENERICO;
+      const linha = Object.entries(f.esperado).map(([k, v]) => `${k} ${v}`).join(" · ");
+      // esperado {}: o produto não tem proporção (o banco só devolve {} aqui nesse caso) — o conserto é definir a proporção, não mexer na cor.
+      if (!linha) return TEXTO_SEM_PROPORCAO;
+      return `A grade da Cor ${f.varianteNumero} não segue a proporção do produto. Para o total dela, a linha certa é: ${linha}. ${TEXTO_VERIFIQUE_PROPORCAO}`;
+    }
+    case "grade_cor_sem_variante": {
+      const n = /^v(\d+)$/.exec(resto)?.[1];
+      return n === undefined
+        ? "A grade tem uma cor que não existe nas cores do produto. Confira as cores e salve de novo."
+        : `A grade tem a Cor ${n}, que não existe nas cores do produto. Confira as cores e salve de novo.`;
+    }
+    case "grade_sem_proporcao":
+      return TEXTO_SEM_PROPORCAO;
+    case "aplicar_ao_modelo_aposentado":
+      return TEXTO_GRADE_APLICAR_APOSENTADO;
+    case "sim_so_card_interno":
+      return TEXTO_GRADE_SIM_SO_INTERNO;
+    case "grade_comprado_familia":
+    case "grade_grupo_diferente":
+      return TEXTO_GRADE_OUTRA_FAMILIA;
+    case "grade_linhas_invalidas":
+      return /limite/.test(resto) ? TEXTO_GRADE_COR_OU_LIMITE : TEXTO_GRADE_LINHA_SEM_COR;
+    case "grade_total_invalido": {
+      const n = /^v(\d+)$/.exec(resto)?.[1];
+      return n === undefined ? TEXTO_GRADE_SOMA_NAO_BATE : `A quantidade da Cor ${n} é grande demais. Confira os números e salve de novo.`;
+    }
+    case "origem_com_oc":
+      return TEXTO_GRADE_ORIGEM_COM_OC;
+    case "origem_e_grade_juntas":
+      return TEXTO_GRADE_ORIGEM_E_GRADE;
+    case "vinculo_com_oc":
+      return TEXTO_GRADE_VINCULO_COM_OC;
+    case "card_ja_tem_produto":
+      return TEXTO_GRADE_CARD_JA_TEM_PRODUTO;
+    default:
+      return null;
+  }
+}
+
 // Camada intermediária C1 (20261103160000 / 161000): recusas P0001 com prefixo ASCII → texto PT.
 // - `estado_vazio_recusado: <servicos|itens_oc|direcionamento> <n>`: o Salvar de ESTADO COMPLETO chegou com a lista VAZIA e o
 //   servidor tem n linhas — nada foi apagado (P-77 A). A tela pergunta "Apagar todos os N…?" antes e manda a marca; este texto só
@@ -1613,6 +1712,9 @@ export function mensagemErro(e: unknown, fallback?: string): string {
   // (que daria o texto genérico para a entidade `item`).
   const r13 = mensagemR13(code, msg);
   if (r13) return r13;
+  // E2 (grade comprado × card): recusas ASCII da grade, da origem e do vínculo com OC (P0001 sem dois-pontos e 42501) → texto PT.
+  const gradeComprado = mensagemGradeComprado(code, msg);
+  if (gradeComprado) return gradeComprado;
   const salvarCard = mensagemSalvarCard(code, msg);
   if (salvarCard) return salvarCard;
   const backend = mensagemBackend(code, msg);
