@@ -3,7 +3,8 @@
 // (`item_recebido_nao_sai:`, `oc_sem_produtos:`, `excluir_oc_*`); aqui só se evita oferecer o que ele recusaria.
 
 import { MOTIVO_LACRADO_NAO_EXCLUI_OC, MOTIVO_LACRADO_NAO_SAI_DA_OC, type Lacre } from "@/lib/lacrado";
-import { itemTemPecaPedida, type GradeOc } from "@/lib/lacrado-oc";
+import { itemTemPecaPedida, pedidaDaVariante, type GradeOc } from "@/lib/lacrado-oc";
+import { TEXTO_OC_DIFERE_CUSTO_FECHADO, linhaNaProporcao, refazerLinhaPeloTotal } from "@/lib/grade-comprado";
 
 export type StatusItemOc = "encomendado" | "recebido";
 
@@ -83,4 +84,151 @@ export function achatarGradeItensOc(
       })),
     ),
   );
+}
+
+// ── E2 (grade do Produto Acabado/Importado ↔ card em mão dupla, Deploy E parte d): a OC confere a proporção ──────────────────────────────────────────────────
+// O servidor (`_grade_comprado_oc_para_produto`, migration 20261231999740) recusa o Salvar do item TOCADO, com produto e ainda não recebido, cuja pedida de uma cor
+// não segue a proporção do item (`grade_fora_proporcao: v<n> esperado <json>`; nada grava). A tela confere ANTES com a MESMA regra (`linhaNaProporcao`, paridade
+// testada contra o banco), marca a cor, sugere a linha certa e trava o Salvar. Funções puras e comuns às duas famílias: o chamador entrega o item como `ItemParaConferir`.
+
+/** O texto da cor sem peso próprio do produto: o peso de uma cor que o produto já tem NUNCA muda pela OC (T4-c4b). */
+export const TEXTO_PESO_NAO_MUDA_PELA_OC = "O peso desta cor no produto não muda pela OC.";
+export { TEXTO_OC_DIFERE_CUSTO_FECHADO };
+
+type CelulaNum = { pedida: number; recebida: number; defeito: number };
+type VarianteConf = { ordem: number; cor_id?: string | null; cor_apelido_id?: string | null; peso?: number | string | null; qtd?: number | string | null };
+const num = (v: unknown): number => Number(v) || 0;
+
+/** O que a conferência lê do item (o PA e o PI entregam o mesmo formato; `produtoId` = `produto_acabado_id` ou `produto_importado_id`). */
+export type ItemParaConferir = {
+  id: string | null;
+  status: StatusItemOc;
+  doProduto?: boolean;
+  produtoId: string | null;
+  grade_proporcao: Record<string, number | string | null>;
+  variantes: ReadonlyArray<VarianteConf>;
+  qtd_total: number;
+  grade: GradeOc;
+};
+
+/** O produto como a tela o lê (para avisar "a OC difere do produto" e "o peso não muda pela OC"). `null` = não veio (nunca vira "igual"). */
+export type ProdutoDaOc = { qtd_total: number; grade_proporcao: Record<string, number>; variantes: ReadonlyArray<Required<Pick<VarianteConf, "ordem" | "peso" | "qtd">> & { cor_id: string | null; cor_apelido_id: string | null }> };
+
+const propCanon = (p: Record<string, number | string | null> | null | undefined): string =>
+  JSON.stringify(Object.entries(p ?? {}).map(([t, v]) => [t, num(v)] as const).filter(([, v]) => v > 0).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+
+/** Pedida por tamanho de UMA cor (`grade[ordem]`), só as células > 0, no formato que `linhaNaProporcao` lê. */
+function linhaPedida(grade: GradeOc | null | undefined, ordem: number): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const [tam, c] of Object.entries(grade?.[String(ordem)] ?? {})) {
+    const p = num(c?.pedida);
+    if (p > 0) out[tam] = p;
+  }
+  return out;
+}
+
+/** O retrato do que o servidor compara para saber se o item foi tocado (`_grade_comprado_item_foto`): proporção, total, pedida (célula zerada não conta) e cores (ordem, cor, apelido, peso). */
+function retratoDaGrade(i: Pick<ItemParaConferir, "grade_proporcao" | "qtd_total" | "grade" | "variantes">): string {
+  const pedida = Object.keys(i.grade ?? {}).sort().map((o) => [o, Object.entries(linhaPedida(i.grade, Number(o))).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))] as const).filter(([, l]) => l.length > 0);
+  const cores = [...(i.variantes ?? [])].map((v) => [String(v.ordem), v.cor_id ?? null, v.cor_apelido_id ?? null, num(v.peso)]).sort((a, b) => (String(a) < String(b) ? -1 : 1));
+  return JSON.stringify([propCanon(i.grade_proporcao), num(i.qtd_total), pedida, cores]);
+}
+
+/**
+ * O servidor processa o item (e só então confere a proporção)? Item com produto cuja proporção, total, pedida, cores ou produto mudaram em relação ao gravado (`base` = o item como
+ * o servidor o tem); item NOVO digitado com produto conta como tocado; item sem base conhecida também (falha para o lado de conferir). Formato e célula zerada não contam.
+ */
+export function itemFoiTocado(item: ItemParaConferir, base: ItemParaConferir | null | undefined): boolean {
+  if (!item.produtoId) return false;
+  if (!item.id || !base || base.id !== item.id) return true;
+  if (item.produtoId !== base.produtoId) return true;
+  return retratoDaGrade(item) !== retratoDaGrade(base);
+}
+
+export type ConferenciaCor = { ordem: number; ok: boolean; esperado: Record<string, number> };
+export type ConferenciaItem = { aplica: boolean; cores: ConferenciaCor[]; foraDaProporcao: ConferenciaCor[] };
+const SEM_CONFERENCIA: ConferenciaItem = { aplica: false, cores: [], foraDaProporcao: [] };
+
+/**
+ * A pedida de cada cor segue a proporção do item? Só vale para item com produto, ainda não recebido (recebido e o item "pendente" do picker não conferem: o servidor não os processa),
+ * e tocado (`itemFoiTocado`; divergência antiga de item que ninguém mexeu não trava). `acessorio` = o grupo do item é Acessórios (a linha é só {UN: total}).
+ */
+export function conferirProporcaoDoItem(item: ItemParaConferir, base: ItemParaConferir | null | undefined, acessorio: boolean): ConferenciaItem {
+  if (item.status === "recebido" || (item.doProduto && !item.id) || !item.produtoId) return SEM_CONFERENCIA;
+  if (!itemFoiTocado(item, base)) return SEM_CONFERENCIA;
+  const prop: Record<string, number> = {};
+  for (const [t, v] of Object.entries(item.grade_proporcao ?? {})) prop[t] = num(v);
+  const cores = [...(item.variantes ?? [])].sort((a, b) => a.ordem - b.ordem).map((v): ConferenciaCor => {
+    const r = linhaNaProporcao(acessorio, prop, linhaPedida(item.grade, v.ordem));
+    return { ordem: v.ordem, ok: r.ok, esperado: r.esperado };
+  });
+  return { aplica: true, cores, foraDaProporcao: cores.filter((c) => !c.ok) };
+}
+
+type ItemEditavel = { grade: Record<string, Record<string, CelulaNum>>; variantes: VarianteConf[]; grade_proporcao: Record<string, number>; qtd_total: number };
+
+/**
+ * "Total por cor": a pessoa digitou o total de UMA cor e a pedida dela é REFEITA pela proporção do item (a mesma conta do banco). Só a `pedida` muda (recebida e defeito ficam);
+ * a quantidade da cor acompanha o total e a quantidade total do item vira a soma das cores (o servidor exige: `grade_total_invalido`). Sem proporção definida e total > 0 não há como
+ * repartir: o item volta igual (a tela avisa para definir a proporção).
+ */
+export function aplicarTotalDaCor<T extends ItemEditavel>(item: T, ordem: number, total: number, acessorio: boolean): T {
+  const t = Math.max(0, Math.round(Number(total) || 0));
+  const linha = refazerLinhaPeloTotal(acessorio, item.grade_proporcao, t);
+  if (t > 0 && Object.keys(linha).length === 0) return item;
+  const chave = String(ordem);
+  const antes = item.grade[chave] ?? {};
+  const nova: Record<string, CelulaNum> = {};
+  for (const [tam, c] of Object.entries(antes)) nova[tam] = { ...c, pedida: linha[tam] ?? 0 };
+  for (const [tam, q] of Object.entries(linha)) if (!nova[tam]) nova[tam] = { pedida: q, recebida: 0, defeito: 0 };
+  const grade = { ...item.grade, [chave]: nova };
+  const variantes = item.variantes.map((v) => (v.ordem === ordem ? { ...v, qtd: t } : v));
+  const qtd_total = variantes.reduce((s, v) => s + pedidaDaVariante(grade, v.ordem), 0);
+  return { ...item, grade, variantes, qtd_total };
+}
+
+/** "Usar sugestão": a cor passa a ter a linha da proporção para o MESMO total que já tem. */
+export const usarSugestaoDaCor = <T extends ItemEditavel>(item: T, ordem: number, acessorio: boolean): T =>
+  aplicarTotalDaCor(item, ordem, pedidaDaVariante(item.grade, ordem), acessorio);
+
+/**
+ * O custo do card está fechado e a pedida da OC difere do produto? Então a mudança NÃO chegou ao produto nem ao card (o servidor a deixa para quando o custo for reaberto) e a tela avisa
+ * (`TEXTO_OC_DIFERE_CUSTO_FECHADO`; o Salvar da OC não devolve isso, a tela deduz pelo estado que já tem — M-5). Sem o produto lido (`null`) ou item recebido/pendente: não avisa.
+ */
+export function ocDifereDoProdutoComCustoFechado(
+  item: ItemParaConferir & { custoFechado?: boolean; produtoGrade?: ProdutoDaOc | null },
+): boolean {
+  const p = item.produtoGrade;
+  if (item.custoFechado !== true || !p || !item.id || !item.produtoId || item.status === "recebido" || item.doProduto) return false;
+  if (num(item.qtd_total) !== num(p.qtd_total) || propCanon(item.grade_proporcao) !== propCanon(p.grade_proporcao)) return true;
+  const ordens = new Set([...item.variantes.map((v) => v.ordem), ...p.variantes.map((v) => v.ordem)]);
+  for (const o of ordens) {
+    const v = item.variantes.find((x) => x.ordem === o);
+    const pv = p.variantes.find((x) => x.ordem === o);
+    const nossa = v ? pedidaDaVariante(item.grade, o) : 0;
+    if (nossa !== (pv ? num(pv.qtd) : 0)) return true;
+    if (v && pv && ((v.cor_id ?? null) !== pv.cor_id || (v.cor_apelido_id ?? null) !== pv.cor_apelido_id)) return true;
+  }
+  return false;
+}
+
+/** O peso desta cor da OC difere do que o produto já tem (a OC não o muda)? Cor nova no produto nasce com o peso digitado: não avisa. */
+export function pesoNaoMudaPelaOc(item: { id: string | null; produtoGrade?: ProdutoDaOc | null }, v: VarianteConf): boolean {
+  const pv = item.produtoGrade?.variantes.find((x) => x.ordem === v.ordem);
+  return !!item.id && !!pv && num(v.peso) !== num(pv.peso);
+}
+
+/**
+ * O produto do embed `produto:produto_*_id(qtd_total, grade_proporcao, variantes:produto_*_variantes(ordem, cor_id, cor_apelido_id, peso, qtd))` → `ProdutoDaOc`.
+ * Embed que não veio (item avulso, leitura sem as colunas, formato estranho) = `null`: a tela NUNCA trata "não li" como "igual".
+ */
+export function produtoDaOcDeRow(produto: any): ProdutoDaOc | null {
+  if (!produto || typeof produto !== "object" || !Array.isArray(produto.variantes)) return null;
+  const prop: Record<string, number> = {};
+  if (produto.grade_proporcao && typeof produto.grade_proporcao === "object") for (const [k, v] of Object.entries(produto.grade_proporcao)) prop[k] = num(v);
+  return {
+    qtd_total: num(produto.qtd_total),
+    grade_proporcao: prop,
+    variantes: produto.variantes.map((v: any) => ({ ordem: num(v?.ordem), peso: num(v?.peso), qtd: num(v?.qtd), cor_id: v?.cor_id ?? null, cor_apelido_id: v?.cor_apelido_id ?? null })),
+  };
 }

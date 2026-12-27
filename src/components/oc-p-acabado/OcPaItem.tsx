@@ -10,7 +10,8 @@ import { ehGrupoAcessorio } from "@/lib/produto-acabado";
 import { varianteLabel } from "@/lib/variante";
 import { MOTIVO_LACRADO_VARIANTE_NAO_SAI, textoPedidoLacrado } from "@/lib/lacrado";
 import { pedidaDaVariante } from "@/lib/lacrado-oc";
-import { GradeDestrinchada } from "./GradeDestrinchada";
+import { TEXTO_OC_DIFERE_CUSTO_FECHADO, TEXTO_PESO_NAO_MUDA_PELA_OC, aplicarTotalDaCor, ocDifereDoProdutoComCustoFechado, pesoNaoMudaPelaOc, usarSugestaoDaCor, type ConferenciaItem } from "@/lib/oc-multi-itens";
+import { GradeDestrinchada, type ConferenciaGrade } from "./GradeDestrinchada";
 import { OcPaRecebimento, type ColaboradorOpt } from "./OcPaRecebimento";
 import { totaisDoItem, type ItemOcPa } from "./itens";
 import {
@@ -50,7 +51,7 @@ export function CatSelect({
 export function OcPaItem({
   item, onItemChange,
   grupos, categorias, subcats1, subcats2, cores, coresApelido, tamanhos, colaboradores,
-  isEdit, motivoNaoTira, onTirar, motivoNaoRecebe, onReceber, recebendo = false, somenteLeitura = false,
+  isEdit, motivoNaoTira, onTirar, motivoNaoRecebe, onReceber, recebendo = false, somenteLeitura = false, conferencia,
 }: {
   item: ItemOcPa;
   onItemChange: (updater: (it: ItemOcPa) => ItemOcPa) => void;
@@ -70,6 +71,8 @@ export function OcPaItem({
   recebendo?: boolean;
   /** Sem permissão de edição da tela: tudo desabilitado. */
   somenteLeitura?: boolean;
+  /** E2: a conferência da pedida por cor (do Dialog: a mesma que trava o Salvar). Ausente = sem marcação. */
+  conferencia?: ConferenciaItem;
 }) {
   const recebido = item.status === "recebido";
   const pendente = item.doProduto && !item.id; // vem do picker: o servidor monta ao Salvar
@@ -115,6 +118,17 @@ export function OcPaItem({
     const variantes = redistribuirVariantesPorPeso(it.variantes, it.qtd_total);
     return { ...it, variantes, grade: redistribuirPedida(variantes, it.grade, it.grade_proporcao, ehGrupoAcessorio(grupos.find((g) => g.id === it.grupo_id)?.nome ?? "")) };
   });
+
+  // E2: "total por cor" refaz a pedida da cor pela proporção do item; "Usar sugestão" põe a linha da proporção no MESMO total. As regras puras moram em `@/lib/oc-multi-itens`.
+  const acessorioDe = (it: { grupo_id: string | null }) => ehGrupoAcessorio(grupos.find((g) => g.id === it.grupo_id)?.nome ?? "");
+  const confGrade: ConferenciaGrade | undefined = conferencia
+    ? {
+        porOrdem: (ordem) => conferencia.cores.find((c) => c.ordem === ordem),
+        onUsarSugestao: (ordem) => onItemChange((it) => usarSugestaoDaCor(it, ordem, acessorioDe(it))),
+        onTotal: (ordem, total) => onItemChange((it) => aplicarTotalDaCor(it, ordem, total, acessorioDe(it))),
+      }
+    : undefined;
+  const ocDifereDoProduto = ocDifereDoProdutoComCustoFechado({ ...item, produtoId: item.produto_acabado_id });
 
   return (
     <>
@@ -236,6 +250,9 @@ export function OcPaItem({
                       data-colab-path={cp(`variante:${v.ordem}:peso`)}
                       onChange={(e) => setVariante(v.ordem, { peso: Math.max(0, Number(e.target.value) || 0) })} />
                   </div>
+                  {pesoNaoMudaPelaOc(item, v) && (
+                    <span data-testid="aviso-peso-nao-muda" className="basis-full text-xs text-muted-foreground">{TEXTO_PESO_NAO_MUDA_PELA_OC}</span>
+                  )}
                   <div className="flex items-center gap-1">
                     <span className="text-xs text-muted-foreground">qtd</span>
                     <NumberInput integer disabled={variantesTravadas} className="h-8 w-20 text-center" value={v.qtd}
@@ -289,10 +306,16 @@ export function OcPaItem({
       {!pendente && (
         <div className="space-y-1.5">
           <Label className="text-sm">Grade pedida (destrinchada — auto + editável)</Label>
+          {ocDifereDoProduto && (
+            <p data-testid="aviso-oc-difere-custo-fechado" className="flex items-start gap-2 rounded-md bg-[var(--tone-info-bg)] p-2 text-xs text-[var(--tone-info-fg)]">
+              <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+              <span>{TEXTO_OC_DIFERE_CUSTO_FECHADO}</span>
+            </p>
+          )}
           <GradeDestrinchada
             variantes={item.variantes} tamanhos={tamanhosAtivos} grade={item.grade} campo="pedida" onChange={setGrade}
             labelFor={(ordem) => labelVariante(item.variantes.find((v) => v.ordem === ordem)!)}
-            disabled={pedidaTravada} pathPrefix={prefixo}
+            disabled={pedidaTravada} pathPrefix={prefixo} conferencia={confGrade}
           />
         </div>
       )}

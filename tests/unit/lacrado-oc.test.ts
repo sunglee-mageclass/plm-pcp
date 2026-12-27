@@ -561,7 +561,9 @@ describe("a tela da OC com produto lacrado (Acabado)", () => {
     await abrir("Vestido Midi");
     await digitar(campo("item:A:qtd_total") as HTMLInputElement, "12");
     await digitar(campo("item:A:valor_unitario") as HTMLInputElement, "60");
-    await digitar(campo("item:A:grade:pedida:1:36|PP") as HTMLInputElement, "7");
+    // (E2) a pedida digitada segue a proporção 1:1 do item (6+6 = 12 = a quantidade total): fora dela o Salvar fica travado na própria tela e a recusa do lacre nem seria alcançada
+    await digitar(campo("item:A:grade:pedida:1:36|PP") as HTMLInputElement, "6");
+    await digitar(campo("item:A:grade:pedida:1:38|P") as HTMLInputElement, "6");
     // enquanto isso, outra pessoa lacrou o produto
     dados.tabelas.ocs_p_acabado = ocBase([itemLacrado("A", "Vestido Midi", 1), itemRow("B", "Blusa Lia", 2)]);
     rpcMock.mockImplementationOnce(async () => ({ data: null, error: { code: "42501", message: "lacrado_pedido_travado", details: "Ana", hint: "Vestido Midi" } }));

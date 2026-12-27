@@ -1,0 +1,237 @@
+// @vitest-environment happy-dom
+// E2 (Deploy E parte d, Task 12 — P2): a TELA da Explosão de um card COMPRADO já "Enviado para PCP" e não recebido, quando a grade planejada da Explosão difere da do card (`modelo_grades`):
+// avisa (`TEXTO_EXPLOSAO_DIFERE_CARD`), deixa o Salvar ao alcance sem outra edição, antecipa "isto muda a baixa?" (a diferença de grade entra na regra) e só o Confirmar manda `_enviar: true`.
+// Harness copiado de `explosao-baixa-tela.test.ts`, com o banco falso recusando `explosao_muda_baixa` também quando só a grade difere e `_enviar` é falso (como o banco).
+// Explosão REAL em happy-dom, Supabase falso e RPC falso. O RPC falso aqui ALÉM DISSO recusa (`explosao_muda_baixa`) o Salvar de produto enviado que muda número sem confirmar,
+// como o banco: assim o teste prova que a tela nunca manda uma mudança sem a janela, e não só que ela abre a janela quando acha que deve.
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { readFileSync } from "node:fs";
+
+const toastMock = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn(), message: vi.fn() }));
+/** O que `explosao_baixa_divergencias()` devolve neste teste (ou o erro). */
+const DIV = vi.hoisted(() => ({ resposta: { data: [] as unknown, error: null as unknown } }));
+
+vi.mock("@/integrations/supabase/client", async () => {
+  const { FAKE } = await import("./_fix_hidratacao/fake-supabase");
+  const { rpcExplosao, numeric2 } = await import("./_fix_hidratacao/explosao-fake");
+  // O que o banco decide: produto ENVIADO + `_enviar = false` + algum número que mexe no estoque diferente do gravado (vazio ≠ 0; só cor com `variante_tecido_id`).
+  const mudaBaixa = (args: any): boolean => {
+    const cad = (FAKE.linhas.cad ?? []).find((c) => c.id === args._cad_id);
+    if (!cad?.enviado_corte || args._enviar) return false;
+    const difere = (gravado: number | null, vem: unknown) => (gravado === null ? vem != null : vem == null || numeric2(Number(vem)) !== gravado);
+    for (const it of (args._variantes ?? []) as any[]) {
+      for (const t of FAKE.linhas.cad_tecidos ?? []) {
+        const v = (t.cad_tecido_variantes ?? []).find((x: any) => x.id === it.id);
+        // No tecido a metragem vazia vale 0 (`coalesce(metragem_enviada, 0)` no banco corrigido); em aviamento e insumo vazio segue ≠ 0.
+        if (v && v.variante_tecido_id && difere(Number(v.metragem_enviada ?? 0), it.metragem_enviada)) return true;
+      }
+    }
+    for (const it of (args._aviamentos ?? []) as any[]) {
+      const linhas = (FAKE.linhas.cad_aviamentos ?? []).filter((x) => x.cad_id === cad.id && x.aviamento_id === it.aviamento_id && (x.variante_aviamento_id ?? null) === (it.variante_aviamento_id ?? null));
+      const soma = linhas.every((x) => x.quantidade_separar == null) ? null : numeric2(linhas.reduce((s, x) => s + Number(x.quantidade_separar ?? 0), 0));
+      if (linhas.length > 0 && difere(soma, it.quantidade_separar)) return true;
+    }
+    for (const it of (args._etiquetas ?? []) as any[]) {
+      const e = (FAKE.linhas.cad_etiquetas ?? []).find((x) => x.id === it.id);
+      if (e && difere(e.quantidade_enviar == null ? null : Number(e.quantidade_enviar), it.quantidade_enviar)) return true;
+    }
+    return false;
+  };
+  return {
+    supabase: {
+      ...FAKE.supabase,
+      rpc: (nome: string, args: any) => {
+        if (nome === "explosao_baixa_divergencias") {
+          FAKE.chamadas.push({ tabela: `rpc:${nome}`, op: "rpc", filtros: [], payload: args });
+          return Promise.resolve({ ...DIV.resposta });
+        }
+        if (nome === "salvar_explosao" && (mudaBaixa(args) || ((globalThis as any).__gradeDifere === true && !args._enviar))) {
+          FAKE.chamadas.push({ tabela: `rpc:${nome}`, op: "rpc", filtros: [], payload: args });
+          return Promise.resolve({ data: null, error: { code: "P0001", message: "explosao_muda_baixa: recarregue a pagina e confirme a mudanca" } });
+        }
+        return rpcExplosao(nome, args);
+      },
+    },
+  };
+});
+vi.mock("@/hooks/useAuth", () => {
+  const AUTH = {
+    user: { id: "u1", email: "qa@teste" }, session: null, isAdmin: true, isSuperAdmin: false, isTenantAdmin: true, permissions: [],
+    canView: () => true, canEdit: () => true, loading: false, signOut: async () => {},
+  };
+  return { useAuth: () => AUTH };
+});
+vi.mock("@/hooks/useActiveTenantId", () => ({ useActiveTenantId: () => "t1" }));
+vi.mock("@/hooks/useTenantModules", () => {
+  const modules = { cadastro: true, criacao: true, entrada_saida: true, producao: true, financeiro: true, dashboard: true, otb: false, produto_acabado: false, produto_importado: false, etapas_pl: false };
+  return { useTenantModules: () => ({ modules, isModuleEnabled: (k: string) => !!(modules as any)[k], isStockOnly: false, firstActiveModulePath: "/", isLoading: false }) };
+});
+vi.mock("@tanstack/react-router", async (orig) => {
+  const m: any = await orig();
+  const { createElement } = await import("react");
+  return {
+    ...m,
+    createFileRoute: () => (opts: any) => ({ options: opts }),
+    Link: (p: any) => createElement("a", { href: String(p.to ?? "") }, p.children),
+    Navigate: () => null,
+    useNavigate: () => () => {},
+    useBlocker: () => ({ status: "idle", proceed() {}, reset() {} }),
+  };
+});
+vi.mock("sonner", () => ({ toast: Object.assign((..._a: unknown[]) => {}, toastMock), Toaster: () => null }));
+
+import { createElement, act } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { FAKE } from "./_fix_hidratacao/fake-supabase";
+import { CTL, resetCtl, ligarObrigatoriosNaLoja } from "./_fix_hidratacao/explosao-fake";
+import { montar, esperar, aguardar, digitar, clicar } from "./_fix_hidratacao/dom-helpers";
+import { ExplosaoDetail } from "@/components/producao/explosao/ExplosaoDetail";
+import { Route } from "@/routes/_authenticated/entrada-saida.explosao.index";
+import { ReadOnlyScope } from "@/components/RequirePermission";
+import { SidebarProvider } from "@/components/ui/sidebar";
+import { BUSINESS_KEY_TOKENS } from "@/lib/realtime-invalidation-map";
+import { TEXTO_AUDITORIA_OBRIGATORIA, TEXTO_AUDITORIA_SEM_AUTOR, TEXTO_CONEXAO_AO_CONFIRMAR_BAIXA, TEXTO_EXPLOSAO_MUDA_BAIXA, mensagemErro } from "@/lib/erro-mensagem";
+
+const Pagina = (Route as any).options.component as () => any;
+
+let desmontar: (() => Promise<void>) | null = null;
+let qcAtual: QueryClient | null = null;
+const onEnviado = vi.fn();
+const DIVERGENCIA_PRETO = [{ cad_id: "c1", modelo_id: "m1", cores: [{ variante: "Preto", enviada: 100, baixada: 80, falta: 10, diferenca: 10 }] }];
+
+beforeEach(() => {
+  (globalThis as any).__gradeDifere = false;
+  FAKE.reset();
+  resetCtl();
+  onEnviado.mockReset();
+  DIV.resposta = { data: [], error: null };
+  FAKE.linhas.users = [{ id: "u1", tenant_id: "t1" }];
+  FAKE.linhas.modelos = [{
+    id: "m1", nome: "BLUSA", ref: "R1", versao: 1, colecao: "C", origem: "interno", tenant_id: "t1", lancado: false,
+    cad: [{ id: "c1", enviado_corte: true, deficit_corte: null }],
+  }];
+  FAKE.linhas.cad = [{ id: "c1", modelo_id: "m1", rev: 1, enviado_corte: true }]; // produto JÁ enviado (cada teste muda o que precisa)
+  FAKE.linhas.cad_tecidos = [{
+    id: "t1", cad_id: "c1", numero: 1, tipo: "tecido", artigo_id: "a1", consumo_cad: 1, loss_percent_cad: 0, tamanho_folha: 1,
+    artigos: { nome: "Linho", preco_por_metro: 5, unidade_medida: "m" },
+    cad_tecido_variantes: [{ id: "v1", variante_tecido_id: "vt1", ordem: 1, multiplicador: 1, quantidade_folhas: 2, metragem_planejada: 10, metragem_enviada: 3 }],
+  }];
+  FAKE.linhas.cad_grades = [{ cad_id: "c1", variante_numero: 1, grades_planejadas: { P: 100 }, grade_total_planejada: 100 }];
+  FAKE.linhas.modelo_aviamentos = [
+    { id: "ma1", modelo_id: "m1", numero: 1, consumo: 1, loss_percent: 5, aviamento_id: "av1", variante_aviamento_id: null, aviamentos: { codigo_nome: "Botao" } },
+  ];
+  // tudo CONFERIDO (nenhuma linha vazia)
+  FAKE.linhas.cad_aviamentos = [{ id: "ca1", cad_id: "c1", aviamento_id: "av1", variante_aviamento_id: null, quantidade_separar: 105 }];
+  FAKE.linhas.cad_etiquetas = [{ id: "ce1", cad_id: "c1", etiqueta_id: "e1", consumo: 1, quantidade_planejada: 100, quantidade_enviar: 100, etiquetas: { nome: "Marca" } }];
+  FAKE.linhas.tenant_config = [{ tenant_id: "t1", tamanhos_grade: ["P"] }];
+  Object.values(toastMock).forEach((f) => f.mockClear());
+});
+afterEach(async () => { await desmontar?.(); desmontar = null; document.body.innerHTML = ""; });
+
+const novoQc = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
+const rpcs = (nome: string) => FAKE.chamadas.filter((c) => c.tabela === `rpc:${nome}`);
+/** As DUAS portas de gravação da Explosão (Deploy E, Task 9): o SALVAR chama `salvar_explosao`; o BOTÃO Enviar/Reenviar chama `enviar_explosao_pcp` (sem `_enviar`). As negativas ("nada foi mandado") contam as duas — contar só uma ficaria vazia sem falhar. */
+const gravacoes = () => FAKE.chamadas.filter((c) => c.tabela === "rpc:salvar_explosao" || c.tabela === "rpc:enviar_explosao_pcp");
+const texto = () => (document.body.textContent ?? "").replace(/\u00a0/g, " ");
+const dialogo = () => document.querySelector<HTMLElement>('[role="alertdialog"]');
+const textoDialogo = () => (dialogo()?.textContent ?? "").replace(/\u00a0/g, " ");
+const botoes = () => Array.from(document.querySelectorAll<HTMLButtonElement>("button"));
+const foraDoDialogo = (b: HTMLElement) => !b.closest('[role="alertdialog"]');
+/** Os 2 botões "Salvar" do rodapé (desktop com texto, celular só com ícone e rótulo) — nunca os "Salvar e mudar a baixa" da janela. */
+const salvarBtn = () => botoes().filter((b) => foraDoDialogo(b) && ((b.textContent ?? "").trim() === "Salvar" || b.getAttribute("aria-label") === "Salvar"));
+const rascunhoBtn = () => botoes().filter((b) => foraDoDialogo(b) && ((b.textContent ?? "").includes("Salvar rascunho") || b.getAttribute("aria-label") === "Salvar rascunho"));
+const editarBtn = () => botoes().filter((b) => foraDoDialogo(b) && ((b.textContent ?? "").trim() === "Editar" || b.getAttribute("aria-label") === "Editar"));
+const reenviarBtn = () => botoes().filter((b) => foraDoDialogo(b) && (b.textContent ?? "").includes("Reenviar para PCP"));
+const confirmarSalvar = () => botoes().find((b) => !!b.closest('[role="alertdialog"]') && (b.textContent ?? "").includes("Salvar e mudar a baixa")) ?? null;
+const confirmarEnvio = () => botoes().find((b) => !!b.closest('[role="alertdialog"]') && (b.textContent ?? "").includes("para PCP")) ?? null;
+const cancelar = () => botoes().find((b) => !!b.closest('[role="alertdialog"]') && (b.textContent ?? "").trim() === "Cancelar") ?? null;
+const campoMetragem = () => document.querySelector<HTMLInputElement>('input[data-colab-path="expl-metragem:v1"]');
+const campoAvi = () => document.querySelector<HTMLInputElement>('input[data-colab-path="expl-avi-sep:av1:__sem__"]');
+const campoEti = () => document.querySelector<HTMLInputElement>('input[data-colab-path="expl-eti-env:ce1"]');
+const faixa = () => document.querySelector<HTMLElement>('[data-testid="baixa-diferente-faixa"]');
+
+async function montarDetalhe(leitor = false) {
+  qcAtual = novoQc();
+  const detalhe = createElement(ExplosaoDetail, { modeloId: "m1", onEnviado, onClose: () => {} });
+  const m = await montar(createElement(QueryClientProvider, { client: qcAtual }, createElement(SidebarProvider, null,
+    leitor ? createElement(ReadOnlyScope, { value: true }, detalhe) : detalhe)));
+  desmontar = m.desmontar;
+}
+/** Abre o card do produto e o deixa EDITÁVEL: o enviado abre travado (lápis "Editar"); o não enviado já abre editável. */
+async function abrir(opcoes: { enviado?: boolean } = {}) {
+  const enviado = opcoes.enviado ?? true;
+  FAKE.linhas.cad[0].enviado_corte = enviado;
+  FAKE.linhas.modelos[0].cad[0].enviado_corte = enviado;
+  await montarDetalhe();
+  if (enviado) {
+    await aguardar(() => editarBtn().some((b) => !b.disabled), "card enviado carregado (lápis Editar)", 5000);
+    await esperar(50);
+    await clicar(editarBtn().find((b) => !b.disabled)!);
+  }
+  await aguardar(() => !!campoMetragem() && !(enviado ? salvarBtn() : rascunhoBtn()).every((b) => b.disabled), "Explosão carregada e editável", 5000);
+}
+const abrirJanelaDeSalvar = async (rotulo: string) => {
+  await clicar(salvarBtn().find((b) => !b.disabled)!);
+  await aguardar(() => !!dialogo(), rotulo, 3000);
+};
+
+
+const aviso = () => document.querySelector<HTMLElement>('[data-testid="aviso-explosao-difere-card"]');
+const comprado = (origem: "revenda" | "importado" | "interno", cardP: number, extra: { recebido?: boolean } = {}) => {
+  FAKE.linhas.modelos[0].origem = origem;
+  FAKE.linhas.modelo_grades = [{ modelo_id: "m1", variante_numero: 1, grades: { P: cardP } }];
+  const pa = origem === "revenda";
+  FAKE.linhas[pa ? "produtos_acabados" : "produtos_importados"] = [{ id: "p1", modelo_id: "m1" }];
+  FAKE.linhas[pa ? "ocs_p_acabado_itens" : "ocs_importado_itens"] = [{ id: "i1", [pa ? "produto_acabado_id" : "produto_importado_id"]: "p1", status: extra.recebido ? "recebido" : "encomendado" }];
+  (globalThis as any).__gradeDifere = cardP !== 100;
+};
+
+describe("Explosão: card comprado enviado, não recebido, planejada ≠ grade do card", () => {
+  it("avisa, deixa o Salvar sem outra edição, abre a janela com a diferença e o Confirmar manda `_enviar: true` (nunca `false`)", async () => {
+    comprado("revenda", 80);
+    await montarDetalhe();
+    await aguardar(() => !!aviso(), "aviso da grade diferente", 5000);
+    expect(aviso()!.textContent).toContain("A grade planejada desta Explosão está diferente do card. Salve para atualizar.");
+    expect(editarBtn().length).toBeGreaterThan(0);                       // o lápis segue lá
+    await aguardar(() => salvarBtn().some((b) => !b.disabled), "Salvar habilitado sem editar nada", 5000);
+    await clicar(salvarBtn().find((b) => !b.disabled)!);
+    await aguardar(() => !!dialogo(), "janela Isto muda a baixa de estoque", 3000);
+    expect(textoDialogo()).toContain("Isto muda a baixa de estoque");
+    expect(textoDialogo()).toContain("Cor 1: P 100 → P 80");
+    expect(rpcs("salvar_explosao")).toHaveLength(0);                     // antes do Confirmar nada foi mandado
+    await clicar(confirmarSalvar()!);
+    await aguardar(() => rpcs("salvar_explosao").length === 1, "salvar_explosao chamado", 3000);
+    expect(rpcs("salvar_explosao")[0].payload).toMatchObject({ _enviar: true, _cad_id: "c1" });
+    expect(toastMock.error).not.toHaveBeenCalled();
+  });
+  it("Importado também; card interno, comprado sem diferença e produto recebido: a tela é a de sempre", async () => {
+    for (const [origem, cardP, rec] of [["importado", 80, false], ["interno", 80, false], ["revenda", 100, false], ["revenda", 80, true]] as const) {
+      FAKE.reset(); (globalThis as any).__gradeDifere = false;
+      FAKE.linhas.users = [{ id: "u1", tenant_id: "t1" }];
+      FAKE.linhas.modelos = [{ id: "m1", nome: "BLUSA", ref: "R1", versao: 1, colecao: "C", origem: "interno", tenant_id: "t1", lancado: false, cad: [{ id: "c1", enviado_corte: true, deficit_corte: null }] }];
+      FAKE.linhas.cad = [{ id: "c1", modelo_id: "m1", rev: 1, enviado_corte: true }];
+      FAKE.linhas.cad_tecidos = [{ id: "t1", cad_id: "c1", numero: 1, tipo: "tecido", artigo_id: "a1", consumo_cad: 1, loss_percent_cad: 0, tamanho_folha: 1, artigos: { nome: "Linho", preco_por_metro: 5, unidade_medida: "m" },
+        cad_tecido_variantes: [{ id: "v1", variante_tecido_id: "vt1", ordem: 1, multiplicador: 1, quantidade_folhas: 2, metragem_planejada: 10, metragem_enviada: 3 }] }];
+      FAKE.linhas.cad_grades = [{ cad_id: "c1", variante_numero: 1, grades_planejadas: { P: 100 }, grade_total_planejada: 100 }];
+      FAKE.linhas.tenant_config = [{ tenant_id: "t1", tamanhos_grade: ["P"] }];
+      comprado(origem === "interno" ? "revenda" : origem, cardP, { recebido: rec });
+      if (origem === "interno") FAKE.linhas.modelos[0].origem = "interno";
+      (globalThis as any).__gradeDifere = false;
+      await montarDetalhe();
+      await aguardar(() => editarBtn().some((b) => !b.disabled), "card carregado", 5000);
+      await esperar(80);
+      if (origem === "importado") { expect(aviso()).not.toBeNull(); await desmontar?.(); desmontar = null; continue; }
+      expect(aviso()).toBeNull();
+      expect(salvarBtn()).toHaveLength(0);
+      await desmontar?.(); desmontar = null; document.body.innerHTML = "";
+    }
+  });
+  it("leitura da grade do card com erro NÃO vira 'igual': a tela diz que não conferiu e não oferece o Salvar", async () => {
+    comprado("revenda", 80);
+    (FAKE as any).falhar("modelo_grades", 5);
+    await montarDetalhe();
+    await aguardar(() => (texto().includes("Não foi possível conferir se a grade planejada está igual à do card.")), "aviso de leitura sem conferir", 5000);
+    expect(aviso()).toBeNull();
+    expect(salvarBtn()).toHaveLength(0);
+  });
+});

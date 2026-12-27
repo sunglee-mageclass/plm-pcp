@@ -14,7 +14,8 @@ import { fmtMoeda } from "@/lib/moeda";
 import { moedaDoItem, moedaDoTotalDaOc, moedasParaItemNovo } from "@/lib/moeda-campo";
 import { erroCotacaoEtapas } from "@/lib/importado-etapas";
 import { previewSiglaOcLote, numeroPrevia } from "@/lib/pedido-oc-lote";
-import { contarRecebidos, motivoNaoExcluirOc, motivoNaoTirar, textoRecebidos } from "@/lib/oc-multi-itens";
+import { conferirProporcaoDoItem, contarRecebidos, motivoNaoExcluirOc, motivoNaoTirar, textoRecebidos, type ItemParaConferir } from "@/lib/oc-multi-itens";
+import { TEXTO_VERIFIQUE_PROPORCAO } from "@/lib/grade-comprado";
 import { textoMarcarProdutoRecebido, textoTirarProdutoDaOc } from "@/lib/confirmacoes-textos";
 import { Button } from "@/components/ui/button";
 import { DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -368,6 +369,11 @@ export function OcImpDialog({
   // [modularidade F2, m6] receber exige Criação E Produção no servidor (card + CQ).
   const requerRecebimento = useRequerModulo("criacao", "producao");
 
+  // E2: a conferência da pedida por cor (a regra pura mora em `@/lib/oc-multi-itens`). `base` = o item como o servidor o tem (a última leitura): só item TOCADO é conferido.
+  const paraConferir = (i: ItemOcImp): ItemParaConferir => ({ ...i, produtoId: i.produto_importado_id });
+  const conferenciaDe = (it: ItemOcImp) =>
+    conferirProporcaoDoItem(paraConferir(it), it.id ? (() => { const b = ultimoFreshRef.current?.items.find((x) => x.id === it.id); return b ? paraConferir(b) : null; })() : null, ehGrupoAcessorio(grupoNome(it.grupo_id)));
+
   const mutation = useMutation({
     mutationFn: async (acao: Acao) => {
       // Guard SÍNCRONO contra salvar com conflito pendente (o disabled do botão é state async).
@@ -380,6 +386,8 @@ export function OcImpDialog({
       const its = acao.tipo === "tirar" ? todos.filter((i) => i.tempId !== acao.itemTempId) : todos;
       const erroItens = erroDeItensParaSalvar(its);
       if (erroItens) throw erroValidacao(erroItens);
+      // E2: o servidor recusa o item tocado cuja pedida de uma cor sai da proporção (`grade_fora_proporcao`); a tela confere antes (a MESMA regra) e não manda.
+      if (its.some((i) => conferenciaDe(i).foraDaProporcao.length > 0)) throw erroValidacao(TEXTO_VERIFIQUE_PROPORCAO);
       { const erroNota = validarNota(d.data_nota_entrada, d.data_pedido); if (erroNota) throw erroValidacao(erroNota); } // D7
       { const erroCot = erroCotacaoEtapas(d.etapas, valorM1DaCompra(its)); if (erroCot) throw erroValidacao(erroCot); } // P-207 A (L8)
       enviadoRef.current = { draft: d, items: its };
@@ -414,6 +422,10 @@ export function OcImpDialog({
       qc.invalidateQueries({ queryKey: ["sidebar-badges"] }); // data_prevista/status mexem no badge "atrasada"
       qc.invalidateQueries({ queryKey: ["produtos-importados"] }); // o servidor sincroniza no produto e o chip da OC
       qc.invalidateQueries({ queryKey: ["produtos-importados-picker-oc"] });
+      // E2: a grade do pedido chega ao produto e ao card (ou não, com custo fechado): o produto, a grade do card e o quadro do Planejamento releem.
+      qc.invalidateQueries({ queryKey: ["modelo-grades-revenda"] });
+      qc.invalidateQueries({ queryKey: ["plan-comprado-produto"] });
+      qc.invalidateQueries({ queryKey: ["modelos-planejamento"] });
       if (acao.tipo === "receber") qc.invalidateQueries({ queryKey: ["estoque_p_importado"] });
       const enviado = enviadoRef.current ?? { draft: draftLiveRef.current, items: itemsLiveRef.current };
 
@@ -568,6 +580,8 @@ export function OcImpDialog({
   const todosRecebidos = nItens > 0 && recebidos === nItens;
   const motivoNaoExcluir = motivoNaoExcluirOc(items);
   const pendente = mutation.isPending;
+  // E2: alguma cor com pedida fora da proporção do item (item tocado, com produto, não recebido) trava o Salvar até a pessoa corrigir (ou usar a sugestão).
+  const proporcaoFora = items.some((i) => conferenciaDe(i).foraDaProporcao.length > 0);
 
   const secoes: SecaoOc[] = [
     { id: "ocimp-sec-pedido", n: 1, label: "Dados do pedido" },
@@ -709,6 +723,7 @@ export function OcImpDialog({
                   >
                     <OcImpItem
                       item={it}
+                      conferencia={conferenciaDe(it)}
                       onItemChange={mudarItem(it.tempId)}
                       grupos={grupos as Opt[]} categorias={categorias as CatOpt[]} subcats1={subcats1 as SubOpt[]} subcats2={subcats2 as SubOpt[]}
                       cores={cores as Opt[]} coresApelido={coresApelido as CorApelidoOpt[]} tamanhos={tamanhos} colaboradores={colaboradores}
@@ -761,7 +776,8 @@ export function OcImpDialog({
             </>
           )}
           <div className="ml-auto flex items-center gap-2">
-            <Button onClick={() => disparar({ tipo: "salvar" })} disabled={pendente || temConflito || !hidratado} title={temConflito ? "Resolva os conflitos antes de salvar" : undefined}>
+            {proporcaoFora && <span role="alert" data-testid="aviso-proporcao-salvar" className="text-xs font-medium text-[var(--tone-warning-fg)]">{TEXTO_VERIFIQUE_PROPORCAO}</span>}
+            <Button onClick={() => disparar({ tipo: "salvar" })} disabled={pendente || temConflito || !hidratado || proporcaoFora} title={temConflito ? "Resolva os conflitos antes de salvar" : proporcaoFora ? TEXTO_VERIFIQUE_PROPORCAO : undefined}>
               <Check className="h-4 w-4 mr-1" />
               Salvar
             </Button>

@@ -14,6 +14,7 @@ import { fontesDeProduto } from "@/lib/foto-principal";
 import { payloadDataNota } from "@/lib/nota-entrada";
 import { lacreDaLinha, type Lacre } from "@/lib/lacrado";
 import { pedidoEEstruturaDoLacrado } from "@/lib/lacrado-oc";
+import { produtoDaOcDeRow, type ProdutoDaOc } from "@/lib/oc-multi-itens";
 import { novoTempId, pathCelulaItem, CAMPOS_GRADE_PA } from "@/components/oc-p-acabado/itens";
 import type { CabecalhoImpDraft, EtapaDraft, GradeDetalhe, OcImportadoStatus, VarianteDraft } from "./shared";
 import type { MoedasCampos } from "@/lib/moeda-campo";
@@ -64,13 +65,16 @@ export type ItemOcImp = {
   fotoPath: string | null;
   /** Lacre do card do produto (só leitura, SEMPRE do servidor): lacrado = a pedida e a quantidade total do item ficam travadas (migration 20261231510000). */
   lacre: Lacre;
+  /** Só leitura (SEMPRE do servidor, nunca vai no Salvar): o custo do card do produto está fechado (a mudança da OC não chega ao produto nem ao card) e o produto como está agora. */
+  custoFechado: boolean;
+  produtoGrade: ProdutoDaOc | null;
   /** [#17 Onda 2] Moeda-RÓTULO escolhida por campo de valor (valor unit./transporte). SÓ UI: não vai no Salvar, não entra no merge e não muda conta
    *  alguma (a conversão segue as cotações do cabeçalho/etapas). Ausente = sem escolha → segue o slot do cabeçalho. Ver `@/lib/moeda-campo`. */
   moedas?: MoedasCampos;
 };
 
 /** O item SEM a grade e sem o que é do servidor/exibição: é o que o `mergeLinhas` compara (a grade funde por CÉLULA à parte). */
-export type ItemLinha = Omit<ItemOcImp, "grade" | "status" | "doProduto" | "produtoRef" | "fotoPath" | "custo_unitario_landed_real" | "moedas" | "lacre">;
+export type ItemLinha = Omit<ItemOcImp, "grade" | "status" | "doProduto" | "produtoRef" | "fotoPath" | "custo_unitario_landed_real" | "moedas" | "lacre" | "custoFechado" | "produtoGrade">;
 
 const str = (v: unknown): string => (v == null ? "" : String(v));
 const num = (v: unknown): number => Number(v) || 0;
@@ -127,6 +131,8 @@ export function itemDeRow(row: any): ItemOcImp {
     // A foto do produto = a própria (`foto_url`, bucket `modelos`; a antiga em `oc-tecido` conta como ausente) ou, sem ela, a hierarquia do card espelho — `fontesDeProduto`.
     fotoPath: fontesDeProduto(row.produto?.foto_url, row.produto?.modelo),
     lacre: lacreDaLinha(row.produto?.modelo),
+    custoFechado: !!row.produto?.modelo?.custo_fechado_em,
+    produtoGrade: produtoDaOcDeRow(row.produto),
   };
 }
 
@@ -143,7 +149,7 @@ export function itemAvulsoVazio(): ItemOcImp {
     valor_unitario_m1: 0, peso_kg: 0, transporte_m2: 0, desconto_pct: 0,
     grade: {}, status: "encomendado", custo_unitario_landed_real: 0,
     data_entrega: "", nota_fiscal: "", responsavel_recebimento_id: null, devolucao: "", revisao: "",
-    produtoRef: null, fotoPath: null, lacre: lacreDaLinha(null),
+    produtoRef: null, fotoPath: null, lacre: lacreDaLinha(null), custoFechado: false, produtoGrade: null,
   };
 }
 

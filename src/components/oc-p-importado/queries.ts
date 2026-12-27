@@ -6,9 +6,9 @@ import type { EtapaDraft } from "./shared";
 
 export { buscarTamanhosLoja };
 
-/** Cabeçalho + etapas + itens, com o REF e a foto do produto vinculado de cada item (embed por FK): a `foto_url` do produto + as 4 colunas de foto do card espelho (hierarquia de foto, `fontesDeProduto`) + o lacre do card (`lacrado`, `lacrado_por_nome`: trava a pedida do item). */
+/** Cabeçalho + etapas + itens, com o REF e a foto do produto vinculado de cada item (embed por FK): a `foto_url` do produto + as 4 colunas de foto do card espelho (hierarquia de foto, `fontesDeProduto`) + o lacre do card (`lacrado`, `lacrado_por_nome`: trava a pedida do item) + o custo fechado do card (`custo_fechado_em`) e o produto (total, proporção, cores com peso e quantidade: E2, avisos da OC). */
 export const SELECT_OC =
-  "*, etapas:ocs_importado_etapas(*), itens:ocs_importado_itens(*, produto:produto_importado_id(ref, foto_url, modelo:modelo_id(fotos_modelo, croqui_url, desenho_tecnico_url, fotos_referencia, lacrado, lacrado_por_nome)))";
+  "*, etapas:ocs_importado_etapas(*), itens:ocs_importado_itens(*, produto:produto_importado_id(ref, foto_url, qtd_total, grade_proporcao, variantes:produto_importado_variantes(ordem, cor_id, cor_apelido_id, peso, qtd), modelo:modelo_id(fotos_modelo, croqui_url, desenho_tecnico_url, fotos_referencia, lacrado, lacrado_por_nome, custo_fechado_em)))";
 
 export type DadosOc = { oc: any; etapas: EtapaDraft[]; itens: ItemOcImp[] };
 

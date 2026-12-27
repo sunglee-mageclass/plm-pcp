@@ -32,6 +32,8 @@ import {
 } from "@/lib/erro-mensagem";
 import { varianteLabel } from "@/lib/variante";
 import { fmtNum } from "@/lib/format";
+import { TEXTO_EXPLOSAO_DIFERE_CARD } from "@/lib/grade-comprado";
+import { chaveDaGrade, gradeDifereDoCard, gradesCanonicas, linhasDaDiferenca } from "@/components/producao/explosao/grade-card";
 import { ROTULO_BAIXA_DIFERENTE, baixaDiferenteDoCad, linhasBaixaDiferente, situacaoExplosao } from "@/lib/explosao";
 import {
   avisosDaSituacao,
@@ -1048,11 +1050,43 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
   // "Pode confirmar?" = nenhuma linha de aviamento/insumo fica vazia DEPOIS do Salvar (o banco recusa `explosao_sem_conferencia` com `_enviar:true`), inclusive uma que ninguém tocou.
   const baixaFaltam = useMemo(() => (baixaBase ? semConferenciaDepois(baixaBase, baixaRascunho).map((l) => l.rotulo) : []), [baixaBase, baixaRascunho]);
   const baixaFaltamVisiveis = useMemo(() => listaFaltam(baixaFaltam), [baixaFaltam]);
+  // 5) E2 (P2): card COMPRADO com a Explosão já enviada ao PCP e produto NÃO recebido: a planejada da Explosão pode estar diferente da grade do card (a OC ou o produto mudaram depois do envio). A Explosão enviada
+  // NÃO muda sozinha (decisão do dono E-d5): a tela AVISA e o Salvar confirmado ("Isto muda a baixa de estoque") a leva ao card. A grade do card vem de `modelo_grades`; o "recebido" do item da OC do produto; o
+  // CQ confirmado (`situacaoProduto.cqPre`) também é grade real. Leitura que falhou/ainda não veio NUNCA vira "igual": a tela diz que não conseguiu conferir (e o banco continua decidindo).
+  const origemComprada = modelo?.origem === "revenda" || modelo?.origem === "importado";
+  const { data: gradeCard, isError: gradeCardErro, refetch: relerGradeCard } = useQuery({
+    queryKey: ["explosao-grade-card", modeloId, modelo?.origem],
+    enabled: jaEnviado && origemComprada && !!modeloId,
+    queryFn: async () => {
+      const pa = modelo?.origem === "revenda";
+      const mg = await supabase.from("modelo_grades").select("variante_numero, grades").eq("modelo_id", modeloId);
+      if (mg.error) throw mg.error;
+      const prod = await (supabase as any).from(pa ? "produtos_acabados" : "produtos_importados").select("id").eq("modelo_id", modeloId);
+      if (prod.error) throw prod.error;
+      const produtoId = ((prod.data ?? []) as Array<{ id: string }>)[0]?.id ?? null;
+      let recebido = false;
+      if (produtoId) {
+        const it = await (supabase as any).from(pa ? "ocs_p_acabado_itens" : "ocs_importado_itens").select("status").eq(pa ? "produto_acabado_id" : "produto_importado_id", produtoId);
+        if (it.error) throw it.error;
+        recebido = ((it.data ?? []) as Array<{ status?: string | null }>).some((r) => r.status === "recebido");
+      }
+      return { temProduto: !!produtoId, recebido, card: gradesCanonicas(mg.data as any[], "grades") };
+    },
+  });
+  const planejadaDaExplosao = useMemo(() => gradesCanonicas(cadGrades as any[], "grades_planejadas"), [cadGrades]);
+  const gradeCardPronta = !!gradeCard && situacaoLida && !!situacaoProduto && cadGradesFetched && !cadGradesIsErr;
+  const explosaoGradeDifere = jaEnviado && origemComprada && gradeCardPronta && gradeCard!.temProduto && !gradeCard!.recebido && !situacaoProduto!.cqPre
+    && gradeDifereDoCard(planejadaDaExplosao, gradeCard!.card);
+  const gradeCardNaoConferiu = jaEnviado && origemComprada && !gradeCardPronta && (gradeCardErro || situacaoErro || cadGradesIsErr);
+  const linhasGradeDiferente = useMemo(() => (explosaoGradeDifere ? linhasDaDiferenca(planejadaDaExplosao, gradeCard!.card) : []), [explosaoGradeDifere, planejadaDaExplosao, gradeCard]);
+
   // Salvar com mudança de estoque: só confirma com a situação lida, nenhuma linha vazia depois do Salvar, algo para baixar (ou revenda) e alguma mudança de fato.
-  const salvarPodeConfirmar = situacaoPronta && baixaFaltam.length === 0 && !nadaASeparar && baixaBlocos.length > 0;
+  // E2: só a grade pode diferir (o banco conta isso como "mudou"): a janela abre e o Confirmar manda `_enviar:true` — sem isso o banco recusaria `explosao_muda_baixa` e a pessoa ficaria em laço.
+  const salvarPodeConfirmar = situacaoPronta && baixaFaltam.length === 0 && !nadaASeparar && (baixaBlocos.length > 0 || explosaoGradeDifere);
   // 4) "Baixa diferente da metragem": chip no cabeçalho + faixa (com o Reenviar para quem edita). Consulta que falha = sem aviso.
   const { data: divergencias } = useBaixaDiferente();
   const baixaDif = jaEnviado && cadId ? baixaDiferenteDoCad(divergencias, cadId) : null;
+
 
   // Erro do servidor da conferência → texto em PT (com os NOMES das linhas quando o DETAIL diz quais) + o que a tela precisa refazer. `true` = tratado.
   const nomeDaLinhaAviamento = (aviId: string, varId: string | null) => {
@@ -1207,6 +1241,12 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
         }
         for (const k of ["producao-explosao-list", CHAVE_BAIXA_DIFERENTE, "estoque-tecidos", "dash-estoque", "consumo-por-oc"]) qc.invalidateQueries({ queryKey: [k] });
         qc.invalidateQueries({ queryKey: ["producao-explosao-situacao", cadRow?.id] });
+        // E2: a planejada pode ter ido ao card (o banco a leva no Salvar confirmado): relê as duas grades e a que a Ficha de Corte imprime.
+        void qc.invalidateQueries({ queryKey: ["explosao-grade-card", modeloId] });
+        void qc.refetchQueries({ queryKey: ["explosao-cad-grades", cadRow?.id] }).then(() => {
+          const fresh = qc.getQueryData<any[]>(["explosao-cad-grades", cadRow?.id]);
+          if (fresh) setGrades(fresh.map((g) => ({ variante_numero: g.variante_numero, grades: g.grades_planejadas ?? {}, grade_total: g.grade_total_planejada ?? 0 })));
+        });
       } else {
         toast.success("Salvo");
       }
@@ -1405,7 +1445,7 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
   // Produto JÁ enviado com mudança de estoque = a janela "Isto muda a baixa de estoque" (a MESMA janela do Reenviar, ampliada) e só ela manda `_enviar:true`.
   const handleSalvar = () => {
     if (salvandoRef.current) return; // um Salvar em curso (o clique duplo chega antes do re-render): um só
-    if (!jaEnviado || !baixaMudanca || !mudaEstoque(baixaMudanca)) {
+    if (!jaEnviado || !(explosaoGradeDifere || (baixaMudanca && mudaEstoque(baixaMudanca)))) {
       salvandoRef.current = true;
       salvarMut.mutate(false);
       return;
@@ -1464,6 +1504,18 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
             onResolver={resolverConflitoExplosao}
             rotulo={rotuloConflitoExplosao}
           />
+          {explosaoGradeDifere && (
+            <div role="status" data-testid="aviso-explosao-difere-card" className="mt-2 text-xs rounded-md border border-warning/40 bg-warning/10 px-3 py-2 flex items-start gap-1.5 text-[var(--tone-warning-fg)] font-medium">
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+              {TEXTO_EXPLOSAO_DIFERE_CARD}
+            </div>
+          )}
+          {gradeCardNaoConferiu && (
+            <div role="status" data-testid="aviso-explosao-grade-nao-conferiu" className="mt-2 text-xs text-muted-foreground flex items-center gap-2">
+              Não foi possível conferir se a grade planejada está igual à do card.
+              <Button type="button" variant="outline" size="sm" onClick={() => { void relerGradeCard(); void qc.invalidateQueries({ queryKey: ["producao-explosao-situacao", cadId] }); void qc.invalidateQueries({ queryKey: ["explosao-cad-grades", cadId] }); }}>Tentar de novo</Button>
+            </div>
+          )}
 
           {/* Identidade COMPRIMIDA: linha densa (thumb + nome + chips) + 1 linha muted com
               disclosure — substitui o card alto de foto 128px + 11 metadados (empurrava o
@@ -1672,6 +1724,13 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
                 Editar
               </Button>
             )}
+            {/* E2: a grade planejada difere do card ("Salve para atualizar"): o Salvar fica ao alcance mesmo com a edição travada (o lápis segue ao lado). */}
+            {!editing && explosaoGradeDifere && !somenteLeitura && (
+              <Button variant="outline" size="sm" onClick={handleSalvar} disabled={salvarMut.isPending || enviarCorte.isPending || !cadRow?.id || !podeGravar || temConflito}>
+                <Save className="h-4 w-4 mr-1.5" />
+                {salvarMut.isPending ? "Salvando…" : "Salvar"}
+              </Button>
+            )}
             <Button
               onClick={handleEnviar}
               disabled={enviarCorte.isPending || salvarMut.isPending || !cadRow?.id || !podeGravar || temConflito}
@@ -1722,6 +1781,14 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
               disabled={enviarCorte.isPending || !cadRow?.id}
             >
               <Pencil className="h-4 w-4" />
+            </Button>
+          )}
+          {!editing && explosaoGradeDifere && !somenteLeitura && (
+            <Button
+              variant="outline" size="icon" className="h-11 w-11 shrink-0" title="Salvar" aria-label="Salvar" onClick={handleSalvar}
+              disabled={salvarMut.isPending || enviarCorte.isPending || !cadRow?.id || !podeGravar || temConflito}
+            >
+              <Save className="h-4 w-4" />
             </Button>
           )}
           <Button
@@ -1781,6 +1848,15 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
                 <p className="text-xs text-muted-foreground">Conferindo se este produto já passou do corte…</p>
               )}
               <BlocosDaBaixa blocos={baixaBlocos} />
+              {explosaoGradeDifere && (
+                <div data-testid="baixa-grade-bloco" className="space-y-1 text-sm">
+                  <p className="font-semibold">Grade planejada da Explosão</p>
+                  <p className="text-xs text-muted-foreground">{TEXTO_EXPLOSAO_DIFERE_CARD}</p>
+                  <ul className="list-disc pl-6 space-y-0.5 tabular-nums">
+                    {linhasGradeDiferente.map((l) => <li key={l}>{l}</li>)}
+                  </ul>
+                </div>
+              )}
               {baixaFaltam.length > 0 ? (
                 // O banco recusa `_enviar:true` com linha vazia (`explosao_sem_conferencia`) — também a que ninguém tocou: a janela lista e tira o botão de confirmar.
                 <div role="alert" className="text-xs space-y-1.5">
@@ -1801,7 +1877,7 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
                   <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
                   Nada a separar — sem metragem, aviamento ou insumo a enviar. Cancele e preencha pelo menos uma quantidade antes de salvar.
                 </p>
-              ) : baixaBlocos.length === 0 ? (
+              ) : baixaBlocos.length === 0 && !explosaoGradeDifere ? (
                 <p className="text-xs text-muted-foreground">Nenhuma mudança na baixa de estoque. Cancele e salve de novo.</p>
               ) : null}
               </div>
@@ -1809,12 +1885,30 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
                 <AlertDialogCancel>Cancelar</AlertDialogCancel>
                 {salvarPodeConfirmar && (
                   <AlertDialogAction
-                    onClick={() => {
+                    onClick={(ev) => {
                       if (enviandoRef.current || salvandoRef.current) return; // 2º clique da MESMA confirmação (a janela ainda está fechando) ou outro Salvar em curso: um Salvar só
                       enviandoRef.current = true;
                       salvandoRef.current = true;
-                      setConfirmEnviarOpen(false);
-                      salvarMut.mutate(true);
+                      if (!explosaoGradeDifere) {
+                        setConfirmEnviarOpen(false);
+                        salvarMut.mutate(true);
+                        return;
+                      }
+                      // E2 (Task 2, P2/M3): o banco leva ao Salvar a grade do card de AGORA, não a que esta janela mostrou. Relê o card e só manda se a diferença for a MESMA que a pessoa viu;
+                      // senão a janela fica aberta com a diferença nova e pede a confirmação de novo (nada foi mandado).
+                      ev.preventDefault();
+                      const mostrada = chaveDaGrade(gradeCard!.card);
+                      void (async () => {
+                        const r = await relerGradeCard();
+                        if (r.isError || !r.data || chaveDaGrade(r.data.card) !== mostrada) {
+                          enviandoRef.current = false;
+                          salvandoRef.current = false;
+                          toast.warning("A grade do card mudou enquanto esta janela estava aberta. Confira a diferença e confirme de novo.");
+                          return;
+                        }
+                        setConfirmEnviarOpen(false);
+                        salvarMut.mutate(true);
+                      })();
                     }}
                   >
                     <Save className="h-4 w-4 mr-1.5" />

@@ -15,6 +15,7 @@ import { fontesDeProduto } from "@/lib/foto-principal";
 import { payloadDataNota } from "@/lib/nota-entrada";
 import { lacreDaLinha, type Lacre } from "@/lib/lacrado";
 import { pedidoEEstruturaDoLacrado } from "@/lib/lacrado-oc";
+import { produtoDaOcDeRow, type ProdutoDaOc } from "@/lib/oc-multi-itens";
 import type { CabecalhoDraft, GradeDetalhe, OcPaStatus, VarianteDraft } from "./shared";
 import type { ProdutoAcabadoSelecionado } from "./ProdutoAcabadoPicker";
 
@@ -56,10 +57,13 @@ export type ItemOcPa = {
   fotoPath: string | null;
   /** Lacre do card do produto (só leitura, SEMPRE do servidor): lacrado = a pedida e a quantidade total do item ficam travadas (migration 20261231510000). */
   lacre: Lacre;
+  /** Só leitura (SEMPRE do servidor, nunca vai no Salvar): o custo do card do produto está fechado (a mudança da OC não chega ao produto nem ao card) e o produto como está agora. */
+  custoFechado: boolean;
+  produtoGrade: ProdutoDaOc | null;
 };
 
 /** O item SEM a grade e sem o que é do servidor/exibição: é o que o `mergeLinhas` compara (a grade funde por CÉLULA à parte). */
-export type ItemLinha = Omit<ItemOcPa, "grade" | "status" | "doProduto" | "produtoRef" | "fotoPath" | "lacre">;
+export type ItemLinha = Omit<ItemOcPa, "grade" | "status" | "doProduto" | "produtoRef" | "fotoPath" | "lacre" | "custoFechado" | "produtoGrade">;
 
 let contador = 0;
 export const novoTempId = (): string => `novo-${Date.now().toString(36)}-${++contador}`;
@@ -116,6 +120,8 @@ export function itemDeRow(row: any): ItemOcPa {
     // A foto do produto = a própria (`foto_url`) ou, sem ela, a hierarquia do card espelho (modelo > croqui > desenho técnico > referência) — `fontesDeProduto`.
     fotoPath: fontesDeProduto(row.produto?.foto_url, row.produto?.modelo),
     lacre: lacreDaLinha(row.produto?.modelo),
+    custoFechado: !!row.produto?.modelo?.custo_fechado_em,
+    produtoGrade: produtoDaOcDeRow(row.produto),
   };
 }
 
@@ -130,7 +136,7 @@ export function itemAvulsoVazio(): ItemOcPa {
     grupo_id: null, categoria_id: null, subcategoria1_id: null, subcategoria2_id: null,
     ref_fornecedor: "", composicao: "", grade_proporcao: {}, variantes: [], qtd_total: 0, valor_unitario: 0, desconto_pct: 0,
     grade: {}, status: "encomendado", data_entrega: "", nota_fiscal: "", responsavel_recebimento_id: null, devolucao: "", revisao: "",
-    produtoRef: null, fotoPath: null, lacre: lacreDaLinha(null),
+    produtoRef: null, fotoPath: null, lacre: lacreDaLinha(null), custoFechado: false, produtoGrade: null,
   };
 }
 

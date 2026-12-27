@@ -113,7 +113,7 @@ export function estadoBotaoLacrado(a: EntradaBotaoLacrado): EstadoBotaoLacrado {
 export type AcaoLacrado = "fechar" | "reabrir";
 
 /** Retorno jsonb das 2 RPCs: o estado do card depois da chamada. */
-export type RetornoLacrado = { lacrado: boolean; em: string | null; por_nome: string | null; rev?: number | null };
+export type RetornoLacrado = { lacrado: boolean; em: string | null; por_nome: string | null; rev?: number | null; /** E2: a grade da OC ao reabrir (`avisoGradeOcDoRetorno`). */ grade_oc?: import("@/lib/fechamento").GradeOcRetorno | null };
 
 /** Nome e argumentos da RPC. `fechar_lacrado` leva o `rev` que a tela mostra (`_rev_base`: outra pessoa salvou no meio = P0409); `reabrir_lacrado` não. */
 export function rpcLacrado(acao: AcaoLacrado, modeloId: string, rev: number): { nome: string; args: Record<string, unknown> } {

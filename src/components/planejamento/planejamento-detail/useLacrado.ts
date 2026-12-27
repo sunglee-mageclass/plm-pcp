@@ -8,6 +8,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { mensagemErro } from "@/lib/erro-mensagem";
+import { avisoGradeOcDoRetorno } from "@/lib/fechamento";
 import {
   aplicarRetornoLacre, ehConflitoVersaoLacrado, rpcLacrado, textoSucessoLacrado, TEXTO_LACRADO_OUTRA_PESSOA_SALVOU,
   type AcaoLacrado, type RetornoLacrado,
@@ -34,6 +35,11 @@ export function useLacrado(modeloId: string | null) {
       void qc.invalidateQueries({ queryKey: ["modelo", modeloId] });
       for (const k of QUERY_KEYS_LACRADO) void qc.invalidateQueries({ queryKey: [...k] });
       toast.success(textoSucessoLacrado(acao));
+      // E2: a grade do card acompanha a OC ao reabrir o lacre (e o card relê a dela); se o espelho foi recusado só nele, o aviso diz (o lacre reabriu do mesmo jeito).
+      void qc.invalidateQueries({ queryKey: ["modelo-grades-revenda", modeloId] });
+      void qc.invalidateQueries({ queryKey: ["plan-comprado-produto", modeloId] });
+      const aviso = acao === "reabrir" ? avisoGradeOcDoRetorno(retorno) : null;
+      if (aviso) toast.warning(aviso, { duration: 12000 });
     },
     onError: (e) => {
       // O card mudou no servidor (alguém salvou): o estado local está velho — avisa e relê para a grade nova aparecer.

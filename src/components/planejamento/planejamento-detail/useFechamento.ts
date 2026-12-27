@@ -7,7 +7,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { mensagemErro } from "@/lib/erro-mensagem";
-import { aplicarRetornoNaLinha, rpcDaAcao, textoSucessoAcao, type AcaoFechamento, type EstadoFechamento } from "@/lib/fechamento";
+import { aplicarRetornoNaLinha, avisoGradeOcDoRetorno, rpcDaAcao, textoSucessoAcao, type AcaoFechamento, type EstadoFechamento, type RetornoComGradeOc } from "@/lib/fechamento";
 
 /** Queries que dependem dos flags de fechamento (a lista do Planejamento filtra por eles — Task 5). */
 export const QUERY_KEYS_FECHAMENTO = [["modelos-planejamento"], ["modelos-desenvolvimento"]] as const;
@@ -15,12 +15,12 @@ export const QUERY_KEYS_FECHAMENTO = [["modelos-planejamento"], ["modelos-desenv
 export function useFechamento(modeloId: string | null) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (acao: AcaoFechamento): Promise<Partial<EstadoFechamento> | null> => {
+    mutationFn: async (acao: AcaoFechamento): Promise<(Partial<EstadoFechamento> & RetornoComGradeOc) | null> => {
       if (!modeloId) throw new Error("Salve o modelo primeiro.");
       const { nome, args } = rpcDaAcao(acao, modeloId);
       const { data, error } = await supabase.rpc(nome as any, args as any);
       if (error) throw error;
-      return (data ?? null) as Partial<EstadoFechamento> | null;
+      return (data ?? null) as (Partial<EstadoFechamento> & RetornoComGradeOc) | null;
     },
     onSuccess: (retorno, acao) => {
       // Atualiza o card em cache já com o retorno (o selo/trava mudam na hora); a invalidação abaixo relê e confirma.
@@ -28,6 +28,13 @@ export function useFechamento(modeloId: string | null) {
       void qc.invalidateQueries({ queryKey: ["modelo", modeloId] });
       for (const k of QUERY_KEYS_FECHAMENTO) void qc.invalidateQueries({ queryKey: [...k] });
       toast.success(textoSucessoAcao(acao));
+      if (acao.tipo === "reabrir_custo") {
+        // E2: reabrir o custo leva a grade do pedido (OC) ao produto e ao card: a grade do card relê; se o espelho foi recusado só nele, o aviso diz (o custo reabriu do mesmo jeito).
+        void qc.invalidateQueries({ queryKey: ["modelo-grades-revenda", modeloId] });
+        void qc.invalidateQueries({ queryKey: ["plan-comprado-produto", modeloId] });
+        const aviso = avisoGradeOcDoRetorno(retorno);
+        if (aviso) toast.warning(aviso, { duration: 12000 });
+      }
     },
     onError: (e) => {
       // Recusa do servidor (ordem custo→preço, custo pendente, permissão, aba velha): mostra o texto PT e relê o card (o estado local pode estar velho).

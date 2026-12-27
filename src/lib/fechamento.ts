@@ -5,6 +5,8 @@
 // `preco_atacado_fechado_em`/`_por_nome`. "FECHADO" = `*_fechado_em IS NOT NULL` (a DATA é a verdade; o nome só informa quem fechou).
 // O servidor é a autoridade (RPCs `fechar_custo`/`reabrir_custo`/`fechar_preco`/`reabrir_preco` + gatilhos de trava); a tela só espelha.
 
+import { TEXTO_GRADE_OUTRA_LOJA, mensagemErro, mensagemGradeComprado } from "@/lib/erro-mensagem";
+
 export type CanalPreco = "varejo" | "atacado";
 
 /** Um par "quando / quem" como a RPC devolve (`{em, por_nome}`) e como as colunas do card o guardam. */
@@ -204,4 +206,31 @@ export function statusFechamentoDe(row: Record<string, unknown> | null | undefin
 /** Predicado do filtro: seleção vazia = passa tudo; senão o status do card tem de estar entre os escolhidos. */
 export function passaFiltroFechamento(selecionados: readonly string[], row: Record<string, unknown> | null | undefined, chave: ChaveFechamento): boolean {
   return selecionados.length === 0 || selecionados.includes(statusFechamentoDe(row, chave));
+}
+
+// ── E2: a grade da OC ao reabrir o custo (e o Lacrado) ────────────────────────────────────────────────────────────────────────────────────────────────────────
+// `reabrir_custo` e `reabrir_lacrado` nunca falham por causa da grade da OC: o custo/lacre reabre e o retorno traz `grade_oc: {aplicou, pulou?, motivo?}` (migration 20261231999740).
+// `aplicou: false` com `motivo` = o espelho foi recusado só nele (o `motivo` vem SÓ com o código, ex.: `loja_diferente`, sem ':'); a tela avisa em vez de deixar a grade velha em silêncio.
+export type GradeOcRetorno = { aplicou?: boolean | null; pulou?: string | null; motivo?: string | null };
+/** O retorno das RPCs de reabrir: os pares do card (custo) e/ou o lacre, mais a grade da OC. */
+export type RetornoComGradeOc = { grade_oc?: GradeOcRetorno | null };
+export const TEXTO_GRADE_OC_NAO_APLICADA = "A grade da OC não pôde ser aplicada; ajuste pela OC.";
+
+/** O aviso quando a grade da OC não foi aplicada (`aplicou === false`); `null` = nada a avisar (aplicou, ou nem havia OC). Motivo sem tradução → o texto genérico. */
+export function avisoGradeOcDoRetorno(r: RetornoComGradeOc | null | undefined): string | null {
+  const g = r?.grade_oc;
+  if (!g || g.aplicou !== false) return null;
+  const motivo = (g.motivo ?? "").trim();
+  if (!motivo) return TEXTO_GRADE_OC_NAO_APLICADA;
+  if (motivo === "loja_diferente") return TEXTO_GRADE_OUTRA_LOJA;
+  const tradutorP0001 = mensagemGradeComprado("P0001", motivo);
+  if (tradutorP0001) return tradutorP0001;
+  // 42501: o servidor só manda o código; `integracao_travado` aqui é sempre o das cores do pedido (`variantes`). Os outros códigos de 42501 sem texto próprio ficam no genérico
+  // (o texto de permissão do `mensagemErro` não serve: a pessoa tem permissão, o espelho é que foi recusado).
+  if (motivo === "integracao_travado" || motivo === "lacrado_grade_travada") {
+    const SENT = "\u0000sem-traducao";
+    const t = mensagemErro({ code: "42501", message: motivo === "integracao_travado" ? "integracao_travado: variantes" : motivo }, SENT);
+    if (t && t !== SENT && t !== motivo) return t;
+  }
+  return TEXTO_GRADE_OC_NAO_APLICADA;
 }
