@@ -56,3 +56,23 @@ export async function usuariosComunsDeDuasLojas(c: Client): Promise<[UsuarioComu
   }
   return [lojas[0] as UsuarioComum, lojas[1] as UsuarioComum];
 }
+
+/**
+ * `realtime.messages` é PARTICIONADA POR DIA (partição `messages_AAAA_MM_DD`, criada pelo servidor de Realtime): com o Realtime da cópia parado, o INSERT de hoje
+ * falha com "no partition". Confere em `pg_inherits` + `pg_get_expr(relpartbound)` que existe partição (ou a DEFAULT) para `now()`; se não, FALHA com a instrução. NUNCA cria a partição.
+ */
+export async function exigeParticaoRealtimeHoje(c: Client): Promise<void> {
+  const r = await c.query(
+    `SELECT count(*)::int AS n
+       FROM pg_inherits i
+       JOIN pg_class f ON f.oid = i.inhrelid
+      CROSS JOIN LATERAL (SELECT pg_get_expr(f.relpartbound, f.oid) AS e) x
+      WHERE i.inhparent = 'realtime.messages'::regclass
+        AND ( x.e = 'DEFAULT'
+              OR ( substring(x.e FROM $$FROM \\('([^']+)'\\)$$)::timestamp <= now()::timestamp
+                   AND now()::timestamp < substring(x.e FROM $$TO \\('([^']+)'\\)$$)::timestamp ) )`,
+  );
+  if (r.rows[0].n < 1) {
+    throw new Error("PARE: Realtime local parado, sem partição de realtime.messages para hoje; suba o Realtime da cópia (banco-local) e repita");
+  }
+}
