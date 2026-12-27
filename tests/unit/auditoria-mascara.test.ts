@@ -227,12 +227,29 @@ describe("linhas do Histórico do produto (qualquer ação do registro): entidad
       for (const m of t.matchAll(/v_ent := '([^']+)';\s*v_tab := '([a-z_0-9]+)'/g)) achados.set(m[1], m[2]);
     }
     expect([...achados.keys()].sort()).toEqual([
-      "Auditoria", "Categorias da Empresa", "Categorias do Tecido", "Explosão", "Faltas do corte", "Integração",
+      "Auditoria", "Categorias da Empresa", "Categorias do Tecido", "Explosão", "Faltas do corte", "Grade", "Integração",
       "Itens da OC de Aviamento", "Itens da OC de Insumo", "Itens da OC de Tecido", "Itens do Armário",
       "Linhas do Padrão do Mix", "Loja", "Markup", "Mural", "Mão de obra", "Papel", "Permissões de Usuário",
       "Permissões do Papel", "Plan. Tecido", "Poder de Venda", "Semanas do OTB",
     ]);
     for (const [entidade, tabela] of achados) expect(TABELA_POR_ENTIDADE[entidade], entidade).toBe(tabela);
+  });
+
+  it("Grade (E2, `_audit_acao` da grade do card e da Explosão): o nome é um só no site (tabela do card) e o registro serve às duas tabelas em que é gravado, sem esconder a quantidade de quem não vê custos", () => {
+    // O site só tem a ENTIDADE da linha: "Grade" = `modelo_grades` (a grade do card, como "Grade programada"). A mesma entidade também é gravada com a tabela `cad_grades` (grade planejada e
+    // real provisória da Explosão: 999720 e o desfazer da 999760); o resultado para a ficha não depende da tabela, porque a chave é SEMPRE o rótulo `Grade v<n> <tamanho>` e nenhuma das duas é tabela de dinheiro.
+    expect(tabelaDaEntidade("Grade")).toBe("modelo_grades");
+    for (const t of ["modelo_grades", "cad_grades"]) {
+      expect(TABELAS_DINHEIRO as readonly string[], t).not.toContain(t);
+      expect(t.startsWith(PREFIXO_TABELA_DINHEIRO), t).toBe(false);
+      expect(numeroOuJsonPermitido(t, "Grade v1 PP"), t).toBe(true);
+      expect(campoSensivel(t, "Grade v1 PP"), t).toBe(false);
+    }
+    expect(valorEscondidoNaFicha("Grade", "Grade v1 PP", { de: 100, para: 80 })).toBe(false);
+    expect(valorEscondidoNaFicha("Grade", "Grade v12 36", { de: 0, para: 5 })).toBe(false);
+    // controle: o que NÃO é rótulo de grade continua escondido (número solto e dinheiro no nome)
+    expect(valorEscondidoNaFicha("Grade", "quantidade_x", { de: 1, para: 2 })).toBe(true);
+    expect(valorEscondidoNaFicha("Grade", "Preço v1 PP", { de: 1, para: 2 })).toBe(true);
   });
 
   it("entidades de dinheiro apontam para as tabelas de dinheiro", () => {
