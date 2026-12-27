@@ -4,4 +4,4 @@ public._vincular_oc_p_acabado_core(uuid,uuid)	antes=68df0a0954571d756a62f3e3c570
 public._vincular_oc_importado_core(uuid,uuid)	antes=191ea33250d7de6b3b9fc7610c356af6	depois=64210d182ed3bd7dd911a8cd37ac7337
 public._reabrir_custo_core(uuid)	antes=49246c02994ba431499e1a59e2a7ef5d	depois=2196c9f51c9a952ac090efb2afdac39b
 public._grade_comprado_item_foto(jsonb,jsonb,jsonb,integer)	nova	depois=cf597db25b1ef389e88c6a3696430953
-public._grade_comprado_oc_para_produto(text,uuid,text,boolean)	nova	depois=6c2bce8505249f3a5a033beb00c913ef
+public._grade_comprado_oc_para_produto(text,uuid,text,boolean)	nova	depois=223211bef9699d6afc3d2e229e908a12

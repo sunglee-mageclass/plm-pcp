@@ -25,7 +25,7 @@ const MD5: Record<string, { antes: string; depois: string }> = {
 };
 const NOVAS: Record<string, string> = {
   "public._grade_comprado_item_foto(jsonb,jsonb,jsonb,integer)": "cf597db25b1ef389e88c6a3696430953",
-  "public._grade_comprado_oc_para_produto(text,uuid,text,boolean)": "6c2bce8505249f3a5a033beb00c913ef",
+  "public._grade_comprado_oc_para_produto(text,uuid,text,boolean)": "223211bef9699d6afc3d2e229e908a12",
 };
 
 const tab = (f: Fam) => (f === "pa" ? "produtos_acabados" : "produtos_importados");
@@ -46,7 +46,7 @@ const marca = async (c: Client, card: string, o: { custoFechado?: boolean; lacra
   await comoUsuario(c);
 };
 
-interface Cor { ordem: number; qtd: number; cor?: string | null }
+interface Cor { ordem: number; qtd: number; cor?: string | null; peso?: number }
 interface Pedido { p: CardProduto; oc: string; item: string; numero: string; grupo: string }
 
 /** o item como a tela o manda (estado completo): grade na proporcao P:M = 1:1, cores como ordem/cor/apelido/qtd */
@@ -59,7 +59,7 @@ function itemJson(fam: Fam, id: string | null, produto: string | null, cores: Co
     grupo_id: grupo,
     grade_proporcao: PROP,
     grade_detalhe: gd,
-    variantes: cores.map((x) => ({ ordem: x.ordem, cor_id: x.cor ?? null, cor_apelido_id: null, peso: 0, qtd: x.qtd })),
+    variantes: cores.map((x) => ({ ordem: x.ordem, cor_id: x.cor ?? null, cor_apelido_id: null, peso: x.peso ?? 0, qtd: x.qtd })),
     qtd_total: cores.reduce((a, x) => a + x.qtd, 0),
     [colVu(fam)]: 10,
     desconto_pct: 0,
@@ -720,6 +720,49 @@ describe.skipIf(!RODA)("e2-grade-oc (999740) - OC -> produto -> card (etapa i: S
           );
           await comoUsuario(c);
           expect(await roda()).toEqual(depois);
+        });
+      });
+
+      // ───────── rodada de correcao 1 / T4-c4b (I-1): a OC NUNCA muda o peso de cor que o produto ja tem ─────────
+      it("T4-c4b peso: item com peso diferente para cor que o produto JA tem nao muda o peso do produto (so o peso; e junto com a quantidade); sem evento so por peso", async () => {
+        await withTx(async (c) => {
+          const m = await monta(c, fam);
+          await jwt(c, null);
+          await c.query(`UPDATE public.${tabVar(fam)} SET peso = 2 WHERE ${colVar(fam)} = $1`, [m.p.produto]);
+          await comoUsuario(c);
+          const pesos = async () => (await lePrd(c, m.p)).v.map((x) => Number(x.peso));
+          expect(await pesos()).toEqual([2, 2]);
+          // so o peso muda no item (2 -> 3, 5): o item conta como tocado, o produto fica como esta e nao ha evento
+          await salva(c, fam, m.oc, [itemJson(fam, m.item, m.p.produto, [{ ordem: 0, qtd: 60, peso: 3 }, { ordem: 1, qtd: 40, peso: 5 }], m.grupo)]);
+          expect(await pesos()).toEqual([2, 2]);
+          expect(await aud(c, m.p.produto, m.numero)).toHaveLength(0);
+          // peso e quantidade juntos: a quantidade chega, o peso continua o do produto, e o evento nao traz Pesos (nenhuma cor nova)
+          await salva(c, fam, m.oc, [itemJson(fam, m.item, m.p.produto, [{ ordem: 0, qtd: 80, peso: 9 }, { ordem: 1, qtd: 40, peso: 0 }], m.grupo)]);
+          const d = await lePrd(c, m.p);
+          expect(d.v.map((x) => [x.qtd, Number(x.peso)])).toEqual([[80, 2], [40, 2]]);
+          const ev = await aud(c, m.p.produto, m.numero);
+          expect(ev).toHaveLength(1);
+          expect(Object.keys(ev[0].dados)).not.toContain("Pesos");
+          // idem pela funcao, com a chave de peso presente
+          expect((await chamaFn(c, fam, m.item)).aplicou).toBe(false);
+          expect(await pesos()).toEqual([2, 2]);
+        });
+      });
+
+      it("T4-c4b peso: cor NOVA nasce com o peso do item (ou 0) e o evento traz a chave de texto Pesos (nome da cor da loja); quem nao ve custo continua vendo a chave", async () => {
+        await withTx(async (c) => {
+          const [ca, cb, cc, cd] = [await criaCor(c, "A"), await criaCor(c, "B"), await criaCor(c, "C"), await criaCor(c, "D")];
+          const m = await monta(c, fam, [60, 40], [ca, cb]);
+          await salva(c, fam, m.oc, [itemJson(fam, m.item, m.p.produto, [{ ordem: 0, qtd: 60, cor: ca, peso: 7 }, { ordem: 1, qtd: 40, cor: cb }, { ordem: 2, qtd: 20, cor: cc, peso: 1.5 }, { ordem: 3, qtd: 20, cor: cd }], m.grupo)]);
+          const d = await lePrd(c, m.p);
+          expect(d.v.map((x) => [x.ordem, Number(x.peso), x.qtd])).toEqual([[0, 0, 60], [1, 0, 40], [2, 1.5, 20], [3, 0, 20]]);
+          const ev = await aud(c, m.p.produto, m.numero);
+          expect(ev).toHaveLength(1);
+          const pesos = (ev[0].dados as Record<string, { para?: string }>)["Pesos"]?.para ?? "";
+          expect(pesos).toMatch(/^v2 E2G C [0-9a-f]{6}: 1\.5; v3 E2G D [0-9a-f]{6}: 0$/);
+          expect(pesos).not.toMatch(/v0|v1/);
+          const mk = (await mascarado(c, fam, ev[0].dados)) as Record<string, { para?: string }>;
+          expect(mk["Pesos"]?.para).toBe(pesos);
         });
       });
 

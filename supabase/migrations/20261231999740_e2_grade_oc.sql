@@ -1,10 +1,10 @@
--- E2: GRADE DO PRODUTO ACABADO/IMPORTADO <-> CARD EM MAO DUPLA (Deploy E, parte d) - Tarefa 4: OC -> produto -> card e reabrir o custo (etapas i e ii: Salvar dos itens da OC, vincular e reabrir o custo) (20261231999740).
+-- E2: GRADE DO PRODUTO ACABADO/IMPORTADO <-> CARD EM MAO DUPLA (Deploy E, parte d) - Tarefa 4: OC -> produto -> card e reabrir o custo (Salvar dos itens da OC, vincular, reabrir o custo com T4-c5, e a rodada de correcao 1: peso nunca muda pela OC e dados forjados falham fechado) (20261231999740).
 -- GERADA por .superpowers/sdd/2026-12-26-grade-pa-pi/mig/gerar-e2.mjs (alvo 740) a partir do texto VIVO (pg_get_functiondef) da copia - NUNCA editar os corpos a mao (mude o gerador e gere de novo).
 -- O QUE FAZ: 2 funcoes internas NOVAS (EXECUTE fechado) + 5 funcoes REDEFINIDAS (texto vivo + trocas exatas):
 --   novas: _grade_comprado_item_foto, _grade_comprado_oc_para_produto.
 --   OC -> produto -> card: o Salvar dos itens da OC (PA e PI, `_salvar_oc_*_itens_core`) passa a travar card e produto pela ordem unica (OC, card, CAD, card, produto) logo depois do cabecalho e, para cada item TOCADO com produto
 --     (pedida, quantidade total, proporcao, cores ou produto diferentes do gravado; item novo digitado com produto conta; item nascido de Adicionar produto nao), levar a grade do pedido ao PRODUTO (proporcao, quantidade total e cores:
---     cor nova vira variante sem SKU, cor trocada troca, cor tirada sai; peso so se o item traz peso maior que zero) e, por ele, ao CARD e a Explosao, com 1 evento na Auditoria (motivo 'Grade espelhada da OC <numero>').
+--     cor nova vira variante sem SKU (com o peso do item ou 0; chave 'Pesos' na Auditoria), cor trocada troca, cor tirada sai; o peso de cor que o produto ja tem NUNCA muda pela OC, T4-c4b) e, por ele, ao CARD e a Explosao, com 1 evento na Auditoria (motivo 'Grade espelhada da OC <numero>').
 --     Fora da proporcao recusa P0001 'grade_fora_proporcao' (nada grava); cor travada pela Integracao recusa 42501 'integracao_travado: variantes' (antes do custo fechado); card com custo fechado: o pedido salva e a grade NAO chega ao produto nem ao card;
 --     item recebido ou sem produto: nada. Item nao tocado nao e processado (divergencia antiga fica para o acerto da ida). Falha fechada em numero de cor invalido (P0001 'grade_linhas_invalidas').
 --   Vincular (PA e PI, `_vincular_oc_*_core`): le o card do produto sem trava, trava o cabecalho da OC e depois card e produto pela ordem unica, le o vinculo de novo; ao VINCULAR um item avulso a grade do pedido vai para o produto e o card
@@ -32,7 +32,7 @@
 --     ANTES  49246c02994ba431499e1a59e2a7ef5d
 --     DEPOIS 2196c9f51c9a952ac090efb2afdac39b
 --   public._grade_comprado_item_foto(jsonb,jsonb,jsonb,integer)   NOVA cf597db25b1ef389e88c6a3696430953
---   public._grade_comprado_oc_para_produto(text,uuid,text,boolean)   NOVA 6c2bce8505249f3a5a033beb00c913ef
+--   public._grade_comprado_oc_para_produto(text,uuid,text,boolean)   NOVA 223211bef9699d6afc3d2e229e908a12
 -- =======================================================================================================
 SET client_encoding = 'UTF8';
 BEGIN;
@@ -83,7 +83,7 @@ BEGIN
   END LOOP;
   FOR f IN SELECT * FROM (VALUES
       ('public._grade_comprado_item_foto(jsonb,jsonb,jsonb,integer)', 'cf597db25b1ef389e88c6a3696430953'),
-      ('public._grade_comprado_oc_para_produto(text,uuid,text,boolean)', '6c2bce8505249f3a5a033beb00c913ef')) AS t(sig, md5) LOOP
+      ('public._grade_comprado_oc_para_produto(text,uuid,text,boolean)', '223211bef9699d6afc3d2e229e908a12')) AS t(sig, md5) LOOP
     IF to_regprocedure(f.sig) IS NOT NULL THEN
       v := md5(pg_get_functiondef(to_regprocedure(f.sig)));
       IF v IS DISTINCT FROM f.md5 THEN
@@ -161,10 +161,11 @@ DECLARE
   v_card jsonb;
   v_qv integer;
   v_soma numeric;
+  v_pesos text;
   r record;
 BEGIN
-  -- a grade do PEDIDO (item da OC) manda no produto e, por ele, no card: proporcao e quantidade total do produto, as cores (variantes casadas por ordem: cor, apelido, quantidade = soma da pedida da cor; peso so se o item traz peso maior que zero;
-  -- cor nova nasce com peso 0 e distribuicao vazia; cor que nao esta no item sai) e depois o card (grade e Explosao) pelo espelho do produto. Quem chama ja travou card e produto (ordem unica) e decidiu se o item foi tocado.
+  -- a grade do PEDIDO (item da OC) manda no produto e, por ele, no card: proporcao e quantidade total do produto, as cores (variantes casadas por ordem: cor, apelido, quantidade = soma da pedida da cor; o peso da cor que o produto ja tem NUNCA muda;
+  -- cor nova nasce com o peso do item (ou 0) e distribuicao vazia; cor que nao esta no item sai) e depois o card (grade e Explosao) pelo espelho do produto. Quem chama ja travou card e produto (ordem unica) e decidiu se o item foi tocado.
   -- Devolve {aplicou, pulou}: pulou = sem_produto | recebido | custo_fechado | nulo. Ordem: item (1) -> proporcao (2) -> cores travadas pela Integracao (4) -> custo fechado (3) -> produto (5) -> card (6)
   IF _familia IS DISTINCT FROM 'pa' AND _familia IS DISTINCT FROM 'pi' THEN
     RAISE EXCEPTION 'grade_comprado_familia: use pa ou pi' USING ERRCODE = 'P0001';
@@ -294,20 +295,28 @@ BEGIN
                   CASE WHEN (e ->> 'peso') ~ '^[0-9]{1,6}([.][0-9]{1,2})?$' THEN CASE WHEN (e ->> 'peso')::numeric > 0 THEN (e ->> 'peso')::numeric END END AS peso
              FROM jsonb_array_elements(v_var) e ORDER BY 1 LOOP
     v_qv := coalesce((v_q ->> r.ordem::text)::numeric, 0)::integer;
+    -- T4-c4b: o peso de uma cor que o produto JA tem (casada por ordem) NUNCA muda pela OC; so a cor NOVA nasce com o peso do item (ou 0) e entra na lista de pesos da Auditoria (nome da cor so da loja do produto)
+    IF NOT EXISTS (SELECT 1 FROM public.produto_acabado_variantes z WHERE _familia = 'pa' AND z.produto_acabado_id = v_prod AND z.ordem = r.ordem
+                   UNION ALL
+                   SELECT 1 FROM public.produto_importado_variantes z WHERE _familia = 'pi' AND z.produto_importado_id = v_prod AND z.ordem = r.ordem) THEN
+      v_pesos := coalesce(v_pesos || '; ', '') || 'v' || r.ordem || coalesce(' ' || (SELECT nullif(concat_ws('/', c.nome, ap.nome), '')
+                                                                                  FROM (SELECT 1) z LEFT JOIN public.cores c ON c.id = r.cor AND c.tenant_id = v_ptenant
+                                                                                                    LEFT JOIN public.cores_apelido ap ON ap.id = r.ap AND ap.tenant_id = v_ptenant), '') || ': ' || coalesce(r.peso, 0)::text;
+    END IF;
     IF _familia = 'pa' THEN
       IF EXISTS (SELECT 1 FROM public.produto_acabado_variantes pv WHERE pv.produto_acabado_id = v_prod AND pv.ordem = r.ordem) THEN
-        UPDATE public.produto_acabado_variantes pv SET cor_id = r.cor, cor_apelido_id = r.ap, qtd = v_qv, peso = coalesce(r.peso, pv.peso)
+        UPDATE public.produto_acabado_variantes pv SET cor_id = r.cor, cor_apelido_id = r.ap, qtd = v_qv
          WHERE pv.produto_acabado_id = v_prod AND pv.ordem = r.ordem
-           AND (pv.cor_id, pv.cor_apelido_id, pv.qtd, pv.peso) IS DISTINCT FROM (r.cor, r.ap, v_qv, coalesce(r.peso, pv.peso));
+           AND (pv.cor_id, pv.cor_apelido_id, pv.qtd) IS DISTINCT FROM (r.cor, r.ap, v_qv);
       ELSE
         INSERT INTO public.produto_acabado_variantes (tenant_id, produto_acabado_id, ordem, cor_id, cor_apelido_id, peso, qtd, distribuicao)
         VALUES (v_ptenant, v_prod, r.ordem, r.cor, r.ap, coalesce(r.peso, 0), v_qv, '{}'::jsonb);
       END IF;
     ELSE
       IF EXISTS (SELECT 1 FROM public.produto_importado_variantes pv WHERE pv.produto_importado_id = v_prod AND pv.ordem = r.ordem) THEN
-        UPDATE public.produto_importado_variantes pv SET cor_id = r.cor, cor_apelido_id = r.ap, qtd = v_qv, peso = coalesce(r.peso, pv.peso)
+        UPDATE public.produto_importado_variantes pv SET cor_id = r.cor, cor_apelido_id = r.ap, qtd = v_qv
          WHERE pv.produto_importado_id = v_prod AND pv.ordem = r.ordem
-           AND (pv.cor_id, pv.cor_apelido_id, pv.qtd, pv.peso) IS DISTINCT FROM (r.cor, r.ap, v_qv, coalesce(r.peso, pv.peso));
+           AND (pv.cor_id, pv.cor_apelido_id, pv.qtd) IS DISTINCT FROM (r.cor, r.ap, v_qv);
       ELSE
         INSERT INTO public.produto_importado_variantes (tenant_id, produto_importado_id, ordem, cor_id, cor_apelido_id, peso, qtd, distribuicao)
         VALUES (v_ptenant, v_prod, r.ordem, r.cor, r.ap, coalesce(r.peso, 0), v_qv, '{}'::jsonb);
@@ -365,6 +374,10 @@ BEGIN
           LEFT JOIN public.cores_apelido ap ON ap.id = q.cor_apelido_id AND ap.tenant_id = v_ptenant) n ON true;
     IF v_cores IS NOT NULL THEN
       v_diff := v_diff || jsonb_build_object('Cores', jsonb_build_object('para', v_cores));
+    END IF;
+    -- T4-c4b: chave de TEXTO (nao some para quem nao ve custo) com o peso de cada cor NOVA; o peso de cor que ja existia nao muda pela OC e por isso nao aparece
+    IF v_pesos IS NOT NULL THEN
+      v_diff := v_diff || jsonb_build_object('Pesos', jsonb_build_object('para', v_pesos));
     END IF;
     IF v_diff <> '{}'::jsonb THEN
       PERFORM public._audit_acao('editou', CASE WHEN _familia = 'pa' THEN 'Produto Acabado' ELSE 'Produto Importado' END, v_tab, v_prod, v_ptenant,
@@ -1342,7 +1355,7 @@ BEGIN
   END IF;
   FOR f IN SELECT * FROM (VALUES
       ('public._grade_comprado_item_foto(jsonb,jsonb,jsonb,integer)', 'cf597db25b1ef389e88c6a3696430953'),
-      ('public._grade_comprado_oc_para_produto(text,uuid,text,boolean)', '6c2bce8505249f3a5a033beb00c913ef')) AS t(sig, md5) LOOP
+      ('public._grade_comprado_oc_para_produto(text,uuid,text,boolean)', '223211bef9699d6afc3d2e229e908a12')) AS t(sig, md5) LOOP
     IF md5(pg_get_functiondef(to_regprocedure(f.sig))) IS DISTINCT FROM f.md5 THEN
       RAISE EXCEPTION 'e2g9974_pos: % nao ficou no texto esperado', f.sig USING ERRCODE = 'P0001';
     END IF;

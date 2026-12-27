@@ -1,4 +1,4 @@
--- DROP opcional das funcoes novas da Tarefa 4: OC -> produto -> card e reabrir o custo (etapas i e ii: Salvar dos itens da OC, vincular e reabrir o custo) (20261231999740): apaga 2 funcoes. Rode SO depois do supabase/rollback/20261231999740_e2_grade_oc_down.sql (os nucleos de antes nao as chamam) e dos _down_drop das tarefas seguintes da frente.
+-- DROP opcional das funcoes novas da Tarefa 4: OC -> produto -> card e reabrir o custo (Salvar dos itens da OC, vincular, reabrir o custo com T4-c5, e a rodada de correcao 1: peso nunca muda pela OC e dados forjados falham fechado) (20261231999740): apaga 2 funcoes. Rode SO depois do supabase/rollback/20261231999740_e2_grade_oc_down.sql (os nucleos de antes nao as chamam) e dos _down_drop das tarefas seguintes da frente.
 -- Exige confirmacao na mesma sessao:
 --   psql -v ON_ERROR_STOP=1 -c "SET app.confirmo_apagar_e2_grade='sim'" -f supabase/rollback/20261231999740_e2_grade_oc_down_drop.sql
 -- Recusa enquanto qualquer outra funcao de public citar uma delas. Sem trava de tabela.
@@ -18,7 +18,7 @@ BEGIN
   END IF;
   FOR f IN SELECT * FROM (VALUES
       ('public._grade_comprado_item_foto(jsonb,jsonb,jsonb,integer)', 'cf597db25b1ef389e88c6a3696430953'),
-      ('public._grade_comprado_oc_para_produto(text,uuid,text,boolean)', '6c2bce8505249f3a5a033beb00c913ef')) AS t(sig, md5) LOOP
+      ('public._grade_comprado_oc_para_produto(text,uuid,text,boolean)', '223211bef9699d6afc3d2e229e908a12')) AS t(sig, md5) LOOP
     IF to_regprocedure(f.sig) IS NOT NULL THEN
       v := md5(pg_get_functiondef(to_regprocedure(f.sig)));
       IF v IS DISTINCT FROM f.md5 THEN
