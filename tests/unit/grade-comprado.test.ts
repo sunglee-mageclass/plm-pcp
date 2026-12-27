@@ -179,10 +179,10 @@ describe("mensagemGradeComprado — cada recusa do banco vira texto da tela", ()
   });
   it("grade_fora_proporcao: devolve a cor e a linha esperada", () => {
     expect(mensagemGradeComprado("P0001", 'grade_fora_proporcao: v3 esperado {"G": 1, "M": 2, "P": 1}')).toBe(
-      "A grade da Cor 3 não segue a proporção do produto. Para o total dela, a linha certa é: G 1 · M 2 · P 1. Verifique a proporção.",
+      "A grade de uma das cores não segue a proporção do produto. Para o total dela, a linha certa é: G 1 · M 2 · P 1. Verifique a proporção.",
     );
     expect(mensagemGradeComprado("P0001", 'grade_fora_proporcao: v0 esperado {"UN": 5}')).toBe(
-      "A grade da Cor 0 não segue a proporção do produto. Para o total dela, a linha certa é: UN 5. Verifique a proporção.",
+      "A grade de uma das cores não segue a proporção do produto. Para o total dela, a linha certa é: UN 5. Verifique a proporção.",
     );
   });
   it("grade_fora_proporcao com esperado {} = o produto não tem proporção → TEXTO_SEM_PROPORCAO", () => {
@@ -201,10 +201,11 @@ describe("mensagemGradeComprado — cada recusa do banco vira texto da tela", ()
     expect(lerGradeForaProporcao('grade_fora_proporcao: v1 esperado {"P": "x"}')).toBeNull(); // valor que não é número
     expect(lerGradeForaProporcao('grade_fora_proporcao: v1 esperado ["P"]')).toBeNull(); // lista não é linha
   });
-  it("grade_cor_sem_variante: v<n> → diz qual cor", () => {
+  it("grade_cor_sem_variante: v<n> → sem número de cor (a `ordem` crua erraria a cor; Ruling T12-c)", () => {
     expect(mensagemGradeComprado("P0001", "grade_cor_sem_variante: v2")).toBe(
-      "A grade tem a Cor 2, que não existe nas cores do produto. Confira as cores e salve de novo.",
+      "A grade tem uma cor que não existe nas cores do produto. Confira as cores e salve de novo.",
     );
+    for (const m of ["grade_cor_sem_variante: v0", "grade_fora_proporcao: v0 esperado {\"UN\": 5}", "grade_total_invalido: v4"]) expect(mensagemGradeComprado("P0001", m), m).not.toMatch(/Cor \d/);
   });
   it("grade_sem_proporcao → TEXTO_SEM_PROPORCAO", () => {
     expect(mensagemGradeComprado("P0001", "grade_sem_proporcao")).toBe(TEXTO_SEM_PROPORCAO);
@@ -241,7 +242,7 @@ describe("mensagemGradeComprado — cada recusa do banco vira texto da tela", ()
     expect(mensagemGradeComprado("P0001", "grade_total_invalido: o total do pedido difere da soma da pedida")).toBe(
       "A soma das cores não bate com a quantidade total. Confira os números e salve de novo.",
     );
-    expect(mensagemGradeComprado("P0001", "grade_total_invalido: v4")).toBe("A quantidade da Cor 4 é grande demais. Confira os números e salve de novo.");
+    expect(mensagemGradeComprado("P0001", "grade_total_invalido: v4")).toBe("A quantidade de uma das cores é grande demais. Confira os números e salve de novo.");
   });
   it("origem_com_oc, origem_e_grade_juntas, vinculo_com_oc, card_ja_tem_produto (sem dois-pontos)", () => {
     expect(mensagemGradeComprado("P0001", "origem_com_oc")).toBe("Este card já tem OC ou grade recebida: a origem não pode mais ser trocada.");
@@ -268,8 +269,8 @@ describe("mensagemErro — a recusa chega ao toast sem nenhum ramo anterior engo
   it.each([
     [P1("grade_pela_oc: BELDIV-00123"), /Ajuste pela OC nº BELDIV-00123\./],
     [P1("grade_real_existe"), /já foi recebido/],
-    [P1('grade_fora_proporcao: v2 esperado {"M": 2, "P": 1}'), /Cor 2.*M 2 · P 1/],
-    [P1("grade_cor_sem_variante: v7"), /Cor 7/],
+    [P1('grade_fora_proporcao: v2 esperado {"M": 2, "P": 1}'), /uma das cores.*M 2 · P 1/],
+    [P1("grade_cor_sem_variante: v7"), /uma cor que não existe/],
     [P1("grade_sem_proporcao"), /Defina a proporção/],
     [P1("aplicar_ao_modelo_aposentado"), /não existe mais/],
     [P1("sim_so_card_interno"), /só vale para card interno/],
@@ -277,7 +278,7 @@ describe("mensagemErro — a recusa chega ao toast sem nenhum ramo anterior engo
     [P1("grade_comprado_familia: use pa ou pi"), /família de tamanhos/],
     [P1("grade_grupo_diferente: o grupo do pedido difere do grupo do produto"), /família de tamanhos/],
     [P1("grade_linhas_invalidas: cor repetida no pedido"), /sem cor válida/],
-    [P1("grade_total_invalido: v1"), /Cor 1/],
+    [P1("grade_total_invalido: v1"), /uma das cores é grande demais/],
     [P1("grade_total_invalido: o total do pedido difere da soma da pedida"), /soma das cores/],
     [P1("origem_com_oc"), /origem não pode mais ser trocada/],
     [P1("origem_e_grade_juntas"), /dois passos/],

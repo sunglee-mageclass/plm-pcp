@@ -1043,14 +1043,12 @@ export function mensagemGradeComprado(code: string, msg: string): string | null 
       const linha = Object.entries(f.esperado).map(([k, v]) => `${k} ${v}`).join(" · ");
       // esperado {}: o produto não tem proporção (o banco só devolve {} aqui nesse caso) — o conserto é definir a proporção, não mexer na cor.
       if (!linha) return TEXTO_SEM_PROPORCAO;
-      return `A grade da Cor ${f.varianteNumero} não segue a proporção do produto. Para o total dela, a linha certa é: ${linha}. ${TEXTO_VERIFIQUE_PROPORCAO}`;
+      // Sem número de cor de propósito (Ruling T12-c): esta função não conhece a lista de cores do produto, e a `ordem` crua começa em 1 na maioria dos produtos e em 0 em alguns — "Cor 0" ou "Cor n" erraria a cor.
+      // As telas que sabem o nome (Lista, card, Exportar, Explosão) trocam este texto pelo nome da cor.
+      return `A grade de uma das cores não segue a proporção do produto. Para o total dela, a linha certa é: ${linha}. ${TEXTO_VERIFIQUE_PROPORCAO}`;
     }
-    case "grade_cor_sem_variante": {
-      const n = /^v(\d+)$/.exec(resto)?.[1];
-      return n === undefined
-        ? "A grade tem uma cor que não existe nas cores do produto. Confira as cores e salve de novo."
-        : `A grade tem a Cor ${n}, que não existe nas cores do produto. Confira as cores e salve de novo.`;
-    }
+    case "grade_cor_sem_variante":
+      return "A grade tem uma cor que não existe nas cores do produto. Confira as cores e salve de novo.";
     case "grade_sem_proporcao":
       return TEXTO_SEM_PROPORCAO;
     case "aplicar_ao_modelo_aposentado":
@@ -1064,7 +1062,7 @@ export function mensagemGradeComprado(code: string, msg: string): string | null 
       return /limite/.test(resto) ? TEXTO_GRADE_COR_OU_LIMITE : TEXTO_GRADE_LINHA_SEM_COR;
     case "grade_total_invalido": {
       const n = /^v(\d+)$/.exec(resto)?.[1];
-      return n === undefined ? TEXTO_GRADE_SOMA_NAO_BATE : `A quantidade da Cor ${n} é grande demais. Confira os números e salve de novo.`;
+      return n === undefined ? TEXTO_GRADE_SOMA_NAO_BATE : "A quantidade de uma das cores é grande demais. Confira os números e salve de novo.";
     }
     case "origem_com_oc":
       return TEXTO_GRADE_ORIGEM_COM_OC;
