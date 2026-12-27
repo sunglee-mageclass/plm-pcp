@@ -6,6 +6,7 @@
 // como o banco: assim o teste prova que a tela nunca manda uma mudança sem a janela, e não só que ela abre a janela quando acha que deve.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { readFileSync } from "node:fs";
+import { linhasDaDiferenca, rotuloDaCor } from "@/components/producao/explosao/grade-card";
 
 const toastMock = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn(), message: vi.fn() }));
 /** O que `explosao_baixa_divergencias()` devolve neste teste (ou o erro). */
@@ -284,5 +285,56 @@ describe("Explosão: card comprado enviado, não recebido, planejada ≠ grade d
     await clicar(confirmarSalvar()!);                                      // leitura voltou: o Confirmar passa
     await aguardar(() => rpcs("salvar_explosao").length === 1, "salvar_explosao chamado", 3000);
     expect(rpcs("salvar_explosao")[0].payload).toMatchObject({ _enviar: true });
+  });
+
+  // E2 (Task 12, rodada 2 · T12-c): a cor SEM nome é "Cor <posição da cor na lista do produto, de 1 em diante>" (a regra do Exportar), nunca a `ordem` crua nem `ordem + 1`.
+  // A diferença só cai numa cor por teste, para a janela provar o número de cada uma.
+  const abrirJanelaComCores = async (cores: Array<{ ordem: number; plan: number; card: number }>) => {
+    comprado("revenda", 80, { variantes: cores.map((c) => ({ ordem: c.ordem })) });   // sem `cor`/`apelido` = cor sem nome
+    FAKE.linhas.modelo_grades = cores.map((c) => ({ modelo_id: "m1", variante_numero: c.ordem, grades: { P: c.card } }));
+    FAKE.linhas.cad_grades = cores.map((c) => ({ cad_id: "c1", variante_numero: c.ordem, grades_planejadas: { P: c.plan }, grade_total_planejada: c.plan }));
+    await montarDetalhe();
+    await aguardar(() => !!aviso(), "aviso da grade diferente", 5000);
+    await aguardar(() => salvarBtn().some((b) => !b.disabled), "Salvar habilitado", 5000);
+    await clicar(salvarBtn().find((b) => !b.disabled)!);
+    await aguardar(() => !!dialogo(), "janela Isto muda a baixa de estoque", 3000);
+  };
+  it("sem nome, ordem das cores começando em 1: a cor 1 é 'Cor 1' (não 'Cor 2' = ordem + 1) e só as cores que diferem entram", async () => {
+    await abrirJanelaComCores([{ ordem: 1, plan: 100, card: 80 }, { ordem: 2, plan: 50, card: 50 }]);
+    expect(textoDialogo()).toContain("Cor 1: P 100 → P 80");
+    expect(textoDialogo()).not.toContain("Cor 2:");
+    expect(textoDialogo()).not.toContain("Cor 0");
+  });
+  it("sem nome, ordem das cores começando em 0: 'Cor 1' e 'Cor 2' (nunca 'Cor 0')", async () => {
+    await abrirJanelaComCores([{ ordem: 0, plan: 100, card: 80 }, { ordem: 1, plan: 50, card: 40 }]);
+    expect(textoDialogo()).toContain("Cor 1: P 100 → P 80");
+    expect(textoDialogo()).toContain("Cor 2: P 50 → P 40");
+    expect(textoDialogo()).not.toContain("Cor 0");
+  });
+  it("sem nome, ordens com falha (3 e 5): a posição na lista do produto, não a ordem crua nem a ordem + 1", async () => {
+    await abrirJanelaComCores([{ ordem: 3, plan: 100, card: 80 }, { ordem: 5, plan: 50, card: 40 }]);
+    expect(textoDialogo()).toContain("Cor 1: P 100 → P 80");
+    expect(textoDialogo()).toContain("Cor 2: P 50 → P 40");
+    for (const errado of ["Cor 3", "Cor 4", "Cor 5", "Cor 6"]) expect(textoDialogo(), errado).not.toContain(errado);
+  });
+});
+
+// A regra pura do rótulo (`grade-card.ts`), sem a tela: o que o Exportar (`nomesDasCores`) faz, mais o caso da cor que o produto não tem.
+describe("rótulo da cor sem nome na janela da Explosão (regra pura)", () => {
+  const dif = (ordens: number[], plan: Record<string, number>, card: Record<string, number>, nomes: Record<string, string> = {}) => {
+    const g = (o: Record<string, number>) => Object.fromEntries(Object.entries(o).map(([c, q]) => [c, { P: q }]));
+    return linhasDaDiferenca(g(plan), g(card), (n) => nomes[n], ordens);
+  };
+  it("posição na lista do produto, de 1 em diante, com a ordem começando em 0 ou em 1", () => {
+    expect(dif([0, 1, 2], { 0: 10, 1: 10, 2: 10 }, { 0: 1, 1: 1, 2: 1 })).toEqual(["Cor 1: P 10 → P 1", "Cor 2: P 10 → P 1", "Cor 3: P 10 → P 1"]);
+    expect(dif([1, 2, 3], { 1: 10, 2: 10, 3: 10 }, { 1: 1, 2: 1, 3: 1 })).toEqual(["Cor 1: P 10 → P 1", "Cor 2: P 10 → P 1", "Cor 3: P 10 → P 1"]);
+  });
+  it("o nome vence a posição; a cor sem nome ao lado de uma com nome conta a posição na lista inteira", () => {
+    expect(dif([1, 2], { 1: 10, 2: 10 }, { 1: 1, 2: 1 }, { 1: "Preto" })).toEqual(["Preto: P 10 → P 1", "Cor 2: P 10 → P 1"]);
+  });
+  it("a cor da grade que o produto não tem entra na lista no lugar dela e não repete o número de outra cor; sem lista, conta só as cores da grade", () => {
+    expect(dif([1, 2], { 1: 10, 7: 10 }, { 1: 1, 7: 1 })).toEqual(["Cor 1: P 10 → P 1", "Cor 3: P 10 → P 1"]);
+    expect(dif([], { 4: 10, 9: 10 }, { 4: 1, 9: 1 })).toEqual(["Cor 1: P 10 → P 1", "Cor 2: P 10 → P 1"]);
+    expect(rotuloDaCor("0", undefined, [0, 1])).toBe("Cor 1");
   });
 });

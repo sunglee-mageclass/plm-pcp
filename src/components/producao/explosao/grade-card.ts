@@ -34,16 +34,25 @@ export const chaveDaGrade = chave;
 const fmtLinha = (l: Record<string, number> | undefined): string =>
   l ? Object.entries(l).map(([t, q]) => `${t.includes("|") ? t.split("|")[1] : t} ${q}`).join(" · ") : "sem grade";
 
-/** O nome da cor na janela: o que a tela souber (cor − apelido do produto) ou, sem nome, o número + 1 (`variante_numero` começa em 0 nos dados; "Cor 0" nunca aparece). */
-export function rotuloDaCor(numero: string, nomeDaCor?: (numero: string) => string | null | undefined): string {
+/**
+ * O nome da cor na janela: o que a tela souber (cor − apelido do produto) ou, sem nome, "Cor <posição>" — a POSIÇÃO da cor na lista de cores do produto, de 1 em diante
+ * (a mesma regra do Exportar, `nomesDasCores`). Nunca a `ordem` crua nem `ordem + 1`: a `ordem` começa em 1 em quase todos os produtos e em 0 em alguns, e a posição não depende disso.
+ * `ordensDaLista` = as `ordem` de TODAS as cores do produto (com ou sem nome). Uma cor da grade que o produto não tem (a planejada tem, o produto não) entra na lista no lugar dela,
+ * para ainda ter uma posição — o chamador (`linhasDaDiferenca`) já soma à lista as cores que aparecem na grade, para duas cores diferentes não receberem o mesmo número.
+ */
+export function rotuloDaCor(numero: string, nomeDaCor?: (numero: string) => string | null | undefined, ordensDaLista: readonly number[] = []): string {
   const nome = (nomeDaCor?.(numero) ?? "").trim();
   if (nome) return nome;
   const n = Number(numero);
-  return Number.isInteger(n) && n >= 0 ? `Cor ${n + 1}` : `Cor ${numero}`;
+  if (!Number.isFinite(n)) return "Cor ?";
+  const lista = [...new Set([...ordensDaLista.filter((o) => Number.isFinite(o)), n])].sort((a, b) => a - b);
+  return `Cor ${lista.indexOf(n) + 1}`;
 }
 
 /** "Preto: P 100 → P 80" (ou "Cor 1: …" sem o nome) — só as cores que diferem, para a janela de confirmação. */
-export function linhasDaDiferenca(planejada: GradesPorCor, card: GradesPorCor, nomeDaCor?: (numero: string) => string | null | undefined): string[] {
+export function linhasDaDiferenca(planejada: GradesPorCor, card: GradesPorCor, nomeDaCor?: (numero: string) => string | null | undefined, ordensDoProduto: readonly number[] = []): string[] {
   const cores = [...new Set([...Object.keys(planejada), ...Object.keys(card)])].sort((a, b) => Number(a) - Number(b));
-  return cores.filter((c) => chave({ [c]: planejada[c] ?? {} }) !== chave({ [c]: card[c] ?? {} })).map((c) => `${rotuloDaCor(c, nomeDaCor)}: ${fmtLinha(planejada[c])} → ${fmtLinha(card[c])}`);
+  // A lista das posições: as cores do produto + as que a grade traz (uma cor fora do produto não repete o número de outra).
+  const lista = [...ordensDoProduto, ...cores.map(Number)];
+  return cores.filter((c) => chave({ [c]: planejada[c] ?? {} }) !== chave({ [c]: card[c] ?? {} })).map((c) => `${rotuloDaCor(c, nomeDaCor, lista)}: ${fmtLinha(planejada[c])} → ${fmtLinha(card[c])}`);
 }
