@@ -1909,6 +1909,12 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
                       const mostrada = chaveDaGrade(gradeCard!.card);
                       void (async () => {
                         const r = await relerGradeCard();
+                        // Uma confirmação só: nesta espera a janela segue aberta, e Cancelar (ou Esc) é "não confirmei". Fechada, nada é mandado e as travas do clique duplo se soltam (o Salvar fica livre).
+                        if (!janelaAbertaRef.current || !vivoRef.current) {
+                          enviandoRef.current = false;
+                          salvandoRef.current = false;
+                          return;
+                        }
                         // Leitura que falhou NÃO é "a grade mudou": o texto diz que não conferiu (nada foi mandado; a janela segue aberta para tentar de novo).
                         const naoConferiu = r.isError || !r.data;
                         if (naoConferiu || chaveDaGrade(r.data!.card) !== mostrada) {

@@ -287,6 +287,33 @@ describe("Explosão: card comprado enviado, não recebido, planejada ≠ grade d
     expect(rpcs("salvar_explosao")[0].payload).toMatchObject({ _enviar: true });
   });
 
+  // Uma confirmação só (regra do Deploy B, `manual-baixa-salvar-explosao.test.ts`): com a grade diferente o Confirmar RELÊ o card antes de mandar, e nessa espera a janela segue aberta. Quem
+  // clica em Cancelar (ou Esc) nesse intervalo cancelou: a releitura, ao voltar, NÃO manda nada, e o Salvar continua livre (as travas do clique duplo se soltam).
+  it("Confirmar e, DURANTE a releitura do card, Cancelar: nada é mandado quando a releitura volta e o Salvar fica livre para outra tentativa", async () => {
+    comprado("revenda", 80);
+    await montarDetalhe();
+    await aguardar(() => !!aviso(), "aviso da grade diferente", 5000);
+    await aguardar(() => salvarBtn().some((b) => !b.disabled), "Salvar habilitado", 5000);
+    await clicar(salvarBtn().find((b) => !b.disabled)!);
+    await aguardar(() => !!dialogo(), "janela Isto muda a baixa de estoque", 3000);
+    const soltar = FAKE.segurar("modelo_grades");              // a releitura do card fica no meio do caminho
+    await clicar(confirmarSalvar()!);
+    await esperar(50);
+    expect(gravacoes()).toHaveLength(0);                       // ainda esperando a releitura
+    await clicar(cancelar()!);                                 // a pessoa desiste com a releitura no ar
+    await aguardar(() => !dialogo(), "janela fechada pelo Cancelar", 3000);
+    soltar();                                                  // a releitura volta (a mesma grade que a janela mostrou)
+    await esperar(300);
+    expect(gravacoes()).toHaveLength(0);                       // cancelou: nada é mandado
+    // e o Salvar não ficou travado pelas travas do clique duplo: abre a janela de novo e o Confirmar manda
+    await aguardar(() => salvarBtn().some((b) => !b.disabled), "Salvar de novo habilitado", 3000);
+    await clicar(salvarBtn().find((b) => !b.disabled)!);
+    await aguardar(() => !!dialogo(), "janela de novo", 3000);
+    await clicar(confirmarSalvar()!);
+    await aguardar(() => rpcs("salvar_explosao").length === 1, "salvar_explosao chamado só agora", 3000);
+    expect(rpcs("salvar_explosao")[0].payload).toMatchObject({ _enviar: true, _cad_id: "c1" });
+  });
+
   // E2 (Task 12, rodada 2 · T12-c): a cor SEM nome é "Cor <posição da cor na lista do produto, de 1 em diante>" (a regra do Exportar), nunca a `ordem` crua nem `ordem + 1`.
   // A diferença só cai numa cor por teste, para a janela provar o número de cada uma.
   const abrirJanelaComCores = async (cores: Array<{ ordem: number; plan: number; card: number }>) => {
