@@ -14,11 +14,11 @@ DECLARE
   v text;
 BEGIN
   FOR f IN SELECT * FROM (VALUES
-      ('public._e2_grade_acerto_lista_core(text,uuid)', '8633f59d015af67d7f169068bdb368e6'),
+      ('public._e2_grade_acerto_lista_core(text,uuid)', '9fc1e8dae014c5827cf511d541a7d600'),
       ('public._e2_grade_acerto_lista()', 'bde96d31e8ad6271bafd6c3c02ac22ab'),
       ('public._e2_grade_acerto_foto(text,uuid)', '3182669047bdb1e7d047cd434f53f0d4'),
       ('public._e2_grade_acerto_rodar(text)', 'fbf816a26bf8f0713a992b57dcbdd17f'),
-      ('public._e2_grade_acerto_desfazer()', '2dabe79a28ddc8244fc5dbab1503b6b7')) AS t(sig, md5) LOOP
+      ('public._e2_grade_acerto_desfazer()', '71f94d605364c5c5456f3f3a2db2927a')) AS t(sig, md5) LOOP
     IF to_regprocedure(f.sig) IS NOT NULL THEN
       v := md5(pg_get_functiondef(to_regprocedure(f.sig)));
       IF v IS DISTINCT FROM f.md5 THEN

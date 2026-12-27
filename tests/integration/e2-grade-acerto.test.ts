@@ -4,12 +4,14 @@
  * Palco de 15 produtos na transacao do teste (BEGIN...ROLLBACK, copia local, SEM usuario como o kit): card sem linhas, pedido que difere, recebido, lacrado, custo fechado, integrado com cor do pedido diferente,
  * nao-acessorio sem proporcao, real confirmada / real provisoria / Explosao enviada (decisao do dono E-d4 A, rulings T7-r1..r4), importado, card com 2 produtos, pedido sem cores e pedido fora da proporcao.
  * Tambem roda nas linhas REAIS da copia (a lista e conferida contra uma consulta independente, nunca contra o numero fixo da medicao). "Byte a byte" = igualdade do retrato (`_e2_grade_acerto_foto`).
+ * Rodada 1 de correcao (T7-c1, T7-m): o desfazer nao toca a real recebida/confirmada nem a Explosao enviada DEPOIS do acerto; lista de cor/card/item de outra loja; recusa de negocio por linha;
+ * nao_desfeitos (lacrado, custo fechado, Integracao agora); Auditoria no card; GUC propria do `_down_drop`; e a reavaliacao depois da trava com 2 conexoes reais (COMMIT real so da semente e do concorrente).
  */
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
-import type { Client } from "pg";
-import { hasDb, withTx, um, ehBancoLocal } from "./db";
-import { T, aplicaE2, criaCq, criaGrupo, criaOc, criaProduto, jwt, marcaCard, md5Fn, semGatilhoUmProduto, tenta, type CardProduto, type Fam } from "./e2-grade-helpers";
+import { Client } from "pg";
+import { hasDb, withTx, um, ehBancoLocal, dbUrl } from "./db";
+import { T, aplicaE2, criaCq, criaGrupo, criaOc, criaProduto, jwt, marcaCard, md5Fn, outraLoja, semGatilhoUmProduto, tenta, type CardProduto, type Fam } from "./e2-grade-helpers";
 
 const RODA = hasDb && ehBancoLocal();
 const J = JSON.stringify;
@@ -18,11 +20,11 @@ const cel = (total: number) => ({ P: { pedida: total / 2, recebida: 0, defeito: 
 const gcard = (total: number) => ({ P: total / 2, M: total / 2 });
 
 const MD5_760: Record<string, string> = {
-  "public._e2_grade_acerto_lista_core(text,uuid)": "8633f59d015af67d7f169068bdb368e6",
+  "public._e2_grade_acerto_lista_core(text,uuid)": "9fc1e8dae014c5827cf511d541a7d600",
   "public._e2_grade_acerto_lista()": "bde96d31e8ad6271bafd6c3c02ac22ab",
   "public._e2_grade_acerto_foto(text,uuid)": "3182669047bdb1e7d047cd434f53f0d4",
   "public._e2_grade_acerto_rodar(text)": "fbf816a26bf8f0713a992b57dcbdd17f",
-  "public._e2_grade_acerto_desfazer()": "2dabe79a28ddc8244fc5dbab1503b6b7",
+  "public._e2_grade_acerto_desfazer()": "71f94d605364c5c5456f3f3a2db2927a",
 };
 const SIGS = Object.keys(MD5_760);
 
@@ -301,6 +303,16 @@ describe.skipIf(!RODA)("E2 T7 - acerto unico da ida (999760)", () => {
       expect(await foto(c, s.P.oc)).toEqual(editado);
       const marca = await um<{ pulado: string; desfeito: boolean }>(c, "SELECT pulado, desfeito_em IS NOT NULL AS desfeito FROM public._bkp_e2_grade_acerto WHERE produto_id = $1 AND aplicado_em IS NOT NULL", [s.P.oc.produto]);
       expect(marca).toEqual({ pulado: "editado_depois", desfeito: true });
+      // T7-c1: a linha oc/real cujo acerto nao mexeu na Explosao (recebido, Explosao com real diferente da planejada) CONTINUA desfazendo
+      const marcaRec = await um<{ pulado: string | null; desfeito: boolean }>(c, "SELECT pulado, desfeito_em IS NOT NULL AS desfeito FROM public._bkp_e2_grade_acerto WHERE produto_id = $1 AND aplicado_em IS NOT NULL", [s.P.recebido.produto]);
+      expect(marcaRec).toEqual({ pulado: null, desfeito: true });
+      expect(r.nao_desfeitos.map((x: any) => x.produto_id)).not.toContain(s.P.recebido.produto);
+      // m-8: o CARD ganha o evento da volta, com as chaves da casa 'Grade v<n> <tamanho>' (de/para); o produto nao ganha o registro automatico solto
+      const evCard = (await c.query("SELECT descricao, dados FROM public.audit_log WHERE registro_id = $1 AND descricao LIKE 'Acerto da ida E2 desfeito:%' ORDER BY created_at", [s.P.soCard.card])).rows;
+      expect(evCard.map((x) => x.descricao)).toEqual(["Acerto da ida E2 desfeito: grade devolvida ao card"]);
+      expect(JSON.stringify(evCard[0].dados)).toMatch(/Grade v0 P/);
+      const solto = (await um<{ n: number }>(c, "SELECT count(*)::int AS n FROM public.audit_log WHERE registro_id = ANY($1::uuid[]) AND motivo = 'desfazer do acerto da ida E2' AND descricao <> 'Acerto da ida E2 desfeito'", [acertados.map((k) => s.P[k].produto)])).n;
+      expect(solto).toBe(0);
       // Auditoria da devolucao
       const n = (await um<{ n: number }>(c, "SELECT count(*)::int AS n FROM public.audit_log WHERE origem = 'sistema' AND descricao = 'Acerto da ida E2 desfeito' AND registro_id = $1", [s.P.soCard.produto])).n;
       expect(n).toBeGreaterThan(0);
@@ -308,6 +320,243 @@ describe.skipIf(!RODA)("E2 T7 - acerto unico da ida (999760)", () => {
       expect(r2.restaurados).toBe(0);
       console.log(`[T7] desfazer na copia: restaurados=${r.restaurados} editados_depois=${r.editados_depois.length} nao_desfeitos=${r.nao_desfeitos.length}`);
     });
+  });
+
+  // ---------- rodada 1 de correcao (T7-c1, T7-m) ----------
+  const igualaCard = (c: Client, p: CardProduto, qtds: number[]) =>
+    c.query("SELECT public._e1_grade_gravar($1::uuid, $2::jsonb, NULL, 'recusa')", [p.card, J(qtds.map((q, i) => ({ variante_numero: i, grades: gcard(q) })))]);
+  const imediato = (c: Client) => c.query("SET CONSTRAINTS ALL IMMEDIATE");
+  const baseNova = async (c: Client): Promise<string> => {
+    await aplicaE2(c, "999760", "ida");
+    await jwt(c, null);
+    return criaGrupo(c);
+  };
+  const comOc = async (c: Client, p: CardProduto, grupo: string, status: "encomendado" | "recebido", cores: Cor[]): Promise<string> => {
+    const { item } = await criaOc(c, p, status, `E2G-${randomUUID().slice(0, 6)}`);
+    await setaItem(c, p, item, grupo, cores);
+    return item;
+  };
+  const rodaSim = async (c: Client) => {
+    const r = (await um<{ r: any }>(c, "SELECT public._e2_grade_acerto_rodar('sim') AS r")).r;
+    await imediato(c);
+    return r;
+  };
+  const desfazSim = async (c: Client) => {
+    await c.query("SELECT set_config('app.confirmo_acerto_e2', 'sim', true)");
+    const r = (await um<{ r: any }>(c, "SELECT public._e2_grade_acerto_desfazer() AS r")).r;
+    await imediato(c);
+    return r;
+  };
+  const linhaBkp = async (c: Client, p: CardProduto) =>
+    (await um<{ pulado: string | null; desfeito: boolean }>(c, "SELECT pulado, desfeito_em IS NOT NULL AS desfeito FROM public._bkp_e2_grade_acerto WHERE produto_id = $1 AND aplicado_em IS NOT NULL", [p.produto]));
+
+  it("lista e rodar: cor, card e item de outra loja pulam sem gravar; recebido com pedido diferente do produto acerta; a recusa de negocio de UMA linha nao para as outras (m-1, m-7)", async () => {
+    await withTx(async (c) => {
+      const grupo = await baseNova(c);
+      const outra = await outraLoja(c);
+      const novoP = async (qtds = [60, 40]) => criaProduto(c, { grupo, qtds, proporcao: PROP });
+      // cor do pedido de OUTRA loja (m-1): a lista ja nao diz 'acerta' (senao a linha nunca sairia da lista)
+      const corOutra = (await um<{ id: string }>(c, "INSERT INTO public.cores (tenant_id, nome) VALUES ($1, $2) RETURNING id", [outra.tenant, `E2G cor outra ${randomUUID().slice(0, 6)}`])).id;
+      const co = await novoP();
+      await igualaCard(c, co, [60, 40]);
+      await comOc(c, co, grupo, "encomendado", [{ ordem: 0, qtd: 30, cor: corOutra }, { ordem: 1, qtd: 70 }]);
+      // card de outra loja e item de outra loja
+      const cardOutra = await novoP();
+      await c.query("UPDATE public.modelos SET tenant_id = $1 WHERE id = $2", [outra.tenant, cardOutra.card]);
+      const itemOutra = await novoP();
+      await igualaCard(c, itemOutra, [60, 40]);
+      const itOutra = await comOc(c, itemOutra, grupo, "encomendado", [{ ordem: 0, qtd: 30 }, { ordem: 1, qtd: 70 }]);
+      // o gatilho "OC e item da mesma loja" barra a troca pelo caminho normal: so a troca de teste passa por fora dele (volta a `origin` na mesma linha)
+      await c.query("SET LOCAL session_replication_role = replica");
+      await c.query(`UPDATE public.${tabItem("pa")} SET tenant_id = $1 WHERE id = $2`, [outra.tenant, itOutra]);
+      await c.query("SET LOCAL session_replication_role = origin");
+      // recebido (real) com pedido DIFERENTE do produto: acerta (o palco so tinha recebido com pedido = produto)
+      const recDif = await novoP();
+      await igualaCard(c, recDif, [60, 40]);
+      await comOc(c, recDif, grupo, "recebido", [{ ordem: 0, qtd: 30 }, { ordem: 1, qtd: 70 }]);
+      // a linha que o negocio recusa (gatilho de teste, desfeito no ROLLBACK) e uma que passa
+      const recusa = await novoP();
+      const passa = await novoP();
+      await c.query(`CREATE FUNCTION public._e2g_teste_recusa() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN RAISE EXCEPTION 'grade_nao_fecha: teste da recusa' USING ERRCODE = 'P0001'; END $f$`);
+      await c.query(`CREATE TRIGGER e2g_teste_recusa BEFORE INSERT ON public.modelo_grades FOR EACH ROW WHEN (NEW.modelo_id = '${recusa.card}') EXECUTE FUNCTION public._e2g_teste_recusa()`);
+
+      expect(await acaoDe(c, co)).toMatchObject({ acao: "pula_oc_invalida", motivo: "cor_de_outra_loja" });
+      expect(await acaoDe(c, cardOutra)).toMatchObject({ acao: "pula_anomalia", motivo: "card_de_outra_loja" });
+      expect(await acaoDe(c, itemOutra)).toMatchObject({ acao: "pula_anomalia", motivo: "item_de_outra_loja" });
+      expect(await acaoDe(c, recDif)).toMatchObject({ acao: "acerta", fonte: "oc", estado: "real" });
+      expect(await acaoDe(c, recusa)).toMatchObject({ acao: "acerta", fonte: "produto" });
+
+      const pulados = [co, cardOutra, itemOutra];
+      const fotos = await Promise.all(pulados.map((p) => foto(c, p)));
+      const r = await rodaSim(c);
+      const pulo = (p: CardProduto) => r.pulados.find((x: any) => x.produto_id === p.produto)?.pulado;
+      expect(pulados.map(pulo)).toEqual(["pula_oc_invalida", "pula_anomalia", "pula_anomalia"]);
+      for (let i = 0; i < pulados.length; i++) expect(await foto(c, pulados[i])).toEqual(fotos[i]);
+      // a recusa de negocio: so aquela linha fica como estava, com o codigo no motivo; as outras seguem
+      expect(pulo(recusa)).toBe("recusa:grade_nao_fecha");
+      expect(await linhasCard(c, recusa.card!)).toEqual([]);
+      expect((await linhasCard(c, passa.card!)).map((l) => l.grades)).toEqual([gcard(60), gcard(40)]);
+      // recebido com pedido diferente: card e produto passam a ser o pedido
+      expect(await qtdsProduto(c, recDif)).toEqual([30, 70]);
+      expect((await linhasCard(c, recDif.card!)).map((l) => l.grades)).toEqual([gcard(30), gcard(70)]);
+      expect(pulo(recDif)).toBeUndefined();
+    });
+  });
+
+  for (const depois of ["recebido", "enviado"] as const) {
+    it(`desfazer (T7-c1): ${depois === "recebido" ? "item recebido" : "Explosao enviada"} DEPOIS do acerto - a linha inteira fica como esta (nao_desfeitos), a Explosao e o Direcionamento separado ficam intactos`, async () => {
+      await withTx(async (c) => {
+        const grupo = await baseNova(c);
+        const p = await criaProduto(c, { grupo, qtds: [60, 40], proporcao: PROP });
+        await igualaCard(c, p, [60, 40]);
+        const item = await comOc(c, p, grupo, "encomendado", [{ ordem: 0, qtd: 30 }, { ordem: 1, qtd: 70 }]);
+        const cad = await criaCq(c, p.card!, "pendente");
+        for (const [vn, q] of [[0, 60], [1, 40]]) {
+          await c.query("INSERT INTO public.cad_grades (cad_id, variante_numero, grades_planejadas, grades_reais, grade_total_planejada, grade_total_real) VALUES ($1, $2, $3::jsonb, $3::jsonb, $4, $4)", [cad, vn, J(gcard(q)), q]);
+        }
+        const cadAntes = await cadGrades(c, cad);
+        await rodaSim(c);
+        // o acerto levou a planejada e a real PROVISORIA da Explosao para o pedido (30/70)
+        const cadAposRodar = await cadGrades(c, cad);
+        expect(cadAposRodar).not.toEqual(cadAntes);
+        expect(cadAposRodar.map((x) => [x.gp, x.gr])).toEqual([[gcard(30), gcard(30)], [gcard(70), gcard(70)]]);
+        // DEPOIS do acerto: o item e recebido inteiro (a real fica = planejada, o retrato fica igual) OU a Explosao e enviada
+        if (depois === "recebido") await c.query(`UPDATE public.${tabItem("pa")} SET status = 'recebido' WHERE id = $1`, [item]);
+        else await c.query("UPDATE public.cad SET enviado_corte = true WHERE id = $1", [cad]);
+        // Direcionamento 'separado' (gate do gatilho que rebaixa quando a real muda): precisa de linha de loja para o gatilho valer
+        const loja = (await um<{ id: string }>(c, "INSERT INTO public.lojas_direcionamento (tenant_id, nome) VALUES ($1, $2) RETURNING id", [T, `E2G loja ${randomUUID().slice(0, 6)}`])).id;
+        await c.query("INSERT INTO public.direcionamento_lojas (tenant_id, cad_id, loja_id, variante_numero, grades) VALUES ($1, $2, $3, 0, $4::jsonb)", [T, cad, loja, J(gcard(30))]);
+        await c.query("UPDATE public.cad SET direcionamento_status = 'separado' WHERE id = $1", [cad]);
+        const fotoAntesDesfazer = await foto(c, p);
+        expect(fotoAntesDesfazer).not.toEqual(await (async () => cadAntes)()); // (so para provar que a foto existe e o retrato nao e o de antes)
+
+        const r = await desfazSim(c);
+        const nao = r.nao_desfeitos.find((x: any) => x.produto_id === p.produto);
+        expect(nao).toMatchObject({ motivo: "real_ou_enviado_depois", pulado: "real_ou_enviado_depois", familia: "pa" });
+        expect(r.editados_depois.map((x: any) => x.produto_id)).not.toContain(p.produto);
+        expect(r.nao_desfeitos.filter((x: any) => x.motivo === "restauro_incoerente")).toEqual([]);
+        // nada foi devolvido: produto, card e Explosao como estavam, Direcionamento separado, linha do backup ainda aberta
+        expect(await foto(c, p)).toEqual(fotoAntesDesfazer);
+        expect(await cadGrades(c, cad)).toEqual(cadAposRodar);
+        expect(await qtdsProduto(c, p)).toEqual([30, 70]);
+        expect((await um<{ s: string }>(c, "SELECT direcionamento_status AS s FROM public.cad WHERE id = $1", [cad])).s).toBe("separado");
+        expect(await linhaBkp(c, p)).toEqual({ pulado: null, desfeito: false });
+      });
+    });
+  }
+
+  it("desfazer: card lacrado, custo fechado ou cores da Integracao travadas AGORA ficam em nao_desfeitos (linha aberta, nada devolvido); o card ganha o evento da volta e o produto nao ganha registro solto (m-7, m-8)", async () => {
+    await withTx(async (c) => {
+      const grupo = await baseNova(c);
+      const novoP = () => criaProduto(c, { grupo, qtds: [60, 40], proporcao: PROP });
+      const lac = await novoP();
+      const cus = await novoP();
+      const ig = await novoP();
+      const ok = await novoP();
+      const antesOk = await foto(c, ok);
+      await rodaSim(c);
+      for (const p of [lac, cus, ig, ok]) expect((await linhasCard(c, p.card!)).map((l) => l.grades)).toEqual([gcard(60), gcard(40)]);
+      // DEPOIS do acerto: lacra, fecha o custo, integra com outras cores
+      await marcaCard(c, lac.card!, { lacrado: true });
+      await marcaCard(c, cus.card!, { custoFechado: true });
+      await c.query("INSERT INTO public.integracao_produtos (tenant_id, modelo_id, estado, campos, variantes_chaves) VALUES ($1, $2, 'integravel', ARRAY['nome'], ARRAY[gen_random_uuid()])", [T, ig.card]);
+      const fotos = await Promise.all([lac, cus, ig].map((p) => foto(c, p)));
+
+      const r = await desfazSim(c);
+      const motivo = (p: CardProduto) => r.nao_desfeitos.find((x: any) => x.produto_id === p.produto)?.motivo;
+      expect([lac, cus, ig].map(motivo)).toEqual(["card_lacrado_agora", "custo_fechado_agora", "integracao_travada_agora"]);
+      const fotosDepois = await Promise.all([lac, cus, ig].map((p) => foto(c, p)));
+      expect(fotosDepois).toEqual(fotos);
+      for (const p of [lac, cus, ig]) expect(await linhaBkp(c, p)).toEqual({ pulado: null, desfeito: false });
+      // a linha livre foi devolvida byte a byte, com o evento da volta NO CARD (chaves da casa) e sem registro automatico solto no produto
+      expect(await foto(c, ok)).toEqual(antesOk);
+      expect(await linhaBkp(c, ok)).toEqual({ pulado: null, desfeito: true });
+      const ev = (await c.query("SELECT descricao, dados FROM public.audit_log WHERE registro_id = $1 AND descricao LIKE 'Acerto da ida E2 desfeito:%'", [ok.card])).rows;
+      expect(ev.map((x) => x.descricao)).toEqual(["Acerto da ida E2 desfeito: grade devolvida ao card"]);
+      expect(JSON.stringify(ev[0].dados)).toMatch(/Grade v0 P/);
+      const doProduto = (await c.query("SELECT descricao FROM public.audit_log WHERE registro_id = $1 AND motivo = 'desfazer do acerto da ida E2'", [ok.produto])).rows.map((x) => x.descricao);
+      expect(doProduto).toEqual(["Acerto da ida E2 desfeito"]);
+    });
+  });
+
+  describe("reavaliacao depois da trava (2 conexoes reais)", () => {
+    const abertas: Client[] = [];
+    afterAll(async () => {
+      for (const k of abertas) await k.end().catch(() => undefined);
+    });
+    const conectar = async (): Promise<Client> => {
+      const k = new Client({ connectionString: dbUrl()!, ssl: false });
+      await k.connect();
+      abertas.push(k);
+      return k;
+    };
+    async function esperaBloqueada(admin: Client, pid: number): Promise<void> {
+      for (let i = 0; i < 100; i++) {
+        const r = await um<{ n: number }>(admin, "SELECT count(*)::int AS n FROM pg_locks WHERE pid = $1 AND NOT granted", [pid]);
+        if (r.n > 0) return;
+        await new Promise((ok) => setTimeout(ok, 50));
+      }
+      throw new Error("o rodar nao ficou esperando a trava do concorrente");
+    }
+
+    it("o rodar pega a lista, para na trava do card, o concorrente LACRA e solta: a linha e reavaliada depois da trava e fica pula_lacrado (so a semente e o concorrente dao COMMIT; a sessao do rodar nunca)", async () => {
+      const admin = await conectar();
+      let semente: { grupo: string; produto: string; card: string } | null = null;
+      let falha: unknown = null;
+      try {
+        await admin.query("BEGIN");
+        try {
+          const grupo = await criaGrupo(admin);
+          const p = await criaProduto(admin, { grupo, qtds: [60, 40], proporcao: PROP });
+          await admin.query("COMMIT");
+          semente = { grupo, produto: p.produto, card: p.card as string };
+        } catch (e) {
+          await admin.query("ROLLBACK");
+          throw e;
+        }
+        const conc = await conectar();
+        await conc.query("BEGIN");
+        await conc.query("SELECT pg_advisory_xact_lock(hashtext($1::text))", [`cad:modelo_id:${semente.card}`]);
+        await conc.query("UPDATE public.modelos SET lacrado = true, lacrado_em = now(), lacrado_por_nome = 'E2G' WHERE id = $1", [semente.card]);
+        const a = await conectar();
+        await a.query("BEGIN");
+        const pidA = (await um<{ p: number }>(a, "SELECT pg_backend_pid() AS p")).p;
+        const ra = a.query("SELECT public._e2_grade_acerto_rodar('sim') AS r");
+        ra.catch(() => undefined);
+        await esperaBloqueada(admin, pidA);
+        await conc.query("COMMIT");
+        const r = (await ra).rows[0].r;
+        // a lista que o rodar leu no comeco dizia 'acerta'; depois da trava ele releu e viu o lacre
+        const pulo = r.pulados.find((x: any) => x.produto_id === semente!.produto);
+        expect(pulo?.pulado).toBe("pula_lacrado");
+        expect((await a.query("SELECT 1 FROM public.modelo_grades WHERE modelo_id = $1", [semente.card])).rowCount).toBe(0);
+        await a.query("ROLLBACK"); // o rodar NUNCA da COMMIT: o acerto das linhas reais da copia nao pode ficar
+      } catch (e) {
+        falha = e;
+      } finally {
+        for (const k of abertas.slice(1)) await k.query("ROLLBACK").catch(() => undefined);
+        if (semente) {
+          const erros: string[] = [];
+          for (const q of [
+            ["UPDATE public.modelos SET lacrado = false, lacrado_em = NULL, lacrado_por_nome = NULL WHERE id = $1", semente.card],
+            ["DELETE FROM public.modelo_grades WHERE modelo_id = $1", semente.card],
+            ["DELETE FROM public.produto_acabado_variantes WHERE produto_acabado_id = $1", semente.produto],
+            ["DELETE FROM public.produtos_acabados WHERE id = $1", semente.produto],
+            ["DELETE FROM public.modelos WHERE id = $1", semente.card],
+            ["DELETE FROM public.grupos_produto WHERE id = $1", semente.grupo],
+          ] as const) {
+            try {
+              await admin.query(q[0], [q[1]]);
+            } catch (e) {
+              erros.push(`${q[0]}: ${(e as Error).message}`);
+            }
+          }
+          const sobra = await um<{ n: number }>(admin, "SELECT (SELECT count(*) FROM public.modelos WHERE id = $1) + (SELECT count(*) FROM public.produtos_acabados WHERE id = $2) + (SELECT count(*) FROM public.grupos_produto WHERE id = $3) AS n", [semente.card, semente.produto, semente.grupo]);
+          if (erros.length || Number(sobra.n) !== 0) falha = falha ?? new Error(`limpeza da semente falhou (sobraram ${sobra.n}): ${erros.join(" | ")}`);
+        }
+      }
+      if (falha) throw falha;
+    }, 120000);
   });
 
   it("volta: o _down (FREIO) passa com a backup aplicada e NAO desfeita, nao olha dado; o _down_drop exige a confirmacao e remove a tabela com linhas; ciclo ida -> _down -> _down_drop -> ida", async () => {
@@ -320,10 +569,16 @@ describe.skipIf(!RODA)("E2 T7 - acerto unico da ida (999760)", () => {
       // o _down_drop recusa sem a confirmacao e com as funcoes no ar
       const sem = await tenta(c, () => aplicaE2(c, "999760", "drop"));
       expect(sem?.code).toBe("P0001");
+      // m-6: a confirmacao da cadeia E2 SOZINHA nao autoriza apagar o unico registro do acerto
       await c.query("SELECT set_config('app.confirmo_apagar_e2_grade', 'sim', true)");
+      const soCadeia = await tenta(c, () => aplicaE2(c, "999760", "drop"));
+      expect(soCadeia?.message).toMatch(/confirme na mesma sessao/);
+      expect(soCadeia?.message).toContain("confirmo_apagar_bkp_acerto_e2");
+      await c.query("SELECT set_config('app.confirmo_apagar_e2_grade', '', true)");
+      await c.query("SELECT set_config('app.confirmo_apagar_bkp_acerto_e2', 'sim', true)");
       const com = await tenta(c, () => aplicaE2(c, "999760", "drop"));
       expect(com?.message).toMatch(/funcoes ainda citam a tabela/);
-      await c.query("SELECT set_config('app.confirmo_apagar_e2_grade', '', true)");
+      await c.query("SELECT set_config('app.confirmo_apagar_bkp_acerto_e2', '', true)");
       // _down: as 5 funcoes saem, a tabela e as linhas FICAM
       await aplicaE2(c, "999760", "down");
       for (const sig of SIGS) expect((await um<{ ok: boolean }>(c, "SELECT to_regprocedure($1) IS NOT NULL AS ok", [sig])).ok).toBe(false);
@@ -332,9 +587,9 @@ describe.skipIf(!RODA)("E2 T7 - acerto unico da ida (999760)", () => {
       // _down_drop: sem a confirmacao recusa; com ela remove a tabela mesmo com linhas
       const sem2 = await tenta(c, () => aplicaE2(c, "999760", "drop"));
       expect(sem2?.message).toMatch(/confirme na mesma sessao/);
-      await c.query("SELECT set_config('app.confirmo_apagar_e2_grade', 'sim', true)");
+      await c.query("SELECT set_config('app.confirmo_apagar_bkp_acerto_e2', 'sim', true)");
       await aplicaE2(c, "999760", "drop");
-      await c.query("SELECT set_config('app.confirmo_apagar_e2_grade', '', true)");
+      await c.query("SELECT set_config('app.confirmo_apagar_bkp_acerto_e2', '', true)");
       expect((await um<{ ok: boolean }>(c, "SELECT to_regclass('public._bkp_e2_grade_acerto') IS NOT NULL AS ok")).ok).toBe(false);
       // ida de novo: tudo volta no mesmo texto, tabela vazia
       await aplicaE2(c, "999760", "ida");

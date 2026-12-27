@@ -703,7 +703,7 @@ ${novasVals}) AS t(sig, md5) LOOP
     IF md5(pg_get_functiondef(to_regprocedure(f.sig))) IS DISTINCT FROM f.md5 THEN
       RAISE EXCEPTION '${A.tag}_pos: % nao ficou no texto esperado', f.sig USING ERRCODE = 'P0001';
     END IF;
-    IF NOT (SELECT p.prosecdef AND p.proconfig::text IN ('{search_path=public}', '{search_path=public,TimeZone=UTC}') FROM pg_proc p WHERE p.oid = to_regprocedure(f.sig)) THEN
+    IF NOT (SELECT p.prosecdef AND p.proconfig::text ${A.proconfigUtc ? "IN ('{search_path=public}', '{search_path=public,TimeZone=UTC}')" : "= '{search_path=public}'"} FROM pg_proc p WHERE p.oid = to_regprocedure(f.sig)) THEN
       RAISE EXCEPTION '${A.tag}_pos: % sem DEFINER ou sem search_path = public', f.sig USING ERRCODE = 'P0001';
     END IF;
     IF has_function_privilege('public', to_regprocedure(f.sig), 'EXECUTE')

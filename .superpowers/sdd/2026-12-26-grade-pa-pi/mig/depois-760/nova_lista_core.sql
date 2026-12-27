@@ -45,7 +45,7 @@ DECLARE
 BEGIN
   -- LISTA do acerto da ida (so leitura): todo produto acabado/importado cujo CARD difere do produto OU cujo item de OC (encomendado ou recebido) difere do produto, com a acao que o acerto tomaria.
   -- _familia/_produto_id nulos = todos; com valor = so aquele produto (o acerto reavalia a linha depois de travar). Nunca grava (o teste prova).
-  -- Acoes (primeira que casa): pula_anomalia (card de outra loja, card com 2 produtos, item de outra loja) -> pula_lacrado -> pula_custo_fechado -> [fonte oc] pula_oc_invalida (sem cores, grupo diferente, dado malformado,
+  -- Acoes (primeira que casa): pula_anomalia (card de outra loja, card com 2 produtos, item de outra loja) -> pula_lacrado -> pula_custo_fechado -> [fonte oc] pula_oc_invalida (sem cores, grupo diferente, cor de outra loja, dado malformado,
   -- total diferente da pedida) -> [fonte oc] pula_oc_fora_proporcao -> [fonte oc] pula_integrado_cor (cores do pedido diferem das chaves da Integracao: o mesmo criterio da funcao do pedido) -> [fonte produto]
   -- pula_sem_proporcao (nao-acessorio sem proporcao e com pecas) -> acerta. fonte = oc quando o produto tem item de pedido (o pedido manda), senao produto (o produto manda no card).
   IF _familia IS NOT NULL AND _familia NOT IN ('pa', 'pi') THEN
@@ -119,6 +119,12 @@ BEGIN
           v_inv := 'sem_cores';
         ELSIF (SELECT count(*) <> count(DISTINCT (e ->> 'ordem')::integer) FROM jsonb_array_elements(v_var) e) THEN
           v_inv := 'ordem_de_cor_repetida';
+        END IF;
+        -- cor e apelido do pedido so valem se forem da loja do produto (a mesma conferencia que o pedido faz ao gravar): senao a linha nunca sairia da lista
+        IF v_inv IS NULL AND EXISTS (SELECT 1 FROM jsonb_array_elements(v_var) e
+                                      WHERE (nullif(e ->> 'cor_id', '') IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.cores c WHERE c.id = (e ->> 'cor_id')::uuid AND c.tenant_id = r.ptenant))
+                                         OR (nullif(e ->> 'cor_apelido_id', '') IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.cores_apelido ap WHERE ap.id = (e ->> 'cor_apelido_id')::uuid AND ap.tenant_id = r.ptenant))) THEN
+          v_inv := 'cor_de_outra_loja';
         END IF;
         IF v_inv IS NULL THEN
           v_lin := coalesce((SELECT jsonb_agg(jsonb_build_object('variante_numero', k.key::integer, 'grades', public._grade_comprado_canon(k.value)) ORDER BY k.key::integer) FROM jsonb_each(v_pedida) k), '[]'::jsonb);

@@ -65,7 +65,7 @@ DECLARE
 BEGIN
   -- LISTA do acerto da ida (so leitura): todo produto acabado/importado cujo CARD difere do produto OU cujo item de OC (encomendado ou recebido) difere do produto, com a acao que o acerto tomaria.
   -- _familia/_produto_id nulos = todos; com valor = so aquele produto (o acerto reavalia a linha depois de travar). Nunca grava (o teste prova).
-  -- Acoes (primeira que casa): pula_anomalia (card de outra loja, card com 2 produtos, item de outra loja) -> pula_lacrado -> pula_custo_fechado -> [fonte oc] pula_oc_invalida (sem cores, grupo diferente, dado malformado,
+  -- Acoes (primeira que casa): pula_anomalia (card de outra loja, card com 2 produtos, item de outra loja) -> pula_lacrado -> pula_custo_fechado -> [fonte oc] pula_oc_invalida (sem cores, grupo diferente, cor de outra loja, dado malformado,
   -- total diferente da pedida) -> [fonte oc] pula_oc_fora_proporcao -> [fonte oc] pula_integrado_cor (cores do pedido diferem das chaves da Integracao: o mesmo criterio da funcao do pedido) -> [fonte produto]
   -- pula_sem_proporcao (nao-acessorio sem proporcao e com pecas) -> acerta. fonte = oc quando o produto tem item de pedido (o pedido manda), senao produto (o produto manda no card).
   IF _familia IS NOT NULL AND _familia NOT IN ('pa', 'pi') THEN
@@ -135,6 +135,12 @@ BEGIN
           v_inv := 'sem_cores';
         ELSIF (SELECT count(*) <> count(DISTINCT (e ->> 'ordem')::integer) FROM jsonb_array_elements(v_var) e) THEN
           v_inv := 'ordem_de_cor_repetida';
+        END IF;
+        -- cor e apelido do pedido so valem se forem da loja do produto (a mesma conferencia que o pedido faz ao gravar): senao a linha nunca sairia da lista
+        IF v_inv IS NULL AND EXISTS (SELECT 1 FROM jsonb_array_elements(v_var) e
+                                      WHERE (nullif(e ->> 'cor_id', '') IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.cores c WHERE c.id = (e ->> 'cor_id')::uuid AND c.tenant_id = r.ptenant))
+                                         OR (nullif(e ->> 'cor_apelido_id', '') IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.cores_apelido ap WHERE ap.id = (e ->> 'cor_apelido_id')::uuid AND ap.tenant_id = r.ptenant))) THEN
+          v_inv := 'cor_de_outra_loja';
         END IF;
         IF v_inv IS NULL THEN
           v_lin := coalesce((SELECT jsonb_agg(jsonb_build_object('variante_numero', k.key::integer, 'grades', public._grade_comprado_canon(k.value)) ORDER BY k.key::integer) FROM jsonb_each(v_pedida) k), '[]'::jsonb);
@@ -378,6 +384,10 @@ DECLARE
   v_msg text;
   v_esp uuid[];
   v_novo uuid[];
+  v_sil text;
+  v_ma jsonb;
+  v_md jsonb;
+  v_d jsonb;
   v_restaurados integer := 0;
   v_editados jsonb := '[]'::jsonb;
   v_nao jsonb := '[]'::jsonb;
@@ -422,6 +432,14 @@ BEGIN
         v_motivo := 'custo_fechado_agora';
         EXIT linha;
       END IF;
+      -- a real recebida ou confirmada pelo controle de qualidade e a Explosao enviada ao PCP nunca sao tocadas: se o recebimento, o controle de qualidade ou o envio vieram DEPOIS do acerto e devolver o retrato mudaria
+      -- as linhas da Explosao, a linha INTEIRA fica como esta (produto e card tambem; devolver so uma parte deixaria o produto diferente da real). Linha em estado real cujo retrato de antes ja tinha a mesma Explosao segue desfazendo.
+      IF r.modelo_id IS NOT NULL
+         AND (coalesce(v_dono2 ->> 'estado', '') = 'real' OR EXISTS (SELECT 1 FROM public.cad c WHERE c.modelo_id = r.modelo_id AND coalesce(c.enviado_corte, false)))
+         AND (r.antes -> 'cad_grades') IS DISTINCT FROM (v_atual -> 'cad_grades') THEN
+        v_motivo := 'real_ou_enviado_depois';
+        EXIT linha;
+      END IF;
       IF r.modelo_id IS NOT NULL THEN
         SELECT ip.variantes_chaves INTO v_esp FROM public.integracao_produtos ip
          WHERE ip.modelo_id = r.modelo_id AND ip.tenant_id = r.tenant_id AND ip.estado IN ('integravel', 'integrado');
@@ -435,7 +453,12 @@ BEGIN
       END IF;
       v_tab := CASE WHEN r.familia = 'pa' THEN 'produtos_acabados' ELSE 'produtos_importados' END;
       v_ent := CASE WHEN r.familia = 'pa' THEN 'Produto Acabado' ELSE 'Produto Importado' END;
+      -- grade do card de agora (antes de devolver): serve de base para o registro da volta, com as chaves da casa 'Grade v<n> <tamanho>'
+      v_ma := coalesce((SELECT jsonb_object_agg(mg.variante_numero::text, jsonb_build_object('g', mg.grades)) FROM public.modelo_grades mg WHERE mg.modelo_id = r.modelo_id), '{}'::jsonb);
       BEGIN
+        -- o UPDATE do produto fica sem o registro automatico (o evento proprio abaixo leva o autor e o motivo)
+        v_sil := coalesce(current_setting('app.audit_silencio', true), '');
+        PERFORM set_config('app.audit_silencio', CASE WHEN v_sil = '' THEN v_tab ELSE v_sil || ',' || v_tab END, true);
         IF r.familia = 'pa' THEN
           UPDATE public.produtos_acabados SET grade_proporcao = nullif(r.antes #> '{produto,grade_proporcao}', 'null'::jsonb), qtd_total = (r.antes #>> '{produto,qtd_total}')::integer, updated_at = now() WHERE id = r.produto_id;
           DELETE FROM public.produto_acabado_variantes WHERE produto_acabado_id = r.produto_id;
@@ -445,6 +468,7 @@ BEGIN
           DELETE FROM public.produto_importado_variantes WHERE produto_importado_id = r.produto_id;
           INSERT INTO public.produto_importado_variantes SELECT (jsonb_populate_record(NULL::public.produto_importado_variantes, e)).* FROM jsonb_array_elements(r.antes -> 'variantes') e;
         END IF;
+        PERFORM set_config('app.audit_silencio', v_sil, true);
         IF r.modelo_id IS NOT NULL THEN
           DELETE FROM public.modelo_grades WHERE modelo_id = r.modelo_id;
           INSERT INTO public.modelo_grades SELECT (jsonb_populate_record(NULL::public.modelo_grades, e)).* FROM jsonb_array_elements(r.antes -> 'modelo_grades') e;
@@ -459,6 +483,26 @@ BEGIN
           RAISE EXCEPTION 'acerto_desfazer_incoerente: o retrato nao fechou' USING ERRCODE = 'P0001';
         END IF;
         PERFORM public._audit_acao('editou', v_ent, v_tab, r.produto_id, r.tenant_id, 'Acerto da ida E2 desfeito', jsonb_build_object('Acerto da ida E2', jsonb_build_object('para', 'grade devolvida ao estado de antes')));
+        -- o card tambem deixa o rastro da volta: o que mudou na grade do card e nas linhas da Explosao (planejada e real provisoria, 2 registros), com as chaves da casa 'Grade v<n> <tamanho>' (de/para)
+        IF r.modelo_id IS NOT NULL THEN
+          v_md := coalesce((SELECT jsonb_object_agg(mg.variante_numero::text, jsonb_build_object('g', mg.grades)) FROM public.modelo_grades mg WHERE mg.modelo_id = r.modelo_id), '{}'::jsonb);
+          v_d := public._grade_comprado_diff(v_ma, v_md);
+          IF v_d <> '{}'::jsonb THEN
+            PERFORM public._audit_acao('editou', 'Grade', 'modelo_grades', r.modelo_id, r.tenant_id, 'Acerto da ida E2 desfeito: grade devolvida ao card', v_d);
+          END IF;
+          v_d := public._grade_comprado_diff(
+            coalesce((SELECT jsonb_object_agg(e ->> 'variante_numero', jsonb_build_object('g', e -> 'grades_planejadas')) FROM jsonb_array_elements(r.depois -> 'cad_grades') e), '{}'::jsonb),
+            coalesce((SELECT jsonb_object_agg(e ->> 'variante_numero', jsonb_build_object('g', e -> 'grades_planejadas')) FROM jsonb_array_elements(r.antes -> 'cad_grades') e), '{}'::jsonb));
+          IF v_d <> '{}'::jsonb THEN
+            PERFORM public._audit_acao('editou', 'Grade', 'cad_grades', r.modelo_id, r.tenant_id, 'Acerto da ida E2 desfeito: grade planejada da Explosao devolvida', v_d);
+          END IF;
+          v_d := public._grade_comprado_diff(
+            coalesce((SELECT jsonb_object_agg(e ->> 'variante_numero', jsonb_build_object('g', e -> 'grades_reais')) FROM jsonb_array_elements(r.depois -> 'cad_grades') e), '{}'::jsonb),
+            coalesce((SELECT jsonb_object_agg(e ->> 'variante_numero', jsonb_build_object('g', e -> 'grades_reais')) FROM jsonb_array_elements(r.antes -> 'cad_grades') e), '{}'::jsonb));
+          IF v_d <> '{}'::jsonb THEN
+            PERFORM public._audit_acao('editou', 'Grade', 'cad_grades', r.modelo_id, r.tenant_id, 'Acerto da ida E2 desfeito: grade real provisoria da Explosao devolvida', v_d);
+          END IF;
+        END IF;
       EXCEPTION WHEN SQLSTATE 'P0001' THEN
         GET STACKED DIAGNOSTICS v_msg = MESSAGE_TEXT;
         IF btrim(split_part(v_msg, ':', 1)) <> 'acerto_desfazer_incoerente' THEN
@@ -471,7 +515,8 @@ BEGIN
       UPDATE public._bkp_e2_grade_acerto SET desfeito_em = now(), pulado = v_pulado WHERE id = r.id;
       v_editados := v_editados || jsonb_build_array(jsonb_build_object('id', r.id, 'familia', r.familia, 'produto_id', r.produto_id, 'pulado', v_pulado));
     ELSIF v_motivo IS NOT NULL THEN
-      v_nao := v_nao || jsonb_build_array(jsonb_build_object('id', r.id, 'familia', r.familia, 'produto_id', r.produto_id, 'motivo', v_motivo));
+      v_nao := v_nao || jsonb_build_array(jsonb_strip_nulls(jsonb_build_object('id', r.id, 'familia', r.familia, 'produto_id', r.produto_id, 'motivo', v_motivo,
+                                                                                 'pulado', CASE WHEN v_motivo = 'real_ou_enviado_depois' THEN v_motivo END)));
     ELSE
       UPDATE public._bkp_e2_grade_acerto SET desfeito_em = now() WHERE id = r.id;
       v_restaurados := v_restaurados + 1;
@@ -545,7 +590,8 @@ export const A760 = {
   ts: "20261231999760",
   nome: "e2_grade_acerto",
   tag: TAG,
-  guc: "app.confirmo_apagar_e2_grade",
+  guc: "app.confirmo_apagar_bkp_acerto_e2",
+  proconfigUtc: true,
   novas: NOVAS_760,
   gatilhos: [],
   redef: [],

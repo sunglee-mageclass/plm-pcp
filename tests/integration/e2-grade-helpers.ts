@@ -62,7 +62,7 @@ export const E2_ARQ: Record<string, E2Arq> = {
     mig: "supabase/migrations/20261231999760_e2_grade_acerto.sql",
     down: "supabase/rollback/20261231999760_e2_grade_acerto_down.sql",
     drop: "supabase/rollback/20261231999760_e2_grade_acerto_down_drop.sql",
-    guc: "app.confirmo_apagar_e2_grade",
+    guc: "app.confirmo_apagar_bkp_acerto_e2",
   },
 };
 
