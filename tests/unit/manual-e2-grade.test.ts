@@ -6,7 +6,7 @@
 //  · custo fechado: a OC segue editável, mas a grade não chega ao produto nem ao card; reabrir o custo nunca é barrado pela grade;
 //  · lacrado: o espelho herda a trava; a grade da OC só chega quando o Lacrado é reaberto;
 //  · Explosão: a planejada acompanha, a enviada só muda no Salvar confirmado; a Integração muda valores, não formato.
-//  · rótulos de tela só os que a tela TEM: a coluna da grade é “Total” (campo editável em cada cor; não existe “Total por cor”); na OC a cor sem nome é “1 · —” (“Cor N” só no Exportar e na janela da Explosão);
+//  · rótulos de tela só os que a tela TEM: a coluna da grade é “Total” (campo editável em cada cor; não existe “Total por cor”); na OC a cor sem nome é “1 · —” (“Cor N” só no Exportar, na janela da Explosão e nas mensagens de recusa do card e da Lista);
 //  · OC com produto lacrado: recusa só quando muda as peças pedidas ou o total (trocar só a cor passa, D11); integrável/integrado recusa cor acrescentada, trocada ou tirada.
 // Os textos de aviso são os MESMOS das telas: vêm de `@/lib/grade-comprado` e `@/lib/fechamento` (o Manual não se afasta deles).
 // Molde: `manual-e1-grade.test.ts` / `manual-lacrado-trava-grade.test.ts`. Quem lê o Manual é a equipe da loja: português simples, sem termo de programação.
@@ -142,9 +142,9 @@ describe("Manual × E2 — Planejamento (card comprado)", () => {
     expect(t).toMatch(/a coluna “Total” de cada cor é um campo/);
     expect(t).toContain("A linha desta cor não segue a proporção do produto.");
     expect(t).toMatch(/Usar sugestão/);
-    // produto criado e não ligado ao card: no caso comum a tela exclui sozinha; o pedido de excluir é só sem permissão
+    // produto criado e não ligado ao card: no caso comum a tela exclui sozinha; se não conseguir, diz a quem pedir a exclusão (permissão ou outro motivo)
     expect(t).toMatch(/a tela exclui sozinha o produto recém-criado e mostra o motivo da recusa/);
-    expect(t).toMatch(/Só quando você não tem permissão para excluí-lo ele fica sem card/);
+    expect(t).toMatch(/Se ela não conseguir excluí-lo, ele fica sem card e a tela diz o nome dele e a quem pedir a exclusão/);
     expect(t).not.toMatch(JARGAO);
   });
   it("o verbete do lacrado explica que reabrir leva a grade da OC ao produto e ao card, e a frase da tela para o card lacrado com OC", () => {
@@ -161,7 +161,7 @@ describe("Manual × E2 — OC de Produto Acabado e de Produto Importado", () => 
       expect(t).toMatch(/a OC manda na grade/);
       expect(t).toContain(TEXTO_VERIFIQUE_PROPORCAO);
       expect(t).toMatch(/Usar sugestão/);
-      expect(t).toMatch(/O campo “Total” de cada cor \(a última coluna da grade\) refaz a linha da cor pela proporção/);
+      expect(t).toMatch(/O campo “Total” de cada cor refaz a linha da cor pela proporção/);
       expect(t).toMatch(/cor acrescentada/);
       expect(t).toContain(TEXTO_OC_DIFERE_CUSTO_FECHADO);
       expect(t).toMatch(/reabrir o custo/);
