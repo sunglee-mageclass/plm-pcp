@@ -5,6 +5,9 @@ import { toast } from "sonner";
 import { textoGradeLacrada } from "@/lib/lacrado";
 import { desfazerGradeCompradaLacrada, ehRecusaExcluirCardLacrado, variantePodeSairNoLacrado } from "@/lib/lacrado-telas";
 import { motivoExcluirTravado, TEXTO_SO_LEITURA } from "@/lib/lacrado-excluir";
+import { donoDoProduto, gradeTravadaPelaOc, manterGradeDoProduto, ocDifereDoProduto, planejadaXRealPorCor, textoGradeTravada } from "@/lib/grade-comprado-produto";
+import { useCustoFechadoModelo, CUSTO_FECHADO_MODELO_KEY } from "@/hooks/useCustoFechadoModelo";
+import { GradeCompradoAvisos } from "@/components/shared/GradeCompradoAvisos";
 import { useReadOnly } from "@/components/RequirePermission";
 import { ChevronRight, MoreHorizontal, ExternalLink, RefreshCw, Plus, Trash2, Eraser, ImagePlus, Loader2, Paperclip, X, Store, Lock } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
@@ -175,7 +178,19 @@ export function ProdutoCard({
   const lacre = produto.modeloLacre;
   const lacrado = lacre?.lacrado === true;
   const textoLacre = lacrado ? textoGradeLacrada({ porNome: lacre?.porNome ?? null }) : null;
-  const onChange = (next: ProdutoDraft) => {
+  // E2 (grade em mão dupla): quem manda na grade. Com OC (encomendada) manda a OC; recebido existe a grade real — nos 2 casos a grade planejada deste produto fica SÓ LEITURA (quantidade total, proporção, cores, peso e
+  // quantidade por cor: tudo o que o servidor confere ao Salvar). Nome, preço, foto e distribuição por loja seguem livres. O custo fechado só decide o aviso "OC diferente" (leitura própria, só com card E OC).
+  const custoFechadoQ = useCustoFechadoModelo(produto.modelo_id, !!produto.oc);
+  const dono = donoDoProduto(produto.oc, custoFechadoQ.data === true);
+  const gradeOc = gradeTravadaPelaOc(dono);
+  const textoGradeOc = textoGradeTravada(dono);
+  const motivoGrade = textoLacre ?? textoGradeOc ?? undefined; // precedência: Lacrado > grade real > OC
+  const onChange = (proposto: ProdutoDraft) => {
+    let next = proposto;
+    if (gradeOc) {
+      const g = manterGradeDoProduto(next, produto);
+      if (g.mudou) { toast.warning(textoGradeOc ?? ""); next = g.draft; }
+    }
     if (lacrado) {
       const g = desfazerGradeCompradaLacrada(next, produto);
       if (g.mudou) { toast.warning(textoLacre ?? ""); onChangeProduto(g.draft); return; }
@@ -351,11 +366,12 @@ export function ProdutoCard({
       const k = String(v.ordem);
       if (!(k in distPorCor)) return v;
       const d = distPorCor[k];
+      // Com OC/recebimento a quantidade da cor NÃO muda por aqui (o servidor recusa): grava só a distribuição.
       if (temDistribuicao(d)) {
         const tot = totaisDaDistribuicao(d);
-        return { ...v, distribuicao: d, qtd: tot.total };
+        return gradeOc ? { ...v, distribuicao: d } : { ...v, distribuicao: d, qtd: tot.total };
       }
-      if (temDistribuicao(v.distribuicao)) return { ...v, distribuicao: {}, qtd: 0 };
+      if (temDistribuicao(v.distribuicao)) return gradeOc ? { ...v, distribuicao: {} } : { ...v, distribuicao: {}, qtd: 0 };
       return v;
     });
     onChange({ ...produto, variantes });
@@ -364,6 +380,13 @@ export function ProdutoCard({
 
   const corNome = (id: string | null) => cores.find((c) => c.id === id)?.nome ?? null;
   const apelidoNome = (id: string | null) => coresApelido.find((c) => c.id === id)?.nome ?? null;
+  // E2: "Planejada × Real" (grade recebida) e o aviso "OC diferente" (custo fechado), do item da OC que o card já carrega.
+  const planejadaXReal = (() => {
+    if (dono.estado !== "real") return null;
+    const r = planejadaXRealPorCor(produto.oc?.grade_detalhe, produto.variantes.map((v) => v.ordem));
+    return { ...r, linhas: r.linhas.map((l, i) => ({ ...l, rotulo: varianteLabel({ cor: corNome(produto.variantes[i].cor_id), apelido: apelidoNome(produto.variantes[i].cor_apelido_id) }) })) };
+  })();
+  const ocDifere = gradeOc && ocDifereDoProduto(produto.oc, produto);
 
   // ── Compra & variantes (editável) ──
   const setVariante = (ordem: number, patch: Partial<VarianteDraft>) =>
@@ -430,6 +453,9 @@ export function ProdutoCard({
     // aba/janela já aberta na lista (não pelo deep-link `?modelo=`, que busca por ID à parte)
     // só pega o card recém-criado no próximo refetch espontâneo.
     qc.invalidateQueries({ queryKey: ["modelos-planejamento"] });
+    // E2: a grade do produto e a do card se acompanham — quem já leu a grade do card (Sheet do Planejamento) relê, e o aviso de custo fechado também.
+    qc.invalidateQueries({ queryKey: ["modelo-grades-revenda"] });
+    qc.invalidateQueries({ queryKey: [CUSTO_FECHADO_MODELO_KEY] });
   };
 
   const criarCardMut = useMutation({
@@ -794,6 +820,13 @@ export function ProdutoCard({
                       <span>{textoLacre}</span>
                     </div>
                   )}
+                  <GradeCompradoAvisos
+                    dono={dono}
+                    lacrado={lacrado}
+                    ocDifereCustoFechado={ocDifere && custoFechadoQ.data === true}
+                    custoFechadoNaoCarregou={ocDifere && custoFechadoQ.isError}
+                    planejadaXReal={planejadaXReal}
+                  />
                   <div className="max-w-sm space-y-2 rounded-md border p-3">
                     <div className="flex items-center gap-3">
                       <Label className="w-[150px] shrink-0 text-sm">Fornecedor</Label>
@@ -814,8 +847,8 @@ export function ProdutoCard({
                         blankZero
                         placeholder="0"
                         className="flex-1"
-                        disabled={lacrado}
-                        title={textoLacre ?? undefined}
+                        disabled={lacrado || gradeOc}
+                        title={motivoGrade}
                         value={produto.qtd_total}
                         onChange={(e) => {
                           // Item 7: alterar o TOTAL redistribui as variantes por peso na hora
@@ -904,8 +937,8 @@ export function ProdutoCard({
                                 placeholder="0"
                                 className="h-6 w-full rounded-none border-0 bg-transparent px-0 text-center text-xs shadow-none focus-visible:ring-0 max-md:h-9 max-md:text-base"
                                 value={peso}
-                                disabled={lacrado}
-                                title={textoLacre ?? undefined}
+                                disabled={lacrado || gradeOc}
+                                title={motivoGrade}
                                 onChange={(e) => setPeso(t, Math.max(0, Math.trunc(Number(e.target.value)) || 0))}
                               />
                               <span className="pb-0.5 text-[8px] uppercase tracking-tight text-muted-foreground">{rotulo}</span>
@@ -931,8 +964,8 @@ export function ProdutoCard({
                         )}
                       </div>
                       <div className="flex gap-2">
-                        <Button type="button" variant="outline" size="sm" disabled={lacrado} title={textoLacre ?? undefined} onClick={redistribuir}><RefreshCw className="mr-1 h-3.5 w-3.5" /> Redistribuir por peso</Button>
-                        <Button type="button" variant="outline" size="sm" disabled={travaIntegracao.has("variantes")} onClick={addVariante}><Plus className="mr-1 h-3.5 w-3.5" /> Adicionar variante</Button>
+                        <Button type="button" variant="outline" size="sm" disabled={lacrado || gradeOc} title={motivoGrade} onClick={redistribuir}><RefreshCw className="mr-1 h-3.5 w-3.5" /> Redistribuir por peso</Button>
+                        <Button type="button" variant="outline" size="sm" disabled={travaIntegracao.has("variantes") || gradeOc} title={gradeOc ? textoGradeOc ?? undefined : undefined} onClick={addVariante}><Plus className="mr-1 h-3.5 w-3.5" /> Adicionar variante</Button>
                       </div>
                     </div>
                     {/* Review R1: agora que a Qtd total pode deixar de bater com a soma das
@@ -940,7 +973,7 @@ export function ProdutoCard({
                         em vez de deixar a discrepância muda até o Salvar/Fazer pedido rejeitar. */}
                     {!variantesBatemComTotal(produto) && (
                       <p className="text-xs text-amber-600 dark:text-amber-400">
-                        Σ variantes ({somaPecas(produto)}) ≠ Qtd total ({produto.qtd_total}){lacrado ? ". Produto lacrado: reabra o lacrado para acertar a grade." : ' — use "Redistribuir por peso" ou ajuste manualmente.'}
+                        Σ variantes ({somaPecas(produto)}) ≠ Qtd total ({produto.qtd_total}){lacrado ? ". Produto lacrado: reabra o lacrado para acertar a grade." : gradeOc ? `. ${textoGradeOc}` : ' — use "Redistribuir por peso" ou ajuste manualmente.'}
                       </p>
                     )}
                     {produto.variantes.length === 0 ? (
@@ -950,11 +983,11 @@ export function ProdutoCard({
                         {produto.variantes.map((v) => (
                           <div key={v.ordem} className="flex flex-wrap items-center gap-2 rounded-md border p-2 max-md:flex-col max-md:items-start">
                             <span className="w-6 shrink-0 text-center text-xs tabular-nums text-muted-foreground max-md:hidden">{v.ordem}</span>
-                            <Select value={v.cor_id ?? ""} disabled={travaIntegracao.has("variantes") || (lacrado && !variantePodeSairNoLacrado(v))} onValueChange={(cid) => setVariante(v.ordem, { cor_id: cid || null, cor_apelido_id: null })}>
+                            <Select value={v.cor_id ?? ""} disabled={travaIntegracao.has("variantes") || gradeOc || (lacrado && !variantePodeSairNoLacrado(v))} onValueChange={(cid) => setVariante(v.ordem, { cor_id: cid || null, cor_apelido_id: null })}>
                               <SelectTrigger data-colab-path={`card:${produto.id}:var-cor:${v.ordem}`} className="w-40 max-md:w-full"><SelectValue placeholder="Cor base" /></SelectTrigger>
                               <SelectContent>{cores.map((c) => <SelectItem key={c.id} value={c.id}>{c.nome}</SelectItem>)}</SelectContent>
                             </Select>
-                            <Select value={v.cor_apelido_id ?? ""} disabled={travaIntegracao.has("variantes") || (lacrado && !variantePodeSairNoLacrado(v))} onValueChange={(aid) => setVariante(v.ordem, { cor_apelido_id: aid || null })}>
+                            <Select value={v.cor_apelido_id ?? ""} disabled={travaIntegracao.has("variantes") || gradeOc || (lacrado && !variantePodeSairNoLacrado(v))} onValueChange={(aid) => setVariante(v.ordem, { cor_apelido_id: aid || null })}>
                               <SelectTrigger data-colab-path={`card:${produto.id}:var-apelido:${v.ordem}`} className="w-40 max-md:w-full"><SelectValue placeholder="Cor apelido" /></SelectTrigger>
                               <SelectContent>{coresApelido.filter((a) => !v.cor_id || a.cor_base_id === v.cor_id).map((a) => <SelectItem key={a.id} value={a.id}>{a.nome}</SelectItem>)}</SelectContent>
                             </Select>
@@ -962,13 +995,13 @@ export function ProdutoCard({
                             <div className="ml-auto flex items-center gap-2 max-md:ml-0 max-md:w-full">
                               <div className="flex items-center gap-1">
                                 <span className="text-xs text-muted-foreground">peso</span>
-                                <NumberInput data-colab-path={`card:${produto.id}:var-peso:${v.ordem}`} integer className="h-8 w-16 text-center" value={v.peso} onChange={(e) => setVariante(v.ordem, { peso: Math.max(0, Number(e.target.value) || 0) })} />
+                                <NumberInput data-colab-path={`card:${produto.id}:var-peso:${v.ordem}`} integer className="h-8 w-16 text-center" disabled={gradeOc} title={textoGradeOc ?? undefined} value={v.peso} onChange={(e) => setVariante(v.ordem, { peso: Math.max(0, Number(e.target.value) || 0) })} />
                               </div>
                               <div className="flex items-center gap-1">
                                 <span className="text-xs text-muted-foreground">qtd</span>
-                                <NumberInput data-colab-path={`card:${produto.id}:var-qtd:${v.ordem}`} integer className="h-8 w-20 text-center" disabled={lacrado} title={textoLacre ?? undefined} value={v.qtd} onChange={(e) => setVariante(v.ordem, { qtd: Math.max(0, Math.trunc(Number(e.target.value)) || 0) })} />
+                                <NumberInput data-colab-path={`card:${produto.id}:var-qtd:${v.ordem}`} integer className="h-8 w-20 text-center" disabled={lacrado || gradeOc} title={motivoGrade} value={v.qtd} onChange={(e) => setVariante(v.ordem, { qtd: Math.max(0, Math.trunc(Number(e.target.value)) || 0) })} />
                               </div>
-                              <Button type="button" size="iconSm" variant="ghost" className="ml-auto text-muted-foreground hover:text-destructive" disabled={travaIntegracao.has("variantes") || (lacrado && !variantePodeSairNoLacrado(v))} title={lacrado && !variantePodeSairNoLacrado(v) ? "Esta cor tem quantidade lacrada. Para tirar a cor, reabra o lacrado." : undefined} onClick={() => removeVariante(v.ordem)}>
+                              <Button type="button" size="iconSm" variant="ghost" className="ml-auto text-muted-foreground hover:text-destructive" disabled={travaIntegracao.has("variantes") || gradeOc || (lacrado && !variantePodeSairNoLacrado(v))} title={lacrado && !variantePodeSairNoLacrado(v) ? "Esta cor tem quantidade lacrada. Para tirar a cor, reabra o lacrado." : textoGradeOc ?? undefined} onClick={() => removeVariante(v.ordem)}>
                                 <Trash2 className="h-4 w-4" />
                               </Button>
                             </div>
