@@ -163,10 +163,11 @@ describe("ProdutoCard (Produto Acabado) — menu Mais ações", () => {
     expect(inval.mock.calls.map((c) => JSON.stringify((c[0] as any)?.queryKey))).toContain(JSON.stringify(["produtos-acabados"]));
   });
 
-  it("outro erro ao excluir (ex.: OC vinculada) segue só com o aviso: não relê a lista", async () => {
+  // T18 (M6 da T16): a recusa por OC vinculada ("Desvincule a OC …") e por grade real agora TAMBÉM relê a lista (tela velha) — coberto em `item-oc-recebido-telas.test.ts`. Aqui fica o que segue só com o aviso.
+  it("outro erro ao excluir (ex.: falha de rede) segue só com o aviso: não relê a lista", async () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
     const inval = vi.spyOn(qc, "invalidateQueries");
-    est.rpcErro = { code: "P0001", message: "Desvincule a OC OC-1 antes de excluir." };
+    est.rpcErro = { code: "PGRST000", message: "falha de rede" };
     abrirMenu(montarPA({}, { qc }));
     act(() => { botao("Excluir produto")!.click(); });
     const confirmar = [...document.body.querySelectorAll('[role="alertdialog"] button')].find((b) => b.textContent?.trim() === "Excluir") as HTMLButtonElement;
