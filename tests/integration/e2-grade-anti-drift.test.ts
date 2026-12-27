@@ -456,10 +456,15 @@ describe.skipIf(!RODA)("E2 Tarefa 6 (correcao F1, 999755): o desvio 'desligar o 
           expect({ comOc, erro: r.erro, n: r.n }, "nulo -> card passa").toEqual({ comOc, erro: null, n: 1 });
           expect(await ligadoA(c, fam, p.produto)).toBe(card);
         }
-        // excluir o card cujo produto tem OC (D2): a FK solta o produto com o card ja apagado; o gatilho pula (comportamento de hoje)
+        // excluir o card cujo produto tem OC (D2): ANTES da 999803 (seg-b, Tarefa 4) passava e a FK soltava o produto; DEPOIS, quem tem JWT e recusado com 42501 `card_com_oc`
+        // (decisao do dono 27/dez; teste proprio: seg-b-card-com-oc.test.ts). Aqui continua provado que o gatilho de vinculo PULA a exclusao do card: sem JWT (como a migration) o card some e o produto fica sem card.
         const x = await montaComOc(c, fam, USER_TESTE);
         const del = await passoAuth(c, "DELETE FROM public.modelos WHERE id = $1", [x.card]);
-        expect({ erro: del.erro, n: del.n }, "excluir o card com OC segue passando").toEqual({ erro: null, n: 1 });
+        expect({ code: del.erro?.code, msg: del.erro?.message, n: del.n }, "excluir o card com OC e recusado (999803)").toEqual({ code: "42501", msg: "card_com_oc", n: 0 });
+        expect(await ligadoA(c, fam, x.produto), "recusado: o produto segue ligado ao card").toBe(x.card);
+        await jwt(c, null);
+        const semJwt = await c.query("DELETE FROM public.modelos WHERE id = $1", [x.card]);
+        expect(semJwt.rowCount, "sem JWT o card some (o gatilho de vinculo pula a exclusao do card)").toBe(1);
         expect(await ligadoA(c, fam, x.produto), "o produto fica sem card").toBeNull();
         expect((await um<{ n: string }>(c, `SELECT count(*)::text AS n FROM public.${tabPrd(fam)} WHERE id = $1`, [x.produto])).n, "o produto continua existindo").toBe("1");
       });
