@@ -139,7 +139,9 @@ describe("travas da tela × `itemEditavelAgora` — Lacrado (T5, C7)", () => {
     expect([...plan.matchAll(/avisoGradeLacrada=\{gradeLacrada \? textoGradeLacrada\(lacre\) : null\}/g)]).toHaveLength(2);
     // interno: o aviso só se `ficha.podeEditar` (custo fechado/enviado/permissão já têm a causa própria); comprado: só sem `motivoSomenteLeitura`
     expect(bom).toMatch(/\{ficha\.gradeLacrada && ficha\.podeEditar && avisoGradeLacrada && \(/);
-    expect(revenda).toMatch(/\{avisoGradeLacrada && !motivoSomenteLeitura && <p data-testid="aviso-grade-lacrada"/);
+    // E2 (Task 9): `motivoEfetivo` = o motivo do dono da grade (OC/recebida) OU o `motivoSomenteLeitura` — o aviso do lacre continua só aparecendo quando NÃO há outra causa.
+    expect(revenda).toMatch(/const motivoEfetivo = motivoDono \?\? motivoSomenteLeitura;/);
+    expect(revenda).toMatch(/\{avisoGradeLacrada && !motivoEfetivo && <p data-testid="aviso-grade-lacrada"/);
 
     // o corvo: a mesma regra
     const t = com({ motivoGradeLacrada: TEXTO });
