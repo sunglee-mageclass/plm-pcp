@@ -4,10 +4,10 @@
 //  · cor fora da proporção barra o Salvar com "Verifique a proporção." (Sheet, Lista, Exportar e OC);
 //  · produto recebido (ou CQ confirmado): a planejada não muda mais e a tela mostra "Planejada × Real";
 //  · custo fechado: a OC segue editável, mas a grade não chega ao produto nem ao card; reabrir o custo nunca é barrado pela grade;
-//  · lacrado: o espelho herda a trava; a grade da OC só chega quando o Lacrado é reaberto;
+//  · lacrado: o espelho herda a trava; a grade da OC só chega quando o Lacrado é reaberto (o aviso “O card está lacrado: …” é do REABRIR O CUSTO, nunca do Salvar da OC);
 //  · Explosão: a planejada acompanha, a enviada só muda no Salvar confirmado; a Integração muda valores, não formato.
 //  · rótulos de tela só os que a tela TEM: a coluna da grade é “Total” (campo editável em cada cor; não existe “Total por cor”); na OC a cor sem nome é “1 · —” (“Cor N” só no Exportar, na janela da Explosão e nas mensagens de recusa do card e da Lista);
-//  · OC com produto lacrado: recusa só quando muda as peças pedidas ou o total (trocar só a cor passa, D11); integrável/integrado recusa cor acrescentada, trocada ou tirada.
+//  · OC com produto lacrado: a tela trava a pedida, o total, as cores e a proporção do item não recebido, e o Salvar é RECUSADO (não pula) se a pedida ou o total mudarem; o Manual NÃO oferece “trocar só a cor” (a tela não deixa); integrável/integrado recusa cor acrescentada, trocada ou tirada.
 // Os textos de aviso são os MESMOS das telas: vêm de `@/lib/grade-comprado` e `@/lib/fechamento` (o Manual não se afasta deles).
 // Molde: `manual-e1-grade.test.ts` / `manual-lacrado-trava-grade.test.ts`. Quem lê o Manual é a equipe da loja: português simples, sem termo de programação.
 import { describe, it, expect } from "vitest";
@@ -21,6 +21,7 @@ import {
   textoAvisoGradePelaOc,
 } from "@/lib/grade-comprado";
 import { TEXTO_GRADE_OC_CARD_LACRADO } from "@/lib/fechamento";
+import { textoPedidoLacrado } from "@/lib/lacrado";
 
 const secao = (pageKey: string, id: string) => conteudoDaTela(pageKey).find((s) => s.id === id);
 const verbete = (pageKey: string, secaoId: string, campo: string) => secao(pageKey, secaoId)?.campos?.find((c) => c.campo === campo);
@@ -43,6 +44,27 @@ const EXPORTAR = "exportar_dados";
 const JARGAO = /gatilho|trigger|RPC|migration|jsonb|deploy|banco de dados|booleano|payload|query|\bAPI\b|mirror|rollback|\bmd5\b/i;
 /** O aviso de OC é o da tela: "Ajuste pela OC nº X." */
 const AVISO_OC = textoAvisoGradePelaOc("BELDIV-00123");
+/** A faixa que a OC mostra no item de produto lacrado (e a recusa do Salvar): é a da tela, não um texto à parte. */
+const PEDIDO_LACRADO = textoPedidoLacrado({ porNome: "Fulano" });
+const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** O aviso “O card está lacrado: …” só sai ao REABRIR O CUSTO com o card lacrado: toda ocorrência dele no texto tem de vir logo depois de “reabrir o custo … com o card ainda lacrado”. */
+function avisoCardLacradoSoNoReabrirCusto(t: string) {
+  const ocorrencias = t.split(TEXTO_GRADE_OC_CARD_LACRADO).length - 1;
+  const noReabrirCusto = (t.match(new RegExp("reabrir o custo[^“”]*com o card ainda lacrado[^“”]*“" + esc(TEXTO_GRADE_OC_CARD_LACRADO), "g")) ?? []).length;
+  expect(ocorrencias, "o aviso do card lacrado tem de aparecer").toBeGreaterThan(0);
+  expect(noReabrirCusto, "toda ocorrência do aviso do card lacrado vem depois de “reabrir o custo … com o card ainda lacrado”").toBe(ocorrencias);
+}
+/** O que a TELA da OC faz com o produto lacrado: trava, e o Salvar é recusado (não “pula”); nunca “trocar só a cor passa”. */
+function lacradoNaOcTravaERecusa(t: string) {
+  expect(t).toMatch(/a tela da OC trava a grade pedida, a quantidade total, as cores e a proporção do item/);
+  expect(t).toContain(PEDIDO_LACRADO);
+  expect(t).toMatch(/o Salvar é recusado com esse (mesmo )?aviso/);
+  expect(t).toMatch(/nada é gravado/);
+  expect(t).not.toMatch(/trocar só a cor/i);
+  expect(t).not.toMatch(/só é recusado quando muda/);
+  expect(t).not.toMatch(/a grade da OC não chega ao produto nem ao card: “/);
+  expect(t).not.toMatch(/Card lacrado: “O card está lacrado/);
+}
 
 describe("Manual × E2 — o 'Aplicar ao modelo' saiu e não é citado", () => {
   it("nenhuma tela do Manual cita o 'Aplicar ao modelo' nem a opção que 'reaplica' a grade ao card", () => {
@@ -97,11 +119,12 @@ describe("Manual × E2 — Produto Acabado e Produto Importado (Variantes e grad
       expect(t).toContain(TEXTO_OC_DIFERE_CUSTO_FECHADO);
       expect(t).toMatch(/reabrir o custo/);
       expect(t).toMatch(/nunca é barrado/);
-      expect(t).toContain(TEXTO_GRADE_OC_CARD_LACRADO);
+      lacradoNaOcTravaERecusa(t);
+      avisoCardLacradoSoNoReabrirCusto(t);
       expect(t).toMatch(/Tirar da OC/);
       expect(t).toMatch(/cada item manda só na grade do próprio produto/);
-      // D11: lacrado só recusa quando muda as peças pedidas ou o total; integrável/integrado recusa mudar as cores
-      expect(t).toMatch(/Produto lacrado: o Salvar da OC só é recusado quando muda as peças pedidas ou o total; trocar só a cor, mantendo as quantidades, passa/);
+      // lacrado: a tela da OC trava a pedida/total/cores/proporção do item não recebido e o Salvar é recusado se a pedida ou o total mudarem; integrável/integrado recusa mudar as cores
+      expect(t).toMatch(/Produto lacrado: a tela da OC trava a grade pedida, a quantidade total, as cores e a proporção do item ainda não recebido, e o Salvar é recusado se a pedida ou o total mudarem/);
       expect(t).toMatch(/Produto integrável ou integrado não aceita cor acrescentada, trocada ou tirada pela OC/);
       expect(t).not.toMatch(/integrado ou lacrado recusa/);
       // a edição desfeita quando a OC chega vale na tela do produto, na Lista e no Sheet do card; no Exportar a célula volta ao valor salvo quando o Salvar é recusado
@@ -147,9 +170,11 @@ describe("Manual × E2 — Planejamento (card comprado)", () => {
     expect(t).toMatch(/Se ela não conseguir excluí-lo, ele fica sem card e a tela diz o nome dele e a quem pedir a exclusão/);
     expect(t).not.toMatch(JARGAO);
   });
-  it("o verbete do lacrado explica que reabrir leva a grade da OC ao produto e ao card, e a frase da tela para o card lacrado com OC", () => {
+  it("o verbete do lacrado explica que reabrir leva a grade da OC ao produto e ao card, e que o aviso do card lacrado é o de reabrir o CUSTO (não o do Salvar da OC)", () => {
     const t = ajuda(PLAN, "info", "lacrado");
-    expect(t).toContain(TEXTO_GRADE_OC_CARD_LACRADO);
+    avisoCardLacradoSoNoReabrirCusto(t);
+    expect(t).toMatch(/o pedido da OC não muda enquanto o card está lacrado/);
+    expect(t).not.toMatch(/Produto comprado numa OC: “O card está lacrado/);
     expect(t).toMatch(/ao reabrir o lacrado, a grade da OC passa ao produto e ao card/i);
   });
 });
@@ -170,8 +195,10 @@ describe("Manual × E2 — OC de Produto Acabado e de Produto Importado", () => 
       // a cor sem nome sai como a tela mostra (“posição · nome”), nunca “Cor 1” (isso é do Exportar e da janela da Explosão)
       expect(t).toMatch(/cor sem nome aparece como “1 · —”/);
       expect(t).not.toMatch(/Cor 1/);
-      // D11: lacrado só recusa quando muda as peças pedidas ou o total; integrável/integrado recusa mudar as cores
-      expect(t).toMatch(/Produto lacrado: o Salvar da OC só é recusado quando muda as peças pedidas ou o total; trocar só a cor, mantendo as quantidades, passa/);
+      // lacrado: a tela da OC trava a pedida/total/cores/proporção do item não recebido e o Salvar é recusado se a pedida ou o total mudarem; integrável/integrado recusa mudar as cores
+      expect(t).toMatch(/Produto lacrado: a tela da OC trava a grade pedida, a quantidade total, as cores e a proporção do item ainda não recebido, e o Salvar é recusado se a pedida ou o total mudarem/);
+      expect(t).not.toMatch(/trocar só a cor/i);
+      expect(t).not.toMatch(/só é recusado quando muda/);
       expect(t).toMatch(/Produto integrável ou integrado não aceita cor acrescentada, trocada ou tirada pela OC/);
       expect(t).not.toMatch(/integrado ou lacrado recusa/);
       expect(t).toContain(TEXTO_SEM_PROPORCAO);
@@ -179,9 +206,10 @@ describe("Manual × E2 — OC de Produto Acabado e de Produto Importado", () => 
       expect(t).toMatch(/nunca muda o peso/);
       expect(t).not.toMatch(JARGAO);
     });
-    it(`${nome}: o verbete do lacrado diz que o card lacrado só recebe a grade da OC quando o Lacrado é reaberto`, () => {
+    it(`${nome}: o verbete do lacrado diz que a tela trava o pedido e o Salvar é recusado; o aviso do card lacrado é o de reabrir o custo; a grade da OC só chega ao reabrir o Lacrado`, () => {
       const t = ajuda(tela, "como-usar", "lacrado");
-      expect(t).toContain(TEXTO_GRADE_OC_CARD_LACRADO);
+      lacradoNaOcTravaERecusa(t);
+      avisoCardLacradoSoNoReabrirCusto(t);
       expect(t).toMatch(/ao reabrir o lacrado, a grade da OC passa ao produto e ao card/i);
     });
     it(`${nome}: a explicação da grade pedida já diz que a proporção é conferida`, () => {
