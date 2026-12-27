@@ -9,6 +9,7 @@ import type { Client } from "pg";
 import { readFileSync } from "node:fs";
 import { hasDb, ehBancoLocal, withTx, um, semJwt, TENANT_TESTE, USER_TESTE } from "./db";
 import { aplicaS3d, voltaS3d, s3dViva, S3D_MIGS, S3D_DOWNS, S3D_DOWN_DROP, S3D_TABELAS_TRAVA } from "./seg-s3d-helpers";
+import { comVinculoDireto, reaplicaSegB890, segbChaveViva } from "./seg-b-helpers";
 import { S3D_MD5, S3D_PAGINAS, S3D_GATILHOS, S3D_ACL, S3D_COLUNAS_PRODUTO, S3D_SO_RPC, S3D_PLAN_TECIDO } from "./seg-s3d-dados";
 import { aclTabela } from "./seg-s2-helpers";
 import { aplicarArquivo } from "./mig-txn";
@@ -89,7 +90,10 @@ async function modulo(c: Client, chave: string, ligado: boolean): Promise<void> 
 }
 async function prepara(c: Client): Promise<void> {
   await c.query("SET LOCAL statement_timeout = '180s'");
+  // Deploy E (b), 999890: a ida da S3d reaplica o GRANT UPDATE (mix_id, modelo_id) DENTRO da txn e devolveria a coluna; le o estado REAL da chave ANTES e reaplica a chave logo depois (idempotente)
+  const chaveViva = await segbChaveViva(c);
   await aplicaS3d(c); // idempotente (aplica a S3a antes se faltar; S3D_TXN=1 já aplicou: a guarda aceita o "depois")
+  if (chaveViva) await reaplicaSegB890(c);
   await jwt(c, null);
   await c.query("UPDATE public.users SET tenant_id = $1 WHERE id = $2", [T, SUPER]);
   await usuario(c, U_COMUM, false);
@@ -402,7 +406,8 @@ describe.skipIf(!RODA)("seg S3d — grants (has_table_privilege/has_column_privi
         const { rows } = await c.query(
           `select a.attname from pg_attribute a where a.attrelid = to_regclass('public.' || $1) and a.attnum > 0 and not a.attisdropped
               and a.attacl is not null and has_column_privilege('authenticated', a.attrelid, a.attname, 'UPDATE') order by 1`, [t]);
-        const esperadas = ["produtos_acabados", "produtos_importados"].includes(t) ? [...S3D_COLUNAS_PRODUTO].sort() : [];
+        // pino de PRIVILEGIO (nunca usa comVinculoDireto): com a chave 999890 viva (estado da cópia, restaurado pelo prepara) so o mix_id; sem ela, as 2 colunas da S3d. Sempre confere o mix_id e nada fora da lista.
+        const esperadas = ["produtos_acabados", "produtos_importados"].includes(t) ? ((await segbChaveViva(c)) ? S3D_COLUNAS_PRODUTO.filter((x) => x !== "modelo_id") : [...S3D_COLUNAS_PRODUTO]).sort() : [];
         expect({ t, cols: rows.map((r) => r.attname) }).toEqual({ t, cols: esperadas });
       }
       for (const t of ["produtos_acabados", "produtos_importados"]) {
@@ -640,6 +645,7 @@ describe.skipIf(!RODA)("seg S3d — ponta a ponta como o PAPEL authenticated, us
       // revenda no Sheet: produto pelo Sheet (salvar_produto_acabado), vínculo modelo_id direto, preço fixo e markup pela seção de preço
       const prod = (await ok(c, `select public.salvar_produto_acabado(null, $1::jsonb, '[]'::jsonb) id`,
         [JSON.stringify({ nome: "ITEST S3d revenda", grupo_id: fx.grupo, categoria_id: fx.cat })]))[0].id as string;
+      await comVinculoDireto(c); // Deploy E (b), 999890: o caminho direto nao existe mais em producao; este caso prova a PORTA DE PAGINA da S3d (gatilho), so dentro da txn do teste
       await ok(c, `update produtos_acabados set modelo_id = $2 where id = $1`, [prod, fx.revenda]);
       await ok(c, `select public.salvar_precos_fixo_produto_acabado($1, false, null, true, 149.9)`, [prod]);
       await ok(c, `select public.salvar_markups_produto_acabado($1, 2.5, 3)`, [prod]);

@@ -17,6 +17,7 @@ import type { Client as PgClient } from "pg";
 import { hasDb, ehBancoLocal, withTx, um, semJwt, TENANT_TESTE } from "./db";
 import { aplicaLacrado, lacradoViva, CHAVE_FECHAR_LACRADO, LACRADO_ARQ } from "./lacrado-helpers";
 import { itensEstado } from "./oc-itens-helpers";
+import { comVinculoDireto, segbChaveViva } from "./seg-b-helpers";
 
 const RODA = hasDb && ehBancoLocal();
 const T = TENANT_TESTE;
@@ -655,6 +656,7 @@ descreve("Lacrado — trava da PEDIDA da OC do comprado (510000) - banco", () =>
   it("14) [pa] UPDATE direto de produtos_acabados (a unica porta do cliente): soltar o card lacrado = lacrado_grade_travada; mix_id passa; ligar produto novo a um card (nulo -> card) passa", async () => {
     await withTx(async (c) => {
       await aplica(c);
+      await comVinculoDireto(c); // Deploy E (b), 999890: com a chave viva `authenticated` nao atualiza modelo_id; este caso prova o GATILHO do Lacrado (2a barreira), entao devolve o GRANT so dentro da txn do teste
       const b = await base(c);
       const lc = await criaProduto(c, "pa", b);
       await lacra(c, lc.modelo);
@@ -679,6 +681,7 @@ descreve("Lacrado — trava da PEDIDA da OC do comprado (510000) - banco", () =>
   // ───────────────────────────────────────────── 15. a porta direta esta fechada (anti-drift de privilegio) ─────────────────────────────────────────────
   it("15) porta direta: authenticated nao grava as 6 tabelas (42501 permission denied) e em produtos_* so mexe em mix_id e modelo_id; anon nao grava nada - se a porta abrir, revisar D12 e D15", async () => {
     await withTx(async (c) => {
+      const chaveViva = await segbChaveViva(c); // Deploy E (b), 999890: estado REAL, lido antes de qualquer GRANT do teste (o pino nunca usa comVinculoDireto)
       await aplica(c);
       const b = await base(c);
       const p = await palco(c, "pa", b, [1]);
@@ -698,7 +701,7 @@ descreve("Lacrado — trava da PEDIDA da OC do comprado (510000) - banco", () =>
           }
           expect({ papel, t, tabela: (await c.query(`SELECT has_table_privilege($1, $2, 'UPDATE') AS ok`, [papel, `public.${t}`])).rows[0].ok }).toEqual({ papel, t, tabela: false });
           const cols = (await c.query(`SELECT column_name FROM information_schema.column_privileges WHERE table_schema = 'public' AND table_name = $1 AND grantee = $2 AND privilege_type = 'UPDATE' ORDER BY 1`, [t, papel])).rows.map((r) => r.column_name);
-          expect({ papel, t, cols }).toEqual({ papel, t, cols: papel === "authenticated" ? ["mix_id", "modelo_id"] : [] });
+          expect({ papel, t, cols }).toEqual({ papel, t, cols: papel === "authenticated" ? (chaveViva ? ["mix_id"] : ["mix_id", "modelo_id"]) : [] });
         }
       }
       // e a escrita direta de verdade cai no privilegio de tabela, ANTES de qualquer gatilho

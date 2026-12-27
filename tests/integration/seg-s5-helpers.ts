@@ -19,6 +19,7 @@ async function zeraTimeouts(c: Client): Promise<void> {
 
 export async function aplicaS5(c: Client): Promise<void> {
   exigeBancoLocal();
+  await (await import("./seg-b-helpers")).desfazSegB890SePreciso(c); // LIFO: a chave 999890 sai antes (ACL de produtos_* sem modelo_id). No-op sem a chave viva.
   // traz o que faltar da cadeia S3a..S4 (outros ganchos podem ter aplicado só parte dela), em ORDEM SEGURA: os arquivos de funções/
   // gatilhos das sub-releases que faltam primeiro, depois os de grants
   const vivas: Record<string, boolean> = {
@@ -38,6 +39,7 @@ export async function aplicaS5(c: Client): Promise<void> {
 
 export async function voltaS5(c: Client): Promise<void> {
   exigeBancoLocal();
+  await (await import("./seg-b-helpers")).desfazSegB890SePreciso(c); // LIFO: a chave 999890 sai antes (ACL de produtos_* sem modelo_id). No-op sem a chave viva.
   await aplicarArquivo(c, S5_DOWN);
   await zeraTimeouts(c);
 }
@@ -51,6 +53,8 @@ export async function s5Viva(c: Client): Promise<boolean> {
 
 /** LIFO: quem volta (ou reaplica) qualquer grant da S1..S4 dentro da txn tira a S5 antes. */
 export async function voltaS5SePreciso(c: Client): Promise<void> {
+  // LIFO: a chave 999890 (Deploy E, parte b, a ULTIMA da ida) fica por cima da S6: a ACL de produtos_* (sem UPDATE de modelo_id) faz o _down da S5 e a ida/volta da S3d recusarem. No-op sem a chave viva.
+  await (await import("./seg-b-helpers")).desfazSegB890SePreciso(c);
   // LIFO: a S6 (20261101250000, por cima de tudo) sai antes de qualquer volta/reaplicação da S1..S5 — todos os aplica*/volta* passam aqui
   await (await import("./seg-s6-helpers")).voltaS6SePreciso(c);
   if (!(await s5Viva(c))) return;

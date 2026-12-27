@@ -20,6 +20,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Client } from "pg";
 import { randomUUID } from "node:crypto";
 import { hasDb, withTx, um, ehBancoLocal, comoUsuario, dbUrl, USER_TESTE } from "./db";
+import { comVinculoDireto, segbChaveViva } from "./seg-b-helpers";
 import { T, aplicaE2, criaCq, criaGrupo, criaOc, criaProduto, desfazE2_755SePreciso, idaVoltaE2, jwt, marcaCard, MD5_755, MD5_755_UM, SIG_755, SIG_755_UM, vinculoOcNoAr, type CardProduto, type Fam } from "./e2-grade-helpers";
 
 const RODA = hasDb && ehBancoLocal();
@@ -296,6 +297,7 @@ const PRODUTOS = ["produtos_acabados", "produtos_importados"] as const;
 describe.skipIf(!RODA)("E2 Tarefa 6 (passo 1): privilegio de escrita direta (so as RPCs gravam a grade)", () => {
   it("authenticated, anon e public NAO tem INSERT/UPDATE/DELETE em modelo_grades, cad_grades, produto_*_variantes, produtos_* e ocs_*_itens (nivel de tabela); nem INSERT/UPDATE em coluna alguma, salvo mix_id e modelo_id de produtos_*", async () => {
     await withTx(async (c) => {
+      const chaveViva = await segbChaveViva(c); // Deploy E (b), 999890: estado REAL da copia, lido antes de qualquer GRANT do teste (o pino nunca usa comVinculoDireto)
       for (const papel of ["authenticated", "anon", "public"]) {
         for (const t of [...SEM_ESCRITA, ...PRODUTOS]) {
           for (const priv of ["INSERT", "UPDATE", "DELETE"]) {
@@ -312,8 +314,8 @@ describe.skipIf(!RODA)("E2 Tarefa 6 (passo 1): privilegio de escrita direta (so 
                 [papel, `public.${t}`, priv],
               )
             ).rows.map((x) => x.col as string);
-            // o unico furo conhecido e de proposito: `modelo_id`/`mix_id` do produto (a tela troca o card/mix ligado); o desvio dele esta no teste de baixo
-            const esperado = priv === "UPDATE" && papel === "authenticated" && (PRODUTOS as readonly string[]).includes(t) ? ["mix_id", "modelo_id"] : [];
+            // o unico furo conhecido e de proposito: `mix_id` do produto (a tela troca o mix ligado); `modelo_id` so ate a chave 999890 (depois dela o vinculo e so pela RPC); o desvio dele esta no teste de baixo
+            const esperado = priv === "UPDATE" && papel === "authenticated" && (PRODUTOS as readonly string[]).includes(t) ? (chaveViva ? ["mix_id"] : ["mix_id", "modelo_id"]) : [];
             expect(cols, `${papel} ${priv} por coluna em ${t}`).toEqual(esperado);
           }
         }
@@ -328,6 +330,9 @@ const g = (total: number) => ({ P: total / 2, M: total / 2 });
 
 /** Um comando como `authenticated` (claims ja postos), num SAVEPOINT proprio: se passou fica (o papel volta ao dono); se deu erro, volta so ele. Devolve o erro e quantas linhas mexeu (RLS que filtra = 0 linhas, sem erro). */
 async function passoAuth(c: Client, sql: string, params: unknown[]): Promise<{ erro: { code?: string; message: string } | null; n: number }> {
+  // Deploy E (b), 999890: com a chave viva `authenticated` nao atualiza mais `modelo_id` de produtos_* (so a RPC liga). Estes casos provam o GATILHO (2a barreira), entao devolvem o GRANT
+  // so dentro desta txn de teste (revertida) quando o comando mexe no `modelo_id` de produto. O pino de privilegio (mais abaixo) NAO passa por aqui: le o estado real.
+  if (/modelo_id/i.test(sql) && /produtos_(acabados|importados)/i.test(sql)) await comVinculoDireto(c);
   await c.query("SAVEPOINT sp_desvio");
   await c.query("SET LOCAL ROLE authenticated");
   try {

@@ -9,6 +9,7 @@ import type { Client } from "pg";
 import { hasDb, withTx, comoUsuario, um, TENANT_TESTE } from "./db";
 import { readFileSync } from "node:fs";
 import { LOCAL, ROOT, U, aplica } from "./integracao-helpers";
+import { comVinculoDireto } from "./seg-b-helpers";
 
 const T = TENANT_TESTE;
 const SIG = "public.fn_espelho_ref_ao_vincular()";
@@ -88,6 +89,9 @@ async function vincularComoSheet(
   produtoId: string,
   modeloId: string,
 ): Promise<void> {
+  // Deploy E (b), 999890: o Sheet liga pela RPC criar_produto_no_card e `authenticated` nao atualiza mais `modelo_id`; este caso prova o GATILHO do espelho da REF em qualquer caminho
+  // que ligue (inclusive o UPDATE direto de antes da chave), entao devolve o GRANT so dentro da txn do teste (revertida).
+  await comVinculoDireto(c);
   await c.query("SET LOCAL ROLE authenticated");
   try {
     const r = await c.query(`UPDATE public.${TAB[tipo]} SET modelo_id = $2 WHERE id = $1`, [

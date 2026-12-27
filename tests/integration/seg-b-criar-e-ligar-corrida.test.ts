@@ -226,6 +226,16 @@ descreve(`seg-b-criar-e-ligar-corrida (999804) - 2 conexoes${pula ? ` - PULADO: 
 
   // ───────────────────────────── rodada 1 (M-1, M-2): ligar x troca de origem, PI, ligar x Salvar da OC ─────────────────────────────
   const LIGA = `UPDATE public.produtos_acabados SET modelo_id = $2 WHERE id = $1 RETURNING id AS r`;
+  // Deploy E (b), 999890: as sessoes A e B sao `authenticated` e, com a chave viva, o UPDATE direto de modelo_id e negado antes de chegar ao gatilho. Estes casos provam a ORDEM DAS TRAVAS do gatilho
+  // (FOR SHARE do card, linha do produto), que vale para qualquer caminho que ligue: a LIGA roda como DONO do banco (RESET ROLE, JWT da sessao mantido) e a sessao volta a `authenticated` depois.
+  const disparaLiga = async (S: Client, sql: string, params: unknown[]) => {
+    await S.query("RESET ROLE");
+    try {
+      return await dispara(S, sql, params);
+    } finally {
+      await S.query("SET ROLE authenticated").catch(() => undefined); // txn abortada: o proximo entra() poe de volta
+    }
+  };
   const modeloDe = async (c: Client, prod: string): Promise<string | null> => (await c.query(`SELECT modelo_id FROM public.produtos_acabados WHERE id = $1`, [prod])).rows[0].modelo_id as string | null;
   const cardSemProduto = async (origem: "revenda" | "interno", rotulo: string): Promise<string> => {
     const card = (await dono.query(`INSERT INTO public.modelos (tenant_id, nome, origem) VALUES ($1, $2, $3) RETURNING id`, [T, `${cena.marca} card ${rotulo} ${++seq}`, origem])).rows[0].id as string;
@@ -267,7 +277,7 @@ descreve(`seg-b-criar-e-ligar-corrida (999804) - 2 conexoes${pula ? ` - PULADO: 
     expect((await dispara(A, TROCA, [card])).ok, "a troca de um card SEM produto passa").toBe(true);
     const pidB = await pidDe(B);
     await B.query("BEGIN");
-    const pB = dispara(B, LIGA, [p.id, card]);
+    const pB = disparaLiga(B, LIGA, [p.id, card]);
     expect(await esperaBloqueio(dono, pidB), "o ligar tem de ESPERAR a troca de origem (FOR SHARE do card)").toBe(true);
     await A.query("COMMIT");
     const e = erroDe(await pB);
@@ -283,7 +293,7 @@ descreve(`seg-b-criar-e-ligar-corrida (999804) - 2 conexoes${pula ? ` - PULADO: 
     await cena.fazPedidoPa(dono, [{ ...p, nome: "" }]);
     const card = await cardSemProduto("revenda", "m1b");
     await B.query("BEGIN");
-    const rB = await dispara(B, LIGA, [p.id, card]);
+    const rB = await disparaLiga(B, LIGA, [p.id, card]);
     if (!rB.ok) throw new Error(`B deveria ligar (card ainda revenda): ${rB.code} ${rB.msg}`);
     const pidA = await pidDe(A);
     await A.query("BEGIN");
@@ -335,7 +345,7 @@ descreve(`seg-b-criar-e-ligar-corrida (999804) - 2 conexoes${pula ? ` - PULADO: 
     const { p, params } = await montaSalvar("m2a");
     const card = await cardSemProduto("interno", "m2a");
     await A.query("BEGIN");
-    expect((await dispara(A, LIGA, [p.id, card])).ok, "produto LIVRE liga a card interno (residuo conhecido ate a chave)").toBe(true);
+    expect((await disparaLiga(A, LIGA, [p.id, card])).ok, "produto LIVRE liga a card interno (residuo conhecido ate a chave)").toBe(true);
     const pidB = await pidDe(B);
     await B.query("BEGIN");
     const pB = dispara(B, SQL.salvarOcPa, params);
@@ -358,7 +368,7 @@ descreve(`seg-b-criar-e-ligar-corrida (999804) - 2 conexoes${pula ? ` - PULADO: 
     if (!rB.ok) throw new Error(`B deveria salvar a OC (produto solto): ${rB.code} ${rB.msg}`);
     const pidA = await pidDe(A);
     await A.query("BEGIN");
-    const pA = dispara(A, LIGA, [p.id, card]);
+    const pA = disparaLiga(A, LIGA, [p.id, card]);
     expect(await esperaBloqueio(dono, pidA), "o ligar tem de ESPERAR o Salvar da OC (linha do produto travada)").toBe(true);
     await B.query("COMMIT");
     const rA = await pA;

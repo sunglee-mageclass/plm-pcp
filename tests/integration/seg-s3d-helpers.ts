@@ -8,6 +8,7 @@ import type { Client } from "pg";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
 import { S3D_MD5 } from "./seg-s3d-dados";
 import { OBRIG_5B } from "./obrig-5b-md5";
+import { desfazSegB890SePreciso } from "./seg-b-helpers";
 
 export const S3D_MIGS = [
   "supabase/migrations/20261101190000_seg_s3d_gates_planejamento.sql",
@@ -58,6 +59,7 @@ async function zeraTimeouts(c: Client): Promise<void> {
 /** Aplica a S3d (e a S3a antes, se ainda não estiver viva — a S3d exige o helper dela). */
 export async function aplicaS3d(c: Client): Promise<void> {
   exigeBancoLocal();
+  await desfazSegB890SePreciso(c); // LIFO: a chave 999890 (Deploy E, parte b, a ULTIMA da ida) fica por cima da S3d: a ida da S3d devolve o GRANT UPDATE (mix_id, modelo_id) e confere a ACL exata. No-op sem a chave viva.
   await voltaObrig5BSePreciso(c); // LIFO: a 997500 (Deploy E, Task 5B) fica por cima de tudo (importar_* e integracao_salvar)
   await voltaObrig5500SePreciso(c); // LIFO: a 995500 (Deploy E) redefine 5 RPCs da S3d por cima; a ida da S3d recusa o texto dela
   const { voltaS5SePreciso } = await import("./seg-s5-helpers"); // LIFO: a S5 (grants por cima de tudo) sai antes
@@ -70,6 +72,7 @@ export async function aplicaS3d(c: Client): Promise<void> {
 
 export async function voltaS3d(c: Client, comDrop = false): Promise<void> {
   exigeBancoLocal();
+  await desfazSegB890SePreciso(c); // LIFO: a chave 999890 sai antes da S3d (ver aplicaS3d). No-op sem a chave viva.
   await voltaObrig5BSePreciso(c); // LIFO: a 997500 (Deploy E, Task 5B) sai antes de tudo
   await voltaObrig5500SePreciso(c); // LIFO: a 995500 (Deploy E) sai antes (o _down da S3d só aceita o texto da S3d nas 5 RPCs de produto)
   const { voltaS5SePreciso } = await import("./seg-s5-helpers"); // LIFO: a S5 (20261101240000, grants por cima de tudo) sai antes

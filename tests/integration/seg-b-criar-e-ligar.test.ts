@@ -11,6 +11,7 @@ import { randomUUID } from "node:crypto";
 import type { Client } from "pg";
 import { hasDb, ehBancoLocal, withTx, um, TENANT_TESTE, USER_TESTE } from "./db";
 import { aplicarArquivo } from "./mig-txn";
+import { desfazSegB890SePreciso } from "./seg-b-helpers";
 import { criaProduto, criaOc, outraLoja, type Fam } from "./e2-grade-helpers";
 import { mensagemErro } from "../../src/lib/erro-mensagem";
 
@@ -42,6 +43,9 @@ type Base = { grupo: string; cat: string };
 async function prepara(c: Client): Promise<Base> {
   await c.query("SET LOCAL statement_timeout = '180s'");
   await c.query("SET LOCAL lock_timeout = '120s'");
+  // Deploy E (b), 999890: a chave (a ULTIMA da ida) tira o UPDATE direto de modelo_id e faria o _down/_down_drop desta migration recusarem (segb804_chave_viva). Estes casos provam a 999804 SEM a chave
+  // (o caminho antigo ainda existe nela): desfaz a chave so dentro da txn do teste (revertida). A prova com a chave real viva esta em seg-b-vinculo-so-rpc.test.ts. No-op sem a chave viva.
+  await desfazSegB890SePreciso(c);
   const viva = await um<{ v: boolean }>(c, "SELECT to_regprocedure($1) IS NOT NULL AS v", [NUCLEO]);
   if (!viva.v && existsSync(ROOT + MIG)) await aplicarArquivo(c, MIG);
   await c.query("SELECT set_config('request.jwt.claims', '', true)");

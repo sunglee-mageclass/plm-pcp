@@ -15,6 +15,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { hasDb, withTx, um, semJwt, ehBancoLocal, TENANT_TESTE } from "./db";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
+import { comVinculoDireto } from "./seg-b-helpers";
 import { OBRIG_996000_MD5, OBRIG_996000_SUCESSORAS_BK } from "./obrig-trava-direta-dados";
 import { md5BkSucessor } from "./bk-helpers";
 import { BK_MD5 } from "./bk-5-dados";
@@ -1412,6 +1413,7 @@ describe.skipIf(!RODA)("obrig-trava-direta — produtos (pa:/pi:)", () => {
       const prod = await criarProdutoSemCard(c, "revenda");
       await entraComo(c, null);
       await c.query("UPDATE public.produtos_acabados SET tamanho_tipo = 'letra' WHERE id = $1", [prod]);
+      await comVinculoDireto(c); // Deploy E (b), 999890: o vinculo so nasce pela RPC; este caso prova o GATILHO do vinculo (2a barreira), entao devolve o GRANT so dentro da txn do teste
       await comum(c, "UPDATE public.produtos_acabados SET modelo_id = $2 WHERE id = $1", [prod, card]);
       const dep = await um<{ modelo_id: string; tamanho_tipo: string | null }>(c, "SELECT modelo_id, tamanho_tipo FROM public.produtos_acabados WHERE id = $1", [prod]);
       expect(dep.modelo_id).toBe(card);
