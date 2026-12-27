@@ -1,0 +1,44 @@
+# Relatório — Tarefa 10: presença nas telas (tópico único, 2 canais, nome do banco)
+
+Executor: Sonnet 5.5, 27/dez. Base `e519a1a5` (branch `deploy-e/integra`). Commit do código: `b71ef897` (`feat(seg-b): presenca ao vivo em canal privado por loja`).
+Status: **DONE_WITH_CONCERNS** (2 dúvidas para o coordenador, abaixo; nada bloqueia).
+
+## O que foi feito
+**Novos**
+- `src/lib/realtime/topico.ts`: `topicoDaLoja(tenantId, canal)` (`t:<loja>:<canal>`; lança `TopicoInvalidoError` se loja vazia/nil/com `:` ou canal vazio/começando com `t:`), `topicoGlobal(canal)` (`t:global:<canal>`), `resolverTopico({canal, escopo, tenantId})` (os dois acima, mas devolve `null` em vez de lançar: "sem loja resolvida não abre canal"), `opcoesCanalPresenca(presenceKey)` (`private: true`), `CANAL_DADOS_PRIVADO = false` + `opcoesCanalDados()`, `nomeExibido()` (corta em 80 por caractere, vazio/não-texto/"@" = "Alguém"), `MAX_NOME_COLAB`.
+- `src/hooks/useNomesColab.ts`: `useNomesColab(userIds): Map<id, nome>` pela RPC `colab_nomes(_user_ids uuid[])` (999805). Só ids em formato de uuid vão ao banco (um id fora do formato derrubaria a chamada inteira para todos: a chave de presença vem da rede e `chavePresencaValida` aceita `[\w-]{1,64}`), sem repetição, em lotes de 200; queryKey com o id de quem pergunta + a loja ativa; `keepPreviousData` (nomes já conhecidos não piscam); Map memoizado; quem não resolve (ou consulta que falhou) = "Alguém".
+- Testes: `tests/unit/realtime-topico.test.ts` (12), `tests/unit/realtime-canais-drift.test.ts` (lê o fonte pela árvore do TypeScript: `.channel(` só nos 5 arquivos e 1º argumento sempre de `topicoDaLoja`/`topicoGlobal`/`resolverTopico`; nenhum hook de presença com `user.email`/`track({ nome`/`colab-meu-nome`; nenhum literal `t:...` à mão fora de `topico.ts`; o nome público antigo da Identidade sumiu) e `tests/unit/colab-hooks-canal-privado.test.ts` (15: `useColabRegistro` e `useColabPresencaPagina` com cliente falso).
+
+**Editados**
+- `useColabRegistro`: DOIS canais e dois efeitos (R-5): dados `t:<loja>:dados:<canal>` (`postgres_changes`, `opcoesCanalDados()`) e presença `t:<loja>:<canal>` (privada, `opcoesCanalPresenca`). `track({})`; nome por `useNomesColab` a partir do `userId` da chave (validada por `chavePresencaValida` na sync e no broadcast); some `?? user.email` e a queryKey `colab-meu-nome`; o canal não espera mais o nome para abrir (nome fora das dependências do efeito: resolver um nome não refaz o canal). Mapa de focos com teto de 200 (a chave vem da rede). `escopo?: "loja" | "global"`.
+- `useColabPresencaPagina` e `useCursoresAoVivo`: mesma ideia (1 canal, privado; `escopo`); no cursor, a presença decide se a seta aparece e o nome é um lookup separado ("Alguém" se não resolve).
+- `useRealtimeInvalidation` (`t:<loja>:tenant-sync`) e `useIntegracaoAoVivo` (`t:<loja>:integracao-lista:<hash>:<sufixo>`): só o nome + `opcoesCanalDados()` (público enquanto `CANAL_DADOS_PRIVADO = false`). **Mudança de comportamento mínima:** sem loja resolvida `useRealtimeInvalidation` não abre canal (antes abria `tenant-sync:<user.id>` sem eventos úteis).
+- `identidade.tsx` (`canal: "colab-canvas:admin-identidade"` + `escopo: "global"`; sumiu o `:global` do nome), `lojas.tsx` e `usuarios.tsx` (`escopo: "global"`; canais lógicos iguais).
+- **`useCoedicaoAoVivo.ts` (fora da lista do brief, necessário):** achava o canal por `realtime:${chave}` com o nome LÓGICO; depois da mudança nunca acharia e o lock por campo/valor ao vivo do Planejamento sumiria sem erro. Agora resolve o tópico real (`useActiveTenantId` + `resolverTopico`, por ref, `canal()` estável); o chamador (`PlanejamentoDetail`) não muda.
+- Testes ajustados: `use-cursores-ao-vivo.test.ts` (tópico `t:loja-1:...`, privado, `track({})`, nome do banco, payload ignorado, sem loja nenhum canal, escopo global), `use-coedicao-ao-vivo.test.ts` (tópico novo + sem loja/outra loja), `admin-presenca-campo.test.ts` (escopo global nas 3 telas; as 2 de gestão recusam quem não é super admin), `_fix_hidratacao/configuracoes-colab.test.ts` (esperava os nomes `colab:config-loja:t1/t2`).
+- Os 49 arquivos que usam os hooks: nenhum precisou mudar a chamada (mantêm o canal lógico; ex. `colab:modelo:<id>`, `colab-cursor:mural:<loja>`). O tópico real fica `t:<loja>:<canal lógico>` (a loja aparece 2x quando o canal lógico já a leva: sem efeito).
+
+## Passo 1 — sondagem do real (só leitura)
+- **Token no canal privado (supabase-js/realtime-js 2.108.1; lido, NÃO provado em tempo de execução: é a P5/P5b da Tarefa 11):** `supabase-js/dist/index.mjs:679` e `:839-852` (`_handleTokenChanged`: `SIGNED_IN`/`TOKEN_REFRESHED` → `realtime.setAuth(token)`; `SIGNED_OUT` → `setAuth()`); `realtime-js/dist/main/RealtimeClient.js:195-206` (o `connect()` dispara `setAuth()` via callback `accessToken`), `:473-520` (`_performAuth`: ao trocar o token atualiza o payload de entrada de TODOS os canais e, nos já entrados, empurra o evento `access_token`: a policy é reavaliada com o token renovado); `RealtimeChannel.js:131-150` (`subscribe` lê `accessTokenValue` na hora, e o `private` vai no payload). Risco que a Tarefa 11 deve provar: canal privado aberto antes de o 1º `setAuth` resolver (a biblioteca atualiza o payload antes de a conexão abrir; se falhar, o rejoin do phoenix leva o token). Não acrescentei `setAuth` manual.
+- Quem lê `presentes[].nome`: `ColabBanner.tsx:55`, `ColabPresenceOverlay.tsx:95/159/175`, `presenca-cor.ts:60`, `CursoresAoVivo.tsx:51` — só exibição; o formato `{userId, nome, campoFocado}` não mudou.
+- Quem acha canal pelo tópico: `getChannels().find(... realtime:${...})` só nos 4 hooks + `useCoedicaoAoVivo` (corrigido).
+
+## Dúvidas para o coordenador
+1. **`usuarios.tsx` ficou `escopo: "global"`, contra o texto "por loja" do ruling D5.** Evidência: `usuarios.tsx:177` redireciona quem não é super admin (`if (!isSuperAdmin) return <Navigate to="/dashboard" …/>`); a tela do admin da loja é `usuarios-loja.tsx`, que NÃO usa o hook (o próprio teste antigo a deixava de fora). Por loja, um super admin sem loja ativa não abriria canal e dois super admins vendo lojas diferentes nunca se encontrariam no mesmo usuário. Segurança igual nos dois (a policy só deixa o super admin entrar em `t:global`). Para desfazer: apagar a linha `escopo: "global"` de `usuarios.tsx` e a `usuarios.tsx` do teste `admin-presenca-campo.test.ts` (o `for` sobre `telas`).
+2. **Resíduo (já descrito na 999805):** um colega da MESMA loja pode usar o id de outro colega na chave de presença e aparecer com o nome dele (o nome vem do banco pelo id, mas o id da chave é escolhido pelo cliente). Não dá para amarrar a chave ao login no nível da presença.
+
+## Evidência
+- RED: 1ª rodada dos 3 arquivos novos com os hooks antigos: 25 de 40 vermelhos (comportamento: tópico sem `t:`, `track({nome})`, `user.email`, `colab-meu-nome`, nome público da Identidade no fonte).
+- GREEN: `realtime-topico` 12/12, `realtime-canais-drift` 13/13 (inclui os do `it.each`), `colab-hooks-canal-privado` 15/15, `use-cursores-ao-vivo`, `use-coedicao-ao-vivo`, `admin-presenca-campo`.
+- Regressão: 72 arquivos de `tests/unit/` (todos os que citam os 4 hooks + a lista do brief: `mural-cursores`, `cursores-ao-vivo-render`, `*-presenca-campo`, `realtime-invalidation-map`, `colab-coedicao`, `integracao-*`, 11 `mural-*`…) em lotes de 12 com `DATABASE_URL` local: todos verdes; 1 vermelho no 1º lote (`configuracoes-colab.test.ts`, esperava o nome antigo do canal) → ajustado → 8/8.
+- `npm run build`: `✓ built`. `npx tsc --noEmit 2>&1 | grep TS2304`: vazio; nenhum erro de tipo nos arquivos tocados.
+- Não rodei `tests/integration/*` (nenhuma mudança de banco).
+
+## Pontos para o revisor (lente React)
+1. Efeitos de canal dependem só de strings primitivas (`topico`, `presenceKey`; no de dados, também `tabela`/`registroId`/`filtroColuna`/JSON das extras); o `Map` de nomes fica fora das dependências e `useNomesColab` devolve Map memoizado (consumidores que usam `presentes` como dependência não entram em laço).
+2. Cada efeito remove só o próprio canal no cleanup; a remontagem remove o canal remanescente do mesmo tópico REAL (teste "remove o canal remanescente do MESMO tópico"); desmontar fecha os dois canais do `useColabRegistro` (teste).
+3. `CHANNEL_ERROR` na presença não derruba o aviso do canal de dados (teste); o rejoin é da biblioteca.
+4. `useCoedicaoAoVivo` mantém `anexar` por ciclo de 2 s; se a loja resolver depois, o tópico por ref é lido no ciclo seguinte (sem recriar efeito).
+5. A parte (e) usa `useCursoresAoVivo({ canal })`/`useColabPresencaPagina({ canal })`; não precisa de migration de policy nova (o 3º pedaço do tópico é o canal lógico).
+6. `docs/regras/colaboracao-e-carga.md` e o Manual NÃO foram editados (são da Tarefa 13); eles citam "canal Realtime `colab:<tela>:<id>`" e agora o tópico real é `t:<loja>:colab:<tela>:<id>`.
+7. Nada em segundo plano; portas 5173/5190/5191 intocadas; `/tmp/dburl.txt` e `~/.sistrama/` intocados.
