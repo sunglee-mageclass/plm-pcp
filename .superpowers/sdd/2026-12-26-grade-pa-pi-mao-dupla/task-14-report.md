@@ -136,3 +136,54 @@ Total 35 = 32 acerta + 3 pulam, igual ao ledger.
 6. O número das linhas 43/72 ("cor ≠") usa a mesma imagem (ordem, cor, apelido, qtd por cor) da lista do acerto; item com dado malformado conta como "≠".
 7. **Ordem da volta no PLANO (Tarefa 13 e "Verificação final") está errada:** `SITE → 999760_down → [_e2_grade_acerto_desfazer só se o dono mandar]`. O `999760_down` faz `DROP FUNCTION _e2_grade_acerto_desfazer()` (e as outras 4): o desfazer tem de vir ANTES do `999760_down`. Corrigi só em `deploys-e-volta.md`; o plano (`docs/superpowers/plans/2026-12-26-grade-pa-pi-mao-dupla.md` linha ~403) e o `task-13-brief.md` repetem a ordem errada: a Tarefa 13 vai reescrever a seção, atenção.
 8. Não invoquei o `task-observer` do CLAUDE.md global (executor de tarefa em arquivo; nenhum uso extra).
+
+## Correção rodada 1 (I-1, m-1..m-4)
+
+**Status: DONE_WITH_CONCERNS.** Banco: só a cópia local (`127.0.0.1:54422`), toda sessão com `PGOPTIONS='-c default_transaction_read_only=on'` (confirmado: `CREATE TEMP TABLE` falha nela). `/tmp/dburl.txt` não usado, sem vitest, sem subagente, nada em segundo plano, nada em `src/`, 5190/5173/5191 intocadas. Os cabeçalhos de `999730_down`/`999755_down` ficaram para a Task 13.
+
+### Commits
+- `chore/feat` do SQL `supabase/consultas/e2_grade_passo0.sql` (parte 5, `momento`, 2 dependências, gatilhos).
+- `docs` de `docs/regras/deploys-e-volta.md` (procedimentos (1), (2), (3), (5) e o parágrafo do Passo 0).
+- este relatório (commit próprio). Os hashes saem no retorno ao coordenador.
+
+### I-1 — PARTE 5 (preço), só leitura
+A conta é a de `_pa_recomputar_precos_modelo_core` e `_imp_recomputar_precos_modelo_core`, lidas na cópia, reproduzida em SELECT: **PA** custo = `valor_unitario × (1 − desconto_pct/100) + Σ modelo_etiquetas.custo_previsto + Σ modelo_servico_mo.valor`; **PI** custo = `_imp_custo_landed(id)` (STABLE) + Σ mão de obra; por canal: preço FIXO manda; senão `round(custo × markup, 2)` se markup > 0; senão NULL; o varejo congelado pela Integração (`_integracao_campo_travado`, STABLE) fica o atual. "Diferente" usa a mesma comparação da guarda de preço fechado (atacado em 2 casas, varejo sem arredondar). "Canal com preço fechado" = canal que muda E `preco_atacado_fechado_em`/`preco_varejo_fechado_em` preenchido. Nada que grave é chamado (`_preco_comprado_fechado_barra` e os `_core` não são chamados). Dois resultados, `5a` (resumo) e `5b` (lista: loja, REF, nome, fonte, canal, fechado, atacado atual/esperado, varejo atual/esperado; até 50; canal fechado primeiro). Antes da 999760 mostram "AUSENTE" (a linha 1 e as 30–32 valem desde já). A linha 1 do resumo confere que as 4 funções da conta (`_pa_/_imp_recomputar_precos_modelo_core`, `_imp_custo_landed`, `_integracao_campo_travado`) têm o md5 da cópia; se não, PARE e reler em produção.
+
+**Resultado na cópia (27/dez), saída real da `5a`:**
+```
+ 1 | funcoes da conta de preco com o MESMO texto da copia local (de 4)                  |  4 |    | ok
+10 | linhas ACERTA da lista do acerto                                                   | 31 |  1 |
+11 |   ... produto SEM card (modelo_id nulo): o recalculo sai sem mexer em preco        |  2 |  0 | sao os produtos com OC e sem card da linha 19 da parte 1
+20 | preco gravado DIFERENTE do que o recalculo daria (qualquer canal)                  |  0 |  0 |
+21 |   ... so em canal SEM fechamento                                                   |  0 |  0 |
+22 |   ... em canal COM PRECO FECHADO (decisao do dono ANTES do rodar)                  |  0 |  0 |
+23 |       varejo (preco_venda) fechado e diferente                                     |  0 |  0 |
+24 |       atacado fechado e diferente                                                  |  0 |  0 |
+25 | das da linha 20, com fonte = oc                                                    |  0 |  0 |
+26 |   ... com canal fechado                                                            |  0 |  0 |
+30 | INFORMATIVO: todos os produtos com card cujo preco difere do recalculo             |  1 |  0 |
+31 |   ... com canal fechado                                                            |  0 |  0 |
+32 |   ... FORA da lista do acerto (o acerto nao mexe)                                  |  1 |  0 |
+```
+`5b`: 0 linhas (nada difere dentro do acerto). **O 1 PA do revisor, conferido:** `ONV0000001` "Vestido Teste": custo 32,99 × 0,90 = 29,691; markup 2,22 → atacado esperado 65,91 (gravado 65,91, ok) e varejo esperado 65,91 (gravado **146,32** = 65,91 × 2,22, a fórmula ANTIGA "atacado × markup varejo"); não fechado, sem Integração, **fora do acerto** (linha 32 = 1). Ou seja, a diferença é real e a minha conta está certa: ela bate em 311 de 312 produtos PA e em 8 de 8 PI com card. A `fonte`: das 32 linhas `acerta`, 27 são `oc` (26 PA + 1 PI) e 5 `produto`; só a `oc` passa por `_grade_comprado_oc_para_produto` (chama o recálculo quando o produto muda); `produto → card` não chama. As linhas 20–24 contam TODAS as `acerta`, como o brief pede; 25–26 mostram só as `oc`.
+
+**Teste da lista e do "fechado" (variantes só de teste no scratchpad, não commitadas, só SELECT):** (A) trocando a lista do acerto por "todos os produtos com card": `5a` 20 = 1 PA, 21 = 1, 22 = 0; `5b` mostra `lojaX | ONV0000001 | Vestido Teste | oc | varejo | | 65.91 | 65.91 | 146.32 | 65.91`. (B) forçando `varejo_fechado = true`: 21 = 0, **22 = 1, 23 = 1, 24 = 0** e a 5b mostra `FECHADO varejo`. Isto prova que a separação fechado/resto e a lista funcionam; a cópia em si não tem caso.
+
+### m-1 — `-v momento=pre710`
+O arquivo define `momento = padrao` quando a variável não vem (`\if :{?momento}`; psql ≥ 10, a local é 15.18). Com `pre710`: função em `PRE_E` → `PARE: as partes (a)/(c) do Deploy E nao entraram por inteiro (N funcao(oes) ... PRE_E); nada de ida`; gatilho `trg_aac_e2_*` já existente → PARE; valor de `momento` diferente de `pre710` → PARE. Sem a variável nada mudou. Emulei os estados de produção trocando só a expressão do md5 vivo em cópias de teste (só SELECT): "produção de hoje" → padrão `OK so ANTES das partes (a) e (c)… 11`, `pre710` → **PARE** (11 em PRE_E); "tudo no ANTES" → padrão e `pre710` ambos `OK: todas no ANTES…`; "tudo no ANTES + gatilhos" → padrão OK, `pre710` **PARE** por gatilho; função de existência ausente → PARE nas duas; `-v momento=foo` → PARE. Na cópia: padrão e `pre710` dão `E2 JA APLICADA…` (a E2 está aplicada), exit 0, 174 linhas nas duas.
+
+### m-4 — dependências e gatilhos (parte 2)
+2 linhas novas, tipo `existe` (só EXISTIR, como a guarda da 999720 que confere `to_regprocedure`, não o texto: as duas funções mudam de texto em deploys seguintes): `_e1_grade_gravar(uuid,jsonb,jsonb,text)` e `_audit_acao(text,text,text,uuid,uuid,text,jsonb,boolean)`; ausente → o veredito dá PARE (mesma regra de "função de que a E2 depende AUSENTE"; testei trocando o nome). 1 linha `gatilhos trg_aac_e2_* ja existentes`: `AUSENTE (ok)` / `PRESENTE <nomes>` / com `pre710` `PARE: PRESENTE <nomes>`; na cópia: `trg_aac_e2_card_um_produto, trg_aac_e2_origem_oc, trg_aac_e2_vinculo_oc`. As contas de "DEPOIS/NOVA_PRESENTE/ANTES" do veredito passaram a olhar `tipo IN ('nova','redefinida')` (antes `<> 'dependencia'`), para as linhas `existe` não entrarem nelas.
+
+### m-2, m-3 e o procedimento (3) — doc `deploys-e-volta.md`
+- m-2: item (5) agora diz que também pegam ACCESS EXCLUSIVE (bloqueando até leitura enquanto esperam) o `999755_down` (4 DROP TRIGGER) e os `_down_drop` da 730 e da 755: horário calmo na ida e na volta. Os cabeçalhos dos `_down` continuam como estão (Task 13).
+- m-3: `P0409` entrou na lista de "repetir" ao lado de `55P03`/`40P01`; `42501` não se repete.
+- I-1: o procedimento (3) "ensaio de preço na cópia" foi trocado por: "a PARTE 5 do Passo 0, rodada em PRODUÇÃO (só leitura), lista os preços que o acerto mudaria; o dono vê a lista antes do acerto" (com como ler as linhas 20–26 e que a 22 > 0 é decisão do dono). Também: o parágrafo do Passo 0 (6 resultados, 2 funções de existência, gatilhos, segunda rodada com `pre710`) e o item (1) (partes 3–5).
+
+### Preocupações
+1. Os 4 md5 da linha 1 da `5a` são da CÓPIA LOCAL (não achei os `_core` de preço nos cabeçalhos ACCEPTED-MD5 de nenhuma migration, então não dá para conferir contra produção por arquivo). Se produção tiver outro texto, a linha 1 dá PARE na hora de rodar; é o lugar certo para pegar isso.
+2. A cópia tem 0 diferenças dentro do acerto; a lista e o "fechado" só foram exercitados nas variantes de teste. O número que importa (linha 22) só se sabe rodando em produção, depois da 999760 e antes do `rodar`.
+3. Dois fatos de leitura que o kit precisa respeitar: o veredito sai no texto da coluna `estado` da linha `>>> VEREDITO` (use `-At` e filtre `>>> VEREDITO`); com `pre710`, "E2 JA APLICADA…" não começa com PARE, então o kit só pode seguir quando o texto começar com `OK: todas no ANTES`.
+4. `5a` e `5b` repetem o mesmo encadeamento de CTEs (psql somente-leitura não cria view/temp); mexeu em uma, mexa na outra (comentário no arquivo).
+5. A parte 5 calcula o preço de TODO produto com card (para as linhas 30–32): 0,4 s na cópia (320 produtos); em produção deve ser pouco maior, não medi.
+6. Fiz o `task-observer` carregar (CLAUDE.md global) mas não gravei nada no log (executor de tarefa em arquivo).
