@@ -143,7 +143,7 @@ const EXPLOSAO: SecaoConteudoManual[] = [
         p("No produto comprado (Produto Acabado e Importado), ir para a Explosão não trava a grade nem muda quem manda nela: a grade planejada da Explosão acompanha o card, a OC e o produto até o recebimento."),
         { tipo: "lista", itens: [
           "Antes do envio para o PCP, a grade real provisória da Explosão acompanha a nova grade planejada (o insumo descontado e o custo vão junto). Com o recebimento, ou com o Controle de Qualidade confirmado, a grade real nunca mais é tocada.",
-          "Depois de “Enviada para PCP”, a Explosão não muda sozinha: o produto e o card mudam, e a Explosão mostra “A grade planejada desta Explosão está diferente do card. Salve para atualizar.” Quem cuida dela salva ali, com a confirmação de sempre (“Isto muda a baixa de estoque”): nada do estoque muda sem alguém confirmar.",
+          "Depois de “Enviado para PCP”, a Explosão não muda sozinha: o produto e o card mudam, e a Explosão mostra “A grade planejada desta Explosão está diferente do card. Salve para atualizar.” Quem cuida dela salva ali, com a confirmação de sempre (“Isto muda a baixa de estoque”): nada do estoque muda sem alguém confirmar.",
           "Ao Salvar uma Explosão já enviada, se a grade do card for diferente da que está na tela, a Explosão relê a grade do card antes de mandar, no mesmo botão de confirmação. Se você clicar em Cancelar, apertar Esc ou reabrir a janela enquanto ela lê, nada é mandado.",
         ] },
       ] },

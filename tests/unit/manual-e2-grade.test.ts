@@ -172,7 +172,7 @@ describe("Manual × E2 — Explosão e Exportar dados", () => {
     const t = ajuda(EXPLOSAO, "separar-enviar", "grade_do_comprado");
     expect(t).toContain(TEXTO_EXPLOSAO_DIFERE_CARD);
     expect(t).toMatch(/grade real provisória/);
-    expect(t).toMatch(/Enviada para PCP/);
+    expect(t).toMatch(/Enviado para PCP/);
     expect(t).toMatch(/confirmação/);
     expect(t).toMatch(/Cancelar/);
     expect(t).toMatch(/relê a grade do card/);
