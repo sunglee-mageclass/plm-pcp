@@ -128,3 +128,29 @@ describe("nenhum tópico montado à mão", () => {
     expect(cod).toMatch(/private\s*:\s*true/);
   });
 });
+
+describe("envio só com o canal entrado (M-1, rodada 1)", () => {
+  /** Chamadas `<algo>.send(...)` (método `send`; comentário nunca entra na árvore). */
+  function chamadasSend(sf: ts.SourceFile): ts.CallExpression[] {
+    const achadas: ts.CallExpression[] = [];
+    const visita = (n: ts.Node) => {
+      if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && n.expression.name.text === "send") achadas.push(n);
+      ts.forEachChild(n, visita);
+    };
+    visita(sf);
+    return achadas;
+  }
+  // `ch.send(` cru só onde o estado já é conhecido: o aviso de SUBSCRIBED (a presença acabou de entrar) e o aviso de saída da coedição (o canal pode já estar 'leaving'; é 1 mensagem).
+  // Todo o resto (foco, "acordei", heartbeat, lock, valor ao vivo, resposta de eco) passa por `enviarSeEntrado`, que só envia com o canal em `joined`.
+  const CRUS: Record<string, number> = {
+    "src/hooks/useColabRegistro.ts": 1,
+    "src/hooks/useColabPresencaPagina.ts": 1,
+    "src/hooks/useCoedicaoAoVivo.ts": 1,
+  };
+  it.each(Object.entries(CRUS))("%s: no máximo %i `.send(` cru (o resto vai por `enviarSeEntrado`)", (arq, max) => {
+    expect(chamadasSend(ler(arq)).length).toBeLessThanOrEqual(max);
+  });
+  it.each(Object.keys(CRUS))("%s usa `enviarSeEntrado`", (arq) => {
+    expect(semComentarios(arq)).toMatch(/enviarSeEntrado\(/);
+  });
+});

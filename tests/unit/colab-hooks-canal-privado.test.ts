@@ -15,6 +15,7 @@ type Falso = {
   handlers: Record<string, (msg: any) => void>;
   postgres: Array<(msg: any) => void>;
   sends: any[]; tracks: any[];
+  state: string;
   estado: Record<string, Array<Record<string, unknown>>>;
   statusCb: ((s: string) => void) | null;
   on(tipo: string, filtro: { event: string }, cb: (msg: any) => void): Falso;
@@ -34,9 +35,9 @@ const mock = vi.hoisted(() => ({
 }));
 function fabricar(nome: string, config: any): Falso {
   const ch: Falso = {
-    topic: `realtime:${nome}`, config, handlers: {}, postgres: [], sends: [], tracks: [], estado: {}, statusCb: null,
+    topic: `realtime:${nome}`, config, handlers: {}, postgres: [], sends: [], tracks: [], state: "closed", estado: {}, statusCb: null,
     on(tipo, filtro, cb) { if (tipo === "postgres_changes") ch.postgres.push(cb); else ch.handlers[`${tipo}:${filtro.event}`] = cb; return ch; },
-    subscribe(cb) { ch.statusCb = cb; return ch; },
+    subscribe(cb) { ch.statusCb = cb; ch.state = "joining"; return ch; },
     track(p) { ch.tracks.push(p); return Promise.resolve("ok"); },
     send(m) { ch.sends.push(m); return Promise.resolve("ok"); },
     presenceState() { return ch.estado; },
@@ -65,16 +66,17 @@ type Escopo = "loja" | "global" | undefined;
 let reg: ReturnType<typeof useColabRegistro>;
 let pag: ReturnType<typeof useColabPresencaPagina>;
 const aoMudar = vi.fn();
-function ProbeReg({ canal, escopo }: { canal: string | null; escopo?: Escopo }) {
-  reg = useColabRegistro({ canal, tabela: "modelos", registroId: canal ? "M1" : null, onMudancaServidor: aoMudar, escopo });
+type Props = { canal: string | null; escopo?: Escopo; campoFocado?: string | null };
+function ProbeReg({ canal, escopo, campoFocado }: Props) {
+  reg = useColabRegistro({ canal, tabela: "modelos", registroId: canal ? "M1" : null, onMudancaServidor: aoMudar, escopo, campoFocado });
   return null;
 }
-function ProbePag({ canal, escopo }: { canal: string | null; escopo?: Escopo }) {
-  pag = useColabPresencaPagina({ canal, escopo });
+function ProbePag({ canal, escopo, campoFocado }: Props) {
+  pag = useColabPresencaPagina({ canal, escopo, campoFocado });
   return null;
 }
 const limpezas: Array<() => void> = [];
-async function montar(Probe: typeof ProbeReg | typeof ProbePag, props: { canal: string | null; escopo?: Escopo }) {
+async function montar(Probe: typeof ProbeReg | typeof ProbePag, props: Props) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
   const container = document.createElement("div");
   document.body.appendChild(container);
@@ -83,8 +85,18 @@ async function montar(Probe: typeof ProbeReg | typeof ProbePag, props: { canal: 
   await act(async () => { await vi.advanceTimersByTimeAsync(5); });
   const desmontar = () => { act(() => { root.unmount(); }); container.remove(); qc.clear(); };
   limpezas.push(desmontar);
-  return { desmontar };
+  const atualizar = async (novas: Partial<Props>) => {
+    act(() => { root.render(createElement(QueryClientProvider, { client: qc }, createElement(Probe as any, { ...props, ...novas }))); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(5); });
+  };
+  return { desmontar, atualizar };
 }
+// O canal muda de estado como o do realtime-js (o `send()` real só vai pelo websocket com o canal em `joined`; fora disso cai num POST REST por mensagem):
+// SUBSCRIBED = joined; CHANNEL_ERROR/TIMED_OUT = errored; CLOSED = closed. O estado vira ANTES do aviso ao callback, como na biblioteca.
+const ESTADO_DO_STATUS: Record<string, string> = { SUBSCRIBED: "joined", CHANNEL_ERROR: "errored", TIMED_OUT: "errored", CLOSED: "closed" };
+const status = (ch: Falso, s: "SUBSCRIBED" | "CHANNEL_ERROR" | "TIMED_OUT" | "CLOSED") => { act(() => { ch.state = ESTADO_DO_STATUS[s]; ch.statusCb?.(s); }); };
+const focos = (ch: Falso) => ch.sends.filter((m) => m.event === "campoFocado").map((m) => m.payload.campoFocado);
+const visivel = () => act(() => { document.dispatchEvent(new Event("visibilitychange")); });
 const doPresenca = (): Falso => mock.criados.find((c: Falso) => c.config?.private === true);
 const dosDados = (): Falso => mock.criados.find((c: Falso) => c.config?.private === false);
 const sincronizar = async (ch: Falso, estado: Falso["estado"]) => {
@@ -140,7 +152,7 @@ describe("useColabRegistro — dois canais: dados (postgres_changes) e presença
     await montar(ProbeReg, { canal: "colab:modelo:M1" });
     const pres = doPresenca();
     expect(pres.tracks).toHaveLength(0);
-    act(() => pres.statusCb?.("SUBSCRIBED"));
+    status(pres, "SUBSCRIBED");
     expect(pres.tracks).toEqual([{}]);
     expect(JSON.stringify(pres.tracks)).not.toContain("@");
   });
@@ -177,7 +189,7 @@ describe("useColabRegistro — dois canais: dados (postgres_changes) e presença
   it("CHANNEL_ERROR na presença NÃO derruba o aviso de mudança do canal de dados", async () => {
     await montar(ProbeReg, { canal: "colab:modelo:M1" });
     const dados = dosDados();
-    act(() => doPresenca().statusCb?.("CHANNEL_ERROR"));
+    status(doPresenca(), "CHANNEL_ERROR");
     act(() => dados.postgres[0]({ eventType: "UPDATE" }));
     expect(aoMudar).toHaveBeenCalledTimes(1);
     expect(mock.removidos).not.toContain(dados);
@@ -227,7 +239,7 @@ describe("useColabPresencaPagina — um canal de presença privado", () => {
     mock.nomes = { [MARIA]: "N".repeat(200) };
     await montar(ProbePag, { canal: "colab-canvas:cad-lojas:x" });
     const ch = mock.criados[0] as Falso;
-    act(() => ch.statusCb?.("SUBSCRIBED"));
+    status(ch, "SUBSCRIBED");
     expect(ch.tracks).toEqual([{}]);
     await sincronizar(ch, { [`${MARIA}::a1`]: [{ nome: "Diretor Falso" }] });
     expect(pag.presentes).toHaveLength(1);
@@ -251,5 +263,86 @@ describe("useColabPresencaPagina — um canal de presença privado", () => {
     desmontar();
     expect(mock.canais).toHaveLength(0);
     expect(mock.removidos).toHaveLength(1);
+  });
+});
+
+// M-1 (revisão da Tarefa 10): nenhum envio (foco / "acordei") antes de o canal privado estar `SUBSCRIBED`, e nenhum depois de uma queda.
+// Fora de `joined` o `send()` do realtime-js cai num POST REST por mensagem (recusado em silêncio se o canal nunca entrou): o hook guarda o estado como o `useCursoresAoVivo`.
+// O foco mais novo não se perde: `meuFocoRef` guarda o último e o aviso de SUBSCRIBED (a cada entrada, também depois de uma queda) o anuncia.
+describe.each([
+  ["useColabRegistro", ProbeReg, () => doPresenca(), "colab:modelo:M1"],
+  ["useColabPresencaPagina", ProbePag, () => mock.criados[0] as Falso, "colab-canvas:cad-lojas:x"],
+] as const)("%s — só envia com o canal entrado (M-1)", (_nome, Probe, canalDePresenca, canal) => {
+  it("antes de SUBSCRIBED: abrir a tela e mudar o campo focado NÃO enviam nada; ao entrar anuncia só o foco MAIS NOVO", async () => {
+    const { atualizar } = await montar(Probe, { canal, campoFocado: null });
+    const ch = canalDePresenca();
+    expect(ch.sends).toHaveLength(0);          // hoje: 1 envio logo após montar (o efeito de foco roda no mesmo commit que cria o canal)
+    await atualizar({ campoFocado: "preco:1" });
+    await atualizar({ campoFocado: "preco:2" });
+    expect(ch.sends).toHaveLength(0);
+    status(ch, "SUBSCRIBED");
+    expect(focos(ch)).toEqual(["preco:2"]);    // o último, uma vez (o aviso de SUBSCRIBED)
+    expect(ch.tracks).toEqual([{}]);
+  });
+
+  it("depois de SUBSCRIBED, mudar o foco volta a enviar", async () => {
+    const { atualizar } = await montar(Probe, { canal, campoFocado: null });
+    const ch = canalDePresenca();
+    status(ch, "SUBSCRIBED");
+    ch.sends.length = 0;
+    await atualizar({ campoFocado: "preco:3" });
+    expect(focos(ch)).toEqual(["preco:3"]);
+  });
+
+  it("canal em CHANNEL_ERROR (nunca entrou): digitar/focar não gera nenhum envio", async () => {
+    const { atualizar } = await montar(Probe, { canal, campoFocado: null });
+    const ch = canalDePresenca();
+    status(ch, "CHANNEL_ERROR");
+    for (let i = 0; i < 10; i++) await atualizar({ campoFocado: `preco:${i}` });
+    expect(ch.sends).toHaveLength(0);
+  });
+
+  it("queda depois de entrar (CHANNEL_ERROR/TIMED_OUT/CLOSED): para de enviar; ao entrar de novo anuncia o foco que ficou", async () => {
+    const { atualizar } = await montar(Probe, { canal, campoFocado: "preco:1" });
+    const ch = canalDePresenca();
+    status(ch, "SUBSCRIBED");
+    expect(focos(ch)).toEqual(["preco:1"]);
+    for (const queda of ["CHANNEL_ERROR", "TIMED_OUT", "CLOSED"] as const) {
+      ch.sends.length = 0;
+      status(ch, queda);
+      await atualizar({ campoFocado: `durante-${queda}` });
+      expect(ch.sends).toHaveLength(0);
+      status(ch, "SUBSCRIBED");               // o realtime-js volta a chamar com SUBSCRIBED ao reentrar
+      expect(focos(ch)).toEqual([`durante-${queda}`]);
+    }
+  });
+
+  it("aba que volta a ficar visível: nada enviado antes de entrar; depois de entrar, anuncia o foco e pede o eco", async () => {
+    await montar(Probe, { canal, campoFocado: "preco:9" });
+    const ch = canalDePresenca();
+    visivel();
+    expect(ch.sends).toHaveLength(0);
+    status(ch, "SUBSCRIBED");
+    ch.sends.length = 0;
+    visivel();
+    expect(ch.sends.map((m) => [m.payload.campoFocado, m.payload.pedirEco ?? false])).toEqual([["preco:9", false], [null, true]]);
+    status(ch, "CHANNEL_ERROR");
+    ch.sends.length = 0;
+    visivel();
+    expect(ch.sends).toHaveLength(0);
+  });
+
+  it("par que pede eco / par novo na presença: a resposta só sai com o canal entrado", async () => {
+    await montar(Probe, { canal, campoFocado: "preco:5" });
+    const ch = canalDePresenca();
+    const pedir = () => act(() => ch.handlers["broadcast:campoFocado"]({ payload: { key: `${MARIA}::a1`, campoFocado: null, pedirEco: true } }));
+    pedir();
+    await sincronizar(ch, { [`${MARIA}::a1`]: [{}] });
+    expect(ch.sends).toHaveLength(0);
+    status(ch, "SUBSCRIBED");
+    ch.sends.length = 0;
+    pedir();
+    await sincronizar(ch, { [`${MARIA}::a1`]: [{}] });
+    expect(focos(ch)).toEqual(["preco:5", "preco:5"]);   // 1 por pedido de eco, 1 pelo par novo no sync
   });
 });

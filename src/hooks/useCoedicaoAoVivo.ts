@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useActiveTenantId } from "@/hooks/useActiveTenantId";
 import { resolverTopico } from "@/lib/realtime/topico";
+import { enviarSeEntrado } from "@/hooks/enviarSeEntrado";
 import { criarThrottle, HEARTBEAT_MS, lockVivo, THROTTLE_MS, type LockInfo } from "@/lib/colab/coedicao";
 
 type MsgLock = { key?: string; path?: string | null; ts?: number };
@@ -13,6 +14,12 @@ type MsgValor = { key?: string; path?: string; valor?: string };
 type Canal = NonNullable<ReturnType<typeof supabase.getChannels>[number]>;
 
 const LIMPEZA_MS = 2_000;
+
+/** O canal aberto no tópico real (`t:<loja>:<canal>`), ou null (sem tópico / canal ainda não aberto). */
+function canalDoTopico(topico: string | null): Canal | null {
+  if (!topico) return null;
+  return supabase.getChannels().find((c) => c.topic === `realtime:${topico}`) ?? null;
+}
 
 export function useCoedicaoAoVivo(o: { chave: string | null; meuKey: string }) {
   const [locks, setLocks] = useState<LockInfo[]>([]);
@@ -25,13 +32,15 @@ export function useCoedicaoAoVivo(o: { chave: string | null; meuKey: string }) {
   // O tópico real do canal de presença (o do `useColabRegistro`); vai por ref para o `canal()` seguir estável e os efeitos abaixo não rodarem de novo quando a loja resolve
   // (o `anexar` repete a busca a cada ciclo da limpeza).
   const tenantId = useActiveTenantId();
+  const topico = resolverTopico({ canal: o.chave, tenantId });
   const topicoRef = useRef<string | null>(null);
-  topicoRef.current = resolverTopico({ canal: o.chave, tenantId });
-  const canal = useCallback((): Canal | null => {
-    const topico = topicoRef.current;
-    if (!topico) return null;
-    return supabase.getChannels().find((c) => c.topic === `realtime:${topico}`) ?? null;
-  }, []);
+  topicoRef.current = topico;
+  // O tópico em que eu ESTAVA no último commit (M-2): o aviso "soltei o campo" ao trocar de chave/desmontar tem de ir ao canal ANTIGO, e a ref acima já aponta para o novo quando a limpeza roda.
+  // Atualizar num efeito de `[topico]` serve aos dois casos: as limpezas de um commit rodam TODAS antes dos efeitos novos (a limpeza ainda lê o tópico antigo), e a loja que resolve depois do
+  // 1º render também entra aqui, sem refazer a limpeza (que zera o lock em andamento).
+  const topicoSaidaRef = useRef<string | null>(null);
+  useEffect(() => { topicoSaidaRef.current = topico; }, [topico]);
+  const canal = useCallback((): Canal | null => canalDoTopico(topicoRef.current), []);
 
   // Assina os eventos do par no canal já aberto (re-tenta a cada ciclo se o canal ainda não existe / foi recriado)
   // + limpa locks expirados periodicamente.
@@ -80,30 +89,29 @@ export function useCoedicaoAoVivo(o: { chave: string | null; meuKey: string }) {
     if (!o.chave) return;
     const hb = setInterval(() => {
       const path = meuPathRef.current;
-      const ch = canal();
-      if (path && ch) void ch.send({ type: "broadcast", event: "campoLock", payload: { key: o.meuKey, path, ts: Date.now() } });
+      // só com o canal entrado (M-1): o heartbeat re-anuncia o lock que ficou assim que ele entra
+      if (path) enviarSeEntrado(canal(), { type: "broadcast", event: "campoLock", payload: { key: o.meuKey, path, ts: Date.now() } });
     }, HEARTBEAT_MS);
     return () => clearInterval(hb);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [o.chave, o.meuKey]);
 
   // Ao desmontar/trocar de chave: solta throttles pendentes, AVISA os pares que soltei o campo (senão ficaria travado
-  // para eles por até ~10 s) e zera o lock local.
+  // para eles por até ~10 s) e zera o lock local. O aviso vai ao canal do tópico em que eu ESTAVA (`topicoSaidaRef`, M-2) e fica cru de propósito (sem `enviarSeEntrado`):
+  // ao desmontar, o `useColabRegistro` pode já ter chamado `removeChannel` (estado `leaving`, ainda na lista) e o aviso sai por REST — 1 mensagem, o que garante o destravamento dos pares.
   useEffect(() => () => {
     for (const t of throttlesRef.current.values()) t.soltar();
     throttlesRef.current.clear();
     if (meuPathRef.current) {
-      const ch = canal();
+      const ch = canalDoTopico(topicoSaidaRef.current);
       if (ch) void ch.send({ type: "broadcast", event: "campoLock", payload: { key: o.meuKey, path: null, ts: Date.now() } });
     }
     meuPathRef.current = null;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [o.chave, o.meuKey]);
 
   const anunciarLock = useCallback((path: string | null) => {
     meuPathRef.current = path;
-    const ch = canal();
-    if (ch) void ch.send({ type: "broadcast", event: "campoLock", payload: { key: o.meuKey, path, ts: Date.now() } });
+    enviarSeEntrado(canal(), { type: "broadcast", event: "campoLock", payload: { key: o.meuKey, path, ts: Date.now() } });
   }, [canal, o.meuKey]);
 
   const emitirValor = useCallback((path: string, valor: string) => {
@@ -111,8 +119,7 @@ export function useCoedicaoAoVivo(o: { chave: string | null; meuKey: string }) {
     let t = throttlesRef.current.get(path);
     if (!t) {
       t = criarThrottle<string>((v) => {
-        const ch = canal();
-        if (ch) void ch.send({ type: "broadcast", event: "valorAoVivo", payload: { key: o.meuKey, path, valor: v } });
+        enviarSeEntrado(canal(), { type: "broadcast", event: "valorAoVivo", payload: { key: o.meuKey, path, valor: v } });   // só com o canal entrado (M-1): o valor ao vivo é efêmero
       }, THROTTLE_MS);
       throttlesRef.current.set(path, t);
     }

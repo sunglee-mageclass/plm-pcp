@@ -22,6 +22,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useActiveTenantId } from "@/hooks/useActiveTenantId";
 import { useNomesColab } from "@/hooks/useNomesColab";
+import { enviarSeEntrado } from "@/hooks/enviarSeEntrado";
 import type { PresencaColab } from "@/hooks/useColabRegistro";
 import { chavePresencaValida, userIdDaChave } from "@/lib/mural/cursor";
 import { opcoesCanalPresenca, resolverTopico, type EscopoCanal } from "@/lib/realtime/topico";
@@ -84,7 +85,7 @@ export function useColabPresencaPagina(o: {
       const p = msg.payload as { key?: unknown; campoFocado?: string | null; pedirEco?: boolean } | undefined;
       if (!p || !chavePresencaValida(p.key) || p.key === presenceKey) return;   // chave fora do formato `userId::abaId` é ignorada
       if (p.pedirEco && meuFocoRef.current) {
-        void ch.send({ type: "broadcast", event: "campoFocado", payload: { key: presenceKey, campoFocado: meuFocoRef.current } });
+        enviarSeEntrado(ch, { type: "broadcast", event: "campoFocado", payload: { key: presenceKey, campoFocado: meuFocoRef.current } });
       }
       if (p.pedirEco && p.campoFocado == null) return;
       if (!focosRef.current.has(p.key) && focosRef.current.size >= MAX_FOCOS) return;   // a chave vem da rede: o mapa tem teto
@@ -98,24 +99,25 @@ export function useColabPresencaPagina(o: {
       for (const k of [...focosRef.current.keys()]) if (!chavesRef.current.has(k)) focosRef.current.delete(k);
       rebuildRef.current();
       if (meuFocoRef.current) {
-        void ch.send({ type: "broadcast", event: "campoFocado", payload: { key: presenceKey, campoFocado: meuFocoRef.current } });
+        enviarSeEntrado(ch, { type: "broadcast", event: "campoFocado", payload: { key: presenceKey, campoFocado: meuFocoRef.current } });
       }
     });
     ch.subscribe((status) => {
       if (status === "SUBSCRIBED") {
         void ch.track({});   // payload vazio: nada de nome nem e-mail no canal
+        // envio cru de propósito: o status SUBSCRIBED já é a prova de que o canal entrou (a cada entrada, também depois de uma queda: anuncia o foco que está valendo)
         void ch.send({ type: "broadcast", event: "campoFocado", payload: { key: presenceKey, campoFocado: meuFocoRef.current } });
       }
     });
     return () => { void supabase.removeChannel(ch); focosRef.current = new Map(); chavesRef.current = new Set(); setBase([]); };
   }, [topico, presenceKey]);
 
-  // Emite o foco quando muda (sem recriar o canal).
+  // Emite o foco quando muda (sem recriar o canal). Só com o canal entrado (`enviarSeEntrado`, M-1): antes disso (ou depois de uma queda) o foco fica em `meuFocoRef` e o aviso de SUBSCRIBED o anuncia ao entrar.
   useEffect(() => {
     meuFocoRef.current = o.campoFocado ?? null;
     if (!topico) return;
     const ch = supabase.getChannels().find((c) => c.topic === `realtime:${topico}`);
-    if (ch) void ch.send({ type: "broadcast", event: "campoFocado", payload: { key: presenceKey, campoFocado: o.campoFocado ?? null } });
+    enviarSeEntrado(ch, { type: "broadcast", event: "campoFocado", payload: { key: presenceKey, campoFocado: o.campoFocado ?? null } });
   }, [o.campoFocado, topico, presenceKey]);
 
   // Aba que volta do background re-anuncia o foco + pede eco (perdeu broadcasts em bg).
@@ -124,9 +126,8 @@ export function useColabPresencaPagina(o: {
     const onVis = () => {
       if (document.visibilityState !== "visible") return;
       const ch = supabase.getChannels().find((c) => c.topic === `realtime:${topico}`);
-      if (!ch) return;
-      void ch.send({ type: "broadcast", event: "campoFocado", payload: { key: presenceKey, campoFocado: meuFocoRef.current } });
-      void ch.send({ type: "broadcast", event: "campoFocado", payload: { key: presenceKey, campoFocado: null, pedirEco: true } });
+      enviarSeEntrado(ch, { type: "broadcast", event: "campoFocado", payload: { key: presenceKey, campoFocado: meuFocoRef.current } });
+      enviarSeEntrado(ch, { type: "broadcast", event: "campoFocado", payload: { key: presenceKey, campoFocado: null, pedirEco: true } });
     };
     document.addEventListener("visibilitychange", onVis);
     return () => document.removeEventListener("visibilitychange", onVis);
