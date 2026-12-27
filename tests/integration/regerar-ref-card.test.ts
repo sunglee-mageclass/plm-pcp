@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { hasDb, ehBancoLocal, withTx, um, semJwt, USER_TESTE } from "./db";
 import { aplicarArquivo } from "./mig-txn";
+import { SEGB802_MD5 } from "./seg-b-helpers";
 import {
   T, prepara, produto, formatoSku, geraSkus, skusNomes, skusGravados, forcaGatilhoRef, rpc, tenta, integracao, logIntegracao, linhaIntegracao,
   usuario, comoJwt, U_COMUM, comoSistema, DOWNS,
@@ -365,7 +366,8 @@ describe.skipIf(!RODA)("Regerar REF por card - permissao (portao DENTRO da RPC),
       await aplicarArquivo(c, DOWNS.ref); // 2x = no-op
       await aplicarArquivo(c, MIG);
       for (const [sig, esperado] of novas) expect(await md5(sig), sig).toBe(esperado);
-      expect(await md5("public.fn_modelo_ref_auto()")).toBe("6d68b20b0e5086a9a9dc0c87a8b42c69");
+      // ANTES (o da ida desta migration) ou DEPOIS da 999802 (seg-b); neste ponto a 802 foi desfeita pelo prepara, mas o pino so le o estado vivo
+      expect([SEGB802_MD5.refAuto.antes, SEGB802_MD5.refAuto.depois]).toContain(await md5("public.fn_modelo_ref_auto()"));
     });
   });
 
@@ -373,7 +375,7 @@ describe.skipIf(!RODA)("Regerar REF por card - permissao (portao DENTRO da RPC),
     await withTx(async (c) => {
       await prepara(c, "ref");
       const r = await um<{ m: string }>(c, "SELECT md5(pg_get_functiondef('public.fn_modelo_ref_auto()'::regprocedure)) AS m");
-      expect(r.m).toBe("6d68b20b0e5086a9a9dc0c87a8b42c69");
+      expect([SEGB802_MD5.refAuto.antes, SEGB802_MD5.refAuto.depois]).toContain(r.m); // antes ou depois da 999802 (seg-b)
     });
   });
 });

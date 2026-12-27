@@ -16,6 +16,7 @@ import type { Client } from "pg";
 import { hasDb, withTx, um, comoUsuario, ehBancoLocal, TENANT_TESTE as T, USER_TESTE as U } from "./db";
 import { aplicarArquivo, exigeBancoLocal } from "./mig-txn";
 import { entraComo, fechaPosicao, prepararLoja } from "./obrig-helpers";
+import { SEGB802_MD5, desfazSegB802SePreciso } from "./seg-b-helpers";
 
 const MIG = "supabase/migrations/20261231999700_card_nasce_desenvolvimento.sql";
 const DOWN = "supabase/rollback/20261231999700_card_nasce_desenvolvimento_down.sql";
@@ -65,6 +66,8 @@ async function tenta(c: Client, fn: () => Promise<unknown>): Promise<{ code?: st
 
 async function garantirIda(c: Client): Promise<void> {
   await entraComo(c, null);
+  // seg-b 999802: a guarda desta ida exige o texto de ANTES de fn_modelo_ref_auto; com a 999802 viva ela volta antes, dentro da txn (sem efeito se nao esta viva)
+  await desfazSegB802SePreciso(c);
   await aplica(c, MIG);
 }
 
@@ -75,7 +78,7 @@ describe.skipIf(!RODA)("card-nasce-desenvolvimento (999700) — ida, volta LIFO,
       expect(await md5Fn(c, "public.salvar_config_loja(uuid,jsonb,jsonb,boolean)")).toBe(MD5.sclDepois);
       expect(await md5Fn(c, "public.fn_modelo_nasce_desenvolvimento()")).toBe(MD5.nasceDepois);
       expect(await md5Fn(c, "public.fn_grade_programada_nasce_dev()")).toBe(MD5.progDepois);
-      expect(await md5Fn(c, "public.fn_modelo_ref_auto()")).toBe(MD5.refAutoFixo);
+      expect([MD5.refAutoFixo, SEGB802_MD5.refAuto.depois]).toContain(await md5Fn(c, "public.fn_modelo_ref_auto()")); // antes ou depois da 999802 (seg-b)
 
       // reaplicar a ida = idempotente
       await aplica(c, MIG);
@@ -113,7 +116,7 @@ describe.skipIf(!RODA)("card-nasce-desenvolvimento (999700) — ida, volta LIFO,
       // reaplicar a ida do zero funciona e preserva fn_modelo_ref_auto
       await aplica(c, MIG);
       expect(await md5Fn(c, "public.salvar_config_loja(uuid,jsonb,jsonb,boolean)")).toBe(MD5.sclDepois);
-      expect(await md5Fn(c, "public.fn_modelo_ref_auto()")).toBe(MD5.refAutoFixo);
+      expect([MD5.refAutoFixo, SEGB802_MD5.refAuto.depois]).toContain(await md5Fn(c, "public.fn_modelo_ref_auto()")); // antes ou depois da 999802 (seg-b)
     });
   });
 

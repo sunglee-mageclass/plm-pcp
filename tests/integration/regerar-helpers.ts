@@ -9,6 +9,7 @@ import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { um, comoUsuario, semJwt, TENANT_TESTE } from "./db";
 import { aplicarArquivo } from "./mig-txn";
+import { desfazSegB802SePreciso } from "./seg-b-helpers";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 export const T = TENANT_TESTE;
@@ -29,6 +30,8 @@ const ORDEM: Ate[] = ["pulo", "ref", "loja"];
 /** Aplica dentro da txn as migrations ate `ate` (inclusive). Idempotente (CREATE OR REPLACE; as guardas aceitam o "depois"). */
 export async function aplicaRegerar(c: Client, ate: Ate | null): Promise<void> {
   if (ate === null) return;
+  // seg-b 999802: a guarda da ida de `ref` confere o texto de ANTES de fn_modelo_ref_auto; com a 999802 viva ela volta antes, dentro da txn (sem efeito se nao esta viva)
+  await desfazSegB802SePreciso(c);
   for (const k of ORDEM) {
     if (existsSync(ROOT + MIGS[k])) await aplicarArquivo(c, MIGS[k]);
     if (k === ate) break;

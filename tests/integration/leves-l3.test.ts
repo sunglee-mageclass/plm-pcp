@@ -10,6 +10,7 @@ import { aplicarSql } from "./mig-txn";
 import { hasDb, withTx, comoUsuario, um, TENANT_TESTE, ehBancoLocal, dbUrl } from "./db";
 import { md5OuSucessorS1 } from "./seg-s1-helpers";
 import { md5ModSucessor } from "./mod-helpers";
+import { SEGB802_MD5, desfazSegB802SePreciso } from "./seg-b-helpers";
 import { BOARD_GATE, REQS_GATE } from "../fixtures/kanban-auto-casos";
 import {
   mensagemErro,
@@ -42,6 +43,7 @@ const INVERSOS_L3 = [
 async function tx(fn: (c: Client) => Promise<void>): Promise<void> {
   await withTx(async (c) => {
     if (CONTRA_ANTIGO) {
+      await desfazSegB802SePreciso(c); // seg-b 999802: os inversos da L3 conferem o texto de ANTES de fn_modelo_ref_auto; com a 999802 viva ela volta antes (sem efeito se nao esta viva)
       for (const rel of INVERSOS_L3) {
         const sql = readFileSync(ROOT + rel, "utf8").replace(
           /^SET LOCAL (lock_timeout|statement_timeout|transaction_timeout) = '[^']*';$/gm,
@@ -310,10 +312,10 @@ describe.skipIf(!hasDb)("L3 — md5 e ACL (20261027100000..130000 aplicadas)", (
         // Reforço de segurança S1 (20261031120000) redefine _enviar_modelo_para_cad_core por cima (GUC da Explosão; sucessor aceito)
         // [modularidade T3] 20261103120000 redefine _avaliar_condicoes_kanban_core por cima (P-254 A + coleção pelo id): aceita
         // também o sucessor da frente (md5ModSucessor).
-        expect(
-          md5OuSucessorS1(sig, md5).flatMap((m) => md5ModSucessor(sig, m)),
-          sig,
-        ).toContain(r.m);
+        const aceitos = md5OuSucessorS1(sig, md5).flatMap((m) => md5ModSucessor(sig, m));
+        // seg-b 999802 redefine fn_modelo_ref_auto por cima (so cadastro da propria loja): o pino aceita o texto de antes OU o depois dela
+        if (sig === "fn_modelo_ref_auto()") aceitos.push(SEGB802_MD5.refAuto.depois);
+        expect(aceitos, sig).toContain(r.m);
       }
       const g = await um<{ n: number }>(
         c,
