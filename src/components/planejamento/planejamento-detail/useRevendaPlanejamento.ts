@@ -14,6 +14,7 @@ import { erroValidacao, limparEnviadoSeServidorMudou, type MarkupEnviado } from 
 import { type CatOpt, type Draft } from "@/components/planejamento/modelo-shared";
 import { abertoPorCima, type ContextoDetalhe } from "./contexto";
 import { lerRefDoCard } from "./ref-do-card";
+import { avisoDoVinculoRecusado, ligarProdutoNovoAoCard, outraFamiliaTemProduto, TEXTO_CARD_JA_TEM_PRODUTO } from "./produto-sem-card";
 
 export type UseRevendaPlanejamentoArgs = {
   modeloId: string | null;
@@ -130,6 +131,8 @@ export function useRevendaPlanejamento({
       if (!grupoId || !draft.categoria_principal_id) {
         throw erroValidacao("Defina Grupo e Categoria (setor Informações Gerais) antes de criar o produto acabado.");
       }
+      // E2 (T6-f1d): o card já tem Produto Importado? Então NÃO cria o Acabado (um card só tem um produto) — confere ANTES, sem olhar o módulo do Importado.
+      if (await outraFamiliaTemProduto("acabado", modeloId)) throw erroValidacao(TEXTO_CARD_JA_TEM_PRODUTO);
       // I-1 (correção 1 do Deploy E c): o produto nasce com a REF que o card JÁ tem (card nascido no Desenvolvimento ou duplicado) — espelho
       // 1:1 (invariante 13), um número só. Leitura com erro PARA aqui (lança, o `onError` avisa): nunca segue com `ref` vazia. Card sem REF ainda
       // (leitura boa, vazia): o produto gera a dele e o vínculo (`fn_espelho_ref_ao_vincular`) a copia para o card, como sempre foi.
@@ -149,9 +152,7 @@ export function useRevendaPlanejamento({
         _id: null, _dados: dados, _variantes: [],
       });
       if (error) throw error;
-      const { error: linkErr } = await (supabase.from("produtos_acabados" as any) as any)
-        .update({ modelo_id: modeloId }).eq("id", novoId);
-      if (linkErr) throw linkErr;
+      await ligarProdutoNovoAoCard("acabado", novoId as string, modeloId);
       return { produtoId: novoId as string, colecaoId: draft.colecao_id };
     },
     onSuccess: ({ colecaoId }) => {
@@ -168,7 +169,7 @@ export function useRevendaPlanejamento({
         navigate({ to: "/criacao/produto-acabado", search: colecaoId ? ({ colecao: colecaoId } as any) : ({} as any) });
       }
     },
-    onError: (e: any) => toast.error(mensagemErro(e, "Não foi possível criar o produto acabado.")),
+    onError: (e: any) => toast.error(avisoDoVinculoRecusado(e) ?? mensagemErro(e, "Não foi possível criar o produto acabado.")),
   });
 
   return {

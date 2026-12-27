@@ -19,6 +19,7 @@ import { alinharIdsEquipe, idsEquipeAposSalvar } from "@/lib/equipe/merge-equipe
 import { baseSemAvancarEmConflito } from "@/lib/colab/conflitos-pendentes";
 import { ehOrigemComprada } from "@/lib/origem";
 import { erroValidacao } from "@/components/produto-acabado/shared";
+import { avisoDoVinculoRecusado, ligarProdutoNovoAoCard, outraFamiliaTemProduto, TEXTO_CARD_JA_TEM_PRODUTO } from "@/components/planejamento/planejamento-detail/produto-sem-card";
 import { payloadRevendaParaSalvar, type MarkupEnviado, type RevendaBase, type RevendaRascunho } from "@/lib/revenda-salvar";
 import { argsConferirCategoria, conferirCategoriaAcessorioPedido, RecusaEsperadaError, textoBloqueioCategoriaCard, type ClienteLeitura } from "@/lib/categoria-card-produto";
 import { ncmMudouInvalido, MSG_NCM_INVALIDO } from "@/lib/ncm";
@@ -909,19 +910,10 @@ export function usePlanejamentoSave({
             .select("id")
             .eq("modelo_id", savedId)
             .maybeSingle();
-          // F3.4 — R3 do G-plano F3.4 (invariante #13): nunca o 2º espelho. Com o módulo Produto Importado ligado, um produto
-          // importado vinculado a este card (card que já foi importado e voltou) barra a criação — leitura com erro ⇒ lança
-          // (o catch abaixo mantém o save do card e NÃO cria). Módulo desligado: a RLS esconde a tabela — resíduo na §6 R14.
-          let outroImp: unknown = null;
-          if (!existente && piOn) {
-            const { data: impVinculado, error: outroImpErr } = await supabase
-              .from("produtos_importados" as any)
-              .select("id")
-              .eq("modelo_id", savedId)
-              .maybeSingle();
-            if (outroImpErr) throw outroImpErr;
-            outroImp = impVinculado;
-          }
+          // F3.4 — R3 do G-plano F3.4 (invariante #13): nunca o 2º espelho. E2 (T6-f1d): confere o Produto Importado SEMPRE, com o módulo ligado ou não (módulo desligado: a RLS devolve vazio e o banco
+          // recusa o vínculo depois — `ligarProdutoNovoAoCard` remove o produto novo). Leitura com erro ⇒ lança (o catch abaixo mantém o save do card e NÃO cria).
+          const outroImp = existente ? false : await outraFamiliaTemProduto("acabado", savedId);
+          if (outroImp) toast.warning(TEXTO_CARD_JA_TEM_PRODUTO);
           if (!existente && !outroImp) {
             const cat = categorias.find((c) => c.id === d.categoria_principal_id);
             const grupoId = cat?.grupo_id ?? null;
@@ -944,15 +936,14 @@ export function usePlanejamentoSave({
                 _variantes: [],
               });
               if (paErr) throw paErr;
-              const { error: linkErr } = await (supabase.from("produtos_acabados" as any) as any)
-                .update({ modelo_id: savedId }).eq("id", novoProdutoId);
-              if (linkErr) throw linkErr;
+              await ligarProdutoNovoAoCard("acabado", novoProdutoId as string, savedId);
               autoProduto = { criou: true, semColecao: !d.colecao_id };
             }
           }
         } catch (autoErr) {
           console.error("Auto-criação do produto acabado (revenda) falhou — save do card mantido:", autoErr);
           if (autoErr instanceof ErroLeituraRefCard) toast.warning(autoErr.message);
+          else { const aviso = avisoDoVinculoRecusado(autoErr); if (aviso) toast.warning(aviso); }
         }
       }
       // F3.4 — decisão F3 #3 + D1 (ii): card criado (ou editado pra) origem='importado' sem produto vinculado ganha o espelho no
@@ -1016,15 +1007,14 @@ export function usePlanejamentoSave({
                 _rev_base: null,
               });
               if (piErr) throw piErr;
-              const { error: linkImpErr } = await (supabase.from("produtos_importados" as any) as any)
-                .update({ modelo_id: savedId }).eq("id", novoImpId);
-              if (linkImpErr) throw linkImpErr;
+              await ligarProdutoNovoAoCard("importado", novoImpId as string, savedId);
               autoProduto = { criou: true, semColecao: !d.colecao_id, tela: "Produto Importado" };
             }
           }
         } catch (autoErr) {
           console.error("Auto-criação do produto importado falhou — save do card mantido:", autoErr);
           if (autoErr instanceof ErroLeituraRefCard) toast.warning(autoErr.message);
+          else { const aviso = avisoDoVinculoRecusado(autoErr); if (aviso) toast.warning(aviso); }
         }
       }
       // PREÇO do card COMPRADO. Card EXISTENTE: o preço JÁ foi gravado junto do núcleo (`salvar_card_comprado_com_preco`, acima — Task 9B); aqui só se RELÊ o preço que o servidor deixou no importado
