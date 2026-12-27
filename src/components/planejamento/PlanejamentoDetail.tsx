@@ -36,6 +36,7 @@ import { textoCancelarLancamento, textoRegerarRefConflitos, textoReabrirCusto } 
 import { useDirtySnapshot } from "@/hooks/useDirtySnapshot";
 import { ColabBanner } from "@/components/shared/ColabBanner";
 import { ColabPresenceOverlay } from "@/components/shared/ColabPresenceOverlay";
+import { CursoresDoRegistro } from "@/components/shared/CursoresDoRegistro";
 import { pathDoElemento } from "@/lib/colab/colab-field-path";
 import { useColabRegistro } from "@/hooks/useColabRegistro";
 import { useCoedicaoAoVivo } from "@/hooks/useCoedicaoAoVivo";
@@ -3209,6 +3210,7 @@ function PlanejamentoDetailConteudo({
         {historicoAberto && modeloId && <HistoricoProdutoSheet modeloId={modeloId} open onOpenChange={setHistoricoAberto} />}
         {/* Ring de presença por campo AUTO-instrumentado (cobre todos os campos do sheet). */}
         <ColabPresenceOverlay presentes={presentes} scopeRef={colabScopeRef} />
+        <CursoresDoRegistro tela="modelo" registroId={modeloId} scopeRef={colabScopeRef} />
     </PedidoSecaoContext.Provider>
   );
 

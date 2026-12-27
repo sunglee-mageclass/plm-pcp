@@ -22,6 +22,7 @@ import { AgrupamentoButton, FilterButton } from "@/components/shared/filters";
 import { useAgrupamentoState } from "@/hooks/useAgrupamentoState";
 import { ColabBanner } from "@/components/shared/ColabBanner";
 import { ColabPresenceOverlay } from "@/components/shared/ColabPresenceOverlay";
+import { CursoresDoRegistro } from "@/components/shared/CursoresDoRegistro";
 import { pathDoElemento } from "@/lib/colab/colab-field-path";
 import { useColabRegistro } from "@/hooks/useColabRegistro";
 import type { Conflito } from "@/lib/colab/merge";
@@ -2616,6 +2617,7 @@ export function PlanTecidoSheet({ colecaoId, subInicial = null, modoInicial, foc
                 onBlurCapture={() => setCampoFocadoColab(null)}
               >
                 <ColabPresenceOverlay presentes={presentes} scopeRef={colabScopeRef} />
+                <CursoresDoRegistro tela="plan-tecido" registroId={colecaoId} scopeRef={colabScopeRef} />
                 {/* Toolbar de filtros FIXO (sticky) ao rolar o canvas — dono, nov/2026. É filho DIRETO deste
                     <main overflow-y-auto> (o scroll container), então `sticky` puro basta. `-top-3` (não top-0): o sticky mede
                     a partir da área de CONTEÚDO do scroller, então o `p-3` do main deixaria uma faixa de 12px acima dele. `-mx-3 -mt-3 px-3 pt-3`

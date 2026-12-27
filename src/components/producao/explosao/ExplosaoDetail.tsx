@@ -77,6 +77,7 @@ import { VersaoBadge } from "@/components/shared/VersaoBadge";
 import { Breadcrumb } from "@/components/shared/Breadcrumb";
 import { UnsavedIndicator } from "@/components/shared/UnsavedIndicator";
 import { ColabPresenceOverlay } from "@/components/shared/ColabPresenceOverlay";
+import { CursoresDoRegistro } from "@/components/shared/CursoresDoRegistro";
 import { ColabBanner } from "@/components/shared/ColabBanner";
 import { useColabRegistro } from "@/hooks/useColabRegistro";
 import { mergeDraft, type Conflito } from "@/lib/colab/merge";
@@ -1573,6 +1574,7 @@ export function ExplosaoDetail({ modeloId, onEnviado, onClose, onDirtyChange }: 
         onBlurCapture={() => setCampoFocadoColab(null)}
       >
         <ColabPresenceOverlay presentes={presentesColab} scopeRef={colabScopeRef} />
+        <CursoresDoRegistro tela="explosao" registroId={modeloId} scopeRef={colabScopeRef} />
         {/* Cabeçalho (breadcrumb + título/status). Imprimir "Ficha de Corte" fica no
             topo-direita p/ o indicador global de "não salvo" cair logo abaixo dele. */}
         <div className="border-b pb-4">
