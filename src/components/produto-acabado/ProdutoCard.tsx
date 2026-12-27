@@ -232,7 +232,6 @@ export function ProdutoCard({
   const [confirmExcluir, setConfirmExcluir] = useState(false);
   const [confirmLimpar, setConfirmLimpar] = useState(false);
   const [criandoCard, setCriandoCard] = useState(false);
-  const [aplicando, setAplicando] = useState(false);
   // Foto do produto = FOTO DO MODELO (set/2026): sobe no bucket "modelos" (prefixo fotos_modelo) e
   // vira a capa de `modelos.fotos_modelo` do espelho via trigger `_sync_foto_modelo_do_produto`
   // (migração 20260915120000). Assim aparece no Planejamento sem re-upload. A URL assinada (bucket
@@ -418,7 +417,7 @@ export function ProdutoCard({
   const pillAtacado = precoAtacadoLive;
   const pillVarejo = precoVarejoLive;
 
-  // ── ⋯ menu: criar card / aplicar ao modelo / excluir ──
+  // ── ⋯ menu: criar card / limpar / excluir (o "Aplicar ao modelo" saiu na E2: a grade do produto e a do card se acompanham a cada Salvar) ──
   // Invalidação ampla é segura aqui (não sobrescreve os `drafts` em memória do Sheet — a
   // re-hidratação só acontece no 1º load, ver ProdutoAcabadoSheet), então cuida da higiene de
   // cache das telas VIZINHAS (Planejamento, OTB) enquanto o patch local dá o feedback imediato.
@@ -453,17 +452,6 @@ export function ProdutoCard({
     onSuccess: (modeloId) => { toast.success("Card criado no Planejamento."); onCardCriado(modeloId); invalidarVizinhos(); },
     onError: (e: any) => toast.error(mensagemErro(e, "Erro ao criar card.")),
     onSettled: () => setCriandoCard(false),
-  });
-
-  const aplicarMut = useMutation({
-    mutationFn: async () => {
-      setAplicando(true);
-      const { error } = await supabase.rpc("aplicar_produto_ao_modelo" as any, { _produto_id: produto.id });
-      if (error) throw error;
-    },
-    onSuccess: () => { toast.success("Quantidade/variantes reaplicadas ao modelo."); invalidarVizinhos(); },
-    onError: (e: any) => toast.error(mensagemErro(e, "Erro ao aplicar ao modelo.")),
-    onSettled: () => setAplicando(false),
   });
 
   const excluirMut = useMutation({
@@ -589,17 +577,6 @@ export function ProdutoCard({
                 className="flex w-full items-center gap-2 rounded-sm px-2 py-2.5 text-left text-sm hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <Plus className="h-4 w-4 shrink-0" /> Criar card em Planejamento
-              </button>
-            </PopoverClose>
-            <PopoverClose asChild>
-              <button
-                type="button"
-                disabled={somenteLeitura || !produto.modelo_id || aplicando || lacrado}
-                title={somenteLeitura ? TEXTO_SO_LEITURA : !produto.modelo_id ? "Crie o card primeiro" : lacrado ? "Produto lacrado: a grade não muda. Reabra o lacrado para reaplicar ao modelo." : "Reempurra qtd/variantes pro modelo espelho"}
-                onClick={() => aplicarMut.mutate()}
-                className="flex w-full items-center gap-2 rounded-sm px-2 py-2.5 text-left text-sm hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                <RefreshCw className="h-4 w-4 shrink-0" /> Aplicar ao modelo
               </button>
             </PopoverClose>
             <div className="my-1 border-t" />

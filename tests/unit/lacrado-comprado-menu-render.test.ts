@@ -2,7 +2,7 @@
 // Menu "Mais ações" dos 2 cards de produto COMPRADO (ProdutoCard = Acabado, ProdutoImportadoCard) — RENDER real.
 //   • LACRADO: "Excluir produto" vem desabilitado com o motivo ("Produto fechado: reabra o lacrado para excluir"), o MESMO texto do card lacrado; o banco recusa de qualquer jeito
 //     (`lacrado_card_excluir`, 42501, migration 20261231510000 item D) e, se o lacre chegar DEPOIS de a tela abrir, a recusa vira a frase em português, o diálogo fecha e a lista é relida.
-//   • LEITOR (página só-leitura): o popover abre num Portal, FORA do fieldset de leitura — Criar card, Aplicar ao modelo, Limpar card e Excluir produto têm de vir desabilitados
+//   • LEITOR (página só-leitura): o popover abre num Portal, FORA do fieldset de leitura — Criar card, Limpar card e Excluir produto têm de vir desabilitados
 //     com "Você só tem permissão para ver" (o servidor já recusa por `_seg_exige_pagina`; isto é só a tela).
 // Molde: lacrado-comprado-render.test.ts.
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
@@ -125,7 +125,7 @@ describe("ProdutoCard (Produto Acabado) — menu Mais ações", () => {
     expect(botao("Excluir produto")!.title).toBe("");
   });
 
-  it("LEITOR: Criar card, Aplicar ao modelo, Limpar card e Excluir produto desabilitados com 'Você só tem permissão para ver'; quem edita segue habilitado", () => {
+  it("LEITOR: Criar card, Limpar card e Excluir produto desabilitados com 'Você só tem permissão para ver'; quem edita segue habilitado", () => {
     // sem card (Criar card e Limpar card só valem sem card): o ÚNICO motivo de estarem desabilitados é a leitura
     abrirMenu(montarPA({ modelo_id: null }, { leitor: true }));
     for (const t of ["Criar card em Planejamento", "Limpar card", "Excluir produto"]) {
@@ -133,10 +133,9 @@ describe("ProdutoCard (Produto Acabado) — menu Mais ações", () => {
       expect(botao(t)!.title, t).toBe(TEXTO_SO_LEITURA);
     }
     desmontar.forEach((f) => f()); desmontar = []; document.body.innerHTML = "";
-    // com card: Aplicar ao modelo
+    // com card: o "Aplicar ao modelo" não existe mais (E2) — nem para o leitor, nem para quem edita
     abrirMenu(montarPA({}, { leitor: true }));
-    expect(botao("Aplicar ao modelo")!.disabled).toBe(true);
-    expect(botao("Aplicar ao modelo")!.title).toBe(TEXTO_SO_LEITURA);
+    expect(botao("Aplicar ao modelo")).toBeUndefined();
     desmontar.forEach((f) => f()); desmontar = []; document.body.innerHTML = "";
     // quem edita: nada disso
     abrirMenu(montarPA({ modelo_id: null }));
@@ -203,5 +202,16 @@ describe("ProdutoImportadoCard — menu Mais ações", () => {
   it("LEITOR e lacrado: o motivo é o da leitura", () => {
     abrirMenu(montarPI({ modeloLacre: LACRE }, { leitor: true }));
     expect(botao("Excluir produto")!.title).toBe(TEXTO_SO_LEITURA);
+  });
+});
+
+describe("E2: os 2 cards de produto comprado não chamam mais o 'Aplicar ao modelo' (aposentado no banco)", () => {
+  it("o código dos cards não tem a RPC `aplicar_produto_ao_modelo` nem o botão", async () => {
+    const { readFileSync } = await import("node:fs");
+    for (const f of ["src/components/produto-acabado/ProdutoCard.tsx", "src/components/produto-importado/ProdutoImportadoCard.tsx"]) {
+      const src = readFileSync(f, "utf8");
+      expect(src, f).not.toContain("aplicar_produto_ao_modelo");
+      expect(src, f).not.toContain("Aplicar ao modelo</");
+    }
   });
 });

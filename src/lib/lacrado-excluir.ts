@@ -6,7 +6,7 @@ import type { QueryClient } from "@tanstack/react-query";
 /** Motivo mostrado no botão Excluir desabilitado de um produto fechado (Sheet e card da lista). */
 export const TEXTO_EXCLUIR_LACRADO = "Produto fechado: reabra o lacrado para excluir";
 
-/** Motivo dos botões do menu "Mais ações" do card de produto comprado (Criar card, Aplicar ao modelo, Limpar card, Excluir) para quem só LÊ a página: o menu abre fora do fieldset de leitura. */
+/** Motivo dos botões do menu "Mais ações" do card de produto comprado (Criar card, Limpar card, Excluir) para quem só LÊ a página: o menu abre fora do fieldset de leitura. */
 export const TEXTO_SO_LEITURA = "Você só tem permissão para ver";
 
 /**

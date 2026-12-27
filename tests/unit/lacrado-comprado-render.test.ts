@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // Lacrado (dez/2026) × produto COMPRADO (Produto Acabado e Produto Importado) — RENDER real dos 2 cards. Produto lacrado trava SÓ a grade: Qtd total, proporção (peso por tamanho), qtd por cor,
-// "Redistribuir por peso", "Aplicar ao modelo", trocar/tirar a cor que tem qtd e "Distribuir por loja" (abre só leitura). Fornecedor, preço, composição, peso (PA) etc. seguem livres.
+// "Redistribuir por peso", trocar/tirar a cor que tem qtd e "Distribuir por loja" (abre só leitura). Fornecedor, preço, composição, peso (PA) etc. seguem livres.
 // ⚠️ "Fazer pedido" e a seleção em lote (checkbox) CONTINUAM HABILITADOS: pedir um produto lacrado é permitido (a OC do comprado é a outra metade desta frente).
 // Molde: foto-hierarquia-produto-card-render.test.ts + produto-card-distribuir.test.ts.
 import { describe, it, expect, vi, afterEach } from "vitest";
@@ -168,18 +168,14 @@ describe("ProdutoCard (Produto Acabado) — produto LACRADO trava SÓ a grade", 
     expect(pedidos).toHaveLength(1);
   });
 
-  it("lacrado: 'Aplicar ao modelo' (menu ⋯) desabilitado com o motivo; aberto = habilitado", () => {
-    const c = montarPA({ modeloLacre: LACRE });
-    act(() => { (c.querySelector('[aria-label="Mais ações"]') as HTMLElement).click(); });
-    const aplicar = botaoComTexto(document.body, "Aplicar ao modelo")!;
-    expect(aplicar.disabled).toBe(true);
-    expect(aplicar.title).toContain("lacrado");
-  });
-
-  it("aberto: 'Aplicar ao modelo' habilitado", () => {
-    const c = montarPA();
-    act(() => { (c.querySelector('[aria-label="Mais ações"]') as HTMLElement).click(); });
-    expect(botaoComTexto(document.body, "Aplicar ao modelo")!.disabled).toBe(false);
+  it("E2: o menu ⋯ NÃO tem 'Aplicar ao modelo' (lacrado ou aberto) — a grade do produto e a do card se acompanham a cada Salvar", () => {
+    for (const over of [{ modeloLacre: LACRE }, {}]) {
+      const c = montarPA(over);
+      act(() => { (c.querySelector('[aria-label="Mais ações"]') as HTMLElement).click(); });
+      expect(botaoComTexto(document.body, "Aplicar ao modelo"), JSON.stringify(over)).toBeUndefined();
+      expect(botaoComTexto(document.body, "Excluir produto"), "o resto do menu continua").toBeTruthy();
+      desmontar.forEach((f) => f()); desmontar = []; document.body.innerHTML = "";
+    }
   });
 
   it("lacrado: 'Distribuir por loja' abre SÓ LEITURA, com o texto do lacre; aberto abre editável", () => {
