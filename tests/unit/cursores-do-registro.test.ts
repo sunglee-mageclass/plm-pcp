@@ -342,6 +342,119 @@ describe("CursoresDoRegistro: o meu ponteiro", () => {
   });
 });
 
+describe("CursoresDoRegistro: rolar sem mexer o mouse (carry A da Tarefa 3)", () => {
+  /** Quem envia rola com a roda do mouse SEM mexer o ponteiro: Firefox e Safari não mandam `pointermove`; "na dúvida, não desenhar". */
+  const rolar = (alvo: EventTarget) => { act(() => { alvo.dispatchEvent(new Event("scroll")); }); };
+
+  it("ponteiro sobre um campo (âncora já enviada) + rolagem do scope → `mover(null)` UMA vez; a 2ª rolagem seguida não repete", () => {
+    definirEstado({ outros: 1 });
+    renderizar();
+    mexer(campo, 150, 210);
+    rodarQuadro();
+    expect(m.mover).toHaveBeenCalledTimes(1);
+    expect(m.mover).toHaveBeenLastCalledWith({ chave: "c:grade:P", dx: 0.25, dy: 0.25 });
+    rolar(scope);
+    expect(m.mover).toHaveBeenCalledTimes(2);
+    expect(m.mover).toHaveBeenLastCalledWith(null);
+    rolar(scope);
+    rolar(scope);
+    expect(m.mover).toHaveBeenCalledTimes(2);   // o "saí" não se repete a cada evento de rolagem
+  });
+
+  it("rolagem sem `pointermove` antes (ponteiro fora do scope) não chama `mover`", () => {
+    definirEstado({ outros: 1 });
+    renderizar();
+    rolar(scope);
+    rodarQuadro();
+    expect(m.mover).not.toHaveBeenCalled();
+  });
+
+  it("depois da rolagem, o próximo `pointermove` + quadro volta a enviar a âncora normalmente", () => {
+    definirEstado({ outros: 1 });
+    renderizar();
+    mexer(campo, 150, 210);
+    rodarQuadro();
+    rolar(scope);
+    expect(m.mover).toHaveBeenLastCalledWith(null);
+    mexer(campo, 200, 220);
+    rodarQuadro();
+    expect(m.mover).toHaveBeenCalledTimes(3);
+    expect(m.mover).toHaveBeenLastCalledWith({ chave: "c:grade:P", dx: 0.5, dy: 0.5 });
+    rolar(scope);   // e rolar de novo apaga de novo
+    expect(m.mover).toHaveBeenCalledTimes(4);
+    expect(m.mover).toHaveBeenLastCalledWith(null);
+  });
+
+  it("rolagem de uma área interna do scope (o `scroll` não borbulha: a captura no scope pega) também apaga", () => {
+    definirEstado({ outros: 1 });
+    renderizar();
+    const area = document.createElement("div");
+    scope.appendChild(area);
+    mexer(campo, 150, 210);
+    rodarQuadro();
+    m.mover.mockClear();
+    let chegouAoScope = false;
+    scope.addEventListener("scroll", () => { chegouAoScope = true; });   // controle: ouvinte sem captura NÃO vê o evento do filho
+    rolar(area);
+    expect(chegouAoScope).toBe(false);
+    expect(m.mover).toHaveBeenCalledTimes(1);
+    expect(m.mover).toHaveBeenLastCalledWith(null);
+  });
+
+  it("`pointerleave` e depois rolagem não faz nada além do próprio \"saí\"", () => {
+    definirEstado({ outros: 1 });
+    renderizar();
+    mexer(campo, 150, 210);
+    rodarQuadro();
+    act(() => { scope.dispatchEvent(new PointerEvent("pointerleave", { pointerId: 1, pointerType: "mouse", clientX: 900, clientY: 210 })); });
+    expect(m.mover).toHaveBeenCalledTimes(2);
+    expect(m.mover).toHaveBeenLastCalledWith(null);
+    rolar(scope);
+    rolar(scope);
+    expect(m.mover).toHaveBeenCalledTimes(2);
+  });
+
+  it("conta pendente de um `pointermove` novo é cancelada pela rolagem: o quadro não envia a âncora velha depois do `null`", () => {
+    definirEstado({ outros: 1 });
+    renderizar();
+    mexer(campo, 150, 210);
+    rodarQuadro();
+    mexer(campo, 200, 220);   // quadro pendente
+    expect(fila.size).toBe(1);
+    rolar(scope);
+    expect(fila.size).toBe(0);
+    expect(m.mover).toHaveBeenLastCalledWith(null);
+    m.mover.mockClear();
+    rodarQuadro();
+    expect(m.mover).not.toHaveBeenCalled();
+  });
+
+  it("dedo (`touch`) nunca arma a rolagem: rolar com o dedo não chama `mover`", () => {
+    definirEstado({ outros: 1 });
+    renderizar();
+    mexer(campo, 150, 210, { pointerType: "touch" });
+    rolar(scope);
+    rodarQuadro();
+    expect(m.mover).not.toHaveBeenCalled();
+  });
+
+  it("o ouvinte de `scroll` sai com o componente e com o 'sozinho' (sem companhia nada é escutado)", () => {
+    definirEstado({ outros: 1 });
+    const aoAdicionar = vi.spyOn(scope, "addEventListener");
+    const aoRemover = vi.spyOn(scope, "removeEventListener");
+    renderizar();
+    const deScroll = aoAdicionar.mock.calls.filter((c) => c[0] === "scroll");
+    expect(deScroll).toHaveLength(1);
+    expect(deScroll[0][2]).toMatchObject({ capture: true, passive: true });
+    definirEstado({ outros: 0 });
+    expect(aoRemover.mock.calls.filter((c) => c[0] === "scroll")).toHaveLength(1);
+    expect((aoRemover.mock.calls.find((c) => c[0] === "scroll")![2] as { capture?: boolean }).capture).toBe(true);
+    mexer(campo, 150, 210);
+    rolar(scope);
+    expect(m.mover).not.toHaveBeenCalled();
+  });
+});
+
 describe("CursoresDoRegistro: a seta dos outros", () => {
   it("desenha a seta de quem está no campo, num portal fixo no body que não pega o mouse", () => {
     definirEstado({ cursores: [cursor()], outros: 1 });

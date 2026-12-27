@@ -4,6 +4,7 @@
 //  · O MEU ponteiro: `pointermove` (passivo) e `pointerleave` no `scope`, só com companhia (`outros > 0`; sozinho nada é medido). O ouvinte só guarda o último `{ alvo: event.target, x, y }` e pede 1 `requestAnimationFrame`; no quadro
 //    calcula a âncora UMA vez, com o DOM de agora (nunca guarda x/y para calcular depois: a rolagem no meio deslocaria a seta) e chama `mover`. O limite de 8 por segundo é do emissor do hook (`criarEmissorCursor`), não daqui.
 //    Âncora `null` (barra sticky, área rolada, fora do scope) = `mover(null)`: a seta some nos outros, nunca fica parada num lugar velho. Dedo (`pointerType` "touch") não conta. Nunca `preventDefault`, `stopPropagation` nem `setPointerCapture`.
+//    Rolar SEM mexer o mouse (roda do mouse; Firefox/Safari não mandam `pointermove`): `scroll` em captura no scope; com o ponteiro dentro e uma âncora já enviada, avisa `mover(null)` UMA vez ("na dúvida, não desenhar").
 //  · A seta dos outros: `pontoDaAncora` com o scope de AGORA (`scopeRef.current`, lido na hora de usar: o Sheet troca a árvore "carregando" pela carregada), desenhada num PORTAL `fixed` no `body` (o recorte e a rolagem do Sheet não a cortam),
 //    em coordenadas da JANELA. Como a janela não anda junto com a tela, a seta é REPOSICIONADA: `scroll` (em captura: pega qualquer área), `resize`, `ResizeObserver` no scope e um relógio de 250 ms (seção que abre acima com o cursor
 //    parado não dispara nenhum dos outros). Todos passam por UM pedido de `requestAnimationFrame` (se já há um pendente não pede outro: no máximo 1 redesenho por quadro) e só ficam ligados enquanto há seta na tela.
@@ -50,6 +51,9 @@ export function CursoresDoRegistro({ tela, registroId, scopeRef }: CursoresDoReg
     if (!scopeEl || !escutaPonteiro) return;
     let ultimo: { alvo: EventTarget | null; x: number; y: number } | null = null;
     let quadro: number | null = null;
+    // `dentro`: o ponteiro está sobre o scope (último `pointermove` de mouse/caneta, sem `pointerleave` depois). `enviouAncora`: a última coisa que os outros receberam de mim foi uma âncora (não um "saí").
+    let dentro = false;
+    let enviouAncora = false;
     const calcular = () => {
       quadro = null;
       const e = ultimo;
@@ -57,25 +61,40 @@ export function CursoresDoRegistro({ tela, registroId, scopeRef }: CursoresDoReg
       if (!e) return;
       const scope = scopeRef.current;
       const alvo = e.alvo instanceof Element ? e.alvo : null;
-      // alvo de fora do scope de agora (o scope trocou entre o evento e o quadro) não vale: não envia
+      // alvo de fora do scope de agora (o scope trocou entre o evento e o quadro) não vale: a seta some (mover(null))
       const ancora = scope && alvo && scope.contains(alvo) ? ancoraDoPonteiro(scope, alvo, e.x, e.y) : null;
+      enviouAncora = ancora !== null;
       mover(ancora);
     };
     const aoMover = (ev: PointerEvent) => {
       if (ev.pointerType === "touch") return;   // o dedo arrasta a tela, não aponta
+      dentro = true;
       ultimo = { alvo: ev.target, x: ev.clientX, y: ev.clientY };
       if (quadro === null) quadro = requestAnimationFrame(calcular);
     };
     const aoSair = () => {
+      dentro = false;
+      enviouAncora = false;
       ultimo = null;
       if (quadro !== null) { cancelAnimationFrame(quadro); quadro = null; }   // a conta pendente nunca sai depois do "saí"
       mover(null);
     };
+    // Rolar com a roda SEM mexer o mouse: Firefox e Safari não mandam `pointermove`, e os outros veriam a seta no campo antigo por até 5 s. Na dúvida, não desenhar: se o ponteiro está dentro e a última coisa
+    // enviada foi uma âncora, avisa "saí" UMA vez (o próximo `pointermove` volta a ancorar). `capture` pega a rolagem do próprio scope e a de áreas internas (o `scroll` não borbulha). Não mexe na reposição de quem RECEBE.
+    const aoRolar = () => {
+      if (!dentro || !enviouAncora) return;
+      ultimo = null;
+      if (quadro !== null) { cancelAnimationFrame(quadro); quadro = null; }
+      enviouAncora = false;
+      mover(null);
+    };
     scopeEl.addEventListener("pointermove", aoMover, { passive: true });
     scopeEl.addEventListener("pointerleave", aoSair);
+    scopeEl.addEventListener("scroll", aoRolar, { capture: true, passive: true });
     return () => {
       scopeEl.removeEventListener("pointermove", aoMover);
       scopeEl.removeEventListener("pointerleave", aoSair);
+      scopeEl.removeEventListener("scroll", aoRolar, { capture: true });
       if (quadro !== null) cancelAnimationFrame(quadro);
     };
   }, [scopeEl, escutaPonteiro, mover, scopeRef]);
