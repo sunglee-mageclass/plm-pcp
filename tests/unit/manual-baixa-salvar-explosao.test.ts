@@ -62,6 +62,9 @@ const NOVOS = VERBETES.filter(([p, s, c]) => !(p === EXP && s === "como-usar" &&
 
 const lerTela = (rel: string) => readFileSync(fileURLToPath(new URL("../../" + rel, import.meta.url)), "utf8");
 const DETAIL = lerTela("src/components/producao/explosao/ExplosaoDetail.tsx");
+// A condição do botão de confirmar o Salvar: situação lida, nenhuma linha vazia, algo a separar E (mudou a baixa OU só a grade do card difere, E2). O `||` fica DENTRO dos parênteses: sem eles
+// ele furaria as 3 conferências (situação lida, nada vazio, "Nada a separar").
+const FORMULA_SALVAR_PODE_CONFIRMAR = /const salvarPodeConfirmar = situacaoPronta && baixaFaltam\.length === 0 && !nadaASeparar && \(baixaBlocos\.length > 0 \|\| explosaoGradeDifere\);/;
 // O que o usuário LÊ na tela e no aviso: o corpo das telas e os textos que elas importam.
 const CORPUS = [
   DETAIL,
@@ -170,9 +173,34 @@ describe("Manual × baixa ao salvar a Explosão: Salvar depois de enviado", () =
     expect(meio.match(/useMutation\(/g)).toHaveLength(1); // o setEditing(false) é do onSuccess do Salvar, não de outra mutação
     // ...e a confirmação (mutate(true)) existe num lugar só: o botão da janela, que só aparece com `salvarPodeConfirmar`
     // (mudou algo, nada vazio, situação lida): NÃO exige bloco de tecido, por isso um Salvar só de aviamento também refaz o tecido.
-    expect(DETAIL.match(/salvarMut\.mutate\(true\)/g)).toHaveLength(1);
-    expect(DETAIL).toMatch(/\{salvarPodeConfirmar && \(\s*<AlertDialogAction[\s\S]{0,600}salvarMut\.mutate\(true\)/);
-    expect(DETAIL).toMatch(/const salvarPodeConfirmar = situacaoPronta && baixaFaltam\.length === 0 && !nadaASeparar && baixaBlocos\.length > 0/);
+    // O botão tem DOIS ramos no MESMO onClick (grade do card igual: manda na hora; grade diferente, Deploy E parte d: relê o card e só então manda): são 2 chamadas, as duas dentro do
+    // botão e nenhuma fora dele (a confirmação não ganha caminho paralelo).
+    expect(DETAIL.match(/\{salvarPodeConfirmar && \(/g)).toHaveLength(1);
+    const abreBotao = DETAIL.indexOf("{salvarPodeConfirmar && (");
+    const fechaBotao = DETAIL.indexOf("</AlertDialogAction>", abreBotao);
+    expect(fechaBotao).toBeGreaterThan(abreBotao);
+    const botao = DETAIL.slice(abreBotao, fechaBotao);
+    expect(botao.match(/<AlertDialogAction/g)).toHaveLength(1);
+    const CONFIRMA = /salvarMut\.mutate(?:Async)?\(\s*true\b/g; // qualquer forma de confirmar (mutate/mutateAsync com `true`)
+    expect(DETAIL.match(CONFIRMA)).toHaveLength(2);
+    expect(botao.match(CONFIRMA)).toHaveLength(2); // as 2 estão DENTRO do botão: nenhuma fora de `salvarPodeConfirmar`
+    // ramo 1 (grade igual): fecha a janela, confirma e sai
+    expect(botao).toMatch(/if \(!explosaoGradeDifere\) \{\s*setConfirmEnviarOpen\(false\);\s*salvarMut\.mutate\(true\);\s*return;\s*\}/);
+    // ramo 2 (grade diferente): depois da releitura, janela fechada (Cancelar/Esc) = nada é mandado; card que mudou ou leitura que falhou = nada é mandado; só então confirma
+    const iRele = botao.indexOf("await relerGradeCard()");
+    const iFechada = botao.indexOf("!janelaAbertaRef.current");
+    const iMudou = botao.indexOf("chaveDaGrade(r.data!.card) !== mostrada");
+    const iUltima = botao.lastIndexOf("salvarMut.mutate(true)");
+    expect(iRele).toBeGreaterThan(-1);
+    expect(iFechada).toBeGreaterThan(iRele);
+    expect(iMudou).toBeGreaterThan(iFechada);
+    expect(iUltima).toBeGreaterThan(iMudou);
+    expect(botao.slice(iFechada, iMudou)).toMatch(/enviandoRef\.current = false;\s*salvandoRef\.current = false;\s*return;/); // sem isso o Salvar ficaria travado
+    expect(botao.slice(iMudou, iUltima)).toMatch(/return;/);
+    expect(DETAIL).toMatch(FORMULA_SALVAR_PODE_CONFIRMAR);
+    // a grade diferente só abre o botão com a situação lida (ela entra na fórmula pelo `||`, DENTRO dos parênteses: as 3 conferências continuam valendo)
+    expect(DETAIL).toMatch(/const gradeCardPronta = !!gradeCard && situacaoLida && !!situacaoProduto/);
+    expect(DETAIL).toMatch(/const explosaoGradeDifere = jaEnviado && origemComprada && gradeCardPronta/);
     // sem a metragem mexida a janela só traz o bloco do aviamento: sem a nota do tecido
     const soAviamento = resumoConfirmacao(mudancaDeEstoque(
       { tecido: [{ chave: "t", rotulo: "Linho", valor: 10 }], aviamentos: [{ chave: "a", rotulo: "Botão", valor: 100 }], insumos: [] },
@@ -239,7 +267,7 @@ describe("Manual × baixa ao salvar a Explosão: o que a janela confere antes de
     expect(a()).toMatch(/“Conferindo se este produto já passou do corte…”/);
     expect(a()).toMatch(/“Não foi possível conferir se este produto já passou do corte” e o botão de confirmar não aparece/);
     // salvarPodeConfirmar exige a leitura da situação pronta
-    expect(DETAIL).toMatch(/const salvarPodeConfirmar = situacaoPronta && baixaFaltam\.length === 0 && !nadaASeparar && baixaBlocos\.length > 0/);
+    expect(DETAIL).toMatch(FORMULA_SALVAR_PODE_CONFIRMAR);
   });
 
   it("linha vazia: 'Falta conferir 1 linha' / 'Faltam conferir 3 linhas' (a função da tela), vale até para a linha que ninguém tocou, o botão some e a saída é digitar (0 se não vai) ou 'Usar planejada'", () => {
