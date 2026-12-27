@@ -468,7 +468,9 @@ describe.skipIf(!RODA)("e2-grade-card-produto (999730) - card -> produto", () =>
         expect(n, "Editar em massa com produto livre").toBe(1);
         expect(await origemDe(c, p.card as string)).toBe("interno");
         const d = await comoAuth(c, "UPDATE public.modelos SET origem = $2 WHERE id = $1 RETURNING origem", [p.card, "revenda"]);
-        expect(d.erro?.message ?? "", "UPDATE direto authenticated com produto livre: o gatilho nao recusa").not.toContain("origem_com_oc");
+        // o UPDATE valeu de verdade (o savepoint do `comoAuth` desfaz a gravacao, entao a prova e o RETURNING): sem erro nenhum (nem 42501 de RLS/pagina) e 1 linha com a origem trocada
+        expect(d.erro, "UPDATE direto authenticated com produto livre: sem erro algum").toBeNull();
+        expect(d.rows, "UPDATE direto authenticated com produto livre: a origem foi trocada (interno -> revenda)").toEqual([{ origem: "revenda" }]);
         expect(await tenta(c, () => c.query("UPDATE public.modelos SET origem = 'importado' WHERE id = $1", [p.card])), "como dono").toBeNull();
       });
       // card sem produto ligado: o gatilho nao tem o que olhar
@@ -700,7 +702,11 @@ describe.skipIf(!RODA)("e2-grade-card-produto (999730) - card -> produto", () =>
         await criaOc(c, p, "recebido", "OC-E2G-R3");
         await c.query("INSERT INTO public.cad_grades (cad_id, variante_numero, grades_planejadas, grades_reais, grade_total_planejada, grade_total_real) VALUES ($1, 0, '{\"P\": 30, \"M\": 30}'::jsonb, '{\"P\": 1, \"M\": 2}'::jsonb, 60, 3)", [cad]);
         if (antes) await aplicaE2(c, "999730", "down");
-        expect(await um<{ e: string }>(c, "SELECT public._grade_comprado_estado_card($1::uuid) AS e", [p.card]).catch(() => ({ e: "real" })), "o caso existe: produto ligado com recebimento").toBeTruthy();
+        // a premissa do caso (nos DOIS ramos, com e sem a 999730): o produto esta ligado ao card e o recebimento faz o estado ser real (o `_grade_comprado_dono` e da base 999710, existe sem a 730)
+        const dono = await um<{ estado: string; modelo: string }>(c, "SELECT public._grade_comprado_dono($1, $2) ->> 'estado' AS estado, public._grade_comprado_dono($1, $2) ->> 'modelo_id' AS modelo", [p.fam, p.produto]);
+        expect(dono, "o caso existe: produto ligado ao card com recebimento").toEqual({ estado: "real", modelo: p.card });
+        // a funcao nova so existe no ramo de DEPOIS (o `_down` da 730 a apaga): la o estado do card tem de ser o mesmo
+        if (!antes) expect(await um<{ e: string }>(c, "SELECT public._grade_comprado_estado_card($1::uuid) AS e", [p.card]), "estado do card (999730 no ar)").toEqual({ e: "real" });
         await comoUsuario(c);
         const r = await tenta(c, () => cadSalva(c, p.card, [linha(0, 80), linha(1, 40)]));
         expect(r, "o Salvar do CAD do card interno roda sem erro nas duas versoes").toBeNull();
