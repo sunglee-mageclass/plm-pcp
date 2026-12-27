@@ -1,0 +1,81 @@
+import { describe, it, expect } from "vitest";
+import { conteudoDaTela } from "@/lib/manual/tipos-conteudo";
+import { textoCardComOc } from "@/lib/lacrado-excluir";
+import { TEXTO_OC_CARD_INTERNO, TEXTO_PRODUTO_COM_GRADE_REAL } from "@/lib/erro-mensagem";
+
+// Manual × revisão de segurança, parte (b) do Deploy E: presença só da própria loja, card com produto em pedido de compra
+// não se exclui, produto de card Interno não entra em pedido, produto com grade real não se exclui.
+// O texto do Manual é para quem usa a tela: nada de termo de programação (mesma lista dos outros testes do Manual).
+const JARGAO = /gatilho|trigger|RPC|migration|jsonb|deploy|banco de dados|booleano|payload|query|\bAPI\b|mirror|rollback|\bmd5\b|oc_card_interno|card_com_oc|loja_diferente/i;
+
+const secao = (pageKey: string, id: string) => conteudoDaTela(pageKey).find((s) => s.id === id);
+const verbete = (pageKey: string, secaoId: string, campo: string) => secao(pageKey, secaoId)?.campos?.find((c) => c.campo === campo);
+const ajuda = (pageKey: string, secaoId: string, campo: string) => {
+  const v = verbete(pageKey, secaoId, campo);
+  expect(v, `${pageKey} › ${secaoId} › ${campo}`).toBeTruthy();
+  return JSON.stringify(v!.ajuda);
+};
+
+describe("Manual × segurança (b) — Colaboração: quem aparece na presença", () => {
+  const t = JSON.stringify(secao("manual", "equipe-quem-esta-editando"));
+  it("só aparece gente da própria loja, e o nome é o do cadastro", () => {
+    expect(t).toContain("Só aparecem pessoas da sua própria loja.");
+    expect(t).toMatch(/Quem trabalha em outra loja não vê você, e você não vê essa pessoa/);
+    expect(t).toContain("O nome que aparece é o do cadastro da pessoa no sistema.");
+    expect(t).toContain("aparece “Alguém”");
+    expect(t).not.toMatch(JARGAO);
+  });
+  it("as 3 seções do Guia geral seguem as mesmas", () => {
+    expect(conteudoDaTela("manual").map((s) => s.id)).toEqual(["equipe-atualiza-sozinha", "equipe-quem-esta-editando", "equipe-mesmo-lugar"]);
+  });
+});
+
+describe("Manual × segurança (b) — Criação: excluir card com produto em pedido de compra", () => {
+  const t = ajuda("criacao_planejamento", "acoes", "excluir");
+  it("traz a frase da tela (a mesma do botão e do aviso), vale para encomendado e recebido e para o administrador", () => {
+    expect(t).toContain(textoCardComOc("X"));
+    expect(t).toMatch(/Vale para o pedido encomendado e para o já recebido/);
+    expect(t).toMatch(/inclusive o administrador do sistema/);
+  });
+  it("explica como tirar o produto da OC e o que acontece no lote e no Plan. Tecido", () => {
+    expect(t).toContain("“Tirar da OC”");
+    expect(t).toContain("“Desvincular OC”");
+    expect(t).toMatch(/Produto lacrado: reabra o lacrado antes/);
+    expect(t).toMatch(/“Excluir em lote” deixa esses cards de fora e avisa quantos ficaram/);
+    expect(t).toMatch(/“Limpar slot” de um card no Plan\. Tecido também fica em cinza/);
+    expect(t).toContain("Conferindo os pedidos de compra…");
+    expect(t).toContain("Não foi possível conferir os pedidos de compra.");
+  });
+  it("mantém as frases do Lacrado e da Integração que já estavam no verbete", () => {
+    expect(t).toMatch(/Produto lacrado \(fechado\) também não pode ser excluído/);
+    expect(t).toMatch(/desfazer a integração antes/);
+  });
+  it("sem termo de programação", () => {
+    expect(t).not.toMatch(JARGAO);
+  });
+});
+
+describe("Manual × segurança (b) — Produto Acabado e Importado: card Interno e grade real", () => {
+  for (const [nome, tela] of [["Produto Acabado", "criacao_produto_acabado"], ["Produto Importado", "criacao_produto_importado"]] as const) {
+    it(`${nome}: o produto de card de origem Interno não entra em pedido (frase da tela) e produto com grade real não se exclui (frase da tela)`, () => {
+      const a = ajuda(tela, "variantes-grade", "grade_com_oc");
+      expect(a).toContain(TEXTO_OC_CARD_INTERNO);
+      expect(a).toMatch(/Mude a Origem do card antes/);
+      expect(a).toMatch(/Trocar a Origem do card para Interno com o produto ainda livre continua permitido/);
+      expect(a).toContain(TEXTO_PRODUTO_COM_GRADE_REAL);
+      expect(a).toMatch(/nem pelo administrador do sistema/);
+      expect(a).not.toMatch(JARGAO);
+    });
+  }
+});
+
+describe("Manual × segurança (b) — Criação: produto criado já ligado ao card", () => {
+  const t = ajuda("criacao_planejamento", "bom", "grade_comprado");
+  it("não existe mais a exclusão sozinha do produto recém-criado: recusou, nada é criado", () => {
+    expect(t).toContain("O card foi salvo, mas o produto não foi criado.");
+    expect(t).toMatch(/criado já ligado ao card, numa operação só/);
+    expect(t).toMatch(/nada é criado e a tela mostra o motivo da recusa/);
+    expect(t).not.toMatch(/exclui sozinha|a quem pedir a exclusão/);
+    expect(t).not.toMatch(JARGAO);
+  });
+});

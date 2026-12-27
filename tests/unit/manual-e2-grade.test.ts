@@ -167,9 +167,11 @@ describe("Manual × E2 — Planejamento (card comprado)", () => {
     expect(t).toMatch(/a coluna “Total” de cada cor é um campo/);
     expect(t).toContain("A linha desta cor não segue a proporção do produto.");
     expect(t).toMatch(/Usar sugestão/);
-    // produto criado e não ligado ao card: no caso comum a tela exclui sozinha; se não conseguir, diz a quem pedir a exclusão (permissão ou outro motivo)
-    expect(t).toMatch(/a tela exclui sozinha o produto recém-criado e mostra o motivo da recusa/);
-    expect(t).toMatch(/Se ela não conseguir excluí-lo, ele fica sem card e a tela diz o nome dele e a quem pedir a exclusão/);
+    // produto criado JÁ LIGADO ao card numa operação só (Deploy E, parte b): recusou, nada é criado; não existe mais a exclusão sozinha do produto recém-criado
+    expect(t).toMatch(/criado já ligado ao card, numa operação só/);
+    expect(t).toMatch(/nada é criado e a tela mostra o motivo da recusa/);
+    expect(t).toMatch(/Não sobra produto solto sem card/);
+    expect(t).not.toMatch(/exclui sozinha/);
     expect(t).not.toMatch(JARGAO);
   });
   it("o verbete do lacrado explica que reabrir leva a grade da OC ao produto e ao card, e que o aviso do card lacrado é o de reabrir o CUSTO (não o do Salvar da OC)", () => {

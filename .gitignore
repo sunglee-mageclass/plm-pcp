@@ -3,6 +3,9 @@
 .env.local
 .env.production
 .env*.local
+# Qualquer outro .env.* (staging, test...) fica fora do git; so o modelo .env.example e versionado.
+.env.*
+!.env.example
 
 # Logs
 logs

@@ -3,8 +3,9 @@
 //    → onMudancaServidor() (a tela re-busca e faz o merge; o próprio eco do meu save
 //    é inofensivo: o merge vira no-op).
 // 2) presence: quem está na tela — SEM conteúdo do rascunho e SEM nome: o payload é `{}`; o NOME exibido vem do BANCO pelo id da chave (`useNomesColab`).
-//    O canal de presença é PRIVADO (tópico `t:<loja>:<canal>`, policy de `realtime.messages`) e é OUTRO canal, separado do de dados (`t:<loja>:dados:<canal>`, `postgres_changes`):
-//    se a presença falhar (CHANNEL_ERROR, sem permissão), o aviso de mudança alheia do canal de dados continua (Deploy E (b), R-5).
+//    O canal de presença é PRIVADO (tópico `t:<loja>:<canal>`, policy de `realtime.messages`) e é OUTRO canal, separado do de dados (`t:<loja>:dados:<canal>`, `postgres_changes`).
+//    O canal de dados é PÚBLICO de propósito (`CANAL_DADOS_PRIVADO = false` em `@/lib/realtime/topico`; a RLS da tabela filtra os eventos): se a presença for recusada
+//    (CHANNEL_ERROR: a policy nega a entrada), o aviso de mudança alheia do canal de dados segue funcionando (Deploy E (b), R-5).
 // 3) broadcast "campoFocado": qual campo cada aba está focando. Vive FORA da presença de
 //    propósito — o re-`track()` do @supabase/realtime-js 2.108 não propaga uma mudança de meta
 //    para os OUTROS assinantes de forma confiável (o track até retorna "ok", mas o presence_diff

@@ -79,3 +79,9 @@
 ## Campos obrigatórios no Importar dados (Deploy E, em construção; R7; `campos-obrigatorios.md`)
 
 - **Criar** item novo não leva a trava. O Importar "complementar" (`importar_modelo_linha` com `_alvo_id`; `importar_produto_linha` em produto existente que já tem card) leva a **trava dura por linha**, sem a regra 3: a planilha tem de trazer todos os obrigatórios que faltam naquele card. A linha recusada vira erro DAQUELA linha no relatório e as outras gravam. Lista tipo Excel do Planejamento: trava dura (os dois caminhos).
+
+## Id de cadastro de outra loja é recusado (Deploy E, parte (b) segurança, em construção; `20261231999801`, `999802`)
+
+- Card, produto (Acabado e Importado) e as variantes dos dois NÃO aceitam id de cadastro de outra loja (cor, cor apelido, grupo, categoria, subcategorias, empresa, representante, coleção, linha, mix…): recusa `P0001 loja_diferente: <coluna>`, a MESMA para id de outra loja e id que não existe (sem oráculo), por QUALQUER caminho (RPC, Importar dados, Replicar, UPDATE direto), porque a trava é gatilho de tabela. A tela traduz em `erro-mensagem.ts` ("Esse item é de outra loja e não pode ser usado aqui. Recarregue a tela e escolha de novo."). Lista dos 40 pares e a regra "FK nova de card/produto para cadastro entra no gatilho": `seguranca.md`.
+- Cadastro novo ligado a card ou produto por FK: o par entra no gatilho (a catraca `seg-b-loja-fk-drift.test.ts` falha senão). Cadastro sem `tenant_id` não entra.
+- O markup, a REF e a sigla da REF só leem linha, categoria, subcategoria e grupo DA LOJA do card (999802): linha de outra loja vira markup nulo, sem erro, e grupo de outra loja não vaza letras para a REF. Com a 999802 desfeita, o Regerar volta a poder propor letras de grupo de outra loja.

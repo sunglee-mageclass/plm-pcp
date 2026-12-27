@@ -63,7 +63,7 @@ export function opcoesCanalPresenca(presenceKey: string): { config: { private: t
 
 /**
  * Canal de DADOS (`postgres_changes`): PÚBLICO de propósito (`false`). A prova P5b (Tarefa 11, `tests/integration/seg-b-realtime-e2e.test.ts`) mostrou que o canal privado funcionaria,
- * mas a segurança dos dados já vem da RLS da tabela, que filtra cada evento do `postgres_changes` por loja (P5a); privado não acrescenta proteção e custa 3 coisas: a volta da `999805` passaria a
+ * mas a segurança dos dados já vem da RLS da tabela, que filtra por loja cada evento do `postgres_changes` (P5a), EXCETO o DELETE: o Realtime não passa o DELETE pela RLS e entrega só a tabela, a hora e o id a quem escuta o mesmo filtro, até de outra loja (canal privado não resolve: quem está de fora assina o próprio tópico); privado não acrescenta proteção e custa 3 coisas: a volta da `999805` passaria a
  * ter ordem obrigatória (o site novo sem as policies perderia o aviso), apareceu perda intermitente do evento (medida só com canal de dados privado e outro negado no mesmo socket) e a recusa
  * da policy da presença derrubaria também o aviso de mudança alheia. A PRESENÇA continua privada. Os 3 canais de dados mudam juntos por esta constante.
  */

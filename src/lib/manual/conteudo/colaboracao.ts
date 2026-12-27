@@ -29,6 +29,8 @@ const TRABALHAR_EM_EQUIPE: SecaoConteudoManual[] = [
         "Um anel colorido ao redor do campo em que a pessoa está mexendo naquele momento, com o nome dela. Assim você sabe em qual campo cada pessoa está, na hora.",
         "Cada pessoa tem uma cor própria, sempre a mesma: a etiqueta da faixa e o anel do campo têm a mesma cor, para você reconhecer quem é de relance.",
         "Quando a pessoa sai do campo ou da tela, o anel some.",
+        "Só aparecem pessoas da sua própria loja. Quem trabalha em outra loja não vê você, e você não vê essa pessoa, mesmo que as duas abram a mesma tela ao mesmo tempo.",
+        "O nome que aparece é o do cadastro da pessoa no sistema. Se o sistema não achar o nome, aparece “Alguém”.",
       ]),
       p("Use isso a seu favor: se você vê o anel de alguém num campo, combine com a pessoa antes de mexer ali. Assim vocês não sobrescrevem o trabalho um do outro."),
     ],
