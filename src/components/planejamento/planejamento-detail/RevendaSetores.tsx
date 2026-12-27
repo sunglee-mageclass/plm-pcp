@@ -523,9 +523,10 @@ export function GradeRevendaSecao({ gc, numero, selo, motivoSomenteLeitura = nul
   );
 }
 
-/** E2 — grade já RECEBIDA (ou CQ confirmado): a planejada não muda mais; mostra "Planejada / Real" por cor × tamanho. A real vem do item da OC (recebida − defeito); sem lançamento, "—". */
+/** E2 — grade já RECEBIDA (ou CQ confirmado): a planejada não muda mais; mostra "Planejada / Real" por cor × tamanho. A real vem do CAD (`cad_grades.grades_reais`); sem lançamento, "—". */
 function GradePlanejadaRealBloco({ gc, colunas }: { gc: GradeComprado; colunas: { chave: string; rotulo: string }[] }) {
-  const real = gradeRealDoOc(gc.oc ?? null);
+  // A real vem do CAD (`cad_grades.grades_reais`, a mesma que o servidor usa — Ruling T9-b). Só quando o CAD ainda não tem real nenhuma, vale a do item recebido da OC (recebida − defeito): é o mesmo número que o recebimento grava.
+  const real = gc.gradeReal ?? gradeRealDoOc(gc.oc ?? null);
   const temReal = Object.keys(real).length > 0;
   const somaPlan = (ordem: number) => colunas.reduce((s, c) => s + (Number(gc.gradeRevenda[ordem]?.[c.chave]) || 0), 0);
   const somaReal = (ordem: number) => colunas.reduce((s, c) => s + (Number(real[ordem]?.[c.chave]) || 0), 0);

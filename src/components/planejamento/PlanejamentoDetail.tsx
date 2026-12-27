@@ -127,7 +127,7 @@ import { ncmParaDuplicar } from "@/lib/ncm";
 import { useVersaoAnterior } from "@/hooks/useVersaoAnterior";
 import { useRevendaPlanejamento } from "@/components/planejamento/planejamento-detail/useRevendaPlanejamento";
 import { useGradeComprado } from "@/components/planejamento/planejamento-detail/useGradeComprado";
-import { conferirProporcaoParaSalvar, TEXTO_NAO_CARREGOU_GRADE, TEXTO_ORIGEM_COM_OC } from "@/components/planejamento/planejamento-detail/grade-comprado-ui";
+import { conferirProporcaoParaSalvar, gradeRealDoCad, textoGradeDescartadaPeloDono, TEXTO_NAO_CARREGOU_GRADE, TEXTO_ORIGEM_COM_OC } from "@/components/planejamento/planejamento-detail/grade-comprado-ui";
 import { FotoPorCorSecao } from "@/components/planejamento/planejamento-detail/FotoPorCorSecao";
 import { ShootingPorCorSecao } from "@/components/planejamento/planejamento-detail/ShootingPorCorSecao";
 import { PrecoRevendaBloco, ProdutoAcabadoSecao, GradeRevendaSecao, ProdutoImportadoSecao } from "@/components/planejamento/planejamento-detail/RevendaSetores";
@@ -850,7 +850,7 @@ function PlanejamentoDetailConteudo({
     queryFn: async () => {
       const { data, error } = await supabase
         .from("cad")
-        .select("id, controle_qualidade(id, status, status_pos, shooting_variantes), producao_terceirizados(ativo, categorias_terceirizado(etapa))")
+        .select("id, controle_qualidade(id, status, status_pos, shooting_variantes), producao_terceirizados(ativo, categorias_terceirizado(etapa)), cad_grades(variante_numero, grades_reais, grade_total_real)")
         .eq("modelo_id", modeloId!).maybeSingle();
       if (error) throw error;
       return data;
@@ -859,13 +859,15 @@ function PlanejamentoDetailConteudo({
   // O MESMO critério do servidor para `real` (`controle_qualidade.status = 'confirmado'`) — não o `cqLiberado` (que ainda exige o Pós, quando há serviço pós-costura).
   const cqBrutoGrade = (cqInfo as any)?.controle_qualidade;
   const cqPreConfirmadoGrade = ((Array.isArray(cqBrutoGrade) ? cqBrutoGrade[0] : cqBrutoGrade)?.status ?? "pendente") === "confirmado";
+  // A grade REAL do CAD (`cad_grades.grades_reais`), lida junto do `plan-cq` (uma consulta só): a coluna Real de "Planejada × Real".
+  const gradeRealCad = useMemo(() => gradeRealDoCad((cqInfo as any)?.cad_grades), [cqInfo]);
   const gradeComprado = useGradeComprado({
     modeloId, isEdit, origem: origemComprado, moduloOn: origemComprado === "importado" ? piOn : paOn,
     grupos, tenantIdAtivo, revRef,
     // Importado: a célula editada marca a ficha (a grade grava pelo BOM — conferência R5/R5a protege o Salvar).
     aoEditar: origemComprado === "importado" ? () => ficha.marcarGradeExternaEditada() : undefined,
     // E2 — quem manda na grade: custo fechado (só passa adiante) e a leitura do CQ (carregando/erro = só leitura, nunca `livre`).
-    custoFechado, cq: { carregando: !!modeloId && cqInfoCarregando, erro: cqInfoErro, confirmado: cqPreConfirmadoGrade },
+    custoFechado, cq: { carregando: !!modeloId && cqInfoCarregando, erro: cqInfoErro, confirmado: cqPreConfirmadoGrade, real: gradeRealCad },
   });
   // E2 — ANTES de salvar: cor com a linha fora da proporção do produto não vai ao servidor (ele recusaria `grade_fora_proporcao`). Lido NO INSTANTE do Salvar (ref atualizada a cada
   // render). Só quando a grade foi editada e é a pessoa que manda nela; só as cores cuja linha mudou (as outras seguem como estão, como no servidor).
@@ -878,6 +880,9 @@ function PlanejamentoDetailConteudo({
       acessorio: gradeComprado.acessorio, proporcao: gradeComprado.proporcao, base, atual: gradeComprado.gradeRevenda, nomeDaCor: gradeComprado.nomeDaCor,
     });
   };
+  // E2 (T9-c) — o NOME da cor na recusa `grade_fora_proporcao` que vem do servidor (a `ordem` da cor do PRODUTO comprado; a ficha do Tecido 1 tem outra numeração). Lido na hora do erro.
+  const nomeCorCompradoRef = useRef<(ordem: number) => string>(gradeComprado.nomeDaCor);
+  nomeCorCompradoRef.current = gradeComprado.nomeDaCor;
   const {
     gradeRevenda, setGradeRevenda, gradeRevendaBaseRef, gradeRevendaRevRef, gradeRevendaDirty, buildLinhasGradeRevenda,
   } = gradeComprado;
@@ -1362,7 +1367,7 @@ function PlanejamentoDetailConteudo({
     moLinhas, moLinhasBase, podeEditarMO, veCustos, custoFechado, gradeRevenda, gradeRevendaDirty, precoVendaAoVivo, precoAtacadoAoVivo,
   ]);
   const { save, handleSave, salvarAntes, dialogoSobra, recusaObrig } = usePlanejamentoSave({
-    conferirGradeRef,
+    conferirGradeRef, nomeCorCompradoRef,
     modeloId, isEdit, isRevenda, paOn, piOn, podeEditarPreco, podeEditarPrecoAtacado: editaAtacado, podeVerCustos, podeEditarMO, podeEditarDev, podeEditarPlanejamento, categorias,
     refEditavel, travaIntegracao, revendaSaveRef,
     draft, setDraft, draftLiveRef,
@@ -1380,6 +1385,24 @@ function PlanejamentoDetailConteudo({
     pecaTeste: pt.pecaTesteSave,
     somentePecaTeste: perm.sheetSomenteLeitura && podeEditarPT,
   });
+  // E2 (T9-A-5) — a OC (ou o recebimento) chegou AO VIVO com a grade desta tela editada e NÃO salva: o servidor passa a mandar na grade, os campos travam e o Salvar do card seria recusado inteiro
+  // (`grade_pela_oc` / `grade_real_existe`, "tudo ou nada"). Mesma saída do lacre: SÓ a grade volta ao que o servidor tem e a pessoa é avisada (o resto do rascunho fica). Um Salvar em voo espera terminar
+  // (descartar no meio diria "desfeito" de um Salvar que ia dar certo; se ele for recusado, `save.isPending` volta a false e este efeito roda de novo). Depois do descarte `gradeRevendaDirty` é false: uma vez só.
+  const donoAoVivo = gradeComprado.dono.estado;
+  const donoOcNumeroAoVivo = gradeComprado.dono.ocNumero;
+  useEffect(() => {
+    if ((donoAoVivo !== "oc" && donoAoVivo !== "real") || !gradeRevendaDirty || save.isPending) return;
+    const nome = draftLiveRef.current.nome;
+    void (async () => {
+      try {
+        const mudou = await gradeComprado.recarregarDoServidor();
+        if (mudou) toast.warning(textoGradeDescartadaPeloDono(donoAoVivo, nome, donoOcNumeroAoVivo));
+      } catch (e) {
+        console.error("[grade do comprado] não deu para devolver a grade ao que está salvo", e);
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [donoAoVivo, gradeRevendaDirty, save.isPending]);
   // A recusa do Salvar lembra o que o rascunho decidia QUANDO ela chegou (o render em que `recusaObrig` muda): sai do aviso só quando o rascunho assumiu o campo (ver `avisoDoSalvar`), nunca por herdar a `cond` salva.
   const recusaObrigMemoriaRef = useRef<{ recusa: string[]; decididas: string[] } | null>(null);
   if (recusaObrig === null) recusaObrigMemoriaRef.current = null;

@@ -9,6 +9,7 @@ import { useRef, useState, type Dispatch, type RefObject, type SetStateAction } 
 import { useMutation, type QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { mensagemErro, mensagemErroAoContinuar, textoErroSalvarCard, TEXTO_SALVOU_AO_MESMO_TEMPO } from "@/lib/erro-mensagem";
+import { textoGradeForaProporcaoDoErro } from "@/components/planejamento/planejamento-detail/grade-comprado-ui";
 import { supabase } from "@/integrations/supabase/client";
 import { type Conflito } from "@/lib/colab/merge";
 import { moLinhasEqual, moLinhaParaPayload } from "@/lib/mao-obra";
@@ -249,6 +250,8 @@ export type UsePlanejamentoSaveArgs = {
   /** E2 (grade PA/PI ↔ card) — confere ANTES de qualquer gravação se alguma cor da grade do comprado ficou fora da proporção do produto. Devolve a frase do aviso ("Verifique a proporção. …") ou null.
    *  Lido NO INSTANTE do Salvar (ref atualizada a cada render). Ausente = não confere e o banco decide (`grade_fora_proporcao`). */
   conferirGradeRef?: RefObject<() => string | null>;
+  /** E2 (T9-c) — o nome da cor do PRODUTO comprado pela `ordem` (`nomeDaCor` de `useGradeComprado`), para a recusa `grade_fora_proporcao` do servidor dizer a cor em vez do número. */
+  nomeCorCompradoRef?: RefObject<(ordem: number) => string>;
 };
 
 /** O que `montarPrecoComprado` precisa do ponto síncrono do `mutationFn` (tudo congelado ali, antes de qualquer `await`). */
@@ -293,7 +296,7 @@ export function usePlanejamentoSave({
   setEnviada, setLancado,
   moLinhasRef, moBaseRef, setMoLinhasBase,
   gradeRevenda, setGradeRevenda, gradeRevendaDirty, gradeRevendaBaseRef, gradeRevendaRevRef, buildLinhasGradeRevenda, gradeCompradoPeloBom,
-  qc, onSaved, onCreated, ficha, resetDraftBaseline, insumosIniciaisRef, lossPadraoRef, lossSementeRef, pecaTeste, somentePecaTeste, revendaSaveRef, obrigRef, conferirGradeRef,
+  qc, onSaved, onCreated, ficha, resetDraftBaseline, insumosIniciaisRef, lossPadraoRef, lossSementeRef, pecaTeste, somentePecaTeste, revendaSaveRef, obrigRef, conferirGradeRef, nomeCorCompradoRef,
 }: UsePlanejamentoSaveArgs) {
   // Permissão de preço (Task 5): atacado do IMPORTADO (grava como preço FIXO pela RPC) = chave de atacado E editar o Planejamento (espelho do `podeEditarPreco`).
   // Equipe por linha (Task 6): sem a ref (chamador antigo/teste) cai num conjunto próprio — o merge por linha simplesmente não vê toques.
@@ -1547,7 +1550,13 @@ export function usePlanejamentoSave({
       fichaRef.current.invalidarBom();
       // E1 (T10) — dois erros do banco que pedem contexto da tela: `grade_nao_fecha: vN …` (o `vN` é o NÚMERO da cor do Tecido 1 DESTE card → o texto leva o NOME
       // dela, tirado da seção Grade) e 40P01 (Ruling 30: a mesma coleção salva ao mesmo tempo pelo Plan. Tecido — o banco desfez tudo, nada se perde, é só salvar de novo).
-      const textoCard = textoErroSalvarCard(e, (n) => fichaRef.current.nomeDaCor(n));
+      // E2 (T9-c) — `grade_fora_proporcao: v<n> …` do servidor: a cor pelo NOME do produto comprado (a pré-conferência já nomeia; aqui é a corrida em que outra pessoa mudou a proporção).
+      const textoCard = textoErroSalvarCard(e, (n) => fichaRef.current.nomeDaCor(n)) ?? textoGradeForaProporcaoDoErro(e, (o) => nomeCorCompradoRef?.current?.(o));
+      // E2 (T9-A-5) — o servidor diz que a OC / o recebimento manda na grade: a tela ainda não sabia. Relê quem manda (`plan-comprado-produto`, `plan-cq`) para os campos travarem e o rascunho da grade voltar ao salvo.
+      if (e?.code === "P0001" && /^(grade_pela_oc|grade_real_existe)(:|\s|$)/.test(String(e?.message ?? ""))) {
+        void qc.invalidateQueries({ queryKey: ["plan-comprado-produto", modeloId] });
+        void qc.invalidateQueries({ queryKey: ["plan-cq", modeloId] });
+      }
       // Salvar único (Task 3): o núcleo (cabeçalho, BOM, insumos, CAD, M.O., grade da revenda, #Erro) é UMA transação — falhou, NADA foi
       // gravado (não existem mais os estados "os tecidos foram salvos, mas o CAD não" / "M.O. não"). O selo "não salvo" segue aceso (o
       // onSuccess não rodou) e o próximo Salvar manda tudo de novo. P0409 de card NÃO chega aqui no 1º ciclo (vai pro merge/retry acima);

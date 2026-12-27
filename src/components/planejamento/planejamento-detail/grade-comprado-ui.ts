@@ -6,7 +6,7 @@
 // que o card já faz. Leitura com erro ou ainda carregando NUNCA vira `livre`: a grade fica só leitura.
 // `donoDaGrade` (src/lib/grade-comprado.ts, Task 8) segue sendo a conta da OC; aqui só se soma o CQ e o estado de leitura.
 import { donoDaGrade, linhaNaProporcao, refazerLinhaPeloTotal, TEXTO_SEM_PROPORCAO, TEXTO_VERIFIQUE_PROPORCAO } from "@/lib/grade-comprado";
-import { mensagemGradeComprado } from "@/lib/erro-mensagem";
+import { lerGradeForaProporcao, mensagemGradeComprado } from "@/lib/erro-mensagem";
 import type { OcProdutoInfo } from "@/lib/oc-produto-vinculo";
 
 export const TEXTO_NAO_CARREGOU_GRADE = "Não foi possível carregar a grade deste produto. Recarregue o card e tente de novo.";
@@ -19,7 +19,11 @@ export const DONO_LIVRE: DonoEfetivo = { estado: "livre", ocNumero: null, custoF
 
 /** A leitura do Controle de Qualidade do card (`plan-cq`): `confirmado` = o CQ (Pré) está confirmado — a MESMA condição do servidor (`q.status = 'confirmado'`),
  *  não o `cqLiberado` (que ainda exige o Pós quando há serviço pós-costura). */
-export type LeituraCq = { carregando: boolean; erro: boolean; confirmado: boolean };
+export type LeituraCq = {
+  carregando: boolean; erro: boolean; confirmado: boolean;
+  /** A grade REAL do card lida do CAD (`gradeRealDoCad`); `null`/ausente = nenhuma cor com real lançada. */
+  real?: Record<number, Record<string, number>> | null;
+};
 
 export function donoEfetivo(i: {
   /** Só vale para card comprado salvo, com o módulo da origem ligado (o mesmo `on` do `useGradeComprado`). */
@@ -108,4 +112,45 @@ export function gradeRealDoOc(oc: OcProdutoInfo | null): Linhas {
 export function textoLinha(linha: Record<string, number>, colunas: { chave: string; rotulo: string }[]): string {
   const ordem = colunas.length > 0 ? colunas : Object.keys(linha).map((k) => ({ chave: k, rotulo: k }));
   return ordem.filter((c) => Number(linha[c.chave]) > 0).map((c) => `${c.rotulo} ${linha[c.chave]}`).join(" · ");
+}
+
+/**
+ * A grade REAL do card, como o servidor a conta: `cad_grades.grades_reais` por cor (`variante_numero` = `ordem`), só nas cores com `grade_total_real` preenchido (o critério de `_grade_mapa_cad`: sem total real
+ * vale a planejada, ou seja, "real ainda não lançada"). Tolera dado malformado (jsonb que não é objeto, número ilegível = 0, cor sem número). `null` = nenhuma cor com real.
+ */
+export function gradeRealDoCad(cadGrades: unknown): Linhas | null {
+  const lista = Array.isArray(cadGrades) ? cadGrades : cadGrades && typeof cadGrades === "object" ? [cadGrades] : [];
+  const out: Linhas = {};
+  for (const r of lista) {
+    const linha = r as { variante_numero?: unknown; grades_reais?: unknown; grade_total_real?: unknown } | null;
+    const ordem = Number(linha?.variante_numero);
+    if (!linha || !Number.isInteger(ordem) || linha.grade_total_real === null || linha.grade_total_real === undefined) continue;
+    const gr = linha.grades_reais && typeof linha.grades_reais === "object" && !Array.isArray(linha.grades_reais) ? (linha.grades_reais as Record<string, unknown>) : {};
+    const l: Record<string, number> = {};
+    for (const [t, v] of Object.entries(gr)) l[t] = Math.max(0, Math.round(Number(v) || 0));
+    out[ordem] = l;
+  }
+  return Object.keys(out).length > 0 ? out : null;
+}
+
+/**
+ * Recusa `grade_fora_proporcao: v<n> esperado {…}` do SERVIDOR (corrida: a pré-conferência passou e outra pessoa mudou a proporção) com o NOME da cor — `v<n>` é a `ordem` da cor, que `nomeDaCor` traduz.
+ * Não repete a linha esperada do servidor (as chaves podem vir com `?`); `esperado {}` = produto sem proporção. `null` = o erro não é desse caso (ou a mensagem é ilegível: vale o texto genérico de `mensagemErro`).
+ */
+export function textoGradeForaProporcaoDoErro(e: unknown, nomeDaCor: (ordem: number) => string | null | undefined): string | null {
+  const x = e as { code?: unknown; message?: unknown } | null;
+  if (x?.code !== "P0001" || typeof x.message !== "string") return null;
+  const f = lerGradeForaProporcao(x.message);
+  if (!f) return null;
+  if (Object.keys(f.esperado).length === 0) return TEXTO_SEM_PROPORCAO;
+  const nome = nomeDaCor(f.varianteNumero)?.trim() || `Cor ${f.varianteNumero}`;
+  return `${TEXTO_VERIFIQUE_PROPORCAO} A cor ${nome} não segue a proporção do produto.`;
+}
+
+/** Aviso (toast) quando o produto passou a ter OC ou recebimento COM a grade da tela editada e não salva: o rascunho da grade volta ao que o servidor tem. */
+export function textoGradeDescartadaPeloDono(estado: "oc" | "real", nome: string | null | undefined, ocNumero: string | null | undefined): string {
+  const n = (nome ?? "").trim();
+  const oc = (ocNumero ?? "").trim();
+  const motivo = estado === "oc" ? `agora está numa OC${oc ? ` (nº ${oc})` : ""} e é a OC que manda na grade` : "já foi recebido e a grade planejada não muda mais";
+  return `Este produto${n ? ` (${n})` : ""} ${motivo}: as mudanças que você não tinha salvo na grade foram desfeitas. O resto do que você digitou continua.`;
 }

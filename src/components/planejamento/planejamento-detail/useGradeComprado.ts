@@ -264,6 +264,8 @@ export function useGradeComprado({ modeloId, isEdit, origem, moduloOn, grupos, t
     buildLinhasGradeRevenda, recarregarDoServidor,
     // E2 — quem manda na grade (OC / recebida / livre / erro de leitura) + as ferramentas da cor (Total, sugestão, nome na recusa de proporção).
     dono, oc, ocDifere, acessorio, proporcao, semProporcao, setLinhaGradeRevenda, setTotalLinhaRevenda, nomeDaCor,
+    // E2 (T9-b) — a grade REAL autoritativa do card (`cad_grades.grades_reais`, lida junto do `plan-cq`); `null` = ainda sem real lançada no CAD.
+    gradeReal: cq?.real ?? null,
   };
 }
 
