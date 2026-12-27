@@ -21,6 +21,7 @@ import { OcModalShell, OcVoltarButton } from "@/components/shared/OcModalShell";
 import { OcAnchorRail, type SecaoOc } from "@/components/shared/OcAnchorRail";
 import { UnsavedIndicator } from "@/components/shared/UnsavedIndicator";
 import { ColabPresenceOverlay } from "@/components/shared/ColabPresenceOverlay";
+import { CursoresDoRegistro } from "@/components/shared/CursoresDoRegistro";
 import { ColabBanner } from "@/components/shared/ColabBanner";
 import { AvisoFaltaNota, useValidarDataNota } from "@/components/shared/NotaEntrada";
 import { OcDocumentoPrint } from "@/components/shared/OcDocumentoPrint";
@@ -616,6 +617,7 @@ export function OcPaDialog({
             onBlurCapture={() => setCampoFocadoColab(null)}
           >
             <ColabPresenceOverlay presentes={presentesColab} scopeRef={colabScopeRef} />
+            <CursoresDoRegistro tela="oc-pa" registroId={ocId} scopeRef={colabScopeRef} />
             {isEdit && !hidratado && (
               <div role="status" className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">
                 {erroCarga ? (

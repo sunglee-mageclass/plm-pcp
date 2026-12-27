@@ -47,6 +47,7 @@ vi.mock("@/components/shared/UnsavedChangesGuard", () => ({
   UnsavedChangesGuard: () => null,
 }));
 vi.mock("@/components/shared/ColabPresenceOverlay", () => ({ ColabPresenceOverlay: () => null }));
+vi.mock("@/components/shared/CursoresDoRegistro", () => ({ CursoresDoRegistro: () => null }));   // as setas ao vivo abrem canal de verdade (o hook chama `supabase.getChannels`); aqui só interessa a tela
 
 const { OcPaDialog } = await import("@/components/oc-p-acabado/OcPaDialog");
 const oc = await import("@/lib/oc-multi-itens");

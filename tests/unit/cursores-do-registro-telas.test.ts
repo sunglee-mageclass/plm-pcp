@@ -1,6 +1,6 @@
 // @vitest-environment node
 // Setas ao vivo nas telas (Deploy E, parte e, Tarefa 3) — teste ESTRUTURAL: lê os fontes das telas e confere que cada uma monta UM `<CursoresDoRegistro>` com a `tela`, o registro e o `scopeRef` da tabela de
-// "Decisões" do plano, logo depois do `ColabPresenceOverlay` e sem condição (quem só lê também vê e aparece: nada de `readOnly`/`somenteLeitura`). A Tarefa 4 aumenta a lista `TELAS` com as 3 OCs.
+// "Decisões" do plano, logo depois do `ColabPresenceOverlay` e sem condição (quem só lê também vê e aparece: nada de `readOnly`/`somenteLeitura`). A Tarefa 4 acrescentou as 3 OCs (o overlay da OC Tecido mora na ROTA `entrada-saida.oc-tecido.tsx`, não no `OcTecidoForm`).
 // O comportamento do componente (canal, ponteiro, reposição) está em `cursores-do-registro.test.ts`; a âncora, em `colab-ancora-dom.test.ts`.
 import { describe, it, expect } from "vitest";
 import fs from "node:fs";
@@ -11,6 +11,9 @@ export const TELAS: Array<{ arquivo: string; tela: TelaCursor; registro: string;
   { arquivo: "src/components/planejamento/PlanejamentoDetail.tsx", tela: "modelo", registro: "modeloId", ref: "colabScopeRef" },
   { arquivo: "src/components/plan-tecido/PlanTecidoSheet.tsx", tela: "plan-tecido", registro: "colecaoId", ref: "colabScopeRef" },
   { arquivo: "src/components/producao/explosao/ExplosaoDetail.tsx", tela: "explosao", registro: "modeloId", ref: "colabScopeRef" },
+  { arquivo: "src/routes/_authenticated/entrada-saida.oc-tecido.tsx", tela: "oc-tecido", registro: "ocId", ref: "colabScopeRef" },
+  { arquivo: "src/components/oc-p-acabado/OcPaDialog.tsx", tela: "oc-pa", registro: "ocId", ref: "colabScopeRef" },
+  { arquivo: "src/components/oc-p-importado/OcImpDialog.tsx", tela: "oc-imp", registro: "ocId", ref: "colabScopeRef" },
 ];
 
 const ler = (rel: string) => fs.readFileSync(path.join(process.cwd(), rel), "utf8");
@@ -50,6 +53,11 @@ describe("setas ao vivo: as telas montam o CursoresDoRegistro", () => {
       });
     });
   }
+
+  it("são 6 telas ao todo: card, Plan. Tecido, Explosão e as 3 OCs (Tecido, Acabado, Importado)", () => {
+    expect(TELAS).toHaveLength(6);
+    expect(TELAS.map((t) => t.tela).sort()).toEqual(["explosao", "modelo", "oc-imp", "oc-pa", "oc-tecido", "plan-tecido"]);
+  });
 
   it("nenhum valor de `tela` repete entre os arquivos (cada tela tem o seu canal)", () => {
     const telas = TELAS.map((t) => t.tela);

@@ -43,6 +43,7 @@ vi.mock("@/components/shared/UnsavedChangesGuard", () => ({
   UnsavedChangesGuard: () => null,
 }));
 vi.mock("@/components/shared/ColabPresenceOverlay", () => ({ ColabPresenceOverlay: () => null }));
+vi.mock("@/components/shared/CursoresDoRegistro", () => ({ CursoresDoRegistro: () => null }));   // as setas ao vivo abrem canal de verdade (o hook chama `supabase.getChannels`); aqui só interessa a tela
 
 // Select de Radix não abre em happy-dom: casca nativa (gatilho com aria-label + um botão por item).
 const CtxSel = createContext<(v: string) => void>(() => {});

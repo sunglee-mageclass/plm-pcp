@@ -41,6 +41,7 @@ vi.mock("@/components/shared/UnsavedChangesGuard", () => ({
   UnsavedChangesGuard: () => null,
 }));
 vi.mock("@/components/shared/ColabPresenceOverlay", () => ({ ColabPresenceOverlay: () => null }));
+vi.mock("@/components/shared/CursoresDoRegistro", () => ({ CursoresDoRegistro: () => null }));   // as setas ao vivo abrem canal de verdade (o hook chama `supabase.getChannels`); aqui só interessa a tela
 vi.mock("@tanstack/react-router", async (importOriginal) => ({ ...(await importOriginal<any>()), useNavigate: () => vi.fn() }));
 
 const lacrado = await import("@/lib/lacrado");

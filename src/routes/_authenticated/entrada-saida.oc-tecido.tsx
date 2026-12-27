@@ -29,6 +29,7 @@ import {
 import { UnsavedIndicator } from "@/components/shared/UnsavedIndicator";
 import { ColabBanner } from "@/components/shared/ColabBanner";
 import { ColabPresenceOverlay } from "@/components/shared/ColabPresenceOverlay";
+import { CursoresDoRegistro } from "@/components/shared/CursoresDoRegistro";
 import { presencaDoCampo } from "@/lib/colab/presenca-cor";
 import { pathDoElemento } from "@/lib/colab/colab-field-path";
 import { useColabRegistro } from "@/hooks/useColabRegistro";
@@ -1921,6 +1922,7 @@ export function OcDialog({
         </div>
         {/* Ring de presença por campo AUTO-instrumentado: cobre todos os campos do form abaixo. */}
         <ColabPresenceOverlay presentes={presentes} scopeRef={colabScopeRef} />
+        <CursoresDoRegistro tela="oc-tecido" registroId={ocId} scopeRef={colabScopeRef} />
 
         <div className="flex min-h-0 gap-4">
           <OcAnchorRail secoes={secoes} ativa={secAtiva} onIr={irParaSecao} />
