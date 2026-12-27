@@ -567,6 +567,7 @@ function EditarLojaModal({ tenant, onClose, requestCloseRef }: { tenant: Tenant;
   const scopeRef = useRef<HTMLDivElement | null>(null);
   const { presentes } = useColabPresencaPagina({
     canal: `colab-canvas:admin-lojas:${tenant.id}`,
+    escopo: "global",   // tela só do super admin, cross-loja: tópico `t:global:...` (só o super admin entra), não o da loja ativa
     campoFocado,
   });
 

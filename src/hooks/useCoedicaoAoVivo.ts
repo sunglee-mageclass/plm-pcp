@@ -1,9 +1,11 @@
 // Hook da co-edição ao vivo (Onda 3). NÃO abre canal — usa o canal que o useColabRegistro já abriu
-// (`realtime:${chave}`), garantindo "nenhum canal novo". Degrada gracioso sem canal (no-op).
+// (tópico `t:<loja>:<chave>`, o MESMO que o `useColabRegistro` monta por `@/lib/realtime/topico`; a `chave` é o canal lógico), garantindo "nenhum canal novo". Degrada gracioso sem canal (no-op).
 // O hook só TRANSPORTA o `path` que recebe de quem chama (id:/name:/lbl:) — não deriva nem assume prefixo.
 // Spec: docs/superpowers/specs/2026-11-18-coedicao-onda3-lock-overlay-design.md
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { useActiveTenantId } from "@/hooks/useActiveTenantId";
+import { resolverTopico } from "@/lib/realtime/topico";
 import { criarThrottle, HEARTBEAT_MS, lockVivo, THROTTLE_MS, type LockInfo } from "@/lib/colab/coedicao";
 
 type MsgLock = { key?: string; path?: string | null; ts?: number };
@@ -20,10 +22,16 @@ export function useCoedicaoAoVivo(o: { chave: string | null; meuKey: string }) {
   // Canal ao qual JÁ anexei os handlers (o useColabRegistro pode abrir/recriar o canal depois do 1º render).
   const anexadoRef = useRef<Canal | null>(null);
 
+  // O tópico real do canal de presença (o do `useColabRegistro`); vai por ref para o `canal()` seguir estável e os efeitos abaixo não rodarem de novo quando a loja resolve
+  // (o `anexar` repete a busca a cada ciclo da limpeza).
+  const tenantId = useActiveTenantId();
+  const topicoRef = useRef<string | null>(null);
+  topicoRef.current = resolverTopico({ canal: o.chave, tenantId });
   const canal = useCallback((): Canal | null => {
-    if (!o.chave) return null;
-    return supabase.getChannels().find((c) => c.topic === `realtime:${o.chave}`) ?? null;
-  }, [o.chave]);
+    const topico = topicoRef.current;
+    if (!topico) return null;
+    return supabase.getChannels().find((c) => c.topic === `realtime:${topico}`) ?? null;
+  }, []);
 
   // Assina os eventos do par no canal já aberto (re-tenta a cada ciclo se o canal ainda não existe / foi recriado)
   // + limpa locks expirados periodicamente.

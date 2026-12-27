@@ -19,6 +19,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useActiveTenantId } from "@/hooks/useActiveTenantId";
+import { opcoesCanalDados, resolverTopico } from "@/lib/realtime/topico";
 import {
   REALTIME_INVALIDATION_TABLES,
   matchesTable,
@@ -35,10 +36,10 @@ export function useRealtimeInvalidation(): void {
 
   useEffect(() => {
     if (!user) return;
-    // Chave por tenant (super_admin troca de loja → recria o canal p/ zerar o estado do
-    // debounce). tenantId "" (sentinela sem loja) cai no user.id — canal ainda válido,
-    // só sem eventos até resolver o tenant.
-    const chave = `tenant-sync:${tenantId || user.id}`;
+    // Tópico por loja (`t:<loja>:tenant-sync`, montado por `@/lib/realtime/topico`): super_admin troca de loja → recria o canal p/ zerar o estado do
+    // debounce. Sem loja resolvida (tenantId "" ou sentinela) NÃO abre canal: o efeito roda de novo quando a loja chegar.
+    const chave = resolverTopico({ canal: "tenant-sync", tenantId });
+    if (!chave) return;
 
     // Re-mount rápido do MESMO topic: o leave do canal anterior é assíncrono e
     // supabase.channel() reusa instância por topic — remove o remanescente antes de criar
@@ -47,7 +48,7 @@ export function useRealtimeInvalidation(): void {
     if (remanescente) void supabase.removeChannel(remanescente);
 
     const timersMap = timers.current;
-    const ch = supabase.channel(chave);
+    const ch = supabase.channel(chave, opcoesCanalDados());
     for (const table of REALTIME_INVALIDATION_TABLES) {
       ch.on(
         "postgres_changes",

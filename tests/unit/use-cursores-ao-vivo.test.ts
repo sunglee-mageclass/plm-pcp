@@ -2,7 +2,9 @@
 // Mural — Task 13: `useCursoresAoVivo` (o canal da presença por posição) com um canal Supabase FALSO (molde de `use-coedicao-ao-vivo.test.ts`), RENDER de verdade (react-dom/client + happy-dom, sem testing-library).
 // O que se trava aqui: canal próprio e sem eco · nada enviado antes de `SUBSCRIBED` (o `send` antes disso cairia num POST REST) · ritmo · "saí do quadro" · aba em segundo plano · quem sai da presença perde a seta ·
 // quem para some em 5 s · payload ruim é ignorado · canal remanescente é removido e o canal é fechado ao desmontar.
-// Correção 1 (revisão 13): posição de quem nunca aparece na presença expira e o mapa tem teto · chave fora do formato `userId::abaId` é ignorada · `pronto` cai com CLOSED/CHANNEL_ERROR/TIMED_OUT · nunca anuncia o e-mail como nome.
+// Correção 1 (revisão 13): posição de quem nunca aparece na presença expira e o mapa tem teto · chave fora do formato `userId::abaId` é ignorada · `pronto` cai com CLOSED/CHANNEL_ERROR/TIMED_OUT.
+// Deploy E (b), Tarefa 10: o canal é PRIVADO e o tópico é `t:<loja>:<canal>` · sem loja resolvida nenhum canal abre · a presença anuncia payload `{}` (nunca nome nem e-mail) · o NOME de cada seta vem do banco
+// (`useNomesColab`, aqui um falso: o que ele resolve fica em `mock.nomesDb`; o de verdade é testado em `colab-hooks-canal-privado.test.ts`), nunca do payload da presença.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -25,7 +27,9 @@ type Falso = {
 const mock = vi.hoisted(() => ({
   canais: [] as any[], criados: [] as any[], removidos: [] as any[],
   user: { id: "eu", email: "eu@x.com" } as { id: string; email: string } | null,
-  nome: "Eu Mesmo" as string | undefined,
+  tenantId: "loja-1",
+  /** o que o banco devolve de nome por id (`colab_nomes`): quem não está aqui é "Alguém" */
+  nomesDb: {} as Record<string, string>,
 }));
 function fabricar(nome: string, config: any): Falso {
   const ch: Falso = {
@@ -43,16 +47,29 @@ vi.mock("@/integrations/supabase/client", () => ({
     getChannels: () => mock.canais,
     channel: (nome: string, config: any) => { const ch = fabricar(nome, config?.config); mock.canais.push(ch); mock.criados.push(ch); return ch; },
     removeChannel: vi.fn(async (ch: any) => { mock.canais = mock.canais.filter((c) => c !== ch); mock.removidos.push(ch); return "ok"; }),
-    from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { nome: mock.nome } }) }) }) }),
   },
 }));
 vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ user: mock.user }) }));
+vi.mock("@/hooks/useActiveTenantId", () => ({ useActiveTenantId: () => mock.tenantId }));
+// `useNomesColab` falso: o nome vem de `mock.nomesDb` pelo id (nunca da presença); Map estável enquanto os ids e a tabela não mudam
+vi.mock("@/hooks/useNomesColab", () => {
+  const cache = new Map<string, Map<string, string>>();
+  return {
+    useNomesColab: (ids: string[]) => {
+      const k = `${[...new Set(ids)].sort().join(",")}|${JSON.stringify(mock.nomesDb)}`;
+      let m = cache.get(k);
+      if (!m) { m = new Map([...new Set(ids)].map((id) => [id, mock.nomesDb[id] ?? "Alguém"])); cache.set(k, m); }
+      return m;
+    },
+  };
+});
 
 import { useCursoresAoVivo } from "@/hooks/useCursoresAoVivo";
 import { CURSOR_PARADO_MS, INTERVALO_CURSOR_MS, MAX_POSICOES } from "@/lib/mural/cursor";
 import type { Ancora } from "@/lib/mural/ancora";
 
 const CANAL = "colab-cursor:mural:loja-1";
+const TOPICO = `t:loja-1:${CANAL}`;   // o tópico real: `t:<loja>:<canal>`
 const pt = (dx: number, dy = dx): Ancora => ({ chave: "faixa:id:c1", dx, dy });
 
 let api: ReturnType<typeof useCursoresAoVivo>;
@@ -69,7 +86,7 @@ async function montar(canal: string | null = CANAL) {
   document.body.appendChild(container);
   const root: Root = createRoot(container);
   act(() => { root.render(createElement(QueryClientProvider, { client: qc }, createElement(Probe, { canal }))); });
-  await act(async () => { await vi.advanceTimersByTimeAsync(5); });   // o nome da pessoa (a query) resolve
+  await act(async () => { await vi.advanceTimersByTimeAsync(5); });
   const desmontar = () => { act(() => { root.unmount(); }); container.remove(); qc.clear(); };
   limpezas.push(desmontar);
   return { desmontar };
@@ -90,7 +107,8 @@ function visibilidade(v: "visible" | "hidden") {
 beforeEach(() => {
   mock.canais = []; mock.criados = []; mock.removidos = [];
   mock.user = { id: "eu", email: "eu@x.com" };
-  mock.nome = "Eu Mesmo";
+  mock.tenantId = "loja-1";
+  mock.nomesDb = { ana: "Ana", orfa: "Órfã", a: "A", b: "B", c: "C", novo: "Novo", k0: "K0", k1: "K1", eu: "Eu", outro: "Outro" };
   apis.length = 0;
   vi.useFakeTimers();
   Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
@@ -112,20 +130,36 @@ describe("useCursoresAoVivo — o canal", () => {
     expect(mock.criados).toHaveLength(0);
   });
 
-  it("abre o canal próprio: presença por aba (`userId::abaId`), broadcast sem eco, e anuncia só o nome ao assinar", async () => {
+  it("abre o canal próprio e PRIVADO (`t:<loja>:<canal>`): presença por aba (`userId::abaId`), broadcast sem eco, e anuncia payload VAZIO ao assinar", async () => {
     await montar();
     expect(mock.criados).toHaveLength(1);
     const ch = canal();
-    expect(ch.topic).toBe(`realtime:${CANAL}`);
+    expect(ch.topic).toBe(`realtime:${TOPICO}`);
+    expect(ch.config.private).toBe(true);
     expect(ch.config.broadcast).toEqual({ self: false });
     expect(ch.config.presence.key).toMatch(/^eu::.+/);
     expect(ch.tracks).toHaveLength(0);          // ainda não assinou
     assinar();
-    expect(ch.tracks).toEqual([{ nome: "Eu Mesmo" }]);   // presença carrega só o dado estável
+    expect(ch.tracks).toEqual([{}]);            // nem nome nem e-mail no canal
+  });
+
+  it("sem loja resolvida (tenantId vazio) nenhum canal abre; com `escopo: \"global\"` o tópico é `t:global:<canal>` e não precisa de loja", async () => {
+    mock.tenantId = "";
+    await montar();
+    expect(mock.criados).toHaveLength(0);
+    const qc = new QueryClient();
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root: Root = createRoot(container);
+    function Global() { api = useCursoresAoVivo({ canal: "colab-cursor:x", escopo: "global" }); return null; }
+    act(() => { root.render(createElement(QueryClientProvider, { client: qc }, createElement(Global))); });
+    expect(mock.criados).toHaveLength(1);
+    expect(canal().topic).toBe("realtime:t:global:colab-cursor:x");
+    limpezas.push(() => { act(() => { root.unmount(); }); container.remove(); qc.clear(); });
   });
 
   it("remove o canal remanescente do mesmo tópico antes de criar o seu", async () => {
-    const velho = fabricar(CANAL, {});
+    const velho = fabricar(TOPICO, {});
     mock.canais.push(velho);
     await montar();
     expect(mock.removidos).toContain(velho);
@@ -341,15 +375,26 @@ describe("useCursoresAoVivo — receber", () => {
     expect(api.cursores).toHaveLength(1);
   });
 
-  it("nome gigante vindo da rede é cortado e nome ausente vira 'Alguém'", async () => {
+  it("o nome do payload da presença é IGNORADO: a seta mostra o nome do banco, ou 'Alguém' se o banco não o resolve", async () => {
+    mock.nomesDb = { x: "Xavier do Banco" };
     await montar();
     assinar();
     const ch = canal();
-    presenca(ch, { "x::a": [{ nome: "N".repeat(500) }], "y::a": [{}] });
+    presenca(ch, { "x::a": [{ nome: "Diretor Falso" }], "y::a": [{ nome: "Outro Falso" }] });
     receber(ch, { key: "x::a", ancora: pt(1) });
     receber(ch, { key: "y::a", ancora: pt(2) });
-    expect(api.cursores[0].nome.length).toBeLessThanOrEqual(80);
-    expect(api.cursores[1].nome).toBe("Alguém");
+    expect(api.cursores.map((c) => c.nome)).toEqual(["Xavier do Banco", "Alguém"]);
+    expect(JSON.stringify(api.cursores)).not.toContain("Falso");
+  });
+
+  it("os ids que se pergunta ao banco são os das OUTRAS pessoas na presença (sem repetir; a minha aba não entra)", async () => {
+    await montar();
+    assinar();
+    const ch = canal();
+    presenca(ch, { [ch.config.presence.key]: [{}], "ana::1": [{}], "ana::2": [{}], "orfa::a": [{}] });
+    expect(api.outros).toBe(3);
+    receber(ch, { key: "ana::1", ancora: pt(1) });
+    expect(api.cursores.map((c) => c.nome)).toEqual(["Ana"]);
   });
 });
 
@@ -516,7 +561,7 @@ describe("useCursoresAoVivo — `pronto` acompanha o canal (Correção 1, I-3)",
     expect(ch.tracks).toHaveLength(1);                          // e a presença não é refeita fora do SUBSCRIBED
 
     assinar();                                                  // o realtime-js chama de novo com SUBSCRIBED ao reentrar
-    expect(ch.tracks).toEqual([{ nome: "Eu Mesmo" }, { nome: "Eu Mesmo" }]);
+    expect(ch.tracks).toEqual([{}, {}]);
     avancar(INTERVALO_CURSOR_MS + 1);
     act(() => api.mover(pt(4)));
     expect(enviados(ch).map((p) => p.ancora)).toEqual([pt(1), pt(4)]);
@@ -534,28 +579,22 @@ describe("useCursoresAoVivo — `pronto` acompanha o canal (Correção 1, I-3)",
   });
 });
 
-describe("useCursoresAoVivo — nunca anuncia o e-mail como nome (Correção 1, M-1)", () => {
-  it("nome vindo da consulta, normal: é o que se anuncia", async () => {
-    mock.nome = "Maria Souza";
-    await montar();
-    assinar();
-    expect(canal().tracks).toEqual([{ nome: "Maria Souza" }]);
-  });
-
-  it("a consulta volta sem linha (a reserva é o e-mail da pessoa): anuncia 'Alguém', nunca o e-mail", async () => {
-    mock.nome = undefined;
-    await montar();
-    assinar();
-    expect(canal().tracks).toEqual([{ nome: "Alguém" }]);
-    expect(JSON.stringify(canal().tracks)).not.toContain("@");
-  });
-
-  it("nome igual ao e-mail (também com outra caixa) e qualquer nome com '@' viram 'Alguém'", async () => {
-    for (const nome of ["eu@x.com", "EU@X.COM", "Maria (maria@empresa.com)", "@maria"]) {
-      mock.nome = nome;
+describe("useCursoresAoVivo — a presença nunca anuncia nome nem e-mail (Deploy E (b), Tarefa 10)", () => {
+  it("o payload da presença é sempre `{}`, qualquer que seja o nome da pessoa na tabela de usuários", async () => {
+    for (const nome of ["Maria Souza", "eu@x.com", "Maria (maria@empresa.com)"]) {
+      mock.nomesDb = { eu: nome };
       await montar();
       assinar();
-      expect(canal().tracks, nome).toEqual([{ nome: "Alguém" }]);
+      expect(canal().tracks, nome).toEqual([{}]);
+      expect(JSON.stringify(canal().tracks)).not.toContain("@");
     }
+  });
+
+  it("não há consulta do próprio nome nem uso do e-mail para abrir o canal: o canal abre mesmo sem nenhum nome no banco", async () => {
+    mock.nomesDb = {};
+    await montar();
+    expect(mock.criados).toHaveLength(1);
+    assinar();
+    expect(canal().tracks).toEqual([{}]);
   });
 });

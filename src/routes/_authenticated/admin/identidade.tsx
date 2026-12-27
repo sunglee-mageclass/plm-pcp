@@ -32,11 +32,12 @@ function IdentidadePage() {
   const identity = useSystemIdentity();
   const qc = useQueryClient();
   // Realce "quem edita o quê" (Realtime Onda 2 / Task 4): identidade é GLOBAL (system_settings singleton, vale p/ todas as lojas; só super admin).
-  // Canal único sem tenant (presença = só nome+foco, não vaza dado de loja). Só liga p/ super admin.
+  // Canal único sem tenant (`escopo: "global"`; presença = só quem está + foco, não vaza dado de loja). Só liga p/ super admin.
   const [campoFocado, setCampoFocado] = useState<string | null>(null);
   const scopeRef = useRef<HTMLDivElement | null>(null);
   const { presentes } = useColabPresencaPagina({
-    canal: isSuperAdmin ? "colab-canvas:admin-identidade:global" : null,
+    canal: isSuperAdmin ? "colab-canvas:admin-identidade" : null,
+    escopo: "global",   // singleton da identidade vale para TODAS as lojas: tópico `t:global:...`, só o super admin entra (policy de `realtime.messages`)
     campoFocado,
   });
 

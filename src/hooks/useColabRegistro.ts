@@ -2,23 +2,31 @@
 // 1) postgres_changes (UPDATE na linha-RAIZ — os bumps de filha garantem o evento)
 //    → onMudancaServidor() (a tela re-busca e faz o merge; o próprio eco do meu save
 //    é inofensivo: o merge vira no-op).
-// 2) presence: quem está na tela (nome/cor) — SEM conteúdo do rascunho.
+// 2) presence: quem está na tela — SEM conteúdo do rascunho e SEM nome: o payload é `{}`; o NOME exibido vem do BANCO pelo id da chave (`useNomesColab`).
+//    O canal de presença é PRIVADO (tópico `t:<loja>:<canal>`, policy de `realtime.messages`) e é OUTRO canal, separado do de dados (`t:<loja>:dados:<canal>`, `postgres_changes`):
+//    se a presença falhar (CHANNEL_ERROR, sem permissão), o aviso de mudança alheia do canal de dados continua (Deploy E (b), R-5).
 // 3) broadcast "campoFocado": qual campo cada aba está focando. Vive FORA da presença de
 //    propósito — o re-`track()` do @supabase/realtime-js 2.108 não propaga uma mudança de meta
 //    para os OUTROS assinantes de forma confiável (o track até retorna "ok", mas o presence_diff
 //    resultante é coalescido/descartado no receptor — comprovado com 2 abas: quem re-trackava via
 //    a própria mudança, o par nunca recebia). Broadcast é o canal certo p/ sinal efêmero e de alta
-//    frequência como foco de campo/cursor; presença fica só com o dado ESTÁVEL (nome), que propaga
+//    frequência como foco de campo/cursor; presença fica só com QUEM está (a chave `userId::abaId`; o nome sai do banco), que propaga
 //    bem no join. Late-joiner: ao ver um novo par no presence sync, cada aba re-emite seu foco atual.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
+import { useActiveTenantId } from "@/hooks/useActiveTenantId";
+import { useNomesColab } from "@/hooks/useNomesColab";
+import { chavePresencaValida, userIdDaChave } from "@/lib/mural/cursor";
+import { opcoesCanalDados, opcoesCanalPresenca, resolverTopico, type EscopoCanal } from "@/lib/realtime/topico";
 
 export type PresencaColab = { userId: string; nome: string; campoFocado: string | null };
 
 export type ColabTabela = "ocs_tecido" | "ocs_aviamento" | "ocs_etiqueta" | "ocs_p_acabado" | "ocs_importado" | "modelos" | "colecoes" | "producao_terceirizados" | "controle_qualidade" | "direcionamento_controle" | "produtos_acabados" | "produtos_importados" | "mix_padroes" | "cad" | "producao_oficina" | "artigos" | "linhas";
 export type ColabListener = { tabela: ColabTabela; filtroColuna: string; valor: string };
+
+/** Teto de focos guardados de chaves que ainda não apareceram na presença (a chave vem da rede: não pode encher a memória). */
+const MAX_FOCOS = 200;
 
 export function useColabRegistro(o: {
   canal: string | null;
@@ -32,9 +40,12 @@ export function useColabRegistro(o: {
   // NOVO: listeners extra no MESMO canal (ex.: CQ escuta controle_qualidade E o bloco-fonte
   // em producao_terceirizados). Sem presença própria — só reagem com onMudancaServidor.
   tabelasExtra?: ColabListener[];
+  // "loja" (padrão): o tópico leva a loja ativa (`t:<loja>:<canal>`); "global": `t:global:<canal>`, só o super admin entra (telas de gestão global).
+  escopo?: EscopoCanal;
 }): { presentes: PresencaColab[]; presenceKey: string } {
   const { user } = useAuth();
-  const [presentes, setPresentes] = useState<PresencaColab[]>([]);
+  const tenantId = useActiveTenantId();
+  const [base, setBase] = useState<Array<{ userId: string; campoFocado: string | null }>>([]);
   const onMudancaRef = useRef(o.onMudancaServidor);
   onMudancaRef.current = o.onMudancaServidor;
 
@@ -50,55 +61,45 @@ export function useColabRegistro(o: {
   }
   const presenceKey = user ? `${user.id}::${abaIdRef.current}` : "";
 
-  // nome de exibição (public.users.nome; cai no e-mail se não achar)
-  const { data: meuNome } = useQuery({
-    queryKey: ["colab-meu-nome", user?.id],
-    enabled: !!user,
-    staleTime: Infinity,
-    queryFn: async () =>
-      (await supabase.from("users").select("nome").eq("id", user!.id).maybeSingle()).data?.nome
-      ?? user!.email ?? "Alguém",
-  });
-
-  const chave = useMemo(() => (o.canal && o.registroId && user ? o.canal : null), [o.canal, o.registroId, user]);
+  const logado = !!user;
+  const chave = useMemo(() => (o.canal && o.registroId && logado ? o.canal : null), [o.canal, o.registroId, logado]);
+  // Os DOIS tópicos saem do montador único (`@/lib/realtime/topico`); sem loja resolvida (escopo "loja") = null = nenhum canal abre.
+  const topicoPresenca = useMemo(() => resolverTopico({ canal: chave, escopo: o.escopo, tenantId }), [chave, o.escopo, tenantId]);
+  const topicoDados = useMemo(() => resolverTopico({ canal: chave ? `dados:${chave}` : null, escopo: o.escopo, tenantId }), [chave, o.escopo, tenantId]);
 
   // Foco por aba, alimentado por broadcast (não por presença). Chave = presenceKey do par.
-  // `focosRef` é a fonte da verdade; `nomesRef` guarda o {nome} da presença p/ compor `presentes`.
+  // `focosRef` é a fonte da verdade; `chavesRef` guarda QUEM está na presença (só chaves no formato `userId::abaId`).
   const focosRef = useRef<Map<string, string | null>>(new Map());
-  const nomesRef = useRef<Map<string, string>>(new Map());
+  const chavesRef = useRef<Set<string>>(new Set());
   // último foco EMITIDO por esta aba (p/ re-emitir a um par que acabou de entrar).
   const meuFocoRef = useRef<string | null>(o.campoFocado ?? null);
 
-  // recompõe `presentes` a partir das duas fontes (presença = quem está + nome; broadcast = foco).
+  // recompõe `base` (quem está + foco) a partir das duas fontes (presença = quem está; broadcast = foco). O NOME entra no render, pelo banco.
   const rebuildRef = useRef<() => void>(() => {});
   rebuildRef.current = () => {
-    setPresentes(
-      [...nomesRef.current.entries()]
-        .filter(([key]) => key !== presenceKey) // exclui só a PRÓPRIA aba, não o usuário inteiro.
-        .map(([key, nome]) => ({
-          userId: key.split("::")[0], // a cor de presença é por USUÁRIO, não por aba.
-          nome,
+    setBase(
+      [...chavesRef.current]
+        .filter((key) => key !== presenceKey) // exclui só a PRÓPRIA aba, não o usuário inteiro.
+        .map((key) => ({
+          userId: userIdDaChave(key), // a cor de presença é por USUÁRIO, não por aba.
           campoFocado: focosRef.current.get(key) ?? null,
         })),
     );
   };
+  const nomes = useNomesColab(base.map((b) => b.userId));
+  const presentes = useMemo<PresencaColab[]>(
+    () => base.map((b) => ({ userId: b.userId, nome: nomes.get(b.userId) ?? "Alguém", campoFocado: b.campoFocado })),
+    [base, nomes],
+  );
 
+  // CANAL DE DADOS (`postgres_changes`): separado da presença — se a presença falhar, este continua avisando a mudança alheia.
   useEffect(() => {
-    if (!chave || !meuNome) return;
+    if (!topicoDados) return;
     // Re-mount rápido do MESMO registro: o leave do canal anterior é assíncrono e
     // supabase.channel() reusa instância por topic — remove o remanescente antes de criar.
-    const remanescente = supabase.getChannels().find((c) => c.topic === `realtime:${chave}`);
+    const remanescente = supabase.getChannels().find((c) => c.topic === `realtime:${topicoDados}`);
     if (remanescente) void supabase.removeChannel(remanescente);
-    focosRef.current = new Map();
-    nomesRef.current = new Map();
-    // Presença/broadcast NÃO passam por RLS (só o postgres_changes acima passa) — o canal em
-    // si não é privado por tenant. Inofensivo hoje: o payload é só {nome} (presença) + {campoFocado}
-    // (broadcast) e o UUID do registro (dentro de `chave`) é a capability — quem não o conhece não
-    // assina. Se um dia precisar de presença tenant-privada de verdade, usar Realtime Authorization
-    // (private channels), não confiar em RLS aqui.
-    const ch = supabase.channel(chave, {
-      config: { presence: { key: presenceKey }, broadcast: { self: false } },
-    });
+    const ch = supabase.channel(topicoDados, opcoesCanalDados());
     const col = o.filtroColuna ?? "id";
     ch.on("postgres_changes",
       { event: "*", schema: "public", table: o.tabela, filter: `${col}=eq.${o.registroId}` },
@@ -108,10 +109,23 @@ export function useColabRegistro(o: {
         { event: "*", schema: "public", table: ex.tabela, filter: `${ex.filtroColuna}=eq.${ex.valor}` },
         () => onMudancaRef.current());
     }
+    ch.subscribe();
+    return () => { void supabase.removeChannel(ch); };
+    // `tabelasExtra` entra por JSON (a lista nova a cada render não recria o canal); o `registroId` também vai no `canal`, mas entra aqui por garantia.
+  }, [topicoDados, o.tabela, o.registroId, o.filtroColuna, JSON.stringify(o.tabelasExtra ?? [])]);
+
+  // CANAL DE PRESENÇA (PRIVADO): quem está na tela + foco por broadcast. Sem nome no payload.
+  useEffect(() => {
+    if (!topicoPresenca) return;
+    const remanescente = supabase.getChannels().find((c) => c.topic === `realtime:${topicoPresenca}`);
+    if (remanescente) void supabase.removeChannel(remanescente);
+    focosRef.current = new Map();
+    chavesRef.current = new Set();
+    const ch = supabase.channel(topicoPresenca, opcoesCanalPresenca(presenceKey));
     // Foco de campo dos pares chega por broadcast (ver cabeçalho: presença não propaga meta editada).
     ch.on("broadcast", { event: "campoFocado" }, (msg) => {
-      const p = msg.payload as { key?: string; campoFocado?: string | null; pedirEco?: boolean } | undefined;
-      if (!p?.key || p.key === presenceKey) return;
+      const p = msg.payload as { key?: unknown; campoFocado?: string | null; pedirEco?: boolean } | undefined;
+      if (!p || !chavePresencaValida(p.key) || p.key === presenceKey) return;   // chave fora do formato `userId::abaId` é ignorada
       // `pedirEco`: um par que acabou de "acordar" (ficou visível) pede que os outros re-anunciem
       // seu foco — respondo com o meu (sem pedirEco, p/ não criar laço). Cobre a perda de broadcast
       // enquanto ESTA aba estava em background.
@@ -120,16 +134,16 @@ export function useColabRegistro(o: {
       }
       // pedirEco sem payload de foco real não altera o mapa (é só um pedido).
       if (p.pedirEco && p.campoFocado == null) return;
-      focosRef.current.set(p.key, p.campoFocado ?? null);
+      if (!focosRef.current.has(p.key) && focosRef.current.size >= MAX_FOCOS) return;   // a chave vem da rede: o mapa tem teto
+      focosRef.current.set(p.key, typeof p.campoFocado === "string" ? p.campoFocado : null);
       rebuildRef.current();
     });
     ch.on("presence", { event: "sync" }, () => {
-      const state = ch.presenceState<{ nome: string }>();
-      const keys = new Set(Object.keys(state));
-      // reconstrói o mapa de nomes a partir do estado atual (quem saiu some).
-      nomesRef.current = new Map(Object.entries(state).map(([k, metas]) => [k, metas[0]?.nome ?? "Alguém"]));
+      const state = ch.presenceState();
+      // só chaves no formato esperado entram (a chave vem da rede); o NOME não vem do payload: sai do banco, pelo id da chave.
+      chavesRef.current = new Set(Object.keys(state).filter(chavePresencaValida));
       // limpa focos de quem já não está presente.
-      for (const k of [...focosRef.current.keys()]) if (!keys.has(k)) focosRef.current.delete(k);
+      for (const k of [...focosRef.current.keys()]) if (!chavesRef.current.has(k)) focosRef.current.delete(k);
       rebuildRef.current();
       // Late-joiner: um par que entrou AGORA não recebeu o broadcast do meu foco atual — re-emito.
       // (broadcast.self=false, então não volta pra mim.) Só quando há foco não-nulo a comunicar.
@@ -139,43 +153,39 @@ export function useColabRegistro(o: {
     });
     ch.subscribe((status) => {
       if (status === "SUBSCRIBED") {
-        void ch.track({ nome: meuNome });
+        void ch.track({});   // payload vazio: nada de nome nem e-mail no canal
         void ch.send({ type: "broadcast", event: "campoFocado", payload: { key: presenceKey, campoFocado: meuFocoRef.current } });
       }
     });
-    return () => { void supabase.removeChannel(ch); setPresentes([]); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    // Invariante: `o.tabela`/`o.registroId`/`user.id` são capturados por closure — seguros
-    // porque o chamador codifica o registroId dentro do `canal` (ex.: `colab:oc:${ocId}`).
-    // Mudar registroId sem mudar canal quebra silenciosamente — NÃO fazer.
-  }, [chave, meuNome, o.filtroColuna, JSON.stringify(o.tabelasExtra ?? [])]);
+    return () => { void supabase.removeChannel(ch); focosRef.current = new Map(); chavesRef.current = new Set(); setBase([]); };
+  }, [topicoPresenca, presenceKey]);
 
   // Emite o campo focado por BROADCAST sem recriar o canal (presença não propaga meta editada — ver
-  // cabeçalho). No 1º render em que chave/meuNome ficam truthy, o SUBSCRIBED já emitiu; este effect
+  // cabeçalho). No 1º render em que o tópico fica truthy, o SUBSCRIBED já emitiu; este effect
   // re-emite só quando `campoFocado` muda de fato. (Inline e direto — comprovado no QA.)
   useEffect(() => {
     meuFocoRef.current = o.campoFocado ?? null;
-    if (!chave || !meuNome) return;
-    const ch = supabase.getChannels().find((c) => c.topic === `realtime:${chave}`);
+    if (!topicoPresenca) return;
+    const ch = supabase.getChannels().find((c) => c.topic === `realtime:${topicoPresenca}`);
     if (ch) void ch.send({ type: "broadcast", event: "campoFocado", payload: { key: presenceKey, campoFocado: o.campoFocado ?? null } });
-  }, [o.campoFocado, chave, meuNome, presenceKey]);
+  }, [o.campoFocado, topicoPresenca, presenceKey]);
 
   // Aba/janela que estava em BACKGROUND (você olhava o OUTRO dispositivo) tem WebSocket/timers
   // estrangulados e pode ter PERDIDO broadcasts. Ao voltar a ficar visível: (1) re-anuncio meu foco
   // (p/ quem não recebeu) e (2) PEÇO que os pares re-anunciem os deles (`pedirEco`) — perdi enquanto
   // estive em bg. Cobre o cenário real de 2 telas/2 dispositivos alternando o olhar.
   useEffect(() => {
-    if (!chave || !meuNome) return;
+    if (!topicoPresenca) return;
     const onVis = () => {
       if (document.visibilityState !== "visible") return;
-      const ch = supabase.getChannels().find((c) => c.topic === `realtime:${chave}`);
+      const ch = supabase.getChannels().find((c) => c.topic === `realtime:${topicoPresenca}`);
       if (!ch) return;
       void ch.send({ type: "broadcast", event: "campoFocado", payload: { key: presenceKey, campoFocado: meuFocoRef.current } });
       void ch.send({ type: "broadcast", event: "campoFocado", payload: { key: presenceKey, campoFocado: null, pedirEco: true } });
     };
     document.addEventListener("visibilitychange", onVis);
     return () => document.removeEventListener("visibilitychange", onVis);
-  }, [chave, meuNome, presenceKey]);
+  }, [topicoPresenca, presenceKey]);
 
   return { presentes, presenceKey };
 }

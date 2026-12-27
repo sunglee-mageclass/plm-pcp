@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// useCoedicaoAoVivo (co-edicao ao vivo, Onda 3, Task 3): NAO abre canal - usa o que o useColabRegistro ja abriu (`realtime:${chave}`).
+// useCoedicaoAoVivo (co-edicao ao vivo, Onda 3, Task 3): NAO abre canal - usa o que o useColabRegistro ja abriu (topico real `t:<loja>:<chave>`, Deploy E (b) Tarefa 10).
 // RENDER de verdade (react-dom/client + happy-dom, padrao do projeto - sem testing-library), supabase.getChannels() mockado com um canal falso.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { createElement, act } from "react";
@@ -12,6 +12,9 @@ const mock = vi.hoisted(() => ({ canais: [] as any[] }));
 vi.mock("@/integrations/supabase/client", () => ({
   supabase: { getChannels: () => mock.canais },
 }));
+// a loja ativa: o topico do canal e `t:<loja>:<chave>` (montado por `@/lib/realtime/topico`); muda por teste
+const loja = vi.hoisted(() => ({ id: "loja-1" }));
+vi.mock("@/hooks/useActiveTenantId", () => ({ useActiveTenantId: () => loja.id }));
 
 import { useCoedicaoAoVivo } from "@/hooks/useCoedicaoAoVivo";
 import { EXPIRACAO_LOCK_MS } from "@/lib/colab/coedicao";
@@ -19,7 +22,7 @@ import { EXPIRACAO_LOCK_MS } from "@/lib/colab/coedicao";
 const sends: any[] = [];
 let handlers: Record<string, (msg: any) => void> = {};
 const fakeChannel = {
-  topic: "realtime:colab:modelo:M1",
+  topic: "realtime:t:loja-1:colab:modelo:M1",
   on(_type: string, filter: { event: string }, cb: (msg: any) => void) { handlers[filter.event] = cb; return this; },
   send(msg: any) { sends.push(msg); return Promise.resolve("ok"); },
 };
@@ -44,7 +47,7 @@ function receber(event: string, payload: any) {
 const receberVelho = (h: (msg: any) => void, payload: any) => { act(() => { h({ payload }); }); };
 const avancar = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
 
-beforeEach(() => { sends.length = 0; handlers = {}; mock.canais = [fakeChannel]; vi.useFakeTimers(); });
+beforeEach(() => { sends.length = 0; handlers = {}; mock.canais = [fakeChannel]; loja.id = "loja-1"; vi.useFakeTimers(); });
 afterEach(() => {
   for (const f of limpezas.splice(0)) { try { f(); } catch { /* ja desmontado */ } }
   vi.useRealTimers();
@@ -58,6 +61,23 @@ describe("useCoedicaoAoVivo", () => {
     act(() => api.anunciarLock("lbl:nome")); // nao lanca
     act(() => api.emitirValor("lbl:nome", "x"));
     expect(sends.length).toBe(0);
+  });
+
+  it("sem loja resolvida nao acha canal nenhum (nem o de outra loja): no-op, sem lancar", () => {
+    loja.id = "";
+    montar();
+    act(() => api.anunciarLock("lbl:nome"));
+    act(() => api.emitirValor("lbl:nome", "x"));
+    expect(sends.length).toBe(0);
+    expect(handlers.campoLock).toBeUndefined();
+  });
+
+  it("canal de OUTRA loja com o mesmo nome logico nao e usado", () => {
+    loja.id = "loja-2";
+    montar();
+    act(() => api.anunciarLock("lbl:nome"));
+    expect(sends.length).toBe(0);
+    expect(handlers.campoLock).toBeUndefined();
   });
 
   it("chave sem canal aberto -> vazio e no-op, sem lancar", () => {

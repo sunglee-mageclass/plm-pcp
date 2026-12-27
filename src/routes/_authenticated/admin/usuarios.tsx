@@ -505,6 +505,7 @@ function EditUsuarioModal({
   const scopeRef = useRef<HTMLDivElement | null>(null);
   const { presentes } = useColabPresencaPagina({
     canal: `colab-canvas:admin-usuarios:${user.id}`,
+    escopo: "global",   // tela só do super admin (redireciona os demais), cross-loja: tópico `t:global:...`
     campoFocado,
   });
   const [nome, setNome] = useState(user.nome);

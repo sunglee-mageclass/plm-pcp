@@ -1,11 +1,12 @@
 // Presença colaborativa NO NÍVEL DA PÁGINA/CANVAS (set/2026) — versão enxuta do `useColabRegistro`
 // para superfícies de LISTA (canvas de cards) onde não há um "registro" único aberto: 1 canal por
-// página (ex.: `colab-canvas:planejamento:<colecao>`), presença de quem está na tela + qual campo cada
+// página (canal lógico ex.: `colab-canvas:planejamento:<colecao>`), presença de quem está na tela + qual campo cada
 // aba foca. NÃO tem `postgres_changes` (o "realtime leve" já invalida as listas — ver
 // `useRealtimeInvalidation`); é SÓ presença/foco para o ring por campo dos cards.
 //
 // Reusa o MESMO padrão comprovado do `useColabRegistro`:
-//   - presença carrega só o dado ESTÁVEL {nome} (join), propaga bem;
+//   - presença carrega só QUEM está (payload `{}` + a chave `userId::abaId`), propaga bem; o NOME exibido vem do BANCO pelo id (`useNomesColab`), nunca do canal;
+//   - o canal é PRIVADO: tópico `t:<loja ativa>:<canal>` (ou `t:global:<canal>`), montado só por `@/lib/realtime/topico`; a policy de `realtime.messages` (999805) decide quem entra;
 //   - o `campoFocado` (efêmero) trafega por BROADCAST (`self:false`) — o re-track de presença do
 //     realtime-js 2.108 não propaga meta editada aos pares (ver cabeçalho do useColabRegistro);
 //   - presença POR ABA (`userId::abaId`) p/ 2 abas do mesmo user se verem;
@@ -17,17 +18,25 @@
 // Retorna o MESMO shape `PresencaColab[]` do useColabRegistro, então o ColabBanner e o overlay
 // funcionam sem mudança.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
+import { useActiveTenantId } from "@/hooks/useActiveTenantId";
+import { useNomesColab } from "@/hooks/useNomesColab";
 import type { PresencaColab } from "@/hooks/useColabRegistro";
+import { chavePresencaValida, userIdDaChave } from "@/lib/mural/cursor";
+import { opcoesCanalPresenca, resolverTopico, type EscopoCanal } from "@/lib/realtime/topico";
+
+/** Teto de focos guardados de chaves que ainda não apareceram na presença (a chave vem da rede: não pode encher a memória). */
+const MAX_FOCOS = 200;
 
 export function useColabPresencaPagina(o: {
   canal: string | null;          // null = desliga (ex.: enquanto a coleção não resolveu)
   campoFocado?: string | null;   // `<campo>:<id>` do card focado nesta aba (ou null)
+  escopo?: EscopoCanal;          // "loja" (padrão): `t:<loja ativa>:<canal>`; "global": `t:global:<canal>` (telas só do super admin)
 }): { presentes: PresencaColab[] } {
   const { user } = useAuth();
-  const [presentes, setPresentes] = useState<PresencaColab[]>([]);
+  const tenantId = useActiveTenantId();
+  const [base, setBase] = useState<Array<{ userId: string; campoFocado: string | null }>>([]);
 
   // Chave de presença ÚNICA POR ABA (idêntico ao useColabRegistro) — 2 abas do mesmo user se veem.
   const abaIdRef = useRef<string>("");
@@ -38,58 +47,55 @@ export function useColabPresencaPagina(o: {
   }
   const presenceKey = user ? `${user.id}::${abaIdRef.current}` : "";
 
-  const { data: meuNome } = useQuery({
-    queryKey: ["colab-meu-nome", user?.id],
-    enabled: !!user,
-    staleTime: Infinity,
-    queryFn: async () =>
-      (await supabase.from("users").select("nome").eq("id", user!.id).maybeSingle()).data?.nome
-      ?? user!.email ?? "Alguém",
-  });
-
-  const chave = useMemo(() => (o.canal && user ? o.canal : null), [o.canal, user]);
+  const logado = !!user;
+  const chave = useMemo(() => (o.canal && logado ? o.canal : null), [o.canal, logado]);
+  // Sem loja resolvida (escopo "loja") ou com canal inválido = null = nenhum canal abre.
+  const topico = useMemo(() => resolverTopico({ canal: chave, escopo: o.escopo, tenantId }), [chave, o.escopo, tenantId]);
 
   const focosRef = useRef<Map<string, string | null>>(new Map());
-  const nomesRef = useRef<Map<string, string>>(new Map());
+  const chavesRef = useRef<Set<string>>(new Set());
   const meuFocoRef = useRef<string | null>(o.campoFocado ?? null);
 
   const rebuildRef = useRef<() => void>(() => {});
   rebuildRef.current = () => {
-    setPresentes(
-      [...nomesRef.current.entries()]
-        .filter(([key]) => key !== presenceKey)
-        .map(([key, nome]) => ({
-          userId: key.split("::")[0],
-          nome,
+    setBase(
+      [...chavesRef.current]
+        .filter((key) => key !== presenceKey)
+        .map((key) => ({
+          userId: userIdDaChave(key),
           campoFocado: focosRef.current.get(key) ?? null,
         })),
     );
   };
+  const nomes = useNomesColab(base.map((b) => b.userId));
+  const presentes = useMemo<PresencaColab[]>(
+    () => base.map((b) => ({ userId: b.userId, nome: nomes.get(b.userId) ?? "Alguém", campoFocado: b.campoFocado })),
+    [base, nomes],
+  );
 
   useEffect(() => {
-    if (!chave || !meuNome) return;
-    const remanescente = supabase.getChannels().find((c) => c.topic === `realtime:${chave}`);
+    if (!topico) return;
+    const remanescente = supabase.getChannels().find((c) => c.topic === `realtime:${topico}`);
     if (remanescente) void supabase.removeChannel(remanescente);
     focosRef.current = new Map();
-    nomesRef.current = new Map();
-    const ch = supabase.channel(chave, {
-      config: { presence: { key: presenceKey }, broadcast: { self: false } },
-    });
+    chavesRef.current = new Set();
+    const ch = supabase.channel(topico, opcoesCanalPresenca(presenceKey));
     ch.on("broadcast", { event: "campoFocado" }, (msg) => {
-      const p = msg.payload as { key?: string; campoFocado?: string | null; pedirEco?: boolean } | undefined;
-      if (!p?.key || p.key === presenceKey) return;
+      const p = msg.payload as { key?: unknown; campoFocado?: string | null; pedirEco?: boolean } | undefined;
+      if (!p || !chavePresencaValida(p.key) || p.key === presenceKey) return;   // chave fora do formato `userId::abaId` é ignorada
       if (p.pedirEco && meuFocoRef.current) {
         void ch.send({ type: "broadcast", event: "campoFocado", payload: { key: presenceKey, campoFocado: meuFocoRef.current } });
       }
       if (p.pedirEco && p.campoFocado == null) return;
-      focosRef.current.set(p.key, p.campoFocado ?? null);
+      if (!focosRef.current.has(p.key) && focosRef.current.size >= MAX_FOCOS) return;   // a chave vem da rede: o mapa tem teto
+      focosRef.current.set(p.key, typeof p.campoFocado === "string" ? p.campoFocado : null);
       rebuildRef.current();
     });
     ch.on("presence", { event: "sync" }, () => {
-      const state = ch.presenceState<{ nome: string }>();
-      const keys = new Set(Object.keys(state));
-      nomesRef.current = new Map(Object.entries(state).map(([k, metas]) => [k, metas[0]?.nome ?? "Alguém"]));
-      for (const k of [...focosRef.current.keys()]) if (!keys.has(k)) focosRef.current.delete(k);
+      const state = ch.presenceState();
+      // só chaves no formato esperado entram; o NOME não vem do payload (vem do banco, pelo id da chave)
+      chavesRef.current = new Set(Object.keys(state).filter(chavePresencaValida));
+      for (const k of [...focosRef.current.keys()]) if (!chavesRef.current.has(k)) focosRef.current.delete(k);
       rebuildRef.current();
       if (meuFocoRef.current) {
         void ch.send({ type: "broadcast", event: "campoFocado", payload: { key: presenceKey, campoFocado: meuFocoRef.current } });
@@ -97,34 +103,34 @@ export function useColabPresencaPagina(o: {
     });
     ch.subscribe((status) => {
       if (status === "SUBSCRIBED") {
-        void ch.track({ nome: meuNome });
+        void ch.track({});   // payload vazio: nada de nome nem e-mail no canal
         void ch.send({ type: "broadcast", event: "campoFocado", payload: { key: presenceKey, campoFocado: meuFocoRef.current } });
       }
     });
-    return () => { void supabase.removeChannel(ch); setPresentes([]); };
-  }, [chave, meuNome, presenceKey]);
+    return () => { void supabase.removeChannel(ch); focosRef.current = new Map(); chavesRef.current = new Set(); setBase([]); };
+  }, [topico, presenceKey]);
 
   // Emite o foco quando muda (sem recriar o canal).
   useEffect(() => {
     meuFocoRef.current = o.campoFocado ?? null;
-    if (!chave || !meuNome) return;
-    const ch = supabase.getChannels().find((c) => c.topic === `realtime:${chave}`);
+    if (!topico) return;
+    const ch = supabase.getChannels().find((c) => c.topic === `realtime:${topico}`);
     if (ch) void ch.send({ type: "broadcast", event: "campoFocado", payload: { key: presenceKey, campoFocado: o.campoFocado ?? null } });
-  }, [o.campoFocado, chave, meuNome, presenceKey]);
+  }, [o.campoFocado, topico, presenceKey]);
 
   // Aba que volta do background re-anuncia o foco + pede eco (perdeu broadcasts em bg).
   useEffect(() => {
-    if (!chave || !meuNome) return;
+    if (!topico) return;
     const onVis = () => {
       if (document.visibilityState !== "visible") return;
-      const ch = supabase.getChannels().find((c) => c.topic === `realtime:${chave}`);
+      const ch = supabase.getChannels().find((c) => c.topic === `realtime:${topico}`);
       if (!ch) return;
       void ch.send({ type: "broadcast", event: "campoFocado", payload: { key: presenceKey, campoFocado: meuFocoRef.current } });
       void ch.send({ type: "broadcast", event: "campoFocado", payload: { key: presenceKey, campoFocado: null, pedirEco: true } });
     };
     document.addEventListener("visibilitychange", onVis);
     return () => document.removeEventListener("visibilitychange", onVis);
-  }, [chave, meuNome, presenceKey]);
+  }, [topico, presenceKey]);
 
   return { presentes };
 }

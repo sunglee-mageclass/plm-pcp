@@ -20,6 +20,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useActiveTenantId } from "@/hooks/useActiveTenantId";
+import { opcoesCanalDados, resolverTopico } from "@/lib/realtime/topico";
 import { TEXTO_SESSAO_EXPIRADA, mensagemErro } from "@/lib/erro-mensagem";
 import { BUCKET, uploadFile } from "@/components/planejamento/modelo-shared";
 import {
@@ -239,9 +240,10 @@ export function useIntegracaoAoVivo(ids: string[]): void {
     let h = 0;
     for (let i = 0; i < chaveIds.length; i++) h = (h * 31 + chaveIds.charCodeAt(i)) | 0;
     const sufixo = Math.random().toString(36).slice(2);
-    const topico = `integracao-lista:${tenantId}:${(h >>> 0).toString(36)}:${sufixo}`;
+    const topico = resolverTopico({ canal: `integracao-lista:${(h >>> 0).toString(36)}:${sufixo}`, tenantId });
+    if (!topico) return;
     let t: ReturnType<typeof setTimeout> | null = null;
-    const ch = supabase.channel(topico);
+    const ch = supabase.channel(topico, opcoesCanalDados());
     ch.on("postgres_changes", { event: "UPDATE", schema: "public", table: "modelos", filter: `id=in.(${chaveIds})` }, () => {
       if (t) clearTimeout(t);
       t = setTimeout(() => {

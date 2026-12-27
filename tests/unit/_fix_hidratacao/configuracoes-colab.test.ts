@@ -6,7 +6,7 @@
 // - "manter meu" → grava o meu sobre o novo (base = servidor, sem P0409); "usar o novo" → a tela adota;
 // - P0409 da RPC (sem eco) → relê + conflito no banner;
 // - conflito no KANBAN (régua própria) → banner + "usar o novo";
-// - trocar de loja limpa conflitos/banner e troca o canal de presença (`colab:config-loja:<loja>`);
+// - trocar de loja limpa conflitos/banner e troca o canal de presença (canal lógico `colab:config-loja:<loja>`; tópico real `t:<loja ativa>:...`, Deploy E (b) Tarefa 10);
 // - cada bloco tem o seu `data-colab-path` (P-124 A — anel por bloco).
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
@@ -192,7 +192,7 @@ describe("Config da Loja colaborativa — T4 (banner, merge, resolução, presen
     const orig = FAKE.supabase.channel;
     vi.spyOn(FAKE.supabase, "channel").mockImplementation((...a: any[]) => { canais.push(String(a[0])); return orig(...a); });
     const qc = await abrirPagina();
-    await aguardar(() => canais.includes("colab:config-loja:t1"), "canal de presença da loja t1");
+    await aguardar(() => canais.includes("t:t1:colab:config-loja:t1"), "canal de presença da loja t1");
     await digitar(kw()!, `${ORIGINAL}, Sardinha`);
     FAKE.linhas.tenant_config[0].keywords = "DO OUTRO ADMIN";
     await ecoDoOutroAdmin();
@@ -203,7 +203,7 @@ describe("Config da Loja colaborativa — T4 (banner, merge, resolução, presen
     expect(texto()).not.toContain("a resolver");
     expect(texto()).not.toContain("Alguém salvou agora");
     expect(salvar().disabled).toBe(false);
-    await aguardar(() => canais.includes("colab:config-loja:t2"), "canal de presença da loja t2");
+    await aguardar(() => canais.includes("t:t1:colab:config-loja:t2"), "canal de presença da loja t2"   /* a loja ativa do mock é fixa em t1; o canal lógico segue a loja da tela */);
   });
 
   it("cada bloco tem o seu data-colab-path (P-124 A) e o diálogo de Requisitos anuncia o seu", async () => {
