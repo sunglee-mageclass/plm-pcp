@@ -39,6 +39,10 @@ describe("Manual: seção de colaboração em tempo real", () => {
     expect(t).toMatch(/rola a tela sem mexer o mouse/);
     expect(t).toMatch(/Auditoria/);
     expect(t).toMatch(/não muda nada/);
+    // fora de campo, sobre barra parada ou tabela que rola de lado a seta some; nas linhas de custo ela também depende de as telas estarem iguais
+    expect(t).toMatch(/barra que fica parada/);
+    expect(t).toMatch(/tabela que rola de lado/);
+    expect(t).toMatch(/linhas de custo/);
     // sem termo de programação nem número de milissegundo (mesma lista dos outros testes do Manual)
     expect(t).not.toMatch(/gatilho|trigger|RPC|migration|jsonb|deploy|banco de dados|payload|query|\bAPI\b|rollback|\bmd5\b|\bms\b|milissegundo|realtime|canal|\.tsx?\b/i);
   });

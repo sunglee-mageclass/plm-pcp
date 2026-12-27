@@ -187,7 +187,7 @@ Conferido e NÃO afeta: o `20261231450000_explosao_semente_vazia_liga_down` guar
 
 ## Deploy E (em construção) — parte (e) setas ao vivo: roteiro da prévia e ficha da medida
 
-> Regras do código, as 7 respostas de "Como alguém fura isto?" e o limite aceito (fila item 27): `colaboracao-e-carga.md` › "Setas por registro". **Sem migration e sem `_down`:** a parte (e) só mexe no site (nenhum arquivo em `supabase/`); a volta é o SITE anterior, e a presença segue a regra da `999805` acima (sem as policies, o site novo perde só a presença: anéis e setas, nunca dado). Manual: seção "A seta de quem está com você" (`colaboracao.ts`).
+> Regras do código, as 7 respostas de "Como alguém fura isto?" e o limite aceito (fila item 27): `colaboracao-e-carga.md` › "Setas por registro". **Sem migration e sem `_down`:** a parte (e) só mexe no site (nenhum arquivo em `supabase/`); a volta é o SITE anterior. As linhas do "Kit da parte (b)" que falam em "migrations da parte (e)" e em "`_down` da parte (e)" não se aplicam a ela: não existem, e a presença segue a regra da `999805` acima (sem as policies, o site novo perde só a presença: anéis e setas, nunca dado). Manual: seção "A seta de quem está com você" (`colaboracao.ts`).
 
 ### Roteiro da prévia (2 navegadores, 2 pessoas da MESMA loja DESCARTÁVEL da cópia local; NUNCA na loja Ave Rara nem em produção)
 
@@ -199,7 +199,7 @@ Cobertura: (a) e (b) nas 6 telas (card, Plan. Tecido, Explosão, OC Tecido, OC A
 - **(b)** registros DIFERENTES da mesma tela (outra OC, outro card, outra coleção): nenhuma seta.
 - **(c)** parar o mouse por 5 s: a seta some nos outros.
 - **(d)** fechar o acordeão de um lado: a seta some, não pula de campo.
-- **(e)** quem só lê, com o mouse sobre campo desabilitado: a seta aparece e quem só lê também aparece para o outro. Conferir o leitor de `fieldset` desabilitado em Chrome E em Firefox.
+- **(e)** quem só lê, com o mouse sobre campo desabilitado, em Chrome E em Firefox (o leitor de `fieldset` desabilitado): pela regra, quem só lê vê as setas e a dele aparece para o outro; anotar o que cada navegador fez de verdade.
 - **(f)** abrir "Descartar alterações?" por cima: a seta não fica sobre o aviso.
 - **(g)** no celular: nenhuma seta, de nenhum lado (nem a minha vai para os outros).
 - **(h)** outra loja no mesmo endereço, na mesma tela e no mesmo registro: nada aparece.

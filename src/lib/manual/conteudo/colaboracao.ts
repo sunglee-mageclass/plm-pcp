@@ -46,6 +46,7 @@ const TRABALHAR_EM_EQUIPE: SecaoConteudoManual[] = [
         "Só vê a seta quem está no mesmo card, na mesma coleção ou na mesma OC. Em outro card, outra coleção ou outra OC, nada aparece.",
         "A seta mostra onde está o mouse da pessoa e o nome dela, não o que ela digita.",
         "Regra principal: a seta aparece quando a pessoa está num campo; fora dele, só aparece se as duas telas estiverem iguais. Telas iguais são as que têm a janela do mesmo tamanho e as mesmas seções abertas. Se uma pessoa abriu uma seção que a outra não abriu, a seta some até a pessoa entrar num campo de novo.",
+        "Fora de campo, sobre uma barra que fica parada na tela ou sobre uma tabela que rola de lado, a seta some. Nas linhas de custo, a seta também só aparece se as duas telas estiverem iguais.",
         "Quando a pessoa fica 5 segundos sem mexer o mouse, ou quando ela sai do card, a seta some.",
         "Se a pessoa rola a tela sem mexer o mouse, a seta dela some e volta quando ela mexer de novo.",
         "Quem só lê também vê as setas dos outros, e a seta de quem só lê aparece para os outros.",
