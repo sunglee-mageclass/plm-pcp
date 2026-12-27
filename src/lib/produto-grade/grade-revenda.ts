@@ -35,7 +35,8 @@ import {
   textoAvisoGradePelaOc,
   type DonoGrade,
 } from "@/lib/grade-comprado";
-import { lerGradeForaProporcao } from "@/lib/erro-mensagem";
+import { lerGradeForaProporcao, mensagemGradeComprado } from "@/lib/erro-mensagem";
+import { ehMotivoGradePeloDono } from "@/lib/grade-dono-recusa";
 import { textoGradeLacrada, type Lacre } from "@/lib/lacrado";
 import { ehOrigemComprada, normalizarOrigem } from "@/lib/origem";
 import { ConflitoProdutoError } from "./salvar";
@@ -241,4 +242,24 @@ export function textoRecusaForaProporcao(
 export function ehRecusaForaProporcao(e: unknown): boolean {
   const msg = (e as { message?: unknown } | null)?.message;
   return typeof msg === "string" && /^\s*grade_fora_proporcao\b/.test(msg);
+}
+
+/** O banco recusou o Salvar porque a grade já tem dono (OC encomendada ou recebido)? A tela relê o dono para a matriz travar na hora. */
+export function ehRecusaGradePeloDono(e: unknown): boolean {
+  return ehMotivoGradePeloDono((e as { message?: unknown } | null)?.message);
+}
+
+/**
+ * O dono da grade chegou AO VIVO (outra pessoa vinculou o produto a uma OC, ou o recebimento/CQ foi confirmado) com a grade desta linha em edição: o aviso do descarte.
+ * Mesmos textos de quando o banco recusa (`mensagemGradeComprado`) + a frase que o Exportar já usa para a grade que voltou ao valor salvo. `null` = a grade é livre (nada a avisar).
+ */
+export function textoGradeVoltouPeloDono(dono: Pick<DonoGrade, "estado" | "ocNumero"> | null | undefined, nome?: string | null): string | null {
+  if (dono?.estado !== "real" && dono?.estado !== "oc") return null;
+  const n = (dono.ocNumero ?? "").trim();
+  const motivo =
+    dono.estado === "real"
+      ? TEXTO_GRADE_REAL_EXISTE
+      : (mensagemGradeComprado("P0001", n ? `grade_pela_oc: ${n}` : "grade_pela_oc") ?? textoAvisoGradePelaOc(n));
+  const quem = (nome ?? "").trim();
+  return `${quem ? `${quem}: ` : ""}${motivo} A grade que você digitou voltou ao valor salvo.`;
 }

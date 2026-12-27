@@ -5,7 +5,7 @@
 //    editar só a grade pela lista reconstruiria a ficha (frágil, pode apagar o BOM). As CORES do produto também se mexem só no Sheet.
 //  - PR-3: a REVENDA edita MESMO enviada à Explosão (igual ao Sheet); a matriz editável tem teclado PRÓPRIO (Enter desce / Tab ao lado entre as
 //    células de tamanho, atributo `data-matriz-cel` — não colide com o teclado das linhas de produto da tabela-mãe).
-import { useMemo, type RefObject } from "react";
+import { useId, useMemo, type RefObject } from "react";
 import { AlertTriangle, ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { NumberInput } from "@/components/shared/NumberInput";
@@ -233,11 +233,15 @@ function MatrizGradeRevenda({
   onSujoChange?: (sujo: boolean) => void;
 }) {
   const nums = useMemo(() => g.cores.map((c) => c.num), [g.cores]);
+  const idBase = useId();
+  /** Id do aviso de cada cor fora da proporção (as células da cor apontam para ele: `aria-describedby`). */
+  const idAviso = (num: number) => `${idBase}-fora-${num}`;
   const rotuloDe = new Map(g.colunas.map((c) => [c.chave, c.rotulo]));
   const corDe = new Map(g.cores.map((c) => [c.num, c.label]));
   const r = useRascunhoGradeRevenda({
     modeloId: modelo.id,
     nome,
+    refProduto: modelo.ref,
     origem: g.origem,
     rev: g.rev,
     grades: g.gradePorCor,
@@ -245,6 +249,7 @@ function MatrizGradeRevenda({
     tamanhos: g.tamanhos,
     sc: salvar,
     lacre,
+    dono: g.dono,
     acessorio,
     proporcao: g.proporcaoPesos,
     cores: g.cores,
@@ -317,6 +322,8 @@ function MatrizGradeRevenda({
               aria-label={`Quantidade de ${corDe.get(num) ?? `variante ${num}`} no tamanho ${rotuloDe.get(t) ?? t} de ${nome}`}
               data-qtd-celula={`${num}:${t}`}
               {...(pos ? propsDaCelula(pos.linha, pos.coluna) : {})}
+              aria-invalid={fora.has(num) ? true : undefined}
+              aria-describedby={fora.has(num) ? idAviso(num) : undefined}
               data-editada={editada ? "" : undefined}
               className={`h-8 w-full min-w-14 border-0 text-center ${editada ? "bg-amber-100 ring-1 ring-amber-400 dark:bg-amber-950/40" : ""}`}
               value={qtd}
@@ -330,7 +337,8 @@ function MatrizGradeRevenda({
       {r.foraProporcao.map((f) => (
         <div
           key={f.num}
-          role="alert"
+          id={idAviso(f.num)}
+          aria-live="polite"
           data-fora-proporcao={f.num}
           className="flex flex-wrap items-center gap-2 rounded-md border border-destructive/40 bg-destructive/10 p-2 text-xs"
         >

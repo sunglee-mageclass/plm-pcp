@@ -7,6 +7,8 @@ import type { OmissaoProduto } from "./salvar";
 export type ResultadoLinha = {
   id: string;
   nome: string;
+  /** REF oficial do card (`ModeloGradeEntrada.ref`): o resumo nomeia a linha que falhou como "REF – Nome"; sem REF, só o nome. */
+  ref?: string | null;
   tipo: "ok" | "conflito" | "erro";
   /** `ok` + `enviou:false` = tudo o que a pessoa mexeu estava travado/sem permissão: nada foi ao servidor. */
   enviou?: boolean;
@@ -28,11 +30,19 @@ function listar(itens: readonly string[]): string {
   return `${itens.slice(0, 3).join("; ")} e mais ${itens.length - 3}`;
 }
 
+/** Como o aviso chama a linha que falhou: "REF – Nome" (sem REF, só o nome). */
+const rotuloLinha = (r: ResultadoLinha): string => {
+  const ref = (r.ref ?? "").trim();
+  return ref ? `${ref} – ${r.nome}` : r.nome;
+};
+
 export function resumoSalvar(rs: readonly ResultadoLinha[]): ResumoSalvar {
   const salvos = rs.filter((r) => r.tipo === "ok" && r.enviou !== false).length;
   const conflitos = rs.filter((r) => r.tipo === "conflito").length;
   const recusadosPeloLacre = rs.filter((r) => r.tipo === "erro" && r.lacrado === true);
-  const erros = rs.filter((r) => r.tipo === "erro" && r.lacrado !== true).length;
+  // Uma linha (produto) conta 1 vez, mesmo que 2 rascunhos dela (cabeçalho e grade) tenham falhado.
+  const comErro = [...new Map(rs.filter((r) => r.tipo === "erro" && r.lacrado !== true).map((r) => [r.id, r])).values()];
+  const erros = comErro.length;
   const falhas = conflitos + erros + recusadosPeloLacre.length;
   const travadas = rs.flatMap((r) =>
     (r.omitidas ?? []).filter((o) => o.motivo === "travada").map((o) => `${r.nome} (${o.rotulo})`),
@@ -52,7 +62,7 @@ export function resumoSalvar(rs: readonly ResultadoLinha[]): ResumoSalvar {
   }
   if (erros > 0)
     partes.push(
-      `${plural(erros, "linha não salvou", "linhas não salvaram")} — veja o aviso vermelho na própria linha.`,
+      `${plural(erros, "linha não salvou", "linhas não salvaram")} — veja o aviso vermelho na própria linha: ${listar(comErro.map(rotuloLinha))}.`,
     );
   if (travadas.length > 0) {
     partes.push(`Travado pela Integração (não enviado): ${listar(travadas)}.`);

@@ -441,7 +441,7 @@ function ExportarCorpo({
       const texto = textoResultadoExport(r);
       if (r.conflito === 0 && r.erro === 0) toast.success(`${texto}.`);
       else {
-        // Diz QUAL produto o banco recusou e por quê (em português). Recusa da grade por lacre (produto fechado depois que a prévia abriu) não deixa célula marcada: ela volta ao valor salvo.
+        // Diz QUAL produto o banco recusou e por quê (em português). Recusa da grade por lacre (produto fechado depois que a prévia abriu) ou por dono da grade (OC encomendada / recebido: a prévia não sabe) não deixa célula marcada: ela volta ao valor salvo.
         const recusas = textoRecusas([rp, rg, rs], (id) => rotuloDoProduto(rotulosVistosRef.current, id));
         const marcados = restamMarcados(rp, rg, rs) ? " Os que não salvaram continuam marcados." : "";
         toast.warning(`${texto}.${marcados}${recusas ? ` ${recusas}` : ""}`);
@@ -485,7 +485,7 @@ function ExportarCorpo({
             prox.set(id, resto);
           }
         }
-        // Grade recusada por LACRE: a célula volta ao valor salvo (senão a mesma recusa se repetiria a cada Salvar). As outras células do produto e os outros produtos ficam como estão.
+        // Grade recusada por LACRE ou por DONO da grade (OC/recebido): a célula volta ao valor salvo (senão a mesma recusa se repetiria a cada Salvar). As outras células do produto e os outros produtos ficam como estão.
         const sem = tirarGradeRecusadaPorLacre(prox, enviados, rg);
         for (const id of sem.produtosLimpos) revBaseRef.current.delete(id);
         return sem.sujas;

@@ -484,7 +484,9 @@ describe("E2 — dono da grade e proporção na lista", () => {
     expect(alertaCor(t.container, 1)).toBeNull(); // a outra cor não foi tocada
     await salvar();
     expect(chamadasGrade()).toHaveLength(0);
-    expect(expandida(t.container).querySelector("[data-erro-grade]")?.textContent).toContain("Verifique a proporção.");
+    // o aviso da cor basta: o bloqueio local NÃO grava um 2º alerta igual no topo da matriz (menor 6)
+    expect(expandida(t.container).querySelector("[data-erro-grade]")).toBeNull();
+    expect(alertaCor(t.container, 2)!.textContent).toContain("Verifique a proporção.");
     expect(cel(t.container, 2, "38|P").value).toBe("3"); // o rascunho fica
     await act(async () => cel(t.container, 2, "38|P").blur()); // o clique no botão tira o foco do campo (o campo focado mostra o que se digita)
     await clicar(botaoSugestao(t.container, 2));
@@ -496,6 +498,34 @@ describe("E2 — dono da grade e proporção na lista", () => {
     expect(chs).toHaveLength(1);
     const cor2 = (chs[0][1] as any)._grades.find((g: any) => g.variante_numero === 2);
     expect(cor2.grades).toEqual({ "36|PP": 1, "38|P": 4 });
+    await t.desmontar();
+  });
+
+  it("acessibilidade: a célula da cor fora da proporção tem aria-invalid + aria-describedby para o aviso, e o aviso é aria-live=polite (sem role=alert que re-anuncia a cada tecla)", async () => {
+    revenda();
+    const t = await montar();
+    await abrir(t.container);
+    await digitar(cel(t.container, 2, "38|P"), "3");
+    const alerta = alertaCor(t.container, 2)!;
+    expect(alerta.getAttribute("aria-live")).toBe("polite");
+    expect(alerta.getAttribute("role")).toBeNull();
+    expect(alerta.id).not.toBe("");
+    const c = cel(t.container, 2, "38|P");
+    expect(c.getAttribute("aria-invalid")).toBe("true");
+    expect(c.getAttribute("aria-describedby")).toBe(alerta.id);
+    expect(cel(t.container, 2, "36|PP").getAttribute("aria-describedby")).toBe(alerta.id); // toda a linha da cor aponta para o aviso
+    expect(cel(t.container, 1, "36|PP").getAttribute("aria-invalid")).toBeNull(); // a outra cor não
+    await t.desmontar();
+  });
+
+  it("a leitura do CQ (`cad`) falha: 'Não foi possível carregar a grade…' e a matriz NÃO é editável (nunca vira 'livre')", async () => {
+    revenda();
+    estado.falhaTabela = "cad";
+    const t = await montar();
+    await abrir(t.container);
+    expect(expandida(t.container).textContent).toContain("Não foi possível carregar a grade deste produto.");
+    expect(expandida(t.container).querySelector("[data-testid=matriz-revenda]")).toBeNull();
+    expect(cel(t.container, 1, "36|PP")).toBeNull();
     await t.desmontar();
   });
 

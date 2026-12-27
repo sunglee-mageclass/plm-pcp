@@ -530,7 +530,7 @@ describe("resumoSalvar — resultado PARCIAL", () => {
     expect(r.tom).toBe("aviso");
     expect(r.texto).toBe("1 produto salvo; 2 não salvaram.");
     expect(r.detalhe).toContain("1 produto foi fechado (lacrado) antes do Salvar e a grade voltou ao valor salvo: Vestido.");
-    expect(r.detalhe).toContain("1 linha não salvou — veja o aviso vermelho na própria linha.");
+    expect(r.detalhe).toContain("1 linha não salvou — veja o aviso vermelho na própria linha: Saia.");
     // o nome do produto lacrado não vai para a frase do aviso vermelho e a conta do aviso não inclui o lacre
     expect(r.detalhe).not.toMatch(/2 linhas não salvaram/);
   });
@@ -734,5 +734,26 @@ describe("ordenar por coluna (valor SALVO, vazio por último, estável)", () => 
     expect(
       ordenarLinhasProduto(l, byKey("linha_id")!, "asc", resolver).map((x) => x.modeloId),
     ).toEqual(["B", "A"]);
+  });
+});
+
+// Task 10, I2: o resumo diz QUAL linha não salvou ("REF – Nome"; até 3, depois "e mais N").
+describe("resumoSalvar — as linhas com erro são nomeadas (REF – Nome)", () => {
+  const erro = (id: string, nome: string, ref?: string | null) => ({ id, nome, ref, tipo: "erro" as const });
+  it("1 erro com REF: 'REF – Nome'", () => {
+    const r = resumoSalvar([erro("A", "Vestido Lia", "BEL-001")]);
+    expect(r.detalhe).toBe("1 linha não salvou — veja o aviso vermelho na própria linha: BEL-001 – Vestido Lia.");
+  });
+  it("sem REF (vazia ou ausente): só o nome", () => {
+    const r = resumoSalvar([erro("A", "Vestido Lia", null), erro("B", "Saia", "  ")]);
+    expect(r.detalhe).toBe("2 linhas não salvaram — veja o aviso vermelho na própria linha: Vestido Lia; Saia.");
+  });
+  it("mais de 3: nomeia 3 e diz quantas faltam", () => {
+    const r = resumoSalvar([erro("A", "A", "R1"), erro("B", "B", "R2"), erro("C", "C", "R3"), erro("D", "D", "R4")]);
+    expect(r.detalhe).toBe("4 linhas não salvaram — veja o aviso vermelho na própria linha: R1 – A; R2 – B; R3 – C e mais 1.");
+  });
+  it("o mesmo produto com 2 rascunhos falhando (cabeçalho e grade) conta e aparece 1 vez", () => {
+    const r = resumoSalvar([erro("A", "Vestido", "R1"), erro("A", "Vestido", "R1")]);
+    expect(r.detalhe).toBe("1 linha não salvou — veja o aviso vermelho na própria linha: R1 – Vestido.");
   });
 });

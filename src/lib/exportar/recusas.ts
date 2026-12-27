@@ -1,10 +1,11 @@
 // Visão Geral (Exportar dados editável) — o que a pessoa vê quando o banco RECUSA um produto no Salvar, e o que sai das células tocadas.
 //   idsRecusadosPorLacre → produtos cuja GRADE o banco recusou por lacre (`lacrado_grade_travada`): o produto foi fechado depois que a prévia abriu
-//   tirarGradeRecusadaPorLacre → volta essas células ao valor salvo (sai de `sujas`), para a mesma recusa não se repetir a cada Salvar; as outras células do produto ficam
+//   idsGradeVoltouAoSalvo → idem + os recusados porque a grade já tem DONO (OC encomendada / recebido: `donoGrade`) — a prévia não sabe a OC, quem decide é o banco (Ruling T10-x)
+//   tirarGradeRecusadaPorLacre → volta as células desses produtos ao valor salvo (sai de `sujas`), para a mesma recusa não se repetir a cada Salvar; as outras células do produto ficam
 //   textoRecusas → "Produto: motivo" de cada recusa (até 3, depois "e mais N"), em português simples: código do banco conhecido vira frase, código desconhecido vira uma frase geral (nunca o código cru);
 //     produto sem nome na prévia = REF/SKU, senão "Um dos produtos"
 //   lembrarRotulo / rotuloDoProduto → o nome (ou REF/SKU) de cada produto visto na prévia, para o aviso dizer QUAL produto foi recusado
-//   restamMarcados → sobrou alguma célula marcada que a pessoa ainda precisa resolver? (a recusa por lacre não conta: a célula já voltou)
+//   restamMarcados → sobrou alguma célula marcada que a pessoa ainda precisa resolver? (a recusa por lacre ou por dono da grade não conta: a célula já voltou)
 import { lerGradeForaProporcao, mensagemBackend, mensagemGradeComprado } from "@/lib/erro-mensagem";
 import { TEXTO_VERIFIQUE_PROPORCAO } from "@/lib/grade-comprado";
 import { ladoTamanho } from "@/lib/tamanho";
@@ -18,8 +19,19 @@ export function idsRecusadosPorLacre(rg: ResultadoExport): Set<string> {
   return ids;
 }
 
+/** A grade deste item voltou ao valor salvo: o banco recusou por lacre OU porque a grade já tem dono (OC encomendada / recebido). */
+const gradeVoltouAoSalvo = (r: { status: string; lacrado?: boolean; donoGrade?: boolean }): boolean =>
+  r.status === "erro" && (r.lacrado === true || r.donoGrade === true);
+
+/** Produtos cuja grade o banco recusou por lacre ou por dono da grade (OC / recebido): a célula digitada volta ao valor salvo. */
+export function idsGradeVoltouAoSalvo(rg: ResultadoExport): Set<string> {
+  const ids = new Set<string>();
+  for (const [id, r] of rg.porLinha) if (gradeVoltouAoSalvo(r)) ids.add(id);
+  return ids;
+}
+
 /**
- * `sujas` sem as células de GRADE (`gplan__*`) dos produtos recusados por lacre — só as que foram MANDADAS e não foram editadas de novo durante o envio (`Object.is`, como o resto do Salvar).
+ * `sujas` sem as células de GRADE (`gplan__*`) dos produtos recusados por lacre ou por dono da grade — só as que foram MANDADAS e não foram editadas de novo durante o envio (`Object.is`, como o resto do Salvar).
  * Sem nada a tirar devolve o MESMO Map. Produto que fica sem nenhuma célula sai do Map (e `produtosLimpos` o diz, para quem chama soltar a base de `rev` dele).
  */
 export function tirarGradeRecusadaPorLacre(
@@ -29,7 +41,7 @@ export function tirarGradeRecusadaPorLacre(
 ): { sujas: Map<string, Record<string, unknown>>; produtosLimpos: string[] } {
   const prox = new Map(sujas);
   const produtosLimpos: string[] = [];
-  for (const id of idsRecusadosPorLacre(rg)) {
+  for (const id of idsGradeVoltouAoSalvo(rg)) {
     const mandado = enviados.get(id);
     const atual = sujas.get(id);
     if (!mandado || !atual) continue;
@@ -64,7 +76,9 @@ function textoForaProporcaoComCor(bruto: string, cor: string): string | null {
   if (!f) return null;
   const base = `A grade da cor ${cor} não segue a proporção do produto.`;
   const itens = Object.entries(f.esperado).filter(([, q]) => q > 0);
-  if (itens.length === 0 || itens.some(([t]) => t.includes("?"))) return `${base} ${TEXTO_VERIFIQUE_PROPORCAO}`;
+  // Sem linha certa para mostrar (produto sem proporção): devolve `null` e o texto geral do banco ("Defina a proporção no produto…") assume, sem o "Verifique" enganoso.
+  if (itens.length === 0) return null;
+  if (itens.some(([t]) => t.includes("?"))) return `${base} ${TEXTO_VERIFIQUE_PROPORCAO}`;
   const linha = itens.map(([t, q]) => `${ladoTamanho(t, "letra") ?? t} ${q}`).join(" · ");
   return `${base} Para o total dela, a linha certa é: ${linha}. ${TEXTO_VERIFIQUE_PROPORCAO}`;
 }
@@ -101,7 +115,7 @@ export function textoRecusas(canais: readonly ResultadoExport[], nomeDe: (id: st
       if (vistos.has(chave)) continue;
       vistos.add(chave);
       const nome = String(nomeDe(id) ?? "").trim() || PRODUTO_SEM_NOME;
-      const fim = r.lacrado === true ? " A grade que você digitou voltou ao valor salvo." : "";
+      const fim = gradeVoltouAoSalvo(r) ? " A grade que você digitou voltou ao valor salvo." : "";
       linhas.push(`${nome}: ${motivo}${/[.!?]$/.test(motivo) ? "" : "."}${fim}`);
     }
   }
@@ -111,12 +125,12 @@ export function textoRecusas(canais: readonly ResultadoExport[], nomeDe: (id: st
   return mais > 0 ? `${mostradas} E mais ${mais} ${mais === 1 ? "recusa" : "recusas"}.` : mostradas;
 }
 
-/** Depois do Salvar, ficou alguma célula marcada para a pessoa resolver? Conflito e erro mantêm as marcas; erro de grade por lacre não (a célula voltou ao valor salvo). */
+/** Depois do Salvar, ficou alguma célula marcada para a pessoa resolver? Conflito e erro mantêm as marcas; erro de grade por lacre ou por dono da grade não (a célula voltou ao valor salvo). */
 export function restamMarcados(rp: ResultadoExport, rg: ResultadoExport, rs: ResultadoExport): boolean {
   const ruim = (r: { status: string }) => r.status !== "salvo";
   for (const r of rp.porLinha.values()) if (ruim(r)) return true;
   for (const r of rs.porLinha.values()) if (ruim(r)) return true;
-  for (const r of rg.porLinha.values()) if (ruim(r) && !(r.status === "erro" && r.lacrado === true)) return true;
+  for (const r of rg.porLinha.values()) if (ruim(r) && !gradeVoltouAoSalvo(r)) return true;
   return false;
 }
 

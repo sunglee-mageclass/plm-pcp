@@ -11,6 +11,10 @@
 // — então o rascunho DESTA grade é descartado (volta ao servidor; "Salvar (N)", banner e selo saem junto), a pessoa é avisada UMA vez e reabrir NÃO o ressuscita.
 // Só esta grade: as outras linhas e o resto da MESMA linha (nome, preço…) são outros rascunhos e ficam como estão.
 //
+// DONO DA GRADE (E2, Task 10 I1): mesma armadilha com o dono — outra pessoa vincula o produto a uma OC (ou o recebimento/CQ é confirmado) e a lista relê `dono` = `oc`/`real` com este rascunho sujo.
+// As células travam e o Salvar seria recusado (`grade_pela_oc`/`grade_real_existe`): o rascunho DESTA grade é descartado pelo MESMO efeito do lacre (1 efeito só: nunca 2 avisos), com o aviso do dono,
+// esperando o Salvar em voo acabar. Se o banco recusar por dono (aba velha: a lista ainda achava a grade livre), a leitura da grade é invalidada e a matriz trava na hora.
+//
 // PROPORÇÃO (E2, mão dupla produto ↔ card): a cor TOCADA tem de seguir a proporção do produto (a mesma conta do banco, `coresForaDaProporcao`). A tela marca a cor, mostra a linha certa
 // ("Usar sugestão") e o Salvar NÃO chama o servidor com cor fora da proporção ("Verifique a proporção." + a cor). Se o banco recusar mesmo assim (aba velha: a proporção do produto
 // mudou), a recusa `grade_fora_proporcao` vira o mesmo texto, com o nome da cor, e a grade é relida. Depois de salvar, as telas do produto (`produtos-acabados`) são relidas.
@@ -23,18 +27,19 @@ import { lerGradeServidorComprado } from "@/components/planejamento/planejamento
 import { mensagemLacrado } from "@/lib/erro-mensagem";
 import { textoDesfeitoPeloLacre, type Lacre } from "@/lib/lacrado";
 import type { Origem } from "@/lib/origem";
-import { TEXTO_VERIFIQUE_PROPORCAO } from "@/lib/grade-comprado";
+import { TEXTO_VERIFIQUE_PROPORCAO, type DonoGrade } from "@/lib/grade-comprado";
 import {
   celulasDaGrade,
   chaveCelula,
   coresForaDaProporcao,
   ehRecusaForaProporcao,
+  ehRecusaGradePeloDono,
   linhaComEdicoes,
   qtdValida,
   salvarGradeRevenda,
   separarChave,
   TEXTO_CONFLITO_GRADE,
-  textoCorForaProporcao,
+  textoGradeVoltouPeloDono,
   textoRecusaForaProporcao,
   type CorForaProporcao,
   type GradePorCor,
@@ -56,6 +61,7 @@ function useEstavel<T>(valor: T): T {
 export function useRascunhoGradeRevenda({
   modeloId,
   nome,
+  refProduto = null,
   origem,
   rev,
   grades,
@@ -63,6 +69,7 @@ export function useRascunhoGradeRevenda({
   tamanhos,
   sc,
   lacre,
+  dono = null,
   acessorio = false,
   proporcao = null,
   cores = [],
@@ -71,6 +78,8 @@ export function useRascunhoGradeRevenda({
 }: {
   modeloId: string;
   nome: string;
+  /** REF oficial do card: o resumo do Salvar em lote nomeia a linha que falhou como "REF – Nome". */
+  refProduto?: string | null;
   origem: Origem;
   /** `modelos.rev` lido junto com a grade (base do CAS). */
   rev: number | null;
@@ -82,6 +91,8 @@ export function useRascunhoGradeRevenda({
   sc: SalvarCtx;
   /** O lacre do card AGORA (`lacreDaLinha(modelo)`): ao virar lacrado com o rascunho sujo, o rascunho da grade é descartado e a pessoa avisada. */
   lacre?: Pick<Lacre, "lacrado" | "porNome"> | null;
+  /** Quem manda na grade AGORA (`useProdutoGradeTamanhos().dono`): ao virar `oc`/`real` com o rascunho sujo, o rascunho da grade é descartado e a pessoa avisada. */
+  dono?: DonoGrade | null;
   /** Grupo do produto = Acessórios (grade única `{UN: total}`, sempre na proporção). */
   acessorio?: boolean;
   /** `grade_proporcao` do produto (tamanho → peso); `null` = não lida (a conferência local não bloqueia: o servidor confere). */
@@ -133,10 +144,6 @@ export function useRascunhoGradeRevenda({
       linhaDe: (num) => linhaComEdicoes(conferidaRef.current[num], editadas, num),
     });
   }, []);
-  /** Texto do alerta da linha: "Verifique a proporção." + cada cor fora (nome + a linha certa). */
-  const textoForaDaProporcao = (fora: readonly CorForaProporcao[]) =>
-    fora.map((f) => textoCorForaProporcao(f, corDeRef.current(f.num) ?? `Cor ${f.num}`, rotuloRef.current)).join(" ");
-
   const salvarFn = useCallback(
     async (mudancas: Partial<Celulas>) => {
       setErro(null);
@@ -149,12 +156,10 @@ export function useRascunhoGradeRevenda({
         (revBaseRef.current == null || salvoPelaLinha > revBaseRef.current)
           ? salvoPelaLinha
           : revBaseRef.current;
-      // Cor fora da proporção do produto: nem chama o servidor (ele recusaria igual). O rascunho fica; a cor já está marcada na matriz.
+      // Cor fora da proporção do produto: nem chama o servidor (ele recusaria igual). O rascunho fica; a cor já está marcada na matriz com o aviso dela (o mesmo texto) — por isso NÃO se grava `erro` aqui (seriam 2 alertas iguais).
       const fora = foraDaProporcaoDe(enviadas);
       if (fora.length > 0) {
-        const texto = textoForaDaProporcao(fora);
-        setErro(texto);
-        sc.reportar({ id: modeloId, nome, tipo: "erro" });
+        sc.reportar({ id: modeloId, nome, ref: refProduto, tipo: "erro" });
         throw new Error(`${TEXTO_VERIFIQUE_PROPORCAO} ${fora.map((f) => corDeRef.current(f.num) ?? `Cor ${f.num}`).join(", ")}`);
       }
       try {
@@ -182,7 +187,7 @@ export function useRascunhoGradeRevenda({
         // O produto (Acabado) e a grade do card leem a mesma grade: relê as telas deles (a mão dupla pode ter mudado a quantidade da cor no produto).
         void qc.invalidateQueries({ queryKey: ["produtos-acabados"] });
         void qc.invalidateQueries({ queryKey: ["modelo-grades-revenda", modeloId] });
-        sc.reportar({ id: modeloId, nome, tipo: "ok", enviou: true });
+        sc.reportar({ id: modeloId, nome, ref: refProduto, tipo: "ok", enviou: true });
       } catch (e) {
         if (ehConflitoRev(e)) {
           // Alguém salvou no meio: recarrega SÓ esta grade (as outras linhas seguem), re-baseliza o `rev` e a grade conferida e MANTÉM o
@@ -198,9 +203,11 @@ export function useRascunhoGradeRevenda({
             /* a próxima leitura atualiza; o aviso do conflito fica */
           }
           setErro(TEXTO_CONFLITO_GRADE);
-          sc.reportar({ id: modeloId, nome, tipo: "conflito" });
+          sc.reportar({ id: modeloId, nome, ref: refProduto, tipo: "conflito" });
         } else {
           sc.aoErro(e);
+          // A grade já tem DONO (OC encomendada / recebido) e a lista ainda achava que era livre: relê o dono (a matriz trava na hora e o efeito abaixo descarta o rascunho).
+          if (ehRecusaGradePeloDono(e)) void qc.invalidateQueries({ queryKey: chaveGradeTamanhos(modeloId, origem) });
           // Aba velha: o banco recusou a cor por proporção. Relê a grade/proporção e mostra o MESMO texto da conferência local, com o nome da cor.
           let textoProporcao: string | null = null;
           if (ehRecusaForaProporcao(e)) {
@@ -219,12 +226,12 @@ export function useRascunhoGradeRevenda({
           }
           setErro(textoProporcao ?? textoErroSalvar(e));
           // Recusa por LACRE: o rascunho desta grade sai sozinho quando a lista relê o lacre — o resumo do Salvar conta isso em vez de mandar olhar o alerta da linha.
-          sc.reportar({ id: modeloId, nome, tipo: "erro", lacrado: mensagemLacrado(e) != null });
+          sc.reportar({ id: modeloId, nome, ref: refProduto, tipo: "erro", lacrado: mensagemLacrado(e) != null });
         }
         throw e;
       }
     },
-    [sc, modeloId, nome, origem, qc, foraDaProporcaoDe],
+    [sc, modeloId, nome, refProduto, origem, qc, foraDaProporcaoDe],
   );
 
   const draft = useCardDraft<Celulas>({
@@ -249,11 +256,18 @@ export function useRascunhoGradeRevenda({
   lacradoPorRef.current = lacre?.porNome ?? null;
   const nomeRef = useRef(nome);
   nomeRef.current = nome;
+  // Dono (Task 10 I1): o MESMO efeito (nunca 2 efeitos vendo o mesmo `dirty` no mesmo commit: seriam 2 avisos); o lacre vale primeiro. A dependência é o booleano (o objeto `dono` é novo a cada leitura); o nº da OC vai por ref.
+  const donoTrava = dono?.estado === "real" || dono?.estado === "oc";
+  const donoRef = useRef<DonoGrade | null>(dono);
+  donoRef.current = dono;
   useEffect(() => {
-    if (!lacrado || !dirty || salvando) return;
+    if ((!lacrado && !donoTrava) || !dirty || salvando) return;
     descartar();
-    toast.warning(textoDesfeitoPeloLacre(lacradoPorRef.current, { nome: nomeRef.current }));
-  }, [lacrado, dirty, salvando, descartar]);
+    const aviso = lacrado
+      ? textoDesfeitoPeloLacre(lacradoPorRef.current, { nome: nomeRef.current })
+      : textoGradeVoltouPeloDono(donoRef.current, nomeRef.current);
+    if (aviso) toast.warning(aviso);
+  }, [lacrado, donoTrava, dirty, salvando, descartar]);
   const ancora = ancoraRef.current;
   const editada = (k: string) => dirty && !Object.is(valorBruto[k], ancora[k]);
   useEffect(() => {

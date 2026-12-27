@@ -163,6 +163,7 @@ function useRascunhoProduto(modelo: ModeloGradeEntrada, sc: SalvarCtx): ProdutoC
         sc.reportar({
           id: m.id,
           nome: m.nome?.trim() || "(sem nome)",
+          ref: m.ref,
           tipo: "ok",
           enviou: r.enviou,
           omitidas: r.omitidas,
@@ -180,11 +181,11 @@ function useRascunhoProduto(modelo: ModeloGradeEntrada, sc: SalvarCtx): ProdutoC
             /* a próxima leitura atualiza; o aviso do conflito fica */
           }
           setErro(texto);
-          sc.reportar({ id: m.id, nome: m.nome?.trim() || "(sem nome)", tipo: "conflito" });
+          sc.reportar({ id: m.id, nome: m.nome?.trim() || "(sem nome)", ref: m.ref, tipo: "conflito" });
         } else {
           sc.aoErro(e);
           setErro(textoErroSalvar(e));
-          sc.reportar({ id: m.id, nome: m.nome?.trim() || "(sem nome)", tipo: "erro" });
+          sc.reportar({ id: m.id, nome: m.nome?.trim() || "(sem nome)", ref: m.ref, tipo: "erro" });
         }
         throw e;
       }

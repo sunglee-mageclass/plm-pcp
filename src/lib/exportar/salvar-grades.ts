@@ -8,6 +8,7 @@
 //   nomesDasCores → o nome da cor de cada linha de cor da prévia (para o aviso "Verifique a proporção" dizer QUAL cor; E2)
 import { supabase } from "@/integrations/supabase/client";
 import { lerGradeForaProporcao, mensagemErro, textoRecusaLacrado } from "@/lib/erro-mensagem";
+import { ehMotivoGradePeloDono } from "@/lib/grade-dono-recusa";
 import { varianteLabel } from "@/lib/variante";
 import { ehChaveShootingSuja } from "./salvar-shooting";
 import {
@@ -160,7 +161,9 @@ function lerResposta(data: unknown, nomeDaCor?: NomeDaCor): { modelo_id: string;
       // Proporção (E2): a recusa `grade_fora_proporcao: v<n> …` leva o nome da cor, para o aviso dizer qual.
       const f = status === "erro" && typeof motivo === "string" ? lerGradeForaProporcao(motivo) : null;
       const cor = f && nomeDaCor ? nomeDaCor(modelo_id, f.varianteNumero) : null;
-      out.push({ modelo_id, r: { status, rev_novo, motivo: textoLacre ?? motivo, ...(textoLacre ? { lacrado: true } : {}), ...(cor ? { cor } : {}) } });
+      // Dono (E2): `grade_pela_oc` / `grade_real_existe` — a prévia não sabe a OC; a recusa marca o item para a célula voltar ao valor salvo (como no lacre).
+      const donoGrade = status === "erro" && ehMotivoGradePeloDono(motivo);
+      out.push({ modelo_id, r: { status, rev_novo, motivo: textoLacre ?? motivo, ...(textoLacre ? { lacrado: true } : {}), ...(donoGrade ? { donoGrade: true } : {}), ...(cor ? { cor } : {}) } });
     }
   }
   return out;

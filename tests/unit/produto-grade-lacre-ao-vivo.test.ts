@@ -255,6 +255,7 @@ describe("M3 — a recusa do banco por lacre manda a lista reler o lacre", () =>
 
   it("lote misto: M1 recusado pelo LACRE e M3 recusado por OUTRO motivo — cada um com o seu texto; só o do M3 manda olhar a linha", async () => {
     revendas();
+    estado.modelos.find((x) => x.id === "M3")!.ref = "BEL-003"; // I2 (Task 10): o aviso do outro erro nomeia "REF – Nome"
     rpc.mockImplementation(async (nome: string, args: any) => {
       if (nome !== "salvar_grade_revenda") return { data: null, error: null };
       if (args._modelo_id === "M1") return { data: null, error: { code: "42501", message: "lacrado_grade_travada", details: "Bia" } };
@@ -273,7 +274,7 @@ describe("M3 — a recusa do banco por lacre manda a lista reler o lacre", () =>
     expect(resumo).toBeTruthy();
     const detalhe = String((resumo[1] as any)?.description ?? "");
     expect(detalhe).toContain("1 produto foi fechado (lacrado) antes do Salvar e a grade voltou ao valor salvo: Modelo M1.");
-    expect(detalhe).toContain("1 linha não salvou — veja o aviso vermelho na própria linha.");
+    expect(detalhe).toContain("1 linha não salvou — veja o aviso vermelho na própria linha: BEL-003 – Modelo M3.");
     // o lacre não deixa alerta vermelho preso na grade do M1; a do M3 (outro erro) segue com o rascunho para a pessoa ver
     expect(qtdTravada("M1", 1, "36|PP")).toBe("6");
     expect(cel("M3", 2, "38|P")!.value).toBe("77");
@@ -426,6 +427,106 @@ describe("N1 — o lacre chega no meio do Salvar da grade", () => {
     expect(expandidaDe("M1").querySelector("[data-testid=grade-nao-salva]")).toBeNull();
     expect(expandidaDe("M1").textContent ?? "").not.toMatch(/n[aã]o salv/i);
     expect(chevron(t.container, "M1").disabled).toBe(false);
+    await t.desmontar();
+  });
+});
+
+// ─── Task 10, I1: o DONO da grade (OC encomendada / recebido) chega AO VIVO com a grade suja — o mesmo molde do lacre ───────────────────────────────────────────────
+const ocItem = (status: string, numero = "BELDIV-7") => [{ id: "it1", status, oc: { id: "oc1", numero, status, itens: [{ count: 1 }] } }];
+const produtoM1 = () => estado.extra.produtos_acabados[0] as any;
+/** A lista relê a grade das linhas abertas (foco da janela / realtime): o dono novo chega. */
+async function reler(t: Montado) {
+  await act(async () => {
+    await t.qc.refetchQueries({ queryKey: ["modelos-planejamento", "grade-tamanhos"] });
+  });
+  await flush();
+}
+
+describe("I1 (Task 10) — o dono da grade chega ao vivo com a grade da revenda SUJA na lista", () => {
+  it("OC: descarta SÓ o rascunho desta grade, avisa UMA vez com o texto da OC, tira 'Salvar'/selo/banner e libera o recolher; a outra linha suja fica", async () => {
+    revendas();
+    const t = await montar();
+    await abrir(t.container, "M1");
+    await abrir(t.container, "M3");
+    await digitar(cel("M1", 1, "36|PP")!, "99");
+    await digitar(cel("M3", 2, "38|P")!, "77");
+    expect(selos(t.container)).toBe(2);
+    expect(chevron(t.container, "M1").disabled).toBe(true);
+
+    produtoM1().oc_item = ocItem("encomendado");
+    await reler(t);
+
+    expect(cel("M1", 1, "36|PP")).toBeNull(); // travou
+    expect(qtdTravada("M1", 1, "36|PP")).toBe("6"); // e voltou ao servidor (não mostra o 99)
+    expect(expandidaDe("M1").querySelector("[data-testid=grade-nao-salva]")).toBeNull();
+    expect(chevron(t.container, "M1").disabled).toBe(false);
+    // a OUTRA linha suja segue com o rascunho e o Salvar dela
+    expect(cel("M3", 2, "38|P")!.value).toBe("77");
+    expect(selos(t.container)).toBe(1);
+    expect(nomeBotaoSalvar()).toMatch(/^Salvar \(1\)/);
+    // 1 aviso só, com o nome do produto e o texto da OC
+    expect(toast.warning).toHaveBeenCalledTimes(1);
+    const aviso = String(toast.warning.mock.calls[0][0]);
+    expect(aviso).toContain("Modelo M1");
+    expect(aviso).toContain("Ajuste pela OC nº BELDIV-7.");
+    expect(aviso).toContain("A grade que você digitou voltou ao valor salvo.");
+    expect(chamadasGrade()).toHaveLength(0);
+    // outra releitura com a OC ainda lá NÃO repete o aviso
+    await reler(t);
+    expect(toast.warning).toHaveBeenCalledTimes(1);
+    await t.desmontar();
+  });
+
+  it("recebido (Controle de Qualidade confirmado): descarta e avisa com o texto do recebido; sem 'Salvar' preso", async () => {
+    revendas();
+    const t = await montar();
+    await abrir(t.container, "M1");
+    await digitar(cel("M1", 1, "36|PP")!, "99");
+    expect(nomeBotaoSalvar()).toMatch(/^Salvar \(1\)/);
+
+    estado.extra.cad = [{ modelo_id: "M1", id: "cad1", controle_qualidade: [{ status: "confirmado" }] }];
+    await reler(t);
+
+    expect(cel("M1", 1, "36|PP")).toBeNull();
+    expect(qtdTravada("M1", 1, "36|PP")).toBe("6");
+    expect(selos(t.container)).toBe(0);
+    expect(botaoSalvar(document.body)).toBeUndefined();
+    expect(toast.warning).toHaveBeenCalledTimes(1);
+    expect(String(toast.warning.mock.calls[0][0])).toContain("Este produto já foi recebido: a grade planejada não muda mais.");
+    await t.desmontar();
+  });
+
+  it("linha LIMPA: o dono chega e não há o que descartar — nenhum aviso", async () => {
+    revendas();
+    const t = await montar();
+    await abrir(t.container, "M1");
+    produtoM1().oc_item = ocItem("encomendado");
+    await reler(t);
+    expect(cel("M1", 1, "36|PP")).toBeNull();
+    expect(toast.warning).not.toHaveBeenCalled();
+    await t.desmontar();
+  });
+
+  it("o banco RECUSA por OC (a lista ainda achava a grade livre): relê o dono, a matriz trava na hora e o rascunho não fica preso", async () => {
+    revendas();
+    rpc.mockImplementation(async (nome: string) =>
+      nome === "salvar_grade_revenda" ? { data: null, error: { code: "P0001", message: "grade_pela_oc: BELDIV-7" } } : { data: null, error: null },
+    );
+    const t = await montar();
+    await abrir(t.container, "M1");
+    await digitar(cel("M1", 1, "36|PP")!, "99");
+    produtoM1().oc_item = ocItem("encomendado"); // o servidor já sabe; a lista não (nada relido ainda)
+    expect(cel("M1", 1, "36|PP")).not.toBeNull();
+    await salvar();
+    await flush(100);
+
+    expect(chamadasGrade()).toHaveLength(1);
+    expect(cel("M1", 1, "36|PP")).toBeNull(); // a matriz travou sem esperar outra leitura
+    expect(qtdTravada("M1", 1, "36|PP")).toBe("6");
+    expect(botaoSalvar(document.body)).toBeUndefined();
+    expect(selos(t.container)).toBe(0);
+    expect(chevron(t.container, "M1").disabled).toBe(false);
+    expect(String(toast.warning.mock.calls.map((c) => c[0]).join(" | "))).toContain("Ajuste pela OC nº BELDIV-7.");
     await t.desmontar();
   });
 });
