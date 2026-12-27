@@ -19,7 +19,7 @@
 --   replica: o gatilho nem dispara (de proposito: a OC some junto). As FKs que ENTRAM em modelos com CASCADE (filhas do card) apagam junto, como sempre; uma delas
 --   e o vinculo do TECIDO com OC (modelo_tecido_oc_links): fica FORA desta trava, como hoje (decisao do dono e ruling D9: a trava e sobre produto PA/PI).
 -- ORDEM / TRAVAS: o DELETE ja tem o card travado (a linha e travada antes de rodar os gatilhos); a trava do produto vem depois (card -> produto, a ordem unica
---   das travas de compra). Fazer pedido trava so o produto e pode formar ciclo com este gatilho: o Postgres desfaz um dos dois com 40P01 e nada grava errado (testado).
+--   das travas de compra). Fazer pedido trava so o produto e pode formar ciclo com este gatilho: o Postgres desfaz um dos dois com 40P01 e nada grava errado (por analise: o ciclo nao foi forcado; as 6 ordens da corrida, PA e PI, nao deram 40P01).
 --   CREATE TRIGGER pega SHARE ROW EXCLUSIVE em modelos por milissegundos (lock_timeout 3s); aplicar em horario calmo. Banco ANTES do site (o site antigo so ganha a recusa).
 -- VOLTA: supabase/rollback/20261231999803_seg_b_card_com_oc_down.sql (FREIO: a funcao do gatilho vira passa-direto; o gatilho e a RPC de leitura ficam)
 --   e _down_drop.sql (apaga gatilho e as 3 funcoes).
