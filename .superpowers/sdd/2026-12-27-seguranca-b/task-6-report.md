@@ -39,3 +39,51 @@ NAO rodados (cortei o lote, a copia estava sob carga de outras frentes e pedi pa
 - T8 (chave): o `desfazSegBSePreciso` dela deve desfazer a chave ANTES da 804 (a guarda `segb804_chave_viva` recusa o contrario; testada com REVOKE simulado na transacao). Chamar `desfazSegB804SePreciso` (arquivo seg-b-804-helpers.ts) onde precisar.
 - T13/T14: kit: a 804 pega SHARE ROW EXCLUSIVE em produtos_* e itens de OC (lock_timeout 3s, horario calmo); ordem: depois da 999803, antes do site. `anti-drift de modulos`: a RPC usa `tenant_module_enabled` (nao `_exige_modulos`) e NAO entra em `DONOS`; `mod-antidrift` nao foi rodado.
 - A 804 viva mudou o ciclo de `e2-grade-helpers` (2 linhas): rodar os testes de ciclo da E2 um por vez.
+
+---
+
+# Rodada 1 (27/dez) - M-1, M-2, M-3 - migration 999804 (edicao da mesma migration; ainda NAO foi para producao)
+
+**Status:** DONE (ver "Preocupacoes" no fim, nenhuma bloqueia).
+
+## M-1 - corrida em `fn_seg_vinculo_origem` (FOR SHARE do card antes de ler a origem)
+- `supabase/migrations/20261231999804_seg_b_criar_e_ligar.sql`: antes do `SELECT m.origem`, `PERFORM 1 FROM public.modelos m WHERE m.id = NEW.modelo_id AND m.tenant_id = NEW.tenant_id FOR SHARE;` (comando separado, como ja faz `fn_seg_oc_card_interno`: o comando seguinte relê com foto nova). Cabecalho (b) atualizado (antes dizia "sem trava dentro").
+- **FOR SHARE, nao FOR NO KEY UPDATE.** Motivo: nenhum caminho conflita com ele. (1) `_criar_produto_no_card_core` ja segura o card `FOR UPDATE` (a mesma transacao nao conflita consigo). (2) Quem liga por UPDATE direto ja segura a trava consultiva `cad:modelo_id:<card>` (`trg_aac_e2_card_um_produto` dispara antes do `trg_aad_*`), entao dois "ligar" no mesmo card nunca seguram o card juntos: a subida de FOR SHARE para NO KEY UPDATE no AFTER que copia a REF/foto ao card nao tem concorrente. (3) Quem troca a origem pelo UPDATE direto segura `FOR NO KEY UPDATE` e nao pede a trava consultiva de volta (`_grade_comprado_origem_trava` e sem trava de proposito), entao nao ha ciclo; pelo `salvar_card_planejamento` a ordem e a mesma (trava consultiva -> card). (4) FOR SHARE e a trava que o gatilho do item ja usa no mesmo card (compativel entre si). Um deadlock raro (40P01) segue aceito pela convencao do projeto: nada grava e a tela traduz.
+- **RED (antes da correcao, cópia local com o texto antigo `3b74e215`)** - `tests/integration/seg-b-criar-e-ligar-corrida.test.ts` caso **3a**: `esperava erro, mas passou`. Medido: B (ligar P-com-OC ao card M) esperou so no AFTER que copia a REF ao card (UPDATE do card, que espera A), mas o gatilho leu a origem ANTES (revenda, A sem COMMIT), passou, e depois do COMMIT de A o produto com OC ficou ligado a card INTERNO (o estado que a regra (3) do ledger quer impedir). Por isso o teste prova o desfecho (B recusado), nao so o "esperou". Saida guardada: `/private/tmp/claude-501/s/466887887068/scratchpad/red1.txt`.
+- **GREEN (depois):** 3a: B espera A, A confirma, B recebe `P0001 vinculo_origem_interno`, o produto fica solto (`modelo_id` nulo), nenhum item de OC em card interno. **3b** (ordem inversa: B liga e segura, A troca a origem e espera, recebe `origem_com_oc`, a origem fica revenda) tambem verde.
+
+## M-2 - corrida PI e "ligar x salvar OC" (mesmo arquivo de corrida; marca `LCORRIDA`, limpeza por marca)
+- **4) PI, troca de origem x Fazer pedido** (`fazer_pedido_importado`): A troca importado->interno (produto livre, passa) e segura; B espera; A confirma; B recebe `oc_card_interno`; 0 itens do produto. (PI criado pelas RPCs reais `salvar_produto_importado` + `criar_card_produto_importado`; o PI paga por `valor_unitario_m1`, nao `valor_unitario`.) Limpeza propria dos produtos/OCs PI antes da limpeza da Cena; `contaMarca` ganhou `produtos_pi` e `itens_de_oc_pi` (0 antes, 0 depois).
+- **5a) ligar x Salvar da OC:** A liga o produto LIVRE a um card interno (passa: e o residuo conhecido ate a chave) e segura; B (`salvar_oc_p_acabado_itens` com o item novo do produto) ESPERA a linha do produto (as portas travam o produto FOR UPDATE; o UPDATE de `modelo_id` segura essa linha); A confirma; B ve o card novo e recebe `oc_card_interno` (ou `40P01`/`P0409` sem gravar, aceitos). Em 3 execucoes GREEN seguidas B recebeu `oc_card_interno` (nenhuma perda registrada); na execucao RED (texto antigo, depois de o caso 3a falhar no meio) B perdeu com `P0409`, desfecho aceito pelo teste (nada gravou).
+- **5b)** inversa: B (Salvar da OC) segura com o item novo; A tenta ligar ao card interno e ESPERA o produto; B confirma; A recebe `vinculo_origem_interno`; o produto segue solto e o item de B existe.
+- Resultado: **corrida 13/13** (eram 8: +3a, 3b, 4, 5a, 5b).
+
+## M-3 - pino de md5 do wrapper e do nucleo
+- Ida: guarda de entrada passa a recusar (`segb804_guarda`) se `criar_produto_no_card` ou `_criar_produto_no_card_core` ja existem com outro texto; a pos-condicao confere o md5 das 4 funcoes (antes so as 2 de gatilho). No `_down_drop` (que APAGA wrapper e nucleo) a guarda recusa (`segb804_down_drop`) outro texto deles. No `_down` (FREIO: nao toca wrapper nem nucleo) nao faz sentido: so a lista das 2 funcoes de gatilho foi atualizada (documentado no cabecalho do `_down`).
+- Detalhe de plpgsql: `IF x IS DISTINCT FROM CASE ... THEN ... END THEN` quebra (o IF corta a expressao no 1o THEN): o pino sai numa variavel `v_pino` antes do IF.
+- Teste novo em `tests/integration/seg-b-criar-e-ligar.test.ts` ("M-3"): texto vivo das 4 funcoes = pino; reescrevendo cada uma por outro texto a ida recusa (`segb804_guarda`); com o wrapper ou o nucleo adulterados o `_down_drop` recusa (`segb804_down_drop`); sem adulteracao a ida segue idempotente. **22/22** (eram 21). Nao mostrei RED deste teste (so existe depois da correcao; a cópia ja estava com a migration nova quando o escrevi).
+
+## md5 (md5 de `pg_proc.prosrc`, vivos na cópia local)
+| funcao | antes | agora |
+|---|---|---|
+| `fn_seg_vinculo_origem()` | `3b74e2150c38d0043c42d094c9bc57b1` | **`e048b0ed4960a76512d31c10ed71bce2`** |
+| `fn_seg_oc_card_interno()` | `ec88802f51426f5c940fd26fee9b268b` | igual |
+| `criar_produto_no_card(text,uuid,jsonb)` | `e1bae0436ea2872059ecbd121cf9b579` | igual (agora pinado) |
+| `_criar_produto_no_card_core(text,uuid,jsonb)` | `c7e94617eff3fae7c9b6f48a7089212a` | igual (agora pinado) |
+| passa-direto (FREIO) | `5a535cfddf9efad0e050cdb15658dbd7` | igual |
+- Listas aceitas: ida, `_down` e `_down_drop` aceitam `{e048b0ed (novo), 3b74e215 (texto da rodada 0), 5a535cfd (passa-direto), ec88802f}` para as 2 funcoes de gatilho. O `3b74e215` fica aceito de proposito: so existe em copias locais que aplicaram o commit `44084f2c` (esta cópia incluida); sem ele nao daria para reaplicar a ida nem fazer a volta nelas. Producao nunca recebeu a 804.
+- `docs`/pinos de outros arquivos: o unico "pino" da 804 nos testes e o novo `PINO_MD5` do teste M-3 (nenhum outro teste/harness cita o md5 de `fn_seg_vinculo_origem`).
+
+## Comandos e resultados (todos com `DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54422/postgres`, um arquivo por vez)
+- Reaplicacao da ida na cópia: `psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261231999804_seg_b_criar_e_ligar.sql` (1a vez sobre o texto antigo: a guarda aceitou o `3b74e215`; 2a vez: idempotente). Ida -> `_down` -> `_down_drop` -> ida: coberta pelo teste "ciclo" dentro de BEGIN...ROLLBACK (nao rodei `_down_drop` de verdade na cópia: ela e usada pelas outras frentes ao mesmo tempo).
+- `npx vitest run tests/integration/seg-b-criar-e-ligar.test.ts` -> **22/22**
+- `npx vitest run tests/integration/seg-b-criar-e-ligar-corrida.test.ts` -> **13/13** (RED do 3a antes; GREEN depois)
+- `e2-grade-base.test.ts` sozinho -> **15/15**; `e2-grade-oc.test.ts` sozinho -> **82/82** (sem lock timeout)
+- `npm run build` -> exit 0; `npx tsc --noEmit | grep TS2304` -> vazio.
+
+## Arquivos
+`supabase/migrations/20261231999804_seg_b_criar_e_ligar.sql`, `supabase/rollback/20261231999804_seg_b_criar_e_ligar_down.sql`, `..._down_drop.sql`, `tests/integration/seg-b-criar-e-ligar-corrida.test.ts`, `tests/integration/seg-b-criar-e-ligar.test.ts`, este relatorio. Nada de `src/`, nada de `erro-mensagem.ts`, nada do kit.
+
+## Preocupacoes
+- A 804 ja aplicada na cópia local tem agora o texto novo; outras worktrees/cópias que aplicaram o commit `44084f2c` seguem com o texto antigo ate reaplicar a ida (a guarda aceita os dois).
+- Kit (T13/T14): a ida ganhou uma guarda a mais (wrapper/nucleo) e a pos-condicao de md5 das 4; nada muda na ordem nem nos travamentos.

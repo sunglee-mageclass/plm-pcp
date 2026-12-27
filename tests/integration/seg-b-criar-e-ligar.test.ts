@@ -416,6 +416,39 @@ describe.skipIf(!RODA)("seg-b-criar-e-ligar (999804) - criar produto ja ligado a
     }
   });
 
+  // M-3 (rodada 1): o pino de md5 das 4 funcoes. Mudou o texto de uma delas na ida = atualizar aqui E nas listas da migration, do _down e do _down_drop.
+  const PINO_MD5: Record<string, string> = {
+    [WRAPPER]: "e1bae0436ea2872059ecbd121cf9b579",
+    [NUCLEO]: "c7e94617eff3fae7c9b6f48a7089212a",
+    [FN_VINC]: "e048b0ed4960a76512d31c10ed71bce2", // com o FOR SHARE do card antes de ler a origem (M-1)
+    [FN_OC]: "ec88802f51426f5c940fd26fee9b268b",
+  };
+  const OUTRO_TEXTO: Record<string, string> = {
+    [WRAPPER]: "CREATE OR REPLACE FUNCTION public.criar_produto_no_card(_familia text, _modelo_id uuid, _dados jsonb) RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $f$ BEGIN RETURN NULL; END $f$",
+    [NUCLEO]: "CREATE OR REPLACE FUNCTION public._criar_produto_no_card_core(_familia text, _modelo_id uuid, _dados jsonb) RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $f$ BEGIN RETURN NULL; END $f$",
+    [FN_VINC]: "CREATE OR REPLACE FUNCTION public.fn_seg_vinculo_origem() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $f$ BEGIN RETURN NEW; /* outra frente */ END $f$",
+    [FN_OC]: "CREATE OR REPLACE FUNCTION public.fn_seg_oc_card_interno() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $f$ BEGIN RETURN NEW; /* outra frente */ END $f$",
+  };
+  it("M-3: o texto vivo das 4 funcoes e o pino de md5; a ida RECUSA reaplicar sobre outro texto de qualquer uma (wrapper e nucleo inclusive) e o _down_drop recusa apagar outro texto do wrapper e do nucleo", async () => {
+    await withTx(async (c) => {
+      await prepara(c);
+      for (const [sig, md5] of Object.entries(PINO_MD5)) {
+        expect((await um<{ m: string }>(c, "SELECT md5(prosrc) AS m FROM pg_proc WHERE oid = to_regprocedure($1)", [sig])).m, `${sig}: texto vivo = pino`).toBe(md5);
+      }
+      await c.query("SELECT set_config('app.confirmo_apagar_seg_b', 'sim', true)");
+      for (const sig of Object.keys(PINO_MD5)) {
+        await c.query("SAVEPOINT sp_m3");
+        await c.query(OUTRO_TEXTO[sig]);
+        await expect(aplicarArquivo(c, MIG), `ida sobre outro texto de ${sig}`).rejects.toThrow(/segb804_guarda/);
+        if (sig === WRAPPER || sig === NUCLEO) await expect(aplicarArquivo(c, DROP), `_down_drop sobre outro texto de ${sig}`).rejects.toThrow(/segb804_down_drop/);
+        await c.query("ROLLBACK TO SAVEPOINT sp_m3");
+        await c.query("RELEASE SAVEPOINT sp_m3");
+      }
+      await aplicarArquivo(c, MIG); // sem adulteracao: a ida segue idempotente
+      for (const [sig, md5] of Object.entries(PINO_MD5)) expect((await um<{ m: string }>(c, "SELECT md5(prosrc) AS m FROM pg_proc WHERE oid = to_regprocedure($1)", [sig])).m).toBe(md5);
+    });
+  });
+
   it("ciclo ida -> _down (FREIO: gatilhos passa-direto, a RPC fica) -> _down_drop (confirmacao + recusa se outra funcao cita) -> ida de novo", async () => {
     await withTx(async (c) => {
       const b = await prepara(c);

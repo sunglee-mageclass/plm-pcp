@@ -3,11 +3,15 @@
 //   2) I-4 / R-8: A troca a origem do card (revenda -> interno) e B entra em OC com o produto dele, nas 3 portas (Fazer pedido, Salvar da OC com item novo, Vincular a OC),
 //      nas 2 ordens. Quem chega depois ESPERA o outro (FOR SHARE do card no gatilho do item). Resultado: B recebe oc_card_interno, ou A recebe origem_com_oc. NUNCA sobra item de OC
 //      em card Interno (40P01 sem gravar é aceito; se sobrar item, o teste FALHA).
+//   3) (rodada 1, M-1) A troca a origem do card para Interno SEM COMMIT e B liga ao mesmo card um produto que ja esta numa OC (UPDATE direto de modelo_id): B ESPERA a troca
+//      (FOR SHARE do card em fn_seg_vinculo_origem) e, depois do COMMIT de A, recebe vinculo_origem_interno; na outra ordem, A (troca) espera o ligar e recebe origem_com_oc.
+//   4) (rodada 1, M-2) PI: troca de origem x Fazer pedido do Importado. 5) (rodada 1, M-2) ligar x Salvar da OC: as portas travam a linha do PRODUTO (FOR UPDATE), o UPDATE de
+//      modelo_id segura essa mesma linha: um espera o outro e o gatilho seguinte relê o estado novo (oc_card_interno / vinculo_origem_interno). Nunca sobra item de OC em card Interno.
 // ⚠️ Faz COMMIT de verdade: só em 127.0.0.1:54422, dados com a marca `LCORRIDA <código>` na Loja Teste, apagados no `afterAll` (contagem por marca antes e depois).
 // Exige a 999804 aplicada DE VERDADE na cópia (o teste nunca aplica migration de vez): sem ela PULA com aviso `[seg-b-criar-e-ligar-corrida] PULADO: ...`.
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest";
 import type { Client } from "pg";
-import { avaliaBancoAplicado, conecta, entra, dispara, esperaBloqueio, pidDe, Cena, SQL, J, cabecalhoPa, existeCard, T, type Res } from "./lacrado-corrida-helpers";
+import { avaliaBancoAplicado, conecta, entra, sai, dispara, esperaBloqueio, pidDe, Cena, SQL, J, cabecalhoPa, existeCard, T, PROP, type Res } from "./lacrado-corrida-helpers";
 
 vi.setConfig({ testTimeout: 240000 }); // a copia e compartilhada com outras frentes
 const banco = await avaliaBancoAplicado();
@@ -52,6 +56,8 @@ async function contaMarca(c: Client, marca: string, ids: string[]): Promise<Reco
   return {
     modelos: await n(`SELECT count(*) AS n FROM public.modelos WHERE nome LIKE $1`),
     produtos: await n(`SELECT count(*) AS n FROM public.produtos_acabados WHERE nome LIKE $1`),
+    produtos_pi: await n(`SELECT count(*) AS n FROM public.produtos_importados WHERE nome LIKE $1`),
+    itens_de_oc_pi: await n(`SELECT count(*) AS n FROM public.ocs_importado_itens WHERE produto_importado_id IN (SELECT id FROM public.produtos_importados WHERE nome LIKE $1)`),
     itens_de_oc: await n(`SELECT count(*) AS n FROM public.ocs_p_acabado_itens WHERE nome_produto LIKE $1`),
     usuarios: await n(`SELECT count(*) AS n FROM public.users WHERE nome LIKE $1 OR id = ANY($2::uuid[])`, [like, ids]),
     auth_users: await n(`SELECT count(*) AS n FROM auth.users WHERE id = ANY($1::uuid[])`, [ids]),
@@ -70,6 +76,22 @@ descreve(`seg-b-criar-e-ligar-corrida (999804) - 2 conexoes${pula ? ` - PULADO: 
   let A: Client;
   let B: Client;
   let semMarcaAntes = true;
+  const meus = { piProds: [] as string[] };
+  let seq = 0;
+  /** Apaga o que so este arquivo cria (Importado: OCs, produtos); os cards entram em `priv.r.modelos` e saem na limpeza da Cena. ANTES da Cena (as FKs de grupo/empresa). */
+  const limpaMeus = async (): Promise<void> => {
+    await sai(dono).catch(() => {});
+    await dono.query(`DELETE FROM public.ocs_importado WHERE id IN (SELECT oc_id FROM public.ocs_importado_itens WHERE produto_importado_id = ANY($1::uuid[]))`, [meus.piProds]);
+    await dono.query(`DELETE FROM public.produtos_importados WHERE id = ANY($1::uuid[])`, [meus.piProds]);
+  };
+  const comoEd = async <R,>(fn: () => Promise<R>): Promise<R> => {
+    await entra(dono, cena.u.ed);
+    try {
+      return await fn();
+    } finally {
+      await sai(dono);
+    }
+  };
 
   beforeAll(async () => {
     dono = await conecta();
@@ -90,7 +112,10 @@ descreve(`seg-b-criar-e-ligar-corrida (999804) - 2 conexoes${pula ? ` - PULADO: 
   afterAll(async () => {
     for (const c of [A, B]) await c?.query("ROLLBACK").catch(() => {});
     try {
-      if (dono) await cena.limpa(dono);
+      if (dono) {
+        await limpaMeus();
+        await cena.limpa(dono);
+      }
     } finally {
       for (const c of [A, B, dono]) await c?.end().catch(() => {});
     }
@@ -185,8 +210,155 @@ descreve(`seg-b-criar-e-ligar-corrida (999804) - 2 conexoes${pula ? ` - PULADO: 
     });
   }
 
+  // ───────────────────────────── rodada 1 (M-1, M-2): ligar x troca de origem, PI, ligar x Salvar da OC ─────────────────────────────
+  const LIGA = `UPDATE public.produtos_acabados SET modelo_id = $2 WHERE id = $1 RETURNING id AS r`;
+  const modeloDe = async (c: Client, prod: string): Promise<string | null> => (await c.query(`SELECT modelo_id FROM public.produtos_acabados WHERE id = $1`, [prod])).rows[0].modelo_id as string | null;
+  const cardSemProduto = async (origem: "revenda" | "interno", rotulo: string): Promise<string> => {
+    const card = (await dono.query(`INSERT INTO public.modelos (tenant_id, nome, origem) VALUES ($1, $2, $3) RETURNING id`, [T, `${cena.marca} card ${rotulo} ${++seq}`, origem])).rows[0].id as string;
+    priv.r.modelos.push(card);
+    return card;
+  };
+  const dadosPadrao = (rotulo: string) => {
+    const b = priv.base;
+    return {
+      dados: { nome: `${cena.marca} ${rotulo} ${++seq}`, grupo_id: b.grupo, categoria_id: b.cat, empresa_id: b.emp, qtd_total: 16, grade_proporcao: PROP, valor_unitario: 20 },
+      variantes: [10, 6].map((q, i) => ({ ordem: i, peso: 1, qtd: q, cor_id: b.cor[i], cor_apelido_id: null })),
+    };
+  };
+  /** Produto PA SEM card (como o da tela antes do ligar), pela RPC real. */
+  const criaPaSemCard = async (rotulo: string): Promise<{ id: string; modelo: string }> => {
+    const { dados, variantes } = dadosPadrao(rotulo);
+    const id = await comoEd(async () => (await dono.query(`SELECT public.salvar_produto_acabado(null, $1::jsonb, $2::jsonb) AS r`, [J(dados), J(variantes)])).rows[0].r as string);
+    priv.r.prods.push(id);
+    return { id, modelo: "" };
+  };
+  /** Produto Importado COM card (criar_card_produto_importado), pelas RPCs reais. */
+  const criaPiComCard = async (rotulo: string): Promise<{ id: string; modelo: string }> => {
+    const { dados: d0, variantes } = dadosPadrao(rotulo);
+    const dados = { ...d0, valor_unitario_m1: 20 }; // o Importado paga por valor_unitario_m1 (o PA, por valor_unitario)
+    const id = await comoEd(async () => (await dono.query(`SELECT public.salvar_produto_importado(null, $1::jsonb, $2::jsonb, '[]'::jsonb) AS r`, [J(dados), J(variantes)])).rows[0].r as string);
+    meus.piProds.push(id);
+    await comoEd(() => dono.query(`SELECT public.criar_card_produto_importado($1::uuid) AS r`, [id]));
+    const modelo = (await dono.query(`SELECT modelo_id AS m FROM public.produtos_importados WHERE id = $1`, [id])).rows[0].m as string;
+    priv.r.modelos.push(modelo);
+    return { id, modelo };
+  };
+
+  it("3a) M-1: A troca a origem do card para interno (SEM COMMIT); B liga um produto que esta numa OC ao mesmo card e ESPERA; A confirma; B recebe vinculo_origem_interno; o produto fica solto", async () => {
+    const p = await criaPaSemCard("m1a");
+    await cena.fazPedidoPa(dono, [{ ...p, nome: "" }]);
+    expect(await itensDoProduto(dono, p.id), "o produto esta numa OC").toBe(1);
+    const card = await cardSemProduto("revenda", "m1a");
+    await A.query("BEGIN");
+    expect((await dispara(A, TROCA, [card])).ok, "a troca de um card SEM produto passa").toBe(true);
+    const pidB = await pidDe(B);
+    await B.query("BEGIN");
+    const pB = dispara(B, LIGA, [p.id, card]);
+    expect(await esperaBloqueio(dono, pidB), "o ligar tem de ESPERAR a troca de origem (FOR SHARE do card)").toBe(true);
+    await A.query("COMMIT");
+    const e = erroDe(await pB);
+    expect({ code: e.code, msg: e.msg }, "B le a origem NOVA (interno) depois de esperar").toEqual({ code: "P0001", msg: "vinculo_origem_interno" });
+    await B.query("ROLLBACK");
+    expect(await origemDe(dono, card)).toBe("interno");
+    expect(await modeloDe(dono, p.id), "o produto com OC NAO foi ligado ao card interno").toBeNull();
+    expect(await itemEmCardInterno(dono, cena.marca), "nunca sobra item de OC em card interno").toBe(0);
+  });
+
+  it("3b) M-1: B liga o produto com OC (card ainda revenda) e SEGURA; A troca a origem e ESPERA; B confirma; A recebe origem_com_oc; a origem fica", async () => {
+    const p = await criaPaSemCard("m1b");
+    await cena.fazPedidoPa(dono, [{ ...p, nome: "" }]);
+    const card = await cardSemProduto("revenda", "m1b");
+    await B.query("BEGIN");
+    const rB = await dispara(B, LIGA, [p.id, card]);
+    if (!rB.ok) throw new Error(`B deveria ligar (card ainda revenda): ${rB.code} ${rB.msg}`);
+    const pidA = await pidDe(A);
+    await A.query("BEGIN");
+    const pA = dispara(A, TROCA, [card]);
+    expect(await esperaBloqueio(dono, pidA), "a troca de origem tem de ESPERAR o ligar (card travado)").toBe(true);
+    await B.query("COMMIT");
+    const rA = await pA;
+    if (!rA.ok && ACEITOS.includes(rA.code)) console.info(`[seg-b-criar-e-ligar-corrida] 3b: A perdeu com ${rA.code}`);
+    else expect(erroDe(rA).msg, "A recusa: o produto ligado ja esta numa OC").toMatch(/origem_com_oc/);
+    await A.query("ROLLBACK");
+    expect(await origemDe(dono, card), "a origem nao mudou").toBe("revenda");
+    expect(await modeloDe(dono, p.id)).toBe(card);
+    expect(await itemEmCardInterno(dono, cena.marca)).toBe(0);
+  });
+
+  it("4) M-2 PI: A troca a origem do card (importado -> interno) e SEGURA; B (Fazer pedido do Importado) ESPERA; A confirma; B recebe oc_card_interno; 0 itens", async () => {
+    const p = await criaPiComCard("m2pi");
+    const ped = { empresa_id: priv.base.emp, data_pedido: "2026-02-01", data_prevista: "2026-03-01", prazo_pagamento: "30", produto_ids: [p.id] };
+    await A.query("BEGIN");
+    expect((await dispara(A, TROCA, [p.modelo])).ok, "a troca com produto LIVRE passa (regra da E2)").toBe(true);
+    const pidB = await pidDe(B);
+    await B.query("BEGIN");
+    const pB = dispara(B, `SELECT public.fazer_pedido_importado($1::jsonb) AS r`, [J([ped])]);
+    const esperou = await esperaBloqueio(dono, pidB);
+    expect(esperou, `o Fazer pedido do Importado tem de ESPERAR a troca de origem (B ja respondeu: ${esperou ? "-" : JSON.stringify(await pB)})`).toBe(true);
+    await A.query("COMMIT");
+    const rB = await pB;
+    if (!rB.ok && ACEITOS.includes(rB.code)) console.info(`[seg-b-criar-e-ligar-corrida] PI: B perdeu com ${rB.code}`);
+    else expect({ code: erroDe(rB).code, msg: erroDe(rB).msg }, "B ve a origem NOVA (interno)").toEqual({ code: "P0001", msg: "oc_card_interno" });
+    await B.query("ROLLBACK");
+    expect(await origemDe(dono, p.modelo)).toBe("interno");
+    const n = (await dono.query(`SELECT count(*)::int AS n FROM public.ocs_importado_itens WHERE produto_importado_id = $1`, [p.id])).rows[0].n as number;
+    expect(n, "nenhum item do produto em card interno").toBe(0);
+  });
+
+  /** Produto LIVRE sem card + uma OC de outro produto (p0): o SQL do Salvar da OC com o item NOVO do produto. */
+  async function montaSalvar(rotulo: string) {
+    const p = await criaPaSemCard(`${rotulo} p`);
+    const p0 = await cena.criaProdutoPa(dono, `${rotulo} p0`);
+    const oc = await cena.fazPedidoPa(dono, [p0]);
+    const cab = await cabecalhoPa(dono, oc);
+    const est = (await dono.query(`SELECT to_jsonb(i) AS r FROM public.ocs_p_acabado_itens i WHERE i.oc_id = $1 ORDER BY i.ordem`, [oc])).rows.map((x) => x.r);
+    const tenant = (await dono.query(`SELECT tenant_id FROM public.produtos_acabados WHERE id = $1`, [p.id])).rows[0].tenant_id;
+    const novo = { ...((await dono.query(`SELECT public._ocpa_item_de_produto($1::uuid, $2::uuid) AS r`, [tenant, p.id])).rows[0].r as Record<string, any>), produto_acabado_id: p.id };
+    return { p, params: [oc, J(cab), J([...est, novo]), null] as unknown[] };
+  }
+
+  it("5a) M-2 ligar x Salvar da OC: A liga o produto LIVRE a um card interno (passa) e SEGURA; B (Salvar da OC com o item novo) ESPERA a linha do produto; A confirma; B recebe oc_card_interno", async () => {
+    const { p, params } = await montaSalvar("m2a");
+    const card = await cardSemProduto("interno", "m2a");
+    await A.query("BEGIN");
+    expect((await dispara(A, LIGA, [p.id, card])).ok, "produto LIVRE liga a card interno (residuo conhecido ate a chave)").toBe(true);
+    const pidB = await pidDe(B);
+    await B.query("BEGIN");
+    const pB = dispara(B, SQL.salvarOcPa, params);
+    expect(await esperaBloqueio(dono, pidB), "o Salvar da OC tem de ESPERAR o ligar (linha do produto travada)").toBe(true);
+    await A.query("COMMIT");
+    const rB = await pB;
+    if (!rB.ok && ACEITOS.includes(rB.code)) console.info(`[seg-b-criar-e-ligar-corrida] 5a: B perdeu com ${rB.code}`);
+    else expect({ code: erroDe(rB).code, msg: erroDe(rB).msg }, "B ve o card NOVO do produto (interno)").toEqual({ code: "P0001", msg: "oc_card_interno" });
+    await B.query("ROLLBACK");
+    expect(await modeloDe(dono, p.id)).toBe(card);
+    expect(await itensDoProduto(dono, p.id), "nenhum item do produto em card interno").toBe(0);
+    expect(await itemEmCardInterno(dono, cena.marca)).toBe(0);
+  });
+
+  it("5b) M-2 ligar x Salvar da OC: B (Salvar da OC) SEGURA com o item novo; A tenta ligar o produto a um card interno e ESPERA; B confirma; A recebe vinculo_origem_interno", async () => {
+    const { p, params } = await montaSalvar("m2b");
+    const card = await cardSemProduto("interno", "m2b");
+    await B.query("BEGIN");
+    const rB = await dispara(B, SQL.salvarOcPa, params);
+    if (!rB.ok) throw new Error(`B deveria salvar a OC (produto solto): ${rB.code} ${rB.msg}`);
+    const pidA = await pidDe(A);
+    await A.query("BEGIN");
+    const pA = dispara(A, LIGA, [p.id, card]);
+    expect(await esperaBloqueio(dono, pidA), "o ligar tem de ESPERAR o Salvar da OC (linha do produto travada)").toBe(true);
+    await B.query("COMMIT");
+    const rA = await pA;
+    if (!rA.ok && ACEITOS.includes(rA.code)) console.info(`[seg-b-criar-e-ligar-corrida] 5b: A perdeu com ${rA.code}`);
+    else expect({ code: erroDe(rA).code, msg: erroDe(rA).msg }, "A ve o produto ja em OC").toEqual({ code: "P0001", msg: "vinculo_origem_interno" });
+    await A.query("ROLLBACK");
+    expect(await modeloDe(dono, p.id), "o produto com OC segue solto").toBeNull();
+    expect(await itensDoProduto(dono, p.id), "o item de B existe").toBe(1);
+    expect(await itemEmCardInterno(dono, cena.marca)).toBe(0);
+  });
+
   it("limpeza: a rodada comecou sem nenhuma linha com a marca e, depois do limpa, nao sobra NENHUMA (contagem por marca)", async () => {
     expect(semMarcaAntes, "a marca da rodada e unica: nada com ela antes de comecar").toBe(true);
+    await limpaMeus();
     await cena.limpa(dono);
     const depois = await contaMarca(dono, cena.marca, Object.values(cena.u));
     expect(depois, "nada sobra com a marca depois da limpeza").toEqual(Object.fromEntries(Object.keys(depois).map((k) => [k, 0])));

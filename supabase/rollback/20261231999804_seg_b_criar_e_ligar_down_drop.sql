@@ -15,6 +15,7 @@ DECLARE
   v_tab text;
   v_sig text;
   v_md5 text;
+  v_pino text;
 BEGIN
   IF coalesce(current_setting('app.confirmo_apagar_seg_b', true), '') <> 'sim' THEN
     RAISE EXCEPTION 'segb804_down_drop: confirme na mesma sessao: psql -c "SET app.confirmo_apagar_seg_b=''sim''" -f <arquivo>' USING ERRCODE = 'P0001';
@@ -27,7 +28,17 @@ BEGIN
   FOREACH v_sig IN ARRAY ARRAY['public.fn_seg_vinculo_origem()', 'public.fn_seg_oc_card_interno()'] LOOP
     IF to_regprocedure(v_sig) IS NOT NULL THEN
       SELECT md5(p.prosrc) INTO v_md5 FROM pg_proc p WHERE p.oid = to_regprocedure(v_sig);
-      IF v_md5 NOT IN ('3b74e2150c38d0043c42d094c9bc57b1', '5a535cfddf9efad0e050cdb15658dbd7', 'ec88802f51426f5c940fd26fee9b268b', '5a535cfddf9efad0e050cdb15658dbd7') THEN
+      IF v_md5 NOT IN ('e048b0ed4960a76512d31c10ed71bce2', '3b74e2150c38d0043c42d094c9bc57b1', '5a535cfddf9efad0e050cdb15658dbd7', 'ec88802f51426f5c940fd26fee9b268b') THEN
+        RAISE EXCEPTION 'segb804_down_drop: % com texto inesperado', v_sig USING ERRCODE = 'P0001';
+      END IF;
+    END IF;
+  END LOOP;
+  -- o wrapper e o nucleo sao apagados aqui: so se tiverem o texto desta migration (outra versao = outra frente mexeu = para)
+  FOREACH v_sig IN ARRAY ARRAY['public.criar_produto_no_card(text,uuid,jsonb)', 'public._criar_produto_no_card_core(text,uuid,jsonb)'] LOOP
+    IF to_regprocedure(v_sig) IS NOT NULL THEN
+      SELECT md5(p.prosrc) INTO v_md5 FROM pg_proc p WHERE p.oid = to_regprocedure(v_sig);
+      v_pino := CASE v_sig WHEN 'public.criar_produto_no_card(text,uuid,jsonb)' THEN 'e1bae0436ea2872059ecbd121cf9b579' ELSE 'c7e94617eff3fae7c9b6f48a7089212a' END;
+      IF v_md5 IS DISTINCT FROM v_pino THEN
         RAISE EXCEPTION 'segb804_down_drop: % com texto inesperado', v_sig USING ERRCODE = 'P0001';
       END IF;
     END IF;

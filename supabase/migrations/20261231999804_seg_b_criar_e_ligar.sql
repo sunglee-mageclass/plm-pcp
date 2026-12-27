@@ -13,8 +13,10 @@
 --       obrigatorio ja estava vazio): muda o que a pessoa ve. A RPC mantem o mesmo resultado de hoje (teste de paridade com o caminho antigo).
 --       Qualquer recusa desfaz TUDO: nao existe mais produto novo sem card. O INSERT do produto e o UPDATE do vinculo saem pelo fn_audit das tabelas, com o autor do JWT.
 --   (b) fn_seg_vinculo_origem() + gatilho trg_aad_vinculo_origem (BEFORE INSERT OR UPDATE OF modelo_id) em produtos_acabados e produtos_importados: produto cujo estado
---       nao e livre (tem OC ou grade real) NAO liga a card Interno (P0001 vinculo_origem_interno). Vale para todo chamador (dono do banco inclusive). Sem trava dentro:
---       a linha do produto ja esta travada por quem grava. Gatilho novo de proposito (nao entra na cadeia de md5 da 999755).
+--       nao e livre (tem OC ou grade real) NAO liga a card Interno (P0001 vinculo_origem_interno). Vale para todo chamador (dono do banco inclusive). TRAVA o card (FOR SHARE) ANTES
+--       de ler a origem (rodada 1, M-1): sem isto, ligar um produto com OC e trocar a origem do card para Interno ao mesmo tempo, cada um sem ver o COMMIT do outro, deixavam
+--       o produto preso a card Interno. FOR SHARE (como o gatilho do item) e nao NO KEY UPDATE: quem liga ja segura a trava consultiva do card, entao dois ligar nunca seguram
+--       o card juntos, e o AFTER que copia a REF sobe a trava na mesma transacao. Gatilho novo de proposito (nao entra na cadeia de md5 da 999755).
 --   (c) fn_seg_oc_card_interno() + gatilho trg_aad_oc_card_interno (BEFORE INSERT OR UPDATE OF <coluna do produto>) em ocs_p_acabado_itens e ocs_importado_itens:
 --       com JWT, item de OC cujo produto esta em card Interno = P0001 oc_card_interno (as 3 portas: fazer pedido, salvar a OC, vincular a OC). TRAVA o card (FOR SHARE) ANTES de
 --       ler a origem: o Fazer pedido trava so o produto, e sem isto a corrida "trocar a origem x Fazer pedido" deixaria item de OC em card Interno. Custo: no Fazer pedido a ordem
@@ -35,6 +37,7 @@ SET LOCAL lock_timeout = '3s';
 DO $guarda$
 DECLARE
   v_md5 text;
+  v_pino text;
   v_sig text;
   v_tab text;
   v_nome text;
@@ -49,11 +52,21 @@ BEGIN
      OR to_regclass('public.produtos_acabados') IS NULL OR to_regclass('public.produtos_importados') IS NULL THEN
     RAISE EXCEPTION 'segb804_guarda: faltam as tabelas de produto ou de item de OC' USING ERRCODE = 'P0001';
   END IF;
-  -- funcoes de gatilho ja existentes: so o texto desta migration ou o do passa-direto do _down
+  -- funcoes de gatilho ja existentes: so o texto desta migration, o do passa-direto do _down ou o da ida ANTES do FOR SHARE da rodada 1 (3b74e215, so existe em copias locais que aplicaram o 1o texto)
   FOREACH v_sig IN ARRAY ARRAY['public.fn_seg_vinculo_origem()', 'public.fn_seg_oc_card_interno()'] LOOP
     IF to_regprocedure(v_sig) IS NOT NULL THEN
       SELECT md5(p.prosrc) INTO v_md5 FROM pg_proc p WHERE p.oid = to_regprocedure(v_sig);
-      IF v_md5 NOT IN ('3b74e2150c38d0043c42d094c9bc57b1', '5a535cfddf9efad0e050cdb15658dbd7', 'ec88802f51426f5c940fd26fee9b268b', '5a535cfddf9efad0e050cdb15658dbd7') THEN
+      IF v_md5 NOT IN ('e048b0ed4960a76512d31c10ed71bce2', '3b74e2150c38d0043c42d094c9bc57b1', '5a535cfddf9efad0e050cdb15658dbd7', 'ec88802f51426f5c940fd26fee9b268b') THEN
+        RAISE EXCEPTION 'segb804_guarda: % com texto inesperado (%) - outra frente mexeu', v_sig, v_md5 USING ERRCODE = 'P0001';
+      END IF;
+    END IF;
+  END LOOP;
+  -- wrapper e nucleo ja existentes: so o texto desta migration (uma reaplicacao nao sobrescreve em silencio outra versao)
+  FOREACH v_sig IN ARRAY ARRAY['public.criar_produto_no_card(text,uuid,jsonb)', 'public._criar_produto_no_card_core(text,uuid,jsonb)'] LOOP
+    IF to_regprocedure(v_sig) IS NOT NULL THEN
+      SELECT md5(p.prosrc) INTO v_md5 FROM pg_proc p WHERE p.oid = to_regprocedure(v_sig);
+      v_pino := CASE v_sig WHEN 'public.criar_produto_no_card(text,uuid,jsonb)' THEN 'e1bae0436ea2872059ecbd121cf9b579' ELSE 'c7e94617eff3fae7c9b6f48a7089212a' END;
+      IF v_md5 IS DISTINCT FROM v_pino THEN
         RAISE EXCEPTION 'segb804_guarda: % com texto inesperado (%) - outra frente mexeu', v_sig, v_md5 USING ERRCODE = 'P0001';
       END IF;
     END IF;
@@ -166,6 +179,8 @@ BEGIN
     RETURN NEW;
   END IF;
   -- so o card da MESMA loja e lido (card de outra loja segue para o gatilho de loja do modelo, que recusa com o texto de hoje)
+  -- trava o card (FOR SHARE) ANTES de ler a origem, em comandos separados: quem esta trocando a origem (UPDATE sem COMMIT) faz este ligar ESPERAR e, ao confirmar, a leitura seguinte ve a origem nova
+  PERFORM 1 FROM public.modelos m WHERE m.id = NEW.modelo_id AND m.tenant_id = NEW.tenant_id FOR SHARE;
   SELECT m.origem INTO v_origem FROM public.modelos m WHERE m.id = NEW.modelo_id AND m.tenant_id = NEW.tenant_id;
   IF v_origem IS DISTINCT FROM 'interno' THEN
     RETURN NEW;
@@ -255,6 +270,7 @@ DECLARE
   v_sig text;
   v_ok boolean;
   v_md5 text;
+  v_pino text;
 BEGIN
   FOREACH v_sig IN ARRAY ARRAY['public.criar_produto_no_card(text,uuid,jsonb)', 'public._criar_produto_no_card_core(text,uuid,jsonb)', 'public.fn_seg_vinculo_origem()', 'public.fn_seg_oc_card_interno()'] LOOP
     SELECT p.prosecdef AND p.proconfig::text = '{search_path=public}' INTO v_ok FROM pg_proc p WHERE p.oid = to_regprocedure(v_sig);
@@ -268,14 +284,15 @@ BEGIN
       RAISE EXCEPTION 'segb804_pos: EXECUTE de authenticated em % esta errado (so o wrapper pode ter)', v_sig USING ERRCODE = 'P0001';
     END IF;
   END LOOP;
-  SELECT md5(p.prosrc) INTO v_md5 FROM pg_proc p WHERE p.oid = to_regprocedure('public.fn_seg_vinculo_origem()');
-  IF v_md5 IS DISTINCT FROM '3b74e2150c38d0043c42d094c9bc57b1' THEN
-    RAISE EXCEPTION 'segb804_pos: md5 vivo de fn_seg_vinculo_origem = %', v_md5 USING ERRCODE = 'P0001';
-  END IF;
-  SELECT md5(p.prosrc) INTO v_md5 FROM pg_proc p WHERE p.oid = to_regprocedure('public.fn_seg_oc_card_interno()');
-  IF v_md5 IS DISTINCT FROM 'ec88802f51426f5c940fd26fee9b268b' THEN
-    RAISE EXCEPTION 'segb804_pos: md5 vivo de fn_seg_oc_card_interno = %', v_md5 USING ERRCODE = 'P0001';
-  END IF;
+  -- o texto vivo das 4 funcoes e o desta migration (pino de md5)
+  FOREACH v_sig IN ARRAY ARRAY['public.criar_produto_no_card(text,uuid,jsonb)', 'public._criar_produto_no_card_core(text,uuid,jsonb)', 'public.fn_seg_vinculo_origem()', 'public.fn_seg_oc_card_interno()'] LOOP
+    SELECT md5(p.prosrc) INTO v_md5 FROM pg_proc p WHERE p.oid = to_regprocedure(v_sig);
+    v_pino := CASE v_sig WHEN 'public.criar_produto_no_card(text,uuid,jsonb)' THEN 'e1bae0436ea2872059ecbd121cf9b579' WHEN 'public._criar_produto_no_card_core(text,uuid,jsonb)' THEN 'c7e94617eff3fae7c9b6f48a7089212a'
+                                          WHEN 'public.fn_seg_vinculo_origem()' THEN 'e048b0ed4960a76512d31c10ed71bce2' ELSE 'ec88802f51426f5c940fd26fee9b268b' END;
+    IF v_md5 IS DISTINCT FROM v_pino THEN
+      RAISE EXCEPTION 'segb804_pos: md5 vivo de % = %', v_sig, v_md5 USING ERRCODE = 'P0001';
+    END IF;
+  END LOOP;
   IF (SELECT count(*) FROM pg_trigger t WHERE t.tgname IN ('trg_aad_vinculo_origem', 'trg_aad_oc_card_interno') AND NOT t.tgisinternal AND t.tgenabled = 'O' AND t.tgtype = 23
         AND t.tgfoid IN (to_regprocedure('public.fn_seg_vinculo_origem()'), to_regprocedure('public.fn_seg_oc_card_interno()'))) <> 4 THEN
     RAISE EXCEPTION 'segb804_pos: os 4 gatilhos (2 em produtos, 2 nos itens de OC) nao ficaram ligados' USING ERRCODE = 'P0001';

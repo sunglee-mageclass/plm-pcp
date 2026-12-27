@@ -2,7 +2,8 @@
 --   os 4 gatilhos ficam ligados e inertes e a RPC criar_produto_no_card FICA (o site novo a chama; ela so cria e liga). Reabrir a trava = reaplicar a ida.
 --   Apagar de vez: 20261231999804_seg_b_criar_e_ligar_down_drop.sql.
 -- RECUSA (segb804_chave_viva) se a chave que tira o UPDATE direto de modelo_id ainda esta viva: sem isso nao sobraria nem a RPC nem o acesso a coluna. Volte a chave antes.
--- Guarda: o texto vivo de cada funcao tem de ser o da ida ou o do passa-direto (outra frente mexeu = para). Aplicar fora de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>.
+-- Guarda: o texto vivo de cada funcao de gatilho tem de ser o da ida, o da ida ANTES do FOR SHARE da rodada 1 (3b74e215, so em copias locais) ou o do passa-direto (outra frente mexeu = para).
+--   O wrapper e o nucleo FICAM neste inverso (nao sao tocados): sem pino de md5 aqui; quem os apaga e o _down_drop, que confere o texto. Aplicar fora de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>.
 SET client_encoding = 'UTF8';
 BEGIN;
 SET LOCAL lock_timeout = '1500ms';
@@ -21,7 +22,7 @@ BEGIN
   FOREACH v_sig IN ARRAY ARRAY['public.fn_seg_vinculo_origem()', 'public.fn_seg_oc_card_interno()'] LOOP
     IF to_regprocedure(v_sig) IS NOT NULL THEN
       SELECT md5(p.prosrc) INTO v_md5 FROM pg_proc p WHERE p.oid = to_regprocedure(v_sig);
-      IF v_md5 NOT IN ('3b74e2150c38d0043c42d094c9bc57b1', '5a535cfddf9efad0e050cdb15658dbd7', 'ec88802f51426f5c940fd26fee9b268b', '5a535cfddf9efad0e050cdb15658dbd7') THEN
+      IF v_md5 NOT IN ('e048b0ed4960a76512d31c10ed71bce2', '3b74e2150c38d0043c42d094c9bc57b1', '5a535cfddf9efad0e050cdb15658dbd7', 'ec88802f51426f5c940fd26fee9b268b') THEN
         RAISE EXCEPTION 'segb804_down: % com texto inesperado - outra frente mexeu', v_sig USING ERRCODE = 'P0001';
       END IF;
     END IF;
