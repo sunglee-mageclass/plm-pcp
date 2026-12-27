@@ -7,6 +7,7 @@
 //   • encomendado segue como sempre; a frase do dono do "Excluir card" (`textoCardComOc`) NÃO muda (a lista de cards só conhece o nº da OC, não o status do item).
 // RENDER real (happy-dom). Molde: lacrado-comprado-menu-render.test.ts + lacrado-oc.test.ts (bloco "(j)").
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
+import { readFileSync } from "node:fs";
 import { createElement, act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
@@ -51,7 +52,7 @@ const { OcVinculadaSecao } = await import("@/components/shared/OcVinculadaProdut
 const { emptyDraft } = await import("@/components/produto-importado/shared");
 const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
 const { toast } = await import("sonner");
-const { TEXTO_ITEM_RECEBIDO_PRODUTO, TEXTO_PRODUTO_COM_GRADE_REAL } = await import("@/lib/erro-mensagem");
+const { TEXTO_ITEM_RECEBIDO_PRODUTO, TEXTO_PRODUTO_COM_GRADE_REAL, ehRecusaItemRecebidoProduto, ehRecusaExcluirProdutoComOcOuGradeReal } = await import("@/lib/erro-mensagem");
 const { MOTIVO_LACRADO_NAO_SAI_DA_OC } = await import("@/lib/lacrado");
 const { itemDaOcRecebido } = await import("@/lib/oc-produto-vinculo");
 const { textoCardComOc } = await import("@/lib/lacrado-excluir");
@@ -108,14 +109,14 @@ function produtoPA(over: Record<string, unknown> = {}) {
     ...over,
   };
 }
-function montarPA(over: Record<string, unknown> = {}) {
+function montarPA(over: Record<string, unknown> = {}, qc?: InstanceType<typeof QueryClient>) {
   return montar(createElement(ProdutoCard as any, {
     produto: produtoPA(over), onChange: () => {}, open: true, onToggleOpen: () => {},
     grupos: [{ id: "g1", nome: "Camisas" }], categorias: [], subcats1: [], subcats2: [], categoriasTecido: [], materiaisAviamento: [],
     cores: [{ id: "c-azul", nome: "Azul" }, { id: "c-rosa", nome: "Rosa" }], coresApelido: [], empresas: [], tamanhos: ["P", "M", "G"], colecaoNome: null,
     linhasMarkup: {}, onSalvarProduto: async () => {}, onCardCriado: () => {}, onOcVinculada: () => {}, onFazerPedido: () => {},
     onExcluido: () => {}, onLimpo: () => {},
-  }));
+  }), qc);
 }
 function montarPI(over: Record<string, unknown> = {}, onExcluir: () => void = () => {}) {
   return montar(createElement(ProdutoImportadoCard as any, {
@@ -206,10 +207,89 @@ describe.each([["acabado", "vincular_oc_p_acabado"], ["importado", "vincular_oc_
     expect(chaves).toContain(JSON.stringify(familia === "acabado" ? ["produtos-acabados"] : ["produtos-importados"]));
   });
 
-  it("OC de vários produtos: segue sem botão ('Abra a OC para tirar o produto.'); a tela da OC é quem explica o recebido", async () => {
+  it("OC de vários produtos com o item RECEBIDO: sem botão e a frase do recebido no lugar de 'Abra a OC para tirar o produto.' (nenhuma frase manda abrir a OC para tirar)", async () => {
     secao(familia, ocDoProduto("recebido", { nProdutos: 3 }));
     expect(botao("Desvincular OC")).toBeUndefined();
-    expect(document.body.textContent).toContain("Abra a OC para tirar o produto.");
+    expect(document.querySelector('[data-testid="oc-vinculada-recebido-na-oc"]')!.textContent).toBe(TEXTO_ITEM_RECEBIDO_PRODUTO);
+    expect(document.querySelector('[data-testid="oc-vinculada-abra-a-oc"]')).toBeNull();
+    expect(document.body.textContent).not.toContain("Abra a OC para tirar o produto.");
+    expect(document.body.textContent).not.toContain("Para tirar da OC, abra a OC");
+  });
+
+  it("OC de vários produtos com o item ENCOMENDADO: como sempre ('Abra a OC para tirar o produto.' e 'Para tirar da OC, abra a OC…')", async () => {
+    secao(familia, ocDoProduto("encomendado", { nProdutos: 3 }));
+    expect(botao("Desvincular OC")).toBeUndefined();
+    expect(document.querySelector('[data-testid="oc-vinculada-abra-a-oc"]')!.textContent).toBe("Abra a OC para tirar o produto.");
+    expect(document.querySelector('[data-testid="oc-vinculada-recebido-na-oc"]')).toBeNull();
+    expect(document.body.textContent).toContain("Para tirar da OC, abra a OC");
+  });
+
+  it("M3 da T16: o cache é refeito pelo CÓDIGO do erro (`P0001 item_recebido_produto`), não pela frase traduzida: a frase PT sozinha, com outro código, mostra o toast e não refaz", async () => {
+    est.rpcErro = { code: "P0001", message: TEXTO_ITEM_RECEBIDO_PRODUTO };
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    const inval = vi.spyOn(qc, "invalidateQueries");
+    secao(familia, ocDoProduto("encomendado"), {}, qc);
+    act(() => { botao("Desvincular OC")!.click(); });
+    await esperar(20);
+    expect(vi.mocked(toast.error)).toHaveBeenCalledWith(TEXTO_ITEM_RECEBIDO_PRODUTO);
+    expect(inval).not.toHaveBeenCalled();
+  });
+});
+
+describe("ehRecusaItemRecebidoProduto / ehRecusaExcluirProdutoComOcOuGradeReal — reconhecem pelo CÓDIGO do erro", () => {
+  it("item_recebido_produto: só P0001 com o código ASCII (direto ou dentro de `error`); a frase traduzida e outros códigos não contam", () => {
+    expect(ehRecusaItemRecebidoProduto({ code: "P0001", message: "item_recebido_produto" })).toBe(true);
+    expect(ehRecusaItemRecebidoProduto({ error: { code: "P0001", message: "item_recebido_produto" } })).toBe(true);
+    expect(ehRecusaItemRecebidoProduto({ code: "P0001", message: "item_recebido_produto: detalhe" })).toBe(true);
+    expect(ehRecusaItemRecebidoProduto({ code: "P0001", message: TEXTO_ITEM_RECEBIDO_PRODUTO })).toBe(false);
+    expect(ehRecusaItemRecebidoProduto({ code: "42501", message: "item_recebido_produto" })).toBe(false);
+    expect(ehRecusaItemRecebidoProduto({ code: "P0001", message: "item_recebido_produtos_x" })).toBe(false);
+    expect(ehRecusaItemRecebidoProduto(null)).toBe(false);
+  });
+  it("excluir produto: `produto_com_grade_real` e 'Desvincule a OC X antes de excluir.' (P0001) contam; lacre, outro P0001 e outro código não", () => {
+    expect(ehRecusaExcluirProdutoComOcOuGradeReal({ code: "P0001", message: "produto_com_grade_real", hint: "Blusa" })).toBe(true);
+    expect(ehRecusaExcluirProdutoComOcOuGradeReal({ error: { code: "P0001", message: "produto_com_grade_real" } })).toBe(true);
+    expect(ehRecusaExcluirProdutoComOcOuGradeReal({ code: "P0001", message: "Desvincule a OC BELDIV-00123 antes de excluir." })).toBe(true);
+    expect(ehRecusaExcluirProdutoComOcOuGradeReal({ code: "P0001", message: "Desvincule a OC sem número antes de excluir." })).toBe(true);
+    expect(ehRecusaExcluirProdutoComOcOuGradeReal({ code: "42501", message: "lacrado_card_excluir" })).toBe(false);
+    expect(ehRecusaExcluirProdutoComOcOuGradeReal({ code: "P0001", message: "Produto não encontrado" })).toBe(false);
+    expect(ehRecusaExcluirProdutoComOcOuGradeReal({ code: "P0002", message: "produto_com_grade_real" })).toBe(false);
+    expect(ehRecusaExcluirProdutoComOcOuGradeReal(undefined)).toBe(false);
+  });
+});
+
+describe("Produto Acabado — 'Limpar card' e a nota 'identidade travada' com OC (T18)", () => {
+  const limpar = () => botao("Limpar card")!;
+  it("item RECEBIDO: 'Limpar card' em cinza com a frase do recebido (sem 'desvincule')", () => {
+    const c = montarPA({ modelo_id: null, oc: ocDoProduto("recebido") });
+    abrirMenu(c);
+    expect(limpar().disabled).toBe(true);
+    expect(limpar().title).toBe(TEXTO_ITEM_RECEBIDO_PRODUTO);
+    expect(limpar().title).not.toMatch(/desvincul/i);
+  });
+  it("item ENCOMENDADO: 'Limpar card' em cinza com 'Desvincule a OC antes de limpar' (como sempre)", () => {
+    const c = montarPA({ modelo_id: null, oc: ocDoProduto("encomendado") });
+    abrirMenu(c);
+    expect(limpar().disabled).toBe(true);
+    expect(limpar().title).toBe("Desvincule a OC antes de limpar");
+  });
+  it("sem OC e sem card: 'Limpar card' livre", () => {
+    const c = montarPA({ modelo_id: null });
+    abrirMenu(c);
+    expect(limpar().disabled).toBe(false);
+    expect(limpar().title).toBe("Zera os campos, mantendo o card vazio");
+  });
+  it.each([[1, "desvincule a OC para editar"], [3, "abra a OC e tire o produto dela para editar"]])("identidade travada com item ENCOMENDADO (%i produto(s) na OC): a instrução de sempre", (n, frase) => {
+    montarPA({ oc: ocDoProduto("encomendado", { nProdutos: n }) });
+    expect(document.body.textContent).toContain(`identidade travada (${frase})`);
+    expect(document.querySelector('[data-testid="identidade-travada-recebido"]')).toBeNull();
+  });
+  it.each([1, 3])("identidade travada com item RECEBIDO (%i produto(s) na OC): a frase do recebido, nunca 'desvincule' nem 'tire o produto'", (n) => {
+    montarPA({ oc: ocDoProduto("recebido", { nProdutos: n }) });
+    expect(document.querySelector('[data-testid="identidade-travada-recebido"]')!.textContent).toBe(TEXTO_ITEM_RECEBIDO_PRODUTO);
+    expect(document.body.textContent).toContain("identidade travada.");
+    expect(document.body.textContent).not.toContain("desvincule a OC para editar");
+    expect(document.body.textContent).not.toContain("tire o produto dela para editar");
   });
 });
 
@@ -233,6 +313,38 @@ describe("Produto Acabado — diálogo 'Excluir produto?' com OC", () => {
     abrirDialogoExcluir(montarPA());
     expect(dialogoExcluir()!.textContent).toContain("Esta ação não pode ser desfeita. O produto e suas variantes serão removidos.");
     expect(botaoConfirmarExcluir()).toBeTruthy();
+  });
+});
+
+describe("Excluir produto recusado pelo banco por grade real / OC (tela velha) — a lista é relida (M6 da T16)", () => {
+  it.each([
+    ["produto_com_grade_real", { code: "P0001", message: "produto_com_grade_real", hint: "Blusa" }],
+    ["Desvincule a OC … antes de excluir.", { code: "P0001", message: "Desvincule a OC BELDIV-00123 antes de excluir." }],
+  ])("Produto Acabado, recusa '%s': refaz o cache dos produtos", async (_n, erro) => {
+    est.rpcErro = erro;
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    const inval = vi.spyOn(qc, "invalidateQueries");
+    abrirDialogoExcluir(montarPA({}, qc)); // tela velha: sem OC na tela, então o botão Excluir existe
+    act(() => { botaoConfirmarExcluir()!.click(); });
+    await esperar(20);
+    expect(est.rpcs.map(([n]) => n)).toContain("excluir_produto_acabado");
+    expect(inval.mock.calls.map((c) => JSON.stringify((c[0] as any)?.queryKey))).toContain(JSON.stringify(["produtos-acabados"]));
+  });
+  it("Produto Acabado, erro que NÃO é de OC/grade real (ex.: rede): não refaz o cache à toa", async () => {
+    est.rpcErro = { code: "PGRST000", message: "falha de rede" };
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    const inval = vi.spyOn(qc, "invalidateQueries");
+    abrirDialogoExcluir(montarPA({}, qc));
+    act(() => { botaoConfirmarExcluir()!.click(); });
+    await esperar(20);
+    expect(inval.mock.calls.map((c) => JSON.stringify((c[0] as any)?.queryKey))).not.toContain(JSON.stringify(["produtos-acabados"]));
+  });
+  it("Produto Importado (Sheet): o onError do Excluir usa o mesmo reconhecedor e relê `produtos-importados` (leitura da fonte: o Sheet inteiro é pesado demais para montar aqui)", () => {
+    const fonte = readFileSync("src/components/produto-importado/ProdutoImportadoSheet.tsx", "utf8");
+    const onError = fonte.slice(fonte.indexOf("const excluirMut = useMutation"), fonte.indexOf("const removeDraft"));
+    expect(onError).toContain("ehRecusaExcluirProdutoComOcOuGradeReal(e)");
+    expect(onError).toContain("ehRecusaExcluirCardLacrado(e)");
+    expect(onError).toMatch(/void qc\.invalidateQueries\(\{ queryKey: \["produtos-importados", colecaoId\] \}\)/);
   });
 });
 

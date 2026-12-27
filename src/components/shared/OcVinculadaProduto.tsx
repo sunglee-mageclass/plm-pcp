@@ -11,7 +11,7 @@ import { InfoHover } from "@/components/shared/InfoHover";
 import { InfoStrip } from "@/components/shared/InfoStrip";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { brl, fmtInt } from "@/lib/format";
-import { TEXTO_ITEM_RECEBIDO_PRODUTO, mensagemErro, mensagemRecusaTirarDaOc } from "@/lib/erro-mensagem";
+import { TEXTO_ITEM_RECEBIDO_PRODUTO, ehRecusaItemRecebidoProduto, mensagemErro, mensagemRecusaTirarDaOc } from "@/lib/erro-mensagem";
 import { MOTIVO_LACRADO_NAO_SAI_DA_OC, type Lacre } from "@/lib/lacrado";
 import { itemTemPecaPedida } from "@/lib/lacrado-oc";
 import {
@@ -164,8 +164,9 @@ export function OcVinculadaSecao({
       // Tela com o lacre velho (o produto foi lacrado agora): o banco recusa; o texto é o de "tirar da OC" e o cache é refeito para o botão passar a vir travado.
       const recusa = mensagemRecusaTirarDaOc(e, MOTIVO_LACRADO_NAO_SAI_DA_OC);
       const texto = recusa ?? (e?.erroValidacao ? e.message : mensagemErro(e, "Erro ao desvincular OC."));
-      // Tela com o status velho (o item foi recebido agora): o banco recusa com a frase do recebido; o cache também é refeito para o botão passar a vir travado.
-      if (recusa || texto === TEXTO_ITEM_RECEBIDO_PRODUTO) invalidarOc();
+      // Tela com o status velho (o item foi recebido agora): o banco recusa (`P0001 item_recebido_produto`); o cache também é refeito para o botão passar a vir travado.
+      // Decide pelo CÓDIGO do erro, não pela frase traduzida (mudar o texto não pode desligar o refresh). A trava local (`desvincularRecebido`) já sabe do recebido e não precisa refazer.
+      if (recusa || ehRecusaItemRecebidoProduto(e)) invalidarOc();
       toast.error(texto);
     },
   });
@@ -211,7 +212,7 @@ export function OcVinculadaSecao({
             { label: "V. unit. real", valor: podeVerValor ? brl(oc.valor_unitario_real) : "—", hi: true },
           ]} />
           <p className="text-xs text-muted-foreground" data-testid="oc-vinculada-aviso">
-            {[textoDivideOc(nProdutos), mostrarIdentidadeTravada ? TEXTO_IDENTIDADE_TRAVADA : null, nProdutos > 1 ? TEXTO_TIRAR_DA_OC : null].filter(Boolean).join(" ")}
+            {[textoDivideOc(nProdutos), mostrarIdentidadeTravada ? TEXTO_IDENTIDADE_TRAVADA : null, nProdutos > 1 && !desvincularRecebido ? TEXTO_TIRAR_DA_OC : null].filter(Boolean).join(" ")}
           </p>
           <div className="flex flex-wrap items-center gap-2">
             <Button type="button" variant="outline" size="sm" onClick={() => navigate({ to: ROTA_OC[familia], search: { oc: oc.id } as any })}>
@@ -228,7 +229,10 @@ export function OcVinculadaSecao({
                 {!desvincularRecebido && desvincularTravado && <span className="text-xs text-muted-foreground" data-testid="oc-vinculada-lacrado">{MOTIVO_LACRADO_NAO_SAI_DA_OC}</span>}
               </>
             ) : (
-              <span className="text-xs text-muted-foreground" data-testid="oc-vinculada-abra-a-oc">{TEXTO_ABRA_A_OC}</span>
+              // OC de vários produtos: item encomendado sai pela tela da OC ("Abra a OC…"); item JÁ RECEBIDO não sai de lá (999808), então a frase é a do recebido e nenhuma manda abrir a OC para tirar.
+              desvincularRecebido
+                ? <span className="text-xs text-muted-foreground" data-testid="oc-vinculada-recebido-na-oc">{TEXTO_ITEM_RECEBIDO_PRODUTO}</span>
+                : <span className="text-xs text-muted-foreground" data-testid="oc-vinculada-abra-a-oc">{TEXTO_ABRA_A_OC}</span>
             )}
           </div>
         </>

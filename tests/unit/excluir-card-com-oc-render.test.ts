@@ -111,11 +111,22 @@ describe("ModelCard — sem OC e em dia (controle)", () => {
 });
 
 describe("ModelCard — CARREGANDO a leitura (nunca vira 'sem OC')", () => {
-  it("o diálogo diz 'Conferindo os pedidos de compra…' e NÃO oferece o apagar (desabilitado, sem 'Tentar de novo')", async () => {
+  it("T5 N1 (T18): 'Limpar slot' fica em CINZA com o motivo 'Conferindo…' (title + 'i'), sem 'Tentar de novo'; clicar não abre o diálogo", () => {
+    const { c } = montar({ cardsComOc: CARREGANDO });
+    abrirMenu(c);
+    expect(limparSlot()!.disabled).toBe(true);
+    expect(limparSlot()!.title).toBe("Conferindo os pedidos de compra…");
+    expect(infoPorQueNaoLimpa()).not.toBeNull();
+    expect(tentarDeNovo()).toBeUndefined();
+    act(() => { limparSlot()!.click(); });
+    expect(botaoApagar()).toBeUndefined(); // o diálogo nem abriu
+  });
+  it("a leitura volta a carregar com o diálogo JÁ aberto: o aviso 'Conferindo…' aparece e o apagar desabilita (nunca vira 'sem OC')", async () => {
     const onChange = vi.fn();
-    const { c } = montar({ cardsComOc: CARREGANDO, onChange });
+    const { c, rerender } = montar({ cardsComOc: EM_DIA_SEM_OC, onChange });
     abrirMenu(c);
     act(() => { limparSlot()!.click(); });
+    rerender({ cardsComOc: CARREGANDO, onChange });
     expect(avisoLeitura()!.textContent).toContain("Conferindo os pedidos de compra");
     expect(tentarDeNovo()).toBeUndefined();
     expect(botaoApagar()!.disabled).toBe(true);
@@ -126,17 +137,30 @@ describe("ModelCard — CARREGANDO a leitura (nunca vira 'sem OC')", () => {
 });
 
 describe("ModelCard — ERRO na leitura (nunca vira 'sem OC')", () => {
-  it("o diálogo diz 'Não foi possível conferir…', trava o apagar e o 'Tentar de novo' relê", async () => {
+  it("T5 N1 (T18): 'Limpar slot' em CINZA com 'Não foi possível conferir…' (title + 'i') e o 'Tentar de novo' no menu relê", async () => {
+    const { c } = montar({ cardsComOc: COM_ERRO });
+    abrirMenu(c);
+    expect(limparSlot()!.disabled).toBe(true);
+    expect(limparSlot()!.title).toBe("Não foi possível conferir os pedidos de compra.");
+    expect(infoPorQueNaoLimpa()).not.toBeNull();
+    const retry = document.body.querySelector<HTMLButtonElement>('[data-testid="limpar-slot-tentar-de-novo"]')!;
+    expect(retry).not.toBeNull();
+    await act(async () => { retry.click(); await espera(); });
+    expect(recarregar).toHaveBeenCalledTimes(1);
+  });
+  it("o erro chega com o diálogo JÁ aberto: o aviso, o apagar travado e o 'Tentar de novo' do diálogo relê", async () => {
     const onChange = vi.fn();
-    const { c } = montar({ cardsComOc: COM_ERRO, onChange });
+    const { c, rerender } = montar({ cardsComOc: EM_DIA_SEM_OC, onChange });
     abrirMenu(c);
     act(() => { limparSlot()!.click(); });
+    rerender({ cardsComOc: COM_ERRO, onChange });
     expect(avisoLeitura()!.textContent).toContain("Não foi possível conferir os pedidos de compra.");
     expect(botaoApagar()!.disabled).toBe(true);
-    expect(tentarDeNovo()).toBeDefined();
+    const noDialogo = [...document.body.querySelectorAll('[role="alertdialog"] button')].find((b) => b.textContent?.includes("Tentar de novo")) as HTMLButtonElement;
+    expect(noDialogo).toBeDefined();
     await act(async () => { botaoApagar()!.click(); await espera(); });
     expect(onChange).not.toHaveBeenCalled();
-    await act(async () => { tentarDeNovo()!.click(); await espera(); });
+    await act(async () => { noDialogo.click(); await espera(); });
     expect(recarregar).toHaveBeenCalledTimes(1);
   });
 });
@@ -144,9 +168,10 @@ describe("ModelCard — ERRO na leitura (nunca vira 'sem OC')", () => {
 describe("ModelCard — a leitura chega COM OC quando o diálogo já está aberto (M-2)", () => {
   it("o botão de apagar desabilita, a frase do dono aparece e o clique não apaga nada", async () => {
     const onChange = vi.fn();
-    const { c, rerender } = montar({ cardsComOc: CARREGANDO, onChange });
+    const { c, rerender } = montar({ cardsComOc: EM_DIA_SEM_OC, onChange });
     abrirMenu(c);
     act(() => { limparSlot()!.click(); });
+    rerender({ cardsComOc: CARREGANDO, onChange });
     expect(botaoApagar()!.disabled).toBe(true); // ainda conferindo
     expect(avisoComOc()).toBeNull();
     rerender({ cardsComOc: COM_OC, onChange }); // a leitura voltou com OC
@@ -159,9 +184,10 @@ describe("ModelCard — a leitura chega COM OC quando o diálogo já está abert
   });
 
   it("leitura em dia e SEM OC com o diálogo aberto: o apagar fica livre", () => {
-    const { c, rerender } = montar({ cardsComOc: CARREGANDO });
+    const { c, rerender } = montar({ cardsComOc: EM_DIA_SEM_OC });
     abrirMenu(c);
     act(() => { limparSlot()!.click(); });
+    rerender({ cardsComOc: CARREGANDO });
     expect(botaoApagar()!.disabled).toBe(true);
     rerender({ cardsComOc: EM_DIA_SEM_OC });
     expect(botaoApagar()!.disabled).toBe(false);

@@ -11,7 +11,7 @@ import { GradeCompradoAvisos } from "@/components/shared/GradeCompradoAvisos";
 import { useReadOnly } from "@/components/RequirePermission";
 import { ChevronRight, MoreHorizontal, ExternalLink, RefreshCw, Plus, Trash2, Eraser, ImagePlus, Loader2, Paperclip, X, Store, Lock } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
-import { TEXTO_PRODUTO_COM_GRADE_REAL, mensagemErro } from "@/lib/erro-mensagem";
+import { TEXTO_ITEM_RECEBIDO_PRODUTO, TEXTO_PRODUTO_COM_GRADE_REAL, ehRecusaExcluirProdutoComOcOuGradeReal, mensagemErro } from "@/lib/erro-mensagem";
 import { cn } from "@/lib/utils";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -497,6 +497,8 @@ export function ProdutoCard({
       toast.error(mensagemErro(e, "Erro ao excluir.")); // `erro-mensagem.ts` traduz `lacrado_card_excluir` (quem fechou + o produto)
       // O lacre chegou DEPOIS de a tela abrir: fecha o diálogo e relê a lista (o lacre vem junto e "Excluir produto" passa a vir desabilitado); nada some.
       if (ehRecusaExcluirCardLacrado(e)) { setConfirmExcluir(false); void qc.invalidateQueries({ queryKey: ["produtos-acabados"] }); }
+      // Tela velha (a OC chegou ou o item foi recebido depois de a tela abrir): o banco recusa (`produto_com_grade_real` / "Desvincule a OC …"); a lista é relida (a OC chega à tela) e, ao reabrir o diálogo, ele já traz a frase certa.
+      else if (ehRecusaExcluirProdutoComOcOuGradeReal(e)) void qc.invalidateQueries({ queryKey: ["produtos-acabados"] });
     },
   });
 
@@ -615,7 +617,7 @@ export function ProdutoCard({
               <button
                 type="button"
                 disabled={somenteLeitura || !!produto.modelo_id || temOc}
-                title={somenteLeitura ? TEXTO_SO_LEITURA : produto.modelo_id ? "Este produto já tem card" : temOc ? "Desvincule a OC antes de limpar" : "Zera os campos, mantendo o card vazio"}
+                title={somenteLeitura ? TEXTO_SO_LEITURA : produto.modelo_id ? "Este produto já tem card" : temOc ? (itemDaOcRecebido(produto.oc) ? TEXTO_ITEM_RECEBIDO_PRODUTO : "Desvincule a OC antes de limpar") : "Zera os campos, mantendo o card vazio"}
                 onClick={() => setConfirmLimpar(true)}
                 className="flex w-full items-center gap-2 rounded-sm px-2 py-2.5 text-left text-sm hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40"
               >
@@ -812,7 +814,10 @@ export function ProdutoCard({
                         >
                           {produto.oc!.numero ?? "—"} <ExternalLink className="h-3 w-3" />
                         </button>
-                        {" "}— identidade travada ({(produto.oc?.nProdutos ?? 1) > 1 ? "abra a OC e tire o produto dela para editar" : "desvincule a OC para editar"}).
+                        {/* Item JÁ RECEBIDO (999808) não se desliga: não há "desvincule"/"tire o produto" a sugerir, a frase é a do recebido. Encomendado segue como sempre. */}
+                        {itemDaOcRecebido(produto.oc)
+                          ? <>{" "}— identidade travada. <span data-testid="identidade-travada-recebido">{TEXTO_ITEM_RECEBIDO_PRODUTO}</span></>
+                          : <>{" "}— identidade travada ({(produto.oc?.nProdutos ?? 1) > 1 ? "abra a OC e tire o produto dela para editar" : "desvincule a OC para editar"}).</>}
                       </p>
                     )}
                   </div>

@@ -23,7 +23,7 @@ import { mergeDraft, type Conflito } from "@/lib/colab/merge";
 import { pathDoElemento } from "@/lib/colab/colab-field-path";
 import { useOrcamento } from "@/components/otb/orcamento";
 import { DEFAULT_TAMANHOS } from "@/components/oc-p-acabado/shared";
-import { mensagemErro, mensagemLacrado } from "@/lib/erro-mensagem";
+import { ehRecusaExcluirProdutoComOcOuGradeReal, mensagemErro, mensagemLacrado } from "@/lib/erro-mensagem";
 import { lacreDaLinha } from "@/lib/lacrado";
 import { aplicarLacreNoMerge, ehRecusaExcluirCardLacrado, falhasMistasDoLote, textoGradeDesfeitaPeloLacre } from "@/lib/lacrado-telas";
 import { aplicarOcNoMerge, textoGradeDesfeitaPelaOc } from "@/lib/grade-comprado-produto";
@@ -709,7 +709,8 @@ export function ProdutoImportadoSheet({ colecaoId, subInicial = null, focoProdut
     onError: (e: any) => {
       toast.error(mensagemErro(e, "Falha ao excluir.")); // `erro-mensagem.ts` traduz `lacrado_card_excluir` (quem fechou + o produto)
       // O lacre chegou DEPOIS de a tela abrir: relê a lista (o lacre vem junto e "Excluir produto" passa a vir desabilitado); nada some.
-      if (ehRecusaExcluirCardLacrado(e)) void qc.invalidateQueries({ queryKey: ["produtos-importados", colecaoId] });
+      // Mesma coisa para a OC e a grade real (tela velha: a OC chegou ou o item foi recebido depois de a tela abrir): a recusa é do banco (`produto_com_grade_real` / "Desvincule a OC …"), a lista é relida.
+      if (ehRecusaExcluirCardLacrado(e) || ehRecusaExcluirProdutoComOcOuGradeReal(e)) void qc.invalidateQueries({ queryKey: ["produtos-importados", colecaoId] });
     },
   });
   const removeDraft = (id: string) => excluirMut.mutate(id);

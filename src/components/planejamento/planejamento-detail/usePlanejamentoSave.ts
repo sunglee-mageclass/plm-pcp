@@ -922,11 +922,13 @@ export function usePlanejamentoSave({
       let autoProduto: { criou: boolean; semColecao: boolean; tela?: string } | null = null;
       if (savedId && d.origem === "revenda" && paOn && podeEditarPlanejamento) {
         try {
-          const { data: existente } = await supabase
+          const { data: existente, error: existenteErr } = await supabase
             .from("produtos_acabados" as any)
             .select("id")
             .eq("modelo_id", savedId)
             .maybeSingle();
+          // T7 M-1 (T18): leitura que falhou NUNCA vira "não existe" (criaria o 2º espelho). Lança → o catch abaixo mantém o save do card, avisa e NÃO cria.
+          if (existenteErr) throw existenteErr;
           // F3.4 — R3 do G-plano F3.4 (invariante #13): nunca o 2º espelho. E2 (T6-f1d): confere o Produto Importado SEMPRE, com o módulo ligado ou não (módulo desligado: a RLS devolve vazio e o banco
           // recusa a criação depois — `criar_produto_no_card` cria e liga numa transação só, então nada fica sem card). Leitura com erro ⇒ lança (o catch abaixo mantém o save do card e NÃO cria).
           const outroImp = existente ? false : await outraFamiliaTemProduto("acabado", savedId);

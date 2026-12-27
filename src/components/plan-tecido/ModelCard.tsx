@@ -554,6 +554,9 @@ export function ModelCard({
     : lancado ? "Produto lancado — nao pode virar vaga."
     : gradeLacrada ? DICA_EXCLUIR_CARD_LACRADO
     : ocDoCard !== null ? textoCardComOc(ocDoCard)
+    // T5 N1 (T18): card COM modelo e a leitura dos pedidos de compra ainda carregando (ou que falhou): o "Limpar slot" fica desabilitado com o motivo (carregando = "Conferindo…"; erro = "Não foi possível conferir…").
+    // `porId` vazio nesses estados NÃO quer dizer "sem OC"; só a leitura em dia libera. Fica DEPOIS dos motivos que já se sabem (Integração, Lançado, Lacrado, OC já lida) e antes da OC de tecido.
+    : slot.modelo_id && portaoOc.aviso ? portaoOc.aviso
     : temOcVinculada ? "Ha OC de tecido vinculada — desvincule a OC antes."
     : null;
   // "Tamanho em" (frente Tamanho em, Tarefa 4 — P-118/P-119 A): só no card INTERNO e na vaga sem card (o comprado não
@@ -801,6 +804,8 @@ export function ModelCard({
                         <Eraser className="h-4 w-4 shrink-0" /> Limpar slot
                       </button>
                       {bloqueado && motivoTitulo && <InfoHover ariaLabel="Por que não limpa o slot" className="mr-1">{motivoTitulo}</InfoHover>}
+                      {/* Leitura dos pedidos de compra com ERRO: sem o diálogo (o botão acima está em cinza), o "Tentar de novo" mora aqui. */}
+                      {ehCard && portaoOc.tentarDeNovo && <Button type="button" variant="outline" size="sm" className="mr-1 h-7 shrink-0 px-2 text-xs" data-testid="limpar-slot-tentar-de-novo" onClick={() => void cardsComOc.recarregar()}>Tentar de novo</Button>}
                     </div>
                   </PopoverContent>
                 </Popover>

@@ -40,7 +40,8 @@ describe("Manual × segurança (b) — Criação: excluir card com produto em pe
   it("traz a frase da tela (a mesma do botão e do aviso), vale para encomendado e recebido e para o administrador", () => {
     expect(t).toContain(textoCardComOc("X"));
     expect(t).toMatch(/Vale para o pedido encomendado e para o já recebido/);
-    expect(t).toMatch(/inclusive o administrador do sistema/);
+    expect(t).toMatch(/inclusive o super admin/); // o termo das telas (T18); o texto não mistura "administrador do sistema" para a mesma pessoa
+    expect(t).not.toMatch(/administrador do sistema/);
   });
   it("explica como tirar o produto da OC e o que acontece no lote e no Plan. Tecido", () => {
     expect(t).toContain("“Tirar da OC”");

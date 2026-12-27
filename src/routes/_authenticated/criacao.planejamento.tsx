@@ -1175,7 +1175,8 @@ function PlanejamentoPage() {
           {/* Coluna: o aviso (quando há) fica numa linha acima dos botões — a barra é uma linha só e o texto não cabe ao lado deles em 360 px. */}
           <div className="flex min-w-0 flex-1 flex-col gap-1.5">
             {portaoOc.aviso && <span role="status" data-testid="aviso-lote-oc" className="text-xs leading-tight text-amber-800 dark:text-amber-200">{portaoOc.aviso}</span>}
-            <div className="flex items-center gap-2">
+            {/* flex-wrap: com o "Tentar de novo" são 5 botões e a linha estourava 360 px (T5 N2, T18); sobra de largura vai para o "Definir em massa" (flex-1). */}
+            <div className="flex flex-wrap items-center gap-2">
               <Button variant="ghost" className="min-h-11" onClick={clearSel}>Limpar ({selected.size})</Button>
               <Button className="min-h-11 flex-1" onClick={() => setOpenBulk(true)}>Definir em massa</Button>
               <Button variant="outline" className="min-h-11" disabled={lancarEmMassa.isPending} onClick={lancarSelecionados} aria-label="Lançar selecionados">

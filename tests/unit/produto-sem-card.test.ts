@@ -135,6 +135,15 @@ describe("o caminho antigo SAIU: criar sem card, ligar por UPDATE e excluir o pr
     expect(s).not.toContain("ligarProdutoNovoAoCard");
     expect(s).not.toContain("avisoDoVinculoRecusado");
   });
+  it("T7 M-1 (T18): o Salvar do card (revenda) lê o Produto Acabado existente COM o erro e lança antes de decidir 'não existe' (nunca cria o 2º espelho no escuro)", () => {
+    const s = semComentarios(save);
+    expect(s).toContain("const { data: existente, error: existenteErr } = await supabase");
+    const iLeitura = s.indexOf("const { data: existente, error: existenteErr }");
+    const iLanca = s.indexOf("if (existenteErr) throw existenteErr;");
+    expect(iLanca).toBeGreaterThan(iLeitura);
+    expect(iLanca).toBeLessThan(s.indexOf('outraFamiliaTemProduto("acabado", savedId)'));
+    expect(s).not.toMatch(/const \{ data: existente \} = await supabase/);
+  });
   it("o botão 'Criar produto acabado' confere o Importado antes e cria pela RPC única", () => {
     const r = semComentarios(rev);
     expect(r.indexOf('outraFamiliaTemProduto("acabado", modeloId)')).toBeGreaterThan(0);

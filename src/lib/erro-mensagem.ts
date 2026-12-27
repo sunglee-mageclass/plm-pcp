@@ -1009,6 +1009,10 @@ export const TEXTO_OC_CARD_INTERNO =
   "Este produto está ligado a um card de origem Interno e não entra em pedido de compra. Mude a origem do card para Revenda ou Importado e tente de novo.";
 // Deploy E (b), Tarefa 15 (20261231999808): item de OC JA RECEBIDO nao se desliga do produto (`Desvincular OC`, trocar o produto do item): `P0001 item_recebido_produto` (ASCII, sem nome nem HINT).
 export const TEXTO_ITEM_RECEBIDO_PRODUTO = "Este item da OC já foi recebido e não pode ser desligado do produto.";
+/** A recusa é a do banco (`P0001 item_recebido_produto`)? Reconhece pelo CÓDIGO do erro, nunca pela frase traduzida: mudar o texto acima não pode desligar quem refaz o cache (T18, M3 da T16). */
+export function ehRecusaItemRecebidoProduto(e: unknown): boolean {
+  return getCode(e) === "P0001" && /^item_recebido_produto(?::|$)/.test(getMessage(e).trim());
+}
 export const TEXTO_CRIAR_PRODUTO_FAMILIA = "Tipo de produto não reconhecido. Recarregue a tela e tente de novo.";
 export const TEXTO_GRADE_APLICAR_APOSENTADO =
   "O \"Aplicar ao modelo\" não existe mais: a grade do produto e a do card agora acompanham uma à outra a cada Salvar.";
@@ -1624,6 +1628,16 @@ export function mensagemProdutoComGradeReal(e: unknown): string | null {
   const dica = (e as any)?.hint ?? (e as any)?.error?.hint;
   const nome = typeof dica === "string" ? dica.trim() : "";
   return nome ? `${nome}: ${TEXTO_PRODUTO_COM_GRADE_REAL}` : TEXTO_PRODUTO_COM_GRADE_REAL;
+}
+
+/**
+ * A recusa de EXCLUIR produto é a de OC ou de grade real (tela com o estado velho: a OC chegou ou o item foi recebido depois de a tela abrir)? Duas formas, ambas `P0001`:
+ * `produto_com_grade_real` (999807) e o texto do núcleo "Desvincule a OC <nº> antes de excluir." (sem código; o núcleo é fixado por md5). Quem exclui refaz o cache nos dois (T18, M6 da T16).
+ */
+export function ehRecusaExcluirProdutoComOcOuGradeReal(e: unknown): boolean {
+  if (getCode(e) !== "P0001") return false;
+  const msg = getMessage(e).trim();
+  return /^produto_com_grade_real\b/.test(msg) || /^Desvincule a OC .+ antes de excluir\.?$/.test(msg);
 }
 
 export function mensagemErro(e: unknown, fallback?: string): string {
