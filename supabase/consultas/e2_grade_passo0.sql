@@ -3,7 +3,7 @@
 -- COMO RODAR (so SELECT; o cinto de seguranca e a sessao somente-leitura):
 --   PGOPTIONS='-c default_transaction_read_only=on' psql -X -v ON_ERROR_STOP=1 -P pager=off -f supabase/consultas/e2_grade_passo0.sql
 -- MOMENTO (opcional): sem a variavel e o Passo 0 de "dias antes" (comportamento de sempre). Logo antes da 999710 rode de novo com  -v momento=pre710 :
---   nesse momento as partes (a) e (c) do Deploy E JA TEM de ter entrado, entao funcao ainda em PRE_E (texto de producao de hoje) vira PARE e gatilho trg_aac_e2_* ja existente tambem. So siga com o veredito "OK: todas no ANTES...".
+--   nesse momento as partes (a) e (c) do Deploy E JA TEM de ter entrado, entao funcao ainda em PRE_E (texto de producao de hoje) vira PARE. Gatilho trg_aac_e2_* ja existente com a E2 nao aplicada por inteiro e PARE em QUALQUER momento. So siga com o veredito "OK: todas no ANTES...".
 --   Qualquer outro valor de momento da PARE.
 -- As partes 1 e 2 NAO usam nenhuma funcao da E2 (so _pa_grade_variante, _grupo_eh_acessorio e _sku_variante_key, que ja existem): rodam ANTES da ida. As partes 3, 4 e 5 (lista) SO existem depois da 999760.
 -- 6 resultados, cada um com a coluna "parte" (o 5 vem em dois: resumo e lista):
@@ -12,8 +12,8 @@
 --                 sem proporcao (80-82) e a 95 (card custo-fechado/lacrado cuja OC nao se aplicaria). Linhas 55-58 e 61 > 0: o acerto PULA esses itens (pula_oc_invalida) e o Reabrir lacre daquele item pode travar.
 --   2 md5         o md5 vivo de cada funcao que a E2 redefine (25) ou cria (28), mais as 3 dependencias so conferidas (_pa_grade_variante, _split_maior_resto, _grupo_eh_acessorio): o ANTES e o DEPOIS de cada migration
 --                 (cabecalhos das 999710..999760) e, onde as partes (a)/(c) do Deploy E trocam o texto ANTES da E2, o md5 de producao de HOJE (pre_deploy_e). Mais 2 funcoes que as guardas da 999720 exigem so EXISTIR
---                 (_e1_grade_gravar e _audit_acao: se faltar, PARE) e 1 linha dos gatilhos trg_aac_e2_* (com momento=pre710, algum ja existir = PARE). A ultima linha e o VEREDITO (no texto da coluna "estado"):
---                   PARE...                     = md5 inesperado (OUTRO), funcao ausente, E2 pela metade ou (momento=pre710) PRE_E / gatilho da E2 ja presente: nada de ida, leve ao dono
+--                 (_e1_grade_gravar e _audit_acao: se faltar, PARE) e 1 linha dos gatilhos trg_aac_e2_* (algum ja existir sem a E2 aplicada por inteiro = PARE). A ultima linha e o VEREDITO (no texto da coluna "estado"):
+--                   PARE...                     = md5 inesperado (OUTRO), funcao ausente, E2 pela metade, gatilho da E2 ja presente ou (momento=pre710) PRE_E: nada de ida, leve ao dono
 --                   OK so ANTES das partes...   = producao de hoje; N funcoes ainda no texto de antes do Deploy E (estado PRE_E): normal ate a 999700 entrar; REPETIR logo antes da 999710 com -v momento=pre710
 --                   OK: todas no ANTES...       = ponto de partida certo para a 999710 (as 28 novas ausentes)
 --                   E2 JA APLICADA...           = copia local pronta (tudo no DEPOIS)
@@ -21,7 +21,7 @@
 --   4 pulados     as linhas da lista com acao <> acerta (loja, REF, nome, estado, motivo, OC): isto vai ao dono ANTES do rodar('sim').
 --   5 preco       (5a resumo e 5b lista) o que o acerto faria com o PRECO: para cada linha 'acerta', o modelos.preco_atacado/preco_venda gravado contra o que _pa_/_imp_recomputar_precos_modelo_core
 --                 gravariam (a MESMA conta, em SELECT; nada e chamado que grave). O acerto roda sem login, entao a guarda de preco FECHADO nao barra: um preco fechado e defasado seria reescrito em silencio e o
---                 desfazer nao devolve preco. Linhas 22-24 > 0 = decisao do dono ANTES do rodar('sim'); a 5b lista REF + preco atual + preco esperado (ate 50, os de canal fechado primeiro). A linha 1 do resumo
+--                 desfazer nao devolve preco. Linhas 22-24 > 0 = decisao do dono ANTES do rodar('sim'); a 5b lista REF + preco atual + preco esperado + motivo (ate 50, os de canal fechado primeiro). Linha 27 = PI/PA cujo item da OC e o produto ficam em lados diferentes do zero em qtd_total: o custo do PI usa qtd_total, entao o preco e imprevisivel e entra por cautela (motivo 'qtd_total passa pelo zero' na 5b). A linha 1 do resumo
 --                 confere que as 4 funcoes da conta tem o texto da copia local (se nao, a conta da parte 5 pode estar velha: releia as funcoes em producao). Linhas 30-32 sao so informativas.
 -- Depois da 999760 as partes 3, 4 e 5 mostram a lista de verdade; antes dela mostram "AUSENTE" (e a parte 1 ja da o retrato do que a lista vai encontrar).
 -- Regra do projeto: banco de producao so pelo kit; URL em ~/.sistrama/producao-db-url (nunca /tmp/dburl.txt).
@@ -409,7 +409,7 @@ SELECT '2 md5' AS parte, mig, funcao, tipo, estado, md5_vivo, md5_antes AS antes
     SELECT mig, 1 AS g, sig AS funcao, tipo, estado, md5_vivo, left(md5_antes, 8) AS md5_antes, left(md5_depois, 8) AS md5_depois, left(md5_pre_e, 8) AS md5_pre_e FROM est
     UNION ALL
     SELECT '730/755', 1, 'gatilhos trg_aac_e2_* ja existentes (antes da 999710 nenhum pode existir)', 'gatilho',
-           CASE WHEN n = 0 THEN 'AUSENTE (ok)' WHEN :'momento' = 'pre710' THEN 'PARE: PRESENTE ' || nomes ELSE 'PRESENTE ' || nomes END, NULL, NULL, NULL, NULL FROM gat
+           CASE WHEN n = 0 THEN 'AUSENTE (ok)' ELSE 'PRESENTE ' || nomes || ' (so e normal com a E2 ja aplicada por inteiro; senao o veredito da ultima linha e PARE)' END, NULL, NULL, NULL, NULL FROM gat
     UNION ALL
     SELECT 'ZZZ', 2, '>>> VEREDITO', '', CASE
              WHEN :'momento' NOT IN ('padrao', 'pre710') THEN 'PARE: -v momento so aceita pre710 (ou fica sem a variavel); veio ' || :'momento'
@@ -417,7 +417,7 @@ SELECT '2 md5' AS parte, mig, funcao, tipo, estado, md5_vivo, md5_antes AS antes
              WHEN count(*) FILTER (WHERE estado = 'OUTRO') > 0 THEN 'PARE: md5 INESPERADO em ' || count(*) FILTER (WHERE estado = 'OUTRO') || ' funcao(oes) (veja as linhas OUTRO); nada de ida'
              WHEN count(*) FILTER (WHERE tipo IN ('nova', 'redefinida') AND estado IN ('DEPOIS', 'NOVA_PRESENTE')) > 0 AND count(*) FILTER (WHERE tipo IN ('nova', 'redefinida') AND estado IN ('ANTES', 'AUSENTE', 'PRE_E')) > 0 THEN 'PARE: E2 PELA METADE (' || count(*) FILTER (WHERE tipo IN ('nova', 'redefinida') AND estado IN ('DEPOIS', 'NOVA_PRESENTE')) || ' ja no texto novo, ' || count(*) FILTER (WHERE tipo IN ('nova', 'redefinida') AND estado IN ('ANTES', 'AUSENTE', 'PRE_E')) || ' no antigo); nada de ida'
              WHEN count(*) FILTER (WHERE tipo IN ('nova', 'redefinida') AND estado IN ('DEPOIS', 'NOVA_PRESENTE')) = count(*) FILTER (WHERE tipo IN ('nova', 'redefinida')) THEN 'E2 JA APLICADA por inteiro (copia pronta ou ida ja feita); nao e ponto de partida'
-             WHEN :'momento' = 'pre710' AND (SELECT n FROM gat) > 0 THEN 'PARE: ja existe gatilho da E2 (' || (SELECT nomes FROM gat) || ') antes da 999710; nada de ida'
+             WHEN (SELECT n FROM gat) > 0 THEN 'PARE: ja existe gatilho da E2 (' || (SELECT nomes FROM gat) || ') antes da 999710; nada de ida'
              WHEN :'momento' = 'pre710' AND count(*) FILTER (WHERE estado = 'PRE_E') > 0 THEN 'PARE: as partes (a)/(c) do Deploy E nao entraram por inteiro (' || count(*) FILTER (WHERE estado = 'PRE_E') || ' funcao(oes) ainda no texto de producao de hoje, estado PRE_E); nada de ida'
              WHEN count(*) FILTER (WHERE estado = 'PRE_E') > 0 THEN 'OK so ANTES das partes (a) e (c) do Deploy E: ' || count(*) FILTER (WHERE estado = 'PRE_E') || ' funcao(oes) ainda no texto de producao de hoje; repetir o md5 logo antes da 999710 com -v momento=pre710'
              ELSE 'OK: todas no ANTES da E2 (e as novas ausentes); pode aplicar a 999710'
@@ -444,10 +444,10 @@ ORDER BY 2, 3, 4, 5, 6;
 -- ===== PARTE 5 (preco): so leitura. 5a e 5b repetem o MESMO encadeamento de CTEs (gerado do mesmo texto); mexeu em um, mexa no outro. =====
 -- A conta e a de _pa_recomputar_precos_modelo_core e _imp_recomputar_precos_modelo_core (as 2 que o recalculo do acerto chama): SELECT puro; so entram funcoes STABLE (_imp_custo_landed, _integracao_campo_travado).
 WITH ex AS (SELECT to_regprocedure('public._e2_grade_acerto_lista()') IS NOT NULL AS tem),
-x AS (SELECT tem, CASE WHEN tem THEN query_to_xml('SELECT familia, produto_id::text AS pid, loja, ref, nome, fonte FROM public._e2_grade_acerto_lista() WHERE acao = ''acerta''', false, false, '') END AS doc FROM ex),
+x AS (SELECT tem, CASE WHEN tem THEN query_to_xml('SELECT familia, produto_id::text AS pid, loja, ref, nome, fonte, muda ->> ''oc_difere'' AS ocd, muda ->> ''qtd_total_item'' AS qti, muda ->> ''qtd_total_produto'' AS qtp FROM public._e2_grade_acerto_lista() WHERE acao = ''acerta''', false, false, '') END AS doc FROM ex),
 ac AS (
-  SELECT t.familia AS fam, t.pid::uuid AS pid, t.loja, t.ref, t.nome, t.fonte
-    FROM x CROSS JOIN LATERAL xmltable('/table/row' PASSING x.doc COLUMNS familia text PATH 'familia', pid text PATH 'pid', loja text PATH 'loja', ref text PATH 'ref', nome text PATH 'nome', fonte text PATH 'fonte') t),
+  SELECT t.familia AS fam, t.pid::uuid AS pid, t.loja, t.ref, t.nome, t.fonte, t.ocd, t.qti, t.qtp
+    FROM x CROSS JOIN LATERAL xmltable('/table/row' PASSING x.doc COLUMNS familia text PATH 'familia', pid text PATH 'pid', loja text PATH 'loja', ref text PATH 'ref', nome text PATH 'nome', fonte text PATH 'fonte', ocd boolean PATH 'ocd', qti numeric PATH 'qti', qtp numeric PATH 'qtp') t),
 -- custo de cada produto COM card: a MESMA conta de _pa_recomputar_precos_modelo_core (PA: valor unitario com desconto + insumos do card + mao de obra) e de _imp_recomputar_precos_modelo_core (PI: custo landed + mao de obra)
 pr AS (
   SELECT 'pa'::text AS fam, p.id AS pid, p.modelo_id, p.markup_atacado, p.markup_varejo, p.preco_atacado_fixo, p.preco_varejo_fixo,
@@ -472,9 +472,15 @@ pd AS (
   SELECT e.*, (round(e.atac_esp, 2) IS DISTINCT FROM round(e.atac_atual, 2)) AS toca_atac, (e.venda_esp IS DISTINCT FROM e.venda_atual) AS toca_varejo FROM pe e),
 pf AS (
   SELECT d.*, (d.toca_atac OR d.toca_varejo) AS dif, ((d.toca_atac AND d.atac_fechado) OR (d.toca_varejo AND d.varejo_fechado)) AS dif_fechado FROM pd d),
+-- cruza = a quantidade do ITEM da OC e a do PRODUTO ficam em lados diferentes do zero (uma <= 0, a outra > 0): _imp_custo_landed devolve 0 com qtd_total <= 0, entao o recalculo do PI muda o custo e o preco
+-- sem que a conta acima (feita com a qtd de HOJE do produto) veja; conta como "diferente" por cautela, nos dois canais (se algum for fechado, entra como canal fechado). So vale com card (fpid) e com o item presente (fonte = oc).
 av AS (
-  SELECT a.fam, a.pid, a.loja, a.ref, a.nome, a.fonte, f.pid AS fpid, f.dif, f.dif_fechado, f.toca_atac, f.toca_varejo, f.atac_fechado, f.varejo_fechado, f.atac_atual, f.atac_esp, f.venda_atual, f.venda_esp
-    FROM ac a LEFT JOIN pf f ON f.fam = a.fam AND f.pid = a.pid),
+  SELECT a.fam, a.pid, a.loja, a.ref, a.nome, a.fonte, a.ocd, a.qti, a.qtp, f.pid AS fpid, z.cruza,
+         (f.toca_atac OR f.toca_varejo OR z.cruza) AS dif,
+         (((f.toca_atac OR z.cruza) AND f.atac_fechado) OR ((f.toca_varejo OR z.cruza) AND f.varejo_fechado)) AS dif_fechado,
+         f.toca_atac, f.toca_varejo, f.atac_fechado, f.varejo_fechado, f.atac_atual, f.atac_esp, f.venda_atual, f.venda_esp
+    FROM ac a LEFT JOIN pf f ON f.fam = a.fam AND f.pid = a.pid
+   CROSS JOIN LATERAL (SELECT (f.pid IS NOT NULL AND a.qti IS NOT NULL AND ((a.qti > 0) <> (coalesce(a.qtp, 0) > 0))) AS cruza) z),
 fm AS (
   SELECT count(*) FILTER (WHERE to_regprocedure('public.' || v.sig) IS NOT NULL AND md5(pg_get_functiondef(to_regprocedure('public.' || v.sig))) = v.h) AS n_igual
     FROM (VALUES ('_pa_recomputar_precos_modelo_core(uuid,boolean)', 'f2b0090f94d79816db15869bfe3ac825'),
@@ -496,13 +502,15 @@ UNION ALL
 UNION ALL
   SELECT 22 AS o, '  ... em canal COM PRECO FECHADO: o recalculo reescreveria um preco fechado (decisao do dono ANTES do rodar)' AS contagem, count(*) FILTER (WHERE fam = 'pa' AND (dif_fechado)) AS pa, count(*) FILTER (WHERE fam = 'pi' AND (dif_fechado)) AS pi, 'se > 0: o desfazer NAO devolve preco; levar a lista da 5b ao dono' AS nota FROM av
 UNION ALL
-  SELECT 23 AS o, '      varejo (preco_venda) fechado e diferente' AS contagem, count(*) FILTER (WHERE fam = 'pa' AND (toca_varejo AND varejo_fechado)) AS pa, count(*) FILTER (WHERE fam = 'pi' AND (toca_varejo AND varejo_fechado)) AS pi, '' AS nota FROM av
+  SELECT 23 AS o, '      varejo (preco_venda) fechado e diferente' AS contagem, count(*) FILTER (WHERE fam = 'pa' AND ((toca_varejo OR cruza) AND varejo_fechado)) AS pa, count(*) FILTER (WHERE fam = 'pi' AND ((toca_varejo OR cruza) AND varejo_fechado)) AS pi, 'inclui as da linha 27' AS nota FROM av
 UNION ALL
-  SELECT 24 AS o, '      atacado fechado e diferente' AS contagem, count(*) FILTER (WHERE fam = 'pa' AND (toca_atac AND atac_fechado)) AS pa, count(*) FILTER (WHERE fam = 'pi' AND (toca_atac AND atac_fechado)) AS pi, '' AS nota FROM av
+  SELECT 24 AS o, '      atacado fechado e diferente' AS contagem, count(*) FILTER (WHERE fam = 'pa' AND ((toca_atac OR cruza) AND atac_fechado)) AS pa, count(*) FILTER (WHERE fam = 'pi' AND ((toca_atac OR cruza) AND atac_fechado)) AS pi, 'inclui as da linha 27' AS nota FROM av
 UNION ALL
-  SELECT 25 AS o, 'das da linha 20, com fonte = oc (as que passam por _grade_comprado_oc_para_produto, que chama o recalculo quando o produto muda)' AS contagem, count(*) FILTER (WHERE fam = 'pa' AND (dif AND fonte = 'oc')) AS pa, count(*) FILTER (WHERE fam = 'pi' AND (dif AND fonte = 'oc')) AS pi, 'as de fonte = produto (produto para o card) nao chamam o recalculo; entram acima por cautela' AS nota FROM av
+  SELECT 25 AS o, 'das da linha 20, com fonte = oc E oc_difere (so essas passam por _grade_comprado_oc_para_produto com o produto mudando, que e quando chama o recalculo)' AS contagem, count(*) FILTER (WHERE fam = 'pa' AND (dif AND fonte = 'oc' AND ocd)) AS pa, count(*) FILTER (WHERE fam = 'pi' AND (dif AND fonte = 'oc' AND ocd)) AS pi, 'as de fonte = produto (produto para o card) e as oc so com card_difere nao chamam o recalculo; entram nas linhas 20-24 por cautela' AS nota FROM av
 UNION ALL
-  SELECT 26 AS o, '  ... com canal fechado' AS contagem, count(*) FILTER (WHERE fam = 'pa' AND (dif_fechado AND fonte = 'oc')) AS pa, count(*) FILTER (WHERE fam = 'pi' AND (dif_fechado AND fonte = 'oc')) AS pi, '' AS nota FROM av
+  SELECT 26 AS o, '  ... com canal fechado' AS contagem, count(*) FILTER (WHERE fam = 'pa' AND (dif_fechado AND fonte = 'oc' AND ocd)) AS pa, count(*) FILTER (WHERE fam = 'pi' AND (dif_fechado AND fonte = 'oc' AND ocd)) AS pi, '' AS nota FROM av
+UNION ALL
+  SELECT 27 AS o, 'das da linha 20, ENTRAM POR CAUTELA: qtd_total do item da OC e do produto em lados diferentes do zero (preco imprevisivel)' AS contagem, count(*) FILTER (WHERE fam = 'pa' AND (cruza)) AS pa, count(*) FILTER (WHERE fam = 'pi' AND (cruza)) AS pi, 'o custo do PI usa qtd_total (<= 0 vale 0): conferir cada uma na 5b (motivo); com canal fechado entram nas linhas 22-24' AS nota FROM av
 UNION ALL
   SELECT 30 AS o, 'INFORMATIVO: todos os produtos com card cujo preco difere do recalculo (dentro ou fora do acerto)' AS contagem, count(*) FILTER (WHERE fam = 'pa' AND (dif)) AS pa, count(*) FILTER (WHERE fam = 'pi' AND (dif)) AS pi, '' AS nota FROM pf
 UNION ALL
@@ -512,10 +520,10 @@ UNION ALL
 ) q ORDER BY o;
 
 WITH ex AS (SELECT to_regprocedure('public._e2_grade_acerto_lista()') IS NOT NULL AS tem),
-x AS (SELECT tem, CASE WHEN tem THEN query_to_xml('SELECT familia, produto_id::text AS pid, loja, ref, nome, fonte FROM public._e2_grade_acerto_lista() WHERE acao = ''acerta''', false, false, '') END AS doc FROM ex),
+x AS (SELECT tem, CASE WHEN tem THEN query_to_xml('SELECT familia, produto_id::text AS pid, loja, ref, nome, fonte, muda ->> ''oc_difere'' AS ocd, muda ->> ''qtd_total_item'' AS qti, muda ->> ''qtd_total_produto'' AS qtp FROM public._e2_grade_acerto_lista() WHERE acao = ''acerta''', false, false, '') END AS doc FROM ex),
 ac AS (
-  SELECT t.familia AS fam, t.pid::uuid AS pid, t.loja, t.ref, t.nome, t.fonte
-    FROM x CROSS JOIN LATERAL xmltable('/table/row' PASSING x.doc COLUMNS familia text PATH 'familia', pid text PATH 'pid', loja text PATH 'loja', ref text PATH 'ref', nome text PATH 'nome', fonte text PATH 'fonte') t),
+  SELECT t.familia AS fam, t.pid::uuid AS pid, t.loja, t.ref, t.nome, t.fonte, t.ocd, t.qti, t.qtp
+    FROM x CROSS JOIN LATERAL xmltable('/table/row' PASSING x.doc COLUMNS familia text PATH 'familia', pid text PATH 'pid', loja text PATH 'loja', ref text PATH 'ref', nome text PATH 'nome', fonte text PATH 'fonte', ocd boolean PATH 'ocd', qti numeric PATH 'qti', qtp numeric PATH 'qtp') t),
 -- custo de cada produto COM card: a MESMA conta de _pa_recomputar_precos_modelo_core (PA: valor unitario com desconto + insumos do card + mao de obra) e de _imp_recomputar_precos_modelo_core (PI: custo landed + mao de obra)
 pr AS (
   SELECT 'pa'::text AS fam, p.id AS pid, p.modelo_id, p.markup_atacado, p.markup_varejo, p.preco_atacado_fixo, p.preco_varejo_fixo,
@@ -540,15 +548,22 @@ pd AS (
   SELECT e.*, (round(e.atac_esp, 2) IS DISTINCT FROM round(e.atac_atual, 2)) AS toca_atac, (e.venda_esp IS DISTINCT FROM e.venda_atual) AS toca_varejo FROM pe e),
 pf AS (
   SELECT d.*, (d.toca_atac OR d.toca_varejo) AS dif, ((d.toca_atac AND d.atac_fechado) OR (d.toca_varejo AND d.varejo_fechado)) AS dif_fechado FROM pd d),
+-- cruza = a quantidade do ITEM da OC e a do PRODUTO ficam em lados diferentes do zero (uma <= 0, a outra > 0): _imp_custo_landed devolve 0 com qtd_total <= 0, entao o recalculo do PI muda o custo e o preco
+-- sem que a conta acima (feita com a qtd de HOJE do produto) veja; conta como "diferente" por cautela, nos dois canais (se algum for fechado, entra como canal fechado). So vale com card (fpid) e com o item presente (fonte = oc).
 av AS (
-  SELECT a.fam, a.pid, a.loja, a.ref, a.nome, a.fonte, f.pid AS fpid, f.dif, f.dif_fechado, f.toca_atac, f.toca_varejo, f.atac_fechado, f.varejo_fechado, f.atac_atual, f.atac_esp, f.venda_atual, f.venda_esp
-    FROM ac a LEFT JOIN pf f ON f.fam = a.fam AND f.pid = a.pid)
-SELECT parte, fam, loja, ref, nome, fonte, canal, fechado, atacado_atual, atacado_esperado, varejo_atual, varejo_esperado FROM (
+  SELECT a.fam, a.pid, a.loja, a.ref, a.nome, a.fonte, a.ocd, a.qti, a.qtp, f.pid AS fpid, z.cruza,
+         (f.toca_atac OR f.toca_varejo OR z.cruza) AS dif,
+         (((f.toca_atac OR z.cruza) AND f.atac_fechado) OR ((f.toca_varejo OR z.cruza) AND f.varejo_fechado)) AS dif_fechado,
+         f.toca_atac, f.toca_varejo, f.atac_fechado, f.varejo_fechado, f.atac_atual, f.atac_esp, f.venda_atual, f.venda_esp
+    FROM ac a LEFT JOIN pf f ON f.fam = a.fam AND f.pid = a.pid
+   CROSS JOIN LATERAL (SELECT (f.pid IS NOT NULL AND a.qti IS NOT NULL AND ((a.qti > 0) <> (coalesce(a.qtp, 0) > 0))) AS cruza) z)
+SELECT parte, fam, loja, ref, nome, fonte, canal, fechado, atacado_atual, atacado_esperado, varejo_atual, varejo_esperado, motivo FROM (
   (SELECT '5b preco (lista: o que o recalculo mudaria; ate 50, canal fechado primeiro)' AS parte, 1 AS g, (CASE WHEN dif_fechado THEN 0 ELSE 1 END) AS ord_f, fam, loja, ref, nome, fonte,
-          CASE WHEN toca_atac AND toca_varejo THEN 'atacado+varejo' WHEN toca_atac THEN 'atacado' ELSE 'varejo' END AS canal,
-          CASE WHEN dif_fechado THEN 'FECHADO ' || concat_ws('+', CASE WHEN toca_atac AND atac_fechado THEN 'atacado' END, CASE WHEN toca_varejo AND varejo_fechado THEN 'varejo' END) ELSE '' END AS fechado,
-          coalesce(atac_atual::text, '-') AS atacado_atual, coalesce(atac_esp::text, '-') AS atacado_esperado, coalesce(venda_atual::text, '-') AS varejo_atual, coalesce(venda_esp::text, '-') AS varejo_esperado
+          CASE WHEN toca_atac AND toca_varejo THEN 'atacado+varejo' WHEN toca_atac THEN 'atacado' WHEN toca_varejo THEN 'varejo' ELSE 'a conferir' END AS canal,
+          CASE WHEN dif_fechado THEN 'FECHADO ' || concat_ws('+', CASE WHEN (toca_atac OR cruza) AND atac_fechado THEN 'atacado' END, CASE WHEN (toca_varejo OR cruza) AND varejo_fechado THEN 'varejo' END) ELSE '' END AS fechado,
+          coalesce(atac_atual::text, '-') AS atacado_atual, coalesce(atac_esp::text, '-') AS atacado_esperado, coalesce(venda_atual::text, '-') AS varejo_atual, coalesce(venda_esp::text, '-') AS varejo_esperado,
+          CASE WHEN cruza THEN 'qtd_total passa pelo zero (item ' || qti::text || ', produto ' || coalesce(qtp, 0)::text || '): preco imprevisivel; os valores esperados usam a qtd de hoje do produto; conferir' ELSE '' END AS motivo
      FROM av WHERE dif ORDER BY (CASE WHEN dif_fechado THEN 0 ELSE 1 END), loja, fam, ref LIMIT 50)
   UNION ALL
-  SELECT '5b preco (lista: o que o recalculo mudaria; ate 50, canal fechado primeiro)', 0, 0, 'AUSENTE: a lista so existe depois da 999760', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL FROM ex WHERE NOT tem
+  SELECT '5b preco (lista: o que o recalculo mudaria; ate 50, canal fechado primeiro)', 0, 0, 'AUSENTE: a lista so existe depois da 999760', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL FROM ex WHERE NOT tem
 ) z ORDER BY g, ord_f, loja, fam, ref;
