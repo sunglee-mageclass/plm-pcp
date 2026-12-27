@@ -24,7 +24,7 @@ As outras telas ficam para depois, em lotes, e não seguram o Deploy E.
   - a seta aparecer num lugar errado. Se não der para achar o lugar certo, não desenhar.
 
 ## Abordagens consideradas
-1. **(escolhida) Âncora por campo.** A seta fica presa ao elemento marcado mais próximo: os campos já têm `data-colab-path` (282 campos) e o anel de presença já os acha por `elementoDoPath`. Viaja "qual campo + onde dentro dele, em fração da largura e da altura". Fora de qualquer campo, a seta fica presa ao contêiner da tela (fração da largura, altura medida a partir do topo do conteúdo rolável). Funciona com janelas diferentes e reaproveita o que já existe.
+1. **(escolhida) Âncora por campo.** A seta fica presa ao elemento marcado mais próximo: os campos já têm `data-colab-path` (282 campos) e o anel de presença já os acha por `elementoDoPath`. Viaja "qual campo + onde dentro dele, em fração da largura e da altura". Fora de qualquer campo, a seta só é desenhada se as duas telas estiverem iguais (mesmo tamanho, mesmas seções abertas); senão não é desenhada. Dentro de um campo funciona com janelas diferentes, e reaproveita o que já existe.
 2. **Posição em porcentagem da janela.** É mais simples, mas a seta cai no lugar errado quando as janelas, a rolagem ou o layout diferem. Descartada pelo anti-objetivo.
 3. **Só reforçar o anel do campo, sem seta.** Já existe e não atende ao pedido. Descartada.
 
