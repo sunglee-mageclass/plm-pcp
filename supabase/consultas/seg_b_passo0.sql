@@ -5,8 +5,10 @@
 --   -v momento=janela  logo antes da 999800, com (a), (c) e (d) JA aplicadas: valem todos os pinos (dependencia ausente ou com outro texto = PARE). E o que vale SEM a variavel (o rigido).
 --   Qualquer outro valor = PARE. A ida so segue com o veredito "OK: ..." (com dois pontos) da rodada janela E codigo de saida 0 do psql.
 -- COMO RODAR (so SELECT; o cinto de seguranca e a sessao somente-leitura; NUNCA CREATE FUNCTION, CREATE TABLE nem tabela temporaria):
---   saida=$(PGOPTIONS='-c default_transaction_read_only=on' psql -X -v ON_ERROR_STOP=1 -v momento=janela -P pager=off -f supabase/consultas/seg_b_passo0.sql "$URL_DO_BANCO"); rc=$?
---   O kit exige rc = 0 (num pipe com tail o codigo seria o do tail: por isso a captura) E a ULTIMA linha, printf '%s\n' "$saida" | tail -1, comecando por "- | VEREDITO | OK" e terminando em "| OK".
+--   rc=0; saida=$(PGOPTIONS='-c default_transaction_read_only=on' psql -X -v ON_ERROR_STOP=1 -v momento=janela -P pager=off -f supabase/consultas/seg_b_passo0.sql "$URL_DO_BANCO") || rc=$?
+--   (a forma  rc=0; ... || rc=$?  vale com e sem  set -e  / pipefail, que o kit herda; NAO use  local saida=$(...)  numa funcao: o rc vira o do  local  e fica 0 mesmo com o psql falhando.)
+--   O PORTAO DO KIT EXIGE AS DUAS COISAS: (1) psql rc = 0 (num pipe com tail o codigo seria o do tail: por isso a captura em variavel) E (2) a ULTIMA linha, printf '%s\n' "$saida" | tail -1,
+--   comecando por "- | VEREDITO | OK:" (COM os dois pontos: o "OK (" da rodada antes NAO serve) e terminando em "| OK". PARE tambem sai com rc = 0: quem decide e a ultima linha.
 --   ($URL_DO_BANCO vem do kit; nunca escreva endereco, usuario ou senha aqui.) A ULTIMA LINHA e sempre o VEREDITO (o script desliga o rodape "(N rows)"). Erro de SQL = sem veredito e rc diferente de 0.
 -- Saida: uma tabela so, colunas  parte | item | valor | estado.  estado:
 --   PARE      trava da ida (a migration recusaria ou ha estado inesperado): nada de ida, leve o texto ao coordenador/dono.
@@ -30,7 +32,7 @@
 --      o texto da policy perderia o esquema e a pos-condicao da 999805 recusaria), versao do Postgres.
 --   8  aplicacao pela metade: gatilhos/funcoes/policies das 6 migrations 801..807 e a chave 999890. Situacao: ANTES (nada da (b) existe: ponto de partida certo), DEPOIS (tudo existe: ida ja feita) ou MISTO (= PARE; inclui FREIO
 --      pos-volta, chave viva sem o resto e chave PELA METADE, so uma das 2 tabelas revogada). A 999808 (gatilho trg_aae_item_recebido_produto em ocs_p_acabado_itens e ocs_importado_itens + fn_seg_item_recebido_produto)
---      fica FORA dessa conta e tem linha propria: pela metade, gatilho ligado a outra funcao ou presente sem as 801..807 = PARE; ausente com as 801..807 ja aplicadas = so informa "falta a 999808" (nao e PARE).
+--      fica FORA dessa conta e tem linha propria: pela metade, gatilho ligado a outra funcao ou presente sem as 801..807 = PARE; ausente com as 801..807 ja aplicadas = PARE tambem (aplicacao pela metade: ida interrompida ou volta so da 999808).
 --   9  Storage (so leitura, informativo): buckets publicos e policies de storage.objects.
 -- O script NUNCA referencia objeto de realtime/_realtime/storage por nome fixo no SQL: usa to_regclass + has_table_privilege e query_to_xml, para dizer "PARE-RT" em vez de morrer se faltar algo.
 -- Os md5 abaixo vem das migrations (cabecalhos e pos-condicoes) e das dependencias fixadas em tests/integration/e2-grade-helpers.ts, obrig-5b-md5.ts e e2_grade_passo0.sql.
@@ -255,15 +257,14 @@ m808 AS (
 ),
 v808 AS (
   SELECT e.presentes, e.de_outro, e.estado, sit.s AS sit,
-         CASE WHEN e.estado = 'PARCIAL' OR e.de_outro > 0 OR (e.presentes > 0 AND sit.s <> 'DEPOIS') THEN 'PARE' ELSE 'OK' END AS e808,
+         CASE WHEN e.estado = 'PARCIAL' OR e.de_outro > 0 OR (e.presentes > 0 AND sit.s <> 'DEPOIS') OR (e.estado = 'ausente' AND sit.s = 'DEPOIS') THEN 'PARE' ELSE 'OK' END AS e808,
          CASE WHEN e.estado = 'PARCIAL' THEN 'PARCIAL (' || e.presentes || ' de 3 objetos: funcao + 2 gatilhos): a 999808 foi aplicada pela metade'
               WHEN e.de_outro > 0 THEN 'gatilho trg_aae_item_recebido_produto ligado a OUTRA funcao (a migration recusaria)'
               WHEN e.estado = 'completo' AND sit.s = 'DEPOIS' THEN 'completa (funcao + 2 gatilhos)'
               WHEN e.estado = 'completo' THEN 'presente com a (b) 801..807 incompleta (situacao ' || sit.s || ')'
-              WHEN sit.s = 'DEPOIS' THEN 'AINDA NAO APLICADA (as 801..807 ja estao): falta a ida da 999808'
+              WHEN sit.s = 'DEPOIS' THEN 'APLICACAO PELA METADE: as 801..807 ja estao e a 999808 NAO (ida interrompida ou volta so da 999808): olhar antes de seguir'
               ELSE 'ausente (normal antes da ida)' END AS txt,
          CASE WHEN e.estado = 'completo' THEN '; 999808 aplicada'
-              WHEN e.estado = 'ausente' AND sit.s = 'DEPOIS' THEN '; FALTA a 999808 (ainda nao aplicada)'
               ELSE '' END AS suf
     FROM (SELECT m.gat + CASE WHEN m.tem_fn THEN 1 ELSE 0 END AS presentes, m.de_outro,
                  CASE WHEN m.gat + CASE WHEN m.tem_fn THEN 1 ELSE 0 END = 0 THEN 'ausente' WHEN m.gat = 2 AND m.tem_fn THEN 'completo' ELSE 'PARCIAL' END AS estado
@@ -399,6 +400,7 @@ SELECT parte, item, valor, estado FROM (
                    || '; dependencias ainda ausentes ou no texto de hoje (INFO)=' || n_dep_info || '; alertas=' || n_alerta || ' para levar ao dono; avisos=' || n_aviso || (SELECT suf FROM v808)
               WHEN (SELECT s FROM situacao) = 'DEPOIS' THEN 'OK: (b) JA APLICADA (alertas=' || n_alerta || ', avisos=' || n_aviso || ')' || (SELECT suf FROM v808)
               ELSE 'OK: PONTO DE PARTIDA CERTO para a 999800 (alertas=' || n_alerta || ' para levar ao dono, avisos=' || n_aviso || ')' END,
-         CASE WHEN n_pare > 0 OR n_nulo > 0 THEN 'PARE' WHEN n_rt > 0 THEN 'PARE-RT' ELSE 'OK' END
+         -- rodada ANTES: o veredito so informa (estado INFO, nunca OK), para nenhum portao que olhe so a coluna estado a confundir com a liberacao da ida
+         CASE WHEN n_pare > 0 OR n_nulo > 0 THEN 'PARE' WHEN n_rt > 0 THEN 'PARE-RT' WHEN (SELECT antes FROM modo) THEN 'INFO' ELSE 'OK' END
     FROM fim
 ) z ORDER BY ord, item;
