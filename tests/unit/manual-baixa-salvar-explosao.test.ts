@@ -190,6 +190,8 @@ describe("Manual × baixa ao salvar a Explosão: Salvar depois de enviado", () =
     const CONFIRMA = /salvarMut\.mutate(?:Async)?\(\s*true\b/g; // qualquer forma de confirmar (mutate/mutateAsync com `true`)
     expect(DETAIL.match(CONFIRMA)).toHaveLength(2);
     expect(manip.match(CONFIRMA)).toHaveLength(2); // as 2 estão DENTRO do manipulador do botão: nenhuma fora de `salvarPodeConfirmar`
+    // 2º clique da mesma confirmação (releitura no ar) ou outro Salvar em curso: `preventDefault` ANTES de sair, senão o Radix fecha a janela sozinho e a releitura do 1º clique descarta o Salvar em silêncio (re-revisão (d) · I-B)
+    expect(manip).toMatch(/^[^\n]*\n(?:\s*\/\/[^\n]*\n)*\s*if \(enviandoRef\.current \|\| salvandoRef\.current\) \{ ev\.preventDefault\(\); return; \}/);
     // ramo 1 (card interno, sem grade de produto a conferir): fecha a janela, confirma e sai
     expect(manip).toMatch(/if \(!origemComprada\) \{\s*setConfirmEnviarOpen\(false\);\s*salvarMut\.mutate\(true\);\s*return;\s*\}/);
     // ramo 2 (comprado): SEMPRE relê (a leitura não fica atrás de "a tela viu diferença"); depois da releitura, janela fechada (Cancelar/Esc) = nada é mandado; card que mudou ou leitura que falhou = nada é mandado; só então confirma

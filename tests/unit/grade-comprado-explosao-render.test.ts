@@ -275,9 +275,9 @@ describe("Explosão: card comprado enviado, não recebido, planejada ≠ grade d
     await aguardar(() => salvarBtn().some((b) => !b.disabled), "Salvar habilitado", 5000);
     await clicar(salvarBtn().find((b) => !b.disabled)!);
     await aguardar(() => !!dialogo(), "janela Isto muda a baixa de estoque", 3000);
-    (FAKE as any).falhar("modelo_grades", 1);
+    (FAKE as any).falhar("modelo_grades", 2);                   // a leitura do card tem `retry: 1` (m-2) = 2 tentativas: só falha de vez se as duas falham
     await clicar(confirmarSalvar()!);
-    await aguardar(() => toastMock.warning.mock.calls.length > 0, "aviso de que não conferiu", 3000);
+    await aguardar(() => toastMock.warning.mock.calls.length > 0, "aviso de que não conferiu", 5000);
     expect(String(toastMock.warning.mock.calls[0][0])).toBe("Não foi possível conferir a grade do card.");
     expect(String(toastMock.warning.mock.calls[0][0])).not.toContain("mudou");
     expect(gravacoes()).toHaveLength(0);
@@ -337,9 +337,9 @@ describe("Explosão: card comprado enviado, não recebido, planejada ≠ grade d
     comprado("revenda", 100);
     await abrirJanelaComMetragemMudada();
     expect(textoDialogo()).not.toContain("Não foi possível conferir a grade do card.");
-    (FAKE as any).falhar("modelo_grades", 1);
+    (FAKE as any).falhar("modelo_grades", 2);                   // `retry: 1` (m-2) = 2 tentativas
     await clicar(confirmarSalvar()!);
-    await aguardar(() => textoDialogo().includes("Não foi possível conferir a grade do card."), "a janela repete o texto", 3000);
+    await aguardar(() => textoDialogo().includes("Não foi possível conferir a grade do card."), "a janela repete o texto", 5000);
     expect(gravacoes()).toHaveLength(0);
     expect(dialogo()).not.toBeNull();
     expect(toastMock.warning.mock.calls.map((c) => String(c[0]))).toContain("Não foi possível conferir a grade do card.");
@@ -349,9 +349,9 @@ describe("Explosão: card comprado enviado, não recebido, planejada ≠ grade d
   });
   it("T12-e (b2): a tela NUNCA conseguiu conferir o card (leitura inicial falhou) — a janela já diz que não conferiu; o Confirmar tenta de novo e, conferido e igual, manda uma vez", async () => {
     comprado("revenda", 100);
-    (FAKE as any).falhar("modelo_grades", 1);                  // a 1ª leitura do card (a da tela) falha
+    (FAKE as any).falhar("modelo_grades", 2);                  // a 1ª leitura do card (a da tela) falha nas 2 tentativas (`retry: 1`, m-2)
     await abrirJanelaComMetragemMudada();
-    expect(textoDialogo()).toContain("Não foi possível conferir a grade do card.");
+    await aguardar(() => textoDialogo().includes("Não foi possível conferir a grade do card."), "a janela já diz que não conferiu", 5000);
     await clicar(confirmarSalvar()!);
     await aguardar(() => rpcs("salvar_explosao").length === 1, "salvar_explosao chamado", 3000);
     expect(rpcs("salvar_explosao")[0].payload).toMatchObject({ _enviar: true });
@@ -369,6 +369,122 @@ describe("Explosão: card comprado enviado, não recebido, planejada ≠ grade d
     expect(rpcs("salvar_explosao")[0].payload).toMatchObject({ _enviar: true, _cad_id: "c1" });
     expect(leiturasDoCard(), "o Confirmar releu a grade do card antes de mandar").toBeGreaterThan(antes);
     expect(toastMock.error).not.toHaveBeenCalled();
+  });
+
+  // Re-revisão (d) · I-B — clique duplo no Confirmar com a releitura do card no ar. O 2º clique saía sem `preventDefault` e o `AlertDialogAction` fechava a janela sozinho: o número da janela subia, a releitura
+  // do 1º clique, ao voltar, achava que a pessoa cancelou e não mandava nada, sem aviso. Os 2 cliques aqui chegam no MESMO instante (antes do re-render), como o clique duplo mais rápido que a tela.
+  it("I-B: clique duplo no Confirmar com a releitura do card segurada — a janela segue aberta, nada é mandado antes de a releitura voltar e depois vai UMA gravação", async () => {
+    comprado("revenda", 100);
+    await abrirJanelaComMetragemMudada();
+    const soltar = FAKE.segurar("modelo_grades");              // a releitura do card fica no meio do caminho
+    const botao = confirmarSalvar()!;
+    await act(async () => { botao.click(); botao.click(); });  // os 2 cliques antes do re-render
+    await esperar(50);
+    expect(dialogo(), "o 2º clique não pode fechar a janela").not.toBeNull();
+    expect(gravacoes()).toHaveLength(0);                       // ainda esperando a releitura: nada sem a confirmação
+    soltar();
+    await aguardar(() => rpcs("salvar_explosao").length >= 1, "salvar_explosao chamado depois da releitura", 3000);
+    await esperar(200);
+    expect(rpcs("salvar_explosao")).toHaveLength(1);
+    expect(rpcs("salvar_explosao")[0].payload).toMatchObject({ _enviar: true, _cad_id: "c1" });
+    expect(toastMock.error).not.toHaveBeenCalled();
+    expect(toastMock.warning).not.toHaveBeenCalled();          // o Salvar não foi "descartado em silêncio" nem avisou de nada
+  });
+  it("I-B: clique duplo com a releitura segurada e Cancelar depois — nada é mandado e o Salvar fica livre", async () => {
+    comprado("revenda", 100);
+    await abrirJanelaComMetragemMudada();
+    const soltar = FAKE.segurar("modelo_grades");
+    const botao = confirmarSalvar()!;
+    await act(async () => { botao.click(); botao.click(); });
+    await esperar(50);
+    expect(dialogo()).not.toBeNull();
+    await clicar(cancelar()!);
+    await aguardar(() => !dialogo(), "janela fechada pelo Cancelar", 3000);
+    soltar();
+    await esperar(300);
+    expect(gravacoes()).toHaveLength(0);
+    await aguardar(() => salvarBtn().some((b) => !b.disabled), "Salvar de novo habilitado", 3000);
+  });
+
+  // Re-revisão (d) · m-2 — a releitura do Confirmar tem retorno visual e 1 nova tentativa (não as 3 do padrão, ~7 s): enquanto relê, a janela diz "Conferindo a grade do card…" e o botão fica desabilitado.
+  it("m-2: enquanto o Confirmar relê o card a janela diz 'Conferindo a grade do card…' com o botão desabilitado; ao voltar o texto some e manda uma vez", async () => {
+    comprado("revenda", 100);
+    await abrirJanelaComMetragemMudada();
+    expect(textoDialogo()).not.toContain("Conferindo a grade do card…");
+    expect(confirmarSalvar()!.disabled).toBe(false);
+    const soltar = FAKE.segurar("modelo_grades");
+    await clicar(confirmarSalvar()!);
+    await aguardar(() => textoDialogo().includes("Conferindo a grade do card…"), "a janela diz que está conferindo", 3000);
+    expect(confirmarSalvar()!.disabled, "o botão fica desabilitado enquanto confere").toBe(true);
+    expect(gravacoes()).toHaveLength(0);
+    soltar();
+    await aguardar(() => rpcs("salvar_explosao").length === 1, "salvar_explosao chamado depois da conferência", 3000);
+    expect(rpcs("salvar_explosao")[0].payload).toMatchObject({ _enviar: true });
+    await aguardar(() => !dialogo(), "janela fechada depois de mandar", 3000);
+  });
+  it("m-2: a releitura que falha e volta com Cancelar/erro solta o botão e o texto 'Conferindo…' some", async () => {
+    comprado("revenda", 100);
+    await abrirJanelaComMetragemMudada();
+    (FAKE as any).falhar("modelo_grades", 2);
+    await clicar(confirmarSalvar()!);
+    await aguardar(() => textoDialogo().includes("Conferindo a grade do card…"), "conferindo", 3000);
+    await aguardar(() => !textoDialogo().includes("Conferindo a grade do card…"), "a conferência terminou (falhou)", 6000);
+    expect(textoDialogo()).toContain("Não foi possível conferir a grade do card.");
+    expect(confirmarSalvar()!.disabled).toBe(false);           // dá para tentar de novo
+    expect(gravacoes()).toHaveLength(0);
+  });
+  it("m-2: UMA falha só da releitura é recuperada pela 2ª tentativa (`retry: 1`): confere e manda uma vez, sem aviso de 'não conferiu'", async () => {
+    comprado("revenda", 100);
+    await abrirJanelaComMetragemMudada();
+    (FAKE as any).falhar("modelo_grades", 1);
+    await clicar(confirmarSalvar()!);
+    await aguardar(() => rpcs("salvar_explosao").length === 1, "salvar_explosao chamado depois da 2ª tentativa", 5000);
+    expect(rpcs("salvar_explosao")[0].payload).toMatchObject({ _enviar: true });
+    expect(toastMock.warning).not.toHaveBeenCalled();
+  });
+
+  // Re-revisão (d) · m-1 — a leitura da PLANEJADA (`explosao-cad-grades`) falhou depois de já carregada (com o dado antigo no cache): a tela não afirma diferença e a janela diz "não conferiu". O Confirmar relia
+  // só o card e dizia "A grade do card mudou…" sem a janela mostrar a diferença, em laço. Agora relê TAMBÉM a planejada; se ela falhar, vale o "não conferiu"; se voltar, a janela mostra a diferença de verdade.
+  const abrirJanelaComPlanejadaComErro = async () => {
+    comprado("revenda", 80);                                   // card 80 ≠ planejada 100
+    await abrir();
+    await aguardar(() => !!aviso(), "aviso da grade diferente", 5000);
+    await digitar(campoMetragem()!, "5");                      // mexe na baixa de tecido: o Salvar abre a janela mesmo sem a diferença de grade
+    (FAKE as any).falhar("cad_grades", 1);                     // a releitura da tela (sem nova tentativa neste teste) falha, com o dado antigo no cache
+    await act(async () => { void qcAtual!.refetchQueries({ queryKey: ["explosao-cad-grades", "c1"] }); });
+    await aguardar(() => !aviso(), "sem a leitura da planejada a tela não afirma a diferença", 6000);
+    await abrirJanelaDeSalvar("janela Isto muda a baixa de estoque");
+    expect(textoDialogo()).toContain("Não foi possível conferir a grade do card.");
+    expect(textoDialogo()).not.toContain("Grade planejada da Explosão");
+  };
+  const leiturasDaPlanejada = () => FAKE.chamadas.filter((c) => c.tabela === "cad_grades").length;
+  it("m-1 (a): a planejada falhou e continua falhando no Confirmar — a janela diz 'não conferiu' (não 'a grade mudou'), não manda nada e deixa tentar de novo", async () => {
+    await abrirJanelaComPlanejadaComErro();
+    const antes = leiturasDaPlanejada();
+    (FAKE as any).falhar("cad_grades", 2);                     // o Confirmar relê a planejada e ela segue falhando
+    await clicar(confirmarSalvar()!);
+    await aguardar(() => toastMock.warning.mock.calls.length > 0, "aviso de que não conferiu", 6000);
+    expect(leiturasDaPlanejada(), "o Confirmar releu a planejada").toBeGreaterThan(antes);
+    expect(toastMock.warning.mock.calls.map((c) => String(c[0]))).toEqual(["Não foi possível conferir a grade do card."]);
+    expect(textoDialogo()).toContain("Não foi possível conferir a grade do card.");
+    expect(textoDialogo()).not.toContain("A grade do card mudou");
+    expect(gravacoes()).toHaveLength(0);
+    expect(dialogo()).not.toBeNull();
+    await aguardar(() => !confirmarSalvar()!.disabled, "botão solto depois da conferência", 3000);
+  });
+  it("m-1 (b): a planejada volta no Confirmar — a janela passa a MOSTRAR a diferença (o aviso 'mudou' é verdadeiro) e só o próximo Confirmar manda", async () => {
+    await abrirJanelaComPlanejadaComErro();
+    (FAKE as any).falhar("cad_grades", 1);                     // 1 falha só na releitura: a 2ª tentativa do Confirmar (`retry: 1` da planejada, m-2) a recupera
+    await clicar(confirmarSalvar()!);                          // a planejada volta (grade 100) e o card segue 80: a diferença existe
+    await aguardar(() => toastMock.warning.mock.calls.length > 0, "aviso de que a grade mudou", 6000);
+    expect(String(toastMock.warning.mock.calls[0][0])).toContain("A grade do card mudou enquanto esta janela estava aberta.");
+    expect(gravacoes()).toHaveLength(0);
+    await aguardar(() => textoDialogo().includes("Cor 1: P 100 → P 80"), "a janela mostra a diferença", 3000);
+    expect(textoDialogo()).not.toContain("Não foi possível conferir a grade do card.");
+    await aguardar(() => !confirmarSalvar()!.disabled, "botão solto", 3000);
+    await clicar(confirmarSalvar()!);                          // a pessoa viu a diferença
+    await aguardar(() => rpcs("salvar_explosao").length === 1, "salvar_explosao chamado", 3000);
+    expect(rpcs("salvar_explosao")[0].payload).toMatchObject({ _enviar: true, _cad_id: "c1" });
   });
 
   // Uma confirmação só (regra do Deploy B, `manual-baixa-salvar-explosao.test.ts`): com a grade diferente o Confirmar RELÊ o card antes de mandar, e nessa espera a janela segue aberta. Quem
