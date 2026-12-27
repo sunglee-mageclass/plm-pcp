@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { conteudoDaTela } from "@/lib/manual/tipos-conteudo";
 import { textoCardComOc } from "@/lib/lacrado-excluir";
 import { TEXTO_OC_CARD_INTERNO, TEXTO_PRODUTO_COM_GRADE_REAL } from "@/lib/erro-mensagem";
+import { TEXTO_ITEM_RECEBIDO_NAO_SAI } from "@/lib/oc-multi-itens";
 
 // Manual × revisão de segurança, parte (b) do Deploy E: presença só da própria loja, card com produto em pedido de compra
 // não se exclui, produto de card Interno não entra em pedido, produto com grade real não se exclui.
@@ -25,6 +26,10 @@ describe("Manual × segurança (b) — Colaboração: quem aparece na presença"
     expect(t).toContain("aparece “Alguém”");
     expect(t).not.toMatch(JARGAO);
   });
+  it("diz que o administrador do sistema é a única exceção (entra na loja de qualquer pessoa)", () => {
+    expect(t).toMatch(/A única exceção é o administrador do sistema, que pode entrar na loja de qualquer pessoa/);
+    expect(t).toMatch(/você o vê e ele vê você/);
+  });
   it("as 3 seções do Guia geral seguem as mesmas", () => {
     expect(conteudoDaTela("manual").map((s) => s.id)).toEqual(["equipe-atualiza-sozinha", "equipe-quem-esta-editando", "equipe-mesmo-lugar"]);
   });
@@ -41,6 +46,7 @@ describe("Manual × segurança (b) — Criação: excluir card com produto em pe
     expect(t).toContain("“Tirar da OC”");
     expect(t).toContain("“Desvincular OC”");
     expect(t).toMatch(/Produto lacrado: reabra o lacrado antes/);
+    expect(t).toContain(`Numa OC de vários produtos, o produto já recebido não sai da OC (“${TEXTO_ITEM_RECEBIDO_NAO_SAI}”): enquanto ele estiver lá, o card não pode ser excluído.`);
     expect(t).toMatch(/“Excluir em lote” deixa esses cards de fora e avisa quantos ficaram/);
     expect(t).toMatch(/“Limpar slot” de um card no Plan\. Tecido também fica em cinza/);
     expect(t).toContain("Conferindo os pedidos de compra…");
@@ -66,7 +72,26 @@ describe("Manual × segurança (b) — Produto Acabado e Importado: card Interno
       expect(a).toMatch(/nem pelo administrador do sistema/);
       expect(a).not.toMatch(JARGAO);
     });
+    it(`${nome}: grade real tem 2 casos (OC: desvincular; só CQ: desmarcar a confirmação) e não manda desfazer o recebimento`, () => {
+      const a = ajuda(tela, "variantes-grade", "grade_com_oc");
+      // Caso 1: produto em OC (encomendada ou recebida) → a recusa de sempre, «Desvincule a OC».
+      expect(a).toMatch(/Produto em pedido de compra, encomendado ou já recebido: é preciso desvincular a OC antes de excluir/);
+      expect(a).toContain("“Desvincule a OC X antes de excluir.”");
+      expect(a).toContain(`o que já foi recebido não sai: a tela da OC avisa “${TEXTO_ITEM_RECEBIDO_NAO_SAI}”`);
+      // Caso 2: CQ confirmado e sem OC → a frase nova e o caminho real da tela do CQ.
+      expect(a).toMatch(/Produto com CQ confirmado e sem OC: a tela avisa “Este produto já tem grade real/);
+      expect(a).toMatch(/desfaça antes a confirmação do CQ: na tela de Controle de Qualidade \(Expedição\), abra o modelo e use “Desmarcar confirmação”/);
+      expect(a).toMatch(/o CQ Pós e o Direcionamento voltam a pendente junto/);
+      // Não existe "desfazer o recebimento" para produto de OC: a instrução antiga não pode voltar.
+      expect(a).toMatch(/Não existe “desfazer o recebimento” para produto de OC/);
+      expect(a).not.toMatch(/é preciso antes desfazer o recebimento/);
+      expect(a).not.toMatch(/desfazer o recebimento ou o CQ/);
+    });
   }
+  it("Produto Acabado: o diálogo de Excluir já avisa da OC; o Importado só traz a recusa (a tela dele não tem esse diálogo)", () => {
+    expect(ajuda("criacao_produto_acabado", "variantes-grade", "grade_com_oc")).toContain("“Este produto tem a OC X vinculada — desvincule antes…”");
+    expect(ajuda("criacao_produto_importado", "variantes-grade", "grade_com_oc")).not.toContain("Este produto tem a OC X vinculada");
+  });
 });
 
 describe("Manual × segurança (b) — Criação: produto criado já ligado ao card", () => {
