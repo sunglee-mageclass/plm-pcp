@@ -415,6 +415,7 @@ describe.skipIf(!RODA)("E2 T7 - acerto unico da ida (999760)", () => {
           await c.query("INSERT INTO public.cad_grades (cad_id, variante_numero, grades_planejadas, grades_reais, grade_total_planejada, grade_total_real) VALUES ($1, $2, $3::jsonb, $3::jsonb, $4, $4)", [cad, vn, J(gcard(q)), q]);
         }
         const cadAntes = await cadGrades(c, cad);
+        const fotoAntesRodar = await foto(c, p);
         await rodaSim(c);
         // o acerto levou a planejada e a real PROVISORIA da Explosao para o pedido (30/70)
         const cadAposRodar = await cadGrades(c, cad);
@@ -428,7 +429,9 @@ describe.skipIf(!RODA)("E2 T7 - acerto unico da ida (999760)", () => {
         await c.query("INSERT INTO public.direcionamento_lojas (tenant_id, cad_id, loja_id, variante_numero, grades) VALUES ($1, $2, $3, 0, $4::jsonb)", [T, cad, loja, J(gcard(30))]);
         await c.query("UPDATE public.cad SET direcionamento_status = 'separado' WHERE id = $1", [cad]);
         const fotoAntesDesfazer = await foto(c, p);
-        expect(fotoAntesDesfazer).not.toEqual(await (async () => cadAntes)()); // (so para provar que a foto existe e o retrato nao e o de antes)
+        // o retrato de agora (o que o desfazer olha) NAO e o de antes do acerto (retrato contra retrato) e traz a Explosao do acerto: planejada e real provisoria no pedido 30/70
+        expect(fotoAntesDesfazer).not.toEqual(fotoAntesRodar);
+        expect((fotoAntesDesfazer.cad_grades as { grades_planejadas: unknown; grades_reais: unknown }[]).map((x) => [x.grades_planejadas, x.grades_reais])).toEqual([[gcard(30), gcard(30)], [gcard(70), gcard(70)]]);
 
         const r = await desfazSim(c);
         const nao = r.nao_desfeitos.find((x: any) => x.produto_id === p.produto);
@@ -444,6 +447,78 @@ describe.skipIf(!RODA)("E2 T7 - acerto unico da ida (999760)", () => {
       });
     });
   }
+
+  it("desfazer (M-4): CQ confirmado DEPOIS do acerto muda o estado para real - (a) o CQ mexeu na Explosao: editado_depois; (b) a Explosao do acerto difere da de antes: nao_desfeitos real_ou_enviado_depois; (c) a Explosao do acerto = a de antes: a linha e desfeita", async () => {
+    await withTx(async (c) => {
+      const grupo = await baseNova(c);
+      const estado = async (p: CardProduto) => (await um<{ e: string }>(c, "SELECT public._grade_comprado_dono($1, $2) ->> 'estado' AS e", [p.fam, p.produto])).e;
+      /** card = produto = 60/40, pedido encomendado 30/70 e um CAD com a controle de qualidade PENDENTE, com a Explosao (planejada = real provisoria) nas quantidades dadas */
+      const monta = async (explosao: number[]) => {
+        const p = await criaProduto(c, { grupo, qtds: [60, 40], proporcao: PROP });
+        await igualaCard(c, p, [60, 40]);
+        await comOc(c, p, grupo, "encomendado", [{ ordem: 0, qtd: 30 }, { ordem: 1, qtd: 70 }]);
+        const cad = await criaCq(c, p.card!, "pendente");
+        for (const [vn, q] of explosao.entries()) {
+          await c.query("INSERT INTO public.cad_grades (cad_id, variante_numero, grades_planejadas, grades_reais, grade_total_planejada, grade_total_real) VALUES ($1, $2, $3::jsonb, $3::jsonb, $4, $4)", [cad, vn, J(gcard(q)), q]);
+        }
+        return { p, cad };
+      };
+      const confirmaCq = (cad: string) => c.query("UPDATE public.controle_qualidade SET status = 'confirmado', confirmado_at = now() WHERE cad_id = $1", [cad]);
+      const A = await monta([60, 40]); // a Explosao muda no acerto (60/40 -> 30/70) e o CQ ainda mexe nela depois
+      const B = await monta([60, 40]); // a Explosao muda no acerto; o CQ so confirma
+      const C = await monta([30, 70]); // a Explosao ja e a do pedido: o acerto muda produto e card, nao a Explosao; o CQ so confirma
+      const todos = [A, B, C];
+      const antes = await Promise.all(todos.map((x) => foto(c, x.p)));
+      const explosaoAntes = await Promise.all(todos.map((x) => cadGrades(c, x.cad)));
+      await rodaSim(c);
+      const depois = await Promise.all(todos.map((x) => foto(c, x.p)));
+      const explosaoDepois = await Promise.all(todos.map((x) => cadGrades(c, x.cad)));
+      // premissa do palco: A e B tiveram a Explosao mudada pelo acerto; C nao (e os 3 mudaram produto e card para o pedido)
+      expect(explosaoDepois[0].map((x) => [x.gp, x.gr])).toEqual([[gcard(30), gcard(30)], [gcard(70), gcard(70)]]);
+      expect(explosaoDepois[1]).toEqual(explosaoDepois[0].map((x) => ({ ...x }))); // mesma Explosao do pedido (cad_id e variante a variante iguais)
+      expect(explosaoDepois[2]).toEqual(explosaoAntes[2]);
+      expect(depois[2].cad_grades).toEqual(antes[2].cad_grades);
+      for (const i of [0, 1]) expect(depois[i].cad_grades).not.toEqual(antes[i].cad_grades);
+      for (const i of [0, 1, 2]) {
+        expect(depois[i]).not.toEqual(antes[i]);
+        expect(await qtdsProduto(c, todos[i].p)).toEqual([30, 70]);
+        expect(await estado(todos[i].p), "antes do CQ: o pedido manda (oc)").toBe("oc");
+      }
+      // DEPOIS do acerto o controle de qualidade e CONFIRMADO nos 3 (so isso vira estado real, sem item recebido); no A ele tambem mexe na real da Explosao
+      await c.query("UPDATE public.cad_grades SET grades_reais = $2::jsonb, grade_total_real = 30 WHERE cad_id = $1 AND variante_numero = 0", [A.cad, J({ P: 12, M: 18 })]);
+      for (const x of todos) await confirmaCq(x.cad);
+      await imediato(c);
+      for (const x of todos) expect(await estado(x.p), "depois do CQ confirmado: a real manda").toBe("real");
+      const fotosAgora = await Promise.all(todos.map((x) => foto(c, x.p)));
+      expect(fotosAgora[0]).not.toEqual(depois[0]); // A: o retrato mudou depois do acerto
+      expect(fotosAgora[1]).toEqual(depois[1]); // B e C: so o status do CQ mudou, o retrato e o do acerto
+      expect(fotosAgora[2]).toEqual(depois[2]);
+
+      const r = await desfazSim(c);
+      const em = (lista: any[], x: { p: CardProduto }) => lista.find((y: any) => y.produto_id === x.p.produto);
+      expect(r.nao_desfeitos.filter((x: any) => x.motivo === "restauro_incoerente")).toEqual([]);
+      // (a) o CQ mexeu no retrato: editado_depois, nada e tocado (a linha sai da lista aberta, marcada)
+      expect(em(r.editados_depois, A)).toMatchObject({ pulado: "editado_depois", familia: "pa" });
+      expect(em(r.nao_desfeitos, A)).toBeUndefined();
+      expect(await foto(c, A.p)).toEqual(fotosAgora[0]);
+      expect(await linhaBkp(c, A.p)).toEqual({ pulado: "editado_depois", desfeito: true });
+      // (b) real e a Explosao do acerto difere da de antes: a linha INTEIRA fica (produto e card tambem), a Explosao nao e tocada, a linha do backup segue aberta
+      expect(em(r.nao_desfeitos, B)).toMatchObject({ motivo: "real_ou_enviado_depois", pulado: "real_ou_enviado_depois", familia: "pa" });
+      expect(em(r.editados_depois, B)).toBeUndefined();
+      expect(await foto(c, B.p)).toEqual(fotosAgora[1]);
+      expect(await cadGrades(c, B.cad)).toEqual(explosaoDepois[1]);
+      expect(await qtdsProduto(c, B.p)).toEqual([30, 70]);
+      expect(await linhaBkp(c, B.p)).toEqual({ pulado: null, desfeito: false });
+      // (c) real, mas a Explosao do acerto = a de antes: a linha E desfeita (produto e card voltam; a Explosao ja era igual e fica)
+      expect(em(r.nao_desfeitos, C)).toBeUndefined();
+      expect(em(r.editados_depois, C)).toBeUndefined();
+      expect(await foto(c, C.p)).toEqual(antes[2]);
+      expect(await qtdsProduto(c, C.p)).toEqual([60, 40]);
+      expect((await linhasCard(c, C.p.card!)).map((l) => l.grades)).toEqual([gcard(60), gcard(40)]);
+      expect(await cadGrades(c, C.cad)).toEqual(explosaoAntes[2]);
+      expect(await linhaBkp(c, C.p)).toEqual({ pulado: null, desfeito: true });
+    });
+  });
 
   it("desfazer: card lacrado, custo fechado ou cores da Integracao travadas AGORA ficam em nao_desfeitos (linha aberta, nada devolvido); o card ganha o evento da volta e o produto nao ganha registro solto (m-7, m-8)", async () => {
     await withTx(async (c) => {
