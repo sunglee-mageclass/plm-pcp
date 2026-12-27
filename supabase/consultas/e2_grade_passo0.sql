@@ -306,7 +306,7 @@ UNION ALL
 UNION ALL
   SELECT 109.5, 'cards INTERNOS com ordem_criacao_enviada_at = created_at (so informativo; fora da E2)', count(*) FILTER (WHERE fam = 'interno' AND ordem_igual_criado), NULL::bigint, 'um numero so (coluna pa)' FROM cd
 UNION ALL
-  SELECT 105+0.5, 'cards com PA E PI ao mesmo tempo (viola um produto por card; total, nao por familia)', count(*) FILTER (WHERE tem_pa AND tem_pi), NULL::bigint, 'um numero so (coluna pa)' FROM cd
+  SELECT 102.5, 'cards com PA E PI ao mesmo tempo (viola um produto por card; total, nao por familia)', count(*) FILTER (WHERE tem_pa AND tem_pi), NULL::bigint, 'um numero so (coluna pa)' FROM cd
 UNION ALL
   SELECT 110, 'vagas do Plan. Tecido ligadas a card comprado', count(*) FILTER (WHERE m.origem = 'revenda'), count(*) FILTER (WHERE m.origem = 'importado'), 'Sondagem: 0' FROM public.plan_tecido_slots s JOIN public.modelos m ON m.id = s.modelo_id
 ) q ORDER BY o;
@@ -330,7 +330,7 @@ WITH esperado(mig, sig, tipo, md5_antes, md5_depois, md5_pre_e) AS (VALUES
     ('720', '_salvar_produto_acabado_core(uuid,jsonb,jsonb)', 'redefinida', 'dfe00a468a421b75e84a3c7f092fff24', '56b6973824abe1deced20d8b023d5442', NULL),
     ('720', '_salvar_produto_importado_core(uuid,jsonb,jsonb,jsonb)', 'redefinida', 'cdab275333f699b98b7a1380ce780a6e', 'bed58cba6d0781a23d6803d4e2163535', NULL),
     ('720', 'importar_produto_linha(jsonb,jsonb,text,uuid,boolean)', 'redefinida', '2f9cba23c715142a5dabceec885e49ed', 'dcf34d609f5c62dc5706981e026243ac', '93b5aab53b2761f38d888a66517218f0'),
-    ('720', 'salvar_explosao(uuid,jsonb,jsonb,jsonb,integer,boolean)', 'redefinida', 'e88bbaacbe0f36571dcbb9ab826dfe97', '5ae9379a08a446a1c13ad3a1f6c2a3c6', '6f1fd43c1d407792a22af9fb28d84638'),
+    ('720', 'salvar_explosao(uuid,jsonb,jsonb,jsonb,integer,boolean)', 'redefinida', 'e88bbaacbe0f36571dcbb9ab826dfe97', '5ae9379a08a446a1c13ad3a1f6c2a3c6', '220e8dc770609975faa51f15d21a226b'),
     ('720', '_grade_comprado_explosao_difere(uuid)', 'nova', NULL, '2cde629e74fe8d25b60e4ed52dda5241', NULL),
     ('720', '_grade_comprado_diff(jsonb,jsonb)', 'nova', NULL, 'f41be9c8af4c7209661a60226446bfe0', NULL),
     ('720', '_grade_comprado_explosao(uuid,boolean)', 'nova', NULL, '0e06df5333b68377e205775fa483e816', NULL),
@@ -388,6 +388,7 @@ SELECT '2 md5' AS parte, mig, funcao, tipo, estado, md5_vivo, md5_antes AS antes
     SELECT mig, 1 AS g, sig AS funcao, tipo, estado, md5_vivo, left(md5_antes, 8) AS md5_antes, left(md5_depois, 8) AS md5_depois, left(md5_pre_e, 8) AS md5_pre_e FROM est
     UNION ALL
     SELECT 'ZZZ', 2, '>>> VEREDITO', '', CASE
+             WHEN count(*) FILTER (WHERE estado = 'AUSENTE' AND tipo <> 'nova') > 0 THEN 'PARE: ' || count(*) FILTER (WHERE estado = 'AUSENTE' AND tipo <> 'nova') || ' funcao(oes) que a E2 redefine ou de que depende NAO existe (veja as linhas AUSENTE); nada de ida'
              WHEN count(*) FILTER (WHERE estado = 'OUTRO') > 0 THEN 'PARE: md5 INESPERADO em ' || count(*) FILTER (WHERE estado = 'OUTRO') || ' funcao(oes) (veja as linhas OUTRO); nada de ida'
              WHEN count(*) FILTER (WHERE tipo <> 'dependencia' AND estado IN ('DEPOIS', 'NOVA_PRESENTE')) > 0 AND count(*) FILTER (WHERE tipo <> 'dependencia' AND estado IN ('ANTES', 'AUSENTE', 'PRE_E')) > 0 THEN 'PARE: E2 PELA METADE (' || count(*) FILTER (WHERE tipo <> 'dependencia' AND estado IN ('DEPOIS', 'NOVA_PRESENTE')) || ' ja no texto novo, ' || count(*) FILTER (WHERE tipo <> 'dependencia' AND estado IN ('ANTES', 'AUSENTE', 'PRE_E')) || ' no antigo); nada de ida'
              WHEN count(*) FILTER (WHERE tipo <> 'dependencia' AND estado IN ('DEPOIS', 'NOVA_PRESENTE')) = count(*) FILTER (WHERE tipo <> 'dependencia') THEN 'E2 JA APLICADA por inteiro (copia pronta ou ida ja feita); nao e ponto de partida'
