@@ -50,7 +50,7 @@ export const E2_ARQ: Record<string, E2Arq> = {
     drop: null,
     guc: null,
   },
-  // T6 (correcao F1): o gatilho do vinculo produto-card (funcao nova + 2 gatilhos, nenhuma funcao redefinida). Por cima da 750: sai ANTES dela (LIFO).
+  // T6 (correcao F1 + F1c): os gatilhos do vinculo produto-card e de um-produto-por-card (2 funcoes novas + 4 gatilhos, nenhuma funcao redefinida). Por cima da 750: sai ANTES dela (LIFO).
   "999755": {
     mig: "supabase/migrations/20261231999755_e2_grade_vinculo_oc.sql",
     down: "supabase/rollback/20261231999755_e2_grade_vinculo_oc_down.sql",
@@ -309,9 +309,11 @@ export async function aplicarAoModeloAposentado(c: Client): Promise<boolean> {
   return false;
 }
 
-/** md5 da funcao do gatilho da 999755 (`_grade_comprado_vinculo_trava`, NOVA: sem texto de ANTES) e o nome do gatilho nas 2 tabelas do produto. */
-export const MD5_755 = "eaf156992ee7aa51ca22dbe942c25817";
+/** md5 das 2 funcoes de gatilho da 999755 (NOVAS: sem texto de ANTES): `_grade_comprado_vinculo_trava` (vinculo com pedido) e `_grade_comprado_um_produto_trava` (F1c: um produto por card). Gatilhos: 2 de cada, nas 2 tabelas do produto. */
+export const MD5_755 = "b52bda423fc26cc22337a380425f9b1f";
 export const SIG_755 = "public._grade_comprado_vinculo_trava()";
+export const MD5_755_UM = "b5ea3c396281af559fcf8fc6a89974d1";
+export const SIG_755_UM = "public._grade_comprado_um_produto_trava()";
 
 /** A 999755 esta no ar NESTA txn? (o gatilho `trg_aac_e2_vinculo_oc` existe em alguma das 2 tabelas do produto) */
 export async function vinculoOcNoAr(c: Client): Promise<boolean> {

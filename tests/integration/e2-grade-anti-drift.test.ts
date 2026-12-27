@@ -5,7 +5,8 @@
  * a funcao de espelho da classe = falha. Tambem fixa: os escritores de `modelos.origem` e o gatilho `trg_aac_e2_origem_oc` que os cobre; as funcoes aposentadas/de sistema; o dado do Plan. Tecido
  * (0 vagas ligadas a card comprado); o privilegio de escrita direta; e o desvio "desligar o produto do card, trocar a origem, religar" feito como `authenticated`, que a 999755
  * (gatilho `trg_aac_e2_vinculo_oc`, correcao F1) RECUSA (`vinculo_com_oc`): recusas, passes (nulo -> card, desligar sem OC, excluir o card), estado real sem OC, Lacrado, controle negativo e ciclo.
- * So leitura no catalogo + transacoes revertidas (BEGIN...ROLLBACK), copia local. O teste NUNCA aplica migration NOVA; unica excecao (correcao F1): o controle negativo e o ciclo da 999755 aplicam, DENTRO da transacao revertida, o `_down`, o `_down_drop` e a ida dela (a copia nao muda).
+ * Correcao F1c (mesma 999755): `trg_aac_e2_card_um_produto` recusa `card_ja_tem_produto` (um card tem no maximo UM produto, PA ou PI), com a variante I-1 da revisao, INSERT, passes, corrida PA x PI (2 conexoes, COMMIT real) e controle negativo.
+ * So leitura no catalogo + transacoes revertidas (BEGIN...ROLLBACK), copia local; unica excecao: a corrida da F1c (describe proprio) grava uma semente COMMITADA e a apaga no fim (com contagem de sobra). O teste NUNCA aplica migration NOVA; unica excecao (correcao F1/F1c): o controle negativo e o ciclo da 999755 aplicam, DENTRO da transacao revertida, o `_down`, o `_down_drop` e a ida dela (a copia nao muda).
  *
  * Classes (as 6 do plano mais as que a Sondagem descreve em prosa):
  *   espelha      grava a grade E chama a funcao de espelho da direcao dela (o texto tem de cita-la)        | espelho   as proprias funcoes de espelho (`_grade_comprado_*_para_*`)
@@ -15,11 +16,11 @@
  *   so_valor     so valores do item da OC, nunca a grade                                                     | so_sem_card   so produto sem card e sem OC
  *   sistema      manutencao/correcao/limpeza de loja                                                         | aposentado    nao grava mais (so um RAISE)
  */
-import { describe, expect, it } from "vitest";
-import type { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
 import { randomUUID } from "node:crypto";
-import { hasDb, withTx, um, ehBancoLocal, comoUsuario, USER_TESTE } from "./db";
-import { T, aplicaE2, criaCq, criaGrupo, criaOc, criaProduto, desfazE2_755SePreciso, idaVoltaE2, jwt, marcaCard, MD5_755, SIG_755, vinculoOcNoAr, type CardProduto, type Fam } from "./e2-grade-helpers";
+import { hasDb, withTx, um, ehBancoLocal, comoUsuario, dbUrl, USER_TESTE } from "./db";
+import { T, aplicaE2, criaCq, criaGrupo, criaOc, criaProduto, desfazE2_755SePreciso, idaVoltaE2, jwt, marcaCard, MD5_755, MD5_755_UM, SIG_755, SIG_755_UM, vinculoOcNoAr, type CardProduto, type Fam } from "./e2-grade-helpers";
 
 const RODA = hasDb && ehBancoLocal();
 const J = JSON.stringify;
@@ -244,7 +245,20 @@ describe.skipIf(!RODA)("E2 Tarefa 6 (passo 1): anti-drift dos escritores da grad
           [tab, SIG_755],
         );
         expect(t.ok, `trg_aac_e2_vinculo_oc em ${tab}: BEFORE UPDATE OF modelo_id, FOR EACH ROW, WHEN o card antigo existia e o vinculo muda, habilitado, ligado a _grade_comprado_vinculo_trava()`).toBe(true);
+        const u = await um<{ ok: boolean }>(
+          c,
+          `SELECT EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = ('public.' || $1)::regclass AND t.tgname = 'trg_aac_e2_card_um_produto' AND NOT t.tgisinternal AND t.tgenabled = 'O'
+                            AND t.tgfoid = to_regprocedure($2) AND t.tgtype = 23
+                            AND pg_get_triggerdef(t.oid) ~ ('BEFORE INSERT OR UPDATE OF modelo_id ON public\\.' || $1 || ' FOR EACH ROW WHEN \\(\\(new.modelo_id IS NOT NULL\\)\\)')) AS ok`,
+          [tab, SIG_755_UM],
+        );
+        expect(u.ok, `trg_aac_e2_card_um_produto em ${tab}: BEFORE INSERT OR UPDATE OF modelo_id, FOR EACH ROW, WHEN modelo_id nao nulo, habilitado, ligado a _grade_comprado_um_produto_trava()`).toBe(true);
       }
+      // sistema (T6-F1c): a funcao do gatilho de um-produto-por-card tambem nao grava nenhum alvo, nao cita funcao da base e so le a OUTRA tabela
+      const um1 = await textoDe(c, "_grade_comprado_um_produto_trava()");
+      expect(um1).toContain("card_ja_tem_produto");
+      expect(um1, "o texto nao cita funcao da base (senao bloquearia os _down_drop das outras)").not.toMatch(/_grade_comprado_/);
+      for (const rx of [RX_MODELO_GRADES, RX_VARIANTES, RX_ITENS_OC, RX_E1]) expect(new RegExp(rx, "i").test(um1), `gatilho de um produto por card nao pode gravar (${rx})`).toBe(false);
     });
   });
 
@@ -489,13 +503,21 @@ describe.skipIf(!RODA)("E2 Tarefa 6 (correcao F1, 999755): o desvio 'desligar o 
     });
   }
 
-  it("ESTRUTURA: ordem dos BEFORE UPDATE (Lacrado < nosso < colab_rev < pa/pi < integracao), funcao DEFINER com search_path fixo, md5 pinado, EXECUTE fechado para public/anon/authenticated; ciclo ida -> _down -> _down_drop -> ida (md5/ACL iguais)", async () => {
+  it("ESTRUTURA: ordem dos BEFORE UPDATE (Lacrado < um_produto < vinculo_oc < colab_rev < pa/pi < integracao), as 2 funcoes DEFINER com search_path fixo, md5 pinado, EXECUTE fechado para public/anon/authenticated; ciclo ida -> _down -> _down_drop -> ida (md5/ACL iguais, as 2 funcoes e os 4 gatilhos)", async () => {
     await withTx(async (c) => {
       for (const tab of ["produtos_acabados", "produtos_importados"]) {
         const nomes = (await c.query("SELECT t.tgname FROM pg_trigger t WHERE t.tgrelid = ('public.' || $1)::regclass AND NOT t.tgisinternal AND t.tgtype & 2 = 2 AND t.tgtype & 16 = 16 AND t.tgtype & 1 = 1 ORDER BY t.tgname", [tab])).rows.map((r) => r.tgname as string);
         const i = nomes.indexOf("trg_aac_e2_vinculo_oc");
         expect(i, `${tab}: gatilho presente`).toBeGreaterThan(-1);
         expect(nomes.indexOf("trg_aab_lacrado_produto"), `${tab}: o Lacrado roda antes`).toBeLessThan(i);
+        const iu = nomes.indexOf("trg_aac_e2_card_um_produto");
+        expect(iu, `${tab}: gatilho de um produto por card presente`).toBeGreaterThan(-1);
+        expect(nomes.indexOf("trg_aab_lacrado_produto"), `${tab}: o Lacrado roda antes do um_produto`).toBeLessThan(iu);
+        expect(iu, `${tab}: um_produto roda antes do vinculo_oc`).toBeLessThan(i);
+        expect(nomes.findIndex((n) => n.startsWith("trg_colab_rev_")), `${tab}: colab_rev depois do um_produto`).toBeGreaterThan(iu);
+        const nIns = (await c.query("SELECT t.tgname FROM pg_trigger t WHERE t.tgrelid = ('public.' || $1)::regclass AND NOT t.tgisinternal AND t.tgtype & 2 = 2 AND t.tgtype & 4 = 4 AND t.tgtype & 1 = 1 ORDER BY t.tgname", [tab])).rows.map((r) => r.tgname as string);
+        expect(nIns, `${tab}: no INSERT o um_produto roda antes do gatilho de loja do produto (set_tenant_id_trg antes dele)`).toEqual(expect.arrayContaining(["set_tenant_id_trg", "trg_aac_e2_card_um_produto"]));
+        expect(nIns.indexOf("set_tenant_id_trg"), `${tab}: tenant_id e posto antes`).toBeLessThan(nIns.indexOf("trg_aac_e2_card_um_produto"));
         expect(nomes.findIndex((n) => n.startsWith("trg_colab_rev_")), `${tab}: colab_rev depois`).toBeGreaterThan(i);
         expect(nomes.indexOf("trg_zz_integracao_trava"), `${tab}: integracao por ultimo`).toBeGreaterThan(i);
       }
@@ -508,19 +530,40 @@ describe.skipIf(!RODA)("E2 Tarefa 6 (correcao F1, 999755): o desvio 'desligar o 
       );
       expect({ md5: f.md5, definer: f.definer, cfg: f.cfg, pub: f.pub, anon: f.anon, auth: f.auth }).toEqual({ md5: MD5_755, definer: true, cfg: "{search_path=public}", pub: false, anon: false, auth: false });
       const acl0 = f.acl;
+      const fu = await um<{ md5: string; definer: boolean; cfg: string; pub: boolean; anon: boolean; auth: boolean; acl: string | null }>(
+        c,
+        `SELECT md5(pg_get_functiondef(p.oid)) AS md5, p.prosecdef AS definer, p.proconfig::text AS cfg, p.proacl::text AS acl,
+                has_function_privilege('public', p.oid, 'EXECUTE') AS pub, has_function_privilege('anon', p.oid, 'EXECUTE') AS anon, has_function_privilege('authenticated', p.oid, 'EXECUTE') AS auth
+           FROM pg_proc p WHERE p.oid = to_regprocedure($1)`,
+        [SIG_755_UM],
+      );
+      expect({ md5: fu.md5, definer: fu.definer, cfg: fu.cfg, pub: fu.pub, anon: fu.anon, auth: fu.auth }, "um_produto").toEqual({ md5: MD5_755_UM, definer: true, cfg: "{search_path=public}", pub: false, anon: false, auth: false });
+      const acl1 = fu.acl;
+      const umNoAr = async (): Promise<boolean> => (await um<{ v: boolean }>(c, "SELECT EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgname = 'trg_aac_e2_card_um_produto' AND NOT t.tgisinternal) AS v")).v;
       await jwt(c, null);
       let semGuc: { code?: string; message: string } | null = null;
       ({ semGuc } = await idaVoltaE2(c, "999755", {
-        depoisIda: async () => expect(await vinculoOcNoAr(c), "ida: gatilhos criados").toBe(true),
+        depoisIda: async () => {
+          expect(await vinculoOcNoAr(c), "ida: gatilhos criados").toBe(true);
+          expect(await umNoAr(), "ida: gatilhos um_produto criados").toBe(true);
+        },
         depoisDown: async () => {
           expect(await vinculoOcNoAr(c), "_down: gatilhos apagados").toBe(false);
+          expect(await umNoAr(), "_down: gatilhos um_produto apagados").toBe(false);
+          expect((await um<{ m: string }>(c, "SELECT md5(pg_get_functiondef(to_regprocedure($1))) AS m", [SIG_755_UM])).m, "_down: a funcao um_produto fica inerte").toBe(MD5_755_UM);
           expect((await um<{ m: string }>(c, "SELECT md5(pg_get_functiondef(to_regprocedure($1))) AS m", [SIG_755])).m, "_down: a funcao nova fica inerte").toBe(MD5_755);
         },
-        depoisDrop: async () => expect((await um<{ ok: boolean }>(c, "SELECT to_regprocedure($1) IS NULL AS ok", [SIG_755])).ok, "_down_drop: funcao apagada").toBe(true),
+        depoisDrop: async () => {
+          expect((await um<{ ok: boolean }>(c, "SELECT to_regprocedure($1) IS NULL AS ok", [SIG_755])).ok, "_down_drop: funcao apagada").toBe(true);
+          expect((await um<{ ok: boolean }>(c, "SELECT to_regprocedure($1) IS NULL AS ok", [SIG_755_UM])).ok, "_down_drop: funcao um_produto apagada").toBe(true);
+        },
         depoisIdaDeNovo: async () => {
           const r = await um<{ m: string; acl: string | null }>(c, "SELECT md5(pg_get_functiondef(p.oid)) AS m, p.proacl::text AS acl FROM pg_proc p WHERE p.oid = to_regprocedure($1)", [SIG_755]);
           expect({ m: r.m, acl: r.acl }, "ida de novo: md5 e ACL iguais").toEqual({ m: MD5_755, acl: acl0 });
           expect(await vinculoOcNoAr(c), "ida de novo: gatilhos de volta").toBe(true);
+          const ru = await um<{ m: string; acl: string | null }>(c, "SELECT md5(pg_get_functiondef(p.oid)) AS m, p.proacl::text AS acl FROM pg_proc p WHERE p.oid = to_regprocedure($1)", [SIG_755_UM]);
+          expect({ m: ru.m, acl: ru.acl }, "ida de novo: md5 e ACL da um_produto iguais").toEqual({ m: MD5_755_UM, acl: acl1 });
+          expect(await umNoAr(), "ida de novo: gatilhos um_produto de volta").toBe(true);
         },
       }));
       expect(semGuc?.message ?? "", "_down_drop sem o GUC recusa").toContain("confirme na mesma sessao");

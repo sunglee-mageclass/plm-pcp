@@ -1,1 +1,2 @@
-public._grade_comprado_vinculo_trava()	nova	depois=eaf156992ee7aa51ca22dbe942c25817
+public._grade_comprado_vinculo_trava()	nova	depois=b52bda423fc26cc22337a380425f9b1f
+public._grade_comprado_um_produto_trava()	nova	depois=b5ea3c396281af559fcf8fc6a89974d1
