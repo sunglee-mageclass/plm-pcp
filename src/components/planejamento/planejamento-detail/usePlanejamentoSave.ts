@@ -936,7 +936,7 @@ export function usePlanejamentoSave({
                 _variantes: [],
               });
               if (paErr) throw paErr;
-              await ligarProdutoNovoAoCard("acabado", novoProdutoId as string, savedId);
+              await ligarProdutoNovoAoCard("acabado", novoProdutoId as string, savedId, d.nome);
               autoProduto = { criou: true, semColecao: !d.colecao_id };
             }
           }
@@ -1007,7 +1007,7 @@ export function usePlanejamentoSave({
                 _rev_base: null,
               });
               if (piErr) throw piErr;
-              await ligarProdutoNovoAoCard("importado", novoImpId as string, savedId);
+              await ligarProdutoNovoAoCard("importado", novoImpId as string, savedId, d.nome);
               autoProduto = { criou: true, semColecao: !d.colecao_id, tela: "Produto Importado" };
             }
           }

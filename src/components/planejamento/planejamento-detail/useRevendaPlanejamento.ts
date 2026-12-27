@@ -152,7 +152,7 @@ export function useRevendaPlanejamento({
         _id: null, _dados: dados, _variantes: [],
       });
       if (error) throw error;
-      await ligarProdutoNovoAoCard("acabado", novoId as string, modeloId);
+      await ligarProdutoNovoAoCard("acabado", novoId as string, modeloId, draft.nome);
       return { produtoId: novoId as string, colecaoId: draft.colecao_id };
     },
     onSuccess: ({ colecaoId }) => {
