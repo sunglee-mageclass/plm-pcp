@@ -7,11 +7,11 @@
 import { describe, it, expect, afterEach } from "vitest";
 import type { Ancora } from "@/lib/mural/ancora";
 import {
-  ancoraDoPonteiro, canalDoRegistro, pontoDaAncora, PREFIXO_CAMPO, PREFIXO_TELA,
+  ancoraDoPonteiro, canalDoRegistro, pontoDaAncora, PREFIXO_CAMPO, PREFIXO_TELA, PREFIXOS_PATH_SEM_ANCORA,
 } from "@/lib/colab/ancora-dom";
 
 type Caixa = { left: number; top: number; width: number; height: number };
-type Medidas = { clientWidth: number; scrollWidth: number; scrollHeight: number; scrollLeft: number; scrollTop: number };
+type Medidas = { clientWidth: number; scrollWidth: number; scrollHeight: number; scrollLeft: number; scrollTop: number; clientHeight?: number };
 
 const MEDIDAS_PADRAO: Medidas = { clientWidth: 800, scrollWidth: 820, scrollHeight: 2000, scrollLeft: 0, scrollTop: 0 };
 const CAIXA_PADRAO: Caixa = { left: 0, top: 0, width: 800, height: 600 };
@@ -449,7 +449,7 @@ describe("pontoDaAncora: o que está por cima decide (regra 7)", () => {
     expect(pontoDaAncora(c.scope, aTela)).toEqual(esperado);
   });
 
-  it("outro elemento do scope que NÃO envolve o campo (barra fixa) → âncora de campo = null; âncora de contêiner desenha", () => {
+  it("outro elemento do scope que NÃO envolve o campo (barra NÃO sticky) → âncora de campo = null; âncora de contêiner desenha", () => {
     const c = cena();
     por(c.barra);
     expect(pontoDaAncora(c.scope, aCampo)).toBeNull();
@@ -498,5 +498,369 @@ describe("pontoDaAncora: o que está por cima decide (regra 7)", () => {
     expect(chamadas).toHaveLength(1);
     expect(chamadas[0].esse).toBe(document);
     expect({ x: chamadas[0].x, y: chamadas[0].y }).toEqual(esperado);
+  });
+});
+
+// ───────── Rodada 1 (revisão Opus): contêiner com barra sticky/fixed ou rolagem interna, campo cortado, M1, M2 e os paths de custo ─────────
+
+const porTopo = (el: Element | null) => { document.elementFromPoint = (() => el) as typeof document.elementFromPoint; };
+/** Uma área (fileira) com rolagem horizontal possível (conteúdo 900 numa caixa de 400) ou que ainda cabe (400 em 400). */
+const AREA_ESTOURA: Medidas = { clientWidth: 400, scrollWidth: 900, clientHeight: 40, scrollHeight: 40, scrollLeft: 0, scrollTop: 0 };
+const AREA_CABE: Medidas = { ...AREA_ESTOURA, scrollWidth: 400 };
+
+function criarArea(scope: HTMLElement, medidas: Medidas, estilo: Partial<CSSStyleDeclaration> = { overflowX: "auto" }): { area: HTMLElement; celula: HTMLElement } {
+  const area = document.createElement("div");
+  Object.assign(area.style, estilo);
+  scope.appendChild(area);
+  pôrMedidas(area, medidas);
+  const celula = document.createElement("span");
+  area.appendChild(celula);
+  return { area, celula };
+}
+
+function criarBarra(scope: HTMLElement, posicao: string | null): { barra: HTMLElement; botao: HTMLElement } {
+  const barra = document.createElement("div");
+  if (posicao) barra.style.position = posicao;
+  scope.appendChild(barra);
+  const botao = document.createElement("button");
+  barra.appendChild(botao);
+  return { barra, botao };
+}
+
+describe("ancoraDoPonteiro: contêiner com barra sticky/fixed ou rolagem interna (item 1, envio)", () => {
+  it("barra sticky ou fixed (ela ou um filho dela) → null; barra comum ou relative desenha (controle)", () => {
+    for (const posicao of [null, "relative", "absolute"]) {
+      const { scope, barra, botao } = (() => { const sc = criarScope(); return { scope: sc, ...criarBarra(sc, posicao) }; })();
+      expect(ancoraDoPonteiro(scope, botao, 50, 20)).toEqual({ chave: "tela:800:2000", dx: 50, dy: 20 });
+      expect(ancoraDoPonteiro(scope, barra, 50, 20)).toEqual({ chave: "tela:800:2000", dx: 50, dy: 20 });
+    }
+    for (const posicao of ["sticky", "-webkit-sticky", "fixed"]) {
+      const sc = criarScope();
+      const { barra, botao } = criarBarra(sc, posicao);
+      expect(ancoraDoPonteiro(sc, botao, 50, 20)).toBeNull();
+      expect(ancoraDoPonteiro(sc, barra, 50, 20)).toBeNull();
+    }
+  });
+
+  it("a barra sticky só pesa quando o alvo está nela: o resto do scope no mesmo cenário desenha", () => {
+    const scope = criarScope();
+    const { botao } = criarBarra(scope, "sticky");
+    const livre = document.createElement("p");
+    scope.appendChild(livre);
+    expect(ancoraDoPonteiro(scope, botao, 50, 20)).toBeNull();
+    expect(ancoraDoPonteiro(scope, livre, 50, 320)).toEqual({ chave: "tela:800:2000", dx: 50, dy: 320 });
+    expect(ancoraDoPonteiro(scope, scope, 50, 320)).toEqual({ chave: "tela:800:2000", dx: 50, dy: 320 });
+  });
+
+  it("fileira com scrollLeft ≠ 0 (ou scrollTop ≠ 0) → null; com scrollLeft = 0 desenha (controle)", () => {
+    const scope = criarScope();
+    const { area, celula } = criarArea(scope, AREA_ESTOURA);
+    expect(ancoraDoPonteiro(scope, celula, 50, 20)).toEqual({ chave: "tela:800:2000", dx: 50, dy: 20 });   // controle: pode rolar, mas está em 0
+    pôrMedidas(area, { ...AREA_ESTOURA, scrollLeft: 30 });
+    expect(ancoraDoPonteiro(scope, celula, 50, 20)).toBeNull();
+    expect(ancoraDoPonteiro(scope, area, 50, 20)).toBeNull();
+    pôrMedidas(area, { ...AREA_ESTOURA, scrollTop: 5 });
+    expect(ancoraDoPonteiro(scope, celula, 50, 20)).toBeNull();
+    pôrMedidas(area, AREA_ESTOURA);
+    expect(ancoraDoPonteiro(scope, celula, 50, 20)).not.toBeNull();
+  });
+
+  it("ancestral rolado mais acima (neto da fileira) também vale; o scope rolado NÃO (a rolagem dele já entra na conta)", () => {
+    const scope = criarScope({}, { scrollTop: 300, scrollLeft: 20 });
+    const { area, celula } = criarArea(scope, AREA_ESTOURA);
+    const neto = document.createElement("i");
+    celula.appendChild(neto);
+    expect(ancoraDoPonteiro(scope, neto, 50, 20)).toEqual({ chave: "tela:800:2000", dx: 70, dy: 320 });   // scope rolado, nada mais: desenha
+    pôrMedidas(area, { ...AREA_ESTOURA, scrollLeft: 1 });
+    expect(ancoraDoPonteiro(scope, neto, 50, 20)).toBeNull();
+  });
+
+  it("alvo nulo ou fora do scope não tem ancestral a conferir: segue como antes", () => {
+    const scope = criarScope();
+    expect(ancoraDoPonteiro(scope, null, 10, 20)).toEqual({ chave: "tela:800:2000", dx: 10, dy: 20 });
+    const fora = document.createElement("div");
+    fora.style.position = "sticky";
+    document.body.appendChild(fora);
+    expect(ancoraDoPonteiro(scope, fora, 10, 20)).toEqual({ chave: "tela:800:2000", dx: 10, dy: 20 });
+  });
+
+  it("getComputedStyle que lança = null, sem lançar", () => {
+    const scope = criarScope();
+    const { botao } = criarBarra(scope, null);
+    const original = window.getComputedStyle;
+    window.getComputedStyle = (() => { throw new Error("boom"); }) as typeof window.getComputedStyle;
+    try {
+      expect(() => ancoraDoPonteiro(scope, botao, 50, 20)).not.toThrow();
+      expect(ancoraDoPonteiro(scope, botao, 50, 20)).toBeNull();
+    } finally {
+      window.getComputedStyle = original;
+    }
+    expect(ancoraDoPonteiro(scope, botao, 50, 20)).not.toBeNull();   // controle
+  });
+});
+
+describe("pontoDaAncora: contêiner sobre barra sticky/fixed ou área com rolagem interna (item 1, recebimento)", () => {
+  const aTela: Ancora = { chave: "tela:800:2000", dx: 200, dy: 220 };
+  const esperado = { x: 200, y: 220 };
+
+  it("barra sticky ou fixed por cima (ela ou um filho dela) → null; barra comum desenha (controle)", () => {
+    for (const posicao of [null, "relative"]) {
+      const scope = criarScope();
+      const { barra, botao } = criarBarra(scope, posicao);
+      porTopo(botao);
+      expect(pontoDaAncora(scope, aTela)).toEqual(esperado);
+      porTopo(barra);
+      expect(pontoDaAncora(scope, aTela)).toEqual(esperado);
+    }
+    for (const posicao of ["sticky", "-webkit-sticky", "fixed"]) {
+      const scope = criarScope();
+      const { barra, botao } = criarBarra(scope, posicao);
+      porTopo(botao);
+      expect(pontoDaAncora(scope, aTela)).toBeNull();
+      porTopo(barra);
+      expect(pontoDaAncora(scope, aTela)).toBeNull();
+    }
+  });
+
+  it("a barra sticky no scope não pesa quando o que está por cima é outra coisa (ou o próprio scope)", () => {
+    const scope = criarScope();
+    criarBarra(scope, "sticky");
+    const livre = document.createElement("p");
+    scope.appendChild(livre);
+    porTopo(livre);
+    expect(pontoDaAncora(scope, aTela)).toEqual(esperado);
+    porTopo(scope);
+    expect(pontoDaAncora(scope, aTela)).toEqual(esperado);
+  });
+
+  it("área com rolagem própria por cima → null: rolada, ou com conteúdo maior que a caixa e overflow auto/scroll", () => {
+    const scope = criarScope();
+    const { area, celula } = criarArea(scope, AREA_CABE);
+    porTopo(celula);
+    expect(pontoDaAncora(scope, aTela)).toEqual(esperado);   // controle: overflow auto, mas o conteúdo cabe
+    pôrMedidas(area, AREA_ESTOURA);
+    expect(pontoDaAncora(scope, aTela)).toBeNull();           // pode rolar
+    area.style.overflowX = "scroll";
+    expect(pontoDaAncora(scope, aTela)).toBeNull();
+    pôrMedidas(area, { ...AREA_CABE, scrollLeft: 30 });
+    expect(pontoDaAncora(scope, aTela)).toBeNull();           // está rolada
+    pôrMedidas(area, { ...AREA_CABE, scrollTop: 8 });
+    expect(pontoDaAncora(scope, aTela)).toBeNull();
+    pôrMedidas(area, AREA_CABE);
+    expect(pontoDaAncora(scope, aTela)).toEqual(esperado);
+  });
+
+  it("overflow vertical: conteúdo mais alto que a caixa com overflow-y auto → null", () => {
+    const scope = criarScope();
+    const { area, celula } = criarArea(scope, { ...AREA_CABE, scrollHeight: 300 }, { overflowY: "auto" });
+    porTopo(celula);
+    expect(pontoDaAncora(scope, aTela)).toBeNull();
+    pôrMedidas(area, { ...AREA_CABE, scrollHeight: 40 });
+    expect(pontoDaAncora(scope, aTela)).toEqual(esperado);   // controle: cabe
+  });
+
+  it("conteúdo maior que a caixa mas com overflow visível/hidden e sem rolagem: não é rolagem própria → desenha", () => {
+    const scope = criarScope();
+    const { celula } = criarArea(scope, AREA_ESTOURA, { overflowX: "visible" });
+    porTopo(celula);
+    expect(pontoDaAncora(scope, aTela)).toEqual(esperado);
+    const { celula: c2 } = criarArea(scope, AREA_ESTOURA, { overflowX: "hidden" });
+    porTopo(c2);
+    expect(pontoDaAncora(scope, aTela)).toEqual(esperado);
+  });
+
+  it("a área com rolagem pode ser um avô do que está por cima", () => {
+    const scope = criarScope();
+    const { celula } = criarArea(scope, AREA_ESTOURA);
+    const neto = document.createElement("i");
+    celula.appendChild(neto);
+    porTopo(neto);
+    expect(pontoDaAncora(scope, aTela)).toBeNull();
+  });
+
+  it("o scope com rolagem própria NÃO conta (a rolagem dele já entra na conta)", () => {
+    const scope = criarScope({}, { scrollTop: 100, scrollWidth: 900 });
+    scope.style.overflowX = "auto";
+    const filho = document.createElement("p");
+    scope.appendChild(filho);
+    porTopo(filho);
+    expect(pontoDaAncora(scope, { chave: "tela:800:2000", dx: 200, dy: 320 })).toEqual(esperado);
+  });
+
+  it("getComputedStyle que lança = null, sem lançar", () => {
+    const scope = criarScope();
+    const { botao } = criarBarra(scope, null);
+    porTopo(botao);
+    const original = window.getComputedStyle;
+    window.getComputedStyle = (() => { throw new Error("boom"); }) as typeof window.getComputedStyle;
+    try {
+      expect(() => pontoDaAncora(scope, aTela)).not.toThrow();
+      expect(pontoDaAncora(scope, aTela)).toBeNull();
+    } finally {
+      window.getComputedStyle = original;
+    }
+    expect(pontoDaAncora(scope, aTela)).toEqual(esperado);   // controle
+  });
+
+  it("barra NÃO sticky de outro ramo por cima do ponto (a âncora de campo cai, a de contêiner desenha); a sticky derruba as duas", () => {
+    const scope = criarScope();
+    const campo = criarCampo(scope, "grade:P", CAIXA_CAMPO, "div");
+    const { barra } = criarBarra(scope, null);
+    porTopo(barra);
+    expect(pontoDaAncora(scope, { chave: "c:grade:P", dx: 0.5, dy: 0.5 })).toBeNull();
+    expect(pontoDaAncora(scope, aTela)).toEqual(esperado);
+    barra.style.position = "sticky";
+    expect(pontoDaAncora(scope, { chave: "c:grade:P", dx: 0.5, dy: 0.5 })).toBeNull();
+    expect(pontoDaAncora(scope, aTela)).toBeNull();
+    expect(campo.isConnected).toBe(true);
+  });
+});
+
+describe("pontoDaAncora: campo cortado por área com rolagem (M3)", () => {
+  const caixaArea: Caixa = { left: 100, top: 100, width: 300, height: 100 };
+  const caixaCampo: Caixa = { left: 350, top: 120, width: 200, height: 40 };   // passa do lado direito da área (que termina em x = 400)
+
+  function cena(medidasDaArea: Medidas, estilo?: Partial<CSSStyleDeclaration>) {
+    const scope = criarScope();
+    const { area } = criarArea(scope, medidasDaArea, estilo);
+    pôrCaixa(area, caixaArea);
+    const campo = criarCampo(area, "grade:P", caixaCampo);
+    return { scope, area, campo };
+  }
+
+  it("ponto na parte do campo que a área corta → null; na parte visível desenha", () => {
+    const { scope } = cena(AREA_ESTOURA);
+    expect(pontoDaAncora(scope, { chave: "c:grade:P", dx: 0.1, dy: 0.5 })).toEqual({ x: 370, y: 140 });   // visível: dentro da caixa da área
+    expect(pontoDaAncora(scope, { chave: "c:grade:P", dx: 0.9, dy: 0.5 })).toBeNull();                    // x = 530 > 400: cortado
+  });
+
+  it("os quatro lados da área cortam", () => {
+    const { scope, campo } = cena(AREA_ESTOURA);
+    const a: Ancora = { chave: "c:grade:P", dx: 0.5, dy: 0.5 };
+    pôrCaixa(campo, { left: 120, top: 120, width: 100, height: 40 });
+    expect(pontoDaAncora(scope, a)).toEqual({ x: 170, y: 140 });   // controle: dentro
+    pôrCaixa(campo, { left: -50, top: 120, width: 100, height: 40 });
+    expect(pontoDaAncora(scope, a)).toBeNull();   // à esquerda da área (x = 0 < 100)
+    pôrCaixa(campo, { left: 120, top: 10, width: 100, height: 40 });
+    expect(pontoDaAncora(scope, a)).toBeNull();   // acima (y = 30 < 100)
+    pôrCaixa(campo, { left: 120, top: 250, width: 100, height: 40 });
+    expect(pontoDaAncora(scope, a)).toBeNull();   // abaixo (y = 270 > 200)
+  });
+
+  it("área que está rolada (scrollLeft ≠ 0, mesmo com overflow hidden) também corta", () => {
+    const { scope } = cena({ ...AREA_CABE, scrollLeft: 30 }, { overflowX: "hidden" });
+    expect(pontoDaAncora(scope, { chave: "c:grade:P", dx: 0.1, dy: 0.5 })).toEqual({ x: 370, y: 140 });
+    expect(pontoDaAncora(scope, { chave: "c:grade:P", dx: 0.9, dy: 0.5 })).toBeNull();
+  });
+
+  it("controle: área sem rolagem própria (o conteúdo cabe) não corta, e quem não é área também não", () => {
+    const { scope } = cena(AREA_CABE);
+    expect(pontoDaAncora(scope, { chave: "c:grade:P", dx: 0.9, dy: 0.5 })).toEqual({ x: 530, y: 140 });
+    const { scope: scope2, area } = cena(AREA_ESTOURA, { overflowX: "visible" });
+    expect(pontoDaAncora(scope2, { chave: "c:grade:P", dx: 0.9, dy: 0.5 })).toEqual({ x: 530, y: 140 });
+    area.style.overflowX = "auto";
+    expect(pontoDaAncora(scope2, { chave: "c:grade:P", dx: 0.9, dy: 0.5 })).toBeNull();
+  });
+
+  it("só os ancestrais com rolagem própria cortam: um invólucro comum de caixa pequena no meio do caminho não", () => {
+    const scope = criarScope();
+    const { area } = criarArea(scope, AREA_ESTOURA);
+    pôrCaixa(area, { left: 0, top: 0, width: 700, height: 300 });
+    const invólucro = document.createElement("div");
+    area.appendChild(invólucro);
+    pôrCaixa(invólucro, { left: 0, top: 0, width: 50, height: 50 });   // pequeno, sem rolagem: não é recorte
+    criarCampo(invólucro, "grade:P", CAIXA_CAMPO);
+    expect(pontoDaAncora(scope, { chave: "c:grade:P", dx: 0.5, dy: 0.5 })).toEqual({ x: 200, y: 220 });
+  });
+
+  it("área sem caixa (fechada) corta tudo; getBoundingClientRect da área que lança = null, sem lançar", () => {
+    const { scope, area } = cena(AREA_ESTOURA);
+    const a: Ancora = { chave: "c:grade:P", dx: 0.1, dy: 0.5 };
+    expect(pontoDaAncora(scope, a)).toEqual({ x: 370, y: 140 });   // controle
+    pôrCaixa(area, { left: 100, top: 100, width: 0, height: 0 });
+    expect(pontoDaAncora(scope, a)).toBeNull();
+    pôrCaixa(area, { left: 370, top: 140, width: 0, height: 0 });   // sem área, e exatamente no ponto: só a regra "sem caixa" barra
+    expect(pontoDaAncora(scope, a)).toBeNull();
+    area.getBoundingClientRect = () => { throw new Error("boom"); };
+    expect(() => pontoDaAncora(scope, a)).not.toThrow();
+    expect(pontoDaAncora(scope, a)).toBeNull();
+  });
+
+  it("o scope com rolagem própria não corta (a caixa dele já recorta o ponto)", () => {
+    const scope = criarScope({}, { scrollWidth: 900 });
+    scope.style.overflowX = "auto";
+    criarCampo(scope, "grade:P", CAIXA_CAMPO);
+    expect(pontoDaAncora(scope, { chave: "c:grade:P", dx: 0.5, dy: 0.5 })).toEqual({ x: 200, y: 220 });
+  });
+});
+
+describe("ancoraDoPonteiro: fração fora de 0 a 1 cai no contêiner (M1)", () => {
+  it("filho que vaza da caixa do campo: nos quatro lados vira contêiner; dentro (e nas bordas) vale como campo", () => {
+    const scope = criarScope();
+    const campo = criarCampo(scope, "grade:P", CAIXA_CAMPO, "div");
+    const vazado = document.createElement("span");
+    campo.appendChild(vazado);   // a caixa vai de x 100 a 300 e de y 200 a 240
+    expect(ancoraDoPonteiro(scope, vazado, 150, 210)).toEqual({ chave: "c:grade:P", dx: 0.25, dy: 0.25 });   // controle
+    expect(ancoraDoPonteiro(scope, vazado, 100, 200)).toEqual({ chave: "c:grade:P", dx: 0, dy: 0 });
+    expect(ancoraDoPonteiro(scope, vazado, 300, 240)).toEqual({ chave: "c:grade:P", dx: 1, dy: 1 });
+    expect(ancoraDoPonteiro(scope, vazado, 350, 210)).toEqual({ chave: "tela:800:2000", dx: 350, dy: 210 });   // à direita
+    expect(ancoraDoPonteiro(scope, vazado, 50, 210)).toEqual({ chave: "tela:800:2000", dx: 50, dy: 210 });     // à esquerda
+    expect(ancoraDoPonteiro(scope, vazado, 150, 260)).toEqual({ chave: "tela:800:2000", dx: 150, dy: 260 });   // abaixo
+    expect(ancoraDoPonteiro(scope, vazado, 150, 150)).toEqual({ chave: "tela:800:2000", dx: 150, dy: 150 });   // acima
+  });
+
+  it("o contêiner dessa queda segue as regras do item 1: sob ancestral sticky ou rolado, não envia", () => {
+    const scope = criarScope();
+    const { barra } = criarBarra(scope, "sticky");
+    const campo = criarCampo(barra, "grade:P", CAIXA_CAMPO, "div");
+    expect(ancoraDoPonteiro(scope, campo, 150, 210)).toEqual({ chave: "c:grade:P", dx: 0.25, dy: 0.25 });   // dentro: a fração é da caixa do campo, a barra não pesa
+    expect(ancoraDoPonteiro(scope, campo, 350, 210)).toBeNull();                                            // vaza: cai no contêiner, que sob barra sticky não vale
+    barra.style.position = "";
+    expect(ancoraDoPonteiro(scope, campo, 350, 210)?.chave).toMatch(RE_CONTEINER);                          // controle: sem sticky, desenha
+  });
+});
+
+describe("ancoraDoPonteiro: path com caractere de controle cai no contêiner (M2)", () => {
+  it.each(["a\nb", "a\tb", "a\u0000b", "a\u007fb", "a\rb", "\u001fa"])("path %j", (path) => {
+    const scope = criarScope();
+    const campo = criarCampo(scope, path, CAIXA_CAMPO);
+    expect(ancoraDoPonteiro(scope, campo, 150, 210)?.chave).toMatch(RE_CONTEINER);
+  });
+
+  it("controle: espaço e acento não são caractere de controle e valem como campo", () => {
+    const scope = criarScope();
+    const campo = criarCampo(scope, "grade P ção", CAIXA_CAMPO);
+    expect(ancoraDoPonteiro(scope, campo, 150, 210)).toEqual({ chave: "c:grade P ção", dx: 0.25, dy: 0.25 });
+  });
+});
+
+describe("PREFIXOS_PATH_SEM_ANCORA: texto livre do custo nunca vira âncora de campo no envio", () => {
+  it("a lista exportada tem os dois prefixos do custo", () => {
+    expect([...PREFIXOS_PATH_SEM_ANCORA]).toEqual(["custo-descricao:", "custo-valor:"]);
+  });
+
+  it.each(["custo-descricao:Costura", "custo-valor:Costura", "custo-descricao:", "custo-valor:Linha 2 (R$)"])("path %j cai no contêiner", (path) => {
+    const scope = criarScope();
+    const campo = criarCampo(scope, path, CAIXA_CAMPO);
+    expect(ancoraDoPonteiro(scope, campo, 150, 210)).toEqual({ chave: "tela:800:2000", dx: 150, dy: 210 });
+  });
+
+  it("controle: outro prefixo parecido, ou o prefixo no meio do path, vale como campo", () => {
+    const scope = criarScope();
+    const a = criarCampo(scope, "custo-outra:Costura", CAIXA_CAMPO);
+    expect(ancoraDoPonteiro(scope, a, 150, 210)?.chave).toBe("c:custo-outra:Costura");
+    const b = criarCampo(scope, "grade:custo-valor:x", { left: 100, top: 300, width: 200, height: 40 });
+    expect(ancoraDoPonteiro(scope, b, 150, 310)?.chave).toBe("c:grade:custo-valor:x");
+    const c = criarCampo(scope, "custo:descricao", { left: 100, top: 400, width: 200, height: 40 });
+    expect(ancoraDoPonteiro(scope, c, 150, 410)?.chave).toBe("c:custo:descricao");
+  });
+
+  it("o contêiner dessa queda segue as regras do item 1: campo de custo sob barra sticky não envia nada", () => {
+    const scope = criarScope();
+    const { barra } = criarBarra(scope, "sticky");
+    const campo = criarCampo(barra, "custo-valor:Costura", CAIXA_CAMPO);
+    expect(ancoraDoPonteiro(scope, campo, 150, 210)).toBeNull();
+    barra.style.position = "";
+    expect(ancoraDoPonteiro(scope, campo, 150, 210)?.chave).toMatch(RE_CONTEINER);
   });
 });

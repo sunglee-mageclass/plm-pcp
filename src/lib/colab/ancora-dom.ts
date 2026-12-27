@@ -18,6 +18,11 @@
 //  6. O ponto tem de cair na caixa visível do `scope`; e o elemento que está POR CIMA dele (`document.elementFromPoint`) tem de ser do `scope`: modal, lista suspensa e rodapé fixo FORA do `scope` escondem a seta.
 //     Na âncora de campo, esse elemento ainda tem de ser o próprio campo, algo dentro dele, ou um grupo DENTRO do `scope` que o envolva (os grupos `pointer-events-none` entregam o grupo, não o campo); uma barra fixa
 //     do `scope` que NÃO envolve o campo esconde a seta. `elementFromPoint` ausente ou devolvendo `null` = não dá para saber = desenha.
+//  7. Âncora de CONTÊINER só vale onde o ponto em px dentro do `scope` é o MESMO nos dois lados: só a rolagem do `scope` entra na conta, então barra `sticky`/`fixed` filha do `scope` e área com rolagem interna (fileira
+//     `overflow-x-auto`) fariam a seta cair noutro lugar. ENVIO: se algum ancestral do alvo, do alvo até o `scope` (exclusive), está rolado (`scrollLeft`/`scrollTop` ≠ 0) ou é `sticky`/`fixed`, não envia (`null`).
+//     RECEBIMENTO: o mesmo, a partir do elemento que está por cima do ponto, e também `null` se algum desses ancestrais tem rolagem própria (`overflow` auto/scroll com conteúdo maior que a caixa).
+//  8. Âncora de CAMPO dentro de área com rolagem própria: o campo pode estar cortado pela área. O ponto tem de cair na caixa de cada ancestral com rolagem própria entre o campo e o `scope`; fora de alguma = `null`.
+//  9. Quem ENVIA: fração fora de 0 a 1 (filho que vaza da caixa do campo), `path` com caractere de controle e `path` de `PREFIXOS_PATH_SEM_ANCORA` caem no contêiner (com as regras do item 7).
 import type { Ancora, Ponto } from "@/lib/mural/ancora";
 
 /** Qual tela (vai no nome do canal: `colab-cursor:<tela>:<id do registro>`). */
@@ -37,6 +42,13 @@ const RE_TELA = /^tela:(\d{1,5}):(\d{1,7})$/;
 const RE_ID_REGISTRO = /^[\w-]{1,64}$/;
 const MAX_LARGURA = 99999;
 const MAX_ALTURA = 9999999;
+
+/**
+ * Paths de TEXTO LIVRE do custo (`custo-descricao:<descrição da linha>` e `custo-valor:<descrição da linha>`: `PrecoTabela.tsx`, `ModeloCustosSection.tsx`): a chave `c:<path>` carregaria a descrição digitada
+ * pela rede. Por decisão do coordenador estes paths NUNCA viram âncora de campo no ENVIO: caem no contêiner (que só leva números). O anel de presença já publica esse path ao focar o campo (exposição que já
+ * existia, coberta pela decisão D1 do dono); a seta não amplia isso.
+ */
+export const PREFIXOS_PATH_SEM_ANCORA: readonly string[] = ["custo-descricao:", "custo-valor:"];
 
 /** O canal lógico (`colab-cursor:<tela>:<id>`) do registro, ou `null` se não há registro ou o id é esquisito: ninguém monta canal com id estranho. */
 export function canalDoRegistro(tela: TelaCursor, id: string | null | undefined): string | null {
@@ -62,6 +74,50 @@ function campoDoPath(scope: HTMLElement, path: string): HTMLElement | null {
 const finito = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
 const comArea = (r: { width: number; height: number }): boolean => finito(r.width) && finito(r.height) && r.width > 0 && r.height > 0;
 
+/** O estilo calculado do elemento. Sem janela (`defaultView` nulo) lança de propósito: quem chama roda em `try/catch` e a falha vira `null` (na dúvida, não desenha). */
+const estiloDe = (el: Element): CSSStyleDeclaration => (el.ownerDocument.defaultView as Window).getComputedStyle(el);
+
+const ehFixaOuSticky = (e: CSSStyleDeclaration): boolean => /^(-webkit-)?sticky$|^fixed$/.test(e.position);
+const rolaPeloUsuario = (v: string): boolean => v === "auto" || v === "scroll" || v === "overlay";
+const rolado = (el: Element): boolean => (el.scrollLeft || 0) !== 0 || (el.scrollTop || 0) !== 0;
+
+/** O elemento tem rolagem PRÓPRIA: está rolado, ou o conteúdo é maior que a caixa e o `overflow` deixa rolar (um `overflow-x-auto` que ainda cabe não conta). */
+function temRolagemPropria(el: Element, e: CSSStyleDeclaration): boolean {
+  if (rolado(el)) return true;
+  return (rolaPeloUsuario(e.overflowX) && el.scrollWidth > el.clientWidth) || (rolaPeloUsuario(e.overflowY) && el.scrollHeight > el.clientHeight);
+}
+
+/**
+ * ENVIO da âncora de contêiner: sobe de `alvo` (inclusive) até o `scope` (exclusive). `true` = há ancestral rolado (`scrollLeft`/`scrollTop` ≠ 0) ou `sticky`/`fixed`: o ponto em px dentro do `scope` não
+ * vale (só a rolagem do `scope` entra na conta). Alvo fora do `scope` ou nulo não tem ancestral a conferir.
+ */
+function ancestralInstavelNoEnvio(scope: HTMLElement, alvo: Element | null): boolean {
+  if (!alvo || !scope.contains(alvo)) return false;
+  for (let el: Element | null = alvo; el && el !== scope; el = el.parentElement) {
+    if (rolado(el) || ehFixaOuSticky(estiloDe(el))) return true;
+  }
+  return false;
+}
+
+/** RECEBIMENTO da âncora de contêiner: sobe de `topo` (inclusive) até o `scope` (exclusive). `true` = ancestral `sticky`/`fixed` ou com rolagem própria: o mesmo ponto em px cairia noutro lugar. */
+function ancestralInstavelNoRecebimento(scope: HTMLElement, topo: Element): boolean {
+  for (let el: Element | null = topo; el && el !== scope; el = el.parentElement) {
+    const e = estiloDe(el);
+    if (ehFixaOuSticky(e) || temRolagemPropria(el, e)) return true;
+  }
+  return false;
+}
+
+/** Recebimento da âncora de CAMPO: o ponto tem de cair na caixa de cada ancestral com rolagem própria entre o campo (exclusive) e o `scope` (exclusive); fora de alguma, o campo está cortado por ela. */
+function cortadoPorAreaComRolagem(scope: HTMLElement, campo: Element, p: Ponto): boolean {
+  for (let el: Element | null = campo.parentElement; el && el !== scope; el = el.parentElement) {
+    if (!temRolagemPropria(el, estiloDe(el))) continue;
+    const r = el.getBoundingClientRect();
+    if (!comArea(r) || p.x < r.left || p.x > r.right || p.y < r.top || p.y > r.bottom) return true;
+  }
+  return false;
+}
+
 /** O ponteiro (`clientX`, `clientY`) e o elemento sob ele viram âncora. `null` = ponto sem sentido ou tela sem tamanho (nada é enviado). */
 export function ancoraDoPonteiro(scope: HTMLElement, alvo: Element | null, x: number, y: number): Ancora | null {
   try {
@@ -71,17 +127,27 @@ export function ancoraDoPonteiro(scope: HTMLElement, alvo: Element | null, x: nu
     const altura = Math.round(scope.scrollHeight);
     if (!comArea(caixa) || !(largura > 0) || !(altura > 0) || largura > MAX_LARGURA || altura > MAX_ALTURA) return null;
 
-    // 1) campo marcado: o mais próximo do alvo, DENTRO do scope, que seja o único com aquele valor
+    // 1) campo marcado: o mais próximo do alvo, DENTRO do scope, que seja o único com aquele valor, sem caractere de controle, fora dos paths de texto livre, e com o ponteiro dentro da caixa dele
     const candidato = typeof alvo?.closest === "function" ? alvo.closest<HTMLElement>(`[${ATRIBUTO}]`) : null;
     if (candidato && candidato !== scope && scope.contains(candidato)) {
       const path = candidato.getAttribute(ATRIBUTO);
-      if (path !== null && PREFIXO_CAMPO.length + path.length <= MAX_CHAVE && campoDoPath(scope, path) === candidato) {
+      if (
+        path !== null && PREFIXO_CAMPO.length + path.length <= MAX_CHAVE && !RE_CONTROLE.test(path)
+        && !PREFIXOS_PATH_SEM_ANCORA.some((prefixo) => path.startsWith(prefixo))
+        && campoDoPath(scope, path) === candidato
+      ) {
         const r = candidato.getBoundingClientRect();
-        if (comArea(r)) return { chave: PREFIXO_CAMPO + path, dx: (x - r.left) / r.width, dy: (y - r.top) / r.height };
+        if (comArea(r)) {
+          const dx = (x - r.left) / r.width;
+          const dy = (y - r.top) / r.height;
+          // fração fora de 0 a 1 = ponteiro num filho que vaza da caixa do campo: quem recebe a descartaria, então cai no contêiner
+          if (dx >= 0 && dx <= 1 && dy >= 0 && dy <= 1) return { chave: PREFIXO_CAMPO + path, dx, dy };
+        }
       }
     }
 
-    // 2) fora de campo: a assinatura da tela e o ponto em px dentro do conteúdo rolável
+    // 2) fora de campo: a assinatura da tela e o ponto em px dentro do conteúdo rolável. Ancestral rolado ou sticky/fixed entre o alvo e o scope: o ponto em px não vale nos dois lados, não envia (regra 7)
+    if (ancestralInstavelNoEnvio(scope, alvo)) return null;
     return {
       chave: `${PREFIXO_TELA}${largura}:${altura}`,
       dx: x - caixa.left + scope.scrollLeft,
@@ -110,6 +176,7 @@ export function pontoDaAncora(scope: HTMLElement, a: Ancora): Ponto | null {
       const r = campo.getBoundingClientRect();
       if (!comArea(r)) return null;   // campo fechado (acordeão, aba escondida)
       ponto = { x: r.left + a.dx * r.width, y: r.top + a.dy * r.height };
+      if (cortadoPorAreaComRolagem(scope, campo, ponto)) return null;   // campo cortado por uma área com rolagem própria (regra 8)
     } else {
       const m = RE_TELA.exec(a.chave);
       if (!m) return null;
@@ -130,6 +197,7 @@ export function pontoDaAncora(scope: HTMLElement, a: Ancora): Ponto | null {
     if (topo) {
       if (!scope.contains(topo)) return null;   // modal, lista suspensa ou rodapé fora do scope
       if (campo && !(campo.contains(topo) || topo.contains(campo))) return null;   // outra coisa do scope, que não é o campo nem o envolve
+      if (!campo && ancestralInstavelNoRecebimento(scope, topo)) return null;   // contêiner sobre barra sticky/fixed ou área com rolagem interna (regra 7)
     }
     return ponto;
   } catch {

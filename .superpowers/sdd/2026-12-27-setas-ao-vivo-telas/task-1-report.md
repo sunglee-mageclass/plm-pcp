@@ -44,3 +44,42 @@ Extras que acrescentei (nada contradiz o brief): `elementFromPoint` ausente → 
 5. **Ambiente:** o `node_modules` desta worktree vem da worktree `grade-e1` (aparece nos caminhos do vitest); não afeta o resultado. O vitest imprime "banco de teste = cópia local" mas este teste não usa banco.
 6. **Checagem do tópico (sugerida pelo advisor):** `conferirCanal` em `src/lib/realtime/topico.ts` só recusa canal vazio ou começando com `t:`; não há limite de tamanho. `colab-cursor:oc-tecido:<id de 64>` (≈ 89 caracteres) passa. A policy 999805 casa só o 1º/2º/3º pedaço; não conferi o tamanho máximo do tópico no Realtime em si (fora do escopo da tarefa).
 7. Nada foi deixado rodando; nenhuma porta tocada; sem banco, sem migration.
+
+## Rodada 1 (correção da revisão Opus) — `task-1-fix-1-brief.md`
+
+**Status: DONE** (arquivos: `src/lib/colab/ancora-dom.ts` e `tests/unit/colab-ancora-dom.test.ts`; nada mais tocado; sem banco, sem porta, nada deixado rodando).
+
+### O que mudou em `ancora-dom.ts`
+
+1. **IMPORTANTE (âncora de contêiner com sticky/rolagem interna), tudo dentro do `try/catch` das duas funções:**
+   - **Envio:** `ancestralInstavelNoEnvio(scope, alvo)` sobe de `alvo` (inclusive) até o `scope` (exclusive); ancestral com `scrollLeft`/`scrollTop` ≠ 0 ou `getComputedStyle(...).position` = `sticky` (também `-webkit-sticky`) ou `fixed` → `ancoraDoPonteiro` devolve `null` (não envia). Alvo nulo ou fora do `scope` não tem ancestral a conferir (segue como antes; o teste antigo "marcação fora do scope" continua valendo).
+   - **Recebimento:** `ancestralInstavelNoRecebimento(scope, topo)` sobe de `topo` (o `elementFromPoint`) até o `scope` (exclusive); sticky/fixed ou rolagem própria (`scrollLeft`/`scrollTop` ≠ 0, ou `scrollWidth > clientWidth` com `overflow-x` auto/scroll, ou `scrollHeight > clientHeight` com `overflow-y` auto/scroll) → `null`. Só na âncora de contêiner; `topo` nulo/ausente segue "não dá para saber = desenha".
+   - **M3:** `cortadoPorAreaComRolagem(scope, campo, ponto)` no recebimento da âncora de campo: o ponto tem de cair na caixa de cada ancestral com rolagem própria entre o campo (exclusive) e o `scope` (exclusive); fora de alguma (ou área sem caixa) = `null`. Ancestral comum, sem rolagem própria, não recorta.
+   - O `scope` nunca entra na subida (a rolagem dele já está na conta).
+   - `getComputedStyle` sem janela (`defaultView` nulo) ou que lança cai no `try/catch` = `null` (na dúvida, não desenha).
+2. **M1:** no envio, fração do campo fora de [0,1] (filho que vaza) cai no contêiner, com as regras acima.
+3. **M2:** no envio, `path` com caractere de controle (`RE_CONTROLE`) cai no contêiner.
+4. **Decisão do coordenador:** `export const PREFIXOS_PATH_SEM_ANCORA = ["custo-descricao:", "custo-valor:"]` (com comentário: texto livre do custo; o anel de presença já publica esse path ao focar, exposição pré-existente coberta pela decisão D1 do dono; a seta não amplia). No envio, path que COMEÇA com um desses prefixos cai no contêiner (os mesmos prefixos existem em `PrecoTabela.tsx:487,500` e `ModeloCustosSection.tsx:74,81`). Só o envio foi mudado: quem recebe `c:custo-...` segue como qualquer `c:`.
+5. Cabeçalho do arquivo ganhou as regras 7, 8 e 9 (contêiner estável, campo cortado, envio).
+
+### Testes (`tests/unit/colab-ancora-dom.test.ts`: 59 → 97)
+
+- Teste antigo "barra fixa → âncora de contêiner desenha" renomeado para "barra NÃO sticky" (só o título; a barra do cenário não tem posição) e ganhou irmãos sticky nos blocos novos.
+- Envio: barra sticky/fixed/-webkit-sticky (ela e filho) → `null`; comum/relative/absolute desenha; fileira com `scrollLeft ≠ 0` ou `scrollTop ≠ 0` → `null`, com 0 desenha (controle); neto da fileira; scope rolado não conta; alvo nulo/fora do scope; `getComputedStyle` que lança.
+- Recebimento: barra sticky/fixed por cima (ela e filho) → `null`, comum desenha; área rolada, com overflow-x/overflow-y auto/scroll e conteúdo maior → `null`; controles (cabe; overflow visible/hidden sem rolagem; scope com rolagem própria não conta); avô; `getComputedStyle` que lança; barra irmã do campo (campo cai, contêiner desenha; sticky derruba os dois).
+- M3: ponto cortado → `null`, parte visível desenha; os quatro lados; área rolada com overflow hidden; controles (área que cabe, overflow visible, invólucro comum não corta); área sem caixa (com o ponto exatamente nela) e `getBoundingClientRect` da área que lança; scope com rolagem própria não corta.
+- M1 (quatro lados fora, bordas 0 e 1 valem; fração fora sob ancestral sticky = `null`); M2 (6 caracteres de controle + controle com espaço/acento); paths de custo (lista exportada, 4 paths, 3 controles de prefixo parecido ou no meio, e campo de custo sob barra sticky = `null`).
+- **Mutação (conferir que os testes pegam):** 16 estragos um a um na implementação (cada ramo novo, mais overflow-x/overflow-y, "só compara tamanho", `includes` no lugar de `startsWith`, sem `comArea` no recorte); todos derrubam pelo menos 1 teste; o único que sobrou (recorte sem `comArea`) revelou um teste fraco (a caixa 0×0 do teste caía fora do ponto por outro motivo), corrigido com a caixa 0×0 exatamente no ponto, e esse mutante agora cai. Arquivo restaurado (`diff` vazio contra o backup).
+
+### Comandos e saídas
+
+- `DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54422/postgres npx vitest run tests/unit/colab-ancora-dom.test.ts tests/unit/colab-field-path-explicito.test.ts` → `Test Files 2 passed (2)`, `Tests 105 passed (105)` (97 + 8).
+- `npm run build` → saiu 0, `✓ built in 25.28s`.
+- `npx tsc --noEmit` → saiu 0, saída vazia (nenhum TS2304; nada sobre `ancora-dom`). O tsconfig só inclui `src/**`, então o arquivo de teste não passa pelo tsc (o vitest não checa tipos).
+
+### Preocupações (para o revisor)
+
+1. **O contêiner agora recusa tudo sobre áreas com rolagem própria** (recebimento) e sobre ancestral sticky/fixed/rolado (envio). É o pedido, e é a escolha segura, mas em telas com muitas áreas `overflow-auto` com conteúdo maior que a caixa, a seta fora de campo some quando o ponteiro passa por elas. Só a medida no navegador real (Tarefa de medição com o coordenador) mostra quanto isso pesa.
+2. `scrollWidth > clientWidth` pode dar falso positivo por arredondamento de 1 px em área com barra de rolagem; o efeito é conservador (a seta não desenha), nunca desenha no lugar errado.
+3. `overflow: hidden` SEM rolagem própria (nem `scrollLeft ≠ 0`) não recorta o campo (M3 segue a letra do brief: "ancestrais com rolagem própria"). Um acordeão em transição com `overflow-hidden` poderia mostrar a seta por um instante sobre parte já cortada; o `elementFromPoint` da regra 6 cobre quando o que está por cima não é o campo nem o envolve, mas não quando é um invólucro que o envolve. Se o revisor quiser, é trocar `temRolagemPropria` por "overflow ≠ visible" só no `cortadoPorAreaComRolagem`.
+4. Só o ENVIO recusa os paths de custo; o recebimento de `c:custo-...` segue como qualquer chave de campo (a seta não carrega o texto: a chave é que carregava, e quem a envia é este módulo).
