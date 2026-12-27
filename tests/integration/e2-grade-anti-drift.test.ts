@@ -570,3 +570,230 @@ describe.skipIf(!RODA)("E2 Tarefa 6 (correcao F1, 999755): o desvio 'desligar o 
     });
   });
 });
+
+// ───────────────────────────────────────────── correcao F1c: UM produto por card (PA ou PI) ─────────────────────────────────────────────
+const OUTRA: Record<Fam, Fam> = { pa: "pi", pi: "pa" };
+/** Um comando como o DONO da tabela (INSERT de produto: `authenticated` nao tem INSERT), num SAVEPOINT proprio. */
+async function tentaSp(c: Client, sql: string, params: unknown[]): Promise<{ code?: string; message: string } | null> {
+  await c.query("SAVEPOINT sp_f1c");
+  try {
+    await c.query(sql, params);
+    await c.query("RELEASE SAVEPOINT sp_f1c");
+    return null;
+  } catch (e: any) {
+    await c.query("ROLLBACK TO SAVEPOINT sp_f1c");
+    return { code: e?.code, message: String(e?.message ?? "") };
+  }
+}
+const ERRO_UM = { code: "P0001", message: "card_ja_tem_produto", n: 0 };
+
+describe.skipIf(!RODA)("E2 Tarefa 6 (correcao F1c, 999755): um card tem no maximo UM produto, PA ou PI - `card_ja_tem_produto` (a variante I-1 da revisao, tudo como `authenticated`)", () => {
+  for (const famCard of ["pi", "pa"] as const) {
+    for (const quem of ["super_admin", "comum_so_planejamento"] as const) {
+      const outra = OUTRA[famCard];
+      it(`variante I-1 / ${quem}: card de ${famCard.toUpperCase()} COM OC; ligar um ${outra.toUpperCase()} LIVRE a ele (sem card, e o que ja tem outro card) e recusado no 1o passo; a origem do card segue travada`, async () => {
+        await withTx(async (c) => {
+          const uid = quem === "super_admin" ? USER_TESTE : await usuarioSoPlanejamento(c);
+          const dono = await montaComOc(c, famCard, uid);
+          const grupo = await criaGrupo(c);
+          const livre = await semCard(c, outra, false);
+          const comOutroCard = await criaProduto(c, { fam: outra, grupo, qtds: [60, 40], proporcao: { P: 1, M: 1 } });
+          if (uid !== USER_TESTE) await jwt(c, uid);
+          const origem0 = await origemDe(c, dono.card!);
+          const alvo = origem0 === "interno" ? "revenda" : "interno";
+          // passo 1 (nulo -> card do produto com OC): recusado, sem efeito
+          const liga = await passoAuth(c, `UPDATE public.${tabPrd(outra)} SET modelo_id = $2 WHERE id = $1`, [livre.produto, dono.card]);
+          expect({ code: liga.erro?.code, message: liga.erro?.message, n: liga.n }, "1o passo: ligar o produto livre da outra familia").toEqual(ERRO_UM);
+          expect(await ligadoA(c, outra, livre.produto), "o produto livre segue sem card").toBeNull();
+          // variante sem passar pelo nulo (so lida pela revisao): o produto livre que JA tem o card A e e trocado para o card do produto com OC
+          const troca1 = await passoAuth(c, `UPDATE public.${tabPrd(outra)} SET modelo_id = $2 WHERE id = $1`, [comOutroCard.produto, dono.card]);
+          expect({ code: troca1.erro?.code, message: troca1.erro?.message, n: troca1.n }, "variante A -> card do produto com OC").toEqual(ERRO_UM);
+          expect(await ligadoA(c, outra, comOutroCard.produto), "segue no card de antes").toBe(comOutroCard.card);
+          // o estado do card segue lido do produto com OC e a troca de origem segue recusada
+          expect((await um<{ e: string }>(c, "SELECT public._grade_comprado_estado_card($1) AS e", [dono.card])).e, "estado do card").toBe("oc");
+          const troca = await passoAuth(c, "UPDATE public.modelos SET origem = $2 WHERE id = $1", [dono.card, alvo]);
+          expect(troca.erro?.message ?? "", "trocar a origem segue recusado").toContain("origem_com_oc");
+          expect(await origemDe(c, dono.card!), "a origem do card nao mudou").toBe(origem0);
+        });
+      });
+    }
+  }
+
+  for (const fam of ["pa", "pi"] as const) {
+    const outra = OUTRA[fam];
+    it(`INSERT de ${outra.toUpperCase()} com o modelo_id de um card que ja tem ${fam.toUpperCase()} recusa; na MESMA tabela quem recusa e a unicidade dela (outro codigo)`, async () => {
+      await withTx(async (c) => {
+        await comoUsuario(c);
+        const grupo = await criaGrupo(c);
+        const p = await criaProduto(c, { fam, grupo, qtds: [60, 40], proporcao: { P: 1, M: 1 } });
+        const ins = (f: Fam) => tentaSp(c, `INSERT INTO public.${tabPrd(f)} (tenant_id, nome, modelo_id, grupo_id, grade_proporcao, qtd_total) VALUES ($1, 'E2G F1c insert', $2, $3, $4::jsonb, 10)`, [T, p.card, grupo, J({ P: 1, M: 1 })]);
+        const e1 = await ins(outra);
+        expect({ code: e1?.code, message: e1?.message }, `INSERT de ${outra} no card de ${fam}`).toEqual({ code: "P0001", message: "card_ja_tem_produto" });
+        const e2 = await ins(fam);
+        expect(e2, "INSERT na mesma tabela tambem recusa").not.toBeNull();
+        expect(e2!.message, "mas pelo gatilho de unicidade da propria tabela, nao por este").not.toContain("card_ja_tem_produto");
+        expect((await um<{ n: string }>(c, "SELECT ((SELECT count(*) FROM public.produtos_acabados WHERE modelo_id = $1) + (SELECT count(*) FROM public.produtos_importados WHERE modelo_id = $1))::text AS n", [p.card])).n, "o card segue com 1 produto").toBe("1");
+      });
+    });
+
+    it(`${fam.toUpperCase()}: PASSA - produto ligado ao card X e o ${outra.toUpperCase()} ao card Y; nulo -> card sem produto da outra tabela; repetir o mesmo card; desligar o ${fam.toUpperCase()} (sem OC) e ligar o ${outra.toUpperCase()} ao mesmo card`, async () => {
+      await withTx(async (c) => {
+        await comoUsuario(c);
+        const grupo = await criaGrupo(c);
+        const a = await criaProduto(c, { fam, grupo, qtds: [60, 40], proporcao: { P: 1, M: 1 } });
+        const b = await criaProduto(c, { fam: outra, grupo, qtds: [60, 40], proporcao: { P: 1, M: 1 } });
+        expect(a.card === b.card, "cada um no seu card").toBe(false);
+        // nulo -> card sem produto da outra tabela (com o outro produto ja ligado ao card Y)
+        const livre = await semCard(c, fam, false);
+        const x = await outroCard(c, fam);
+        const r1 = await passoAuth(c, `UPDATE public.${tabPrd(fam)} SET modelo_id = $2 WHERE id = $1`, [livre.produto, x]);
+        expect({ erro: r1.erro, n: r1.n }, "nulo -> card sem produto da outra tabela").toEqual({ erro: null, n: 1 });
+        // repetir o mesmo card: passa sem tocar nada
+        const r2 = await passoAuth(c, `UPDATE public.${tabPrd(fam)} SET modelo_id = modelo_id WHERE id = $1`, [a.produto]);
+        expect({ erro: r2.erro, n: r2.n }, "mesmo card").toEqual({ erro: null, n: 1 });
+        // desligar o produto (sem OC) e ligar o da outra familia ao MESMO card; depois o primeiro nao volta
+        const r3 = await passoAuth(c, `UPDATE public.${tabPrd(fam)} SET modelo_id = NULL WHERE id = $1`, [a.produto]);
+        expect({ erro: r3.erro, n: r3.n }, "desligar sem OC").toEqual({ erro: null, n: 1 });
+        const livre2 = await semCard(c, outra, false);
+        const r4 = await passoAuth(c, `UPDATE public.${tabPrd(outra)} SET modelo_id = $2 WHERE id = $1`, [livre2.produto, a.card]);
+        expect({ erro: r4.erro, n: r4.n }, "ligar o da outra familia ao card agora vazio").toEqual({ erro: null, n: 1 });
+        const r5 = await passoAuth(c, `UPDATE public.${tabPrd(fam)} SET modelo_id = $2 WHERE id = $1`, [a.produto, a.card]);
+        expect({ code: r5.erro?.code, message: r5.erro?.message, n: r5.n }, "o primeiro nao volta para o card ja ocupado").toEqual(ERRO_UM);
+      });
+    });
+
+    it(`${fam.toUpperCase()}: CONTROLE NEGATIVO - sem a 999755 (o _down apaga os gatilhos) o outro produto LIGA ao card (com o PI com OC a origem do card troca: a variante I-1); com a ida de novo volta a recusa`, async () => {
+      await withTx(async (c) => {
+        const dono = await montaComOc(c, fam, USER_TESTE);
+        const livre = await semCard(c, outra, false);
+        const origem0 = await origemDe(c, dono.card!);
+        const alvo = origem0 === "interno" ? "revenda" : "interno";
+        await jwt(c, null);
+        await desfazE2_755SePreciso(c);
+        await comoUsuario(c);
+        const liga = await passoAuth(c, `UPDATE public.${tabPrd(outra)} SET modelo_id = $2 WHERE id = $1`, [livre.produto, dono.card]);
+        expect({ erro: liga.erro, n: liga.n }, "sem o gatilho liga os dois ao mesmo card").toEqual({ erro: null, n: 1 });
+        const troca = await passoAuth(c, "UPDATE public.modelos SET origem = $2 WHERE id = $1", [dono.card, alvo]);
+        // o desvio completo so existe quando o produto COM OC e o PI: a leitura do produto do card ordena 'pa' antes de 'pi' e usa o 1o (PA livre mascara o PI com OC); com o PA com OC a trava de origem segue valendo
+        if (fam === "pi") expect({ erro: troca.erro, n: troca.n }, "e a troca de origem passa (a variante I-1 do F1)").toEqual({ erro: null, n: 1 });
+        else expect(troca.erro?.message ?? "", "com o PA com OC a origem segue travada (o PA vem primeiro na leitura)").toContain("origem_com_oc");
+        await jwt(c, null);
+        await aplicaE2(c, "999755", "ida");
+        const livre2 = await semCard(c, outra, false);
+        const de_novo = await passoAuth(c, `UPDATE public.${tabPrd(outra)} SET modelo_id = $2 WHERE id = $1`, [livre2.produto, dono.card]);
+        expect({ code: de_novo.erro?.code, message: de_novo.erro?.message, n: de_novo.n }, "com a ida de novo recusa").toEqual(ERRO_UM);
+      });
+    });
+  }
+
+  it("SEM ORACULO: card de OUTRA loja com produto da outra tabela nao e revelado (o gatilho devolve sem ler); quem recusa e a conferencia de loja do produto", async () => {
+    await withTx(async (c) => {
+      await comoUsuario(c);
+      const t2 = (await um<{ id: string }>(c, "SELECT id FROM public.tenants WHERE id <> $1 ORDER BY id LIMIT 1", [T])).id;
+      const g2 = await criaGrupo(c, false, t2);
+      const alheio = await criaProduto(c, { fam: "pi", tenant: t2, grupo: g2, qtds: [60, 40], proporcao: { P: 1, M: 1 } });
+      const livre = await semCard(c, "pa", false);
+      const e = await tentaSp(c, "UPDATE public.produtos_acabados SET modelo_id = $2 WHERE id = $1", [livre.produto, alheio.card]);
+      expect(e, "ligar a card de outra loja recusa").not.toBeNull();
+      expect(e!.message, "e nao diz que o card tem produto").not.toContain("card_ja_tem_produto");
+    });
+  });
+});
+
+describe.skipIf(!RODA)("E2 Tarefa 6 (correcao F1c, 999755): corrida PA x PI ao MESMO card, 2 conexoes reais, COMMIT real (semente apagada no fim, sem engolir erro): exatamente um vence", () => {
+  let admin: Client;
+  beforeAll(async () => {
+    admin = new Client({ connectionString: dbUrl(), ssl: false });
+    await admin.connect();
+    const ok = (await um<{ n: string }>(admin, "SELECT count(*)::text AS n FROM pg_trigger t WHERE t.tgname = 'trg_aac_e2_card_um_produto' AND NOT t.tgisinternal")).n;
+    if (ok !== "2") throw new Error("a 999755 (F1c) nao esta aplicada na copia (o teste nunca aplica migration)");
+  });
+  afterAll(async () => {
+    await admin?.end().catch(() => undefined);
+  });
+  const conectar = async (): Promise<Client> => {
+    const c = new Client({ connectionString: dbUrl(), ssl: false });
+    await c.connect();
+    return c;
+  };
+  async function abre(c: Client): Promise<number> {
+    await c.query("BEGIN");
+    await c.query("SET LOCAL lock_timeout = '20s'");
+    await c.query("SET LOCAL statement_timeout = '60s'");
+    await c.query("SELECT set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: USER_TESTE, role: "authenticated" })]);
+    return (await um<{ p: number }>(c, "SELECT pg_backend_pid() AS p")).p;
+  }
+  async function esperaBloqueada(pid: number): Promise<void> {
+    for (let i = 0; i < 100; i++) {
+      const r = await um<{ n: number }>(admin, "SELECT count(*)::int AS n FROM pg_locks WHERE pid = $1 AND NOT granted AND locktype = 'advisory'", [pid]);
+      if (r.n > 0) return;
+      await new Promise((ok) => setTimeout(ok, 50));
+    }
+    throw new Error("a 2a sessao nao ficou esperando a trava consultiva do card");
+  }
+  for (const ordem of [["pa", "pi"], ["pi", "pa"]] as const) {
+    it(`primeiro o ${ordem[0].toUpperCase()}, depois o ${ordem[1].toUpperCase()} (a 2a sessao PARA na trava do card, a 1a commita, a 2a recebe P0001 card_ja_tem_produto, nunca 40P01); o card fica com um produto so`, async () => {
+      // semente committada: card + um PA e um PI livres (sem card)
+      await admin.query("BEGIN");
+      let grupo = "";
+      let card = "";
+      const prod: Record<Fam, string> = { pa: "", pi: "" };
+      try {
+        grupo = await criaGrupo(admin);
+        card = (await um<{ id: string }>(admin, "INSERT INTO public.modelos (tenant_id, nome, origem) VALUES ($1, $2, 'revenda') RETURNING id", [T, `E2G F1c corrida ${randomUUID().slice(0, 8)}`])).id;
+        for (const f of ["pa", "pi"] as const) prod[f] = (await criaProduto(admin, { fam: f, grupo, qtds: [60, 40], proporcao: { P: 1, M: 1 }, semCard: true })).produto;
+        await admin.query("COMMIT");
+      } catch (e) {
+        await admin.query("ROLLBACK");
+        throw e;
+      }
+      const cons: Client[] = [];
+      let falha: unknown = null;
+      try {
+        const a = await conectar();
+        cons.push(a);
+        await abre(a);
+        const b = await conectar();
+        cons.push(b);
+        const pidB = await abre(b);
+        const [f1, f2] = ordem;
+        await a.query(`UPDATE public.${tabPrd(f1)} SET modelo_id = $2 WHERE id = $1`, [prod[f1], card]); // a 1a passa e SEGURA a trava do card ate commitar
+        let terminou = false;
+        const rb = b.query(`UPDATE public.${tabPrd(f2)} SET modelo_id = $2 WHERE id = $1`, [prod[f2], card]).then(() => null, (e) => e as { code?: string; message: string }).finally(() => { terminou = true; });
+        await esperaBloqueada(pidB);
+        expect(terminou, "a 2a sessao esta parada na trava do card (nao passou junto com a 1a)").toBe(false);
+        await a.query("COMMIT");
+        const e2 = await rb;
+        expect({ code: e2?.code, message: e2?.message }, "a 2a perde com a recusa de negocio (nunca 40P01/55P03)").toEqual({ code: "P0001", message: "card_ja_tem_produto" });
+        await b.query("ROLLBACK");
+        const n = (await um<{ pa: string; pi: string }>(admin, "SELECT (SELECT count(*) FROM public.produtos_acabados WHERE modelo_id = $1)::text AS pa, (SELECT count(*) FROM public.produtos_importados WHERE modelo_id = $1)::text AS pi", [card]));
+        expect(f1 === "pa" ? { pa: n.pa, pi: n.pi } : { pa: n.pa, pi: n.pi }, "exatamente um vence: o 1o").toEqual(f1 === "pa" ? { pa: "1", pi: "0" } : { pa: "0", pi: "1" });
+      } catch (e) {
+        falha = e;
+      } finally {
+        for (const c of cons) {
+          await c.query("ROLLBACK").catch(() => undefined);
+          await c.end().catch(() => undefined);
+        }
+        const erros: string[] = [];
+        for (const [q, id] of [
+          ["DELETE FROM public.produto_acabado_variantes WHERE produto_acabado_id = $1", prod.pa],
+          ["DELETE FROM public.produto_importado_variantes WHERE produto_importado_id = $1", prod.pi],
+          ["DELETE FROM public.produtos_acabados WHERE id = $1", prod.pa],
+          ["DELETE FROM public.produtos_importados WHERE id = $1", prod.pi],
+          ["DELETE FROM public.modelos WHERE id = $1", card],
+          ["DELETE FROM public.grupos_produto WHERE id = $1", grupo],
+        ] as const) {
+          try {
+            if (id) await admin.query(q, [id]);
+          } catch (e) {
+            erros.push(`${q}: ${(e as Error).message}`);
+          }
+        }
+        const sobra = await um<{ n: string }>(admin, "SELECT ((SELECT count(*) FROM public.modelos WHERE id = $1) + (SELECT count(*) FROM public.produtos_acabados WHERE id = $2) + (SELECT count(*) FROM public.produtos_importados WHERE id = $3) + (SELECT count(*) FROM public.grupos_produto WHERE id = $4))::text AS n", [card, prod.pa, prod.pi, grupo]);
+        if (erros.length || sobra.n !== "0") falha = falha ?? new Error(`limpeza da semente falhou (sobraram ${sobra.n}): ${erros.join(" | ")}`);
+      }
+      if (falha) throw falha;
+    });
+  }
+});
