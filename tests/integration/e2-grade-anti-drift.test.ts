@@ -65,12 +65,16 @@ const GRAVA_MODELO_GRADES: Lista = {
   "_e1_autor_preencher_rodar()": { classe: "sistema" },
   "_e1_correcao_card(uuid)": { classe: "sistema" },
   "_e1_correcao_desfazer(uuid[])": { classe: "sistema" },
+  // T7: o acerto unico da ida (999760): o desfazer devolve o retrato de antes direto nas tabelas (so por ordem do dono); o rodar so chama os espelhos
+  "_e2_grade_acerto_desfazer()": { classe: "sistema" },
   "_e1_t1_compactar(uuid)": { classe: "sistema" },
   "_wipe_tenant_core(uuid,boolean)": { classe: "sistema" },
 };
 
 /** Quem grava `produto_acabado_variantes` / `produto_importado_variantes`. */
 const GRAVA_VARIANTES: Lista = {
+  // T7: o desfazer do acerto da ida devolve as variantes do retrato de antes (so por ordem do dono)
+  "_e2_grade_acerto_desfazer()": { classe: "sistema" },
   // os 2 espelhos gravam as variantes do produto (card/OC -> produto)
   "_grade_comprado_card_para_produto(uuid,jsonb,text,boolean)": { classe: "espelho" },
   "_grade_comprado_oc_para_produto(text,uuid,text,boolean)": { classe: "espelho" },

@@ -57,13 +57,20 @@ export const E2_ARQ: Record<string, E2Arq> = {
     drop: "supabase/rollback/20261231999755_e2_grade_vinculo_oc_down_drop.sql",
     guc: "app.confirmo_apagar_e2_grade",
   },
+  // T7: o acerto unico da ida (5 funcoes + tabela de backup, nenhuma funcao redefinida). Por cima da 755: sai ANTES dela (LIFO). O `_down` apaga as 5 funcoes e deixa a tabela; o `_down_drop` apaga a tabela.
+  "999760": {
+    mig: "supabase/migrations/20261231999760_e2_grade_acerto.sql",
+    down: "supabase/rollback/20261231999760_e2_grade_acerto_down.sql",
+    drop: "supabase/rollback/20261231999760_e2_grade_acerto_down_drop.sql",
+    guc: "app.confirmo_apagar_e2_grade",
+  },
 };
 
 /** Ordem de cima para baixo da cadeia (a mais nova primeiro): quem vem por cima sai antes (LIFO). Cada tarefa da frente acrescenta a sua migration aqui. */
-export const E2_CADEIA_DESFAZER: Record<string, string[]> = { "999710": ["999720"], "999720": ["999730"], "999730": ["999740"], "999740": ["999750"], "999750": ["999755"] };
+export const E2_CADEIA_DESFAZER: Record<string, string[]> = { "999710": ["999720"], "999720": ["999730"], "999730": ["999740"], "999740": ["999750"], "999750": ["999755"], "999755": ["999760"] };
 
 /** As funcoes NOVAS de cada migration (para saber se ela esta no ar e se o `_down_drop` ja apagou). */
-const E2_SENTINELA: Record<string, string> = { "999720": "public._grade_comprado_explosao(uuid,boolean)", "999730": "public._grade_comprado_card_para_produto(uuid,jsonb,text,boolean)", "999740": "public._grade_comprado_oc_para_produto(text,uuid,text,boolean)", "999755": "public._grade_comprado_vinculo_trava()" };
+const E2_SENTINELA: Record<string, string> = { "999720": "public._grade_comprado_explosao(uuid,boolean)", "999730": "public._grade_comprado_card_para_produto(uuid,jsonb,text,boolean)", "999740": "public._grade_comprado_oc_para_produto(text,uuid,text,boolean)", "999755": "public._grade_comprado_vinculo_trava()", "999760": "public._e2_grade_acerto_rodar(text)" };
 
 /**
  * T2-c5: o ciclo da migration de baixo (`_down_drop` da 710) recusa com a migration de cima no ar (as funcoes dela citam a base). Desfaz NESTA txn as sucessoras no ar
@@ -337,8 +344,19 @@ export async function vinculoOcNoAr(c: Client): Promise<boolean> {
   ).rows[0].v === true;
 }
 
+/** A 999760 (acerto da ida) esta no ar NESTA txn? (a funcao que grava existe) */
+export async function acertoNoAr(c: Client): Promise<boolean> {
+  return (await c.query("SELECT to_regprocedure('public._e2_grade_acerto_rodar(text)') IS NOT NULL AS v")).rows[0].v === true;
+}
+
+/** Desfaz NESTA txn a 999760 (o `_down` apaga as 5 funcoes; a tabela de backup fica, o `_down_drop` e do ciclo). LIFO: a 760 fica por cima da 755 (sai primeiro). No-op sem ela no ar. */
+export async function desfazE2_760SePreciso(c: Client): Promise<void> {
+  if (await acertoNoAr(c)) await aplicaE2(c, "999760", "down");
+}
+
 /** Desfaz NESTA txn a 999755 (o `_down` apaga os 2 gatilhos; a funcao fica inerte, o `_down_drop` e do ciclo). LIFO: a 755 fica por cima da 750. No-op sem ela no ar. */
 export async function desfazE2_755SePreciso(c: Client): Promise<void> {
+  await desfazE2_760SePreciso(c); // LIFO: a 999760 sai antes da 999755
   if (await vinculoOcNoAr(c)) await aplicaE2(c, "999755", "down");
 }
 

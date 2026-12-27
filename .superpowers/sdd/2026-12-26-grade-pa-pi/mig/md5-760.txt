@@ -1,0 +1,5 @@
+public._e2_grade_acerto_lista_core(text,uuid)	nova	depois=8633f59d015af67d7f169068bdb368e6
+public._e2_grade_acerto_lista()	nova	depois=bde96d31e8ad6271bafd6c3c02ac22ab
+public._e2_grade_acerto_foto(text,uuid)	nova	depois=3182669047bdb1e7d047cd434f53f0d4
+public._e2_grade_acerto_rodar(text)	nova	depois=fbf816a26bf8f0713a992b57dcbdd17f
+public._e2_grade_acerto_desfazer()	nova	depois=2dabe79a28ddc8244fc5dbab1503b6b7

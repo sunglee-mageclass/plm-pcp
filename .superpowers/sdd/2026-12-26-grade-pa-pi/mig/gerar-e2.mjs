@@ -16,6 +16,7 @@ import { A730 } from "./alvo-730.mjs";
 import { A740 } from "./alvo-740.mjs";
 import { A750 } from "./alvo-750.mjs";
 import { A755 } from "./alvo-755.mjs";
+import { A760 } from "./alvo-760.mjs";
 import { fileURLToPath } from "node:url";
 
 const AQUI = dirname(fileURLToPath(import.meta.url));
@@ -486,6 +487,7 @@ const REDEF_720 = [
 ];
 
 const ALVOS = {
+  "760": A760,
   "755": A755,
   "750": A750,
   "740": A740,
@@ -514,7 +516,7 @@ function aplicaTrocas(texto, trocas, nome) {
 
 async function main() {
   const A = ALVOS[ALVO];
-  if (!A) throw new Error(`alvo desconhecido: ${ALVO} (use 720, 730, 740, 750 ou 755)`);
+  if (!A) throw new Error(`alvo desconhecido: ${ALVO} (use 720, 730, 740, 750, 755 ou 760)`);
   const GAT = A.gatilhos ?? [];
   // alvo sem funcoes NOVAS (ex.: 750, que so redefine um nucleo): nada de bloco de novas, REVOKE nem `_down_drop`
   const TEM_NOVAS = A.novas.length > 0;
@@ -564,6 +566,7 @@ async function main() {
   await c.query("BEGIN");
   try {
     await c.query("SET LOCAL lock_timeout = '2s'");
+    if (A.tabela) await c.query(A.tabela.ddl);
     for (const n of A.novas) await c.query(n.sql);
     for (const n of A.novas) novasDepois[n.nome] = await def(n.sig);
     for (const f of A.redef) await c.query(bruto[f.arq]);
@@ -670,7 +673,7 @@ ${novasVals}) AS t(sig, md5) LOOP
 ` : ""}END
 $guarda$;
 
-${TEM_NOVAS ? A.novas.map((n) => cria(novasDepois[n.nome])).join("\n\n") + "\n\n" : ""}${A.redef.map((f) => cria(depois[f.arq])).join("\n\n")}${TEM_NOVAS && TEM_REDEF ? "\n\n" : ""}${A.novas.map((n) => `REVOKE EXECUTE ON FUNCTION ${n.sig.replace(/\((.*)\)$/, (_, a) => "(" + a.split(",").join(", ") + ")")} FROM PUBLIC, anon, authenticated;`).join("\n")}${GAT.map((g) => `
+${A.tabela ? A.tabela.mig + "\n\n" : ""}${TEM_NOVAS ? A.novas.map((n) => cria(novasDepois[n.nome])).join("\n\n") + "\n\n" : ""}${A.redef.map((f) => cria(depois[f.arq])).join("\n\n")}${TEM_NOVAS && TEM_REDEF ? "\n\n" : ""}${A.novas.map((n) => `REVOKE EXECUTE ON FUNCTION ${n.sig.replace(/\((.*)\)$/, (_, a) => "(" + a.split(",").join(", ") + ")")} FROM PUBLIC, anon, authenticated;`).join("\n")}${GAT.map((g) => `
 
 -- gatilho ${g.nome} (so cria se ainda nao existe: a ida pode rodar 2x sem pegar a trava da tabela de novo)
 DO $gat$
@@ -700,7 +703,7 @@ ${novasVals}) AS t(sig, md5) LOOP
     IF md5(pg_get_functiondef(to_regprocedure(f.sig))) IS DISTINCT FROM f.md5 THEN
       RAISE EXCEPTION '${A.tag}_pos: % nao ficou no texto esperado', f.sig USING ERRCODE = 'P0001';
     END IF;
-    IF NOT (SELECT p.prosecdef AND p.proconfig::text = '{search_path=public}' FROM pg_proc p WHERE p.oid = to_regprocedure(f.sig)) THEN
+    IF NOT (SELECT p.prosecdef AND p.proconfig::text IN ('{search_path=public}', '{search_path=public,TimeZone=UTC}') FROM pg_proc p WHERE p.oid = to_regprocedure(f.sig)) THEN
       RAISE EXCEPTION '${A.tag}_pos: % sem DEFINER ou sem search_path = public', f.sig USING ERRCODE = 'P0001';
     END IF;
     IF has_function_privilege('public', to_regprocedure(f.sig), 'EXECUTE')
@@ -712,7 +715,7 @@ ${novasVals}) AS t(sig, md5) LOOP
 ` : ""}${GAT.map((g) => `  IF NOT ${gatOk(g)} THEN
     RAISE EXCEPTION '${A.tag}_pos: o gatilho ${g.nome} nao ficou como esperado (existe, ligado, antes/por linha/update, na funcao certa)' USING ERRCODE = 'P0001';
   END IF;
-`).join("")}END
+`).join("")}${A.tabela ? A.tabela.pos : ""}END
 $pos$;
 
 NOTIFY pgrst, 'reload schema';
@@ -822,9 +825,10 @@ NOTIFY pgrst, 'reload schema';
 COMMIT;
 `;
 
-  writeFileSync(join(ROOT, MIG), mig);
-  writeFileSync(join(ROOT, DOWN), down);
-  if (TEM_NOVAS) writeFileSync(join(ROOT, DROP), drop); // sem funcoes novas nao ha `_down_drop`
+  const ctx = { novas: A.novas, novasVals, MIG, DOWN, DROP, A };
+  writeFileSync(join(ROOT, MIG), A.migPos ? A.migPos(mig, ctx) : mig);
+  writeFileSync(join(ROOT, DOWN), A.customDown ? A.customDown(ctx) : down);
+  if (TEM_NOVAS) writeFileSync(join(ROOT, DROP), A.customDrop ? A.customDrop(ctx) : drop); // sem funcoes novas nao ha `_down_drop`
   console.log("OK:");
   console.log("  " + MIG);
   console.log("  " + DOWN);
