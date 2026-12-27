@@ -121,7 +121,7 @@ Novos: (1) cor de outra loja → `pula_oc_invalida`; `card_de_outra_loja` e `ite
 
 ## Preocupações
 1. **Regressão de 81 arquivos NÃO rodada** (fora do orçamento): só os 6 arquivos acima. As mudanças desta rodada são só na 760 (nenhuma função das 710–755 mudou, provado por shasum), então o risco para os outros arquivos é o da fila do `obrig-helpers` (já coberta por obrig-config/envio/regua).
-2. **tsc/TS2304:** ver a linha final do relatório do coordenador (o `tsc` foi movido ao fundo pelo harness; resultado abaixo se terminou).
+2. **tsc/TS2304:** `npx tsc --noEmit 2>&1 | grep TS2304` vazio (o harness moveu o `tsc` ao fundo; terminou com saída vazia).
 3. **Teste de item de outra loja:** o gatilho "OC e item da mesma loja" impede o estado pelo caminho normal; o teste troca o `tenant_id` do item com `session_replication_role = replica` só nessa linha (volta a `origin`), dentro da txn revertida.
 4. Os carries m-3/m-4/m-5 (Passo 0 compara `modelos.preco_*`, `rodar` e `desfazer` em transação própria, 55P03/40P01 = repetir) seguem para a Task 14.
 5. Arquivos de outras tarefas aparecem sem commit na worktree (`src/lib/grade-comprado.ts`, `src/lib/erro-mensagem.ts`, `tests/unit/grade-comprado.test.ts`, `tests/integration/e2-grade-ts-sql.test.ts`): não são desta rodada, não toquei.
