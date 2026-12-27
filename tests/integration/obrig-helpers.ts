@@ -211,6 +211,13 @@ export const SUCESSORAS_POS_OBRIG: readonly ObrigEntrada[] = [
     vivaSql: "SELECT EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgname = 'trg_aac_e2_vinculo_oc' AND NOT t.tgisinternal) AS v",
     down: "supabase/rollback/20261231999755_e2_grade_vinculo_oc_down.sql",
   },
+  {
+    // 999760 (Deploy E parte d / E2, Tarefa 7): acerto unico da ida (5 funcoes novas + tabela de backup); NAO redefine funcao. Por cima da 999755: sai ANTES dela (LIFO). Viva = a funcao que grava existe.
+    // O `_down` apaga as 5 funcoes (elas citam a base da E2: com elas no ar o `_down_drop` das de baixo recusa); a tabela fica e o `_down_drop` dela e do ciclo da propria 760 em e2-grade-helpers.
+    id: "999760",
+    vivaSql: "SELECT to_regprocedure('public._e2_grade_acerto_rodar(text)') IS NOT NULL AS v",
+    down: "supabase/rollback/20261231999760_e2_grade_acerto_down.sql",
+  },
 ];
 
 /**
