@@ -100,3 +100,37 @@ MEDIDO P1c dados: primeiro status=CHANNEL_ERROR; erros antes de entrar=1; entrou
    Start at  13:42:55
    Duration  120.09s (transform 80ms, setup 0ms, import 157ms, tests 119.75s, environment 0ms)
 ```
+
+---
+
+## Rodada 1 — `CANAL_DADOS_PRIVADO` volta a `false` (decisão do coordenador)
+
+**Status: DONE_WITH_CONCERNS** (concerns = os itens 1 e 2 abaixo). Executor: Sonnet 5.5, 27/dez. Commit `8c5f9b19` (branch `deploy-e/integra`), só 4 arquivos. **Esta rodada SUBSTITUI a decisão `true` das seções acima:** o "Passo 3", o risco 1, o risco 2 e o item "Para a Tarefa 13" falam de `true` e não valem mais (ver "O que sai da lista de riscos").
+
+**Por quê (decisão do coordenador):** os canais de dados só usam `postgres_changes`, que já respeita a RLS (P5a). Privado não acrescenta segurança e traz 3 problemas: a volta da `999805` passa a ter ordem obrigatória, aparece a perda intermitente medida e a recusa da policy da presença derruba o aviso de dados. A presença continua privada.
+
+### O que mudou
+- `src/lib/realtime/topico.ts`: `CANAL_DADOS_PRIVADO = false`; comentário reescrito em 5 linhas (P5b provou que o privado funciona, fica público de propósito pelos 3 motivos, a RLS filtra o `postgres_changes`, a presença continua privada).
+- `tests/unit/realtime-topico.test.ts`: fixa `CANAL_DADOS_PRIVADO === false` (e `opcoesCanalDados()` segue a constante).
+- `tests/unit/colab-hooks-canal-privado.test.ts`: o helper continua achando o canal de dados pelo TÓPICO (`t:<loja>:dados:`); agora afirma `dados.config.private === false` e `pres.config.private === true`. Nenhum outro `expect` foi mexido.
+- `tests/integration/seg-b-realtime-e2e.test.ts`: o `import` e as 4 asserções que dependiam da constante saíram/seguem as opções: P5b (resultado A e o ramo B) não fixa mais a constante e segue provando o canal privado à mão (`opts` montadas no próprio teste); P6 com a presença em ERRO passou a seguir `opcoesCanalDados().config.private` (privado = recusado pela MESMA policy; público = entra e avisa), sem fixar o valor; títulos e comentários de P5a/P5b/P6 acertados. Nenhuma outra prova (P1..P4, P7) foi tocada.
+
+### Testes
+- **14 arquivos de unidade, um por vez e com caminho literal, todos verdes:** `realtime-topico` 12, `colab-hooks-canal-privado` 27, `realtime-canais-drift` 19, `use-cursores-ao-vivo` 38, `use-coedicao-ao-vivo` 30, `admin-presenca-campo` 13, `mural-cursores` 27, `cursores-ao-vivo-render` 7, `cadastro-presenca-campo` 13, `listas-presenca-campo` 4, `oficina-presenca-campo` 4, `realtime-invalidation-map` 25, `colab-coedicao` 16, `planejamento-coedicao-salvar` 4.
+- **`npm run build`:** `✓ built in 24.93s`. **`npx tsc --noEmit | grep TS2304`:** vazio.
+- **Prova ponta a ponta `SEGB_REALTIME=1` (o Realtime local estava de pé; as 3 variáveis lidas de `supabase status -o env` na hora, só em variáveis do comando, nunca impressas nem gravadas):** `Test Files 1 passed; Tests 16 passed | 1 skipped (17)`, 115 s. O 1 pulado é o P8 (`it.skip`). Saída conferida: 0 ocorrências de `eyJ`.
+  - **P5a (dados PÚBLICOS, agora o estado do app):** x1 recebeu o UPDATE (1 evento), y1 no MESMO tópico recebeu 0 (RLS do `postgres_changes`), com `postgres_changes:ok` nos dois.
+  - **P5b (privado à mão):** `privX2` entrou e recebeu 1; `privY1noX` = `CHANNEL_ERROR`, 0 eventos; `privY1proprio` entrou e recebeu 0. Igual à rodada anterior.
+  - **P6 com a presença em erro, agora com as opções REAIS (públicas):** `regPresencaErro` = `CHANNEL_ERROR` (a policy segue recusando a presença global de quem não é super admin); **`regDadosErro` = SUBSCRIBED, 1 evento** (antes era recusado junto, por `true`): o aviso de dados voltou a ser independente da presença. `regDados` e `syncDados` (as 53 tabelas) = 1 evento cada, com a presença privada ligada.
+  - P1, P1b, P1c (1 erro, entra em ~6,0 s), P2, P2b nas 2 ordens, P3, P4 e P7: todos passaram, medidas iguais às da rodada anterior.
+- **Pós-condições do banco:** 1 gravação comitada nesta execução (`ESCRITAS_COMITADAS` conferido no `afterAll`; é a mesma `UPDATE modelos SET nome = nome` do card de `Loja Debugger 64-A`, com `session_replication_role = replica`), o que dá 9 no total da Tarefa 11; 0 linhas novas em `audit_log` para o card; `_realtime.tenants.private_only` = `f` (como estava); 2 policies em `realtime`; nenhuma assinatura de `x1/x2/y1` sobrando. As 53 linhas de `realtime.subscription` que aparecem no fim são de uma aba aberta de um usuário da **Ave Rara** (a prévia do dono): não é minha, não mexi.
+
+### O que sai da lista de riscos (com `false`)
+- **Risco 1 (volta da `999805` com ordem obrigatória): deixa de existir para os DADOS.** O site novo sem as policies perde só a presença; o aviso de mudança alheia e o `tenant-sync` seguem. A ordem de ida (banco antes do site) continua valendo pela presença.
+- **Risco 2 (perda intermitente do evento): só era alcançável com canal de dados privado.** Com `false` o app não abre canal de dados privado; o caso da presença negada ao lado dos dados públicos no mesmo socket foi medido (`regDadosPublicoComPresencaErro`, V1/W3) sem perda.
+- **`useColabRegistro.ts`, linha 7** ("se a presença falhar sem permissão, o aviso de dados continua"): volta a ser verdade sem ressalva. A Tarefa 13 NÃO precisa mais da nota de "recusa de policy derruba os dois".
+
+### Preocupações (para o coordenador)
+1. **"Allow public access" tem de continuar LIGADO enquanto os dados forem públicos.** Se alguém o desligar no painel (o P8, que continua não provado), os canais públicos de dados passam a ser recusados e somem o aviso de mudança alheia e o `tenant-sync`. O desenho já fechava com ele ligado (P2b passou), mas agora ele é uma condição de FUNCIONAMENTO dos dados, não só "endurecimento extra". Vale uma linha no Manual/`seguranca.md`/kit (Tarefa 13/14); o P8 só faz sentido se os dados voltarem a ser privados.
+2. **P1c continua valendo para a presença (privada):** sem `setAuth` antes do `subscribe`, a 1ª tentativa dá `CHANNEL_ERROR` e o canal entra sozinho depois de ~6 s. O fluxo real do navegador segue sem prova (Passo 4, pendente com o coordenador). Os dados, sendo públicos, não sofrem essa corrida.
+3. O Passo 4 (2 navegadores na prévia 5190) continua pendente; nada aqui o substitui.
