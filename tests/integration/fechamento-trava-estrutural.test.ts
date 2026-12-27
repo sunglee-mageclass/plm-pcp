@@ -15,6 +15,7 @@ import { fileURLToPath } from "node:url";
 import { hasDb, ehBancoLocal, withTx, um, semJwt, comoUsuario, TENANT_TESTE } from "./db";
 import { aplicarArquivo, aplicarSql } from "./mig-txn";
 import { E1_MIGS, e1Viva } from "./e1-helpers";
+import { aplicarAoModeloAposentado } from "./e2-grade-helpers"; // E2 T5 (999750): pino "ANTES ou DEPOIS" do nucleo do Aplicar ao modelo
 
 const RODA = hasDb && ehBancoLocal();
 const T = TENANT_TESTE;
@@ -579,7 +580,9 @@ describe.skipIf(!RODA)("fechamento 11.2 — (f) mapa de escritores das 7 tabelas
       const base = e1 ? [...ESCRITORES_CONGELADOS.filter((f) => !saem.includes(f)), ...entram] : ESCRITORES_CONGELADOS;
       // Deploy E (c): com a 999700 viva (corpo = o DEPOIS dela) entra o gatilho `fn_grade_programada_nasce_dev` (classificado acima)
       const nasceDevMd5 = (await c.query("SELECT md5(pg_get_functiondef(to_regprocedure('public.fn_grade_programada_nasce_dev()'))) AS m WHERE to_regprocedure('public.fn_grade_programada_nasce_dev()') IS NOT NULL")).rows[0]?.m ?? null;
-      const esperado = nasceDevMd5 === MD5_NASCE_DEV_PROG_DEPOIS ? [...base, ESCRITORES_NASCE_DEV_ENTRA] : base;
+      const comNasceDev = nasceDevMd5 === MD5_NASCE_DEV_PROG_DEPOIS ? [...base, ESCRITORES_NASCE_DEV_ENTRA] : base;
+      // E2 T5 (999750): com o "Aplicar ao modelo" aposentado o nucleo vira so o RAISE e SAI da lista (nao escreve mais em modelo_grades); sem ela (texto antigo) continua escritor
+      const esperado = (await aplicarAoModeloAposentado(c)) ? comNasceDev.filter((f) => f !== "_aplicar_produto_ao_modelo_core(uuid)") : comNasceDev;
       const novos = vivos.filter((f) => !esperado.includes(f));
       const sumidos = esperado.filter((f) => !vivos.includes(f));
       // novo escritor = classificar (usuario sob modelo A / sistema / novo card) e acrescentar na lista; sumido = atualizar a lista.
@@ -801,13 +804,19 @@ describe.skipIf(!RODA)("fechamento 11.3 — (h) C3 pelas RPCs DEFINER REAIS de u
         [`SELECT public.aplicar_produto_ao_modelo($1::uuid)`, [pa]],
         [`SELECT public.aprovar_servico_mo($1::uuid, $2::uuid, true, null)`, [modelo, s.mo]],
       ];
+      // E2 T5 (999750): o "Aplicar ao modelo" aposentado recusa SEMPRE (P0001), card fechado ou aberto, antes de olhar o card; as outras 3 RPCs seguem como antes
+      const apos = await aplicarAoModeloAposentado(c);
+      const APOSENTADO = ["P0001", "aplicar_ao_modelo_aposentado"];
       for (const [q, p] of rpcs(slotF, paF, fechado, sf)) {
         const e = erro(await chama(c, U, q, p));
-        expect([e.code, e.msg], q).toEqual(CF);
+        expect([e.code, e.msg], q).toEqual(apos && q.includes("aplicar_produto_ao_modelo") ? APOSENTADO : CF);
       }
       for (const [q, p] of rpcs(slotA, paA, aberto, sa)) {
         const r = await chama(c, U, q, p);
-        if (!r.ok) throw new Error(`card aberto deveria passar (${q}): ${r.code} ${r.msg}`);
+        if (apos && q.includes("aplicar_produto_ao_modelo")) {
+          const e = erro(r);
+          expect([e.code, e.msg], q).toEqual(APOSENTADO);
+        } else if (!r.ok) throw new Error(`card aberto deveria passar (${q}): ${r.code} ${r.msg}`);
       }
     });
   });

@@ -14,6 +14,7 @@ import { aclTabela } from "./seg-s2-helpers";
 import { aplicarArquivo } from "./mig-txn";
 import { voltaUrgcSePreciso } from "./urgc-helpers"; // [urg R9] volta LIFO da R9 na linha de base da medicao de trava
 import { travaDeGanchoR13 } from "./urg-r13-helpers"; // [urg R13] trava que e do gancho da R13 (ida na txn do teste)
+import { aplicarAoModeloAposentado } from "./e2-grade-helpers"; // E2 T5 (999750): pino "ANTES ou DEPOIS" do nucleo do Aplicar ao modelo
 
 const RODA = hasDb && ehBancoLocal();
 const T = TENANT_TESTE;
@@ -717,7 +718,10 @@ describe.skipIf(!RODA)("seg S3d — ponta a ponta como o PAPEL authenticated, us
       const card = (await ok(c, `select public.criar_card_produto_acabado($1) id`, [prod]))[0].id as string;
       await ok(c, `select public.salvar_precos_fixo_produto_acabado($1, true, 80, true, 159.9)`, [prod]);
       await ok(c, `select public.salvar_markups_produto_acabado($1, 2, 3)`, [prod]);
-      await ok(c, `select public.aplicar_produto_ao_modelo($1)`, [prod]);
+      // E2 T5 (999750): com o "Aplicar ao modelo" aposentado o usuario COM a pagina passa o portao e leva a recusa P0001; sem ela (texto antigo) passa
+      const aplicado = await como(c, "authenticated", `select public.aplicar_produto_ao_modelo($1)`, [prod]);
+      if (await aplicarAoModeloAposentado(c)) expect(txt(aplicado)).toBe("P0001 aplicar_ao_modelo_aposentado");
+      else expect(aplicado.ok, txt(aplicado)).toBe(true);
       await ok(c, `update produtos_acabados set mix_id = $2 where id = $1`, [prod, fx.mix]);    // Editar Família (rascunho)
       await ok(c, `update modelos set mix_id = $2 where id = $1`, [card, fx.mix]);              // Editar Família (card materializado)
       expect(txt(await como(c, "authenticated", `update modelos set nome = 'x' where id = $1`, [card]))).toBe(NEG([PLAN, DEV]));

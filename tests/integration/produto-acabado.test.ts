@@ -3,6 +3,7 @@ import { hasDb, ehBancoLocal, withTx, comoUsuario, um, TENANT_TESTE } from "./db
 // R13 (OC com varios produtos): a OC e montada/salva/recebida pelo contrato novo (`salvar_oc_p_acabado_itens` /
 // `receber_item_oc_p_acabado`); o produto da OC mora no ITEM (`ocs_p_acabado_itens`), nao mais no ponteiro do cabecalho.
 import { ocPaSalvar, ocPaReceber } from "./oc-itens-helpers";
+import { aplicarAoModeloAposentado } from "./e2-grade-helpers"; // E2 T5 (999750): pino "ANTES ou DEPOIS" do nucleo do Aplicar ao modelo
 
 describe.skipIf(!hasDb || !ehBancoLocal())("Produto Acabado — códigos automáticos", () => {
   it("REF não-acessório = 2G+1C+2S + nº de dígitos da loja (8 por padrão); acessório = 2G+3CAT; nº OC usa ACE p/ grupo Acessórios", async () => {
@@ -215,16 +216,17 @@ describe.skipIf(!hasDb || !ehBancoLocal())("Produto Acabado — RPCs de escrita 
     });
   });
 
-  it("aplicar_produto_ao_modelo: sem espelho é P0001; com espelho re-empurra modelo_grades", async () => {
+  it("aplicar_produto_ao_modelo: com a 999750 (aposentado) recusa P0001 e o espelho automatico leva a grade; sem ela (texto antigo) sem espelho é P0001 e com espelho re-empurra modelo_grades", async () => {
     await withTx(async (c) => {
       await comoUsuario(c);
+      const aposentado = await aplicarAoModeloAposentado(c); // ANTES ou DEPOIS da 999750
       const g = await um<any>(c, `insert into grupos_produto (tenant_id, nome) values ('${TENANT_TESTE}','Fem T2e PATest') returning id`);
       const cat = await um<any>(c, `insert into categorias_produto (tenant_id, nome) values ('${TENANT_TESTE}','Vestido T2e PATest') returning id`);
       const dados = { nome: "Vestido T2e", grupo_id: g.id, categoria_id: cat.id, qtd_total: 0, grade_proporcao: { UN: 1 } };
       const prod = await um<any>(c, `select salvar_produto_acabado(null, $1::jsonb, '[]'::jsonb) as id`, [JSON.stringify(dados)]);
 
       await c.query("SAVEPOINT sp_sem_espelho");
-      await expect(c.query(`select aplicar_produto_ao_modelo($1)`, [prod.id])).rejects.toThrow(/não tem card/);
+      await expect(c.query(`select aplicar_produto_ao_modelo($1)`, [prod.id])).rejects.toThrow(aposentado ? /aplicar_ao_modelo_aposentado/ : /não tem card/);
       await c.query("ROLLBACK TO SAVEPOINT sp_sem_espelho");
 
       const modelo = await um<any>(c, `select criar_card_produto_acabado($1) as id`, [prod.id]);
@@ -233,7 +235,14 @@ describe.skipIf(!hasDb || !ehBancoLocal())("Produto Acabado — RPCs de escrita 
       const dados2 = { nome: "Vestido T2e", grupo_id: g.id, categoria_id: cat.id, qtd_total: 30, grade_proporcao: { "U": 1 } };
       const variantes2 = [{ ordem: 0, peso: 1, qtd: 30 }];
       await c.query(`select salvar_produto_acabado($1, $2::jsonb, $3::jsonb)`, [prod.id, JSON.stringify(dados2), JSON.stringify(variantes2)]);
-      await c.query(`select aplicar_produto_ao_modelo($1)`, [prod.id]);
+      if (aposentado) {
+        // 999750: o botao antigo so recusa; quem leva a grade do produto ao card e o espelho automatico do proprio Salvar do produto (999720)
+        await c.query("SAVEPOINT sp_aposentado");
+        await expect(c.query(`select aplicar_produto_ao_modelo($1)`, [prod.id])).rejects.toThrow(/aplicar_ao_modelo_aposentado/);
+        await c.query("ROLLBACK TO SAVEPOINT sp_aposentado");
+      } else {
+        await c.query(`select aplicar_produto_ao_modelo($1)`, [prod.id]);
+      }
 
       const grade = await um<any>(c, `select grade_total from modelo_grades where modelo_id = $1 and variante_numero = 0`, [modelo.id]);
       expect(Number(grade.grade_total)).toBe(30);

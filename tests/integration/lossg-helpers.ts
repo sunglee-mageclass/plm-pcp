@@ -392,6 +392,19 @@ export const LOSSG_SUCESSORAS: LossgSucessora[] = [
     dropGuc: "app.confirmo_apagar_e2_grade",
     foraDoGancho: true,
   },
+  // 999750 (Deploy E, parte d / E2, Tarefa 5): aposenta o "Aplicar ao modelo" (so redefine o nucleo; nada da frente do loss). Por cima da 740: sai ANTES (LIFO). Sem `drop`: nao cria objeto. `foraDoGancho`: vive pela copia local.
+  {
+    id: "999750",
+    arq: {
+      mig: "supabase/migrations/20261231999750_e2_aplicar_aposentado.sql",
+      down: "supabase/rollback/20261231999750_e2_aplicar_aposentado_down.sql",
+    },
+    sentinela: "public._aplicar_produto_ao_modelo_core(uuid)",
+    MD5: {
+      "public._aplicar_produto_ao_modelo_core(uuid)": { antes: "24c3488391ac79b8d9646517eaf97b44", depois: "e390be31844a06aa20e3ea92f2710567" },
+    },
+    foraDoGancho: true,
+  },
 ];
 
 /** As sucessoras cuja migration existe no disco, na ordem de aplicação. `existe`/`reg` injetáveis só para testar o próprio harness. */

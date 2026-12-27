@@ -198,6 +198,12 @@ export const SUCESSORAS_POS_OBRIG: readonly ObrigEntrada[] = [
     drop: "supabase/rollback/20261231999740_e2_grade_oc_down_drop.sql",
     dropGuc: "app.confirmo_apagar_e2_grade",
   },
+  {
+    // 999750 (Deploy E parte d / E2, Tarefa 5): aposenta o "Aplicar ao modelo" (so redefine o nucleo); fica POR CIMA da 999740: sai ANTES dela (LIFO). Viva = o nucleo no texto dela. Sem `_down_drop` (nao cria nada).
+    id: "999750",
+    vivaSql: "SELECT coalesce(md5(pg_get_functiondef(to_regprocedure('public._aplicar_produto_ao_modelo_core(uuid)'))) = 'e390be31844a06aa20e3ea92f2710567', false) AS v",
+    down: "supabase/rollback/20261231999750_e2_aplicar_aposentado_down.sql",
+  },
 ];
 
 /**

@@ -16,6 +16,7 @@ import type { Client as PgClient } from "pg";
 import { hasDb, ehBancoLocal, withTx, um, semJwt, comoUsuario, TENANT_TESTE } from "./db";
 import { aplicaLacrado, lacradoViva, voltaLacradoDepoisDe, CHAVE_FECHAR_LACRADO, LACRADO_ARQ } from "./lacrado-helpers";
 import { aplicarArquivo } from "./mig-txn";
+import { aplicarAoModeloAposentado } from "./e2-grade-helpers"; // E2 T5 (999750): pino "ANTES ou DEPOIS" do nucleo do Aplicar ao modelo
 import { revenda } from "./integracao-helpers";
 
 const RODA = hasDb && ehBancoLocal();
@@ -675,10 +676,18 @@ describe.skipIf(!RODA)("Lacrado — fluxos do COMPRADO e do Exportar passam pela
       travada(await salva(lac.id, { "38|P": 2, "40|M": 3, "42|G": 1 }));
       expect(await ctids(c, lac.id)).toEqual(antes);
       expect(await gradeCard(c, lac.id)).toEqual({ 1: { t: 5, g: { "38|P": 2, "40|M": 3 } } });
-      // aplicar_produto_ao_modelo refaz a grade do card a partir do produto: com o card lacrado recusa SEMPRE (aberto: passa)
+      // aplicar_produto_ao_modelo refaz a grade do card a partir do produto: com o card lacrado recusa SEMPRE (aberto: passa). Com a 999750 (aposentado) os dois recusam P0001 'aplicar_ao_modelo_aposentado'.
       const aplica1 = (prod: string) => chama(c, U.ed, `SELECT public.aplicar_produto_ao_modelo($1::uuid) AS r`, [prod]);
-      sucesso(await aplica1(aberta.produtoId!));
-      travada(await aplica1(lac.produtoId!));
+      if (await aplicarAoModeloAposentado(c)) {
+        // 999750: o "Aplicar ao modelo" so recusa (aberto ou lacrado) e nada escreve; a grade do card segue pelo espelho automatico, que respeita o lacre
+        for (const prod of [aberta.produtoId!, lac.produtoId!]) {
+          const e = erro(await aplica1(prod));
+          expect({ code: e.code, msg: e.msg }).toEqual({ code: "P0001", msg: "aplicar_ao_modelo_aposentado" });
+        }
+      } else {
+        sucesso(await aplica1(aberta.produtoId!));
+        travada(await aplica1(lac.produtoId!));
+      }
       expect(await ctids(c, lac.id)).toEqual(antes);
       expect(await lacradoDe(c, lac.id)).toBe(true);
     });

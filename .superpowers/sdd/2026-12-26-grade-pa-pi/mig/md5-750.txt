@@ -1,0 +1,1 @@
+public._aplicar_produto_ao_modelo_core(uuid)	antes=24c3488391ac79b8d9646517eaf97b44	depois=e390be31844a06aa20e3ea92f2710567

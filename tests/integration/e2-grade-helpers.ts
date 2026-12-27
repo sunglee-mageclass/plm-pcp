@@ -43,10 +43,17 @@ export const E2_ARQ: Record<string, E2Arq> = {
     drop: "supabase/rollback/20261231999740_e2_grade_oc_down_drop.sql",
     guc: "app.confirmo_apagar_e2_grade",
   },
+  // T5: so redefine o nucleo do "Aplicar ao modelo" (aposenta); nao cria objeto: sem `_down_drop`
+  "999750": {
+    mig: "supabase/migrations/20261231999750_e2_aplicar_aposentado.sql",
+    down: "supabase/rollback/20261231999750_e2_aplicar_aposentado_down.sql",
+    drop: null,
+    guc: null,
+  },
 };
 
 /** Ordem de cima para baixo da cadeia (a mais nova primeiro): quem vem por cima sai antes (LIFO). Cada tarefa da frente acrescenta a sua migration aqui. */
-export const E2_CADEIA_DESFAZER: Record<string, string[]> = { "999710": ["999720"], "999720": ["999730"], "999730": ["999740"] };
+export const E2_CADEIA_DESFAZER: Record<string, string[]> = { "999710": ["999720"], "999720": ["999730"], "999730": ["999740"], "999740": ["999750"] };
 
 /** As funcoes NOVAS de cada migration (para saber se ela esta no ar e se o `_down_drop` ja apagou). */
 const E2_SENTINELA: Record<string, string> = { "999720": "public._grade_comprado_explosao(uuid,boolean)", "999730": "public._grade_comprado_card_para_produto(uuid,jsonb,text,boolean)", "999740": "public._grade_comprado_oc_para_produto(text,uuid,text,boolean)" };
@@ -58,6 +65,10 @@ const E2_SENTINELA: Record<string, string> = { "999720": "public._grade_comprado
 export async function desfazSucessorasE2(c: Client, id: string): Promise<void> {
   for (const s of E2_CADEIA_DESFAZER[id] ?? []) {
     await desfazSucessorasE2(c, s);
+    if (s === "999750") {
+      await desfazE2_750SePreciso(c); // sem funcao nova: "no ar" = o nucleo no texto dela; sem `_down_drop`
+      continue;
+    }
     const a = E2_ARQ[s];
     if ((await c.query("SELECT to_regprocedure($1) IS NOT NULL AS ok", [E2_SENTINELA[s]])).rows[0].ok) {
       await aplicaE2(c, s, "down");
@@ -278,8 +289,27 @@ export const MD5_740_DEPOIS: Record<string, string> = {
   "public._reabrir_lacrado_core(uuid)": "1f5ffa44ac136670135e0aabc77716bd",
 };
 
+/**
+ * md5 do nucleo `_aplicar_produto_ao_modelo_core(uuid)` ANTES (o texto que apagava e refazia a grade do card) e DEPOIS da 999750 (so o RAISE `aplicar_ao_modelo_aposentado`). Pino "ANTES ou DEPOIS":
+ * os testes que chamam a RPC `aplicar_produto_ao_modelo` perguntam `aplicarAoModeloAposentado(c)` e esperam a recusa (999750 no ar) ou o comportamento antigo (nao esta).
+ */
+export const MD5_750_ANTES = "24c3488391ac79b8d9646517eaf97b44";
+export const MD5_750_DEPOIS: Record<string, string> = { "public._aplicar_produto_ao_modelo_core(uuid)": "e390be31844a06aa20e3ea92f2710567" };
+
+/** A 999750 esta no ar NESTA txn? (o nucleo do "Aplicar ao modelo" esta no texto dela) */
+export async function aplicarAoModeloAposentado(c: Client): Promise<boolean> {
+  for (const [sig, depois] of Object.entries(MD5_750_DEPOIS)) if ((await md5Fn(c, sig)) === depois) return true;
+  return false;
+}
+
+/** Desfaz NESTA txn a 999750 (o `_down` devolve o texto de ANTES; nao ha `_down_drop`). LIFO: a 750 fica por cima da 740. No-op sem ela no ar. */
+export async function desfazE2_750SePreciso(c: Client): Promise<void> {
+  if (await aplicarAoModeloAposentado(c)) await aplicaE2(c, "999750", "down");
+}
+
 /** Desfaz NESTA txn a 999740 (o `_down` devolve os textos de ANTES; as funcoes novas ficam inertes). LIFO: a 740 fica por cima da 730. No-op sem ela no ar. */
 export async function desfazE2_740SePreciso(c: Client): Promise<void> {
+  await desfazE2_750SePreciso(c); // LIFO: a 999750 sai antes da 999740
   for (const [sig, depois] of Object.entries(MD5_740_DEPOIS)) {
     if ((await md5Fn(c, sig)) === depois) {
       await aplicaE2(c, "999740", "down");
