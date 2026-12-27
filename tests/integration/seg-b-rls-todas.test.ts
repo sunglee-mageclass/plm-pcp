@@ -46,6 +46,20 @@ async function tentar(c: Client, uid: string, sql: string): Promise<R> {
 /** Fechado = RLS devolve/afeta 0 linhas OU a tabela nem dá o privilégio (42501). Qualquer outra coisa é furo. */
 const fechado = (r: R) => (r.ok ? r.n === 0 : r.code === "42501");
 const txt = (r: R) => (r.ok ? `${r.n} linha(s)` : `erro ${r.code}`);
+/** TRUNCATE de `public.<tabela>` como o papel `anon` (num savepoint desfeito): "ok" ou o codigo do erro (42501 = sem privilegio). */
+async function truncarComoAnon(c: Client, tabela: string): Promise<string> {
+  await c.query("SAVEPOINT segb_anon");
+  try {
+    await c.query("SET LOCAL ROLE anon");
+    await c.query(`TRUNCATE public."${tabela}"`);
+    return "ok";
+  } catch (e: any) {
+    return String(e.code ?? "erro");
+  } finally {
+    await c.query("ROLLBACK TO SAVEPOINT segb_anon");
+    await c.query("RELEASE SAVEPOINT segb_anon");
+  }
+}
 
 /** Tabelas `_bkp_%` de `public` que existem agora, com a 1ª coluna gravável (para o UPDATE genérico). */
 async function bkps(c: Client): Promise<{ relname: string; col: string }[]> {
@@ -62,8 +76,7 @@ const contar = async (c: Client, t: string) => Number((await um<{ n: string }>(c
 
 /** Os dois usuários comuns (lojas diferentes) não leem, não apagam e não mudam nada em NENHUMA `_bkp_%`; o dono (postgres) segue vendo tudo. */
 async function confereBkpsFechadas(c: Client, usuarios: UsuarioComum[]): Promise<{ tabelas: number; comLinhas: number }> {
-  const lista = await bkps(c);
-  expect(lista.length, "nenhuma _bkp_% encontrada: o padrao LIKE esta errado?").toBeGreaterThan(0);
+  const lista = await bkps(c); // "se existir": a FAXINA agendada pode apagar todas as _bkp_ reais; lista vazia nao e furo (quem chama decide pular)
   const furos: string[] = [];
   let comLinhas = 0;
   for (const t of lista) {
@@ -95,13 +108,15 @@ describe.skipIf(!RODA_SEGB)("seg-b 999800 — estado vivo da cópia local", () =
     });
   });
 
-  it("usuário comum de OUTRA loja (e da mesma): SELECT = 0, UPDATE e DELETE afetam 0 em toda _bkp_% (sem grant = 42501)", async () => {
+  it("usuário comum de OUTRA loja (e da mesma): SELECT = 0, UPDATE e DELETE afetam 0 em toda _bkp_% (sem grant = 42501)", async (ctx) => {
+    let r: { tabelas: number; comLinhas: number } | undefined;
     await withTx(async (c) => {
       const [a, b] = await usuariosComunsDeDuasLojas(c);
       expect(a.tenant_id).not.toBe(b.tenant_id);
-      const r = await confereBkpsFechadas(c, [a, b]);
-      expect(r.comLinhas, "sem nenhum backup com linhas a prova seria vazia").toBeGreaterThan(0);
+      r = await confereBkpsFechadas(c, [a, b]);
     });
+    // "se existir": depois da FAXINA (DROP das _bkp_ reais) nao ha backup com linhas para provar; o caso da _bkp_teste_segb criada na transacao (abaixo) segue cobrindo o comportamento.
+    if (!r || r.comLinhas === 0) ctx.skip();
   });
 });
 
@@ -131,12 +146,45 @@ describe.skipIf(!RODA_SEGB)("seg-b 999800 — a migration aplicada dentro da tra
       expect(await rls()).toBe(true);
       expect((await um<{ n: string }>(c, `SELECT count(*) AS n FROM pg_policy WHERE polrelid = 'public._bkp_teste_segb'::regclass`)).n).toBe("0");
       for (const u of [a, b]) {
-        expect(await tentar(c, u.id, `SELECT count(*)::int AS n FROM public._bkp_teste_segb`), `SELECT ${u.loja}`).toEqual({ ok: true, n: 0 });
-        expect(await tentar(c, u.id, `UPDATE public._bkp_teste_segb SET v = 'z'`), `UPDATE ${u.loja}`).toEqual({ ok: true, n: 0 });
-        expect(await tentar(c, u.id, `DELETE FROM public._bkp_teste_segb`), `DELETE ${u.loja}`).toEqual({ ok: true, n: 0 });
+        // com o REVOKE ALL a tabela nem da o privilegio (42501); 0 linhas tambem seria fechado (a RLS sem policy)
+        for (const [op, sql] of [
+          ["SELECT", `SELECT count(*)::int AS n FROM public._bkp_teste_segb`],
+          ["UPDATE", `UPDATE public._bkp_teste_segb SET v = 'z'`],
+          ["DELETE", `DELETE FROM public._bkp_teste_segb`],
+        ] as const) {
+          const r = await tentar(c, u.id, sql);
+          expect(fechado(r), `${op} ${u.loja}: ${txt(r)}`).toBe(true);
+        }
       }
       expect(await contar(c, "_bkp_teste_segb")).toBe(2);
       expect((await um<{ v: string }>(c, `SELECT string_agg(v, ',' ORDER BY id) AS v FROM public._bkp_teste_segb`)).v).toBe("x,y");
+    });
+  });
+
+  it("TRUNCATE: _bkp_ criada com os grants PADRAO (authenticated e anon truncam, a RLS nao filtra TRUNCATE) -> depois da migration os dois levam 42501 e o dono segue vendo", async () => {
+    await withTx(async (c) => {
+      const [a] = await usuariosComunsDeDuasLojas(c);
+      await c.query(`CREATE TABLE public._bkp_teste_segb_trunc (id int, v text)`);
+      await c.query(`INSERT INTO public._bkp_teste_segb_trunc VALUES (1, 'x'), (2, 'y')`);
+      // prova que enxerga o furo: com os grants padrao do projeto, authenticated E anon TRUNCAM (a tentativa roda num savepoint desfeito)
+      expect(await tentar(c, a.id, `TRUNCATE public._bkp_teste_segb_trunc`), "antes, authenticated").toMatchObject({ ok: true });
+      expect(await truncarComoAnon(c, "_bkp_teste_segb_trunc"), "antes, anon").toBe("ok");
+      expect(await contar(c, "_bkp_teste_segb_trunc")).toBe(2);
+
+      await aplicarArquivo(c, MIG);
+
+      expect(await tentar(c, a.id, `TRUNCATE public._bkp_teste_segb_trunc`), "depois, authenticated").toEqual({ ok: false, code: "42501" });
+      expect(await truncarComoAnon(c, "_bkp_teste_segb_trunc"), "depois, anon").toBe("42501");
+      expect(await contar(c, "_bkp_teste_segb_trunc")).toBe(2);
+      // nenhum grant direto de PUBLIC/anon/authenticated sobra em NENHUMA _bkp_% (as reais tambem); reaplicar nao muda
+      await aplicarArquivo(c, MIG);
+      const sobra = (await c.query(
+        `SELECT c.relname FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) x
+          WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r','p') AND c.relname LIKE '\\_bkp\\_%'
+            AND (x.grantee = 0 OR x.grantee IN (SELECT oid FROM pg_roles WHERE rolname IN ('anon','authenticated')))
+          GROUP BY c.relname ORDER BY c.relname`,
+      )).rows.map((r) => r.relname as string);
+      expect(sobra, `_bkp_ com grant para PUBLIC/anon/authenticated: ${sobra.join(", ")}`).toEqual([]);
     });
   });
 

@@ -7,6 +7,7 @@ import { describe, it, expect } from "vitest";
 import type { Client } from "pg";
 import { hasDb, withTx, comoUsuario, semUsuario, um } from "./db";
 import { aplicarArquivo } from "./mig-txn";
+import { legadoSemTravaDeLoja } from "./seg-b-helpers";
 import { LOCAL, T, U, modeloInterno, revenda, importado, comoUsuarioCom } from "./integracao-helpers";
 
 const MIG = "supabase/migrations/20261122100000_exportar_dados.sql";
@@ -178,6 +179,7 @@ describe.skipIf(!hasDb || !LOCAL)("exportar dados — RPC exportar_produtos / ex
       const outra = await um<{ cat: string; s1: string }>(c,
         `SELECT cp.id AS cat, s.id AS s1 FROM public.categorias_produto cp JOIN public.subcategorias1_produto s ON s.categoria_id = cp.id AND s.tenant_id = cp.tenant_id
           WHERE cp.tenant_id = $1 LIMIT 1`, [AVE_RARA]);
+      await legadoSemTravaDeLoja(c, "modelos"); // [seg-b 999801] dado LEGADO: hoje a trava de loja recusa a categoria de outra loja na origem; aqui prova-se que a exportacao sai vazia
       await c.query(`UPDATE public.modelos SET categoria_principal_id = $2, subcategoria1_id = $3 WHERE id = $1`, [s.revenda, outra.cat, outra.s1]);
       await comoUsuario(c, U);
       const j = await exporta(c, "R1", ["nome", "grupo", "categoria", "subcategoria1", "subcategoria2"], ["1"]);

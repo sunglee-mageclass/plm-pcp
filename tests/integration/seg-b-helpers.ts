@@ -113,3 +113,22 @@ export async function desfazSegB802SePreciso(c: Client): Promise<void> {
   if (!ehBancoLocal()) throw new Error("seg-b: desfazSegB802SePreciso so na copia local");
   await aplicarArquivo(c, SEGB802_DOWN);
 }
+
+/**
+ * Dado LEGADO de outra loja (Tarefa 2, 999801): linha antiga com cadastro de OUTRA loja, que a trava de loja agora impede de nascer.
+ * Para o teste que PROVA o que o sistema faz com esse dado antigo (backfill, vazamento, exportação), desliga SÓ os 2 gatilhos de loja
+ * (`trg_aab_loja_fk_ins` e `trg_aab_loja_fk_upd`) da tabela, DENTRO da transação do teste (o ROLLBACK os devolve). Sem efeito se a 999801 não está viva.
+ * Chamar ANTES de montar a linha cruzada, sem mudar a asserção. `esvaziaAdiados`: o teste usa constraint DEFERRABLE e o ALTER TABLE
+ * recusa com evento de gatilho pendente ("pending trigger events"); então esvazia os adiados antes e volta ao modo adiado depois.
+ */
+export async function legadoSemTravaDeLoja(c: Client, tabela: string, opts: { esvaziaAdiados?: boolean } = {}): Promise<void> {
+  if (!/^[a-z_][a-z0-9_]*$/.test(tabela)) throw new Error(`legadoSemTravaDeLoja: nome de tabela invalido: ${tabela}`);
+  if (!ehBancoLocal()) throw new Error("seg-b: legadoSemTravaDeLoja so na copia local");
+  if (opts.esvaziaAdiados) await c.query("SET CONSTRAINTS ALL IMMEDIATE");
+  await c.query(`DO $$ BEGIN
+    IF EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.${tabela}'::regclass AND tgname = 'trg_aab_loja_fk_ins' AND NOT tgisinternal) THEN
+      EXECUTE 'ALTER TABLE public.${tabela} DISABLE TRIGGER trg_aab_loja_fk_ins';
+      EXECUTE 'ALTER TABLE public.${tabela} DISABLE TRIGGER trg_aab_loja_fk_upd';
+    END IF; END $$`);
+  if (opts.esvaziaAdiados) await c.query("SET CONSTRAINTS ALL DEFERRED");
+}

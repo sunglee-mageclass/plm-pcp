@@ -19,6 +19,7 @@ import { fileURLToPath } from "node:url";
 import { hasDb, withTx, comoUsuario, um, TENANT_TESTE, ehBancoLocal } from "./db";
 import { md5OuSucessorI3 } from "./integracao-helpers";
 import { ocPaSalvar, ocImpSalvar } from "./oc-itens-helpers";
+import { legadoSemTravaDeLoja } from "./seg-b-helpers";
 import { CAMPOS, LAYOUT_KEYS } from "@/lib/integracao/campos";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -50,15 +51,6 @@ const INFORMATIVOS_I3 = new Set(["colecao", "categoria_tecido", "linha", "subcat
 const ler = (rel: string) => readFileSync(ROOT + rel, "utf8");
 
 // ─────────────────────────────── estático (sem banco) ───────────────────────────────
-/** Dado LEGADO (linha antiga com cadastro de outra loja, que a trava de loja da 999801 agora impede de nascer): desliga SÓ os 2 gatilhos de loja desta tabela, dentro da transação do teste (revertida no ROLLBACK). */
-async function legadoSemTravaDeLoja(c: import("pg").Client, tabela: string): Promise<void> {
-  await c.query(`DO $$ BEGIN
-    IF EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.${tabela}'::regclass AND tgname = 'trg_aab_loja_fk_ins' AND NOT tgisinternal) THEN
-      EXECUTE 'ALTER TABLE public.${tabela} DISABLE TRIGGER trg_aab_loja_fk_ins';
-      EXECUTE 'ALTER TABLE public.${tabela} DISABLE TRIGGER trg_aab_loja_fk_upd';
-    END IF; END $$`);
-}
-
 describe("P-137 categoria card → produto — arquivos (estático, sem banco)", () => {
   it("migration do gatilho: BEGIN/COMMIT, timeouts, guarda (P-136 md5 + travas + layout), SECURITY DEFINER, REVOKE dos 3, pós", () => {
     const m = ler(MIG);
@@ -550,6 +542,7 @@ describe.skipIf(!(hasDb && LOCAL))("P-137 categoria card → produto — banco (
       const p6 = await div("PI", { grupo: k.gV, cat: k.catV2, s1: k.s1V2 }, { cat: k.catV1, s1: null });                  // arruma; H1: sub1 "Alça" (de Midi) é LIMPA
       const p8 = await div("PI", { grupo: k.gV, cat: k.catV2, s2: k.s2V1a }, { cat: k.catV1, s2: null });                 // arruma; H1: sub2 "Liso" (de Longo) FICA
       const kOutra = await taxonomia(c, T2);
+      await legadoSemTravaDeLoja(c, "modelos"); // [seg-b 999801] card LEGADO com categoria de outra loja (hoje a trava de loja recusa na origem; o backfill tem de continuar pulando esse legado)
       const p9 = await div("PA", { grupo: k.gV, cat: k.catV1 }, { cat: kOutra.catT });                                   // pula: categoria de OUTRA loja
       const p2 = await div("PA", { grupo: k.gV, cat: k.catV1, s1: k.s1V1a }, { cat: k.catV1, s1: null });                // só NULL no card: fica
       const p3 = await div("PA", { grupo: k.gV, cat: k.catV1 }, { cat: null });                                           // pula: card sem categoria

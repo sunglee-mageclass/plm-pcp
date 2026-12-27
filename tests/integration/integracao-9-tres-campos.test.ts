@@ -13,6 +13,7 @@ import { createHash } from "node:crypto";
 import { hasDb, withTx, comoUsuario, um } from "./db";
 import { exigeBancoLocal } from "./mig-txn";
 import { ocPaSalvar } from "./oc-itens-helpers";
+import { legadoSemTravaDeLoja } from "./seg-b-helpers";
 import {
   CAMPOS_PADRAO, CAMPOS_PADRAO_I3, I3A_TENANT_DEPOIS, I3A_TENANT_NEUTRA, I3B_RETRATO_DEPOIS, I3_SUCESSOR, INV_I3A, INV_I3B, INV_I3C,
   LAYOUT_I3, LOCAL, MARCAS, MIG_I3A, MIG_I3B, MIG_I3C, T, U, aplica, aplicaI3, i3aViva, i3bViva, keywordsLoja, ler, modeloInterno,
@@ -353,6 +354,7 @@ describe.skipIf(!hasDb || !LOCAL)("integracao 9 — 3 campos não obrigatórios 
       await c.query("UPDATE public.modelos SET colecao = '   ' WHERE id = $1", [m.id]);
       expect((await extras(c, m.id)).colecao).toBeNull();
       // linha de OUTRA loja (dado inconsistente) não vaza
+      await legadoSemTravaDeLoja(c, "modelos"); // [seg-b 999801] dado LEGADO: hoje a trava de loja recusa a linha de outra loja na origem; aqui prova-se que a Integração não a leva
       await c.query("UPDATE public.modelos SET linha_id = $2 WHERE id = $1", [m.id, await linha(c, `Linha Fora ${s}`, OUTRA_LOJA)]);
       expect((await extras(c, m.id)).linha).toBeNull();
       expect(await extras(c, "00000000-0000-0000-0000-000000000001")).toBeNull();

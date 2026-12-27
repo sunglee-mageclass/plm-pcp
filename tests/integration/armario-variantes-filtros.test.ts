@@ -12,6 +12,7 @@ import { describe, it, expect } from "vitest";
 import type { Client } from "pg";
 import { hasDb, ehBancoLocal, withTx, comoUsuario, um, TENANT_TESTE } from "./db";
 import { aplicarArquivo } from "./mig-txn";
+import { legadoSemTravaDeLoja } from "./seg-b-helpers";
 
 const RODA = hasDb && ehBancoLocal();
 const T = TENANT_TESTE;
@@ -91,6 +92,7 @@ async function semeia(c: Client): Promise<Seed> {
   const meO = (await um<{ id: string }>(c, "SELECT id FROM public.meses WHERE tenant_id = $1 LIMIT 1", [outroTenant]))?.id
     ?? await id(c, `INSERT INTO public.meses (tenant_id, mes, ordem) VALUES ($1, 'Mes Alheio T4', 3)`, [outroTenant]);
   const aO = await id(c, `INSERT INTO public.anos (tenant_id, ano) VALUES ($1, '2098')`, [outroTenant]);
+  await legadoSemTravaDeLoja(c, "modelos"); // [seg-b 999801] dado LEGADO de outra loja: hoje a trava de loja recusa esse card na origem; aqui prova-se que a RPC nao o vaza
   const mVaza = await mod("D Vaza T4", { cat: cO, sub1: sO, linha: lO, mes: meO, ano: aO });
 
   return { col, cor, vt, grpRoupa, grpAce, catRoupa, catAce, sub1Roupa, sub1Ace, linha, mes, mesOrdem: mesRow.ordem, ano, mRoupa, mAce, mNu, mVaza, outroTenant };
