@@ -1,0 +1,33 @@
+# Tarefa 7 - telas passam a usar a RPC "criar e ligar" - relatorio
+
+**Status:** DONE_WITH_CONCERNS. Commit de codigo: `bf96dcc2` (feat(seg-b): Sheet cria o produto ja ligado ao card). Gerado em 27/dez 14:00 (hora local).
+
+## O que mudou
+- `produto-sem-card.ts` (reescrito): fica `outraFamiliaTemProduto`, `TEXTO_CARD_JA_TEM_PRODUTO` e a nova `criarProdutoNoCard(familia, modeloId, dados): Promise<string>` (chama `criar_produto_no_card` com `_familia` = `pa`/`pi` mapeado de acabado/importado, `_modelo_id`, `_dados`; o erro sobe como veio; resposta sem erro e SEM id lanca). Sairam `ligarProdutoNovoAoCard`, `avisoDoVinculoRecusado`, `ehRecusaConhecidaDoVinculo`, `DesfechoVinculo`, `VinculoProdutoNovo`, a exclusao compensatoria (RPC `excluir_produto_*`), `TEXTO_LOJA_DIFERENTE` e `TEXTO_VINCULO_CORRIDA`. Nenhum `.update({ modelo_id` sobrou em `src/`.
+- `usePlanejamentoSave.ts` (PA e PI) e `useRevendaPlanejamento.ts` (botao "Criar produto acabado"): usam `criarProdutoNoCard` com os mesmos `_dados` de hoje (`ref` so quando o card ja tem; leitura da REF com erro continua PARANDO). `toast` e `autoProduto` ficam. A conferencia da outra familia antes de criar fica.
+- `avisoDaAutoCriacaoDoProduto`: `ErroLeituraRefCard` igual; `card_ja_tem_produto` mostra so o texto de sempre (sem prefixo); qualquer outra falha = "O card foi salvo, mas o produto nao foi criado." + motivo traduzido (`textoErroCriarProdutoNoCard(e) ?? mensagemErro(e, ...)`). O botao usa `textoErroCriarProdutoNoCard(e) ?? mensagemErro(e, ...)`.
+- `erro-mensagem.ts` (3 trechos, so meus): 4 `case` novos em `mensagemGradeComprado` (comparacao exata, entao `vinculo_origem` nao engole `vinculo_origem_interno`): `vinculo_origem`, `vinculo_origem_interno`, `oc_card_interno`, `criar_produto_familia` (textos do brief e do coordenador). Dois helpers de CONTEXTO (molde `textoErroEditarEmMassa`: texto ou null): `textoErroCriarProdutoNoCard` (`P0002 nao_encontrado: modelo` -> "O card nao foi encontrado. Ele pode ter sido excluido por outra pessoa. Recarregue a tela.") e `textoErroPedidoDeCompra` (`40P01` -> "Outra pessoa salvou ao mesmo tempo. Tente de novo.").
+- Ligacao do 40P01 (3 linhas, so o toast final): `PedidoOcLoteWizard.tsx` (Fazer pedido PA/PI), `OcPaDialog.tsx` e `OcImpDialog.tsx` (Salvar da OC). Esses 3 arquivos estavam limpos no `git status` e a mudanca e 1 linha + o import em cada.
+- Modulo desligado de `criar_produto_no_card` (`Modulo produto_acabado|produto_importado nao habilitado para esta loja`, 42501): ja era traduzido por `mensagemModularidade`; agora tem teste.
+- Nao toquei: migration/banco, `lacrado-excluir.ts`, `ModelCard.tsx`, `PlanTecidoSheet.tsx`, `criacao.planejamento.tsx`.
+
+## Testes (mudados ou criados)
+- `tests/unit/produto-sem-card.test.ts` (reescrito, 22 casos): `_familia` pa/pi, `_modelo_id`, `_dados` com `ref`, erro sobe igual, sem exclusao/UPDATE, resposta sem id lanca, a lista de exports do modulo, leitura do fonte dos 3 chamadores (sem `update({ modelo_id`, sem `salvar_produto_*` com `_id: null`, ordem conferir-outra-familia -> criar).
+- `tests/unit/erro-mensagem-seg-b.test.ts` (novo, 14 casos): os 4 codigos, o modulo desligado dos dois modulos, o 40P01 (helper e texto geral INTACTO), conferencia no fonte de que o Fazer pedido e o Salvar da OC passam por `mensagemErro`.
+- Ajustados para o novo nome da RPC: `ref-do-card-produto.test.ts` (+ confere `_modelo_id`), `salvar-grade-fora-proporcao-hook.test.ts` (+4 casos: `card_ja_tem_produto` sem prefixo, `vinculo_origem`, card sumiu, modulo desligado; uma chamada so, sem excluir), `preco-comprado-no-nucleo-hook.test.ts` (o mock do UPDATE virou erro se a tela tentar UPDATE direto; a marca "produto existe" sai da RPC).
+
+## RED -> GREEN
+- GREEN: `npx vitest run` com os 132 arquivos de `tests/unit` que citam `usePlanejamentoSave|useRevendaPlanejamento|produto-sem-card|erro-mensagem|OcPaDialog|OcImpDialog|PedidoOcLoteWizard`: **132 arquivos, 3703 testes, todos verdes** (DATABASE_URL local, caminhos literais). Depois: os 3 arquivos mexidos de novo = 45/45.
+- RED: so parcial e vou ser honesto: escrevi o codigo ANTES dos testes novos (sem `git stash`, nao deu para rodar os testes novos contra o fonte antigo). O que houve de vermelho real: a 1a rodada dos vizinhos falhou 1 teste (`salvar-grade-fora-proporcao-hook`, "controle positivo"): o mock devolvia `data: null` para a RPC nova e `criarProdutoNoCard` (corretamente) recusou resposta sem id; corrigi o mock. O RED "contra o caminho antigo" esta nos testes de fonte (`not.toContain("update({ modelo_id")`, exports do modulo, mock de UPDATE que lanca): todos falhariam com o codigo de ontem.
+- `npm run build` exit 0; `npx tsc --noEmit | grep TS2304` vazio.
+
+## Comandos
+`DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54422/postgres npx vitest run $(lista dos 132)` -> 132 passed / 3703 passed. `git commit --only` dos 12 arquivos -> `bf96dcc2`.
+
+## Decisoes e duvidas (para o coordenador)
+1. **`nao_encontrado: modelo`**: o texto GERAL (`TEXTOS_NAO_ENCONTRADO.modelo`: "Este card nao existe mais (outra pessoa pode te-lo excluido). Recarregue a tela.") esta fixado em 2 testes e vale para outras RPCs; `mensagemErro` nao sabe de qual RPC o erro veio. Por isso o texto novo do coordenador so aparece pelo helper de contexto, usado onde a tela chama `criar_produto_no_card`. Se preferir trocar o texto geral, e 1 linha + 2 testes.
+2. **`40P01`**: idem: o texto geral de `POR_CODIGO` esta fixado em 4 testes; o texto novo so aparece nos 3 pontos de uso acima (Fazer pedido PA/PI e Salvar da OC PA/PI). Outros caminhos de OC (OC de Tecido/Aviamento/Insumo, Plan. Tecido) NAO mudam, de proposito. O toast final dos dialogs de OC tambem serve "Tirar" e "Receber": o 40P01 ali sai com o mesmo texto novo.
+3. **`card_ja_tem_produto` no Salvar do card** sai SEM o prefixo "O card foi salvo..." (e o "texto de sempre" do brief; era assim antes). Os demais motivos levam o prefixo.
+4. Mudei a regra de negocio? Nao: so o mecanismo (uma chamada em vez de tres) e os textos. Manual (`src/lib/manual/conteudo/`) nao precisou mudar; `docs/regras/produto-acabado-importado.md` deve ganhar "criar e ligar" na tarefa de documentacao (plano, linha ~417).
+5. Impacto cruzado a conferir na revisao: o banco recusa agora com `P0002 nao_encontrado: modelo` o card de OUTRA loja (mesma recusa de card inexistente): coberto pelo helper.
+6. Os codigos das RAISE da migration (v. `93bded69`, que o outro agente ajustou durante esta tarefa) batem com as traducoes: conferido por grep (`vinculo_origem`, `vinculo_origem_interno`, `oc_card_interno`, `criar_produto_familia:`, `card_ja_tem_produto`, `nao_encontrado:`).
