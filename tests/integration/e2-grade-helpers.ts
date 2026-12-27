@@ -274,6 +274,8 @@ export const MD5_740_DEPOIS: Record<string, string> = {
   "public._vincular_oc_p_acabado_core(uuid,uuid)": "da612d20909589fc28b17a9a3db10e58",
   "public._vincular_oc_importado_core(uuid,uuid)": "64210d182ed3bd7dd911a8cd37ac7337",
   "public._reabrir_custo_core(uuid)": "2196c9f51c9a952ac090efb2afdac39b",
+  // T4-p3: reabrir o Lacrado (470000 -> 740). Pino "ANTES ou DEPOIS": quem anda a cadeia do Lacrado desfaz a 740 antes do `_down` da 470000 (lacrado-helpers)
+  "public._reabrir_lacrado_core(uuid)": "1f5ffa44ac136670135e0aabc77716bd",
 };
 
 /** Desfaz NESTA txn a 999740 (o `_down` devolve os textos de ANTES; as funcoes novas ficam inertes). LIFO: a 740 fica por cima da 730. No-op sem ela no ar. */

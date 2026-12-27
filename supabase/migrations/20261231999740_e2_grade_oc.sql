@@ -1,6 +1,6 @@
--- E2: GRADE DO PRODUTO ACABADO/IMPORTADO <-> CARD EM MAO DUPLA (Deploy E, parte d) - Tarefa 4: OC -> produto -> card e reabrir o custo (Salvar dos itens da OC, vincular, reabrir o custo com T4-c5, e a rodada de correcao 1: peso nunca muda pela OC e dados forjados falham fechado) (20261231999740).
+-- E2: GRADE DO PRODUTO ACABADO/IMPORTADO <-> CARD EM MAO DUPLA (Deploy E, parte d) - Tarefa 4: OC -> produto -> card e reabrir o custo (Salvar dos itens da OC, vincular, reabrir o custo com T4-c5, e as rodadas de correcao: peso nunca muda pela OC, dados forjados falham fechado e reabrir o Lacrado aplica a grade da OC) (20261231999740).
 -- GERADA por .superpowers/sdd/2026-12-26-grade-pa-pi/mig/gerar-e2.mjs (alvo 740) a partir do texto VIVO (pg_get_functiondef) da copia - NUNCA editar os corpos a mao (mude o gerador e gere de novo).
--- O QUE FAZ: 2 funcoes internas NOVAS (EXECUTE fechado) + 5 funcoes REDEFINIDAS (texto vivo + trocas exatas):
+-- O QUE FAZ: 2 funcoes internas NOVAS (EXECUTE fechado) + 6 funcoes REDEFINIDAS (texto vivo + trocas exatas):
 --   novas: _grade_comprado_item_foto, _grade_comprado_oc_para_produto.
 --   OC -> produto -> card: o Salvar dos itens da OC (PA e PI, `_salvar_oc_*_itens_core`) passa a travar card e produto pela ordem unica (OC, card, CAD, card, produto) logo depois do cabecalho e, para cada item TOCADO com produto
 --     (pedida, quantidade total, proporcao, cores ou produto diferentes do gravado; item novo digitado com produto conta; item nascido de Adicionar produto nao), levar a grade do pedido ao PRODUTO (proporcao, quantidade total e cores:
@@ -12,8 +12,11 @@
 --   Reabrir o custo (`_reabrir_custo_core`): card comprado da loja cujo produto tem item de OC trava cabecalho da OC -> card -> CAD -> produto antes do FOR UPDATE; se o custo ESTAVA fechado, depois de reabrir a grade do pedido vai
 --     para o produto e o card (inclui o item recebido; a grade real nunca e tocada; motivo '... (custo reaberto)'). T4-c5: nunca falha por causa da grade da OC: card lacrado pula (grade_oc.pulou = lacrado); recusa de negocio do espelho
 --     (fora da proporcao, grupo diferente, cor travada pela Integracao, loja diferente...) e desfeita so ela, o custo reabre e o retorno traz grade_oc.motivo + 1 aviso na Auditoria; conflito de versao, deadlock e permissao sobem. Sem OC, card interno ou custo ja aberto: igual a antes.
+--   Reabrir o Lacrado (`_reabrir_lacrado_core`, 470000; T4-p3): card comprado da loja cujo produto tem item de OC trava cabecalho da OC -> card -> CAD -> produto ANTES dos advisories de hoje; se o lacre ESTAVA fechado e o custo esta aberto,
+--     depois de abrir o lacre a grade do pedido (que o lacre congelou) vai para o produto e o card (motivo '... (lacre reaberto)'), com a MESMA regra de recusa do reabrir custo (grade_oc.motivo + 1 aviso com o autor; conflito, deadlock e permissao sobem).
+--     Lacre ja aberto, custo fechado, card interno ou sem OC: igual a antes.
 -- TRAVAS / JANELA: so CREATE OR REPLACE FUNCTION (sem trava de tabela). Qualquer horario; banco ANTES do site. Aceita cada funcao redefinida no ANTES ou no DEPOIS (idempotente).
--- VOLTA: supabase/rollback/20261231999740_e2_grade_oc_down.sql (FREIO: devolve os 5 textos de ANTES; as novas ficam inertes) e supabase/rollback/20261231999740_e2_grade_oc_down_drop.sql (apaga as novas; exige SET app.confirmo_apagar_e2_grade='sim'). LIFO: antes da 999730_down, da 999720_down e da 999710_down
+-- VOLTA: supabase/rollback/20261231999740_e2_grade_oc_down.sql (FREIO: devolve os 6 textos de ANTES; as novas ficam inertes) e supabase/rollback/20261231999740_e2_grade_oc_down_drop.sql (apaga as novas; exige SET app.confirmo_apagar_e2_grade='sim'). LIFO: antes da 999730_down, da 999720_down e da 999710_down
 -- Aplicar fora de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>.
 -- ============================== ACCEPTED-MD5 (guarda; pg_get_functiondef) ==============================
 --   public._salvar_oc_p_acabado_itens_core(uuid,jsonb,jsonb,integer)
@@ -31,6 +34,9 @@
 --   public._reabrir_custo_core(uuid)
 --     ANTES  49246c02994ba431499e1a59e2a7ef5d
 --     DEPOIS 2196c9f51c9a952ac090efb2afdac39b
+--   public._reabrir_lacrado_core(uuid)
+--     ANTES  f2264de02d78e2f97f0bde818ef93ba2
+--     DEPOIS 1f5ffa44ac136670135e0aabc77716bd
 --   public._grade_comprado_item_foto(jsonb,jsonb,jsonb,integer)   NOVA cf597db25b1ef389e88c6a3696430953
 --   public._grade_comprado_oc_para_produto(text,uuid,text,boolean)   NOVA 223211bef9699d6afc3d2e229e908a12
 -- =======================================================================================================
@@ -75,7 +81,8 @@ BEGIN
       ('public._salvar_oc_importado_itens_core(uuid,jsonb,jsonb,jsonb,integer)', 'bb1b85d5e55e15bf62468f83ef6396c8', '83deb9b5974778bde7aa834317fcb12d'),
       ('public._vincular_oc_p_acabado_core(uuid,uuid)', '68df0a0954571d756a62f3e3c570893b', 'da612d20909589fc28b17a9a3db10e58'),
       ('public._vincular_oc_importado_core(uuid,uuid)', '191ea33250d7de6b3b9fc7610c356af6', '64210d182ed3bd7dd911a8cd37ac7337'),
-      ('public._reabrir_custo_core(uuid)', '49246c02994ba431499e1a59e2a7ef5d', '2196c9f51c9a952ac090efb2afdac39b')) AS t(sig, antes, depois) LOOP
+      ('public._reabrir_custo_core(uuid)', '49246c02994ba431499e1a59e2a7ef5d', '2196c9f51c9a952ac090efb2afdac39b'),
+      ('public._reabrir_lacrado_core(uuid)', 'f2264de02d78e2f97f0bde818ef93ba2', '1f5ffa44ac136670135e0aabc77716bd')) AS t(sig, antes, depois) LOOP
     v := md5(pg_get_functiondef(to_regprocedure(f.sig)));
     IF v IS NULL OR v NOT IN (f.antes, f.depois) THEN
       RAISE EXCEPTION 'e2g9974_fn: % com texto inesperado (md5 %) - outra frente mexeu; gere de novo', f.sig, coalesce(v, 'ausente') USING ERRCODE = 'P0001';
@@ -98,7 +105,8 @@ BEGIN
       ('public._salvar_oc_importado_itens_core(uuid,jsonb,jsonb,jsonb,integer)'),
       ('public._vincular_oc_p_acabado_core(uuid,uuid)'),
       ('public._vincular_oc_importado_core(uuid,uuid)'),
-      ('public._reabrir_custo_core(uuid)')) AS x(sig)), ''), true);
+      ('public._reabrir_custo_core(uuid)'),
+      ('public._reabrir_lacrado_core(uuid)')) AS x(sig)), ''), true);
 END
 $guarda$;
 
@@ -1326,6 +1334,104 @@ BEGIN
 END;
 $function$;
 
+CREATE OR REPLACE FUNCTION public._reabrir_lacrado_core(_modelo_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_tenant uuid := public.get_user_tenant_id();
+  m record;
+  v_ant text;
+  v_e2_estava boolean := false;   -- [e2 grade] T4-p3: o lacre ESTAVA fechado e esta chamada o abriu
+  v_e2_fam text;        -- [e2 grade] familia e produto do card, o pedido e o item que manda na grade
+  v_e2_prod uuid;
+  v_e2_fam2 text;
+  v_e2_prod2 uuid;
+  v_e2_oc uuid;
+  v_e2_item uuid;
+  v_e2_num text;
+  v_e2_dono jsonb;
+  v_e2_dono2 jsonb;
+  v_e2_r jsonb;         -- [e2 grade] T4-c5: retorno do espelho da OC, o que vai em grade_oc, e o codigo da recusa que virou aviso
+  v_e2_grade jsonb;
+  v_e2_st text;
+  v_e2_msg text;
+  v_e2_cod text;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.modelos WHERE id = _modelo_id AND tenant_id = v_tenant) THEN
+    RAISE EXCEPTION 'nao_encontrado: modelo' USING ERRCODE = 'P0002';
+  END IF;
+  -- [e2 grade] card COMPRADO (revenda/importado) DA LOJA cujo produto tem item de OC: ordem unica de travas (cabecalho da OC, card, CAD, card, produto) ANTES do FOR UPDATE do card; o item e lido de novo depois da trava
+  -- (mudou = outra pessoa mexeu). Card interno, sem produto ou sem OC: nada disto roda e o texto de hoje vale.
+  IF EXISTS (SELECT 1 FROM public.modelos x WHERE x.id = _modelo_id AND x.tenant_id = v_tenant AND x.origem IN ('revenda', 'importado')) THEN
+    SELECT f.familia, f.produto_id INTO v_e2_fam, v_e2_prod FROM public._grade_comprado_produto_do_card(_modelo_id) f LIMIT 1;
+    IF v_e2_prod IS NOT NULL THEN
+      v_e2_dono := public._grade_comprado_dono(v_e2_fam, v_e2_prod);
+      v_e2_item := nullif(v_e2_dono ->> 'item_id', '')::uuid;
+      v_e2_oc := nullif(v_e2_dono ->> 'oc_id', '')::uuid;
+      IF v_e2_item IS NOT NULL THEN
+        IF v_e2_fam = 'pa' THEN
+          PERFORM 1 FROM public.ocs_p_acabado o WHERE o.id = v_e2_oc AND o.tenant_id = v_tenant FOR UPDATE;
+        ELSE
+          PERFORM 1 FROM public.ocs_importado o WHERE o.id = v_e2_oc AND o.tenant_id = v_tenant FOR UPDATE;
+        END IF;
+        IF NOT FOUND THEN
+          RAISE EXCEPTION 'nao_encontrado: oc' USING ERRCODE = 'P0002';
+        END IF;
+        PERFORM public._grade_comprado_travar_card(_modelo_id);
+        SELECT f.familia, f.produto_id INTO v_e2_fam2, v_e2_prod2 FROM public._grade_comprado_produto_do_card(_modelo_id) f LIMIT 1;
+        v_e2_dono2 := CASE WHEN v_e2_prod2 IS NOT NULL THEN public._grade_comprado_dono(v_e2_fam2, v_e2_prod2) END;
+        IF (v_e2_fam2, v_e2_prod2) IS DISTINCT FROM (v_e2_fam, v_e2_prod) OR nullif(v_e2_dono2 ->> 'item_id', '')::uuid IS DISTINCT FROM v_e2_item THEN
+          RAISE EXCEPTION 'conflito_versao: oc' USING ERRCODE = 'P0409';
+        END IF;
+        v_e2_num := v_e2_dono2 ->> 'oc_numero';
+      END IF;
+    END IF;
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtext('cad:modelo_id:' || _modelo_id::text));
+  PERFORM pg_advisory_xact_lock(hashtext(c.id::text)) FROM public.cad c WHERE c.modelo_id = _modelo_id ORDER BY c.id;
+  SELECT id, lacrado, custo_fechado_em INTO m FROM public.modelos WHERE id = _modelo_id AND tenant_id = v_tenant FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'nao_encontrado: modelo' USING ERRCODE = 'P0002';
+  END IF;
+  IF m.lacrado THEN
+    v_ant := current_setting('app.lacrado_rpc', true);
+    PERFORM set_config('app.lacrado_rpc', 'on', true);
+    UPDATE public.modelos SET lacrado = false, lacrado_em = NULL, lacrado_por_nome = NULL WHERE id = m.id;
+    PERFORM set_config('app.lacrado_rpc', coalesce(v_ant, ''), true);
+    v_e2_estava := true;
+  END IF;
+  -- [e2 grade] T4-p3: o lacre acabou de abrir e o custo esta aberto: a grade do pedido (OC) que ficou congelada pelo lacre chega ao produto e ao card (mesma regra do reabrir custo, T4-c5): o espelho roda num sub-bloco que desfaz so ele,
+  -- a recusa de NEGOCIO da grade (lista fechada) vira grade_oc = {aplicou false, motivo <codigo>} + 1 aviso na Auditoria com o autor; conflito de versao, deadlock, tempo de trava, permissao e qualquer outro erro SOBEM. Custo fechado: nao chama.
+  IF v_e2_estava AND m.custo_fechado_em IS NULL AND v_e2_item IS NOT NULL THEN
+      BEGIN
+        v_e2_r := public._grade_comprado_oc_para_produto(v_e2_fam, v_e2_item, 'Grade espelhada da OC ' || coalesce(v_e2_num, '') || ' (lacre reaberto)', true);
+        v_e2_grade := jsonb_build_object('aplicou', coalesce((v_e2_r ->> 'aplicou')::boolean, false), 'pulou', v_e2_r -> 'pulou');
+      EXCEPTION WHEN SQLSTATE 'P0001' OR SQLSTATE '42501' THEN
+        GET STACKED DIAGNOSTICS v_e2_st = RETURNED_SQLSTATE, v_e2_msg = MESSAGE_TEXT;
+        v_e2_cod := btrim(split_part(v_e2_msg, ':', 1));
+        IF NOT ((v_e2_st = 'P0001' AND v_e2_cod = ANY (ARRAY['grade_fora_proporcao', 'grade_grupo_diferente', 'grade_linhas_invalidas', 'grade_linha_invalida', 'grade_cor_sem_variante', 'grade_total_invalido',
+                                                              'grade_nao_fecha', 'grade_pc_so_interno', 'grade_incoerente_invalido', 'sobra_nao_confirmada', 'loja_diferente']))
+             OR (v_e2_st = '42501' AND v_e2_cod = ANY (ARRAY['integracao_travado', 'lacrado_grade_travada']))) THEN
+          RAISE;
+        END IF;
+        v_e2_grade := jsonb_build_object('aplicou', false, 'motivo', v_e2_cod);
+      END;
+    IF v_e2_grade ? 'motivo' THEN
+      -- o aviso fica FORA do sub-bloco (o desfazer nao o leva): autor e hora pelo registro da casa; a chave nao tem palavra de dinheiro e o valor e so o codigo (visivel a quem nao ve custo)
+      PERFORM public._audit_acao('editou', CASE WHEN v_e2_fam = 'pa' THEN 'Produto Acabado' ELSE 'Produto Importado' END,
+                                 CASE WHEN v_e2_fam = 'pa' THEN 'produtos_acabados' ELSE 'produtos_importados' END, v_e2_prod, v_tenant,
+                                 'Grade da OC ' || coalesce(v_e2_num, '') || ' nao aplicada ao reabrir o lacre',
+                                 jsonb_build_object('Aviso grade da OC', jsonb_build_object('para', v_e2_cod)));
+    END IF;
+  END IF;
+  RETURN CASE WHEN v_e2_grade IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('grade_oc', v_e2_grade) END || (SELECT jsonb_build_object('lacrado', lacrado, 'em', lacrado_em, 'por_nome', lacrado_por_nome, 'rev', rev)
+            FROM public.modelos WHERE id = m.id);
+END;
+$function$;
+
 REVOKE EXECUTE ON FUNCTION public._grade_comprado_item_foto(jsonb, jsonb, jsonb, integer) FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public._grade_comprado_oc_para_produto(text, uuid, text, boolean) FROM PUBLIC, anon, authenticated;
 
@@ -1339,7 +1445,8 @@ BEGIN
       ('public._salvar_oc_importado_itens_core(uuid,jsonb,jsonb,jsonb,integer)', '83deb9b5974778bde7aa834317fcb12d'),
       ('public._vincular_oc_p_acabado_core(uuid,uuid)', 'da612d20909589fc28b17a9a3db10e58'),
       ('public._vincular_oc_importado_core(uuid,uuid)', '64210d182ed3bd7dd911a8cd37ac7337'),
-      ('public._reabrir_custo_core(uuid)', '2196c9f51c9a952ac090efb2afdac39b')) AS t(sig, md5) LOOP
+      ('public._reabrir_custo_core(uuid)', '2196c9f51c9a952ac090efb2afdac39b'),
+      ('public._reabrir_lacrado_core(uuid)', '1f5ffa44ac136670135e0aabc77716bd')) AS t(sig, md5) LOOP
     IF md5(pg_get_functiondef(to_regprocedure(f.sig))) IS DISTINCT FROM f.md5 THEN
       RAISE EXCEPTION 'e2g9974_pos: % nao ficou no texto esperado', f.sig USING ERRCODE = 'P0001';
     END IF;
@@ -1350,7 +1457,8 @@ BEGIN
       ('public._salvar_oc_importado_itens_core(uuid,jsonb,jsonb,jsonb,integer)'),
       ('public._vincular_oc_p_acabado_core(uuid,uuid)'),
       ('public._vincular_oc_importado_core(uuid,uuid)'),
-      ('public._reabrir_custo_core(uuid)')) AS x(sig)), '') IS DISTINCT FROM coalesce(current_setting('e2g9974.acl', true), '') THEN
+      ('public._reabrir_custo_core(uuid)'),
+      ('public._reabrir_lacrado_core(uuid)')) AS x(sig)), '') IS DISTINCT FROM coalesce(current_setting('e2g9974.acl', true), '') THEN
     RAISE EXCEPTION 'e2g9974_pos: a ACL das funcoes redefinidas mudou' USING ERRCODE = 'P0001';
   END IF;
   FOR f IN SELECT * FROM (VALUES

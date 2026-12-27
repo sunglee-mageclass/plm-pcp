@@ -1,6 +1,6 @@
 -- Inverso (FREIO) de supabase/migrations/20261231999740_e2_grade_oc.sql - GERADO por gerar-e2.mjs (alvo 740; os textos de ANTES, lidos da copia - nunca editar a mao).
---   1. guarda: md5 das 5 funcoes redefinidas em (depois, antes). LIFO: rode ANTES dos inversos de tarefas posteriores da frente que redefinam estes nucleos e DEPOIS das que os chamam.
---   2. devolve os 5 textos de ANTES (CREATE OR REPLACE; ACL mantida). As 2 funcoes novas FICAM inertes (ninguem as chama): apagar de vez = supabase/rollback/20261231999740_e2_grade_oc_down_drop.sql.
+--   1. guarda: md5 das 6 funcoes redefinidas em (depois, antes). LIFO: rode ANTES dos inversos de tarefas posteriores da frente que redefinam estes nucleos e DEPOIS das que os chamam.
+--   2. devolve os 6 textos de ANTES (CREATE OR REPLACE; ACL mantida). As 2 funcoes novas FICAM inertes (ninguem as chama): apagar de vez = supabase/rollback/20261231999740_e2_grade_oc_down_drop.sql.
 -- Sem trava de tabela. Aplicar fora de transacao: psql -v ON_ERROR_STOP=1 -f <arquivo>.
 SET client_encoding = 'UTF8';
 BEGIN;
@@ -17,7 +17,8 @@ BEGIN
       ('public._salvar_oc_importado_itens_core(uuid,jsonb,jsonb,jsonb,integer)', 'bb1b85d5e55e15bf62468f83ef6396c8', '83deb9b5974778bde7aa834317fcb12d'),
       ('public._vincular_oc_p_acabado_core(uuid,uuid)', '68df0a0954571d756a62f3e3c570893b', 'da612d20909589fc28b17a9a3db10e58'),
       ('public._vincular_oc_importado_core(uuid,uuid)', '191ea33250d7de6b3b9fc7610c356af6', '64210d182ed3bd7dd911a8cd37ac7337'),
-      ('public._reabrir_custo_core(uuid)', '49246c02994ba431499e1a59e2a7ef5d', '2196c9f51c9a952ac090efb2afdac39b')) AS t(sig, antes, depois) LOOP
+      ('public._reabrir_custo_core(uuid)', '49246c02994ba431499e1a59e2a7ef5d', '2196c9f51c9a952ac090efb2afdac39b'),
+      ('public._reabrir_lacrado_core(uuid)', 'f2264de02d78e2f97f0bde818ef93ba2', '1f5ffa44ac136670135e0aabc77716bd')) AS t(sig, antes, depois) LOOP
     v := md5(pg_get_functiondef(to_regprocedure(f.sig)));
     IF v IS NULL OR v NOT IN (f.depois, f.antes) THEN
       RAISE EXCEPTION 'e2g9974_down: % mudou depois da ida (md5 %) - desfaca antes o que veio por cima', f.sig, coalesce(v, 'ausente') USING ERRCODE = 'P0001';
@@ -29,7 +30,8 @@ BEGIN
       ('public._salvar_oc_importado_itens_core(uuid,jsonb,jsonb,jsonb,integer)'),
       ('public._vincular_oc_p_acabado_core(uuid,uuid)'),
       ('public._vincular_oc_importado_core(uuid,uuid)'),
-      ('public._reabrir_custo_core(uuid)')) AS x(sig)), ''), true);
+      ('public._reabrir_custo_core(uuid)'),
+      ('public._reabrir_lacrado_core(uuid)')) AS x(sig)), ''), true);
 END
 $guarda$;
 
@@ -775,6 +777,37 @@ BEGIN
 END;
 $function$;
 
+CREATE OR REPLACE FUNCTION public._reabrir_lacrado_core(_modelo_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_tenant uuid := public.get_user_tenant_id();
+  m record;
+  v_ant text;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.modelos WHERE id = _modelo_id AND tenant_id = v_tenant) THEN
+    RAISE EXCEPTION 'nao_encontrado: modelo' USING ERRCODE = 'P0002';
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtext('cad:modelo_id:' || _modelo_id::text));
+  PERFORM pg_advisory_xact_lock(hashtext(c.id::text)) FROM public.cad c WHERE c.modelo_id = _modelo_id ORDER BY c.id;
+  SELECT id, lacrado INTO m FROM public.modelos WHERE id = _modelo_id AND tenant_id = v_tenant FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'nao_encontrado: modelo' USING ERRCODE = 'P0002';
+  END IF;
+  IF m.lacrado THEN
+    v_ant := current_setting('app.lacrado_rpc', true);
+    PERFORM set_config('app.lacrado_rpc', 'on', true);
+    UPDATE public.modelos SET lacrado = false, lacrado_em = NULL, lacrado_por_nome = NULL WHERE id = m.id;
+    PERFORM set_config('app.lacrado_rpc', coalesce(v_ant, ''), true);
+  END IF;
+  RETURN (SELECT jsonb_build_object('lacrado', lacrado, 'em', lacrado_em, 'por_nome', lacrado_por_nome, 'rev', rev)
+            FROM public.modelos WHERE id = m.id);
+END;
+$function$;
+
 DO $pos$
 DECLARE
   f record;
@@ -784,7 +817,8 @@ BEGIN
       ('public._salvar_oc_importado_itens_core(uuid,jsonb,jsonb,jsonb,integer)', 'bb1b85d5e55e15bf62468f83ef6396c8'),
       ('public._vincular_oc_p_acabado_core(uuid,uuid)', '68df0a0954571d756a62f3e3c570893b'),
       ('public._vincular_oc_importado_core(uuid,uuid)', '191ea33250d7de6b3b9fc7610c356af6'),
-      ('public._reabrir_custo_core(uuid)', '49246c02994ba431499e1a59e2a7ef5d')) AS t(sig, md5) LOOP
+      ('public._reabrir_custo_core(uuid)', '49246c02994ba431499e1a59e2a7ef5d'),
+      ('public._reabrir_lacrado_core(uuid)', 'f2264de02d78e2f97f0bde818ef93ba2')) AS t(sig, md5) LOOP
     IF md5(pg_get_functiondef(to_regprocedure(f.sig))) IS DISTINCT FROM f.md5 THEN
       RAISE EXCEPTION 'e2g9974_down: % nao voltou ao texto de antes', f.sig USING ERRCODE = 'P0001';
     END IF;
@@ -795,7 +829,8 @@ BEGIN
       ('public._salvar_oc_importado_itens_core(uuid,jsonb,jsonb,jsonb,integer)'),
       ('public._vincular_oc_p_acabado_core(uuid,uuid)'),
       ('public._vincular_oc_importado_core(uuid,uuid)'),
-      ('public._reabrir_custo_core(uuid)')) AS x(sig)), '') IS DISTINCT FROM coalesce(current_setting('e2g9974.acl', true), '') THEN
+      ('public._reabrir_custo_core(uuid)'),
+      ('public._reabrir_lacrado_core(uuid)')) AS x(sig)), '') IS DISTINCT FROM coalesce(current_setting('e2g9974.acl', true), '') THEN
     RAISE EXCEPTION 'e2g9974_down: a ACL das funcoes redefinidas mudou' USING ERRCODE = 'P0001';
   END IF;
 END

@@ -1,5 +1,5 @@
 /**
- * E2, Tarefa 4, etapa (iii): ORDEM UNICA DE TRAVAS entre o Salvar da OC, o Salvar do produto, o Salvar do card, reabrir_custo e receber_item_oc_*.
+ * E2, Tarefa 4, etapa (iii): ORDEM UNICA DE TRAVAS entre o Salvar da OC, o Salvar do produto, o Salvar do card, reabrir_custo, receber_item_oc_* e (T4-p3) reabrir_lacrado.
  * 2 conexoes REAIS (+ uma 3a que so segura a trava), COMMIT real na copia local: a semente e committada e APAGADA no fim (os erros da limpeza NAO sao engolidos: o teste falha se sobrar linha).
  * Modelo (e2-grade-card-produto-corrida): C segura o advisory do card (a 1a trava de todos os escritores comprados); A comeca e para NESSA trava (A ja segura o que pegou antes dela: o cabecalho da OC,
  * no Salvar da OC e no reabrir); so DEPOIS B comeca e tambem para (no cabecalho de A ou na mesma trava). C solta: se algum escritor pegasse as travas em outra ordem (AB/BA) o banco devolveria 40P01.
@@ -62,6 +62,9 @@ const OPS: Record<string, Op> = {
     await c.query(`SELECT 1 FROM public.${tabOc(s.fam)} WHERE id = $1 FOR UPDATE`, [s.oc]);
   },
   reabrir: (c, s) => c.query("SELECT public.reabrir_custo($1::uuid)", [s.card]),
+  // T4-p3: o NUCLEO de reabrir o lacre. O wrapper `reabrir_lacrado` so confere modulo, pagina e a chave `criacao_planejamento:fechar_lacrado` (sem trava nenhuma) e a conexao de teste nao tem papel `authenticated`
+  // nem a chave gravada (nao se grava permissao em usuario da copia): todas as travas ficam no nucleo, que e o que a corrida mede.
+  reabrirLacre: (c, s) => c.query("SELECT public._reabrir_lacrado_core($1::uuid)", [s.card]),
   receber: (c, s) =>
     s.fam === "pa"
       ? c.query("SELECT public.receber_item_oc_p_acabado($1::uuid, $2::uuid, '{}'::jsonb, $3::jsonb, NULL)", [s.oc, s.item, J([itemJson(s, 80, 40, 78)])])
@@ -99,7 +102,7 @@ describe.skipIf(!RODA)("E2 Tarefa 4 (iii): ordem unica de travas, 2 conexoes rea
   }
 
   /** Semente committada: produto + card (grade 60/40), OC encomendada com 1 item ligado (pedida 80/40, ou seja, DIVERGENTE do produto: o reabrir tem o que aplicar) e, se pedido, o custo do card fechado. */
-  async function semeia(fam: Fam, custoFechado: boolean): Promise<Sem> {
+  async function semeia(fam: Fam, custoFechado: boolean, lacrado = false): Promise<Sem> {
     await admin.query("BEGIN");
     try {
       const grupo = await criaGrupo(admin);
@@ -120,6 +123,8 @@ describe.skipIf(!RODA)("E2 Tarefa 4 (iii): ordem unica de travas, 2 conexoes rea
         )
       ).id;
       if (custoFechado) await admin.query("UPDATE public.modelos SET custo_fechado_em = now(), custo_fechado_por_nome = 'E2G' WHERE id = $1", [p.card]);
+      // lacre DEPOIS do item (a OC de 80/40 nasce antes dele: o lacre congela a divergencia que o reabrir_lacrado tem de aplicar); sem JWT o gatilho "so pela RPC" deixa passar
+      if (lacrado) await admin.query("UPDATE public.modelos SET lacrado = true, lacrado_em = now(), lacrado_por_nome = 'E2G' WHERE id = $1", [p.card]);
       await admin.query("COMMIT");
       return s0;
     } catch (e) {
@@ -174,8 +179,8 @@ describe.skipIf(!RODA)("E2 Tarefa 4 (iii): ordem unica de travas, 2 conexoes rea
     return e as { code?: string; message: string };
   };
   /** C segura o advisory do card; `primeiro` comeca e para; `segundo` comeca e para; C solta. Devolve o erro de cada um (nulo = passou) e conclui cada transacao (COMMIT real se passou). */
-  async function corrida(fam: Fam, primeiro: string, segundo: string, custoFechado: boolean): Promise<{ e1: Erro; e2: Erro }> {
-    const s = await semeia(fam, custoFechado);
+  async function corrida(fam: Fam, primeiro: string, segundo: string, custoFechado: boolean, lacrado = false): Promise<{ e1: Erro; e2: Erro }> {
+    const s = await semeia(fam, custoFechado, lacrado);
     const cons: Client[] = [];
     let falha: unknown = null;
     let out: { e1: Erro; e2: Erro } | null = null;
@@ -220,21 +225,25 @@ describe.skipIf(!RODA)("E2 Tarefa 4 (iii): ordem unica de travas, 2 conexoes rea
   }, 90_000);
 
   // pares (a ordem dentro do par nao importa: roda-se nas duas) e se o custo do card fica fechado
-  const PARES: [string, string, boolean, string][] = [
+  const PARES: [string, string, boolean, string, boolean?][] = [
     ["oc", "produto", false, "Salvar da OC x Salvar do produto"],
     ["oc", "card", false, "Salvar da OC x Salvar do card"],
     ["reabrir", "oc", true, "reabrir_custo x Salvar da OC"],
     ["receber", "reabrir", true, "receber_item_oc x reabrir_custo"],
+    // T4-p3: o card nasce LACRADO (custo aberto, OC 80/40 x produto 60/40): reabrir o lacre aplica a OC e disputa as mesmas travas do Salvar da OC (cabecalho da OC, card, CAD, produto)
+    ["reabrirLacre", "oc", false, "reabrir_lacrado x Salvar da OC", true],
   ];
   for (const fam of ["pa", "pi"] as const) {
-    for (const [x, y, fechado, nome] of PARES) {
+    for (const [x, y, fechado, nome, lacrado] of PARES) {
       for (const [p, q] of [[x, y], [y, x]]) {
         it(`${fam.toUpperCase()}: ${nome} (${p} comeca, ${q} chega depois): nenhum 40P01 nem tempo de trava; ao menos um passa; a semente some`, async () => {
-          const { e1, e2 } = await corrida(fam, p, q, fechado);
+          const { e1, e2 } = await corrida(fam, p, q, fechado, lacrado === true);
           for (const [quem, e] of [[p, e1], [q, e2]] as const) {
             expect(e?.code, `${quem}: ${e?.message}`).not.toBe("40P01");
             expect(e?.code, `${quem}: ${e?.message}`).not.toBe("55P03");
             expect(e?.code, `${quem}: ${e?.message}`).not.toBe("57014");
+            // T4-p3: reabrir o lacre PASSA nas duas ordens (o Salvar da OC que chega com o lacre fechado e que pode recusar com lacrado_pedido_travado)
+            if (quem === "reabrirLacre") expect(e, `reabrir_lacrado falhou: ${e?.message}`).toBeNull();
           }
           expect(e1 === null || e2 === null, `os dois falharam: ${p}: ${e1?.message} | ${q}: ${e2?.message}`).toBe(true);
         }, 90_000);

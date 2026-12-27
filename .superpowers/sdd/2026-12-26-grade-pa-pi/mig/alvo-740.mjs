@@ -419,10 +419,8 @@ T740["_vincular_oc_importado_core"] = [
 
 // reabrir custo: card comprado da loja cujo produto tem item de OC: dono lido sem trava, cabecalho da OC travado, `_grade_comprado_travar_card`, item lido de novo; so depois o FOR UPDATE de hoje.
 // Se o custo ESTAVA fechado, depois de reabrir a grade do pedido vai para o produto e o card (inclui o item recebido: a real nunca e tocada). Sem OC (ou card interno) o texto de hoje.
-T740["_reabrir_custo_core"] = [
-  ["  m record;\nBEGIN\n",
-   `  m record;
-  v_e2_fam text;        -- [e2 grade] familia e produto do card, o pedido e o item que manda na grade
+// T4-p3: o preambulo de travas, as declaracoes e o sub-bloco do espelho (com a MESMA lista fechada de codigos) sao UM texto so, usado por `_reabrir_custo_core` (T4-c5) e `_reabrir_lacrado_core` (T4-p3).
+const E2_DECL = `  v_e2_fam text;        -- [e2 grade] familia e produto do card, o pedido e o item que manda na grade
   v_e2_prod uuid;
   v_e2_fam2 text;
   v_e2_prod2 uuid;
@@ -436,8 +434,8 @@ T740["_reabrir_custo_core"] = [
   v_e2_st text;
   v_e2_msg text;
   v_e2_cod text;
-BEGIN
-  -- [e2 grade] card COMPRADO (revenda/importado) DA LOJA cujo produto tem item de OC: ordem unica de travas (cabecalho da OC, card, CAD, card, produto) ANTES do FOR UPDATE do card; o item e lido de novo depois da trava
+`;
+const E2_PREAMBULO = `  -- [e2 grade] card COMPRADO (revenda/importado) DA LOJA cujo produto tem item de OC: ordem unica de travas (cabecalho da OC, card, CAD, card, produto) ANTES do FOR UPDATE do card; o item e lido de novo depois da trava
   -- (mudou = outra pessoa mexeu). Card interno, sem produto ou sem OC: nada disto roda e o texto de hoje vale.
   IF EXISTS (SELECT 1 FROM public.modelos x WHERE x.id = _modelo_id AND x.tenant_id = v_tenant AND x.origem IN ('revenda', 'importado')) THEN
     SELECT f.familia, f.produto_id INTO v_e2_fam, v_e2_prod FROM public._grade_comprado_produto_do_card(_modelo_id) f LIMIT 1;
@@ -464,19 +462,9 @@ BEGIN
       END IF;
     END IF;
   END IF;
-`],
-  ["  END IF;\n  RETURN (SELECT jsonb_build_object(\n",
-   `  END IF;
-  -- [e2 grade] o custo ESTAVA fechado e agora abre: a grade do pedido (OC) manda no produto e no card (E-d3), inclusive com o item recebido (a grade real nunca e tocada); sem OC fica como sempre.
-  -- T4-c5: reabrir o custo NUNCA falha por causa da grade da OC. Card LACRADO (lido sob trava, mesmo criterio dos gatilhos): pula (pulou = lacrado; o gatilho adiado do lacre so rodaria no COMMIT, por isso o pulo e previo).
-  -- Outra recusa do espelho: o espelho roda num sub-bloco que desfaz so ele; o custo reabre e o retorno traz grade_oc = {aplicou false, motivo <codigo>} + 1 aviso na Auditoria com o autor.
-  -- So viram aviso as recusas de NEGOCIO da grade (lista fechada abaixo, SQLSTATE + codigo antes do ':'); conflito de versao (P0409), deadlock (40P01), tempo de trava, falta de posse/permissao (42501 grade_comprado_sem_posse) e qualquer outro erro SOBEM.
-  IF m.custo_fechado_em IS NOT NULL AND v_e2_item IS NOT NULL THEN
-    IF coalesce((v_e2_dono2 ->> 'lacrado')::boolean, false) THEN
-      v_e2_grade := jsonb_build_object('aplicou', false, 'pulou', 'lacrado');
-    ELSE
-      BEGIN
-        v_e2_r := public._grade_comprado_oc_para_produto(v_e2_fam, v_e2_item, 'Grade espelhada da OC ' || coalesce(v_e2_num, '') || ' (custo reaberto)', true);
+`;
+const e2SubBloco = (sufixo) => `      BEGIN
+        v_e2_r := public._grade_comprado_oc_para_produto(v_e2_fam, v_e2_item, 'Grade espelhada da OC ' || coalesce(v_e2_num, '') || '${sufixo}', true);
         v_e2_grade := jsonb_build_object('aplicou', coalesce((v_e2_r ->> 'aplicou')::boolean, false), 'pulou', v_e2_r -> 'pulou');
       EXCEPTION WHEN SQLSTATE 'P0001' OR SQLSTATE '42501' THEN
         GET STACKED DIAGNOSTICS v_e2_st = RETURNED_SQLSTATE, v_e2_msg = MESSAGE_TEXT;
@@ -488,7 +476,24 @@ BEGIN
         END IF;
         v_e2_grade := jsonb_build_object('aplicou', false, 'motivo', v_e2_cod);
       END;
-      IF v_e2_grade ? 'motivo' THEN
+`;
+
+T740["_reabrir_custo_core"] = [
+  ["  m record;\nBEGIN\n",
+   `  m record;
+${E2_DECL}BEGIN
+${E2_PREAMBULO}`],
+  ["  END IF;\n  RETURN (SELECT jsonb_build_object(\n",
+   `  END IF;
+  -- [e2 grade] o custo ESTAVA fechado e agora abre: a grade do pedido (OC) manda no produto e no card (E-d3), inclusive com o item recebido (a grade real nunca e tocada); sem OC fica como sempre.
+  -- T4-c5: reabrir o custo NUNCA falha por causa da grade da OC. Card LACRADO (lido sob trava, mesmo criterio dos gatilhos): pula (pulou = lacrado; o gatilho adiado do lacre so rodaria no COMMIT, por isso o pulo e previo).
+  -- Outra recusa do espelho: o espelho roda num sub-bloco que desfaz so ele; o custo reabre e o retorno traz grade_oc = {aplicou false, motivo <codigo>} + 1 aviso na Auditoria com o autor.
+  -- So viram aviso as recusas de NEGOCIO da grade (lista fechada abaixo, SQLSTATE + codigo antes do ':'); conflito de versao (P0409), deadlock (40P01), tempo de trava, falta de posse/permissao (42501 grade_comprado_sem_posse) e qualquer outro erro SOBEM.
+  IF m.custo_fechado_em IS NOT NULL AND v_e2_item IS NOT NULL THEN
+    IF coalesce((v_e2_dono2 ->> 'lacrado')::boolean, false) THEN
+      v_e2_grade := jsonb_build_object('aplicou', false, 'pulou', 'lacrado');
+    ELSE
+${e2SubBloco(' (custo reaberto)')}      IF v_e2_grade ? 'motivo' THEN
         -- o aviso fica FORA do sub-bloco (o desfazer nao o leva): autor e hora pelo registro da casa; a chave nao tem palavra de dinheiro e o valor e so o codigo (visivel a quem nao ve custo)
         PERFORM public._audit_acao('editou', CASE WHEN v_e2_fam = 'pa' THEN 'Produto Acabado' ELSE 'Produto Importado' END,
                                    CASE WHEN v_e2_fam = 'pa' THEN 'produtos_acabados' ELSE 'produtos_importados' END, v_e2_prod, v_tenant,
@@ -501,6 +506,38 @@ BEGIN
 `],
 ];
 
+// T4-p3: reabrir o LACRADO ganha o espelho da OC. Mesmo preambulo de travas do reabrir custo, logo depois da checagem de posse e ANTES dos advisories (cabecalho da OC -> card -> CAD -> modelos -> produto; os advisories e o FOR UPDATE que ja
+// existem sao reentrantes). So roda o espelho se o lacre ESTAVA fechado NESTA chamada (reabrir card ja aberto nao forca divergencia antiga) e o custo esta aberto (custo fechado: o reabrir_custo aplica quando abrir). O espelho vem DEPOIS do UPDATE que
+// abre o lacre e de a GUC voltar (o gatilho da grade so deixa gravar com o lacre ja aberto), no mesmo sub-bloco e com a MESMA lista fechada do T4-c5; o aviso fica FORA do sub-bloco. Sem OC (ou card interno): o texto de hoje.
+T740["_reabrir_lacrado_core"] = [
+  ["  m record;\n  v_ant text;\nBEGIN\n",
+   `  m record;
+  v_ant text;
+  v_e2_estava boolean := false;   -- [e2 grade] T4-p3: o lacre ESTAVA fechado e esta chamada o abriu
+${E2_DECL}BEGIN
+`],
+  ["  PERFORM pg_advisory_xact_lock(hashtext('cad:modelo_id:' || _modelo_id::text));\n",
+   `${E2_PREAMBULO}  PERFORM pg_advisory_xact_lock(hashtext('cad:modelo_id:' || _modelo_id::text));
+`],
+  ["  SELECT id, lacrado INTO m FROM public.modelos", "  SELECT id, lacrado, custo_fechado_em INTO m FROM public.modelos"],
+  ["    PERFORM set_config('app.lacrado_rpc', coalesce(v_ant, ''), true);\n  END IF;\n  RETURN (SELECT jsonb_build_object(",
+   `    PERFORM set_config('app.lacrado_rpc', coalesce(v_ant, ''), true);
+    v_e2_estava := true;
+  END IF;
+  -- [e2 grade] T4-p3: o lacre acabou de abrir e o custo esta aberto: a grade do pedido (OC) que ficou congelada pelo lacre chega ao produto e ao card (mesma regra do reabrir custo, T4-c5): o espelho roda num sub-bloco que desfaz so ele,
+  -- a recusa de NEGOCIO da grade (lista fechada) vira grade_oc = {aplicou false, motivo <codigo>} + 1 aviso na Auditoria com o autor; conflito de versao, deadlock, tempo de trava, permissao e qualquer outro erro SOBEM. Custo fechado: nao chama.
+  IF v_e2_estava AND m.custo_fechado_em IS NULL AND v_e2_item IS NOT NULL THEN
+${e2SubBloco(' (lacre reaberto)')}    IF v_e2_grade ? 'motivo' THEN
+      -- o aviso fica FORA do sub-bloco (o desfazer nao o leva): autor e hora pelo registro da casa; a chave nao tem palavra de dinheiro e o valor e so o codigo (visivel a quem nao ve custo)
+      PERFORM public._audit_acao('editou', CASE WHEN v_e2_fam = 'pa' THEN 'Produto Acabado' ELSE 'Produto Importado' END,
+                                 CASE WHEN v_e2_fam = 'pa' THEN 'produtos_acabados' ELSE 'produtos_importados' END, v_e2_prod, v_tenant,
+                                 'Grade da OC ' || coalesce(v_e2_num, '') || ' nao aplicada ao reabrir o lacre',
+                                 jsonb_build_object('Aviso grade da OC', jsonb_build_object('para', v_e2_cod)));
+    END IF;
+  END IF;
+  RETURN CASE WHEN v_e2_grade IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('grade_oc', v_e2_grade) END || (SELECT jsonb_build_object(`],
+];
+
 export const REDEF_740 = [
   { arq: "_salvar_oc_p_acabado_itens_core", fn: "public._salvar_oc_p_acabado_itens_core(uuid,jsonb,jsonb,integer)", antes: "b7965b2e1bc88602b6a0599bb7d590eb" },
   { arq: "_salvar_oc_importado_itens_core", fn: "public._salvar_oc_importado_itens_core(uuid,jsonb,jsonb,jsonb,integer)", antes: "bb1b85d5e55e15bf62468f83ef6396c8" },
@@ -508,6 +545,8 @@ export const REDEF_740 = [
   { arq: "_vincular_oc_p_acabado_core", fn: "public._vincular_oc_p_acabado_core(uuid,uuid)", antes: "68df0a0954571d756a62f3e3c570893b" },
   { arq: "_vincular_oc_importado_core", fn: "public._vincular_oc_importado_core(uuid,uuid)", antes: "191ea33250d7de6b3b9fc7610c356af6" },
   { arq: "_reabrir_custo_core", fn: "public._reabrir_custo_core(uuid)", antes: "49246c02994ba431499e1a59e2a7ef5d" },
+  // T4-p3: reabrir o Lacrado (470000; o wrapper reabrir_lacrado nao trava nada: nao muda). antes = md5 de pg_get_functiondef (o prosrc tem outro md5)
+  { arq: "_reabrir_lacrado_core", fn: "public._reabrir_lacrado_core(uuid)", antes: "f2264de02d78e2f97f0bde818ef93ba2" },
 ];
 
 export const A740 = {
@@ -518,7 +557,7 @@ export const A740 = {
   novas: NOVAS_740,
   redef: REDEF_740,
   trocas: T740,
-  titulo: "Tarefa 4: OC -> produto -> card e reabrir o custo (Salvar dos itens da OC, vincular, reabrir o custo com T4-c5, e a rodada de correcao 1: peso nunca muda pela OC e dados forjados falham fechado)",
+  titulo: "Tarefa 4: OC -> produto -> card e reabrir o custo (Salvar dos itens da OC, vincular, reabrir o custo com T4-c5, e as rodadas de correcao: peso nunca muda pela OC, dados forjados falham fechado e reabrir o Lacrado aplica a grade da OC)",
   deps720: [...DEPS_720, ...DEPS_730],
   lifo: "LIFO: antes da 999730_down, da 999720_down e da 999710_down",
   oQueFaz: [
@@ -532,5 +571,8 @@ export const A740 = {
     "--   Reabrir o custo (`_reabrir_custo_core`): card comprado da loja cujo produto tem item de OC trava cabecalho da OC -> card -> CAD -> produto antes do FOR UPDATE; se o custo ESTAVA fechado, depois de reabrir a grade do pedido vai",
     "--     para o produto e o card (inclui o item recebido; a grade real nunca e tocada; motivo '... (custo reaberto)'). T4-c5: nunca falha por causa da grade da OC: card lacrado pula (grade_oc.pulou = lacrado); recusa de negocio do espelho", 
     "--     (fora da proporcao, grupo diferente, cor travada pela Integracao, loja diferente...) e desfeita so ela, o custo reabre e o retorno traz grade_oc.motivo + 1 aviso na Auditoria; conflito de versao, deadlock e permissao sobem. Sem OC, card interno ou custo ja aberto: igual a antes.",
+    "--   Reabrir o Lacrado (`_reabrir_lacrado_core`, 470000; T4-p3): card comprado da loja cujo produto tem item de OC trava cabecalho da OC -> card -> CAD -> produto ANTES dos advisories de hoje; se o lacre ESTAVA fechado e o custo esta aberto,",
+    "--     depois de abrir o lacre a grade do pedido (que o lacre congelou) vai para o produto e o card (motivo '... (lacre reaberto)'), com a MESMA regra de recusa do reabrir custo (grade_oc.motivo + 1 aviso com o autor; conflito, deadlock e permissao sobem).",
+    "--     Lacre ja aberto, custo fechado, card interno ou sem OC: igual a antes.",
   ].join("\n"),
 };

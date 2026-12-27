@@ -22,6 +22,8 @@ const MD5: Record<string, { antes: string; depois: string }> = {
   "public._vincular_oc_p_acabado_core(uuid,uuid)": { antes: "68df0a0954571d756a62f3e3c570893b", depois: "da612d20909589fc28b17a9a3db10e58" },
   "public._vincular_oc_importado_core(uuid,uuid)": { antes: "191ea33250d7de6b3b9fc7610c356af6", depois: "64210d182ed3bd7dd911a8cd37ac7337" },
   "public._reabrir_custo_core(uuid)": { antes: "49246c02994ba431499e1a59e2a7ef5d", depois: "2196c9f51c9a952ac090efb2afdac39b" },
+  // T4-p3: reabrir o Lacrado (o ANTES e o functiondef da 470000; o prosrc tem outro md5)
+  "public._reabrir_lacrado_core(uuid)": { antes: "f2264de02d78e2f97f0bde818ef93ba2", depois: "1f5ffa44ac136670135e0aabc77716bd" },
 };
 const NOVAS: Record<string, string> = {
   "public._grade_comprado_item_foto(jsonb,jsonb,jsonb,integer)": "cf597db25b1ef389e88c6a3696430953",
@@ -147,6 +149,14 @@ const cadGrades = async (c: Client, card: string) =>
   (await c.query("SELECT k.variante_numero AS vn, k.grades_planejadas AS gp, k.grades_reais AS gr, k.grade_total_planejada AS tp, k.grade_total_real AS tr FROM public.cad_grades k JOIN public.cad d ON d.id = k.cad_id WHERE d.modelo_id = $1 ORDER BY k.variante_numero", [card])).rows as { vn: number; gp: Record<string, number>; gr: Record<string, number>; tp: number; tr: number }[];
 const avisoMotivo = (numero: string) => `Grade da OC ${numero} nao aplicada ao reabrir o custo`;
 const mascarado = async (c: Client, fam: Fam, dados: unknown) => (await um<{ r: Record<string, unknown> }>(c, "SELECT public._auditoria_dados_mascarados($1, $2::jsonb, 0) AS r", [tab(fam), J(dados)])).r;
+
+// ───────────── T4-p3: reabrir o LACRADO aplica a grade da OC (reabrir_lacrado) ─────────────
+// USER_TESTE e super admin (fura a chave `criacao_planejamento:fechar_lacrado`): nada e concedido (nenhuma linha em user_permissions); o teste confere isso para nao passar no vazio.
+type RetLacre = { lacrado: boolean; em: string | null; por_nome: string | null; rev: number; grade_oc?: Record<string, unknown> };
+const reabreLacre = async (c: Client, card: string): Promise<RetLacre> => (await um<{ r: RetLacre }>(c, "SELECT public.reabrir_lacrado($1::uuid) AS r", [card])).r;
+const lacradoDe = async (c: Client, card: string) => (await um<{ l: boolean }>(c, "SELECT lacrado AS l FROM public.modelos WHERE id = $1", [card])).l;
+const avisoLacre = (numero: string) => `Grade da OC ${numero} nao aplicada ao reabrir o lacre`;
+const podeFecharLacre = async (c: Client) => (await um<{ ok: boolean }>(c, "SELECT public._pode_editar_preco('criacao_planejamento:fechar_lacrado') AS ok")).ok;
 
 describe.skipIf(!RODA)("e2-grade-oc (999740) - OC -> produto -> card (etapa i: Salvar dos itens)", () => {
   for (const fam of ["pa", "pi"] as const) {
@@ -830,6 +840,156 @@ describe.skipIf(!RODA)("e2-grade-oc (999740) - OC -> produto -> card (etapa i: S
           const ev = await audMotivo(c, m.p.produto, avisoMotivo(m.numero));
           expect(ev).toHaveLength(1);
           expect(ev[0].user_id).toBe(USER_TESTE);
+        });
+      });
+
+      // ───────────── T4-p3: reabrir o Lacrado ganha o espelho da OC ─────────────
+      it("(T4-p3) custo fechado + OC editada + lacrado: reabrir o custo PULA (lacrado); reabrir o lacre APLICA a grade da OC (produto e card), 1 evento '(lacre reaberto)' com o autor", async () => {
+        await withTx(async (c) => {
+          const m = await monta(c, fam);
+          await marca(c, m.p.card!, { custoFechado: true });
+          await salva(c, fam, m.oc, [itemJson(fam, m.item, m.p.produto, [{ ordem: 0, qtd: 80 }, { ordem: 1, qtd: 40 }], m.grupo)]); // com o custo fechado a OC salva e a grade nao chega
+          await marca(c, m.p.card!, { lacrado: true });
+          expect(await podeFecharLacre(c)).toBe(true);
+          const a = await estadoTudo(c, m.p);
+          const r1 = await reabreFull(c, m.p.card!);
+          await imediato(c);
+          expect(r1.grade_oc).toEqual({ aplicou: false, pulou: "lacrado" });
+          expect(await custoEm(c, m.p.card!)).toBeNull();
+          expect(await lacradoDe(c, m.p.card!)).toBe(true);
+          expect(await estadoTudo(c, m.p)).toEqual(a);
+          const r2 = await reabreLacre(c, m.p.card!);
+          await imediato(c);
+          expect(r2).toMatchObject({ lacrado: false, em: null, por_nome: null });
+          expect(r2.grade_oc).toMatchObject({ aplicou: true });
+          expect(await lacradoDe(c, m.p.card!)).toBe(false);
+          const d = await lePrd(c, m.p);
+          expect(d.v.map((x) => x.qtd)).toEqual([80, 40]);
+          expect(d.r.qtd_total).toBe(120);
+          expect(await linhasCard(c, m.p.card!)).toEqual([{ vn: 0, grades: g(80) }, { vn: 1, grades: g(40) }]);
+          const ev = await audMotivo(c, m.p.produto, `Grade espelhada da OC ${m.numero} (lacre reaberto)`);
+          expect(ev).toHaveLength(1);
+          expect(ev[0].user_id).toBe(USER_TESTE);
+          expect(await audMotivo(c, m.p.produto, avisoLacre(m.numero))).toHaveLength(0);
+          // reabrir de novo (lacre ja aberto): nada muda e nenhum evento novo
+          const r3 = await reabreLacre(c, m.p.card!);
+          expect(r3.grade_oc).toBeUndefined();
+          expect((await audMotivo(c, m.p.produto, `Grade espelhada da OC ${m.numero} (lacre reaberto)`)).length).toBe(1);
+        });
+      });
+
+      it("(T4-p3) lacre reaberto com item LEGADO fora da proporcao: o lacre ABRE, produto e card intactos, grade_oc.motivo e 1 aviso na Auditoria com o autor, visivel a quem nao ve custo", async () => {
+        await withTx(async (c) => {
+          const m = await monta(c, fam);
+          await jwt(c, null);
+          await c.query(`UPDATE public.${tabItem(fam)} SET grade_detalhe = $2::jsonb, qtd_total = 120 WHERE id = $1`, [m.item, J({ "0": { P: { pedida: 50, recebida: 0, defeito: 0 }, M: { pedida: 30, recebida: 0, defeito: 0 } }, "1": cel(40) })]);
+          await marca(c, m.p.card!, { lacrado: true });
+          const a = await estadoTudo(c, m.p);
+          const r = await reabreLacre(c, m.p.card!);
+          await imediato(c);
+          expect(r).toMatchObject({ lacrado: false, em: null, por_nome: null });
+          expect(await lacradoDe(c, m.p.card!)).toBe(false);
+          expect(r.grade_oc).toEqual({ aplicou: false, motivo: "grade_fora_proporcao" });
+          expect(await estadoTudo(c, m.p)).toEqual(a);
+          expect(await audMotivo(c, m.p.produto, `Grade espelhada da OC ${m.numero} (lacre reaberto)`)).toHaveLength(0);
+          const ev = await audMotivo(c, m.p.produto, avisoLacre(m.numero));
+          expect(ev).toHaveLength(1);
+          expect(ev[0].user_id).toBe(USER_TESTE);
+          expect(JSON.stringify(await mascarado(c, fam, ev[0].dados))).toContain("grade_fora_proporcao");
+        });
+      });
+
+      it("(T4-p3) lacre reaberto com o CUSTO FECHADO nao chama o espelho (sem grade_oc, sem evento); o reabrir_custo seguinte e que aplica a OC", async () => {
+        await withTx(async (c) => {
+          const m = await monta(c, fam);
+          await marca(c, m.p.card!, { custoFechado: true });
+          await salva(c, fam, m.oc, [itemJson(fam, m.item, m.p.produto, [{ ordem: 0, qtd: 80 }, { ordem: 1, qtd: 40 }], m.grupo)]);
+          await marca(c, m.p.card!, { lacrado: true });
+          const a = await estadoTudo(c, m.p);
+          const r = await reabreLacre(c, m.p.card!);
+          await imediato(c);
+          expect(r).toMatchObject({ lacrado: false });
+          expect(r.grade_oc).toBeUndefined();
+          expect(await custoEm(c, m.p.card!)).not.toBeNull();
+          expect(await estadoTudo(c, m.p)).toEqual(a);
+          expect(await audMotivo(c, m.p.produto, `Grade espelhada da OC ${m.numero} (lacre reaberto)`)).toHaveLength(0);
+          const r2 = await reabreFull(c, m.p.card!);
+          await imediato(c);
+          expect(r2.grade_oc).toMatchObject({ aplicou: true });
+          expect((await lePrd(c, m.p)).v.map((x) => x.qtd)).toEqual([80, 40]);
+          expect(await audMotivo(c, m.p.produto, `Grade espelhada da OC ${m.numero} (custo reaberto)`)).toHaveLength(1);
+        });
+      });
+
+      it("(T4-p3) reabrir um card que JA esta aberto nao chama o espelho: a divergencia antiga da OC fica como esta (sem grade_oc, sem evento)", async () => {
+        await withTx(async (c) => {
+          const m = await monta(c, fam);
+          await jwt(c, null);
+          await c.query(`UPDATE public.${tabItem(fam)} SET grade_detalhe = $2::jsonb, variantes = $3::jsonb, qtd_total = 120 WHERE id = $1`, [
+            m.item, J({ "0": cel(80), "1": cel(40) }), J([{ ordem: 0, cor_id: null, cor_apelido_id: null, peso: 0, qtd: 80 }, { ordem: 1, cor_id: null, cor_apelido_id: null, peso: 0, qtd: 40 }]),
+          ]);
+          await comoUsuario(c);
+          const a = await estadoTudo(c, m.p);
+          const r = await reabreLacre(c, m.p.card!);
+          await imediato(c);
+          expect(r.lacrado).toBe(false);
+          expect(r.grade_oc).toBeUndefined();
+          expect(await estadoTudo(c, m.p)).toEqual(a);
+          expect(await audMotivo(c, m.p.produto, `Grade espelhada da OC ${m.numero} (lacre reaberto)`)).toHaveLength(0);
+          expect(await audMotivo(c, m.p.produto, avisoLacre(m.numero))).toHaveLength(0);
+        });
+      });
+
+      it("(T4-p3) erro que NAO e recusa de negocio SOBE: item de outra loja (42501 grade_comprado_sem_posse) derruba o reabrir_lacrado e o lacre segue fechado", async () => {
+        await withTx(async (c) => {
+          const m = await monta(c, fam);
+          const o = await outraLoja(c);
+          await jwt(c, null);
+          await c.query("SET LOCAL session_replication_role = 'replica'");
+          await c.query(`UPDATE public.${tabItem(fam)} SET tenant_id = $2 WHERE id = $1`, [m.item, o.tenant]);
+          await c.query("SET LOCAL session_replication_role = 'origin'");
+          await marca(c, m.p.card!, { lacrado: true });
+          const e = await tenta(c, () => reabreLacre(c, m.p.card!));
+          expect(e?.code).toBe("42501");
+          expect(e?.message).toMatch(/grade_comprado_sem_posse/);
+          expect(await lacradoDe(c, m.p.card!)).toBe(true);
+        });
+      });
+
+      it("(T4-p3) reabrir_lacrado SEM OC (card comprado sem pedido) e de card INTERNO e igual a antes: mesmo retorno, mesmo estado e 0 eventos sob o texto de ANTES (_down) e o de DEPOIS", async () => {
+        await withTx(async (c) => {
+          await ida(c);
+          await comoUsuario(c);
+          const grupo = await criaGrupo(c);
+          await c.query("SAVEPOINT sp_monta");
+          const p = await criaProduto(c, { fam, grupo, qtds: [60, 40], proporcao: PROP });
+          await c.query("SELECT public._e1_grade_gravar($1::uuid, $2::jsonb, NULL, 'recusa')", [p.card, J([{ variante_numero: 0, grades: g(60) }, { variante_numero: 1, grades: g(40) }])]);
+          const interno = (await um<{ id: string }>(c, "INSERT INTO public.modelos (tenant_id, nome, origem, status_planejamento) VALUES ($1, 'E2G interno', 'interno', 'planejado') RETURNING id", [T])).id;
+          await c.query("RELEASE SAVEPOINT sp_monta");
+          await marca(c, p.card!, { lacrado: true });
+          await marca(c, interno, { lacrado: true });
+          const antes = await estadoTudo(c, p);
+          const roda = async () => {
+            await c.query("SAVEPOINT sp_dif");
+            const rc = await reabreLacre(c, p.card!);
+            const ri = await reabreLacre(c, interno);
+            const out = {
+              rc, ri, lc: await lacradoDe(c, p.card!), li: await lacradoDe(c, interno), e: await estadoTudo(c, p),
+              ev: (await c.query("SELECT count(*)::int AS n FROM public.audit_log WHERE registro_id = $1 AND (descricao LIKE 'Grade espelhada%' OR descricao LIKE 'Grade da OC%')", [p.produto])).rows[0].n,
+            };
+            await c.query("ROLLBACK TO SAVEPOINT sp_dif");
+            return out;
+          };
+          const depois = await roda();
+          expect([depois.lc, depois.li, depois.ev]).toEqual([false, false, 0]);
+          expect(depois.e).toEqual(antes);
+          expect(depois.rc.grade_oc).toBeUndefined();
+          expect(depois.ri.grade_oc).toBeUndefined();
+          await jwt(c, null);
+          await aplicaE2(c, "999740", "down");
+          expect(await md5Fn(c, "public._reabrir_lacrado_core(uuid)")).toBe(MD5["public._reabrir_lacrado_core(uuid)"].antes);
+          await comoUsuario(c);
+          expect(await roda()).toEqual(depois);
         });
       });
 
