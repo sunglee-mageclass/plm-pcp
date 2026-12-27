@@ -90,6 +90,29 @@ export const LACRADO_MD5: Record<string, { antes: string; depois: string }> = {
   "public.salvar_grade_programada(uuid,jsonb,integer)": { antes: "43ea4eb142c40cd49004073eb88bed97", depois: "c62e49dd48cda5bc7fb5a8fbe8663b5c" },
 };
 
+/**
+ * T4-p3 (Deploy E, parte d, 999740 = grade da OC): a 999740 REDEFINE `_reabrir_lacrado_core` (a de reabrir o Lacrado ganha o espelho da OC). Com ela viva, a GUARDA do `_down` da 470000 (e a da ida, se a função existir)
+ * RECUSA o md5 novo (P0001 `lacrado470_down: ... texto desconhecido`). Pino "ANTES ou DEPOIS": o ANTES é o texto da 470000, o DEPOIS é o da 999740 (`md5-740.txt` do gerador).
+ * `desfazE2_740DoLacradoSePreciso` devolve NESTA txn o texto da 470000 (aplica o `_down` da 999740, que devolve os 6 textos de ANTES; as funções novas ficam inertes) SÓ se a função está no DEPOIS da 999740; no-op sem ela.
+ * Chamar SÓ imediatamente antes de voltar/reaplicar a 470000 (não em todo `aplicaLacrado`: `lacrado-corrida` e `lacrado-trava` precisam da 999740 viva). Não importa `e2-grade-helpers` (ciclo: `db.ts` importa este arquivo).
+ * LIFO: a 999740 sai ANTES da 470000. Carry Task 13: o `_down` ANTIGO da 470000 passa a recusar com a 999740 viva (ordem de volta do Deploy E: 999740_down antes de 470000_down).
+ */
+const E2_740_DOWN = "supabase/rollback/20261231999740_e2_grade_oc_down.sql";
+const REABRIR_LACRADO_CORE = "public._reabrir_lacrado_core(uuid)";
+const REABRIR_LACRADO_CORE_ANTES_740 = "f2264de02d78e2f97f0bde818ef93ba2";
+const REABRIR_LACRADO_CORE_DEPOIS_740 = "1f5ffa44ac136670135e0aabc77716bd";
+export const md5ReabrirLacradoCore740 = (): { antes: string; depois: string } => ({ antes: REABRIR_LACRADO_CORE_ANTES_740, depois: REABRIR_LACRADO_CORE_DEPOIS_740 });
+export async function desfazE2_740DoLacradoSePreciso(c: Client): Promise<void> {
+  exigeBancoLocal();
+  if (!noDisco(E2_740_DOWN)) return;
+  if ((await md5De(c, REABRIR_LACRADO_CORE)) !== REABRIR_LACRADO_CORE_DEPOIS_740) return;
+  try {
+    await aplicarArquivo(c, E2_740_DOWN);
+  } finally {
+    await zeraTravas(c);
+  }
+}
+
 /** `SET LOCAL` das migrations vale para a txn INTEIRA do teste: devolve ao normal da suíte. */
 async function zeraTravas(c: Client): Promise<void> {
   await c.query("SET LOCAL transaction_timeout = 0");
@@ -172,7 +195,10 @@ export async function voltaLacradoSePreciso(c: Client, ate: LacradoId = "469000"
   exigeBancoLocal();
   try {
     for (const id of [...LACRADO_ORDEM].reverse()) {
-      if (noDisco(LACRADO_ARQ[id].down) && (await lacradoViva(c, id))) await aplicarArquivo(c, LACRADO_ARQ[id].down);
+      if (noDisco(LACRADO_ARQ[id].down) && (await lacradoViva(c, id))) {
+        if (id === "470000") await desfazE2_740DoLacradoSePreciso(c); // T4-p3: a guarda do `_down` da 470000 recusa o texto da 999740 em `_reabrir_lacrado_core`
+        await aplicarArquivo(c, LACRADO_ARQ[id].down);
+      }
       if (id === ate) break;
     }
   } finally {

@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { hasDb, ehBancoLocal, withTx, um, semJwt, dbUrl, TENANT_TESTE } from "./db";
 import { aplicarArquivo } from "./mig-txn";
-import { LACRADO_MIG, LACRADO_DOWN, LACRADO_DOWN_DROP, LACRADO_ARQ, LACRADO_MD5, CHAVE_FECHAR_LACRADO, lacradoViva, aplicaLacrado, voltaLacradoSePreciso, voltaLacradoDepoisDe, dropLacradoDepoisDe } from "./lacrado-helpers";
+import { LACRADO_MIG, LACRADO_DOWN, LACRADO_DOWN_DROP, LACRADO_ARQ, LACRADO_MD5, CHAVE_FECHAR_LACRADO, lacradoViva, aplicaLacrado, voltaLacradoSePreciso, voltaLacradoDepoisDe, dropLacradoDepoisDe, desfazE2_740DoLacradoSePreciso } from "./lacrado-helpers";
 
 const RAIZ = fileURLToPath(new URL("../../", import.meta.url));
 const RODA = hasDb && ehBancoLocal();
@@ -78,6 +78,7 @@ async function aplica(c: PgClient): Promise<string> {
  */
 async function aplicaSo470(c: PgClient): Promise<string> {
   await voltaLacradoDepoisDe(c, "470000");
+  await desfazE2_740DoLacradoSePreciso(c); // T4-p3: com a 999740 viva `_reabrir_lacrado_core` esta no texto dela e a guarda da 470000 (ida e `_down`) o recusa; estado "so ate a 470000" = texto da 470000
   return aplica(c);
 }
 
