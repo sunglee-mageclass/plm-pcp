@@ -6,6 +6,7 @@
 import type { Client } from "pg";
 import { ehBancoLocal } from "./db";
 import { aplicarArquivo } from "./mig-txn";
+import { desfazSegB890SePreciso } from "./seg-b-helpers";
 
 export const SEGB804_DOWN = "supabase/rollback/20261231999804_seg_b_criar_e_ligar_down.sql";
 export const SEGB804_DROP = "supabase/rollback/20261231999804_seg_b_criar_e_ligar_down_drop.sql";
@@ -19,6 +20,7 @@ export async function segB804Viva(c: Client): Promise<boolean> {
 export async function desfazSegB804SePreciso(c: Client): Promise<void> {
   if (!(await segB804Viva(c))) return;
   if (!ehBancoLocal()) throw new Error("seg-b: desfazSegB804SePreciso so na copia local");
+  await desfazSegB890SePreciso(c); // a chave (999890) e a ULTIMA da ida: sai ANTES (LIFO); o _down da 804 recusa segb804_chave_viva com ela viva. No-op sem ela viva.
   try {
     await aplicarArquivo(c, SEGB804_DOWN);
     await c.query("SELECT set_config('app.confirmo_apagar_seg_b', 'sim', true)");

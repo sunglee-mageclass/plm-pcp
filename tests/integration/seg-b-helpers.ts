@@ -132,3 +132,51 @@ export async function legadoSemTravaDeLoja(c: Client, tabela: string, opts: { es
     END IF; END $$`);
   if (opts.esvaziaAdiados) await c.query("SET CONSTRAINTS ALL DEFERRED");
 }
+
+/**
+ * Tarefa 8 (20261231999890, a CHAVE): `authenticated` perde o UPDATE de `produtos_acabados.modelo_id` e `produtos_importados.modelo_id`; ligar produto a card só pela RPC
+ * `criar_produto_no_card`. Códigos e helpers do SQL com o prefixo `segb890_`.
+ */
+export const SEGB890_MIG = "supabase/migrations/20261231999890_seg_b_vinculo_so_rpc.sql";
+export const SEGB890_DOWN = "supabase/rollback/20261231999890_seg_b_vinculo_so_rpc_down.sql";
+const TABELAS_VINCULO = ["produtos_acabados", "produtos_importados"] as const;
+
+/**
+ * A chave está viva NESTA txn? = `criar_produto_no_card` existe E `authenticated` NÃO tem UPDATE de `modelo_id` em nenhuma das 2 tabelas (lê o privilégio, não o número da migration).
+ * O pino de privilégio de coluna (seg-s3d, e2-grade-anti-drift, lacrado-pedido) tira o esperado daqui; NUNCA chame `comVinculoDireto` antes de ler o estado real.
+ */
+export async function segbChaveViva(c: Client): Promise<boolean> {
+  const r = await c.query(
+    `SELECT to_regprocedure('public.criar_produto_no_card(text,uuid,jsonb)') IS NOT NULL
+        AND NOT has_column_privilege('authenticated', 'public.produtos_acabados', 'modelo_id', 'UPDATE')
+        AND NOT has_column_privilege('authenticated', 'public.produtos_importados', 'modelo_id', 'UPDATE') AS v`,
+  );
+  return r.rows[0].v === true;
+}
+
+/**
+ * SÓ PARA CASOS DE GATILHO: devolve a `authenticated` o UPDATE de `modelo_id` das 2 tabelas, DENTRO da transação do teste (o ROLLBACK desfaz; só na cópia local).
+ * Esse caminho NÃO EXISTE MAIS em produção depois da chave 999890 (o vínculo só nasce na RPC `criar_produto_no_card`); aqui ele serve para provar que os gatilhos
+ * (vínculo com OC, loja, integração, lacrado, grade) seguem como 2ª barreira se a chave for desfeita (volta) ou antes dela entrar (ida). Chame como DONO do banco (antes de `SET ROLE`).
+ * Pino de PRIVILÉGIO de coluna nunca usa este helper: ele passaria a conferir o GRANT do próprio teste, não o estado real.
+ */
+export async function comVinculoDireto(c: Client): Promise<void> {
+  if (!ehBancoLocal()) throw new Error("seg-b: comVinculoDireto so na copia local");
+  for (const t of TABELAS_VINCULO) await c.query(`GRANT UPDATE (modelo_id) ON public.${t} TO authenticated`);
+}
+
+/** Desfaz a chave NESTA txn (`_down` da 999890) se ela estiver viva; no-op sem ela. LIFO: ela é a ÚLTIMA da ida, então sai ANTES de qualquer `_down` da parte (b) (o da 999804 recusa com ela viva). */
+export async function desfazSegB890SePreciso(c: Client): Promise<void> {
+  if (!(await segbChaveViva(c))) return;
+  if (!ehBancoLocal()) throw new Error("seg-b: desfazSegB890SePreciso so na copia local");
+  await aplicarArquivo(c, SEGB890_DOWN);
+}
+
+/**
+ * Reaplica a chave NESTA txn (idempotente). Para teste que reaplica migration antiga que devolve a coluna (ex.: `20261101200000`, `GRANT UPDATE (mix_id, modelo_id)`):
+ * leia `segbChaveViva` ANTES, e se estava viva chame isto logo depois.
+ */
+export async function reaplicaSegB890(c: Client): Promise<void> {
+  if (!ehBancoLocal()) throw new Error("seg-b: reaplicaSegB890 so na copia local");
+  await aplicarArquivo(c, SEGB890_MIG);
+}
